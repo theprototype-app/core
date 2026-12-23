@@ -57,7 +57,9 @@
 // 1.23.0 (2.0 AGEN-03): tools({listing: true}) answers the list an agent is SENT: the app's short text and, for a
 // heavy tool, shorter field texts, no tool over 6,000 bytes; tools() stays every tool in full (additive: one optional
 // argument; an older page ignores it and answers the full list)
-export const TP_AGENT_VERSION = '1.23.0';
+// 1.24.0 (2.8.0): screenshot {look} (fixed cameras, a grey view, a blind compare), {strip} (one camera over time) and shading
+// "grey"; their facts are lastShot().look / .strip, and a strip sent as a list has all its pictures in lastShot().images (additive)
+export const TP_AGENT_VERSION = '1.24.0';
 
 /** Every method of the contract, in the order the docs list them. */
 export const TP_AGENT_METHODS = /** @type {const} */ ([
@@ -230,7 +232,8 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  * @property {string} [weights] a bone's name: paint every mesh skinned to it by how much it follows it (blue 0 -> red 1),
  *   in this shot only (96 R4); lastShot().rig.weights names the meshes and how many vertices follow it. An unknown
  *   name refuses with the bones the shot holds
- * @property {'shaded'|'wireframe'|'studio'} [shading] 110 picture fallbacks: 'wireframe' = the edges, not the surfaces; 'studio' = neutral light
+ * @property {'shaded'|'wireframe'|'studio'|'grey'} [shading] 110 picture fallbacks: 'wireframe' = the edges, not the surfaces; 'studio' = neutral
+ *   light; 'grey' = studio light and one plain grey on everything, fur and hair left off
  * @property {'perspective'|'ortho'} [projection] 'ortho' = no perspective, as wide at the target as the lens was
  *   (lastShot().projection, .orthoHeight); not with view 'camera'
  * @property {number|boolean} [suggest] 110-tour: ranked viewpoints of `subject` (a uuid, or 'scene') as data, NO picture:
@@ -243,6 +246,11 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  *   amber) and now (green); framed on them unless a subject is given (lastShot().compare)
  * @property {boolean} [words] 110: the frame as rows in lastShot().words (name, uuid, share %, where, distance); the
  *   caller sends no picture
+ * @property {boolean|{front?: string, views?: any[], grey?: boolean, blind?: boolean, hold?: {center: number[], radius: number}, reveal?: string}} [look]
+ *   the standard sheet: the same cameras every time around the subject's front, in the scene's light and in grey, as one JPEG
+ *   (sheetCore.js planSheet has the limits); blind = 2-4 `uuids` as A, B … in a hidden order, reveal = the code that names them
+ * @property {boolean|{seconds?: number, frames?: number, list?: boolean, front?: string}} [strip] one camera over time: 2-12 pictures
+ *   over 0.1-10 s, on one JPEG, or each its own (list)
  */
 
 /**

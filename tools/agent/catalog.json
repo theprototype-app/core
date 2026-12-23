@@ -11696,7 +11696,7 @@
 		{
 			"name": "screenshot",
 			"title": "Take a picture of the scene",
-			"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid, its lens and framing); from = an angle or {yaw, pitch}; camera = a free {position, target}. 4:3 unless aspect says otherwise (current follows the person's window, or the framing of the scene camera they look through: status {users: true} through). Answers with the camera it used and frame: the picture in words (what is in it by share, the background, what is under the camera, what was left out) for a client that cannot see images. A scene-wide iso / top / front shot frames the content, leaving out a sea or ground plane far bigger than the rest (subject: \"scene\" frames everything). postEffects: true draws the scene's post effects too; hud: true the game HUD on top; avatars: true keeps the people in (current keeps them unless false); bones: true draws the rigged models' skeletons, weights: \"<bone>\" paints how much each vertex follows that bone (both in that picture only). view uv + uuid = that one object's UV map instead, square: the slot's texture (or uv show grid: a labelled test grid) with its islands numbered as uv_islands numbers them, drawn on a canvas of its own, never the screen; the answer's uv says what is in it. Picture fallbacks, for when the numbers leave a doubt (an edit's changed, probe relate / measure and edit_mesh summary come first): shading: \"wireframe\" = the edges, not the surfaces; projection: \"ortho\" = no perspective (a row reads as straight); dims: true = the subject's width / height / depth drawn on its box and answered as dims; selection: true = what is selected outlined (this tab's selection, what other people hold, an Edit Mesh pick) and answered as selection; only: true = just the subject in the frame, or only: [uuids]. compare: \"undo\" = the last AI edit history {action: \"undo\"} would take back: each changed object's box before (dashed amber) and now (green), framed on them, answered as compare; words: true = no picture: the frame as rows (name, uuid, share %, where in the frame, distance), the cheap look. reference: an id (list_scene {references: true}) or {id, size, grid, overlay} = that REFERENCE IMAGE alone (a floor plan, a logo, a side view the person laid in the scene) with its pixel size and metres per pixel, to trace with create_vector / extrude_shape {on}: grid: true draws numbered pixel lines, overlay (a uuid, [uuids] or true) draws those objects over it to check a trace. references: true = an ordinary frame with the reference images in it, as the person sees them; the answer lists the ones left out. A reference image's picture leaves the device only after its holder's yes, once per image and app. Its holder is asked once per app: needsConfirm, then confirmId. mode: \"photo\" = a PHOTO of the person's current view instead: a path-traced still (soft shadows, real reflections and glass), rendered in their tab while they keep working; their view never moves, and the camera fields are not read. It takes seconds to a minute: samples (1-2048, default 256) or seconds (2-600, default 60), whichever comes first. On a Quest or a weak phone a PC in the session renders it; with no PC it is a normal still and the answer says why. Post effects, flat text, particles and your own GLSL are not in a photo (notShown lists what was left out). save: true also files the PNG in the Library under Scene shots. video: {sequence, format?, resolution?, fps?, captions?: burn | file | both | none} films that sequence into the Library instead (file = a .vtt beside it). Use mode photo when the person asks for a photo, a render or a film; to check your work leave it out. Through the connector mode photo needs edit access.\nCheck an edit by its answer's `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.",
+			"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid, its lens and framing); from = an angle or {yaw, pitch}; camera = a free {position, target}. 4:3 unless aspect says otherwise (current follows the person's window, or the framing of the scene camera they look through: status {users: true} through). Answers with the camera it used and frame: the picture in words (what is in it by share, the background, what is under the camera, what was left out) for a client that cannot see images. A scene-wide iso / top / front shot frames the content, leaving out a sea or ground plane far bigger than the rest (subject: \"scene\" frames everything). postEffects: true draws the scene's post effects too; hud: true the game HUD on top; avatars: true keeps the people in (current keeps them unless false); bones: true draws the rigged models' skeletons, weights: \"<bone>\" paints how much each vertex follows that bone (both in that picture only). view uv + uuid = that one object's UV map instead, square: the slot's texture (or uv show grid: a labelled test grid) with its islands numbered as uv_islands numbers them, drawn on a canvas of its own, never the screen; the answer's uv says what is in it. Picture fallbacks, for when the numbers leave a doubt (an edit's changed, probe relate / measure and edit_mesh summary come first): shading: \"wireframe\" = the edges, not the surfaces; \"grey\" = the form alone; projection: \"ortho\" = no perspective (a row reads as straight); dims: true = the subject's width / height / depth drawn on its box and answered as dims; selection: true = what is selected outlined (this tab's selection, what other people hold, an Edit Mesh pick) and answered as selection; only: true = just the subject in the frame, or only: [uuids]. compare: \"undo\" = the last AI edit history {action: \"undo\"} would take back: each changed object's box before (dashed amber) and now (green), framed on them, answered as compare; words: true = no picture: the frame as rows (name, uuid, share %, where in the frame, distance), the cheap look. look: true = the STANDARD LOOK, one sheet to judge a thing by: the same four cameras every time (three-quarter, front, right, behind, turned with its front), in the scene's light and in plain grey (the form alone, fur and hair off); give uuid or uuids, nothing for the whole scene. look {front: \"+x\"} when its face is on another side than +z, views: [names or {yaw, pitch}] (1-6), grey: false, hold: {center, radius} from an earlier look's answer = the very same cameras again. look {blind: true} with 2-4 uuids = BLIND COMPARE: each candidate as A, B … in a hidden order, no names; judge first, then look {reveal: code} says which is which. strip: true = MOVEMENT: one still camera over time, pictures with their times on one sheet; strip {seconds: 0.1-10 (default 1), frames: 2-12 (default 8), front, list: true = separate pictures (a local agent only)}; from, camera, only, bones and shading apply, and changed says how much each picture moved (it must be playing). One look or strip at a time. reference: an id (list_scene {references: true}) or {id, size, grid, overlay} = that REFERENCE IMAGE alone (a floor plan, a logo, a side view the person laid in the scene) with its pixel size and metres per pixel, to trace with create_vector / extrude_shape {on}: grid: true draws numbered pixel lines, overlay (a uuid, [uuids] or true) draws those objects over it to check a trace. references: true = an ordinary frame with the reference images in it, as the person sees them; the answer lists the ones left out. A reference image's picture leaves the device only after its holder's yes, once per image and app. Its holder is asked once per app: needsConfirm, then confirmId. mode: \"photo\" = a PHOTO of the person's current view instead: a path-traced still (soft shadows, real reflections and glass), rendered in their tab while they keep working; their view never moves, and the camera fields are not read. It takes seconds to a minute: samples (1-2048, default 256) or seconds (2-600, default 60), whichever comes first. On a Quest or a weak phone a PC in the session renders it; with no PC it is a normal still and the answer says why. Post effects, flat text, particles and your own GLSL are not in a photo (notShown lists what was left out). save: true also files the PNG in the Library under Scene shots. video: {sequence, format?, resolution?, fps?, captions?: burn | file | both | none} films that sequence into the Library instead (file = a .vtt beside it). Use mode photo when the person asks for a photo, a render or a film; to check your work leave it out. Through the connector mode photo needs edit access.\nCheck an edit by its answer's `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -11863,6 +11863,18 @@
 					},
 					"words": {
 						"type": "boolean"
+					},
+					"look": {
+						"type": [
+							"boolean",
+							"object"
+						]
+					},
+					"strip": {
+						"type": [
+							"boolean",
+							"object"
+						]
 					},
 					"hud": {
 						"type": "boolean",
@@ -15013,7 +15025,7 @@
 			}
 		},
 		"screenshot": {
-			"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view focus needs uuid or uuids; view camera looks through the scene camera uuid; from = an angle or {yaw, pitch}; camera = a free {position, target}. Answers with the camera it used and frame (the picture in words). view uv + uuid = one object's UV map (uv {slot, show: texture | grid}; islands as uv_islands numbers them), never the screen. If in doubt: shading \"wireframe\", projection \"ortho\", dims, selection, only, compare \"undo\"; words: true = no picture. reference: id (list_scene {references: true}) = that reference image alone; references: true = all in the frame. Its holder is asked once per app: needsConfirm, then confirmId. mode: \"photo\" = a path-traced PHOTO of the person's view, for a photo or render they ask for (samples, seconds, denoise, save; video: {sequence} films it): needs edit access. More: what_can_you_do {\"tool\": \"screenshot\"}.\nCheck an edit by its answer's `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.",
+			"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view focus needs uuid or uuids; view camera looks through the scene camera uuid; from = an angle or {yaw, pitch}; camera = a free {position, target}. Answers with the camera it used and frame (the picture in words). view uv + uuid = one object's UV map (uv {slot, show: texture | grid}; islands as uv_islands numbers them), never the screen. If in doubt: shading \"wireframe\", projection \"ortho\", dims, selection, only, compare \"undo\"; words: true = no picture. look: true = the standard sheet to judge a thing by (fixed cameras, in colour and in grey; look {front, views, grey, hold}); look {blind: true} + 2-4 uuids = A / B without names, look {reveal: code} after judging. strip {seconds, frames} = one camera over time, for movement. reference: id (list_scene {references: true}) = that reference image alone; references: true = all in the frame. Its holder is asked once per app: needsConfirm, then confirmId. mode: \"photo\" = a path-traced PHOTO of the person's view, for a photo or render they ask for (samples, seconds, denoise, save; video: {sequence} films it): needs edit access. More: what_can_you_do {\"tool\": \"screenshot\"}.\nCheck an edit by its answer's `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -15145,6 +15157,18 @@
 					},
 					"compare": {},
 					"words": {},
+					"look": {
+						"type": [
+							"boolean",
+							"object"
+						]
+					},
+					"strip": {
+						"type": [
+							"boolean",
+							"object"
+						]
+					},
 					"hud": {
 						"description": "true = draw the game HUD this screen shows on top (score, timer, menus), laid out as on screen"
 					},
@@ -19513,7 +19537,7 @@
 			{
 				"name": "screenshot",
 				"title": "Take a picture of the scene",
-				"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view focus needs uuid or uuids; view camera looks through the scene camera uuid; from = an angle or {yaw, pitch}; camera = a free {position, target}. Answers with the camera it used and frame (the picture in words). view uv + uuid = one object's UV map (uv {slot, show: texture | grid}; islands as uv_islands numbers them), never the screen. If in doubt: shading \"wireframe\", projection \"ortho\", dims, selection, only, compare \"undo\"; words: true = no picture. reference: id (list_scene {references: true}) = that reference image alone; references: true = all in the frame. Its holder is asked once per app: needsConfirm, then confirmId. mode: \"photo\" = a path-traced PHOTO of the person's view, for a photo or render they ask for (samples, seconds, denoise, save; video: {sequence} films it): needs edit access. More: what_can_you_do {\"tool\": \"screenshot\"}.\nCheck an edit by its answer's `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.",
+				"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view focus needs uuid or uuids; view camera looks through the scene camera uuid; from = an angle or {yaw, pitch}; camera = a free {position, target}. Answers with the camera it used and frame (the picture in words). view uv + uuid = one object's UV map (uv {slot, show: texture | grid}; islands as uv_islands numbers them), never the screen. If in doubt: shading \"wireframe\", projection \"ortho\", dims, selection, only, compare \"undo\"; words: true = no picture. look: true = the standard sheet to judge a thing by (fixed cameras, in colour and in grey; look {front, views, grey, hold}); look {blind: true} + 2-4 uuids = A / B without names, look {reveal: code} after judging. strip {seconds, frames} = one camera over time, for movement. reference: id (list_scene {references: true}) = that reference image alone; references: true = all in the frame. Its holder is asked once per app: needsConfirm, then confirmId. mode: \"photo\" = a path-traced PHOTO of the person's view, for a photo or render they ask for (samples, seconds, denoise, save; video: {sequence} films it): needs edit access. More: what_can_you_do {\"tool\": \"screenshot\"}.\nCheck an edit by its answer's `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -19643,6 +19667,18 @@
 						},
 						"compare": {},
 						"words": {},
+						"look": {
+							"type": [
+								"boolean",
+								"object"
+							]
+						},
+						"strip": {
+							"type": [
+								"boolean",
+								"object"
+							]
+						},
 						"hud": {
 							"description": "true = draw the game HUD this screen shows on top (score, timer, menus), laid out as on screen"
 						},

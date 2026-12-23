@@ -4,21 +4,28 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
+/** the grey of shading "grey": every surface the same, so only the form is left */
+const CLAY = 0x9b9b9b;
+
 /**
  * Made BEFORE the frame (it renders the reflections); `stage()` sets the studio up and answers what puts the scene back.
  * @param {any} renderer @param {any} scene @param {any} camera the shot's own camera: the key light comes from over its shoulder
+ * @param {{env?: any} | null} [shared] a sheet of many pictures renders the reflections once; whoever made it disposes `env`
+ * @param {boolean} [clay] shading "grey": one plain grey material on everything as well
  */
-export function studioLight(renderer, scene, camera) {
+export function studioLight(renderer, scene, camera, shared = null, clay = false) {
 	/** @type {any} */
 	let room = null;
 	/** @type {any} */
-	let env = null;
+	let env = shared?.env ?? null;
+	const grey = clay ? new THREE.MeshStandardMaterial({ color: CLAY, roughness: 0.8, metalness: 0, side: THREE.DoubleSide }) : null;
 	try {
-		if (renderer.isWebGLRenderer) {
+		if (!env && renderer.isWebGLRenderer) {
 			const pmrem = new THREE.PMREMGenerator(renderer);
 			room = new RoomEnvironment();
 			env = pmrem.fromScene(room, 0.04);
 			pmrem.dispose();
+			if (shared) shared.env = env;
 		}
 	} catch {
 		env = null; // lights alone then
@@ -36,7 +43,7 @@ export function studioLight(renderer, scene, camera) {
 	rig.add(sky);
 	return {
 		stage() {
-			const before = { background: scene.background, environment: scene.environment, fog: scene.fog, blur: scene.backgroundBlurriness, intensity: scene.environmentIntensity, override: scene.backgroundIntensity };
+			const before = { background: scene.background, environment: scene.environment, fog: scene.fog, blur: scene.backgroundBlurriness, intensity: scene.environmentIntensity, override: scene.backgroundIntensity, material: scene.overrideMaterial };
 			/** @type {any[]} */
 			const off = [];
 			scene.traverse((/** @type {any} */ o) => {
@@ -50,11 +57,13 @@ export function studioLight(renderer, scene, camera) {
 				scene.environment = before.environment;
 				scene.environmentIntensity = before.intensity;
 				scene.fog = before.fog;
+				scene.overrideMaterial = before.material;
 			};
 			for (const l of off) l.visible = false;
 			scene.background = new THREE.Color(0xc9ccd1);
 			scene.backgroundIntensity = 1;
 			scene.fog = null;
+			if (grey) scene.overrideMaterial = grey;
 			if (env) {
 				scene.environment = env.texture;
 				scene.environmentIntensity = 0.75;
@@ -64,7 +73,8 @@ export function studioLight(renderer, scene, camera) {
 			return back;
 		},
 		dispose() {
-			env?.dispose();
+			if (!shared) env?.dispose();
+			grey?.dispose();
 			room?.dispose?.();
 			key.dispose();
 			fill.dispose();

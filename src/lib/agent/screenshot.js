@@ -41,7 +41,7 @@ const TARGET_CAP = 4096;
 export let lastShot = null;
 
 /** @param {any[]} objects @returns {{min: number[], max: number[]} | null} one box around them all */
-function boxOfAll(objects) {
+export function boxOfAll(objects) {
 	const boxes = objects.map(boxOf).filter((b) => !!b);
 	if (!boxes.length) return null;
 	return {
@@ -67,6 +67,13 @@ function topLevelItems(group) {
 		items.push({ uuid: o.uuid, name: String(o.name || o.type), kind: water ? 'water' : ground ? 'ground' : 'object', box: b });
 	}
 	return items;
+}
+
+/** the box a sheet or a strip frames: the objects asked for, else the content (a sea or a big ground plane left out)
+ * @param {any} group @param {string[]} uuids @returns {{min: number[], max: number[]} | null} */
+export function subjectBox(group, uuids) {
+	const of = uuids.length ? uuids : contentSplit(topLevelItems(group)).keep;
+	return boxOfAll(of.map((uuid) => group.getObjectByProperty('uuid', uuid)).filter(Boolean));
 }
 
 /** 104 A5: each top-level object's share of the picture (its projected box, clipped to the frame), biggest first
@@ -143,6 +150,11 @@ export function shotAnswer(a) {
 /** 2.0 (AGEN-15): a photo-mode shot leaves its facts (place, samples, notShown, saved) where a shot's camera is read @param {any} facts */
 export function shotPhoto(facts) {
 	lastShot = { photo: facts, at: Date.now() };
+}
+
+/** a look or a strip (sheetShot.js) leaves its facts here; a strip sent as a list also its pictures @param {any} facts @param {string[] | null} [images] */
+export function shotSheet(facts, images = null) {
+	lastShot = { ...facts, ...(images ? { images } : {}), at: Date.now() };
 }
 
 /** 110-tour: a top-level object that is not a thing to look at (a camera, a light rig) @param {any} o */
@@ -371,6 +383,27 @@ function isolate(group, keep) {
 }
 
 /**
+ * Fur and long hair hang under the scene, not under their object: with `only` the coats of what is left out go too,
+ * and the grey view shows none (it is about the form under them).
+ * @param {any} scene @param {any} group @param {boolean} all @returns {() => void} put them back
+ */
+function hideCoats(scene, group, all) {
+	/** @type {any[]} */
+	const hidden = [];
+	for (const n of scene.children) {
+		if (!n.visible || !n.userData?.coatOf) continue;
+		let on = !all;
+		for (let o = on ? group?.getObjectByProperty?.('uuid', n.userData.coatOf) : null; o && on; o = o.parent) on = o.visible;
+		if (on) continue;
+		n.visible = false;
+		hidden.push(n);
+	}
+	return () => {
+		for (const n of hidden) n.visible = true;
+	};
+}
+
+/**
  * 110 selection: what is selected in this tab and what other people hold (a selected object is locked for the rest).
  * @param {any} group @returns {{uuid: string, name: string, by: string}[]}
  */
@@ -445,12 +478,13 @@ function isInside(n, root) {
  * @param {import('./contract.js').TpAgentScreenshotOptions} [opts]
  * @param {{uvPicture?: (o: any) => Promise<{url: string, facts: any} | {error: string}>,
  *   referencePicture?: (o: any) => Promise<{url: string, facts: any} | {error: string}>,
- *   references?: {ids: string[], notShown?: {id: string, name: string, why: string}[]}, lastChange?: () => any}} [deps] 108 V1: view 'uv' is drawn
+ *   references?: {ids: string[], notShown?: {id: string, name: string, why: string}[]}, lastChange?: () => any, cell?: {fov?: number, shared?: any, canvas?: HTMLCanvasElement}}} [deps] 108 V1: view 'uv' is drawn
  *   by lookTools.uvPicture, handed in by tpAgent (which already holds it): an import here would split the tool chunk,
  *   since chat attachments load this module without the tools. 110 reference-trace: a reference image's PICTURE comes in
  *   through `deps` only, never through `opts`: tpAgent hands `referencePicture` (screenshot {reference}) and `references`
  *   (the ids the frame may draw, screenshot {references: true}) AFTER the picture gate allowed them (ai/referenceAsk.js),
- *   so no caller's arguments can put a reference into a frame by themselves
+ *   so no caller's arguments can put a reference into a frame by themselves. `cell` (sheetShot.js): one picture of a
+ *   sheet: its own lens, shared reflections, no words about the frame, and the canvas in `cell.canvas` instead of a URL
  * @returns {Promise<string|null>} a `data:image/png;base64,…` URL
  */
 export async function takeScreenshot(opts = {}, deps = {}) {
@@ -549,7 +583,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	const subjectUuids = plan.uuids.length ? plan.uuids : (extras.only ?? []);
 
 	const spec = through ? (await import('$lib/cameraObjects')).cameraSpec(through) : null;
-	const fov = spec ? Number(spec.fov) || 50 : Number(userCamera?.fov) || 50;
+	const fov = spec ? Number(spec.fov) || 50 : deps.cell?.fov || Number(userCamera?.fov) || 50;
 	const camera = new THREE.PerspectiveCamera(fov, w / h, 0.05, 2000);
 	/** @type {number[] | null} */
 	let aimedAt = null;
@@ -642,7 +676,8 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	const people = /** @type {any} */ (opts).avatars === true ? false : /** @type {any} */ (opts).avatars === false ? true : !plan.current;
 	const wire = extras.shading === 'wireframe';
 	// shading "studio": neutral light instead of the scene's, for this one render
-	const studio = extras.shading === 'studio' ? studioLight(renderer, scene, eye) : null;
+	const grey = extras.shading === 'grey';
+	const studio = grey || extras.shading === 'studio' ? studioLight(renderer, scene, eye, deps.cell?.shared, grey) : null;
 	// an Edit Mesh pick stays in a selection shot; the ground's shadow disc is no wire
 	const catcher = wire ? scene.getObjectByName?.('env-shadow-catcher') : null;
 	// fix-autosave-stamp: the helpers (and the camera marker we look through, which IS scene content) are
@@ -673,6 +708,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		});
 		for (const mesh of drawn) mesh.layers.enable(0);
 		const unisolate = extras.only && group ? isolate(group, extras.only) : null;
+		const uncoat = grey || extras.only ? hideCoats(scene, group, grey) : null;
 		const overrideBefore = scene.overrideMaterial;
 		const backgroundBefore = scene.background;
 		/** @type {any} */
@@ -693,6 +729,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 					wireMaterial = null;
 				}
 				unisolate?.();
+				uncoat?.();
 				for (const mesh of drawn) mesh.layers.disable(0);
 			} finally {
 				restoreHelpers();
@@ -854,7 +891,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	/** @type {string | null} */
 	let frame = null;
 	try {
-		frame = frameText({
+		if (!deps.cell) frame = frameText({
 			from: camera.position.toArray(),
 			target: aimedAt ?? camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(5).add(camera.position).toArray(),
 			inView: group ? sharesInView(group, eye, through) : [],
@@ -903,5 +940,9 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	};
 	// 56 C8: a PERSON's "ask about this selection" picture is not where an agent looked
 	if (!(/** @type {any} */ (opts).quiet)) noteAgentView(camera);
+	if (deps.cell) {
+		deps.cell.canvas = out;
+		return '';
+	}
 	return out.toDataURL('image/png');
 }

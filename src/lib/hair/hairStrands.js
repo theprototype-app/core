@@ -185,6 +185,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	const strands = new THREE.Mesh(geometry, material);
 	strands.name = 'hair-strands';
 	strands.userData.local = true;
+	strands.userData.coatOf = mesh.uuid; // as a fur coat's (agent/screenshot.js)
 	/** the Cinematic view's twin reads them (cinematic/hairCover.js) */
 	/** @type {any} */ (strands).strandUniforms = u;
 	strands.matrixAutoUpdate = false;

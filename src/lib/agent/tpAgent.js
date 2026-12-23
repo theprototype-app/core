@@ -24,6 +24,8 @@ import { setCallerListing, sayTool } from './toolFamilies.js'; // result-hints-p
 import { CONNECTOR_BLOCKED_TOOLS } from '$lib/connector/protocol.js'; // 107 T0: no help for a tool the connector never runs
 import { peerMeshReady, askMeshState, requestHostMesh, requestHostSim } from './hostRelay.js';
 import { takeScreenshot, lastShot, shotAnswer, shotPhoto } from './screenshot.js';
+import { takeSheet } from './sheetShot.js'; // screenshot {look}, {strip}
+import { isSheet } from './sheetCore.js';
 import { isPhotoShot } from './contract.js';
 import { answerAlways } from '../ai/toolAnswer.js';
 import { referencePicture, referenceShotGate, wantsReferencePicture } from '$lib/ai/referenceTools.js'; // 110 row 1: a reference image's picture, behind its gate
@@ -699,6 +701,8 @@ export function createTpAgent(extra = {}) {
 						shotAnswer(r && typeof r === 'object' ? r : { error: 'No photo was made.' });
 						return null;
 					}
+					// many pictures on one: before the reference gate, because neither takes a reference image
+					if (isSheet(o)) return takeSheet(o);
 					if (!wantsReferencePicture(o)) return takeScreenshot(o, { uvPicture, lastChange });
 					const gate = await referenceShotGate(o, optsFor(call));
 					if ('answer' in gate) {

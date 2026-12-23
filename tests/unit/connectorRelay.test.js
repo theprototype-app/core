@@ -481,6 +481,21 @@ describe('dispatcher', () => {
 		expect(z.sent[0].error).toEqual({ code: 'failed', message: 'No photo was made.' });
 	});
 
+	it('screenshot {look} and {strip}: a larger cap, one image, the facts beside it', async () => {
+		/** @type {any[]} */
+		const shots = [];
+		const x = dispatch({ shots, lastShot: () => ({ at: Date.now() + 1000, strip: { times: [0, 1] } }) });
+		x.d.handle(/** @type {any} */ (call('s', 'screenshot', { strip: { frames: 4, list: true }, size: 9000 }, 'read')));
+		await flush();
+		await flush();
+		expect(shots[0]).toMatchObject({ strip: { frames: 4, list: false }, size: 1568 });
+		expect(x.sent.at(-1).result.strip).toEqual({ times: [0, 1], list: 'not here: a connector call carries one image' });
+		x.d.handle(/** @type {any} */ (call('t', 'screenshot', { look: true }, 'read')));
+		await flush();
+		await flush();
+		expect(shots[1]).toMatchObject({ look: true, size: 1536 });
+	});
+
 	it('96 R4: screenshot passes bones / weights to the tab and answers its rig report', async () => {
 		/** @type {any[]} */
 		const shots = [];

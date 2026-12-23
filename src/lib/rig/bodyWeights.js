@@ -225,7 +225,9 @@ export function bodyWeights(parts, bones, opts = {}) {
 			continue;
 		}
 		const hits = off.map((q) => ({ ...q, ...{ h: nearest(Q[q.v * 3], Q[q.v * 3 + 1], Q[q.v * 3 + 2]) } })), bins = [0, 1, 2, 3, 4].map((i) => hits.some((q) => Math.min(4, Math.floor(q.t * 5)) === i && q.h.d < Math.max(wl, l * 0.03)));
-		if (l > wl * 6 && bins.filter(Boolean).length > 3) { for (const q of hits) for (let j = 0; j < B; j++) cur[q.v * B + j] = cur[q.h.v * B + j]; continue; }
+		// a long piece that touches the skin from end to end (a wing's finger, a belly plate) is not held at one end: it bends along
+		const along = l > diag * 0.05 && bins.every(Boolean) && hits.every((q) => q.h.d < l * 0.12);
+		if (along || (l > wl * 6 && bins.filter(Boolean).length > 3)) { for (const q of hits) for (let j = 0; j < B; j++) cur[q.v * B + j] = cur[q.h.v * B + j]; continue; }
 		const end = (/** @type {typeof hits} */ s) => { const m = [0, 1, 2].map((k) => s.reduce((x, q) => x + q.o[k], 0) / (s.length || 1)); return Math.max(0, ...s.map((q) => to(q.o, m))); };
 		const A = hits.filter((q) => q.t < 0.2), Z = hits.filter((q) => q.t > 0.8), ra = end(A), rz = end(Z), foot = ra > rz * 1.4 ? A : rz > ra * 1.4 ? Z : hits, sum = new Float64Array(B);
 		for (const q of foot.sort((x, y) => x.h.d - y.h.d).slice(0, Math.max(3, foot.length >> 1))) for (let j = 0; j < B; j++) sum[j] += cur[q.h.v * B + j];

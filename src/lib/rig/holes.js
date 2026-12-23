@@ -1,3 +1,4 @@
+// @ts-nocheck
 // new holes in closed skin: from outside, the inside of the skin must never be the nearest thing. Every pose is looked at from many
 // directions; a triangle whose back shows in the pose but in no view at rest is a hole (hair cards and wing skins show their back at rest)
 const D = []; for (const e of [-50, -18, 12, 45]) for (let a = 0; a < 360; a += e === 45 || e === -50 ? 60 : 30) { const c = Math.cos(e * Math.PI / 180); D.push([Math.cos(a * Math.PI / 180) * c, Math.sin(e * Math.PI / 180), Math.sin(a * Math.PI / 180) * c]); }

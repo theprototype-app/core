@@ -6,6 +6,7 @@ paths:
   - "src/lib/rig/bodyJob.js"
   - "src/lib/rig/bodyWeights.js"
   - "src/lib/rig/mouthCut.js"
+  - "src/lib/rig/holes.js"
   - "src/lib/rig/fourLegs.js"
   - "src/lib/rig/weightsWorker.js"
 ---
@@ -18,3 +19,4 @@ paths:
 - **After the wait, compare `stampOf` again.** It holds every attribute, not the look: `withLookNow` takes the materials as they are after the wait, because an effect may change a colour every frame. Somebody may have edited the object meanwhile, and the swap would throw their edit away.
 - **Horns, teeth and claws are a rule of the weights, never of one animal.** Small loose pieces ride stiff on the skin under them (`bodyWeights`).
 - **The jaw's FIRST limit is the plane under the mouth line.** `bodyJob` marks it, and the cut's own word (`lip`) then decides beside the line; a plane alone gets points on the line wrong.
+- **The known holes in a posed skin may only get fewer.** `rigHoles.test.js` holds the made-up bodies to `rigHoles.baseline.json` in CI; run the real animals through `scripts/rig-holes-ratchet.cjs` after any change to the weights or the cut, and never raise a number.

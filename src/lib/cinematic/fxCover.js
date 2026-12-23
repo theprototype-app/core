@@ -32,7 +32,7 @@
 // `scan()` runs every frame (a burst fires and lives for half a second; a once-a-second pass would miss it whole).
 import { fxCoverKind, DEFORM_COVERED } from './cinematicCore.js';
 import { deformSpecsOf } from '../vertexDeform.js';
-import { strandNodes } from './hairCover.js';
+import { strandNodes, scalpColor } from './hairCover.js';
 /** windCore.js GUST_RATES (rad/s), as the GLSL carries them: an import here would fetch the wind with every Cinematic view */
 const GUST_RATES = [1.9477874, 0.84823];
 
@@ -461,7 +461,7 @@ export function createFxCover(o) {
 		},
 		// an object's own wetness rides the deformer clone but moves nothing
 		wet: (_u, p) => p,
-		// a hair look is light, not shape; here the material's own light stands in for it
+		// a hair look is light, not shape; here the material's own light stands in for it (its scalp: coverDeform)
 		hair: (_u, p) => p,
 		jiggle(u, p) {
 			const rel = p.sub(u.jPivot);
@@ -668,6 +668,8 @@ export function createFxCover(o) {
 		if (rec) m.customProgramCacheKey = rec.key;
 		const key = m.customProgramCacheKey;
 		const node = (m.positionNode = deformNode(specs));
+		const hair = specs.find((s) => s.kind === 'hair');
+		if (hair) m.colorNode = scalpColor(T, bridgeAll(hair.uniforms)); // the head under long hair, in its colour and shade
 		// a deformer's program key says only its kind, and the renderer shares a build (with the FIRST material's uniform
 		// nodes) between equal keys: two swaying objects were both drawn with the settings of one
 		m.customProgramCacheKey = () => key.call(m) + '|node' + node.id;
@@ -679,7 +681,7 @@ export function createFxCover(o) {
 	function undoDeform(m) {
 		const rec = deforms.get(m);
 		if (rec) m.customProgramCacheKey = rec.key;
-		for (const k of ['positionNode', 'normalNode', 'colorNode', 'roughnessNode']) delete m[k];
+		for (const k of ['positionNode', 'normalNode', 'colorNode', 'roughnessNode', 'metalnessNode']) delete m[k];
 		m.needsUpdate = true;
 		deforms.delete(m);
 	}

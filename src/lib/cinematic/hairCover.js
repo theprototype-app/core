@@ -1,10 +1,11 @@
 // LONG HAIR IN THE CINEMATIC VIEW (lazy: the view's chunk): hair/hairShader.js strandVertex as TSL nodes on the strands' own
 // material, which the standard view never reads. Same guides, same strands, same places. The light is this view's own
 // lobe on a normal that faces the eye along the strand, so the shine runs across the hair as it does there; the coloured
-// second highlight is not drawn here, and no light comes through the strands: their colour is lifted instead.
+// second highlight has no lobe of its own here: the one highlight takes the hair's colour instead (a little metalness, by
+// `soft`), and no light comes through the strands: their colour is lifted. `scalpColor` is the head under them.
 
 /** @param {{ W: any, T: any }} o three/webgpu, three/tsl @param {Record<string, { value: any }>} u hairStrands.js uniforms
- * @returns {{ positionNode: any, normalNode: any, colorNode: any, roughnessNode: any }} */
+ * @returns {{ positionNode: any, normalNode: any, colorNode: any, roughnessNode: any, metalnessNode: any }} */
 export function strandNodes({ T }, u) {
 	const {
 		Fn, uniform, attribute, textureLoad, varying, select, int, ivec2, float, vec2, vec3, mat3, mix, clamp, pow, exp, sin, cos, sqrt, dot, max, min,
@@ -93,12 +94,15 @@ export function strandNodes({ T }, u) {
 	})();
 
 	const own = wet.mul(b.z);
+	// the highlight in the hair's own colour (hairShader.js TRT): none on a hair that is mostly the skin under it
+	const tinted = b.y.mul(0.2).mul(float(1).sub(fade)).mul(float(1).sub(fade));
 	const kind = varying(rand, 'vHairR');
 	const along = varying(t, 'vHairA');
 	const colorNode = Fn(() => {
 		const r = kind.x.mul(2).sub(1);
 		const shade = materialColor.rgb.mul(r.mul(0.5).add(kind.y.mul(2).sub(1).mul(0.6).mul(smoothstep(0.03, 0.4, along)).mul(float(1).sub(own.mul(0.6)))).mul(b.x).add(1)).mul(mix(0.6, 1, smoothstep(0, 0.6, along)).mul(mix(0.92, 1.3, along))).mul(mix(mix(0.6, 0.45, own), 1.7, under)).toVar();
-		return mix(pow(max(shade, vec3(1e-4)), vec3(own.mul(0.15).add(1))).mul(float(1).sub(own.mul(0.62))), skin, fade);
+		// the metal part takes its share of the colour away: give it back, or a soft head is a darker head
+		return mix(pow(max(shade, vec3(1e-4)), vec3(own.mul(0.15).add(1))).mul(float(1).sub(own.mul(0.62))).div(float(1).sub(tinted)), skin, fade);
 	})();
 	const normalNode = Fn(() => {
 		const T2 = normalize(tangent);
@@ -108,5 +112,27 @@ export function strandNodes({ T }, u) {
 		return normalize(cameraViewMatrix.mul(T.vec4(n, 0)).xyz);
 	})();
 	const roughnessNode = clamp(sqrt(a.y.mul(float(1).sub(own.mul(0.45)))).add(0.05), 0.2, 1);
-	return { positionNode, normalNode, colorNode, roughnessNode };
+	return { positionNode, normalNode, colorNode, roughnessNode, metalnessNode: tinted };
+}
+
+/** The head under long hair (hairShader.js `hrRoom` and BODY): the scalp is in the hair's colour and in its shade, and at the
+ * hairline and the parting the skin comes through. Without strands the material keeps its own colour.
+ * @param {any} T three/tsl @param {Record<string, any>} u the hair look's uniforms, as nodes @returns {any} colorNode */
+export function scalpColor(T, u) {
+	const { Fn, varying, select, float, vec3, mix, clamp, sin, abs, min, max, floor, fract, atan, dot, cross, smoothstep, positionGeometry, materialColor } = T;
+	const p = positionGeometry.sub(u.hrMid);
+	const at = varying(vec3(dot(p, u.hrSide), dot(p, u.hrDown).negate(), dot(p, cross(u.hrDown, u.hrSide))), 'vHairAt');
+	return Fn(() => {
+		const [cap, span] = [u.hrCap, u.hrSpan];
+		const front = clamp(at.z.div(cap.z).mul(1.4), 0, 1);
+		const round = atan(at.x, at.z);
+		const edge = sin(round.mul(9)).mul(0.015).add(sin(round.mul(23).add(1)).mul(0.008)).sub(fract(sin(floor(round.mul(260)).mul(12.9898)).mul(43758.5453)).mul(0.006));
+		const room = cap.x.mul(float(1).sub(front.mul(0.6).mul(cap.y))).add(edge).sub(span.x.sub(at.y).div(span.y)).toVar();
+		const parted = abs(at.x.div(span.y).add(sin(at.z.div(span.y).mul(31)).mul(0.004))).mul(11).add(1.1).sub(clamp(at.z.div(cap.z).mul(1.5).add(0.75), 0, 1));
+		room.assign(select(cap.w.greaterThan(1.5), min(room, parted), room));
+		const hair = select(u.hrOwn.w.greaterThan(0.5), u.hrOwn.xyz, materialColor.rgb);
+		// 0.33: a scalp lies in the shade of its hair, and this view has no shade of its own for it
+		const under = mix(mix(materialColor.rgb, hair.mul(0.45), smoothstep(-0.01, 0.11, room).mul(0.92)), hair.mul(0.33), smoothstep(0.1, 0.12, room));
+		return select(cap.w.greaterThan(0.5).and(u.hrBare.lessThan(0.5)), max(under, vec3(0)), materialColor.rgb);
+	})();
 }

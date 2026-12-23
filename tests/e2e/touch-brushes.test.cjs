@@ -56,6 +56,8 @@ h.run(async () => {
 		/** one finger from a point, travelling (dx, dy), then up */
 		const one = async ([x, y], dx, dy) => {
 			await touch('touchStart', [[x, y]]);
+			// off the spot at once: on a slow machine the steps below come late, and a finger still for 500 ms is a long press
+			if (Math.hypot(dx, dy) > 12) await touch('touchMove', [[x + (dx * 12) / Math.hypot(dx, dy), y + (dy * 12) / Math.hypot(dx, dy)]]);
 			for (let i = 1; i <= 6; i++) {
 				await touch('touchMove', [[x + (dx * i) / 6, y + (dy * i) / 6]]);
 				await page.waitForTimeout(25);
@@ -73,6 +75,7 @@ h.run(async () => {
 				was = JSON.stringify(p);
 				await page.waitForTimeout(400);
 			}
+			console.log(`${name}: no bare point; over the middle: ` + (await page.evaluate(() => document.elementsFromPoint(innerWidth / 2, innerHeight * 0.45).slice(0, 5).map((e) => e.tagName + '#' + e.id + '.' + String(e.className).slice(0, 60)).join(' < '))));
 			return JSON.parse(was);
 		};
 		const bare = (list) => page.evaluate((l) => l.every(([x, y]) => document.elementFromPoint(x, y)?.tagName === 'CANVAS'), list);
@@ -205,6 +208,7 @@ h.run(async () => {
 		}
 		const free = await camAt(page);
 		await one([size.viewport.width / 2, size.viewport.height * 0.45], 60, 0);
+		h.check(!(await page.locator('[role="menu"]').first().isVisible().catch(() => false)), `${name}: premise, that swipe opened no menu`);
 		h.check(far(free, await camAt(page)) > 0.05, `${name}: the brush put away, one finger turns the view again`);
 		await drop(terrain);
 

@@ -454,7 +454,7 @@ export class BrowserEngine extends EventEmitter {
 	 * A PNG of the scene: tpAgent.screenshot (A5: a clean frame from a temporary camera), else
 	 * the renderer canvas as the page draws it (`fallback: true`, chrome-free but with helpers).
 	 * A refused shot answers `{error}` (the reason), with no picture.
-	 * @param {any} opts @returns {Promise<{data: string, mimeType: string, fallback?: boolean, note?: string, camera?: any} | {error: string} | {answer: any} | {suggest: any}>}
+	 * @param {any} opts @returns {Promise<{data: string, mimeType: string, images?: {data: string, mimeType: string}[], fallback?: boolean, note?: string, camera?: any} | {error: string} | {answer: any} | {suggest: any}>}
 	 */
 	async screenshot(opts = {}) {
 		if (this.state !== 'ready' || !this.page) throw new Error('the agent page is not ready (state ' + this.state + ')');
@@ -493,10 +493,14 @@ export class BrowserEngine extends EventEmitter {
 		if (opts && opts.suggest !== undefined && opts.suggest !== false) return { error: viaApi?.error ?? 'suggest: this app build cannot rank viewpoints' };
 		if (viaApi && typeof viaApi.data === 'string') {
 			const m = /^data:([^;,]+)(;base64)?,/.exec(viaApi.data);
-			return m ? { data: viaApi.data.slice(m[0].length), mimeType: m[1], camera: viaApi.camera } : viaApi;
+			// a strip sent as a list: every picture of it, taken out of the facts
+			const { images, ...camera } = viaApi.camera ?? {};
+			const all = (Array.isArray(images) ? images : []).map((/** @type {any} */ u) => /^data:([^;,]+);base64,(.*)$/.exec(String(u))).filter((/** @type {any} */ x) => !!x);
+			return m ? { data: viaApi.data.slice(m[0].length), mimeType: m[1], camera: viaApi.camera ? camera : viaApi.camera, ...(all.length ? { images: all.map((/** @type {any} */ x) => ({ mimeType: x[1], data: x[2] })) } : {}) } : viaApi;
 		}
 		// 2.0: a photo (or a film) is the app's own render or nothing: never a picture of the page instead
 		if (opts?.mode === 'photo' || opts?.video !== undefined) return { error: viaApi?.error ?? 'mode photo: this app build cannot take a photo' };
+		for (const kind of ['look', 'strip']) if (opts?.[kind] !== undefined && opts[kind] !== false) return { error: viaApi?.error ?? kind + ': no picture (someone is in VR in this page, or the 3D view is not ready)' };
 		// 108 V1: the UV view is one object's UV map or nothing: never a picture of the page instead
 		if (String(opts?.view ?? '') === 'uv') return { error: viaApi?.error ?? 'view uv: this app build cannot draw the UV view' };
 		// 110 row 1: a reference image's picture is handed over by the app's own gate or not at all: never the live canvas instead

@@ -118,6 +118,44 @@ describe('the guides', () => {
 		expect(long).toBeLessThan(1.25);
 		expect(mean(h.tips(), 1)).toBeLessThan(2 - 0.3);
 	});
+	it('swings like a real hanging hair: in its own time, and never higher than it was let go', () => {
+		// one hair of 25 cm hung straight, 25 degrees to the side, with no air to brake it
+		const g = guidesOf(1);
+		const long = 0.25;
+		g.step = long / (POINTS - 1);
+		const at = (k) => [Math.sin(0.44) * g.step * k, -Math.cos(0.44) * g.step * k, 0];
+		for (let k = 0; k < POINTS; k++) for (const list of [g.points, g.before, g.rest]) list.set(at(k), k * 3);
+		const one = Float32Array.from(new THREE.Matrix4().elements);
+		const far = fieldOf(scatterRoots(ball(), 50, 3, all), [-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]);
+		far.data.fill(9); // nothing to lie on
+		const h = 1 / 90;
+		const energy = () => {
+			let sum = 0;
+			for (let k = 1; k < POINTS; k++) {
+				const q = k * 3;
+				const v = Math.hypot(...[0, 1, 2].map((c) => g.points[q + c] - g.before[q + c])) / h;
+				sum += 0.5 * v * v + 9.81 * ((g.points[q + 1] + g.before[q + 1]) / 2 + g.step * k);
+			}
+			return sum;
+		};
+		const start = energy();
+		let most = 0;
+		let turned = 0;
+		let last = g.points[(POINTS - 1) * 3];
+		for (let i = 1; i <= 270; i++) {
+			// the link at the root follows the comb: turn the comb with it, so that nothing but its weight moves it
+			g.rest.set(g.points.subarray(3, 6), 3);
+			stepGuides(g, one, one, far, { ...MOVE, hold: 0, damping: 0 }, h);
+			most = Math.max(most, energy());
+			const x = g.points[(POINTS - 1) * 3];
+			if (!turned && x > last && x < 0) turned = (i - 1) * h;
+			last = x;
+		}
+		expect(most / start).toBeLessThan(1.05);
+		// half a swing of a hanging chain: pi / (1.2 sqrt(g / length)) = 0.42 s
+		expect(turned).toBeGreaterThan(0.36);
+		expect(turned).toBeLessThan(0.48);
+	});
 	it('lags behind a moving head, then comes to rest with it', () => {
 		const h = head();
 		h.run(200);

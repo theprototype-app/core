@@ -13,7 +13,7 @@ import { setScriptElapsed, setScriptPlaying, restoreScriptBones, setScriptBoneSt
 import { foreignFrame, onForeignPaused, resumeForeign, setSceneLookup } from './sandbox/engine.js';
 import { get } from 'svelte/store';
 import { phaseBegin, phaseEnd, PHASE_INPUT, PHASE_FLOW, PHASE_MODULES, PHASE_PHYSICS } from './perf/perfMarks.js'; // 34 PF: an import-free leaf
-import { flowGraphs, mutedFlowObjects, syncedAnimations, flowValues, flowTriggers, SCENE_GRAPH, startGraphMirror, allNodes, allEdges, flowPaused, runtimeGraph, orphanGraphIds } from '../stores/flowStore';
+import { flowGraphs, mutedFlowObjects, syncedAnimations, flowValues, flowValuesWanted, onFlowValuesRead, scriptErrors, flowTriggers, SCENE_GRAPH, startGraphMirror, allNodes, allEdges, flowPaused, runtimeGraph, orphanGraphIds } from '../stores/flowStore';
 // 21-F2: `isLocked` is the LOCAL play substate the recipe gate reads — see gamePlayActive
 import { objectsGroup, isLocked, sceneRevision, globalScene, noteVisibility } from '../stores/sceneStore';
 import { peers, showToast, showInfoToast, dismissToastById} from '../stores/appStore';
@@ -126,6 +126,7 @@ import { spawnedFromOf, transientObjects } from './transientObjects';
 import { instanceKey, extraCopyList, extraCopyFrom, onCopiesChanged } from './copyRegistry.js'; // 92-correct row 2: a leaf (the instancing, copyGraphs.js, loads with the first copy) // 31: a copy answers to its template (a leaf)
 import { pathCaptureNode } from './pathCaptureState'; // fix-batch-2: a leaf
 import { animateInEditor, EDITOR_MOTION_TYPES } from './editorMotion'; // 78 F6: a leaf
+import { createFlowTickIndex } from './flowTickIndex.js'; // a leaf
 import { publishLiveStates, liveStatesWanted } from './nodeLiveState'; // 78 F7: a leaf
 import { noteCheck, lastCheck, whyCardLine, whySentence, WHY_TYPES } from './triggerWhy.js'; // 78 F26: a leaf
 import { applyPatrolOnPath, pathPreviewHeld } from './path/pathRuntime.js'; // 78 F4: a three leaf
@@ -492,8 +493,7 @@ function freshStamp(node, stamp) {
  * wiping every cutoff there would refuse the next live pulse for no reason. */
 function pruneActionSeenAt() {
 	if (!actionSeenAt.size || !nodes.length) return;
-	const live = new Set(nodes.map((/** @type {any} */ n) => n.id));
-	for (const id of [...actionSeenAt.keys()]) if (!live.has(id)) actionSeenAt.delete(id);
+	for (const id of [...actionSeenAt.keys()]) if (!nodeById(nodes, id)) actionSeenAt.delete(id);
 }
 
 /** @type {any} */ let shaderRef = null;
@@ -571,6 +571,10 @@ function edgesInto(list, id) {
 }
 /** @type {any[]} */
 const NO_EDGES = [];
+/** the per-frame passes' node and wire lists (flowTickIndex.js says what may be in one) */
+const tickIndex = createFlowTickIndex(nodeById, SCENE_GRAPH);
+/** the lists of the graph as it is now: a rebuilt graph is a new array, so it starts them afresh */
+const idx = () => tickIndex.at(nodes, edges);
 
 /** @type {any[]} */ let nodes = [];
 /** @type {any[]} */ let edges = [];
@@ -1384,7 +1388,7 @@ function pickupHideEffects(time, ctx) {
 	const available = kit.impls.pickups?.available;
 	if (!available) return [];
 	const out = [];
-	for (const node of nodes) {
+	for (const node of idx().ofType('kit-pickups-collect')) {
 		if (node.type !== 'kit-pickups-collect' || node.data?.hide !== true) continue;
 		const d = resolveInputs(node, nodes, edges, time, ctx);
 		const wired = typeof d.pickup === 'string' && d.pickup && d.pickup !== '-None-' ? d.pickup : null;
@@ -1403,7 +1407,7 @@ function pickupHideEffects(time, ctx) {
  */
 function updatePointGrabNodes(time, ctx) {
 	let enabled = true;
-	for (const node of nodes) {
+	for (const node of idx().ofType('pointgrab')) {
 		if (node.type !== 'pointgrab') continue;
 		const data = resolveInputs(node, nodes, edges, time, ctx);
 		if (data.enabled === false || data.enabled === 0) enabled = false;
@@ -1418,8 +1422,7 @@ function updatePointGrabNodes(time, ctx) {
  */
 export function kinematicGrab(uuid) {
 	if (!uuid || muted.includes(uuid)) return null;
-	for (const node of nodes) {
-		if (node.type !== 'grabbable') continue;
+	for (const node of idx().ofType('grabbable')) {
 		const t = node.data?.target;
 		if ((typeof t === 'string' && t === uuid) || implicitOwnerOf(node) === uuid || reachesObjectSelector(node.id, uuid)) return node.data ?? {};
 	}
@@ -1467,8 +1470,7 @@ export function triggerPointOf(nodeId) {
 export function clapWanted() {
 	const ctx = runtimeCtx();
 	const t = syncedNow();
-	return nodes.some((node) => {
-		if (node.type !== 'onclap') return false;
+	return idx().ofType('onclap').some((node) => {
 		const data = resolveInputs(node, nodes, edges, t, ctx);
 		return !(data.enabled === false || data.enabled === 0);
 	});
@@ -1504,7 +1506,7 @@ function spawnTemplateOf(node, data) {
  * @param {number} time @param {any} ctx
  */
 function updateSpawnNodes(time, ctx) {
-	for (const node of nodes) {
+	for (const node of idx().ofType('spawn')) {
 		if (node.type !== 'spawn') continue;
 		seeActionNode(node, time);
 		const stamp = triggerStampFor(node.id, ctx);
@@ -1527,7 +1529,7 @@ function updateSpawnNodes(time, ctx) {
 		spawnerRef?.spawnFromNode?.(node.id, template, data);
 	}
 	// forget nodes that no longer exist, so a rebuilt node starts fresh
-	for (const id of [...spawnActed.keys()]) if (!nodes.some((n) => n.id === id)) spawnActed.delete(id);
+	for (const id of [...spawnActed.keys()]) if (!nodeById(nodes, id)) spawnActed.delete(id);
 }
 
 /** what a node whose runtime half is lazy needs from here (softbody/tearNodes.js) */
@@ -1547,7 +1549,7 @@ export const flowActs = {
  * @param {number} time @param {any} ctx
  */
 function updateDecalStampNodes(time, ctx) {
-	for (const node of nodes) {
+	for (const node of idx().ofType('decalstamp')) {
 		if (node.type !== 'decalstamp') continue;
 		seeActionNode(node, time);
 		const stamp = triggerStampFor(node.id, ctx);
@@ -1566,7 +1568,7 @@ function updateDecalStampNodes(time, ctx) {
 			.then((m) => m.stampDecalNode(node.id + ':' + stamp.toFixed(3), data, contact, owner))
 			.catch((err) => console.log('decal stamp failed', err));
 	}
-	for (const id of [...decalStampActed.keys()]) if (!nodes.some((n) => n.id === id)) decalStampActed.delete(id);
+	for (const id of [...decalStampActed.keys()]) if (!nodeById(nodes, id)) decalStampActed.delete(id);
 }
 
 /** a wired vector3 wins over the node's own dialled fallback.
@@ -1689,7 +1691,7 @@ export function hudOptionsOf(elementId, el) {
 function updateHudRuntime(time, ctx, now) {
 	// the screen nodes act on a trigger EDGE, so they are checked every frame; only the
 	// published value map is throttled
-	const hudNodes = nodes.filter((/** @type {any} */ n) => String(n.type ?? '').startsWith('hud'));
+	const hudNodes = idx().where('hud', (type) => String(type ?? '').startsWith('hud'));
 	// 21-E7.1: rows and pulses are element state that no NODE has to exist for —
 	// `api.hud.rows` writes rows with nothing wired at all, and the early return used to
 	// throw them away before they could ever be published.
@@ -1704,7 +1706,7 @@ function updateHudRuntime(time, ctx, now) {
 	// NODE-01: Show / hide / toggle a screen (the `fire` of hudscreen, families/hud.js). LOCAL on every peer.
 	fireHistoric('hudscreen', hudScreenActed, time, ctx);
 	for (const id of [...hudScreenActed.keys()])
-		if (!nodes.some((/** @type {any} */ n) => n.id === id)) hudScreenActed.delete(id);
+		if (!nodeById(nodes, id)) hudScreenActed.delete(id);
 	// 102b-hud (row 14, DEVX #26): show / hide ONE element. A trigger acts on its stamp edge (the
 	// hudscreen rule above, per peer like a screen); a wired `visible` input follows the value.
 	for (const node of hudNodes) {
@@ -1891,7 +1893,7 @@ function leaveCameraAfterPlay(uuid) {
 function updateHudSetNodes(time, ctx) {
 	fireHistoric('hudset', hudSetActed, time, ctx);
 	for (const id of [...hudSetActed.keys()])
-		if (!nodes.some((/** @type {any} */ n) => n.id === id)) hudSetActed.delete(id);
+		if (!nodeById(nodes, id)) hudSetActed.delete(id);
 }
 
 /** @type {Map<string, number>} */
@@ -1912,7 +1914,7 @@ const hudRowsActed = new Map();
 function updateHudRowsNodes(time, ctx) {
 	fireHistoric('hudrows', hudRowsActed, time, ctx);
 	for (const id of [...hudRowsActed.keys()])
-		if (!nodes.some((/** @type {any} */ n) => n.id === id)) hudRowsActed.delete(id);
+		if (!nodeById(nodes, id)) hudRowsActed.delete(id);
 }
 
 /** the rows each Leaderboard node last wrote, so an unchanged board writes nothing
@@ -1935,7 +1937,7 @@ const boardWrote = new Map();
  * @param {number} time @param {any} ctx
  */
 function updateLeaderboardNodes(time, ctx) {
-	for (const node of nodes) {
+	for (const node of idx().ofType('leaderboard')) {
 		if (node.type !== 'leaderboard') continue;
 		const data = resolveInputs(node, nodes, edges, time, ctx);
 		const element = String(data.element ?? '').trim();
@@ -1952,7 +1954,7 @@ function updateLeaderboardNodes(time, ctx) {
 		setHudRows(element, rows);
 	}
 	for (const id of [...boardWrote.keys()])
-		if (!nodes.some((/** @type {any} */ n) => n.id === id)) boardWrote.delete(id);
+		if (!nodeById(nodes, id)) boardWrote.delete(id);
 }
 
 /** @type {Map<string, number>} */
@@ -2143,7 +2145,7 @@ function sourcesInto(node, handle) {
 function updateBehaviourInputs(time, ctx) {
 	if (!behavioursRef) return;
 	const live = new Set();
-	for (const node of nodes) {
+	for (const node of idx().ofType('behaviour')) {
 		if (node.type !== 'behaviour') continue;
 		/** @type {Set<string>} */
 		const handles = new Set();
@@ -2287,7 +2289,7 @@ let dialogueLoading = false;
 /** @type {any} */ let dialogueSeam = null;
 /** @param {number} time @param {any} ctx */
 function updateDialogueNodes(time, ctx) {
-	const list = nodes.filter((/** @type {any} */ n) => n.type === 'dialogue');
+	const list = idx().ofType('dialogue');
 	if (!dialogueRef) {
 		if (list.length && !dialogueLoading) {
 			dialogueLoading = true;
@@ -2321,17 +2323,19 @@ function updateDialogueNodes(time, ctx) {
 	dialogueRef.tickDialogues(list, dialogueSeam, time, ctx);
 }
 
+/** does a node of this type act on a trigger in updateGameNodes? @param {any} type */
+const isGameAct = (type) => nodeFireOf(type)?.gate === 'seen' || type === 'playseq' || KIT_ACTION_TYPES.has(type);
 /** @param {number} time @param {any} ctx */
 function updateGameNodes(time, ctx) {
 	const game = viewGame(); // 48 D1: the paused view's own state while it holds a sandbox
 
 	// 1. the ACTIONS, on a fresh trigger stamp only
-	for (const node of nodes) {
+	for (const node of idx().where('gameAct', isGameAct)) {
 		const type = node.type;
 		// NODE-01: a Game-family action fires through its definition (`fire`, families/game.js); the gate
 		// below (seen, consumed, stale) and the node order stay here, so every peer acts on the same edge
 		const fire = nodeFireOf(type);
-		if (fire?.gate !== 'seen' && type !== 'playseq' && !KIT_ACTION_TYPES.has(type)) continue;
+		if (!isGameAct(type)) continue;
 		seeActionNode(node, time);
 		const stamp = triggerStampFor(node.id, ctx);
 		if (stamp === null) continue;
@@ -2362,10 +2366,10 @@ function updateGameNodes(time, ctx) {
 		}
 	}
 	for (const id of [...gameActed.keys()])
-		if (!nodes.some((/** @type {any} */ n) => n.id === id)) gameActed.delete(id);
+		if (!nodeById(nodes, id)) gameActed.delete(id);
 
 	// 1a. 30b (core-games): Game Music is a DECLARATION (present = wanted), read per frame
-	updateGameMusicNodes(nodes, (/** @type {any} */ node) => resolveInputs(node, nodes, edges, time, ctx), game.state);
+	updateGameMusicNodes(idx().ofType('gamemusic'), (/** @type {any} */ node) => resolveInputs(node, nodes, edges, time, ctx), game.state);
 
 	// 1b. 21-F4 ALLPLAYERS — the group-travel gate. Each peer evaluates the wired
 	// condition for ITSELF (my answer about my player), publishes the verdict through
@@ -2376,7 +2380,7 @@ function updateGameNodes(time, ctx) {
 	// means nobody is ready.
 	if (presenceRef) {
 		/** @type {Set<string>} */ const liveGates = new Set();
-		for (const node of nodes) {
+		for (const node of idx().ofType('allplayers')) {
 			if (node.type !== 'allplayers') continue;
 			liveGates.add(node.id);
 			const data = resolveInputs(node, nodes, edges, time, ctx);
@@ -2413,7 +2417,7 @@ function updateGameNodes(time, ctx) {
 		}
 		const from = lastGameState;
 		lastGameState = game.state;
-		for (const node of nodes) {
+		for (const node of idx().ofType('ongamestate')) {
 			if (node.type !== 'ongamestate') continue;
 			const wanted = String(node.data?.state ?? 'playing');
 			const edge = node.data?.edge ?? 'enter';
@@ -2423,7 +2427,7 @@ function updateGameNodes(time, ctx) {
 			if (hit) applyNodeTrigger(node.id, logicNow(), false);
 		}
 		if (from && game.state !== 'playing') cameraShown = '';
-		for (const node of nodes) {
+		for (const node of idx().ofType('gamestart')) {
 			if (node.type !== 'gamestart') continue;
 			if (game.state !== String(node.data?.state ?? 'playing')) continue;
 			const data = resolveInputs(node, nodes, edges, time, ctx);
@@ -2460,8 +2464,7 @@ function updatePlayEdgeNodes(_time, _ctx) {
 		playEdgeSeen[who] = on;
 		if (before === null || before === on) continue;
 		const type = on ? 'onplaystart' : 'onplaystop';
-		for (const node of nodes) {
-			if (node.type !== type) continue;
+		for (const node of idx().ofType(type)) {
 			if ((node.data?.who === 'me' ? 'me' : 'session') !== who) continue;
 			applyNodeTrigger(node.id, logicNow(), false);
 		}
@@ -2553,7 +2556,7 @@ const areaSeen = new Map();
 function updateAreaNodes(time, ctx) {
 	const playing = gameFeelActive();
 	let any = false;
-	for (const node of nodes) {
+	for (const node of idx().ofType('onarea')) {
 		if (node.type !== 'onarea') continue;
 		any = true;
 		const player = (node.data?.to ?? 'player') === 'player';
@@ -2576,7 +2579,7 @@ function updateAreaNodes(time, ctx) {
 		applyNodeTrigger(node.id, syncedNow(), player ? replicatesPulse(node) : false);
 	}
 	if (!any && !areaSeen.size) return;
-	for (const id of [...areaSeen.keys()]) if (!nodes.some((/** @type {any} */ n) => n.id === id)) areaSeen.delete(id);
+	for (const id of [...areaSeen.keys()]) if (!nodeById(nodes, id)) areaSeen.delete(id);
 }
 
 /** A late joiner arrives with the state ALREADY set, so there is no transition to react
@@ -2697,7 +2700,7 @@ function updateCharNodes(time, ctx) {
 	// simply PRESENT, so it is read every tick and written only on change (setCharControl
 	// owns that comparison — a per-tick store write would be 60 notifications a second
 	// to a threlte task and a subscribed component).
-	const declarations = nodes.filter((/** @type {any} */ n) => n.type === 'charcontroller');
+	const declarations = idx().ofType('charcontroller');
 	if (!declarations.length) {
 		// 78 F11: walking with no controller node gets the DEFAULT walker (see defaultWalker)
 		setCharControl(defaultWalker());
@@ -2763,7 +2766,7 @@ function updateCharNodes(time, ctx) {
 	const seen = new Set();
 	/** @type {any} */ let actNode = null;
 	const firedHere = (/** @type {string} */ handle) => fired(actNode, handle);
-	for (const node of nodes) {
+	for (const node of idx().where('charAct', (type) => !!nodeTriggerOf(type)?.act)) {
 		// NODE-01 part A: an action node's turn lives on its definition (`trigger.act`, families/character.js)
 		const act = nodeTriggerOf(node.type)?.act;
 		if (!act) continue;
@@ -3022,7 +3025,7 @@ function onceMoment(node, ctx) {
  * @param {any} ctx @param {Map<string, number>} [fired] the dedupe map (the paused view passes its own)
  */
 function updateDerivedPulses(ctx, fired = scheduledFired) {
-	for (const node of nodes) {
+	for (const node of idx().where('derived', (type) => type === 'once' || SCHEDULED_TYPES.includes(type))) {
 		const scheduled = SCHEDULED_TYPES.includes(node.type);
 		if (!scheduled && node.type !== 'once') continue;
 		const handles = scheduleHandles(node.type);
@@ -3052,13 +3055,27 @@ function updateDerivedPulses(ctx, fired = scheduledFired) {
 		}
 	}
 	for (const key of [...fired.keys()])
-		if (!nodes.some((/** @type {any} */ n) => n.id === key.slice(0, key.lastIndexOf('|'))))
+		if (!nodeById(nodes, key.slice(0, key.lastIndexOf('|'))))
 			fired.delete(key);
 }
 
 /** 102b-papercuts: the last truthiness of each Script event output, keyed `<node>#<output>`. LOCAL:
  * every peer runs the same pure code against the same replicated inputs and clock. @type {Map<string, boolean>} */
 const scriptEventLevels = new Map();
+
+/** a code node's resolved output list -> its event outputs (the resolver keeps one list per text and never edits it)
+ * @type {WeakMap<any[], any[]>} */
+const eventOutputs = new WeakMap();
+const isEventOutput = (/** @type {any} */ o) => o.type === 'event';
+/** @param {any} data a Script node's data @returns {any[]} */
+function eventOutputsOf(data) {
+	const cn = codeNode(data);
+	if (!cn) return scriptOutputs(data).filter(isEventOutput); // declared on the data, which may be edited in place
+	if (cn.kind !== 'value') return NO_EDGES;
+	let events = eventOutputs.get(cn.outputs);
+	if (!events) eventOutputs.set(cn.outputs, (events = cn.outputs.filter(isEventOutput)));
+	return events;
+}
 
 /** how long after an input pulse a script event still takes that pulse's stamp (a slow tick, a late peer) */
 const SCRIPT_EVENT_ADOPT_S = 2;
@@ -3096,10 +3113,10 @@ function scriptEventMoment(node, key, time, ctx) {
  */
 function updateScriptEvents(time, ctx) {
 	let any = false;
-	for (const node of nodes) {
+	for (const node of idx().ofType('script')) {
 		// a library instance declares its outputs in the module text, not on its data (TEMP-24: std/timer `done`)
 		if (node.type !== 'script' || !(Array.isArray(node.data?.outputs) || typeof node.data?.use === 'string' || typeof node.data?.code === 'string')) continue;
-		const events = scriptOutputs(node.data).filter((o) => o.type === 'event');
+		const events = eventOutputsOf(node.data);
 		if (!events.length) continue;
 		any = true;
 		const value = /** @type {any} */ (evalNode(node, nodes, edges, time, new Set(), ctx));
@@ -3115,7 +3132,7 @@ function updateScriptEvents(time, ctx) {
 	if (!any && !scriptEventLevels.size) return;
 	for (const key of [...scriptEventLevels.keys()]) {
 		const id = key.slice(0, key.indexOf('#'));
-		if (!nodes.some((/** @type {any} */ n) => n.id === id)) scriptEventLevels.delete(key);
+		if (!nodeById(nodes, id)) scriptEventLevels.delete(key);
 	}
 }
 
@@ -3327,10 +3344,7 @@ function implicitOwnerOf(node) {
 	if (!graph || graph === SCENE_GRAPH) return null;
 	if (muted.includes(graph)) return null;
 	if (node.__instanceFrom && muted.includes(node.__instanceFrom)) return null; // 92-correct: a muted template mutes its copies
-	const wired = edges.some(
-		(e) => e.source === node.id && nodeById(nodes, e.target)?.type === 'objectselector'
-	);
-	return wired ? null : graph;
+	return idx().wiredToSelector().has(node.id) ? null : graph;
 }
 
 /**
@@ -3664,6 +3678,8 @@ function typedFallback(vtype) {
 // (4.4: switcher outputs its selected index)
 /** NODE-01 part A: the value sources wired straight to an object (`drive`), plus the selector itself */
 const sourceValueTypes = [...coreDriveTypes(), 'objectselector'];
+/** both lists, for the test every wire of every resolve makes */
+const VALUE_SOURCES = new Set([...valueTypes, ...sourceValueTypes]);
 
 /** djb2 hash of a string -> uint32 (Random seed) @param {string} str */
 function hashString(str) {
@@ -4019,8 +4035,7 @@ export function resolveInputs(node, allNodes, allEdges, time, ctx = null) {
 		// A1: a module value node is a third kind of source — without this a module
 		// value could never reach a consumer's named input, only a card readout
 		if (
-			!valueTypes.includes(source.type) &&
-			!sourceValueTypes.includes(source.type) &&
+			!VALUE_SOURCES.has(source.type) &&
 			!moduleValueNodes[source.type] &&
 			!(source.type === 'script' && isScriptValue(source.data)) && // 34 D3
 			source.type !== 'behaviour' // 36 (U10): a behaviour's state outputs
@@ -5306,7 +5321,7 @@ const jointArrivals = new Map();
  * nothing for history.
  */
 function updateJointReached() {
-	const reach = nodes.filter((/** @type {any} */ n) => n.type === 'jointreached');
+	const reach = idx().ofType('jointreached');
 	if (!reach.length) {
 		if (jointArrivals.size) jointArrivals.clear();
 		if (jointLatches.size) for (const key of [...jointLatches.keys()]) if (!nodeById(nodes, key.split('|')[0])) jointLatches.delete(key);
@@ -5447,7 +5462,7 @@ function fireNode(fire, node, data, stamp, time, ctx, target) {
  */
 function fireHistoric(type, acted, time, ctx) {
 	const fire = nodeFireOf(type);
-	for (const node of nodes) {
+	for (const node of idx().ofType(type)) {
 		if (node.type !== type) continue;
 		const stamp = triggerStampFor(node.id, ctx);
 		if (stamp === null) continue;
@@ -5474,14 +5489,16 @@ function tickPairsOf(type, pairTick, time, ctx) {
 	const stamp = pairTick.stamp;
 	/** @type {{node: any, uuid: string, trigger?: number|null}[]} */
 	const pairs = [];
+	const wires = idx().wiresFrom(type, (t) => t === type);
+	const own = idx().ofType(type);
 	if (pairTick.keyed === false) {
 		const extra = pairTick.extra;
-		edges.forEach((edge) => {
+		wires.forEach((edge) => {
 			const source = nodeById(nodes, edge.source);
 			if (source?.type !== type) return;
 			pushSelectorPairs(pairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx), extra ? extra(source, RT) : undefined);
 		});
-		nodes.forEach((node) => {
+		own.forEach((node) => {
 			if (node.type !== type) return;
 			const uuid = implicitOwnerOf(node);
 			if (!uuid) return;
@@ -5490,7 +5507,7 @@ function tickPairsOf(type, pairTick, time, ctx) {
 		});
 		return pairs;
 	}
-	edges.forEach((edge) => {
+	wires.forEach((edge) => {
 		const source = nodeById(nodes, edge.source);
 		if (source?.type !== type) return;
 		/** @type {any[]} */
@@ -5500,7 +5517,7 @@ function tickPairsOf(type, pairTick, time, ctx) {
 		for (const pair of made)
 			pairs.push(pair.key ? (stamp ? { node: { ...pair.node, id: pair.key }, uuid: pair.uuid, trigger: pair.trigger } : { node: { ...pair.node, id: pair.key }, uuid: pair.uuid }) : pair);
 	});
-	nodes.forEach((node) => {
+	own.forEach((node) => {
 		if (node.type !== type) return;
 		// gaps-play-3: a Particles / Sound naming its object (`target`) runs there from any graph, so a
 		// button's click drives the smoke in another object with no selector chain
@@ -5523,12 +5540,12 @@ function pushAmbientClips(blendPairs) {
 		if (!read) return;
 		blendPairs.push({ node: { id: node.id + '#clips', data: { walkSpeed: 1, runSpeed: 2.5, crossfade: 0.3, speed: read.speed } }, uuid, wired: true });
 	};
-	edges.forEach((edge) => {
+	idx().wiresFrom('ambientanimal', (type) => type === 'ambientanimal').forEach((edge) => {
 		const source = nodeById(nodes, edge.source);
 		if (source?.type !== 'ambientanimal' || source.data?.clips === false) return;
 		for (const uuid of targetUuidsOf(edge)) ambientClips(source, uuid);
 	});
-	nodes.forEach((node) => {
+	idx().ofType('ambientanimal').forEach((node) => {
 		if (node.type !== 'ambientanimal' || node.data?.clips === false) return;
 		const uuid = directTargetOf(node) ?? implicitOwnerOf(node);
 		if (uuid) ambientClips(node, uuid);
@@ -5537,7 +5554,7 @@ function pushAmbientClips(blendPairs) {
 
 /** 57 M11: an On Animation State node loads the state-machine runtime (NODE-01: Set Animation Parameter's run asks) */
 function primeOnAnimState() {
-	if (!animGraphRef && nodes.some((/** @type {any} */ node) => node.type === 'onanimstate')) primeAnimGraph();
+	if (!animGraphRef && idx().ofType('onanimstate').length) primeAnimGraph();
 }
 
 /**
@@ -6146,6 +6163,60 @@ export function flowDebugRuntime() {
 	};
 }
 
+/**
+ * The live readout: the value of every node that gives one, for the cards, the ⓘ panel and a module's `nodeValue`.
+ * @param {number} time @param {any} ctx @param {any[]} nodes @param {any[]} edges @returns {Record<string, any>}
+ */
+function readoutOf(time, ctx, nodes, edges) {
+	/** @type {Record<string, any>} */
+	const values = {};
+	/** @type {Map<string, boolean>} */
+	const reads = new Map();
+	for (const node of nodes) {
+		let read = reads.get(node.type);
+		if (read === undefined) {
+			read =
+				// H5: objectflow returns a handle MAP, not a scalar — no card readout
+				// A1: a module value node gets the same on-card live readout for free
+				((valueTypes.includes(node.type) || !!moduleValueNodes[node.type]) && node.type !== 'objectflow') ||
+				// 36 (U10): a behaviour's state outputs (the ⓘ panel's wired rows read them)
+				node.type === 'behaviour' ||
+				// 37 (R6): the multiplexer card shows what its `value` output carries
+				node.type === 'switcher';
+			reads.set(node.type, read);
+		}
+		// 34 D3: a value script's card shows its outputs (a handle map, read per name)
+		if (read || (node.type === 'script' && isScriptValue(node.data))) values[node.id] = evalNode(node, nodes, edges, time, new Set(), ctx);
+	}
+	return values;
+}
+
+/**
+ * Does running this node do more than give its value? A module's value node is the module's own code; a Script
+ * reports its errors on its card and in Play; a Timer runs what is wired into it at another time. The app's own
+ * nodes and the library functions it runs natively only read (a library node that holds an error still runs, so a
+ * mended one clears it). @param {any} node @param {Record<string, any>} errors
+ */
+function readoutRuns(node, errors) {
+	if (node.type === 'timer' || moduleValueNodes[node.type]) return true;
+	if (node.type !== 'script' || !isScriptValue(node.data)) return false;
+	const cn = codeNode(node.data);
+	return !cn?.ok || !cn.native || !!errors[node.id];
+}
+
+/** the readout nobody asked for yet, as of the tick it was due @type {{ time: number, ctx: any, nodes: any[], edges: any[] } | null} */
+let readoutOwed = null;
+onFlowValuesRead(() => {
+	const owed = readoutOwed;
+	if (!owed) return;
+	readoutOwed = null;
+	try {
+		flowValues.set(readoutOf(owed.time, owed.ctx, owed.nodes, owed.edges));
+	} catch (error) {
+		noteFrameFailure('live readout', error);
+	}
+});
+
 let lastRunAt = -1000;
 /** 27-C: per-frame failures are rate-limited per KIND — first three, then one per 300.
  * A throwing frame task is the loudest thing in the app otherwise, and the noise is what
@@ -6158,6 +6229,34 @@ function noteFrameFailure(kind, error) {
 	if (n <= 3 || n % 300 === 0) log('warn', 'flow', kind + ' failed (' + n + ')', String(error));
 }
 
+/**
+ * The effect pass's object lookup: the scene is walked once, not once per driven object. A hit is taken only while it
+ * still hangs in the scene under that uuid (an effect may take an object out); anything else asks the scene itself.
+ * @param {number} many how many objects are driven @returns {(uuid: string) => any}
+ */
+function objectFinder(many) {
+	const search = (/** @type {string} */ uuid) => sceneObjects?.getObjectByProperty('uuid', uuid);
+	if (many < 8) return search;
+	/** @type {Map<string, any>} */
+	const found = new Map();
+	sceneObjects.traverse((/** @type {any} */ o) => {
+		if (!found.has(o.uuid)) found.set(o.uuid, o); // the first one wins, as in the search
+	});
+	return (uuid) => {
+		const hit = found.get(uuid);
+		if (hit?.uuid === uuid) for (let o = hit; o; o = o.parent) if (o === sceneObjects) return hit;
+		return search(uuid);
+	};
+}
+
+/** a type that can act on an object (the module registry fills later, so this is asked again every tick); a
+ * Script is one until its data says it gives a value @param {any} type */
+const isEffectType = (type) => type === 'script' || animationTypes.includes(type) || !!moduleEffects[type];
+/** @param {any} type */
+const namesTarget = (type) => DIRECT_TARGET_TYPES.has(type);
+/** @param {any} type */
+const isPhysicsAction = (type) => PHYSICS_ACTION_TYPES.has(type);
+
 /** @param {number} now */
 function runTick(now) {
 	poseStage = new Map(); // 96 R5: refilled by this tick's effect pass
@@ -6167,6 +6266,7 @@ function runTick(now) {
 	}
 	if (now - lastRunAt < 3) return;
 	lastRunAt = now;
+	idx().verify();
 	selectorEpoch++; // 102b-flows: many-target selector sets re-resolve once this tick
 	// wall clock (wrapped daily to keep float noise low) -> same phase on every peer
 	// 21-E5: POLL THE GAMEPAD FIRST, ahead of runtimeCtx(). There is no event for a
@@ -6206,13 +6306,12 @@ function runTick(now) {
 	// BEFORE effects run, so Flow Inputs read this tick's scene values
 	/** @type {Record<string, Record<string, any>>} */
 	const nextInputs = {};
-	nodes.forEach((embed) => {
-		if (embed.type !== 'objectflow') return;
+	idx().ofType('objectflow').forEach((embed) => {
 		const target = embed.data?.flowUuid;
 		if (!target) return;
 		const bucket = nextInputs[target] ?? (nextInputs[target] = {});
-		edges.forEach((e) => {
-			if (e.target !== embed.id || !e.targetHandle) return;
+		edgesInto(edges, embed.id).forEach((e) => {
+			if (!e.targetHandle) return;
 			const src = nodeById(nodes, e.source);
 			if (!src) return;
 			const v = unwrapHandle(evalNode(src, nodes, edges, time, new Set(), ctx), e);
@@ -6249,7 +6348,10 @@ function runTick(now) {
 			(node.type === 'script' && !isScriptValue(node.data))) && // 34 D3: outputs = a value
 		!dormant(node);
 	if (sceneObjects) {
-		edges.forEach((edge) => {
+		// the nodes that may be an effect with somewhere to go. What their DATA says (dormant, a script's
+		// outputs, the target, a muted object) is asked below, every frame
+		const candidates = idx().effects(isEffectType, namesTarget);
+		candidates.edges.forEach((edge) => {
 			const source = nodeById(nodes, edge.source);
 			if (!source || !isEffectNode(source)) return;
 			// 102b-flows: a many-target selector fans the effect out over its whole set
@@ -6266,7 +6368,7 @@ function runTick(now) {
 			active.get(hide.uuid).push(hide.anim);
 		}
 		// H1: object-graph effects with no explicit selector target their owner
-		nodes.forEach((node) => {
+		candidates.nodes.forEach((node) => {
 			if (!isEffectNode(node)) return;
 			const uuid = directTargetOf(node) ?? implicitOwnerOf(node); // 85b R10: a named target first
 			if (!uuid) return;
@@ -6280,10 +6382,11 @@ function runTick(now) {
 	// one that stopped, was deleted, is paused or failed has let go of it (96 union: only what a script posed
 	// from THIS tick; the pose stage takes its own back, see preparePoseStage)
 	restoreScriptBones(false);
+	const objectOf = objectFinder(active.size);
 	// restore objects whose animations were disconnected/deleted
 	baseState.forEach((base, uuid) => {
 		if (!active.has(uuid)) {
-			const object = sceneObjects?.getObjectByProperty('uuid', uuid);
+			const object = objectOf(uuid);
 			if (object) restoreBase(object, base);
 			if (object && shownLastTick.has(uuid)) noteShown(uuid, object.visible);
 			shownLastTick.delete(uuid);
@@ -6294,7 +6397,7 @@ function runTick(now) {
 	/** 40 F15: the Body Wave (node, object) keys still driven this tick @type {Set<string>} */
 	const liveWaves = new Set();
 	active.forEach((anims, uuid) => {
-		const object = sceneObjects.getObjectByProperty('uuid', uuid);
+		const object = objectOf(uuid);
 		if (!object) {
 			baseState.delete(uuid);
 			shownLastTick.delete(uuid);
@@ -6363,7 +6466,7 @@ function runTick(now) {
 	tickIdleSway(effectTime(time));
 	softNow()?.settleSoftNodes(effectTime(time));
 	// 85 N5: + a sway / water node that went away puts the original material back
-	windRt?.tickWind(nodes, (/** @type {any} */ n) => resolveInputs(n, nodes, edges, time, ctx), effectTime(time), liveSway);
+	windRt?.tickWind(idx().ofType('setwind'), (/** @type {any} */ n) => resolveInputs(n, nodes, edges, time, ctx), effectTime(time), liveSway);
 	liveSway = new Set();
 	// 85 I2: a highlight that went away puts the authored glow back
 	prunePressNodes(liveHighlights);
@@ -6384,12 +6487,12 @@ function runTick(now) {
 	// 48 D1: physics actions + spawns belong to the physics INITIATOR, possibly this peer — with
 	// other players connected they keep running live through a debugger pause (ownTime/ownCtx)
 	if (ownLive) toLive();
-	edges.forEach((edge) => {
+	idx().wiresFrom('physics', isPhysicsAction).forEach((edge) => {
 		const source = nodeById(nodes, edge.source);
 		if (!source || !PHYSICS_ACTION_TYPES.has(source.type)) return;
 		pushSelectorPairs(physicsPairs, edge, source, () => resolveInputs(source, nodes, edges, ownTime, ownCtx));
 	});
-	nodes.forEach((node) => {
+	idx().where('physics', isPhysicsAction).forEach((node) => {
 		if (!PHYSICS_ACTION_TYPES.has(node.type)) return;
 		const uuid = implicitOwnerOf(node);
 		const data = resolveInputs(node, nodes, edges, ownTime, ownCtx);
@@ -6459,24 +6562,15 @@ function runTick(now) {
 	// live value/logic readouts (133): recompute ~6/s and publish for the cards
 	if (now - lastValuesAt > 150) {
 		lastValuesAt = now;
-		/** @type {Record<string, any>} */
-		const values = {};
-		for (const node of nodes) {
-			// H5: objectflow returns a handle MAP, not a scalar — no card readout
-			// A1: a module value node gets the same on-card live readout for free
-			if (
-				((valueTypes.includes(node.type) || moduleValueNodes[node.type]) &&
-					node.type !== 'objectflow') ||
-				// 34 D3: a value script's card shows its outputs (a handle map, read per name)
-				(node.type === 'script' && isScriptValue(node.data)) ||
-				// 36 (U10): a behaviour's state outputs (the ⓘ panel's wired rows read them)
-				node.type === 'behaviour' ||
-				// 37 (R6): the multiplexer card shows what its `value` output carries
-				node.type === 'switcher'
-			)
-				values[node.id] = evalNode(node, nodes, edges, time, new Set(), ctx);
+		readoutOwed = null;
+		if (dbg.armed || flowValuesWanted()) flowValues.set(readoutOf(time, ctx, nodes, edges));
+		else {
+			// nobody reads it (Play, an export, the node editor closed): keep what it takes to answer a read, and
+			// run only the code whose run is itself seen (an author's script reports its errors)
+			readoutOwed = { time, ctx, nodes, edges };
+			const errors = get(scriptErrors);
+			for (const node of nodes) if (readoutRuns(node, errors)) evalNode(node, nodes, edges, time, new Set(), ctx);
 		}
-		flowValues.set(values);
 	}
 
 	// H3: while a Key Press node's key is HELD locally, re-stamp its trigger
@@ -6492,7 +6586,7 @@ function runTick(now) {
 		if (paused && (held.size || padHeld.size)) toLive();
 		if (held.size || padHeld.size) {
 			const trigs = get(flowTriggers);
-			nodes.forEach((node) => {
+			idx().where('key', (type) => !!nodeTriggerOf(type)?.key).forEach((node) => {
 				const device = nodeTriggerOf(node.type)?.key; // NODE-01 part A (families/triggers.js)
 				if (!device) return;
 				const isPad = device === 'gamepad';
@@ -6512,8 +6606,8 @@ function runTick(now) {
 	// embedded Object Flow reads (one-frame latency by design)
 	/** @type {Record<string, Record<string, any>>} */
 	const nextOutputs = {};
-	nodes.forEach((node) => {
-		if (node.type !== 'flowoutput' || !node.__graph || node.__graph === SCENE_GRAPH) return;
+	idx().ofType('flowoutput').forEach((node) => {
+		if (!node.__graph || node.__graph === SCENE_GRAPH) return;
 		const name = node.data?.name ?? 'out';
 		(nextOutputs[node.__graph] ??= {})[name] = evalNode(node, nodes, edges, time, new Set(), ctx);
 	});

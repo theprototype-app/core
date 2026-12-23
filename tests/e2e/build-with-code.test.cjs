@@ -6,6 +6,12 @@ const h = require('./helpers.cjs');
 const { short, hostWithAgent } = require('./lib/agentExport.cjs');
 const { PROGRAM, modelOn, same, card, build } = require('./lib/builtModel.cjs');
 
+/** a small table with a cloth on it: every finishing helper once */
+const FINISHED = `const wood = material({color: "#7a5230", tile: 0.5, relief: {kind: "grain"}});
+add(box(1, 0.8, 1, {bevel: 0.01}).move(0, 0.4, 0).refine(0.06).material(wood).name("table").wear({rule: "edges", color: "#d8b48a", width: 0.05, uneven: 0.5}));
+add(grid((u, v) => [(u - 0.5) * 1.5, 0.95, (v - 0.5) * 1.5], 30, 30).material({color: "#b03040", doubleSide: true}).name("cloth").drape({weight: 0.7}));
+shade({reach: 0.3});`;
+
 const CAP_MS = 9 * 60 * 1000;
 setTimeout(() => {
 	console.error('SCRIPT FAILED: build-with-code passed its ' + CAP_MS / 60000 + ' min cap');
@@ -97,14 +103,39 @@ h.run(async () => {
 		await h.connect(D, A);
 		await h.eventually(() => modelOn(D.page, uuid), (m) => same(m, onA), '5. a late joiner has the same model', 90000);
 
+		// --- the finishing helpers, in the real worker: relief, wear, a cloth that settles, soft shading
+		const fine = await build(A.page, T, { code: FINISHED, name: 'Finished' });
+		h.check(!fine.error && fine.surfaces?.some((/** @type {string} */ l) => /^drape "cloth": \d+ of \d+ points touch/.test(l)), '6. the finishing work is told: ' + short(fine.surfaces ?? fine));
+		const finish = (/** @type {any} */ page) => page.evaluate((/** @type {string} */ u) => {
+			/** @type {any} */ let g;
+			/** @type {any} */ (window).__tp.test.v1.objectsGroup.subscribe((/** @type {any} */ x) => (g = x))();
+			const o = g?.getObjectByProperty('uuid', u);
+			if (!o) return null;
+			const out = { meshes: 0, normals: 0, painted: 0, dark: 255, low: 9 };
+			o.updateWorldMatrix(true, true);
+			o.traverse((/** @type {any} */ m) => {
+				if (!m.isMesh) return;
+				out.meshes++;
+				if (m.material.normalMap?.image?.width) out.normals++;
+				const c = m.geometry.attributes.color, p = m.geometry.attributes.position;
+				if (c && m.material.vertexColors) out.painted++;
+				for (let i = 0; c && i < c.count; i++) out.dark = Math.min(out.dark, Math.round(c.getX(i) * 255));
+				if (m.material.side === 2) for (let i = 0; i < p.count; i++) out.low = Math.min(out.low, Math.round(p.getY(i) * 100) / 100);
+			});
+			return out;
+		}, fine.uuid);
+		const good = (/** @type {any} */ f) => f?.meshes === 2 && f.normals === 1 && f.painted === 2 && f.dark < 120 && f.low < 0.75 && f.low > -0.01;
+		await h.eventually(() => finish(A.page), good, '6. relief, paint and shading are on the model, the cloth hangs over the table', 60000);
+		const mine = JSON.stringify(await finish(A.page));
+		await h.eventually(() => finish(B.page), (f) => JSON.stringify(f) === mine, '6. the peer has the same finish', 60000);
+
 		// --- a program that fails, then a No
 		const bad = await build(A.page, T, { code: 'const r = 1;\nadd(sphere(r).move(NaN, 0, 0));', name: 'Bad' });
-		h.check(bad.built === false && bad.line === 2, '6. an error names its line and builds nothing: ' + short(bad));
+		h.check(bad.built === false && bad.line === 2, '7. an error names its line and builds nothing: ' + short(bad));
 
 		// --- three questions open: the host's tab refuses the next by itself, which is not a No and starts no wait
 		/** @type {string[]} */ const looks = [];
 		for (const exposure of [1.3, 1.2, 1.1]) looks.push((await T('set_sky', { exposure })).confirmId);
-		const lookCards = A.page.locator('.tp-toast', { hasText: 'wants to change the whole scene' });
 		h.check(looks.every(Boolean) && new Set(looks).size === 3, '7a. premise: three questions are open: ' + short(looks));
 		for (const size of [1.2, 1.3]) {
 			const full = await T('build_with_code', { code: 'add(box(1, 1, ' + size + '));', name: 'Fourth' });
@@ -114,18 +145,23 @@ h.run(async () => {
 			h.check(looks.every((id) => r.openQuestions?.some((/** @type {any} */ o) => o.confirmId === id)), '7a. the answer names the open ones (' + size + ')');
 		}
 		h.check((await A.page.locator('.tp-toast', { hasText: '"Fourth"' }).count()) === 0, '7a. the host saw no fourth card');
-		for (let left = 3; left > 0; left--) {
-			await lookCards.last().getByRole('button', { name: 'Deny', exact: true }).click({ timeout: 20000 });
-			await h.eventually(() => lookCards.count(), (n) => n < left, '7a. a card answered, ' + (left - 1) + ' left', 10000);
+		// a card leaves the screen after 15 s and its question stays in the bell's list: answered there, however slow the host
+		const said = async () => (await Promise.all(looks.map((id) => T('set_sky', { confirmId: id })))).filter((r) => r.denied === true).length;
+		await A.page.locator('#notif-bell').click();
+		const lookRows = A.page.locator('#notif-panel .notif-row', { hasText: 'wants to change the whole scene' });
+		for (let no = 1; no <= 3; no++) {
+			await lookRows.getByRole('button', { name: 'Deny', exact: true }).first().click({ timeout: 20000 });
+			await h.eventually(said, (n) => n === no, '7a. ' + no + ' of 3 answered', 10000);
 		}
+		await A.page.locator('.notif-backdrop').click({ position: { x: 5, y: 5 } });
 		for (const id of looks) h.check((await T('set_sky', { confirmId: id, wait: 20 })).denied === true, '7a. a real Deny still reads as a No');
 
 		const no = await T('build_with_code', { code: 'add(box(1, 1, 1));', name: 'Box' });
 		await card(A.page).getByRole('button', { name: 'Deny', exact: true }).click({ timeout: 20000 });
 		const denied = await T('build_with_code', { confirmId: no.confirmId, wait: 20 });
-		h.check(denied.denied === true, '7. a No builds nothing: ' + short(denied));
+		h.check(denied.denied === true, '8. a No builds nothing: ' + short(denied));
 		const again = await T('build_with_code', { code: 'add(box(1, 1, 1.1));', name: 'Box' });
-		h.check(!again.needsConfirm && again.refused === true, '7. and no new question straight after it: ' + short(again));
+		h.check(!again.needsConfirm && again.refused === true, '8. and no new question straight after it: ' + short(again));
 	} finally {
 		await close();
 	}

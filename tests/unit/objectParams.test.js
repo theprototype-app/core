@@ -56,6 +56,7 @@ const REAL = {
 	layer2d: { layer2d: null },
 	cloth: { cloth: null },
 	rope: { rope: null },
+	breakable: { breakable: null },
 	fluidEmitter: { fluidEmitter: null },
 	flowPath: { flowPath: null },
 	portal: { portal: null },
@@ -133,13 +134,13 @@ const WRONG = {
 };
 
 // 2.1 (roadmap 112): the start mark joins after lod
-// later kinds sit where the registry puts them: spawnPoint after lod, sectionCut (section-cut) after camera, cloth + rope after layer2d
-const KINDS = KINDS_199.flatMap((k) => (k === 'lod' ? [k, 'spawnPoint'] : k === 'camera' ? [k, 'sectionCut'] : k === 'texTransform' ? [k, 'relief'] : k === 'layer2d' ? [k, 'cloth', 'rope'] : k === 'pour' ? [k, 'wet', 'hair'] : [k]));
+// later kinds sit where the registry puts them: spawnPoint after lod, sectionCut (section-cut) after camera, cloth + rope + breakable after layer2d
+const KINDS = KINDS_199.flatMap((k) => (k === 'lod' ? [k, 'spawnPoint'] : k === 'camera' ? [k, 'sectionCut'] : k === 'texTransform' ? [k, 'relief'] : k === 'layer2d' ? [k, 'cloth', 'rope', 'breakable'] : k === 'pour' ? [k, 'wet', 'hair'] : [k]));
 
 describe('object parameters table (NET-11)', () => {
 	test('the 57 kinds of the 1.99 chain, in its order, plus the start mark', () => {
 		expect(objectParamKinds()).toEqual(KINDS);
-		expect(objectParamKinds().length).toBe(64);
+		expect(objectParamKinds().length).toBe(65);
 	});
 
 	test('every row has ONE applier and ONE shape test, and neither table has a kind with no row', () => {

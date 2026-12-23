@@ -37,7 +37,7 @@ export function running() {
 	return get(simulating) || !!get(remoteSimulating) || get(isLocked) === true || Object.values(/** @type {any} */ (get(peerPlayModes)) ?? {}).includes('playing');
 }
 /** does THIS peer say where cloth tears? */
-function decides() {
+export function decides() {
 	const me = /** @type {any} */ (get(peers))?.peer?.id;
 	const who = kitAuthorityId();
 	return !me || !who || who === me;

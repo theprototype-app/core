@@ -98,7 +98,7 @@ export function cutKey(object, cfg) {
 	const s = object.getWorldScale(_s);
 	return [
 		cfg.pattern, cfg.pieces, cfg.seed, cfg.grain, cfg.inside === 'same', ...[s.x, s.y, s.z].map((v) => Math.round(v * 1000)),
-		...meshesOf(object).map((m) => m.geometry.uuid + (m.geometry.attributes.position.version ?? 0) + (m === object ? '' : m.matrix.elements.map((/** @type {number} */ v) => Math.round(v * 1000)).join('/')) + [m.material].flat().length)
+		...meshesOf(object).map((m) => m.geometry.uuid + (m.geometry.attributes.position.version ?? 0) + (m === object ? '' : m.matrix.elements.map((/** @type {number} */ v) => Math.round(v * 1000)).join('/')) + [m.material].flat().length + (m.geometry.groups ?? []).slice(0, 64).map((/** @type {any} */ g) => g.start + ':' + g.count + ':' + g.materialIndex).join('/'))
 	].join();
 }
 

@@ -4,6 +4,7 @@
 // and scene physics. Real history, real peerFacts, a recording peer; the environment module is a stand-in (it reaches
 // the renderer) that keeps the real seam's shape: told BEFORE each local write.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { get, writable } from 'svelte/store';
 
@@ -294,6 +295,71 @@ describe('history: preview, history and the person\'s own Undo / Redo', () => {
 		grants.revokeGrant('undo', 'Claude');
 		expect(JSON.parse(safeStorage.getItem('show:grants'))).toEqual({ Claude: ['panel', 'camera', 'code'] });
 		safeStorage.removeItem('show:grants');
+	});
+
+	it('a press that brings a storm back is asked each time and says so, whatever stands for Undo', async () => {
+		const storm = { intensity: 0.8, rate: 12, near: 200, far: 900 };
+		const plain = { preset: 'studio', exposure: 1, customPreset: null, lights: [], wind: null, rain: null };
+		expect(words.pressBringsStorm([{ kind: 'environment', before: { storm }, after: { storm: null } }], 'undo', null)).toBe(true);
+		expect(words.pressBringsStorm([{ kind: 'environment', before: { storm }, after: { storm: null } }], 'undo', storm)).toBe(false); // it runs already
+		expect(words.pressBringsStorm([{ kind: 'environment', before: { storm }, after: { storm: null } }], 'redo', null)).toBe(false);
+		expect(words.pressBringsStorm([{ kind: 'gesture', entries: [{ kind: 'transform' }, { kind: 'environment', before: { storm: null }, after: { storm } }] }], 'redo', null)).toBe(true);
+		expect(words.pressBringsStorm([{ kind: 'environment', before: { storm: { ...storm, intensity: 0 } }, after: {} }], 'undo', null)).toBe(false);
+		expect(words.pressBringsStorm([{ kind: 'transform', before: { storm } }], 'undo', null)).toBe(false);
+		grants.setAlways('undo', true, 'Claude');
+		// the person had a storm and took it away by hand
+		E.env.set({ ...plain, storm });
+		const before = setup.environmentNow();
+		E.env.set({ ...plain, storm: null });
+		setup.recordEnvironment(before);
+		const ask = await undoLast({ action: 'undo', person: true });
+		expect(ask.needsConfirm).toBe(true);
+		expect(ask.summary).toContain('bring back a storm with lightning');
+		expect(get(E.env).storm).toBe(null);
+		expect(answerNewestAsk('Always')).toBe(false); // not offered
+		expect(answerNewestAsk('This time')).toBe(true);
+		expect((await undoLast({ action: 'undo', person: true, confirmId: ask.confirmId })).undone.length).toBe(1);
+		expect(get(E.env).storm).toEqual(storm);
+		// taking it away again needs no question: the standing yes covers that
+		expect((await undoLast({ action: 'redo', person: true })).redone.length).toBe(1);
+		expect(get(E.env).storm).toBe(null);
+		// each time: the answer above was that one press, the next one that brings it back is a new question
+		const again = await undoLast({ action: 'undo', person: true });
+		expect(again.needsConfirm).toBe(true);
+		expect(again.confirmId).not.toBe(ask.confirmId);
+		expect(get(E.env).storm).toBe(null);
+		expect(answerNewestAsk('No')).toBe(true);
+		E.env.set({ preset: 'studio', exposure: 1, customPreset: null, lights: [] });
+	});
+
+	it('rain and wind count as the storm does; the AI\'s own undo of a call that removed one is refused with words', async () => {
+		const rain = { level: 0.8, puddles: 0.5 };
+		const wind = { strength: 8, direction: 0, gust: 0.2 };
+		const step = (before, after) => [{ kind: 'environment', before, after }];
+		expect(words.pressBrings(step({ rain }, { rain: null }), 'undo', {})).toEqual(['rain']);
+		expect(words.pressBrings(step({ rain }, { rain: null }), 'undo', { rain: { level: 0.8, puddles: 0 } })).toEqual([]); // it rains that hard already
+		expect(words.pressBrings(step({ wind }, { wind: null }), 'undo', { wind: null })).toEqual(['wind']);
+		expect(words.pressBrings(step({ wind: null, rain: { level: 0 } }, { wind, rain }), 'undo', {})).toEqual([]);
+		expect(words.pressBrings(step({}, { wind, rain, storm: { intensity: 1 } }), 'redo', {})).toEqual(['a storm with lightning', 'rain', 'wind']);
+		for (const odd of [true, 'on', 7, [1], { intensity: 'x' }, { intensity: NaN }]) expect(words.pressBrings(step({ storm: odd }, {}), 'undo', {})).toEqual([]);
+		expect(words.weatherRefusal(step({ rain }, {}), 'undo', {})).toMatch(/^not undone: that would bring back rain/);
+		expect(words.weatherRefusal(step({}, { rain }), 'undo', {})).toBe('');
+		// the three doors of the AI's own undo and redo ask it
+		const rec = readFileSync('src/lib/agentLogRecorder.js', 'utf8');
+		expect(rec.match(/weatherRefusal\(/g)).toHaveLength(2);
+		expect(readFileSync('src/lib/ai/assistTools.js', 'utf8')).toContain("weatherRefusal(steps, 'undo'");
+		// and a preview says so before the real call does
+		const asked = words.weatherRefusal(step({ rain }, {}), 'undo', {});
+		const { previewAnswer } = await import('../../src/lib/agentLogRecorder.js');
+		const would = previewAnswer([{ tool: 'set_sky', text: 'x' }], [], asked);
+		expect(would).toMatchObject({ preview: true, wouldRefuse: true });
+		expect(would.wouldUndo).toBeUndefined();
+		expect(would.note).toMatch(/^The real call would refuse: it would bring back rain, and the person is asked each time one is set\. Set it with the sky tool/);
+		expect(previewAnswer([{ tool: 'set_sky', text: 'x' }], [], '').wouldUndo).toHaveLength(1);
+		expect(rec.indexOf("weatherRefusal(lines")).toBeLessThan(rec.indexOf('if (opts.preview) return previewAnswer('));
+		expect(rec.indexOf("weatherRefusal(take")).toBeLessThan(rec.indexOf('if (opts.preview && weather)'));
+		const assist = readFileSync('src/lib/ai/assistTools.js', 'utf8');
+		expect(assist.indexOf("weatherRefusal(steps, 'undo'")).toBeLessThan(assist.indexOf('if (preview) {'));
 	});
 
 	it('undo back to here: every step down to that id, in order', async () => {

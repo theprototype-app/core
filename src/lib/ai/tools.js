@@ -663,6 +663,11 @@ async function applyAiMaterialParams(uuid, params) {
 			continue;
 		}
 		if (key === 'relief') {
+			// as set_material answers it: a shader graph decides that object's look
+			if ((await import('$lib/shaderGraph')).isShaderDriven(uuid)) {
+				errors.push('relief: it wears a shader graph, which decides its look');
+				continue;
+			}
 			const { askRelief } = await import('$lib/meshBake.js');
 			const r = await askRelief([uuid], value, 0, (id) => lockSkip(id, objectOf(id)));
 			if ('error' in r) errors.push(r.error);

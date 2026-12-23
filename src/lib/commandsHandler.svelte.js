@@ -18,7 +18,7 @@ import { voicePeerDisconnected } from '$lib/voiceChat'
 import { physicsPeerDisconnected, physicsShapeChanged } from '$lib/physics'
 import { dropPeerCursor } from '$lib/nodesHandler'
 import { dropPeerQuality } from '$lib/networkQuality'
-import { dropPeerClock } from '$lib/musicClock'
+import { dropPeerClock, forgetClockPings } from '$lib/musicClock'
 import { applyRemoteDevice } from '$lib/audioDevices'
 import { applyRemoteSectionCut } from '$lib/sectionCuts' // section-cut
 import { sessionHost, dropPeerJoined, noteSnapshotAnswered } from '$lib/connectionState'
@@ -418,6 +418,7 @@ export function handleDisconnected(peerId) {
     dropPeerQuality(peerId); // N3: drop the peer's network-quality telemetry
     dropWireErrors(peerId); // 27-A: and its wire-failure counters (golden rule 3)
     dropPeerClock(peerId); // 23-A2: and their clock-offset samples
+    forgetClockPings(peerId);
     // CN: host bookkeeping — the host leaving means we're no longer "joined"
     if (get(sessionHost) === peerId) sessionHost.set(null);
     dropPeerJoined(peerId);

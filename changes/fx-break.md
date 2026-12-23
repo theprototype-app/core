@@ -1,8 +1,0 @@
-- **Things can break.** Turn on Breakable for any solid object or group (Inspector, Breakable), or add a ready-made glass pane, brick wall, stone pillar, wooden gate, crate or vase from Add, Breakable. Hit hard enough while the game runs, it comes apart: glass cracks out from the hit, brick loses bricks, wood splinters along its grain, stone breaks in chunks. What nothing holds up any more falls and breaks up where it lands, and can break what it lands on.
-- The hole is a real hole: people, balls and cloth go through it, and what broke the wall flies on with part of its speed. Everyone in the session sees the same pieces come out, someone who joins later too. When the run stops the thing is whole again.
-- **Strength**, **Pieces**, **Held by**, the look of the inside, dust, sound and how long the pieces stay are yours to set.
-- **Nodes**: **On Break** (at the first hit, at every hit, or when nothing stands any more) and **Break** (all of it, only a place, or whole again).
-- The connected AI can set all of it: `breakable.on`, `breakable.like`, `breakable.strength` and the rest.
-- The ready-made crate and gate are made of boards, and every board splits along its own length. Rubble that has come to rest stays until its time is over, also when more comes down.
-- Breaks look broken: stone and clay break along ragged lines with chipped edges, wood tears into fibres along each board, cracks show as bright lines in the glass that still stands. Dust rolls out low and settles around the rubble.
-- The example **Castle Siege** and the ready-made pillar, gate and crate have stone, block and plank surfaces.

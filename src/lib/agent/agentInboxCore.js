@@ -1091,7 +1091,8 @@ export function createInbox(deps) {
 		}
 		// team-demo-fixes: another agent (or an AI app) asked for something destructive — the agent's owner answers first.
 		// Allow once is THIS call (tool + arguments), never the rest of the request
-		if (what && !current.allowed?.has(callKey(name, args))) return { relayConfirm: true, requestId: current.id, summary: what, asker: askerLabel(current), call: callKey(name, args) };
+		// ...and never a repeat of it: the answer is used up by the call it lets through
+		if (what && !current.allowed?.delete(callKey(name, args))) return { relayConfirm: true, requestId: current.id, summary: what, asker: askerLabel(current), call: callKey(name, args) };
 		return null;
 	}
 
@@ -1288,4 +1289,19 @@ export function createInbox(deps) {
 			return () => listeners.delete(fn);
 		}
 	};
+}
+
+/**
+ * The owner pressed Allow once on a relayed call: may it still run? The wait for that press can be long, and the
+ * request it was asked for may have been stopped, ended or replaced meanwhile, so the gate is asked again after it.
+ * @param {{relayAnswer: Function, gate: Function}} inbox @param {{requestId: string, call?: string}} held the gate's `relayConfirm`
+ * @param {string} name @param {boolean} isEdit @param {any} args
+ * @returns {any} null = run it, else the result to answer with
+ */
+export function relayAllowed(inbox, held, name, isEdit, args) {
+	const told = inbox.relayAnswer(held.requestId, true, { call: held.call });
+	const again = inbox.gate(name, isEdit, args);
+	if (told?.ok && !again) return null;
+	if (again && !again.relayConfirm) return again; // stopped, cancelled, a viewer's
+	return { error: 'refused: the request this was asked for ended before the answer came: it was not done. Change nothing for it.', refused: true };
 }

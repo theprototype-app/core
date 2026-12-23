@@ -14,7 +14,8 @@
 
 import { get } from 'svelte/store';
 import { undoStack, redoSteps, undo, redo, refusalOf } from '../history';
-import { historyRows, pressPlan, stepConflicts } from '../historyWords.js';
+import { historyRows, pressPlan, stepConflicts, pressBrings } from '../historyWords.js';
+import { environment } from '../environment';
 import { peerEditLog } from '../peerFacts.js';
 import { objectsGroup } from '../../stores/sceneStore.js';
 import { peers } from '../../stores/appStore.js';
@@ -91,15 +92,22 @@ export async function pressTool(args, ctx = {}) {
 	// check first (nothing changes), so a refusal never becomes a question on the person's screen
 	const checked = await planPress(which, args);
 	if ('error' in checked) return checked;
-	const run = () => doPress(which, args);
-	// "This time" is this one call: only Always (a named app, Settings > Privacy) presses again without a question
-	if (trustedApp(by) && alwaysAllowed(UNDO_KIND, by)) return run();
+	// a press that starts a storm (it flashes on every screen), rain or wind is asked each time and says so: no standing
+	// yes covers it. What the question named is all the press may bring (the scene may change while it is open)
+	const back = pressBrings(checked.steps, which, get(environment));
+	const storm = back.length > 0;
+	const run = () => doPress(which, args, back);
+	if (!storm && trustedApp(by) && alwaysAllowed(UNDO_KIND, by)) return run();
+	const bring = back.join(' and ');
+	const words = (storm ? 'bring back ' + bring + '; ' : '') + checked.words;
 	return askPerson('history', args, {
 		owner: ctx.owner,
-		summary: 'press your ' + (which === 'undo' ? 'Undo' : 'Redo') + ': ' + checked.words,
-		prompt: 'Let ' + by.replace(/^An /, 'an ') + ' press your Undo and Redo? Now it would ' + (which === 'undo' ? 'undo' : 'redo') + ': ' + checked.words + '.',
+		summary: 'press your ' + (which === 'undo' ? 'Undo' : 'Redo') + ': ' + words,
+		prompt: storm
+			? 'Let ' + by.replace(/^An /, 'an ') + ' press your ' + (which === 'undo' ? 'Undo' : 'Redo') + '? It would bring back ' + bring + ': ' + checked.words + '.'
+			: 'Let ' + by.replace(/^An /, 'an ') + ' press your Undo and Redo? Now it would ' + (which === 'undo' ? 'undo' : 'redo') + ': ' + checked.words + '.',
 		choices: [
-			...(trustedApp(by) ? [{ label: 'Always', value: 'always' }] : []),
+			...(trustedApp(by) && !storm ? [{ label: 'Always', value: 'always' }] : []),
 			{ label: 'This time', value: 'once' },
 			{ label: 'No', value: 'no', cancel: true }
 		],
@@ -146,10 +154,13 @@ async function planPress(which, args) {
 	return { steps: plan.steps, words, rows };
 }
 
-/** press it, step by step, re-checking each time that the step is still on top @param {'undo'|'redo'} which @param {any} args */
-async function doPress(which, args) {
+/** press it, step by step, re-checking each time that the step is still on top @param {'undo'|'redo'} which @param {any} args
+ * @param {string[]} [asked] the weather the question said it would bring back */
+async function doPress(which, args, asked = []) {
 	const checked = await planPress(which, args);
 	if ('error' in checked) return checked;
+	const more = pressBrings(checked.steps, which, get(environment)).filter((w) => !asked.includes(w));
+	if (more.length) return { error: 'not ' + (which === 'undo' ? 'undone' : 'redone') + ': the scene changed since the person was asked, and it would now bring back ' + more.join(' and ') + '. Nothing was changed; call again so they are asked about that', refused: true };
 	const done = [];
 	/** @type {string | undefined} */
 	let refused;

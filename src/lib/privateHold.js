@@ -18,18 +18,19 @@ export function setPrivateSceneProbe(fn) {
 /** A private open in flight: from the moment its load starts until its record says private (or the
  * load stops), so a request that arrives in between is treated as it will be a moment later. An open that
  * stopped half way (superseded, failed) keeps its mark until a clear has taken what it had put on screen.
- * @type {Set<{scene: string, loading: () => boolean, undo: () => void, standing: boolean, over: boolean}>} */
+ * @type {Set<{scene: string, loading: () => boolean, undo: () => void, gone: () => void, standing: boolean, over: boolean}>} */
 const opening = new Set();
 /** @param {any} scene the name it will have
  * @param {() => boolean} [loading] is this open's load still the one running?
  * @param {() => void} [undo] puts back what the load sets that no clear takes away (its sky and look); runs once, with
  * the clear that ends a stopped open, before a newer load sets its own
+ * @param {() => void} [gone] this open's own: told when a clear ends it unopened (`undo` may be another open's)
  * @returns {(opened?: boolean) => boolean} call when the open is over (`true` = its record is written); answers
  * whether its content still stands, unopened */
-export function beginPrivateOpen(scene, loading = () => false, undo = () => {}) {
+export function beginPrivateOpen(scene, loading = () => false, undo = () => {}, gone = () => {}) {
 	// over a private open that stopped with its content standing: what was there before THAT one is what comes back
 	for (const other of opening) if (other.standing) undo = other.undo;
-	const mark = { scene: String(scene ?? ''), loading, undo, standing: false, over: false };
+	const mark = { scene: String(scene ?? ''), loading, undo, gone, standing: false, over: false };
 	opening.add(mark);
 	return (opened = false) => {
 		if (opened || !mark.standing) opening.delete(mark); // (before its clear it has set nothing)
@@ -40,6 +41,9 @@ export function beginPrivateOpen(scene, loading = () => false, undo = () => {}) 
 /** an open is over and nothing of it stays @param {any} mark */
 function drop(mark) {
 	if (!opening.has(mark)) return;
+	try {
+		mark.gone();
+	} catch {}
 	try {
 		mark.undo();
 	} catch {}

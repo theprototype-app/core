@@ -188,11 +188,14 @@ async function undoAssistantSteps(count, preview = false) {
 	const conflicts = undoConflicts(rows, {}, {
 		nameOf: (u) => String(objectOf(u)?.name ?? '')
 	}).map((c) => ({ ...c, by: 'you' }));
+	const { weatherRefusal } = await import('$lib/historyWords.js');
+	const weather = conflicts.length ? '' : weatherRefusal(steps, 'undo', get((await import('$lib/environment')).environment));
 	if (preview) {
 		const { previewAnswer } = await import('$lib/agentLogRecorder.js');
-		return previewAnswer(steps.map((s) => ({ tool: 'prompt', text: String(s.label).replace(/^AI: /, '') })), conflicts);
+		return previewAnswer(steps.map((s) => ({ tool: 'prompt', text: String(s.label).replace(/^AI: /, '') })), conflicts, weather);
 	}
 	if (conflicts.length) return { error: conflictWords(conflicts), refused: true, conflicts, undone: [] };
+	if (weather) return { error: weather, refused: true, undone: [] };
 	const undone = [];
 	/** @type {string | undefined} Q10: a step refused with words (someone else changed that mesh since) */
 	let stale;

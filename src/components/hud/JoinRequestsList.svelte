@@ -7,6 +7,7 @@
 	import { sessionHost, roomIsFull, HARD_PEER_CAP } from '$lib/connectionState';
 	import { peers } from '../../stores/appStore';
 	import { admitFromPlay, declineFromPlay } from '$lib/playJoins';
+	import { armWait, pressAllowed } from '$lib/askArm.js';
 	import { gameMenus } from '$lib/gameMenus';
 	import { setGameMenus } from '$lib/gameMenusPlan.js';
 	import { shortPeer } from '$lib/admitNotice';
@@ -30,7 +31,9 @@
 				data-join-admit={card.peerId}
 				disabled={full}
 				title={full ? 'This session is full (' + HARD_PEER_CAP + ')' : 'Let them in'}
-				onclick={() => admitFromPlay(card.peerId)}>Admit</button
+				data-arm-hold={full ? '' : null}
+				use:armWait={card}
+				onclick={(e) => pressAllowed(card, e) && admitFromPlay(card.peerId)}>Admit</button
 			>
 			<button type="button" class="jr-no" data-join-decline={card.peerId} onclick={() => declineFromPlay(card.peerId)}>Decline</button>
 		</div>

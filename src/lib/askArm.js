@@ -15,6 +15,31 @@ export function armActions(actions) {
 	return actions.map((a) => ({ ...a, armAt }));
 }
 
+/**
+ * Mark one card another party can time (a join request): its approve buttons wait like an ask's buttons.
+ * @template {object} T @param {T} card @returns {T & {armAt: number}}
+ */
+export function armCard(card) {
+	return Object.assign(card, { armAt: performance.now() + ASK_ARM_MS });
+}
+
+/** Has a marked entry's wait passed? For answers that come without a press on a drawn button (pad, keys, VR ray). @param {any} entry */
+export function armPassed(entry) {
+	return !entry || typeof entry.armAt !== 'number' || performance.now() >= entry.armAt;
+}
+
+/** a panel that shows ONE ask at a time (the VR card): which ask it shows and from when a yes counts */
+let shown = { key: /** @type {string | null} */ (null), at: Infinity };
+/** the panel now shows this ask (null: nothing, or the panel is hidden); the same ask keeps its wait @param {string | null} key */
+export function noteShown(key) {
+	if (key === shown.key) return;
+	shown = { key, at: key === null ? Infinity : performance.now() + ASK_ARM_MS };
+}
+/** is this the ask the panel shows, and has it been shown for the wait? @param {string} key */
+export function shownArmed(key) {
+	return shown.key === key && performance.now() >= shown.at;
+}
+
 /** each armed button on screen: the time from which a press counts (never earlier than its entry's armAt) @type {WeakMap<object, number>} */
 const armedNodes = new WeakMap();
 /** where each armed button was when its wait ended, and how to start the wait again @type {WeakMap<object, {x: number, y: number, restart: () => void}>} */
@@ -52,7 +77,8 @@ export function armWait(node, entry) {
 		}
 		const at = armedNodes.get(node) ?? Infinity;
 		const left = at - performance.now();
-		node.disabled = left > 0;
+		// data-arm-hold: the button is off for a reason of its own (a full session), the end of the wait must not turn it on
+		node.disabled = left > 0 || node.hasAttribute?.('data-arm-hold') === true;
 		const p = left > 0 ? null : placeOf(node);
 		if (p) armedPlace.set(node, { ...p, restart });
 		else armedPlace.delete(node);
@@ -85,7 +111,7 @@ export function armWait(node, entry) {
 			const was = e;
 			e = next;
 			if (!isArmed()) {
-				if (typeof was?.armAt === 'number') node.disabled = false;
+				if (typeof was?.armAt === 'number') node.disabled = node.hasAttribute?.('data-arm-hold') === true;
 				return apply();
 			}
 			// the same question redrawn keeps its wait; a new one (later armAt) waits again

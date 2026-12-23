@@ -19,6 +19,7 @@ import { noteWireDrop } from '$lib/wireErrors';
 import { settleRejoin } from '$lib/rejoin';
 import { HOST_OPEN_MS } from '$lib/rejoinLinks';
 import { peers, userdata, pendingApprovals, waitingForApproval, showToast } from '../../stores/appStore';
+import { armCard } from '../askArm.js';
 import { get } from 'svelte/store';
 import * as testSeams from '../testPlayers/seams.js';
 
@@ -361,7 +362,7 @@ export function handleConnection(self, conn) {
 		if (!known) {
 			// 55 A4: the card carries the dial's kind (the robot badge)
 			/** @type {any} */
-			const card = knockLabel ? { peerId: conn.peer, hearsNo, label: knockLabel } : { peerId: conn.peer, hearsNo };
+			const card = armCard(knockLabel ? { peerId: conn.peer, hearsNo, label: knockLabel } : { peerId: conn.peer, hearsNo });
 			if (dialKind) card.kind = dialKind;
 			approvals.push(card);
 			// 27-E: stamp the SAME clock the joiner's countdown uses, so the card's

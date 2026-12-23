@@ -23,7 +23,7 @@ import { coarsePointer } from '$lib/inputDevice'; // phone-polish item 5: the pa
     import { armExplorerSceneSave, explorerClose } from '../../stores/appStore'
     import { failedInviteJoins } from '$lib/inviteStore'
     import { peers, loading, loadingcount, pendingApprovals, waitingForApproval, userdata, toastStore, fixLight, showSidebar, specatorMode, restorePanels, appNotice, connectDrawerOpen, connectDrawerTab, toastsInDrawerOnly, showInfoToast, dismissToastById } from '../../stores/appStore'
-    import { pressAllowed, armWait } from '$lib/askArm.js'
+    import { pressAllowed, armWait, ASK_ARM_MS } from '$lib/askArm.js'
     // P2: the watch banner says when the watched peer's look CANNOT be adopted (the
     // P1 rule: a scoped feature must say on its own surface when it takes no effect)
     import { peerLooks, watchLookNote } from '$lib/lookPresence'
@@ -300,6 +300,8 @@ const toastKey = (t: any) => (t && typeof t === 'object' && t.id ? 'id:' + t.id 
 // once answered, do not ask again this session: the prompt is a nudge, and one that
 // came back every time a file landed would be an interruption instead
 let libraryPromptDone = false;
+/** the offer is made when a peer shares files (their timing): its Download button waits, from when the offer first shows */
+let libraryOfferArmAt = 0;
 /** R22 round 30 C2: the share/stash half of this card moved into the Explorer strip,
  * so the arm-then-confirm state went with it. What stays here is only what the
  * Explorer cannot say: the scene on screen is unsaved, and files nobody is fetching. */
@@ -389,6 +391,8 @@ $effect(() => {
     // question) rather than opening a modal that asks it again. Only "Not now" dismisses
     // the toast — picking an action dismisses it because the action happened, which is
     // the timing bug in the modal version: Cancel closed the toast it came from.
+    if (!(counts.missing && !$autoDownload)) libraryOfferArmAt = 0;
+    else if (!libraryOfferArmAt) libraryOfferArmAt = performance.now() + ASK_ARM_MS;
     if (connected && parts.length && !libraryPromptDone)
         showInfoToast(
             'shared-library-offer',
@@ -401,7 +405,7 @@ $effect(() => {
                     ? [{ label: 'Save the scene…', action: () => { libraryPromptDone = true; explorerClose.set(false); armExplorerSceneSave(null); dismissToastById('shared-library-offer'); } }]
                     : []),
                 ...(counts.missing && !$autoDownload
-                    ? [{ label: 'Download theirs', action: () => { libraryPromptDone = true; const n = pullAllShared(); showToast(`Fetching ${n} file${n === 1 ? '' : 's'} from peers`); dismissToastById('shared-library-offer'); } }]
+                    ? [{ label: 'Download theirs', armAt: libraryOfferArmAt, action: () => { libraryPromptDone = true; const n = pullAllShared(); showToast(`Fetching ${n} file${n === 1 ? '' : 's'} from peers`); dismissToastById('shared-library-offer'); } }]
                     : []),
                 // "Not now" belongs to any card that asked for something — an offer to save
                 // the scene is as declinable as an offer to download somebody else's files
@@ -557,12 +561,12 @@ style="z-index: var(--z-toast); pointer-events: none;"
             </div>
             <div class="tp-toast-actions">
                 {#if $rolesInfo}
-                    <button class="cxreq-btn cxreq-view" disabled={roomFull} onclick={() => approvePeer(approval, null)} title={roomFull ? 'This session is full (' + HARD_PEER_CAP + ')' : 'Approve as a view-only viewer'}>View only</button>
+                    <button class="cxreq-btn cxreq-view" disabled={roomFull} data-arm-hold={roomFull ? '' : null} use:armWait={approval} onclick={(e) => pressAllowed(approval, e) && approvePeer(approval, null)} title={roomFull ? 'This session is full (' + HARD_PEER_CAP + ')' : 'Approve as a view-only viewer'}>View only</button>
                     {#if approval.status !== 'retry'}
-                        <button class="cxreq-btn cxreq-editor" disabled={roomFull} onclick={() => approvePeer(approval, 'editor')} title={roomFull ? 'This session is full (' + HARD_PEER_CAP + ')' : 'Approve and grant edit access. ' + $editorFilesNote}>Editor access</button>
+                        <button class="cxreq-btn cxreq-editor" disabled={roomFull} data-arm-hold={roomFull ? '' : null} use:armWait={approval} onclick={(e) => pressAllowed(approval, e) && approvePeer(approval, 'editor')} title={roomFull ? 'This session is full (' + HARD_PEER_CAP + ')' : 'Approve and grant edit access. ' + $editorFilesNote}>Editor access</button>
                     {/if}
                 {:else}
-                    <button class="cxreq-btn cxreq-editor" disabled={roomFull} onclick={() => approvePeer(approval, null)} title={roomFull ? 'This session is full (' + HARD_PEER_CAP + ')' : 'Approve this request'}>Approve</button>
+                    <button class="cxreq-btn cxreq-editor" disabled={roomFull} data-arm-hold={roomFull ? '' : null} use:armWait={approval} onclick={(e) => pressAllowed(approval, e) && approvePeer(approval, null)} title={roomFull ? 'This session is full (' + HARD_PEER_CAP + ')' : 'Approve this request'}>Approve</button>
                 {/if}
                 <!-- 25-F: at the cap, say so. Only offered to a joiner that can hear it —
                      an older build would take ANY dial from us as an approval. -->

@@ -16,6 +16,7 @@ import { get } from 'svelte/store';
 import { pendingApprovals, showToast, peers } from '../stores/appStore';
 import { sessionHost, roomIsFull } from './connectionState';
 import { approvePeer, denyPeer } from './peerApproval';
+import { armPassed } from './askArm.js';
 import { isHeldOut, requireApproval } from './peerModeration';
 import { gameMenus } from './gameMenus';
 import { isLocked, editorMode } from '../stores/sceneStore';
@@ -91,6 +92,8 @@ export function stopPlayJoins() {
 
 /** Admit from inside Play (the menu's Join requests page, the VR panel). @param {string} peerId */
 export function admitFromPlay(peerId) {
+	// the sender times its own request: a card that has only just appeared is not answered yet
+	if (!armPassed(/** @type {any[]} */ (get(pendingApprovals)).find((c) => c?.peerId === String(peerId)))) return false;
 	debug.answered.push('admit:' + peerId);
 	approvePeer(String(peerId));
 	return true;

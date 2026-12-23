@@ -1,5 +1,6 @@
 import { rollBackRosterRows } from './rosterOrigin'; // 80a R1
 import { get } from 'svelte/store';
+import { armCard } from './askArm.js';
 import { peers, userdata, pendingApprovals, waitingForApproval, showToast, cloudIdentity } from '../stores/appStore';
 import {
 	sessionHost,
@@ -283,7 +284,7 @@ function dial(peerId, cloudMeta) {
 		armApprovalTimeout(peerId);
 	} else {
 		const pend = /** @type {any[]} */ (get(pendingApprovals));
-		pend.push({ peerId, status: 'retry' });
+		pend.push(armCard({ peerId, status: 'retry' }));
 		pendingApprovals.set(/** @type {any} */ (pend));
 	}
 }

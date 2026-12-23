@@ -304,9 +304,13 @@ async function pressArmed(locator, { timeout = 15000 } = {}) {
 				// judged right after the app's own handler (it runs at the root, before window): a refused press has set
 				// the button waiting again by then. Later the card's leaving slide does the same to a button that answered
 				window.addEventListener('click', () => (n.__armTook = n.dataset.armed !== 'wait'), { once: true });
-				return '';
+				// something lies over it (the render-paused overlay of a headless tab): the pointer cannot reach it, keys can
+				const r = n.getBoundingClientRect();
+				const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+				return top && top !== n && !n.contains(top) ? 'covered' : '';
 			});
-			if (state) {
+			if (state === 'covered') keys = true;
+			else if (state) {
 				seen(state);
 				await sleep(100);
 				continue;
@@ -316,7 +320,7 @@ async function pressArmed(locator, { timeout = 15000 } = {}) {
 				await el.focus();
 				await page.keyboard.press('Enter');
 			} else
-				await el.click({ timeout: Math.min(5000, Math.max(500, end - Date.now())) }).catch((/** @type {any} */ e) => {
+				await el.click({ timeout: Math.min(3000, Math.max(500, end - Date.now())) }).catch((/** @type {any} */ e) => {
 					const lines = String(e?.message ?? e).split('\n');
 					note = (lines.find((l) => /intercepts pointer events|not stable|not visible|not enabled|outside of the viewport|detached/.test(l)) ?? lines[0]).trim().slice(0, 160);
 				});

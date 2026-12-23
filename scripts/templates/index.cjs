@@ -46,6 +46,8 @@ const TEMPLATE_FILES = [
 	'island-ocean',
 	// scene wind: grass, flags, smoke and washing in one wind
 	'windy-hill',
+	// cloth and ropes: a sail, mooring ropes, a crane chain, an awning, a flag and bunting
+	'harbour',
 	// wind zones: a stage fan and an air grate, no weather
 	'fan-stage',
 	// rain and wet surfaces: neon in the puddles, dry under the awning and by the fire

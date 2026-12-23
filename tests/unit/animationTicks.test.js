@@ -8,7 +8,7 @@ import animation from '../../src/lib/nodes/families/animation.js';
 import { nodeTickOf, coreRegistryErrors } from '../../src/lib/nodes/index.js';
 
 const def = (type) => animation.nodes.find((n) => n.type === type);
-const MOVED = ['hoveranimate', 'toggleanim', 'shake', 'spin', 'turntable', 'rotor', 'flowfloat', 'bounce', 'orbit', 'oscillate', 'moveto', 'rotateto', 'scaleto', 'pathpatrol', 'followpath', 'wander', 'ambientanimal', 'orientvelocity', 'bodywave', 'windsway', 'windzone', 'waterflow', 'wetness', 'wetzone', 'reliefdepth', 'jointtarget'];
+const MOVED = ['hoveranimate', 'toggleanim', 'shake', 'spin', 'turntable', 'rotor', 'flowfloat', 'bounce', 'orbit', 'oscillate', 'moveto', 'rotateto', 'scaleto', 'pathpatrol', 'followpath', 'wander', 'ambientanimal', 'orientvelocity', 'bodywave', 'windsway', 'windzone', 'holdcloth', 'ropelength', 'waterflow', 'wetness', 'wetzone', 'reliefdepth', 'jointtarget'];
 const vec = () => ({
 	x: 0, y: 0, z: 0,
 	set(x, y, z) { Object.assign(this, { x, y, z }); return this; },
@@ -81,6 +81,7 @@ describe('Animation family: the motion apply lives in the definition', () => {
 			tweenPosition: (key) => (calls.push(['pos', key]), { pos: 0.5 }),
 			noteTweenRead: (key) => calls.push(['read', key]),
 			applyTween: (type, o, b, d, pos, x) => calls.push(['apply', type, pos, x.root]),
+			softNow: () => ({ driveSoft: (uuid, how) => calls.push(['soft', uuid, how]) }),
 			noteLiveSway: (key) => calls.push(['sway', key]),
 			windNow: () => ({ applyWaterFlow: () => calls.push(['water']), noteWindZone: (key) => calls.push(['zone', key]) }),
 			turntableAsRotor: (d) => ({ rotor: d }),

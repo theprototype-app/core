@@ -6,6 +6,7 @@ import { stampGeometryParams } from '$lib/geometryEdit';
 import { propLook, restampPropLook, neonLightTail } from '$lib/arch/propGeometry.js';
 import { GEOMETRY_PARAMS, boundCreateArgs } from '$lib/geometryParams';
 import { paletteColorFor } from '$lib/palette';
+import { loadSoft, softNow } from '$lib/softbody/softProps.js'; // cloth and ropes
 import { stampFluidTank } from '$lib/sim/fluidTank.js';
 import { stampFluidEmitter } from '$lib/sim/fluidEmitterObject.js';
 import { stampFlowPath } from '$lib/sim/flowPathObject.js';
@@ -78,10 +79,20 @@ export function createGeometry(command, uuid) {
     // is decided here on every peer and the params are stamped as they were built
     const archSpec = GEOMETRY_PARAMS[geometry]?.fromArgs ? GEOMETRY_PARAMS[geometry] : null;
     const archParams = archSpec?.fromArgs?.(options) ?? null;
-    if (archSpec || customGeometryBuilders[geometry] || geometryList.includes(geometry)) {
+    // `/create Cloth flag`, `/create Rope chain`: the third word is a preset
+    const soft = geometry === 'Cloth' || geometry === 'Rope' ? geometry : null;
+    const make = soft && softNow();
+    // (a caller that needs the object at once awaits loadSoft() first)
+    if (soft && !make) {
+        loadSoft().then(() => createGeometry(command, uuid), () => {});
+        return null;
+    }
+    if (make || archSpec || customGeometryBuilders[geometry] || geometryList.includes(geometry)) {
         /** @type {any} */
         let mesh;
-        if (archSpec?.build) {
+        if (make) {
+            mesh = soft === 'Cloth' ? make.clothGeometry(THREE, command.split(' ')[2]) : new THREE.SphereGeometry(0.05, 12, 8);
+        } else if (archSpec?.build) {
             mesh = archSpec.build(archParams);
         } else if (customGeometryBuilders[geometry]) {
             // Custom builders (Stairs/Wedge/Arch/Corner/Terrain, + SDK ones) bake
@@ -168,6 +179,7 @@ export function createGeometry(command, uuid) {
         if (geometry === 'Checkpoint') stampCheckpoint(object); // 93 LP3
         if (geometry === 'Text') stampTextPath(object, command.split(' ')[2] ?? ''); // 64-text: '' | solid | path (a word, not a number)
         if (geometry === 'Path') stampPathObject(object); // 78 F4: the Path object
+        if (make) make.stampSoft(object, soft, command.split(' ')[2], THREE);
         // PFX-C follow-up: standard primitives are DYNAMIC by default (mass 1) so
         // a fresh cube falls, collides and THROWS the moment a sim runs — fun by
         // default. Explicit allow-list: Terrain + module-registered primitives

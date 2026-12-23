@@ -69,6 +69,7 @@ import { waterHoles, groundSlabs, holesKey, GROUND_THICK, setLiveGroundHoles } f
 // mac-play-walls-guest: the player's query world on a peer that does not step (a leaf: THREE + colliderDescs, both
 // already here — static, so it costs no chunk; the build's file ceiling is exact)
 import * as queryLib from './sim/queryWorld.js';
+import { softNow } from './softbody/softProps.js'; // E6: ropes that carry a load
 import { playerSolidFilter, hiddenKey } from './sim/playerSolid.js'; // 197-walker-hidden: a leaf
 import { singleFlight } from './sim/singleFlight.js'; // mac-walls-load-hold: one rapier warmup at a time
 
@@ -1097,6 +1098,7 @@ function createBodyFor(object, p, opts) {
 	// lid — collectParams puts it in the Water group, which is always a SENSOR, so bodies fall
 	// in (buoyancy comes from the water itself) and On Enter / On Exit still fire on it.
 	const { dynamic, kinematic } = opts;
+	if (isSoft(object)) return null; // a curtain is no board: cloth and ropes move in a world of their own
 	const spec = opts.spec ?? specOf(object, p, dynamic);
 	if (!spec) return null; // lights/empties
 	// hull/custom bodies sit at the OBJECT ORIGIN (verts are origin-relative);
@@ -2189,6 +2191,7 @@ function stepInner(now) {
 		for (const f of floaters)
 			if (!f.entry.hold && f.entry.buoy)
 				applyBuoyancy(f.entry.body, f.entry.buoy, queryWater, f.floats, gravityY, FIXED_DT, buoyOut);
+		softNow()?.syncRopeLoads(world, RAPIER, worldSteps, (/** @type {string} */ id) => bodies.find((b) => b.object.uuid === id)?.body ?? fixedBodies.get(id), dropLiveJoint);
 		// contacts per SUBSTEP or events from early substeps get merged/lost
 		RAPIER.stepWorld(world, bodies, eventQueue, (/** @type {number} */ h1, /** @type {number} */ h2, /** @type {boolean} */ started) => {
 			if (started) queueContact(h1, h2, now);
@@ -3417,18 +3420,31 @@ function dropQueryWorld() {
 	queryWorld = null;
 }
 
-/** the rows: every top-level object as startSimulation builds it, minus what the player passes through */
-function queryRows(/** @type {any} */ group) {
+/** a block of settings, as its reader takes it @param {any} v */
+const isBlock = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+/** cloth or a rope (softbody/): walked through and drawn elsewhere, never a solid of its own @param {any} object */
+const isSoft = (object) => object.isMesh && !object.isSkinnedMesh && (isBlock(object.userData?.cloth) || isBlock(object.userData?.rope));
+
+/** the things a cloth can lie on, out of `objects`, each following its object (softbody/softRuntime.js)
+ * @param {any} group @param {any[]} objects */
+export function softRows(group, objects) {
+	return queryRows(group, objects);
+}
+
+/** the rows: every top-level object as startSimulation builds it, minus what the player passes through. `only`: just
+ * these, and all of them follow their object @param {any} group @param {any[]} [only] */
+function queryRows(group, only) {
 	const params = collectParams(group);
 	const locked = new Set(get(lockedObjects).map((l) => l[1]));
 	/** @type {import('./sim/queryWorld.js').QueryRow[]} */
 	const rows = [];
-	group.children.forEach((/** @type {any} */ object) => {
+	(only ?? group.children).forEach((/** @type {any} */ object) => {
+		if (isSoft(object)) return;
 		const p = params[object.uuid];
 		if (p?.sensor || p?.group === 'water') return; // the walker sweeps EXCLUDE_SENSORS: nothing to stop it
 		if (object.visible === false) return; // 197-walker-hidden: a hidden object is not there for the player
 		const dynamic = !!p && p.mass != null && !p.forceStatic && !locked.has(object.uuid);
-		const moving = dynamic || isAnimatedTarget(object.uuid);
+		const moving = !!only || dynamic || isAnimatedTarget(object.uuid);
 		const pose = moving
 			? object.scale.toArray().map((/** @type {number} */ v) => Math.round(v * 1e4)).join(',')
 			: [...object.position.toArray(), ...object.quaternion.toArray(), ...object.scale.toArray()].map((v) => Math.round(v * 1e4)).join(',');

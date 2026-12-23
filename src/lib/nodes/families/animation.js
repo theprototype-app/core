@@ -603,6 +603,45 @@ export default {
 			},
 			card: 'AnimationNode'
 		},
+		// HOLD CLOTH: a curtain that drops, a banner let go, a cloth that catches more or less of the wind
+		{
+			type: 'holdcloth',
+			label: 'Hold Cloth',
+			defaults: { held: true, wind: 1 },
+			inputs: ['held'],
+			inputLabels: { held: 'held' },
+			params: [
+				{ key: 'held', kind: 'toggle', label: 'held', doc: 'off = its pins let go and it falls; on again it hangs where it did' },
+				{ key: 'wind', kind: 'range', min: 0, max: 5, step: 0.05, doc: 'times the wind it catches by itself' }
+			],
+			note: 'For an object that moves as cloth (Inspector, Cloth). The same for everyone, someone who joins later too.',
+			sockets: { out: 'effect', in: { held: 'boolean', wind: 'number' } },
+			flags: ['poseFree', 'directTarget'],
+			tick(anim, { object, data }, rt) {
+				if (object.userData?.cloth) rt.softNow()?.driveSoft(object.uuid, { go: data.held === false || data.held === 0, wind: Number(data.wind) });
+			},
+			card: 'AnimationNode'
+		},
+		// ROPE LENGTH: a winch, a crane, a swing let down
+		{
+			type: 'ropelength',
+			label: 'Rope Length',
+			defaults: { length: 3, enabled: true },
+			inputs: ['enabled'],
+			inputLabels: { enabled: 'on' },
+			params: [
+				{ key: 'length', kind: 'range', min: 0.1, max: 50, step: 0.05, doc: 'metres; wire a tween or a slider to wind it in' },
+				{ key: 'enabled', kind: 'toggle', label: 'on' }
+			],
+			note: 'For a rope, cable or chain. With Holds weight on, winding it in lifts what hangs on it.',
+			sockets: { out: 'effect', in: { length: 'number', enabled: 'boolean' } },
+			aliases: ['winch'],
+			flags: ['poseFree', 'directTarget'],
+			tick(anim, { object, data }, rt) {
+				if (object.userData?.rope && data.enabled !== false && data.enabled !== 0) rt.softNow()?.driveSoft(object.uuid, { length: Number(data.length) });
+			},
+			card: 'AnimationNode'
+		},
 		// RELIEF DEPTH: how much of its own deep relief an object shows (relief/reliefRuntime.js)
 		{
 			type: 'reliefdepth',

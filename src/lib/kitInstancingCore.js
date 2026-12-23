@@ -93,6 +93,7 @@ export function materialSignature(m) {
 export function ineligible({ mesh, source, selected = false }) {
 	if (!mesh?.isMesh) return 'not a mesh';
 	if (!source) return 'not a kit piece';
+	if (mesh.userData?.cloth) return 'cloth';
 	if (mesh.isSkinnedMesh || mesh.isInstancedMesh) return 'skinned or instanced';
 	if (Array.isArray(mesh.material)) return 'material slots';
 	const morph = mesh.geometry?.morphAttributes;

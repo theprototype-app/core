@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { globalScene, objectsGroup, selectedObjects } from '../stores/sceneStore';
 import { sceneJoints } from './joints';
-import { showColliders } from './colliderHelpers';
+import { showColliders } from './colliderViz.js';
 import { wireframeActive } from './viewMode';
 import { helpersHidden } from './helperLayer';
 import { jointGizmoSegments } from './jointGizmo';

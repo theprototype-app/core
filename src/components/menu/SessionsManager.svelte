@@ -615,8 +615,9 @@
 				// the name INSIDE wins; the filename is the fallback (see above)
 				if (payload && !payload.name) await renameSession(payload.id, stem);
 			} else await importSession(await file.text());
-		} catch {
-			showToast('Not a valid session or project file');
+		} catch (/** @type {any} */ error) {
+			const { cannotOpenText } = await import('$lib/sessionSize.js');
+			showToast(error?.expandsPastMb ? cannotOpenText(file.name, error) : 'Not a valid session or project file');
 		}
 		event.target.value = '';
 	}

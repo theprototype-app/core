@@ -6930,8 +6930,13 @@
 			// travel performs, and the same reason it is `readSessionZip` and not
 			// `importSessionZip`: opening a file must not mint a saved entry beside it
 			payload = await readSessionZip(await blob.arrayBuffer());
-		} catch {
+		} catch (error: any) {
 			payload = null;
+			if (error?.expandsPastMb) {
+				const { cannotOpenText } = await import('$lib/sessionSize.js');
+				showToast(cannotOpenText(item.name, error));
+				return;
+			}
 		}
 		if (!payload) {
 			showToast('"' + item.name + '" could not be read as a scene');

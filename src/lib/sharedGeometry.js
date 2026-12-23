@@ -41,7 +41,11 @@ export function inflateSharedGeometries(payload, maxBytes = SHARED_EXPAND_MAX_BY
 			if (!Number.isInteger(i) || !isBuffer(table[i])) continue;
 			if (!sizeOf.has(i)) sizeOf.set(i, JSON.stringify(table[i]).length);
 			total += /** @type {number} */ (sizeOf.get(i));
-			if (total > maxBytes) throw new Error('This scene file expands to more than ' + Math.round(maxBytes / 1048576) + ' MB of meshes, so it was not opened.');
+			if (total > maxBytes) {
+				const mb = Math.round(maxBytes / 1048576);
+				// `expandsPastMb`: the reason a person is told (sessionSize.js cannotOpenText)
+				throw Object.assign(new Error('This scene file expands to more than ' + mb + ' MB of meshes, so it was not opened.'), { expandsPastMb: mb || 1 });
+			}
 		}
 	}
 	for (const el of Array.isArray(payload.objects) ? payload.objects : []) {

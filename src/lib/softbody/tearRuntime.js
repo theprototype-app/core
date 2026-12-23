@@ -69,14 +69,50 @@ function makeRoom(uuid) {
 /** when a cloth's list was last replaced @type {Map<string, number>} */
 const replaced = new Map();
 
-/** a received `clothtear` (every field again checked here) @param {any} data @param {string} [from] who sent it */
-export function applyClothTear(data, from) {
+/** a list from a peer that did not decide when it came: kept for a moment, in case it is the one that does (who
+ * decides is worked out by each peer from links and notices that arrive at different times)
+ * @type {Map<string, {data: {uuid: string, n: number, rips: import('./tearCore.js').Rip[]}, from: string, t: number}[]>} */
+const waiting = new Map();
+const WAIT_MS = 2000;
+const WAIT_PER_CLOTH = 8;
+/** @param {any} data @param {string} from */
+function keep(data, from) {
+	const rips = ripsOf(data.rips, MAX_RIPS - data.n);
+	if (!rips.length) return;
+	const list = waiting.get(data.uuid) ?? [];
+	if (list.length >= WAIT_PER_CLOTH || (!list.length && waiting.size >= MAX_TORN)) return;
+	list.push({ data: { uuid: data.uuid, n: data.n, rips }, from, t: performance.now() });
+	waiting.set(data.uuid, list);
+}
+/** once a frame: what waited for its sender to be the deciding peer */
+function retry() {
+	if (!waiting.size) return;
+	const who = kitAuthorityId();
+	const now = performance.now();
+	for (const [uuid, list] of waiting) {
+		const rest = [];
+		for (const w of list) {
+			if (now - w.t >= WAIT_MS) continue;
+			if (w.from === who) applyClothTear(w.data, w.from, true);
+			else rest.push(w);
+		}
+		if (rest.length) waiting.set(uuid, rest);
+		else waiting.delete(uuid);
+	}
+}
+
+/** a received `clothtear` (every field again checked here) @param {any} data @param {string} [from] who sent it (none: made
+ *   here) @param {boolean} [again] it waited and is tried once more */
+export function applyClothTear(data, from, again = false) {
 	if (typeof data?.uuid !== 'string' || data.uuid.length > 64 || !Number.isInteger(data.n) || data.n < 0) return false;
 	const had = live.get(data.uuid) ?? [];
-	// one peer decides where cloth tears: only it adds to a list or replaces one. Everybody greets a joiner with the
-	// whole list, so a first list is taken from anyone
+	// one peer decides where cloth tears: only its lists are taken, a first one too (everybody greets a joiner with the
+	// whole list; the deciding peer's is the one that counts)
 	const who = from ? kitAuthorityId() : null;
-	if (who && from !== who && (data.n !== 0 || had.length)) return false;
+	if (who && from && from !== who) {
+		if (!again) keep(data, from);
+		return false;
+	}
 	if (data.n > had.length) return false;
 	if (!makeRoom(data.uuid)) return false;
 	const more = ripsOf(data.rips, MAX_RIPS - data.n);
@@ -106,6 +142,7 @@ export function forgetTears(uuid) {
 /** whole again */
 export function clearTears() {
 	asked = [];
+	waiting.clear();
 	const all = [...live.keys()];
 	live.clear();
 	tornOf.clear();
@@ -116,6 +153,7 @@ export function tickTears(now) {
 	const on = running();
 	frame++;
 	asked = asked.filter((a) => now - a.t < ASK_MS);
+	retry();
 	if (on) {
 		idleSince = 0;
 		// what came in just before the run did

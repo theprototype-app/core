@@ -101,17 +101,6 @@ describe('a look from the room', () => {
 			expect(get(environment).wind?.strength).toBe(i);
 		}
 	});
-	it('an exposure that is no number, and a stamp nothing can follow, are not taken', () => {
-		applyRemoteEnvironment({ preset: 'night', exposure: Infinity, changedAt: (stamp += 10) });
-		expect(get(environment).exposure).toBe(1);
-		vi.advanceTimersByTime(3000);
-		applyRemoteEnvironment({ preset: 'night', exposure: 1e9, changedAt: (stamp += 10) });
-		expect(get(environment).exposure).toBe(20);
-		const before = get(environment).changedAt;
-		for (const bad of [2 ** 53, Infinity, NaN, '9', 2 ** 52]) applyRemoteEnvironment({ preset: 'studio', changedAt: bad });
-		expect(get(environment).changedAt).toBe(before);
-		expect(get(environment).preset).toBe('night');
-	});
 	it('an older message never replaces a newer one that waits', () => {
 		send('#000000');
 		send('#ffffff');
@@ -131,5 +120,26 @@ describe('a look from the room', () => {
 		expect(get(environment).changedAt).toBeGreaterThan(stamp);
 		vi.advanceTimersByTime(3000);
 		expect(get(environment).preset).toBe('night');
+	});
+	// the last row: it leaves the look stamped a day ahead
+	it('an exposure that is no number, and a stamp nothing can follow, are not taken', () => {
+		applyRemoteEnvironment({ preset: 'night', exposure: Infinity, changedAt: (stamp += 10) });
+		expect(get(environment).exposure).toBe(1);
+		vi.advanceTimersByTime(3000);
+		applyRemoteEnvironment({ preset: 'night', exposure: 1e9, changedAt: (stamp += 10) });
+		expect(get(environment).exposure).toBe(20);
+		const before = get(environment).changedAt;
+		const day = 24 * 60 * 60_000;
+		for (const bad of [2 ** 53, Infinity, NaN, '9', 2 ** 52, 2 ** 52 - 1, Date.now() + day + 60_000]) applyRemoteEnvironment({ preset: 'studio', changedAt: bad });
+		expect(get(environment).changedAt).toBe(before);
+		expect(get(environment).preset).toBe('night');
+		// the furthest stamp that is taken still leaves room for the next change here, and for the room to take it
+		vi.advanceTimersByTime(3000);
+		applyRemoteEnvironment({ preset: 'studio', changedAt: Date.now() + day - 1000 });
+		expect(get(environment).preset).toBe('studio');
+		commitEnvironment({ preset: 'sunset' });
+		const mine = get(environment).changedAt;
+		expect(mine).toBeGreaterThan(Date.now() + day - 1000);
+		expect(mine).toBeLessThanOrEqual(Date.now() + day);
 	});
 });

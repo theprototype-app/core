@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { setToneMapping, setExposure } from './render/mainRenderer.js';
 import { markShadowsDirty } from './render/shadowUpdates.js';
 import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08
+import { sessionNow } from './sessionClock';
 import { rainOf } from './weather/rainCore.js';
 import { wet, driedOut } from './weather/wetGate.js';
 import { writable, get } from 'svelte/store';
@@ -993,8 +994,9 @@ function stormField(state) {
 // told from its numbers. One that is refused waits here; a newer one takes its place, and what waits is shown as soon
 // as the guard allows, so this device ends on the room's look.
 const HELD_RETRY_MS = 100;
-/** a stamp at or past this can no longer be passed by the next change (prev + 1), so it is not a stamp */
-const STAMP_MAX = 2 ** 52;
+/** a stamp is a time on the session clock. One far ahead of it is not taken: the next change here is stamped one
+ * past the last, and a stamp near the largest number would leave no room for it. A day covers a clock that is wrong. */
+const STAMP_AHEAD_MS = 24 * 60 * 60_000;
 /** @type {any} the newest received state that has not been shown yet */
 let held = null;
 /** @type {any} */
@@ -1038,7 +1040,7 @@ function showRemote(state) {
 export function applyRemoteEnvironment(data) {
 	if (!data?.preset || typeof data.preset !== 'string') return;
 	const at = data.changedAt ?? 0;
-	if (typeof at !== 'number' || !(at < STAMP_MAX)) return;
+	if (typeof at !== 'number' || !(at <= sessionNow() + STAMP_AHEAD_MS)) return;
 	if (!environmentSync.newer(at, Math.max(get(environment).changedAt ?? 0, held?.changedAt ?? 0))) return;
 	showRemote({
 		preset: data.preset,

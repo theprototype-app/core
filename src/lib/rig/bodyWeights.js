@@ -9,6 +9,9 @@ const EPS = 1e-9;
 const KNEE = 2;
 /** how far round an eye's socket the skin stays with the eye, in socket widths */
 const SOCKET = 1;
+/** a small loose piece (a tooth, a scale: size as a share of the body) on skin that stretches more than this when the jaw turns
+ * half a radian is reported as stray: at the corner of an opened mouth it would stand free on the stretched cheek */
+const STRAY = [0.03, 3];
 /** an edge with less than this share of the piece's bone would open visibly */
 const LOOSE = 0.85;
 /** how near a hole's edge must lie to a hard piece to count as covered by it, in sizes of the hole */
@@ -177,7 +180,7 @@ export function bodyWeights(parts, bones, opts = {}) {
 	const edge = new Float32Array(n), nb = near.map((s) => Int32Array.from(s));
 	// a knee or a hock takes twice that: a leg is thin, and a deep bend over a short stretch folds the skin behind it inside out
 	const softAt = new Float32Array(n).fill(soft);
-	if (bones.some((b) => b.limb)) for (const v of body) softAt[v] = soft * (1 + (KNEE - 1) * smooth((trunk(v) - 1.8) / 1));
+	if (bones.some((b) => b.limb)) for (const v of body) softAt[v] = soft * (1 + (KNEE - 1) * smooth((trunk(v) - 1.8) / 1.5));
 	let need = 0;
 	for (const v of body) { let s = 0; for (const u of nb[v]) s += Math.hypot(Q[v * 3] - Q[u * 3], Q[v * 3 + 1] - Q[u * 3 + 1], Q[v * 3 + 2] - Q[u * 3 + 2]); edge[v] = s / (nb[v].length || 1); need = Math.max(need, (softAt[v] * wide[v]) ** 2 / Math.max(EPS, edge[v] ** 2)); }
 	const steps = Math.max(1, Math.min(MOST, Math.ceil(need / 0.8)));
@@ -223,10 +226,6 @@ export function bodyWeights(parts, bones, opts = {}) {
 		const was1 = spine.reduce((x, j) => x + cur[a + j], 0) || 1;
 		spine.forEach((j, i) => { cur[a + j] = (cur[a + j] / was1 * (1 - f) + Math.max(0, 1 - Math.abs(at - i)) * f) * all; });
 	}
-	// loose bits ride on the skin: a speck or a flat card (a scale, a hair) takes the skin's weights where it touches, a strut
-	// lying along the skin (a wing's finger) bends with it, and a solid thing held at one end (a horn, a fang, a claw, an eye)
-	// is hard: it follows ONE bone, the one that leads the skin at its thick end
-	// (the largest first: a scale beside an eye takes the skin as the eye left it)
 	// the holes in the skin: every closed run of open edges, the lips of a cut mouth left out
 	const openings = (() => {
 		const own = new Uint8Array(n), used = new Map(), to = new Map(), out = [];
@@ -249,6 +248,10 @@ export function bodyWeights(parts, bones, opts = {}) {
 		}
 		return out;
 	})();
+	// loose bits ride on the skin: a speck or a flat card (a scale, a hair) takes the skin's weights where it touches, a strut
+	// lying along the skin (a wing's finger) bends with it, and a solid thing held at one end (a horn, a fang, a claw, an eye)
+	// is hard: it follows ONE bone, the one that leads the skin at its thick end
+	// (the largest first: a scale beside an eye takes the skin as the eye left it)
 	for (const g of loose.sort((x, y) => y.area - x.area)) {
 		const l = span(g), at = (/** @type {number} */ v) => [Q[v * 3], Q[v * 3 + 1], Q[v * 3 + 2]], to = (/** @type {number[]} */ p, /** @type {number[]} */ q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
 		const c = [0, 1, 2].map((k) => g.v.reduce((x, v) => x + Q[v * 3 + k], 0) / g.v.length), away = (/** @type {number[]} */ p) => { let m = -1, w = p; for (const v of g.v) { const q = at(v), d = to(q, p); if (d > m) { m = d; w = q; } } return w; };
@@ -293,6 +296,17 @@ export function bodyWeights(parts, bones, opts = {}) {
 			}
 		}
 	}
+	const jaws = live.filter((j) => bones[j].limits?.some((/** @type {any} */ L) => L.fan || L.lip));
+	const pull = new Float32Array(n), stray = new Uint8Array(n);
+	if (jaws.length) for (const g of skin) for (const v of g.v) for (const u of near[v]) {
+		const e = Math.hypot(Q[v * 3] - Q[u * 3], Q[v * 3 + 1] - Q[u * 3 + 1], Q[v * 3 + 2] - Q[u * 3 + 2]) || EPS;
+		for (const j of jaws) { const h = bones[j].head, d = Math.abs(cur[v * B + j] - cur[u * B + j]) * Math.hypot(Q[v * 3] - h[0], Q[v * 3 + 1] - h[1], Q[v * 3 + 2] - h[2]) * 0.5 / e; if (1 + d > pull[v]) pull[v] = 1 + d; }
+	}
+	for (const g of loose) if (span(g) < diag * STRAY[0]) {
+		let d = Infinity, u = -1;
+		for (const v of g.v) { const h = nearest(Q[v * 3], Q[v * 3 + 1], Q[v * 3 + 2], d); if (h.v >= 0 && h.d < d) { d = h.d; u = h.v; } }
+		if (u >= 0 && Math.max(pull[u], ...[...near[u]].map((v) => pull[v])) > STRAY[1]) for (const v of g.v) stray[v] = 1;
+	}
 	// four a point
 	const J4 = new Uint16Array(n * 4), W4 = new Float32Array(n * 4);
 	for (let v = 0; v < n; v++) {
@@ -309,6 +323,8 @@ export function bodyWeights(parts, bones, opts = {}) {
 		if (!sum) { J4[v * 4] = live[0]; W4[v * 4] = 1; }
 	}
 	return {
+		// per part, 1 for the points of stray pieces: the caller decides whether to leave them out
+		stray: parts.map((p, k) => Uint8Array.from({ length: p.positions.length / 3 }, (_, i) => stray[id[base[k] + i]])),
 		steps, pieces: skin.length, loose: loose.length, radius: R,
 		parts: parts.map((p, k) => { const m = p.positions.length / 3, a = new Uint16Array(m * 4), w = new Float32Array(m * 4); for (let i = 0; i < m; i++) for (let e = 0; e < 4; e++) { a[i * 4 + e] = J4[id[base[k] + i] * 4 + e]; w[i * 4 + e] = W4[id[base[k] + i] * 4 + e]; } return { skinIndex: a, skinWeight: w }; })
 	};

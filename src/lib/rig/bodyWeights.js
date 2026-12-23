@@ -4,6 +4,8 @@
 // may carry limits (planes it fades in behind), and a joint is as soft as the limb is thick.
 
 const EPS = 1e-9;
+/** trunk distance over limb distance, both in own thicknesses: under the first it is trunk, over the second limb */
+const LIMB = [0.5, 1];
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 /** weld points of all parts closer than `tol`, looking into the neighbour cells @param {Float32Array} P @param {number} tol */
@@ -60,6 +62,9 @@ export function bodyWeights(parts, bones, opts = {}) {
 	for (let i = 0; i < total; i++) { const k = i % 3; if (P[i] < lo[k]) lo[k] = P[i]; if (P[i] > hi[k]) hi[k] = P[i]; }
 	const diag = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
 	const { id, first } = weldAll(P, diag * 2e-5);
+	// which side of a cut mouth a point was made for (mouthCut): the jaw's lip planes do not have to guess
+	const lip = new Int8Array(first.length);
+	parts.forEach((p, k) => { if (p.lip) for (let i = 0; i < p.lip.length; i++) if (p.lip[i]) lip[id[base[k] + i]] = p.lip[i]; });
 	const n = first.length, Q = new Float32Array(n * 3);
 	first.forEach((i, w) => { for (let k = 0; k < 3; k++) Q[w * 3 + k] = P[i * 3 + k]; });
 	const near = Array.from({ length: n }, () => new Set()), up = new Int32Array(n).map((_, i) => i), area = new Float64Array(n);
@@ -80,7 +85,14 @@ export function bodyWeights(parts, bones, opts = {}) {
 	const list = [...pieces.values()], most = Math.max(...list.map((g) => g.area));
 	// skin = what has a shape of its own (a head or an ear made apart too); loose = eyes, claws, whiskers, hair cards
 	const isSkin = (/** @type {any} */ g) => g.area >= most * (opts.small ?? 0.002);
-	const skin = list.filter(isSkin), loose = list.filter((g) => !isSkin(g));
+	// a piece of its own that no bone runs through (a horn, a tooth, an eye) is hard, however large
+	const span = (/** @type {any} */ g) => { const a = [Infinity, Infinity, Infinity], b = [-Infinity, -Infinity, -Infinity]; for (const v of g.v) for (let k = 0; k < 3; k++) { a[k] = Math.min(a[k], Q[v * 3 + k]); b[k] = Math.max(b[k], Q[v * 3 + k]); } return Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]); };
+	const hasBone = (/** @type {any} */ g) => {
+		const find = nearestIn(Q, g.v);
+		return bones.some((b) => { if (b.still) return false; const l = Math.hypot(...[0, 1, 2].map((k) => b.tail[k] - b.head[k])); let n = 0; for (let i = 1; i <= 7; i++) if (find(b.head[0] + ((b.tail[0] - b.head[0]) * i) / 8, b.head[1] + ((b.tail[1] - b.head[1]) * i) / 8, b.head[2] + ((b.tail[2] - b.head[2]) * i) / 8, l * 0.3).v >= 0) n++; return n >= 4; });
+	};
+	const whole = new Set(list.filter((g) => isSkin(g) && g.area < most * 0.25 && !hasBone(g)));
+	const skin = list.filter((g) => isSkin(g) && !whole.has(g)), loose = list.filter((g) => !isSkin(g) || whole.has(g));
 	const body = skin.flatMap((g) => g.v);
 
 	// how thick is the limb round each bone: the middle distance of the points nearest to it
@@ -88,16 +100,28 @@ export function bodyWeights(parts, bones, opts = {}) {
 	const dist = (v, j) => { const h = bones[j].head, { d, l2 } = seg[j], x = Q[v * 3] - h[0], y = Q[v * 3 + 1] - h[1], z = Q[v * 3 + 2] - h[2], t = l2 > 0 ? Math.max(0, Math.min(1, (x * d[0] + y * d[1] + z * d[2]) / l2)) : 0; return Math.hypot(x - d[0] * t, y - d[1] * t, z - d[2] * t); };
 	// how far along a bone the point lies, 0 to 1
 	const along = (v, j) => { const h = bones[j].head, { d, l2 } = seg[j]; return l2 > 0 ? Math.max(0, Math.min(1, ((Q[v * 3] - h[0]) * d[0] + (Q[v * 3 + 1] - h[1]) * d[1] + (Q[v * 3 + 2] - h[2]) * d[2]) / l2)) : 0; };
-	const plane = (v, L) => smooth(((Q[v * 3] - L.at[0]) * L.dir[0] + (Q[v * 3 + 1] - L.at[1]) * L.dir[1] + (Q[v * 3 + 2] - L.at[2]) * L.dir[2]) / Math.max(EPS, L.soft));
+	const plane = (v, L) => {
+		if (L.lip && lip[v]) return lip[v] > 0 ? 1 : 0;
+		const d = (Q[v * 3] - L.at[0]) * L.dir[0] + (Q[v * 3 + 1] - L.at[1]) * L.dir[1] + (Q[v * 3 + 2] - L.at[2]) * L.dir[2];
+		if (L.fan) {
+			// behind the mouth's corner the edge opens like a fan, so the cheek bends instead of splitting
+			const back = -((Q[v * 3] - L.at[0]) * L.fan[0] + (Q[v * 3 + 1] - L.at[1]) * L.fan[1] + (Q[v * 3 + 2] - L.at[2]) * L.fan[2]), s = back * 1.4;
+			if (s > L.soft) return smooth((d + s / 2) / s);
+		}
+		return smooth(d / Math.max(EPS, L.soft));
+	};
 	const gate = (v, j) => { let g = 1; for (const L of bones[j].limits ?? []) { g *= plane(v, L); if (!g) return 0; } return g; };
 	const live = bones.map((b, j) => j).filter((j) => !bones[j].still);
 	const far = bones.map(() => /** @type {number[]} */ ([]));
 	for (const v of body) { let b = -1, bd = Infinity; for (const j of live) { const d = dist(v, j); if (d < bd && gate(v, j) > 0) { bd = d; b = j; } } if (b >= 0) far[b].push(bd); }
-	const R = bones.map((b, j) => b.radius ?? (far[j].length ? far[j].sort((x, y) => x - y)[Math.floor(far[j].length * (b.tube ? 0.35 : 0.5))] : Math.sqrt(seg[j].l2) * 0.3));
+	const R = bones.map((b, j) => b.radius ?? (far[j].length ? far[j].sort((x, y) => x - y)[Math.floor(far[j].length * (b.tube || b.limb ? 0.35 : 0.5))] : Math.sqrt(seg[j].l2) * 0.3));
 
 	// a tube narrows from its own thickness to the next bone's
-	const next1 = bones.map((b) => bones.findIndex((c) => c.parent === b.name && c.tube));
+	const next1 = bones.map((b) => bones.findIndex((c) => c.parent === b.name && (c.tube || c.limb)));
 	const thick = (v, j) => { const c = next1[j]; return c < 0 ? R[j] : R[j] + (Math.min(R[j], R[c]) * 1.2 - R[j]) * along(v, j); };
+
+	const core = live.filter((j) => !bones[j].wins);
+	const trunk = (v) => { let m = Infinity; for (const j of core) m = Math.min(m, dist(v, j) / Math.max(EPS, R[j])); return m; };
 
 	const B = bones.length, W = new Float32Array(n * B), wide = new Float32Array(n);
 	for (const v of body) {
@@ -108,8 +132,8 @@ export function bodyWeights(parts, bones, opts = {}) {
 			const w = 1 / Math.max(dist(v, j) / Math.max(EPS, R[j]), 0.12) ** 5;
 			// a bone that wins takes its share of the point outright; what its limits leave goes to the others
 			if (bones[j].wins) {
-				// a leg ends where its own tube ends: the belly beside a thigh stays with the body
-				const t = bones[j].tube ? 1 - smooth((dist(v, j) / Math.max(EPS, thick(v, j)) - bones[j].tube[0]) / (bones[j].tube[1] - bones[j].tube[0])) : 1;
+				// a limb and the trunk each claim the skin that lies about one thickness away: the thigh is the leg's, the belly beside it the body's
+				const near1 = dist(v, j) / Math.max(EPS, thick(v, j)), t = (bones[j].tube ? 1 - smooth((near1 - bones[j].tube[0]) / (bones[j].tube[1] - bones[j].tube[0])) : 1) * (bones[j].limb ? smooth((trunk(v) / Math.max(EPS, near1) - LIMB[0]) / (LIMB[1] - LIMB[0])) : 1);
 				if (!t) continue;
 				W[v * B + j] = w * g * t;
 				wins += w;
@@ -153,14 +177,33 @@ export function bodyWeights(parts, bones, opts = {}) {
 		}
 		[cur, next] = [next, cur];
 	}
-	// loose bits ride on the skin: a small one as one stiff piece from where it touches, a large one point by point
+	// loose bits ride on the skin: a speck or a flat card (a scale, a hair) takes the skin's weights where it touches, a strut
+	// lying along the skin (a wing's finger) bends with it, and a solid thing held at one end (a horn, a fang, a claw, an eye)
+	// is hard: it follows ONE bone, the one that leads the skin at its thick end
 	for (const g of loose) {
-		const a = [Infinity, Infinity, Infinity], b = [-Infinity, -Infinity, -Infinity];
-		for (const v of g.v) for (let k = 0; k < 3; k++) { a[k] = Math.min(a[k], Q[v * 3 + k]); b[k] = Math.max(b[k], Q[v * 3 + k]); }
-		const stiff = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) < diag * 0.12;
-		const hits = g.v.map((v) => nearest(Q[v * 3], Q[v * 3 + 1], Q[v * 3 + 2]));
-		const one = stiff ? hits.reduce((x, y) => (y.d < x.d ? y : x)) : null;
-		g.v.forEach((v, i) => { const u = (one ?? hits[i]).v; for (let j = 0; j < B; j++) cur[v * B + j] = cur[u * B + j]; });
+		const l = span(g), at = (/** @type {number} */ v) => [Q[v * 3], Q[v * 3 + 1], Q[v * 3 + 2]], to = (/** @type {number[]} */ p, /** @type {number[]} */ q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+		const c = [0, 1, 2].map((k) => g.v.reduce((x, v) => x + Q[v * 3 + k], 0) / g.v.length), away = (/** @type {number[]} */ p) => { let m = -1, w = p; for (const v of g.v) { const q = at(v), d = to(q, p); if (d > m) { m = d; w = q; } } return w; };
+		const a = away(c), b = away(a), ab = [0, 1, 2].map((k) => b[k] - a[k]), L2 = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2 || 1;
+		// off the long axis: how wide, and how thick across that
+		const off = g.v.map((v) => { const q = at(v).map((x, k) => x - a[k]), t = (q[0] * ab[0] + q[1] * ab[1] + q[2] * ab[2]) / L2; return { v, t, o: q.map((x, k) => x - ab[k] * t) }; });
+		const far1 = off.reduce((x, y) => (Math.hypot(...y.o) > Math.hypot(...x.o) ? y : x)).o, wl = Math.hypot(...far1) || 1, n3 = [ab[1] * far1[2] - ab[2] * far1[1], ab[2] * far1[0] - ab[0] * far1[2], ab[0] * far1[1] - ab[1] * far1[0]], nl = Math.hypot(...n3) || 1;
+		let t0 = Infinity, t1 = -Infinity;
+		for (const q of off) { const d = (q.o[0] * n3[0] + q.o[1] * n3[1] + q.o[2] * n3[2]) / nl; if (d < t0) t0 = d; if (d > t1) t1 = d; }
+		const flat = t1 - t0 < wl * 0.3 && l < diag * 0.12;
+		if (flat || (l < diag * 0.018 && wl > l * 0.3)) {
+			let u = -1, d = Infinity;
+			for (const v of g.v) { const h = nearest(Q[v * 3], Q[v * 3 + 1], Q[v * 3 + 2], d); if (h.v >= 0 && h.d < d) { d = h.d; u = h.v; } }
+			for (const v of g.v) for (let j = 0; j < B; j++) cur[v * B + j] = cur[u * B + j];
+			continue;
+		}
+		const hits = off.map((q) => ({ ...q, ...{ h: nearest(Q[q.v * 3], Q[q.v * 3 + 1], Q[q.v * 3 + 2]) } })), bins = [0, 1, 2, 3, 4].map((i) => hits.some((q) => Math.min(4, Math.floor(q.t * 5)) === i && q.h.d < Math.max(wl, l * 0.03)));
+		if (l > wl * 6 && bins.filter(Boolean).length > 3) { for (const q of hits) for (let j = 0; j < B; j++) cur[q.v * B + j] = cur[q.h.v * B + j]; continue; }
+		const end = (/** @type {typeof hits} */ s) => { const m = [0, 1, 2].map((k) => s.reduce((x, q) => x + q.o[k], 0) / (s.length || 1)); return Math.max(0, ...s.map((q) => to(q.o, m))); };
+		const A = hits.filter((q) => q.t < 0.2), Z = hits.filter((q) => q.t > 0.8), ra = end(A), rz = end(Z), foot = ra > rz * 1.4 ? A : rz > ra * 1.4 ? Z : hits, sum = new Float64Array(B);
+		for (const q of foot.sort((x, y) => x.h.d - y.h.d).slice(0, Math.max(3, foot.length >> 1))) for (let j = 0; j < B; j++) sum[j] += cur[q.h.v * B + j];
+		let one = live[0];
+		for (const j of live) if (sum[j] > sum[one]) one = j;
+		for (const v of g.v) for (let j = 0; j < B; j++) cur[v * B + j] = j === one ? 1 : 0;
 	}
 	// four a point
 	const J4 = new Uint16Array(n * 4), W4 = new Float32Array(n * 4);

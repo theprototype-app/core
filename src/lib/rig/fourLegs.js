@@ -3,8 +3,8 @@
 // closed skin does not tear at the jaw, the ears and the tail. Works for any facing: forward is read from the points.
 
 /** @typedef {{at: number[], dir: number[], soft: number}} Limit   the bone fades in over `soft` behind the plane at `at`, facing `dir` */
-/** @typedef {{name: string, parent: string | null, head: number[], tail: number[], limits?: Limit[], wins?: number, tube?: number[], radius?: number}} BodyBone
- *   wins = takes its skin before the body's bones; tube = [full, none] in limb radiuses */
+/** @typedef {{name: string, parent: string | null, head: number[], tail: number[], limits?: Limit[], wins?: number, tube?: number[], limb?: boolean, radius?: number}} BodyBone
+ *   wins = takes its skin before the body's bones; tube = [full, none] in limb radiuses; limb = shares its root with the trunk by thickness */
 
 export const FOUR_LEG_POINTS = Object.freeze(['nose', 'skull', 'earBase', 'earTip', 'neckBase', 'shoulder', 'elbow', 'wrist', 'frontPaw', 'frontToe', 'hip', 'knee', 'hock', 'hindPaw', 'hindToe']);
 
@@ -48,11 +48,12 @@ export function fourLegBones(p) {
 	B('Hips', 'Root', hips, flat(p.tail[0]));
 	B('Spine', 'Root', hips, chest);
 	B('Chest', 'Spine', chest, flat(p.neckBase));
-	const nb = flat(p.neckBase), sk = flat(p.skull), nose = flat(p.nose), half = mix(nb, sk, 0.5);
-	B('Neck', 'Chest', nb, half);
+	const nb = flat(p.neckBase), sk = flat(p.skull), nose = flat(p.nose);
 	const face = norm(sub(nose, sk)), HL = len(sub(nose, sk));
-	B('Neck2', 'Neck', half, sk, { limits: [{ at: add(sk, face, HL * 0.22), dir: mul(face, -1), soft: HL * 0.5 }] }); // the face is stiff: no neck in it
-	B('Head', 'Neck2', sk, nose);
+	// a long neck (a horse) bends in three places, or it pinches at the throat
+	const nn = len(sub(sk, nb)) > size * 0.3 ? 3 : 2;
+	for (let i = 0; i < nn; i++) B('Neck' + (i ? i + 1 : ''), i ? 'Neck' + (i > 1 ? i : '') : 'Chest', mix(nb, sk, i / nn), mix(nb, sk, (i + 1) / nn), i + 1 < nn ? {} : { limits: [{ at: add(sk, face, HL * 0.22), dir: mul(face, -1), soft: HL * 0.5 }] }); // the face is stiff: no neck in it
+	B('Head', 'Neck' + nn, sk, nose);
 	const muzzle = norm(sub(nose, sk));
 	if (ok3(p.jawTip) && ok3(p.mouth)) {
 		const tip = flat(p.jawTip), corner = flat(p.mouth);
@@ -63,13 +64,13 @@ export function fourLegBones(p) {
 		const under = norm(add(cross(s, gape), [0, 0, 0])); // across the mouth line
 		const down = under[1] < 0 ? under : mul(under, -1);
 		const L = len(sub(tip, hinge));
-		B('Jaw', 'Head', hinge, tip, { wins: 1e4, limits: [{ at: corner, dir: down, soft: p.open ? size * 1e-6 : L * 0.03 }, { at: hinge, dir: muzzle, soft: L * 0.55 }] });
+		B('Jaw', 'Head', hinge, tip, { wins: 1e4, limits: [{ at: corner, dir: down, soft: p.open ? size * 1e-6 : L * 0.03, fan: gape, lip: true }, { at: hinge, dir: muzzle, soft: L * 0.55 }] });
 	}
 	for (const [S, sd] of [['L', -1], ['R', 1]]) {
 		const m = (q) => (sd === own ? q : mirror(q));
 		const plane = { at: add([0, 0, 0], s, mid), dir: mul(s, sd), soft: size * 0.022 };
 		const eb = m(p.earBase), et = m(p.earTip), el = len(sub(et, eb));
-		B('Ear' + S, 'Head', eb, et, { wins: 1e4, limits: [{ at: add(eb, norm(sub(et, eb)), -0.03 * el), dir: norm(sub(et, eb)), soft: el * 0.32 }, { at: plane.at, dir: plane.dir, soft: size * 0.01 }] });
+		B('Ear' + S, 'Head', eb, et, { wins: 1e4, limits: [{ at: add(eb, norm(sub(et, eb)), -0.03 * el), dir: norm(sub(et, eb)), soft: el * 0.42 }, { at: plane.at, dir: plane.dir, soft: size * 0.01 }] });
 		const leg = (tag, par, J) => {
 			const q = J.map(m), names = ['Upper', 'Lower', 'Foot', 'Toe'];
 			const reach = q[0][1] - q[1][1];
@@ -78,14 +79,14 @@ export function fourLegBones(p) {
 				const limits = [plane];
 				// the leg hands over to the body between its first joint and the next one
 				// (a belly can hang as low as the elbow: the foot's bones start under it, on the shin)
-				limits.push(i < 2 ? { at: add(q[0], up, reach * 0.12), dir: [0, -1, 0], soft: reach * (i ? 0.75 : 0.85) } : { at: mix(q[1], q[2], 0.15), dir: [0, -1, 0], soft: (q[1][1] - q[2][1]) * 0.35 });
-				B(tag + names[i] + S, i ? tag + names[i - 1] + S : par, q[i], q[i + 1], { wins: 30, limits, ...(i < 2 ? { tube: [1.2, 2.5] } : {}) });
+				limits.push(i < 2 ? { at: add(q[0], up, reach * (i ? 0.12 : 0.35)), dir: [0, -1, 0], soft: reach * (i ? 0.75 : 0.85) } : { at: mix(q[1], q[2], 0.15), dir: [0, -1, 0], soft: (q[1][1] - q[2][1]) * 0.35 });
+				B(tag + names[i] + S, i ? tag + names[i - 1] + S : par, q[i], q[i + 1], { wins: 30, limits, limb: true, tube: [1.6, 2.8] });
 			}
 		};
 		leg('F', 'Chest', [p.shoulder, p.elbow, p.wrist, p.frontPaw, p.frontToe]);
 		leg('H', 'Hips', [p.hip, p.knee, p.hock, p.hindPaw, p.hindToe]);
 	}
 	const T = p.tail.map(flat), d0 = norm(sub(T[1], T[0])), l0 = len(sub(T[1], T[0]));
-	for (let i = 0; i + 1 < T.length; i++) B('Tail' + (i + 1), i ? 'Tail' + i : 'Hips', T[i], T[i + 1], { wins: 30, tube: [3, 5], limits: [{ at: add(T[0], d0, -0.1 * l0), dir: d0, soft: l0 * 0.45 }] });
-	return { bones: out, forward: f, side: s, size, ...(ok3(p.mouth) && ok3(p.jawTip) ? { mouth: { corner: flat(p.mouth), lip: ok3(p.lip) ? flat(p.lip) : mix(flat(p.jawTip), nose, 0.4), side: s, size } } : {}) };
+	for (let i = 0; i + 1 < T.length; i++) B('Tail' + (i + 1), i ? 'Tail' + i : 'Hips', T[i], T[i + 1], { wins: 30, tube: [3, 5], limits: [{ at: add(T[0], d0, -0.3 * l0), dir: d0, soft: l0 * 0.8 }] });
+	return { bones: out, forward: f, side: s, size, ...(ok3(p.mouth) && ok3(p.jawTip) ? { mouth: { chin: flat(p.jawTip), corner: flat(p.mouth), lip: ok3(p.lip) ? flat(p.lip) : mix(flat(p.jawTip), nose, 0.4), side: s, size } } : {}) };
 }

@@ -80,6 +80,8 @@ const PINNED = {
 	colorcycle: 'lightcycle',
 	colourcycle: 'lightcycle',
 	disco: 'lightcycle',
+	depth: 'reliefdepth',
+	emboss: 'reliefdepth',
 	wind: 'windsway',
 	fan: 'windzone',
 	windtunnel: 'windzone',

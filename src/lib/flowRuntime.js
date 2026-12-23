@@ -104,6 +104,7 @@ import { sceneValueKey, sceneReadKey, readStored, writeStored } from './gameStor
 import { sendToPage, pageEventValues } from './embedHook.js';
 import { runPlayLook } from './playLookHook.js'; // tpenv-v1
 import { runStorm, stormMoment } from './storm/stormHook.js';
+import { relief } from './relief/reliefGate.js';
 import { wet } from './weather/wetGate.js';
 import { lazyOnce } from './lazyOnce.js';
 // 102b-embed row 16: Set Variant's LOCAL switch lives in the LAZY materialVariants chunk (off both boots)
@@ -6936,6 +6937,7 @@ const RT = {
 	runPlayLook,
 	/** Lightning / Set Storm @param {any} node @param {any} data @param {number} stamp */
 	runStorm: (node, data, stamp) => runStorm(node.type, { data, id: node.id, at: stampWall(stamp) / 1000 }),
+	relief,
 	/** Set Rain: the trigger's stamp (flow clock, s) as session time, so every screen starts the same soak
 	 * @param {any} level @param {any} seconds @param {number} stamp @param {number} time */
 	runPlayRain: (level, seconds, stamp, time) => wet('runPlayRain', level, seconds, sessionNow() - Math.max(0, time - stamp) * 1000),

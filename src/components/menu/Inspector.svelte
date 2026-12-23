@@ -2808,7 +2808,7 @@
 				{#if $scenePhysicsDefaults.timeScale > 1.5 && !$scenePhysicsDefaults.ccd}
 					<p class="text-[length:var(--fs-badge)] italic text-warn-text">
 						Above 1.5x bodies travel further per step. Turn Continuous collision on
-						below, or fast objects can pass through thin walls.
+						below, or fast objects can pass through thin things that move.
 					</p>
 				{/if}
 				<div class="ui-row items-center gap-2">
@@ -2940,7 +2940,8 @@
 					Continuous collision (fast objects)
 				</InsToggle>
 				<p class="text-[length:var(--fs-badge)] italic text-text-muted">
-					Costs a little speed; thrown objects turn it on for themselves either way.
+					For fast objects against things that move; walls that stay put stop them anyway. Costs a
+					little speed, and thrown objects turn it on for themselves.
 				</p>
 				<!-- C1: every object that gets a body at sim start; click = select -->
 				{#if physicsRows.length === 0}
@@ -5353,7 +5354,7 @@
 						</div>
 						<!-- 49 P1: per-body continuous collision; Scene default = no key saved -->
 						<div class="ui-row items-center gap-2">
-							<span class="w-20 shrink-0 text-xs text-text-muted" title="Continuous collision detection: a fast body cannot pass through thin walls, at a small cost per step">Continuous collision</span>
+							<span class="w-20 shrink-0 text-xs text-text-muted" title="Continuous collision detection: a fast body cannot pass through thin things that move, at a small cost per step. Walls that stay put stop it either way">Continuous collision</span>
 							<ThemedSelect
 								id="physics-object-ccd"
 								items={[

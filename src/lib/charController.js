@@ -596,10 +596,12 @@ export function easeRestGap(gap, target, dt) {
 export function startLift(world, collider, centre, offset, flags, groups, solid) {
 	const shape = collider.shape;
 	if (!world.intersectionWithShape(centre, _noTurn, shape, flags, groups, collider, undefined, solid)) return 0;
-	const from = { x: centre.x, y: centre.y + START_LIFT, z: centre.z };
+	// a hair over START_LIFT: a start exactly that deep has its top touching, which rapier 0.21 calls an overlap
+	const reach = START_LIFT + 1e-3;
+	const from = { x: centre.x, y: centre.y + reach, z: centre.z };
 	if (world.intersectionWithShape(from, _noTurn, shape, flags, groups, collider, undefined, solid)) return 0;
-	const hit = world.castShape(from, _noTurn, _down, shape, offset, START_LIFT, false, flags, groups, collider, undefined, solid);
-	return hit ? Math.max(0, START_LIFT - hit.time_of_impact) : 0;
+	const hit = world.castShape(from, _noTurn, _down, shape, offset, reach, false, flags, groups, collider, undefined, solid);
+	return hit ? Math.min(START_LIFT, Math.max(0, reach - hit.time_of_impact)) : 0;
 }
 
 // ---- tiers 2 and 3: the floor without a world -------------------------------
@@ -849,8 +851,8 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 				// a level marks so. Without the flag the sweep treated every one as a wall (measured: the
 				// open front door of the Tavern held the walker at its threshold, a sensor trim there)
 				const want = { x: dx / parts, y: pdy, z: dz / parts };
-				controller.computeColliderMovement(capsule, want, sensorsExcluded, playerInteractionGroups(), solid);
-				let moved = controller.computedMovement();
+				let step = rtNow.RAPIER.sweepStep(controller, capsule, want, sensorsExcluded, playerInteractionGroups(), solid);
+				let moved = step.moved;
 				let capGround = false; // mac-walker-upkick-2: a capped kick that ends resting on the ground under it
 				// mac-walk-sweep: A MOVE MUST NOT END WITH THE FEET UNDER THE SURFACE BELOW THEM. Rapier's capsule cast
 				// misreads the app's 1000 m ground slab (surfaceUnder), and the controller never resolves what it starts
@@ -866,8 +868,8 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 				if (moved.y < want.y - 1e-4 && below !== null && feet + moved.y < below - SNAP_SLOP) {
 					controller.disableSnapToGround?.();
 					try {
-						controller.computeColliderMovement(capsule, want, sensorsExcluded, playerInteractionGroups(), solid);
-						moved = controller.computedMovement();
+						step = rtNow.RAPIER.sweepStep(controller, capsule, want, sensorsExcluded, playerInteractionGroups(), solid);
+						moved = step.moved;
 					} finally {
 						controller.enableSnapToGround?.(SNAP_TO_GROUND);
 					}
@@ -915,7 +917,7 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 					fell += floorNow - feet;
 					feet = floorNow;
 				}
-				grounded = clamped || stoodBack || capGround || !!controller.computedGrounded();
+				grounded = clamped || stoodBack || capGround || step.grounded;
 				if (grounded && vyPart < 0) vyPart = 0;
 			}
 			if (useGravity) vy = vyPart;

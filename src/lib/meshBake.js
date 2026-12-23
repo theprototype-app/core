@@ -17,6 +17,8 @@ import { isIdentityTexTransform } from './materialParamRules.js';
 import { slotIdsOf, ownMaterialsOf } from './slotDraw.js';
 import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '$lib/history';
 import { reliefPlan } from './reliefCore.js';
+// one lazy file for the makers of map pictures: load the relief ones through here, a direct import() makes them a build file of their own
+export * from './relief/reliefActions.js';
 import { padIslands } from './shaderBakeCore.js';
 import {
 	meshBakeRefusal,

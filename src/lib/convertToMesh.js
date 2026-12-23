@@ -1,4 +1,5 @@
 // CONVERT TO MESH, out of objectActions: only the object menu and the AI tools merge meshes, and Play downloaded it at start.
+import { normalizeRelief } from './materialParamRules.js';
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup, lockedObjects, pokeScene } from '../stores/sceneStore';
@@ -97,13 +98,14 @@ export function lookKeyOf(m) {
 	/** @type {Record<string, any>} */
 	const k = { type: m.type, side: m.side, transparent: !!m.transparent, vertexColors: !!m.vertexColors, flatShading: !!m.flatShading, wireframe: !!m.wireframe };
 	for (const f of ['color', 'emissive', 'specular', 'sheenColor', 'attenuationColor']) if (m[f]?.isColor) k[f] = m[f].getHex();
-	for (const f of ['opacity', 'roughness', 'metalness', 'emissiveIntensity', 'clearcoat', 'clearcoatRoughness', 'transmission', 'ior', 'thickness', 'sheen', 'shininess', 'alphaTest'])
+	for (const f of ['opacity', 'roughness', 'metalness', 'emissiveIntensity', 'clearcoat', 'clearcoatRoughness', 'transmission', 'ior', 'thickness', 'sheen', 'shininess', 'alphaTest', 'bumpScale'])
 		if (typeof m[f] === 'number') k[f] = Math.round(m[f] * 1e4) / 1e4;
 	for (const f of LOOK_MAPS) {
 		const t = m[f];
 		if (!t) continue;
 		k[f] = [t.source?.uuid ?? t.image?.src ?? t.uuid, t.repeat?.x, t.repeat?.y, t.offset?.x, t.offset?.y, t.rotation];
 	}
+	if (m.userData?.relief) k.relief = normalizeRelief(m.userData.relief);
 	if (m.isShaderMaterial || m.onBeforeCompile?.toString?.().length > 20) k.own = m.uuid; // a shader is its own look
 	return JSON.stringify(k);
 }

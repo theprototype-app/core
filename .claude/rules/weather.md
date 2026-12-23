@@ -48,7 +48,7 @@ Rain, wet surfaces and puddles; wind; storm. Other weather effects add their bul
 
 ## Cinematic view
 - **Make only the layers that view can draw.** It swaps an unknown ShaderMaterial for one without uniforms. A new rain layer needs a twin in `wetCover.js` and a name in `fxCoverKind`, or stays out through the `plain` flag of `tickRainFall`.
-- **Change the look in both shaders.** `wetShader.js` (GLSL) and `wetCover.js` (nodes) hold the same formulas.
+- **Change the look in both shaders.** `wetShader.js` (GLSL) and `wetCover.js` (nodes) hold the same formulas. On deep relief the relief lays the water: `tpRelPool` (`reliefShader.js`) and `levelOn` are that pair, and `reliefCover.js` alone owns the nodes there.
 
 ## Levels
 - **Computers get the full effect; phones and headsets the light one.** There: no mirror, rings, streaks, thrown drops or drips. (`TP_WET_LOW`, `COUNT`)
@@ -67,12 +67,12 @@ Rain, wet surfaces and puddles; wind; storm. Other weather effects add their bul
 - **Setting the wind asks under its own name.** A standing yes to `set_sky` was given before it could change the wind, so the call passes `askAs: 'set_wind'`. (`ai/sceneSetupTools.js`: `setSkyTool`)
 
 ## Storm
-- **A strike is computed, never sent.** Every screen works it out from the storm and the session clock. Keep `stormCore.js` pure: no `Math.random`, `Date` or device setting. A Lightning node uses its trigger's shared stamp.
-- **Read a storm only through `stormOf`.** It clamps every field from saves, peers and the AI. (`stormState.js`)
-- **Anything that flashes much of the view asks `flashGuard.allow` first.** Two flashes a second across all sources is a photosensitivity limit: no setting, node or tool lifts it. Reduced flashing means a slow swell, not a dimmer flash.
+- **A strike is computed, never sent.** Every screen has the storm and the session clock. `stormCore.js` stays pure: no `Math.random` or `Date`. A Lightning node uses its trigger's stamp.
+- **Read a storm only through `stormOf`.** It clamps every field. (`stormState.js`)
+- **Anything that flashes much of the view asks `flashGuard.allow` first.** Two flashes a second across all sources is a safety limit: nothing may lift it. Reduced = a slow swell, not a dimmer flash.
 - **The boot holds only `stormHook.js` and `stormState.js`.** A static import of the runtime puts it in Play's boot.
-- **A storm from the AI asks as `set_storm`.** An Always for `set_sky` predates flashes on every screen. (`ai/sceneSetupTools.js`)
-- **Environment edits the player never makes go in `environmentEdit.js`.** Nothing Play can reach may import it.
+- **A storm from the AI asks as `set_storm`.** An Always for `set_sky` predates flashes on every screen.
+- **Editor-only environment edits go in `environmentEdit.js`.** Play must not import it.
 
 ## Tests
 - `rain-wetness` measures pixels, `rain-cinematic` needs a real WebGPU adapter, `agent-rain` drives it all through the agent package.

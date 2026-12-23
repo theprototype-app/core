@@ -6,6 +6,8 @@
 // the simulation (the pick replicates), and a mid-run pick takes effect without a restart.
 // Off beats a scene that has CCD on. Scene default writes NO key, so an old scene saves as
 // it did. Red on v1.39.0: there is no row and no per-body CCD.
+// fx-rapier: since rapier 0.20 a FIXED wall stops a fast ball with CCD off too (row 7), so the wall of the
+// counterfactual is a dynamic body locked in place: the setting is about things that can move.
 const h = require('./helpers.cjs');
 
 h.run(async () => {
@@ -30,7 +32,7 @@ h.run(async () => {
 		const [wall, ball] = g.children.slice(-2);
 		wall.name = 'Thin wall';
 		ball.name = 'Bullet';
-		s.physics.setPhysicsFor(wall.uuid, { mode: 'static' });
+		s.physics.setPhysicsFor(wall.uuid, { mode: 'dynamic', mass: 1000, freeze: { px: true, py: true, pz: true, rx: true, ry: true, rz: true } });
 		s.physics.setPhysicsFor(ball.uuid, { mode: 'dynamic', mass: 0.1, collider: 'sphere', restitution: 0 });
 		return { wall: wall.uuid, ball: ball.uuid };
 	});
@@ -167,6 +169,15 @@ h.run(async () => {
 	await place(A.page);
 	const sceneOn = await fire(A.page, 'scene on');
 	h.check(sceneOn.ccd === true && sceneOn.z < 0, `and Scene default follows the scene's On (z ${sceneOn.z.toFixed(2)})`);
+
+	// 7) a wall that stays put stops the ball with CCD off as well (rapier 0.20+; it went through on 0.19)
+	await A.page.evaluate((u) => {
+		window.__tp.test.v1.scenePhysics.setScenePhysics({ ccd: false });
+		window.__tp.test.v1.physics.setPhysicsFor(u.wall, { mode: 'static', freeze: null });
+	}, ids);
+	await place(A.page);
+	const fixed = await fire(A.page, 'fixed wall');
+	h.check(fixed.fired && fixed.ccd === false && fixed.z < 0, `a fixed wall stops the ball with CCD off (z ${fixed.z.toFixed(2)}, ccd ${fixed.ccd})`);
 
 	await h.finish(browser);
 });

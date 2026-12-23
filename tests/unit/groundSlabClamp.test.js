@@ -7,7 +7,7 @@
 // stands feet inside the slab on its analytic top, except over a water hole (groundHoles.js's live holes).
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import * as THREE from 'three';
-import RAPIER from '@dimforge/rapier3d-compat';
+import * as RAPIER from '../../src/lib/sim/rapierRuntime.js';
 
 /** the world the mocked physics module answers with */
 let rt = null;

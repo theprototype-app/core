@@ -12,6 +12,7 @@ const MAP_NAME_WORDS = /** @type {Record<string, string>} */ (
 		metalness: 'metalnessMap', metallic: 'metalnessMap', metal: 'metalnessMap', mtl: 'metalnessMap',
 		emissive: 'emissiveMap', emission: 'emissiveMap', glow: 'emissiveMap', emit: 'emissiveMap',
 		ao: 'aoMap', occlusion: 'aoMap', ambientocclusion: 'aoMap',
+		height: 'bumpMap', displacement: 'bumpMap', disp: 'bumpMap', bump: 'bumpMap',
 		basecolor: 'map', basecolour: 'map', albedo: 'map', diffuse: 'map', diff: 'map', color: 'map', colour: 'map', col: 'map'
 	})
 );

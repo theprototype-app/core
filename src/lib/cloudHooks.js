@@ -143,6 +143,21 @@ export function rolesPending() {
 	return !rolesSettled && cloudPluginExpected();
 }
 
+/** who waits for the plugin to speak (whenRolesSettled) @type {(() => void)[]} */
+let settleWaiters = [];
+
+/** Resolves once the plugin has spoken: at once when it already has, or when none is to come. @returns {Promise<void>} */
+export function whenRolesSettled() {
+	return rolesPending() ? new Promise((resolve) => settleWaiters.push(resolve)) : Promise.resolve();
+}
+
+/** tests only */
+export const rolesDebug = {
+	reset() {
+		rolesSettled = false;
+	}
+};
+
 /** @param {string} msgType @returns {boolean} on the floor: applied whatever anybody's role is */
 export function isFloorMessage(msgType) {
 	return ALWAYS_ALLOWED.has(msgType);
@@ -192,6 +207,9 @@ export function holdUntilRoles(peerId, data, run) {
 export function settleRoles() {
 	if (rolesSettled) return;
 	rolesSettled = true;
+	const waiters = settleWaiters;
+	settleWaiters = [];
+	for (const resolve of waiters) resolve();
 	const due = held;
 	held = [];
 	heldBy.clear();

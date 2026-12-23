@@ -3,6 +3,7 @@
 // used to live elsewhere: `sockets` (flowSockets OUTPUT / INPUT / OUTPUT_HANDLES), `card` (the
 // Nodes.svelte component key) and `eval` (evalNodeBody's case; runtime helpers come in as `rt`).
 // A LEAF: nothing here imports the runtime. Adding a node = one entry in this file.
+import * as shared from '../evalShared.js';
 import { CORE_NODE_VERSIONS } from '../nodeVersions.js'; // 2.0: per-node versions (the steps live there, a leaf)
 
 /** @type {import('../registry.js').NodeFamily} */
@@ -77,6 +78,27 @@ export default {
 				const e = typeof target === 'string' ? rt.sceneObjects?.getObjectByProperty('uuid', target)?.matrixWorld?.elements : undefined;
 				return rt.windNow()?.readWind(e, rt.effectTime(time)) ?? { __default: 0, __handles: { direction: 0, vector: [0, 0, 0] } };
 			}
+		},
+		// a cloth came apart (the runtime half of these two is lazy: softbody/tearNodes.js)
+		{
+			type: 'ontear',
+			label: 'On Tear',
+			defaults: { pulse: 0.3, when: 'first' },
+			params: [{ key: 'when', kind: 'select', options: ['first', 'every', 'piece'] }],
+			sockets: { out: 'event', outHandles: { torn: 'number' } },
+			card: 'AnimationNode',
+			eval: (node, at, rt) => ({ ...shared.evalSensorEdge(node, at, rt), __handles: { torn: rt.softNow()?.tornShare.get(node.id) ?? 0 } })
+		},
+		// the other way round: a node tears it
+		{
+			type: 'tearcloth',
+			label: 'Tear Cloth',
+			defaults: { how: 'seam' },
+			inputs: ['trigger', 'target', 'blade'],
+			params: [{ key: 'how', kind: 'select', options: ['seam', 'down', 'across', 'strips', 'blade'] }],
+			sockets: { out: 'effect', in: { trigger: 'event', target: 'object', blade: 'object' } },
+			flags: ['directTarget'],
+			card: 'AnimationNode'
 		},
 		// how taut a rope is: a bell pull, a mooring that strains, a tripwire (compare it)
 		{

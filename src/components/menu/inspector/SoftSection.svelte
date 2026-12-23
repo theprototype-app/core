@@ -8,7 +8,7 @@
 	import ThemedSelect from '../../ui/ThemedSelect.svelte';
 	import InsToggle from './InsToggle.svelte';
 	import { objectsGroup, sceneRevision } from '../../../stores/sceneStore';
-	import { setSoft, clothOf, ropeOf, FABRICS, softNotes, placeEnd, fastenTo, ropePull, pickPins, pickingPins } from '$lib/softbody/index.js';
+	import { setSoft, clothOf, ropeOf, FABRICS, softNotes, placeEnd, fastenTo, ropePull, pickPins, pickingPins, TEAR_PRESETS } from '$lib/softbody/index.js';
 
 	/** @type {{object: any}} */
 	let { object } = $props();
@@ -52,6 +52,19 @@
 		target?.traverse((/** @type {any} */ o) => o.isBone && o.name && list.length < 200 && list.push({ value: o.name, name: o.name }));
 		return list.length ? [{ value: '', name: 'The object itself' }, ...list] : [];
 	});
+	const tear = $derived(cloth?.tear ?? null);
+	const TEARS = [
+		{ value: 'no', label: 'No', id: 'tear-no' },
+		...Object.keys(TEAR_PRESETS).map((k) => ({ value: k, label: title(k), id: 'tear-' + k }))
+	];
+	const SEAM_NAMES = [
+		{ value: 'none', name: 'None' },
+		{ value: 'down', name: 'Down the middle' },
+		{ value: 'across', name: 'Across the middle' },
+		{ value: 'strips', name: 'In strips' }
+	];
+	const tearKind = $derived(!tear ? 'no' : (Object.entries(TEAR_PRESETS).find(([, p]) => Object.entries(p).every(([k, v]) => /** @type {any} */ (tear)[k] === v))?.[0] ?? ''));
+	const setTear = (/** @type {any} */ patch) => setCloth({ tear: patch && { ...tear, ...patch } });
 	const setCloth = (/** @type {any} */ patch) => setSoft(object.uuid, 'cloth', patch);
 	const setRope = (/** @type {any} */ patch) => setSoft(object.uuid, 'rope', patch);
 	/** a fabric brings its own numbers; where it hangs stays @param {string} fabric */
@@ -97,7 +110,7 @@
 		{#if why}<p id="soft-note" class="text-xs text-text-2">{/** @type {any} */ (WHY)[why]}</p>{/if}
 	</Section>
 {:else}
-	<Section variant="panel" label="Cloth" closed={!cloth} aliases={['fabric', 'flag', 'curtain', 'cape', 'sail', 'soft', 'drape', 'pin']}>
+	<Section variant="panel" label="Cloth" closed={!cloth} aliases={['fabric', 'flag', 'curtain', 'cape', 'sail', 'soft', 'drape', 'pin', 'tear', 'rip', 'torn', 'cut', 'tattered', 'seam']}>
 		<InsToggle id="cloth-on" checked={!!cloth} onchange={(/** @type {any} */ e) => setSoft(object.uuid, 'cloth', e.currentTarget.checked ? {} : null)}>Move as cloth</InsToggle>
 		{#if cloth}
 			<Chips id="cloth-fabric" label="Fabric" options={fabrics} value={cloth.fabric} onpress={pickFabric} />
@@ -127,6 +140,24 @@
 			<SliderRow id="cloth-stretch" label="Stretch" min={0} max={1} step={0.01} value={cloth.stretch} onchange={(stretch) => setCloth({ stretch })} />
 			<SliderRow id="cloth-weight" label="Weight (kg/m²)" min={0.02} max={5} step={0.01} value={cloth.weight} onchange={(weight) => setCloth({ weight })} />
 			<SliderRow id="cloth-damp" label="Damping" min={0} max={1} step={0.01} value={cloth.damp} onchange={(damp) => setCloth({ damp })} />
+			<Chips id="cloth-tear" label="Tears" options={TEARS} value={tearKind} onpress={(/** @type {string} */ k) => setTear(k === 'no' ? null : TEAR_PRESETS[k])} />
+			{#if tear}
+				<InsToggle id="tear-on" checked={tear.on} onchange={(/** @type {any} */ e) => setTear({ on: e.currentTarget.checked })}>Tears when pulled or hit too hard</InsToggle>
+				{#if tear.on}
+					<SliderRow id="tear-strength" label="Strength" min={0} max={1} step={0.01} value={tear.strength} onchange={(strength) => setTear({ strength })} />
+					<div class="ui-row items-center gap-2">
+						<span class="w-20 shrink-0 text-xs text-text-muted">Weak seam</span>
+						<ThemedSelect id="tear-seam" items={tear.lines.length ? [...SEAM_NAMES, { value: 'lines', name: 'Its own lines' }] : SEAM_NAMES} value={tear.seam} onchange={(/** @type {any} */ seam) => setTear({ seam })} />
+					</div>
+					<div class="ui-row items-center gap-2">
+						<span class="w-20 shrink-0 text-xs text-text-muted">Cut by</span>
+						<ThemedSelect id="tear-blade" items={[{ value: '', name: 'Nothing' }, ...others]} value={tear.blades[0] ?? ''} onchange={(/** @type {any} */ v) => setTear({ blades: v ? [v] : [] })} />
+					</div>
+				{/if}
+				<SliderRow id="tear-worn" label="Torn already" min={0} max={1} step={0.01} value={tear.worn} onchange={(worn) => setTear({ worn })} />
+				<SliderRow id="tear-fray" label="Loose threads" min={0} max={1} step={0.01} value={tear.fray} onchange={(fray) => setTear({ fray })} />
+				<p class="text-[length:var(--fs-badge)] italic text-text-muted">It tears while the game runs, in the same place for everyone. When the run stops it is whole again.</p>
+			{/if}
 			<SliderRow id="cloth-detail" label="Detail" min={1} max={3} step={1} decimals={0} value={cloth.detail} onchange={(detail) => setCloth({ detail })} />
 			<InsToggle id="cloth-collide" checked={cloth.collide} onchange={(/** @type {any} */ e) => setCloth({ collide: e.currentTarget.checked })}>Lies on things and people</InsToggle>
 			<InsToggle id="cloth-self" checked={cloth.self} onchange={(/** @type {any} */ e) => setCloth({ self: e.currentTarget.checked })}>Folds touch each other (slower)</InsToggle>

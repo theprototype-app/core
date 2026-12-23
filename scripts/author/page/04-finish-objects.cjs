@@ -41,6 +41,8 @@ module.exports = async function sectionFinishObjects(c) {
 			const holder = named(o.on);
 			made.userData.cloth.to = { uuid: holder.uuid, rel: holder.matrixWorld.clone().invert().multiply(made.matrixWorld).toArray() };
 		}
+		// what cuts it, by name
+		if (o.type === 'cloth' && o.cut) made.userData.cloth.tear.blades = o.cut.map((/** @type {string} */ name) => named(name).uuid);
 		if (o.type === 'rope')
 			for (const end of ['a', 'b']) if (o[end]) made.userData.rope[end] = { at: o[end].at, ...(o[end].on ? { uuid: named(o[end].on).uuid } : {}) };
 	}

@@ -112,6 +112,7 @@ export const NODE_VERDICTS = /** @type {Record<string, 'enter' | 'exit' | 'deny'
 	keypress: 'deny',
 	onhit: 'deny',
 	onrest: 'deny',
+	ontear: 'deny',
 	gamepadbutton: 'deny',
 	onpathevent: 'deny',
 	animfinished: 'deny',

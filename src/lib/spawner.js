@@ -27,6 +27,7 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup } from '../stores/sceneStore';
 import { showToast } from '../stores/appStore';
+import { spawnOptionsOf } from './spawnOptions.js';
 import { duplicateObject } from './objectActions';
 import { physicsAddBody, physicsRemoveBody, physicsDebug, isInitiator } from './physics';
 import { transientUuids, removeTransientObject } from './transientObjects';
@@ -92,6 +93,9 @@ function despawn(uuid) {
 	physicsRemoveBody(uuid); // free the body first: the object is about to leave the tree
 	removeTransientObject(uuid);
 }
+
+/** @param {string} nodeId @param {string} templateUuid @param {any} data the node's inputs */
+export const spawnFromNode = (nodeId, templateUuid, data) => spawnFrom(nodeId, templateUuid, spawnOptionsOf(data));
 
 /**
  * Fire one spawn node.

@@ -1521,19 +1521,20 @@ function updateSpawnNodes(time, ctx) {
 			warnNoSimulation('spawn');
 			continue;
 		}
-		spawnerRef?.spawnFrom?.(node.id, template, {
-			at: vectorFrom(data.at, [data.x, data.y, data.z]),
-			// 31: a wired PLACE (the clap's point, objects-group frame) wins over the offset
-			...(isPlace(data.position) ? { position: [num(data.position[0]), num(data.position[1]), num(data.position[2])] } : {}),
-			count: data.count,
-			maxAlive: data.maxAlive,
-			interval: data.interval,
-			spread: data.spread
-		});
+		spawnerRef?.spawnFromNode?.(node.id, template, data);
 	}
 	// forget nodes that no longer exist, so a rebuilt node starts fresh
 	for (const id of [...spawnActed.keys()]) if (!nodes.some((n) => n.id === id)) spawnActed.delete(id);
 }
+
+/** what a node whose runtime half is lazy needs from here (softbody/tearNodes.js) */
+export const flowActs = {
+	nodes: () => nodes,
+	inputsOf: (/** @type {any} */ node, /** @type {any} */ ctx) => resolveInputs(node, nodes, edges, syncedNow(), ctx),
+	isOn: (/** @type {any} */ node, /** @type {string} */ uuid) => reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid,
+	pulse: (/** @type {any} */ node, /** @type {string} */ uuid) => (noteFired(node, uuid), applyNodeTrigger(node.id, syncedNow(), replicatesPulse(node))),
+	runtimeCtx, syncedNow, seeActionNode, triggerStampFor, staleTrigger, charTargetOf
+};
 
 /**
  * 102 M3: the Stamp Decal node. Acts on the trigger's stamp edge (the spawn shape); while a run is
@@ -1555,51 +1556,14 @@ function updateDecalStampNodes(time, ctx) {
 		const remote = !!(physicsRef?.remoteSimulating && get(physicsRef.remoteSimulating));
 		if (remote && !initiator) continue;
 		const data = resolveInputs(node, nodes, edges, time, ctx);
-		/** @type {{point: number[], normal: number[], other: string} | null} */
-		let place = null;
-		if (isPlace(data.point)) {
-			place = {
-				point: [num(data.point[0]), num(data.point[1]), num(data.point[2])],
-				normal: isPlace(data.normal) ? [num(data.normal[0]), num(data.normal[1]), num(data.normal[2])] : [0, 1, 0],
-				other: ''
-			};
-		} else {
-			for (const edge of edgesInto(edges, node.id)) {
-				if (edge.targetHandle && edge.targetHandle !== 'trigger') continue;
-				const c = contactPlaces.get(edge.source);
-				if (c) {
-					place = c;
-					break;
-				}
-			}
-		}
-		if (!place) continue;
-		const explicit = typeof data.target === 'string' && data.target && data.target !== '-None-' ? data.target : '';
-		// the ground ('' other) has no surface object to carry a mark
-		const target = explicit || place.other || (isPlace(data.point) ? implicitOwnerOf(node) : '');
-		if (!target || target === 'player') continue;
-		const source = typeof data.source === 'string' && data.source && data.source !== '-None-' ? data.source : '';
-		const stampRequest = {
-			id: (node.id + ':' + stamp.toFixed(3)).slice(0, 64),
-			target,
-			point: place.point,
-			normal: place.normal,
-			source,
-			size: num(data.size ?? 0.4),
-			depth: num(data.depth ?? 0.3),
-			life: num(data.lifetime ?? 10),
-			cap: num(data.cap ?? 64)
-		};
+		// the last contact of what is wired into its trigger, as it is NOW (the rest is lazy)
+		const contact = edgesInto(edges, node.id).filter((/** @type {any} */ e) => !e.targetHandle || e.targetHandle === 'trigger').map((/** @type {any} */ e) => contactPlaces.get(e.source)).find(Boolean);
+		const owner = implicitOwnerOf(node);
 		import('./decalStamp.js')
-			.then((m) => m.stampDecalFromFlow(stampRequest))
+			.then((m) => m.stampDecalNode(node.id + ':' + stamp.toFixed(3), data, contact, owner))
 			.catch((err) => console.log('decal stamp failed', err));
 	}
 	for (const id of [...decalStampActed.keys()]) if (!nodes.some((n) => n.id === id)) decalStampActed.delete(id);
-}
-
-/** a finite [x, y, z] @param {any} v */
-function isPlace(v) {
-	return Array.isArray(v) && v.length >= 3 && v.slice(0, 3).every((n) => Number.isFinite(Number(n)));
 }
 
 /** a wired vector3 wins over the node's own dialled fallback.
@@ -3561,6 +3525,7 @@ export const valueTypes = [
 	'gamepadbutton', // 21-E5: pad trigger — the keypress model verbatim
 	'gamepadaxis', // 21-E5: a stick, read LOCALLY (never streamed)
 	'onimpact', // PFX-C: physics impact trigger
+	'ontear', // a cloth tore: a handle map, __default pulse + torn
 	'ongrab', // 30b (core-games): a player picked it up
 	'onhit', // 24-A A2: the knock's trigger — a handle map: __default pulse + speed/byMe
 	'onclap', // 31: two hands brought together — a handle map: __default pulse + point/byMe

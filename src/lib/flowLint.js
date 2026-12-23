@@ -19,6 +19,7 @@ export const SELECTOR_TRIGGERS = new Set([
 	'onhit',
 	'onimpact',
 	'onrest',
+	'ontear',
 	'onenter',
 	'onexit',
 	'animfinished',

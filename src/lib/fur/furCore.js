@@ -30,16 +30,16 @@ export const FUR_PRESETS = Object.freeze([
 	{ value: 'meadow', label: 'Tall grass', fur: { ...FUR_DEFAULTS, kind: 'grass', length: 0.4, density: 0.7, lie: 0.35, clump: 0.4, messy: 0.8, shine: 0.2, sway: 0.9, comb: 'up', color: '#46562a', tip: '#a89d5e' } }
 ]);
 
-/** @typedef {{ strands: number, blades: number, links: number, shells: number, coats: number, parts: number, full: number, layered: number, shadow: boolean }} Level */
+/** @typedef {{ strands: number, blades: number, links: number, shells: number, coats: number, parts: number, full: number, layered: number, shadow: boolean, fringe: number }} Level */
 /** WHAT EACH LEVEL DRAWS. blades = of grass, on one ground | strands, links = ribbons on one coat and corners along each | shells = undercoat layers |
- * coats = how many animals grow one (the rest are painted) | parts = how many meshes in all | full = how many of them get all their strands; more share | layered = triangles the undercoat of all of them may draw; one past it has hairs alone. `off` = the painted coat alone. Measured in the fur study.
+ * coats = how many animals grow one (the rest are painted) | parts = how many meshes in all | full = how many of them get all their strands; more share | layered = triangles the undercoat of all of them may draw; one past it has hairs alone | fringe = up to how many animals each have a soft edge (furFringe.js). `off` = the painted coat alone. Measured in the fur study.
  * @type {Readonly<Record<'off' | 'simple' | 'low' | 'mid' | 'high', Level>>} */
 export const FUR_LEVELS = Object.freeze({
-	off: { strands: 0, blades: 0, links: 0, shells: 0, coats: 0, parts: 0, full: 1, layered: 0, shadow: false },
-	simple: { strands: 16000, blades: 20000, links: 2, shells: 0, coats: 1, parts: 8, full: 1, layered: 0, shadow: false },
-	low: { strands: 36000, blades: 60000, links: 2, shells: 9, coats: 2, parts: 16, full: 1, layered: 1.5e6, shadow: false },
-	mid: { strands: 80000, blades: 300000, links: 3, shells: 13, coats: 8, parts: 64, full: 8, layered: 6e6, shadow: true },
-	high: { strands: 160000, blades: 500000, links: 4, shells: 18, coats: 8, parts: 64, full: 4, layered: 9e6, shadow: true }
+	off: { strands: 0, blades: 0, links: 0, shells: 0, coats: 0, parts: 0, full: 1, layered: 0, shadow: false, fringe: 0 },
+	simple: { strands: 16000, blades: 20000, links: 2, shells: 0, coats: 1, parts: 8, full: 1, layered: 0, shadow: false, fringe: 0 },
+	low: { strands: 36000, blades: 60000, links: 2, shells: 9, coats: 2, parts: 16, full: 1, layered: 1.5e6, shadow: false, fringe: 0 },
+	mid: { strands: 80000, blades: 300000, links: 3, shells: 13, coats: 8, parts: 64, full: 8, layered: 6e6, shadow: true, fringe: 2 },
+	high: { strands: 160000, blades: 500000, links: 4, shells: 18, coats: 8, parts: 64, full: 4, layered: 9e6, shadow: true, fringe: 2 }
 });
 /** WHERE EACH DEVICE STARTS. pc: mid, timed on a fast desktop card with one animal (1.2 to 1.6 ms a frame, 0.8 without fur)
  * and with eight (5.8, 3.4 without). A weaker one is not timed: furGovernor steps it down. */

@@ -19,7 +19,8 @@ import { REDUCED_LAYER } from '../overloadGuard.js';
 import { FUR_LEVELS, furGovernor, furPaint, furStart } from './furCore.js';
 import { coatByRule, eyesOf } from './coatRule.js';
 import { areaOf, facing, groundMap, growCoat, weldNormals } from './coatCore.js';
-import { coatFragment, coatVertex, shellFragment, shellVertex } from './furShader.js';
+import { coatFragment, coatVertex, shellFragment, shellVertex, fringeFragment } from './furShader.js';
+import { fringeOf } from './furFringe.js';
 
 /** a finer mesh stays bare: growing on it would stop the page for a second, on a phone from fewer */
 const most = () => (shadowTier(get(globalRenderer)) === 'phone' ? 100000 : 300000);
@@ -229,6 +230,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		hsWet: { value: 0 },
 		fuMat: { value: new THREE.Matrix4() },
 		fuForm: { value: new THREE.Vector4() },
+		fuSoft: { value: 0 },
 		fuPush: { value: new THREE.Vector4() },
 		fuTime: { value: new THREE.Vector4(0, 1, grass ? 1 : 0, Math.max(1, shells)) },
 		fuFall: { value: new THREE.Vector3(0, -1, 0) },
@@ -245,18 +247,21 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 	const trash = field ? [field.map] : [];
 	/** @type {any[]} */
 	const parts = [];
+	/** the soft edge @type {{ mesh: any, many: number } | null} */
+	let soft = null;
 	/** is its shadow the one of these hairs @type {'no' | 'due' | 'yes'} */
 	let cast = 'no';
 
-	/** @param {any} geometry @param {(s: string, lit: boolean) => string} vertex @param {(s: string) => string} fragment @param {string} name @param {boolean} shadow */
-	function part(geometry, vertex, fragment, name, shadow) {
+	/** @param {any} geometry @param {(s: string, lit: boolean) => string} vertex @param {(s: string) => string} fragment @param {string} name @param {boolean} shadow
+	 * @param {Record<string, string>} [also] more defines @param {Record<string, { value: any }>} [more] uniforms of its own */
+	function part(geometry, vertex, fragment, name, shadow, also = {}, more = {}) {
 		geometry.boundingSphere = around;
-		const defines = { ...(skinned ? { FUR_SKIN: '' } : {}), ...(field ? { FUR_FIELD: '' } : {}) };
-		const material = new THREE.MeshStandardMaterial({ side: name === 'fur-coat' ? THREE.DoubleSide : THREE.FrontSide, roughness: 0.6, vertexColors: !!colours && !field });
+		const defines = { ...(skinned ? { FUR_SKIN: '' } : {}), ...(field ? { FUR_FIELD: '' } : {}), ...also };
+		const material = new THREE.MeshStandardMaterial({ side: name === 'fur-shells' ? THREE.FrontSide : THREE.DoubleSide, roughness: 0.6, vertexColors: !!colours && !field });
 		material.defines = { ...material.defines, ...defines };
 		material.userData.neverWet = true; // it is told how wet it is
 		material.onBeforeCompile = (/** @type {any} */ s) => {
-			Object.assign(s.uniforms, u);
+			Object.assign(s.uniforms, u, more);
 			s.vertexShader = vertex(s.vertexShader, true);
 			s.fragmentShader = fragment(s.fragmentShader);
 		};
@@ -288,17 +293,17 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		return m;
 	}
 
-	/** what each hair stands with @param {any} geometry @param {ReturnType<typeof growCoat>} roots */
-	function attributes(geometry, roots) {
+	/** what each hair stands with @param {any} geometry @param {any} roots growCoat's, or the fringe's own @param {number} n how many @param {ArrayLike<number>} vertex @param {ArrayLike<number>} tone */
+	function attributes(geometry, roots, n, vertex, tone) {
 		/** @type {[string, any, number][]} */
 		const list = [['aRoot', roots.root, 4], ['aOut', roots.normal, 3], ['aLay', roots.lay, 3], ['aTuft', roots.tuft, 3], ['aRand', roots.rand, 4], ['uv', roots.uv, 2]];
 		/** the nearest corner's own @param {any} a @param {number} items @param {ArrayLike<number>} [of] */
-		const corner = (a, items, of = roots.vertex) => {
+		const corner = (a, items, of = vertex) => {
 			const out = new Float32Array(n * items);
 			for (let i = 0; i < n; i++) for (let k = 0; k < items; k++) out[i * items + k] = k < a.itemSize ? a.getComponent(of[i], k) : 1;
 			return out;
 		};
-		if (colours) list.push(['color', corner(colours, 3, roots.tone), 3]);
+		if (colours) list.push(['color', corner(colours, 3, tone), 3]);
 		if (skinned) list.push(['fuIndex', corner(g.attributes.skinIndex, 4), 4], ['fuWeight', corner(g.attributes.skinWeight, 4), 4]);
 		for (const [name, array, items] of list) geometry.setAttribute(name, new THREE.InstancedBufferAttribute(array, items));
 	}
@@ -313,9 +318,25 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		}
 		geometry.setIndex(index);
 		geometry.setAttribute('position', new THREE.Float32BufferAttribute(ribbon, 3));
-		if (!field) attributes(geometry, /** @type {ReturnType<typeof growCoat>} */ (roots));
+		const own = field ? null : /** @type {ReturnType<typeof growCoat>} */ (roots);
+		if (own) attributes(geometry, own, n, own.vertex, own.tone);
 		geometry.instanceCount = n;
-		part(geometry, coatVertex, coatFragment, 'fur-coat', l.shadow);
+		const coat = part(geometry, coatVertex, coatFragment, 'fur-coat', l.shadow);
+		if (own && !grass && l.fringe) {
+			const f = fringeOf(own);
+			const thin = new THREE.InstancedBufferGeometry();
+			thin.setIndex(index);
+			thin.setAttribute('position', geometry.attributes.position);
+			attributes(thin, f, f.many, Uint32Array.from(f.from, (i) => own.vertex[i]), Uint32Array.from(f.from, (i) => own.tone[i]));
+			thin.setAttribute('aSoft', new THREE.InstancedBufferAttribute(f.soft, 1));
+			thin.instanceCount = 0;
+			const mesh = part(thin, coatVertex, fringeFragment, 'fur-fringe', false, { FUR_FRINGE: '' }, { fuMany: { value: Math.max(1, f.many) } });
+			mesh.material.transparent = true;
+			mesh.material.depthWrite = false;
+			parts.pop(); // hidden, shown and removed with its coat
+			coat.add(mesh);
+			soft = { mesh, many: f.many };
+		}
 	}
 	if (shells) {
 		const geometry = new THREE.InstancedBufferGeometry();
@@ -406,7 +427,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 	function look() {
 		const from = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
 		if (!from) return;
-		for (const m of parts) {
+		for (const m of soft ? [...parts, soft.mesh] : parts) {
 			const material = m.material;
 			if (now.color) material.color.set(now.color);
 			else if (from.color) material.color.copy(from.color);
@@ -439,6 +460,12 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 				drawn = field ? n : Math.ceil(n * Math.min(1, Math.max(0.05, wide / 1.1)));
 				if (field) field.look(q3.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(m4.copy(whole).invert()));
 				m.geometry.instanceCount = seen ? drawn : 0;
+				// drawn after its coat. Not in the Cinematic view: that has no shader of it, and its ribbons keep their whole tips
+				if (soft) {
+					const on = seen && animals <= l.fringe && !renderer.isWebGPURenderer;
+					u.fuSoft.value = on ? 1 : 0;
+					soft.mesh.geometry.instanceCount = on ? Math.ceil((soft.many * drawn) / n) : 0;
+				}
 				// what shows between the hairs is dark, or the skin looks bald; far away it is most of what one sees, and is the coat's own colour
 				if (seen && under && !field) under.w = 0.5 * Math.min(1, Math.max(0, (u.fuForm.value.x * u.hsView.value.x) / far / 12 - 0.15));
 			} else {
@@ -482,12 +509,13 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		see,
 		write,
 		wear: (/** @type {any} */ skin) => void (under = grass ? null : skin),
-		debug: () => ({ strands: n, reach: long(now, pose()) * pose(), field: !!field, drawn, shells, wet: u.hsWet.value, push: u.fuPush.value.toArray(), length: u.fuForm.value.x, width: u.hsForm.value.x, shown, skinned: !!skinned }),
+		debug: () => ({ strands: n, reach: long(now, pose()) * pose(), field: !!field, fringe: soft?.many ?? 0, drawn, shells, wet: u.hsWet.value, push: u.fuPush.value.toArray(), length: u.fuForm.value.x, width: u.hsForm.value.x, shown, skinned: !!skinned }),
 		dispose() {
 			for (const m of parts) {
 				m.removeFromParent();
 				m.material.map = null;
 			}
+			if (soft) soft.mesh.material.map = null;
 			// what the undercoat borrows from the mesh is the mesh's: freed with the coat, its buffers would be gone from the card
 			for (const m of parts) {
 				const o = m.geometry;
@@ -544,6 +572,8 @@ function skin(g) {
 	return a;
 }
 
+/** with a coat on this screen: many of them have no soft edge */
+let animals = 0;
 let before = 0;
 let watching = false;
 /** ms of drawn frames since a camera had a coat in its view; an idle view draws none and does not count */
@@ -583,6 +613,7 @@ export function scanFur(list, skinOf = () => null) {
 		.map(([holder, meshes]) => ({ holder, ...herd(holder, meshes), had: meshes.some(([m]) => coats.has(m)) }))
 		.sort((a, b) => b.radius * (b.had ? 1.5 : 1) - a.radius * (a.had ? 1.5 : 1))
 		.slice(0, l.coats);
+	animals = herds.length;
 	const grounds = herds.filter((h) => h.list.some(([, f]) => f.kind === 'grass')).length;
 	const chosen = herds.flatMap((h) => h.list.map(([m, fur, share]) => ({ m, fur, share, h }))).sort((a, b) => b.share * b.h.radius - a.share * a.h.radius).slice(0, l.parts);
 	const wanted = new Set(chosen.map((c) => c.m));

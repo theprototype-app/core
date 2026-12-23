@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { coatByRule, eyesOf, pieces, roleOf } from '../../src/lib/fur/coatRule.js';
 import { shareShort, growCoat, LOCK } from '../../src/lib/fur/coatCore.js';
+import { fringeOf, FLUFF } from '../../src/lib/fur/furFringe.js';
 import { furOf, bareParts } from '../../src/lib/fur/furCore.js';
 
 /** A plain animal: a rod of points along every bone. Turned and moved as asked, since a rule must not lean on an axis or a place. */
@@ -118,6 +119,17 @@ describe('fur by rule', () => {
 		expect(long.every((x, i) => !x || c.tone[i] === 7)).toBe(true);
 		expect(Math.max(...c.root.filter((_, i) => i % 4 === 3))).toBe(6);
 		expect(long.slice(0, c.count / 2).filter(Boolean).length / long.filter(Boolean).length).toBeCloseTo(0.5, 1);
+	});
+	it('the soft edge: two thin ends for every second hair and for each long one, fluff between them but not on a face', () => {
+		const n = 1000;
+		const v = (/** @type {number} */ k) => new Float32Array(n * k).fill(0.5);
+		const root = v(4);
+		for (let i = 0; i < n; i++) root[i * 4 + 3] = i < 400 ? 0.5 : i < 800 ? 0.05 : 4;
+		const f = fringeOf({ count: n, root, normal: v(3), lay: v(3), tuft: v(3), rand: v(4), uv: v(2) });
+		const of = (/** @type {number} */ from, /** @type {number} */ to, /** @type {boolean} */ fluff) => f.soft.filter((x, k) => (x === FLUFF) === fluff && f.from[k] >= from && f.from[k] < to).length;
+		expect([of(0, 400, false), of(0, 400, true), of(400, 800, false), of(400, 800, true), of(800, 1000, false), of(800, 1000, true)]).toEqual([400, 200, 400, 0, 400, 0]);
+		f.soft.forEach((x, k) => x === FLUFF && expect(f.root[k * 4 + 3]).toBeLessThan(0.5));
+		expect(f.from.every((x, k) => !k || x >= f.from[k - 1])).toBe(true);
 	});
 	it('a whisker is a small piece however long it is, and two eyes are two', () => {
 		const thin = new Float32Array([0, 0, 0, 1, 0, 0, 0, 0.001, 0]);

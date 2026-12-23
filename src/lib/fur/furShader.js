@@ -100,6 +100,12 @@ attribute vec3 aTuft;
 attribute vec4 aRand;
 const float fuWide = 1.0, fuHere = 1.0, fuGrow = 1.0;
 #endif
+#ifdef FUR_FRINGE
+attribute float aSoft; // furFringe.js: 0, 1 = a thin end, 2 = the undercoat between the hairs
+uniform float fuMany;
+varying vec2 vFuSoft; // how much of its pixels it covers, how pale it is
+#endif
+uniform float fuSoft; // 1 = a fringe draws the last of every tip
 uniform vec4 hsForm; // width, 0, 0, 0
 uniform vec4 hsView; // pixels per unit at 1 m, links, strands, 1 = no smooth edges (a thinner tip would break into dots)
 uniform float hsWet;
@@ -117,10 +123,18 @@ void hsStrand() {
 	mat4 M = fuPlace();
 	mat3 R = mat3(M);
 	float t = position.y / hsView.y, grass = fuTime.z;
+#ifdef FUR_FRINGE
+	float piece = t;
+	bool fluff = aSoft > 1.5;
+	if (!fluff) t = mix(0.45, 1.0, t);
+#endif
 	vec3 root = (M * vec4(aRoot.xyz, 1.0)).xyz, up = normalize(R * aOut);
 	up = normalize(mix(up, -fuFall, 0.6 * grass)); // grass grows to the sky, also on a slope
 	vec3 lay = normalize(R * aLay), across = cross(up, lay);
 	float len = fuForm.x * aRoot.w * mix(0.72, 1.08, aRand.z) * mix(1.0, 0.55 + 0.65 * aRand.w, grass) * (1.0 + 0.1 * log2(fuGrow));
+#ifndef FUR_FRINGE
+	len *= 1.0 - 0.1 * fuSoft;
+#endif
 	// each hair goes a little its own way, each tuft more so
 	float turn = ((aRand.x - 0.5) * 0.9 + (aRand.y - 0.5) * 1.5) * fuForm.z * mix(1.0, 4.0, grass);
 	lay = lay * cos(turn) + across * sin(turn);
@@ -155,13 +169,33 @@ void hsStrand() {
 #else
 	float keep = clamp(px / 1.1, 0.05, 1.0);
 #endif
-	float stay = keep >= 1.0 ? 1.0 : 1.0 - smoothstep(keep * 0.75, keep, float(gl_InstanceID) / hsView.z);
+#ifdef FUR_FRINGE
+	float rank = float(gl_InstanceID) / fuMany;
+#else
+	float rank = float(gl_InstanceID) / hsView.z;
+#endif
+	float stay = keep >= 1.0 ? 1.0 : 1.0 - smoothstep(keep * 0.75, keep, rank);
 	// the far side of the body is never seen
 	if (dot(up, rootEye) < -0.55 * rootFar && grass < 0.5 && hang < 0.5) stay = 0.0;
 	stay *= fuHere;
 	float width = full / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * stay * mix(0.7, 1.2, aRand.w);
 	float taper = 1.0 - (grass > 0.5 ? pow(t, 2.6) : smoothstep(0.1, 1.0, t)) * 0.92;
 	width *= max(taper, min(1.0, mix(0.7, 1.05, hsView.w) * far / max(width * hsView.x, 1e-6)));
+#ifdef FUR_FRINGE
+	// as thin as a hair is; under a pixel wide it is drawn a pixel wide and covers that much less of it: neither needles nor dots
+	float thick = full / sqrt(keep) * (fluff ? 0.3 : 0.36) * (1.0 - 0.8 * smoothstep(fluff ? 0.1 : 0.5, 1.0, t));
+	width = max(thick, 1.1 * far / hsView.x);
+	float cover = min(1.0, thick / width) * stay;
+	if (fluff) {
+		// seen from above it would be a veil over the coat's own drawing
+		stay *= 1.0 - smoothstep(0.35, 0.75, abs(dot(up, rootEye)) / rootFar);
+		cover *= stay * (1.0 - 0.6 * piece);
+	} else {
+		p += side * (aSoft - 0.5) * full * (0.3 + 1.1 * piece);
+		cover *= smoothstep(0.0, 0.25, piece); // it comes out of its ribbon
+	}
+	vFuSoft = vec2(cover, fluff ? 1.0 : 0.25 * piece);
+#endif
 	hsGone = stay <= 0.0;
 	hsP = p + side * position.x * width;
 	hsT = T;
@@ -295,6 +329,11 @@ export const coatVertex = (s, lit) => strandVertex(s, lit, COAT_VERTEX).replace(
 	worldPosition.xyz += (fuTime.z > 0.5 ? -fuFall * (1.2 - 0.7 * hsK.x) : normalize(hsN) * 0.7) * fuForm.x;`);
 /** @param {string} s */
 export const coatFragment = (s) => tipped(strandFragment(s));
+/** the soft edge: the coat's own light, see-through, its undercoat paler than the coat @param {string} s */
+export const fringeFragment = (s) =>
+	coatFragment(s)
+		.replace('#include <common>', '#include <common>\nvarying vec2 vFuSoft;')
+		.replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.3 + vec3(0.055, 0.05, 0.045), 0.7 * vFuSoft.y * (1.0 - 0.8 * hsWet));\ndiffuseColor.a *= vFuSoft.x;');
 /** @param {string} s */
 export const shellVertex = (s) => strandVertex(s, true, SHELL_VERTEX);
 /** @param {string} s */

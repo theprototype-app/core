@@ -1,3 +1,4 @@
 - **Join requests** wait like questions do: View only, Editor access and Approve on a request card take a press 0.7 seconds after the card is in view (the toast and the Connect drawer). Admit in the Play menu and yes on the VR card count once the request has been shown for that long. Reject answers at once.
 - **The offer to download other people's files** takes a press 0.7 seconds after it first shows.
 - **A question that shows a program:** opening "Show the program" does not make its buttons wait a second time.
+- **A question or request whose buttons move while they still wait** (another notice came or went above it) starts its wait again where it now is.

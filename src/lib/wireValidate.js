@@ -667,7 +667,7 @@ export const VALIDATORS = {
 		d.grant === undefined && d.until === undefined && d.trust === undefined && d.level === undefined && d.duration === undefined,
 	// 113-final Q6b: the host's / an admin's "Mute AI lines" for a person (display only)
 	connectormute: (d) => typeof d.to === 'string' && d.to.length > 0 && d.to.length <= 64 && typeof d.mute === 'boolean',
-	agentconfirmans: (d) => typeof d.id === 'string' && d.id.length <= 64 && typeof d.allow === 'boolean' && (d.error == null || (typeof d.error === 'string' && d.error.length <= 300)) &&
+	agentconfirmans: (d) => typeof d.id === 'string' && d.id.length <= 64 && typeof d.allow === 'boolean' && (d.error == null || (typeof d.error === 'string' && d.error.length <= 300)) && (d.busy == null || (d.busy === true && !d.allow)) &&
 		// settings-map-114 (strict): how long the host's yes stands (words for the asker's reply), only on a yes
 		(d.grant == null || (d.allow === true && (d.grant === 'session' || d.grant === 'task' || d.grant === 'hour'))) &&
 		(d.until == null || (d.grant != null && typeof d.until === 'number' && Number.isFinite(d.until) && d.until >= 0 && d.until <= 3600)),

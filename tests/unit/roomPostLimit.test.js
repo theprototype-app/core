@@ -73,11 +73,15 @@ describe('a post effects document from the room', () => {
 		flashPref.set('reduce');
 		const changes = [];
 		let last = level();
-		for (let i = 0; i < 500; i++) {
-			if (i < 300) applyRemoteScenePost(doc(i % 2 ? 1 : 0));
-			vi.advanceTimersByTime(10);
+		const note = () => {
 			if (level() !== last) changes.push(performance.now());
 			last = level();
+		};
+		for (let i = 0; i < 500; i++) {
+			if (i < 300) applyRemoteScenePost(doc(i % 2 ? 1 : 0));
+			note(); // at the time of the change, also when it was made by the call and not by the clock
+			vi.advanceTimersByTime(10);
+			note();
 		}
 		expect(changes.length).toBeGreaterThan(1);
 		for (let i = 1; i < changes.length; i++) expect(changes[i] - changes[i - 1]).toBeGreaterThanOrEqual(2000);
@@ -116,6 +120,7 @@ describe('a post effects document from the room', () => {
 		applyRemoteScenePost({ ...doc(0.4), changedAt: Date.now() + 3_600_000 });
 		const ahead = postStackFor(POST_SCENE_KEY).changedAt;
 		scenePostRestore({ enabled: true, effects: [] });
+		vi.advanceTimersByTime(3000); // a restore that changes what is drawn takes its turn in the line
 		expect(postStackFor(POST_SCENE_KEY).changedAt).toBeGreaterThan(ahead);
 	});
 	it('a change made here answers the one that waits, and a joiner hears the newest', () => {

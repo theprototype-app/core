@@ -655,7 +655,8 @@ const DRAW_RETRY_MS = 100;
 const SEEN_KEYS = ['preset', 'customPreset', 'exposure', 'lights', 'shadowLevel', 'storm', 'rain', 'lodBias'];
 /** what a play look does not blend: it comes from the authored state while one runs */
 const UNBLENDED_KEYS = ['shadowLevel', 'storm', 'rain', 'lodBias'];
-/** @type {{state: any, seen: string, end: string} | null} the state the last apply drew; `end`: where its blend goes */
+/** @type {{state: any, seen: string, end: string, until: number} | null} the state the last apply drew; `end`: where
+ * its blend goes, and `until` when it is there */
 let drawnLook = null;
 let drawFree = false;
 /** @type {any} */
@@ -687,12 +688,15 @@ function drawGate(free) {
 	const starting = !previewState && !!playLook && !playLook.shown;
 	let state = previewState ?? playState() ?? get(environment);
 	const last = drawnLook;
-	if (!free && last) {
-		if (starting) {
-			// a look node that asks again for the look on screen, or for the one being blended to, changes nothing
-			const end = playEnd();
-			if (end !== last.seen && end !== last.end && !ask()) return again(), last.state;
-		} else if (!previewState && playLook) {
+	if (starting && last) {
+		// A start asks whatever else this apply is for: a free apply must not let a waiting look through. A look node
+		// that asks again for the look on screen changes nothing; nor does one for the look being blended to, unless
+		// it would get there sooner than the blend that runs.
+		const end = playEnd();
+		const same = end === last.seen || (end === last.end && nowMs + playLook.dur >= last.until);
+		if (!same && !ask()) return again(), last.state;
+	} else if (!free && last) {
+		if (!previewState && playLook) {
 			// a blend that runs: its own frames are free, a change under it is not
 			const rest = (/** @type {any} */ s) => JSON.stringify(UNBLENDED_KEYS.map((key) => s[key] ?? null));
 			if (rest(state) !== rest(last.state) && !ask()) {
@@ -716,7 +720,8 @@ function drawGate(free) {
 		state = playState();
 		if (typeof requestAnimationFrame !== 'undefined') tickPlayLook();
 	}
-	drawnLook = { state, seen: seenOf(state), end: !previewState && playLook ? playEnd() : '' };
+	const blend = !previewState && playLook;
+	drawnLook = { state, seen: seenOf(state), end: blend ? playEnd() : '', until: blend ? playLook.t0 + playLook.dur : 0 };
 	return state;
 }
 
@@ -1103,9 +1108,12 @@ function localStamp() {
 function showRemote(state) {
 	held = null;
 	const nowMs = typeof performance === 'undefined' ? Date.now() : performance.now();
-	if (seenOf(state) === seenOf(get(environment)) || flashGuard.allow(nowMs, get(reducedFlash))) {
+	// nothing seen changes: taken, and drawn as any other apply (what is on screen may be older than the store).
+	// A change waits its turn behind one that waits to be drawn here, so a stream from the room cannot keep it back
+	const same = seenOf(state) === seenOf(get(environment));
+	if (same || (!drawRetry && flashGuard.allow(nowMs, get(reducedFlash)))) {
 		environment.set(state);
-		drawFree = true; // asked just above
+		drawFree = !same; // asked just above
 		applyEnvironment();
 		return;
 	}

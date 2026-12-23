@@ -3,3 +3,4 @@
 - **Physics hand-over**: a running simulation moves to another device only when the device that runs it says so.
 - **Breaking and cloth tearing**: with no device known to decide, a device takes no lists from others.
 - **Undo preview**: when a connected AI previews its own undo or redo and that would bring back a storm, rain or wind, the preview says the real call would refuse.
+- **Look changes in Play and on loading**: the same limit now holds where the look is drawn. A Set Look Preset or Set Look node that fires over and over, a scene loaded again and again, and the look of a person you watch change the sky and the post effects at most twice a second (once in two seconds with reduced flashing); the newest one is what you end on. A change you make by hand shows at once, as before.

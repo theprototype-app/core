@@ -32,7 +32,7 @@ import { annotationsRestore } from './autosave';
 // into faceEdit/meshEdit/terrainSculpt.
 import { applyEditResume } from './editResume';
 import { jointsRestore } from './joints';
-import { scenePostRestore, postStacks } from './scenePost';
+import { scenePostRestore, keepPostLook } from './scenePost';
 import { sceneBakeRestore, sceneBakeSnapshot } from './sceneBake'; // 98 P1
 // A6.1: the scene's LOOK and RULES ride the file beside its objects. They were
 // missing, so a template loaded into whatever sky and gravity the room happened to
@@ -206,10 +206,12 @@ export async function applySession(payload, opts = {}) {
 /** The sky, look and light bake on screen now, and the shader graphs: a load sets them before it is whole and no clear
  * takes them away. @returns {() => void} puts them back as they were, stamps included, and sends nothing */
 export function keepLook() {
-	const was = [environment, postStacks, shaderGraphs].map((/** @type {any} */ store) => [store, get(store)]);
+	const was = [environment, shaderGraphs].map((/** @type {any} */ store) => [store, get(store)]);
+	const post = keepPostLook();
 	const bake = sceneBakeSnapshot();
 	return () => {
 		for (const [store, value] of was) store.set(value);
+		post();
 		applyEnvironment();
 		sceneBakeRestore(bake, false);
 	};

@@ -4,9 +4,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { get } from 'svelte/store';
 import * as THREE from 'three';
-import { environment, environmentRestore, commit, playLookPreset, clearPlayLook, applyEnvironment } from '../../src/lib/environment';
+import { environment, environmentRestore, commit, playLookPreset, clearPlayLook, applyEnvironment, applyRemoteEnvironment } from '../../src/lib/environment';
 import { globalScene, isLocked, backgroundColor } from '../../src/stores/sceneStore';
-import { applyRemoteScenePost, postStackFor, scenePostRestore, registerPostEffect, setLookOverride, clearLookOverride, resolvedDoc, POST_SCENE_KEY } from '../../src/lib/scenePost';
+import { applyRemoteScenePost, postStackFor, scenePostRestore, scenePostSnapshot, keepPostLook, registerPostEffect, setLookOverride, clearLookOverride, resolvedDoc, POST_SCENE_KEY } from '../../src/lib/scenePost';
 import { applyRemoteLookState, watchedLookOf, dropPeerLook } from '../../src/lib/lookPresence';
 import { flashGuard, FLASHES_PER_SECOND } from '../../src/lib/storm/flashGuard.js';
 import { flashPref } from '../../src/lib/motion';
@@ -122,6 +122,48 @@ describe('the look that is drawn', () => {
 		expect(flashGuard.allow(performance.now(), false)).toBe(true);
 		expect(flashGuard.allow(performance.now(), false)).toBe(false);
 	});
+	it('a look that waits in Play is not let through by a message from the room that changes nothing seen', () => {
+		isLocked.set(true);
+		let stamp = (get(environment).changedAt ?? 0) + 1000;
+		const changes = watch(drawn, (i) => {
+			playLookPreset(Math.floor(i / 7) % 2 ? 'Sunset' : 'Night', 0);
+			// only the wind differs: nothing of it is seen at once
+			applyRemoteEnvironment({ ...get(environment), wind: { speed: 1 + (i % 5), direction: i }, changedAt: (stamp += 10) });
+		});
+		expect(changes.length).toBeGreaterThan(2);
+		withinLimit(changes);
+	});
+	it('a load that waits is not let through by a message from the room that asks for the same sky', () => {
+		environmentRestore(save('#aaaaaa'));
+		environmentRestore(save('#bbbbbb'));
+		environmentRestore(save('#cccccc'));
+		applyRemoteEnvironment({ ...get(environment), wind: { speed: 3, direction: 1 }, changedAt: get(environment).changedAt + 10 });
+		expect(drawn()).toBe('#bbbbbb');
+		vi.advanceTimersByTime(3000);
+		expect(drawn()).toBe('#cccccc');
+	});
+	it('a blend that is on its way is not cut short for free', () => {
+		isLocked.set(true);
+		playLookPreset('Night', 30);
+		playLookPreset('Night', 0); // the same look, at once: a second change
+		expect(flashGuard.allow(performance.now(), false)).toBe(false);
+		vi.advanceTimersByTime(3000);
+		flashGuard.reset();
+		playLookPreset('Sunset', 1);
+		playLookPreset('Sunset', 30); // slower than what runs: nothing new
+		expect(flashGuard.allow(performance.now(), false)).toBe(true);
+	});
+	it('a sky stream from the room does not keep a load from being drawn', () => {
+		let stamp = (get(environment).changedAt ?? 0) + 100_000;
+		let at = -1;
+		watch(drawn, (i) => {
+			if (i === 50) environmentRestore(save('#123456'));
+			else applyRemoteEnvironment({ preset: 'custom', customPreset: sky(i % 2 ? '#ffffff' : '#000000'), exposure: 1, changedAt: (stamp += 10) });
+			if (at < 0 && drawn() === '#123456') at = i;
+		}, 3000, 0);
+		expect(at).toBeGreaterThanOrEqual(50);
+		expect(at).toBeLessThan(50 + 125);
+	});
 	it('the sky drawn does not change when only the scene object is new', () => {
 		environmentRestore(save('#aaaaaa'));
 		environmentRestore(save('#bbbbbb'));
@@ -160,6 +202,42 @@ describe('the look that is drawn', () => {
 		expect(applyRemoteScenePost({ type: 'scenepost', ...doc(9), changedAt: postStackFor(POST_SCENE_KEY).changedAt })).toBe(false);
 		vi.advanceTimersByTime(3000);
 		expect(level()).toBe(7);
+	});
+
+	it('loads in a row with and without a camera document: its effects change at most twice in any second', () => {
+		const has = () => postStackFor('camK').effects.length;
+		const changes = watch(has, (i) => scenePostRestore({ stacks: i % 2 ? { [POST_SCENE_KEY]: doc(1), camK: doc(2) } : { [POST_SCENE_KEY]: doc(1) } }));
+		expect(has()).toBe(1);
+		expect(changes.length).toBeGreaterThan(2);
+		withinLimit(changes);
+	});
+	it('one load is one change: all its documents show together', () => {
+		scenePostRestore({ stacks: { [POST_SCENE_KEY]: doc(1), camA: doc(1), camB: doc(1), camC: doc(1) } });
+		vi.advanceTimersByTime(3000);
+		flashGuard.reset();
+		scenePostRestore({ stacks: { [POST_SCENE_KEY]: doc(2), camA: doc(2), camB: doc(2) } });
+		expect([level(), level('camA'), level('camB'), postStackFor('camC').effects.length]).toEqual([2, 2, 2, 0]);
+		expect(flashGuard.allow(performance.now(), false)).toBe(true);
+		expect(flashGuard.allow(performance.now(), false)).toBe(false);
+	});
+	it('a save made while a load waits holds the loaded documents', () => {
+		scenePostRestore({ stacks: { [POST_SCENE_KEY]: doc(1) } });
+		scenePostRestore({ stacks: { [POST_SCENE_KEY]: doc(0) } });
+		scenePostRestore({ stacks: { [POST_SCENE_KEY]: doc(7), camS: doc(8) } });
+		expect(level()).toBe(0);
+		expect(scenePostSnapshot().stacks[POST_SCENE_KEY].effects[0].params.level).toBe(7);
+		expect(scenePostSnapshot().effects[0].params.level).toBe(7);
+	});
+	it('a load that is taken back leaves nothing of it waiting', () => {
+		scenePostRestore({ stacks: { [POST_SCENE_KEY]: doc(1) } });
+		vi.advanceTimersByTime(3000);
+		const back = keepPostLook();
+		scenePostRestore({ stacks: { [POST_SCENE_KEY]: doc(2) } });
+		scenePostRestore({ stacks: { [POST_SCENE_KEY]: doc(3) } });
+		scenePostRestore({ stacks: { [POST_SCENE_KEY]: doc(4) } });
+		back();
+		vi.advanceTimersByTime(3000);
+		expect(level()).toBe(1);
 	});
 
 	const on = (key = POST_SCENE_KEY) => resolvedDoc(key).enabled;

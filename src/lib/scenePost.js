@@ -218,7 +218,11 @@ function switchLook(key, on) {
 		heldSwitch.set(key, on);
 		heldSwitchTimer ??= setTimeout(() => {
 			heldSwitchTimer = null;
-			for (const [k, v] of [...heldSwitch]) switchLook(k, v);
+			for (const [k, v] of [...heldSwitch]) {
+				try {
+					switchLook(k, v);
+				} catch {}
+			}
 		}, HELD_RETRY_MS);
 		return;
 	}
@@ -636,6 +640,9 @@ const STAMP_AHEAD_MS = 24 * 60 * 60_000;
 const held = new Map();
 /** @type {any} */
 let heldTimer = null;
+/** @type {Map<string, number>} the waiting documents that a load put in the line, and which load */
+const heldLoad = new Map();
+let loads = 0;
 let unlike = 0;
 
 /** what a document draws, as one string to compare; one with no effects is 'off' whatever else it holds (its own
@@ -667,6 +674,7 @@ function drawnOf(doc) {
 function localStamp(key) {
 	const stamp = nextStamp(Math.max(postStackFor(key).changedAt || 0, held.get(key)?.changedAt || 0));
 	held.delete(key);
+	heldLoad.delete(key);
 	return stamp;
 }
 
@@ -675,13 +683,19 @@ function localStamp(key) {
 function showHeld() {
 	try {
 		const line = [...held].sort((a, b) => Number(b[0] === POST_SCENE_KEY) - Number(a[0] === POST_SCENE_KEY));
+		let passed = 0; // the load whose documents were let through in this run: one load is one change
 		for (const [key, doc] of line) {
 			const nowMs = typeof performance === 'undefined' ? Date.now() : performance.now();
+			const load = heldLoad.get(key) ?? 0;
 			// a camera's document that is new here is taken at once, so a joiner has them all however many a scene has.
 			// Once per document on this page (nothing a peer sends removes one), so it cannot repeat
 			const fresh = key !== POST_SCENE_KEY && !Object.hasOwn(get(postStacks), key);
-			if (!fresh && drawnOf(doc) !== drawnOf(postStackFor(key)) && !flashGuard.allow(nowMs, get(reducedFlash))) break;
+			if (!fresh && drawnOf(doc) !== drawnOf(postStackFor(key))) {
+				if (!(load && load === passed) && !flashGuard.allow(nowMs, get(reducedFlash))) break;
+				passed = load;
+			}
 			held.delete(key);
+			heldLoad.delete(key);
 			postStacks.update((map) => ({ ...map, [key]: doc }));
 		}
 	} finally {
@@ -703,6 +717,7 @@ export function applyRemoteScenePost(data) {
 	if (!(incoming.changedAt <= sessionNow() + STAMP_AHEAD_MS)) return false;
 	if (incoming.changedAt <= Math.max(postStackFor(key).changedAt || 0, held.get(key)?.changedAt || 0)) return false;
 	held.set(key, incoming); // in the place its document already has in the line, when it has one
+	heldLoad.delete(key);
 	showHeld();
 	return true;
 }
@@ -763,7 +778,8 @@ const postPull = createSingletonSync({
 /** Snapshot for sessions/.tpscene/autosave. Returns null for an EMPTY stack so a
  * scene that has no look adds no field (old readers unaffected). */
 export function scenePostSnapshot() {
-	const map = get(postStacks);
+	// a document that waits for the flash limit is the newest: a save made meanwhile holds it
+	const map = { ...get(postStacks), ...Object.fromEntries(held) };
 	const keys = Object.keys(map).filter((key) => map[key]?.effects?.length);
 	if (!keys.length) return null;
 	const scene = map[POST_SCENE_KEY];
@@ -781,6 +797,49 @@ export function scenePostSnapshot() {
 /** Restore from a save. `replicate` re-broadcasts, so loading a scene into a live
  * room brings its look along (the jointsRestore precedent).
  * @param {any} payload @param {boolean} [replicate] */
+// PHOTOSENSITIVITY: a load can come from the room (a replicated travel), again and again. A document it changes in a
+// way that is drawn goes through the same line as one from the room, all of one load as one change; the rest, and a
+// camera's document that is new here, are set at once.
+/** every document replaced by `next`; nothing from before waits on
+ * @param {Record<string, PostStack>} next @param {() => number} stampOf a stamp for a document `next` does not have */
+function throughLine(next, stampOf) {
+	held.clear();
+	heldLoad.clear();
+	const load = ++loads;
+	const now = get(postStacks);
+	// A document that `next` does not have is not dropped: an empty one takes its place, by the line when it had
+	// effects. Its key stays known, so the same document coming back is not new here and waits its turn as well.
+	for (const key of Object.keys(now)) {
+		if (Object.hasOwn(next, key)) continue;
+		next[key] = now[key]?.effects?.length ? { ...normalizeScenePost({}), changedAt: stampOf() } : now[key];
+	}
+	/** @type {Record<string, PostStack>} */
+	const atOnce = {};
+	for (const key of Object.keys(next)) {
+		if (!Object.hasOwn(now, key) || drawnOf(next[key]) === drawnOf(now[key])) atOnce[key] = next[key];
+		else {
+			atOnce[key] = now[key];
+			held.set(key, next[key]);
+			heldLoad.set(key, load);
+		}
+	}
+	postStacks.set(atOnce);
+	showHeld();
+}
+
+/** The documents now, shown and waiting, for a load that may be taken back.
+ * @returns {() => void} puts them back as they were, stamps included, and sends nothing */
+export function keepPostLook() {
+	const was = get(postStacks);
+	const waiting = [...held];
+	return () => {
+		throughLine({ ...was }, () => 0);
+		// what waited from the room before the load waits again, where it is still the newest
+		for (const [key, doc] of waiting) if (doc.changedAt > (held.get(key)?.changedAt ?? postStackFor(key).changedAt ?? 0)) held.set(key, doc);
+		showHeld();
+	};
+}
+
 export function scenePostRestore(payload, replicate = false) {
 	if (!payload) return;
 	// `stacks` is the keyed map; a payload without it is a pre-camera save whose top
@@ -802,23 +861,7 @@ export function scenePostRestore(payload, replicate = false) {
 		doc.changedAt = stamp++;
 		next[key] = doc;
 	}
-	held.clear(); // a restore replaces every document: nothing from before it waits on
-	// PHOTOSENSITIVITY: a load can come from the room (a replicated travel), again and again. A document it changes
-	// in a way that is drawn goes through the same line as one from the room; the rest, and a camera's document that
-	// is new here, are set at once. The scene's own document is never just dropped: an empty one takes its turn.
-	const now = get(postStacks);
-	if (!Object.hasOwn(next, POST_SCENE_KEY) && Object.hasOwn(now, POST_SCENE_KEY)) next[POST_SCENE_KEY] = { ...normalizeScenePost({}), changedAt: stamp++ };
-	/** @type {Record<string, PostStack>} */
-	const atOnce = {};
-	for (const key of Object.keys(next)) {
-		if (!Object.hasOwn(now, key) || drawnOf(next[key]) === drawnOf(now[key])) atOnce[key] = next[key];
-		else {
-			atOnce[key] = now[key];
-			held.set(key, next[key]);
-		}
-	}
-	postStacks.set(atOnce);
-	showHeld();
+	throughLine(next, () => stamp++);
 	if (replicate) for (const key of Object.keys(next)) broadcastScenePost(key);
 }
 

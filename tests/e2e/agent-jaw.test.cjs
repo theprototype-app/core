@@ -162,6 +162,26 @@ h.run(async () => {
 		h.check(four?.ok === true && four.bones.includes('Jaw') && four.bones.includes('HToeR') && four.mouth === 'cut', '7. create_bones {landmarks}: ' + four?.bones?.length + ' bones in ' + four?.ms + ' ms, ' + four?.bytes + ' bytes ' + said(four));
 		const bonesOn = (pg) => pg.evaluate((u) => new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe((g) => { let n = 0; g.getObjectByProperty('uuid', u)?.traverse((o) => o.isBone && n++); r(n); })()), id);
 		await h.eventually(() => bonesOn(B.page), (n) => n === four?.bones?.length, '7. the second person has every bone', 60000);
+		if (process.env.JAW_OUT) {
+			// pictures from inside the app, the same cameras for both: at rest, and the jaw open with the neck turned
+			const pose = (deg) => page.evaluate(({ id, deg }) => new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe((g) => {
+				const o = g.getObjectByProperty('uuid', id), T = window.__tp.test.v1.THREE;
+				o.getObjectByName('Jaw').quaternion.setFromAxisAngle(new T.Vector3(0, 0, 1), (-deg * Math.PI) / 180);
+				o.getObjectByName('Neck').quaternion.setFromAxisAngle(new T.Vector3(0, 1, 0), (deg * Math.PI) / 180);
+				o.updateMatrixWorld(true);
+				r(true);
+			})()), { id, deg });
+			const picture = (v) => { const go = (x) => { if (!x || typeof x !== 'object') return typeof x === 'string' && x.length > 5000 ? x : ''; for (const y of Object.values(x)) { const f = go(y); if (f) return f; } return ''; }; return go(v).replace(/^data:[^,]*,/, ''); };
+			let hold;
+			for (const [name, deg] of [['rest', 0], ['open', 24]]) {
+				await pose(deg);
+				const shot = await ex('screenshot', { look: hold ? { hold, front: '+x' } : { front: '+x' }, uuid: id });
+				hold ??= (JSON.stringify(shot).match(/"hold":"([^"]+)"/) ?? [])[1];
+				const img = picture(shot);
+				h.check(!!img, '7. a look sheet, ' + name + (img ? '' : ': ' + short(shot)));
+				if (img) fs.writeFileSync(process.env.JAW_OUT + '-' + name + '.png', Buffer.from(img, 'base64'));
+			}
+		}
 	}
 	await h.finish(browser);
 });

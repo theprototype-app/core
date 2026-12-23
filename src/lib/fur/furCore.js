@@ -122,6 +122,10 @@ function soil({ color, tip }) {
 	return '#' + [1, 3, 5].map((i) => Math.round((part(color, i) * 0.42 + part(tip ?? color, i) * 0.58)).toString(16).padStart(2, '0')).join('');
 }
 
+/** Where hair grows, painted into the mesh: four numbers for each of its points, or it is not one (a file can hold anything)
+ * @param {any} g a geometry @returns {any} the attribute or null */
+export const furPaint = (g) => (g?.attributes?._fur?.itemSize === 4 && g.attributes._fur.count === g.attributes.position?.count ? g.attributes._fur : null);
+
 /** The parts of an animal without a coat: eyes, claws, a nose. One part has a painted coat: only painted parts have one. Else the ones
  * tiny next to the biggest. A part with a record of its own always has it.
  * @param {any} holder the object with the record @returns {Set<any>} */
@@ -134,7 +138,7 @@ export function bareParts(holder) {
 		o.updateWorldMatrix?.(o === holder, false); // from the top down, each once: asked mesh by mesh, a deep tree is walked again for every one
 		const g = o.isMesh ? o.geometry : null;
 		if (g?.attributes?.position) {
-			if (g.attributes._fur?.itemSize === 4) painted = true;
+			if (furPaint(g)) painted = true;
 			if (!g.boundingSphere) g.computeBoundingSphere();
 			parts.push([o, (g.boundingSphere?.radius || 0) * o.matrixWorld.getMaxScaleOnAxis()]);
 		}
@@ -142,5 +146,5 @@ export function bareParts(holder) {
 	};
 	walk(holder);
 	const most = parts.reduce((m, p) => Math.max(m, p[1]), 0);
-	return new Set(parts.filter(([o, r]) => o !== holder && (painted ? o.geometry.attributes._fur?.itemSize !== 4 : r < most * 0.1)).map((p) => p[0]));
+	return new Set(parts.filter(([o, r]) => o !== holder && (painted ? !furPaint(o.geometry) : r < most * 0.1)).map((p) => p[0]));
 }

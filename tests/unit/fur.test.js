@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { bareParts, furOf, furPresetOf, furStart, furGovernor, FUR_PRESETS, FUR_DEFAULTS, FUR_LEVELS } from '../../src/lib/fur/furCore.js';
+import { bareParts, furPaint, furOf, furPresetOf, furStart, furGovernor, FUR_PRESETS, FUR_DEFAULTS, FUR_LEVELS } from '../../src/lib/fur/furCore.js';
 import { facing, groundMap, growCoat, nearestTuft, weldNormals, layOn, share } from '../../src/lib/fur/coatCore.js';
 import { coatVertex, coatFragment, shellVertex, shellFragment } from '../../src/lib/fur/furShader.js';
 
@@ -39,6 +39,11 @@ describe('parts without a coat', () => {
 		const [body, claws] = [part(1), part(1)];
 		body.geometry.setAttribute('_fur', new THREE.BufferAttribute(new Float32Array(body.geometry.attributes.position.count * 4), 4));
 		expect([...bareParts(new THREE.Group().add(body, claws))]).toEqual([claws]);
+		// a file can hold an attribute of any size: one that does not fit the points is none
+		expect(furPaint(body.geometry)).toBe(body.geometry.attributes._fur);
+		body.geometry.setAttribute('_fur', new THREE.BufferAttribute(new Float32Array(8), 4));
+		expect(furPaint(body.geometry)).toBe(null);
+		expect(bareParts(new THREE.Group().add(body, claws)).has(claws)).toBe(false);
 	});
 });
 

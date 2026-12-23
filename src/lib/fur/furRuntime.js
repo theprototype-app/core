@@ -14,7 +14,7 @@ import { soaked } from '../weather/wetGate.js';
 import { hairNumbers, HAIR_DEFAULTS } from '../hair/hairCore.js';
 import { reducedMotion } from '../motion.js';
 import { headFrame } from '../hair/hairStrands.js';
-import { FUR_LEVELS, furGovernor, furStart } from './furCore.js';
+import { FUR_LEVELS, furGovernor, furPaint, furStart } from './furCore.js';
 import { areaOf, facing, groundMap, growCoat, weldNormals } from './coatCore.js';
 import { coatFragment, coatVertex, shellFragment, shellVertex } from './furShader.js';
 
@@ -128,8 +128,18 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 	const normal = weldNormals(position, flat);
 	// the layers have to stay one closed skin, a box's too; its hairs stand straight on each side
 	const round = grass ? normal : weldNormals(position, flat, 0.3);
-	const painted = g.attributes._fur?.itemSize === 4 ? read(g.attributes._fur, 4) : null;
-	if (uneven && painted) for (let i = 0; i < painted.length; i++) if (i % 4 < 3) painted[i] *= even.getComponent(i % 4);
+	const paint = furPaint(g);
+	const painted = paint ? read(paint, 4) : null;
+	// a file's numbers: the way made one long (none when it is no way), the length 0..1
+	if (painted)
+		for (let i = 0; i < painted.length; i += 4) {
+			for (let k = 0; k < 3; k++) q3.setComponent(k, painted[i + k] * (uneven ? even.getComponent(k) : 1));
+			const l = q3.length();
+			if (l > 1e-6 && Number.isFinite(l)) q3.divideScalar(l);
+			else q3.set(0, 0, 0);
+			q3.toArray(painted, i);
+			painted[i + 3] = Math.min(1, Math.max(0, painted[i + 3])) || 0;
+		}
 	const box = new THREE.Box3().setFromArray(position);
 	const sides = box.getSize(new THREE.Vector3());
 	const size = Math.max(sides.x, sides.y, sides.z);

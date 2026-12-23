@@ -61,6 +61,42 @@ h.run(async () => {
 	h.check(!none.error, '3. none takes it off: ' + short(none));
 	await h.eventually(() => onHost(A.page, beast), (w) => !w.fur && !w.coats.length, '3. nothing is left on the host', 20000);
 
+	// 4. a program of its own marks where the hair grows: the head is bald, the eyes carry nothing
+	const code = `const hide = material({ color: '#a0622c' });
+add(sphere(0.4, { segments: 40 }).fur((p) => [0, 0, -1, p[2] > 0.15 ? 0 : 1]).scale(1, 0.8, 1.5).move(0, 0.6, 0).material(hide).name('body'));
+add(sphere(0.05).move(0.12, 0.75, 0.5).material('#101010').name('eye'));`;
+	const q = json(await call(B.client, 'build_with_code', { code, name: 'Furry thing', position: [3, 0, 0] }));
+	h.check(q.needsConfirm === true, '4. the program is asked about: ' + short(q));
+	await A.page.locator('.tp-toast', { hasText: 'wants to run a program' }).getByRole('button', { name: 'Allow', exact: true }).click({ timeout: 30000 });
+	const built = json(await call(B.client, 'build_with_code', { confirmId: q.confirmId, wait: 60 }));
+	h.check(!!built.uuid && /object\.fur/.test(built.note ?? ''), '4. it is built, and the answer says how to grow it: ' + short(built));
+	const grown = await set(built.uuid, { fur: 'fox' });
+	h.check(!grown.error, '4. the call the answer names works: ' + short(grown));
+	await h.eventually(() => onHost(A.page, built.uuid), (w) => w.fur?.kind === 'fur', '4. the host has the record', 30000);
+	const body = built.parts?.find((p) => /^Material 1/.test(p.name))?.uuid;
+	await h.eventually(() => onHost(A.page, body), (w) => w.coats.length === 1, '4. the host grows it', 30000);
+	const where = await A.page.evaluate(([u, body]) => {
+		const s = window.__tp.test.v1;
+		let g, scene;
+		s.objectsGroup.subscribe((v) => (g = v))();
+		s.globalScene.subscribe((v) => (scene = v))();
+		/** @type {any[]} */
+		const painted = [];
+		g.getObjectByProperty('uuid', u).traverse((o) => o.isMesh && painted.push([o.geometry.attributes._fur?.itemSize ?? 0, o.geometry.attributes._fur?.count === o.geometry.attributes.position.count]));
+		// how far forward the hairs stand, 0 = the tail end, 1 = the nose
+		const coat = scene.children.filter((o) => o.name === 'fur-coat').at(-1);
+		const at = coat.geometry.attributes.aRoot;
+		const box = g.getObjectByProperty('uuid', body).geometry.boundingBox ?? (g.getObjectByProperty('uuid', body).geometry.computeBoundingBox(), g.getObjectByProperty('uuid', body).geometry.boundingBox);
+		let front = -Infinity, back = Infinity;
+		for (let i = 0; i < at.count; i++) (front = Math.max(front, at.getZ(i))), (back = Math.min(back, at.getZ(i)));
+		const share = (z) => Math.round(((z - box.min.z) / (box.max.z - box.min.z)) * 100) / 100;
+		return { painted, hairs: at.count, back: share(back), front: share(front) };
+	}, [built.uuid, body]);
+	console.log('built with hair:', JSON.stringify(where));
+	h.check(where.painted.filter((p) => p[0] === 4 && p[1]).length === 1 && where.painted.length === 2, '4. the marks came through the import, on the body alone: ' + JSON.stringify(where.painted));
+	// the program made everything before 0.69 of the length furry
+	h.check(where.back < 0.1 && where.front > 0.6 && where.front < 0.75, '4. the hair stops where the program said: ' + where.back + ' to ' + where.front + ', ' + where.hairs + ' hairs');
+
 	h.check(shaderErrors.length === 0, `no shader error (${shaderErrors[0] ?? 'none'})`);
 	await bounded(h.finish(browser), 30000);
 	process.exit(2);

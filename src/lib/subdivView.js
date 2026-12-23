@@ -52,7 +52,7 @@ let previewGov = null;
 /** test / bench counters: full refiner builds and incremental refreshes */
 const counts = { builds: 0, refreshes: 0, lastRefreshMs: 0, lastBuildMs: 0, workerBuilds: 0, workerDiscards: 0, lastPostMs: 0, lastLandMs: 0, stackBuilds: 0, lastStackMs: 0 };
 /** modifier-stack: has this object anything derived to draw (a subdivision, a modifier stack or both)? @param {any} o */
-const derived = (o) => deps.subdivOf(o) || deps.modifiersOf?.(o);
+const derived = (o) => !o.userData.cloth && (deps.subdivOf(o) || deps.modifiersOf?.(o)); // a cloth draws itself (softbody/)
 /** @type {any[]} cage geometries emptied for this render, with their counts */
 const hidden = [];
 /** @type {number | null} test / device-row override of the quad budget */

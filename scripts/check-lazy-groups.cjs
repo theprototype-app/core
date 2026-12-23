@@ -27,6 +27,11 @@ const { pageRoots, closure } = require('./boot-size.cjs');
  * the first choice is a group nothing imports statically (see CLAUDE.md, boot-diet notes).
  */
 const ALLOWED = {
+	'soft-run': {
+		tools: 'the AI tools read the cloth and rope presets (editor only, lazy)',
+		'src/lib/ai/propPaths/index.js': 'the AI reads and writes cloth.* and rope.* (editor only, lazy)',
+		'src/components/menu/inspector/shapeSections.js': 'the Inspector, Cloth and Rope: it draws and picks through the runtime (lazy)'
+	},
 	// tiny modules that only declare and import only boot code: loading one early changes nothing (scripts/editor-bits.cjs)
 	'editor-bits': '*',
 	'vr-game-input': {

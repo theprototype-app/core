@@ -136,6 +136,7 @@ import { applyHighlight, applyPress, prunePressNodes } from './motion/pressNodes
 import { isHovered } from './hoverState.js'; // 85 I2
 import { openEvent } from './motion/tweenCore.js';
 // 85 N5: Wind Sway + Flowing Water (vertex deformers + map scroll, a three leaf)
+import { softNow } from './softbody/softProps.js'; // cloth and ropes
 import { needWind, windRt } from './wind/windField.js'; // the sway / water / wind runtime, lazy
 // 85 N3: Ambient Animal (a three leaf over motionNodes' Wander) + where the players are (stores only)
 import { applyAmbientAnimal, ambientRead, tickAmbientNodes } from './motion/ambientNodes.js';
@@ -6349,6 +6350,7 @@ function runTick(now) {
 	liveLights = new Set();
 	// gaps-kits: a Mannequin with Idle sway on breathes (the Wind Sway deformer, gentle and windless)
 	tickIdleSway(effectTime(time));
+	softNow()?.settleSoftNodes(effectTime(time));
 	// 85 N5: + a sway / water node that went away puts the original material back
 	windRt?.tickWind(nodes, (/** @type {any} */ n) => resolveInputs(n, nodes, edges, time, ctx), effectTime(time), liveSway);
 	liveSway = new Set();
@@ -6861,6 +6863,7 @@ const RT = {
 	jointCommand,
 	/** @param {string} key a Wind Sway / Flowing Water (node, object) key driven this frame */
 	noteLiveSway: (key) => liveSway.add(key),
+	softNow,
 	windNow,
 	noteTweenRead,
 	originOffsetOf,

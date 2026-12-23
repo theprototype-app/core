@@ -323,6 +323,12 @@ describe('history: preview, history and the person\'s own Undo / Redo', () => {
 		// taking it away again needs no question: the standing yes covers that
 		expect((await undoLast({ action: 'redo', person: true })).redone.length).toBe(1);
 		expect(get(E.env).storm).toBe(null);
+		// each time: the answer above was that one press, the next one that brings it back is a new question
+		const again = await undoLast({ action: 'undo', person: true });
+		expect(again.needsConfirm).toBe(true);
+		expect(again.confirmId).not.toBe(ask.confirmId);
+		expect(get(E.env).storm).toBe(null);
+		expect(answerNewestAsk('No')).toBe(true);
 		E.env.set({ preset: 'studio', exposure: 1, customPreset: null, lights: [] });
 	});
 

@@ -63,7 +63,7 @@ describe('deep relief shader blocks', () => {
 		expect(seen(C.aomap_fragment, names)).toContain('tpRelOpen()');
 	});
 
-	it('walks no deeper than the app lets anyone set, whatever depth a file or a peer gave', () => {
+	it('the shader text caps the walk at the depth the app lets anyone set (a read of the source, nothing is drawn)', () => {
 		const src = readFileSync('src/lib/relief/reliefShader.js', 'utf8');
 		expect(RELIEF_DEEPEST).toBe(0.5);
 		expect(src).toContain('#define TP_RELIEF_DEEPEST ${RELIEF_DEEPEST.toFixed(3)}');

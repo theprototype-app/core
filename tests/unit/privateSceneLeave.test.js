@@ -109,7 +109,8 @@ describe('a private open that stops half way', () => {
 		expect(privateOpenInFlight()).toBe(true);
 		privateSceneCleared(); // that click was declined: its clear ends B
 		expect(privateOpenInFlight()).toBe(false);
-		expect(calls).toContain('gone B'); // without it nobody is asked for the scene again
+		expect(calls.filter((c) => c === 'gone B')).toHaveLength(1); // without it nobody is asked for the scene again; once
+		expect(calls.filter((c) => c === 'gone A').length).toBeLessThanOrEqual(1);
 		expect(calls.filter((c) => c === 'look A')).toHaveLength(2); // B inherited what stood before A
 		expect(calls).not.toContain('look B');
 	});

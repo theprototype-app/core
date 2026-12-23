@@ -974,7 +974,7 @@ export const APPLY = {
 	},
 	breakhit(self, conn, data, dispatch) {
 			// which pieces of a thing are out in this run: the deciding peer says it
-			loadSoft().then((s) => s.applyBreakHit(data));
+			loadSoft().then((s) => s.applyBreakHit(data, conn.peer));
 	},
 	particleburst(self, conn, data, dispatch) {
 			// PFX-A: shared-timestamp burst — every peer seeds the identical

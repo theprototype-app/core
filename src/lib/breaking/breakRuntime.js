@@ -18,6 +18,7 @@ import { session as editSession } from '../editSessionState';
 import { deviceClass } from '../deviceClass.js';
 import { flowActs as flow } from '../flowRuntime';
 import { running, decides } from '../softbody/tearRuntime.js';
+import { kitAuthorityId } from '../kit/runtime.js';
 import { standing, clock } from '../softbody/softLoad.js';
 import { breakableOf, webOf, strike, hitOf, powerOf, speedToBreak, MAX_HITS } from './breakCore.js';
 import { cutKey, meshesOf, piecesOf, soupOf, standOf, whyNot, forgo, NOT_WANTED } from './breakPieces.js';
@@ -55,8 +56,15 @@ export const breakNotes = writable({});
 
 /** @type {Map<string, any>} */
 const items = new Map();
-/** what came for a thing that is not here (yet) @type {Map<string, any[]>} */
+/** what came for a thing that is not here (yet), while nobody runs the scene, or from a peer that did not decide when
+ * it came: taken when the thing is here, a run is on and its sender decides @type {Map<string, {hits: any[], from: string, t: number}>} */
 const early = new Map();
+/** a list from a peer that does not decide waits this long for that to change (who decides reaches each peer at its
+ * own time), and the deciding peer says its list again anyway */
+const EARLY_MS = 2000;
+/** received lists may take this much of one frame; the rest waits its turn (`later`) */
+const TAKE_MS = 8;
+let takeSpent = 0;
 /** @type {ReturnType<typeof createRubble> | null} */
 let rubble = null;
 /** @type {any} */
@@ -120,9 +128,8 @@ function scan(root) {
 		if (known.size > MAX_THINGS * 4) known.clear();
 		known.add(object.uuid);
 		// changed while it is in pieces: the new pieces take the same hits
-		const again = hits?.length ? hits : early.get(object.uuid);
-		early.delete(object.uuid);
-		if (again?.length) applyBreakHit({ uuid: object.uuid, n: 0, hits: again, full: true }, true);
+		// (what came before the thing did waits in `early` for a run and for its sender to be the deciding peer)
+		if (hits?.length) applyBreakHit({ uuid: object.uuid, n: 0, hits, full: true }, true);
 	}
 	for (const [uuid, it] of items)
 		if (!live.has(uuid)) {
@@ -463,36 +470,81 @@ function mayReset(it) {
 	return mine.length < RESETS && resets.length < ALL_RESETS && !!mine.push(t) && !!resets.push(t);
 }
 
-/** a received `breakhit` (every field is checked here again) @param {any} data */
-export function applyBreakHit(data, own = false) {
+/** kept for later @param {any} data @param {any[]} hits checked @param {string} from */
+function park(data, hits, from) {
+	const had = early.get(data.uuid);
+	// the deciding peer's own stays
+	if (had && had.from !== from && had.from && had.from === kitAuthorityId()) return;
+	if (early.size >= MAX_THINGS && !had) early.delete([...early.keys()][0]);
+	const base = had && had.from === from ? had.hits : [];
+	early.set(data.uuid, { hits: data.full ? hits : [...base.slice(0, data.n), ...hits].slice(0, MAX_HITS), from, t: performance.now() });
+}
+/** once a frame while a run is on: what waited */
+function drain() {
+	const who = kitAuthorityId();
+	const t = performance.now();
+	for (const [uuid, e] of early) {
+		if (!items.has(uuid)) continue; // the scene may still be loading
+		if (!e.from || !who || e.from === who) {
+			early.delete(uuid);
+			applyBreakHit({ uuid, n: 0, hits: e.hits, full: true }, false, e.from);
+		} else if (t - e.t > EARLY_MS) early.delete(uuid);
+	}
+}
+
+/** a received `breakhit` (every field is checked here again) @param {any} data @param {boolean} [own] this page's own
+ *   list, put back @param {string} [from] the peer that sent it */
+export function applyBreakHit(data, own = false, from = '') {
 	if (typeof data?.uuid !== 'string' || !Number.isInteger(data.n) || data.n < 0 || !Array.isArray(data.hits)) return false;
 	const it = items.get(data.uuid);
+	const on = running();
+	// two that both believe they decide: each keeps its own until one of them yields, then hears the other's whole list
+	if (!own && on && decides()) return false;
 	// only what was checked is kept and passed on
 	const out = new Set();
 	const hits = data.hits.slice(0, MAX_HITS).map((/** @type {any} */ h) => hitOf(h, out)).filter(Boolean);
-	if (!it) {
-		// the scene may still be loading
-		if (early.size >= MAX_THINGS && !early.has(data.uuid)) early.delete([...early.keys()][0]);
-		early.set(data.uuid, data.full ? hits : [...(early.get(data.uuid) ?? []).slice(0, data.n), ...hits].slice(0, MAX_HITS));
-		return false;
+	if (!own) {
+		// one peer decides what breaks: in a run only its lists are taken (while the run moves to another peer, anyone's)
+		const who = from ? kitAuthorityId() : null;
+		const wrong = !!who && from !== who && !runMoving();
+		// nobody runs it here: nothing is broken for it now, the list waits for the run
+		if (!it || wrong || !(on || runMoving())) return park(data, hits, from), false;
 	}
-	// two that both believe they decide: each keeps its own until one of them yields, then hears the other's whole list
-	if (!own && running() && decides()) return false;
+	if (!it) return false;
 	const base = it.later ?? it.hits;
-	if (data.full || !data.hits.length) return adopt(it, data.full ? hits : base.slice(0, data.n));
+	if (data.full || !data.hits.length) return adopt(it, data.full ? hits : base.slice(0, data.n), !own);
 	// something before it is missing: the whole list comes by itself
 	if (data.n > base.length) return false;
 	if (hits.every((/** @type {any} */ h, /** @type {number} */ i) => same(base[data.n + i], h))) return false;
-	return adopt(it, [...base.slice(0, data.n), ...hits].slice(0, MAX_HITS));
+	return adopt(it, [...base.slice(0, data.n), ...hits].slice(0, MAX_HITS), !own);
 }
 const same = (/** @type {any} */ a, /** @type {any} */ b) => a && b && a.t === b.t && a.loose.join() === b.loose.join() && a.p.join() === b.p.join();
-/** these are its hits now @param {any} it @param {any[]} list */
-function adopt(it, list) {
+/** these are its hits now @param {any} it @param {any[]} list @param {boolean} [timed] a received list: it shares the
+ *   frame's time for those */
+function adopt(it, list, timed = false) {
 	const kept = it.hits.every((/** @type {any} */ h, /** @type {number} */ i) => same(h, list[i]));
 	if (kept && list.length === it.hits.length) {
 		it.later = null;
 		return false;
 	}
+	if (timed && takeSpent > TAKE_MS) {
+		it.later = list;
+		return false;
+	}
+	const began = timed ? performance.now() : 0;
+	try {
+		return adoptNow(it, list, kept);
+	} catch (e) {
+		// a received list for a thing that cannot be drawn in pieces here: skipped, the next whole list tries again
+		if (!timed) throw e;
+		console.warn('[break] list skipped', e);
+		return false;
+	} finally {
+		if (timed) takeSpent += performance.now() - began;
+	}
+}
+/** @param {any} it @param {any[]} list @param {boolean} kept */
+function adoptNow(it, list, kept) {
 	if (!kept || it.held || list.length - it.hits.length > SHAKEN) {
 		// from the start again, but not over and over: the newest list waits for its turn
 		if (!mayReset(it)) {
@@ -554,13 +606,13 @@ function surroundings(root) {
 function restate(ms, lead) {
 	for (const it of items.values()) {
 		if (lead) {
-			if (it.later) adopt(it, it.later);
+			if (it.later) adopt(it, it.later, true);
 			if (!wasLead) it.restate = 1;
 			if (it.restate === 1) [it.restate, it.again] = [ms + 1000, 3];
 			if (!it.restate || ms < it.restate) continue;
 			/** @type {any} */ (get(peers))?.send({ type: 'breakhit', uuid: it.uuid, n: 0, hits: it.hits, full: true });
 			it.restate = it.hits.length && it.again-- > 0 ? ms + 6000 : 0;
-		} else if (it.later && running()) adopt(it, it.later);
+		} else if (it.later && running()) adopt(it, it.later, true);
 	}
 	wasLead = lead;
 }
@@ -580,12 +632,17 @@ export function tickBreaks(root, camera, ms) {
 		scannedAt = ms;
 		scan(root);
 	}
+	takeSpent = 0;
 	if (on) idleSince = 0;
 	else if (rubble || early.size || [...items.values()].some((it) => it.hits.length || it.open)) {
 		idleSince ||= ms;
 		// (between two peers that run it, it has not stopped)
-		if ((wasRunning || ms - idleSince > IDLE_MS) && !runMoving()) whole();
+		if ((wasRunning || ms - idleSince > IDLE_MS) && !runMoving()) {
+			whole();
+			idleSince = 0; // once: what comes after it starts its own wait
+		}
 	}
+	if (early.size && (on || runMoving())) drain();
 	wasRunning = on || (wasRunning && runMoving());
 	restate(ms, on && decides());
 	tickBreakNodes(askBreak);

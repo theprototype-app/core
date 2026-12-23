@@ -1,0 +1,1 @@
+- **No white specks in dark areas**: Brightness / contrast together with Hue / saturation drew white dots in the dark parts of the picture on some devices (seen on a Mac).

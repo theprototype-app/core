@@ -12,6 +12,8 @@
 //   approx  an affine fit of a LUT, a vignette drawn as one blended quad per eye
 //   none    needs neighbouring pixels or a depth pass; stays desktop-only
 
+import { FLOOR_LINE } from './post/colourFloor.js';
+
 // (SMAA counts as baked: the headset's own MSAA already does that job)
 const BAKED = new Set(['tonemapping', 'huesaturation', 'brightnesscontrast', 'smaa', 'antialias']);
 const APPROX = new Set(['lut', 'vignette']);
@@ -64,6 +66,7 @@ function hueSatLines(p) {
 	if (hue) lines.push(hueLine(hue));
 	if (sat > 0) lines.push(`color += (vec3((color.r + color.g + color.b) / 3.0) - color) * ${f(1 - 1 / (1.001 - sat))};`);
 	else if (sat < 0) lines.push(`color += (vec3((color.r + color.g + color.b) / 3.0) - color) * ${f(-sat)};`);
+	if (lines.length) lines.push(FLOOR_LINE);
 	return lines;
 }
 
@@ -73,7 +76,7 @@ function brightContrastLines(p) {
 	const c = num(p.contrast);
 	if (!b && !c) return [];
 	const k = c > 0 ? 1 / (1 - c) : 1 + c;
-	return [`color = (color + vec3(${f(b - 0.5)})) * ${f(k)} + vec3(0.5);`];
+	return [`color = (color + vec3(${f(b - 0.5)})) * ${f(k)} + vec3(0.5);`, FLOOR_LINE];
 }
 
 /**

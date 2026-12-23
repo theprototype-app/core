@@ -5229,6 +5229,7 @@
 			{#if $selectedObject.isMesh && $selectedObject.userData?.sprite}<Lazy load={() => import('../sprite2d/SpriteSection.svelte')} object={$selectedObject} />{/if}<!-- 64-2d: lazy -->
 			{#if $sceneRevision >= 0 && offers2dLayer($selectedObject)}<Lazy load={() => import('../sprite2d/Layer2dSection.svelte')} object={$selectedObject} />{/if}<!-- 64-2d: lazy -->
 			{#if $selectedObject.isMesh && !$selectedObject.isSkinnedMesh && !$selectedObject.userData?.sprite && !$selectedObject.userData?.splat}<Lazy load={() => import('./inspector/shapeSections.js').then((m) => ({ default: m.SoftSection }))} object={$selectedObject} />{/if}<!-- cloth and ropes: lazy -->
+			{#if $selectedObject.parent === $objectsGroup && !$selectedObject.isLight && !$selectedObject.userData?.sprite && !$selectedObject.userData?.splat && !$selectedObject.userData?.cloth && !$selectedObject.userData?.rope}<Lazy load={() => import('./inspector/shapeSections.js').then((m) => ({ default: m.BreakSection }))} object={$selectedObject} />{/if}<!-- breaking: lazy -->
 			{#if $selectedObject.userData?.splat}<Lazy load={() => import('./inspector/SplatSection.svelte')} object={$selectedObject} />{/if}<!-- 102: a lazy chunk (off the boot path) -->
 			{#if !$selectedObject.isLight && !$selectedObject.userData?.splat}
 				<Section variant="panel" help="physics/#giving-an-object-physics" label="Physics" clip={{ count: () => insTargets.length, fans: true }}>

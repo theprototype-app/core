@@ -99,6 +99,32 @@ export default {
 			flags: ['directTarget'],
 			card: 'AnimationNode'
 		},
+		// a thing broke, and the other way round (their runtime half is lazy too: breaking/breakNodes.js)
+		{
+			type: 'onbreak',
+			label: 'On Break',
+			defaults: { pulse: 0.3, when: 'first' },
+			params: [{ key: 'when', kind: 'select', options: ['first', 'every', 'gone'] }],
+			sockets: { out: 'event', outHandles: { broken: 'number', place: 'vector3' } },
+			card: 'AnimationNode',
+			eval(node, at, rt) {
+				const b = rt.softNow()?.brokenShare.get(node.id);
+				return { ...shared.evalSensorEdge(node, at, rt), __handles: { broken: b?.share ?? 0, place: b?.at ?? [0, 0, 0] } };
+			}
+		},
+		{
+			type: 'break',
+			label: 'Break',
+			defaults: { how: 'all', radius: 0.5 },
+			inputs: ['trigger', 'target', 'at'],
+			params: [
+				{ key: 'how', kind: 'select', options: ['all', 'place', 'mend'] },
+				{ key: 'radius', kind: 'range', min: 0.05, max: 10, step: 0.05 }
+			],
+			sockets: { out: 'effect', in: { trigger: 'event', target: 'object', at: 'vector3', radius: 'number' } },
+			flags: ['directTarget'],
+			card: 'AnimationNode'
+		},
 		// how taut a rope is: a bell pull, a mooring that strains, a tripwire (compare it)
 		{
 			type: 'readrope',

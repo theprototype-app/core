@@ -30,7 +30,7 @@ Rain, wet surfaces and puddles; wind; storm. Other weather effects add their bul
 - **Node values stay local.** Set Rain, Wetness and Wet Zone fill maps that expire when a node stops ticking, and never write the scene. (`wetSources.js`)
 
 ## Loading
-- **The boot holds only `rainCore.js` and `wetGate.js`.** The drawing is the lazy `scene-effects` chunk; what a panel or an AI tool imports (sums, presets, actions) is the small `coat-record`. A new effect adds its plain-JS files to that group's test and its static importers to the allowed list. (`vite.config.ts`, `scripts/check-lazy-groups.cjs`)
+- **The boot holds only `rainCore.js` and `wetGate.js`.** Drawing is the lazy `scene-effects` chunk; what a panel or AI tool imports is the small `coat-record`. A new effect adds its plain-JS files to those groups. (`vite.config.ts`, `scripts/check-lazy-groups.cjs`)
 - **Call the runtime through `wetGate.js`.** `wet(name, ...)` keeps the newest call while the chunk loads; `tickWetLazy` catches an error, stops the effect and rests, because a throw in a frame task stops the whole picture.
 
 ## Materials and shaders

@@ -970,7 +970,7 @@ export const APPLY = {
 	},
 	clothtear(self, conn, data, dispatch) {
 			// where cloth tore in this run: the deciding peer says it, everybody cuts the same place
-			loadSoft().then((s) => s.applyClothTear(data));
+			loadSoft().then((s) => s.applyClothTear(data, conn.peer));
 	},
 	particleburst(self, conn, data, dispatch) {
 			// PFX-A: shared-timestamp burst — every peer seeds the identical

@@ -2,12 +2,13 @@
 // The live half of tearing against a peer that means harm, or a node that asks too often.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const h = vi.hoisted(() => ({ fired: [] }));
+const h = vi.hoisted(() => ({ fired: [], who: null, elsewhere: new Set() }));
+vi.mock('../../src/lib/peerScenes', () => ({ sameRoomOrUnknown: (id) => !h.elsewhere.has(id) }));
 vi.mock('../../src/lib/physics', async () => {
 	const { writable } = await import('svelte/store');
 	return { simulating: writable(false), remoteSimulating: writable(null) };
 });
-vi.mock('../../src/lib/kit/runtime.js', () => ({ kitAuthorityId: () => null }));
+vi.mock('../../src/lib/kit/runtime.js', () => ({ kitAuthorityId: () => h.who }));
 vi.mock('../../src/stores/appStore', async () => {
 	const { writable } = await import('svelte/store');
 	return { peers: writable(null), peerPlayModes: writable({}) };
@@ -19,6 +20,8 @@ vi.mock('../../src/stores/sceneStore', async () => {
 vi.mock('../../src/lib/softbody/tearNodes.js', () => ({ fireClothTear: (...a) => h.fired.push(a), tickTearNodes: () => {}, tornOf: new Map() }));
 
 import { simulating } from '../../src/lib/physics';
+import { peerPlayModes } from '../../src/stores/appStore';
+import { running } from '../../src/lib/softbody/tearRuntime.js';
 import { applyClothTear, onTearChange, tickTears, clearTears, startTear, followTears, askTear, judge, clothTearPayloads } from '../../src/lib/softbody/tearRuntime.js';
 import { clothOf, sheet, pinned } from '../../src/lib/softbody/clothCore.js';
 
@@ -41,6 +44,33 @@ beforeEach(() => {
 	told = [];
 	things = new Map();
 	onTearChange((uuid, again) => told.push([uuid, again]), (uuid) => things.get(uuid));
+});
+
+describe('who may say where a cloth tore', () => {
+	it('only the deciding peer adds to a list or replaces it; anyone may greet a cloth that has none', () => {
+		h.who = 'decider';
+		try {
+			things.set('c', item('c', { on: true }).object);
+			expect(applyClothTear({ uuid: 'c', n: 0, rips: [rip(0.1)] }, 'editor')).toBe(true); // a joiner is told by every peer
+			expect(applyClothTear({ uuid: 'c', n: 1, rips: [rip(0.2)] }, 'editor')).toBe(false);
+			expect(applyClothTear({ uuid: 'c', n: 0, rips: [rip(0.5)] }, 'editor')).toBe(false);
+			expect(applyClothTear({ uuid: 'c', n: 1, rips: [rip(0.2)] }, 'decider')).toBe(true);
+			expect(applyClothTear({ uuid: 'c', n: 0, rips: [rip(0.7)] }, 'decider')).toBe(true);
+			// nobody is known to decide (alone, or the kit has not said yet): as before
+			h.who = null;
+			expect(applyClothTear({ uuid: 'c', n: 1, rips: [rip(0.9)] }, 'editor')).toBe(true);
+		} finally {
+			h.who = null;
+		}
+	});
+	it('somebody playing in another scene does not start the run here', () => {
+		peerPlayModes.set({ ana: 'playing' });
+		expect(running()).toBe(true);
+		h.elsewhere.add('ana');
+		expect(running()).toBe(false);
+		h.elsewhere.clear();
+		peerPlayModes.set({});
+	});
 });
 
 describe('tears that come in', () => {

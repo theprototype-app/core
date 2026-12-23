@@ -10,6 +10,7 @@ import { isLocked } from '../../stores/sceneStore';
 import { peers, peerPlayModes } from '../../stores/appStore';
 import { simulating, remoteSimulating } from '../physics';
 import { kitAuthorityId } from '../kit/runtime.js';
+import { sameRoomOrUnknown } from '../peerScenes';
 import { ripsOf, bladeRip, seamsOf, tearOf, MAX_RIPS, SEAMS } from './tearCore.js';
 import { prepareTear, received, keepCut, webOf, admit, givesAt, carryOn, gonePieces, TEAR_BUDGET } from './tearWorld.js';
 import { tornPlan, writeTorn } from './tearDraw.js';
@@ -34,7 +35,8 @@ let idleSince = 0;
 
 /** @returns {boolean} the scene runs here or at somebody's we are with */
 export function running() {
-	return get(simulating) || !!get(remoteSimulating) || get(isLocked) === true || Object.values(/** @type {any} */ (get(peerPlayModes)) ?? {}).includes('playing');
+	// somebody playing counts where they play: in this scene
+	return get(simulating) || !!get(remoteSimulating) || get(isLocked) === true || Object.entries(/** @type {any} */ (get(peerPlayModes)) ?? {}).some(([id, mode]) => mode === 'playing' && sameRoomOrUnknown(id));
 }
 /** does THIS peer say where cloth tears? */
 function decides() {
@@ -67,10 +69,14 @@ function makeRoom(uuid) {
 /** when a cloth's list was last replaced @type {Map<string, number>} */
 const replaced = new Map();
 
-/** a received `clothtear` (every field again checked here) @param {any} data */
-export function applyClothTear(data) {
+/** a received `clothtear` (every field again checked here) @param {any} data @param {string} [from] who sent it */
+export function applyClothTear(data, from) {
 	if (typeof data?.uuid !== 'string' || data.uuid.length > 64 || !Number.isInteger(data.n) || data.n < 0) return false;
 	const had = live.get(data.uuid) ?? [];
+	// one peer decides where cloth tears: only it adds to a list or replaces one. Everybody greets a joiner with the
+	// whole list, so a first list is taken from anyone
+	const who = from ? kitAuthorityId() : null;
+	if (who && from !== who && (data.n !== 0 || had.length)) return false;
 	if (data.n > had.length) return false;
 	if (!makeRoom(data.uuid)) return false;
 	const more = ripsOf(data.rips, MAX_RIPS - data.n);

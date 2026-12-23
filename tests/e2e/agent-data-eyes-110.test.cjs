@@ -207,7 +207,7 @@ h.run(async () => {
 		h.check(shot.camera?.dims?.width === 1 && shot.camera?.dims?.height === 1.1 && shot.camera?.dims?.depth === 1, '7. dims are answered as numbers too: ' + short(shot.camera?.dims));
 		h.check(shot.camera?.selection !== undefined, '7. selection is answered as data: ' + short(shot.camera?.selection));
 		const badShot = await call(B.client, 'screenshot', { view: 'iso', shading: 'xray' });
-		h.check(/shading is "shaded" \(default\), "studio" \([^)]*\) or "wireframe"/.test(String(json(badShot).error)), '7. a wrong shading is refused with what to send: ' + short(json(badShot).error));
+		h.check(/shading is "shaded" \(default\), "studio" \([^)]*\), "grey" \([^)]*\) or "wireframe"/.test(String(json(badShot).error)), '7. a wrong shading is refused with what to send: ' + short(json(badShot).error));
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 10000);
 	}

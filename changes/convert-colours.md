@@ -1,0 +1,1 @@
+- **Convert to mesh keeps vertex colours**: shapes coloured per corner (as the AI often colours them) no longer turn black when merged into one mesh.

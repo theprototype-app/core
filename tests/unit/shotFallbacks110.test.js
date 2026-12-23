@@ -26,7 +26,7 @@ describe('planExtras', () => {
 	});
 
 	it('refuses with what to send', () => {
-		expect(extras({ view: 'iso', shading: 'xray' }).problem).toBe('shading is "shaded" (default) or "wireframe"');
+		expect(extras({ view: 'iso', shading: 'xray' }).problem).toBe('shading is "shaded" (default), "studio" (neutral light, plain backdrop) or "wireframe"');
 		expect(extras({ view: 'iso', projection: 'fisheye' }).problem).toBe('projection is "perspective" (default) or "ortho"');
 		expect(extras({ view: 'iso', only: true }).problem).toContain('give uuid or uuids');
 		expect(extras({ view: 'iso', only: 'a' }).problem).toBe('only is true (just the subject) or [uuids]');

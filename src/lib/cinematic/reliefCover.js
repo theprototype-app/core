@@ -8,11 +8,11 @@ import { RELIEF_LEVELS, reliefLive } from '../relief/reliefGate.js';
 
 const { near: NEAR, far: FAR, refine: REFINE, shadow: SHADOW } = RELIEF_LEVELS.full;
 
-/** @param {{ W: any, T: any, scene: any }} o three/webgpu, three/tsl, the scene */
-export function createReliefCover({ W, T, scene }) {
+/** @param {{ W: any, T: any, scene: any, wet?: any }} o three/webgpu, three/tsl, the scene, the rain's half (wetCover.js) */
+export function createReliefCover({ W, T, scene, wet = null }) {
 	const {
 		Fn, If, Loop, Break, Discard, uniform, texture, uv, float, vec2, vec3, vec4, mix, clamp, max, min, dot, cross, length, normalize, smoothstep, log2, exp2, abs,
-		dFdx, dFdy, positionView, normalViewGeometry, negateOnBackSide, materialColor, materialRoughness, materialMetalness, materialEmissive, normalMap, cameraViewMatrix, select
+		dFdx, dFdy, positionView, normalViewGeometry, negateOnBackSide, materialColor, materialRoughness, materialMetalness, materialEmissive, normalMap, cameraViewMatrix, select, normalWorldGeometry
 	} = T;
 
 	const sunDir = uniform(new W.Vector3(0, 1, 0));
@@ -29,6 +29,11 @@ export function createReliefCover({ W, T, scene }) {
 
 	/** @param {any} m @param {{shadow: boolean, cut: boolean}} relief @param {boolean} sun */
 	function dress(m, relief, sun) {
+		const amount = wet?.reliefWater(m); // undefined = dry
+		const rained = amount !== undefined;
+		const own = amount ? uniform(amount) : null;
+		// rain stands up to here: the walk ends on it, so its surface is flat and hides the ground
+		const level = rained ? wet.levelOn(own) : null;
 		const map = m.bumpMap;
 		const depth = uniform(m.bumpScale).onObjectUpdate(() => m.bumpScale);
 		const at = uvOf(map);
@@ -46,7 +51,8 @@ export function createReliefCover({ W, T, scene }) {
 		const shift = (/** @type {any} */ d) => vec2(dot(A, d), dot(B, d));
 		const size = vec2(texture(map).size(0));
 		const lod = max(0, log2(max(dot(dx.mul(size), dx.mul(size)), dot(dy.mul(size), dy.mul(size)))).mul(0.5).sub(0.5)).toVar();
-		const h = (/** @type {any} */ p, /** @type {any} */ l = lod) => texture(map, p).level(l).x;
+		const ground = (/** @type {any} */ p, /** @type {any} */ l = lod) => texture(map, p).level(l).x;
+		const h = (/** @type {any} */ p) => (level ? max(ground(p), level) : ground(p));
 
 		/** xy = the shift in pixels, z = the height found, w = the depth drawn */
 		const found = Fn(() => {
@@ -134,7 +140,7 @@ export function createReliefCover({ W, T, scene }) {
 		// a hollow sees less of the sky
 		const top = log2(size.x);
 		const metres = float(1).div(max(length(gu), 1e-6));
-		const slope = max(0, h(here, max(top.sub(3.5), lod)).sub(found.z)).mul(deep).div(metres.mul(0.09)).add(max(0, h(here, max(top.sub(5.5), lod)).sub(found.z)).mul(deep).div(metres.mul(0.022)));
+		const slope = max(0, ground(here, max(top.sub(3.5), lod)).sub(found.z)).mul(deep).div(metres.mul(0.09)).add(max(0, ground(here, max(top.sub(5.5), lod)).sub(found.z)).mul(deep).div(metres.mul(0.022)));
 		const open = select(deep.greaterThan(0), float(1).div(slope.mul(1.3).add(1)), float(1));
 		m.aoNode = m.aoMap ? read(m.aoMap).r.sub(1).mul(uniform(m.aoMapIntensity)).add(1).mul(open) : open;
 
@@ -158,10 +164,19 @@ export function createReliefCover({ W, T, scene }) {
 			})().toVar();
 			m.receivedShadowNode = (/** @type {any} */ shadow) => shadow.mul(lit);
 		}
+		if (rained)
+			wet.soak(m, own, { color: m.colorNode, roughness: m.roughnessNode ?? materialRoughness, metalness: m.metalnessNode ?? materialMetalness, normal: m.normalNode }, (/** @type {any} */ pool) =>
+				select(deep.greaterThan(0), smoothstep(-0.03, -0.005, level.sub(found.z)).mul(smoothstep(0.93, 0.985, normalWorldGeometry.y)).mul(level.greaterThan(0.001).select(1, 0)), pool)
+			);
 		m.needsUpdate = true;
 	}
 
-	const NODES = ['colorNode', 'roughnessNode', 'metalnessNode', 'emissiveNode', 'normalNode', 'aoNode', 'receivedShadowNode'];
+		/** an object's own amount is a vector that lives as long as the wetness does @type {WeakMap<object, number>} */
+	const wetIds = new WeakMap();
+	let nextId = 0;
+	/** @param {object} v */
+	const wetId = (v) => wetIds.get(v) ?? (wetIds.set(v, ++nextId), nextId);
+	const NODES = ['sheenNode', 'colorNode', 'roughnessNode', 'metalnessNode', 'emissiveNode', 'normalNode', 'aoNode', 'receivedShadowNode'];
 	/** material -> what it was built from @type {Map<any, string>} */
 	const dressed = new Map();
 	/** @type {string[]} */
@@ -190,6 +205,7 @@ export function createReliefCover({ W, T, scene }) {
 		strip(m);
 		m.needsUpdate = true;
 		dressed.delete(m);
+		wet?.forget(m); // still wet: the plain wet surface goes on again at its next scan
 	}
 	/** @type {any} */
 	let sun = null;
@@ -212,7 +228,8 @@ export function createReliefCover({ W, T, scene }) {
 				const relief = normalizeRelief(m.userData.relief);
 				if (!relief || !m.bumpMap) continue;
 				for (const k of MAPS) if (m[k]?.matrixAutoUpdate) m[k].updateMatrix();
-				const sig = [relief.shadow, relief.cut, !!sun, ...MAPS.map((k) => m[k]?.uuid ?? '')].join('|');
+				const water = wet?.reliefWater(m);
+				const sig = [relief.shadow, relief.cut, !!sun, water === undefined ? 'dry' : water ? 'own' + wetId(water) : 'rain', ...MAPS.map((k) => m[k]?.uuid ?? '')].join('|');
 				if (dressed.get(m) === sig) continue;
 				if (dressed.has(m)) undress(m);
 				try {

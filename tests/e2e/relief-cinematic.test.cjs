@@ -115,6 +115,21 @@ h.run(async () => {
 	const d2 = await debug(page);
 	h.check(d2.errors.length === 0, `2. no error (${JSON.stringify(d2.errors).slice(0, 500)})`);
 
+	// ---- rain: the same film with and without standing water, so the difference is the water between the stones
+	const rain = (puddles) => page.evaluate((p) => window.__tp.test.v1.wetActions.setSceneRain(p === null ? null : { level: 0.8, puddles: p }, 0), puddles);
+	await rain(0);
+	await h.eventually(() => debug(page), (d) => d.relief.dressed === 2 && d.wet?.materials === 0, 'rain: the relief draws its own water', 15000);
+	await page.waitForTimeout(1500);
+	const film = await still(page, 'cinematic-film');
+	const film2 = await still(page, 'cinematic-film-2');
+	await rain(0.6);
+	await page.waitForTimeout(1500);
+	const pools = await still(page, 'cinematic-puddles');
+	h.check(apart(film, pools) > Math.max(1, apart(film, film2) * 2), `rain: water stands between the stones (${apart(film, pools).toFixed(2)} levels, ${apart(film, film2).toFixed(2)} between two stills)`);
+	const d3 = await debug(page);
+	h.check(d3.errors.length === 0 && d3.relief.errors.length === 0 && d3.wet.errors.length === 0, `rain: no error (${JSON.stringify([d3.errors, d3.relief.errors, d3.wet.errors]).slice(0, 500)})`);
+	await rain(null);
+
 	// ---- 3
 	await page.evaluate(() => void window.__tp.test.v1.cinematicState.setCinematic(false));
 	await h.eventually(() => mode(page), (m) => m === 'off', 'the view went off', 60000);

@@ -1,9 +1,10 @@
 {
-	"generated": "2026-12-21",
-	"source": "modules@cd8061f (format-2)",
+	"generated": "2026-12-23",
+	"source": "modules@5f631fb (format-2)",
 	"modules": {
 		"avatar": "1.2.0",
 		"blocks": "1.1.0",
+		"build-effects": "1.2.0",
 		"captions": "1.0.0",
 		"car": "1.4.0",
 		"collectible": "1.2.0",

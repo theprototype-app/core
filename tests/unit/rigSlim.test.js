@@ -39,6 +39,28 @@ async function bigKnight(side) {
 }
 
 describe('slimModelBytes on a real rig', () => {
+	it('keeps every clip of an animated file byte for byte', async () => {
+		const { json, bin } = unpackGlb(new Uint8Array(fs.readFileSync('static/avatars/clips.glb')));
+		expect(json.animations.length).toBeGreaterThan(0);
+		// the picture goes FIRST, so cutting it moves every clip's bytes
+		const picture = await noise(2048);
+		const start = Math.ceil(picture.length / 8) * 8;
+		const out = new Uint8Array(start + bin.length);
+		out.set(picture);
+		out.set(bin, start);
+		for (const v of json.bufferViews) v.byteOffset = (v.byteOffset ?? 0) + start;
+		json.bufferViews.push({ buffer: 0, byteOffset: 0, byteLength: picture.length });
+		json.images = [{ mimeType: 'image/png', bufferView: json.bufferViews.length - 1 }];
+		json.textures = [{ source: 0 }];
+		const big = packGlb(json, out);
+		const slim = await slimModelBytes(big, big.byteLength - 4 * 1024 * 1024, resize);
+		expect(slim?.side).toBe(1024);
+		const a = unpackGlb(big);
+		const b = unpackGlb(slim.bytes);
+		expect(b.json.animations).toEqual(a.json.animations);
+		expect(accessorBytes(b)).toEqual(accessorBytes(a));
+	});
+
 	it('changes the pictures only: every accessor, node, skin and clip is byte for byte the same', async () => {
 		const big = await bigKnight(2048);
 		const limit = 6 * 1024 * 1024;

@@ -1,5 +1,5 @@
 // A7: a rigged model over 12 MB used to be left out of a saved scene. It is saved with smaller textures, comes back with
-// its bones and clips, and one whose size is not its textures is saved whole.
+// its bones, and one whose size is not its textures is saved whole.
 const h = require('./helpers.cjs');
 const fs = require('fs');
 const path = require('path');
@@ -65,6 +65,15 @@ const facts = (page, name) =>
 		return out;
 	}, name);
 const toasts = (page) => page.evaluate(() => [...document.querySelectorAll('.tp-toast-text')].map((t) => t.textContent ?? '').join('\n'));
+/** a change that lands while a write runs is in the next one: ask again until nothing is left to write */
+const settled = (page) =>
+	page.evaluate(async () => {
+		const a = window.__tp.test.v1.autosave;
+		await a.saveNow();
+		let error = null;
+		a.autosaveStatus.subscribe((v) => (error = v.lastError))();
+		return { dirty: a.isDirty(), error };
+	});
 
 h.run(async () => {
 	const browser = await h.launch();
@@ -94,17 +103,17 @@ h.run(async () => {
 		window.__tp.test.v1.commandsHandler.sceneCommand('/create box');
 		return window.__tp.test.v1.autosave.saveNow();
 	});
-	await h.eventually(() => A.page.evaluate(() => window.__tp.test.v1.autosave.isDirty()), (d) => d === false, '2.0 the autosave is written', 60000);
+	await h.eventually(() => settled(A.page), (r) => r.dirty === false && !r.error, '2.0 the autosave is written', 60000);
 	await h.freshReload(A);
 	await h.answerRestore(A, 'restore', 20000);
-	await h.eventually(() => facts(A.page, 'Dragon'), (f) => f?.bones === before.bones && f.clips === before.clips && f.width > 0 && f.width < before.width, `2.1 after a reload it is back with its bones, clips and smaller textures (${before.bones} bones, ${before.clips} clips)`, 60000);
+	await h.eventually(() => facts(A.page, 'Dragon'), (f) => f?.bones === before.bones && f.clips === before.clips && f.width > 0 && f.width < before.width, `2.1 after a reload it is back with its ${before.bones} bones and smaller textures`, 60000);
 
 	await place(A.page, 'Heavy', { padMb: 14 });
 	await h.eventually(() => facts(A.page, 'Heavy'), (f) => f?.bones > 0, '3.0 a model that is big without its textures', 60000);
 	const heavy = await facts(A.page, 'Heavy');
 	await A.page.evaluate(() => window.__tp.test.v1.autosave.saveNow());
 	await h.eventually(() => toasts(A.page), (t) => /"Heavy" is \d+ MB and smaller textures would not help, so it is saved whole/.test(t), '3.1 the person is told it is saved whole', 60000);
-	await h.eventually(() => A.page.evaluate(() => window.__tp.test.v1.autosave.isDirty()), (d) => d === false, '3.2 the autosave is written', 60000);
+	await h.eventually(() => settled(A.page), (r) => r.dirty === false && !r.error, '3.2 the autosave is written', 60000);
 	await h.freshReload(A);
 	await h.answerRestore(A, 'restore', 20000);
 	await h.eventually(() => facts(A.page, 'Heavy'), (f) => f?.bones === heavy.bones && f.bytes === heavy.bytes, '3.3 after a reload it is back whole', 60000);

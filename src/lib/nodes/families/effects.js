@@ -131,7 +131,6 @@ export default {
 				{ key: 'strength', kind: 'range', min: 0, max: 3, step: 0.05, doc: 'how bright the glow is' },
 				{ key: 'fade', kind: 'range', min: 0, max: 2, step: 0.05, doc: 'seconds to light up / go out' }
 			],
-			note: 'Each player sees what THEY point at. Works on materials with a glow (standard, physical, lambert, phong).',
 			// 85 I2
 			sockets: { out: 'effect', in: { on: 'boolean', strength: 'number', fade: 'number' } },
 			// 85 I2
@@ -221,7 +220,6 @@ export default {
 			label: 'Jiggle',
 			defaults: { stiffness: 120, damping: 0.15, gravity: 0.3, maxOffset: 0.35, wind: 0, amplitude: 0.08, frequency: 3, falloff: 1.5, pivot: 'bottom', bones: '', windFollow: 0 },
 			fresh: { windFollow: 1 },
-			note: 'Each player sees their own wobble; the settings are shared.',
 			params: [
 				{ key: 'stiffness', kind: 'range', min: 5, max: 600, step: 5 },
 				{ key: 'damping', kind: 'range', min: 0, max: 1, step: 0.01 },

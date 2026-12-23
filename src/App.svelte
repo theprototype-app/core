@@ -30,6 +30,7 @@
   // (it must read the hash before the dial consumes it); the API itself is a dynamic import.
   import { agentRequested } from '$lib/agent/agentMode'
   import '$lib/busyMarkers.js' // plan 90 A2: registers the busy markers' wire + select hooks (editor only: /play never loads it)
+  import '$lib/heldModels.js' // undo of a model too large for a step's JSON (editor only: /play never loads it)
   import { onMount } from 'svelte'
   // phone-polish item 2: the on-screen keyboard as --kb-inset / --kb-top (dialogs with a field read them)
   import { installKeyboardInset } from '$lib/ui/keyboardInset.js'

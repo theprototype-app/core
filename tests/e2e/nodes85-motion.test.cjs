@@ -167,7 +167,9 @@ h.run(async () => {
 	const T0 = (await clock(A)) + 0.3;
 	const s1 = await samePoseAt('oscS', ids.sign, T0, 'N1 sign sway');
 	const s2 = await samePoseAt('oscS', ids.sign, T0 + 0.5, 'N1 sign sway +0.5 s');
-	h.check(Math.abs(s1.rot[2] - s2.rot[2]) > 0.01, 'N1: the sign is actually swaying (two moments differ)');
+	// two moments either side of the turning point look alike: the one between them cannot
+	const s3 = await samePoseAt('oscS', ids.sign, T0 + 0.25, 'N1 sign sway +0.25 s');
+	h.check(Math.max(Math.abs(s1.rot[2] - s2.rot[2]), Math.abs(s1.rot[2] - s3.rot[2])) > 0.01, 'N1: the sign is actually swaying (its moments differ)');
 	h.check(Math.abs(s1.rot[2]) <= (25 * Math.PI) / 180 + 1e-6, 'N1: within the amplitude');
 
 	// ---- N2: the door, opened on A, closed on B

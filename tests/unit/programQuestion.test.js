@@ -22,7 +22,7 @@ vi.mock('../../src/lib/agent/agentMode.js', () => ({ agentRequested: () => state
 vi.mock('$lib/connector/connectorStore.js', () => ({ connectorState: writable({ who: 'Claude' }) }));
 vi.mock('../../src/lib/wire/send.js', () => ({ sendToPeer: (/** @type {any} */ conn, /** @type {any} */ msg) => void sent.push({ to: conn.peer, msg }) }));
 
-import { gateScenewide, handleConfirmRelay, trustGrant } from '../../src/lib/agent/confirmGate.js';
+import { askRelayOwner, gateScenewide, handleConfirmRelay, trustGrant } from '../../src/lib/agent/confirmGate.js';
 import { programSummary, programText, PROGRAM_TOOL } from '../../src/lib/agent/confirmCore.js';
 import { peers } from '../../src/stores/appStore.js';
 import { rolesInfo } from '$lib/cloudHooks';
@@ -87,6 +87,7 @@ describe('a program is asked about on every run', () => {
 		expect(sent[0].msg).toMatchObject({ tool: PROGRAM_TOOL, summary: 'Chair', program: CODE });
 		expect(validateWireMessage(sent[0].msg)).toBe(true);
 		expect(validateWireMessage({ ...sent[0].msg, program: 'x'.repeat(60_001) })).toBe(false);
+		handleConfirmRelay('host', { type: 'agentconfirmans', id: sent[0].msg.id, allow: true }); // leaves no open question behind
 	});
 });
 
@@ -167,6 +168,80 @@ describe('the host\'s half', () => {
 		ask();
 		expect(cards).toHaveLength(1);
 		expect(sent).toEqual([]);
+	});
+});
+
+describe('a question the host could not show, because earlier ones are open, is not a No', () => {
+	const HOST = 'host';
+	const toHost = (/** @type {any} */ r) => gateScenewide(PROGRAM_TOOL, r, change(), undefined, { hostOnly: true });
+	beforeEach(() => {
+		state.agent = true;
+		/** @type {any} */ (sessionHost).set(HOST);
+		link(HOST);
+		setPeerFeatures(HOST, ['askprogram']);
+	});
+	it('host half: the 4th question is refused as before, no card, and says busy; a No does not', () => {
+		state.agent = false;
+		/** @type {any} */ (sessionHost).set(null);
+		link('full');
+		const ask = (/** @type {string} */ id) => handleConfirmRelay('full', { type: 'agentconfirmreq', id, tool: 'set_fog', summary: 'fog ' + id });
+		for (const id of ['f1', 'f2', 'f3', 'f4']) ask(id);
+		expect(cards).toHaveLength(3);
+		expect(sent.map((s) => s.msg)).toEqual([{ type: 'agentconfirmans', id: 'f4', allow: false, busy: true, error: 'too many questions are already waiting for an answer' }]);
+		expect(validateWireMessage(sent[0].msg)).toBe(true);
+		expect(validateWireMessage({ ...sent[0].msg, allow: true })).toBe(false);
+		press(cards[0], 'Deny');
+		expect(sent.at(-1).msg).toEqual({ type: 'agentconfirmans', id: 'f1', allow: false });
+		// a place is free again; the limit itself did not move
+		ask('f5');
+		ask('f6');
+		expect(cards).toHaveLength(4);
+		expect(sent.at(-1).msg).toMatchObject({ id: 'f6', allow: false, busy: true });
+	});
+	it('asker half: busy, nothing run, no wait after it; the open questions are named', async () => {
+		const look = await gateScenewide('set_shader', { n: 1 }, { summary: 'the shader', apply: () => ({}) }, undefined);
+		const q = await toHost({ n: 1 });
+		handleConfirmRelay(HOST, { type: 'agentconfirmans', id: q.confirmId, allow: false, busy: true, error: 'too many questions are already waiting for an answer' });
+		const r = await toHost({ confirmId: q.confirmId });
+		expect(r).toMatchObject({ status: 'busy', busy: true });
+		expect(r.denied).toBeUndefined();
+		expect(r.error).not.toMatch(/(host|person) said no/);
+		expect(r.error).toMatch(/still open/);
+		expect(r.openQuestions.map((/** @type {any} */ o) => o.confirmId)).toEqual([look.confirmId]);
+		// asked again at once: a new question, not "the person said no to your last program"
+		const again = await toHost({ n: 2 });
+		expect(again).toMatchObject({ needsConfirm: true });
+		// a real No keeps its words and its wait
+		handleConfirmRelay(HOST, { type: 'agentconfirmans', id: again.confirmId, allow: false });
+		expect(await toHost({ confirmId: again.confirmId })).toMatchObject({ status: 'denied', denied: true });
+		expect(await toHost({ n: 3 })).toMatchObject({ refused: true });
+		expect(runs).toBe(0);
+	});
+	it('a relayed request that could not be shown reads busy, and is not asked twice', async () => {
+		const r = { tool: 'clear_scene', summary: 'clear the whole scene', asker: 'Builder', requestId: 'q1', waitS: 0 };
+		const first = await askRelayOwner(r);
+		handleConfirmRelay(HOST, { type: 'agentconfirmans', id: first.confirmId, allow: false, busy: true });
+		expect((await askRelayOwner(r)).status).toBe('busy');
+		expect(sent).toHaveLength(1);
+	});
+	it('host and admin asked: a full tab leaves the answer to the other one', async () => {
+		/** @type {any} */ (rolesInfo).set({ roleOf: (/** @type {string} */ id) => (id === 'adm' ? 'admin' : 'editor') });
+		link(HOST, 'adm');
+		let n = 0;
+		const ask = async (/** @type {number} */ k) => (await gateScenewide('set_shader', { two: k }, { summary: 'the shader', apply: () => ({ n: ++n }) }, undefined)).confirmId;
+		const say = (/** @type {string} */ from, /** @type {string} */ id, /** @type {any} */ a) => handleConfirmRelay(from, { type: 'agentconfirmans', id, ...a });
+		const read = (/** @type {string} */ confirmId) => gateScenewide('set_shader', { confirmId }, { summary: '', apply: () => ({}) }, undefined);
+		const busy = { allow: false, busy: true };
+		const [no, yes, full] = [await ask(1), await ask(2), await ask(3)];
+		for (const id of [no, yes, full]) say('adm', id, busy);
+		expect(await read(no)).toMatchObject({ status: 'pending' });
+		say(HOST, no, { allow: false });
+		expect(await read(no)).toMatchObject({ denied: true });
+		say(HOST, yes, { allow: true });
+		expect(await read(yes)).toMatchObject({ n: 1 });
+		say(HOST, full, busy);
+		expect(await read(full)).toMatchObject({ status: 'busy' });
+		expect(n).toBe(1);
 	});
 });
 

@@ -50,24 +50,19 @@ export function preserveMaterialGroups(geometry, previous, object, groups) {
  * else the previous attribute is carried when the vertex count is unchanged (a move, a smooth, a sculpt stroke) and
  * reset to WHITE when it is not — corners an op invented have no colour, and carrying by index would scramble them.
  * A mesh that never had colours gets none (the common case stays byte-identical).
- * DESIGN K-attr: given colours with 4 values per vertex (an op mesh carried an alpha colour) keep their alpha.
- * @param {any} geometry @param {any} previous @param {ArrayLike<number> | null} colors
+ * DESIGN K-attr: colours with 4 values per vertex keep their alpha. The wire's are RGB (meshCommit wireColors), so a
+ * `peer`'s keep the alpha the mesh has here. Index-expanded positions read the old colours through the index.
+ * @param {any} geometry @param {any} previous @param {ArrayLike<number> | null} colors @param {boolean} [peer]
  */
-export function preserveColors(geometry, previous, colors) {
+export function preserveColors(geometry, previous, colors, peer = false) {
 	const count = geometry.attributes.position.count;
-	if (colors?.length) {
-		const size = colors.length === count * 4 ? 4 : 3;
-		const array = new Float32Array(count * size).fill(1);
-		const given = Float32Array.from(colors);
-		array.set(given.length > array.length ? given.subarray(0, array.length) : given);
-		geometry.setAttribute('color', new THREE.BufferAttribute(array, size));
-		return;
-	}
 	const old = previous?.attributes?.color;
-	if (!old) return;
-	const array = new Float32Array(count * 3).fill(1);
-	if (old.count === count) for (let i = 0; i < count; i++) array.set([old.getX(i), old.getY(i), old.getZ(i)], i * 3);
-	geometry.setAttribute('color', new THREE.BufferAttribute(array, 3));
+	if (!colors?.length && !old) return;
+	const at = oldVertex(previous, count);
+	const known = old && (previous.index?.count === count || old.count === count);
+	const step = !colors?.length ? 0 : colors.length === count * 4 ? 4 : 3;
+	const size = step === 4 || (known && old.itemSize === 4 && (peer || !step)) ? 4 : 3;
+	carry(geometry, 'color', size, (i, k) => (k < step ? colors?.[i * step + k] : known && at(i) < old.count ? old.getComponent(at(i), k) : 1) ?? 1);
 }
 
 /**
@@ -77,33 +72,33 @@ export function preserveColors(geometry, previous, colors) {
  * grabs, stretch), clipped or zero-padded when an op grew/shrank the mesh
  * without tracking uvs (createFaceFromVerts). Never leaves a partial attribute:
  * three requires uv.count === position.count.
- * @param {any} geometry @param {any} previous @param {number[] | null} [uvs]
+ * @param {any} geometry @param {any} previous @param {ArrayLike<number> | null} [uvs]
  */
 export function preserveUVs(geometry, previous, uvs) {
-	const count = geometry.attributes.position.count;
-	if (uvs?.length) {
-		const array = new Float32Array(count * 2);
-		array.set(uvs.length > array.length ? uvs.slice(0, array.length) : uvs);
-		geometry.setAttribute('uv', new THREE.BufferAttribute(array, 2));
-		return;
-	}
 	const old = previous?.attributes?.uv;
-	if (!old) return;
-	// Read through the previous geometry's INDEX when it had one: several paths
-	// snapshot INDEX-EXPANDED positions (weld, entering sculpt, create-face), so
-	// the new vertex count is previous.index.count while the old uv attribute is
-	// still in unique-vertex space. Without this a weld on an indexed mesh
-	// zero-padded 12 of a box's 36 uvs.
-	const index = previous.index;
-	const expanded = index && count === index.count;
-	const array = new Float32Array(count * 2);
-	for (let i = 0; i < count; i++) {
-		const j = expanded ? index.getX(i) : i;
-		if (j >= old.count) continue; // grew past what we know — leave 0,0
-		array[i * 2] = old.getX(j);
-		array[i * 2 + 1] = old.getY(j);
-	}
-	geometry.setAttribute('uv', new THREE.BufferAttribute(array, 2));
+	const at = oldVertex(previous, geometry.attributes.position.count);
+	// grew past what we know: 0,0
+	if (uvs?.length) carry(geometry, 'uv', 2, (i, k) => uvs[i * 2 + k] ?? 0);
+	else if (old) carry(geometry, 'uv', 2, (i, k) => (at(i) < old.count ? old.getComponent(at(i), k) : 0));
+}
+
+/**
+ * Which vertex of the previous geometry a new one was. Read through the previous geometry's INDEX when it had one:
+ * several paths snapshot INDEX-EXPANDED positions (weld, entering sculpt, create-face), so the new vertex count is
+ * previous.index.count while the old attributes are still in unique-vertex space. Without this a weld on an indexed
+ * mesh zero-padded 12 of a box's 36 uvs.
+ * @param {any} previous @param {number} count @returns {(i: number) => number}
+ */
+function oldVertex(previous, count) {
+	const index = previous?.index;
+	return (i) => (index?.count === count ? index.getX(i) : i);
+}
+
+/** Fill one attribute number by number. @param {any} geometry @param {string} name @param {number} size @param {(i: number, k: number) => number} read */
+function carry(geometry, name, size, read) {
+	const array = new Float32Array(geometry.attributes.position.count * size);
+	for (let i = 0; i < array.length; i++) array[i] = read((i / size) | 0, i % size);
+	geometry.setAttribute(name, new THREE.BufferAttribute(array, size));
 }
 
 /**
@@ -440,8 +435,8 @@ export function applyMeshGeo(uuid, positions, groups, uvs, faceCounts, faceTris,
 	const incremental = keep || incrementalNormals(geometry, previous, smooth);
 	geometry.computeBoundingSphere();
 	preserveMaterialGroups(geometry, previous, object, groups);
-	preserveUVs(geometry, previous, uvs == null ? null : Array.from(toFloats(uvs)));
-	preserveColors(geometry, previous, colors == null ? null : toFloats(colors));
+	preserveUVs(geometry, previous, toFloats(uvs)); // none given = an empty list
+	preserveColors(geometry, previous, toFloats(colors), true);
 	if (faceCounts != null && faceTris != null) applyFacesWire(geometry, faceCounts, faceTris);
 	else if (!carryFaces(geometry, previous)) clearStoredFaces(geometry);
 	if (!(parts != null && applyPartsState(geometry, parts))) carryParts(geometry, previous);

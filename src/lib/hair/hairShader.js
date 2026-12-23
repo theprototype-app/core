@@ -426,8 +426,8 @@ void hsStrand() {
 	float pixel = far / hsView.x;
 	float width = fine ? hsForm.x * 0.5 : hsForm.x / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * (bed ? 3.0 : 0.6 * mix(0.2, 1.0, edge));
 	float thin = isOrthographic ? 1.0 : clamp(width / pixel, 0.0, 1.0);
-	hsF = fine ? clamp(1.0 - thin * (1.0 - 0.6 * t), 0.25 + 0.6 * t, 0.95) * (1.0 - smoothstep(0.0, 0.03, aBlend.x + aBlend.y * t)) : (1.0 - edge) * (1.0 - smoothstep(0.02, 0.12, t)) * max(0.3, 1.0 - thin);
-	width = (isOrthographic ? width : max(width, pixel)) * stay;
+	hsF = fine ? clamp(1.0 - thin * (1.0 - 0.6 * t), 0.25 + 0.6 * t, 0.95) * (1.0 - smoothstep(0.0, 0.03, aBlend.x + aBlend.y * t)) * (0.75 - 0.6 * hsWet) : (1.0 - edge) * (1.0 - smoothstep(0.02, 0.12, t)) * max(0.3, 1.0 - thin);
+	width = (isOrthographic ? width : max(width, 0.8 * pixel)) * stay; // a whole pixel made straw of blond hair from afar
 	// tips narrow, but not under a pixel: there they would break into dots
 	float taper = 1.0 - smoothstep(ends * mix(0.86, 0.7, hsWet), ends, t) * 0.9;
 	width *= max(taper, min(1.0, 0.9 * far / max(width * hsView.x, 1e-6))) * (t > ends + 1e-3 ? 0.0 : 1.0);

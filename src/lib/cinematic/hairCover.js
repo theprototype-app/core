@@ -83,8 +83,8 @@ export function strandNodes({ T }, u) {
 		const pixel = far.div(view.x);
 		const width = select(fine, form.x.mul(0.5), form.x.div(sqrt(keep)).mul(max(1, float(1.1).div(max(px.div(sqrt(keep)), 1e-3)))).mul(select(bed, 3, mix(0.2, 1, edge).mul(0.6)))).toVar();
 		const thin = clamp(width.div(pixel), 0, 1);
-		fade.assign(select(fine, clamp(float(1).sub(thin.mul(float(1).sub(t.mul(0.6)))), t.mul(0.6).add(0.25), 0.95).mul(float(1).sub(smoothstep(0, 0.03, blend.x.add(blend.y.mul(t))))), float(1).sub(edge).mul(float(1).sub(smoothstep(0.02, 0.12, t))).mul(max(0.3, float(1).sub(thin)))));
-		width.assign(max(width, pixel).mul(stay));
+		fade.assign(select(fine, clamp(float(1).sub(thin.mul(float(1).sub(t.mul(0.6)))), t.mul(0.6).add(0.25), 0.95).mul(float(1).sub(smoothstep(0, 0.03, blend.x.add(blend.y.mul(t))))).mul(float(0.75).sub(wet.mul(0.6))), float(1).sub(edge).mul(float(1).sub(smoothstep(0.02, 0.12, t))).mul(max(0.3, float(1).sub(thin)))));
+		width.assign(max(width, pixel.mul(0.8)).mul(stay));
 		const taper = float(1).sub(smoothstep(ends.mul(mix(0.86, 0.7, wet)), ends, t).mul(0.9));
 		width.mulAssign(max(taper, min(1, far.mul(0.9).div(max(width.mul(view.x), 1e-6)))).mul(select(t.greaterThan(ends.add(1e-3)), 0, 1)));
 		tangent.assign(normalize(T1.sub(up.mul(dot(T1, up)).mul(float(1).sub(smoothstep(0.1, 0.5, t))).mul(float(1).sub(smoothstep(0.6, 0.9, dot(T1, up)))))));

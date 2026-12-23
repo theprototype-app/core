@@ -16,7 +16,7 @@ hand, see its header); `gpu` `local` `software` `built` `built-also` `built-serv
 `lock.json`; `quarantine` has a check in `quarantine.json`; `host-skip:<platform>` and
 `host-only:<platform>` come from `battery-host-skip.json`. No tag: an ordinary battery suite.
 
-1582 suites.
+1583 suites.
 
 ## a11y (8)
 a11y-250: ACCESSIBILITY PASS over the UI new since v2.3.0, one...
@@ -1045,7 +1045,8 @@ roster-origin: roster changes are tied to the connection that made them
 roster-rows [optional]: Whose roster rows a peer may change, three real peers
 roster-sender [optional]: Who may be let in without a card, three real peers
 
-## sandbox (3)
+## sandbox (4)
+sandbox-batch [optional]: a module hands a text from the scene to the sandbox and...
 sandbox-boundary: what code carried in a scene can reach, asked from INSIDE it
 sandbox-own-names: Scene code names the host members it calls (an op, an...
 sandbox-replace: Scene code that recurses where the sandbox engine's own...

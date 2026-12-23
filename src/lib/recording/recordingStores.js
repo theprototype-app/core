@@ -63,6 +63,8 @@ export function openRecording() {
  * @type {import('svelte/store').Writable<ExportJob | null>}
  */
 export const exportJob = writable(null);
+/** a video is being made frame by frame: every frame is waited for, so time is no reason to leave work out */
+export const frameExact = writable(false);
 
 // ---- boot-diet-191: the recorder's two per-frame stages, without the recorder ---------------------------------
 // RecordingDriver.svelte runs these inside threlte's scheduler (pose: before the render, capture: after it). They

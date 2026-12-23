@@ -611,8 +611,10 @@ describe('worst-case time (2 MB adversarial inputs)', () => {
 		expect(b).toBeLessThan(CEIL_MS);
 	};
 
-	// the measure keeps its teeth: a synthetic quadratic function (work ~ length squared) must fail `linear`
-	test('the linear check fails a quadratic function (the CPU-time measure still sees it)', () => {
+	// the measure keeps its teeth: a synthetic quadratic function (work ~ length squared) must fail `linear`.
+	// `linear` lets one good attempt pass, and a shared CI core that changes speed between the two sizes reads the 4x
+	// as 2.6x now and then: measured again then. A measure that lost its teeth fails every time.
+	test('the linear check fails a quadratic function (the CPU-time measure still sees it)', { retry: 2, timeout: 60000 }, () => {
 		let sink = 0;
 		const quad = (input) => {
 			const n = input.length / 20000;
@@ -620,7 +622,7 @@ describe('worst-case time (2 MB adversarial inputs)', () => {
 		};
 		expect(() => linear('synthetic quadratic', quad, 'x'.repeat(1_000_000), 'x'.repeat(2_000_000))).toThrow();
 		expect(sink).toBeGreaterThan(0);
-	}, 60000);
+	});
 
 	const OPEN = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">';
 	const style = (unit) => full(`${OPEN}<style>`, unit, '</style></svg>');

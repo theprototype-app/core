@@ -564,6 +564,8 @@ export class Guest {
 		const value = this.valueOf(result);
 		const text = this.vm.typeof(value) === 'string' ? this.vm.getString(value) : null;
 		value.dispose();
+		// what a foreign slot's code answers is handed on (a node's output into another engine): the same size as a call
+		if (text !== null && this.slot && text.length > MAX_CROSSING) throw new Error('too much data for one call');
 		return text;
 	}
 

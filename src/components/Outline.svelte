@@ -13,7 +13,7 @@
 	// P2: while WATCHING a peer, the chain resolves from THEIR look state (camera, view
 	// mode, local post switch, Set Look overrides) instead of ours — presence, never data.
 	import { specatorMode } from '../stores/appStore.js';
-	import { peerLooks, lookOf } from '$lib/lookPresence';
+	import { peerLooks, watchedLookOf } from '$lib/lookPresence';
 	import {
 		scenePost,
 		postStacks,
@@ -366,7 +366,7 @@
 		// and so does leaving the watch — nothing of theirs is ever written into ours.
 		void $peerLooks;
 		const watching = typeof $specatorMode === 'string' ? $specatorMode : '';
-		const adopted = watching ? lookOf(watching) : null;
+		const adopted = watching ? watchedLookOf(watching) : null; // held to the flash limit
 		adoptedFrom = adopted ? watching : '';
 		const throughCamera = adopted ? adopted.camera : ($cameraPreview?.uuid ?? null);
 		// 77 L1: the camera whose look is on screen — the DOF lens and the live look overrides read it

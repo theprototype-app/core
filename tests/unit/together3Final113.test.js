@@ -70,6 +70,15 @@ describe('Q6a: the agent page asks its inviter (the host)', () => {
 		handleConfirmRelay('HOST', { type: 'agentconfirmans', id: msg.id, allow: true });
 		expect(inviterChatState()).toBe('allowed');
 	});
+	it('a question the host could not show (another card of this agent is open) is no No: it is asked again', () => {
+		hostStore.set('HOST');
+		open(['HOST']);
+		inviterChatAnswer('Builder');
+		handleConfirmRelay('HOST', { type: 'agentconfirmans', id: sent[0][1].id, allow: false, busy: true, error: 'a question from you is already waiting for an answer' });
+		expect(inviterChatState()).toBe('none');
+		expect(inviterChatAnswer('Builder')).toBe('pending');
+		expect(sent).toHaveLength(2);
+	});
 	it('a No stays No for the page (not asked again)', () => {
 		hostStore.set('HOST');
 		open(['HOST']);
@@ -115,7 +124,7 @@ describe('Q6a: the host\'s card (words of its own, Allow / No)', () => {
 		handleConfirmRelay('AGENT', ask);
 		handleConfirmRelay('AGENT', { ...ask, id: 'q-2' });
 		expect(cards).toHaveLength(1);
-		expect(sent[0][1]).toMatchObject({ id: 'q-2', allow: false });
+		expect(sent[0][1]).toMatchObject({ id: 'q-2', allow: false, busy: true }); // not shown is not a No
 		cards[0].actions[1].action();
 		expect(sent[1]).toEqual(['AGENT', { type: 'agentconfirmans', id: 'q-1', allow: false }]);
 	});

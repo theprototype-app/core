@@ -1,0 +1,11 @@
+- **Rain asks each time**: when a connected AI sets rain through the sky tool, you are asked on every call, as for wind and storms. The question says how hard it would rain.
+- **Undo that brings a storm back asks first**: when a connected AI presses your Undo or Redo and that would start a storm with lightning, you are asked each time and the question says so.
+- **Stop holds during a question**: a destructive call that one agent asked of another no longer runs when its request was stopped or replaced while the owner was still answering.
+- **Agent Chat question**: an invited agent whose Chat question could not be shown, because another of its questions was open, asks again later.
+- **Cloth tearing**: tears are taken from the device that decides them, and someone playing in another scene no longer starts tearing here.
+- **Relief depth**: a surface is drawn no deeper than the Inspector allows, also when a file or another person set a larger depth.
+- **Private scenes**: a private restore that is stopped and then declined asks the people in the session for the scene again.
+- **Scripts and build programs**: an oversized answer from code made elsewhere is refused, a very long error name is cut, and a texture wrap that cannot be scaled is ignored.
+- **Allow once is one call**: when you allow a destructive call that one agent asked of another, a repeat of the same call asks you again.
+- **Breaking**: pieces break only while the scene runs and are taken from the device that decides them, and a burst of break messages can no longer hold up a frame.
+- **Session clock**: an absurd time or an answer nobody asked for no longer moves the shared clock.

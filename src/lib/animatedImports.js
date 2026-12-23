@@ -1573,7 +1573,58 @@ function parentFields(root) {
 // the `objectfile` wire message does, base64 so they ride JSON (idb, session.json
 // and .tpscene all serialize the payload as JSON).
 
-export const MAX_SAVED_BYTES = 12 * 1024 * 1024; // per model; the save formats cap totals (108 C1: pose refuses above it)
+/** what a save aims for per model: one over it is saved with smaller textures (A7), never left out */
+export const MAX_SAVED_BYTES = 12 * 1024 * 1024;
+
+/** a big model's file -> the copy a save writes; null = nothing smaller, the file itself is written @type {WeakMap<any, ArrayBuffer | null>} */
+const savedCopies = new WeakMap();
+/** the copies being made: file -> job, which never rejects @type {Map<any, Promise<void>>} */
+const savedCopyJobs = new Map();
+/** how often making one failed @type {WeakMap<any, number>} */
+const savedCopyFails = new WeakMap();
+
+/** @param {string} uuid @param {string} name @param {any} bytes */
+async function makeSavedCopy(uuid, name, bytes) {
+	try {
+		const [{ slimModelBytes }, { optimizeImagesInWorker }] = await Promise.all([import('./rigSlim.js'), import('./gltfOptimize.js')]);
+		const slim = await slimModelBytes(bytes, MAX_SAVED_BYTES, (pictures, side) => optimizeImagesInWorker(pictures, { maxTextureSize: side, ktx2: false }));
+		savedCopies.set(bytes, slim ? /** @type {ArrayBuffer} */ (slim.bytes.slice().buffer) : null);
+		if (!fileBytes.has(uuid)) return; // removed meanwhile
+		const mb = (/** @type {number} */ n) => Math.round(n / 1048576) + ' MB';
+		const what = '"' + (name || 'Model') + '" is ' + mb(bytes.byteLength);
+		showToast(
+			slim
+				? what + ', so saves of this scene keep it with smaller textures' + (slim.side ? ' (up to ' + slim.side + ' px, ' : ' (') + mb(slim.bytes.byteLength) + '). The model you see now did not change. Keep its original file if you need full detail.'
+				: what + ' and smaller textures would not help, so it is saved whole. Saves of this scene are large.'
+		);
+	} catch (error) {
+		// a passing fault (the worker, a chunk that did not load) gets a second try at the next save
+		console.warn('[save] no smaller copy of', name, error);
+		const fails = (savedCopyFails.get(bytes) ?? 0) + 1;
+		savedCopyFails.set(bytes, fails);
+		if (fails > 1) savedCopies.set(bytes, null);
+	} finally {
+		savedCopyJobs.delete(bytes);
+	}
+}
+
+/**
+ * A7: the bytes a save writes for a model: over MAX_SAVED_BYTES the smaller copy once there is one, else the whole file.
+ * A capture never waits: the first one that meets a big model starts its copy and writes the file whole, so no save
+ * holds a scene open while it is edited or left, and no model is ever missing.
+ * @param {any} root @param {any} bytes
+ */
+function bytesToSave(root, bytes) {
+	if (!(bytes.byteLength > MAX_SAVED_BYTES)) return bytes;
+	const copy = savedCopies.get(bytes);
+	if (copy === undefined && !savedCopyJobs.has(bytes)) savedCopyJobs.set(bytes, makeSavedCopy(root.uuid, root.name, bytes));
+	return copy ?? bytes;
+}
+
+/** settles when every copy being made is done; null when none is @returns {Promise<any> | null} */
+export function smallerCopiesPending() {
+	return savedCopyJobs.size ? Promise.all(savedCopyJobs.values()) : null;
+}
 
 /** @param {ArrayBuffer} buffer */
 function bytesToBase64(buffer) {
@@ -1605,7 +1656,8 @@ export function animatedImportUuids(group) {
 
 /**
  * Snapshot every animated import for a save file.
- * @param {any} group @param {{refsOnly?: boolean}} [opts] refsOnly: what the entries refer to, without file bytes or a toast
+ * @param {any} group @param {{refsOnly?: boolean, fullModels?: boolean}} [opts] refsOnly: what the entries refer to, without file bytes;
+ *   fullModels: every file as it is, never its smaller copy (an undo that stays in memory)
  * @returns {any[]} entries for the payload's `animated` array
  */
 export function animatedImportsSnapshot(group, opts = {}) {
@@ -1625,10 +1677,6 @@ export function animatedImportsSnapshot(group, opts = {}) {
 		const bytes = fileBytes.get(child.uuid);
 		if (!bytes) continue;
 		const ref = animRefOf(child);
-		if (!ref && !opts.refsOnly && bytes.byteLength > MAX_SAVED_BYTES) {
-			showToast('"' + (child.name || 'Model') + '" is too large to save with its animation');
-			continue;
-		}
 		const state = states[child.uuid];
 		out.push({
 			uuid: child.uuid,
@@ -1646,7 +1694,7 @@ export function animatedImportsSnapshot(group, opts = {}) {
 			...userDataFields(child),
 			// 33-scenes: a pack piece names its file (fetched back on restore, once per url);
 			// anything else carries its bytes, as always
-			...(ref ? { animRef: ref } : opts.refsOnly ? {} : { bytes: bytesToBase64(bytes) })
+			...(ref ? { animRef: ref } : opts.refsOnly ? {} : { bytes: bytesToBase64(opts.fullModels ? bytes : bytesToSave(child, bytes)) })
 		});
 	}
 	return out;

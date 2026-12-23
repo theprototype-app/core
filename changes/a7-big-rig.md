@@ -1,0 +1,2 @@
+- **A big rigged model is never left out of a saved scene**: a model with bones over 12 MB used to be missing from the saved scene, with only a short message. It is now saved with smaller textures, its bones and clips intact, and you are told; the model on screen does not change. When smaller textures do not help, it is saved whole.
+- The connected AI can pose and animate a character of any size; one over 12 MB was refused before.

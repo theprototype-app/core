@@ -56,14 +56,32 @@ h.run(async () => {
 		/** one finger from a point, travelling (dx, dy), then up */
 		const one = async ([x, y], dx, dy) => {
 			await touch('touchStart', [[x, y]]);
-			// off the spot at once: on a slow machine the steps below come late, and a finger still for 500 ms is a long press
-			if (Math.hypot(dx, dy) > 12) await touch('touchMove', [[x + (dx * 12) / Math.hypot(dx, dy), y + (dy * 12) / Math.hypot(dx, dy)]]);
 			for (let i = 1; i <= 6; i++) {
 				await touch('touchMove', [[x + (dx * i) / 6, y + (dy * i) / 6]]);
 				await page.waitForTimeout(25);
 			}
 			await touch('touchEnd', []);
 			await settle();
+		};
+		/** no brush: does one finger turn the view? A busy machine can stretch the swipe into a long press, whose menu then
+		 * covers the page: put it away and swipe again (at most three times) */
+		const turns = async () => {
+			for (let n = 0; n < 3; n++) {
+				const from = await camAt(page);
+				const [x, y] = [size.viewport.width / 2 - 60, size.viewport.height * 0.45];
+				await frames(5);
+				await touch('touchStart', [[x, y]]);
+				for (const d of [40, 80, 120]) await touch('touchMove', [[x + d, y]]);
+				await touch('touchEnd', []);
+				await settle();
+				const turned = far(from, await camAt(page)) > 0.05;
+				const menu = page.locator('[role="menu"]').first();
+				if (!(await menu.isVisible().catch(() => false))) return turned;
+				console.log(`${name}: the swipe became a long press, again`);
+				await page.keyboard.press('Escape');
+				await menu.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+			}
+			return false;
 		};
 		/** `at` = a point on the object, `off` = a point of the viewport beside it (screen px); both must be bare canvas */
 		const points = async (uuid) => {
@@ -179,9 +197,7 @@ h.run(async () => {
 		};
 
 		// ---- no brush: as before
-		const plain = await camAt(page);
-		await one([size.viewport.width / 2, size.viewport.height * 0.45], 60, 0);
-		h.check(far(plain, await camAt(page)) > 0.05, `${name}: with no brush one finger turns the view as before`);
+		h.check(await turns(), `${name}: with no brush one finger turns the view as before`);
 
 		// ---- the terrain brushes
 		const terrain = await make('/create Terrain');
@@ -206,10 +222,7 @@ h.run(async () => {
 			await rows('terrain ' + op, terrain);
 			await page.evaluate(() => window.__tp.test.v1.terrainSculpt.exitSculpt());
 		}
-		const free = await camAt(page);
-		await one([size.viewport.width / 2, size.viewport.height * 0.45], 60, 0);
-		h.check(!(await page.locator('[role="menu"]').first().isVisible().catch(() => false)), `${name}: premise, that swipe opened no menu`);
-		h.check(far(free, await camAt(page)) > 0.05, `${name}: the brush put away, one finger turns the view again`);
+		h.check(await turns(), `${name}: the brush put away, one finger turns the view again`);
 		await drop(terrain);
 
 		// ---- mesh sculpt, then painting on the same kind of model

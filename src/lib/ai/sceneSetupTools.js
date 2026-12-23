@@ -112,8 +112,8 @@ async function setSkyTool(input, opts) {
 		commitEnvironment(after);
 		h.recordEnvironment(before);
 		return { updated: [{ environment: true, ok: true }], ...describeEnvironment(), ...(now.saveAs ? { savedLook: now.saveAs } : {}), ...(ref.fetched ? { fetched: ref.fetched } : {}), ...(now.warnings.length ? { warnings: now.warnings } : {}) };
-		// an answer that stands for the sky was given before it could carry a wind or a storm (it flashes on every screen): those ask each time
-	}, args?.storm !== undefined ? { askAs: 'set_storm' } : args?.wind !== undefined ? { askAs: 'set_wind' } : undefined);
+		// an answer that stands for the sky was given before it could carry a wind, a rain or a storm (it flashes on every screen): those ask each time
+	}, args?.storm !== undefined ? { askAs: 'set_storm' } : args?.wind !== undefined ? { askAs: 'set_wind' } : args?.rain !== undefined ? { askAs: 'set_rain' } : undefined);
 }
 
 /** the rain fields a call may set @param {any} r */

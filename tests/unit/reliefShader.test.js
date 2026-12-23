@@ -2,7 +2,8 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { installReliefShader, reliefDefines } from '../../src/lib/relief/reliefShader.js';
-import { RELIEF_LEVELS } from '../../src/lib/relief/reliefGate.js';
+import { RELIEF_LEVELS, RELIEF_DEEPEST } from '../../src/lib/relief/reliefGate.js';
+import { readFileSync } from 'node:fs';
 
 const stock = { ...THREE.ShaderChunk };
 const C = { ...stock };
@@ -62,6 +63,15 @@ describe('deep relief shader blocks', () => {
 		expect(seen(C.aomap_fragment, names)).toContain('tpRelOpen()');
 	});
 
+	it('the shader text caps the walk at the depth the app lets anyone set (a read of the source, nothing is drawn)', () => {
+		const src = readFileSync('src/lib/relief/reliefShader.js', 'utf8');
+		expect(RELIEF_DEEPEST).toBe(0.5);
+		expect(src).toContain('#define TP_RELIEF_DEEPEST ${RELIEF_DEEPEST.toFixed(3)}');
+		expect(src).toContain('float deep = min( bumpScale, TP_RELIEF_DEEPEST );');
+		// after that line the walk reads the capped depth only
+		expect(src.split('float deep = min(')[1].split('TP_RELIEF_LITE')[0]).not.toMatch(/bumpScale(?!, TP_RELIEF_DEEPEST)/);
+		expect(readFileSync('src/lib/cinematic/reliefCover.js', 'utf8')).toContain('uniform(Math.min(m.bumpScale, RELIEF_DEEPEST)).onObjectUpdate(() => Math.min(m.bumpScale, RELIEF_DEEPEST))');
+	});
 	it('names the levels by numbers a preprocessor can compare', () => {
 		for (const low of [false, true]) {
 			const d = reliefDefines({ shadow: true, cut: true }, low);

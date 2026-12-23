@@ -46,7 +46,7 @@ const namedApp = (who) => !/^(an )?ai app$/i.test(String(who).trim());
 /**
  * @typedef {{id: string, tool: string, summary: string, status: 'pending'|'allowed'|'denied'|'busy'|'expired'|'dismissed'|'applied', entry?: string,
  *   reason?: string, targets: Set<string>, apply: (call?: any) => Promise<any> | any, result?: any, at: number, waiters: (() => void)[],
- *   app?: string, key?: string, grant?: string, remote?: boolean, owner: string, about?: string, note?: string}} Ask `about` (110): the one
+ *   app?: string, key?: string, grant?: string, remote?: boolean, owner: string, about?: string, note?: string, spent?: boolean}} Ask `about` (110): the one
  *   thing an owner question is about (peer + reference), so its confirmId answers nothing else; `note`: its own pending words. `owner`: the identity of the call that asked (a
  *   connector call's own connection, else this tab's assistant / agent page): only a call of the same owner reads it
  */
@@ -527,7 +527,8 @@ function inviterChatQuestion(from, id) {
 	if (get(sessionHost) !== null) return no('ask the host: the person who invited you answers this');
 	// fable-read-193: a No is kept here, in the host's tab (the agent's page forgets it on reload)
 	if (refusedKeys(from).some((k) => chatRefused.has(k))) return no('the person who invited you said No: Chat stays off for you in this session');
-	if ((showing.get(from) ?? 0) >= 1) return no('a question from you is already waiting for an answer');
+	// not shown is not a No (the count is shared with this agent's other cards): `busy`, so its page asks again later
+	if ((showing.get(from) ?? 0) >= 1) return void sendTo(from, { type: 'agentconfirmans', id, allow: false, busy: true, error: 'a question from you is already waiting for an answer' });
 	showing.set(from, (showing.get(from) ?? 0) + 1);
 	const cardId = 'agent-chat-ask:' + from;
 	let answered = false;
@@ -554,6 +555,17 @@ function inviterChatQuestion(from, id) {
 	]), undefined, { holds: name });
 }
 
+/** a relayed question that ended without an Allow answers a repeat of the same call: for an hour, the newest 256 */
+const RELAY_KEEP_MS = 60 * 60_000;
+const RELAY_KEEP = 256;
+/** @param {number} now */
+function sweepRelayAsks(now) {
+	const over = [...asks.values()].filter((a) => a.owner === 'relay' && statusOf(a) !== 'pending' && a.status !== 'allowed');
+	over.forEach((a, i) => {
+		if (now - a.at > RELAY_KEEP_MS || i < over.length - RELAY_KEEP) asks.delete(a.id);
+	});
+}
+
 /**
  * team-demo-fixes (Team demo 3 step 9) — THIS agent page was asked by another agent (or a person's AI app) to do
  * something destructive: ask the agent's owner — the person who let it in, the session's host — on their screen,
@@ -566,12 +578,18 @@ function inviterChatQuestion(from, id) {
  *   this page hosts: there is nobody to ask) · else the question's status
  */
 export async function askRelayOwner(r) {
+	sweepRelayAsks(Date.now());
 	const host = get(sessionHost);
 	// fable-read-870: no host to ask (this agent page hosts the session): nobody can answer, so it is a No, never a silent yes
 	if (!host) return { status: 'nobody', ownerName: 'my owner' };
 	const ownerName = nameOf(host);
 	const key = 'relay\n' + r.requestId + '\n' + (r.call ?? r.tool + '\n' + r.summary);
 	let ask = [...asks.values()].find((a) => a.key === key);
+	// an Allow once nobody collected in time answers nothing later (a request id can come again)
+	if (ask && ask.status === 'allowed' && Date.now() - ask.at > CONFIRM_TTL_MS) {
+		asks.delete(ask.id);
+		ask = undefined;
+	}
 	if (!ask) {
 		/** @type {Ask} */
 		const fresh = { id: questionId('x'), owner: 'relay', tool: r.tool, summary: cleanSummary(r.summary), status: 'pending', targets: new Set([host]), apply: () => null, at: Date.now(), waiters: [], key, remote: true };
@@ -580,6 +598,13 @@ export async function askRelayOwner(r) {
 		ask = fresh;
 	}
 	await waitFor(ask, Math.min(CONFIRM_MAX_WAIT_S, r.waitS ?? CONFIRM_MAX_WAIT_S));
+	// an allowed question is over: the same call made again is asked again, and one Allow once is one call (a
+	// second waiter on the same question asks anew)
+	if (statusOf(ask) === 'allowed') {
+		asks.delete(ask.id);
+		if (ask.spent) return askRelayOwner(r);
+		ask.spent = true;
+	}
 	// #870 x #866: who answered (only a target answers: the host asked), so the press it stands for can be checked
 	return { status: statusOf(ask), ownerName, confirmId: ask.id, by: [...ask.targets][0] };
 }

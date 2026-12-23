@@ -1,5 +1,0 @@
-- **Long hair.** Pick Short, Bob, Long, Curly or Spiky under Material in the Inspector and any object grows real strands: they hang, swing when it moves, blow in the scene wind, lie on the head and draw into dark, heavy locks when wet. Length, thickness, curl, hold, volume, colour and how it is combed are sliders.
-- **Hair look** for hair that is already modelled (Natural, Silky, Coarse, Fine, Doll): a white and a coloured highlight, strands, and light coming through at the edges, on Standard and Physical materials. Connected AI apps can set all of it.
-- Soaked hair and tail bones hang heavier and move less in the wind.
-- Long hair costs a known amount: a screen grows it on its biggest few objects (six on a computer, two on a phone, none on a headset yet); the rest keep the hair look. It shows in the Cinematic view and in scene pictures.
-- New example **Hair salon**: five turning heads, a dryer and a shower.

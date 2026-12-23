@@ -6,6 +6,78 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 2.7.0: Breaking, long hair and fur
+
+### Breaking
+
+- **Things can break.** Turn on Breakable for any solid object or group (Inspector, Breakable), or add a ready-made glass pane, brick wall, stone pillar, wooden gate, crate or vase from Add, Breakable. Hit hard enough while the game runs, it comes apart: glass cracks out from the hit, brick loses bricks, wood splinters along its grain, stone breaks in chunks. What nothing holds up any more falls and breaks up where it lands, and can break what it lands on.
+- The hole is a real hole: people, balls and cloth go through it, and what broke the wall flies on with part of its speed. Everyone in the session sees the same pieces come out, someone who joins later too. When the run stops the thing is whole again.
+- **Strength**, **Pieces**, **Held by**, the look of the inside, dust, sound and how long the pieces stay are yours to set.
+- **Nodes**: **On Break** (at the first hit, at every hit, or when nothing stands any more) and **Break** (all of it, only a place, or whole again).
+- The connected AI can set all of it: `breakable.on`, `breakable.like`, `breakable.strength` and the rest.
+- The ready-made crate and gate are made of boards, and every board splits along its own length. Rubble that has come to rest stays until its time is over, also when more comes down.
+- Breaks look broken: stone and clay break along ragged lines with chipped edges, wood tears into fibres along each board, cracks show as bright lines in the glass that still stands. Dust rolls out low and settles around the rubble.
+- The example **Castle Siege** and the ready-made pillar, gate and crate have stone, block and plank surfaces.
+
+### Hair, fur and thick grass
+
+- **Long hair.** Pick Short, Bob, Long, Curly or Spiky under Material in the Inspector and any object grows real strands: they hang, swing when it moves, blow in the scene wind, lie on the head and draw into dark, heavy locks when wet. Length, thickness, curl, hold, volume, colour and how it is combed are sliders.
+- **Hair look** for hair that is already modelled (Natural, Silky, Coarse, Fine, Doll): a white and a coloured highlight, strands, and light coming through at the edges, on Standard and Physical materials. Connected AI apps can set all of it.
+- Soaked hair and tail bones hang heavier and move less in the wind.
+- Long hair costs a known amount: a screen grows it on its biggest few objects (six on a computer, two on a phone, none on a headset yet); the rest keep the hair look. It shows in the Cinematic view and in scene pictures.
+- New example **Hair salon**: five turning heads, a dryer and a shower.
+- **Fur.** Pick Short coat, Thick fur, Long and shaggy, Plush toy or Rug under Material in the Inspector and any object, imported model or group grows a coat: a dense undercoat with real hairs over it that bend. It follows a walking animal, blows in the scene wind and hangs dark and heavy when wet. An animal made of many parts is one coat; its eyes and claws stay bare.
+- **Thick grass.** Lawn and Tall grass cover a ground of any size with blades that stand round wherever you are, on hills too, and move in the same wind.
+- Length, thickness, how flat it lies, tufts, how messy it is, shine, colour and a second colour for the tips are sliders. A model can bring its own fur lengths and directions in a `_FUR` vertex attribute.
+- Copies of a furry object grow their own coat, and a coat is never part of a save. Each device draws what it can: the full coat on a computer, a simpler one on phones, a painted coat in a headset, and one step less when frames are slow. Reduced motion keeps the coat still. It shows in the Cinematic view and in scene pictures. A hanging cloth or a rope gets the painted coat only. While fur or grass is in view, the soft corner shading (ambient occlusion) is weaker everywhere, because it drew dark dots between thin hairs.
+- Add menu, Effects: **Fur ball** and **Tall grass**, ready to try.
+- Connected AI apps can set all of it with the fields they already use for objects. In a program that builds a model (build_with_code), `.fur()` marks where hair grows, how long, and which way it lies.
+- New example **Highland meadow**: shaggy cattle in tall grass, a wind lever, a rain button and a sun button.
+
+### Games and exports
+
+- **A game can bring its own pause screen.** A HUD button has a new `opens` field (menu, settings, accessibility or help). Put a button that opens the menu on a screen shown while the game is paused, and the Menu button and Esc pause into that screen instead of the app's menu. With someone else in Play the app's menu opens, as before.
+- An exported game or play link no longer shows the camera's box and the grid behind its start card, has no Back to editor row, and hides the exit cross where the game menu is offered.
+- A game that opens on its own start screen starts at once on a phone, without the start card in front of it. An export with its VR button off never waits for a headset press.
+- The full screen button of an exported game now leaves full screen when the page around it (itch.io on a phone) turned it on. The browser shows a short message at that moment.
+- Fixed: after leaving Play and pressing Play again, the game's camera was not used. After a pause, moves and swings started by an event came late by the length of the pause. The focus ring no longer shows on a phone before a key or pad is used.
+- Fixed: a scene whose only objects are animated models said it was empty and could not be exported.
+- An exported game without a VR button no longer shows the exit cross on touch screens: it covered a game's own pause button and led only to a Play button.
+
+### Saving and baking
+
+- **A saved scene always opens again**: a scene with many copies of detailed meshes (a forest of the same tree) could be saved and was then refused with "expands to more than 50 MB of meshes". Such a scene is now written so that it opens.
+- **A scene that is too big says so**: a scene file that was refused on opening showed nothing at all, and a save that failed on size gave no reason. Both now say what happened and that your scene did not change. A scene file over 25 MB tells you that it cannot be sent to peers or published.
+- **Bake light works on big surfaces**: baking a scene with a large, finely divided ground stopped with "Maximum call stack size exceeded".
+
+### Modules
+
+- **Build effects** can be installed from Browse in the Modules window: objects and whole groups build themselves from cubes, from their own parts or as a hologram, or come apart.
+- **For module makers**: `api.sandbox.batch` runs a small function from the scene over many items (up to 10000) in the app's sandbox and gives all their positions, turns, sizes and colours back at once. The function gets numbers and returns numbers, every person in the session sees the same, and a function that is wrong or too slow turns itself off with a reason. See `MODULES.md`.
+
+### Sessions, looks and the connected AI
+
+- **Sky changes from others**: a change of sky, fog, exposure or lights made by someone else in the session shows at most twice a second (once in two seconds with reduced flashing), and the newest one is always the one you end on. While someone else drags a sky slider you see it move in steps.
+- **Post effects changes from others**: a change of the scene's post effects made by someone else keeps to the same limit as the sky, shared with it.
+- **Physics hand-over**: a running simulation moves to another device only when the device that runs it says so.
+- **Undo preview**: when a connected AI previews its own undo or redo and that would bring back a storm, rain or wind, the preview says the real call would refuse.
+- **Look changes in Play and on loading**: the same limit now holds where the look is drawn. A Set Look Preset or Set Look node that fires over and over, a scene loaded again and again, and the look of a person you watch change the sky and the post effects at most twice a second (once in two seconds with reduced flashing); the newest one is what you end on. A change you make by hand shows at once, as before.
+- **Rain asks each time**: when a connected AI sets rain through the sky tool, you are asked on every call, as for wind and storms. The question says how hard it would rain.
+- **Undo that brings a storm back asks first**: when a connected AI presses your Undo or Redo and that would start a storm with lightning, you are asked each time and the question says so.
+- **Stop holds during a question**: a destructive call that one agent asked of another no longer runs when its request was stopped or replaced while the owner was still answering.
+- **Agent Chat question**: an invited agent whose Chat question could not be shown, because another of its questions was open, asks again later.
+- **Cloth tearing**: tears are taken from the device that decides them, and someone playing in another scene no longer starts tearing here.
+- **Relief depth**: a surface is drawn no deeper than the Inspector allows, also when a file or another person set a larger depth.
+- **Private scenes**: a private restore that is stopped and then declined asks the people in the session for the scene again.
+- **Scripts and build programs**: an oversized answer from code made elsewhere is refused, a very long error name is cut, and a texture wrap that cannot be scaled is ignored.
+- **Allow once is one call**: when you allow a destructive call that one agent asked of another, a repeat of the same call asks you again.
+- **Session clock**: an absurd time or an answer nobody asked for no longer moves the shared clock.
+
+### For contributors
+
+- For contributors: guidance pages for scene panels, My nodes, agent tasks and the Play check.
+- Dependencies: SvelteKit 3.5.3, Svelte 5.61, Vite 8.4.4, threlte extras 9.24, three-bvh-csg 0.0.19, N8AO 2.1.2, mediabunny 1.66.8, Lucide 1.94, Playwright 1.66.1 and other tooling.
+
 ## 2.6.1: Community library on play pages
 
 - **Community library**: play pages now check the list of kits removed from the library too.

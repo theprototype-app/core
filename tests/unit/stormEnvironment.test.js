@@ -31,7 +31,7 @@ describe('environment.storm', () => {
 	});
 	it('a received or loaded storm is cleaned', () => {
 		const dirty = { intensity: 5, rate: 9999, evil: 'x' };
-		applyRemoteEnvironment({ preset: 'night', storm: dirty, changedAt: Date.now() * 2 });
+		applyRemoteEnvironment({ preset: 'night', storm: dirty, changedAt: Date.now() + 60_000 });
 		expect(get(environment).storm).toMatchObject({ intensity: 1, rate: 20 });
 		expect(get(environment).storm.evil).toBeUndefined();
 		environmentRestore({ preset: 'night', storm: dirty });

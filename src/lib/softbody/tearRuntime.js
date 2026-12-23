@@ -10,6 +10,7 @@ import { isLocked } from '../../stores/sceneStore';
 import { peers, peerPlayModes } from '../../stores/appStore';
 import { simulating, remoteSimulating } from '../physics';
 import { kitAuthorityId } from '../kit/runtime.js';
+import { sameRoomOrUnknown } from '../peerScenes';
 import { ripsOf, bladeRip, seamsOf, tearOf, MAX_RIPS, SEAMS } from './tearCore.js';
 import { prepareTear, received, keepCut, webOf, admit, givesAt, carryOn, gonePieces, TEAR_BUDGET } from './tearWorld.js';
 import { tornPlan, writeTorn } from './tearDraw.js';
@@ -34,7 +35,8 @@ let idleSince = 0;
 
 /** @returns {boolean} the scene runs here or at somebody's we are with */
 export function running() {
-	return get(simulating) || !!get(remoteSimulating) || get(isLocked) === true || Object.values(/** @type {any} */ (get(peerPlayModes)) ?? {}).includes('playing');
+	// somebody playing counts where they play: in this scene
+	return get(simulating) || !!get(remoteSimulating) || get(isLocked) === true || Object.entries(/** @type {any} */ (get(peerPlayModes)) ?? {}).some(([id, mode]) => mode === 'playing' && sameRoomOrUnknown(id));
 }
 /** does THIS peer say where cloth tears? */
 export function decides() {
@@ -67,10 +69,57 @@ function makeRoom(uuid) {
 /** when a cloth's list was last replaced @type {Map<string, number>} */
 const replaced = new Map();
 
-/** a received `clothtear` (every field again checked here) @param {any} data */
-export function applyClothTear(data) {
+/** a list from a peer that did not decide when it came: kept for a moment, in case it is the one that does (who
+ * decides is worked out by each peer from links and notices that arrive at different times)
+ * @type {Map<string, {data: {uuid: string, n: number, rips: import('./tearCore.js').Rip[]}, from: string, t: number}[]>} */
+const waiting = new Map();
+const WAIT_MS = 2000;
+const WAIT_PER_SENDER = 4;
+const WAIT_SENDERS = 6;
+/** @param {any} data @param {string} from */
+function keep(data, from) {
+	const rips = ripsOf(data.rips, Math.max(0, MAX_RIPS - data.n));
+	if (!rips.length) return;
+	const list = waiting.get(data.uuid) ?? [];
+	// each sender has its own few places, so nobody takes the deciding peer's
+	const mine = list.filter((w) => w.from === from).length;
+	if (mine >= WAIT_PER_SENDER || (!mine && new Set(list.map((w) => w.from)).size >= WAIT_SENDERS)) return;
+	if (!list.length && waiting.size >= MAX_TORN) {
+		for (const id of waiting.keys()) if (!clothAt(id)) waiting.delete(id);
+		if (waiting.size >= MAX_TORN) return;
+	}
+	list.push({ data: { uuid: data.uuid, n: data.n, rips }, from, t: performance.now() });
+	waiting.set(data.uuid, list);
+}
+/** once a frame: what waited for its sender to be the deciding peer */
+function retry() {
+	if (!waiting.size) return;
+	const who = kitAuthorityId();
+	const now = performance.now();
+	for (const [uuid, list] of waiting) {
+		const rest = [];
+		for (const w of list) {
+			if (now - w.t >= WAIT_MS) continue;
+			if (w.from === who) applyClothTear(w.data, w.from, true);
+			else rest.push(w);
+		}
+		if (rest.length) waiting.set(uuid, rest);
+		else waiting.delete(uuid);
+	}
+}
+
+/** a received `clothtear` (every field again checked here) @param {any} data @param {string} [from] who sent it (none: made
+ *   here) @param {boolean} [again] it waited and is tried once more */
+export function applyClothTear(data, from, again = false) {
 	if (typeof data?.uuid !== 'string' || data.uuid.length > 64 || !Number.isInteger(data.n) || data.n < 0) return false;
 	const had = live.get(data.uuid) ?? [];
+	// one peer decides where cloth tears: only its lists are taken, a first one too (everybody greets a joiner with the
+	// whole list; the deciding peer's is the one that counts)
+	const who = from ? kitAuthorityId() : null;
+	if (from && from !== who) {
+		if (!again) keep(data, from);
+		return false;
+	}
 	if (data.n > had.length) return false;
 	if (!makeRoom(data.uuid)) return false;
 	const more = ripsOf(data.rips, MAX_RIPS - data.n);
@@ -100,6 +149,7 @@ export function forgetTears(uuid) {
 /** whole again */
 export function clearTears() {
 	asked = [];
+	waiting.clear();
 	const all = [...live.keys()];
 	live.clear();
 	tornOf.clear();
@@ -110,6 +160,7 @@ export function tickTears(now) {
 	const on = running();
 	frame++;
 	asked = asked.filter((a) => now - a.t < ASK_MS);
+	retry();
 	if (on) {
 		idleSince = 0;
 		// what came in just before the run did

@@ -86,8 +86,8 @@ export function cutMouth(parts, m) {
 	const limit = Number.isFinite(front) ? { at: m.corner.map((v, j) => v + along[j] * front), dir: along.map((v) => -v), soft: m.size * 1e-6 } : null;
 	if (best.length < 5) return { parts: out, lining: null, cut, down, limit };
 	const lips = best.map((q) => chain.get(q)), rows = 7, L = lips.length, pos = [], ix = [];
-	const half = Math.max(...lips.map((q) => Math.abs(dot(q.p, m.side) - mid)));
-	const tip = Math.max(...lips.map((q) => q.x)), shade = /** @type {number[]} */ ([]), belongs = /** @type {number[]} */ ([]);
+	const half = lips.reduce((x, q) => Math.max(x, Math.abs(dot(q.p, m.side) - mid)), 0);
+	const tip = lips.reduce((x, q) => Math.max(x, q.x), -Infinity), shade = /** @type {number[]} */ ([]), belongs = /** @type {number[]} */ ([]);
 	for (const s of [-1, 1]) {
 		const b0 = pos.length / 3;
 		for (const q of lips) for (let r = 0; r < rows; r++) {

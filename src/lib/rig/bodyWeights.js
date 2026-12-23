@@ -302,10 +302,10 @@ export function bodyWeights(parts, bones, opts = {}) {
 		const e = Math.hypot(Q[v * 3] - Q[u * 3], Q[v * 3 + 1] - Q[u * 3 + 1], Q[v * 3 + 2] - Q[u * 3 + 2]) || EPS;
 		for (const j of jaws) { const h = bones[j].head, d = Math.abs(cur[v * B + j] - cur[u * B + j]) * Math.hypot(Q[v * 3] - h[0], Q[v * 3 + 1] - h[1], Q[v * 3 + 2] - h[2]) * 0.5 / e; if (1 + d > pull[v]) pull[v] = 1 + d; }
 	}
-	for (const g of loose) if (span(g) < diag * STRAY[0]) {
+	if (jaws.length) for (const g of loose) if (span(g) < diag * STRAY[0]) {
 		let d = Infinity, u = -1;
 		for (const v of g.v) { const h = nearest(Q[v * 3], Q[v * 3 + 1], Q[v * 3 + 2], d); if (h.v >= 0 && h.d < d) { d = h.d; u = h.v; } }
-		if (u >= 0 && Math.max(pull[u], ...[...near[u]].map((v) => pull[v])) > STRAY[1]) for (const v of g.v) stray[v] = 1;
+		if (u >= 0 && [...near[u]].reduce((m, v) => Math.max(m, pull[v]), pull[u]) > STRAY[1]) for (const v of g.v) stray[v] = 1;
 	}
 	// four a point
 	const J4 = new Uint16Array(n * 4), W4 = new Float32Array(n * 4);

@@ -68,6 +68,18 @@ describe('bones step: hard parts are stiff on any body', () => {
 		expect(Math.min(...s)).toBeLessThan(0.3);
 		expect(Math.max(...s)).toBeGreaterThan(0.7);
 	});
+	it('a point with very many neighbours under a tiny loose piece is weighed, with a jaw and without', () => {
+		const N = 150000, P = [0, 0, 0], I = [], o = N + 1, e = 0.004;
+		for (let i = 0; i < N; i++) { const a = (i / N) * 2 * Math.PI, r = 1 + (i % 7) * 0.02; P.push(r * Math.cos(a), 0, r * Math.sin(a)); I.push(0, 1 + i, 1 + ((i + 1) % N)); }
+		P.push(0, e, 0, e, 2 * e, 0, 0, 2 * e, e, -e, 2 * e, -e);
+		I.push(o, o + 1, o + 2, o, o + 2, o + 3, o, o + 3, o + 1, o + 1, o + 3, o + 2);
+		const bones = listed([{ name: 'a', head: [-1, 0, 0], tail: [0, 0, 0] }, { name: 'b', parent: 'a', head: [0, 0, 0], tail: [1, 0, 0] }]);
+		const jaw = bones.map((b, i) => (i ? { ...b, limits: [{ at: [0, 0, 0], dir: [1, 0, 0], soft: 0.1, lip: true }] } : b));
+		for (const list of [bones, jaw]) {
+			const out = bodyJob({ parts: [part({ positions: new Float32Array(P), index: new Uint32Array(I) })], bones: list });
+			expect(out.parts[0].skinWeight.every(Number.isFinite)).toBe(true);
+		}
+	}, 30000);
 });
 
 describe('bones step: the mouth cut', () => {

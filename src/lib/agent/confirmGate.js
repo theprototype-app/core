@@ -8,7 +8,7 @@
 //
 // Two small messages, lazily loaded by peerHandler (the hostRelay shape):
 //   agentconfirmreq  asker -> host/admins  {id, tool, summary}
-//   agentconfirmans  host/admin -> asker   {id, allow, error?}   the first answer from someone asked wins
+//   agentconfirmans  host/admin -> asker   {id, allow, error?, busy?}   the first answer from someone asked wins
 
 import { get } from 'svelte/store';
 import { peers, userdata, showToast, notificationActions, showAskToast, withdrawAskToast } from '../../stores/appStore.js';
@@ -24,7 +24,7 @@ import { connectorState } from '$lib/connector/connectorStore.js';
 /** 89: the AI app whose call asks ("Claude" until the Worker names another): the call's OWN app; the tab-wide name only
  * when a connector call came without one @param {{who?: string}} caller */
 const whoAsks = (caller) => caller.who || get(connectorState).who || 'Claude';
-import { confirmRoute, confirmTargets, askRefusal, cleanSummary, CONFIRM_TTL_MS, CONFIRM_MAX_WAIT_S, lookKindOf, askKey, cleanWho, LOOK_KIND_WORDS, ownerOf, questionId, PROGRAM_TOOL, programSummary, programText } from './confirmCore.js';
+import { confirmRoute, confirmTargets, askRefusal, ASK_FULL, cleanSummary, CONFIRM_TTL_MS, CONFIRM_MAX_WAIT_S, lookKindOf, askKey, cleanWho, LOOK_KIND_WORDS, ownerOf, questionId, PROGRAM_TOOL, programSummary, programText } from './confirmCore.js';
 import { peerHas } from '../wireProto.js';
 /** @typedef {{connector: boolean, owner: string, who?: string}} Caller who a gated call is (confirmCore callerOf: its own options) */
 import * as grants from '$lib/ai/showGrants.js';
@@ -43,7 +43,7 @@ const QUICK_ANSWER_MS = 3000;
 const namedApp = (who) => !/^(an )?ai app$/i.test(String(who).trim());
 
 /**
- * @typedef {{id: string, tool: string, summary: string, status: 'pending'|'allowed'|'denied'|'expired'|'dismissed'|'applied', entry?: string,
+ * @typedef {{id: string, tool: string, summary: string, status: 'pending'|'allowed'|'denied'|'busy'|'expired'|'dismissed'|'applied', entry?: string,
  *   reason?: string, targets: Set<string>, apply: (call?: any) => Promise<any> | any, result?: any, at: number, waiters: (() => void)[],
  *   app?: string, key?: string, grant?: string, remote?: boolean, owner: string, about?: string, note?: string}} Ask `about` (110): the one
  *   thing an owner question is about (peer + reference), so its confirmId answers nothing else; `note`: its own pending words. `owner`: the identity of the call that asked (a
@@ -290,6 +290,8 @@ export async function gateScenewide(tool, args, change, caller, only) {
 		const status = statusOf(ask);
 		if (status === 'pending') return pendingResult(ask);
 		if (status === 'denied') return { error: (ask.id.startsWith('d') ? 'the person said no' : ask.id.startsWith('r') ? 'the person who holds it did not allow it' : 'the host said no') + (ask.reason ? ': ' + ask.reason : '') + (ask.id.startsWith('r') ? ': no picture was sent' : ': nothing changed'), status: 'denied', denied: true };
+		// not a No: the asked tab never showed it, because earlier questions are still open there
+		if (status === 'busy') return { error: 'this question was not shown, because earlier questions are still open: nobody said no and nothing changed. First get their answers: call the tool of each one in openQuestions with its confirmId and {"wait": 30}, or tell the person they are waiting. You cannot take a question back: it ends when they answer it, or 10 minutes after it was asked. Then call again without confirmId', status: 'busy', busy: true, openQuestions: openQuestions(owner) };
 		if (status === 'expired') return { error: 'nobody answered in time: nothing changed; call again without confirmId to ask again', status: 'expired', expired: true };
 		if (status === 'dismissed') return { error: 'the person dismissed the question without answering: nothing changed; call again without confirmId to ask again', status: 'dismissed', dismissed: true };
 		if (status === 'applied') return withStatus(ask.result, { alreadyApplied: true });
@@ -589,8 +591,13 @@ export function handleConfirmRelay(from, data) {
 		if (data.type === 'agentconfirmans') {
 			const ask = asks.get(String(data.id));
 			if (!ask || !ask.targets.has(from)) return; // only someone we asked answers
+			// a tab that could not show it has no say: the others asked still answer
+			if (data.allow !== true && data.busy === true && ask.targets.size > 1) {
+				ask.targets.delete(from);
+				return;
+			}
 			if (data.allow === true && (data.grant === 'session' || data.grant === 'task' || data.grant === 'hour') && ask.status === 'pending') ask.grant = 'host-' + data.grant;
-			settle(ask, data.allow === true ? 'allowed' : 'denied', typeof data.error === 'string' ? data.error.slice(0, 200) : undefined);
+			settle(ask, data.allow === true ? 'allowed' : data.busy === true ? 'busy' : 'denied', typeof data.error === 'string' ? data.error.slice(0, 200) : undefined);
 			return;
 		}
 		if (data.type !== 'agentconfirmreq') return;
@@ -610,7 +617,7 @@ export function handleConfirmRelay(from, data) {
 		if (data.ref !== undefined && data.ref !== null) {
 			const no = askRefusal({ role: null, pending: showing.get(from) ?? 0, summary: data.summary });
 			if (no) {
-				sendTo(from, { type: 'agentconfirmans', id, allow: false, error: no });
+				sendTo(from, { type: 'agentconfirmans', id, allow: false, error: no, ...(no === ASK_FULL ? { busy: true } : {}) });
 				return;
 			}
 			let done = false;
@@ -641,7 +648,7 @@ export function handleConfirmRelay(from, data) {
 		if (data.relay && typeof data.relay === 'object') {
 			const no = !isAgentPeer(from) ? 'only an agent asks this' : askRefusal({ role: null, pending: showing.get(from) ?? 0, summary: data.summary });
 			if (no) {
-				sendTo(from, { type: 'agentconfirmans', id, allow: false, error: no });
+				sendTo(from, { type: 'agentconfirmans', id, allow: false, error: no, ...(no === ASK_FULL ? { busy: true } : {}) });
 				return;
 			}
 			showing.set(from, (showing.get(from) ?? 0) + 1);
@@ -662,7 +669,7 @@ export function handleConfirmRelay(from, data) {
 		}
 		const refusal = askRefusal({ role, pending: showing.get(from) ?? 0, summary: data.summary });
 		if (refusal) {
-			sendTo(from, { type: 'agentconfirmans', id, allow: false, error: refusal });
+			sendTo(from, { type: 'agentconfirmans', id, allow: false, error: refusal, ...(refusal === ASK_FULL ? { busy: true } : {}) });
 			return;
 		}
 		// 107b G1: the kind is the TOOL's (a peer's `kind` field is never trusted on its own)
@@ -694,7 +701,7 @@ export function handleConfirmRelay(from, data) {
 			// the asking page keeps these two rules itself; a changed one does not
 			const left = programPause('peer:' + from);
 			if (left > 0 || programPeers.has(from)) {
-				sendTo(from, { type: 'agentconfirmans', id, allow: false, error: left > 0 ? 'the host said no to the last program: wait ' + left + ' s' : 'a question about another program is still open' });
+				sendTo(from, { type: 'agentconfirmans', id, allow: false, error: left > 0 ? 'the host said no to the last program: wait ' + left + ' s' : 'a question about another program is still open', ...(left > 0 ? {} : { busy: true }) });
 				return;
 			}
 			programPeers.add(from);

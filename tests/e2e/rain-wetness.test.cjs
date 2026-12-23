@@ -110,6 +110,52 @@ h.run(async () => {
 	h.check(underOpen < underDry * 0.92, `2. with the roof rule off it gets wet too (${underOpen.toFixed(1)})`);
 	await setRain(A.page, { shelter: true, puddles: 1 }, 0);
 
+	// ---- what a puddle shows: a glowing box is seen in the water in front of it, for the camera on screen only
+	const glow = (lit, px = 512, aside = 0) =>
+		A.page.evaluate(([lit, px, aside]) => {
+			const s = window.__tp.test.v1;
+			const read = (st) => {
+				let v;
+				st.subscribe((x) => (v = x))();
+				return v;
+			};
+			const r = read(s.globalRenderer);
+			const scene = read(s.globalScene);
+			const THREE = s.THREE;
+			// the box itself is above the picture: only its reflection can light it
+			const lamp = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 0.2), new THREE.MeshStandardMaterial({ color: 0, emissive: '#ff2020', emissiveIntensity: 6 }));
+			lamp.position.set(-4, 1.5, -3);
+			lamp.updateMatrixWorld(true);
+			if (lit) scene.add(lamp);
+			const cam = new THREE.PerspectiveCamera(16, 1, 0.1, 100);
+			cam.position.set(-4 + aside, 1.5, 5);
+			cam.lookAt(-4 + aside, 0, 1);
+			cam.updateMatrixWorld(true);
+			const t = new THREE.WebGLRenderTarget(px, px);
+			const old = r.getRenderTarget();
+			r.setRenderTarget(t);
+			r.render(scene, cam);
+			r.render(scene, cam);
+			const out = new Uint8Array(px * px * 4);
+			r.readRenderTargetPixels(t, 0, 0, px, px, out);
+			r.setRenderTarget(old);
+			t.dispose();
+			scene.remove(lamp);
+			let red = 0;
+			for (let i = 0; i < out.length; i += 4) red += out[i] - out[i + 2];
+			return red / (px * px);
+		}, [lit, px, aside]);
+	await h.eventually(() => wet(A.page), (w) => w.pool === 1 && !!w.mirror?.ground, '2. the ground for the mirror is known', 8000);
+	const plain = await glow(false);
+	await A.page.waitForTimeout(300); // one mirror per camera and frame: the next picture belongs to a new frame
+	const shown = await glow(true);
+	await A.page.waitForTimeout(300);
+	const small = await glow(true, 256, 0.3);
+	const m = (await wet(A.page)).mirror;
+	h.check(Math.abs(m.ground.y) < 0.01, `2. the mirror lies on the floor (${JSON.stringify(m)})`);
+	h.check(shown > plain + 8, `2. the puddle shows the glowing box (red over blue ${shown.toFixed(1)}, ${plain.toFixed(1)} without the box)`);
+	h.check(Math.abs(small - plain) < 6, `2. a small picture from another place keeps the sky reflection (${small.toFixed(1)})`);
+
 	// ---- 3
 	await h.connect(A, B);
 	await h.eventually(() => wet(B.page), (w) => w.running === true && w.film === 1, '3. the joiner draws the rain', 30000);

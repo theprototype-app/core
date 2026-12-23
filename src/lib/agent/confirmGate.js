@@ -525,7 +525,8 @@ function inviterChatQuestion(from, id) {
 	if (get(sessionHost) !== null) return no('ask the host: the person who invited you answers this');
 	// fable-read-193: a No is kept here, in the host's tab (the agent's page forgets it on reload)
 	if (refusedKeys(from).some((k) => chatRefused.has(k))) return no('the person who invited you said No: Chat stays off for you in this session');
-	if ((showing.get(from) ?? 0) >= 1) return no('a question from you is already waiting for an answer');
+	// not shown is not a No (the count is shared with this agent's other cards): `busy`, so its page asks again later
+	if ((showing.get(from) ?? 0) >= 1) return void sendTo(from, { type: 'agentconfirmans', id, allow: false, busy: true, error: 'a question from you is already waiting for an answer' });
 	showing.set(from, (showing.get(from) ?? 0) + 1);
 	const cardId = 'agent-chat-ask:' + from;
 	let answered = false;

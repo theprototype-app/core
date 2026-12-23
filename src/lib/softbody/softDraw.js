@@ -387,12 +387,13 @@ export function hemIndex(loops, from) {
  * A folded strip along the edge, so cloth does not end like cut paper. Its two flats are lit as the sheet beside them
  * is: a round one catches the light all along and reads as piping.
  * @param {number[][]} loops @param {ArrayLike<number>} p @param {ArrayLike<number>} normals both per point of the loops
- * @param {number} r metres @param {{[i: number]: number}} pos @param {{[i: number]: number}} nrm @param {number} from first vertex
+ * @param {number | ArrayLike<number>} thick metres, or that for each point @param {{[i: number]: number}} pos @param {{[i: number]: number}} nrm @param {number} from first vertex
  */
-export function writeHem(loops, p, normals, r, pos, nrm, from) {
+export function writeHem(loops, p, normals, thick, pos, nrm, from) {
 	let o = from * 3;
 	for (const loop of loops)
 		for (let i = 0; i < loop.length; i++) {
+			const r = typeof thick === 'number' ? thick : thick[loop[i]];
 			const [c, b, a] = [loop[i] * 3, loop[(i + 1) % loop.length] * 3, loop[(i + loop.length - 1) % loop.length] * 3];
 			const [tx, ty, tz] = [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]];
 			const [nx, ny, nz] = [normals[c], normals[c + 1], normals[c + 2]];

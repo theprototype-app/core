@@ -1,0 +1,1 @@
+- **Bake light works on big surfaces**: baking a scene with a large, finely divided ground stopped with "Maximum call stack size exceeded".

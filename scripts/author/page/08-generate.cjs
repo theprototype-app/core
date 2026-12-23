@@ -58,6 +58,12 @@ module.exports = async function sectionGenerate(c) {
 		await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 	}
 
+	// the tools select what they make, and the selection is saved with the file
+	if (steps.some((/** @type {any} */ st) => st.tool)) {
+		s.objectActions.deselectObject();
+		s.selectedObjects.set([]);
+	}
+
 	// export through the REAL .tpscene path (no session slot needed)
 	// 23-D3: `layout` places what the menus generated - each entry names a device KIND,
 	// the n-th object of that kind (default the first), a position and an optional yaw -

@@ -30,19 +30,19 @@ const SHAPE = /** @type {const} */ (['kind', 'density', 'comb', 'clump']);
  * @type {Record<string, { stand: import('./coatCore.js').Stand, wide: number, fine: number, root: number, under: number }>} */
 const LOOKS = {
 	old: { stand: PLAIN, wide: 2.2, fine: 1.1, root: 0.25, under: 0.58 },
-	tufts: { stand: { ...TUFTED, down: 0 }, wide: 2.4, fine: 1.1, root: 0.25, under: 0.58 },
-	down: { stand: TUFTED, wide: 2.7, fine: 1.1, root: 0.25, under: 0.58 },
 	soft: { stand: TUFTED, wide: 2.7, fine: 1.1, root: 0.34, under: 0.7 },
-	fine: { stand: TUFTED, wide: 2.7, fine: 0.8, root: 0.34, under: 0.7 }
+	lock: { stand: { ...TUFTED, uneven: 0.35, down: 0.25, pull: 2.2, same: 0.7 }, wide: 2.7, fine: 1.1, root: 0.34, under: 0.7 },
+	lockfine: { stand: { ...TUFTED, uneven: 0.35, down: 0.25, pull: 2.2, same: 0.7 }, wide: 1.7, fine: 0.8, root: 0.4, under: 0.78 },
+	lockhalf: { stand: { ...TUFTED, uneven: 0.35, down: 0.25, pull: 1.6, same: 0.85 }, wide: 2.1, fine: 0.8, root: 0.42, under: 0.78 }
 };
-let tried = 'soft';
+let tried = 'lockfine';
 /** an object with a look of its own, so two can stand side by side in one picture @type {Map<string, string>} */
 const own = new Map();
-/** @param {any} holder */
-const lookOf = (holder) => own.get(holder.uuid) ?? tried;
+/** a coat by body part has the new hairs, every other one stands as it did @param {any} holder @param {{ rule?: string | null }} fur */
+const lookOf = (holder, fur) => own.get(holder.uuid) ?? (fur.rule ? tried : 'old');
 /** @param {string} name @param {string} [uuid] one object only */
 export function tryFur(name, uuid) {
-	const look = LOOKS[name] ? name : 'soft';
+	const look = LOOKS[name] ? name : 'lockfine';
 	if (uuid) own.set(uuid, look);
 	else tried = look;
 	arraysChanged();
@@ -151,7 +151,7 @@ const mown = (grounds) => Math.max(1, grounds / 4);
  * @param {boolean} layers has it an undercoat @param {number} grounds of grass on this screen */
 function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 	const g = mesh.geometry;
-	const made = LOOKS[lookOf(holder)];
+	const made = LOOKS[lookOf(holder, fur)];
 	const count = g.attributes.position.count;
 	if (heavy(g)) return null;
 	const grass = fur.kind === 'grass';
@@ -230,7 +230,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			painted,
 			way,
 			thin: shells > 0,
-			short: lookOf(holder) !== 'old' && !paint && !!painted,
+			short: lookOf(holder, fur) !== 'old' && !paint && !!painted,
 			stand: made.stand,
 			lean: grass ? 0 : long(fur, first) * 0.9,
 			tuft: Math.max(size * 0.004, long(fur, first) * (grass ? 0.5 : 0.38)),
@@ -606,7 +606,7 @@ export function scanFur(list, skinOf = () => null) {
 	let until = 0; // one coat a look, and more while they are small: an animal of twenty parts does not come up piece by piece
 	for (const { m: mesh, fur, share, h } of chosen) {
 		const { holder, span } = h;
-		const made = SHAPE.map((k) => fur[k]).join() + (fur.rule ? JSON.stringify(fur.areas ?? 1) : '') + lookOf(holder) + name + (fur.kind === 'grass' ? mown(grounds) : thinner(l, herds.length)) + stretched(mesh) + share.toFixed(2);
+		const made = SHAPE.map((k) => fur[k]).join() + (fur.rule ? JSON.stringify(fur.areas ?? 1) : '') + lookOf(holder, fur) + name + (fur.kind === 'grass' ? mown(grounds) : thinner(l, herds.length)) + stretched(mesh) + share.toFixed(2);
 		const triangles = fur.kind === 'grass' ? 0 : ((mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count) / 3) * l.shells;
 		const layers = triangles <= layered;
 		if (layers) layered -= triangles; // one animal more does not grow the others again

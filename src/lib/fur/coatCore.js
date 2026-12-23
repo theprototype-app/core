@@ -98,12 +98,13 @@ export const shareShort = (length) => smooth(0.02, 0.36, length) ** 0.9;
 
 /** HOW HAIRS STAND TOGETHER. loose = part of the hairs that leave their tuft | point = how much shorter a tuft's outer hairs are than its middle ones |
  * uneven = how different the tufts pull | down = part of the hairs that are underfur: shorter, finer, in no tuft.
+ * pull = how many times stronger a hair is drawn to its tuft than the coat's own setting says | same = how alike the hairs of a tuft are (colour, bend, sway): 0 each its own, 1 one lock.
  * Still ONE level of tufts: hairs are freed, nothing is split again.
- * @typedef {{ loose: number, point: number, uneven: number, down: number }} Stand */
+ * @typedef {{ loose: number, point: number, uneven: number, down: number, pull: number, same: number }} Stand */
 /** @type {Readonly<Stand>} */
-export const PLAIN = Object.freeze({ loose: 0, point: 0, uneven: 0, down: 0 });
+export const PLAIN = Object.freeze({ loose: 0, point: 0, uneven: 0, down: 0, pull: 1, same: 0 });
 /** @type {Readonly<Stand>} */
-export const TUFTED = Object.freeze({ loose: 0.16, point: 0.75, uneven: 0.5, down: 0.34 });
+export const TUFTED = Object.freeze({ loose: 0.16, point: 0.75, uneven: 0.5, down: 0.34, pull: 1, same: 0 });
 
 /** the triangles that face `up` @param {{ position: Float32Array, index: ArrayLike<number> | null }} s @param {number[]} up */
 export function facing({ position: p, index }, up) {
@@ -286,8 +287,9 @@ export function growCoat(surface, o) {
 		const isDown = a < stand.down;
 		// a tuft comes to a point because fewer hairs reach its end: the middle ones are the longest and the strongest
 		rand[i * 4 + 2] = Math.min(1, Math.max(0, rand[i * 4 + 2] * (1 - stand.point) + stand.point * (1.05 - 0.85 * out + (b - 0.5) * 0.45)));
-		let pull = 1 + (luck(own[i], 0.2360679775) - 0.5) * 2 * stand.uneven;
-		if (isDown) pull *= 0.12;
+		rand[i * 4] += (luck(own[i], 0.4142135624) - rand[i * 4]) * stand.same;
+		let pull = stand.pull * (1 + (luck(own[i], 0.2360679775) - 0.5) * 2 * stand.uneven);
+		if (isDown) pull = 0.12;
 		else if (b < stand.loose) pull *= 0.5 * luck(i, 0.6457513111);
 		for (let k = 0; k < 3; k++) tuft[i * 3 + k] *= pull;
 		if (isDown) root[i * 4 + 3] *= 0.5 + 0.28 * b;

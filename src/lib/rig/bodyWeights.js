@@ -9,7 +9,7 @@ const KNEE = 2;
 /** the most rounds of averaging: a finer mesh than this allows for bends a little sharper */
 const MOST = 700;
 /** trunk distance over limb distance, both in own thicknesses: under the first it is trunk, over the second limb */
-const LIMB = [0.7, 1.6];
+const LIMB = [0.85, 1.8];
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 /** weld points of all parts closer than `tol`, looking into the neighbour cells @param {Float32Array} P @param {number} tol */
@@ -170,7 +170,7 @@ export function bodyWeights(parts, bones, opts = {}) {
 	const edge = new Float32Array(n), nb = near.map((s) => Int32Array.from(s));
 	// a knee or a hock takes twice that: a leg is thin, and a deep bend over a short stretch folds the skin behind it inside out
 	const softAt = new Float32Array(n).fill(soft);
-	if (bones.some((b) => b.limb)) for (const v of body) softAt[v] = soft * (1 + (KNEE - 1) * smooth((trunk(v) - 1.3) / 1.2));
+	if (bones.some((b) => b.limb)) for (const v of body) softAt[v] = soft * (1 + (KNEE - 1) * smooth((trunk(v) - 1.8) / 1));
 	let need = 0;
 	for (const v of body) { let s = 0; for (const u of nb[v]) s += Math.hypot(Q[v * 3] - Q[u * 3], Q[v * 3 + 1] - Q[u * 3 + 1], Q[v * 3 + 2] - Q[u * 3 + 2]); edge[v] = s / (nb[v].length || 1); need = Math.max(need, (softAt[v] * wide[v]) ** 2 / Math.max(EPS, edge[v] ** 2)); }
 	const steps = Math.max(1, Math.min(MOST, Math.ceil(need / 0.8)));
@@ -197,18 +197,24 @@ export function bodyWeights(parts, bones, opts = {}) {
 		}
 		if (part[k]) { const f = part[k] / whole1; for (const v of body) for (let j = 0, a = v * B; j < B; j++) cur[a + j] += now[a + j] * f; }
 	}
-	// beside a leg the trunk keeps two bones, or five of about the same weight meet at the groin and four slots cannot hold them
-	const legs = bones.map((b, j) => (b.limb ? j : -1)).filter((j) => j >= 0);
-	if (legs.length) for (const v of body) {
+	// beside a leg the trunk keeps two bones, or five of about the same weight meet at the groin and four slots cannot hold them.
+	// Which two: the place on the spine (hips 0, spine 1, chest 2 ...) that the weights point to, shared by the bones on either side of it
+	const spine = live.filter((j) => bones[j].chain !== undefined).sort((x, y) => bones[x].chain - bones[y].chain), legs = live.filter((j) => bones[j].limb);
+	if (legs.length && spine.length > 2) for (const v of body) {
 		const a = v * B;
-		let leg = 0, all = 0, left = 0;
+		let leg = 0, all = 0, at = 0;
 		for (const j of legs) leg += cur[a + j];
-		const top = [0, 0, 0];
-		for (const j of core) { const w = cur[a + j]; all += w; if (w > top[0]) { top[2] = top[1]; top[1] = top[0]; top[0] = w; } else if (w > top[1]) { top[2] = top[1]; top[1] = w; } else if (w > top[2]) top[2] = w; }
-		const cut = top[2] * smooth(leg / 0.15);
-		if (cut < 1e-4) continue;
-		for (const j of core) left += Math.max(0, cur[a + j] - cut);
-		if (left > all * 0.02) for (const j of core) cur[a + j] = (Math.max(0, cur[a + j] - cut) * all) / left;
+		spine.forEach((j, i) => { all += cur[a + j]; at += cur[a + j] * i; });
+		const f = smooth(leg / 0.15);
+		if (!f || all < 1e-4) continue;
+		at /= all;
+		// and of the legs the two strongest: what the third has comes off all of them and goes to the trunk (not at a knee, where no trunk is)
+		let l0 = 0, l1 = 0, l2 = 0;
+		for (const j of legs) { const w = cur[a + j]; if (w > l0) { l2 = l1; l1 = l0; l0 = w; } else if (w > l1) { l2 = l1; l1 = w; } else if (w > l2) l2 = w; }
+		const off = l2 * smooth(all / 0.3);
+		if (off > 1e-4) for (const j of legs) { const w = Math.min(cur[a + j], off); cur[a + j] -= w; all += w; }
+		const was1 = spine.reduce((x, j) => x + cur[a + j], 0) || 1;
+		spine.forEach((j, i) => { cur[a + j] = (cur[a + j] / was1 * (1 - f) + Math.max(0, 1 - Math.abs(at - i)) * f) * all; });
 	}
 	// loose bits ride on the skin: a speck or a flat card (a scale, a hair) takes the skin's weights where it touches, a strut
 	// lying along the skin (a wing's finger) bends with it, and a solid thing held at one end (a horn, a fang, a claw, an eye)

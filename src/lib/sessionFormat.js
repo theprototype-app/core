@@ -200,7 +200,7 @@ export async function loadSessions() {
 
 /** Build a session payload from the current scene
  * @param {string} name
- * @param {{thumbnail?: boolean, refsOnly?: boolean}} [opts] 37 R25: `thumbnail: false` for an in-memory snapshot
+ * @param {{thumbnail?: boolean, refsOnly?: boolean, fullModels?: boolean}} [opts] 37 R25: `thumbnail: false` for an in-memory snapshot
  *   nobody will see (the Undo after Clear scene) — the picture is a fresh render */
 export function buildSessionPayload(name, opts = {}) {
 	const group = get(objectsGroup);
@@ -236,6 +236,7 @@ export function buildSessionPayload(name, opts = {}) {
 				.map((/** @type {any} */ child) => (isPristinePackRef(child) ? stubElementOf(child) : objectToJSON(child))),
 			...captureSceneFields('scene', group, {
 				refsOnly: opts.refsOnly,
+				fullModels: opts.fullModels,
 				annotations: annotationsSnapshot(),
 				camera: get(globalCamera),
 				controls: get(orbitControls)

@@ -55,7 +55,7 @@ Scope: the timeline, clip, rig and character tools an AI calls, and the clip and
 - **Write a pose from the character's own rest.** The retarget correction is then identity and an older peer binds it like any clip file. The frame is `restBasis` snapped with `snapAxisAligned`: x is its left, y up, z forward. Guard: `poseCore`. (`poseCore.js`, `humanoid/retarget.js`)
 - **Hold a pose with two keys one frame apart.** A clip's length comes from its last key, and a length-0 clip cannot play.
 - **Continue a pose only from a clip whose provenance tool is `pose`.** A motion clip of the same name is refused, not overwritten. (`poseCore.js`: `poseOfClip`)
-- **Check a pose fully before any write.** An unknown joint, an unmapped humanoid, or a model over `MAX_SAVED_BYTES` refuses (the pose would not survive a reload); a pack piece saves by reference and is exempt. Then `saveClip`, one `setClipRefs`, play.
+- **Check a pose fully before any write.** An unknown joint or an unmapped humanoid refuses. A model of any size can be posed: every save carries it (over `MAX_SAVED_BYTES` with smaller textures, or whole). Then `saveClip`, one `setClipRefs`, play.
 - **The `prefab` tool awaits `prefabRigsSettled()`.** The rig's `animimport` step then lands inside the call's batch. (`prefabs.js`)
 - **In `setRuntimeClips`, keep the transport's clip when it is one of the root's clip refs.** Falling to `list[0]` brings a posed character back playing its applied clip. (`animatedImports.js`)
 

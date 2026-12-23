@@ -199,8 +199,8 @@ h.run(async () => {
 	await four.ctx.close();
 
 	const realPlugin = process.env.DENY_PLAY_PLUGIN || '';
-	if (!realPlugin) console.log('\n=== 5. skipped: no DENY_PLAY_PLUGIN (a built play-side plugin file) ===');
-	else {
+	// row 5 needs a built play-side plugin file, which is not part of this repo: a run that has one names it
+	if (realPlugin) {
 		console.log('\n=== 5. play page with the built play-side plugin: it reads the list itself ===');
 		const REAL_URL = h.URL + '__deny-real-plugin.js';
 		const appOrigin = new URL(h.URL).origin;

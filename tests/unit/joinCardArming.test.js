@@ -154,6 +154,27 @@ describe('join request cards wait before they approve', () => {
 		expect(askArm.pressAllowed(older, { isTrusted: true, currentTarget: node })).toBe(false);
 		h.destroy();
 	});
+	test('a ready button that slides waits again by itself, so a later press is not lost', () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+		let top = 100;
+		const node = { disabled: false, dataset: {}, hasAttribute: () => false, getBoundingClientRect: () => ({ left: 0, top }) };
+		const entry = { armAt: now };
+		const h = askArm.armWait(node, entry);
+		now += askArm.ASK_ARM_MS + 30;
+		vi.advanceTimersByTime(askArm.ASK_ARM_MS + 30);
+		expect(node.disabled).toBe(false);
+		top = 160; // a row above went away
+		now += 200;
+		vi.advanceTimersByTime(200);
+		expect(node.disabled).toBe(true);
+		expect(askArm.pressAllowed(entry, { isTrusted: true, currentTarget: node })).toBe(false);
+		now += askArm.ASK_ARM_MS + 30;
+		vi.advanceTimersByTime(askArm.ASK_ARM_MS + 30);
+		expect(node.disabled).toBe(false);
+		expect(askArm.pressAllowed(entry, { isTrusted: true, currentTarget: node })).toBe(true);
+		h.destroy();
+		vi.useRealTimers();
+	});
 	test('opening the text inside a card does not cost a second wait; a row pushed by something else still does', () => {
 		let top = 100;
 		const node = { disabled: false, dataset: {}, hasAttribute: () => false, getBoundingClientRect: () => ({ left: 0, top }) };

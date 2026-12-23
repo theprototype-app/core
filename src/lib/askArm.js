@@ -48,6 +48,8 @@ const armedPlace = new WeakMap();
 const MOVED_PX = 6;
 /** the wait after the person's own layout change inside a card */
 const ARM_SETTLE_MS = 300;
+/** how often a ready button's place is read */
+const ARM_WATCH_MS = 150;
 const placeOf = (/** @type {any} */ node) => {
 	try {
 		const r = node?.getBoundingClientRect?.();
@@ -67,11 +69,14 @@ const placeOf = (/** @type {any} */ node) => {
 export function armWait(node, entry) {
 	/** @type {any} */
 	let t = 0;
+	/** @type {any} */
+	let watch = 0;
 	let e = entry;
 	let inView = true;
 	const isArmed = () => typeof e?.armAt === 'number';
 	const apply = () => {
 		clearTimeout(t);
+		clearInterval(watch);
 		if (!isArmed()) {
 			armedNodes.delete(node);
 			armedPlace.delete(node);
@@ -85,8 +90,15 @@ export function armWait(node, entry) {
 		if (!node.hasAttribute?.('data-arm-soft')) node.disabled = left > 0 || node.hasAttribute?.('data-arm-hold') === true;
 		if (node.dataset) node.dataset.armed = left > 0 ? 'wait' : 'ready'; // for tests: which buttons wait, and when one is ready
 		const p = left > 0 ? null : placeOf(node);
-		if (p) armedPlace.set(node, { ...p, restart, apply });
-		else armedPlace.delete(node);
+		if (p) {
+			armedPlace.set(node, { ...p, restart, apply });
+			// a ready button that slides (a row above it came or went) waits again where it now is, so the wait is
+			// over by the time the person has aimed at it; pressAllowed still checks the place at the press
+			watch = setInterval(() => {
+				const is = placeOf(node);
+				if (is && (Math.abs(is.x - p.x) > MOVED_PX || Math.abs(is.y - p.y) > MOVED_PX)) restart();
+			}, ARM_WATCH_MS);
+		} else armedPlace.delete(node);
 		if (left > 0 && left !== Infinity) t = setTimeout(apply, left + 20);
 	};
 	/** the wait starts now (first draw, back in view) */
@@ -126,6 +138,7 @@ export function armWait(node, entry) {
 		},
 		destroy() {
 			clearTimeout(t);
+			clearInterval(watch);
 			io?.disconnect();
 			if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible);
 			armedNodes.delete(node);

@@ -288,10 +288,14 @@ async function pressArmed(locator, { timeout = 15000 } = {}) {
 			}
 			try {
 				await b.click({ timeout: Math.min(force ? 2000 : 3000, Math.max(500, end - Date.now())), force });
-				return true;
 			} catch {
 				force = true;
+				continue;
 			}
+			// a press on a button that slid just before it (a row above came or went) is not taken: the button waits
+			// again where it now is. Taken = the button is gone, or still ready.
+			await sleep(60);
+			if ((await b.getAttribute('data-armed', { timeout: 500 }).catch(() => null)) !== 'wait') return true;
 		} catch {
 			await sleep(100);
 		}

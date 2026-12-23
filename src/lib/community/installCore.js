@@ -4,6 +4,7 @@
 // communityInstall.js does the fetching and the writing; everything it decides is decided here, so a unit can see it.
 
 import { summarize, isCommunityLib } from './bundleCore.js';
+import { pieceKey } from '../nodes/library/libraryState.js';
 
 export const APP = 'ThePrototype';
 /** most community kits one scene runs (plan: "at most 8 such runtimes per page") */
@@ -100,6 +101,20 @@ export function pieceHashes(manifest, digest) {
 }
 
 /**
+ * Does a deny-list name this kit (its version digest or any piece)? Both sides go through pieceKey, so a list in the
+ * server's form (hex) and the manifest's stamps (`sha256-<base64url>`) meet in one form.
+ * @param {any} manifest @param {string} digest @param {Iterable<unknown> | null | undefined} denied
+ */
+export function namedByDenyList(manifest, digest, denied) {
+	const deny = new Set();
+	for (const h of denied ?? []) {
+		const k = pieceKey(h);
+		if (k) deny.add(k);
+	}
+	return deny.size > 0 && pieceHashes(manifest, digest).some((h) => deny.has(pieceKey(h)));
+}
+
+/**
  * THE CHECK between verified files and their published record. Each argument is what the install path computed from
  * the bytes it fetched itself; `listing` and `record` are the provider's. The kit's own bundle.json is believed only
  * where it agrees with the record.
@@ -125,8 +140,7 @@ export function checkKit({ listing, record, read, digest, validation, denied = [
 	if (m.kind !== str(listing, 'kind')) return no('mismatch', 'kind');
 	if (Array.isArray(m.modules) && m.modules.length) return no('modules', 'modules');
 	if (appVersion && VERSION.test(appVersion) && /^\d+\.\d+\.\d+$/.test(m.appVersion) && compareVersions(m.appVersion, appVersion) > 0) return no('newer', 'appVersion');
-	const deny = new Set(Array.from(denied ?? [], String));
-	if (pieceHashes(m, digest).some((h) => deny.has(h))) return no('removed', 'denied');
+	if (namedByDenyList(m, digest, denied)) return no('removed', 'denied');
 	for (const n of Array.isArray(m.contents?.nodes) ? m.contents.nodes : []) if (!isCommunityLib(n.lib)) return no('mismatch', 'lib');
 	return { ok: true, manifest: m };
 }

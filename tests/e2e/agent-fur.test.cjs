@@ -135,6 +135,9 @@ add(sphere(0.05).move(0.12, 0.75, 0.5).material('#101010').name('eye'));`;
 	const tail = await set(fox, { furTail: 0.4 });
 	h.check(!tail.error, '5. one part of the body: ' + short(tail));
 	await h.eventually(lengths, (w) => w.fur?.areas?.tail === 0.4 && w.tail < longer.tail * 0.6 && Math.abs(w.spine - longer.spine) < 0.05, '5. the tail alone is shorter', 40000);
+	const maned = await set(fox, { furMane: 1 });
+	h.check(!maned.error, '5. a mane: ' + short(maned));
+	await h.eventually(lengths, (w) => w.fur?.areas?.mane === 1 && w.fur?.areas?.tail === 0.4 && w.tail > 1, '5. long hair on the tail, on top of its coat', 40000);
 	await set(fox, { furRule: 'none' });
 	await h.eventually(lengths, (w) => w.fur && !w.fur.rule && w.head === 1, '5. and off again', 40000);
 

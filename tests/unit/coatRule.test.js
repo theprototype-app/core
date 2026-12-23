@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { coatByRule, eyesOf, pieces, roleOf } from '../../src/lib/fur/coatRule.js';
-import { shareShort, growCoat, PLAIN, TUFTED } from '../../src/lib/fur/coatCore.js';
+import { shareShort, growCoat, LOCK } from '../../src/lib/fur/coatCore.js';
 import { furOf, bareParts } from '../../src/lib/fur/furCore.js';
 
 /** A plain animal: a rod of points along every bone. Turned and moved as asked, since a rule must not lean on an axis or a place. */
-function animal({ turn = 0, move = [0, 0, 0], legs = true } = {}) {
+function animal({ turn = 0, move = [0, 0, 0], legs = true, mane = 0 } = {}) {
 	const at = (/** @type {number[]} */ p) => [p[0] * Math.cos(turn) + p[2] * Math.sin(turn) + move[0], p[1] + move[1], -p[0] * Math.sin(turn) + p[2] * Math.cos(turn) + move[2]];
 	const way = (/** @type {number[]} */ p) => [p[0] * Math.cos(turn) + p[2] * Math.sin(turn), p[1], -p[0] * Math.sin(turn) + p[2] * Math.cos(turn)];
 	/** @type {[string, number, number[]][]} */
@@ -25,11 +25,17 @@ function animal({ turn = 0, move = [0, 0, 0], legs = true } = {}) {
 	});
 	const index = [];
 	for (let i = 0; i + 2 < position.length / 3; i++) index.push(i, i + 1, i + 2);
-	const out = coatByRule({ position: new Float32Array(position), normal: new Float32Array(normal), index, skinIndex, skinWeight, bones: list.map(([n, parent, a]) => ({ name: n, parent, at: at(a) })) });
+	const count = position.length / 3;
+	const parts = { lock: new Float32Array(count), close: new Float32Array(count), hair: /** @type {Float32Array | null} */ (null), tone: 0 };
+	const out = coatByRule({ parts, areas: { mane }, position: new Float32Array(position), normal: new Float32Array(normal), index, skinIndex, skinWeight, bones: list.map(([n, parent, a]) => ({ name: n, parent, at: at(a) })) });
 	const mean = (/** @type {string} */ n, /** @type {number} */ k) => { const l = name.flatMap((x, i) => (x[0] === n && x[1] > 0.2 && x[1] < 0.8 ? [out?.[i * 4 + k] ?? NaN] : [])); return l.reduce((a, b) => a + b, 0) / l.length; };
 	/** length at each tenth along a bone's rod */
 	const run = (/** @type {string} */ n) => Array.from({ length: 11 }, (_, e) => { const l = name.flatMap((x, i) => (x[0] === n && x[1] === e / 10 ? [out?.[i * 4 + 3] ?? NaN] : [])); return l.reduce((a, b) => a + b, 0) / l.length; });
-	return { out, run, len: (/** @type {string} */ n) => mean(n, 3), dir: (/** @type {string} */ n) => { const d = [0, 1, 2].map((k) => mean(n, k)); return [d[0] * Math.cos(turn) - d[2] * Math.sin(turn), d[1], d[0] * Math.sin(turn) + d[2] * Math.cos(turn)]; } };
+	/** how much of one kind a bone's points have */
+	const part = (/** @type {'lock' | 'close'} */ k, /** @type {string} */ n) => { const l = name.flatMap((x, i) => (x[0] === n ? [parts[k][i]] : [])); return l.reduce((a, b) => a + b, 0) / l.length; };
+	/** the longest of the long hairs on a bone, in the model's own units */
+	const hair = (/** @type {string} */ n) => Math.max(0, ...name.flatMap((x, i) => (x[0] === n && parts.hair ? [parts.hair[i * 4 + 3]] : [])));
+	return { out, run, part, hair, len: (/** @type {string} */ n) => mean(n, 3), dir: (/** @type {string} */ n) => { const d = [0, 1, 2].map((k) => mean(n, k)); return [d[0] * Math.cos(turn) - d[2] * Math.sin(turn), d[1], d[0] * Math.sin(turn) + d[2] * Math.cos(turn)]; } };
 }
 
 describe('fur by rule', () => {
@@ -51,6 +57,21 @@ describe('fur by rule', () => {
 		for (let i = 1; i < run.length; i++) expect(run[i - 1] - run[i]).toBeLessThan(0.09);
 		expect(shareShort(run[8])).toBeGreaterThan(0.25);
 	});
+	it('locks on the body, close short hairs on the legs, neither on the face', () => {
+		const a = animal();
+		expect(a.part('lock', 'Spine')).toBeGreaterThan(0.4);
+		expect(a.part('close', 'FUpperL')).toBeGreaterThan(0.3);
+		for (const k of /** @type {const} */ (['lock', 'close'])) expect(a.part(k, 'Head')).toBe(0);
+	});
+	it('a mane and a long tail only for an animal that is said to have them', () => {
+		expect(animal().hair('Neck')).toBe(0);
+		const a = animal({ mane: 1 });
+		expect(a.hair('Neck')).toBeGreaterThan(0.05);
+		expect(a.hair('Tail2')).toBeGreaterThan(a.hair('Neck'));
+		expect(a.hair('FUpperL') + a.hair('Spine') + a.hair('EarL')).toBe(0);
+		expect(furOf({ rule: 'animal', areas: { mane: 1, tail: 1 } })?.areas).toEqual({ mane: 1 });
+		expect(furOf({ rule: 'animal', areas: { mane: 0 } })).not.toHaveProperty('areas');
+	});
 	it('is the same coat for an animal that looks another way and is modelled elsewhere', () => {
 		const [a, b] = [animal(), animal({ turn: 2.1, move: [40, 3, -7] })];
 		for (const n of ['Tail2', 'Spine', 'Head', 'FUpperL', 'EarL']) {
@@ -71,8 +92,9 @@ describe('fur by rule', () => {
 		for (let i = 0; i < n; i++) for (let k = 0; k < n; k++) { const a = i * (n + 1) + k; ix.push(a, a + 1, a + n + 1, a + 1, a + n + 2, a + n + 1); }
 		const s = { position: new Float32Array(p), normal: new Float32Array(m), uv: null, index: ix };
 		const o = { count: 6000, seed: 3, painted: null, way: [1, 0, 0], thin: false, tuft: 0.1 };
-		const near = (/** @type {any} */ stand) => {
-			const [was, c] = [growCoat(s, { ...o, stand: PLAIN }), growCoat(s, { ...o, stand })];
+		const all = (/** @type {number} */ v) => new Float32Array((n + 1) ** 2).fill(v);
+		const near = (/** @type {number} */ w) => {
+			const [was, c] = [growCoat(s, o), growCoat(s, { ...o, parts: { lock: all(w), close: all(0), hair: null, tone: 0 } })];
 			const by = [[0, 0], [0, 0]];
 			let down = 0;
 			for (let i = 0; i < c.count; i++) {
@@ -83,10 +105,19 @@ describe('fur by rule', () => {
 			}
 			return { middle: by[0][0] / by[0][1], outer: by[1][0] / by[1][1], down: down / c.count };
 		};
-		const [a, b] = [near(PLAIN), near(TUFTED)];
+		const [a, b] = [near(0), near(1)];
 		expect(Math.abs(a.middle - a.outer)).toBeLessThan(0.1);
 		expect(b.middle - b.outer).toBeGreaterThan(0.25);
-		expect([a.down, Math.abs(b.down - TUFTED.down) < 0.03]).toEqual([0, true]);
+		expect([a.down, Math.abs(b.down - LOCK.down) < 0.03]).toEqual([0, true]);
+		// long hair comes on top of the coat, and the first half of the list has its half of it
+		const hair = new Float32Array((n + 1) ** 2 * 4);
+		for (let i = 0; i < 200; i++) hair.set([1, 0, 0, 3], i * 4);
+		const c = growCoat(s, { ...o, unit: 0.5, parts: { lock: all(0), close: all(0), hair, tone: 7 } });
+		const long = Array.from({ length: c.count }, (_, i) => c.root[i * 4 + 3] > 1);
+		expect(c.count - long.filter(Boolean).length).toBe(6000);
+		expect(long.every((x, i) => !x || c.tone[i] === 7)).toBe(true);
+		expect(Math.max(...c.root.filter((_, i) => i % 4 === 3))).toBe(6);
+		expect(long.slice(0, c.count / 2).filter(Boolean).length / long.filter(Boolean).length).toBeCloseTo(0.5, 1);
 	});
 	it('a whisker is a small piece however long it is, and two eyes are two', () => {
 		const thin = new Float32Array([0, 0, 0, 1, 0, 0, 0, 0.001, 0]);

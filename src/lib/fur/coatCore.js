@@ -96,15 +96,11 @@ export const share = (length) => smooth(0.06, 0.42, length) ** 1.5;
 /** The same for a coat by body part: a shank and a cheek have a short coat of real hairs too, still fewer than a back. @param {number} length */
 export const shareShort = (length) => smooth(0.02, 0.36, length) ** 0.9;
 
-/** HOW HAIRS STAND TOGETHER. loose = part of the hairs that leave their tuft | point = how much shorter a tuft's outer hairs are than its middle ones |
- * uneven = how different the tufts pull | down = part of the hairs that are underfur: shorter, finer, in no tuft.
- * pull = how many times stronger a hair is drawn to its tuft than the coat's own setting says | same = how alike the hairs of a tuft are (colour, bend, sway): 0 each its own, 1 one lock.
- * Still ONE level of tufts: hairs are freed, nothing is split again.
- * @typedef {{ loose: number, point: number, uneven: number, down: number, pull: number, same: number }} Stand */
-/** @type {Readonly<Stand>} */
-export const PLAIN = Object.freeze({ loose: 0, point: 0, uneven: 0, down: 0, pull: 1, same: 0 });
-/** @type {Readonly<Stand>} */
-export const TUFTED = Object.freeze({ loose: 0.16, point: 0.75, uneven: 0.5, down: 0.34, pull: 1, same: 0 });
+/** LOCKS, where a coat by body part says so (its chest, its flanks). loose = part of the hairs that leave their tuft | point = how much shorter a tuft's
+ * outer hairs are than its middle ones | uneven = how different the tufts pull | down = part of the hairs that are underfur: shorter, in no tuft |
+ * pull = how many times stronger a hair is drawn to its tuft than the coat's own setting says | same = how alike the hairs of a tuft are in colour.
+ * Still ONE level of tufts: hairs are freed, nothing is split again. */
+export const LOCK = Object.freeze({ loose: 0.16, point: 0.75, uneven: 0.35, down: 0.25, pull: 2.2, same: 0.7 });
 
 /** the triangles that face `up` @param {{ position: Float32Array, index: ArrayLike<number> | null }} s @param {number[]} up */
 export function facing({ position: p, index }, up) {
@@ -244,31 +240,68 @@ function leaner({ position: p, index }, reach) {
 	};
 }
 
+/** part of a coat's hairs that a mane and a tail get on top: they stand on a strip too narrow to get enough by its area */
+const LONG = 0.16;
+/** The roots of the long hair among the others, spread through the list: a shorter list is still both.
+ * @param {{ position: Float32Array, normal: Float32Array, uv: Float32Array | null, index: ArrayLike<number> | null }} surface @param {import('../hair/strandsCore.js').Roots} r
+ * @param {{ count: number, seed: number, up?: number[] | null, parts?: import('./coatRule.js').Parts | null }} o
+ * @returns {{ r: import('../hair/strandsCore.js').Roots, many: (i: number) => boolean }} many = is this one of the coat's own */
+function withLong(surface, r, o) {
+	const hair = o.up ? null : o.parts?.hair;
+	/** @type {number[]} */
+	const index = [];
+	if (hair) for (let t = 0, all = surface.index?.length ?? surface.position.length / 3; t + 2 < all; t += 3) {
+		const v = [0, 1, 2].map((k) => surface.index?.[t + k] ?? t + k);
+		if (v.some((i) => hair[i * 4 + 3] > 0)) index.push(...v);
+	}
+	if (!index.length) return { r, many: () => true };
+	const b = scatterRoots({ ...surface, index }, Math.round(o.count * LONG), o.seed + 1, () => true);
+	const n = r.count + b.count;
+	const out = { count: n, at: new Float32Array(n * 3), normal: new Float32Array(n * 3), uv: new Float32Array(n * 2), vertex: new Uint32Array(n) };
+	const own = new Uint8Array(n);
+	for (let i = 0, j = 0, k = 0; i < n; i++) {
+		const second = k < b.count && (j >= r.count || (k + 1) * r.count <= (j + 1) * b.count);
+		const [from, e] = second ? [b, k++] : [r, j++];
+		own[i] = second ? 0 : 1;
+		for (const [key, size] of /** @type {const} */ ([['at', 3], ['normal', 3], ['uv', 2]])) for (let c = 0; c < size; c++) out[key][i * size + c] = from[key][e * size + c];
+		out.vertex[i] = from.vertex[e];
+	}
+	return { r: out, many: (i) => own[i] === 1 };
+}
+
 /** @param {{ position: Float32Array, normal: Float32Array, uv: Float32Array | null, index: ArrayLike<number> | null }} surface
- * @param {{ count: number, seed: number, painted: Float32Array | null, way: number[], thin: boolean, tuft: number, lean?: number, up?: number[] | null, stand?: Stand, short?: boolean }} o short = short places keep real hairs | painted = `_fur`, four a vertex | tuft = how far one reaches | lean = how near a sharp edge a hair leans out over it | up = grows only on what faces this way
- * @returns {{ count: number, area: number, root: Float32Array, normal: Float32Array, lay: Float32Array, tuft: Float32Array, rand: Float32Array, uv: Float32Array, vertex: Uint32Array }} */
+ * @param {{ count: number, seed: number, painted: Float32Array | null, way: number[], thin: boolean, tuft: number, lean?: number, up?: number[] | null, parts?: import('./coatRule.js').Parts | null, unit?: number }} o parts = what else a coat by body part says of each point | unit = how long a hair of length 1 is | painted = `_fur`, four a vertex | tuft = how far one reaches | lean = how near a sharp edge a hair leans out over it | up = grows only on what faces this way
+ * @returns {{ count: number, area: number, root: Float32Array, normal: Float32Array, lay: Float32Array, tuft: Float32Array, rand: Float32Array, uv: Float32Array, vertex: Uint32Array, tone: Uint32Array }} tone = the corner whose colour it has */
 export function growCoat(surface, o) {
 	const up = o.up;
 	if (up) surface = { ...surface, index: facing(surface, up) };
-	const r = scatterRoots(surface, o.count, o.seed, () => true);
+	const parts = up ? null : (o.parts ?? null);
+	const { r, many: main } = withLong(surface, scatterRoots(surface, o.count, o.seed, () => true), o);
 	const luck = (/** @type {number} */ i, /** @type {number} */ k) => (0.5 + (i + 1) * k) % 1;
 	const root = new Float32Array(r.count * 4);
 	const [normal, lay, uv, vertex] = [r.normal, new Float32Array(r.count * 3), r.uv, r.vertex];
+	const tone = new Uint32Array(r.count);
 	const lean = leaner(surface, o.lean ?? 0);
 	let n = 0;
 	for (let i = 0; i < r.count; i++) {
 		const v = r.vertex[i] * 4;
 		const said = o.painted ? o.painted[v + 3] : 1;
 		const length = Number.isFinite(said) ? Math.min(1, Math.max(0, said)) : 0;
-		if (length <= 0 || (o.thin && (o.short ? shareShort : share)(length) < luck(i, 0.7548776662))) continue;
+		const long = main(i) ? 0 : /** @type {Float32Array} */ (parts?.hair)[v + 3] / (o.unit || 1);
+		const close = parts?.close[r.vertex[i]] ?? 0;
+		if (main(i) ? length <= 0 || (o.thin && share(length) * (1 - close) + shareShort(length) * close < luck(i, 0.7548776662)) : !(long > 0)) continue;
 		const nn = lean([normal[i * 3], normal[i * 3 + 1], normal[i * 3 + 2]], r.at.subarray(i * 3, i * 3 + 3));
-		const p = o.painted;
+		const p = long ? /** @type {Float32Array} */ (parts?.hair) : o.painted;
 		const told = p && Math.hypot(p[v], p[v + 1], p[v + 2]) > 0.01;
-		root.set([r.at[i * 3], r.at[i * 3 + 1], r.at[i * 3 + 2], length], n * 4);
+		root.set([r.at[i * 3], r.at[i * 3 + 1], r.at[i * 3 + 2], long || length], n * 4);
 		lay.set(layOn(nn, told ? [p[v], p[v + 1], p[v + 2]] : o.way), n * 3);
 		normal.set(nn, n * 3);
 		uv.copyWithin(n * 2, i * 2, i * 2 + 2);
-		vertex[n] = r.vertex[i];
+		vertex[n] = tone[n] = r.vertex[i];
+		if (long) {
+			tone[n] = parts?.tone ?? 0;
+			if (surface.uv) uv.set([surface.uv[tone[n] * 2], surface.uv[tone[n] * 2 + 1]], n * 2);
+		}
 		n++;
 	}
 	const flat = new Float32Array(n * 3);
@@ -277,22 +310,23 @@ export function growCoat(surface, o) {
 	const own = n ? nearestTuft(flat, tufts, n) : new Uint32Array(0);
 	const tuft = new Float32Array(n * 3);
 	const rand = new Float32Array(n * 4);
-	const stand = o.stand ?? PLAIN;
 	for (let i = 0; i < n; i++) {
 		for (let k = 0; k < 3; k++) tuft[i * 3 + k] = flat[own[i] * 3 + k] - flat[i * 3 + k];
 		rand.set([luck(i, 0.8191725134), luck(own[i], 0.6180339887), luck(i, 0.5497004779), luck(i, 0.4503)], i * 4);
-		if (up || !(stand.loose + stand.point + stand.uneven + stand.down)) continue;
+		const w = root[i * 4 + 3] > 1 ? 0.5 : (parts?.lock[vertex[i]] ?? 0);
+		if (!(w > 0)) continue;
 		const out = Math.min(1, Math.hypot(tuft[i * 3], tuft[i * 3 + 1], tuft[i * 3 + 2]) / o.tuft);
 		const [a, b] = [luck(i, 0.3247179572), luck(i, 0.7320508076)];
-		const isDown = a < stand.down;
+		const isDown = a < LOCK.down * w && root[i * 4 + 3] <= 1;
 		// a tuft comes to a point because fewer hairs reach its end: the middle ones are the longest and the strongest
-		rand[i * 4 + 2] = Math.min(1, Math.max(0, rand[i * 4 + 2] * (1 - stand.point) + stand.point * (1.05 - 0.85 * out + (b - 0.5) * 0.45)));
-		rand[i * 4] += (luck(own[i], 0.4142135624) - rand[i * 4]) * stand.same;
-		let pull = stand.pull * (1 + (luck(own[i], 0.2360679775) - 0.5) * 2 * stand.uneven);
+		const point = LOCK.point * w;
+		rand[i * 4 + 2] = Math.min(1, Math.max(0, rand[i * 4 + 2] * (1 - point) + point * (1.05 - 0.85 * out + (b - 0.5) * 0.45)));
+		rand[i * 4] += (luck(own[i], 0.4142135624) - rand[i * 4]) * LOCK.same * w;
+		let pull = (1 + (LOCK.pull - 1) * w) * (1 + (luck(own[i], 0.2360679775) - 0.5) * 2 * LOCK.uneven * w);
 		if (isDown) pull = 0.12;
-		else if (b < stand.loose) pull *= 0.5 * luck(i, 0.6457513111);
+		else if (b < LOCK.loose * w) pull *= 0.5 * luck(i, 0.6457513111);
 		for (let k = 0; k < 3; k++) tuft[i * 3 + k] *= pull;
 		if (isDown) root[i * 4 + 3] *= 0.5 + 0.28 * b;
 	}
-	return { count: n, area: areaOf(surface.position, surface.index), root: root.slice(0, n * 4), normal: normal.slice(0, n * 3), lay: lay.slice(0, n * 3), tuft, rand, uv: uv.slice(0, n * 2), vertex: vertex.slice(0, n) };
+	return { count: n, area: areaOf(surface.position, surface.index), root: root.slice(0, n * 4), normal: normal.slice(0, n * 3), lay: lay.slice(0, n * 3), tuft, rand, uv: uv.slice(0, n * 2), vertex: vertex.slice(0, n), tone: tone.slice(0, n) };
 }

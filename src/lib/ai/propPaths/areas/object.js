@@ -29,7 +29,7 @@ const HAIR_KEYS = /** @type {const} */ ({ hairShine: 'shine', hairSpread: 'sprea
 /** the fur's own numbers: agent key -> record key */
 const FUR_KEYS = /** @type {const} */ ({ furLength: 'length', furDensity: 'density', furLie: 'lie', furClump: 'clump', furMessy: 'messy', furVariation: 'variation', furShine: 'shine', furSway: 'sway', furComb: 'comb', furColor: 'color', furTip: 'tip', furRule: 'rule' });
 /** how long each part of an animal's coat is: agent key -> area */
-const FUR_AREAS = /** @type {const} */ ({ furFace: 'face', furEars: 'ears', furNeck: 'neck', furBack: 'back', furBelly: 'belly', furLegs: 'legs', furTail: 'tail' });
+const FUR_AREAS = /** @type {const} */ ({ furFace: 'face', furEars: 'ears', furNeck: 'neck', furBack: 'back', furBelly: 'belly', furLegs: 'legs', furTail: 'tail', furMane: 'mane' });
 
 /** true only when EVERY mesh has the flag @param {any} o @param {'castShadow'|'receiveShadow'} k */
 const allMeshes = (o, k) => meshesOf(o).every((m) => !!m[k]);
@@ -77,7 +77,7 @@ registerArea({
 				{ key: 'furTip', label: 'Tip colour', type: 'color', get: (x) => furOf(x.userData?.fur)?.tip }
 			);
 			if (!grass) f.push({ key: 'furRule', label: 'Fur by body part', type: 'enum', options: ['none', 'animal'], note: 'animal = length and direction worked out from the bones: short on the face and the legs, long on the neck and the tail. For a four-legged animal with bones', get: (x) => furOf(x.userData?.fur)?.rule ?? 'none' });
-			if (furOf(o.userData?.fur)?.rule) for (const [key, area] of Object.entries(FUR_AREAS)) f.push({ key, label: 'Fur length, ' + area, type: 'number', min: 0, max: 2, note: '1 = as the rule says', get: (x) => furOf(x.userData?.fur)?.areas?.[area] ?? 1 });
+			if (furOf(o.userData?.fur)?.rule) for (const [key, area] of Object.entries(FUR_AREAS)) f.push({ key, label: 'Fur length, ' + area, type: 'number', min: 0, max: 2, note: area === 'mane' ? '0 = none, 1 = a horse: long hair on the crest of the neck, the forehead and the tail' : '1 = as the rule says', get: (x) => furOf(x.userData?.fur)?.areas?.[area] ?? (area === 'mane' ? 0 : 1) });
 		}
 		if (hairOf(o.userData?.hair))
 			f.push(

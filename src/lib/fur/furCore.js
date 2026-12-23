@@ -10,7 +10,7 @@
  *   variation: number, shine: number, sway: number, comb: 'back' | 'down' | 'up' | 'out', color: string | null, tip: string | null, rule?: 'animal', areas?: Record<string, number> }} Fur
  * rule = lengths and directions worked out from the skeleton (coatRule.js), where the mesh has no painted ones | areas = how long each part of the body is, 1 = as the rule says */
 
-import { AREAS, pieces } from './coatRule.js';
+import { AREAS, pieces, usual } from './coatRule.js';
 
 export const FUR_KINDS = Object.freeze(['fur', 'grass']);
 export const FUR_COMB = Object.freeze(['back', 'down', 'up', 'out']);
@@ -90,7 +90,7 @@ const hex = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLow
 /** @param {any} v @returns {{ rule?: 'animal', areas?: Record<string, number> }} */
 function ruleOf(v) {
 	if (v.rule !== 'animal' || v.kind === 'grass') return {};
-	const list = AREAS.flatMap((k) => (typeof v.areas?.[k] === 'number' && Number.isFinite(v.areas[k]) && v.areas[k] !== 1 ? [[k, Math.min(2, Math.max(0, v.areas[k]))]] : []));
+	const list = AREAS.flatMap((k) => (typeof v.areas?.[k] === 'number' && Number.isFinite(v.areas[k]) && v.areas[k] !== usual(k) ? [[k, Math.min(2, Math.max(0, v.areas[k]))]] : []));
 	return { rule: 'animal', ...(list.length ? { areas: Object.fromEntries(list) } : {}) };
 }
 

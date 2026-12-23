@@ -13,7 +13,6 @@ uniform vec4 fuForm; // length in the world, lie, messy, clump
 uniform vec4 fuPush; // wind and motion at the coat, how much it sways
 uniform vec4 fuTime; // seconds, size of the object, 1 = grass, layers
 uniform vec3 fuFall;
-uniform vec4 fuFine; // the thinnest a hair is drawn in pixels, light at the root, undercoat under long hairs
 #ifdef FUR_SKIN
 uniform highp sampler2D fuBones;
 uniform mat4 fuBind;
@@ -127,9 +126,10 @@ void hsStrand() {
 	lay = lay * cos(turn) + across * sin(turn);
 	float lie = clamp(fuForm.y * mix(1.0, 0.5 + 1.6 * aRand.z, grass) + (aRand.w - 0.5) * 0.5 * fuForm.z + 0.3 * hsWet, 0.0, 1.0);
 	lie = mix(1.0, lie, mix(smoothstep(0.02, 0.5, aRoot.w), 1.0, grass)); // short coats lie flat
-	vec3 low = normalize(up * mix(1.0, 0.45, lie) + lay * lie * 0.7);
+	float hang = (1.0 - grass) * smoothstep(1.02, 1.6, aRoot.w); // a mane, a horse's tail: longer than any coat, it falls
+	vec3 low = normalize(mix(up * mix(1.0, 0.45, lie) + lay * lie * 0.7, up * 0.35 + lay * 0.9 + fuFall * 0.15, hang)); // out over the neck first
 	vec3 high = normalize(up * mix(1.0, 0.16, lie) + lay * lie + fuFall * mix(0.12 + 0.5 * (1.0 - hsForm.z) + 0.3 * hsWet, /* long hair hangs */ 0.75 * lie * aRand.x + 0.2 * hsWet, grass) + fuSway(root, up, aRand.x));
-	high = normalize(high + up * max(0.0, 0.08 + 0.1 * aRand.w - dot(high, up)));
+	high = normalize(high + up * max(0.0, 0.08 + 0.1 * aRand.w - dot(high, up)) * (1.0 - hang) + (fuFall * 3.0 + lay * 1.6) * hang);
 	vec3 tuft = R * aTuft;
 	float pull = mix(fuForm.w * mix(0.35, 1.1, aRand.w), 1.0, hsWet * (1.0 - 0.5 * grass));
 	vec3 mid = low * len * 0.45 + tuft * pull * 0.2, tip = mid + high * len * 0.6 + tuft * pull * 0.7;
@@ -146,24 +146,27 @@ void hsStrand() {
 	float full = hsForm.x * fuGrow;
 	if (grass > 0.5) full = min(full, len * (0.12 + 0.05 * log2(fuGrow))); // broader far away, but never a lump
 	else full *= mix(0.35, 1.0, smoothstep(0.0, 0.5, aRoot.w)) * mix(0.55, 1.25, aRand.z); // a short coat (a face) is a fine one
-	float px = full * hsView.x / far;
+	// is it here, how much of it: asked once, at its root, or a long hair could be here at one end and gone at the other
+	vec3 rootEye = isOrthographic ? toEye : cameraPosition - root;
+	float rootFar = isOrthographic ? 1.0 : max(length(rootEye), 1e-3);
+	float px = full * hsView.x / rootFar;
 #ifdef FUR_FIELD
 	float keep = 1.0; // the rings are that already
 #else
-	float keep = clamp(px / fuFine.x, 0.05, 1.0);
+	float keep = clamp(px / 1.1, 0.05, 1.0);
 #endif
 	float stay = keep >= 1.0 ? 1.0 : 1.0 - smoothstep(keep * 0.75, keep, float(gl_InstanceID) / hsView.z);
 	// the far side of the body is never seen
-	if (dot(up, toEye) < -0.55 * far && grass < 0.5) stay = 0.0;
+	if (dot(up, rootEye) < -0.55 * rootFar && grass < 0.5 && hang < 0.5) stay = 0.0;
 	stay *= fuHere;
-	float width = full / sqrt(keep) * max(1.0, fuFine.x / max(px / sqrt(keep), 1e-3)) * stay * mix(0.7, 1.2, aRand.w);
+	float width = full / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * stay * mix(0.7, 1.2, aRand.w);
 	float taper = 1.0 - (grass > 0.5 ? pow(t, 2.6) : smoothstep(0.1, 1.0, t)) * 0.92;
 	width *= max(taper, min(1.0, mix(0.7, 1.05, hsView.w) * far / max(width * hsView.x, 1e-6)));
 	hsGone = stay <= 0.0;
 	hsP = p + side * position.x * width;
 	hsT = T;
-	hsN = normalize(up + T * 0.25 * (1.0 - grass) - normalize(tuft + up * 1e-5) * t * (0.35 + 0.9 * hsWet));
-	hsK = vec4(t, position.x * 2.0, mix(mix(fuFine.y, 0.42, grass), 1.0, t) * mix(0.8, 1.0, aRand.w), px / sqrt(keep));
+	hsN = normalize(up + lay * 1.2 * hang + T * 0.25 * (1.0 - grass) - normalize(tuft + up * 1e-5) * t * (0.35 + 0.9 * hsWet));
+	hsK = vec4(t, position.x * 2.0, mix(mix(0.25, 0.42, grass), 1.0, t) * mix(0.8, 1.0, aRand.w) * (1.0 + hang * (0.6 + 1.6 * aRand.y)), px / sqrt(keep)); // long hair has light in it, lock by lock
 #ifdef FUR_FIELD
 	// far grass is on its way into the ground: its colour (soil() in furCore.js), its light
 	float plain = 0.88 * clamp(log2(fuGrow) / 4.0, 0.0, 1.0);
@@ -193,7 +196,7 @@ void hsStrand() {
 	float h = (float(gl_InstanceID) + 1.0) / fuTime.w;
 	vec3 root = (M * vec4(position, 1.0)).xyz, up = normalize(R * aOut), lay = normalize(R * aLay.xyz + up * 1e-5);
 	// it follows the whole coat while that is short, then stays under the long hairs
-	float len = fuForm.x * hsForm.z * aLay.w * (1.0 - (1.0 - fuFine.z) * smoothstep(0.2, 0.6, aLay.w));
+	float len = fuForm.x * hsForm.z * aLay.w * (1.0 - 0.42 * smoothstep(0.2, 0.6, aLay.w));
 	float lie = mix(1.0, fuForm.y, smoothstep(0.02, 0.5, aLay.w));
 	vec3 way = up * mix(0.9, 0.34, lie) * h + (lay * lie * 0.75 + fuSway(root, up, 0.5) * 0.4 + fuFall * 0.15) * h * h;
 	hsP = root + way * len;
@@ -282,7 +285,7 @@ if (fuTime.z > 0.5) {
 const tipped = (s) =>
 	s
 		.replace('#include <common>', '#include <common>\nuniform vec4 fuTip;\nuniform vec4 fuTime;')
-		.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, fuTip.rgb, fuTip.a * smoothstep(0.25, 1.0, vHsK.x) * mix(0.6, 1.0, smoothstep(1.0, 4.0, vHsK.w)));' + BLADE);
+		.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb += vec3(0.022, 0.017, 0.014) * max(0.0, vHsK.z - 1.0); // black hair is never black: only long hair goes over 1\ndiffuseColor.rgb = mix(diffuseColor.rgb, fuTip.rgb, fuTip.a * smoothstep(0.25, 1.0, vHsK.x) * mix(0.6, 1.0, smoothstep(1.0, 4.0, vHsK.w)));' + BLADE);
 
 const SHADE_AT = 'worldPosition.xyz += normalize(hsN) * (hsForm.y + hsForm.x * 20.0);';
 /** @param {string} s @param {boolean} lit */

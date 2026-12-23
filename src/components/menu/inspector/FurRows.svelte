@@ -16,7 +16,8 @@
 		['back', 'Back'],
 		['belly', 'Belly'],
 		['legs', 'Legs'],
-		['tail', 'Tail']
+		['tail', 'Tail'],
+		['mane', 'Mane and long tail']
 	];
 	const FOX = '#b06a30'; // tokens-ok: a fur colour default (data, not UI)
 
@@ -81,7 +82,7 @@
 		</PropRow>
 		{#if fur.rule}
 			{#each areas as [key, label] (key)}
-				<SliderRow id={'fur-area-' + key} {label} max={2} resetValue={1} value={fur.areas?.[key] ?? 1} onchange={(v) => setObjectFur(uuid, { areas: { [key]: v } }, { gesture: true })} />
+				<SliderRow id={'fur-area-' + key} {label} max={2} resetValue={key === 'mane' ? 0 : 1} value={fur.areas?.[key] ?? (key === 'mane' ? 0 : 1)} onchange={(v) => setObjectFur(uuid, { areas: { [key]: v } }, { gesture: true })} />
 			{/each}
 		{/if}
 	{/if}

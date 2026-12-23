@@ -21,7 +21,9 @@
 //
 // LIVENESS. A deadline per outermost entry (the runtime's interrupt handler) stops a guest that runs
 // away however it does it — a loop the loop guard cannot see, a deep recursion, a huge string — and
-// the runtime has a memory and a stack limit. The thrown error says what happened.
+// the runtime has a memory and a stack limit. The thrown error says what happened. The handler is asked every
+// so many steps of guest code only; when that comes too late (the steps are slow built-ins) the engine's own loops
+// see it (guestEngine.js, its `tick`) and the engine ends.
 //
 // MEMORY. The engine's own limit (`setMemoryLimit`) only refuses ONE allocation larger than it: this build cannot
 // ask the allocator how large a block is, so its tally is 8 bytes per block. The limit that holds is the maximum
@@ -44,8 +46,6 @@ import { nestedPast } from '../loopGuard.js';
 export const ENTRY_DEADLINE_MS = 250;
 /** the guest heap limit (bytes) — shared by every context made here */
 export const MEMORY_LIMIT = 256 * 1024 * 1024;
-/** what the engine asks for at its start (its build's own number) */
-const FIRST_MEMORY = 16 * 1024 * 1024;
 // the engine's own stack check must fire BEFORE the browser's: it measures the engine's stack, the browser
 // limits its own, and a browser overflow (RangeError "Maximum call stack size exceeded") unwinds through the
 // engine without cleanup and leaves the whole runtime undefined for every later call. Measured (V8): at
@@ -60,8 +60,9 @@ let loadError = null;
 
 /** One engine's life: `dead` once an exception left it or it ran out of memory, `blamed` once the code that did it
  * is known. `slot`: the foreign slot it belongs to; `took`: how much each code had it grow by; `hog`: who filled it;
+ * `late`: when its own loops first saw the entry with the deadline `lateFor` past it; `slowAt`: it ended for its time, then;
  * `full`: set once it grew past half: is less than an eighth of the limit free? `asking`: `full` only asks, nothing grows
- * @typedef {{dead: boolean, blamed: boolean, slot: ForeignSlot | null, took: Map<any, number>, table?: any, hog?: any, full?: () => boolean, asking?: boolean, sweptAt?: number, notBefore?: number}} Life */
+ * @typedef {{dead: boolean, blamed: boolean, slot: ForeignSlot | null, took: Map<any, number>, table?: any, hog?: any, full?: () => boolean, asking?: boolean, late?: number, lateFor?: number, slowAt?: number, sweptAt?: number, notBefore?: number}} Life */
 /** where an engine lives: its runtime (one heap, one interrupt handler), its life, its load
  * @typedef {{rt: any, life: Life | null, loading: Promise<any> | null, retryAt?: number}} Seat */
 /** the engine of the code made here @type {Seat} */
@@ -92,71 +93,6 @@ export function setWorkerDeadline(ms) {
 /** thrown out of a dead engine: made once, the stack may be nearly used up when it is needed */
 const ENDED = new Error('the engine ended');
 
-/** Mark `of` dead when a call into the engine throws: guest errors come back as values, so a throw is the
- * host's own (a stack overflow, a trap). Only a flag is set here, the stack may be nearly used up. A dead engine
- * is not called, and what a call brings back from one that died in it is not used (a null pointer, for one).
- * @param {any} table @param {Life} of */
-function watched(table, of) {
-	for (const name of Object.keys(table)) {
-		const fn = table[name];
-		if (typeof fn !== 'function' || !/^(QTS_|_malloc$|_free$)/.test(name)) continue;
-		table[name] = (/** @type {any[]} */ ...args) => {
-			if (of.dead) throw ENDED;
-			let out;
-			try {
-				out = fn(...args);
-			} catch (error) {
-				die(of);
-				throw error;
-			}
-			// a null pointer that got past the memory's own check (its stack was used up): the caller would write there
-			if (name === '_malloc' && !out && !of.asking) die(of);
-			if (of.dead) throw ENDED;
-			return out;
-		};
-	}
-}
-
-/** The memory of one engine, with a real maximum. When it cannot grow (the maximum, or the device has no more) the
- * engine ends: nothing runs on in one that is half way out of memory.
- * @param {number} limit bytes @param {Life} of */
-function guestMemory(limit, of) {
-	const memory = new WebAssembly.Memory({ initial: FIRST_MEMORY / 65536, maximum: (FIRST_MEMORY + limit) / 65536 });
-	const grow = memory.grow.bind(memory);
-	let misses = 0;
-	const full = () => {
-		of.asking = true;
-		const at = of.table._malloc(limit / 8);
-		of.asking = false;
-		if (at) of.table._free(at);
-		return !at;
-	};
-	memory.grow = (pages) => {
-		if (of.dead || of.asking) throw ENDED;
-		// many pieces of code share the engine of the code made here: as in `blame`, the innermost foreign slot, else the innermost text
-		const who = of.slot ?? active.filter(Boolean).pop() ?? activeCode.filter(Boolean).pop() ?? '';
-		const sum = (of.took.get(who) ?? 0) + pages;
-		try {
-			const was = grow(pages);
-			misses = 0;
-			of.took.set(who, sum);
-			if (memory.buffer.byteLength > (FIRST_MEMORY + limit) / 2) of.full = full;
-			return was;
-		} catch (error) {
-			// the engine asks three times for one need, with 20, 10 and 5 % to spare
-			if (++misses > 2) {
-				of.took.set(who, sum);
-				of.hog = who;
-				// foreign code that had code made here take a good part of it is the one to stop; else who took most
-				if (typeof who === 'string' || (!of.slot && sum * 65536 < limit / 16)) for (const [one, n] of of.took) if (one && n > (of.took.get(of.hog) ?? 0)) of.hog = one;
-				die(of);
-			}
-			throw error;
-		}
-	};
-	return memory;
-}
-
 /** @type {Set<() => void>} */
 const resetListeners = new Set();
 /** the engine was replaced: every compiled thing is gone, build it again @param {() => void} fn @returns {() => void} */
@@ -180,7 +116,7 @@ function replaceDead() {
 	broken = false;
 	for (const seat of [home, ...slots.values()]) {
 		if (!seat.life?.dead) continue;
-		blame(seat.life);
+		sources.blame(seat.life, active, activeCode, activeAt, stop, heavy);
 		seat.rt = seat.life = seat.loading = null;
 		if (seat !== home) /** @type {ForeignSlot} */ (seat).stale = true;
 	}
@@ -197,30 +133,6 @@ const strikes = new Map();
 /** @param {string} code */
 export const codeStopped = (code) => (strikes.get(code) ?? 0) > 1;
 
-/** Stop the code that broke the engine: the innermost foreign slot on the stack, else the innermost entry (foreign
- * code can use up the stack and then have the app call code made here). The entries around it get half of that,
- * since the one that used up the stack may be calling another's code again and again.
- * @param {Life} of */
-function blame(of) {
-	if (of.blamed) return;
-	if (of.hog) {
-		of.blamed = true;
-		heavy.add(of.hog);
-		stop(of.hog, 2);
-		return;
-	}
-	let at = active.length - 1;
-	while (at >= 0 && !active[at]) at--;
-	if (at < 0) for (at = active.length - 1; at >= 0 && !activeCode[at]; ) at--;
-	/** each slot or text once, however often it is on the stack @type {Map<any, number>} */
-	const due = new Map();
-	for (let i = 0; i < active.length; i++) {
-		const who = active[i] ?? activeCode[i];
-		if (who && due.get(who) !== 2) due.set(who, i === at ? 2 : 1);
-	}
-	for (const [who, n] of due) stop(who, n);
-	of.blamed = true;
-}
 /** @param {any} who a code text or a foreign slot @param {number} n strikes, 2 stop it */
 function stop(who, n) {
 	if (typeof who === 'string') strikes.set(who, (strikes.get(who) ?? 0) + n);
@@ -263,19 +175,26 @@ function load(seat) {
 		const limit = slot ? FOREIGN_MEMORY_LIMIT : MEMORY_LIMIT;
 		/** @type {Life} */
 		const life = { dead: false, blamed: false, slot, took: new Map() };
+		const over = () => life.dead || (deadline > 0 && performance.now() > deadline);
 		/** @type {any} */
-		const options = { wasmMemory: guestMemory(limit, life) };
-		// the .wasm as a Vite asset: same origin, cached with the app, no config for a self-hoster
-		if (!isNode) options.wasmLocation = (await import('@jitl/quickjs-wasmfile-release-sync/wasm?url')).default;
-		/** @type {any} */
-		const made = await core.newQuickJSWASMModuleFromVariant(core.newVariant(variant, options));
+		const options = {};
 		sources ??= await import('./guestSources.js'); // boot-diet-191: before the runtime, so a runtime always has them
-		watched(made.ffi, life);
-		watched((life.table = made.module), life);
+		// many pieces of code share the engine of the code made here: as in `blame`, the innermost foreign slot, else the innermost text
+		const who = () => slot ?? active.filter(Boolean).pop() ?? activeCode.filter(Boolean).pop() ?? '';
+		options.wasmMemory = sources.guestMemory(limit, life, who, die, ENDED);
+		// the .wasm as a Vite asset: same origin, cached with the app, no config for a self-hoster
+		const engine = await sources.clockedEngine(isNode ? null : (await import('@jitl/quickjs-wasmfile-release-sync/wasm?url')).default);
+		/** @type {any} */
+		const made = await new Promise((done, failed) => {
+			options.instantiateWasm = sources.instantiateWith(engine, over, () => sources.tick(life, deadline, die, ENDED), failed);
+			core.newQuickJSWASMModuleFromVariant(core.newVariant(variant, { emscriptenModule: options })).then(done, failed);
+		});
+		sources.watched(made.ffi, life, die, ENDED);
+		sources.watched((life.table = made.module), life, die, ENDED);
 		const rt = made.newRuntime();
 		rt.setMemoryLimit(limit);
 		rt.setMaxStackSize(STACK_LIMIT);
-		rt.setInterruptHandler(() => life.dead || (deadline > 0 && performance.now() > deadline));
+		rt.setInterruptHandler(over);
 		lifeOf.set(rt, life);
 		seat.life = life;
 		return (seat.rt = rt);
@@ -337,31 +256,6 @@ export function fromGuestJson(json, revive, key = '__fn') {
 		if (key === '__proto__') return undefined;
 		return revive ? revive(value) : value;
 	});
-}
-
-/** What the guest threw, as a host Error. Only `name`, `message` and `stack` are read, and only as text: the
- * thrown value may be any shape and any depth. @param {any} vm @param {any} handle */
-function hostError(vm, handle) {
-	const kind = vm.typeof(handle);
-	if ((kind !== 'object' && kind !== 'function') || vm.eq(handle, vm.null)) return new Error(String(vm.dump(handle)));
-	const read = (/** @type {string} */ key) => {
-		const h = vm.getProp(handle, key);
-		try {
-			const type = vm.typeof(h);
-			return type === 'string' ? vm.getString(h) : type === 'number' ? String(vm.getNumber(h)) : undefined;
-		} finally {
-			h.dispose();
-		}
-	};
-	const name = read('name');
-	const message = read('message');
-	const stack = read('stack');
-	const interrupted = name === 'InternalError' && /interrupted/.test(message ?? '');
-	const e = new Error(interrupted ? 'took longer than ' + entryMs + ' ms (stopped)' : (message ?? '[object Object]'));
-	e.name = interrupted ? 'Error' : (name ?? 'Error');
-	if (interrupted) /** @type {any} */ (e).interrupted = true;
-	if (stack) e.stack = e.name + ': ' + e.message + '\n' + stack;
-	return e;
 }
 
 /** names the guest may never use to pick a host member, whatever the table holds */
@@ -431,12 +325,6 @@ export class SandboxReset extends Error {
 		this.name = 'SandboxReset';
 	}
 }
-
-/** The engine looks for garbage in reference cycles when its own tally has grown by half, and that tally counts 8
- * bytes a block: a few large buffers in cycles would fill the memory before it looks. This makes it look: enough
- * small cycles, by syntax alone (a script may have replaced the built-ins); they go in the same look, so the next
- * one is as near. */
-const SWEEP = 'for (let i = 0; i < 20000; i++) { const a = [0]; a[0] = a; }';
 
 /** the most text one call may carry from one foreign slot's code into another engine (characters): an event or a value
  * is far below, and the receiver pays for the memory */
@@ -543,20 +431,27 @@ export class Guest {
 		if (this.gone) throw new Error('the sandbox was disposed');
 		const code = this.source || this.running;
 		if (strikes.size && !this.slot && codeStopped(code)) throw new SandboxPaused('', pausedText(code));
-		this.enter(code, performance.now());
+		const now = performance.now();
+		// the time is up around this call: what it would run is not to blame, so it does not start
+		if (depth && now > deadline) throw new Error('took longer than ' + entryMs + ' ms (stopped)');
+		this.enter(code, now);
 		try {
 			const out = fn();
 			if (this.life.dead) throw new SandboxReset(); // broken by a call inside this one
 			return out;
 		} catch (error) {
-			if (!this.life.dead) throw error;
-			if (this.life.blamed) throw new SandboxReset();
-			blame(this.life);
-			if (this.slot ? this.slot.paused : codeStopped(code)) throw this.slot ? pausedError(this.slot) : new SandboxPaused('', pausedText(code));
-			throw new SandboxReset();
+			throw this.life.dead ? this.broken(code) : error;
 		} finally {
 			this.exit();
 		}
+	}
+
+	/** the engine ended under a call of `code`: whoever did it is stopped @param {string} code @returns {Error} what the call throws */
+	broken(code) {
+		if (this.life.blamed) return new SandboxReset();
+		sources.blame(this.life, active, activeCode, activeAt, stop, heavy);
+		if (this.slot ? this.slot.paused : codeStopped(code)) return this.slot ? pausedError(this.slot) : new SandboxPaused('', pausedText(code));
+		return new SandboxReset();
 	}
 
 	/**
@@ -649,7 +544,7 @@ export class Guest {
 	/** the value handle of an eval / call result; throws the guest's error @param {any} result */
 	valueOf(result) {
 		if (!result.error) return result.value;
-		const error = hostError(this.vm, result.error);
+		const error = sources.hostError(this.vm, result.error, entryMs);
 		result.error.dispose();
 		throw error;
 	}
@@ -731,9 +626,12 @@ export class Guest {
 		// 116 moderation: nothing foreign starts while the scene's deny-list read runs; a removed kit's code stays paused
 		if (denyWait) throw new SandboxPaused(slot.name, WAIT_TEXT);
 		if (removed.has(slot.key)) throw new SandboxPaused(slot.name, REMOVED_TEXT);
-		if (slot.open !== 0 || slot.used <= FOREIGN_FRAME_HARD_MS) return;
+		if (slot.open !== 0) return;
+		// with or without a frame, all slots together: one entry's time is what foreign code gets of one task
+		if (taskUsed > ENTRY_DEADLINE_MS) throw new SandboxPaused(slot.name);
+		if (slot.used <= FOREIGN_FRAME_HARD_MS) return;
 		// only inside a live frame: with no frame for 100 ms (a hidden tab, a slow device, no render loop) the
-		// 250 ms entry deadline and the overrun pause still hold, and a host's handlers keep running
+		// 250 ms entry deadline, the task's and the overrun pause still hold, and a host's handlers keep running
 		if (performance.now() - (slot.frameAt || 0) > 100) return;
 		throw new SandboxPaused(slot.name);
 	}
@@ -744,6 +642,7 @@ export class Guest {
 		const slot = this.slot;
 		active[active.length] = slot;
 		activeCode[activeCode.length] = code;
+		activeAt[active.length - 1] = now;
 		if (slot && slot.open++ === 0) slot.started = now;
 		if (depth++ === 0) deadline = now + entryMs;
 	}
@@ -754,28 +653,15 @@ export class Guest {
 		activeCode.length--;
 		this.running = '';
 		if (--depth === 0) deadline = 0;
-		if (slot && --slot.open === 0) slot.used += performance.now() - slot.started;
-		if (depth) return;
-		if (this.life.full && !this.disposed) this.sweep();
-		replaceDead();
-	}
-
-	/** little room is left: have the engine look for garbage. What is left may all be in use: then not again for a while */
-	sweep() {
-		const of = this.life;
-		const t = performance.now();
-		if (t < (of.notBefore ?? 0)) return;
-		try {
-			if (!of.full?.()) return;
-			this.valueOf(this.vm.evalCode(SWEEP)).dispose();
-			const now = performance.now();
-			// a slot that fills its memory again at once pays for the time
-			if (this.slot && t - (of.sweptAt ?? 0) < 100) this.slot.used += now - t;
-			of.sweptAt = now;
-			if (of.full()) of.notBefore = now + 1000;
-		} catch {
-			// no room even for this: the engine ended
+		if (slot && --slot.open === 0) {
+			const ms = performance.now() - slot.started;
+			slot.used += ms;
+			if (!active.some(Boolean)) taskUsed += ms; // (its time is in that of the foreign call around it)
 		}
+		if (depth) return;
+		if (taskUsed > FOREIGN_FRAME_MS && !taskEnd) taskEnd = sources.nextTask().then(() => void (taskEnd = null, taskUsed = 0));
+		if (this.life.full && !this.disposed) sources.sweep(this);
+		replaceDead();
 	}
 
 	dispose() {
@@ -819,6 +705,14 @@ export function unlessReset(make) {
 // 'elsewhere', never the main pool). Each slot has a time budget per frame; the wall time of its
 // outermost guest calls counts, host work done for those calls included. Over budget OVERRUNS_TO_PAUSE
 // times within OVERRUN_WINDOW_MS = the slot is paused: its calls throw SandboxPaused until resumed.
+
+/** what foreign code used of the running task (ms, a little may be left from the ones before) */
+let taskUsed = 0;
+/** settles when that task is over @type {Promise<void> | null} */
+let taskEnd = null;
+/** Run `start` (it starts foreign code of `slot`, at once) when it is its turn (`inTurn`, loaded with the engine)
+ * @template T @param {ForeignSlot} slot @param {() => T} start @returns {Promise<T>} */
+export const foreignTurn = (slot, start) => sources.inTurn(slot, start, () => taskUsed > ENTRY_DEADLINE_MS / 2, () => taskEnd, FOREIGN_FRAME_HARD_MS, FOREIGN_FRAME_MS, overrun);
 
 export const FOREIGN_MEMORY_LIMIT = 32 * 1024 * 1024;
 export const FOREIGN_RUNTIMES = 8;
@@ -880,14 +774,18 @@ export function holdForeign(p, ms = 4000) {
 }
 export const foreignHeld = () => denyWait > 0;
 
-/** @typedef {{key: string, rt: any, name: string, used: number, open: number, started: number, excused?: number, excusing?: boolean, overruns: number[], paused: boolean, life: Life | null, loading: Promise<any> | null, retryAt?: number, frameAt?: number, strikes?: number, tell?: boolean, stale?: boolean}} ForeignSlot
- * `strikes`: blame() (2 = paused); `tell`: say so; `stale`: its guests went with a replaced engine */
+/** @typedef {{key: string, rt: any, name: string, used: number, open: number, started: number, excused?: number, excusing?: boolean, overruns: number[], paused: boolean, life: Life | null, loading: Promise<any> | null, retryAt?: number, frameAt?: number, strikes?: number, tell?: boolean, stale?: boolean, starts?: number, batch?: {frame?: number, ms: number, over: boolean}}} ForeignSlot
+ * `strikes`: blame() (2 = paused); `tell`: say so; `stale`: its guests went with a replaced engine;
+ * `starts`: what files that started took of this frame, not in `used`;
+ * `batch`: what was asked for in the frame `frame`, how long it took to start, `over`: that it counted as an overrun */
 /** @type {Map<string, ForeignSlot>} */
 const slots = new Map();
 /** the slot of every guest call on the stack, innermost last (null = a made-here guest) @type {any[]} */
 const active = [];
 /** the code text each of those calls runs ('' = the app's own bookkeeping) @type {string[]} */
 const activeCode = [];
+/** when each of them started (what is past their number is old) @type {number[]} */
+const activeAt = [];
 
 /** 116: the foreign slot whose code is running right now (innermost guest call), else null. Host work
  * done inside a guest call (storage, messages) reads it to apply that code's caps.
@@ -946,20 +844,26 @@ export const foreignRuntimeCount = () => slots.size;
 /** Once a frame (the flow tick): close the frame's tally for every foreign slot, pause a slot that ran
  * over its budget too often. @param {number} [now] */
 export function foreignFrame(now = performance.now()) {
+	taskUsed = 0; // several frames stepped in one task: each has its own
 	for (const slot of slots.values()) {
 		const used = slot.used;
 		slot.used = 0;
+		slot.starts = 0;
 		slot.excused = 0;
 		slot.frameAt = now;
 		if (slot.paused || used <= FOREIGN_FRAME_MS) continue;
-		slot.overruns = slot.overruns.filter((t) => now - t < OVERRUN_WINDOW_MS);
-		slot.overruns.push(now);
-		if (slot.overruns.length >= OVERRUNS_TO_PAUSE) {
-			slot.paused = true;
-			slot.overruns = [];
-			tellPaused(slot);
-		}
+		overrun(slot, now);
 	}
+}
+
+/** `slot` took too long once more: the third time in OVERRUN_WINDOW_MS pauses it @param {ForeignSlot} slot @param {number} now */
+function overrun(slot, now) {
+	slot.overruns = slot.overruns.filter((t) => now - t < OVERRUN_WINDOW_MS);
+	slot.overruns.push(now);
+	if (slot.overruns.length < OVERRUNS_TO_PAUSE) return;
+	slot.paused = true;
+	slot.overruns = [];
+	tellPaused(slot);
 }
 
 /** @param {ForeignSlot} slot */

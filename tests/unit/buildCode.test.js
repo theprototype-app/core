@@ -119,6 +119,13 @@ describe('a program that goes wrong', () => {
 		expect((await run('texture(1024, (u, v) => ({ rough: fbm(u * 90, v * 90, 0.5, 8) }));', { runMs: 200 })).error).toMatch(/in texture 1 .*tileNoise/);
 		expect((await run('for (;;) {}', { runMs: 100 })).error).not.toMatch(/tileNoise/);
 	});
+	it('one built-in that works past the deadline is stopped too, and the next program runs', async () => {
+		const t0 = performance.now();
+		const out = await run('[].indexOf.call({ length: 1e15 }, 1);', { runMs: 200 });
+		expect(out.error).toMatch(/ran longer than 0\.2 s .*one call/);
+		expect(performance.now() - t0).toBeLessThan(5000);
+		expect((await run('add(box(1, 1, 1))')).triangles).toBe(12);
+	});
 
 	it('has no network, page, storage, clock or unseeded random', async () => {
 		const names = ['fetch', 'XMLHttpRequest', 'WebSocket', 'importScripts', 'indexedDB', 'window', 'document', 'self', 'postMessage', 'process', 'require', 'localStorage', 'setTimeout', '__host', '__limits', '__seed'];

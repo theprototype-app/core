@@ -29,7 +29,13 @@ export function stepped() {
 	const list = pending;
 	pending = [];
 	for (const { by, ...c } of list) {
-		const keeps = contact(c);
+		let keeps = 0;
+		try {
+			keeps = contact(c);
+		} catch (e) {
+			// one thing that cannot be broken (its mesh changed under it) must not stop the run for all
+			console.warn('[break] contact skipped', e);
+		}
 		// it went through: the step had it bounce off a wall that is no longer there
 		if (keeps && by?.body.isValid()) by.body.setLinvel({ x: c.v[0] * keeps, y: c.v[1] * keeps, z: c.v[2] * keeps }, true);
 	}

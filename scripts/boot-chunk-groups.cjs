@@ -540,6 +540,13 @@ function bootChunkGroups({ slots = 640, base = 100, mergeBelow = Number(process.
 }
 
 /**
+ * Lazy modules that must keep a file of their own: never merged, nor is a leaf that leans on one. The vector check gates what a
+ * peer sends (vectorGate.js), so it is small, fetched when the first shape arrives, and a test can hold it back. acorn
+ * (115 KB) is fetched by a played game only when its scene has a behaviour, and then without the editing tools.
+ */
+const LAZY_DEP_APART = /[\\/]src[\\/]lib[\\/]vector[\\/]vectorCore\.js$|[\\/]node_modules[\\/]acorn[\\/]/;
+
+/**
  * 20-file-diet (EDIT-10) — TINY LAZY LEAVES THAT ONE MODULE LOADS RIDE ONE FILE. A lazy leaf is a small module whose
  * ONLY importer is a single `import()` in one other module and that no boot page runs (not in `bootNames`, no static
  * importer, not an entry). The leaves one importer fetches (the debug hooks, the VR mounts Scene opens, the Inspector's
@@ -613,6 +620,7 @@ function classifyLazyLeaves(graph, bootNames, { maxSize = 4096, maxTotal = 16384
 			for (const t of graph.modules.get(stack.pop())?.imports || []) {
 				if (seen.has(t)) continue;
 				seen.add(t);
+				if (LAZY_DEP_APART.test(t)) return Infinity;
 				if (!bootNames.has(t)) {
 					n++;
 					stack.push(t);
@@ -627,7 +635,7 @@ function classifyLazyLeaves(graph, bootNames, { maxSize = 4096, maxTotal = 16384
 		if (staticBy.get(id)?.size || dynBy.get(id)?.size !== 1) continue;
 		const imp = [...dynBy.get(id)][0];
 		if (LAZY_LEAF_APART.test(imp)) continue;
-		if (lazyDeps(id) > maxLazyDeps) continue;
+		if (LAZY_DEP_APART.test(id) || lazyDeps(id) > maxLazyDeps) continue;
 		// leaves of one BOOT chunk's modules are fetched after that chunk, whichever module asks: they share a key
 		const x = (bootNames.get(imp) ?? imp) + '\n' + pull(id, imp);
 		(byImporter.get(x) || byImporter.set(x, []).get(x)).push([id, m.size]);
@@ -674,8 +682,8 @@ function lazyLeafGroup({ priority = 40 } = {}) {
 				// leaves, the full build 880 -> 874 files, play boot 1713.2 -> 1713.0 KB gz (the boot sets are untouched; only
 				// lazy siblings of one importer share a bigger file, fetched after that importer ran, as before).
 				// 2.6.0: 64 -> 80 KB: one more Inspector section pushed the largest leaf out, and its five lazy deps with it
-				// 2.7.0 (fur): 8 -> 12 deps: the full build 869 -> 858 files, play boot unchanged; the vector tools' shared core
-				// joins the mesh and rig tools' leaf file, which only editing tools load.
+				// 2.7.0 (fur): 8 -> 12 deps: the full build 869 -> 858 files, play boot unchanged; the vector
+				// check and acorn stay files of their own (LAZY_DEP_APART).
 				names = classifyLazyLeaves(graph, boot.names, { sigs: boot.sigs, maxSize: 16384, maxTotal: 81920, maxLazyDeps: 12 });
 				if (process.env.TP_BOOT_CHUNKS_DUMP && names.size) require('fs').appendFileSync(process.env.TP_BOOT_CHUNKS_DUMP + '.lazy', JSON.stringify([...names]) + '\n');
 				if (names.size) console.log(`boot-chunk-groups: ${names.size} lazy leaves into ${new Set(names.values()).size} files`);

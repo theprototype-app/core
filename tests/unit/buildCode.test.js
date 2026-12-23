@@ -245,6 +245,36 @@ describe('the small things', () => {
 		expect(slope[4]).toBe(128);
 	});
 	it('codeError without a stack is still a message', () => expect(codeError(new Error('x'), 'a')).toEqual({ error: 'x' }));
+	it('a thrown error with a very long name gives a short answer', () => {
+		const r = codeError({ name: 'N'.repeat(5e6), message: 'boom' }, 'a');
+		expect(r.error.length).toBeLessThan(700);
+		expect(r.error).toMatch(/^N{80}: boom$/);
+		expect(codeError({ name: 'TypeError', message: 'x is not a function' }, 'a').error).toBe('TypeError: x is not a function');
+	});
+	it('a wrap too small to scale by is not taken that way, and a uv has a largest size (no texture coordinate may become infinite)', () => {
+		const wrapOf = (/** @type {any} */ wrap) => {
+			const t = oneTriangle();
+			t.meta.items[0].wrap = wrap;
+			return /** @type {any} */ (validateBuild(t.meta, t.buffers)).items[0].wrap;
+		};
+		expect(wrapOf([2, 0])).toEqual([2, 0]); // 0 = not wrapped that way
+		// per way round: too small = not wrapped that way (the tile scale stays, as for 0), too large = the most
+		expect(wrapOf([1e-310, 1])).toEqual([0, 1]);
+		expect(wrapOf([1, 1e-9])).toEqual([1, 0]);
+		expect(wrapOf([1, 1e12])).toEqual([1, 1e6]);
+		expect(wrapOf([-3, NaN])).toEqual([0, 0]);
+		expect(wrapOf([1, '2'])).toBe(null);
+		expect(wrapOf([0.001, 1000])).toEqual([0.001, 1000]);
+		const uvOf = (/** @type {number} */ big) => {
+			const t = oneTriangle();
+			t.meta.items[0].uv = 2;
+			t.buffers.push(f32(0, 0, 1, 0, 0, big));
+			return /** @type {any} */ (validateBuild(t.meta, t.buffers));
+		};
+		expect(uvOf(1e6).error).toBeUndefined();
+		expect(uvOf(1e30).error).toMatch(/a uv is not a number, or over/);
+		expect(uvOf(-1e30).error).toMatch(/a uv is not a number, or over/);
+	});
 	it('the page keeps its 250 ms: a longer deadline is refused there', () => {
 		expect(ENTRY_DEADLINE_MS).toBe(250);
 		/** @type {any} */ (globalThis).window = {};

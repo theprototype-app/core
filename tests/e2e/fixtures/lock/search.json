@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-12-23T10:48:23.640Z",
+	"recordedAt": "2026-12-23T18:19:51.359Z",
 	"settings": {
 		"Theme": {
 			"rows": [
@@ -5411,6 +5411,7 @@
 		"object": {
 			"": [
 				"Array",
+				"Breakable",
 				"Cloth",
 				"Constraints",
 				"Deform",
@@ -5533,6 +5534,9 @@
 			],
 			"cloth": [
 				"Cloth"
+			],
+			"breakable": [
+				"Breakable"
 			],
 			"physics": [
 				"Physics",

@@ -586,7 +586,7 @@ export {
 	correctRemoteStamp,
 	dropPeerClock
 } from './sessionClock';
-export { sendClockPing, answerClockPing, applyClockPong, startClockSync } from './clockSync';
+export { sendClockPing, answerClockPing, applyClockPong, startClockSync, forgetClockPings } from './clockSync';
 
 // ---- debug ----------------------------------------------------------------------
 

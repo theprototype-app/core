@@ -44,7 +44,7 @@ describe('the listing', () => {
 		const storm = /** @type {any} */ (planStorm({ style: 'distant', near: 5000, far: 5000, intensity: 1, rate: 13.5 })).words;
 		const sky = /** @type {any} */ (planSky({ rain: { level: 1 }, fog: null, exposure: 2 }, { presets: {}, hdris: {}, payload: {}, preset: 'studio', exposure: 1 })).words;
 		const asked = cleanSummary('the sky: ' + skyWords({ storm, wind: ['wind 39.5 m/s toward -180°, gusts 100 %'], named: named.words, sky, rain: true }).join(', '));
-		for (const w of ['storm with lightning', '13.5 strikes a minute', 'thunder', 'wind 39.5 m/s', 'the rain']) expect(asked).toContain(w);
+		for (const w of ['storm with lightning', '13.5 strikes a minute', 'thunder', 'wind 39.5 m/s', 'rain at 100 %']) expect(asked).toContain(w);
 	});
 	it('a style is named only while its distance and strength are its own', () => {
 		expect(planStorm({ style: 'distant' }).words[0]).toContain('a distant storm');
@@ -58,6 +58,18 @@ describe('the listing', () => {
 		expect(tool).toMatch(/LOOK_FIELDS = \[[^\]]*'storm'/); // beside a wind, the storm is still planned
 		expect(lookKindOf('set_sky')).toBe('sky');
 		expect(lookKindOf('set_storm')).toBe(null); // no standing answer covers it
+	});
+	it('a rain asks as itself too: an Always for the sky was given before it could wet every surface', () => {
+		const tool = readFileSync('src/lib/ai/sceneSetupTools.js', 'utf8');
+		expect(tool).toMatch(/args\?\.rain !== undefined \? \{ askAs: 'set_rain' \}/);
+		expect(lookKindOf('set_rain')).toBe(null);
+		const now = { presets: {}, hdris: {}, payload: {}, preset: 'studio', exposure: 1 };
+		const words = (/** @type {any} */ rain) => /** @type {any} */ (planSky({ rain }, now)).words[0];
+		expect(words({ level: 0.75, puddles: 1 })).toBe('rain at 75 %');
+		expect(words({ level: 7 })).toBe('rain at 100 %');
+		expect(words({ puddles: 1 })).toBe('the rain');
+		expect(words({ level: 0, puddles: 1 })).toBe('no rain'); // standing water is level x puddles: nothing stays wet
+		expect(words(null)).toBe('no rain');
 	});
 	it('has the storm under the sky action, behind the same question as the sky', () => {
 		const sky = JSON.stringify(setLook).match(/"storm":\{"type":\["string","object","null"\]/g);

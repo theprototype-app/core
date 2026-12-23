@@ -231,9 +231,12 @@ export async function undoLastCalls(count, opts = /** @type {{preview?: boolean,
 		};
 	});
 	const conflicts = undoConflicts(rows, peerEditLog(), { ignoreMovesUntil: simSeenAt, nameOf, peerName: agentName });
-	// 107b H1: say what it would take back, and change nothing
-	if (opts.preview) return previewAnswer(lines.map((l) => ({ tool: l.tool, text: l.text })), conflicts);
+	// weather asks each time it is set: taking back the call that removed it is no way round that question
+	const weather = conflicts.length ? '' : (await import('./historyWords.js')).weatherRefusal(lines.flatMap((l) => stepsOf(l) ?? []), 'undo', get((await import('./environment')).environment));
+	// 107b H1: say what it would take back, or why the real call would refuse, and change nothing
+	if (opts.preview) return previewAnswer(lines.map((l) => ({ tool: l.tool, text: l.text })), conflicts, weather);
 	if (conflicts.length) return { error: conflictWords(conflicts), refused: true, conflicts, undone: [] };
+	if (weather) return { error: weather, refused: true, undone: [] };
 	/** @type {{tool: string, text: string}[]} */
 	const undone = [];
 	for (const line of lines) {
@@ -246,12 +249,17 @@ export async function undoLastCalls(count, opts = /** @type {{preview?: boolean,
 	return { undone, count: undone.length, ...(undone.length < count ? { note: 'Only ' + undone.length + ' of yours could be undone.' } : {}) };
 }
 
+/** the refusal's words for a preview: the real call has not been made @param {string} weather */
+const weatherPreview = (weather) => weather.replace(/^not (undone|redone): that would/, 'The real call would refuse: it would').replace(' Nothing was changed.', '');
+
 /**
  * 107b H1: a preview's answer — what a plain history would take back, or why it would refuse. Nothing changed.
  * @param {{tool: string, text: string}[]} would @param {any[]} conflicts
+ * @param {string} [weather] why the real call would refuse for weather (historyWords.weatherRefusal), '' = it would not
  */
-export function previewAnswer(would, conflicts) {
+export function previewAnswer(would, conflicts, weather = '') {
 	if (conflicts.length) return { preview: true, wouldRefuse: true, conflicts, note: conflictWords(conflicts) };
+	if (weather) return { preview: true, wouldRefuse: true, note: weatherPreview(weather) };
 	return { preview: true, wouldUndo: would, count: would.length, note: 'Nothing changed yet. Call history {action: "undo"} without preview to take ' + (would.length === 1 ? 'it' : 'these') + ' back.' };
 }
 
@@ -423,8 +431,11 @@ export async function redoLastCalls(count, opts = /** @type {{preview?: boolean,
 		peerEditLog(),
 		{ ignoreMovesUntil: simSeenAt, nameOf, peerName: agentName }
 	);
+	const weather = conflicts.length ? '' : (await import('./historyWords.js')).weatherRefusal(take.flatMap((c) => c.steps), 'redo', get((await import('./environment')).environment));
+	if (opts.preview && weather) return { preview: true, wouldRefuse: true, note: weatherPreview(weather) };
 	if (opts.preview) return conflicts.length ? { preview: true, wouldRefuse: true, conflicts, note: conflictWords(conflicts).replace(/^not undone/, 'not redone').replace('undoing', 'redoing') } : { preview: true, wouldRedo: take.map((c) => ({ tool: c.line.tool, text: c.line.text })), count: take.length };
 	if (conflicts.length) return { error: conflictWords(conflicts).replace(/^not undone/, 'not redone').replace('undoing', 'redoing'), refused: true, conflicts, redone: [] };
+	if (weather) return { error: weather, refused: true, redone: [] };
 	/** @type {any} */
 	const p = get(peers);
 	const me = String(p?.peer?.id || 'me').toLowerCase();

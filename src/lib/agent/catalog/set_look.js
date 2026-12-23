@@ -24,7 +24,7 @@ export default {
 					transparent: { type: 'boolean' },
 					params: {
 						type: 'object',
-						description: 'any other material number, e.g. {"clearcoat": 1, "transmission": 0.9, "ior": 1.5} (those need type MeshPhysicalMaterial)'
+						description: 'any other material number, e.g. {"clearcoat": 1, "transmission": 0.9, "ior": 1.5} (those need type MeshPhysicalMaterial). relief = real depth: cobbles, bricks, blocks, stone, planks, rooftiles, cracked, panels, hextiles, carved, or {surface or from: normal | color, depth, metres, seed, tint, shadow, cut}, or false'
 					},
 					pattern: {
 						description: 'a procedural albedo texture by name: wood, planks, brick, tiles, marble, stone, concrete, metal, grass, sand, fabric, checker, stripes, noise; offline CC0 photos: cobbles, plaster, thatch, old-planks, cast-concrete, floor-tiles, or {name, colors: [dark, light], scale, seed, size}; it becomes a library image first'
@@ -43,7 +43,8 @@ export default {
 							roughness: { type: ['string', 'object', 'null'] },
 							metalness: { type: ['string', 'object', 'null'] },
 							emissive: { type: ['string', 'object', 'null'] },
-							ao: { type: ['string', 'object', 'null'] }
+							ao: { type: ['string', 'object', 'null'] },
+							height: { type: ['string', 'object', 'null'] }
 						}
 					},
 					type: {
@@ -277,9 +278,9 @@ export default {
 			full: 'add_relief',
 			title: 'Give a surface a fine relief',
 			marks: { destructive: true },
-			actionBrief: 'Fine structure: weave, grain, leather, stone, hammered, brushed, grit.',
+			actionBrief: 'Fine, no depth: weave, grain, leather, stone, hammered, brushed, grit.',
 			description:
-				'Give objects or whole models a fine surface structure as a normal map, sized in real metres on each surface: kind weave (cloth), grain (wood fibres), leather, stone, hammered (metal), brushed (metal), grit. scale = one feature in metres, depth = how deep; both have a usual value per kind. It keeps the material\'s tiling and repeats with it. Needs UVs. A material that already has a normal map is left alone unless replace is true. Objects sharing the material all get it. One undo step per material.',
+				'Give objects or whole models a fine surface structure as a normal map (for stones, bricks or planks with real depth use set_material params.relief), sized in real metres on each surface: kind weave (cloth), grain (wood fibres), leather, stone, hammered (metal), brushed (metal), grit. scale = one feature in metres, depth = how deep; both have a usual value per kind. It keeps the material\'s tiling and repeats with it. Needs UVs. A material that already has a normal map is left alone unless replace is true. Objects sharing the material all get it. One undo step per material.',
 			parameters: {
 				type: 'object',
 				properties: {

@@ -743,7 +743,7 @@ export const ACTION_BRIEF = freeze({
 	"edit_shader": "Change a shader graph: params [{node, param, value}] and more.",
 	"bake_shader": "Draw a shader into the colour texture, so the look stays without the shader.",
 	"bake_mesh_maps": "Bake a detailed mesh into a lighter one's normal and AO maps, or its own AO; to vertices = soft contact shading, no UVs.",
-	"add_relief": "Fine structure: weave, grain, leather, stone, hammered, brushed, grit.",
+	"add_relief": "Fine, no depth: weave, grain, leather, stone, hammered, brushed, grit.",
 	"describe_shader_nodes": "The shader node catalog: types, params, inputs, outputs.",
 	"preview_shader": "A picture of one shader on a sample sphere.",
 	"shader_code": "Your own GLSL on objects (vertex + fragment); use: false = back to the graph.",

@@ -8,7 +8,7 @@ import animation from '../../src/lib/nodes/families/animation.js';
 import { nodeTickOf, coreRegistryErrors } from '../../src/lib/nodes/index.js';
 
 const def = (type) => animation.nodes.find((n) => n.type === type);
-const MOVED = ['hoveranimate', 'toggleanim', 'shake', 'spin', 'turntable', 'rotor', 'flowfloat', 'bounce', 'orbit', 'oscillate', 'moveto', 'rotateto', 'scaleto', 'pathpatrol', 'followpath', 'wander', 'ambientanimal', 'orientvelocity', 'bodywave', 'windsway', 'windzone', 'waterflow', 'wetness', 'wetzone', 'jointtarget'];
+const MOVED = ['hoveranimate', 'toggleanim', 'shake', 'spin', 'turntable', 'rotor', 'flowfloat', 'bounce', 'orbit', 'oscillate', 'moveto', 'rotateto', 'scaleto', 'pathpatrol', 'followpath', 'wander', 'ambientanimal', 'orientvelocity', 'bodywave', 'windsway', 'windzone', 'waterflow', 'wetness', 'wetzone', 'reliefdepth', 'jointtarget'];
 const vec = () => ({
 	x: 0, y: 0, z: 0,
 	set(x, y, z) { Object.assign(this, { x, y, z }); return this; },

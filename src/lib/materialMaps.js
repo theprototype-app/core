@@ -2,8 +2,7 @@
 // plus its tiling / offset / rotation; every edit reaches every peer and undoes as one step. The textures
 // themselves are in materialMapTextures.js. Its body registers a history kind, so nothing in history's
 // import subtree may reach this module (the shaderSync rule).
-import { get } from 'svelte/store';
-import { objectsGroup, pokeScene } from '../stores/sceneStore';
+import { pokeScene } from '../stores/sceneStore';
 import { showToast } from '../stores/appStore';
 import {
 	materialAt,
@@ -12,8 +11,9 @@ import {
 	setMaterialParam
 } from './materialsHandler';
 import { recordEntry, registerHistoryKind, registerHistoryMerge, beginHistoryBatch, endHistoryBatch, historyBatchOpen, sameJson } from '$lib/history';
-import { isMapSlotKey, isMapSlotImage, normalizeTexTransform, MAP_SLOTS, NORMAL_STRENGTH_MAX } from './materialParamRules.js';
-import { applyMapSlotTo, applyTexTransform, applyNormalStrength, mapSlotFilled, mapSlotUrl, normalStrengthOf, texTransformOf } from './materialMapTextures.js';
+import { isMapSlotKey, isMapSlotImage, normalizeTexTransform, normalizeRelief, MAP_SLOTS, NORMAL_STRENGTH_MAX } from './materialParamRules.js';
+import { applyMapSlotTo, applyTexTransform, applyNormalStrength, applyRelief, mapSlotFilled, mapSlotUrl, normalStrengthOf, texTransformOf } from './materialMapTextures.js';
+import { objectOf } from './materialMapReceive.js'; // the other half: what a peer's edit runs, and all of this Play boots with
 import { linkedEdit, linkedOthers } from './slotDraw.js'; // 105-slots LINK (the boot gate of slotLinks.js)
 
 /**
@@ -33,13 +33,6 @@ function withLinked(uuids, slot) {
 	return out;
 }
 
-/** @param {string} uuid */
-function objectOf(uuid) {
-	/** @type {any} */
-	const group = get(objectsGroup);
-	return group?.getObjectByProperty?.('uuid', uuid) ?? null;
-}
-
 /** @param {string} uuid @param {string} key @param {string | null} url @param {number} slot */
 function sendSlot(uuid, key, url, slot) {
 	broadcastMaterial({ type: 'objectparams', parameter: 'mapSlot', uuid, key, map: url, ...(slot ? { slot } : {}) });
@@ -57,6 +50,8 @@ registerHistoryKind('materialmaps', (entry, state) => {
 		sendSlot(entry.uuid, entry.key, state.value, entry.slot ?? 0);
 	} else if (entry.param === 'transform') {
 		sendTransform(entry.uuid, material, state.value, entry.slot ?? 0);
+	} else if (entry.param === 'relief') {
+		sendRelief(entry.uuid, material, state.value, entry.slot ?? 0);
 	} else if (entry.param === 'normalStrength') {
 		applyNormalStrength(material, object, state.value);
 		broadcastMaterial({ type: 'objectparams', parameter: 'normalStrength', uuid: entry.uuid, value: state.value, ...(entry.slot ? { slot: entry.slot } : {}) });
@@ -81,6 +76,15 @@ function sendTransform(uuid, material, transform, slot) {
 	broadcastMaterial({ type: 'objectparams', parameter: 'texTransform', uuid, transform, ...(slot ? { slot } : {}) });
 }
 
+/** @param {string} uuid @param {any} material @param {any} relief @param {number} slot */
+function sendRelief(uuid, material, relief, slot) {
+	applyRelief(material, relief);
+	broadcastMaterial({ type: 'objectparams', parameter: 'relief', uuid, relief, ...(slot ? { slot } : {}) });
+}
+
+/** the depth (m) a height map starts at */
+export const DEPTH_START = 0.03;
+
 /**
  * A map multiplies a value, so on the wrong value it shows nothing at all: metalness 0 hides a metalness
  * map whatever it holds, and a black emissive colour hides an emissive map. Setting the map lifts the
@@ -93,6 +97,8 @@ function liftValueFor(object, key, slot = 0) {
 	if (!material) return;
 	if (key === 'metalnessMap' && material.metalness === 0) setMaterialParam(object.uuid, 'metalness', 1, true, slot);
 	if (key === 'roughnessMap' && material.roughness === 0) setMaterialParam(object.uuid, 'roughness', 1, true, slot);
+	// three's default height is 1 (metre): a first height map starts at a depth that looks like a surface
+	if (key === 'bumpMap' && material.bumpScale === 1) setMaterialParam(object.uuid, 'bumpScale', DEPTH_START, true, slot);
 	if (key === 'emissiveMap' && material.emissive?.getHex?.() === 0) setMaterialParam(object.uuid, 'emissive', '#ffffff', true, slot);
 }
 
@@ -108,8 +114,9 @@ export async function asOneStep(label, fn) {
 	}
 }
 
-/** @param {string[]} uuids @param {string} key @param {string} url @param {number} slot @returns {number} */
-function applyUrlToSlot(uuids, key, url, slot) {
+/** The write half of a map slot: one decoded picture on many objects, all at once (nothing awaited).
+ * @param {string[]} uuids @param {string} key @param {string} url @param {number} slot @returns {number} */
+export function applyUrlToSlot(uuids, key, url, slot) {
 	let applied = 0;
 	const asked = new Set(uuids);
 	for (const [uuid, at] of withLinked(uuids, slot)) {
@@ -135,7 +142,7 @@ function applyUrlToSlot(uuids, key, url, slot) {
  */
 export async function setObjectsMapSlot(uuids, key, file, slot = 0, allowed = () => true) {
 	if (!isMapSlotKey(key)) return 0;
-	const url = await decodeTextureFile(file, 0.9);
+	const url = await decodeTextureFile(file, 0.9, key === 'bumpMap'); // a lossy height map shows its blocks as steps
 	if (!url || !allowed()) return 0;
 	const label = MAP_SLOTS.find((entry) => entry.key === key)?.label ?? 'Map';
 	const applied = await asOneStep(label + ' map', async () => applyUrlToSlot(uuids, key, url, slot));
@@ -183,17 +190,20 @@ function commitPaintedMapSlotOne(uuid, key, before, url, slot) {
  */
 export async function removeObjectsMapSlot(uuids, key, slot = 0) {
 	if (!isMapSlotKey(key)) return;
-	await asOneStep('Remove map', async () => {
-		for (const [uuid, at] of withLinked(uuids, slot)) {
-			const object = objectOf(uuid);
-			const material = object && materialAt(object, at);
-			// an image still loading counts as set: the Remove has to beat it
-			if (!mapSlotFilled(material, key)) continue;
-			recordEntry({ kind: 'materialmaps', uuid, param: 'slot', key, ...(at ? { slot: at } : {}), before: { value: mapSlotUrl(material, key) }, after: { value: null } });
-			applyMapSlotTo(material, key, null, object);
-			sendSlot(uuid, key, null, at);
-		}
-	});
+	await asOneStep('Remove map', async () => clearSlot(uuids, key, slot));
+}
+
+/** @param {string[]} uuids @param {string} key @param {number} slot */
+export function clearSlot(uuids, key, slot) {
+	for (const [uuid, at] of withLinked(uuids, slot)) {
+		const object = objectOf(uuid);
+		const material = object && materialAt(object, at);
+		// an image still loading counts as set: the Remove has to beat it
+		if (!mapSlotFilled(material, key)) continue;
+		recordEntry({ kind: 'materialmaps', uuid, param: 'slot', key, ...(at ? { slot: at } : {}), before: { value: mapSlotUrl(material, key) }, after: { value: null } });
+		applyMapSlotTo(material, key, null, object);
+		sendSlot(uuid, key, null, at);
+	}
 }
 
 /**
@@ -217,6 +227,27 @@ function setTexTransformOne(uuid, patch, slot) {
 	return true;
 }
 
+/**
+ * fx-relief: deep relief on, changed (part of it) or off (null).
+ * @param {string} uuid @param {{shadow?: boolean, cut?: boolean} | null} patch @param {number} [slot]
+ */
+export function setRelief(uuid, patch, slot = 0) {
+	return linkedEdit(objectOf(uuid), slot, () => setReliefOne(uuid, patch, slot), (other, at) => setReliefOne(other, patch, at), 'Deep relief');
+}
+
+/** @param {string} uuid @param {any} patch @param {number} slot */
+function setReliefOne(uuid, patch, slot) {
+	const material = materialAt(objectOf(uuid), slot);
+	if (!material || !('bumpMap' in material)) return false;
+	const before = normalizeRelief(material.userData.relief);
+	const after = patch && normalizeRelief({ ...before, ...patch });
+	if (sameJson(before, after)) return true;
+	recordEntry({ kind: 'materialmaps', uuid, param: 'relief', ...(slot ? { slot } : {}), before: { value: before }, after: { value: after } });
+	material.userData.tpEdited = true;
+	sendRelief(uuid, material, after, slot);
+	return true;
+}
+
 /** @param {string} uuid @param {number} value @param {number} [slot] */
 export function setNormalStrength(uuid, value, slot = 0) {
 	return linkedEdit(objectOf(uuid), slot, () => setNormalStrengthOne(uuid, value, slot), (other, at) => setNormalStrengthOne(other, value, at), 'Normal strength');
@@ -233,24 +264,4 @@ function setNormalStrengthOne(uuid, value, slot) {
 	material.userData.tpEdited = true;
 	broadcastMaterial({ type: 'objectparams', parameter: 'normalStrength', uuid, value: next, ...(slot ? { slot } : {}) });
 	return true;
-}
-
-// ---- the receive side ----------------------------------------------------------------------------
-
-/** @param {any} data an objectparams message that wireValidate has passed */
-export function receiveMapSlot(data) {
-	const object = objectOf(data.uuid);
-	if (!object || !isMapSlotKey(data.key) || !isMapSlotImage(data.map)) return;
-	applyMapSlotTo(materialAt(object, data.slot ?? 0), data.key, data.map, object);
-}
-
-/** @param {any} data */
-export function receiveTexTransform(data) {
-	applyTexTransform(materialAt(objectOf(data.uuid), data.slot ?? 0), data.transform);
-}
-
-/** @param {any} data */
-export function receiveNormalStrength(data) {
-	const object = objectOf(data.uuid);
-	applyNormalStrength(materialAt(object, data.slot ?? 0), object, Number(data.value));
 }

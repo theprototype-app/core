@@ -19,7 +19,7 @@ const relief = (page, id, patch) => page.evaluate(([u, p]) => window.__tp.test.v
 
 /** the middle of the view's own still, as luminance; kept as a file with SHOTS */
 async function still(page, name) {
-	const { url, px, red } = await page.evaluate(async () => {
+	const { url, px, red, near } = await page.evaluate(async () => {
 		const s = window.__tp.test.v1;
 		const data = await (await s.cinematicState.cinematicView()).grabCinematic();
 		const img = new Image();
@@ -36,13 +36,19 @@ async function still(page, name) {
 			for (let i = row * 160; i < (row + 12) * 160; i++) (r += d[i * 4]), (g += d[i * 4 + 1]);
 			return r / g;
 		});
-		return { url: data, red, px: Array.from({ length: 160 * 160 }, (_, i) => (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3) };
+		// the nearest part of the floor, where a stone's side is more than a pixel or two high
+		c.width = 600;
+		c.height = 100;
+		x.drawImage(img, 0, img.height * 0.75, img.width, img.height * 0.25, 0, 0, 600, 100);
+		const f = x.getImageData(0, 0, 600, 100).data;
+		const near = Array.from({ length: 60000 }, (_, i) => (f[i * 4] + f[i * 4 + 1] + f[i * 4 + 2]) / 3);
+		return { url: data, red, near, px: Array.from({ length: 160 * 160 }, (_, i) => (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3) };
 	});
 	if (process.env.SHOTS) {
 		fs.mkdirSync(process.env.SHOTS, { recursive: true });
 		fs.writeFileSync(path.join(process.env.SHOTS, name + '.png'), Buffer.from(url.split(',')[1], 'base64'));
 	}
-	return Object.assign(px, { red });
+	return Object.assign(px, { red, near });
 }
 const apart = (a, b) => a.reduce((sum, x, i) => sum + Math.abs(x - b[i]), 0) / a.length;
 
@@ -123,8 +129,8 @@ h.run(async () => {
 	const film = await still(page, 'cinematic-film');
 	const film2 = await still(page, 'cinematic-film-2');
 	// a film darkens stone; steep sides that mirror the sun would flash white
-	const flash = film.filter((x, i) => i > 160 * 90 && x - back[i] > 40).length / (160 * 69);
-	h.check(flash < 0.002, `rain: no stone side flashes white under a thin film (${(flash * 100).toFixed(2)} % of the floor)`);
+	const flash = film.near.filter((x, i) => x - back.near[i] > 40).length / film.near.length;
+	h.check(flash < 0.002, `rain: no stone side flashes white under a thin film (${(flash * 100).toFixed(2)} % of the near floor)`);
 	await rain(0.6);
 	await page.waitForTimeout(1500);
 	const pools = await still(page, 'cinematic-puddles');

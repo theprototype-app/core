@@ -18,7 +18,7 @@ describe('a post effects document from the room', () => {
 		scenePostRestore({});
 		vi.advanceTimersByTime(5000);
 		flashGuard.reset();
-		stamp = Date.now() + 1000;
+		stamp = Math.max(Date.now(), postStackFor(POST_SCENE_KEY).changedAt) + 1000; // a restore stamps past what was here
 	});
 	afterEach(() => vi.useRealTimers());
 
@@ -79,11 +79,41 @@ describe('a post effects document from the room', () => {
 		expect(changes.length).toBeGreaterThan(1);
 		for (let i = 1; i < changes.length; i++) expect(changes[i] - changes[i - 1]).toBeGreaterThanOrEqual(2000);
 	});
-	it('a document that draws nothing before and after is not held back', () => {
+	it('a document with no effects before and after is not held back; switching one off and on is a change like any other', () => {
 		for (let i = 0; i < 20; i++) {
-			applyRemoteScenePost(doc(i / 20, { enabled: false }));
-			expect(level()).toBe(i / 20);
+			const before = postStackFor(POST_SCENE_KEY).changedAt;
+			applyRemoteScenePost({ type: 'scenepost', enabled: i % 2 === 0, effects: [], changedAt: (stamp += 10) });
+			expect(postStackFor(POST_SCENE_KEY).changedAt).not.toBe(before);
 		}
+		// a device's look override can draw a document that is switched off
+		let shown = 0;
+		for (let i = 0; i < 100; i++) {
+			const before = level();
+			applyRemoteScenePost(doc(i % 2, { enabled: false }));
+			if (level() !== before) shown++;
+			vi.advanceTimersByTime(5);
+		}
+		expect(shown).toBeLessThanOrEqual(FLASHES_PER_SECOND + 1);
+	});
+	it('the scene document goes first, and a document sent again keeps its place in the line', () => {
+		for (const key of ['cam-a', 'cam-b', 'cam-c']) applyRemoteScenePost(doc(0.5, { key }));
+		applyRemoteScenePost(doc(0.1));
+		applyRemoteScenePost(doc(0.2)); // the two changes of this second are used
+		for (const key of ['cam-a', 'cam-b', 'cam-c']) applyRemoteScenePost(doc(0.6, { key }));
+		applyRemoteScenePost(doc(0.9));
+		for (let i = 0; i < 300; i++) {
+			applyRemoteScenePost(doc(0.6 + (i % 2) / 10, { key: 'cam-a' })); // sent again and again
+			vi.advanceTimersByTime(10);
+			if (i === 110) expect(level()).toBe(0.9); // first in the next second
+		}
+		expect(level('cam-b')).toBe(0.6);
+		expect(level('cam-c')).toBe(0.6);
+	});
+	it('a restore is stamped past a stamp that lies ahead of the clock', () => {
+		applyRemoteScenePost({ ...doc(0.4), changedAt: Date.now() + 3_600_000 });
+		const ahead = postStackFor(POST_SCENE_KEY).changedAt;
+		scenePostRestore({ enabled: true, effects: [] });
+		expect(postStackFor(POST_SCENE_KEY).changedAt).toBeGreaterThan(ahead);
 	});
 	it('a change made here answers the one that waits, and a joiner hears the newest', () => {
 		applyRemoteScenePost(doc(0));

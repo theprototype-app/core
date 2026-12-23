@@ -610,15 +610,16 @@ const held = new Map();
 let heldTimer = null;
 let unlike = 0;
 
-/** what a document draws, as one string to compare; one that draws nothing is 'off' whatever it holds. A document
+/** what a document draws, as one string to compare; one with no effects is 'off' whatever else it holds (its own
+ * on / off switch is compared: a device's look override can draw a document that is switched off). A document
  * with a value that JSON would blur (not a finite number, not a plain record or list) never compares equal.
  * @param {PostStack} doc */
 function drawnOf(doc) {
-	if (!doc.enabled || !doc.effects.length) return 'off';
+	if (!doc.effects.length) return 'off';
 	let blurred = false;
 	let text = '';
 	try {
-		text = JSON.stringify([doc.effects, doc.mode ?? 'append'], (key, v) => {
+		text = JSON.stringify([doc.enabled !== false, doc.effects, doc.mode ?? 'append'], (key, v) => {
 			if (typeof v === 'number' ? !Number.isFinite(v) || Object.is(v, -0) : typeof v === 'bigint' || typeof v === 'function' || typeof v === 'symbol') blurred = true;
 			else if (v && typeof v === 'object' && !Array.isArray(v)) {
 				const proto = Object.getPrototypeOf(v);
@@ -641,22 +642,27 @@ function localStamp(key) {
 	return stamp;
 }
 
-/** show what may be shown now, oldest wait first; the rest waits on */
+/** show what may be shown now: the scene's document first, then the others in the order they began to wait (a
+ * document sent again keeps its place, so no sender can keep another document waiting); the rest waits on */
 function showHeld() {
-	for (const [key, doc] of [...held]) {
-		const nowMs = typeof performance === 'undefined' ? Date.now() : performance.now();
-		// a camera's document that is new here is taken at once, so a joiner has them all however many a scene has.
-		// Once per document on this page (nothing a peer sends removes one), so it cannot repeat
-		const fresh = key !== POST_SCENE_KEY && !Object.hasOwn(get(postStacks), key);
-		if (!fresh && drawnOf(doc) !== drawnOf(postStackFor(key)) && !flashGuard.allow(nowMs, get(reducedFlash))) break;
-		held.delete(key);
-		postStacks.update((map) => ({ ...map, [key]: doc }));
+	try {
+		const line = [...held].sort((a, b) => Number(b[0] === POST_SCENE_KEY) - Number(a[0] === POST_SCENE_KEY));
+		for (const [key, doc] of line) {
+			const nowMs = typeof performance === 'undefined' ? Date.now() : performance.now();
+			// a camera's document that is new here is taken at once, so a joiner has them all however many a scene has.
+			// Once per document on this page (nothing a peer sends removes one), so it cannot repeat
+			const fresh = key !== POST_SCENE_KEY && !Object.hasOwn(get(postStacks), key);
+			if (!fresh && drawnOf(doc) !== drawnOf(postStackFor(key)) && !flashGuard.allow(nowMs, get(reducedFlash))) break;
+			held.delete(key);
+			postStacks.update((map) => ({ ...map, [key]: doc }));
+		}
+	} finally {
+		if (held.size)
+			heldTimer ??= setTimeout(() => {
+				heldTimer = null;
+				showHeld();
+			}, HELD_RETRY_MS);
 	}
-	if (held.size)
-		heldTimer ??= setTimeout(() => {
-			heldTimer = null;
-			showHeld();
-		}, HELD_RETRY_MS);
 }
 
 /** Remote/handshake apply: newest change wins (the environment/scenePhysics
@@ -668,10 +674,7 @@ export function applyRemoteScenePost(data) {
 	const incoming = normalizeScenePost(data);
 	if (!(incoming.changedAt <= sessionNow() + STAMP_AHEAD_MS)) return false;
 	if (incoming.changedAt <= Math.max(postStackFor(key).changedAt || 0, held.get(key)?.changedAt || 0)) return false;
-	// the newest of a document goes to the end of the line: one document sent again and again cannot keep the
-	// others waiting
-	held.delete(key);
-	held.set(key, incoming);
+	held.set(key, incoming); // in the place its document already has in the line, when it has one
 	showHeld();
 	return true;
 }
@@ -760,8 +763,10 @@ export function scenePostRestore(payload, replicate = false) {
 			: { [POST_SCENE_KEY]: payload };
 	/** @type {Record<string, PostStack>} */
 	const next = {};
-	let stamp = sessionNow();
+	// past every stamp this device knows, shown or waiting (a peer's may lie ahead of the clock), so the room takes it
+	let stamp = Math.max(sessionNow(), ...[...Object.values(get(postStacks)), ...held.values()].map((doc) => (doc.changedAt || 0) + 1));
 	for (const key of Object.keys(source)) {
+		if (key === '__proto__') continue;
 		const doc = normalizeScenePost(source[key]);
 		// a restore is an authoritative local write, so it must WIN over whatever
 		// changedAt the save happens to carry (an old file's stamp is in the past);

@@ -3,6 +3,7 @@
  * peerHandler's `dispatch` calls the one for `data.type` after every gate has passed; nothing here checks who
  * may send what. This module never imports peerHandler: the PeerConnection comes in as `self`.
  */
+import { loadSoft } from '../softbody/softProps.js';
 import { busyHooks, heardBeforeHeal } from '$lib/lockHeld'; // plan 90 A2
 import { sessionNow } from '$lib/sessionClock';
 import { stampsClearedAt, editedAt, KNOWN_SENT } from '$lib/editStamps'; // an agent's drop-time edits
@@ -966,6 +967,10 @@ export const APPLY = {
 	decalstamp(self, conn, data, dispatch) {
 			// 102 M3: a mark the stepping peer stamped — every peer draws the same one
 			decalStampLazy((m) => m.applyRemoteDecalStamp(data));
+	},
+	clothtear(self, conn, data, dispatch) {
+			// where cloth tore in this run: the deciding peer says it, everybody cuts the same place
+			loadSoft().then((s) => s.applyClothTear(data));
 	},
 	particleburst(self, conn, data, dispatch) {
 			// PFX-A: shared-timestamp burst — every peer seeds the identical

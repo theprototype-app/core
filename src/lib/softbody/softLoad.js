@@ -50,6 +50,9 @@ export function ropePull(group, object) {
 	return { pull: Math.min(1, span / length), span, length };
 }
 
+/** On Tear node -> how much of its cloth has come apart in this run, 0..1 (tearNodes.js writes it) @type {Map<string, number>} */
+export const tornShare = new Map();
+
 /** the top-level object an end belongs to (only those have bodies) @param {any} object @param {any} group */
 function rootOf(object, group) {
 	while (object && object.parent !== group) object = object.parent;

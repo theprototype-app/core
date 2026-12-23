@@ -285,7 +285,7 @@ const smallValue = (v, deep) =>
 	v == null || typeof v === 'number' || typeof v === 'boolean' || (typeof v === 'string' && v.length <= 128) ||
 	(deep > 0 && typeof v === 'object' && (isArray(v) ? v.length <= 64 && v.every((x) => smallValue(x, deep - 1)) : Object.keys(v).length <= 24 && Object.values(v).every((x) => smallValue(x, deep - 1))));
 /** null, or a plain object of a few settings (its reader clamps every field) @param {any} v */
-const smallBlock = (v) => v === null || (!!v && typeof v === 'object' && !isArray(v) && smallValue(v, 3) && JSON.stringify(v).length <= 8192);
+const smallBlock = (v) => v === null || (!!v && typeof v === 'object' && !isArray(v) && smallValue(v, 4) && JSON.stringify(v).length <= 12288);
 /** @type {Record<string, (d: any) => boolean>} */
 const PARAM_SHAPES = {
 	visible: hasUuid,
@@ -528,6 +528,8 @@ export const VALIDATORS = {
 	// 102 M3: a stamped mark (applyDecalStamp re-checks and clamps every field)
 	decalstamp: (d) =>
 		typeof d.id === 'string' && d.id.length <= 64 && isUuid(d.target) && isNumberArray(d.pose) && d.pose.length === 16 && (d.image === undefined || (typeof d.image === 'string' && d.image.length <= 128)),
+	// cloth tore: rips n.. of this run (applyClothTear re-checks every rip)
+	clothtear: (d) => isUuid(d.uuid) && d.n >= 0 && isArray(d.rips) && d.rips.length <= 160 && d.rips.every(isNumberArray),
 	seqdelete: (d) => typeof d.id === 'string' && d.id.length <= 64,
 	seqs: (d) => !!d.seqs && typeof d.seqs === 'object' && !Array.isArray(d.seqs),
 	// 50 Y1: shared text — a document key (`n:<graph>:<node>` / `f:<name>`) and Yjs's own binary

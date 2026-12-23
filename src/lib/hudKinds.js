@@ -120,6 +120,8 @@ export const HUD_KIND_DEFS = [
 			{ key: 'enabled', kind: 'toggle', label: 'enabled', hint: 'A disabled button dims and ignores presses.' },
 			// 102b-hud (row 14): a press sound for the one who pressed it, and a value the HUD Button node passes on
 			{ key: 'sound', kind: 'select', label: 'sound', options: BUTTON_SOUNDS, hint: 'Plays for the player who presses it.' },
+			// a menu page of the app itself (gameShell.openFromHud); the press still fires, so an older app can answer it
+			{ key: 'opens', kind: 'select', label: 'opens', options: ['', 'menu', 'settings', 'accessibility', 'help'], hint: 'Opens that page of the game menu for the player who presses it. On a screen shown while paused, a button that opens the menu also makes the Menu button and Esc pause into your screen.' },
 			{ key: 'value', kind: 'text', label: 'value', placeholder: 'e.g. 3', hint: 'Passed on by the HUD Button node (its value output): one node for a whole level grid.' }
 		],
 		style: [...TEXT_STYLE, STYLE.bg, STYLE.border, STYLE.radius, STYLE.pad]

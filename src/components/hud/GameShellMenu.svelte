@@ -15,12 +15,14 @@
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	import { isLocked, isVRMode, editorMode } from '../../stores/sceneStore';
 	import { hudDocs } from '$lib/hudDocs';
+	import { gameState } from '$lib/gameState';
 	import {
 		shellMenu,
 		gameLevels,
 		gameHelp,
 		gameDescription,
 		shellMenuAvailable,
+		cornerMenuWanted,
 		shellMenuItems,
 		shellSettingViews,
 		shellLevelTabs,
@@ -64,11 +66,13 @@
 	// through get(), which a $derived cannot see
 	const offeredNow = (/** @type {any[]} */ ..._deps) => shellMenuAvailable();
 	const offered = $derived(!$isVRMode && offeredNow($isLocked, $editorMode, $hudDocs, $gameLevels, $pendingApprovals, $sessionHost, $shellMenu.open));
+	const cornerNow = (/** @type {any[]} */ ..._deps) => cornerMenuWanted();
+	const corner = $derived(cornerNow($gameState.state, $hudDocs));
 	// 53 (A6): the start card's standalone Accessibility page opens with no game menu around it
 	const open = $derived($shellMenu.open && (offered || (!!$shellMenu.standalone && !$isVRMode)));
 	const page = $derived($shellMenu.page);
 	const itemsFor = (/** @type {any[]} */ ..._deps) => shellMenuItems({ vr: false });
-	const items = $derived(itemsFor($gameLevels, $touchControlsVisible, $gameMenus, $pendingApprovals, $sessionHost, $isLocked, $hudDocs, $shellMenu.open));
+	const items = $derived(itemsFor($gameLevels, $touchControlsVisible, $gameMenus, $pendingApprovals, $sessionHost, $isLocked, $hudDocs, $shellMenu.open, $gameState.state));
 	// 92 (GC8): a join card waiting while I play (and host): the small in-game card says how to answer
 	const joinWaiting = $derived(playing && !$isVRMode && $sessionHost === null && /** @type {any[]} */ ($pendingApprovals).length > 0);
 	const viewsFor = (/** @type {any[]} */ ..._deps) => shellSettingViews({ vr: false });
@@ -201,7 +205,7 @@
 	{#await loadParts() then m}<m.default part="joincard" />{:catch error}{lazyFailed(error)}{/await}
 {/if}
 
-{#if offered && !open && !$titleScreen.open}
+{#if offered && corner && !open && !$titleScreen.open}
 	<button
 		id="game-shell-menu-button"
 		data-play-chrome

@@ -45,6 +45,9 @@ import { stormOf } from './storm/stormState.js';
 import { withStorm } from './storm/stormHook.js'; // the storm itself is a lazy chunk
 import { windOf } from './wind/windOf.js';
 import { setSceneWind } from './wind/windField.js';
+import { createSwingGate } from './lookSwing.js';
+import { flashGuard } from './storm/flashGuard.js';
+import { reducedFlash } from './motion';
 
 // Environment v2 (phase 70). Everything environmental lives under ONE group at
 // the scene root: `environment-root` — the preset rig (hemi+sun) plus any
@@ -796,7 +799,7 @@ export function commit(partial, replicate = true) {
 	previewState = null;
 	if (replicate) localWrite?.();
 	// a gesture writes several times inside one millisecond; peers take only a strictly newer stamp
-	const state = { ...get(environment), ...partial, changedAt: nextStamp(get(environment).changedAt || 0) };
+	const state = { ...get(environment), ...partial, changedAt: localStamp() };
 	environment.set(state);
 	applyEnvironment();
 	if (!replicate) return;
@@ -985,11 +988,57 @@ function stormField(state) {
 	return storm ? { storm } : {};
 }
 
+// A look from the room changes the whole view at once, so a large jump of it asks the flash guard first
+// (lookSwing.js). One that is refused waits here; a newer one takes its place, and what waits is shown as soon as
+// the guard allows, so this device ends on the room's look.
+const swing = createSwingGate({ allow: flashGuard.allow });
+const HELD_RETRY_MS = 100;
+/** @type {any} the newest received state that has not been shown yet */
+let held = null;
+/** @type {any} */
+let heldTimer = null;
+
+/** what of a state the eye sees at once (not: detail distance, wind, the named looks) @param {any} state */
+function seenOf(state) {
+	return {
+		look: presetPayload(state),
+		exposure: state.exposure ?? 1,
+		lights: state.lights ?? [],
+		shadowLevel: state.shadowLevel ?? 'basic',
+		storm: state.storm ?? null,
+		rain: state.rain ?? null
+	};
+}
+
+/** a stamp for a change made here: newer than what shows AND than what waits, which it replaces */
+function localStamp() {
+	const stamp = nextStamp(Math.max(get(environment).changedAt || 0, held?.changedAt || 0));
+	held = null;
+	swing.reset();
+	return stamp;
+}
+
+/** @param {any} state */
+function showRemote(state) {
+	held = null;
+	const nowMs = typeof performance === 'undefined' ? Date.now() : performance.now();
+	if (swing.pass(seenOf(get(environment)), seenOf(state), nowMs, get(reducedFlash))) {
+		environment.set(state);
+		applyEnvironment();
+		return;
+	}
+	held = state;
+	heldTimer ??= setTimeout(() => {
+		heldTimer = null;
+		if (held) showRemote(held);
+	}, HELD_RETRY_MS);
+}
+
 /** Remote/handshake apply: newest change wins @param {any} data */
 export function applyRemoteEnvironment(data) {
 	if (!data?.preset) return;
-	if (!environmentSync.newer(data.changedAt ?? 0, get(environment).changedAt ?? 0)) return;
-	environment.set({
+	if (!environmentSync.newer(data.changedAt ?? 0, Math.max(get(environment).changedAt ?? 0, held?.changedAt ?? 0))) return;
+	showRemote({
 		preset: data.preset,
 		exposure: data.exposure ?? 1,
 		customPreset: customPresetOf(data.customPreset),
@@ -1002,7 +1051,6 @@ export function applyRemoteEnvironment(data) {
 		...(rainOf(data.rain) ? { rain: rainOf(data.rain) } : {}),
 		changedAt: data.changedAt
 	});
-	applyEnvironment();
 }
 
 // 46 P2 — THE PER-SCENE LOD DISTANCE BIAS. It rides the environment singleton on purpose: when
@@ -1159,9 +1207,9 @@ export function environmentRestore(payload, replicate = false) {
 				...(looksOf(payload) ? { looks: looksOf(payload) } : {}),
 				...(windOf(payload.wind) ? { wind: windOf(payload.wind) } : {}),
 				...(rainOf(payload.rain) ? { rain: rainOf(payload.rain) } : {}),
-				changedAt: nextStamp(get(environment).changedAt || 0)
+				changedAt: localStamp()
 			}
-		: { ...defaultState(), ...(looksOf(payload) ? { looks: looksOf(payload) } : {}), changedAt: nextStamp(get(environment).changedAt || 0) };
+		: { ...defaultState(), ...(looksOf(payload) ? { looks: looksOf(payload) } : {}), changedAt: localStamp() };
 	environment.set(state);
 	applyEnvironment();
 	if (!replicate) return;

@@ -180,7 +180,7 @@ h.run(async () => {
 	h.check(await press('.fij-review'), '4.0c Review');
 	await H.page.waitForTimeout(300);
 	const pid = await H.page.evaluate(() => document.querySelector('#failed-invite-joins-drawer .fij-row, #failed-invite-joins .fij-row')?.getAttribute('data-peer') ?? null);
-	h.check(!!pid && (await press('.fij-row[data-peer="' + pid + '"] .fij-letin')), `4.0d Let in on ${pid}`);
+	h.check(!!pid && (await h.pressArmed(H.page.locator('#failed-invite-joins, #failed-invite-joins-drawer').locator('.fij-row[data-peer="' + pid + '"] .fij-letin').locator('visible=true'), { timeout: 10000 })), `4.0d Let in on ${pid}`);
 	await until(() => roster(H).then((r) => r.some((u) => u[0] === pid)), (v) => v === true, `4.1 Let in admits ${pid}`);
 	h.check(!(await failed(H)).rows.some((r) => r.peerId === pid), '4.2 …and its row goes');
 	h.check(await press('.fij-dismiss'), '4.2b Dismiss');

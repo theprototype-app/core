@@ -4,6 +4,8 @@
 // may carry limits (planes it fades in behind), and a joint is as soft as the limb is thick.
 
 const EPS = 1e-9;
+/** the most rounds of averaging: a finer mesh than this allows for bends a little sharper */
+const MOST = 700;
 /** trunk distance over limb distance, both in own thicknesses: under the first it is trunk, over the second limb */
 const LIMB = [0.7, 1.6];
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
@@ -54,7 +56,7 @@ function nearestIn(Q, set) {
  * @param {{softness?: number, small?: number}} [opts]
  */
 export function bodyWeights(parts, bones, opts = {}) {
-	const soft = opts.softness ?? 0.45;
+	const soft = opts.softness ?? 0.9;
 	const total = parts.reduce((n, p) => n + p.positions.length, 0), P = new Float32Array(total), base = [];
 	let o = 0;
 	for (const p of parts) { base.push(o / 3); P.set(p.positions, o); o += p.positions.length; }
@@ -166,16 +168,42 @@ export function bodyWeights(parts, bones, opts = {}) {
 	const edge = new Float32Array(n), nb = near.map((s) => Int32Array.from(s));
 	let need = 0;
 	for (const v of body) { let s = 0; for (const u of nb[v]) s += Math.hypot(Q[v * 3] - Q[u * 3], Q[v * 3 + 1] - Q[u * 3 + 1], Q[v * 3 + 2] - Q[u * 3 + 2]); edge[v] = s / (nb[v].length || 1); need = Math.max(need, (soft * wide[v]) ** 2 / Math.max(EPS, edge[v] ** 2)); }
-	const steps = Math.max(1, Math.min(160, Math.ceil(need / 0.8)));
-	let cur = W;
-	let next = new Float32Array(W.length);
-	for (let s = 0; s < steps; s++) {
-		for (const v of body) {
-			const rate = Math.min(0.8, (soft * wide[v]) ** 2 / Math.max(EPS, edge[v] ** 2) / steps), l = nb[v], k = rate / (l.length || 1), a = v * B;
-			for (let j = 0; j < B; j++) next[a + j] = cur[a + j] * (1 - rate);
-			for (const u of l) for (let j = 0, b = u * B; j < B; j++) next[a + j] += cur[b + j] * k;
+	const steps = Math.max(1, Math.min(MOST, Math.ceil(need / 0.8)));
+	// `steps` rounds of averaging, done in about its square root: the same power of the averaging step, written as a short
+	// Chebyshev sum (what is left out weighs under a thousandth)
+	const rounds = Math.min(steps, Math.ceil(Math.sqrt(2 * steps * Math.log(2000)))), part = new Float64Array(rounds + 1);
+	let c = 1;
+	for (let i = 1, half = (steps - (steps % 2)) / 2; i <= half; i++) c *= (half + (steps % 2) + i) / i / 4; // C(steps, half) / 2^(2 half)
+	if (steps % 2) c /= 2;
+	for (let k = steps % 2; k <= rounds; k += 2) { part[k] = (k ? 2 : 1) * c; c *= (steps - k) / (steps + k + 2); }
+	const whole1 = part.reduce((x, y) => x + y, 0), rate = new Float32Array(n);
+	for (const v of body) rate[v] = Math.min(0.8, (soft * wide[v]) ** 2 / Math.max(EPS, edge[v] ** 2) / steps);
+	const cur = new Float32Array(W.length);
+	let was = W, now = W.slice(), next = new Float32Array(W.length);
+	for (let k = 0; k <= rounds; k++) {
+		if (k) {
+			const two = k > 1 ? 2 : 1;
+			for (const v of body) {
+				const r = rate[v], l = nb[v], f = (two * r) / (l.length || 1), a = v * B;
+				for (let j = 0; j < B; j++) next[a + j] = now[a + j] * two * (1 - r) - (two > 1 ? was[a + j] : 0);
+				for (const u of l) for (let j = 0, b = u * B; j < B; j++) next[a + j] += now[b + j] * f;
+			}
+			[was, now, next] = [now, next, was];
 		}
-		[cur, next] = [next, cur];
+		if (part[k]) { const f = part[k] / whole1; for (const v of body) for (let j = 0, a = v * B; j < B; j++) cur[a + j] += now[a + j] * f; }
+	}
+	// beside a leg the trunk keeps two bones, or five of about the same weight meet at the groin and four slots cannot hold them
+	const legs = bones.map((b, j) => (b.limb ? j : -1)).filter((j) => j >= 0);
+	if (legs.length) for (const v of body) {
+		const a = v * B;
+		let leg = 0, all = 0, left = 0;
+		for (const j of legs) leg += cur[a + j];
+		const top = [0, 0, 0];
+		for (const j of core) { const w = cur[a + j]; all += w; if (w > top[0]) { top[2] = top[1]; top[1] = top[0]; top[0] = w; } else if (w > top[1]) { top[2] = top[1]; top[1] = w; } else if (w > top[2]) top[2] = w; }
+		const cut = top[2] * smooth(leg / 0.15);
+		if (cut < 1e-4) continue;
+		for (const j of core) left += Math.max(0, cur[a + j] - cut);
+		if (left > all * 0.02) for (const j of core) cur[a + j] = (Math.max(0, cur[a + j] - cut) * all) / left;
 	}
 	// loose bits ride on the skin: a speck or a flat card (a scale, a hair) takes the skin's weights where it touches, a strut
 	// lying along the skin (a wing's finger) bends with it, and a solid thing held at one end (a horn, a fang, a claw, an eye)
@@ -210,6 +238,13 @@ export function bodyWeights(parts, bones, opts = {}) {
 	for (let v = 0; v < n; v++) {
 		let sum = 0;
 		for (let k = 0; k < 4; k++) { let b = -1, bw = 1e-4; for (let j = 0; j < B; j++) if (cur[v * B + j] > bw) { bw = cur[v * B + j]; b = j; } if (b < 0) break; J4[v * 4 + k] = b; W4[v * 4 + k] = bw; sum += bw; cur[v * B + b] = 0; }
+		// what the fifth bone has comes off all four, so a bone fades out before it is dropped: cut off plainly, neighbours
+		// drop different bones and the skin steps
+		if (W4[v * 4 + 3] > 0) {
+			let fifth = 0;
+			for (let j = 0; j < B; j++) if (cur[v * B + j] > fifth) fifth = cur[v * B + j];
+			if (sum - fifth * 4 > sum * 0.05) { sum = 0; for (let k = 0; k < 4; k++) sum += W4[v * 4 + k] -= fifth; }
+		}
 		for (let k = 0; k < 4; k++) W4[v * 4 + k] /= sum || 1;
 		if (!sum) { J4[v * 4] = live[0]; W4[v * 4] = 1; }
 	}

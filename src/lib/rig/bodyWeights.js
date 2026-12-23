@@ -97,7 +97,7 @@ export function bodyWeights(parts, bones, opts = {}) {
 
 	// a tube narrows from its own thickness to the next bone's
 	const next1 = bones.map((b) => bones.findIndex((c) => c.parent === b.name && c.tube));
-	const thick = (v, j) => { const c = next1[j]; return c < 0 ? R[j] : R[j] + (Math.min(R[j], R[c]) * 1.1 - R[j]) * along(v, j); };
+	const thick = (v, j) => { const c = next1[j]; return c < 0 ? R[j] : R[j] + (Math.min(R[j], R[c]) * 1.2 - R[j]) * along(v, j); };
 
 	const B = bones.length, W = new Float32Array(n * B), wide = new Float32Array(n);
 	for (const v of body) {

@@ -79,13 +79,13 @@ export function fourLegBones(p) {
 				// the leg hands over to the body between its first joint and the next one
 				// (a belly can hang as low as the elbow: the foot's bones start under it, on the shin)
 				limits.push(i < 2 ? { at: add(q[0], up, reach * 0.12), dir: [0, -1, 0], soft: reach * (i ? 0.75 : 0.85) } : { at: mix(q[1], q[2], 0.15), dir: [0, -1, 0], soft: (q[1][1] - q[2][1]) * 0.35 });
-				B(tag + names[i] + S, i ? tag + names[i - 1] + S : par, q[i], q[i + 1], { wins: 30, limits, ...(i < 2 ? { tube: [1.2, 2.3] } : {}) });
+				B(tag + names[i] + S, i ? tag + names[i - 1] + S : par, q[i], q[i + 1], { wins: 30, limits, ...(i < 2 ? { tube: [1.2, 2.5] } : {}) });
 			}
 		};
 		leg('F', 'Chest', [p.shoulder, p.elbow, p.wrist, p.frontPaw, p.frontToe]);
 		leg('H', 'Hips', [p.hip, p.knee, p.hock, p.hindPaw, p.hindToe]);
 	}
 	const T = p.tail.map(flat), d0 = norm(sub(T[1], T[0])), l0 = len(sub(T[1], T[0]));
-	for (let i = 0; i + 1 < T.length; i++) B('Tail' + (i + 1), i ? 'Tail' + i : 'Hips', T[i], T[i + 1], { wins: 30, tube: [1.8, 3.2], limits: [{ at: add(T[0], d0, -0.1 * l0), dir: d0, soft: l0 * 0.45 }] });
+	for (let i = 0; i + 1 < T.length; i++) B('Tail' + (i + 1), i ? 'Tail' + i : 'Hips', T[i], T[i + 1], { wins: 30, tube: [3, 5], limits: [{ at: add(T[0], d0, -0.1 * l0), dir: d0, soft: l0 * 0.45 }] });
 	return { bones: out, forward: f, side: s, size, ...(ok3(p.mouth) && ok3(p.jawTip) ? { mouth: { corner: flat(p.mouth), lip: ok3(p.lip) ? flat(p.lip) : mix(flat(p.jawTip), nose, 0.4), side: s, size } } : {}) };
 }

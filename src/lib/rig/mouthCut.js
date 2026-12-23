@@ -69,11 +69,12 @@ export function cutMouth(parts, m) {
 	if (best.length < 5) return { parts: out, lining: null, cut, down };
 	const lips = best.map((q) => chain.get(q)), rows = 5, L = lips.length, pos = [], ix = [];
 	const half = Math.max(...lips.map((q) => Math.abs(dot(q.p, m.side) - mid)));
+	const front = Math.max(...lips.map((q) => q.x));
 	for (const s of [-1, 1]) {
 		const b0 = pos.length / 3;
 		for (const q of lips) for (let r = 0; r < rows; r++) {
 			// from the lip to the middle line, pressed up into a palate or down into a floor; flat at the corners
-			const t = r / (rows - 1), w = (dot(q.p, m.side) - mid) * t, deep = Math.sin((t * Math.PI) / 2) * half * (s < 0 ? 0.3 : 0.22) * Math.max(0, Math.min(1, q.x / (reach * 0.4))) * Math.min(1, Math.abs(dot(q.p, m.side) - mid) / (half * 0.5));
+			const t = r / (rows - 1), w = (dot(q.p, m.side) - mid) * t, deep = Math.sin((t * Math.PI) / 2) * half * (s < 0 ? 0.3 : 0.2) * Math.max(0, Math.min(1, q.x / (reach * 0.4), (front - q.x) / (reach * 0.35))) * Math.min(1, Math.abs(dot(q.p, m.side) - mid) / (half * 0.5));
 			const g = q.x > 0 ? gap : 0;
 			for (let j = 0; j < 3; j++) pos.push(q.p[j] - m.side[j] * w + down[j] * s * (g + deep));
 		}

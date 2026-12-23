@@ -46,6 +46,9 @@ export function bodyJob({ parts, bones, mouth = null, softness }) {
 		bones = bones.map((b) => (b.name !== mouth.bone ? b : { ...b, limits: [...(b.limits ?? []).map((/** @type {any} */ l, /** @type {number} */ i) => (i ? l : { ...l, lip: true })), ...(r.limit ? [r.limit] : [])] }));
 		cut = r.cut;
 		parts = r.parts;
+		// a cut can grow a mesh many times over: the size counts again
+		const big = bodyTooBig(parts.map((p) => p.attributes.position.array.length / 3), parts.reduce((n, p) => n + (p.index?.length ?? p.attributes.position.array.length / 3) / 3, 0));
+		if (big) throw new Error('the mouth cut goes through too much of this mesh. ' + big);
 		if (r.lining) parts = [...parts, (lining = /** @type {any} */ ({ index: r.lining.index, lip: r.lining.lip, attributes: { position: { array: r.lining.positions, size: 3 }, color: { array: r.lining.colors, size: 3 } } }))];
 	}
 	const w = bodyWeights(

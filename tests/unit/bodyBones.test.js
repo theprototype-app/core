@@ -98,6 +98,16 @@ describe('bones step: the mouth cut', () => {
 		expect(mouthOf({ ...mouth, corner: [NaN, 0, 0] }, bones)).toHaveProperty('error');
 		expect(mouthOf([], bones)).toHaveProperty('error');
 	});
+	it('a mesh the cut would grow past the limit is refused', () => {
+		// long thin strips zigzagging over the mouth line: every triangle is cut
+		const n = 120000, p = new Float32Array(n * 3), ix = [];
+		for (let i = 0; i < n; i++) p.set([1.3 + (i % 1000) * 5e-4, i % 2 ? 0.1 : -0.1, Math.floor(i / 1000) * 1e-3], i * 3);
+		for (let i = 0; i + 2 < n; i++) if (i % 1000 < 998) ix.push(i, i + 1, i + 2);
+		expect(bodyTooBig([n], ix.length / 3)).toBe('');
+		const m = mouthOf(mouth, listed([HEAD, JAW]));
+		if ('error' in m) throw new Error(m.error);
+		expect(() => bodyJob({ parts: [part({ positions: p, index: Uint32Array.from(ix) })], bones: m.bones, mouth: m.mouth })).toThrow(/mouth cut goes through too much/);
+	});
 	it('extra attributes (uv, colour) are cut with the skin', () => {
 		const t = tube(), n = t.positions.length / 3, q = part(t);
 		/** @type {any} */ (q.attributes).uv = { array: Float32Array.from({ length: n * 2 }, (_, i) => t.positions[Math.floor(i / 2) * 3]), size: 2 };

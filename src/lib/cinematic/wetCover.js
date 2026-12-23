@@ -9,6 +9,7 @@
 import { WET } from '../weather/wetShader.js';
 import { wetMarks, setShelterDrawer } from '../weather/wetRuntime.js';
 import { RAIN_BOX } from '../weather/rainFall.js';
+import { reliefLive } from '../relief/reliefGate.js';
 
 /** @param {{ W: any, T: any, renderer?: any }} o three/webgpu, three/tsl, the view's renderer */
 export function createWetCover({ W, T, renderer }) {
@@ -140,8 +141,9 @@ export function createWetCover({ W, T, renderer }) {
 
 	/**
 	 * How much water stands on this point: x = film, y = pool, and the slope of its top (world xz) in z and w.
-	 * @param {any} own uniform vec2 (always this wet, rain reaches it) or null */
-	const waterOn = (own) =>
+	 * @param {any} own uniform vec2 (always this wet, rain reaches it) or null
+	 * @param {((pool: any) => any) | null} [held] a surface with low spots of its own says where the pool lies (reliefCover.js) */
+	const waterOn = (own, held = null) =>
 		Fn(() => {
 			const p = positionWorld.toVar();
 			const n = negateOnBackSide(normalWorldGeometry).toVar();
@@ -167,6 +169,7 @@ export function createWetCover({ W, T, renderer }) {
 			const film = smoothstep(from, from.add(0.45), amount).toVar();
 			const low = noise(vec3(p.x.mul(0.45), 3, p.z.mul(0.45))).mul(0.7).add(noise(vec3(p.x.mul(1.7), 9, p.z.mul(1.7))).mul(0.3)).toVar();
 			const pool = smoothstep(low.sub(0.03), low.add(0.05), stand.mul(0.95)).mul(smoothstep(0.93, 0.985, up)).mul(step(1e-4, stand)).toVar();
+			if (held) pool.assign(held(pool));
 			film.assign(max(film, pool));
 
 			const near = float(1).sub(smoothstep(8, 22, length(positionView)));
@@ -191,26 +194,52 @@ export function createWetCover({ W, T, renderer }) {
 	/** the plain case is one graph shared by every material */
 	const open = waterOn(null);
 
-	/** @param {any} m @param {any} own */
-	function dress(m, own) {
-		const water = own ? waterOn(own) : open;
+	/** How high rain stands between the stones of a deep relief, 0 to 1 of its depth (reliefShader.js tpRelPool) @param {any} own */
+	const levelOn = (own) =>
+		Fn(() => {
+			const p = positionWorld.toVar();
+			const n = negateOnBackSide(normalWorldGeometry).toVar();
+			const flat = smoothstep(0.93, 0.985, n.y);
+			const stand = V(0).y.mul(flat).mul(openTo(p, n)).toVar();
+			if (own) stand.mulAssign(own.y);
+			for (let i = 0; i < 4; i++) {
+				const force = V(7).element(i);
+				const zone = V(3 + i);
+				const reach = abs(force).mul(float(1).sub(smoothstep(0.55, 1, distance(p, zone.xyz).div(max(zone.w, 1e-3))))).mul(flat).toVar();
+				stand.assign(select(force.lessThan(0), stand.mul(float(1).sub(reach)), max(stand, reach.mul(0.6))));
+			}
+			return float(1).sub(exp(stand.mul(-2.4))).mul(noise(vec3(p.x.mul(0.45), 3, p.z.mul(0.45))).mul(0.3).add(0.7));
+		})().toVar();
+
+	/**
+	 * A surface with its water on it.
+	 * @param {any} m @param {any} own @param {{ color: any, roughness: any, metalness: any, normal: any }} on the dry surface
+	 * @param {((pool: any) => any) | null} [held] */
+	function soak(m, own, { color, roughness, metalness, normal }, held = null) {
+		const water = own || held ? waterOn(own, held) : open;
 		const film = water.x;
 		const pool = water.y;
 		const cloth = m.sheen > 0;
-		const porous = cloth ? float(0.9) : clamp(materialRoughness.sub(0.2).mul(1.5), 0, 1).mul(float(1).sub(materialMetalness));
+		const porous = cloth ? float(0.9) : clamp(roughness.sub(0.2).mul(1.5), 0, 1).mul(float(1).sub(metalness));
 		const dark = film.mul(porous);
-		const base = vec4(materialColor);
+		const base = vec4(color);
 		const tint = pow(max(base.rgb, vec3(1e-4)), vec3(dark.mul(0.5).add(1))).mul(float(1).sub(dark.mul(0.42))).mul(float(1).sub(pool.mul(0.5)));
 		m.colorNode = vec4(tint, base.a);
-		m.roughnessNode = mix(mix(materialRoughness, materialRoughness.mul(0.3).add(0.1), film), float(0.06), pool);
+		// deep relief: water runs off the steep sides of a stone, as a mirror there they would flash white in the sun
+		const gloss = held ? film.mul(smoothstep(0.6, 0.95, dot(normal, negateOnBackSide(normalViewGeometry)))) : film;
+		m.roughnessNode = mix(mix(roughness, roughness.mul(0.3).add(0.1), gloss), float(0.06), pool);
 		const top = normalize(negateOnBackSide(normalViewGeometry).add(cameraViewMatrix.mul(vec4(water.z, 0, water.w, 0)).xyz));
-		m.normalNode = normalize(mix(materialNormal, top, max(pool, film.mul(0.4))));
+		m.normalNode = normalize(mix(normal, top, max(pool, film.mul(0.4))));
 		if (cloth) m.sheenNode = materialSheen.mul(float(1).sub(film.mul(0.8)));
 		m.needsUpdate = true;
 	}
+	/** @param {any} m @param {any} own */
+	const dress = (m, own) => soak(m, own, { color: materialColor, roughness: materialRoughness, metalness: materialMetalness, normal: materialNormal });
 
 	/** material -> the object's own amount it was built with (null = none) @type {Map<any, any>} */
 	const dressed = new Map();
+	/** the same for the materials reliefCover.js draws @type {Map<any, any>} */
+	const onRelief = new Map();
 	/** @param {any} m */
 	function undress(m) {
 		for (const k of ['colorNode', 'roughnessNode', 'normalNode', 'sheenNode']) delete m[k];
@@ -280,8 +309,15 @@ export function createWetCover({ W, T, renderer }) {
 			/** @type {Map<any, any>} */
 			const amounts = new Map();
 			for (const [mesh, value] of own) for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) amounts.set(m, value);
+			onRelief.clear();
 			for (const m of materials.keys()) {
 				const value = amounts.get(m) ?? null;
+				// deep relief writes the same nodes: it asks for the water and lays it on itself
+				if (reliefLive.marks.has(m)) {
+					if (dressed.has(m)) undress(m);
+					onRelief.set(m, value);
+					continue;
+				}
 				if (dressed.has(m) && dressed.get(m) === value) continue;
 				dress(m, value && uniform(value));
 				dressed.set(m, value);
@@ -297,6 +333,12 @@ export function createWetCover({ W, T, renderer }) {
 			target?.dispose();
 			dryMap.dispose();
 		},
+		/** the water of a material with deep relief: undefined = dry, null = the scene's, else the object's own amount @param {any} m */
+		reliefWater: (m) => onRelief.get(m),
+		/** its nodes were taken off by the relief's half @param {any} m */
+		forget: (m) => void dressed.delete(m),
+		levelOn,
+		soak,
 		/** the standard view can draw again */
 		giveBack() {
 			if (renderer) setShelterDrawer(null);

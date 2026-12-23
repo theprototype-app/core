@@ -12,6 +12,8 @@ const marks = { materials: new Map(), own: new Map() };
 const drawer = { fn: undefined };
 vi.mock('../../src/lib/weather/wetRuntime.js', () => ({ wetMarks: () => marks, setShelterDrawer: (fn) => (drawer.fn = fn) }));
 const { createWetCover } = await import('../../src/lib/cinematic/wetCover.js');
+const { createReliefCover } = await import('../../src/lib/cinematic/reliefCover.js');
+const { reliefLive } = await import('../../src/lib/relief/reliefGate.js');
 
 const renderer = () => ({
 	isRenderer: true,
@@ -122,5 +124,43 @@ describe('createWetCover', () => {
 		expect(drawer.fn(job)).toBe(null);
 		cover.giveBack();
 		expect(drawer.fn).toBe(null);
+	});
+});
+
+describe('rain on deep relief', () => {
+	const tex = () => new W.DataTexture(new Uint8Array(4), 1, 1);
+	afterEach(() => (reliefLive.marks = new Map()));
+	it('the relief lays the water on itself, and lets go when it dries', () => {
+		const m = new W.MeshStandardMaterial({ map: tex(), bumpMap: tex(), roughnessMap: tex(), bumpScale: 0.05 });
+		m.userData.relief = {};
+		reliefLive.marks = new Map([[m, {}]]);
+		const wet = createWetCover({ W, T });
+		const relief = createReliefCover({ W, T, scene: new W.Scene(), wet });
+		const both = () => (wet.scan(), relief.scan());
+		both();
+		const dry = m.colorNode;
+		const dryLength = wgsl(m, new W.PlaneGeometry(1, 1)).fragment.length;
+		marks.materials = new Map([[m, {}]]);
+		both();
+		expect(wet.stats().materials).toBe(0); // one owner of the nodes
+		expect(relief.stats()).toEqual({ dressed: 1, errors: [] });
+		const rained = m.colorNode;
+		expect(rained).not.toBe(dry);
+		expect(wgsl(m, new W.PlaneGeometry(1, 1)).fragment.length).toBeGreaterThan(dryLength);
+		both();
+		expect(m.colorNode).toBe(rained); // nothing changed: nothing is built again
+		marks.own = new Map([[new W.Mesh(new W.PlaneGeometry(1, 1), m), new W.Vector2(1, 1)]]);
+		both();
+		expect(m.colorNode).not.toBe(rained);
+		expect(wgsl(m, new W.PlaneGeometry(1, 1)).fragment.length).toBeGreaterThan(dryLength);
+		// relief off while it rains: the plain wet surface takes over
+		reliefLive.marks = new Map();
+		both();
+		both();
+		expect(m.colorNode).toBeTruthy();
+		expect([wet.stats().materials, relief.stats().dressed]).toEqual([1, 0]);
+		marks.materials = new Map();
+		both();
+		expect(Object.keys(m).filter((k) => /Node$/.test(k) && m[k])).toEqual([]);
 	});
 });

@@ -2,7 +2,7 @@
 // world with charController's capsule and controller settings. The case is the Tavern spawn: feet at 0.30 m on a
 // curb whose collider top is 0.35 m, which rapier's controller climbed out of at 1e-4 m a frame (the Play creep).
 import { describe, test, expect, beforeAll } from 'vitest';
-import RAPIER from '@dimforge/rapier3d-compat';
+import * as RAPIER from '../../src/lib/sim/rapierRuntime.js';
 import { startLift, START_LIFT } from '../../src/lib/charController.js';
 
 beforeAll(async () => {

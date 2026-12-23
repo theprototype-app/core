@@ -8,8 +8,8 @@
 //   2. `Avoid using history.pushState(...)` — SvelteKit's router, answering the play
 //      marker's raw pushState. playMode.js pushes a SvelteKit SHALLOW entry instead.
 //   3. `using deprecated parameters for the initialization function` — wasm-bindgen,
-//      answering rapier-compat's own init(). physics.js filters exactly that line for
-//      the length of the call (the call is inside rapier, which is a frozen dependency).
+//      answering rapier-compat's own init(). Rapier 0.20 calls it the new way, so nothing
+//      is filtered any more.
 //
 // The console is read from BEFORE the first navigation (helpers.setupPage attaches its
 // listener ahead of page.goto), because the PCF warning fires on the very first frame

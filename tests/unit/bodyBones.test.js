@@ -1,0 +1,152 @@
+// Limits per body area, the mouth cut and the four-leg points of the bones step (rig/bodyJob.js + rig/bonesCore.js): what
+// the worker gets, what it gives back, and what is refused before it starts. No three, no scene.
+import { describe, expect, it } from 'vitest';
+import { areaOf, boneListOf, mouthOf, normalizeBones, toLocalBones, usesBody, MAX_LIMITS } from '../../src/lib/rig/bonesCore.js';
+import { bodyJob, bodyTooBig, MAX_BODY_VERTICES } from '../../src/lib/rig/bodyJob.js';
+
+/** a closed tube along +x from 0 to `long`, radius r: one skin, no slit @param {number} long @param {number} r */
+function tube(long = 2, r = 0.2, rings = 41, around = 24) {
+	const p = [], ix = [];
+	for (let i = 0; i < rings; i++) for (let a = 0; a < around; a++) { const t = (a / around) * Math.PI * 2; p.push((i / (rings - 1)) * long, Math.cos(t) * r, Math.sin(t) * r); }
+	for (let i = 0; i + 1 < rings; i++) for (let a = 0; a < around; a++) { const b = (a + 1) % around, q = i * around; ix.push(q + a, q + b, q + around + a, q + b, q + around + b, q + around + a); }
+	const c0 = p.length / 3; p.push(0, 0, 0, long, 0, 0);
+	const e = (rings - 1) * around;
+	for (let a = 0; a < around; a++) { const b = (a + 1) % around; ix.push(c0, b, a, c0 + 1, e + a, e + b); }
+	return { positions: Float32Array.from(p), index: Uint32Array.from(ix) };
+}
+const part = (/** @type {ReturnType<typeof tube>} */ t) => ({ index: t.index, attributes: { position: { array: t.positions, size: 3 } } });
+const HEAD = { name: 'head', parent: null, head: [0, 0, 0], tail: [2, 0, 0] };
+const JAW = { name: 'jaw', parent: 'head', head: [1, -0.05, 0], tail: [2, -0.1, 0] };
+const listed = (/** @type {any[]} */ list) => { const n = normalizeBones(list); if ('error' in n) throw new Error(n.error); return n.bones; };
+/** the share of `bone` at every vertex */
+const share = (/** @type {any} */ s, /** @type {number} */ bone) => Array.from({ length: s.skinWeight.length / 4 }, (_, v) => [0, 1, 2, 3].reduce((a, e) => a + (s.skinIndex[v * 4 + e] === bone ? s.skinWeight[v * 4 + e] : 0), 0));
+
+describe('bones step: a limit per body area inside one closed skin', () => {
+	it('a jaw with a plane under the mouth line leaves the upper snout alone; without one it drags it', () => {
+		const t = tube();
+		const run = (/** @type {any} */ more) => {
+			const bones = listed([HEAD, { ...JAW, ...more }]);
+			const s = share(bodyJob({ parts: [part(t)], bones }).parts[0], bones.findIndex((b) => b.name === 'jaw'));
+			let top = 0, low = 0;
+			for (let v = 0; v < s.length; v++) if (t.positions[v * 3] > 1.5) { if (t.positions[v * 3 + 1] > 0.15) top = Math.max(top, s[v]); if (t.positions[v * 3 + 1] < -0.15) low = Math.max(low, s[v]); }
+			return { top, low };
+		};
+		const limited = run({ first: true, limits: [{ at: [1, 0, 0], dir: [0, -1, 0], soft: 0.02 }, { at: [1, 0, 0], dir: [1, 0, 0], soft: 0.2 }] });
+		expect(limited.low).toBeGreaterThan(0.9);
+		expect(limited.top).toBeLessThan(0.05);
+		expect(run({ first: true }).top).toBeGreaterThan(0.5);
+	});
+
+	it('weights sum to 1 and name real bones', () => {
+		const bones = listed([HEAD, JAW]);
+		const [p] = bodyJob({ parts: [part(tube())], bones }).parts;
+		for (let v = 0; v < p.skinWeight.length / 4; v++) expect(p.skinWeight.subarray(v * 4, v * 4 + 4).reduce((a, b) => a + b, 0)).toBeCloseTo(1, 4);
+		expect(Math.max(...p.skinIndex)).toBeLessThan(2);
+	});
+});
+
+describe('bones step: the mouth cut', () => {
+	const mouth = { bone: 'jaw', corner: [1.2, 0, 0], lip: [2, 0, 0] };
+	it('gives the jaw its area, opens the skin and lines the inside', () => {
+		const bones = listed([HEAD, JAW]);
+		const m = mouthOf(mouth, bones);
+		if ('error' in m) throw new Error(m.error);
+		const jaw = m.bones.findIndex((b) => b.name === 'jaw');
+		expect(m.bones[jaw]).toMatchObject({ first: true });
+		expect(m.bones[jaw].limits).toHaveLength(2);
+		expect(bones[1].limits).toBeUndefined();
+		const t = tube();
+		const out = bodyJob({ parts: [part(t)], bones: m.bones, mouth: m.mouth });
+		expect(out.cut).toBeGreaterThan(20);
+		expect(out.lining).not.toBeNull();
+		expect(out.parts).toHaveLength(2); // the skin and the lining, each with its weights
+		const P = out.parts[0].attributes.position.array, s = share(out.parts[0], jaw);
+		expect(s).toHaveLength(P.length / 3);
+		// the two lips: beside each other at rest, one wholly on the jaw and one wholly not
+		const lips = s.map((w, v) => ({ w, x: P[v * 3], y: P[v * 3 + 1] })).filter((q) => q.x > 1.7 && q.x < 1.95 && Math.abs(q.y) < 1e-3);
+		expect(lips.filter((q) => q.y < 0).every((q) => q.w > 0.9)).toBe(true);
+		expect(lips.filter((q) => q.y > 0).every((q) => q.w < 0.1)).toBe(true);
+		expect(lips.length).toBeGreaterThan(3);
+	});
+	it('cut: false only limits the jaw (a model that already has a slit)', () => {
+		const m = mouthOf({ ...mouth, cut: false }, listed([HEAD, JAW]));
+		if ('error' in m) throw new Error(m.error);
+		expect(m.mouth).toBeNull();
+		expect(m.bones[1].limits).toHaveLength(2);
+	});
+	it('says what it wants', () => {
+		const bones = listed([HEAD, JAW]);
+		expect(mouthOf({ ...mouth, bone: 'chin' }, bones)).toEqual({ error: 'mouth.bone: no bone "chin"' });
+		expect(mouthOf({ ...mouth, lip: [1.2, 0, 0] }, bones)).toHaveProperty('error');
+		expect(mouthOf({ ...mouth, lip: [1.2, 3, 0] }, bones)).toHaveProperty('error'); // straight up: no mouth line to read down from
+		expect(mouthOf({ ...mouth, corner: [NaN, 0, 0] }, bones)).toHaveProperty('error');
+		expect(mouthOf([], bones)).toHaveProperty('error');
+	});
+	it('extra attributes (uv, colour) are cut with the skin', () => {
+		const t = tube(), n = t.positions.length / 3, q = part(t);
+		/** @type {any} */ (q.attributes).uv = { array: Float32Array.from({ length: n * 2 }, (_, i) => t.positions[Math.floor(i / 2) * 3]), size: 2 };
+		const m = mouthOf(mouth, listed([HEAD, JAW]));
+		if ('error' in m) throw new Error(m.error);
+		const a = bodyJob({ parts: [q], bones: m.bones, mouth: m.mouth }).parts[0].attributes;
+		expect(a.uv.array.length / 2).toBe(a.position.array.length / 3);
+		for (let v = 0; v < a.uv.array.length / 2; v++) expect(a.uv.array[v * 2]).toBeCloseTo(a.position.array[v * 3], 4);
+	});
+});
+
+describe('bones step: what a call may ask for', () => {
+	it('limits are checked: a number each, a direction, at most MAX_LIMITS', () => {
+		const ok = { at: [0, 0, 0], dir: [0, 2, 0], soft: 0.1 };
+		expect(areaOf({ limits: [ok] })).toEqual({ limits: [{ at: [0, 0, 0], dir: [0, 1, 0], soft: 0.1 }] });
+		expect(areaOf({})).toEqual({});
+		expect(areaOf({ first: true })).toEqual({ first: true });
+		for (const bad of [{ ...ok, dir: [0, 0, 0] }, { ...ok, at: [0, 0] }, { ...ok, at: ['0', 0, 0] }, { ...ok, soft: -1 }, { ...ok, soft: Infinity }, null]) expect(areaOf({ limits: [bad] })).toHaveProperty('error');
+		expect(areaOf({ limits: Array(MAX_LIMITS + 1).fill(ok) })).toHaveProperty('error');
+		expect(areaOf({ limits: 'x' })).toHaveProperty('error');
+		expect(normalizeBones([{ ...HEAD, limits: [{ ...ok, dir: [0, 0, 0] }] }])).toEqual({ error: expect.stringMatching(/^bone "head": limits/) });
+	});
+	it('only a call that asks for it weighs the whole body as one', () => {
+		expect(usesBody({ bones: [HEAD] })).toBe(false);
+		expect(usesBody({ bones: [HEAD, { ...JAW, first: true }] })).toBe(true);
+		expect(usesBody({ bones: [{ ...HEAD, limits: [{}] }] })).toBe(true);
+		expect(usesBody({ mouth: {} })).toBe(true);
+		expect(usesBody({ landmarks: {} })).toBe(true);
+		expect(usesBody({ skin: 'body' })).toBe(true);
+	});
+	it('scene space: points, planes and softness come into the object\'s own space', () => {
+		// the object: turned a quarter round y, 2 x as large, moved (column-major, as three keeps it)
+		const m = [0, 0, -2, 0, 0, 2, 0, 0, 2, 0, 0, 0, 5, 1, 0, 1];
+		const [b] = toLocalBones([{ ...HEAD, head: [5, 1, 0], tail: [7, 1, 0], limits: [{ at: [5, 1, -2], dir: [0, 0, -1], soft: 0.4 }] }], m);
+		b.tail?.forEach((v, i) => expect(v).toBeCloseTo([0, 0, 1][i]));
+		b.limits?.[0].at.forEach((/** @type {number} */ v, /** @type {number} */ i) => expect(v).toBeCloseTo([1, 0, 0][i]));
+		b.limits?.[0].dir.forEach((/** @type {number} */ v, /** @type {number} */ i) => expect(v).toBeCloseTo([1, 0, 0][i]));
+		expect(b.limits?.[0].soft).toBeCloseTo(0.2);
+	});
+	it('a body too large, or with a broken point, is refused before the work', () => {
+		expect(bodyTooBig([MAX_BODY_VERTICES])).toBe('');
+		expect(bodyTooBig([MAX_BODY_VERTICES, 1])).toMatch(/simplify/);
+		const t = tube();
+		t.positions[4] = NaN;
+		expect(() => bodyJob({ parts: [part(t)], bones: listed([HEAD]) })).toThrow(/not a number/);
+	});
+});
+
+describe('bones step: four legs from named points', () => {
+	const P = { nose: [0.48, 0.49, 0], skull: [0.32, 0.49, 0], mouth: [0.39, 0.4735, 0], lip: [0.46, 0.4715, 0], jawTip: [0.447, 0.466, 0], earBase: [0.318, 0.541, 0.031], earTip: [0.308, 0.626, 0.053], neckBase: [0.185, 0.372, 0], shoulder: [0.15, 0.325, 0.04], elbow: [0.118, 0.228, 0.049], wrist: [0.137, 0.118, 0.046], frontPaw: [0.137, 0.045, 0.045], frontToe: [0.185, 0.01, 0.045], hip: [-0.178, 0.335, 0.038], knee: [-0.118, 0.238, 0.052], hock: [-0.214, 0.137, 0.048], hindPaw: [-0.196, 0.045, 0.047], hindToe: [-0.148, 0.01, 0.047], tail: [[-0.235, 0.385, 0], [-0.385, 0.35, 0], [-0.6, 0.245, 0]] };
+	it('makes the whole list, both sides, jaw and ears with their areas, and takes more bones on top', () => {
+		const r = boneListOf({ landmarks: P, bones: [{ name: 'Tongue', parent: 'Jaw', head: [0.4, 0.47, 0] }] });
+		if ('error' in r) throw new Error(r.error);
+		const n = normalizeBones(r.bones);
+		if ('error' in n) throw new Error(n.error);
+		const names = n.bones.map((b) => b.name);
+		for (const w of ['Hips', 'Neck2', 'Head', 'Jaw', 'EarL', 'EarR', 'FUpperL', 'HToeR', 'Tail2', 'Tongue']) expect(names).toContain(w);
+		expect(n.bones.find((b) => b.name === 'Jaw')?.limits).toHaveLength(2);
+		expect(r.mouth).toMatchObject({ corner: [0.39, 0.4735, 0] });
+	});
+	it('names the points that are missing, and refuses what is not a point', () => {
+		const { elbow, ...rest } = P;
+		void elbow;
+		expect(boneListOf({ landmarks: rest })).toEqual({ error: 'landmarks: elbow = [x, y, z]' });
+		expect(boneListOf({ landmarks: { ...P, hip: ['a', 0, 0] } })).toHaveProperty('error');
+		expect(boneListOf({ landmarks: 'fox' })).toHaveProperty('error');
+	});
+});

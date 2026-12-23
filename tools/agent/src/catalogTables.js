@@ -727,7 +727,7 @@ export const ACTION_BRIEF = freeze({
 	"boolean_objects": "Cut one mesh out of another, join two, or keep the overlap (vector shapes stay so); answers closed. An open Edit Mesh is Done first.",
 	"convert_to_mesh": "Merge objects or a group into ONE mesh.",
 	"check_shapes": "A build in words (default the whole scene): what floats, what is inside another object, open edges, size against the scene. rank: true = the whole scene ranked worst first: each finding's fix is one update_objects, fixAll does the page (use it only for fix everything).",
-	"create_bones": "A skeleton for a built mesh or part group.",
+	"create_bones": "A skeleton for a built mesh or part group, a build_with_code model too (no code needed): bones, or landmarks for an animal; limits, mouth.",
 	"deform_shape": "Reshape, mesh untouched: preset squash | stretch | bend | twist | taper | skew (amount, axis) or lattice control points (2 to 5 per axis); an object, a model or a group; apply bakes it, remove takes it off.",
 	"drape_cloth": "A cloth mesh settles into folds, or hangs from pins.",
 	"shape_form": "Named forms of a deformed object (\"rest\" always exists): op save | apply (seconds, ease) | rename (to) | delete | list.",

@@ -1,5 +1,0 @@
-- **The connected AI judges its work the way you would.** `screenshot {look: true}` draws one sheet with the same four cameras every time, turned with the thing's front: once in the scene's light and once in plain grey, where only the form is left. The answer's `hold` brings back exactly the same cameras after a change.
-- **Blind compare**: `screenshot {look: {blind: true}}` with two to four objects shows them as A, B and so on in a hidden order. The AI judges first and asks which is which afterwards.
-- **The AI can look at movement.** `screenshot {strip: {seconds, frames}}` takes 2 to 12 pictures over up to 10 seconds from one still camera, with their times, on one sheet. It also says how much each picture changed, and when nothing moved.
-- `screenshot {shading: "grey"}` shows any single picture in plain grey.
-- A picture of one object alone no longer shows the fur or long hair of the objects it leaves out.

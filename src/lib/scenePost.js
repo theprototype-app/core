@@ -713,6 +713,7 @@ export function applyRemoteScenePost(data) {
 	// a message with NO key is the scene document — which is every message a peer on
 	// a pre-camera-looks build sends, so this line is the whole of their interop story
 	const key = data && typeof data.key === "string" && data.key ? data.key : POST_SCENE_KEY;
+	if (key === '__proto__') return false; // no document has this name, and a map would not keep it as its own
 	const incoming = normalizeScenePost(data);
 	if (!(incoming.changedAt <= sessionNow() + STAMP_AHEAD_MS)) return false;
 	if (incoming.changedAt <= Math.max(postStackFor(key).changedAt || 0, held.get(key)?.changedAt || 0)) return false;
@@ -794,9 +795,6 @@ export function scenePostSnapshot() {
 	};
 }
 
-/** Restore from a save. `replicate` re-broadcasts, so loading a scene into a live
- * room brings its look along (the jointsRestore precedent).
- * @param {any} payload @param {boolean} [replicate] */
 // PHOTOSENSITIVITY: a load can come from the room (a replicated travel), again and again. A document it changes in a
 // way that is drawn goes through the same line as one from the room, all of one load as one change; the rest, and a
 // camera's document that is new here, are set at once.
@@ -810,7 +808,7 @@ function throughLine(next, stampOf) {
 	// A document that `next` does not have is not dropped: an empty one takes its place, by the line when it had
 	// effects. Its key stays known, so the same document coming back is not new here and waits its turn as well.
 	for (const key of Object.keys(now)) {
-		if (Object.hasOwn(next, key)) continue;
+		if (Object.hasOwn(next, key) || key === '__proto__') continue;
 		next[key] = now[key]?.effects?.length ? { ...normalizeScenePost({}), changedAt: stampOf() } : now[key];
 	}
 	/** @type {Record<string, PostStack>} */
@@ -833,13 +831,20 @@ export function keepPostLook() {
 	const was = get(postStacks);
 	const waiting = [...held];
 	return () => {
-		throughLine({ ...was }, () => 0);
+		// At once, not by the line: a private open that stops takes its look with it before anything else is told
+		// or drawn, and it stops because of something done on this device.
+		held.clear();
+		heldLoad.clear();
+		postStacks.set(was);
 		// what waited from the room before the load waits again, where it is still the newest
 		for (const [key, doc] of waiting) if (doc.changedAt > (held.get(key)?.changedAt ?? postStackFor(key).changedAt ?? 0)) held.set(key, doc);
 		showHeld();
 	};
 }
 
+/** Restore from a save. `replicate` re-broadcasts, so loading a scene into a live
+ * room brings its look along (the jointsRestore precedent).
+ * @param {any} payload @param {boolean} [replicate] */
 export function scenePostRestore(payload, replicate = false) {
 	if (!payload) return;
 	// `stacks` is the keyed map; a payload without it is a pre-camera save whose top
@@ -861,8 +866,10 @@ export function scenePostRestore(payload, replicate = false) {
 		doc.changedAt = stamp++;
 		next[key] = doc;
 	}
+	const before = get(postStacks);
 	throughLine(next, () => stamp++);
-	if (replicate) for (const key of Object.keys(next)) broadcastScenePost(key);
+	// the load's own documents and the empty ones made for it; a document it left as it was is not sent again
+	if (replicate) for (const key of Object.keys(next)) if (next[key] !== before[key]) broadcastScenePost(key);
 }
 
 /** test/debug view */

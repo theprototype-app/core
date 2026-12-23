@@ -688,17 +688,17 @@ function drawGate(free) {
 	const starting = !previewState && !!playLook && !playLook.shown;
 	let state = previewState ?? playState() ?? get(environment);
 	const last = drawnLook;
+	const rest = (/** @type {any} */ s) => JSON.stringify(UNBLENDED_KEYS.map((key) => s[key] ?? null));
 	if (starting && last) {
 		// A start asks whatever else this apply is for: a free apply must not let a waiting look through. A look node
 		// that asks again for the look on screen changes nothing; nor does one for the look being blended to, unless
 		// it would get there sooner than the blend that runs.
 		const end = playEnd();
-		const same = end === last.seen || (end === last.end && nowMs + playLook.dur >= last.until);
+		const same = end === last.seen || (end === last.end && nowMs + playLook.dur >= last.until && rest(state) === rest(last.state));
 		if (!same && !ask()) return again(), last.state;
 	} else if (!free && last) {
 		if (!previewState && playLook) {
 			// a blend that runs: its own frames are free, a change under it is not
-			const rest = (/** @type {any} */ s) => JSON.stringify(UNBLENDED_KEYS.map((key) => s[key] ?? null));
 			if (rest(state) !== rest(last.state) && !ask()) {
 				again();
 				state = withFields(state, last.state, UNBLENDED_KEYS);

@@ -22,12 +22,16 @@ import { BRIDGE_TOOLS, CONNECTOR_BLOCKED_TOOLS, MAX_IN_FLIGHT, MAX_WAIT_MS, answ
 import { validateArgs, wrongInputHelp, wrongInputText } from './argsSchema.js';
 import { READ_ONLY_TOOLS } from '../agent/agentCore.js';
 import { isPhotoShot, screenshotWrites } from '../agent/contract.js';
+import { isSheet } from '../agent/sheetCore.js';
 import { personToolReads, PERSON_READ_CALLS } from '../ai/personToolNames.js';
 import { INNER_LEFT_OUT } from './handoverCore.js';
 
 /** screenshot sizes a connector may ask for (the Worker refuses images over 2 MB of base64) */
 export const SHOT_DEFAULT = 768;
 export const SHOT_MAX = 1024;
+/** a look or a strip is many pictures on one: larger, under the same weight (encodeShot steps down until it fits) */
+export const SHEET_SHOT_DEFAULT = 1536;
+export const SHEET_SHOT_MAX = 1568;
 
 /** the bridge tools' own schemas — the 55 bridge's (tools/agent/src/mcpTools.js bridgeTools), kept in step by a unit test */
 export const BRIDGE_SCHEMAS = /** @type {Record<string, any>} */ ({
@@ -95,6 +99,8 @@ export const BRIDGE_SCHEMAS = /** @type {Record<string, any>} */ ({
 			only: { type: ['boolean', 'array'] },
 			compare: { type: 'string' },
 			words: { type: 'boolean' },
+			look: { type: ['boolean', 'object'] },
+			strip: { type: ['boolean', 'object'] },
 			mode: { type: 'string', enum: ['frame', 'photo'], description: 'photo = a path-traced photo of the person\'s view; frame (default) = the picture of the scene' },
 			samples: { type: 'integer', minimum: 1, maximum: 2048, description: 'mode photo: path-tracing samples (more = cleaner, slower; default 256)' },
 			seconds: { type: 'number', minimum: 2, maximum: 600, description: 'mode photo: time limit in seconds (default 60)' },
@@ -213,7 +219,7 @@ export function scrubErrorText(text, others = []) {
 /**
  * @param {{
  *   agent: {tools: () => any[], exec: (name: string, args: any, call?: {connection: string | null}) => Promise<any>, status: () => any,
- *     waitForEdit: (ms?: number, opts?: {since?: any, connection?: string | null}) => Promise<any>, screenshot: (opts: any, call?: {connection?: string | null}) => Promise<string|null>, lastShot?: () => any},
+ *     waitForEdit: (ms?: number, opts?: {since?: any, connection?: string | null}) => Promise<any>, screenshot: (opts: any, call?: {connection?: string | null, stop?: () => string | null}) => Promise<string|null>, lastShot?: () => any},
  *   send: (text: string) => void,
  *   visible: () => boolean,
  *   encodeShot: (dataUrl: string) => Promise<{image: {mimeType: string, data: string}, width: number, height: number} | null>,
@@ -426,12 +432,13 @@ export function createDispatcher(deps) {
 			return fail('failed', last && last.at >= asked0 && last.error ? last.error : 'No viewpoints: the 3D view is not ready.');
 		}
 		if (!deps.visible()) return fail('hidden', 'Your theprototype tab is in the background, so nothing is rendered. Ask the person to bring the tab to the front, then try again.');
-		const size = Math.max(64, Math.min(SHOT_MAX, Number(args.size) || SHOT_DEFAULT));
+		const sheet = isSheet(args);
+		const size = Math.max(64, Math.min(sheet ? SHEET_SHOT_MAX : SHOT_MAX, Number(args.size) || (sheet ? SHEET_SHOT_DEFAULT : SHOT_DEFAULT)));
 		const asked = Date.now();
 		const { view, uuid, uuids, from, camera, aspect, zoom, margin, subject } = args;
 		const postEffects = args.postEffects === true ? true : undefined;
 		// mcp-diorama2 (26): the HUD on top, and whether the people stay in the frame
-		const extra = { ...(args.hud === true ? { hud: true } : {}), ...(typeof args.avatars === 'boolean' ? { avatars: args.avatars } : {}), ...(args.uv && typeof args.uv === 'object' ? { uv: args.uv } : {}), ...(args.bones === true ? { bones: true } : {}), ...(typeof args.weights === 'string' && args.weights.trim() ? { weights: args.weights.trim().slice(0, 120) } : {}), ...(args.shading !== undefined ? { shading: args.shading } : {}), ...(args.projection !== undefined ? { projection: args.projection } : {}), ...(args.dims === true ? { dims: true } : {}), ...(args.selection === true ? { selection: true } : {}), ...(args.only !== undefined ? { only: args.only } : {}), ...(args.compare !== undefined ? { compare: args.compare } : {}), ...(args.words !== undefined ? { words: args.words } : {}) };
+		const extra = { ...(args.hud === true ? { hud: true } : {}), ...(typeof args.avatars === 'boolean' ? { avatars: args.avatars } : {}), ...(args.uv && typeof args.uv === 'object' ? { uv: args.uv } : {}), ...(args.bones === true ? { bones: true } : {}), ...(typeof args.weights === 'string' && args.weights.trim() ? { weights: args.weights.trim().slice(0, 120) } : {}), ...(args.shading !== undefined ? { shading: args.shading } : {}), ...(args.projection !== undefined ? { projection: args.projection } : {}), ...(args.dims === true ? { dims: true } : {}), ...(args.selection === true ? { selection: true } : {}), ...(args.only !== undefined ? { only: args.only } : {}), ...(args.compare !== undefined ? { compare: args.compare } : {}), ...(args.words !== undefined ? { words: args.words } : {}), ...(args.look !== undefined ? { look: args.look } : {}), ...(args.strip !== undefined ? { strip: args.strip && typeof args.strip === 'object' ? { ...args.strip, list: false } : args.strip } : {}) };
 		// 110 row 1: a reference image's picture (alone, or in the frame) and the answer plumbing of its question
 		const ref = {
 			...(typeof args.reference === 'string' || (args.reference && typeof args.reference === 'object') ? { reference: args.reference } : {}),
@@ -439,7 +446,9 @@ export function createDispatcher(deps) {
 			...(typeof args.confirmId === 'string' ? { confirmId: args.confirmId } : {}),
 			...(args.wait !== undefined ? { wait: args.wait } : {})
 		};
-		const url = await deps.agent.screenshot({ view, uuid, uuids, from, camera, aspect, zoom, margin, subject, size, ...(postEffects ? { postEffects } : {}), ...extra, ...ref }, { connection });
+		// a sheet takes seconds: no picture of it is drawn once the tab is hidden or the call is gone
+		const stop = () => (!deps.visible() ? 'the tab went to the background while the pictures were taken' : inFlight.get(id)?.cancelled !== false ? 'cancelled' : null);
+		const url = await deps.agent.screenshot({ view, uuid, uuids, from, camera, aspect, zoom, margin, subject, size, ...(postEffects ? { postEffects } : {}), ...extra, ...ref }, { connection, ...(sheet ? { stop } : {}) });
 		const used = deps.agent.lastShot?.();
 		const fresh = used && used.at >= asked ? used : null;
 		if (inFlight.get(id)?.cancelled) return fail('cancelled', 'cancelled');
@@ -453,6 +462,9 @@ export function createDispatcher(deps) {
 		if (fresh?.words) return { result: { words: fresh.words, camera: camOf(fresh), ...(fresh.frame ? { frame: fresh.frame } : {}), ...(fresh.compare ? { compare: fresh.compare } : {}), ...(fresh.dims ? { dims: fresh.dims } : {}), ...(fresh.selection ? { selection: fresh.selection } : {}) } };
 		const shot = await deps.encodeShot(url);
 		if (!shot) return fail('failed', 'The screenshot could not be encoded.');
+		// one picture whatever was asked: a call through the connector carries one image
+		if (fresh?.look) return { result: { ...shot, look: fresh.look } };
+		if (fresh?.strip) return { result: { ...shot, strip: { ...fresh.strip, ...(args.strip?.list === true ? { list: 'not here: a connector call carries one image' } : {}) } } };
 		// mcp-diorama2: what the post stack did for this frame, when it was asked for
 		const post = postEffects && fresh?.postEffects ? { postEffects: fresh.postEffects, ...(fresh.reason ? { reason: fresh.reason } : {}), ...(fresh.detail ? { detail: fresh.detail } : {}), ...(fresh.how ? { how: fresh.how } : {}) } : {};
 		// 108 V1: the UV view answers what is in it (no camera: nothing was looked at in 3D)

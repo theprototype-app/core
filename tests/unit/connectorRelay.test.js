@@ -242,7 +242,8 @@ function dispatch(/** @type {any} */ over = {}) {
 		status: () => ({ role: 'editor', notices: ['secret toast text'] }),
 		waitForEdit: () => new Promise(() => {}),
 		screenshot: async (/** @type {any} */ o) => (over.shots?.push(o), 'shotUrl' in over ? over.shotUrl : 'data:image/png;base64,AAAA'),
-		...(over.lastShot ? { lastShot: over.lastShot } : {})
+		...(over.lastShot ? { lastShot: over.lastShot } : {}),
+		...(over.screenshot ? { screenshot: over.screenshot } : {})
 	};
 	const d = createDispatcher({
 		agent,
@@ -479,6 +480,37 @@ describe('dispatcher', () => {
 		await flush();
 		await flush();
 		expect(z.sent[0].error).toEqual({ code: 'failed', message: 'No photo was made.' });
+	});
+
+	it('screenshot {look} and {strip}: a larger cap, one image, the facts beside it', async () => {
+		/** @type {any[]} */
+		const shots = [];
+		const x = dispatch({ shots, lastShot: () => ({ at: Date.now() + 1000, strip: { times: [0, 1] } }) });
+		x.d.handle(/** @type {any} */ (call('s', 'screenshot', { strip: { frames: 4, list: true }, size: 9000 }, 'read')));
+		await flush();
+		await flush();
+		expect(shots[0]).toMatchObject({ strip: { frames: 4, list: false }, size: 1568 });
+		expect(x.sent.at(-1).result.strip).toEqual({ times: [0, 1], list: 'not here: a connector call carries one image' });
+		x.d.handle(/** @type {any} */ (call('t', 'screenshot', { look: true }, 'read')));
+		await flush();
+		await flush();
+		expect(shots[1]).toMatchObject({ look: true, size: 1536 });
+	});
+
+	it('a sheet is told to stop when the tab is hidden or the call is cancelled', async () => {
+		/** @type {any[]} */
+		const asked = [];
+		const x = dispatch({ screenshot: (/** @type {any} */ o, /** @type {any} */ c) => (asked.push(c), new Promise(() => {})) });
+		x.d.handle(/** @type {any} */ (call('s', 'screenshot', { strip: true }, 'read')));
+		await flush();
+		expect(asked[0].stop()).toBe(null);
+		x.hide();
+		expect(asked[0].stop()).toContain('background');
+		const y = dispatch({ screenshot: (/** @type {any} */ o, /** @type {any} */ c) => (asked.push(c), new Promise(() => {})) });
+		y.d.handle(/** @type {any} */ (call('t', 'screenshot', { look: true }, 'read')));
+		await flush();
+		y.d.cancel('t');
+		expect(asked[1].stop()).toBe('cancelled');
 	});
 
 	it('96 R4: screenshot passes bones / weights to the tab and answers its rig report', async () => {

@@ -277,6 +277,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		m.name = name;
 		/** @type {any} */ (m).furUniforms = u;
 		m.userData.local = true;
+		m.userData.coatOf = mesh.uuid; // a picture of one object leaves the other coats out (agent/screenshot.js)
 		m.matrixAutoUpdate = false;
 		m.frustumCulled = false; // its own tick knows where it stands
 		m.raycast = () => {};

@@ -341,7 +341,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			material.needsUpdate = true;
 		}
 		material.envMapIntensity = from.envMapIntensity ?? 1;
-		let seen = mesh.visible;
+		// a broken head is left out of the picture by an empty layer mask (breaking/breakRuntime.js): its hair goes with it
+		let seen = mesh.visible && mesh.layers.mask !== 0;
 		for (let o = mesh.parent; o && seen; o = o.parent) seen = o.visible;
 		shown = seen && !broken;
 	}

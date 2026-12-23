@@ -204,6 +204,18 @@ describe('one head, drawn', () => {
 		expect(top).toBeLessThan(0.62); // the head ends at 0.5
 		h.dispose();
 	});
+	it('a head that broke takes its hair out of the picture, and gets it back whole', () => {
+		const m = ball();
+		const h = growHair(m, m, hairOf({ length: 1, density: 0 }), 'quest', 1);
+		expect(draw(h, camera(0))).toBeGreaterThan(0);
+		m.layers.mask = 0; // what breaking/breakRuntime.js does while the picture is drawn
+		expect(draw(h, camera(0))).toBe(0);
+		h.mesh.onAfterRender();
+		expect(h.mesh.geometry.instanceCount).toBe(0); // no shadow of it either
+		m.layers.mask = 1;
+		expect(draw(h, camera(0))).toBeGreaterThan(0);
+		h.dispose();
+	});
 	it('numbers that are none hide it, they do not stop the room', () => {
 		const m = ball();
 		const h = growHair(m, m, hairOf({ length: 1, density: 0 }), 'quest', 1);

@@ -4,6 +4,10 @@
 // `buildGlb` writes ONE indexed GLB whose shared textures are stored once. The GLB then takes the app's ordinary
 // model import path, which checks it again.
 
+/** a surface's wrap (how many times its texture goes round): 0 = not wrapped, else within these, so the scaling stays finite */
+const WRAP_MIN = 1e-3;
+const WRAP_MAX = 1e6;
+
 export const BUILD_LIMITS = Object.freeze({
 	code: 60_000, // characters of program
 	triangles: 150_000,
@@ -173,7 +177,7 @@ export function validateBuild(meta, buffers) {
 		if (uv) for (let k = 0; k < uv.length; k++) if (!Number.isFinite(uv[k])) return { error: where + 'a uv is not a number' };
 		if (col) for (let k = 0; k < col.length; k++) if (!Number.isFinite(col[k])) return { error: where + 'a colour is not a number' };
 		if (!whole(it.mat, materials.length)) return { error: where + 'no such material' };
-		const wrap = Array.isArray(it.wrap) && it.wrap.length === 2 && it.wrap.every((/** @type {any} */ v) => typeof v === 'number' && Number.isFinite(v) && v >= 0) ? [it.wrap[0], it.wrap[1]] : null;
+		const wrap = Array.isArray(it.wrap) && it.wrap.length === 2 && it.wrap.every((/** @type {any} */ v) => typeof v === 'number' && (v === 0 || (v >= WRAP_MIN && v <= WRAP_MAX))) ? [it.wrap[0], it.wrap[1]] : null;
 		const wear = it.wear ?? [];
 		if (!Array.isArray(wear) || wear.length > 4 || !wear.every((w) => whole(w, wears.length))) return { error: where + 'its wear is not usable (at most 4 on one part)' };
 		const drape = drapeOf(it.drape);
@@ -513,6 +517,6 @@ export function codeError(error, code) {
 	// the engine knows only the function that was stopped, not the line inside it
 	if (error?.interrupted) return { error: text + (line > 1 ? ' in the function that starts at line ' + line : ''), ...(line > 1 ? { line } : {}) };
 	const source = line ? code.split('\n')[line - 1] : undefined;
-	const name = error?.name && error.name !== 'Error' ? error.name + ': ' : '';
+	const name = error?.name && error.name !== 'Error' ? String(error.name).slice(0, 80) + ': ' : '';
 	return { error: (line ? 'line ' + line + ': ' : '') + name + text, ...(line ? { line } : {}), ...(source !== undefined ? { source: source.trim().slice(0, 160) } : {}) };
 }

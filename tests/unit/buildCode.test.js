@@ -204,6 +204,24 @@ describe('the small things', () => {
 		expect(slope[4]).toBe(128);
 	});
 	it('codeError without a stack is still a message', () => expect(codeError(new Error('x'), 'a')).toEqual({ error: 'x' }));
+	it('a thrown error with a very long name gives a short answer', () => {
+		const r = codeError({ name: 'N'.repeat(5e6), message: 'boom' }, 'a');
+		expect(r.error.length).toBeLessThan(700);
+		expect(r.error).toMatch(/^N{80}: boom$/);
+		expect(codeError({ name: 'TypeError', message: 'x is not a function' }, 'a').error).toBe('TypeError: x is not a function');
+	});
+	it('a wrap too small to scale by is not taken (no texture coordinate may become infinite)', () => {
+		const wrapOf = (/** @type {any} */ wrap) => {
+			const t = oneTriangle();
+			t.meta.items[0].wrap = wrap;
+			return /** @type {any} */ (validateBuild(t.meta, t.buffers)).items[0].wrap;
+		};
+		expect(wrapOf([2, 0])).toEqual([2, 0]); // 0 = not wrapped that way
+		expect(wrapOf([1e-310, 1])).toBe(null);
+		expect(wrapOf([1, 1e-9])).toBe(null);
+		expect(wrapOf([1, 1e12])).toBe(null);
+		expect(wrapOf([0.001, 1000])).toEqual([0.001, 1000]);
+	});
 	it('the page keeps its 250 ms: a longer deadline is refused there', () => {
 		expect(ENTRY_DEADLINE_MS).toBe(250);
 		/** @type {any} */ (globalThis).window = {};

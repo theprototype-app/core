@@ -278,7 +278,7 @@ export default {
 			full: 'add_relief',
 			title: 'Give a surface a fine relief',
 			marks: { destructive: true },
-			actionBrief: 'Fine structure: weave, grain, leather, stone, hammered, brushed, grit.',
+			actionBrief: 'Fine, no depth: weave, grain, leather, stone, hammered, brushed, grit.',
 			description:
 				'Give objects or whole models a fine surface structure as a normal map (for stones, bricks or planks with real depth use set_material params.relief), sized in real metres on each surface: kind weave (cloth), grain (wood fibres), leather, stone, hammered (metal), brushed (metal), grit. scale = one feature in metres, depth = how deep; both have a usual value per kind. It keeps the material\'s tiling and repeats with it. Needs UVs. A material that already has a normal map is left alone unless replace is true. Objects sharing the material all get it. One undo step per material.',
 			parameters: {

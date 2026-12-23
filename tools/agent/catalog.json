@@ -16785,7 +16785,7 @@
 								"objects",
 								"kind"
 							],
-							"description": "Fine structure: weave, grain, leather, stone, hammered, brushed, grit."
+							"description": "Fine, no depth: weave, grain, leather, stone, hammered, brushed, grit."
 						},
 						"shader_nodes": {
 							"type": "object",

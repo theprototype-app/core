@@ -479,6 +479,7 @@ export function scatterAt(uuid, x, z, radius, y = 0) {
 	if (delta) {
 		st.changed = true;
 		applyTerrainScatter(uuid, strokeBlock(st, b));
+		st.block = object.userData.terrainScatter;
 	}
 	return delta;
 }

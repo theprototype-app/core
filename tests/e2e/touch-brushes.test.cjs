@@ -42,12 +42,14 @@ h.run(async () => {
 		if (two) await h.connect(B, A);
 		const cdp = await A.ctx.newCDPSession(page);
 		const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+		const frames = (n) => page.evaluate((n) => new Promise((r) => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : r()); f(); }), n);
 		const settle = async () => {
+			// the camera coasts (damping): counted in drawn frames, a busy machine draws few of them
 			let a = await camAt(page);
-			for (let i = 0; i < 30; i++) {
-				await page.waitForTimeout(80);
+			for (let i = 0; i < 40; i++) {
+				await frames(5);
 				const b = await camAt(page);
-				if (far(a, b) < 1e-4) return;
+				if (far(a, b) < 1e-5) return;
 				a = b;
 			}
 		};
@@ -63,6 +65,18 @@ h.run(async () => {
 		};
 		/** `at` = a point on the object, `off` = a point of the viewport beside it (screen px); both must be bare canvas */
 		const points = async (uuid) => {
+			// a brush's toolbar slides in late: take the points once they stay the same
+			let was = '';
+			for (let i = 0; i < 20; i++) {
+				const p = await pointsNow(uuid);
+				if (p.at && p.off && JSON.stringify(p) === was) return p;
+				was = JSON.stringify(p);
+				await page.waitForTimeout(400);
+			}
+			return JSON.parse(was);
+		};
+		const bare = (list) => page.evaluate((l) => l.every(([x, y]) => document.elementFromPoint(x, y)?.tagName === 'CANVAS'), list);
+		const pointsNow = async (uuid) => {
 			const p = await page.evaluate((u) => {
 				const s = window.__tp.test.v1;
 				const read = (st) => {
@@ -114,7 +128,8 @@ h.run(async () => {
 		/** @param {string} label @param {string} uuid @param {{ peer?: boolean, beside?: boolean, paints?: boolean }} o */
 		const rows = async (label, uuid, { peer = two, beside = true, paints = true } = {}) => {
 			const tag = `${name}, ${label}: `;
-			const { at, off } = await points(uuid);
+			await settle();
+			let { at, off } = await points(uuid);
 			h.check(!!at && !!off, tag + `premise, a bare point on it and one beside it (${JSON.stringify({ at, off })})`);
 			if (!at || !off) return;
 			const clean = await print(page, uuid);
@@ -132,16 +147,20 @@ h.run(async () => {
 				await one(off, 0, 0);
 				h.check((await selected(page)) === sel && (await print(page, uuid)) === clean && (await undoDepth(page)) === depth, tag + 'and a tap there neither selects nor paints');
 			}
+			({ at, off } = await points(uuid));
+			h.check(await bare([at, off, [at[0] + 15, at[1]]]), tag + 'premise, nothing covers the two points');
 			// the second finger lands after the first has painted (and its preview went out)
 			await touch('touchStart', [at]);
 			for (let i = 1; i <= 10; i++) {
 				await touch('touchMove', [[at[0] + i * 1.5, at[1]]]);
 				await page.waitForTimeout(40);
 			}
+			await frames(3);
 			const during = await print(page, uuid);
 			const a1 = [at[0] + 15, at[1]];
 			await touch('touchStart', [a1, off]);
 			for (let i = 1; i <= 8; i++) {
+				await frames(1);
 				await touch('touchMove', [[a1[0] + i * 5, a1[1]], [off[0] + i * 5, off[1]]]);
 				await page.waitForTimeout(25);
 			}
@@ -216,6 +235,7 @@ h.run(async () => {
 
 		// ---- freehand draw: nothing is beside it, so only the second finger
 		await page.evaluate(() => {
+			window.__tp.test.v1.objectActions.deselectObject(); // its gizmo would take the finger
 			const s = window.__tp.test.v1.drawMode;
 			s.drawTool.set('freehand');
 			s.drawMode.set(true);

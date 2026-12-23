@@ -282,7 +282,7 @@ h.run(async () => {
 		'brush: B got the painted file'
 	);
 
-	// 8. fingers (synthetic touches on the same canvas): beside the model one does nothing; a second one drops the stroke and
+	// 8. fingers (CDP touches on the same canvas): beside the model one does nothing; a second one drops the stroke and
 	// both turn the view
 	const camAt = () => page.evaluate(() => new Promise((r) => window.__tp.test.v1.globalCamera.subscribe((c) => r(c.position.toArray()))()));
 	const far = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
@@ -292,11 +292,20 @@ h.run(async () => {
 			g.getObjectByProperty('uuid', u).traverse((o) => o.isSkinnedMesh && o.geometry.attributes.skinWeight.array.forEach((v, i) => (sum += v * ((i % 97) + 1))));
 			r(sum);
 		})()), u);
-	const touch = (type, id, x, y) =>
-		page.evaluate(({ type, id, x, y }) => {
-			const el = type === 'pointerdown' ? document.elementFromPoint(x, y) : document.querySelector('canvas');
-			el.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', isPrimary: id === 11, button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y, bubbles: true, cancelable: true }));
-		}, { type, id, x, y });
+	const cdp = await A.ctx.newCDPSession(page);
+	await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+	/** @type {Map<number, {x: number, y: number, id: number}>} */
+	const glass = new Map();
+	const touch = async (type, id, x, y) => {
+		if (type === 'pointerup') {
+			if (glass.size) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); // CDP lifts them all
+			glass.clear();
+		} else {
+			glass.set(id, { x, y, id });
+			await cdp.send('Input.dispatchTouchEvent', { type: type === 'pointerdown' ? 'touchStart' : 'touchMove', touchPoints: [...glass.values()] });
+		}
+		await page.waitForTimeout(40);
+	};
 	const painted = await digest(page, u);
 	const side = await page.evaluate(({ x, y }) => [60, 100, 140, 180, -140, -180].map((d) => ({ x: x + d, y: y - 60 })).find((p) => document.elementFromPoint(p.x, p.y)?.tagName === 'CANVAS'), px);
 	h.check(!!side, 'fingers: premise, a point beside the model on the viewport');
@@ -309,9 +318,11 @@ h.run(async () => {
 	const before8 = await weights();
 	await touch('pointerdown', 11, px.x, px.y);
 	await touch('pointermove', 11, px.x + 3, px.y + 2);
+	await page.waitForTimeout(200);
 	const during8 = await weights();
 	h.check(during8 !== before8, 'fingers: one on the model paints');
 	await touch('pointerdown', 12, side.x, side.y);
+	await page.waitForTimeout(200);
 	h.check((await weights()) === before8, 'fingers: a second one drops the stroke, the weights are as before');
 	for (let i = 1; i <= 6; i++) {
 		await touch('pointermove', 11, px.x + 3 + i * 10, px.y + 2);

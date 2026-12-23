@@ -67,6 +67,6 @@ async function build(job, model, fresh) {
 		...(made.log ? { log: made.log } : {}),
 		ms: made.totalMs,
 		...(placed.warnings ? { warnings: placed.warnings } : {}),
-		note: 'One undo step; everyone sees it. bounds are the program\'s own coordinates. Look at it: screenshot {view: "focus", uuid, shading: "studio"}. To change it, delete it and run the edited program.'
+		note: 'One undo step; everyone sees it. bounds are the program\'s own coordinates. Look at it: screenshot {view: "focus", uuid, shading: "studio"}. To change it, delete it and run the edited program.' + (made.fur ? ' Its hair is marked but not grown yet: update_objects {uuid, fur: {preset: "fox"}} grows it.' : '')
 	};
 }

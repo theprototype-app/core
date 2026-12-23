@@ -29,27 +29,41 @@ export function strandNodes({ T }, u) {
 	const tangent = varying(vec3(0, 1, 0), 'vHairT');
 	const outward = varying(vec3(0, 1, 0), 'vHairN');
 	const under = varying(float(1), 'vHairD');
+	const fade = varying(float(0), 'vHairF');
+	const skin = uniform(u.hsSkin.value);
+	/** the short fine hairs of a hairline and a parting (hairShader.js `fine`) */
+	const fine = blend.z.lessThan(-0.5);
+	const edge = select(fine, 0, blend.z);
 
 	const loose = rand.x.greaterThan(0.94);
-	const bed = rand.w.lessThan(0.3).and(blend.z.greaterThan(0.85));
+	const bed = rand.w.lessThan(0.3).and(edge.greaterThan(0.85));
 	const positionNode = Fn(() => {
-		const share = blend.xy.mul(vec2(together(row(guide.y)), together(row(guide.z)))).toVar();
+		const share = select(fine, vec2(0), blend.xy.mul(vec2(together(row(guide.y)), together(row(guide.z))))).toVar();
 		const at = (/** @type {any} */ i) => cell(i, row(guide.x)).mul(float(1).sub(share.x).sub(share.y)).add(cell(i, row(guide.y)).mul(share.x)).add(cell(i, row(guide.z)).mul(share.y));
 		const M = mat3(cell(last.add(1), row(guide.x)), cell(last.add(2), row(guide.x)), cell(last.add(3), row(guide.x)));
 		const start = at(int(0)).toVar();
 		const off = cell(int(0), row(guide.x)).add(M.mul(root)).sub(start).toVar();
 		const up = normalize(M.mul(out)).toVar();
-		const T1 = normalize(at(min(k.add(1), last)).sub(at(max(k.sub(1), int(0)))).add(up.mul(1e-6))).toVar();
-		const reach = length(at(int(1)).sub(start)).mul(view.y);
+		const reach = length(at(int(1)).sub(start)).mul(view.y).toVar();
 		const soak = wet.mul(float(1).sub(smoothstep(0.85, 0.95, view.w)));
-		const pull = mix(view.w.mul(smoothstep(0, 0.7, t)).mul(select(loose, 0.15, 1)), smoothstep(0, 0.3, t).mul(t.mul(0.24).add(0.72)), soak).mul(mix(1, min(1, reach.mul(0.3).div(max(length(M.mul(lock)), 1e-5))), soak));
+		const own = fract(guide.x.mul(0.618).add(0.31));
+		const point = soak.mul(mix(0.5, 1, own)).toVar();
+		share.mulAssign(float(1).sub(point.mul(smoothstep(0.15, 0.85, t))));
+		const T1 = normalize(at(min(k.add(1), last)).sub(at(max(k.sub(1), int(0)))).add(up.mul(1e-6))).toVar();
+		const pull = mix(view.w.mul(smoothstep(0, 0.7, t)).mul(select(loose, 0.15, 1)), smoothstep(0, 0.3, t).mul(t.mul(0.45).add(0.55)), soak).mul(mix(1, min(1, reach.mul(0.3).div(max(length(M.mul(lock)), 1e-5))), soak));
 		const high = select(bed, 0.05, select(loose, 1.15, rand.y.mul(0.6).add(rand.w.mul(0.3)).add(0.12))).toVar();
 		const puff = form.y.mul(float(1).sub(wet.mul(0.93))).mul(select(bed.or(loose), high, high.mul(0.35).add(0.4)));
 		/** short soaked hair cannot reach the middle of its lock @param {any} v */
 		const within = (v) => min(1, reach.mul(0.3).div(max(length(v), 1e-5)));
-		off.mulAssign(float(1).sub(soak.mul(0.7).mul(smoothstep(0.05, 0.5, t)).mul(within(off))));
+		off.mulAssign(float(1).sub(soak.mul(0.3).mul(smoothstep(0.05, 0.4, t)).add(point.mul(0.68).mul(t).mul(t)).mul(within(off))));
 		const p = at(k).add(off).add(M.mul(lock).mul(pull)).add(up.mul(puff).mul(float(1).sub(exp(t.mul(-5)))).mul(float(1).sub(t.mul(0.35)))).toVar();
-		const radius = form.z.mul(float(1).sub(wet.mul(0.55))).mul(rand.y.mul(0.6).add(0.7)).toVar();
+		p.addAssign(normalize(cross(T1, up).add(vec3(1e-6))).mul(reach).mul(0.07).mul(soak).mul(own.sub(0.5)).mul(t).mul(t));
+		const radius = select(fine, 0, form.z.mul(float(1).sub(wet.mul(0.55))).mul(rand.y.mul(0.6).add(0.7))).toVar();
+		const way = M.mul(lock).toVar();
+		way.subAssign(up.mul(dot(way, up)).mul(0.8).mul(wet));
+		const bend = normalize(cell(min(int(2), last), row(guide.x)).sub(cell(int(0), row(guide.x))).add(up.mul(1e-6))).mul(0.6).sub(up.mul(0.3)).mul(length(way)).toVar();
+		p.assign(select(fine, cell(int(0), row(guide.x)).add(M.mul(root)).add(way.mul(t)).add(bend.mul(t).mul(t)), p));
+		T1.assign(select(fine, normalize(way.add(bend.mul(t).mul(2)).add(up.mul(1e-6))), T1));
 		const s1 = normalize(cross(T1, up.add(vec3(1e-4, 2e-4, 0)))).toVar();
 		const s2 = cross(T1, s1).toVar();
 		const seed = rand.y.mul(6.2832).add(select(loose, rand.x.mul(40), rand.x.sub(0.5).mul(0.7))).toVar();
@@ -63,13 +77,18 @@ export function strandNodes({ T }, u) {
 		const px = form.x.mul(view.x).div(far).toVar();
 		const keep = clamp(px.div(1.1), 0.06, 1).toVar();
 		const stay = select(keep.greaterThanEqual(1), float(1), float(1).sub(smoothstep(keep.mul(0.75), keep, float(instanceIndex).div(view.z))));
-		const ends = mix(mix(0.86, 0.68, wet), 1, mix(rand.z.mul(0.5).add(rand.y.mul(0.5)), rand.z.mul(0.2).add(rand.y.mul(0.8)), wet));
-		const width = form.x.div(sqrt(keep)).mul(max(1, float(1.1).div(max(px.div(sqrt(keep)), 1e-3)))).mul(stay).mul(select(bed, 3, mix(0.2, 1, blend.z).mul(0.6))).toVar();
+		const ends = select(fine, 1, mix(mix(0.86, 0.68, wet), 1, mix(rand.z.mul(0.5).add(rand.y.mul(0.5)), rand.z.mul(0.2).add(rand.y.mul(0.8)), wet)));
+		// never under a pixel wide; what it lacks in width it gives up in colour where skin is under it
+		const pixel = far.div(view.x);
+		const width = select(fine, form.x.mul(0.5), form.x.div(sqrt(keep)).mul(max(1, float(1.1).div(max(px.div(sqrt(keep)), 1e-3)))).mul(select(bed, 3, mix(0.2, 1, edge).mul(0.6)))).toVar();
+		const thin = clamp(width.div(pixel), 0, 1);
+		fade.assign(select(fine, clamp(float(1).sub(thin.mul(float(1).sub(t.mul(0.6)))), t.mul(0.6).add(0.25), 0.95), float(1).sub(edge).mul(float(1).sub(smoothstep(0.05, 0.3, t))).mul(max(0.3, float(1).sub(thin)))));
+		width.assign(max(width, pixel).mul(stay));
 		const taper = float(1).sub(smoothstep(ends.mul(mix(0.86, 0.7, wet)), ends, t).mul(0.9));
 		width.mulAssign(max(taper, min(1, far.mul(0.9).div(max(width.mul(view.x), 1e-6)))).mul(select(t.greaterThan(ends.add(1e-3)), 0, 1)));
 		tangent.assign(normalize(T1.sub(up.mul(dot(T1, up)).mul(float(1).sub(smoothstep(0.1, 0.5, t))).mul(float(1).sub(smoothstep(0.6, 0.9, dot(T1, up)))))));
-		outward.assign(normalize(up.mul(1.15).sub(T1.mul(dot(up, T1)).mul(0.6)).sub(normalize(M.mul(lock).add(up.mul(1e-5))).mul(wet.mul(0.7).mul(smoothstep(0.1, 0.5, t)).mul(within(M.mul(lock)))))));
-		under.assign(mix(mix(0.75, rand.w.mul(0.36).add(0.34), blend.z), select(bed, 0.3, clamp(high.mul(0.85).add(t.mul(0.2)), 0, 1)), smoothstep(0.05, 0.45, t)));
+		outward.assign(normalize(up.mul(1.15).sub(T1.mul(dot(up, T1)).mul(0.6)).sub(normalize(M.mul(lock).add(up.mul(1e-5))).mul(select(fine, 0, wet.mul(0.7).mul(smoothstep(0.1, 0.5, t)).mul(within(M.mul(lock))))))));
+		under.assign(select(fine, 0.75, mix(mix(0.75, rand.w.mul(0.36).add(0.34), edge), select(bed, 0.3, clamp(high.mul(0.85).add(t.mul(0.2)), 0, 1)), smoothstep(0.05, 0.45, t))));
 		return p.add(side.mul(across).mul(width));
 	})();
 
@@ -79,7 +98,7 @@ export function strandNodes({ T }, u) {
 	const colorNode = Fn(() => {
 		const r = kind.x.mul(2).sub(1);
 		const shade = materialColor.rgb.mul(r.mul(0.5).add(kind.y.mul(2).sub(1).mul(0.6).mul(smoothstep(0.03, 0.4, along)).mul(float(1).sub(own.mul(0.6)))).mul(b.x).add(1)).mul(mix(0.6, 1, smoothstep(0, 0.6, along)).mul(mix(0.92, 1.3, along))).mul(mix(mix(0.6, 0.45, own), 1.7, under)).toVar();
-		return pow(max(shade, vec3(1e-4)), vec3(own.mul(0.15).add(1))).mul(float(1).sub(own.mul(0.62)));
+		return mix(pow(max(shade, vec3(1e-4)), vec3(own.mul(0.15).add(1))).mul(float(1).sub(own.mul(0.62))), skin, fade);
 	})();
 	const normalNode = Fn(() => {
 		const T2 = normalize(tangent);

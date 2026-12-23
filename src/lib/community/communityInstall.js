@@ -176,7 +176,7 @@ async function stillListed(kit) {
 		const record = (Array.isArray(list) ? list : []).find((/** @type {any} */ r) => r && r.id === kit.record.id);
 		if (!record || record.yanked) return false;
 		const denied = await deniedHashes(provider, record, kit.listing.id);
-		return !I.pieceHashes(kit.manifest, kit.digest).some((h) => denied.has(h));
+		return !I.namedByDenyList(kit.manifest, kit.digest, denied);
 	} catch {
 		return false;
 	}

@@ -12,7 +12,9 @@ const REMOVED = 'This kit was removed from the community library';
 const BAD = 'object.position.z = 3 + 0 * 7;';
 const GOOD = 'object.position.x = 2 + 0 * 7;';
 // the piece hash bundleCore writes for a code text (sha256 of its bytes, base64url)
-const stamp = (code) => 'sha256-' + crypto.createHash('sha256').update(code, 'utf8').digest('base64url');
+// the list as the library server writes it: lower-case sha256 hex of the bytes. DENY_FORM=stamp answers in the app's own
+// form (`sha256-<base64url>`) instead: both must pause the same code.
+const stamp = (code) => (process.env.DENY_FORM === 'stamp' ? 'sha256-' + crypto.createHash('sha256').update(code, 'utf8').digest('base64url') : crypto.createHash('sha256').update(code, 'utf8').digest('hex'));
 
 const makeBox = (page) =>
 	page.evaluate(() => {

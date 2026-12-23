@@ -21,6 +21,25 @@ function hexToBase64Url(hex) {
 /** The stamp of a module text (give it the canonical text). @param {string} code */
 export const hashOf = (code) => 'sha256-' + hexToBase64Url(sha256HexSync(code));
 
+/**
+ * THE ONE FORM a deny-list piece is compared in: lower-case sha256 hex, which is what the library server computes and
+ * lists. The app's own stamps (`sha256-<base64url>`, hashOf / bundleCore.hashStamp) name the same 32 bytes and are
+ * converted here, nowhere else. Anything that is neither form gives ''.
+ * @param {unknown} hash @returns {string}
+ */
+export function pieceKey(hash) {
+	if (typeof hash !== 'string') return '';
+	if (/^[0-9a-fA-F]{64}$/.test(hash)) return hash.toLowerCase();
+	if (!/^sha256-[A-Za-z0-9_-]{43}$/.test(hash)) return '';
+	let bits = '';
+	for (let i = 7; i < hash.length; i++) bits += B64.indexOf(hash[i]).toString(2).padStart(6, '0');
+	// 43 characters carry 258 bits: the last 2 are padding and must be 0, or two spellings would share a key
+	if (bits.slice(256) !== '00') return '';
+	let out = '';
+	for (let i = 0; i < 256; i += 4) out += parseInt(bits.slice(i, i + 4), 2).toString(16);
+	return out;
+}
+
 /** @param {any} node is this node a library INSTANCE (it pins a module, it holds no code)? */
 export const isInstance = (node) => typeof node?.data?.use === 'string' && node.data.use !== '';
 

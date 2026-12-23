@@ -1,0 +1,1 @@
+- **Community library**: the check for kits that were removed from the library now compares code hashes in one form, so a removed kit is recognised by its code however the list spells the hash, in scenes, at install and on play pages.

@@ -175,6 +175,19 @@ describe('join request cards wait before they approve', () => {
 		h.destroy();
 		vi.useRealTimers();
 	});
+	test('a redraw with the same entry does not bless the place the button slid to', () => {
+		let top = 100;
+		const node = { disabled: false, dataset: {}, hasAttribute: () => false, getBoundingClientRect: () => ({ left: 0, top }) };
+		const entry = { peerId: 'aaaaaa', armAt: now };
+		const h = askArm.armWait(node, entry);
+		now += askArm.ASK_ARM_MS;
+		h.update(entry);
+		expect(askArm.pressAllowed(entry, { isTrusted: true, currentTarget: node })).toBe(true);
+		top = 160; // a row was put above it, and the same change redraws this button with its own entry
+		h.update(entry);
+		expect(askArm.pressAllowed(entry, { isTrusted: true, currentTarget: node })).toBe(false);
+		h.destroy();
+	});
 	test('opening the text inside a card does not cost a second wait; a row pushed by something else still does', () => {
 		let top = 100;
 		const node = { disabled: false, dataset: {}, hasAttribute: () => false, getBoundingClientRect: () => ({ left: 0, top }) };

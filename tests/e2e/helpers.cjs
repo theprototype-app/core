@@ -286,8 +286,10 @@ async function pressArmed(locator, { timeout = 15000 } = {}) {
 				await sleep(100);
 				continue;
 			}
+			// THIS button, not whatever the locator finds after the press (another card's button with the same label)
+			const el = await b.elementHandle({ timeout: 1000 });
 			try {
-				await b.click({ timeout: Math.min(force ? 2000 : 3000, Math.max(500, end - Date.now())), force });
+				await el.click({ timeout: Math.min(force ? 2000 : 3000, Math.max(500, end - Date.now())), force });
 			} catch {
 				force = true;
 				continue;
@@ -295,7 +297,7 @@ async function pressArmed(locator, { timeout = 15000 } = {}) {
 			// a press on a button that slid just before it (a row above came or went) is not taken: the button waits
 			// again where it now is. Taken = the button is gone, or still ready.
 			await sleep(60);
-			if ((await b.getAttribute('data-armed', { timeout: 500 }).catch(() => null)) !== 'wait') return true;
+			if (await el.evaluate((/** @type {any} */ n) => !n.isConnected || n.dataset.armed !== 'wait').catch(() => true)) return true;
 		} catch {
 			await sleep(100);
 		}

@@ -89,7 +89,9 @@ export function armWait(node, entry) {
 		// data-arm-soft: never drawn off (keys and the pad must find it to focus); its press is refused all the same
 		if (!node.hasAttribute?.('data-arm-soft')) node.disabled = left > 0 || node.hasAttribute?.('data-arm-hold') === true;
 		if (node.dataset) node.dataset.armed = left > 0 ? 'wait' : 'ready'; // for tests: which buttons wait, and when one is ready
-		const p = left > 0 ? null : placeOf(node);
+		// a place once recorded stays until the next wait: a redraw must not take the button's new place as its own
+		const old = left > 0 ? null : armedPlace.get(node);
+		const p = left > 0 ? null : old ? { x: old.x, y: old.y } : placeOf(node);
 		if (p) {
 			armedPlace.set(node, { ...p, restart, apply });
 			// a ready button that slides (a row above it came or went) waits again where it now is, so the wait is

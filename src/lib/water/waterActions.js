@@ -41,7 +41,7 @@ function poke() {
 /** @param {any} v */
 const clone = (v) => (v == null ? null : JSON.parse(JSON.stringify(v)));
 
-/** @param {string} uuid @param {'water'|'bubbles'|'pour'|'wet'|'hair'} key @param {any} value */
+/** @param {string} uuid @param {'water'|'bubbles'|'pour'|'wet'|'hair'|'fur'} key @param {any} value */
 function send(uuid, key, value) {
 	/** @type {any} */
 	const peer = get(peers);
@@ -53,7 +53,7 @@ const gestures = new Map();
 
 /**
  * Write userData[key] now; replicate + record one undo entry, coalescing a burst of edits.
- * @param {string} uuid @param {'water'|'bubbles'|'pour'|'wet'|'hair'} key @param {any} value null = remove
+ * @param {string} uuid @param {'water'|'bubbles'|'pour'|'wet'|'hair'|'fur'} key @param {any} value null = remove
  * @param {{immediate?: boolean}} [opts]
  */
 export function writeObjectKey(uuid, key, value, opts = {}) {

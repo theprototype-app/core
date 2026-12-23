@@ -16,6 +16,9 @@
 /** @type {{ draw: ((delta: number) => void) | null, canvas: HTMLCanvasElement | null, frames: number, released: boolean, selection: (() => { selected: any[], locked: any[] }) | null }} */
 const owner = { draw: null, canvas: null, frames: 0, released: false, selection: null };
 
+/** what in the scene is too fine to draw without samples: fur says how many the composer takes while a coat is out */
+export const fine = { samples: 0 };
+
 /** is another renderer drawing the main view right now? */
 export function viewOwnsFrame() {
 	return owner.draw !== null;

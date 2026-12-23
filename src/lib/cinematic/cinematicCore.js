@@ -198,9 +198,10 @@ export const DEFORM_COVERED = Object.freeze(['jiggle', 'bodywave', 'windsway', '
  *   rain           a layer of the falling rain (weather/rainFall.js: streaks or splashes)
  *   deform         a mesh whose material is a vertexDeform clone and every deformer on it is a covered kind
  *   strands        long hair (hair/hairStrands.js): nodes on its own material (hairCover.js)
+ *   fur            fur and grass (fur/furRuntime.js): the same (furCover.js)
  * null for everything else (a stand-in or the renderer's own conversion, as before).
  * @param {any} o @param {any} m @param {(o: any) => string[]} [deformKinds] the deformer kinds on a mesh
- * @returns {'particles' | 'particleStrip' | 'burst' | 'bubbles' | 'drops' | 'rain' | 'deform' | 'strands' | null}
+ * @returns {'particles' | 'particleStrip' | 'burst' | 'bubbles' | 'drops' | 'rain' | 'deform' | 'strands' | 'fur' | null}
  */
 export function fxCoverKind(o, m, deformKinds) {
 	if (!o || !m || m.isNodeMaterial || Array.isArray(o.material)) return null;
@@ -215,6 +216,7 @@ export function fxCoverKind(o, m, deformKinds) {
 	if (o.isPoints && m.isShaderMaterial && /^(pour|spill)-drops$/.test(name) && m.uniforms?.uSize && m.uniforms?.uScale && o.geometry?.getAttribute?.('aFade')) return 'drops';
 	if (o.isMesh && m.isShaderMaterial && /^rain-(streaks|splashes)$/.test(name) && m.uniforms?.uLight && o.geometry?.getAttribute?.('seed')) return 'rain';
 	if (o.isMesh && name === 'hair-strands' && o.strandUniforms) return 'strands';
+	if (o.isMesh && (name === 'fur-coat' || name === 'fur-shells') && o.furUniforms) return 'fur';
 	if (o.isMesh && deformKinds) {
 		const kinds = deformKinds(o);
 		if (kinds.length && kinds.every((k) => DEFORM_COVERED.includes(k))) return 'deform';

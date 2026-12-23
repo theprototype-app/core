@@ -31,7 +31,7 @@ const linear = (/** @type {number} */ c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.
 const word = (/** @type {any} */ s) => String(typeof s === 'string' ? s : '').replace(/[^\w .,()+-]/g, '').slice(0, 40);
 
 /**
- * @typedef {{pos: Float32Array, idx: Uint32Array, uv: Float32Array | null, col: Float32Array | null, mat: number, crease: number, wrap: number[] | null, name: string, wear: number[], drape: Drape | null}} Item
+ * @typedef {{pos: Float32Array, idx: Uint32Array, uv: Float32Array | null, col: Float32Array | null, fur: Float32Array | null, mat: number, crease: number, wrap: number[] | null, name: string, wear: number[], drape: Drape | null}} Item
  * @typedef {{color: number[], rough: number, metal: number, texture: number, tile: number, emissive: number[] | null, glow: number, opacity: number, doubleSide: boolean, bump: number, name: string, relief: {kind: string, scale?: number, depth?: number} | null, normals: number}} Mat
  * @typedef {{w: number, h: number, bump: number, has: any, color: Uint8Array | null, orm: Uint8Array | null, height: Float32Array | null}} Tex
  * @typedef {{pins: 'none' | 'corners' | 'top' | number[][], weight: number, stiffness: number, thickness: number}} Drape
@@ -172,6 +172,15 @@ export function validateBuild(meta, buffers) {
 		for (let k = 0; k < idx.length; k++) if (idx[k] >= n) return { error: where + 'a triangle uses point ' + idx[k] + ' of ' + n };
 		if (uv) for (let k = 0; k < uv.length; k++) if (!Number.isFinite(uv[k])) return { error: where + 'a uv is not a number' };
 		if (col) for (let k = 0; k < col.length; k++) if (!Number.isFinite(col[k])) return { error: where + 'a colour is not a number' };
+		// hair: a way and a length a point, the way made one long and the length 0..1 (an absent key is none)
+		const fur = it.fur === undefined ? null : read(it.fur, Float32Array, n * 4);
+		if (fur === undefined) return { error: where + 'its fur does not fit its points' };
+		if (fur) for (let k = 0; k < fur.length; k += 4) {
+			const l = Math.hypot(fur[k], fur[k + 1], fur[k + 2]);
+			if (!Number.isFinite(l) || !Number.isFinite(fur[k + 3])) return { error: where + 'its fur is not a number' };
+			for (let j = 0; j < 3; j++) fur[k + j] = l > 1e-6 ? fur[k + j] / l : 0;
+			fur[k + 3] = Math.min(1, Math.max(0, fur[k + 3]));
+		}
 		if (!whole(it.mat, materials.length)) return { error: where + 'no such material' };
 		const wrap = Array.isArray(it.wrap) && it.wrap.length === 2 && it.wrap.every((/** @type {any} */ v) => typeof v === 'number' && Number.isFinite(v) && v >= 0) ? [it.wrap[0], it.wrap[1]] : null;
 		const wear = it.wear ?? [];
@@ -179,7 +188,7 @@ export function validateBuild(meta, buffers) {
 		const drape = drapeOf(it.drape);
 		if (drape && 'error' in drape) return { error: where + drape.error };
 		if (drape && ++drapes > L.drapes) return { error: 'drape: at most ' + L.drapes + ' cloths' };
-		items.push({ pos, idx, uv, col, mat: it.mat, crease: num(it.crease, 35, 0, 180), wrap, name, wear: [...new Set(wear)], drape });
+		items.push({ pos, idx, uv, col, fur, mat: it.mat, crease: num(it.crease, 35, 0, 180), wrap, name, wear: [...new Set(wear)], drape });
 	}
 	return { items, materials, textures, wears, shade };
 }
@@ -209,7 +218,7 @@ const FAN = 256;
  * @param {Item} it @param {number} eps
  */
 export function creasedItem(it, eps) {
-	const { pos, idx, uv, col } = it;
+	const { pos, idx, uv, col, fur } = it;
 	const { ids, count } = placeIds(pos, eps);
 	const face = new Float32Array(idx.length); // the area-weighted normal of each triangle
 	const unit = new Float32Array(idx.length);
@@ -233,7 +242,7 @@ export function creasedItem(it, eps) {
 	const fill = start.slice(), around = new Uint32Array(kept.length * 3);
 	for (const i of kept) for (let k = 0; k < 3; k++) around[fill[ids[idx[i + k]]]++] = i;
 	const limit = Math.cos((it.crease * Math.PI) / 180) - 1e-6;
-	/** @type {number[]} */ const P = [], N = [], U = [], C = [];
+	/** @type {number[]} */ const P = [], N = [], U = [], C = [], F = [];
 	const index = new Uint32Array(kept.length * 3);
 	/** @type {Map<string, number>} */
 	const made = new Map();
@@ -248,18 +257,19 @@ export function creasedItem(it, eps) {
 		let l = Math.hypot(x, y, z);
 		if (!(l > 1e-14)) { x = unit[i]; y = unit[i + 1]; z = unit[i + 2]; l = 1; }
 		x /= l; y /= l; z /= l;
-		const key = place + '|' + Math.round(x * 500) + ',' + Math.round(y * 500) + ',' + Math.round(z * 500) + '|' + (uv ? Math.round(uv[v * 2] * 1e5) + ',' + Math.round(uv[v * 2 + 1] * 1e5) : '') + (col ? '|' + Math.round(col[v * 3] * 255) + ',' + Math.round(col[v * 3 + 1] * 255) + ',' + Math.round(col[v * 3 + 2] * 255) : '');
+		const key = place + '|' + Math.round(x * 500) + ',' + Math.round(y * 500) + ',' + Math.round(z * 500) + '|' + (uv ? Math.round(uv[v * 2] * 1e5) + ',' + Math.round(uv[v * 2 + 1] * 1e5) : '') + (col ? '|' + Math.round(col[v * 3] * 255) + ',' + Math.round(col[v * 3 + 1] * 255) + ',' + Math.round(col[v * 3 + 2] * 255) : '') + (fur ? '|' + [0, 1, 2, 3].map((j) => Math.round(fur[v * 4 + j] * 500)).join() : '');
 		let to = made.get(key);
 		if (to === undefined) {
 			made.set(key, (to = made.size));
 			P.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]);
 			N.push(x, y, z);
 			if (uv) U.push(uv[v * 2], uv[v * 2 + 1]);
+			if (fur) F.push(fur[v * 4], fur[v * 4 + 1], fur[v * 4 + 2], fur[v * 4 + 3]);
 			if (col) C.push(col[v * 3], col[v * 3 + 1], col[v * 3 + 2]);
 		}
 		index[at++] = to;
 	}
-	return { pos: P, nor: N, uv: uv ? U : null, col: col ? C : null, idx: index };
+	return { pos: P, nor: N, uv: uv ? U : null, col: col ? C : null, fur: fur ? F : null, idx: index };
 }
 
 /** floating pieces named in the answer */
@@ -358,17 +368,18 @@ export function assembleBuild(build) {
 		if (!ni) continue;
 		vertices += nv; triangles += ni / 3;
 		if (vertices > BUILD_LIMITS.vertices) return { error: 'over ' + BUILD_LIMITS.vertices + ' vertices after hard edges are split' };
-		const hasUv = mine.some((p) => p.uv), hasCol = mine.some((p) => p.col);
-		const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = hasUv ? new Float32Array(nv * 2) : null, col = hasCol ? new Uint8Array(nv * 4).fill(255) : null, idx = new Uint32Array(ni);
+		const hasUv = mine.some((p) => p.uv), hasCol = mine.some((p) => p.col), hasFur = mine.some((p) => p.fur);
+		const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = hasUv ? new Float32Array(nv * 2) : null, col = hasCol ? new Uint8Array(nv * 4).fill(255) : null, fur = hasFur ? new Float32Array(nv * 4) : null, idx = new Uint32Array(ni);
 		let v = 0, t = 0;
 		for (const p of mine) {
 			pos.set(p.pos, v * 3); nor.set(p.nor, v * 3);
 			if (uv && p.uv) uv.set(p.uv, v * 2);
+			if (fur && p.fur) fur.set(p.fur, v * 4); // a piece that said nothing is bare beside one that did
 			if (col && p.col) for (let i = 0; i < p.pos.length / 3; i++) for (let k = 0; k < 3; k++) col[(v + i) * 4 + k] = Math.round(linear(Math.min(1, Math.max(0, p.col[i * 3 + k]))) * 255);
 			for (let i = 0; i < p.idx.length; i++) idx[t + i] = p.idx[i] + v;
 			v += p.pos.length / 3; t += p.idx.length;
 		}
-		meshes.push({ material: m, name: mat.name || (build.materials.length > 1 ? 'Material ' + (m + 1) : 'Mesh'), pos, nor, uv, col, idx });
+		meshes.push({ material: m, name: mat.name || (build.materials.length > 1 ? 'Material ' + (m + 1) : 'Mesh'), pos, nor, uv, col, fur, idx });
 	}
 	if (!triangles) return { error: 'every triangle is empty (its points are at one place or on one line)' };
 	const r3 = (/** @type {number} */ x) => Math.round(x * 1000) / 1000;
@@ -486,6 +497,7 @@ export async function buildGlb(build, made, name) {
 		const attributes = { POSITION: accessor(m.pos, 'VEC3', 5126, 3, { min, max }), NORMAL: accessor(m.nor, 'VEC3', 5126, 3) };
 		if (m.uv) attributes.TEXCOORD_0 = accessor(m.uv, 'VEC2', 5126, 2);
 		if (m.col) attributes.COLOR_0 = accessor(m.col, 'VEC4', 5121, 4, { normalized: true });
+		if (m.fur) attributes._FUR = accessor(m.fur, 'VEC4', 5126, 4); // fur/furCore.js reads it as `_fur`
 		const small = m.pos.length / 3 <= 65535;
 		const indices = accessor(small ? new Uint16Array(m.idx) : m.idx, 'SCALAR', small ? 5123 : 5125, 1);
 		g.materials.push(def);

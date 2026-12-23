@@ -6,6 +6,8 @@ import { setObjectFlag } from '$lib/multiEdit';
 import { renameObject, setPickThrough } from '$lib/objectActions';
 import { setObjectWet } from '$lib/weather/wetActions.js';
 import { wetOf } from '$lib/weather/rainCore.js';
+import { setObjectFur } from '$lib/fur/furActions.js';
+import { furOf, furPresetOf, FUR_COMB, FUR_PRESETS } from '$lib/fur/furCore.js';
 import { setObjectHair } from '$lib/hair/hairActions.js';
 import { hairOf, hairPresetOf, hairStyleOf, HAIR_PRESETS, HAIR_STYLES, HAIR_ALONG, HAIR_COMB } from '$lib/hair/hairCore.js';
 import { applyShadowFlags } from '../../shadowFlags.js';
@@ -23,6 +25,9 @@ function meshesOf(o) {
 
 /** the hair look's own numbers: agent key -> record key */
 const HAIR_KEYS = /** @type {const} */ ({ hairShine: 'shine', hairSpread: 'spread', hairStrands: 'strands', hairVariation: 'variation', hairSoft: 'soft', hairClump: 'clump', hairAlong: 'along', hairTint: 'tint', hairLength: 'length', hairDensity: 'density', hairCurl: 'curl', hairHold: 'hold', hairVolume: 'volume', hairCover: 'cover', hairComb: 'comb', hairColor: 'color' });
+
+/** the fur's own numbers: agent key -> record key */
+const FUR_KEYS = /** @type {const} */ ({ furLength: 'length', furDensity: 'density', furLie: 'lie', furClump: 'clump', furMessy: 'messy', furVariation: 'variation', furShine: 'shine', furSway: 'sway', furComb: 'comb', furColor: 'color', furTip: 'tip' });
 
 /** true only when EVERY mesh has the flag @param {any} o @param {'castShadow'|'receiveShadow'} k */
 const allMeshes = (o, k) => meshesOf(o).every((m) => !!m[k]);
@@ -51,8 +56,25 @@ registerArea({
 				{ key: 'wetness', label: 'Wetness', type: 'number', min: 0, max: 1, note: '0 dry, 1 soaked: darker, smoother, a film of water', get: (x) => wetOf(x.userData?.wet)?.amount ?? 0 },
 				{ key: 'rainReaches', label: 'Rain reaches it', type: 'bool', note: 'false = the scene rain leaves it dry', get: (x) => wetOf(x.userData?.wet)?.rain ?? true },
 				{ key: 'hair', label: 'Hair look', type: 'enum', options: ['none', ...HAIR_PRESETS.map((p) => p.value)], note: 'shades the mesh as hair: two highlights, strands, locks when wet. Once set, hairShine, hairSpread, hairStrands and the other hair fields tune it', get: (x) => hairPresetOf(x.userData?.hair) || 'custom' },
-				{ key: 'hairStyle', label: 'Long hair', type: 'enum', options: HAIR_STYLES.map((s) => s.value), note: 'grows real strands from the mesh that swing, blow in the wind and get wet; the face is +z', get: (x) => hairStyleOf(x.userData?.hair) || 'custom' }
+				{ key: 'hairStyle', label: 'Long hair', type: 'enum', options: HAIR_STYLES.map((s) => s.value), note: 'grows real strands from the mesh that swing, blow in the wind and get wet; the face is +z', get: (x) => hairStyleOf(x.userData?.hair) || 'custom' },
+				{ key: 'fur', label: 'Fur and grass', type: 'enum', options: ['none', ...FUR_PRESETS.map((p) => p.value)], note: 'a coat on an animal, a toy or a rug, or grass on a ground (lawn, meadow). It takes the colours of the object and leaves small parts (eyes, claws) bare. Once set, furLength, furColor, furTip and the other fur fields tune it', get: (x) => furPresetOf(x.userData?.fur) || 'custom' }
 			);
+		if (furOf(o.userData?.fur)) {
+			const grass = furOf(o.userData?.fur)?.kind === 'grass';
+			f.push(
+				{ key: 'furLength', label: 'Fur length', type: 'number', min: 0.002, max: grass ? 2 : 0.5, note: grass ? 'metres' : 'share of the longest side of the object', get: (x) => furOf(x.userData?.fur)?.length },
+				{ key: 'furDensity', label: 'Fur thickness', type: 'number', min: 0, max: 1, get: (x) => furOf(x.userData?.fur)?.density },
+				{ key: 'furLie', label: 'Lies flat', type: 'number', min: 0, max: 1, note: '0 stands up', get: (x) => furOf(x.userData?.fur)?.lie },
+				{ key: 'furClump', label: 'Tufts', type: 'number', min: 0, max: 1, get: (x) => furOf(x.userData?.fur)?.clump },
+				{ key: 'furMessy', label: 'Messy', type: 'number', min: 0, max: 1, get: (x) => furOf(x.userData?.fur)?.messy },
+				{ key: 'furVariation', label: 'Hair variation', type: 'number', min: 0, max: 1, get: (x) => furOf(x.userData?.fur)?.variation },
+				{ key: 'furShine', label: 'Fur shine', type: 'number', min: 0, max: 1, get: (x) => furOf(x.userData?.fur)?.shine },
+				{ key: 'furSway', label: 'Moves in the wind', type: 'number', min: 0, max: 1, get: (x) => furOf(x.userData?.fur)?.sway },
+				{ key: 'furComb', label: 'Fur combed', type: 'enum', options: [...FUR_COMB], note: 'the way it lies; the face is +z, out = forward', get: (x) => furOf(x.userData?.fur)?.comb },
+				{ key: 'furColor', label: 'Fur colour', type: 'color', note: 'without one fur has the colour of the object', get: (x) => furOf(x.userData?.fur)?.color },
+				{ key: 'furTip', label: 'Tip colour', type: 'color', get: (x) => furOf(x.userData?.fur)?.tip }
+			);
+		}
 		if (hairOf(o.userData?.hair))
 			f.push(
 				{ key: 'hairShine', label: 'Hair shine', type: 'number', min: 0, max: 1, get: (x) => hairOf(x.userData?.hair)?.shine },
@@ -102,6 +124,13 @@ registerArea({
 			const hair = { ...(patch.hair !== undefined ? { preset: patch.hair } : {}), ...(patch.hairStyle !== undefined ? { style: patch.hairStyle } : {}) };
 			for (const [k, to] of Object.entries(HAIR_KEYS)) if (patch[k] !== undefined) hair[to] = patch[k];
 			if (Object.keys(hair).length) setObjectHair(o.uuid, hair);
+		}
+		if (patch.fur === 'none') setObjectFur(o.uuid, null);
+		else {
+			/** @type {any} */
+			const fur = patch.fur !== undefined ? { preset: patch.fur } : {};
+			for (const [k, to] of Object.entries(FUR_KEYS)) if (patch[k] !== undefined) fur[to] = patch[k];
+			if (Object.keys(fur).length) setObjectFur(o.uuid, fur);
 		}
 		if (patch.clickThrough !== undefined) setPickThrough(o.uuid, patch.clickThrough);
 		return { errors };

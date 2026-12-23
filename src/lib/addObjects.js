@@ -167,6 +167,14 @@ export function buildAddChildren(pointOf) {
 					const point = pointOf();
 					void import('./starterRecipes.js').then((m) => m.placeWindMaker(id, point));
 				}
+			})),
+			...(/** @type {const} */ ([['furball', 'Fur ball', 'its coat'], ['grass', 'Tall grass', 'the blades']])).map(([id, label, what]) => ({
+				label,
+				tooltip: 'Place a ' + label.toLowerCase().replace('tall', 'patch of tall') + ': wind moves ' + what + '. Any object can have it: Inspector, Material, Fur and grass',
+				action: () => {
+					const point = pointOf();
+					void import('./starterRecipes.js').then((m) => m.placeCoat(id, point));
+				}
 			}))]
 		},
 		// 93 LP1 / LP3: the level-change doorway and the save point (records on userData, gameLevels/objects.js)

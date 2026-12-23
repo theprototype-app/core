@@ -1,0 +1,218 @@
+// @ts-nocheck
+import { describe, it, expect } from 'vitest';
+import * as THREE from 'three';
+import { bareParts, furPaint, furOf, furPresetOf, furStart, furGovernor, FUR_PRESETS, FUR_DEFAULTS, FUR_LEVELS } from '../../src/lib/fur/furCore.js';
+import { facing, groundMap, growCoat, nearestTuft, weldNormals, layOn, share } from '../../src/lib/fur/coatCore.js';
+import { coatVertex, coatFragment, shellVertex, shellFragment } from '../../src/lib/fur/furShader.js';
+
+describe('the record', () => {
+	it('clamps what a peer or a file says', () => {
+		expect(furOf(null)).toBe(null);
+		expect(furOf([1])).toBe(null);
+		expect(furOf({})).toEqual({ ...FUR_DEFAULTS });
+		const f = furOf({ kind: 'x', length: 1e9, density: NaN, lie: -4, comb: '__proto__', color: 'url(x)', tip: '#ABCDEF', extra: 1 });
+		expect(f).toMatchObject({ kind: 'fur', length: 0.5, density: FUR_DEFAULTS.density, lie: 0, comb: 'back', color: null, tip: '#abcdef' });
+		expect('extra' in f).toBe(false);
+	});
+	it('knows its presets', () => {
+		for (const p of FUR_PRESETS) expect(furPresetOf(p.fur)).toBe(p.value);
+		expect(furPresetOf({ ...FUR_PRESETS[0].fur, lie: 0.123 })).toBe('');
+		expect(furPresetOf(undefined)).toBe('none');
+	});
+});
+
+const part = (r, x = 0) => new THREE.Mesh(new THREE.SphereGeometry(r, 6, 4)).translateX(x);
+
+describe('parts without a coat', () => {
+	it('an eye is bare, an ear is not, unless it has its own', () => {
+		const [body, ear, eye, own] = [part(1), part(0.2), part(0.05), part(0.05)];
+		own.userData.fur = {};
+		const animal = new THREE.Group().add(body, ear, eye, own);
+		expect([...bareParts(animal)]).toEqual([eye]);
+	});
+	it('counts any number of parts', () => {
+		const g = new THREE.SphereGeometry(1, 3, 2);
+		const many = { userData: {}, children: Array.from({ length: 150000 }, () => ({ isMesh: true, geometry: g, userData: {}, children: [], matrixWorld: new THREE.Matrix4(), updateWorldMatrix() {} })) };
+		expect(bareParts(many).size).toBe(0);
+	});
+	it('where one part is painted, only painted parts have a coat', () => {
+		const [body, claws] = [part(1), part(1)];
+		body.geometry.setAttribute('_fur', new THREE.BufferAttribute(new Float32Array(body.geometry.attributes.position.count * 4), 4));
+		expect([...bareParts(new THREE.Group().add(body, claws))]).toEqual([claws]);
+		// a file can hold an attribute of any size: one that does not fit the points is none
+		expect(furPaint(body.geometry)).toBe(body.geometry.attributes._fur);
+		body.geometry.setAttribute('_fur', new THREE.BufferAttribute(new Float32Array(8), 4));
+		expect(furPaint(body.geometry)).toBe(null);
+		expect(bareParts(new THREE.Group().add(body, claws)).has(claws)).toBe(false);
+	});
+});
+
+describe('levels', () => {
+	it('a headset grows none, a phone nobody measured is a simple one', () => {
+		expect(furStart('quest', 'Adreno (TM) 740')).toBe('off');
+		expect(furStart('phone', 'ANGLE (Qualcomm, Adreno (TM) 840, OpenGL ES 3.2)')).toBe('low');
+		expect(furStart('phone', 'Adreno (TM) 750')).toBe('simple');
+		expect(furStart('phone', '')).toBe('simple');
+		expect(FUR_LEVELS.off.coats).toBe(0);
+	});
+	it('drops while frames stay slow, not for one hitch, and stops at off', () => {
+		const g = furGovernor('low');
+		for (let i = 0; i < 300; i++) g.frame(16);
+		g.frame(200);
+		for (let i = 0; i < 300; i++) g.frame(16);
+		expect(g.level).toBe('low');
+		for (let i = 0; i < 1000; i++) g.frame(60);
+		expect(g.level).toBe('off');
+	});
+	it('drops when every frame is very slow', () => {
+		const g = furGovernor('mid');
+		for (let i = 0; i < 30; i++) g.frame(900);
+		expect(g.level).not.toBe('mid');
+	});
+	it('and quickly when a frame takes seconds', () => {
+		const g = furGovernor('mid');
+		for (let i = 0; i < 13; i++) g.frame(2000);
+		expect(g.level).toBe('off');
+	});
+	it('a deep tree is walked once, not once for every mesh', () => {
+		let calls = 0;
+		const holder = new THREE.Group();
+		let at = holder;
+		for (let i = 0; i < 50; i++) at.add((at = new THREE.Group()));
+		for (let i = 0; i < 100; i++) at.add(part(1));
+		holder.traverse((o) => { const own = o.updateWorldMatrix; o.updateWorldMatrix = function (...a) { calls++; return own.apply(this, a); }; });
+		bareParts(holder);
+		expect(calls).toBe(151);
+	});
+});
+
+describe('the coat', () => {
+	const g = new THREE.BoxGeometry(1, 1, 1);
+	const s = { position: g.attributes.position.array, normal: g.attributes.normal.array, uv: g.attributes.uv.array, index: g.index.array };
+	const o = { count: 3000, seed: 1, painted: null, way: [0, 0, -1], thin: false, tuft: 0.2 };
+	it('covers the mesh, the same on every screen', () => {
+		const a = growCoat(s, o);
+		expect(a.count).toBe(3000);
+		expect(a.root).toEqual(growCoat(s, o).root);
+		for (const k of ['root', 'normal', 'lay', 'tuft', 'rand']) expect(a[k].every(Number.isFinite)).toBe(true);
+	});
+	it('grows none where the painted length is 0', () => {
+		const painted = new Float32Array(g.attributes.position.count * 4);
+		for (let i = 0; i < painted.length; i += 4) painted.set([0, 1, 0, s.position[(i / 4) * 3 + 1] > 0 ? 1 : 0], i);
+		const a = growCoat(s, { ...o, painted, thin: true });
+		expect(a.count).toBeGreaterThan(500);
+		expect(a.count).toBeLessThan(2000);
+	});
+	it('grass grows on the top only, and knows how much ground that is', () => {
+		const a = growCoat(s, { ...o, up: [0, 1, 0] });
+		expect(a.count).toBe(3000);
+		for (let i = 0; i < a.count; i++) expect(a.root[i * 4 + 1]).toBeCloseTo(0.5, 5);
+		expect(a.area).toBeCloseTo(1, 5);
+	});
+	it('short coats have fewer long hairs', () => expect([share(0), share(0.2) < 0.4, share(1)]).toEqual([0, true, 1]));
+	it('the grid finds the same tuft as asking every one', () => {
+		const p = Float32Array.from({ length: 1500 }, (_, i) => Math.abs((Math.sin(i * 12.9898) * 43758.5453) % 1));
+		const got = nearestTuft(p, 40, 500);
+		for (let i = 0; i < 500; i++) {
+			const d = (j) => Math.hypot(p[j * 3] - p[i * 3], p[j * 3 + 1] - p[i * 3 + 1], p[j * 3 + 2] - p[i * 3 + 2]);
+			let best = 0;
+			for (let j = 1; j < 40; j++) if (d(j) < d(best)) best = j;
+			expect(d(got[i])).toBeCloseTo(d(best), 6);
+		}
+	});
+	it('a dense heap and one far point do not ask every tuft', () => {
+		const p = Float32Array.from({ length: 1000 * 3 }, (_, i) => (i < 3 ? 1000 : Math.abs((Math.sin(i * 12.9898) * 43758.5453) % 1) * 0.001));
+		let reads = 0;
+		const counted = new Proxy(p, { get: (t, k) => (reads++, t[k]) });
+		nearestTuft(counted, 300, 1000);
+		expect(reads).toBeLessThan(300000); // 1.8 million without the limit
+	});
+	it('a box keeps its sides, a round thing has no seam, and fur lies along the skin', () => {
+		expect([...weldNormals(s.position, s.normal)]).toEqual([...s.normal]);
+		const ball = new THREE.SphereGeometry(1, 8, 6).toNonIndexed();
+		ball.computeVertexNormals(); // flat sides
+		const n = weldNormals(ball.attributes.position.array, ball.attributes.normal.array);
+		const [x, y, z] = [0, 1, 2].map((k) => ball.attributes.position.array[60 * 3 + k]);
+		expect(n[180] * x + n[181] * y + n[182] * z).toBeGreaterThan(0.97);
+		expect(layOn([0, 0, 1], [0, 0, -1]).every(Number.isFinite)).toBe(true);
+	});
+});
+
+it('every place in three\'s shader the coat hooks into is still there', () => {
+	const { vertexShader: v, fragmentShader: f } = THREE.ShaderLib.physical;
+	for (const s of [coatVertex(v, true), shellVertex(v)]) expect(s).toMatch(/hsStrand\(\);\nvec3 objectNormal = hsN;[\s\S]*vec3 transformed = hsP;/);
+	expect(coatVertex(THREE.ShaderLib.depth.vertexShader, false)).toContain('vec3 transformed = hsP;');
+	expect(coatVertex(v, true), 'its shadow is looked up over the coat').toMatch(/worldPosition\.xyz \+= normalize\(hsN\)[\s\S]*fuFall \* \(1\.2/);
+	for (const s of [coatFragment(f), shellFragment(f)]) {
+		expect(s).toContain('fuTip.a');
+		expect(s).toContain('hrOpen = mix(');
+	}
+	expect(shellFragment(f)).toContain('if (fuCover <= 0.5) discard;');
+	expect(shellFragment(f)).not.toContain('vHsR');
+});
+
+describe('grass on a big ground', () => {
+	const base = { along: [1, 0, 0], up: [0, 1, 0], across: [0, 0, 1] };
+	const hill = () => {
+		const g = new THREE.PlaneGeometry(20, 10, 40, 20).rotateX(-Math.PI / 2);
+		const p = g.attributes.position;
+		for (let i = 0; i < p.count; i++) p.setY(i, p.getX(i) * 0.5 - p.getZ(i) * 0.25);
+		return [p.array, facing({ position: p.array, index: g.index.array }, [0, 1, 0])];
+	};
+	it('the map holds height and slope of every place, up to its border', () => {
+		const m = groundMap(...hill(), null, base, 0.25);
+		expect([m.w, m.h]).toEqual([80, 40]);
+		for (let i = 0; i < m.w * m.h; i++) {
+			const x = m.lo[0] + ((i % m.w) + 0.5) * 0.25, z = m.lo[1] + (Math.floor(i / m.w) + 0.5) * 0.25;
+			const [h, a, b, l] = m.data.subarray(i * 4, i * 4 + 4);
+			expect(l).toBe(1);
+			expect(h).toBeCloseTo(x * 0.5 - z * 0.25, 4);
+			expect(a).toBeCloseTo(0.5, 4);
+			expect(b).toBeCloseTo(-0.25, 4);
+		}
+	});
+	it('big triangles laid over each other thousands of times are no ground, and are given up at once', () => {
+		const quad = Float32Array.of(0, 0, 0, 0, 0, 100, 100, 0, 0, 100, 0, 100);
+		const index = Array.from({ length: 60 }, () => [0, 1, 2, 2, 1, 3]).flat();
+		expect(groundMap(quad, index, null, base, 0.1)).toBe(null);
+	});
+	it('a painted bare half stays bare, a floor under a roof is not seen', () => {
+		const [p, index] = hill();
+		const painted = new Float32Array((p.length / 3) * 4).map((_, i) => (i % 4 === 3 && p[Math.floor(i / 4) * 3] > 0 ? 1 : 0));
+		const m = groundMap(p, index, painted, base, 0.25);
+		expect(m.data[3]).toBe(0);
+		expect(m.data[(m.w - 1) * 4 + 3]).toBe(1);
+		const two = groundMap(Float32Array.of(0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 5, 0, 0, 5, 1, 1, 5, 0), [0, 1, 2, 3, 4, 5], null, base, 0.05);
+		expect(two.data[0]).toBe(5);
+	});
+});
+
+describe('sharp edges', () => {
+	const grow = (/** @type {number} */ lean) => {
+		const g = new THREE.BoxGeometry(2, 1, 2);
+		return growCoat(
+			{ position: /** @type {any} */ (g.attributes.position.array), normal: /** @type {any} */ (g.attributes.normal.array), uv: null, index: /** @type {any} */ (g.index).array },
+			{ count: 3000, seed: 3, painted: null, way: [0, -1, 0], thin: false, tuft: 0.1, lean }
+		);
+	};
+	it('hairs beside one lean out over it, the rest of a side stands straight', () => {
+		const c = grow(0.2);
+		let beside = 0;
+		for (let i = 0; i < c.count; i++) {
+			const [x, y, z] = c.root.subarray(i * 4, i * 4 + 3);
+			if (y < 0.4999) continue;
+			const edge = 1 - Math.max(Math.abs(x), Math.abs(z));
+			if (edge > 0.21) expect(c.normal[i * 3 + 1]).toBeCloseTo(1, 4);
+			if (edge < 0.03) {
+				beside++;
+				expect(c.normal[i * 3 + 1]).toBeLessThan(0.93);
+				expect(c.normal[i * 3] * x + c.normal[i * 3 + 2] * z).toBeGreaterThan(0.3); // outwards
+			}
+		}
+		expect(beside).toBeGreaterThan(20);
+	});
+	it('not asked for: every hair stands as its side says', () => {
+		const c = grow(0);
+		for (let i = 0; i < c.count; i++) expect(Math.max(...[0, 1, 2].map((k) => Math.abs(c.normal[i * 3 + k])))).toBeCloseTo(1, 4);
+	});
+});

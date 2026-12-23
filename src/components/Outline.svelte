@@ -75,7 +75,7 @@
 	// 37-hdri: half-float buffers + the environment's tone-mapping pass while an HDRI shows
 	import { envToneMapping } from '$lib/hdri/skyEnv';
 	import { setComposerHdr, syncEnvTonePass } from '$lib/hdri/composerHdr';
-	import { viewOwnsFrame, drawView, setViewSelection } from '$lib/render/view.js'; // 100 C1
+	import { viewOwnsFrame, drawView, setViewSelection, fine } from '$lib/render/view.js'; // 100 C1
 	import { softNow } from '$lib/softbody/softProps.js'; // outline the cloth as it hangs
 	import { subdivViewNow, subdivDisplay } from '$lib/subdivProp'; // fw-mesh-features: outline the drawn surface
 	import { exportOwnsFrames } from '$lib/recording/recordingStores.js'; // 110-tour (int: the boot-path leaf, never the lazy recorder.js)
@@ -627,6 +627,7 @@
 					// 106 S2b: the contact cost meter times this frame's GPU work (lazy; null until loaded)
 					const probe = contactFrameProbe.on;
 					probe?.begin(renderer);
+					if (composer.multisampling !== fine.samples) composer.multisampling = fine.samples;
 					composer.render(delta);
 					probe?.end(contactInStack);
 				}

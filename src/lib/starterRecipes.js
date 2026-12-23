@@ -173,6 +173,26 @@ export function placeWindMaker(id, point) {
 }
 
 /**
+ * Add menu, Effects: something with a coat, a ball of fur or a patch of tall grass, standing at `point`. One undo step.
+ * @param {'furball' | 'grass'} id @param {number[] | null | undefined} point
+ */
+export async function placeCoat(id, point) {
+	const { setObjectFur } = await import('./fur/furActions.js'); // before the step begins: nothing else may land in it
+	const ball = id === 'furball';
+	beginHistoryBatch();
+	try {
+		const o = spawnAtPoint(ball ? '/create Sphere 0.4' : '/create Box 8 0.1 8', point);
+		if (!o?.uuid) return null;
+		renameObject(o.uuid, ball ? 'Fur ball' : 'Tall grass');
+		if (!ball) setPhysicsFor(o.uuid, { mode: 'static' }); // ground
+		setObjectFur(o.uuid, ball ? { preset: 'long', color: '#a8642f', tip: '#e0b27a' } : { preset: 'meadow' });
+		return o;
+	} finally {
+		endHistoryBatch(ball ? 'Add fur ball' : 'Add tall grass');
+	}
+}
+
+/**
  * Insert a recipe into `ownerUuid`'s own flow (created when missing), below whatever it holds.
  * One undo step. The selection is put back on the owner (creating an object selects it).
  * @param {string} id @param {string} ownerUuid

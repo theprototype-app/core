@@ -410,14 +410,18 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	};
 }
 
-/** mesh space to the head's own (+y up, +z the face), through the first bone of a skinned one @param {any} mesh @param {any} holder */
-export function headFrame(mesh, holder) {
-	holder.updateWorldMatrix(true, false);
-	mesh.updateWorldMatrix(true, false);
+/** mesh space to the head's own (+y up, +z the face), through the first bone of a skinned one @param {any} mesh @param {any} holder
+ * @param {Set<any> | null} [fresh] both stand where their matrices say, and so do these bones */
+export function headFrame(mesh, holder, fresh = null) {
+	if (!fresh) {
+		holder.updateWorldMatrix(true, false);
+		mesh.updateWorldMatrix(true, false);
+	}
 	const out = new THREE.Matrix4().copy(holder.matrixWorld).invert().multiply(mesh.matrixWorld);
 	const bone = mesh.isSkinnedMesh ? mesh.skeleton?.bones?.[0] : null;
 	if (bone) {
-		bone.updateWorldMatrix(true, false);
+		if (!fresh?.has(bone)) bone.updateWorldMatrix(true, false);
+		fresh?.add(bone);
 		out.multiply(mesh.bindMatrixInverse).multiply(bone.matrixWorld).multiply(mesh.skeleton.boneInverses[0]).multiply(mesh.bindMatrix);
 	}
 	return out;

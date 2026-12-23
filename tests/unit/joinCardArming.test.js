@@ -47,6 +47,35 @@ describe('join request cards wait before they approve', () => {
 		expect(admitFromPlay('cccccc')).toBe(true);
 		expect(get(pendingApprovals).length).toBe(0);
 		expect(get(userdata).map((u) => u[0])).toEqual(['cccccc']);
+		// no card, no admit (a menu row that outlived its card)
+		now += 10 * askArm.ASK_ARM_MS;
+		expect(admitFromPlay('zzzzzz')).toBe(false);
+		expect(get(userdata).map((u) => u[0])).toEqual(['cccccc']);
+	});
+	test('the press that answered one card does not answer the next one that moved up', () => {
+		now += 10 * askArm.ASK_ARM_MS;
+		pendingApprovals.set([{ peerId: 'dddddd', armAt: 0 }, { peerId: 'eeeeee', armAt: 0 }]);
+		expect(admitFromPlay('dddddd')).toBe(true);
+		expect(admitFromPlay('eeeeee')).toBe(false);
+		now += askArm.ASK_ARM_MS;
+		expect(admitFromPlay('eeeeee')).toBe(true);
+	});
+	test('a soft button is never drawn off, and its early press is refused all the same', () => {
+		const node = { disabled: false, dataset: {}, hasAttribute: (n) => n === 'data-arm-soft', getBoundingClientRect: () => ({ left: 0, top: 0 }) };
+		const card = { peerId: 'ffffff', armAt: 0 };
+		const h = askArm.armWait(node, card);
+		expect(node.disabled).toBe(false);
+		expect(node.dataset.armed).toBe('wait');
+		expect(askArm.pressAllowed(card, { isTrusted: true, currentTarget: node })).toBe(false);
+		now += askArm.ASK_ARM_MS;
+		expect(askArm.pressAllowed(card, { isTrusted: true, currentTarget: node })).toBe(true);
+		h.destroy();
+	});
+	test('cards whose words change, or that move up when the list is cut, wait again', () => {
+		const admit = read('src/lib/wire/admit.js');
+		expect(admit).toMatch(/a\.peerId === conn\.peer \? armCard\(\{ \.\.\.a, hearsNo,/);
+		expect(admit).toMatch(/filter\(\(a\) => !drop\.has\(a\.peerId\)\)\.map\(\(a\) => armCard\(\{ \.\.\.a \}\)\)/);
+		expect(read('src/components/play/VRPeerApprove.svelte')).toMatch(/onDestroy\(\(\) => noteShown\(null\)\)/);
 	});
 	test('the VR card shows one ask: yes counts only after THAT ask has been on the card for the wait', () => {
 		askArm.noteShown('join:aaaaaa');
@@ -85,8 +114,10 @@ describe('join request cards wait before they approve', () => {
 			expect(b).toMatch(/onclick=\{\(e\) => pressAllowed\(a, e\) && approveRequest\(a, (null|'editor')\)\}/);
 		}
 		const list = read('src/components/hud/JoinRequestsList.svelte');
-		// the Play menu page is opened on purpose and driven by keys and the pad: the card's own time gates it, the button is never disabled
-		expect(list).not.toMatch(/use:armWait/);
+		// the Play menu page is driven by keys and the pad too: its button waits but is never drawn disabled
+		expect(list).toMatch(/data-arm-soft\s+use:armWait=\{card\}/);
+		// the failed-invite review: a new row pushes the others down on the dialling peer's timing
+		expect(read('src/components/menu/FailedInviteJoins.svelte')).toMatch(/use:armWait=\{armOf\(r\)\} onclick=\{\(e\) => pressAllowed\(armOf\(r\), e\) && letIn\(r\.peerId\)\}/);
 		expect(list).toMatch(/onclick=\{\(e\) => pressAllowed\(card, e\) && admitFromPlay\(card\.peerId\)\}/);
 	});
 	test('a button held off for another reason stays off when its wait ends', () => {
@@ -105,9 +136,27 @@ describe('join request cards wait before they approve', () => {
 		h.destroy();
 		vi.useRealTimers();
 	});
+	test('a button handed to another card (the one above was answered) waits again, whatever that card\'s age', () => {
+		const node = { disabled: false, dataset: {}, hasAttribute: () => false, getBoundingClientRect: () => ({ left: 0, top: 0 }) };
+		const first = { peerId: 'aaaaaa', armAt: now };
+		const second = { peerId: 'bbbbbb', armAt: now }; // made in the same tick
+		const older = { peerId: 'cccccc', armAt: now - 5000 };
+		const h = askArm.armWait(node, first);
+		now += askArm.ASK_ARM_MS;
+		h.update({ ...first, label: 'x' }); // the same card redrawn keeps its wait
+		expect(askArm.pressAllowed(first, { isTrusted: true, currentTarget: node })).toBe(true);
+		h.update(second);
+		expect(node.disabled).toBe(true);
+		expect(askArm.pressAllowed(second, { isTrusted: true, currentTarget: node })).toBe(false);
+		now += askArm.ASK_ARM_MS;
+		expect(askArm.pressAllowed(second, { isTrusted: true, currentTarget: node })).toBe(true);
+		h.update(older);
+		expect(askArm.pressAllowed(older, { isTrusted: true, currentTarget: node })).toBe(false);
+		h.destroy();
+	});
 	test('opening the text inside a card does not cost a second wait; a row pushed by something else still does', () => {
 		let top = 100;
-		const node = { disabled: false, hasAttribute: () => false, getBoundingClientRect: () => ({ left: 0, top }) };
+		const node = { disabled: false, dataset: {}, hasAttribute: () => false, getBoundingClientRect: () => ({ left: 0, top }) };
 		const entry = { armAt: now };
 		const h = askArm.armWait(node, entry);
 		now += askArm.ASK_ARM_MS;
@@ -115,6 +164,9 @@ describe('join request cards wait before they approve', () => {
 		expect(askArm.pressAllowed(entry, { isTrusted: true, currentTarget: node })).toBe(true);
 		top = 300; // the person opened "Show the program" above the buttons
 		askArm.armSettled({ querySelectorAll: () => [node] });
+		expect(askArm.pressAllowed(entry, { isTrusted: true, currentTarget: node })).toBe(false); // a short wait, not none
+		now += 300;
+		h.update(entry);
 		expect(askArm.pressAllowed(entry, { isTrusted: true, currentTarget: node })).toBe(true);
 		top = 500; // another row arrived
 		expect(askArm.pressAllowed(entry, { isTrusted: true, currentTarget: node })).toBe(false);
@@ -125,5 +177,6 @@ describe('join request cards wait before they approve', () => {
 	test('the offer to download other people\'s files waits too, from when it first shows', () => {
 		const toast = read('src/components/menu/Toasts.svelte');
 		expect(toast).toMatch(/\{ label: 'Download theirs', armAt: libraryOfferArmAt,/);
+		expect(toast).toMatch(/counts\.missing > libraryOfferCount\) libraryOfferArmAt = performance\.now\(\) \+ ASK_ARM_MS/);
 	});
 });

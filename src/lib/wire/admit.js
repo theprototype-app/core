@@ -41,7 +41,8 @@ function boundApprovals(approvals) {
 		drop.add(a.peerId);
 	}
 	for (const peerId of drop) clearApprovalStarted(peerId);
-	return approvals.filter((a) => !drop.has(a.peerId));
+	// the cards that stay slide up into the dropped one's place, on the dialling peer's timing: they wait again
+	return approvals.filter((a) => !drop.has(a.peerId)).map((a) => armCard({ ...a }));
 }
 
 /** @param {any} self the PeerConnection @param {any} conn */
@@ -357,7 +358,7 @@ export function handleConnection(self, conn) {
 		const hearsNo = !!conn?.metadata?.jr;
 		const known = approvals.find(toast => toast.peerId === conn.peer);
 		if (known && (known.hearsNo !== hearsNo || (knockLabel && known.label !== knockLabel) || (dialKind && known.kind !== dialKind))) {
-			pendingApprovals.set(/** @type {any} */ (approvals.map((/** @type {any} */ a) => (a.peerId === conn.peer ? { ...a, hearsNo, ...(knockLabel ? { label: knockLabel } : {}), ...(dialKind ? { kind: dialKind } : {}) } : a))));
+			pendingApprovals.set(/** @type {any} */ (approvals.map((/** @type {any} */ a) => (a.peerId === conn.peer ? armCard({ ...a, hearsNo, ...(knockLabel ? { label: knockLabel } : {}), ...(dialKind ? { kind: dialKind } : {}) }) : a))));
 		}
 		if (!known) {
 			// 55 A4: the card carries the dial's kind (the robot badge)

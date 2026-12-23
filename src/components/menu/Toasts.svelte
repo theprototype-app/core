@@ -305,6 +305,7 @@ const toastKey = (t: any) => (t && typeof t === 'object' && t.id ? 'id:' + t.id 
 let libraryPromptDone = false;
 /** the offer is made when a peer shares files (their timing): its Download button waits, from when the offer first shows */
 let libraryOfferArmAt = 0;
+let libraryOfferCount = 0;
 /** R22 round 30 C2: the share/stash half of this card moved into the Explorer strip,
  * so the arm-then-confirm state went with it. What stays here is only what the
  * Explorer cannot say: the scene on screen is unsaved, and files nobody is fetching. */
@@ -394,8 +395,10 @@ $effect(() => {
     // question) rather than opening a modal that asks it again. Only "Not now" dismisses
     // the toast — picking an action dismisses it because the action happened, which is
     // the timing bug in the modal version: Cancel closed the toast it came from.
-    if (!(counts.missing && !$autoDownload)) libraryOfferArmAt = 0;
-    else if (!libraryOfferArmAt) libraryOfferArmAt = performance.now() + ASK_ARM_MS;
+    // also again when more files are on offer than the card said a moment ago
+    if (!(counts.missing && !$autoDownload)) libraryOfferArmAt = libraryOfferCount = 0;
+    else if (!libraryOfferArmAt || counts.missing > libraryOfferCount) libraryOfferArmAt = performance.now() + ASK_ARM_MS;
+    if (libraryOfferArmAt) libraryOfferCount = counts.missing;
     if (connected && parts.length && !libraryPromptDone)
         showInfoToast(
             'shared-library-offer',
@@ -408,7 +411,7 @@ $effect(() => {
                     ? [{ label: 'Save the scene…', action: () => { libraryPromptDone = true; explorerClose.set(false); armExplorerSceneSave(null); dismissToastById('shared-library-offer'); } }]
                     : []),
                 ...(counts.missing && !$autoDownload
-                    ? [{ label: 'Download theirs', armAt: libraryOfferArmAt, action: () => { libraryPromptDone = true; const n = pullAllShared(); showToast(`Fetching ${n} file${n === 1 ? '' : 's'} from peers`); dismissToastById('shared-library-offer'); } }]
+                    ? [({ label: 'Download theirs', armAt: libraryOfferArmAt, action: () => { libraryPromptDone = true; const n = pullAllShared(); showToast(`Fetching ${n} file${n === 1 ? '' : 's'} from peers`); dismissToastById('shared-library-offer'); } } as any)]
                     : []),
                 // "Not now" belongs to any card that asked for something — an offer to save
                 // the scene is as declinable as an offer to download somebody else's files

@@ -7,7 +7,7 @@
 	import { sessionHost, roomIsFull, HARD_PEER_CAP } from '$lib/connectionState';
 	import { peers } from '../../stores/appStore';
 	import { admitFromPlay, declineFromPlay } from '$lib/playJoins';
-	import { pressAllowed } from '$lib/askArm.js';
+	import { armWait, pressAllowed } from '$lib/askArm.js';
 	import { gameMenus } from '$lib/gameMenus';
 	import { setGameMenus } from '$lib/gameMenusPlan.js';
 	import { shortPeer } from '$lib/admitNotice';
@@ -17,8 +17,8 @@
 </script>
 
 <div class="jr-list" id="game-join-requests">
-	<!-- Admit waits by the card's own time (askArm) and is never drawn disabled: this page is opened on purpose, and
-	     keys and the pad must find the button to focus -->
+	<!-- Admit waits like every approve button (askArm) but is never drawn disabled (data-arm-soft): keys and the pad
+	     must find the button to focus -->
 	{#each cards as card (card.peerId)}
 		<div class="jr-card" data-join-card={card.peerId}>
 			<Icon name={card.kind === 'agent' ? 'bot' : 'user-plus'} size={20} aria-hidden="true" />
@@ -33,6 +33,8 @@
 				data-join-admit={card.peerId}
 				disabled={full}
 				title={full ? 'This session is full (' + HARD_PEER_CAP + ')' : 'Let them in'}
+				data-arm-soft
+				use:armWait={card}
 				onclick={(e) => pressAllowed(card, e) && admitFromPlay(card.peerId)}>Admit</button
 			>
 			<button type="button" class="jr-no" data-join-decline={card.peerId} onclick={() => declineFromPlay(card.peerId)}>Decline</button>

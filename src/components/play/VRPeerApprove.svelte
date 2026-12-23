@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte'
 	// @ts-ignore - no bundled three type declarations (project-wide)
 	import * as THREE from 'three'
 	import { T, useTask, useThrelte } from '@threlte/core'
@@ -42,6 +43,7 @@
 	})
 	// the sender times its own ask: yes counts only once THIS ask has been on the card for the wait
 	$effect(() => noteShown(!show ? null : first ? 'join:' + first.peerId : perfAsk ? 'perf:' + perfAsk.peerId : null))
+	onDestroy(() => noteShown(null))
 
 	const shortId = (id: string) => (id && id.length > 18 ? id.slice(0, 17) + '…' : id || '')
 

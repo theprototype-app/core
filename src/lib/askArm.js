@@ -42,10 +42,12 @@ export function shownArmed(key) {
 
 /** each armed button on screen: the time from which a press counts (never earlier than its entry's armAt) @type {WeakMap<object, number>} */
 const armedNodes = new WeakMap();
-/** where each armed button was when its wait ended, and how to start the wait again @type {WeakMap<object, {x: number, y: number, restart: () => void}>} */
+/** where each armed button was when its wait ended, and how to start the wait again @type {WeakMap<object, {x: number, y: number, restart: () => void, apply: () => void}>} */
 const armedPlace = new WeakMap();
 /** a button that moved further than this since its wait ended is a new target: it waits again */
 const MOVED_PX = 6;
+/** the wait after the person's own layout change inside a card */
+const ARM_SETTLE_MS = 300;
 const placeOf = (/** @type {any} */ node) => {
 	try {
 		const r = node?.getBoundingClientRect?.();
@@ -78,11 +80,12 @@ export function armWait(node, entry) {
 		}
 		const at = armedNodes.get(node) ?? Infinity;
 		const left = at - performance.now();
-		// data-arm-hold: the button is off for a reason of its own (a full session), the end of the wait must not turn it on
-		node.disabled = left > 0 || node.hasAttribute?.('data-arm-hold') === true;
+		// data-arm-hold: the button is off for a reason of its own (a full session), the end of the wait must not turn it on.
+		// data-arm-soft: never drawn off (keys and the pad must find it to focus); its press is refused all the same
+		if (!node.hasAttribute?.('data-arm-soft')) node.disabled = left > 0 || node.hasAttribute?.('data-arm-hold') === true;
 		if (node.dataset) node.dataset.armed = left > 0 ? 'wait' : 'ready'; // for tests: which buttons wait, and when one is ready
 		const p = left > 0 ? null : placeOf(node);
-		if (p) armedPlace.set(node, { ...p, restart });
+		if (p) armedPlace.set(node, { ...p, restart, apply });
 		else armedPlace.delete(node);
 		if (left > 0 && left !== Infinity) t = setTimeout(apply, left + 20);
 	};
@@ -116,8 +119,9 @@ export function armWait(node, entry) {
 				if (typeof was?.armAt === 'number') node.disabled = node.hasAttribute?.('data-arm-hold') === true;
 				return apply();
 			}
-			// the same question redrawn keeps its wait; a new one (later armAt) waits again
-			if (typeof was?.armAt !== 'number' || e.armAt > was.armAt) restart();
+			// the same question redrawn keeps its wait; any other one waits again (a list without keys hands this
+			// button to the next card when the one above it is answered)
+			if (typeof was?.armAt !== 'number' || e.armAt !== was.armAt || e.peerId !== was.peerId) restart();
 			else apply();
 		},
 		destroy() {
@@ -132,13 +136,15 @@ export function armWait(node, entry) {
 
 /**
  * The person changed the layout inside a card themselves (opened the text a question is about): its buttons whose
- * wait is over are where they now are, and need no second wait. @param {any} root the card
+ * wait is over take their new place after a short wait, not the whole one. @param {any} root the card
  */
 export function armSettled(root) {
 	for (const b of root?.querySelectorAll?.('button') ?? []) {
 		const was = armedPlace.get(b);
-		const p = was ? placeOf(b) : null;
-		if (was && p) armedPlace.set(b, { ...p, restart: was.restart });
+		if (!was) continue;
+		// a short wait, not none: something else may have moved the card in the same frame
+		armedNodes.set(b, performance.now() + ARM_SETTLE_MS);
+		was.apply();
 	}
 }
 

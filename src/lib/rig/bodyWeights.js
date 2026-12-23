@@ -279,7 +279,7 @@ export function bodyWeights(parts, bones, opts = {}) {
 		// the eye when the cheek follows the jaw
 		for (const hole of openings) {
 			if (hole.length < 6) continue;
-			const P = hole.map(at), size = Math.max(...P.map((p) => to(p, P[0]))), wide = size * SOCKET;
+			const P = hole.map(at), size = P.reduce((m, p) => Math.max(m, to(p, P[0])), 0), wide = size * SOCKET;
 			if (l < size * 0.7 || l > size * 3 || P.filter((p) => g.v.some((u) => to(at(u), p) < size * COVER)).length < P.length * 0.9) continue;
 			// (nothing to do where the edge already moves with it: the coat round a fox's eye stays as smooth as it was)
 			if (hole.every((v) => cur[v * B + one] > LOOSE)) continue;

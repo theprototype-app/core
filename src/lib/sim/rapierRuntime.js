@@ -123,7 +123,7 @@ export function sweepStep(controller, capsule, want, flags, groups, solid) {
 
 /**
  * fix-batch-1 #14: the world-space normal of a contact that just started (its sign is
- * irrelevant to the caller), or null when rapier holds no manifold for the pair — the
+ * irrelevant to the caller), or null when rapier holds no manifold for the pair: the
  * caller then falls back to the vertical, the old landing assumption.
  * @param {any} world @param {number} h1 @param {number} h2 @returns {{x: number, y: number, z: number} | null}
  */

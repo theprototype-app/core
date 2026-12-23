@@ -35,14 +35,16 @@ module.exports = async function sectionThumbnail(c) {
 		renderer.toneMappingExposure = liveRenderer?.toneMappingExposure ?? 1;
 		const scene = new T.Scene();
 		const bg = liveScene?.background;
-		scene.background = bg?.isColor ? bg.clone() : bg ?? new T.Color('#232a33');
+		// an HDRI sky is a texture of the app's own renderer: this one cannot read it, so the app draws the sky (below)
+		const liveSky = bg?.isRenderTargetTexture ? bg : null;
+		scene.background = liveSky ? null : bg?.isColor ? bg.clone() : bg ?? new T.Color('#232a33');
 		if (liveScene?.fog) scene.fog = liveScene.fog.clone();
 		const envRoot = liveScene?.getObjectByName('environment-root');
 		if (envRoot) scene.add(envRoot.clone(true));
 		// 30c: a level of kit pieces is CLONED, not round-tripped — toJSON writes every
 		// piece's textures as PNG data URLs (7.9 MB for one wall), which is the very cost
 		// the kit references exist to avoid. Every other def renders exactly as before.
-		const clone = kitPacks(d.objects, new Set()).size ? group.clone(true) : new T.ObjectLoader().parse(group.toJSON());
+		const clone = kitPacks(d.objects, new Set()).size ? group.clone(true) : await new T.ObjectLoader().parseAsync(group.toJSON()); // parse() returns before its pictures are there: textured things came out black
 		scene.add(clone);
 		// 40 F14: a FALLBACK LOD group draws its real model (a scene-root substitute the live
 		// renderer swaps in per frame) — the card shows that model, not the stand-in
@@ -177,7 +179,36 @@ module.exports = async function sectionThumbnail(c) {
 			camera.lookAt(d.view.target[0], d.view.target[1], d.view.target[2]);
 		}
 		renderer.render(scene, camera);
-		thumb = renderer.domElement.toDataURL('image/webp', 0.82);
+		const card = document.createElement('canvas');
+		card.width = 480;
+		card.height = 270;
+		const g = /** @type {CanvasRenderingContext2D} */ (card.getContext('2d'));
+		const front = await createImageBitmap(renderer.domElement);
+		if (liveSky) {
+			const sky = new T.Scene();
+			sky.background = liveSky;
+			sky.backgroundRotation.copy(liveScene.backgroundRotation);
+			sky.backgroundBlurriness = liveScene.backgroundBlurriness;
+			const target = new T.WebGLRenderTarget(480, 270, { type: T.FloatType });
+			const before = liveRenderer.getRenderTarget();
+			liveRenderer.setRenderTarget(target);
+			liveRenderer.render(sky, camera);
+			const px = new Float32Array(480 * 270 * 4);
+			liveRenderer.readRenderTargetPixels(target, 0, 0, 480, 270, px);
+			liveRenderer.setRenderTarget(before);
+			target.dispose();
+			const image = g.createImageData(480, 270);
+			const c = new T.Color();
+			for (let y = 0; y < 270; y++)
+				for (let x = 0; x < 480; x++) {
+					const from = ((269 - y) * 480 + x) * 4;
+					c.setRGB(Math.min(1, px[from]), Math.min(1, px[from + 1]), Math.min(1, px[from + 2])).convertLinearToSRGB();
+					image.data.set([c.r * 255, c.g * 255, c.b * 255, 255], (y * 480 + x) * 4);
+				}
+			g.putImageData(image, 0, 0);
+		}
+		g.drawImage(front, 0, 0);
+		thumb = card.toDataURL('image/webp', 0.82);
 		renderer.dispose();
 		renderer.forceContextLoss?.();
 	} catch (e) {

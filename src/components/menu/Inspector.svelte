@@ -35,6 +35,7 @@
 	import SliderRow from '../ui/SliderRow.svelte';
 	import { fogKindOf } from '$lib/fogModes.js';
 	import SceneLodSection from './inspector/SceneLodSection.svelte'; // 46 P2
+	import SceneWindSection from './inspector/SceneWindSection.svelte';
 	import PropRow from '../ui/PropRow.svelte';
 	import Badge from '../ui/Badge.svelte';
 	import PlayStartFrom from '../play/PlayStartFrom.svelte';
@@ -3095,6 +3096,9 @@
 				</p>
 			</Section>
 
+			<!-- scene wind (replicated, saved with the sky) -->
+			<SceneWindSection closed note={sectionNote('Wind')} />
+
 			<!-- 46 P2: the scene's LOD distance (replicated) -->
 			<SceneLodSection closed note={sectionNote('Level of detail')} />
 
@@ -5592,6 +5596,8 @@
 							onchange={(v) => setParticles({ speed: v })} />
 						<SliderRow label="Gravity" resetValue={0} min={-10} max={10} step={0.1} value={p.gravity ?? 0}
 							onchange={(v) => setParticles({ gravity: v })} />
+						<SliderRow id="particles-wind-follow" label="Follow wind" resetValue={0} min={0} max={1} step={0.05} value={p.windFollow ?? 0}
+							onchange={(v) => setParticles({ windFollow: v })} />
 						{#if p.shape === 'box'}
 							<!-- 36 B3: a weather area (rain / snow) -->
 							<SliderRow label="Area width" resetValue={8} min={0.5} max={60} step={0.5} value={p.area?.[0] ?? 8}

@@ -15,6 +15,7 @@ import {
 	JIGGLE_VERTEX,
 	JIGGLE_UNIFORMS_DECL
 } from './jiggleCore.js';
+import { hasWind, windRt } from '../wind/windField.js';
 
 // 36-sim U2b: the JIGGLE runtime — every peer, every frame, LOCAL.
 //
@@ -276,7 +277,8 @@ function tickEntry(entry, dt, time) {
 	anchorArr[0] = anchorWorld.x;
 	anchorArr[1] = anchorWorld.y;
 	anchorArr[2] = anchorWorld.z;
-	stepJiggle(state, anchorArr, params, dt, time, entry.lastKick ?? undefined);
+	const blown = params.windFollow > 0 && hasWind();
+	stepJiggle(state, anchorArr, params, dt, time, entry.lastKick ?? undefined, blown ? windRt?.windPush(anchorArr, params.windFollow) : null);
 	entry.lastKick = null;
 	// world offset -> object local (rotation + scale out)
 	object.matrixWorld.decompose(v1, objQuatInv, objScale);
@@ -289,7 +291,7 @@ function tickEntry(entry, dt, time) {
 		m.uniforms.jFalloff.value = params.falloff;
 		m.uniforms.jWobble.value = wobble;
 	}
-	if (entry.bones.length) tickBones(entry, dt);
+	if (entry.bones.length) tickBones(entry, dt, blown);
 }
 
 /**
@@ -350,13 +352,15 @@ export function springBoneStep(bone, b, params, dt) {
 	bone.quaternion.premultiply(q2);
 }
 
-/** a spring per bone tip; the bone turns toward its lagging tip @param {JiggleEntry} entry @param {number} dt */
-function tickBones(entry, dt) {
+/** a spring per bone tip; the bone turns toward its lagging tip @param {JiggleEntry} entry @param {number} dt
+ * @param {boolean} blown the scene wind reaches it */
+function tickBones(entry, dt, blown) {
 	for (const b of entry.bones) {
 		const bone = b.bone;
 		// whoever posed the bone this frame (a mixer) owns its base; else back to rest
 		if (!bone.quaternion.equals(b.written)) b.rest.copy(bone.quaternion);
 		else bone.quaternion.copy(b.rest);
+		if (blown) b.vel.addScaledVector(v2.fromArray(/** @type {any} */ (windRt).windPush(anchorArr, entry.params.windFollow, entry.bones.indexOf(b))), dt);
 		springBoneStep(bone, b, entry.params, dt);
 		b.written.copy(bone.quaternion);
 	}

@@ -305,12 +305,14 @@ async function pressArmed(locator, { timeout = 15000 } = {}) {
 				// the button waiting again by then. Later the card's leaving slide does the same to a button that answered
 				window.addEventListener('click', () => (n.__armTook = n.dataset.armed !== 'wait'), { once: true });
 				// something lies over it (the render-paused overlay of a headless tab): the pointer cannot reach it, keys can
+				n.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 				const r = n.getBoundingClientRect();
-				const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-				return top && top !== n && !n.contains(top) ? 'covered' : '';
+				const at = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+				const top = document.elementFromPoint(at.x, at.y);
+				return top && top !== n && !n.contains(top) ? 'covered' : at;
 			});
 			if (state === 'covered') keys = true;
-			else if (state) {
+			else if (typeof state === 'string') {
 				seen(state);
 				await sleep(100);
 				continue;
@@ -318,12 +320,14 @@ async function pressArmed(locator, { timeout = 15000 } = {}) {
 			let note = '';
 			if (keys) {
 				await el.focus();
+				note = (await el.evaluate((/** @type {any} */ n) => document.activeElement === n)) ? 'it had the focus' : 'it did not take the focus';
 				await page.keyboard.press('Enter');
-			} else
-				await el.click({ timeout: Math.min(3000, Math.max(500, end - Date.now())) }).catch((/** @type {any} */ e) => {
-					const lines = String(e?.message ?? e).split('\n');
-					note = (lines.find((l) => /intercepts pointer events|not stable|not visible|not enabled|outside of the viewport|detached/.test(l)) ?? lines[0]).trim().slice(0, 160);
-				});
+			} else if (typeof state === 'object') {
+				// the mouse itself at the button's middle: as real as a locator click, without that click's wait for a
+				// still frame (a loaded or frame-starved page never gives one). The app's own place check judges a late move
+				note = 'mouse at ' + Math.round(state.x) + ',' + Math.round(state.y);
+				await page.mouse.click(state.x, state.y);
+			}
 			await sleep(60);
 			// taken = a real press reached the button and the app did not refuse it. A press on a button that slid just
 			// before it (a row above came or went) is refused: the button waits again where it now is.

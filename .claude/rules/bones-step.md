@@ -1,6 +1,7 @@
 ---
 paths:
   - "src/lib/rig/bonesBuild.js"
+  - "src/lib/rig/bonesCopies.js"
   - "src/lib/rig/bonesCore.js"
   - "src/lib/rig/bodyJob.js"
   - "src/lib/rig/bodyWeights.js"

@@ -1,7 +1,7 @@
-// What the bones step does about edits made while the weights worker runs (rig/bonesBuild.js).
+// What the bones step does about edits made while the weights worker runs (rig/bonesCopies.js).
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { copiesOf, stampOf, withLookNow } from '../../src/lib/rig/bonesBuild.js';
+import { copiesOf, stampOf, withLookNow } from '../../src/lib/rig/bonesCopies.js';
 
 const body = () => {
 	const root = new THREE.Group();

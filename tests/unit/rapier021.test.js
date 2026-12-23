@@ -236,3 +236,37 @@ describe('a ball that rolls into a wall', () => {
 		expect(comeBack(() => new RAPIER.World({ x: 0, y: -9.81, z: 0 }))).toBeGreaterThan(5);
 	});
 });
+
+describe('a putter swung by hand at a ball that lies still', () => {
+	/** swings of 100 that do not send the ball up the lane; `step` steps the world */
+	function missed(step) {
+		let miss = 0;
+		for (let n = 0; n < 100; n++) {
+			const world = RAPIER.simWorld(-9.81);
+			const queue = new RAPIER.EventQueue(true);
+			world.createCollider(RAPIER.ColliderDesc.cuboid(50, 0.5, 50).setTranslation(0, -0.5, 0));
+			const ball = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.06, 0));
+			world.createCollider(RAPIER.ColliderDesc.ball(0.06).setMass(0.05).setFriction(0.5).setRestitution(0.35), ball);
+			const putter = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, 0.5, 0.4));
+			world.createCollider(RAPIER.ColliderDesc.cuboid(0.0225, 0.475, 0.0225), putter);
+			const entries = [ball, putter].map((body) => ({ body, colliders: [body.collider(0)] }));
+			// every third step the hand stands still: a headset's poses come at their own pace
+			for (let i = 0, z = 0.4; i < 20 + (n % 7) + 60; i++) {
+				if (i >= 20 + (n % 7) && z > -0.4 && i % 3) z -= (1.5 + n * 0.027) / 60; // to 4.2 m/s: faster, a thin stick can pass a ball between two steps
+				putter.setNextKinematicTranslation({ x: 0, y: 0.5, z });
+				step(world, entries, queue);
+			}
+			if (ball.translation().z > -0.2) miss++;
+			world.free();
+		}
+		return miss;
+	}
+
+	test('sends it up the lane every time', () => {
+		expect(missed((world, entries, queue) => RAPIER.stepWorld(world, entries, queue, () => {}))).toBe(0);
+	});
+
+	test('premise: bare rapier misses a ball that is asleep', () => {
+		expect(missed((world, _entries, queue) => world.step(queue))).toBeGreaterThan(5);
+	});
+});

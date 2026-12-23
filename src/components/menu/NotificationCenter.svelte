@@ -1,5 +1,6 @@
 <script>
 	import Icon from '../ui/Icon.svelte';
+	import { pressAllowed, armWait, armSettled } from '$lib/askArm.js';
 	import WindowChrome from '../ui/WindowChrome.svelte';
 	import EmptyState from '../ui/EmptyState.svelte';
 	// E1 (roadmap #13): notification center. A bell with an unread badge; the panel
@@ -114,10 +115,10 @@
 									{#if g.sub}<span class="notif-sub">{g.sub}</span>{/if}
 									<span class="notif-time">{ago(g.latest.ts)}</span>
 									{#if liveActionsOf(g.items)}
-										{#if programOf(liveActionsOf(g.items))}<details class="ask-program" data-tree-skip><summary>Show the program</summary><pre class="ask-program-code" dir="ltr" use:minimalScroll>{programOf(liveActionsOf(g.items))}</pre></details>{/if}
+										{#if programOf(liveActionsOf(g.items))}<details class="ask-program" data-tree-skip ontoggle={(e) => e.isTrusted && armSettled(e.currentTarget.parentElement)}><summary>Show the program</summary><pre class="ask-program-code" dir="ltr" use:minimalScroll>{programOf(liveActionsOf(g.items))}</pre></details>{/if}
 										<span class="notif-actions">
 											{#each liveActionsOf(g.items) ?? [] as a (a.label)}
-												<button class="notif-act" class:notif-act--plain={!!g.source} onclick={() => a.action()}>{a.label}</button>
+												<button class="notif-act" class:notif-act--plain={!!g.source} use:armWait={a} onclick={(e) => pressAllowed(a, e) && a.action()}>{a.label}</button>
 											{/each}
 										</span>
 									{/if}

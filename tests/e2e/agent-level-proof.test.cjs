@@ -61,7 +61,7 @@ const playOnHost = async (page) => {
 async function answer(page, text, word) {
 	const toast = page.locator('.tp-toast').filter({ hasText: text }).last();
 	await toast.waitFor({ timeout: 30000 });
-	await toast.getByRole('button', { name: word, exact: true }).click({ timeout: 30000 });
+	if (!(await h.pressArmed(toast.getByRole('button', { name: word, exact: true }), { timeout: 30000 }))) throw new Error('the "' + word + '" button took no press'); // a question's buttons wait, then take a real press
 }
 
 const short = (v) => JSON.stringify(v ?? null).slice(0, 240);

@@ -85,12 +85,19 @@ export function renderCustomInGuest(code, element, runtime) {
 }
 
 /**
- * Render into the slot: sanitised children, sanitised container style.
+ * Render into the slot: sanitised children, sanitised container style. The slot is the guest's to style;
+ * the CLIP is not: the element's own box around the slot clips (HudElement.svelte, `.hud-custom`), and the
+ * container style cannot name `contain` or carry `!important`, so nothing it sets outranks a host rule.
  * @param {HTMLElement} slot @param {{nodes: any[], style: string}} result
  */
 export function paintCustom(slot, result) {
 	slot.replaceChildren(...buildSanitized(slot.ownerDocument, result.nodes));
-	const css = sanitizeCss(result.style);
+	const css = sanitizeCss(result.style)
+		.split('; ')
+		.filter((d) => d && !/^contain\s*:/.test(d))
+		// anywhere in the declaration (a comment may follow it); the clip itself is on the parent box and does not rest on this
+		.map((d) => d.replace(/\s*!\s*important/gi, ''))
+		.join('; ');
 	if (css) slot.setAttribute('style', css);
 	else slot.removeAttribute('style');
 }

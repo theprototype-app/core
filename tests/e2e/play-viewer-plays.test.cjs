@@ -305,11 +305,8 @@ h.run(async () => {
 		while (!clicked && Date.now() - t0 < 30000) {
 			await A.page.waitForTimeout(1000);
 			if (await A.page.locator('#play-join-card').count()) await A.page.locator('#play-join-card button').first().click().catch(() => {});
-			clicked = await A.page.evaluate((src) => {
-				const b = [...document.querySelectorAll('button')].find((x) => new RegExp(src, 'i').test(x.textContent?.trim() || ''));
-				if (b) /** @type {any} */ (b).click();
-				return !!b;
-			}, re.source);
+			// a join answer waits a moment after its card shows and takes a real press
+			clicked = await h.pressArmed(A.page.locator('button').filter({ hasText: new RegExp('^\\s*' + answer + '\\s*$', 'i') }), { timeout: 2500 });
 		}
 		h.check(clicked, `premise: the host answered ${P.id}'s join with "${answer}"`);
 		await P.page.waitForTimeout(9000);

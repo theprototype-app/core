@@ -59,7 +59,7 @@ describe('Travel node', () => {
 		expect(door).toMatch(/travelToLevel\(hash, levelName, \{ node: true \}\)/);
 		// outside Play the question comes before any open, and it is a plain toast with buttons (a person's)
 		expect(door.indexOf('nodeTravelAsk(')).toBeGreaterThan(door.indexOf('get(isLocked) === true'));
-		expect(door).toMatch(/showToastById\(id, 'The game wants to go to "' \+ label \+ '"\.', \[/);
+		expect(door).toMatch(/showToastById\(id, 'The game wants to go to "' \+ label \+ '"\.', armActions\(\[/);
 		// Go opens the version the question named, and looks at the hold again at the press
 		expect(door).toMatch(/if \(nodeTravelHeld\(label\)\) return void showToast\([^\n]*\n[^\n]*\n\s*void travelToLevel\(key, name, \{ node: true, within: TRAVEL_PULL_MS \}\)/);
 		for (const f of ['nodes/families/game.js', 'gameLevels/travel.js', 'flowRuntime.js']) expect(read(f)).not.toMatch(/\.travelTo(Scene|Level)\(/);

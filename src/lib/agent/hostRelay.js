@@ -37,6 +37,7 @@ import { peerFacts } from '$lib/inviteStore';
 import { cleanListing } from '$lib/wireValidate';
 import { callListing, noteProfileGap, callerListing } from './toolFamilies.js';
 import { sendToPeer } from '../wire/send.js';
+import { armActions } from '../askArm.js';
 
 /** longest prompt the host will run */
 export const MAX_PROMPT = 500;
@@ -173,10 +174,10 @@ function askHost(from, id, data) {
 	showAskToast(
 		askId,
 		nameOf(from) + ' wants to generate a mesh with your provider: "' + prompt + '". Allow for this session (up to ' + get(peerMeshLimit) + ' meshes, Settings ▸ AI)?',
-		[
+		armActions([
 			{ label: 'Allow', action: () => finish(true) },
 			{ label: 'Deny', action: () => finish(false) }
-		],
+		]),
 		undefined,
 		{ sub: cardCode(from) }
 	);

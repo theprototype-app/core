@@ -431,7 +431,7 @@ async function section_2(browser) {
 		const res = (r) => r?.result ?? {};
 		const answerAsk = async (label) => {
 			const btn = page.locator('button', { hasText: new RegExp('^\\s*' + label + '\\s*$') }).last();
-			if ((await btn.isVisible().catch(() => false)) && (await btn.dispatchEvent('click', {}, { timeout: 3000 }).then(() => true, () => false))) return 'clicked';
+			if ((await btn.isVisible().catch(() => false)) && (await h.pressArmed(btn, { timeout: 5000 }))) return 'clicked';
 			return (await page.evaluate((l) => window.__tp.test.v1.personAsk.answerNewestAsk(l), label)) ? 'hook' : 'none';
 		};
 		const pref = (name, value, extra = {}) => ({ action: 'preference', preference: { ...(name === undefined ? {} : { name }), ...(value === undefined ? {} : { value }) }, ...extra });

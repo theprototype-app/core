@@ -43,6 +43,8 @@
 		newScenePanel,
 		deleteScenePanel,
 		allowScenePanels,
+		createDrawnPanels,
+		ALLOW_DRAWN_MS,
 		importScenePanel,
 		pinScenePanel,
 		scenePanelFile,
@@ -282,6 +284,17 @@
 			destroy: () => clearInterval(timer)
 		};
 	}
+
+	// Allow trusts what has been DRAWN for a moment, not what the scene holds at the press (scenePanelRun.createDrawnPanels)
+	const drawn = createDrawnPanels();
+	// counts up when a drawn panel has been on screen long enough: the Allow buttons are off until then
+	let drawnTick = $state(0);
+	$effect(() => {
+		drawn.see($scenePanels.list);
+		const t = setTimeout(() => drawnTick++, ALLOW_DRAWN_MS + 30);
+		return () => clearTimeout(t);
+	});
+	const drawnReady = (/** @type {string} */ id, /** @type {number} */ _tick) => drawn.shown([id]).length > 0;
 </script>
 
 {#snippet panelBody(/** @type {any} */ spec, /** @type {any} */ values, /** @type {string} */ key, /** @type {boolean} */ usable, /** @type {(id: string, v: any) => void} */ change, /** @type {(id: string) => void} */ press, /** @type {boolean} */ noText)}
@@ -548,7 +561,7 @@
 						{/if}
 						<p class="ap-help">Allow lets this panel's buttons change the scene as you. You can undo each press.</p>
 						<span class="sp-held-btns">
-							<Button size="sm" variant="primary" data-allow onclick={() => allowScenePanels([sp.id], [scenePanelHash(sp)])}>Allow</Button>
+							<Button size="sm" variant="primary" data-allow disabled={!drawnReady(sp.id, drawnTick)} onclick={() => allowScenePanels([sp.id], drawn.shown([sp.id]))}>Allow</Button>
 							<Button size="sm" variant="secondary" data-not-now onclick={() => (notNow = { ...notNow, [sp.id]: true })}>Not now</Button>
 						</span>
 					</div>
@@ -664,7 +677,7 @@
 						<span class="sp-held-btns">
 							<Button size="sm" variant="primary" data-allow-all onclick={() => {
 								const held = $scenePanels.list.filter((p) => p.script.trim() && !isScenePanelMine(p, $scenePanelsMine));
-								allowScenePanels(held.map((p) => p.id), held.map((p) => scenePanelHash(p)));
+								allowScenePanels(held.map((p) => p.id), drawn.shown(held.map((p) => p.id)));
 							}}>Allow all</Button>
 							<Button size="sm" variant="secondary" onclick={() => (listNotNow = true)}>Choose</Button>
 							<Button size="sm" variant="secondary" onclick={() => (listNotNow = true)}>Not now</Button>
@@ -685,7 +698,7 @@
 							<button class="sp-open" aria-pressed={isOpen} onclick={() => (isOpen ? closeScenePanel(sp.id) : openScenePanel(sp.id))}>{sp.spec.title}</button>
 							{#if held}<span class="ap-help">Scripts off</span>{/if}
 							{#if held && $canEditPanels}
-								<Button size="sm" variant="secondary" onclick={() => allowScenePanels([sp.id], [scenePanelHash(sp)])}>Allow</Button>
+								<Button size="sm" variant="secondary" disabled={!drawnReady(sp.id, drawnTick)} onclick={() => allowScenePanels([sp.id], drawn.shown([sp.id]))}>Allow</Button>
 							{/if}
 							{#if $canEditPanels}
 								<button class="tbx-hbtn" title="Edit panel" aria-label={'Edit ' + sp.spec.title} onclick={() => startEdit(sp)}><Icon name="pencil" size={16} aria-hidden="true" /></button>

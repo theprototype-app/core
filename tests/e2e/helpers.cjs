@@ -264,6 +264,116 @@ function approveButton(scope) {
 	return scope.getByRole('button', { name: APPROVE_LABEL }).first();
 }
 
+// ARMED BUTTONS (src/lib/askArm.js): the buttons of a question another party can time (an AI app's question, a join
+// request, a peer's offer) answer only after they have been in view for a moment, and only to a REAL press. The app
+// marks them: data-armed="wait", then "ready". A page-script `el.click()`, a dispatched click and a forced click on
+// such a button do nothing in the app, and setupPage turns one into a page error that finish() prints as a FAIL row
+// naming the button. Press them with these.
+/** Press an armed button for real once it is ready. Also fine for a plain button. A pointer press first; when the
+ * pointer cannot reach it (a card that never settles for Playwright's probe, the render-paused overlay of a headless
+ * tab over it), the keyboard: focus and Enter, which is a real press too. @param {any} locator the button
+ * @param {{timeout?: number}} [opts] @returns {Promise<boolean>} false when it was not there, never became ready, or took no press */
+async function pressArmed(locator, { timeout = 15000 } = {}) {
+	const b = locator.first();
+	const page = b.page();
+	const end = Date.now() + timeout;
+	const t0 = Date.now();
+	let keys = false;
+	/** the distinct states on the way, each with when (s) it was first seen: a red row's reasons, in the log @type {string[]} */
+	const trail = [];
+	const seen = (/** @type {string} */ w) => {
+		if (trail[trail.length - 1]?.replace(/^\S+ /, '') !== w && trail.length < 14) trail.push(((Date.now() - t0) / 1000).toFixed(1) + 's ' + w);
+	};
+	for (;;) {
+		const left = end - Date.now();
+		if (left <= 0) {
+			console.log('[pressArmed] no press on ' + b + ': ' + trail.join(' -> '));
+			return false;
+		}
+		try {
+			await b.waitFor({ state: 'visible', timeout: left });
+			// THIS button, not whatever the locator finds after the press (another card's button with the same label).
+			// No short limits on these reads: a loaded host answers a page call in a second or more
+			const el = await b.elementHandle({ timeout: Math.max(1, end - Date.now()) });
+			const state = await el.evaluate((/** @type {any} */ n) => {
+				if (!n.isConnected) return 'gone';
+				if (n.dataset.armed === 'wait' || n.disabled) return 'waiting: ' + n.dataset.armed + (n.disabled ? ', off' : '') + (document.visibilityState === 'visible' ? '' : ', hidden tab');
+				n.__armPress = 0;
+				n.__armTook = null;
+				n.addEventListener('click', (/** @type {any} */ e) => (n.__armPress = e.isTrusted ? 1 : -1), { once: true, capture: true });
+				// judged right after the app's own handler (it runs at the root, before window): a refused press has set
+				// the button waiting again by then. Later the card's leaving slide does the same to a button that answered
+				window.addEventListener('click', () => (n.__armTook = n.dataset.armed !== 'wait'), { once: true });
+				// something lies over it (the render-paused overlay of a headless tab): the pointer cannot reach it, keys can
+				n.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+				const r = n.getBoundingClientRect();
+				const at = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+				const top = document.elementFromPoint(at.x, at.y);
+				return top && top !== n && !n.contains(top) ? 'covered' : at;
+			});
+			if (state === 'covered') keys = true;
+			else if (typeof state === 'string') {
+				seen(state);
+				await sleep(100);
+				continue;
+			}
+			let note = '';
+			if (keys) {
+				await el.focus();
+				note = (await el.evaluate((/** @type {any} */ n) => document.activeElement === n)) ? 'it had the focus' : 'it did not take the focus';
+				await page.keyboard.press('Enter');
+			} else if (typeof state === 'object') {
+				// the mouse itself at the button's middle: as real as a locator click, without that click's wait for a
+				// still frame (a loaded or frame-starved page never gives one). The app's own place check judges a late move
+				note = 'mouse at ' + Math.round(state.x) + ',' + Math.round(state.y);
+				await page.mouse.click(state.x, state.y);
+			}
+			await sleep(60);
+			// taken = a real press reached the button and the app did not refuse it. A press on a button that slid just
+			// before it (a row above came or went) is refused: the button waits again where it now is.
+			const got = await el.evaluate((/** @type {any} */ n) => ({ press: n.__armPress, taken: n.__armTook ?? (!n.isConnected || n.dataset.armed !== 'wait') })).catch(() => ({ press: 1, taken: true }));
+			if (got.press === 1 && got.taken) return true;
+			seen(got.press !== 1 ? 'the ' + (keys ? 'key' : 'pointer') + ' press did not reach it (' + got.press + (note ? '; ' + note : '') + ')' : 'the app refused the press (the button had moved)');
+			if (got.press !== 1) keys = !keys;
+		} catch (e) {
+			seen('not visible, or gone: ' + String(/** @type {any} */ (e)?.message ?? e).split('\n')[0].replace(/\d+ms/, 'Nms').slice(0, 120));
+			await sleep(100);
+		}
+	}
+}
+/** The button with exactly this label (string) or matching it (RegExp), in the newest toast carrying `toast` when given,
+ * else the last such button on the page (toast, bell list, drawer, dialog). @param {any} page @param {string|RegExp} label
+ * @param {{toast?: string|RegExp, within?: string}} [opts] `within`: a selector the button must match */
+function armedButton(page, label, { toast: text, within = 'button' } = {}) {
+	const name = label instanceof RegExp ? label : new RegExp('^\\s*' + String(label).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$');
+	const scope = text === undefined ? page : page.locator('.tp-toast', { hasText: text }).filter({ has: page.locator(within, { hasText: name }) }).last();
+	return scope.locator(within, { hasText: name }).last();
+}
+/** pressArmed(armedButton(...)) @param {any} page @param {string|RegExp} label @param {{toast?: string|RegExp, within?: string, timeout?: number}} [opts] */
+const pressArmedLabel = (page, label, opts = {}) => pressArmed(armedButton(page, label, opts), opts);
+/** setupPage's tripwire: a press an armed button cannot take is a page error (see ARMED BUTTONS) */
+const ARMED_TRIPWIRE = () => {
+	const say = (/** @type {any} */ b, /** @type {string} */ how) =>
+		setTimeout(() => {
+			throw new Error('E2E armed button "' + String(b.textContent ?? '').trim().slice(0, 40) + '" got a ' + how + ': it answers only a real press, use h.pressArmed');
+		});
+	const click = HTMLElement.prototype.click;
+	HTMLElement.prototype.click = function () {
+		// an enabled one is reported by the listener below; a waiting one is disabled and would fire nothing
+		if (this.dataset?.armed && /** @type {any} */ (this).disabled) say(this, 'page-script click while it waits');
+		return click.call(this);
+	};
+	document.addEventListener(
+		'click',
+		(e) => {
+			const b = /** @type {any} */ (e.target)?.closest?.('[data-armed]');
+			if (b && !e.isTrusted) say(b, 'click from page script');
+		},
+		true
+	);
+};
+const ARMED_PRESS_ERROR = /^E2E armed button /;
+
 /** @param {any=} options e.g. {args: ['--use-fake-device-for-media-stream']} */
 function launch(options = {}) {
 	// background pages must keep full-rate rAF — synced-clock phase checks
@@ -310,6 +420,7 @@ async function setupPage(browser, name, options = {}) {
 	const ctx = await browser.newContext({ ignoreHTTPSErrors: true, ...sw, ...(options.context ?? {}) });
 	// CI only: the slow-runner allowance (see CI_DEFAULT_TIMEOUT_MS) — an explicit timeout in a suite still wins
 	if (BATTERY_CI) ctx.setDefaultTimeout(CI_DEFAULT_TIMEOUT_MS);
+	await ctx.addInitScript(ARMED_TRIPWIRE);
 	await ctx.addInitScript((peerConfig) => {
 		localStorage.setItem('debugStores', 'true');
 		// 20-release-findings: a report made by a test is filed as env dev (errorReports.js TEST_RUN_KEY), so triage drops it
@@ -1289,7 +1400,7 @@ const FATAL_ERROR = /each_key_duplicate|effect_update_depth_exceeded|store\.set 
  * @param {any} peer
  */
 async function closePeer(peer) {
-	const fatal = (peer.page.__errors ?? []).filter((/** @type {string} */ m) => FATAL_ERROR.test(m));
+	const fatal = (peer.page.__errors ?? []).filter((/** @type {string} */ m) => FATAL_ERROR.test(m) || ARMED_PRESS_ERROR.test(m));
 	for (const message of fatal) check(false, 'the page threw a render error: ' + message.split('\n')[0]);
 	await peer.ctx.close();
 }
@@ -1398,7 +1509,7 @@ async function finish(browser) {
 	for (const ctx of browser.contexts?.() ?? []) {
 		for (const page of ctx.pages?.() ?? []) {
 			for (const message of page.__errors ?? []) {
-				if (FATAL_ERROR.test(message)) fatal.push(message);
+				if (FATAL_ERROR.test(message) || ARMED_PRESS_ERROR.test(message)) fatal.push(message);
 			}
 		}
 	}
@@ -1420,7 +1531,7 @@ async function finishSection(browser, name = '') {
 	for (const ctx of browser.contexts?.() ?? []) {
 		for (const page of ctx.pages?.() ?? []) {
 			for (const message of page.__errors ?? []) {
-				if (FATAL_ERROR.test(message)) check(false, 'the page threw a render error: ' + message.split('\n')[0] + tag);
+				if (FATAL_ERROR.test(message) || ARMED_PRESS_ERROR.test(message)) check(false, 'the page threw a render error: ' + message.split('\n')[0] + tag);
 			}
 		}
 		await ctx.close().catch(() => {});
@@ -2037,4 +2148,4 @@ async function listOfficialModule(page, id, files, opts = {}) {
 	return entry;
 }
 
-module.exports = { servedIsLocalBuild, finishSection, t, sleep, pageEval, URL, toast, toastShown, travelGo, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, waitForBoot, BOOT_CAP_MS, answerRestore, closePeer, finish, run, installModule, moduleZipPath, listOfficialModule, devOfficialListing, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun, evidenceOnly, SECTION_TIERS, RUN_TIERS };
+module.exports = { pressArmed, armedButton, pressArmedLabel, servedIsLocalBuild, finishSection, t, sleep, pageEval, URL, toast, toastShown, travelGo, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, waitForBoot, BOOT_CAP_MS, answerRestore, closePeer, finish, run, installModule, moduleZipPath, listOfficialModule, devOfficialListing, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun, evidenceOnly, SECTION_TIERS, RUN_TIERS };

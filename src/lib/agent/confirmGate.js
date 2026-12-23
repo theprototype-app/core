@@ -571,6 +571,11 @@ export async function askRelayOwner(r) {
 	const ownerName = nameOf(host);
 	const key = 'relay\n' + r.requestId + '\n' + (r.call ?? r.tool + '\n' + r.summary);
 	let ask = [...asks.values()].find((a) => a.key === key);
+	// an Allow once nobody collected in time answers nothing later (a request id can come again)
+	if (ask && ask.status === 'allowed' && Date.now() - ask.at > CONFIRM_TTL_MS) {
+		asks.delete(ask.id);
+		ask = undefined;
+	}
 	if (!ask) {
 		/** @type {Ask} */
 		const fresh = { id: questionId('x'), owner: 'relay', tool: r.tool, summary: cleanSummary(r.summary), status: 'pending', targets: new Set([host]), apply: () => null, at: Date.now(), waiters: [], key, remote: true };

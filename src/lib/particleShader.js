@@ -47,6 +47,8 @@ const SIM_COMMON = /* glsl */ `
 	uniform float uInherit;   // 37-fx: share of the emitter's velocity a particle is born with (world mode)
 	uniform vec2 uArea;       // 36 B3: box half-extents (x, z) in the emitter frame
 	uniform vec3 uWind;       // 36 B3: constant drift, m/s
+	uniform vec3 uBlow;       // the scene wind (and fans) this emitter follows, m/s, in the emitter frame
+	uniform vec3 uGust;       // its gust: phase, phase, depth (wind/windCore.js gustPhases)
 	uniform float uFall;      // 36 B3: the ground this far below the emitter (0 = none)
 	uniform float uGround;    // 36 B3: on landing 1 = splash (rain), 2 = settle (snow)
 
@@ -72,9 +74,17 @@ const SIM_COMMON = /* glsl */ `
 		return age;
 	}
 
+	// windCore.carriedSeconds: the gust integrated over the particle's life, so no live drop jumps
+	const vec2 GUST_W = vec2(1.9477874, 0.8482300);
+	float carried(float age, float now) {
+		vec2 b = uGust.xy - GUST_W * now;
+		// windCore.pickedUp: it takes half a second to be blown along
+		return (age + uGust.z * 0.6 * dot(vec2(0.6, 0.4) / GUST_W, cos(b) - cos(b + GUST_W * age))) * (1.0 - 0.5 * (1.0 - exp(-age * 2.0)) / max(age, 1e-3));
+	}
+
 	// where that particle is at \`age\`, in the Points' frame (the emitter's, or the world in
 	// world mode); landed > 0 once it has reached the ground (36 B3)
-	vec3 simPos(vec4 r, vec4 r2, vec3 origin, vec3 vel, float age, float li, out float landed) {
+	vec3 simPos(vec4 r, vec4 r2, vec3 origin, vec3 vel, float age, float now, float li, out float landed) {
 		float t = clamp(age / li, 0.0, 1.0);
 
 		// spawn direction + offset from the emit shape
@@ -136,7 +146,7 @@ const SIM_COMMON = /* glsl */ `
 				sin(age * f2 * 2.2 + r2.y * 6.2831853),
 				cos(age * f1 * 2.6 + r2.z * 6.2831853));
 		}
-		disp += uWind * age;
+		disp += uWind * age + uBlow * carried(age, now);
 		vec3 p = posBase + disp;
 		// 36 B3: the ground. The fall is close to monotonic, so the landing moment is found by
 		// proportion; x/z stop there, and the age past it drives the splash / the settled fade
@@ -174,7 +184,7 @@ export const particleVertexShader = /* glsl */ `
 		float age = slotAge(aRand, aRand2, aIndex, li, alive);
 		float t = clamp(age / li, 0.0, 1.0);
 		float landed;
-		vec3 p = simPos(aRand, aRand2, aOrigin, aVel, age, li, landed);
+		vec3 p = simPos(aRand, aRand2, aOrigin, aVel, age, age, li, landed);
 		vLanded = landed;
 
 		vec4 mv = modelViewMatrix * vec4(p, 1.0);
@@ -232,9 +242,9 @@ export const stripVertexShader = /* glsl */ `
 		float eps = max(uTrail / max(uSegs, 1.0), 0.004) * 0.5;
 		float landed;
 		float l1;
-		vec3 p = simPos(aRand, aRand2, aOrigin, aVel, segAge, li, landed);
-		vec3 a = simPos(aRand, aRand2, aOrigin, aVel, max(segAge - eps, 0.0), li, l1);
-		vec3 b = simPos(aRand, aRand2, aOrigin, aVel, segAge + eps, li, l1);
+		vec3 p = simPos(aRand, aRand2, aOrigin, aVel, segAge, age, li, landed);
+		vec3 a = simPos(aRand, aRand2, aOrigin, aVel, max(segAge - eps, 0.0), age, li, l1);
+		vec3 b = simPos(aRand, aRand2, aOrigin, aVel, segAge + eps, age, li, l1);
 		vec4 mv = modelViewMatrix * vec4(p, 1.0);
 		vec3 path = (modelViewMatrix * vec4(b - a, 0.0)).xyz;
 		float t = clamp(segAge / li, 0.0, 1.0);
@@ -295,8 +305,8 @@ export const ribbonVertexShader = /* glsl */ `
 		float ageN = slotAge(aRandN, aRand2N, aIndexN, liN, aliveN);
 		float landed;
 		float lN;
-		vec3 p = simPos(aRand, aRand2, aOrigin, aVel, age, li, landed);
-		vec3 pN = simPos(aRandN, aRand2N, aOriginN, aVelN, ageN, liN, lN);
+		vec3 p = simPos(aRand, aRand2, aOrigin, aVel, age, age, li, landed);
+		vec3 pN = simPos(aRandN, aRand2N, aOriginN, aVelN, ageN, ageN, liN, lN);
 		float older = aEnd < 0.5 ? age : ageN;
 		float younger = aEnd < 0.5 ? ageN : age;
 		bool show = alive > 0.5 && aliveN > 0.5 && older >= younger;

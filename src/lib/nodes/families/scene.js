@@ -63,6 +63,38 @@ export default {
 				return typeof target === 'string' && ctx && ctx.speed ? ctx.speed(target) : 0;
 			}
 		},
+		// the air where an object stands: a windmill's speed, a weather vane's heading, a gust as an event (compare it)
+		{
+			type: 'readwind',
+			label: 'Read Wind',
+			defaults: {},
+			inputs: ['target'],
+			inputLabels: { target: 'target object' },
+			sockets: { out: 'number', in: { target: 'object' }, outHandles: { direction: 'number', vector: 'vector3' } },
+			card: 'AnimationNode',
+			eval(node, { input, time }, rt) {
+				const target = input('target', null) || rt.implicitOwnerOf(node);
+				const e = typeof target === 'string' ? rt.sceneObjects?.getObjectByProperty('uuid', target)?.matrixWorld?.elements : undefined;
+				return rt.windNow()?.readWind(e, rt.effectTime(time)) ?? { __default: 0, __handles: { direction: 0, vector: [0, 0, 0] } };
+			}
+		},
+		// the wind of the whole scene from logic (a storm that starts, a slider): over the scene's own wind while it is
+		// on. State, not a press, so someone who joins later has the same wind
+		{
+			type: 'setwind',
+			label: 'Set Wind',
+			defaults: { strength: 8, direction: 0, gust: 0.5, enabled: true },
+			inputs: ['enabled'],
+			inputLabels: { enabled: 'on' },
+			params: [
+				{ key: 'strength', kind: 'range', min: 0, max: 40, step: 0.5, doc: 'm/s (3 a breeze, 8 windy, 14 strong, 24 a storm)' },
+				{ key: 'direction', kind: 'range', min: -180, max: 180, step: 1, doc: 'degrees it blows toward: 0 = +x, 90 = -z' },
+				{ key: 'gust', kind: 'range', min: 0, max: 1, step: 0.05 },
+				{ key: 'enabled', kind: 'toggle', label: 'on' }
+			],
+			sockets: { out: 'effect', in: { strength: 'number', direction: 'number', gust: 'number', enabled: 'boolean' } },
+			card: 'AnimationNode'
+		},
 		// B6: the numbers a rule graph asks for — how tall is this, where is its
 		// top. From colliderSpecOf, the same spec physics builds the body from.
 		{

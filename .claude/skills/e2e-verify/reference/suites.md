@@ -16,7 +16,7 @@ hand, see its header); `gpu` `local` `software` `built` `built-also` `built-serv
 `lock.json`; `quarantine` has a check in `quarantine.json`; `host-skip:<platform>` and
 `host-only:<platform>` come from `battery-host-skip.json`. No tag: an ordinary battery suite.
 
-1562 suites.
+1564 suites.
 
 ## a11y (8)
 a11y-250: ACCESSIBILITY PASS over the UI new since v2.3.0, one...
@@ -630,9 +630,10 @@ library-bytes-safari: EVERY LIBRARY FILE IS KEPT IN SAFARI PRIVATE BROWSING
 library-sharing-hardening: Library sharing hardening: a file an app brings into the...
 library-two-tabs: THE LIBRARY INDEX WITH TWO TABS, AND AFTER A FAILED READ
 
-## light (3)
+## light (4)
 light-aim [exclude gpu]: ROTATION DRIVES DIRECTION for directional + spot lights
 light-catalog [exclude]: light catalog, spot + rect area addable, all params...
+light-in-group: A LIGHT INSIDE A GROUP is picked like any mesh of the...
 light-pixels [gpu local]: LIGHTING READ IN PIXELS, on a fixed scene, in the...
 
 ## load (3)
@@ -1050,7 +1051,7 @@ scatter-select: the scatter SELECT tool, two peers (brushes: scatter-edit)
 scatter-sources: A a desktop, B an emulated OPPO Find N6 (folded, touch...
 scatter-surface [optional]: the "Add scatter" row sits in the Inspector right after...
 
-## scene (38)
+## scene (39)
 scene-adopt [exclude]: A SAVE NAMES THE ROOM: REPORTED: a peer connects to a...
 scene-assets [exclude]: Scene manifest, the Explorer's Scene folder derives from...
 scene-budget [optional]: the scene budget, the meter and the desktop Statistics panel
@@ -1089,6 +1090,7 @@ scene-tool-panels-67: SCENE PANELS, the release proof
 scene-tool-panels-67-export [built skip]: SCENE PANELS NEVER LEAVE IN AN EXPORTED GAME
 scene-versions [optional]: VERSION HISTORY, DCC-standard
 scene-versions-in-file [optional]: PER-SCENE VERSION DOWNLOADS (and the save-name template)
+scene-wind [optional]: SCENE WIND, two people: One wind for the scene...
 
 ## schema (3)
 schema-ab [exclude]: real scenes LOOK THE SAME and load UNCHANGED with the...

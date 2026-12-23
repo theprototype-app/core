@@ -1,0 +1,164 @@
+// A2 (prototype) - WEIGHTS FOR A WHOLE BODY (a LEAF: no three). `weightsCore.heatWeights` weighs one mesh alone, seeds from
+// the nearest bone and spreads every joint by the same number of steps. Here all the parts of one body are weighed as ONE
+// surface: points two parts share get one weight, loose bits (eyes, claws, hair cards) ride on the skin under them, a bone
+// may carry limits (planes it fades in behind), and a joint is as soft as the limb is thick.
+
+const EPS = 1e-9;
+const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+
+/** weld points of all parts closer than `tol`, looking into the neighbour cells @param {Float32Array} P @param {number} tol */
+function weldAll(P, tol) {
+	const n = P.length / 3, id = new Int32Array(n), first = [], cells = new Map(), c = tol * 2;
+	for (let i = 0; i < n; i++) {
+		const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], X = Math.floor(x / c), Y = Math.floor(y / c), Z = Math.floor(z / c);
+		let hit = -1;
+		for (let a = -1; a <= 1 && hit < 0; a++) for (let b = -1; b <= 1 && hit < 0; b++) for (let d = -1; d <= 1 && hit < 0; d++)
+			for (const w of cells.get((X + a) + ',' + (Y + b) + ',' + (Z + d)) ?? []) { const j = first[w]; if (Math.hypot(P[j * 3] - x, P[j * 3 + 1] - y, P[j * 3 + 2] - z) <= tol) { hit = w; break; } }
+		if (hit < 0) { hit = first.length; first.push(i); const k = X + ',' + Y + ',' + Z; const l = cells.get(k); if (l) l.push(hit); else cells.set(k, [hit]); }
+		id[i] = hit;
+	}
+	return { id, first };
+}
+
+/** nearest of a set of points (a small k-d tree) @param {Float32Array} Q xyz of welded points @param {ArrayLike<number>} set */
+function nearestIn(Q, set) {
+	const T = Int32Array.from(set);
+	const build = (/** @type {number} */ lo, /** @type {number} */ hi, /** @type {number} */ k) => {
+		if (hi - lo < 9) return;
+		const mid = (lo + hi) >> 1;
+		T.subarray(lo, hi).sort((a, b) => Q[a * 3 + k] - Q[b * 3 + k]);
+		build(lo, mid, (k + 1) % 3);
+		build(mid + 1, hi, (k + 1) % 3);
+	};
+	build(0, T.length, 0);
+	return (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z, most = Infinity, /** @type {Int32Array | null} */ of = null, not = -1) => {
+		const p = [x, y, z];
+		let v = -1, bd = most * most;
+		const go = (/** @type {number} */ lo, /** @type {number} */ hi, /** @type {number} */ k) => {
+			if (hi - lo < 9) { for (let i = lo; i < hi; i++) see(T[i]); return; }
+			const mid = (lo + hi) >> 1, d = p[k] - Q[T[mid] * 3 + k], n = (k + 1) % 3;
+			see(T[mid]);
+			if (d < 0) { go(lo, mid, n); if (d * d < bd) go(mid + 1, hi, n); } else { go(mid + 1, hi, n); if (d * d < bd) go(lo, mid, n); }
+		};
+		const see = (/** @type {number} */ u) => { const d = (Q[u * 3] - x) ** 2 + (Q[u * 3 + 1] - y) ** 2 + (Q[u * 3 + 2] - z) ** 2; if (d < bd && (!of || of[u] !== not)) { bd = d; v = u; } };
+		go(0, T.length, 0);
+		return { v, d: Math.sqrt(bd) };
+	};
+}
+
+/**
+ * @param {{positions: Float32Array, index: ArrayLike<number> | null}[]} parts all in the space of the bone heads
+ * @param {any[]} bones {head, tail, limits?, wins?, radius?, still?}; still = never moves skin
+ * @param {{softness?: number, small?: number}} [opts]
+ */
+export function bodyWeights(parts, bones, opts = {}) {
+	const soft = opts.softness ?? 0.45;
+	const total = parts.reduce((n, p) => n + p.positions.length, 0), P = new Float32Array(total), base = [];
+	let o = 0;
+	for (const p of parts) { base.push(o / 3); P.set(p.positions, o); o += p.positions.length; }
+	const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+	for (let i = 0; i < total; i++) { const k = i % 3; if (P[i] < lo[k]) lo[k] = P[i]; if (P[i] > hi[k]) hi[k] = P[i]; }
+	const diag = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+	const { id, first } = weldAll(P, diag * 2e-5);
+	const n = first.length, Q = new Float32Array(n * 3);
+	first.forEach((i, w) => { for (let k = 0; k < 3; k++) Q[w * 3 + k] = P[i * 3 + k]; });
+	const near = Array.from({ length: n }, () => new Set()), up = new Int32Array(n).map((_, i) => i), area = new Float64Array(n);
+	const root = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+	parts.forEach((p, k) => {
+		const T = p.index, m = (T ? T.length : p.positions.length / 3) / 3;
+		for (let t = 0; t < m; t++) {
+			const [a, b, c] = [0, 1, 2].map((e) => id[base[k] + (T ? T[t * 3 + e] : t * 3 + e)]);
+			if (a === b || b === c || a === c) continue;
+			near[a].add(b).add(c); near[b].add(a).add(c); near[c].add(a).add(b);
+			up[root(b)] = root(a); up[root(c)] = root(a);
+			const u = [0, 1, 2].map((e) => Q[b * 3 + e] - Q[a * 3 + e]), v = [0, 1, 2].map((e) => Q[c * 3 + e] - Q[a * 3 + e]);
+			area[a] += Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2;
+		}
+	});
+	const pieces = new Map();
+	for (let v = 0; v < n; v++) { const r = root(v), g = pieces.get(r) ?? { v: [], area: 0 }; g.v.push(v); g.area += area[v]; pieces.set(r, g); }
+	const list = [...pieces.values()], most = Math.max(...list.map((g) => g.area));
+	// skin = what has a shape of its own (a head or an ear made apart too); loose = eyes, claws, whiskers, hair cards
+	const isSkin = (/** @type {any} */ g) => g.area >= most * (opts.small ?? 0.002);
+	const skin = list.filter(isSkin), loose = list.filter((g) => !isSkin(g));
+	const body = skin.flatMap((g) => g.v);
+
+	// how thick is the limb round each bone: the middle distance of the points nearest to it
+	const seg = bones.map((b) => { const d = [0, 1, 2].map((k) => b.tail[k] - b.head[k]); return { d, l2: d[0] ** 2 + d[1] ** 2 + d[2] ** 2 }; });
+	const dist = (v, j) => { const h = bones[j].head, { d, l2 } = seg[j], x = Q[v * 3] - h[0], y = Q[v * 3 + 1] - h[1], z = Q[v * 3 + 2] - h[2], t = l2 > 0 ? Math.max(0, Math.min(1, (x * d[0] + y * d[1] + z * d[2]) / l2)) : 0; return Math.hypot(x - d[0] * t, y - d[1] * t, z - d[2] * t); };
+	const gate = (v, j) => { let g = 1; for (const L of bones[j].limits ?? []) { g *= smooth(((Q[v * 3] - L.at[0]) * L.dir[0] + (Q[v * 3 + 1] - L.at[1]) * L.dir[1] + (Q[v * 3 + 2] - L.at[2]) * L.dir[2]) / Math.max(EPS, L.soft)); if (!g) return 0; } return g; };
+	const live = bones.map((b, j) => j).filter((j) => !bones[j].still);
+	const far = bones.map(() => /** @type {number[]} */ ([]));
+	for (const v of body) { let b = -1, bd = Infinity; for (const j of live) { const d = dist(v, j); if (d < bd && gate(v, j) > 0) { bd = d; b = j; } } if (b >= 0) far[b].push(bd); }
+	const R = bones.map((b, j) => b.radius ?? (far[j].length ? far[j].sort((x, y) => x - y)[far[j].length >> 1] : Math.sqrt(seg[j].l2) * 0.3));
+
+	const B = bones.length, W = new Float32Array(n * B), wide = new Float32Array(n);
+	for (const v of body) {
+		let sum = 0, wins = 0;
+		for (const j of live) {
+			const g = gate(v, j);
+			if (!g) continue;
+			const w = 1 / Math.max(dist(v, j) / Math.max(EPS, R[j]), 0.12) ** 5;
+			// a bone that wins takes its share of the point outright; what its limits leave goes to the others
+			if (bones[j].wins) { W[v * B + j] = w * g; wins += w; } else W[v * B + j] = w;
+			sum += w;
+		}
+		if (wins > 0) {
+			let g = 0, rest = 0;
+			for (const j of live) if (bones[j].wins) g += W[v * B + j]; else rest += W[v * B + j];
+			const share = rest > 0 ? g / wins : 1; // 0..1, how far inside its limits
+			for (const j of live) W[v * B + j] *= bones[j].wins ? share / Math.max(EPS, g) : (1 - share) / Math.max(EPS, rest);
+		} else if (sum > 0) for (const j of live) W[v * B + j] /= sum;
+		else { let b = live[0], bd = Infinity; for (const j of live) { const d = dist(v, j); if (d < bd) { bd = d; b = j; } } W[v * B + b] = 1; }
+		for (const j of live) wide[v] += W[v * B + j] * R[j];
+	}
+	// two pieces of skin that lie against each other (a head set into a neck) spread into each other
+	const nearest = nearestIn(Q, body);
+	if (skin.length > 1) {
+		const piece = new Int32Array(n).fill(-1), links = [];
+		skin.forEach((g, i) => { for (const v of g.v) piece[v] = i; });
+		for (const v of body) {
+			let e = 0;
+			for (const u of near[v]) e = Math.max(e, Math.hypot(Q[v * 3] - Q[u * 3], Q[v * 3 + 1] - Q[u * 3 + 1], Q[v * 3 + 2] - Q[u * 3 + 2]));
+			const hit = nearest(Q[v * 3], Q[v * 3 + 1], Q[v * 3 + 2], e, piece, piece[v]);
+			if (hit.v >= 0) links.push(v, hit.v);
+		}
+		for (let i = 0; i < links.length; i += 2) { near[links[i]].add(links[i + 1]); near[links[i + 1]].add(links[i]); }
+	}
+	// spread over the surface: as wide as the limb is thick, however fine the mesh is
+	const edge = new Float32Array(n), nb = near.map((s) => Int32Array.from(s));
+	let need = 0;
+	for (const v of body) { let s = 0; for (const u of nb[v]) s += Math.hypot(Q[v * 3] - Q[u * 3], Q[v * 3 + 1] - Q[u * 3 + 1], Q[v * 3 + 2] - Q[u * 3 + 2]); edge[v] = s / (nb[v].length || 1); need = Math.max(need, (soft * wide[v]) ** 2 / Math.max(EPS, edge[v] ** 2)); }
+	const steps = Math.max(1, Math.min(60, Math.ceil(need / 0.6)));
+	let cur = W;
+	let next = new Float32Array(W.length);
+	for (let s = 0; s < steps; s++) {
+		for (const v of body) {
+			const rate = Math.min(0.6, (soft * wide[v]) ** 2 / Math.max(EPS, edge[v] ** 2) / steps), l = nb[v], k = rate / (l.length || 1), a = v * B;
+			for (let j = 0; j < B; j++) next[a + j] = cur[a + j] * (1 - rate);
+			for (const u of l) for (let j = 0, b = u * B; j < B; j++) next[a + j] += cur[b + j] * k;
+		}
+		[cur, next] = [next, cur];
+	}
+	// loose bits ride on the skin: a small one as one stiff piece from where it touches, a large one point by point
+	for (const g of loose) {
+		const a = [Infinity, Infinity, Infinity], b = [-Infinity, -Infinity, -Infinity];
+		for (const v of g.v) for (let k = 0; k < 3; k++) { a[k] = Math.min(a[k], Q[v * 3 + k]); b[k] = Math.max(b[k], Q[v * 3 + k]); }
+		const stiff = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) < diag * 0.12;
+		const hits = g.v.map((v) => nearest(Q[v * 3], Q[v * 3 + 1], Q[v * 3 + 2]));
+		const one = stiff ? hits.reduce((x, y) => (y.d < x.d ? y : x)) : null;
+		g.v.forEach((v, i) => { const u = (one ?? hits[i]).v; for (let j = 0; j < B; j++) cur[v * B + j] = cur[u * B + j]; });
+	}
+	// four a point
+	const J4 = new Uint16Array(n * 4), W4 = new Float32Array(n * 4);
+	for (let v = 0; v < n; v++) {
+		let sum = 0;
+		for (let k = 0; k < 4; k++) { let b = -1, bw = 1e-4; for (let j = 0; j < B; j++) if (cur[v * B + j] > bw) { bw = cur[v * B + j]; b = j; } if (b < 0) break; J4[v * 4 + k] = b; W4[v * 4 + k] = bw; sum += bw; cur[v * B + b] = 0; }
+		for (let k = 0; k < 4; k++) W4[v * 4 + k] /= sum || 1;
+		if (!sum) { J4[v * 4] = live[0]; W4[v * 4] = 1; }
+	}
+	return {
+		steps, pieces: skin.length, loose: loose.length, radius: R,
+		parts: parts.map((p, k) => { const m = p.positions.length / 3, a = new Uint16Array(m * 4), w = new Float32Array(m * 4); for (let i = 0; i < m; i++) for (let e = 0; e < 4; e++) { a[i * 4 + e] = J4[id[base[k] + i] * 4 + e]; w[i * 4 + e] = W4[id[base[k] + i] * 4 + e]; } return { skinIndex: a, skinWeight: w }; })
+	};
+}

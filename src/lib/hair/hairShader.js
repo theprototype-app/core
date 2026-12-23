@@ -411,7 +411,8 @@ void hsStrand() {
 		// and neighbouring guides into one lock, thick and with one tip, that swings a little to its own side
 		float lead = texelFetch(hsTex, ivec2(last + 1, g0), 0).w, turn = fract(lead * 0.618 + 0.31);
 		float join = soak * hsTogether(lead, last) * smoothstep(0.35, 1.0, t) * 0.85; // late: a chord between two guides would cut through the head
-		p += (hsCell(k, lead) - hsCell(k, aGuide.x)) * join;
+		vec3 over = hsCell(k, lead) - hsCell(k, aGuide.x);
+		p += over * join + up * length(over) * 0.3 * join; // round the head, not through it
 		p += normalize(cross(T, up) + vec3(1e-6)) * reach * soak * (0.11 * (turn - 0.5) * t * t + 0.02 * sin(turn * 40.0 + t * 7.0) * t);
 	}
 	// curls turn together within a lock, and hang out straighter when wet

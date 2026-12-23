@@ -38,6 +38,38 @@ h.run(async () => {
 	});
 	h.check(wrote === 'world', `premise: an ordinary put/get round trip still works (${wrote})`);
 
+	// 1b. A SCENE LARGER THAN CHROME TAKES AS ONE VALUE (about 127 MB): it is stored in parts and comes back whole. The
+	// premise puts the same value straight into the store, past our wrapper, and must see the browser refuse it.
+	const large = await A.page.evaluate(async () => {
+		const idb = window.__tp.test.v1.idb;
+		const value = { id: 'large', name: 'Large', objects: Array.from({ length: 150 }, (_, i) => ({ i, data: String(i % 10).repeat(1024 * 1024) })) };
+		const raw = await new Promise((resolve) => {
+			const open = indexedDB.open('theprototype');
+			open.onsuccess = () => {
+				const done = (/** @type {string} */ r) => (open.result.close(), resolve(r));
+				try {
+					const tx = open.result.transaction('snapshots', 'readwrite');
+					tx.objectStore('snapshots').put(value, '27h-large-raw');
+					tx.oncomplete = () => done('stored');
+					tx.onabort = tx.onerror = () => done('refused: ' + tx.error);
+				} catch (e) {
+					done('refused: ' + e);
+				}
+			};
+		});
+		let back;
+		try {
+			await idb.idbPut('27h-large', value);
+			back = await idb.idbGet('27h-large');
+		} catch (e) {
+			return { raw, put: 'threw: ' + e };
+		}
+		const same = back.name === 'Large' && back.objects.length === 150 && back.objects.every((o, i) => o.i === i && o.data === value.objects[i].data);
+		return { raw, put: same ? 'whole' : 'damaged' };
+	});
+	h.check(/refused.*too large/i.test(large.raw), `1b premise: the browser refuses 150 MB as one value (${String(large.raw).slice(0, 120)})`);
+	h.check(large.put === 'whole', `1b: the same value is stored and read back whole (${String(large.put).slice(0, 120)})`);
+
 	// THE FINDING. `tx.abort()` fires `onabort` and NOTHING else — no `oncomplete`, no
 	// `onerror` — so the old wrapper's promise stayed pending forever. The assertion is
 	// that the put REJECTS, not that it resolves: an abort is a failure and has to reach
@@ -559,7 +591,7 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.voiceChat.releaseMic());
 
 	await A.page.evaluate(async () => {
-		for (const k of ['27h-probe', '27h-abort', '27h-stall', '27h-after']) await window.__tp.test.v1.idb.idbDelete(k);
+		for (const k of ['27h-probe', '27h-abort', '27h-stall', '27h-after', '27h-large', '27h-large-raw']) await window.__tp.test.v1.idb.idbDelete(k);
 	});
 
 	await h.finish(browser);

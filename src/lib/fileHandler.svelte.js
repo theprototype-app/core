@@ -1558,7 +1558,13 @@ try {
 			return;
 		}
 		if (!payload) return; // V4: user declined a newer-format confirm — silent
-		await openScenePayload(payload);
+		try {
+			await openScenePayload(payload);
+		} catch (error) {
+			console.error('Error loading scene:', error);
+			const { stoppedOpeningText } = await import('./sessionSize.js');
+			showToast(stoppedOpeningText(file.name, error));
+		}
 		return;
 	}
 	// 21-G8 fork 12: a .tp through the Sidebar's Load is OPEN — it REPLACES the

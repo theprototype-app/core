@@ -62,8 +62,9 @@ export function strandNodes({ T }, u) {
 		// neighbouring guides run into one lock (hairShader.js, `lead`)
 		const lead = textureLoad(u.hsTex.value, ivec2(last.add(1), row(guide.x))).w.toVar();
 		const swing = fract(lead.mul(0.618).add(0.31));
-		const join = soak.mul(together(row(lead))).mul(smoothstep(0.35, 1, t)).mul(0.85).toVar();
+		const join = soak.mul(together(row(lead))).mul(smoothstep(0.35, 1, t)).mul(0.85).mul(edge).toVar();
 		const over = cell(k, row(lead)).sub(cell(k, row(guide.x))).toVar();
+		join.mulAssign(within(over));
 		p.addAssign(over.mul(join).add(up.mul(length(over)).mul(0.3).mul(join)));
 		p.addAssign(normalize(cross(T1, up).add(vec3(1e-6))).mul(reach).mul(soak).mul(swing.sub(0.5).mul(0.11).mul(t).mul(t).add(sin(swing.mul(40).add(t.mul(7))).mul(0.02).mul(t))));
 		const radius = select(fine, 0, form.z.mul(float(1).sub(wet.mul(0.55))).mul(rand.y.mul(0.6).add(0.7))).toVar();
@@ -139,7 +140,8 @@ export function scalpColor(T, u) {
 		room.assign(select(cap.w.greaterThan(1.5), min(room, parted), room));
 		const hair = select(u.hrOwn.w.greaterThan(0.5), u.hrOwn.xyz, materialColor.rgb);
 		// 0.33: a scalp lies in the shade of its hair, and this view has no shade of its own for it
-		const under = mix(mix(materialColor.rgb, hair.mul(0.45), smoothstep(-0.05, 0.11, room).pow(2).mul(0.92)), hair.mul(0.33), smoothstep(0.1, 0.12, room));
+		const shade = smoothstep(-0.05, 0.11, room).pow(2);
+		const under = mix(mix(materialColor.rgb, hair.mul(0.45), shade.mul(0.92)).mul(float(1).sub(shade.mul(0.5))), hair.mul(0.33), smoothstep(0.1, 0.12, room));
 		return select(cap.w.greaterThan(0.5).and(u.hrBare.lessThan(0.5)), max(under, vec3(0)), materialColor.rgb);
 	})();
 }

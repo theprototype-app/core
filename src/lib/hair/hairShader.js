@@ -414,6 +414,7 @@ void hsStrand() {
 		float lead = texelFetch(hsTex, ivec2(last + 1, g0), 0).w, turn = fract(lead * 0.618 + 0.31);
 		float join = soak * hsTogether(lead, last) * smoothstep(0.35, 1.0, t) * 0.85 * edge; // late: a chord between two guides would cut through the head
 		vec3 over = hsCell(k, lead) - hsCell(k, aGuide.x);
+		join *= min(1.0, 0.3 * reach / max(length(over), 1e-5)); // short hair does not reach
 		p += over * join + up * length(over) * 0.3 * join; // round the head, not through it
 		p += normalize(cross(T, up) + vec3(1e-6)) * reach * soak * (0.11 * (turn - 0.5) * t * t + 0.02 * sin(turn * 40.0 + t * 7.0) * t);
 	}

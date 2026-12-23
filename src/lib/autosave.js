@@ -471,6 +471,8 @@ export function snapshotWithoutBiggest(snapshot, max = MAX_SNAPSHOT_BYTES) {
 const namesOf = (names) => names.slice(0, 5).map((/** @type {any} */ n) => '"' + String(n).slice(0, 80) + '"').join(', ') + (names.length > 5 ? ' and ' + (names.length - 5) + ' more' : '');
 /** the models a person was told about, as said */
 let saidLeftOut = '';
+/** how often the saved session was cleared by the person (clearSavedSession) */
+let clearedCount = 0;
 /** @param {string[]} names */
 function sayLeftOut(names) {
 	const list = namesOf(names);
@@ -532,6 +534,8 @@ async function writeSnapshot() {
 	// never overwrite a good snapshot with emptiness
 	if (!scene && nodes.length === 0 && Object.keys(graphs).length <= 1) return;
 	const fields = captureSceneFields('autosave', group, { graphs, annotations: annotationsSnapshot() });
+	const copies = smallerCopiesPending(); // A7: read now, they may be done before the write is
+	const clearedAtStart = clearedCount;
 	fields.animated = fields.animated?.map((/** @type {any} */ e) => ({ ...e, ...written?.places.get(e.uuid) }));
 	/** @type {any} */
 	let snapshot = {
@@ -615,12 +619,16 @@ async function writeSnapshot() {
 		if (cut) {
 			sayLeftOut(cut.leftOut);
 			// a smaller copy on its way may make it fit: written once more then, not only after the next edit
-			void smallerCopiesPending()?.then(() => {
+			void copies?.then(() => {
+				if (clearedCount !== clearedAtStart) return; // the person cleared the saved session meanwhile
 				dirty = true;
 				schedule();
 			});
 		}
-		else dismissToastById('autosave-partial');
+		else {
+			saidLeftOut = '';
+			dismissToastById('autosave-partial');
+		}
 	} catch (error) {
 		log('warn', 'autosave', 'snapshot save failed', String(error));
 		const full = isQuotaError(error);
@@ -1231,7 +1239,7 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 		await animatedImportsRestore(sideFields.animated ?? [], share, () => isLive(job));
 		if (!isLive(job)) return null; // superseded while the rigs parsed
 		if (Array.isArray(snapshot.leftOut) && snapshot.leftOut.length)
-			showInfoToast('autosave-partial', 'Restored as still shapes, without bones and clips, because the scene was too large to autosave whole: ' + namesOf(snapshot.leftOut) + '. If you saved this scene, open that file instead.');
+			showInfoToast('autosave-restored-partial', 'Restored as still shapes, without bones and clips, because the scene was too large to autosave whole: ' + namesOf(snapshot.leftOut) + '. If you saved this scene, open that file instead.');
 		animationsRestore(sideFields.animations ?? {});
 		// CONV-01: a draft kept by an older app holds graph nodes that have a library form now: the same
 		// step a scene file gets (the door's U08), before its library map and its graphs go in
@@ -1381,6 +1389,7 @@ export async function clearEarlierCopy() {
 }
 
 export async function clearSavedSession() {
+	clearedCount++;
 	await idbDelete('latest');
 	await idbDelete(EARLIER_KEY);
 	earlierMeta = null;

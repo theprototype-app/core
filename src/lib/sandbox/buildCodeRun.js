@@ -117,6 +117,9 @@ export async function runBuildProgram(job, opts = {}) {
 			// the engine ends when its memory is full (engine.js guestMemory), and when its stack ran over
 			else if (/out of memory/i.test(String(e?.message)) || (e?.name === 'SandboxReset' && guest.life.hog !== undefined))
 				return { error: 'the program used too much memory (at most about ' + MEMORY_LIMIT / 1048576 + ' MB) and was stopped: fewer or smaller textures, or less kept in lists', ...(log ?? readLog()) };
+			// (one built-in at work past the deadline: the engine ended in it, so where it was is not known)
+			else if (e?.name === 'SandboxReset' && guest.life.slowAt !== undefined)
+				return { error: 'the program ran longer than ' + (opts.runMs ?? BUILD_RUN_MS) / 1000 + ' s and was stopped: one call worked on far too much at once', ...(log ?? {}) };
 			else if (e?.name === 'SandboxReset') return { error: 'the program broke the engine and was stopped (calls nested too deep?)', ...(log ?? {}) };
 			return { ...codeError(e, code), ...(log ?? readLog()) };
 		}

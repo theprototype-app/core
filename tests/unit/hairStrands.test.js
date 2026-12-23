@@ -181,6 +181,52 @@ describe('the strands', () => {
 		quest.dispose();
 		expect(growHair(new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0], 3)), m.material), m, hairOf({ length: 1 }), 'pc', 1)).toBe(null);
 	});
+	it('a hairline and a parting get short fine hairs of their own, in the same draw', () => {
+		const m = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), new THREE.MeshStandardMaterial({ color: '#c99a78' }));
+		const parted = growHair(m, m, hairOf({ length: 1, density: 1, comb: 'parted' }), 'pc', 1);
+		const down = growHair(m, m, hairOf({ length: 1, density: 1, comb: 'down' }), 'pc', 1);
+		const [p, d] = [parted?.debug(), down?.debug()];
+		expect(p.fine).toBeGreaterThan(300);
+		expect(p.fine).toBeLessThan(p.strands * 0.08);
+		// the parting has its own: more of them than a head with a hairline alone
+		expect(p.fine).toBeGreaterThan(d.fine * 0.5);
+		const g = parted?.mesh.geometry;
+		expect(g.instanceCount).toBe(p.strands + p.fine);
+		const blend = g.attributes.aBlend.array;
+		const way = g.attributes.aLock.array;
+		for (let i = p.strands; i < p.strands + p.fine; i++) {
+			expect(blend[i * 3 + 2]).toBe(-1); // what the shader knows them by
+			const long = Math.hypot(way[i * 3], way[i * 3 + 1], way[i * 3 + 2]);
+			expect(long).toBeGreaterThan(0.03);
+			expect(long).toBeLessThan(0.19); // a few per cent of a head 2 high
+		}
+		for (let i = 0; i < p.strands; i++) expect(blend[i * 3 + 2]).toBeGreaterThanOrEqual(0);
+		// the head's own colour is what a hair too fine to see fades to
+		parted?.write(hairOf({ length: 1, comb: 'parted', color: '#201008' }));
+		expect(parted?.mesh.strandUniforms.hsSkin.value.getHexString()).toBe('c99a78');
+	});
+	it('a parting is a strip of skin that thins out, not a cut line', () => {
+		const m = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), new THREE.MeshStandardMaterial());
+		const hair = growHair(m, m, hairOf({ length: 1, density: 1, comb: 'parted', cover: 0.55 }), 'pc', 1);
+		const g = hair?.mesh.geometry;
+		const n = hair?.debug().strands;
+		const [root, guide] = [g.attributes.aRoot.array, g.attributes.aGuide.array];
+		// roots on top of the head in front of the crown, by how far from the middle
+		const bins = [0, 0, 0, 0];
+		const tex = hair?.mesh.strandUniforms.hsTex.value;
+		hair?.mesh.onBeforeRender({ getRenderTarget: () => null, getDrawingBufferSize: (/** @type {any} */ v) => v.set(800, 600) }, null, new THREE.PerspectiveCamera());
+		const W = tex.image.width;
+		for (let i = 0; i < n; i++) {
+			const o = Math.round(guide[i * 3]) * W * 4;
+			const [x, y, z] = [0, 1, 2].map((k) => tex.image.data[o + k] + root[i * 3 + k]);
+			if (y < 0.8 || z < 0) continue;
+			const b = Math.floor(Math.abs(x) / 0.011);
+			if (b < 4) bins[b]++;
+		}
+		expect(bins[0]).toBeLessThan(bins[1] * 0.8);
+		expect(bins[0]).toBeGreaterThan(0); // no ruled empty line either
+		expect(bins[0]).toBeLessThan(bins[3] * 0.6);
+	});
 	it('a head made bigger has longer hair', () => {
 		const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 12), new THREE.MeshStandardMaterial());
 		const hair = growHair(m, m, hairOf({ length: 1 }), 'quest', 1);

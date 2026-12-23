@@ -60,7 +60,7 @@ export const dirOf = (a, heading) => /** @type {number[]} */ (dirFrom({ yaw: a.y
  * What a look or a strip asks for, checked.
  * @param {any} o
  * @returns {{problem: string} | {problem: null, reveal: string} | {problem: null, kind: 'look' | 'strip', uuids: string[], front: number[], size: number, aspect: number,
- *   views: {name: string, yaw: number, pitch: number}[], shadings: string[], blind: boolean, hold: {center: number[], radius: number} | null,
+ *   views: {name: string, yaw: number, pitch: number}[], shadings: string[], blind: boolean, hold: {min: number[], max: number[]} | null,
  *   frames: number, seconds: number, list: boolean}}
  */
 export function planSheet(o) {
@@ -109,15 +109,38 @@ export function planSheet(o) {
 	const shadings = ask.grey === false || shading === 'grey' ? [shading] : [shading, 'grey'];
 	const cells = views.length * shadings.length * (blind ? uuids.length : 1);
 	if (cells > LOOK_MAX_CELLS) return { problem: 'that is ' + cells + ' pictures, at most ' + LOOK_MAX_CELLS + ': fewer views, or grey: false' };
-	/** @type {{center: number[], radius: number} | null} */
+	/** @type {{min: number[], max: number[]} | null} */
 	let hold = null;
 	if (given(ask.hold)) {
-		const { center, radius } = ask.hold;
-		if (!Array.isArray(center) || center.length !== 3 || !center.every((/** @type {any} */ n) => Number.isFinite(n)) || !(Number.isFinite(radius) && radius > 0)) return { problem: 'look.hold is {center: [x, y, z], radius}, as an earlier look answered it' };
+		const { min, max } = ask.hold;
+		const point = (/** @type {any} */ p) => Array.isArray(p) && p.length === 3 && p.every((n) => Number.isFinite(n));
+		if (!point(min) || !point(max) || min.some((/** @type {number} */ n, /** @type {number} */ i) => n > max[i])) return { problem: 'look.hold is {min: [x, y, z], max: [x, y, z]}, as an earlier look answered it' };
 		if (blind) return { problem: 'look.hold is one place: a blind look frames each candidate by itself' };
-		hold = { center: center.slice(), radius };
+		hold = { min: min.slice(), max: max.slice() };
 	}
 	return { ...base, kind, views, shadings, blind, hold, frames: 0, seconds: 0 };
+}
+
+/**
+ * The camera that just holds a box from one side: a sphere round a long animal leaves most of the picture empty.
+ * @param {{min: number[], max: number[]}} box @param {number[]} dir from the box to the camera (unit) @param {number} aspect w/h @param {number} margin 1 touches the frame
+ * @param {number} [fov] vertical, degrees
+ */
+export function fitBox(box, dir, aspect, margin, fov = SHEET_FOV) {
+	const target = box.min.map((n, i) => (n + box.max[i]) / 2);
+	const half = box.min.map((n, i) => Math.max(0.01, (box.max[i] - n) / 2));
+	// the picture's right and up; straight up or down there is no level "up"
+	const flat = Math.hypot(dir[0], dir[2]);
+	const right = flat < 0.04 ? [1, 0, 0] : [dir[2] / flat, 0, -dir[0] / flat];
+	const up = [dir[1] * right[2] - dir[2] * right[1], dir[2] * right[0] - dir[0] * right[2], dir[0] * right[1] - dir[1] * right[0]];
+	const reach = (/** @type {number[]} */ axis, /** @type {number[]} */ c) => axis[0] * c[0] + axis[1] * c[1] + axis[2] * c[2];
+	const tan = Math.tan((fov * Math.PI) / 360);
+	let far = 0;
+	for (let k = 0; k < 8; k++) {
+		const c = half.map((n, i) => (k & (1 << i) ? n : -n));
+		far = Math.max(far, reach(dir, c) + (margin * Math.abs(reach(right, c))) / (tan * aspect), reach(dir, c) + (margin * Math.abs(reach(up, c))) / tan);
+	}
+	return { position: target.map((n, i) => n + dir[i] * far), target };
 }
 
 /** columns of a strip: 2-4 in one row, more in even rows @param {number} n */

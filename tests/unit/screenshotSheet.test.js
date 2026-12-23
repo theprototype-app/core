@@ -1,6 +1,7 @@
 // screenshot {look} and {strip}: what may be asked for, where the pictures go, what the answer says (sheetCore.js).
 import { describe, it, expect } from 'vitest';
-import { planSheet, isSheet, sheetGrid, stripColumns, shuffled, changedShare, stripNotes, headingOf, dirOf, LOOK_MAX_CELLS, LIST_MAX_SIZE } from '../../src/lib/agent/sheetCore.js';
+import { PerspectiveCamera, Vector3 } from 'three';
+import { planSheet, isSheet, sheetGrid, stripColumns, fitBox, shuffled, changedShare, stripNotes, headingOf, dirOf, LOOK_MAX_CELLS, LIST_MAX_SIZE } from '../../src/lib/agent/sheetCore.js';
 import { SCREENSHOT_MAX_SIZE } from '../../src/lib/agent/contract.js';
 import { screenshotRequest, screenshotContent } from '../../tools/agent/src/mcpTools.js';
 
@@ -41,7 +42,7 @@ describe('planSheet', () => {
 		expect(plan({ look: true, only: ['a'] }).uuids).toEqual(['a']);
 		expect(plan({ look: { views: ['constructor'] } }).problem).toContain('look.views: each is one of');
 		expect(plan({ look: { blind: true }, uuids: ['a'] }).problem).toContain('2 to 4');
-		expect(plan({ look: { hold: { center: [0, 0], radius: 1 } } }).problem).toContain('look.hold');
+		expect(plan({ look: { hold: { min: [0, 0, 0], max: [1, -1, 1] } } }).problem).toContain('look.hold');
 		expect(plan({ look: { reveal: 3 } }).problem).toContain('look.reveal');
 	});
 
@@ -62,6 +63,24 @@ describe('the sheet', () => {
 		// a face on +x: its right side is seen from -z
 		expect(headingOf([1, 0, 0])).toBe(90);
 		expect(dirOf(right, 90).map((n) => Math.round(n) || 0)).toEqual([0, 0, -1]);
+	});
+
+	it('the camera just holds the box, from every side', () => {
+		const box = { min: [-1, 0, -0.2], max: [1, 1, 0.2] };
+		for (const dir of [dirOf({ yaw: 0, pitch: 0 }, 0), dirOf({ yaw: 35, pitch: 12 }, 40), dirOf({ yaw: -145, pitch: 20 }, 0), [0, 1, 0], [0, -1, 0]]) {
+			const cam = new PerspectiveCamera(35, 4 / 3, 0.01, 100);
+			const pose = fitBox(box, dir, 4 / 3, 1);
+			cam.position.fromArray(pose.position);
+			if (Math.abs(dir[1]) > 0.999) cam.up.set(0, 0, -dir[1]);
+			cam.lookAt(...pose.target);
+			cam.updateMatrixWorld();
+			let most = 0;
+			for (let k = 0; k < 8; k++) {
+				const p = new Vector3(k & 1 ? 1 : -1, k & 2 ? 1 : 0, k & 4 ? 0.2 : -0.2).project(cam);
+				most = Math.max(most, Math.abs(p.x), Math.abs(p.y));
+			}
+			expect(most, String(dir)).toBeCloseTo(1, 4);
+		}
 	});
 
 	it('cells are equal, do not overlap and stay inside the size', () => {

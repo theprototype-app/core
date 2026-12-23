@@ -6,8 +6,8 @@ import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore';
 import { refProblem } from '../ai/objectRefScene.js';
 import { takeScreenshot, shotAnswer, shotSheet, subjectBox } from './screenshot.js';
-import { viewPose, boundsOf, mm } from './screenshotCore.js';
-import { planSheet, sheetGrid, stripColumns, headingOf, dirOf, shuffled, changedShare, stripNotes, SHEET_FOV, SHEET_MAX_CHARS, SHEET_PATIENCE_MS } from './sheetCore.js';
+import { boundsOf, mm } from './screenshotCore.js';
+import { planSheet, sheetGrid, stripColumns, fitBox, headingOf, dirOf, shuffled, changedShare, stripNotes, SHEET_FOV, SHEET_MAX_CHARS, SHEET_PATIENCE_MS } from './sheetCore.js';
 
 /** one at a time in a tab: each is many renders on a screen somebody is looking at */
 let drawing = false;
@@ -95,10 +95,17 @@ async function cell(opts, shared, first) {
 	return into.canvas ?? null;
 }
 
-/** the camera an angle asks for @param {{center: number[], radius: number}} ball @param {{yaw: number, pitch: number}} a @param {number} heading @param {number} aspect @param {any} opts */
-function cameraAt(ball, a, heading, aspect, opts) {
-	const margin = Math.max(0.5, Math.min(4, Number(opts.margin) || 1));
-	const pose = viewPose('iso', ball, SHEET_FOV, aspect, margin, dirOf(a, heading));
+/** the box to frame; nothing there = a small place at the origin @param {any} group @param {string[]} uuids */
+function boxFor(group, uuids) {
+	const box = subjectBox(group, uuids);
+	const ball = boundsOf(box);
+	return box && !ball.empty ? { min: mm(box.min), max: mm(box.max) } : { min: ball.center.map((n) => n - 2), max: ball.center.map((n) => n + 2) };
+}
+
+/** the camera an angle asks for @param {{min: number[], max: number[]}} box @param {{yaw: number, pitch: number}} a @param {number} heading @param {number} aspect @param {any} opts */
+function cameraAt(box, a, heading, aspect, opts) {
+	const margin = Math.max(0.5, Math.min(4, Number(opts.margin) || 1.12));
+	const pose = fitBox(box, dirOf(a, heading), aspect, margin);
 	return { position: mm(pose.position), target: mm(pose.target) };
 }
 
@@ -124,14 +131,14 @@ async function look(opts, plan, group, shared) {
 	let hold = null;
 	let i = 0;
 	for (const [b, uuids] of blocks.entries()) {
-		const ball = plan.hold ?? boundsOf(subjectBox(group, uuids));
-		hold ??= { center: mm(ball.center), radius: mm([ball.radius])[0] };
+		const box = plan.hold ?? boxFor(group, uuids);
+		hold ??= box;
 		const heading = headingFor(group, uuids[0], plan.front);
 		for (const shading of plan.shadings)
 			for (const view of plan.views) {
 				if (performance.now() > until) throw new Error('this page draws too slowly for a look of ' + grid.at.length + ' pictures: fewer views, or grey: false');
 				const only = uuids.length ? (plan.blind || opts.only === undefined || opts.only === true ? uuids : opts.only) : undefined;
-				const picture = await cell({ ...opts, uuid: undefined, uuids, only, shading, size: Math.max(grid.w, grid.h), aspect: grid.w / grid.h, zoom: undefined, camera: cameraAt(ball, view, heading, plan.aspect, opts) }, shared, i === 0 && !plan.blind);
+				const picture = await cell({ ...opts, uuid: undefined, uuids, only, shading, size: Math.max(grid.w, grid.h), aspect: grid.w / grid.h, zoom: undefined, camera: cameraAt(box, view, heading, plan.aspect, opts) }, shared, i === 0 && !plan.blind);
 				if (!picture) return null;
 				const [x, y] = grid.at[i++];
 				ctx.drawImage(picture, x, y, grid.w, grid.h);
@@ -168,7 +175,7 @@ async function strip(opts, plan, group, shared) {
 		const named = opts.from ?? (['top', 'front'].includes(view) ? view : { yaw: 35, pitch: 12 });
 		const asked = planSheet({ look: { views: [named] } });
 		if (asked.problem !== null) throw new Error('from is front, back, left, right, top, below, iso, or {yaw, pitch} in degrees');
-		camera = cameraAt(boundsOf(subjectBox(group, plan.uuids)), /** @type {any} */ (asked).views[0], headingFor(group, plan.uuids[0], plan.front), plan.aspect, { margin: opts.margin ?? 1.3 });
+		camera = cameraAt(boxFor(group, plan.uuids), /** @type {any} */ (asked).views[0], headingFor(group, plan.uuids[0], plan.front), plan.aspect, { margin: opts.margin ?? 1.4 });
 	}
 	const only = opts.only === true ? plan.uuids : opts.only;
 	const ask = { ...opts, ...(camera ? { camera, view: undefined, from: undefined } : {}), only, size: Math.max(w, h), aspect: w / h };

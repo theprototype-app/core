@@ -246,7 +246,7 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  *   amber) and now (green); framed on them unless a subject is given (lastShot().compare)
  * @property {boolean} [words] 110: the frame as rows in lastShot().words (name, uuid, share %, where, distance); the
  *   caller sends no picture
- * @property {boolean|{front?: string, views?: any[], grey?: boolean, blind?: boolean, hold?: {center: number[], radius: number}, reveal?: string}} [look]
+ * @property {boolean|{front?: string, views?: any[], grey?: boolean, blind?: boolean, hold?: {min: number[], max: number[]}, reveal?: string}} [look]
  *   the standard sheet: the same cameras every time around the subject's front, in the scene's light and in grey, as one JPEG
  *   (sheetCore.js planSheet has the limits); blind = 2-4 `uuids` as A, B … in a hidden order, reveal = the code that names them
  * @property {boolean|{seconds?: number, frames?: number, list?: boolean, front?: string}} [strip] one camera over time: 2-12 pictures

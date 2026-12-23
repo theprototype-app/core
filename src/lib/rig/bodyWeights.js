@@ -86,11 +86,18 @@ export function bodyWeights(parts, bones, opts = {}) {
 	// how thick is the limb round each bone: the middle distance of the points nearest to it
 	const seg = bones.map((b) => { const d = [0, 1, 2].map((k) => b.tail[k] - b.head[k]); return { d, l2: d[0] ** 2 + d[1] ** 2 + d[2] ** 2 }; });
 	const dist = (v, j) => { const h = bones[j].head, { d, l2 } = seg[j], x = Q[v * 3] - h[0], y = Q[v * 3 + 1] - h[1], z = Q[v * 3 + 2] - h[2], t = l2 > 0 ? Math.max(0, Math.min(1, (x * d[0] + y * d[1] + z * d[2]) / l2)) : 0; return Math.hypot(x - d[0] * t, y - d[1] * t, z - d[2] * t); };
-	const gate = (v, j) => { let g = 1; for (const L of bones[j].limits ?? []) { g *= smooth(((Q[v * 3] - L.at[0]) * L.dir[0] + (Q[v * 3 + 1] - L.at[1]) * L.dir[1] + (Q[v * 3 + 2] - L.at[2]) * L.dir[2]) / Math.max(EPS, L.soft)); if (!g) return 0; } return g; };
+	// how far along a bone the point lies, 0 to 1
+	const along = (v, j) => { const h = bones[j].head, { d, l2 } = seg[j]; return l2 > 0 ? Math.max(0, Math.min(1, ((Q[v * 3] - h[0]) * d[0] + (Q[v * 3 + 1] - h[1]) * d[1] + (Q[v * 3 + 2] - h[2]) * d[2]) / l2)) : 0; };
+	const plane = (v, L) => smooth(((Q[v * 3] - L.at[0]) * L.dir[0] + (Q[v * 3 + 1] - L.at[1]) * L.dir[1] + (Q[v * 3 + 2] - L.at[2]) * L.dir[2]) / Math.max(EPS, L.soft));
+	const gate = (v, j) => { let g = 1; for (const L of bones[j].limits ?? []) { g *= plane(v, L); if (!g) return 0; } return g; };
 	const live = bones.map((b, j) => j).filter((j) => !bones[j].still);
 	const far = bones.map(() => /** @type {number[]} */ ([]));
 	for (const v of body) { let b = -1, bd = Infinity; for (const j of live) { const d = dist(v, j); if (d < bd && gate(v, j) > 0) { bd = d; b = j; } } if (b >= 0) far[b].push(bd); }
-	const R = bones.map((b, j) => b.radius ?? (far[j].length ? far[j].sort((x, y) => x - y)[far[j].length >> 1] : Math.sqrt(seg[j].l2) * 0.3));
+	const R = bones.map((b, j) => b.radius ?? (far[j].length ? far[j].sort((x, y) => x - y)[Math.floor(far[j].length * (b.tube ? 0.35 : 0.5))] : Math.sqrt(seg[j].l2) * 0.3));
+
+	// a tube narrows from its own thickness to the next bone's
+	const next1 = bones.map((b) => bones.findIndex((c) => c.parent === b.name && c.tube));
+	const thick = (v, j) => { const c = next1[j]; return c < 0 ? R[j] : R[j] + (Math.min(R[j], R[c]) * 1.1 - R[j]) * along(v, j); };
 
 	const B = bones.length, W = new Float32Array(n * B), wide = new Float32Array(n);
 	for (const v of body) {
@@ -100,8 +107,14 @@ export function bodyWeights(parts, bones, opts = {}) {
 			if (!g) continue;
 			const w = 1 / Math.max(dist(v, j) / Math.max(EPS, R[j]), 0.12) ** 5;
 			// a bone that wins takes its share of the point outright; what its limits leave goes to the others
-			if (bones[j].wins) { W[v * B + j] = w * g; wins += w; } else W[v * B + j] = w;
-			sum += w;
+			if (bones[j].wins) {
+				// a leg ends where its own tube ends: the belly beside a thigh stays with the body
+				const t = bones[j].tube ? 1 - smooth((dist(v, j) / Math.max(EPS, thick(v, j)) - bones[j].tube[0]) / (bones[j].tube[1] - bones[j].tube[0])) : 1;
+				if (!t) continue;
+				W[v * B + j] = w * g * t;
+				wins += w;
+			} else W[v * B + j] = w * g;
+			sum += w * g;
 		}
 		if (wins > 0) {
 			let g = 0, rest = 0;
@@ -129,12 +142,12 @@ export function bodyWeights(parts, bones, opts = {}) {
 	const edge = new Float32Array(n), nb = near.map((s) => Int32Array.from(s));
 	let need = 0;
 	for (const v of body) { let s = 0; for (const u of nb[v]) s += Math.hypot(Q[v * 3] - Q[u * 3], Q[v * 3 + 1] - Q[u * 3 + 1], Q[v * 3 + 2] - Q[u * 3 + 2]); edge[v] = s / (nb[v].length || 1); need = Math.max(need, (soft * wide[v]) ** 2 / Math.max(EPS, edge[v] ** 2)); }
-	const steps = Math.max(1, Math.min(60, Math.ceil(need / 0.6)));
+	const steps = Math.max(1, Math.min(160, Math.ceil(need / 0.8)));
 	let cur = W;
 	let next = new Float32Array(W.length);
 	for (let s = 0; s < steps; s++) {
 		for (const v of body) {
-			const rate = Math.min(0.6, (soft * wide[v]) ** 2 / Math.max(EPS, edge[v] ** 2) / steps), l = nb[v], k = rate / (l.length || 1), a = v * B;
+			const rate = Math.min(0.8, (soft * wide[v]) ** 2 / Math.max(EPS, edge[v] ** 2) / steps), l = nb[v], k = rate / (l.length || 1), a = v * B;
 			for (let j = 0; j < B; j++) next[a + j] = cur[a + j] * (1 - rate);
 			for (const u of l) for (let j = 0, b = u * B; j < B; j++) next[a + j] += cur[b + j] * k;
 		}

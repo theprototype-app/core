@@ -14,7 +14,8 @@
 
 import { get } from 'svelte/store';
 import { undoStack, redoSteps, undo, redo, refusalOf } from '../history';
-import { historyRows, pressPlan, stepConflicts } from '../historyWords.js';
+import { historyRows, pressPlan, stepConflicts, pressBringsStorm } from '../historyWords.js';
+import { environment } from '../environment';
 import { peerEditLog } from '../peerFacts.js';
 import { objectsGroup } from '../../stores/sceneStore.js';
 import { peers } from '../../stores/appStore.js';
@@ -93,13 +94,18 @@ export async function pressTool(args, ctx = {}) {
 	if ('error' in checked) return checked;
 	const run = () => doPress(which, args);
 	// "This time" is this one call: only Always (a named app, Settings > Privacy) presses again without a question
-	if (trustedApp(by) && alwaysAllowed(UNDO_KIND, by)) return run();
+	// a press that starts a storm (it flashes on every screen) is asked each time and says so: no standing yes covers it
+	const storm = pressBringsStorm(checked.steps, which, /** @type {any} */ (get(environment))?.storm);
+	if (!storm && trustedApp(by) && alwaysAllowed(UNDO_KIND, by)) return run();
+	const words = (storm ? 'bring back a storm with lightning; ' : '') + checked.words;
 	return askPerson('history', args, {
 		owner: ctx.owner,
-		summary: 'press your ' + (which === 'undo' ? 'Undo' : 'Redo') + ': ' + checked.words,
-		prompt: 'Let ' + by.replace(/^An /, 'an ') + ' press your Undo and Redo? Now it would ' + (which === 'undo' ? 'undo' : 'redo') + ': ' + checked.words + '.',
+		summary: 'press your ' + (which === 'undo' ? 'Undo' : 'Redo') + ': ' + words,
+		prompt: storm
+			? 'Let ' + by.replace(/^An /, 'an ') + ' press your ' + (which === 'undo' ? 'Undo' : 'Redo') + '? It would bring back a storm with lightning: ' + checked.words + '.'
+			: 'Let ' + by.replace(/^An /, 'an ') + ' press your Undo and Redo? Now it would ' + (which === 'undo' ? 'undo' : 'redo') + ': ' + checked.words + '.',
 		choices: [
-			...(trustedApp(by) ? [{ label: 'Always', value: 'always' }] : []),
+			...(trustedApp(by) && !storm ? [{ label: 'Always', value: 'always' }] : []),
 			{ label: 'This time', value: 'once' },
 			{ label: 'No', value: 'no', cancel: true }
 		],

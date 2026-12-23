@@ -296,6 +296,35 @@ describe('history: preview, history and the person\'s own Undo / Redo', () => {
 		safeStorage.removeItem('show:grants');
 	});
 
+	it('a press that brings a storm back is asked each time and says so, whatever stands for Undo', async () => {
+		const storm = { intensity: 0.8, rate: 12, near: 200, far: 900 };
+		const plain = { preset: 'studio', exposure: 1, customPreset: null, lights: [], wind: null, rain: null };
+		expect(words.pressBringsStorm([{ kind: 'environment', before: { storm }, after: { storm: null } }], 'undo', null)).toBe(true);
+		expect(words.pressBringsStorm([{ kind: 'environment', before: { storm }, after: { storm: null } }], 'undo', storm)).toBe(false); // it runs already
+		expect(words.pressBringsStorm([{ kind: 'environment', before: { storm }, after: { storm: null } }], 'redo', null)).toBe(false);
+		expect(words.pressBringsStorm([{ kind: 'gesture', entries: [{ kind: 'transform' }, { kind: 'environment', before: { storm: null }, after: { storm } }] }], 'redo', null)).toBe(true);
+		expect(words.pressBringsStorm([{ kind: 'environment', before: { storm: { ...storm, intensity: 0 } }, after: {} }], 'undo', null)).toBe(false);
+		expect(words.pressBringsStorm([{ kind: 'transform', before: { storm } }], 'undo', null)).toBe(false);
+		grants.setAlways('undo', true, 'Claude');
+		// the person had a storm and took it away by hand
+		E.env.set({ ...plain, storm });
+		const before = setup.environmentNow();
+		E.env.set({ ...plain, storm: null });
+		setup.recordEnvironment(before);
+		const ask = await undoLast({ action: 'undo', person: true });
+		expect(ask.needsConfirm).toBe(true);
+		expect(ask.summary).toContain('bring back a storm with lightning');
+		expect(get(E.env).storm).toBe(null);
+		expect(answerNewestAsk('Always')).toBe(false); // not offered
+		expect(answerNewestAsk('This time')).toBe(true);
+		expect((await undoLast({ action: 'undo', person: true, confirmId: ask.confirmId })).undone.length).toBe(1);
+		expect(get(E.env).storm).toEqual(storm);
+		// taking it away again needs no question: the standing yes covers that
+		expect((await undoLast({ action: 'redo', person: true })).redone.length).toBe(1);
+		expect(get(E.env).storm).toBe(null);
+		E.env.set({ preset: 'studio', exposure: 1, customPreset: null, lights: [] });
+	});
+
 	it('undo back to here: every step down to that id, in order', async () => {
 		grants.setAlways('undo', true, 'Claude');
 		const a = box('Crate');

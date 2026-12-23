@@ -247,3 +247,28 @@ export function changesSince(since, edits, stack, opts = {}) {
 	out.sort((a, b) => b.at - a.at);
 	return out.slice(0, Math.max(1, Math.min(50, Math.floor(Number(opts.limit) || 20))));
 }
+
+/** a step's environment entries, in the order a press takes them (a batch undoes its members last first)
+ * @param {any} step @param {boolean} back @returns {any[]} */
+function environmentEntries(step, back) {
+	if (step?.kind === 'environment') return [step];
+	const members = Array.isArray(step?.entries) ? step.entries : [];
+	const found = members.flatMap((/** @type {any} */ m) => environmentEntries(m, back));
+	return back ? found.reverse() : found;
+}
+
+/**
+ * Would pressing these steps start a storm that is not running now? A storm flashes on every screen, so the press
+ * that brings one back says so and is asked each time (a standing yes for Undo was given for edits, not for that).
+ * @param {any[]} steps what the press takes, top first @param {'undo' | 'redo'} which
+ * @param {any} stormNow the scene's storm now (null = none)
+ */
+export function pressBringsStorm(steps, which, stormNow) {
+	const now = JSON.stringify(stormNow ?? null);
+	return (Array.isArray(steps) ? steps : [])
+		.flatMap((s) => environmentEntries(s, which === 'undo'))
+		.some((e) => {
+			const storm = (which === 'undo' ? e.before : e.after)?.storm;
+			return !!storm && typeof storm === 'object' && !(storm.intensity <= 0) && JSON.stringify(storm) !== now;
+		});
+}

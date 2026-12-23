@@ -57,7 +57,7 @@
 	const onScatterProxyMoved = () => scatterTool()?.onScatterProxyMoved();
 	const onScatterProxyDragChanged = (dragging: boolean) => scatterTool()?.onScatterProxyDragChanged(dragging);
 	import { sceneHits, hitWorldNormal } from '$lib/scenePick';
-	import { pickStack, chooseInStack, altCycleIndex, primaryIndex } from '$lib/selectThrough';
+	import { pickStack, chooseInStack, altCycleIndex, primaryIndex, lightPicks, withInnerLights } from '$lib/selectThrough';
 	import { editorPass } from '$lib/pickPass'; // 36 F22
 	import { showPickPreview, hidePickPreview, notePickCycled } from '$lib/pickCycle'; // 36 F22 / S6
 	import { tickModuleProxy, selectModuleGroup, moduleGroupOf } from '$lib/moduleContent';
@@ -721,7 +721,7 @@
 		mode: string | null = null,
 		click: { x: number; y: number; t: number } | null = null,
 		cycle = false,
-		{ touch = false, onGizmo = false }: { touch?: boolean; onGizmo?: boolean } = {}
+		{ touch = false, onGizmo = false, innerLights = [] }: { touch?: boolean; onGizmo?: boolean; innerLights?: any[] } = {}
 	) {
 		// module-owned interactive groups live at the scene root (pong, dungeon, ...)
 		// 30 P3: in EDIT the nearest module-content hit that no edit handler took is
@@ -736,13 +736,14 @@
 			if (moduleHits.length > 0 && (!moduleHit || moduleHits[0].distance < moduleHit.distance))
 				moduleHit = { name, distance: moduleHits[0].distance };
 		}
-		const hits = pickSceneObjects();
+		// a light inside a group is hit by its handle, in depth order with the meshes
+		const hits = innerLights.length ? [...pickSceneObjects(), ...innerLights].sort((a, b) => a.distance - b.distance) : pickSceneObjects();
 		// 30 P2: SELECT-THROUGH — collapse the hits into a stack of top-level targets and
 		// prefer the first OPAQUE one (a 0.12-opacity wall, a flagged ceiling or a hidden
 		// node no longer wins the click); a plain repeat on the same spot walks down it.
 		// 36 F22: water (and, by the scene's setting, transparent surfaces and triggers) stands
 		// aside too; Alt+click walks the whole stack front to back instead
-		const stack = pickStack(hits, editorTargetOf, editorPass());
+		const stack = withInnerLights(pickStack(hits, editorTargetOf, editorPass()), innerLights, editorTargetOf);
 		const altPick = cycle && click ? altCycleIndex(stack, click, lastAltClick) : null;
 		// 41 G14: on a finger, a repeat tap on a SELECTED front object lets go of it rather than
 		// walking to what is behind (on a phone the Objects list reaches that) — in most scenes
@@ -1559,14 +1560,18 @@
 				interactClick(selectionRaycaster);
 				return;
 			}
-			// light pick-proxies select their light (lights have no raycastable geometry)
+			// light pick-proxies select their light (lights have no raycastable geometry). Only a light
+			// on its own takes the click here; one inside a group goes through the stack below, so the
+			// first click takes the group like a click on any of its meshes
+			let innerLights: any[] = [];
 			if ($lightProxiesGroup && !onGizmo) {
-				const proxyHits = selectionRaycaster.intersectObject($lightProxiesGroup, true);
-				const proxyHit = proxyHits.find((hit) => hit.object.userData.lightUuid && hit.object.visible);
-				if (proxyHit) {
-					selectObject(proxyHit.object.userData.lightUuid, true);
+				const handleHits = selectionRaycaster.intersectObject($lightProxiesGroup, true).filter((hit) => hit.object.visible);
+				const picks = lightPicks(handleHits, (handle) => $objectsGroup?.getObjectByProperty('uuid', handle.userData.lightUuid), editorTargetOf, editorPass());
+				if (picks.alone) {
+					selectObject(picks.alone.uuid, true);
 					return;
 				}
+				innerLights = picks.inner;
 			}
 			// note pins take priority over object selection (H3: skipped entirely
 			// while pins are hidden — never rely on raycaster-vs-invisible semantics)
@@ -1583,7 +1588,7 @@
 			// "click the background to get back" instinct as deselecting.
 			const additive = event.shiftKey || $multiSelectMode;
 			hidePickPreview();
-			if (!raycastSelect(additive, 'edit', { x: event.clientX, y: event.clientY, t: eventNow(event) }, event.altKey && !additive, { touch: touchTap, onGizmo: touchTap && onGizmo }) && !additive) {
+			if (!raycastSelect(additive, 'edit', { x: event.clientX, y: event.clientY, t: eventNow(event) }, event.altKey && !additive, { touch: touchTap, onGizmo: touchTap && onGizmo, innerLights }) && !additive) {
 				if (isIsolated()) clearIsolation();
 				deselectObject();
 			}

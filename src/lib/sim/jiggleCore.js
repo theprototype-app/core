@@ -13,7 +13,7 @@
 // reads. The parameters are node data and replicate like every node.
 
 /** @typedef {{stiffness: number, damping: number, gravity: number, maxOffset: number, wind: number,
- *   amplitude: number, frequency: number, falloff: number, pivot: string, bones: string}} JiggleParams */
+ *   amplitude: number, frequency: number, falloff: number, pivot: string, bones: string, windFollow: number}} JiggleParams */
 /** the replicated parameters (Jiggle node data) and their defaults @type {Readonly<JiggleParams>} */
 export const JIGGLE_DEFAULTS = Object.freeze({
 	stiffness: 120, // 1/s^2: higher = snappier, smaller sway
@@ -25,7 +25,8 @@ export const JIGGLE_DEFAULTS = Object.freeze({
 	frequency: 3, // Hz of the wobble
 	falloff: 1.5, // how the effect grows from the pivot (1 = linear, 2 = mostly the far end)
 	pivot: 'bottom', // where the object is "held": bottom | center | top
-	bones: '' // skinned models: comma-separated bone-name globs ('' = the chain ends)
+	bones: '', // skinned models: comma-separated bone-name globs ('' = the chain ends)
+	windFollow: 0 // 0..1: how much of the scene wind pushes it (a node made before scene wind has none)
 });
 export const JIGGLE_PIVOTS = ['bottom', 'center', 'top'];
 
@@ -50,7 +51,8 @@ export function normalizeJiggle(raw) {
 		frequency: clampNum(r.frequency, d.frequency, 0.1, 20),
 		falloff: clampNum(r.falloff, d.falloff, 0.1, 6),
 		pivot: JIGGLE_PIVOTS.includes(r.pivot) ? r.pivot : d.pivot,
-		bones: typeof r.bones === 'string' ? r.bones.slice(0, 200) : d.bones
+		bones: typeof r.bones === 'string' ? r.bones.slice(0, 200) : d.bones,
+		windFollow: clampNum(r.windFollow, d.windFollow, 0, 1)
 	};
 }
 
@@ -82,9 +84,10 @@ export function jiggleState() {
  * @param {ReturnType<typeof normalizeJiggle>} p
  * @param {number} dt seconds since the last frame
  * @param {number} [time]
+ * @param {number[] | null} [air] the scene wind's push on it, m/s^2 (wind/windRuntime.js windPush)
  * @param {number[]} [kick] an extra velocity change (m/s) — a grab or an impact told to us
  */
-export function stepJiggle(s, anchor, p, dt, time = 0, kick) {
+export function stepJiggle(s, anchor, p, dt, time = 0, kick, air) {
 	if (!(dt > 0)) return s;
 	dt = Math.min(dt, MAX_DT);
 	if (!s.anchor) {
@@ -134,9 +137,9 @@ export function stepJiggle(s, anchor, p, dt, time = 0, kick) {
 	const n = Math.max(1, Math.ceil(dt / SUBSTEP));
 	const h = dt / n;
 	for (let i = 0; i < n; i++) {
-		const fx = -k * s.d[0] - c * s.v[0] - ax + gust;
-		const fy = -k * s.d[1] - c * s.v[1] - ay + gy;
-		const fz = -k * s.d[2] - c * s.v[2] - az + gustZ;
+		const fx = -k * s.d[0] - c * s.v[0] - ax + gust + (air ? air[0] : 0);
+		const fy = -k * s.d[1] - c * s.v[1] - ay + gy + (air ? air[1] : 0);
+		const fz = -k * s.d[2] - c * s.v[2] - az + gustZ + (air ? air[2] : 0);
 		s.v[0] += fx * h;
 		s.v[1] += fy * h;
 		s.v[2] += fz * h;

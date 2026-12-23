@@ -6,6 +6,10 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 2.6.1: Community library on play pages
+
+- **Community library**: play pages now check the list of kits removed from the library too.
+
 ## 2.6.0: Weather, cloth and finer surfaces
 
 ### Weather

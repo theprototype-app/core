@@ -142,3 +142,35 @@ export function syncRopeLoads(world, RAPIER, steps, bodyOf, dropJoint) {
 		joints.set(l.id, { key: l.key, joint: world.createImpulseJoint(RAPIER.JointData.rope(l.length, ends[0].at, ends[1].at), ends[0].body, ends[1].body, true) });
 	}
 }
+
+// ---- things that break (breaking/: a chunk of its own, loaded the first time a scene has one) ------------------------
+
+/** On Break node -> how much of its thing is out in this run (0..1), and where it was hit @type {Map<string, {share: number, at: number[]}>} */
+export const brokenShare = new Map();
+/** a broken thing -> the colliders of what still stands (physics.js asks; null = none) and a number that changes with
+ * them @type {Map<string, {rev: number, spec: (object: any) => any}>} */
+export const standing = new Map();
+/** @type {typeof import('../breaking/index.js') | null} */
+let breaks = null;
+/** @type {Promise<typeof import('../breaking/index.js')> | null} */
+let fetching = null;
+export function loadBreaking() {
+	fetching ??= import('../breaking/index.js').then(
+		(m) => (breaks = m),
+		(err) => {
+			fetching = null;
+			throw err;
+		}
+	);
+	return fetching;
+}
+export const breakNow = () => breaks;
+/** @type {any} */
+let looked = null;
+/** once a frame @param {any} root @param {any} camera @param {number} now ms @param {number} rev the scene's revision */
+export function tickBreaking(root, camera, now, rev) {
+	if (breaks) return breaks.tickBreaks(root, camera, now);
+	if (!root || fetching || looked === rev) return;
+	looked = rev;
+	if (root.children.some((/** @type {any} */ o) => o.userData.breakable)) loadBreaking().catch((err) => console.warn('[breakable] could not load', err));
+}

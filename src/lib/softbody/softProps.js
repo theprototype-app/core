@@ -32,7 +32,7 @@ export function tickSoftBodies(root, camera, now) {
 	seen = rev;
 	let any = false;
 	root.traverse((/** @type {any} */ o) => {
-		if (o.userData.cloth || o.userData.rope) any = true;
+		if (o.userData.cloth || o.userData.rope || o.userData.breakable) any = true;
 	});
 	if (any) loadSoft().catch((err) => console.warn('[cloth] could not load', err));
 }

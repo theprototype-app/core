@@ -47,6 +47,30 @@ describe('a program builds an object', () => {
 		expect(out.loose.pieces).toBe(5);
 	});
 
+	it('hair: the way it lies turns with the part, a bare piece beside a furry one is bare, eyes carry none', async () => {
+		const out = await run(`const hide = material({ color: '#a0622c' });
+			add(sphere(0.3, { segments: 8 }).fur((p, n) => [0, 0, -2, n[1] > 0 ? 1 : 0.25]).rotate(0, 90, 0).move(0, 1, 0).material(hide));
+			add(box(0.1, 0.1, 0.1).move(0, 0.65, 0).material(hide)); add(sphere(0.05).move(0.3, 1.1, 0).material('#101010'));`);
+		expect(out.error).toBeUndefined();
+		expect(out.fur).toBe(true);
+		const g = gltfOf(out.glb), [coat, eye] = g.meshes.map((/** @type {any} */ m) => m.primitives[0].attributes);
+		expect(eye._FUR).toBeUndefined();
+		const a = g.accessors[coat._FUR], v = g.bufferViews[a.bufferView], bin = 20 + new DataView(out.glb.buffer, out.glb.byteOffset).getUint32(12, true) + 8;
+		const f = new Float32Array(out.glb.slice(bin + v.byteOffset, bin + v.byteOffset + v.byteLength).buffer);
+		expect([a.type, a.count]).toEqual(['VEC4', g.accessors[coat.POSITION].count]);
+		const kinds = new Set(Array.from({ length: a.count }, (_, i) => [...f.subarray(i * 4, i * 4 + 4)].map((x) => Math.round(x * 100) / 100 + 0).join()));
+		expect([...kinds].sort()).toEqual(['-1,0,0,0.25', '-1,0,0,1', '0,0,0,0']);
+	});
+
+	it('hair stays on through a mirror, box uvs and a cut; a wrong value names itself', async () => {
+		const furs = async (/** @type {string} */ chain) => { const o = await run(`add(${chain});`); return o.error ?? o.fur; };
+		expect(await furs(`box(1, 1, 1).fur([1, 0, 0, 1]).mirror('x').uv('box')`)).toBe(true);
+		expect(await furs(`cut(box(1, 1, 1).fur(0.5), box(0.3, 0.3, 2))`)).toBe(true);
+		expect(await furs(`box(1, 1, 1)`)).toBe(false);
+		expect(await furs(`box(1, 1, 1).fur([1, 0, 0])`)).toContain('fur: a length 0 to 1');
+		expect(await furs(`box(1, 1, 1).fur(() => NaN)`)).toContain('fur: a length 0 to 1');
+	});
+
 	it('says which piece touches nothing', async () => {
 		const out = await run(`add(box(1, 1, 1)); add(sphere(0.1).move(0, 2, 0).name('knob')); add(sphere(0.1).move(0, 0.55, 0));`);
 		expect(out.loose.loose).toEqual([{ name: 'knob', piece: 1, center: [0, 2, 0], size: [0.2, 0.2, 0.2] }]);
@@ -188,6 +212,13 @@ describe('validateBuild', () => {
 	});
 });
 
+it('hair from the program is checked: its size, its numbers, its length', () => {
+	const furry = (/** @type {number[]} */ ...a) => { const { meta, buffers } = oneTriangle(); meta.items[0] = /** @type {any} */ ({ ...meta.items[0], fur: 2 }); return /** @type {any} */ (validateBuild(meta, [...buffers, f32(...a)])); };
+	expect(furry(1, 0, 0, 1).error).toContain('its fur does not fit');
+	expect(furry(1, 0, 0, NaN, 0, 0, 0, 1, 0, 0, 0, 1).error).toContain('its fur is not a number');
+	expect(furry(Infinity, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1).error).toContain('its fur is not a number');
+	expect([...furry(0, 5, 0, 9, 0, 0, 0, -1, 0, 0, 0, 0.5).items[0].fur]).toEqual([0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0.5]);
+});
 it('many pieces that name one buffer are refused, not copied', () => {
 	const pos = new Uint8Array(new Float32Array(300_000 * 3).buffer), idx = new Uint8Array(new Uint32Array([0, 1, 2]).buffer);
 	const items = Array.from({ length: 2000 }, () => ({ pos: 0, idx: 1, uv: -1, col: -1, mat: 0 }));

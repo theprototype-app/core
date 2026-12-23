@@ -98,7 +98,7 @@ export async function runBuildProgram(job, opts = {}) {
 			if (text.length > BUILD_LIMITS.meta) return { error: 'the result is too large (use fewer pieces)', ...log };
 			meta = JSON.parse(text);
 			const keys = Array.isArray(meta?.keys) ? meta.keys.map((/** @type {any} */ _k, /** @type {number} */ i) => 'b' + i) : [];
-			if (keys.length > BUILD_LIMITS.items * 4 + 64) return { error: 'over ' + BUILD_LIMITS.items + ' pieces', ...log };
+			if (keys.length > BUILD_LIMITS.items * 5 + 64) return { error: 'over ' + BUILD_LIMITS.items + ' pieces', ...log };
 			try {
 				buffers = readBuffers(guest, '__buffers', keys, BUILD_LIMITS.bytes);
 			} catch (e) {
@@ -135,6 +135,7 @@ export async function runBuildProgram(job, opts = {}) {
 			textures: build.textures.map((t) => t.w + 'x' + t.h),
 			bounds: made.bounds,
 			loose: made.loose,
+			fur: made.meshes.some((/** @type {any} */ m) => m.fur),
 			runMs,
 			totalMs: Math.round(performance.now() - t0),
 			...log

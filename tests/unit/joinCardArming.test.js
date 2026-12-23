@@ -102,6 +102,23 @@ describe('join request cards wait before they approve', () => {
 		h.destroy();
 		vi.useRealTimers();
 	});
+	test('opening the text inside a card does not cost a second wait; a row pushed by something else still does', () => {
+		let top = 100;
+		const node = { disabled: false, hasAttribute: () => false, getBoundingClientRect: () => ({ left: 0, top }) };
+		const entry = { armAt: now };
+		const h = askArm.armWait(node, entry);
+		now += askArm.ASK_ARM_MS;
+		h.update(entry);
+		expect(askArm.pressAllowed(entry, { isTrusted: true, currentTarget: node })).toBe(true);
+		top = 300; // the person opened "Show the program" above the buttons
+		askArm.armSettled({ querySelectorAll: () => [node] });
+		expect(askArm.pressAllowed(entry, { isTrusted: true, currentTarget: node })).toBe(true);
+		top = 500; // another row arrived
+		expect(askArm.pressAllowed(entry, { isTrusted: true, currentTarget: node })).toBe(false);
+		h.destroy();
+		expect(read('src/components/menu/Toasts.svelte')).toMatch(/<details class="ask-program" data-tree-skip ontoggle=\{\(e\) => e\.isTrusted && armSettled\(/);
+		expect(read('src/components/menu/NotificationCenter.svelte')).toMatch(/<details class="ask-program" data-tree-skip ontoggle=\{\(e\) => e\.isTrusted && armSettled\(/);
+	});
 	test('the offer to download other people\'s files waits too, from when it first shows', () => {
 		const toast = read('src/components/menu/Toasts.svelte');
 		expect(toast).toMatch(/\{ label: 'Download theirs', armAt: libraryOfferArmAt,/);

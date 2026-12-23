@@ -129,6 +129,18 @@ export function armWait(node, entry) {
 }
 
 /**
+ * The person changed the layout inside a card themselves (opened the text a question is about): its buttons whose
+ * wait is over are where they now are, and need no second wait. @param {any} root the card
+ */
+export function armSettled(root) {
+	for (const b of root?.querySelectorAll?.('button') ?? []) {
+		const was = armedPlace.get(b);
+		const p = was ? placeOf(b) : null;
+		if (was && p) armedPlace.set(b, { ...p, restart: was.restart });
+	}
+}
+
+/**
  * May this press run the entry? An armed entry needs a real event, its wait over, and (when its button is drawn
  * through armWait) that button's own wait over with the button still where it was when the wait ended.
  * @param {any} entry @param {any} event

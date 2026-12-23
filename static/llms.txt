@@ -68,7 +68,7 @@
 Tool names as the Claude connector lists them (made from the tool catalog; a family takes an `action`):
 
 <!-- catalog:names -->
-`list_scene`, `create_objects`, `update_objects`, `delete_objects`, `group_objects`, `clear_scene`, `animate_parts`, `create_shape`, `edit_shape`, `set_look`, `inspect`, `play`, `assets`, `effects`, `hud`, `game_setup`, `timeline`, `history`, `playtest`, `probe`, `rig`, `create_flow_nodes`, `update_flow_nodes`, `describe_node_types`, `create_behaviour`, `edit_behaviour`, `set_physics`, `create_joints`, `control_simulation`, `install_modules`, `pending_offers`, `panels`, `accept_offer`, `what_can_you_do`, `files`, `show`, `scene`, `generate_mesh`, `connect`, `status`, `screenshot`, `wait_for_edit`, `join_session`
+`list_scene`, `create_objects`, `update_objects`, `delete_objects`, `group_objects`, `clear_scene`, `animate_parts`, `create_shape`, `edit_shape`, `set_look`, `inspect`, `play`, `assets`, `effects`, `hud`, `game_setup`, `timeline`, `history`, `playtest`, `probe`, `rig`, `create_flow_nodes`, `update_flow_nodes`, `describe_node_types`, `create_behaviour`, `edit_behaviour`, `set_physics`, `create_joints`, `control_simulation`, `build_with_code`, `install_modules`, `pending_offers`, `panels`, `accept_offer`, `what_can_you_do`, `files`, `show`, `scene`, `generate_mesh`, `connect`, `status`, `screenshot`, `wait_for_edit`, `join_session`
 <!-- /catalog -->
 
 ## Key concepts

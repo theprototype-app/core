@@ -507,10 +507,10 @@ function inviterChatQuestion(from, id) {
 	}, CONFIRM_TTL_MS);
 	const name = nameOf(from);
 	// a sticky ask card (one per agent, never an agent offer: only the person answers it)
-	showAskToast(cardId, 'Let ' + name + ' ' + TOGETHER3_WORDS.chat + '?' + TOGETHER3_WORDS.chatTail(name), [
+	showAskToast(cardId, 'Let ' + name + ' ' + TOGETHER3_WORDS.chat + '?' + TOGETHER3_WORDS.chatTail(name), armActions([
 		{ label: 'Allow', action: () => answer(true) },
 		{ label: 'No', action: () => answer(false) }
-	], undefined, { holds: name });
+	]), undefined, { holds: name });
 }
 
 /**

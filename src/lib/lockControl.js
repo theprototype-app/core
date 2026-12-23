@@ -12,6 +12,7 @@ import { agentRequested } from './agent/agentMode.js'; // a leaf (safeStorage on
 import { isAgentPeer } from './inviteStore';
 import { rolesInfo } from './cloudHooks';
 import { sendToPeer } from './wire/send.js';
+import { armActions } from './askArm.js';
 
 // Lock visibility + polite takeover: request control of a locked object, the
 // holder gets an Approve/Deny toast; approving releases (new `unlock` message)
@@ -72,13 +73,13 @@ export function applyLockRequest(data, from) {
 	const id = lockAskId(from, data.uuid);
 	const ask = { uuid: data.uuid, from };
 	lockAsks.set(id, ask);
-	showAskToast(id, nameOf(from) + ' asks to control "' + objectName + '"', [
+	showAskToast(id, nameOf(from) + ' asks to control "' + objectName + '"', armActions([
 		{ label: 'Approve', action: () => (lockAsks.delete(id), releaseLock(data.uuid)) },
 		{
 			label: 'Deny',
 			action: () => (lockAsks.delete(id), peer.send({ type: 'lockdenied', uuid: data.uuid, to: from }))
 		}
-	], () => lockAsks.delete(id), { play: 'hand', offer: 'take-control' }); // 1.90 mac-play-notices: a player in Play sees the ask
+	]), () => lockAsks.delete(id), { play: 'hand', offer: 'take-control' }); // 1.90 mac-play-notices: a player in Play sees the ask
 	// decision-toasts-sweep-2 (claude:9): on an agent page the agent answers for its own lock (offer kind take-control,
 	// read only by an agent page's tpAgent); a person who may edit is never stranded behind it: unanswered for
 	// AGENT_LOCK_ASK_MS, the lock is released to them (a person outranks an agent's lock)

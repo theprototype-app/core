@@ -1,5 +1,6 @@
 <script>
 	import { editorFilesNote } from '$lib/sceneRefTrust';
+	import { pressAllowed, armWait } from '$lib/askArm.js';
 	import { notOnServer } from '$lib/lazyParts'; // 2.0 EDIT-07: the server build holds no import() of a first-open part (its stylesheet would load at boot)
 	import Lazy from '../../shared/Lazy.svelte';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
@@ -326,7 +327,7 @@
 							<div class="cxd-live-actions">
 								{#if typeof t !== 'string'}
 									{#each t.actions as entry}
-										<button class={t.source ? 'cxd-cancel' : 'cxd-approve'} onclick={() => { entry.action(); dismissToast(t); }}>{entry.label}</button>
+										<button class={t.source ? 'cxd-cancel' : 'cxd-approve'} use:armWait={entry} onclick={(e) => { if (!pressAllowed(entry, e)) return; entry.action(); dismissToast(t); }}>{entry.label}</button>
 									{/each}
 								{/if}
 								{#if typeof t === 'string' || !t.noClose}

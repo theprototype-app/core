@@ -1,5 +1,6 @@
 <script>
 	import Icon from '../ui/Icon.svelte';
+	import { pressAllowed, armWait } from '$lib/askArm.js';
 	import WindowChrome from '../ui/WindowChrome.svelte';
 	import EmptyState from '../ui/EmptyState.svelte';
 	// E1 (roadmap #13): notification center. A bell with an unread badge; the panel
@@ -112,7 +113,7 @@
 									{#if liveActionsOf(g.items)}
 										<span class="notif-actions">
 											{#each liveActionsOf(g.items) ?? [] as a (a.label)}
-												<button class="notif-act" class:notif-act--plain={!!g.source} onclick={() => a.action()}>{a.label}</button>
+												<button class="notif-act" class:notif-act--plain={!!g.source} use:armWait={a} onclick={(e) => pressAllowed(a, e) && a.action()}>{a.label}</button>
 											{/each}
 										</span>
 									{/if}

@@ -31,6 +31,7 @@ import { underlays } from '../underlays';
 import { askPerson } from './personAsk.js';
 import { registerDebugHook } from '../debugHookRegistry.js';
 import { sayCall } from '../agent/toolFamilies.js'; // result-hints-profile
+import { armActions } from '../askArm.js';
 
 export const REFERENCE_GRANTS_KEY = 'reference:pictureGrants';
 /** how many apps, and how many references an app, the kept answers hold (the oldest go first) */
@@ -356,11 +357,11 @@ export function ownerPictureAsk(q, answer) {
 	showAskToast(
 		'reference-ask-' + key + '\n' + ref,
 		asker + ' wants to see your reference image ' + nameOf(u) + '. The picture goes from here to that AI app.',
-		[
+		armActions([
 			{ label: 'Yes', action: () => { mem.refs.add(ref); answer(true); } },
 			{ label: 'All my shared references (this session)', action: () => { mem.all = true; answer(true); } },
 			{ label: 'No', action: () => { mem.no.add(ref); answer(false, 'they said no'); } }
-		],
+		]),
 		undefined,
 		{ sub: q.fromCode ?? '', holds: asker }
 	);

@@ -95,7 +95,8 @@ export function paintCustom(slot, result) {
 	const css = sanitizeCss(result.style)
 		.split('; ')
 		.filter((d) => d && !/^contain\s*:/.test(d))
-		.map((d) => d.replace(/\s*!\s*important\s*$/i, ''))
+		// anywhere in the declaration (a comment may follow it); the clip itself is on the parent box and does not rest on this
+		.map((d) => d.replace(/\s*!\s*important/gi, ''))
 		.join('; ');
 	if (css) slot.setAttribute('style', css);
 	else slot.removeAttribute('style');

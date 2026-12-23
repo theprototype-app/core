@@ -15,8 +15,112 @@ export function armActions(actions) {
 	return actions.map((a) => ({ ...a, armAt }));
 }
 
-/** may this press run the entry? An armed entry needs its wait over and a real event. @param {any} entry @param {any} event */
+/** each armed button on screen: the time from which a press counts (never earlier than its entry's armAt) @type {WeakMap<object, number>} */
+const armedNodes = new WeakMap();
+/** where each armed button was when its wait ended, and how to start the wait again @type {WeakMap<object, {x: number, y: number, restart: () => void}>} */
+const armedPlace = new WeakMap();
+/** a button that moved further than this since its wait ended is a new target: it waits again */
+const MOVED_PX = 6;
+const placeOf = (/** @type {any} */ node) => {
+	try {
+		const r = node?.getBoundingClientRect?.();
+		return r && Number.isFinite(r.left) && Number.isFinite(r.top) ? { x: r.left, y: r.top } : null;
+	} catch {
+		return null;
+	}
+};
+
+/**
+ * Svelte action for a button that draws an ask's entry, wherever it is drawn (toast row, history bell, drawer).
+ * An armed entry's button is disabled until the entry's wait is over AND the button itself has been in view for
+ * ASK_ARM_MS: the wait starts again when the button comes into view (a hidden stack, a hidden tab). An entry
+ * without armAt is left alone.
+ * @param {any} node @param {any} entry
+ */
+export function armWait(node, entry) {
+	/** @type {any} */
+	let t = 0;
+	let e = entry;
+	let inView = true;
+	const isArmed = () => typeof e?.armAt === 'number';
+	const apply = () => {
+		clearTimeout(t);
+		if (!isArmed()) {
+			armedNodes.delete(node);
+			armedPlace.delete(node);
+			return;
+		}
+		const at = armedNodes.get(node) ?? Infinity;
+		const left = at - performance.now();
+		node.disabled = left > 0;
+		const p = left > 0 ? null : placeOf(node);
+		if (p) armedPlace.set(node, { ...p, restart });
+		else armedPlace.delete(node);
+		if (left > 0 && left !== Infinity) t = setTimeout(apply, left + 20);
+	};
+	/** the wait starts now (first draw, back in view) */
+	const restart = () => {
+		if (isArmed()) armedNodes.set(node, inView ? Math.max(e.armAt, performance.now() + ASK_ARM_MS) : Infinity);
+		apply();
+	};
+	restart();
+	/** @type {any} */
+	let io = null;
+	if (typeof IntersectionObserver === 'function') {
+		io = new IntersectionObserver((rows) => {
+			const now = rows[rows.length - 1]?.isIntersecting !== false;
+			if (now === inView) return;
+			inView = now;
+			restart();
+		});
+		io.observe(node);
+	}
+	const onVisible = () => {
+		if (typeof document !== 'undefined' && document.visibilityState === 'visible') restart();
+	};
+	if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible);
+	return {
+		/** @param {any} next */
+		update(next) {
+			const was = e;
+			e = next;
+			if (!isArmed()) {
+				if (typeof was?.armAt === 'number') node.disabled = false;
+				return apply();
+			}
+			// the same question redrawn keeps its wait; a new one (later armAt) waits again
+			if (typeof was?.armAt !== 'number' || e.armAt > was.armAt) restart();
+			else apply();
+		},
+		destroy() {
+			clearTimeout(t);
+			io?.disconnect();
+			if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible);
+			armedNodes.delete(node);
+			armedPlace.delete(node);
+		}
+	};
+}
+
+/**
+ * May this press run the entry? An armed entry needs a real event, its wait over, and (when its button is drawn
+ * through armWait) that button's own wait over with the button still where it was when the wait ended.
+ * @param {any} entry @param {any} event
+ */
 export function pressAllowed(entry, event) {
 	if (!entry || typeof entry.armAt !== 'number') return true;
-	return !!event && event.isTrusted === true && performance.now() >= entry.armAt;
+	if (!event || event.isTrusted !== true) return false;
+	const now = performance.now();
+	const node = event.currentTarget;
+	const own = node && typeof node === 'object' ? armedNodes.get(node) : undefined;
+	if (now < entry.armAt || (own !== undefined && now < own)) return false;
+	// the button slid to another place after its wait (a row above it came or went): this press was aimed at
+	// whatever was there before, so it does not count and the wait runs again where the button is now
+	const was = node && typeof node === 'object' ? armedPlace.get(node) : undefined;
+	const is = was ? placeOf(node) : null;
+	if (was && is && (Math.abs(is.x - was.x) > MOVED_PX || Math.abs(is.y - was.y) > MOVED_PX)) {
+		was.restart();
+		return false;
+	}
+	return true;
 }

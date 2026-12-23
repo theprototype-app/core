@@ -14,7 +14,7 @@
 //
 // The kit's code stays foreign on every device: nothing here marks it as made here.
 
-import { noteKitCode, codeTextsIn, KIT_TEXTS } from '../sandbox/madeHere.js';
+import { noteKitCode, codeTextsOf, KIT_TEXTS } from '../sandbox/madeHere.js';
 import { forgetScriptCompiles } from '../scriptRuntime.js';
 import { get, writable } from 'svelte/store';
 import * as THREE from 'three';
@@ -137,7 +137,11 @@ async function prepare(ask) {
 		const b = read.files.get(f);
 		if (!b) continue;
 		try {
-			const inner = I.innerCode(f, JSON.parse(dec.decode(b)), listed);
+			/** @type {{capped?: boolean}} */
+			const flag = {};
+			const inner = I.innerCode(f, JSON.parse(dec.decode(b)), listed, flag);
+			// more code than the card can list in full: not added (the card must show all of it)
+			if (flag.capped) return { ok: false, out: refused('mismatch', 'code count') };
 			scripts += inner.length;
 			code.push(...inner);
 		} catch {
@@ -191,13 +195,17 @@ function noteKit(kit) {
 	for (const f of ['part.json', 'session.json']) {
 		if (!kit.files?.has?.(f)) continue;
 		try {
-			texts.push(...codeTextsIn(JSON.parse(dec.decode(kit.files.get(f)))));
+			const inner = codeTextsOf(JSON.parse(dec.decode(kit.files.get(f))));
+			if (inner.capped) return false;
+			texts.push(...inner.texts);
 		} catch {
 			// validated before the card; a text that does not parse has no code to record
 		}
 	}
-	if (texts.filter(Boolean).length > KIT_TEXTS) return false;
-	noteKitCode(texts, String(kit.listing?.id ?? ''), String(kit.from?.name || kit.manifest?.name || ''));
+	// each text once (the card's rows and the data walk name the same scripts), empty ones never
+	const own = [...new Set(texts.filter((t) => t.trim()))];
+	if (own.length > KIT_TEXTS) return false;
+	noteKitCode(own, String(kit.listing?.id ?? ''), String(kit.from?.name || kit.manifest?.name || ''));
 	// a text this page already compiled in the shared slot (a peer's copy) compiles again in the kit's own
 	forgetScriptCompiles();
 	return true;

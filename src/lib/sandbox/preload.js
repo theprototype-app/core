@@ -9,7 +9,7 @@ import { sandboxNow, sandboxReady, holdForeign } from './engine.js';
 import { libraryProvider } from '../cloudHooks.js';
 import { builtinCodeActive } from '../builtinCode.js';
 import { CODE_NODE_TYPES } from '../graphContract.js';
-import { codeTextsIn, noteArrivedCode } from './madeHere.js';
+import { codeTextsOf, noteArrivedCode, ARRIVED_TEXTS } from './madeHere.js';
 
 /** the nodes that run in the guest: the ones holding their own code, and an older file's custom node (upgrade step U09 makes it a code node on load) */
 const CODE_NODES = new Set([...CODE_NODE_TYPES, 'customnode']);
@@ -49,9 +49,23 @@ function noteArrived(payload) {
 	try {
 		if (!payload || typeof payload !== 'object') return;
 		/** @type {unknown[]} */
-		const parts = [payload.nodes, payload.hud, payload.huds];
+		const parts = [payload.nodes, payload.hud, payload.huds, payload.nodeLibrary];
 		if (payload.graphs && typeof payload.graphs === 'object') for (const g of Object.values(payload.graphs)) parts.push(/** @type {any} */ (g)?.nodes);
-		const texts = codeTextsIn(parts);
+		const texts = codeTextsOf(parts, ARRIVED_TEXTS).texts;
+		if (texts.length) noteArrivedCode(texts);
+	} catch {
+		// nothing noted: the texts are still met when they compile
+	}
+}
+
+/**
+ * One wire message that can carry code (a node made or changed, one HUD document, one object, a behaviour):
+ * every code text in it is remembered as arrived before it is applied, whether or not it ever compiles here.
+ * Never throws. @param {any} data
+ */
+export function noteArrivedMessage(data) {
+	try {
+		const texts = codeTextsOf(data, ARRIVED_TEXTS).texts;
 		if (texts.length) noteArrivedCode(texts);
 	} catch {
 		// nothing noted: the texts are still met when they compile

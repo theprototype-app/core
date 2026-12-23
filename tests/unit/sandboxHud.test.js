@@ -58,11 +58,14 @@ describe('the container style cannot outrank the host clip (audit follow-up)', (
 		const { paintCustom } = await import('../../src/lib/sandbox/hud.js');
 		/** @type {Record<string, string>} */
 		const attrs = {};
-		const slot = { ownerDocument: globalThis.document, replaceChildren() {}, setAttribute: (k, v) => (attrs[k] = v), removeAttribute: (k) => delete attrs[k] };
+		const slot = { ownerDocument: globalThis.document, replaceChildren() {}, setAttribute: (/** @type {string} */ k, /** @type {string} */ v) => (attrs[k] = v), removeAttribute: (/** @type {string} */ k) => delete attrs[k] };
 		paintCustom(/** @type {any} */ (slot), { nodes: [], style: 'contain: none; overflow: visible !important; position: fixed; inset: -4000px; z-index: 2147483647 ! IMPORTANT; background: #123' });
 		expect(attrs.style).toBe('overflow: visible; position: absolute; inset: -4000px; z-index: 2147483647; background: #123');
 		paintCustom(/** @type {any} */ (slot), { nodes: [], style: 'contain: none !important' });
 		expect('style' in attrs).toBe(false);
+		// with something after it (a comment), it is still taken out
+		paintCustom(/** @type {any} */ (slot), { nodes: [], style: 'overflow: visible !important/**/; color: red' });
+		expect(attrs.style).not.toMatch(/important/i);
 	});
 	it('the element box clips with rules the slot style cannot reach', async () => {
 		const { readFileSync } = await import('node:fs');

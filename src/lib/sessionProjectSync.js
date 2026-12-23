@@ -32,6 +32,7 @@ import {
 	syncQuestionText, syncDoneText, syncWaitingText, syncOtherHostText, syncNotPrivateText, syncHostLine, backupName, folderInSubtree, privateCopyRoot, syncPullMs, syncFileName, neverShared,
 	SYNC_BACKUP_FOLDER, SYNC_TAKE_LABEL, SYNC_KEEP_LABEL, SYNC_DOWNLOAD_LABEL, SYNC_DAY_BYTES, SYNC_DAY_FILES, SYNC_UNKNOWN_BYTES
 } from './sessionProjectCore.js';
+import { armActions } from './askArm.js';
 
 const KEY = 'session:sync:';
 /** the host side: this device's key pairs, one per project it worked in (the newest few) */
@@ -603,7 +604,7 @@ function offerWaiting(vol, rec, list, bytes) {
 		quiet(fetchWaiting(vol.id, offered));
 	};
 	Object.assign(mine, { press });
-	showToast(syncWaitingText(list.length, bytes, rec.name), [{ label: SYNC_DOWNLOAD_LABEL, action: press }], { keep: true, sub: syncHostLine(vol.host) });
+	showToast(syncWaitingText(list.length, bytes, rec.name), armActions([{ label: SYNC_DOWNLOAD_LABEL, action: press }]), { keep: true, sub: syncHostLine(vol.host) });
 }
 
 /** The person pressed Download: exactly the files that were offered (same id, same signed hash), if they are

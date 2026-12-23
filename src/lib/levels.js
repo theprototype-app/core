@@ -114,6 +114,7 @@ import { ensureGameId } from './gameIdentity.js';
 import { beginPrivateOpen, privateOpenInFlight, privateLeft } from './privateHold.js'; // a leaf
 import { withoutLocalObjects, noteLocalObjectsExcluded } from './objectPermissions';
 import { liveSceneRoot, rebindSceneRoot, sceneCounts, saveMismatch } from './transientObjects';
+import { armActions } from './askArm.js';
 
 /** 21-G1: the name of the conventional scenes folder. It is freely renamable and
  * deletable, because it is NOT how a scene is found: `levelItems()` discovers by KIND
@@ -1155,7 +1156,7 @@ export async function travelFromNode(to) {
 	// another id under the same name), and Stay is not asked away
 	if (get(toastStore).some((t) => t && typeof t === 'object' && String(t.id ?? '').startsWith('node-travel:') && (t.id === id || t.text === 'The game wants to go to "' + label + '".'))) return false;
 	if (!nodeTravelAsk(label)) return false;
-	showToastById(id, 'The game wants to go to "' + label + '".', [
+	showToastById(id, 'The game wants to go to "' + label + '".', armActions([
 		{
 			label: 'Go',
 			action: () => {
@@ -1166,7 +1167,7 @@ export async function travelFromNode(to) {
 			}
 		},
 		{ label: 'Stay', action: () => {} }
-	]);
+	]));
 	return false;
 }
 /** a Go outside Play waits this long for a scene's bytes from a peer */

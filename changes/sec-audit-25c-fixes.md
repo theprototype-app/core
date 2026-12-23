@@ -1,6 +1,9 @@
-- **Community library, the Add card shows all of a kit's code.** Scripts that sit inside a kit's objects (Script nodes, behaviours, HUD code) are now listed under View code and counted in the "Inside:" line, for example "Inside: 3 scripts, 12 objects."
+- **Community library, the Add card shows all of a kit's code.** Scripts that sit inside a kit's objects (Script nodes, behaviours, HUD code) are now listed under View code and counted in the "Inside:" line, for example "Inside: 3 scripts, 12 objects." A kit with more code than the card can list in full is not added.
 - **A kit's code stays the kit's.** Code that belongs to a kit you added always runs in that kit's own sandbox, also when the same text was saved on this device before you added the kit.
 - **Code your AI app writes** counts as made on this device only in a scene that holds no code by other people and when the AI has not read the community library in this tab. Otherwise it runs like code from someone else until you edit and save it yourself.
 - **Shared code editor:** when someone else typed into a code tab you both have open, your Save keeps the text but does not count it as made on this device. Your next own edit and Save does.
 - **Custom HUD elements** are clipped to their own box in every case.
-- **Questions from an AI app** (Allow, Always, This time, Allow everything) take a press 0.7 seconds after they appear, so a click already on its way cannot answer one.
+- **Questions from an AI app** (Allow, Always, This time, Allow everything) take a press 0.7 seconds after they are in view, so a click already on its way cannot answer one. The same holds for their copies in the notification list and the Connect drawer, and for a few questions other people or a game can raise (control of an object, travel to another scene, a project download).
+- **Scene panels, a script your AI app writes** in a scene that holds panels or code by other people stays off until you press Allow in the panel.
+- **Scene panels, Allow** counts for the panel as it has been on your screen for a moment. A change that arrives just before your press is not allowed by it. The Allow button is off for that moment.
+- **AI assistant threads:** messages relayed to a late joiner are taken from the host; other people's copies count only for what they wrote themselves. A viewer's Stop is not shown as a stop.

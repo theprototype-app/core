@@ -1,5 +1,6 @@
 // @ts-nocheck: plain fixtures
 // What long hair may cost: a record over a whole building, a slider being dragged, a mesh that breaks, a head far away.
+import { REDUCED_LAYER } from '../../src/lib/overloadGuard.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as THREE from 'three';
 vi.mock('$lib/geometries.svelte', () => ({}));
@@ -212,6 +213,20 @@ describe('one head, drawn', () => {
 		expect(draw(h, camera(0))).toBe(0);
 		h.mesh.onAfterRender();
 		expect(h.mesh.geometry.instanceCount).toBe(0); // no shadow of it either
+		m.layers.mask = 1;
+		expect(draw(h, camera(0))).toBeGreaterThan(0);
+		h.dispose();
+	});
+	it('a head that a too full scene leaves out takes its hair along', () => {
+		const m = ball();
+		const h = growHair(m, m, hairOf({ length: 1, density: 0 }), 'quest', 1);
+		expect(draw(h, camera(0))).toBeGreaterThan(0);
+		m.layers.set(REDUCED_LAYER);
+		expect(draw(h, camera(0))).toBe(0);
+		h.mesh.onAfterRender();
+		expect(h.mesh.geometry.instanceCount).toBe(0);
+		m.layers.set(5); // any other layer is still a picture somewhere
+		expect(draw(h, camera(0))).toBeGreaterThan(0);
 		m.layers.mask = 1;
 		expect(draw(h, camera(0))).toBeGreaterThan(0);
 		h.dispose();

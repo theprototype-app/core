@@ -11,7 +11,18 @@ h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A');
 	const errors = [];
-	A.page.on('console', (m) => /WebGLProgram|shader error|\[cloth\]|tear cloth failed/i.test(m.text()) && errors.push(m.text().slice(0, 300)));
+	// Direct3D's compiler puts WARNINGS in the log of a program that linked (X4000 in photo mode's path tracer, PC GPU
+	// slots): let through only when every line is one, as in water.test.cjs. Any error line still counts
+	const warningsOnly = (/** @type {string} */ t) => {
+		const log = t.split('WebGLProgram: Program Info Log:')[1];
+		if (!log || /Shader Error|VALIDATE_STATUS/.test(t)) return false;
+		const lines = log.split('\n').map((l) => l.trim()).filter(Boolean);
+		return lines.length > 0 && lines.every((l) => /^(\(\d+,\d+(-\d+)?\):\s*)?warning X\d+:/.test(l));
+	};
+	A.page.on('console', (m) => {
+		const t = m.text();
+		if (/WebGLProgram|shader error|\[cloth\]|tear cloth failed/i.test(t) && !warningsOnly(t)) errors.push(t.slice(0, 300));
+	});
 	const tp = (fn, arg) => A.page.evaluate(fn, arg);
 	await tp(() => {
 		const S = window.__tp.test.v1;
@@ -90,12 +101,13 @@ h.run(async () => {
 			const low = rows.slice(Math.round(rows.length * 0.65), Math.round(rows.length * 0.92));
 			return { rows: rows.length, gaps: Math.round((low.reduce((a, b) => a + b, 0) / (low.length || 1)) * 100) / 100 };
 		}, png);
+	// the seconds include compiling the path tracer: over 60 on Direct3D. It stops at 4 samples, so a fast start costs nothing
 	const photo = async () => {
 		const out = await tp(async () => {
 			const { S } = window.__te;
 			const own = window.__te.named('Banner').geometry;
 			try {
-				const { blob } = await (await S.photo.render()).renderPhoto({ samples: 4, seconds: 60, width: 1280, height: 720, denoise: false });
+				const { blob } = await (await S.photo.render()).renderPhoto({ samples: 4, seconds: 240, width: 1280, height: 720, denoise: false });
 				const b = new Uint8Array(await blob.arrayBuffer());
 				let t = '';
 				for (let i = 0; i < b.length; i += 8192) t += String.fromCharCode(...b.subarray(i, i + 8192));

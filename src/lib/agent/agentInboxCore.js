@@ -1091,7 +1091,8 @@ export function createInbox(deps) {
 		}
 		// team-demo-fixes: another agent (or an AI app) asked for something destructive — the agent's owner answers first.
 		// Allow once is THIS call (tool + arguments), never the rest of the request
-		if (what && !current.allowed?.has(callKey(name, args))) return { relayConfirm: true, requestId: current.id, summary: what, asker: askerLabel(current), call: callKey(name, args) };
+		// ...and never a repeat of it: the answer is used up by the call it lets through
+		if (what && !current.allowed?.delete(callKey(name, args))) return { relayConfirm: true, requestId: current.id, summary: what, asker: askerLabel(current), call: callKey(name, args) };
 		return null;
 	}
 

@@ -45,7 +45,7 @@ const namedApp = (who) => !/^(an )?ai app$/i.test(String(who).trim());
 /**
  * @typedef {{id: string, tool: string, summary: string, status: 'pending'|'allowed'|'denied'|'busy'|'expired'|'dismissed'|'applied', entry?: string,
  *   reason?: string, targets: Set<string>, apply: (call?: any) => Promise<any> | any, result?: any, at: number, waiters: (() => void)[],
- *   app?: string, key?: string, grant?: string, remote?: boolean, owner: string, about?: string, note?: string}} Ask `about` (110): the one
+ *   app?: string, key?: string, grant?: string, remote?: boolean, owner: string, about?: string, note?: string, spent?: boolean}} Ask `about` (110): the one
  *   thing an owner question is about (peer + reference), so its confirmId answers nothing else; `note`: its own pending words. `owner`: the identity of the call that asked (a
  *   connector call's own connection, else this tab's assistant / agent page): only a call of the same owner reads it
  */
@@ -579,6 +579,13 @@ export async function askRelayOwner(r) {
 		ask = fresh;
 	}
 	await waitFor(ask, Math.min(CONFIRM_MAX_WAIT_S, r.waitS ?? CONFIRM_MAX_WAIT_S));
+	// an allowed question is over: the same call made again is asked again, and one Allow once is one call (a
+	// second waiter on the same question asks anew)
+	if (statusOf(ask) === 'allowed') {
+		asks.delete(ask.id);
+		if (ask.spent) return askRelayOwner(r);
+		ask.spent = true;
+	}
 	// #870 x #866: who answered (only a target answers: the host asked), so the press it stands for can be checked
 	return { status: statusOf(ask), ownerName, confirmId: ask.id, by: [...ask.targets][0] };
 }

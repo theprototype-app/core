@@ -224,6 +224,18 @@ describe('a question the host could not show, because earlier ones are open, is 
 		expect((await askRelayOwner(r)).status).toBe('busy');
 		expect(sent).toHaveLength(1);
 	});
+	it('Allow once on a relayed call is used up: the same call again is a new question, also for a second waiter', async () => {
+		const r = { tool: 'clear_scene', summary: 'clear the whole scene', asker: 'Builder', requestId: 'q7', call: 'clear_scene\n{}', waitS: 0 };
+		const first = await askRelayOwner(r);
+		expect(first.status).toBe('pending');
+		handleConfirmRelay(HOST, { type: 'agentconfirmans', id: first.confirmId, allow: true });
+		const [a, b] = await Promise.all([askRelayOwner(r), askRelayOwner(r)]);
+		expect(a).toMatchObject({ status: 'allowed', confirmId: first.confirmId });
+		expect(b.status).toBe('pending'); // the second waiter got a question of its own
+		expect(b.confirmId).not.toBe(first.confirmId);
+		expect(sent).toHaveLength(2);
+		handleConfirmRelay(HOST, { type: 'agentconfirmans', id: b.confirmId, allow: false });
+	});
 	it('host and admin asked: a full tab leaves the answer to the other one', async () => {
 		/** @type {any} */ (rolesInfo).set({ roleOf: (/** @type {string} */ id) => (id === 'adm' ? 'admin' : 'editor') });
 		link(HOST, 'adm');

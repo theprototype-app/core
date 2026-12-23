@@ -91,6 +91,59 @@ function decodeBlobs(v, seen = new Set()) {
 	return v;
 }
 
+// One value may hold only so much (Chrome: about 127 MB once cloned), and a scene is one value. A file (Blob) is kept
+// beside the value and has no such limit. So a value the browser calls too large is written again with its heavy
+// top-level fields as JSON files, and `idbGet` puts them back. Only plain JSON data is packed; the rest stays as it is.
+const PACK_TAG = '__idbJson';
+/** a field shorter than this stays in the value */
+const PACK_MIN_CHARS = 1024 * 1024;
+/** how many op timeouts reading the files of one value may take: they are hundreds of MB, not one record */
+const UNPACK_TIMEOUTS = 6;
+
+/** the browser's own words for "this value is too large" (not a full disk) @param {any} error */
+export const isValueTooLarge = (error) =>
+	error?.name !== 'QuotaExceededError' && /too (large|big)|exceeds the maximum/i.test(String(error?.message ?? ''));
+
+/** true when JSON keeps `v` whole: no file, typed array, Map, NaN, -0 or class instance in it @param {any} v @returns {boolean} */
+function isJson(v) {
+	if (v === null || typeof v === 'string' || typeof v === 'boolean') return true;
+	if (typeof v === 'number') return Number.isFinite(v) && !Object.is(v, -0);
+	if (Array.isArray(v)) {
+		for (let i = 0; i < v.length; i++) if (!isJson(v[i])) return false;
+		return true;
+	}
+	if (typeof v !== 'object') return false;
+	const proto = Object.getPrototypeOf(v);
+	if (proto !== Object.prototype && proto !== null) return false;
+	for (const k of Object.keys(v)) if (v[k] !== undefined && !isJson(v[k])) return false;
+	return true;
+}
+
+/** `value` with its heavy fields as files, or null when there is nothing to pack. `value` is not written. @param {any} value */
+function packLarge(value) {
+	if (!value || typeof value !== 'object' || Array.isArray(value) || typeof Blob === 'undefined') return null;
+	/** @type {any} */
+	let out = null;
+	for (const k of Object.keys(value)) {
+		const v = value[k];
+		if (!v || (typeof v !== 'object' && typeof v !== 'string') || isBlob(v) || !isJson(v)) continue;
+		const text = JSON.stringify(v);
+		if (text.length < PACK_MIN_CHARS) continue;
+		out ??= { ...value };
+		out[k] = { [PACK_TAG]: 1, json: new Blob([text], { type: 'application/json' }) };
+	}
+	return out;
+}
+
+/** the other way, on a value just read (in place: it is this call's own copy) @param {any} value @returns {any} */
+function unpackLarge(value) {
+	if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+	const packed = Object.keys(value).filter((k) => value[k]?.[PACK_TAG] === 1 && isBlob(value[k].json));
+	if (!packed.length) return value;
+	const read = Promise.all(packed.map(async (k) => (value[k] = JSON.parse(await value[k].json.text())))).then(() => value);
+	return withTimeout(read, limit() * UNPACK_TIMEOUTS, 'unpack');
+}
+
 const DB_NAME = 'theprototype';
 const STORE = 'snapshots';
 
@@ -304,17 +357,27 @@ export function idbGet(key) {
 		const promise = settle(tx, () => decodeBlobs(request.result));
 		applyForcedFailure(tx, request);
 		return promise;
-	});
+	}).then(unpackLarge);
 }
 
 /** @param {string} key @param {any} value */
 export function idbPut(key, value) {
 	if (memoryStore) return Promise.resolve(void memoryStore.set(String(key), value));
+	return putBlobs(key, value).catch(async (error) => {
+		const packed = isValueTooLarge(error) ? packLarge(value) : null;
+		if (!packed) throw error;
+		await putBlobs(key, packed);
+		log('info', 'idb', 'a large value was stored in parts', { key });
+	});
+}
+
+/** @param {string} key @param {any} value @returns {Promise<void>} */
+function putBlobs(key, value) {
 	if (blobsAsBuffers && hasBlob(value))
 		return encodeBlobs(value).then((encoded) => putRaw(key, encoded));
 	return putRaw(key, value).catch(async (error) => {
 		// only a Blob can be what the browser refused; anything else (quota, timeout) is real
-		if (!hasBlob(value) || /** @type {any} */ (error)?.name === 'QuotaExceededError') throw error;
+		if (!hasBlob(value) || /** @type {any} */ (error)?.name === 'QuotaExceededError' || isValueTooLarge(error)) throw error;
 		const encoded = await encodeBlobs(value);
 		await putRaw(key, encoded).catch(() => {
 			throw error;
@@ -347,7 +410,7 @@ function putRaw(key, value) {
  * (`undefined` when the key is absent); it returns the value to store, or `undefined`
  * to leave the key as it is. Resolves to what the key holds afterwards. A throw from
  * `fn` aborts the transaction and rejects with that error. For values with no Blob in
- * them: the buffer fallback above is not applied here.
+ * them and far below the size limit: neither fallback above is applied here.
  * @param {string} key @param {(current: any) => any} fn @returns {Promise<any>}
  */
 export function idbUpdate(key, fn) {

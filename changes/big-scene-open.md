@@ -1,0 +1,1 @@
+- **Very large scenes open again**: a scene past about 127 MB in memory could end as an empty scene with no message, because the browser refused to store it as one piece. It is now stored in parts and opens. If opening still fails, a message says so. One saved session that cannot be read no longer hides the others.

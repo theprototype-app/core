@@ -183,8 +183,13 @@ export async function loadSessions() {
 		const list = [];
 		for (const key of keys.filter((/** @type {any} */ k) => String(k).startsWith(KEY))) {
 			// the list reads a row's name, date and stored size only: the record as stored, not opened
-			const payload = await readStored(String(key));
-			if (payload) list.push(metaOf(payload));
+			// one record that cannot be read costs its own row, never the list: an empty list calls every save unreadable
+			try {
+				const payload = await readStored(String(key));
+				if (payload) list.push(metaOf(payload));
+			} catch (error) {
+				console.warn('A saved session could not be read:', key, error);
+			}
 		}
 		list.sort((a, b) => b.createdAt - a.createdAt);
 		sessions.set(list);

@@ -26,12 +26,7 @@ const ask = (p, host, hash) =>
 const lines = async (p, start) => (await debug(p)).log.filter((l) => l.startsWith(start)).length;
 const refusals = (p, hash) => lines(p, 'refused getasset ' + hash.slice(0, 12));
 const questions = async (p, hash) => (await debug(p)).log.filter((l) => l.startsWith('scene ref question') && l.includes(hash.slice(0, 12))).length;
-const press = (p, label) =>
-	p.page.evaluate((text) => {
-		const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === text);
-		b?.click();
-		return !!b;
-	}, label);
+const press = (p, label) => h.pressArmedLabel(p.page, label, { timeout: 10000 }); // the question's buttons wait, then take a real press
 const sees = (p, text) => p.page.evaluate((t) => document.body.innerText.includes(t), text);
 /** G renames the scene's box so the scene names `hash`; resolves when H's copy carries the name */
 async function nameIt(G, H, hash) {

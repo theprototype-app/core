@@ -108,7 +108,7 @@ h.run(async () => {
 	const freshMinute = () => A.page.evaluate(() => window.__tp.test.v1.shaderCodeGuard.shaderSandboxForTest.resetPacing());
 	const press = async (label, re, page = A.page) => {
 		const exact = new RegExp('^\\s*' + label + '\\s*$');
-		await page.locator('.tp-toast', { hasText: re }).filter({ has: page.locator('button', { hasText: exact }) }).last().locator('button', { hasText: exact }).dispatchEvent('click'); // the card's own button (it never settles for a pointer click here)
+		await h.pressArmedLabel(page, exact, { toast: re }); // the card's own button, once it is ready (a question's buttons wait and take a real press)
 	};
 
 	const made = await call('create_objects', {

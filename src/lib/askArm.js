@@ -73,12 +73,14 @@ export function armWait(node, entry) {
 		if (!isArmed()) {
 			armedNodes.delete(node);
 			armedPlace.delete(node);
+			if (node.dataset) delete node.dataset.armed;
 			return;
 		}
 		const at = armedNodes.get(node) ?? Infinity;
 		const left = at - performance.now();
 		// data-arm-hold: the button is off for a reason of its own (a full session), the end of the wait must not turn it on
 		node.disabled = left > 0 || node.hasAttribute?.('data-arm-hold') === true;
+		if (node.dataset) node.dataset.armed = left > 0 ? 'wait' : 'ready'; // for tests: which buttons wait, and when one is ready
 		const p = left > 0 ? null : placeOf(node);
 		if (p) armedPlace.set(node, { ...p, restart });
 		else armedPlace.delete(node);

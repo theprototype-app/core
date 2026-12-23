@@ -40,9 +40,11 @@ const clickToast = async (peer, name) => {
 		const button = all.find((b) => b.textContent.trim() === name);
 		if (!button) return { found: false, buttons: all.map((b) => b.textContent.trim()) };
 		const laidOut = button.offsetParent !== null && button.getBoundingClientRect().width > 0;
-		if (laidOut) button.click();
 		return { found: true, laidOut };
 	}, name);
+	// a real press (h.pressArmed takes the card without Playwright's probe when it never settles): a question's
+	// buttons answer nothing else
+	if (found.found && found.laidOut) await h.pressArmed(h.armedButton(peer.page, name, { within: '.tp-toast-action, dialog[open] button' }), { timeout: 10000 });
 	h.check(found.found && found.laidOut, `the "${name}" toast button is rendered (${JSON.stringify(found)})`);
 	await peer.page.waitForTimeout(300);
 };

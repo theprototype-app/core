@@ -85,20 +85,23 @@ describe('join request cards wait before they approve', () => {
 			expect(b).toMatch(/onclick=\{\(e\) => pressAllowed\(a, e\) && approveRequest\(a, (null|'editor')\)\}/);
 		}
 		const list = read('src/components/hud/JoinRequestsList.svelte');
-		expect(list).toMatch(/use:armWait=\{card\}/);
+		// the Play menu page is opened on purpose and driven by keys and the pad: the card's own time gates it, the button is never disabled
+		expect(list).not.toMatch(/use:armWait/);
 		expect(list).toMatch(/onclick=\{\(e\) => pressAllowed\(card, e\) && admitFromPlay\(card\.peerId\)\}/);
 	});
 	test('a button held off for another reason stays off when its wait ends', () => {
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-		const node = { disabled: false, attrs: new Set(['data-arm-hold']), hasAttribute(n) { return this.attrs.has(n); }, getBoundingClientRect: () => ({ left: 0, top: 0 }) };
+		const node = { disabled: false, dataset: {}, attrs: new Set(['data-arm-hold']), hasAttribute(n) { return this.attrs.has(n); }, getBoundingClientRect: () => ({ left: 0, top: 0 }) };
 		const h = askArm.armWait(node, { armAt: now + askArm.ASK_ARM_MS });
 		expect(node.disabled).toBe(true);
+		expect(node.dataset.armed).toBe('wait');
 		now += askArm.ASK_ARM_MS + 50;
 		vi.advanceTimersByTime(askArm.ASK_ARM_MS + 50);
 		expect(node.disabled).toBe(true);
 		node.attrs.clear();
 		h.update({ armAt: 5000 + askArm.ASK_ARM_MS });
 		expect(node.disabled).toBe(false);
+		expect(node.dataset.armed).toBe('ready');
 		h.destroy();
 		vi.useRealTimers();
 	});

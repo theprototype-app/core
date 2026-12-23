@@ -264,6 +264,72 @@ function approveButton(scope) {
 	return scope.getByRole('button', { name: APPROVE_LABEL }).first();
 }
 
+// ARMED BUTTONS (src/lib/askArm.js): the buttons of a question another party can time (an AI app's question, a join
+// request, a peer's offer) answer only after they have been in view for a moment, and only to a REAL press. The app
+// marks them: data-armed="wait", then "ready". A page-script `el.click()`, a dispatched click and a forced click on
+// such a button do nothing in the app, and setupPage turns one into a page error that finish() prints as a FAIL row
+// naming the button. Press them with these.
+/** Press an armed button for real once it is ready. Also fine for a plain button. @param {any} locator the button
+ * @param {{timeout?: number}} [opts] @returns {Promise<boolean>} false when it was not there or never became ready */
+async function pressArmed(locator, { timeout = 15000 } = {}) {
+	const b = locator.first();
+	const end = Date.now() + timeout;
+	// a toast card that never "settles" for Playwright's probe (it re-lays itself out as rows come and go) is pressed
+	// without the probe on the second try: still a real pointer press at the button, and only once it is ready
+	let force = false;
+	for (;;) {
+		const left = end - Date.now();
+		if (left <= 0) return false;
+		try {
+			await b.waitFor({ state: 'visible', timeout: left });
+			if ((await b.getAttribute('data-armed', { timeout: 1000 })) === 'wait' || (await b.isDisabled({ timeout: 1000 }))) {
+				await sleep(100);
+				continue;
+			}
+			try {
+				await b.click({ timeout: Math.min(force ? 2000 : 3000, Math.max(500, end - Date.now())), force });
+				return true;
+			} catch {
+				force = true;
+			}
+		} catch {
+			await sleep(100);
+		}
+	}
+}
+/** The button with exactly this label (string) or matching it (RegExp), in the newest toast carrying `toast` when given,
+ * else the last such button on the page (toast, bell list, drawer, dialog). @param {any} page @param {string|RegExp} label
+ * @param {{toast?: string|RegExp, within?: string}} [opts] `within`: a selector the button must match */
+function armedButton(page, label, { toast: text, within = 'button' } = {}) {
+	const name = label instanceof RegExp ? label : new RegExp('^\\s*' + String(label).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$');
+	const scope = text === undefined ? page : page.locator('.tp-toast', { hasText: text }).filter({ has: page.locator(within, { hasText: name }) }).last();
+	return scope.locator(within, { hasText: name }).last();
+}
+/** pressArmed(armedButton(...)) @param {any} page @param {string|RegExp} label @param {{toast?: string|RegExp, within?: string, timeout?: number}} [opts] */
+const pressArmedLabel = (page, label, opts = {}) => pressArmed(armedButton(page, label, opts), opts);
+/** setupPage's tripwire: a press an armed button cannot take is a page error (see ARMED BUTTONS) */
+const ARMED_TRIPWIRE = () => {
+	const say = (/** @type {any} */ b, /** @type {string} */ how) =>
+		setTimeout(() => {
+			throw new Error('E2E armed button "' + String(b.textContent ?? '').trim().slice(0, 40) + '" got a ' + how + ': it answers only a real press, use h.pressArmed');
+		});
+	const click = HTMLElement.prototype.click;
+	HTMLElement.prototype.click = function () {
+		// an enabled one is reported by the listener below; a waiting one is disabled and would fire nothing
+		if (this.dataset?.armed && /** @type {any} */ (this).disabled) say(this, 'page-script click while it waits');
+		return click.call(this);
+	};
+	document.addEventListener(
+		'click',
+		(e) => {
+			const b = /** @type {any} */ (e.target)?.closest?.('[data-armed]');
+			if (b && !e.isTrusted) say(b, 'click from page script');
+		},
+		true
+	);
+};
+const ARMED_PRESS_ERROR = /^E2E armed button /;
+
 /** @param {any=} options e.g. {args: ['--use-fake-device-for-media-stream']} */
 function launch(options = {}) {
 	// background pages must keep full-rate rAF — synced-clock phase checks
@@ -310,6 +376,7 @@ async function setupPage(browser, name, options = {}) {
 	const ctx = await browser.newContext({ ignoreHTTPSErrors: true, ...sw, ...(options.context ?? {}) });
 	// CI only: the slow-runner allowance (see CI_DEFAULT_TIMEOUT_MS) — an explicit timeout in a suite still wins
 	if (BATTERY_CI) ctx.setDefaultTimeout(CI_DEFAULT_TIMEOUT_MS);
+	await ctx.addInitScript(ARMED_TRIPWIRE);
 	await ctx.addInitScript((peerConfig) => {
 		localStorage.setItem('debugStores', 'true');
 		// 20-release-findings: a report made by a test is filed as env dev (errorReports.js TEST_RUN_KEY), so triage drops it
@@ -1289,7 +1356,7 @@ const FATAL_ERROR = /each_key_duplicate|effect_update_depth_exceeded|store\.set 
  * @param {any} peer
  */
 async function closePeer(peer) {
-	const fatal = (peer.page.__errors ?? []).filter((/** @type {string} */ m) => FATAL_ERROR.test(m));
+	const fatal = (peer.page.__errors ?? []).filter((/** @type {string} */ m) => FATAL_ERROR.test(m) || ARMED_PRESS_ERROR.test(m));
 	for (const message of fatal) check(false, 'the page threw a render error: ' + message.split('\n')[0]);
 	await peer.ctx.close();
 }
@@ -1398,7 +1465,7 @@ async function finish(browser) {
 	for (const ctx of browser.contexts?.() ?? []) {
 		for (const page of ctx.pages?.() ?? []) {
 			for (const message of page.__errors ?? []) {
-				if (FATAL_ERROR.test(message)) fatal.push(message);
+				if (FATAL_ERROR.test(message) || ARMED_PRESS_ERROR.test(message)) fatal.push(message);
 			}
 		}
 	}
@@ -1420,7 +1487,7 @@ async function finishSection(browser, name = '') {
 	for (const ctx of browser.contexts?.() ?? []) {
 		for (const page of ctx.pages?.() ?? []) {
 			for (const message of page.__errors ?? []) {
-				if (FATAL_ERROR.test(message)) check(false, 'the page threw a render error: ' + message.split('\n')[0] + tag);
+				if (FATAL_ERROR.test(message) || ARMED_PRESS_ERROR.test(message)) check(false, 'the page threw a render error: ' + message.split('\n')[0] + tag);
 			}
 		}
 		await ctx.close().catch(() => {});
@@ -2037,4 +2104,4 @@ async function listOfficialModule(page, id, files, opts = {}) {
 	return entry;
 }
 
-module.exports = { servedIsLocalBuild, finishSection, t, sleep, pageEval, URL, toast, toastShown, travelGo, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, waitForBoot, BOOT_CAP_MS, answerRestore, closePeer, finish, run, installModule, moduleZipPath, listOfficialModule, devOfficialListing, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun, evidenceOnly, SECTION_TIERS, RUN_TIERS };
+module.exports = { pressArmed, armedButton, pressArmedLabel, servedIsLocalBuild, finishSection, t, sleep, pageEval, URL, toast, toastShown, travelGo, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, waitForBoot, BOOT_CAP_MS, answerRestore, closePeer, finish, run, installModule, moduleZipPath, listOfficialModule, devOfficialListing, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun, evidenceOnly, SECTION_TIERS, RUN_TIERS };

@@ -243,7 +243,8 @@ if (hrOn) {
 	float at = fract(cell) - 0.5;
 	float seen = 1.0 - smoothstep(0.3, 0.9, wide * cells);
 	float draw = wet * seen * mix(0.35, 1.0, tip);
-	float gap = smoothstep(0.5 - 0.3 * draw, 0.5, abs(at)) * draw;
+	// 0.499: on dry hair draw is 0, and two equal edges divide by zero
+	float gap = smoothstep(0.499 - 0.3 * draw, 0.5, abs(at)) * draw;
 
 	vec3 shade = material.diffuseColor * (1.0 + 0.7 * vary * strand);
 	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.15 * wet)) * (1.0 - 0.4 * wet);

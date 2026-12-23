@@ -367,7 +367,7 @@ describe('another person\'s reference: its owner is asked, in their own tab', ()
 		rows.set([1, 2, 3, 4].map((n) => ({ id: 'r' + n, name: 'R' + n, visible: true, shared: true })));
 		for (const n of [1, 2, 3, 4]) ask({ ref: 'r' + n, id: 'r' + String(n).repeat(32) });
 		expect(cards.length).toBe(3);
-		expect(answers()).toEqual([{ type: 'agentconfirmans', id: 'r' + '4'.repeat(32), allow: false, error: 'too many questions are already waiting for an answer' }]);
+		expect(answers()).toEqual([{ type: 'agentconfirmans', id: 'r' + '4'.repeat(32), allow: false, busy: true, error: 'too many questions are already waiting for an answer' }]);
 		press('No'); // frees a slot
 		ask({ ref: 'r4', id: 'r' + '5'.repeat(32) });
 		expect(cards.length).toBe(4);

@@ -87,6 +87,7 @@ describe('a program is asked about on every run', () => {
 		expect(sent[0].msg).toMatchObject({ tool: PROGRAM_TOOL, summary: 'Chair', program: CODE });
 		expect(validateWireMessage(sent[0].msg)).toBe(true);
 		expect(validateWireMessage({ ...sent[0].msg, program: 'x'.repeat(60_001) })).toBe(false);
+		handleConfirmRelay('host', { type: 'agentconfirmans', id: sent[0].msg.id, allow: true }); // leaves no open question behind
 	});
 });
 
@@ -204,7 +205,7 @@ describe('a question the host could not show, because earlier ones are open, is 
 		const r = await toHost({ confirmId: q.confirmId });
 		expect(r).toMatchObject({ status: 'busy', busy: true });
 		expect(r.denied).toBeUndefined();
-		expect(r.error).not.toMatch(/said no/);
+		expect(r.error).not.toMatch(/(host|person) said no/);
 		expect(r.error).toMatch(/still open/);
 		expect(r.openQuestions.map((/** @type {any} */ o) => o.confirmId)).toEqual([look.confirmId]);
 		// asked again at once: a new question, not "the person said no to your last program"

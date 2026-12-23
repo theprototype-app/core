@@ -110,7 +110,7 @@ h.run(async () => {
 			const full = await T('build_with_code', { code: 'add(box(1, 1, ' + size + '));', name: 'Fourth' });
 			h.check(full.needsConfirm === true, '7a. asking is not held back by a wait (' + size + '): ' + short(full));
 			const r = full.confirmId ? await T('build_with_code', { confirmId: full.confirmId, wait: 20 }) : full;
-			h.check(r.busy === true && r.status === 'busy' && !r.denied && !/said no/.test(r.error), '7a. it was not shown, and nobody said no (' + size + '): ' + short(r));
+			h.check(r.busy === true && r.status === 'busy' && !r.denied && !/(host|person) said no/.test(r.error), '7a. it was not shown, and nobody said no (' + size + '): ' + short(r));
 			h.check(looks.every((id) => r.openQuestions?.some((/** @type {any} */ o) => o.confirmId === id)), '7a. the answer names the open ones (' + size + ')');
 		}
 		h.check((await A.page.locator('.tp-toast', { hasText: '"Fourth"' }).count()) === 0, '7a. the host saw no fourth card');

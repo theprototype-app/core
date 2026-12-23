@@ -172,13 +172,21 @@ h.run(async () => {
 				r(true);
 			})()), { id, deg });
 			const picture = (v) => { const go = (x) => { if (!x || typeof x !== 'object') return typeof x === 'string' && x.length > 5000 ? x : ''; for (const y of Object.values(x)) { const f = go(y); if (f) return f; } return ''; }; return go(v).replace(/^data:[^,]*,/, ''); };
+			// the answer's look.hold (a box), as an object or inside a text part
+			const holdIn = (x) => {
+				if (typeof x === 'string' && x.length < 5000 && x.includes('"hold"')) try { return holdIn(JSON.parse(x)); } catch { return undefined; }
+				if (!x || typeof x !== 'object') return undefined;
+				if (x.hold && typeof x.hold === 'object') return x.hold;
+				for (const y of Object.values(x)) { const f = holdIn(y); if (f) return f; }
+				return undefined;
+			};
 			let hold;
 			for (const [name, deg] of [['rest', 0], ['open', 24]]) {
 				await pose(deg);
 				const shot = await ex('screenshot', { look: hold ? { hold, front: '+x' } : { front: '+x' }, uuid: id });
-				hold ??= (JSON.stringify(shot).match(/"hold":"([^"]+)"/) ?? [])[1];
+				hold ??= holdIn(shot);
 				const img = picture(shot);
-				h.check(!!img, '7. a look sheet, ' + name + (img ? '' : ': ' + short(shot)));
+				h.check(!!img && !!hold, '7. a look sheet with its cameras, ' + name + (img ? '' : ': ' + short(shot)));
 				if (img) fs.writeFileSync(process.env.JAW_OUT + '-' + name + '.png', Buffer.from(img, 'base64'));
 			}
 		}

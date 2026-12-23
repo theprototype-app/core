@@ -557,7 +557,8 @@ export function previewEnvironment(key) {
 // LOCAL per peer (the Set Look rule): the trigger is replicated, so each peer blends its own view. The store,
 // storage and peers never see it; the authored look shows again when Play ends.
 
-/** @type {{from: any, to: any, fromExp: number, toExp: number, lights: any[], t0: number, dur: number} | null} */
+/** `shown`: the flash guard let its blend start (drawGate)
+ * @type {{from: any, to: any, fromExp: number, toExp: number, lights: any[], t0: number, dur: number, shown: boolean} | null} */
 let playLook = null;
 /** the project's named looks (tpenvProject.js keeps it current; /play has none) @type {Record<string, any>} */
 let projectLooksMap = {};
@@ -662,9 +663,9 @@ let drawFree = false;
 /** @type {any} */
 let drawRetry = null;
 
-/** what the play look shows once its blend is over, as seenOf tells it */
-function playEnd() {
-	return seenOf({ ...get(environment), preset: 'custom', customPreset: playLook.to, exposure: playLook.toExp, lights: playLook.lights });
+/** what a play look shows once its blend is over, as seenOf tells it @param {NonNullable<typeof playLook>} look */
+function playEnd(look) {
+	return seenOf({ ...get(environment), preset: 'custom', customPreset: look.to, exposure: look.toExp, lights: look.lights });
 }
 
 /** `state` with the listed fields of `from` @param {any} state @param {any} from @param {string[]} keys */
@@ -685,19 +686,21 @@ function drawGate(free) {
 			applyEnvironment();
 		}, DRAW_RETRY_MS);
 	};
-	const starting = !previewState && !!playLook && !playLook.shown;
+	/** the play look, when it is what this apply draws */
+	const look = previewState ? null : playLook;
+	const starting = !!look && !look.shown;
 	let state = previewState ?? playState() ?? get(environment);
 	const last = drawnLook;
 	const rest = (/** @type {any} */ s) => JSON.stringify(UNBLENDED_KEYS.map((key) => s[key] ?? null));
-	if (starting && last) {
+	if (look && starting && last) {
 		// A start asks whatever else this apply is for: a free apply must not let a waiting look through. A look node
 		// that asks again for the look on screen changes nothing; nor does one for the look being blended to, unless
 		// it would get there sooner than the blend that runs.
-		const end = playEnd();
-		const same = end === last.seen || (end === last.end && nowMs + playLook.dur >= last.until && rest(state) === rest(last.state));
+		const end = playEnd(look);
+		const same = end === last.seen || (end === last.end && nowMs + look.dur >= last.until && rest(state) === rest(last.state));
 		if (!same && !ask()) return again(), last.state;
 	} else if (!free && last) {
-		if (!previewState && playLook) {
+		if (look) {
 			// a blend that runs: its own frames are free, a change under it is not
 			if (rest(state) !== rest(last.state) && !ask()) {
 				again();
@@ -709,19 +712,18 @@ function drawGate(free) {
 			return withFields(state, last.state, SEEN_KEYS);
 		}
 	}
-	if (starting) {
+	if (look && starting) {
 		// the blend starts now, from the sky on screen
-		playLook.shown = true;
-		playLook.t0 = nowMs;
+		look.shown = true;
+		look.t0 = nowMs;
 		if (last) {
-			playLook.from = presetPayload(last.state);
-			playLook.fromExp = last.state.exposure ?? 1;
+			look.from = presetPayload(last.state);
+			look.fromExp = last.state.exposure ?? 1;
 		}
 		state = playState();
 		if (typeof requestAnimationFrame !== 'undefined') tickPlayLook();
 	}
-	const blend = !previewState && playLook;
-	drawnLook = { state, seen: seenOf(state), end: blend ? playEnd() : '', until: blend ? playLook.t0 + playLook.dur : 0 };
+	drawnLook = { state, seen: seenOf(state), end: look ? playEnd(look) : '', until: look ? look.t0 + look.dur : 0 };
 	return state;
 }
 

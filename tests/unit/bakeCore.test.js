@@ -484,3 +484,21 @@ describe('bake record', () => {
 		expect(pc.pad).toBeGreaterThanOrEqual(4); // 1024 → the 512 copy keeps >= 2 texels
 	});
 });
+
+describe('a big flat surface', () => {
+	it('is unwrapped as one chart, however many triangles it has', () => {
+		const n = 300; // 180,000 triangles in one plane, one smooth group
+		const pos = new Float32Array((n + 1) * (n + 1) * 3);
+		for (let i = 0, k = 0; i <= n; i++) for (let j = 0; j <= n; j++) { pos[k++] = i * 0.1; pos[k++] = 0; pos[k++] = j * 0.1; }
+		const tris = new Uint32Array(n * n * 6);
+		for (let i = 0, k = 0; i < n; i++)
+			for (let j = 0; j < n; j++) {
+				const a = i * (n + 1) + j;
+				for (const v of [a, a + 1, a + n + 1, a + 1, a + n + 2, a + n + 1]) tris[k++] = v;
+			}
+		const built = /** @type {any} */ (buildCharts(pos, tris, null));
+		expect(built.error).toBeUndefined();
+		expect(built.charts).toHaveLength(1);
+		expect(built.charts[0].tris).toHaveLength(n * n * 2);
+	});
+});

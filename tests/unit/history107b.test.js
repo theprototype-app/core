@@ -332,7 +332,7 @@ describe('history: preview, history and the person\'s own Undo / Redo', () => {
 		E.env.set({ preset: 'studio', exposure: 1, customPreset: null, lights: [] });
 	});
 
-	it('rain and wind count as the storm does; the AI\'s own undo of a call that removed one is refused with words', () => {
+	it('rain and wind count as the storm does; the AI\'s own undo of a call that removed one is refused with words', async () => {
 		const rain = { level: 0.8, puddles: 0.5 };
 		const wind = { strength: 8, direction: 0, gust: 0.2 };
 		const step = (before, after) => [{ kind: 'environment', before, after }];
@@ -348,6 +348,18 @@ describe('history: preview, history and the person\'s own Undo / Redo', () => {
 		const rec = readFileSync('src/lib/agentLogRecorder.js', 'utf8');
 		expect(rec.match(/weatherRefusal\(/g)).toHaveLength(2);
 		expect(readFileSync('src/lib/ai/assistTools.js', 'utf8')).toContain("weatherRefusal(steps, 'undo'");
+		// and a preview says so before the real call does
+		const asked = words.weatherRefusal(step({ rain }, {}), 'undo', {});
+		const { previewAnswer } = await import('../../src/lib/agentLogRecorder.js');
+		const would = previewAnswer([{ tool: 'set_sky', text: 'x' }], [], asked);
+		expect(would).toMatchObject({ preview: true, wouldRefuse: true });
+		expect(would.wouldUndo).toBeUndefined();
+		expect(would.note).toMatch(/^The real call would refuse: it would bring back rain, and the person is asked each time one is set\. Set it with the sky tool/);
+		expect(previewAnswer([{ tool: 'set_sky', text: 'x' }], [], '').wouldUndo).toHaveLength(1);
+		expect(rec.indexOf("weatherRefusal(lines")).toBeLessThan(rec.indexOf('if (opts.preview) return previewAnswer('));
+		expect(rec.indexOf("weatherRefusal(take")).toBeLessThan(rec.indexOf('if (opts.preview && weather)'));
+		const assist = readFileSync('src/lib/ai/assistTools.js', 'utf8');
+		expect(assist.indexOf("weatherRefusal(steps, 'undo'")).toBeLessThan(assist.indexOf('if (preview) {'));
 	});
 
 	it('undo back to here: every step down to that id, in order', async () => {

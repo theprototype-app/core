@@ -49,6 +49,36 @@ describe('what a file or a peer may ask of breaking', () => {
 		expect((await first).pieces.length).toBeGreaterThan(1);
 		expect((await other).pieces.length).toBeGreaterThan(1);
 	});
+	it('a wish that was refused is asked for anew, also in the same moment', async () => {
+		const cfg = breakableOf({ pattern: 'stone', pieces: 6 });
+		const [a, b] = [box(), box()];
+		const first = piecesOf('d1', a, cfg, null, true);
+		const old = piecesOf('d2', b, cfg, null, true);
+		forgo(b.uuid);
+		const again = piecesOf('d2', b, cfg, null, true);
+		await expect(old).rejects.toThrow(/changed/);
+		expect((await again).pieces.length).toBeGreaterThan(1);
+		await first;
+	});
+	it('copies get pieces of the size they all have, also when the first that asked is another size by now', async () => {
+		const cfg = breakableOf({ pattern: 'stone', pieces: 6 });
+		const [a, b, c] = [box(), box(), box()];
+		const width = (/** @type {any} */ mesh) => {
+			const x = Array.from(mesh.position).filter((_, i) => i % 3 === 0);
+			return Math.max(...x) - Math.min(...x);
+		};
+		const first = piecesOf('e1', a, cfg, null, true);
+		const shared = piecesOf('e2', b, cfg, null, true);
+		piecesOf('e2', c, cfg, null, true);
+		b.scale.setScalar(3);
+		expect(width(await shared)).toBeCloseTo(width(await first), 2);
+		// nobody is what was asked for any more: refused, not cut wrong
+		const next = piecesOf('e3', a, cfg, null, true);
+		const lone = piecesOf('e4', c, cfg, null, true);
+		c.scale.setScalar(2);
+		await expect(lone).rejects.toThrow(/changed/);
+		await next;
+	});
 	it('a hit is kept without what does not belong to it, and never in the future', () => {
 		const h = hitOf({ p: [0, 0, 0], d: [0, 0, 1], w: 3, t: 1e15, loose: [1, 1, 2], falls: [[2, 3]], extra: 'x'.repeat(100) }, new Set());
 		expect(Object.keys(h).sort()).toEqual(['d', 'falls', 'loose', 'p', 't', 'w']);

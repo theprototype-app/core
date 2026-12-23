@@ -106,7 +106,7 @@ export function cutKey(object, cfg) {
 const made = new Map();
 /** @type {Worker | null} */
 let worker = null;
-/** @type {{key: string, who: Set<string>, job: () => import('./cutUp.js').Job, ok: (mesh: any) => void, no: (why: any) => void}[]} what waits, one a thing; who = the things that want it (copies share one) */
+/** @type {{key: string, who: Map<string, () => import('./cutUp.js').Job | null>, ok: (mesh: any) => void, no: (why: any) => void}[]} what waits, one a thing; who = the things that want it (copies share one), each with its own job, null when it has changed */
 let line = [];
 /** @type {{id: number, ok: (mesh: any) => void, no: (why: any) => void, timer: any} | null} */
 let busy = null;
@@ -129,11 +129,13 @@ function stop(why) {
 }
 function pump() {
 	if (busy || !line.length) return;
-	const { job: make, ok, no } = /** @type {any} */ (line.shift());
-	/** @type {import('./cutUp.js').Job} */
-	let job;
+	const { who, ok, no } = /** @type {(typeof line)[number]} */ (line.shift());
+	/** @type {import('./cutUp.js').Job | null} */
+	let job = null;
 	try {
-		job = make();
+		// from one that still is what was asked for: the pieces are kept for every copy
+		for (const make of who.values()) if ((job = make())) break;
+		if (!job) throw new Error(NOT_WANTED);
 	} catch (error) {
 		no(error);
 		return pump();
@@ -159,7 +161,11 @@ export function forgo(uuid, but) {
 	const left = line.filter((w) => w.key !== but && w.who.delete(uuid) && !w.who.size);
 	if (!left.length) return;
 	line = line.filter((w) => !left.includes(w));
-	for (const w of left) w.no(new Error(NOT_WANTED));
+	for (const w of left) {
+		// at once: who asks again in this same moment must not get the wish that was just refused
+		made.delete(w.key);
+		w.no(new Error(NOT_WANTED));
+	}
 }
 
 /**
@@ -169,20 +175,22 @@ export function forgo(uuid, but) {
  */
 export function piecesOf(key, object, cfg, at, low) {
 	const k = key + '|' + (at ? at.map((v) => Math.round(v * 1e4)).join() : '') + low;
+	const asked = cutKey(object, cfg);
+	const job = () => {
+		if (cutKey(object, cfg) !== asked) return null;
+		const { corners, mats, materials } = soupOf(object);
+		return { corners, mats, slots: materials.length, pattern: cfg.pattern, pieces: cfg.pieces, seed: cfg.seed, grain: cfg.grain === 'auto' ? undefined : cfg.grain, at, same: cfg.inside === 'same', low };
+	};
 	const had = made.get(k);
 	// its older wish goes, this one it may share
 	forgo(object.uuid, k);
 	if (had) {
-		line.find((w) => w.key === k)?.who.add(object.uuid);
+		line.find((w) => w.key === k)?.who.set(object.uuid, job);
 		made.delete(k);
 		made.set(k, had);
 		return had.mesh;
 	}
-	const job = () => {
-		const { corners, mats, materials } = soupOf(object);
-		return { corners, mats, slots: materials.length, pattern: cfg.pattern, pieces: cfg.pieces, seed: cfg.seed, grain: cfg.grain === 'auto' ? undefined : cfg.grain, at, same: cfg.inside === 'same', low };
-	};
-	const row = { mesh: /** @type {Promise<any>} */ (new Promise((ok, no) => line.push({ key: k, who: new Set([object.uuid]), job, ok, no }))), bytes: 0 };
+	const row = { mesh: /** @type {Promise<any>} */ (new Promise((ok, no) => line.push({ key: k, who: new Map([[object.uuid, job]]), ok, no }))), bytes: 0 };
 	made.set(k, row);
 	row.mesh.then(
 		(mesh) => {

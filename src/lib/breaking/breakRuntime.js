@@ -274,7 +274,7 @@ function mend(it) {
  * @returns {boolean} it broke
  */
 function blow(it, b) {
-	if (it.why || it.hits.length > MAX_HITS) return false;
+	if (it.why || it.hits.length >= MAX_HITS) return false;
 	if (!it.mesh) {
 		if (it.blows.length < 8) it.blows.push(b);
 		// glass gives way at once: what hit it goes through while the pieces are cut

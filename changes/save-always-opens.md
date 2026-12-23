@@ -1,0 +1,1 @@
+- **A saved scene always opens again**: a scene with many copies of detailed meshes (a forest of the same tree) could be saved and was then refused with "expands to more than 50 MB of meshes". Such a scene is now written so that it opens.

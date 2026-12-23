@@ -159,6 +159,9 @@ export async function saveTpScene() {
 	a.download = `${saveFileBase(sceneName)}${preset === 'quest' ? '-quest' : ''}.tpscene`;
 	a.click();
 	window.URL.revokeObjectURL(url);
+	const [{ overShareLimitNote }, { MAX_ITEM_BYTES }] = await Promise.all([import('./sessionSize.js'), import('./explorer')]);
+	const note = overShareLimitNote(zip.byteLength, MAX_ITEM_BYTES);
+	if (note) showToast(note);
 }
 
 /** The selected objects (union of the primary selection + the multi-select set),
@@ -495,14 +498,19 @@ export async function fileSaveOrSay(format, run) {
 	} catch (/** @type {any} */ error) {
 		console.warn('[save] ' + format + ' file not saved', error);
 		// a fixed set of reasons: the raw error (store names, paths) stays in the console, since toasts reach the AI's logs
-		const why = error?.timedOut
+		const { isTooBigToWrite, TOO_BIG_TO_WRITE_TEXT } = await import('./sessionSize.js');
+		const tooBig = isTooBigToWrite(error);
+		const why = tooBig
+			? TOO_BIG_TO_WRITE_TEXT
+			: error?.timedOut
 			? "the browser's storage did not answer in time (the device may be busy)"
 			: error?.name === 'QuotaExceededError'
 				? "the browser's storage is full"
 				: 'something went wrong (the console has the details)';
 		showToast(
 			(format === 'tp' ? 'Project' : 'Scene') + ' not saved: ' + why + '. Nothing was downloaded.',
-			[{ label: 'Try again', action: () => void save(format) }],
+			// trying again cannot help a scene that is too big
+			tooBig ? undefined : [{ label: 'Try again', action: () => void save(format) }],
 			{ play: true }
 		);
 		return false;
@@ -1538,7 +1546,17 @@ try {
 	// loose file, not a member of the project, until the user saves it in.
 	if (file.name?.toLowerCase().endsWith('.tpscene')) {
 		const { importSessionZip } = await import('./sessions');
-		const payload = await importSessionZip(await file.arrayBuffer());
+		/** @type {any} */
+		let payload;
+		try {
+			payload = await importSessionZip(await file.arrayBuffer());
+		} catch (error) {
+			// a refused or unreadable file used to end in the console only
+			console.error('Error loading scene:', error);
+			const { cannotOpenText } = await import('./sessionSize.js');
+			showToast(cannotOpenText(file.name, error));
+			return;
+		}
 		if (!payload) return; // V4: user declined a newer-format confirm — silent
 		await openScenePayload(payload);
 		return;

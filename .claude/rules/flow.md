@@ -1,6 +1,7 @@
 ---
 paths:
   - "src/lib/flowRuntime.js"
+  - "src/lib/flowTickIndex.js"
   - "src/lib/flowGraphs.js"
   - "src/lib/flowSockets.js"
   - "src/lib/flowLayout.js"
@@ -22,6 +23,7 @@ Rules for the flow runtime tick, graph documents and their sync, typed sockets, 
 
 ## Runtime and triggers
 - **An effect, physics, sound or onclick node in an object graph with no Object Selector targets the graph's owner; explicit wiring wins.** An action node resolves its target before it touches the rising-edge map: one node can be in the pair list twice (a selector edge and the implicit owner), and a targetless pair that consumes the edge makes the real pair look like a repeat. (`flowRuntime.js`)
+- **A frame pass takes its nodes from `idx()`, not a full walk; ask `data` per frame.** It changes in place. (`flowTickIndex.js`)
 - **Embedded Object Flow outputs are harvested at tick end for the next tick.** The one-frame latency is by design; inputs inject same-tick. (`flowRuntime.js`: `graphInputs`, `graphOutputs`)
 - **A new trigger-edge action family registers in `actionSeenAt`.** A fresh action node otherwise adopts a stale stamp and fires on creation (an old On Click wired into a fresh Set Game State starts the game on connect). Do not refuse everything either: that swallows a just-built HUD binding's first press (e2e `hud-actions`). (`flowRuntime.js`: `actionSeenAt`)
 - **In suites, settle about 600 ms after the peer holds the graph before pulsing.** First-seen is recorded at tick time, so a stamp minted before the peer's next tick is refused as stale and consumed. (`flowRuntime.js`: `actionSeenAt`)

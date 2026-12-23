@@ -178,10 +178,10 @@ export function boneListOf(args) {
 			cut = args.mouth?.cut !== false;
 		if (typeof p !== 'object' || Array.isArray(p)) return { error: 'landmarks: {point: [x, y, z]}' };
 		if (args.mouth?.bone !== undefined || args.mouth?.corner !== undefined) return { error: 'mouth: the landmarks mouth and jawTip make it; give only {cut: false} beside them' };
-		const r = fourLegBones({ ...p, middle: finite3(p.middle) ? p.middle : p.nose, open: cut });
+		const r = /** @type {any} */ (fourLegBones)({ ...p, middle: finite3(p.middle) ? p.middle : p.nose, open: cut });
 		if ('error' in r) return r;
-		list.unshift(...r.bones.map(({ name, parent, head, tail, limits, wins }) => ({ name, parent, head, tail, ...(limits ? { limits } : {}), ...(wins ? { first: true } : {}) })));
-		more.extra = Object.fromEntries(r.bones.map((b) => [b.name, Object.fromEntries(Object.entries(b).filter(([k]) => !['name', 'parent', 'head', 'tail', 'limits'].includes(k)))]));
+		list.unshift(...r.bones.map((/** @type {any} */ { name, parent, head, tail, limits, wins }) => ({ name, parent, head, tail, ...(limits ? { limits } : {}), ...(wins ? { first: true } : {}) })));
+		more.extra = Object.fromEntries(r.bones.map((/** @type {any} */ b) => [b.name, Object.fromEntries(Object.entries(b).filter(([k]) => !['name', 'parent', 'head', 'tail', 'limits'].includes(k)))]));
 		if (r.mouth) more.mouth = { corner: r.mouth.corner, lip: r.mouth.lip, cut };
 	} else if (args?.mouth) more.mouth = args.mouth;
 	for (const c of Array.isArray(args?.chains) ? args.chains : []) {

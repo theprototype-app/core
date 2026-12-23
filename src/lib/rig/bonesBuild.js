@@ -268,7 +268,7 @@ export function buildRig(copies, bones, opts = {}) {
 		else if (copies.length > 1) allowed = bonesInBox(box, bones);
 		if (allowed && !allowed.length) allowed = null;
 		const w = src.skin ? { ...src.skin, perBone: leadOf(src.skin, bones.length) } : partWeights({ positions, index: geo.index ? geo.index.array : null }, bones, { blend: opts.blend, allowed });
-		w.perBone.forEach((n, i) => (lead[i] += n));
+		w.perBone.forEach((/** @type {number} */ n, /** @type {number} */ i) => (lead[i] += n));
 		geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(w.skinIndex, 4));
 		geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(w.skinWeight, 4));
 		const mesh = new THREE.SkinnedMesh(geo, src.material);

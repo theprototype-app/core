@@ -35,7 +35,7 @@ import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compar
 // 36 F20: a hop claims its load before its awaits (a leaf: svelte/store only)
 import { claimLoad, isLive, endLoad, loading, loadSettled } from './sceneLoader';
 import { showToast, showToastById, showInfoToast, dismissToastById, peers, toastStore } from '../stores/appStore';
-import { TOO_LARGE_TOAST } from './sessionSize.js'; // 141.2: the size toast, a leaf
+import { TOO_LARGE_TOAST, cannotOpenText, overShareLimitNote } from './sessionSize.js'; // 141.2: the size toast, a leaf
 // R22 round 34: the adopt message names the peer who saved. `sessions.js` — which this
 // module already imports — imports lockControl too, so this closes no new edge.
 import { nameOf } from './lockControl';
@@ -60,7 +60,8 @@ import {
 	setItemHidden,
 	loadExplorer,
 	nextCopyName,
-	renameItemsWhere
+	renameItemsWhere,
+	MAX_ITEM_BYTES
 } from './explorer';
 // ROADMAP 22 R5 — the local half of a scene rename rewrites the LIVE Travel nodes. Both
 // are leaves (flowStore is svelte/store only; nodesHandler is flowStore + appStore), so
@@ -725,6 +726,9 @@ export async function saveSceneAsLevel(name, folderId = null, opts = {}) {
 	);
 	if (!item) return null;
 	if (opts.facts) opts.facts.bytes = bytes.byteLength;
+	// saved here, and over what a peer or a publish takes: said now, not found out by the peer who never gets it
+	const overLimit = overShareLimitNote(bytes.byteLength, MAX_ITEM_BYTES);
+	if (overLimit) showToast(overLimit);
 	// saved, but short of what the scene shows for no known reason: said, never silent
 	if (mismatch?.unexplained) showToast('Check this save: ' + mismatch.text);
 	// REPORTED: read where we WERE before the save moves us — a LOOSE scene is about to
@@ -1429,14 +1433,16 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 		if (!blob || !isLive(job)) return false;
 		/** @type {any} */
 		let payload = null;
+		let tooBig = '';
 		try {
 			payload = await readSessionZip(await blob.arrayBuffer());
-		} catch {
+		} catch (error) {
 			payload = null;
+			tooBig = /** @type {any} */ (error)?.expandsPastMb ? cannotOpenText(name, error) : '';
 		}
 		if (!isLive(job)) return false;
 		if (!payload) {
-			showToast('That scene could not be read.', undefined, { play: 'triangle-alert' });
+			showToast(tooBig || 'That scene could not be read.', undefined, { play: 'triangle-alert' });
 			return false;
 		}
 		if (opts.askModules === true) {

@@ -1,4 +1,6 @@
-// 141.2 (a LEAF: imports nothing, so the unit layer can run it). The size gate every session save goes through.
+import { cleanLabel } from './shareDownload.js'; // a leaf too: the name as plain text
+
+// 141.2 (a LEAF: only leaves below it, so the unit layer can run it). The size gate every session save goes through.
 
 /** the 50 MB a whole scene file may weigh (sharedGeometry.js sizes its expansion cap against the same number) */
 export const MAX_SESSION_BYTES = 50 * 1024 * 1024;
@@ -20,4 +22,44 @@ export function sessionTooLarge(payload) {
 		if (e instanceof RangeError) return true;
 		throw e;
 	}
+}
+
+/** the toast of a scene or project FILE that is too long to write (nothing was downloaded, nothing changed) */
+export const TOO_BIG_TO_WRITE_TEXT =
+	'the scene is too big for one file. Your scene is still open and nothing in it changed. Remove or simplify the heaviest models and pictures, then save again';
+
+/**
+ * True for the engine's own "too big" errors while a file is written (text or a buffer past its limit; Firefox
+ * words it as an InternalError). A stack overflow is a RangeError as well and is a different fault.
+ * @param {any} error @returns {boolean}
+ */
+export function isTooBigToWrite(error) {
+	const text = String(error?.message ?? '');
+	if (error instanceof RangeError) return !/call stack/i.test(text);
+	return error?.name === 'InternalError' && /allocation size overflow/i.test(text);
+}
+
+/**
+ * What a person reads when a scene file could not be read. Only a size refusal gives its reason: any other raw error
+ * stays in the console.
+ * @param {string} name @param {any} error @returns {string}
+ */
+export function cannotOpenText(name, error) {
+	const why = error?.expandsPastMb
+		? 'its models take more than ' + error.expandsPastMb + ' MB when it is opened, which is over the limit'
+		: isTooBigToWrite(error)
+			? 'it is too big for this browser'
+			: 'it is damaged or not a scene file';
+	return '"' + (cleanLabel(name, 80) || 'The file') + '" was not opened: ' + why + '. Your scene did not change.';
+}
+
+/**
+ * The note for a scene file that is written and opens, and is over what peers, publishing and the gallery take.
+ * '' when it fits.
+ * @param {number} bytes @param {number} max @returns {string}
+ */
+export function overShareLimitNote(bytes, max) {
+	if (!(bytes > max)) return '';
+	const mb = (/** @type {number} */ n) => Math.round(n / 1048576) + ' MB';
+	return 'This scene file is ' + mb(bytes) + '. It opens on this device, but files over ' + mb(max) + ' cannot be sent to peers or published.';
 }

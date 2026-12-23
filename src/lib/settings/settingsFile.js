@@ -236,6 +236,7 @@ export const NEVER_EXPORT = {
 	'shared:shareNewFiles': 'privacy: which of your files others get (chosen on each device)',
 	'shared:autoShareAll': 'privacy: which of your files others get (chosen on each device)',
 	'cloudPluginUrl': 'loads code into the app: never from a file',
+	'cloudPlayPluginUrl': 'loads code into the app: never from a file',
 	'cloudPluginWaitMs': 'cloud plugin loading',
 	'tp-ai-building-setup-done': 'connected AI apps',
 	[BACKUP_KEY]: 'the import backup itself'

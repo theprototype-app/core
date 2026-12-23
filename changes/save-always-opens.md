@@ -1,0 +1,2 @@
+- **A saved scene always opens again**: a scene with many copies of detailed meshes (a forest of the same tree) could be saved and was then refused with "expands to more than 50 MB of meshes". Such a scene is now written so that it opens.
+- **A scene that is too big says so**: a scene file that was refused on opening showed nothing at all, and a save that failed on size gave no reason. Both now say what happened and that your scene did not change. A scene file over 25 MB tells you that it cannot be sent to peers or published.

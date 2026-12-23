@@ -4,7 +4,12 @@
 //      reason and Keep running; pressing it lets the removed script run
 //   2  play page (/play): the same scene never starts the removed script, and its notice has no Keep running
 //   3  no provider (core alone): the same scene runs both scripts
-// Counterfactual: DENY_CF=off installs a provider without denylist(): rows 1 and 2 turn red.
+//   4  play page, the plugin's own way in: the list comes from a PLUGIN MODULE the page loads itself (no test facade
+//      sets the provider), and the scene is opened BEFORE that plugin has registered: its scripts wait, and once the
+//      plugin is there the removed script never starts
+//   5  (only with DENY_PLAY_PLUGIN=<path to a built play-side plugin file>) the same with that real plugin build:
+//      it asks for the list once, without a cookie, and the removed script never starts
+// Counterfactual: DENY_CF=off installs a provider without denylist(): rows 1, 2 and 4 turn red.
 const crypto = require('node:crypto');
 const h = require('./helpers.cjs');
 
@@ -59,6 +64,48 @@ const notice = (page) =>
 	});
 const ready = (page) => page.waitForFunction(() => !!window.__tp?.test.v1?.sandbox && !!window.__tp.test.v1.madeHere && !!window.__tp.test.v1.sessions && !!window.__tp.test.v1.cloudHooks, null, { timeout: 90000 });
 
+/** a play page (/play) of this app, test facade on; `storage` = extra localStorage, `routes(ctx)` runs before the load */
+async function openPlay(browser, storage = {}, routes = async (_ctx) => {}) {
+	const ctx = await browser.newContext({ ignoreHTTPSErrors: true });
+	await ctx.addInitScript((extra) => {
+		try {
+			localStorage.setItem('debugStores', 'true');
+			localStorage.setItem('hasSeenDisclaimer', 'true');
+			localStorage.setItem('hasSeenWelcome', 'true');
+			for (const [k, v] of Object.entries(extra)) localStorage.setItem(k, v);
+		} catch {
+			/* no storage */
+		}
+	}, storage);
+	await routes(ctx);
+	const P = await ctx.newPage();
+	P.on('pageerror', (e) => console.log('[play pageerror]', e.message));
+	await P.goto(h.URL + 'play', { waitUntil: 'domcontentloaded', timeout: 90000 });
+	// a dev-server /play boot can stop on a module-order TDZ elsewhere in the app (seen at the base too): one logged reload
+	const up = await P.waitForFunction(() => !!window.__tp?.test.v1?.sessions && !!window.__tp.test.v1.cloudHooks, null, { timeout: 45000 }).then(() => true, () => false);
+	if (!up) {
+		console.log('play page: no facade after 45 s, one reload (dev boot order)');
+		await P.reload({ waitUntil: 'domcontentloaded', timeout: 90000 });
+	}
+	await ready(P);
+	await P.evaluate(() => window.__tp.test.v1.sandbox.loadSandbox());
+	return { ctx, P };
+}
+/** a plugin file the page loads by itself, held back until `release()` (the plugin loads beside the app) */
+function heldPlugin(ctx, url, body) {
+	/** @type {() => void} */
+	let release = () => {};
+	const gate = new Promise((resolve) => (release = () => resolve(undefined)));
+	let asked = 0;
+	return ctx
+		.route(url, async (route) => {
+			asked++;
+			await gate;
+			await route.fulfill({ status: 200, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*', 'cache-control': 'no-store' }, body }).catch(() => {});
+		})
+		.then(() => ({ release, asked: () => asked }));
+}
+
 h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'editor');
@@ -95,27 +142,7 @@ h.run(async () => {
 	await setPlay(A.page, false);
 
 	console.log('\n=== 2. play page: the deny-listed piece does not start, no Keep running ===');
-	const ctx = await browser.newContext({ ignoreHTTPSErrors: true });
-	await ctx.addInitScript(() => {
-		try {
-			localStorage.setItem('debugStores', 'true');
-			localStorage.setItem('hasSeenDisclaimer', 'true');
-			localStorage.setItem('hasSeenWelcome', 'true');
-		} catch {
-			/* no storage */
-		}
-	});
-	const P = await ctx.newPage();
-	P.on('pageerror', (e) => console.log('[play pageerror]', e.message));
-	await P.goto(h.URL + 'play', { waitUntil: 'domcontentloaded', timeout: 90000 });
-	// a dev-server /play boot can stop on a module-order TDZ elsewhere in the app (seen at the base too): one logged reload
-	const up = await P.waitForFunction(() => !!window.__tp?.test.v1?.sessions && !!window.__tp.test.v1.cloudHooks, null, { timeout: 45000 }).then(() => true, () => false);
-	if (!up) {
-		console.log('play page: no facade after 45 s, one reload (dev boot order)');
-		await P.reload({ waitUntil: 'domcontentloaded', timeout: 90000 });
-	}
-	await ready(P);
-	await P.evaluate(() => window.__tp.test.v1.sandbox.loadSandbox());
+	const { ctx, P } = await openPlay(browser);
 	await provide(P, [stamp(BAD)]);
 	await load(P, payload);
 	await setPlay(P, true);
@@ -141,6 +168,69 @@ h.run(async () => {
 	await setPlay(C.page, true);
 	await h.eventually(() => pos(C.page, badBox), (p) => p && Math.abs(p[2] - 3) < 1e-6, '3. with no library provider the script runs (z = 3)', 20000).catch(() => null);
 	h.check(Math.abs(((await pos(C.page, badBox)) ?? [0, 0, 0])[2] - 3) < 1e-6, '3. no provider = no check');
+
+	console.log('\n=== 4. play page: the list comes with the plugin, and the scene is there first ===');
+	const PLUGIN_URL = h.URL + '__deny-test-plugin.js';
+	const standIn =
+		'export const compatibleHooks = 1;\n' +
+		'export function register(api) {\n' +
+		'  const p = { search: async () => ({ items: [] }), get: async () => null, versions: async () => [], fetchBundle: async () => new Uint8Array(0) };\n' +
+		(process.env.DENY_CF !== 'off' ? '  p.denylist = async () => ({ v: 1, digests: [], pieces: ' + JSON.stringify([stamp(BAD)]) + ' });\n' : '') +
+		'  api.setLibraryProvider(p);\n' +
+		'}\n';
+	/** @type {any} */
+	let held4 = null;
+	const four = await openPlay(browser, { cloudPluginUrl: PLUGIN_URL }, async (c) => {
+		held4 = await heldPlugin(c, PLUGIN_URL, standIn);
+	});
+	await h.eventually(async () => held4.asked(), (n) => n >= 1, '4. premise: the play page asks for its plugin by itself', 30000).catch(() => null);
+	h.check((await four.P.evaluate(() => window.__tp.test.v1.cloudHooks.rolesPending())) === true, '4. premise: the plugin has not registered when the scene opens');
+	await load(four.P, payload);
+	await setPlay(four.P, true);
+	await four.P.waitForTimeout(1500);
+	h.check(((await pos(four.P, badBox)) ?? [0, 0, 9])[2] === 0, '4. before the plugin is there the deny-listed script has not started');
+	h.check(((await pos(four.P, goodBox)) ?? [9, 0, 0])[0] === 0, '4. scripts from elsewhere wait for the plugin (the other script has not run yet)');
+	held4.release();
+	await h.eventually(() => pos(four.P, goodBox), (p) => p && Math.abs(p[0] - 2) < 1e-6, '4. premise: with the plugin there the scene runs (the other script moved its box)', 20000).catch(() => null);
+	await four.P.waitForTimeout(1500);
+	h.check(((await pos(four.P, badBox)) ?? [0, 0, 9])[2] === 0, '4. the deny-listed script never starts');
+	await h.eventually(() => notice(four.P), (n) => !!n && n.text.includes(REMOVED), '4. the play notice gives the fixed reason', 10000).catch(() => null);
+	h.check(!((await notice(four.P))?.buttons ?? ['Keep running']).includes('Keep running'), '4. no Keep running');
+	await four.ctx.close();
+
+	const realPlugin = process.env.DENY_PLAY_PLUGIN || '';
+	// row 5 needs a built play-side plugin file, which is not part of this repo: a run that has one names it
+	if (realPlugin) {
+		console.log('\n=== 5. play page with the built play-side plugin: it reads the list itself ===');
+		const REAL_URL = h.URL + '__deny-real-plugin.js';
+		const appOrigin = new URL(h.URL).origin;
+		/** @type {{url: string, cookie: string, auth: string}[]} */
+		const listReads = [];
+		/** @type {any} */
+		let held5 = null;
+		const five = await openPlay(browser, { cloudPluginUrl: REAL_URL }, async (c) => {
+			// nothing of this page reaches a real server: every other origin is cut, but for the list
+			await c.route((url) => url.origin !== appOrigin, (route) => route.abort());
+			await c.route('**/api/tp/lib/denylist', async (route) => {
+				const hd = route.request().headers();
+				listReads.push({ url: route.request().url(), cookie: hd.cookie || '', auth: hd.authorization || '' });
+				await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ v: 1, digests: [], pieces: process.env.DENY_CF === 'off' ? [] : [stamp(BAD)] }) });
+			});
+			held5 = await heldPlugin(c, REAL_URL, require('node:fs').readFileSync(realPlugin, 'utf8'));
+		});
+		await h.eventually(async () => held5.asked(), (n) => n >= 1, '5. premise: the play page asks for its plugin', 30000).catch(() => null);
+		await load(five.P, payload);
+		await setPlay(five.P, true);
+		held5.release();
+		await h.eventually(() => pos(five.P, goodBox), (p) => p && Math.abs(p[0] - 2) < 1e-6, '5. premise: the scene runs (the other script moved its box)', 20000).catch(() => null);
+		h.check((await five.P.evaluate(() => typeof window.__tp.test.v1.cloudHooks.libraryProvider === 'object')) === true, '5. premise: the facade is the play page');
+		await five.P.waitForTimeout(1500);
+		h.check(listReads.length === 1, '5. the play-side plugin read the list once (' + listReads.length + ')');
+		h.check(listReads.length > 0 && listReads.every((r) => !r.cookie && !r.auth), '5. without a cookie or a token');
+		h.check(((await pos(five.P, badBox)) ?? [0, 0, 9])[2] === 0, '5. the deny-listed script never starts');
+		await h.eventually(() => notice(five.P), (n) => !!n && n.text.includes(REMOVED), '5. the play notice gives the fixed reason', 10000).catch(() => null);
+		await five.ctx.close();
+	}
 
 	await h.finish(browser);
 });

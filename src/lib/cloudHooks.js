@@ -1,6 +1,7 @@
 import { writable, get } from 'svelte/store';
 import { safeStorage, storageIsolated } from './safeStorage';
 import { exportMode } from './export/exportBoot.js';
+import { playEntry } from './play/playEntry.js';
 
 /**
  * Open-core extension points (roadmap #13 batch M1). These seams are INERT in the
@@ -133,7 +134,9 @@ let capabilityProvider = null;
 export function cloudPluginExpected() {
 	// 61 G3: a "Test with players" bot never loads the hosted tier (it would sign in as the host's account)
 	if (exportMode || storageIsolated) return false;
-	return !!(import.meta.env?.VITE_CLOUD_PLUGIN || safeStorage.getItem('cloudPluginUrl'));
+	if (import.meta.env?.VITE_CLOUD_PLUGIN || safeStorage.getItem('cloudPluginUrl')) return true;
+	// the play entry may name its own build (cloudPlugin.pluginUrl): that alone is a plugin to wait for
+	return !!(playEntry && (import.meta.env?.VITE_CLOUD_PLAY_PLUGIN || safeStorage.getItem('cloudPlayPluginUrl')));
 }
 
 let rolesSettled = false;
@@ -142,6 +145,21 @@ let rolesSettled = false;
 export function rolesPending() {
 	return !rolesSettled && cloudPluginExpected();
 }
+
+/** who waits for the plugin to speak (whenRolesSettled) @type {(() => void)[]} */
+let settleWaiters = [];
+
+/** Resolves once the plugin has spoken: at once when it already has, or when none is to come. @returns {Promise<void>} */
+export function whenRolesSettled() {
+	return rolesPending() ? new Promise((resolve) => settleWaiters.push(resolve)) : Promise.resolve();
+}
+
+/** tests only */
+export const rolesDebug = {
+	reset() {
+		rolesSettled = false;
+	}
+};
 
 /** @param {string} msgType @returns {boolean} on the floor: applied whatever anybody's role is */
 export function isFloorMessage(msgType) {
@@ -192,6 +210,9 @@ export function holdUntilRoles(peerId, data, run) {
 export function settleRoles() {
 	if (rolesSettled) return;
 	rolesSettled = true;
+	const waiters = settleWaiters;
+	settleWaiters = [];
+	for (const resolve of waiters) resolve();
 	const due = held;
 	held = [];
 	heldBy.clear();

@@ -93,6 +93,26 @@ describe('a private open that stops half way', () => {
 		privateSceneCleared();
 		expect(privateOpenInFlight()).toBe(false);
 	});
+	it('a second open over a standing one still hears its own end; the look that comes back is the one from before the first', () => {
+		let liveA = true;
+		let liveB = false;
+		const calls = [];
+		const endA = beginPrivateOpen('A', () => liveA, () => calls.push('look A'), () => calls.push('gone A'));
+		privateSceneCleared(); // A's load clears the old scene
+		liveA = false; // B takes over, A's content stands
+		endA();
+		liveB = true;
+		const endB = beginPrivateOpen('B', () => liveB, () => calls.push('look B'), () => calls.push('gone B'));
+		privateSceneCleared(); // B's own clear: A is gone, B's content follows
+		liveB = false; // a third click stops B
+		endB();
+		expect(privateOpenInFlight()).toBe(true);
+		privateSceneCleared(); // that click was declined: its clear ends B
+		expect(privateOpenInFlight()).toBe(false);
+		expect(calls).toContain('gone B'); // without it nobody is asked for the scene again
+		expect(calls.filter((c) => c === 'look A')).toHaveLength(2); // B inherited what stood before A
+		expect(calls).not.toContain('look B');
+	});
 	it('the newer load cleared before this one returned: over', () => {
 		let live = true;
 		const end = beginPrivateOpen('S', () => live);

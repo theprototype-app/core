@@ -191,9 +191,9 @@ export async function openKeptPrivate(name, live, load) {
 	const scene = String(name || 'Private scene');
 	const putLookBack = keepLook();
 	let takenBack = false;
-	const end = beginPrivateOpen(scene, live, () => {
+	// (its own end is heard apart from the look: over a stopped open the look put back is that one's)
+	const end = beginPrivateOpen(scene, live, putLookBack, () => {
 		takenBack = !loading(); // cleared by a Cancel, not by a newer load's own clear
-		putLookBack();
 	});
 	let opened = false;
 	try {

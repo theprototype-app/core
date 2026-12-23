@@ -83,7 +83,7 @@
 	</Section>
 
 	<Section variant="card" label="Pen and touch">
-		<SettingRow id="row-pen-only" label="Pen only draws" description="Once a pen touches the screen, fingers pan and pinch-zoom instead of painting (UV editor and painting on the model).">
+		<SettingRow id="row-pen-only" label="Pen only draws" description="Once a pen touches the screen, one finger does nothing and two move the view (UV editor and painting on the model).">
 			<Toggle id="pen-only-draws" label="Pen only draws" bind:checked={$penOnlyDraws} />
 		</SettingRow>
 	</Section>

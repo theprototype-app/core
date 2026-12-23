@@ -27,6 +27,7 @@
 		configOf
 	} from '$lib/humanoid/humanoidRig.js';
 	import * as rig from '$lib/rig/rigFixes.js';
+	import { brushFingers, holdBrushTouch } from '$lib/brushTouch.js';
 	import * as THREE from 'three';
 
 	const pickedBone = rig.pickedBone;
@@ -115,6 +116,13 @@
 	/** @type {HTMLCanvasElement | null} */
 	let canvas = null;
 	let painting = false;
+	/** @type {(() => void) | null} */
+	let release = null;
+	// one finger is the brush's (beside the model it does nothing), two turn the view and drop the stroke
+	const fingers = brushFingers(() => {
+		if (painting) rig.cancelStroke();
+		painting = false;
+	});
 	const ray = new THREE.Raycaster();
 	/** @param {PointerEvent} e */
 	function hit(e) {
@@ -136,27 +144,36 @@
 	}
 	/** @param {PointerEvent} e */
 	function down(e) {
-		if (!brushOn || !$pickedBone || e.button !== 0 || e.target !== canvas) return;
+		if (!brushOn || e.button !== 0 || e.target !== canvas) return;
+		if (e.pointerType === 'touch') {
+			e.stopPropagation();
+			e.stopImmediatePropagation();
+		}
+		if (!fingers.press(e) || !$pickedBone) return;
 		const p = hit(e);
 		if (!p) return;
 		e.stopPropagation();
 		e.stopImmediatePropagation();
 		e.preventDefault();
 		painting = true;
+		fingers.own(e);
 		rig.beginStroke(uuid, $pickedBone);
 		rig.strokeAt(p, radius, erase ? -strength : strength);
 	}
 	/** @param {PointerEvent} e */
 	function move(e) {
-		if (!painting) return;
+		fingers.track(e);
+		if (!painting || fingers.foreign(e)) return;
 		e.stopPropagation();
 		const p = hit(e);
 		if (p) rig.strokeAt(p, radius, (erase ? -strength : strength) * 0.25);
 	}
 	/** @param {PointerEvent} e */
 	function up(e) {
-		if (!painting) return;
+		fingers.lift(e);
+		if (!painting || fingers.foreign(e)) return;
 		e.stopPropagation();
+		fingers.done();
 		painting = false;
 		void rig.endStroke();
 	}
@@ -166,11 +183,16 @@
 		window.addEventListener('pointerdown', down, true);
 		window.addEventListener('pointermove', move, true);
 		window.addEventListener('pointerup', up, true);
+		window.addEventListener('pointercancel', up, true);
+		release ??= holdBrushTouch();
 	}
 	function detachBrush() {
 		window.removeEventListener('pointerdown', down, true);
 		window.removeEventListener('pointermove', move, true);
 		window.removeEventListener('pointerup', up, true);
+		window.removeEventListener('pointercancel', up, true);
+		release?.();
+		release = null;
 		canvas = null;
 	}
 	$effect(() => {

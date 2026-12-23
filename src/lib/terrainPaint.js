@@ -133,7 +133,7 @@ function brushIndexOf(object) {
 
 // ---- paint -----------------------------------------------------------------------------
 
-/** @type {{uuid: string, before: Uint8Array | null, res: number, changed: boolean} | null} */
+/** @type {{uuid: string, before: Uint8Array | null, res: number, changed: boolean, sent?: boolean} | null} */
 let paintStroke = null;
 let lastPaintPreview = 0;
 
@@ -181,6 +181,7 @@ export function paintStrokeMove(uuid, x, z, dt, radius, strength) {
 		lastPaintPreview = now;
 		const s = liveSplat(objectOf(uuid));
 		if (s) sendSplat(uuid, s.bytes, s.res);
+		paintStroke.sent = true;
 	}
 }
 
@@ -213,6 +214,15 @@ export function endPaintStroke() {
 	applyTerrainSplat(stroke.uuid, s.bytes, s.res);
 	sendSplat(stroke.uuid, after, s.res);
 	recordEntry({ kind: 'terrainSplat', uuid: stroke.uuid, before: { bytes: stroke.before, res: stroke.res }, after: { bytes: after, res: s.res } });
+}
+
+/** Drop the open paint stroke: the map goes back as it was (on the peers too), no undo step. */
+export function cancelPaintStroke() {
+	const stroke = paintStroke;
+	paintStroke = null;
+	if (!stroke || !objectOf(stroke.uuid)) return;
+	applyTerrainSplat(stroke.uuid, stroke.before, stroke.res);
+	if (stroke.sent) sendSplat(stroke.uuid, stroke.before, stroke.res);
 }
 
 registerHistoryKind('terrainSplat', (entry, state) => {
@@ -325,7 +335,7 @@ export function splatResolutionOf(uuid) {
 // ---- scatter ----------------------------------------------------------------------------
 
 /** @type {{uuid: string, before: any, key: string, list: any[], set: any, others: any[], changed: boolean, seed: number,
- *   generated: any[], erased: Set<string>, mesh?: boolean} | null} */
+ *   generated: any[], erased: Set<string>, mesh?: boolean, sent?: boolean} | null} */
 let scatterStroke = null;
 let lastScatterPreview = 0;
 
@@ -528,6 +538,7 @@ export function scatterStrokeMove(uuid, x, z, radius, y = 0) {
 	const now = performance.now();
 	if (now - lastScatterPreview > PREVIEW_MS) {
 		lastScatterPreview = now;
+		if (scatterStroke) scatterStroke.sent = true;
 		send({ type: 'objectparams', parameter: 'terrainScatter', uuid, terrainScatter: objectOf(uuid)?.userData?.terrainScatter ?? null });
 	}
 }
@@ -539,6 +550,15 @@ export function endScatterStroke() {
 	const after = objectOf(st.uuid)?.userData?.terrainScatter ?? null;
 	send({ type: 'objectparams', parameter: 'terrainScatter', uuid: st.uuid, terrainScatter: after });
 	recordEntry({ kind: 'terrainScatter', uuid: st.uuid, before: { block: st.before }, after: { block: after } });
+}
+
+/** Drop the open scatter stroke: what it added or erased goes back (on the peers too), no undo step. */
+export function cancelScatterStroke() {
+	const st = scatterStroke;
+	scatterStroke = null;
+	if (!st?.changed || !objectOf(st.uuid)) return;
+	applyTerrainScatter(st.uuid, st.before);
+	if (st.sent) send({ type: 'objectparams', parameter: 'terrainScatter', uuid: st.uuid, terrainScatter: st.before });
 }
 
 registerHistoryKind('terrainScatter', (entry, state) => {

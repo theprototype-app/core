@@ -157,6 +157,12 @@ export function isDrawing() {
 	return points.length > 0;
 }
 
+/** Drop the stroke: no object, no undo entry */
+export function cancelStroke() {
+	points = [];
+	endStroke(); // takes the preview away, here and on the peers; no points = no object
+}
+
 /** Finish the stroke: tube mesh into objectsGroup + replicate + undo entry */
 export function endStroke() {
 	const stroke = points;

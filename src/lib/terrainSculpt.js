@@ -13,10 +13,12 @@ import {
 	beginPaintStroke,
 	paintStrokeMove,
 	endPaintStroke,
+	cancelPaintStroke,
 	beginScatterStroke,
 	scatterStrokeMove,
 	isMeshHost,
 	endScatterStroke,
+	cancelScatterStroke,
 	terrainStrokeOpen
 } from './terrainPaint';
 // 51 E4: the Scatter brush's edit tools (erase / rotate / scale / relax brushes, select)
@@ -25,6 +27,7 @@ import {
 	beginEditStroke,
 	editStrokeMove,
 	endEditStroke,
+	cancelEditStroke,
 	editStrokeOpen,
 	startScatterEditSession,
 	endScatterEditSession,
@@ -64,6 +67,8 @@ export const sculptStrength = writable(0.5);
 let weld = null;
 /** @type {Float32Array | null} stroke-start snapshot */
 let strokeBefore = null;
+/** did this stroke send a preview? (a cancelled one takes it back on the peers too) */
+let strokeSent = false;
 let lastPreview = 0;
 /** @type {any} scene-root brush cursor ring */
 let cursor = null;
@@ -599,6 +604,7 @@ export function beginStroke(uuid) {
 	const object = objectOf(uuid);
 	if (!object?.geometry?.attributes?.position) return;
 	strokeBefore = object.geometry.attributes.position.array.slice();
+	strokeSent = false;
 	// 99 K6: one mesh-hash build per stroke (the first dab re-indexes; drift starts at 0 again)
 	if (meshWeld) meshWeld.hash = null;
 }
@@ -627,8 +633,10 @@ export function strokeMove(uuid, x, z, dt = 0.016, y = 0) {
 		// carries the result — peers see where you got to, not every pass.
 		const floats = object?.geometry?.attributes?.position?.array?.length ?? 0;
 		// 99 K2: meshCommit's one sender (positions only); false = offline, nothing sent
-		if (object && previewReplicable(floats) && sendMeshGeo(uuid, object.geometry.attributes.position.array))
+		if (object && previewReplicable(floats) && sendMeshGeo(uuid, object.geometry.attributes.position.array)) {
 			lastPreview = now;
+			strokeSent = true;
+		}
 	}
 	pokeScene();
 }
@@ -657,6 +665,27 @@ export function endStroke() {
 		const a = Array.from(after);
 		void withFaceEdit((fe) => fe.commitMeshGeoSnapshot(uuid, b, a));
 	}
+}
+
+/** Drop the open stroke: everything goes back as it was, here and on the peers, with no undo step. */
+export function cancelStroke() {
+	cancelPaintStroke();
+	cancelScatterStroke();
+	cancelEditStroke();
+	const before = strokeBefore;
+	strokeBefore = null;
+	const uuid = get(sculptObject);
+	const object = uuid ? objectOf(uuid) : null;
+	const position = object?.geometry?.attributes?.position;
+	// another mesh by now (a peer's edit, an undo): that one stays
+	if (!before || !uuid || !position || position.array.length !== before.length || !positionsDiffer(before, position.array)) return;
+	position.array.set(before);
+	position.needsUpdate = true;
+	object.geometry.computeVertexNormals();
+	object.geometry.computeBoundingSphere();
+	rebuildSculptCaches(object);
+	if (strokeSent) sendMeshGeo(uuid, position.array);
+	pokeScene();
 }
 
 /** 99 K6: did the stroke move anything? The typed-array form of the JSON.stringify compare it replaces, with the

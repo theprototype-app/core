@@ -68,12 +68,12 @@
 	{/each}
 </div>
 <!-- 103 H2: fingers stop drawing once a pen is seen -->
-<label class="mt-2 flex items-center gap-2 text-[11px] text-text-muted" title="Once a pen touches the screen, fingers pan and pinch-zoom instead of painting. Turn off to paint with a finger too.">
+<label class="mt-2 flex items-center gap-2 text-[11px] text-text-muted" title="Once a pen touches the screen, one finger does nothing and two move the view. Turn off to paint with a finger too.">
 	<input id="uv-pen-only" type="checkbox" class="tp-check" checked={$penOnlyDraws}
 		onchange={(e) => penOnlyDraws.set(e.currentTarget.checked)} />
 	Pen only draws
 </label>
-{#if $penSeen && $penOnlyDraws}<p id="uv-pen-only-note" class="mt-0.5 text-[10px] text-text-faint">Pen found: one finger pans, two pinch-zoom.</p>{/if}
+{#if $penSeen && $penOnlyDraws}<p id="uv-pen-only-note" class="mt-0.5 text-[10px] text-text-faint">Pen found: one finger does nothing, two zoom and pan.</p>{/if}
 <div class="mt-3 text-[11px] text-text-muted">Channel</div>
 <div id="paint-channel" class="mt-1 grid grid-cols-4 gap-1" role="radiogroup" aria-label="Paint channel">
 	{#each CHANNEL_CHOICES as [value, label, hint] (value)}

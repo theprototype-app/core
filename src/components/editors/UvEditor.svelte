@@ -516,7 +516,7 @@
 	// delegated handler, and a drag whose pointerdown never arrived then jumps by
 	// the pointer's ABSOLUTE position (the DragRow trap, 16-Q3). pointermove/up
 	// live on WINDOW so a drag survives leaving the canvas box.
-	let gesture = $state(/** @type {'idle'|'pan'|'drag'|'box'|'lasso'|'paint'|'pivot'|'pinch'} */ ('idle'));
+	let gesture = $state(/** @type {'idle'|'pan'|'drag'|'box'|'lasso'|'paint'|'pivot'|'pinch'|'still'} */ ('idle'));
 	// 103 H2: which pointer owns the gesture. A pen's or a finger's gesture listens to ITS pointer only, so a palm
 	// resting on the screen (or a second finger) cannot end the pen's stroke; a mouse gesture is as before.
 	let gestureId = -1;
@@ -902,6 +902,7 @@
 			return;
 		}
 		if (gesture === 'pinch') return;
+		if (gesture === 'idle' && $uvTool === 'paint' && e.pointerType === 'touch' && touches.size >= 2) return startPinch();
 		if (!target || !viewable.ok) return;
 		// a modal grab is running: its own capture handler commits on this press
 		if (grab.isModal()) return;
@@ -956,9 +957,10 @@
 		// The stroke opens ASYNChronously (the canvas has to carry the existing
 		// texture before the first dab), so claim the gesture NOW and let the
 		// pending moves queue behind the seed.
-		// 103 H2: once a pen is seen, a finger in Paint pans instead of drawing ("Pen only draws")
-		if ($uvTool === 'paint' && !mayDraw(e)) {
-			gesture = 'pan';
+		// With the brush in hand one finger only paints: beside the picture, or once a pen is seen ("Pen only draws"), it
+		// does nothing; two fingers zoom and pan (lib/brushTouch.js is the same rule in the viewport)
+		if ($uvTool === 'paint' && (!mayDraw(e) || (e.pointerType === 'touch' && besidePicture(x, y)))) {
+			gesture = 'still';
 			attachDragListeners();
 			return;
 		}
@@ -1062,6 +1064,12 @@
 		}
 		if (!extendKey(e)) pendingClear = true; // a plain marquee/click replaces
 	}
+
+	/** is a view point off the 0..1 picture, by more than a finger's slack? @param {number} x @param {number} y */
+	const besidePicture = (x, y) => {
+		const off = (/** @type {number} */ a, /** @type {number} */ b) => Math.max(a, b) < 0 || Math.min(a, b) > 1;
+		return off(toU(x - 12), toU(x + 12)) || off(toV(y - 12), toV(y + 12));
+	};
 
 	/** a pen's or a finger's gesture answers to its own pointer only */
 	const strictGesture = () => gestureType === 'pen' || gestureType === 'touch';

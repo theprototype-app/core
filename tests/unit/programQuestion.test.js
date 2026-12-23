@@ -236,6 +236,20 @@ describe('a question the host could not show, because earlier ones are open, is 
 		expect(sent).toHaveLength(2);
 		handleConfirmRelay(HOST, { type: 'agentconfirmans', id: b.confirmId, allow: false });
 	});
+	it('a No on a relayed call answers its repeats, and old ones are not kept for the life of the page', async () => {
+		const r = (/** @type {number} */ k) => ({ tool: 'clear_scene', summary: 'clear the whole scene', asker: 'Builder', requestId: 'keep' + k, call: 'clear_scene\n{}', waitS: 0 });
+		for (let k = 0; k < 300; k++) {
+			const q = await askRelayOwner(r(k));
+			handleConfirmRelay(HOST, { type: 'agentconfirmans', id: q.confirmId, allow: false });
+		}
+		expect(sent).toHaveLength(300);
+		expect((await askRelayOwner(r(299))).status).toBe('denied'); // a late one: the old No, no new card
+		expect(sent).toHaveLength(300);
+		const again = await askRelayOwner(r(0)); // an early one is gone: asked again, never a silent yes
+		expect(again.status).toBe('pending');
+		expect(sent).toHaveLength(301);
+		handleConfirmRelay(HOST, { type: 'agentconfirmans', id: again.confirmId, allow: false });
+	});
 	it('host and admin asked: a full tab leaves the answer to the other one', async () => {
 		/** @type {any} */ (rolesInfo).set({ roleOf: (/** @type {string} */ id) => (id === 'adm' ? 'admin' : 'editor') });
 		link(HOST, 'adm');

@@ -553,6 +553,17 @@ function inviterChatQuestion(from, id) {
 	], undefined, { holds: name });
 }
 
+/** a relayed question that ended without an Allow answers a repeat of the same call: for an hour, the newest 256 */
+const RELAY_KEEP_MS = 60 * 60_000;
+const RELAY_KEEP = 256;
+/** @param {number} now */
+function sweepRelayAsks(now) {
+	const over = [...asks.values()].filter((a) => a.owner === 'relay' && statusOf(a) !== 'pending' && a.status !== 'allowed');
+	over.forEach((a, i) => {
+		if (now - a.at > RELAY_KEEP_MS || i < over.length - RELAY_KEEP) asks.delete(a.id);
+	});
+}
+
 /**
  * team-demo-fixes (Team demo 3 step 9) — THIS agent page was asked by another agent (or a person's AI app) to do
  * something destructive: ask the agent's owner — the person who let it in, the session's host — on their screen,
@@ -565,6 +576,7 @@ function inviterChatQuestion(from, id) {
  *   this page hosts: there is nobody to ask) · else the question's status
  */
 export async function askRelayOwner(r) {
+	sweepRelayAsks(Date.now());
 	const host = get(sessionHost);
 	// fable-read-870: no host to ask (this agent page hosts the session): nobody can answer, so it is a No, never a silent yes
 	if (!host) return { status: 'nobody', ownerName: 'my owner' };

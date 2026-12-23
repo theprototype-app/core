@@ -49,6 +49,11 @@ function connFor(peerId) {
 /** the pings still unanswered, by peer @type {Record<string, number[]>} */
 const pingsSent = Object.create(null);
 
+/** a peer that left is pinged no more: what it had not answered goes with it @param {string} peerId */
+export function forgetClockPings(peerId) {
+	delete pingsSent[peerId];
+}
+
 /** One ping. Returns false when there is no open conn to send it on. @param {string} peerId */
 export function sendClockPing(peerId) {
 	const conn = connFor(peerId);

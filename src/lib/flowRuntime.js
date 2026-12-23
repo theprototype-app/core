@@ -3532,6 +3532,7 @@ export const valueTypes = [
 	'gamepadaxis', // 21-E5: a stick, read LOCALLY (never streamed)
 	'onimpact', // PFX-C: physics impact trigger
 	'ontear', // a cloth tore: a handle map, __default pulse + torn
+	'onbreak', // a thing broke: a handle map, __default pulse + broken, place
 	'ongrab', // 30b (core-games): a player picked it up
 	'onhit', // 24-A A2: the knock's trigger — a handle map: __default pulse + speed/byMe
 	'onclap', // 31: two hands brought together — a handle map: __default pulse + point/byMe

@@ -154,6 +154,8 @@ let runMoveAt = 0;
 let stepperSeenAt = 0;
 /** @type {{from: string, name: string, seenAt: number, tries: number, skip: string[], timer: any, away?: boolean, paused?: boolean} | null} */
 let succession = null;
+/** the run is on its way from one peer to another: nobody steps it, and it has not stopped */
+export const runMoving = () => !!(pendingHandoff || succession);
 /** paused-handoff-edges (3): the peers whose votes promised to start a run handed over paused, paused @type {Set<string>} */
 const pausedTakers = new Set();
 /** paused-handoff-edges (3): how often an older build's successor started a paused run running here (debug) */
@@ -693,7 +695,10 @@ function rebuildColliders(entry, p) {
 		world.removeCollider(c, true);
 	});
 	entry.colliders = [];
-	createCollidersFor(entry.object, entry.body, p ?? {}, entry.mode === 'dynamic', entry);
+	const made = createCollidersFor(entry.object, entry.body, p ?? {}, entry.mode === 'dynamic', entry);
+	// nothing of it is left: it stays where it broke
+	entry.body.setEnabled(!!made);
+	if (!made) entry.shapeKey = shapeKeyOf(p ?? {}, entry.object);
 	if (entry.mode === 'dynamic') applyFreeze(entry.body, p?.freeze); // set OR clear
 	// the write-back bookkeeping changed shape: refresh the deviation baseline
 	entry.lastWritten.pos.copy(entry.object.position);
@@ -911,7 +916,8 @@ function shapeKeyOf(p, object) {
 		cs: p?.colliderScale ?? null, // CL-C: node shape scale
 		g: p?.group ?? null, // 36 X5: collision group + filter
 		cw: p?.collidesWith ?? null,
-		src: p?.colliderSource ?? null // CL-C: 'object' shape source uuid
+		src: p?.colliderSource ?? null, // CL-C: 'object' shape source uuid
+		b: softNow()?.standing.get(object?.uuid)?.rev // E7: what of it still stands
 	});
 }
 
@@ -919,6 +925,8 @@ function shapeKeyOf(p, object) {
  * shape — resolve those extras into the shared spec. 36 X2: `dynamic` turns an
  * exact (trimesh) pick into its hull. @param {any} object @param {any} p @param {boolean} dynamic */
 function specOf(object, p, dynamic) {
+	const left = softNow()?.standing.get(object?.uuid);
+	if (left) return left.spec(object); // broken in this run: the pieces that stand, or nothing
 	const sourceObject = p?.colliderSource
 		? get(objectsGroup)?.getObjectByProperty('uuid', p.colliderSource)
 		: null;
@@ -1014,7 +1022,14 @@ function createCollidersFor(object, body, p, dynamic, entry, knownSpec) {
 		// has to be explicit or a default body (rapier: member of EVERY group)
 		// would slip through any filter that names one group
 		desc.setCollisionGroups(interactionGroups(p?.group ?? 'default', p?.collidesWith));
-		const collider = world.createCollider(desc, body);
+		/** @type {any} */
+		let collider;
+		try {
+			collider = world.createCollider(desc, body);
+		} catch {
+			// a hull with no volume: the thing stands on its other parts
+			return;
+		}
 		colliders.push(collider);
 		colliderOwner.set(collider.handle, { uuid: object.uuid, entry, sensor: !!p?.sensor, object });
 	});
@@ -2202,6 +2217,7 @@ function stepInner(now) {
 	const perSubstep = (performance.now() - substepsStarted) / substeps;
 	substepEma = substepEma ? substepEma * 0.8 + perSubstep * 0.2 : perSubstep;
 	dispatchImpacts();
+	softNow()?.breakNow()?.stepped();
 	dispatchEnterExit();
 
 	/** @type {any} */
@@ -2308,6 +2324,7 @@ function queueContact(h1, h2, now) {
 		const other = handle === h1 ? h2 : h1;
 		const hit = groundHandles.has(other) ? null : colliderOwner.get(other);
 		const uuid = entry.object.uuid;
+		softNow()?.breakNow()?.met(entry, hit, () => closingSpeed(/** @type {any} */ (entry.preV), hit?.entry?.preV ?? null, RAPIER.contactNormal(world, handle, other)), () => RAPIER.contactPlace(world, handle, other)?.point ?? null);
 		const fall = -entry.preV.y;
 		const down = fall >= IMPACT_MIN_DOWN_VY && now - (lastImpactAt.get(uuid) ?? -Infinity) >= IMPACT_COOLDOWN_MS ? fall : null;
 		let speed = null;

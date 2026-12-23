@@ -50,6 +50,7 @@ const TEMPLATE_FILES = [
 	'harbour',
 	// cloth that tears: a gale, a swinging blade, a veil that parts
 	'torn-banners',
+	'castle-siege',
 	// wind zones: a stage fan and an air grate, no weather
 	'fan-stage',
 	// rain and wet surfaces: neon in the puddles, dry under the awning and by the fire

@@ -67,7 +67,7 @@ describe('the getstate feature', () => {
 		const a = handler.indexOf('\nconst WORLD_PUSH = Object.freeze([');
 		const list = handler.slice(a, handler.indexOf('\n]);', a));
 		const rows = [...list.matchAll(/\{ name: '([a-z ]+)',( late: true,)?( handshakeOnly: true,)? msgs:/g)].map((m) => m[1] + (m[2] ? ' late' : '') + (m[3] ? ' handshakeOnly' : ''));
-		expect(rows).toEqual(['environment', 'music', 'sound edits', 'scene panels', 'physics', 'transport handshakeOnly', 'patch handshakeOnly', 'looks', 'bake', 'game late', 'kit late', 'kit entities late', 'behaviours late', 'torn cloth late']);
+		expect(rows).toEqual(['environment', 'music', 'sound edits', 'scene panels', 'physics', 'transport handshakeOnly', 'patch handshakeOnly', 'looks', 'bake', 'game late', 'kit late', 'kit entities late', 'behaviours late', 'torn cloth late', 'broken things late']);
 		// each document is built in the list and nowhere else in the file
 		for (const call of ['environmentState()', 'musicState()', 'scenePhysicsState()', 'transportState()', 'patchState()', 'scenePostStates()', 'gameStatePayload()', 'kitPayload()', 'kitEntityPayloads()', 'behaviourPayloads()'])
 			expect(handler.split(call).length - 1, call).toBe(1);

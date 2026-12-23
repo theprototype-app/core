@@ -140,12 +140,12 @@ void RE_Direct_Hair(const in IncidentLight directLight, const in vec3 geometryPo
 	spec += HR_SHEEN * (1.0 - f) * (1.0 - f) * f * lit * pow(colour, vec3(0.6 / cosD)) * hrTint * HR_COLOURED;
 	#ifdef TP_HAIR_STRANDS
 		// water runs round each soaked lock and mirrors the light
-		spec += mix(vec3(1.0), own, 0.65) * hrWet * 0.13 * lit * pow(saturate(dot(geometryNormal, normalize(L + V))), 90.0);
+		spec += mix(vec3(1.0), own, 0.65) * hrWet * 0.17 * lit * pow(saturate(dot(geometryNormal, normalize(L + V))), 90.0);
 	#endif
 	spec *= hrGloss;
 	#ifdef TP_HAIR_STRANDS
 		// soaked, the coat lies smooth: one broad band of shine in the hair's own colour goes round the head
-		spec += mix(vec3(1.0), own, 0.7) * hrWet * 0.045 * hrLobe(0.13, s + 0.06) * cosHalf * lit * lit * (0.6 + 0.4 * hrGloss);
+		spec += mix(vec3(1.0), own, 0.8) * hrWet * 0.022 * hrLobe(0.07, s + 0.06) * cosHalf * lit * lit * (0.3 + 0.7 * hrGloss);
 		// a hair is thinner than the glint on it: past this it only makes dotted lines
 		spec = spec / (1.0 + 0.9 * max(max(spec.r, spec.g), spec.b) * (1.0 + 1.5 * hrWet));
 	#endif
@@ -202,6 +202,8 @@ if (!hrOn) {
 	material.specularColor *= 1.0 - under;
 	material.specularColorBlended *= 1.0 - under;
 	material.specularF90 *= 1.0 - under;
+	material.diffuseColor *= 1.0 - 0.5 * under;
+	material.diffuseContribution = material.diffuseColor;
 	#ifdef USE_CLEARCOAT
 		material.clearcoat *= 1.0 - under;
 	#endif
@@ -410,7 +412,7 @@ void hsStrand() {
 	if (soak > 0.0 && !fine) {
 		// and neighbouring guides into one lock, thick and with one tip, that swings a little to its own side
 		float lead = texelFetch(hsTex, ivec2(last + 1, g0), 0).w, turn = fract(lead * 0.618 + 0.31);
-		float join = soak * hsTogether(lead, last) * smoothstep(0.35, 1.0, t) * 0.85; // late: a chord between two guides would cut through the head
+		float join = soak * hsTogether(lead, last) * smoothstep(0.35, 1.0, t) * 0.85 * edge; // late: a chord between two guides would cut through the head
 		vec3 over = hsCell(k, lead) - hsCell(k, aGuide.x);
 		p += over * join + up * length(over) * 0.3 * join; // round the head, not through it
 		p += normalize(cross(T, up) + vec3(1e-6)) * reach * soak * (0.11 * (turn - 0.5) * t * t + 0.02 * sin(turn * 40.0 + t * 7.0) * t);
@@ -477,7 +479,7 @@ export function strandVertex(source, lit, body = STRAND_VERTEX) {
 			.replace('#include <beginnormal_vertex>', 'hsStrand();\nvec3 objectNormal = hsN;')
 			.replace('#include <project_vertex>', '#include <project_vertex>\nif (hsGone) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);\nvHsT = (viewMatrix * vec4(hsT, 0.0)).xyz;\nvHsN = (viewMatrix * vec4(hsN, 0.0)).xyz;\nvHsK = hsK;\nvHsR = aRand;\nvHsF = hsF;')
 			// a shadow is looked up a little off the head: hair would speckle itself, its own depth is hsK.z
-			.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n#if defined( USE_SHADOWMAP ) || NUM_SPOT_LIGHT_COORDS > 0\n\tworldPosition.xyz += normalize(hsN) * (hsForm.y + hsForm.x * 20.0);\n#endif');
+			.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n#if defined( USE_SHADOWMAP ) || NUM_SPOT_LIGHT_COORDS > 0\n\tworldPosition.xyz += normalize(hsN) * (hsForm.y + hsForm.x * 20.0) * (1.0 + hsWet);\n#endif');
 	else s = s.replace('void main() {', 'void main() {\n\thsStrand();').replace('#include <project_vertex>', '#include <project_vertex>\nif (hsGone) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);');
 	return s;
 }

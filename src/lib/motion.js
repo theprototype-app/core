@@ -56,6 +56,23 @@ export function resolveReducedMotion(pref, system) {
 /** true = make motion instant */
 export const reducedMotion = derived([motionPref, systemReducedMotion], ([$p, $s]) => resolveReducedMotion($p, $s));
 
+// FLASHING LIGHTS (Settings > Accessibility): lightning and Screen Flash. 'system' follows the Motion answer above;
+// 'reduce' swells instead of flashing; 'standard' flashes, still at most twice a second (storm/flashGuard.js: no setting
+// lifts that).
+export const FLASH_KEY = 'ui:flash';
+/** @param {unknown} v @returns {'system' | 'reduce' | 'standard'} */
+export function normalizeFlash(v) {
+	return v === 'reduce' || v === 'standard' ? v : 'system';
+}
+export const flashPref = writable(normalizeFlash(safeStorage.getItem(FLASH_KEY)));
+flashPref.subscribe((v) => {
+	const value = normalizeFlash(v);
+	if (value === 'system') safeStorage.removeItem(FLASH_KEY);
+	else safeStorage.setItem(FLASH_KEY, value);
+});
+/** true = swell, do not flash */
+export const reducedFlash = derived([flashPref, reducedMotion], ([$f, $m]) => $f === 'reduce' || ($f !== 'standard' && $m));
+
 reducedMotion.subscribe((reduce) => {
 	if (typeof document !== 'undefined') document.documentElement.dataset.motion = reduce ? 'reduce' : 'full';
 });

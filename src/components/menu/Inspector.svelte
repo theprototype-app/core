@@ -252,22 +252,10 @@
 		envPresets,
 		peerEnvPresets,
 		presetPayload,
-		editRigComponent,
-		addEnvLight,
-		updateEnvLight,
-		removeEnvLight,
-		convertToEnvironment,
-		convertFromEnvironment,
-		snapshotPreset,
-		saveEnvPreset,
-		deleteEnvPreset,
-		exportEnvPreset,
-		importEnvPreset,
-		applyCustomPreset,
 		editEnvSky,
-		resetEnvParts,
 		previewEnvironment
 	} from '$lib/environment';
+	import { editRigComponent, addEnvLight, updateEnvLight, removeEnvLight, convertToEnvironment, convertFromEnvironment, snapshotPreset, saveEnvPreset, deleteEnvPreset, exportEnvPreset, importEnvPreset, applyCustomPreset, resetEnvParts } from '$lib/environmentEdit.js';
 	import {
 		globalScene,
 		objectsGroup,
@@ -2585,6 +2573,7 @@
 			<!-- 106 S1: Lights ▸ Shadow quality (scene data, lazy row); collapsed at first like every section but Environment
 				 and Scene look (78-int PL17, owner-approved) -->
 			<Section variant="panel" help="camera/#lights" label="Lights" closed aliases={['Shadow quality', 'Shadows', 'Soft shadows', 'Far shadows']}><Lazy load={() => import('./inspector/SceneShadowSection.svelte')} /></Section>
+			<Section variant="panel" label="Storm" closed aliases={['Lightning', 'Thunder', 'Weather']}><Lazy load={() => import('./inspector/StormSection.svelte')} /></Section>
 
 			<!-- rain and wet surfaces: scene data on the environment state, lazy row -->
 			<Section variant="panel" label="Rain and wetness" closed note={sectionNote('Rain and wetness')} aliases={['Rain', 'Wet', 'Puddles', 'Weather']}><Lazy load={() => import('./inspector/SceneRainSection.svelte')} /></Section>

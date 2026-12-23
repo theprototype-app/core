@@ -477,13 +477,13 @@ export default defineConfig({
 						// in the engine's file: the Inspector's Cloth section and the AI's settings import from here and must not fetch the
 						// engine. NOT in first-use: they do so statically.
 						{ name: 'soft-run', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](softbody[\\/](?!softProps\.js)[a-zA-Z]+|scatterColliders|colliderHelpers)\.js$/ },
-						// scene effects (files: group, never add): rain, wet surfaces, deep relief and long hair (later fur) ride ONE lazy file,
-						// fetched with the first rain, wet object, relief, rain setting or head of hair. Another scene effect adds its lazy plain-JS files here.
-						// Never what the boot holds (rainCore, wetGate), and plain JS only, as above. The records and the actions that
+						// scene effects (files: group, never add): rain, wet surfaces, deep relief, the storm, the layered fog and long hair (later fur)
+						// ride ONE lazy file, fetched with the first of them a scene uses. Another scene effect adds its lazy plain-JS files here.
+						// Never what the boot holds (rainCore, wetGate, stormHook, stormState), and plain JS only, as above. The records and the actions that
 						// write them, which the agent's fields and the Inspector import, are the small file beside it (with
 						// materialSlotsCore, which the same panels and tools share: no file more).
-						{ name: 'coat-record', priority: 51, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](hair[\\/](hairCore|hairActions)|fur[\\/](furCore|furActions)|weather[\\/](rainMath|rainPresets|wetActions)|water[\\/]waterActions|materialSlotsCore)\.js$/ },
-						{ name: 'scene-effects', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](weather[\\/](wetRuntime|wetMirror|wetShader|wetSources|rainFall)|hair[\\/](hairRuntime|hairStrands|hairShader|strandsCore)|fur[\\/](furRuntime|furShader|coatCore)|relief[\\/](reliefRuntime|reliefShader))\.js$/ },
+						{ name: 'coat-record', priority: 51, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](hair[\\/](hairCore|hairActions)|fur[\\/](furCore|furActions)|weather[\\/](rainMath|rainPresets|wetActions)|storm[\\/]stormPresets|water[\\/]waterActions|materialSlotsCore)\.js$/ },
+						{ name: 'scene-effects', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](fogShader|storm[\\/](stormRuntime|thunder)|weather[\\/](wetRuntime|wetMirror|wetShader|wetSources|rainFall)|hair[\\/](hairRuntime|hairStrands|hairShader|strandsCore)|fur[\\/](furRuntime|furShader|coatCore)|relief[\\/](reliefRuntime|reliefShader))\.js$/ },
 						// boot-diet (files: group, never add): 20 tiny editor-only modules of 0.3-3 KB, one lazy file (scripts/editor-bits.cjs has the rules)
 						{ name: 'editor-bits', priority: 50, includeDependenciesRecursively: true, test: createRequire(import.meta.url)('./scripts/editor-bits.cjs').EDITOR_BITS_TEST },
 						{ name: 'sandbox-engine', priority: 50, includeDependenciesRecursively: true, test: /([\\/]node_modules[\\/]quickjs-emscripten-core[\\/]|[\\/]src[\\/]lib[\\/]sandbox[\\/]guest(Sources|Math|Rig)\.js$)/ }

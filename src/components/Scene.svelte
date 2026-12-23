@@ -65,6 +65,7 @@
 	import { startPlayInteract, tickPlayInteract, stopPlayInteract, carriedUuid, editorInteractActive, cursorGrabStart, cursorGrabMove, cursorGrabEnd, interactClick } from '$lib/playInteract';
 	import { registerKeySessionProbe } from '$lib/shortcuts';
 	import { startKnock, tickKnock, stopKnock } from '$lib/knock';
+	import { tickStorm } from '$lib/storm/stormHook.js';
 	import { startClap, tickClap, stopClap } from '$lib/clap'; // 31: two hands together make something
 	import { tickMoveSmoothing } from '$lib/moveSmoothing';
 	import { moduleInteractiveGroups, fireClickMiss, runClickHandlers } from '$lib/moduleSDK';
@@ -448,6 +449,7 @@
 		// 24-A A1: the knock probes (hands in VR, the camera on desktop) against every
 		// dynamic body — inert unless the scene's knock block is on and a sim runs
 		tickKnock(performance.now(), camera.current);
+		tickStorm(camera.current); // lightning (nothing until a scene has a storm)
 		tickClap(performance.now()); // 31: the clap (VR hands, inert unless an On Clap node listens)
 		// 21-B: ease between a remote peer's ~10 Hz physics poses (no-op unless a
 		// remote peer is simulating and something is mid-ease)

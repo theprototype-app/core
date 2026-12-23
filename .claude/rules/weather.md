@@ -9,6 +9,11 @@ paths:
   - "tests/e2e/rain-*.test.cjs"
   - "tests/e2e/agent-rain.test.cjs"
   - "src/lib/wind/**"
+  - "src/lib/storm/**"
+  - "src/lib/environmentEdit.js"
+  - "src/components/menu/inspector/StormSection.svelte"
+  - "tests/unit/storm*.test.js"
+  - "tests/e2e/storm.test.cjs"
   - "src/lib/motion/sway*.js"
   - "src/components/menu/inspector/SceneWindSection.svelte"
   - "tests/unit/wind*.test.js"
@@ -16,7 +21,7 @@ paths:
 ---
 # Weather: rules
 
-Rain, wet surfaces and puddles; wind. Other weather effects add their bullets here. Water volumes and the Cinematic view have their own code.
+Rain, wet surfaces and puddles; wind; storm. Other weather effects add their bullets here. Water volumes and the Cinematic view have their own code.
 
 ## Data and sync
 - **Never send how wet the ground is.** It is a closed form of the rain record and the session clock, so every screen and every late joiner computes the same value. (`rainMath.js` `wetAt`)
@@ -60,6 +65,14 @@ Rain, wet surfaces and puddles; wind. Other weather effects add their bullets he
 - **A sway, scatter or particle shader change is made twice: the GLSL and its TSL twin in `cinematic/fxCover.js`.** The Cinematic view draws the twin, so one side alone looks right in one view only. Bump the deformer's `key` when its GLSL changes.
 - **In the Cinematic view, a covered material needs its own program key, and per-mesh data a reference node.** The renderer shares one build between equal keys, with the first object's uniforms or matrices: flags took the washing's settings and scattered trees vanished. (`cinematic/fxCover.js`: `coverDeform`, `scatterwind`)
 - **Setting the wind asks under its own name.** A standing yes to `set_sky` was given before it could change the wind, so the call passes `askAs: 'set_wind'`. (`ai/sceneSetupTools.js`: `setSkyTool`)
+
+## Storm
+- **A strike is computed, never sent.** Every screen has the storm and the session clock. `stormCore.js` stays pure: no `Math.random` or `Date`. A Lightning node uses its trigger's stamp.
+- **Read a storm only through `stormOf`.** It clamps every field. (`stormState.js`)
+- **Anything that flashes much of the view asks `flashGuard.allow` first.** Two flashes a second across all sources is a safety limit: nothing may lift it. Reduced = a slow swell, not a dimmer flash.
+- **The boot holds only `stormHook.js` and `stormState.js`.** A static import of the runtime puts it in Play's boot.
+- **A storm from the AI asks as `set_storm`.** An Always for `set_sky` predates flashes on every screen.
+- **Editor-only environment edits go in `environmentEdit.js`.** Play must not import it.
 
 ## Tests
 - `rain-wetness` measures pixels, `rain-cinematic` needs a real WebGPU adapter, `agent-rain` drives it all through the agent package.

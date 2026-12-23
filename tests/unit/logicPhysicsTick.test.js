@@ -146,11 +146,11 @@ describe('Logic + Music: a derived (scheduled) stamp lives on the definition', (
 	const sched = (/** @type {string} */ t) => /** @type {any} */ (nodeScheduleOf(t));
 	const rt = { num: Number, handleStamp: vi.fn(() => null) };
 
-	it('Delay, Sequence, On Beat and Euclid are the scheduled types; the runtime keeps no compare of them', () => {
-		expect(coreScheduledTypes().sort()).toEqual(['delay', 'euclid', 'onbeat', 'sequence']);
-		expect(coreScheduledTypes(true).sort()).toEqual(['euclid', 'onbeat']);
+	it('Delay, Sequence, On Beat, Euclid and On Lightning are the scheduled types; the runtime keeps no compare of them', () => {
+		expect(coreScheduledTypes().sort()).toEqual(['delay', 'euclid', 'onbeat', 'onlightning', 'sequence']);
+		expect(coreScheduledTypes(true).sort()).toEqual(['euclid', 'onbeat', 'onlightning']);
 		expect([sched('onbeat').beat, sched('euclid').beat]).toEqual(['grid', 'euclid']);
-		expect(registryErrors([{ group: 'T', nodes: [{ type: 'tx', label: 'Tx', defaults: {}, sockets: { out: 'event' }, card: 'AnimationNode', eval: null, schedule: { beat: true } }] }]).join()).toMatch(/not grid or euclid/);
+		expect(registryErrors([{ group: 'T', nodes: [{ type: 'tx', label: 'Tx', defaults: {}, sockets: { out: 'event' }, card: 'AnimationNode', eval: null, schedule: { beat: true } }] }]).join()).toMatch(/not grid, euclid or storm/);
 		expect(sched('sequence').steps).toEqual(['step1', 'step2', 'step3', 'step4']);
 		const src = readFileSync(new URL('../../src/lib/flowRuntime.js', import.meta.url), 'utf8');
 		for (const t of ['delay', 'sequence', 'onbeat', 'euclid']) expect(src.match(new RegExp(`type [!=]== '${t}'|\\['${t}'|'${t}'\\]`, 'g')) ?? [], t).toEqual([]);

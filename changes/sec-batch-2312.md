@@ -6,3 +6,6 @@
 - **Relief depth**: a surface is drawn no deeper than the Inspector allows, also when a file or another person set a larger depth.
 - **Private scenes**: a private restore that is stopped and then declined asks the people in the session for the scene again.
 - **Scripts and build programs**: an oversized answer from code made elsewhere is refused, a very long error name is cut, and a texture wrap that cannot be scaled is ignored.
+- **Allow once is one call**: when you allow a destructive call that one agent asked of another, a repeat of the same call asks you again.
+- **Breaking**: pieces break only while the scene runs and are taken from the device that decides them, and a burst of break messages can no longer hold up a frame.
+- **Session clock**: an absurd time or an answer nobody asked for no longer moves the shared clock.

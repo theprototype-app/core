@@ -7,6 +7,8 @@ import { viewportOverrides } from './viewportOverrides';
 // module, so the registerHistoryKind-in-the-body rule is not violated.
 import { registerHistoryKind, recordEntry } from './history';
 import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08
+import { flashGuard } from './storm/flashGuard.js';
+import { reducedFlash } from './motion';
 
 // L1 — the SCENE POST-PROCESSING STACK.
 //
@@ -196,18 +198,50 @@ const EMPTY_STACK = normalizeScenePost(null);
  * @type {import('svelte/store').Writable<Record<string, boolean>>} */
 export const lookOverride = writable(/** @type {Record<string, boolean>} */ ({}));
 
+// PHOTOSENSITIVITY: a switch that turns a document with effects on or off changes the whole view at once, and a
+// look node can flip it every tick. Such a change asks the shared flash guard first (as a document from the room
+// does, further down); a refused one waits, the newest per document, and is made as soon as the guard allows.
+/** @type {Map<string, boolean | null>} the switch changes that wait: null = hand the document back */
+const heldSwitch = new Map();
+/** @type {any} */
+let heldSwitchTimer = null;
+
+/** @param {string} key @param {boolean | null} on */
+function switchLook(key, on) {
+	heldSwitch.delete(key);
+	const doc = postStackFor(key);
+	const map = get(lookOverride);
+	const was = typeof map[key] === 'boolean' ? map[key] : doc.enabled !== false;
+	const seen = doc.effects.length > 0 && was !== (on ?? doc.enabled !== false);
+	const nowMs = typeof performance === 'undefined' ? Date.now() : performance.now();
+	if (seen && !flashGuard.allow(nowMs, get(reducedFlash))) {
+		heldSwitch.set(key, on);
+		heldSwitchTimer ??= setTimeout(() => {
+			heldSwitchTimer = null;
+			for (const [k, v] of [...heldSwitch]) {
+				try {
+					switchLook(k, v);
+				} catch {}
+			}
+		}, HELD_RETRY_MS);
+		return;
+	}
+	lookOverride.update((prev) => {
+		const next = { ...prev };
+		if (on === null) delete next[key];
+		else next[key] = on;
+		return next;
+	});
+}
+
 /** @param {string} key @param {boolean} on */
 export function setLookOverride(key, on) {
-	lookOverride.update((map) => ({ ...map, [key || POST_SCENE_KEY]: !!on }));
+	switchLook(key || POST_SCENE_KEY, !!on);
 }
 
 /** Hand a document back to its own `enabled`. @param {string} key */
 export function clearLookOverride(key) {
-	lookOverride.update((map) => {
-		const next = { ...map };
-		delete next[key || POST_SCENE_KEY];
-		return next;
-	});
+	switchLook(key || POST_SCENE_KEY, null);
 }
 
 /** A document with any runtime override folded in — what the renderer should use.
@@ -439,7 +473,7 @@ function commit(fn, key = POST_SCENE_KEY) {
 	// MONOTONIC per key (the shaderGraph lesson): a gesture writes several times in one
 	// millisecond, so a bare Date.now() gives those edits the SAME stamp and a receiver
 	// guarding with <= drops all but the first.
-	next.changedAt = nextStamp(postStackFor(key).changedAt || 0);
+	next.changedAt = localStamp(key);
 	postStacks.update((map) => ({ ...map, [key]: next }));
 	if (gesture) return next; // the gesture owns the entry and the broadcast
 	if (before) recordLookEntry(before, next, key);
@@ -492,7 +526,7 @@ registerHistoryKind('look', (entry, state) => {
 	applyingHistory = true;
 	try {
 		const next = normalizeScenePost(target);
-		next.changedAt = nextStamp(postStackFor(key).changedAt || 0);
+		next.changedAt = localStamp(key);
 		postStacks.update((map) => ({ ...map, [key]: next }));
 		broadcastScenePost(key);
 	} finally {
@@ -593,21 +627,106 @@ export function setScenePostEnabled(enabled, key = POST_SCENE_KEY) {
 
 // ---- replication ----------------------------------------------------------
 
+// PHOTOSENSITIVITY, the post stack's part (the sky's is in environment.js, the same rule). A document from the room
+// can change the whole picture at once, so every change of one that can be seen asks the shared flash guard first
+// (storm/flashGuard.js: two a second, one in two seconds when reduced), whatever its size and whichever document it
+// is. One that is refused waits here per document; a newer one takes its place, and what waits is shown as soon as
+// the guard allows, so this device ends on the room's documents.
+const HELD_RETRY_MS = 100;
+/** a stamp is a time on the session clock: one far ahead of it is not taken (the next change here is stamped one
+ * past the last, and a stamp near the largest number would leave no room for it) */
+const STAMP_AHEAD_MS = 24 * 60 * 60_000;
+/** @type {Map<string, PostStack>} per document, the newest received one that has not been shown yet */
+const held = new Map();
+/** @type {any} */
+let heldTimer = null;
+/** @type {Map<string, number>} the waiting documents that a load put in the line, and which load */
+const heldLoad = new Map();
+let loads = 0;
+let unlike = 0;
+
+/** what a document draws, as one string to compare; one with no effects is 'off' whatever else it holds (its own
+ * on / off switch is compared: a device's look override can draw a document that is switched off). A document
+ * with a value that JSON would blur (not a finite number, not a plain record or list) never compares equal.
+ * @param {PostStack} doc */
+function drawnOf(doc) {
+	if (!doc.effects.length) return 'off';
+	let blurred = false;
+	let text = '';
+	try {
+		text = JSON.stringify([doc.enabled !== false, doc.effects, doc.mode ?? 'append'], (key, v) => {
+			if (typeof v === 'number' ? !Number.isFinite(v) || Object.is(v, -0) : typeof v === 'bigint' || typeof v === 'function' || typeof v === 'symbol') blurred = true;
+			else if (v && typeof v === 'object' && !Array.isArray(v)) {
+				const proto = Object.getPrototypeOf(v);
+				if (proto !== Object.prototype && proto !== null) blurred = true;
+			}
+			return v;
+		});
+	} catch {
+		blurred = true;
+	}
+	// JSON text never starts with this character
+	return blurred ? '\u0000' + unlike++ : text;
+}
+
+/** a stamp for a change made here: newer than what shows AND than what waits for this document, which it replaces
+ * @param {string} key */
+function localStamp(key) {
+	const stamp = nextStamp(Math.max(postStackFor(key).changedAt || 0, held.get(key)?.changedAt || 0));
+	held.delete(key);
+	heldLoad.delete(key);
+	return stamp;
+}
+
+/** show what may be shown now: the scene's document first, then the others in the order they began to wait (a
+ * document sent again keeps its place, so no sender can keep another document waiting); the rest waits on */
+function showHeld() {
+	try {
+		const line = [...held].sort((a, b) => Number(b[0] === POST_SCENE_KEY) - Number(a[0] === POST_SCENE_KEY));
+		let passed = 0; // the load whose documents were let through in this run: one load is one change
+		for (const [key, doc] of line) {
+			const nowMs = typeof performance === 'undefined' ? Date.now() : performance.now();
+			const load = heldLoad.get(key) ?? 0;
+			// a camera's document that is new here is taken at once, so a joiner has them all however many a scene has.
+			// Once per document on this page (nothing a peer sends removes one), so it cannot repeat
+			const fresh = key !== POST_SCENE_KEY && !Object.hasOwn(get(postStacks), key);
+			if (!fresh && drawnOf(doc) !== drawnOf(postStackFor(key))) {
+				if (!(load && load === passed) && !flashGuard.allow(nowMs, get(reducedFlash))) break;
+				passed = load;
+			}
+			held.delete(key);
+			heldLoad.delete(key);
+			postStacks.update((map) => ({ ...map, [key]: doc }));
+		}
+	} finally {
+		if (held.size)
+			heldTimer ??= setTimeout(() => {
+				heldTimer = null;
+				showHeld();
+			}, HELD_RETRY_MS);
+	}
+}
+
 /** Remote/handshake apply: newest change wins (the environment/scenePhysics
- * pattern). @param {any} data */
+ * pattern). @param {any} data @returns {boolean} taken (shown now, or waiting to be) */
 export function applyRemoteScenePost(data) {
 	// a message with NO key is the scene document — which is every message a peer on
 	// a pre-camera-looks build sends, so this line is the whole of their interop story
 	const key = data && typeof data.key === "string" && data.key ? data.key : POST_SCENE_KEY;
+	if (key === '__proto__') return false; // no document has this name, and a map would not keep it as its own
 	const incoming = normalizeScenePost(data);
-	if (incoming.changedAt <= (postStackFor(key).changedAt || 0)) return false;
-	postStacks.update((map) => ({ ...map, [key]: incoming }));
+	if (!(incoming.changedAt <= sessionNow() + STAMP_AHEAD_MS)) return false;
+	if (incoming.changedAt <= Math.max(postStackFor(key).changedAt || 0, held.get(key)?.changedAt || 0)) return false;
+	held.set(key, incoming); // in the place its document already has in the line, when it has one
+	heldLoad.delete(key);
+	showHeld();
 	return true;
 }
 
 /** Handshake payload (singleton push, like environmentState/scenePhysicsState). */
 export function scenePostState(key = POST_SCENE_KEY) {
-	const state = postStackFor(key);
+	// a joiner is answered with the room's newest: the one that waits here, when one does
+	const state = held.get(key) ?? postStackFor(key);
 	return {
 		type: 'scenepost',
 		// SPREAD the whole document rather than listing its fields. Hand-listing dropped
@@ -625,7 +744,7 @@ export function scenePostState(key = POST_SCENE_KEY) {
 
 /** Every document, for the handshake full-state reply. */
 export function scenePostStates() {
-	return Object.keys(get(postStacks)).map((key) => scenePostState(key));
+	return [...new Set([...Object.keys(get(postStacks)), ...held.keys()])].map((key) => scenePostState(key));
 }
 
 /**
@@ -660,7 +779,8 @@ const postPull = createSingletonSync({
 /** Snapshot for sessions/.tpscene/autosave. Returns null for an EMPTY stack so a
  * scene that has no look adds no field (old readers unaffected). */
 export function scenePostSnapshot() {
-	const map = get(postStacks);
+	// a document that waits for the flash limit is the newest: a save made meanwhile holds it
+	const map = { ...get(postStacks), ...Object.fromEntries(held) };
 	const keys = Object.keys(map).filter((key) => map[key]?.effects?.length);
 	if (!keys.length) return null;
 	const scene = map[POST_SCENE_KEY];
@@ -672,6 +792,53 @@ export function scenePostSnapshot() {
 		effects: scene?.effects ?? [],
 		changedAt: scene?.changedAt ?? 0,
 		stacks: Object.fromEntries(keys.map((key) => [key, map[key]]))
+	};
+}
+
+// PHOTOSENSITIVITY: a load can come from the room (a replicated travel), again and again. A document it changes in a
+// way that is drawn goes through the same line as one from the room, all of one load as one change; the rest, and a
+// camera's document that is new here, are set at once.
+/** every document replaced by `next`; nothing from before waits on
+ * @param {Record<string, PostStack>} next @param {() => number} stampOf a stamp for a document `next` does not have */
+function throughLine(next, stampOf) {
+	held.clear();
+	heldLoad.clear();
+	const load = ++loads;
+	const now = get(postStacks);
+	// A document that `next` does not have is not dropped: an empty one takes its place, by the line when it had
+	// effects. Its key stays known, so the same document coming back is not new here and waits its turn as well.
+	for (const key of Object.keys(now)) {
+		if (Object.hasOwn(next, key) || key === '__proto__') continue;
+		next[key] = now[key]?.effects?.length ? { ...normalizeScenePost({}), changedAt: stampOf() } : now[key];
+	}
+	/** @type {Record<string, PostStack>} */
+	const atOnce = {};
+	for (const key of Object.keys(next)) {
+		if (!Object.hasOwn(now, key) || drawnOf(next[key]) === drawnOf(now[key])) atOnce[key] = next[key];
+		else {
+			atOnce[key] = now[key];
+			held.set(key, next[key]);
+			heldLoad.set(key, load);
+		}
+	}
+	postStacks.set(atOnce);
+	showHeld();
+}
+
+/** The documents now, shown and waiting, for a load that may be taken back.
+ * @returns {() => void} puts them back as they were, stamps included, and sends nothing */
+export function keepPostLook() {
+	const was = get(postStacks);
+	const waiting = [...held];
+	return () => {
+		// At once, not by the line: a private open that stops takes its look with it before anything else is told
+		// or drawn, and it stops because of something done on this device.
+		held.clear();
+		heldLoad.clear();
+		postStacks.set(was);
+		// what waited from the room before the load waits again, where it is still the newest
+		for (const [key, doc] of waiting) if (doc.changedAt > (held.get(key)?.changedAt ?? postStackFor(key).changedAt ?? 0)) held.set(key, doc);
+		showHeld();
 	};
 }
 
@@ -688,8 +855,10 @@ export function scenePostRestore(payload, replicate = false) {
 			: { [POST_SCENE_KEY]: payload };
 	/** @type {Record<string, PostStack>} */
 	const next = {};
-	let stamp = sessionNow();
+	// past every stamp this device knows, shown or waiting (a peer's may lie ahead of the clock), so the room takes it
+	let stamp = Math.max(sessionNow(), ...[...Object.values(get(postStacks)), ...held.values()].map((doc) => (doc.changedAt || 0) + 1));
 	for (const key of Object.keys(source)) {
+		if (key === '__proto__') continue;
 		const doc = normalizeScenePost(source[key]);
 		// a restore is an authoritative local write, so it must WIN over whatever
 		// changedAt the save happens to carry (an old file's stamp is in the past);
@@ -697,8 +866,10 @@ export function scenePostRestore(payload, replicate = false) {
 		doc.changedAt = stamp++;
 		next[key] = doc;
 	}
-	postStacks.set(next);
-	if (replicate) for (const key of Object.keys(next)) broadcastScenePost(key);
+	const before = get(postStacks);
+	throughLine(next, () => stamp++);
+	// the load's own documents and the empty ones made for it; a document it left as it was is not sent again
+	if (replicate) for (const key of Object.keys(next)) if (next[key] !== before[key]) broadcastScenePost(key);
 }
 
 /** test/debug view */

@@ -4,7 +4,7 @@
 // long as the view is on. The relief shades itself from the sun when the sun is the scene's one shadow light (the view
 // has one hook for all shadow lights and it does not say which light it is asked for).
 import { normalizeRelief } from '../materialParamRules.js';
-import { RELIEF_LEVELS, reliefLive } from '../relief/reliefGate.js';
+import { RELIEF_LEVELS, RELIEF_DEEPEST, reliefLive } from '../relief/reliefGate.js';
 
 const { near: NEAR, far: FAR, refine: REFINE, shadow: SHADOW } = RELIEF_LEVELS.full;
 
@@ -35,7 +35,7 @@ export function createReliefCover({ W, T, scene, wet = null }) {
 		// rain stands up to here: the walk ends on it, so its surface is flat and hides the ground
 		const level = rained ? wet.levelOn(own) : null;
 		const map = m.bumpMap;
-		const depth = uniform(m.bumpScale).onObjectUpdate(() => m.bumpScale);
+		const depth = uniform(Math.min(m.bumpScale, RELIEF_DEEPEST)).onObjectUpdate(() => Math.min(m.bumpScale, RELIEF_DEEPEST));
 		const at = uvOf(map);
 		const dx = dFdx(at).toVar();
 		const dy = dFdy(at).toVar();

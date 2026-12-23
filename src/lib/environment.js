@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { setToneMapping, setExposure } from './render/mainRenderer.js';
 import { markShadowsDirty } from './render/shadowUpdates.js';
 import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08
+import { sessionNow } from './sessionClock';
 import { rainOf } from './weather/rainCore.js';
 import { wet, driedOut } from './weather/wetGate.js';
 import { writable, get } from 'svelte/store';
@@ -45,6 +46,8 @@ import { stormOf } from './storm/stormState.js';
 import { withStorm } from './storm/stormHook.js'; // the storm itself is a lazy chunk
 import { windOf } from './wind/windOf.js';
 import { setSceneWind } from './wind/windField.js';
+import { flashGuard } from './storm/flashGuard.js';
+import { reducedFlash } from './motion';
 
 // Environment v2 (phase 70). Everything environmental lives under ONE group at
 // the scene root: `environment-root` — the preset rig (hemi+sun) plus any
@@ -545,6 +548,7 @@ let previewState = null;
  * @param {string | null} key */
 export function previewEnvironment(key) {
 	previewState = key && PRESETS[key] && key !== get(environment).preset ? { ...get(environment), preset: key, customPreset: null } : null;
+	drawFree = true; // the pointer of this device's user
 	applyEnvironment();
 	return !!previewState;
 }
@@ -553,7 +557,8 @@ export function previewEnvironment(key) {
 // LOCAL per peer (the Set Look rule): the trigger is replicated, so each peer blends its own view. The store,
 // storage and peers never see it; the authored look shows again when Play ends.
 
-/** @type {{from: any, to: any, fromExp: number, toExp: number, lights: any[], t0: number, dur: number} | null} */
+/** `shown`: the flash guard let its blend start (drawGate)
+ * @type {{from: any, to: any, fromExp: number, toExp: number, lights: any[], t0: number, dur: number, shown: boolean} | null} */
 let playLook = null;
 /** the project's named looks (tpenvProject.js keeps it current; /play has none) @type {Record<string, any>} */
 let projectLooksMap = {};
@@ -623,7 +628,8 @@ export function playLookPreset(name, seconds) {
 		toExp: target.exposure ?? 1,
 		lights: target.lights ?? [],
 		t0: typeof performance === 'undefined' ? 0 : performance.now(),
-		dur: blendSecondsOf(seconds) * 1000
+		dur: blendSecondsOf(seconds) * 1000,
+		shown: false // set where it is drawn (drawGate), when the flash guard lets the blend start
 	};
 	tickPlayLook();
 	return true;
@@ -641,13 +647,95 @@ export function playLookNow() {
 	return playLook ? { to: playLook.to, exposure: playLook.toExp, done: performance.now() - playLook.t0 >= playLook.dur } : null;
 }
 
+// PHOTOSENSITIVITY, at the one place the sky is drawn. Whatever asks for a new sky, light, fog or exposure (a look
+// from the room, a look node in Play, a scene load, something not written yet) ends here, and a change that can be
+// seen asks the shared flash guard first. One that is refused is not drawn: the last sky stays, and the newest state
+// is tried again until the guard allows it. Free: a change made by hand on this device (drawFree, set by its writer
+// right before the apply), and the frames of a blend that was allowed to start.
+const DRAW_RETRY_MS = 100;
+const SEEN_KEYS = ['preset', 'customPreset', 'exposure', 'lights', 'shadowLevel', 'storm', 'rain', 'lodBias'];
+/** what a play look does not blend: it comes from the authored state while one runs */
+const UNBLENDED_KEYS = ['shadowLevel', 'storm', 'rain', 'lodBias'];
+/** @type {{state: any, seen: string, end: string, until: number} | null} the state the last apply drew; `end`: where
+ * its blend goes, and `until` when it is there */
+let drawnLook = null;
+let drawFree = false;
+/** @type {any} */
+let drawRetry = null;
+
+/** what a play look shows once its blend is over, as seenOf tells it @param {NonNullable<typeof playLook>} look */
+function playEnd(look) {
+	return seenOf({ ...get(environment), preset: 'custom', customPreset: look.to, exposure: look.toExp, lights: look.lights });
+}
+
+/** `state` with the listed fields of `from` @param {any} state @param {any} from @param {string[]} keys */
+function withFields(state, from, keys) {
+	const out = { ...state };
+	for (const key of keys) out[key] = from[key];
+	return out;
+}
+
+/** the state to draw now: the wanted one, or the last drawn while the flash guard refuses the change
+ * @param {boolean} free the change was made by hand on this device, or has asked the guard already */
+function drawGate(free) {
+	const nowMs = typeof performance === 'undefined' ? Date.now() : performance.now();
+	const ask = () => flashGuard.allow(nowMs, get(reducedFlash));
+	const again = () => {
+		drawRetry ??= setTimeout(() => {
+			drawRetry = null;
+			applyEnvironment();
+		}, DRAW_RETRY_MS);
+	};
+	/** the play look, when it is what this apply draws */
+	const look = previewState ? null : playLook;
+	const starting = !!look && !look.shown;
+	let state = previewState ?? playState() ?? get(environment);
+	const last = drawnLook;
+	const rest = (/** @type {any} */ s) => JSON.stringify(UNBLENDED_KEYS.map((key) => s[key] ?? null));
+	if (look && starting && last) {
+		// A start asks whatever else this apply is for: a free apply must not let a waiting look through. A look node
+		// that asks again for the look on screen changes nothing; nor does one for the look being blended to, unless
+		// it would get there sooner than the blend that runs.
+		const end = playEnd(look);
+		const same = end === last.seen || (end === last.end && nowMs + look.dur >= last.until && rest(state) === rest(last.state));
+		if (!same && !ask()) return again(), last.state;
+	} else if (!free && last) {
+		if (look) {
+			// a blend that runs: its own frames are free, a change under it is not
+			if (rest(state) !== rest(last.state) && !ask()) {
+				again();
+				state = withFields(state, last.state, UNBLENDED_KEYS);
+			}
+		} else if (seenOf(state) !== last.seen && !ask()) {
+			again();
+			// what is not seen at once (wind, the named looks) is not held back
+			return withFields(state, last.state, SEEN_KEYS);
+		}
+	}
+	if (look && starting) {
+		// the blend starts now, from the sky on screen
+		look.shown = true;
+		look.t0 = nowMs;
+		if (last) {
+			look.from = presetPayload(last.state);
+			look.fromExp = last.state.exposure ?? 1;
+		}
+		state = playState();
+		if (typeof requestAnimationFrame !== 'undefined') tickPlayLook();
+	}
+	drawnLook = { state, seen: seenOf(state), end: look ? playEnd(look) : '', until: look ? look.t0 + look.dur : 0 };
+	return state;
+}
+
 /** Re-apply the current environment to the scene/renderer */
 export function applyEnvironment() {
 	const scene = get(globalScene);
 	/** @type {any} */
 	const renderer = get(globalRenderer);
+	const free = drawFree;
+	drawFree = false;
 	if (!scene) return;
-	const state = previewState ?? playState() ?? get(environment);
+	const state = drawGate(free);
 	const preset = presetPayload(state);
 
 	// 37-hdri: the HDRI layer first — when its PMREM is ready it owns the sky (unless the payload
@@ -796,8 +884,9 @@ export function commit(partial, replicate = true) {
 	previewState = null;
 	if (replicate) localWrite?.();
 	// a gesture writes several times inside one millisecond; peers take only a strictly newer stamp
-	const state = { ...get(environment), ...partial, changedAt: nextStamp(get(environment).changedAt || 0) };
+	const state = { ...get(environment), ...partial, changedAt: localStamp() };
 	environment.set(state);
+	drawFree = true; // a change made on this device
 	applyEnvironment();
 	if (!replicate) return;
 	environmentSync.broadcast({ type: 'environment', ...state });
@@ -985,13 +1074,67 @@ function stormField(state) {
 	return storm ? { storm } : {};
 }
 
+// PHOTOSENSITIVITY, the sky's part. A look from the room (sky, fog, exposure, lights, storm) changes the whole view at
+// once, so every change of it that can be seen asks the shared flash guard first (storm/flashGuard.js: two a second,
+// one in two seconds when reduced). There is no size below which a change is free: how large a step looks cannot be
+// told from its numbers. One that is refused waits here; a newer one takes its place, and what waits is shown as soon
+// as the guard allows, so this device ends on the room's look.
+const HELD_RETRY_MS = 100;
+/** a stamp is a time on the session clock. One far ahead of it is not taken: the next change here is stamped one
+ * past the last, and a stamp near the largest number would leave no room for it. A day covers a clock that is wrong. */
+const STAMP_AHEAD_MS = 24 * 60 * 60_000;
+/** @type {any} the newest received state that has not been shown yet */
+let held = null;
+/** @type {any} */
+let heldTimer = null;
+
+/** what of a state the eye sees at once (not: wind, the named looks), as one string to compare @param {any} state */
+function seenOf(state) {
+	return JSON.stringify([presetPayload(state), state.exposure ?? 1, state.lights ?? [], state.shadowLevel ?? 'basic', state.storm ?? null, state.rain ?? null, state.lodBias ?? 1]);
+}
+
+/** a received exposure: a number the renderer can use @param {any} v */
+function exposureOf(v) {
+	const n = v == null ? 1 : Number(v);
+	return Number.isFinite(n) ? Math.min(20, Math.max(0, n)) : 1;
+}
+
+/** a stamp for a change made here: newer than what shows AND than what waits, which it replaces */
+function localStamp() {
+	const stamp = nextStamp(Math.max(get(environment).changedAt || 0, held?.changedAt || 0));
+	held = null;
+	return stamp;
+}
+
+/** @param {any} state */
+function showRemote(state) {
+	held = null;
+	const nowMs = typeof performance === 'undefined' ? Date.now() : performance.now();
+	// nothing seen changes: taken, and drawn as any other apply (what is on screen may be older than the store).
+	// A change waits its turn behind one that waits to be drawn here, so a stream from the room cannot keep it back
+	const same = seenOf(state) === seenOf(get(environment));
+	if (same || (!drawRetry && flashGuard.allow(nowMs, get(reducedFlash)))) {
+		environment.set(state);
+		drawFree = !same; // asked just above
+		applyEnvironment();
+		return;
+	}
+	held = state;
+	heldTimer ??= setTimeout(() => {
+		heldTimer = null;
+		if (held) showRemote(held);
+	}, HELD_RETRY_MS);
+}
+
 /** Remote/handshake apply: newest change wins @param {any} data */
 export function applyRemoteEnvironment(data) {
-	if (!data?.preset) return;
-	if (!environmentSync.newer(data.changedAt ?? 0, get(environment).changedAt ?? 0)) return;
-	environment.set({
+	if (!data?.preset || typeof data.preset !== 'string') return;
+	const at = data.changedAt ?? 0;
+	if (typeof at !== 'number' || !(at <= sessionNow() + STAMP_AHEAD_MS)) return;
+	if (!environmentSync.newer(at, Math.max(get(environment).changedAt ?? 0, held?.changedAt ?? 0))) return;
+	showRemote({
 		preset: data.preset,
-		exposure: data.exposure ?? 1,
+		exposure: exposureOf(data.exposure),
 		customPreset: customPresetOf(data.customPreset),
 		lights: lightsOf(data.lights),
 		...(lodBiasOf(data) !== 1 ? { lodBias: lodBiasOf(data) } : {}),
@@ -1000,9 +1143,8 @@ export function applyRemoteEnvironment(data) {
 		...(looksOf(data) ? { looks: looksOf(data) } : {}),
 		...(windOf(data.wind) ? { wind: windOf(data.wind) } : {}),
 		...(rainOf(data.rain) ? { rain: rainOf(data.rain) } : {}),
-		changedAt: data.changedAt
+		changedAt: at
 	});
-	applyEnvironment();
 }
 
 // 46 P2 — THE PER-SCENE LOD DISTANCE BIAS. It rides the environment singleton on purpose: when
@@ -1159,9 +1301,9 @@ export function environmentRestore(payload, replicate = false) {
 				...(looksOf(payload) ? { looks: looksOf(payload) } : {}),
 				...(windOf(payload.wind) ? { wind: windOf(payload.wind) } : {}),
 				...(rainOf(payload.rain) ? { rain: rainOf(payload.rain) } : {}),
-				changedAt: nextStamp(get(environment).changedAt || 0)
+				changedAt: localStamp()
 			}
-		: { ...defaultState(), ...(looksOf(payload) ? { looks: looksOf(payload) } : {}), changedAt: nextStamp(get(environment).changedAt || 0) };
+		: { ...defaultState(), ...(looksOf(payload) ? { looks: looksOf(payload) } : {}), changedAt: localStamp() };
 	environment.set(state);
 	applyEnvironment();
 	if (!replicate) return;
@@ -1169,7 +1311,8 @@ export function environmentRestore(payload, replicate = false) {
 }
 
 /** Handshake payload */
-const environmentSync = createSingletonSync({ type: 'environment', state: () => get(environment) });
+// a joiner is answered with the room's newest look: the one that waits here, when one does
+const environmentSync = createSingletonSync({ type: 'environment', state: () => held ?? get(environment) });
 
 export function environmentState() {
 	return environmentSync.message();

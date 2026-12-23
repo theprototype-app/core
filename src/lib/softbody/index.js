@@ -20,5 +20,5 @@ export function tickSoft(root, camera, now) {
 }
 /** something here moves by itself once the scene runs */
 export const hasSoft = () => soft.hasSoft() || !!breakNow()?.hasBreakables();
-/** @param {any} data a received `breakhit` */
-export const applyBreakHit = (data) => loadBreaking().then((b) => b.applyBreakHit(data));
+/** @param {any} data a received `breakhit` @param {string} from the peer that sent it */
+export const applyBreakHit = (data, from) => loadBreaking().then((b) => b.applyBreakHit(data, false, from));

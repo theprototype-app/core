@@ -532,7 +532,8 @@ export const VALIDATORS = {
 	// cloth tore: rips n.. of this run (applyClothTear re-checks every rip)
 	clothtear: (d) => isUuid(d.uuid) && d.n >= 0 && isArray(d.rips) && d.rips.length <= 160 && d.rips.every(isNumberArray),
 	// a thing broke: hits n.. of this run, none from 0 = whole again (hitOf re-checks every field)
-	breakhit: (d) => isUuid(d.uuid) && d.n >= 0 && isArray(d.hits) && d.hits.length <= 64 && d.hits.every((/** @type {any} */ h) => isArray(h?.falls) && h.falls.length <= 200 && [h.p, h.d, h.loose, ...h.falls].every((l) => isNumberArray(l) && l.length <= 200)),
+	// (a thing has at most 400 pieces and each is out once, so that is all one hit can name)
+	breakhit: (d) => isUuid(d.uuid) && d.n >= 0 && isArray(d.hits) && d.hits.length <= 64 && d.hits.every((/** @type {any} */ h) => isArray(h?.falls) && h.falls.length <= 200 && [h.p, h.d, h.loose, ...h.falls].every((l) => isNumberArray(l) && l.length <= 200) && h.falls.reduce((/** @type {number} */ n, /** @type {any[]} */ l) => n + l.length, h.loose.length) <= 400),
 	seqdelete: (d) => typeof d.id === 'string' && d.id.length <= 64,
 	seqs: (d) => !!d.seqs && typeof d.seqs === 'object' && !Array.isArray(d.seqs),
 	// 50 Y1: shared text — a document key (`n:<graph>:<node>` / `f:<name>`) and Yjs's own binary

@@ -13,12 +13,13 @@ import { applyUrlToSlot, clearSlot, setTexTransform, setRelief, DEPTH_START } fr
 import { takesRelief, texTransformOf } from '../materialMapTextures.js';
 import { normalizeRelief } from '../materialParamRules.js';
 import { localTextureMaxSide } from '../textureCap.js';
+import { RELIEF_DEEPEST } from './reliefGate.js';
 import { PATTERNS, PATTERN_NAMES, drawPattern } from './reliefPatterns.js';
 import { heightFromNormals, heightFromColor, uvMetres, repeatsFor } from './reliefFrom.js';
 
 export { PATTERNS, PATTERN_NAMES };
 /** the deepest relief offered (m): beyond it a walk of the ray misses thin things */
-export const DEPTH_MAX = 0.5;
+export const DEPTH_MAX = RELIEF_DEEPEST;
 /** Objects in one go. Each one sends its pictures and keeps them for undo. */
 export const MAX_RELIEF_OBJECTS = 24;
 /** objects per message: their pictures together stay far below what a peer takes in one */

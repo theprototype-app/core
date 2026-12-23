@@ -70,6 +70,17 @@ describe('sessionNow', () => {
 		expect(sessionOffset()).toBe(0);
 	});
 
+	it('a clock years away is not taken, from a sample or from what a reference says of its own', () => {
+		const host = fresh();
+		setClockReference(host);
+		for (let i = 0; i < MIN_SAMPLES; i++) recordClockSample(host, 1e300, 10);
+		expect(sessionOffset()).toBe(0);
+		noteRemoteSessionClock(host, 1e300, 'the-host');
+		noteRemoteSessionClock(host, -4e11, 'the-host');
+		for (let i = 0; i < MIN_SAMPLES; i++) recordClockSample(host, 10_000, 10);
+		expect(sessionOffset()).toBe(10_000); // the absurd `so` was never kept
+		expect(Number.isFinite(sessionNow())).toBe(true);
+	});
 	it('is TRANSITIVE: a reference that follows its own host hands that clock on', () => {
 		const joiner = fresh();
 		setClockReference(joiner);

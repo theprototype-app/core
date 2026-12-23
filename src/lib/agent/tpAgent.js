@@ -31,7 +31,7 @@ import { answerAlways } from '../ai/toolAnswer.js';
 import { referencePicture, referenceShotGate, wantsReferencePicture } from '$lib/ai/referenceTools.js'; // 110 row 1: a reference image's picture, behind its gate
 import { uvPicture } from '$lib/ai/lookTools.js'; // 108 V1: screenshot view uv (already in this graph through tools.js)
 import { lastChange } from '$lib/ai/changedProbe.js'; // 110: screenshot compare "undo" (already in this graph through tools.js)
-import { agentInbox, setAgentToolNames, arrivalEvent, viaHostAgents } from './agentInbox.js';
+import { agentInbox, setAgentToolNames, arrivalEvent, viaHostAgents, relayAllowed } from './agentInbox.js';
 import { agentChatState, agentNameOf } from '../agentChat.js';
 import { RENAMES_MAX, TASK_MAX } from '../agentChatCore.js';
 import { beginHistoryBatch, endHistoryBatch, undoStack, writerTurn, writersNow, ASSISTANT_WRITER, otherWriterWords } from '$lib/history';
@@ -553,7 +553,9 @@ export function createTpAgent(extra = {}) {
 			if (sized) held.summary = sized;
 			const ans = await askRelayOwner({ tool: name, summary: held.summary, asker: held.asker, requestId: held.requestId, call: held.call });
 			if (ans.status === 'allowed') {
-				inbox.relayAnswer(held.requestId, true, { call: held.call });
+				// the request may have been stopped or replaced while the owner thought: the gate is asked again
+				const ended = relayAllowed(inbox, held, name, isEdit, args);
+				if (ended) return ended;
 				// ...and that Allow once is the call's press: #866's card does not ask the same host again
 				if (ans.by) grantRelayPress(name, args, ans.by);
 				return null;

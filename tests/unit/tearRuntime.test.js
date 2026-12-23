@@ -2,12 +2,13 @@
 // The live half of tearing against a peer that means harm, or a node that asks too often.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const h = vi.hoisted(() => ({ fired: [] }));
+const h = vi.hoisted(() => ({ fired: [], who: null, elsewhere: new Set() }));
+vi.mock('../../src/lib/peerScenes', () => ({ sameRoomOrUnknown: (id) => !h.elsewhere.has(id) }));
 vi.mock('../../src/lib/physics', async () => {
 	const { writable } = await import('svelte/store');
 	return { simulating: writable(false), remoteSimulating: writable(null) };
 });
-vi.mock('../../src/lib/kit/runtime.js', () => ({ kitAuthorityId: () => null }));
+vi.mock('../../src/lib/kit/runtime.js', () => ({ kitAuthorityId: () => h.who }));
 vi.mock('../../src/stores/appStore', async () => {
 	const { writable } = await import('svelte/store');
 	return { peers: writable(null), peerPlayModes: writable({}) };
@@ -19,6 +20,8 @@ vi.mock('../../src/stores/sceneStore', async () => {
 vi.mock('../../src/lib/softbody/tearNodes.js', () => ({ fireClothTear: (...a) => h.fired.push(a), tickTearNodes: () => {}, tornOf: new Map() }));
 
 import { simulating } from '../../src/lib/physics';
+import { peerPlayModes } from '../../src/stores/appStore';
+import { running } from '../../src/lib/softbody/tearRuntime.js';
 import { applyClothTear, onTearChange, tickTears, clearTears, startTear, followTears, askTear, judge, clothTearPayloads } from '../../src/lib/softbody/tearRuntime.js';
 import { clothOf, sheet, pinned } from '../../src/lib/softbody/clothCore.js';
 
@@ -41,6 +44,65 @@ beforeEach(() => {
 	told = [];
 	things = new Map();
 	onTearChange((uuid, again) => told.push([uuid, again]), (uuid) => things.get(uuid));
+});
+
+describe('who may say where a cloth tore', () => {
+	it('only the deciding peer adds to a list, replaces it or gives the first one', () => {
+		h.who = 'decider';
+		try {
+			things.set('c', item('c', { on: true }).object);
+			expect(applyClothTear({ uuid: 'c', n: 0, rips: [rip(0.1)] }, 'editor')).toBe(false); // a first list too
+			expect(applyClothTear({ uuid: 'c', n: 0, rips: [rip(0.1)] }, 'decider')).toBe(true);
+			expect(applyClothTear({ uuid: 'c', n: 1, rips: [rip(0.2)] }, 'editor')).toBe(false);
+			expect(applyClothTear({ uuid: 'c', n: 0, rips: [rip(0.5)] }, 'editor')).toBe(false);
+			expect(applyClothTear({ uuid: 'c', n: 1, rips: [rip(0.2)] }, 'decider')).toBe(true);
+			// nobody is known to decide: this device decides for itself and takes no other peer's list
+			h.who = null;
+			expect(applyClothTear({ uuid: 'c', n: 2, rips: [rip(0.9)] }, 'editor')).toBe(false);
+		} finally {
+			h.who = null;
+			clearTears();
+		}
+	});
+	it('a list refused for its sender lands when that sender turns out to decide, and the next one too', () => {
+		h.who = 'old';
+		try {
+			things.set('d', item('d', { on: true }).object);
+			simulating.set(true);
+			tick();
+			expect(applyClothTear({ uuid: 'd', n: 0, rips: [rip(0.1)] }, 'new')).toBe(false);
+			expect(applyClothTear({ uuid: 'd', n: 1, rips: [rip(0.2)] }, 'new')).toBe(false);
+			tick();
+			expect(startTear(item('d', { on: true })).count).toBe(0); // counterfactual: still refused while 'old' decides
+			h.who = 'new'; // the hand-over reached this peer
+			tick();
+			expect(startTear(item('d', { on: true })).count).toBe(2);
+			expect(applyClothTear({ uuid: 'd', n: 2, rips: [rip(0.3)] }, 'new')).toBe(true);
+			// a stranger cannot fill the places the deciding peer's lists wait in
+			h.who = 'old';
+			for (let k = 0; k < 40; k++) applyClothTear({ uuid: 'd', n: 3, rips: [rip(0.4 + k / 100)] }, 'editor');
+			expect(applyClothTear({ uuid: 'd', n: 3, rips: [rip(0.35)] }, 'new')).toBe(false);
+			h.who = 'new';
+			tick();
+			expect(startTear(item('d', { on: true })).count).toBe(4);
+			// what waited is tried once, and a stranger's is never taken by waiting
+			for (let k = 0; k < 20; k++) applyClothTear({ uuid: 'd', n: 4, rips: [rip(0.6 + k / 100)] }, 'editor');
+			tick();
+			expect(startTear(item('d', { on: true })).count).toBe(4);
+		} finally {
+			h.who = null;
+			simulating.set(false);
+			clearTears();
+		}
+	});
+	it('somebody playing in another scene does not start the run here', () => {
+		peerPlayModes.set({ ana: 'playing' });
+		expect(running()).toBe(true);
+		h.elsewhere.add('ana');
+		expect(running()).toBe(false);
+		h.elsewhere.clear();
+		peerPlayModes.set({});
+	});
 });
 
 describe('tears that come in', () => {

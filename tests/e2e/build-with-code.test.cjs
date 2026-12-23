@@ -132,6 +132,26 @@ h.run(async () => {
 		// --- a program that fails, then a No
 		const bad = await build(A.page, T, { code: 'const r = 1;\nadd(sphere(r).move(NaN, 0, 0));', name: 'Bad' });
 		h.check(bad.built === false && bad.line === 2, '7. an error names its line and builds nothing: ' + short(bad));
+
+		// --- three questions open: the host's tab refuses the next by itself, which is not a No and starts no wait
+		/** @type {string[]} */ const looks = [];
+		for (const exposure of [1.3, 1.2, 1.1]) looks.push((await T('set_sky', { exposure })).confirmId);
+		const lookCards = A.page.locator('.tp-toast', { hasText: 'wants to change the whole scene' });
+		h.check(looks.every(Boolean) && new Set(looks).size === 3, '7a. premise: three questions are open: ' + short(looks));
+		for (const size of [1.2, 1.3]) {
+			const full = await T('build_with_code', { code: 'add(box(1, 1, ' + size + '));', name: 'Fourth' });
+			h.check(full.needsConfirm === true, '7a. asking is not held back by a wait (' + size + '): ' + short(full));
+			const r = full.confirmId ? await T('build_with_code', { confirmId: full.confirmId, wait: 20 }) : full;
+			h.check(r.busy === true && r.status === 'busy' && !r.denied && !/(host|person) said no/.test(r.error), '7a. it was not shown, and nobody said no (' + size + '): ' + short(r));
+			h.check(looks.every((id) => r.openQuestions?.some((/** @type {any} */ o) => o.confirmId === id)), '7a. the answer names the open ones (' + size + ')');
+		}
+		h.check((await A.page.locator('.tp-toast', { hasText: '"Fourth"' }).count()) === 0, '7a. the host saw no fourth card');
+		for (let left = 3; left > 0; left--) {
+			await lookCards.last().getByRole('button', { name: 'Deny', exact: true }).click({ timeout: 20000 });
+			await h.eventually(() => lookCards.count(), (n) => n < left, '7a. a card answered, ' + (left - 1) + ' left', 10000);
+		}
+		for (const id of looks) h.check((await T('set_sky', { confirmId: id, wait: 20 })).denied === true, '7a. a real Deny still reads as a No');
+
 		const no = await T('build_with_code', { code: 'add(box(1, 1, 1));', name: 'Box' });
 		await card(A.page).getByRole('button', { name: 'Deny', exact: true }).click({ timeout: 20000 });
 		const denied = await T('build_with_code', { confirmId: no.confirmId, wait: 20 });

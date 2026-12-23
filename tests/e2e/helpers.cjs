@@ -277,72 +277,58 @@ async function pressArmed(locator, { timeout = 15000 } = {}) {
 	const b = locator.first();
 	const page = b.page();
 	const end = Date.now() + timeout;
-	let keys = false;
-	/** the distinct states on the way, each with when (s) it was first seen @type {string[]} */
-	const trail = [];
 	const t0 = Date.now();
-	let snapped = false;
+	let keys = false;
+	/** the distinct states on the way, each with when (s) it was first seen: a red row's reasons, in the log @type {string[]} */
+	const trail = [];
 	const seen = (/** @type {string} */ w) => {
 		if (trail[trail.length - 1]?.replace(/^\S+ /, '') !== w && trail.length < 14) trail.push(((Date.now() - t0) / 1000).toFixed(1) + 's ' + w);
 	};
 	for (;;) {
 		const left = end - Date.now();
 		if (left <= 0) {
-			console.log('[pressArmed] no press on ' + b + ': ' + trail.join(' -> ')); // a red row's reasons, in the log
+			console.log('[pressArmed] no press on ' + b + ': ' + trail.join(' -> '));
 			return false;
 		}
 		try {
 			await b.waitFor({ state: 'visible', timeout: left });
-			if ((await b.getAttribute('data-armed', { timeout: 1000 })) === 'wait' || (await b.isDisabled({ timeout: 1000 }))) {
-				seen(
-					'waiting: ' +
-						(await b
-							.evaluate((/** @type {any} */ n) => {
-								const r = n.getBoundingClientRect();
-								return n.dataset.armed + (n.disabled ? ' off' : '') + ' at y ' + Math.round(r.top / 20) * 20 + ' of ' + innerHeight + (document.visibilityState === 'visible' ? '' : ', hidden tab');
-							}, null, { timeout: 1000 })
-							.catch(() => '?'))
-				);
-				await sleep(100);
-				continue;
-			}
-			// THIS button, not whatever the locator finds after the press (another card's button with the same label)
-			const el = await b.elementHandle({ timeout: 1000 });
-			await el.evaluate((/** @type {any} */ n) => {
+			// THIS button, not whatever the locator finds after the press (another card's button with the same label).
+			// No short limits on these reads: a loaded host answers a page call in a second or more
+			const el = await b.elementHandle({ timeout: Math.max(1, end - Date.now()) });
+			const state = await el.evaluate((/** @type {any} */ n) => {
+				if (!n.isConnected) return 'gone';
+				if (n.dataset.armed === 'wait' || n.disabled) return 'waiting: ' + n.dataset.armed + (n.disabled ? ', off' : '') + (document.visibilityState === 'visible' ? '' : ', hidden tab');
 				n.__armPress = 0;
 				n.__armTook = null;
 				n.addEventListener('click', (/** @type {any} */ e) => (n.__armPress = e.isTrusted ? 1 : -1), { once: true, capture: true });
 				// judged right after the app's own handler (it runs at the root, before window): a refused press has set
 				// the button waiting again by then. Later the card's leaving slide does the same to a button that answered
 				window.addEventListener('click', () => (n.__armTook = n.dataset.armed !== 'wait'), { once: true });
+				return '';
 			});
+			if (state) {
+				seen(state);
+				await sleep(100);
+				continue;
+			}
 			let note = '';
 			if (keys) {
 				await el.focus();
-				note = (await el.evaluate((/** @type {any} */ n) => document.activeElement === n)) ? 'it had the focus' : 'it did not take the focus';
 				await page.keyboard.press('Enter');
 			} else
-				await el.click({ timeout: Math.min(3000, Math.max(500, end - Date.now())) }).catch((/** @type {any} */ e) => {
+				await el.click({ timeout: Math.min(5000, Math.max(500, end - Date.now())) }).catch((/** @type {any} */ e) => {
 					const lines = String(e?.message ?? e).split('\n');
-					note = (lines.find((l) => /intercepts pointer events|not stable|not visible|not enabled|outside of the viewport|detached/.test(l)) ?? lines[0]).trim().slice(0, 200);
+					note = (lines.find((l) => /intercepts pointer events|not stable|not visible|not enabled|outside of the viewport|detached/.test(l)) ?? lines[0]).trim().slice(0, 160);
 				});
 			await sleep(60);
-			// taken = a real press reached the button, and the button is gone or still ready. A press on a button that
-			// slid just before it (a row above came or went) is not taken: the button waits again where it now is.
+			// taken = a real press reached the button and the app did not refuse it. A press on a button that slid just
+			// before it (a row above came or went) is refused: the button waits again where it now is.
 			const got = await el.evaluate((/** @type {any} */ n) => ({ press: n.__armPress, taken: n.__armTook ?? (!n.isConnected || n.dataset.armed !== 'wait') })).catch(() => ({ press: 1, taken: true }));
 			if (got.press === 1 && got.taken) return true;
-			seen(got.press !== 1 ? 'the ' + (keys ? 'key' : 'pointer') + ' press did not reach it (' + got.press + '; ' + note + ')' : 'the app refused the press (the button had moved)');
+			seen(got.press !== 1 ? 'the ' + (keys ? 'key' : 'pointer') + ' press did not reach it (' + got.press + (note ? '; ' + note : '') + ')' : 'the app refused the press (the button had moved)');
 			if (got.press !== 1) keys = !keys;
 		} catch (e) {
 			seen('not visible, or gone: ' + String(/** @type {any} */ (e)?.message ?? e).split('\n')[0].replace(/\d+ms/, 'Nms').slice(0, 120));
-			if (!snapped) {
-				snapped = true;
-				// what the page shows at the first miss: each card's words and buttons (state, y)
-				const shot = await page
-					.evaluate(() => [...document.querySelectorAll('.tp-toast')].map((t) => String(t.textContent).trim().replace(/\s+/g, ' ').slice(0, 50) + ' [' + [...t.querySelectorAll('button')].map((x) => String(x.textContent).trim().slice(0, 14) + ':' + (x.dataset.armed ?? '-') + (x.disabled ? ':off' : '') + ':' + Math.round(x.getBoundingClientRect().top)).join('|') + ']').join(' ;; ') + ' (h ' + innerHeight + ', ' + document.visibilityState + ')')
-					.catch((/** @type {any} */ x) => 'no page answer: ' + String(x?.message ?? x).slice(0, 60));
-				trail.push('page: ' + shot);
-			}
 			await sleep(100);
 		}
 	}

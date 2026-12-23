@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { stormOf } from '../../src/lib/storm/stormState.js';
 import { STORM_PRESETS, stormFrom } from '../../src/lib/storm/stormPresets.js';
-import { strikeInSlot, strikesBetween, nextStrike, strikeMoment, strikeAt, boltShape, skyLevel, boltLevel, thunderFor, SPEED_OF_SOUND } from '../../src/lib/storm/stormCore.js';
+import { askedNow, strikeInSlot, strikesBetween, nextStrike, strikeMoment, strikeAt, boltShape, skyLevel, boltLevel, thunderFor, SPEED_OF_SOUND } from '../../src/lib/storm/stormCore.js';
 import { createFlashGuard, safeFlashColor, FLASHES_PER_SECOND, REDUCED_GAP_MS } from '../../src/lib/storm/flashGuard.js';
 
 const T = 1_798_000_000; // session clock seconds, the size it has today
@@ -202,5 +202,25 @@ describe('On Lightning', () => {
 		const due = list.map((s) => s.at + s.distance / SPEED_OF_SOUND);
 		const now = T + 60;
 		expect(strikeMoment(storm, now, { on: 'thunder' })).toBe(Math.max(...due.filter((d) => d <= now)));
+	});
+});
+
+describe('askedNow (a Lightning node, Test strike)', () => {
+	const ask = (at, since) => ({ strike: { at }, since });
+	it('a frame that comes seconds later still shows the strike, once', () => {
+		const { show, wait } = askedNow([ask(T, 1000)], T + 4, 5000);
+		expect(show.length).toBe(1);
+		expect(wait).toEqual([]);
+	});
+	it('a session clock that steps ahead does not swallow it', () => {
+		expect(askedNow([ask(T, 1000)], T + 3600, 1016).show.length).toBe(1);
+	});
+	it('one still to come waits for its moment', () => {
+		const { show, wait } = askedNow([ask(T + 1, 1000)], T, 1016);
+		expect(show).toEqual([]);
+		expect(wait.length).toBe(1);
+	});
+	it('a page that slept lets it go, and a moment far ahead never piles up', () => {
+		expect(askedNow([ask(T, 1000), ask(T + 1e6, 1000)], T + 60, 61_000)).toEqual({ show: [], wait: [] });
 	});
 });

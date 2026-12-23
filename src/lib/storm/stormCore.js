@@ -191,3 +191,19 @@ export function thunderFor(metres) {
 		seconds: Math.min(9, 2.2 + d / 700)
 	};
 }
+
+/** a strike someone asked for waits this long for a frame to show it (device seconds) */
+const ASK_WAIT = 10;
+
+/**
+ * The strikes someone asked for: which show in this frame, which still wait. The wait is measured on the device's own
+ * clock: a slow frame, or a session clock that stepped, must not swallow a strike everyone else sees. Only a page that
+ * drew nothing for ASK_WAIT (asleep, hidden) lets it go.
+ * @template {{strike: {at: number}, since: number}} T
+ * @param {T[]} asked @param {number} now session seconds @param {number} realMs the device's clock, ms (`since` too)
+ * @returns {{show: T[], wait: T[]}}
+ */
+export function askedNow(asked, now, realMs) {
+	const kept = asked.filter((a) => realMs - a.since <= ASK_WAIT * 1000);
+	return { show: kept.filter((a) => a.strike.at <= now), wait: kept.filter((a) => a.strike.at > now) };
+}

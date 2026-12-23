@@ -15,7 +15,7 @@ import { stormSun } from './stormHook.js';
 import { sessionNow } from '../sessionClock';
 import { exportTime } from '../recording/recordingStores.js';
 import { reducedFlash } from '../motion';
-import { strikeMoment, strikesBetween, strikeAt, boltShape, skyLevel, boltLevel, thunderFor, rng, LEADER_SECONDS } from './stormCore.js';
+import { askedNow, strikeMoment, strikesBetween, strikeAt, boltShape, skyLevel, boltLevel, thunderFor, rng, LEADER_SECONDS } from './stormCore.js';
 import { flashGuard, createFlashGuard, safeFlashColor } from './flashGuard.js';
 import { playThunder } from './thunder.js';
 
@@ -38,7 +38,7 @@ let live = [];
 let rumbles = [];
 /** the session second the schedule has been played up to @type {number | null} */
 let played = null;
-/** strikes someone asked for that are still to come @type {{strike: Strike, storm: any, test: boolean}[]} */
+/** strikes someone asked for that are still to come @type {{strike: Strike, storm: any, test: boolean, since: number}[]} */
 let asked = [];
 /** what this module added to the rig's own numbers, so an environment apply in between is seen @type {Map<string, {base: number, set: number}>} */
 const raised = new Map();
@@ -406,7 +406,7 @@ function begin(strike, storm, now, eye, far, test) {
 	const metres = Math.hypot(strike.x - eye.x, strike.y - eye.y, strike.z - eye.z);
 	// thunder belongs to the world being run: silent while someone edits, apart from the Test button
 	if (storm.thunder > 0 && (test || get(isLocked) === true || get(editorMode) === 'interact'))
-		rumbles = [...rumbles, { due: strike.at + thunderFor(metres).delay, strike, metres, level: storm.thunder * strike.power, test }].slice(-8);
+		rumbles = [...rumbles, { due: Math.max(strike.at, now) + thunderFor(metres).delay, strike, metres, level: storm.thunder * strike.power, test }].slice(-8);
 }
 
 /**
@@ -420,7 +420,7 @@ export function strike(ask) {
 	const s = strikeAt(ask.position, ask.seed, ask.at && ask.at > now - 0.1 ? ask.at : now);
 	s.power = ask.power ?? 1;
 	idle = false;
-	asked = [...asked, { strike: s, storm: ask.storm ?? { intensity: 1, color: '#cfd8ff', thunder: 0.9 }, test: !!ask.test }].slice(-8);
+	asked = [...asked, { strike: s, storm: ask.storm ?? { intensity: 1, color: '#cfd8ff', thunder: 0.9 }, test: !!ask.test, since: performance.now() }].slice(-8);
 }
 
 /** a Lightning node fired @param {{data: any, id: string, at: number}} ask @param {(uuid: string) => any} objectOf */
@@ -522,8 +522,9 @@ export function tick(o) {
 	if (played === null || now < played || now - played > 2) played = now;
 	for (const s of strikesBetween(storm, played, now)) begin(s, storm, now, eye, far, false);
 	played = now;
-	for (const a of asked.filter((x) => x.strike.at <= now)) if (now - a.strike.at < 2) begin(a.strike, a.storm, now, eye, far, a.test);
-	asked = asked.filter((x) => x.strike.at > now);
+	const ready = askedNow(asked, now, real);
+	asked = ready.wait;
+	for (const a of ready.show) begin(a.strike, a.storm, now, eye, far, a.test);
 	// an age never goes back: the session clock may, and a peak shown twice is a second flash
 	// and it never skips its peak: on a device that draws a few frames a second the first one shows it, then it runs on
 	for (const l of live) {
@@ -535,7 +536,7 @@ export function tick(o) {
 	}
 	live = live.filter((l) => l.age < LIFE);
 
-	const due = rumbles.filter((r) => r.due <= now && now - r.due < 1);
+	const due = rumbles.filter((r) => r.due <= now && now - r.due < 3); // a few slow frames late is still this strike's thunder
 	rumbles = rumbles.filter((r) => r.due > now && r.due - now < 60);
 	for (const r of due) {
 		try {

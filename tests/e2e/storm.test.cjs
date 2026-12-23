@@ -127,6 +127,16 @@ h.run(async () => {
 		return { flashes: d.flashes - before.flashes, refused: d.refused - before.refused, strikes: d.strikes - before.strikes };
 	});
 	h.check(count.strikes === 6 && count.flashes <= 2 && count.refused >= 4, '3. six strikes at once: ' + short(count));
+	// a page that hangs between the pulse and its next frame still shows the strike everyone else saw
+	const hung = await A.page.evaluate(async () => {
+		const m = await window.__tp.test.v1.environment.withStorm();
+		const before = m.stormDebug().strikes;
+		m.strike({ position: [100, 0, 100], seed: 9, test: true });
+		for (const end = performance.now() + 3000; performance.now() < end; );
+		for (const end = performance.now() + 10000; performance.now() < end && m.stormDebug().strikes === before; ) await new Promise((r) => setTimeout(r, 100));
+		return m.stormDebug().strikes - before;
+	});
+	h.check(hung === 1, '3. a strike outlives a page that hangs for 3 s: ' + hung);
 	await A.page.evaluate(() => window.__tp.test.v1.motion?.flashPref?.set('reduce'));
 	await A.page.waitForTimeout(2600);
 	const [soft] = await Promise.all([watch(A, 3500), strike(A)]);

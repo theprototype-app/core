@@ -67,11 +67,11 @@ Rain, wet surfaces and puddles; wind; storm. Other weather effects add their bul
 - **Setting the wind asks under its own name.** A standing yes to `set_sky` was given before it could change the wind, so the call passes `askAs: 'set_wind'`. (`ai/sceneSetupTools.js`: `setSkyTool`)
 
 ## Storm
-- **A strike is computed, never sent.** Every screen works it out from the scene's storm and the session clock. Keep `stormCore.js` pure: no `Math.random`, `Date` or device setting. A Lightning node strikes from its trigger's shared stamp. (`stormRuntime.js` `strikeFromNode`)
+- **A strike is computed, never sent.** Every screen works it out from the storm and the session clock. Keep `stormCore.js` pure: no `Math.random`, `Date` or device setting. A Lightning node uses its trigger's shared stamp.
 - **Read a storm only through `stormOf`.** It clamps every field from saves, peers and the AI. (`stormState.js`)
-- **Anything that flashes much of the view asks `flashGuard.allow` first.** Two flashes in any second is a photosensitivity limit for all sources together: no setting, node or tool may lift it. Reduced flashing means a slow swell, not a dimmer flash.
-- **The boot holds only `stormHook.js` and `stormState.js`.** Named styles live in `stormPresets.js`; a static import of the runtime puts it in Play's boot.
-- **A storm from the AI asks as `set_storm`.** An Always for `set_sky` was given before it could flash on every screen. (`ai/sceneSetupTools.js`)
+- **Anything that flashes much of the view asks `flashGuard.allow` first.** Two flashes a second across all sources is a photosensitivity limit: no setting, node or tool lifts it. Reduced flashing means a slow swell, not a dimmer flash.
+- **The boot holds only `stormHook.js` and `stormState.js`.** A static import of the runtime puts it in Play's boot.
+- **A storm from the AI asks as `set_storm`.** An Always for `set_sky` predates flashes on every screen. (`ai/sceneSetupTools.js`)
 - **Environment edits the player never makes go in `environmentEdit.js`.** Nothing Play can reach may import it.
 
 ## Tests

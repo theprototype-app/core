@@ -1,4 +1,4 @@
-// The storm's named styles and what a person or the AI asked for. Lazy (vite.config.ts weather-sums): Play reads a
+// The storm's named styles and what a person or the AI asked for. Lazy (vite.config.ts scene-effects): Play reads a
 // saved storm through stormOf alone, so these stay out of its boot.
 import { stormOf } from './stormState.js';
 

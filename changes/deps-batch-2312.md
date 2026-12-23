@@ -1,1 +1,0 @@
-- Dependencies: SvelteKit 3.5.3, Svelte 5.61, Vite 8.4.4, threlte extras 9.24, three-bvh-csg 0.0.19, N8AO 2.1.2, mediabunny 1.66.8, Lucide 1.94, Playwright 1.66.1 and other tooling. <!-- deps-batch-2312 -->

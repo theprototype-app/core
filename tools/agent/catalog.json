@@ -3,7 +3,7 @@
 	"format": 2,
 	"generator": {
 		"source": "tpAgent.tools() via core scripts/agent-tool-catalog.cjs, mapped by tools/agent/src/catalog.js",
-		"hostTools": 126,
+		"hostTools": 128,
 		"dropped": []
 	},
 	"instructions": "You are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app, open the AI window and turn on AI building, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nWhen the person says \"undo that\" or \"take that back\", call history {action: \"undo\"}; if it refuses, say who changed what.\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call status {users: true} and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.\nCheck an edit by its answer's `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
@@ -4172,7 +4172,7 @@
 		{
 			"name": "paint_by_rule",
 			"title": "Paint an object by a rule",
-			"description": "Paint one object by a rule, on the same paint layer a brush paints (Paint in the UV editor): rule edges = near its outer sharp edges (worn paint, rust, chipped corners), cavity = near its inner sharp edges (dirt, grime, moss in corners), top = faces that look up (snow, dust, moss on top). A mesh with clean UVs gets a painted map (the colour map, or roughness / metalness / emissive with channel), one without gets vertex colours (colour only). width = how far from the edge in metres (default 0.05); angle = how sharp an edge must be in degrees (default 30; lower finds softer edges), or for top how far from straight up a face may turn; hardness 0 fades out softly, 1 is a hard border (default 0.3). Only edges inside this one mesh count (not where it touches another object). A shared material: shared true paints every object that wears it, otherwise this object gets its own copy first. One undo step; the answer says how much was painted, or why nothing was.",
+			"description": "Paint one object by a rule, on the same paint layer a brush paints (Paint in the UV editor): rule edges = near its outer sharp edges (worn paint, rust, chipped corners), cavity = near its inner sharp edges (dirt, grime, moss in corners), top = faces that look up (snow, dust, moss on top), contact = near the other objects it touches or almost touches (grime under a pot, a rubbed strap). uneven 0 to 1 breaks the paint into patches so wear does not look like an outline (0.5 to 0.8 looks natural; patch = their size in metres). A mesh with clean UVs gets a painted map (the colour map, or roughness / metalness / emissive with channel), one without gets vertex colours (colour only). width = how far from the edge in metres (default 0.05); angle = how sharp an edge must be in degrees (default 30; lower finds softer edges), or for top how far from straight up a face may turn; hardness 0 fades out softly, 1 is a hard border (default 0.3). edges and cavity read only this one mesh. A shared material: shared true paints every object that wears it, otherwise this object gets its own copy first. One undo step; the answer says how much was painted, or why nothing was.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -4185,7 +4185,8 @@
 						"enum": [
 							"edges",
 							"cavity",
-							"top"
+							"top",
+							"contact"
 						]
 					},
 					"color": {
@@ -4216,7 +4217,17 @@
 					},
 					"width": {
 						"type": "number",
-						"description": "metres from the edge (edges, cavity), default 0.05"
+						"description": "metres from the edge or the other object, default 0.05"
+					},
+					"uneven": {
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1,
+						"description": "break the paint into patches, default 0"
+					},
+					"patch": {
+						"type": "number",
+						"description": "patch size in metres (default an eighth of the object)"
 					},
 					"angle": {
 						"type": "number",
@@ -4570,7 +4581,7 @@
 		{
 			"name": "bake_mesh_maps",
 			"title": "Bake normal and AO maps from a detailed mesh",
-			"description": "Bake the surface detail of a detailed mesh (`from`: a sculpt or a high-poly model, placed over the target) into the normal and AO maps of each target object (or of one material slot), so the light mesh looks like the heavy one. Without `from`, bakes the target's own ambient occlusion (AO only). Rays go along the target surface to the detailed mesh; the distance is found by itself unless given. Needs UVs with no overlap and no tiling; not under a shader; a desktop only; takes seconds. Both maps are one undo step per object, everyone sees it. The detailed mesh stays: hide or delete it after.",
+			"description": "Bake the surface detail of a detailed mesh (`from`: a sculpt or a high-poly model, placed over the target) into the normal and AO maps of each target object (or of one material slot), so the light mesh looks like the heavy one. Without `from`, bakes the target's own ambient occlusion (AO only): soft dark creases; around: true lets the objects next to it shade it too (contact shading where parts meet). to \"vertices\" puts that shading in the vertex colours instead: no UVs needed, tiled textures stay, whole models work (each part shaded by its neighbours), but the mesh needs enough triangles. Rays go along the target surface to the detailed mesh; the distance is found by itself unless given. Needs UVs with no overlap and no tiling; not under a shader; a desktop only; takes seconds. Both maps are one undo step per object, everyone sees it. The detailed mesh stays: hide or delete it after.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -4616,6 +4627,29 @@
 						"maximum": 128,
 						"description": "AO rays per pixel (default 24; more is smoother and slower)"
 					},
+					"to": {
+						"type": "string",
+						"enum": [
+							"map",
+							"vertices"
+						],
+						"description": "where AO goes (default map)"
+					},
+					"around": {
+						"type": "boolean",
+						"description": "the objects around it shade it too (default false for map, true for vertices)"
+					},
+					"reach": {
+						"type": "number",
+						"exclusiveMinimum": 0,
+						"description": "metres the soft shading reaches (default a fifth of the radius)"
+					},
+					"strength": {
+						"type": "number",
+						"exclusiveMinimum": 0,
+						"maximum": 1,
+						"description": "to vertices: how dark (default 1)"
+					},
 					"distance": {
 						"type": "number",
 						"exclusiveMinimum": 0,
@@ -4628,6 +4662,142 @@
 			},
 			"annotations": {
 				"title": "Bake normal and AO maps from a detailed mesh",
+				"readOnlyHint": false,
+				"destructiveHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "add_relief",
+			"title": "Give a surface a fine relief",
+			"description": "Give objects or whole models a fine surface structure as a normal map (for stones, bricks or planks with real depth use set_material params.relief), sized in real metres on each surface: kind weave (cloth), grain (wood fibres), leather, stone, hammered (metal), brushed (metal), grit. scale = one feature in metres, depth = how deep; both have a usual value per kind. It keeps the material's tiling and repeats with it. Needs UVs. A material that already has a normal map is left alone unless replace is true. Objects sharing the material all get it. One undo step per material.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"objects": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"maxItems": 8,
+						"description": "object uuids (list_scene)"
+					},
+					"kind": {
+						"type": "string",
+						"enum": [
+							"weave",
+							"grain",
+							"leather",
+							"stone",
+							"hammered",
+							"brushed",
+							"grit"
+						]
+					},
+					"scale": {
+						"type": "number",
+						"exclusiveMinimum": 0,
+						"maximum": 10,
+						"description": "metres, one thread / pore / dent"
+					},
+					"depth": {
+						"type": "number",
+						"exclusiveMinimum": 0,
+						"maximum": 1,
+						"description": "metres"
+					},
+					"size": {
+						"type": "integer",
+						"enum": [
+							256,
+							512,
+							1024
+						],
+						"description": "pixels (default: what the scale needs)"
+					},
+					"slot": {
+						"type": [
+							"integer",
+							"string"
+						],
+						"description": "material slot (index, id or name), default 0"
+					},
+					"replace": {
+						"type": "boolean",
+						"description": "replace a normal map that is there"
+					}
+				},
+				"required": [
+					"objects",
+					"kind"
+				]
+			},
+			"annotations": {
+				"title": "Give a surface a fine relief",
+				"readOnlyHint": false,
+				"destructiveHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "drape_cloth",
+			"title": "Let a cloth settle under its weight",
+			"description": "Let a cloth (a blanket, tablecloth, towel, curtain, flag: a flat mesh with enough segments, 60 to 20000 points) settle under its own weight: place it just above what it should lie on, then call this. It lands on the objects within fall metres and on the ground (y = 0), folds over their edges, and keeps that shape as an ordinary mesh (nothing moves later). weight 0 airy to 1 heavy, stiffness 0 silk to 1 canvas. pins hold points still: \"corners\", \"top\" (a curtain), or world places [[x, y, z], ...] on the cloth. thickness = the gap it keeps to a surface. The answer says how many points touch something. One undo step; seconds of work.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"object": {
+						"type": "string",
+						"description": "the cloth uuid (list_scene)"
+					},
+					"pins": {
+						"type": [
+							"string",
+							"array"
+						],
+						"items": {
+							"type": "array",
+							"items": {
+								"type": "number"
+							}
+						},
+						"description": "\"none\" (default), \"corners\", \"top\" or world places"
+					},
+					"weight": {
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1,
+						"description": "default 0.5"
+					},
+					"stiffness": {
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1,
+						"description": "default 0.3"
+					},
+					"thickness": {
+						"type": "number",
+						"description": "metres (default up to 0.01)"
+					},
+					"fall": {
+						"type": "number",
+						"description": "metres around it that count as something to land on (default 2)"
+					},
+					"ground": {
+						"type": "boolean",
+						"description": "false: no floor at y = 0"
+					},
+					"seconds": {
+						"type": "number",
+						"description": "how long it may take to come to rest, 1 to 20 (default 6)"
+					}
+				},
+				"required": [
+					"object"
+				]
+			},
+			"annotations": {
+				"title": "Let a cloth settle under its weight",
 				"readOnlyHint": false,
 				"destructiveHint": true,
 				"openWorldHint": false
@@ -5795,7 +5965,7 @@
 		{
 			"name": "set_sky",
 			"title": "Change the sky and fog",
-			"description": "The sky and the air: a look preset (studio, daylight, sunset, night, classic, clearsky, meadow, sunrise, starlight, space, photostudio, product, cinematic, stylised), a sky image by name (clearsky, meadow, sunrise, starlight, photostudio; a search_assets HDRI id \"cc0:polyhaven/<id>\" (fetched into the library once) or \"lib:<hash>\"; or {hash} of an HDR in the library: upload your own .hdr / .exr with assets upload; never a URL) with rotation, intensity, blur and Sky quality (auto / standard / high / max, plus a minimum), a background colour or {top, bottom} gradient, fog ({color, near, far} in metres; {color, density} for distance fog; {color, density, base, thickness} for ground fog lying from base up over thickness metres; null = none) and exposure. \"Make it night\": preset night or hdri starlight + a dark fog. Changes the whole scene's look, so the host is asked first: it answers needsConfirm, then repeat with confirmId. One undo step.",
+			"description": "The sky and the air: a look preset (studio, daylight, sunset, night, classic, clearsky, meadow, sunrise, starlight, space, photostudio, product, cinematic, stylised), a sky image by name (clearsky, meadow, sunrise, starlight, photostudio; a search_assets HDRI id \"cc0:polyhaven/<id>\" (fetched into the library once) or \"lib:<hash>\"; or {hash} of an HDR in the library: upload your own .hdr / .exr with assets upload; never a URL) with rotation, intensity, blur and Sky quality (auto / standard / high / max, plus a minimum), a background colour or {top, bottom} gradient, fog ({color, near, far} in metres; {color, density} for distance fog; {color, density, base, thickness} for ground fog lying from base up over thickness metres; null = none), exposure and wind (still, breeze, windy, strong, storm, or {strength m/s, direction, gust}: new sway, jiggle, plants and particles move in it). \"Make it night\": preset night or hdri starlight + a dark fog. Changes the whole scene's look, so the host is asked first: it answers needsConfirm, then repeat with confirmId. One undo step.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -5919,6 +6089,31 @@
 						"type": "number",
 						"minimum": 0.1,
 						"maximum": 4
+					},
+					"wind": {
+						"type": [
+							"string",
+							"object",
+							"null"
+						],
+						"description": "still, breeze, windy, strong, storm; or {strength (m/s), direction (degrees it blows toward: 0 = +x, 90 = -z), gust 0-1} changing only what is given; null = still",
+						"properties": {
+							"strength": {
+								"type": "number",
+								"minimum": 0,
+								"maximum": 40
+							},
+							"direction": {
+								"type": "number",
+								"minimum": -180,
+								"maximum": 180
+							},
+							"gust": {
+								"type": "number",
+								"minimum": 0,
+								"maximum": 1
+							}
+						}
 					},
 					"rain": {
 						"type": [
@@ -7411,6 +7606,10 @@
 					"sink": {
 						"type": "number",
 						"description": "metres pushed into the ground"
+					},
+					"wind": {
+						"type": "number",
+						"description": "0-1 lean in the scene wind (plants: 1)"
 					},
 					"collider": {
 						"type": "string",
@@ -14956,6 +15155,7 @@
 				"check": "check_shapes",
 				"bones": "create_bones",
 				"deform": "deform_shape",
+				"drape": "drape_cloth",
 				"form": "shape_form",
 				"unwrap": "uv_unwrap",
 				"uv": "set_uv",
@@ -14972,6 +15172,7 @@
 				"assign_shader": "assign_shader",
 				"shader_bake": "bake_shader",
 				"mesh_bake": "bake_mesh_maps",
+				"relief": "add_relief",
 				"shader_nodes": "describe_shader_nodes",
 				"shader_preview": "preview_shader",
 				"shader_code": "shader_code",
@@ -16184,6 +16385,7 @@
 								"check",
 								"bones",
 								"deform",
+								"drape",
 								"form",
 								"unwrap",
 								"uv",
@@ -16261,7 +16463,7 @@
 							"required": [
 								"object"
 							],
-							"description": "Model a mesh like Edit Mesh: ops on picked faces, edges or vertices (extrude, inset, bevel, loop_cut, knife, bridge, weld, transform …); whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads, shading, repair, derive_marks, subdivision, modifier mirror | bevel | solidify) need no select. ops: [] previews the faces and vertices; summary: true = the mesh as facts; an edit answers changed. session = the person's own Edit Mesh; play = the ops played in their view. Wrong extrude: describe_node_types {recipe: \"undo-extrude\"}. Distances are metres."
+							"description": "Edit Mesh ops on picked faces, edges or vertices (extrude, inset, bevel, loop_cut, knife, bridge, weld, transform …); whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads, shading, repair, derive_marks, subdivision, modifier mirror | bevel | solidify) need no select. ops: [] previews the faces and vertices; summary: true = the mesh as facts; an edit answers changed. session = the person's own Edit Mesh; play = the ops played in their view. Wrong extrude: describe_node_types {recipe: \"undo-extrude\"}. Metres."
 						},
 						"update": {
 							"type": "object",
@@ -16303,7 +16505,7 @@
 							"required": [
 								"uuid"
 							],
-							"description": "Copy an object you built (children, materials, behaviour and physics come along): count copies stepping by offset, or mirror \"x\"|\"y\"|\"z\" = its mirror image."
+							"description": "Copy an object you built (everything on it comes along): count copies stepping by offset, or mirror \"x\"|\"y\"|\"z\"."
 						},
 						"pivot": {
 							"properties": {
@@ -16343,7 +16545,7 @@
 								},
 								"name": {}
 							},
-							"description": "The point an object turns and scales about. group: true = a pivot group: several objects about one point."
+							"description": "The point an object turns and scales about. group: true = several objects about one point."
 						},
 						"simplify": {
 							"properties": {
@@ -16382,7 +16584,7 @@
 								"cutter",
 								"op"
 							],
-							"description": "Cut one mesh out of another, join two, or keep their overlap (two vector shapes stay vector shapes); answers closed. An open Edit Mesh is Done first."
+							"description": "Cut one mesh out of another, join two, or keep the overlap (vector shapes stay so); answers closed. An open Edit Mesh is Done first."
 						},
 						"convert": {
 							"properties": {
@@ -16420,7 +16622,14 @@
 							"required": [
 								"object"
 							],
-							"description": "Reshape without editing the mesh: preset squash | stretch | bend | twist | taper | skew (amount, axis) or lattice control points (2 to 5 per axis); an object, a model or a group; apply bakes it, remove takes it off."
+							"description": "Reshape, mesh untouched: preset squash | stretch | bend | twist | taper | skew (amount, axis) or lattice control points (2 to 5 per axis); an object, a model or a group; apply bakes it, remove takes it off."
+						},
+						"drape": {
+							"type": "object",
+							"required": [
+								"object"
+							],
+							"description": "A cloth mesh settles into folds, or hangs from pins."
 						},
 						"form": {
 							"type": "object",
@@ -16442,7 +16651,7 @@
 							"required": [
 								"objects"
 							],
-							"description": "Tile, shift or rotate a material slot's textures: tiling: 4 = four repeats, tileSize: 0.3 = one repeat is 30 cm."
+							"description": "Tile, shift or rotate a slot's textures: tiling: 4 = four repeats, tileSize: 0.3 = one repeat is 30 cm."
 						},
 						"uv_islands": {
 							"type": "object",
@@ -16489,6 +16698,7 @@
 								"assign_shader",
 								"shader_bake",
 								"mesh_bake",
+								"relief",
 								"shader_nodes",
 								"shader_preview",
 								"shader_code",
@@ -16509,7 +16719,7 @@
 							"required": [
 								"objects"
 							],
-							"description": "Colour, roughness, metalness, emissive, opacity and texture maps on many objects; faces = only some faces (the front); from = copy another object's whole material onto them. maps = a library image hash or an https URL; cc0 = a free material by name or words (\"brown planks\"); preset = Wood, Metal, Glass …."
+							"description": "Colour, roughness, metalness, emissive, opacity and texture maps on many objects; faces = only some faces (the front); from = copy another object's whole material onto them. maps = a library image hash or an https URL; cc0 = a free material by name or words; preset = Wood, Metal, Glass …."
 						},
 						"paint": {
 							"type": "object",
@@ -16517,11 +16727,11 @@
 								"object",
 								"rule"
 							],
-							"description": "Paint a whole object by a rule on its paint layer: edges (worn paint, rust), cavity (dirt in inner corners), top (snow or dust on up-facing faces). One undo step."
+							"description": "Paint a whole object by a rule: edges (wear, rust), cavity (dirt), top (snow), contact (grime where it touches others); uneven = patches."
 						},
 						"list_materials": {
 							"type": "object",
-							"description": "What objects wear: the material slots of each object."
+							"description": "The material slots of each object."
 						},
 						"get_material": {
 							"type": "object",
@@ -16560,14 +16770,22 @@
 							"required": [
 								"objects"
 							],
-							"description": "Draw a shader into the colour texture, so the look stays after the shader is taken off."
+							"description": "Draw a shader into the colour texture, so the look stays without the shader."
 						},
 						"mesh_bake": {
 							"type": "object",
 							"required": [
 								"objects"
 							],
-							"description": "Bake a detailed mesh into a lighter mesh's normal and AO maps, or an object's own AO."
+							"description": "Bake a detailed mesh into a lighter one's normal and AO maps, or its own AO; to vertices = soft contact shading, no UVs."
+						},
+						"relief": {
+							"type": "object",
+							"required": [
+								"objects",
+								"kind"
+							],
+							"description": "Fine structure: weave, grain, leather, stone, hammered, brushed, grit."
 						},
 						"shader_nodes": {
 							"type": "object",
@@ -16575,7 +16793,7 @@
 						},
 						"shader_preview": {
 							"type": "object",
-							"description": "A picture of one shader on a sample sphere. Changes nothing."
+							"description": "A picture of one shader on a sample sphere."
 						},
 						"shader_code": {
 							"properties": {
@@ -16586,18 +16804,18 @@
 						},
 						"shader_glsl": {
 							"type": "object",
-							"description": "Read the GLSL a shader compiles to, capped, as data."
+							"description": "Read the GLSL a shader compiles to."
 						},
 						"post": {
 							"properties": {
 								"confirmId": {},
 								"wait": {}
 							},
-							"description": "The scene's post effects (bloom, vignette, tonemapping, grain, godrays, volumetricfog, ao …), matched by id or kind: a repeat does not stack a second bloom. This changes the whole scene's look: the first call returns needsConfirm and the host is asked; repeat it with confirmId."
+							"description": "The scene's post effects (bloom, vignette, tonemapping, grain, godrays, volumetricfog, ao …), matched by id or kind: a repeat does not stack. This changes the whole scene's look: the first call returns needsConfirm and the host is asked; repeat it with confirmId."
 						},
 						"get_post": {
 							"type": "object",
-							"description": "The look stack as it is, and every effect kind."
+							"description": "The look stack and every effect kind."
 						},
 						"post_graph": {
 							"properties": {
@@ -16611,7 +16829,7 @@
 								"confirmId": {},
 								"wait": {}
 							},
-							"description": "The sky and the air: preset (daylight, sunset, night, clearsky, starlight …), hdri = a sky image by name (never a URL), background, fog, exposure. \"Make it night\": preset night. Changes the whole scene's look, so the host is asked first: it answers needsConfirm, then repeat with confirmId."
+							"description": "The sky and the air: preset (daylight, sunset, night, clearsky, starlight …), hdri = a sky by name (never a URL), background, fog, exposure, wind. Changes the whole scene's look, so the host is asked first: it answers needsConfirm, then repeat with confirmId."
 						},
 						"light": {
 							"properties": {
@@ -16622,7 +16840,7 @@
 						},
 						"environment": {
 							"type": "object",
-							"description": "Read the scene's sky and light, and its named looks."
+							"description": "Read the sky, light and named looks."
 						},
 						"quality": {
 							"properties": {

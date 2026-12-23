@@ -35,7 +35,7 @@ export function setScenePhysicsKeys(keys) {
 export function environmentNow() {
 	const s = get(environment);
 	return JSON.parse(
-		JSON.stringify({ preset: s.preset ?? 'studio', exposure: s.exposure ?? 1, customPreset: s.customPreset ?? null, lights: s.lights ?? [], ...(s.lodBias ? { lodBias: s.lodBias } : {}), ...(s.shadowLevel ? { shadowLevel: s.shadowLevel } : {}), looks: s.looks ?? {}, rain: s.rain ?? null })
+		JSON.stringify({ preset: s.preset ?? 'studio', exposure: s.exposure ?? 1, customPreset: s.customPreset ?? null, lights: s.lights ?? [], ...(s.lodBias ? { lodBias: s.lodBias } : {}), ...(s.shadowLevel ? { shadowLevel: s.shadowLevel } : {}), looks: s.looks ?? {}, wind: s.wind ?? null, rain: s.rain ?? null })
 	);
 }
 

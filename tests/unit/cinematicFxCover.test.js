@@ -30,6 +30,8 @@ function particleObject(points = true) {
 	uniforms.uOffset = { value: new THREE.Vector3() };
 	uniforms.uArea = { value: new THREE.Vector2(1, 1) };
 	uniforms.uWind = { value: new THREE.Vector3() };
+	uniforms.uBlow = { value: new THREE.Vector3() };
+	uniforms.uGust = { value: new THREE.Vector3() };
 	uniforms.uQuat = { value: new THREE.Vector4(0, 0, 0, 1) };
 	uniforms.uMap = { value: new THREE.Texture() };
 	uniforms.uColorStart = { value: new THREE.Color('#ffffff') };
@@ -78,7 +80,7 @@ function deformedMesh(kinds) {
 		jiggle: { jOffset: { value: new THREE.Vector3() }, jPivot: { value: new THREE.Vector3() }, jRadius: { value: 1 }, jFalloff: { value: 1.5 }, jWobble: { value: 0 } },
 		bodywave: { bwToRoot: { value: new THREE.Matrix4() }, bwFromRoot: { value: new THREE.Matrix3() }, bwAxis: { value: new THREE.Vector3(0, 0, 1) }, bwSide: { value: new THREE.Vector3(1, 0, 0) }, bwRange: { value: new THREE.Vector2(0, 1) }, bwShape: { value: new THREE.Vector4(1, 0.3, 2, 1) }, bwDrive: { value: new THREE.Vector3() } },
 		wet: { woOwn: { value: new THREE.Vector2(1, 1) } },
-		windsway: { wsToRoot: { value: new THREE.Matrix4() }, wsFromRoot: { value: new THREE.Matrix3() }, wsAxis: { value: new THREE.Vector3(0, 1, 0) }, wsRange: { value: new THREE.Vector2(0, 1) }, wsBend: { value: new THREE.Vector3(1, 0, 0) }, wsDrive: { value: new THREE.Vector4() }, wsMode: { value: 0 } },
+		windsway: { wsToRoot: { value: new THREE.Matrix4() }, wsFromRoot: { value: new THREE.Matrix3() }, wsAxis: { value: new THREE.Vector3(0, 1, 0) }, wsRange: { value: new THREE.Vector2(0, 1) }, wsBend: { value: new THREE.Vector3(1, 0, 0) }, wsDrive: { value: new THREE.Vector4() }, wsMode: { value: 0 }, wsBlow: { value: new THREE.Vector4() }, wsCross: { value: new THREE.Vector3(0, 0, 1) } },
 		waterflow: { wfToRoot: { value: new THREE.Matrix4() }, wfFromRoot: { value: new THREE.Matrix3() }, wfDrive: { value: new THREE.Vector4() } },
 		other: { xA: { value: 1 } }
 	};
@@ -127,7 +129,7 @@ describe('fxCoverKind', () => {
 		expect(fxCoverKind(n, new W.MeshBasicNodeMaterial())).toBe(null);
 	});
 	it('covers a deformed mesh only when every deformer on it has a TSL twin', () => {
-		expect(DEFORM_COVERED).toEqual(['jiggle', 'bodywave', 'windsway', 'waterflow', 'lattice', 'wet']); // wet: an own wetness moves nothing, and must not cost a swaying object its sway; 111 deform: the lattice has a TSL twin (position only)
+		expect(DEFORM_COVERED).toEqual(['jiggle', 'bodywave', 'windsway', 'waterflow', 'lattice', 'scatterwind', 'wet']); // wet: an own wetness moves nothing, and must not cost a swaying object its sway; 111 deform: the lattice has a TSL twin (position only)
 		for (const k of DEFORM_COVERED) {
 			const mesh = deformedMesh([k]);
 			expect(fxCoverKind(mesh, mesh.material, deformKinds)).toBe('deform');
@@ -143,6 +145,32 @@ describe('fxCoverKind', () => {
 		const p = particleObject(true);
 		expect(classifyMaterial(p, p.material)).toEqual({ swap: true, kind: 'particles' });
 		expect(classifyMaterial(p, p.material, { covered: () => true })).toEqual({ swap: false, kind: null });
+	});
+});
+
+describe('scattered plants', () => {
+	it.each([40, 3000])('a set of %i copies gets its Cinematic twin material', (n) => {
+		const mesh = new THREE.InstancedMesh(new THREE.ConeGeometry(), new THREE.MeshStandardMaterial(), n);
+		addDeformer(mesh, 'scatterwind', { kind: 'scatterwind', prefix: 'sw', key: 'k', decl: '', vertex: '#include <begin_vertex>', uniforms: { swDir: { value: new THREE.Vector4() }, swGust: { value: new THREE.Vector4() }, swLeaf: { value: new THREE.Vector4() } } });
+		const { fx } = coverOf(mesh);
+		fx.scan();
+		expect(fx.stats().errors).toEqual([]);
+		expect(fx.stats().deform).toBe(1);
+	});
+});
+
+describe('two objects with the same deformer', () => {
+	it('each keeps its own settings: their programs are not shared, and the key is handed back', () => {
+		const a = deformedMesh(['windsway']);
+		const b = deformedMesh(['windsway']);
+		const before = a.material.customProgramCacheKey();
+		expect(b.material.customProgramCacheKey()).toBe(before);
+		const { fx } = coverOf(a, b);
+		fx.scan();
+		expect(a.material.customProgramCacheKey()).not.toBe(b.material.customProgramCacheKey());
+		fx.undo();
+		expect(a.material.customProgramCacheKey()).toBe(before);
+		expect(b.material.customProgramCacheKey()).toBe(before);
 	});
 });
 

@@ -1,7 +1,8 @@
 // @ts-nocheck
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { normalizeRelief, guessMapSlot } from '../../src/lib/materialParamRules.js';
+import { normalizeRelief } from '../../src/lib/materialParamRules.js';
+import { guessMapSlot } from '../../src/lib/materialMapSet.js';
 import { applyRelief, carryMapSlots } from '../../src/lib/materialMapTextures.js';
 import { materialSignature } from '../../src/lib/kitInstancingCore.js';
 

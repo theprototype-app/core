@@ -554,11 +554,13 @@ export default {
 		{
 			type: 'windsway',
 			label: 'Wind Sway',
-			defaults: { mode: 'plant', anchor: 'bottom', strength: 0.15, frequency: 0.6, gust: 0.5, direction: 0, wavelength: 1, flutter: 0.3 },
+			defaults: { mode: 'plant', anchor: 'bottom', strength: 0.15, frequency: 0.6, gust: 0.5, direction: 0, wavelength: 1, flutter: 0.3, source: 'own' },
+			fresh: { source: 'scene' },
 			params: [
+				{ key: 'source', kind: 'select', label: 'wind', options: ['own', 'scene'], doc: 'scene = follow the scene wind and wind zones' },
 				{ key: 'mode', kind: 'select', options: ['plant', 'flag'] },
 				{ key: 'anchor', kind: 'select', options: ['bottom', 'top', 'left', 'right', 'front', 'back'], doc: 'the fixed end: bottom for a plant, left for a flag on a pole' },
-				{ key: 'strength', kind: 'range', min: 0, max: 2, step: 0.01, doc: 'metres the free end moves' },
+				{ key: 'strength', kind: 'range', min: 0, max: 2, step: 0.01, doc: 'metres the free end moves (in the scene wind: at 5 m/s)' },
 				{ key: 'frequency', kind: 'range', min: 0, max: 5, step: 0.05 },
 				{ key: 'gust', kind: 'range', min: 0, max: 1, step: 0.05 },
 				{ key: 'direction', kind: 'range', min: -180, max: 180, step: 1, doc: 'wind heading in degrees (0 = +x)' },
@@ -573,7 +575,31 @@ export default {
 			tick(anim, { object, data, time }, rt) {
 				const key = anim.id + '|' + object.uuid;
 				rt.noteLiveSway(key);
-				rt.applyWindSway(object, data, time, { key });
+				rt.windNow()?.applyWindSway(object, data, time, { key });
+			},
+			card: 'AnimationNode'
+		},
+		// WIND ZONE: a fan, a wind tunnel or a blast of air on an object; everything that follows the scene wind feels it
+		{
+			type: 'windzone',
+			label: 'Wind Zone',
+			defaults: { shape: 'fan', strength: 8, length: 6, radius: 1.5, falloff: 0.5, axis: '+z', enabled: true },
+			inputs: ['enabled'],
+			inputLabels: { enabled: 'on' },
+			params: [
+				{ key: 'shape', kind: 'select', options: ['fan', 'tunnel', 'blast'], doc: 'fan = strongest at the object, spreading and fading; tunnel = even along its length; blast = outwards in every direction' },
+				{ key: 'strength', kind: 'range', min: -40, max: 40, step: 0.5, doc: 'm/s; negative sucks air in' },
+				{ key: 'length', kind: 'range', min: 0.5, max: 50, step: 0.5, showIf: { shape: ['fan', 'tunnel'] }, doc: 'metres' },
+				{ key: 'radius', kind: 'range', min: 0.1, max: 20, step: 0.1, doc: 'metres' },
+				{ key: 'falloff', kind: 'range', min: 0, max: 1, step: 0.05, doc: 'how soft the edge is' },
+				{ key: 'axis', kind: 'select', label: 'blows along', options: ['+z', '-z', '+x', '-x', '+y', '-y'], showIf: { shape: ['fan', 'tunnel'] } },
+				{ key: 'enabled', kind: 'toggle', label: 'on' }
+			],
+			sockets: { out: 'effect', in: { strength: 'number', length: 'number', radius: 'number', enabled: 'boolean' } },
+			aliases: ['fan', 'windtunnel', 'blower'],
+			flags: ['poseFree', 'directTarget'],
+			tick(anim, { object, data }, rt) {
+				rt.windNow()?.noteWindZone(anim.id + '|' + object.uuid, object, data);
 			},
 			card: 'AnimationNode'
 		},
@@ -631,8 +657,10 @@ export default {
 		{
 			type: 'waterflow',
 			label: 'Flowing Water',
-			defaults: { speed: 0.1, direction: 0, swell: 0.03, swellSize: 2, ripples: true },
+			defaults: { speed: 0.1, direction: 0, swell: 0.03, swellSize: 2, ripples: true, source: 'own' },
+			fresh: { source: 'scene' },
 			params: [
+				{ key: 'source', kind: 'select', label: 'wind', options: ['own', 'scene'], doc: 'scene = the scene wind raises the swell; the current keeps its own direction' },
 				{ key: 'speed', kind: 'range', min: -2, max: 2, step: 0.01, doc: 'texture tiles per second' },
 				{ key: 'direction', kind: 'range', min: -180, max: 180, step: 1 },
 				{ key: 'swell', kind: 'range', min: 0, max: 0.5, step: 0.005, doc: 'metres up and down' },
@@ -645,7 +673,7 @@ export default {
 			tick(anim, { object, data, time }, rt) {
 				const key = anim.id + '|' + object.uuid;
 				rt.noteLiveSway(key);
-				rt.applyWaterFlow(object, data, time, { key });
+				rt.windNow()?.applyWaterFlow(object, data, time, { key });
 			},
 			card: 'AnimationNode'
 		},

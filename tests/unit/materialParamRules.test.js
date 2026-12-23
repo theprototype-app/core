@@ -8,9 +8,9 @@ import {
 	isMapSlotKey,
 	isMapSlotImage,
 	normalizeTexTransform,
-	isIdentityTexTransform,
-	guessMapSlot
+	isIdentityTexTransform
 } from '../../src/lib/materialParamRules.js';
+import { guessMapSlot } from '../../src/lib/materialMapSet.js';
 import { validateWireMessage } from '../../src/lib/wireValidate.js';
 
 // 55 (41's research, round 6): validate material parameters — a texture slot handed a string broke

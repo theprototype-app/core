@@ -10,7 +10,8 @@
 	import { MAP_SLOTS, NORMAL_STRENGTH_MAX } from '$lib/materialParamRules.js';
 	import { hasAnyMap, mapSlotFilled, mapSlotThumb, normalStrengthOf, texTransformOf } from '$lib/materialMapTextures.js';
 	import ReliefRows from './ReliefRows.svelte';
-	import { removeObjectsMapSlot, setNormalStrength, setObjectsMapSet, setObjectsMapSlot, setTexTransform } from '$lib/materialMaps';
+	import { removeObjectsMapSlot, setNormalStrength, setObjectsMapSlot, setTexTransform } from '$lib/materialMaps';
+	import { setObjectsMapSet } from '$lib/materialMapSet.js';
 	import { applyExplorerImageToMapSlot } from '$lib/explorerDrop';
 	import { explorerDropTarget } from '$lib/explorerDropTarget.js';
 	import { setMaterialParam } from '$lib/materialsHandler';

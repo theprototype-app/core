@@ -154,6 +154,16 @@ describe('night scene with fog', () => {
 	});
 });
 
+describe('a wind alone', () => {
+	it('is set whatever else the call carries, and leaves the sky as it was', async () => {
+		const before = get(env.environment).preset;
+		const r = await setupCall('set_sky', { object: 'some-uuid', wind: 'windy' });
+		expect(r.error).toBeUndefined();
+		expect(get(env.environment).wind).toMatchObject({ strength: 8, gust: 0.5 });
+		expect(get(env.environment).preset).toBe(before);
+	});
+});
+
 describe('third-person spawn', () => {
 	it('spawn + opening view are one undo step each, on scene settings', async () => {
 		const s = await setupCall('place_spawn', { position: [2, 0, 5], facing: [2, 0, 0] });

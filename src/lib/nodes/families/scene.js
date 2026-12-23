@@ -77,6 +77,22 @@ export default {
 				return rt.windNow()?.readWind(e, rt.effectTime(time)) ?? { __default: 0, __handles: { direction: 0, vector: [0, 0, 0] } };
 			}
 		},
+		// how taut a rope is: a bell pull, a mooring that strains, a tripwire (compare it)
+		{
+			type: 'readrope',
+			label: 'Read Rope',
+			defaults: {},
+			inputs: ['target'],
+			inputLabels: { target: 'rope' },
+			note: '0 = its ends are together, 1 = pulled straight; span is the metres between them.',
+			sockets: { out: 'number', in: { target: 'object' }, outHandles: { span: 'number', length: 'number' } },
+			card: 'AnimationNode',
+			eval(node, { input }, rt) {
+				const target = input('target', null) || rt.implicitOwnerOf(node);
+				const s = typeof target === 'string' ? rt.softNow()?.ropePull(rt.sceneObjects, rt.sceneObjects?.getObjectByProperty('uuid', target)) : null;
+				return { __default: s?.pull ?? 0, __handles: { span: s?.span ?? 0, length: s?.length ?? 0 } };
+			}
+		},
 		// the wind of the whole scene from logic (a storm that starts, a slider): over the scene's own wind while it is
 		// on. State, not a press, so someone who joins later has the same wind
 		{

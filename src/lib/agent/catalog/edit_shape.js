@@ -531,7 +531,7 @@ export default {
 			marks: { destructive: true },
 			actionBrief: 'A cloth mesh settles into folds, or hangs from pins.',
 			description:
-				'Let a cloth (a blanket, tablecloth, towel, curtain, flag: a flat mesh with enough segments, 60 to 20000 points) settle under its own weight: place it just above what it should lie on, then call this. It lands on the objects within fall metres and on the ground (y = 0), folds over their edges, and keeps that shape as an ordinary mesh (nothing moves later). weight 0 airy to 1 heavy, stiffness 0 silk to 1 canvas. pins hold points still: "corners", "top" (a curtain), or world places [[x, y, z], ...] on the cloth. thickness = the gap it keeps to a surface. The answer says how many points touch something. One undo step; seconds of work.',
+				'Let a cloth (a blanket, tablecloth, towel, curtain, flag: a flat mesh with enough segments, 60 to 20000 points) settle under its own weight: place it just above what it should lie on, then call this. It lands on the objects within fall metres and on the ground (y = 0), folds over their edges, and keeps that shape as an ordinary mesh (nothing moves later; cloth that keeps moving: update_objects "cloth.fabric"). weight 0 airy to 1 heavy, stiffness 0 silk to 1 canvas. pins hold points still: "corners", "top" (a curtain), or world places [[x, y, z], ...] on the cloth. thickness = the gap it keeps to a surface. The answer says how many points touch something. One undo step; seconds of work.',
 			parameters: {
 				type: 'object',
 				properties: {

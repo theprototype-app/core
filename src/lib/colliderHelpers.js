@@ -1,13 +1,13 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { writable, get } from 'svelte/store';
+import { get } from 'svelte/store';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { globalScene, objectsGroup } from '../stores/sceneStore';
 import { colliderSpecOf } from './colliderSpec';
 import { wireframeActive } from './viewMode';
 import { scenePhysicsGround } from './scenePhysics';
-import { safeStorage } from './safeStorage';
 import { helpersHidden } from './helperLayer';
+import { showColliders, colliderVizObjects, setColliderViz } from './colliderViz.js'; // the switches, and who loads this
 
 // CL-A A7: collider visualization (the lightHelpers pattern). Per tracked
 // object a wireframe built FROM colliderSpecOf — the SAME spec physics
@@ -15,13 +15,7 @@ import { helpersHidden } from './helperLayer';
 // ROOT (never in objectsGroup) so they stay out of GLTF saves and peer sync;
 // they follow the object per frame from Scene's useTask.
 
-/** global toggle (scene ▸ View), LOCAL pref, default OFF */
-export const showColliders = writable(
-	typeof localStorage !== 'undefined' && safeStorage.getItem('showColliders') === 'true'
-);
-/** per-object opt-in (Inspector ▸ Physics "Show collider") — session-local,
- * NOT persisted or replicated. @type {import('svelte/store').Writable<Set<string>>} */
-export const colliderVizObjects = writable(new Set());
+export { showColliders, colliderVizObjects, setColliderViz };
 
 /** @type {Map<string, {object: any, group: any, key: string, localCenter: any}>} */
 const entries = new Map();
@@ -270,31 +264,16 @@ export function updateColliderHelpers() {
 	});
 }
 
-/** Inspector ▸ Physics per-object toggle. @param {string} uuid @param {boolean} on */
-export function setColliderViz(uuid, on) {
-	colliderVizObjects.update((set) => {
-		const next = new Set(set);
-		if (on) next.add(uuid);
-		else next.delete(uuid);
-		return next;
-	});
-}
-
 /** @type {any} */ let syncTimer = null;
 
-export function startColliderHelpers() {
+export function drawColliders() {
 	if (started || typeof window === 'undefined') return;
 	started = true;
 	objectsGroup.subscribe(() => {
 		clearTimeout(syncTimer);
 		syncTimer = setTimeout(sync, 100);
 	});
-	showColliders.subscribe((value) => {
-		try {
-			safeStorage.setItem('showColliders', String(value));
-		} catch {}
-		sync();
-	});
+	showColliders.subscribe(() => sync());
 	colliderVizObjects.subscribe(() => sync());
 	// B4: the ground proxy follows the shared config, not an object
 	scenePhysicsGround.subscribe(() => syncGround());

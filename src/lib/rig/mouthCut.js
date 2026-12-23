@@ -15,25 +15,28 @@ const norm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] 
 export function cutMouth(parts, m) {
 	const along = norm(sub(m.lip, m.corner)), c0 = cross(m.side, along), down = norm(c0[1] < 0 ? c0 : c0.map((v) => -v));
 	const reach = Math.hypot(...sub(m.lip, m.corner)), gap = m.size * 1.2e-4, mid = dot(m.corner, m.side);
-	// where the lower jaw ends: along the middle line under the snout, the first step up in front of the chin. The cut turns
-	// down there, or the jaw would carry a shelf of snout with it
-	let front = Infinity, thick = m.size * 0.02;
+	// where the lower jaw ends: along the middle line under the snout, the crease in front of the chin. The mouth line bends down
+	// to it, or the jaw would carry a shelf of snout with it
+	let front = Infinity, crease = 0, thick = m.size * 0.02;
 	if (m.chin) {
-		const q0 = sub(m.chin, m.corner), x0 = dot(q0, along), w = reach * 0.1, deep = new Map();
-		for (const part of parts) { const P = part.attributes.position.array; for (let i = 0; i < P.length; i += 3) { const p = [P[i], P[i + 1], P[i + 2]], q = sub(p, m.corner), x = dot(q, along), d = dot(q, down); if (Math.abs(dot(p, m.side) - mid) > reach * 0.2 || x < x0 - w * 3 || x > reach * 1.6 || d > reach || d < -reach) continue; const k = Math.floor((x - x0) / w); deep.set(k, Math.max(deep.get(k) ?? -reach, d)); } }
-		thick = Math.max(thick, ...[-3, -2, -1, 0].map((k) => deep.get(k) ?? 0));
-		for (let k = 0; k < 12; k++) if (deep.has(k) && deep.get(k) < thick * 0.4) { front = x0 + k * w; break; }
+		const x0 = dot(sub(m.chin, m.corner), along), w = reach * 0.05, deep = new Map();
+		for (const part of parts) { const P = part.attributes.position.array; for (let i = 0; i < P.length; i += 3) { const p = [P[i], P[i + 1], P[i + 2]], q = sub(p, m.corner), x = dot(q, along), d = dot(q, down); if (Math.abs(dot(p, m.side) - mid) > reach * 0.15 || x < x0 - w * 4 || x > reach * 1.6 || d > reach || d < -reach) continue; const k = Math.floor((x - x0) / w); deep.set(k, Math.max(deep.get(k) ?? -reach, d)); } }
+		thick = Math.max(thick, ...[-4, -3, -2, -1, 0].map((k) => deep.get(k) ?? 0));
+		// past the chin's steep front the snout runs level again
+		for (let k = 0; k < 20; k++) { const d = deep.get(k), e = deep.get(k + 1) ?? deep.get(k + 2); if (d === undefined || e === undefined || d > thick * 0.5 || d - e > thick * 0.12) continue; front = x0 + (k + 0.5) * w; crease = Math.max(0, d); break; }
 	}
+	/** how far under the straight line the mouth runs at x */
+	const dip = (/** @type {number} */ x) => { if (!crease) return 0; const t = Math.max(0, Math.min(1, (x / front - 0.45) / 0.5)); return crease * t * t * (3 - 2 * t); };
 	/** every open cut point, by place: the chain round the lips @type {Map<string, {p: number[], x: number, to: Set<string>}>} */
 	const chain = new Map();
 	let cut = 0;
 	const out = parts.map((part) => {
 		const P = part.attributes.position.array, n = P.length / 3, T = part.index ?? Uint32Array.from({ length: n }, (_, i) => i);
 		const at = (i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
-		const h = new Float32Array(n), x = new Float32Array(n);
-		for (let i = 0; i < n; i++) { const q = sub(at(i), m.corner); x[i] = dot(q, along); h[i] = Math.min(dot(q, down), front - x[i]); if (Math.abs(h[i]) < gap) h[i] = h[i] < 0 ? -gap : gap; }
+		const h = new Float32Array(n), x = new Float32Array(n), near = new Uint8Array(n);
+		for (let i = 0; i < n; i++) { const q = sub(at(i), m.corner); x[i] = dot(q, along); const d = dot(q, down); h[i] = Math.min(d - dip(x[i]), front - x[i]); near[i] = x[i] > 0 && Math.abs(d) < thick * 1.5 ? 1 : 0; if (Math.abs(h[i]) < gap) h[i] = h[i] < 0 ? -gap : gap; }
 		const inMouth = (a, b, c) => Math.max(x[a], x[b], x[c]) > 0 && Math.min(x[a], x[b], x[c]) < reach * 2.2 && !(h[a] > 0 === h[b] > 0 && h[b] > 0 === h[c] > 0);
-		const sideOf = /** @type {number[]} */ (Array(n).fill(0));
+		const sideOf = /** @type {number[]} */ (Array.from(near, (on, i) => (on ? Math.sign(h[i]) : 0)));
 		const grown = Object.fromEntries(Object.entries(part.attributes).map(([k, a]) => [k, { size: a.size, extra: /** @type {number[]} */ ([]) }]));
 		let count = n;
 		const points = new Map(), idx = [];
@@ -49,7 +52,7 @@ export function cutMouth(parts, m) {
 				sideOf.push(Math.sign(push));
 				return count++;
 			};
-			const turn = front - X < dot(sub(at(a), m.corner), down) * (1 - t) + dot(sub(at(b), m.corner), down) * t;
+			const turn = front - X < dot(sub(at(a), m.corner), down) * (1 - t) + dot(sub(at(b), m.corner), down) * t - dip(X);
 			const q = at(a).map((v, j) => v + (at(b)[j] - v) * t), id = place(q);
 			if (!chain.has(id)) chain.set(id, { p: q, x: X, turn, to: new Set() });
 			e = open ? { up: add(-gap), dn: add(gap), id } : (() => { const i = add(0); return { up: i, dn: i, id }; })();
@@ -89,7 +92,7 @@ export function cutMouth(parts, m) {
 		for (const q of lips) for (let r = 0; r < rows; r++) {
 			// from the lip to the middle line, pressed up into a palate or down into a floor; flat at the corners
 			// the first ring is the lip itself: level and dark; the hollow starts behind it
-			const t = r < 2 ? r * 0.14 : 0.14 + ((r - 1) / (rows - 2)) * 0.86, w = (dot(q.p, m.side) - mid) * t, deep = Math.sin((Math.max(0, t - 0.14) / 0.86) * (Math.PI / 2)) * (s < 0 ? half * 0.4 : Math.min(half * 0.5, thick * 0.5)) * Math.max(0, Math.min(1, q.x / (reach * 0.4), (tip - q.x) / (reach * 0.3))) * Math.min(1, Math.abs(dot(q.p, m.side) - mid) / (half * 0.5));
+			const t = r < 2 ? r * 0.14 : 0.14 + ((r - 1) / (rows - 2)) * 0.86, w = (dot(q.p, m.side) - mid) * t, deep = Math.sin((Math.max(0, t - 0.14) / 0.86) * (Math.PI / 2)) * (s < 0 ? half * 0.4 : Math.min(half * 0.3, thick * 0.25)) * Math.max(0, Math.min(1, q.x / (reach * 0.4), (tip - q.x) / (reach * 0.3))) * Math.min(1, Math.abs(dot(q.p, m.side) - mid) / (half * 0.5));
 			const g = q.x > 0 ? gap : 0;
 			shade.push(...(r < 2 ? [0.05, 0.03, 0.028] : r < 3 ? [0.16, 0.05, 0.05] : [0.3, 0.09, 0.09]));
 			for (let j = 0; j < 3; j++) pos.push(q.p[j] - m.side[j] * w + down[j] * s * deep + (q.turn ? -along[j] : down[j]) * s * g);

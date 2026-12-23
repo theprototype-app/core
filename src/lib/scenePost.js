@@ -7,6 +7,8 @@ import { viewportOverrides } from './viewportOverrides';
 // module, so the registerHistoryKind-in-the-body rule is not violated.
 import { registerHistoryKind, recordEntry } from './history';
 import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08
+import { flashGuard } from './storm/flashGuard.js';
+import { reducedFlash } from './motion';
 
 // L1 — the SCENE POST-PROCESSING STACK.
 //
@@ -439,7 +441,7 @@ function commit(fn, key = POST_SCENE_KEY) {
 	// MONOTONIC per key (the shaderGraph lesson): a gesture writes several times in one
 	// millisecond, so a bare Date.now() gives those edits the SAME stamp and a receiver
 	// guarding with <= drops all but the first.
-	next.changedAt = nextStamp(postStackFor(key).changedAt || 0);
+	next.changedAt = localStamp(key);
 	postStacks.update((map) => ({ ...map, [key]: next }));
 	if (gesture) return next; // the gesture owns the entry and the broadcast
 	if (before) recordLookEntry(before, next, key);
@@ -492,7 +494,7 @@ registerHistoryKind('look', (entry, state) => {
 	applyingHistory = true;
 	try {
 		const next = normalizeScenePost(target);
-		next.changedAt = nextStamp(postStackFor(key).changedAt || 0);
+		next.changedAt = localStamp(key);
 		postStacks.update((map) => ({ ...map, [key]: next }));
 		broadcastScenePost(key);
 	} finally {
@@ -593,21 +595,91 @@ export function setScenePostEnabled(enabled, key = POST_SCENE_KEY) {
 
 // ---- replication ----------------------------------------------------------
 
+// PHOTOSENSITIVITY, the post stack's part (the sky's is in environment.js, the same rule). A document from the room
+// can change the whole picture at once, so every change of one that can be seen asks the shared flash guard first
+// (storm/flashGuard.js: two a second, one in two seconds when reduced), whatever its size and whichever document it
+// is. One that is refused waits here per document; a newer one takes its place, and what waits is shown as soon as
+// the guard allows, so this device ends on the room's documents.
+const HELD_RETRY_MS = 100;
+/** a stamp is a time on the session clock: one far ahead of it is not taken (the next change here is stamped one
+ * past the last, and a stamp near the largest number would leave no room for it) */
+const STAMP_AHEAD_MS = 24 * 60 * 60_000;
+/** @type {Map<string, PostStack>} per document, the newest received one that has not been shown yet */
+const held = new Map();
+/** @type {any} */
+let heldTimer = null;
+let unlike = 0;
+
+/** what a document draws, as one string to compare; one that draws nothing is 'off' whatever it holds. A document
+ * with a value that JSON would blur (not a finite number, not a plain record or list) never compares equal.
+ * @param {PostStack} doc */
+function drawnOf(doc) {
+	if (!doc.enabled || !doc.effects.length) return 'off';
+	let blurred = false;
+	let text = '';
+	try {
+		text = JSON.stringify([doc.effects, doc.mode ?? 'append'], (key, v) => {
+			if (typeof v === 'number' ? !Number.isFinite(v) || Object.is(v, -0) : typeof v === 'bigint' || typeof v === 'function' || typeof v === 'symbol') blurred = true;
+			else if (v && typeof v === 'object' && !Array.isArray(v)) {
+				const proto = Object.getPrototypeOf(v);
+				if (proto !== Object.prototype && proto !== null) blurred = true;
+			}
+			return v;
+		});
+	} catch {
+		blurred = true;
+	}
+	// JSON text never starts with this character
+	return blurred ? '\u0000' + unlike++ : text;
+}
+
+/** a stamp for a change made here: newer than what shows AND than what waits for this document, which it replaces
+ * @param {string} key */
+function localStamp(key) {
+	const stamp = nextStamp(Math.max(postStackFor(key).changedAt || 0, held.get(key)?.changedAt || 0));
+	held.delete(key);
+	return stamp;
+}
+
+/** show what may be shown now, oldest wait first; the rest waits on */
+function showHeld() {
+	for (const [key, doc] of [...held]) {
+		const nowMs = typeof performance === 'undefined' ? Date.now() : performance.now();
+		// a camera's document that is new here is taken at once, so a joiner has them all however many a scene has.
+		// Once per document on this page (nothing a peer sends removes one), so it cannot repeat
+		const fresh = key !== POST_SCENE_KEY && !Object.hasOwn(get(postStacks), key);
+		if (!fresh && drawnOf(doc) !== drawnOf(postStackFor(key)) && !flashGuard.allow(nowMs, get(reducedFlash))) break;
+		held.delete(key);
+		postStacks.update((map) => ({ ...map, [key]: doc }));
+	}
+	if (held.size)
+		heldTimer ??= setTimeout(() => {
+			heldTimer = null;
+			showHeld();
+		}, HELD_RETRY_MS);
+}
+
 /** Remote/handshake apply: newest change wins (the environment/scenePhysics
- * pattern). @param {any} data */
+ * pattern). @param {any} data @returns {boolean} taken (shown now, or waiting to be) */
 export function applyRemoteScenePost(data) {
 	// a message with NO key is the scene document — which is every message a peer on
 	// a pre-camera-looks build sends, so this line is the whole of their interop story
 	const key = data && typeof data.key === "string" && data.key ? data.key : POST_SCENE_KEY;
 	const incoming = normalizeScenePost(data);
-	if (incoming.changedAt <= (postStackFor(key).changedAt || 0)) return false;
-	postStacks.update((map) => ({ ...map, [key]: incoming }));
+	if (!(incoming.changedAt <= sessionNow() + STAMP_AHEAD_MS)) return false;
+	if (incoming.changedAt <= Math.max(postStackFor(key).changedAt || 0, held.get(key)?.changedAt || 0)) return false;
+	// the newest of a document goes to the end of the line: one document sent again and again cannot keep the
+	// others waiting
+	held.delete(key);
+	held.set(key, incoming);
+	showHeld();
 	return true;
 }
 
 /** Handshake payload (singleton push, like environmentState/scenePhysicsState). */
 export function scenePostState(key = POST_SCENE_KEY) {
-	const state = postStackFor(key);
+	// a joiner is answered with the room's newest: the one that waits here, when one does
+	const state = held.get(key) ?? postStackFor(key);
 	return {
 		type: 'scenepost',
 		// SPREAD the whole document rather than listing its fields. Hand-listing dropped
@@ -625,7 +697,7 @@ export function scenePostState(key = POST_SCENE_KEY) {
 
 /** Every document, for the handshake full-state reply. */
 export function scenePostStates() {
-	return Object.keys(get(postStacks)).map((key) => scenePostState(key));
+	return [...new Set([...Object.keys(get(postStacks)), ...held.keys()])].map((key) => scenePostState(key));
 }
 
 /**
@@ -697,6 +769,7 @@ export function scenePostRestore(payload, replicate = false) {
 		doc.changedAt = stamp++;
 		next[key] = doc;
 	}
+	held.clear(); // a restore replaces every document: nothing from before it waits on
 	postStacks.set(next);
 	if (replicate) for (const key of Object.keys(next)) broadcastScenePost(key);
 }

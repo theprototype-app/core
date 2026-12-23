@@ -1,4 +1,5 @@
 - **Sky changes from others**: a change of sky, fog, exposure or lights made by someone else in the session shows at most twice a second (once in two seconds with reduced flashing), and the newest one is always the one you end on. While someone else drags a sky slider you see it move in steps.
+- **Post effects changes from others**: a change of the scene's post effects made by someone else keeps to the same limit as the sky, shared with it.
 - **Physics hand-over**: a running simulation moves to another device only when the device that runs it says so.
 - **Breaking and cloth tearing**: with no device known to decide, a device takes no lists from others.
 - **Undo preview**: when a connected AI previews its own undo or redo and that would bring back a storm, rain or wind, the preview says the real call would refuse.

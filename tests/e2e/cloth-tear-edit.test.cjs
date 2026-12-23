@@ -66,20 +66,29 @@ h.run(async () => {
 	await h.eventually(() => item('Banner'), (i) => i?.drawn && i.torn === rags, '3: and hangs in the same rags', 40000);
 	h.check((await nodes()).length === 1, '3: with its node');
 
-	// ---- 3b: it glows red, so a picture measures its shape. The rags have gaps, the whole sheet has none
-	const redIn = (/** @type {string} */ png) =>
+	// ---- 3b: it glows red, so a picture measures its shape. Not by area or pixel by pixel: folds and swinging rags move
+	// both. What tells rags from a whole sheet are the gaps: how many a row crosses, in the lower part of the cloth
+	const gapsIn = (/** @type {string} */ png) =>
 		tp(async (t) => {
 			const img = await createImageBitmap(await (await fetch('data:image/png;base64,' + t)).blob());
 			const c = new OffscreenCanvas(img.width, img.height).getContext('2d');
 			c.drawImage(img, 0, 0);
 			const { data, width, height } = c.getImageData(0, 0, img.width, img.height);
-			let n = 0;
-			for (let y = Math.round(height * 0.13); y < height * 0.8; y++)
-				for (let x = Math.round(width * 0.06); x < width * 0.94; x++) {
+			const rows = [];
+			for (let y = 0; y < height; y++) {
+				let [n, gaps, last] = [0, 0, -1];
+				// the middle only: the blade's box stands at the right, and a photo's grain has red specks there
+				for (let x = Math.round(width * 0.3); x < width * 0.7; x++) {
 					const i = (y * width + x) * 4;
-					if (data[i] >= 60 && data[i] >= 2 * data[i + 1] && data[i] >= 2 * data[i + 2]) n++;
+					if (data[i] < 110 || data[i] < 1.25 * data[i + 1] || data[i] < 1.25 * data[i + 2]) continue;
+					if (last >= 0 && x - last > 4) gaps++;
+					last = x;
+					n++;
 				}
-			return n / (width * height);
+				if (n > 8) rows.push(gaps);
+			}
+			const low = rows.slice(Math.round(rows.length * 0.65), Math.round(rows.length * 0.92));
+			return { rows: rows.length, gaps: Math.round((low.reduce((a, b) => a + b, 0) / (low.length || 1)) * 100) / 100 };
 		}, png);
 	const photo = async () => {
 		const out = await tp(async () => {
@@ -95,7 +104,7 @@ h.run(async () => {
 				return { error: String(e?.message ?? e) };
 			}
 		});
-		return out.error ? out : { ...out, png: '', red: await redIn(out.png) };
+		return out;
 	};
 	await tp(() => {
 		const { S, read, named } = window.__te;
@@ -112,16 +121,18 @@ h.run(async () => {
 	await ai('update_objects', { updates: [{ uuid: await tp(() => window.__te.named('Banner').uuid), set: { 'cloth.tearWorn': 1 } }] });
 	await h.eventually(() => item('Banner'), (i) => i?.drawn && i.torn > rags && i.age >= 1, '3b: worn to shreds', 40000);
 	await A.page.waitForTimeout(1500);
-	const seen = await redIn((await A.page.screenshot()).toString('base64'));
+	const bare = await A.page.addStyleTag({ content: 'body *:not(canvas):not(:has(canvas)){visibility:hidden!important}' });
+	const view = (await A.page.screenshot()).toString('base64');
+	await bare.evaluate((el) => el.remove());
 	const torn = await photo();
-	h.check(!torn.error && torn.back && seen > 0.01, '3b: a photo of it, the stored mesh put back ' + JSON.stringify(torn));
+	h.check(!torn.error && torn.back, '3b: a photo of it, the stored mesh put back ' + (torn.error ?? ''));
 
 	// ---- 4
 	await ai('update_objects', { updates: [{ uuid: (await tp(() => window.__te.named('Banner').uuid)), set: { 'cloth.tearWorn': 0 } }] });
 	await h.eventually(() => item('Banner'), (i) => i?.drawn && i.torn === 0 && i.age >= 1, '4: mended', 40000);
 	const whole = await photo();
-	// the view also eats the edges away (clothLook.js), the photo does not: nearer to the view than to the whole sheet
-	h.check(!whole.error && torn.red < whole.red * 0.95 && Math.abs(torn.red - seen) < whole.red - torn.red, '3b: the photo shows the rags as the view does, not the whole sheet ' + JSON.stringify({ seen, torn: torn.red, whole: whole.red }));
+	const [seen, rag, sheet] = torn.error || whole.error ? [] : await Promise.all([view, torn.png, whole.png].map(gapsIn));
+	h.check(!!rag && seen.gaps > 1 && rag.gaps > 1 && sheet.rows > 200 && sheet.gaps < 0.2, '3b: the photo shows the gaps between the rags as the view does, a whole sheet has none ' + JSON.stringify({ seen, rag, sheet, error: whole.error }));
 	await tp(() => window.__te.S.playMode.requestPlay());
 	await h.eventually(() => tp(() => window.__te.read(window.__te.S.isLocked) === true), (v) => v, '4: playing', 30000);
 	h.check((await item('Banner')).rips === 0, '4: whole at the start');

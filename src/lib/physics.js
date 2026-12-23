@@ -113,7 +113,7 @@ export const remoteSimulating = writable(null);
  *   samples: {t: number, pos: THREE.Vector3, quat: THREE.Quaternion}[],
  *   lastWritten: {pos: THREE.Vector3, quat: THREE.Quaternion},
  *   lastSent?: {pos: THREE.Vector3, quat: THREE.Quaternion},
- *   colliders: any[], shapeKey: string, fresh?: boolean,
+ *   colliders: any[], shapeKey: string, fresh?: boolean, ahead?: boolean,
  *   oob?: boolean, restSince?: number | null,
  *   preV?: {x: number, y: number, z: number}, ccd?: boolean,
  *   buoy?: {points: Float32Array, weights: Float32Array, volume: number, cellH: number}}} BodyEntry */
@@ -737,7 +737,7 @@ export function physicsShapeChanged(uuid) {
 		// 49 P1: a CCD pick needs no collider rebuild — the body just takes it
 		if (entry.mode === 'dynamic' && entry.ccd !== p.ccd) {
 			entry.ccd = p.ccd;
-			RAPIER.setCcd(entry.body, p.ccd ?? !!get(scenePhysicsDefaults).ccd);
+			entry.body.enableCcd(p.ccd ?? !!get(scenePhysicsDefaults).ccd);
 		}
 		// 102b: gravity scale + damping need no rebuild either — the live body takes them
 		if (entry.mode === 'dynamic') applyBodyTuning(entry.body, p, get(scenePhysicsDefaults));
@@ -1143,7 +1143,7 @@ function createBodyFor(object, p, opts) {
 	// walls tunnel, which is precisely the throw gesture's failure mode.
 	// 49 P1: a body's own pick (userData.physics.ccd) wins over the scene's.
 	const ccd = dynamic && typeof p?.ccd === 'boolean' ? p.ccd : undefined;
-	if (dynamic && (ccd ?? get(scenePhysicsDefaults).ccd)) RAPIER.setCcd(body, true);
+	if (dynamic && (ccd ?? get(scenePhysicsDefaults).ccd)) body.enableCcd(true);
 	/** @type {BodyEntry} */
 	const entry = {
 		object,
@@ -1290,7 +1290,7 @@ async function startSimulation(opts = {}) {
 
 	// CL-A A6: scene gravity is a replicated singleton (scenePhysics.js); the
 	// live subscription below applies mid-sim changes on the stepping peer
-	world = new RAPIER.World({ x: 0, y: get(sceneGravity), z: 0 });
+	world = RAPIER.simWorld(get(sceneGravity));
 	worldSteps = 0;
 	groundCollider = null;
 	groundHandle = -1;
@@ -1398,7 +1398,7 @@ async function startSimulation(opts = {}) {
 			bodies.forEach((entry) => {
 				if (entry.mode !== 'dynamic') return;
 				applyBodyTuning(entry.body, own[entry.object.uuid], defaults);
-				RAPIER.setCcd(entry.body, entry.ccd ?? !!defaults.ccd); // 49 P1: an own pick stays
+				entry.body.enableCcd(entry.ccd ?? !!defaults.ccd); // 49 P1: an own pick stays
 			});
 			// a material change is collider state, so it rides the shapeKey drift
 			// path that already exists for the per-object values
@@ -1696,7 +1696,7 @@ function releaseHold(entry, velocity = null) {
 		// B4: CCD unconditionally for a FAST release, whatever the scene toggle
 		// says — a 20 m/s throw travels 0.33 m per step and would tunnel a wall.
 		// B6's rest detector clears it again.
-		if (v.linvel.length() > 5) RAPIER.setCcd(entry.body, true);
+		if (v.linvel.length() > 5) entry.body.enableCcd(true);
 	}
 	// Whoever held this body moved the OBJECT while the write-back was skipping
 	// it, so lastWritten still describes the pose at grab time. Refresh it here or
@@ -1882,7 +1882,7 @@ export function applyThrow(data) {
 	const v = clampThrow(data.linvel, data.angvel);
 	entry.body.setLinvel({ x: v.linvel.x, y: v.linvel.y, z: v.linvel.z }, true);
 	entry.body.setAngvel({ x: v.angvel.x, y: v.angvel.y, z: v.angvel.z }, true);
-	if (v.linvel.length() > 5) RAPIER.setCcd(entry.body, true); // B4
+	if (v.linvel.length() > 5) entry.body.enableCcd(true); // B4
 	// writing the object pose from a message is EXACTLY what the deviation
 	// detector exists to catch, so without this the very next step re-engages an
 	// external kinematic hold and EATS the throw
@@ -1919,7 +1919,7 @@ export function applyHit(data) {
 	if (v.linvel.length() > cap) v.linvel.setLength(cap);
 	entry.body.setLinvel({ x: v.linvel.x, y: v.linvel.y, z: v.linvel.z }, true);
 	entry.body.setAngvel({ x: v.angvel.x, y: v.angvel.y, z: v.angvel.z }, true);
-	if (v.linvel.length() > 5) RAPIER.setCcd(entry.body, true); // B4: a fast body must not tunnel
+	if (v.linvel.length() > 5) entry.body.enableCcd(true); // B4: a fast body must not tunnel
 	return true;
 }
 
@@ -2207,13 +2207,12 @@ function stepInner(now) {
 			if (!f.entry.hold && f.entry.buoy)
 				applyBuoyancy(f.entry.body, f.entry.buoy, queryWater, f.floats, gravityY, FIXED_DT, buoyOut);
 		softNow()?.syncRopeLoads(world, RAPIER, worldSteps, (/** @type {string} */ id) => bodies.find((b) => b.object.uuid === id)?.body ?? fixedBodies.get(id), dropLiveJoint);
-		world.step(eventQueue);
-		worldSteps++;
-		// drain per SUBSTEP or events from early substeps get merged/lost
-		eventQueue.drainCollisionEvents((/** @type {number} */ h1, /** @type {number} */ h2, /** @type {boolean} */ started) => {
+		// contacts per SUBSTEP or events from early substeps get merged/lost
+		RAPIER.stepWorld(world, bodies, eventQueue, (/** @type {number} */ h1, /** @type {number} */ h2, /** @type {boolean} */ started) => {
 			if (started) queueContact(h1, h2, now);
 			queueSensorEvent(h1, h2, started); // A3: enter/exit edges
 		});
+		worldSteps++;
 	}
 	const perSubstep = (performance.now() - substepsStarted) / substeps;
 	substepEma = substepEma ? substepEma * 0.8 + perSubstep * 0.2 : perSubstep;
@@ -2262,7 +2261,7 @@ function stepInner(now) {
 		if (still) {
 			entry.restSince ??= now;
 			// B4: a body that was thrown fast carries CCD until it settles
-			if (!(entry.ccd ?? sceneCcd) && body.isCcdEnabled?.()) RAPIER.setCcd(body, false);
+			if (!(entry.ccd ?? sceneCcd) && body.isCcdEnabled?.()) body.enableCcd(false);
 			fireObjectRest(object.uuid, (now - entry.restSince) / 1000);
 		} else if (entry.restSince != null) {
 			entry.restSince = null;
@@ -2331,7 +2330,7 @@ function queueContact(h1, h2, now) {
 		let speed = null;
 		if (now - (lastAnyImpactAt.get(uuid) ?? -Infinity) >= IMPACT_COOLDOWN_MS) {
 			// the ground and fixed scenery stand still; anything else brings its own velocity
-			const closing = closingSpeed(entry.preV, hit?.entry?.preV ?? null, contactNormal(handle, other));
+			const closing = closingSpeed(entry.preV, hit?.entry?.preV ?? null, RAPIER.contactNormal(world, handle, other));
 			if (closing >= IMPACT_MIN_SPEED) speed = closing;
 		}
 		if (down === null && speed === null) continue;
@@ -2339,78 +2338,10 @@ function queueContact(h1, h2, now) {
 		if (speed !== null) lastAnyImpactAt.set(uuid, now);
 		// 36 X6: and what it hit — the other collider's owner, '' for the ground
 		// 102 M3: + WHERE (world point, the other surface's outward normal) for Stamp decal
-		pendingImpacts.push({ uuid, down, speed, other: hit?.uuid ?? '', contact: contactPlace(handle, other) });
+		pendingImpacts.push({ uuid, down, speed, other: hit?.uuid ?? '', contact: RAPIER.contactPlace(world, handle, other) });
 		if (hit && !hit.sensor && hit.uuid !== uuid && hit.entry?.mode !== 'dynamic')
-			pendingImpacts.push({ uuid: hit.uuid, down, speed, other: uuid, contact: contactPlace(other, handle) });
+			pendingImpacts.push({ uuid: hit.uuid, down, speed, other: uuid, contact: RAPIER.contactPlace(world, other, handle) });
 	}
-}
-
-/**
- * fix-batch-1 #14: the world-space normal of a contact that just started (its sign is
- * irrelevant to the caller), or null when rapier holds no manifold for the pair — the
- * caller then falls back to the vertical, the old landing assumption.
- * @param {number} h1 @param {number} h2 @returns {{x: number, y: number, z: number} | null}
- */
-function contactNormal(h1, h2) {
-	const c1 = world?.getCollider(h1);
-	const c2 = world?.getCollider(h2);
-	if (!c1 || !c2) return null;
-	/** @type {{x: number, y: number, z: number} | null} */
-	let n = null;
-	world.contactPair(c1, c2, (/** @type {any} */ manifold) => {
-		if (n || !manifold.numContacts()) return;
-		const v = manifold.normal();
-		n = { x: v.x, y: v.y, z: v.z };
-	});
-	return n;
-}
-
-/**
- * 102 M3: where a contact that just started touches, in world space, and the normal of the
- * OTHER collider's surface there (pointing out of it, toward `mover`). Null when rapier holds
- * no manifold for the pair. Initiator-local (only the stepping peer has contacts).
- * @param {number} mover @param {number} other @returns {{point: number[], normal: number[]} | null}
- */
-function contactPlace(mover, other) {
-	const c1 = world?.getCollider(mover);
-	const c2 = world?.getCollider(other);
-	if (!c1 || !c2) return null;
-	/** @type {{point: number[], normal: number[]} | null} */
-	let out = null;
-	try {
-		world.contactPair(c1, c2, (/** @type {any} */ manifold, /** @type {boolean} */ flipped) => {
-			if (out || !manifold.numContacts()) return;
-			const n = manifold.normal();
-			// the manifold's normal points from its first collider to its second: first = the mover
-			// unless flipped, and the surface we want faces the mover
-			const s = flipped ? 1 : -1;
-			// null when a body of the pair is gone (rapier 0.20+): the geometric contact below still knows
-			const v = manifold.numSolverContacts() > 0 ? manifold.solverContactPoint(0) : null;
-			let p = v ? [v.x, v.y, v.z] : null;
-			if (!p) {
-				const first = flipped ? c2 : c1;
-				const l = manifold.localContactPoint1(0);
-				if (l) {
-					const t = first.translation();
-					const q = first.rotation();
-					// rotate the local point by the collider's quaternion, then translate
-					const ix = q.w * l.x + q.y * l.z - q.z * l.y;
-					const iy = q.w * l.y + q.z * l.x - q.x * l.z;
-					const iz = q.w * l.z + q.x * l.y - q.y * l.x;
-					const iw = -q.x * l.x - q.y * l.y - q.z * l.z;
-					p = [
-						ix * q.w + iw * -q.x + iy * -q.z - iz * -q.y + t.x,
-						iy * q.w + iw * -q.y + iz * -q.x - ix * -q.z + t.y,
-						iz * q.w + iw * -q.z + ix * -q.y - iy * -q.x + t.z
-					];
-				}
-			}
-			if (p && p.every(Number.isFinite)) out = { point: p, normal: [n.x * s, n.y * s, n.z * s] };
-		});
-	} catch {
-		return null;
-	}
-	return out;
 }
 
 /**

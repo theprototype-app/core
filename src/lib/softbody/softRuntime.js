@@ -20,7 +20,6 @@ import { hasWind, windAt } from '../wind/windField.js';
 import { session as editSession } from '../editSessionState';
 import { deviceClass } from '../deviceClass.js';
 import { clothOf, gridFor, MAX_SHEET, sheet, weld, pinned, gatherPins } from './clothCore.js';
-import { litMaterial, dropLit } from './softLit.js';
 import { driven, clock as flowClock } from './softLoad.js';
 import { ropeOf, hang, ropePoints, frames } from './ropeCore.js';
 import { addCloth, addRope, pushSoft, sane } from './softWorld.js';
@@ -196,7 +195,6 @@ function drop(it) {
 	if (it.surface) {
 		it.surface.parent?.remove(it.surface);
 		it.surface.geometry.dispose();
-		dropLit(it);
 		it.surface.dispose?.();
 	}
 	it.look?.dispose();
@@ -404,7 +402,7 @@ function buildCloth(it, b) {
 	const t0 = shape.triangles;
 	it.uvSize = uvMetres(flat, t0, it.whole.uvAt);
 	it.rim = rimWidth(flat, t0);
-	it.look.measure(it.uvSize, it.rim, cfg.tear?.fray ?? 0.5);
+	it.look.measure(it.uvSize, it.rim, cfg.tear?.fray ?? 0.5, cfg.weight);
 	if (torn) return drawnTorn(it);
 	let { index, uvs, of } = shape;
 	/** @type {{nu: number, nv: number} | null} */
@@ -1016,9 +1014,7 @@ function onBefore(...args) {
 		if (!it.drawn) continue;
 		if (s.parent !== scene) scene.add(s);
 		s.layers.mask = object.layers.mask;
-		// a fabric with a weave lets the light through by itself; any other wears the plain lit copy
 		s.material = it.look?.of(object.material) ?? object.material;
-		if (s.material === object.material && it.kind === 'cloth' && !budget().low) s.material = litMaterial(it, object.material);
 		s.castShadow = object.castShadow;
 		s.receiveShadow = object.receiveShadow;
 		s.renderOrder = object.renderOrder;

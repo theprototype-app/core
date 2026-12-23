@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { FABRICS } from '../../src/lib/softbody/clothCore.js';
 import * as THREE from 'three';
 import { clothLook, uvMetres, pullPlan, pullOf, writePull } from '../../src/lib/softbody/clothLook.js';
 import { sheet } from '../../src/lib/softbody/clothCore.js';
@@ -45,10 +46,23 @@ describe('how cloth looks up close', () => {
 		expect(m.customProgramCacheKey()).not.toBe('mine');
 		expect(clothLook('cotton', true).of(source).customProgramCacheKey()).not.toBe(m.customProgramCacheKey());
 	});
-	it('rubber and materials without light keep their own look; a list keeps its order', () => {
+	it('the lighter the cloth, the more light comes through, whatever the fabric', () => {
+		for (const fabric of ['silk', 'cotton', 'canvas', 'leather', 'rubber']) {
+			const at = (/** @type {number | undefined} */ weight) => {
+				const look = clothLook(fabric, false);
+				look.measure([1, 1], 0.02, 0.5, weight);
+				return compile(look.of(new THREE.MeshStandardMaterial())).uniforms.tpClothA.value.w;
+			};
+			const own = FABRICS[/** @type {keyof typeof FABRICS} */ (fabric)].weight;
+			expect(at(own)).toBeCloseTo(at(undefined), 6);
+			expect(at(0.02)).toBeGreaterThan(at(own));
+			expect(at(own + 1)).toBeLessThan(at(own) * 0.1);
+			expect(at(0)).toBeLessThanOrEqual(0.8);
+		}
+	});
+	it('materials without light keep their own look; a list keeps its order', () => {
 		const a = new THREE.MeshStandardMaterial();
 		const b = new THREE.MeshBasicMaterial();
-		expect(clothLook('rubber', false).of(a)).toBe(a);
 		const look = clothLook('silk', false);
 		const list = [a, b];
 		const got = look.of(list);

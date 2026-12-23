@@ -272,16 +272,25 @@ export function propKeys(p, keys, into = [], where = 'keys') {
 	let out = normalizeCurve(p.type, into);
 	/** @type {[number, string][]} */
 	const eased = [];
+	// a camera move's arc (cameraMoves.js) brings its own handles: set once every key is there, or each insert clamps
+	// them to a segment that is not final
+	/** @type {[number, any][]} */
+	const arcs = [];
 	keys.forEach((k, i) => {
 		if (!k || typeof k !== 'object') refuse(where + '[' + i + ']: {t, v, ease}');
 		const t = time(k.t, where + '[' + i + '].t');
 		const v = p.toCurve(k.v ?? k.value);
 		out = insertKey(p.type, out, t, v, { src: 'user' });
+		if (p.type === 'vec3' && k.in && k.out) arcs.push([t, { h: 'free', in: k.in, out: k.out }]);
 		if (k.ease !== undefined) {
 			if (!CURVE_PRESET[k.ease]) refuse(where + '[' + i + '].ease: ' + EASES.join(', '));
 			eased.push([t, k.ease]);
 		}
 	});
+	if (arcs.length) {
+		const at = new Map(arcs);
+		out = normalizeCurve(p.type, out.map((k) => ({ ...k, ...at.get(k.t) })));
+	}
 	for (const [t, ease] of eased) {
 		const key = out.find((k) => Math.abs(k.t - t) < 1e-6);
 		if (key) out = applyPreset(p.type, out, [key.id], CURVE_PRESET[ease]);

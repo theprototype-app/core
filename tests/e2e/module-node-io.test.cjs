@@ -65,6 +65,18 @@ h.run(async () => {
 									eval: (inputs) => ({ out: inputs.who ? 1 : 0 })
 								}
 							},
+							// limits, a setting with no control and the row's own check (section 6b)
+							{
+								type: 'testchecked',
+								group: 'Test IO',
+								label: 'Test Checked',
+								dataDocs: { drag: { kind: 'number', hardMin: 0, hardMax: 1, doc: 'Air drag.' } },
+								def: {
+									params: { from: 1, to: 3, drag: 0.1 },
+									validate: (patch, data) => ({ ...data, ...patch }).from > { ...data, ...patch }.to ? ['from must not be larger than to'] : [],
+									run() {}
+								}
+							},
 							// an effect with no declared inputs
 							{
 								type: 'testold',
@@ -436,6 +448,29 @@ h.run(async () => {
 	});
 	h.check(matched.all === 2, `with no match every instance fires (${matched.all})`);
 	h.check(matched.tagged === 1, `a match predicate picks one instance (${matched.tagged})`);
+
+	// ---- 6b. an assistant's wrong value on a module node: refused with the reason, nothing written on either peer
+	const tool = (name, args) => A.page.evaluate(([n, a]) => window.__tp.test.v1.aiTools.executeAiTool(n, a), [name, args]);
+	const checked = (peer) =>
+		peer.page.evaluate(() => {
+			let nodes;
+			window.__tp.test.v1.flowNodes.subscribe((v) => (nodes = v))();
+			return nodes.filter((n) => n.type === 'testchecked').map((n) => ({ id: n.id, from: n.data.from, drag: n.data.drag }));
+		});
+	const card = await tool('describe_node_types', { types: ['testchecked'] });
+	const drag = card?.types?.[0]?.params?.find((p) => p.key === 'drag');
+	h.check(drag?.hardMax === 1 && drag?.doc === 'Air drag.', `a setting with no control shows its limits (${JSON.stringify(drag)})`);
+	const wrong = await tool('create_flow_nodes', { graph: 'scene', text: 'n = testchecked {drag: 7}' });
+	h.check(/drag must be from 0 to 1, given 7/.test(wrong?.error ?? ''), `a number outside the limits is refused (${wrong?.error})`);
+	const good = await tool('create_flow_nodes', { graph: 'scene', text: 'n = testchecked {drag: 0.5, drga: 1}' });
+	h.check(good?.created?.length === 1 && /did you mean "drag"/.test((good.ignored ?? []).join()), `an unknown name is named and the node is made (${JSON.stringify(good?.ignored)})`);
+	const own = await tool('update_flow_nodes', { graph: 'scene', updates: [{ id: good?.created?.[0]?.id, data: { from: 9, drag: 0.9 } }] });
+	h.check(own?.moduleReasons?.[0]?.reasons?.[0] === 'from must not be larger than to', `the module's own reason comes back (${JSON.stringify(own?.moduleReasons)})`);
+	for (const peer of [A, B]) {
+		await h.eventually(() => checked(peer), (v) => v.length > 0, 'the good node is on the peer', 15000);
+		const now = await checked(peer);
+		h.check(now.length === 1 && now[0].from === 1 && now[0].drag === 0.5, `only the good node, unchanged by the refused edit (${JSON.stringify(now)})`);
+	}
 
 	// ---- 7. teardown: the journal really unregisters -------------------------
 	const gone = await A.page.evaluate(async () => {

@@ -45,7 +45,6 @@ import { stormOf } from './storm/stormState.js';
 import { withStorm } from './storm/stormHook.js'; // the storm itself is a lazy chunk
 import { windOf } from './wind/windOf.js';
 import { setSceneWind } from './wind/windField.js';
-import { createSwingGate } from './lookSwing.js';
 import { flashGuard } from './storm/flashGuard.js';
 import { reducedFlash } from './motion';
 
@@ -988,33 +987,34 @@ function stormField(state) {
 	return storm ? { storm } : {};
 }
 
-// A look from the room changes the whole view at once, so a large jump of it asks the flash guard first
-// (lookSwing.js). One that is refused waits here; a newer one takes its place, and what waits is shown as soon as
-// the guard allows, so this device ends on the room's look.
-const swing = createSwingGate({ allow: flashGuard.allow });
+// PHOTOSENSITIVITY, the sky's part. A look from the room (sky, fog, exposure, lights, storm) changes the whole view at
+// once, so every change of it that can be seen asks the shared flash guard first (storm/flashGuard.js: two a second,
+// one in two seconds when reduced). There is no size below which a change is free: how large a step looks cannot be
+// told from its numbers. One that is refused waits here; a newer one takes its place, and what waits is shown as soon
+// as the guard allows, so this device ends on the room's look.
 const HELD_RETRY_MS = 100;
+/** a stamp at or past this can no longer be passed by the next change (prev + 1), so it is not a stamp */
+const STAMP_MAX = 2 ** 52;
 /** @type {any} the newest received state that has not been shown yet */
 let held = null;
 /** @type {any} */
 let heldTimer = null;
 
-/** what of a state the eye sees at once (not: detail distance, wind, the named looks) @param {any} state */
+/** what of a state the eye sees at once (not: wind, the named looks), as one string to compare @param {any} state */
 function seenOf(state) {
-	return {
-		look: presetPayload(state),
-		exposure: state.exposure ?? 1,
-		lights: state.lights ?? [],
-		shadowLevel: state.shadowLevel ?? 'basic',
-		storm: state.storm ?? null,
-		rain: state.rain ?? null
-	};
+	return JSON.stringify([presetPayload(state), state.exposure ?? 1, state.lights ?? [], state.shadowLevel ?? 'basic', state.storm ?? null, state.rain ?? null, state.lodBias ?? 1]);
+}
+
+/** a received exposure: a number the renderer can use @param {any} v */
+function exposureOf(v) {
+	const n = v == null ? 1 : Number(v);
+	return Number.isFinite(n) ? Math.min(20, Math.max(0, n)) : 1;
 }
 
 /** a stamp for a change made here: newer than what shows AND than what waits, which it replaces */
 function localStamp() {
 	const stamp = nextStamp(Math.max(get(environment).changedAt || 0, held?.changedAt || 0));
 	held = null;
-	swing.reset();
 	return stamp;
 }
 
@@ -1022,7 +1022,7 @@ function localStamp() {
 function showRemote(state) {
 	held = null;
 	const nowMs = typeof performance === 'undefined' ? Date.now() : performance.now();
-	if (swing.pass(seenOf(get(environment)), seenOf(state), nowMs, get(reducedFlash))) {
+	if (seenOf(state) === seenOf(get(environment)) || flashGuard.allow(nowMs, get(reducedFlash))) {
 		environment.set(state);
 		applyEnvironment();
 		return;
@@ -1036,11 +1036,13 @@ function showRemote(state) {
 
 /** Remote/handshake apply: newest change wins @param {any} data */
 export function applyRemoteEnvironment(data) {
-	if (!data?.preset) return;
-	if (!environmentSync.newer(data.changedAt ?? 0, Math.max(get(environment).changedAt ?? 0, held?.changedAt ?? 0))) return;
+	if (!data?.preset || typeof data.preset !== 'string') return;
+	const at = data.changedAt ?? 0;
+	if (typeof at !== 'number' || !(at < STAMP_MAX)) return;
+	if (!environmentSync.newer(at, Math.max(get(environment).changedAt ?? 0, held?.changedAt ?? 0))) return;
 	showRemote({
 		preset: data.preset,
-		exposure: data.exposure ?? 1,
+		exposure: exposureOf(data.exposure),
 		customPreset: customPresetOf(data.customPreset),
 		lights: lightsOf(data.lights),
 		...(lodBiasOf(data) !== 1 ? { lodBias: lodBiasOf(data) } : {}),
@@ -1049,7 +1051,7 @@ export function applyRemoteEnvironment(data) {
 		...(looksOf(data) ? { looks: looksOf(data) } : {}),
 		...(windOf(data.wind) ? { wind: windOf(data.wind) } : {}),
 		...(rainOf(data.rain) ? { rain: rainOf(data.rain) } : {}),
-		changedAt: data.changedAt
+		changedAt: at
 	});
 }
 
@@ -1217,7 +1219,8 @@ export function environmentRestore(payload, replicate = false) {
 }
 
 /** Handshake payload */
-const environmentSync = createSingletonSync({ type: 'environment', state: () => get(environment) });
+// a joiner is answered with the room's newest look: the one that waits here, when one does
+const environmentSync = createSingletonSync({ type: 'environment', state: () => held ?? get(environment) });
 
 export function environmentState() {
 	return environmentSync.message();

@@ -1,9 +1,8 @@
 // @ts-nocheck
-// a look received from the room: small steps show at once, large jumps are spaced out, the newest one always lands
+// a look received from the room: every change that can be seen keeps to the flash limit, the newest one always lands
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { get } from 'svelte/store';
 import { environment, applyRemoteEnvironment, environmentRestore, commitEnvironment } from '../../src/lib/environment';
-import { lookJump, createSwingGate, SMALL_STEP } from '../../src/lib/lookSwing.js';
 import { flashGuard, FLASHES_PER_SECOND } from '../../src/lib/storm/flashGuard.js';
 import { flashPref } from '../../src/lib/motion';
 
@@ -15,53 +14,6 @@ let stamp = 0;
 const send = (background, exposure = 1) =>
 	applyRemoteEnvironment({ preset: 'custom', customPreset: sky(background), exposure, changedAt: (stamp += 10) });
 const shown = () => get(environment).customPreset?.background;
-
-describe('lookJump', () => {
-	it('is 0 for the same look and 1 for another shape', () => {
-		expect(lookJump(sky('#000000'), sky('#000000'))).toBe(0);
-		expect(lookJump(sky('#000000'), { ...sky('#000000'), fog: { color: '#ffffff', near: 1, far: 2 } })).toBe(1);
-		expect(lookJump({ a: 1 }, { a: 1, b: 0 })).toBe(1);
-		expect(lookJump([1, 2], [1, 2, 3])).toBe(1);
-		expect(lookJump('rolling', 'heavy')).toBe(1);
-		expect(lookJump(true, false)).toBe(1);
-		expect(lookJump(1, NaN)).toBe(1);
-		expect(lookJump(null, {})).toBe(1);
-	});
-	it('reads colours by their widest channel and numbers by their share', () => {
-		expect(lookJump('#000000', '#ffffff')).toBe(1);
-		expect(lookJump('#ff00ff', '#ffffff')).toBe(1);
-		expect(lookJump('#101010', '#141414')).toBeCloseTo(4 / 255, 5);
-		expect(lookJump('#fff', '#ffffff')).toBe(0);
-		expect(lookJump(1, 1.04)).toBeLessThan(SMALL_STEP);
-		expect(lookJump(0.2, 0.4)).toBeGreaterThan(SMALL_STEP);
-		expect(lookJump(0xff00ff, 0xffffff)).toBe(1);
-	});
-	it('a nest deeper than a look ever is counts as a jump', () => {
-		let a = 1;
-		let b = 1.0001;
-		for (let i = 0; i < 12; i++) [a, b] = [{ a }, { a: b }];
-		expect(lookJump(a, b)).toBe(1);
-	});
-});
-
-describe('createSwingGate', () => {
-	it('small steps around the last large one pass without a count, a staircase is counted', () => {
-		const asked = [];
-		const gate = createSwingGate({ allow: (t) => (asked.push(t), false) });
-		expect(gate.pass(1, 1.02, 0, false)).toBe(true);
-		expect(gate.pass(1.02, 1.04, 1, false)).toBe(true);
-		expect(asked).toEqual([]);
-		expect(gate.pass(1.04, 1.08, 2, false)).toBe(false); // 8 % from where it stood
-		expect(asked).toEqual([2]);
-	});
-	it('an allowed jump is the new place to measure from', () => {
-		const gate = createSwingGate({ allow: () => true });
-		expect(gate.pass(1, 2, 0, false)).toBe(true);
-		const strict = createSwingGate({ allow: () => false });
-		expect(strict.pass(2, 2.02, 0, false)).toBe(true);
-		expect(gate.pass(2, 2.02, 1, false)).toBe(true);
-	});
-});
 
 describe('a look from the room', () => {
 	beforeEach(() => {
@@ -118,11 +70,47 @@ describe('a look from the room', () => {
 		expect(changes.length).toBeGreaterThan(1);
 		for (let i = 1; i < changes.length; i++) expect(changes[i] - changes[i - 1]).toBeGreaterThanOrEqual(2000);
 	});
-	it('a slow drag shows every step', () => {
-		for (let i = 1; i <= 20; i++) {
-			send('#808080', 1 + i * 0.002);
-			expect(get(environment).exposure).toBe(1 + i * 0.002);
+	it('no step is small enough to be free: small numbers can stand for a large change', () => {
+		const sun = (color, intensity, position = [1, 2, 3]) => ({ ...sky('#808080'), sun: { color, intensity, position } });
+		const pairs = [
+			[{ exposure: 0 }, { exposure: 0.04 }],
+			[{ customPreset: sun('#000000', 1e6) }, { customPreset: sun('#0c0c0c', 1e6) }],
+			[{ customPreset: sun('#ffffff', 2, [0.05, 0.01, 0]) }, { customPreset: sun('#ffffff', 2, [-0.05, 0.01, 0]) }],
+			[{ customPreset: { ...sky('#808080'), fog: { color: '#ffffff', density: 0.0001, kind: 'distance' } } }, { customPreset: { ...sky('#808080'), fog: { color: '#ffffff', density: 0.04, kind: 'distance' } } }]
+		];
+		for (const [a, b] of pairs) {
+			flashGuard.reset();
+			vi.advanceTimersByTime(5000);
+			let shownChanges = 0;
+			let last = JSON.stringify(get(environment));
+			for (let i = 0; i < 100; i++) {
+				applyRemoteEnvironment({ preset: 'custom', customPreset: sky('#808080'), exposure: 1, ...(i % 2 ? a : b), changedAt: (stamp += 10) });
+				const now = JSON.stringify({ ...get(environment), changedAt: 0 });
+				if (now !== last) shownChanges++;
+				last = now;
+				vi.advanceTimersByTime(5);
+			}
+			expect(shownChanges).toBeLessThanOrEqual(FLASHES_PER_SECOND + 1); // 500 ms: the first, and at most two more
 		}
+	});
+	it('a change nobody sees at once (wind, named looks) is not held back', () => {
+		send('#000000');
+		send('#ffffff');
+		for (let i = 1; i <= 20; i++) {
+			applyRemoteEnvironment({ preset: 'custom', customPreset: sky('#ffffff'), exposure: 1, wind: { strength: i, direction: 0, gust: 0 }, changedAt: (stamp += 10) });
+			expect(get(environment).wind?.strength).toBe(i);
+		}
+	});
+	it('an exposure that is no number, and a stamp nothing can follow, are not taken', () => {
+		applyRemoteEnvironment({ preset: 'night', exposure: Infinity, changedAt: (stamp += 10) });
+		expect(get(environment).exposure).toBe(1);
+		vi.advanceTimersByTime(3000);
+		applyRemoteEnvironment({ preset: 'night', exposure: 1e9, changedAt: (stamp += 10) });
+		expect(get(environment).exposure).toBe(20);
+		const before = get(environment).changedAt;
+		for (const bad of [2 ** 53, Infinity, NaN, '9', 2 ** 52]) applyRemoteEnvironment({ preset: 'studio', changedAt: bad });
+		expect(get(environment).changedAt).toBe(before);
+		expect(get(environment).preset).toBe('night');
 	});
 	it('an older message never replaces a newer one that waits', () => {
 		send('#000000');

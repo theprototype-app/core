@@ -47,6 +47,7 @@ describe('how cloth looks up close', () => {
 		expect(clothLook('cotton', true).of(source).customProgramCacheKey()).not.toBe(m.customProgramCacheKey());
 	});
 	it('rain and deep relief mark a material, and the cloth keeps the mark', () => {
+		/** @type {any} */
 		const source = new THREE.MeshStandardMaterial();
 		source.defines.TP_RELIEF = '';
 		const look = clothLook('cotton', false);

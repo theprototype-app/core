@@ -114,7 +114,7 @@ h.run(async () => {
 	const err = (r) => String(r?.error?.message ?? '');
 	const answerAsk = async (label) => {
 		const btn = page.locator('button', { hasText: new RegExp('^\\s*' + label + '\\s*$') }).last();
-		if ((await btn.isVisible().catch(() => false)) && (await btn.dispatchEvent('click', {}, { timeout: 3000 }).then(() => true, () => false))) return 'clicked';
+		if ((await btn.isVisible().catch(() => false)) && (await h.pressArmed(btn, { timeout: 5000 }))) return 'clicked';
 		return (await page.evaluate((l) => window.__tp.test.v1.personAsk.answerNewestAsk(l), label)) ? 'hook' : 'none';
 	};
 	const names = () => page.evaluate(() => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); return (g?.children ?? []).map((c) => c.name).filter(Boolean); });

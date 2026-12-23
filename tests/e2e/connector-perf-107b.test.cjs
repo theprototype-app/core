@@ -78,7 +78,7 @@ h.run(async () => {
 	const listNames = () => page.evaluate(async () => (await window.__tp.test.v1.perf.listRecordings()).map((r) => r.name));
 	const answerAsk = async (label) => {
 		const btn = page.locator('button', { hasText: new RegExp('^\\s*' + label + '\\s*$') }).last();
-		if ((await btn.isVisible().catch(() => false)) && (await btn.dispatchEvent('click', {}, { timeout: 3000 }).then(() => true, () => false))) return 'clicked';
+		if ((await btn.isVisible().catch(() => false)) && (await h.pressArmed(btn, { timeout: 5000 }))) return 'clicked';
 		return 'none';
 	};
 	// a clean device: no recordings from an earlier run of this profile

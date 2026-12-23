@@ -291,7 +291,7 @@ h.run(async () => {
 	const answerMeshAsk = async (word) => {
 		const card = A.page.locator('.tp-toast').filter({ hasText: /wants to generate a mesh/ }).last();
 		await card.waitFor({ timeout: 30000 });
-		await card.getByRole('button', { name: word, exact: true }).click({ timeout: 30000 });
+		if (!(await h.pressArmed(card.getByRole('button', { name: word, exact: true }), { timeout: 30000 }))) throw new Error('the "' + word + '" button took no press'); // a question's buttons wait, then take a real press
 	};
 	let denySettled = false;
 	const denyP = B.page.evaluate(() => window.tpAgent.exec('generate_mesh', { prompt: 'a denied e2e rock' })).finally(() => (denySettled = true));

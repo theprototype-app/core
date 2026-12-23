@@ -58,7 +58,7 @@ h.run(async () => {
 			const dom = await page_.evaluate(() => [...document.querySelectorAll('.tp-toast')].map((e) => e.textContent.replace(/\s+/g, ' ').trim().slice(0, 160)));
 			console.log('   (no card for ' + re + ' with ' + label + '; cards in the DOM: ' + JSON.stringify(dom) + ')');
 		}
-		await card.last().locator('button', { hasText: exact }).click({ timeout: 10000 });
+		if (!(await h.pressArmed(card.last().locator('button', { hasText: exact }), { timeout: 10000 }))) throw new Error('the "' + label + '" button took no press'); // a question's buttons wait, then take a real press
 	};
 
 	// ---- 1 ----------------------------------------------------------------------------------------------------

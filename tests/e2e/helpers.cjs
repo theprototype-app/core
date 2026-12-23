@@ -269,14 +269,15 @@ function approveButton(scope) {
 // marks them: data-armed="wait", then "ready". A page-script `el.click()`, a dispatched click and a forced click on
 // such a button do nothing in the app, and setupPage turns one into a page error that finish() prints as a FAIL row
 // naming the button. Press them with these.
-/** Press an armed button for real once it is ready. Also fine for a plain button. @param {any} locator the button
- * @param {{timeout?: number}} [opts] @returns {Promise<boolean>} false when it was not there or never became ready */
+/** Press an armed button for real once it is ready. Also fine for a plain button. A pointer press first; when the
+ * pointer cannot reach it (a card that never settles for Playwright's probe, the render-paused overlay of a headless
+ * tab over it), the keyboard: focus and Enter, which is a real press too. @param {any} locator the button
+ * @param {{timeout?: number}} [opts] @returns {Promise<boolean>} false when it was not there, never became ready, or took no press */
 async function pressArmed(locator, { timeout = 15000 } = {}) {
 	const b = locator.first();
+	const page = b.page();
 	const end = Date.now() + timeout;
-	// a toast card that never "settles" for Playwright's probe (it re-lays itself out as rows come and go) is pressed
-	// without the probe on the second try: still a real pointer press at the button, and only once it is ready
-	let force = false;
+	let keys = false;
 	for (;;) {
 		const left = end - Date.now();
 		if (left <= 0) return false;
@@ -288,16 +289,20 @@ async function pressArmed(locator, { timeout = 15000 } = {}) {
 			}
 			// THIS button, not whatever the locator finds after the press (another card's button with the same label)
 			const el = await b.elementHandle({ timeout: 1000 });
-			try {
-				await el.click({ timeout: Math.min(force ? 2000 : 3000, Math.max(500, end - Date.now())), force });
-			} catch {
-				force = true;
-				continue;
-			}
-			// a press on a button that slid just before it (a row above came or went) is not taken: the button waits
-			// again where it now is. Taken = the button is gone, or still ready.
+			await el.evaluate((/** @type {any} */ n) => {
+				n.__armPress = 0;
+				n.addEventListener('click', (/** @type {any} */ e) => (n.__armPress = e.isTrusted ? 1 : -1), { once: true, capture: true });
+			});
+			if (keys) {
+				await el.focus();
+				await page.keyboard.press('Enter');
+			} else await el.click({ timeout: Math.min(3000, Math.max(500, end - Date.now())) }).catch(() => {});
 			await sleep(60);
-			if (await el.evaluate((/** @type {any} */ n) => !n.isConnected || n.dataset.armed !== 'wait').catch(() => true)) return true;
+			// taken = a real press reached the button, and the button is gone or still ready. A press on a button that
+			// slid just before it (a row above came or went) is not taken: the button waits again where it now is.
+			const got = await el.evaluate((/** @type {any} */ n) => ({ press: n.__armPress, taken: !n.isConnected || n.dataset.armed !== 'wait' })).catch(() => ({ press: 1, taken: true }));
+			if (got.press === 1 && got.taken) return true;
+			if (got.press !== 1) keys = !keys;
 		} catch {
 			await sleep(100);
 		}

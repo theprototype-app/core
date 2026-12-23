@@ -208,7 +208,7 @@ h.run(async () => {
 				throw error;
 			});
 			asked = { text: await askToast().innerText(), buttons: await buttons() };
-			await askToast().getByRole('button', { name: word, exact: true }).click();
+			if (!(await h.pressArmed(askToast().getByRole('button', { name: word, exact: true }), { timeout: 30000 }))) throw new Error('the "' + word + '" button took no press'); // a question's buttons wait, then take a real press
 		}
 		let r = await pending;
 		if (r?.confirmId && (r.needsConfirm || r.pending)) r = await call('boolean_objects', { object: ka, cutter: kb, op, confirmId: r.confirmId, wait: 60 });

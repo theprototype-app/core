@@ -9,6 +9,7 @@ import { featureStatus } from './tools/toolStatus.js';
 import { explainMissing } from './tools/toolLinks.js'; // 59 T5
 import { addParticlesPreset } from './particleActions';
 import { PARTICLE_PRESETS } from './particlePresets';
+import { loadSoft, softNow } from './softbody/softProps.js';
 import { ARCH_TYPES, snapToMetre } from './arch/archGeometry.js';
 // 36-water: a PRIMED dynamic import — waterActions reaches history (the TDZ-cycle family)
 /** @type {any} */ let waterRef = null;
@@ -26,6 +27,7 @@ import('./audioDevices').then((m) => (devicesRef = m));
 
 /** @param {string} command @param {number[] | null | undefined} point */
 export function spawnAtPoint(command, point) {
+	if (/^\/create (Cloth|Rope) /.test(command) && !softNow()) return void loadSoft().then(() => spawnAtPoint(command, point));
 	sceneCommand(command);
 	const object = get(selectedObject);
 	// 37 R3: architecture lands on the 1 m grid (a wall's origin is its end, a door's and a

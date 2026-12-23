@@ -293,6 +293,8 @@ export const OBJECT_PARAMS = Object.freeze({
 	fluid: {},
 	sprite: {},
 	layer2d: {},
+	cloth: {},
+	rope: {},
 	fluidEmitter: {},
 	flowPath: {},
 	portal: {},

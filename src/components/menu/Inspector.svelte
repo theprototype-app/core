@@ -174,7 +174,7 @@
 	import MaterialPresetsRow from './MaterialPresetsRow.svelte'; // 37 R5
 	import Cc0Credit from '../editors/Cc0Credit.svelte'; // 47-cc0: where a CC0 asset came from
 	import PhotoEntry from '../photo/PhotoEntry.svelte';
-	import { showColliders, colliderVizObjects, setColliderViz } from '$lib/colliderHelpers';
+	import { showColliders, colliderVizObjects, setColliderViz } from '$lib/colliderViz.js';
 	import { enterColliderEdit } from '$lib/colliderEdit';
 	import { inferredColliderKind } from '$lib/colliderSpec';
 	import PhysicsGroupRow from './PhysicsGroupRow.svelte'; // 36 X5
@@ -4361,7 +4361,7 @@
 
 			{#if !isLight && !multiCount && $selectedObject?.uuid && $selectedObject?.isObject3D && !$selectedObject.userData?.decal && !$selectedObject.userData?.splat}
 				<!-- 111 deform-ui: Deform (a lattice of control points, presets, forms; lazy, nothing paid at boot) -->
-				<Lazy load={() => import('./inspector/DeformSection.svelte')} object={$selectedObject} />
+				<Lazy load={() => import('./inspector/shapeSections.js').then((m) => ({ default: m.DeformSection }))} object={$selectedObject} />
 			{/if}
 
 			{#if devPrimary}
@@ -5239,6 +5239,7 @@
 			{#if $selectedObject.userData?.textPath}<TextPathSection object={$selectedObject} />{/if}<!-- 64 D2 -->
 			{#if $selectedObject.isMesh && $selectedObject.userData?.sprite}<Lazy load={() => import('../sprite2d/SpriteSection.svelte')} object={$selectedObject} />{/if}<!-- 64-2d: lazy -->
 			{#if $sceneRevision >= 0 && offers2dLayer($selectedObject)}<Lazy load={() => import('../sprite2d/Layer2dSection.svelte')} object={$selectedObject} />{/if}<!-- 64-2d: lazy -->
+			{#if $selectedObject.isMesh && !$selectedObject.isSkinnedMesh && !$selectedObject.userData?.sprite && !$selectedObject.userData?.splat}<Lazy load={() => import('./inspector/shapeSections.js').then((m) => ({ default: m.SoftSection }))} object={$selectedObject} />{/if}<!-- cloth and ropes: lazy -->
 			{#if $selectedObject.userData?.splat}<Lazy load={() => import('./inspector/SplatSection.svelte')} object={$selectedObject} />{/if}<!-- 102: a lazy chunk (off the boot path) -->
 			{#if !$selectedObject.isLight && !$selectedObject.userData?.splat}
 				<Section variant="panel" help="physics/#giving-an-object-physics" label="Physics" clip={{ count: () => insTargets.length, fans: true }}>

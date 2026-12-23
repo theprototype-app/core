@@ -402,7 +402,11 @@
 										"Staircase",
 										"StairsL",
 										"StairsU",
-										"StairsSpiral"
+										"StairsSpiral",
+										"Flag",
+										"Curtain",
+										"Rope",
+										"Chain"
 									],
 									"description": "required when kind=primitive"
 								},
@@ -4742,7 +4746,7 @@
 		{
 			"name": "drape_cloth",
 			"title": "Let a cloth settle under its weight",
-			"description": "Let a cloth (a blanket, tablecloth, towel, curtain, flag: a flat mesh with enough segments, 60 to 20000 points) settle under its own weight: place it just above what it should lie on, then call this. It lands on the objects within fall metres and on the ground (y = 0), folds over their edges, and keeps that shape as an ordinary mesh (nothing moves later). weight 0 airy to 1 heavy, stiffness 0 silk to 1 canvas. pins hold points still: \"corners\", \"top\" (a curtain), or world places [[x, y, z], ...] on the cloth. thickness = the gap it keeps to a surface. The answer says how many points touch something. One undo step; seconds of work.",
+			"description": "Let a cloth (a blanket, tablecloth, towel, curtain, flag: a flat mesh with enough segments, 60 to 20000 points) settle under its own weight: place it just above what it should lie on, then call this. It lands on the objects within fall metres and on the ground (y = 0), folds over their edges, and keeps that shape as an ordinary mesh (nothing moves later; cloth that keeps moving: update_objects \"cloth.fabric\"). weight 0 airy to 1 heavy, stiffness 0 silk to 1 canvas. pins hold points still: \"corners\", \"top\" (a curtain), or world places [[x, y, z], ...] on the cloth. thickness = the gap it keeps to a surface. The answer says how many points touch something. One undo step; seconds of work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -12050,7 +12054,7 @@
 			}
 		},
 		"create_objects": {
-			"description": "Create one or more primitives, lights, empty groups, decals, cameras or section cuts (kind section_cut) in a single call; returns the new uuids. Lifelike: build_with_code. A lamp, point, spot or area light is made HERE (kind light) and changed with update_objects. Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). To copy an existing object instead (a row of fence posts), pass from: its uuid, count, offset [x,y,z]. lookAt turns an object so its front (local +Z; a camera: its view) faces a point or another object. rotation is radians. A decal (kind decal) is an image projected onto the object `on`. kind measurement: points ([x,y,z] or \"uuid:top\") = a dimension line for the person. A whole build in one call: objects, then groups [{name, members, pivot}], rig (rig set constraints) and clip (animate_parts fields), all by name; one undo step. More: what_can_you_do {\"tool\": \"create_objects\"}.",
+			"description": "Create one or more primitives, lights, empty groups, decals, cameras or section cuts (kind section_cut) in one call; returns the new uuids. Lifelike: build_with_code. A lamp, point, spot or area light is made HERE (kind light) and changed with update_objects. Ground is the y=0 plane; rest objects ON it (a box of height h sits at y=h/2). To copy an object (a row of fence posts), pass from: its uuid, count, offset [x,y,z]. lookAt turns an object so its front (local +Z; a camera: its view) faces a point or another object. rotation is radians. A decal (kind decal) is an image projected onto the object `on`. kind measurement: points ([x,y,z] or \"uuid:top\") = a dimension line for the person. A whole build in one call: objects, then groups [{name, members, pivot}], rig (rig set constraints) and clip (animate_parts fields), all by name; one undo step. More: what_can_you_do {\"tool\": \"create_objects\"}.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -12152,7 +12156,11 @@
 										"Staircase",
 										"StairsL",
 										"StairsU",
-										"StairsSpiral"
+										"StairsSpiral",
+										"Flag",
+										"Curtain",
+										"Rope",
+										"Chain"
 									]
 								},
 								"light": {
@@ -12479,7 +12487,7 @@
 			}
 		},
 		"update_objects": {
-			"description": "Modify objects by uuid: move / rotate / scale, recolor, change material, rename, show / hide (hiding many asks), shadows, face something (lookAt), reparent, a light's intensity / color; batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports). Any Inspector field by PATH: set {\"light.angle\": 30, \"physics.lock.rx\": true, \"tags.add\": \"coin\"}; list_scene {describe: uuid} lists the paths. uuid \"joint:<id>\" sets a joint, \"note:<id>\" a note (resolved true | false), \"note:new\" {position, on?, note, marks?} a note at a point (marks: arrows, rings, paths drawn with it among the objects, for everyone), \"layer:<name>\" a layer; to line several up: edit_shape {action: \"align\"}. A field listed with no text works as in create_objects. uuid \"scene\" sets the scene's Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: \"scene\", confirmId, wait: 30} to apply. More: what_can_you_do {\"tool\": \"update_objects\"}.\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
+			"description": "Modify objects by uuid: move / rotate / scale, recolor, change material, rename, show / hide (hiding many asks), shadows, face something (lookAt), reparent, a light's intensity / color; batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports). Any Inspector field by PATH: set {\"light.angle\": 30, \"physics.lock.rx\": true, \"cloth.fabric\": \"silk\", \"rope.length\": 3, \"tags.add\": \"coin\"}; list_scene {describe: uuid} lists the paths. uuid \"joint:<id>\" sets a joint, \"note:<id>\" a note (resolved true | false), \"note:new\" {position, on?, note, marks?} a note at a point (marks: arrows, rings, paths drawn with it among the objects, for everyone), \"layer:<name>\" a layer; to line several up: edit_shape {action: \"align\"}. A field listed with no text works as in create_objects. uuid \"scene\" sets the scene's Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: \"scene\", confirmId, wait: 30} to apply. More: what_can_you_do {\"tool\": \"update_objects\"}.\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -15356,7 +15364,7 @@
 			{
 				"name": "create_objects",
 				"title": "Add objects",
-				"description": "Create one or more primitives, lights, empty groups, decals, cameras or section cuts (kind section_cut) in a single call; returns the new uuids. Lifelike: build_with_code. A lamp, point, spot or area light is made HERE (kind light) and changed with update_objects. Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). To copy an existing object instead (a row of fence posts), pass from: its uuid, count, offset [x,y,z]. lookAt turns an object so its front (local +Z; a camera: its view) faces a point or another object. rotation is radians. A decal (kind decal) is an image projected onto the object `on`. kind measurement: points ([x,y,z] or \"uuid:top\") = a dimension line for the person. A whole build in one call: objects, then groups [{name, members, pivot}], rig (rig set constraints) and clip (animate_parts fields), all by name; one undo step. More: what_can_you_do {\"tool\": \"create_objects\"}.",
+				"description": "Create one or more primitives, lights, empty groups, decals, cameras or section cuts (kind section_cut) in one call; returns the new uuids. Lifelike: build_with_code. A lamp, point, spot or area light is made HERE (kind light) and changed with update_objects. Ground is the y=0 plane; rest objects ON it (a box of height h sits at y=h/2). To copy an object (a row of fence posts), pass from: its uuid, count, offset [x,y,z]. lookAt turns an object so its front (local +Z; a camera: its view) faces a point or another object. rotation is radians. A decal (kind decal) is an image projected onto the object `on`. kind measurement: points ([x,y,z] or \"uuid:top\") = a dimension line for the person. A whole build in one call: objects, then groups [{name, members, pivot}], rig (rig set constraints) and clip (animate_parts fields), all by name; one undo step. More: what_can_you_do {\"tool\": \"create_objects\"}.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -15466,7 +15474,11 @@
 											"Staircase",
 											"StairsL",
 											"StairsU",
-											"StairsSpiral"
+											"StairsSpiral",
+											"Flag",
+											"Curtain",
+											"Rope",
+											"Chain"
 										],
 										"description": "required when kind=primitive"
 									},
@@ -15640,7 +15652,7 @@
 			{
 				"name": "update_objects",
 				"title": "Change objects",
-				"description": "Modify objects by uuid: move / rotate / scale, recolor, change material, rename, show / hide (hiding many asks), shadows, face something (lookAt), reparent, a light's intensity / color; batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports). Any Inspector field by PATH: set {\"light.angle\": 30, \"physics.lock.rx\": true, \"tags.add\": \"coin\"}; list_scene {describe: uuid} lists the paths. uuid \"joint:<id>\" sets a joint, \"note:<id>\" a note (resolved true | false), \"note:new\" {position, on?, note, marks?} a note at a point (marks: arrows, rings, paths drawn with it among the objects, for everyone), \"layer:<name>\" a layer; to line several up: edit_shape {action: \"align\"}. A field listed with no text works as in create_objects. uuid \"scene\" sets the scene's Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: \"scene\", confirmId, wait: 30} to apply. More: what_can_you_do {\"tool\": \"update_objects\"}.\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
+				"description": "Modify objects by uuid: move / rotate / scale, recolor, change material, rename, show / hide (hiding many asks), shadows, face something (lookAt), reparent, a light's intensity / color; batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports). Any Inspector field by PATH: set {\"light.angle\": 30, \"physics.lock.rx\": true, \"cloth.fabric\": \"silk\", \"rope.length\": 3, \"tags.add\": \"coin\"}; list_scene {describe: uuid} lists the paths. uuid \"joint:<id>\" sets a joint, \"note:<id>\" a note (resolved true | false), \"note:new\" {position, on?, note, marks?} a note at a point (marks: arrows, rings, paths drawn with it among the objects, for everyone), \"layer:<name>\" a layer; to line several up: edit_shape {action: \"align\"}. A field listed with no text works as in create_objects. uuid \"scene\" sets the scene's Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: \"scene\", confirmId, wait: 30} to apply. More: what_can_you_do {\"tool\": \"update_objects\"}.\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {

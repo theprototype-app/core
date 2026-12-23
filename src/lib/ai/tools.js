@@ -51,6 +51,8 @@ import { graphOf, SCENE_GRAPH } from '../../stores/flowStore';
 import { sceneJoints, deleteJoint } from '$lib/joints';
 import { graphToText } from '$lib/graphText';
 import { findNodeSpec } from '$lib/nodeCatalog';
+import { SOFT_KINDS, softCommandOf } from '$lib/softbody/softPresets.js'; // cloth and ropes
+import { loadSoft } from '$lib/softbody/softProps.js';
 import { ARCH_KINDS, archCommand, archKindOf } from './archKinds.js'; // 110-arrange (row 14)
 // 2.0 N2: the graph as read-only code (contract 1.10.0)
 import { aiReferences, behaviourHost } from './aiExtensions.js';
@@ -933,11 +935,19 @@ function createOne(spec, extraTypes = /** @type {string[]} */ ([])) {
 			if (!created) return { error: 'primitive creation failed' };
 			sendCreated(uuid, broadcast);
 		}
+		const soft = arch || extraTypes.includes(spec.primitive) ? null : softCommandOf(spec.primitive);
+		if (soft) {
+			if (spec.params?.length) return { error: 'params: a ' + spec.primitive + ' has none; size [w, h, d] scales a cloth, set rope.* changes a rope' };
+			createGeometry(soft, uuid);
+			created = objectOf(uuid);
+			if (!created) return { error: 'primitive creation failed' };
+			sendCreated(uuid, broadcast);
+		}
 	}
 	if (!created) {
 		// 85 G2/G4: the geometry tools make a Lathe / an Extrude base through this same path
 		const primitive = extraTypes.find((t) => t === spec.primitive) ?? normalizePrimitive(spec.primitive);
-		if (!primitive) return { error: 'unknown primitive "' + spec.primitive + '"; allowed: ' + [...PRIMITIVE_TYPES, ...Object.keys(ARCH_KINDS)].join(', ') };
+		if (!primitive) return { error: 'unknown primitive "' + spec.primitive + '"; allowed: ' + [...PRIMITIVE_TYPES, ...Object.keys(ARCH_KINDS), ...Object.keys(SOFT_KINDS)].join(', ') };
 		if (spec.params !== undefined && !Array.isArray(spec.params)) return { error: 'params: takes an array of numbers, e.g. Box [w, h, d]' };
 		// 55 (41's research): sizes are positive numbers ([-1, 0, 'a'] for a Box used to be accepted);
 		// a cylinder's radii may be 0 (a cone). Clamped to 1 km.
@@ -1777,6 +1787,7 @@ async function runBuildCall(args, opts) {
 	};
 	/** gaps-ai-build-tools: rows with a material block, applied once the objects stand @type {{uuid: string, material: any, row: any}[]} */
 	const withMaterial = [];
+	if (plan.objects.some((/** @type {any} */ s) => softCommandOf(s?.primitive))) await loadSoft();
 	try {
 		const done = await runBuild(plan, {
 			sceneRef: sceneRefOf,
@@ -1982,6 +1993,7 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			if (specs.some((/** @type {any} */ s) => s?.kind === 'decal')) decalEditMod = await import('../decalEdit.js');
 			// 110: Measure's kept item, the same lazy way
 			if (specs.some((/** @type {any} */ s) => s?.kind === 'measurement')) measureItemsMod = await import('$lib/measureItems');
+			if (specs.some((/** @type {any} */ s) => softCommandOf(s?.primitive))) await loadSoft();
 			const results = specs.map((/** @type {any} */ s) => createOne(s));
 			const withMaterial = results.flatMap((/** @type {any} */ r, /** @type {number} */ i) => (!r.error && specs[i]?.material !== undefined ? [{ uuid: r.uuid, material: specs[i].material, row: r }] : []));
 			if (withMaterial.length) await applyCreateMaterials(withMaterial, opts);

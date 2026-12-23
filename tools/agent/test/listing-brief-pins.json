@@ -33,11 +33,11 @@
 	},
 	"create_objects": {
 		"description": "bf1aea27d9c5",
-		"brief": "6c578e84d17a"
+		"brief": "01735272ea16"
 	},
 	"update_objects": {
 		"description": "f5f22076b2e5",
-		"brief": "fd3c085019d9"
+		"brief": "f79389b6fde5"
 	},
 	"animate_parts": {
 		"description": "9841e5fcb94b",
@@ -160,7 +160,7 @@
 		"brief": "b5a343162cc7"
 	},
 	"drape_cloth": {
-		"description": "ad3d1b502e05",
+		"description": "a818a3f4aea6",
 		"brief": "fe4ab85fdd23"
 	},
 	"shape_form": {

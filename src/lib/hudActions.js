@@ -30,7 +30,7 @@ import { selectedObjects } from '../stores/sceneStore';
 import { SCENE_GRAPH, flowGraphs, allNodes, allEdges } from '../stores/flowStore';
 import { createFlowNode, createFlowEdge, serializeNode, serializeEdge } from './nodesHandler';
 import { recordFlowNodesEntry } from './flowGraphs';
-import { findNodeSpec } from './nodeCatalog';
+import { findNodeSpec, freshData } from './nodeCatalog';
 import { isInteractiveKind, isValuedKind } from './hudKinds';
 // R3a: module-contributed catalog entries live in the moduleHudKinds LEAF (this module
 // reaches nodesHandler/flowGraphs — the history family — so moduleSDK cannot import it;
@@ -425,7 +425,7 @@ function newId(type) {
  * @param {string} type @param {Record<string, any>} [data] */
 function nodeData(type, data) {
 	const spec = findNodeSpec(type);
-	return { label: spec?.label ?? type, type, ...(spec?.defaults ?? {}), ...(data ?? {}) };
+	return { label: spec?.label ?? type, type, ...freshData(spec), ...(data ?? {}) };
 }
 
 /** @param {string} type @param {number} x @param {number} y @param {Record<string, any>} [data] */

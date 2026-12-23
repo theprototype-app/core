@@ -16,7 +16,7 @@ hand, see its header); `gpu` `local` `software` `built` `built-also` `built-serv
 `lock.json`; `quarantine` has a check in `quarantine.json`; `host-skip:<platform>` and
 `host-only:<platform>` come from `battery-host-skip.json`. No tag: an ordinary battery suite.
 
-1562 suites.
+1563 suites.
 
 ## a11y (8)
 a11y-250: ACCESSIBILITY PASS over the UI new since v2.3.0, one...
@@ -1051,7 +1051,7 @@ scatter-select: the scatter SELECT tool, two peers (brushes: scatter-edit)
 scatter-sources: A a desktop, B an emulated OPPO Find N6 (folded, touch...
 scatter-surface [optional]: the "Add scatter" row sits in the Inspector right after...
 
-## scene (38)
+## scene (39)
 scene-adopt [exclude]: A SAVE NAMES THE ROOM: REPORTED: a peer connects to a...
 scene-assets [exclude]: Scene manifest, the Explorer's Scene folder derives from...
 scene-budget [optional]: the scene budget, the meter and the desktop Statistics panel
@@ -1090,6 +1090,7 @@ scene-tool-panels-67: SCENE PANELS, the release proof
 scene-tool-panels-67-export [built skip]: SCENE PANELS NEVER LEAVE IN AN EXPORTED GAME
 scene-versions [optional]: VERSION HISTORY, DCC-standard
 scene-versions-in-file [optional]: PER-SCENE VERSION DOWNLOADS (and the save-name template)
+scene-wind [optional]: SCENE WIND, two people: One wind for the scene...
 
 ## schema (3)
 schema-ab [exclude]: real scenes LOOK THE SAME and load UNCHANGED with the...

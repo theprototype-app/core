@@ -406,8 +406,8 @@ export default {
 			full: 'set_sky',
 			title: 'Change the sky and fog',
 			marks: { destructive: true },
-			actionBrief: 'The sky and the air: preset (daylight, sunset, night, clearsky, starlight …), hdri = a sky image by name (never a URL), background, fog, exposure. "Make it night": preset night.',
-			description: 'The sky and the air: a look preset (studio, daylight, sunset, night, classic, clearsky, meadow, sunrise, starlight, space, photostudio, product, cinematic, stylised), a sky image by name (clearsky, meadow, sunrise, starlight, photostudio; a search_assets HDRI id "cc0:polyhaven/<id>" (fetched into the library once) or "lib:<hash>"; or {hash} of an HDR in the library: upload your own .hdr / .exr with assets upload; never a URL) with rotation, intensity, blur and Sky quality (auto / standard / high / max, plus a minimum), a background colour or {top, bottom} gradient, fog ({color, near, far} in metres; {color, density} for distance fog; {color, density, base, thickness} for ground fog lying from base up over thickness metres; null = none) and exposure. "Make it night": preset night or hdri starlight + a dark fog. Changes the whole scene\'s look, so the host is asked first: it answers needsConfirm, then repeat with confirmId. One undo step.',
+			actionBrief: 'The sky and the air: preset (daylight, sunset, night, clearsky, starlight …), hdri = a sky image by name (never a URL), background, fog, exposure, wind. "Make it night": preset night.',
+			description: 'The sky and the air: a look preset (studio, daylight, sunset, night, classic, clearsky, meadow, sunrise, starlight, space, photostudio, product, cinematic, stylised), a sky image by name (clearsky, meadow, sunrise, starlight, photostudio; a search_assets HDRI id "cc0:polyhaven/<id>" (fetched into the library once) or "lib:<hash>"; or {hash} of an HDR in the library: upload your own .hdr / .exr with assets upload; never a URL) with rotation, intensity, blur and Sky quality (auto / standard / high / max, plus a minimum), a background colour or {top, bottom} gradient, fog ({color, near, far} in metres; {color, density} for distance fog; {color, density, base, thickness} for ground fog lying from base up over thickness metres; null = none), exposure and wind (still, breeze, windy, strong, storm, or {strength m/s, direction, gust}: new sway, jiggle, plants and particles move in it). "Make it night": preset night or hdri starlight + a dark fog. Changes the whole scene\'s look, so the host is asked first: it answers needsConfirm, then repeat with confirmId. One undo step.',
 			permission: 'prepare only',
 			everyday: true,
 			parameters: {
@@ -451,6 +451,11 @@ export default {
 						}
 					},
 					exposure: { type: 'number', minimum: 0.1, maximum: 4 },
+					wind: {
+						type: ['string', 'object', 'null'],
+						description: 'still, breeze, windy, strong, storm; or {strength (m/s), direction (degrees it blows toward: 0 = +x, 90 = -z), gust 0-1} changing only what is given; null = still',
+						properties: { strength: { type: 'number', minimum: 0, maximum: 40 }, direction: { type: 'number', minimum: -180, maximum: 180 }, gust: { type: 'number', minimum: 0, maximum: 1 } }
+					},
 					rain: {
 						type: ['object', 'null'],
 						description: 'wet surfaces for the whole scene: level 0 dry to 1 downpour, puddles 0-1, seconds to get there (default at once), dry = seconds to dry later; ground under a roof stays dry unless shelter is false. null = none. One object: update_objects set object.wetness',

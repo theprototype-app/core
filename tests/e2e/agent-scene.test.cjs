@@ -96,6 +96,17 @@ h.run(async () => {
 		// 102b-papercuts: a density is real exponential fog (kind distance) and reads back as one; an older build read it as linear 0-40 m
 		h.check((envRead.fog?.far === 40 || (envRead.fog?.kind === 'distance' && envRead.fog?.density === 0.05)) && envRead.envLights?.some((l) => l.id === lampId), '3. get_environment reads it back: ' + short({ fog: envRead.fog, envLights: envRead.envLights }));
 
+		// scene wind: the same tool, the same question; out of range is refused with the range, before any question
+		const gale = json(await call(B.client, 'set_sky', { wind: { strength: 400 } }));
+		h.check(/^wind\.strength: 0 to 40/.test(gale.error || ''), '3b. a wind out of range is refused: ' + short(gale));
+		const askedW = json(await call(B.client, 'set_sky', { wind: { strength: 9, direction: 90 } }));
+		h.check(askedW.needsConfirm === true && !(await envOnHost(A.page))?.wind, '3b. the wind asks the host first: ' + short(askedW));
+		await answer(A.page, /wind 9 m\/s toward 90/, 'Allow');
+		const windy = json(await call(B.client, 'set_sky', { confirmId: askedW.confirmId, wait: 30 }));
+		h.check(windy.wind?.strength === 9 && windy.wind?.direction === 90, '3b. the answer carries the wind: ' + short(windy.wind));
+		await h.eventually(() => envOnHost(A.page), (e) => e?.wind?.strength === 9 && e.wind.direction === 90 && e.preset === 'custom', '3b. the host has the wind, and its dark sky is untouched', 20000);
+		h.check(json(await call(B.client, 'get_environment')).wind?.strength === 9, '3b. get_environment reads it back');
+
 		console.log('\n=== 4. spawn + play camera ===');
 		const spawn = json(await call(B.client, 'place_spawn', { position: [0, 0, 6], facing: [0, 0, 0] }));
 		h.check(spawn.spawn?.position?.[2] === 6, '4. place_spawn answers the spawn: ' + short(spawn));
@@ -135,7 +146,7 @@ h.run(async () => {
 		await h.eventually(() => read(A.page, 'agentLog.agentLog'), (l) => WRITERS.every((t) => (l || []).some((e) => e.tool === t && e.ok !== false)), '5. the host\'s A8 log has a line for each writer', 20000);
 		const log = await read(A.page, 'agentLog.agentLog');
 		for (const e of (log || []).filter((x) => TOOLS.includes(x.tool))) console.log('   · ' + e.tool + ': ' + e.text);
-		h.check((log || []).filter((e) => e.tool === 'set_sky' && e.ok !== false).length === 1, '5. one set_sky line: the question wrote none');
+		h.check((log || []).filter((e) => e.tool === 'set_sky' && e.ok !== false).length === 2, '5. one set_sky line per applied change (the sky, the wind): the questions wrote none');
 		h.check(!(log || []).some((e) => ['list_hud', 'get_environment'].includes(e.tool)), '5. a read writes no line');
 		const lineOf = (tool) => {
 			const line = (log || []).find((e) => e.tool === tool && e.ok !== false);

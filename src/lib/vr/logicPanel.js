@@ -410,7 +410,7 @@ function addNode(type) {
 		id: crypto.randomUUID(),
 		type,
 		position: dropPoint(viewNow(), GRAPH_AREA, added++),
-		data: { label: spec?.label ?? `${type} node`, type, ...(spec?.defaults ?? {}) },
+		data: { label: spec?.label ?? `${type} node`, type, ...catalogRef.freshData(spec) },
 		class: 'w-[150px]'
 	};
 	inBatch('Add nodes', () => {

@@ -218,13 +218,15 @@ export default {
 		{
 			type: 'jiggle',
 			label: 'Jiggle',
-			defaults: { stiffness: 120, damping: 0.15, gravity: 0.3, maxOffset: 0.35, wind: 0, amplitude: 0.08, frequency: 3, falloff: 1.5, pivot: 'bottom', bones: '' },
+			defaults: { stiffness: 120, damping: 0.15, gravity: 0.3, maxOffset: 0.35, wind: 0, amplitude: 0.08, frequency: 3, falloff: 1.5, pivot: 'bottom', bones: '', windFollow: 0 },
+			fresh: { windFollow: 1 },
 			params: [
 				{ key: 'stiffness', kind: 'range', min: 5, max: 600, step: 5 },
 				{ key: 'damping', kind: 'range', min: 0, max: 1, step: 0.01 },
 				{ key: 'gravity', kind: 'range', min: 0, max: 2, step: 0.05 },
 				{ key: 'maxOffset', kind: 'range', label: 'max offset', min: 0, max: 1, step: 0.01 },
-				{ key: 'wind', kind: 'range', min: 0, max: 20, step: 0.5 },
+				{ key: 'wind', kind: 'range', label: 'own wind', min: 0, max: 20, step: 0.5 },
+				{ key: 'windFollow', kind: 'range', label: 'scene wind', min: 0, max: 1, step: 0.05 },
 				{ key: 'amplitude', kind: 'range', label: 'wobble', min: 0, max: 0.4, step: 0.01 },
 				{ key: 'frequency', kind: 'range', label: 'wobble Hz', min: 0.5, max: 10, step: 0.1 },
 				{ key: 'falloff', kind: 'range', min: 0.25, max: 4, step: 0.05 },

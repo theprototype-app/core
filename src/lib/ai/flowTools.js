@@ -17,7 +17,7 @@ import {
 	setNodeData
 } from '$lib/nodesHandler';
 import { createObjectGraph, recordFlowNodesEntry } from '$lib/flowGraphs';
-import { nodeCatalog, findNodeSpec } from '$lib/nodeCatalog';
+import { nodeCatalog, findNodeSpec, freshData } from '$lib/nodeCatalog';
 import { moduleNodeGroups } from '$lib/moduleSDK';
 import { MODULE_NODE_TYPE_SHAPE, isCoreNodeType } from '$lib/sdk/nodes.js';
 import { coreNodeAliases, coreTypesFlagged } from '$lib/nodes/index.js';
@@ -463,7 +463,7 @@ export async function libraryUpdateTool(want) {
  */
 function buildNodeData(type, spec, raw, errors, bad, ignored) {
 	/** @type {any} */
-	const data = { label: spec?.label ?? type, type, ...(spec?.defaults ?? {}) };
+	const data = { label: spec?.label ?? type, type, ...freshData(spec) };
 	if (!raw || typeof raw !== 'object') return data;
 	/** @type {string[]} */
 	let unknown = [];

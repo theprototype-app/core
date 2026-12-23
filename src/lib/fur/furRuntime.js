@@ -124,6 +124,8 @@ function ruled(mesh, holder, fur, position, normal, parts) {
 
 /** @param {import('./furCore.js').Level} l @param {number} many */
 const thinner = (l, many) => Math.max(1, Math.ceil(many / l.full));
+/** a coat by body part has many fine hairs while few animals have a coat @param {import('./furCore.js').Fur} f @param {import('./furCore.js').Level} l @param {number} many */
+const finer = (f, l, many) => (f.rule && many <= l.fringe ? l.fine : 1);
 /** four grounds get all their blades, more of them share what four have @param {number} grounds */
 const mown = (grounds) => Math.max(1, grounds / 4);
 
@@ -191,7 +193,8 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 	/** a hair's length in the coat's own space @param {import('./furCore.js').Fur} f @param {number} scale */
 	const long = (f, scale) => (grass ? f.length : f.length * span * holder.matrixWorld.getMaxScaleOnAxis()) / scale;
 	const most = Math.max(120, Math.round((grass ? l.blades / mown(grounds) : (l.strands * (0.25 + 0.75 * fur.density)) / thinner(l, many)) * share));
-	let want = most;
+	const fine = parts4 ? finer(fur, l, many) : 1;
+	let want = Math.round(most * fine);
 	const shells = grass || !layers ? 0 : l.shells;
 	/** @type {ReturnType<typeof ground> | null} */
 	let field = null;
@@ -323,7 +326,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		geometry.instanceCount = n;
 		const coat = part(geometry, coatVertex, coatFragment, 'fur-coat', l.shadow);
 		if (own && !grass && l.fringe) {
-			const f = fringeOf(own);
+			const f = fringeOf(fine > 1 ? 4 : 2, own);
 			const thin = new THREE.InstancedBufferGeometry();
 			thin.setIndex(index);
 			thin.setAttribute('position', geometry.attributes.position);
@@ -488,7 +491,8 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		const { a, b } = hairNumbers({ ...HAIR_DEFAULTS, shine: f.shine, spread: 0.55, variation: f.variation, soft: grass ? 1 : 0.55 });
 		u.hrA.value.fromArray(a);
 		u.hrB.value.fromArray(b);
-		u.fuForm.value.set(0, f.lie, f.messy, f.clump);
+		// fine hairs lie closer: one that stands off is seen by itself
+		u.fuForm.value.set(0, 1 - (1 - f.lie) * (fine > 1 ? 0.6 : 1), f.messy * (fine > 1 ? 0.8 : 1), f.clump);
 		const tip = f.tip ? new THREE.Color(f.tip) : null;
 		u.fuTip.value.set(tip?.r ?? 0, tip?.g ?? 0, tip?.b ?? 0, tip ? 1 : 0);
 		mesh.updateWorldMatrix(true, false);
@@ -498,7 +502,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		const reach = hair * scale;
 		// a long coat has a short undercoat (its layers would stand too far apart and show as dashes), so its hairs close it
 		const under = Math.min(1, 0.05 / Math.max(f.length, 1e-3));
-		const width = grass ? blade(f, scale) * scale : ((shells ? 2.2 + 1.8 * (1 - under) : 4) * roots.area * scale * scale) / (Math.max(1, want) * reach);
+		const width = grass ? blade(f, scale) * scale : ((shells ? (fine > 1 ? 1.9 : 2.2) + 1.8 * (1 - under) : 4) * roots.area * scale * scale) / (Math.max(1, want) * reach);
 		u.hsForm.value.set(Math.min(width, reach * (grass ? 0.12 : 0.09)), 0, under, 0);
 		u.fuCell.value = (0.4 + f.density) / (Math.max(hair * u.hsForm.value.z, (hair * 0.025) / Math.max(f.length, 1e-3)) * 0.026);
 	}
@@ -627,7 +631,7 @@ export function scanFur(list, skinOf = () => null) {
 	let until = 0; // one coat a look, and more while they are small: an animal of twenty parts does not come up piece by piece
 	for (const { m: mesh, fur, share, h } of chosen) {
 		const { holder, span } = h;
-		const made = SHAPE.map((k) => fur[k]).join() + (fur.rule ? JSON.stringify([fur.areas ?? 1, fur.areas?.mane ? fur.length : 0]) : '') + name + (fur.kind === 'grass' ? mown(grounds) : thinner(l, herds.length)) + stretched(mesh) + share.toFixed(2);
+		const made = SHAPE.map((k) => fur[k]).join() + (fur.rule ? JSON.stringify([fur.areas ?? 1, fur.areas?.mane ? fur.length : 0]) : '') + name + (fur.kind === 'grass' ? mown(grounds) : thinner(l, herds.length) + '/' + finer(fur, l, herds.length)) + stretched(mesh) + share.toFixed(2);
 		const triangles = fur.kind === 'grass' ? 0 : ((mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count) / 3) * l.shells;
 		const layers = triangles <= layered;
 		if (layers) layered -= triangles; // one animal more does not grow the others again

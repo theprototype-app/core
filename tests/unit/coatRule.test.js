@@ -58,11 +58,12 @@ describe('fur by rule', () => {
 		for (let i = 1; i < run.length; i++) expect(run[i - 1] - run[i]).toBeLessThan(0.09);
 		expect(shareShort(run[8])).toBeGreaterThan(0.25);
 	});
-	it('locks on the body, close short hairs on the legs, neither on the face', () => {
+	it('locks on the body, close short hairs on the legs and the face, no locks there', () => {
 		const a = animal();
 		expect(a.part('lock', 'Spine')).toBeGreaterThan(0.4);
 		expect(a.part('close', 'FUpperL')).toBeGreaterThan(0.3);
-		for (const k of /** @type {const} */ (['lock', 'close'])) expect(a.part(k, 'Head')).toBe(0);
+		expect(a.part('close', 'Head')).toBeGreaterThan(0.4);
+		expect(a.part('lock', 'Head') + a.part('lock', 'FToeL')).toBe(0);
 	});
 	it('a mane and a long tail only for an animal that is said to have them', () => {
 		expect(animal().hair('Neck')).toBe(0);
@@ -125,7 +126,7 @@ describe('fur by rule', () => {
 		const v = (/** @type {number} */ k) => new Float32Array(n * k).fill(0.5);
 		const root = v(4);
 		for (let i = 0; i < n; i++) root[i * 4 + 3] = i < 400 ? 0.5 : i < 800 ? 0.05 : 4;
-		const f = fringeOf({ count: n, root, normal: v(3), lay: v(3), tuft: v(3), rand: v(4), uv: v(2) });
+		const f = fringeOf(2, { count: n, root, normal: v(3), lay: v(3), tuft: v(3), rand: v(4), uv: v(2) });
 		const of = (/** @type {number} */ from, /** @type {number} */ to, /** @type {boolean} */ fluff) => f.soft.filter((x, k) => (x === FLUFF) === fluff && f.from[k] >= from && f.from[k] < to).length;
 		expect([of(0, 400, false), of(0, 400, true), of(400, 800, false), of(400, 800, true), of(800, 1000, false), of(800, 1000, true)]).toEqual([400, 200, 400, 0, 400, 0]);
 		f.soft.forEach((x, k) => x === FLUFF && expect(f.root[k * 4 + 3]).toBeLessThan(0.5));

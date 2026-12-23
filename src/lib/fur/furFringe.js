@@ -9,15 +9,16 @@ export const FLUFF = 2;
 const FACE = 0.13;
 
 /** Which hairs, in the coat's own order, so that both leave together with distance; the undercoat's own turn and length are new.
+ * @param {number} every one hair in so many ends thin, one more has fluff beside it: a coat of many fine hairs needs fewer
  * @param {{ count: number, root: Float32Array, normal: Float32Array, lay: Float32Array, tuft: Float32Array, rand: Float32Array, uv: Float32Array }} roots coatCore.js growCoat
  * @returns {{ many: number, from: Uint32Array, soft: Float32Array, root: Float32Array, normal: Float32Array, lay: Float32Array, tuft: Float32Array, rand: Float32Array, uv: Float32Array }} from = the coat's hair each one is of */
-export function fringeOf(roots) {
+export function fringeOf(every, roots) {
 	/** @type {number[]} */
 	const list = [];
 	for (let i = 0; i < roots.count; i++) {
 		const length = roots.root[i * 4 + 3];
-		if (length > 1 || i % 2 === 0) list.push(i, 0, i, 1);
-		else if (length > FACE) list.push(i, FLUFF);
+		if (length > 1 || i % every === 0) list.push(i, 0, i, 1);
+		else if (i % every === every >> 1 && length > FACE) list.push(i, FLUFF);
 	}
 	const many = list.length / 2;
 	const out = { many, from: new Uint32Array(many), soft: new Float32Array(many) };

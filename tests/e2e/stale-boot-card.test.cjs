@@ -62,6 +62,12 @@ h.run(async () => {
 					// the press lands on the card's own button: nothing (SvelteKit's error page included) is over it
 					onTop: !!r && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === button,
 					seen: document.body.innerText,
+					// SvelteKit 3.5 draws its own "500 Internal Error" page UNDER the card: is any of it in sight?
+					errorShows: [...document.querySelectorAll('body *')].some((el) => {
+						if (card?.contains(el) || ![...el.childNodes].some((n) => n.nodeType === 3 && /Internal Error/.test(n.textContent ?? ''))) return false;
+						const b = el.getBoundingClientRect();
+						return b.width > 0 && b.height > 0 && !card?.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+					}),
 					appUp: !!(/** @type {any} */ (window).__tpAppUp)
 				};
 			});
@@ -95,7 +101,7 @@ h.run(async () => {
 			const s = await settled(tab.page);
 			h.check(tab.missed() > 0, `${name} (${route}): premise, ${tab.missed()} requests answered 404`);
 			h.check(s.cards === 1 && /Reload/.test(s.text), `${name} (${route}): one card with Reload (cards ${s.cards}: "${s.text}")`);
-			h.check(s.onTop && !/Internal Error/.test(s.seen), `${name} (${route}): the card is on top, its button takes the press (page text: ${JSON.stringify(s.seen.slice(0, 80))})`);
+			h.check(s.onTop && !s.errorShows, `${name} (${route}): the card is on top, its button takes the press (page text: ${JSON.stringify(s.seen.slice(0, 80))})`);
 			if (last) await last.context.close();
 			last = tab;
 		}

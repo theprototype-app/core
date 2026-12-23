@@ -89,7 +89,7 @@ h.run(async () => {
 		(t) => t.some((x) => x.includes('asks to control')),
 		'B gets the request toast'
 	);
-	await B.page.getByRole('button', { name: 'Deny', exact: true }).click();
+	h.check(await h.pressArmed(B.page.getByRole('button', { name: 'Deny', exact: true })), 'premise: Deny took the press');
 	await h.eventually(
 		() => toasts(A.page),
 		(t) => t.some((x) => x.includes('denied')),

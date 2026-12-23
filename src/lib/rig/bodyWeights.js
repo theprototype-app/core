@@ -5,7 +5,7 @@
 
 const EPS = 1e-9;
 /** trunk distance over limb distance, both in own thicknesses: under the first it is trunk, over the second limb */
-const LIMB = [0.5, 1];
+const LIMB = [0.7, 1.6];
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 /** weld points of all parts closer than `tol`, looking into the neighbour cells @param {Float32Array} P @param {number} tol */

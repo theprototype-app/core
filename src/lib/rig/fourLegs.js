@@ -80,7 +80,7 @@ export function fourLegBones(p) {
 				// the leg hands over to the body between its first joint and the next one
 				// (a belly can hang as low as the elbow: the foot's bones start under it, on the shin)
 				limits.push(i < 2 ? { at: add(q[0], up, reach * (i ? 0.12 : 0.35)), dir: [0, -1, 0], soft: reach * (i ? 0.75 : 0.85) } : { at: mix(q[1], q[2], 0.15), dir: [0, -1, 0], soft: (q[1][1] - q[2][1]) * 0.35 });
-				B(tag + names[i] + S, i ? tag + names[i - 1] + S : par, q[i], q[i + 1], { wins: 30, limits, limb: true, tube: [1.6, 2.8] });
+				B(tag + names[i] + S, i ? tag + names[i - 1] + S : par, q[i], q[i + 1], { wins: 30, limits, limb: true, ...(i < 2 ? { tube: [1.6, 3.4] } : {}) });
 			}
 		};
 		leg('F', 'Chest', [p.shoulder, p.elbow, p.wrist, p.frontPaw, p.frontToe]);

@@ -12,7 +12,8 @@ import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
 import { wetOf } from './rainCore.js';
 import { wetAt, rainIdle, wetSpring } from './rainMath.js';
 import { rainShown, owned, driven, zones, lookForWet } from './wetSources.js';
-import { tickRainFall, stopRainFall, rainFallDebug } from './rainFall.js';
+import { tickRainFall, stopRainFall, lightRain, rainFallDebug } from './rainFall.js';
+import { texturesOf, setMirrorGround, scanMirror, tickMirror, stopMirror, mirrorDebug } from './wetMirror.js';
 import { installWetShader, wetDefines, WET, WET_MAP } from './wetShader.js';
 
 /** new and swapped materials are found, and moved roofs noticed, this often (ms) */
@@ -34,7 +35,13 @@ let nextScan = 0;
 let seen = new Set();
 /** @type {any} */
 let target = null;
+/** who draws the shelter map when the standard view is not drawing (cinematic/wetCover.js) @type {((job: { list: any[], camera: any, min: number, height: number, px: number }) => any) | null} */
+let drawer = null;
+/** is there a map to read? */
+let mapped = false;
 let shelterSig = 0;
+/** is the scene wider than the map? */
+let wide = false;
 let nextShelter = 0;
 /** when something was last wet, and when the whole scene last was @type {{ any: number, all: number }} */
 const last = { any: 0, all: 0 };
@@ -44,11 +51,24 @@ const stats = { scans: 0, shelterDraws: 0 };
 /** @param {any} m */
 const canBeWet = (m) => (m?.type === 'MeshStandardMaterial' || m?.type === 'MeshPhysicalMaterial') && !m.userData?.neverWet;
 
+/** texture slots the lights and the sky take of every material's 16 (the mirror needs a free one: a program over the limit
+ * does not link and its object would vanish) */
+let slotsTaken = 0;
+let slotsMax = 16;
+/** @param {any} material */
+const mirrorFits = (material) => !low && slotsTaken + texturesOf(material) + 2 <= slotsMax; // + the shelter map and the mirror
+
+/** no slot left even for the shelter map: the object stays dry-looking rather than vanish (texturesOf keeps two spare: three's
+ * own table and this one) @param {any} material */
+const wetFits = (material) => slotsTaken + texturesOf(material) <= slotsMax;
+
 /** @param {any} material */
 function mark(material) {
 	const own = marked.get(material);
-	if (own && own.every((k) => k in (material.defines ?? {}))) return own;
-	const add = wetDefines(low);
+	const mirror = mirrorFits(material);
+	if (own && own.every((k) => k in (material.defines ?? {})) && 'TP_WET_MIRROR' in material.defines === mirror) return own;
+	if (own) unmark(material, own);
+	const add = wetDefines(low, mirror);
 	const keys = Object.keys(add).filter((k) => !(k in (material.defines ?? {})));
 	material.defines = { ...(material.defines ?? {}), ...add };
 	material.needsUpdate = true;
@@ -136,9 +156,17 @@ function scan(everything) {
 	const next = new Map();
 	const take = (/** @type {any} */ o) => {
 		if (!o.isMesh || !o.material) return;
-		for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (canBeWet(m) && !next.has(m)) next.set(m, mark(m));
+		for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (canBeWet(m) && !next.has(m) && wetFits(m)) next.set(m, mark(m));
 	};
 	ownWetness();
+	slotsTaken = scene.environment ? 1 : 0;
+	scene.traverseVisible((/** @type {any} */ o) => {
+		if (o.isLight && o.castShadow) slotsTaken++;
+		if (o.isSpotLight && o.map) slotsTaken++;
+		if (o.isRectAreaLight) slotsTaken += 2;
+	});
+	slotsMax = get(globalRenderer)?.capabilities?.maxTextures ?? 16;
+	scanMirror(scene);
 	if (everything) scene.traverse(take);
 	else for (const m of ownMeshes.keys()) take(m);
 	for (const [m, keys] of marked) if (!next.has(m)) unmark(m, keys);
@@ -165,6 +193,9 @@ const heightMaterial = new THREE.ShaderMaterial({
 	side: THREE.DoubleSide
 });
 
+/** a place the map can hold: nested transforms can overflow, and a far-off stray is nobody's roof @param {any} matrix */
+const sane = (matrix) => matrix.elements.every((/** @type {number} */ v) => Math.abs(v) < 1e6);
+
 /** the meshes that can keep rain off, as [mesh] in tree order (a hidden branch is out; so is a character) */
 function roofs() {
 	/** @type {any[]} */
@@ -173,7 +204,7 @@ function roofs() {
 		if (!o.visible) return;
 		if (o.isMesh && o.geometry?.attributes?.position && !o.isSkinnedMesh) {
 			const m = Array.isArray(o.material) ? o.material[0] : o.material;
-			if (m && m.visible !== false && !(m.transparent && m.opacity < 0.05)) out.push(o);
+			if (m && m.visible !== false && !(m.transparent && m.opacity < 0.05) && sane(o.matrixWorld)) out.push(o);
 		}
 		for (const c of o.children) walk(c);
 	};
@@ -201,13 +232,20 @@ const camera = new THREE.OrthographicCamera();
 /** @param {any} renderer @param {boolean} wanted */
 function shelter(renderer, wanted) {
 	// drawn even when roofs do not count: the splashes of the falling rain land on what it holds
-	if (target) WET[7] = wanted ? 1 : 0;
+	if (mapped) WET[7] = wanted ? 1 : 0;
 	const began = performance.now();
-	if (target && began < nextShelter) return;
+	if (mapped && began < nextShelter) return;
 	const list = roofs();
-	const sig = signature(list);
-	if (sig === shelterSig && target) return;
+	// a scene wider than the map: the part round the viewer, moved on in steps
+	let sig = signature(list);
+	const viewer = get(globalCamera);
+	if (viewer) eye.setFromMatrixPosition(viewer.matrixWorld);
+	const step = SHELTER_MAX / 4;
+	const [nearX, nearZ] = [eye.x, eye.z].map((v) => (Number.isFinite(v) ? Math.round(v / step) * step : 0));
+	if (wide) sig += nearX * 0.013 + nearZ * 0.017;
+	if (sig === shelterSig && mapped) return;
 	shelterSig = sig;
+	setMirrorGround(list);
 	all.makeEmpty();
 	for (const o of list) {
 		if (o.isInstancedMesh) {
@@ -218,7 +256,7 @@ function shelter(renderer, wanted) {
 			box.copy(o.geometry.boundingBox);
 		}
 		box.applyMatrix4(o.matrixWorld);
-		if (Number.isFinite(box.min.x + box.min.y + box.min.z + box.max.x + box.max.y + box.max.z)) all.union(box);
+		if ([...box.min.toArray(), ...box.max.toArray()].every((v) => Math.abs(v) < 1e6)) all.union(box);
 	}
 	if (all.isEmpty() || !Number.isFinite(all.min.x + all.max.x + all.min.y + all.max.y + all.min.z + all.max.z)) {
 		WET[7] = 0;
@@ -227,9 +265,35 @@ function shelter(renderer, wanted) {
 	all.getCenter(centre);
 	all.getSize(size);
 	const span = Math.min(SHELTER_MAX, Math.max(size.x, size.z) + 1);
+	wide = Math.max(size.x, size.z) >= SHELTER_MAX;
+	if (wide) {
+		centre.x = nearX;
+		centre.z = nearZ;
+	}
 	const height = Math.max(size.y, 0.1);
 
 	const px = SHELTER_PX[shadowTier(renderer)] ?? 512;
+	const half = span / 2;
+	Object.assign(camera, { left: -half, right: half, top: half, bottom: -half, near: 0, far: height + 2 });
+	// looking down with +x right and +z DOWN the picture; the shader's v therefore runs along -z (flipped there)
+	camera.position.set(centre.x, all.max.y + 1, centre.z);
+	camera.up.set(0, 0, -1);
+	camera.lookAt(centre.x, all.max.y - 1, centre.z);
+	camera.updateMatrixWorld(true);
+	camera.updateProjectionMatrix();
+	WET_MAP.map = drawer ? drawer({ list, camera, min: all.min.y, height, px }) : drawHeights(renderer, list, px, height);
+	mapped = true;
+	stats.shelterDraws++;
+
+	// something moving redraws this again and again: a scene where that is dear gets it less often (at most 2% of the time)
+	nextShelter = began + Math.min(5000, (performance.now() - began) * 50);
+	WET.set([centre.x, centre.z, 1 / span, wanted ? 1 : 0, all.min.y, height, 0, 0], 4);
+}
+
+const NO_MATRIX = new THREE.InstancedBufferAttribute(new Float32Array(16), 16);
+
+/** the standard view's own draw of the map @param {any} renderer @param {any[]} list @param {number} px @param {number} height */
+function drawHeights(renderer, list, px, height) {
 	if (target && target.width !== px) {
 		target.dispose();
 		target = null;
@@ -256,14 +320,6 @@ function shelter(renderer, wanted) {
 		p.matrixWorld.copy(o.matrixWorld);
 		scene.add(p);
 	}
-	const half = span / 2;
-	Object.assign(camera, { left: -half, right: half, top: half, bottom: -half, near: 0, far: height + 2 });
-	// looking down with +x right and +z DOWN the picture; the shader's v therefore runs along -z (flipped there)
-	camera.position.set(centre.x, all.max.y + 1, centre.z);
-	camera.up.set(0, 0, -1);
-	camera.lookAt(centre.x, all.max.y - 1, centre.z);
-	camera.updateMatrixWorld(true);
-	camera.updateProjectionMatrix();
 	heightMaterial.uniforms.uRange.value.set(all.min.y, height);
 
 	const was = renderer.getRenderTarget();
@@ -271,33 +327,58 @@ function shelter(renderer, wanted) {
 	const auto = renderer.shadowMap.autoUpdate;
 	const colour = renderer.getClearColor(new THREE.Color());
 	const alpha = renderer.getClearAlpha();
-	renderer.xr.enabled = false;
-	renderer.shadowMap.autoUpdate = false;
-	renderer.setRenderTarget(target);
-	renderer.setClearColor(0x000000, 0);
-	renderer.clear();
-	renderer.render(scene, camera);
-	renderer.setRenderTarget(was);
-	renderer.setClearColor(colour, alpha);
-	renderer.shadowMap.autoUpdate = auto;
-	renderer.xr.enabled = xr;
-	stats.shelterDraws++;
-
-	// something moving redraws this again and again: a scene where that is dear gets it less often (at most 2% of the time)
-	nextShelter = began + Math.min(5000, (performance.now() - began) * 50);
-	WET_MAP.map = target.texture;
-	WET.set([centre.x, centre.z, 1 / span, wanted ? 1 : 0, all.min.y, height, 0, 0], 4);
+	try {
+		renderer.xr.enabled = false;
+		renderer.shadowMap.autoUpdate = false;
+		renderer.setRenderTarget(target);
+		renderer.setClearColor(0x000000, 0);
+		renderer.clear();
+		renderer.render(scene, camera);
+	} finally {
+		renderer.setRenderTarget(was);
+		renderer.setClearColor(colour, alpha);
+		renderer.shadowMap.autoUpdate = auto;
+		renderer.xr.enabled = xr;
+		// each proxy has a vertex array of its own; three also deletes the buffer it points at, which is the live mesh's: swap it
+		for (const p of /** @type {any[]} */ (scene.children))
+			if (p.isInstancedMesh) {
+				p.instanceMatrix = NO_MATRIX;
+				p.dispose();
+			}
+	}
+	return target.texture;
 }
+
+/** The Cinematic view draws the map with its own renderer while it is on (null gives it back). Either way the old picture
+ * belongs to the other renderer: forget it. @param {((job: any) => any) | null} fn */
+export function setShelterDrawer(fn) {
+	drawer = fn;
+	stopRainFall(); // the two views do not draw the same layers: made again with the next frame
+	forgetMap();
+}
+
+function forgetMap() {
+	mapped = false;
+	WET_MAP.map = null;
+	WET.fill(0, 4, 12);
+	target?.dispose();
+	target = null;
+	shelterSig = 0;
+	nextShelter = 0;
+}
+
+/** what is marked wet now, and the meshes with an amount of their own (the Cinematic view dresses the same ones) */
+export const wetMarks = () => ({ materials: marked, own: ownMeshes });
 
 // ---- the frame ------------------------------------------------------------------------------------
 
 let brightness = 1;
-/** how bright rain reads in this sky, 0.12..1: drops are lit by the air round them, so night rain is dim */
+/** how bright rain reads in this sky, 0.3..1: drops are lit by the air round them, so night rain is dim */
 function sceneLight() {
 	const p = presetPayload(get(environment));
 	const c = new THREE.Color(p?.hemi?.sky ?? '#ffffff');
 	const sky = (0.3 * c.r + 0.6 * c.g + 0.1 * c.b) * (p?.hemi?.intensity ?? 0.5);
-	return Math.min(1, Math.max(0.12, 0.6 * sky + 0.12 * (p?.sun?.intensity ?? 0)));
+	return Math.min(1, Math.max(0.3, 0.6 * sky + 0.12 * (p?.sun?.intensity ?? 0)));
 }
 
 /** the boot's gate (wetGate.js) calls these by name */
@@ -360,7 +441,8 @@ function tickWet() {
 	WET[3] = rain?.level ?? 0;
 	const scene = get(globalScene);
 	const tier = shadowTier(get(globalRenderer));
-	if (scene) tickRainFall(scene, tier, rain?.fall === false ? 0 : WET[3], brightness, t);
+	if (scene) tickRainFall(scene, tier, rain?.fall === false ? 0 : WET[3], brightness, t, !!drawer);
+	if (scene) tickMirror(get(globalRenderer), scene, tier === 'pc' && !drawer && !!get(globalRenderer)?.isWebGLRenderer && WET[0] + WET[1] > 0);
 	// an object a node has just taken hold of is wet now, not at the next scan
 	if (t < nextScan && (t - scannedAt < SCAN_FLOOR_MS || [...driven.keys()].every((k) => seen.has(k)))) return;
 	scannedAt = t;
@@ -370,12 +452,14 @@ function tickWet() {
 	if (!renderer) return;
 	const wantLow = tier !== 'pc';
 	brightness = sceneLight();
+	const viewer = get(globalCamera);
+	if (scene && viewer && WET[3] > 0) lightRain(scene, eye.setFromMatrixPosition(viewer.matrixWorld));
 	if (wantLow !== low) {
 		clearMarks();
 		low = wantLow;
 	}
 	scan(t - last.all <= LINGER_MS && last.all > 0);
-	if (renderer.isWebGLRenderer && !idle) shelter(renderer, rain.shelter);
+	if ((drawer || renderer.isWebGLRenderer) && !idle) shelter(renderer, rain.shelter);
 	else WET[7] = 0;
 }
 
@@ -385,25 +469,22 @@ function clearMarks() {
 }
 
 /** back to the dry scene, byte for byte */
-function stop() {
+export function stop() {
 	running = false;
 	stopRainFall();
+	stopMirror();
 	for (const mesh of ownMeshes.keys()) removeDeformer(mesh, OWN);
 	ownMeshes = new Map();
 	clearMarks();
 	WET.fill(0);
-	WET_MAP.map = null;
-	target?.dispose();
-	target = null;
-	shelterSig = 0;
-	nextShelter = 0;
+	forgetMap();
 	last.all = 0;
 	nextScan = 0;
 }
 
 /** the open-ground wetness this screen draws now, and what the runtime holds (tests, the agent's read) */
 export function wetDebug() {
-	return { film: WET[0], pool: WET[1], rain: WET[3], shelter: WET[7] === 1, low, materials: marked.size, own: ownMeshes.size, zones: [...WET.slice(28, 32)].filter(Boolean).length, running, fall: rainFallDebug(), ...stats };
+	return { film: WET[0], pool: WET[1], rain: WET[3], shelter: WET[7] === 1, low, materials: marked.size, own: ownMeshes.size, zones: [...WET.slice(28, 32)].filter(Boolean).length, running, fall: rainFallDebug(), mirror: mirrorDebug(), ...stats };
 }
 
 /** is a world point under something, by the drawn map? @param {number} x @param {number} y @param {number} z @param {boolean} [later] do not hold the frame up for it */

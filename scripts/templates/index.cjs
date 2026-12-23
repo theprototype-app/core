@@ -50,6 +50,8 @@ const TEMPLATE_FILES = [
 	'fan-stage',
 	// long hair in the wind and under the shower
 	'hair-salon',
+	// rain and wet surfaces: neon in the puddles, dry under the awning and by the fire
+	'night-street',
 	// 36-sim: Jiggle + Fluid tank examples
 	'jelly-room',
 	'fluid-tank-toy',

@@ -20,7 +20,7 @@
 
 import { get } from 'svelte/store';
 import { frameExact } from '../recording/recordingStores.js';
-import { Guest, excusedHostWork, foreignSlot, removedSlots, sandboxLoadError, SandboxPaused, SandboxReset, pausedError, FOREIGN_FRAME_HARD_MS, FOREIGN_MEMORY_LIMIT, REMOVED_TEXT } from './engine.js';
+import { Guest, uncharged, excusedHostWork, foreignSlot, removedSlots, sandboxLoadError, SandboxPaused, SandboxReset, pausedError, FOREIGN_FRAME_HARD_MS, FOREIGN_MEMORY_LIMIT, REMOVED_TEXT } from './engine.js';
 import { originOf, foreignKeyOf } from './madeHere.js';
 import { instrument } from '../loopGuard.js';
 import { sceneClearHandlers } from '../sdk/registries.js';
@@ -68,7 +68,9 @@ function room(slot, now) {
 /** what the batches used of this frame does not count */
 function forgive() {
 	const slot = foreignSlot(BATCH_SLOT, 'Item code');
-	if (slot?.key === BATCH_SLOT) slot.used = 0;
+	if (slot?.key !== BATCH_SLOT) return;
+	uncharged(slot.used);
+	slot.used = 0;
 }
 
 /** one short plain line. The words may be the guest's own: show them as text @param {unknown} text */

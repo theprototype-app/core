@@ -377,6 +377,19 @@ describe('the rules for code from elsewhere', () => {
 			frameExact.set(false);
 		}
 	});
+	it('a video frame waits for several slow batches together', async () => {
+		const slow = (/** @type {number} */ n) => 'let s = ' + n + '; for (let i = 0; i < 9000; i++) { s = s + Math.sqrt(i); } out.x = t + s * 0;';
+		const all = [1, 2, 3, 4, 5, 6].map((n) => open(slow(n)));
+		frameExact.set(true);
+		try {
+			for (const b of all) await first(b);
+			const t = performance.now();
+			let i = 1;
+			for (; performance.now() - t < 600; i++) for (const b of all) expect([b.run({ t: i })?.[0], b.state, b.reason]).toEqual([i, 'ready', '']);
+		} finally {
+			frameExact.set(false);
+		}
+	});
 	it('0 and -0 are two parameters', async () => {
 		const b = open('out.x = Math.atan2(0, t);');
 		expect((await first(b, { t: 0 }))?.[0]).toBe(0);

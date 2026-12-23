@@ -3,7 +3,7 @@
 //   - one finger uses the active tool (paints, before any pen is seen)
 //   - a SECOND finger cancels the open stroke — no stray dot here or on the peer — and pinch-zooms about the
 //     fingers' centre, panning as the centre moves; the stroke never resumes
-//   - once a pen is seen, a finger in Paint pans and paints nothing ("Pen only draws", on by default); turned off,
+//   - once a pen is seen, one finger in Paint does nothing, two still pinch and pan ("Pen only draws", on by default); turned off,
 //     fingers paint again
 //   - a palm landing while the pen paints is ignored: the pen's stroke runs to its end
 //   - the image preview pinch-zooms about the fingers' centre
@@ -198,7 +198,7 @@ h.run(async () => {
 	const strayAfter = await blueIn(page, uuid, 0.55, 0.75, 0.25, 0.35);
 	h.check(strayAfter === 0, `nothing was painted by the pinch (${strayAfter} blue px)`);
 
-	// ---- 4. once a pen is seen, a finger pans and paints nothing --------------------------------------------------
+	// ---- 4. once a pen is seen, one finger does nothing ------------------------------------------------------------
 	const PEN = { id: 31, type: 'pen', pressure: 0.6, primary: true };
 	await ev(page, 'pointerdown', 0.1, 0.1, PEN);
 	await wait(page, 200);
@@ -223,7 +223,7 @@ h.run(async () => {
 	await ev(page, 'pointerup', 0.8, 0.6, F1);
 	await wait(page, 600);
 	const fingerPaint = await blueIn(page, uuid, 0.55, 0.85, 0.5, 0.7);
-	h.check(fingerPaint === 0 && fingerPanned.gesture === 'pan' && fingerPanned.panX !== p0.panX, `with a pen seen a finger pans (gesture ${fingerPanned.gesture}, pan ${p0.panX} -> ${fingerPanned.panX}) and paints nothing (${fingerPaint} px)`);
+	h.check(fingerPaint === 0 && fingerPanned.panX === p0.panX && fingerPanned.panY === p0.panY, `with a pen seen one finger moves nothing (gesture ${fingerPanned.gesture}, pan ${p0.panX} -> ${fingerPanned.panX}) and paints nothing (${fingerPaint} px)`);
 
 	// ---- 5. the setting off: fingers paint again ----------------------------------------------------------------
 	h.check(await togglePenOnly(page), 'the brush panel\'s "Pen only draws" toggle flips the setting');
@@ -238,6 +238,19 @@ h.run(async () => {
 	await wait(page, 700);
 	const fingerAgain = await blueIn(page, uuid, 0.55, 0.85, 0.5, 0.7);
 	h.check(fingerAgain > 300, `with "Pen only draws" off a finger paints again (${fingerAgain} blue px)`);
+	// beside the picture a finger with the brush does nothing, not even when it moves on to it
+	const b0 = await dbg(page);
+	await ev(page, 'pointerdown', -0.2, 0.3, F1);
+	await wait(page, 200);
+	for (let i = 1; i <= 8; i++) {
+		await ev(page, 'pointermove', -0.2 + i * 0.05, 0.3, F1);
+		await wait(page, 30);
+	}
+	const beside = await dbg(page);
+	await ev(page, 'pointerup', 0.2, 0.3, F1);
+	await wait(page, 700);
+	const besidePx = await blueIn(page, uuid, 0, 0.25, 0.25, 0.35);
+	h.check(besidePx === 0 && beside.panX === b0.panX && beside.gesture !== 'paint', `a finger that lands beside the picture does nothing (gesture ${beside.gesture}, ${besidePx} blue px)`);
 	h.check(await togglePenOnly(page), 'the brush panel\'s "Pen only draws" toggle flips the setting');
 
 	// ---- 6. a palm while the pen paints: ignored, the pen's stroke runs to its end -------------------------------

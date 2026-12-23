@@ -24,6 +24,23 @@ describe('light through cloth', () => {
 		dropLit(it_);
 		expect(it_.lit).toBe(null);
 	});
+	it('rain and deep relief mark a material, and the cloth keeps the mark', () => {
+		/** @type {any} */
+		const it_ = { cfg: { weight: 0.2 } };
+		/** @type {any} */
+		const m = make();
+		m.defines.TP_RELIEF = '';
+		expect(litMaterial(it_, m).defines).toHaveProperty('TP_RELIEF'); // marked before it moved
+		m.defines = { ...m.defines, TP_WET: '' };
+		m.needsUpdate = true;
+		litMaterial(it_, m);
+		expect(litMaterial(it_, m).defines).toHaveProperty('TP_WET'); // and the frame after
+		it_.lit.copy.defines.TP_WET_MIRROR = ''; // the scan marks what is drawn, too
+		expect(litMaterial(it_, m).defines).toHaveProperty('TP_WET_MIRROR');
+		delete m.defines.TP_WET;
+		m.needsUpdate = true;
+		expect(litMaterial(it_, m).defines).not.toHaveProperty('TP_WET');
+	});
 	it('leaves glass, see-through and other shaders alone', () => {
 		for (const m of [new MeshPhysicalMaterial({ side: DoubleSide }), Object.assign(make(), { transparent: true }), Object.assign(make(), { onBeforeCompile() {} })]) expect(litMaterial({ cfg: { weight: 0.2 } }, m)).toBe(m);
 	});

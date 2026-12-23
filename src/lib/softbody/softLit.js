@@ -30,6 +30,7 @@ export function litMaterial(it, material) {
 		dropLit(it);
 		const uniform = { value: 0 };
 		const copy = material.clone();
+		copy.defines = { ...material.defines };
 		copy.onBeforeCompile = (/** @type {any} */ shader) => {
 			shader.uniforms.clothThrough = uniform;
 			shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_pars_fragment>', LIGHT);
@@ -39,7 +40,10 @@ export function litMaterial(it, material) {
 	}
 	const { copy, uniform, version } = it.lit;
 	// a colour or a roughness moves without a word; a map or a switch bumps the version, and compiles again
+	// (copy() forgets the defines, where rain and deep relief leave their marks)
+	const marks = copy.defines;
 	copy.copy(material);
+	copy.defines = version === material.version ? marks : { ...material.defines };
 	if (version !== material.version) {
 		copy.needsUpdate = true;
 		it.lit.version = material.version;

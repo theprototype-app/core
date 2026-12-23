@@ -40,3 +40,4 @@ paths:
 ## Tests
 - **Judge folds by picture, state by numbers.** `cloth-rope-views` is the pixel suite and runs on a real GPU; `cloth-rope` and `cloth-rope-edit` run anywhere.
 - **Wait for a cloth to settle, not for a time.** It is simulated out of sight for a second before it is first shown, longer on a slow machine. (`SETTLE_S`)
+- **The drawn cloth wears a copy of the material (`softLit.js`), and the copy keeps `defines`.** Rain and deep relief mark materials there; three's `copy()` clears them, so a cloth stayed dry and compiled again at every scan. (section 7 of `cloth-rope-edit`)

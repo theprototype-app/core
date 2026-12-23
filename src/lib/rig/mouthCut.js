@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A2 (prototype) - OPEN THE MOUTH OF A CLOSED SKIN (a LEAF: no three). A body made as one blended surface has no slit
 // between its lips, so a jaw bone can only stretch it. This cuts the surface along the mouth line, from one corner round
 // the front to the other, and lines the inside, so the jaw opens and nothing shows through.

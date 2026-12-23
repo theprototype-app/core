@@ -1,0 +1,18 @@
+---
+paths:
+  - "src/lib/rig/bonesBuild.js"
+  - "src/lib/rig/bonesCore.js"
+  - "src/lib/rig/bodyJob.js"
+  - "src/lib/rig/bodyWeights.js"
+  - "src/lib/rig/mouthCut.js"
+  - "src/lib/rig/fourLegs.js"
+  - "src/lib/rig/weightsWorker.js"
+---
+# Bones step: rules
+
+- **Whole-body weights run in the weights worker, never on the page.** A dense animal takes seconds; the page would stand still. The worker is ended after `LONGEST_BODY`.
+- **Check size before the job, numbers inside it.** `bodyTooBig` bounds memory, which ending the worker by time does not; `bodyJob` refuses a point that is not a number.
+- **Only `areaOf` lets a caller's area in.** `wins`, `tube`, `still` and `radius` come from the four-leg preset alone (`extra`), never from a tool call.
+- **After the wait, compare `stampOf` again.** Somebody may have edited the object meanwhile, and the swap would throw their edit away.
+- **Horns, teeth and claws are a rule of the weights, never of one animal.** Small loose pieces ride stiff on the skin under them (`bodyWeights`).
+- **A point on the mouth line belongs to neither lip.** `offTheLine` moves it first, or the cut and the weights disagree about it.

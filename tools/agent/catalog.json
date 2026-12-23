@@ -16772,7 +16772,7 @@
 							"required": [
 								"object"
 							],
-							"description": "A skeleton for a built mesh or part group, a build_with_code model too (no code needed): bones, or landmarks for an animal; limits, mouth."
+							"description": "Bones for a mesh, group or a program's model."
 						},
 						"deform": {
 							"type": "object",

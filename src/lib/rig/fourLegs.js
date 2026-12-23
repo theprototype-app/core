@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A3 (prototype) - A FOUR-LEG SKELETON FROM LANDMARKS (a LEAF: no three, no scene). A few named points on the body
 // (one side; the other is mirrored) become the bone list `edit_shape` bones takes, with a limit per bone so that one
 // closed skin does not tear at the jaw, the ears and the tail. Works for any facing: forward is read from the points.

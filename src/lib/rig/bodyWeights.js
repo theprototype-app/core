@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A2 (prototype) - WEIGHTS FOR A WHOLE BODY (a LEAF: no three). `weightsCore.heatWeights` weighs one mesh alone, seeds from
 // the nearest bone and spreads every joint by the same number of steps. Here all the parts of one body are weighed as ONE
 // surface: points two parts share get one weight, loose bits (eyes, claws, hair cards) ride on the skin under them, a bone

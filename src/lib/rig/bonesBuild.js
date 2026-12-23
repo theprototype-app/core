@@ -202,7 +202,7 @@ async function weighCopies(copies, bones, opts) {
 	return body.parts.map((p, i) => {
 		const geo = new THREE.BufferGeometry();
 		for (const [k, a] of Object.entries(p.attributes)) geo.setAttribute(k, new THREE.BufferAttribute(a.array, a.size));
-		if (p.index) geo.setIndex(new THREE.BufferAttribute(p.index, 1));
+		if (p.index) geo.setIndex(new THREE.BufferAttribute(/** @type {Uint32Array} */ (p.index), 1));
 		const skin = { skinIndex: p.skinIndex, skinWeight: p.skinWeight };
 		if (list[i]) return { ...list[i], geo, skin };
 		geo.computeVertexNormals();
@@ -367,7 +367,7 @@ export async function createBones(args, opts = {}) {
 		if (!skin.length) return { error: 'parts pins every part: nothing is left to weigh as one body' };
 		const big = bodyTooBig(
 			skin.map((c) => c.geo.attributes.position.count),
-			Math.round(skin.reduce((n, c) => n + (c.geo.index?.count ?? c.geo.attributes.position.count) / 3, 0))
+			Math.round(skin.reduce((/** @type {number} */ n, /** @type {any} */ c) => n + (c.geo.index?.count ?? c.geo.attributes.position.count) / 3, 0))
 		);
 		if (big) return { error: big };
 		try {

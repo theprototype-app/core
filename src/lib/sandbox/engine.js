@@ -43,7 +43,7 @@ import { nestedPast } from '../loopGuard.js';
 /** the most a single outermost guest entry may run (ms) before it is interrupted */
 export const ENTRY_DEADLINE_MS = 250;
 /** the guest heap limit (bytes) — shared by every context made here */
-const MEMORY_LIMIT = 256 * 1024 * 1024;
+export const MEMORY_LIMIT = 256 * 1024 * 1024;
 /** what the engine asks for at its start (its build's own number) */
 const FIRST_MEMORY = 16 * 1024 * 1024;
 // the engine's own stack check must fire BEFORE the browser's: it measures the engine's stack, the browser
@@ -76,6 +76,18 @@ function die(of) {
 }
 let depth = 0;
 let deadline = 0;
+/** the entry deadline here: ENTRY_DEADLINE_MS, always, on a page (setWorkerDeadline) */
+let entryMs = ENTRY_DEADLINE_MS;
+
+/**
+ * build_with_code: a longer entry deadline, ONLY where no page can freeze: a dedicated worker (its owner also
+ * terminates it), or node (tests). On a page this throws and the 250 ms stand.
+ * @param {number} ms
+ */
+export function setWorkerDeadline(ms) {
+	if (typeof window !== 'undefined' || typeof document !== 'undefined' || !(ms > 0 && ms <= 60_000)) throw new Error('entry deadline');
+	entryMs = ms;
+}
 
 /** thrown out of a dead engine: made once, the stack may be nearly used up when it is needed */
 const ENDED = new Error('the engine ended');
@@ -236,7 +248,9 @@ export function nestedTooDeep(source) {
 /** the engine's own words for it */
 export const TOO_DEEP = 'stack overflow';
 
-const isNode = typeof window === 'undefined';
+// a dedicated worker has no window either, but it is a browser: the .wasm is the Vite asset there too
+const isWorker = typeof (/** @type {any} */ (globalThis).WorkerGlobalScope) !== 'undefined';
+const isNode = typeof window === 'undefined' && !isWorker;
 
 /** how long a failed load is let be before the app's own calls try again (ms) */
 const RETRY_MS = 3000;
@@ -343,7 +357,7 @@ function hostError(vm, handle) {
 	const message = read('message');
 	const stack = read('stack');
 	const interrupted = name === 'InternalError' && /interrupted/.test(message ?? '');
-	const e = new Error(interrupted ? 'took longer than ' + ENTRY_DEADLINE_MS + ' ms (stopped)' : (message ?? '[object Object]'));
+	const e = new Error(interrupted ? 'took longer than ' + entryMs + ' ms (stopped)' : (message ?? '[object Object]'));
 	e.name = interrupted ? 'Error' : (name ?? 'Error');
 	if (interrupted) /** @type {any} */ (e).interrupted = true;
 	if (stack) e.stack = e.name + ': ' + e.message + '\n' + stack;
@@ -731,7 +745,7 @@ export class Guest {
 		active[active.length] = slot;
 		activeCode[activeCode.length] = code;
 		if (slot && slot.open++ === 0) slot.started = now;
-		if (depth++ === 0) deadline = now + ENTRY_DEADLINE_MS;
+		if (depth++ === 0) deadline = now + entryMs;
 	}
 
 	exit() {

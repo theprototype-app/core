@@ -57,7 +57,7 @@
 	const onScatterProxyMoved = () => scatterTool()?.onScatterProxyMoved();
 	const onScatterProxyDragChanged = (dragging: boolean) => scatterTool()?.onScatterProxyDragChanged(dragging);
 	import { sceneHits, hitWorldNormal } from '$lib/scenePick';
-	import { pickStack, chooseInStack, altCycleIndex, primaryIndex } from '$lib/selectThrough';
+	import { pickStack, chooseInStack, altCycleIndex, primaryIndex, lightPicks, withInnerLights } from '$lib/selectThrough';
 	import { editorPass } from '$lib/pickPass'; // 36 F22
 	import { showPickPreview, hidePickPreview, notePickCycled } from '$lib/pickCycle'; // 36 F22 / S6
 	import { tickModuleProxy, selectModuleGroup, moduleGroupOf } from '$lib/moduleContent';
@@ -74,6 +74,7 @@
 	import { tickSim } from '$lib/sim/runtime.js'; // 36-sim: jiggle, splashes, fluid tanks
 	import { tickTextPathsLazy } from '$lib/textPathTick.js'; // 64 D2: text on a path
 	import { tickDecalsLazy } from '$lib/decalTick.js'; // 102 M3: decals
+	import { tickWetLazy } from '$lib/weather/wetGate.js';
 	import { tickSprites2dLazy } from '$lib/sprite2d/sprite2dTick.js'; // 64-2d: sprite frames, flipbooks, parallax (lazy)
 	import { view2d } from '$lib/sprite2d/view2d.js'; // 64-2d: the flat 2D view stands the perspective controls down
 	import { tickSplatsLazy } from '$lib/splat/splatTick.js'; // 102: Gaussian splats (Spark loads with the first one)
@@ -542,6 +543,7 @@
 		runPoseStage(); // 96 R5: ...MIXER -> SCRIPT -> CONSTRAINTS: flow effects on those parts sit on the clip's pose
 		tickConstraints({ physicsRunning: $physicsSimulating || !!$physicsRemoteSimulating });
 		tickDecalsLazy($objectsGroup, performance.now()); // 102 M3: decal surfaces follow their targets (after constraints pose them)
+		tickWetLazy($objectsGroup); // rain and wet surfaces (after everything that poses a roof)
 		tickSplatsLazy($objectsGroup, performance.now()); // 102: splat meshes follow their carriers (after anything that poses them)
 		tickArraysLazy($objectsGroup, performance.now()); // 102b-arrange: every peer draws its arrays' copies (102-int-2: after constraints, decals and splats pose the originals)
 		tickMeshEdit(); // vertex handles follow the object if it moves (119)
@@ -719,7 +721,7 @@
 		mode: string | null = null,
 		click: { x: number; y: number; t: number } | null = null,
 		cycle = false,
-		{ touch = false, onGizmo = false }: { touch?: boolean; onGizmo?: boolean } = {}
+		{ touch = false, onGizmo = false, innerLights = [] }: { touch?: boolean; onGizmo?: boolean; innerLights?: any[] } = {}
 	) {
 		// module-owned interactive groups live at the scene root (pong, dungeon, ...)
 		// 30 P3: in EDIT the nearest module-content hit that no edit handler took is
@@ -734,13 +736,14 @@
 			if (moduleHits.length > 0 && (!moduleHit || moduleHits[0].distance < moduleHit.distance))
 				moduleHit = { name, distance: moduleHits[0].distance };
 		}
-		const hits = pickSceneObjects();
+		// a light inside a group is hit by its handle, in depth order with the meshes
+		const hits = innerLights.length ? [...pickSceneObjects(), ...innerLights].sort((a, b) => a.distance - b.distance) : pickSceneObjects();
 		// 30 P2: SELECT-THROUGH — collapse the hits into a stack of top-level targets and
 		// prefer the first OPAQUE one (a 0.12-opacity wall, a flagged ceiling or a hidden
 		// node no longer wins the click); a plain repeat on the same spot walks down it.
 		// 36 F22: water (and, by the scene's setting, transparent surfaces and triggers) stands
 		// aside too; Alt+click walks the whole stack front to back instead
-		const stack = pickStack(hits, editorTargetOf, editorPass());
+		const stack = withInnerLights(pickStack(hits, editorTargetOf, editorPass()), innerLights, editorTargetOf);
 		const altPick = cycle && click ? altCycleIndex(stack, click, lastAltClick) : null;
 		// 41 G14: on a finger, a repeat tap on a SELECTED front object lets go of it rather than
 		// walking to what is behind (on a phone the Objects list reaches that) — in most scenes
@@ -1557,14 +1560,18 @@
 				interactClick(selectionRaycaster);
 				return;
 			}
-			// light pick-proxies select their light (lights have no raycastable geometry)
+			// light pick-proxies select their light (lights have no raycastable geometry). Only a light
+			// on its own takes the click here; one inside a group goes through the stack below, so the
+			// first click takes the group like a click on any of its meshes
+			let innerLights: any[] = [];
 			if ($lightProxiesGroup && !onGizmo) {
-				const proxyHits = selectionRaycaster.intersectObject($lightProxiesGroup, true);
-				const proxyHit = proxyHits.find((hit) => hit.object.userData.lightUuid && hit.object.visible);
-				if (proxyHit) {
-					selectObject(proxyHit.object.userData.lightUuid, true);
+				const handleHits = selectionRaycaster.intersectObject($lightProxiesGroup, true).filter((hit) => hit.object.visible);
+				const picks = lightPicks(handleHits, (handle) => $objectsGroup?.getObjectByProperty('uuid', handle.userData.lightUuid), editorTargetOf, editorPass());
+				if (picks.alone) {
+					selectObject(picks.alone.uuid, true);
 					return;
 				}
+				innerLights = picks.inner;
 			}
 			// note pins take priority over object selection (H3: skipped entirely
 			// while pins are hidden — never rely on raycaster-vs-invisible semantics)
@@ -1581,7 +1588,7 @@
 			// "click the background to get back" instinct as deselecting.
 			const additive = event.shiftKey || $multiSelectMode;
 			hidePickPreview();
-			if (!raycastSelect(additive, 'edit', { x: event.clientX, y: event.clientY, t: eventNow(event) }, event.altKey && !additive, { touch: touchTap, onGizmo: touchTap && onGizmo }) && !additive) {
+			if (!raycastSelect(additive, 'edit', { x: event.clientX, y: event.clientY, t: eventNow(event) }, event.altKey && !additive, { touch: touchTap, onGizmo: touchTap && onGizmo, innerLights }) && !additive) {
 				if (isIsolated()) clearIsolation();
 				deselectObject();
 			}

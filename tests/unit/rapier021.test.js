@@ -1,4 +1,4 @@
-// @ts-nocheck — fx-rapier: what rapier 0.20+ changed that a player would feel, against the real rapier.
+// @ts-nocheck: fx-rapier: what rapier 0.20+ changed that a player would feel, against the real rapier.
 import { beforeAll, describe, expect, test } from 'vitest';
 import * as RAPIER from '../../src/lib/sim/rapierRuntime.js';
 import { readFileSync } from 'node:fs';

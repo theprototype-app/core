@@ -79,6 +79,7 @@ function deformedMesh(kinds) {
 	const U = {
 		jiggle: { jOffset: { value: new THREE.Vector3() }, jPivot: { value: new THREE.Vector3() }, jRadius: { value: 1 }, jFalloff: { value: 1.5 }, jWobble: { value: 0 } },
 		bodywave: { bwToRoot: { value: new THREE.Matrix4() }, bwFromRoot: { value: new THREE.Matrix3() }, bwAxis: { value: new THREE.Vector3(0, 0, 1) }, bwSide: { value: new THREE.Vector3(1, 0, 0) }, bwRange: { value: new THREE.Vector2(0, 1) }, bwShape: { value: new THREE.Vector4(1, 0.3, 2, 1) }, bwDrive: { value: new THREE.Vector3() } },
+		wet: { woOwn: { value: new THREE.Vector2(1, 1) } },
 		windsway: { wsToRoot: { value: new THREE.Matrix4() }, wsFromRoot: { value: new THREE.Matrix3() }, wsAxis: { value: new THREE.Vector3(0, 1, 0) }, wsRange: { value: new THREE.Vector2(0, 1) }, wsBend: { value: new THREE.Vector3(1, 0, 0) }, wsDrive: { value: new THREE.Vector4() }, wsMode: { value: 0 }, wsBlow: { value: new THREE.Vector4() }, wsCross: { value: new THREE.Vector3(0, 0, 1) } },
 		waterflow: { wfToRoot: { value: new THREE.Matrix4() }, wfFromRoot: { value: new THREE.Matrix3() }, wfDrive: { value: new THREE.Vector4() } },
 		other: { xA: { value: 1 } }
@@ -106,6 +107,14 @@ describe('fxCoverKind', () => {
 		expect(fxCoverKind(b, b.material)).toBe('burst');
 		const bb = bubbleObject();
 		expect(fxCoverKind(bb, bb.material)).toBe('bubbles');
+		const g = new THREE.PlaneGeometry();
+		g.setAttribute('seed', new THREE.InstancedBufferAttribute(new Float32Array(4), 4));
+		const rain = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: { uLight: { value: 1 } } }));
+		expect(fxCoverKind(rain, rain.material)).toBe(null);
+		for (const n of ['rain-streaks', 'rain-splashes']) {
+			rain.name = n;
+			expect(fxCoverKind(rain, rain.material)).toBe('rain');
+		}
 	});
 	it('leaves look-alikes alone: an unnamed Points, a plain PointsMaterial cloud, a custom ShaderMaterial, a node material', () => {
 		const p = particleObject(true);
@@ -120,7 +129,7 @@ describe('fxCoverKind', () => {
 		expect(fxCoverKind(n, new W.MeshBasicNodeMaterial())).toBe(null);
 	});
 	it('covers a deformed mesh only when every deformer on it has a TSL twin', () => {
-		expect(DEFORM_COVERED).toEqual(['jiggle', 'bodywave', 'windsway', 'waterflow', 'lattice', 'scatterwind']); // 111 deform: the lattice has a TSL twin (position only)
+		expect(DEFORM_COVERED).toEqual(['jiggle', 'bodywave', 'windsway', 'waterflow', 'lattice', 'scatterwind', 'wet']); // wet: an own wetness moves nothing, and must not cost a swaying object its sway; 111 deform: the lattice has a TSL twin (position only)
 		for (const k of DEFORM_COVERED) {
 			const mesh = deformedMesh([k]);
 			expect(fxCoverKind(mesh, mesh.material, deformKinds)).toBe('deform');
@@ -222,6 +231,10 @@ describe('createFxCover', () => {
 		expect(b.children.length).toBe(0);
 		expect(fx.stats().bursts).toBe(0);
 		fx.undo();
+	});
+	it('a wet object keeps its sway: the pair is still covered', () => {
+		const mesh = deformedMesh(['windsway', 'wet']);
+		expect(fxCoverKind(mesh, mesh.material, (o) => deformSpecsOf(o).map((d) => d.kind))).toBe('deform');
 	});
 	it('a deformer becomes a positionNode on its own material clone, and leaves with the view or the deformer', () => {
 		const mesh = deformedMesh(['jiggle', 'windsway']);

@@ -76,6 +76,7 @@ const REAL = {
 	water: { water: {} },
 	bubbles: { bubbles: null },
 	pour: { pour: {} },
+	wet: { wet: { amount: 0.5, rain: true } },
 	device: { device: null },
 	camera: { camera: null },
 	sectionCut: { sectionCut: { on: true, flip: false, visitors: true } },
@@ -118,6 +119,7 @@ const WRONG = {
 	water: [{ water: [] }, 'water'],
 	bubbles: [{ bubbles: 1 }, 'bubbles'],
 	pour: [{ pour: 'x' }, 'pour'],
+	wet: [{ wet: 'x' }, 'wet'],
 	sectionCut: [{ sectionCut: { on: 'yes' } }, 'sectionCut'],
 	terrainSplat: [{ res: 4, bytes: new Uint8Array(3) }, 'res, bytes'],
 	terrainLayers: [{ terrainLayers: {} }, 'terrainLayers'],
@@ -128,12 +130,12 @@ const WRONG = {
 
 // 2.1 (roadmap 112): the start mark joins after lod
 // later kinds sit where the registry puts them: spawnPoint after lod, sectionCut (section-cut) after camera, cloth + rope after layer2d
-const KINDS = KINDS_199.flatMap((k) => (k === 'lod' ? [k, 'spawnPoint'] : k === 'camera' ? [k, 'sectionCut'] : k === 'layer2d' ? [k, 'cloth', 'rope'] : [k]));
+const KINDS = KINDS_199.flatMap((k) => (k === 'lod' ? [k, 'spawnPoint'] : k === 'camera' ? [k, 'sectionCut'] : k === 'layer2d' ? [k, 'cloth', 'rope'] : k === 'pour' ? [k, 'wet'] : [k]));
 
 describe('object parameters table (NET-11)', () => {
 	test('the 57 kinds of the 1.99 chain, in its order, plus the start mark', () => {
 		expect(objectParamKinds()).toEqual(KINDS);
-		expect(objectParamKinds().length).toBe(61);
+		expect(objectParamKinds().length).toBe(62);
 	});
 
 	test('every row has ONE applier and ONE shape test, and neither table has a kind with no row', () => {

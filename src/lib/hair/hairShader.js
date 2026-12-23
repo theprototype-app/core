@@ -420,12 +420,13 @@ void hsStrand() {
 	float stay = keep >= 1.0 ? 1.0 : 1.0 - smoothstep(keep * 0.75, keep, rank);
 	float ends = mix(mix(0.86, 0.68, hsWet), 1.0, mix(0.5 * aRand.z + 0.5 * aRand.y, 0.2 * aRand.z + 0.8 * aRand.y, hsWet)); // a lock ends together
 	if (fine) ends = 1.0;
+	// (a fine hair gives up colour only over bare skin, aBlend.x: its end lies back over the hair, and pale there is frost)
 	// never under a pixel wide: a thinner ribbon is a row of dots and steps. What it lacks in width it gives up in colour
 	// where skin is under it (the hairline, a fine hair), and the number of hairs does the rest (keep)
 	float pixel = far / hsView.x;
 	float width = fine ? hsForm.x * 0.5 : hsForm.x / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * (bed ? 3.0 : 0.6 * mix(0.2, 1.0, edge));
 	float thin = isOrthographic ? 1.0 : clamp(width / pixel, 0.0, 1.0);
-	hsF = fine ? clamp(1.0 - thin * (1.0 - 0.6 * t), 0.25 + 0.6 * t, 0.95) : (1.0 - edge) * (1.0 - smoothstep(0.05, 0.3, t)) * max(0.3, 1.0 - thin);
+	hsF = fine ? clamp(1.0 - thin * (1.0 - 0.6 * t), 0.25 + 0.6 * t, 0.95) * clamp(aBlend.x * 1.6 - 0.8 * t, 0.0, 1.0) : (1.0 - edge) * (1.0 - smoothstep(0.05, 0.3, t)) * max(0.3, 1.0 - thin);
 	width = (isOrthographic ? width : max(width, pixel)) * stay;
 	// tips narrow, but not under a pixel: there they would break into dots
 	float taper = 1.0 - smoothstep(ends * mix(0.86, 0.7, hsWet), ends, t) * 0.9;

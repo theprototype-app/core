@@ -201,6 +201,12 @@ describe('the strands', () => {
 			expect(long).toBeLessThan(0.19); // a few per cent of a head 2 high
 		}
 		for (let i = 0; i < p.strands; i++) expect(blend[i * 3 + 2]).toBeGreaterThanOrEqual(0);
+		// some stand on bare skin and some in under the hair: only the first give up colour to the skin
+		const bare = [...blend.subarray(p.strands * 3, (p.strands + p.fine) * 3)].filter((_, i) => i % 3 === 0);
+		expect(Math.min(...bare)).toBeGreaterThanOrEqual(0);
+		expect(Math.max(...bare)).toBeLessThanOrEqual(1);
+		expect(bare.filter((v) => v > 0.6).length).toBeGreaterThan(p.fine * 0.15);
+		expect(bare.filter((v) => v < 0.3).length).toBeGreaterThan(p.fine * 0.15);
 		// the head's own colour is what a hair too fine to see fades to
 		parted?.write(hairOf({ length: 1, comb: 'parted', color: '#201008' }));
 		expect(parted?.mesh.strandUniforms.hsSkin.value.getHexString()).toBe('c99a78');

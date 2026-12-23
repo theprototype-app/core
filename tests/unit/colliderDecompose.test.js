@@ -6,7 +6,7 @@
 // a ball rolls through the decomposed arch, and the hull (the counterfactual) stops it.
 import { describe, test, expect, beforeAll } from 'vitest';
 import * as THREE from 'three';
-import RAPIER from '@dimforge/rapier3d-compat';
+import RAPIER from '@dimforge/rapier3d-simd-compat';
 import { ConvexMeshDecomposition } from '../../src/lib/vendor/vhacd/vhacd.js';
 import {
 	weldMesh,

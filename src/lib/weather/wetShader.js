@@ -123,6 +123,10 @@ const BODY = /* glsl */ `
 		// joints and dirt are dark and lie low: the water's edge follows the stones
 		low += 0.22 * (clamp(dot(material.diffuseColor, vec3(0.3, 0.6, 0.1)) * 3.0, 0.0, 1.0) - 0.5);
 		wetPool = smoothstep(low - 0.02, low + 0.03, wetStand * 0.95) * wetFlat;
+		#ifdef TP_RELIEF_ON
+			// deep relief has low spots of its own, and its walk ended on the water in them
+			if (tpRelDeep > 0.0) wetPool = smoothstep(-0.03, -0.005, tpRelWater - tpRelH) * step(0.001, tpRelWater) * wetFlat;
+		#endif
 		wetFilm = max(wetFilm, wetPool);
 	}
 	#ifdef TP_HAIR
@@ -180,7 +184,12 @@ const BODY = /* glsl */ `
 		material.roughness = mix(material.roughness, material.roughness * 0.75, wetFilm);
 	#else
 		// the light level: one lobe, so the water replaces the base's own shine
-		material.roughness = mix(material.roughness, 0.1 + 0.3 * material.roughness, wetFilm);
+		float wetGloss = wetFilm;
+		#ifdef TP_RELIEF_ON
+			// water runs off the steep sides of a stone: as a mirror there they would flash white in the sun
+			if (tpRelDeep > 0.0) wetGloss *= smoothstep(0.6, 0.95, dot(normal, nonPerturbedNormal));
+		#endif
+		material.roughness = mix(material.roughness, 0.1 + 0.3 * material.roughness, wetGloss);
 		material.roughness = mix(material.roughness, 0.06, wetPool);
 		normal = normalize(mix(normal, wetTop, max(wetPool, wetFilm * 0.4)));
 	#endif

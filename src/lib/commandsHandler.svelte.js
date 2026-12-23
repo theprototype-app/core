@@ -5,7 +5,7 @@ import { wetOf } from './weather/rainCore.js';
 import * as THREE from 'three';
 import { notifyOn } from './notifyPrefs';
 import { globalScene, objectsGroup, showGrid, TControls, lockedObjects, selectedObject, globalCamera, peerHands, pokeScene, noteVisibility, beginSceneBatch, endSceneBatch } from '../stores/sceneStore.js';
-import { receiveMapSlot, receiveTexTransform, receiveNormalStrength } from '$lib/materialMaps';
+import { receiveMapSlot, receiveTexTransform, receiveRelief, receiveNormalStrength } from '$lib/materialMapReceive.js';
 import { unlinkMaterial } from '$lib/materialSharing';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -700,6 +700,9 @@ const PARAM_APPLY = {
     },
     texTransform(data) {
         receiveTexTransform(data);
+    },
+    relief(data) {
+        receiveRelief(data);
     },
     normalStrength(data) {
         receiveNormalStrength(data);

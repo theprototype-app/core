@@ -43,7 +43,7 @@ Rain, wet surfaces and puddles; wind. Other weather effects add their bullets he
 
 ## Cinematic view
 - **Make only the layers that view can draw.** It swaps an unknown ShaderMaterial for one without uniforms. A new rain layer needs a twin in `wetCover.js` and a name in `fxCoverKind`, or stays out through the `plain` flag of `tickRainFall`.
-- **Change the look in both shaders.** `wetShader.js` (GLSL) and `wetCover.js` (nodes) hold the same formulas.
+- **Change the look in both shaders.** `wetShader.js` (GLSL) and `wetCover.js` (nodes) hold the same formulas. On deep relief the relief lays the water: `tpRelPool` (`reliefShader.js`) and `levelOn` are that pair, and `reliefCover.js` alone owns the nodes there.
 
 ## Levels
 - **Computers get the full effect; phones and headsets the light one.** There: no mirror, rings, streaks, thrown drops or drips. (`TP_WET_LOW`, `COUNT`)

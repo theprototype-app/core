@@ -1790,6 +1790,7 @@
 	},
 	"exclude": {
 		"new (hair): moves into suites with its measured time after the first run": ["hair-look", "agent-hair", "hair-cinematic"],
+		"new (deep relief): moves into suites with its measured time after the first run": ["deep-relief", "relief-cinematic", "agent-relief"],
 		"102b-arrange save-file compatibility across two trees (ARRANGE_COMPAT=base on the older release, then the lane); a lane proof, not a battery suite": ["arrange-compat"],
 		"102b-hud: runs against the RELEASED app (APP_URL = its Pages URL) on a scene game-value-hud saved; an integrator runs it once per release that changes the node set": ["game-value-old-release"],
 		"111 deform: a peer on the build BEFORE the lattice (OLD_APP_URL = v1.89 served beside the lane): the scene opened and saved again there; a lane proof with two builds, not a battery suite": [

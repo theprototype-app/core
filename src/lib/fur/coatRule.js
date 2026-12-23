@@ -39,10 +39,15 @@ const curve = (c, x) => {
 	return c[c.length - 1][1];
 };
 
+/** soft lumps over a place, -1 to 1 @param {number} x @param {number} y @param {number} z */
+const lumps = (x, y, z) => (Math.sin(x * 1.7 + 2 * Math.sin(y * 1.3)) + Math.sin(y * 2.1 + z * 1.9 + 1.5 * Math.sin(x * 0.9 + z))) / 2;
+
 /** THE LENGTHS, in shares of the record's own: along each part from where it starts to its tip. The one table to tune. */
 export const COAT = Object.freeze({
-	back: 0.43, belly: 0.46, chest: 0.52, neck: 0.5,
-	/** hip or shoulder to toe */ leg: [[0, 0.42], [0.25, 0.36], [0.45, 0.2], [0.6, 0.11], [0.8, 0.075], [1, 0.06]],
+	back: 0.43, belly: 0.46, chest: 0.66, neck: 0.56,
+	/** how much longer the fold before the thigh is: it hangs over the thin skin there */ flank: 0.2,
+	/** a ruff is layered: this much longer here and shorter there */ layers: 0.22,
+	/** hip or shoulder to toe */ leg: [[0, 0.43], [0.2, 0.4], [0.4, 0.31], [0.6, 0.21], [0.8, 0.145], [0.92, 0.11], [1, 0.08]],
 	/** more behind the thigh */ feather: 0.16,
 	tail: [[0, 0.47], [0.12, 0.61], [0.35, 0.83], [0.7, 0.86], [0.9, 0.7], [1, 0.48]],
 	/** skull to nose */ head: [[0, 0.29], [0.15, 0.2], [0.3, 0.13], [0.5, 0.085], [0.75, 0.055], [1, 0.035]],
@@ -169,6 +174,7 @@ export function coatByRule({ position, normal, index, skinIndex, skinWeight, bon
 	const inside = mix(nose, 1, fwd, -0.12 * skull);
 	const muzzle = unit(sub(nose, bones[head].at));
 	const eyeAt = eyes.filter((e) => Math.hypot(...sub(e.at, bones[head].at)) < skull * 1.3);
+	const hinds = [...new Set(line.values())].filter((l) => l.role === 'leg' && l.rear).map((l) => l.pts[0]);
 	const area = (/** @type {string} */ k) => (typeof areas?.[k] === 'number' && Number.isFinite(areas[k]) ? Math.min(2, Math.max(0, areas[k])) : 1);
 	const of = Object.fromEntries(AREAS.map((k) => [k, area(k)]));
 
@@ -212,6 +218,8 @@ export function coatByRule({ position, normal, index, skinIndex, skinWeight, bon
 				const inner = step(0.1, 0.6, dot(m, open)) * step(0.02, 0.2, t);
 				l = (curve(COAT.ear, t) * (1 - inner) + curve(COAT.inner, t) * inner) * of.ears;
 				d = mix(tip, 1, open, inner * 0.35);
+				// at its foot the hair still lies as the skull's, or it crosses over between the ears
+				d = mix(mix(fwd, -1, up, -0.2), 1 - step(0.02, 0.2, t), d, step(0.02, 0.2, t));
 			} else if (r === 'tail') {
 				const at = line.get(b);
 				if (!at) continue;
@@ -232,10 +240,23 @@ export function coatByRule({ position, normal, index, skinIndex, skinWeight, bon
 			} else {
 				const chest = r === 'neck' ? step(0.2, 0.8, down * 0.75 + dot(m, fwd) * 0.6) : step(0.45, 0.85, dot(m, fwd) * 0.8 + down * 0.6) * step(0, 0.25, dot(sub(p, trunk), fwd) / tall);
 				const under = step(0.35, 0.8, down);
+				const layer = 1 + COAT.layers * Math.max(chest, r === 'neck' ? 0.7 : 0) * lumps((dot(sub(p, trunk), fwd) / tall) * 13, (dot(sub(p, trunk), up) / tall) * 13, (dot(sub(p, trunk), side) / tall) * 13);
 				l = r === 'neck' ? (COAT.neck + (COAT.chest - COAT.neck) * chest) * of.neck : (COAT.back * of.back) * (1 - under) + COAT.belly * of.belly * under;
 				if (r !== 'neck') l += (COAT.chest * of.neck - l) * chest;
+				l *= layer;
 				d = r === 'neck' ? mix(fwd, -0.8, up, -0.72) : mix(fwd, -1, up, -0.38);
 				d = mix(d, 1, mix(fwd, 0.2, up, -1.2), chest);
+			}
+			if ((r === 'body' || r === 'leg') && hinds.length) {
+				// the fold between belly and thigh: longer, and combed down over it
+				let fold = 0;
+				for (const h of hinds) {
+					const g = sub(p, h);
+					const [x, y, z] = [dot(g, fwd) / tall, dot(g, up) / tall, dot(g, side) / tall];
+					fold = Math.max(fold, step(-0.05, 0.12, x) * step(0.62, 0.34, x) * step(0.16, 0, y) * step(-0.5, -0.3, y) * step(0.45, 0.25, Math.abs(z)));
+				}
+				l += COAT.flank * fold * of.belly;
+				d = mix(unit(d), 1, up, -0.7 * fold);
 			}
 			len += l * w;
 			sum += w;

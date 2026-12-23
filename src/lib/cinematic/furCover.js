@@ -13,6 +13,7 @@ export function furNodes({ T }, u, shells, skinned, field) {
 	/** its value now, whatever object it is by then @param {string} k */
 	const live = (k) => uniform(u[k].value).onRenderUpdate(() => u[k].value);
 	const [form, view, a, b, long, push, time, tipColour] = ['hsForm', 'hsView', 'hrA', 'hrB', 'fuForm', 'fuPush', 'fuTime', 'fuTip'].map(live);
+	const fine = live('fuFine');
 	const [wet, fall, matrix] = ['hsWet', 'fuFall', 'fuMat'].map(live);
 
 	const place = () => {
@@ -132,10 +133,10 @@ export function furNodes({ T }, u, shells, skinned, field) {
 		const full = form.x.mul(r.wide).toVar();
 		full.assign(select(grass.greaterThan(0.5), min(full, len.mul(T.log2(r.wide).mul(0.05).add(0.12))), full.mul(mix(0.35, 1, smoothstep(0, 0.5, r.root.w))).mul(mix(0.55, 1.25, rand.z))));
 		const px = full.mul(view.x).div(far).toVar();
-		const keep = (field ? float(1) : clamp(px.div(1.1), 0.05, 1)).toVar();
+		const keep = (field ? float(1) : clamp(px.div(fine.x), 0.05, 1)).toVar();
 		const stay = select(keep.greaterThanEqual(1), float(1), float(1).sub(smoothstep(keep.mul(0.75), keep, float(instanceIndex).div(view.z)))).mul(r.here).toVar();
 		stay.assign(select(dot(up, toEye).lessThan(far.mul(-0.55)).and(grass.lessThan(0.5)), float(0), stay));
-		const width = full.div(sqrt(keep)).mul(max(1, float(1.1).div(max(px.div(sqrt(keep)), 1e-3)))).mul(stay).mul(mix(0.7, 1.2, rand.w)).toVar();
+		const width = full.div(sqrt(keep)).mul(max(1, fine.x.div(max(px.div(sqrt(keep)), 1e-3)))).mul(stay).mul(mix(0.7, 1.2, rand.w)).toVar();
 		const taper = float(1).sub(select(grass.greaterThan(0.5), pow(t, 2.6), smoothstep(0.1, 1, t)).mul(0.92));
 		width.mulAssign(max(taper, min(1, far.mul(0.7).div(max(width.mul(view.x), 1e-6)))));
 		tangent.assign(T1);
@@ -157,7 +158,7 @@ export function furNodes({ T }, u, shells, skinned, field) {
 		const root = M.mul(vec4(positionGeometry, 1)).xyz.toVar();
 		const up = normalize(R(attribute('aOut', 'vec3'))).toVar();
 		const lay = normalize(R(lay4.xyz).add(up.mul(1e-5))).toVar();
-		const len = long.x.mul(form.z).mul(lay4.w).mul(float(1).sub(smoothstep(0.2, 0.6, lay4.w).mul(0.42)));
+		const len = long.x.mul(form.z).mul(lay4.w).mul(float(1).sub(smoothstep(0.2, 0.6, lay4.w).mul(float(1).sub(fine.z))));
 		const lie = mix(1, long.y, smoothstep(0.02, 0.5, lay4.w)).toVar();
 		const way = up.mul(mix(0.9, 0.34, lie)).mul(h).add(lay.mul(lie).mul(0.75).add(sway(root, up, float(0.5)).mul(0.4)).add(fall.mul(0.15)).mul(h.mul(h)));
 		tangent.assign(normalize(up.mul(mix(0.9, 0.34, lie)).add(lay.mul(lie).mul(1.5).mul(h))));

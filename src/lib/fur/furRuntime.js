@@ -17,7 +17,7 @@ import { headFrame } from '../hair/hairStrands.js';
 import { REDUCED_LAYER } from '../overloadGuard.js';
 import { FUR_LEVELS, furGovernor, furPaint, furStart } from './furCore.js';
 import { coatByRule, eyesOf } from './coatRule.js';
-import { areaOf, facing, groundMap, growCoat, weldNormals } from './coatCore.js';
+import { areaOf, facing, groundMap, growCoat, PLAIN, TUFTED, weldNormals } from './coatCore.js';
 import { coatFragment, coatVertex, shellFragment, shellVertex } from './furShader.js';
 
 /** a finer mesh stays bare: growing on it would stop the page for a second, on a phone from fewer */
@@ -26,6 +26,21 @@ const most = () => (shadowTier(get(globalRenderer)) === 'phone' ? 100000 : 30000
 const heavy = (g) => g.attributes.position.count > most() || (g.index?.count ?? 0) > most() * 6;
 /** what makes the hairs themselves; the rest is only numbers for the shader */
 const SHAPE = /** @type {const} */ (['kind', 'density', 'comb', 'clump']);
+/** how a coat's hairs stand and are drawn; `old` = as in 2.7.0. One is changed at a time while the pictures are compared (tryFur)
+ * @type {Record<string, { stand: import('./coatCore.js').Stand, wide: number, fine: number, root: number, under: number }>} */
+const LOOKS = {
+	old: { stand: PLAIN, wide: 2.2, fine: 1.1, root: 0.25, under: 0.58 },
+	tufts: { stand: { ...TUFTED, down: 0 }, wide: 2.4, fine: 1.1, root: 0.25, under: 0.58 },
+	down: { stand: TUFTED, wide: 2.7, fine: 1.1, root: 0.25, under: 0.58 },
+	soft: { stand: TUFTED, wide: 2.7, fine: 1.1, root: 0.34, under: 0.7 },
+	fine: { stand: TUFTED, wide: 2.7, fine: 0.8, root: 0.34, under: 0.7 }
+};
+let tried = 'soft';
+/** @param {string} name */
+export function tryFur(name) {
+	tried = LOOKS[name] ? name : 'soft';
+	arraysChanged();
+}
 const QUIET = 300;
 const dry = Object.freeze({ gravity: 0, damping: 0, stiffness: 1, maxOffset: 1, windFollow: 1 });
 const WAY = { back: [0, -0.35, -1], down: [0, -1, -0.15], up: [0, 1, 0], out: [0.3, 0.2, 0.9] };
@@ -130,6 +145,7 @@ const mown = (grounds) => Math.max(1, grounds / 4);
  * @param {boolean} layers has it an undercoat @param {number} grounds of grass on this screen */
 function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 	const g = mesh.geometry;
+	const made = LOOKS[tried];
 	const count = g.attributes.position.count;
 	if (heavy(g)) return null;
 	const grass = fur.kind === 'grass';
@@ -208,6 +224,8 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			painted,
 			way,
 			thin: shells > 0,
+			short: tried !== 'old' && !paint && !!painted,
+			stand: made.stand,
 			lean: grass ? 0 : long(fur, first) * 0.9,
 			tuft: Math.max(size * 0.004, long(fur, first) * (grass ? 0.5 : 0.38)),
 			up: up?.toArray() ?? null
@@ -228,6 +246,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		fuTime: { value: new THREE.Vector4(0, 1, grass ? 1 : 0, Math.max(1, shells)) },
 		fuFall: { value: new THREE.Vector3(0, -1, 0) },
 		fuTip: { value: new THREE.Vector4() },
+		fuFine: { value: new THREE.Vector4(1.1, made.root, made.under, 0) },
 		fuCell: { value: 1 },
 		...(field ? { fuMap: { value: field.map }, fuArea: { value: field.where }, fuEye: { value: field.eye }, fuBase: { value: field.base } } : {}),
 		fuBones: { value: skinned ? mesh.skeleton.boneTexture : null },
@@ -418,13 +437,14 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			look();
 			u.hsView.value.x = (camera.projectionMatrix.elements[5] * tall) / 2;
 			u.hsView.value.w = (target ? target.samples > 0 : renderer.getContext?.()?.getContextAttributes?.()?.antialias) ? 0 : 1;
+			u.fuFine.value.x = u.hsView.value.w || grass ? 1.1 : made.fine; // finer only where the picture has several samples a pixel
 			ball.copy(around);
 			const seen = shown && frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth).intersectsSphere(ball);
 			if (seen) unseen = 0;
 			const far = Math.max(0.05, ball.distanceToPoint(q3.setFromMatrixPosition(camera.matrixWorld)));
 			const wide = camera.isOrthographicCamera ? 1 : (u.hsForm.value.x * u.hsView.value.x) / far;
 			if (m.name === 'fur-coat') {
-				drawn = field ? n : Math.ceil(n * Math.min(1, Math.max(0.05, wide / 1.1)));
+				drawn = field ? n : Math.ceil(n * Math.min(1, Math.max(0.05, wide / u.fuFine.value.x)));
 				if (field) field.look(q3.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(m4.copy(whole).invert()));
 				m.geometry.instanceCount = seen ? drawn : 0;
 				// what shows between the hairs is dark, or the skin looks bald; far away it is most of what one sees, and is the coat's own colour
@@ -454,7 +474,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		const reach = hair * scale;
 		// a long coat has a short undercoat (its layers would stand too far apart and show as dashes), so its hairs close it
 		const under = Math.min(1, 0.05 / Math.max(f.length, 1e-3));
-		const width = grass ? blade(f, scale) * scale : ((shells ? 2.2 + 1.8 * (1 - under) : 4) * roots.area * scale * scale) / (Math.max(1, want) * reach);
+		const width = grass ? blade(f, scale) * scale : ((shells ? made.wide + 1.8 * (1 - under) : 4) * roots.area * scale * scale) / (Math.max(1, want) * reach);
 		u.hsForm.value.set(Math.min(width, reach * (grass ? 0.12 : 0.09)), 0, under, 0);
 		u.fuCell.value = (0.4 + f.density) / (Math.max(hair * u.hsForm.value.z, (hair * 0.025) / Math.max(f.length, 1e-3)) * 0.026);
 	}
@@ -579,7 +599,7 @@ export function scanFur(list, skinOf = () => null) {
 	let until = 0; // one coat a look, and more while they are small: an animal of twenty parts does not come up piece by piece
 	for (const { m: mesh, fur, share, h } of chosen) {
 		const { holder, span } = h;
-		const made = SHAPE.map((k) => fur[k]).join() + (fur.rule ? JSON.stringify(fur.areas ?? 1) : '') + name + (fur.kind === 'grass' ? mown(grounds) : thinner(l, herds.length)) + stretched(mesh) + share.toFixed(2);
+		const made = SHAPE.map((k) => fur[k]).join() + (fur.rule ? JSON.stringify(fur.areas ?? 1) : '') + tried + name + (fur.kind === 'grass' ? mown(grounds) : thinner(l, herds.length)) + stretched(mesh) + share.toFixed(2);
 		const triangles = fur.kind === 'grass' ? 0 : ((mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count) / 3) * l.shells;
 		const layers = triangles <= layered;
 		if (layers) layered -= triangles; // one animal more does not grow the others again

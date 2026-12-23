@@ -137,6 +137,8 @@ function soil({ color, tip }) {
  * @param {any} g a geometry @returns {any} the attribute or null */
 export const furPaint = (g) => (g?.attributes?._fur?.itemSize === 4 && g.attributes._fur.count === g.attributes.position?.count ? g.attributes._fur : null);
 
+/** parts no animal has fur on, by their own or their material's name */
+const BARE = /\b(eye|lid|lash|mouth|gum|tooth|teeth|fang|tongue|nose|nostril|claw|nail|hoof|hooves|horn|antler|beak|whisker)/i;
 /** its biggest piece, measured once @type {WeakMap<any, number>} */
 const biggest = new WeakMap();
 /** @param {any} g */
@@ -169,6 +171,6 @@ export function bareParts(holder) {
 	walk(holder);
 	const most = parts.reduce((m, p) => Math.max(m, p[1]), 0);
 	// by rule: a part that is all small pieces (four paws of claws, whiskers) is bare too, however far apart they are
-	if (!painted && furOf(holder.userData?.fur)?.rule) return new Set(parts.filter(([o]) => o !== holder && loose(o.geometry) * o.matrixWorld.getMaxScaleOnAxis() < most * 0.2).map((p) => p[0]));
+	if (!painted && furOf(holder.userData?.fur)?.rule) return new Set(parts.filter(([o]) => o !== holder && (BARE.test((o.name + ' ' + (o.material?.name ?? '')).replace(/([a-z])([A-Z])/g, '$1 $2')) || loose(o.geometry) * o.matrixWorld.getMaxScaleOnAxis() < most * 0.2)).map((p) => p[0]));
 	return new Set(parts.filter(([o, r]) => o !== holder && (painted ? !furPaint(o.geometry) : r < most * 0.1)).map((p) => p[0]));
 }

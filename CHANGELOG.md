@@ -81,6 +81,7 @@
 - **The offer to download other people's files** takes a press 0.7 seconds after it first shows.
 - **A question that shows a program:** opening "Show the program" does not make its buttons wait a second time.
 - **A question or request whose buttons move while they still wait** (another notice came or went above it) starts its wait again where it now is.
+- **Community library**: a kit that was removed from the library is recognised more reliably in scenes, when you add a kit and on play pages.
 
 ### Camera
 

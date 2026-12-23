@@ -47,7 +47,7 @@ export const COAT = Object.freeze({
 	back: 0.43, belly: 0.46, chest: 0.66, neck: 0.56,
 	/** how much longer the fold before the thigh is: it hangs over the thin skin there */ flank: 0.2,
 	/** a ruff is layered: this much longer here and shorter there */ layers: 0.22,
-	/** hip or shoulder to toe */ leg: [[0, 0.43], [0.2, 0.4], [0.4, 0.31], [0.6, 0.21], [0.8, 0.145], [0.92, 0.11], [1, 0.08]],
+	/** hip or shoulder to toe */ leg: [[0, 0.43], [0.2, 0.41], [0.4, 0.36], [0.6, 0.3], [0.8, 0.23], [0.92, 0.15], [1, 0.08]],
 	/** more behind the thigh */ feather: 0.16,
 	tail: [[0, 0.47], [0.12, 0.61], [0.35, 0.83], [0.7, 0.86], [0.9, 0.7], [1, 0.48]],
 	/** skull to nose */ head: [[0, 0.29], [0.15, 0.2], [0.3, 0.13], [0.5, 0.085], [0.75, 0.055], [1, 0.035]],

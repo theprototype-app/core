@@ -475,8 +475,9 @@ export default defineConfig({
 						// scene effects (files: group, never add): rain, wet surfaces and long hair (later fur) ride ONE lazy file, fetched with
 						// the first rain, wet object, rain setting or head of hair. Another scene effect adds its lazy plain-JS files here.
 						// Never what the boot holds (rainCore, wetGate), and plain JS only, as above. The records and the actions that
-						// write them, which the agent's fields and the Inspector import, are the small file beside it.
-						{ name: 'coat-record', priority: 51, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](hair[\\/](hairCore|hairActions)|fur[\\/](furCore|furActions)|weather[\\/](rainMath|rainPresets|wetActions)|water[\\/]waterActions)\.js$/ },
+						// write them, which the agent's fields and the Inspector import, are the small file beside it (with
+						// materialSlotsCore, which the same panels and tools share: no file more).
+						{ name: 'coat-record', priority: 51, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](hair[\\/](hairCore|hairActions)|fur[\\/](furCore|furActions)|weather[\\/](rainMath|rainPresets|wetActions)|water[\\/]waterActions|materialSlotsCore)\.js$/ },
 						{ name: 'scene-effects', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](weather[\\/](wetRuntime|wetMirror|wetShader|wetSources|rainFall)|hair[\\/](hairRuntime|hairStrands|hairShader|strandsCore)|fur[\\/](furRuntime|furShader|coatCore))\.js$/ },
 						// boot-diet (files: group, never add): 20 tiny editor-only modules of 0.3-3 KB, one lazy file (scripts/editor-bits.cjs has the rules)
 						{ name: 'editor-bits', priority: 50, includeDependenciesRecursively: true, test: createRequire(import.meta.url)('./scripts/editor-bits.cjs').EDITOR_BITS_TEST },

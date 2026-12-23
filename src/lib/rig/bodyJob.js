@@ -20,7 +20,7 @@ export function bodyTooBig(vertices, triangles = 0) {
 /**
  * @param {{parts: BodyPart[], bones: any[], mouth?: Mouth | null, softness?: number}} job bones: normalized (parent = index),
  *   with their `limits` / `first`, and what a preset adds (wins, tube, still, radius)
- * @returns {{parts: (BodyPart & {skinIndex: Uint16Array, skinWeight: Float32Array})[], lining: BodyPart | null, cut: number, steps: number}}
+ * @returns {{parts: (BodyPart & {skinIndex: Uint16Array, skinWeight: Float32Array})[], lining: BodyPart | null, cut: number, steps: number, stray: number}}
  *   a mouth's lining is the last part
  */
 export function bodyJob({ parts, bones, mouth = null, softness }) {
@@ -56,5 +56,11 @@ export function bodyJob({ parts, bones, mouth = null, softness }) {
 		bones.map((b) => ({ ...b, parent: b.parent >= 0 ? bones[b.parent].name : null, wins: b.wins ?? (b.first ? 1e4 : undefined) })),
 		softness === undefined ? {} : { softness }
 	);
-	return { parts: parts.map((p, i) => ({ ...p, ...w.parts[i] })), lining, cut, steps: w.steps };
+	// small loose pieces on the stretched corner of the mouth: counted for the answer, never taken out of the person's model
+	let stray = 0;
+	parts.forEach((p, i) => {
+		const s = w.stray[i], n = p.index?.length ?? s.length;
+		for (let t = 0; t + 2 < n; t += 3) if (s[p.index ? p.index[t] : t]) stray++;
+	});
+	return { parts: parts.map((p, i) => ({ ...p, ...w.parts[i] })), lining, cut, steps: w.steps, stray };
 }

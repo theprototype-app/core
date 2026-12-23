@@ -160,7 +160,7 @@ async function weighCopies(copies, bones, opts) {
 		{ parts, bones: bones.map((b) => ({ ...b, ...(opts.extra?.[b.name] ?? {}) })), mouth: opts.mouth ?? null, softness: opts.softness },
 		parts.flatMap((p) => [...Object.values(p.attributes).map((a) => a.array.buffer), ...(p.index ? [p.index.buffer] : [])])
 	);
-	return body.parts.map((p, i) => {
+	const weighed = body.parts.map((p, i) => {
 		const geo = new THREE.BufferGeometry();
 		for (const [k, a] of Object.entries(p.attributes)) geo.setAttribute(k, new THREE.BufferAttribute(a.array, a.size));
 		if (p.index) geo.setIndex(new THREE.BufferAttribute(/** @type {Uint32Array} */ (p.index), 1));
@@ -169,6 +169,7 @@ async function weighCopies(copies, bones, opts) {
 		geo.computeVertexNormals();
 		return { from: 'Mouth', lining: true, geo, skin, material: new THREE.MeshStandardMaterial({ name: 'Mouth', vertexColors: true, roughness: 0.45, side: THREE.DoubleSide }), castShadow: false, receiveShadow: true };
 	});
+	return { weighed, stray: body.stray };
 }
 
 /**
@@ -313,6 +314,7 @@ export async function createBones(args, opts = {}) {
 	/** @type {ReturnType<typeof buildRig> | null} */
 	let rig = null;
 	let stamp = '';
+	let stray = 0;
 	try {
 		if (whole) {
 			if (weighing) return { error: 'Another body is being weighed in this tab, one at a time. Try again when it is done.' };
@@ -332,7 +334,8 @@ export async function createBones(args, opts = {}) {
 		if (!skin.length) return { error: 'parts pins every part: nothing is left to weigh as one body' };
 		try {
 			// what the person does while the worker runs is a step of their own, not a part of this call's
-			const weighed = await whileAsking(() => weighCopies(skin, bones, { mouth, extra: list.extra, softness: args.blend === undefined ? undefined : (0.9 * blend) / BLEND_DEFAULT }), ownerOf(opts.owner));
+			const { weighed, stray: loose } = await whileAsking(() => weighCopies(skin, bones, { mouth, extra: list.extra, softness: args.blend === undefined ? undefined : (0.9 * blend) / BLEND_DEFAULT }), ownerOf(opts.owner));
+			stray = loose;
 			if (mouth && !weighed.some((c) => c.lining)) return { error: 'mouth: no skin crosses the line from corner to lip, so nothing was cut. Check the two points, or give cut: false when the model has an open mouth.' };
 			// the look as AUTHORED: parked, or a shader graph's or an animation's look of this frame is baked in
 			const unparkLook = parkAnimatedAtBase();
@@ -391,6 +394,7 @@ export async function createBones(args, opts = {}) {
 		bones: bones.map((b) => b.name),
 		parts: rig.report,
 		...(mouth ? { mouth: 'cut' } : {}),
+		...(stray ? { loosePieces: stray + ' triangles of small loose pieces (teeth, scales) sit on skin that stretches at the corner of the mouth. They were kept, and may stand free when the jaw opens wide.' } : {}),
 		verticesPerBone: rig.lead,
 		bytes: bytes.byteLength,
 		ms: Math.round(performance.now() - started),

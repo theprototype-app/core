@@ -72,6 +72,16 @@ describe('bones step: hard parts are stiff on any body', () => {
 
 describe('bones step: the mouth cut', () => {
 	const mouth = { bone: 'jaw', corner: [1.2, 0, 0], lip: [2, 0, 0] };
+	it('small teeth on the stretched corner are counted and kept, others are not counted', () => {
+		const m = mouthOf(mouth, listed([HEAD, JAW]));
+		if ('error' in m) throw new Error(m.error);
+		const tooth = (/** @type {number} */ at) => { const t = tube(0.03, 0.006, 4, 6); for (let i = 0; i < t.positions.length; i += 3) { t.positions[i] += at; t.positions[i + 1] += 0.02; t.positions[i + 2] += 0.2; } return t; };
+		const run = (/** @type {number} */ at) => { const t = tooth(at), out = bodyJob({ parts: [part(tube()), part(t)], bones: m.bones, mouth: m.mouth }); return { stray: out.stray, all: /** @type {any} */ (t.index).length / 3, kept: /** @type {any} */ (out.parts[1].index).length / 3 }; };
+		const corner = [1.16, 1.2, 1.24, 1.28].map(run), neck = run(0.3);
+		expect(Math.max(...corner.map((r) => r.stray))).toBe(corner[0].all);
+		for (const r of [...corner, neck]) expect(r.kept).toBe(r.all);
+		expect(neck.stray).toBe(0);
+	});
 	it('gives the jaw its area, opens the skin and lines the inside', () => {
 		const bones = listed([HEAD, JAW]);
 		const m = mouthOf(mouth, bones);

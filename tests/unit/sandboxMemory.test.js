@@ -213,6 +213,20 @@ describe('data from one slot to another', () => {
 		sender.dispose();
 	});
 
+	it('what code made elsewhere RETURNS is held to the same size: the app hands it on to other code', async () => {
+		const g = await foreign('kit:big', {}, "globalThis.__big = (json) => __bridge.encode('x'.repeat(JSON.parse(json).v[0])); globalThis.__raw = (n) => 'x'.repeat(Number(n));");
+		expect(g.callEntry('__big', 1000)).toHaveLength(1000);
+		expect(() => g.callEntry('__big', 3e6)).toThrow('too much data for one call');
+		expect(() => g.callRaw('__raw', ['3000000'])).toThrow('too much data for one call');
+		expect(g.callRaw('__raw', ['2000'])).toHaveLength(2000);
+		expect(g.disposed).toBe(false);
+		// the code made here answers to the app alone
+		const home = engine.newGuest({}, ["globalThis.__big = (json) => __bridge.encode('x'.repeat(JSON.parse(json).v[0]));"]);
+		expect(home.callEntry('__big', 3e6)).toHaveLength(3e6);
+		home.dispose();
+		g.dispose();
+	});
+
 	it('foreign code that fills the engine of the code made here is stopped, not the honest text that holds most', async () => {
 		const honest = mine(`const keep = []; for (let i = 0; i < 200; i++) keep.push(new Uint8Array(1e6)); globalThis.keep = keep; export default behaviour({ start() {} });`);
 		await compileBehaviourInGuest(honest);

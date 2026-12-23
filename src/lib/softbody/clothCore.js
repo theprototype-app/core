@@ -129,7 +129,7 @@ export function sheet(width, height, nu, nv) {
 
 /**
  * Any mesh as particles: corners at the same place (a uv or normal seam) become ONE particle, so the
- * cloth does not come apart at its seams. `of[v]` = the particle of drawn vertex v.
+ * cloth does not come apart at its seams. `of[v]` = the particle of drawn vertex v; `from[c]` = the drawn vertex of corner c.
  * @param {ArrayLike<number>} positions @param {ArrayLike<number> | null} index
  */
 export function weld(positions, index) {
@@ -157,14 +157,24 @@ export function weld(positions, index) {
 	}
 	/** @type {number[]} */
 	const tris = [];
+	/** the drawn vertex of each of their corners @type {number[]} */
+	const from = [];
+	/** the same three corners again (a face named twice, a front and its back) are one face to the solver @type {Set<string>} */
+	const faces = new Set();
 	const n = index ? index.length : count;
 	for (let t = 0; t + 2 < n; t += 3) {
 		const a = of[index ? index[t] : t];
 		const b = of[index ? index[t + 1] : t + 1];
 		const c = of[index ? index[t + 2] : t + 2];
-		if (a !== b && b !== c && a !== c) tris.push(a, b, c);
+		if (a === b || b === c || a === c) continue;
+		const [lo, hi] = [Math.min(a, b, c), Math.max(a, b, c)];
+		const face = lo + ',' + (a + b + c - lo - hi) + ',' + hi;
+		if (faces.has(face)) continue;
+		faces.add(face);
+		tris.push(a, b, c);
+		for (let q = 0; q < 3; q++) from.push(index ? index[t + q] : t + q);
 	}
-	return { particles: new Float32Array(out), triangles: new Uint32Array(tris), of };
+	return { particles: new Float32Array(out), triangles: new Uint32Array(tris), of, from };
 }
 
 /**

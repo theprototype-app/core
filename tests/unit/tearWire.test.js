@@ -35,6 +35,17 @@ describe('cloth.tear', () => {
 		// no block at all is let through and read as nothing
 		for (const none of [7, []]) expect('tear' in clothOf({ tear: none })).toBe(false);
 	});
+	it('the biggest cloth its own settings can make gets through', () => {
+		const far = (i) => -9999.123456789012 - i / 1000;
+		const id = (i) => String(i).padStart(64, 'a');
+		const c = clothOf({
+			points: Array.from({ length: 64 }, (_, i) => [far(i), far(i), far(i)]), to: { uuid: id(0), rel: Array(16).fill(far(0)), bone: 'b'.repeat(128) },
+			tear: { on: true, blades: Array.from({ length: 8 }, (_, i) => id(i)), lines: Array.from({ length: 16 }, (_, i) => [far(i), far(i), far(i), 1.1234, 1.1234, 1.1234]), cuts: Array.from({ length: 48 }, (_, i) => [far(i), far(i), far(i), far(0), far(0), far(99)]) }
+		});
+		expect([c.points.length, c.tear.lines.length, c.tear.cuts.length, c.tear.blades.length]).toEqual([64, 16, 48, 8]);
+		expect(JSON.stringify(c).length).toBeGreaterThan(8192);
+		expect(ok({ type: 'objectparams', parameter: 'cloth', uuid, cloth: c })).toBe(true);
+	});
 	it('every preset is a setting', () => {
 		for (const p of Object.values(TEAR_PRESETS)) expect(tearOf(p)).toMatchObject(p);
 	});

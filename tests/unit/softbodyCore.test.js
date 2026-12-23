@@ -60,6 +60,14 @@ describe('cloth shape', () => {
 		const nz = (p[b * 3] - p[a * 3]) * (p[c * 3 + 1] - p[a * 3 + 1]) - (p[b * 3 + 1] - p[a * 3 + 1]) * (p[c * 3] - p[a * 3]);
 		expect(nz).toBeGreaterThan(0);
 	});
+	it('says which drawn corner each simulated corner is, whatever faces it left out', () => {
+		// a front, its back (the same face again), one without area, one more
+		const p = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]);
+		const index = [0, 1, 2, 2, 1, 0, 0, 0, 1, 1, 3, 2];
+		const w = weld(p, index);
+		expect(w.from).toEqual([0, 1, 2, 1, 3, 2]);
+		expect(w.from.map((v) => w.of[v])).toEqual([...w.triangles]);
+	});
 	it('seams weld and flat triangles go', () => {
 		const p = [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0];
 		const w = weld(p, null);

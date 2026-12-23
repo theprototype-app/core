@@ -37,7 +37,8 @@ paths:
 
 ## Cost
 - **Stay inside `BUDGET`.** It caps particles per cloth and per scene for desktop, phone and headset, and a step over 5 ms halves the rate for all cloth. Over the cap a cloth stands still and says why in `softNotes`; a test scene must stay under it too. (`softRuntime.js`)
-- **`self` (folds touch) about doubles a step.** Turn it on for a preset only where layers meet: a gathered curtain, a tablecloth's corners. Phones and headsets ignore it. (`softPresets.js`)
+- **Count what a step costs too, not particles alone.** What touches what decides the price, so `makeBrake` stops the farther half when steps stay over 50 ms and tries again later; every new stepping loop goes through `charge`. (`softWorld.js`, `softRuntime.js`)
+- **`self` (folds touch) about doubles a step.** Turn it on for a preset only where layers meet: a gathered curtain, a tablecloth's corners. Phones and headsets ignore it, and so does a sheet whose cells are under 3 cm. (`softPresets.js`)
 
 ## Tests
 - **Judge folds by picture, state by numbers.** `cloth-rope-views` is the pixel suite and runs on a real GPU; `cloth-rope` and `cloth-rope-edit` run anywhere.
@@ -54,3 +55,6 @@ paths:
 - **The stored mesh stays the whole flat sheet.** Torn geometry is the drawn surface only; an export or a photo asks for it. (`softRuntime.js`: `softExportGeometry`)
 - **Tearing loads with the first cloth, never at boot.** Boot code asks `softNow()?.x` or awaits `loadSoft()`; importing a runtime file (`tearRuntime.js`, `tearWorld.js`, `tearDraw.js`, `tearNodes.js`) from there puts the solver in the Play boot. (`softProps.js`: `loadSoft`)
 - **Compare pictures of torn cloth by its gaps, not by area or pixels.** Folds and rags move between two shots, so an area check passes or fails by chance. (`cloth-tear-edit.test.cjs`: `gapsIn`)
+- **The cloth world steps with plain `world.step`, not `stepWorld`.** Nothing in it is a rigid body that moves by itself, and the looks were judged with Rapier's own contact reach. (`softRuntime.js: step`)
+- **A sheet the brake stopped is not cut until it moves again.** Its new body would start enabled and run outside the budget. (`softRuntime.js: charge`, `it.run`)
+- **A new cloth setting must still fit the wire's cap.** A block over it is dropped and nobody is told. (`wireValidate.js: smallBlock`, `tearWire.test.js`)

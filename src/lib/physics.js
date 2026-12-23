@@ -3420,8 +3420,10 @@ function dropQueryWorld() {
 	queryWorld = null;
 }
 
+/** a block of settings, as its reader takes it @param {any} v */
+const isBlock = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 /** cloth or a rope (softbody/): walked through and drawn elsewhere, never a solid of its own @param {any} object */
-const isSoft = (object) => object.isMesh && !object.isSkinnedMesh && !!(object.userData?.cloth || object.userData?.rope);
+const isSoft = (object) => object.isMesh && !object.isSkinnedMesh && (isBlock(object.userData?.cloth) || isBlock(object.userData?.rope));
 
 /** the things a cloth can lie on, out of `objects`, each following its object (softbody/softRuntime.js)
  * @param {any} group @param {any[]} objects */

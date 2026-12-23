@@ -100,5 +100,11 @@ export function cutMouth(parts, m) {
 		}
 		for (let i = 0; i + 1 < L; i++) for (let r = 0; r + 1 < rows; r++) { const a = b0 + i * rows + r, b = a + 1, c = a + rows, d = c + 1; ix.push(...(s < 0 ? [a, c, b, b, c, d] : [a, b, c, b, d, c])); }
 	}
+	// the left and the right half meet at the middle line, but their points do not: a zip of thin triangles joins them
+	const left = dot(lips[0].p, m.side) > mid ? 1 : -1, turnAt = lips.findIndex((q) => (dot(q.p, m.side) - mid) * left <= 0);
+	if (turnAt > 0) for (const s of [0, 1]) {
+		const mids = lips.map((_, i) => (s * L + i) * rows + rows - 1), A = mids.slice(0, turnAt), Z = mids.slice(turnAt).reverse(), X = lips.map((q) => q.x), xa = X.slice(0, turnAt), xz = X.slice(turnAt).reverse();
+		for (let i = 0, k = 0; i + 1 < A.length || k + 1 < Z.length; ) { const one = k + 1 >= Z.length || (i + 1 < A.length && xa[i + 1] <= xz[k + 1]); ix.push(...(s ? [A[i], Z[k], one ? A[i + 1] : Z[k + 1]] : [A[i], one ? A[i + 1] : Z[k + 1], Z[k]])); if (one) i++; else k++; }
+	}
 	return { parts: out, lining: { positions: Float32Array.from(pos), index: Uint32Array.from(ix), colors: Float32Array.from(shade), lip: Int8Array.from(belongs) }, cut, down, limit };
 }

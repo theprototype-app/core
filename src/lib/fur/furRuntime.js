@@ -36,9 +36,15 @@ const LOOKS = {
 	fine: { stand: TUFTED, wide: 2.7, fine: 0.8, root: 0.34, under: 0.7 }
 };
 let tried = 'soft';
-/** @param {string} name */
-export function tryFur(name) {
-	tried = LOOKS[name] ? name : 'soft';
+/** an object with a look of its own, so two can stand side by side in one picture @type {Map<string, string>} */
+const own = new Map();
+/** @param {any} holder */
+const lookOf = (holder) => own.get(holder.uuid) ?? tried;
+/** @param {string} name @param {string} [uuid] one object only */
+export function tryFur(name, uuid) {
+	const look = LOOKS[name] ? name : 'soft';
+	if (uuid) own.set(uuid, look);
+	else tried = look;
 	arraysChanged();
 }
 const QUIET = 300;
@@ -145,7 +151,7 @@ const mown = (grounds) => Math.max(1, grounds / 4);
  * @param {boolean} layers has it an undercoat @param {number} grounds of grass on this screen */
 function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 	const g = mesh.geometry;
-	const made = LOOKS[tried];
+	const made = LOOKS[lookOf(holder)];
 	const count = g.attributes.position.count;
 	if (heavy(g)) return null;
 	const grass = fur.kind === 'grass';
@@ -224,7 +230,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			painted,
 			way,
 			thin: shells > 0,
-			short: tried !== 'old' && !paint && !!painted,
+			short: lookOf(holder) !== 'old' && !paint && !!painted,
 			stand: made.stand,
 			lean: grass ? 0 : long(fur, first) * 0.9,
 			tuft: Math.max(size * 0.004, long(fur, first) * (grass ? 0.5 : 0.38)),
@@ -600,7 +606,7 @@ export function scanFur(list, skinOf = () => null) {
 	let until = 0; // one coat a look, and more while they are small: an animal of twenty parts does not come up piece by piece
 	for (const { m: mesh, fur, share, h } of chosen) {
 		const { holder, span } = h;
-		const made = SHAPE.map((k) => fur[k]).join() + (fur.rule ? JSON.stringify(fur.areas ?? 1) : '') + tried + name + (fur.kind === 'grass' ? mown(grounds) : thinner(l, herds.length)) + stretched(mesh) + share.toFixed(2);
+		const made = SHAPE.map((k) => fur[k]).join() + (fur.rule ? JSON.stringify(fur.areas ?? 1) : '') + lookOf(holder) + name + (fur.kind === 'grass' ? mown(grounds) : thinner(l, herds.length)) + stretched(mesh) + share.toFixed(2);
 		const triangles = fur.kind === 'grass' ? 0 : ((mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count) / 3) * l.shells;
 		const layers = triangles <= layered;
 		if (layers) layered -= triangles; // one animal more does not grow the others again

@@ -26,6 +26,7 @@
 	import { explorerDropTarget } from '$lib/explorerDropTarget.js';
 	import { showConfirm } from '$lib/confirmDialog';
 	import { notePointer, mayDraw } from '$lib/penInput';
+	import { brushPinchZoom } from '$lib/brushTouch.js';
 	import { unwrapBackends } from '$lib/uvUnwrap';
 	import {
 		uvActiveSlot, uvTool, uvBrushColor, uvBrushSize, uvPenPressure, uvFaceFilter, uvPaintTick, uvEditable, uvViewable, UV_WIRE_LIMIT, uvTriangles, materialsOf, slotCount,
@@ -958,7 +959,7 @@
 		// texture before the first dab), so claim the gesture NOW and let the
 		// pending moves queue behind the seed.
 		// With the brush in hand one finger only paints: beside the picture, or once a pen is seen ("Pen only draws"), it
-		// does nothing; two fingers zoom and pan (lib/brushTouch.js is the same rule in the viewport)
+		// does nothing; two fingers move the picture (lib/brushTouch.js is the same rule in the viewport)
 		if ($uvTool === 'paint' && (!mayDraw(e) || (e.pointerType === 'touch' && besidePicture(x, y)))) {
 			gesture = 'still';
 			attachDragListeners();
@@ -1104,7 +1105,8 @@
 		const [a, b] = pts;
 		const c = localPoint({ clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 });
 		const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
-		zoom = Math.min(Math.max((pinch.zoom * d) / pinch.d, 0.1), 32);
+		// with the brush in hand they only move the picture, unless its Two-finger zoom is on
+		if ($uvTool !== 'paint' || $brushPinchZoom) zoom = Math.min(Math.max((pinch.zoom * d) / pinch.d, 0.1), 32);
 		panX += c.x - toScreenX(pinch.u);
 		panY += c.y - toScreenY(pinch.v);
 	}
@@ -2286,7 +2288,7 @@
 							/>
 						</label>
 						<p class="mt-1 text-[10px] leading-relaxed text-text-faint">
-							Size is in texture pixels, so it paints the same width at any zoom. Two fingers pinch-zoom and pan.
+							Size is in texture pixels, so it paints the same width at any zoom. Two fingers move the picture.
 							Each stroke is one undo step; peers watch it live. A pen's pressure varies the
 							width, the opacity, or both; a mouse stroke is unchanged.
 						</p>

@@ -1,31 +1,35 @@
 // @ts-nocheck: plain fixtures
 // A brush in hand on touch (src/lib/brushTouch.js): the camera's own touch map while a brush is armed, and whose finger paints.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { TOUCH } from 'three';
+import { TOUCH, MOUSE, PerspectiveCamera } from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { writable } from 'svelte/store';
 
 const orbit = writable(null);
 const handed = vi.fn();
 vi.mock('../../src/lib/cameraPreview', () => ({ activeOrbit: { subscribe: (f) => orbit.subscribe(f) }, handOrbitPointers: (p) => handed(p) }));
-const { holdBrushTouch, brushTouchHeld, brushFingers } = await import('../../src/lib/brushTouch.js');
+const { holdBrushTouch, brushTouchHeld, brushFingers, brushPinchZoom } = await import('../../src/lib/brushTouch.js');
 
-const own = () => ({ touches: { ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN } });
+const own = () => ({ touches: { ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN }, mouseButtons: { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN } });
 const touch = (pointerId, more = {}) => ({ pointerType: 'touch', pointerId, ...more });
 
 describe('the camera while a brush is in hand', () => {
 	it('one finger does nothing, two turn and zoom, and it is all put back', () => {
 		const controls = own();
 		const was = controls.touches;
+		const mouse = controls.mouseButtons;
 		orbit.set(controls);
 		const a = holdBrushTouch();
 		const b = holdBrushTouch();
 		expect(brushTouchHeld()).toBe(true);
 		expect(controls.touches).toEqual({ ONE: null, TWO: TOUCH.DOLLY_ROTATE });
+		expect(controls.mouseButtons).toEqual({ LEFT: null, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE });
 		a();
 		a(); // twice is once
 		expect(controls.touches.ONE).toBe(null);
 		b();
 		expect(controls.touches).toBe(was);
+		expect(controls.mouseButtons).toBe(mouse);
 		expect(brushTouchHeld()).toBe(false);
 	});
 	it('follows the controls when a camera preview swaps them', () => {
@@ -37,6 +41,59 @@ describe('the camera while a brush is in hand', () => {
 		expect(two.touches.ONE).toBe(null);
 		orbit.set(null);
 		expect(two.touches.ONE).toBe(TOUCH.ROTATE);
+		off();
+	});
+});
+
+describe('three\'s own controls with a brush in hand', () => {
+	const start = () => {
+		const listen = { addEventListener() {}, removeEventListener() {} };
+		const el = { ...listen, style: {}, clientWidth: 400, clientHeight: 400, setPointerCapture() {}, releasePointerCapture() {}, getRootNode: () => listen, ownerDocument: listen };
+		const camera = new PerspectiveCamera();
+		camera.position.set(0, 0, 10);
+		const controls = new OrbitControls(camera, el);
+		orbit.set(controls);
+		return { controls, camera, x: () => Math.abs(camera.position.x), far: () => camera.position.length() };
+	};
+	const finger = (id, x, y) => ({ pointerType: 'touch', pointerId: id, pageX: x, pageY: y, clientX: x, clientY: y });
+	const spread = ({ controls }) => {
+		controls._onPointerDown(finger(1, 150, 200));
+		controls._onPointerDown(finger(2, 250, 200));
+		controls._onPointerMove(finger(1, 150, 200));
+		controls._onPointerMove(finger(2, 390, 200));
+	};
+	it('two fingers turn and do not zoom, unless the switch is on', () => {
+		brushPinchZoom.set(false);
+		const a = start();
+		const off = holdBrushTouch();
+		spread(a);
+		expect(a.x()).toBeGreaterThan(0.5);
+		expect(a.far()).toBeCloseTo(10, 5);
+		off();
+		brushPinchZoom.set(true);
+		const b = start();
+		const off2 = holdBrushTouch();
+		spread(b);
+		expect(b.x()).toBeGreaterThan(0.1);
+		expect(b.far()).toBeLessThan(9.5);
+		off2();
+		brushPinchZoom.set(false);
+		const c = start(); // the brush put away: a pinch zooms as ever
+		spread(c);
+		expect(c.far()).toBeLessThan(9.5);
+	});
+	it('a left drag does nothing, a right drag turns', () => {
+		const mouse = (button, x) => ({ pointerType: 'mouse', pointerId: 1, button, clientX: x, clientY: 200, pageX: x, pageY: 200, preventDefault() {} });
+		const a = start();
+		const off = holdBrushTouch();
+		for (const button of [0, 2]) {
+			a.controls._onPointerDown(mouse(button, 100));
+			a.controls._onPointerMove(mouse(-1, 180));
+			a.controls._onPointerUp(mouse(button, 180));
+			if (button === 0) expect(a.x()).toBe(0);
+			else expect(a.x()).toBeGreaterThan(0.5);
+			expect(a.controls.target.length()).toBe(0); // turned, not moved
+		}
 		off();
 	});
 });

@@ -1,21 +1,32 @@
-// TOUCH WITH A BRUSH IN HAND: the one rule for every paint and sculpt brush in the viewport (model paint, terrain and mesh
+// A BRUSH IN HAND: the one rule for every paint and sculpt brush in the viewport (model paint, terrain and mesh
 // sculpt, terrain paint, scatter, bone weights, freehand draw). ONE finger is the brush's: on the object it paints, beside it
-// does nothing (no turn, no tap-select, no long-press menu). TWO fingers turn and zoom the view, and a stroke the first
-// finger had begun is dropped as if it never was. A mouse and a pen are untouched.
+// does nothing (no turn, no tap-select, no long-press menu). TWO fingers turn the view (and zoom it only with the
+// "Two-finger zoom" switch on), and a stroke the first finger had begun is dropped as if it never was. A MOUSE: the left
+// button is the brush's in the same way, a right drag turns the view, the wheel zooms.
 //
-// holdBrushTouch() while a brush is armed sets the camera's own touch map (one finger: nothing, two: turn + zoom);
+// holdBrushTouch() while a brush is armed sets the camera's own touch and mouse maps;
 // brushFingers() is the brush's side: whose press paints, and when both fingers go to the camera.
-import { TOUCH } from 'three';
+import { get, writable } from 'svelte/store';
+import { MOUSE, TOUCH } from 'three';
+import { safeStorage } from './safeStorage';
 import { activeOrbit, handOrbitPointers } from './cameraPreview';
 
+/** with a brush in hand, do two fingers zoom as well as turn? A fact about this device, never sent */
+export const brushPinchZoom = writable(safeStorage.getItem('brushPinchZoom') === 'true');
+brushPinchZoom.subscribe((v) => safeStorage.setItem('brushPinchZoom', String(v)));
+
 let holds = 0;
-/** @type {{ controls: any, touches: any } | null} */
+/** @type {{ controls: any, touches: any, mouseButtons: any } | null} */
 let saved = null;
 /** @type {(() => void) | null} */
 let off = null;
 
 function putBack() {
-	if (saved) saved.controls.touches = saved.touches;
+	if (saved) {
+		const { controls, touches, mouseButtons } = saved;
+		Object.assign(controls, { touches, mouseButtons });
+		delete controls._handleTouchMoveDolly; // the class's own again
+	}
 	saved = null;
 }
 
@@ -26,8 +37,14 @@ export function holdBrushTouch() {
 			if (saved?.controls === controls) return;
 			putBack();
 			if (!controls) return;
-			saved = { controls, touches: controls.touches };
+			saved = { controls, touches: controls.touches, mouseButtons: controls.mouseButtons };
 			controls.touches = { ONE: null, TWO: TOUCH.DOLLY_ROTATE };
+			controls.mouseButtons = { LEFT: null, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE };
+			// `enableZoom` would take the wheel along, and the controls have no "two fingers, turn only"
+			const dolly = controls._handleTouchMoveDolly;
+			controls._handleTouchMoveDolly = function (/** @type {any} */ e) {
+				if (get(brushPinchZoom)) dolly?.call(this, e);
+			};
 		});
 	let held = true;
 	return () => {

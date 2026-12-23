@@ -1,8 +1,10 @@
 // TOUCH WITH A BRUSH IN HAND (src/lib/brushTouch.js), on phone-sized touch pages, folded and unfolded (real CDP touches):
 //   for the terrain sculpt brush, terrain paint, scatter, mesh sculpt, painting on the model and freehand draw
 //    - ONE finger beside the object does nothing: the view stays, the selection stays, nothing is painted, no menu
+//    - a mouse the same: a LEFT drag beside it does nothing, a RIGHT drag turns the view
 //    - one finger on it paints (one undo step)
-//    - a SECOND finger drops that stroke without a trace, here and on the peer, and both turn the view
+//    - a SECOND finger drops that stroke without a trace, here and on the peer, and both turn the view, without zoom
+//      unless the brush's "Two-finger zoom" is on (off by default)
 //   and with no brush in hand one finger turns the view as before.
 //
 // COUNTERFACTUAL: on the base one finger beside the object turns the view (model paint also taps the selection away), and the
@@ -14,6 +16,7 @@ const SIZES = [
 	['unfolded', { viewport: { width: 691, height: 634 }, deviceScaleFactor: 3.25 }]
 ];
 const camAt = (page) => page.evaluate(() => new Promise((r) => window.__tp.test.v1.globalCamera.subscribe((c) => r(c.position.toArray()))()));
+const reach = (page) => page.evaluate(() => new Promise((r) => window.__tp.test.v1.orbitControls.subscribe((o) => r(o.object.position.distanceTo(o.target)))()));
 const far = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
 const undoDepth = (page) => page.evaluate(() => new Promise((r) => window.__tp.test.v1.history.undoStack.subscribe((s) => r(s.length))()));
 const selected = (page) => page.evaluate(() => new Promise((r) => window.__tp.test.v1.selectedObjects.subscribe((s) => r([...s].join()))()));
@@ -156,8 +159,8 @@ h.run(async () => {
 			const clean = await print(page, uuid);
 			const depth = await undoDepth(page);
 			const sel = await selected(page);
-			const cam = await camAt(page);
 			if (beside) {
+				const cam = await camAt(page);
 				await one(off, 0, off[1] > size.viewport.height / 2 ? -14 : 14);
 				h.check(far(cam, await camAt(page)) < 1e-3, tag + `one finger beside it does not turn the view (${far(cam, await camAt(page)).toFixed(4)} m)`);
 				await touch('touchStart', [off]);
@@ -170,6 +173,25 @@ h.run(async () => {
 			}
 			({ at, off } = await points(uuid));
 			h.check(await bare([at, off, [at[0] + 15, at[1]]]), tag + 'premise, nothing covers the two points');
+			if (beside) {
+				const from = await camAt(page);
+				const drag = async (button) => {
+					await page.mouse.move(off[0], off[1]);
+					await page.mouse.down({ button });
+					for (let i = 1; i <= 6; i++) await page.mouse.move(off[0] + i * 6, off[1]);
+					await page.mouse.up({ button });
+					await settle();
+				};
+				await drag('left');
+				h.check(far(from, await camAt(page)) < 1e-3 && (await print(page, uuid)) === clean && (await selected(page)) === sel, tag + `mouse: a left drag beside it does nothing (${far(from, await camAt(page)).toFixed(4)} m)`);
+				const d = await reach(page);
+				await drag('right');
+				h.check(far(from, await camAt(page)) > 0.05 && Math.abs((await reach(page)) - d) < 1e-3, tag + `mouse: a right drag turns the view (${far(from, await camAt(page)).toFixed(3)} m)`);
+				({ at, off } = await points(uuid));
+				h.check(await bare([at, off]), tag + 'premise, still nothing over them');
+			}
+			const cam = await camAt(page);
+			const away = await reach(page);
 			// the second finger lands after the first has painted (and its preview went out)
 			await touch('touchStart', [at]);
 			for (let i = 1; i <= 10; i++) {
@@ -182,7 +204,8 @@ h.run(async () => {
 			await touch('touchStart', [a1, off]);
 			for (let i = 1; i <= 8; i++) {
 				await frames(1);
-				await touch('touchMove', [[a1[0] + i * 5, a1[1]], [off[0] + i * 5, off[1]]]);
+				// the finger beside goes further: they part or meet, which is a pinch as well
+				await touch('touchMove', [[a1[0] + i * 3, a1[1]], [off[0] + i * 9, off[1]]]);
 				await page.waitForTimeout(25);
 			}
 			await touch('touchEnd', []);
@@ -190,6 +213,7 @@ h.run(async () => {
 			if (paints) h.check(during !== clean, tag + 'premise, the first finger had painted');
 			h.check((await print(page, uuid)) === clean && (await undoDepth(page)) === depth, tag + 'a second finger drops the stroke without a trace');
 			h.check(far(cam, await camAt(page)) > 0.05, tag + `and the two turn the view (${far(cam, await camAt(page)).toFixed(3)} m)`);
+			h.check(Math.abs((await reach(page)) - away) < 1e-3, tag + `without zoom (${away.toFixed(2)} -> ${(await reach(page)).toFixed(2)} m)`);
 			if (peer) await h.eventually(async () => (await print(B.page, uuid)) === (await print(page, uuid)), (v) => v === true, tag + 'the peer has no trace of it either', 15000);
 			const again = await points(uuid);
 			await one(again.at, 16, 0);
@@ -223,6 +247,30 @@ h.run(async () => {
 			await page.evaluate(() => window.__tp.test.v1.terrainSculpt.exitSculpt());
 		}
 		h.check(await turns(), `${name}: the brush put away, one finger turns the view again`);
+		// the switch, in the sculpt toolbox: on = two fingers zoom too
+		await arm('raise');
+		const box = page.locator('#sculpt-pinch-zoom');
+		h.check((await box.count()) === 1 && !(await box.isChecked().catch(() => box.evaluate((e) => e.getAttribute('aria-checked') === 'true'))), `${name}: the sculpt toolbox has "Two-finger zoom", off`);
+		await box.evaluate((e) => e.click());
+		await settle();
+		const near = await points(terrain);
+		const before = await reach(page);
+		if (near.at && near.off) {
+			const [p, q] = [near.at, near.off];
+			await touch('touchStart', [q]);
+			await touch('touchStart', [q, p]);
+			for (let i = 1; i <= 8; i++) {
+				await frames(1);
+				await touch('touchMove', [q, [p[0], p[1] + i * 8]]);
+			}
+			await touch('touchEnd', []);
+			await settle();
+		}
+		h.check(Math.abs((await reach(page)) - before) > 0.2, `${name}: switched on, two fingers zoom (${before.toFixed(2)} -> ${(await reach(page)).toFixed(2)} m)`);
+		await page.evaluate(() => {
+			window.__tp.test.v1.brushTouch.brushPinchZoom.set(false);
+			window.__tp.test.v1.terrainSculpt.exitSculpt();
+		});
 		await drop(terrain);
 
 		// ---- mesh sculpt, then painting on the same kind of model

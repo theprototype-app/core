@@ -18,6 +18,8 @@
 		paintMapSize, paintShowChannel, paintTargetInfo, paintSpacing, paintSmoothing
 	} from '$lib/meshPaintPrefs';
 	import { penOnlyDraws, penSeen } from '$lib/penInput';
+	import { brushPinchZoom } from '$lib/brushTouch.js';
+	import Checkbox from '../ui/Checkbox.svelte';
 	// 103: the pen-pressure store comes as a PROP — importing $lib/uvEditor here would write the whole app graph
 	// into this lazy chunk's preload list, which lives in the boot chunk that imports it (the 102 trap)
 	/** @type {{ uvPenPressure: import('svelte/store').Writable<string>, onrule?: (rule: string, width: number, uneven: number) => Promise<any> }} */
@@ -73,7 +75,11 @@
 		onchange={(e) => penOnlyDraws.set(e.currentTarget.checked)} />
 	Pen only draws
 </label>
-{#if $penSeen && $penOnlyDraws}<p id="uv-pen-only-note" class="mt-0.5 text-[10px] text-text-faint">Pen found: one finger does nothing, two zoom and pan.</p>{/if}
+<label class="mt-2 flex items-center gap-2 text-[11px] text-text-muted" title="With the brush in hand two fingers turn the view, or move the picture here. Switch this on to zoom with them too.">
+	<Checkbox id="uv-pinch-zoom" label="Two-finger zoom" checked={$brushPinchZoom} onchange={(/** @type {boolean} */ v) => brushPinchZoom.set(!!v)} />
+	Two-finger zoom
+</label>
+{#if $penSeen && $penOnlyDraws}<p id="uv-pen-only-note" class="mt-0.5 text-[10px] text-text-faint">Pen found: one finger does nothing, two move the view.</p>{/if}
 <div class="mt-3 text-[11px] text-text-muted">Channel</div>
 <div id="paint-channel" class="mt-1 grid grid-cols-4 gap-1" role="radiogroup" aria-label="Paint channel">
 	{#each CHANNEL_CHOICES as [value, label, hint] (value)}

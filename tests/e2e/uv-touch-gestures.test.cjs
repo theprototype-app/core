@@ -174,6 +174,12 @@ h.run(async () => {
 		await evXY(page, 'pointermove', c.x + 40 + k * 10, c.y, F2);
 	}
 	await wait(page, 100);
+	// with the brush in hand two fingers do not zoom, until the panel's switch says so
+	const unzoomed = await dbg(page);
+	h.check(unzoomed.zoom === pinchStart.zoom, `spreading two fingers does not zoom while Paint is armed (${pinchStart.zoom} -> ${unzoomed.zoom})`);
+	h.check(await page.evaluate(() => { const el = document.getElementById('uv-pinch-zoom'); const was = el?.checked; el?.click(); return was === false && el.checked; }), 'the brush panel has "Two-finger zoom", off by default');
+	await evXY(page, 'pointermove', c.x + 80, c.y, F2);
+	await wait(page, 100);
 	const spread = await dbg(page);
 	const zr = spread.zoom / pinchStart.zoom;
 	h.check(Math.abs(zr - 2) < 0.05, `spreading the fingers to twice their distance doubles the zoom (x${zr.toFixed(3)})`);

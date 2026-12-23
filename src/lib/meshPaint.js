@@ -1751,17 +1751,13 @@ export function attachViewportPainting(opts) {
 		if (e.button !== 0) return;
 		const canvas = /** @type {any} */ (get(globalRenderer))?.domElement;
 		if (!canvas || e.target !== canvas) return;
-		// a finger on the viewport is the brush's or (two of them) the camera's, never a tap on what is beside the object
-		if (e.pointerType === 'touch') {
-			e.stopPropagation();
-			e.stopImmediatePropagation();
-		}
+		// a press on the viewport is the brush's or (two fingers) the camera's, never a click on what is beside the object
+		e.stopPropagation();
+		e.stopImmediatePropagation();
 		// once a pen is seen one finger does nothing ("Pen only draws")
 		if (!fingers.press(e) || !mayDraw(e)) return;
 		const found = hitAt(e);
 		if (!found) return;
-		e.stopPropagation();
-		e.stopImmediatePropagation();
 		e.preventDefault();
 		if (e.altKey) {
 			pickAt(found.mesh, slotOfHit(found.mesh, found.hit, opts.slot()), found.hit);

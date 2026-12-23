@@ -11,6 +11,7 @@
 	import ModalDialog from '../ui/ModalDialog.svelte';
 	import Button from '../ui/Button.svelte';
 	import Tabs from '../ui/Tabs.svelte';
+	import Checkbox from '../ui/Checkbox.svelte';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	import { skeletonTarget } from '$lib/characterUi.js';
 	import {
@@ -27,7 +28,7 @@
 		configOf
 	} from '$lib/humanoid/humanoidRig.js';
 	import * as rig from '$lib/rig/rigFixes.js';
-	import { brushFingers, holdBrushTouch } from '$lib/brushTouch.js';
+	import { brushFingers, brushPinchZoom, holdBrushTouch } from '$lib/brushTouch.js';
 	import * as THREE from 'three';
 
 	const pickedBone = rig.pickedBone;
@@ -145,15 +146,11 @@
 	/** @param {PointerEvent} e */
 	function down(e) {
 		if (!brushOn || e.button !== 0 || e.target !== canvas) return;
-		if (e.pointerType === 'touch') {
-			e.stopPropagation();
-			e.stopImmediatePropagation();
-		}
+		e.stopPropagation();
+		e.stopImmediatePropagation();
 		if (!fingers.press(e) || !$pickedBone) return;
 		const p = hit(e);
 		if (!p) return;
-		e.stopPropagation();
-		e.stopImmediatePropagation();
 		e.preventDefault();
 		painting = true;
 		fingers.own(e);
@@ -410,6 +407,10 @@
 						<span>Weight brush for {$pickedBone || '(pick a bone)'}: paint on the model</span>
 					</label>
 					{#if brushOn}
+						<label class="flex items-center gap-2" title="With the brush in hand two fingers turn the view. Switch this on to zoom with them too.">
+							<Checkbox id="skeleton-pinch-zoom" label="Two-finger zoom" checked={$brushPinchZoom} onchange={(/** @type {boolean} */ v) => brushPinchZoom.set(!!v)} />
+							<span>Two-finger zoom</span>
+						</label>
 						<div class="flex items-center gap-2">
 							<span class="text-text-muted w-16">Radius</span><input
 								type="range"

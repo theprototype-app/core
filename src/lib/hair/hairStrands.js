@@ -198,6 +198,9 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	const guides = guidesOf(count);
 	const W = R + 3;
 	const rows = new Float32Array(W * count * 4);
+	// soaked, neighbours run together into one lock: whose, in the spare number beside the first column of the turn
+	const joined = lockLeaders(guideApart, count);
+	for (let i = 0; i < count; i++) rows[(i * W + R) * 4 + 3] = joined[i];
 	const texture = new THREE.DataTexture(rows, W, count, THREE.RGBAFormat, THREE.FloatType);
 	const to = new Float32Array(count * 16);
 	const back = new Float32Array(count * 16);
@@ -449,6 +452,25 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			for (const d of depths) d.dispose();
 		}
 	};
+}
+
+/** which guide each guide joins when soaked (itself, if it leads): some lead many, some nobody @param {ArrayLike<number>} at @param {number} count */
+export function lockLeaders(at, count) {
+	const out = new Int32Array(count).fill(-1);
+	const apart = (/** @type {number} */ a, /** @type {number} */ b) => Math.hypot(at[a * 3] - at[b * 3], at[a * 3 + 1] - at[b * 3 + 1], at[a * 3 + 2] - at[b * 3 + 2]);
+	let mean = 0;
+	for (let i = 0; i < count; i++) {
+		let best = Infinity;
+		for (let j = 0; j < count; j++) if (j !== i) best = Math.min(best, apart(i, j));
+		if (best < Infinity) mean += best / count;
+	}
+	for (let i = 0; i < count; i++) {
+		if (out[i] >= 0) continue;
+		out[i] = i;
+		const reach = mean * (0.6 + 1.6 * ((0.5 + i * 0.6180339887) % 1));
+		for (let j = i + 1; j < count; j++) if (out[j] < 0 && apart(i, j) < reach) out[j] = i;
+	}
+	return out;
 }
 
 /** mesh space to the head's own (+y up, +z the face), through the first bone of a skinned one @param {any} mesh @param {any} holder

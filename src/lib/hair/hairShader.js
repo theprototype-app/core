@@ -144,6 +144,8 @@ void RE_Direct_Hair(const in IncidentLight directLight, const in vec3 geometryPo
 	#endif
 	spec *= hrGloss;
 	#ifdef TP_HAIR_STRANDS
+		// soaked, the coat lies smooth: one broad band of shine in the hair's own colour goes round the head
+		spec += own * hrWet * 0.16 * hrLobe(0.16, s + 0.06) * cosHalf * lit * (0.7 + 0.3 * hrGloss);
 		// a hair is thinner than the glint on it: past this it only makes dotted lines
 		spec = spec / (1.0 + 0.9 * max(max(spec.r, spec.g), spec.b) * (1.0 + 1.5 * hrWet));
 	#endif
@@ -193,7 +195,16 @@ const BODY = /* glsl */ `
 hrOn = hrHere();
 if (!hrOn) {
 	// skin showing through hair that thins out
-	material.diffuseColor = mix(material.diffuseColor, hrOwn.w > 0.5 ? hrOwn.rgb * 0.45 : material.diffuseColor * 0.45, 0.92 * smoothstep(-0.01, 0.11, hrRoom()));
+	float under = smoothstep(-0.05, 0.11, hrRoom());
+	under *= under;
+	material.diffuseColor = mix(material.diffuseColor, hrOwn.w > 0.5 ? hrOwn.rgb * 0.45 : material.diffuseColor * 0.45, 0.92 * under);
+	// and in its shade: a wet parting glittered like a row of beads
+	material.specularColor *= 1.0 - under;
+	material.specularColorBlended *= 1.0 - under;
+	material.specularF90 *= 1.0 - under;
+	#ifdef USE_CLEARCOAT
+		material.clearcoat *= 1.0 - under;
+	#endif
 	material.diffuseContribution = material.diffuseColor;
 }
 if (hrOn) {
@@ -309,7 +320,7 @@ const STRAND_BODY = /* glsl */ `
 	float lockR = (vHsR.y * 2.0 - 1.0) * apart; // shared by a lock
 	vec3 shade = material.diffuseColor * (1.0 + (0.5 * r + 0.6 * lockR) * vary) * mix(vec3(1.0), vec3(1.12, 0.98, 0.84), (vHsR.y - 0.35) * vary * 1.4 * apart);
 	shade *= mix(0.6, 1.0, smoothstep(0.0, 0.6, along)) * mix(0.92, 1.3, along); // dark at the roots, bleached at the tips
-	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.15 * hrWet)) * (1.0 - 0.62 * hrWet);
+	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.15 * hrWet)) * (1.0 - 0.52 * hrWet);
 	shade = mix(shade, hsSkin * (1.0 - 0.4 * hrWet), vHsF); // wet skin is darker too
 	material.diffuseColor = shade;
 	material.diffuseContribution = shade;
@@ -392,10 +403,17 @@ void hsStrand() {
 	float puff = hsForm.y * (1.0 - 0.93 * hsWet) * lift;
 	// short soaked hair cannot reach the middle of its lock: it would lie there like a star
 	pull *= mix(1.0, min(1.0, 0.3 * reach / max(length(lock), 1e-5)), soak);
+	pull *= 1.0 - 0.45 * smoothstep(0.7, 1.0, t) * (1.0 - hsWet) * (1.0 - smoothstep(0.85, 0.95, hsView.w)); // dry, a lock opens again at its end
 	// thick where they leave the head, one point at the end, and none of them hangs quite straight
 	off *= 1.0 - (0.3 * soak * smoothstep(0.05, 0.4, t) + 0.68 * point * t * t) * min(1.0, 0.3 * reach / max(length(off), 1e-5));
 	vec3 p = hsPoint(k) + off + lock * pull + up * puff * (1.0 - exp(-5.0 * t)) * (1.0 - 0.35 * t);
-	p += normalize(cross(T, up) + vec3(1e-6)) * reach * 0.07 * soak * (own - 0.5) * t * t;
+	if (soak > 0.0 && !fine) {
+		// and neighbouring guides into one lock, thick and with one tip, that swings a little to its own side
+		float lead = texelFetch(hsTex, ivec2(last + 1, g0), 0).w, turn = fract(lead * 0.618 + 0.31);
+		float join = soak * hsTogether(lead, last) * smoothstep(0.1, 0.8, t) * 0.8;
+		p += (hsCell(k, lead) - hsCell(k, aGuide.x)) * join;
+		p += normalize(cross(T, up) + vec3(1e-6)) * reach * soak * (0.11 * (turn - 0.5) * t * t + 0.02 * sin(turn * 40.0 + t * 7.0) * t);
+	}
 	// curls turn together within a lock, and hang out straighter when wet
 	float radius = fine ? 0.0 : hsForm.z * (1.0 - 0.55 * hsWet) * (0.7 + 0.6 * aRand.y);
 	if (fine) {
@@ -421,7 +439,7 @@ void hsStrand() {
 	float keep = clamp(px / 1.1, 0.06, 1.0);
 	float rank = float(gl_InstanceID) / hsView.z;
 	float stay = keep >= 1.0 ? 1.0 : 1.0 - smoothstep(keep * 0.75, keep, rank);
-	float ends = mix(mix(0.86, 0.68, hsWet), 1.0, mix(0.5 * aRand.z + 0.5 * aRand.y, 0.2 * aRand.z + 0.8 * aRand.y, hsWet)); // a lock ends together
+	float ends = mix(mix(0.86, 0.68, hsWet), 1.0, mix(0.75 * aRand.z + 0.25 * aRand.y, 0.2 * aRand.z + 0.8 * aRand.y, hsWet)); // a lock ends together
 	if (fine) ends = 1.0;
 	// (a fine hair gives up colour only over bare skin, aBlend.xy: an end that lies back over the hair is frost if it is pale)
 	// never under a pixel wide: a thinner ribbon is a row of dots and steps. What it lacks in width it gives up in colour

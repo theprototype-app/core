@@ -16,6 +16,7 @@ import { reducedMotion } from '../motion.js';
 import { headFrame } from '../hair/hairStrands.js';
 import { REDUCED_LAYER } from '../overloadGuard.js';
 import { FUR_LEVELS, furGovernor, furPaint, furStart } from './furCore.js';
+import { coatByRule, eyesOf } from './coatRule.js';
 import { areaOf, facing, groundMap, growCoat, weldNormals } from './coatCore.js';
 import { coatFragment, coatVertex, shellFragment, shellVertex } from './furShader.js';
 
@@ -98,6 +99,26 @@ function herd(holder, meshes) {
 	return { span: Number.isFinite(span) ? span : 0, radius: (span * holder.matrixWorld.getMaxScaleOnAxis()) / 2, list: parts.map(([m, f, a]) => [m, f, sum > 0 ? a / sum : 1]) };
 }
 
+/** Lengths and directions from the skeleton at rest, in the mesh's own space. @param {any} mesh @param {any} holder @param {import('./furCore.js').Fur} fur
+ * @param {Float32Array} position @param {Float32Array} normal */
+function ruled(mesh, holder, fur, position, normal) {
+	const { bones, boneInverses } = mesh.skeleton;
+	const own = bones.map((/** @type {any} */ b, /** @type {number} */ i) => ({
+		name: b.name,
+		parent: bones.indexOf(b.parent),
+		at: q3.setFromMatrixPosition(m4.copy(boneInverses[i]).invert()).applyMatrix4(mesh.bindMatrixInverse).toArray()
+	}));
+	/** @type {import('./coatRule.js').Eye[]} */
+	const eyes = [];
+	holder.traverse((/** @type {any} */ o) => {
+		// a part that hangs on the same bones is measured in the same rest pose
+		if (!o.isSkinnedMesh || o === mesh || !/eye(?!lid|brow|lash)/i.test(o.name + ' ' + (o.material?.name ?? '')) || o.geometry.attributes.position.count > 20000) return;
+		eyes.push(...eyesOf(read(o.geometry.attributes.position, 3), o.geometry.index?.array ?? null));
+	});
+	const g = mesh.geometry;
+	return coatByRule({ position, normal, index: g.index?.array ?? null, skinIndex: read(g.attributes.skinIndex, 4), skinWeight: read(g.attributes.skinWeight, 4), bones: own, eyes, areas: fur.areas });
+}
+
 /** @param {import('./furCore.js').Level} l @param {number} many */
 const thinner = (l, many) => Math.max(1, Math.ceil(many / l.full));
 /** four grounds get all their blades, more of them share what four have @param {number} grounds */
@@ -132,7 +153,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 	// the layers have to stay one closed skin, a box's too; its hairs stand straight on each side
 	const round = grass ? normal : weldNormals(position, flat, 0.3);
 	const paint = furPaint(g);
-	const painted = paint ? read(paint, 4) : null;
+	const painted = paint ? read(paint, 4) : fur.rule && skinned ? ruled(mesh, holder, fur, position, flat) : null;
 	// a file's numbers: the way made one long (none when it is no way), the length 0..1
 	if (painted)
 		for (let i = 0; i < painted.length; i += 4) {
@@ -557,7 +578,7 @@ export function scanFur(list, skinOf = () => null) {
 	let until = 0; // one coat a look, and more while they are small: an animal of twenty parts does not come up piece by piece
 	for (const { m: mesh, fur, share, h } of chosen) {
 		const { holder, span } = h;
-		const made = SHAPE.map((k) => fur[k]).join() + name + (fur.kind === 'grass' ? mown(grounds) : thinner(l, herds.length)) + stretched(mesh) + share.toFixed(2);
+		const made = SHAPE.map((k) => fur[k]).join() + (fur.rule ? JSON.stringify(fur.areas ?? 1) : '') + name + (fur.kind === 'grass' ? mown(grounds) : thinner(l, herds.length)) + stretched(mesh) + share.toFixed(2);
 		const triangles = fur.kind === 'grass' ? 0 : ((mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count) / 3) * l.shells;
 		const layers = triangles <= layered;
 		if (layers) layered -= triangles; // one animal more does not grow the others again

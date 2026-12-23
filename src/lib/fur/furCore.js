@@ -7,7 +7,10 @@
 // the mesh's own space, w = length 0..1 of the record's). Without one it is the same length everywhere, combed by `comb`.
 
 /** @typedef {{ kind: 'fur' | 'grass', length: number, density: number, lie: number, clump: number, messy: number,
- *   variation: number, shine: number, sway: number, comb: 'back' | 'down' | 'up' | 'out', color: string | null, tip: string | null }} Fur */
+ *   variation: number, shine: number, sway: number, comb: 'back' | 'down' | 'up' | 'out', color: string | null, tip: string | null, rule?: 'animal', areas?: Record<string, number> }} Fur
+ * rule = lengths and directions worked out from the skeleton (coatRule.js), where the mesh has no painted ones | areas = how long each part of the body is, 1 = as the rule says */
+
+import { AREAS, pieces } from './coatRule.js';
 
 export const FUR_KINDS = Object.freeze(['fur', 'grass']);
 export const FUR_COMB = Object.freeze(['back', 'down', 'up', 'out']);
@@ -85,6 +88,13 @@ const num = (v, lo, hi, fallback) => (typeof v === 'number' && Number.isFinite(v
 const hex = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
 
 /** A stored, received or edited record, clamped; null for anything that is not one. @param {any} v @returns {Fur | null} */
+/** @param {any} v @returns {{ rule?: 'animal', areas?: Record<string, number> }} */
+function ruleOf(v) {
+	if (v.rule !== 'animal' || v.kind === 'grass') return {};
+	const list = AREAS.flatMap((k) => (typeof v.areas?.[k] === 'number' && Number.isFinite(v.areas[k]) && v.areas[k] !== 1 ? [[k, Math.min(2, Math.max(0, v.areas[k]))]] : []));
+	return { rule: 'animal', ...(list.length ? { areas: Object.fromEntries(list) } : {}) };
+}
+
 export function furOf(v) {
 	if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
 	const d = FUR_DEFAULTS;
@@ -100,7 +110,8 @@ export function furOf(v) {
 		sway: num(v.sway, 0, 1, d.sway),
 		comb: FUR_COMB.includes(v.comb) ? v.comb : d.comb,
 		color: hex(v.color),
-		tip: hex(v.tip)
+		tip: hex(v.tip),
+		...ruleOf(v)
 	};
 }
 
@@ -126,6 +137,17 @@ function soil({ color, tip }) {
  * @param {any} g a geometry @returns {any} the attribute or null */
 export const furPaint = (g) => (g?.attributes?._fur?.itemSize === 4 && g.attributes._fur.count === g.attributes.position?.count ? g.attributes._fur : null);
 
+/** its biggest piece, measured once @type {WeakMap<any, number>} */
+const biggest = new WeakMap();
+/** @param {any} g */
+function loose(g) {
+	let s = biggest.get(g);
+	if (s === undefined) biggest.set(g, (s = g.attributes.position.count > 300000 ? Infinity : pieces(plain(g.attributes.position), g.index?.array ?? null).size.reduce((a, b) => Math.max(a, b), 0)));
+	return s;
+}
+/** @param {any} a @returns {Float32Array} */
+const plain = (a) => (a.isInterleavedBufferAttribute || a.normalized || !(a.array instanceof Float32Array) ? Float32Array.from({ length: a.count * 3 }, (_, i) => a.getComponent(Math.floor(i / 3), i % 3)) : a.array);
+
 /** The parts of an animal without a coat: eyes, claws, a nose. One part has a painted coat: only painted parts have one. Else the ones
  * tiny next to the biggest. A part with a record of its own always has it.
  * @param {any} holder the object with the record @returns {Set<any>} */
@@ -146,5 +168,7 @@ export function bareParts(holder) {
 	};
 	walk(holder);
 	const most = parts.reduce((m, p) => Math.max(m, p[1]), 0);
+	// by rule: a part that is all small pieces (four paws of claws, whiskers) is bare too, however far apart they are
+	if (!painted && furOf(holder.userData?.fur)?.rule) return new Set(parts.filter(([o]) => o !== holder && loose(o.geometry) * o.matrixWorld.getMaxScaleOnAxis() < most * 0.2).map((p) => p[0]));
 	return new Set(parts.filter(([o, r]) => o !== holder && (painted ? !furPaint(o.geometry) : r < most * 0.1)).map((p) => p[0]));
 }

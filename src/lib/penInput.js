@@ -2,7 +2,7 @@
 // whether a finger may draw.
 //
 // A tablet with a pen is held with the other hand resting on, or pinching, the screen. Once this tab has seen a pen
-// event, fingers stop drawing (one does nothing, two move the view) — "Pen only draws", ON by default, which can be
+// event, fingers stop drawing (one does nothing, two move the view): "Pen only draws", ON by default, which can be
 // turned off for someone who wants to paint with a finger as well. Before any pen shows up a finger draws as
 // before, so a phone without a pen loses nothing. LOCAL prefs: a fact about this device, never sent.
 import { writable, get } from 'svelte/store';

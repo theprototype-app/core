@@ -258,17 +258,28 @@ function environmentEntries(step, back) {
 }
 
 /**
- * Would pressing these steps start a storm that is not running now? A storm flashes on every screen, so the press
- * that brings one back says so and is asked each time (a standing yes for Undo was given for edits, not for that).
+ * The weather that pressing these steps would start and that is not there now, in words ([] = none). A storm flashes
+ * on every screen, rain and wind change the scene for everyone: each is asked each time it is set, so a press that
+ * brings one back says so and is asked each time too (a standing yes for Undo was given for edits, not for that).
  * @param {any[]} steps what the press takes, top first @param {'undo' | 'redo'} which
- * @param {any} stormNow the scene's storm now (null = none)
+ * @param {any} now the environment now ({storm, rain, wind})
+ * @returns {string[]}
  */
-export function pressBringsStorm(steps, which, stormNow) {
-	const now = JSON.stringify(stormNow ?? null);
-	return (Array.isArray(steps) ? steps : [])
-		.flatMap((s) => environmentEntries(s, which === 'undo'))
-		.some((e) => {
-			const storm = (which === 'undo' ? e.before : e.after)?.storm;
-			return !!storm && typeof storm === 'object' && !(storm.intensity <= 0) && JSON.stringify(storm) !== now;
-		});
+export function pressBrings(steps, which, now) {
+	const lands = (Array.isArray(steps) ? steps : []).flatMap((s) => environmentEntries(s, which === 'undo')).map((e) => (which === 'undo' ? e.before : e.after));
+	const same = (/** @type {any} */ a, /** @type {any} */ b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+	const on = (/** @type {any} */ v, /** @type {string} */ k) => !!v && typeof v === 'object' && Number(v[k]) > 0;
+	/** @type {string[]} */
+	const out = [];
+	if (lands.some((e) => on(e?.storm, 'intensity') && !same(e.storm, now?.storm))) out.push('a storm with lightning');
+	if (lands.some((e) => on(e?.rain, 'level') && Number(e.rain.level) !== Number(now?.rain?.level ?? 0))) out.push('rain');
+	if (lands.some((e) => on(e?.wind, 'strength') && !same(e.wind, now?.wind))) out.push('wind');
+	return out;
+}
+/** @param {any[]} steps @param {'undo' | 'redo'} which @param {any} stormNow the scene's storm now (null = none) */
+export const pressBringsStorm = (steps, which, stormNow) => pressBrings(steps, which, { storm: stormNow }).includes('a storm with lightning');
+/** why the AI's own undo or redo of such steps is refused ('' = it may go) @param {any[]} steps @param {'undo' | 'redo'} which @param {any} now */
+export function weatherRefusal(steps, which, now) {
+	const back = pressBrings(steps, which, now);
+	return back.length ? 'not ' + (which === 'undo' ? 'undone' : 'redone') + ': that would bring back ' + back.join(' and ') + ', and the person is asked each time one is set. Nothing was changed. Set it with the sky tool, so they are asked' : '';
 }

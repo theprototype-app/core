@@ -234,6 +234,9 @@ export async function undoLastCalls(count, opts = /** @type {{preview?: boolean,
 	// 107b H1: say what it would take back, and change nothing
 	if (opts.preview) return previewAnswer(lines.map((l) => ({ tool: l.tool, text: l.text })), conflicts);
 	if (conflicts.length) return { error: conflictWords(conflicts), refused: true, conflicts, undone: [] };
+	// weather asks each time it is set: taking back the call that removed it is no way round that question
+	const weather = (await import('./historyWords.js')).weatherRefusal(lines.flatMap((l) => stepsOf(l) ?? []), 'undo', get((await import('./environment')).environment));
+	if (weather) return { error: weather, refused: true, undone: [] };
 	/** @type {{tool: string, text: string}[]} */
 	const undone = [];
 	for (const line of lines) {
@@ -425,6 +428,8 @@ export async function redoLastCalls(count, opts = /** @type {{preview?: boolean,
 	);
 	if (opts.preview) return conflicts.length ? { preview: true, wouldRefuse: true, conflicts, note: conflictWords(conflicts).replace(/^not undone/, 'not redone').replace('undoing', 'redoing') } : { preview: true, wouldRedo: take.map((c) => ({ tool: c.line.tool, text: c.line.text })), count: take.length };
 	if (conflicts.length) return { error: conflictWords(conflicts).replace(/^not undone/, 'not redone').replace('undoing', 'redoing'), refused: true, conflicts, redone: [] };
+	const weather = (await import('./historyWords.js')).weatherRefusal(take.flatMap((c) => c.steps), 'redo', get((await import('./environment')).environment));
+	if (weather) return { error: weather, refused: true, redone: [] };
 	/** @type {any} */
 	const p = get(peers);
 	const me = String(p?.peer?.id || 'me').toLowerCase();

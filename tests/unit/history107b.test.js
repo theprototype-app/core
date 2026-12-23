@@ -4,6 +4,7 @@
 // and scene physics. Real history, real peerFacts, a recording peer; the environment module is a stand-in (it reaches
 // the renderer) that keeps the real seam's shape: told BEFORE each local write.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { get, writable } from 'svelte/store';
 
@@ -323,6 +324,24 @@ describe('history: preview, history and the person\'s own Undo / Redo', () => {
 		expect((await undoLast({ action: 'redo', person: true })).redone.length).toBe(1);
 		expect(get(E.env).storm).toBe(null);
 		E.env.set({ preset: 'studio', exposure: 1, customPreset: null, lights: [] });
+	});
+
+	it('rain and wind count as the storm does; the AI\'s own undo of a call that removed one is refused with words', () => {
+		const rain = { level: 0.8, puddles: 0.5 };
+		const wind = { strength: 8, direction: 0, gust: 0.2 };
+		const step = (before, after) => [{ kind: 'environment', before, after }];
+		expect(words.pressBrings(step({ rain }, { rain: null }), 'undo', {})).toEqual(['rain']);
+		expect(words.pressBrings(step({ rain }, { rain: null }), 'undo', { rain: { level: 0.8, puddles: 0 } })).toEqual([]); // it rains that hard already
+		expect(words.pressBrings(step({ wind }, { wind: null }), 'undo', { wind: null })).toEqual(['wind']);
+		expect(words.pressBrings(step({ wind: null, rain: { level: 0 } }, { wind, rain }), 'undo', {})).toEqual([]);
+		expect(words.pressBrings(step({}, { wind, rain, storm: { intensity: 1 } }), 'redo', {})).toEqual(['a storm with lightning', 'rain', 'wind']);
+		for (const odd of [true, 'on', 7, [1], { intensity: 'x' }, { intensity: NaN }]) expect(words.pressBrings(step({ storm: odd }, {}), 'undo', {})).toEqual([]);
+		expect(words.weatherRefusal(step({ rain }, {}), 'undo', {})).toMatch(/^not undone: that would bring back rain/);
+		expect(words.weatherRefusal(step({}, { rain }), 'undo', {})).toBe('');
+		// the three doors of the AI's own undo and redo ask it
+		const rec = readFileSync('src/lib/agentLogRecorder.js', 'utf8');
+		expect(rec.match(/weatherRefusal\(/g)).toHaveLength(2);
+		expect(readFileSync('src/lib/ai/assistTools.js', 'utf8')).toContain("weatherRefusal(steps, 'undo'");
 	});
 
 	it('undo back to here: every step down to that id, in order', async () => {

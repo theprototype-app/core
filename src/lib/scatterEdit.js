@@ -196,6 +196,8 @@ export function endEditStroke() {
 /** Drop the open brush stroke: the instances go back as they were (on the peers too), no undo step. */
 export function cancelEditStroke() {
 	const st = stroke;
+	// changed under the stroke (an undo, a peer's edit): `before` is not its past any more, so the stroke ends
+	if (st?.changed && (objectOf(st.uuid)?.userData?.terrainScatter ?? null) !== lastWritten) return endEditStroke();
 	stroke = null;
 	if (!st?.changed || !objectOf(st.uuid)) return;
 	applyTerrainScatter(st.uuid, st.before);

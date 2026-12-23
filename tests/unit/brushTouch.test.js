@@ -74,6 +74,17 @@ describe('whose finger paints', () => {
 		expect(cancel).not.toHaveBeenCalled();
 		expect(handed).not.toHaveBeenCalled();
 	});
+	it('after a two-finger turn a pen paints on, a resting palm or not', () => {
+		f.press(touch(1));
+		f.press(touch(2));
+		f.lift(touch(1));
+		f.lift(touch(2));
+		const pen = { pointerType: 'pen', pointerId: 7 };
+		f.press(pen);
+		f.own(pen);
+		f.press(touch(3));
+		expect(f.viewing()).toBe(false);
+	});
 	it('a lift nobody heard of does not leave the brush dead', () => {
 		f.press(touch(1, { isPrimary: true }));
 		expect(f.press(touch(2, { isPrimary: true }))).toBe(true);

@@ -133,7 +133,7 @@ function brushIndexOf(object) {
 
 // ---- paint -----------------------------------------------------------------------------
 
-/** @type {{uuid: string, before: Uint8Array | null, res: number, changed: boolean, sent?: boolean} | null} */
+/** @type {{uuid: string, before: Uint8Array | null, res: number, changed: boolean, sent?: boolean, block: any} | null} */
 let paintStroke = null;
 let lastPaintPreview = 0;
 
@@ -150,7 +150,7 @@ export function beginPaintStroke(uuid) {
 		s = liveSplat(object);
 	}
 	if (!s) return false;
-	paintStroke = { uuid, before, res: s.res, changed: false };
+	paintStroke = { uuid, before, res: s.res, changed: false, block: object.userData.terrainSplat };
 	return true;
 }
 
@@ -219,8 +219,10 @@ export function endPaintStroke() {
 /** Drop the open paint stroke: the map goes back as it was (on the peers too), no undo step. */
 export function cancelPaintStroke() {
 	const stroke = paintStroke;
+	// the map was changed under the stroke (an undo, a peer's edit): `before` is not its past any more, so the stroke ends
+	if (stroke && objectOf(stroke.uuid)?.userData.terrainSplat !== stroke.block) return endPaintStroke();
 	paintStroke = null;
-	if (!stroke || !objectOf(stroke.uuid)) return;
+	if (!stroke || (!stroke.changed && stroke.before)) return;
 	applyTerrainSplat(stroke.uuid, stroke.before, stroke.res);
 	if (stroke.sent) sendSplat(stroke.uuid, stroke.before, stroke.res);
 }
@@ -335,7 +337,7 @@ export function splatResolutionOf(uuid) {
 // ---- scatter ----------------------------------------------------------------------------
 
 /** @type {{uuid: string, before: any, key: string, list: any[], set: any, others: any[], changed: boolean, seed: number,
- *   generated: any[], erased: Set<string>, mesh?: boolean, sent?: boolean} | null} */
+ *   generated: any[], erased: Set<string>, mesh?: boolean, sent?: boolean, block?: any} | null} */
 let scatterStroke = null;
 let lastScatterPreview = 0;
 
@@ -528,6 +530,7 @@ function meshScatterAt(st, object, b, x, y, z, worldRadius) {
 	if (delta) {
 		st.changed = true;
 		applyTerrainScatter(st.uuid, strokeBlock(st, b));
+		st.block = objectOf(st.uuid)?.userData?.terrainScatter;
 	}
 	return delta;
 }
@@ -555,6 +558,7 @@ export function endScatterStroke() {
 /** Drop the open scatter stroke: what it added or erased goes back (on the peers too), no undo step. */
 export function cancelScatterStroke() {
 	const st = scatterStroke;
+	if (st?.changed && objectOf(st.uuid)?.userData?.terrainScatter !== st.block) return endScatterStroke(); // changed under it, as above
 	scatterStroke = null;
 	if (!st?.changed || !objectOf(st.uuid)) return;
 	applyTerrainScatter(st.uuid, st.before);

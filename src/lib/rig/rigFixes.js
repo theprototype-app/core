@@ -294,7 +294,7 @@ export function normalizeAll(uuid) {
 
 // ---- the brush -------------------------------------------------------------------------------
 
-/** @type {{uuid: string, bone: string, meshes: {mesh: any, positions: Float32Array, index: any, weight: any}[], dirty: boolean} | null} */
+/** @type {{uuid: string, bone: string, meshes: {mesh: any, positions: Float32Array, index: any, weight: any}[], dirty: boolean, played: boolean} | null} */
 let stroke = null;
 
 /**
@@ -307,6 +307,7 @@ export function beginStroke(uuid, bone) {
 	stroke = {
 		uuid,
 		bone,
+		played: !!state?.playing,
 		meshes: skinnedMeshes(uuid).map((mesh) => ({
 			mesh,
 			positions: bindGeometry(mesh).positions,
@@ -348,6 +349,7 @@ export function strokeAt(world, radius, strength) {
 export function cancelStroke() {
 	const s = stroke;
 	stroke = null;
+	if (s?.played) setAnimationState(s.uuid, { playing: true }); // the press had stopped its clip
 	if (!s?.dirty) return;
 	for (const { mesh, index, weight } of s.meshes) {
 		const { skinIndex, skinWeight } = mesh.geometry.attributes;

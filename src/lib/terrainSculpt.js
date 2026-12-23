@@ -69,6 +69,8 @@ let weld = null;
 let strokeBefore = null;
 /** did this stroke send a preview? (a cancelled one takes it back on the peers too) */
 let strokeSent = false;
+/** the attribute this stroke brushes: an undo or a peer's edit installs another @type {any} */
+let strokeOn = null;
 let lastPreview = 0;
 /** @type {any} scene-root brush cursor ring */
 let cursor = null;
@@ -605,6 +607,7 @@ export function beginStroke(uuid) {
 	if (!object?.geometry?.attributes?.position) return;
 	strokeBefore = object.geometry.attributes.position.array.slice();
 	strokeSent = false;
+	strokeOn = object.geometry.attributes.position;
 	// 99 K6: one mesh-hash build per stroke (the first dab re-indexes; drift starts at 0 again)
 	if (meshWeld) meshWeld.hash = null;
 }
@@ -672,13 +675,14 @@ export function cancelStroke() {
 	cancelPaintStroke();
 	cancelScatterStroke();
 	cancelEditStroke();
-	const before = strokeBefore;
-	strokeBefore = null;
 	const uuid = get(sculptObject);
 	const object = uuid ? objectOf(uuid) : null;
 	const position = object?.geometry?.attributes?.position;
-	// another mesh by now (a peer's edit, an undo): that one stays
-	if (!before || !uuid || !position || position.array.length !== before.length || !positionsDiffer(before, position.array)) return;
+	// the mesh was changed under the stroke (an undo, a peer's edit): `before` is not its past any more, so the stroke ends
+	if (strokeBefore && position !== strokeOn) return endStroke();
+	const before = strokeBefore;
+	strokeBefore = null;
+	if (!before || !uuid || !position || !positionsDiffer(before, position.array)) return;
 	position.array.set(before);
 	position.needsUpdate = true;
 	object.geometry.computeVertexNormals();

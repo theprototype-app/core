@@ -1070,6 +1070,7 @@
 					return;
 				}
 			}
+			if (brushArmed && $TControls?.dragging) return; // a second finger while the gizmo is held: the gizmo keeps the gesture
 			if (brushArmed && !$isLocked && !$isVRMode && !brush.press(event)) return;
 			// draw mode: dragging paints a FREEHAND stroke instead of orbiting; the
 			// spline tool places its points on pointerUP instead (57.2)

@@ -85,6 +85,7 @@ export function brushFingers(cancel) {
 		/** a pointer left the glass @param {any} e */
 		lift(e) {
 			down.delete(e.pointerId);
+			if (!down.size) camera = false;
 		},
 		/** are the fingers on the glass the camera's? */
 		viewing: () => camera && down.size > 0,

@@ -1721,6 +1721,7 @@ export function attachViewportPainting(opts) {
 	// 103 H2: a pen's or a finger's stroke answers to its own pointer alone; a second finger drops the stroke with no dot
 	// left behind and both turn the view (brushTouch.js)
 	const release = holdBrushTouch();
+	let strokes = 0;
 	const fingers = brushFingers(() => {
 		if (active) cancelStroke();
 		active = false;
@@ -1767,12 +1768,13 @@ export function attachViewportPainting(opts) {
 			return;
 		}
 		active = true;
+		const turn = ++strokes;
 		fingers.own(e);
 		brushAt = [e.clientX, e.clientY];
 		lastRaw = null;
 		const h = localHit(found.mesh, found.hit);
 		void beginStroke({ uuid: found.mesh.uuid, slot: slotOfHit(found.mesh, found.hit, opts.slot()), sp: 'obj', at: h.local, w: pressure(e), normal: h.normal }).then((ok) => {
-			if (ok) return;
+			if (ok || turn !== strokes) return; // a dropped stroke's late answer is not the next one's
 			active = false;
 			fingers.done();
 		});

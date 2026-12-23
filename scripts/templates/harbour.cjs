@@ -1,6 +1,7 @@
 // Example def `harbour`: cloth and ropes at work (Add, Cloth and rope). A moored boat rides the swell on two ropes that
 // really hold it, its sail fills, a crane's chain carries a crate, and an awning, a flag, a tablecloth and bunting move in
-// the same wind. The red button starts a storm. Authored by scripts/author-templates.cjs (the def schema is its comment block).
+// the same wind. The red button starts a storm. All its cloth together stays under the 2400 points a computer moves at once
+// (softRuntime BUDGET), so nothing stands still. Authored by scripts/author-templates.cjs (the def schema is its comment block).
 
 /** @param {string} id @param {string} type @param {any} data */
 const node = (id, type, data, x = 40, y = 40) => ({ id, type, position: { x, y }, data, class: 'w-[150px]' });
@@ -58,7 +59,7 @@ module.exports = {
 		sun: null,
 		hemi: { sky: '#cfe4ff', ground: '#5a5148', intensity: 0.9 }
 	},
-	view: { pos: [-3.2, 3.6, 12.5], target: [0.4, 2, 0] },
+	view: { pos: [0.6, 3.4, 12.4], target: [0.6, 2.1, 0] },
 	physics: { simOnLoad: true },
 	objects: [
 		{ type: 'box', name: 'Sea', color: 0x2a6f8f, size: [220, 6, 220], pos: [0, -3, 0], water: { preset: 'lake', shape: 'plane', waves: { amplitude: 0.1, wavelength: 7 } } },
@@ -76,7 +77,7 @@ module.exports = {
 				{ type: 'cylinder', name: 'Boat boom', color: 0xd9c9a8, r: 0.035, h: 2.5, pos: [0, 0.93, 0.5], rot: [Math.PI / 2, 0, 0] }
 			]
 		},
-		{ type: 'cloth', preset: 'sail', name: 'Sail', color: '#f3ead6', pos: [1.55, 2.68, 2.7], rot: [0, 0, 0], on: 'Boat', cloth: { wind: 0.7 } },
+		{ type: 'cloth', preset: 'sail', name: 'Sail', color: '#f3ead6', pos: [1.55, 2.68, 2.7], rot: [0, 0, 0], on: 'Boat', cloth: { wind: 0.35 } },
 		bollard('Bollard left', -2.2, -0.12),
 		bollard('Bollard right', 4.4, -0.12),
 		{ type: 'rope', preset: 'rope', name: 'Bow rope', pos: [-2.2, 1.4, -0.12], a: { on: 'Bollard left', at: [0, 0.1, 0.19] }, b: { on: 'Boat', at: [0, 0.6, -2.33] }, rope: { length: 3.25, radius: 0.03, load: true } },
@@ -97,12 +98,12 @@ module.exports = {
 		{ type: 'cylinder', name: 'Awning pole left', color: 0xe8e4da, r: 0.03, h: 1.92, pos: [-4.88, 1.96, -2.37] },
 		{ type: 'cylinder', name: 'Awning pole right', color: 0xe8e4da, r: 0.03, h: 1.92, pos: [-2.12, 1.96, -2.37] },
 		{ type: 'box', name: 'Table', color: WOOD, size: [1.3, 0.8, 0.9], pos: [-3.5, 1.4, -1.5], physics: { mode: 'static' } },
-		{ type: 'cloth', preset: 'tablecloth', name: 'Tablecloth', color: '#f4f1e8', pos: [-3.5, 1.86, -1.5], scale: [1.05, 1, 0.85], cloth: { wind: 0.25 } },
+		{ type: 'cloth', preset: 'tablecloth', name: 'Tablecloth', color: '#f4f1e8', pos: [-3.5, 1.86, -1.5], scale: [1.05, 1, 0.85], cloth: { wind: 0.25, detail: 2 } },
 		{ type: 'cylinder', name: 'Barrel', color: 0x7a5534, r: 0.36, h: 0.95, pos: [0.9, 1.48, -1.9] },
 		{ type: 'cylinder', name: 'Barrel two', color: 0x86603c, r: 0.36, h: 0.95, pos: [1.7, 1.48, -2.3] },
 		// the flag and the bunting
 		{ type: 'cylinder', name: 'Flag pole', color: 0xf0ece2, r: 0.05, r2: 0.07, h: 6, pos: [3.6, 4, -2.6] },
-		{ type: 'cloth', preset: 'flag', name: 'Flag', color: '#c8372d', pos: [4.56, 6.35, -2.6] },
+		{ type: 'cloth', preset: 'flag', name: 'Flag', color: '#c8372d', pos: [4.56, 6.35, -2.6], cloth: { detail: 2 } },
 		{ type: 'cylinder', name: 'Bunting post left', color: DARK, r: 0.06, h: 3.7, pos: [LINE.from[0], 2.8, LINE.from[2]] },
 		{ type: 'cylinder', name: 'Bunting post right', color: DARK, r: 0.06, h: 3.7, pos: [LINE.to[0], 2.8, LINE.to[2]] },
 		{ type: 'rope', preset: 'cable', name: 'Bunting line', color: '#e9e2d2', pos: LINE.from, rope: { length: 8.12, radius: 0.012 }, b: { at: [8, 0, 0] } },
@@ -116,13 +117,13 @@ module.exports = {
 	],
 	graphs: {
 		'Storm button': {
-			nodes: [node('hb1', 'onclick', { label: 'On Click' }), node('hb2', 'latch', { label: 'Latch' }, 240), node('hb3', 'setwind', { label: 'Set Wind', strength: 18, direction: 20, gust: 0.8, enabled: true }, 440)],
+			nodes: [node('hb1', 'onclick', { label: 'On Click' }), node('hb2', 'latch', { label: 'Latch' }, 240), node('hb3', 'setwind', { label: 'Set Wind', strength: 14, direction: 45, gust: 0.5, enabled: true }, 440)],
 			edges: [
 				{ id: 'e-hb1-hb2.toggle', source: 'hb1', target: 'hb2', targetHandle: 'toggle' },
 				{ id: 'e-hb2-hb3.enabled', source: 'hb2', target: 'hb3', targetHandle: 'enabled' }
 			]
 		}
 	},
-	generate: [{ tool: 'set_sky', on: 'Quay', args: { wind: { strength: 5, direction: 20, gust: 0.5 } } }],
+	generate: [{ tool: 'set_sky', on: 'Quay', args: { wind: { strength: 5, direction: 45, gust: 0.4 } } }],
 	generateWaitMs: 1500
 };

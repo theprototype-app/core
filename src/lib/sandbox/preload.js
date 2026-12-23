@@ -67,8 +67,30 @@ export function noteArrivedMessage(data) {
 	try {
 		const texts = codeTextsOf(data, ARRIVED_TEXTS).texts;
 		if (texts.length) noteArrivedCode(texts);
+		// 116 moderation: code a peer sends after the scene (an object, a node, a behaviour) is matched like the scene was
+		if (texts.length && readsDenyList(get(libraryProvider)) && texts.some((t) => !messageSeen.has(t))) {
+			if (messageSeen.size + texts.length > MESSAGE_SEEN_MAX) messageSeen.clear();
+			for (const t of texts.slice(0, MESSAGE_SEEN_MAX)) messageSeen.add(t);
+			denyCheckFor({ objects: [data] }, false);
+		}
 	} catch {
 		// nothing noted: the texts are still met when they compile
+	}
+}
+
+/** code texts of wire messages already matched on this page: an object that moves sends its code again and again */
+const MESSAGE_SEEN_MAX = 4000;
+/** @type {Set<string>} */
+const messageSeen = new Set();
+
+/** A peer's scene panels (their scripts are code too): matched against the list like a scene's. Never throws.
+ * @param {any} data a `scenepanels` message */
+export function noteArrivedPanels(data) {
+	try {
+		const list = Array.isArray(data?.list) ? data.list : [];
+		if (list.some((/** @type {any} */ p) => typeof p?.script === 'string' && p.script)) denyCheckFor({ scenePanels: list }, false);
+	} catch {
+		// nothing checked: the panels are applied as they came
 	}
 }
 
@@ -93,7 +115,9 @@ const readsDenyList = (p) => !!p && typeof p.denylist === 'function';
 // The provider comes with the cloud plugin, and the plugin loads BESIDE the app: a scene that opens at boot (a play
 // page, a link, a kept scene) can arrive first. Such a scene is kept here and checked the moment the provider is
 // there; while the plugin has yet to speak, its foreign code waits for that (holdForeign's own limit applies).
-const MAX_WAITING = 16;
+const MAX_WAITING = 32;
+/** how long that wait may last: a little over the plugin's own time limit (cloudPlugin PLUGIN_WAIT_MS), which ends it anyway */
+const PLUGIN_HOLD_MS = 31_000;
 /** scenes that arrived before the provider did, newest last @type {any[]} */
 let waiting = [];
 /** the wait of those scenes' foreign code @type {{promise: Promise<void>, done: () => void} | null} */
@@ -102,7 +126,7 @@ let arrival = null;
 /** @param {any} payload */
 function waitForProvider(payload) {
 	if (!cloudPluginExpected()) return; // core alone: no library, nothing to wait for
-	waiting.push(payload);
+	if (!waiting.includes(payload)) waiting.push(payload); // one open passes the same payload more than once
 	if (waiting.length > MAX_WAITING) waiting.shift();
 	if (!rolesPending()) return; // the plugin spoke and brought no list: a later provider still checks `waiting`
 	if (!arrival) {
@@ -119,7 +143,7 @@ function waitForProvider(payload) {
 			}
 		});
 	}
-	holdForeign(arrival.promise);
+	holdForeign(arrival.promise, PLUGIN_HOLD_MS);
 }
 
 libraryProvider.subscribe((p) => {
@@ -130,7 +154,10 @@ libraryProvider.subscribe((p) => {
 	arrival = null;
 	const checks = import('../community/denyCheck.js')
 		.then((m) => Promise.all(due.map((payload) => m.checkScene(payload, p))))
-		.catch(() => {});
+		.catch(() => {
+			// the check itself did not load: the scenes stay due for the next provider
+			waiting = [...due, ...waiting].slice(-MAX_WAITING);
+		});
 	holdForeign(checks);
 	void checks.then(() => wait?.done());
 });
@@ -140,6 +167,7 @@ export const denyWaitDebug = {
 	waiting: () => waiting.length,
 	reset() {
 		waiting = [];
+		messageSeen.clear();
 		arrival?.done();
 		arrival = null;
 	}
@@ -147,12 +175,13 @@ export const denyWaitDebug = {
 
 /** 116 moderation (SR M9): a scene being opened, joined or played is matched against the library's deny-list
  * (only when a provider offers `denylist`); foreign code waits for the answer. A scene that is here before the
- * plugin's provider is checked when the provider arrives. Never throws. @param {any} payload */
-export function denyCheckFor(payload) {
+ * plugin's provider is checked when the provider arrives (`early` false: not kept, for single wire messages, which
+ * are held until the plugin has spoken anyway). Never throws. @param {any} payload @param {boolean} [early] */
+export function denyCheckFor(payload, early = true) {
 	try {
 		if (!payload || typeof payload !== 'object') return;
 		const p = get(libraryProvider);
-		if (!p) return waitForProvider(payload);
+		if (!p) return early ? waitForProvider(payload) : undefined;
 		if (!readsDenyList(p)) return;
 		holdForeign(import('../community/denyCheck.js').then((m) => m.checkScene(payload, p)));
 	} catch {

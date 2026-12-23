@@ -1,6 +1,7 @@
 import { writable, get } from 'svelte/store';
 import { safeStorage, storageIsolated } from './safeStorage';
 import { exportMode } from './export/exportBoot.js';
+import { playEntry } from './play/playEntry.js';
 
 /**
  * Open-core extension points (roadmap #13 batch M1). These seams are INERT in the
@@ -133,7 +134,9 @@ let capabilityProvider = null;
 export function cloudPluginExpected() {
 	// 61 G3: a "Test with players" bot never loads the hosted tier (it would sign in as the host's account)
 	if (exportMode || storageIsolated) return false;
-	return !!(import.meta.env?.VITE_CLOUD_PLUGIN || safeStorage.getItem('cloudPluginUrl'));
+	if (import.meta.env?.VITE_CLOUD_PLUGIN || safeStorage.getItem('cloudPluginUrl')) return true;
+	// the play entry may name its own build (cloudPlugin.pluginUrl): that alone is a plugin to wait for
+	return !!(playEntry && (import.meta.env?.VITE_CLOUD_PLAY_PLUGIN || safeStorage.getItem('cloudPlayPluginUrl')));
 }
 
 let rolesSettled = false;

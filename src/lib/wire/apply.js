@@ -12,7 +12,7 @@ import { createGroup, changeName, moveGeometry, moveCamera } from '$lib/geometri
 import { applySeed } from '$lib/sessionSeedSync.js';
 import { markLatticesDirty } from '$lib/lattice/latticeMark.js'; // 111 deform
 import { noteNodesAskFrom, applyNodesSnapshot, healLibraryFrom, noteNodesSnapshot, applyNodeSync, createFlowNode, moveFlowNode, updateFlowNodeData, deleteFlowNodes, createFlowEdge, deleteFlowEdges, applyFlowCursor, noteLibraryDigest } from '$lib/nodesHandler';
-import { preloadSandboxFor, noteArrivedMessage } from '$lib/sandbox/preload.js';
+import { preloadSandboxFor, noteArrivedMessage, noteArrivedPanels } from '$lib/sandbox/preload.js';
 import { applyGraphCreate, applyGraphDelete } from '$lib/flowGraphs';
 import { applyNodeTrigger } from '$lib/flowRuntime';
 import { applyBurst } from '$lib/particleRuntime';
@@ -408,6 +408,7 @@ export const APPLY = {
 	},
 	scenepanels(self, conn, data, dispatch) {
 		const row = (users ?? []).find((/** @type {any} */ r) => Array.isArray(r) && r[0] === conn.peer);
+		noteArrivedPanels(data);
 		applyRemoteScenePanels(data, (row && row[1]) || ''); // 67 S2: the scene's tool panels (editors only: the registry's floor)
 		noteSceneEditFrom(data, conn.peer);
 	},

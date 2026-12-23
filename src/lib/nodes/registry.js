@@ -102,10 +102,10 @@
 
 /**
  * NODE-01 part D: an event source whose output stamp is DERIVED, not logged (scheduledFireAt). `beat` = the moment
- * comes off the shared transport grid (beatSourceMoment: 'grid' = On Beat's every / unit, 'euclid' = a Euclidean pattern); else `at(node, handle, inT, ctx, seen, rt)` = the moment
+ * comes off the shared transport grid (beatSourceMoment: 'grid' = On Beat's every / unit, 'euclid' = a Euclidean pattern, 'storm' = the scene storm's own strikes); else `at(node, handle, inT, ctx, seen, rt)` = the moment
  * off the newest `trigger` stamp `inT` (null = none); `steps` = its named output handles, one moment each.
  * Each peer reaches the moment on its own clock from the one shared stamp: nothing is scheduled or sent.
- * @typedef {{ beat?: 'grid' | 'euclid', steps?: string[], at?: (node: any, handle: string | null | undefined, inT: number, ctx: any, seen: Set<string>, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => number | null }} NodeSchedule
+ * @typedef {{ beat?: 'grid' | 'euclid' | 'storm', steps?: string[], at?: (node: any, handle: string | null | undefined, inT: number, ctx: any, seen: Set<string>, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => number | null }} NodeSchedule
  */
 
 /**
@@ -364,7 +364,7 @@ export function registryErrors(families) {
 				const sc = /** @type {any} */ (def.schedule);
 				if (!sc || typeof sc !== 'object') errors.push(`${where}: schedule is not an object`);
 				else {
-					if (sc.beat !== undefined && sc.beat !== 'grid' && sc.beat !== 'euclid') errors.push(`${where}: schedule.beat "${sc.beat}" is not grid or euclid`);
+					if (sc.beat !== undefined && !['grid', 'euclid', 'storm'].includes(sc.beat)) errors.push(`${where}: schedule.beat "${sc.beat}" is not grid, euclid or storm`);
 					if ((sc.beat !== undefined) === (typeof sc.at === 'function')) errors.push(`${where}: schedule needs a beat or an at function, not both`);
 					if (sc.steps !== undefined && !(Array.isArray(sc.steps) && sc.steps.length && sc.steps.every((/** @type {any} */ h) => typeof h === 'string')))
 						errors.push(`${where}: schedule.steps is not a list of handle names`);

@@ -33,8 +33,8 @@ describe('NODE-24: the node reference is generated', () => {
 	});
 
 	test('a cell cannot break the table; lost markers are an error, not an empty page', () => {
-		const families = [{ group: 'G', nodes: [{ type: 'x', label: 'A|B', sockets: { out: 'number', in: { _default: 'object' } }, note: 'two\nlines' }] }];
-		const block = renderNodeReference(families, () => 'does a | b');
+		const families = [{ group: 'G', nodes: [{ type: 'x', label: 'A|B', sockets: { out: 'number', in: { _default: 'object' } } }] }];
+		const block = renderNodeReference(families, () => 'does a | b', () => 'two\nlines');
 		expect(block).toContain('| A\\|B | `x` | number | `target` object | does a \\| b Card note: two lines |');
 		expect(() => withReference('no markers', block)).toThrow(/markers/);
 	});

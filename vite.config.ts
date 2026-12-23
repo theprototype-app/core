@@ -477,10 +477,10 @@ export default defineConfig({
 						// in the engine's file: the Inspector's Cloth section and the AI's settings import from here and must not fetch the
 						// engine. NOT in first-use: they do so statically.
 						{ name: 'soft-run', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](softbody[\\/](?!softProps\.js)[a-zA-Z]+|scatterColliders|colliderHelpers)\.js$/ },
-						// scene effects (files: group, never add): rain, wet surfaces and deep relief ride ONE lazy file, fetched with the first rain, wet
-						// object, relief or rain setting. Another scene effect adds its lazy plain-JS files here. Never what the boot holds
-						// (rainCore, wetGate), and plain JS only, as above.
-						{ name: 'scene-effects', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](weather[\\/](wetRuntime|wetMirror|wetShader|wetSources|wetActions|rainFall|rainMath|rainPresets)|relief[\\/](reliefRuntime|reliefShader))\.js$/ },
+						// scene effects (files: group, never add): rain, wet surfaces, deep relief, the storm and the layered fog ride ONE lazy file, fetched
+						// with the first of them a scene uses, or their settings. Another scene effect adds its lazy plain-JS files here. Never what the boot holds
+						// (rainCore, wetGate, stormHook, stormState), and plain JS only, as above.
+						{ name: 'scene-effects', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](fogShader|storm[\\/](stormRuntime|stormPresets|thunder)|weather[\\/](wetRuntime|wetMirror|wetShader|wetSources|wetActions|rainFall|rainMath|rainPresets)|relief[\\/](reliefRuntime|reliefShader))\.js$/ },
 						// boot-diet (files: group, never add): 20 tiny editor-only modules of 0.3-3 KB, one lazy file (scripts/editor-bits.cjs has the rules)
 						{ name: 'editor-bits', priority: 50, includeDependenciesRecursively: true, test: createRequire(import.meta.url)('./scripts/editor-bits.cjs').EDITOR_BITS_TEST },
 						{ name: 'sandbox-engine', priority: 50, includeDependenciesRecursively: true, test: /([\\/]node_modules[\\/]quickjs-emscripten-core[\\/]|[\\/]src[\\/]lib[\\/]sandbox[\\/]guest(Sources|Math|Rig)\.js$)/ }

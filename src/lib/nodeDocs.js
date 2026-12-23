@@ -191,6 +191,9 @@ export const NODE_DOCS = {
 	devicelevel: "The live output level of the connected audio device (or a wired one) as a number - a meter you can drive anything with.",
 	transportbeat: "The shared music transport as a number - beat, bar, phase, bpm or playing - identical on every peer.",
 	notetrigger: "Plays a note on the connected audio device when a pulse arrives - a drum pad, a sampler pad, a synth key. Snap moves the note to the next beat or step of the shared transport.",
+	lightning: "Strikes lightning when a pulse arrives: at the wired point, at the connected object, or at a random place `distance` metres away. Everyone sees the same bolt; thunder follows at the speed of sound for each listener. At most two flashes a second whatever the graph asks, softer with reduced flashing.",
+	setstorm: "Changes the storm for this Play when a pulse arrives: off, distant, rolling, violent, or scene (the storm the scene was saved with). The scene's own storm comes back when Play ends; someone who joins later sees that one.",
+	onlightning: "Pulses at every strike of the scene's storm, at the same moment for everyone: at the flash, or when the thunder reaches the middle of the scene. within (metres) keeps only close strikes. Needs a storm in the scene or a Set Storm node; Lightning nodes do not count, wire their trigger instead.",
 	onbeat: "Pulses on the shared music transport: every N beats or bars, shifted by an offset in beats. Every peer gets the same beats, and a wired Note Trigger plays exactly on the beat.",
 	euclid: "A Euclidean rhythm on the shared transport: k hits spread as evenly as possible over n steps, turned by a rotation (3 of 8 is x..x..x.).",
 	scalenote: "A MIDI note from a scale degree (0 is the root), or the third, fifth or seventh of the chord built on that degree.",
@@ -251,7 +254,10 @@ const NODE_NOTES = {
 	firedobject: 'The object the wired trigger fired for last.',
 	spawn: 'Copies exist only while the simulation runs. Never saved. The host spawns; every peer receives the copy.',
 	decalstamp: 'Marks exist only while the game runs. The peer running physics stamps; everyone sees the same marks.',
-	onhover: 'Wire it into an Object Selector, or put it in the object\'s own flow. Mouse in Interact, the crosshair in Play, a tap on a phone, the laser in VR.'
+	onhover: 'Wire it into an Object Selector, or put it in the object\'s own flow. Mouse in Interact, the crosshair in Play, a tap on a phone, the laser in VR.',
+	lightning: 'One bolt per trigger, for everyone; the thunder arrives later the farther away you are. At most two flashes a second, softer with reduced flashing.',
+	setstorm: "Changes the storm while playing; 'scene' goes back to the scene's own, and so does the end of Play. Someone who joins later sees the scene's own storm.",
+	onlightning: 'Pulses at each strike of the storm, at the same moment for everyone. Thunder = when it reaches the middle of the scene. Lightning nodes do not count: wire their trigger instead.'
 };
 
 /** the card's line, or '' @param {string} type */

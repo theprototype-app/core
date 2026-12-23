@@ -6094,6 +6094,65 @@
 						"minimum": 0.1,
 						"maximum": 4
 					},
+					"storm": {
+						"type": [
+							"string",
+							"object",
+							"null"
+						],
+						"description": "lightning and thunder: distant, rolling, violent, off, or {style, fields}; best on a dark sky. One bolt on a trigger = a Lightning node",
+						"properties": {
+							"style": {
+								"type": "string",
+								"enum": [
+									"distant",
+									"rolling",
+									"violent"
+								]
+							},
+							"intensity": {
+								"type": "number",
+								"minimum": 0,
+								"maximum": 1
+							},
+							"rate": {
+								"type": "number",
+								"minimum": 0.5,
+								"maximum": 20,
+								"description": "strikes a minute"
+							},
+							"near": {
+								"type": "number",
+								"minimum": 20,
+								"maximum": 5000
+							},
+							"far": {
+								"type": "number",
+								"minimum": 20,
+								"maximum": 5000
+							},
+							"bolts": {
+								"type": "number",
+								"minimum": 0,
+								"maximum": 1,
+								"description": "share seen as a bolt; the rest light the clouds"
+							},
+							"thunder": {
+								"type": "number",
+								"minimum": 0,
+								"maximum": 1
+							},
+							"clouds": {
+								"type": "number",
+								"minimum": 0,
+								"maximum": 1
+							},
+							"color": {
+								"type": "string",
+								"description": "#rrggbb"
+							}
+						}
+					},
 					"wind": {
 						"type": [
 							"string",
@@ -16841,7 +16900,7 @@
 								"confirmId": {},
 								"wait": {}
 							},
-							"description": "The sky and the air: preset (daylight, sunset, night, clearsky, starlight …), hdri = a sky by name (never a URL), background, fog, exposure, wind. Changes the whole scene's look, so the host is asked first: it answers needsConfirm, then repeat with confirmId."
+							"description": "The sky and air: preset (daylight, sunset, night, starlight …), hdri = a sky by name (never a URL), background, fog, exposure, wind, storm. Changes the whole scene's look, so the host is asked first: it answers needsConfirm, then repeat with confirmId."
 						},
 						"light": {
 							"properties": {

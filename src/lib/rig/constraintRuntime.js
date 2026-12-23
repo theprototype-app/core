@@ -40,6 +40,7 @@ export { gaitDebug, gaitStats, resetGaitStats, walkStatusFor, GOVERNOR, resetGov
 export { groundIndexState, groundStats } from './walkGround.js';
 // 96 R6: the spring chain runs the jiggle node's own bone spring (one spring, two ways to ask for it)
 import { springBoneStep, springBoneState } from '../sim/jiggleRuntime.js';
+import { soaked } from '../weather/wetGate.js';
 
 /** @typedef {import('./constraintCore.js').Constraint} Constraint */
 /** @typedef {{p: THREE.Vector3, q: THREE.Quaternion, s: THREE.Vector3}} Pose */
@@ -329,7 +330,7 @@ function solvePass(group, now, opts) {
 				memo,
 				dt,
 				stale,
-				springStep: springBoneStep,
+				springStep: (/** @type {any} */ b, /** @type {any} */ s, /** @type {any} */ p, /** @type {number} */ h) => springBoneStep(b, s, soaked(object, p), h),
 				springState: springBoneState
 			});
 			lastResults.set(key, res);

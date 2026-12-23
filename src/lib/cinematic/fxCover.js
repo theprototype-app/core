@@ -32,6 +32,7 @@
 // `scan()` runs every frame (a burst fires and lives for half a second; a once-a-second pass would miss it whole).
 import { fxCoverKind, DEFORM_COVERED } from './cinematicCore.js';
 import { deformSpecsOf } from '../vertexDeform.js';
+import { strandNodes } from './hairCover.js';
 /** windCore.js GUST_RATES (rad/s), as the GLSL carries them: an import here would fetch the wind with every Cinematic view */
 const GUST_RATES = [1.9477874, 0.84823];
 
@@ -460,6 +461,8 @@ export function createFxCover(o) {
 		},
 		// an object's own wetness rides the deformer clone but moves nothing
 		wet: (_u, p) => p,
+		// a hair look is light, not shape; here the material's own light stands in for it
+		hair: (_u, p) => p,
 		jiggle(u, p) {
 			const rel = p.sub(u.jPivot);
 			const w = pow(clamp(length(rel).div(max(u.jRadius, 1e-4)), 0, 1), u.jFalloff);
@@ -676,7 +679,7 @@ export function createFxCover(o) {
 	function undoDeform(m) {
 		const rec = deforms.get(m);
 		if (rec) m.customProgramCacheKey = rec.key;
-		delete m.positionNode;
+		for (const k of ['positionNode', 'normalNode', 'colorNode', 'roughnessNode']) delete m[k];
 		m.needsUpdate = true;
 		deforms.delete(m);
 	}
@@ -717,6 +720,18 @@ export function createFxCover(o) {
 				return;
 			}
 			try {
+				if (kind === 'strands') {
+					if (!deforms.has(m)) {
+						const key = m.customProgramCacheKey;
+						const nodes = strandNodes({ W, T }, obj.strandUniforms);
+						Object.assign(m, nodes);
+						m.customProgramCacheKey = () => key.call(m) + '|node' + nodes.positionNode.id; // as in coverDeform: each head its own guides
+						m.needsUpdate = true;
+						deforms.set(m, { mesh: obj, sig: 'strands', key });
+					}
+					liveDeform.add(m);
+					return;
+				}
 				cover(obj, m, kind);
 			} catch (e) {
 				// a cover that cannot be built leaves the stand-in (and the chip) to say so

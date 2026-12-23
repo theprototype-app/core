@@ -1,0 +1,134 @@
+// @ts-nocheck: plain fixtures
+// Hair looks: the record's clamps, the clone they draw through, the shader that goes in, and what water does to a bone chain.
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import * as THREE from 'three';
+import { vi } from 'vitest';
+vi.mock('$lib/geometries.svelte', () => ({}));
+import { hairOf, hairNumbers, hairPreset, hairPresetOf, HAIR_DEFAULTS, HAIR_PRESETS } from '../../src/lib/hair/hairCore.js';
+import { hairFragment } from '../../src/lib/hair/hairShader.js';
+import { scanHair, hairDebug } from '../../src/lib/hair/hairRuntime.js';
+import { wetSpring } from '../../src/lib/weather/rainMath.js';
+import { addDeformer, deformersOf } from '../../src/lib/vertexDeform.js';
+
+const FRAG = THREE.ShaderLib.physical.fragmentShader;
+const mesh = (material = new THREE.MeshStandardMaterial({ color: '#552200' })) => new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), material);
+const compiled = (material) => {
+	const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: FRAG };
+	material.onBeforeCompile(shader, null);
+	return shader;
+};
+
+describe('the record', () => {
+	it('clamps what a peer or a file says', () => {
+		expect(hairOf(null)).toBe(null);
+		expect(hairOf('x')).toBe(null);
+		expect(hairOf([1])).toBe(null);
+		expect(hairOf({})).toEqual(HAIR_DEFAULTS);
+		const h = hairOf({ shine: 9, spread: -1, shift: NaN, tint: 'url(x)', strands: 1e9, variation: '1', soft: Infinity, clump: 2, along: '__proto__', junk: 1 });
+		expect(h).toEqual({ ...HAIR_DEFAULTS, shine: 1, spread: 0, strands: 2000, clump: 1 });
+		expect(hairOf({ tint: '#FFaa00' }).tint).toBe('#ffaa00');
+	});
+	it('knows its presets, whatever way the hair grows', () => {
+		for (const p of HAIR_PRESETS) {
+			expect(hairOf(p.hair)).toEqual(p.hair);
+			expect(hairPresetOf({ ...p.hair, along: 'v' })).toBe(p.value);
+		}
+		expect(hairPresetOf(undefined)).toBe('none');
+		expect(hairPresetOf({ shine: 0.123 })).toBe('');
+		expect(hairPreset('nope')).toBe(null);
+	});
+	it('the lobe never gets narrow enough to sparkle', () => {
+		expect(hairNumbers(hairOf({ spread: 0 })).a[1]).toBeGreaterThanOrEqual(0.05);
+	});
+});
+
+describe('the shader', () => {
+	it('goes into three\'s physical shader at both places, and only there', () => {
+		const out = hairFragment(FRAG, false);
+		expect(out).toContain('#define TP_HAIR\n');
+		expect(out).not.toContain('#define TP_HAIR_LOW');
+		expect(out.indexOf('#include <lights_physical_pars_fragment>')).toBeLessThan(out.indexOf('#define RE_Direct RE_Direct_Hair'));
+		expect(out.indexOf('hrT = normalize(hrT')).toBeLessThan(out.indexOf('#include <lights_fragment_begin>'));
+		expect(out.match(/#include <lights_fragment_begin>/g).length).toBe(1);
+		expect(hairFragment(FRAG, true)).toContain('#define TP_HAIR_LOW');
+	});
+	it('three still has the pieces it stands on', () => {
+		const C = THREE.ShaderChunk;
+		for (const name of ['RE_Direct_Physical', 'RE_IndirectSpecular_Physical', 'diffuseContribution']) expect(C.lights_physical_pars_fragment).toContain(name);
+		expect(C.envmap_physical_pars_fragment).toContain('vec3 getIBLRadiance( const in vec3 viewDir, const in vec3 normal, const in float roughness )');
+		expect(C.skinnormal_vertex).toContain('skinMatrix');
+	});
+});
+
+describe('the runtime', () => {
+	let root;
+	beforeEach(() => (root = new THREE.Group()));
+	afterEach(() => scanHair(null));
+
+	it('covers every mesh inside, the nearest record wins, and lets go again', () => {
+		const head = new THREE.Group();
+		const [a, b] = [mesh(), mesh()];
+		const plain = b.material;
+		head.userData.hair = { shine: 1 };
+		b.userData.hair = { shine: 0 };
+		head.add(a, b);
+		const out = mesh();
+		root.add(head, out);
+		scanHair(root);
+		expect(hairDebug().map((x) => x.a[0])).toEqual([4, 0]);
+		expect(deformersOf(out)).toEqual([]);
+		const s = compiled(a.material);
+		expect(s.fragmentShader).toContain('RE_Direct_Hair');
+		expect(s.vertexShader).toContain('vHrFlow =');
+		expect(s.uniforms.hrA.value.x).toBe(4);
+		delete head.userData.hair;
+		delete b.userData.hair;
+		scanHair(root);
+		expect(b.material).toBe(plain);
+		expect(hairDebug()).toEqual([]);
+	});
+	it('leaves materials alone that are not lit physically', () => {
+		const m = mesh(new THREE.MeshBasicMaterial());
+		m.userData.hair = {};
+		root.add(m);
+		scanHair(root);
+		expect(m.material.type).toBe('MeshBasicMaterial');
+		expect(hairDebug()).toEqual([]);
+	});
+	it('falls down the object, not the mesh inside it', () => {
+		const head = new THREE.Group();
+		const m = mesh();
+		m.rotation.x = Math.PI / 2; // a mesh made lying down
+		head.add(m);
+		head.userData.hair = {};
+		root.add(head);
+		scanHair(root);
+		const down = new THREE.Vector3().fromArray(hairDebug()[0].down).applyQuaternion(m.quaternion);
+		expect(down.y).toBeCloseTo(-1);
+		expect(hairDebug()[0].span[1]).toBeGreaterThan(1.7);
+	});
+	it('shares the one clone with a sway or a wetness', () => {
+		const m = mesh();
+		m.userData.hair = {};
+		root.add(m);
+		addDeformer(m, 'wet', { kind: 'wet', prefix: 'wo', key: 'wetown1', decl: '', vertex: '#include <begin_vertex>', fragment: '#define TP_WET_OWN\nuniform vec2 woOwn;\n', uniforms: { woOwn: { value: new THREE.Vector2(1, 1) } } });
+		scanHair(root);
+		expect(deformersOf(m)).toEqual(['wet', 'hair']);
+		const s = compiled(m.material);
+		expect(s.fragmentShader).toContain('#define TP_WET_OWN');
+		expect(s.fragmentShader).toContain('#define TP_HAIR');
+	});
+});
+
+describe('water on a bone chain', () => {
+	const p = { stiffness: 100, damping: 0.1, gravity: 0.3, maxOffset: 0.4, windFollow: 1 };
+	it('dry is untouched', () => expect(wetSpring(p, 0)).toBe(p));
+	it('soaked hangs heavier, slower, shorter, and out of the wind', () => {
+		const w = wetSpring(p, 1);
+		expect(w.gravity).toBeGreaterThan(p.gravity);
+		expect(w.damping).toBeGreaterThan(p.damping);
+		expect(w.stiffness).toBeLessThan(p.stiffness);
+		expect(w.maxOffset).toBeLessThan(p.maxOffset);
+		expect(w.windFollow).toBeCloseTo(0.35);
+	});
+});

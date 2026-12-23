@@ -53,6 +53,8 @@ const TEMPLATE_FILES = [
 	'castle-siege',
 	// wind zones: a stage fan and an air grate, no weather
 	'fan-stage',
+	// long hair in the wind and under the shower
+	'hair-salon',
 	// rain and wet surfaces: neon in the puddles, dry under the awning and by the fire
 	'night-street',
 	// 36-sim: Jiggle + Fluid tank examples

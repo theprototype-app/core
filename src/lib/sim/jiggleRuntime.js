@@ -16,6 +16,7 @@ import {
 	JIGGLE_UNIFORMS_DECL
 } from './jiggleCore.js';
 import { hasWind, windRt } from '../wind/windField.js';
+import { soaked } from '../weather/wetGate.js';
 
 // 36-sim U2b: the JIGGLE runtime — every peer, every frame, LOCAL.
 //
@@ -355,13 +356,14 @@ export function springBoneStep(bone, b, params, dt) {
 /** a spring per bone tip; the bone turns toward its lagging tip @param {JiggleEntry} entry @param {number} dt
  * @param {boolean} blown the scene wind reaches it */
 function tickBones(entry, dt, blown) {
+	const params = soaked(entry.object, entry.params);
 	for (const b of entry.bones) {
 		const bone = b.bone;
 		// whoever posed the bone this frame (a mixer) owns its base; else back to rest
 		if (!bone.quaternion.equals(b.written)) b.rest.copy(bone.quaternion);
 		else bone.quaternion.copy(b.rest);
-		if (blown) b.vel.addScaledVector(v2.fromArray(/** @type {any} */ (windRt).windPush(anchorArr, entry.params.windFollow, entry.bones.indexOf(b))), dt);
-		springBoneStep(bone, b, entry.params, dt);
+		if (blown) b.vel.addScaledVector(v2.fromArray(/** @type {any} */ (windRt).windPush(anchorArr, params.windFollow, entry.bones.indexOf(b))), dt);
+		springBoneStep(bone, b, params, dt);
 		b.written.copy(bone.quaternion);
 	}
 }

@@ -1019,70 +1019,15 @@ registerHistoryKind('props', (entry, state) => {
 		if (peer)
 			peer.send({ type: 'objectparams', parameter: 'physics', uuid: entry.uuid, physics: state.physics });
 	}
-	if ('particles' in state) {
-		// PFX-A: particle emitter add/remove/edits replay the same way
-		if (state.particles) object.userData.particles = state.particles;
-		else delete object.userData.particles;
-		if (peer)
-			peer.send({ type: 'objectparams', parameter: 'particles', uuid: entry.uuid, particles: state.particles });
-	}
-	if ('water' in state) {
-		// 36-water: the water volume blob (W1) and a standalone bubble emitter ride the
-		// same kind; the water renderer re-reads both on the poke below
-		if (state.water) object.userData.water = state.water;
-		else delete object.userData.water;
-		if (peer) peer.send({ type: 'objectparams', parameter: 'water', uuid: entry.uuid, water: state.water ?? null });
-	}
-	if ('bubbles' in state) {
-		if (state.bubbles) object.userData.bubbles = state.bubbles;
-		else delete object.userData.bubbles;
-		if (peer) peer.send({ type: 'objectparams', parameter: 'bubbles', uuid: entry.uuid, bubbles: state.bubbles ?? null });
-	}
-	if ('wet' in state) {
-		if (state.wet) object.userData.wet = state.wet;
-		else delete object.userData.wet;
-		if (peer) peer.send({ type: 'objectparams', parameter: 'wet', uuid: entry.uuid, wet: state.wet ?? null });
-	}
-	if ('pour' in state) {
-		// 36-fb-water F17: a pour emitter (userData.pour) on any object
-		if (state.pour) object.userData.pour = state.pour;
-		else delete object.userData.pour;
-		if (peer) peer.send({ type: 'objectparams', parameter: 'pour', uuid: entry.uuid, pour: state.pour ?? null });
-	}
-	if ('camera' in state) {
-		// 16-P5: camera-object settings ride the same kind (viz + any live preview
-		// rebuild from the poke below)
-		if (state.camera) object.userData.camera = state.camera;
-		else delete object.userData.camera;
-		if (peer)
-			peer.send({ type: 'objectparams', parameter: 'camera', uuid: entry.uuid, camera: state.camera });
-	}
-	if ('sectionCut' in state) {
-		// section-cut: a cut's settings ride the same kind (the runtime re-reads on the poke below)
-		if (state.sectionCut) object.userData.sectionCut = state.sectionCut;
-		else delete object.userData.sectionCut;
-		if (peer) peer.send({ type: 'objectparams', parameter: 'sectionCut', uuid: entry.uuid, sectionCut: state.sectionCut ?? null });
-	}
-	if ('device' in state) {
-		// 23-A3: a device's document rides the same kind; the audioDevices reconcile
-		// rebuilds/re-params the subgraph from the poke below
-		if (state.device) object.userData.device = state.device;
-		else delete object.userData.device;
-		if (peer)
-			peer.send({ type: 'objectparams', parameter: 'device', uuid: entry.uuid, device: state.device });
-	}
-	if ('pick' in state) {
-		// 30 P2: click-through in the viewport ("the next opaque thing behind me")
-		if (state.pick) object.userData.pick = state.pick;
-		else delete object.userData.pick;
-		if (peer) peer.send({ type: 'objectparams', parameter: 'pick', uuid: entry.uuid, pick: state.pick ?? null });
-	}
-	if ('lod' in state) {
-		// 33: the object's LOD GROUP block (lodGroupActions.setLodGroup is the write path)
-		if (state.lod) object.userData.lod = state.lod;
-		else delete object.userData.lod;
-		if (peer) peer.send({ type: 'objectparams', parameter: 'lod', uuid: entry.uuid, lod: state.lod ?? null });
-	}
+	// blocks that are one userData key and ride a kind of the same name; whatever draws them re-reads on the poke below:
+	// a particle emitter (PFX-A), water, bubbles and a pour (36-water), an object's own wetness, a hair look, camera settings
+	// (16-P5), a section cut, a device's document (23-A3), click-through (30 P2), an LOD group (33)
+	for (const k of ['particles', 'water', 'bubbles', 'wet', 'pour', 'hair', 'camera', 'sectionCut', 'device', 'pick', 'lod'])
+		if (k in state) {
+			if (state[k]) object.userData[k] = state[k];
+			else delete object.userData[k];
+			if (peer) peer.send({ type: 'objectparams', parameter: k, uuid: entry.uuid, [k]: state[k] ?? null });
+		}
 	if ('constraints' in state) {
 		// 102 M7: an object's constraint stack (rig/constraintEdit.js is the write path)
 		if (Array.isArray(state.constraints) && state.constraints.length) object.userData.constraints = state.constraints;

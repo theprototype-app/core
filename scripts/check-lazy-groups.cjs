@@ -65,13 +65,9 @@ const ALLOWED = {
 		'src/lib/moment/momentExport.js': 'a moment export',
 		'src/lib/recording/offlineRender.js': 'an offline render'
 	},
+	// the panels and the AI tools read coat-record; one of them in this list would download the drawing with it
 	'scene-effects': {
-		'lazy-Inspector': 'the Inspector\'s rain rows (Rain and wetness, an object\'s Wetness)',
-		tools: 'the AI tools (set_sky reads and writes the rain)',
-		'src/lib/ai/propPaths/index.js': 'the AI object settings (object.wetness)',
-		'src/lib/cinematic/cinematicView.js': 'the Cinematic view, which draws the same wet surfaces',
-		'src/components/water/WaterPanel.svelte': 'the water presets ride along (wetActions writes object keys through waterActions)',
-		'src/lib/water/waterVR.js': 'the same water presets, in VR'
+		'src/lib/cinematic/cinematicView.js': 'the Cinematic view, which draws the same wet surfaces'
 	},
 	'underlay-edit': {
 		tools: 'the Reference images window\'s tool chunk',

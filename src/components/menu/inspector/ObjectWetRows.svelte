@@ -2,6 +2,7 @@
 	// Inspector, an object's own wetness (userData.wet: saved, sent, undone). Lazy with the section that shows it.
 	import SliderRow from '../../ui/SliderRow.svelte';
 	import Toggle from '../../ui/Toggle.svelte';
+	import HairRows from './HairRows.svelte';
 	import { objectsGroup } from '../../../stores/sceneStore';
 	import { setObjectWet } from '$lib/weather/wetActions.js';
 	import { wetOf } from '$lib/weather/rainCore.js';
@@ -15,3 +16,4 @@
 
 <SliderRow id="object-wetness" label="Wetness" resetValue={0} value={wet.amount} onchange={(v) => setObjectWet(uuid, { amount: v }, { gesture: true })} />
 <Toggle id="object-rain-reaches" label="Rain reaches it" checked={wet.rain} onchange={(/** @type {boolean} */ v) => setObjectWet(uuid, { rain: v })} />
+<HairRows {uuid} />

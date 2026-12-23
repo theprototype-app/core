@@ -17,11 +17,12 @@ import * as THREE from 'three';
 
 /**
  * @typedef {{key: string, vertex: string, extra?: {anchor: string, code: string}[]}} DeformVariant
- * @typedef {{kind: string, prefix: string, key: string, decl: string, vertex: string, uniforms: Record<string, any>, fragment?: string, extra?: {anchor: string, code: string}[], variant?: (material: any) => DeformVariant}} DeformSpec
+ * @typedef {{kind: string, prefix: string, key: string, decl: string, vertex: string, uniforms: Record<string, any>, fragment?: string | ((source: string) => string), extra?: {anchor: string, code: string}[], variant?: (material: any) => DeformVariant}} DeformSpec
  * 111 deform: `extra` = further `#include <anchor>` replacements (each keeps the include inside its code), for a
  * deformer that must run after skinning or correct the normal; `variant` = the key / vertex / extra for ONE material
  * (a lit slot and an unlit slot of one mesh need different code). Both absent = exactly as before.
- * `fragment` = declarations put at the top of the fragment shader (a wet object's own amount: weather/wetRuntime.js).
+ * `fragment` = declarations put at the top of the fragment shader (a wet object's own amount: weather/wetRuntime.js), or a
+ * function that rewrites it (hair/hairShader.js; one per mesh, never suffixed).
  * A mesh with a material ARRAY (several slots) is cloned slot by slot when a deformer asks with `slots: true`; the
  * deformers written before that (Body Wave, Jiggle) still get null for such a mesh, as they always did.
  * @typedef {{original: any, clone: any, deformers: Map<string, DeformSpec & {slot: number}>}} DeformRecord
@@ -58,7 +59,7 @@ function compose(record) {
 				for (const [name, uniform] of Object.entries(d.uniforms)) shader.uniforms[suffixed(name, d.prefix, d.slot)] = uniform;
 				decl += suffixed(d.decl, d.prefix, d.slot);
 				shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', suffixed(d.vertex, d.prefix, d.slot));
-				if (d.fragment) shader.fragmentShader = suffixed(d.fragment, d.prefix, d.slot) + shader.fragmentShader;
+				if (d.fragment) shader.fragmentShader = typeof d.fragment === 'function' ? d.fragment(shader.fragmentShader) : suffixed(d.fragment, d.prefix, d.slot) + shader.fragmentShader;
 				for (const x of d.extra ?? []) shader.vertexShader = shader.vertexShader.replace('#include <' + x.anchor + '>', suffixed(x.code, d.prefix, d.slot));
 			}
 			shader.vertexShader = decl + shader.vertexShader;

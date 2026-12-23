@@ -42,6 +42,8 @@ export function tickWetLazy(root) {
 		}
 	} else if (waiting.size) load(); // the last try failed
 }
+/** a bone chain's spring as wet as its object is: heavier, slower, less wind @template T @param {any} o @param {T} p @returns {T} */
+export const soaked = (o, p) => m?.soaked(o, p) ?? p;
 /** the rain has stopped and everything is dry again */
 export const driedOut = () => m?.driedOut();
 // a Set Rain that still waits belongs to the run that fired it

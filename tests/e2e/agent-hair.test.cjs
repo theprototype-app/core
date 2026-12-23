@@ -1,0 +1,67 @@
+// HAIR through the agent package: a REAL MCP stdio client (tools/agent/src/cli.js) gives a head a hair look and long hair with
+// update_objects, and every result is read back on the HOST page.
+// Run: e2e-slot --dev <tree> 7208 -- node tests/e2e/agent-hair.test.cjs
+const h = require('./helpers.cjs');
+const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
+const BASE = h.URL.replace(/\/+$/, '');
+const short = (v) => JSON.stringify(v ?? null).slice(0, 300);
+
+const onHost = (page, uuid) =>
+	page.evaluate((u) => {
+		const s = window.__tp.test.v1;
+		let g;
+		s.objectsGroup.subscribe((x) => (g = x))();
+		return { hair: g?.getObjectByProperty('uuid', u)?.userData?.hair ?? null, strands: s.hairRuntime?.strandsDebug?.() ?? [], look: s.hairRuntime?.hairDebug?.().length ?? 0 };
+	}, uuid);
+
+setTimeout(() => {
+	console.error('SCRIPT FAILED: agent-hair passed its 10 min cap');
+	process.exit(2);
+}, 600000).unref();
+
+h.run(async () => {
+	const browser = await h.launch({ args: h.GPU_ARGS });
+	const A = await h.setupPage(browser, 'host');
+	/** @type {string[]} */
+	const shaderErrors = [];
+	A.page.on('console', (m) => /THREE.*(Shader|Program)|shader error/i.test(m.text()) && shaderErrors.push(m.text().slice(0, 600)));
+	let changed = 0;
+	const B = await startBridge([BASE + '/#' + A.id], () => changed++);
+	await h.approveButton(A.page).click({ timeout: 120000 });
+	await h.eventually(async () => changed, (n) => n > 0, 'the host tools arrived', 60000);
+	let st = null;
+	for (let i = 0; i < 90 && !(st?.joined && !st.loading); i++) {
+		st = json(await call(B.client, 'status'));
+		if (!(st.joined && !st.loading)) await new Promise((r) => setTimeout(r, 1000));
+	}
+	h.check(st?.joined === true, 'premise: the agent joined');
+	const made = json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Sphere', params: [0.5, 32, 24], name: 'Head', position: [0, 1.5, 0] }] }));
+	const head = made.created?.[0]?.uuid;
+	h.check(!!head, 'premise: the agent made a head: ' + short(made));
+	const set = async (fields) => json(await call(B.client, 'update_objects', { updates: [{ uuid: head, set: Object.fromEntries(Object.entries(fields).map(([k, v]) => ['object.' + k, v])) }] }));
+
+	const look = await set({ hair: 'silky' });
+	h.check(!look.error, '1. update_objects takes a hair look: ' + short(look));
+	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.shine === 0.85 && w.look === 1 && !w.strands.length, '1. the host draws it, without strands', 30000);
+
+	const long = await set({ hairStyle: 'long' });
+	h.check(!long.error, '2. and long hair: ' + short(long));
+	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.length === 2 && w.strands[0]?.strands > 1000 && w.strands[0].broken === 0, '2. strands grow on the host', 30000);
+	await h.eventually(() => onHost(A.page, head), (w) => w.strands[0]?.low < 1, '2. they hang below the head', 20000);
+	const tuned = await set({ hairCurl: 0.6, hairColor: '#aa3311' });
+	h.check(!tuned.error, '2. the fields tune it: ' + short(tuned));
+	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.curl === 0.6 && w.hair?.color === '#aa3311', '2. the host has the curl and the colour', 20000);
+	const bad = await set({ hairCurl: 40 });
+	h.check((await onHost(A.page, head)).hair?.curl === 0.6, '2. a value out of range changes nothing: ' + short(bad));
+
+	const undo = json(await call(B.client, 'history', { action: 'undo' }));
+	h.check(!undo.error, '3. the agent takes one step back: ' + short(undo));
+	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.length === 2 && w.hair?.curl === 0.22, '3. the curl is as it was', 20000);
+	const none = await set({ hair: 'none' });
+	h.check(!none.error, '3. none takes it all off: ' + short(none));
+	await h.eventually(() => onHost(A.page, head), (w) => !w.hair && !w.look && !w.strands.length, '3. nothing is left on the host', 20000);
+
+	h.check(shaderErrors.length === 0, `no shader error (${shaderErrors[0] ?? 'none'})`);
+	await bounded(h.finish(browser), 30000);
+	process.exit(2);
+});

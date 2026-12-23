@@ -135,7 +135,7 @@
 //   shadow false (no cast/receive) · pick 'through' (select-through shells: walls, glass) ·
 //   origin [x, y, z] (the local pivot a Door preset swings about) · anim '<preset>' | [..]
 //   (door, drawer, elevator, turntable, pulse, fade — key or name; an AUTHORED clip, run it with
-//   a Play Animation node) · particles '<preset>' | {preset, ...overrides} (sparkles, fire,
+//   a Play Animation node) · hair {preset?, style?, color?, ...hairCore fields} · particles '<preset>' | {preset, ...overrides} (sparkles, fire,
 //   smoke, dust, confetti, sparks) · water '<preset>' | {preset, shape?, level?, look?, waves?, bubbles?,
 //   flow?, density?} (36: a water volume, userData.water — pool aquarium ocean lake river lava swamp toxic
 //   ice; a static sensor unless `physics` says otherwise) · bubbles {…} (a standalone bubble emitter) ·

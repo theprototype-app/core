@@ -16,6 +16,8 @@ let carriers = [];
 let tick = null;
 let loading = false;
 let ever = false;
+/** hair looks (hair/hairRuntime.js): lazy, told after each look @type {any} */
+let hair;
 
 objectsGroup.subscribe(() => {
 	wanted = true;
@@ -33,8 +35,10 @@ export function tickArraysLazy(root, now) {
 			if (o !== root && o.userData?.array) found.push(o);
 			if ([o.material].flat().some((m) => m?.userData?.relief)) relief(); // the same look finds deep relief
 			if (o.userData?.wet) wet('wake'); // the same look finds an object with a wetness of its own
+			if (o.userData?.hair) hair ??= import('./hair/hairRuntime.js').then((m) => ((hair = m), (wanted = true)), () => (hair = null));
 		});
 		carriers = found;
+		hair?.scanHair?.(root);
 	}
 	if (tick) {
 		// the last array went: one more pass lets the runtime drop its copies, then it rests

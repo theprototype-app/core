@@ -50,3 +50,11 @@ export function rainIdle(rain, now) {
 	const [film, pool] = wetAt(rain, now);
 	return rain.level === 0 && film === 0 && pool === 0;
 }
+
+/** A soaked bone chain (hair, a tail) hangs heavier, swings slower and shorter, and the wind moves it less.
+ * @template {{ gravity: number, damping: number, stiffness: number, maxOffset: number, windFollow?: number }} T @param {T} p @param {number} wet 0..1 @returns {T} */
+export function wetSpring(p, wet) {
+	if (!(wet > 0)) return p;
+	const w = Math.min(1, wet);
+	return { ...p, gravity: p.gravity + 0.6 * w, damping: Math.min(2, p.damping + 0.45 * w), stiffness: p.stiffness * (1 - 0.35 * w), maxOffset: p.maxOffset * (1 - 0.3 * w), windFollow: (p.windFollow ?? 0) * (1 - 0.65 * w) };
+}

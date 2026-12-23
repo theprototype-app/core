@@ -10,7 +10,7 @@ import { sessionNow } from '../sessionClock';
 import { createRenderTarget } from '../render';
 import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
 import { wetOf } from './rainCore.js';
-import { wetAt, rainIdle } from './rainMath.js';
+import { wetAt, rainIdle, wetSpring } from './rainMath.js';
 import { rainShown, owned, driven, zones, lookForWet } from './wetSources.js';
 import { tickRainFall, stopRainFall, lightRain, rainFallDebug } from './rainFall.js';
 import { texturesOf, setMirrorGround, scanMirror, tickMirror, stopMirror, mirrorDebug } from './wetMirror.js';
@@ -384,6 +384,34 @@ function sceneLight() {
 /** the boot's gate (wetGate.js) calls these by name */
 export { runPlayRain, noteWet, noteWetZone } from './wetSources.js';
 export const wake = () => {};
+
+/** object -> is it under a roof, by the drawn map, asked twice a second @type {WeakMap<any, { open: number, next: number }>} */
+const roofed = new WeakMap();
+/** many chains in the rain share the look at the roofs: one read-back at a time */
+let nextLook = 0;
+/** A bone chain's spring as wet as its object: what a node or the object itself says, else the rain on it.
+ * @template T @param {any} object @param {T} params @returns {T} */
+export function soaked(object, params) {
+	if (!running) return params;
+	let own = null;
+	for (let o = object; o && !own; o = o.parent) own = driven.get(o.uuid) ?? wetOf(o.userData?.wet);
+	let wet = 0;
+	if (WET[0] > 0 && own?.rain !== false) {
+		const now = performance.now();
+		let r = roofed.get(object);
+		if (!r) roofed.set(object, (r = { open: 1, next: 0 }));
+		if (WET[7] !== 1) r.open = 1;
+		else if (now > r.next && now > nextLook) {
+			r.next = now + 500;
+			nextLook = now + 30;
+			const e = object.matrixWorld.elements;
+			const state = r;
+			shelteredAt(e[12], e[13], e[14], true).then((under) => (state.open = under ? 0 : 1), () => {});
+		}
+		wet = WET[0] * r.open;
+	}
+	return /** @type {any} */ (wetSpring(/** @type {any} */ (params), Math.max(wet, own?.amount ?? 0)));
+}
 export const driedOut = () => rainIdle(get(environment).rain, sessionNow());
 /** one frame (after everything that poses a roof) @param {any} root objectsGroup */
 export function tick(root) {
@@ -459,14 +487,16 @@ export function wetDebug() {
 	return { film: WET[0], pool: WET[1], rain: WET[3], shelter: WET[7] === 1, low, materials: marked.size, own: ownMeshes.size, zones: [...WET.slice(28, 32)].filter(Boolean).length, running, fall: rainFallDebug(), mirror: mirrorDebug(), ...stats };
 }
 
-/** is a world point under something, by the drawn map? (tests) @param {number} x @param {number} y @param {number} z */
-export async function shelteredAt(x, y, z) {
+/** is a world point under something, by the drawn map? @param {number} x @param {number} y @param {number} z @param {boolean} [later] do not hold the frame up for it */
+export async function shelteredAt(x, y, z, later = false) {
 	const renderer = get(globalRenderer);
 	if (!target || !renderer) return false;
-	const { readPixelsSync } = await import('../render');
+	const { readPixels } = await import('../render');
 	const u = (x - WET[4]) * WET[6] + 0.5;
 	const v = 0.5 - (z - WET[5]) * WET[6];
+	if (!(u >= 0 && u < 1 && v >= 0 && v < 1)) return false; // past the map: open sky, as the shader has it
+	const height = (y - WET[8]) / WET[9] + 0.25 / WET[9];
 	const out = new Uint16Array(4);
-	readPixelsSync(renderer, target, Math.floor(u * target.width), Math.floor(v * target.height), 1, 1, out);
-	return THREE.DataUtils.fromHalfFloat(out[0]) > (y - WET[8]) / WET[9] + 0.25 / WET[9];
+	await readPixels(renderer, target, Math.floor(u * target.width), Math.floor(v * target.height), 1, 1, out, { async: later });
+	return THREE.DataUtils.fromHalfFloat(out[0]) > height;
 }

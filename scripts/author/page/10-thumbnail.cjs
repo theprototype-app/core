@@ -132,6 +132,8 @@ module.exports = async function sectionThumbnail(c) {
 			if (!slab) content.union(b);
 		});
 		const frame = content.isEmpty() ? box : content;
+		// long hair hangs in world space beside the objects (hair/hairStrands.js): in the picture, not in the fit
+		for (const live of liveScene?.children ?? []) if (live.name === 'hair-strands') scene.add(live.clone(false));
 		const center = frame.getCenter(new T.Vector3());
 		// FIT the box to the 16:9 frame from the 3/4 direction: every corner q (relative
 		// to the centre) needs |q.right| <= tanH * depth and |q.up| <= tanV * depth, where

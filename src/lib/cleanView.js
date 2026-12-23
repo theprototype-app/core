@@ -32,7 +32,7 @@ import { asCapture } from './captureHold.js'; // 1.92 int (#820 L3): a thumbnail
 
 /** scene-root content that is not the objects group: names a game draws */
 // ('kit-entities' = kit/entityApp's KIT_ENTITY_GROUP, spelled out: that module is the kit runtime, not a leaf)
-const CONTENT_ROOTS = new Set([ENV_ROOT, MODULE_WORLD_ROOT, 'kit-entities', 'kit-instancing-root', 'lod-group-holders', 'terrain-scatter', 'Fluid (visual)']);
+const CONTENT_ROOTS = new Set([ENV_ROOT, MODULE_WORLD_ROOT, 'kit-entities', 'kit-instancing-root', 'lod-group-holders', 'terrain-scatter', 'hair-strands', 'Fluid (visual)']);
 
 /** is this scene-root child something the GAME draws? @param {any} child @param {Set<any>} keep */
 export function isContentRoot(child, keep) {

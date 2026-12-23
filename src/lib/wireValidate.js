@@ -441,6 +441,7 @@ const PARAM_SHAPES = {
 	bubbles: (d) => PARAM_SHAPES.water(d),
 	pour: (d) => PARAM_SHAPES.water(d),
 	wet: (d) => PARAM_SHAPES.water(d),
+	hair: (d) => PARAM_SHAPES.water(d),
 	device: hasUuid,
 	camera: hasUuid,
 	// section-cut: three booleans, or null (removed); anything else is refused before the applier

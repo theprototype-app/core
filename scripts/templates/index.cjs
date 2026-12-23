@@ -50,6 +50,8 @@ const TEMPLATE_FILES = [
 	'harbour',
 	// wind zones: a stage fan and an air grate, no weather
 	'fan-stage',
+	// rain and wet surfaces: neon in the puddles, dry under the awning and by the fire
+	'night-street',
 	// 36-sim: Jiggle + Fluid tank examples
 	'jelly-room',
 	'fluid-tank-toy',

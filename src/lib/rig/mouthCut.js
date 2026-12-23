@@ -92,7 +92,7 @@ export function cutMouth(parts, m) {
 		for (const q of lips) for (let r = 0; r < rows; r++) {
 			// from the lip to the middle line, pressed up into a palate or down into a floor; flat at the corners
 			// the first ring is the lip itself: level and dark; the hollow starts behind it
-			const t = r < 2 ? r * 0.14 : 0.14 + ((r - 1) / (rows - 2)) * 0.86, w = (dot(q.p, m.side) - mid) * t, deep = Math.sin((Math.max(0, t - 0.14) / 0.86) * (Math.PI / 2)) * (s < 0 ? half * 0.4 : Math.min(half * 0.3, thick * 0.25)) * Math.max(0, Math.min(1, q.x / (reach * 0.4), (tip - q.x) / (reach * 0.3))) * Math.min(1, Math.abs(dot(q.p, m.side) - mid) / (half * 0.5));
+			const t = r < 2 ? r * 0.14 : 0.14 + ((r - 1) / (rows - 2)) * 0.86, w = (dot(q.p, m.side) - mid) * t, deep = Math.sin((Math.max(0, t - 0.14) / 0.86) * (Math.PI / 2)) * (s < 0 ? half * 0.4 : Math.min(half * 0.3, thick * 0.25)) * Math.max(0, Math.min(1, s < 0 ? q.x / (reach * 0.4) : (q.x / reach - 0.3) / 0.3, (tip - q.x) / (reach * 0.3))) * Math.min(1, Math.abs(dot(q.p, m.side) - mid) / (half * 0.5));
 			const g = q.x > 0 ? gap : 0;
 			shade.push(...(r < 2 ? [0.05, 0.03, 0.028] : r < 3 ? [0.16, 0.05, 0.05] : [0.3, 0.09, 0.09]));
 			for (let j = 0; j < 3; j++) pos.push(q.p[j] - m.side[j] * w + down[j] * s * deep + (q.turn ? -along[j] : down[j]) * s * g);

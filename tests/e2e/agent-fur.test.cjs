@@ -73,7 +73,7 @@ add(sphere(0.05).move(0.12, 0.75, 0.5).material('#101010').name('eye'));`;
 	const grown = await set(built.uuid, { fur: 'fox' });
 	h.check(!grown.error, '4. the call the answer names works: ' + short(grown));
 	await h.eventually(() => onHost(A.page, built.uuid), (w) => w.fur?.kind === 'fur', '4. the host has the record', 30000);
-	const body = built.parts?.find((p) => /^Material 1/.test(p.name))?.uuid;
+	const body = built.parts?.find((p) => /^Material.1/.test(p.name))?.uuid;
 	await h.eventually(() => onHost(A.page, body), (w) => w.coats.length === 1, '4. the host grows it', 30000);
 	const where = await A.page.evaluate(([u, body]) => {
 		const s = window.__tp.test.v1;

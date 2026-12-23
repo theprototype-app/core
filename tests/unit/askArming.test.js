@@ -106,6 +106,51 @@ describe('armed ask buttons', () => {
 			vi.useRealTimers();
 		}
 	});
+	test('a button that slides during its wait waits again where it now is', () => {
+		vi.useFakeTimers();
+		let now = 100;
+		vi.spyOn(performance, 'now').mockImplementation(() => now);
+		try {
+			const [allow] = armActions([{ label: 'Allow', action() {} }]);
+			let top = 300;
+			const node = { disabled: false, getBoundingClientRect: () => ({ left: 40, top }) };
+			armWait(node, allow);
+			const step = (/** @type {number} */ ms) => ((now += ms), vi.advanceTimersByTime(ms));
+			const press = () => pressAllowed(allow, { isTrusted: true, currentTarget: node });
+			step(ASK_ARM_MS - 50);
+			top = 240; // a row above it went away just before the wait ended
+			step(80);
+			expect(node.disabled).toBe(true);
+			expect(press()).toBe(false);
+			step(ASK_ARM_MS - 200);
+			expect(press()).toBe(false);
+			step(400);
+			expect(node.disabled).toBe(false);
+			expect(press()).toBe(true);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+	test('a button handed to another question made in the same instant waits again', () => {
+		vi.useFakeTimers();
+		let now = 5000;
+		vi.spyOn(performance, 'now').mockImplementation(() => now);
+		try {
+			const [a] = armActions([{ label: 'Allow', action() {} }]);
+			const [b] = armActions([{ label: 'Allow', action() {} }]);
+			expect(a.armAt).toBe(b.armAt);
+			const node = { disabled: false, getBoundingClientRect: () => ({ left: 40, top: 300 }) };
+			const act = armWait(node, a);
+			now += ASK_ARM_MS + 30;
+			vi.advanceTimersByTime(ASK_ARM_MS + 30);
+			expect(pressAllowed(a, { isTrusted: true, currentTarget: node })).toBe(true);
+			act.update(b); // the list gave this button to the next card
+			expect(node.disabled).toBe(true);
+			expect(pressAllowed(b, { isTrusted: true, currentTarget: node })).toBe(false);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 	test('other questions a peer or a scene can time are armed too, and Play\'s notice row checks the press', () => {
 		for (const f of ['src/lib/lockControl.js', 'src/lib/levels.js', 'src/lib/sessionProjectSync.js']) expect(read(f), f).toMatch(/armActions\(\[/);
 		const row = read('src/components/play/PlayNotices.svelte');

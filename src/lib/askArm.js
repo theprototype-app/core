@@ -6,13 +6,17 @@
 /** how long an armed question's toast buttons wait on screen before they answer */
 export const ASK_ARM_MS = 700;
 
+/** which armActions call an entry came from: a button handed from one question to the next tells them apart by it */
+let armCalls = 0;
+
 /**
  * Mark an ask's buttons as armed-after-a-wait.
- * @template {{label: string, action: () => void}} T @param {T[]} actions @returns {(T & {armAt: number})[]}
+ * @template {{label: string, action: () => void}} T @param {T[]} actions @returns {(T & {armAt: number, armId: number})[]}
  */
 export function armActions(actions) {
 	const armAt = performance.now() + ASK_ARM_MS;
-	return actions.map((a) => ({ ...a, armAt }));
+	const armId = ++armCalls;
+	return actions.map((a) => ({ ...a, armAt, armId }));
 }
 
 /**
@@ -42,7 +46,7 @@ export function shownArmed(key) {
 
 /** each armed button on screen: the time from which a press counts (never earlier than its entry's armAt) @type {WeakMap<object, number>} */
 const armedNodes = new WeakMap();
-/** where each armed button was when its wait ended, and how to start the wait again @type {WeakMap<object, {x: number, y: number, restart: () => void, apply: () => void}>} */
+/** where each armed button was when its wait began, and how to start the wait again @type {WeakMap<object, {x: number, y: number, restart: () => void, apply: () => void}>} */
 const armedPlace = new WeakMap();
 /** a button that moved further than this since its wait ended is a new target: it waits again */
 const MOVED_PX = 6;
@@ -89,14 +93,15 @@ export function armWait(node, entry) {
 		// data-arm-soft: never drawn off (keys and the pad must find it to focus); its press is refused all the same
 		if (!node.hasAttribute?.('data-arm-soft')) node.disabled = left > 0 || node.hasAttribute?.('data-arm-hold') === true;
 		if (node.dataset) node.dataset.armed = left > 0 ? 'wait' : 'ready'; // for tests: which buttons wait, and when one is ready
-		// a place once recorded stays until the next wait: a redraw must not take the button's new place as its own
-		const old = left > 0 ? null : armedPlace.get(node);
-		const p = left > 0 ? null : old ? { x: old.x, y: old.y } : placeOf(node);
+		// the place is recorded when a wait begins and stays until the next one: neither a redraw nor the end of the
+		// wait may take the button's new place as its own
+		const old = armedPlace.get(node);
+		const p = old ? { x: old.x, y: old.y } : placeOf(node);
 		if (p) {
 			armedPlace.set(node, { ...p, restart, apply });
-			// a ready button that slides (a row above it came or went) waits again where it now is, so the wait is
-			// over by the time the person has aimed at it; pressAllowed still checks the place at the press.
-			// Read each frame: a press can follow a slide within a few frames
+			// a button that slides (a row above it came or went), waiting or ready, waits again where it now is, so
+			// the wait is over by the time the person has aimed at it; pressAllowed still checks the place at the
+			// press. Read each frame: a press can follow a slide within a few frames
 			const look = () => {
 				if (mine !== watch) return;
 				const is = placeOf(node);
@@ -105,12 +110,13 @@ export function armWait(node, entry) {
 				else setTimeout(look, ARM_WATCH_MS);
 			};
 			look();
-		} else armedPlace.delete(node);
+		}
 		if (left > 0 && left !== Infinity) t = setTimeout(apply, left + 20);
 	};
 	/** the wait starts now (first draw, back in view) */
 	const restart = () => {
 		if (isArmed()) armedNodes.set(node, inView ? Math.max(e.armAt, performance.now() + ASK_ARM_MS) : Infinity);
+		armedPlace.delete(node);
 		apply();
 	};
 	restart();
@@ -140,7 +146,7 @@ export function armWait(node, entry) {
 			}
 			// the same question redrawn keeps its wait; any other one waits again (a list without keys hands this
 			// button to the next card when the one above it is answered)
-			if (typeof was?.armAt !== 'number' || e.armAt !== was.armAt || e.peerId !== was.peerId) restart();
+			if (typeof was?.armAt !== 'number' || e.armAt !== was.armAt || e.armId !== was.armId || e.peerId !== was.peerId) restart();
 			else apply();
 		},
 		destroy() {
@@ -161,9 +167,10 @@ export function armWait(node, entry) {
 export function armSettled(root) {
 	for (const b of root?.querySelectorAll?.('button') ?? []) {
 		const was = armedPlace.get(b);
-		if (!was) continue;
+		if (!was || performance.now() < (armedNodes.get(b) ?? Infinity)) continue; // a running wait is never cut short
 		// a short wait, not none: something else may have moved the card in the same frame
 		armedNodes.set(b, performance.now() + ARM_SETTLE_MS);
+		armedPlace.delete(b);
 		was.apply();
 	}
 }

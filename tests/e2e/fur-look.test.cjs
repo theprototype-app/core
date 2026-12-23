@@ -113,7 +113,8 @@ h.run(async () => {
 	const record = (page) => page.evaluate((id) => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); return g.getObjectByProperty('uuid', id)?.userData?.fur ?? null; }, ball);
 	await h.eventually(() => record(B.page), (f) => f?.length === 0.15, '2. a change reaches the peer', 10000);
 	await covers(A.page, [0, 1.4, 3.4], [0, 1, 0]);
-	h.check((await long(A.page)) > was * 2, `2. and the coat is longer (${was.toFixed(3)} to ${(await long(A.page)).toFixed(3)} m)`);
+	// it grows again a moment after the record changed, later on a busy machine
+	await h.eventually(() => long(A.page), (l) => l > was * 2, `2. and the coat is longer than ${was.toFixed(3)} m`, 15000);
 	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 	await h.eventually(() => record(B.page), (f) => f?.length === 0.05, '2. undo takes that one change back on both', 10000);
 

@@ -41,6 +41,7 @@
 	import { exitPlay, embedMode } from '$lib/playMode';
 	import { shellMenuAvailable } from '$lib/gameShell';
 	import { hudDocs } from '$lib/hudDocs';
+	import { exportMode, exportConfig } from '$lib/export/exportBoot.js';
 	import { gameId } from '$lib/gameSettings';
 	import { scenePlay } from '$lib/scenePhysics'; // 102b-play: the author's layout ships in the scene
 	import {
@@ -127,8 +128,9 @@
 	);
 	// play-hud-options: the X follows its own row, wherever a touch screen is (not the controls' choice)
 	// a player's page has nothing behind the game but its start card: where the game menu is offered, the way out is there
+	const nothingBehind = exportMode && !exportConfig?.vrButton; // an export's card would only say Play again
 	const menuNow = (/** @type {any[]} */ ..._deps) => shellMenuAvailable();
-	const exitShown = $derived(playing && !editing && exitButtonWanted($touchPrefs, coarse, $touchSeen) && !($embedMode && menuNow($isLocked, $hudDocs)));
+	const exitShown = $derived(playing && !editing && exitButtonWanted($touchPrefs, coarse, $touchSeen) && !($embedMode && (nothingBehind || menuNow($isLocked, $hudDocs))));
 
 	// play-hud-options: AUTO-HIDE. The controls fade out TOUCH_AUTOHIDE_MS after the last finger lifts and come back
 	// on the next touch anywhere. Only the LOOK fades: the input stays live, so a thumb that remembers where Jump is

@@ -1,0 +1,2 @@
+- Fixed: a scene whose only objects are animated models said it was empty and could not be exported.
+- An exported game without a VR button no longer shows the exit cross on touch screens: it covered a game's own pause button and led only to a Play button.

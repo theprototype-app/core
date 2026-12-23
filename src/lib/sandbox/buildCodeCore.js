@@ -7,6 +7,8 @@
 /** a surface's wrap (how many times its texture goes round): 0 = not wrapped, else within these, so the scaling stays finite */
 const WRAP_MIN = 1e-3;
 const WRAP_MAX = 1e6;
+/** the largest texture coordinate a part may give (scaled by at most 1 / the smallest tile: still a finite float) */
+const UV_MAX = 1e6;
 
 export const BUILD_LIMITS = Object.freeze({
 	code: 60_000, // characters of program
@@ -174,10 +176,11 @@ export function validateBuild(meta, buffers) {
 			if (Math.abs(pos[k]) > L.metres) return { error: where + 'a point is over ' + L.metres + ' m away' };
 		}
 		for (let k = 0; k < idx.length; k++) if (idx[k] >= n) return { error: where + 'a triangle uses point ' + idx[k] + ' of ' + n };
-		if (uv) for (let k = 0; k < uv.length; k++) if (!Number.isFinite(uv[k])) return { error: where + 'a uv is not a number' };
+		if (uv) for (let k = 0; k < uv.length; k++) if (!(Math.abs(uv[k]) <= UV_MAX)) return { error: where + 'a uv is not a number, or over ' + UV_MAX };
 		if (col) for (let k = 0; k < col.length; k++) if (!Number.isFinite(col[k])) return { error: where + 'a colour is not a number' };
 		if (!whole(it.mat, materials.length)) return { error: where + 'no such material' };
-		const wrap = Array.isArray(it.wrap) && it.wrap.length === 2 && it.wrap.every((/** @type {any} */ v) => typeof v === 'number' && (v === 0 || (v >= WRAP_MIN && v <= WRAP_MAX))) ? [it.wrap[0], it.wrap[1]] : null;
+		// per way round: too small to scale by = not wrapped that way (the tile scale stays), too large = the most
+		const wrap = Array.isArray(it.wrap) && it.wrap.length === 2 && it.wrap.every((/** @type {any} */ v) => typeof v === 'number') ? it.wrap.map((/** @type {number} */ v) => (v >= WRAP_MIN ? Math.min(v, WRAP_MAX) : 0)) : null;
 		const wear = it.wear ?? [];
 		if (!Array.isArray(wear) || wear.length > 4 || !wear.every((w) => whole(w, wears.length))) return { error: where + 'its wear is not usable (at most 4 on one part)' };
 		const drape = drapeOf(it.drape);

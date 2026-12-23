@@ -307,7 +307,7 @@ const STRAND_BODY = /* glsl */ `
 	vec3 shade = material.diffuseColor * (1.0 + (0.5 * r + 0.6 * lockR) * vary) * mix(vec3(1.0), vec3(1.12, 0.98, 0.84), (vHsR.y - 0.35) * vary * 1.4 * apart);
 	shade *= mix(0.6, 1.0, smoothstep(0.0, 0.6, along)) * mix(0.92, 1.3, along); // dark at the roots, bleached at the tips
 	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.15 * hrWet)) * (1.0 - 0.62 * hrWet);
-	shade = mix(shade, hsSkin, vHsF);
+	shade = mix(shade, hsSkin * (1.0 - 0.4 * hrWet), vHsF); // wet skin is darker too
 	material.diffuseColor = shade;
 	material.diffuseContribution = shade;
 	hrShift = hrA.z + (0.11 * r + 0.05 * lockR) * vary;
@@ -439,7 +439,7 @@ void hsStrand() {
 	if (fine) lock = vec3(0.0);
 	hsN = normalize(up * 1.15 - T * dot(up, T) * 0.6 - normalize(lock + up * 1e-5) * 0.7 * hsWet * smoothstep(0.1, 0.5, t) * min(1.0, 0.3 * reach / max(length(lock), 1e-5)));
 	// new hair at a crown comes up among the old: it is told apart only further down
-	float under = fine ? 0.75 : mix(mix(0.75, 0.34 + 0.36 * aRand.w, edge), bed ? 0.3 : clamp(high * 0.85 + 0.2 * t, 0.0, 1.0), smoothstep(0.05, 0.45, t));
+	float under = fine ? 0.75 - 0.45 * hsWet : mix(mix(0.75, 0.34 + 0.36 * aRand.w, edge), bed ? 0.3 : clamp(high * 0.85 + 0.2 * t, 0.0, 1.0), smoothstep(0.05, 0.45, t));
 	hsK = vec4(t, position.x * 2.0, under, px / sqrt(keep));
 }
 `;

@@ -11,7 +11,7 @@ import { singleFlight } from '../../src/lib/sim/singleFlight.js';
 /** a rapier module nobody has initialised yet */
 async function freshRapier() {
 	vi.resetModules();
-	return (await import('@dimforge/rapier3d-compat')).default;
+	return (await import('@dimforge/rapier3d-simd-compat')).default;
 }
 /** rapier frees each wasm object from a FinalizationRegistry made when its module loads; this one never calls back */
 class InertRegistry {

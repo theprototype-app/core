@@ -18,7 +18,7 @@ paths:
 ---
 # Physics: rules
 
-The rapier step, who steps the world, the walker's queries, knocks and throws. Spawner and colliders: `physics-objects.md`.
+The rapier step, who steps the world, the walker's queries, knocks and throws. Spawner and colliders: `physics-objects.md`. Rapier: `physics-engine.md`.
 
 ## Step and bodies
 - **Build every body through `createBodyFor`.** A copy drifts on its conventions: world-aligned start with `initialQuat` compensating, hull at origin versus primitive at AABB centre, sleep off, animated becomes kinematic. Check a change with a byte-identical `physicsDebug` comparison. (`physics.js`)

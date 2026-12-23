@@ -5,7 +5,7 @@
 // counterfactual that lets it fall to the ground.
 import { describe, test, expect, beforeAll } from 'vitest';
 import * as THREE from 'three';
-import RAPIER from '@dimforge/rapier3d-compat';
+import RAPIER from '@dimforge/rapier3d-simd-compat';
 import { normalizeScatter, scatterColliderOf, encodeInstances, SCATTER_COLLIDERS } from '../../src/lib/terrainScatterCore.js';
 import { scatterShapeOf, scatterColliderDescs, terrainScatterDescs, HULL_MAX_POINTS } from '../../src/lib/scatterColliders.js';
 

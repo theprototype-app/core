@@ -42,6 +42,8 @@ export default [
 	'assign_shader',
 	'bake_shader',
 	'bake_mesh_maps',
+	'add_relief',
+	'drape_cloth',
 	'describe_shader_nodes',
 	'preview_shader',
 	'shader_code',

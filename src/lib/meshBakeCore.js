@@ -384,8 +384,10 @@ export function openSampler(bvhs, samples, far, eps) {
 /**
  * Soft shading at every vertex of a mesh (no UVs needed): how open each one is, 0..1. Vertices at one place with one
  * normal get one value, so a split seam does not show.
- * @param {{target: BakeMesh, near?: BakeMesh | null, samples?: number, aoDistance?: number}} job
- * @returns {{open: Float32Array, aoDistance: number}}
+ * With `end` (a performance.now()) it stops there and gives `open: null`.
+ * @template {number | undefined} [E=undefined]
+ * @param {{target: BakeMesh, near?: BakeMesh | null, samples?: number, aoDistance?: number, end?: E}} job
+ * @returns {{open: E extends number ? Float32Array | null : Float32Array, aoDistance: number}}
  */
 export function bakeVertexAo(job) {
 	const { target } = job;
@@ -400,6 +402,7 @@ export function bakeVertexAo(job) {
 	const seen = new Map();
 	const q = Math.min(aoDistance, radiusOf(p)) * 1e-3;
 	for (let i = 0; i < open.length; i++) {
+		if (job.end !== undefined && (i & 255) === 0 && performance.now() > job.end) return { open: /** @type {any} */ (null), aoDistance };
 		P.fromArray(p, i * 3);
 		N.fromArray(n, i * 3);
 		const key = [P.x, P.y, P.z].map((v) => Math.round(v / q)).join() + '|' + [N.x, N.y, N.z].map((v) => Math.round(v * 50)).join();
@@ -407,7 +410,7 @@ export function bakeVertexAo(job) {
 		if (v === undefined) seen.set(key, (v = openAt(P, N, seen.size)));
 		open[i] = v;
 	}
-	return { open, aoDistance };
+	return { open: /** @type {any} */ (open), aoDistance };
 }
 
 /**

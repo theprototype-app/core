@@ -36,7 +36,6 @@ export default {
 			label: 'Fired Object',
 			defaults: {},
 			inputs: ['trigger'],
-			note: 'The object the wired trigger fired for last.',
 			sockets: { out: 'object', in: { trigger: 'event' } },
 			card: 'AnimationNode',
 			eval(node, { allEdges }, rt) {
@@ -72,7 +71,6 @@ export default {
 			defaults: {},
 			inputs: ['target'],
 			inputLabels: { target: 'target object' },
-			note: 'Speed in m/s; direction in degrees (0 = +x, 90 = -z). With no object it reads the wind at the origin.',
 			sockets: { out: 'number', in: { target: 'object' }, outHandles: { direction: 'number', vector: 'vector3' } },
 			card: 'AnimationNode',
 			eval(node, { input, time }, rt) {
@@ -158,7 +156,6 @@ export default {
 				{ key: 'gust', kind: 'range', min: 0, max: 1, step: 0.05 },
 				{ key: 'enabled', kind: 'toggle', label: 'on' }
 			],
-			note: 'While it is on, this is the wind of the scene; off gives the scene its own wind back.',
 			sockets: { out: 'effect', in: { strength: 'number', direction: 'number', gust: 'number', enabled: 'boolean' } },
 			card: 'AnimationNode'
 		},
@@ -230,7 +227,6 @@ export default {
 				{ key: 'spread', kind: 'range', min: 0, max: 5, step: 0.1 }
 			],
 			// the two things that WILL be reported otherwise
-			note: 'Copies exist only while the simulation runs. Never saved. The host spawns; every peer receives the copy.',
 			// B7: a spawner's Object Selector names the TEMPLATE it copies, not a target it
 			// writes to — but the channel is the same one, so no coercion table change
 			// B7: `source` is the alternative to an Object Selector edge (impulse's `target`
@@ -265,7 +261,6 @@ export default {
 				{ key: 'lifetime', kind: 'range', min: 0, max: 600, step: 1, label: 'seconds (0 = for the run)' },
 				{ key: 'cap', kind: 'range', min: 1, max: 64, step: 1, label: 'most at once (oldest go)' }
 			],
-			note: 'Marks exist only while the game runs. The peer running physics stamps; everyone sees the same marks.',
 			sockets: { out: 'effect', in: { trigger: 'event', source: 'object', target: 'object', point: 'vector3', normal: 'vector3' } },
 			card: 'AnimationNode'
 		}

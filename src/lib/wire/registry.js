@@ -318,6 +318,7 @@ export const OBJECT_PARAMS = Object.freeze({
 	water: {},
 	bubbles: {},
 	pour: {},
+	wet: {},
 	device: {},
 	camera: {},
 	sectionCut: {}, // section-cut: a cut's {on, flip, visitors} (sectionCutCore.js)

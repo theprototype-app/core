@@ -6,6 +6,8 @@ import * as THREE from 'three';
 import { setToneMapping, setExposure } from './render/mainRenderer.js';
 import { markShadowsDirty } from './render/shadowUpdates.js';
 import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08
+import { rainOf } from './weather/rainCore.js';
+import { wet, driedOut } from './weather/wetGate.js';
 import { writable, get } from 'svelte/store';
 import { isLocked, globalScene, globalRenderer, objectsGroup, backgroundColor, TControls, passthroughActive, roomLook, skyOverRoom, pokeScene } from '../stores/sceneStore';
 import { peers } from '../stores/appStore';
@@ -788,7 +790,7 @@ export function watchEnvironmentWrites(fn) {
 }
 
 /** Apply a state change locally, persist and replicate @param {any} partial @param {boolean} [replicate] */
-function commit(partial, replicate = true) {
+export function commit(partial, replicate = true) {
 	previewState = null;
 	if (replicate) localWrite?.();
 	// a gesture writes several times inside one millisecond; peers take only a strictly newer stamp
@@ -802,7 +804,7 @@ function commit(partial, replicate = true) {
 /**
  * 85 H4 / H5 / H7: a whole environment state through the one write path — the agent's set_sky / set_light
  * and their undo (the `environment` history kind, ai/sceneSetupHistory.js). Persists, applies, replicates.
- * @param {{preset?: string, exposure?: number, customPreset?: any, lights?: any[], lodBias?: number, shadowLevel?: string, looks?: any, wind?: any}} state
+ * @param {{preset?: string, exposure?: number, customPreset?: any, lights?: any[], lodBias?: number, shadowLevel?: string, looks?: any, wind?: any, rain?: any}} state
  */
 export function commitEnvironment(state) {
 	commit({
@@ -815,7 +817,9 @@ export function commitEnvironment(state) {
 		// tpenv-v1: the scene's named looks ride the same step (an entry from before them has none and leaves them alone)
 		...(state.looks !== undefined ? { looks: looksOf(state) } : {}),
 		// the wind too: only a caller that names it changes it (null = still air)
-		...(state.wind !== undefined ? { wind: windOf(state.wind) ?? undefined } : {})
+		...(state.wind !== undefined ? { wind: windOf(state.wind) ?? undefined } : {}),
+		// the rain rides it the same way: null clears it, a caller that does not name it leaves it alone
+		...(state.rain !== undefined ? { rain: rainOf(state.rain) ?? undefined } : {})
 	});
 }
 
@@ -1175,6 +1179,7 @@ export function applyRemoteEnvironment(data) {
 		...(shadowLevelOf(data.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(data.shadowLevel) } : {}),
 		...(looksOf(data) ? { looks: looksOf(data) } : {}),
 		...(windOf(data.wind) ? { wind: windOf(data.wind) } : {}),
+		...(rainOf(data.rain) ? { rain: rainOf(data.rain) } : {}),
 		changedAt: data.changedAt
 	});
 	applyEnvironment();
@@ -1225,6 +1230,8 @@ export function setSceneShadowLevel(level) {
 	if (v === shadowLevelOf(get(environment).shadowLevel)) return;
 	commit({ shadowLevel: v === 'basic' ? undefined : v });
 }
+
+environment.subscribe((state) => state.rain && wet('wake')); // weather/wetRuntime.js draws it
 
 /** S0 measurement only (debug hook): draw as another tier would, to price Soft / Far on a capped device. */
 let shadowTierOverride = /** @type {null | 'pc' | 'phone' | 'quest'} */ (null);
@@ -1299,6 +1306,7 @@ contactShadowsMode.subscribe(() => {
  * which is why there is no separate fog field: a custom sky IS a customPreset. */
 export function environmentSnapshot() {
 	const state = get(environment);
+	const rain = driedOut() ? null : rainOf(state.rain); // a scene that dried out saves as a dry one
 	const stock =
 		(state.preset ?? 'studio') === 'studio' &&
 		(state.exposure ?? 1) === 1 &&
@@ -1307,7 +1315,8 @@ export function environmentSnapshot() {
 		lodBiasOf(state) === 1 &&
 		shadowLevelOf(state.shadowLevel) === 'basic' &&
 		!looksOf(state) &&
-		!windOf(state.wind);
+		!windOf(state.wind) &&
+		!rain;
 	if (stock) return null;
 	return {
 		preset: state.preset,
@@ -1318,6 +1327,7 @@ export function environmentSnapshot() {
 		...(shadowLevelOf(state.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(state.shadowLevel) } : {}),
 		...(looksOf(state) ? { looks: looksOf(state) } : {}),
 		...(windOf(state.wind) ? { wind: windOf(state.wind) } : {}),
+		...(rain ? { rain } : {}),
 		changedAt: state.changedAt ?? 0
 	};
 }
@@ -1341,6 +1351,7 @@ export function environmentRestore(payload, replicate = false) {
 				...(shadowLevelOf(payload.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(payload.shadowLevel) } : {}),
 				...(looksOf(payload) ? { looks: looksOf(payload) } : {}),
 				...(windOf(payload.wind) ? { wind: windOf(payload.wind) } : {}),
+				...(rainOf(payload.rain) ? { rain: rainOf(payload.rain) } : {}),
 				changedAt: nextStamp(get(environment).changedAt || 0)
 			}
 		: { ...defaultState(), ...(looksOf(payload) ? { looks: looksOf(payload) } : {}), changedAt: nextStamp(get(environment).changedAt || 0) };

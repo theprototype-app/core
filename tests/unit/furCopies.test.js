@@ -54,6 +54,15 @@ afterEach(() => {
 });
 
 describe('a furry object and its copies', () => {
+	it('a cloth keeps the painted coat: the coat would stand where the cloth hung at first', () => {
+		const mesh = root.children[0].children[0];
+		mesh.userData.cloth = { stiff: 0.5 };
+		scan();
+		expect(coats(scene)).toEqual([]);
+		delete mesh.userData.cloth;
+		scan();
+		expect(coats(scene).length).toBe(2);
+	});
 	it('the coat is no part of the object, so nothing that copies or saves it takes it', () => {
 		expect(coats(root)).toEqual([]);
 		expect(coats(root.children[0].clone(true))).toEqual([]);

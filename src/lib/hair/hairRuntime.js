@@ -73,6 +73,10 @@ function write(u, h) {
 	u.hrOwn.value.set(own.r, own.g, own.b, h.color ? 1 : 0);
 }
 
+/** A cloth or a rope: what hangs in the picture is a surface of its own (softbody/), so what grows on the mesh would stand where it hung at first.
+ * @param {any} o */
+const hangs = (o) => !!(o.userData?.cloth || o.userData?.rope);
+
 /** After each look at the tree. @param {any} root objectsGroup */
 export function scanHair(root) {
 	const tier = shadowTier(get(globalRenderer));
@@ -92,7 +96,7 @@ export function scanHair(root) {
 		if (grown) bare = bareParts(o);
 		// many copies drawn as one mesh (an array, scatter) keep the painted coat: one that grew would stand on none of them
 		if (coat && bare?.has(o)) hair = coat = null; // its own children too: a pupil on an eye
-		if (coat && o.isMesh && !o.isInstancedMesh && o.geometry?.attributes?.position && [o.material].flat().every(Boolean) && [o.material].flat().length) furry.push([o, coat, holder]);
+		if (coat && o.isMesh && !o.isInstancedMesh && !hangs(o) && o.geometry?.attributes?.position && [o.material].flat().every(Boolean) && [o.material].flat().length) furry.push([o, coat, holder]);
 		if (hair && o.isMesh && o.geometry?.attributes?.position && o.material && (Array.isArray(o.material) ? o.material : [o.material]).every(canBeHair)) {
 			let e = meshes.get(o);
 			if (!e || e.low !== low || e.geometry !== o.geometry || e.source !== holder || !hasDeformer(o, ID)) {
@@ -116,7 +120,7 @@ export function scanHair(root) {
 			write(e.u, hair);
 			if (coat && shade < 0.5) e.u.hrCap.value.w = shade;
 			next.set(o, e);
-			if (hair.length > 0) long.push([o, hair, holder]);
+			if (hair.length > 0 && !hangs(o)) long.push([o, hair, holder]);
 		}
 		for (const c of o.children) walk(c, hair, holder, coat, bare);
 	};

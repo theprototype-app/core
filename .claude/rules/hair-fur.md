@@ -34,6 +34,7 @@ Scope: the hair look on a mesh (`hairShader.js`: `hairFragment`) and the long ha
 - **Read a record through `furOf`, never raw.** A peer's or a file's numbers are stored as they came; the read is where they are clamped. (`furCore.js`)
 - **A coat is a child of the scene, not of its object.** Under the object it would be copied by duplicate, paste and kits, and saved. It carries `userData.local`, and `furCopies.test.js` guards it. (`furRuntime.js` `grow`)
 - **List a new drawn part in `CONTENT_ROOTS` and in photo mode's `meshKind`.** Otherwise clean pictures hide it, or a path-traced photo calls it flat text. (`cleanView.js`, `photo/photoCore.js`)
+- **Nothing grows on a mesh that is drawn as something else.** Many copies in one mesh, a cloth and a rope keep the painted coat; add the next such kind there. (`hairRuntime.js` `hangs`)
 - **Read `_fur` through `furPaint`, never straight off the geometry.** Any file or program can bring one, of any size; it counts only with one entry a point. A program sets it with `part.fur()`, and every kit step that rebuilds a part's points has to carry it along. (`furCore.js`, `sandbox/guestBuild.js`)
 - **How much is drawn is this device's own: change it only in `FUR_LEVELS`.** Nothing about a level is saved or sent. `furGovernor` only steps down, since a coat that comes and goes looks worse than a plain one. A headset gets the painted coat.
 - **One record is one animal.** Its meshes share the hairs by skin area and one length; `bareParts` keeps eyes and claws bare. Do not give each mesh its own budget. (`herd`)

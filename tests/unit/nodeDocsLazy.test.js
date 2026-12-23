@@ -14,6 +14,8 @@ describe('nodeDocsLazy', () => {
 		expect(lazy.nodeDocOrLoading('time')).toBe(nodeDoc('time'));
 		expect(nodeDoc('time').length).toBeGreaterThan(20);
 		expect(lazy.nodeDocOrLoading('nope-not-a-node')).toBe('');
+		expect(lazy.nodeNoteLazy('lightning')).toMatch(/At most two flashes a second/);
+		expect(lazy.nodeNoteLazy('constructor')).toBe('');
 		expect(await lazy.ensureNodeDocs()).toBe(await lazy.ensureNodeDocs());
 	});
 });

@@ -1,5 +1,6 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
+import { stormSun } from '../storm/stormHook.js';
 import { get } from 'svelte/store';
 import { objectsGroup, TControls, selectedObjects, lockedObjects } from '../../stores/sceneStore';
 import { HELPER_LAYER } from '../helperLayer';
@@ -1309,14 +1310,17 @@ function findLights() {
 const _sp = new THREE.Vector3();
 const _tp = new THREE.Vector3();
 function updateSky() {
-	if (sunLight && sunLight.visible) {
-		_sp.setFromMatrixPosition(sunLight.matrixWorld);
-		_tp.setFromMatrixPosition(sunLight.target?.matrixWorld ?? new THREE.Matrix4());
+	// a lightning strike brighter than the sun is what the crests catch, while it lasts
+	const flash = stormSun.light;
+	const sun = flash && flash.intensity > (sunLight?.visible ? sunLight.intensity : 0) ? flash : sunLight;
+	if (sun && sun.visible) {
+		_sp.setFromMatrixPosition(sun.matrixWorld);
+		_tp.setFromMatrixPosition(sun.target?.matrixWorld ?? new THREE.Matrix4());
 		const d = _sp.sub(_tp);
 		if (d.lengthSq() > 1e-8) shared.uSunDir.value.copy(d.normalize());
 		shared.uSunColor.value
-			.copy(sunLight.color)
-			.multiplyScalar(Math.min(3, sunLight.intensity) * 0.6);
+			.copy(sun.color)
+			.multiplyScalar(Math.min(3, sun.intensity) * (sun === flash ? 0.16 : 0.6));
 	} else {
 		shared.uSunDir.value.set(0.4, 0.8, 0.3).normalize();
 		shared.uSunColor.value.setRGB(0.8, 0.8, 0.8);

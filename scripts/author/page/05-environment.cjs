@@ -69,6 +69,7 @@ module.exports = async function sectionEnvironment(c) {
 		s.environment.applyCustomPreset(payload);
 		s.environment.setEnvironment('custom', env.exposure ?? 1);
 	} else if (d.env) s.environment.setEnvironment(d.env.preset ?? d.env, d.env.exposure ?? 1);
+	if (d.env?.storm) s.environment.setSceneStorm(d.env.storm); // lightning, thunder, storm clouds
 	if (typeof d.gravity === 'number') s.scenePhysics.setSceneGravity(d.gravity);
 	// B8: the whole scenePhysics block (ground/bounds/material/damping/play), not
 	// just gravity — a physics GAME is authored in these numbers. setScenePhysics

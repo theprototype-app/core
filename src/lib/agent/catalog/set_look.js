@@ -434,7 +434,7 @@ export default {
 			full: 'set_sky',
 			title: 'Change the sky and fog',
 			marks: { destructive: true },
-			actionBrief: 'The sky and the air: preset (daylight, sunset, night, clearsky, starlight …), hdri = a sky by name (never a URL), background, fog, exposure, wind.',
+			actionBrief: 'The sky and air: preset (daylight, sunset, night, starlight …), hdri = a sky by name (never a URL), background, fog, exposure, wind, storm.',
 			description: 'The sky and the air: a look preset (studio, daylight, sunset, night, classic, clearsky, meadow, sunrise, starlight, space, photostudio, product, cinematic, stylised), a sky image by name (clearsky, meadow, sunrise, starlight, photostudio; a search_assets HDRI id "cc0:polyhaven/<id>" (fetched into the library once) or "lib:<hash>"; or {hash} of an HDR in the library: upload your own .hdr / .exr with assets upload; never a URL) with rotation, intensity, blur and Sky quality (auto / standard / high / max, plus a minimum), a background colour or {top, bottom} gradient, fog ({color, near, far} in metres; {color, density} for distance fog; {color, density, base, thickness} for ground fog lying from base up over thickness metres; null = none), exposure and wind (still, breeze, windy, strong, storm, or {strength m/s, direction, gust}: new sway, jiggle, plants and particles move in it). "Make it night": preset night or hdri starlight + a dark fog. Changes the whole scene\'s look, so the host is asked first: it answers needsConfirm, then repeat with confirmId. One undo step.',
 			permission: 'prepare only',
 			everyday: true,
@@ -479,6 +479,21 @@ export default {
 						}
 					},
 					exposure: { type: 'number', minimum: 0.1, maximum: 4 },
+					storm: {
+						type: ['string', 'object', 'null'],
+						description: 'lightning and thunder: distant, rolling, violent, off, or {style, fields}; best on a dark sky. One bolt on a trigger = a Lightning node',
+						properties: {
+							style: { type: 'string', enum: ['distant', 'rolling', 'violent'] },
+							intensity: { type: 'number', minimum: 0, maximum: 1 },
+							rate: { type: 'number', minimum: 0.5, maximum: 20, description: 'strikes a minute' },
+							near: { type: 'number', minimum: 20, maximum: 5000 },
+							far: { type: 'number', minimum: 20, maximum: 5000 },
+							bolts: { type: 'number', minimum: 0, maximum: 1, description: 'share seen as a bolt; the rest light the clouds' },
+							thunder: { type: 'number', minimum: 0, maximum: 1 },
+							clouds: { type: 'number', minimum: 0, maximum: 1 },
+							color: { type: 'string', description: '#rrggbb' }
+						}
+					},
 					wind: {
 						type: ['string', 'object', 'null'],
 						description: 'still, breeze, windy, strong, storm; or {strength (m/s), direction (degrees it blows toward: 0 = +x, 90 = -z), gust 0-1} changing only what is given; null = still',

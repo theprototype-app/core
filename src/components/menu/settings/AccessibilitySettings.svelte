@@ -14,7 +14,12 @@
 	import ThemedSelect from '../../ui/ThemedSelect.svelte';
 	import Segmented from '../../ui/Segmented.svelte';
 	import { uiScale, UI_SCALES, DEFAULT_UI_SCALE } from '$lib/uiScale';
-	import { motionPref, MOTION_PREFS, systemReducedMotion, normalizeMotion } from '$lib/motion';
+	import { motionPref, MOTION_PREFS, systemReducedMotion, normalizeMotion, flashPref, normalizeFlash } from '$lib/motion';
+	const FLASH_PREFS = [
+		{ value: 'system', label: 'Follow motion' },
+		{ value: 'reduce', label: 'Reduce' },
+		{ value: 'standard', label: 'Standard' }
+	];
 	import Toggle from '../../ui/Toggle.svelte';
 	import { editorCaptions } from '$lib/captionsPref';
 	import { theme } from '$lib/themes';
@@ -64,6 +69,14 @@
 			keywords="reduce motion animation animations transitions vestibular dizzy instant prefers-reduced-motion"
 		>
 			<Segmented id="motion" label="Motion" options={MOTION_PREFS} value={$motionPref} onchange={(v) => motionPref.set(normalizeMotion(v))} />
+		</SettingRow>
+		<SettingRow
+			id="row-flash"
+			label="Flashing lights"
+			description="Lightning and screen flashes. Reduce turns them into a slow, soft glow. Standard still never flashes more than twice a second."
+			keywords="flash flashing lights lightning strobe photosensitive epilepsy seizure storm"
+		>
+			<Segmented id="flash" label="Flashing lights" options={FLASH_PREFS} value={$flashPref} onchange={(v) => flashPref.set(normalizeFlash(v))} />
 		</SettingRow>
 	</Section>
 	<Section variant="card" label="Hearing" badge="This device">

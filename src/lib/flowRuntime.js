@@ -103,6 +103,7 @@ import { safeStorage } from './safeStorage';
 import { sceneValueKey, sceneReadKey, readStored, writeStored } from './gameStorage';
 import { sendToPage, pageEventValues } from './embedHook.js';
 import { runPlayLook } from './playLookHook.js'; // tpenv-v1
+import { runStorm, stormMoment } from './storm/stormHook.js';
 import { relief } from './relief/reliefGate.js';
 import { wet } from './weather/wetGate.js';
 import { lazyOnce } from './lazyOnce.js';
@@ -2869,6 +2870,11 @@ function transportDoc() {
  */
 function beatSourceMoment(node, nowT, ahead) {
 	if (!synced) return null;
+	// the storm has its own schedule, off the same clock and never sent (On Lightning)
+	if (nodeScheduleOf(node.type)?.beat === 'storm') {
+		const at = stormMoment(node.data ?? {}, dayBaseMs() / 1000 + nowT, ahead);
+		return at === null ? null : at - dayBaseMs() / 1000;
+	}
 	const state = transportDoc();
 	if (!state?.playing) return null;
 	const base = dayBaseMs();
@@ -6898,6 +6904,8 @@ const RT = {
 	runGameFeelAction,
 	runGameFeelFx,
 	runPlayLook,
+	/** Lightning / Set Storm @param {any} node @param {any} data @param {number} stamp */
+	runStorm: (node, data, stamp) => runStorm(node.type, { data, id: node.id, at: stampWall(stamp) / 1000 }),
 	relief,
 	/** Set Rain: the trigger's stamp (flow clock, s) as session time, so every screen starts the same soak
 	 * @param {any} level @param {any} seconds @param {number} stamp @param {number} time */

@@ -741,7 +741,7 @@ export const ACTION_BRIEF = freeze({
 	"set_post": "The scene's post effects (bloom, vignette, tonemapping, grain, godrays, volumetricfog, ao …), matched by id or kind: a repeat does not stack a second bloom.",
 	"get_post": "The look stack as it is, and every effect kind.",
 	"create_post_graph": "A custom post effect: a preset, or a shader graph as text.",
-	"set_sky": "The sky and the air: preset (daylight, sunset, night, clearsky, starlight …), hdri = a sky image by name (never a URL), background, fog, exposure. \"Make it night\": preset night.",
+	"set_sky": "The sky and the air: preset (daylight, sunset, night, clearsky, starlight …), hdri = a sky image by name (never a URL), background, fog, exposure, wind. \"Make it night\": preset night.",
 	"set_light": "The SCENE's own lighting: sun (or null for none), ambient, environment lights and shadowQuality. A lamp or spot is an object: create_objects kind light makes it, update_objects changes it.",
 	"get_environment": "Read the scene's sky and light, and its named looks.",
 	"set_quality": "Ask the person to change THIS device's quality (high, medium, low, auto; hold; full). They are asked on their own screen, once per app; never anyone else's device or the scene.",

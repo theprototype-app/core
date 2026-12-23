@@ -1,2 +1,5 @@
 - **Rain and wetness** in Configure Scene: rain falls, surfaces turn dark and glossy, puddles gather on level ground, and anything under a roof stays dry. Pick a preset (Damp, Wet street, Downpour) or press Start rain and Stop rain to watch the scene soak and dry. Everyone in the session sees the same.
 - **Wetness** on any object with a Standard or Physical material (Inspector, Material), and three nodes: Set Rain, Wetness, and Wet Zone (a fire keeps the ground round it dry, a sprinkler wets it). Connected AI apps can set all of it too.
+- **Puddles mirror the scene** on a computer: lit windows, neon and lamps show in standing water and draw out into long lines on wet stone. Nearby lamps light the falling rain, splashes throw up small drops, and water drips off roof edges.
+- **Rain in the Cinematic view**: wet surfaces, puddles and the falling rain are drawn there too.
+- **New example scene: Night street in the rain**, an old town street with neon lettering, a dry spot under the awning and another by the fire.

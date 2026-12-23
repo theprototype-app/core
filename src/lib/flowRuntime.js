@@ -135,7 +135,7 @@ import { applyHighlight, applyPress, prunePressNodes } from './motion/pressNodes
 import { isHovered } from './hoverState.js'; // 85 I2
 import { openEvent } from './motion/tweenCore.js';
 // 85 N5: Wind Sway + Flowing Water (vertex deformers + map scroll, a three leaf)
-import { applyWindSway, applyWaterFlow, pruneSwayNodes } from './motion/swayNodes.js';
+import { needWind, windRt } from './wind/windField.js'; // the sway / water / wind runtime, lazy
 // 85 N3: Ambient Animal (a three leaf over motionNodes' Wander) + where the players are (stores only)
 import { applyAmbientAnimal, ambientRead, tickAmbientNodes } from './motion/ambientNodes.js';
 import { playerPositions } from './motion/players.js';
@@ -5188,9 +5188,12 @@ function tickIdleSway(time) {
 		liveSway.add(key);
 		// each figure on its own phase (from its uuid), so a crowd does not breathe as one
 		const phase = (parseInt(o.uuid.slice(0, 4), 16) || 0) / 6553.6;
-		applyWindSway(o, { ...IDLE_SWAY, direction: (phase * 36) % 360 }, time + phase, { key });
+		windNow()?.applyWindSway(o, { ...IDLE_SWAY, direction: (phase * 36) % 360 }, time + phase, { key });
 	}
 }
+
+/** the wind runtime, fetched when a node first asks */
+const windNow = () => windRt ?? void needWind();
 
 /** 85 N5: the Wind Sway / Flowing Water (node, object) keys driven this tick @type {Set<string>} */
 let liveSway = new Set();
@@ -6345,8 +6348,8 @@ function runTick(now) {
 	liveLights = new Set();
 	// gaps-kits: a Mannequin with Idle sway on breathes (the Wind Sway deformer, gentle and windless)
 	tickIdleSway(effectTime(time));
-	// 85 N5: a sway / water node that went away puts the original material back
-	pruneSwayNodes(liveSway);
+	// 85 N5: + a sway / water node that went away puts the original material back
+	windRt?.tickWind(nodes, (/** @type {any} */ n) => resolveInputs(n, nodes, edges, time, ctx), effectTime(time), liveSway);
 	liveSway = new Set();
 	// 85 I2: a highlight that went away puts the authored glow back
 	prunePressNodes(liveHighlights);
@@ -6784,6 +6787,7 @@ export function startFlowRuntime() {
 		// 102-boot-diet: the graph watch is the scene loader's moment (a load, a joiner's node sync, a node
 		// added by hand), so the behaviours chunk is fetched while the rest of the scene is still arriving
 		if (!behavioursRef && hasBehaviourNode(allNodes())) loadBehaviours();
+		if (allNodes().some((n) => n.type === 'setwind')) needWind(); // nothing it drives would ask
 		// 36 U11: muted nodes and the editor-only kinds (group, note) are not evaluated; 55 Q1: nor dormant graphs
 		rebuildRuntimeGraph();
 		applyColors();
@@ -6851,13 +6855,12 @@ const RT = {
 	applyToggleAnim,
 	applyTween,
 	applyWander,
-	applyWaterFlow,
-	applyWindSway,
 	firePathEvent,
 	isLocked,
 	jointCommand,
 	/** @param {string} key a Wind Sway / Flowing Water (node, object) key driven this frame */
 	noteLiveSway: (key) => liveSway.add(key),
+	windNow,
 	noteTweenRead,
 	originOffsetOf,
 	originPivotOf,

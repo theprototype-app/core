@@ -1,5 +1,6 @@
 import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 import { resolveLook, stateFromLook, lookFromState, lookNameOf, sanitizeLooks, MAX_LOOKS } from '../tpenvCore.js'; // tpenv-v1
+import { windOf, MAX_WIND } from '../wind/windOf.js';
 // Roadmap 85 H3-H7 — the PURE half of the scene-setup tools (imports nothing; the unit layer runs it).
 //
 //   set_sky          a look preset, an HDRI sky by name (+ rotation, strength, blur, Sky quality, minimum), the
@@ -59,7 +60,7 @@ export const DENSITY_FAR = 2;
 export function planSky(args, now) {
 	const a = args ?? {};
 	const keys = ['preset', 'hdri', 'sky', 'background', 'gradient', 'fog', 'exposure', 'rain'];
-	if (!keys.some((k) => a[k] !== undefined)) return { error: 'nothing to set: give preset, hdri, background, fog, exposure or rain' };
+	if (!keys.some((k) => a[k] !== undefined)) return { error: 'nothing to set: give preset, hdri, background, fog, exposure, rain or wind' };
 	/** @type {string[]} */
 	const words = [];
 	/** @type {string[]} */
@@ -547,6 +548,34 @@ export function planPlayCamera(args) {
 	if (kart) return { controller, words: 'a kart (the player drives, seen from behind)', ...(warnings.length ? { warnings } : {}) };
 	const words = { first: 'first person', third: 'third person (behind the player)', side: 'a side-scroller', top: 'top-down' }[mode];
 	return { controller, words: words + ', ' + controller.mode + 'ing', ...(warnings.length ? { warnings } : {}) };
+}
+
+/**
+ * set_sky's `wind`: a preset name, {strength, direction, gust} over the wind now, or null for still air. Out of range
+ * is refused with the range, never clamped.
+ * @param {any} v @param {any} now the scene's wind @param {Record<string, any>} presets WIND_PRESETS (in the wind's lazy file)
+ * @returns {{wind: any, words: string} | {error: string}}
+ */
+export function planWind(v, now, presets) {
+	const cur = windOf(now);
+	/** @type {any} */
+	let wind = null;
+	if (typeof v === 'string') {
+		const key = v.trim().toLowerCase();
+		if (!Object.hasOwn(presets, key)) return { error: 'wind "' + v.slice(0, 40) + '": one of ' + Object.keys(presets).join(', ') + ', or {strength, direction, gust}' };
+		const p = presets[key];
+		wind = p && { ...p, direction: cur?.direction ?? p.direction };
+	} else if (v !== null) {
+		if (typeof v !== 'object' || Array.isArray(v)) return { error: 'wind: a preset name, {strength, direction, gust} or null for still air' };
+		const range = /** @type {Record<string, [number, number, string]>} */ ({ strength: [0, MAX_WIND, 'm/s'], direction: [-180, 180, 'degrees it blows toward (0 = +x, 90 = -z)'], gust: [0, 1, ''] });
+		for (const k of Object.keys(v)) {
+			if (!Object.hasOwn(range, k)) return { error: 'wind.' + k.slice(0, 40) + ': not a wind field (strength, direction, gust)' };
+			const [lo, hi, unit] = range[k];
+			if (typeof v[k] !== 'number' || !(v[k] >= lo && v[k] <= hi)) return { error: ('wind.' + k + ': ' + lo + ' to ' + hi + ' ' + unit).trim() };
+		}
+		wind = windOf({ ...(cur ?? presets.breeze), ...v });
+	}
+	return { wind, words: wind ? 'wind ' + wind.strength + ' m/s toward ' + wind.direction + '°, gusts ' + Math.round(wind.gust * 100) + ' %' : 'no wind' };
 }
 
 /**

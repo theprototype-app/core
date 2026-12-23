@@ -1,10 +1,11 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
 import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
-import { swayParams, flowOffset, clampNum, SWAY_DEFAULTS, WATER_DEFAULTS } from './swayCore.js';
+import { swayParams, blownSway, windRatio, flowOffset, clampNum, SWAY_DEFAULTS, WATER_DEFAULTS } from './swayCore.js';
 import { localBounds } from './tweenNodes.js';
 import { proceduralMaps } from '../materialPresetMaps.js';
 import { registerParkHook } from '../parkHooks.js';
+import { hasWind, windAt } from '../wind/windField.js';
 
 // 85 N5 — WIND SWAY (plants, flags, banners, curtains) and FLOWING WATER (a river, a fountain
 // basin, an aquarium surface), the THREE half. A LEAF: three, the pure core, vertexDeform (the
@@ -18,8 +19,10 @@ import { registerParkHook } from '../parkHooks.js';
 // ripple map. A serializer's park puts the authored maps back for the save.
 
 const vA = new THREE.Vector3();
+const vB = new THREE.Vector3();
 const qA = new THREE.Quaternion();
 const mA = new THREE.Matrix4();
+const air = [0, 0, 0];
 
 const SWAY_DECL = /* glsl */ `
 uniform mat4 wsToRoot;
@@ -29,6 +32,33 @@ uniform vec2 wsRange;
 uniform vec3 wsBend;
 uniform vec4 wsDrive;
 uniform float wsMode;
+uniform vec4 wsBlow;
+uniform vec3 wsCross;
+// a cloth in the scene wind (wsBlow.w = 1 + its own seed): folds that run slantwise from the anchor, bent and uneven so
+// no two are alike, and a finer ripple over them. x = how far off its flat side, yz = the slopes of that along it and across
+vec3 wsFold(vec3 r, float u) {
+	float k = wsDrive.y;
+	float q = (wsBlow.w - 1.0) * 6.2831853;
+	float c = dot(r, wsCross) * k;
+	float l = u * wsRange.y * k;
+	float h = 3.1 * c + 2.3 * l + q - 2.5132741 * wsDrive.z;
+	float e = 4.3 * c - 1.9 * l + 2.0 * q + 1.8849556 * wsDrive.z;
+	float m = 0.75 + 0.4 * sin(e);
+	float a = 6.2831853 * (l + 0.35 * c - wsDrive.z) + 0.9 * sin(h);
+	float b = 6.2831853 * (2.1 * l + 0.9 * c - 1.7 * wsDrive.z) + q;
+	// flat faces with sharp creases between them, not a sine: cloth does not stretch
+	float t = 0.92 * sin(a);
+	float f = asin(t) / 1.1681;
+	float g = 6.2831853 * (1.8 * c + 0.6 * l) + q;
+	float n = 0.8 * exp(-3.0 * u); // the pull from where it is held: pleats that fade towards the free end
+	float s = m * f + 0.2 * sin(b) + n * sin(g);
+	// d/dl and d/dc of the same line
+	vec2 d = 0.4 * cos(e) * vec2(-1.9, 4.3) * f
+		+ m * 0.7876 * cos(a) / sqrt(1.0 - t * t) * (6.2831853 * vec2(1.0, 0.35) + 0.9 * cos(h) * vec2(2.3, 3.1))
+		+ 0.2 * cos(b) * 6.2831853 * vec2(2.1, 0.9)
+		+ n * cos(g) * 6.2831853 * vec2(0.6, 1.8);
+	return wsDrive.x * vec3(u * s, (s - 3.0 * u * n * sin(g)) / max(wsRange.y, 1e-4) + u * k * d.x, u * k * d.y);
+}
 `;
 // u: 0 at the anchor, 1 at the free end. Plant: lean with the wind (u^2, a stem bends most at the
 // tip) with a slow sway and a leaf flutter; flag: a wave running away from the pole, growing
@@ -44,11 +74,30 @@ const SWAY_VERTEX = /* glsl */ `
 	if (wsMode < 0.5) {
 		wsOff = wsDrive.x * wsU * wsU * (0.65 + 0.35 * sin(6.2831853 * wsDrive.z + wsP))
 			+ wsDrive.x * wsDrive.w * 0.15 * wsU * sin(6.2831853 * wsDrive.z * 3.7 + wsP * 7.0);
+	} else if (wsBlow.w > 0.5) {
+		wsOff = wsFold(wsR, wsU).x;
 	} else {
 		wsOff = wsDrive.x * wsU * sin(6.2831853 * (wsU * wsRange.y * wsDrive.y - wsDrive.z))
 			+ wsDrive.x * wsDrive.w * 0.2 * wsU * sin(6.2831853 * wsDrive.z * 2.3 + wsP * 5.0);
 	}
-	transformed += wsFromRoot * (wsBend * wsOff);
+	transformed += wsFromRoot * (wsBend * wsOff + wsCross * (wsBlow.w > 0.5 ? 0.35 * wsOff : 0.0) + wsBlow.xyz * pow(wsU, 1.5)); // the edges ripple too
+}
+`;
+// the light follows the folds of a cloth in the scene wind (everything else keeps its own normal, as it always did)
+const SWAY_NORMAL = /* glsl */ `
+#include <beginnormal_vertex>
+if (wsBlow.w > 0.5) {
+	vec3 wsQ = (wsToRoot * vec4(position, 1.0)).xyz;
+	float wsV = clamp((dot(wsQ, wsAxis) - wsRange.x) / max(wsRange.y, 1e-4), 0.0, 1.0);
+	vec3 wsF = wsFold(wsQ, wsV);
+	// creases too fine for the mesh, in the light only
+	vec2 wsC = 6.2831853 * wsDrive.y * vec2(dot(wsQ, wsCross), wsV * wsRange.y);
+	float wsW = 0.07 * clamp(wsDrive.x * 8.0, 0.0, 1.0);
+	wsF.y += wsW * asin(0.95 * sin(2.9 * wsC.y + 1.7 * wsC.x + 1.6 * sin(1.3 * wsC.x + 1.8849556 * wsDrive.z) + wsBlow.w * 40.0));
+	wsF.z += wsW * asin(0.95 * sin(3.4 * wsC.x - 1.9 * wsC.y + 1.6 * sin(1.1 * wsC.y - 1.8849556 * wsDrive.z) + wsBlow.w * 60.0));
+	vec3 wsN = mat3(wsToRoot) * objectNormal;
+	wsN -= dot(wsN, wsBend) * (wsAxis * wsF.y + wsCross * wsF.z) + dot(wsN, wsBlow.xyz) * 1.5 * sqrt(wsV) * wsAxis / max(wsRange.y, 1e-4);
+	objectNormal = normalize(wsFromRoot * wsN);
 }
 `;
 
@@ -188,7 +237,9 @@ function attachMesh(mesh, key, kind) {
 					wsRange: { value: new THREE.Vector2(0, 1) },
 					wsBend: { value: new THREE.Vector3(1, 0, 0) },
 					wsDrive: { value: new THREE.Vector4() },
-					wsMode: { value: 0 }
+					wsMode: { value: 0 },
+					wsBlow: { value: new THREE.Vector4() },
+					wsCross: { value: new THREE.Vector3(0, 0, 1) }
 				}
 			: {
 					wfToRoot: { value: new THREE.Matrix4() },
@@ -201,6 +252,7 @@ function attachMesh(mesh, key, kind) {
 		key: kind + '1',
 		decl: kind === 'windsway' ? SWAY_DECL : WATER_DECL,
 		vertex: kind === 'windsway' ? SWAY_VERTEX : WATER_VERTEX,
+		...(kind === 'windsway' ? { extra: [{ anchor: 'beginnormal_vertex', code: SWAY_NORMAL }] } : {}),
 		uniforms
 	});
 	if (!clone) return null;
@@ -239,17 +291,36 @@ export function applyWindSway(object, data, time, ctx) {
 	const dir = (clampNum(data?.direction, SWAY_DEFAULTS.direction, -360, 360) * Math.PI) / 180;
 	object.updateWorldMatrix(true, false);
 	object.getWorldQuaternion(qA).invert();
-	vA.set(Math.cos(dir), 0, -Math.sin(dir)).applyQuaternion(qA).normalize();
-	const p = swayParams(data, box, vA.toArray(), time);
+	vA.set(Math.cos(dir), 0, -Math.sin(dir));
+	let drive = data;
+	let beat = 0;
+	/** @type {{speed: number, up: number[], seed: number} | undefined} the scene wind here, for a cloth */
+	let blown;
+	if (data?.source === 'scene' && hasWind()) {
+		// the scene wind (with its gust, and any fan) where the object stands takes over heading and strength
+		const e = object.matrixWorld.elements;
+		windAt(e[12], e[13], e[14], time, air);
+		drive = blownSway(data, air);
+		if (drive.strength > 0) vA.fromArray(air);
+		// where it stands sets its beat, so a row of flags does not wave as one (the same for everyone)
+		beat = (((e[12] * 0.19 + e[14] * 0.27) % 1) + 1) % 1;
+		blown = { speed: Math.hypot(air[0], air[1], air[2]), up: vB.set(0, 1, 0).applyQuaternion(qA).toArray(), seed: beat };
+	}
+	const p = swayParams(drive, box, vA.applyQuaternion(qA).normalize().toArray(), time, blown);
+	p.phase += beat;
 	for (const m of d.meshes) {
 		const u = m.uniforms;
-		relTo(m.mesh, object, u.wsToRoot.value);
+		// the object IS the mesh: its own frame, not where it stands (relTo would give its place in its parent)
+		if (m.mesh === object) u.wsToRoot.value.identity();
+		else relTo(m.mesh, object, u.wsToRoot.value);
 		u.wsFromRoot.value.setFromMatrix4(u.wsToRoot.value).invert();
 		u.wsAxis.value.fromArray(p.axis);
 		u.wsRange.value.set(p.base, p.len);
 		u.wsBend.value.fromArray(p.bend);
 		u.wsDrive.value.set(p.strength, p.k, p.phase, p.flutter);
 		u.wsMode.value = p.mode;
+		u.wsBlow.value.fromArray(p.blow);
+		u.wsCross.value.fromArray(p.cross);
 	}
 	return p;
 }
@@ -262,7 +333,13 @@ export function applyWaterFlow(object, data, time, ctx) {
 	const d = deformFor(ctx.key, 'waterflow', object, data);
 	if (!d) return null;
 	const [ou, ov] = flowOffset(data, time);
-	const swell = clampNum(data?.swell, WATER_DEFAULTS.swell, 0, 2);
+	let swell = clampNum(data?.swell, WATER_DEFAULTS.swell, 0, 2);
+	if (data?.source === 'scene' && hasWind()) {
+		object.updateWorldMatrix(true, false);
+		const e = object.matrixWorld.elements;
+		windAt(e[12], e[13], e[14], time, air);
+		swell = Math.min(2, swell * windRatio(air));
+	}
 	const k = (2 * Math.PI) / clampNum(data?.swellSize, WATER_DEFAULTS.swellSize, 0.1, 100);
 	const phase = (time * 0.25) % 1000;
 	for (const m of d.meshes) {
@@ -290,7 +367,7 @@ export function resetSwayNodes() {
 
 /** debug: what the sway runtime holds */
 export function swayNodesDebug() {
-	return Object.fromEntries([...live].map(([k, d]) => [k, { kind: d.kind, meshes: d.meshes.length, flowing: d.meshes.filter((m) => !!m.maps?.ownNormal || !!m.maps?.ownMap).length }]));
+	return Object.fromEntries([...live].map(([k, d]) => [k, { kind: d.kind, meshes: d.meshes.length, ...(d.kind === 'windsway' ? { strength: d.meshes[0]?.uniforms.wsDrive?.value.x ?? 0 } : {}), flowing: d.meshes.filter((m) => !!m.maps?.ownNormal || !!m.maps?.ownMap).length }]));
 }
 
 // a serializer's park: the authored maps in for the save (the clone keeps the original's uuid,

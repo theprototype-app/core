@@ -7,11 +7,12 @@ import * as W from 'three/src/Three.WebGPU.js';
 import * as T from 'three/src/Three.TSL.js';
 import WGSLNodeBuilder from 'three/src/renderers/webgpu/nodes/WGSLNodeBuilder.js';
 import StandardNodeLibrary from 'three/src/renderers/webgpu/nodes/StandardNodeLibrary.js';
-import { strandNodes } from '../../src/lib/cinematic/hairCover.js';
+import { strandNodes, scalpColor } from '../../src/lib/cinematic/hairCover.js';
 import { createFxCover } from '../../src/lib/cinematic/fxCover.js';
 import { fxCoverKind } from '../../src/lib/cinematic/cinematicCore.js';
 import { growHair } from '../../src/lib/hair/hairStrands.js';
 import { hairOf } from '../../src/lib/hair/hairCore.js';
+import { addDeformer, removeDeformer } from '../../src/lib/vertexDeform.js';
 
 const renderer = () => ({
 	isRenderer: true,
@@ -81,6 +82,37 @@ describe('long hair in the Cinematic view', () => {
 		bare.colorNode = T.vec4(n.normalNode, n.roughnessNode);
 		expect(wgsl(bare, h.mesh.geometry).fragment).toContain('vHairT');
 		h.dispose();
+	});
+	it('the highlight takes the hair colour: a metal part by soft, none without it', () => {
+		const h = grown();
+		const n = strandNodes({ W, T }, h.mesh.strandUniforms);
+		expect(n.metalnessNode).toBeTruthy();
+		const bare = new W.MeshBasicNodeMaterial();
+		bare.positionNode = n.positionNode;
+		bare.colorNode = T.vec3(n.metalnessNode);
+		expect(wgsl(bare, h.mesh.geometry).fragment).toContain('vHairF');
+		h.dispose();
+	});
+	it('the head under the strands: scalp in the hair colour, and the material gets its own colour back', () => {
+		const u = { hrMid: new THREE.Vector3(), hrSide: new THREE.Vector3(1, 0, 0), hrDown: new THREE.Vector3(0, -1, 0), hrCap: new THREE.Vector4(0.5, 1, 0.5, 2), hrSpan: new THREE.Vector2(0.5, 1), hrOwn: new THREE.Vector4(0.8, 0.1, 0.1, 1), hrBare: 0 };
+		const m = new W.MeshBasicNodeMaterial();
+		m.colorNode = scalpColor(T, Object.fromEntries(Object.entries(u).map(([k, v]) => [k, T.uniform(v)])));
+		const out = wgsl(m);
+		expect(out.vertex).toContain('vHairAt');
+		expect(out.fragment).toContain('vHairAt');
+		expect(said).toEqual([]);
+		// through the cover: a head with a hair look gets the node, and loses it with the look
+		const head = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 8), new THREE.MeshStandardMaterial());
+		const raw = Object.fromEntries(Object.entries(u).map(([k, value]) => [k, { value }]));
+		const scene = new THREE.Scene();
+		scene.add(head);
+		addDeformer(head, 'hair', { kind: 'hair', prefix: 'hr', key: 'hair1', decl: '', vertex: '', fragment: (x) => x, uniforms: raw }, { slots: true });
+		const fx = createFxCover({ W, T, scene, glCanvas: { width: 100, height: 100 } });
+		fx.scan();
+		expect(head.material.colorNode).toBeTruthy();
+		removeDeformer(head, 'hair');
+		fx.scan();
+		expect(head.material.colorNode).toBeUndefined();
 	});
 	it('two heads are two programs, each with its own guides, and get their keys back', () => {
 		const [a, b] = [grown(), grown()];

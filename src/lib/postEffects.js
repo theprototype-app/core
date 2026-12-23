@@ -26,6 +26,7 @@ import { lutAffine } from './xrLookCore.js';
 import { currentFinishTier } from './post/finishEffects.js';
 import { scaleProEffects } from './post/proPresetsCore.js';
 import { aoTierSettings } from './post/finishCore.js';
+import { floorColour } from './post/colourFloor.js';
 // 77 L1: the film look — the lens on the camera you look through, its focus pull, the matte,
 // and the look params a sequencer property track may pose (lookProps). boot-diet-195: its per-frame
 // code is the lazy filmLookFrame module; only the camera the chain looks through stays here.
@@ -367,7 +368,7 @@ registerPostEffect('huesaturation', {
 		{ key: 'saturation', label: 'Saturation', min: -1, max: 1, step: 0.01, decimals: 2, default: 0 }
 	],
 	make: (params) =>
-		new HueSaturationEffect({ hue: num(params.hue, 0), saturation: num(params.saturation, 0) })
+		floorColour(new HueSaturationEffect({ hue: num(params.hue, 0), saturation: num(params.saturation, 0) }))
 });
 
 registerPostEffect('brightnesscontrast', {
@@ -378,10 +379,12 @@ registerPostEffect('brightnesscontrast', {
 		{ key: 'contrast', label: 'Contrast', min: -1, max: 1, step: 0.01, decimals: 2, default: 0 }
 	],
 	make: (params) =>
-		new BrightnessContrastEffect({
-			brightness: num(params.brightness, 0),
-			contrast: num(params.contrast, 0)
-		})
+		floorColour(
+			new BrightnessContrastEffect({
+				brightness: num(params.brightness, 0),
+				contrast: num(params.contrast, 0)
+			})
+		)
 });
 
 /**

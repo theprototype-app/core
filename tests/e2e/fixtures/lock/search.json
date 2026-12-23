@@ -1,9 +1,10 @@
 {
-	"recordedAt": "2026-12-21T00:00:00.000Z",
+	"recordedAt": "2026-12-23T10:48:23.640Z",
 	"settings": {
 		"Theme": {
 			"rows": [
 				"Custom theme",
+				"Flashing lights",
 				"High contrast",
 				"Motion",
 				"Show captions",
@@ -2628,6 +2629,7 @@
 				"Change this device’s preferences",
 				"Cinematic view on / off (bounced light and reflections)",
 				"Edit mesh wireframe colour",
+				"Flashing lights",
 				"Give tasks to my Assistant",
 				"Guide marks from Claude",
 				"Invert look Y",
@@ -2654,6 +2656,7 @@
 			],
 			"sections": [
 				"Interface",
+				"Accessibility",
 				"Controls",
 				"Input",
 				"Touch controls",
@@ -2670,6 +2673,7 @@
 				"Chat badge",
 				"Custom theme",
 				"Edit mesh wireframe colour",
+				"Flashing lights",
 				"Grid colour",
 				"High contrast",
 				"Motion",
@@ -2693,6 +2697,7 @@
 		"color": {
 			"rows": [
 				"Custom theme",
+				"Flashing lights",
 				"High contrast",
 				"Motion",
 				"Ping colour",
@@ -2712,6 +2717,7 @@
 		},
 		"contrast": {
 			"rows": [
+				"Flashing lights",
 				"High contrast",
 				"Motion",
 				"Show captions",
@@ -5052,6 +5058,7 @@
 		"theme": {
 			"rows": [
 				"Custom theme",
+				"Flashing lights",
 				"High contrast",
 				"Motion",
 				"Show captions",
@@ -5078,6 +5085,7 @@
 			"rows": [
 				"Allow browser pinch zoom",
 				"Both grips scale the world",
+				"Flashing lights",
 				"High contrast",
 				"Motion",
 				"Node editor opens",
@@ -5403,6 +5411,7 @@
 		"object": {
 			"": [
 				"Array",
+				"Cloth",
 				"Constraints",
 				"Deform",
 				"Emission",
@@ -5521,6 +5530,9 @@
 			],
 			"variants": [
 				"Variants"
+			],
+			"cloth": [
+				"Cloth"
 			],
 			"physics": [
 				"Physics",
@@ -5682,12 +5694,15 @@
 				"Physics",
 				"Play",
 				"Quality",
+				"Rain and wetness",
 				"Scene look",
 				"Selection outline",
 				"Shader materials",
 				"Sky image",
 				"Snapping",
-				"View"
+				"Storm",
+				"View",
+				"Wind"
 			],
 			"environment": [
 				"Background",
@@ -5739,6 +5754,13 @@
 				"Quality",
 				"Sky image"
 			],
+			"storm": [
+				"Storm",
+				"Wind"
+			],
+			"rain and wetness": [
+				"Rain and wetness"
+			],
 			"scene look": [
 				"Baked light",
 				"Overrides (this device)",
@@ -5767,6 +5789,7 @@
 				"Scene look",
 				"Scene track (shared)",
 				"Shader materials",
+				"Storm",
 				"This device"
 			],
 			"layers": [
@@ -5795,6 +5818,9 @@
 				"Music",
 				"Scene track (shared)",
 				"This device"
+			],
+			"wind": [
+				"Wind"
 			],
 			"level of detail": [
 				"Level of detail"

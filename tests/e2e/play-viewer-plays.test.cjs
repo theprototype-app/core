@@ -301,9 +301,9 @@ h.run(async () => {
 		await P.page.getByRole('button', { name: 'Connect', exact: true }).click();
 		// Play hides the request card's own buttons (a host answers on the pause menu's page), and this suite is about what
 		// happens after the answer: give it through the same call those buttons make
-		await A.page.waitForFunction((id) => new Promise((r) => window.__tp.test.v1.pendingApprovals.subscribe((v) => r((v || []).some((c) => c.peerId === id)))()), P.id, { timeout: 30000 }).catch(() => {});
+		await h.eventually(() => A.page.evaluate(() => { let v; window.__tp.test.v1.pendingApprovals.subscribe((x) => (v = x))(); return (v || []).map((c) => c.peerId); }), (v) => v.includes(P.id), `premise: the request of ${P.id} reached the host in Play`, 30000);
 		const clicked = await A.page.evaluate(async ([id, role]) => {
-			const { rolesInfo } = await import('/src/stores/appStore.js');
+			const { rolesInfo } = window.__tp.test.v1.cloudHooks;
 			const s = window.__tp.test.v1;
 			const read = (st) => new Promise((r) => st.subscribe(r)());
 			if (!(await read(s.pendingApprovals)).some((c) => c.peerId === id)) return false;

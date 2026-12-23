@@ -57,4 +57,6 @@ h.run(async () => {
 	const download = A.page.waitForEvent('download', { timeout: 30000 });
 	await A.page.evaluate(() => void window.__tp.test.v1.fileHandler.save('tpscene'));
 	h.check(!!(await download), '3.2 the next save downloads the file');
+
+	await h.finish(browser);
 });

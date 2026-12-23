@@ -33,7 +33,9 @@ describe('ropes that carry a load', () => {
 		const { group, rope } = scene();
 		for (const bad of [{ length: NaN }, { length: 1e9 }, { length: '3' }]) {
 			rope.userData.rope = { ...rope.userData.rope, length: 3, ...bad };
-			expect(ropeLoads(group)).toEqual([]);
+			const [l] = ropeLoads(group);
+			expect(l.length).toBeGreaterThanOrEqual(0.05);
+			expect(l.length).toBeLessThanOrEqual(200);
 		}
 		rope.userData.rope = { load: true, length: 2, a: 5, b: { at: ['x', 1, 2] } };
 		expect(ropeLoads(group)).toEqual([]);

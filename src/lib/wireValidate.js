@@ -285,7 +285,7 @@ const smallValue = (v, deep) =>
 	v == null || typeof v === 'number' || typeof v === 'boolean' || (typeof v === 'string' && v.length <= 128) ||
 	(deep > 0 && typeof v === 'object' && (isArray(v) ? v.length <= 64 && v.every((x) => smallValue(x, deep - 1)) : Object.keys(v).length <= 24 && Object.values(v).every((x) => smallValue(x, deep - 1))));
 /** null, or a plain object of a few settings (its reader clamps every field) @param {any} v */
-const smallBlock = (v) => v === null || (!!v && typeof v === 'object' && !isArray(v) && smallValue(v, 3));
+const smallBlock = (v) => v === null || (!!v && typeof v === 'object' && !isArray(v) && smallValue(v, 3) && JSON.stringify(v).length <= 8192);
 /** @type {Record<string, (d: any) => boolean>} */
 const PARAM_SHAPES = {
 	visible: hasUuid,

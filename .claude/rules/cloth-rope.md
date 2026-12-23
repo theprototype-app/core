@@ -34,7 +34,8 @@ paths:
 
 ## Cost
 - **Stay inside `BUDGET`.** It caps particles per cloth and per scene for desktop, phone and headset, and a step over 5 ms halves the rate for all cloth. Over the cap a cloth stands still and says why in `softNotes`; a test scene must stay under it too. (`softRuntime.js`)
-- **`self` (folds touch) about doubles a step.** Turn it on for a preset only where layers meet: a gathered curtain, a tablecloth's corners. Phones and headsets ignore it. (`softPresets.js`)
+- **Count what a step costs too, not particles alone.** What touches what decides the price, so `makeBrake` stops the farther half when steps stay over 25 ms and tries again later; every new stepping loop goes through `charge`. (`softWorld.js`, `softRuntime.js`)
+- **`self` (folds touch) about doubles a step.** Turn it on for a preset only where layers meet: a gathered curtain, a tablecloth's corners. Phones and headsets ignore it, and so does a sheet whose cells are under 3 cm. (`softPresets.js`)
 
 ## Tests
 - **Judge folds by picture, state by numbers.** `cloth-rope-views` is the pixel suite and runs on a real GPU; `cloth-rope` and `cloth-rope-edit` run anywhere.

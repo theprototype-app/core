@@ -23,7 +23,7 @@ import { clothOf, gridFor, MAX_SHEET, sheet, weld, pinned, gatherPins } from './
 import { litMaterial, dropLit } from './softLit.js';
 import { driven, clock as flowClock } from './softLoad.js';
 import { ropeOf, hang, ropePoints, frames } from './ropeCore.js';
-import { addCloth, addRope, pushSoft, sane } from './softWorld.js';
+import { addCloth, addRope, pushSoft, sane, makeBrake } from './softWorld.js';
 import { refineSheet, softenSheet, softenMesh, normalsOf, quarter, ropeCurve, tubePlan, tubeIndex, writeTube, chainPlan, linkMatrix, linkShape, hemLoops, hemIndex, writeHem, HEM_SIDES } from './softDraw.js';
 
 /** particles: the most one cloth may have, and the most that move at once; steps a second
@@ -41,13 +41,13 @@ const MAX_ROWS = 64;
 
 /** uuid -> why a cloth or rope is not moving, for the Inspector ('big' | 'fell' | 'budget' | 'end')
  * @type {import('svelte/store').Writable<Record<string, string>>} */
-export const softNotes = writable({});
+export const softNotes = writable(Object.create(null)); // no prototype: an id is any text
 /** @param {string} uuid @param {string | null} why */
 function note(uuid, why) {
 	const had = get(softNotes)[uuid] ?? null;
 	if (had === why) return;
 	softNotes.update((m) => {
-		const next = { ...m };
+		const next = Object.assign(Object.create(null), m);
 		if (why) next[uuid] = why;
 		else delete next[uuid];
 		return next;
@@ -64,6 +64,8 @@ let loading = null;
 let qw = null;
 /** cloths and ropes one device takes on at all */
 const MAX_SOFT = 256;
+/** triangles all the ropes together may take at full detail */
+const ROPE_FACES = 1.5e6;
 /** @type {any[]} */
 let playerBodies = [];
 let revision = -1;
@@ -75,6 +77,7 @@ let last = 0;
 let owed = 0;
 let calm = 0;
 let slow = false;
+const brake = makeBrake();
 const stats = { steps: 0, stepMs: 0, builds: 0 };
 
 const budget = () => BUDGET[get(isVRMode) ? 'xr' : get(deviceClass) === 'desktop' ? 'desktop' : 'phone'];
@@ -100,9 +103,11 @@ function shown(object, group) {
 function holdMatrix(it) {
 	const to = it.cfg.to;
 	if (to) {
-		if (!it.holder?.parent) {
+		// (one that is not there is looked for again at the next scan, not every frame)
+		if (!it.holder?.parent && it.missed !== byUuid) {
 			const target = byUuid.get(to.uuid);
 			it.holder = to.bone ? (target?.getObjectByName(to.bone) ?? null) : (target ?? null);
+			it.missed = it.holder ? null : byUuid;
 		}
 		if (it.holder) {
 			it.holder.updateWorldMatrix(true, false);
@@ -346,9 +351,12 @@ function buildRope(it, b) {
 		it.pinPlaces = [];
 	}
 	const geo = new THREE.BufferGeometry();
-	if (cfg.style === 'chain') {
-		const plan = chainPlan(cfg.radius, cfg.length, b.low);
-		const l = linkShape(cfg.radius, b.low);
+	// triangles already drawn for ropes: past the first limit the plain shapes, past the second a chain is a plain tube
+	const drawn = [...items.values()].reduce((sum, o) => sum + (o.kind === 'rope' && o.surface ? (o.surface.geometry.index.count / 3) * (o.surface.count ?? 1) : 0), 0);
+	const low = b.low || drawn > ROPE_FACES;
+	if (cfg.style === 'chain' && drawn < ROPE_FACES * (b.low ? 0.2 : 1.5)) {
+		const plan = chainPlan(cfg.radius, cfg.length, low);
+		const l = linkShape(cfg.radius, low);
 		geo.setAttribute('position', new THREE.BufferAttribute(l.positions, 3));
 		geo.setAttribute('normal', new THREE.BufferAttribute(l.normals, 3));
 		geo.setAttribute('uv', new THREE.BufferAttribute(l.uvs, 2));
@@ -357,7 +365,7 @@ function buildRope(it, b) {
 		it.surface.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 		it.draw = { chain: plan, curve: new Float32Array(Math.min(400, plan.count * 2 + 2) * 3) };
 	} else {
-		const plan = tubePlan(cfg.style, cfg.radius, cfg.length, b.low);
+		const plan = tubePlan(cfg.style, cfg.radius, cfg.length, low);
 		const size = plan.rings * (plan.sides + 1);
 		geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(size * 3), 3).setUsage(THREE.DynamicDrawUsage));
 		geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(size * 3), 3).setUsage(THREE.DynamicDrawUsage));
@@ -393,6 +401,7 @@ function scan(root) {
 	byUuid = new Map();
 	root.traverse((/** @type {any} */ o) => void byUuid.set(o.uuid, o));
 	for (const object of byUuid.values()) scanOne(object, live);
+	for (const uuid of reaches.keys()) if (!byUuid.has(uuid)) reaches.delete(uuid);
 	for (const [uuid, it] of items)
 		if (!live.has(uuid)) {
 			drop(it);
@@ -403,7 +412,7 @@ function scan(root) {
 /** @param {any} object @param {Set<string>} live */
 function scanOne(object, live) {
 		if (!object.isMesh || !(object.userData?.cloth || object.userData?.rope)) return;
-		const kind = object.userData.cloth ? 'cloth' : 'rope';
+		const kind = clothOf(object.userData.cloth) ? 'cloth' : 'rope';
 		const raw = object.userData[kind];
 		let it = items.get(object.uuid);
 		if (it && (it.object !== object || it.kind !== kind)) {
@@ -414,7 +423,8 @@ function scanOne(object, live) {
 		if (it.raw !== raw) {
 			it.raw = raw;
 			it.cfg = kind === 'cloth' ? clothOf(raw) : ropeOf(raw);
-			it.holder = it.holdA = it.holdB = null;
+			it.holder = it.holdA = it.holdB = it.missed = null;
+			it.heavy = false;
 			if (it.soft && it.cfg) it.soft.wind = it.cfg.wind;
 		}
 		if (!it.cfg) return;
@@ -518,6 +528,30 @@ function reel(it, length) {
 	it.held = [];
 }
 
+/** how many times in the last five seconds, this one too @param {any} it @param {'broke' | 'jumps'} what */
+function often(it, what) {
+	const t = performance.now();
+	it[what] = [...(it[what] ?? []).filter((/** @type {number} */ x) => t - x < 5000), t];
+	return it[what].length;
+}
+
+/** it stands still as it is now, and is shown so @param {any} it */
+function freeze(it) {
+	it.heavy = true;
+	it.age = Math.max(it.age, SETTLE_S);
+	it.run = false;
+	if (!it.soft) return;
+	it.soft.body.setEnabled(false);
+	it.points = it.was = it.shown = it.soft.body.particlePositions();
+	it.fresh = true;
+	note(it.object.uuid, 'budget');
+}
+/** what the last steps cost: too much for this device, and the farther half of what moved stands still @param {any[]} soft nearest first */
+function charge(soft, ms = 0, steps = 1) {
+	if (!brake.spent(ms, steps, performance.now())) return;
+	soft.slice(Math.floor(soft.length / 2)).forEach(freeze);
+}
+
 /** pins and ends to where they are held now @param {any} it @returns {boolean} moved */
 function hold(it) {
 	const { cfg, object } = it;
@@ -529,7 +563,8 @@ function hold(it) {
 		const was = (it.held ??= [])[k];
 		if (was && was.distanceToSquared(_v) < 1e-10) return;
 		// moved further than it could have been carried: it is somewhere else now, so it starts again there
-		if (was && was.distanceTo(_v) > Math.max(2, it.reach)) it.stale = true;
+		// (one that is thrown about all the time is simply pulled along)
+		if (was && was.distanceTo(_v) > Math.max(2, it.reach) && often(it, 'jumps') < 8) it.stale = true;
 		(it.held[k] ??= new THREE.Vector3()).copy(_v);
 		it.soft.body.setParticleKinematicTarget(i, _v);
 		moved = true;
@@ -594,13 +629,15 @@ function move(root, camera) {
 	// over the budget, the ones furthest away hold their shape
 	const eye = camera?.getWorldPosition ? camera.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3();
 	all.sort((p, q) => (p.centre ?? p.begin).distanceToSquared(eye) - (q.centre ?? q.begin).distanceToSquared(eye));
+	const tired = all.find((it) => it.heavy);
+	if (tired && brake.again(performance.now())) tired.heavy = false;
 	let used = 0;
 	let settling = 0;
 	for (const it of all) {
 		// one that has not settled yet gets its turn over the budget too, a few at a time (that is out of sight, in
 		// slices): then it holds a hung shape, not a flat one
-		const turn = it.age < SETTLE_S && settling + it.soft.count <= b.one * 2;
-		const fits = used + it.soft.count <= b.all || used === 0 || turn;
+		const turn = !it.heavy && it.age < SETTLE_S && settling + it.soft.count <= b.one * 2;
+		const fits = !it.heavy && (used + it.soft.count <= b.all || used === 0 || turn);
 		if (it.on && fits) used += it.soft.count;
 		if (it.on && turn) settling += it.soft.count;
 		if (it.on) note(it.object.uuid, fits ? null : 'budget');
@@ -624,11 +661,13 @@ function move(root, camera) {
 		clock = flowClock.now - SETTLE_S;
 		for (const it of fresh) hold(it);
 		const t0 = performance.now();
-		for (let i = 0; i < 12 && performance.now() - t0 < 10; i++) {
+		let i = 0;
+		for (; i < 12 && performance.now() - t0 < 10; i++) {
 			for (const it of fresh) it.age += tick;
 			step(fresh, tick);
 		}
 		for (const it of rest) it.soft.body.setEnabled(true);
+		charge(fresh, performance.now() - t0, i);
 		calm = 0;
 	}
 	const follow = followMoving(qw) > 0;
@@ -650,7 +689,8 @@ function move(root, camera) {
 		ran++;
 	}
 	if (!stepped) return blend(soft, owed / tick);
-	stats.stepMs = stats.stepMs * 0.95 + ((performance.now() - t0) / ran) * 0.05;
+	const ms = performance.now() - t0;
+	stats.stepMs = stats.stepMs * 0.95 + (ms / ran) * 0.05;
 	let quick = 0;
 	for (const it of soft) {
 		const p = it.soft.body.particlePositions();
@@ -661,10 +701,8 @@ function move(root, camera) {
 		it.points = p;
 		if (!sane(p, it.reach * 3)) {
 			// it blew apart: hung again from the authored shape, unless it keeps doing that
-			const t = performance.now();
-			it.broke = [...(it.broke ?? []).filter((/** @type {number} */ x) => t - x < 5000), t];
 			it.points = it.was = it.shown = null;
-			if (it.broke.length < 4) it.stale = true;
+			if (often(it, 'broke') < 4) it.stale = true;
 			else {
 				drop(it);
 				note(it.object.uuid, 'broke');
@@ -678,6 +716,7 @@ function move(root, camera) {
 	// under 3 mm/s everywhere for a while, with nothing pushing: it rests until something does
 	calm = quick < 0.003 * tick * 3 ? calm + dt : 0;
 	blend(soft, owed / tick);
+	charge(soft.filter((it) => it.soft && !it.gone && !it.stale), ms, ran);
 }
 
 /** what is drawn between two steps: that far from the one before to the last one @param {any[]} soft @param {number} k */
@@ -815,6 +854,7 @@ export function tickSoft(root, camera, now) {
 		it.held = [];
 		it.points = it.was = it.shown = null;
 		(it.kind === 'cloth' ? buildCloth : buildRope)(it, budget());
+		if (it.heavy) freeze(it);
 		stats.builds++;
 		calm = 0;
 		rowsAt = -1e9;
@@ -845,7 +885,7 @@ function stop() {
 	if (qw) freeQueryWorld(qw);
 	qw = null;
 	playerBodies = [];
-	softNotes.set({});
+	softNotes.set(Object.create(null));
 }
 
 /** @type {any[]} */

@@ -34,7 +34,7 @@ registerArea({
 			n('damp', 'Damping', 1),
 			{ key: 'detail', label: 'Detail', type: 'int', min: 1, max: 3, get: (o) => c(o)?.detail },
 			{ key: 'collide', label: 'Lies on things and people', type: 'bool', get: (o) => c(o)?.collide },
-			{ key: 'self', label: 'Folds touch each other', type: 'bool', note: 'slower', get: (o) => c(o)?.self }
+			{ key: 'self', label: 'Folds touch each other', type: 'bool', note: 'slower; left out where its cells are under 3 cm (a small cloth)', get: (o) => c(o)?.self }
 		];
 	},
 	async write(o, patch) {

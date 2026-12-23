@@ -153,12 +153,19 @@ export function weld(positions, index) {
 	}
 	/** @type {number[]} */
 	const tris = [];
+	/** the same three corners again (a face named twice, a front and its back) are one face to the solver @type {Set<string>} */
+	const faces = new Set();
 	const n = index ? index.length : count;
 	for (let t = 0; t + 2 < n; t += 3) {
 		const a = of[index ? index[t] : t];
 		const b = of[index ? index[t + 1] : t + 1];
 		const c = of[index ? index[t + 2] : t + 2];
-		if (a !== b && b !== c && a !== c) tris.push(a, b, c);
+		if (a === b || b === c || a === c) continue;
+		const [lo, hi] = [Math.min(a, b, c), Math.max(a, b, c)];
+		const face = lo + ',' + (a + b + c - lo - hi) + ',' + hi;
+		if (faces.has(face)) continue;
+		faces.add(face);
+		tris.push(a, b, c);
 	}
 	return { particles: new Float32Array(out), triangles: new Uint32Array(tris), of };
 }

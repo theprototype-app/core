@@ -40,7 +40,7 @@ async function onlyEffect(page, kind, params) {
 }
 
 h.run(async () => {
-	const browser = await h.launch();
+	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A');
 	const page = A.page;
 
@@ -152,6 +152,69 @@ h.run(async () => {
 				')'
 		);
 	}
+
+	// ---------------------------------------------------------------- section 2b
+	// contrast pushes a dark, strong colour below zero; the sRGB step after it turned that white (needs a real GPU)
+	console.log('\n=== 2b. contrast with saturation keeps dark parts dark ===');
+	await page.evaluate(() => {
+		window.__tp.test.v1.viewMode.set('shaded');
+		let group = null;
+		window.__tp.test.v1.objectsGroup.subscribe((g) => (group = g))();
+		// a flat colour does not show it: the fault needs many different dark colours, so a fixed noise picture
+		let seed = 7;
+		const next = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+		const image = new ImageData(256, 256);
+		for (let i = 0; i < image.data.length; i += 4)
+			image.data.set([next() ** 4 * 120, next() ** 4 * 90, next() ** 6 * 60, 255], i);
+		const canvas = document.createElement('canvas');
+		canvas.width = canvas.height = 256;
+		canvas.getContext('2d').putImageData(image, 0, 0);
+		const map = new window.__tp.test.v1.THREE.CanvasTexture(canvas);
+		map.colorSpace = 'srgb';
+		group.traverse((o) => {
+			if (!o.material?.color) return;
+			o.material.color.set('#ffffff');
+			o.material.map = map;
+			o.material.needsUpdate = true;
+		});
+	});
+	const graded = async (kinds) => {
+		await page.evaluate(async (kinds) => {
+			const post = window.__tp.test.v1.scenePost;
+			post.postStacks.set({ scene: { enabled: true, effects: [], changedAt: Date.now() } });
+			for (const [kind, params] of kinds) post.setPostEffectParams(post.addPostEffect(kind), params);
+			window.__tp.test.v1.viewMode.set('custom');
+			await new Promise((r) => setTimeout(r, 1500));
+		}, kinds);
+		return (await h.grabFrame(A, clip)).toString('base64');
+	};
+	const plainFrame = await graded([['brightnesscontrast', { contrast: 0 }]]);
+	const gradedFrame = await graded([
+		['brightnesscontrast', { contrast: 0.3 }],
+		['huesaturation', { saturation: 0.4 }]
+	]);
+	const specks = await page.evaluate(
+		async ([a, b]) => {
+			const px = async (b64) => {
+				const img = await createImageBitmap(await (await fetch('data:image/png;base64,' + b64)).blob());
+				const ctx = new OffscreenCanvas(img.width, img.height).getContext('2d');
+				ctx.drawImage(img, 0, 0);
+				return ctx.getImageData(0, 0, img.width, img.height).data;
+			};
+			const [plain, graded] = [await px(a), await px(b)];
+			let dark = 0;
+			let bright = 0;
+			for (let i = 0; i < plain.length; i += 4) {
+				if (Math.max(plain[i], plain[i + 1], plain[i + 2]) > 60) continue;
+				dark++;
+				if (Math.max(graded[i], graded[i + 1], graded[i + 2]) > 200) bright++;
+			}
+			return { dark, bright };
+		},
+		[plainFrame, gradedFrame]
+	);
+	h.check(specks.dark > 2000, '2b.0 premise: the measured region has dark parts (' + specks.dark + ' px)');
+	h.check(specks.bright === 0, '2b.1 none of them turned bright (' + specks.bright + ' px)');
 
 	// ---------------------------------------------------------------- section 3
 	// the merge, on the REAL library rather than test stubs

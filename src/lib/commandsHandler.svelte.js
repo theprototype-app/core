@@ -10,6 +10,7 @@ import { unlinkMaterial } from '$lib/materialSharing';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createGeometry, createLight, createGroup, sendCreated } from '$lib/geometries.svelte'
+import { loadSoft, softNow } from '$lib/softbody/softProps.js'
 import { applyMap, switchMaterialType, setMaterialParam, applyMaterials, isMultiMaterial, serializeMeshWithGroups } from '$lib/materialsHandler'
 import { recordObjectPresence } from '$lib/history'
 import { receiveSubdiv, receiveModifiers } from '$lib/subdivProp'
@@ -227,6 +228,8 @@ export function sceneCommand(command) {
             }
         }
         else if (command.startsWith('/create')) {
+                // the first cloth or rope waits for its code: created later without this, it would reach nobody and have no undo
+                if (/^\/create (Cloth|Rope)\b/i.test(command) && !softNow()) return void loadSoft().then(() => sceneCommand(command), () => {});
                 let uuid = createGeometry(command);
                 console.log(uuid + ' created');
                 if(uuid != null) {

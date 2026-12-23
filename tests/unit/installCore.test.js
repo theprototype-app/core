@@ -91,6 +91,47 @@ describe('the card', () => {
 		expect(c.sandbox).toBe('Its code runs in the sandbox. It cannot read your files, your account or the network.');
 		expect(c.proposed).toBe('');
 	});
+	test('code inside the part data is listed and counted (the same texts the install records)', async () => {
+		const { codeTextsIn } = await import('../../src/lib/sandbox/madeHere.js');
+		const part = {
+			elements: [{ object: { name: 'Door', uuid: 'a' } }],
+			graphs: { a: { nodes: [{ type: 'Script', data: { label: 'Opener', code: 'api.log(1)' } }, { type: 'Script', data: { code: '  ' } }, { type: 'Script', data: { code: 'api.log(2)' } }] } },
+			behaviours: [{ name: 'Spin', code: 'api.log(3)' }, { name: 'Copy', code: 'api.log(1)' }],
+			hud: { elements: [{ title: 'Bar\u202e', code: 'api.log(4)' }] }
+		};
+		const rows = I.innerCode('part.json', part, new Set(['api.log(3)']));
+		expect(rows.map((r) => r.text)).toEqual(['api.log(1)', 'api.log(2)', 'api.log(4)']);
+		expect(rows.map((r) => r.file)).toEqual(['part.json: script 1 (named "Opener")', 'part.json: script 2 (named "Script")', 'part.json: script 3 (named "Bar")']);
+		// nothing the install records is missing from the card (plus the texts already listed)
+		const shown = new Set([...rows.map((r) => r.text), 'api.log(3)']);
+		for (const t of codeTextsIn(part)) if (t.trim()) expect(shown.has(t)).toBe(true);
+		const k = await kit();
+		const c = I.cardModel({ listing, record: k.record, manifest: { ...k.validation.manifest, contents: { objects: 12 } }, as: 'scene', scripts: rows.length });
+		expect(c.inside).toBe('Inside: 3 scripts, 12 objects.');
+		expect(I.cardModel({ listing, record: k.record, manifest: { contents: { objects: 1 } }, as: 'scene', scripts: 1 }).inside).toBe('Inside: 1 script, 1 object.');
+	});
+	test('the inner code walk and the recording walk agree, and both say when they stopped early', async () => {
+		const { codeTextsOf } = await import('../../src/lib/sandbox/madeHere.js');
+		const both = (data) => {
+			const flag = {};
+			const rows = I.innerCode('part.json', data, new Set(), flag);
+			const rec = codeTextsOf(data);
+			expect(rows.map((r) => r.text)).toEqual([...new Set(rec.texts)]);
+			expect(!!flag.capped).toBe(rec.capped);
+			return { rows, capped: rec.capped };
+		};
+		// empty texts in front do not use up the count: the real script behind them is listed and recorded
+		const padded = { list: Array.from({ length: 2500 }, () => ({ code: '' })), graphs: { a: { nodes: [{ data: { code: 'real()' } }] } } };
+		expect(both(padded)).toMatchObject({ capped: false, rows: [{ text: 'real()' }] });
+		// a script as deep as real object trees go is found
+		let deep = { code: 'deep()' };
+		for (let i = 0; i < 60; i++) deep = { children: [deep] };
+		expect(both(deep)).toMatchObject({ capped: false, rows: [{ text: 'deep()' }] });
+		// more texts than the walk takes, or deeper than a checked kit can be: capped, never silently short
+		expect(both({ list: Array.from({ length: 2001 }, (_, i) => ({ code: 'f(' + i + ')' })) }).capped).toBe(true);
+		for (let i = 0; i < 150; i++) deep = { x: deep };
+		expect(both(deep).capped).toBe(true);
+	});
 	test('variants and the AI line', async () => {
 		const k = await kit();
 		const m = k.validation.manifest;

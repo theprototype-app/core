@@ -20,7 +20,7 @@ import { STD_TYPES, stdLibrary, stdUseOf } from '../../src/lib/nodes/library/std
 import { convertPayload, convertGraph, convertNode } from '../../src/lib/nodes/library/convertStep.js';
 import { codeNode, codeNodeArgs, callNative, guestPlain, scriptInputs, scriptOutputs, harvestOutputs, coerceInput, coerceOutput, SCRIPT_HELPERS } from '../../src/lib/scriptIO.js';
 import { runScriptValue } from '../../src/lib/scriptRuntime.js';
-import { loadSandbox, foreignSlot, foreignSettled, ELSEWHERE } from '../../src/lib/sandbox/engine.js';
+import { loadSandbox, foreignFrame, resumeForeign, foreignSlot, foreignSettled, ELSEWHERE } from '../../src/lib/sandbox/engine.js';
 import { convertedFromOk } from '../../src/lib/sceneSchema.js';
 import { cleanFlowNode } from '../../src/lib/flowClean.js';
 import { conversionState } from '../../src/lib/nodes/convertState.js';
@@ -253,6 +253,8 @@ function pull(data, wired, time) {
 	const outputs = scriptOutputs(data);
 	const native = harvestOutputs(callNative(cn, args, { time, api: null, ...SCRIPT_HELPERS }), outputs);
 	if (native.problems.length) throw new Error('native: ' + native.problems.join('; '));
+	foreignFrame(); // each case is a frame of its own (code made elsewhere has a time budget per frame and task)
+	resumeForeign(ELSEWHERE); // (and on a loaded machine a slow one is not held against the next)
 	const guest = runScriptValue('cv' + (++seq % 400), cn.body, args, time, outputs, null);
 	return { native: native.value.__default, guest: guest?.__default, type: outputs[0].type, any: scriptInputs(data).filter((x) => x.type === 'any').map((x) => x.name) };
 }

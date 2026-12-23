@@ -1,5 +1,0 @@
-- **Soft shading where parts meet**: a connected AI can bake contact shading into a whole model's vertex colours. It needs no UVs and keeps tiled textures. Baking an AO map can now count the objects around it too.
-- **Fine relief**: a connected AI can give a surface a weave, wood grain, leather, stone, hammered, brushed or gritty structure, sized in real metres.
-- **Cloth that settles**: a connected AI can let a cloth mesh fall onto what is below it, or hang it from its corners, top edge or chosen points. It keeps the folds as an ordinary mesh.
-- **Paint by rule: Contact and Uneven**: Contact paints where an object touches others, Uneven breaks the paint into patches so wear does not look like an outline.
-- **Vertex colours keep their transparency** when an imported model is painted, on every device in the session.

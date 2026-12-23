@@ -140,7 +140,7 @@ h.run(async () => {
 	const up1 = await call('scene_panel', { op: 'update', id: fid, title: 'Foreign tool 2' });
 	h.check(up1?.updated?.runs === false && (await panelBy(A, 'Foreign tool 2'))?.runs === false, `4. an update without a script keeps it held (${short(up1)})`);
 	const up2 = await call('scene_panel', { op: 'update', id: fid, script: "scene.create({ kind: 'box', name: 'Foreign box' }); panel.log('own words');" });
-	h.check(up2?.updated?.runs === true, `4. an update that brings its own script runs here (${short(up2)})`);
+	h.check(up2?.updated?.runs === false && /Only the person can press Allow/.test(up2?.note ?? ''), `4. an update that brings its own script stays held while the scene holds a panel from someone else (${short(up2)})`);
 	const cp = await call('scene_panel', { op: 'create', title: 'Copy cat', controls: [{ type: 'button', id: 'go', label: 'Go' }], script: "scene.create({ kind: 'box', name: 'Foreign box' }); panel.log('own words');" });
 	h.check(cp?.created?.madeHere === false, `4. an AI create that copies a script made elsewhere is not "made here" (${short(cp)})`);
 	await call('scene_panel', { op: 'delete', id: cp?.created?.id });

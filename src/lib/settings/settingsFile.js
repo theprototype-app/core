@@ -196,6 +196,7 @@ export const SECTIONS = [
 export const NEVER_EXPORT = {
 	'tp:embedPagesAllowedHere': 'the pages this device allowed to embed the app (a trust answer, 1.96 embed)',
 	codeMadeHere: 'the code this device wrote (a trust answer, 116): a file must never mark code as made here',
+	codeAppShipped: 'hashes of code inside the scenes the app itself ships, met on this device (a trust answer): a file must never make code the app\'s own',
 	codeKits: 'the kits this device added and their code hashes (a trust answer, 116): a file must never give code a kit slot',
 	scenePanelsMine: 'the scene panels this device made or allowed to run (a trust answer, 67): a file must never mark a panel trusted',
 	'tp:rejoin': 'rejoin ticket for a session (sign-in/session)',

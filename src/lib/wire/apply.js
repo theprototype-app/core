@@ -12,7 +12,7 @@ import { createGroup, changeName, moveGeometry, moveCamera } from '$lib/geometri
 import { applySeed } from '$lib/sessionSeedSync.js';
 import { markLatticesDirty } from '$lib/lattice/latticeMark.js'; // 111 deform
 import { noteNodesAskFrom, applyNodesSnapshot, healLibraryFrom, noteNodesSnapshot, applyNodeSync, createFlowNode, moveFlowNode, updateFlowNodeData, deleteFlowNodes, createFlowEdge, deleteFlowEdges, applyFlowCursor, noteLibraryDigest } from '$lib/nodesHandler';
-import { preloadSandboxFor } from '$lib/sandbox/preload.js';
+import { preloadSandboxFor, noteArrivedMessage } from '$lib/sandbox/preload.js';
 import { applyGraphCreate, applyGraphDelete } from '$lib/flowGraphs';
 import { applyNodeTrigger } from '$lib/flowRuntime';
 import { applyBurst } from '$lib/particleRuntime';
@@ -501,6 +501,7 @@ export const APPLY = {
 		if (sameRoomOrUnknown(conn.peer)) sendShaderGraphs(data.sender);
 	},
 	hud(self, conn, data, dispatch) {
+		noteArrivedMessage(data);
 		// A2: the authored HUD document, latest-wins on changedAt. An element KIND
 		// we don't know is kept and skipped at render, never dropped. The RUNTIME
 		// half is derived from the replicated flow graph and never sent.
@@ -814,11 +815,14 @@ export const APPLY = {
 		applyObjectFile(data, { inbound: true });
 	},
 	behavior(self, conn, data, dispatch) {
+		noteArrivedMessage(data);
 		// 33 P2: a functional pack item was triggered (a door, a lid, a lever).
 		// Latest-wins on the sessionNow stamp; every peer derives the pose itself.
 		applyRemoteBehavior(data);
 	},
 	object(self, conn, data, dispatch) {
+		// code in an arriving object (its graph, behaviours) is met here, before anything compiles
+		noteArrivedMessage(data);
 		// 85b S5: what an agent's page just made fades in, in a headset (a heal or a copy we already hold does not)
 		const fresh = isAgentPeer(conn.peer) && !data.override && data.uuids == null ? data.element?.object?.uuid : null;
 		const news = typeof fresh === 'string' && !get(objectsGroup)?.getObjectByProperty('uuid', fresh);
@@ -832,6 +836,7 @@ export const APPLY = {
 		if (kitNew) void made.then(() => noteCommunityArrival(conn.peer, kitTag), () => {});
 	},
 	objectparams(self, conn, data, dispatch) {
+		noteArrivedMessage(data);
 		objectParameters(data, conn.peer);
 	},
 	duplicate(self, conn, data, dispatch) {
@@ -919,6 +924,7 @@ export const APPLY = {
 		noteNodesSnapshot(conn.peer); // fix-agenttest 5: the handshake's graphs are here
 	},
 	nodesync(self, conn, data, dispatch) {
+		noteArrivedMessage(data);
 		applyNodeSync(data);
 	},
 	graphcreate(self, conn, data, dispatch) {
@@ -928,12 +934,15 @@ export const APPLY = {
 		applyGraphDelete(data.uuid);
 	},
 	nodecreate(self, conn, data, dispatch) {
+		// a node sent switched off never compiles: its text is still met as arrived
+		noteArrivedMessage(data);
 		createFlowNode(data.node, data.graphId);
 	},
 	nodemove(self, conn, data, dispatch) {
 		moveFlowNode(data.id, data.position, data.graphId);
 	},
 	nodedata(self, conn, data, dispatch) {
+		noteArrivedMessage(data);
 		updateFlowNodeData(data.id, data.data, data.graphId);
 	},
 	nodedelete(self, conn, data, dispatch) {

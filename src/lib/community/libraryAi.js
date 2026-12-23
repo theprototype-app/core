@@ -12,6 +12,7 @@
 // the install path, whose own card the person answers every time.
 import { get } from 'svelte/store';
 import { whileAsking } from '../askWait.js';
+import { noteOthersText } from '../sandbox/madeHere.js';
 import { libraryProvider, getKitProposer } from '../cloudHooks.js';
 import { connectorState, libraryQuestion, libraryGrantRows, setLibraryRevoker } from '../connector/connectorStore.js';
 import { kitInstallWanted } from '../../stores/appStore';
@@ -299,6 +300,8 @@ export async function communityTool(name, args, opts) {
 	const key = consent.key(who.app, who.owner);
 	if (!budget.enter(key) || (name !== 'place_asset' && budget.full(key))) return OVER;
 	if (name === 'place_asset') return propose(p, who, a);
+	// from here the caller is handed text by other people: code it writes later on this page is not marked made here
+	noteOthersText();
 	if (name === 'describe_node_types') return search(p, who, a, 'node');
 	if (a.item !== undefined || a.read !== undefined) return read(p, who, a);
 	return search(p, who, a);

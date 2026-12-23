@@ -299,18 +299,18 @@ h.run(async () => {
 	const joinInPlay = async (P, answer) => {
 		await (await h.openDial(P.page)).fill(A.id);
 		await P.page.getByRole('button', { name: 'Connect', exact: true }).click();
-		const re = new RegExp('^' + answer + '$', 'i');
-		const t0 = Date.now();
-		let clicked = false;
-		while (!clicked && Date.now() - t0 < 30000) {
-			await A.page.waitForTimeout(1000);
-			if (await A.page.locator('#play-join-card').count()) await A.page.locator('#play-join-card button').first().click().catch(() => {});
-			clicked = await A.page.evaluate((src) => {
-				const b = [...document.querySelectorAll('button')].find((x) => new RegExp(src, 'i').test(x.textContent?.trim() || ''));
-				if (b) /** @type {any} */ (b).click();
-				return !!b;
-			}, re.source);
-		}
+		// Play hides the request card's own buttons (a host answers on the pause menu's page), and this suite is about what
+		// happens after the answer: give it through the same call those buttons make
+		await h.eventually(() => A.page.evaluate(() => { let v; window.__tp.test.v1.pendingApprovals.subscribe((x) => (v = x))(); return (v || []).map((c) => c.peerId); }), (v) => v.includes(P.id), `premise: the request of ${P.id} reached the host in Play`, 30000);
+		const clicked = await A.page.evaluate(async ([id, role]) => {
+			const { rolesInfo } = window.__tp.test.v1.cloudHooks;
+			const s = window.__tp.test.v1;
+			const read = (st) => new Promise((r) => st.subscribe(r)());
+			if (!(await read(s.pendingApprovals)).some((c) => c.peerId === id)) return false;
+			s.peerApproval.approvePeer(id);
+			if (role) (await read(rolesInfo))?.setRole?.(id, role);
+			return true;
+		}, [P.id, /editor/i.test(answer) ? 'editor' : null]);
 		h.check(clicked, `premise: the host answered ${P.id}'s join with "${answer}"`);
 		await P.page.waitForTimeout(9000);
 		const deadline = Date.now() + 45000;

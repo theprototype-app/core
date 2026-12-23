@@ -16,6 +16,9 @@ import { get } from 'svelte/store';
 import { pendingApprovals, showToast, peers } from '../stores/appStore';
 import { sessionHost, roomIsFull } from './connectionState';
 import { approvePeer, denyPeer } from './peerApproval';
+import { armPassed, ASK_ARM_MS } from './askArm.js';
+/** no Admit from Play before this: the list has just moved */
+let answeredHold = 0;
 import { isHeldOut, requireApproval } from './peerModeration';
 import { gameMenus } from './gameMenus';
 import { isLocked, editorMode } from '../stores/sceneStore';
@@ -91,12 +94,18 @@ export function stopPlayJoins() {
 
 /** Admit from inside Play (the menu's Join requests page, the VR panel). @param {string} peerId */
 export function admitFromPlay(peerId) {
+	// the sender times its own request: a card that has only just appeared is not answered yet; nor is the next
+	// card by the press that answered the one before it (the list moved up under the pointer, the pad's focus too)
+	const card = /** @type {any[]} */ (get(pendingApprovals)).find((c) => c?.peerId === String(peerId));
+	if (!card || !armPassed(card) || performance.now() < answeredHold) return false;
+	answeredHold = performance.now() + ASK_ARM_MS;
 	debug.answered.push('admit:' + peerId);
 	approvePeer(String(peerId));
 	return true;
 }
 /** Decline from inside Play — they hear "denied" when their build can. @param {string} peerId */
 export function declineFromPlay(peerId) {
+	answeredHold = performance.now() + ASK_ARM_MS;
 	debug.answered.push('decline:' + peerId);
 	denyPeer(String(peerId));
 	return true;

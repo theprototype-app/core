@@ -9,6 +9,7 @@ import { sandboxNow, sandboxReady, holdForeign } from './engine.js';
 import { libraryProvider } from '../cloudHooks.js';
 import { builtinCodeActive } from '../builtinCode.js';
 import { CODE_NODE_TYPES } from '../graphContract.js';
+import { codeTextsOf, noteArrivedCode, ARRIVED_TEXTS } from './madeHere.js';
 
 /** the nodes that run in the guest: the ones holding their own code, and an older file's custom node (upgrade step U09 makes it a code node on load) */
 const CODE_NODES = new Set([...CODE_NODE_TYPES, 'customnode']);
@@ -42,10 +43,40 @@ export function payloadCarriesCode(payload) {
 	return hudCarriesCode(payload.hud) || hudCarriesCode(payload.huds);
 }
 
+/** every code text of a payload's nodes (scene and object graphs) and HUD documents: remembered as arrived,
+ * so a text by other people that never compiles here still cannot be promoted. Never throws. @param {any} payload */
+function noteArrived(payload) {
+	try {
+		if (!payload || typeof payload !== 'object') return;
+		/** @type {unknown[]} */
+		const parts = [payload.nodes, payload.hud, payload.huds, payload.nodeLibrary];
+		if (payload.graphs && typeof payload.graphs === 'object') for (const g of Object.values(payload.graphs)) parts.push(/** @type {any} */ (g)?.nodes);
+		const texts = codeTextsOf(parts, ARRIVED_TEXTS).texts;
+		if (texts.length) noteArrivedCode(texts);
+	} catch {
+		// nothing noted: the texts are still met when they compile
+	}
+}
+
+/**
+ * One wire message that can carry code (a node made or changed, one HUD document, one object, a behaviour):
+ * every code text in it is remembered as arrived before it is applied, whether or not it ever compiles here.
+ * Never throws. @param {any} data
+ */
+export function noteArrivedMessage(data) {
+	try {
+		const texts = codeTextsOf(data, ARRIVED_TEXTS).texts;
+		if (texts.length) noteArrivedCode(texts);
+	} catch {
+		// nothing noted: the texts are still met when they compile
+	}
+}
+
 /** Start loading the engine now if this payload will need it. Never throws, never waits.
  * @param {any} payload @returns {boolean} whether a load was started (or the engine is already there) */
 export function preloadSandboxFor(payload) {
 	denyCheckFor(payload);
+	noteArrived(payload);
 	if (sandboxReady()) return true;
 	try {
 		if (!payloadCarriesCode(payload)) return false;

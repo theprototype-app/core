@@ -52,3 +52,26 @@ describe('HUD custom element in the guest', () => {
 		expect(out?.nodes).toEqual([{ x: 'none' }]);
 	});
 });
+
+describe('the container style cannot outrank the host clip (audit follow-up)', () => {
+	it('paintCustom drops `contain` and `!important` from the container style and keeps the rest', async () => {
+		const { paintCustom } = await import('../../src/lib/sandbox/hud.js');
+		/** @type {Record<string, string>} */
+		const attrs = {};
+		const slot = { ownerDocument: globalThis.document, replaceChildren() {}, setAttribute: (/** @type {string} */ k, /** @type {string} */ v) => (attrs[k] = v), removeAttribute: (/** @type {string} */ k) => delete attrs[k] };
+		paintCustom(/** @type {any} */ (slot), { nodes: [], style: 'contain: none; overflow: visible !important; position: fixed; inset: -4000px; z-index: 2147483647 ! IMPORTANT; background: #123' });
+		expect(attrs.style).toBe('overflow: visible; position: absolute; inset: -4000px; z-index: 2147483647; background: #123');
+		paintCustom(/** @type {any} */ (slot), { nodes: [], style: 'contain: none !important' });
+		expect('style' in attrs).toBe(false);
+		// with something after it (a comment), it is still taken out
+		paintCustom(/** @type {any} */ (slot), { nodes: [], style: 'overflow: visible !important/**/; color: red' });
+		expect(attrs.style).not.toMatch(/important/i);
+	});
+	it('the element box clips with rules the slot style cannot reach', async () => {
+		const { readFileSync } = await import('node:fs');
+		const css = readFileSync(new URL('../../src/components/hud/HudElement.svelte', import.meta.url), 'utf8');
+		expect(css).toMatch(/\n\t\.hud-custom \{\n\t\toverflow: hidden !important;\n\t\tcontain: paint !important;\n\t\}/);
+		// the slot is the only node the guest's container style lands on
+		expect(css).toMatch(/<div class="hud-el hud-custom" style=\{boxStyle\}>\s*<div class="hud-custom-slot" bind:this=\{slotEl\}><\/div>/);
+	});
+});

@@ -999,6 +999,12 @@
 		display: flex;
 		align-items: stretch;
 	}
+	/* guest code styles the slot inside, never this box: whatever the slot's style says (size, offset,
+	   overflow, z-index), what it draws stays inside the element's own rectangle, `position: fixed` included */
+	.hud-custom {
+		overflow: hidden !important;
+		contain: paint !important;
+	}
 	.hud-custom-slot {
 		min-width: 0;
 		flex: 1;

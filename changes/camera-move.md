@@ -1,3 +1,0 @@
-- **Camera moves in the Timeline**: the new Camera move button makes a finished shot of what you selected: Push in, Pull back, Orbit, Rise up or Follow. Set the length, the easing and how far the orbit goes; the shot lands at the playhead as normal keys you can edit, and one undo takes it away.
-- **Better camera moves from the AI**: an orbit now travels on a true circle and can go all the way round, Rise up is a new move, and Follow really travels with a subject that moves in the same shot.
-- **Timeline ▸ + Track** lists the selected object's properties again; it always said to select an object first.

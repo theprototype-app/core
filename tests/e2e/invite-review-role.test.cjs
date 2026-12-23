@@ -118,7 +118,8 @@ h.run(async () => {
 		if (!(await H.page.locator('.fij-row[data-peer="' + pid + '"]').count()))
 			await press('.fij-review');
 		await H.page.waitForTimeout(200);
-		return press('.fij-row[data-peer="' + pid + '"] .fij-letin');
+		// Let in waits a moment after its row shows and takes a real press
+		return h.pressArmed(H.page.locator('.fij-row[data-peer="' + pid + '"] .fij-letin').filter({ visible: true }).first());
 	};
 
 	// ==================================================================== 1

@@ -15,6 +15,7 @@
 
 import { get } from 'svelte/store';
 import { isLocked } from '../../stores/sceneStore';
+import { armActions } from '../askArm.js';
 
 /** at most this many steps in one arrange */
 export const ARRANGE_MAX = 12;
@@ -313,7 +314,7 @@ export async function applyNamed(hit, ctx) {
  * @param {string} text @param {string} label @param {() => void} press */
 async function personButton(text, label, press) {
 	const { showToastById } = await import('../../stores/appStore');
-	showToastById('show-gesture', text, [{ label, action: press }, { label: 'No', action: () => {} }]);
+	showToastById('show-gesture', text, armActions([{ label, action: press }, { label: 'No', action: () => {} }]));
 }
 
 /** @param {any} p a panel @param {Ctx} ctx */

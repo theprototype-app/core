@@ -129,7 +129,7 @@ h.run(async () => {
 		const clearing2 = call(A1.client, 'clear_scene', { confirm: true }).then(json);
 		const card2 = h.toast(A.page, 'was asked by Blender to clear the whole scene');
 		await card2.first().waitFor({ timeout: 30000 });
-		await card2.first().getByRole('button', { name: 'Allow once' }).click();
+		h.check(await h.pressArmed(card2.first().getByRole('button', { name: 'Allow once' })), 'premise: Allow once took the press');
 		const cleared = await clearing2;
 		h.check(!cleared.error, '2h. Allow once: clear_scene runs (it is the press: #866 does not ask the host again): ' + short(cleared));
 		await h.eventually(() => sceneHas(A1.client, 'TdfKeep'), (v) => v === false, '2i. the scene is cleared', 20000);

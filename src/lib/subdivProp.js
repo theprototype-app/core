@@ -11,6 +11,7 @@
 //
 // AI: the cores `setSubdivision` / `applySubdivision` are exported for the agent's edit_shape (fw-mesh-tools); tier Free.
 
+import { softNow } from './softbody/softProps.js'; // cloth and ropes draw a surface of their own too
 import { get, writable } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
@@ -131,13 +132,17 @@ export async function applySubdivision(uuid) {
 /** the geometry a FILE EXPORT writes for `object` (subdivView.subdivExportGeometry), or null for "as it is"; null when
  * the view is not loaded (nothing subdivided has been seen) @param {any} object @returns {any} */
 export function subdivExportGeometry(object) {
+	// a cloth or a rope goes out in the shape it is seen in (softbody/)
+	const soft = object.userData?.cloth || object.userData?.rope ? softNow()?.softExportGeometry(object) : null;
+	if (soft) return soft;
 	return view ? view.subdivExportGeometry(object) : null;
 }
 
 /** the export view patches for every subdivided mesh under `roots` (subdivView.subdivExportPatches)
  * @param {any[]} roots @returns {Map<any, { geometry: any, userData: any }>} */
 export function subdivExportPatches(roots) {
-	return view ? view.subdivExportPatches(roots) : new Map();
+	const patches = view ? view.subdivExportPatches(roots) : new Map();
+	return softNow()?.softExportPatches(roots, patches) ?? patches;
 }
 
 /** the words for an operator that works on the cage only (boolean, simplify) @param {any} object @returns {string | null} */

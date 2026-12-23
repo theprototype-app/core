@@ -135,7 +135,7 @@
 	import { sendPing, surfaceHit } from '$lib/ping';
 	import { startLightHelpers, updateLightHelpers, lightProxiesGroup } from '$lib/lightHelpers';
 	import { HELPER_LAYER } from '$lib/helperLayer';
-	import { startColliderHelpers, updateColliderHelpers } from '$lib/colliderHelpers';
+	import { startColliderHelpers, updateColliderHelpers } from '$lib/colliderViz.js';
 	import { gizmoPoseStep, noGizmoPose } from '$lib/gizmo/poseGate.js';
 	import { updateJointHelpers } from '$lib/jointHelpers'; // 102b joint gizmos
 	import { updateAreaRingHelpers } from '$lib/areaRingHelpers'; // radius rings of the selected object

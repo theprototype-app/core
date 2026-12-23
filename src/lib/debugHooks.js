@@ -165,6 +165,8 @@ export const DEBUG_HOOKS = [
 	// scene wind: the live field and the scattered plants in it
 	['windField', () => import('./wind/windField.js')],
 	['scatterWind', () => import('./wind/scatterWind.js')],
+	// cloth and ropes: the settings' write path (loadSoft() gives the runtime)
+	['softProps', () => import('./softbody/softProps.js')],
 	// 85 N3: Ambient Animal
 	['ambientNodes', () => import('./motion/ambientNodes.js')],
 	// 85 I1: a Grabbable's return glides (suites read grabReturnDebug)

@@ -832,6 +832,9 @@ const PARAM_APPLY = {
         }
     },
     layer2d: (data, from) => PARAM_APPLY.sprite(data, from),
+    // cloth and ropes: stored as sent, normalized where they are read (softbody/)
+    cloth: (data, from) => PARAM_APPLY.sprite(data, from),
+    rope: (data, from) => PARAM_APPLY.sprite(data, from),
     fluidEmitter(data) {
         // 36-fb F23: a Fluid emitter's settings, normalized at the boundary (the particles stay local)
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);

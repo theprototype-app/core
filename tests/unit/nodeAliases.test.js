@@ -76,6 +76,7 @@ const PINNED = {
 	depth: 'reliefdepth',
 	emboss: 'reliefdepth',
 	wind: 'windsway',
+	winch: 'ropelength',
 	fan: 'windzone',
 	windtunnel: 'windzone',
 	blower: 'windzone',

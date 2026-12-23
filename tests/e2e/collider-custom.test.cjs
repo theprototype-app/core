@@ -142,10 +142,16 @@ h.run(async () => {
 	// left the green proxy stale until Show collider was toggled off/on.
 	const vizRefresh = await A.page.evaluate(async (uuid) => {
 		const w = window.__tp?.test.v1;
+		const drawn = () => {
+			let scene;
+			w.globalScene.subscribe((v) => (scene = v))();
+			return !!scene.children.find((c) => c.name === 'collider-proxies')?.children.length;
+		};
 		w.colliderEdit.enterColliderEdit(uuid);
 		w.colliderEdit.commitColliderEdit(); // seed verts stored as custom
 		w.colliderHelpers.setColliderViz(uuid, true);
-		await new Promise((r) => setTimeout(r, 300)); // debounced sync
+		// what draws the colliders loads with the first one shown, then a debounced sync: wait for the drawing, not a time
+		for (let i = 0; i < 100 && !drawn(); i++) await new Promise((r) => setTimeout(r, 100));
 		const checksum = () => {
 			let scene;
 			w.globalScene.subscribe((v) => (scene = v))();

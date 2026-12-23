@@ -3051,9 +3051,8 @@ export function applySimHandoff(data, fromPeer) {
 	const peer = get(peers);
 	if (!peer?.peer?.id || data?.to !== peer.peer.id || !fromPeer) return;
 	if (get(simulating) || !peerFacts.mayBeAuthority()) return;
-	// a run is handed over by the peer that steps it: not by another one while that peer is known
-	const stepper = get(remoteSimulating);
-	if (stepper && stepper !== fromPeer) return;
+	// a run is handed over by the peer that steps it: with no run on, or from another peer, the notice is nothing
+	if (get(remoteSimulating) !== fromPeer) return;
 	const velocities = data?.velocities && typeof data.velocities === 'object' ? data.velocities : {};
 	const before = data?.before && typeof data.before === 'object' ? data.before : {};
 	pendingHandoff = { from: fromPeer, at: Date.now(), velocities, before, paused: data?.paused === true };

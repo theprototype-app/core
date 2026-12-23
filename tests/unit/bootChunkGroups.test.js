@@ -422,6 +422,15 @@ describe('classifyLazyLeaves', () => {
 			expect(n.get('/r/src/c.js')).toBeTruthy();
 		}
 	});
+	it('the vector check is never merged itself, as the leaf its gate loads', () => {
+		const graph = (/** @type {string} */ leaf) => ({
+			modules: new Map(Object.entries({ '/r/src/a.js': mod([], [leaf, '/r/src/c.js', '/r/src/d.js']), [leaf]: mod(), '/r/src/c.js': mod(), '/r/src/d.js': mod() }))
+		});
+		expect(classifyLazyLeaves(graph('/r/src/lib/vector/other.js'), new Map(), { maxLazyDeps: 12 }).has('/r/src/lib/vector/other.js')).toBe(true);
+		const n = classifyLazyLeaves(graph('/r/src/lib/vector/vectorCore.js'), new Map(), { maxLazyDeps: 12 });
+		expect(n.has('/r/src/lib/vector/vectorCore.js')).toBe(false);
+		expect(n.get('/r/src/c.js')).toBeTruthy();
+	});
 	it('never takes ?raw, node_modules or an entry', () => {
 		const q = { modules: new Map([[X, mod([], ['/r/src/a.js?raw', '/r/node_modules/p/i.js', '/r/src/e.js'])], ['/r/src/a.js?raw', mod()], ['/r/node_modules/p/i.js', mod()], ['/r/src/e.js', mod([], [], 300, true)]]) };
 		expect(classifyLazyLeaves(q, new Map()).size).toBe(0);

@@ -540,7 +540,7 @@ function bootChunkGroups({ slots = 640, base = 100, mergeBelow = Number(process.
 }
 
 /**
- * Lazy modules that must keep a file of their own: a leaf that leans on one is not merged. The vector check gates what a
+ * Lazy modules that must keep a file of their own: never merged, nor is a leaf that leans on one. The vector check gates what a
  * peer sends (vectorGate.js), so it is small, fetched when the first shape arrives, and a test can hold it back. acorn
  * (115 KB) is fetched by a played game only when its scene has a behaviour, and then without the editing tools.
  */
@@ -635,7 +635,7 @@ function classifyLazyLeaves(graph, bootNames, { maxSize = 4096, maxTotal = 16384
 		if (staticBy.get(id)?.size || dynBy.get(id)?.size !== 1) continue;
 		const imp = [...dynBy.get(id)][0];
 		if (LAZY_LEAF_APART.test(imp)) continue;
-		if (lazyDeps(id) > maxLazyDeps) continue;
+		if (LAZY_DEP_APART.test(id) || lazyDeps(id) > maxLazyDeps) continue;
 		// leaves of one BOOT chunk's modules are fetched after that chunk, whichever module asks: they share a key
 		const x = (bootNames.get(imp) ?? imp) + '\n' + pull(id, imp);
 		(byImporter.get(x) || byImporter.set(x, []).get(x)).push([id, m.size]);

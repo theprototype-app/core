@@ -469,14 +469,13 @@ export default defineConfig({
 						// two small files that are imported only beside them (videoExportCore: recording + moment export; bakeScene: a bake
 						// applied or run). ONE lazy file where there were three; fetched by the recording, moment and bake files only.
 						{ name: 'record-bake', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](recording[\\/](recordingCore|videoExportCore)|bake[\\/](bakeRecordCore|bakeScene))\.js$/ },
-						// 2.6.0: weather in one lazy file (fog, rain and wetness, storm; the wind rides first-use). Each is a runtime its own small door in
-						// the boot fetches when a scene uses it; apart they were a build file each, with 9 left under the ceiling.
-						// The rain sums and storm styles apart: the Inspector and the AI's set_look read them, and must not fetch the runtimes for it.
-						{ name: 'weather-sums', priority: 51, test: /[\\/]src[\\/]lib[\\/](weather[\\/]rainMath|storm[\\/]stormPresets)\.js$/ },
-						{ name: 'weather', priority: 50, test: /[\\/]src[\\/]lib[\\/](fogShader|storm[\\/](stormRuntime|thunder)|weather[\\/](wetRuntime|rainFall|wetShader))\.js$/ },
 						// build-files-room (files: group, never add): the Code window's kit sources (codeOpen.js globs lib/kit/*.js?raw and loads
 						// them all together on a kit scene's first open), 17 raw-text files of 0.2-2 KB gz each, ride ONE lazy file.
 						{ name: 'kit-sources', priority: 50, test: /[\\/]src[\\/]lib[\\/]kit[\\/][^\\/]+\.js\?raw$/ },
+						// scene effects (files: group, never add): rain, wet surfaces, the storm and the layered fog ride ONE lazy file, fetched
+						// with the first of them a scene uses, or their settings. Another scene effect adds its lazy plain-JS files here. Never what the boot holds
+						// (rainCore, wetGate, stormHook, stormState), and plain JS only, as above.
+						{ name: 'scene-effects', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](fogShader|storm[\\/](stormRuntime|stormPresets|thunder)|weather[\\/](wetRuntime|wetMirror|wetShader|wetSources|wetActions|rainFall|rainMath|rainPresets))\.js$/ },
 						// boot-diet (files: group, never add): 20 tiny editor-only modules of 0.3-3 KB, one lazy file (scripts/editor-bits.cjs has the rules)
 						{ name: 'editor-bits', priority: 50, includeDependenciesRecursively: true, test: createRequire(import.meta.url)('./scripts/editor-bits.cjs').EDITOR_BITS_TEST },
 						{ name: 'sandbox-engine', priority: 50, includeDependenciesRecursively: true, test: /([\\/]node_modules[\\/]quickjs-emscripten-core[\\/]|[\\/]src[\\/]lib[\\/]sandbox[\\/]guest(Sources|Math|Rig)\.js$)/ }

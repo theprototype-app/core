@@ -4,7 +4,7 @@
 // closed skin does not tear at the jaw, the ears and the tail. Works for any facing: forward is read from the points.
 
 /** @typedef {{at: number[], dir: number[], soft: number}} Limit   the bone fades in over `soft` behind the plane at `at`, facing `dir` */
-/** @typedef {{name: string, parent: string | null, head: number[], tail: number[], limits?: Limit[], wins?: number, tube?: number[], limb?: boolean, radius?: number}} BodyBone
+/** @typedef {{name: string, parent: string | null, head: number[], tail: number[], limits?: Limit[], wins?: number, tube?: number[], limb?: boolean, chain?: number, radius?: number}} BodyBone
  *   wins = takes its skin before the body's bones; tube = [full, none] in limb radiuses; limb = shares its root with the trunk by thickness */
 
 export const FOUR_LEG_POINTS = Object.freeze(['nose', 'skull', 'earBase', 'earTip', 'neckBase', 'shoulder', 'elbow', 'wrist', 'frontPaw', 'frontToe', 'hip', 'knee', 'hock', 'hindPaw', 'hindToe']);
@@ -89,5 +89,7 @@ export function fourLegBones(p) {
 	}
 	const T = p.tail.map(flat), d0 = norm(sub(T[1], T[0])), l0 = len(sub(T[1], T[0]));
 	for (let i = 0; i + 1 < T.length; i++) B('Tail' + (i + 1), i ? 'Tail' + i : 'Hips', T[i], T[i + 1], { wins: 30, tube: [3, 5], limits: [{ at: add(T[0], d0, -0.3 * l0), dir: d0, soft: l0 * 0.8 }] });
+	// the trunk as one line, hips to head: beside a leg the skin follows the two of these it lies between
+	out.filter((b) => /^(Hips|Spine|Chest|Neck\d?|Head)$/.test(b.name)).forEach((b, i) => { b.chain = i; });
 	return { bones: out, forward: f, side: s, size, ...(ok3(p.mouth) && ok3(p.jawTip) ? { mouth: { chin: flat(p.jawTip), corner: flat(p.mouth), lip: ok3(p.lip) ? flat(p.lip) : mix(flat(p.jawTip), nose, 0.4), side: s, size } } : {}) };
 }

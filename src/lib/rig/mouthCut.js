@@ -93,13 +93,19 @@ export function cutMouth(parts, m) {
 		for (const q of lips) for (let r = 0; r < rows; r++) {
 			// from the lip to the middle line, pressed up into a palate or down into a floor; flat at the corners
 			// the first ring is the lip itself: level and dark; the hollow starts behind it
-			const t = r < 2 ? r * 0.14 : 0.14 + ((r - 1) / (rows - 2)) * 0.86, w = (dot(q.p, m.side) - mid) * t, deep = Math.sin((Math.max(0, t - 0.14) / 0.86) * (Math.PI / 2)) * (s < 0 ? half * 0.4 : Math.min(half * 0.3, thick * 0.25)) * Math.max(0, Math.min(1, s < 0 ? q.x / (reach * 0.4) : (q.x / reach - 0.3) / 0.3, (tip - q.x) / (reach * 0.3))) * Math.min(1, Math.abs(dot(q.p, m.side) - mid) / (half * 0.5));
+			const t = r < 2 ? r * 0.14 : 0.14 + ((r - 1) / (rows - 2)) * 0.86, w = (dot(q.p, m.side) - mid) * t, deep = Math.sin((Math.max(0, t - 0.14) / 0.86) * (Math.PI / 2)) * (s < 0 ? half * 0.4 : Math.min(half * 0.3, thick * 0.25)) * Math.max(0, Math.min(1, s < 0 ? q.x / (reach * 0.4) : (q.x / reach - 0.3) / 0.3, ((tip - q.x) / reach - (s < 0 ? 0 : 0.2)) / 0.3)) * Math.min(1, Math.abs(dot(q.p, m.side) - mid) / (half * 0.5));
 			const g = q.x > 0 ? gap : 0;
 			shade.push(...(r < 2 ? [0.05, 0.03, 0.028] : r < 3 ? [0.16, 0.05, 0.05] : [0.3, 0.09, 0.09]));
 			for (let j = 0; j < 3; j++) pos.push(q.p[j] - m.side[j] * w + down[j] * s * deep + (q.turn ? -along[j] : down[j]) * s * g);
 			belongs.push(q.x > 0 ? s : 0);
 		}
 		for (let i = 0; i + 1 < L; i++) for (let r = 0; r + 1 < rows; r++) { const a = b0 + i * rows + r, b = a + 1, c = a + rows, d = c + 1; ix.push(...(s < 0 ? [a, c, b, b, c, d] : [a, b, c, b, d, c])); }
+	}
+	// the left and the right half meet at the middle line, but their points do not: a zip of thin triangles joins them
+	const left = dot(lips[0].p, m.side) > mid ? 1 : -1, turnAt = lips.findIndex((q) => (dot(q.p, m.side) - mid) * left <= 0);
+	if (turnAt > 0) for (const s of [0, 1]) {
+		const mids = lips.map((_, i) => (s * L + i) * rows + rows - 1), A = mids.slice(0, turnAt), Z = mids.slice(turnAt).reverse(), X = lips.map((q) => q.x), xa = X.slice(0, turnAt), xz = X.slice(turnAt).reverse();
+		for (let i = 0, k = 0; i + 1 < A.length || k + 1 < Z.length; ) { const one = k + 1 >= Z.length || (i + 1 < A.length && xa[i + 1] <= xz[k + 1]); ix.push(...(s ? [A[i], Z[k], one ? A[i + 1] : Z[k + 1]] : [A[i], one ? A[i + 1] : Z[k + 1], Z[k]])); if (one) i++; else k++; }
 	}
 	return { parts: out, lining: { positions: Float32Array.from(pos), index: Uint32Array.from(ix), colors: Float32Array.from(shade), lip: Int8Array.from(belongs) }, cut, down, limit };
 }

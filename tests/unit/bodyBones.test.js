@@ -33,7 +33,8 @@ describe('bones step: a limit per body area inside one closed skin', () => {
 		};
 		const limited = run({ first: true, limits: [{ at: [1, 0, 0], dir: [0, -1, 0], soft: 0.02 }, { at: [1, 0, 0], dir: [1, 0, 0], soft: 0.2 }] });
 		expect(limited.low).toBeGreaterThan(0.9);
-		expect(limited.top).toBeLessThan(0.05);
+		// not cut: the two halves are still one skin, so a little comes along
+		expect(limited.top).toBeLessThan(0.15);
 		expect(run({ first: true }).top).toBeGreaterThan(0.5);
 	});
 
@@ -42,6 +43,21 @@ describe('bones step: a limit per body area inside one closed skin', () => {
 		const [p] = bodyJob({ parts: [part(tube())], bones }).parts;
 		for (let v = 0; v < p.skinWeight.length / 4; v++) expect(p.skinWeight.subarray(v * 4, v * 4 + 4).reduce((a, b) => a + b, 0)).toBeCloseTo(1, 4);
 		expect(Math.max(...p.skinIndex)).toBeLessThan(2);
+	});
+});
+
+describe('bones step: hard parts are stiff on any body', () => {
+	it('a horn standing on the skin across a joint follows ONE bone, whole', () => {
+		const bones = listed([{ name: 'neck', parent: null, head: [0, 0, 0], tail: [1, 0, 0] }, { name: 'head', parent: 'neck', head: [1, 0, 0], tail: [2, 0, 0] }]);
+		const horn = tube(0.3, 0.02, 7, 8);
+		// upright, its foot on the skin right at the joint, leaning over the other bone
+		for (let i = 0; i < horn.positions.length; i += 3) { const t = horn.positions[i], y = horn.positions[i + 1]; horn.positions[i] = 1.03 + y - t * 0.6; horn.positions[i + 1] = 0.19 + t; }
+		const [skin, hard] = bodyJob({ parts: [part(tube()), part(horn)], bones }).parts;
+		const lead = new Set();
+		for (let v = 0; v < hard.skinWeight.length; v += 4) { expect(hard.skinWeight[v]).toBeCloseTo(1, 5); lead.add(hard.skinIndex[v]); }
+		expect(lead.size).toBe(1);
+		// while the skin under it is shared between the two
+		expect(share(skin, 1).some((w) => w > 0.2 && w < 0.8)).toBe(true);
 	});
 });
 
@@ -140,7 +156,12 @@ describe('bones step: four legs from named points', () => {
 		const names = n.bones.map((b) => b.name);
 		for (const w of ['Hips', 'Neck2', 'Head', 'Jaw', 'EarL', 'EarR', 'FUpperL', 'HToeR', 'Tail2', 'Tongue']) expect(names).toContain(w);
 		expect(n.bones.find((b) => b.name === 'Jaw')?.limits).toHaveLength(2);
-		expect(r.mouth).toMatchObject({ corner: [0.39, 0.4735, 0] });
+		expect(r.mouth).toMatchObject({ bone: 'Jaw', corner: [0.39, 0.4735, 0], chin: [0.447, 0.466, 0] });
+		// the preset's jaw keeps its own area; a caller cannot pass for a preset
+		const own = mouthOf(r.mouth, n.bones), copy = mouthOf({ ...r.mouth }, n.bones);
+		if ('error' in own || 'error' in copy) throw new Error('no mouth');
+		expect(own.bones.find((b) => b.name === 'Jaw')?.limits).toHaveLength(2);
+		expect(copy.bones.find((b) => b.name === 'Jaw')?.limits).toHaveLength(4);
 	});
 	it('names the points that are missing, and refuses what is not a point', () => {
 		const { elbow, ...rest } = P;

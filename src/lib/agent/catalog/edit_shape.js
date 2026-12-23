@@ -517,6 +517,7 @@ export default {
 							bone: { type: 'string', description: 'the jaw' },
 							corner: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
 							lip: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
+							chin: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'tip of the lower jaw, when it ends behind the nose' },
 							cut: { type: 'boolean', description: 'false = the model has an open mouth already' }
 						}
 					},

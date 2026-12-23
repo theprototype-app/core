@@ -23,7 +23,7 @@ export const BLEND_DEFAULT = 0.2;
 const NAME_RE = /^[A-Za-z][A-Za-z0-9_]{0,47}$/;
 
 /**
- * @typedef {{at: number[], dir: number[], soft: number}} Limit   the bone fades in over `soft` past the plane at `at`, facing `dir`
+ * @typedef {{at: number[], dir: number[], soft: number, fan?: number[]}} Limit   the bone fades in over `soft` past the plane at `at`, facing `dir`
  * @typedef {{name: string, parent?: string | null, head: number[], tail?: number[], limits?: Limit[], first?: boolean}} BoneIn
  * @typedef {{name: string, parent: number, head: number[], tail: number[], limits?: Limit[], first?: boolean}} Bone   parent = index or -1
  * @typedef {{name: string, parent: string | null, head: number[], tail: number[]}} BoneRow   the saved shape
@@ -90,17 +90,22 @@ export function toLocalBones(list, matrixWorld) {
 	});
 }
 
+/** mouths a preset made (never a caller's own word for it): their jaw has its area already @type {WeakSet<object>} */
+const PRESET = new WeakSet();
+
 /** a mouth given in the scene's space @param {any} mouth @param {number[]} matrixWorld */
 export function toLocalMouth(mouth, matrixWorld) {
 	const S = spaceOf(matrixWorld);
-	return { ...mouth, corner: finite3(mouth?.corner) ? S.point(mouth.corner) : mouth?.corner, lip: finite3(mouth?.lip) ? S.point(mouth.lip) : mouth?.lip, up: S.facing([0, 1, 0]) };
+	const out = { ...mouth, corner: finite3(mouth?.corner) ? S.point(mouth.corner) : mouth?.corner, lip: finite3(mouth?.lip) ? S.point(mouth.lip) : mouth?.lip, ...(finite3(mouth?.chin) ? { chin: S.point(mouth.chin) } : {}), up: S.facing([0, 1, 0]) };
+	if (PRESET.has(mouth)) PRESET.add(out);
+	return out;
 }
 
 /**
  * The mouth of one call: the jaw bone gets what lies under the mouth line and in front of its joint, and the skin is cut
- * along that line (`cut: false` = it has a slit already). `bone` absent = a preset's jaw, which has its area.
- * @param {any} mouth {bone, corner, lip, cut?, up?} @param {Bone[]} bones normalized
- * @returns {{bones: Bone[], mouth: {corner: number[], lip: number[], side: number[]} | null} | {error: string}}
+ * along that line (`cut: false` = it has a slit already). `preset` = a preset's jaw, which has its area.
+ * @param {any} mouth {bone, corner, lip, chin?, cut?, up?} @param {Bone[]} bones normalized
+ * @returns {{bones: Bone[], mouth: {corner: number[], lip: number[], side: number[], bone: string, chin?: number[]} | null} | {error: string}}
  */
 export function mouthOf(mouth, bones) {
 	if (!mouth || typeof mouth !== 'object' || Array.isArray(mouth) || !finite3(mouth.corner) || !finite3(mouth.lip)) return { error: 'mouth = {bone, corner: [x, y, z], lip: [x, y, z]}: the corner of the mouth and the front of the lips, both on the middle line' };
@@ -113,18 +118,20 @@ export function mouthOf(mouth, bones) {
 	if (!(long > 1e-6) || !(wide > 0.05)) return { error: 'mouth: corner and lip must be apart, along the mouth line (not straight up or down)' };
 	const side = scale(across, 1 / wide);
 	const cut = mouth.cut !== false;
-	const slit = cut ? { corner: [...corner], lip: [...lip], side } : null;
-	if (mouth.bone === undefined) return { bones, mouth: slit };
+	if (mouth.chin !== undefined && !finite3(mouth.chin)) return { error: 'mouth.chin = [x, y, z], the tip of the lower jaw' };
+	const slit = cut ? { corner: [...corner], lip: [...lip], side, bone: String(mouth.bone), ...(mouth.chin ? { chin: [...mouth.chin] } : {}) } : null;
+	// the plane under the mouth line opens like a fan from the corner
+	if (PRESET.has(mouth)) return { bones: bones.map((b) => (b.name === mouth.bone && b.limits ? { ...b, limits: b.limits.map((l, i) => (i ? l : { ...l, fan: along })) } : b)), mouth: slit };
 	const at = bones.findIndex((b) => b.name === mouth.bone);
 	if (at < 0) return { error: 'mouth.bone: no bone "' + String(mouth.bone).slice(0, 40) + '"' };
 	const jaw = bones[at],
 		reach = len(sub(jaw.tail, jaw.head)) || long;
 	/** @type {Limit[]} */
 	const limits = [
-		{ at: [...corner], dir: cross(along, side), soft: reach * (cut ? 1e-5 : 0.03) },
+		{ at: [...corner], dir: cross(along, side), soft: reach * (cut ? 1e-5 : 0.03), fan: along },
 		{ at: [...jaw.head], dir: along, soft: reach * 0.55 }
 	];
-	return { bones: bones.map((b, i) => (i === at ? { ...b, first: true, limits: b.limits ?? limits } : b)), mouth: slit };
+	return { bones: bones.map((b, i) => (i === at ? { ...b, first: true, limits: [...limits, ...(b.limits ?? [])] } : b)), mouth: slit };
 }
 
 /** joint softness, as a share of the bone length @param {any} v */
@@ -182,7 +189,7 @@ export function boneListOf(args) {
 		if ('error' in r) return r;
 		list.unshift(...r.bones.map((/** @type {any} */ { name, parent, head, tail, limits, wins }) => ({ name, parent, head, tail, ...(limits ? { limits } : {}), ...(wins ? { first: true } : {}) })));
 		more.extra = Object.fromEntries(r.bones.map((/** @type {any} */ b) => [b.name, Object.fromEntries(Object.entries(b).filter(([k]) => !['name', 'parent', 'head', 'tail', 'limits'].includes(k)))]));
-		if (r.mouth) more.mouth = { corner: r.mouth.corner, lip: r.mouth.lip, cut };
+		if (r.mouth) PRESET.add((more.mouth = { bone: 'Jaw', corner: r.mouth.corner, lip: r.mouth.lip, chin: r.mouth.chin, cut }));
 	} else if (args?.mouth) more.mouth = args.mouth;
 	for (const c of Array.isArray(args?.chains) ? args.chains : []) {
 		const r = chainBones(c);

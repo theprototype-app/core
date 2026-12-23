@@ -15,4 +15,4 @@ paths:
 - **Only `areaOf` lets a caller's area in.** `wins`, `tube`, `still` and `radius` come from the four-leg preset alone (`extra`), never from a tool call.
 - **After the wait, compare `stampOf` again.** Somebody may have edited the object meanwhile, and the swap would throw their edit away.
 - **Horns, teeth and claws are a rule of the weights, never of one animal.** Small loose pieces ride stiff on the skin under them (`bodyWeights`).
-- **A point on the mouth line belongs to neither lip.** `offTheLine` moves it first, or the cut and the weights disagree about it.
+- **The jaw's FIRST limit is the plane under the mouth line.** `bodyJob` marks it, and the cut's own word (`lip`) then decides beside the line; a plane alone gets points on the line wrong.

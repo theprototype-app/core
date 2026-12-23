@@ -216,7 +216,7 @@ async function weighCopies(copies, bones, opts) {
 		const skin = { skinIndex: p.skinIndex, skinWeight: p.skinWeight };
 		if (list[i]) return { ...list[i], geo, skin };
 		geo.computeVertexNormals();
-		return { from: 'Mouth', lining: true, geo, skin, material: new THREE.MeshStandardMaterial({ name: 'Mouth', color: new THREE.Color(0.16, 0.035, 0.035), roughness: 0.45, side: THREE.DoubleSide }), castShadow: false, receiveShadow: true };
+		return { from: 'Mouth', lining: true, geo, skin, material: new THREE.MeshStandardMaterial({ name: 'Mouth', vertexColors: true, roughness: 0.45, side: THREE.DoubleSide }), castShadow: false, receiveShadow: true };
 	});
 }
 
@@ -380,7 +380,7 @@ export async function createBones(args, opts = {}) {
 			skin = copies.filter((c) => !pinned.includes(c));
 		if (!skin.length) return { error: 'parts pins every part: nothing is left to weigh as one body' };
 		try {
-			const weighed = await weighCopies(skin, bones, { mouth, extra: list.extra, softness: args.blend === undefined ? undefined : (0.45 * blend) / BLEND_DEFAULT });
+			const weighed = await weighCopies(skin, bones, { mouth, extra: list.extra, softness: args.blend === undefined ? undefined : (0.9 * blend) / BLEND_DEFAULT });
 			if (mouth && !weighed.some((c) => c.lining)) return { error: 'mouth: no skin crosses the line from corner to lip, so nothing was cut. Check the two points, or give cut: false when the model has an open mouth.' };
 			rig = buildRig([...weighed, ...pinned], bones, { blend, parts });
 		} catch (error) {

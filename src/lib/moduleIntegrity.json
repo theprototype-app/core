@@ -1,7 +1,7 @@
 {
-	"generated": "2026-12-21",
-	"source": "modules@cd8061f (format-2)",
-	"commit": "cd8061f0c66909d728129d936b433841640388f9",
+	"generated": "2026-12-23",
+	"source": "modules@5f631fb (format-2)",
+	"commit": "5f631fb183af72f1355b62f7a706bad7f74ad2a0",
 	"modules": {
 		"avatar": {
 			"name": "Avatar Controller",
@@ -14,6 +14,12 @@
 			"version": "1.1.0",
 			"path": "modules/blocks",
 			"sha256": "02f3588c1ee679ad252744bc5a88b6866a8a0e61792a1c281d43e29f2fdbc6b3"
+		},
+		"build-effects": {
+			"name": "Build effects",
+			"version": "1.2.0",
+			"path": "modules/build-effects",
+			"sha256": "702776a4e1dac2b585b5eef522d928f04b5de28f45d3316a7152bc450a6d42fa"
 		},
 		"captions": {
 			"name": "Captions (in-browser)",

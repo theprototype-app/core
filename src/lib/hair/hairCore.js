@@ -5,7 +5,7 @@
 
 /** @typedef {{ shine: number, spread: number, shift: number, tint: string | null, strands: number, variation: number,
  *   soft: number, clump: number, along: 'down' | 'u' | 'v', length: number, density: number, curl: number, hold: number,
- *   volume: number, cover: number, color: string | null, comb: 'down' | 'back' | 'parted' }} Hair */
+ *   volume: number, cover: number, sway: number, color: string | null, comb: 'down' | 'back' | 'parted' }} Hair */
 
 export const HAIR_ALONG = Object.freeze(['down', 'u', 'v']);
 export const HAIR_COMB = Object.freeze(['down', 'back', 'parted']);
@@ -14,8 +14,8 @@ export const HAIR_COMB = Object.freeze(['down', 'back', 'parted']);
  * through and round | clump = how much water draws it into locks | along = which way it grows.
  * The rest is real strands: length = how long, in heights of the object (0 = none, only the look) | density | curl | hold = how
  * stiffly it keeps its shape | volume | cover = how far down the object it grows |
- * color = the hair's (null = the object's own) | comb @type {Readonly<Hair>} */
-export const HAIR_DEFAULTS = Object.freeze({ shine: 0.5, spread: 0.35, shift: 0.5, tint: null, strands: 240, variation: 0.5, soft: 0.5, clump: 1, along: 'down', length: 0, density: 0.5, curl: 0, hold: 0.25, volume: 0.4, cover: 0.55, color: null, comb: 'down' });
+ * sway = how much the wind moves it (0 = not at all, 0.5 = as the wind blows) | color = the hair's (null = the object's own) | comb @type {Readonly<Hair>} */
+export const HAIR_DEFAULTS = Object.freeze({ shine: 0.5, spread: 0.35, shift: 0.5, tint: null, strands: 240, variation: 0.5, soft: 0.5, clump: 1, along: 'down', length: 0, density: 0.5, curl: 0, hold: 0.25, volume: 0.4, cover: 0.55, sway: 0.5, color: null, comb: 'down' });
 const STRANDS = /** @type {const} */ (['length', 'density', 'curl', 'hold', 'volume', 'cover', 'comb']);
 
 /** strands on an object nobody gave a hair colour: skin and hair are rarely the same */
@@ -67,6 +67,7 @@ export function hairOf(v) {
 		hold: num(v.hold, 0, 1, d.hold),
 		volume: num(v.volume, 0, 1, d.volume),
 		cover: num(v.cover, 0.05, 1, d.cover),
+		sway: num(v.sway, 0, 1, d.sway),
 		comb: HAIR_COMB.includes(v.comb) ? v.comb : d.comb
 	};
 }
@@ -88,7 +89,7 @@ export function hairStyleOf(raw) {
 export function hairPresetOf(raw) {
 	const h = hairOf(raw);
 	if (!h) return 'none';
-	const same = (/** @type {any} */ p) => Object.keys(HAIR_DEFAULTS).every((k) => k === 'along' || k === 'color' || STRANDS.includes(/** @type {any} */ (k)) || p[k] === /** @type {any} */ (h)[k]);
+	const same = (/** @type {any} */ p) => Object.keys(HAIR_DEFAULTS).every((k) => k === 'along' || k === 'color' || k === 'sway' || STRANDS.includes(/** @type {any} */ (k)) || p[k] === /** @type {any} */ (h)[k]);
 	return HAIR_PRESETS.find((p) => same(p.hair))?.value ?? '';
 }
 

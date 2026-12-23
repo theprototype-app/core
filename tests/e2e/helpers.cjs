@@ -291,7 +291,11 @@ async function pressArmed(locator, { timeout = 15000 } = {}) {
 			const el = await b.elementHandle({ timeout: 1000 });
 			await el.evaluate((/** @type {any} */ n) => {
 				n.__armPress = 0;
+				n.__armTook = null;
 				n.addEventListener('click', (/** @type {any} */ e) => (n.__armPress = e.isTrusted ? 1 : -1), { once: true, capture: true });
+				// judged right after the app's own handler (it runs at the root, before window): a refused press has set
+				// the button waiting again by then. Later the card's leaving slide does the same to a button that answered
+				window.addEventListener('click', () => (n.__armTook = n.dataset.armed !== 'wait'), { once: true });
 			});
 			if (keys) {
 				await el.focus();
@@ -300,7 +304,7 @@ async function pressArmed(locator, { timeout = 15000 } = {}) {
 			await sleep(60);
 			// taken = a real press reached the button, and the button is gone or still ready. A press on a button that
 			// slid just before it (a row above came or went) is not taken: the button waits again where it now is.
-			const got = await el.evaluate((/** @type {any} */ n) => ({ press: n.__armPress, taken: !n.isConnected || n.dataset.armed !== 'wait' })).catch(() => ({ press: 1, taken: true }));
+			const got = await el.evaluate((/** @type {any} */ n) => ({ press: n.__armPress, taken: n.__armTook ?? (!n.isConnected || n.dataset.armed !== 'wait') })).catch(() => ({ press: 1, taken: true }));
 			if (got.press === 1 && got.taken) return true;
 			if (got.press !== 1) keys = !keys;
 		} catch {

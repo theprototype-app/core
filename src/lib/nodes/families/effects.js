@@ -162,7 +162,7 @@ export default {
 			aliases: ['button', 'press', 'pushbutton'],
 			flags: ['directTarget'],
 			tick(anim, { object, data, time, ctx }, rt) {
-				rt.applyPress(object, data, time, rt.triggerStampFor(anim.id, ctx));
+				rt.applyPress(object, data, time, rt.effectStamp(rt.triggerStampFor(anim.id, ctx)));
 			},
 			card: 'AnimationNode'
 		},

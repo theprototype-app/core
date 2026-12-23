@@ -12,7 +12,8 @@ import { registerShellSeams, closeShellMenu, gameDescription, shellMenu } from '
 import { gameSettingValues, gameId, sfxLevel, musicLevel, noteSceneLevelName, slugGameId } from './gameSettings';
 import { gameFeelOn } from './gameFeel';
 import { setBusLevel, setMenuDuck } from './audioEngine';
-import { exitPlay, embedMode, registerAutoPlayGate } from './playMode';
+import { exitPlay, embedMode, registerAutoPlayGate, registerOwnStartScreen } from './playMode';
+import { hudDocs } from './hudDocs';
 import { stopGameMusic } from './gameMusic';
 import { spawnDesktopPlayer, desktopSpawn, spawnEyePose } from './playSpawn';
 import { games } from './sceneTemplates';
@@ -83,6 +84,7 @@ export function startGameShell() {
 	});
 	// 92 (GC1): a game with a title screen opens ON it — autoPlay (a play link, an export) stands down
 	registerAutoPlayGate(() => !!get(gameMenus).title);
+	registerOwnStartScreen(() => Object.values(get(hudDocs) ?? {}).some((doc) => (doc?.screens ?? []).some((/** @type {any} */ s) => s?.showWhile === 'menu')));
 	// primed dynamic imports — history-family modules, never a static edge from here
 	import('./gamePresence').then((m) => (gamePresenceRef = m)).catch(() => {});
 	import('./vr/vrControlsLazy.js').then((l) => l.whenVRControls((m) => (vrControlsRef = m))).catch(() => {});

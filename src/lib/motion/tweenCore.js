@@ -355,3 +355,19 @@ export function pressDepthAt(dt, data) {
 	// the spring back: out with a small overshoot past the rest position, settling to exactly 0
 	return 1 - ease('back', u);
 }
+
+/** @typedef {{from: number, to: number}} PauseSpan a pause on the real clock, seconds */
+/**
+ * A trigger's real-clock stamp on the pause-folded clock the effects run on. Each pause before the stamp is
+ * taken off; a stamp inside a pause lands on the moment it froze. Pure.
+ * @param {number} stamp @param {PauseSpan[]} spans oldest first @param {number | null} frozeAt a pause still open
+ */
+export function stampOnEffectClock(stamp, spans, frozeAt) {
+	let off = 0;
+	for (const s of spans) {
+		if (stamp < s.from) break;
+		if (stamp < s.to) return s.from - off;
+		off += s.to - s.from;
+	}
+	return (frozeAt !== null && stamp > frozeAt ? frozeAt : stamp) - off;
+}

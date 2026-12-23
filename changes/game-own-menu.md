@@ -1,0 +1,5 @@
+- **A game can bring its own pause screen.** A HUD button has a new `opens` field (menu, settings, accessibility or help). Put a button that opens the menu on a screen shown while the game is paused, and the Menu button and Esc pause into that screen instead of the app's menu. With someone else in Play the app's menu opens, as before.
+- An exported game or play link no longer shows the camera's box and the grid behind its start card, has no Back to editor row, and hides the exit cross where the game menu is offered.
+- A game that opens on its own start screen starts at once on a phone, without the start card in front of it. An export with its VR button off never waits for a headset press.
+- The full screen button of an exported game now leaves full screen when the page around it (itch.io on a phone) turned it on. The browser shows a short message at that moment.
+- Fixed: after leaving Play and pressing Play again, the game's camera was not used. After a pause, moves and swings started by an event came late by the length of the pause. The focus ring no longer shows on a phone before a key or pad is used.

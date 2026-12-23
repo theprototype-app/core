@@ -131,6 +131,8 @@ import { noteCheck, lastCheck, whyCardLine, whySentence, WHY_TYPES } from './tri
 import { applyPatrolOnPath, pathPreviewHeld } from './path/pathRuntime.js'; // 78 F4: a three leaf
 import { applyRotor, applyFlowFloat, turntableAsRotor } from './sim/motionNodes.js'; // 36-fb F25/F24 (a three leaf)
 // 85 N1/N2/N4: Oscillate, the tweens and the light nodes (three leaves over a pure core)
+import { stampOnEffectClock } from './motion/tweenCore.js';
+/** @typedef {import('./motion/tweenCore.js').PauseSpan} PauseSpan */
 import { applyOscillate, applyTween, tweenPosition, noteTweenRead, tickTweenNodes } from './motion/tweenNodes.js';
 import { applyLightSwitch, applyLightIntensity, applyLightCycle, pruneLightNodes } from './motion/lightNodes.js';
 import { applyHighlight, applyPress, prunePressNodes } from './motion/pressNodes.js'; // 85 I2
@@ -1838,6 +1840,10 @@ let cameraShown = '';
  * Reached through a dynamic import — cameraPreview pulls in scene/UI modules that must
  * not enter this module's static subtree. @param {string} uuid */
 function lookThroughCamera(uuid) {
+	// a Play since the last look took the view for the player's own camera: ask again
+	const inPlay = get(isLocked) === true;
+	if (inPlay && !cameraAskedInPlay) cameraShown = '';
+	cameraAskedInPlay = inPlay;
 	if (!uuid || cameraShown === uuid) return;
 	import('./cameraPreview')
 		// THE LATCH IS SET ON SUCCESS, NEVER ON INTENT. startCameraPreview builds a real
@@ -1848,9 +1854,34 @@ function lookThroughCamera(uuid) {
 		// precisely for a peer that witnessed no transition — then early-returned on its own
 		// latch and the joiner sat in the editor view for the rest of the game.
 		.then((m) => {
-			if (m.startCameraPreview(uuid)) cameraShown = uuid;
+			if (!m.startCameraPreview(uuid)) return;
+			cameraShown = uuid;
+			if (get(isLocked) === true) leaveCameraAfterPlay(uuid);
 		})
 		.catch(() => {});
+}
+
+/** the camera the game put this player behind during Play ('' = none) @type {string} */
+let playCamera = '';
+/** the last look was asked for during a Play that still runs */
+let cameraAskedInPlay = false;
+/** @type {(() => void) | null} */
+let playCameraWatch = null;
+/** Play over = the game's camera is given back. Left open, the preview stayed mounted while the editor camera
+ * drew, and the next Play kept the player's own camera: asking for the same preview again mounted nothing.
+ * @param {string} uuid */
+function leaveCameraAfterPlay(uuid) {
+	playCamera = uuid;
+	if (playCameraWatch) return;
+	playCameraWatch = isLocked.subscribe((v) => {
+		if (v === true) return;
+		cameraAskedInPlay = false;
+		if (!playCamera) return;
+		const held = playCamera;
+		playCamera = '';
+		cameraShown = '';
+		import('./cameraPreview').then((m) => get(m.cameraPreview)?.uuid === held && m.stopCameraPreview()).catch(() => {});
+	});
 }
 
 /** 21-D4: a graph MOVING a control (a Reset button, a difficulty the host sets).
@@ -2044,6 +2075,13 @@ let pauseOffset = 0;
 /** the clock EFFECTS evaluate at @param {number} time */
 function effectTime(time) {
 	return (pauseFrozeAt !== null ? pauseFrozeAt : time) - pauseOffset;
+}
+/** the pauses so far, oldest first; a restarted offset (a new clock) drops them @type {PauseSpan[]} */
+let pauseSpans = [];
+/** a trigger's stamp on the effect clock: a move started after a pause starts at once, not a pause later
+ * @param {number|null} stamp @returns {number|null} */
+function effectStamp(stamp) {
+	return typeof stamp === 'number' ? stampOnEffectClock(stamp, pauseSpans, pauseFrozeAt) : stamp;
 }
 
 /** 36 (U10): `<node>|<input>` -> the stamp a behaviour input last acted on @type {Map<string, number>} */
@@ -2369,6 +2407,7 @@ function updateGameNodes(time, ctx) {
 			if (pausedNow) pauseFrozeAt = time;
 			else if (pauseFrozeAt !== null) {
 				pauseOffset += time - pauseFrozeAt;
+				pauseSpans = [...pauseSpans, { from: pauseFrozeAt, to: time }];
 				pauseFrozeAt = null;
 			}
 		}
@@ -5197,9 +5236,9 @@ function tweenStamps(node, ctx, restDir = 0) {
 	const openWired = wired('open');
 	const onWired = wired('on');
 	return {
-		trigger,
-		back,
-		toggle: toggleT,
+		trigger: effectStamp(trigger),
+		back: effectStamp(back),
+		toggle: effectStamp(toggleT),
 		// tweenEvents reads an ODD count as "to the goal"
 		toggleCount: toggleDir === 1 ? 1 : 2,
 		openWired,
@@ -5760,7 +5799,7 @@ let debugQueue = [];
 let debugDropped = 0;
 /** the paused view's own derived-moment dedupe @type {Map<string, number>} */
 let viewScheduled = new Map();
-/** what a sandboxed pause restores on Resume @type {null | {lastGameState: string, pauseFrozeAt: number|null, pauseOffset: number}} */
+/** what a sandboxed pause restores on Resume @type {null | {lastGameState: string, pauseFrozeAt: number|null, pauseOffset: number, pauseSpans: PauseSpan[]}} */
 let pauseSaved = null;
 /** where the view stands @type {null | {nodeId: string|null, why: 'breakpoint'|'step'|'moment'|'pause', bp: string|null}} */
 let debugAt = null;
@@ -5863,7 +5902,7 @@ function enterDebugPause(why, nodeId, bp, at = shownTime()) {
 	const peer = get(peers);
 	const others = (peer?.openedPeers?.size ?? 0) > 0;
 	sharedOverlay = others ? { game: { ...get(gameState), vars: { ...get(gameState).vars } }, localStamps: new Set() } : null;
-	pauseSaved = { lastGameState, pauseFrozeAt, pauseOffset };
+	pauseSaved = { lastGameState, pauseFrozeAt, pauseOffset, pauseSpans };
 	debugAt = { nodeId, why, bp };
 	setDebugPaused(true);
 	debugDirty = true;
@@ -5881,7 +5920,7 @@ function resumeDebug() {
 			const stamp = triggerStampFor(node.id, live);
 			if (stamp !== null && !sharedOverlay.localStamps.has(stamp)) gameActed.set(node.id, stamp);
 		}
-		if (pauseSaved) ({ lastGameState, pauseFrozeAt, pauseOffset } = pauseSaved);
+		if (pauseSaved) ({ lastGameState, pauseFrozeAt, pauseOffset, pauseSpans } = pauseSaved);
 	}
 	viewTriggers = null;
 	viewScheduled = new Map();
@@ -6879,6 +6918,7 @@ const RT = {
 	applyLightSwitch,
 	applyPress,
 	effectTime,
+	effectStamp,
 	isHovered,
 	lightOpens,
 	/** @param {string} key a light (node, object) key driven this frame */

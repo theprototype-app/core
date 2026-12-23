@@ -44,6 +44,9 @@ import { ACCESS_ROWS, accessDisplay } from './playerAccessCore';
 import { gameMenus, titleScreen, openTitleScreen } from './gameMenus';
 import { pendingApprovals } from '../stores/appStore';
 import { sessionHost } from './connectionState';
+import { gameState, setGameState } from './gameState';
+import { peerPlayModes } from '../stores/appStore';
+import { embedMode } from './playerPage.js';
 import { motionPref, MOTION_PREFS, normalizeMotion } from './motion';
 
 /** @typedef {'main' | 'levels' | 'settings' | 'help' | 'access' | 'saves' | 'joins'} ShellPage */
@@ -64,6 +67,7 @@ export const shellMenu = writable({
 /** @param {ShellPage} [page] */
 export function openShellMenu(page = 'main') {
 	if (!shellMenuAvailable()) return false;
+	if (page === 'main' && toggleOwnPause()) return true;
 	shellMenu.set({ open: true, page: normalizePage(page), levelPage: null, standalone: false, slotMode: 'save' });
 	debug.opens++;
 	perfMark('menu', { page: normalizePage(page) }); // 34 PF: a profiler marker
@@ -71,6 +75,41 @@ export function openShellMenu(page = 'main') {
 }
 export function closeShellMenu() {
 	if (get(shellMenu).open) shellMenu.set({ open: false, page: 'main', levelPage: null, standalone: false, slotMode: 'save' });
+}
+/**
+ * A GAME WITH A PAUSE SCREEN OF ITS OWN: a HUD screen shown while `paused` that holds a button which opens the
+ * app's menu (`opens: 'menu'`). Menu and Escape then pause into that screen and back; the app's menu stays one
+ * press away on it. Without such a button the screen could hide the player's settings, so it does not count.
+ * @param {Record<string, any>} docs
+ */
+export function ownPauseScreen(docs) {
+	return Object.values(docs ?? {}).some((doc) =>
+		(doc?.screens ?? []).some((/** @type {any} */ s) => s?.showWhile === 'paused' && (s.elements ?? []).some((/** @type {any} */ el) => el?.kind === 'button' && el.opens === 'menu'))
+	);
+}
+/** Menu / Escape in such a game. A pause is shared, so with someone else in Play the app's menu opens instead. */
+function toggleOwnPause() {
+	const state = get(gameState).state;
+	if (get(isVRMode) || (state !== 'playing' && state !== 'paused') || !ownPauseScreen(get(hudDocs))) return false;
+	if (state === 'playing' && Object.values(get(peerPlayModes) ?? {}).includes('playing')) return false;
+	setGameState(state === 'playing' ? 'paused' : 'playing');
+	return true;
+}
+/** Is the corner Menu button wanted? Not while a game with its own pause screen shows a menu already. */
+export function cornerMenuWanted() {
+	const state = get(gameState).state;
+	return (state !== 'menu' && state !== 'paused') || !ownPauseScreen(get(hudDocs));
+}
+/** What a HUD button may open @type {Record<string, ShellPage>} */
+const HUD_OPENS = { menu: 'main', settings: 'settings', accessibility: 'access', help: 'help' };
+/** A HUD button's `opens`: that page of the app's menu, over the game's own screen (closing it returns there).
+ * LOCAL: a menu is one player's. @param {any} what @returns {boolean} */
+export function openFromHud(what) {
+	const page = HUD_OPENS[String(what ?? '')];
+	if (!page) return false;
+	shellMenu.set({ open: true, page, levelPage: null, standalone: page !== 'main', slotMode: 'save' });
+	debug.opens++;
+	return true;
 }
 /** 53 (A6): the Accessibility page on its own — the start card's button, before play. */
 export function openAccessCard() {
@@ -458,6 +497,9 @@ export function shellMenuItems(opts = {}) {
 		{ id: 'resume', label: 'Resume' },
 		{ id: 'restart', label: 'Restart' }
 	];
+	// opened from the game's own title or pause screen: that screen has Continue and New game
+	const own = !opts.vr && ownPauseScreen(get(hudDocs)) && get(gameState).state !== 'playing';
+	if (own) items.splice(0, 2, { id: 'resume', label: 'Back' });
 	const menus = get(gameMenus);
 	// 92 (GC2): the current level again, when the game has a Levels table
 	if (seams.hasLevelTable?.()) items.push({ id: 'restartlevel', label: 'Restart level' });
@@ -471,8 +513,10 @@ export function shellMenuItems(opts = {}) {
 	if (!opts.vr && get(touchControlsVisible)) items.push({ id: 'touchlayout', label: 'Touch controls' });
 	// 92 (GC1): back to the game's own title screen (not in a headset: the title is DOM-only for now)
 	if (menus.title && !opts.vr) items.push({ id: 'title', label: 'Quit to title' });
-	items.push({ id: 'mainmenu', label: 'Main menu' });
-	if (!opts.vr) items.push({ id: 'editor', label: 'Back to editor' });
+	// a player's page has no editor to go back to; Main menu there is its start card
+	const player = get(embedMode);
+	if (!own || !player) items.push({ id: 'mainmenu', label: 'Main menu' });
+	if (!opts.vr && !player) items.push({ id: 'editor', label: 'Back to editor' });
 	return items;
 }
 

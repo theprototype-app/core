@@ -47,7 +47,21 @@
 	// 63 PG3: CrazyGames provides fullscreen and prohibits a game's own button
 	const canFullscreen = typeof document !== 'undefined' && !!document.fullscreenEnabled && exportConfig?.preset !== 'crazygames';
 
+	// A HOST PAGE (itch.io on a phone) may have put its own frame full screen. This document then has no full
+	// screen element, asking for one nests a second full screen that changes nothing to look at, and no call in
+	// the frame ends the host's. A browser drops every full screen before it shows a page's message, so a message
+	// is the way out there.
+	const hostQuery = typeof window !== 'undefined' && window.parent !== window ? window.matchMedia?.('(display-mode: fullscreen)') : null;
+	let hostFullscreen = $state(!!hostQuery?.matches);
+	$effect(() => {
+		const read = () => (hostFullscreen = !!hostQuery?.matches);
+		hostQuery?.addEventListener?.('change', read);
+		return () => hostQuery?.removeEventListener?.('change', read);
+	});
+	const full = $derived(fullscreen || hostFullscreen);
+
 	function toggleFullscreen() {
+		if (!document.fullscreenElement && hostQuery?.matches) return window.alert('Full screen is off.');
 		try {
 			if (document.fullscreenElement) document.exitFullscreen?.();
 			else document.documentElement.requestFullscreen?.().catch(() => {});
@@ -80,13 +94,13 @@
 				id="embed-fullscreen"
 				type="button"
 				class="embed-btn"
-				aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-				title={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-				aria-pressed={fullscreen}
+				aria-label={full ? 'Exit fullscreen' : 'Fullscreen'}
+				title={full ? 'Exit fullscreen' : 'Fullscreen'}
+				aria-pressed={full}
 				onclick={toggleFullscreen}
 			>
 				<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-					{#if fullscreen}
+					{#if full}
 						<path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3" />
 					{:else}
 						<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />

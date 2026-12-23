@@ -10,11 +10,12 @@
 //
 // Depth is in metres (bumpScale), measured down from the mesh's surface, so nothing ever stands outside the mesh.
 import * as THREE from 'three';
-import { RELIEF_LEVELS } from './reliefGate.js';
+import { RELIEF_LEVELS, RELIEF_DEEPEST } from './reliefGate.js';
 
 const PARS = /* glsl */ `
 #if defined( TP_RELIEF ) && defined( USE_BUMPMAP )
 #define TP_RELIEF_ON
+#define TP_RELIEF_DEEPEST ${RELIEF_DEEPEST.toFixed(3)}
 vec2 tpRelAB = vec2( 0.0 ); // the shift, in screen pixels
 vec3 tpRelN = vec3( 0.0, 0.0, 1.0 );
 vec3 tpRelA, tpRelB; // plane vector -> screen pixels
@@ -79,14 +80,15 @@ void tpRelief( vec3 P ) {
 	vec3 eye = ortho ? vec3( 0.0, 0.0, 1.0 ) : normalize( - P );
 	float facing = max( dot( eye, tpRelN ), 0.14 ); // a ray along the surface would swim over it
 	vec3 run = tpRelN - eye / facing; // along the surface, per metre down
-	vec2 full = tpRelShift( run ) * bumpScale;
+	float deep = min( bumpScale, TP_RELIEF_DEEPEST ); // a depth from a file or another peer is walked no deeper than the app sets
+	vec2 full = tpRelShift( run ) * deep;
 	// below a pixel of depth there is nothing to see: the far floor costs one test
-	float amount = smoothstep( 0.6, 2.5, max( length( full ), bumpScale * max( length( tpRelA ), length( tpRelB ) ) ) );
+	float amount = smoothstep( 0.6, 2.5, max( length( full ), deep * max( length( tpRelA ), length( tpRelB ) ) ) );
 	#if TP_RELIEF_FADE > 0
 		amount *= 1.0 - smoothstep( float( TP_RELIEF_FADE ) * 0.6, float( TP_RELIEF_FADE ), length( P ) );
 	#endif
-	if ( amount <= 0.0 || bumpScale <= 0.0 ) return;
-	tpRelDeep = bumpScale * amount;
+	if ( amount <= 0.0 || deep <= 0.0 ) return;
+	tpRelDeep = deep * amount;
 	#ifdef TP_WET
 		tpRelWater = tpRelPool( P );
 	#endif

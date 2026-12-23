@@ -4,6 +4,7 @@ import { registerArea } from '../core.js';
 import { loadSoft } from '$lib/softbody/softProps.js';
 import { setSoft } from '$lib/softbody/softSet.js';
 import { clothOf, FABRICS, PIN_MODES } from '$lib/softbody/clothCore.js';
+import { tearOf, SEAMS } from '$lib/softbody/tearCore.js';
 import { ropeOf, ROPE_STYLES, MAX_ROPE_LENGTH } from '$lib/softbody/ropeCore.js';
 import { objectsGroup } from '../../../../stores/sceneStore';
 import { get } from 'svelte/store';
@@ -19,6 +20,7 @@ registerArea({
 	notHere: () => 'cloth is made of a plain mesh (a Plane is best), or create_objects primitive "Flag", "Curtain", "Tablecloth" ...',
 	fields() {
 		const c = (/** @type {any} */ o) => clothOf(o?.userData?.cloth ?? {});
+		const t = (/** @type {any} */ o) => c(o)?.tear ?? null;
 		const n = (/** @type {string} */ key, /** @type {string} */ label, /** @type {number} */ max, note = '', min = 0) => ({ key, label, type: /** @type {const} */ ('number'), min, max, step: 0.01, note, get: (/** @type {any} */ o) => /** @type {any} */ (c(o))[key] });
 		return [
 			{ key: 'on', label: 'Move as cloth', type: 'bool', note: 'true makes this mesh cloth; writing any other cloth field does too', get: (o) => !!o?.userData?.cloth },
@@ -34,11 +36,17 @@ registerArea({
 			n('damp', 'Damping', 1),
 			{ key: 'detail', label: 'Detail', type: 'int', min: 1, max: 3, get: (o) => c(o)?.detail },
 			{ key: 'collide', label: 'Lies on things and people', type: 'bool', get: (o) => c(o)?.collide },
-			{ key: 'self', label: 'Folds touch each other', type: 'bool', note: 'slower; left out where its cells are under 3 cm (a small cloth)', get: (o) => c(o)?.self }
+			{ key: 'self', label: 'Folds touch each other', type: 'bool', note: 'slower; left out where its cells are under 3 cm (a small cloth)', get: (o) => c(o)?.self },
+			{ key: 'tear', label: 'Tears', type: 'bool', note: 'while the game runs, when pulled or hit too hard; whole again when it stops. false = never, and mends tearWorn', get: (o) => t(o)?.on === true },
+			{ key: 'tearStrength', label: 'Strength', type: 'number', min: 0, max: 1, step: 0.01, note: '0.5 = as the fabric is', get: (o) => t(o)?.strength ?? 0.5 },
+			{ key: 'tearSeam', label: 'Weak seam', type: 'enum', options: SEAMS.filter((s) => s !== 'lines'), note: 'where it gives first', get: (o) => t(o)?.seam ?? 'none' },
+			{ key: 'tearBlade', label: 'Cut by', type: 'string', maxLength: 64, note: 'uuid of the object whose longest edge cuts it as it passes through, "" = none', get: (o) => t(o)?.blades[0] ?? '' },
+			{ key: 'tearWorn', label: 'Torn already', type: 'number', min: 0, max: 1, step: 0.01, note: 'rags and holes it is made with, in the editor too', get: (o) => t(o)?.worn ?? 0 },
+			{ key: 'tearFray', label: 'Loose threads', type: 'number', min: 0, max: 1, step: 0.01, get: (o) => t(o)?.fray ?? 0.5 }
 		];
 	},
 	async write(o, patch) {
-		const { on, to, bone, ...rest } = patch;
+		const { on, to, bone, tear, tearStrength, tearSeam, tearBlade, tearWorn, tearFray, ...rest } = patch;
 		if (on === false) {
 			await setSoft(o.uuid, 'cloth', null);
 			return Object.keys(patch).length > 1 ? { errors: ['cloth: on false turns it off; the other fields were not set'] } : {};
@@ -53,6 +61,19 @@ registerArea({
 			const at = uuid && uuid !== o.uuid ? fastenTo(o, uuid, bone ?? '') : null;
 			if (uuid && !at) errors.push(find(uuid) ? 'cloth.bone: no bone "' + String(bone).slice(0, 60) + '" on that object' : 'cloth.to: no such object');
 			else next.to = at;
+		}
+		/** @type {any} */
+		const torn = Object.fromEntries(Object.entries({ on: tear, strength: tearStrength, seam: tearSeam, worn: tearWorn, fray: tearFray }).filter(([, v]) => v !== undefined));
+		if (tearBlade !== undefined) {
+			if (tearBlade && (tearBlade === o.uuid || !find(tearBlade))) errors.push('cloth.tearBlade: no such object');
+			else torn.blades = tearBlade ? [tearBlade] : [];
+		}
+		if (tear === false) next.tear = tearWorn > 0 ? { ...torn } : null;
+		else if (Object.keys(torn).length) {
+			// asking how it tears asks for it to tear; damage alone does not
+			const had = tearOf(o.userData.cloth?.tear);
+			const how = tear ?? (['strength', 'seam', 'blades'].some((k) => k in torn) || had?.on === true);
+			next.tear = { ...had, ...torn, on: how };
 		}
 		if (next.pin && next.pin !== 'points') next.points = []; // the single points of before let go
 		if (!Object.keys(next).length && errors.length) return { errors };

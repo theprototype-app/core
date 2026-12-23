@@ -503,7 +503,7 @@ function drain() {
 	for (const [uuid, by] of early) {
 		if (!items.has(uuid)) continue; // the scene may still be loading
 		for (const [from, e] of by) {
-			if (!from || !who || from === who) {
+			if (!from || from === who) {
 				by.delete(from);
 				applyBreakHit({ uuid, n: 0, hits: e.hits, full: true }, false, from);
 			} else if (t - e.t > EARLY_MS) by.delete(from);
@@ -526,7 +526,7 @@ export function applyBreakHit(data, own = false, from = '') {
 	if (!own) {
 		// one peer decides what breaks: in a run only its lists are taken (while the run moves to another peer, anyone's)
 		const who = from ? kitAuthorityId() : null;
-		const wrong = !!who && from !== who && !runMoving();
+		const wrong = !!from && from !== who && !runMoving();
 		// nobody runs it here: nothing is broken for it now, the list waits for the run
 		if (!it || wrong || !(on || runMoving())) return park(data, hits, from), false;
 	}

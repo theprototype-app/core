@@ -56,9 +56,9 @@ describe('who may say where a cloth tore', () => {
 			expect(applyClothTear({ uuid: 'c', n: 1, rips: [rip(0.2)] }, 'editor')).toBe(false);
 			expect(applyClothTear({ uuid: 'c', n: 0, rips: [rip(0.5)] }, 'editor')).toBe(false);
 			expect(applyClothTear({ uuid: 'c', n: 1, rips: [rip(0.2)] }, 'decider')).toBe(true);
-			// nobody is known to decide (alone, or the kit has not said yet): as before
+			// nobody is known to decide: this device decides for itself and takes no other peer's list
 			h.who = null;
-			expect(applyClothTear({ uuid: 'c', n: 2, rips: [rip(0.9)] }, 'editor')).toBe(true);
+			expect(applyClothTear({ uuid: 'c', n: 2, rips: [rip(0.9)] }, 'editor')).toBe(false);
 		} finally {
 			h.who = null;
 			clearTears();

@@ -116,7 +116,7 @@ export function applyClothTear(data, from, again = false) {
 	// one peer decides where cloth tears: only its lists are taken, a first one too (everybody greets a joiner with the
 	// whole list; the deciding peer's is the one that counts)
 	const who = from ? kitAuthorityId() : null;
-	if (who && from && from !== who) {
+	if (from && from !== who) {
 		if (!again) keep(data, from);
 		return false;
 	}

@@ -58,6 +58,7 @@ beforeEach(() => {
 
 describe('hit lists that come in', () => {
 	it('break nothing while nobody runs the scene, and are there when the run begins', () => {
+		S.who = 'ana';
 		for (let f = 0; f < 5; f++) {
 			for (const m of things) for (let i = 0; i < 8; i++) list(m, i, 'ana');
 			for (const m of things) expect(hitsOf(m)).toBe(0);
@@ -66,6 +67,13 @@ describe('hit lists that come in', () => {
 		S.running = true;
 		tick();
 		expect(hitsOf(things[0])).toBe(8);
+	});
+	it('are not taken from anyone while nobody is known to decide', () => {
+		S.who = null;
+		for (let i = 0; i < 8; i++) list(things[0], i, 'ana');
+		S.running = true;
+		tick();
+		expect(hitsOf(things[0])).toBe(0);
 	});
 	it('are forgotten when no run came in time', () => {
 		list(things[0], 0, 'ana');

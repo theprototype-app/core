@@ -147,7 +147,7 @@ describe('destructive relay: the owner answers first', () => {
 		ok.inbox.receive('agent2', req('r2', 'delete the lamp', { from: 'agent2' }));
 		await ok.inbox.next(10);
 		const run = ok.inbox.gate('delete_objects', true, { uuids: ['lamp'] });
-		expect(relayAllowed(ok.inbox, run, 'delete_objects', true, { uuids: ['lamp'] })).toBeNull();
+		expect(relayAllowed(ok.inbox, /** @type {any} */ (run), 'delete_objects', true, { uuids: ['lamp'] })).toBeNull();
 		// Stop pressed while the owner's card was open
 		const a = fake();
 		a.inbox.receive('agent2', req('r2', 'delete the lamp', { from: 'agent2' }));
@@ -155,7 +155,7 @@ describe('destructive relay: the owner answers first', () => {
 		const held = a.inbox.gate('delete_objects', true, { uuids: ['lamp'] });
 		expect(held?.relayConfirm).toBe(true);
 		a.inbox.receive('host1', { halt: true, from: 'host1', to: 'agents' });
-		expect(relayAllowed(a.inbox, held, 'delete_objects', true, { uuids: ['lamp'] })).toMatchObject({ stopped: true });
+		expect(relayAllowed(a.inbox, /** @type {any} */ (held), 'delete_objects', true, { uuids: ['lamp'] })).toMatchObject({ stopped: true });
 		// the request ended and a person's own request runs now: the old question's Allow is not its press
 		const b = fake();
 		b.inbox.receive('agent2', req('r2', 'delete the lamp', { from: 'agent2' }));
@@ -165,7 +165,7 @@ describe('destructive relay: the owner answers first', () => {
 		b.inbox.receive('host1', req('r9', 'tidy up'));
 		await b.inbox.next(10);
 		expect(b.inbox.gate('delete_objects', true, { uuids: ['lamp'] })).toBeNull(); // counterfactual: the person's request is free
-		expect(relayAllowed(b.inbox, old, 'delete_objects', true, { uuids: ['lamp'] })).toMatchObject({ refused: true });
+		expect(relayAllowed(b.inbox, /** @type {any} */ (old), 'delete_objects', true, { uuids: ['lamp'] })).toMatchObject({ refused: true });
 		// the agent page asks through it (it used to run the call whatever relayAnswer said)
 		const page = (await import('node:fs')).readFileSync('src/lib/agent/tpAgent.js', 'utf8');
 		expect(page).toContain('const ended = relayAllowed(inbox, held, name, isEdit, args);');

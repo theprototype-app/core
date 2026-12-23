@@ -46,6 +46,9 @@ function connFor(peerId) {
 	return conn && conn.open ? conn : null;
 }
 
+/** the pings still unanswered, by peer @type {Record<string, number[]>} */
+const pingsSent = Object.create(null);
+
 /** One ping. Returns false when there is no open conn to send it on. @param {string} peerId */
 export function sendClockPing(peerId) {
 	const conn = connFor(peerId);
@@ -53,7 +56,12 @@ export function sendClockPing(peerId) {
 	/** @type {any} */
 	const peer = get(peers);
 	setClockSelf(peer?.peer?.id ?? null);
-	sendToPeer(conn, { type: 'clockping', t0: Date.now() });
+	const t0 = Date.now();
+	// a pong counts only as the answer to a ping we sent (the last few to that peer)
+	const sent = (pingsSent[peerId] ??= []);
+	sent.push(t0);
+	if (sent.length > 8) sent.shift();
+	sendToPeer(conn, { type: 'clockping', t0 });
 	return true;
 }
 
@@ -88,6 +96,9 @@ export function applyClockPong(data) {
 	if (!data || typeof data.t0 !== 'number' || typeof data.t1 !== 'number' || typeof data.t2 !== 'number') return;
 	if (!data.sender) return;
 	const sender = String(data.sender);
+	const at = pingsSent[sender]?.indexOf(data.t0) ?? -1;
+	if (at < 0) return; // nobody asked: an unasked pong moves no clock
+	pingsSent[sender].splice(at, 1);
 	const rtt = t3 - data.t0 - (data.t2 - data.t1);
 	const offset = (data.t1 - data.t0 + (data.t2 - t3)) / 2;
 	// the remote clock first, so the sample that follows decides with both halves known

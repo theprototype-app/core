@@ -46,6 +46,20 @@ describe('how cloth looks up close', () => {
 		expect(m.customProgramCacheKey()).not.toBe('mine');
 		expect(clothLook('cotton', true).of(source).customProgramCacheKey()).not.toBe(m.customProgramCacheKey());
 	});
+	it("a change to the object's material still reaches the sheet after rain marked the sheet's own", () => {
+		const source = new THREE.MeshStandardMaterial();
+		const m = clothLook('cotton', false).of(source);
+		m.defines = { ...m.defines, TP_WET: '' }; // what wetRuntime.js does to every drawn material
+		m.needsUpdate = true;
+		expect(source.version).toBe(0);
+		const before = m.version;
+		expect(before).toBeGreaterThan(0);
+		source.map = new THREE.Texture();
+		source.needsUpdate = true;
+		expect(m.map).toBe(source.map);
+		expect(m.version).toBeGreaterThan(before);
+	});
+
 	it('the lighter the cloth, the more light comes through, whatever the fabric', () => {
 		for (const fabric of ['silk', 'cotton', 'canvas', 'leather', 'rubber']) {
 			const at = (/** @type {number | undefined} */ weight) => {

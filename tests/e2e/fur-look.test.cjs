@@ -256,6 +256,26 @@ h.run(async () => {
 		await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 		await h.eventually(() => Promise.all([find(A.page), find(B.page)]), ([a, b]) => !a && !b, `7. one undo takes ${label} away`, 10000);
 	}
+	// ---- 8. broken, it is drawn in pieces: its coat does not stay behind in the air
+	const ai = (name, args) => A.page.evaluate(([n, x]) => window.__tp.test.v1.aiTools.executeAiTool(n, x), [name, args]);
+	await A.page.evaluate(() => window.__tp.test.v1.furRuntime.forceFurLevel('mid'));
+	await ai('create_objects', { objects: [{ kind: 'primitive', primitive: 'Sphere', params: [0.5, 32, 24], name: 'Piggy', position: [0, 1, 80] }] });
+	const piggy = await A.page.evaluate(() => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); return g.children.find((o) => o.name === 'Piggy')?.uuid; });
+	await ai('update_objects', { updates: [{ uuid: piggy, set: { 'object.fur': 'fox', 'breakable.like': 'stone', 'breakable.pieces': 12 } }] });
+	await ai('create_flow_nodes', { graph: 'scene', text: `n1 = keypress {code: "KeyK"}\nn2 = break {how: "place", radius: 2, target: "${piggy}"}\nn1 -> n2.trigger` });
+	await h.eventually(() => coats(A.page), grown(piggy), '8. a furry ball that can break', 40000);
+	const pieces = () => A.page.evaluate(async (id) => (await (await window.__tp.test.v1.softProps.loadSoft()).loadBreaking()).breakDebug(id), piggy);
+	const see = () => covers(A.page, [0, 1.2, 82.6], [0, 1, 80]);
+	await A.page.evaluate(() => window.__tp.test.v1.playMode.requestPlay());
+	await h.eventually(pieces, (i) => i?.ready && !i.drawn, '8. playing, whole', 40000);
+	const whole = await see();
+	h.check(whole > 0.1, `8. its coat is in the picture (${(whole * 100).toFixed(1)} %)`);
+	await A.page.keyboard.press('k');
+	await h.eventually(pieces, (i) => i?.drawn, '8. broken', 30000);
+	await h.eventually(see, (v) => v < 0.002, '8. no coat is left in the air', 10000);
+	await A.page.evaluate(() => window.__tp.test.v1.playMode.exitPlay?.());
+	await h.eventually(pieces, (i) => !i?.drawn, '8. whole again after Play', 40000);
+	await h.eventually(see, (v) => v > whole * 0.7, '8. with its coat', 20000);
 	h.check(errors.length === 0, `no shader error (${errors[0] ?? 'none'})`);
 	await h.finish(browser);
 });

@@ -472,6 +472,11 @@ export default defineConfig({
 						// build-files-room (files: group, never add): the Code window's kit sources (codeOpen.js globs lib/kit/*.js?raw and loads
 						// them all together on a kit scene's first open), 17 raw-text files of 0.2-2 KB gz each, ride ONE lazy file.
 						{ name: 'kit-sources', priority: 50, test: /[\\/]src[\\/]lib[\\/]kit[\\/][^\\/]+\.js\?raw$/ },
+						// cloth and ropes (softbody/softProps.js loadSoft is the door; softProps itself is boot code), the shapes of scattered
+						// things and "Show colliders" (files: group, never add): ONE lazy file, all of it about shapes in the physics world. NOT
+						// in the engine's file: the Inspector's Cloth section and the AI's settings import from here and must not fetch the
+						// engine. NOT in first-use: they do so statically.
+						{ name: 'soft-run', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](softbody[\\/](?!softProps\.js)[a-zA-Z]+|scatterColliders|colliderHelpers)\.js$/ },
 						// scene effects (files: group, never add): rain, wet surfaces, deep relief and long hair (later fur) ride ONE lazy file,
 						// fetched with the first rain, wet object, relief, rain setting or head of hair. Another scene effect adds its lazy plain-JS files here.
 						// Never what the boot holds (rainCore, wetGate), and plain JS only, as above. The records and the actions that

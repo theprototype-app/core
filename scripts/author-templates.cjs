@@ -143,6 +143,10 @@
 //   93 types: portal (portal: {level | scene, spawn?, transition fade|iris|card|none, show}) · checkpoint
 //   (checkpoint: {label, show}) — the app's own doorway / pad; its arrow points -Z (rot turns it). The
 //   game's Levels table rides `physics: {levels: {list, keep, unlock, loading}}`
+//   a directional light may say shadowRadius (metres around its target) instead of being fitted to everything
+//   plain triangles: {type:'mesh', positions: [x, y, z, ...], index: [a, b, c, ...], flatShading?: false}
+//   cloth and ropes: {type:'cloth', preset, cloth?: settings, on?: <object that carries it>} ·
+//   {type:'rope', preset, rope?: settings, a?, b?: {on?: <object>, at}} (softbody/softPresets.js names the presets)
 //   36-fb types: fluidemitter (fluidEmitter: settings over the defaults, area merged) · flowpath
 //   (flowPath: {kind river|pipe, points (object-local), width, depth, speed, strength, recycle, show,
 //   color, opacity}) — graphs may carry `rotor` (Rotate / Motor) and `flowfloat` nodes

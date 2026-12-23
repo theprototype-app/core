@@ -76,6 +76,7 @@
 	import { envToneMapping } from '$lib/hdri/skyEnv';
 	import { setComposerHdr, syncEnvTonePass } from '$lib/hdri/composerHdr';
 	import { viewOwnsFrame, drawView, setViewSelection, fine } from '$lib/render/view.js'; // 100 C1
+	import { softNow } from '$lib/softbody/softProps.js'; // outline the cloth as it hangs
 	import { subdivViewNow, subdivDisplay } from '$lib/subdivProp'; // fw-mesh-features: outline the drawn surface
 	import { exportOwnsFrames } from '$lib/recording/recordingStores.js'; // 110-tour (int: the boot-path leaf, never the lazy recorder.js)
 
@@ -652,6 +653,8 @@
 			// fw-mesh-features: a subdivided mesh draws its SURFACE (a scene-root sibling), not the cage
 			const surface = view && (node.userData?.subdiv || node.userData?.modifiers) ? view.surfaceOf(node.uuid) : null;
 			if (surface) selection.add(surface);
+			const soft = node.userData?.cloth || node.userData?.rope ? softNow()?.softSurfaceOf(node.uuid) : null;
+			if (soft) selection.add(soft);
 		});
 	}
 	$effect(() => {

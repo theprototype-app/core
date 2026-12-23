@@ -39,7 +39,7 @@ export const animationTypes = [
 	'followpath', 'wander', 'orientvelocity', 'bodywave', // 40 F15 (motion/motionNodes.js)
 	'oscillate', 'moveto', 'rotateto', 'scaleto', // 85 N1/N2 (motion/tweenNodes.js)
 	'lightswitch', 'lightintensity', 'lightcycle', // 85 N4 (motion/lightNodes.js)
-	'windsway', 'windzone', 'waterflow', 'wetness', 'wetzone', 'reliefdepth', // 85 N5 (motion/swayNodes.js)
+	'windsway', 'windzone', 'holdcloth', 'ropelength', 'waterflow', 'wetness', 'wetzone', 'reliefdepth', // 85 N5 (motion/swayNodes.js)
 	'ambientanimal', // 85 N3 (motion/ambientNodes.js)
 	'highlight', 'pressbutton', // 85 I2 (motion/pressNodes.js)
 	'lookat', 'setcolor', 'visibility', 'setuniform',

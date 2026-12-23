@@ -129,38 +129,49 @@ function floatsOf(a) {
 	return Float32Array.from({ length: a.count * a.itemSize }, (_, i) => a.getComponent(Math.floor(i / a.itemSize), i % a.itemSize));
 }
 
-/** @type {Worker | null} */
-let worker = null;
-let jobs = 0,
-	nextId = 1;
 /** the longest one body may take before it is stopped */
 const LONGEST_BODY = 90000;
-/** whole-body weights, off the main thread @param {any} job @param {Transferable[]} transfer @returns {Promise<ReturnType<typeof import('./bodyJob.js').bodyJob>>} */
+/** @type {Promise<any>} */
+let lastBody = Promise.resolve();
+/**
+ * Whole-body weights, off the main thread: one body at a time (each takes hundreds of MB at its largest), each in a worker
+ * of its own, so one that is stopped takes nobody else's work along.
+ * @param {any} job @param {Transferable[]} transfer @returns {Promise<ReturnType<typeof import('./bodyJob.js').bodyJob>>}
+ */
 function weighBody(job, transfer) {
-	const w = (worker ??= new Worker(new URL('./weightsWorker.js', import.meta.url), { type: 'module' }));
-	const id = nextId++;
-	jobs++;
-	return new Promise((resolve, reject) => {
-		const end = (/** @type {boolean} */ kill) => {
-			clearTimeout(timer);
-			w.removeEventListener('message', onMessage);
-			w.removeEventListener('error', onError);
-			// a body leaves a large heap behind: the worker goes with its last job
-			if ((--jobs === 0 || kill) && worker === w) worker = null;
-			if (worker !== w) w.terminate();
-		};
-		const onMessage = (/** @type {MessageEvent} */ e) => {
-			if (e.data?.id !== id) return;
-			end(false);
-			if (e.data.error) reject(new Error(e.data.error));
-			else resolve(e.data.body);
-		};
-		const onError = () => (end(true), reject(new Error('the weights worker stopped')));
-		const timer = setTimeout(() => (end(true), reject(new Error('it took longer than ' + LONGEST_BODY / 1000 + ' s: simplify the model first'))), LONGEST_BODY);
-		w.addEventListener('message', onMessage);
-		w.addEventListener('error', onError);
-		w.postMessage({ ...job, op: 'body', id }, transfer);
-	});
+	const mine = lastBody.then(
+		() =>
+			new Promise((resolve, reject) => {
+				const w = new Worker(new URL('./weightsWorker.js', import.meta.url), { type: 'module' });
+				const end = (/** @type {() => void} */ then) => {
+					clearTimeout(timer);
+					w.terminate();
+					then();
+				};
+				const timer = setTimeout(() => end(() => reject(new Error('it took longer than ' + LONGEST_BODY / 1000 + ' s: simplify the model first'))), LONGEST_BODY);
+				w.onmessage = (e) => end(() => (e.data?.error ? reject(new Error(e.data.error)) : resolve(e.data.body)));
+				w.onerror = () => end(() => reject(new Error('the weights worker stopped')));
+				w.postMessage({ ...job, op: 'body', id: 1 }, transfer);
+			})
+	);
+	lastBody = mine.catch(() => {});
+	return mine;
+}
+
+/** how much one job would get: a mesh with material slots counts what its slots draw @param {any[]} meshes {geo, material} */
+function tooBig(meshes) {
+	let vertices = 0,
+		triangles = 0;
+	for (const { geo, material } of meshes) {
+		const n = geo.attributes.position.count,
+			all = geo.index?.count ?? n;
+		const runs = Array.isArray(material) ? geo.groups.map((/** @type {any} */ g) => Math.max(0, Math.min(all - g.start, g.count))) : [all];
+		for (const r of runs) {
+			vertices += Math.min(n, r);
+			triangles += r / 3;
+		}
+	}
+	return bodyTooBig([vertices], Math.round(triangles));
 }
 
 /**
@@ -173,6 +184,7 @@ async function weighCopies(copies, bones, opts) {
 		if (!Array.isArray(c.material)) return [c];
 		const n = c.geo.attributes.position.count,
 			all = c.geo.index ? c.geo.index.array : Uint32Array.from({ length: n }, (_, i) => i);
+		const plain = Object.entries(c.geo.attributes).map(([k, a]) => ({ k, size: /** @type {any} */ (a).itemSize, from: floatsOf(a) }));
 		return c.geo.groups.flatMap((/** @type {any} */ g) => {
 			const material = c.material[g.materialIndex ?? 0];
 			const index = all.slice(g.start, Math.min(all.length, g.start + g.count));
@@ -182,9 +194,7 @@ async function weighCopies(copies, bones, opts) {
 			for (const i of index) if (!place.has(i)) place.set(i, place.size);
 			const used = [...place.keys()];
 			const geo = new THREE.BufferGeometry();
-			for (const [k, a] of Object.entries(c.geo.attributes)) {
-				const size = /** @type {any} */ (a).itemSize,
-					from = floatsOf(a);
+			for (const { k, size, from } of plain) {
 				geo.setAttribute(k, new THREE.BufferAttribute(Float32Array.from({ length: used.length * size }, (_, i) => from[used[Math.floor(i / size)] * size + (i % size)]), size));
 			}
 			geo.setIndex(new THREE.BufferAttribute(Uint32Array.from(index, (i) => place.get(i)), 1));
@@ -354,6 +364,10 @@ export async function createBones(args, opts = {}) {
 	let rig = null;
 	let stamp = '';
 	try {
+		if (whole) {
+			const big = tooBig(sourcesOf(root).filter((o) => !Array.isArray(parts?.[o.name])).map((o) => ({ geo: o.geometry, material: o.material })));
+			if (big) return { error: big };
+		}
 		copies = copiesOf(root);
 		stamp = stampOf(root);
 		if (!whole) rig = buildRig(copies, bones, { blend, parts });
@@ -365,11 +379,6 @@ export async function createBones(args, opts = {}) {
 		const pinned = copies.filter((c) => Array.isArray(parts?.[c.from])),
 			skin = copies.filter((c) => !pinned.includes(c));
 		if (!skin.length) return { error: 'parts pins every part: nothing is left to weigh as one body' };
-		const big = bodyTooBig(
-			skin.map((c) => c.geo.attributes.position.count),
-			Math.round(skin.reduce((/** @type {number} */ n, /** @type {any} */ c) => n + (c.geo.index?.count ?? c.geo.attributes.position.count) / 3, 0))
-		);
-		if (big) return { error: big };
 		try {
 			const weighed = await weighCopies(skin, bones, { mouth, extra: list.extra, softness: args.blend === undefined ? undefined : (0.45 * blend) / BLEND_DEFAULT });
 			if (mouth && !weighed.some((c) => c.lining)) return { error: 'mouth: no skin crosses the line from corner to lip, so nothing was cut. Check the two points, or give cut: false when the model has an open mouth.' };

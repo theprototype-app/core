@@ -225,7 +225,9 @@ export function createWetCover({ W, T, renderer }) {
 		const base = vec4(color);
 		const tint = pow(max(base.rgb, vec3(1e-4)), vec3(dark.mul(0.5).add(1))).mul(float(1).sub(dark.mul(0.42))).mul(float(1).sub(pool.mul(0.5)));
 		m.colorNode = vec4(tint, base.a);
-		m.roughnessNode = mix(mix(roughness, roughness.mul(0.3).add(0.1), film), float(0.06), pool);
+		// deep relief: water runs off the steep sides of a stone, as a mirror there they would flash white in the sun
+		const gloss = held ? film.mul(smoothstep(0.6, 0.95, dot(normal, negateOnBackSide(normalViewGeometry)))) : film;
+		m.roughnessNode = mix(mix(roughness, roughness.mul(0.3).add(0.1), gloss), float(0.06), pool);
 		const top = normalize(negateOnBackSide(normalViewGeometry).add(cameraViewMatrix.mul(vec4(water.z, 0, water.w, 0)).xyz));
 		m.normalNode = normalize(mix(normal, top, max(pool, film.mul(0.4))));
 		if (cloth) m.sheenNode = materialSheen.mul(float(1).sub(film.mul(0.8)));

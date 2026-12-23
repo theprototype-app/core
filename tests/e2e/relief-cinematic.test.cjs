@@ -115,13 +115,16 @@ h.run(async () => {
 	const d2 = await debug(page);
 	h.check(d2.errors.length === 0, `2. no error (${JSON.stringify(d2.errors).slice(0, 500)})`);
 
-	// ---- rain: the same film with and without standing water, so the difference is the water between the stones
-	const rain = (puddles) => page.evaluate((p) => window.__tp.test.v1.wetActions.setSceneRain(p === null ? null : { level: 0.8, puddles: p }, 0), puddles);
+	// ---- rain: the same film with and without standing water (no falling drops: they differ from still to still), so the difference is the water between the stones
+	const rain = (puddles) => page.evaluate((p) => window.__tp.test.v1.wetActions.setSceneRain(p === null ? null : { level: 0.8, puddles: p, fall: false }, 0), puddles);
 	await rain(0);
 	await h.eventually(() => debug(page), (d) => d.relief.dressed === 2 && d.wet?.materials === 0, 'rain: the relief draws its own water', 15000);
 	await page.waitForTimeout(1500);
 	const film = await still(page, 'cinematic-film');
 	const film2 = await still(page, 'cinematic-film-2');
+	// a film darkens stone; steep sides that mirror the sun would flash white
+	const flash = film.filter((x, i) => i > 160 * 90 && x - back[i] > 40).length / (160 * 69);
+	h.check(flash < 0.002, `rain: no stone side flashes white under a thin film (${(flash * 100).toFixed(2)} % of the floor)`);
 	await rain(0.6);
 	await page.waitForTimeout(1500);
 	const pools = await still(page, 'cinematic-puddles');

@@ -178,7 +178,12 @@ const BODY = /* glsl */ `
 		material.roughness = mix(material.roughness, material.roughness * 0.75, wetFilm);
 	#else
 		// the light level: one lobe, so the water replaces the base's own shine
-		material.roughness = mix(material.roughness, 0.1 + 0.3 * material.roughness, wetFilm);
+		float wetGloss = wetFilm;
+		#ifdef TP_RELIEF_ON
+			// water runs off the steep sides of a stone: as a mirror there they would flash white in the sun
+			if (tpRelDeep > 0.0) wetGloss *= smoothstep(0.6, 0.95, dot(normal, nonPerturbedNormal));
+		#endif
+		material.roughness = mix(material.roughness, 0.1 + 0.3 * material.roughness, wetGloss);
 		material.roughness = mix(material.roughness, 0.06, wetPool);
 		normal = normalize(mix(normal, wetTop, max(wetPool, wetFilm * 0.4)));
 	#endif

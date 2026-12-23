@@ -9,6 +9,7 @@
 	import { failedInviteJoins, dismissFailedInviteJoins, resumeInviteJoins, forgetFailedInviteJoin } from '$lib/inviteStore';
 	import { failedRowText, failedDialText } from '$lib/inviteLimits';
 	import { approveFromReview } from '$lib/peerApproval';
+	import { armCard, armWait, pressAllowed } from '$lib/askArm.js';
 	import { APPROVAL_WINDOW_MS } from '$lib/connectionState';
 
 	/** @type {{ inDrawer?: boolean }} */
@@ -28,6 +29,12 @@
 
 	// 1.92.1 (owner, 4 Dec): WHICH link and WHY, inline — the newest few, no click needed
 	const SHOWN = 3;
+
+	// a row arrives on the dialling peer's timing and pushes the others down: Let in waits like an approve button
+	/** @type {Map<string, {peerId: string, armAt: number}>} */
+	const arms = new Map();
+	/** @param {{peerId: string}} r */
+	const armOf = (r) => arms.get(r.peerId) ?? /** @type {any} */ (arms.set(r.peerId, armCard({ peerId: r.peerId })).get(r.peerId));
 
 	/** @param {string} peerId */
 	function letIn(peerId) {
@@ -62,7 +69,7 @@
 							<li class="fij-row" data-peer={r.peerId}>
 								<span class="cxreq-id">{r.kind === 'agent' ? 'AI agent ' : ''}{r.peerId.slice(0, 6).toUpperCase()}</span>
 								<span class="fij-why">{failedDialText(r)}</span>
-								<button class="cxreq-btn fij-letin" onclick={() => letIn(r.peerId)} title="Let them in as an approval would">Let in</button>
+								<button class="cxreq-btn fij-letin" use:armWait={armOf(r)} onclick={(e) => pressAllowed(armOf(r), e) && letIn(r.peerId)} title="Let them in as an approval would">Let in</button>
 							</li>
 						{/each}
 					</ul>

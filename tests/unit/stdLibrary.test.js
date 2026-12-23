@@ -6,7 +6,7 @@
 // The table may not hold a hash whose text is not parity-tested: the last test walks the table.
 import { describe, test, expect, beforeAll } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { loadSandbox, foreignSlot, foreignSettled, ELSEWHERE } from '../../src/lib/sandbox/engine.js';
+import { loadSandbox, foreignFrame, resumeForeign, foreignSlot, foreignSettled, ELSEWHERE } from '../../src/lib/sandbox/engine.js';
 import { runScriptValue } from '../../src/lib/scriptRuntime.js';
 import { codeNode, codeNodeArgs, callNative, guestPlain, scriptInputs, scriptOutputs, harvestOutputs, coerceInput, coerceOutput, SCRIPT_HELPERS, RESERVED } from '../../src/lib/scriptIO.js';
 import { setNodeLibrary, ensureCodeNodes, usedNodeLibrary } from '../../src/lib/nodes/library/libraryState.js';
@@ -73,6 +73,8 @@ function instancePull(node, wired, time, api = null) {
 	// the two paths as flowRuntime.runCodeNodeValue takes them
 	const native = harvestOutputs(callNative(cn, args, { time, api, ...SCRIPT_HELPERS }), outputs);
 	if (native.problems.length) throw new Error(node.type + ' native: ' + native.problems.join('; '));
+	foreignFrame(); // each case is a frame of its own (code made elsewhere has a time budget per frame and task)
+	resumeForeign(ELSEWHERE); // (and on a loaded machine a slow one is not held against the next)
 	const guest = runScriptValue('std' + (++seq % 400), cn.body, args, time, outputs, api);
 	return { raw, native: native.value.__default, guest: guest?.__default, type: outputs[0].type, anySockets: scriptInputs(data).filter((x) => x.type === 'any').map((x) => x.name) };
 }

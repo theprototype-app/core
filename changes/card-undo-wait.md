@@ -1,1 +1,0 @@
-- **What you do while an AI app waits for your answer is your own undo step**: with a question open (a new sky, a light bake, opening a scene), your edits used to join the app's step, so taking back the app's change took yours back too. They now stand on their own, Undo reaches them at once, and a question nobody answers leaves no step with the app's name.

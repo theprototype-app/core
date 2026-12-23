@@ -156,12 +156,7 @@ h.run(async () => {
 	const pre = await call('show', { ...cam, confirmId: id5, wait: 0 }, 'g_2');
 	h.check(pre?.type === 'error' && same(pre, id5) === same(madeUp5, 'p0123456789abcdef0123456789abcdef'), '5. ChatGPT presenting Claude\'s id before the answer is refused as unknown: ' + short(pre));
 	// the person answers Claude's card with their own button
-	const pressed = await page.evaluate(() => {
-		const cards = [...document.querySelectorAll('.tp-toast')].filter((n) => /Let Claude/.test(n.textContent || '') && /move your view/.test(n.textContent || ''));
-		const b = [...(cards.at(-1)?.querySelectorAll('button') ?? [])].find((n) => /^\s*This time\s*$/.test(n.textContent || ''));
-		/** @type {any} */ (b)?.click();
-		return !!b;
-	});
+	const pressed = await h.pressArmedLabel(page, 'This time', { toast: /Let Claude[\s\S]*move your view/ });
 	h.check(pressed, '5. the person presses This time on Claude\'s card');
 	await page.waitForTimeout(500);
 	const post5 = await call('show', { ...cam, confirmId: id5, wait: 0 }, 'g_2');

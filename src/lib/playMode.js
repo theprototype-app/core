@@ -12,10 +12,10 @@ import { showToast } from '../stores/appStore';
 // sk3: through shallowHistory.js — SvelteKit 3's `goto(..., { shallow: true })`, which is async.
 import { afterShallowPush, currentShallowState, pushShallow } from './shallowHistory.js';
 // 36-export: an exported game is an embed for its whole life too (a leaf, read once at eval)
-import { exportMode } from './export/exportBoot.js';
-import { onPlayOrigin, appUrl } from './playOrigin.js';
-// 94 SP1: the slim play entry (`/play`) is player-only for its whole life too (a leaf)
-import { playEntry } from './play/playEntry.js';
+import { exportConfig } from './export/exportBoot.js';
+import { vrLeadsStartCard } from './hdri/hdriCore.js';
+import { appUrl } from './playOrigin.js';
+import { embedBoot, embedMode } from './playerPage.js';
 import { safeStorage } from './safeStorage';
 // 50 R1: a LEAF (svelte/store only) — the AR table's session is not a Play press
 import { arTableActive } from './arTableState.js';
@@ -104,29 +104,10 @@ export const willEnterAR = derived(
  * module evaluates before the plugin loads (it is imported from shortcuts). Absent, or any
  * value but `1`, is exactly the old app — the flag is ADDITIVE.
  */
-function readEmbedBoot() {
-	try {
-		if (typeof location === 'undefined') return { on: false, scene: '', src: '', build: '' };
-		const q = new URLSearchParams(location.search);
-		// 36-community (C4): the frame says where the visit came from (`src` = play | embed) and which
-		// published version it shows (`b` = v<n>) — the badge inside counts both
-		const src = q.get('src') || '';
-		const build = q.get('b') || '';
-		return {
-			on: q.get('embed') === '1',
-			scene: q.get('s') || '',
-			src: /^[a-z]{1,16}$/.test(src) ? src : '',
-			build: /^[A-Za-z0-9_-]{1,64}$/.test(build) ? build : ''
-		};
-	} catch {
-		return { on: false, scene: '', src: '', build: '' };
-	}
-}
-const embedBoot = readEmbedBoot();
 /** true for the whole life of a page opened with `?embed=1` — or of an EXPORTED game (36-export),
  *  which hides the same editor chrome and draws the same player chrome — or of any page on the
  *  separate play origin (69 T4: it is player-only, `$lib/playOrigin`) */
-export const embedMode = writable(embedBoot.on || exportMode || onPlayOrigin || playEntry);
+export { embedMode };
 /** the `?s=<id>` the embed opened with ('' when none) — the corner link's target */
 export const embedSceneId = embedBoot.scene;
 /** 36-community (C4): the visit source and published build the frame was opened with ('' when none) */
@@ -465,12 +446,23 @@ export function requestPlay(/** @type {{flat?: boolean, asIs?: boolean}} */ opts
  */
 export async function autoPlay() {
 	await Promise.race([vrProbe, new Promise((r) => setTimeout(r, AUTOPLAY_PROBE_WAIT))]);
-	if (get(vrSupported)) return false;
+	if (get(vrSupported) && vrCardWanted()) return false;
 	// 92 (GC1): a game with a title screen opens on it — the start card draws the title, whose Play /
 	// Continue is the gesture (the gate is registered by gameShellWire: playMode stays a leaf)
 	if (autoPlayGate()) return false;
 	requestPlay({ flat: true });
 	return true;
+}
+/** The start card waits for an Enter VR press only where that press is likely: never in an export with its VR
+ * button off, and not on a phone when the game opens on a screen of its own (two menus in a row). */
+function vrCardWanted() {
+	if (exportConfig && !exportConfig.vrButton) return false;
+	return typeof navigator === 'undefined' || vrLeadsStartCard(navigator.userAgent) || !ownStartScreen();
+}
+let ownStartScreen = () => false;
+/** @param {() => boolean} fn does the game's own HUD have a screen for the menu state? (gameShellWire) */
+export function registerOwnStartScreen(fn) {
+	ownStartScreen = typeof fn === 'function' ? fn : () => false;
 }
 const AUTOPLAY_PROBE_WAIT = 2000;
 /** 92 (GC1): true = autoPlay stands down (the game opens on its title screen) */

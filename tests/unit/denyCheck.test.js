@@ -5,7 +5,7 @@ import { get } from 'svelte/store';
 import { loadSandbox, foreignSlot, foreignSettled, ELSEWHERE, newGuest, foreignSlots, resumeForeign, holdForeign, removedSlots, noKeepRunning, REMOVED_TEXT } from '../../src/lib/sandbox/engine.js';
 import { runScriptValue } from '../../src/lib/scriptRuntime.js';
 import { madeHereDebug, markMadeHere, noteKitCode, isDenied, originOf, denyCodes } from '../../src/lib/sandbox/madeHere.js';
-import { hashOf } from '../../src/lib/nodes/library/libraryState.js';
+import { hashOf, pieceKey } from '../../src/lib/nodes/library/libraryState.js';
 import { scanPayload, readList, checkScene, keepRunning, denyCheckDebug, lastDenyCheck } from '../../src/lib/community/denyCheck.js';
 import { denyCheckFor } from '../../src/lib/sandbox/preload.js';
 import { setLibraryProvider } from '../../src/lib/cloudHooks.js';
@@ -48,9 +48,10 @@ describe('the match', () => {
 		expect(scanPayload(scene(), readList({ pieces: [hashOf('something else')] })).codes).toEqual([]);
 	});
 	it('a provider answer is shape-checked: odd entries and non-arrays are dropped', () => {
-		const l = readList({ digests: 'x', pieces: [1, null, 'ok-hash-123', 'bad hash with spaces', 'a'.repeat(200)] });
+		const l = readList({ digests: 'x', pieces: [1, null, 'ok-hash-123', 'bad hash with spaces', 'a'.repeat(200), 'AB'.repeat(32), hashOf(BAD)] });
 		expect([...l.digests]).toEqual([]);
-		expect([...l.pieces]).toEqual(['ok-hash-123']);
+		// a piece is kept only in a known hash form, and held in one: lower-case sha256 hex
+		expect([...l.pieces]).toEqual(['ab'.repeat(32), pieceKey(hashOf(BAD))]);
 	});
 	it('matches code by content, untagged: a script text, a node file (as bundleCore hashes it), a panel script', () => {
 		const list = readList({ pieces: [hashOf(BAD), hashOf(NODE), hashOf('return 1;')] });

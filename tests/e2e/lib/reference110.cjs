@@ -2,6 +2,8 @@
 // connector-reference-peer-110). The test picture is Request 3's: an arrow with a round hole, 800 x 600 pixels, black
 // on white, drawn in the page and added through the app's own add path (underlays.addUnderlay).
 
+const h = require('../helpers.cjs'); // pressArmed
+
 /** the arrow's outline in SOURCE pixels (800 x 600), and its hole */
 const ARROW = [[100, 250], [450, 250], [450, 150], [700, 300], [450, 450], [450, 350], [100, 350]];
 const HOLE = { c: [300, 300], r: 30 };
@@ -201,12 +203,8 @@ const toasts = (page) =>
 /** press a card's button by its exact label (the newest one) @param {any} page @param {string} label @returns {Promise<boolean>} */
 async function press(page, label) {
 	const esc = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-	const btn = page.locator('button', { hasText: new RegExp('^\\s*' + esc + '\\s*$') }).last();
-	for (let i = 0; i < 40; i++) {
-		if ((await btn.count()) > 0 && (await btn.dispatchEvent('click', {}, { timeout: 3000 }).then(() => true, () => false))) return true;
-		await new Promise((r) => setTimeout(r, 250));
-	}
-	return false;
+	// the question's buttons wait a moment and take only a real press
+	return h.pressArmed(page.locator('button', { hasText: new RegExp('^\\s*' + esc + '\\s*$') }).last(), { timeout: 12000 });
 }
 
 /** the reference-ask debug view of a page (asked / allowed / refused / ownerAsked, kept answers) @param {any} page @param {any} [o] */

@@ -1,3 +1,0 @@
-- **Change with AI in Edit Mesh**: pick faces, edges or vertices and press **Change with AI…**. The Assistant opens with the request started, so you only say what to change; the rest of the object stays as it is. A connected AI app sees the pick too.
-- **Fix**: a message in plain words (for example after opening a template) no longer shows a line of code under it.
-- **Fix**: after an edit in Edit Mesh, a connected AI is no longer told that the editor's own wireframe was added or removed.

@@ -13,6 +13,7 @@
 	// mac-play-notices-2: an API notice (a module, the cloud plugin, a scene script) is drawn PLAIN under its source
 	// line — no accent button, a status not an alert — so it never reads as one of the app's own questions.
 	import { untrack } from 'svelte';
+	import { pressAllowed, armWait } from '$lib/askArm.js';
 	import Icon from '../ui/Icon.svelte';
 	import { isLocked, isVRMode } from '../../stores/sceneStore';
 	import { toastStore } from '../../stores/appStore';
@@ -75,8 +76,10 @@
 		return () => clearTimeout(t);
 	});
 
-	/** close it here AND in the editor's stack (the row it mirrors) @param {any} n @param {any} [a] */
-	function done(n, a) {
+	/** close it here AND in the editor's stack (the row it mirrors) @param {any} n @param {any} [a] @param {any} [e] the press */
+	function done(n, a, e) {
+		// an armed question (askArm.js) takes only a real press or key, after its wait
+		if (a && !pressAllowed(a, e)) return;
 		if (a) a.action();
 		else n.onDismiss?.();
 		if (a?.keepOpen) return;
@@ -90,7 +93,7 @@
 		const t = /** @type {any} */ (e.target);
 		if (!a || e.repeat || e.ctrlKey || e.metaKey || e.altKey || t?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t?.tagName)) return;
 		e.preventDefault();
-		done(head, a);
+		done(head, a, e);
 	}
 
 	// NEVER OVER THE HUD'S OWN BUTTONS: re-measured while a notice is up (a HUD changes screens by itself)
@@ -136,7 +139,7 @@
 			<span class="pn-text">{head.text}</span>
 		</span>
 		{#each head.actions as a}
-			<button type="button" class="pn-act" class:pn-plain={!!source} onclick={() => done(head, a)}>{a.label}{#if a.key}<kbd>{a.key.slice(-1)}</kbd>{/if}</button>
+			<button type="button" class="pn-act" class:pn-plain={!!source} use:armWait={a} onclick={(e) => done(head, a, e)}>{a.label}{#if a.key}<kbd>{a.key.slice(-1)}</kbd>{/if}</button>
 		{/each}
 		{#if waiting}<span class="pn-more">+{waiting}</span>{/if}
 		{#if !head.noClose}

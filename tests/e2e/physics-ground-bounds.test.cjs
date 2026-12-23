@@ -478,8 +478,8 @@ h.run(async () => {
 	await sp(page, 'sp.setScenePhysics({ ground: { enabled: true, height: 1.25 } })');
 	await page.evaluate(() => window.__tp.test.v1.colliderHelpers.showColliders.set(true));
 	await page.waitForTimeout(400);
-	const shown = await page.evaluate(() => window.__tp.test.v1.colliderHelpers.groundHelperDebug());
-	h.check(shown && Math.abs(shown.y - 1.25) < 1e-6, '8.1 the proxy sits at the ground height');
+	// what draws the colliders loads when somebody first turns it on
+	await h.eventually(() => page.evaluate(() => window.__tp.test.v1.colliderHelpers.groundHelperDebug()), (v) => !!v && Math.abs(v.y - 1.25) < 1e-6, '8.1 the proxy sits at the ground height', 15000);
 	await page.evaluate(() => window.__tp.test.v1.colliderHelpers.showColliders.set(false));
 	await page.waitForTimeout(400);
 	const hidden = await page.evaluate(() => window.__tp.test.v1.colliderHelpers.groundHelperDebug());

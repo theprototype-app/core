@@ -15,7 +15,7 @@
 // dispatch) — the host answers with its state only when the re-entry changed it, so a handler
 // holding a nested state object across an ordinary kit call keeps writing into the live one.
 
-import { loadSandbox, foreignSettled, pausedError, Guest, fromGuestJson, ownFunction, ownValue, foreignSlot, kitOfSlot, inKitScope, excusedHostWork } from './engine.js';
+import { loadSandbox, foreignSettled, foreignTurn, pausedError, Guest, fromGuestJson, ownFunction, ownValue, foreignSlot, kitOfSlot, inKitScope, excusedHostWork } from './engine.js';
 import { verdictFor, capOf, refusalText, CAPS, MESSAGES_PER_SECOND, OFFICIAL_ENGINE_KEY, ENGINE_CALLS_PER_SECOND } from './capabilities.js';
 import { engineModuleOf, engineModuleOfficialInstalled } from '../behaviours/engines.js';
 import { isCoreModuleId } from '../moduleIntegrity.js';
@@ -241,7 +241,17 @@ export async function compileBehaviourInGuest(source) {
 	if (slot?.paused && !slot.rt) throw pausedError(slot);
 	// fail closed: foreign code never falls back to the main runtime and its open verdicts
 	if (foreign && !slot?.rt) throw new Error('Code that was not made on this device cannot start: the sandbox is not ready');
+	const start = () => startBehaviour(source, slot, main);
+	return slot ? foreignTurn(slot, start) : start();
+}
+
+/** the guest of a behaviour file, evaluated @param {string} source @param {any} slot @param {any} main */
+function startBehaviour(source, slot, main) {
+	if (slot && !slot.rt) throw slot.paused ? pausedError(slot) : new Error('Code that was not made on this device cannot start: the sandbox is not ready'); // its engine ended while this waited
 	const guest = new BehaviourGuest(slot ? slot.rt : main);
+	// only the host may start the loop guard's count again: it keeps the function, the file cannot name it
+	guest.entryHandle('__resetGuard');
+	guest.evalScript('delete globalThis.__resetGuard;', 'prelude.js');
 	if (slot) guest.slot = slot;
 	guest.source = source; // 116 moderation: removed code stops here too (Guest.slotGate)
 	const token = 'g' + ++seq;
@@ -364,7 +374,10 @@ const BEHAVIOUR_PRELUDE = String.raw`
 		getOwnPropertyDescriptor: (_t, key) => (bound && typeof key === 'string' && key in bound ? { enumerable: true, configurable: true, value: pieceOf(key) } : undefined)
 	});
 
-	const scope = { behaviour, kit, dist, clamp, lerp, resetGuard: null };
+	const scope = { behaviour, kit, dist, clamp, lerp };
+	// the file's last line hands its counter's reset over; only the host may call it
+	let resetGuard = null;
+	Object.defineProperty(scope, 'resetGuard', { set: (fn) => void (resetGuard ??= fn) });
 	const tokens = new Proxy({}, { get: () => scope });
 	Object.defineProperty(globalThis, '__tpBehaviourScope', { value: tokens });
 
@@ -377,10 +390,7 @@ const BEHAVIOUR_PRELUDE = String.raw`
 		pieces.clear();
 		return true;
 	});
-	def('__resetGuard', () => {
-		if (typeof scope.resetGuard === 'function') scope.resetGuard();
-		return true;
-	});
+	Object.defineProperty(globalThis, '__resetGuard', { configurable: true, value: () => B.encode(resetGuard?.()) });
 	// the host calls a function of this file (a handler, a method, a closure, a listener)
 	def('__enter', (fnId, data, args) => {
 		if (data) {

@@ -67,7 +67,9 @@ h.run(async () => {
 		`Deny drops the first request, the next queues (${afterDeny.join(',')})`
 	);
 
-	// Approve whitelists the remaining peer and clears the queue
+	// Approve whitelists the remaining peer and clears the queue. The card has only just shown this request (the
+	// one before it was denied a moment ago): yes counts once it has been on the card for the wait (askArm; the refusal of an early yes is a unit row)
+	await A.page.waitForTimeout(1000);
 	const afterApprove = await A.page.evaluate(() => {
 		window.__tp.test.v1.vrControls.executeVRMenuAction('approve:yes');
 		let pend;

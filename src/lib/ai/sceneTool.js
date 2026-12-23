@@ -26,6 +26,7 @@ import { sessionHost } from '../connectionState';
 import { isViewer } from '../objectPermissions';
 import { askPerson, askKnown } from './personAsk.js';
 import { createRateLimit, pathOfItem, sceneVersionRows, resolveVersionId, CHECKPOINT_PREFIX } from './filesCore.js';
+import { armActions } from '../askArm.js';
 
 /** switches a minute: a scene replace is the heaviest thing the tool can do */
 export const SWITCHES_PER_MINUTE = 4;
@@ -845,10 +846,10 @@ function pickButton(by) {
 	// one button at a time: a repeated call does not fill the person's notification history
 	if (Date.now() - pickToastAt < 15000) return;
 	pickToastAt = Date.now();
-	showToastById('scene-open-file', by + ' asked to open a project file (.tp).', [
+	showToastById('scene-open-file', by + ' asked to open a project file (.tp).', armActions([
 		{ label: 'Choose file', action: () => pickProjectFile() },
 		{ label: 'Not now', action: () => {} }
-	]);
+	]));
 }
 
 /** the person's own file picker, .tp only; the pick goes through the app's Open project (its confirm included) */

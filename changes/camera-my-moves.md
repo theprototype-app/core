@@ -1,2 +1,0 @@
-- **Your own camera moves**: animate a camera once in the Timeline, pick its shot and press Save as my move. The move then waits in Camera move, under My moves, and fits itself to the size of any object you select, from the side you see. It makes a normal shot with keys you can edit, and one undo takes it away.
-- **Camera moves are files in your Library** (the Camera moves folder), so you can share them, keep them in a project and rename or delete them. The AI can use them by name in a shot list.

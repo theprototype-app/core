@@ -14,7 +14,7 @@
 //
 // The kit's code stays foreign on every device: nothing here marks it as made here.
 
-import { noteKitCode, codeTextsIn, KIT_TEXTS } from '../sandbox/madeHere.js';
+import { noteKitCode, codeTextsOf, KIT_TEXTS } from '../sandbox/madeHere.js';
 import { forgetScriptCompiles } from '../scriptRuntime.js';
 import { get, writable } from 'svelte/store';
 import * as THREE from 'three';
@@ -129,7 +129,26 @@ async function prepare(ask) {
 			}
 		}
 	}
-	return { ok: true, kit: { listing, record, digest, manifest, files: read.files, from, nodes, code } };
+	// code inside the part or scene data (scripts in object graphs, behaviours, HUD code) is listed and counted too
+	const listed = new Set(code.map((c) => c.text));
+	for (const n of Object.values(nodes)) listed.add(String(/** @type {any} */ (n)?.code ?? ''));
+	let scripts = 0;
+	for (const f of ['part.json', 'session.json']) {
+		const b = read.files.get(f);
+		if (!b) continue;
+		try {
+			/** @type {{capped?: boolean}} */
+			const flag = {};
+			const inner = I.innerCode(f, JSON.parse(dec.decode(b)), listed, flag);
+			// more code than the card can list in full: not added (the card must show all of it)
+			if (flag.capped) return { ok: false, out: refused('mismatch', 'code count') };
+			scripts += inner.length;
+			code.push(...inner);
+		} catch {
+			return { ok: false, out: refused('mismatch', f) };
+		}
+	}
+	return { ok: true, kit: { listing, record, digest, manifest, files: read.files, from, nodes, code, scripts } };
 }
 
 /** a namer: "Mesh booleans" for an official id, the id itself otherwise */
@@ -157,7 +176,7 @@ async function stillListed(kit) {
 		const record = (Array.isArray(list) ? list : []).find((/** @type {any} */ r) => r && r.id === kit.record.id);
 		if (!record || record.yanked) return false;
 		const denied = await deniedHashes(provider, record, kit.listing.id);
-		return !I.pieceHashes(kit.manifest, kit.digest).some((h) => denied.has(h));
+		return !I.namedByDenyList(kit.manifest, kit.digest, denied);
 	} catch {
 		return false;
 	}
@@ -176,13 +195,17 @@ function noteKit(kit) {
 	for (const f of ['part.json', 'session.json']) {
 		if (!kit.files?.has?.(f)) continue;
 		try {
-			texts.push(...codeTextsIn(JSON.parse(dec.decode(kit.files.get(f)))));
+			const inner = codeTextsOf(JSON.parse(dec.decode(kit.files.get(f))));
+			if (inner.capped) return false;
+			texts.push(...inner.texts);
 		} catch {
 			// validated before the card; a text that does not parse has no code to record
 		}
 	}
-	if (texts.filter(Boolean).length > KIT_TEXTS) return false;
-	noteKitCode(texts, String(kit.listing?.id ?? ''), String(kit.from?.name || kit.manifest?.name || ''));
+	// each text once (the card's rows and the data walk name the same scripts), empty ones never
+	const own = [...new Set(texts.filter((t) => t.trim()))];
+	if (own.length > KIT_TEXTS) return false;
+	noteKitCode(own, String(kit.listing?.id ?? ''), String(kit.from?.name || kit.manifest?.name || ''));
 	// a text this page already compiled in the shared slot (a peer's copy) compiles again in the kit's own
 	forgetScriptCompiles();
 	return true;
@@ -326,7 +349,7 @@ export async function requestKitInstall(ask, opts = {}) {
 	if (!prep.ok) return prep.out;
 	if (open) return { result: 'busy' };
 	const kit = prep.kit;
-	const model = I.cardModel({ listing: kit.listing, record: kit.record, manifest: kit.manifest, as: a.as, by: opts.by ?? '', moduleName: await moduleNames() });
+	const model = I.cardModel({ listing: kit.listing, record: kit.record, manifest: kit.manifest, as: a.as, by: opts.by ?? '', scripts: kit.scripts ?? 0, moduleName: await moduleNames() });
 	const id = ++cardSeq;
 	/** @type {Promise<'add' | 'notnow'>} */
 	const answer = new Promise((resolve) => (open = { id, resolve }));

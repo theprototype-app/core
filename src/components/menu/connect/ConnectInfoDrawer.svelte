@@ -1,5 +1,6 @@
 <script>
 	import { editorFilesNote } from '$lib/sceneRefTrust';
+	import { pressAllowed, armWait } from '$lib/askArm.js';
 	import { notOnServer } from '$lib/lazyParts'; // 2.0 EDIT-07: the server build holds no import() of a first-open part (its stylesheet would load at boot)
 	import Lazy from '../../shared/Lazy.svelte';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
@@ -297,10 +298,10 @@
 							<div class="cxd-toast-text">Connection request from <span class="cxd-mono">{String(a.peerId).toUpperCase()}</span>{#if a.label}<span class="cxd-knock"> ({a.label})</span>{/if}</div>
 							<div class="cxd-live-actions">
 								{#if $rolesInfo}
-									<button class="cxd-approve" onclick={() => approveRequest(a, null)} title="Approve as viewer">View only</button>
-									<button class="cxd-approve cxd-approve-edit" onclick={() => approveRequest(a, 'editor')} title={'Approve with edit access. ' + $editorFilesNote}>Editor access</button>
+									<button class="cxd-approve" use:armWait={a} onclick={(e) => pressAllowed(a, e) && approveRequest(a, null)} title="Approve as viewer">View only</button>
+									<button class="cxd-approve cxd-approve-edit" use:armWait={a} onclick={(e) => pressAllowed(a, e) && approveRequest(a, 'editor')} title={'Approve with edit access. ' + $editorFilesNote}>Editor access</button>
 								{:else}
-									<button class="cxd-approve" onclick={() => approveRequest(a, null)}>Approve</button>
+									<button class="cxd-approve" use:armWait={a} onclick={(e) => pressAllowed(a, e) && approveRequest(a, null)}>Approve</button>
 								{/if}
 								<button class="cxd-reject" onclick={() => rejectRequest(a)}>Reject</button>
 							</div>
@@ -326,7 +327,7 @@
 							<div class="cxd-live-actions">
 								{#if typeof t !== 'string'}
 									{#each t.actions as entry}
-										<button class={t.source ? 'cxd-cancel' : 'cxd-approve'} onclick={() => { entry.action(); dismissToast(t); }}>{entry.label}</button>
+										<button class={t.source ? 'cxd-cancel' : 'cxd-approve'} use:armWait={entry} onclick={(e) => { if (!pressAllowed(entry, e)) return; entry.action(); dismissToast(t); }}>{entry.label}</button>
 									{/each}
 								{/if}
 								{#if typeof t === 'string' || !t.noClose}

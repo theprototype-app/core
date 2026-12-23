@@ -7,7 +7,8 @@
 // What matches is paused: its code runs nowhere until the person chooses Keep running (editor only; a play page
 // never offers it). Loaded lazily from sandbox/preload.js; nothing here is on the boot path.
 
-import { hashOf } from '../nodes/library/libraryState.js';
+import { pieceKey } from '../nodes/library/libraryState.js';
+import { sha256HexSync } from '../inviteCore.js';
 import { codeNodeBody } from '../nodes/library/codeNodes.js';
 import { codeTextsIn, denyCodes, clearDenied, kitOfCode, isDenied } from '../sandbox/madeHere.js';
 import { removeSlots, removedSlots, keepRemoved, keepAllowed as slotsKeep, setDeniedCheck, REMOVED, REMOVED_TEXT } from '../sandbox/engine.js';
@@ -24,11 +25,15 @@ const MAX_VISITS = 200_000;
 /** @type {{at: number, provider: any, list: {digests: Set<string>, pieces: Set<string>}} | null} */
 let cache = null;
 
-/** a provider answer, shape-checked: two sets of hash strings, capped @param {any} raw */
+/**
+ * A provider answer, shape-checked: two sets of hash strings, capped. `digests` keep the form a `from` tag carries
+ * (`sha256-<base64url>`); every piece is brought to the one compared form (pieceKey: sha256 hex), whichever of the
+ * two forms the list used. @param {any} raw
+ */
 export function readList(raw) {
 	/** @param {any} v */
-	const set = (v) => new Set((Array.isArray(v) ? v : []).slice(0, MAX_HASHES).filter((h) => typeof h === 'string' && HASH_RE.test(h)));
-	return { digests: set(raw?.digests), pieces: set(raw?.pieces) };
+	const strings = (v) => (Array.isArray(v) ? v : []).slice(0, MAX_HASHES).filter((h) => typeof h === 'string' && HASH_RE.test(h));
+	return { digests: new Set(strings(raw?.digests)), pieces: new Set(strings(raw?.pieces).map(pieceKey).filter(Boolean)) };
 }
 
 /** the deny-list, from the provider, cached DENY_TTL_MS @param {any} provider */
@@ -52,7 +57,7 @@ const nodeText = (code) => code.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n').r
 /** @param {string} code @param {Set<string>} pieces */
 function denied(code, pieces) {
 	if (!code) return false;
-	return pieces.has(hashOf(code)) || pieces.has(hashOf(nodeText(code)));
+	return pieces.has(sha256HexSync(code)) || pieces.has(sha256HexSync(nodeText(code)));
 }
 
 /**
@@ -93,7 +98,7 @@ export function scanPayload(payload, list) {
 	const panelList = Array.isArray(sp) ? sp : sp && typeof sp === 'object' ? Object.values(sp) : [];
 	for (const p of panelList) {
 		const script = typeof p?.script === 'string' ? p.script : '';
-		if (script && list.pieces.has(hashOf(script))) {
+		if (script && list.pieces.has(sha256HexSync(script))) {
 			codes.add(script);
 			panels++;
 		}

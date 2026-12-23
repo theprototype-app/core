@@ -25,8 +25,8 @@
 /** Iterations per RUN before a loop is called a hang. */
 export const LOOP_LIMIT = 1_000_000;
 
-/** The counter's name. A user script declaring the same name is a duplicate-declaration
- * SyntaxError, which shows up as an ordinary script error badge. */
+/** The counter's name. A script that spells it, escapes included, is refused (an error badge): the count
+ * is the guard's alone. (A name built at run time does not reach it: the guest's `eval` sees globals only.) */
 export const GUARD_VAR = '__lg';
 
 const GUARD = `if(++${GUARD_VAR}>${LOOP_LIMIT})throw new Error("Script loop limit");`;
@@ -53,6 +53,11 @@ function wordBefore(code, i) {
 	return code.slice(j + 1, end);
 }
 
+/** the characters `instrument` may still look at: loops inside each other,
+ * or a `/` that opens nothing, make it read the same text again and again */
+let left = Infinity;
+const most = (/** @type {string} */ src) => 5e6 + 4 * src.length;
+
 /**
  * Walk `code` from `start`, calling `visit(i, ch)` for every character that is REAL CODE
  * — never inside a string, template, comment or regex literal. `visit` returns 'stop' to
@@ -66,12 +71,15 @@ function walk(code, start, visit) {
 	// the last code character seen, which is how a regex is told from a division
 	let prev = '';
 	while (i < code.length) {
+		if (--left < 0) return null;
 		const ch = code[i];
 		const next = code[i + 1];
 		// comments
 		if (ch === '/' && next === '/') {
-			i = code.indexOf('\n', i);
-			if (i === -1) return -1; // a trailing line comment is fine
+			// every line end of the language ends it, not only \n
+			const line = code.slice(i).search(/[\n\r\u2028\u2029]/);
+			if (line === -1) return -1; // a trailing line comment is fine
+			i += line;
 			continue;
 		}
 		if (ch === '/' && next === '*') {
@@ -109,6 +117,7 @@ function walk(code, start, visit) {
 				}
 				j++;
 			}
+			left -= j - i;
 			if (!closed) return null; // unterminated string
 			prev = quote;
 			i = j + 1;
@@ -134,6 +143,7 @@ function walk(code, start, visit) {
 				}
 				j++;
 			}
+			left -= j - i;
 			if (closed) {
 				prev = '/';
 				i = j + 1;
@@ -159,19 +169,23 @@ function walk(code, start, visit) {
 export function codeMask(code) {
 	const src = String(code ?? '');
 	const out = src.replace(/[^\n]/g, ' ').split('');
+	left = most(src);
 	const bad = walk(src, 0, (i, ch) => {
 		out[i] = ch;
 	});
+	left = Infinity;
 	return bad === null ? null : out.join('');
 }
 
 /**
- * Are brackets nested deeper than `max` anywhere in this source? (malformed source: no, its own error says more)
+ * Are brackets nested deeper than `max` anywhere in this source? (malformed source: no, its own error says more; one
+ * that takes too long to look through: yes)
  * @param {string} code @param {number} max
  */
 export function nestedPast(code, max) {
 	let depth = 0;
 	let past = false;
+	left = most(code);
 	walk(code, 0, (_i, ch) => {
 		if (ch === '(' || ch === '[' || ch === '{') {
 			if (++depth > max) {
@@ -180,6 +194,8 @@ export function nestedPast(code, max) {
 			}
 		} else if (depth > 0 && (ch === ')' || ch === ']' || ch === '}')) depth--;
 	});
+	past ||= left < 0;
+	left = Infinity;
 	return past;
 }
 
@@ -241,6 +257,15 @@ function firstCode(code, i) {
 	return found;
 }
 
+/** is there only space, or a comment's end, before `i` on its line? @param {string} src @param {number} i */
+function startsLine(src, i) {
+	while (--i >= 0) {
+		if (/[\n\r\u2028\u2029]/.test(src[i])) return true;
+		if (!/\s/.test(src[i])) return src[i] === '/' && src[i - 1] === '*';
+	}
+	return true;
+}
+
 /**
  * Instrument every loop in `code`. Returns the transformed body INCLUDING the counter
  * declaration, ready to hand to `new Function`, or an error explaining the refusal.
@@ -249,6 +274,19 @@ function firstCode(code, i) {
  */
 export function instrument(code) {
 	const src = String(code ?? '');
+	left = most(src);
+	try {
+		const out = instrumented(src);
+		return left < 0 ? { error: 'too much of it is inside each other' } : out;
+	} finally {
+		left = Infinity;
+	}
+}
+
+/** @param {string} src @returns {{ code: string, loops: number } | { error: string }} */
+function instrumented(src) {
+	if (src.replace(/\\u\{?0*([0-9a-f]{2,4})\}?/gi, (_m, hex) => String.fromCharCode(parseInt(hex, 16))).includes(GUARD_VAR))
+		return { error: GUARD_VAR + ' is the name of its own counter' };
 	/** @type {{ pos: number, text: string }[]} */
 	const edits = [];
 	/** positions of `while` keywords that TERMINATE a do-loop rather than start one */
@@ -257,6 +295,11 @@ export function instrument(code) {
 	let failure = '';
 
 	const bad = walk(src, 0, (i, ch) => {
+		// the engine reads these two as comments in some code and not in other: what is behind them is unclear
+		if ((ch === '<' && src.startsWith('<!--', i)) || (ch === '-' && src.startsWith('-->', i) && startsLine(src, i))) {
+			failure = 'it has an HTML comment';
+			return 'stop';
+		}
 		if (!isIdent(ch) || isIdent(src[i - 1])) return; // mid-word, or not a word start
 		// read the whole word so `format(` is never mistaken for `for (`
 		let end = i;
@@ -325,12 +368,16 @@ export function instrument(code) {
 	// at a LOWER offset than an outer loop's closing one, so applying in push order shifts
 	// the string out from under a later edit — measured as `Unexpected token }` on nested
 	// unbraced loops. Ties keep push order reversed, which nests inner braces innermost.
-	let out = src;
+	let end = src.length;
+	/** @type {string[]} last piece first */
+	const pieces = [];
 	edits
 		.map((e, k) => ({ pos: e.pos, text: e.text, k }))
 		.sort((a, b) => b.pos - a.pos || b.k - a.k)
 		.forEach((e) => {
-			out = out.slice(0, e.pos) + e.text + out.slice(e.pos);
+			pieces.push(src.slice(e.pos, end), e.text);
+			end = e.pos;
 		});
+	const out = src.slice(0, end) + pieces.reverse().join('');
 	return { code: DECL + out, loops };
 }

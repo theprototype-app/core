@@ -29,13 +29,14 @@
 	import { cameraPreview } from '$lib/cameraPreview';
 	import { claimInput, releaseInput, onInput } from '$lib/inputRuntime';
 	import { gamepadPrefs } from '$lib/gamepadPrefs';
+	import { activeInput } from '$lib/activeDevice.js'; // a finger needs no focus ring
 	import { fireHudButton } from '$lib/flowRuntime';
 	import { debugStatus } from '$lib/flowDebug.js'; // 48 D1: a debugger pause owns the pointer
 	// 30b (vr-play): api.announce's banner — drawn here on the desktop, and by the VR game
 	// panel's head-locked banner in a headset (DOM is invisible there)
 	import { gameAnnouncement } from '$lib/gameAnnounce';
 	// 31 K3: the game shell's pause menu frees the pointer through the SAME single writer
-	import { shellMenu } from '$lib/gameShell';
+	import { shellMenu, openFromHud } from '$lib/gameShell';
 	import { titleScreen } from '$lib/gameMenus'; // 92 (GC1): the title screen frees the pointer too
 	// 53 (A6): the player's HUD text size (per game, LOCAL) — boxes and type grow together
 	import { accessValues } from '$lib/playerAccess';
@@ -77,6 +78,10 @@
 	// Controls turns back to null), so playing is `=== true` and everything else is
 	// authoring. `=== false` would read the transient value and flip back a moment later.
 	const playing = $derived($isLocked === true);
+	/** a press: the page the button opens, or its event @param {string} id */
+	function pressButton(id) {
+		if (!openFromHud(elements.find((el) => el.id === id)?.opens)) fireHudButton(id);
+	}
 	// 50 R1: an AR TABLE playing is the one XR session whose screen can show DOM — the WebXR
 	// dom-overlay. The game's screens draw there (moved into the overlay's #ar-hud-slot by
 	// `arPortal`) instead of on the headset's VR board, and they count as played, not authored.
@@ -289,7 +294,7 @@
 		if (action === 'activate') {
 			if (!el) return;
 			// 21-E3: activation is PER KIND now that the ring reaches every input.
-			if (el.kind === 'button') fireHudButton(el.id);
+			if (el.kind === 'button') pressButton(el.id);
 			else if (el.kind === 'toggle') {
 				// the same pair a pointer click writes: flip the value, then the pulse
 				setHudValue(el.id, !hudValueOf(el.id, el.value), { shared: !!el.shared });
@@ -491,13 +496,14 @@
 				class:hud-hidden={$hudRuntime[el.id]?.hidden === true}
 				aria-hidden={$hudRuntime[el.id]?.hidden === true ? 'true' : undefined}
 				class:hud-focused={playing &&
+				$activeInput.kind !== 'touch' &&
 				isInteractiveKind(el.kind) &&
 				focusables[focused % Math.max(1, focusables.length)]?.id === el.id}
 				data-hud-id={el.id}
 				data-hud-kind={el.kind}
 				style="{place(el)}; {centering(el)}"
 			>
-				<HudElement element={el} runtime={$hudRuntime[el.id]} editor={gameInEditor} onpress={fireHudButton} />
+				<HudElement element={el} runtime={$hudRuntime[el.id]} editor={gameInEditor} onpress={pressButton} />
 			</div>
 		{/each}
 	</div>

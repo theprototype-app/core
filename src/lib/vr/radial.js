@@ -1,5 +1,6 @@
 // VR controls — the radial menu: menu raycast + stick selection, executeVRMenuAction, spawning primitives, ping.
 // 34 R4 (A5): one concern of src/lib/vr/vrControls.js, which re-exports the public names unchanged.
+import { loadSoft, softNow } from '../softbody/softProps.js';
 import * as THREE from 'three';
 import { get, writable } from 'svelte/store';
 import {
@@ -56,6 +57,7 @@ import { faceEditObject, faceEditAmount, vrFaceEditable, vrFaceCap, triangleCoun
 import { faceEditNow, withFaceEdit } from '../faceEditLazy';
 import { peers, showToast, pendingApprovals } from '../../stores/appStore';
 import { approvePeer, denyPeer } from '../peerApproval';
+import { shownArmed, armPassed } from '../askArm.js';
 import { perfWatch, answerPerfAsk } from '../perfWatchStore.js'; // a leaf: the detailed-recording ask
 import { undo, redo, recordTransform } from '../history';
 import { snapSettings } from '../snapping';
@@ -120,6 +122,8 @@ export function radialStickSelection() {
 /** Spawn a primitive ~2m in front of the VR camera and replicate its position */
 /** @param {string} command @param {number} [ahead] metres in front (37: a terrain lands further out) */
 function spawnPrimitive(command, ahead = 2) {
+	// nothing is made until the cloth code is here: the lines below would move the object selected before
+	if (/^\/create (Cloth|Rope)\b/i.test(command) && !softNow()) return void loadSoft().then(() => spawnPrimitive(command, ahead), () => {});
 	sceneCommand(command);
 	const object = get(selectedObject);
 	const camera = get(globalCamera);
@@ -480,12 +484,13 @@ export function executeVRMenuAction(name) {
 		const action = name.slice('approve:'.length);
 		const first = /** @type {any} */ (get(pendingApprovals))[0];
 		if (first) {
-			if (action === 'yes') approvePeer(first.peerId);
-			else if (action === 'no') denyPeer(first.peerId);
+			if (action === 'yes') {
+				if (shownArmed('join:' + first.peerId) && armPassed(first)) approvePeer(first.peerId);
+			} else if (action === 'no') denyPeer(first.peerId);
 		} else {
 			// the same card asks about a detailed performance recording when no join waits
 			const askFrom = get(perfWatch).asks[0];
-			if (askFrom && (action === 'yes' || action === 'no')) answerPerfAsk(askFrom.peerId, action === 'yes');
+			if (askFrom && (action === 'no' || (action === 'yes' && shownArmed('perf:' + askFrom.peerId)))) answerPerfAsk(askFrom.peerId, action === 'yes');
 		}
 		return;
 	}

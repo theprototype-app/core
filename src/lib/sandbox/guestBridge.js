@@ -26,6 +26,10 @@ export const BRIDGE_PRELUDE = String.raw`
 	for (const k of ['now', 'parse', 'UTC']) pin(noDate, k, gone('Date.' + k, 'time (the shared clock)'));
 	pin(globalThis, 'Date', Object.freeze(noDate));
 	pin(globalThis, 'performance', Object.freeze({ now: gone('performance.now', 'time (the shared clock)') }));
+	// called through this, eval runs its text as global code: it does not see (or set) what is local to the
+	// function that calls it, the loop guard's count for one
+	const evalText = globalThis.eval;
+	Object.defineProperty(globalThis, 'eval', { value: { eval: (text) => evalText(text) }.eval, writable: true, configurable: true });
 	const fns = new Map();
 	let nextFn = 1;
 	const register = (f) => {

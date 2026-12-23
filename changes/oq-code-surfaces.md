@@ -1,2 +1,0 @@
-- **Finer surfaces in Build with a program**: a program can wear down edges, put dirt in corners and grime where parts touch, give a material a fine weave, grain, leather or stone structure, let cloth settle on what is below it, and shade the places where parts meet.
-- **Simple or detailed**: the connected AI is told when plain shapes are the right choice and when a detailed program is, and to look at its work from several sides.

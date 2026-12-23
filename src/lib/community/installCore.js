@@ -4,6 +4,7 @@
 // communityInstall.js does the fetching and the writing; everything it decides is decided here, so a unit can see it.
 
 import { summarize, isCommunityLib } from './bundleCore.js';
+import { pieceKey } from '../nodes/library/libraryState.js';
 
 export const APP = 'ThePrototype';
 /** most community kits one scene runs (plan: "at most 8 such runtimes per page") */
@@ -100,6 +101,20 @@ export function pieceHashes(manifest, digest) {
 }
 
 /**
+ * Does a deny-list name this kit (its version digest or any piece)? Both sides go through pieceKey, so a list in the
+ * server's form (hex) and the manifest's stamps (`sha256-<base64url>`) meet in one form.
+ * @param {any} manifest @param {string} digest @param {Iterable<unknown> | null | undefined} denied
+ */
+export function namedByDenyList(manifest, digest, denied) {
+	const deny = new Set();
+	for (const h of denied ?? []) {
+		const k = pieceKey(h);
+		if (k) deny.add(k);
+	}
+	return deny.size > 0 && pieceHashes(manifest, digest).some((h) => deny.has(pieceKey(h)));
+}
+
+/**
  * THE CHECK between verified files and their published record. Each argument is what the install path computed from
  * the bytes it fetched itself; `listing` and `record` are the provider's. The kit's own bundle.json is believed only
  * where it agrees with the record.
@@ -125,8 +140,7 @@ export function checkKit({ listing, record, read, digest, validation, denied = [
 	if (m.kind !== str(listing, 'kind')) return no('mismatch', 'kind');
 	if (Array.isArray(m.modules) && m.modules.length) return no('modules', 'modules');
 	if (appVersion && VERSION.test(appVersion) && /^\d+\.\d+\.\d+$/.test(m.appVersion) && compareVersions(m.appVersion, appVersion) > 0) return no('newer', 'appVersion');
-	const deny = new Set(Array.from(denied ?? [], String));
-	if (pieceHashes(m, digest).some((h) => deny.has(h))) return no('removed', 'denied');
+	if (namedByDenyList(m, digest, denied)) return no('removed', 'denied');
 	for (const n of Array.isArray(m.contents?.nodes) ? m.contents.nodes : []) if (!isCommunityLib(n.lib)) return no('mismatch', 'lib');
 	return { ok: true, manifest: m };
 }
@@ -150,9 +164,9 @@ export function monthWords(v) {
  * THE CARD, built only from the server record and the verified files (the manifest validateBundle returned, whose
  * contents are recomputed from the files). Nothing an AI call supplies reaches it except `by`, which the caller
  * fixes to a known app name. The kit's name is a separate field: the component shows it in its own box.
- * @param {{listing: any, record: any, manifest: any, as: string, by?: string, update?: string, moduleName?: (id: string) => string}} p
+ * @param {{listing: any, record: any, manifest: any, as: string, by?: string, update?: string, scripts?: number, moduleName?: (id: string) => string}} p
  */
-export function cardModel({ listing, record, manifest, as, by = '', update = '', moduleName = (id) => id }) {
+export function cardModel({ listing, record, manifest, as, by = '', update = '', scripts = 0, moduleName = (id) => id }) {
 	const name = plain(str(listing, 'title'), 80) || plain(manifest?.name, 80) || 'this kit';
 	const handle = HANDLE.test(str(listing, 'handle')) ? str(listing, 'handle') : '';
 	const joined = monthWords(str(listing, 'joined'));
@@ -162,6 +176,7 @@ export function cardModel({ listing, record, manifest, as, by = '', update = '',
 	const parts = [];
 	if (s.nodes) parts.push(count(s.nodes, 'code node', 'code nodes'));
 	if (s.panels) parts.push(count(s.panels, 'panel with code', 'panels with code'));
+	if (Number.isInteger(scripts) && scripts > 0) parts.push(count(scripts, 'script', 'scripts'));
 	if (s.objects) parts.push(count(s.objects, 'object', 'objects'));
 	if (s.assets) parts.push(count(s.assets, 'file', 'files') + ' (' + sizeWords(s.bytes) + ')');
 	const needs = s.needs.map((r) => plain(moduleName(r.id), 60) + ' (official module)');
@@ -184,6 +199,51 @@ export function cardModel({ listing, record, manifest, as, by = '', update = '',
 		sandbox: 'Its code runs in the sandbox. It cannot read your files, your account or the network.',
 		changed: update ? plain(update, 200) : ''
 	};
+}
+
+/**
+ * Every `code` text inside a kit's part or scene data (scripts in object graphs, behaviours, HUD code), as rows
+ * for the card's code view. The same walk as the one that records a kit's code at Add (madeHere.codeTextsOf:
+ * the bundle check's depth, 2000 texts, empty texts not counted), so what runs is what the card lists. Empty
+ * texts and texts in `skip` (already listed) are left out. `flag.capped` is set when the walk stopped early:
+ * the rows are then not all of the kit's code and the caller refuses the kit.
+ * @param {string} file @param {unknown} payload @param {Set<string>} [skip] @param {{capped?: boolean}} [flag]
+ * @returns {{file: string, text: string}[]}
+ */
+export function innerCode(file, payload, skip = new Set(), flag = {}) {
+	/** @type {{file: string, text: string}[]} */
+	const out = [];
+	let found = 0;
+	const label = (/** @type {any} */ v) => {
+		for (const k of ['name', 'label', 'title', 'type']) if (own(v, k) && typeof v[k] === 'string' && plain(v[k], 40)) return plain(v[k], 40);
+		return '';
+	};
+	/** @param {unknown} v @param {number} depth @param {string} near */
+	const walk = (v, depth, near) => {
+		if (!v || typeof v !== 'object' || flag.capped) return;
+		if (depth > 200) return void (flag.capped = true);
+		if (Array.isArray(v)) {
+			for (const x of v) walk(x, depth + 1, near);
+			return;
+		}
+		const here = label(v) || near;
+		for (const [k, x] of Object.entries(v)) {
+			if (k === 'code' && x !== null && x !== undefined) {
+				// a `code` that is not text would still be run as String(code): such a kit is refused
+				if (typeof x === 'object') return void (flag.capped = true);
+				if (typeof x !== 'string') continue;
+				if (!x.trim()) continue;
+				if (found >= 2000) return void (flag.capped = true);
+				found++;
+				if (skip.has(x)) continue;
+				skip.add(x);
+				// the label is the kit's own text: quoted, so it cannot read as the app's words
+				out.push({ file: file + ': script ' + (out.length + 1) + (here ? ' (named "' + here.replace(/"/g, '') + '")' : ''), text: x });
+			} else walk(x, depth + 1, here);
+		}
+	};
+	walk(payload, 0, '');
+	return out;
 }
 
 /** the display-only tag every piece of an added kit carries. It decides nothing. @param {any} listing @param {any} record @param {string} digest */

@@ -272,7 +272,7 @@ export default {
 			aliases: ['swing', 'sway', 'pendulum', 'oscillator'],
 			flags: ['directTarget'],
 			tick(anim, { object, data, time, ctx }, rt) {
-				const start = rt.triggerStampFor(anim.id, ctx);
+				const start = rt.effectStamp(rt.triggerStampFor(anim.id, ctx));
 				const armed = rt.edgesInto(rt.edges, anim.id).some((/** @type {any} */ e) => e.targetHandle === 'trigger');
 				rt.applyOscillate(object, data, time, { start, armed });
 			},

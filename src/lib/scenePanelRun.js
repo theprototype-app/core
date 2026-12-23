@@ -9,7 +9,7 @@
 // WHAT IT REACHES (R3): queued create / copy / move / remove, checked by agentPanelCore.checkRunEdits, applied
 // through the same local paths the AI's free-tier scene tools use (create_objects, its `from` copy, the transform
 // write, delete): role, lock, replication and undo come with them. Nothing else.
-import { isDenied } from './sandbox/madeHere.js';
+import { isDenied, aiMetOthers } from './sandbox/madeHere.js';
 import { REMOVED_TEXT } from './sandbox/engine.js';
 import { get, derived } from 'svelte/store';
 import { registerHistoryKind, recordEntry, beginHistoryBatch, endHistoryBatch } from './history';
@@ -112,6 +112,33 @@ export function pinScenePanel(id, pinned) {
 	const p = scenePanelById(id);
 	if (!p || !mayEditPanels() || (pinned && !isScenePanelMine(p))) return;
 	setScenePanels(list().map((x) => (x.id === id ? { ...x, pinned } : x)));
+}
+
+/** how long a panel's layout and script must have been the drawn ones before an Allow press counts for them */
+export const ALLOW_DRAWN_MS = 600;
+/**
+ * What the panel windows have DRAWN, kept apart from what the scene holds at the press: each panel's hash and
+ * since when. `shown(ids)` gives the hashes an Allow press may trust: only those on screen unchanged for
+ * ALLOW_DRAWN_MS, so a change that lands just before the press (a room message) is never the thing allowed.
+ * @param {() => number} [now] @param {number} [ms]
+ */
+export function createDrawnPanels(now = () => performance.now(), ms = ALLOW_DRAWN_MS) {
+	/** @type {Map<string, {h: string, at: number}>} */
+	const seen = new Map();
+	return {
+		/** the list as it is drawn now @param {any[]} panels */
+		see(panels) {
+			const ids = new Set();
+			for (const p of Array.isArray(panels) ? panels : []) {
+				const h = scenePanelHash(p);
+				ids.add(p.id);
+				if (seen.get(p.id)?.h !== h) seen.set(p.id, { h, at: now() });
+			}
+			for (const id of [...seen.keys()]) if (!ids.has(id)) seen.delete(id);
+		},
+		/** @param {string[]} ids @returns {string[]} */
+		shown: (ids) => ids.map((id) => seen.get(id)).filter((e) => !!e && now() - e.at >= ms).map((e) => /** @type {any} */ (e).h)
+	};
 }
 
 /**
@@ -364,6 +391,26 @@ function copiedFromOthers(script) {
 	return from.some((p) => !isScenePanelMine(p)) ? 'held' : 'allowed';
 }
 
+/** this page has held a panel with a script that was not made here (page memory: a delete does not clear it) */
+let metOthersPanels = false;
+/**
+ * Was the AI's panel script written where it could read other people's code (a panel made elsewhere in this
+ * scene, now or earlier on this page; foreign code or library text met by this page)? Then a script it sends is
+ * never marked by the write, changed copy or not: it stays off until the person presses Allow in the panel.
+ */
+function aiLedByOthers() {
+	noteOthersPanels();
+	return metOthersPanels || aiMetOthers();
+}
+function noteOthersPanels() {
+	if (!metOthersPanels && list().some((p) => p.script.trim() && !isScenePanelMade(p))) metOthersPanels = true;
+}
+// looked at whenever the list changes (a panel that arrives and is deleted again before the AI writes was still
+// there to be read), a moment later: a local write marks its panel in the same step it stores it
+scenePanels.subscribe(() => queueMicrotask(noteOthersPanels));
+/** tests: a new page */
+export const scenePanelAiResetForTest = () => void (metOthersPanels = false);
+
 /** a panel by id or exact title @param {any} args */
 function aiPanelOf(args) {
 	const want = String(args?.id ?? args?.panel ?? args?.title ?? '').trim();
@@ -393,6 +440,7 @@ export const SCENE_PANEL_AI_NOTE =
 export function aiScenePanel(args, by = 'The assistant') {
 	const op = String(args?.op ?? (args?.id || args?.panel ? 'update' : args?.title || args?.controls || args?.spec ? 'create' : 'list'));
 	if (op === 'list') {
+		noteOthersPanels(); // what the AI is about to read
 		// one panel by id: its whole script; all of them: the first lines only (other people's text, kept small)
 		const one = args?.id || args?.panel ? aiPanelOf(args) : null;
 		if (one) return { panels: [aiViewOf(one)], max: SCENE_PANELS_MAX, note: SCENE_PANEL_AI_NOTE };
@@ -415,8 +463,9 @@ export function aiScenePanel(args, by = 'The assistant') {
 		if (!r.ok) return { error: r.error };
 		// a script copied from a panel made elsewhere is not the AI's own writing: allowed at most, never made here
 		const copied = copiedFromOthers(r.panel.script);
+		const led = !!r.panel.script.trim() && aiLedByOthers();
 		if (copied === 'allowed') markScenePanelAllowed(r.panel);
-		else if (!copied) markScenePanelMine(r.panel); // a copy of held code stays held
+		else if (!copied && !led) markScenePanelMine(r.panel); // a copy of held code stays held; so does a script written beside other people's code
 		commitList([...list(), r.panel], (by + ': added the scene panel ' + r.panel.spec.title).slice(0, 120));
 		return { created: aiViewOf(r.panel), note: 'It is in the scene\'s Scene panels list. show {panel: "' + r.panel.spec.title + '"} opens it for the person; a press runs its script.' };
 	}
@@ -440,7 +489,11 @@ export function aiScenePanel(args, by = 'The assistant') {
 	// made here stays made. A panel from someone else: a new script the AI wrote (not one copied from a panel made
 	// elsewhere) or a layout change of code the person allowed is ALLOWED, never made (text boxes stay off, Revoke lists it)
 	const copied = wrote ? copiedFromOthers(r.panel.script) : '';
-	if (made && !copied) markScenePanelMine(r.panel);
+	// a script written beside other people's code is not marked by the write (an exact copy of allowed code stays allowed)
+	const led = wrote && r.panel.script !== p.script && !!r.panel.script.trim() && aiLedByOthers();
+	if (led && copied !== 'allowed') {
+		// left as the write found it: off until the person presses Allow
+	} else if (made && !copied) markScenePanelMine(r.panel);
 	else if ((wrote && copied !== 'held') || (wasMine && !wrote)) {
 		markScenePanelAllowed(r.panel);
 		if (!made && scenePanelHash(r.panel) !== scenePanelHash(p)) note(p.id, by + ' changed this panel. Check its labels before you press.', 'warn');

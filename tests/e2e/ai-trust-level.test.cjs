@@ -94,7 +94,7 @@ h.run(async () => {
 	const buttonsOf = async () => (await askToast().getByRole('button').allInnerTexts()).map((x) => x.trim()).filter((x) => x && x !== '✕');
 	const press = async (word) => {
 		await askToast().waitFor({ timeout: 20000 });
-		await askToast().getByRole('button', { name: word, exact: true }).click({ timeout: 20000 });
+		if (!(await h.pressArmed(askToast().getByRole('button', { name: word, exact: true }), { timeout: 20000 }))) throw new Error('the "' + word + '" button took no press'); // a question's buttons wait, then take a real press
 	};
 	const badge = () =>
 		page.evaluate(() => {

@@ -66,6 +66,27 @@ describe('swayNodes (THREE)', () => {
 		pruneBodyWaves(new Set());
 		expect(plant.material).toBe(original);
 	});
+	it('a mesh bends from its own foot wherever it stands; a mesh in a group keeps its place in the group', () => {
+		resetSwayNodes();
+		const uniformsOf = (/** @type {any} */ mesh) => {
+			const shader = /** @type {any} */ ({ vertexShader: '#include <begin_vertex>', fragmentShader: '', uniforms: {} });
+			mesh.material.onBeforeCompile(shader, null);
+			return shader.uniforms;
+		};
+		const flag = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 0.02), new THREE.MeshStandardMaterial());
+		flag.position.set(-4, 6, 12);
+		flag.rotation.y = 0.7;
+		applyWindSway(flag, { mode: 'flag', anchor: 'left' }, 5, { key: 'ws|f' });
+		expect(uniformsOf(flag).wsToRoot.value.elements).toEqual(new THREE.Matrix4().elements);
+		const tree = new THREE.Group();
+		tree.position.set(9, 0, 9);
+		const crown = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial());
+		crown.position.y = 3;
+		tree.add(crown);
+		applyWindSway(tree, {}, 5, { key: 'ws|t' });
+		expect(uniformsOf(crown).wsToRoot.value.elements.slice(12, 15)).toEqual([0, 3, 0]);
+		resetSwayNodes();
+	});
 	it('flowing water scrolls its OWN copy of the maps; a shared material elsewhere does not flow; a save sees the authored maps', () => {
 		resetSwayNodes();
 		const normal = new THREE.Texture();

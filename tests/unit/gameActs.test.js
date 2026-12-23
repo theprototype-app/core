@@ -13,7 +13,7 @@ const def = (/** @type {string} */ type) => /** @type {any} */ (game.nodes.find(
 const run = (type, node, x, rt) => def(type).fire.run(node, { data: {}, stamp: 0, time: 0, ctx: {}, ...x }, rt);
 
 /** the core types the game loop took before the move (its old filter, minus playseq and the kit's) */
-const SEEN = ['setgamestate', 'setcamera', 'setvariable', 'setlook', 'setlookpreset', 'setform', 'travel', 'storevalue', 'sendtopage', 'setvariant', ...GAME_FEEL_ACTIONS, 'camerashake', 'screenflash', 'hitpause', 'vibrate'];
+const SEEN = ['lightning', 'setstorm', 'setgamestate', 'setcamera', 'setvariable', 'setlook', 'setlookpreset', 'setrain', 'setform', 'travel', 'storevalue', 'sendtopage', 'setvariant', ...GAME_FEEL_ACTIONS, 'camerashake', 'screenflash', 'hitpause', 'vibrate'];
 
 describe('Game family: an action fires through its definition', () => {
 	it('the seen-gate types are exactly the old loop filter, and the registry is whole', () => {

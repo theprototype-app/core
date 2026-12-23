@@ -10,7 +10,7 @@ import { loadBehaviours, behavioursLoading } from '../behaviours/load.js'; // 10
 import { get } from 'svelte/store';
 import { createAgentCore, missingModulesFrom } from './agentCore.js';
 import { getAiTools, executeAiTool, buildSystemPrompt, summarizeScene, repairToolCall, MESH_TOOL } from '$lib/ai/tools.js';
-import { IMPORT_ASSET_TOOL } from '$lib/ai/importShape.js'; // 2.0 AGEN-17
+import { IMPORT_ASSET_TOOL, BUILD_WITH_CODE_TOOL } from '$lib/ai/importShape.js'; // 2.0 AGEN-17
 import { UPLOAD_ASSET_TOOL } from '$lib/ai/uploadAsset.js'; // diorama2 items 16 + 24
 import { PERSON_AI_TOOLS, runPersonTool, personToolEdits, watchLibraryFile } from '$lib/ai/personTools.js'; // 104 C1-C3; 107b F1: personToolEdits
 import { physicsToolsEnabled, forcePhysicsTools } from '$lib/ai/flowTools.js';
@@ -405,6 +405,7 @@ function hostMeshReady() {
 function agentTools(opts) {
 	const list = getAiTools(opts);
 	if (!meshGenReady() && hostMeshReady() && !list.some((t) => t?.function?.name === 'generate_mesh')) list.push(MESH_TOOL);
+	list.push(BUILD_WITH_CODE_TOOL);
 	list.push(IMPORT_ASSET_TOOL); // 2.0 AGEN-17: a model, or a local tool's sheet + spec / JSON / .tpanim / font (the bridge maps a local `path` to `data`)
 	list.push(UPLOAD_ASSET_TOOL); // diorama2 items 16 + 24: a sound or an HDR sky as bytes (the connector's assets upload)
 	return list;
@@ -558,7 +559,7 @@ export function createTpAgent(extra = {}) {
 			if (ans.status === 'pending')
 				return { needsConfirm: true, pending: true, note: 'Waiting for ' + ans.ownerName + ' to answer on their screen (Allow once / No) before you ' + held.summary + '. Call the same tool again to keep waiting; do not do it another way.' };
 			const told = inbox.relayAnswer(held.requestId, false, { owner: ans.ownerName, summary: held.summary, unasked: ans.status !== 'denied' });
-			const why = ans.status === 'nobody' ? ans.ownerName + ' is not connected, so nobody can allow it' : ans.status === 'denied' ? ans.ownerName + ' said no' : 'nobody answered in time';
+			const why = ans.status === 'nobody' ? ans.ownerName + ' is not connected, so nobody can allow it' : ans.status === 'denied' ? ans.ownerName + ' said no' : ans.status === 'busy' ? ans.ownerName + ' was not asked, because earlier questions from you are still open' : 'nobody answered in time';
 			return { error: 'refused: ' + why + ': it was not done. ' + held.asker + (told.told ? ' has been told: "' : told.held ? ' will be told as soon as its link is back: "' : ' could not be told: "') + (told.text ?? '') + '" Do not do it another way.', told: !!told.told, refused: true, denied: true };
 		},
 		getTools: () => agentTools(toolOpts),

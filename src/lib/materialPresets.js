@@ -147,6 +147,7 @@ export function presetWirePayload(preset, current) {
 	material.name = preset.label;
 	material.userData.materialPreset = preset.label;
 	if (preset.normalMap) material.userData.normalMapDataUrl = preset.normalMap;
+	if (preset.relief && 'bumpMap' in material) material.userData.relief = { ...preset.relief };
 	// 47-cc0: the CC0 credit rides the material JSON, so a peer's Inspector can name it too
 	if (preset.source) material.userData.cc0Source = preset.source;
 	const json = material.toJSON();
@@ -180,6 +181,7 @@ export function presetWirePayload(preset, current) {
 		images.push({ uuid: img, url: preset[key] });
 		textures.push(textureJson(tex, img, key === 'emissiveMap', preset.repeat));
 		json[key] = tex;
+		if (key === 'bumpMap') json.bumpScale = preset.bumpScale ?? 1;
 	}
 	return {
 		materials: [json],

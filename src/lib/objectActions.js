@@ -1038,6 +1038,11 @@ registerHistoryKind('props', (entry, state) => {
 		else delete object.userData.bubbles;
 		if (peer) peer.send({ type: 'objectparams', parameter: 'bubbles', uuid: entry.uuid, bubbles: state.bubbles ?? null });
 	}
+	if ('wet' in state) {
+		if (state.wet) object.userData.wet = state.wet;
+		else delete object.userData.wet;
+		if (peer) peer.send({ type: 'objectparams', parameter: 'wet', uuid: entry.uuid, wet: state.wet ?? null });
+	}
 	if ('pour' in state) {
 		// 36-fb-water F17: a pour emitter (userData.pour) on any object
 		if (state.pour) object.userData.pour = state.pour;
@@ -1098,8 +1103,9 @@ registerHistoryKind('props', (entry, state) => {
 		else delete object.userData.fluid;
 		if (peer) peer.send({ type: 'objectparams', parameter: 'fluid', uuid: entry.uuid, fluid: state.fluid ?? null });
 	}
-	for (const key of ['sprite', 'layer2d']) {
-		// 64-2d: a sprite's settings / a group's 2D layer block (sprite2d/spriteActions is the write path)
+	for (const key of ['sprite', 'layer2d', 'cloth', 'rope']) {
+		// 64-2d: a sprite's settings / a group's 2D layer block (sprite2d/spriteActions is the write path); cloth and
+		// ropes (softbody/softProps.js is)
 		if (!(key in state)) continue;
 		if (state[key]) object.userData[key] = state[key];
 		else delete object.userData[key];

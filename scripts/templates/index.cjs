@@ -44,6 +44,16 @@ const TEMPLATE_FILES = [
 	'aquarium',
 	'pool-party',
 	'island-ocean',
+	// scene wind: grass, flags, smoke and washing in one wind
+	'windy-hill',
+	// cloth and ropes: a sail, mooring ropes, a crane chain, an awning, a flag and bunting
+	'harbour',
+	// cloth that tears: a gale, a swinging blade, a veil that parts
+	'torn-banners',
+	// wind zones: a stage fan and an air grate, no weather
+	'fan-stage',
+	// rain and wet surfaces: neon in the puddles, dry under the awning and by the fire
+	'night-street',
 	// 36-sim: Jiggle + Fluid tank examples
 	'jelly-room',
 	'fluid-tank-toy',
@@ -59,12 +69,15 @@ const TEMPLATE_FILES = [
 	'topple-tower',
 	// 68-int: the 1.58 starter — a stage that keeps moving and a camera to film it with
 	'film-set',
+	// deep relief: stone, cobbles and a carving that rises out of a door, on flat boxes
+	'old-courtyard',
 	// 1.61: 3D text
 	'text-sign',
 	// 1.63: the pro look
 	'product-shot',
 	// AA5: the animation starter (keys, eases, a clicked clip), built with the AI's own tools
 	'motion-starter',
+	'storm-at-sea',
 	// 63 PG4: the smallest complete game (the export suites' starter)
 	'starter-dash'
 ];

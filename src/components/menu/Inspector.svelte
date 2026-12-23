@@ -35,6 +35,7 @@
 	import SliderRow from '../ui/SliderRow.svelte';
 	import { fogKindOf } from '$lib/fogModes.js';
 	import SceneLodSection from './inspector/SceneLodSection.svelte'; // 46 P2
+	import SceneWindSection from './inspector/SceneWindSection.svelte';
 	import PropRow from '../ui/PropRow.svelte';
 	import Badge from '../ui/Badge.svelte';
 	import PlayStartFrom from '../play/PlayStartFrom.svelte';
@@ -173,7 +174,7 @@
 	import MaterialPresetsRow from './MaterialPresetsRow.svelte'; // 37 R5
 	import Cc0Credit from '../editors/Cc0Credit.svelte'; // 47-cc0: where a CC0 asset came from
 	import PhotoEntry from '../photo/PhotoEntry.svelte';
-	import { showColliders, colliderVizObjects, setColliderViz } from '$lib/colliderHelpers';
+	import { showColliders, colliderVizObjects, setColliderViz } from '$lib/colliderViz.js';
 	import { enterColliderEdit } from '$lib/colliderEdit';
 	import { inferredColliderKind } from '$lib/colliderSpec';
 	import PhysicsGroupRow from './PhysicsGroupRow.svelte'; // 36 X5
@@ -251,22 +252,10 @@
 		envPresets,
 		peerEnvPresets,
 		presetPayload,
-		editRigComponent,
-		addEnvLight,
-		updateEnvLight,
-		removeEnvLight,
-		convertToEnvironment,
-		convertFromEnvironment,
-		snapshotPreset,
-		saveEnvPreset,
-		deleteEnvPreset,
-		exportEnvPreset,
-		importEnvPreset,
-		applyCustomPreset,
 		editEnvSky,
-		resetEnvParts,
 		previewEnvironment
 	} from '$lib/environment';
+	import { editRigComponent, addEnvLight, updateEnvLight, removeEnvLight, convertToEnvironment, convertFromEnvironment, snapshotPreset, saveEnvPreset, deleteEnvPreset, exportEnvPreset, importEnvPreset, applyCustomPreset, resetEnvParts } from '$lib/environmentEdit.js';
 	import {
 		globalScene,
 		objectsGroup,
@@ -2584,6 +2573,10 @@
 			<!-- 106 S1: Lights ▸ Shadow quality (scene data, lazy row); collapsed at first like every section but Environment
 				 and Scene look (78-int PL17, owner-approved) -->
 			<Section variant="panel" help="camera/#lights" label="Lights" closed aliases={['Shadow quality', 'Shadows', 'Soft shadows', 'Far shadows']}><Lazy load={() => import('./inspector/SceneShadowSection.svelte')} /></Section>
+			<Section variant="panel" label="Storm" closed aliases={['Lightning', 'Thunder', 'Weather']}><Lazy load={() => import('./inspector/StormSection.svelte')} /></Section>
+
+			<!-- rain and wet surfaces: scene data on the environment state, lazy row -->
+			<Section variant="panel" label="Rain and wetness" closed note={sectionNote('Rain and wetness')} aliases={['Rain', 'Wet', 'Puddles', 'Weather']}><Lazy load={() => import('./inspector/SceneRainSection.svelte')} /></Section>
 
 			<!-- P6 — ONE STORY, not three. The post stack, the scene default material and
 				 per-object shaders are three LAYERS of one authored look (the look plan's own
@@ -2815,7 +2808,7 @@
 				{#if $scenePhysicsDefaults.timeScale > 1.5 && !$scenePhysicsDefaults.ccd}
 					<p class="text-[length:var(--fs-badge)] italic text-warn-text">
 						Above 1.5x bodies travel further per step. Turn Continuous collision on
-						below, or fast objects can pass through thin walls.
+						below, or fast objects can pass through thin things that move.
 					</p>
 				{/if}
 				<div class="ui-row items-center gap-2">
@@ -2947,7 +2940,8 @@
 					Continuous collision (fast objects)
 				</InsToggle>
 				<p class="text-[length:var(--fs-badge)] italic text-text-muted">
-					Costs a little speed; thrown objects turn it on for themselves either way.
+					For fast objects against things that move; walls that stay put stop them anyway. Costs a
+					little speed, and thrown objects turn it on for themselves.
 				</p>
 				<!-- C1: every object that gets a body at sim start; click = select -->
 				{#if physicsRows.length === 0}
@@ -3091,6 +3085,9 @@
 					One background track for everyone, synced to the same moment. Volume is shared; the local trim + mute affect only you.
 				</p>
 			</Section>
+
+			<!-- scene wind (replicated, saved with the sky) -->
+			<SceneWindSection closed note={sectionNote('Wind')} />
 
 			<!-- 46 P2: the scene's LOD distance (replicated) -->
 			<SceneLodSection closed note={sectionNote('Level of detail')} />
@@ -4353,7 +4350,7 @@
 
 			{#if !isLight && !multiCount && $selectedObject?.uuid && $selectedObject?.isObject3D && !$selectedObject.userData?.decal && !$selectedObject.userData?.splat}
 				<!-- 111 deform-ui: Deform (a lattice of control points, presets, forms; lazy, nothing paid at boot) -->
-				<Lazy load={() => import('./inspector/DeformSection.svelte')} object={$selectedObject} />
+				<Lazy load={() => import('./inspector/shapeSections.js').then((m) => ({ default: m.DeformSection }))} object={$selectedObject} />
 			{/if}
 
 			{#if devPrimary}
@@ -5089,6 +5086,10 @@
 					<!-- 72 LK1: normal, roughness, metalness, emissive, AO + tiling / offset / rotation -->
 					<MaterialMapSlots {material} targets={shaderFree} {matMixed} materialSlot={primaryMulti ? activeSlot : 0} refresh={() => selectedObject.update((s) => s)} />
 
+					{#if (material.type === 'MeshStandardMaterial' || material.type === 'MeshPhysicalMaterial') && $selectedObject?.uuid}
+						<Lazy load={() => import('./inspector/ObjectWetRows.svelte')} uuid={$selectedObject.uuid} />
+					{/if}
+
 					{#if material.type === 'MeshStandardMaterial' || material.type === 'MeshPhysicalMaterial'}
 						<SliderRow label="Roughness" animate={matAnimate(['roughness'])} resetValue={1} min={0} max={1} step={0.05} value={material.roughness}
 							mixed={matMixed((o) => matOf(o).roughness)}
@@ -5227,6 +5228,7 @@
 			{#if $selectedObject.userData?.textPath}<TextPathSection object={$selectedObject} />{/if}<!-- 64 D2 -->
 			{#if $selectedObject.isMesh && $selectedObject.userData?.sprite}<Lazy load={() => import('../sprite2d/SpriteSection.svelte')} object={$selectedObject} />{/if}<!-- 64-2d: lazy -->
 			{#if $sceneRevision >= 0 && offers2dLayer($selectedObject)}<Lazy load={() => import('../sprite2d/Layer2dSection.svelte')} object={$selectedObject} />{/if}<!-- 64-2d: lazy -->
+			{#if $selectedObject.isMesh && !$selectedObject.isSkinnedMesh && !$selectedObject.userData?.sprite && !$selectedObject.userData?.splat}<Lazy load={() => import('./inspector/shapeSections.js').then((m) => ({ default: m.SoftSection }))} object={$selectedObject} />{/if}<!-- cloth and ropes: lazy -->
 			{#if $selectedObject.userData?.splat}<Lazy load={() => import('./inspector/SplatSection.svelte')} object={$selectedObject} />{/if}<!-- 102: a lazy chunk (off the boot path) -->
 			{#if !$selectedObject.isLight && !$selectedObject.userData?.splat}
 				<Section variant="panel" help="physics/#giving-an-object-physics" label="Physics" clip={{ count: () => insTargets.length, fans: true }}>
@@ -5353,7 +5355,7 @@
 						</div>
 						<!-- 49 P1: per-body continuous collision; Scene default = no key saved -->
 						<div class="ui-row items-center gap-2">
-							<span class="w-20 shrink-0 text-xs text-text-muted" title="Continuous collision detection: a fast body cannot pass through thin walls, at a small cost per step">Continuous collision</span>
+							<span class="w-20 shrink-0 text-xs text-text-muted" title="Continuous collision detection: a fast body cannot pass through thin things that move, at a small cost per step. Walls that stay put stop it either way">Continuous collision</span>
 							<ThemedSelect
 								id="physics-object-ccd"
 								items={[
@@ -5585,6 +5587,8 @@
 							onchange={(v) => setParticles({ speed: v })} />
 						<SliderRow label="Gravity" resetValue={0} min={-10} max={10} step={0.1} value={p.gravity ?? 0}
 							onchange={(v) => setParticles({ gravity: v })} />
+						<SliderRow id="particles-wind-follow" label="Follow wind" resetValue={0} min={0} max={1} step={0.05} value={p.windFollow ?? 0}
+							onchange={(v) => setParticles({ windFollow: v })} />
 						{#if p.shape === 'box'}
 							<!-- 36 B3: a weather area (rain / snow) -->
 							<SliderRow label="Area width" resetValue={8} min={0.5} max={60} step={0.5} value={p.area?.[0] ?? 8}

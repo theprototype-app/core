@@ -1,7 +1,7 @@
 // 100 C2-2 / C2-4 — PARTICLES, BURSTS, BUBBLES AND VERTEX DEFORMERS IN THE CINEMATIC VIEW, end to end.
 //
 // One scene with each piece: a point-mode emitter (fire), a trails emitter, a confetti burst (the effectburst path),
-// a bubble emitter (userData.bubbles), and three deformed meshes (windsway, bodywave, jiggle flow nodes). Time is held
+// a bubble emitter (userData.bubbles), and four deformed meshes (two windsway, bodywave, jiggle flow nodes). Time is held
 // (flows paused, the water clock frozen, the burst frame task parked) so the standard view and the Cinematic view are
 // photographed at the SAME moment from the same camera. For each piece the suite measures what it adds to the image
 // (the pixels that change when that piece alone is hidden) in both views, and asks the two footprints to agree.
@@ -58,7 +58,9 @@ h.run(async () => {
 			bubbles: mk('/create Box 1 1 1', [0.4, 0.15, 0]),
 			plant: mk('/create Box 1 1 1', [2, 0.9, 0]),
 			fish: mk('/create Box 1 1 1', [3.6, 1.2, 0]),
-			jelly: mk('/create Sphere 0.5', [5, 0.6, 0])
+			jelly: mk('/create Sphere 0.5', [5, 0.6, 0]),
+			// a second Wind Sway with other settings: each deformed object must keep its own in the view
+			banner: mk('/create Box 1 1 1', [3, 2.9, 0])
 		};
 		let g;
 		s.objectsGroup.subscribe((x) => (g = x))();
@@ -69,6 +71,7 @@ h.run(async () => {
 		o('bubbles').scale.set(0.6, 0.3, 0.6);
 		o('plant').scale.set(0.2, 1.8, 0.2);
 		o('fish').scale.set(0.3, 0.3, 1.6);
+		o('banner').scale.set(0.5, 1, 0.1);
 		for (const k of Object.keys(out)) o(k).updateMatrix();
 		const fire = s.particlePresets.particlePreset('fire');
 		o('fire').userData.particles = { ...fire, count: 200 };
@@ -82,6 +85,9 @@ h.run(async () => {
 		node('selFish', 'objectselector', { selected: out.fish });
 		node('jg', 'jiggle', { amplitude: 0.4, frequency: 3, wind: 1, maxOffset: 0.35 });
 		node('selJelly', 'objectselector', { selected: out.jelly });
+		node('ws2', 'windsway', { mode: 'plant', anchor: 'top', strength: 0.5, frequency: 0.4, gust: 0 });
+		node('selBanner', 'objectselector', { selected: out.banner });
+		edge('ws2', 'selBanner');
 		edge('ws', 'selPlant');
 		edge('bw', 'selFish');
 		edge('jg', 'selJelly');
@@ -114,11 +120,11 @@ h.run(async () => {
 					if (/^particles-/.test(o.name)) particles++;
 					if (o.name === 'water-bubbles' && o.visible) bubbles++;
 				});
-				const deformed = ['plant', 'fish', 'jelly'].filter((k) => typeof g.getObjectByProperty('uuid', ids[k])?.material?.customProgramCacheKey === 'function' && /\|/.test(g.getObjectByProperty('uuid', ids[k]).material.customProgramCacheKey()));
+				const deformed = ['plant', 'fish', 'jelly', 'banner'].filter((k) => typeof g.getObjectByProperty('uuid', ids[k])?.material?.customProgramCacheKey === 'function' && /\|/.test(g.getObjectByProperty('uuid', ids[k]).material.customProgramCacheKey()));
 				return { particles, bubbles, deformed: deformed.length };
 			}, ids).then((r) => (started = r)),
-		(r) => r.particles >= 2 && r.bubbles >= 1 && r.deformed === 3,
-		'the emitters, the bubbles and three deformers are running',
+		(r) => r.particles >= 2 && r.bubbles >= 1 && r.deformed === 4,
+		'the emitters, the bubbles and four deformers are running',
 		30000
 	);
 	h.check(true, `   running: ${JSON.stringify(started)}`);
@@ -172,7 +178,7 @@ h.run(async () => {
 		);
 
 	/** in-page: hide / show one piece. Hidden the way each runtime leaves alone while time is held. */
-	const PIECES = ['fire', 'trails', 'burst', 'bubbles', 'plant', 'fish', 'jelly'];
+	const PIECES = ['fire', 'trails', 'burst', 'bubbles', 'plant', 'fish', 'jelly', 'banner'];
 	const show = (piece, on) =>
 		page.evaluate(
 			({ piece, on, ids }) => {
@@ -312,7 +318,7 @@ h.run(async () => {
 	await waitMode(page, 'on', 'the view came on');
 	const d0 = await debug(page);
 	h.check(d0.errors.length === 0, `3. the view is on, no errors (${JSON.stringify(d0.errors).slice(0, 400)})`);
-	h.check(!!d0.fx && d0.fx.particles === 2 && d0.fx.bursts >= 1 && d0.fx.bubbles === 1 && d0.fx.deform === 3 && !d0.fx.errors.length, `   drawn through TSL: ${JSON.stringify(d0.fx)}`);
+	h.check(!!d0.fx && d0.fx.particles === 2 && d0.fx.bursts >= 1 && d0.fx.bubbles === 1 && d0.fx.deform === 4 && !d0.fx.errors.length, `   drawn through TSL: ${JSON.stringify(d0.fx)}`);
 	const chip = (await state(page)).notShown;
 	h.check(!/Particles|Jiggle and sway/.test(chip), `   none of them is in the "Not shown" chip ("${chip}")`);
 	sheet.view = await grab('view:all', true);
@@ -444,7 +450,7 @@ h.run(async () => {
 			if (o.name === 'cinematic-fx') twins++;
 			if ((/^particles-|^effects-burst-/.test(o.name) || o.name === 'water-bubbles') && o.material && o.material.visible === false) hiddenSources++;
 		});
-		for (const k of ['plant', 'fish', 'jelly']) if ('positionNode' in (g.getObjectByProperty('uuid', ids[k])?.material ?? {})) nodes++;
+		for (const k of ['plant', 'fish', 'jelly', 'banner']) if ('positionNode' in (g.getObjectByProperty('uuid', ids[k])?.material ?? {})) nodes++;
 		return { twins, hiddenSources, nodes };
 	}, ids);
 	h.check(back.twins === 0 && back.hiddenSources === 0 && back.nodes === 0, `7. off again: no twins, every source material visible, no position nodes left (${JSON.stringify(back)})`);

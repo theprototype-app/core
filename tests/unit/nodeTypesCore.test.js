@@ -85,3 +85,9 @@ describe('2.0 N2 describe_node_types always carries code', () => {
 		expect(r.code).toMatch(/list_scene \{flow\}/);
 	});
 });
+
+it('a card carries the manual\'s note and the sentence the caller added, not one of the two', () => {
+	const src = { ...SRC, note: (/** @type {string} */ t) => (t === 'latch' ? 'From the manual.' : ''), spec: (/** @type {string} */ t) => (t === 'time' ? SPECS[t] : { ...SPECS[t], note: 'Added.' }) };
+	const cards = /** @type {any} */ (describeNodeTypes({ types: ['latch', 'onclap', 'time'] }, src)).types;
+	expect(cards.map((/** @type {any} */ c) => c.note)).toEqual(['From the manual. Added.', 'Added.', undefined]);
+});

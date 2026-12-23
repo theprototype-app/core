@@ -119,7 +119,6 @@ export default {
 			label: 'Show / Hide Element',
 			defaults: { element: '', action: 'hide' },
 			params: [{ key: 'action', kind: 'select', options: ['show', 'hide', 'toggle'] }],
-			note: 'Per player: each peer shows or hides it on its own HUD.',
 			sockets: { out: 'effect', in: { trigger: 'event', visible: 'number' } },
 			card: 'HudNode',
 			// NODE-01: the trigger half (a wired `visible` input follows the value in the runtime loop instead).
@@ -343,7 +342,6 @@ export default {
 				{ key: 'who', kind: 'select', options: ['me', 'everyone'], doc: 'me = only the player who started it; everyone = every player gets their own copy' },
 				{ key: 'scope', kind: 'select', options: ['shared', 'player'], label: 'choices set', doc: 'shared = the game variable; player = this player\'s own row' }
 			],
-			note: 'Lines as Speaker: text. "> choice [set x = 1] -> label" picks; "# label" starts a part; "[if x = 1]" in front of a line, a jump or a choice makes it count only while that holds. Only the player who started it sees it. Pulses when the talk ends.',
 			// `trigger` is an event (On Click, a key) OR a value that turns on (Proximity near the player): a
 			// value opens it on its rising edge, on this device only — so it is `any`, not `event`
 			inputLabels: { trigger: 'start: a pulse, or Proximity turning on', stop: 'stop: closes it' },

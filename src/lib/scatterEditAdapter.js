@@ -31,7 +31,7 @@ import { surfaceRecords } from './scatterSurfaceCore';
 
 /** @typedef {import('./scatterEditCore').Instance & {id?: string, src?: number, tint?: number}} Instance */
 /** @typedef {{id: string, source: any, align: boolean, collider?: string, sources?: {source: any, w: number}[],
- *   sink?: number, list: Instance[], stored?: any, base?: Map<string, Instance>}} EditSet */
+ *   sink?: number, wind?: number, list: Instance[], stored?: any, base?: Map<string, Instance>}} EditSet */
 
 export { MAX_INSTANCES, MAX_SETS, sourceKey };
 
@@ -52,6 +52,7 @@ export function readScatter(object) {
 			...(s.collider ? { collider: s.collider } : {}),
 			...(s.sources ? { sources: s.sources } : {}),
 			...(s.sink ? { sink: s.sink } : {}),
+			...(s.wind ? { wind: s.wind } : {}),
 			list,
 			stored: s,
 			base: new Map(list.map((i) => [/** @type {string} */ (i.id), i]))

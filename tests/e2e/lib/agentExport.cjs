@@ -67,9 +67,9 @@ function firstMesh(j) {
 	return { node, prim, mat };
 }
 
-/** a host page with an agent bridge joined; T(name, args) calls a tool and returns its parsed answer @param {any} browser */
-async function hostWithAgent(browser) {
-	const A = await h.setupPage(browser, 'host');
+/** a host page with an agent bridge joined; T(name, args) calls a tool and returns its parsed answer @param {any} browser @param {any} [options] setupPage's */
+async function hostWithAgent(browser, options) {
+	const A = await h.setupPage(browser, 'host', options);
 	let changed = 0;
 	const id = await A.page.evaluate(() => new Promise((r) => /** @type {any} */ (window).__tp.test.v1.peers.subscribe((/** @type {any} */ p) => r(p?.peer?.id))()));
 	const B = await startBridge([BASE + '/#' + id], () => changed++);

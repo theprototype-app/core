@@ -230,6 +230,20 @@ export function historyApplying() {
 export function historyBatchOpen() {
 	return batch !== null;
 }
+/** how many entries the open batch holds (-1: none is open) */
+export const historyBatchSize = () => (batch && !laneIn ? batch.length : -1);
+/** The person's own edits that landed in a call's still empty batch while the call waited: steps of their own, before
+ * the call's, marked so the action log does not take them for the call's. The batch stays open, empty. */
+export function setAsidePersonSteps() {
+	if (!batch || laneIn) return;
+	const theirs = batch;
+	batch = null;
+	for (const e of theirs) {
+		if (e && typeof e === 'object') e.person = true;
+		recordEntry(e);
+	}
+	batch = [];
+}
 
 // ---- two writers in one tab (the person's Assistant and a connected AI app at once) ----
 // LANES: a writer whose step spans many tool calls (the Assistant: one prompt = one step) keeps its entries in a lane
@@ -876,6 +890,16 @@ export function registerReferenceSnapshot(fn) {
 	referenceSnapshot = fn;
 }
 
+/** heldModels.js (the editor's; a player's page keeps the plain limit): what an object would cost held as itself, and
+ * how it reaches the peers again. Registered, never imported: this module is in the play page's first load.
+ * @typedef {{cost: (root: any) => {bytes: number, heavy: boolean} | null, limit: number, send: (object: any, parentUuid: string | null) => void}} HeldModels */
+/** @type {HeldModels | null} */
+let heldModels = null;
+/** @param {HeldModels} fns */
+export function registerHeldModels(fns) {
+	heldModels = fns;
+}
+
 /**
  * Serialize an object (ObjectLoader JSON round-trip, same format the
  * `object` peer message uses for lights/parents) for create/delete entries.
@@ -894,16 +918,19 @@ export function captureObjectSnapshot(object, quiet = false) {
 		// 108 M3: a HEAVY vector shape or loft is kept as its record (no triangles; undo rebuilds them, as a peer
 		// does), so a loft past the snapshot limit as a mesh still gets its create / delete step
 		const wire = reference ? null : vectorWireElement(object);
-		const element = reference ?? (wire && !wire.geometries?.[0]?.data?.attributes?.position ? wire : objectToJSON(object)); // 105: slot groups survive undo
-		const chars = JSON.stringify(element).length;
-		if (chars > SNAPSHOT_LIMIT) {
+		const cost = reference || wire ? null : heldModels?.cost(object);
+		// past the limit as JSON: the object itself is kept while it is not too big for that either
+		const held = () => {
+			if (cost && heldModels && cost.bytes <= heldModels.limit) return { live: object, parentUuid: parentUuidOf(object), chars: cost.bytes };
 			if (!quiet) showToast('Object is too large for undo history. This step will not be undoable');
 			return null;
-		}
-		const group = get(objectsGroup);
-		const parentUuid = object.parent && object.parent !== group ? object.parent.uuid : null;
+		};
+		if (cost?.heavy) return held();
+		const element = reference ?? (wire && !wire.geometries?.[0]?.data?.attributes?.position ? wire : objectToJSON(object)); // 105: slot groups survive undo
+		const chars = JSON.stringify(element).length;
+		if (chars > SNAPSHOT_LIMIT) return held();
 		// chars: what HISTORY_BYTES counts for the entry (the measure the cap already took; never sent)
-		return { element, parentUuid, chars };
+		return { element, parentUuid: parentUuidOf(object), chars };
 	} catch (error) {
 		console.log('captureObjectSnapshot failed', error);
 		return null;
@@ -911,6 +938,9 @@ export function captureObjectSnapshot(object, quiet = false) {
 		unpark();
 	}
 }
+
+/** @param {any} object */
+const parentUuidOf = (object) => (object.parent && object.parent !== get(objectsGroup) ? object.parent.uuid : null);
 
 /** @type {((uuid: string, on: boolean, held?: boolean) => 'held' | 'selected' | boolean | void) | null} */
 let presenceSelection = null;
@@ -962,7 +992,7 @@ function applyPresence(entry, state) {
 		if (existing) return true; // a peer already restored it
 		let object;
 		try {
-			object = parseCheckedObject(entry.snapshot.element, 'device', 'history');
+			object = entry.snapshot.live ?? parseCheckedObject(entry.snapshot.element, 'device', 'history');
 			stripEditOverlays(object); // an entry an older build recorded mid-session
 			rebuildVectorFromRecord(object); // 108 M3: a heavy record shape was kept without its triangles
 		} catch (error) {
@@ -978,8 +1008,9 @@ function applyPresence(entry, state) {
 		pokeScene();
 		// receivers take the same ObjectLoader path as light/parent sync
 		// (64-vector: a heavy vector shape re-sends its record without the triangles — vectorGate.js)
-		const record = peer ? vectorWireElement(object) : null;
-		if (peer) peer.send({ type: 'object', element: record ?? entry.snapshot.element, groupuuid: entry.snapshot.parentUuid ?? undefined });
+		const record = peer && !entry.snapshot.live ? vectorWireElement(object) : null;
+		if (peer && entry.snapshot.live) heldModels?.send(object, parent ? parent.uuid : null);
+		else if (peer) peer.send({ type: 'object', element: record ?? entry.snapshot.element, groupuuid: entry.snapshot.parentUuid ?? undefined });
 		if (entry.selected) presenceSelection?.(entry.uuid, true, entry.held === true); // 141.18: back as it went, selected
 		return true;
 	}

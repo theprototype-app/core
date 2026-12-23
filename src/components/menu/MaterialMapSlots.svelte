@@ -9,7 +9,9 @@
 	import { showToast } from '../../stores/appStore';
 	import { MAP_SLOTS, NORMAL_STRENGTH_MAX } from '$lib/materialParamRules.js';
 	import { hasAnyMap, mapSlotFilled, mapSlotThumb, normalStrengthOf, texTransformOf } from '$lib/materialMapTextures.js';
-	import { removeObjectsMapSlot, setNormalStrength, setObjectsMapSet, setObjectsMapSlot, setTexTransform } from '$lib/materialMaps';
+	import ReliefRows from './ReliefRows.svelte';
+	import { removeObjectsMapSlot, setNormalStrength, setObjectsMapSlot, setTexTransform } from '$lib/materialMaps';
+	import { setObjectsMapSet } from '$lib/materialMapSet.js';
 	import { applyExplorerImageToMapSlot } from '$lib/explorerDrop';
 	import { explorerDropTarget } from '$lib/explorerDropTarget.js';
 	import { setMaterialParam } from '$lib/materialsHandler';
@@ -21,6 +23,15 @@
 
 	const ACCEPT = 'image/png, image/jpeg, image/webp, image/heic, image/heif, .heic, .heif';
 	const DEG = 180 / Math.PI;
+	/** what each map does (here and not in MAP_SLOTS: that list is in every page's boot) @type {Record<string, string>} */
+	const HINTS = {
+		normalMap: 'Surface detail from a normal map',
+		roughnessMap: 'Where the surface is rough or shiny (reads the green channel)',
+		metalnessMap: 'Where the surface is metal (reads the blue channel)',
+		emissiveMap: 'Where the surface glows',
+		aoMap: 'Ambient occlusion: darkens creases (reads the red channel)',
+		bumpMap: 'White is high, black is deep: bumps, or real depth with Deep relief on'
+	};
 
 	/** 105-slots: `materialSlot` = which slot of a slot list every write goes to (the Inspector's active slot; the
 	 * targets are then that one object). Absent = 0 = as before.
@@ -111,7 +122,7 @@
 			<div
 				id={'map-slot-' + slot.key}
 				class="map-row rounded-sm border border-dashed {dropKey === slot.key ? 'ins-drop-on' : 'border-transparent'}"
-				title={slot.hint}
+				title={HINTS[slot.key]}
 				use:explorerDropTarget={{
 					ondrop: (payload) => dropItem(payload, slot.key),
 					onfile: (file) => setFile(slot.key, file),
@@ -175,6 +186,9 @@
 					mixed={matMixed((object) => normalStrengthOf(object.material))}
 					onchange={(value) => fan('Normal strength', (uuid) => setNormalStrength(uuid, value, materialSlot))}
 				/>
+			{/if}
+			{#if slot.key === 'bumpMap'}
+				<ReliefRows {material} {uuids} filled={slot.filled} {materialSlot} {fan} {refresh} />
 			{/if}
 			{#if slot.key === 'aoMap' && slot.filled}
 				<SliderRow

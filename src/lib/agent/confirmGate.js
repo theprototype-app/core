@@ -8,7 +8,7 @@
 //
 // Two small messages, lazily loaded by peerHandler (the hostRelay shape):
 //   agentconfirmreq  asker -> host/admins  {id, tool, summary}
-//   agentconfirmans  host/admin -> asker   {id, allow, error?}   the first answer from someone asked wins
+//   agentconfirmans  host/admin -> asker   {id, allow, error?, busy?}   the first answer from someone asked wins
 
 import { get } from 'svelte/store';
 import { peers, userdata, showToast, notificationActions, showAskToast, withdrawAskToast } from '../../stores/appStore.js';
@@ -24,7 +24,8 @@ import { connectorState } from '$lib/connector/connectorStore.js';
 /** 89: the AI app whose call asks ("Claude" until the Worker names another): the call's OWN app; the tab-wide name only
  * when a connector call came without one @param {{who?: string}} caller */
 const whoAsks = (caller) => caller.who || get(connectorState).who || 'Claude';
-import { confirmRoute, confirmTargets, askRefusal, cleanSummary, CONFIRM_TTL_MS, CONFIRM_MAX_WAIT_S, lookKindOf, askKey, cleanWho, LOOK_KIND_WORDS, ownerOf, questionId } from './confirmCore.js';
+import { confirmRoute, confirmTargets, askRefusal, ASK_FULL, cleanSummary, CONFIRM_TTL_MS, CONFIRM_MAX_WAIT_S, lookKindOf, askKey, cleanWho, LOOK_KIND_WORDS, ownerOf, questionId, PROGRAM_TOOL, programSummary, programText } from './confirmCore.js';
+import { peerHas } from '../wireProto.js';
 /** @typedef {{connector: boolean, owner: string, who?: string}} Caller who a gated call is (confirmCore callerOf: its own options) */
 import * as grants from '$lib/ai/showGrants.js';
 import { levelAnswer } from '$lib/ai/trustLevel.js';
@@ -42,9 +43,9 @@ const QUICK_ANSWER_MS = 3000;
 const namedApp = (who) => !/^(an )?ai app$/i.test(String(who).trim());
 
 /**
- * @typedef {{id: string, tool: string, summary: string, status: 'pending'|'allowed'|'denied'|'expired'|'dismissed'|'applied', entry?: string,
- *   reason?: string, targets: Set<string>, apply: () => Promise<any> | any, result?: any, at: number, waiters: (() => void)[],
- *   key?: string, grant?: string, remote?: boolean, owner: string, about?: string, note?: string}} Ask `about` (110): the one
+ * @typedef {{id: string, tool: string, summary: string, status: 'pending'|'allowed'|'denied'|'busy'|'expired'|'dismissed'|'applied', entry?: string,
+ *   reason?: string, targets: Set<string>, apply: (call?: any) => Promise<any> | any, result?: any, at: number, waiters: (() => void)[],
+ *   app?: string, key?: string, grant?: string, remote?: boolean, owner: string, about?: string, note?: string}} Ask `about` (110): the one
  *   thing an owner question is about (peer + reference), so its confirmId answers nothing else; `note`: its own pending words. `owner`: the identity of the call that asked (a
  *   connector call's own connection, else this tab's assistant / agent page): only a call of the same owner reads it
  */
@@ -52,6 +53,16 @@ const namedApp = (who) => !/^(an )?ai app$/i.test(String(who).trim());
 const asks = new Map();
 /** whose question `id` is (undefined: no such question) @param {unknown} id @returns {string | undefined} */
 export const gateQuestionOwner = (id) => asks.get(String(id))?.owner;
+/** after a No to a program, its app asks for no other one this long */
+const PROGRAM_PAUSE_MS = 20_000;
+/** app (or, on the host, `peer:` + the asking peer) -> when the person last said No to its program @type {Map<string, number>} */
+const refusedPrograms = new Map();
+/** host side: the peers whose program question is open here @type {Set<string>} */
+const programPeers = new Set();
+/** seconds this app or peer still waits after a No @param {string} key */
+const programPause = (key) => Math.ceil(((refusedPrograms.get(key) ?? 0) + PROGRAM_PAUSE_MS - Date.now()) / 1000);
+/** an app by its name, so a second connection of it does not ask past a No @param {string} who @param {string} owner */
+const programApp = (who, owner) => (namedApp(who) ? 'app:' + who.trim().toLowerCase() : owner);
 /** host side: asker -> how many prompts of theirs are showing @type {Map<string, number>} */
 const showing = new Map();
 
@@ -133,9 +144,14 @@ const expiresIn = (ask, now) => (ask.entry ? undefined : Math.max(0, Math.round(
 function settle(ask, status, reason) {
 	if (ask.status !== 'pending') return;
 	ask.status = status;
+	if (status === 'denied' && ask.tool === PROGRAM_TOOL) refusedPrograms.set(ask.app ?? ask.owner, Date.now());
 	if (reason) ask.reason = reason;
 	for (const wake of ask.waiters.splice(0)) wake();
 }
+
+/** @param {string} tool */
+const whyAsked = (tool) =>
+	tool === 'history' ? 'going back to a checkpoint undoes work other people can see' : tool === PROGRAM_TOOL ? 'this runs a program you wrote' : 'this changes the whole scene\'s look';
 
 /** what a call answers while nothing has run @param {Ask} ask */
 function pendingResult(ask) {
@@ -147,7 +163,7 @@ function pendingResult(ask) {
 			confirmId: ask.id,
 			summary: ask.summary,
 			note:
-				'Nothing has changed yet: this changes the whole scene\'s look, so the person was asked on their own screen' +
+				'Nothing has changed yet: ' + whyAsked(ask.tool) + ', so the person was asked on their own screen' +
 				(lookKindOf(ask.tool) ? ' (Allow / This session / Always / Deny)' : ' (Allow / Deny)') +
 				'. Call this tool again with {"confirmId": "' +
 				ask.id +
@@ -160,7 +176,7 @@ function pendingResult(ask) {
 		summary: ask.summary,
 		note:
 			'Nothing has changed yet: ' +
-			(ask.tool === 'history' ? 'going back to a checkpoint undoes work other people can see' : 'this changes the whole scene\'s look') +
+			whyAsked(ask.tool) +
 			', so the host was asked (Allow / Deny). Call this tool again with {"confirmId": "' +
 			ask.id +
 			'", "wait": 30} to get the answer: it applies the moment they press Allow.'
@@ -172,7 +188,7 @@ function pendingResult(ask) {
  * @param {string} tool @param {string} summary
  */
 export function askLine(tool, summary) {
-	return tool === 'history' ? ' wants to ' + summary : ' wants to change the whole scene: ' + summary;
+	return tool === 'history' || tool === PROGRAM_TOOL ? ' wants to ' + summary : ' wants to change the whole scene: ' + summary;
 }
 
 /** team-demo-fixes: the owner's card, short and plain: "Blender was asked by Builder to clear the whole scene."
@@ -236,12 +252,13 @@ function waitFor(ask, seconds) {
  * @param {{label: string, action: () => void}[]} [more] buttons between Allow and the refusing one (107b G1)
  * @param {string} [sub] a second line under the text (1.93: the asking agent's card code)
  * @param {string} [yes] the allowing button (team-demo-fixes: 'Allow once')
- * @param {string} [holds] who waits on this card (agent-status-rows: the Activity tab's "waiting for you" row) */
-function promptHere(text, answer, no = 'Deny', more = [], sub = '', yes = 'Allow', holds = '') {
+ * @param {string} [holds] who waits on this card (agent-status-rows: the Activity tab's "waiting for you" row)
+ * @param {string} [program] build_with_code: the program the question is about, shown on the card and in the bell's list */
+function promptHere(text, answer, no = 'Deny', more = [], sub = '', yes = 'Allow', holds = '', program = '') {
 	return showToast(
 		text,
 		[
-			{ label: yes, action: () => answer(true) },
+			{ label: yes, action: () => answer(true), ...(program ? { program: programText(program) } : {}) },
 			...more,
 			{ label: no, action: () => answer(false) }
 		],
@@ -252,10 +269,13 @@ function promptHere(text, answer, no = 'Deny', more = [], sub = '', yes = 'Allow
 /**
  * Run a scene-wide change through the question.
  * @param {string} tool @param {any} args the call's args (`confirmId`, `wait` are read here)
- * @param {{summary: string, apply: () => Promise<any> | any}} change `apply` runs at most once
+ * @param {{summary: string, apply: (call?: any) => Promise<any> | any, call?: any, program?: string, name?: string}} change `apply` runs at most once,
+ *   given the `call` of the call that runs it (which is not the one that asked); `program` + `name`: PROGRAM_TOOL's
  * @param {Caller} [caller] who asks: the call's OWN identity (its tool options), so a connector call running beside it
  *   never lends its app, grants or questions to it (absent = the running connector call, as before)
- * @param {{hostOnly?: boolean}} [only] `hostOnly` (roadmap 102b) = when the question is relayed, the host alone is asked (not the admins)
+ * @param {{hostOnly?: boolean, askAs?: string}} [only] `hostOnly` (roadmap 102b) = when the question is relayed, the host alone is asked (not the admins);
+ *   `askAs` = the name the question goes by when this call does more than the tool's standing answers were given for
+ *   (set_sky with a wind): a name with no look kind asks on every call, so an old Always never covers it
  * @returns {Promise<any>} the tool's result
  */
 export async function gateScenewide(tool, args, change, caller, only) {
@@ -270,19 +290,28 @@ export async function gateScenewide(tool, args, change, caller, only) {
 		const status = statusOf(ask);
 		if (status === 'pending') return pendingResult(ask);
 		if (status === 'denied') return { error: (ask.id.startsWith('d') ? 'the person said no' : ask.id.startsWith('r') ? 'the person who holds it did not allow it' : 'the host said no') + (ask.reason ? ': ' + ask.reason : '') + (ask.id.startsWith('r') ? ': no picture was sent' : ': nothing changed'), status: 'denied', denied: true };
+		// not a No: the asked tab never showed it, because earlier questions are still open there
+		if (status === 'busy') return { error: 'this question was not shown, because earlier questions are still open: nobody said no and nothing changed. First get their answers: call the tool of each one in openQuestions with its confirmId and {"wait": 30}, or tell the person they are waiting. You cannot take a question back: it ends when they answer it, or 10 minutes after it was asked. Then call again without confirmId', status: 'busy', busy: true, openQuestions: openQuestions(owner) };
 		if (status === 'expired') return { error: 'nobody answered in time: nothing changed; call again without confirmId to ask again', status: 'expired', expired: true };
 		if (status === 'dismissed') return { error: 'the person dismissed the question without answering: nothing changed; call again without confirmId to ask again', status: 'dismissed', dismissed: true };
 		if (status === 'applied') return withStatus(ask.result, { alreadyApplied: true });
 		ask.status = 'applied';
-		ask.result = await ask.apply();
+		ask.result = await ask.apply(change.call);
 		return withStatus(ask.result, ask.grant ? { allowedFor: grantNote(ask.grant).allowedFor } : {});
 	}
 	/** @type {any} */
 	const roles = get(rolesInfo);
 	const host = get(sessionHost);
-	const route = confirmRoute({ agentPage: agentRequested(), connector: me.connector, host, amAdmin: roles?.amAdmin === true });
+	let route = confirmRoute({ agentPage: agentRequested(), connector: me.connector, host, amAdmin: roles?.amAdmin === true });
+	// a connected app's program runs on THIS person's computer, whoever hosts the session: they are the one to ask
+	if (tool === PROGRAM_TOOL && me.connector && !agentRequested()) route = 'local';
+	if (tool === PROGRAM_TOOL) {
+		if (route === 'apply') return { error: 'nobody here can be asked, and a program runs only after a person said yes: nothing was run. Join a session whose host is a person', refused: true };
+		if (route === 'ask' && host && !peerHas(host, 'askprogram')) return { error: 'the host\'s app is too old to show the program in its question: nothing was run. They can reload to update', refused: true };
+	}
 	if (route === 'apply') return change.apply();
-	const kind = lookKindOf(tool);
+	const asked = only?.askAs ?? tool;
+	const kind = lookKindOf(asked);
 	const who = whoAsks(me);
 	// apps with no name of their own all show one name: such an app's This session is its own connection's
 	const conn = namedApp(who) ? undefined : owner;
@@ -293,17 +322,28 @@ export async function gateScenewide(tool, args, change, caller, only) {
 	}
 	// ai-trust-toast: the asking app's level (Settings ▸ AI) answers a question in the person's own tab by itself
 	if (route === 'local') {
-		const byLevel = levelAnswer(owner, { tool, who });
+		const byLevel = levelAnswer(owner, { tool: asked, who });
 		if (byLevel) return trustNote(await change.apply(), byLevel.level);
 	}
 	// 107b G1: the same call while its question is open gets that question back, not a second card
-	const key = askKey(tool, args) + '\n' + route + '\n' + who;
+	const key = askKey(asked, args) + '\n' + route + '\n' + who;
 	const already = openAskFor(key, owner);
 	if (already) return { ...pendingResult(already), reused: true };
+	const app = programApp(who, owner);
+	if (tool === PROGRAM_TOOL) {
+		// one program question at a time for each app, and a pause after a No
+		const open = [...asks.values()].find((a) => a.tool === tool && a.app === app && statusOf(a) === 'pending');
+		if (open) return { error: 'your question about another program is still open' + (open.owner === owner ? ' (confirmId "' + open.id + '")' : '') + ': wait for its answer first', busy: true };
+		const left = programPause(app);
+		if (left > 0) return { error: 'the person said no to your last program: ask what they want changed, or wait ' + left + ' s', refused: true };
+		// what is answered and read keeps its program no longer
+		for (const [id, a] of asks) if (a.tool === tool && a.owner === owner && a.status !== 'allowed') asks.delete(id);
+	}
 	/** @type {Ask} */
 	const ask = {
 		id: questionId('c'),
 		owner,
+		app,
 		tool,
 		summary: cleanSummary(change.summary),
 		status: 'pending',
@@ -324,7 +364,7 @@ export async function gateScenewide(tool, args, change, caller, only) {
 				]
 			: [];
 		// ai-trust-toast: "Allow everything" (this app, this session, then this question allowed)
-		const everything = trustToastChoice(owner, tool, undefined, () => settle(ask, 'allowed'), who);
+		const everything = trustToastChoice(owner, asked, undefined, () => settle(ask, 'allowed'), who);
 		if (everything) more.push(everything);
 		// owner mock v7: every answer gets the short answer toast (Allow everything shows its own)
 		const entry = promptHere(
@@ -338,7 +378,8 @@ export async function gateScenewide(tool, args, change, caller, only) {
 			more,
 			'',
 			'Allow',
-			who.trim() || 'Your AI app'
+			who.trim() || 'Your AI app',
+			change.program
 		);
 		// 1.92.1 (4): the history entry holding its buttons is what keeps it open (no entry = the old 10-minute life)
 		if (typeof entry === 'string' && entry) ask.entry = entry;
@@ -357,7 +398,7 @@ export async function gateScenewide(tool, args, change, caller, only) {
 	});
 	// 107b G1: `kind` + `who` are additive (an older host reads tool + summary, as before)
 	const asker = me.connector ? who : agentRequested() ? 'agent' : 'assistant';
-	const msg = { type: 'agentconfirmreq', id: ask.id, tool, summary: ask.summary, ...(kind ? { kind, who: asker } : {}) };
+	const msg = { type: 'agentconfirmreq', id: ask.id, tool: asked, summary: tool === PROGRAM_TOOL ? change.name || 'Built object' : ask.summary, ...(kind ? { kind, who: asker } : {}), ...(tool === PROGRAM_TOOL ? { program: change.program } : {}) };
 	const reached = targets.filter((id) => sendTo(id, msg));
 	if (!reached.length) return { error: 'the host is not connected, so nobody can allow this: nothing changed' };
 	ask.targets = new Set(reached);
@@ -550,8 +591,13 @@ export function handleConfirmRelay(from, data) {
 		if (data.type === 'agentconfirmans') {
 			const ask = asks.get(String(data.id));
 			if (!ask || !ask.targets.has(from)) return; // only someone we asked answers
+			// a tab that could not show it has no say: the others asked still answer
+			if (data.allow !== true && data.busy === true && ask.targets.size > 1) {
+				ask.targets.delete(from);
+				return;
+			}
 			if (data.allow === true && (data.grant === 'session' || data.grant === 'task' || data.grant === 'hour') && ask.status === 'pending') ask.grant = 'host-' + data.grant;
-			settle(ask, data.allow === true ? 'allowed' : 'denied', typeof data.error === 'string' ? data.error.slice(0, 200) : undefined);
+			settle(ask, data.allow === true ? 'allowed' : data.busy === true ? 'busy' : 'denied', typeof data.error === 'string' ? data.error.slice(0, 200) : undefined);
 			return;
 		}
 		if (data.type !== 'agentconfirmreq') return;
@@ -571,7 +617,7 @@ export function handleConfirmRelay(from, data) {
 		if (data.ref !== undefined && data.ref !== null) {
 			const no = askRefusal({ role: null, pending: showing.get(from) ?? 0, summary: data.summary });
 			if (no) {
-				sendTo(from, { type: 'agentconfirmans', id, allow: false, error: no });
+				sendTo(from, { type: 'agentconfirmans', id, allow: false, error: no, ...(no === ASK_FULL ? { busy: true } : {}) });
 				return;
 			}
 			let done = false;
@@ -602,7 +648,7 @@ export function handleConfirmRelay(from, data) {
 		if (data.relay && typeof data.relay === 'object') {
 			const no = !isAgentPeer(from) ? 'only an agent asks this' : askRefusal({ role: null, pending: showing.get(from) ?? 0, summary: data.summary });
 			if (no) {
-				sendTo(from, { type: 'agentconfirmans', id, allow: false, error: no });
+				sendTo(from, { type: 'agentconfirmans', id, allow: false, error: no, ...(no === ASK_FULL ? { busy: true } : {}) });
 				return;
 			}
 			showing.set(from, (showing.get(from) ?? 0) + 1);
@@ -623,7 +669,7 @@ export function handleConfirmRelay(from, data) {
 		}
 		const refusal = askRefusal({ role, pending: showing.get(from) ?? 0, summary: data.summary });
 		if (refusal) {
-			sendTo(from, { type: 'agentconfirmans', id, allow: false, error: refusal });
+			sendTo(from, { type: 'agentconfirmans', id, allow: false, error: refusal, ...(refusal === ASK_FULL ? { busy: true } : {}) });
 			return;
 		}
 		// 107b G1: the kind is the TOOL's (a peer's `kind` field is never trusted on its own)
@@ -645,11 +691,28 @@ export function handleConfirmRelay(from, data) {
 			sendTo(from, { type: 'agentconfirmans', id, allow: true, grant: 'session' });
 			return;
 		}
+		// a program: the person reads it on the card, whose words are this tab's own; the message's `summary` is the model's name
+		const asksProgram = data.tool === PROGRAM_TOOL;
+		if (asksProgram && (typeof data.program !== 'string' || !data.program.trim() || agentRequested())) {
+			sendTo(from, { type: 'agentconfirmans', id, allow: false, error: agentRequested() ? 'the host is an AI app, and only a person can allow a program' : 'the question came without its program' });
+			return;
+		}
+		if (asksProgram) {
+			// the asking page keeps these two rules itself; a changed one does not
+			const left = programPause('peer:' + from);
+			if (left > 0 || programPeers.has(from)) {
+				sendTo(from, { type: 'agentconfirmans', id, allow: false, error: left > 0 ? 'the host said no to the last program: wait ' + left + ' s' : 'a question about another program is still open', ...(left > 0 ? {} : { busy: true }) });
+				return;
+			}
+			programPeers.add(from);
+		}
 		showing.set(from, (showing.get(from) ?? 0) + 1);
 		let answered = false;
 		const answer = (/** @type {boolean} */ allow, /** @type {boolean | 'task' | 'hour'} */ session = false) => {
 			if (answered) return;
 			answered = true;
+			if (asksProgram) programPeers.delete(from);
+			if (asksProgram && !allow) refusedPrograms.set('peer:' + from, Date.now());
 			showing.set(from, Math.max(0, (showing.get(from) ?? 1) - 1));
 			sendTo(from, { type: 'agentconfirmans', id, allow, ...(session ? { grant: session === true ? 'session' : session } : {}) });
 		};
@@ -668,6 +731,7 @@ export function handleConfirmRelay(from, data) {
 		setTimeout(() => {
 			if (answered) return;
 			answered = true;
+			if (asksProgram) programPeers.delete(from);
 			showing.set(from, Math.max(0, (showing.get(from) ?? 1) - 1));
 		}, CONFIRM_TTL_MS);
 		// "Ana's Claude", "Ana's assistant": the line the host's Settings ▸ Privacy shows for this grant
@@ -686,7 +750,7 @@ export function handleConfirmRelay(from, data) {
 					}
 				]
 			: [];
-		promptHere(cardName(from) + askLine(String(data.tool ?? ''), cleanSummary(data.summary)), answer, 'Deny', more, cardCode(from), 'Allow', cardName(from));
+		promptHere(cardName(from) + askLine(String(data.tool ?? ''), asksProgram ? programSummary(data.program, data.summary) : cleanSummary(data.summary)), answer, 'Deny', more, cardCode(from), 'Allow', cardName(from), asksProgram ? data.program : '');
 	} catch (e) {
 		console.warn('confirm relay', e);
 	}

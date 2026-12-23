@@ -6,8 +6,10 @@ import * as THREE from 'three';
 import { setToneMapping, setExposure } from './render/mainRenderer.js';
 import { markShadowsDirty } from './render/shadowUpdates.js';
 import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08
+import { rainOf } from './weather/rainCore.js';
+import { wet, driedOut } from './weather/wetGate.js';
 import { writable, get } from 'svelte/store';
-import { isLocked, globalScene, globalRenderer, objectsGroup, backgroundColor, TControls, passthroughActive, roomLook, skyOverRoom, pokeScene } from '../stores/sceneStore';
+import { isLocked, globalScene, globalRenderer, objectsGroup, backgroundColor, passthroughActive, roomLook, skyOverRoom } from '../stores/sceneStore';
 import { peers } from '../stores/appStore';
 import { sceneRadius } from './sceneBounds';
 import { fogFarFor, mergeFogPatch } from './fogReach';
@@ -25,10 +27,9 @@ function ensureHeightFogShader(scene) {
 	});
 }
 import { registerSystemGroup } from './moduleSDK';
-import { createLight } from './geometries.svelte';
-import { cappedShadowSize, lightElement, shadowsDisabled, sceneShadowsOff, contactShadowsMode } from './lightParams';
+import { cappedShadowSize, shadowsDisabled, sceneShadowsOff, contactShadowsMode } from './lightParams';
 import { wireframeActive } from './viewMode';
-import { idbGet, idbPut, idbDelete, idbKeys } from './idb';
+import { idbGet, idbKeys, idbDelete } from './idb';
 import { safeStorage } from './safeStorage';
 import { sceneLodBias } from './lod';
 // 37-hdri: the PURE half only (normalize/merge/rotate) — the loader is a registered layer below
@@ -40,6 +41,10 @@ import { ENV_RIG_SUN } from './shadowFitCore.js';
 import { shadowLevelOf, drawnShadowLevel, shadowTierOf } from './shadows/shadowLevelCore.js';
 import { isHeadsetUA } from './hdri/hdriCore.js';
 export { shadowLevelOf, drawnShadowLevel };
+import { stormOf } from './storm/stormState.js';
+import { withStorm } from './storm/stormHook.js'; // the storm itself is a lazy chunk
+import { windOf } from './wind/windOf.js';
+import { setSceneWind } from './wind/windField.js';
 
 // Environment v2 (phase 70). Everything environmental lives under ONE group at
 // the scene root: `environment-root` — the preset rig (hemi+sun) plus any
@@ -228,7 +233,7 @@ export function presetPayload(state) {
 }
 
 /** @param {any} scene */
-function envRoot(scene) {
+export function envRoot(scene) {
 	let root = scene.getObjectByName(ENV_ROOT);
 	if (!root) {
 		root = new THREE.Group();
@@ -775,6 +780,7 @@ export function applyEnvironment() {
 
 	reconcileExtraLights(scene, state.lights ?? []);
 	applySceneShadowLevel(scene, renderer, sun);
+	if (state.storm) void withStorm();
 }
 
 /** 107b H1: told BEFORE every local, replicated write (hand edits get an undo step: ai/sceneSetupHistory.js registers
@@ -786,7 +792,7 @@ export function watchEnvironmentWrites(fn) {
 }
 
 /** Apply a state change locally, persist and replicate @param {any} partial @param {boolean} [replicate] */
-function commit(partial, replicate = true) {
+export function commit(partial, replicate = true) {
 	previewState = null;
 	if (replicate) localWrite?.();
 	// a gesture writes several times inside one millisecond; peers take only a strictly newer stamp
@@ -800,7 +806,7 @@ function commit(partial, replicate = true) {
 /**
  * 85 H4 / H5 / H7: a whole environment state through the one write path — the agent's set_sky / set_light
  * and their undo (the `environment` history kind, ai/sceneSetupHistory.js). Persists, applies, replicates.
- * @param {{preset?: string, exposure?: number, customPreset?: any, lights?: any[], lodBias?: number, shadowLevel?: string, looks?: any}} state
+ * @param {{preset?: string, exposure?: number, customPreset?: any, lights?: any[], lodBias?: number, shadowLevel?: string, looks?: any, wind?: any, rain?: any, storm?: any}} state
  */
 export function commitEnvironment(state) {
 	commit({
@@ -811,7 +817,13 @@ export function commitEnvironment(state) {
 		lodBias: lodBiasOf(state) === 1 ? undefined : lodBiasOf(state),
 		shadowLevel: shadowLevelOf(state.shadowLevel) === 'basic' ? undefined : shadowLevelOf(state.shadowLevel),
 		// tpenv-v1: the scene's named looks ride the same step (an entry from before them has none and leaves them alone)
-		...(state.looks !== undefined ? { looks: looksOf(state) } : {})
+		...(state.looks !== undefined ? { looks: looksOf(state) } : {}),
+		// the storm likewise; an undo step names it (null = none)
+		...(state.storm !== undefined ? { storm: stormOf(state.storm) ?? undefined } : {}),
+		// the wind too: only a caller that names it changes it (null = still air)
+		...(state.wind !== undefined ? { wind: windOf(state.wind) ?? undefined } : {}),
+		// the rain rides it the same way: null clears it, a caller that does not name it leaves it alone
+		...(state.rain !== undefined ? { rain: rainOf(state.rain) ?? undefined } : {})
 	});
 }
 
@@ -829,20 +841,6 @@ export function lightsOf(v) {
 export function looksOf(state) {
 	const looks = sanitizeLooks(state?.looks);
 	return Object.keys(looks).length ? looks : undefined;
-}
-
-/** tpenv-v1: save, replace or (payload null) remove one named look of the scene, as a replicated write
- * @param {string} name @param {any} payload */
-export function setSceneLook(name, payload) {
-	const looks = { ...(get(environment).looks ?? {}) };
-	if (payload == null) delete looks[name];
-	else looks[name] = payload;
-	commit({ looks: looksOf({ looks }) });
-}
-
-/** tpenv-v1: replace every named look of the scene at once (a Code tab save) @param {any} looks */
-export function setSceneLooks(looks) {
-	commit({ looks: looksOf({ looks }) });
 }
 
 /** tpenv-v1: the project's default look (global.tpenv "look"), set by tpenvProject.js; a scene whose file
@@ -866,22 +864,12 @@ export function setEnvironment(preset, exposure) {
 	});
 }
 
-/** Apply a full custom payload (replicates the payload itself, not a key) @param {any} payload */
-export function applyCustomPreset(payload) {
-	commit({
-		preset: 'custom',
-		customPreset: payload,
-		exposure: payload.exposure ?? 1,
-		...(payload.lights ? { lights: payload.lights } : {})
-	});
-}
-
 /**
  * The live custom payload an edit writes into: a copy of what renders now, labelled Custom as before.
  * 78-int PL16: it REMEMBERS the preset it came from (`basedOn`, an additive key — older peers and old
  * scenes simply have none), so the panel can say "Cinematic · Modified: sun" and Reset to it.
  */
-function detachedPayload() {
+export function detachedPayload() {
 	const state = get(environment);
 	const payload = JSON.parse(JSON.stringify(presetPayload(state)));
 	payload.label = 'Custom';
@@ -921,139 +909,13 @@ export function editEnvSky(patch, opts = {}) {
 	commit({ preset: 'custom', customPreset: payload }, opts.replicate !== false);
 }
 
-/**
- * 78-int PL12: put parts of the environment back to a preset's own values (the row reset). Unlike
- * the edit paths it REPLACES each part (a fog reset must not pick up `fit: false`, which a near/far
- * patch adds) and `undefined`/null removes it. One detach + ONE commit, so one message for peers.
- * @param {Partial<Record<'fog'|'background'|'gradient'|'hemi'|'sun', any>>} parts
- */
-export function resetEnvParts(parts) {
-	const payload = detachedPayload();
-	for (const [part, value] of Object.entries(parts)) {
-		if (value === undefined || value === null) {
-			if (part === 'fog') payload.fog = null;
-			else delete payload[part];
-		} else payload[part] = typeof value === 'object' ? JSON.parse(JSON.stringify(value)) : value;
-	}
-	commit({ preset: 'custom', customPreset: payload });
-}
-
-/** Editing a rig component detaches into a live custom payload
- * @param {'hemi'|'sun'} part @param {any} patch */
-export function editRigComponent(part, patch) {
-	const payload = detachedPayload();
-	payload[part] = { ...(payload[part] ?? {}), ...patch };
-	commit({ preset: 'custom', customPreset: payload });
-}
-
-// ---- extra environment lights -------------------------------------------
-
-/** @param {'hemisphere'|'directional'|'point'} kind */
-export function addEnvLight(kind) {
-	const def = {
-		id: crypto.randomUUID().slice(0, 8),
-		kind,
-		color: '#ffffff',
-		...(kind === 'hemisphere' ? { groundColor: '#444444' } : {}),
-		intensity: 1,
-		position: [4, 8, 2]
-	};
-	commit({ lights: [...(get(environment).lights ?? []), def] });
-	return def.id;
-}
-
-/** @param {string} id @param {any} patch */
-export function updateEnvLight(id, patch) {
-	commit({
-		lights: (get(environment).lights ?? []).map((/** @type {any} */ def) =>
-			def.id === id ? { ...def, ...patch } : def
-		)
-	});
-}
-
-/** @param {string} id */
-export function removeEnvLight(id) {
-	commit({
-		lights: (get(environment).lights ?? []).filter((/** @type {any} */ def) => def.id !== id)
-	});
-}
-
-/** Move a normal replicated light INTO the environment: it leaves objectsGroup
- * (delete replicates) and its parameters fold into env state. @param {string} uuid */
-export function convertToEnvironment(uuid) {
-	const group = get(objectsGroup);
-	const object = group?.getObjectByProperty('uuid', uuid);
-	if (!object || !object.isLight) return null;
-	const kind = object.isHemisphereLight
-		? 'hemisphere'
-		: object.isPointLight
-			? 'point'
-			: 'directional';
-	const def = {
-		id: crypto.randomUUID().slice(0, 8),
-		kind,
-		color: '#' + object.color.getHexString(),
-		...(object.groundColor ? { groundColor: '#' + object.groundColor.getHexString() } : {}),
-		intensity: object.intensity ?? 1,
-		position: object.position.toArray()
-	};
-	// explicit conversion — remove the replicated object (no undo entry)
-	/** @type {any} */
-	const controls = get(TControls);
-	if (controls?.object?.uuid === uuid) controls.detach();
-	object.parent?.remove(object);
-	pokeScene();
-	/** @type {any} */
-	const peer = get(peers);
-	if (peer) peer.send({ type: 'delete', uuid, peerId: peer.peer.id });
-	commit({ lights: [...(get(environment).lights ?? []), def] });
-	return def.id;
-}
-
-/** Convert an environment light back into a normal replicated object. @param {string} id */
-export function convertFromEnvironment(id) {
-	const def = (get(environment).lights ?? []).find((/** @type {any} */ entry) => entry.id === id);
-	if (!def) return null;
-	const command = '/light ' + def.kind;
-	const uuid = createLight(command);
-	if (!uuid) return null;
-	const group = get(objectsGroup);
-	const light = group.getObjectByProperty('uuid', uuid);
-	light.color.set(def.color ?? '#ffffff');
-	if (def.groundColor && light.groundColor) light.groundColor.set(def.groundColor);
-	light.intensity = def.intensity ?? 1;
-	if (def.position) light.position.fromArray(def.position);
-	pokeScene();
-	/** @type {any} */
-	const peer = get(peers);
-	if (peer) {
-		peer.send({ type: 'object', element: lightElement(light), override: true });
-	}
-	removeEnvLight(id);
-	return uuid;
-}
-
 // ---- custom presets (IndexedDB + JSON export/import) ---------------------
 
-const PRESET_KEY = 'envpreset:';
-
-/** Snapshot the current environment as a named payload @param {string} name */
-export function snapshotPreset(name) {
-	const state = get(environment);
-	const out = {
-		...JSON.parse(JSON.stringify(presetPayload(state))),
-		label: name,
-		exposure: state.exposure ?? 1,
-		lights: JSON.parse(JSON.stringify(state.lights ?? []))
-	};
-	// 78-int PL16: a NAMED preset of your own is its own origin — it must not read as "<built-in> · Modified"
-	delete out.basedOn;
-	return out;
-}
+export const PRESET_KEY = 'envpreset:';
 
 /** tpenv-v1: the project's looks file (tpenvProject.js registers it after boot): saved presets live in
  * global.tpenv now, not in `envpreset:` records @type {{save: (name: string, payload: any) => Promise<any>, remove: (name: string) => Promise<any>} | null} */
-let projectLooksApi = null;
+export let projectLooksApi = null;
 /** @param {{save: (name: string, payload: any) => Promise<any>, remove: (name: string) => Promise<any>} | null} api */
 export function registerProjectLooks(api) {
 	projectLooksApi = api;
@@ -1073,26 +935,6 @@ export async function loadEnvPresets() {
 	} catch {
 		envPresets.set([]);
 	}
-}
-
-/** @param {string} name */
-export async function saveEnvPreset(name) {
-	const payload = snapshotPreset(name);
-	if (projectLooksApi) await projectLooksApi.save(name, payload);
-	else {
-		await idbPut(PRESET_KEY + name, payload);
-		await loadEnvPresets();
-	}
-	broadcastEnvPresets();
-	return payload;
-}
-
-/** @param {string} name */
-export async function deleteEnvPreset(name) {
-	if (projectLooksApi) await projectLooksApi.remove(name);
-	await idbDelete(PRESET_KEY + name);
-	await loadEnvPresets();
-	broadcastEnvPresets();
 }
 
 // ---- preset LIBRARY broadcast (86): peers can apply your presets by name ---
@@ -1135,28 +977,13 @@ export function dropPeerEnvPresets(peerId) {
 	});
 }
 
-/** JSON for a .envpreset.json download @param {any} payload */
-export function exportEnvPreset(payload) {
-	return JSON.stringify(payload, null, 2);
-}
-
-/** Import a payload JSON: saves it under its label and applies it @param {string} json */
-export async function importEnvPreset(json) {
-	const raw = JSON.parse(json);
-	// tpenv-v1: a file from outside is data: known keys, finite numbers, short strings
-	const payload = raw && typeof raw === 'object' && raw.background ? sanitizePayload(raw) : null;
-	if (!payload || !payload.background) throw new Error('not an environment preset');
-	payload.label = payload.label || 'Imported';
-	if (projectLooksApi) await projectLooksApi.save(payload.label, payload);
-	else {
-		await idbPut(PRESET_KEY + payload.label, payload);
-		await loadEnvPresets();
-	}
-	applyCustomPreset(payload);
-	return payload;
-}
-
 // ---- replication ----------------------------------------------------------
+
+/** the storm as a state / save field: absent when there is none @param {any} state @returns {{storm?: any}} */
+function stormField(state) {
+	const storm = stormOf(state?.storm);
+	return storm ? { storm } : {};
+}
 
 /** Remote/handshake apply: newest change wins @param {any} data */
 export function applyRemoteEnvironment(data) {
@@ -1169,7 +996,10 @@ export function applyRemoteEnvironment(data) {
 		lights: lightsOf(data.lights),
 		...(lodBiasOf(data) !== 1 ? { lodBias: lodBiasOf(data) } : {}),
 		...(shadowLevelOf(data.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(data.shadowLevel) } : {}),
+		...stormField(data),
 		...(looksOf(data) ? { looks: looksOf(data) } : {}),
+		...(windOf(data.wind) ? { wind: windOf(data.wind) } : {}),
+		...(rainOf(data.rain) ? { rain: rainOf(data.rain) } : {}),
 		changedAt: data.changedAt
 	});
 	applyEnvironment();
@@ -1187,27 +1017,25 @@ export function lodBiasOf(state) {
 	return Number.isFinite(v) && v > 0 ? Math.min(4, Math.max(0.25, v)) : 1;
 }
 
-/** Configure Scene ▸ Level of detail: set the scene's LOD distance (replicated).
- * @param {number} value */
-export function setSceneLodBias(value) {
-	const v = lodBiasOf({ lodBias: value });
-	if (v === lodBiasOf(get(environment))) return;
-	commit({ lodBias: v === 1 ? undefined : v });
-}
-
 environment.subscribe((state) => sceneLodBias.set(lodBiasOf(state)));
+
+// SCENE WIND: `environment.wind` {direction, strength, gust}, absent = still air. It rides this singleton like the
+// LOD bias (saved, sent in the handshake, latest change wins) and everything it moves is a pure function of the
+// shared clock, so a gust is never sent. Consumers read wind/windField.js, a leaf, not this module.
+environment.subscribe((state) => setSceneWind(windOf(state.wind)));
+
+/** Configure Scene, Wind: set the scene's wind (replicated). @param {any} wind null = still air */
+export function setWind(wind) {
+	const v = windOf(wind);
+	if (JSON.stringify(v) === JSON.stringify(windOf(get(environment).wind))) return;
+	commit({ wind: v ?? undefined });
+}
 environment.subscribe((state) => sceneShadowsOff.set(shadowLevelOf(state.shadowLevel) === 'off'));
 // 106: the Cinematic view (Far drawn as Soft) and an XR session (the headset tier) re-apply through hooks the lazy
 // chunk wires the first time it loads: both only change what a Soft / Far scene draws, and such a scene has
 // loaded the chunk already (a capped device that draws Basic stays Basic when it presents).
 
-/** 106 S1: Configure Scene ▸ Lights ▸ Shadow quality (replicated, saved; absent = Basic).
- * @param {any} level 'off' | 'basic' | 'soft' | 'far' */
-export function setSceneShadowLevel(level) {
-	const v = shadowLevelOf(level);
-	if (v === shadowLevelOf(get(environment).shadowLevel)) return;
-	commit({ shadowLevel: v === 'basic' ? undefined : v });
-}
+environment.subscribe((state) => state.rain && wet('wake')); // weather/wetRuntime.js draws it
 
 /** S0 measurement only (debug hook): draw as another tier would, to price Soft / Far on a capped device. */
 let shadowTierOverride = /** @type {null | 'pc' | 'phone' | 'quest'} */ (null);
@@ -1282,6 +1110,7 @@ contactShadowsMode.subscribe(() => {
  * which is why there is no separate fog field: a custom sky IS a customPreset. */
 export function environmentSnapshot() {
 	const state = get(environment);
+	const rain = driedOut() ? null : rainOf(state.rain); // a scene that dried out saves as a dry one
 	const stock =
 		(state.preset ?? 'studio') === 'studio' &&
 		(state.exposure ?? 1) === 1 &&
@@ -1289,7 +1118,10 @@ export function environmentSnapshot() {
 		!(state.lights ?? []).length &&
 		lodBiasOf(state) === 1 &&
 		shadowLevelOf(state.shadowLevel) === 'basic' &&
-		!looksOf(state);
+		!stormOf(state.storm) &&
+		!looksOf(state) &&
+		!windOf(state.wind) &&
+		!rain;
 	if (stock) return null;
 	return {
 		preset: state.preset,
@@ -1298,7 +1130,10 @@ export function environmentSnapshot() {
 		lights: state.lights ?? [],
 		...(lodBiasOf(state) !== 1 ? { lodBias: lodBiasOf(state) } : {}),
 		...(shadowLevelOf(state.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(state.shadowLevel) } : {}),
+		...stormField(state),
 		...(looksOf(state) ? { looks: looksOf(state) } : {}),
+		...(windOf(state.wind) ? { wind: windOf(state.wind) } : {}),
+		...(rain ? { rain } : {}),
 		changedAt: state.changedAt ?? 0
 	};
 }
@@ -1320,7 +1155,10 @@ export function environmentRestore(payload, replicate = false) {
 				lights: lightsOf(payload.lights),
 				...(lodBiasOf(payload) !== 1 ? { lodBias: lodBiasOf(payload) } : {}),
 				...(shadowLevelOf(payload.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(payload.shadowLevel) } : {}),
+				...stormField(payload),
 				...(looksOf(payload) ? { looks: looksOf(payload) } : {}),
+				...(windOf(payload.wind) ? { wind: windOf(payload.wind) } : {}),
+				...(rainOf(payload.rain) ? { rain: rainOf(payload.rain) } : {}),
 				changedAt: nextStamp(get(environment).changedAt || 0)
 			}
 		: { ...defaultState(), ...(looksOf(payload) ? { looks: looksOf(payload) } : {}), changedAt: nextStamp(get(environment).changedAt || 0) };
@@ -1378,4 +1216,13 @@ export function startEnvironment() {
 			applyEnvironment();
 		}
 	});
+}
+
+// here, not in environmentEdit.js: the storage list deletes looks too, and that would make the edit half a file of its own
+/** @param {string} name */
+export async function deleteEnvPreset(name) {
+	if (projectLooksApi) await projectLooksApi.remove(name);
+	await idbDelete(PRESET_KEY + name);
+	await loadEnvPresets();
+	broadcastEnvPresets();
 }

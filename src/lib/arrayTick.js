@@ -1,4 +1,6 @@
 import { objectsGroup } from '../stores/sceneStore';
+import { relief } from './relief/reliefGate.js';
+import { wet } from './weather/wetGate.js';
 
 // 102b-arrange row 1: the per-frame entry for arrays — ONE line in Scene's useTask (editor, Play and
 // exported games share Scene.svelte). The textPathTick shape: the runtime is a lazy chunk imported
@@ -29,6 +31,8 @@ export function tickArraysLazy(root, now) {
 		const found = [];
 		root.traverse((/** @type {any} */ o) => {
 			if (o !== root && o.userData?.array) found.push(o);
+			if ([o.material].flat().some((m) => m?.userData?.relief)) relief(); // the same look finds deep relief
+			if (o.userData?.wet) wet('wake'); // the same look finds an object with a wetness of its own
 		});
 		carriers = found;
 	}

@@ -615,7 +615,12 @@ export async function setObjectsTexture(uuids, file, slot = 0, opts = {}) {
 	const source = opts.source ? String(opts.source) : null;
 	const lossless = opts.lossless ?? uuids.some((uuid) => !!objectOf(uuid)?.userData?.sprite);
 	const dataURL = await decodeTextureFile(file, 0.8, lossless);
-	if (!dataURL) return 0;
+	return dataURL ? putTexture(uuids, dataURL, slot, source) : 0;
+}
+
+/** The write half: one decoded picture as the base colour map of many objects, all at once (nothing awaited).
+ * @param {string[]} uuids @param {string} dataURL @param {number} [slot] @param {string | null} [source] @returns {number} */
+export function putTexture(uuids, dataURL, slot = 0, source = null) {
 	let applied = 0;
 	let missingSlot = 0;
 	// 105-slots LINK: a linked slot's other holders take the same image, as ONE undo step with these

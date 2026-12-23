@@ -230,7 +230,7 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  * @property {string} [weights] a bone's name: paint every mesh skinned to it by how much it follows it (blue 0 -> red 1),
  *   in this shot only (96 R4); lastShot().rig.weights names the meshes and how many vertices follow it. An unknown
  *   name refuses with the bones the shot holds
- * @property {'shaded'|'wireframe'} [shading] 110 picture fallbacks: 'wireframe' = the edges, not the surfaces
+ * @property {'shaded'|'wireframe'|'studio'} [shading] 110 picture fallbacks: 'wireframe' = the edges, not the surfaces; 'studio' = neutral light
  * @property {'perspective'|'ortho'} [projection] 'ortho' = no perspective, as wide at the target as the lens was
  *   (lastShot().projection, .orthoHeight); not with view 'camera'
  * @property {number|boolean} [suggest] 110-tour: ranked viewpoints of `subject` (a uuid, or 'scene') as data, NO picture:

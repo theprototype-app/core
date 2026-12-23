@@ -43,8 +43,9 @@ module.exports = async function sectionGenerate(c) {
 			const target = byName(step.on);
 			if (!target) throw new Error('tool "' + step.tool + '": no object named "' + step.on + '"');
 			/** @type {Record<string, any>} */
-			const args = { object: target.uuid };
+			const args = step.args?.objects ? {} : { object: target.uuid };
 			for (const [k, v] of Object.entries(step.args ?? {})) {
+				if (k === 'objects') { args[k] = v.map((/** @type {string} */ n) => byName(n)?.uuid ?? n); continue; }
 				if (typeof v !== 'string' || !v.startsWith('$')) { args[k] = v; continue; }
 				const named = byName(v.slice(1));
 				if (!named) throw new Error('tool "' + step.tool + '": no object named "' + v.slice(1) + '"');
@@ -56,6 +57,12 @@ module.exports = async function sectionGenerate(c) {
 		await new Promise((r) => setTimeout(r, step.waitMs ?? d.generateWaitMs ?? 2500));
 		s.objectsGroup.update((v) => v);
 		await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+	}
+
+	// the tools select what they make, and the selection is saved with the file
+	if (steps.some((/** @type {any} */ st) => st.tool)) {
+		s.objectActions.deselectObject();
+		s.selectedObjects.set([]);
 	}
 
 	// export through the REAL .tpscene path (no session slot needed)

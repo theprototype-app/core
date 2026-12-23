@@ -185,7 +185,7 @@ export function notShownText(kinds) {
 }
 
 /** the vertex deformers fxCover.js has a TSL twin for (vertexDeform.js kinds) */
-export const DEFORM_COVERED = Object.freeze(['jiggle', 'bodywave', 'windsway', 'waterflow', 'lattice']); // 111 deform: lattice
+export const DEFORM_COVERED = Object.freeze(['jiggle', 'bodywave', 'windsway', 'waterflow', 'lattice', 'scatterwind', 'wet']); // 111 deform: lattice
 
 /**
  * Which effect the Cinematic view draws itself (fxCover.js), from the object and its CURRENT material:
@@ -195,10 +195,11 @@ export const DEFORM_COVERED = Object.freeze(['jiggle', 'bodywave', 'windsway', '
  *                  at ONE pixel, so before C2-2 a burst showed as specks and was listed nowhere
  *   bubbles        the water runtime's bubble mesh (standalone userData.bubbles and water-volume bubbles)
  *   drops          a pour / spill drop pool (pourDrops.js: THREE.Points + a GLSL sphere sprite over CPU buffers; C2-3)
+ *   rain           a layer of the falling rain (weather/rainFall.js: streaks or splashes)
  *   deform         a mesh whose material is a vertexDeform clone and every deformer on it is a covered kind
  * null for everything else (a stand-in or the renderer's own conversion, as before).
  * @param {any} o @param {any} m @param {(o: any) => string[]} [deformKinds] the deformer kinds on a mesh
- * @returns {'particles' | 'particleStrip' | 'burst' | 'bubbles' | 'drops' | 'deform' | null}
+ * @returns {'particles' | 'particleStrip' | 'burst' | 'bubbles' | 'drops' | 'rain' | 'deform' | null}
  */
 export function fxCoverKind(o, m, deformKinds) {
 	if (!o || !m || m.isNodeMaterial || Array.isArray(o.material)) return null;
@@ -211,6 +212,7 @@ export function fxCoverKind(o, m, deformKinds) {
 	if (o.isPoints && m.isPointsMaterial && /^effects-burst-/.test(name) && o.geometry?.getAttribute?.('color')) return 'burst';
 	if (o.isMesh && m.isShaderMaterial && m.name === 'water-bubbles' && o.geometry?.isInstancedBufferGeometry) return 'bubbles';
 	if (o.isPoints && m.isShaderMaterial && /^(pour|spill)-drops$/.test(name) && m.uniforms?.uSize && m.uniforms?.uScale && o.geometry?.getAttribute?.('aFade')) return 'drops';
+	if (o.isMesh && m.isShaderMaterial && /^rain-(streaks|splashes)$/.test(name) && m.uniforms?.uLight && o.geometry?.getAttribute?.('seed')) return 'rain';
 	if (o.isMesh && deformKinds) {
 		const kinds = deformKinds(o);
 		if (kinds.length && kinds.every((k) => DEFORM_COVERED.includes(k))) return 'deform';

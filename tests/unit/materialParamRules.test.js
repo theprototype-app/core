@@ -8,9 +8,9 @@ import {
 	isMapSlotKey,
 	isMapSlotImage,
 	normalizeTexTransform,
-	isIdentityTexTransform,
-	guessMapSlot
+	isIdentityTexTransform
 } from '../../src/lib/materialParamRules.js';
+import { guessMapSlot } from '../../src/lib/materialMapSet.js';
 import { validateWireMessage } from '../../src/lib/wireValidate.js';
 
 // 55 (41's research, round 6): validate material parameters — a texture slot handed a string broke
@@ -61,8 +61,8 @@ describe('the receiving side', () => {
 
 // 72 LK1: map slots
 describe('map slot rules', () => {
-	it('knows the five slots, and only those', () => {
-		expect(MAP_SLOTS.map((slot) => slot.key)).toEqual(['normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap']);
+	it('knows the six slots, and only those', () => {
+		expect(MAP_SLOTS.map((slot) => slot.key)).toEqual(['normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'bumpMap']);
 		expect(isMapSlotKey('map')).toBe(false);
 		expect(isMapSlotKey('__proto__')).toBe(false);
 		expect(MAP_SLOTS.filter((slot) => slot.srgb).map((slot) => slot.key)).toEqual(['emissiveMap']);

@@ -25,7 +25,7 @@
 
 // The one import: the material parameter rules, itself a zero-import leaf (shared with the setter and
 // the AI tools, so the three cannot disagree about what a material key takes).
-import { checkMaterialParam, isMapSlotKey, isMapSlotImage, normalizeTexTransform } from './materialParamRules.js';
+import { checkMaterialParam, isMapSlotKey, isMapSlotImage, normalizeTexTransform, normalizeRelief } from './materialParamRules.js';
 import { isPingMessage } from './pingCore.js';
 import { relayShapeOk, refusalShapeOk } from './agentChatRelay.js'; // pure, imports nothing
 // 101 F2: the object schema's receive verdicts (a pure leaf; the cleaning runs in the appliers)
@@ -280,6 +280,12 @@ export function cleanListing(l) {
 // entry") now gets the shallow one every kind already had in common: `uuid` is an id string. A kind this
 // build does not know (a newer peer's) is still allowed.
 const hasUuid = (/** @type {any} */ d) => isUuid(d.uuid);
+/** a setting's value: a number, a flag, a short text, or a few of those @param {any} v @param {number} deep @returns {boolean} */
+const smallValue = (v, deep) =>
+	v == null || typeof v === 'number' || typeof v === 'boolean' || (typeof v === 'string' && v.length <= 128) ||
+	(deep > 0 && typeof v === 'object' && (isArray(v) ? v.length <= 64 && v.every((x) => smallValue(x, deep - 1)) : Object.keys(v).length <= 24 && Object.values(v).every((x) => smallValue(x, deep - 1))));
+/** null, or a plain object of a few settings (its reader clamps every field) @param {any} v */
+const smallBlock = (v) => v === null || (!!v && typeof v === 'object' && !isArray(v) && smallValue(v, 4) && JSON.stringify(v).length <= 12288);
 /** @type {Record<string, (d: any) => boolean>} */
 const PARAM_SHAPES = {
 	visible: hasUuid,
@@ -297,6 +303,7 @@ const PARAM_SHAPES = {
 	// 72 LK1: a texture map slot takes an inline image or null, never a URL a peer could make us fetch
 	mapSlot: (d) => isUuid(d.uuid) && isMapSlotKey(d.key) && isMapSlotImage(d.map),
 	texTransform: (d) => isUuid(d.uuid) && normalizeTexTransform(d.transform) !== null,
+	relief: (d) => isUuid(d.uuid) && (d.relief === null || normalizeRelief(d.relief) !== null),
 	normalStrength: (d) => isUuid(d.uuid) && Number.isFinite(d.value),
 	animation: hasUuid,
 	character: (d) => isUuid(d.uuid) && !!d.character && typeof d.character === 'object' && !isArray(d.character),
@@ -372,6 +379,9 @@ const PARAM_SHAPES = {
 	fluid: hasUuid,
 	sprite: hasUuid,
 	layer2d: hasUuid,
+	// cloth / rope: a small plain object (a few numbers, 64 pins at most), or null = no more
+	cloth: (d) => isUuid(d.uuid) && smallBlock(d.cloth),
+	rope: (d) => isUuid(d.uuid) && smallBlock(d.rope),
 	fluidEmitter: hasUuid,
 	flowPath: hasUuid,
 	portal: hasUuid,
@@ -429,6 +439,7 @@ const PARAM_SHAPES = {
 	},
 	bubbles: (d) => PARAM_SHAPES.water(d),
 	pour: (d) => PARAM_SHAPES.water(d),
+	wet: (d) => PARAM_SHAPES.water(d),
 	device: hasUuid,
 	camera: hasUuid,
 	// section-cut: three booleans, or null (removed); anything else is refused before the applier
@@ -515,6 +526,8 @@ export const VALIDATORS = {
 	// 102 M3: a stamped mark (applyDecalStamp re-checks and clamps every field)
 	decalstamp: (d) =>
 		typeof d.id === 'string' && d.id.length <= 64 && isUuid(d.target) && isNumberArray(d.pose) && d.pose.length === 16 && (d.image === undefined || (typeof d.image === 'string' && d.image.length <= 128)),
+	// cloth tore: rips n.. of this run (applyClothTear re-checks every rip)
+	clothtear: (d) => isUuid(d.uuid) && d.n >= 0 && isArray(d.rips) && d.rips.length <= 160 && d.rips.every(isNumberArray),
 	seqdelete: (d) => typeof d.id === 'string' && d.id.length <= 64,
 	seqs: (d) => !!d.seqs && typeof d.seqs === 'object' && !Array.isArray(d.seqs),
 	// 50 Y1: shared text — a document key (`n:<graph>:<node>` / `f:<name>`) and Yjs's own binary
@@ -659,14 +672,14 @@ export const VALIDATORS = {
 		typeof d.id === 'string' && typeof d.ok === 'boolean' && (d.gap == null || typeof d.gap === 'boolean') && (d.error == null || (typeof d.error === 'string' && d.error.length <= 300)) &&
 		(d.result == null || (typeof d.result === 'object' && !Array.isArray(d.result))),
 	// 85 rule 7: the Allow / Deny question for a scene-wide look change (agent/confirmGate.js)
-	agentconfirmreq: (d) => typeof d.id === 'string' && d.id.length <= 64 && typeof d.tool === 'string' && d.tool.length <= 40 && typeof d.summary === 'string' && d.summary.length <= 400 && (d.ref == null || (typeof d.ref === 'string' && d.ref.length <= 80)) && (d.own == null || d.own === 'chat') &&
+	agentconfirmreq: (d) => typeof d.id === 'string' && d.id.length <= 64 && typeof d.tool === 'string' && d.tool.length <= 40 && typeof d.summary === 'string' && d.summary.length <= 400 && (d.ref == null || (typeof d.ref === 'string' && d.ref.length <= 80)) && (d.own == null || d.own === 'chat') && (d.program == null || (typeof d.program === 'string' && d.program.length <= 60_000)) &&
 		// settings-map-114 (strict): the additive fields have one shape each, and a question carries NO trust field
 		(d.kind == null || (typeof d.kind === 'string' && d.kind.length <= 24)) && (d.who == null || (typeof d.who === 'string' && d.who.length <= 80)) &&
 		(d.relay == null || (typeof d.relay === 'object' && !Array.isArray(d.relay) && typeof d.relay.asker === 'string' && d.relay.asker.length <= 80)) &&
 		d.grant === undefined && d.until === undefined && d.trust === undefined && d.level === undefined && d.duration === undefined,
 	// 113-final Q6b: the host's / an admin's "Mute AI lines" for a person (display only)
 	connectormute: (d) => typeof d.to === 'string' && d.to.length > 0 && d.to.length <= 64 && typeof d.mute === 'boolean',
-	agentconfirmans: (d) => typeof d.id === 'string' && d.id.length <= 64 && typeof d.allow === 'boolean' && (d.error == null || (typeof d.error === 'string' && d.error.length <= 300)) &&
+	agentconfirmans: (d) => typeof d.id === 'string' && d.id.length <= 64 && typeof d.allow === 'boolean' && (d.error == null || (typeof d.error === 'string' && d.error.length <= 300)) && (d.busy == null || (d.busy === true && !d.allow)) &&
 		// settings-map-114 (strict): how long the host's yes stands (words for the asker's reply), only on a yes
 		(d.grant == null || (d.allow === true && (d.grant === 'session' || d.grant === 'task' || d.grant === 'hour'))) &&
 		(d.until == null || (d.grant != null && typeof d.until === 'number' && Number.isFinite(d.until) && d.until >= 0 && d.until <= 3600)),

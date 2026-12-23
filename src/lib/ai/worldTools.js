@@ -11,6 +11,7 @@
 // node editor's flow-node path for a sound, sceneMusic for the track — so peers, the viewer gate and the A8 log
 // behave as for the panels, and ONE undo takes a call back (the caller's history batch). Everything heavy loads on
 // first use: this module is reached from tools.js by a dynamic import.
+import { needWind } from '../wind/windField.js';
 import { get } from 'svelte/store';
 import { refProblem } from './objectRefScene.js';
 import * as THREE from 'three';
@@ -130,7 +131,7 @@ async function photoImage(photo) {
 }
 
 /** set_material's map names -> the material's map keys (105-noise: the noise defaults are per row) */
-const MAP_ROW_KEYS = { albedo: 'map', normal: 'normalMap', roughness: 'roughnessMap', metalness: 'metalnessMap', emissive: 'emissiveMap', ao: 'aoMap' };
+const MAP_ROW_KEYS = { albedo: 'map', normal: 'normalMap', roughness: 'roughnessMap', metalness: 'metalnessMap', emissive: 'emissiveMap', ao: 'aoMap', height: 'bumpMap' };
 
 /**
  * 105-noise: a generated noise texture → a library image (the same add_image path as a pattern: encoded, hashed,
@@ -139,7 +140,7 @@ const MAP_ROW_KEYS = { albedo: 'map', normal: 'normalMap', roughness: 'roughness
  * @returns {Promise<{hash: string, name: string, wrote: any} | {error: string}>}
  */
 export async function noiseImage(spec, slot, seen = new Map()) {
-	const { parseNoiseSpec } = await import('$lib/image/noiseCore.js');
+	const { parseNoiseSpec } = await import('$lib/image/noiseRun');
 	const key = /** @type {Record<string, string>} */ (MAP_ROW_KEYS)[slot] ?? 'map';
 	const parsed = parseNoiseSpec(spec, key);
 	if ('error' in parsed) return parsed;
@@ -1119,7 +1120,7 @@ async function scatterTool(args) {
 	if (avoid.rects.length) made.set.gen = { ...made.set.gen, avoid: avoid.rects };
 	// mcp-diorama2 (23): every asset of one call is ONE set (a weighted mix), under the id you name if you name one
 	if (args.id !== undefined) made.set.id = args.id;
-	const id = tp.addScatterSet(object.uuid, made.set);
+	const id = tp.addScatterSet(object.uuid, { ...(await needWind())?.plantWind(made.set), ...made.set });
 	if (!id) return { error: 'the scatter set was refused (a surface holds up to 8 sets; it must be a terrain or a mesh)' };
 	const instances = tp.scatterInstancesOf(object.uuid, id);
 	return { updated: [{ uuid: object.uuid, ok: true, set: id, assets: sources.length, instances: Array.isArray(instances) ? instances.length : undefined }] };

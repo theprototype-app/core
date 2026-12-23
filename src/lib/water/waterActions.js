@@ -28,7 +28,7 @@ const STREAM_MS = 150;
 const SETTLE_MS = 400;
 
 /** @param {string} uuid */
-function objectOf(uuid) {
+export function objectOf(uuid) {
 	return get(objectsGroup)?.getObjectByProperty('uuid', uuid);
 }
 
@@ -40,7 +40,7 @@ function poke() {
 /** @param {any} v */
 const clone = (v) => (v == null ? null : JSON.parse(JSON.stringify(v)));
 
-/** @param {string} uuid @param {'water'|'bubbles'|'pour'} key @param {any} value */
+/** @param {string} uuid @param {'water'|'bubbles'|'pour'|'wet'} key @param {any} value */
 function send(uuid, key, value) {
 	/** @type {any} */
 	const peer = get(peers);
@@ -52,10 +52,10 @@ const gestures = new Map();
 
 /**
  * Write userData[key] now; replicate + record one undo entry, coalescing a burst of edits.
- * @param {string} uuid @param {'water'|'bubbles'|'pour'} key @param {any} value null = remove
+ * @param {string} uuid @param {'water'|'bubbles'|'pour'|'wet'} key @param {any} value null = remove
  * @param {{immediate?: boolean}} [opts]
  */
-function write(uuid, key, value, opts = {}) {
+export function writeObjectKey(uuid, key, value, opts = {}) {
 	const object = objectOf(uuid);
 	if (!object) return false;
 	const gk = uuid + ':' + key;
@@ -128,7 +128,7 @@ export function flushWaterEdits() {
  */
 export function setObjectWater(uuid, blob, opts = {}) {
 	const value = blob ? normalizeWater(blob) : null;
-	return write(uuid, 'water', value, { immediate: !opts.gesture });
+	return writeObjectKey(uuid, 'water', value, { immediate: !opts.gesture });
 }
 
 /**
@@ -142,7 +142,7 @@ export function updateObjectWater(uuid, patch, opts = {}) {
 	const cur = normalizeWater(object.userData.water);
 	const next = { ...cur, ...patch };
 	for (const k of ['look', 'waves', 'bubbles']) if (patch[k]) next[k] = { ...cur[k], ...patch[k] };
-	return write(uuid, 'water', normalizeWater(next), { immediate: !!opts.immediate });
+	return writeObjectKey(uuid, 'water', normalizeWater(next), { immediate: !!opts.immediate });
 }
 
 /** Apply a built-in preset, keeping the object's shape + level. @param {string} uuid @param {string} key */
@@ -188,7 +188,7 @@ export function burstWaterBubbles(uuid) {
 
 /** @param {string} uuid @param {any} config null = remove */
 export function setObjectBubbles(uuid, config) {
-	return write(uuid, 'bubbles', config ? { ...BUBBLE_DEFAULTS, ...STANDALONE_BUBBLES, enabled: true, ...config } : null, {
+	return writeObjectKey(uuid, 'bubbles', config ? { ...BUBBLE_DEFAULTS, ...STANDALONE_BUBBLES, enabled: true, ...config } : null, {
 		immediate: true
 	});
 }
@@ -198,7 +198,7 @@ export function updateObjectBubbles(uuid, patch, opts = {}) {
 	const object = objectOf(uuid);
 	if (!object?.userData.bubbles) return false;
 	const next = resolveBubbles({ ...object.userData.bubbles, ...patch });
-	return write(uuid, 'bubbles', next, { immediate: !!opts.immediate });
+	return writeObjectKey(uuid, 'bubbles', next, { immediate: !!opts.immediate });
 }
 
 // ── 36-fb-water F17: pour emitters (userData.pour, any object) ────────────────────────────
@@ -214,14 +214,14 @@ export function setObjectPour(uuid, config) {
 	const object = objectOf(uuid);
 	if (!object) return false;
 	const base = object.userData?.water ? RIM_SPOUT : {};
-	return write(uuid, 'pour', config ? normalizePour({ ...base, ...config, enabled: config.enabled ?? true }) : null, { immediate: true });
+	return writeObjectKey(uuid, 'pour', config ? normalizePour({ ...base, ...config, enabled: config.enabled ?? true }) : null, { immediate: true });
 }
 
 /** @param {string} uuid @param {any} patch @param {{immediate?: boolean}} [opts] */
 export function updateObjectPour(uuid, patch, opts = {}) {
 	const object = objectOf(uuid);
 	if (!object?.userData.pour) return false;
-	return write(uuid, 'pour', normalizePour({ ...object.userData.pour, ...patch }), { immediate: !!opts.immediate });
+	return writeObjectKey(uuid, 'pour', normalizePour({ ...object.userData.pour, ...patch }), { immediate: !!opts.immediate });
 }
 
 /** Add ▸ Water ▸ Pour: a small spout marker that pours (the Bubbles marker's shape). @param {any} object */

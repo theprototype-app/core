@@ -32,6 +32,8 @@
 // `scan()` runs every frame (a burst fires and lives for half a second; a once-a-second pass would miss it whole).
 import { fxCoverKind, DEFORM_COVERED } from './cinematicCore.js';
 import { deformSpecsOf } from '../vertexDeform.js';
+/** windCore.js GUST_RATES (rad/s), as the GLSL carries them: an import here would fetch the wind with every Cinematic view */
+const GUST_RATES = [1.9477874, 0.84823];
 
 const TAU = 6.2831853;
 const TWIN = 'cinematic-fx';
@@ -39,10 +41,10 @@ const TWIN = 'cinematic-fx';
 export const FX_LAYER = 27;
 
 /**
- * @param {{ W: any, T: any, scene: any, glCanvas: HTMLCanvasElement }} o
+ * @param {{ W: any, T: any, scene: any, glCanvas: HTMLCanvasElement, wet?: any }} o wet = wetCover.js (the falling rain's twin)
  */
 export function createFxCover(o) {
-	const { W, T, scene, glCanvas } = o;
+	const { W, T, scene, glCanvas, wet } = o;
 	const {
 		uniform, attribute, bufferAttribute, positionGeometry, modelViewMatrix, cameraProjectionMatrix, cameraViewMatrix,
 		varying, select, texture, screenUV, vec2, vec3, vec4, float, mix, clamp, pow, exp, sin, cos, sqrt, cross, length, dot, min, max,
@@ -60,11 +62,11 @@ export function createFxCover(o) {
 
 	/** @type {Map<any, any>} source object -> its twin record */
 	const twins = new Map();
-	/** @type {Map<any, { mesh: any, sig: string }>} deformer clone material -> its record */
+	/** @type {Map<any, { mesh: any, sig: string, key: () => string }>} deformer clone material -> its record */
 	const deforms = new Map();
 	/** @type {Set<any>} source materials hidden while the view is on */
 	const hidden = new Set();
-	const stats = { particles: 0, bursts: 0, bubbles: 0, drops: 0, deform: 0, scanMs: 0 };
+	const stats = { particles: 0, bursts: 0, bubbles: 0, drops: 0, rain: 0, deform: 0, scanMs: 0 };
 	let frame = 0;
 
 	/**
@@ -129,8 +131,8 @@ export function createFxCover(o) {
 			const burst = U.uMode.greaterThanEqual(0.5);
 			return { li, age: select(burst, ageB, ageC), alive: select(burst, select(deadB, float(0), float(1)), float(1)) };
 		}
-		/** where that particle is at `age`, in the object's frame (the world in world mode) @param {any} r @param {any} r2 @param {any} origin @param {any} vel @param {any} age @param {any} li */
-		function simPos(r, r2, origin, vel, age, li) {
+		/** where that particle is at `age`, in the object's frame (the world in world mode) @param {any} r @param {any} r2 @param {any} origin @param {any} vel @param {any} age @param {any} now the slot's age this frame @param {any} li */
+		function simPos(r, r2, origin, vel, age, now, li) {
 			const t = clamp(age.div(li), 0, 1);
 			const ph = r.y.mul(TAU);
 			const ca = mix(float(1), cos(U.uAngle), r.x);
@@ -163,6 +165,12 @@ export function createFxCover(o) {
 			const turb = vec3(sin(age.mul(f1).mul(3).add(r2.x.mul(TAU))), sin(age.mul(f2).mul(2.2).add(r2.y.mul(TAU))), cos(age.mul(f1).mul(2.6).add(r2.z.mul(TAU))));
 			disp = disp.add(turb.mul(select(U.uTurbulence.greaterThan(0.001), U.uTurbulence, float(0)).mul(0.3).mul(t)));
 			disp = disp.add(U.uWind.mul(age));
+			// windCore.carriedSeconds, as in particleShader.js
+			const [wa, wb] = GUST_RATES;
+			const pa = U.uGust.x.sub(now.mul(wa));
+			const pb = U.uGust.y.sub(now.mul(wb));
+			const swing = cos(pa).sub(cos(pa.add(age.mul(wa)))).mul(0.6 / wa).add(cos(pb).sub(cos(pb.add(age.mul(wb)))).mul(0.4 / wb));
+			disp = disp.add(U.uBlow.mul(age.add(U.uGust.z.mul(0.6).mul(swing))).mul(float(1).sub(float(1).sub(exp(age.mul(-2))).mul(0.5).div(max(age, 1e-3)))));
 			const p = posBase.add(disp);
 			// the ground: x/z stop where the fall crossed it, the age past it drives the splash / the settled fade
 			const hit = U.uFall.greaterThan(0).and(p.y.lessThan(U.uFall.negate()));
@@ -201,7 +209,7 @@ export function createFxCover(o) {
 		const S = sim(U);
 		const { li, age, alive } = S.slotAge(r, r2, A('aIndex'));
 		const t = clamp(age.div(li), 0, 1);
-		const { p, landed } = S.simPos(r, r2, A('aOrigin'), A('aVel'), age, li);
+		const { p, landed } = S.simPos(r, r2, A('aOrigin'), A('aVel'), age, age, li);
 		const mv = modelViewMatrix.mul(vec4(p, 1));
 		const size = mix(U.uSizeStart, U.uSizeEnd, t).mul(r2.z.mul(0.4).add(0.8)).mul(select(landed.greaterThan(0).and(U.uGround.lessThan(1.5)), landed.mul(3).add(1), float(1)));
 		const px = min(size.mul(U.uSizeScale).div(max(mv.z.negate(), 0.1)), 256);
@@ -260,9 +268,9 @@ export function createFxCover(o) {
 			const eps = max(U.uTrail.div(max(U.uSegs, 1)), 0.004).mul(0.5);
 			const origin = attribute('aOrigin', 'vec3');
 			const vel = attribute('aVel', 'vec3');
-			const { p, landed } = S.simPos(r, r2, origin, vel, segAge, li);
-			const a = S.simPos(r, r2, origin, vel, max(segAge.sub(eps), 0), li).p;
-			const b = S.simPos(r, r2, origin, vel, segAge.add(eps), li).p;
+			const { p, landed } = S.simPos(r, r2, origin, vel, segAge, age, li);
+			const a = S.simPos(r, r2, origin, vel, max(segAge.sub(eps), 0), age, li).p;
+			const b = S.simPos(r, r2, origin, vel, segAge.add(eps), age, li).p;
 			const mv = modelViewMatrix.mul(vec4(p, 1));
 			const path = modelViewMatrix.mul(vec4(b.sub(a), 0)).xyz;
 			const t = clamp(segAge.div(li), 0, 1);
@@ -282,8 +290,8 @@ export function createFxCover(o) {
 			const rN = attribute('aRandN', 'vec4');
 			const r2N = attribute('aRand2N', 'vec4');
 			const B = S.slotAge(rN, r2N, attribute('aIndexN', 'float'));
-			const { p, landed } = S.simPos(r, r2, attribute('aOrigin', 'vec3'), attribute('aVel', 'vec3'), A.age, A.li);
-			const pN = S.simPos(rN, r2N, attribute('aOriginN', 'vec3'), attribute('aVelN', 'vec3'), B.age, B.li).p;
+			const { p, landed } = S.simPos(r, r2, attribute('aOrigin', 'vec3'), attribute('aVel', 'vec3'), A.age, A.age, A.li);
+			const pN = S.simPos(rN, r2N, attribute('aOriginN', 'vec3'), attribute('aVelN', 'vec3'), B.age, B.age, B.li).p;
 			const end = attribute('aEnd', 'float').lessThan(0.5);
 			const older = select(end, A.age, B.age);
 			const younger = select(end, B.age, A.age);
@@ -450,6 +458,8 @@ export function createFxCover(o) {
 			for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) d = d.add(arr.element(i + nx * (j + ny * k)).mul(wu[i].mul(wv[j]).mul(ww[k])));
 			return p.add(u.latFromOwner.mul(d).mul(u.latMix));
 		},
+		// an object's own wetness rides the deformer clone but moves nothing
+		wet: (_u, p) => p,
 		jiggle(u, p) {
 			const rel = p.sub(u.jPivot);
 			const w = pow(clamp(length(rel).div(max(u.jRadius, 1e-4)), 0, 1), u.jFalloff);
@@ -470,7 +480,36 @@ export function createFxCover(o) {
 			const D = u.wsDrive;
 			const plant = D.x.mul(U).mul(U).mul(sin(D.z.mul(TAU).add(P)).mul(0.35).add(0.65)).add(D.x.mul(D.w).mul(0.15).mul(U).mul(sin(D.z.mul(TAU * 3.7).add(P.mul(7)))));
 			const flag = D.x.mul(U).mul(sin(U.mul(u.wsRange.y).mul(D.y).sub(D.z).mul(TAU))).add(D.x.mul(D.w).mul(0.2).mul(U).mul(sin(D.z.mul(TAU * 2.3).add(P.mul(5)))));
-			return p.add(u.wsFromRoot.mul(u.wsBend.mul(select(u.wsMode.lessThan(0.5), plant, flag))));
+			// a cloth in the scene wind (swayNodes.js wsFold, the position half; its normal stays flat here)
+			const S = u.wsBlow.w.sub(1).mul(TAU);
+			const C = dot(R, u.wsCross).mul(D.y);
+			const L = U.mul(u.wsRange.y).mul(D.y);
+			const warp = sin(C.mul(3.1).add(L.mul(2.3)).add(S).sub(D.z.mul(TAU * 0.4))).mul(0.9);
+			const size = sin(C.mul(4.3).sub(L.mul(1.9)).add(S.mul(2)).add(D.z.mul(TAU * 0.3))).mul(0.4).add(0.75);
+			const fold = D.x.mul(U).mul(size.mul(T.asin(sin(L.add(C.mul(0.35)).sub(D.z).mul(TAU).add(warp)).mul(0.92)).div(1.1681)).add(exp(U.mul(-3)).mul(0.8).mul(sin(C.mul(1.8).add(L.mul(0.6)).mul(TAU).add(S)))).add(sin(L.mul(2.1).add(C.mul(0.9)).sub(D.z.mul(1.7)).mul(TAU).add(S)).mul(0.2)));
+			const off = select(u.wsMode.lessThan(0.5), plant, select(u.wsBlow.w.greaterThan(0.5), fold, flag));
+			return p.add(u.wsFromRoot.mul(u.wsBend.mul(off).add(u.wsCross.mul(select(u.wsBlow.w.greaterThan(0.5), off.mul(0.35), float(0)))).add(u.wsBlow.xyz.mul(pow(U, 1.5)))));
+		},
+		// wind/scatterWind.js: p is already in the host's frame here (three applies the instance matrix first)
+		scatterwind(u, p) {
+			const G = u.swGust;
+			const U = clamp(positionGeometry.y.sub(u.swLeaf.x).mul(u.swLeaf.y), 0, 1);
+			// where the copy stands and which way it is up. By reference: a set's meshes share one material, and each has its
+			// own matrices (a buffer named here would be the first mesh's for all of them)
+			const m = T.referenceAttribute('instanceMatrix', 'mat4');
+			const upright = m.element(1).xyz;
+			const tall = max(length(upright), 1e-6);
+			const at = { origin: m.element(3).xyz, up: upright.div(tall), tall };
+			const lag = dot(at.origin, u.swDir.xyz).mul(G.w);
+			const g = sin(G.x.sub(lag.mul(GUST_RATES[0]))).mul(0.6).add(sin(G.y.sub(lag.mul(GUST_RATES[1]))).mul(0.4)).mul(G.z).mul(0.6).add(1).pow(2);
+			const S = u.swDir.w.mul(g.add(sin(u.swLeaf.z.add(dot(at.origin, vec3(2.1, 1.7, 2.6)))).mul(0.2)));
+			const H = at.tall.div(u.swLeaf.y);
+			const A = clamp(S.mul(2).div(H), 1e-4, 1.1);
+			const a = A.mul(U);
+			const x = dot(p.sub(at.origin), u.swDir.xyz);
+			const flutter = min(u.swDir.w.mul(0.06), 0.02).mul(U).mul(sin(u.swLeaf.z.mul(3).add(dot(p, vec3(9, 7, 8)))));
+			const along = H.mul(float(1).sub(cos(a))).div(A).add(x.mul(cos(a).sub(1))).add(flutter);
+			return p.add(u.swDir.xyz.mul(along)).add(at.up.mul(H.mul(sin(a).div(A).sub(U)).sub(x.mul(sin(a)))));
 		},
 		waterflow(u, p) {
 			const R = u.wfToRoot.mul(vec4(p, 1)).xyz;
@@ -609,6 +648,7 @@ export function createFxCover(o) {
 			const { m } = bubbleMaterial(sm);
 			return addTwin(obj, obj.geometry, m, null, kind);
 		}
+		if (kind === 'rain' && wet) return addTwin(obj, obj.geometry, wet.rainMaterial(sm, obj.name === 'rain-splashes', { material: fxMaterial, place }), null, kind);
 		return null;
 	}
 
@@ -622,13 +662,20 @@ export function createFxCover(o) {
 			if (rec) undoDeform(m);
 			return;
 		}
-		m.positionNode = deformNode(specs);
+		if (rec) m.customProgramCacheKey = rec.key;
+		const key = m.customProgramCacheKey;
+		const node = (m.positionNode = deformNode(specs));
+		// a deformer's program key says only its kind, and the renderer shares a build (with the FIRST material's uniform
+		// nodes) between equal keys: two swaying objects were both drawn with the settings of one
+		m.customProgramCacheKey = () => key.call(m) + '|node' + node.id;
 		m.needsUpdate = true;
-		deforms.set(m, { mesh, sig });
+		deforms.set(m, { mesh, sig, key });
 	}
 
 	/** @param {any} m */
 	function undoDeform(m) {
+		const rec = deforms.get(m);
+		if (rec) m.customProgramCacheKey = rec.key;
 		delete m.positionNode;
 		m.needsUpdate = true;
 		deforms.delete(m);
@@ -679,12 +726,13 @@ export function createFxCover(o) {
 		});
 		for (const r of [...twins.values()]) if (r.seen !== frame) dropTwin(r);
 		for (const m of [...deforms.keys()]) if (!liveDeform.has(m)) undoDeform(m);
-		stats.particles = stats.bursts = stats.bubbles = stats.drops = 0;
+		stats.particles = stats.bursts = stats.bubbles = stats.drops = stats.rain = 0;
 		for (const r of twins.values()) {
 			if (r.kind === 'particles') stats.particles++;
 			else if (r.kind === 'burst') stats.bursts++;
 			else if (r.kind === 'bubbles') stats.bubbles++;
 			else if (r.kind === 'drops') stats.drops++;
+			else if (r.kind === 'rain') stats.rain++;
 		}
 		stats.deform = deforms.size;
 		stats.scanMs = performance.now() - t0;

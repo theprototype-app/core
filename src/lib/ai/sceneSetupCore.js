@@ -1,5 +1,7 @@
 import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
+import { stormFrom, STORM_PRESETS } from '../storm/stormPresets.js';
 import { resolveLook, stateFromLook, lookFromState, lookNameOf, sanitizeLooks, MAX_LOOKS } from '../tpenvCore.js'; // tpenv-v1
+import { windOf, MAX_WIND } from '../wind/windOf.js';
 // Roadmap 85 H3-H7 — the PURE half of the scene-setup tools (imports nothing; the unit layer runs it).
 //
 //   set_sky          a look preset, an HDRI sky by name (+ rotation, strength, blur, Sky quality, minimum), the
@@ -49,6 +51,30 @@ export const SKY_QUALITY_WORDS = ['auto', 'standard', 'high', 'max'];
 /** a FogExp2 density is turned into the linear fog the scene renders: ~98% fogged at 2 / density */
 export const DENSITY_FAR = 2;
 
+/** set_sky {storm}: a preset name, fields over a preset, or null = none
+ * @param {any} ask @returns {{storm: any, words: string[]} | {error: string}} */
+export function planStorm(ask) {
+	const keys = ['style', 'intensity', 'rate', 'near', 'far', 'bolts', 'thunder', 'clouds', 'color'];
+	const odd = ask && typeof ask === 'object' && !Array.isArray(ask) ? Object.keys(ask).find((k) => !keys.includes(k)) : undefined;
+	if (odd !== undefined) return { error: 'storm.' + odd.slice(0, 40) + ': one of ' + keys.join(', ') };
+	const storm = stormFrom(ask && typeof ask === 'object' && 'style' in ask ? { ...ask, style: undefined, preset: ask.style } : ask);
+	if (storm === undefined) return { error: 'storm: off, ' + Object.keys(STORM_PRESETS).join(', ') + ', or {style, intensity 0-1, rate (strikes a minute), near, far (m), bolts, thunder, clouds 0-1, color}' };
+	if (!storm) return { storm, words: ['no storm'] };
+	// a style's name says how it is only while nothing else in it was changed (the rate is told anyway); otherwise the numbers do
+	const own = typeof ask === 'string' || Object.keys(ask).every((k) => k === 'style' || k === 'rate' || k === 'color');
+	const how = own ? 'a ' + (typeof ask === 'string' ? ask : (ask.style ?? 'rolling')) + ' storm with lightning' : 'a custom storm with lightning from ' + Math.round(storm.near) + ' m, strength ' + Math.round(storm.intensity * 100) + ' %';
+	return { storm, words: [how + ', ' + storm.rate + ' strikes a minute' + (storm.thunder ? ', thunder' : '')] };
+}
+
+/** set_sky's question, in the order it is read: it is cut at a length, so what moves or flashes for everyone comes
+ * first and a look's name, which the caller chose, comes after. @param {{storm?: string[], wind?: string[], named?: string[], sky?: string[], rain?: boolean}} w */
+export function skyWords({ storm = [], wind = [], named = [], sky = [], rain = false }) {
+	const r = rain ? 1 : 0; // planSky names the rain first
+	return [...storm, ...wind, ...sky.slice(0, r), ...named, ...sky.slice(r)];
+}
+/** a look's name in a question @param {string} name */
+const shortName = (name) => (name.length > 24 ? name.slice(0, 23) + '…' : name);
+
 /**
  * Plan a set_sky call.
  * @param {any} args
@@ -58,12 +84,17 @@ export const DENSITY_FAR = 2;
  */
 export function planSky(args, now) {
 	const a = args ?? {};
-	const keys = ['preset', 'hdri', 'sky', 'background', 'gradient', 'fog', 'exposure'];
-	if (!keys.some((k) => a[k] !== undefined)) return { error: 'nothing to set: give preset, hdri, background, fog or exposure' };
+	const keys = ['preset', 'hdri', 'sky', 'background', 'gradient', 'fog', 'exposure', 'rain'];
+	if (!keys.some((k) => a[k] !== undefined)) return { error: 'nothing to set: give preset, hdri, background, fog, exposure, rain or wind' };
 	/** @type {string[]} */
 	const words = [];
 	/** @type {string[]} */
 	const warnings = [];
+	if (a.rain !== undefined && a.rain !== null) {
+		if (typeof a.rain !== 'object' || Array.isArray(a.rain)) return { error: 'rain: {level 0-1, puddles 0-1, seconds} or null for none' };
+		for (const k of ['level', 'puddles', 'dry', 'seconds']) if (a.rain[k] !== undefined && !finite(a.rain[k])) return { error: 'rain.' + k + ' is a number' };
+	}
+	if (a.rain !== undefined) words.push(a.rain === null || a.rain.level === 0 ? 'no rain' : 'the rain');
 	let presetKey = now.preset;
 	let payload = JSON.parse(JSON.stringify(now.payload ?? {}));
 	if (a.preset !== undefined) {
@@ -545,6 +576,34 @@ export function planPlayCamera(args) {
 }
 
 /**
+ * set_sky's `wind`: a preset name, {strength, direction, gust} over the wind now, or null for still air. Out of range
+ * is refused with the range, never clamped.
+ * @param {any} v @param {any} now the scene's wind @param {Record<string, any>} presets WIND_PRESETS (in the wind's lazy file)
+ * @returns {{wind: any, words: string} | {error: string}}
+ */
+export function planWind(v, now, presets) {
+	const cur = windOf(now);
+	/** @type {any} */
+	let wind = null;
+	if (typeof v === 'string') {
+		const key = v.trim().toLowerCase();
+		if (!Object.hasOwn(presets, key)) return { error: 'wind "' + v.slice(0, 40) + '": one of ' + Object.keys(presets).join(', ') + ', or {strength, direction, gust}' };
+		const p = presets[key];
+		wind = p && { ...p, direction: cur?.direction ?? p.direction };
+	} else if (v !== null) {
+		if (typeof v !== 'object' || Array.isArray(v)) return { error: 'wind: a preset name, {strength, direction, gust} or null for still air' };
+		const range = /** @type {Record<string, [number, number, string]>} */ ({ strength: [0, MAX_WIND, 'm/s'], direction: [-180, 180, 'degrees it blows toward (0 = +x, 90 = -z)'], gust: [0, 1, ''] });
+		for (const k of Object.keys(v)) {
+			if (!Object.hasOwn(range, k)) return { error: 'wind.' + k.slice(0, 40) + ': not a wind field (strength, direction, gust)' };
+			const [lo, hi, unit] = range[k];
+			if (typeof v[k] !== 'number' || !(v[k] >= lo && v[k] <= hi)) return { error: ('wind.' + k + ': ' + lo + ' to ' + hi + ' ' + unit).trim() };
+		}
+		wind = windOf({ ...(cur ?? presets.breeze), ...v });
+	}
+	return { wind, words: wind ? 'wind ' + wind.strength + ' m/s toward ' + wind.direction + '°, gusts ' + Math.round(wind.gust * 100) + ' %' : 'no wind' };
+}
+
+/**
  * tpenv-v1: set_sky's named looks. `preset` may name a scene or project look (scene > project > built-in; a
  * built-in stays planSky's own), `saveLook` saves the result as a scene look. Returns the look's state to plan
  * from (null = the current one), the args left for planSky, and the scene's next looks (when saving).
@@ -564,7 +623,7 @@ export function planNamedLook(args, layers) {
 		const held = Object.keys(layers.scene ?? {});
 		if (!held.some((k) => k.toLowerCase() === saveAs?.toLowerCase()) && held.length >= MAX_LOOKS) return { error: 'saveLook: the scene already holds ' + MAX_LOOKS + ' looks' };
 		delete a.saveLook;
-		words.push('save it as the look "' + saveAs + '"');
+		words.push('save it as the look "' + shortName(saveAs) + '"');
 	}
 	let base = null;
 	if (typeof a.preset === 'string') {
@@ -572,11 +631,11 @@ export function planNamedLook(args, layers) {
 		if (hit && hit.from !== 'builtin') {
 			base = stateFromLook(hit.look, layers.builtins);
 			delete a.preset;
-			words.unshift('the ' + hit.from + ' look "' + hit.name + '"');
+			words.unshift('the ' + hit.from + ' look "' + shortName(hit.name) + '"');
 		}
 	}
 	// planSky runs when there is more to set, or when nothing named was asked (it then says what to give)
-	const more = ['preset', 'hdri', 'sky', 'background', 'gradient', 'fog', 'exposure'].some((k) => a[k] !== undefined) || (!base && !saveAs);
+	const more = ['preset', 'hdri', 'sky', 'background', 'gradient', 'fog', 'exposure', 'rain'].some((k) => a[k] !== undefined) || (!base && !saveAs && a.storm === undefined);
 	return { rest: a, base, words, saveAs, more };
 }
 

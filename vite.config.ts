@@ -460,7 +460,8 @@ export default defineConfig({
 						// recording, video, moment and bake files import them STATICALLY, so a bake applied or a recording opened (and every
 						// test page, whose debug rows preload the bake files) fetched the field clipboard, the Profiler store and the look
 						// writer with them, and a load of this file could never fail on its own.
-						{ name: 'first-use', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](fieldClipboard|perf[\\/]perfStore|gltfLookExport|gltfLookPointers)\.js$/ },
+						// + the wind (wind/windField.js needWind is its door): the runtime, scattered plants in it, Wind Sway and Flowing Water.
+						{ name: 'first-use', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](fieldClipboard|perf[\\/]perfStore|gltfLookExport|gltfLookPointers|wind[\\/](windRuntime|windCore|windPresets|scatterWind)|motion[\\/](swayNodes|swayCore))\.js$/ },
 						// play-boot-room (files: group, never add): VR game input left both boots (Scene starts it when the VR controls load).
 						// It and the small VR game-surface files only it and a few lazy VR / HUD files import ride ONE lazy file, not five.
 						{ name: 'vr-game-input', priority: 50, test: /[\\/]src[\\/]lib[\\/](vr[\\/](vrGameInput|vrGamePanel|vrRecIndicator)|hudCanvasDraw|shellVrRows)\.js$/ },
@@ -471,6 +472,15 @@ export default defineConfig({
 						// build-files-room (files: group, never add): the Code window's kit sources (codeOpen.js globs lib/kit/*.js?raw and loads
 						// them all together on a kit scene's first open), 17 raw-text files of 0.2-2 KB gz each, ride ONE lazy file.
 						{ name: 'kit-sources', priority: 50, test: /[\\/]src[\\/]lib[\\/]kit[\\/][^\\/]+\.js\?raw$/ },
+						// cloth and ropes (softbody/softProps.js loadSoft is the door; softProps itself is boot code), the shapes of scattered
+						// things and "Show colliders" (files: group, never add): ONE lazy file, all of it about shapes in the physics world. NOT
+						// in the engine's file: the Inspector's Cloth section and the AI's settings import from here and must not fetch the
+						// engine. NOT in first-use: they do so statically.
+						{ name: 'soft-run', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](softbody[\\/](?!softProps\.js)[a-zA-Z]+|scatterColliders|colliderHelpers)\.js$/ },
+						// scene effects (files: group, never add): rain, wet surfaces, deep relief, the storm and the layered fog ride ONE lazy file, fetched
+						// with the first of them a scene uses, or their settings. Another scene effect adds its lazy plain-JS files here. Never what the boot holds
+						// (rainCore, wetGate, stormHook, stormState), and plain JS only, as above.
+						{ name: 'scene-effects', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](fogShader|storm[\\/](stormRuntime|stormPresets|thunder)|weather[\\/](wetRuntime|wetMirror|wetShader|wetSources|wetActions|rainFall|rainMath|rainPresets)|relief[\\/](reliefRuntime|reliefShader))\.js$/ },
 						// boot-diet (files: group, never add): 20 tiny editor-only modules of 0.3-3 KB, one lazy file (scripts/editor-bits.cjs has the rules)
 						{ name: 'editor-bits', priority: 50, includeDependenciesRecursively: true, test: createRequire(import.meta.url)('./scripts/editor-bits.cjs').EDITOR_BITS_TEST },
 						{ name: 'sandbox-engine', priority: 50, includeDependenciesRecursively: true, test: /([\\/]node_modules[\\/]quickjs-emscripten-core[\\/]|[\\/]src[\\/]lib[\\/]sandbox[\\/]guest(Sources|Math|Rig)\.js$)/ }

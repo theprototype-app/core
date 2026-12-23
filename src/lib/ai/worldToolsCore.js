@@ -403,7 +403,7 @@ export function stepsForHeight(height, strength) {
 // ---------------------------------------------------------------- W3 scatter rules
 
 /**
- * scatter's arguments → one 51 seeded set ({gen, seed, source(s), tint, sink}). `asset` is a primitive name, a
+ * scatter's arguments → one 51 seeded set ({gen, seed, source(s), tint, sink, wind}). `asset` is a primitive name, a
  * `lib:<hash>` model or a `pack:` id resolved by the caller into a source; `rules` holds the masks.
  * @param {any} args @param {any[]} sources resolved 51 sources (1..8) @returns {{set: any} | {error: string}}
  */
@@ -461,6 +461,10 @@ export function scatterSetOf(args, sources) {
 	if (args.sink !== undefined) {
 		if (typeof args.sink !== 'number' || args.sink < -2 || args.sink > 5) return { error: 'sink: metres -2..5 pushed into the ground' };
 		set.sink = args.sink;
+	}
+	if (args.wind !== undefined) {
+		if (typeof args.wind !== 'number' || args.wind < 0 || args.wind > 1) return { error: 'wind: 0-1, how much it leans in the scene wind' };
+		set.wind = args.wind;
 	}
 	if (args.collider !== undefined) {
 		if (!['none', 'box', 'sphere', 'hull'].includes(args.collider)) return { error: 'collider: none, box, sphere or hull' };

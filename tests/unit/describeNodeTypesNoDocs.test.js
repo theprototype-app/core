@@ -10,7 +10,9 @@ const tool = src.slice(src.indexOf('export async function describeNodeTypesTool'
 describe('describe_node_types without the manual', () => {
 	it('awaits the manual inside a try, with an empty-line fallback (red when the await can throw out of the tool)', () => {
 		expect(tool).toMatch(/let nodeDoc = \(\) => '';/);
-		expect(tool).toMatch(/try \{\s*\(\{ nodeDoc \} = await ensureNodeDocs\(\)\);\s*\} catch \{/);
+		expect(tool).toMatch(/try \{\s*\(\{ nodeDoc, nodeNote \} = await ensureNodeDocs\(\)\);\s*\} catch \{/);
+		expect(tool).toMatch(/let nodeNote = \(\) => '';/);
+		expect(src).toMatch(/note: \(t\) => \(mods\.has\(t\) \? '' : nodeNote\(t\)\)/); // the card's line reaches the AI
 		expect(src.match(/await ensureNodeDocs\(\)/g)?.length).toBe(1);
 	});
 	it('says the descriptions are missing, on a good answer only', () => {

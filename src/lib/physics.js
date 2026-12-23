@@ -69,6 +69,7 @@ import { waterHoles, groundSlabs, holesKey, GROUND_THICK, setLiveGroundHoles } f
 // mac-play-walls-guest: the player's query world on a peer that does not step (a leaf: THREE + colliderDescs, both
 // already here — static, so it costs no chunk; the build's file ceiling is exact)
 import * as queryLib from './sim/queryWorld.js';
+import { softNow } from './softbody/softProps.js'; // E6: ropes that carry a load
 import { playerSolidFilter, hiddenKey } from './sim/playerSolid.js'; // 197-walker-hidden: a leaf
 import { singleFlight } from './sim/singleFlight.js'; // mac-walls-load-hold: one rapier warmup at a time
 
@@ -112,7 +113,7 @@ export const remoteSimulating = writable(null);
  *   samples: {t: number, pos: THREE.Vector3, quat: THREE.Quaternion}[],
  *   lastWritten: {pos: THREE.Vector3, quat: THREE.Quaternion},
  *   lastSent?: {pos: THREE.Vector3, quat: THREE.Quaternion},
- *   colliders: any[], shapeKey: string,
+ *   colliders: any[], shapeKey: string, fresh?: boolean, ahead?: boolean,
  *   oob?: boolean, restSince?: number | null,
  *   preV?: {x: number, y: number, z: number}, ccd?: boolean,
  *   buoy?: {points: Float32Array, weights: Float32Array, volume: number, cellH: number}}} BodyEntry */
@@ -288,8 +289,8 @@ const IMPACT_COOLDOWN_MS = 300; // per-body: a roll/settle can't machine-gun imp
 /** mac-walls-load-hold: rapier's init() is not re-entrant (sim/singleFlight.js says what broke): every caller shares
  * the one warmup in flight. */
 const warmupOnce = singleFlight(async () => {
-	const module = await import('@dimforge/rapier3d-compat');
-	await initQuietly(module);
+	const module = await import('./sim/rapierRuntime.js');
+	await module.init();
 	RAPIER = module;
 });
 /** Pre-load the wasm module (also lets tests warm the vite dep cache) */
@@ -303,30 +304,6 @@ export async function warmup() {
 export async function rapierModule() {
 	await warmup();
 	return RAPIER;
-}
-
-// 30 P0: rapier-compat's own `init()` hands wasm-bindgen's init a bare byte array — the
-// pre-0.2.93 calling convention — and wasm-bindgen answers with "using deprecated
-// parameters for the initialization function; pass a single object instead". The call
-// is INSIDE rapier's bundle (`init` takes no arguments and the inner init is not
-// exported), so there is no single-object form for us to pass, and rapier is a FROZEN
-// dependency (solver behaviour). So the one warning is filtered for the length of that
-// call and nothing else: an exact-prefix match, restored in `finally`, every other
-// console.warn passes straight through.
-const RAPIER_INIT_WARNING = 'using deprecated parameters for the initialization function';
-
-/** @param {any} module */
-async function initQuietly(module) {
-	const warn = console.warn;
-	console.warn = (/** @type {any[]} */ ...args) => {
-		if (typeof args[0] === 'string' && args[0].startsWith(RAPIER_INIT_WARNING)) return;
-		warn.apply(console, args);
-	};
-	try {
-		await module.init();
-	} finally {
-		console.warn = warn;
-	}
 }
 
 /** @param {any} object */
@@ -1049,6 +1026,7 @@ function createCollidersFor(object, body, p, dynamic, entry, knownSpec) {
 		entry.offset = localOf(object.position);
 		entry.initialQuat = invBody.clone().multiply(object.quaternion);
 		entry.colliders = colliders;
+		entry.fresh = false; // new colliders carry no hook yet
 		entry.hull = !!spec.pieces;
 		entry.shapeKey = shapeKeyOf(p, object);
 		// 36-sim I1: rebuilt with the colliders, so a mid-sim shape swap floats right
@@ -1120,6 +1098,7 @@ function createBodyFor(object, p, opts) {
 	// lid — collectParams puts it in the Water group, which is always a SENSOR, so bodies fall
 	// in (buoyancy comes from the water itself) and On Enter / On Exit still fire on it.
 	const { dynamic, kinematic } = opts;
+	if (isSoft(object)) return null; // a curtain is no board: cloth and ropes move in a world of their own
 	const spec = opts.spec ?? specOf(object, p, dynamic);
 	if (!spec) return null; // lights/empties
 	// hull/custom bodies sit at the OBJECT ORIGIN (verts are origin-relative);
@@ -1162,6 +1141,7 @@ function createBodyFor(object, p, opts) {
 		holdUntil: 0,
 		samples: /** @type {any[]} */ ([]),
 		colliders: /** @type {any[]} */ ([]),
+		fresh: false,
 		shapeKey: '',
 		ccd,
 		// the pose WE last wrote — a deviation means someone else (a peer's
@@ -1269,7 +1249,7 @@ async function startSimulation(opts = {}) {
 	// Character Controller in the scene, a run with no dynamic body is the player's world (walls,
 	// floors, sensors) — not "nothing to simulate", and never the selection fallback below (which
 	// would turn the platform you last placed into a falling crate the moment you press Play).
-	const levelRun = opts.play === true || get(isLocked) === true || get(charControl) !== null || !!opts.handoff;
+	const levelRun = opts.play === true || get(isLocked) === true || get(charControl) !== null || !!opts.handoff || softNow()?.hasSoft();
 	if (dynamicUuids.length === 0 && !levelRun) {
 		const selected = get(selectedObject);
 		// 33 P2: never a FUNCTIONAL pack item (a door, a chest): its colliders are the frame
@@ -1295,7 +1275,7 @@ async function startSimulation(opts = {}) {
 
 	// CL-A A6: scene gravity is a replicated singleton (scenePhysics.js); the
 	// live subscription below applies mid-sim changes on the stepping peer
-	world = new RAPIER.World({ x: 0, y: get(sceneGravity), z: 0 });
+	world = RAPIER.simWorld(get(sceneGravity));
 	worldSteps = 0;
 	groundCollider = null;
 	groundHandle = -1;
@@ -2211,13 +2191,13 @@ function stepInner(now) {
 		for (const f of floaters)
 			if (!f.entry.hold && f.entry.buoy)
 				applyBuoyancy(f.entry.body, f.entry.buoy, queryWater, f.floats, gravityY, FIXED_DT, buoyOut);
-		world.step(eventQueue);
-		worldSteps++;
-		// drain per SUBSTEP or events from early substeps get merged/lost
-		eventQueue.drainCollisionEvents((/** @type {number} */ h1, /** @type {number} */ h2, /** @type {boolean} */ started) => {
+		softNow()?.syncRopeLoads(world, RAPIER, worldSteps, (/** @type {string} */ id) => bodies.find((b) => b.object.uuid === id)?.body ?? fixedBodies.get(id), dropLiveJoint);
+		// contacts per SUBSTEP or events from early substeps get merged/lost
+		RAPIER.stepWorld(world, bodies, eventQueue, (/** @type {number} */ h1, /** @type {number} */ h2, /** @type {boolean} */ started) => {
 			if (started) queueContact(h1, h2, now);
 			queueSensorEvent(h1, h2, started); // A3: enter/exit edges
 		});
+		worldSteps++;
 	}
 	const perSubstep = (performance.now() - substepsStarted) / substeps;
 	substepEma = substepEma ? substepEma * 0.8 + perSubstep * 0.2 : perSubstep;
@@ -2258,6 +2238,7 @@ function stepInner(now) {
 		// sleeping body never wakes it).
 		const linear = body.linvel();
 		const spin = body.angvel();
+		RAPIER.freshContacts(entry, spin);
 		const still =
 			Math.hypot(linear.x, linear.y, linear.z) < 0.05 &&
 			Math.hypot(spin.x, spin.y, spin.z) < 0.1;
@@ -2332,7 +2313,7 @@ function queueContact(h1, h2, now) {
 		let speed = null;
 		if (now - (lastAnyImpactAt.get(uuid) ?? -Infinity) >= IMPACT_COOLDOWN_MS) {
 			// the ground and fixed scenery stand still; anything else brings its own velocity
-			const closing = closingSpeed(entry.preV, hit?.entry?.preV ?? null, contactNormal(handle, other));
+			const closing = closingSpeed(entry.preV, hit?.entry?.preV ?? null, RAPIER.contactNormal(world, handle, other));
 			if (closing >= IMPACT_MIN_SPEED) speed = closing;
 		}
 		if (down === null && speed === null) continue;
@@ -2340,79 +2321,10 @@ function queueContact(h1, h2, now) {
 		if (speed !== null) lastAnyImpactAt.set(uuid, now);
 		// 36 X6: and what it hit — the other collider's owner, '' for the ground
 		// 102 M3: + WHERE (world point, the other surface's outward normal) for Stamp decal
-		pendingImpacts.push({ uuid, down, speed, other: hit?.uuid ?? '', contact: contactPlace(handle, other) });
+		pendingImpacts.push({ uuid, down, speed, other: hit?.uuid ?? '', contact: RAPIER.contactPlace(world, handle, other) });
 		if (hit && !hit.sensor && hit.uuid !== uuid && hit.entry?.mode !== 'dynamic')
-			pendingImpacts.push({ uuid: hit.uuid, down, speed, other: uuid, contact: contactPlace(other, handle) });
+			pendingImpacts.push({ uuid: hit.uuid, down, speed, other: uuid, contact: RAPIER.contactPlace(world, other, handle) });
 	}
-}
-
-/**
- * fix-batch-1 #14: the world-space normal of a contact that just started (its sign is
- * irrelevant to the caller), or null when rapier holds no manifold for the pair — the
- * caller then falls back to the vertical, the old landing assumption.
- * @param {number} h1 @param {number} h2 @returns {{x: number, y: number, z: number} | null}
- */
-function contactNormal(h1, h2) {
-	const c1 = world?.getCollider(h1);
-	const c2 = world?.getCollider(h2);
-	if (!c1 || !c2) return null;
-	/** @type {{x: number, y: number, z: number} | null} */
-	let n = null;
-	world.contactPair(c1, c2, (/** @type {any} */ manifold) => {
-		if (n || !manifold.numContacts()) return;
-		const v = manifold.normal();
-		n = { x: v.x, y: v.y, z: v.z };
-	});
-	return n;
-}
-
-/**
- * 102 M3: where a contact that just started touches, in world space, and the normal of the
- * OTHER collider's surface there (pointing out of it, toward `mover`). Null when rapier holds
- * no manifold for the pair. Initiator-local (only the stepping peer has contacts).
- * @param {number} mover @param {number} other @returns {{point: number[], normal: number[]} | null}
- */
-function contactPlace(mover, other) {
-	const c1 = world?.getCollider(mover);
-	const c2 = world?.getCollider(other);
-	if (!c1 || !c2) return null;
-	/** @type {{point: number[], normal: number[]} | null} */
-	let out = null;
-	try {
-		world.contactPair(c1, c2, (/** @type {any} */ manifold, /** @type {boolean} */ flipped) => {
-			if (out || !manifold.numContacts()) return;
-			const n = manifold.normal();
-			// the manifold's normal points from its first collider to its second: first = the mover
-			// unless flipped, and the surface we want faces the mover
-			const s = flipped ? 1 : -1;
-			let p = null;
-			if (manifold.numSolverContacts() > 0) {
-				const v = manifold.solverContactPoint(0);
-				p = [v.x, v.y, v.z];
-			} else {
-				const first = flipped ? c2 : c1;
-				const l = manifold.localContactPoint1(0);
-				if (l) {
-					const t = first.translation();
-					const q = first.rotation();
-					// rotate the local point by the collider's quaternion, then translate
-					const ix = q.w * l.x + q.y * l.z - q.z * l.y;
-					const iy = q.w * l.y + q.z * l.x - q.x * l.z;
-					const iz = q.w * l.z + q.x * l.y - q.y * l.x;
-					const iw = -q.x * l.x - q.y * l.y - q.z * l.z;
-					p = [
-						ix * q.w + iw * -q.x + iy * -q.z - iz * -q.y + t.x,
-						iy * q.w + iw * -q.y + iz * -q.x - ix * -q.z + t.y,
-						iz * q.w + iw * -q.z + ix * -q.y - iy * -q.x + t.z
-					];
-				}
-			}
-			if (p && p.every(Number.isFinite)) out = { point: p, normal: [n.x * s, n.y * s, n.z * s] };
-		});
-	} catch {
-		return null;
-	}
-	return out;
 }
 
 /**
@@ -3508,18 +3420,31 @@ function dropQueryWorld() {
 	queryWorld = null;
 }
 
-/** the rows: every top-level object as startSimulation builds it, minus what the player passes through */
-function queryRows(/** @type {any} */ group) {
+/** a block of settings, as its reader takes it @param {any} v */
+const isBlock = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+/** cloth or a rope (softbody/): walked through and drawn elsewhere, never a solid of its own @param {any} object */
+const isSoft = (object) => object.isMesh && !object.isSkinnedMesh && (isBlock(object.userData?.cloth) || isBlock(object.userData?.rope));
+
+/** the things a cloth can lie on, out of `objects`, each following its object (softbody/softRuntime.js)
+ * @param {any} group @param {any[]} objects */
+export function softRows(group, objects) {
+	return queryRows(group, objects);
+}
+
+/** the rows: every top-level object as startSimulation builds it, minus what the player passes through. `only`: just
+ * these, and all of them follow their object @param {any} group @param {any[]} [only] */
+function queryRows(group, only) {
 	const params = collectParams(group);
 	const locked = new Set(get(lockedObjects).map((l) => l[1]));
 	/** @type {import('./sim/queryWorld.js').QueryRow[]} */
 	const rows = [];
-	group.children.forEach((/** @type {any} */ object) => {
+	(only ?? group.children).forEach((/** @type {any} */ object) => {
+		if (isSoft(object)) return;
 		const p = params[object.uuid];
 		if (p?.sensor || p?.group === 'water') return; // the walker sweeps EXCLUDE_SENSORS: nothing to stop it
 		if (object.visible === false) return; // 197-walker-hidden: a hidden object is not there for the player
 		const dynamic = !!p && p.mass != null && !p.forceStatic && !locked.has(object.uuid);
-		const moving = dynamic || isAnimatedTarget(object.uuid);
+		const moving = !!only || dynamic || isAnimatedTarget(object.uuid);
 		const pose = moving
 			? object.scale.toArray().map((/** @type {number} */ v) => Math.round(v * 1e4)).join(',')
 			: [...object.position.toArray(), ...object.quaternion.toArray(), ...object.scale.toArray()].map((v) => Math.round(v * 1e4)).join(',');

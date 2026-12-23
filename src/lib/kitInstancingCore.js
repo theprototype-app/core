@@ -1,5 +1,6 @@
 // 33-scenes — the PURE half of kit instancing (kitInstancing.js is the runtime). No three,
 // no stores: the numbers here are what a suite can pin without a GL context.
+import { normalizeRelief } from './materialParamRules.js';
 
 /** Batches are cut into square COLUMNS of this many metres, CENTRED on the origin (a level is
  * authored around it). Since the pass also leaves every OFF-SCREEN member out of its batch
@@ -66,6 +67,7 @@ export function materialSignature(m) {
 		if (k === 'aoMapIntensity' && bakedAo) continue;
 		parts.push(k + '=' + (v && typeof v === 'object' && 'x' in v ? v.x + ',' + v.y : v));
 	}
+	if (m.bumpMap) parts.push('depth=' + m.bumpScale + JSON.stringify(normalizeRelief(m.userData?.relief)));
 	for (const k of COLOR_FIELDS) {
 		const c = m[k];
 		if (c && typeof c.getHex === 'function') parts.push(k + '#' + c.getHex());
@@ -91,6 +93,7 @@ export function materialSignature(m) {
 export function ineligible({ mesh, source, selected = false }) {
 	if (!mesh?.isMesh) return 'not a mesh';
 	if (!source) return 'not a kit piece';
+	if (mesh.userData?.cloth) return 'cloth';
 	if (mesh.isSkinnedMesh || mesh.isInstancedMesh) return 'skinned or instanced';
 	if (Array.isArray(mesh.material)) return 'material slots';
 	const morph = mesh.geometry?.morphAttributes;

@@ -7,6 +7,13 @@ import { matchNodeType } from '../../src/lib/ai/nodeTypeMatch.js';
 
 /** alias -> type, as the table read before the move */
 const PINNED = {
+	// the scene's storm
+	bolt: 'lightning',
+	thunder: 'lightning',
+	strike: 'lightning',
+	storm: 'setstorm',
+	onthunder: 'onlightning',
+	onstrike: 'onlightning',
 	rotate: 'spin',
 	rotation: 'spin',
 	// gaps-logic-nodes
@@ -73,7 +80,19 @@ const PINNED = {
 	colorcycle: 'lightcycle',
 	colourcycle: 'lightcycle',
 	disco: 'lightcycle',
+	depth: 'reliefdepth',
+	emboss: 'reliefdepth',
 	wind: 'windsway',
+	winch: 'ropelength',
+	fan: 'windzone',
+	windtunnel: 'windzone',
+	blower: 'windzone',
+	weather: 'setrain',
+	wet: 'wetness',
+	soak: 'wetness',
+	dry: 'wetness',
+	heat: 'wetzone',
+	sprinkler: 'wetzone',
 	water: 'waterflow',
 	river: 'waterflow',
 	flowingwater: 'waterflow',

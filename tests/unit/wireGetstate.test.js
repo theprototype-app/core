@@ -7,7 +7,8 @@ import { readFileSync } from 'node:fs';
 import { WIRE, STATE_PULLS } from '../../src/lib/wire/registry.js';
 import { validateWireMessage } from '../../src/lib/wireValidate.js';
 import { canApply, isFloorMessage } from '../../src/lib/cloudHooks.js';
-import { FEATURES, myFeatures, featuresOf, setPeerFeatures, peerHas, dropPeerFeatures } from '../../src/lib/wireProto.js';
+import { myFeatures, featuresOf, setPeerFeatures, peerHas, dropPeerFeatures } from '../../src/lib/wireProto.js';
+import { FEATURES } from '../../src/lib/wireFeatures.js';
 import { wireSource } from './helpers/wireSource.js';
 
 const handler = wireSource();
@@ -23,7 +24,7 @@ describe('the getstate feature', () => {
 	test('the feature row: announced by every build, and a sender falls back toward a peer without it', () => {
 		expect(FEATURES.find((f) => f.id === 'getstate')).toEqual(expect.objectContaining({ since: '2.0', without: 'fallback' }));
 		expect(myFeatures()).toContain('getstate');
-		expect(myFeatures({ fc: true })).toEqual(['fc', 'getstate']);
+		expect(myFeatures({ fc: true })).toEqual(['askprogram', 'fc', 'getstate']);
 	});
 
 	test('a link has it only when it said so; an id nobody knows is kept and changes nothing', () => {
@@ -66,7 +67,7 @@ describe('the getstate feature', () => {
 		const a = handler.indexOf('\nconst WORLD_PUSH = Object.freeze([');
 		const list = handler.slice(a, handler.indexOf('\n]);', a));
 		const rows = [...list.matchAll(/\{ name: '([a-z ]+)',( late: true,)?( handshakeOnly: true,)? msgs:/g)].map((m) => m[1] + (m[2] ? ' late' : '') + (m[3] ? ' handshakeOnly' : ''));
-		expect(rows).toEqual(['environment', 'music', 'sound edits', 'scene panels', 'physics', 'transport handshakeOnly', 'patch handshakeOnly', 'looks', 'bake', 'game late', 'kit late', 'kit entities late', 'behaviours late']);
+		expect(rows).toEqual(['environment', 'music', 'sound edits', 'scene panels', 'physics', 'transport handshakeOnly', 'patch handshakeOnly', 'looks', 'bake', 'game late', 'kit late', 'kit entities late', 'behaviours late', 'torn cloth late']);
 		// each document is built in the list and nowhere else in the file
 		for (const call of ['environmentState()', 'musicState()', 'scenePhysicsState()', 'transportState()', 'patchState()', 'scenePostStates()', 'gameStatePayload()', 'kitPayload()', 'kitEntityPayloads()', 'behaviourPayloads()'])
 			expect(handler.split(call).length - 1, call).toBe(1);

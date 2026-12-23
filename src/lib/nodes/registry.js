@@ -29,7 +29,7 @@
  * exactly this for `hudscreen`; a spec field means the next such node needs no card of
  * its own to say its one important thing.
  * @typedef {{ key: string, kind: 'range' | 'select' | 'toggle' | 'text' | 'number' | 'color' | 'vector3' | 'code' | 'form', label?: string, doc?: string, group?: string, socket?: boolean, min?: number, max?: number, hardMin?: number, hardMax?: number, step?: number, options?: string[], placeholder?: string, maxLength?: number, showIf?: Record<string, string[]> }} NodeParam
- * @typedef {{ type: string, label: string, defaults: Record<string, any>, params?: NodeParam[], inputs?: string[], inputLabels?: Record<string, string>, note?: string, dataDocs?: Record<string, string | (Partial<NodeParam> & { default?: any })>, defaultsBy?: Record<string, Record<string, Record<string, any>>>, hidden?: boolean }} NodeSpec
+ * @typedef {{ type: string, label: string, defaults: Record<string, any>, params?: NodeParam[], inputs?: string[], inputLabels?: Record<string, string>, note?: string, dataDocs?: Record<string, string | (Partial<NodeParam> & { default?: any })>, defaultsBy?: Record<string, Record<string, Record<string, any>>>, fresh?: Record<string, any>, hidden?: boolean }} NodeSpec
  */
 
 /**
@@ -102,10 +102,10 @@
 
 /**
  * NODE-01 part D: an event source whose output stamp is DERIVED, not logged (scheduledFireAt). `beat` = the moment
- * comes off the shared transport grid (beatSourceMoment: 'grid' = On Beat's every / unit, 'euclid' = a Euclidean pattern); else `at(node, handle, inT, ctx, seen, rt)` = the moment
+ * comes off the shared transport grid (beatSourceMoment: 'grid' = On Beat's every / unit, 'euclid' = a Euclidean pattern, 'storm' = the scene storm's own strikes); else `at(node, handle, inT, ctx, seen, rt)` = the moment
  * off the newest `trigger` stamp `inT` (null = none); `steps` = its named output handles, one moment each.
  * Each peer reaches the moment on its own clock from the one shared stamp: nothing is scheduled or sent.
- * @typedef {{ beat?: 'grid' | 'euclid', steps?: string[], at?: (node: any, handle: string | null | undefined, inT: number, ctx: any, seen: Set<string>, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => number | null }} NodeSchedule
+ * @typedef {{ beat?: 'grid' | 'euclid' | 'storm', steps?: string[], at?: (node: any, handle: string | null | undefined, inT: number, ctx: any, seen: Set<string>, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => number | null }} NodeSchedule
  */
 
 /**
@@ -154,6 +154,13 @@ export const NODE_FLAGS = /** @type {const} */ (['constraintEffect', 'poseFree',
 
 /** the keys of a definition that are NOT its palette spec */
 export const HALVES = ['sockets', 'card', 'eval', 'tick', 'tickPairs', 'fire', 'hudState', 'body', 'schedule', 'trigger', 'drive', 'referenceJs', 'v', 'aliases', 'flags'];
+
+/**
+ * The data a node PLACED NOW starts with. `defaults` is also what an absent key of a saved node means (and what
+ * the text views leave out), so a new behaviour that old scenes must not pick up goes in the definition's `fresh`.
+ * @param {any} spec
+ */
+export const freshData = (spec) => ({ ...(spec?.defaults ?? {}), ...(spec?.fresh ?? {}) });
 
 /** the socket types a definition may name */
 export const SOCKET_TYPES = [
@@ -357,7 +364,7 @@ export function registryErrors(families) {
 				const sc = /** @type {any} */ (def.schedule);
 				if (!sc || typeof sc !== 'object') errors.push(`${where}: schedule is not an object`);
 				else {
-					if (sc.beat !== undefined && sc.beat !== 'grid' && sc.beat !== 'euclid') errors.push(`${where}: schedule.beat "${sc.beat}" is not grid or euclid`);
+					if (sc.beat !== undefined && !['grid', 'euclid', 'storm'].includes(sc.beat)) errors.push(`${where}: schedule.beat "${sc.beat}" is not grid, euclid or storm`);
 					if ((sc.beat !== undefined) === (typeof sc.at === 'function')) errors.push(`${where}: schedule needs a beat or an at function, not both`);
 					if (sc.steps !== undefined && !(Array.isArray(sc.steps) && sc.steps.length && sc.steps.every((/** @type {any} */ h) => typeof h === 'string')))
 						errors.push(`${where}: schedule.steps is not a list of handle names`);

@@ -110,8 +110,8 @@ the tool catalog by `npm run catalog`, never edited by hand:
 | `clear_scene` | Clear the scene |  |
 | `animate_parts` | Animate parts |  |
 | `create_shape` | Make a shape | `lathe`, `tube`, `extrude`, `mesh`, `text`, `path`, `vector`, `loft`, `part`, `from_image` |
-| `edit_shape` | Reshape or model objects | `params`, `mesh`, `update`, `duplicate`, `pivot`, `simplify`, `align`, `boolean`, `convert`, `check`, `bones`, `deform`, `form`, `unwrap`, `uv`, `uv_islands`, `uv_transform` |
-| `set_look` | Materials, shaders, sky, light and post effects | `material`, `paint`, `list_materials`, `get_material`, `shader`, `edit_shader`, `assign_shader`, `shader_bake`, `mesh_bake`, `shader_nodes`, `shader_preview`, `shader_code`, `shader_glsl`, `post`, `get_post`, `post_graph`, `sky`, `light`, `environment`, `quality`, `preset`, `bake` |
+| `edit_shape` | Reshape or model objects | `params`, `mesh`, `update`, `duplicate`, `pivot`, `simplify`, `align`, `boolean`, `convert`, `check`, `bones`, `deform`, `drape`, `form`, `unwrap`, `uv`, `uv_islands`, `uv_transform` |
+| `set_look` | Materials, shaders, sky, light and post effects | `material`, `paint`, `list_materials`, `get_material`, `shader`, `edit_shader`, `assign_shader`, `shader_bake`, `mesh_bake`, `relief`, `shader_nodes`, `shader_preview`, `shader_code`, `shader_glsl`, `post`, `get_post`, `post_graph`, `sky`, `light`, `environment`, `quality`, `preset`, `bake` |
 | `inspect` | See and check what the game does | `inspect`, `validate`, `logs`, `stats`, `debug`, `record`, `tree` |
 | `play` | Play on the person's screen | `play`, `press` |
 | `assets` | Images and assets | `search`, `place`, `import`, `prefab`, `image`, `upload`, `fonts`, `reference` |
@@ -131,6 +131,7 @@ the tool catalog by `npm run catalog`, never edited by hand:
 | `set_physics` | Set physics |  |
 | `create_joints` | Add physics joints |  |
 | `control_simulation` | Run or stop the simulation |  |
+| `build_with_code` | Build with a program |  |
 | `install_modules` | Install modules |  |
 | `pending_offers` | List questions the app is asking |  |
 | `panels` | Panels |  |
@@ -368,6 +369,7 @@ The `permission` rows today (made from the catalog):
 | tool | needs |
 |---|---|
 | `bake_light` | free; do: bake = prepare only |
+| `build_with_code` | prepare only |
 | `clear_scene` | prepare only |
 | `create_post_graph` | prepare only |
 | `create_shader` | free; scene: true, the default for every object = prepare only |

@@ -141,6 +141,8 @@ export const DEBUG_HOOKS = [
 	['historyGesture', () => import('./historyGesture')],
 	['materialsHandler', () => import('./materialsHandler')],
 	['materialMaps', () => import('./materialMaps')],
+	['reliefRuntime', () => import('./relief/reliefRuntime.js')],
+	['reliefActions', () => import('./meshBake.js')],
 	// 105-slots: slotsOf, removeSlot / moveSlot / renameSlot / duplicateSlot / setSlotOff / replaceSlotMaterial
 	['materialSlots', () => import('./materialSlots.js')],
 	['slotDraw', () => import('./slotDraw.js')],
@@ -160,6 +162,11 @@ export const DEBUG_HOOKS = [
 	['tweenCore', () => import('./motion/tweenCore.js')],
 	// 85 N5: Wind Sway + Flowing Water
 	['swayNodes', () => import('./motion/swayNodes.js')],
+	// scene wind: the live field and the scattered plants in it
+	['windField', () => import('./wind/windField.js')],
+	['scatterWind', () => import('./wind/scatterWind.js')],
+	// cloth and ropes: the settings' write path (loadSoft() gives the runtime)
+	['softProps', () => import('./softbody/softProps.js')],
 	// 85 N3: Ambient Animal
 	['ambientNodes', () => import('./motion/ambientNodes.js')],
 	// 85 I1: a Grabbable's return glides (suites read grabReturnDebug)
@@ -217,7 +224,8 @@ export const DEBUG_HOOKS = [
 	['scatterSources', () => import('./scatterSources')],
 	['scatterThin', () => import('./scatterThin')],
 	['userModules', () => import('./userModules')],
-	['environment', () => import('./environment')],
+	['environment', () => import('./environmentEdit.js')],
+	['storm', () => import('./storm/stormRuntime.js')],
 	// 37-hdri: the HDRI layer (hdriDebug, installHdriLayer) + its leaf stores (skyEnv, envToneMapping, hdriStatus) + the pure core
 	['hdri', () => import('./hdri/hdriRuntime.js')],
 	['hdriStores', () => import('./hdri/skyEnv.js')],
@@ -245,7 +253,7 @@ export const DEBUG_HOOKS = [
 	['imageOps', () => import('./image/imageOps')],
 	['imageVersions', () => import('./image/imageVersions')],
 	// 105-noise: the noise generator, its worker pool and the slot fill (image-noise suite)
-	['noiseCore', () => import('./image/noiseCore.js')],
+	['noiseCore', () => import('./image/noiseRun')],
 	['noiseRun', () => import('./image/noiseRun')],
 	['noiseFill', () => import('./image/noiseFill')],
 	['sceneBounds', () => import('./sceneBounds')],
@@ -505,6 +513,8 @@ export const DEBUG_HOOKS = [
 	// 106: shadow quality (the pure table + the lazy Soft / Far half)
 	['shadowLevelParams', () => import('./shadows/shadowLevelParams.js')],
 	['shadowLevels', () => import('./shadows/shadowLevels.js')],
+	['wetRuntime', () => import('./weather/wetRuntime.js')],
+	['wetActions', () => import('./weather/wetActions.js')],
 	// 106 S2b: the Contact shadows cost meter
 	['contactCost', () => import('./shadows/contactCost.js')],
 	['contactShadows', () => import('./shadows/contactShadows.js')],
@@ -884,7 +894,7 @@ export const DEBUG_HOOKS = [
 ];
 
 /** boot-diet-191: rows `debugFirstUse` = 'cold' leaves unloaded, so their real first use runs (tests/e2e/first-use-191) */
-const COLD_191 = new Set(['underlayGizmo', 'underlayEdit', 'underlayPose', 'uvEditor', 'recording', 'videoExport']);
+const COLD_191 = new Set(['underlayGizmo', 'underlayEdit', 'underlayPose', 'uvEditor', 'recording', 'videoExport', 'swayNodes', 'scatterWind']);
 
 /** Load every row and publish the 101 F5 facade `window.__tp.test.v1` over the table (the facade
  * forwards to this same live object, so a later registerDebugHook shows on it; the `window.__stores`

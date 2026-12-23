@@ -4,6 +4,7 @@
 	import NodeWrapper from './NodeWrapper.svelte';
 	import { setNodeData } from '$lib/nodesHandler';
 	import { findNodeSpec } from '$lib/nodeCatalog';
+	import { nodeDocsReady, nodeNoteLazy } from '$lib/nodeDocsLazy.js';
 	import { flowEdges, flowValues } from '../../../stores/flowStore';
 	import { moduleInputHandles } from '$lib/moduleNodeIO';
 	import { moduleNodeGroups } from '$lib/moduleSDK';
@@ -28,6 +29,7 @@
 	$: formChoices = formsOf(data, $activeGraphId, $objectsGroup, $sceneRevision);
 	// Controls are described by the catalog spec for this node type
 	$: spec = findNodeSpec(data.type);
+	$: note = spec?.note ?? nodeNoteLazy(data.type, $nodeDocsReady);
 	// One-way flow: render from data, write through setNodeData (replicates to peers)
 
 	// A1: range params keep their sockets exactly where they were; a module's
@@ -222,11 +224,11 @@
 				{/if}
 			{/each}
 		{/if}
-		{#if spec?.note}
+		{#if note}
 			<!-- B7: the one line a socket label cannot carry. Same purpose (and look) as
 			     HudNode's hand-rolled per-peer notice, but declared in the catalog so a
 			     node does not need a card of its own just to say its one important thing. -->
-			<span class="node-note">{spec.note}</span>
+			<span class="node-note">{note}</span>
 		{/if}
 	</div>
 </NodeWrapper>

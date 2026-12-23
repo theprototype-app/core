@@ -45,7 +45,6 @@ export default {
 				{ key: 'sound', kind: 'select', options: ['none', 'start', 'extremes'] },
 				{ key: 'soundName', kind: 'select', options: [...GAME_SOUND_NAMES] }
 			],
-			note: 'energy: each hover adds a swing (a bell) · once · restart · while hovered · stop dead when it ends · in-out holds a hovered pose.',
 			sockets: { out: 'effect', in: { trigger: 'event' } },
 			// 78 F2
 			tick(anim, { object, base, data, time, ctx }, rt) {
@@ -68,7 +67,6 @@ export default {
 				{ key: 'openSound', kind: 'select', options: ['none', ...GAME_SOUND_NAMES] },
 				{ key: 'closeSound', kind: 'select', options: ['none', ...GAME_SOUND_NAMES] }
 			],
-			note: 'Open/closed is shared and saved: everyone, and anyone who joins later, sees the same door.',
 			// 110-arrange (row 13d): the field the editor captures, said for an agent that writes it
 			dataDocs: {
 				poses:
@@ -267,7 +265,6 @@ export default {
 				{ key: 'wave', kind: 'select', options: ['sine', 'triangle', 'bob'] },
 				{ key: 'pivot', kind: 'select', options: PIVOTS }
 			],
-			note: 'Rotation swings about the pivot face: top for a hanging sign or lamp, left / right for a door.',
 			// 85 N1/N2/N4: the swing's trigger; the tweens' go / back / toggle events, held boolean,
 			// hand-driven amount and goal (a point, or an object off a selector); the light switch
 			sockets: { out: 'effect', in: { trigger: 'event', amplitude: 'number', period: 'number', phase: 'number', damping: 'number' } },
@@ -320,7 +317,6 @@ export default {
 				{ key: 'easing', kind: 'select', options: EASINGS },
 				{ key: 'repeat', kind: 'select', options: ['none', 'pingpong', 'loop'] }
 			],
-			note: 'A door: pivot left (or right), axis y, angle 90. Wire On Click into toggle.',
 			sockets: { out: 'effect', in: { trigger: 'event', back: 'event', toggle: 'event', open: 'boolean', amount: 'number', to: 'object', angle: 'number', duration: 'number' } },
 			aliases: ['opendoor', 'door', 'turnto'],
 			flags: ['directTarget', 'tween', 'toggleTween'],
@@ -547,7 +543,6 @@ export default {
 				{ key: 'side', kind: 'select', options: ['horizontal', 'vertical'] },
 				{ key: 'reverse', kind: 'toggle' }
 			],
-			note: 'Bends the look only (a vertex shader): physics and picking see the rest pose.',
 			sockets: { out: 'effect' },
 			tick(anim, { object, base, data, time }, rt) {
 				rt.applyBodyWave(object, base, data, time, { key: anim.id + '|' + object.uuid });
@@ -559,18 +554,19 @@ export default {
 		{
 			type: 'windsway',
 			label: 'Wind Sway',
-			defaults: { mode: 'plant', anchor: 'bottom', strength: 0.15, frequency: 0.6, gust: 0.5, direction: 0, wavelength: 1, flutter: 0.3 },
+			defaults: { mode: 'plant', anchor: 'bottom', strength: 0.15, frequency: 0.6, gust: 0.5, direction: 0, wavelength: 1, flutter: 0.3, source: 'own' },
+			fresh: { source: 'scene' },
 			params: [
+				{ key: 'source', kind: 'select', label: 'wind', options: ['own', 'scene'], doc: 'scene = follow the scene wind and wind zones' },
 				{ key: 'mode', kind: 'select', options: ['plant', 'flag'] },
 				{ key: 'anchor', kind: 'select', options: ['bottom', 'top', 'left', 'right', 'front', 'back'], doc: 'the fixed end: bottom for a plant, left for a flag on a pole' },
-				{ key: 'strength', kind: 'range', min: 0, max: 2, step: 0.01, doc: 'metres the free end moves' },
+				{ key: 'strength', kind: 'range', min: 0, max: 2, step: 0.01, doc: 'metres the free end moves (in the scene wind: at 5 m/s)' },
 				{ key: 'frequency', kind: 'range', min: 0, max: 5, step: 0.05 },
 				{ key: 'gust', kind: 'range', min: 0, max: 1, step: 0.05 },
 				{ key: 'direction', kind: 'range', min: -180, max: 180, step: 1, doc: 'wind heading in degrees (0 = +x)' },
 				{ key: 'wavelength', kind: 'range', min: 0.1, max: 10, step: 0.05 },
 				{ key: 'flutter', kind: 'range', min: 0, max: 1, step: 0.05 }
 			],
-			note: 'Moves the look only (a vertex shader): physics and picking see the rest pose.',
 			// 85 N5
 			sockets: { out: 'effect', in: { strength: 'number', direction: 'number', gust: 'number' } },
 			// 85 N5
@@ -579,7 +575,119 @@ export default {
 			tick(anim, { object, data, time }, rt) {
 				const key = anim.id + '|' + object.uuid;
 				rt.noteLiveSway(key);
-				rt.applyWindSway(object, data, time, { key });
+				rt.windNow()?.applyWindSway(object, data, time, { key });
+			},
+			card: 'AnimationNode'
+		},
+		// WIND ZONE: a fan, a wind tunnel or a blast of air on an object; everything that follows the scene wind feels it
+		{
+			type: 'windzone',
+			label: 'Wind Zone',
+			defaults: { shape: 'fan', strength: 8, length: 6, radius: 1.5, falloff: 0.5, axis: '+z', enabled: true },
+			inputs: ['enabled'],
+			inputLabels: { enabled: 'on' },
+			params: [
+				{ key: 'shape', kind: 'select', options: ['fan', 'tunnel', 'blast'], doc: 'fan = strongest at the object, spreading and fading; tunnel = even along its length; blast = outwards in every direction' },
+				{ key: 'strength', kind: 'range', min: -40, max: 40, step: 0.5, doc: 'm/s; negative sucks air in' },
+				{ key: 'length', kind: 'range', min: 0.5, max: 50, step: 0.5, showIf: { shape: ['fan', 'tunnel'] }, doc: 'metres' },
+				{ key: 'radius', kind: 'range', min: 0.1, max: 20, step: 0.1, doc: 'metres' },
+				{ key: 'falloff', kind: 'range', min: 0, max: 1, step: 0.05, doc: 'how soft the edge is' },
+				{ key: 'axis', kind: 'select', label: 'blows along', options: ['+z', '-z', '+x', '-x', '+y', '-y'], showIf: { shape: ['fan', 'tunnel'] } },
+				{ key: 'enabled', kind: 'toggle', label: 'on' }
+			],
+			sockets: { out: 'effect', in: { strength: 'number', length: 'number', radius: 'number', enabled: 'boolean' } },
+			aliases: ['fan', 'windtunnel', 'blower'],
+			flags: ['poseFree', 'directTarget'],
+			tick(anim, { object, data }, rt) {
+				rt.windNow()?.noteWindZone(anim.id + '|' + object.uuid, object, data);
+			},
+			card: 'AnimationNode'
+		},
+		// HOLD CLOTH: a curtain that drops, a banner let go, a cloth that catches more or less of the wind
+		{
+			type: 'holdcloth',
+			label: 'Hold Cloth',
+			defaults: { held: true, wind: 1 },
+			inputs: ['held'],
+			inputLabels: { held: 'held' },
+			params: [
+				{ key: 'held', kind: 'toggle', label: 'held', doc: 'off = its pins let go and it falls; on again it hangs where it did' },
+				{ key: 'wind', kind: 'range', min: 0, max: 5, step: 0.05, doc: 'times the wind it catches by itself' }
+			],
+			note: 'For an object that moves as cloth (Inspector, Cloth). The same for everyone, someone who joins later too.',
+			sockets: { out: 'effect', in: { held: 'boolean', wind: 'number' } },
+			flags: ['poseFree', 'directTarget'],
+			tick(anim, { object, data }, rt) {
+				if (object.userData?.cloth) rt.softNow()?.driveSoft(object.uuid, { go: data.held === false || data.held === 0, wind: Number(data.wind) });
+			},
+			card: 'AnimationNode'
+		},
+		// ROPE LENGTH: a winch, a crane, a swing let down
+		{
+			type: 'ropelength',
+			label: 'Rope Length',
+			defaults: { length: 3, enabled: true },
+			inputs: ['enabled'],
+			inputLabels: { enabled: 'on' },
+			params: [
+				{ key: 'length', kind: 'range', min: 0.1, max: 50, step: 0.05, doc: 'metres; wire a tween or a slider to wind it in' },
+				{ key: 'enabled', kind: 'toggle', label: 'on' }
+			],
+			note: 'For a rope, cable or chain. With Holds weight on, winding it in lifts what hangs on it.',
+			sockets: { out: 'effect', in: { length: 'number', enabled: 'boolean' } },
+			aliases: ['winch'],
+			flags: ['poseFree', 'directTarget'],
+			tick(anim, { object, data }, rt) {
+				if (object.userData?.rope && data.enabled !== false && data.enabled !== 0) rt.softNow()?.driveSoft(object.uuid, { length: Number(data.length) });
+			},
+			card: 'AnimationNode'
+		},
+		// RELIEF DEPTH: how much of its own deep relief an object shows (relief/reliefRuntime.js)
+		{
+			type: 'reliefdepth',
+			label: 'Relief Depth',
+			defaults: { amount: 1 },
+			params: [{ key: 'amount', kind: 'range', min: 0, max: 1, step: 0.01, doc: '0 = flat, 1 = its full depth' }],
+			sockets: { out: 'effect', in: { amount: 'number' } },
+			aliases: ['depth', 'emboss'],
+			flags: ['poseFree', 'directTarget'],
+			tick(anim, { object, data }, rt) {
+				rt.relief().then((/** @type {any} */ m) => m?.noteDepth(object, data.amount));
+			},
+			card: 'AnimationNode'
+		},
+		// WETNESS: how wet one object looks (weather/wetRuntime.js draws it); wire a number in to soak or dry it
+		{
+			type: 'wetness',
+			label: 'Wetness',
+			defaults: { amount: 1, rain: true },
+			params: [
+				{ key: 'amount', kind: 'range', min: 0, max: 1, step: 0.01, doc: '0 = dry, 1 = soaked' },
+				{ key: 'rain', kind: 'toggle', label: 'rain reaches it too' }
+			],
+			sockets: { out: 'effect', in: { amount: 'number' } },
+			aliases: ['wet', 'soak', 'dry'],
+			flags: ['poseFree', 'directTarget'],
+			tick(anim, { object, data }, rt) {
+				rt.wet('noteWet', object, data.amount, data.rain);
+			},
+			card: 'AnimationNode'
+		},
+		// WET ZONE: a ball round the object where things dry (a fire, a sun lamp) or get wet (a sprinkler, a waterfall)
+		{
+			type: 'wetzone',
+			label: 'Wet Zone',
+			defaults: { does: 'dries', radius: 3, strength: 1 },
+			params: [
+				{ key: 'does', kind: 'select', options: ['dries', 'wets'], doc: 'dries for a fire or a lamp, wets for a sprinkler or a waterfall' },
+				{ key: 'radius', kind: 'range', min: 0.1, max: 50, step: 0.1, doc: 'metres' },
+				{ key: 'strength', kind: 'range', min: 0, max: 1, step: 0.01 }
+			],
+			sockets: { out: 'effect', in: { radius: 'number', strength: 'number' } },
+			aliases: ['heat', 'sprinkler'],
+			flags: ['poseFree', 'directTarget'],
+			tick(anim, { object, data }, rt) {
+				rt.wet('noteWetZone', anim.id + '|' + object.uuid, object, data.radius, data.strength, data.does === 'wets');
 			},
 			card: 'AnimationNode'
 		},
@@ -588,22 +696,23 @@ export default {
 		{
 			type: 'waterflow',
 			label: 'Flowing Water',
-			defaults: { speed: 0.1, direction: 0, swell: 0.03, swellSize: 2, ripples: true },
+			defaults: { speed: 0.1, direction: 0, swell: 0.03, swellSize: 2, ripples: true, source: 'own' },
+			fresh: { source: 'scene' },
 			params: [
+				{ key: 'source', kind: 'select', label: 'wind', options: ['own', 'scene'], doc: 'scene = the scene wind raises the swell; the current keeps its own direction' },
 				{ key: 'speed', kind: 'range', min: -2, max: 2, step: 0.01, doc: 'texture tiles per second' },
 				{ key: 'direction', kind: 'range', min: -180, max: 180, step: 1 },
 				{ key: 'swell', kind: 'range', min: 0, max: 0.5, step: 0.005, doc: 'metres up and down' },
 				{ key: 'swellSize', kind: 'range', min: 0.2, max: 20, step: 0.1 },
 				{ key: 'ripples', kind: 'toggle', label: 'add ripples if the material has none' }
 			],
-			note: 'Best on the Water material preset; the look only (physics keeps the flat surface).',
 			sockets: { out: 'effect', in: { speed: 'number', swell: 'number' } },
 			aliases: ['water', 'river', 'flowingwater'],
 			flags: ['poseFree', 'directTarget'],
 			tick(anim, { object, data, time }, rt) {
 				const key = anim.id + '|' + object.uuid;
 				rt.noteLiveSway(key);
-				rt.applyWaterFlow(object, data, time, { key });
+				rt.windNow()?.applyWaterFlow(object, data, time, { key });
 			},
 			card: 'AnimationNode'
 		},
@@ -887,7 +996,6 @@ export default {
 				{ key: 'value', kind: 'range', min: -180, max: 180, step: 1, label: 'target', doc: 'degrees from the rest pose (a slide: metres)' },
 				{ key: 'speed', kind: 'range', min: 0, max: 360, step: 1, doc: 'degrees (or metres) a second; 0 = the servo\'s own' }
 			],
-			note: 'An excavator boom: On Key Press into trigger, target 40.',
 			sockets: { out: 'effect', in: { trigger: 'event', value: 'number', speed: 'number' } },
 			flags: ['constraintEffect', 'poseFree'],
 			tick(anim, { object, data, ctx }, rt) {

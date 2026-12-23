@@ -8,7 +8,7 @@ export default {
 			full: 'set_material',
 			title: 'Change materials and textures',
 			marks: { destructive: true, openWorld: true },
-			actionBrief: 'Colour, roughness, metalness, emissive, opacity and texture maps on many objects; faces = only some faces (the front); from = copy another object\'s whole material onto them. maps = a library image hash or an https URL; cc0 = a free material by name or words ("brown planks"); preset = Wood, Metal, Glass ….',
+			actionBrief: 'Colour, roughness, metalness, emissive, opacity and texture maps on many objects; faces = only some faces (the front); from = copy another object\'s whole material onto them. maps = a library image hash or an https URL; cc0 = a free material by name or words; preset = Wood, Metal, Glass ….',
 			description: 'Make objects look finished: colour, roughness, metalness, emissive, opacity and texture maps, on many objects in one call. Maps take a library image hash or an https URL (https only, CORS-enabled, 16 MB, PNG/JPEG/WebP/GIF/AVIF; it becomes a library item first and is re-encoded like an upload; returned in assets). cc0 fetches a free CC0 material by id or name from Poly Haven (its texture names) or ambientCG (ids like "Wood051", "Bricks076", "Metal032", "Ground037"), or by words ("brown planks"); preset applies a named preset: one of Wood, Metal, Plastic, Glass, Stone, Rubber, Fish scales, Neon, Water, or one the person saved (list_materials lists them all). faces gives just those faces their own new material slot, a copy of the slot they wore (look and texture tiling; the answer says which); faces with slot moves them into that slot, which exists (no new slot). from copies another object\'s whole material (every slot, textures and tiling) onto these. One undo step.',
 			everyday: true,
 			parameters: {
@@ -24,7 +24,7 @@ export default {
 					transparent: { type: 'boolean' },
 					params: {
 						type: 'object',
-						description: 'any other material number, e.g. {"clearcoat": 1, "transmission": 0.9, "ior": 1.5} (those need type MeshPhysicalMaterial)'
+						description: 'any other material number, e.g. {"clearcoat": 1, "transmission": 0.9, "ior": 1.5} (those need type MeshPhysicalMaterial). relief = real depth: cobbles, bricks, blocks, stone, planks, rooftiles, cracked, panels, hextiles, carved, or {surface or from: normal | color, depth, metres, seed, tint, shadow, cut}, or false'
 					},
 					pattern: {
 						description: 'a procedural albedo texture by name: wood, planks, brick, tiles, marble, stone, concrete, metal, grass, sand, fabric, checker, stripes, noise; offline CC0 photos: cobbles, plaster, thatch, old-planks, cast-concrete, floor-tiles, or {name, colors: [dark, light], scale, seed, size}; it becomes a library image first'
@@ -43,7 +43,8 @@ export default {
 							roughness: { type: ['string', 'object', 'null'] },
 							metalness: { type: ['string', 'object', 'null'] },
 							emissive: { type: ['string', 'object', 'null'] },
-							ao: { type: ['string', 'object', 'null'] }
+							ao: { type: ['string', 'object', 'null'] },
+							height: { type: ['string', 'object', 'null'] }
 						}
 					},
 					type: {
@@ -84,18 +85,20 @@ export default {
 			full: 'paint_by_rule',
 			title: 'Paint an object by a rule',
 			marks: { destructive: true },
-			actionBrief: 'Paint a whole object by a rule on its paint layer: edges (worn paint, rust), cavity (dirt in inner corners), top (snow or dust on up-facing faces). One undo step.',
-			description: 'Paint one object by a rule, on the same paint layer a brush paints (Paint in the UV editor): rule edges = near its outer sharp edges (worn paint, rust, chipped corners), cavity = near its inner sharp edges (dirt, grime, moss in corners), top = faces that look up (snow, dust, moss on top). A mesh with clean UVs gets a painted map (the colour map, or roughness / metalness / emissive with channel), one without gets vertex colours (colour only). width = how far from the edge in metres (default 0.05); angle = how sharp an edge must be in degrees (default 30; lower finds softer edges), or for top how far from straight up a face may turn; hardness 0 fades out softly, 1 is a hard border (default 0.3). Only edges inside this one mesh count (not where it touches another object). A shared material: shared true paints every object that wears it, otherwise this object gets its own copy first. One undo step; the answer says how much was painted, or why nothing was.',
+			actionBrief: 'Paint a whole object by a rule: edges (wear, rust), cavity (dirt), top (snow), contact (grime where it touches others); uneven = patches.',
+			description: 'Paint one object by a rule, on the same paint layer a brush paints (Paint in the UV editor): rule edges = near its outer sharp edges (worn paint, rust, chipped corners), cavity = near its inner sharp edges (dirt, grime, moss in corners), top = faces that look up (snow, dust, moss on top), contact = near the other objects it touches or almost touches (grime under a pot, a rubbed strap). uneven 0 to 1 breaks the paint into patches so wear does not look like an outline (0.5 to 0.8 looks natural; patch = their size in metres). A mesh with clean UVs gets a painted map (the colour map, or roughness / metalness / emissive with channel), one without gets vertex colours (colour only). width = how far from the edge in metres (default 0.05); angle = how sharp an edge must be in degrees (default 30; lower finds softer edges), or for top how far from straight up a face may turn; hardness 0 fades out softly, 1 is a hard border (default 0.3). edges and cavity read only this one mesh. A shared material: shared true paints every object that wears it, otherwise this object gets its own copy first. One undo step; the answer says how much was painted, or why nothing was.',
 			parameters: {
 				type: 'object',
 				properties: {
 					object: { type: 'string', description: 'the object uuid (list_scene); a model paints its first mesh' },
-					rule: { type: 'string', enum: ['edges', 'cavity', 'top'] },
+					rule: { type: 'string', enum: ['edges', 'cavity', 'top', 'contact'] },
 					color: { type: 'string', description: 'paint colour for the colour channel: hex or a CSS name' },
 					channel: { type: 'string', enum: ['color', 'roughness', 'metalness', 'emissive'], description: 'default color' },
 					value: { type: 'number', minimum: 0, maximum: 1, description: 'roughness or metalness value to paint' },
 					opacity: { type: 'number', minimum: 0.01, maximum: 1, description: 'how strong at the most (default 1)' },
-					width: { type: 'number', description: 'metres from the edge (edges, cavity), default 0.05' },
+					width: { type: 'number', description: 'metres from the edge or the other object, default 0.05' },
+					uneven: { type: 'number', minimum: 0, maximum: 1, description: 'break the paint into patches, default 0' },
+					patch: { type: 'number', description: 'patch size in metres (default an eighth of the object)' },
 					angle: { type: 'number', minimum: 1, maximum: 89, description: 'degrees, default 30' },
 					hardness: { type: 'number', minimum: 0, maximum: 1, description: 'default 0.3' },
 					erase: { type: 'boolean', description: 'paint the material back to its own value instead' },
@@ -109,7 +112,7 @@ export default {
 			full: 'list_materials',
 			title: 'Read materials',
 			marks: { read: true },
-			actionBrief: 'What objects wear: the material slots of each object.',
+			actionBrief: 'The material slots of each object.',
 			description: 'What objects wear: per object its material slots (type, colour, numbers, which maps; on a slot list each slot\'s id and the shader that draws it) and shader, plus the preset names (the starters Wood, Metal, Plastic, Glass, Stone, Rubber, Fish scales, Neon, Water, and any the person saved) and shader keys. Read this before editing.',
 			parameters: {
 				type: 'object',
@@ -228,7 +231,7 @@ export default {
 			full: 'bake_shader',
 			title: 'Bake a shader into its texture',
 			marks: { destructive: true },
-			actionBrief: 'Draw a shader into the colour texture, so the look stays after the shader is taken off.',
+			actionBrief: 'Draw a shader into the colour texture, so the look stays without the shader.',
 			description: 'Draw the shader of each object (or of one material slot) into that material\'s colour texture, so the look stays after the shader is taken off (assign_shader with shader null). The shader stays on until then. Colour only; parts that depend on the view are baked from one fixed view in front, and time stops at the bake. Needs UVs and no tiling; a desktop only. One undo step per object, everyone sees it.',
 			parameters: {
 				type: 'object',
@@ -247,9 +250,9 @@ export default {
 			full: 'bake_mesh_maps',
 			title: 'Bake normal and AO maps from a detailed mesh',
 			marks: { destructive: true },
-			actionBrief: 'Bake a detailed mesh into a lighter mesh\'s normal and AO maps, or an object\'s own AO.',
+			actionBrief: 'Bake a detailed mesh into a lighter one\'s normal and AO maps, or its own AO; to vertices = soft contact shading, no UVs.',
 			description:
-				'Bake the surface detail of a detailed mesh (`from`: a sculpt or a high-poly model, placed over the target) into the normal and AO maps of each target object (or of one material slot), so the light mesh looks like the heavy one. Without `from`, bakes the target\'s own ambient occlusion (AO only). Rays go along the target surface to the detailed mesh; the distance is found by itself unless given. Needs UVs with no overlap and no tiling; not under a shader; a desktop only; takes seconds. Both maps are one undo step per object, everyone sees it. The detailed mesh stays: hide or delete it after.',
+				'Bake the surface detail of a detailed mesh (`from`: a sculpt or a high-poly model, placed over the target) into the normal and AO maps of each target object (or of one material slot), so the light mesh looks like the heavy one. Without `from`, bakes the target\'s own ambient occlusion (AO only): soft dark creases; around: true lets the objects next to it shade it too (contact shading where parts meet). to "vertices" puts that shading in the vertex colours instead: no UVs needed, tiled textures stay, whole models work (each part shaded by its neighbours), but the mesh needs enough triangles. Rays go along the target surface to the detailed mesh; the distance is found by itself unless given. Needs UVs with no overlap and no tiling; not under a shader; a desktop only; takes seconds. Both maps are one undo step per object, everyone sees it. The detailed mesh stays: hide or delete it after.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -262,9 +265,34 @@ export default {
 					},
 					size: { type: 'integer', minimum: 64, maximum: 1024, description: 'pixels per side (default 1024)' },
 					samples: { type: 'integer', minimum: 1, maximum: 128, description: 'AO rays per pixel (default 24; more is smoother and slower)' },
+					to: { type: 'string', enum: ['map', 'vertices'], description: 'where AO goes (default map)' },
+					around: { type: 'boolean', description: 'the objects around it shade it too (default false for map, true for vertices)' },
+					reach: { type: 'number', exclusiveMinimum: 0, description: 'metres the soft shading reaches (default a fifth of the radius)' },
+					strength: { type: 'number', exclusiveMinimum: 0, maximum: 1, description: 'to vertices: how dark (default 1)' },
 					distance: { type: 'number', exclusiveMinimum: 0, description: 'how far (metres) a ray looks for the detailed surface; absent = found by itself' }
 				},
 				required: ['objects']
+			}
+		},
+		relief: {
+			full: 'add_relief',
+			title: 'Give a surface a fine relief',
+			marks: { destructive: true },
+			actionBrief: 'Fine, no depth: weave, grain, leather, stone, hammered, brushed, grit.',
+			description:
+				'Give objects or whole models a fine surface structure as a normal map (for stones, bricks or planks with real depth use set_material params.relief), sized in real metres on each surface: kind weave (cloth), grain (wood fibres), leather, stone, hammered (metal), brushed (metal), grit. scale = one feature in metres, depth = how deep; both have a usual value per kind. It keeps the material\'s tiling and repeats with it. Needs UVs. A material that already has a normal map is left alone unless replace is true. Objects sharing the material all get it. One undo step per material.',
+			parameters: {
+				type: 'object',
+				properties: {
+					objects: { type: 'array', items: { type: 'string' }, maxItems: 8, description: 'object uuids (list_scene)' },
+					kind: { type: 'string', enum: ['weave', 'grain', 'leather', 'stone', 'hammered', 'brushed', 'grit'] },
+					scale: { type: 'number', exclusiveMinimum: 0, maximum: 10, description: 'metres, one thread / pore / dent' },
+					depth: { type: 'number', exclusiveMinimum: 0, maximum: 1, description: 'metres' },
+					size: { type: 'integer', enum: [256, 512, 1024], description: 'pixels (default: what the scale needs)' },
+					slot: { type: ['integer', 'string'], description: 'material slot (index, id or name), default 0' },
+					replace: { type: 'boolean', description: 'replace a normal map that is there' }
+				},
+				required: ['objects', 'kind']
 			}
 		},
 		shader_nodes: {
@@ -282,7 +310,7 @@ export default {
 			full: 'preview_shader',
 			title: 'See a shader on a sample sphere',
 			marks: { destructive: false },
-			actionBrief: 'A picture of one shader on a sample sphere. Changes nothing.',
+			actionBrief: 'A picture of one shader on a sample sphere.',
 			description: 'A picture of one shader graph on a sample sphere (fixed light, plain backdrop, nothing of the scene): shader = a graph key (list_materials / create_shader), object = whatever drives that object, or text = a graph to try BEFORE creating it (same format as create_shader). Changes nothing. Surface graphs only. Each call compiles on the graphics driver: at most 10 compiles a minute per app.',
 			parameters: {
 				type: 'object',
@@ -323,7 +351,7 @@ export default {
 			full: 'shader_glsl',
 			title: 'Read the GLSL a shader compiles to',
 			marks: { read: true },
-			actionBrief: 'Read the GLSL a shader compiles to, capped, as data.',
+			actionBrief: 'Read the GLSL a shader compiles to.',
 			description: 'Read the GLSL a shader graph compiles to (or a graph\'s own GLSL), as data: shader = a graph key (surface or "post:…"), object = whatever drives that object, or text = a graph. Capped at 6000 characters (truncated says so). Changes nothing.',
 			parameters: {
 				type: 'object',
@@ -339,7 +367,7 @@ export default {
 			full: 'set_post',
 			title: 'Change the post effects',
 			marks: { destructive: true },
-			actionBrief: 'The scene\'s post effects (bloom, vignette, tonemapping, grain, godrays, volumetricfog, ao …), matched by id or kind: a repeat does not stack a second bloom.',
+			actionBrief: 'The scene\'s post effects (bloom, vignette, tonemapping, grain, godrays, volumetricfog, ao …), matched by id or kind: a repeat does not stack.',
 			description: 'The scene\'s post effects (bloom, huesaturation, brightnesscontrast, tonemapping, vignette, grain, chromaticaberration, lensflare, godrays, volumetricfog, ao, lut, pixelation, scanlines, dotscreen, antialias {method: traa | smaa}: it replaces the older smaa; get_post lists every param). effects: [{kind, params, enabled, at, remove}], matched to what is there by id or kind, so repeating a call does not stack a second bloom; replace: true drops the rest; the stack order is the order of effect. This changes the whole scene\'s look: the first call returns needsConfirm and the host is asked; repeat it with confirmId. One undo step. The answer says shownHere: false with a reason when this screen does not draw post effects (reason "quality tier" = the device turned them off to keep its frame rate, usual on a phone: the scene keeps them; say so, and offer to ask with set_quality).',
 			permission: 'prepare only',
 			parameters: {
@@ -376,7 +404,7 @@ export default {
 			full: 'get_post',
 			title: 'Read the post effects',
 			marks: { read: true },
-			actionBrief: 'The look stack as it is, and every effect kind.',
+			actionBrief: 'The look stack and every effect kind.',
 			description: 'The look stack as it is (effects with ids and params) and every effect kind with its params and ranges.',
 			parameters: { type: 'object', properties: { camera: { type: 'string', description: 'a camera\'s own look instead of the scene\'s' } } }
 		},
@@ -406,8 +434,8 @@ export default {
 			full: 'set_sky',
 			title: 'Change the sky and fog',
 			marks: { destructive: true },
-			actionBrief: 'The sky and the air: preset (daylight, sunset, night, clearsky, starlight …), hdri = a sky image by name (never a URL), background, fog, exposure. "Make it night": preset night.',
-			description: 'The sky and the air: a look preset (studio, daylight, sunset, night, classic, clearsky, meadow, sunrise, starlight, space, photostudio, product, cinematic, stylised), a sky image by name (clearsky, meadow, sunrise, starlight, photostudio; a search_assets HDRI id "cc0:polyhaven/<id>" (fetched into the library once) or "lib:<hash>"; or {hash} of an HDR in the library: upload your own .hdr / .exr with assets upload; never a URL) with rotation, intensity, blur and Sky quality (auto / standard / high / max, plus a minimum), a background colour or {top, bottom} gradient, fog ({color, near, far} in metres; {color, density} for distance fog; {color, density, base, thickness} for ground fog lying from base up over thickness metres; null = none) and exposure. "Make it night": preset night or hdri starlight + a dark fog. Changes the whole scene\'s look, so the host is asked first: it answers needsConfirm, then repeat with confirmId. One undo step.',
+			actionBrief: 'The sky and air: preset (daylight, sunset, night, starlight …), hdri = a sky by name (never a URL), background, fog, exposure, wind, storm.',
+			description: 'The sky and the air: a look preset (studio, daylight, sunset, night, classic, clearsky, meadow, sunrise, starlight, space, photostudio, product, cinematic, stylised), a sky image by name (clearsky, meadow, sunrise, starlight, photostudio; a search_assets HDRI id "cc0:polyhaven/<id>" (fetched into the library once) or "lib:<hash>"; or {hash} of an HDR in the library: upload your own .hdr / .exr with assets upload; never a URL) with rotation, intensity, blur and Sky quality (auto / standard / high / max, plus a minimum), a background colour or {top, bottom} gradient, fog ({color, near, far} in metres; {color, density} for distance fog; {color, density, base, thickness} for ground fog lying from base up over thickness metres; null = none), exposure and wind (still, breeze, windy, strong, storm, or {strength m/s, direction, gust}: new sway, jiggle, plants and particles move in it). "Make it night": preset night or hdri starlight + a dark fog. Changes the whole scene\'s look, so the host is asked first: it answers needsConfirm, then repeat with confirmId. One undo step.',
 			permission: 'prepare only',
 			everyday: true,
 			parameters: {
@@ -451,6 +479,37 @@ export default {
 						}
 					},
 					exposure: { type: 'number', minimum: 0.1, maximum: 4 },
+					storm: {
+						type: ['string', 'object', 'null'],
+						description: 'lightning and thunder: distant, rolling, violent, off, or {style, fields}; best on a dark sky. One bolt on a trigger = a Lightning node',
+						properties: {
+							style: { type: 'string', enum: ['distant', 'rolling', 'violent'] },
+							intensity: { type: 'number', minimum: 0, maximum: 1 },
+							rate: { type: 'number', minimum: 0.5, maximum: 20, description: 'strikes a minute' },
+							near: { type: 'number', minimum: 20, maximum: 5000 },
+							far: { type: 'number', minimum: 20, maximum: 5000 },
+							bolts: { type: 'number', minimum: 0, maximum: 1, description: 'share seen as a bolt; the rest light the clouds' },
+							thunder: { type: 'number', minimum: 0, maximum: 1 },
+							clouds: { type: 'number', minimum: 0, maximum: 1 },
+							color: { type: 'string', description: '#rrggbb' }
+						}
+					},
+					wind: {
+						type: ['string', 'object', 'null'],
+						description: 'still, breeze, windy, strong, storm; or {strength (m/s), direction (degrees it blows toward: 0 = +x, 90 = -z), gust 0-1} changing only what is given; null = still',
+						properties: { strength: { type: 'number', minimum: 0, maximum: 40 }, direction: { type: 'number', minimum: -180, maximum: 180 }, gust: { type: 'number', minimum: 0, maximum: 1 } }
+					},
+					rain: {
+						type: ['object', 'null'],
+						description: 'wet surfaces for the whole scene: level 0 dry to 1 downpour, puddles 0-1, seconds to get there (default at once), dry = seconds to dry later; ground under a roof stays dry unless shelter is false. null = none. One object: update_objects set object.wetness',
+						properties: {
+							level: { type: 'number', minimum: 0, maximum: 1 },
+							puddles: { type: 'number', minimum: 0, maximum: 1 },
+							seconds: { type: 'number', minimum: 0, maximum: 600 },
+							dry: { type: 'number', minimum: 0, maximum: 3600 },
+							shelter: { type: 'boolean' }
+						}
+					},
 					confirmId: {
 						type: 'string',
 						description: 'the id a needsConfirm answer gave: repeat the call with it to get the host\'s answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor)'
@@ -524,7 +583,7 @@ export default {
 			full: 'get_environment',
 			title: 'Read the sky and light',
 			marks: { read: true },
-			actionBrief: 'Read the scene\'s sky and light, and its named looks.',
+			actionBrief: 'Read the sky, light and named looks.',
 			description: 'Read the scene\'s sky and light: the preset, the sky image and its quality, background, fog, exposure, the sun and ambient, the environment lights (ids for set_light), the light objects (uuid, shadows) and the spawn / opening view; plus the preset and sky names and the named looks (looks: name + from scene or project). Read this before changing the look.',
 			parameters: { type: 'object', properties: { names: { type: 'boolean', description: 'false = leave out the preset and sky name lists' } } }
 		},

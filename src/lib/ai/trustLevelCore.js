@@ -59,7 +59,7 @@ export const MODULE_LOAD_TOOL = 'module.load';
 export const MODULE_ON_TOOL = 'module.on';
 /** questions NO level answers, Bypass included, and no Safety row can switch off (not rows: the person cannot turn
  * them into "never ask") */
-export const EVERY_LEVEL_TOOLS = /** @type {readonly string[]} */ ([MODULE_ON_TOOL]);
+export const EVERY_LEVEL_TOOLS = /** @type {readonly string[]} */ ([MODULE_ON_TOOL, 'build_with_code']);
 
 /** @typedef {{removing: boolean, credits: boolean, pictures: boolean}} Safety true = that row asks */
 /** every row on (the default, and what anything unreadable reads as) @returns {Safety} */

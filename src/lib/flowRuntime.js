@@ -103,6 +103,9 @@ import { safeStorage } from './safeStorage';
 import { sceneValueKey, sceneReadKey, readStored, writeStored } from './gameStorage';
 import { sendToPage, pageEventValues } from './embedHook.js';
 import { runPlayLook } from './playLookHook.js'; // tpenv-v1
+import { runStorm, stormMoment } from './storm/stormHook.js';
+import { relief } from './relief/reliefGate.js';
+import { wet } from './weather/wetGate.js';
 import { lazyOnce } from './lazyOnce.js';
 // 102b-embed row 16: Set Variant's LOCAL switch lives in the LAZY materialVariants chunk (off both boots)
 const withVariants = lazyOnce(() => import('./materialVariants.js'));
@@ -134,7 +137,8 @@ import { applyHighlight, applyPress, prunePressNodes } from './motion/pressNodes
 import { isHovered } from './hoverState.js'; // 85 I2
 import { openEvent } from './motion/tweenCore.js';
 // 85 N5: Wind Sway + Flowing Water (vertex deformers + map scroll, a three leaf)
-import { applyWindSway, applyWaterFlow, pruneSwayNodes } from './motion/swayNodes.js';
+import { softNow } from './softbody/softProps.js'; // cloth and ropes
+import { needWind, windRt } from './wind/windField.js'; // the sway / water / wind runtime, lazy
 // 85 N3: Ambient Animal (a three leaf over motionNodes' Wander) + where the players are (stores only)
 import { applyAmbientAnimal, ambientRead, tickAmbientNodes } from './motion/ambientNodes.js';
 import { playerPositions } from './motion/players.js';
@@ -1518,19 +1522,20 @@ function updateSpawnNodes(time, ctx) {
 			warnNoSimulation('spawn');
 			continue;
 		}
-		spawnerRef?.spawnFrom?.(node.id, template, {
-			at: vectorFrom(data.at, [data.x, data.y, data.z]),
-			// 31: a wired PLACE (the clap's point, objects-group frame) wins over the offset
-			...(isPlace(data.position) ? { position: [num(data.position[0]), num(data.position[1]), num(data.position[2])] } : {}),
-			count: data.count,
-			maxAlive: data.maxAlive,
-			interval: data.interval,
-			spread: data.spread
-		});
+		spawnerRef?.spawnFromNode?.(node.id, template, data);
 	}
 	// forget nodes that no longer exist, so a rebuilt node starts fresh
 	for (const id of [...spawnActed.keys()]) if (!nodes.some((n) => n.id === id)) spawnActed.delete(id);
 }
+
+/** what a node whose runtime half is lazy needs from here (softbody/tearNodes.js) */
+export const flowActs = {
+	nodes: () => nodes,
+	inputsOf: (/** @type {any} */ node, /** @type {any} */ ctx) => resolveInputs(node, nodes, edges, syncedNow(), ctx),
+	isOn: (/** @type {any} */ node, /** @type {string} */ uuid) => reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid,
+	pulse: (/** @type {any} */ node, /** @type {string} */ uuid) => (noteFired(node, uuid), applyNodeTrigger(node.id, syncedNow(), replicatesPulse(node))),
+	runtimeCtx, syncedNow, seeActionNode, triggerStampFor, staleTrigger, charTargetOf
+};
 
 /**
  * 102 M3: the Stamp Decal node. Acts on the trigger's stamp edge (the spawn shape); while a run is
@@ -1552,51 +1557,14 @@ function updateDecalStampNodes(time, ctx) {
 		const remote = !!(physicsRef?.remoteSimulating && get(physicsRef.remoteSimulating));
 		if (remote && !initiator) continue;
 		const data = resolveInputs(node, nodes, edges, time, ctx);
-		/** @type {{point: number[], normal: number[], other: string} | null} */
-		let place = null;
-		if (isPlace(data.point)) {
-			place = {
-				point: [num(data.point[0]), num(data.point[1]), num(data.point[2])],
-				normal: isPlace(data.normal) ? [num(data.normal[0]), num(data.normal[1]), num(data.normal[2])] : [0, 1, 0],
-				other: ''
-			};
-		} else {
-			for (const edge of edgesInto(edges, node.id)) {
-				if (edge.targetHandle && edge.targetHandle !== 'trigger') continue;
-				const c = contactPlaces.get(edge.source);
-				if (c) {
-					place = c;
-					break;
-				}
-			}
-		}
-		if (!place) continue;
-		const explicit = typeof data.target === 'string' && data.target && data.target !== '-None-' ? data.target : '';
-		// the ground ('' other) has no surface object to carry a mark
-		const target = explicit || place.other || (isPlace(data.point) ? implicitOwnerOf(node) : '');
-		if (!target || target === 'player') continue;
-		const source = typeof data.source === 'string' && data.source && data.source !== '-None-' ? data.source : '';
-		const stampRequest = {
-			id: (node.id + ':' + stamp.toFixed(3)).slice(0, 64),
-			target,
-			point: place.point,
-			normal: place.normal,
-			source,
-			size: num(data.size ?? 0.4),
-			depth: num(data.depth ?? 0.3),
-			life: num(data.lifetime ?? 10),
-			cap: num(data.cap ?? 64)
-		};
+		// the last contact of what is wired into its trigger, as it is NOW (the rest is lazy)
+		const contact = edgesInto(edges, node.id).filter((/** @type {any} */ e) => !e.targetHandle || e.targetHandle === 'trigger').map((/** @type {any} */ e) => contactPlaces.get(e.source)).find(Boolean);
+		const owner = implicitOwnerOf(node);
 		import('./decalStamp.js')
-			.then((m) => m.stampDecalFromFlow(stampRequest))
+			.then((m) => m.stampDecalNode(node.id + ':' + stamp.toFixed(3), data, contact, owner))
 			.catch((err) => console.log('decal stamp failed', err));
 	}
 	for (const id of [...decalStampActed.keys()]) if (!nodes.some((n) => n.id === id)) decalStampActed.delete(id);
-}
-
-/** a finite [x, y, z] @param {any} v */
-function isPlace(v) {
-	return Array.isArray(v) && v.length >= 3 && v.slice(0, 3).every((n) => Number.isFinite(Number(n)));
 }
 
 /** a wired vector3 wins over the node's own dialled fallback.
@@ -2902,6 +2870,11 @@ function transportDoc() {
  */
 function beatSourceMoment(node, nowT, ahead) {
 	if (!synced) return null;
+	// the storm has its own schedule, off the same clock and never sent (On Lightning)
+	if (nodeScheduleOf(node.type)?.beat === 'storm') {
+		const at = stormMoment(node.data ?? {}, dayBaseMs() / 1000 + nowT, ahead);
+		return at === null ? null : at - dayBaseMs() / 1000;
+	}
 	const state = transportDoc();
 	if (!state?.playing) return null;
 	const base = dayBaseMs();
@@ -3558,6 +3531,7 @@ export const valueTypes = [
 	'gamepadbutton', // 21-E5: pad trigger — the keypress model verbatim
 	'gamepadaxis', // 21-E5: a stick, read LOCALLY (never streamed)
 	'onimpact', // PFX-C: physics impact trigger
+	'ontear', // a cloth tore: a handle map, __default pulse + torn
 	'ongrab', // 30b (core-games): a player picked it up
 	'onhit', // 24-A A2: the knock's trigger — a handle map: __default pulse + speed/byMe
 	'onclap', // 31: two hands brought together — a handle map: __default pulse + point/byMe
@@ -5187,9 +5161,12 @@ function tickIdleSway(time) {
 		liveSway.add(key);
 		// each figure on its own phase (from its uuid), so a crowd does not breathe as one
 		const phase = (parseInt(o.uuid.slice(0, 4), 16) || 0) / 6553.6;
-		applyWindSway(o, { ...IDLE_SWAY, direction: (phase * 36) % 360 }, time + phase, { key });
+		windNow()?.applyWindSway(o, { ...IDLE_SWAY, direction: (phase * 36) % 360 }, time + phase, { key });
 	}
 }
+
+/** the wind runtime, fetched when a node first asks */
+const windNow = () => windRt ?? void needWind();
 
 /** 85 N5: the Wind Sway / Flowing Water (node, object) keys driven this tick @type {Set<string>} */
 let liveSway = new Set();
@@ -6344,8 +6321,9 @@ function runTick(now) {
 	liveLights = new Set();
 	// gaps-kits: a Mannequin with Idle sway on breathes (the Wind Sway deformer, gentle and windless)
 	tickIdleSway(effectTime(time));
-	// 85 N5: a sway / water node that went away puts the original material back
-	pruneSwayNodes(liveSway);
+	softNow()?.settleSoftNodes(effectTime(time));
+	// 85 N5: + a sway / water node that went away puts the original material back
+	windRt?.tickWind(nodes, (/** @type {any} */ n) => resolveInputs(n, nodes, edges, time, ctx), effectTime(time), liveSway);
 	liveSway = new Set();
 	// 85 I2: a highlight that went away puts the authored glow back
 	prunePressNodes(liveHighlights);
@@ -6783,6 +6761,7 @@ export function startFlowRuntime() {
 		// 102-boot-diet: the graph watch is the scene loader's moment (a load, a joiner's node sync, a node
 		// added by hand), so the behaviours chunk is fetched while the rest of the scene is still arriving
 		if (!behavioursRef && hasBehaviourNode(allNodes())) loadBehaviours();
+		if (allNodes().some((n) => n.type === 'setwind')) needWind(); // nothing it drives would ask
 		// 36 U11: muted nodes and the editor-only kinds (group, note) are not evaluated; 55 Q1: nor dormant graphs
 		rebuildRuntimeGraph();
 		applyColors();
@@ -6850,13 +6829,13 @@ const RT = {
 	applyToggleAnim,
 	applyTween,
 	applyWander,
-	applyWaterFlow,
-	applyWindSway,
 	firePathEvent,
 	isLocked,
 	jointCommand,
 	/** @param {string} key a Wind Sway / Flowing Water (node, object) key driven this frame */
 	noteLiveSway: (key) => liveSway.add(key),
+	softNow,
+	windNow,
 	noteTweenRead,
 	originOffsetOf,
 	originPivotOf,
@@ -6924,6 +6903,13 @@ const RT = {
 	runGameFeelAction,
 	runGameFeelFx,
 	runPlayLook,
+	/** Lightning / Set Storm @param {any} node @param {any} data @param {number} stamp */
+	runStorm: (node, data, stamp) => runStorm(node.type, { data, id: node.id, at: stampWall(stamp) / 1000 }),
+	relief,
+	/** Set Rain: the trigger's stamp (flow clock, s) as session time, so every screen starts the same soak
+	 * @param {any} level @param {any} seconds @param {number} stamp @param {number} time */
+	runPlayRain: (level, seconds, stamp, time) => wet('runPlayRain', level, seconds, sessionNow() - Math.max(0, time - stamp) * 1000),
+	wet,
 	runVibrate,
 	sandboxedWrite,
 	sendToPage,

@@ -17,6 +17,7 @@
 // THE CONNECTOR takes models only here (it has assets image and upload for pictures, sounds and skies): the other
 // kinds stay a local agent's, as before 2.0 (protocol.js). A local `path` is the bridge's: it never reaches here.
 
+import { agentRequested } from '$lib/agent/agentMode.js';
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore.js';
 import { peers, userdata } from '../../stores/appStore.js';
@@ -96,9 +97,10 @@ async function bytesOf(args) {
 
 /**
  * The tool. Never throws. `{created: [{uuid, name}], uuid, format, parts: [{name, uuid, type, path}], file}` or `{error}`.
- * @param {any} args `{data?, chunk?, url?, name?, position?, rotation? (radians), scale? (a number or [x, y, z]), parentUuid?, folder?, castShadow?, receiveShadow?, source?, licence?, prompt?}`
+ * `made`: a model this page made itself (build_with_code): its bytes and the tool's name for the record.
+ * @param {any} args `{data?, chunk?, url?, name?, position?, rotation? (radians), scale? (a number or [x, y, z]), parentUuid?, folder?, castShadow?, receiveShadow?, source?, licence?, prompt?}` @param {{bytes: Uint8Array, tool: string} | null} [made]
  */
-export async function importShapeTool(args = {}) {
+export async function importShapeTool(args = {}, made = null) {
 	if (typeof args.scale === 'number') args = { ...args, scale: [args.scale, args.scale, args.scale] };
 	/** @type {any} */
 	const roles = get(rolesInfo);
@@ -109,7 +111,7 @@ export async function importShapeTool(args = {}) {
 	if (target && 'error' in target) return { error: target.error };
 	const pose = shapePose(args, !!target);
 	if ('error' in pose) return { error: pose.error };
-	const got = await bytesOf(args);
+	const got = made ? { bytes: made.bytes, source: 'program' } : await bytesOf(args);
 	if ('partial' in got) return got.partial;
 	if ('error' in got) return got;
 	const kind = sniffModel(got.bytes);
@@ -133,7 +135,7 @@ export async function importShapeTool(args = {}) {
 
 	const who = importer();
 	const provenance = {
-		tool: 'import_asset',
+		tool: made?.tool ?? 'import_asset',
 		model: String(args.model ?? (who.name || 'agent')).slice(0, 120),
 		version: String(APP_VERSION),
 		licence: String(args.licence ?? '').slice(0, 120),
@@ -153,8 +155,8 @@ export async function importShapeTool(args = {}) {
 	/** @type {any} */
 	let file = null;
 	try {
-		const { fileIntoLibrary } = await import('./importFile.js');
-		file = await fileIntoLibrary(got.bytes, fileName, args.folder ?? 'Imported models');
+		// a program's model is the scene's own: no Library file, or every try would leave one behind
+		if (!made) file = await (await import('./importFile.js')).fileIntoLibrary(got.bytes, fileName, args.folder ?? 'Imported models');
 		const { importFile } = await import('$lib/fileHandler.svelte.js');
 		const { gateMessage } = await import('$lib/importGate');
 		const exact = /** @type {ArrayBuffer} */ (got.bytes.buffer.slice(got.bytes.byteOffset, got.bytes.byteOffset + got.bytes.byteLength));
@@ -162,8 +164,10 @@ export async function importShapeTool(args = {}) {
 		uuid = await importFile(blob, stem, kind.ext, p.toArray(), undefined, {
 			quaternion: q.toArray(),
 			scale: s.toArray(),
-			stamp: { provenance: { ...provenance, sha256: file.item.hash } },
+			stamp: { provenance: { ...provenance, ...(file ? { sha256: file.item.hash } : {}) } },
 			admit: 'load',
+			// a program's model is placed exactly as it was checked and measured
+			...(made ? { noOptimize: true } : {}),
 			onVerdict: (/** @type {any} */ v) => {
 				if (v?.gate) warnings.push(gateMessage(v, stem) + ' Consider a lighter model (fewer triangles, smaller textures).');
 			}
@@ -175,12 +179,15 @@ export async function importShapeTool(args = {}) {
 		/** @type {any} */
 		const placed = uuid ? get(objectsGroup)?.getObjectByProperty?.('uuid', uuid) : null;
 		if (placed) warnings.push(...applyShadowFlags(placed, args));
+		// an import ends selected, and on an agent's page nobody ever lets go of it: the lock would keep every person
+		// from moving or deleting what was just built for them
+		if (made && agentRequested()) (await import('$lib/objectActions')).deselectObject();
 	} catch (e) {
 		if (ownBatch) endHistoryBatch('Import ' + stem);
 		return { error: 'the import failed: ' + String(/** @type {any} */ (e)?.message ?? e) };
 	}
 	if (ownBatch) endHistoryBatch('Import ' + stem);
-	if (!uuid) return { error: 'the model could not be placed (the file may be damaged or use a glTF extension this app does not read); it is in the library as ' + fileName };
+	if (!uuid) return { error: 'the model could not be placed (the file may be damaged or use a glTF extension this app does not read)' + (file ? '; it is in the library as ' + fileName : '') };
 	/** @type {any} */
 	const root = get(objectsGroup)?.getObjectByProperty?.('uuid', uuid);
 	const parts = root ? partsOf(root) : [];
@@ -189,7 +196,7 @@ export async function importShapeTool(args = {}) {
 		uuid,
 		format: kind.format,
 		parts,
-		file: { name: file.item.name, hash: file.item.hash, folder: file.folder, sharing: file.sharing, ...(file.created ? {} : { existed: true }) },
+		...(file && { file: { name: file.item.name, hash: file.item.hash, folder: file.folder, sharing: file.sharing, ...(file.created ? {} : { existed: true }) } }),
 		...(target ? { parent: target.parent.uuid } : {}),
 		...(warnings.length ? { warnings } : {}),
 		note: 'One undo step; everyone sees it. Move named parts with animate_parts or update_objects by the uuids in parts.'
@@ -285,3 +292,5 @@ export async function importAssetTool(args = {}, opts) {
 
 /** the shared registry schema */
 export const IMPORT_ASSET_TOOL = aiTool('import_asset');
+/** buildWithCode.js: the text only, so listing it loads none of the builder */
+export const BUILD_WITH_CODE_TOOL = aiTool('build_with_code');

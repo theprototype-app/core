@@ -83,6 +83,10 @@ export const TOOL_ANNOTATIONS = freeze({
 		"title": "Deform a shape with a lattice",
 		"destructive": false
 	},
+	"drape_cloth": {
+		"title": "Let a cloth settle under its weight",
+		"destructive": true
+	},
 	"shape_form": {
 		"title": "Named forms of a deformed object",
 		"destructive": false
@@ -138,6 +142,10 @@ export const TOOL_ANNOTATIONS = freeze({
 	},
 	"bake_mesh_maps": {
 		"title": "Bake normal and AO maps from a detailed mesh",
+		"destructive": true
+	},
+	"add_relief": {
+		"title": "Give a surface a fine relief",
 		"destructive": true
 	},
 	"describe_shader_nodes": {
@@ -352,6 +360,10 @@ export const TOOL_ANNOTATIONS = freeze({
 	},
 	"show_timeline": {
 		"title": "Show a sequence or clip on the person's screen",
+		"destructive": false
+	},
+	"build_with_code": {
+		"title": "Build with a program",
 		"destructive": false
 	},
 	"list_scene": {
@@ -581,6 +593,7 @@ export const GUIDANCE = freeze([
 ]);
 /** @type {readonly string[]} */
 export const CONNECTOR_STANDALONE = freeze([
+	"build_with_code",
 	"list_scene",
 	"create_objects",
 	"update_objects",
@@ -707,38 +720,40 @@ export const ACTION_BRIEF = freeze({
 	"create_shape.from_image": "Trace a reference image: kind trace, on, trace {at}.",
 	"create_shapes": "Up to 50 shapes in ONE call and ONE undo step: shapes = [{action: \"mesh\", mesh: {…}}, {action: \"lathe\", lathe: {…}}, …], action one of lathe, tube, extrude, mesh. One wrong entry makes nothing.",
 	"set_geometry": "Reshape in place (transform, material, flows kept): a primitive's params, its TYPE (box → Cylinder) or a part's recipe. Hand-edited mesh: force: true.",
-	"edit_mesh": "Model a mesh like Edit Mesh: ops on picked faces, edges or vertices (extrude, inset, bevel, loop_cut, knife, bridge, weld, transform …); whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads, shading, repair, derive_marks, subdivision, modifier mirror | bevel | solidify) need no select. ops: [] previews the faces and vertices; summary: true = the mesh as facts; an edit answers changed. session = the person's own Edit Mesh; play = the ops played in their view. Wrong extrude: describe_node_types {recipe: \"undo-extrude\"}. Distances are metres.",
-	"duplicate": "Copy an object you built (children, materials, behaviour and physics come along): count copies stepping by offset, or mirror \"x\"|\"y\"|\"z\" = its mirror image.",
-	"set_pivot": "The point an object turns and scales about. group: true = a pivot group: several objects about one point.",
+	"edit_mesh": "Edit Mesh ops on picked faces, edges or vertices (extrude, inset, bevel, loop_cut, knife, bridge, weld, transform …); whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads, shading, repair, derive_marks, subdivision, modifier mirror | bevel | solidify) need no select. ops: [] previews the faces and vertices; summary: true = the mesh as facts; an edit answers changed. session = the person's own Edit Mesh; play = the ops played in their view. Wrong extrude: describe_node_types {recipe: \"undo-extrude\"}. Metres.",
+	"duplicate": "Copy an object you built (everything on it comes along): count copies stepping by offset, or mirror \"x\"|\"y\"|\"z\".",
+	"set_pivot": "The point an object turns and scales about. group: true = several objects about one point.",
 	"align_objects": "Line objects up on a world axis or along a wall or line at any angle; space evenly; drop to ground.",
-	"boolean_objects": "Cut one mesh out of another, join two, or keep their overlap (two vector shapes stay vector shapes); answers closed. An open Edit Mesh is Done first.",
+	"boolean_objects": "Cut one mesh out of another, join two, or keep the overlap (vector shapes stay so); answers closed. An open Edit Mesh is Done first.",
 	"convert_to_mesh": "Merge objects or a group into ONE mesh.",
 	"check_shapes": "A build in words (default the whole scene): what floats, what is inside another object, open edges, size against the scene. rank: true = the whole scene ranked worst first: each finding's fix is one update_objects, fixAll does the page (use it only for fix everything).",
 	"create_bones": "A skeleton for a built mesh or part group.",
-	"deform_shape": "Reshape without editing the mesh: preset squash | stretch | bend | twist | taper | skew (amount, axis) or lattice control points (2 to 5 per axis); an object, a model or a group; apply bakes it, remove takes it off.",
+	"deform_shape": "Reshape, mesh untouched: preset squash | stretch | bend | twist | taper | skew (amount, axis) or lattice control points (2 to 5 per axis); an object, a model or a group; apply bakes it, remove takes it off.",
+	"drape_cloth": "A cloth mesh settles into folds, or hangs from pins.",
 	"shape_form": "Named forms of a deformed object (\"rest\" always exists): op save | apply (seconds, ease) | rename (to) | delete | list.",
 	"uv_unwrap": "New UVs: smart, box, planar, cylindrical, spherical, seams …",
-	"set_uv": "Tile, shift or rotate a material slot's textures: tiling: 4 = four repeats, tileSize: 0.3 = one repeat is 30 cm.",
+	"set_uv": "Tile, shift or rotate a slot's textures: tiling: 4 = four repeats, tileSize: 0.3 = one repeat is 30 cm.",
 	"uv_islands": "An object's UV islands and their overlaps.",
 	"transform_uv": "Move, turn, scale or flip the UVs of faces or islands (UV-view numbers).",
-	"set_material": "Colour, roughness, metalness, emissive, opacity and texture maps on many objects; faces = only some faces (the front); from = copy another object's whole material onto them. maps = a library image hash or an https URL; cc0 = a free material by name or words (\"brown planks\"); preset = Wood, Metal, Glass ….",
-	"paint_by_rule": "Paint a whole object by a rule on its paint layer: edges (worn paint, rust), cavity (dirt in inner corners), top (snow or dust on up-facing faces). One undo step.",
-	"list_materials": "What objects wear: the material slots of each object.",
+	"set_material": "Colour, roughness, metalness, emissive, opacity and texture maps on many objects; faces = only some faces (the front); from = copy another object's whole material onto them. maps = a library image hash or an https URL; cc0 = a free material by name or words; preset = Wood, Metal, Glass ….",
+	"paint_by_rule": "Paint a whole object by a rule: edges (wear, rust), cavity (dirt), top (snow), contact (grime where it touches others); uneven = patches.",
+	"list_materials": "The material slots of each object.",
 	"get_material": "One object's material in full, every slot.",
 	"create_shader": "A node shader on objects, written as text like a flow graph.",
 	"edit_shader": "Change a shader graph: params [{node, param, value}] and more.",
-	"bake_shader": "Draw a shader into the colour texture, so the look stays after the shader is taken off.",
-	"bake_mesh_maps": "Bake a detailed mesh into a lighter mesh's normal and AO maps, or an object's own AO.",
+	"bake_shader": "Draw a shader into the colour texture, so the look stays without the shader.",
+	"bake_mesh_maps": "Bake a detailed mesh into a lighter one's normal and AO maps, or its own AO; to vertices = soft contact shading, no UVs.",
+	"add_relief": "Fine, no depth: weave, grain, leather, stone, hammered, brushed, grit.",
 	"describe_shader_nodes": "The shader node catalog: types, params, inputs, outputs.",
-	"preview_shader": "A picture of one shader on a sample sphere. Changes nothing.",
+	"preview_shader": "A picture of one shader on a sample sphere.",
 	"shader_code": "Your own GLSL on objects (vertex + fragment); use: false = back to the graph.",
-	"shader_glsl": "Read the GLSL a shader compiles to, capped, as data.",
-	"set_post": "The scene's post effects (bloom, vignette, tonemapping, grain, godrays, volumetricfog, ao …), matched by id or kind: a repeat does not stack a second bloom.",
-	"get_post": "The look stack as it is, and every effect kind.",
+	"shader_glsl": "Read the GLSL a shader compiles to.",
+	"set_post": "The scene's post effects (bloom, vignette, tonemapping, grain, godrays, volumetricfog, ao …), matched by id or kind: a repeat does not stack.",
+	"get_post": "The look stack and every effect kind.",
 	"create_post_graph": "A custom post effect: a preset, or a shader graph as text.",
-	"set_sky": "The sky and the air: preset (daylight, sunset, night, clearsky, starlight …), hdri = a sky image by name (never a URL), background, fog, exposure. \"Make it night\": preset night.",
+	"set_sky": "The sky and air: preset (daylight, sunset, night, starlight …), hdri = a sky by name (never a URL), background, fog, exposure, wind, storm.",
 	"set_light": "The SCENE's own lighting: sun (or null for none), ambient, environment lights and shadowQuality. A lamp or spot is an object: create_objects kind light makes it, update_objects changes it.",
-	"get_environment": "Read the scene's sky and light, and its named looks.",
+	"get_environment": "Read the sky, light and named looks.",
 	"set_quality": "Ask the person to change THIS device's quality (high, medium, low, auto; hold; full). They are asked on their own screen, once per app; never anyone else's device or the scene.",
 	"set_look_preset": "A pro look in one step: preset product, cinematic or stylised sets sky, light, exposure and post effects together. Replaces the scene's post effects.",
 	"bake_light": "Bake light (Pro look): AO and bounced light for objects that do not move, plus light probes for moving ones. do: bake, status, cancel, clear, strength (probes true / false).",

@@ -27,6 +27,25 @@ module.exports = async function sectionFinishObjects(c) {
 		}
 		group.add(build(o));
 	}
+	// cloth and ropes name what holds them: a cloth's `on`, a rope's `a: {on, at}` / `b: {on, at}` (at = that object's own space)
+	group.updateMatrixWorld(true);
+	for (const o of d.objects) {
+		if (o.type !== 'cloth' && o.type !== 'rope') continue;
+		const named = (/** @type {string} */ name) => {
+			const hit = group.getObjectByName(name);
+			if (!hit) throw new Error(o.type + ' "' + o.name + '": no object named "' + name + '"');
+			return hit;
+		};
+		const made = named(o.name);
+		if (o.type === 'cloth' && o.on) {
+			const holder = named(o.on);
+			made.userData.cloth.to = { uuid: holder.uuid, rel: holder.matrixWorld.clone().invert().multiply(made.matrixWorld).toArray() };
+		}
+		// what cuts it, by name
+		if (o.type === 'cloth' && o.cut) made.userData.cloth.tear.blades = o.cut.map((/** @type {string} */ name) => named(name).uuid);
+		if (o.type === 'rope')
+			for (const end of ['a', 'b']) if (o[end]) made.userData.rope[end] = { at: o[end].at, ...(o[end].on ? { uuid: named(o[end].on).uuid } : {}) };
+	}
 	if (animatedKits.length) {
 		const base = String(s.packs.PACKS_BASE).replace(/\/+$/, '');
 		const { placementGroupFor } = await import('/src/lib/lodGroup.js');

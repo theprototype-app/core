@@ -22,6 +22,7 @@ import {
 	smoothEmitterVelocity
 } from './particleStrips';
 import { PARTICLE_DEFAULTS } from './particlePresets';
+import { windRt } from './wind/windField.js';
 import { qualityOverrides, qualityPreset } from './qualityGovernor';
 import { particleCap } from './particlePresets';
 
@@ -189,6 +190,8 @@ function buildEntry(key, count, render = 'points', segs = 1) {
 			// 36 B3: weather areas (rain / snow)
 			uArea: { value: new THREE.Vector2(1, 1) },
 			uWind: { value: new THREE.Vector3() },
+			uBlow: { value: new THREE.Vector3() },
+			uGust: { value: new THREE.Vector3() },
 			uFall: { value: 0 },
 			uGround: { value: 0 },
 			uQuat: { value: new THREE.Vector4(0, 0, 0, 1) },
@@ -465,6 +468,7 @@ export function updateParticles(pairs, sceneObjects, time) {
 		entry.uuid = uuid;
 		refreshLifeCache(entry, cfg);
 		applyUniforms(entry, cfg);
+		windRt?.applyBlow(entry, cfg, object, time);
 		const u = entry.material.uniforms;
 		u.uTime.value = tw;
 		u.uSizeScale.value = sizeScale;

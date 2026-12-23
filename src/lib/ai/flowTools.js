@@ -17,7 +17,7 @@ import {
 	setNodeData
 } from '$lib/nodesHandler';
 import { createObjectGraph, recordFlowNodesEntry } from '$lib/flowGraphs';
-import { nodeCatalog, findNodeSpec } from '$lib/nodeCatalog';
+import { nodeCatalog, findNodeSpec, freshData } from '$lib/nodeCatalog';
 import { moduleNodeGroups } from '$lib/moduleSDK';
 import { MODULE_NODE_TYPE_SHAPE, isCoreNodeType } from '$lib/sdk/nodes.js';
 import { coreNodeAliases, coreTypesFlagged } from '$lib/nodes/index.js';
@@ -463,7 +463,7 @@ export async function libraryUpdateTool(want) {
  */
 function buildNodeData(type, spec, raw, errors, bad, ignored) {
 	/** @type {any} */
-	const data = { label: spec?.label ?? type, type, ...(spec?.defaults ?? {}) };
+	const data = { label: spec?.label ?? type, type, ...freshData(spec) };
 	if (!raw || typeof raw !== 'object') return data;
 	/** @type {string[]} */
 	let unknown = [];
@@ -544,14 +544,16 @@ export async function describeNodeTypesTool(args, opts) {
 	// descriptions only: the types, sockets and params below come from tables already on the page
 	/** @type {(type: string) => string} */
 	let nodeDoc = () => '';
+	/** @type {(type: string) => string} */
+	let nodeNote = () => '';
 	let docsMissing = false;
 	await ensureCodeNodes().catch(() => {}); // LIB-03 / LIB-05: the standard library joins every answer (search, cards, the list)
 	try {
-		({ nodeDoc } = await ensureNodeDocs());
+		({ nodeDoc, nodeNote } = await ensureNodeDocs());
 	} catch {
 		docsMissing = true;
 	}
-	const answer = /** @type {any} */ (describeNodeTypesAnswer(args, opts, nodeDoc));
+	const answer = /** @type {any} */ (describeNodeTypesAnswer(args, opts, nodeDoc, nodeNote));
 	if (docsMissing && answer && typeof answer === 'object' && !answer.error) {
 		answer.docs = 'the one-line descriptions did not load (the tab needs a reload); types, inputs, outputs and params are complete';
 	}
@@ -630,14 +632,15 @@ function markModuleRows(answer, mods) {
 	return answer;
 }
 
-/** @param {any} args @param {{physics?: boolean} | undefined} opts @param {(type: string) => string} nodeDoc */
-function describeNodeTypesAnswer(args, opts, nodeDoc) {
+/** @param {any} args @param {{physics?: boolean} | undefined} opts @param {(type: string) => string} nodeDoc @param {(type: string) => string} nodeNote */
+function describeNodeTypesAnswer(args, opts, nodeDoc, nodeNote) {
 	const mods = new Set(moduleNodeTypes());
 	return markModuleRows(describeNodeTypes(args, {
 		vocabulary: aiNodeVocabulary(!!opts?.physics || physicsToolsEnabled()),
 		spec: (t) => withDirectTarget(t, mods.has(t) ? moduleCardSpec(findNodeSpec(t)) : findNodeSpec(t)),
 		// a module row's own doc goes under `moduleDoc` (markModuleRows), marked as the module author's text
 		doc: (t) => (mods.has(t) ? '' : nodeDoc(t)),
+		note: (t) => (mods.has(t) ? '' : nodeNote(t)),
 		// D24's own lists (edgeHandles.js), so what this tool says is exactly what an edge is checked against;
 		// params are listed separately (a wire into a param key drives it)
 		inputs: (t) => {

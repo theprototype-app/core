@@ -102,6 +102,7 @@ export const NODE_VERDICTS = /** @type {Record<string, 'enter' | 'exit' | 'deny'
 	hudbutton: 'deny',
 	dialogue: 'deny',
 	delay: 'deny',
+	onlightning: 'deny', // derived from the scene's storm on every device, never sent
 	onbeat: 'deny', // sound-nodes-a: the shared transport's beat, not a contact
 	euclid: 'deny', // sound-nodes-a: the same
 	sequence: 'deny',
@@ -112,6 +113,7 @@ export const NODE_VERDICTS = /** @type {Record<string, 'enter' | 'exit' | 'deny'
 	keypress: 'deny',
 	onhit: 'deny',
 	onrest: 'deny',
+	ontear: 'deny',
 	gamepadbutton: 'deny',
 	onpathevent: 'deny',
 	animfinished: 'deny',

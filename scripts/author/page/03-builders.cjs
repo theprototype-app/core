@@ -25,6 +25,8 @@ module.exports = async function sectionBuilders(c) {
 	const simFluid = d.objects.some((/** @type {any} */ o) => o.type === 'fluidemitter' || o.type === 'flowpath')
 		? { ...(await import('/src/lib/sim/fluidEmitterObject.js')), ...(await import('/src/lib/sim/flowPathObject.js')), ...(await import('/src/lib/sim/fluidEmitterCore.js')) }
 		: null;
+	// cloth and ropes (`/create Cloth flag`, `/create Rope chain`): the app's own mesh and settings
+	const softMake = d.objects.some((/** @type {any} */ o) => o.type === 'cloth' || o.type === 'rope') ? await import('/src/lib/softbody/softPresets.js') : null;
 	// 93: a Portal / a Checkpoint — the app's own geometry, stamp and record (gameLevels/objects.js)
 	const levelObjects = d.objects.some((/** @type {any} */ o) => o.type === 'portal' || o.type === 'checkpoint')
 		? await import('/src/lib/gameLevels/objects.js')
@@ -72,7 +74,13 @@ module.exports = async function sectionBuilders(c) {
 					object.userData.shadowMapSize = o.shadowMapSize;
 					object.shadow.mapSize.set(o.shadowMapSize, o.shadowMapSize);
 				}
-				if (o.kind === 'directional' && object.castShadow && o.fit !== false) fitShadows.push(object);
+				if (o.kind === 'directional' && object.castShadow && o.shadowRadius > 0) {
+					// a wide sea or ground must not stretch the map: only this far around its target is in it
+					const cam = object.shadow.camera;
+					const r = o.shadowRadius;
+					Object.assign(cam, { left: -r, right: r, top: r, bottom: -r, near: 0.5, far: object.position.length() + r * 2 });
+					cam.updateProjectionMatrix();
+				} else if (o.kind === 'directional' && object.castShadow && o.fit !== false) fitShadows.push(object);
 			} else throw new Error('light: unknown kind "' + o.kind + '" (point | spot | directional | hemisphere)');
 		} else if (o.type === 'light') {
 			// a point light: a viewpoint's worth of scenery it lights, no shadow map
@@ -115,7 +123,8 @@ module.exports = async function sectionBuilders(c) {
 		} else {
 			let geo;
 			if (o.type === 'box' && o.bevel > 0) geo = roundedBox(o.size[0], o.size[1], o.size[2], o.bevelSegments ?? 3, o.bevel);
-			else if (o.type === 'box') geo = new T.BoxGeometry(o.size[0], o.size[1], o.size[2]);
+			// `segments` [x, y, z]: points for a Wind Sway or a Body Wave to bend (a plain box has only its corners)
+			else if (o.type === 'box') geo = new T.BoxGeometry(o.size[0], o.size[1], o.size[2], ...(o.segments ?? []));
 			else if (o.type === 'cylinder') geo = new T.CylinderGeometry(o.r, o.r2 ?? o.r, o.h, 24);
 			else if (o.type === 'sphere') geo = new T.SphereGeometry(o.r, 24, 16);
 			else if (o.type === 'torus') geo = new T.TorusGeometry(o.r, o.tube ?? o.r * 0.2, 16, 40);
@@ -145,6 +154,19 @@ module.exports = async function sectionBuilders(c) {
 			// 93: a portal's doorway / a checkpoint's pad (stamped with its record below)
 			else if (o.type === 'portal') geo = levelObjects.portalGeometry();
 			else if (o.type === 'checkpoint') geo = levelObjects.checkpointGeometry();
+			// plain triangles: positions and an index, flat shaded by default
+			else if (o.type === 'mesh') {
+				geo = new T.BufferGeometry();
+				geo.setAttribute('position', new T.Float32BufferAttribute(o.positions, 3));
+				geo.setIndex(o.index);
+				if (o.flatShading !== false) geo = geo.toNonIndexed();
+				geo.computeVertexNormals();
+			}
+			else if (o.type === 'cloth' || o.type === 'rope') {
+				const table = o.type === 'cloth' ? softMake.CLOTH_PRESETS : softMake.ROPE_PRESETS;
+				if (!Object.hasOwn(table, o.preset)) throw new Error('object "' + o.name + '": unknown ' + o.type + ' "' + o.preset + '" (' + Object.keys(table).join(' | ') + ')');
+				geo = o.type === 'cloth' ? softMake.clothGeometry(T, o.preset) : new T.SphereGeometry(0.05, 12, 8);
+			}
 			else throw new Error('object "' + o.name + '": unknown type "' + o.type + '"');
 			// 30 author-kit: MeshPhysicalMaterial when a def asks for `physical` or uses any
 			// field only it has; MeshToonMaterial for `toon`. Absent all of those it is the
@@ -191,6 +213,12 @@ module.exports = async function sectionBuilders(c) {
 		if (o.type === 'fluidtank') {
 			simTank.stampFluidTank(object, ...(o.size ?? []));
 			if (o.fluid) object.userData.fluid = { ...object.userData.fluid, ...o.fluid };
+		}
+		if (o.type === 'cloth' || o.type === 'rope') {
+			softMake.stampSoft(object, o.type === 'cloth' ? 'Cloth' : 'Rope', o.preset, T);
+			if (o.color != null) object.material.color.set(o.color);
+			// its settings over the preset's; `on`, `a.on`, `b.on` name objects and are resolved in 04-finish-objects
+			Object.assign(object.userData[o.type], structuredClone(o[o.type] ?? {}));
 		}
 		if (o.type === 'terrain') {
 			object.userData.terrain = true;

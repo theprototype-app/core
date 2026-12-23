@@ -3,7 +3,7 @@
 // normal finds the detailed mesh, and the detailed surface there gives the normal-map texel (in the target's tangent
 // space) and the AO texel (how much of the sky the detailed mesh hides). Runs in a worker (meshBake.worker.js) and
 // in plain Node for the unit tests: imports three, three-mesh-bvh and the import-free shaderBakeCore only.
-import { Vector3, Ray, DoubleSide, Matrix3 } from 'three';
+import { Vector3, Ray, DoubleSide, Matrix3, BufferGeometry, BufferAttribute } from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 
 /** the biggest side a mesh bake writes (the app's texture ceiling) and the smallest */
@@ -16,6 +16,8 @@ export const AO_SAMPLES_MAX = 128;
 export const MESH_BAKE_PAD = 4;
 /** the most triangles a detailed mesh may have (a bigger one is refused, not baked for minutes) */
 export const MESH_BAKE_MAX_TRIS = 2_000_000;
+/** a cloth with more points than this is not draped (drapeCore.js) */
+export const DRAPE_MAX_POINTS = 20_000;
 
 /** the limits, said once (shaderBakeCore: no imports, so the Inspector reads them without the BVH) */
 export { MESH_BAKE_LIMITS } from './shaderBakeCore.js';
@@ -144,9 +146,13 @@ function smoothNormals(p, index, out) {
 	for (let i = 0; i < out.length / 3; i++) setUnit(out, i, out[i * 3], out[i * 3 + 1], out[i * 3 + 2]);
 }
 
+/** a BVH over a BakeMesh @param {BakeMesh} mesh */
+export function bvhOf(mesh) {
+	return new MeshBVH(geometryOf(mesh));
+}
+
 /** a BakeMesh as a three geometry the BVH can index (positions shared, not copied) @param {BakeMesh} mesh */
-async function geometryOf(mesh) {
-	const { BufferGeometry, BufferAttribute } = await import('three');
+function geometryOf(mesh) {
 	const g = new BufferGeometry();
 	g.setAttribute('position', new BufferAttribute(mesh.position, 3));
 	g.setIndex(new BufferAttribute(mesh.index ?? Uint32Array.from({ length: mesh.position.length / 3 }, (_, i) => i), 1));
@@ -235,8 +241,9 @@ export function tangentSpaceOf(n, T, B, N) {
  * `aoDistance` = how far an AO ray looks for something in the way.
  * `flipY` = the map will be shown flipped on upload (three's default); a glTF-style map (false) also stores its
  * green channel inverted, matching alignNormalScale's negative normalScale.y when the mesh has no tangents.
- * @param {{target: BakeMesh, source: BakeMesh, size: number, want: string[], distance?: number, aoDistance?: number,
+ * @param {{target: BakeMesh, source: BakeMesh, near?: BakeMesh | null, size: number, want: string[], distance?: number, aoDistance?: number,
  *   samples?: number, flipY?: boolean, rows?: [number, number], progress?: (done: number) => void}} job
+ * `near` = the other objects around it: they shade it too (AO only).
  * A distance of 0 or less (or absent) is worked out: bakeReach.
  * @returns {Promise<{normal?: Uint8ClampedArray, ao?: Uint8ClampedArray, covered: number, hits: number, rays: number, distance: number, aoDistance: number, ms: number}>}
  */
@@ -247,7 +254,7 @@ export async function bakeMeshMaps(job) {
 	const wantNormal = job.want.includes('normal');
 	const wantAo = job.want.includes('ao');
 	const samples = Math.max(1, Math.min(AO_SAMPLES_MAX, Math.round(job.samples ?? AO_SAMPLES)));
-	const bvh = new MeshBVH(await geometryOf(source));
+	const bvh = bvhOf(source);
 	const reach = bakeReach(bvh, source, job.target);
 	const distance = (job.distance ?? 0) > 0 ? /** @type {number} */ (job.distance) : reach.distance;
 	const aoDistance = (job.aoDistance ?? 0) > 0 ? /** @type {number} */ (job.aoDistance) : reach.aoDistance;
@@ -257,14 +264,14 @@ export async function bakeMeshMaps(job) {
 	const rowFrom = job.rows?.[0] ?? 0, rowTo = job.rows?.[1] ?? size;
 	const normal = wantNormal ? new Uint8ClampedArray(size * size * 4) : undefined;
 	const ao = wantAo ? new Uint8ClampedArray(size * size * 4) : undefined;
-	const dirs = hemisphereDirections(samples);
+	const eps = Math.min(Math.max(aoDistance, distance), radiusOf(source.position)) * 1e-3 + 1e-6;
+	const openShare = openSampler(job.near ? [bvh, bvhOf(job.near)] : [bvh], samples, aoDistance, eps);
 	const done = new Uint8Array(size * size);
 	const ray = new Ray();
 	const P = new Vector3(), N = new Vector3(), T = new Vector3(), B = new Vector3(), H = new Vector3(), HN = new Vector3();
 	const e1 = new Vector3(), e2 = new Vector3(), a = new Vector3(), b = new Vector3(), c = new Vector3(), d = new Vector3();
 	const u1 = new Vector3(), v1 = new Vector3();
 	let covered = 0, hits = 0, rays = 0;
-	const eps = Math.max(aoDistance, distance) * 1e-3 + 1e-6;
 	for (let t = 0; t + 2 < ti.length; t += 3) {
 		const i0 = ti[t], i1 = ti[t + 1], i2 = ti[t + 2];
 		const uv = [tuv[i0 * 2], tuv[i0 * 2 + 1], tuv[i1 * 2], tuv[i1 * 2 + 1], tuv[i2 * 2], tuv[i2 * 2 + 1]];
@@ -333,33 +340,112 @@ export async function bakeMeshMaps(job) {
 				normal[o + 3] = 255;
 			}
 			if (ao) {
-				// the hemisphere around the detailed normal, turned per texel
-				const ang = hash01(y * size + x) * Math.PI * 2;
-				const cs = Math.cos(ang), sn2 = Math.sin(ang);
-				// an orthonormal basis around HN
-				if (Math.abs(HN.x) > 0.9) e1.set(0, 1, 0);
-				else e1.set(1, 0, 0);
-				e1.addScaledVector(HN, -e1.dot(HN)).normalize();
-				e2.crossVectors(HN, e1);
-				let open = 0;
-				for (let k = 0; k < samples; k++) {
-					const lx = dirs[k * 3], ly = dirs[k * 3 + 1], lz = dirs[k * 3 + 2];
-					const rx = lx * cs - ly * sn2, ry = lx * sn2 + ly * cs;
-					ray.direction.set(0, 0, 0).addScaledVector(e1, rx).addScaledVector(e2, ry).addScaledVector(HN, lz);
-					ray.origin.copy(H).addScaledVector(HN, eps);
-					rays++;
-					if (!bvh.raycastFirst(ray, DoubleSide, 0, aoDistance)) open++;
-				}
-				const v = Math.round((open / samples) * 255);
+				const v = Math.round(openShare(H, HN, y * size + x) * 255);
 				// three reads AO from the red channel; grey keeps the image readable
 				ao[o] = ao[o + 1] = ao[o + 2] = v;
 				ao[o + 3] = 255;
+				rays += samples;
 			}
 		});
 		if (job.progress && (t / 3) % 256 === 0) job.progress(t / ti.length);
 	}
 	return { normal, ao, covered, hits, rays, distance, aoDistance, ms: Date.now() - t0 };
 }
+
+/**
+ * How open the hemisphere over a surface point is (1 = nothing in the way within `far`), against every BVH given.
+ * The directions are turned by `seed`, so the result is the same on every run and shows no banding.
+ * @param {any[]} bvhs @param {number} samples @param {number} far @param {number} eps
+ * @returns {(at: Vector3, n: Vector3, seed: number) => number}
+ */
+export function openSampler(bvhs, samples, far, eps) {
+	const dirs = hemisphereDirections(samples);
+	const ray = new Ray();
+	const e1 = new Vector3(), e2 = new Vector3();
+	return (at, n, seed) => {
+		const ang = hash01(seed) * Math.PI * 2;
+		const cs = Math.cos(ang), sn = Math.sin(ang);
+		// an orthonormal basis around n
+		if (Math.abs(n.x) > 0.9) e1.set(0, 1, 0);
+		else e1.set(1, 0, 0);
+		e1.addScaledVector(n, -e1.dot(n)).normalize();
+		e2.crossVectors(n, e1);
+		ray.origin.copy(at).addScaledVector(n, eps);
+		let open = 0;
+		for (let k = 0; k < samples; k++) {
+			const lx = dirs[k * 3], ly = dirs[k * 3 + 1], lz = dirs[k * 3 + 2];
+			ray.direction.set(0, 0, 0).addScaledVector(e1, lx * cs - ly * sn).addScaledVector(e2, lx * sn + ly * cs).addScaledVector(n, lz);
+			if (!bvhs.some((b) => b.raycastFirst(ray, DoubleSide, 0, far))) open++;
+		}
+		return open / samples;
+	};
+}
+
+/**
+ * Soft shading at every vertex of a mesh (no UVs needed): how open each one is, 0..1. Vertices at one place with one
+ * normal get one value, so a split seam does not show.
+ * With `end` (a performance.now()) it stops there and gives `open: null`.
+ * @template {number | undefined} [E=undefined]
+ * @param {{target: BakeMesh, near?: BakeMesh | null, samples?: number, aoDistance?: number, end?: E}} job
+ * @returns {{open: E extends number ? Float32Array | null : Float32Array, aoDistance: number}}
+ */
+export function bakeVertexAo(job) {
+	const { target } = job;
+	const bvh = bvhOf(target);
+	const aoDistance = (job.aoDistance ?? 0) > 0 ? /** @type {number} */ (job.aoDistance) : aoReachOf(target.position);
+	const samples = Math.max(1, Math.min(AO_SAMPLES_MAX, Math.round(job.samples ?? 64)));
+	const openAt = openSampler(job.near ? [bvh, bvhOf(job.near)] : [bvh], samples, aoDistance, Math.min(aoDistance, radiusOf(target.position)) * 1e-3 + 1e-6);
+	const p = target.position, n = target.normal;
+	const open = new Float32Array(p.length / 3);
+	const P = new Vector3(), N = new Vector3();
+	/** @type {Map<string, number>} */
+	const seen = new Map();
+	const q = Math.min(aoDistance, radiusOf(p)) * 1e-3;
+	for (let i = 0; i < open.length; i++) {
+		if (job.end !== undefined && (i & 255) === 0 && performance.now() > job.end) return { open: /** @type {any} */ (null), aoDistance };
+		P.fromArray(p, i * 3);
+		N.fromArray(n, i * 3);
+		const key = [P.x, P.y, P.z].map((v) => Math.round(v / q)).join() + '|' + [N.x, N.y, N.z].map((v) => Math.round(v * 50)).join();
+		let v = seen.get(key);
+		if (v === undefined) seen.set(key, (v = openAt(P, N, seen.size)));
+		open[i] = v;
+	}
+	return { open: /** @type {any} */ (open), aoDistance };
+}
+
+/**
+ * The share of a mesh's area in triangles too long to carry shading from corner to corner (an edge over twice the
+ * reach): a plain box would turn grey all over instead of darkening at its foot.
+ * @param {BakeMesh} mesh @param {number} reach
+ */
+export function coarseShare(mesh, reach) {
+	const p = mesh.position, ix = mesh.index;
+	if (!ix) return 0;
+	const a = new Vector3(), b = new Vector3(), c = new Vector3(), u = new Vector3();
+	let all = 0, coarse = 0;
+	for (let t = 0; t + 2 < ix.length; t += 3) {
+		a.fromArray(p, ix[t] * 3);
+		b.fromArray(p, ix[t + 1] * 3);
+		c.fromArray(p, ix[t + 2] * 3);
+		const long = Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a));
+		const area = u.subVectors(b, a).cross(c.sub(a)).length();
+		all += area;
+		if (long > reach * 2) coarse += area;
+	}
+	return all ? coarse / all : 0;
+}
+
+/** half the diagonal of the box around the points @param {Float32Array} p */
+function radiusOf(p) {
+	const lo = [Infinity, Infinity, Infinity];
+	const hi = [-Infinity, -Infinity, -Infinity];
+	for (let i = 0; i < p.length; i += 3)
+		for (let k = 0; k < 3; k++) (lo[k] = Math.min(lo[k], p[i + k])), (hi[k] = Math.max(hi[k], p[i + k]));
+	return Math.max(1e-6, Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2);
+}
+
+/** how far an AO ray looks when nobody says: a fifth of the radius @param {Float32Array} p */
+export const aoReachOf = (p) => radiusOf(p) * 0.2;
 
 /** barycentric weights of p in triangle (a, b, c), into out.xyz @param {Vector3} p @param {Vector3} a @param {Vector3} b @param {Vector3} c @param {Vector3} out */
 function barycentric(p, a, b, c, out) {
@@ -382,12 +468,7 @@ function barycentric(p, a, b, c, out) {
  * @param {any} bvh @param {BakeMesh} source @param {BakeMesh} target @returns {{distance: number, aoDistance: number}}
  */
 export function bakeReach(bvh, source, target) {
-	const lo = [Infinity, Infinity, Infinity];
-	const hi = [-Infinity, -Infinity, -Infinity];
-	const sp = source.position;
-	for (let i = 0; i < sp.length; i += 3)
-		for (let k = 0; k < 3; k++) (lo[k] = Math.min(lo[k], sp[i + k])), (hi[k] = Math.max(hi[k], sp[i + k]));
-	const radius = Math.max(1e-6, Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2);
+	const radius = radiusOf(source.position);
 	const p = new Vector3();
 	/** @type {any} */
 	const hit = {};

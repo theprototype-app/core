@@ -656,7 +656,7 @@ export const GUEST_BUILD = String.raw`
 	const cornersOf = (it, src) => {
 		const polys = [];
 		for (let i = 0; i < it.idx.length; i += 3) {
-			const v = [0, 1, 2].map((k) => { const j = it.idx[i + k]; return [it.pos[j * 3], it.pos[j * 3 + 1], it.pos[j * 3 + 2], it.uv ? it.uv[j * 2] : 0, it.uv ? it.uv[j * 2 + 1] : 0, ...(it.col ? it.col.slice(j * 3, j * 3 + 3) : [1, 1, 1]), ...(it.fur ? it.fur.slice(j * 4, j * 4 + 4) : [])]; });
+			const v = [0, 1, 2].map((k) => { const j = it.idx[i + k], c = [it.pos[j * 3], it.pos[j * 3 + 1], it.pos[j * 3 + 2], it.uv ? it.uv[j * 2] : 0, it.uv ? it.uv[j * 2 + 1] : 0, ...(it.col ? it.col.slice(j * 3, j * 3 + 3) : [1, 1, 1])]; if (it.fur) c.push(...it.fur.slice(j * 4, j * 4 + 4)); return c; });
 			const x = V.cross(V.sub(v[1], v[0]), V.sub(v[2], v[0])), l = V.len(x);
 			if (l > 1e-14) { const n = V.mul(x, 1 / l); polys.push({ v, n, w: V.dot(n, v[0]), src, of: v, id: polys.length }); }
 		}
@@ -716,7 +716,8 @@ export const GUEST_BUILD = String.raw`
 		const inner = clip(tree(pa), pb, true).map(flipped);
 		const made = (list, like, mat, hasUv, hasCol) => {
 			const pos = [], uv = [], col = [], fur = [], idx = [];
-			for (const q of list) { const o0 = pos.length / 3; for (const c of q.v) { pos.push(c[0], c[1], c[2]); uv.push(c[3], c[4]); col.push(c[5], c[6], c[7]); if (like.fur) fur.push(c[8], c[9], c[10], c[11]); } for (let i = 1; i + 1 < q.v.length; i++) idx.push(o0, o0 + i, o0 + i + 1); }
+			for (const q of list) { const o0 = pos.length / 3; for (const c of q.v) { pos.push(c[0], c[1], c[2]); uv.push(c[3], c[4]); col.push(c[5], c[6], c[7]); } for (let i = 1; i + 1 < q.v.length; i++) idx.push(o0, o0 + i, o0 + i + 1); }
+			if (like.fur) for (const q of list) for (const c of q.v) fur.push(c[8], c[9], c[10], c[11]);
 			return { ...item(pos, idx, hasUv ? uv : null, like.wrap), col: hasCol ? f32(col) : null, fur: like.fur ? f32(fur) : null, mat, crease: like.crease, name: like.name, wear: like.wear, drape: like.drape };
 		};
 		const items = A.items.map((it, i) => made(keep.filter((q) => q.src === i), it, it.mat, !!it.uv, !!it.col)).concat(B.items.map((it, i) => ({ ...made(inner.filter((q) => q.src === i), it, it.mat || A.items[0].mat, !!it.uv, !!it.col), name: it.name || A.items[0].name }))).filter((it) => it.idx.length);

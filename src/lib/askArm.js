@@ -48,7 +48,7 @@ const armedPlace = new WeakMap();
 const MOVED_PX = 6;
 /** the wait after the person's own layout change inside a card */
 const ARM_SETTLE_MS = 300;
-/** how often a ready button's place is read */
+/** how often a ready button's place is read where there are no frames */
 const ARM_WATCH_MS = 150;
 const placeOf = (/** @type {any} */ node) => {
 	try {
@@ -69,14 +69,14 @@ const placeOf = (/** @type {any} */ node) => {
 export function armWait(node, entry) {
 	/** @type {any} */
 	let t = 0;
-	/** @type {any} */
+	/** which watch of the button's place is the live one */
 	let watch = 0;
 	let e = entry;
 	let inView = true;
 	const isArmed = () => typeof e?.armAt === 'number';
 	const apply = () => {
 		clearTimeout(t);
-		clearInterval(watch);
+		const mine = ++watch;
 		if (!isArmed()) {
 			armedNodes.delete(node);
 			armedPlace.delete(node);
@@ -95,11 +95,16 @@ export function armWait(node, entry) {
 		if (p) {
 			armedPlace.set(node, { ...p, restart, apply });
 			// a ready button that slides (a row above it came or went) waits again where it now is, so the wait is
-			// over by the time the person has aimed at it; pressAllowed still checks the place at the press
-			watch = setInterval(() => {
+			// over by the time the person has aimed at it; pressAllowed still checks the place at the press.
+			// Read each frame: a press can follow a slide within a few frames
+			const look = () => {
+				if (mine !== watch) return;
 				const is = placeOf(node);
-				if (is && (Math.abs(is.x - p.x) > MOVED_PX || Math.abs(is.y - p.y) > MOVED_PX)) restart();
-			}, ARM_WATCH_MS);
+				if (is && (Math.abs(is.x - p.x) > MOVED_PX || Math.abs(is.y - p.y) > MOVED_PX)) return restart();
+				if (typeof requestAnimationFrame === 'function') requestAnimationFrame(look);
+				else setTimeout(look, ARM_WATCH_MS);
+			};
+			look();
 		} else armedPlace.delete(node);
 		if (left > 0 && left !== Infinity) t = setTimeout(apply, left + 20);
 	};
@@ -140,7 +145,7 @@ export function armWait(node, entry) {
 		},
 		destroy() {
 			clearTimeout(t);
-			clearInterval(watch);
+			watch++;
 			io?.disconnect();
 			if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible);
 			armedNodes.delete(node);

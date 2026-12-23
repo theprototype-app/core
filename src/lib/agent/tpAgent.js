@@ -558,11 +558,8 @@ export function createTpAgent(extra = {}) {
 			}
 			if (ans.status === 'pending')
 				return { needsConfirm: true, pending: true, note: 'Waiting for ' + ans.ownerName + ' to answer on their screen (Allow once / No) before you ' + held.summary + '. Call the same tool again to keep waiting; do not do it another way.' };
-			// the owner never saw it (earlier questions are still open there): no answer to pass on yet
-			if (ans.status === 'busy')
-				return { error: 'not asked yet: ' + ans.ownerName + ' still has earlier questions from you open. Nobody said no and nothing was done. Tell them those are waiting, then call the same tool again; do not do it another way.', busy: true };
 			const told = inbox.relayAnswer(held.requestId, false, { owner: ans.ownerName, summary: held.summary, unasked: ans.status !== 'denied' });
-			const why = ans.status === 'nobody' ? ans.ownerName + ' is not connected, so nobody can allow it' : ans.status === 'denied' ? ans.ownerName + ' said no' : 'nobody answered in time';
+			const why = ans.status === 'nobody' ? ans.ownerName + ' is not connected, so nobody can allow it' : ans.status === 'denied' ? ans.ownerName + ' said no' : ans.status === 'busy' ? ans.ownerName + ' was not asked, because earlier questions from you are still open' : 'nobody answered in time';
 			return { error: 'refused: ' + why + ': it was not done. ' + held.asker + (told.told ? ' has been told: "' : told.held ? ' will be told as soon as its link is back: "' : ' could not be told: "') + (told.text ?? '') + '" Do not do it another way.', told: !!told.told, refused: true, denied: true };
 		},
 		getTools: () => agentTools(toolOpts),

@@ -216,14 +216,31 @@ describe('a question the host could not show, because earlier ones are open, is 
 		expect(await toHost({ n: 3 })).toMatchObject({ refused: true });
 		expect(runs).toBe(0);
 	});
-	it('a relayed request that could not be shown is asked again at the next call', async () => {
+	it('a relayed request that could not be shown reads busy, and is not asked twice', async () => {
 		const r = { tool: 'clear_scene', summary: 'clear the whole scene', asker: 'Builder', requestId: 'q1', waitS: 0 };
 		const first = await askRelayOwner(r);
 		handleConfirmRelay(HOST, { type: 'agentconfirmans', id: first.confirmId, allow: false, busy: true });
 		expect((await askRelayOwner(r)).status).toBe('busy');
-		const next = await askRelayOwner(r);
-		expect(next.status).toBe('pending');
-		expect(next.confirmId).not.toBe(first.confirmId);
+		expect(sent).toHaveLength(1);
+	});
+	it('host and admin asked: a full tab leaves the answer to the other one', async () => {
+		/** @type {any} */ (rolesInfo).set({ roleOf: (/** @type {string} */ id) => (id === 'adm' ? 'admin' : 'editor') });
+		link(HOST, 'adm');
+		let n = 0;
+		const ask = async (/** @type {number} */ k) => (await gateScenewide('set_shader', { two: k }, { summary: 'the shader', apply: () => ({ n: ++n }) }, undefined)).confirmId;
+		const say = (/** @type {string} */ from, /** @type {string} */ id, /** @type {any} */ a) => handleConfirmRelay(from, { type: 'agentconfirmans', id, ...a });
+		const read = (/** @type {string} */ confirmId) => gateScenewide('set_shader', { confirmId }, { summary: '', apply: () => ({}) }, undefined);
+		const busy = { allow: false, busy: true };
+		const [no, yes, full] = [await ask(1), await ask(2), await ask(3)];
+		for (const id of [no, yes, full]) say('adm', id, busy);
+		expect(await read(no)).toMatchObject({ status: 'pending' });
+		say(HOST, no, { allow: false });
+		expect(await read(no)).toMatchObject({ denied: true });
+		say(HOST, yes, { allow: true });
+		expect(await read(yes)).toMatchObject({ n: 1 });
+		say(HOST, full, busy);
+		expect(await read(full)).toMatchObject({ status: 'busy' });
+		expect(n).toBe(1);
 	});
 });
 

@@ -566,8 +566,7 @@ export async function askRelayOwner(r) {
 	if (!host) return { status: 'nobody', ownerName: 'my owner' };
 	const ownerName = nameOf(host);
 	const key = 'relay\n' + r.requestId + '\n' + (r.call ?? r.tool + '\n' + r.summary);
-	// one the host could not show (busy) was never asked: the next call asks
-	let ask = [...asks.values()].find((a) => a.key === key && a.status !== 'busy');
+	let ask = [...asks.values()].find((a) => a.key === key);
 	if (!ask) {
 		/** @type {Ask} */
 		const fresh = { id: questionId('x'), owner: 'relay', tool: r.tool, summary: cleanSummary(r.summary), status: 'pending', targets: new Set([host]), apply: () => null, at: Date.now(), waiters: [], key, remote: true };
@@ -589,6 +588,11 @@ export function handleConfirmRelay(from, data) {
 		if (data.type === 'agentconfirmans') {
 			const ask = asks.get(String(data.id));
 			if (!ask || !ask.targets.has(from)) return; // only someone we asked answers
+			// a tab that could not show it has no say: the others asked still answer
+			if (data.allow !== true && data.busy === true && ask.targets.size > 1) {
+				ask.targets.delete(from);
+				return;
+			}
 			if (data.allow === true && (data.grant === 'session' || data.grant === 'task' || data.grant === 'hour') && ask.status === 'pending') ask.grant = 'host-' + data.grant;
 			settle(ask, data.allow === true ? 'allowed' : data.busy === true ? 'busy' : 'denied', typeof data.error === 'string' ? data.error.slice(0, 200) : undefined);
 			return;

@@ -538,6 +538,7 @@ function often(it, what) {
 /** it stands still as it is now, and is shown so @param {any} it */
 function freeze(it) {
 	it.heavy = true;
+	it.stood = performance.now();
 	it.age = Math.max(it.age, SETTLE_S);
 	it.run = false;
 	if (!it.soft) return;
@@ -631,6 +632,8 @@ function move(root, camera) {
 	all.sort((p, q) => (p.centre ?? p.begin).distanceToSquared(eye) - (q.centre ?? q.begin).distanceToSquared(eye));
 	const tired = all.find((it) => it.heavy);
 	if (tired && brake.again(performance.now())) tired.heavy = false;
+	// let go or taken up while it stands still: it does that, if it has stood for a while
+	for (const it of all) if (it.heavy && it.kind === 'cloth' && (driven.get(it.object.uuid)?.go === true) !== !!it.gone_ && performance.now() - it.stood > 5000) it.heavy = false;
 	let used = 0;
 	let settling = 0;
 	for (const it of all) {
@@ -677,7 +680,8 @@ function move(root, camera) {
 	const windy = hasWind() && soft.some((it) => it.cfg.wind > 0);
 	if (follow || people || pulled || windy) calm = 0;
 	if (!soft.length || calm > 1.2) return;
-	owed = Math.min(owed + dt, tick * 3);
+	// behind by a few steps it catches up; where they are dear it does one a frame, and the cloth is late, not the page
+	owed = Math.min(owed + dt, slow ? tick : tick * 3);
 	clock = flowClock.now - owed;
 	let stepped = false;
 	let ran = 0;

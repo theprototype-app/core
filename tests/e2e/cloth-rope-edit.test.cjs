@@ -143,16 +143,16 @@ h.run(async () => {
 	await h.eventually(facts, (v) => v.cloth?.fabric === 'leather' && v.rope?.length === 4.5, '5: opened again it is the same cloth and chain', 20000);
 	await h.eventually(() => tp(async () => (await window.__ce.S.softProps.loadSoft()).softState().items.filter((i) => i.drawn).length), (v) => v >= 4, '5: and they are drawn', 30000);
 
-	// ---- 6: two sheets in ONE place, folds touching: few particles, but each meets all the others
+	// ---- 6: 28 small sheets in ONE place, folds touching: few particles, but each meets all the others
 	const pair = await tp(() => {
 		const { S, all } = window.__ce;
 		S.commandsHandler.sceneCommand('/clear all');
 		S.environment.setWind({ direction: 90, strength: 6, gust: 0.2 });
-		return [0, 1].map(() => {
-			S.commandsHandler.sceneCommand('/create Plane 0.95 0.95');
+		return Array.from({ length: 28 }, () => {
+			S.commandsHandler.sceneCommand('/create Plane 0.5 0.5');
 			const o = all().at(-1);
 			o.position.set(0, 3, 0);
-			o.userData.cloth = { detail: 3, self: true, pin: 'top' };
+			o.userData.cloth = { detail: 1, self: true, pin: 'top' };
 			return o.uuid;
 		});
 	});
@@ -162,7 +162,7 @@ h.run(async () => {
 		const it = L.softState().items.filter((i) => ids.includes(i.uuid));
 		return { on: it.filter((i) => i.run).length, drawn: it.filter((i) => i.drawn).length, said: ids.filter((id) => notes[id] === 'budget').length, sum: it.reduce((n, i) => n + i.particles, 0) };
 	}, pair);
-	await h.eventually(state, (v) => v.sum > 1500 && v.sum <= 2400 && v.on < 2 && v.said > 0 && v.drawn === 2, '6: inside the particle budget but too dear: one stands still, says so and is still drawn', 60000);
+	await h.eventually(state, (v) => v.sum > 1500 && v.sum <= 2400 && v.on < 28 && v.said > 0 && v.drawn === 28, '6: inside the particle budget but too dear: some stand still, say so and are still drawn', 60000);
 	const slowest = await tp(() => new Promise((done) => {
 		let worst = 0, was = performance.now(), n = 0;
 		const f = (t) => { worst = Math.max(worst, t - was); was = t; ++n < 60 ? requestAnimationFrame(f) : done(Math.round(worst)); };

@@ -50,7 +50,7 @@ describe('cloth and rope limits', () => {
 	it('the brake: a hiccup passes, steps that stay too dear do not, and each failed try waits longer', () => {
 		const b = makeBrake();
 		expect(b.spent(300, 1, 0)).toBe(false);
-		for (let i = 0; i < 100; i++) expect(b.spent(8, 1, i)).toBe(false);
+		for (let i = 0; i < 100; i++) expect(b.spent(25, 1, i)).toBe(false); // a curtain in a heap
 		expect(b.spent(300, 1, 1000)).toBe(false);
 		expect(b.spent(300, 1, 1300)).toBe(true);
 		expect(b.again(20000)).toBe(false);

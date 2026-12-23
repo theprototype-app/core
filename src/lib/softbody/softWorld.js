@@ -9,8 +9,8 @@ export const STEP = 1 / 60;
 /** folds touch only on a sheet whose particles are this far apart (m): closer, each one meets dozens of others at once */
 const SELF_CELL = 0.03;
 
-/** a step dearer than this (ms) cannot keep up with the clock on this device */
-const STEP_MOST = 25;
+/** a step dearer than this (ms) is more than a device can carry; a curtain in a heap, its folds touching, takes half of it */
+const STEP_MOST = 50;
 /** how much of that may add up before cloth is switched off: one hiccup is not enough, two very dear steps are */
 const OVER_MOST = 400;
 /**

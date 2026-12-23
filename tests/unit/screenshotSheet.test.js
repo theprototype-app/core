@@ -35,7 +35,10 @@ describe('planSheet', () => {
 		expect(plan({ look: true, strip: true }).problem).toContain('ask for one');
 		expect(plan({ look: 'yes' }).problem).toBe('look is true, or an object');
 		expect(plan({ look: true, from: 'front' }).problem).toContain('its own cameras');
-		expect(plan({ look: { front: 'x' } }).problem).toContain('"+x"');
+		for (const front of ['x', 'constructor', '__proto__', 5]) expect(plan({ look: { front } }).problem, String(front)).toContain('"+x"');
+		expect(plan({ look: { blind: true }, uuids: ['a', 'b'], dims: true }).problem).toContain('no dims');
+		expect(plan({ look: true, uuids: [['a']] }).problem).toContain('list_scene');
+		expect(plan({ look: true, only: ['a'] }).uuids).toEqual(['a']);
 		expect(plan({ look: { views: ['constructor'] } }).problem).toContain('look.views: each is one of');
 		expect(plan({ look: { blind: true }, uuids: ['a'] }).problem).toContain('2 to 4');
 		expect(plan({ look: { hold: { center: [0, 0], radius: 1 } } }).problem).toContain('look.hold');

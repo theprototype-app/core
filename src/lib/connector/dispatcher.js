@@ -219,7 +219,7 @@ export function scrubErrorText(text, others = []) {
 /**
  * @param {{
  *   agent: {tools: () => any[], exec: (name: string, args: any, call?: {connection: string | null}) => Promise<any>, status: () => any,
- *     waitForEdit: (ms?: number, opts?: {since?: any, connection?: string | null}) => Promise<any>, screenshot: (opts: any, call?: {connection?: string | null}) => Promise<string|null>, lastShot?: () => any},
+ *     waitForEdit: (ms?: number, opts?: {since?: any, connection?: string | null}) => Promise<any>, screenshot: (opts: any, call?: {connection?: string | null, stop?: () => string | null}) => Promise<string|null>, lastShot?: () => any},
  *   send: (text: string) => void,
  *   visible: () => boolean,
  *   encodeShot: (dataUrl: string) => Promise<{image: {mimeType: string, data: string}, width: number, height: number} | null>,
@@ -446,7 +446,9 @@ export function createDispatcher(deps) {
 			...(typeof args.confirmId === 'string' ? { confirmId: args.confirmId } : {}),
 			...(args.wait !== undefined ? { wait: args.wait } : {})
 		};
-		const url = await deps.agent.screenshot({ view, uuid, uuids, from, camera, aspect, zoom, margin, subject, size, ...(postEffects ? { postEffects } : {}), ...extra, ...ref }, { connection });
+		// a sheet takes seconds: no picture of it is drawn once the tab is hidden or the call is gone
+		const stop = () => (!deps.visible() ? 'the tab went to the background while the pictures were taken' : inFlight.get(id)?.cancelled !== false ? 'cancelled' : null);
+		const url = await deps.agent.screenshot({ view, uuid, uuids, from, camera, aspect, zoom, margin, subject, size, ...(postEffects ? { postEffects } : {}), ...extra, ...ref }, { connection, ...(sheet ? { stop } : {}) });
 		const used = deps.agent.lastShot?.();
 		const fresh = used && used.at >= asked ? used : null;
 		if (inFlight.get(id)?.cancelled) return fail('cancelled', 'cancelled');

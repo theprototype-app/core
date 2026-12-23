@@ -702,7 +702,7 @@ export function createTpAgent(extra = {}) {
 						return null;
 					}
 					// many pictures on one: before the reference gate, because neither takes a reference image
-					if (isSheet(o)) return takeSheet(o);
+					if (isSheet(o)) return takeSheet(o, /** @type {any} */ (call)?.stop);
 					if (!wantsReferencePicture(o)) return takeScreenshot(o, { uvPicture, lastChange });
 					const gate = await referenceShotGate(o, optsFor(call));
 					if ('answer' in gate) {

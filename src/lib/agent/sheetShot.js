@@ -56,9 +56,10 @@ function encode(pictures) {
 
 /**
  * @param {any} opts the screenshot arguments, with look or strip
+ * @param {() => string | null} [stop] asked before every picture: why no more may be drawn (the tab went to the background, the call was cancelled)
  * @returns {Promise<string | null>} a `data:image/jpeg` URL (of a list: the first one, all of them in lastShot().images)
  */
-export async function takeSheet(opts) {
+export async function takeSheet(opts, stop = () => null) {
 	const plan = planSheet(opts);
 	const say = (/** @type {any} */ a) => (shotAnswer(a), null);
 	if (plan.problem !== null) return say({ error: plan.problem });
@@ -72,8 +73,8 @@ export async function takeSheet(opts) {
 	if (gone) return say({ error: refProblem(gone) });
 	if (drawing) return say({ error: 'another look or strip is being drawn in this tab: try again when it has answered' });
 	drawing = true;
-	/** @type {{env?: any}} */
-	const shared = {};
+	/** @type {{env?: any, stop: () => string | null}} */
+	const shared = { stop };
 	try {
 		return await (plan.kind === 'look' ? look(opts, plan, group, shared) : strip(opts, plan, group, shared));
 	} catch (e) {
@@ -86,6 +87,8 @@ export async function takeSheet(opts) {
 
 /** one cell @param {any} opts @param {any} shared @param {boolean} first an agent's marker follows the first one only @returns {Promise<HTMLCanvasElement | null>} */
 async function cell(opts, shared, first) {
+	const why = shared.stop();
+	if (why) throw new Error(why);
 	/** @type {{fov: number, shared: any, canvas?: HTMLCanvasElement}} */
 	const into = { fov: SHEET_FOV, shared };
 	await takeScreenshot({ ...opts, look: undefined, strip: undefined, quiet: !first }, { cell: into });
@@ -128,7 +131,7 @@ async function look(opts, plan, group, shared) {
 			for (const view of plan.views) {
 				if (performance.now() > until) throw new Error('this page draws too slowly for a look of ' + grid.at.length + ' pictures: fewer views, or grey: false');
 				const only = uuids.length ? (plan.blind || opts.only === undefined || opts.only === true ? uuids : opts.only) : undefined;
-				const picture = await cell({ ...opts, uuid: undefined, uuids, only, shading, size: Math.max(grid.w, grid.h), aspect: grid.w / grid.h, zoom: undefined, camera: cameraAt(ball, view, heading, plan.aspect, opts) }, shared, i === 0);
+				const picture = await cell({ ...opts, uuid: undefined, uuids, only, shading, size: Math.max(grid.w, grid.h), aspect: grid.w / grid.h, zoom: undefined, camera: cameraAt(ball, view, heading, plan.aspect, opts) }, shared, i === 0 && !plan.blind);
 				if (!picture) return null;
 				const [x, y] = grid.at[i++];
 				ctx.drawImage(picture, x, y, grid.w, grid.h);

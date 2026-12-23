@@ -3,7 +3,7 @@
 // time), driven through the agent package as a connected AI does it.
 //   1  look: one sheet, colour row red, grey row grey; the answer names views and rows; `hold` gives the same cameras again
 //   2  blind: A and B carry no names; what is drawn as A is what {reveal} says A was
-//   3  strip: a turning bar changes between the pictures, a still one says nothing moved; a list is separate pictures
+//   3  strip: a stretching bar changes between the pictures, a still one says nothing moved; a list is separate pictures
 //   4  limits and refusals: what may not go along, one at a time, nothing of the person's view or the scene changed
 // Run: e2e-slot --dev <tree> <port> -- node tests/e2e/agent-look-strip.test.cjs   (SHOTS=<dir> keeps the pictures)
 const fs = require('fs');
@@ -38,15 +38,16 @@ const cellsOf = (page, im, cols, rows) =>
 			cv.height = img.naturalHeight;
 			const ctx = cv.getContext('2d');
 			ctx.drawImage(img, 0, 0);
-			const cells = [];
+			const cells = [], corners = [];
 			for (let y = 0; y < r; y++)
 				for (let x = 0; x < c; x++) {
 					const d = ctx.getImageData(Math.round(((x + 0.5) * cv.width) / c) - 4, Math.round(((y + 0.5) * cv.height) / r) - 4, 8, 8).data;
 					const m = [0, 0, 0];
 					for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) m[k] += d[i + k] / 64;
 					cells.push(m.map(Math.round));
+					corners.push([...ctx.getImageData(Math.round(((x + 1) * cv.width) / c) - 14, Math.round(((y + 1) * cv.height) / r) - 14, 1, 1).data].slice(0, 3));
 				}
-			return { width: cv.width, height: cv.height, cells };
+			return { width: cv.width, height: cv.height, cells, corners };
 		},
 		[im.data, im.mimeType, cols, rows]
 	);
@@ -90,6 +91,7 @@ h.run(async () => {
 		h.check(Math.max(px.width, px.height) <= 1536 && px.width === lf.width, '1. … ' + px.width + ' x ' + px.height);
 		h.check(px.cells.slice(0, 4).every(red), '1. the first row shows it in its colour: ' + short(px.cells.slice(0, 4)));
 		h.check(px.cells.slice(4).every(grey), '1. the second row is grey: ' + short(px.cells.slice(4)));
+		h.check(px.cells.slice(4).every((c, i) => c[0] - px.corners[4 + i][0] > 25), '1. … and stands out from its backdrop: ' + short(px.corners.slice(4)));
 		await ask('update_objects', { updates: [{ uuid: oldId, scale: [1, 1.5, 1] }] });
 		const held = facts(await shot({ look: { hold: lf.hold, views: ['front'], grey: false }, uuid: oldId }))?.look;
 		h.check(short(held?.hold) === short(lf.hold), '1. hold: the same cameras after the object grew: ' + short(held));
@@ -112,8 +114,8 @@ h.run(async () => {
 		console.log('\n=== 3. the strip ===');
 		const still = facts(await shot({ strip: { seconds: 0.4, frames: 3 }, uuid: barId, only: true }))?.strip;
 		h.check(/nothing moved/.test(still?.note ?? '') && still.times.length === 3, '3. a still object says so: ' + short(still));
-		const anim = await ask('animate_parts', { object: barId, loop: true, keys: [{ t: 0, rot: [0, 0, 0] }, { t: 1, rot: [0, 0, 90] }, { t: 2, rot: [0, 0, 180] }] });
-		h.check(!anim?.error, 'premise: the bar turns: ' + short(anim));
+		const anim = await ask('animate_parts', { object: barId, loop: true, keys: [{ t: 0, scale: [1, 1, 1] }, { t: 0.7, scale: [0.3, 4, 1] }, { t: 1.4, scale: [1, 1, 1] }] });
+		h.check(!anim?.error, 'premise: the bar stretches: ' + short(anim));
 		t0 = Date.now();
 		const strip = await shot({ strip: { seconds: 1.4, frames: 8 }, uuid: barId, only: true, from: 'front' });
 		const stripMs = Date.now() - t0;

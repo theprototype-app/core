@@ -678,8 +678,9 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	// shading "studio": neutral light instead of the scene's, for this one render
 	const grey = extras.shading === 'grey';
 	const studio = grey || extras.shading === 'studio' ? studioLight(renderer, scene, eye, deps.cell?.shared, grey) : null;
-	// an Edit Mesh pick stays in a selection shot; the ground's shadow disc is no wire
-	const catcher = wire ? scene.getObjectByName?.('env-shadow-catcher') : null;
+	// one material on everything would draw the ground's shadow disc as a floor
+	const catcher = wire || grey ? scene.getObjectByName?.('env-shadow-catcher') : null;
+	// an Edit Mesh pick stays in a selection shot
 	// fix-autosave-stamp: the helpers (and the camera marker we look through, which IS scene content) are
 	// hidden only around the SYNCHRONOUS render + read, never across an await — an autosave or a peer sync
 	// that serialised the scene in an await here used to save the marker `visible: false`.

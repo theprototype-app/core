@@ -72,8 +72,12 @@ export function planSheet(o) {
 	if (beside.length) return { problem: kind + ' does not go with ' + beside.join(', ') };
 	if (['uv', 'reference'].includes(String(o.view ?? '').toLowerCase())) return { problem: kind + ' shows the scene, not view ' + o.view };
 	if (kind === 'look' && ask.reveal !== undefined) return typeof ask.reveal === 'string' && ask.reveal ? { problem: null, reveal: ask.reveal } : { problem: 'look.reveal is the code a blind look answered' };
-	const uuids = [...new Set([...(Array.isArray(o.uuids) ? o.uuids : []), ...(o.uuid ? [o.uuid] : [])].map(String))];
-	const front = FRONTS[ask.front === undefined ? '+z' : String(ask.front)];
+	const asked0 = [...(Array.isArray(o.uuids) ? o.uuids : []), ...(o.uuid ? [o.uuid] : [])];
+	// only: [uuids] with no subject of its own names the subject
+	const uuids = [...new Set(asked0.length || !Array.isArray(o.only) ? asked0 : o.only)];
+	if (!uuids.every((u) => typeof u === 'string')) return { problem: 'uuid and uuids are the ids list_scene answers' };
+	const side = ask.front === undefined ? '+z' : ask.front;
+	const front = typeof side === 'string' && Object.hasOwn(FRONTS, side) ? FRONTS[side] : null;
 	if (!front) return { problem: kind + '.front is the side its face is on: "+z" (default), "-z", "+x" or "-x"' };
 	const aspect = given(o.aspect) ? parseAspect(o.aspect) : FRAMED_ASPECT;
 	if (!aspect) return { problem: 'aspect is like "4:3", "1:1", "16:9", or a number' };
@@ -100,6 +104,7 @@ export function planSheet(o) {
 	}
 	const blind = ask.blind === true;
 	if (blind && (uuids.length < 2 || uuids.length > 4)) return { problem: 'look.blind compares 2 to 4 candidates: give their uuids' };
+	if (blind && given(o.dims)) return { problem: 'look.blind draws no dims: the sizes would tell the candidates apart' };
 	const shading = given(o.shading) ? String(o.shading).toLowerCase() : 'shaded';
 	const shadings = ask.grey === false || shading === 'grey' ? [shading] : [shading, 'grey'];
 	const cells = views.length * shadings.length * (blind ? uuids.length : 1);

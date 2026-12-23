@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 /** the grey of shading "grey": every surface the same, so only the form is left */
-const CLAY = 0x9b9b9b;
+const CLAY = 0x8c8c8c;
 
 /**
  * Made BEFORE the frame (it renders the reflections); `stage()` sets the studio up and answers what puts the scene back.
@@ -32,8 +32,8 @@ export function studioLight(renderer, scene, camera, shared = null, clay = false
 	}
 	const rig = new THREE.Group();
 	rig.name = 'studio-light';
-	const key = new THREE.DirectionalLight(0xffffff, env ? 1.6 : 2.4), fill = new THREE.DirectionalLight(0xffffff, env ? 0.35 : 0.8);
-	const sky = new THREE.HemisphereLight(0xffffff, 0xb8b8b8, env ? 0.25 : 1.2);
+	const key = new THREE.DirectionalLight(0xffffff, clay ? 2 : env ? 1.6 : 2.4), fill = new THREE.DirectionalLight(0xffffff, clay ? 0.3 : env ? 0.35 : 0.8);
+	const sky = new THREE.HemisphereLight(0xffffff, 0xb8b8b8, clay ? 0.15 : env ? 0.25 : 1.2);
 	const right = new THREE.Vector3(), up = new THREE.Vector3(), back = new THREE.Vector3();
 	camera.updateMatrixWorld(true);
 	camera.matrixWorld.extractBasis(right, up, back);
@@ -60,13 +60,13 @@ export function studioLight(renderer, scene, camera, shared = null, clay = false
 				scene.overrideMaterial = before.material;
 			};
 			for (const l of off) l.visible = false;
-			scene.background = new THREE.Color(0xc9ccd1);
+			scene.background = new THREE.Color(clay ? 0x2a2e35 : 0xc9ccd1); // grey on a light backdrop loses its outline
 			scene.backgroundIntensity = 1;
 			scene.fog = null;
 			if (grey) scene.overrideMaterial = grey;
 			if (env) {
 				scene.environment = env.texture;
-				scene.environmentIntensity = 0.75;
+				scene.environmentIntensity = clay ? 0.25 : 0.75;
 			}
 			scene.add(rig);
 			rig.updateMatrixWorld(true);

@@ -59,6 +59,15 @@ describe('bones step: hard parts are stiff on any body', () => {
 		// while the skin under it is shared between the two
 		expect(share(skin, 1).some((w) => w > 0.2 && w < 0.8)).toBe(true);
 	});
+	it('a long piece lying along the skin (a wing finger) bends with it', () => {
+		const bones = listed([{ name: 'neck', parent: null, head: [0, 0, 0], tail: [1, 0, 0] }, { name: 'head', parent: 'neck', head: [1, 0, 0], tail: [2, 0, 0] }]);
+		// too wide for a strut (under six widths long), but it touches the skin from end to end, across the joint
+		const strut = tube(0.44, 0.1, 13, 8);
+		for (let i = 0; i < strut.positions.length; i += 3) { strut.positions[i] += 0.78; strut.positions[i + 1] = strut.positions[i + 1] * 0.2 + 0.19; }
+		const s = share(bodyJob({ parts: [part(tube()), part(strut)], bones }).parts[1], 1);
+		expect(Math.min(...s)).toBeLessThan(0.3);
+		expect(Math.max(...s)).toBeGreaterThan(0.7);
+	});
 });
 
 describe('bones step: the mouth cut', () => {

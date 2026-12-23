@@ -74,13 +74,20 @@ const replaced = new Map();
  * @type {Map<string, {data: {uuid: string, n: number, rips: import('./tearCore.js').Rip[]}, from: string, t: number}[]>} */
 const waiting = new Map();
 const WAIT_MS = 2000;
-const WAIT_PER_CLOTH = 8;
+const WAIT_PER_SENDER = 4;
+const WAIT_SENDERS = 6;
 /** @param {any} data @param {string} from */
 function keep(data, from) {
-	const rips = ripsOf(data.rips, MAX_RIPS - data.n);
+	const rips = ripsOf(data.rips, Math.max(0, MAX_RIPS - data.n));
 	if (!rips.length) return;
 	const list = waiting.get(data.uuid) ?? [];
-	if (list.length >= WAIT_PER_CLOTH || (!list.length && waiting.size >= MAX_TORN)) return;
+	// each sender has its own few places, so nobody takes the deciding peer's
+	const mine = list.filter((w) => w.from === from).length;
+	if (mine >= WAIT_PER_SENDER || (!mine && new Set(list.map((w) => w.from)).size >= WAIT_SENDERS)) return;
+	if (!list.length && waiting.size >= MAX_TORN) {
+		for (const id of waiting.keys()) if (!clothAt(id)) waiting.delete(id);
+		if (waiting.size >= MAX_TORN) return;
+	}
 	list.push({ data: { uuid: data.uuid, n: data.n, rips }, from, t: performance.now() });
 	waiting.set(data.uuid, list);
 }

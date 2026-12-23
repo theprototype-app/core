@@ -78,10 +78,17 @@ describe('who may say where a cloth tore', () => {
 			tick();
 			expect(startTear(item('d', { on: true })).count).toBe(2);
 			expect(applyClothTear({ uuid: 'd', n: 2, rips: [rip(0.3)] }, 'new')).toBe(true);
-			// what waited is tried once, and a stranger's is never taken by waiting
-			for (let k = 0; k < 20; k++) applyClothTear({ uuid: 'd', n: 3, rips: [rip(0.4 + k / 100)] }, 'editor');
+			// a stranger cannot fill the places the deciding peer's lists wait in
+			h.who = 'old';
+			for (let k = 0; k < 40; k++) applyClothTear({ uuid: 'd', n: 3, rips: [rip(0.4 + k / 100)] }, 'editor');
+			expect(applyClothTear({ uuid: 'd', n: 3, rips: [rip(0.35)] }, 'new')).toBe(false);
+			h.who = 'new';
 			tick();
-			expect(startTear(item('d', { on: true })).count).toBe(3);
+			expect(startTear(item('d', { on: true })).count).toBe(4);
+			// what waited is tried once, and a stranger's is never taken by waiting
+			for (let k = 0; k < 20; k++) applyClothTear({ uuid: 'd', n: 4, rips: [rip(0.6 + k / 100)] }, 'editor');
+			tick();
+			expect(startTear(item('d', { on: true })).count).toBe(4);
 		} finally {
 			h.who = null;
 			simulating.set(false);

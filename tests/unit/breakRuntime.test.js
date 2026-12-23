@@ -96,6 +96,17 @@ describe('hit lists that come in', () => {
 		S.moving = true;
 		expect(list(things[2], 0, 'next')).toBe(true);
 	});
+	it('one peer cannot push the deciding peer\'s waiting list out, and an addition to nothing is not a list', () => {
+		S.who = 'decider'; // nobody runs the scene yet
+		for (let k = 0; k < 20; k++) rt.applyBreakHit({ uuid: things[0].uuid, n: 0, hits: [hit(k + 3)], full: true }, false, 'editor' + (k % 9));
+		rt.applyBreakHit({ uuid: things[0].uuid, n: 0, hits: [hit(1), hit(2)], full: true }, false, 'decider');
+		for (let k = 0; k < 20; k++) rt.applyBreakHit({ uuid: things[0].uuid, n: 0, hits: [hit(k + 3)], full: true }, false, 'editor' + (k % 9));
+		list(things[1], 5, 'decider'); // its base never came
+		S.running = true;
+		tick();
+		expect(hitsOf(things[0])).toBe(2);
+		expect(hitsOf(things[1])).toBe(0);
+	});
 	it('the peer that decides takes none', () => {
 		S.running = true;
 		S.decides = true;

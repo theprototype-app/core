@@ -57,8 +57,11 @@ export const breakNotes = writable({});
 /** @type {Map<string, any>} */
 const items = new Map();
 /** what came for a thing that is not here (yet), while nobody runs the scene, or from a peer that did not decide when
- * it came: taken when the thing is here, a run is on and its sender decides @type {Map<string, {hits: any[], from: string, t: number}>} */
+ * it came: taken when the thing is here, a run is on and its sender decides. One list per thing and sender, so no peer can
+ * push another's out @type {Map<string, Map<string, {hits: any[], t: number}>>} */
 const early = new Map();
+/** senders kept per thing */
+const EARLY_SENDERS = 4;
 /** a list from a peer that does not decide waits this long for that to change (who decides reaches each peer at its
  * own time), and the deciding peer says its list again anyway */
 const EARLY_MS = 2000;
@@ -129,7 +132,12 @@ function scan(root) {
 		known.add(object.uuid);
 		// changed while it is in pieces: the new pieces take the same hits
 		// (what came before the thing did waits in `early` for a run and for its sender to be the deciding peer)
-		if (hits?.length) applyBreakHit({ uuid: object.uuid, n: 0, hits, full: true }, true);
+		if (hits?.length)
+			try {
+				applyBreakHit({ uuid: object.uuid, n: 0, hits, full: true }, true);
+			} catch (e) {
+				console.warn('[break] could not be put back in pieces', e);
+			}
 	}
 	for (const [uuid, it] of items)
 		if (!live.has(uuid)) {
@@ -472,23 +480,35 @@ function mayReset(it) {
 
 /** kept for later @param {any} data @param {any[]} hits checked @param {string} from */
 function park(data, hits, from) {
-	const had = early.get(data.uuid);
-	// the deciding peer's own stays
-	if (had && had.from !== from && had.from && had.from === kitAuthorityId()) return;
-	if (early.size >= MAX_THINGS && !had) early.delete([...early.keys()][0]);
-	const base = had && had.from === from ? had.hits : [];
-	early.set(data.uuid, { hits: data.full ? hits : [...base.slice(0, data.n), ...hits].slice(0, MAX_HITS), from, t: performance.now() });
+	const by = early.get(data.uuid) ?? new Map();
+	const had = by.get(from);
+	// an addition to a list that is not here says nothing: the whole list comes by itself
+	if (!data.full && data.n > (had?.hits.length ?? 0)) return;
+	if (!had && by.size >= EARLY_SENDERS) {
+		// the deciding peer's always has a place
+		if (!from || from !== kitAuthorityId()) return;
+		by.delete(by.keys().next().value);
+	}
+	if (!by.size) {
+		if (early.size >= MAX_THINGS) for (const id of early.keys()) if (!items.has(id)) early.delete(id);
+		if (early.size >= MAX_THINGS) return;
+	}
+	by.set(from, { hits: data.full ? hits : [...(had?.hits ?? []).slice(0, data.n), ...hits].slice(0, MAX_HITS), t: performance.now() });
+	early.set(data.uuid, by);
 }
 /** once a frame while a run is on: what waited */
 function drain() {
 	const who = kitAuthorityId();
 	const t = performance.now();
-	for (const [uuid, e] of early) {
+	for (const [uuid, by] of early) {
 		if (!items.has(uuid)) continue; // the scene may still be loading
-		if (!e.from || !who || e.from === who) {
-			early.delete(uuid);
-			applyBreakHit({ uuid, n: 0, hits: e.hits, full: true }, false, e.from);
-		} else if (t - e.t > EARLY_MS) early.delete(uuid);
+		for (const [from, e] of by) {
+			if (!from || !who || from === who) {
+				by.delete(from);
+				applyBreakHit({ uuid, n: 0, hits: e.hits, full: true }, false, from);
+			} else if (t - e.t > EARLY_MS) by.delete(from);
+		}
+		if (!by.size) early.delete(uuid);
 	}
 }
 
@@ -532,10 +552,13 @@ function adopt(it, list, timed = false) {
 		return false;
 	}
 	const began = timed ? performance.now() : 0;
+	const before = it.hits;
 	try {
 		return adoptNow(it, list, kept);
 	} catch (e) {
-		// a received list for a thing that cannot be drawn in pieces here: skipped, the next whole list tries again
+		// a list for a thing that cannot be drawn in pieces here: not taken, so the next whole list tries again
+		it.hits = before;
+		it.held = true;
 		if (!timed) throw e;
 		console.warn('[break] list skipped', e);
 		return false;

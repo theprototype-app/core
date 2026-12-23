@@ -120,7 +120,7 @@ function affected(set) {
 
 // ---- brushes ----------------------------------------------------------------------------
 
-/** @type {{uuid: string, before: any, data: NonNullable<ReturnType<typeof readScatter>>, changed: boolean} | null} */
+/** @type {{uuid: string, before: any, data: NonNullable<ReturnType<typeof readScatter>>, changed: boolean, sent?: boolean} | null} */
 let stroke = null;
 let lastPreviewAt = 0;
 
@@ -181,6 +181,7 @@ export function editStrokeMove(uuid, x, z, radius, strength, dt) {
 	const now = performance.now();
 	if (now - lastPreviewAt > PREVIEW_MS) {
 		lastPreviewAt = now;
+		if (stroke) stroke.sent = true;
 		sendScatter(uuid);
 	}
 }
@@ -190,6 +191,18 @@ export function endEditStroke() {
 	stroke = null;
 	if (!st || !st.changed) return;
 	commit(st.uuid, st.before, st.data.sets, st.data.bounds);
+}
+
+/** Drop the open brush stroke: the instances go back as they were (on the peers too), no undo step. */
+export function cancelEditStroke() {
+	const st = stroke;
+	// changed under the stroke (an undo, a peer's edit): `before` is not its past any more, so the stroke ends
+	if (st?.changed && (objectOf(st.uuid)?.userData?.terrainScatter ?? null) !== lastWritten) return endEditStroke();
+	stroke = null;
+	if (!st?.changed || !objectOf(st.uuid)) return;
+	applyTerrainScatter(st.uuid, st.before);
+	lastWritten = objectOf(st.uuid)?.userData?.terrainScatter ?? null;
+	if (st.sent) sendScatter(st.uuid);
 }
 
 /** True while a brush stroke is open (terrainSculpt's endStroke asks). */
@@ -448,6 +461,12 @@ export function scatterSelectMove(event) {
 			x1: Math.max(press.x, event.clientX),
 			y1: Math.max(press.y, event.clientY)
 		});
+}
+
+/** a second finger landed: no box, no pick */
+export function scatterSelectCancel() {
+	press = null;
+	marqueeRect.set(null);
 }
 
 /** @param {string} uuid @param {PointerEvent} event @param {any} camera */

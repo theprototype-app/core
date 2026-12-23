@@ -24,7 +24,7 @@ function meshesOf(o) {
 }
 
 /** the hair look's own numbers: agent key -> record key */
-const HAIR_KEYS = /** @type {const} */ ({ hairShine: 'shine', hairSpread: 'spread', hairStrands: 'strands', hairVariation: 'variation', hairSoft: 'soft', hairClump: 'clump', hairAlong: 'along', hairTint: 'tint', hairLength: 'length', hairDensity: 'density', hairCurl: 'curl', hairHold: 'hold', hairVolume: 'volume', hairCover: 'cover', hairComb: 'comb', hairColor: 'color' });
+const HAIR_KEYS = /** @type {const} */ ({ hairShine: 'shine', hairSpread: 'spread', hairStrands: 'strands', hairVariation: 'variation', hairSoft: 'soft', hairClump: 'clump', hairSway: 'sway', hairAlong: 'along', hairTint: 'tint', hairLength: 'length', hairDensity: 'density', hairCurl: 'curl', hairHold: 'hold', hairVolume: 'volume', hairCover: 'cover', hairComb: 'comb', hairColor: 'color' });
 
 /** the fur's own numbers: agent key -> record key */
 const FUR_KEYS = /** @type {const} */ ({ furLength: 'length', furDensity: 'density', furLie: 'lie', furClump: 'clump', furMessy: 'messy', furVariation: 'variation', furShine: 'shine', furSway: 'sway', furComb: 'comb', furColor: 'color', furTip: 'tip' });
@@ -92,6 +92,7 @@ registerArea({
 				{ key: 'hairHold', label: 'Hold', type: 'number', min: 0, max: 1, note: '0 limp, 1 stands up', get: (x) => hairOf(x.userData?.hair)?.hold },
 				{ key: 'hairVolume', label: 'Volume', type: 'number', min: 0, max: 1, get: (x) => hairOf(x.userData?.hair)?.volume },
 				{ key: 'hairCover', label: 'Grows down to', type: 'number', min: 0.05, max: 1, note: 'share of the height, from the top', get: (x) => hairOf(x.userData?.hair)?.cover },
+				{ key: 'hairSway', label: 'Moves in the wind', type: 'number', min: 0, max: 1, get: (x) => hairOf(x.userData?.hair)?.sway },
 				{ key: 'hairComb', label: 'Combed', type: 'enum', options: [...HAIR_COMB], get: (x) => hairOf(x.userData?.hair)?.comb }
 			);
 		if (!o.isLight)

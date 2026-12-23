@@ -96,6 +96,7 @@ import {
 import { MAX_SNAPSHOT, tooLargeMessage } from './meshBudget';
 import { quantizePoint } from './meshPaintWire.js';
 import { notePointer, mayDraw } from './penInput';
+import { brushFingers, holdBrushTouch } from './brushTouch.js';
 
 // 102 M6 (boot rule): the UV editor reads the brush state through this lazy chunk, so the prefs leaf and the
 // brush panel stay out of the boot bundle. `newBrush` = a channel other than colour or a brush other than the
@@ -1717,11 +1718,16 @@ export function attachViewportPainting(opts) {
 	/** @type {any} */ let lastRaw = null;
 	/** @param {any} e @param {number[]} at */
 	const at = (e, at) => ({ clientX: at[0], clientY: at[1], pressure: e.pressure, pointerType: e.pointerType });
-	// 103 H2: the pointer that owns the stroke; a pen's or a finger's stroke answers to it alone (a palm under the pen)
-	let ownId = -1;
-	let ownType = '';
-	/** @param {PointerEvent} e */
-	const foreign = (e) => active && (ownType === 'pen' || ownType === 'touch') && e.pointerId !== ownId;
+	// 103 H2: a pen's or a finger's stroke answers to its own pointer alone; a second finger drops the stroke with no dot
+	// left behind and both turn the view (brushTouch.js)
+	const release = holdBrushTouch();
+	let strokes = 0;
+	const fingers = brushFingers(() => {
+		if (active) cancelStroke();
+		active = false;
+		lastRaw = null;
+		hideRing();
+	});
 	/** @param {any} e */
 	const hitAt = (e) => {
 		const cam = /** @type {any} */ (get(globalCamera));
@@ -1742,46 +1748,37 @@ export function attachViewportPainting(opts) {
 	/** @param {PointerEvent} e */
 	const down = (e) => {
 		notePointer(e);
-		if (foreign(e)) {
-			if (ownType === 'touch' && e.pointerType === 'touch') {
-				// a second finger: the camera's pinch, never a stroke — drop the open one with no dot left behind
-				cancelStroke();
-				active = false;
-				lastRaw = null;
-				return;
-			}
-			// a palm while the pen paints: keep it from the camera too
-			e.stopPropagation();
-			e.stopImmediatePropagation();
-			return;
-		}
 		if (e.button !== 0) return;
-		// once a pen is seen a finger orbits the camera instead ("Pen only draws")
-		if (!mayDraw(e)) return;
 		const canvas = /** @type {any} */ (get(globalRenderer))?.domElement;
 		if (!canvas || e.target !== canvas) return;
-		const found = hitAt(e);
-		if (!found) return;
+		// a press on the viewport is the brush's or (two fingers) the camera's, never a click on what is beside the object
 		e.stopPropagation();
 		e.stopImmediatePropagation();
+		// once a pen is seen one finger does nothing ("Pen only draws")
+		if (!fingers.press(e) || !mayDraw(e)) return;
+		const found = hitAt(e);
+		if (!found) return;
 		e.preventDefault();
 		if (e.altKey) {
 			pickAt(found.mesh, slotOfHit(found.mesh, found.hit, opts.slot()), found.hit);
 			return;
 		}
 		active = true;
-		ownId = e.pointerId;
-		ownType = e.pointerType || 'mouse';
+		const turn = ++strokes;
+		fingers.own(e);
 		brushAt = [e.clientX, e.clientY];
 		lastRaw = null;
 		const h = localHit(found.mesh, found.hit);
 		void beginStroke({ uuid: found.mesh.uuid, slot: slotOfHit(found.mesh, found.hit, opts.slot()), sp: 'obj', at: h.local, w: pressure(e), normal: h.normal }).then((ok) => {
-			if (!ok) active = false;
+			if (ok || turn !== strokes) return; // a dropped stroke's late answer is not the next one's
+			active = false;
+			fingers.done();
 		});
 	};
 	/** @param {PointerEvent} e */
 	const move = (e) => {
-		if (foreign(e)) return;
+		fingers.track(e);
+		if (fingers.foreign(e) || fingers.viewing()) return;
 		if (active) {
 			e.stopPropagation();
 			let samples = [];
@@ -1807,9 +1804,11 @@ export function attachViewportPainting(opts) {
 	};
 	/** @param {PointerEvent} e */
 	const up = (e) => {
-		if (!active || foreign(e)) return;
+		fingers.lift(e);
+		if (!active || fingers.foreign(e)) return;
 		e.stopPropagation();
 		active = false;
+		fingers.done();
 		// a smoothed stroke catches up: it ends where the pen lifted, not a string's length short of it
 		if (lastRaw && smoothPx() > 0) {
 			const found = hitAt(lastRaw);
@@ -1828,6 +1827,7 @@ export function attachViewportPainting(opts) {
 		} else if (e.key === 'Escape' && stroke) {
 			cancelStroke();
 			active = false;
+			fingers.done();
 		}
 	};
 	window.addEventListener('pointerdown', down, true);
@@ -1843,6 +1843,7 @@ export function attachViewportPainting(opts) {
 		window.removeEventListener('keydown', key, true);
 		if (active) endStroke();
 		active = false;
+		release();
 		hideRing();
 	};
 }

@@ -94,7 +94,8 @@ export function planSky(args, now) {
 		if (typeof a.rain !== 'object' || Array.isArray(a.rain)) return { error: 'rain: {level 0-1, puddles 0-1, seconds} or null for none' };
 		for (const k of ['level', 'puddles', 'dry', 'seconds']) if (a.rain[k] !== undefined && !finite(a.rain[k])) return { error: 'rain.' + k + ' is a number' };
 	}
-	if (a.rain !== undefined) words.push(a.rain === null || a.rain.level === 0 ? 'no rain' : 'the rain');
+	// how hard it rains is said when the call sets it (level 0 dries everything, whatever the puddles say)
+	if (a.rain !== undefined) words.push(a.rain === null || a.rain.level <= 0 ? 'no rain' : a.rain.level === undefined ? 'the rain' : 'rain at ' + Math.round(Math.min(1, a.rain.level) * 100) + ' %');
 	let presetKey = now.preset;
 	let payload = JSON.parse(JSON.stringify(now.payload ?? {}));
 	if (a.preset !== undefined) {

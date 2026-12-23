@@ -1,1 +1,0 @@
-- **Build effects** can be installed from Browse in the Modules window: objects and whole groups build themselves from cubes, from their own parts or as a hologram, or come apart.

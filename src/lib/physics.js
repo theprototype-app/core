@@ -155,7 +155,7 @@ let stepperSeenAt = 0;
 /** @type {{from: string, name: string, seenAt: number, tries: number, skip: string[], timer: any, away?: boolean, paused?: boolean} | null} */
 let succession = null;
 /** the run is on its way from one peer to another: nobody steps it, and it has not stopped */
-export const runMoving = () => !!(pendingHandoff || succession);
+export const runMoving = () => !!((pendingHandoff && Date.now() - pendingHandoff.at <= VOTE_STALE_MS) || succession);
 /** paused-handoff-edges (3): the peers whose votes promised to start a run handed over paused, paused @type {Set<string>} */
 const pausedTakers = new Set();
 /** paused-handoff-edges (3): how often an older build's successor started a paused run running here (debug) */
@@ -3051,6 +3051,8 @@ export function applySimHandoff(data, fromPeer) {
 	const peer = get(peers);
 	if (!peer?.peer?.id || data?.to !== peer.peer.id || !fromPeer) return;
 	if (get(simulating) || !peerFacts.mayBeAuthority()) return;
+	// a run is handed over by the peer that steps it: with no run on, or from another peer, the notice is nothing
+	if (get(remoteSimulating) !== fromPeer) return;
 	const velocities = data?.velocities && typeof data.velocities === 'object' ? data.velocities : {};
 	const before = data?.before && typeof data.before === 'object' ? data.before : {};
 	pendingHandoff = { from: fromPeer, at: Date.now(), velocities, before, paused: data?.paused === true };

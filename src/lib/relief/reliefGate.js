@@ -12,5 +12,8 @@ export const RELIEF_LEVELS = Object.freeze({
 });
 /** the materials drawing relief right now; the runtime puts its map here. The Cinematic view reads it without loading the runtime
  * @type {{marks: Map<any, any>}} */
+/** the deepest relief that is drawn, in metres: what the Inspector and the AI can set (a larger number in a file or
+ * from another peer is drawn at this) */
+export const RELIEF_DEEPEST = 0.5;
 export const reliefLive = { marks: new Map() };
 export const relief = () => (p ??= import('./reliefRuntime.js').catch(() => void setTimeout(() => (p = null), 5000))); // a node asks every frame: wait before the next try

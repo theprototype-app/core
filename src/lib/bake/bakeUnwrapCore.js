@@ -159,7 +159,8 @@ export function buildCharts(pos, tris, uv0) {
 			merged.set(root, chart);
 			charts.push(chart);
 		}
-		chart.tris.push(...groups[g].tris);
+		// one by one: a flat ground is one group, and spreading a list that long into the call overflows the stack
+		for (const t of groups[g].tris) chart.tris.push(t);
 		chart.planar = chart.planar && groups[g].planar;
 		chart.nx += groups[g].nx * groups[g].area;
 		chart.ny += groups[g].ny * groups[g].area;

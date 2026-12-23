@@ -1,0 +1,168 @@
+// @ts-nocheck
+// FUR AND GRASS in the Cinematic view (src/lib/cinematic/furCover.js): the TSL twin of the coat, built to WGSL with three's own
+// builder over a stub renderer (as hairCover.test.js), for every kind of coat: hairs, undercoat, on bones, a big ground.
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import * as THREE from 'three';
+import * as W from 'three/src/Three.WebGPU.js';
+import * as T from 'three/src/Three.TSL.js';
+import WGSLNodeBuilder from 'three/src/renderers/webgpu/nodes/WGSLNodeBuilder.js';
+import StandardNodeLibrary from 'three/src/renderers/webgpu/nodes/StandardNodeLibrary.js';
+vi.mock('$lib/geometries.svelte', () => ({}));
+import { furNodes } from '../../src/lib/cinematic/furCover.js';
+import { createFxCover } from '../../src/lib/cinematic/fxCover.js';
+import { fxCoverKind } from '../../src/lib/cinematic/cinematicCore.js';
+import { scanFur, forceFurLevel } from '../../src/lib/fur/furRuntime.js';
+import { furOf } from '../../src/lib/fur/furCore.js';
+import { globalScene } from '../../src/stores/sceneStore';
+
+const renderer = () => ({
+	isRenderer: true,
+	contextNode: T.context(),
+	backend: { isWebGPUBackend: true, compatibilityMode: false, capabilities: { getUniformBufferLimit: () => 65536 }, utils: { getTextureSampleData: () => ({ primarySamples: 1, isMSAA: false }) }, hasFeature: () => true },
+	coordinateSystem: W.WebGPUCoordinateSystem,
+	currentSamples: 0,
+	debug: { diagnostics: { keywords: null }, checkShaderErrors: false },
+	getMRT: () => null,
+	getRenderTarget: () => null,
+	getOutputRenderTarget: () => null,
+	getClearColor: (c) => c,
+	getClearAlpha: () => 0,
+	hasCompatibility: () => true,
+	hasFeature: () => true,
+	highPrecision: false,
+	library: new StandardNodeLibrary(),
+	lighting: { enabled: false },
+	logarithmicDepthBuffer: false,
+	reversedDepthBuffer: false,
+	shadowMap: { enabled: false, transmitted: false, type: W.PCFShadowMap },
+	toneMapping: W.NoToneMapping,
+	outputColorSpace: W.LinearSRGBColorSpace,
+	toneMappingExposure: 1
+});
+
+/** the fragment + vertex WGSL three writes for a material */
+function wgsl(material, geometry = new W.BoxGeometry(1, 1, 1)) {
+	const r = renderer();
+	const b = new WGSLNodeBuilder(new W.Mesh(geometry, material), r);
+	b.material = r.library.fromMaterial(material);
+	b.camera = new W.PerspectiveCamera();
+	b.scene = new W.Scene();
+	b.context.material = b.material;
+	b.lightsNode = T.lights([]);
+	b.build();
+	return { fragment: b.fragmentShader, vertex: b.vertexShader };
+}
+
+let said, scene;
+let clock = 0;
+beforeEach(() => {
+	vi.stubGlobal('requestAnimationFrame', () => 0);
+	globalScene.set((scene = new THREE.Scene()));
+	forceFurLevel('mid');
+	const real = performance.now.bind(performance);
+	const later = (clock += 60000); // growing rests in between
+	vi.spyOn(performance, 'now').mockImplementation(() => real() + later);
+	said = [];
+	for (const k of ['warn', 'error']) vi.spyOn(console, k).mockImplementation((...a) => said.push(a.join(' ').slice(0, 300)));
+});
+afterEach(() => {
+	expect(said).toEqual([]);
+	vi.restoreAllMocks();
+	scanFur([]);
+	forceFurLevel(null);
+	globalScene.set(null);
+	vi.unstubAllGlobals();
+});
+/** the parts of one coat @param {any} mesh @param {any} fur */
+function coat(mesh, fur) {
+	scene.add(mesh);
+	scene.updateMatrixWorld(true);
+	scanFur([[mesh, furOf(fur), mesh]]);
+	return Object.fromEntries(['fur-coat', 'fur-shells'].map((n) => [n, scene.getObjectByName(n)]));
+}
+const ball = () => new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 8), new THREE.MeshStandardMaterial());
+function onBones() {
+	const g = new THREE.CylinderGeometry(0.2, 0.2, 1, 8, 4);
+	const n = g.attributes.position.count;
+	g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(n * 4), 4));
+	g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(n * 4).map((_, i) => (i % 4 ? 0 : 1)), 4));
+	const m = new THREE.SkinnedMesh(g, new THREE.MeshStandardMaterial());
+	const bone = new THREE.Bone();
+	m.add(bone);
+	m.bind(new THREE.Skeleton([bone]));
+	return m;
+}
+/** both the material as it is drawn and, as nothing lit reads the normal here, its normal as a colour */
+function build(part, defines = part.material.defines) {
+	const nodes = () => furNodes({ T }, part.furUniforms, part.name === 'fur-shells', 'FUR_SKIN' in defines, 'FUR_FIELD' in defines);
+	Object.assign(part.material, nodes());
+	const out = wgsl(part.material, part.geometry);
+	const n = nodes();
+	const bare = new W.MeshBasicNodeMaterial();
+	bare.positionNode = n.positionNode;
+	bare.colorNode = T.vec4(n.normalNode, n.roughnessNode);
+	out.normal = wgsl(bare, part.geometry).fragment;
+	return out;
+}
+
+describe('fur in the Cinematic view', () => {
+	it('builds the hairs and the undercoat', () => {
+		const parts = coat(ball(), {});
+		const hairs = build(parts['fur-coat']);
+		expect(hairs.vertex).toContain('aTuft');
+		expect(hairs.fragment).toContain('vFurA');
+		expect(hairs.normal).toContain('vFurT');
+		const under = build(parts['fur-shells']);
+		expect(under.fragment).toContain('discard');
+		expect(under.vertex).toContain('instanceIndex');
+	});
+	it('builds on bones', () => {
+		const parts = coat(onBones(), {});
+		for (const p of Object.values(parts)) {
+			const out = build(p);
+			expect(out.vertex).toContain('fuWeight');
+			expect(out.vertex).toContain('textureLoad');
+		}
+	});
+	it('builds grass on a big ground, with no blade stored', () => {
+		const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200, 8, 8).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial());
+		const parts = coat(ground, { kind: 'grass', length: 0.06 });
+		expect(parts['fur-shells']).toBe(undefined);
+		expect(Object.keys(parts['fur-coat'].geometry.attributes)).toEqual(['position']);
+		expect(build(parts['fur-coat']).vertex).toContain('textureLoad');
+	});
+	it('two animals are two programs, each with its own coat, and get their keys back', () => {
+		const [a, b] = [ball(), ball()];
+		b.position.x = 3;
+		scene.add(a, b);
+		scene.updateMatrixWorld(true);
+		const at = performance.now();
+		for (let i = 1; i < 6; i++) {
+			vi.spyOn(performance, 'now').mockReturnValue(at + i * 20000); // one grows at a time, with a rest between
+			scanFur([[a, furOf({ color: '#ff0000' }), a], [b, furOf({ color: '#0000ff' }), b]]);
+		}
+		const hairs = scene.children.filter((o) => o.name === 'fur-coat').map((o) => o.material);
+		expect(hairs.length).toBe(2);
+		const before = hairs.map((m) => m.customProgramCacheKey());
+		expect(before[0]).toBe(before[1]); // the standard view shares one program between them
+		const fx = createFxCover({ W, T, scene, glCanvas: { width: 100, height: 100 } });
+		fx.scan();
+		expect(hairs[0].customProgramCacheKey()).not.toBe(hairs[1].customProgramCacheKey());
+		for (const o of [...scene.children]) scene.remove(o);
+		fx.scan();
+		expect(hairs.map((m) => m.customProgramCacheKey())).toEqual(before);
+	});
+	it('the cover takes the coat while the view is on and gives the materials back', () => {
+		const parts = Object.values(coat(ball(), {}));
+		const fx = createFxCover({ W, T, scene, glCanvas: { width: 100, height: 100 } });
+		fx.scan();
+		for (const p of parts) {
+			expect(fxCoverKind(p, p.material)).toBe('fur');
+			expect(fx.covered(p, p.material)).toBe(true);
+			expect(p.material.positionNode).toBeTruthy();
+			scene.remove(p);
+		}
+		fx.scan();
+		for (const p of parts) for (const k of ['positionNode', 'normalNode', 'colorNode', 'roughnessNode', 'maskNode']) expect(p.material[k]).toBe(undefined);
+	});
+});

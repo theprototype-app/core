@@ -27,7 +27,7 @@ describe('cut(part, tool)', () => {
 		expect(Number(out.log[1].split(' ')[1])).toBeLessThan(0.001);
 		expect(out.log[2]).toBe('12');
 		expect(Number(out.log[3].split(' ')[1])).toBeLessThan(0.001);
-	});
+	}, 20000); // four cuts: 3.4 s on the CI runner, which is not always this fast
 	it('keeps the part\'s material and the tool\'s own, and says when a part is too fine', async () => {
 		const out = await run(`add(cut(box(1, 1, 1).material("#ff0000"), box(0.5, 0.5, 2).material("#00ff00")));`);
 		expect(out.meshes).toBe(2);

@@ -53,7 +53,7 @@ float hrWet = 0.0;
 `;
 const HEAD_LOOK = /* glsl */ `
 uniform vec2 hrSpan;
-uniform vec4 hrCap; // with strands on it only the scalp is hair: how far down, is the face free, half the depth, on
+uniform vec4 hrCap; // with strands on it only the scalp is hair: how far down, is the face free, half the depth, on (under 0.5: skin all over in the shade of fur, twice this deep)
 uniform vec4 hrOwn; // the hair's own colour, on
 uniform float hrBare; // no strands grew here (too many heads, a headset): nothing shades the scalp
 varying vec3 vHrFlow;
@@ -255,8 +255,10 @@ if (hrOn) {
 	hrShift = hrA.z + 0.09 * vary * strand * (1.0 - 0.5 * wet);
 	hrWide = hrA.y * (1.0 - 0.45 * wet);
 	hrGloss = hrA.x * (1.0 + 0.5 * vary * strand) * (1.0 + 0.8 * wet) + 0.15 * wet;
-	hrOpen = (1.0 - 0.75 * gap) * (hrCap.w > 0.5 && hrBare < 0.5 ? 0.33 * (1.0 - 0.6 * wet) : 1.0); // a scalp lies in the shade of its hair
-	if (hrCap.w > 0.5 && hrBare < 0.5) hrGloss *= 0.1;
+	bool scalp = hrCap.w > 0.5 && hrBare < 0.5; // it lies in the shade of its hair
+	float skin = hrCap.w > 0.5 ? 0.0 : hrCap.w; // and the skin under fur in that of the fur
+	hrOpen = (1.0 - 0.75 * gap) * (scalp ? 0.33 * (1.0 - 0.6 * wet) : 1.0 - 1.4 * skin);
+	hrGloss *= scalp ? 0.1 : 1.0 - 1.8 * skin;
 	material.roughness = clamp(sqrt(hrWide), 0.15, 1.0);
 	#ifdef USE_CLEARCOAT
 		material.clearcoat = 0.0;
@@ -291,17 +293,18 @@ uniform vec3 hsSkin;
 
 const STRAND_BODY = /* glsl */ `
 {
-	float along = vHsK.x;
+	// at the rim of a sliver the card reads past its corners, far past them: unclamped, the powers below turn that into black dots
+	float along = clamp(vHsK.x, 0.0, 1.0);
 	hrWet = hsWet * hrB.z;
 	hrT = normalize(vHsT);
 	vec3 V = normalize(vViewPosition);
-	vec3 side = normalize(cross(hrT, V));
+	vec3 side = normalize(cross(hrT, V) + vec3(1e-6));
 	// a hair under a pixel wide is an average of hairs: its own quirks fade, or they would sparkle as it moves
 	float own = smoothstep(0.6, 2.5, vHsK.w);
 	float vary = hrB.x * mix(0.35, 1.0, own);
 	float r = vHsR.x * 2.0 - 1.0;
 	vec3 out3 = normalize(vHsN);
-	normal = normalize(out3 * 0.8 + V * 0.25 + side * vHsK.y * 0.5 * own);
+	normal = normalize(out3 * 0.8 + V * 0.25 + side * clamp(vHsK.y, -1.0, 1.0) * 0.5 * own);
 	float apart = smoothstep(0.03, 0.4, along) * (1.0 - 0.6 * hrWet); // locks tell apart further down, not where they come up
 	float lockR = (vHsR.y * 2.0 - 1.0) * apart; // shared by a lock
 	vec3 shade = material.diffuseColor * (1.0 + (0.5 * r + 0.6 * lockR) * vary) * mix(vec3(1.0), vec3(1.12, 0.98, 0.84), (vHsR.y - 0.35) * vary * 1.4 * apart);
@@ -319,7 +322,7 @@ const STRAND_BODY = /* glsl */ `
 	// the shine breaks up lock by lock
 	hrGloss *= 0.75 + 0.3 * sin(lockR * 37.0 + along * 3.0 * (1.0 - hrWet)) * (1.0 - 0.5 * hrWet);
 	// how much of the light gets down to it, past the hair above
-	hrOpen = mix(mix(0.13, 1.0, pow(vHsK.z, 1.6)), 1.0, vHsF);
+	hrOpen = mix(mix(0.13, 1.0, pow(clamp(vHsK.z, 0.0, 1.0), 1.6)), 1.0, vHsF);
 	// soaked, a hair that stands for the skin under it has no shine of its own: it showed as pale streaks at the hairline
 	hrGloss *= mix((1.0 - vHsF) * (1.0 - vHsF), 1.0 - smoothstep(0.0, 0.25, vHsF), hrWet);
 	material.roughness = clamp(sqrt(hrWide), 0.15, 1.0);
@@ -348,7 +351,6 @@ uniform float hsWet;
 vec3 hsP, hsT, hsN;
 vec4 hsK;
 bool hsGone;
-float hsF;
 vec2 hsB; // how much of the second and third guide
 vec3 hsCell(int k, float g) {
 	return texelFetch(hsTex, ivec2(k, int(g + 0.5)), 0).xyz;
@@ -445,10 +447,12 @@ void hsStrand() {
 }
 `;
 
-/** @param {string} source a physical (or depth) vertex shader @param {boolean} lit */
-export function strandVertex(source, lit) {
-	const vary = lit ? 'varying vec3 vHsT;\nvarying vec3 vHsN;\nvarying vec4 vHsK;\nvarying vec4 vHsR;\nvarying float vHsF;\n' : '';
-	let s = source.replace('#include <common>', () => '#include <common>\n' + vary + STRAND_VERTEX).replace('#include <begin_vertex>', 'vec3 transformed = hsP;');
+/** @param {string} source a physical (or depth) vertex shader @param {boolean} lit
+ * @param {string} [body] how one hair bends (its own attributes and hsStrand()); fur has another one (fur/furShader.js) */
+export function strandVertex(source, lit, body = STRAND_VERTEX) {
+	// hsF (how much of a hair is the skin under it) stays 0 for a body that does not set it (fur)
+	const vary = (lit ? 'varying vec3 vHsT;\nvarying vec3 vHsN;\nvarying vec4 vHsK;\nvarying vec4 vHsR;\nvarying float vHsF;\n' : '') + 'float hsF = 0.0;\n';
+	let s = source.replace('#include <common>', () => '#include <common>\n' + vary + body).replace('#include <begin_vertex>', 'vec3 transformed = hsP;');
 	if (lit)
 		s = s
 			.replace('#include <beginnormal_vertex>', 'hsStrand();\nvec3 objectNormal = hsN;')

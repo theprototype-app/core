@@ -281,7 +281,11 @@ module.exports = async function sectionBuilders(c) {
 			// swings about it, so a hinge is authored here
 			if (Array.isArray(o.origin)) object.userData.origin = o.origin.map(Number);
 			// a particle emitter from a preset (particlePresets), optionally patched —
-			// a hair look with a style of long hair: what the Inspector's picks write (hairActions.setObjectHair)
+			// fur, and a hair look with a style of long hair: what the Inspector's picks write (furActions.setObjectFur, hairActions.setObjectHair)
+			if (o.fur) {
+				const { preset, ...rest } = o.fur;
+				object.userData.fur = s.furCore.furOf({ ...s.furCore.FUR_PRESETS.find((/** @type {any} */ f) => f.value === (preset ?? 'fox'))?.fur, ...rest });
+			}
 			if (o.hair) {
 				const { preset, style, ...rest } = o.hair;
 				object.userData.hair = s.hairCore.hairOf({ ...s.hairCore.hairPreset(preset ?? 'natural'), ...s.hairCore.HAIR_STYLES.find((/** @type {any} */ h) => h.value === style)?.hair, ...rest });

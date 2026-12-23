@@ -288,7 +288,8 @@ export async function buildExport(opts, onProgress = () => {}) {
 	noteLocalObjectsExcluded(excluded);
 	// 67 S5 R2: scene panels (their scripts) never travel in an exported game; it has no editor to use them
 	if (payload) delete payload.scenePanels;
-	if (!payload?.objects?.length) throw new Error('The scene is empty. Add something to play first.');
+	// models with a skeleton or clips are kept in a list of their own
+	if (!payload?.objects?.length && !payload?.animated?.length) throw new Error('The scene is empty. Add something to play first.');
 	// 73 AI9: an exported game carries only the author's own GLSL (written or chosen to run on this device);
 	// someone else's is exported switched off (the graph stays), and the warning says how to keep it
 	{

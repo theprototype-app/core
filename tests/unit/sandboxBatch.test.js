@@ -319,6 +319,7 @@ describe('limits', () => {
 		const good = open('out.x = t;');
 		await first(good);
 		await why('const a = []; let i = 0; while (true) { a[i++] = [i]; }');
+		foreignFrame(); // on a slow machine the greedy one used this frame up: the other runs in the next
 		expect(/** @type {Float32Array} */ (good.run({ t: 0.25 }))[0]).toBe(0.25);
 	});
 	it('a wrong call is an error of the caller', () => {

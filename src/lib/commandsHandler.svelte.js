@@ -1039,6 +1039,8 @@ const PARAM_APPLY = {
     },
     // a hair look: clamped at every read (hair/hairCore.js hairOf)
     hair: (data, from) => PARAM_APPLY.water(data, from),
+    // fur and grass: clamped at every read (fur/furCore.js furOf)
+    fur: (data, from) => PARAM_APPLY.water(data, from),
     device(data) {
         // 23-A3: userData.device is a device object's whole configuration ({kind,
         // params}); the runtime rebuilds its WebAudio subgraph from it. null = removed.

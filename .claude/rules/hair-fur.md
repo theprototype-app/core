@@ -5,6 +5,11 @@ paths:
   - "src/components/menu/inspector/HairRows.svelte"
   - "tests/unit/hair*.test.js"
   - "tests/e2e/*hair*.test.cjs"
+  - "src/lib/fur/**"
+  - "src/lib/cinematic/furCover.js"
+  - "src/components/menu/inspector/FurRows.svelte"
+  - "tests/unit/fur*.test.js"
+  - "tests/e2e/fur-*.test.cjs"
 ---
 # Hair and fur: rules
 
@@ -24,3 +29,21 @@ Scope: the hair look on a mesh (`hairShader.js`: `hairFragment`) and the long ha
 - **Change the strand shader and its Cinematic twin together.** `strandVertex` and the strand colours exist once in GLSL and once in TSL. (`hairShader.js`, `cinematic/hairCover.js`: `strandNodes`)
 - **Wet hair takes its wetness from the rain code and gets no film of its own.** The strands' material is `neverWet`, and the surface shader leaves hair out, or the water is drawn twice. (`hairStrands.js`, `weather/wetShader.js`: `TP_HAIR`)
 - **Judge the look in the app on a real GPU.** A software renderer shows shader errors and shapes, but thin strands and glints look different there.
+
+## Fur and grass
+- **Read a record through `furOf`, never raw.** A peer's or a file's numbers are stored as they came; the read is where they are clamped. (`furCore.js`)
+- **A coat is a child of the scene, not of its object.** Under the object it would be copied by duplicate, paste and kits, and saved. It carries `userData.local`, and `furCopies.test.js` guards it. (`furRuntime.js` `grow`)
+- **List a new drawn part in `CONTENT_ROOTS` and in photo mode's `meshKind`.** Otherwise clean pictures hide it, or a path-traced photo calls it flat text. (`cleanView.js`, `photo/photoCore.js`)
+- **A coat asks more than `visible` whether its mesh is drawn.** A broken object has an empty layer mask, only inside the render call; one a full scene set aside sits on `REDUCED_LAYER`. Ask the first while drawing and the rest between frames. (`furRuntime.js` `see`, `tick`)
+- **Nothing grows on a mesh that is drawn as something else.** Many copies in one mesh, a cloth and a rope keep the painted coat; add the next such kind there. (`hairRuntime.js` `hangs`)
+- **Read `_fur` through `furPaint`, never straight off the geometry.** Any file or program can bring one, of any size; it counts only with one entry a point. A program sets it with `part.fur()`, and every kit step that rebuilds a part's points has to carry it along. (`furCore.js`, `sandbox/guestBuild.js`)
+- **How much is drawn is this device's own: change it only in `FUR_LEVELS`.** Nothing about a level is saved or sent. `furGovernor` only steps down, since a coat that comes and goes looks worse than a plain one. A headset gets the painted coat.
+- **One record is one animal.** Its meshes share the hairs by skin area and one length; `bareParts` keeps eyes and claws bare. Do not give each mesh its own budget. (`herd`)
+- **Bound what a scene can ask for.** Coats, parts, undercoat triangles and mesh points have caps, and more than four grass grounds share four grounds' blades. A new cost needs a cap too. (`mown`, `heavy`)
+- **Guard every pose with `Number.isFinite`.** One NaN in the lag stays in it for good, and the coat never comes back.
+- **No blade or hair may thin out below a pixel.** It turns into dots. Take whole blades away instead: near a ring's border a blade is there or not. A wider ring starts well inside the one before it, since alone it covers less. (`furShader.js` `fuHere`)
+- **Look the sun's shadow up above the coat, not at the root.** A coat that reads its own shadow is speckled. (`SHADE_AT`)
+- **Set `fine.samples` from drawn frames with a coat in view, with the linger.** It rebuilds the composer's buffers, so a blinking animal would flash the picture; an idle view draws no frames and must not count. Ambient occlusion reads the same flag and steps back, since it takes one depth a pixel. (`watch`, `postEffects.js`)
+- **Change `furShader.js` and `furCover.js` together.** The Cinematic view draws the same roots with its own nodes. A shape changed on one side only makes the coat jump when the view is switched.
+- **Tag shader text `/* glsl */`.** The build strips comments from tagged text only.
+- **Judge a look change blind, old and new side by side.** Finer, more bent hairs sounded better and lost: the coat closed less well.

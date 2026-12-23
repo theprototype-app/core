@@ -518,6 +518,9 @@ export const DEBUG_HOOKS = [
 	['hairRuntime', () => import('./hair/hairRuntime.js')],
 	['hairActions', () => import('./hair/hairActions.js')],
 	['hairCore', () => import('./hair/hairCore.js')],
+	['furRuntime', () => import('./fur/furRuntime.js')],
+	['furActions', () => import('./fur/furActions.js')],
+	['furCore', () => import('./fur/furCore.js')],
 	// 106 S2b: the Contact shadows cost meter
 	['contactCost', () => import('./shadows/contactCost.js')],
 	['contactShadows', () => import('./shadows/contactShadows.js')],

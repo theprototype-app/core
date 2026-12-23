@@ -1,7 +1,7 @@
 // THE BUILD KIT, as text: what a `build_with_code` program can call (evaluated after BRIDGE_PRELUDE, in a guest
 // of its own, in a worker). It is our own small geometry code: no three, no host functions, no bridge call.
 //
-// A PART is a list of ITEMS {pos, idx, uv, col, mat, crease, wrap, name}; every method changes the part in place
+// A PART is a list of ITEMS {pos, idx, uv, col, fur, mat, crease, wrap, name}; every method changes the part in place
 // and returns it. `add(part)` puts it in the result. NOTHING here is trusted: a program can replace any of it, so
 // the host (buildCodeCore.js) checks every number again. Normals, merging, welding, normal maps and the touching
 // check are done by the host, natively, from this plain data.
@@ -259,8 +259,8 @@ export const GUEST_BUILD = String.raw`
 	// ---- parts ----
 	let tris = 0;
 	const f32 = (a) => (a instanceof Float32Array ? a : new Float32Array(a));
-	const item = (pos, idx, uv, wrap) => ({ pos: f32(pos), idx: idx instanceof Uint32Array ? idx : new Uint32Array(idx), uv: uv ? f32(uv) : null, col: null, mat: null, crease: 35, wrap: wrap || null, name: '' });
-	const copy = (it) => ({ ...it, pos: it.pos.slice(), idx: it.idx.slice(), uv: it.uv && it.uv.slice(), col: it.col && it.col.slice(), wrap: it.wrap && it.wrap.slice() });
+	const item = (pos, idx, uv, wrap) => ({ pos: f32(pos), idx: idx instanceof Uint32Array ? idx : new Uint32Array(idx), uv: uv ? f32(uv) : null, col: null, fur: null, mat: null, crease: 35, wrap: wrap || null, name: '' });
+	const copy = (it) => ({ ...it, pos: it.pos.slice(), idx: it.idx.slice(), uv: it.uv && it.uv.slice(), col: it.col && it.col.slice(), fur: it.fur && it.fur.slice(), wrap: it.wrap && it.wrap.slice() });
 	/** an id per vertex: the same for vertices at the same place */
 	const placeIds = (pos) => {
 		const n = pos.length / 3;
@@ -295,21 +295,23 @@ export const GUEST_BUILD = String.raw`
 	class Part {
 		constructor(items) { this.items = items; }
 		each(fn) { for (const it of this.items) { const p = it.pos; for (let i = 0; i < p.length; i += 3) fn(p, i); } return this; }
+		// each, for a turn or a stretch: the way the hair lies goes with it (four numbers a point: x, y, z, length)
+		turned(fn) { for (const it of this.items) if (it.fur) for (let i = 0; i < it.fur.length; i += 4) fn(it.fur, i); return this.each(fn); }
 		clone() { return new Part(this.items.map(copy)); }
 		move(x, y, z) { const m = xyz(x, y, z, 'move'); return this.each((p, i) => { p[i] += m[0]; p[i + 1] += m[1]; p[i + 2] += m[2]; }); }
 		// degrees, about x, then y, then z, around the origin
 		rotate(x, y, z) {
 			const d = xyz(x, y, z, 'rotate').map((a) => (a * PI) / 180), [a, b, c] = d.map(cos), [s, t, u] = d.map(sin);
-			return this.each((p, i) => { let X = p[i], Y = p[i + 1], Z = p[i + 2], n = Y * a - Z * s; Z = Y * s + Z * a; Y = n; n = X * b + Z * t; Z = -X * t + Z * b; X = n; p[i] = X * c - Y * u; p[i + 1] = X * u + Y * c; p[i + 2] = Z; });
+			return this.turned((p, i) => { let X = p[i], Y = p[i + 1], Z = p[i + 2], n = Y * a - Z * s; Z = Y * s + Z * a; Y = n; n = X * b + Z * t; Z = -X * t + Z * b; X = n; p[i] = X * c - Y * u; p[i + 1] = X * u + Y * c; p[i + 2] = Z; });
 		}
 		// turns the part's own up (+Y) to the direction
 		aim(x, y, z) {
 			const d = V.norm(xyz(x, y, z, 'aim')), side = abs(d[1]) > 0.999 ? [1, 0, 0] : V.norm(V.cross([0, 1, 0], d)), up = V.cross(side, d);
-			return this.each((p, i) => { const X = p[i], Y = p[i + 1], Z = p[i + 2]; for (let k = 0; k < 3; k++) p[i + k] = side[k] * X + d[k] * Y + up[k] * Z; });
+			return this.turned((p, i) => { const X = p[i], Y = p[i + 1], Z = p[i + 2]; for (let k = 0; k < 3; k++) p[i + k] = side[k] * X + d[k] * Y + up[k] * Z; });
 		}
 		scale(x, y = x, z = x) {
 			const s = xyz(x, y, z, 'scale'), k = Math.cbrt(abs(s[0] * s[1] * s[2]));
-			this.each((p, i) => { p[i] *= s[0]; p[i + 1] *= s[1]; p[i + 2] *= s[2]; });
+			this.turned((p, i) => { p[i] *= s[0]; p[i + 1] *= s[1]; p[i + 2] *= s[2]; });
 			for (const it of this.items) { if (s[0] * s[1] * s[2] < 0) flip(it); if (it.uv && it.wrap) { for (let i = 0; i < it.uv.length; i++) it.uv[i] *= k; it.wrap = it.wrap.map((w) => w * k); } }
 			return this;
 		}
@@ -317,6 +319,7 @@ export const GUEST_BUILD = String.raw`
 		mirror(axis = 'x', at = 0) {
 			const k = 'xyz'.indexOf(axis); if (k < 0) fail('mirror: "x", "y" or "z"');
 			const m = this.clone().each((p, i) => { p[i + k] = 2 * at - p[i + k]; });
+			for (const it of m.items) if (it.fur) for (let i = k; i < it.fur.length; i += 4) it.fur[i] = -it.fur[i];
 			m.items.forEach(flip);
 			return m;
 		}
@@ -337,6 +340,19 @@ export const GUEST_BUILD = String.raw`
 			}
 			return this;
 		}
+		// where hair grows once the object has fur: how long, 0 (bare) to 1, or fn([x, y, z], normal) -> that, or [x, y, z, how long] with the way it lies
+		fur(f = 1) {
+			for (const it of this.items) {
+				const n = typeof f === 'function' ? normalsOf(it) : null, p = it.pos;
+				it.fur = new Float32Array((p.length / 3) * 4);
+				for (let i = 0, j = 0; i < p.length; i += 3, j += 4) {
+					const q = n ? f([p[i], p[i + 1], p[i + 2]], [n[i], n[i + 1], n[i + 2]]) : f, v = Array.isArray(q) ? q : [0, 0, 0, q];
+					if (v.length !== 4 || !v.every((x) => typeof x === 'number' && isFinite(x))) fail('fur: a length 0 to 1, [x, y, z, length], or a function that gives one of them');
+					it.fur.set(v, j);
+				}
+			}
+			return this;
+		}
 		// "box" = metres, by the way each face looks; "x" | "y" | "z" = one picture fitted on the part seen along that axis; fn(p, n) -> [u, v]
 		uv(mode = 'box') {
 			const b = this.bounds();
@@ -346,13 +362,13 @@ export const GUEST_BUILD = String.raw`
 					for (let i = 0; i < it.uv.length; i += 2) { const u = it.uv[i]; it.uv[i] = it.uv[i + 1]; it.uv[i + 1] = -u; }
 					if (it.wrap) it.wrap = [it.wrap[1], it.wrap[0]];
 				} else if (mode === 'box') { // per face, so vertices are split
-					const p = it.pos, t = it.idx, P = new Float32Array(t.length * 3), U = new Float32Array(t.length * 2), C = it.col && new Float32Array(t.length * 3), I = new Uint32Array(t.length);
+					const p = it.pos, t = it.idx, P = new Float32Array(t.length * 3), U = new Float32Array(t.length * 2), C = it.col && new Float32Array(t.length * 3), F = it.fur && new Float32Array(t.length * 4), I = new Uint32Array(t.length);
 					for (let i = 0; i < t.length; i += 3) {
 						const a = [0, 1, 2].map((k) => p.slice(t[i + k] * 3, t[i + k] * 3 + 3)), n = V.cross(V.sub(a[1], a[0]), V.sub(a[2], a[0])), m = n.map(abs);
 						const k = m[0] > m[1] && m[0] > m[2] ? 0 : m[1] > m[2] ? 1 : 2, s = n[k] < 0 ? -1 : 1;
-						for (let j = 0; j < 3; j++) { const q = a[j], o = i + j; I[o] = o; P.set(q, o * 3); U[o * 2] = k === 0 ? -q[2] * s : k === 1 ? q[0] : q[0] * s; U[o * 2 + 1] = k === 1 ? -q[2] * s : q[1]; if (C) for (let c = 0; c < 3; c++) C[o * 3 + c] = it.col[t[o] * 3 + c]; }
+						for (let j = 0; j < 3; j++) { const q = a[j], o = i + j; I[o] = o; P.set(q, o * 3); U[o * 2] = k === 0 ? -q[2] * s : k === 1 ? q[0] : q[0] * s; U[o * 2 + 1] = k === 1 ? -q[2] * s : q[1]; if (C) for (let c = 0; c < 3; c++) C[o * 3 + c] = it.col[t[o] * 3 + c]; if (F) for (let c = 0; c < 4; c++) F[o * 4 + c] = it.fur[t[o] * 4 + c]; }
 					}
-					Object.assign(it, { pos: P, idx: I, uv: U, col: C, wrap: [0, 0] });
+					Object.assign(it, { pos: P, idx: I, uv: U, col: C, fur: F, wrap: [0, 0] });
 				} else {
 					const p = it.pos, k = 'xyz'.indexOf(mode), n = typeof mode === 'function' ? normalsOf(it) : null;
 					if (!n && k < 0) fail('uv: "box", "turn", "x", "y", "z" or a function');
@@ -420,7 +436,7 @@ export const GUEST_BUILD = String.raw`
 					if (T.length / 3 > LIM.triangles) fail('refine: over ' + LIM.triangles + ' triangles: a longer edge than ' + edge);
 				}
 				const grown = (src, k) => { if (!src) return null; const o = new Float32Array((n + from.length / 2) * k); o.set(src); for (let i = 0; i < from.length; i += 2) for (let j = 0; j < k; j++) o[(n + i / 2) * k + j] = (src[from[i] * k + j] + src[from[i + 1] * k + j]) / 2; return o; };
-				Object.assign(it, { pos: grown(p, 3), uv: grown(it.uv, 2), col: grown(it.col, 3), idx: new Uint32Array(T) });
+				Object.assign(it, { pos: grown(p, 3), uv: grown(it.uv, 2), col: grown(it.col, 3), fur: grown(it.fur, 4), idx: new Uint32Array(T) });
 			}
 			return this;
 		}
@@ -640,7 +656,7 @@ export const GUEST_BUILD = String.raw`
 	const cornersOf = (it, src) => {
 		const polys = [];
 		for (let i = 0; i < it.idx.length; i += 3) {
-			const v = [0, 1, 2].map((k) => { const j = it.idx[i + k]; return [it.pos[j * 3], it.pos[j * 3 + 1], it.pos[j * 3 + 2], it.uv ? it.uv[j * 2] : 0, it.uv ? it.uv[j * 2 + 1] : 0, ...(it.col ? it.col.slice(j * 3, j * 3 + 3) : [1, 1, 1])]; });
+			const v = [0, 1, 2].map((k) => { const j = it.idx[i + k], c = [it.pos[j * 3], it.pos[j * 3 + 1], it.pos[j * 3 + 2], it.uv ? it.uv[j * 2] : 0, it.uv ? it.uv[j * 2 + 1] : 0, ...(it.col ? it.col.slice(j * 3, j * 3 + 3) : [1, 1, 1])]; if (it.fur) c.push(...it.fur.slice(j * 4, j * 4 + 4)); return c; });
 			const x = V.cross(V.sub(v[1], v[0]), V.sub(v[2], v[0])), l = V.len(x);
 			if (l > 1e-14) { const n = V.mul(x, 1 / l); polys.push({ v, n, w: V.dot(n, v[0]), src, of: v, id: polys.length }); }
 		}
@@ -699,9 +715,10 @@ export const GUEST_BUILD = String.raw`
 		for (const [of, g] of left) { const sum = g.reduce((s, q) => s + area(q.v), 0); if (g.length > 1 && sum > area(of) * (1 - 1e-6)) keep.push({ ...g[0], v: of }); else keep.push(...g); }
 		const inner = clip(tree(pa), pb, true).map(flipped);
 		const made = (list, like, mat, hasUv, hasCol) => {
-			const pos = [], uv = [], col = [], idx = [];
+			const pos = [], uv = [], col = [], fur = [], idx = [];
 			for (const q of list) { const o0 = pos.length / 3; for (const c of q.v) { pos.push(c[0], c[1], c[2]); uv.push(c[3], c[4]); col.push(c[5], c[6], c[7]); } for (let i = 1; i + 1 < q.v.length; i++) idx.push(o0, o0 + i, o0 + i + 1); }
-			return { ...item(pos, idx, hasUv ? uv : null, like.wrap), col: hasCol ? f32(col) : null, mat, crease: like.crease, name: like.name, wear: like.wear, drape: like.drape };
+			if (like.fur) for (const q of list) for (const c of q.v) fur.push(c[8], c[9], c[10], c[11]);
+			return { ...item(pos, idx, hasUv ? uv : null, like.wrap), col: hasCol ? f32(col) : null, fur: like.fur ? f32(fur) : null, mat, crease: like.crease, name: like.name, wear: like.wear, drape: like.drape };
 		};
 		const items = A.items.map((it, i) => made(keep.filter((q) => q.src === i), it, it.mat, !!it.uv, !!it.col)).concat(B.items.map((it, i) => ({ ...made(inner.filter((q) => q.src === i), it, it.mat || A.items[0].mat, !!it.uv, !!it.col), name: it.name || A.items[0].name }))).filter((it) => it.idx.length);
 		if (!items.length) fail('cut: the tool took the whole part away');
@@ -824,7 +841,7 @@ export const GUEST_BUILD = String.raw`
 		const put = (a) => { if (!a) return -1; const key = 'b' + keys.length; table[key] = a.byteOffset === 0 && a.byteLength === a.buffer.byteLength ? a.buffer : a.slice().buffer; keys.push(key); return keys.length - 1; };
 		const mats = [], texs = [], wears = [];
 		const worn = (w) => { let k = wears.indexOf(w); if (k < 0) k = wears.push(w) - 1; return k; };
-		const items = out.map((it) => { const m = it.mat || DEFAULT; let k = mats.indexOf(m); if (k < 0) k = mats.push(m) - 1; return { pos: put(it.pos), idx: put(it.idx), uv: put(it.uv), col: put(it.col), mat: k, crease: it.crease, wrap: it.wrap, name: it.name, ...(it.wear ? { wear: it.wear.map(worn) } : {}), ...(it.drape ? { drape: it.drape } : {}) }; });
+		const items = out.map((it) => { const m = it.mat || DEFAULT; let k = mats.indexOf(m); if (k < 0) k = mats.push(m) - 1; return { pos: put(it.pos), idx: put(it.idx), uv: put(it.uv), col: put(it.col), fur: put(it.fur), mat: k, crease: it.crease, wrap: it.wrap, name: it.name, ...(it.wear ? { wear: it.wear.map(worn) } : {}), ...(it.drape ? { drape: it.drape } : {}) }; });
 		const materials = mats.map((m) => { const t = m.o.texture; let k = -1; if (t) { k = texs.indexOf(t); if (k < 0) k = texs.push(t) - 1; } return { ...m.o, texture: k }; });
 		const meta = { items, materials, textures: texs.map((t) => ({ w: t.w, h: t.h, bump: t.bump, has: t.has, color: put(t.color), orm: put(t.orm), height: put(t.height) })), wears, shade: shading, keys };
 		def('__buffers', table);

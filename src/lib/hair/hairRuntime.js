@@ -11,6 +11,7 @@ import { arraysChanged } from '../arrayTick.js';
 import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
 import { hairOf, hairNumbers } from './hairCore.js';
 import { HAIR_DECL, HAIR_VERTEX, hairFragment } from './hairShader.js';
+import { bareParts, furOf, paintedCoat } from '../fur/furCore.js';
 import { growHair, strandKey, headFrame, HEADS } from './hairStrands.js';
 
 const ID = 'hair';
@@ -18,6 +19,9 @@ const ID = 'hair';
 let meshes = new Map();
 /** mesh -> the strands on it @type {Map<any, { key: string, next: string, since: number, flat: boolean, geometry: any, holder: any, grown: ReturnType<typeof growHair> }>} */
 const heads = new Map();
+
+/** fur grows by its own rules (fur/furRuntime.js); here it is the painted coat under it @type {any} */
+let fur;
 
 /** @param {any} m */
 const canBeHair = (m) => m?.type === 'MeshStandardMaterial' || m?.type === 'MeshPhysicalMaterial';
@@ -69,18 +73,30 @@ function write(u, h) {
 	u.hrOwn.value.set(own.r, own.g, own.b, h.color ? 1 : 0);
 }
 
+/** A cloth or a rope: what hangs in the picture is a surface of its own (softbody/), so what grows on the mesh would stand where it hung at first.
+ * @param {any} o */
+const hangs = (o) => !!(o.userData?.cloth || o.userData?.rope);
+
 /** After each look at the tree. @param {any} root objectsGroup */
 export function scanHair(root) {
 	const tier = shadowTier(get(globalRenderer));
 	const low = tier !== 'pc';
 	/** @type {[any, any, any][]} */
 	const long = [];
+	/** @type {[any, any, any][]} */
+	const furry = [];
 	/** @type {typeof meshes} */
 	const next = new Map();
-	/** @param {any} o @param {any} hair @param {any} holder */
-	const walk = (o, hair, holder) => {
+	/** @param {any} o @param {any} hair @param {any} holder @param {any} [coat] @param {Set<any> | null} [bare] its parts without one */
+	const walk = (o, hair, holder, coat = null, bare = null) => {
 		const own = o.userData?.hair ? hairOf(o.userData.hair) : null;
-		if (own) [hair, holder] = [own, o];
+		const grown = own ? null : furOf(o.userData?.fur);
+		if (own) [hair, holder, coat] = [own, o, null];
+		if (grown) [hair, holder, coat] = [hairOf(paintedCoat(grown)), o, grown];
+		if (grown) bare = bareParts(o);
+		// many copies drawn as one mesh (an array, scatter) keep the painted coat: one that grew would stand on none of them
+		if (coat && bare?.has(o)) hair = coat = null; // its own children too: a pupil on an eye
+		if (coat && o.isMesh && !o.isInstancedMesh && !hangs(o) && o.geometry?.attributes?.position && [o.material].flat().every(Boolean) && [o.material].flat().length) furry.push([o, coat, holder]);
 		if (hair && o.isMesh && o.geometry?.attributes?.position && o.material && (Array.isArray(o.material) ? o.material : [o.material]).every(canBeHair)) {
 			let e = meshes.get(o);
 			if (!e || e.low !== low || e.geometry !== o.geometry || e.source !== holder || !hasDeformer(o, ID)) {
@@ -100,16 +116,20 @@ export function scanHair(root) {
 				measure(o, holder, u);
 				addDeformer(o, ID, { kind: ID, prefix: 'hr', key: low ? 'hairlow1' : 'hair1', decl: HAIR_DECL, vertex: HAIR_VERTEX, fragment: (/** @type {string} */ s) => hairFragment(s, low), uniforms: u }, { slots: true });
 			}
+			const shade = e.u.hrCap.value.w; // its coat's own to say (furRuntime.js)
 			write(e.u, hair);
+			if (coat && shade < 0.5) e.u.hrCap.value.w = shade;
 			next.set(o, e);
-			if (hair.length > 0) long.push([o, hair, holder]);
+			if (hair.length > 0 && !hangs(o)) long.push([o, hair, holder]);
 		}
-		for (const c of o.children) walk(c, hair, holder);
+		for (const c of o.children) walk(c, hair, holder, coat, bare);
 	};
 	if (root) walk(root, null, null);
 	for (const mesh of meshes.keys()) if (!next.has(mesh)) removeDeformer(mesh, ID);
 	meshes = next;
 	grow(long, tier);
+	if (furry.length) fur ??= import('../fur/furRuntime.js').then((m) => ((fur = m), arraysChanged()), () => (fur = null));
+	fur?.scanFur?.(furry, (/** @type {any} */ mesh) => meshes.get(mesh)?.u.hrCap.value ?? null);
 	for (const [o, e] of meshes) e.u.hrBare.value = heads.get(o)?.grown ? 0 : 1;
 }
 

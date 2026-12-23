@@ -241,6 +241,39 @@ function carry(m, o, x, y, z, out) {
 }
 const a3 = [0, 0, 0];
 const b3 = [0, 0, 0];
+const link = new Float64Array((POINTS - 1) * 3);
+const [error, upper, pull] = [new Float64Array(POINTS - 1), new Float64Array(POINTS - 1), new Float64Array(POINTS - 1)];
+
+/** Every link of one guide back to its length, all of them at once: solved one after the other, a hair whips and swings twice as fast as it should
+ * (Han and Harada 2013). The root stays. @param {Float32Array} P @param {number} o @param {number} step */
+export function keepLength(P, o, step) {
+	const n = POINTS - 1;
+	for (let j = 0; j < n; j++) {
+		const q = o + j * 3;
+		const [x, y, z] = [P[q + 3] - P[q], P[q + 4] - P[q + 1], P[q + 5] - P[q + 2]];
+		const l = Math.hypot(x, y, z) || 1e-9;
+		[link[j * 3], link[j * 3 + 1], link[j * 3 + 2]] = [x / l, y / l, z / l];
+		error[j] = l - step;
+	}
+	// one line down, one line up: each link pulls only on the two beside it
+	for (let j = 0; j < n; j++) {
+		const side = j ? -(link[j * 3] * link[j * 3 - 3] + link[j * 3 + 1] * link[j * 3 - 2] + link[j * 3 + 2] * link[j * 3 - 1]) : 0;
+		const d = (j ? 2 : 1) - (j ? side * upper[j - 1] : 0);
+		const next = j < n - 1 ? -(link[j * 3] * link[j * 3 + 3] + link[j * 3 + 1] * link[j * 3 + 4] + link[j * 3 + 2] * link[j * 3 + 5]) : 0;
+		const safe = d > 0.02 ? d : 0.02;
+		upper[j] = next / safe;
+		pull[j] = (error[j] - (j ? side * pull[j - 1] : 0)) / safe;
+	}
+	for (let j = n - 2; j >= 0; j--) pull[j] -= upper[j] * pull[j + 1];
+	for (let j = 0; j < n; j++) {
+		const q = o + j * 3;
+		for (let c = 0; c < 3; c++) {
+			const by = link[j * 3 + c] * pull[j];
+			P[q + 3 + c] -= by;
+			if (j) P[q + c] += by;
+		}
+	}
+}
 
 /**
  * One step of `h` seconds. Position based: move, pull toward the combed shape, keep the links' length, stay out of the head.
@@ -282,20 +315,7 @@ export function stepGuides(g, to, back, field, p, h) {
 			}
 		}
 		for (let round = 0; round < 3; round++) {
-			for (let k = 1; k < POINTS; k++) {
-				const q = o + k * 3;
-				const [dx, dy, dz] = [P[q] - P[q - 3], P[q + 1] - P[q - 2], P[q + 2] - P[q - 1]];
-				const l = Math.hypot(dx, dy, dz) || 1e-9;
-				const e = (l - step) / l;
-				// the last round leaves nothing stretched: root first, each link in full
-				const up = k === 1 || round === 2 ? 0 : 0.5;
-				P[q] -= dx * e * (1 - up);
-				P[q + 1] -= dy * e * (1 - up);
-				P[q + 2] -= dz * e * (1 - up);
-				P[q - 3] += dx * e * up;
-				P[q - 2] += dy * e * up;
-				P[q - 1] += dz * e * up;
-			}
+			keepLength(P, o, step);
 			if (round === 0) continue;
 			for (let k = 1; k < POINTS; k++) {
 				const q = o + k * 3;

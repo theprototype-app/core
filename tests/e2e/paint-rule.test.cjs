@@ -172,7 +172,7 @@ h.run(async () => {
 	}, slab);
 	await A.page.waitForSelector('#paint-rule button[data-rule="top"]', { timeout: 60000 }).catch(() => {});
 	const titled = await A.page.evaluate(() => [...document.querySelectorAll('#paint-rule button')].map((b) => !!b.getAttribute('title')));
-	h.check(titled.length === 3 && titled.every(Boolean), `three rule buttons, each with a tooltip (${short(titled)})`);
+	h.check(titled.length === 4 && titled.every(Boolean), `four rule buttons, each with a tooltip (${short(titled)})`);
 	const d3 = await undoDepth(A);
 	const before = await urlOf(A, slab);
 	await A.page.locator('#paint-rule button[data-rule="top"]').click();

@@ -58,6 +58,54 @@ function meetsCcd(/** @type {any} */ world, /** @type {any} */ body, /** @type {
 	return false;
 }
 
+// rapier 0.20+: a contact that a moved (kinematic) body starts with a SLEEPING one comes a step late and pushes little or not
+// at all. A thick pusher makes up for it; a putter 4.5 cm thick went through a resting ball or pushed it backward. So what
+// lies in its way is woken before it gets there, and what is slow enough to fall asleep in that very step is kept awake.
+const NEAR = 0.02;
+const DOZES = 0.4; // m/s: rapier lets a body slower than this fall asleep
+const RIDES = 0.05; // m/s against the mover
+const turn = (/** @type {any} */ q, /** @type {any} */ v) => {
+	const x = 2 * (q.y * v.z - q.z * v.y), y = 2 * (q.z * v.x - q.x * v.z), z = 2 * (q.x * v.y - q.y * v.x);
+	return { x: v.x + q.w * x + q.y * z - q.z * y, y: v.y + q.w * y + q.z * x - q.x * z, z: v.z + q.w * z + q.x * y - q.y * x };
+};
+const times = (/** @type {any} */ a, /** @type {any} */ b) => ({
+	x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+	y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+	z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+	w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+});
+
+/** keep awake what this kinematic body reaches in the coming step */
+function wakeAhead(/** @type {any} */ world, /** @type {any} */ body) {
+	const p = body.translation(), q = body.rotation(), p2 = body.nextTranslation(), q2 = body.nextRotation();
+	if (p.x === p2.x && p.y === p2.y && p.z === p2.z && q.x === q2.x && q.y === q2.y && q.z === q2.z && q.w === q2.w) return;
+	const dq = times(q2, { x: -q.x, y: -q.y, z: -q.z, w: q.w });
+	const seen = new Set();
+	const dt = world.timestep;
+	let way = { x: 0, y: 0, z: 0 };
+	const dozes = (/** @type {any} */ o) => {
+		const b = o.parent();
+		if (!b || seen.has(b.handle)) return false;
+		const v = b.linvel();
+		if (length(v) > DOZES && !b.isSleeping()) return false;
+		return Math.hypot(way.x / dt - v.x, way.y / dt - v.y, way.z / dt - v.z) > RIDES; // not what rides along on it
+	};
+	const flags = QueryFilterFlags.ONLY_DYNAMIC | QueryFilterFlags.EXCLUDE_SENSORS;
+	for (let i = 0; i < body.numColliders(); i++) {
+		const c = body.collider(i);
+		if (c.isSensor()) continue;
+		const at = c.translation();
+		const r = turn(dq, { x: at.x - p.x, y: at.y - p.y, z: at.z - p.z });
+		way = { x: p2.x + r.x - at.x, y: p2.y + r.y - at.y, z: p2.z + r.z - at.z };
+		const rot = times(dq, c.rotation());
+		for (let hit; (hit = world.castShape(at, rot, way, c.shape, NEAR, 1, true, flags, c.collisionGroups(), undefined, body, dozes)); ) {
+			const found = hit.collider.parent();
+			seen.add(found.handle);
+			found.wakeUp();
+		}
+	}
+}
+
 /**
  * One step of the simulation, `world.timestep` long, with what rapier 0.20+ takes away put back (above).
  * @param {any} world @param {{body: any, ahead?: boolean}[]} entries the moving bodies
@@ -68,6 +116,7 @@ export function stepWorld(world, entries, queue, onContact) {
 	let spin = 0;
 	for (const entry of entries) {
 		const body = entry.body;
+		if (body.isKinematic()) wakeAhead(world, body);
 		if (!body.isDynamic()) continue;
 		spin = Math.max(spin, length(body.angvel()));
 		if (!entry.ahead && !body.isCcdEnabled()) continue;

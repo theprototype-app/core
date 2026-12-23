@@ -145,7 +145,7 @@ export function isSeeThrough(hit, target, pass = PASS_DEFAULTS) {
  */
 
 /** is `o` or any ancestor on one of the `locked` layers @param {any} o @param {Set<string>} locked */
-function onLockedLayer(o, locked) {
+export function onLockedLayer(o, locked) {
 	for (let n = o; n; n = n.parent) if (n.userData?.layer && locked.has(n.userData.layer)) return true;
 	return false;
 }
@@ -182,6 +182,45 @@ export function pickStack(hits, topOf, pass = PASS_DEFAULTS) {
 		}
 	}
 	return stack;
+}
+
+/**
+ * A light has nothing to raycast, so its helper's handle is hit instead: here such a hit stands
+ * for the light. `alone` = the light is its own top-level object (it takes the click at once);
+ * `inner` = it sits in a group, so it joins the stack like any mesh of that group. A light on a
+ * locked layer (its own, or one above it) is in neither.
+ * @param {any[]} handleHits nearest first; each `hit.object` is a handle
+ * @param {(handle: any) => any} lightOf @param {(object: any) => any} topOf @param {PassThrough} [pass]
+ * @returns {{alone: any, inner: any[]}}
+ */
+export function lightPicks(handleHits, lightOf, topOf, pass = PASS_DEFAULTS) {
+	const locked = /** @type {any} */ (pass)?.lockedLayers;
+	/** @type {any} */ let alone = null;
+	/** @type {any[]} */ const inner = [];
+	for (const hit of handleHits) {
+		const light = lightOf(hit.object);
+		const top = light && topOf(light);
+		if (!top || (locked?.size && onLockedLayer(light, locked))) continue;
+		if (top !== light) inner.push({ ...hit, object: light });
+		else alone ??= light;
+	}
+	return { alone, inner };
+}
+
+/**
+ * Put each inner light right UNDER its group in the stack: the first click takes the group, a
+ * repeat (or Alt+click) goes one deeper and takes the light.
+ * @param {StackEntry[]} stack @param {any[]} inner `lightPicks().inner` @param {(object: any) => any} topOf
+ * @returns {StackEntry[]}
+ */
+export function withInnerLights(stack, inner, topOf) {
+	if (!inner.length) return stack;
+	return stack.flatMap((entry) => [
+		entry,
+		...inner
+			.filter((hit) => topOf(hit.object) === entry.target)
+			.map((hit) => ({ uuid: hit.object.uuid, target: hit.object, hit, through: entry.through }))
+	]);
 }
 
 /** The entry a plain click selects: the first opaque target, else the nearest.

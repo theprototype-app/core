@@ -302,16 +302,22 @@ async function pressArmed(locator, { timeout = 15000 } = {}) {
 				// the button waiting again by then. Later the card's leaving slide does the same to a button that answered
 				window.addEventListener('click', () => (n.__armTook = n.dataset.armed !== 'wait'), { once: true });
 			});
+			let note = '';
 			if (keys) {
 				await el.focus();
+				note = (await el.evaluate((/** @type {any} */ n) => document.activeElement === n)) ? 'it had the focus' : 'it did not take the focus';
 				await page.keyboard.press('Enter');
-			} else await el.click({ timeout: Math.min(3000, Math.max(500, end - Date.now())) }).catch(() => {});
+			} else
+				await el.click({ timeout: Math.min(3000, Math.max(500, end - Date.now())) }).catch((/** @type {any} */ e) => {
+					const lines = String(e?.message ?? e).split('\n');
+					note = (lines.find((l) => /intercepts pointer events|not stable|not visible|not enabled|outside of the viewport|detached/.test(l)) ?? lines[0]).trim().slice(0, 200);
+				});
 			await sleep(60);
 			// taken = a real press reached the button, and the button is gone or still ready. A press on a button that
 			// slid just before it (a row above came or went) is not taken: the button waits again where it now is.
 			const got = await el.evaluate((/** @type {any} */ n) => ({ press: n.__armPress, taken: n.__armTook ?? (!n.isConnected || n.dataset.armed !== 'wait') })).catch(() => ({ press: 1, taken: true }));
 			if (got.press === 1 && got.taken) return true;
-			why = got.press !== 1 ? 'the ' + (keys ? 'key' : 'pointer') + ' press did not reach it (' + got.press + ')' : 'the app refused the press (the button had moved)';
+			why = got.press !== 1 ? 'the ' + (keys ? 'key' : 'pointer') + ' press did not reach it (' + got.press + '; ' + note + ')' + (why.includes('press did not reach') ? ' | before: ' + why.split(' | before: ')[0] : '') : 'the app refused the press (the button had moved)';
 			if (got.press !== 1) keys = !keys;
 		} catch (e) {
 			why = 'not visible, or gone: ' + String(/** @type {any} */ (e)?.message ?? e).split('\n')[0].slice(0, 120);

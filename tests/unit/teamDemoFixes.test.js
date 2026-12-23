@@ -140,6 +140,37 @@ describe('destructive relay: the owner answers first', () => {
 		await a.inbox.next(10);
 		expect(a.inbox.gate('delete_objects', true, { uuids: ['l'] })).toMatchObject({ relayConfirm: true, asker: 'Ana\'s AI app', summary: 'delete 1 object' });
 	});
+	it('Allow once after the request was stopped or replaced runs nothing', async () => {
+		const { relayAllowed } = await import('../../src/lib/agent/agentInboxCore.js');
+		// counterfactual: nothing happened while the owner thought, so the allowed call runs
+		const ok = fake();
+		ok.inbox.receive('agent2', req('r2', 'delete the lamp', { from: 'agent2' }));
+		await ok.inbox.next(10);
+		const run = ok.inbox.gate('delete_objects', true, { uuids: ['lamp'] });
+		expect(relayAllowed(ok.inbox, run, 'delete_objects', true, { uuids: ['lamp'] })).toBeNull();
+		// Stop pressed while the owner's card was open
+		const a = fake();
+		a.inbox.receive('agent2', req('r2', 'delete the lamp', { from: 'agent2' }));
+		await a.inbox.next(10);
+		const held = a.inbox.gate('delete_objects', true, { uuids: ['lamp'] });
+		expect(held?.relayConfirm).toBe(true);
+		a.inbox.receive('host1', { halt: true, from: 'host1', to: 'agents' });
+		expect(relayAllowed(a.inbox, held, 'delete_objects', true, { uuids: ['lamp'] })).toMatchObject({ stopped: true });
+		// the request ended and a person's own request runs now: the old question's Allow is not its press
+		const b = fake();
+		b.inbox.receive('agent2', req('r2', 'delete the lamp', { from: 'agent2' }));
+		await b.inbox.next(10);
+		const old = b.inbox.gate('delete_objects', true, { uuids: ['lamp'] });
+		b.inbox.reply({ text: 'done', final: true });
+		b.inbox.receive('host1', req('r9', 'tidy up'));
+		await b.inbox.next(10);
+		expect(b.inbox.gate('delete_objects', true, { uuids: ['lamp'] })).toBeNull(); // counterfactual: the person's request is free
+		expect(relayAllowed(b.inbox, old, 'delete_objects', true, { uuids: ['lamp'] })).toMatchObject({ refused: true });
+		// the agent page asks through it (it used to run the call whatever relayAnswer said)
+		const page = (await import('node:fs')).readFileSync('src/lib/agent/tpAgent.js', 'utf8');
+		expect(page).toContain('const ended = relayAllowed(inbox, held, name, isEdit, args);');
+		expect(page).not.toContain('inbox.relayAnswer(held.requestId, true');
+	});
 	it('Allow once is that one call: another destructive call in the same request asks again', async () => {
 		const a = fake();
 		a.inbox.receive('agent2', req('r2', 'delete the lamp', { from: 'agent2' }));

@@ -1289,3 +1289,18 @@ export function createInbox(deps) {
 		}
 	};
 }
+
+/**
+ * The owner pressed Allow once on a relayed call: may it still run? The wait for that press can be long, and the
+ * request it was asked for may have been stopped, ended or replaced meanwhile, so the gate is asked again after it.
+ * @param {{relayAnswer: Function, gate: Function}} inbox @param {{requestId: string, call?: string}} held the gate's `relayConfirm`
+ * @param {string} name @param {boolean} isEdit @param {any} args
+ * @returns {any} null = run it, else the result to answer with
+ */
+export function relayAllowed(inbox, held, name, isEdit, args) {
+	const told = inbox.relayAnswer(held.requestId, true, { call: held.call });
+	const again = inbox.gate(name, isEdit, args);
+	if (told?.ok && !again) return null;
+	if (again && !again.relayConfirm) return again; // stopped, cancelled, a viewer's
+	return { error: 'refused: the request this was asked for ended before the answer came: it was not done. Change nothing for it.', refused: true };
+}

@@ -4,6 +4,7 @@
 //   3. a peer gets it, a change too, and undo takes one step back
 //   4. wet: darker, and nothing breaks where both shaders meet; a skinned mesh compiles too
 //   5. long hair: strands on both screens, drawn far from the origin, gone again with None
+//   6. a head left out of the picture (scene too full, or broken in Play) takes its hair along and gets it back
 //   APP_URL=https://theprototype.app:7208/ e2e-slot --remote-only --dev $PWD 7208 -- node tests/e2e/hair-look.test.cjs
 const h = require('./helpers.cjs');
 
@@ -177,6 +178,43 @@ h.run(async () => {
 		});
 	await h.eventually(covers, (n) => n > 400, '5. and they are drawn 85 m from the middle', 15000);
 	h.check((await strands(A.page))[0].broken === 0, '5. every guide is a number');
+
+	// ---- 6: a head that is left out of the picture takes its hair along (both leave it `visible`: only its layers say so)
+	const over = await A.page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		let g;
+		s.objectsGroup.subscribe((x) => (g = x))();
+		// older than the head and as big as the budget: the guard sets the newest aside, which is the head
+		const crowd = new s.THREE.Group();
+		for (let i = 0; i < s.sceneBudget.BUDGETS.find((b) => b.key === 'objects').desktop[1]; i++) crowd.add(new s.THREE.Object3D());
+		crowd.parent = g;
+		g.children.unshift(crowd);
+		s.overloadGuard.reduceScene('desktop');
+		g.children.splice(g.children.indexOf(crowd), 1);
+		return s.overloadGuard.isReduced(window.__longId);
+	});
+	h.check(over, '6. a too full scene leaves the head out');
+	await h.eventually(covers, (n) => n === 0, '6. and its hair', 10000);
+	await A.page.evaluate(() => window.__tp.test.v1.overloadGuard.restoreReduced());
+	await h.eventually(covers, (n) => n > 400, '6. both are back', 10000);
+
+	await A.page.evaluate(async () => {
+		const s = window.__tp.test.v1;
+		window.__breaking = await (await s.softProps.loadSoft()).loadBreaking();
+		window.__breaking.setBreakable(window.__longId, { pieces: 12 });
+	});
+	await A.page.waitForTimeout(500);
+	await A.page.evaluate(() => window.__tp.test.v1.physics.toggleSimulation());
+	const broke = () => A.page.evaluate(() => window.__breaking.breakDebug(window.__longId));
+	await h.eventually(broke, (v) => v?.ready && v.pieces > 5, '6. the head can break', 40000);
+	h.check((await covers()) > 400, '6. whole, it has its hair');
+	await A.page.evaluate(() => window.__breaking.askBreak(window.__longId, 'all', null, 1));
+	await h.eventually(broke, (v) => v.gone.length === v.pieces && v.drawn, '6. it breaks', 15000);
+	await h.eventually(covers, (n) => n === 0, '6. and no hair hangs in the air', 10000);
+	await A.page.evaluate(() => window.__breaking.askBreak(window.__longId, 'mend', null, 1));
+	await h.eventually(covers, (n) => n > 400, '6. mended, the hair is back', 15000);
+	await A.page.evaluate(() => window.__tp.test.v1.physics.toggleSimulation());
+
 	await setLong(A.page, null);
 	await h.eventually(() => strands(B.page), (x) => x.length === 0, '5. None takes them off everywhere', 10000);
 	h.check(shaderErrors.length === 0, `no shader error (${shaderErrors[0] ?? 'none'})`);

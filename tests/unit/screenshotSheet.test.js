@@ -72,7 +72,7 @@ describe('the sheet', () => {
 			const pose = fitBox(box, dir, 4 / 3, 1);
 			cam.position.fromArray(pose.position);
 			if (Math.abs(dir[1]) > 0.999) cam.up.set(0, 0, -dir[1]);
-			cam.lookAt(...pose.target);
+			cam.lookAt(new Vector3().fromArray(pose.target));
 			cam.updateMatrixWorld();
 			let most = 0;
 			for (let k = 0; k < 8; k++) {

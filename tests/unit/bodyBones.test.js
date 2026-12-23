@@ -108,6 +108,14 @@ describe('bones step: the mouth cut', () => {
 		if ('error' in m) throw new Error(m.error);
 		expect(() => bodyJob({ parts: [part({ positions: p, index: Uint32Array.from(ix) })], bones: m.bones, mouth: m.mouth })).toThrow(/mouth cut goes through too much/);
 	});
+	it('the lining counts too: one strip snaking over the mouth line', () => {
+		const n = 40000, p = new Float32Array(n * 3), ix = [];
+		for (let i = 0; i < n; i++) p.set([1.3 + (i / n) * 0.6, i % 2 ? 0.1 : -0.1, (i / n) * 0.1], i * 3);
+		for (let i = 0; i + 2 < n; i++) ix.push(i, i + 1, i + 2);
+		const m = mouthOf(mouth, listed([HEAD, JAW]));
+		if ('error' in m) throw new Error(m.error);
+		expect(() => bodyJob({ parts: [part({ positions: p, index: Uint32Array.from(ix) })], bones: m.bones, mouth: m.mouth })).toThrow(/mouth cut goes through too much/);
+	});
 	it('extra attributes (uv, colour) are cut with the skin', () => {
 		const t = tube(), n = t.positions.length / 3, q = part(t);
 		/** @type {any} */ (q.attributes).uv = { array: Float32Array.from({ length: n * 2 }, (_, i) => t.positions[Math.floor(i / 2) * 3]), size: 2 };

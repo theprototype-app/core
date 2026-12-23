@@ -30,6 +30,7 @@ import { parkAnimatedAtBase } from '../flowRuntime';
 import { addProvenance } from '../provenance';
 import { isViewer } from '../objectPermissions';
 import { whileAsking } from '../askWait.js';
+import { ownerOf } from '../agent/confirmCore.js';
 import { APP_VERSION } from '../version';
 import { boneListOf, normalizeBones, restLocals, bonesInBox, partWeights, builtBonesRow, clampBlend, mouthOf, toLocalBones, toLocalMouth, usesBody, BLEND_DEFAULT } from './bonesCore.js';
 import { bodyTooBig } from './bodyJob.js';
@@ -331,9 +332,17 @@ export async function createBones(args, opts = {}) {
 		if (!skin.length) return { error: 'parts pins every part: nothing is left to weigh as one body' };
 		try {
 			// what the person does while the worker runs is a step of their own, not a part of this call's
-			const weighed = await whileAsking(() => weighCopies(skin, bones, { mouth, extra: list.extra, softness: args.blend === undefined ? undefined : (0.9 * blend) / BLEND_DEFAULT }), opts.owner);
+			const weighed = await whileAsking(() => weighCopies(skin, bones, { mouth, extra: list.extra, softness: args.blend === undefined ? undefined : (0.9 * blend) / BLEND_DEFAULT }), ownerOf(opts.owner));
 			if (mouth && !weighed.some((c) => c.lining)) return { error: 'mouth: no skin crosses the line from corner to lip, so nothing was cut. Check the two points, or give cut: false when the model has an open mouth.' };
-			rig = buildRig(withLookNow([...weighed, ...pinned]), bones, { blend, parts });
+			// the look as AUTHORED: parked, or a shader graph's or an animation's look of this frame is baked in
+			const unparkLook = parkAnimatedAtBase();
+			let dressed;
+			try {
+				dressed = withLookNow([...weighed, ...pinned]);
+			} finally {
+				unparkLook();
+			}
+			rig = buildRig(dressed, bones, { blend, parts });
 		} catch (error) {
 			return { error: 'Could not weigh the skin: ' + String(/** @type {any} */ (error)?.message ?? error) };
 		}

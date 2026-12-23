@@ -472,10 +472,10 @@ export default defineConfig({
 						// build-files-room (files: group, never add): the Code window's kit sources (codeOpen.js globs lib/kit/*.js?raw and loads
 						// them all together on a kit scene's first open), 17 raw-text files of 0.2-2 KB gz each, ride ONE lazy file.
 						{ name: 'kit-sources', priority: 50, test: /[\\/]src[\\/]lib[\\/]kit[\\/][^\\/]+\.js\?raw$/ },
-						// scene effects (files: group, never add): rain and wet surfaces ride ONE lazy file, fetched with the first rain, wet
-						// object or rain setting. Another scene effect adds its lazy plain-JS files here. Never what the boot holds
+						// scene effects (files: group, never add): rain, wet surfaces and deep relief ride ONE lazy file, fetched with the first rain, wet
+						// object, relief or rain setting. Another scene effect adds its lazy plain-JS files here. Never what the boot holds
 						// (rainCore, wetGate), and plain JS only, as above.
-						{ name: 'scene-effects', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/]weather[\\/](wetRuntime|wetMirror|wetShader|wetSources|wetActions|rainFall|rainMath|rainPresets)\.js$/ },
+						{ name: 'scene-effects', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](weather[\\/](wetRuntime|wetMirror|wetShader|wetSources|wetActions|rainFall|rainMath|rainPresets)|relief[\\/](reliefRuntime|reliefShader))\.js$/ },
 						// boot-diet (files: group, never add): 20 tiny editor-only modules of 0.3-3 KB, one lazy file (scripts/editor-bits.cjs has the rules)
 						{ name: 'editor-bits', priority: 50, includeDependenciesRecursively: true, test: createRequire(import.meta.url)('./scripts/editor-bits.cjs').EDITOR_BITS_TEST },
 						{ name: 'sandbox-engine', priority: 50, includeDependenciesRecursively: true, test: /([\\/]node_modules[\\/]quickjs-emscripten-core[\\/]|[\\/]src[\\/]lib[\\/]sandbox[\\/]guest(Sources|Math|Rig)\.js$)/ }

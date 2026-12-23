@@ -65,6 +65,8 @@ const TEMPLATE_FILES = [
 	'topple-tower',
 	// 68-int: the 1.58 starter — a stage that keeps moving and a camera to film it with
 	'film-set',
+	// deep relief: stone, cobbles and a carving that rises out of a door, on flat boxes
+	'old-courtyard',
 	// 1.61: 3D text
 	'text-sign',
 	// 1.63: the pro look

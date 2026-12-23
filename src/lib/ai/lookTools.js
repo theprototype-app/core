@@ -419,6 +419,48 @@ function parseFields(args) {
 	return { fields, errors };
 }
 
+/** set_material params.relief: a ready surface or real depth (relief/reliefActions.js), after the call's other fields
+ * @param {any} args @returns {Promise<any>} */
+async function reliefTool(args) {
+	const { relief, ...params } = args.params;
+	const { askRelief, parseRelief, MAX_RELIEF_OBJECTS } = await import('$lib/meshBake.js');
+	const { uuids, error } = targetsOf(args, MAX_RELIEF_OBJECTS);
+	if (error) return { error };
+	if (args.faces !== undefined || args.removeSlot) return { error: 'params.relief: give it without faces or removeSlot (name the slot)' };
+	const asked = parseRelief(relief);
+	if (asked.errors.length) return { error: asked.errors.join('; ') };
+	const rest = { ...args, params };
+	if (!Object.keys(params).length) delete rest.params;
+	const more = Object.keys(rest).some((k) => !['objects', 'object', 'uuid', 'slot'].includes(k));
+	const first = more ? await setMaterialTool(rest) : null;
+	if (first?.error) return first;
+	const { materialsOf } = await import('$lib/materialsHandler');
+	const { isShaderDriven } = await import('$lib/shaderGraph');
+	/** @type {any[]} */
+	const updated = [];
+	/** @type {any[]} */
+	const skipped = [...(first?.skipped ?? [])];
+	/** slot index -> the objects where the asked slot is that one @type {Map<number, string[]>} */
+	const bySlot = new Map();
+	for (const uuid of uuids) {
+		const object = objectOf(uuid);
+		if (skipped.some((s) => s.uuid === uuid)) continue;
+		const list = object?.material ? materialsOf(object) : [];
+		const slot = args.slot === undefined ? 0 : typeof args.slot === 'number' ? args.slot : slotIndexOf(list, String(args.slot).trim());
+		if (!object) skipped.push({ uuid, reason: refProblem(uuid) });
+		else if (!list[slot]) skipped.push({ uuid, reason: 'it has no such material slot (a group or a light has none; list_materials names them)' });
+		else if (isShaderDriven(uuid)) skipped.push({ uuid, reason: 'it wears a shader graph, which decides its look' });
+		else bySlot.set(slot, [...(bySlot.get(slot) ?? []), uuid]);
+	}
+	for (const [slot, ids] of bySlot) {
+		const r = await askRelief(ids, relief, slot, (id) => lockSkip(id, objectOf(id)));
+		if ('error' in r) return { error: r.error };
+		updated.push(...r.done.map((d) => ({ ...d, ok: true })));
+		skipped.push(...r.skipped);
+	}
+	return { ...(first ?? {}), relief: updated, ...(skipped.length ? { skipped } : {}) };
+}
+
 /** Wait until a just-set albedo has landed (TextureLoader is async, and the next call reads the material). @param {any} object @param {number} slot */
 async function albedoLanded(object, slot) {
 	const { materialAt } = await import('$lib/materialsHandler');
@@ -689,6 +731,7 @@ async function copyMaterialTool(args) {
 /** @param {any} args */
 async function setMaterialTool(args) {
 	if (args.from !== undefined) return copyMaterialTool(args);
+	if (args.params && typeof args.params === 'object' && Object.hasOwn(args.params, 'relief')) return reliefTool(args);
 	const { uuids, error } = targetsOf(args);
 	if (error) return { error };
 	const { fields, errors } = parseFields(args);

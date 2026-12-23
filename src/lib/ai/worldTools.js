@@ -131,7 +131,7 @@ async function photoImage(photo) {
 }
 
 /** set_material's map names -> the material's map keys (105-noise: the noise defaults are per row) */
-const MAP_ROW_KEYS = { albedo: 'map', normal: 'normalMap', roughness: 'roughnessMap', metalness: 'metalnessMap', emissive: 'emissiveMap', ao: 'aoMap' };
+const MAP_ROW_KEYS = { albedo: 'map', normal: 'normalMap', roughness: 'roughnessMap', metalness: 'metalnessMap', emissive: 'emissiveMap', ao: 'aoMap', height: 'bumpMap' };
 
 /**
  * 105-noise: a generated noise texture → a library image (the same add_image path as a pattern: encoded, hashed,
@@ -140,7 +140,7 @@ const MAP_ROW_KEYS = { albedo: 'map', normal: 'normalMap', roughness: 'roughness
  * @returns {Promise<{hash: string, name: string, wrote: any} | {error: string}>}
  */
 export async function noiseImage(spec, slot, seen = new Map()) {
-	const { parseNoiseSpec } = await import('$lib/image/noiseCore.js');
+	const { parseNoiseSpec } = await import('$lib/image/noiseRun');
 	const key = /** @type {Record<string, string>} */ (MAP_ROW_KEYS)[slot] ?? 'map';
 	const parsed = parseNoiseSpec(spec, key);
 	if ('error' in parsed) return parsed;

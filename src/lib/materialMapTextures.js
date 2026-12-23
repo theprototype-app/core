@@ -9,7 +9,7 @@
 import { capTextureImage, localTextureMaxSide } from './textureCap.js';
 import * as THREE from 'three';
 import { pokeScene } from '../stores/sceneStore';
-import { MAP_SLOTS, isMapSlotKey, normalizeTexTransform, isIdentityTexTransform, IDENTITY_TEX_TRANSFORM } from './materialParamRules.js';
+import { MAP_SLOTS, isMapSlotKey, normalizeTexTransform, isIdentityTexTransform, normalizeRelief, IDENTITY_TEX_TRANSFORM } from './materialParamRules.js';
 
 /**
  * SAMPLER STATE that must survive replacing a material's map.
@@ -52,7 +52,7 @@ export function copyTextureParams(from, to) {
 	to.needsUpdate = true;
 }
 
-/** every texture slot a tiling edit reaches: the base colour map plus the five */
+/** every texture slot a tiling edit reaches: the base colour map plus the slots */
 const ALL_MAP_KEYS = ['map', ...MAP_SLOTS.map((slot) => slot.key)];
 
 /** @param {any} material */
@@ -132,6 +132,15 @@ export function applyTexTransform(material, raw) {
 	material.needsUpdate = true;
 	pokeScene();
 	return true;
+}
+
+/** fx-relief: deep relief on (with its two switches) or off (null) @param {any} material @param {any} raw */
+export function applyRelief(material, raw) {
+	if (!material) return;
+	const relief = normalizeRelief(raw);
+	if (relief) material.userData.relief = relief;
+	else delete material.userData.relief;
+	pokeScene();
 }
 
 /** a new base colour map or slot map takes the material's tiling: called once the image has loaded
@@ -238,8 +247,9 @@ export function applyMapSlotTo(material, key, dataURL, object) {
 	return true;
 }
 
-/** @param {any} texture @param {number} maxSide @returns {string | null} */
-function encodeTexture(texture, maxSide) {
+/** @param {any} texture @param {number} maxSide @param {boolean} [exact] no lossy steps (a height map would show them)
+ * @returns {string | null} */
+function encodeTexture(texture, maxSide, exact = false) {
 	const image = texture?.image;
 	if (!image || typeof document === 'undefined') return null;
 	const width = image.width ?? image.videoWidth;
@@ -252,7 +262,7 @@ function encodeTexture(texture, maxSide) {
 	canvas.height = Math.max(1, Math.round(height * scale));
 	try {
 		canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
-		const webp = canvas.toDataURL('image/webp', 0.9);
+		const webp = exact ? '' : canvas.toDataURL('image/webp', 0.9);
 		return webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/png');
 	} catch {
 		return null;
@@ -267,7 +277,7 @@ export function mapSlotUrl(material, key, maxSide = localTextureMaxSide()) {
 	const entry = slotEntries.get(material)?.[key];
 	if (entry && (entry.pending || material[key])) return entry.url;
 	if (!material[key]) return null;
-	const url = encodeTexture(material[key], maxSide);
+	const url = encodeTexture(material[key], maxSide, key === 'bumpMap');
 	if (url) {
 		let entries = slotEntries.get(material);
 		if (!entries) slotEntries.set(material, (entries = {}));
@@ -330,6 +340,11 @@ export function carryMapSlots(from, to, object) {
 		entries[key] = { url, pending: false, token: nextToken++ };
 	}
 	if (from.userData?.texTransform) to.userData.texTransform = from.userData.texTransform;
+	if (from.userData?.relief) to.userData.relief = from.userData.relief;
+	if ('bumpScale' in from && 'bumpScale' in to) to.bumpScale = from.bumpScale;
 	if (from.normalScale && to.normalScale) to.normalScale.copy(from.normalScale);
 	if (typeof from.aoMapIntensity === 'number' && 'aoMapIntensity' in to) to.aoMapIntensity = from.aoMapIntensity;
 }
+
+/** only three's physical shader has the blocks @param {any} m */
+export const takesRelief = (m) => m?.type === 'MeshStandardMaterial' || m?.type === 'MeshPhysicalMaterial';

@@ -145,7 +145,7 @@ void RE_Direct_Hair(const in IncidentLight directLight, const in vec3 geometryPo
 	spec *= hrGloss;
 	#ifdef TP_HAIR_STRANDS
 		// soaked, the coat lies smooth: one broad band of shine in the hair's own colour goes round the head
-		spec += own * hrWet * 0.16 * hrLobe(0.16, s + 0.06) * cosHalf * lit * (0.7 + 0.3 * hrGloss);
+		spec += mix(vec3(1.0), own, 0.7) * hrWet * 0.045 * hrLobe(0.13, s + 0.06) * cosHalf * lit * lit * (0.6 + 0.4 * hrGloss);
 		// a hair is thinner than the glint on it: past this it only makes dotted lines
 		spec = spec / (1.0 + 0.9 * max(max(spec.r, spec.g), spec.b) * (1.0 + 1.5 * hrWet));
 	#endif
@@ -410,7 +410,7 @@ void hsStrand() {
 	if (soak > 0.0 && !fine) {
 		// and neighbouring guides into one lock, thick and with one tip, that swings a little to its own side
 		float lead = texelFetch(hsTex, ivec2(last + 1, g0), 0).w, turn = fract(lead * 0.618 + 0.31);
-		float join = soak * hsTogether(lead, last) * smoothstep(0.1, 0.8, t) * 0.8;
+		float join = soak * hsTogether(lead, last) * smoothstep(0.35, 1.0, t) * 0.85; // late: a chord between two guides would cut through the head
 		p += (hsCell(k, lead) - hsCell(k, aGuide.x)) * join;
 		p += normalize(cross(T, up) + vec3(1e-6)) * reach * soak * (0.11 * (turn - 0.5) * t * t + 0.02 * sin(turn * 40.0 + t * 7.0) * t);
 	}
@@ -447,7 +447,7 @@ void hsStrand() {
 	float pixel = far / hsView.x;
 	float width = fine ? hsForm.x * 0.5 : hsForm.x / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * (bed ? 3.0 : 0.6 * mix(0.2, 1.0, edge));
 	float thin = isOrthographic ? 1.0 : clamp(width / pixel, 0.0, 1.0);
-	hsF = fine ? clamp(1.0 - thin * (1.0 - 0.6 * t), 0.25 + 0.6 * t, 0.95) * (1.0 - smoothstep(0.0, 0.03, aBlend.x + aBlend.y * t)) * (0.75 - 0.6 * hsWet) : (1.0 - edge) * (1.0 - smoothstep(0.02, 0.12, t)) * max(0.3, 1.0 - thin) * (1.0 - 0.5 * hsWet);
+	hsF = fine ? clamp(1.0 - thin * (1.0 - 0.6 * t), 0.25 + 0.6 * t, 0.95) * (1.0 - smoothstep(0.0, 0.03, aBlend.x + aBlend.y * t)) * (0.75 - 0.6 * hsWet) : (1.0 - edge) * (1.0 - smoothstep(0.02, 0.12, t)) * max(0.55, 1.0 - thin) * (1.0 - 0.4 * hsWet);
 	width = (isOrthographic ? width : max(width, 0.8 * pixel)) * stay; // a whole pixel made straw of blond hair from afar
 	// tips narrow, but not under a pixel: there they would break into dots
 	float taper = 1.0 - smoothstep(ends * mix(0.86, 0.7, hsWet), ends, t) * 0.9;

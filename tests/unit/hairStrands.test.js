@@ -4,7 +4,7 @@ import { describe, it, expect, vi } from 'vitest';
 import * as THREE from 'three';
 import { POINTS, scatterRoots, pickGuides, nearestThree, fieldOf, fieldAt, hairline, combAt, guidesOf, combGuides, stepGuides } from '../../src/lib/hair/strandsCore.js';
 import { strandFragment, strandVertex } from '../../src/lib/hair/hairShader.js';
-import { growHair } from '../../src/lib/hair/hairStrands.js';
+import { growHair, lockLeaders } from '../../src/lib/hair/hairStrands.js';
 import { hairOf, hairStyleOf, hairPresetOf, HAIR_STYLES } from '../../src/lib/hair/hairCore.js';
 
 const ball = () => {
@@ -235,6 +235,23 @@ describe('the strands', () => {
 		expect(bins[0]).toBeGreaterThan(0); // no ruled empty line either
 		expect(bins[0]).toBeLessThan(bins[3] * 0.6);
 	});
+	it('soaked, neighbours join into locks of many sizes, and nobody joins one that joins another', () => {
+		const roots = scatterRoots(ball(), 2000, 7, (x, y) => y > 0);
+		const ids = pickGuides(roots, 200);
+		const at = ids.flatMap((i) => [...roots.at.subarray(i * 3, i * 3 + 3)]);
+		const joined = lockLeaders(at, ids.length);
+		const sizes = new Map();
+		joined.forEach((lead) => {
+			expect(joined[lead]).toBe(lead);
+			sizes.set(lead, (sizes.get(lead) ?? 0) + 1);
+		});
+		const many = [...sizes.values()];
+		expect(sizes.size).toBeLessThan(ids.length * 0.8);
+		expect(Math.min(...many)).toBe(1);
+		expect(Math.max(...many)).toBeGreaterThan(3);
+		expect([...lockLeaders([0, 0, 0], 1)]).toEqual([0]);
+	});
+
 	it('a head made bigger has longer hair', () => {
 		const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 12), new THREE.MeshStandardMaterial());
 		const hair = growHair(m, m, hairOf({ length: 1 }), 'quest', 1);

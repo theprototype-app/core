@@ -35,6 +35,7 @@ import { cinematicState, cinematicPrefs, cinematicCosts, disableCinematic, cinem
 import { deformersOf } from '../vertexDeform.js';
 import { createLabelQuads } from './labelQuads.js';
 import { createFxCover } from './fxCover.js';
+import { createReliefCover } from './reliefCover.js';
 import { createWetCover } from './wetCover.js';
 import { createWaterCover } from './waterCover.js';
 import { registerParkHook } from '../parkHooks.js'; // fix-autosave-stamp-2
@@ -403,6 +404,8 @@ async function enterSteps() {
 	live.wet.scan();
 	live.fx = createFxCover({ W, T, scene, glCanvas, wet: live.wet });
 	live.fx.scan();
+	live.relief = createReliefCover({ W, T, scene, wet: live.wet }); // deep relief: the marked materials' nodes
+	live.relief.scan();
 	// C2-3: water surfaces and tank bodies drawn through TSL (also before the stand-ins)
 	// (debugCinematicNoWater: the water as the plain stand-in, the C2-2 view, for the frame-cost A/B)
 	const viewState = app?.water;
@@ -566,6 +569,7 @@ function draw(_delta) {
 	// every frame: a burst fires and is gone in half a second, so its twin must exist the frame it appears
 	g.wet?.scan();
 	g.fx?.scan();
+	g.relief?.scan();
 	try {
 		g.water?.scan();
 		// water added to (or the last of it removed from) the scene: the pipeline with (or without) the water pass
@@ -669,6 +673,7 @@ async function teardown(reason) {
 	g.ro?.disconnect();
 	g.built?.dispose();
 	g.fx?.undo();
+	g.relief?.undo();
 	g.wet?.undo();
 	g.water?.undo();
 	g.swap?.undo();
@@ -825,6 +830,7 @@ export function cinematicDebug(reset = false) {
 		memory: live ? { ...live.r.info.memory } : null,
 		labels: live?.labels ? live.labels.stats() : null,
 		fx: live?.fx ? live.fx.stats() : null,
+		relief: live?.relief ? live.relief.stats() : null,
 		water: live?.water ? live.water.stats() : null,
 		wet: live?.wet ? live.wet.stats() : null,
 		generations: generationStats(),

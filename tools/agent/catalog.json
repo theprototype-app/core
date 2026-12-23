@@ -4024,7 +4024,7 @@
 					},
 					"params": {
 						"type": "object",
-						"description": "any other material number, e.g. {\"clearcoat\": 1, \"transmission\": 0.9, \"ior\": 1.5} (those need type MeshPhysicalMaterial)"
+						"description": "any other material number, e.g. {\"clearcoat\": 1, \"transmission\": 0.9, \"ior\": 1.5} (those need type MeshPhysicalMaterial). relief = real depth: cobbles, bricks, blocks, stone, planks, rooftiles, cracked, panels, hextiles, carved, or {surface or from: normal | color, depth, metres, seed, tint, shadow, cut}, or false"
 					},
 					"pattern": {
 						"description": "a procedural albedo texture by name: wood, planks, brick, tiles, marble, stone, concrete, metal, grass, sand, fabric, checker, stripes, noise; offline CC0 photos: cobbles, plaster, thatch, old-planks, cast-concrete, floor-tiles, or {name, colors: [dark, light], scale, seed, size}; it becomes a library image first"
@@ -4077,6 +4077,13 @@
 								]
 							},
 							"ao": {
+								"type": [
+									"string",
+									"object",
+									"null"
+								]
+							},
+							"height": {
 								"type": [
 									"string",
 									"object",
@@ -4667,7 +4674,7 @@
 		{
 			"name": "add_relief",
 			"title": "Give a surface a fine relief",
-			"description": "Give objects or whole models a fine surface structure as a normal map, sized in real metres on each surface: kind weave (cloth), grain (wood fibres), leather, stone, hammered (metal), brushed (metal), grit. scale = one feature in metres, depth = how deep; both have a usual value per kind. It keeps the material's tiling and repeats with it. Needs UVs. A material that already has a normal map is left alone unless replace is true. Objects sharing the material all get it. One undo step per material.",
+			"description": "Give objects or whole models a fine surface structure as a normal map (for stones, bricks or planks with real depth use set_material params.relief), sized in real metres on each surface: kind weave (cloth), grain (wood fibres), leather, stone, hammered (metal), brushed (metal), grit. scale = one feature in metres, depth = how deep; both have a usual value per kind. It keeps the material's tiling and repeats with it. Needs UVs. A material that already has a normal map is left alone unless replace is true. Objects sharing the material all get it. One undo step per material.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -4739,7 +4746,7 @@
 		{
 			"name": "drape_cloth",
 			"title": "Let a cloth settle under its weight",
-			"description": "Let a cloth (a blanket, tablecloth, towel, curtain, flag: a flat mesh with enough segments, 60 to 20000 points) settle under its own weight: place it just above what it should lie on, then call this. It lands on the objects within fall metres and on the ground (y = 0), folds over their edges, and keeps that shape as an ordinary mesh (nothing moves later). weight 0 airy to 1 heavy, stiffness 0 silk to 1 canvas. pins hold points still: \"corners\", \"top\" (a curtain), or world places [[x, y, z], ...] on the cloth. thickness = the gap it keeps to a surface. The answer says how many points touch something. One undo step; seconds of work.",
+			"description": "Let a cloth (a blanket, tablecloth, towel, curtain, flag: a flat mesh with enough segments, 60 to 20000 points) settle under its own weight: place it just above what it should lie on, then call this. It lands on the objects within fall metres and on the ground (y = 0), folds over their edges, and keeps that shape as an ordinary mesh (nothing moves later; cloth that keeps moving: update_objects \"cloth.fabric\"). weight 0 airy to 1 heavy, stiffness 0 silk to 1 canvas. pins hold points still: \"corners\", \"top\" (a curtain), or world places [[x, y, z], ...] on the cloth. thickness = the gap it keeps to a surface. The answer says how many points touch something. One undo step; seconds of work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -16790,7 +16797,7 @@
 								"objects",
 								"kind"
 							],
-							"description": "Fine structure: weave, grain, leather, stone, hammered, brushed, grit."
+							"description": "Fine, no depth: weave, grain, leather, stone, hammered, brushed, grit."
 						},
 						"shader_nodes": {
 							"type": "object",

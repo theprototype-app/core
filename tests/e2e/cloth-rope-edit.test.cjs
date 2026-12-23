@@ -4,6 +4,7 @@
 //   3  nodes: Hold Cloth lets a curtain fall and hangs it again; Rope Length winds a crate up; Read Rope
 //   4  the AI: create_objects makes them, update_objects sets cloth.* / rope.*, a bad value says what is allowed
 //   5  save and open keep the settings, and the stored mesh is the flat one
+//   6  cloth that costs more than the device can do stands still, says so, and the page stays usable
 const h = require('./helpers.cjs');
 
 h.run(async () => {
@@ -141,6 +142,65 @@ h.run(async () => {
 	});
 	await h.eventually(facts, (v) => v.cloth?.fabric === 'leather' && v.rope?.length === 4.5, '5: opened again it is the same cloth and chain', 20000);
 	await h.eventually(() => tp(async () => (await window.__ce.S.softProps.loadSoft()).softState().items.filter((i) => i.drawn).length), (v) => v >= 4, '5: and they are drawn', 30000);
+
+	// ---- 6: 28 small sheets in ONE place, folds touching: few particles, but each meets all the others
+	const pair = await tp(() => {
+		const { S, all } = window.__ce;
+		S.commandsHandler.sceneCommand('/clear all');
+		S.environment.setWind({ direction: 90, strength: 6, gust: 0.2 });
+		return Array.from({ length: 28 }, () => {
+			S.commandsHandler.sceneCommand('/create Plane 0.5 0.5');
+			const o = all().at(-1);
+			o.position.set(0, 3, 0);
+			o.userData.cloth = { detail: 1, self: true, pin: 'top' };
+			return o.uuid;
+		});
+	});
+	const state = () => tp(async (ids) => {
+		const L = await window.__ce.S.softProps.loadSoft();
+		const notes = window.__ce.read(L.softNotes);
+		const it = L.softState().items.filter((i) => ids.includes(i.uuid));
+		return { on: it.filter((i) => i.run).length, drawn: it.filter((i) => i.drawn).length, said: ids.filter((id) => notes[id] === 'budget').length, sum: it.reduce((n, i) => n + i.particles, 0) };
+	}, pair);
+	await h.eventually(state, (v) => v.sum > 1500 && v.sum <= 2400 && v.on < 28 && v.said > 0 && v.drawn === 28, '6: inside the particle budget but too dear: some stand still, say so and are still drawn', 60000);
+	const slowest = await tp(() => new Promise((done) => {
+		let worst = 0, was = performance.now(), n = 0;
+		const f = (t) => { worst = Math.max(worst, t - was); was = t; ++n < 60 ? requestAnimationFrame(f) : done(Math.round(worst)); };
+		requestAnimationFrame((t) => ((was = t), requestAnimationFrame(f)));
+	}));
+	h.check(slowest < 1000, `6: and the page goes on drawing (slowest of 60 frames ${slowest} ms)`);
+
+	// ---- 7: rain wets a moving cloth and deep relief shows on it (both mark the material; the cloth wears a copy of it)
+	await tp(async () => {
+		const { S, all } = window.__ce;
+		S.commandsHandler.sceneCommand('/clear all');
+		S.commandsHandler.sceneCommand('/create Plane 2 2');
+		const o = all().at(-1);
+		o.position.set(0, 3, 0);
+		o.material.side = 2; // seen from both sides, as the curtain is: light comes through it
+		await S.reliefActions.putSurface([o.uuid], 'cobbles', { seed: 3 });
+		o.userData.cloth = { detail: 2, pin: 'top' };
+		S.objectsGroup.update((g) => g);
+		await S.wetActions.setSceneRain({ level: 1 }, 0);
+	});
+	const worn = () => tp(async () => {
+		const { S, read } = window.__ce;
+		let m = null;
+		let top = read(S.objectsGroup);
+		while (top.parent) top = top.parent;
+		top.traverse((o) => { if (o.name === '__softVisual' && o.visible) m = o.material; });
+		const seen = [];
+		for (let i = 0; i < 20; i++) {
+			await new Promise((r) => requestAnimationFrame(r));
+			seen.push('TP_WET' in (m?.defines ?? {}) && 'TP_RELIEF' in (m?.defines ?? {}));
+		}
+		return { copy: !!m && Object.hasOwn(m, 'onBeforeCompile'), kept: seen.every(Boolean), version: m?.version };
+	});
+	const wornAt = await h.eventually(worn, (v) => v.copy && v.kept, '7: a moving cloth in the rain is wet and shows its relief, frame after frame', 40000);
+	await A.page.waitForTimeout(3000);
+	const wornLater = await worn();
+	h.check(wornLater.kept, '7: and stays so');
+	console.log('  versions', JSON.stringify([wornAt, wornLater]));
 	h.check(errors.length === 0, 'no shader or cloth errors ' + JSON.stringify(errors.slice(0, 2)));
 	await h.finish(browser);
 });

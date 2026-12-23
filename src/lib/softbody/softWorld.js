@@ -6,6 +6,43 @@
 import { windForces } from './clothCore.js';
 
 export const STEP = 1 / 60;
+/** folds touch only on a sheet whose particles are this far apart (m): closer, each one meets dozens of others at once */
+const SELF_CELL = 0.03;
+
+/** a step dearer than this (ms) is more than a device can carry; a curtain in a heap, its folds touching, takes half of it */
+const STEP_MOST = 50;
+/** how much of that may add up before cloth is switched off: one hiccup is not enough, two very dear steps are */
+const OVER_MOST = 400;
+/**
+ * The brake: particles are counted (BUDGET), but what a step COSTS also hangs on what touches what. Too dear for too
+ * long, it says so, and its caller lets cloth stand still; later one may try again, after a longer wait each time.
+ */
+export function makeBrake() {
+	let over = 0;
+	let wait = 20000;
+	let at = 0;
+	let tried = false;
+	return {
+		/** @param {number} ms what `steps` steps took @param {number} steps @param {number} now ms @returns {boolean} too much: switch some off */
+		spent(ms, steps, now) {
+			over = Math.max(0, over + ms - STEP_MOST * steps);
+			if (over < OVER_MOST) return false;
+			over = 0;
+			// (only a try that failed makes the next wait longer)
+			if (tried) wait = now - at < 60000 ? Math.min(600000, wait * 2) : 20000;
+			tried = false;
+			at = now;
+			return true;
+		},
+		/** may one that stands still try again? (each yes starts the wait anew) @param {number} now ms */
+		again(now) {
+			if (now - at < wait) return false;
+			at = now;
+			tried = true;
+			return true;
+		}
+	};
+}
 
 /**
  * The fabric's numbers as the solver's: Hz and damping ratio.
@@ -54,6 +91,7 @@ export function addCloth(RAPIER, world, o) {
 		const [vx, vy, vz] = [p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]];
 		area += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
 	}
+	const self = cloth.self && Math.sqrt(area / n) >= SELF_CELL;
 	desc
 		// on by default for a mesh, and it holds the whole sheet flat like a board
 		.setShapeMatching(false)
@@ -61,10 +99,10 @@ export function addCloth(RAPIER, world, o) {
 		.setMass(Math.max(1e-3, area * cloth.weight))
 		.setPinnedParticles(new Uint32Array(pins))
 		.setParticleRadius(o.radius)
-		.setSelfContacts(cloth.self)
+		.setSelfContacts(self)
 		.setLinearDamping(0.1 + cloth.damp * 1.2)
 		.setCanSleep(false);
-	if (!cloth.collide && !cloth.self) desc.setNoSurfaceCollider();
+	if (!cloth.collide && !self) desc.setNoSurfaceCollider();
 	const body = world.createSoftBody(desc);
 	return { body, kind: 'cloth', count: n, mass: Math.max(1e-3, area * cloth.weight) / n, pins, triangles: o.triangles, wind: cloth.wind, force: new Float32Array(n * 3) };
 }

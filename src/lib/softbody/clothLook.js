@@ -209,6 +209,14 @@ function dress(source, uni, low) {
 	own('id', new THREE.Material().id);
 	own('uuid', THREE.MathUtils.generateUUID());
 	own('_listeners', undefined);
+	// what is marked on this one alone (rain) counts on top of the object's own changes, which must keep reaching it
+	let more = 0;
+	Object.defineProperty(m, 'version', { get: () => source.version + more, set: (v) => (more = v - source.version), configurable: true });
+	// marks (rain, deep relief) made on this one hold until the object's own change; then those are the ones, and the next scan marks again
+	/** @type {any} */
+	let marks = null;
+	let since = 0;
+	Object.defineProperty(m, 'defines', { get: () => (marks && since === source.version ? marks : source.defines), set: (v) => ([marks, since] = [v, source.version]), configurable: true });
 	own('onBeforeCompile', (/** @type {any} */ shader, /** @type {any} */ renderer) => {
 		source.onBeforeCompile?.call(m, shader, renderer);
 		Object.assign(shader.uniforms, uni);

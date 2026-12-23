@@ -5,13 +5,25 @@
 //   3b photo mode draws the rags, not the whole sheet
 //   4  Play, with nothing simulating: the node tears it in strips; back in the editor it is whole
 //   5  Simulate in the editor, with no body in the scene
+//   6 rain darkens the sheet, and an edit of the object's material still reaches it
 const h = require('./helpers.cjs');
 
 h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A');
 	const errors = [];
-	A.page.on('console', (m) => /WebGLProgram|shader error|\[cloth\]|tear cloth failed/i.test(m.text()) && errors.push(m.text().slice(0, 300)));
+	// Direct3D's compiler puts WARNINGS in the log of a program that linked (X4000 in photo mode's path tracer, PC GPU
+	// slots): let through only when every line is one, as in water.test.cjs. Any error line still counts
+	const warningsOnly = (/** @type {string} */ t) => {
+		const log = t.split('WebGLProgram: Program Info Log:')[1];
+		if (!log || /Shader Error|VALIDATE_STATUS/.test(t)) return false;
+		const lines = log.split('\n').map((l) => l.trim()).filter(Boolean);
+		return lines.length > 0 && lines.every((l) => /^(\(\d+,\d+(-\d+)?\):\s*)?warning X\d+:/.test(l));
+	};
+	A.page.on('console', (m) => {
+		const t = m.text();
+		if (/WebGLProgram|shader error|\[cloth\]|tear cloth failed/i.test(t) && !warningsOnly(t)) errors.push(t.slice(0, 300));
+	});
 	const tp = (fn, arg) => A.page.evaluate(fn, arg);
 	await tp(() => {
 		const S = window.__tp.test.v1;
@@ -90,12 +102,13 @@ h.run(async () => {
 			const low = rows.slice(Math.round(rows.length * 0.65), Math.round(rows.length * 0.92));
 			return { rows: rows.length, gaps: Math.round((low.reduce((a, b) => a + b, 0) / (low.length || 1)) * 100) / 100 };
 		}, png);
+	// the seconds include compiling the path tracer: over 60 on Direct3D. It stops at 4 samples, so a fast start costs nothing
 	const photo = async () => {
 		const out = await tp(async () => {
 			const { S } = window.__te;
 			const own = window.__te.named('Banner').geometry;
 			try {
-				const { blob } = await (await S.photo.render()).renderPhoto({ samples: 4, seconds: 60, width: 1280, height: 720, denoise: false });
+				const { blob } = await (await S.photo.render()).renderPhoto({ samples: 4, seconds: 240, width: 1280, height: 720, denoise: false });
 				const b = new Uint8Array(await blob.arrayBuffer());
 				let t = '';
 				for (let i = 0; i < b.length; i += 8192) t += String.fromCharCode(...b.subarray(i, i + 8192));
@@ -149,6 +162,49 @@ h.run(async () => {
 	await h.eventually(() => item('Banner'), (i) => i?.rips > 0, '5: and it tears', 30000);
 	await tp(() => window.__te.S.physics.stopSimulation());
 	await h.eventually(() => item('Banner'), (i) => i?.drawn && i.rips === 0, '5: stopped, whole again', 40000);
+
+	// ---- 6: rain marks the drawn sheet's own material, so what is edited on the object afterwards has to get through to it
+	const middle = async () => {
+		const hide = await A.page.addStyleTag({ content: 'body *:not(canvas):not(:has(canvas)){visibility:hidden!important}' });
+		const png = (await A.page.screenshot()).toString('base64');
+		await hide.evaluate((el) => el.remove());
+		return tp(async (b64) => {
+			const img = await createImageBitmap(await (await fetch('data:image/png;base64,' + b64)).blob());
+			const c = new OffscreenCanvas(40, 40).getContext('2d');
+			c.drawImage(img, img.width / 2 - 20, img.height / 2 - 20, 40, 40, 0, 0, 40, 40);
+			const d = c.getImageData(0, 0, 40, 40).data;
+			const sum = [0, 0, 0];
+			for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) sum[k] += d[i + k] / 1600;
+			return sum.map(Math.round);
+		}, png);
+	};
+	await tp(() => {
+		const { S, read, named } = window.__te;
+		const o = named('Banner');
+		o.material.color.set('#b0b0b0');
+		o.material.emissive?.set('#000000');
+		read(S.globalCamera).position.set(o.position.x, o.position.y, o.position.z + 5);
+		read(S.orbitControls)?.target?.copy(o.position);
+		read(S.orbitControls)?.update?.();
+	});
+	await A.page.waitForTimeout(1500);
+	const dry = await middle();
+	await tp(() => window.__te.S.wetActions.setSceneRain({ level: 1, puddles: 0, fall: false, shelter: false }, 0));
+	await h.eventually(() => tp(() => window.__te.S.wetRuntime?.wetDebug?.() ?? null), (w) => w?.film === 1 && w.materials > 0, '6: it rains', 20000);
+	await A.page.waitForTimeout(1500);
+	const wet = await middle();
+	h.check(wet[1] < dry[1] * 0.95, '6: the cloth gets darker in the rain ' + JSON.stringify({ dry, wet }));
+	await tp(() => {
+		const { material } = window.__te.named('Banner');
+		const c = document.createElement('canvas');
+		c.width = c.height = 4;
+		const g = c.getContext('2d');
+		g.fillStyle = '#00ff00';
+		g.fillRect(0, 0, 4, 4);
+		material.map = new window.__te.S.THREE.CanvasTexture(c);
+		material.needsUpdate = true;
+	});
+	await h.eventually(middle, (v) => v[1] > 2 * v[0] && v[1] > 2 * v[2], '6: a picture put on the cloth while it rains shows', 15000);
 	h.check(errors.length === 0, 'no shader or cloth errors ' + JSON.stringify(errors.slice(0, 2)));
 	await h.finish(browser);
 });

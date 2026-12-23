@@ -280,7 +280,7 @@ let lintErrors = 0;
 		// functions do not cross into the page: it only needs to know not to clear what the steps built
 		const plain = def.agentSteps ? { ...def, agentSteps: undefined, keepScene: true } : def;
 		const out = await page.evaluate(pageBuildFn(), { d: plain, music, sounds, humanTextKeys: [...HUMAN_TEXT_KEYS] });
-		const bytes = Buffer.from(out.bytes);
+		const bytes = Buffer.from(out.bytes, 'base64');
 		const thumb = out.thumb ? Buffer.from(out.thumb.split(',')[1], 'base64') : null;
 		if (out.thumbError) console.log('  THUMB FAILED (' + def.slug + '): ' + out.thumbError);
 		built[def.slug] = { entry: def, bytes, thumb };

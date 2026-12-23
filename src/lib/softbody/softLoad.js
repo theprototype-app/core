@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup, sceneRevision } from '../../stores/sceneStore';
+import { ropeOf } from './ropeCore.js';
 
 /** what a node says while it runs, over the stored settings, never into them
  * @type {Map<string, {go?: boolean, wind?: number, length?: number}>} */
@@ -37,12 +38,12 @@ export function settleSoftNodes(time = clock.now) {
  * @param {any} group @param {any} object @returns {{pull: number, span: number, length: number} | null}
  */
 export function ropePull(group, object) {
-	const r = object?.userData?.rope;
-	const length = r && (driven.get(object.uuid)?.length ?? r.length);
-	if (!r || !(length > 0)) return null;
+	const r = ropeOf(object?.userData?.rope);
+	if (!r) return null;
+	const length = driven.get(object.uuid)?.length ?? r.length;
 	const at = [r.a, r.b].map((e) => {
 		const holder = e?.uuid ? group?.getObjectByProperty('uuid', e.uuid) : object;
-		return holder ? holder.localToWorld(object.position.clone().fromArray(place(e?.at) ? e.at : [0, 0, 0])) : null;
+		return holder ? holder.localToWorld(object.position.clone().fromArray(e?.at ?? [0, 0, 0])) : null;
 	});
 	if (!r.b || !at[0] || !at[1]) return { pull: 0, span: 0, length };
 	const span = at[0].distanceTo(at[1]);
@@ -51,9 +52,6 @@ export function ropePull(group, object) {
 
 /** On Tear node -> how much of its cloth has come apart in this run, 0..1 (tearNodes.js writes it) @type {Map<string, number>} */
 export const tornShare = new Map();
-
-/** @param {any} v @returns {v is number[]} */
-const place = (v) => Array.isArray(v) && v.length === 3 && v.every((k) => Number.isFinite(k) && Math.abs(k) <= 1e4);
 
 /** the top-level object an end belongs to (only those have bodies) @param {any} object @param {any} group */
 function rootOf(object, group) {
@@ -81,13 +79,13 @@ export function ropeLoads(group) {
 		return byUuid.get(uuid) ?? null;
 	};
 	group?.traverse((/** @type {any} */ o) => {
-		const r = o.userData?.rope;
-		if (!r || r.load !== true || !place(r.b?.at) || out.length >= MAX_LOADS) return;
+		if (!o.isMesh || !o.userData?.rope || out.length >= MAX_LOADS) return;
+		const r = ropeOf(o.userData.rope);
+		if (!r?.load) return;
 		const length = driven.get(o.uuid)?.length ?? r.length;
-		if (typeof length !== 'number' || !(length > 0 && length <= 200)) return;
 		const ends = [r.a, r.b].map((e) => {
 			const holder = e?.uuid ? named(e.uuid) : o;
-			return holder && { root: e?.uuid ? (rootOf(holder, group)?.uuid ?? null) : null, holder, at: place(e?.at) ? e.at : [0, 0, 0] };
+			return holder && { root: e?.uuid ? (rootOf(holder, group)?.uuid ?? null) : null, holder, at: e?.at ?? [0, 0, 0] };
 		});
 		// an end that is gone, or a rope from a thing to itself, holds nothing
 		if (!ends[0] || !ends[1] || (ends[0].root === ends[1].root)) return;

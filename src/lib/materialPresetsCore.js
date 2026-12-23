@@ -24,6 +24,7 @@
 // shape) — an applied preset is an ordinary material replace every peer already understands.
 
 import { normalizeSource } from './cc0/cc0Core.js';
+import { normalizeRelief } from './materialParamRules.js';
 
 export const PRESET_VERSION = 1;
 
@@ -311,7 +312,7 @@ const RANGES = {
 };
 
 /** 72 LK1: the map slots a preset carries beside `map` and `normalMap` */
-export const EXTRA_MAP_FIELDS = ['roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap'];
+export const EXTRA_MAP_FIELDS = ['roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'bumpMap'];
 
 /** a data:image URL or null — presets never carry a remote URL (a library would fetch it) @param {any} v */
 function imageUrlOrNull(v) {
@@ -352,6 +353,13 @@ export function normalizePreset(input) {
 	for (const key of EXTRA_MAP_FIELDS) {
 		const url = imageUrlOrNull(input[key]);
 		if (url) out[key] = url;
+	}
+	// fx-relief: how deep the height map is (metres), and whether it is drawn as real depth
+	if (out.bumpMap) {
+		const depth = num(input.bumpScale, -10, 10);
+		if (depth !== undefined) out.bumpScale = depth;
+		const relief = normalizeRelief(input.relief);
+		if (relief) out.relief = relief;
 	}
 	const normalScale = num(input.normalScale, 0, 4);
 	if (normalScale !== undefined) out.normalScale = normalScale;
@@ -408,6 +416,10 @@ export function snapshotLook(material, label, maps = {}) {
 		if (maps.normalMapUrl) raw.normalMap = maps.normalMapUrl;
 		for (const key of EXTRA_MAP_FIELDS) if (maps.slotUrls?.[key]) raw[key] = maps.slotUrls[key];
 	}
+	if (raw.bumpMap) {
+		if (typeof material.bumpScale === 'number') raw.bumpScale = r4(material.bumpScale);
+		if (material.userData?.relief) raw.relief = material.userData.relief;
+	}
 	if (material?.normalMap && material?.normalScale && typeof material.normalScale.x === 'number')
 		raw.normalScale = r4(material.normalScale.x);
 	const rep = material?.map?.repeat;
@@ -427,6 +439,8 @@ const LOOK_FIELDS = [
 	'map',
 	'normalMap',
 	...EXTRA_MAP_FIELDS,
+	'bumpScale',
+	'relief',
 	'repeat'
 ];
 
@@ -443,7 +457,7 @@ export function sameLook(a, b) {
 	for (const key of LOOK_FIELDS) {
 		const x = withDefault(a, key);
 		const y = withDefault(b, key);
-		if (Array.isArray(x) || Array.isArray(y)) {
+		if (typeof x === 'object' || typeof y === 'object') {
 			if (JSON.stringify(x ?? null) !== JSON.stringify(y ?? null)) return false;
 		} else if (typeof x === 'number' && typeof y === 'number') {
 			if (Math.abs(x - y) > 1e-3) return false;

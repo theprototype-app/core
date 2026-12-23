@@ -25,7 +25,7 @@
 
 // The one import: the material parameter rules, itself a zero-import leaf (shared with the setter and
 // the AI tools, so the three cannot disagree about what a material key takes).
-import { checkMaterialParam, isMapSlotKey, isMapSlotImage, normalizeTexTransform } from './materialParamRules.js';
+import { checkMaterialParam, isMapSlotKey, isMapSlotImage, normalizeTexTransform, normalizeRelief } from './materialParamRules.js';
 import { isPingMessage } from './pingCore.js';
 import { relayShapeOk, refusalShapeOk } from './agentChatRelay.js'; // pure, imports nothing
 // 101 F2: the object schema's receive verdicts (a pure leaf; the cleaning runs in the appliers)
@@ -285,7 +285,7 @@ const smallValue = (v, deep) =>
 	v == null || typeof v === 'number' || typeof v === 'boolean' || (typeof v === 'string' && v.length <= 128) ||
 	(deep > 0 && typeof v === 'object' && (isArray(v) ? v.length <= 64 && v.every((x) => smallValue(x, deep - 1)) : Object.keys(v).length <= 24 && Object.values(v).every((x) => smallValue(x, deep - 1))));
 /** null, or a plain object of a few settings (its reader clamps every field) @param {any} v */
-const smallBlock = (v) => v === null || (!!v && typeof v === 'object' && !isArray(v) && smallValue(v, 4));
+const smallBlock = (v) => v === null || (!!v && typeof v === 'object' && !isArray(v) && smallValue(v, 4) && JSON.stringify(v).length <= 12288);
 /** @type {Record<string, (d: any) => boolean>} */
 const PARAM_SHAPES = {
 	visible: hasUuid,
@@ -303,6 +303,7 @@ const PARAM_SHAPES = {
 	// 72 LK1: a texture map slot takes an inline image or null, never a URL a peer could make us fetch
 	mapSlot: (d) => isUuid(d.uuid) && isMapSlotKey(d.key) && isMapSlotImage(d.map),
 	texTransform: (d) => isUuid(d.uuid) && normalizeTexTransform(d.transform) !== null,
+	relief: (d) => isUuid(d.uuid) && (d.relief === null || normalizeRelief(d.relief) !== null),
 	normalStrength: (d) => isUuid(d.uuid) && Number.isFinite(d.value),
 	animation: hasUuid,
 	character: (d) => isUuid(d.uuid) && !!d.character && typeof d.character === 'object' && !isArray(d.character),

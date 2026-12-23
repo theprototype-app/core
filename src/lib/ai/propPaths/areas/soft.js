@@ -36,7 +36,7 @@ registerArea({
 			n('damp', 'Damping', 1),
 			{ key: 'detail', label: 'Detail', type: 'int', min: 1, max: 3, get: (o) => c(o)?.detail },
 			{ key: 'collide', label: 'Lies on things and people', type: 'bool', get: (o) => c(o)?.collide },
-			{ key: 'self', label: 'Folds touch each other', type: 'bool', note: 'slower', get: (o) => c(o)?.self },
+			{ key: 'self', label: 'Folds touch each other', type: 'bool', note: 'slower; left out where its cells are under 3 cm (a small cloth)', get: (o) => c(o)?.self },
 			{ key: 'tear', label: 'Tears', type: 'bool', note: 'while the game runs, when pulled or hit too hard; whole again when it stops. false = never, and mends tearWorn', get: (o) => t(o)?.on === true },
 			{ key: 'tearStrength', label: 'Strength', type: 'number', min: 0, max: 1, step: 0.01, note: '0.5 = as the fabric is', get: (o) => t(o)?.strength ?? 0.5 },
 			{ key: 'tearSeam', label: 'Weak seam', type: 'enum', options: SEAMS.filter((s) => s !== 'lines'), note: 'where it gives first', get: (o) => t(o)?.seam ?? 'none' },

@@ -32,6 +32,7 @@ const REAL = {
 	materialUnlink: {},
 	mapSlot: { key: 'normalMap', map: null },
 	texTransform: { transform: { repeat: [2, 2], offset: [0, 0], rotation: 0 } },
+	relief: { relief: { shadow: true, cut: false } },
 	normalStrength: { value: 1 },
 	animation: { clip: 'Walk', playing: true, speed: 1 },
 	character: { character: { map: {} } },
@@ -94,6 +95,7 @@ const WRONG = {
 	mapSlot: [{ key: 'normalMap', map: 'https://example.com/a.png' }, 'key, map'],
 	map: [{ map: 'https://example.com/a.png' }, 'map, source'],
 	texTransform: [{ transform: 5 }, 'transform'],
+	relief: [{ relief: 'x' }, 'relief'],
 	normalStrength: [{ value: 'x' }, 'value'],
 	expression: [{ name: 'happy', weight: 'x' }, 'name, weight'],
 	character: [{ character: [] }, 'character'],
@@ -130,13 +132,13 @@ const WRONG = {
 };
 
 // 2.1 (roadmap 112): the start mark joins after lod
-// later kinds sit where the registry puts them: spawnPoint after lod, sectionCut (section-cut) after camera, cloth + rope + breakable after layer2d, wet after pour
-const KINDS = KINDS_199.flatMap((k) => (k === 'lod' ? [k, 'spawnPoint'] : k === 'camera' ? [k, 'sectionCut'] : k === 'layer2d' ? [k, 'cloth', 'rope', 'breakable'] : k === 'pour' ? [k, 'wet'] : [k]));
+// later kinds sit where the registry puts them: spawnPoint after lod, sectionCut (section-cut) after camera, cloth + rope + breakable after layer2d
+const KINDS = KINDS_199.flatMap((k) => (k === 'lod' ? [k, 'spawnPoint'] : k === 'camera' ? [k, 'sectionCut'] : k === 'texTransform' ? [k, 'relief'] : k === 'layer2d' ? [k, 'cloth', 'rope', 'breakable'] : k === 'pour' ? [k, 'wet'] : [k]));
 
 describe('object parameters table (NET-11)', () => {
 	test('the 57 kinds of the 1.99 chain, in its order, plus the start mark', () => {
 		expect(objectParamKinds()).toEqual(KINDS);
-		expect(objectParamKinds().length).toBe(63);
+		expect(objectParamKinds().length).toBe(64);
 	});
 
 	test('every row has ONE applier and ONE shape test, and neither table has a kind with no row', () => {
@@ -153,7 +155,7 @@ describe('object parameters table (NET-11)', () => {
 		expect(objectParamFields('materialUnlink')).toEqual([]);
 		expect(objectParamFields('newerKind')).toBe(null);
 		expect(objectParamFields('constructor')).toBe(null);
-		expect(Object.keys(OBJECT_PARAMS).filter((k) => OBJECT_PARAMS[k].slot)).toEqual(['material', 'map', 'materialParam', 'mapSlot', 'texTransform', 'normalStrength']);
+		expect(Object.keys(OBJECT_PARAMS).filter((k) => OBJECT_PARAMS[k].slot)).toEqual(['material', 'map', 'materialParam', 'mapSlot', 'texTransform', 'relief', 'normalStrength']);
 	});
 
 	test('a real sender shape of every kind passes', () => {

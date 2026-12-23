@@ -30,7 +30,7 @@ const ALLOWED = {
 	'soft-run': {
 		tools: 'the AI tools read the cloth and rope presets (editor only, lazy)',
 		'src/lib/ai/propPaths/index.js': 'the AI reads and writes cloth.*, rope.* and breakable.* (editor only, lazy)',
-		'src/components/menu/inspector/softSections.js': 'the Inspector, Cloth, Rope and Breakable: they draw, pick and check through the runtime (lazy)'
+		'src/components/menu/inspector/shapeSections.js': 'the Inspector, Cloth, Rope and Breakable: they draw, pick and check through the runtime (lazy)'
 	},
 	// tiny modules that only declare and import only boot code: loading one early changes nothing (scripts/editor-bits.cjs)
 	'editor-bits': '*',

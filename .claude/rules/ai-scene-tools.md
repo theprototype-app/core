@@ -19,6 +19,7 @@ paths:
   - "src/lib/loft/sceneCheckCore.js"
   - "src/lib/agent/screenshot.js"
   - "src/lib/agent/screenshotCore.js"
+  - "src/lib/agent/sheet*.js"
   - "src/lib/agent/toolFamilies.js"
   - "src/lib/agent/toolMarks.js"
 ---
@@ -71,4 +72,5 @@ The AI tools that read and edit a scene: setup tools, property paths, history, t
 ## Screenshot
 - **`screenshot.js` imports no tool module, static or dynamic.** tpAgent hands it `uvPicture` and `lastChange`; an import there splits the tool chunk (chat attachments load screenshot.js without the tools) and adds build files.
 - **Screenshot options have two callers that change together.** The connector's `dispatcher.js` schema and the agent package's `mcpServer.js`. Unit `shotFallbacks110`.
+- **A look or strip draws every cell by `takeScreenshot`.**
 - **`screenshot {words: true}` sends no picture out of the tab.** Both callers return text only.

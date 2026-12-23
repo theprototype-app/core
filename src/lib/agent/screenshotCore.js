@@ -325,6 +325,7 @@ export function frameText(f) {
 // numbers leave a doubt. All five are options of the ONE screenshot tool and none moves anybody's view.
 //   shading: "wireframe"     the edges, not the surfaces (a loop cut shows; a shaded shot of it shows nothing)
 //   shading: "studio"        neutral, even light and a plain backdrop instead of the scene's own (what is it made of?)
+//   shading: "grey"          studio light and one plain grey on everything, fur and hair left off: the form alone
 //   projection: "ortho"      no perspective: parallel lines stay parallel, a row reads as straight
 //   dims: true               the subject's width / height / depth drawn on its box, and answered as numbers
 //   selection: true          what is selected (this tab's selection, what other people hold, an Edit Mesh pick) outlined
@@ -333,7 +334,7 @@ export function frameText(f) {
 //                            before (dashed amber) and now (green), framed on them unless a subject is given
 //   words: true              (110-data-eyes-2) no picture: the frame in words and one row per thing in view
 
-export const SHOT_SHADINGS = Object.freeze(['shaded', 'wireframe', 'studio']);
+export const SHOT_SHADINGS = Object.freeze(['shaded', 'wireframe', 'studio', 'grey']);
 export const SHOT_PROJECTIONS = Object.freeze(['perspective', 'ortho']);
 
 /**
@@ -345,7 +346,7 @@ export function planExtras(opts, plan) {
 	const o = opts ?? {};
 	const given = (/** @type {any} */ v) => v !== undefined && v !== null;
 	const shading = given(o.shading) ? String(o.shading).toLowerCase() : 'shaded';
-	if (!SHOT_SHADINGS.includes(shading)) return { problem: 'shading is "shaded" (default), "studio" (neutral light, plain backdrop) or "wireframe"' };
+	if (!SHOT_SHADINGS.includes(shading)) return { problem: 'shading is "shaded" (default), "studio" (neutral light, plain backdrop), "grey" (the form alone) or "wireframe"' };
 	const asked = given(o.projection) ? String(o.projection).toLowerCase() : 'perspective';
 	const projection = asked === 'orthographic' ? 'ortho' : asked;
 	if (!SHOT_PROJECTIONS.includes(projection)) return { problem: 'projection is "perspective" (default) or "ortho"' };

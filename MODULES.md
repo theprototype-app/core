@@ -1502,6 +1502,75 @@ The rule behind `schedule` and `onNote`: **anything scheduled on the transport m
 pure function of its arguments.** Every peer runs the same pattern from the same
 `startedAt`; an impure callback desyncs silently, per peer, with no error anywhere.
 
+### A function from the scene over many items: `api.sandbox.batch`
+
+For a module that lets people (or a connected AI) write a small function which moves many items: pieces of a build, a
+swarm, a field of grass. The text runs in the app's sandbox, all items in one call, and one `Float32Array` comes back.
+**Never run such a text yourself** (`new Function`, `eval`): it is saved with the scene, so it can be a stranger's.
+
+```js
+const batch = await api.sandbox.batch({
+	code: node.data.code,                 // the text. Keep it in node data under the key `code` (see below)
+	items: 6000,
+	input: { x, y, z, size, r, g, b, random }, // a column of numbers each, handed over once
+	params: ['progress'],                 // the numbers that change
+	output: { x: 'x', y: 'y', z: 'z', ry: 0, scale: 'size', r: 'r', g: 'g', b: 'b' } // default: an input column or a number
+});
+
+// each frame
+const rows = batch.run({ progress });     // Float32Array: items rows of batch.columns, or null
+if (rows) place(rows);
+else {
+	placeNormally(progress);              // ALWAYS have a motion of your own
+	note.textContent = batch.reason;      // plain text, '' when there is nothing to say
+}
+batch.dispose();                          // also done at unload and when the scene is cleared
+```
+
+The text is the body of a function that runs once for each item. Input columns, parameters, `index` and `count` are
+plain variables; `out` holds the defaults and takes the answer:
+
+```js
+const k = ease(clamp(progress * 2 - random));
+out.y = y + (1 - k) * 8;
+out.ry = (1 - k) * 6.28;
+out.scale = size * k;
+```
+
+**What the text may use.** Numbers, names, operators, `const let var if else for while do of break continue return
+function switch case default true false null`, arrow functions, small arrays and objects, `Math` (all of it but
+`random`), `isFinite`, `isNaN`, and five helpers: `mix(a, b, t)`, `clamp(v, low = 0, high = 1)`, `smooth(t)`, `ease(t)`
+and `hash(a, b = 0)` (a number from 0 up to 1 that depends on its two numbers only: use it with `index` and a seed
+where you would want a random value). There are no texts, no `new`, `this`, `class`, `try` or `typeof`, no spread, no
+clock, and arrays have no methods: use a loop. Everything else is refused with a reason and a line number.
+
+**The same for everyone.** Nothing lasts from one item or one call to the next, so the result depends on the numbers you
+hand in and on nothing else. Hand in what every peer has: the shared clock's progress and a seed from node data, never
+`performance.now()` or a local value. Calling `run` again with the same parameters costs nothing.
+
+**`batch.state`:**
+
+| state | meaning | what to do |
+|---|---|---|
+| `loading` | the engine loads (the first calls) | your own motion, keep calling `run` |
+| `ready` | the last `run` gave numbers | use them |
+| `paused` | the app holds code from elsewhere: it used too much time (the person can press Resume), its text was removed from the community library, or a check still runs | your own motion, keep calling `run`: it answers again when it may |
+| `off` | the text is wrong, ran too long or gave a value that is no usable number | your own motion until the text changes; then `dispose()` and open a new batch |
+| `closed` | disposed | |
+
+A run gives every item or none, so a picture is never half one motion and half the other. Limits: 4000 characters, 10000
+items, 24 columns in, 24 out and 24 parameters, 250000 numbers in all, 16 batches on a page, values within a million,
+250 ms for one call, `[` 16 and `%` 32 times in the text, 8 ms a frame for all batches together (over it three times in ten seconds = paused). An output
+column the text does not name costs nothing.
+
+**A slow device** passes those limits sooner. It then shows your own motion while the others see the text's: let both
+start and end in the same place. Nothing about it is sent. A video exported frame by frame waits for each frame, so the
+8 ms do not count there: a slow text makes the export longer, not the picture worse. The 250 ms for one call hold there
+too, and a batch that is `paused` before the export stays paused in it: look at `state` first.
+
+**The trust rule.** A batch always runs as code from elsewhere, whoever wrote it. The community library's removals find a
+text by its content under the key `code`, so store it in node data as `code` and nowhere else.
+
 ### Misc
 
 ```js

@@ -41,6 +41,7 @@ import { sdkWater } from './water.js';
 import { sdkPointerSeam } from './pointerSeam.js';
 import { sdkGameWorld } from './gameWorld.js';
 import { sdkValues } from './values.js';
+import { sdkSandbox } from './sandbox.js';
 
 /** The api, slice by slice, in key order. @type {[string, (ctx: import('./context.js').SdkContext) => object][]} */
 export const SDK_TABLE = [
@@ -73,7 +74,8 @@ export const SDK_TABLE = [
 	['water', sdkWater], // api.water (36-water: W1 volumes + W2 disturbances)
 	['pointerSeam', sdkPointerSeam], // camera (37: DEVX #31)
 	['gameWorld', sdkGameWorld], // paths, colliderGeometry, players, isExport, registerViewToggle, registerObjectAction (61-nav)
-	['values', sdkValues] // api.values (102b-hud: published values for the Game Value node)
+	['values', sdkValues], // api.values (102b-hud: published values for the Game Value node)
+	['sandbox', sdkSandbox] // api.sandbox.batch (a function from the scene over many items; the rest loads on use)
 ];
 
 /** @param {string} moduleId @param {string} [moduleName] the DISPLAY name, needed while

@@ -710,6 +710,8 @@ export function unlessReset(make) {
 let taskUsed = 0;
 /** settles when that task is over @type {Promise<void> | null} */
 let taskEnd = null;
+/** this much of the running task does not count (a video being made waits for its frames) @param {number} ms */
+export const uncharged = (ms) => void (taskUsed = Math.max(0, taskUsed - ms));
 /** Run `start` (it starts foreign code of `slot`, at once) when it is its turn (`inTurn`, loaded with the engine)
  * @template T @param {ForeignSlot} slot @param {() => T} start @returns {Promise<T>} */
 export const foreignTurn = (slot, start) => sources.inTurn(slot, start, () => taskUsed > ENTRY_DEADLINE_MS / 2, () => taskEnd, FOREIGN_FRAME_HARD_MS, FOREIGN_FRAME_MS, overrun);

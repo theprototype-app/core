@@ -15,6 +15,7 @@ import {
 	STANDALONE_BUBBLES
 } from './presets.js';
 import { waterClock } from './waterRuntime.js';
+import { addObjectsRef } from '../sdk/refs.js';
 
 // 36-water — the REPLICATING write path for water (W1: userData.water) and standalone
 // bubble emitters (userData.bubbles). Same shape as particleActions: apply locally +
@@ -378,4 +379,29 @@ export function makeBubbles(object) {
 	send(object.uuid, 'bubbles', clone(object.userData.bubbles));
 	poke();
 	return object;
+}
+
+/**
+ * `api.water.create` (sdk/water.js documents the options): here because this file is off the boot path.
+ * @param {{kind?: string, preset?: string, size?: number[], at?: number[]}} opts
+ * @returns {Promise<string|null>} the new object's uuid
+ */
+export async function createWaterVolume(opts) {
+	const kind = WATER_KINDS.find((/** @type {any} */ k) => k.key === opts.kind) ?? WATER_KINDS[0];
+	let command = kind.command;
+	const s = Array.isArray(opts.size) ? opts.size.map(Number) : null;
+	if (s && s.every((n) => Number.isFinite(n) && n > 0))
+		command =
+			kind.shape === 'cylinder'
+				? `/create Cylinder ${s[0] / 2} ${s[0] / 2} ${s[1]}`
+				: `/create Box ${s[0]} ${s[1]} ${s[2] ?? s[0]}`;
+	const group = get(objectsGroup);
+	const before = new Set((group?.children ?? []).map((/** @type {any} */ c) => c.uuid));
+	if (opts.at && addObjectsRef) addObjectsRef.spawnAtPoint(command, opts.at);
+	else (await import('../commandsHandler.svelte')).sceneCommand(command);
+	const made = (get(objectsGroup)?.children ?? []).find((/** @type {any} */ c) => !before.has(c.uuid));
+	if (!made) return null;
+	makeWater(made, kind.key);
+	if (opts.preset && opts.preset !== kind.preset) applyWaterPreset(made.uuid, opts.preset);
+	return made.uuid;
 }

@@ -11,7 +11,7 @@ import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore';
 import { waterVolumes, normalizeWater } from '../water/volumes.js';
 import { WATER_PRESETS } from '../water/presets.js';
-import { addObjectsRef, waterActionsRef } from './refs.js';
+import { waterActionsRef } from './refs.js';
 
 /** a volume as a module sees it (plain data, no THREE objects) @param {any} v */
 function plain(v) {
@@ -42,27 +42,7 @@ export function sdkWater(ctx) {
 			 * @returns {Promise<string|null>} the new object's uuid
 			 */
 			async create(opts = {}) {
-				const wa = waterActionsRef ?? (await import('../water/waterActions.js'));
-				const kind =
-					wa.WATER_KINDS.find((/** @type {any} */ k) => k.key === opts.kind) ?? wa.WATER_KINDS[0];
-				let command = kind.command;
-				const s = Array.isArray(opts.size) ? opts.size.map(Number) : null;
-				if (s && s.every((n) => Number.isFinite(n) && n > 0))
-					command =
-						kind.shape === 'cylinder'
-							? `/create Cylinder ${s[0] / 2} ${s[0] / 2} ${s[1]}`
-							: `/create Box ${s[0]} ${s[1]} ${s[2] ?? s[0]}`;
-				const group = get(objectsGroup);
-				const before = new Set((group?.children ?? []).map((/** @type {any} */ c) => c.uuid));
-				if (opts.at && addObjectsRef) addObjectsRef.spawnAtPoint(command, opts.at);
-				else (await import('../commandsHandler.svelte')).sceneCommand(command);
-				const made = (get(objectsGroup)?.children ?? []).find(
-					(/** @type {any} */ c) => !before.has(c.uuid)
-				);
-				if (!made) return null;
-				wa.makeWater(made, kind.key);
-				if (opts.preset && opts.preset !== kind.preset) wa.applyWaterPreset(made.uuid, opts.preset);
-				return made.uuid;
+				return (waterActionsRef ?? (await import('../water/waterActions.js'))).createWaterVolume(opts);
 			},
 			/**
 			 * Merge a patch into a volume (top-level keys replace; look/waves/bubbles merge one

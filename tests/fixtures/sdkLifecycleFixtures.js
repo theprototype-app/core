@@ -412,6 +412,16 @@
 					return t.data.calls > before;
 				}
 			},
+			// a batch of the sandbox is freed with its module, also when it arrives after the unload
+			'sandbox.batch': {
+				needs: ['sandboxBatch'],
+				call(api, t) {
+					t.data.before = M.sandboxBatch.openBatches();
+					return api.sandbox.batch({ code: 'out.x = 1;', items: 2, output: { x: 0 } });
+				},
+				present: (t) => M.sandboxBatch.openBatches() === t.data.before + 1,
+				absent: (t) => M.sandboxBatch.openBatches() === t.data.before
+			},
 			// 102b-hud: a published value is cleared with its module
 			'values.set': {
 				needs: ['gameValues'],

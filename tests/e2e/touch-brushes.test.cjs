@@ -46,11 +46,13 @@ h.run(async () => {
 		const cdp = await A.ctx.newCDPSession(page);
 		const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
 		const frames = (n) => page.evaluate((n) => new Promise((r) => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : r()); f(); }), n);
+		// no coasting after a gesture: at a few frames a second it takes half a minute to die down
+		await page.evaluate(() => window.__tp.test.v1.orbitControls.subscribe((o) => o && (o.enableDamping = false))());
 		const settle = async () => {
 			// the camera coasts (damping): counted in drawn frames, a busy machine draws few of them
 			let a = await camAt(page);
 			for (let i = 0; i < 40; i++) {
-				await frames(5);
+				await frames(2);
 				const b = await camAt(page);
 				if (far(a, b) < 1e-5) return;
 				a = b;
@@ -250,7 +252,8 @@ h.run(async () => {
 		// the switch, in the sculpt toolbox: on = two fingers zoom too
 		await arm('raise');
 		const box = page.locator('#sculpt-pinch-zoom');
-		h.check((await box.count()) === 1 && !(await box.isChecked().catch(() => box.evaluate((e) => e.getAttribute('aria-checked') === 'true'))), `${name}: the sculpt toolbox has "Two-finger zoom", off`);
+		await box.waitFor({ state: 'attached', timeout: 20000 }).catch(() => {}); // the toolbox is a lazy part
+		h.check((await box.count()) === 1 && (await box.evaluate((e) => e.checked)) === false, `${name}: the sculpt toolbox has "Two-finger zoom", off`);
 		await box.evaluate((e) => e.click());
 		await settle();
 		const near = await points(terrain);

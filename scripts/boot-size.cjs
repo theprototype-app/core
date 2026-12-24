@@ -5,14 +5,17 @@
 // itself names (its modulepreload links, its inline `import("…")` boot, its stylesheets) and
 // then the STATIC import closure of every one of those chunks through vite's manifest
 // (.svelte-kit/output/client/.vite/manifest.json). Dynamic imports are NOT followed: a lazy
-// chunk is paid when it is used, never by the boot. The total is gzip -9 bytes of JS (+ CSS on
-// its own line), the number a slow phone pays before the first frame.
+// chunk is paid when it is used. BUT boot code also calls import() by itself as it starts, and those
+// files arrive before the first frame too: this walk cannot see them. scripts/boot-frame.cjs opens the
+// page, counts what it really asks for and holds that share (`maxStartLazyGzBytes`). The total here is
+// gzip -9 bytes of JS (+ CSS on its own line).
 //
 //   node scripts/boot-size.cjs                     # the table for every page in perf/boot-budget.json
 //   node scripts/boot-size.cjs --check             # + the gate: exit 1 when a page is over its budget
 //   node scripts/boot-size.cjs --json out.json     # the measurement as JSON (CI artifact / a baseline)
 //   node scripts/boot-size.cjs --diff base.json    # + per-chunk growth against a saved measurement
 //   node scripts/boot-size.cjs --page play         # one page
+//   node scripts/boot-size.cjs --dir <build> --manifest <manifest.json>   # another build than ./build
 //
 // Needs a finished `npm run build`. Exit 0 green, 1 over budget, 2 could not measure.
 const fs = require('node:fs');
@@ -20,15 +23,15 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD = path.join(ROOT, 'build');
-const MANIFEST = path.join(ROOT, '.svelte-kit/output/client/.vite/manifest.json');
-const BUDGET = path.join(ROOT, 'perf/boot-budget.json');
 
 function arg(name) {
 	const i = process.argv.indexOf(name);
 	return i < 0 ? null : process.argv[i + 1] ?? '';
 }
 const has = (name) => process.argv.includes(name);
+const BUILD = path.resolve(arg('--dir') || path.join(ROOT, 'build'));
+const MANIFEST = path.resolve(arg('--manifest') || path.join(ROOT, '.svelte-kit/output/client/.vite/manifest.json'));
+const BUDGET = path.join(ROOT, 'perf/boot-budget.json');
 
 /** the chunk files (relative to build/, e.g. `_app/immutable/chunks/x.js`) a page names itself */
 function pageRoots(html) {
@@ -263,4 +266,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { pageRoots, closure, norm, sourcesOf, measurePage, loadManifest };
+module.exports = { pageRoots, closure, norm, sourcesOf, measurePage, loadManifest, gz, stableName, BUILD, MANIFEST };

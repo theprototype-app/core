@@ -59,9 +59,10 @@ jobs:
       - name: boot size
         run: node scripts/boot-size.cjs --check
       # Time: first frame on a throttled phone (slow 4G + 4x CPU), median of 3. Loose lines — a
-      # shared runner is noisy; the byte gate above is the precise one.
+      # shared runner is noisy; the byte gate above is the precise one. The same runs count what the page
+      # really asks for before that frame: the JS its boot fetches by import() has a tight line of its own.
       - run: npx playwright install --with-deps chromium
-      - name: boot first frame
+      - name: boot first frame and real downloads
         run: node scripts/boot-frame.cjs --check
 
   check:

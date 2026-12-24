@@ -3457,11 +3457,18 @@ export function parkedPoseObjects() {
 // its own depth: a save that starts after an early release parks the poses again
 const sharedPosePark = outermostPark(() => {
 	const parked = [...baseState.keys()].filter((uuid) => !suspended.has(uuid));
+	const stood = parked.map((uuid) => {
+		const object = sceneObjects?.getObjectByProperty('uuid', uuid);
+		return object && baseState.has(uuid) ? { object, pose: captureBase(object) } : null;
+	});
 	parked.forEach(suspendAnimation);
 	posedUuids = parked;
 	return () => {
 		posedUuids = [];
 		parked.forEach(resumeAnimation);
+		// back where they stood until the next tick poses them: a frame drawn before it showed everything at rest, in a
+		// film too (the tick and the drawing are two loops)
+		for (const s of stood) if (s?.object.parent) restoreBase(s.object, s.pose);
 	};
 });
 

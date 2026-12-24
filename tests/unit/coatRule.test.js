@@ -128,7 +128,7 @@ describe('fur by rule', () => {
 		for (let i = 0; i < n; i++) root[i * 4 + 3] = i < 400 ? 0.5 : i < 800 ? 0.05 : 4;
 		const f = fringeOf(2, { count: n, root, normal: v(3), lay: v(3), tuft: v(3), rand: v(4), uv: v(2) });
 		const of = (/** @type {number} */ from, /** @type {number} */ to, /** @type {boolean} */ fluff) => f.soft.filter((x, k) => (x === FLUFF) === fluff && f.from[k] >= from && f.from[k] < to).length;
-		expect([of(0, 400, false), of(0, 400, true), of(400, 800, false), of(400, 800, true), of(800, 1000, false), of(800, 1000, true)]).toEqual([400, 200, 400, 0, 400, 0]);
+		expect([of(0, 400, false), of(0, 400, true), of(400, 800, false), of(400, 800, true), of(800, 1000, false), of(800, 1000, true)]).toEqual([400, 200, 400, 0, 200, 0]);
 		f.soft.forEach((x, k) => x === FLUFF && expect(f.root[k * 4 + 3]).toBeLessThan(0.5));
 		expect(f.from.every((x, k) => !k || x >= f.from[k - 1])).toBe(true);
 	});

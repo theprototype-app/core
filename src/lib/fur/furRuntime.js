@@ -326,7 +326,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		geometry.instanceCount = n;
 		const coat = part(geometry, coatVertex, coatFragment, 'fur-coat', l.shadow);
 		if (own && !grass && l.fringe) {
-			const f = fringeOf(fine > 1 ? 4 : 2, own);
+			const f = fringeOf(fine > 1 ? 6 : 2, own);
 			const thin = new THREE.InstancedBufferGeometry();
 			thin.setIndex(index);
 			thin.setAttribute('position', geometry.attributes.position);

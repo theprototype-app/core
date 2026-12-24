@@ -1,6 +1,6 @@
 // THE SOFT EDGE OF A COAT (pure, lazy; the way long hair does it, hair/hairFringe.js). The coat is solid ribbons, each at least a
 // pixel wide, so its outline is needles. Over it a few of the same hairs are drawn once more, as thin as they are and see-through
-// by just that much: the ends of every second one, and at the outline the short pale undercoat between them. Blended, not
+// by just that much: the ends of some, and at the outline the short pale undercoat between them. Blended, not
 // sorted: what lies behind a hair is nearly its colour. Where each is drawn is furShader.js FUR_FRINGE.
 
 /** what a hair of the fringe is: 0 and 1 = the two thin ends of a ribbon, 2 = one of the undercoat */
@@ -9,7 +9,7 @@ export const FLUFF = 2;
 const FACE = 0.13;
 
 /** Which hairs, in the coat's own order, so that both leave together with distance; the undercoat's own turn and length are new.
- * @param {number} every one hair in so many ends thin, one more has fluff beside it: a coat of many fine hairs needs fewer
+ * @param {number} every one hair in so many ends thin (of long hair every second one), every second hair has fluff beside it
  * @param {{ count: number, root: Float32Array, normal: Float32Array, lay: Float32Array, tuft: Float32Array, rand: Float32Array, uv: Float32Array }} roots coatCore.js growCoat
  * @returns {{ many: number, from: Uint32Array, soft: Float32Array, root: Float32Array, normal: Float32Array, lay: Float32Array, tuft: Float32Array, rand: Float32Array, uv: Float32Array }} from = the coat's hair each one is of */
 export function fringeOf(every, roots) {
@@ -17,8 +17,8 @@ export function fringeOf(every, roots) {
 	const list = [];
 	for (let i = 0; i < roots.count; i++) {
 		const length = roots.root[i * 4 + 3];
-		if (length > 1 || i % every === 0) list.push(i, 0, i, 1);
-		else if (i % every === every >> 1 && length > FACE) list.push(i, FLUFF);
+		if (length > 1 ? i % 2 === 0 : i % every === 0) list.push(i, 0, i, 1);
+		else if (i % 2 === 1 && length > FACE && length <= 1) list.push(i, FLUFF);
 	}
 	const many = list.length / 2;
 	const out = { many, from: new Uint32Array(many), soft: new Float32Array(many) };

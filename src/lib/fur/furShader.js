@@ -133,13 +133,14 @@ void hsStrand() {
 	vec3 lay = normalize(R * aLay), across = cross(up, lay);
 	float len = fuForm.x * aRoot.w * mix(0.72, 1.08, aRand.z) * mix(1.0, 0.55 + 0.65 * aRand.w, grass) * (1.0 + 0.1 * log2(fuGrow));
 #ifndef FUR_FRINGE
-	len *= 1.0 - 0.1 * fuSoft;
+	len *= 1.0 - fuSoft * 0.34 * fract(aRand.z * 7.13 + aRand.x) * step(aRoot.w, 1.0); // uneven ends: thinner and thinner outwards, not a brush
 #endif
 	// each hair goes a little its own way, each tuft more so
 	float turn = ((aRand.x - 0.5) * 0.9 + (aRand.y - 0.5) * 1.5) * fuForm.z * mix(1.0, 4.0, grass);
 	lay = lay * cos(turn) + across * sin(turn);
 	float lie = clamp(fuForm.y * mix(1.0, 0.5 + 1.6 * aRand.z, grass) + (aRand.w - 0.5) * 0.5 * fuForm.z + 0.3 * hsWet, 0.0, 1.0);
 	lie = mix(1.0, lie, mix(smoothstep(0.02, 0.5, aRoot.w), 1.0, grass)); // short coats lie flat
+	lie = mix(lie, 0.93, 0.8 * (1.0 - grass) * smoothstep(0.55, 0.85, aRoot.w)); // long hair lies along the body, or a tail is a bottle brush
 	float hang = (1.0 - grass) * smoothstep(1.02, 1.6, aRoot.w); // a mane, a horse's tail: longer than any coat, it falls
 	vec3 low = normalize(mix(up * mix(1.0, 0.45, lie) + lay * lie * 0.7, up * 0.35 + lay * 0.9 + fuFall * 0.15, hang)); // out over the neck first
 	vec3 high = normalize(up * mix(1.0, 0.16, lie) + lay * lie + fuFall * mix(0.12 + 0.5 * (1.0 - hsForm.z) + 0.3 * hsWet, /* long hair hangs */ 0.75 * lie * aRand.x + 0.2 * hsWet, grass) + fuSway(root, up, aRand.x));
@@ -200,7 +201,7 @@ void hsStrand() {
 	hsP = p + side * position.x * width;
 	hsT = T;
 	hsN = normalize(up + lay * 1.2 * hang + T * 0.25 * (1.0 - grass) - normalize(tuft + up * 1e-5) * t * (0.35 + 0.9 * hsWet));
-	hsK = vec4(t, position.x * 2.0, mix(mix(0.25, 0.42, grass), 1.0, t) * mix(0.8, 1.0, aRand.w) * (1.0 + hang * (0.6 + 1.6 * aRand.y)), px / sqrt(keep)); // long hair has light in it, lock by lock
+	hsK = vec4(t, position.x * 2.0, mix(mix(0.25, 0.42, grass), 1.0, t) * mix(0.8, 1.0, aRand.w) * (1.0 + hang * (0.3 + 0.9 * aRand.y)) * (1.0 + 0.7 * (1.0 - grass) * max(0.0, dot(up, fuFall))), px / sqrt(keep)); // long hair has light in it, lock by lock
 #ifdef FUR_FIELD
 	// far grass is on its way into the ground: its colour (soil() in furCore.js), its light
 	float plain = 0.88 * clamp(log2(fuGrow) / 4.0, 0.0, 1.0);
@@ -237,7 +238,7 @@ void hsStrand() {
 	hsT = normalize(up * mix(0.9, 0.34, lie) + lay * lie * 1.5 * h);
 	hsN = up;
 	hsGone = false; // a bare corner lies on the skin: thrown away, it would drag its triangle across the picture
-	hsK = vec4(h, 0.0, h, 1.0);
+	hsK = vec4(h, 0.0, h * (1.0 + 0.9 * max(0.0, dot(up, fuFall))), 1.0); // the ground throws light back under a belly
 	vFuAt = vec4(position, aLay.w);
 	vFuLay = aLay.xyz;
 }
@@ -319,7 +320,7 @@ if (fuTime.z > 0.5) {
 const tipped = (s) =>
 	s
 		.replace('#include <common>', '#include <common>\nuniform vec4 fuTip;\nuniform vec4 fuTime;')
-		.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb += vec3(0.022, 0.017, 0.014) * max(0.0, vHsK.z - 1.0); // black hair is never black: only long hair goes over 1\ndiffuseColor.rgb = mix(diffuseColor.rgb, fuTip.rgb, fuTip.a * smoothstep(0.25, 1.0, vHsK.x) * mix(0.6, 1.0, smoothstep(1.0, 4.0, vHsK.w)));' + BLADE);
+		.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb += vec3(0.022, 0.017, 0.014) * (max(0.0, vHsK.z - 1.0) + (fuTime.z > 0.5 ? 0.0 : 0.55 * vHsR.x)); // black hair is never black\ndiffuseColor.rgb = mix(diffuseColor.rgb, fuTip.rgb, fuTip.a * smoothstep(0.25, 1.0, vHsK.x) * mix(0.6, 1.0, smoothstep(1.0, 4.0, vHsK.w)));' + BLADE);
 
 const SHADE_AT = 'worldPosition.xyz += normalize(hsN) * (hsForm.y + hsForm.x * 20.0);';
 /** @param {string} s @param {boolean} lit */

@@ -85,7 +85,8 @@
 	import { tickAnimationPreview, captureAutoKey, playheadOf } from '$lib/animationPreview';
 	import { tickSequences } from '$lib/sequenceBoot'; // boot-diet-195 (player lazy) / 48 S2: the Timeline's runs
 	import { tickConstraints, holdConstraints, releaseConstraints, updateConstraintHelpers } from '$lib/rig/constraintHub.js'; // 102 M7 (the solver loads on first use)
-	import { drawMode, drawTool, strokePointFromRay, endStroke, setDrawScene } from '$lib/drawMode';
+	import { drawMode, drawTool, strokePointFromRay, endStroke, cancelStroke as cancelDraw, setDrawScene } from '$lib/drawMode';
+	import { brushFingers, brushTouchHeld, holdBrushTouch } from '$lib/brushTouch';
 	import { splinePlaceFromRay, splineToolActive, finishSpline } from '$lib/splineTool';
 	import { flattenPicking, flattenPickClick } from '$lib/flattenActions';
 	import { onLodProxyMoved, onLodProxyDragChanged } from '$lib/lodLevelEdit';
@@ -667,6 +668,16 @@
 	// 132: never show the transform gizmo without a real selection — a fresh
 	// reload used to leave it attached/visible at the origin with nothing to edit
 	// 53 A2: the High contrast theme's gizmo — bigger, axis hues from the theme's tokens
+	// a brush in hand: one finger never turns the view (brushTouch.js)
+	let releaseBrush: (() => void) | null = null;
+	$: brushArmed = !!$sculptObject || (!!$drawMode && $drawTool !== 'spline');
+	const holdBrush = (on: boolean) => {
+		if (on === !!releaseBrush) return;
+		releaseBrush?.();
+		releaseBrush = on ? holdBrushTouch() : null;
+	};
+	$: holdBrush(brushArmed);
+	onDestroy(() => holdBrush(false));
 	$: applyGizmoContrast($TControls, $highContrast);
 	$: if ($TControls && !$editingObject && !$faceEditObject && !$splineEditObject && !$selectedObject?.uuid && !$underlayGizmo) {
 		$TControls.visible = false;
@@ -972,6 +983,16 @@
 		// #20: is the marquee in progress selecting mesh ELEMENTS rather than objects?
 		let elementMarquee = false;
 		let sculptActive = false; // T-2 brush drag in progress
+		// the sculpt / paint / scatter brush and the freehand pen on touch: one finger is theirs, two are the camera's
+		const brush = brushFingers(() => {
+			if (sculptActive) {
+				if (scatterSelectArmed()) scatterTool()?.scatterSelectCancel();
+				else sculptTool()?.cancelStroke();
+			}
+			if (strokeActive) cancelDraw();
+			sculptActive = strokeActive = false;
+			hideCursor();
+		});
 		let lastSculptAt = 0;
 		// shift-drag box select (13). Annotated because this file is lang="ts" and the
 		// #20 element-marquee branch is a second assignment site — without a type the
@@ -1049,10 +1070,13 @@
 					return;
 				}
 			}
+			if (brushArmed && $TControls?.dragging) return; // a second finger while the gizmo is held: the gizmo keeps the gesture
+			if (brushArmed && !$isLocked && !$isVRMode && !brush.press(event)) return;
 			// draw mode: dragging paints a FREEHAND stroke instead of orbiting; the
 			// spline tool places its points on pointerUP instead (57.2)
 			if ($drawMode && $drawTool !== 'spline' && !$isLocked && !$isVRMode && captureOwns('draw')) {
 				strokeActive = true;
+				brush.own(event);
 				setOrbitEnabled(false);
 				setRayFromEvent(event);
 				strokePointFromRay(selectionRaycaster);
@@ -1066,6 +1090,7 @@
 					if ($TControls?.axis) return;
 					scatterSelectDown($sculptObject, event);
 					sculptActive = true;
+					brush.own(event);
 					setOrbitEnabled(false);
 					return;
 				}
@@ -1074,6 +1099,7 @@
 				const hit = terrain ? selectionRaycaster.intersectObject(terrain, !terrain.isMesh)[0] : null; // 51-surface: a group host's children
 				if (hit) {
 					sculptActive = true;
+					brush.own(event);
 					lastSculptAt = performance.now();
 					setOrbitEnabled(false);
 					beginStroke($sculptObject);
@@ -1218,6 +1244,8 @@
 					y1: Math.max(marqueeStart[1], event.clientY)
 				};
 			}
+			brush.track(event);
+			if (brush.foreign(event) || brush.viewing()) return;
 			// 51 E4: the Scatter Select tool draws a box, never a brush ring
 			if ($sculptObject && scatterSelectArmed()) {
 				hideCursor();
@@ -1273,6 +1301,8 @@
 		};
 
 		const onPointerUp = (event) => {
+			brush.lift(event);
+			if (brush.foreign(event)) return;
 			if (modulePressOwned && event.button === 0) {
 				if (modulePress && event.pointerId !== modulePress.pointerId) return;
 				modulePressOwned = false;
@@ -1356,6 +1386,7 @@
 			}
 			if (sculptActive && event.button === 0) {
 				sculptActive = false;
+				brush.done();
 				setOrbitEnabled(true);
 				if ($sculptObject && scatterSelectArmed()) scatterSelectUp($sculptObject, event, camera.current);
 				else sculptEndStroke(); // flush the pending preview + ONE undoable snapshot
@@ -1363,6 +1394,7 @@
 			}
 			if (strokeActive && event.button === 0) {
 				strokeActive = false;
+				brush.done();
 				setOrbitEnabled(true);
 				endStroke();
 				return;
@@ -1606,6 +1638,8 @@
 		// 41 G4: a cancelled touch (the browser took the gesture, a call came in) lets the carry go
 		// where it is — a cancel is never a throw
 		const onPointerCancel = (event: PointerEvent) => {
+			if (sculptActive || strokeActive) return onPointerUp(event); // the stroke ends where the touch was taken
+			brush.lift(event);
 			if (!interactCarrying || event.pointerId !== interactCarryPointer) return;
 			interactCarrying = false;
 			cursorGrabEnd(false);
@@ -1741,6 +1775,7 @@
 					// 64-vector-edit: a tool (or module) that owns the press keeps it — a slow pen handle
 					// drag that starts with a still finger is not a long-press
 					if (modulePressOwned) return;
+					if (brushTouchHeld()) return; // one finger is the brush's, however long it rests
 					// gizmo-handle-long-press (1.89.1 HONOR): a finger held still on a gizmo handle is the
 					// HANDLE's press (the gizmo is already dragging, or names the handle under it) — a long
 					// press there must not open the menu over it; empty viewport still does

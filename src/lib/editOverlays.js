@@ -65,16 +65,21 @@ export const EDIT_OVERLAY_NAME = 'edit-overlay';
  *  `Outline.svelte` (which owns the effects and therefore the numbers). A Set, so
  *  a component remount that mints fresh layers only ever adds to what we scrub. */
 const outlineLayers = new Set();
+/** @type {Map<number, {has: (node: any) => boolean}>} who is outlined on each layer right now */
+const outlineMembers = new Map();
 
 /**
  * Tell this module which render layer an outline selection marks its members
  * with. Called by `Outline.svelte` for each of its two passes.
- * @param {number} layer @returns {() => void} deregister
+ * @param {number} layer @param {{has: (node: any) => boolean}} [members] that selection, live
+ * @returns {() => void} deregister
  */
-export function registerOutlineLayer(layer) {
+export function registerOutlineLayer(layer, members) {
 	if (Number.isInteger(layer) && layer > 0 && layer < 32) outlineLayers.add(layer);
+	if (members) outlineMembers.set(layer, members);
 	return () => {
 		outlineLayers.delete(layer);
+		outlineMembers.delete(layer);
 	};
 }
 
@@ -166,10 +171,11 @@ export function stripEditOverlays(root) {
  * Never disposes: the same object goes back on the same parent afterwards.
  *
  * ALSO parks the outline render layer, which is the half that stops NEW files
- * carrying the taint. The mask is put back VERBATIM, so a selected object keeps
- * its outline across the save: every toJSON caller parks and restores inside one
- * tick, and the async GLTF path behaves exactly as it already does for the
- * wireframe.
+ * carrying the taint. The mask is put back, so a selected object keeps its
+ * outline across the save. The async GLTF path can hold the park for seconds,
+ * and a person may deselect meanwhile: an outline layer goes back only on an
+ * object that is STILL in that outline's selection (a deselected one kept its
+ * outline on screen, because nothing could take the layer off again).
  * @param {any} root @returns {() => void}
  */
 export function parkEditOverlays(root) {
@@ -190,6 +196,9 @@ export function parkEditOverlays(root) {
 		restored = true;
 		parkedDepth = Math.max(0, parkedDepth - 1);
 		for (const entry of parked) entry.parent.add(entry.node);
-		for (const entry of masks) entry.node.layers.mask = entry.mask;
+		for (const { node, mask } of masks) {
+			node.layers.mask = mask;
+			for (const [layer, members] of outlineMembers) if (!members.has(node)) node.layers.disable(layer);
+		}
 	};
 }

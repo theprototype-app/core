@@ -26,8 +26,6 @@ import {
 	setAnimationState,
 	setAnimGraph,
 	hasAnimatedImport,
-	animatedImportPayload,
-	MAX_SAVED_BYTES,
 	threeClipOf
 } from '../animatedImports';
 import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '../history';
@@ -63,24 +61,6 @@ async function humanoid(want) {
 	return { root, h, hr };
 }
 
-/**
- * The size refusal: a model over the bytes a scene saves it with (and that is not a pack piece, which saves by
- * reference) would lose its pose on a reload. null = fine.
- * @param {any} root
- */
-export function sizeRefusal(root) {
-	const bytes = /** @type {any} */ (animatedImportPayload(root.uuid));
-	const n = Number(bytes?.byteLength) || 0;
-	if (root.userData?.animRef?.path || n <= MAX_SAVED_BYTES) return null;
-	const mb = (/** @type {number} */ x) => Math.round((x / 1048576) * 10) / 10 + ' MB';
-	return {
-		error: label(root) + ' is ' + mb(n) + ', over the ' + mb(MAX_SAVED_BYTES) + ' a scene saves a rigged model with: a pose on it would not come back after a reload. Nothing was changed.',
-		refused: true,
-		size: n,
-		limit: MAX_SAVED_BYTES
-	};
-}
-
 /** `rig` limit constraints on the joints this pose named @param {any} root @param {Record<string, string>} map @param {string[]} bones */
 function limitsOn(root, map, bones) {
 	const list = Array.isArray(root.userData?.constraints) ? root.userData.constraints : [];
@@ -112,8 +92,6 @@ export async function poseCharacter(spec) {
 	const rest = restOf(snap);
 	const check = checkJoints(spec.joints, h.map, rest.bones);
 	if (!check.ok) return { error: 'nothing was posed: ' + check.errors.join('; '), joints: jointFacts(rest, h.map).joints };
-	const big = sizeRefusal(root);
-	if (big) return big;
 	const name = String(spec.clip || POSE_CLIP).trim().slice(0, 80) || POSE_CLIP;
 	const ref = clipRefsOf(root).find((r) => r.name === name);
 	if (!ref && clipInfo(root.uuid).some((c) => c.name === name))
@@ -161,8 +139,6 @@ export async function animateCharacter(spec) {
 	const rest = restOf(snap);
 	const check = checkMotionKeys(spec.keys, h.map, rest.bones);
 	if (!check.ok) return { error: 'nothing was written: ' + check.errors.slice(0, 8).join('; '), joints: jointFacts(rest, h.map).joints };
-	const big = sizeRefusal(root);
-	if (big) return big;
 	const name = String(spec.clip || MOTION_CLIP).trim().slice(0, 80) || MOTION_CLIP;
 	const ref = clipRefsOf(root).find((r) => r.name === name);
 	if (!ref && clipInfo(root.uuid).some((c) => c.name === name))

@@ -37,7 +37,8 @@
 		['curl', 'Curl'],
 		['hold', 'Hold'],
 		['volume', 'Volume'],
-		['cover', 'Grows down to']
+		['cover', 'Grows down to'],
+		['sway', 'Moves in the wind']
 	];
 	const combs = [
 		{ value: 'down', label: 'Down' },

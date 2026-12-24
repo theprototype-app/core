@@ -60,7 +60,7 @@ export function sceneView(camera, controls) {
  * needs base poses (the session builder does).
  * @param {'scene' | 'autosave'} target
  * @param {any} group the objects group
- * @param {{ graphs?: any, refsOnly?: boolean, annotations?: any[], camera?: any, controls?: any }} [opts]
+ * @param {{ graphs?: any, refsOnly?: boolean, fullModels?: boolean, annotations?: any[], camera?: any, controls?: any }} [opts]
  *   `graphs`: already captured (autosave takes them before its slow export)
  * @returns {Record<string, any>}
  */
@@ -78,7 +78,7 @@ export function captureSceneFields(target, group, opts = {}) {
 		...(snapshot ? {} : gameFields()),
 		// animated imports are saved as their ORIGINAL bytes: toJSON and a glTF export carry no
 		// AnimationClip and mangle rigs
-		animated: animatedImportsSnapshot(group, snapshot ? undefined : { refsOnly: opts.refsOnly }),
+		animated: animatedImportsSnapshot(group, snapshot ? undefined : { refsOnly: opts.refsOnly, fullModels: opts.fullModels }),
 		animations: animationsSnapshot(),
 		// H1: the full graph map (2.0: the scene graph is no longer written a second time as top-level `nodes` / `edges`)
 		graphs,

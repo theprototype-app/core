@@ -48,9 +48,9 @@ h.run(async () => {
 	h.check(!long.error, '2. and long hair: ' + short(long));
 	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.length === 2 && w.strands[0]?.strands > 1000 && w.strands[0].broken === 0, '2. strands grow on the host', 30000);
 	await h.eventually(() => onHost(A.page, head), (w) => w.strands[0]?.low < 1, '2. they hang below the head', 20000);
-	const tuned = await set({ hairCurl: 0.6, hairColor: '#aa3311' });
+	const tuned = await set({ hairCurl: 0.6, hairColor: '#aa3311', hairSway: 0 });
 	h.check(!tuned.error, '2. the fields tune it: ' + short(tuned));
-	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.curl === 0.6 && w.hair?.color === '#aa3311', '2. the host has the curl and the colour', 20000);
+	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.curl === 0.6 && w.hair?.color === '#aa3311' && w.hair?.sway === 0, '2. the host has the curl, the colour and no wind', 20000);
 	const bad = await set({ hairCurl: 40 });
 	h.check((await onHost(A.page, head)).hair?.curl === 0.6, '2. a value out of range changes nothing: ' + short(bad));
 

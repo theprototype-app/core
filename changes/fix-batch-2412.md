@@ -1,0 +1,8 @@
+- **A sky on a big saved scene comes by itself.** When the storage is busy reading the scene, the sky is asked for again once the scene has loaded, and Sky image says it is still loading. It used to give up and leave the scene black.
+- **A sky that arrives late is as bright as one that was there first.** With Ambient occlusion on, highlights stayed clipped until the effects were switched off and on.
+- **No outline is left behind** after you deselect while the scene is being saved.
+- **New node: Light Flicker** (fire, candle, lantern). Put it on a light or a lantern model; wire a Latch into level to light it and put it out. Everyone sees the same flame. The connected AI adds it as `lightflicker`.
+- **Groups made by the connected AI have their pivot in the middle of their members**, so the move handles stand on the group. A call with a wrong field makes nothing and says what to send.
+- **Building with a program**: a one-sided ground or floor that faces down is named in the answer, and the help says how points and the `turn` texture direction work.
+- **Asset search by the connected AI** finds what matches any of several words, the best match first.
+- **Wind, rain and storm have a question of their own, and it now says so**, as does the AI's waiting answer: an Always for the sky does not cover them. Nothing about what is allowed has changed.

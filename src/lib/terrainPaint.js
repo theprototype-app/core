@@ -133,7 +133,7 @@ function brushIndexOf(object) {
 
 // ---- paint -----------------------------------------------------------------------------
 
-/** @type {{uuid: string, before: Uint8Array | null, res: number, changed: boolean} | null} */
+/** @type {{uuid: string, before: Uint8Array | null, res: number, changed: boolean, sent?: boolean, block: any} | null} */
 let paintStroke = null;
 let lastPaintPreview = 0;
 
@@ -150,7 +150,7 @@ export function beginPaintStroke(uuid) {
 		s = liveSplat(object);
 	}
 	if (!s) return false;
-	paintStroke = { uuid, before, res: s.res, changed: false };
+	paintStroke = { uuid, before, res: s.res, changed: false, block: object.userData.terrainSplat };
 	return true;
 }
 
@@ -181,6 +181,7 @@ export function paintStrokeMove(uuid, x, z, dt, radius, strength) {
 		lastPaintPreview = now;
 		const s = liveSplat(objectOf(uuid));
 		if (s) sendSplat(uuid, s.bytes, s.res);
+		paintStroke.sent = true;
 	}
 }
 
@@ -213,6 +214,17 @@ export function endPaintStroke() {
 	applyTerrainSplat(stroke.uuid, s.bytes, s.res);
 	sendSplat(stroke.uuid, after, s.res);
 	recordEntry({ kind: 'terrainSplat', uuid: stroke.uuid, before: { bytes: stroke.before, res: stroke.res }, after: { bytes: after, res: s.res } });
+}
+
+/** Drop the open paint stroke: the map goes back as it was (on the peers too), no undo step. */
+export function cancelPaintStroke() {
+	const stroke = paintStroke;
+	// the map was changed under the stroke (an undo, a peer's edit): `before` is not its past any more, so the stroke ends
+	if (stroke && objectOf(stroke.uuid)?.userData.terrainSplat !== stroke.block) return endPaintStroke();
+	paintStroke = null;
+	if (!stroke || (!stroke.changed && stroke.before)) return;
+	applyTerrainSplat(stroke.uuid, stroke.before, stroke.res);
+	if (stroke.sent) sendSplat(stroke.uuid, stroke.before, stroke.res);
 }
 
 registerHistoryKind('terrainSplat', (entry, state) => {
@@ -325,7 +337,7 @@ export function splatResolutionOf(uuid) {
 // ---- scatter ----------------------------------------------------------------------------
 
 /** @type {{uuid: string, before: any, key: string, list: any[], set: any, others: any[], changed: boolean, seed: number,
- *   generated: any[], erased: Set<string>, mesh?: boolean} | null} */
+ *   generated: any[], erased: Set<string>, mesh?: boolean, sent?: boolean, block?: any} | null} */
 let scatterStroke = null;
 let lastScatterPreview = 0;
 
@@ -467,6 +479,7 @@ export function scatterAt(uuid, x, z, radius, y = 0) {
 	if (delta) {
 		st.changed = true;
 		applyTerrainScatter(uuid, strokeBlock(st, b));
+		st.block = object.userData.terrainScatter;
 	}
 	return delta;
 }
@@ -518,6 +531,7 @@ function meshScatterAt(st, object, b, x, y, z, worldRadius) {
 	if (delta) {
 		st.changed = true;
 		applyTerrainScatter(st.uuid, strokeBlock(st, b));
+		st.block = objectOf(st.uuid)?.userData?.terrainScatter;
 	}
 	return delta;
 }
@@ -528,6 +542,7 @@ export function scatterStrokeMove(uuid, x, z, radius, y = 0) {
 	const now = performance.now();
 	if (now - lastScatterPreview > PREVIEW_MS) {
 		lastScatterPreview = now;
+		if (scatterStroke) scatterStroke.sent = true;
 		send({ type: 'objectparams', parameter: 'terrainScatter', uuid, terrainScatter: objectOf(uuid)?.userData?.terrainScatter ?? null });
 	}
 }
@@ -539,6 +554,16 @@ export function endScatterStroke() {
 	const after = objectOf(st.uuid)?.userData?.terrainScatter ?? null;
 	send({ type: 'objectparams', parameter: 'terrainScatter', uuid: st.uuid, terrainScatter: after });
 	recordEntry({ kind: 'terrainScatter', uuid: st.uuid, before: { block: st.before }, after: { block: after } });
+}
+
+/** Drop the open scatter stroke: what it added or erased goes back (on the peers too), no undo step. */
+export function cancelScatterStroke() {
+	const st = scatterStroke;
+	if (st?.changed && objectOf(st.uuid)?.userData?.terrainScatter !== st.block) return endScatterStroke(); // changed under it, as above
+	scatterStroke = null;
+	if (!st?.changed || !objectOf(st.uuid)) return;
+	applyTerrainScatter(st.uuid, st.before);
+	if (st.sent) send({ type: 'objectparams', parameter: 'terrainScatter', uuid: st.uuid, terrainScatter: st.before });
 }
 
 registerHistoryKind('terrainScatter', (entry, state) => {

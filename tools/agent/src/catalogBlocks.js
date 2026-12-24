@@ -5,7 +5,7 @@
 //   2. the name scan: a backticked tool, family, action or field name in hand-written text must exist in the catalog
 //   3. the lock: sha256 of catalog.json's bytes, committed by a repo as catalog.lock beside what it generated
 // Nothing here is model-facing: the tools' own text is the catalog's. Core: `npm run catalog` (blocks, --check) and
-// `npm run check:catalog-names`. Elsewhere: `npx theprototype-agent catalog blocks|scan|lock` (see README).
+// `npm run check:catalog-names`. Elsewhere: `npx -p @theprototype/agent theprototype-agent catalog blocks|scan|lock` (see README).
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';

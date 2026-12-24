@@ -12,7 +12,7 @@ const obj = () => ({ uuid: 'o1', visible: true, scale: { x: 0, y: 0, z: 0, set(x
 
 describe('Effects family: the apply lives in the definition', () => {
 	it('every moved type has exactly one runtime slot; jiggle keeps its own runtime', () => {
-		for (const t of ['pulse', 'blink', 'lightswitch', 'lightintensity', 'lightcycle', 'highlight', 'pressbutton'])
+		for (const t of ['pulse', 'blink', 'lightswitch', 'lightintensity', 'lightflicker', 'lightcycle', 'highlight', 'pressbutton'])
 			expect(typeof nodeTickOf(t), t).toBe('function');
 		// order 0 first (sound, particles), then the animation players (NODE-01 part c, order 1)
 		expect(corePairTicks().map(([t, p]) => [t, p.stamp])).toEqual([
@@ -87,7 +87,7 @@ describe('Effects family: the apply lives in the definition', () => {
 
 	it('flowRuntime holds no Effects type compare any more', () => {
 		const src = readFileSync(new URL('../../src/lib/flowRuntime.js', import.meta.url), 'utf8');
-		for (const t of ['pulse', 'blink', 'lightswitch', 'lightintensity', 'lightcycle', 'pressbutton', 'sound', 'particle'])
+		for (const t of ['pulse', 'blink', 'lightswitch', 'lightintensity', 'lightflicker', 'lightcycle', 'pressbutton', 'sound', 'particle'])
 			expect(src.match(new RegExp(`type [!=]== '${t}'`, 'g')) ?? [], t).toEqual([]);
 	});
 });

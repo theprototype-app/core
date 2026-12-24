@@ -72,7 +72,9 @@
 		!hdri
 			? ''
 			: $hdriStatus.state === 'loading'
-				? 'Loading…'
+				? $hdriStatus.retrying
+					? 'Still loading: it shows as soon as the scene has been read.'
+					: 'Loading…'
 				: $hdriStatus.state === 'missing'
 					? 'Waiting for the file from a peer. The flat sky shows meanwhile.'
 					: $hdriStatus.state === 'unavailable'

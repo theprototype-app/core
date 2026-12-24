@@ -206,7 +206,7 @@ describe('96 create_bones: the tool as it is listed', () => {
 		expect(FAMILY_ACTIONS.edit_shape.bones).toBe('create_bones');
 		const fn = BONES_AI_TOOLS[0].function;
 		expect(fn.parameters.required).toEqual(['object']);
-		expect(Object.keys(fn.parameters.properties)).toEqual(['object', 'bones', 'chains', 'space', 'blend', 'parts']);
+		expect(Object.keys(fn.parameters.properties)).toEqual(['object', 'bones', 'chains', 'space', 'blend', 'parts', 'skin', 'mouth', 'landmarks']);
 	});
 
 	it('the agent log says what it did and which object it touched', () => {

@@ -294,7 +294,7 @@ export function normalizeAll(uuid) {
 
 // ---- the brush -------------------------------------------------------------------------------
 
-/** @type {{uuid: string, bone: string, meshes: {mesh: any, positions: Float32Array}[], dirty: boolean} | null} */
+/** @type {{uuid: string, bone: string, meshes: {mesh: any, positions: Float32Array, index: any, weight: any}[], dirty: boolean, played: boolean} | null} */
 let stroke = null;
 
 /**
@@ -307,7 +307,13 @@ export function beginStroke(uuid, bone) {
 	stroke = {
 		uuid,
 		bone,
-		meshes: skinnedMeshes(uuid).map((mesh) => ({ mesh, positions: bindGeometry(mesh).positions })),
+		played: !!state?.playing,
+		meshes: skinnedMeshes(uuid).map((mesh) => ({
+			mesh,
+			positions: bindGeometry(mesh).positions,
+			index: mesh.geometry.attributes.skinIndex.array.slice(),
+			weight: mesh.geometry.attributes.skinWeight.array.slice()
+		})),
 		dirty: false
 	};
 }
@@ -337,6 +343,22 @@ export function strokeAt(world, radius, strength) {
 		stroke.dirty = true;
 	}
 	return touched;
+}
+
+/** Drop the stroke: the weights go back as they were (nothing was sent). */
+export function cancelStroke() {
+	const s = stroke;
+	stroke = null;
+	if (s?.played) setAnimationState(s.uuid, { playing: true }); // the press had stopped its clip
+	if (!s?.dirty) return;
+	for (const { mesh, index, weight } of s.meshes) {
+		const { skinIndex, skinWeight } = mesh.geometry.attributes;
+		skinIndex.array.set(index);
+		skinWeight.array.set(weight);
+		skinIndex.needsUpdate = true;
+		skinWeight.needsUpdate = true;
+	}
+	pokeScene();
 }
 
 /** End the stroke: write the painted weights into the file and send it (one undo step) */

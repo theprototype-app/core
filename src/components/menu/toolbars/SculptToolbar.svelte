@@ -20,6 +20,7 @@
 	import ToolboxWindow from '../../ui/ToolboxWindow.svelte';
 	import ThemedSelect from '../../ui/ThemedSelect.svelte';
 	import Checkbox from '../../ui/Checkbox.svelte';
+	import { brushPinchZoom } from '$lib/brushTouch.js';
 	import { gizmoSuppressed, objectsGroup, sceneRevision } from '../../../stores/sceneStore';
 	// 47 T1/T2: the Paint (splat layers) and Scatter (instances) brushes ride this toolbox —
 	// same session, lock, radius and strength; their own options show while they are armed
@@ -420,6 +421,13 @@
 			</div>
 			{/if}
 		{/if}
+
+		<div class="tbx-row text-xs" title="With the brush in hand two fingers turn the view. Switch this on to zoom with them too.">
+			<label class="flex items-center gap-1.5">
+				<Checkbox id="sculpt-pinch-zoom" label="Two-finger zoom" checked={$brushPinchZoom} onchange={(v) => brushPinchZoom.set(!!v)} />
+				Two-finger zoom
+			</label>
+		</div>
 
 		<!-- DISPLAY: gizmo opt-in — sculpt entry always suppresses the transform
 		     gizmo so a stray drag can't move the object; this re-enables it -->

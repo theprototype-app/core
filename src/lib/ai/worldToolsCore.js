@@ -306,7 +306,8 @@ export function queryWords(q) {
 }
 
 /**
- * How well a row matches: every word must appear in its name or tags (a word in the name counts more), else 0.
+ * How well a row matches: each word found in its name or tags adds to the score (a word in the name counts more), and a
+ * row with more of the words always comes before one with fewer; none = 0.
  * An empty query lists everything at 1. @param {{name: string, tags?: string[]}} row @param {string[]} words
  */
 export function scoreAsset(row, words) {
@@ -314,14 +315,17 @@ export function scoreAsset(row, words) {
 	const name = String(row.name ?? '').toLowerCase();
 	const tags = (row.tags ?? []).map((t) => String(t).toLowerCase()).join(' ');
 	let score = 0;
+	let hits = 0;
 	for (const w of words) {
+		const was = score;
 		if (name === w) score += 6;
 		else if (new RegExp('\\b' + w).test(name)) score += 4;
 		else if (name.includes(w)) score += 2;
 		else if (tags.includes(w)) score += 1;
-		else return 0;
+		if (score > was) hits++;
 	}
-	return score;
+	// the best score of one word is 6: a word more outweighs any of them
+	return hits && score + hits * 100;
 }
 
 /**

@@ -26,7 +26,7 @@ import { beginLoad, endLoad, progress, slice, updateLoad, onCancel, isLive, Load
 // 36 L2: the saved view is applied at the START of a restore (startView.js)
 import { beginStartView, settleStartView, sceneHoldsCamera } from './startView';
 import { startSimOnLoad } from './sim/simOnLoad.js';
-import { animatedImportsRestore, hasAnimatedImport } from './animatedImports';
+import { animatedImportsRestore, hasAnimatedImport, smallerCopiesPending } from './animatedImports';
 import { animations, animationsRestore } from './animationPreview';
 import { scenePost, scenePostRestore, scenePostSnapshot } from './scenePost';
 import { sessionNow } from './sessionClock';
@@ -442,6 +442,45 @@ function unsavedObjects(group) {
 	return (group?.children ?? []).filter((/** @type {any} */ c) => !isTransient(c)).length;
 }
 
+/**
+ * A7: a snapshot over its limit, without the biggest rigged models' own files: largest first, and only when leaving
+ * them out makes it fit. One is left out only while its still shape is in `scene` (a hidden model is not). A crash
+ * copy short of a skeleton is worth more than none; it is said now, and again at the restore (`leftOut`). A scene the
+ * person saves is never cut.
+ * @param {any} snapshot @param {number} [max]
+ * @returns {any | null} the smaller snapshot; null = nothing to do, or it would not help
+ */
+export function snapshotWithoutBiggest(snapshot, max = MAX_SNAPSHOT_BYTES) {
+	let over = estimateSnapshotBytes(snapshot) - max;
+	if (over <= 0) return null;
+	const shapes = new Set((snapshot.scene?.nodes ?? []).map((/** @type {any} */ n) => n?.extras?.__uuid));
+	/** @type {any[]} */
+	const left = [];
+	for (const e of (snapshot.animated ?? [])
+		.filter((/** @type {any} */ e) => e?.bytes && shapes.has(e.uuid))
+		.sort((/** @type {any} */ a, /** @type {any} */ b) => b.bytes.length - a.bytes.length)) {
+		if (over <= 0) break;
+		left.push(e);
+		over -= e.bytes.length;
+	}
+	if (over > 0) return null;
+	return { ...snapshot, animated: snapshot.animated.filter((/** @type {any} */ e) => !left.includes(e)), leftOut: left.map((e) => String(e.name || 'Model')) };
+}
+
+/** @param {any} names a snapshot's `leftOut` */
+const namesOf = (names) => names.slice(0, 5).map((/** @type {any} */ n) => '"' + String(n).slice(0, 80) + '"').join(', ') + (names.length > 5 ? ' and ' + (names.length - 5) + ' more' : '');
+/** the models a person was told about, as said */
+let saidLeftOut = '';
+/** how often the saved session was cleared by the person (clearSavedSession) */
+let clearedCount = 0;
+/** @param {string[]} names */
+function sayLeftOut(names) {
+	const list = namesOf(names);
+	if (list === saidLeftOut) return;
+	saidLeftOut = list;
+	showInfoToast('autosave-partial', 'This scene is too large to autosave whole. After a crash these would come back as still shapes, without bones and clips: ' + list + '. Save the scene yourself to keep everything.');
+}
+
 async function writeSnapshot() {
 	// the store reads the root the renderer draws, before anything is counted or exported: a store
 	// left on an emptier root would export nothing while the scene shows objects (the scene-file
@@ -495,9 +534,11 @@ async function writeSnapshot() {
 	// never overwrite a good snapshot with emptiness
 	if (!scene && nodes.length === 0 && Object.keys(graphs).length <= 1) return;
 	const fields = captureSceneFields('autosave', group, { graphs, annotations: annotationsSnapshot() });
+	const copies = smallerCopiesPending(); // A7: read now, they may be done before the write is
+	const clearedAtStart = clearedCount;
 	fields.animated = fields.animated?.map((/** @type {any} */ e) => ({ ...e, ...written?.places.get(e.uuid) }));
 	/** @type {any} */
-	const snapshot = {
+	let snapshot = {
 		ts: Date.now(),
 		// dataloss-restore: the last change this copy holds (0 = none since boot: it holds the loaded scene)
 		changedAt: covers,
@@ -534,6 +575,8 @@ async function writeSnapshot() {
 	};
 	const secret = privateAtStart ?? privateSceneNow();
 	if (secret !== null) snapshot.keptPrivate = secret || 'Private scene';
+	const cut = snapshotWithoutBiggest(snapshot);
+	if (cut) snapshot = cut;
 	const bytes = estimateSnapshotBytes(snapshot);
 	autosaveStatus.update((state) => ({ ...state, lastBytes: bytes }));
 	try {
@@ -573,6 +616,19 @@ async function writeSnapshot() {
 			lastError: null
 		}));
 		dismissToastById('autosave-failed');
+		if (cut) {
+			sayLeftOut(cut.leftOut);
+			// a smaller copy on its way may make it fit: written once more then, not only after the next edit
+			void copies?.then(() => {
+				if (clearedCount !== clearedAtStart) return; // the person cleared the saved session meanwhile
+				dirty = true;
+				schedule();
+			});
+		}
+		else {
+			saidLeftOut = '';
+			dismissToastById('autosave-partial');
+		}
 	} catch (error) {
 		log('warn', 'autosave', 'snapshot save failed', String(error));
 		const full = isQuotaError(error);
@@ -1182,6 +1238,8 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 		// twin the GLTF export wrote — and authored tracks from the snapshot
 		await animatedImportsRestore(sideFields.animated ?? [], share, () => isLive(job));
 		if (!isLive(job)) return null; // superseded while the rigs parsed
+		if (Array.isArray(snapshot.leftOut) && snapshot.leftOut.length)
+			showInfoToast('autosave-restored-partial', 'Restored as still shapes, without bones and clips, because the scene was too large to autosave whole: ' + namesOf(snapshot.leftOut) + '. If you saved this scene, open that file instead.');
 		animationsRestore(sideFields.animations ?? {});
 		// CONV-01: a draft kept by an older app holds graph nodes that have a library form now: the same
 		// step a scene file gets (the door's U08), before its library map and its graphs go in
@@ -1331,6 +1389,7 @@ export async function clearEarlierCopy() {
 }
 
 export async function clearSavedSession() {
+	clearedCount++;
 	await idbDelete('latest');
 	await idbDelete(EARLIER_KEY);
 	earlierMeta = null;

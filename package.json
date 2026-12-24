@@ -1,6 +1,6 @@
 {
 	"name": "theprototype.app",
-	"version": "2.7.0",
+	"version": "2.7.1",
 	"license": "MIT",
 	"repository": {
 		"type": "git",
@@ -18,7 +18,7 @@
 		"catalog:codemod": "node scripts/catalog-codemod.cjs",
 		"check:catalog-names": "node tools/agent/src/cli.js catalog scan README.md MODULES.md AGENTS.md AGENT-SESSIONS.md static/llms.txt tools/agent/README.md tools/agent/CLAUDE.md --allow scripts/catalog-names-allow.txt",
 		"preview": "vite preview",
-		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"check": "svelte-kit sync && node --max-old-space-size=8192 node_modules/svelte-check/bin/svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"format": "prettier --write .",
 		"lint": "prettier --check .",

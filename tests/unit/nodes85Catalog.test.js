@@ -15,6 +15,7 @@ const NODES_85 = /** @type {Record<string, boolean>} */ ({
 	scaleto: true,
 	lightswitch: true,
 	lightintensity: true,
+	lightflicker: true,
 	lightcycle: true,
 	windsway: true,
 	waterflow: true,

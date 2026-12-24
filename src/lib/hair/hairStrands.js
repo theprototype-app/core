@@ -345,7 +345,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		// how wet, by what the same water does to a bone chain
 		const spring = soaked(holder, dry);
 		const wet = Math.min(1, spring.gravity / 0.6);
-		const wind = hasWind() && windRt ? windRt.windPush([to[12], to[13], to[14]], spring.windFollow) : [0, 0, 0];
+		const wind = now.sway > 0 && hasWind() && windRt ? windRt.windPush([to[12], to[13], to[14]], spring.windFollow * now.sway * 2) : [0, 0, 0];
 		left = Math.min(left + dt, STEP * 4);
 		const p = { hold: now.hold * (1 - 0.7 * wet * (1 - 0.75 * now.hold ** 4)), gravity: 1 + 0.6 * wet, damping: 2.2 + 3 * wet, wind, gap: gap * (1 - 0.5 * wet), at: way, cling: 0.006 * (1 - now.hold) + wet * 0.1, fastest: 5 * Math.max(1, height * scale) };
 		// a long frame: the head goes its way step by step, not all of it in the first

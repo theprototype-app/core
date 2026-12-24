@@ -179,6 +179,28 @@ h.run(async () => {
 	await h.eventually(covers, (n) => n > 400, '5. and they are drawn 85 m from the middle', 15000);
 	h.check((await strands(A.page))[0].broken === 0, '5. every guide is a number');
 
+	// the wind row, as a person moves it: on the peer too, one step back, and the style stays what it is
+	const sway = (page) => page.evaluate(() => {
+		let g;
+		window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+		return g.getObjectByProperty('uuid', window.__longId)?.userData?.hair?.sway;
+	});
+	await A.page.evaluate(() => {
+		window.__tp.test.v1.objectActions.selectObject(window.__longId);
+		window.__tp.test.v1.inspectorClose.set(false);
+	});
+	const row = A.page.locator('#hair-sway');
+	h.check(await row.waitFor({ state: 'attached', timeout: 15000 }).then(() => true, () => false), '5. long hair has the wind row');
+	h.check(await A.page.evaluate(() => document.getElementById('hair-cover').getBoundingClientRect().top < document.getElementById('hair-sway').getBoundingClientRect().top && document.body.textContent.includes('Moves in the wind')), '5. it says "Moves in the wind", at the end of its sliders');
+	await setLong(A.page, { sway: 0 });
+	await h.eventually(() => sway(B.page), (v) => v === 0, '5. wind off reaches the peer', 15000);
+	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
+	await h.eventually(() => sway(B.page), (v) => v === 0.5, '5. and one undo puts it back on both', 15000);
+	await A.page.evaluate(() => {
+		window.__tp.test.v1.objectActions.deselectObject();
+		window.__tp.test.v1.inspectorClose.set(true);
+	});
+
 	// ---- 6: a head that is left out of the picture takes its hair along (both leave it `visible`: only its layers say so)
 	const over = await A.page.evaluate(() => {
 		const s = window.__tp.test.v1;

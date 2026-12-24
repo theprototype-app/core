@@ -26,6 +26,7 @@
 	import { explorerDropTarget } from '$lib/explorerDropTarget.js';
 	import { showConfirm } from '$lib/confirmDialog';
 	import { notePointer, mayDraw } from '$lib/penInput';
+	import { brushPinchZoom } from '$lib/brushTouch.js';
 	import { unwrapBackends } from '$lib/uvUnwrap';
 	import {
 		uvActiveSlot, uvTool, uvBrushColor, uvBrushSize, uvPenPressure, uvFaceFilter, uvPaintTick, uvEditable, uvViewable, UV_WIRE_LIMIT, uvTriangles, materialsOf, slotCount,
@@ -516,7 +517,7 @@
 	// delegated handler, and a drag whose pointerdown never arrived then jumps by
 	// the pointer's ABSOLUTE position (the DragRow trap, 16-Q3). pointermove/up
 	// live on WINDOW so a drag survives leaving the canvas box.
-	let gesture = $state(/** @type {'idle'|'pan'|'drag'|'box'|'lasso'|'paint'|'pivot'|'pinch'} */ ('idle'));
+	let gesture = $state(/** @type {'idle'|'pan'|'drag'|'box'|'lasso'|'paint'|'pivot'|'pinch'|'still'} */ ('idle'));
 	// 103 H2: which pointer owns the gesture. A pen's or a finger's gesture listens to ITS pointer only, so a palm
 	// resting on the screen (or a second finger) cannot end the pen's stroke; a mouse gesture is as before.
 	let gestureId = -1;
@@ -902,6 +903,7 @@
 			return;
 		}
 		if (gesture === 'pinch') return;
+		if (gesture === 'idle' && $uvTool === 'paint' && e.pointerType === 'touch' && touches.size >= 2) return startPinch();
 		if (!target || !viewable.ok) return;
 		// a modal grab is running: its own capture handler commits on this press
 		if (grab.isModal()) return;
@@ -956,9 +958,10 @@
 		// The stroke opens ASYNChronously (the canvas has to carry the existing
 		// texture before the first dab), so claim the gesture NOW and let the
 		// pending moves queue behind the seed.
-		// 103 H2: once a pen is seen, a finger in Paint pans instead of drawing ("Pen only draws")
-		if ($uvTool === 'paint' && !mayDraw(e)) {
-			gesture = 'pan';
+		// With the brush in hand one finger only paints: beside the picture, or once a pen is seen ("Pen only draws"), it
+		// does nothing; two fingers move the picture (lib/brushTouch.js is the same rule in the viewport)
+		if ($uvTool === 'paint' && (!mayDraw(e) || (e.pointerType === 'touch' && besidePicture(x, y)))) {
+			gesture = 'still';
 			attachDragListeners();
 			return;
 		}
@@ -1063,6 +1066,12 @@
 		if (!extendKey(e)) pendingClear = true; // a plain marquee/click replaces
 	}
 
+	/** is a view point off the 0..1 picture, by more than a finger's slack? @param {number} x @param {number} y */
+	const besidePicture = (x, y) => {
+		const off = (/** @type {number} */ a, /** @type {number} */ b) => Math.max(a, b) < 0 || Math.min(a, b) > 1;
+		return off(toU(x - 12), toU(x + 12)) || off(toV(y - 12), toV(y + 12));
+	};
+
 	/** a pen's or a finger's gesture answers to its own pointer only */
 	const strictGesture = () => gestureType === 'pen' || gestureType === 'touch';
 
@@ -1096,7 +1105,8 @@
 		const [a, b] = pts;
 		const c = localPoint({ clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 });
 		const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
-		zoom = Math.min(Math.max((pinch.zoom * d) / pinch.d, 0.1), 32);
+		// with the brush in hand they only move the picture, unless its Two-finger zoom is on
+		if ($uvTool !== 'paint' || $brushPinchZoom) zoom = Math.min(Math.max((pinch.zoom * d) / pinch.d, 0.1), 32);
 		panX += c.x - toScreenX(pinch.u);
 		panY += c.y - toScreenY(pinch.v);
 	}
@@ -2278,7 +2288,7 @@
 							/>
 						</label>
 						<p class="mt-1 text-[10px] leading-relaxed text-text-faint">
-							Size is in texture pixels, so it paints the same width at any zoom. Two fingers pinch-zoom and pan.
+							Size is in texture pixels, so it paints the same width at any zoom. Two fingers move the picture.
 							Each stroke is one undo step; peers watch it live. A pen's pressure varies the
 							width, the opacity, or both; a mouse stroke is unchanged.
 						</p>

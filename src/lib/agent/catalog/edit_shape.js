@@ -445,8 +445,8 @@ export default {
 			full: 'create_bones',
 			title: 'Give a built object bones',
 			marks: { destructive: true },
-			actionBrief: 'A skeleton for a built mesh or part group.',
-			description: 'Give an object built in the app (one mesh, or a group of part meshes) a skeleton so it can bend. List bones as {name, parent, head: [x, y, z]} in the object\'s OWN space (rest rotations are identity; +y up), and / or chains for a tail, a neck or a leg: {name, parent, from, to, count} or {name, parent, points} makes name1..nameN. Skin weights are automatic (nearest bone, soft at the joints, 4 per vertex); in a group, each part follows only the bones that run through it unless parts pins it. The object keeps its uuid and becomes a rigged model (its part meshes are no longer separate objects); one undo step. Afterwards: key the bones by name (animate_parts), constrain them (rig), or pose them per frame from a Script node with api.bone(name).',
+			actionBrief: 'Bones for a mesh, group or a program\'s model.',
+			description: 'Give an object built in the app (one mesh, or a group of part meshes) a skeleton so it can bend. List bones as {name, parent, head: [x, y, z]} in the object\'s OWN space (rest rotations are identity; +y up), and / or chains for a tail, a neck or a leg: {name, parent, from, to, count} or {name, parent, points} makes name1..nameN. Skin weights are automatic (nearest bone, soft at the joints, 4 per vertex); in a group, each part follows only the bones that run through it unless parts pins it. A model from build_with_code takes bones as it is: a second call, no code in the program; call it when all its parts are in list_scene.\nA CREATURE (one closed skin, or many parts that must move as one): skin: "body" weighs all parts as one surface; small hard bits (horns, teeth, claws, eyes) stay stiff and ride on the skin. Give a jaw, an ear or a tail its AREA, or it drags the skin beside it: first: true (it takes its area before the others) with limits = planes it only moves skin behind, e.g. an ear {at: its base, dir: base to tip, soft: a third of its length}. A MOUTH: mouth {bone, corner, lip} gives the jaw what lies under that line, cuts the closed skin along it and lines the inside, so the jaw opens and the upper snout stays (cut: false when the model has an open mouth). FOUR LEGS: landmarks (named points, one side; the other is mirrored) makes the whole skeleton with those areas and the mouth: let the program that builds the animal log its own points. Any of these can take some seconds. Then pose the jaw, neck and legs and take screenshots.\nThe object keeps its uuid and becomes a rigged model (its part meshes are no longer separate objects); one undo step. Afterwards: key the bones by name (animate_parts), constrain them (rig), or pose them per frame from a Script node with api.bone(name).',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -460,7 +460,22 @@ export default {
 								name: { type: 'string', description: 'letters, digits, _' },
 								parent: { type: 'string', description: 'a bone name; absent = a root bone' },
 								head: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'where the bone starts (its joint)' },
-								tail: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'where it ends; default = its child\'s head' }
+								tail: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'where it ends; default = its child\'s head' },
+								first: { type: 'boolean', description: 'takes its area before the other bones (jaw, ear, tail)' },
+								limits: {
+									type: 'array',
+									maxItems: 4,
+									description: 'planes the bone moves skin behind',
+									items: {
+										type: 'object',
+										properties: {
+											at: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
+											dir: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'towards the bone\'s own area' },
+											soft: { type: 'number', minimum: 0, description: 'metres it fades in over' }
+										},
+										required: ['at', 'dir', 'soft']
+									}
+								}
 							},
 							required: ['name', 'head']
 						}
@@ -493,6 +508,23 @@ export default {
 						type: 'object',
 						description: 'part mesh name -> [bone names] it may follow',
 						additionalProperties: { type: 'array', items: { type: 'string' } }
+					},
+					skin: { type: 'string', enum: ['parts', 'body'], description: 'parts (default) = each part by itself; body = all parts as one skin' },
+					mouth: {
+						type: 'object',
+						description: 'corner of the mouth and front of the lips, both on the middle line',
+						properties: {
+							bone: { type: 'string', description: 'the jaw' },
+							corner: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
+							lip: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
+							chin: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'tip of the lower jaw, when it ends behind the nose' },
+							cut: { type: 'boolean', description: 'false = the model has an open mouth already' }
+						}
+					},
+					landmarks: {
+						type: 'object',
+						description: 'four legs, each [x, y, z], y up: nose, skull (where the neck meets it), earBase, earTip, neckBase, shoulder, elbow, wrist, frontPaw, frontToe, hip, knee, hock, hindPaw, hindToe; tail = 2 to 9 points, root to tip; for a mouth also mouth (its corner), jawTip, lip. Bones: Root Hips Spine Chest Neck Neck2 Head Jaw EarL FUpperL FLowerL FFootL FToeL HUpperL ... Tail1 ...',
+						additionalProperties: { type: 'array' }
 					}
 				},
 				required: ['object']

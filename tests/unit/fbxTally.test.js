@@ -209,6 +209,23 @@ describe.each(kinds)('a %s FBX', (kind, make) => {
 		expect(file(twice)).toBe(false);
 		expect(file(off, 5000)).toBe(true);
 	}, 20_000);
+	it('what three moves or takes for a record\'s own is refused', () => {
+		const T = (/** @type {number} */ shift) => Float64Array.from({ length: 100_000 }, (_, i) => i * 1e9 + shift);
+		const nodes = rigged({ keys: 100_000, axes: [(i) => i * 1e9, (i) => i * 1e9, (i) => i * 1e9] });
+		/** @type {any} */ (nodes[1][2]).find((n) => n[0] === 'AnimationCurve')[2].push(['Properties70', [], [['KeyTime', [T(5e8)]]]]);
+		expect(fbxWithinLimits(make(nodes))).toBe(false);
+		// a skin that says so in a field, not in its values
+		const skin = (/** @type {boolean} */ field, meshes = 1) => {
+			const all = rigged({ meshes, points: 20_000 });
+			const one = /** @type {any} */ (all[1][2]).find((n) => n[1][0] === 30);
+			if (field) (one[1] = [30, 'Skin', '']), one[2].push(['attrType', ['Skin']]);
+			return fbxWithinLimits(make(all));
+		};
+		expect(skin(false)).toBe(true);
+		expect(skin(true)).toBe(false);
+		for (const name of ['id', 'name', 'attrName', 'propertyList', 'connections', '__proto__', 'constructor']) expect(fbxWithinLimits(make(object(['Thing', [5, 'x', ''], [[name, [7]]]]))), name).toBe(false);
+		expect(fbxWithinLimits(make(object(['Thing', [5, 'x', ''], [['Properties70', [], [['P', ['Size', 'double', 'Number', '', 7]]]]]])))).toBe(true);
+	}, 20_000);
 	it('records lie in each other a few deep, not hundreds', () => {
 		const deep = (n, many = 1) => {
 			let node = /** @type {any} */ (['Deep', [1], Array.from({ length: many }, () => ['KeyTime', [new Float64Array(0)]])]);
@@ -273,6 +290,9 @@ describe('which reader a file gets', () => {
 		expect(fbxWithinLimits(file(10_000, '0,0'))).toBe(false); // each number is written out as a text and read again
 		expect(fbxWithinLimits(file(40_000, '0,0,'))).toBe(true);
 		expect(fbxWithinLimits(file(2000, ',0,0,0,0'))).toBe(true);
+		const pairs = (/** @type {number} */ n) => new TextEncoder().encode('Objects:  {\n\tGeometry: 1, "a", "Mesh" {\n\t\tNormals: *3 {\n\t\t\ta: 0' + '\n\t\t\ta: 0,\n0,0'.repeat(n) + '\n\t\t}\n\t}\n}');
+		expect(fbxWithinLimits(pairs(100))).toBe(true);
+		expect(fbxWithinLimits(pairs(20_000))).toBe(false);
 	});
 	it('a text list given twice is the last one', () => {
 		const file = (/** @type {number[]} */ ...cuts) => {

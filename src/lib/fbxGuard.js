@@ -30,6 +30,8 @@ const MAX_STEPS = 200_000_000;
 const NUMBERED = new Set(['AnimationStack', 'AnimationLayer', 'AnimationCurveNode', 'AnimationCurve']);
 /** How often one pair of objects may be connected (real files: once or a few times). */
 const MAX_FBX_REPEATS = 1000;
+/** What three keeps about a record itself, next to the records it holds: one named like it would be taken for it. No tool writes these. */
+const OWN_FIELDS = new Set(['', 'id', 'name', 'attrName', 'attrType', 'propertyList', 'singleProperty', 'connections']);
 /** How deep records may lie in each other (real files: under 10). */
 const MAX_FBX_DEPTH = 64;
 /** The characters of a number three wrote back into a text, about: what reading it again costs. */
@@ -85,16 +87,24 @@ export function fbxTally() {
 		/** a record begins @param {string} name */
 		open(name) {
 			if (open.length >= MAX_FBX_DEPTH) throw new Error('depth');
+			this.field(name);
+			// three moves all that a Properties70 holds into the record round it
+			if (name === 'a' || (top()?.ids[0] === 'Properties70' && name !== 'P')) throw new Error('name');
 			open.push({ ids: [name], numbered: false, corners: 0, squares: 0, blend: false, skin: false, size: 0, spread: 0, times: 0, straight: false, all: 0, cuts: 0, uvs: 0, colour: false });
 			// the object round it: a direct child of the top record
 			const owner = open[1] ?? open[0];
 			if (name === 'UV') owner.uvs++;
 			else if (name === 'LayerElementColor') owner.colour = true;
 		},
+		/** a name in the open record @param {string} name */
+		field(name) {
+			if (OWN_FIELDS.has(name) || name in {}) throw new Error('name');
+		},
 		/** a value of the open record @param {any} value @param {number} at its place in the record */
 		value(value, at) {
 			const record = top();
 			if (!record) return;
+			if (record.ids[0] === 'Properties70' && value !== '') throw new Error('name');
 			if (at === 0) {
 				record.ids.push(String(value));
 				record.numbered = typeof value === 'number' && !Number.isNaN(value);
@@ -380,7 +390,7 @@ const LINE_RULES = [];
 function textWithinLimits(bytes) {
 	const tally = fbxTally();
 	/** @type {string[]} */ const names = [];
-	/** the array of each open record: where its numbers go, and the last one, which may go on in the next line `done`: its last line had no comma at the end @type {({ sum: ReturnType<typeof tally.array> | null, rest: string, many: number, done: boolean, begun: boolean } | null)[]} */
+	/** the array of each open record: where its numbers go, and the last one, which may go on in the next line `done`: a line of it had no comma at the end @type {({ sum: ReturnType<typeof tally.array> | null, rest: string, many: number, done: boolean, begun: boolean } | null)[]} */
 	const arrays = [];
 	/** what each open array says it holds, as far as the text could hold it */ const claims = /** @type {number[]} */ ([]);
 	let room = bytes.length / 2;
@@ -393,12 +403,9 @@ function textWithinLimits(bytes) {
 	/** more of an array, number by number @param {number} depth @param {string} line @param {boolean} fresh a new list, not the last number going on */
 	const more = (depth, line, fresh) => {
 		const name = names[depth - 1];
-		const array = (arrays[depth - 1] ??= { sum: TALLIED.has(name) ? tally.array(name, claims[depth - 1]) : null, rest: '', many: 0, done: true, begun: false });
-		// three makes a list of it at such a line, and a text again for the next one
-		if (!fresh && array.done) tally.work((array.many + 1) * NUMBER_TEXT);
+		const array = (arrays[depth - 1] ??= { sum: TALLIED.has(name) ? tally.array(name, claims[depth - 1]) : null, rest: '', many: 0, done: false, begun: false });
 		if (fresh && array.begun) array.sum?.again();
 		array.begun = true;
-		array.done = !line.endsWith(',');
 		if (fresh && array.rest) {
 			number(array, array.rest);
 			array.rest = '';
@@ -409,6 +416,10 @@ function textWithinLimits(bytes) {
 			array.rest = '';
 		}
 		array.rest += line.slice(at);
+		// three makes a list of it at a line without a comma at the end: of all of it again when it was one before
+		if (line.endsWith(',')) return;
+		if (array.done) tally.work((array.many + 1) * NUMBER_TEXT);
+		array.done = true;
 	};
 	const unquote = (/** @type {string} */ v) => v.trim().replace(/^"/, '').replace(/"$/, '');
 	const close = () => {
@@ -450,6 +461,7 @@ function textWithinLimits(bytes) {
 		}
 		const property = line.match(rules.property);
 		if (property) {
+			tally.field(property[1]);
 			const value = property[2].replace(/^"/, '').replace(/"$/, '').trim();
 			if (property[1] === 'a') {
 				if (depth) more(depth, value, true);

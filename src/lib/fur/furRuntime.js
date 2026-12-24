@@ -376,22 +376,31 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 	const mid = box.getCenter(new THREE.Vector3());
 
 	let visible = true;
-	/** Is it hidden? Asked between frames, never while one is drawn: drawing repeated kit pieces in one call hides each of them
-	 * for that moment (kitInstancing.js), and every copy would lose its coat. */
+	const there = () => {
+		let on = mesh.visible && mesh.layers.mask >>> 0 !== ASIDE;
+		for (let o = mesh.parent; o && on; o = o.parent) on = o.visible;
+		return on;
+	};
+	/** Is it hidden? Asked between frames, not while one is drawn: drawing repeated kit pieces in one call hides each of them
+	 * for that moment (kitInstancing.js), and every copy would lose its coat. Is it BACK is asked while drawing too (tick), or its
+	 * first picture would be bald. */
 	function see() {
 		if (cast === 'due') {
 			cast = 'yes';
 			markShadowsDirty('fur');
 		}
-		visible = mesh.visible && mesh.layers.mask >>> 0 !== ASIDE;
-		for (let o = mesh.parent; o && visible; o = o.parent) visible = o.visible;
+		visible = there();
 	}
 
 	function tick(/** @type {number} */ time) {
 		const dt = last ? (time - last) / 1000 : 0;
-		if (last && dt < 0.002) return; // the second part, eye or mirror: the same frame
+		if (last && dt < 0.002 && (shown || !there())) return; // the second part, eye or mirror: the same frame
 		last = time;
 		// a broken object is left out by an empty layer mask, only while the picture is drawn (breaking/breakRuntime.js): its coat goes with it
+		if (!visible && there()) {
+			visible = true;
+			if (cast !== 'no') cast = 'due'; // this frame's shadow was drawn without it
+		}
 		shown = visible && mesh.layers.mask !== 0;
 		if (!shown) return;
 		mesh.updateWorldMatrix(true, false);

@@ -1,12 +1,11 @@
 // The small-fix batch of 24 Dec 2026, in the app (the pure halves: tests/unit/fixBatch2412.test.js).
 //   1. a sky whose storage read timed out comes by itself, and is as bright as one that was there first (AO + bloom on)
 //   2. an outline is gone when nothing is selected, also after a save that ran across the deselect
-//   3. build_with_code warns about a one-sided sheet facing down; a search of several words finds what matches any
+//   3. (the warning for a one-sided sheet facing down: build-with-code.test.cjs, it needs a connected agent); a search of several words finds what matches any
 //   4. (wind and its question: tests/unit/windGate.test.js)
 //   5. a Light Flicker node moves a light, and hands its own brightness back
 //   6. group_objects: the pivot in the members' middle on both peers, and a wrong field makes nothing
 const h = require('./helpers.cjs');
-const { card } = require('./lib/builtModel.cjs');
 
 const GET = `(s) => { let v; s.subscribe((x) => (v = x))(); return v; }`;
 const tool = (/** @type {any} */ page, /** @type {string} */ name, /** @type {any} */ args) =>
@@ -90,12 +89,7 @@ h.run(async () => {
 	for (let i = 0; i < 15; i++) { seen.push(await lit()); await p.waitForTimeout(120); }
 	h.check(new Set(seen).size > 8 && Math.max(...seen) <= own + 1e-6 && Math.min(...seen) > own * 0.3 && Math.max(...seen) - Math.min(...seen) > own * 0.05, '5. the light wavers under its own ' + own + ': ' + Math.min(...seen).toFixed(2) + ' to ' + Math.max(...seen).toFixed(2));
 
-	console.log('\n=== 3. build warning + asset search ===');
-	const q = await tool(p, 'build_with_code', { name: 'Two sheets', code: 'add(grid((u, v) => [u * 4, 0, v * 4], 4, 4).name("one")); add(grid((u, v) => [v * 4, 1, u * 4], 4, 4).name("two"));' });
-	if (q.confirmId) await card(p).getByRole('button', { name: 'Allow', exact: true }).click({ timeout: 20000 });
-	const sheets = q.confirmId ? await tool(p, 'build_with_code', { confirmId: q.confirmId, wait: 60 }) : q;
-	const said = (sheets.warnings ?? []).filter((/** @type {string} */ w) => /facing DOWN/.test(w)).join();
-	h.check(!!sheets.uuid && /one/.test(said) !== /two/.test(said), '3. the one sheet of two that faces down is named: ' + JSON.stringify(sheets.warnings ?? sheets).slice(0, 300));
+	console.log('\n=== 3. asset search ===');
 	const found = await tool(p, 'search_assets', { query: 'mannequin zebra neon', sources: ['kits'] });
 	h.check(found.found >= 2, '3. several words find what matches any of them: ' + found.results?.map((/** @type {any} */ r) => r.name).join(', '));
 
@@ -107,9 +101,24 @@ h.run(async () => {
 		t.scenePost.addPostEffect('bloom');
 	});
 	await h.eventually(() => chain(p), (c) => c.chain.some((/** @type {string} */ k) => /ao/.test(k)), 'premise: AO and bloom are in the chain', 30000);
+	const imported = await p.evaluate(async () => {
+		const t = /** @type {any} */ (window).__tp.test.v1;
+		/** @type {any} */ let g;
+		t.objectsGroup.subscribe((/** @type {any} */ x) => (g = x))();
+		const had = new Set(g.children.map((/** @type {any} */ c) => c.uuid));
+		const obj = 'o Tent\nv -1 0 -1\nv 1 0 -1\nv 1 0 1\nv -1 0 1\nv 0 2 0\nf 2 1 5\nf 3 2 5\nf 4 3 5\nf 1 4 5\nf 1 2 3 4\n';
+		await t.fileHandler.importFile(new File([obj], 'tent.obj'), 'Tent', 'obj', [0, 0, 2]);
+		for (let i = 0; i < 100; i++) {
+			const o = g.children.find((/** @type {any} */ c) => !had.has(c.uuid));
+			if (o) return o.uuid;
+			await new Promise((r) => setTimeout(r, 100));
+		}
+		return null;
+	});
+	h.check(!!imported, '2. premise: a model file is imported');
 	const mask = () => p.evaluate(() => /** @type {any} */ (window).__outlineMask().count);
 	const select = (/** @type {string | null} */ u) => p.evaluate((/** @type {any} */ x) => /** @type {any} */ (window).__tp.test.v1.selectedObjects.set(x ? [x] : []), u);
-	await select(sheets.uuid);
+	await select(imported);
 	await h.eventually(mask, (n) => n > 0.001, '2. premise: the imported model is outlined while selected');
 	// a save starts, the person deselects, the save ends: its restore must not give the outline back
 	await p.evaluate(`(() => { const t = window.__tp.test.v1; window.__restore = t.editOverlays.parkEditOverlays((${GET})(t.objectsGroup)); })()`);
@@ -121,7 +130,7 @@ h.run(async () => {
 	await select(null);
 	await h.eventually(mask, (n) => n === 0, '2. nothing selected, nothing in the outline\'s mask');
 	// any other mesh that wears the layer (a copy made while its source was selected) is not drawn into the last picture
-	await p.evaluate(`(() => { const t = window.__tp.test.v1; (${GET})(t.objectsGroup).getObjectByProperty('uuid', '${sheets.uuid}').traverse((o) => { for (const l of t.editOverlays.outlineLayerList()) o.layers.enable(l); }); })()`);
+	await p.evaluate(`(() => { const t = window.__tp.test.v1; (${GET})(t.objectsGroup).getObjectByProperty('uuid', '${imported}').traverse((o) => { for (const l of t.editOverlays.outlineLayerList()) o.layers.enable(l); }); })()`);
 	await select(ids[0]);
 	await p.waitForTimeout(400);
 	await select(null);

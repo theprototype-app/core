@@ -120,11 +120,13 @@ h.run(async () => {
 	const shown = (/** @type {{zip?: number[], id?: string}} */ from) =>
 		A.page.evaluate(async ([from, wood]) => {
 			const s = window.__tp.test.v1;
-			const payload = from.zip ? await s.sessions.readSessionZip(new Uint8Array(from.zip).buffer) : await s.sessions.getSession(from.id);
-			await s.sessions.applySession(payload);
-			await new Promise((r) => setTimeout(r, 1000));
 			let g;
 			s.objectsGroup.subscribe((x) => (g = x))();
+			s.commandsHandler.sceneCommand('/clear all');
+			const payload = from.zip ? await s.sessions.readSessionZip(new Uint8Array(from.zip).buffer) : await s.sessions.getSession(from.id);
+			await s.sessions.applySession(payload);
+			// the pictures decode after the objects are there
+			for (let i = 0; i < 60 && !(g.children.length === 4 && g.children.every((/** @type {any} */ o) => o.material?.map?.image?.width)); i++) await new Promise((r) => setTimeout(r, 250));
 			return g.children.map((/** @type {any} */ o) => [o.material?.map?.image?.width, o.material?.map?.image?.src === wood, o.material?.userData?.mapDataUrl === wood]);
 		}, [from, wood]);
 	const whole = JSON.stringify(Array(4).fill([32, true, true]));

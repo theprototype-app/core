@@ -706,7 +706,7 @@
 			{#if filtering && !shown.length}<p class="cs-empty">No script matches "{query}".</p>{/if}
 		</div>
 		{#if cut}
-			<p id="code-ws-cut" class="cs-note" role="status">Moving "{cut.name}": {keyText('Ctrl+V')} on a folder (or Files) puts it there, Esc cancels.</p>
+			<p id="code-ws-cut" class="cs-note" role="status">Moving "{cut.name}": {keyText('Ctrl+V on a folder (or Files) puts it there, Esc cancels.')}</p>
 		{/if}
 		{#if confirmDel}
 			<div id="code-ws-delete-confirm" class="cs-confirm" role="alertdialog" aria-labelledby="code-ws-delete-text" tabindex="-1" onkeydown={(e) => e.key === 'Escape' && (e.stopPropagation(), cancelDelete())}>

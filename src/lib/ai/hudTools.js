@@ -8,6 +8,7 @@
 //
 // Every write goes through hudDocs' single write path inside ONE hud gesture, so a call is one undo step and one
 // broadcast exactly like a drag in the HUD editor; the viewer gate, the A8 log and the batch are the caller's.
+import { endPlayWords } from '../keyLabel.js';
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore.js';
 import { HUD_KINDS, fieldsForKind, kindDef } from '$lib/hudKinds';
@@ -450,7 +451,7 @@ export async function selectHudTool(args, ctx = {}) {
 	const missing = ids.filter((id) => !screen.elements.some((/** @type {any} */ e) => e.id === id));
 	if (missing.length) return { error: 'not on screen "' + screen.name + '": ' + missing.slice(0, 5).join(', ') + ' (select elements of one screen; list_hud says where each one is)' };
 	const { isLocked } = await import('../../stores/sceneStore.js');
-	if (get(isLocked) === true) return { error: 'the person is playing: the HUD Editor belongs to Edit. Ask them to press Esc, then call again', refused: true, playing: true };
+	if (get(isLocked) === true) return { error: 'the person is playing: the HUD Editor belongs to Edit. Ask them to ' + endPlayWords() + ', then call again', refused: true, playing: true };
 	const S = await import('./showTool.js');
 	// asked as THIS call (its own owner): only it reads the answer
 	const gateShowKind = (/** @type {string} */ kind, /** @type {any} */ a, /** @type {string} */ by, /** @type {() => Promise<any>} */ run) => S.gateShowKind(kind, a, by, run, ctx.owner);

@@ -1,5 +1,5 @@
 <script>
-	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
+	import { keyLabel, noEsc } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { createDockWindow } from '$lib/windows/dockWindow.svelte.js';
 	import { escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path-2: Escape in a field leaves it without committing
 	// A4 — the HUD dock tab: a 2D layout editor and the SIXTH FLOW_FAMILY member.
@@ -1253,7 +1253,7 @@
 			<!-- mac-keyboard-path-2: Escape in a field leaves it without committing (it blurred, and so committed) -->
 			<div class="flex flex-col gap-1.5 p-2 text-xs" use:escapeReverts>
 				{#if $hudPickArm}
-					<p class="hud-arm">Click an element on the artboard to bind it. Esc cancels.</p>
+					<p class="hud-arm">{noEsc('Click an element on the artboard to bind it. Esc cancels.')}</p>
 				{/if}
 				{#if !one}
 					<p class="hud-note">

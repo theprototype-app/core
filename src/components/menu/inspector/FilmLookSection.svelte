@@ -6,6 +6,7 @@
 	// setCameraFor — props undo + objectparams, the FOV row's path), and DOF / letterbox are
 	// entries in this camera's OWN look document (scenePost keyed by the camera's uuid), so they
 	// render only while someone looks through this camera — switching shots switches them.
+	import { noEsc } from '$lib/keyLabel.js';
 	import Section from '../../ui/Section.svelte';
 	import SliderRow from '../../ui/SliderRow.svelte';
 	import ThemedSelect from '../../ui/ThemedSelect.svelte';
@@ -97,7 +98,7 @@
 					class={'ui-chip ' + (picking ? 'ins-chip-on' : '')}
 					aria-pressed={picking}
 					title="Click or tap the picture: that point stays sharp, even as it moves (Alt = just the distance)"
-					onclick={() => (picking ? cancelFocusPick() : armFocusPick(uuid))}>{picking ? 'Click the picture… (Esc)' : 'Tap to focus'}</button
+					onclick={() => (picking ? cancelFocusPick() : armFocusPick(uuid))}>{picking ? noEsc('Click the picture… (Esc)') : 'Tap to focus'}</button
 				>
 				{#if lens.focusTarget}
 					<span id="film-focus-following" class="text-[length:var(--fs-badge)] text-text-muted">Following a target</span>

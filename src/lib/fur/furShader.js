@@ -34,6 +34,14 @@ mat4 fuPlace() {
 	return fuMat;
 }
 #endif
+// how far a shape key has moved a corner of the mesh (furMoved.js)
+#ifdef FUR_FACE
+uniform highp sampler2D fuMoved;
+vec3 fuMove(int i) {
+	int w = textureSize(fuMoved, 0).x;
+	return texelFetch(fuMoved, ivec2(i % w, i / w), 0).xyz;
+}
+#endif
 // gusts travel over the coat; a hair flutters a little by itself
 vec3 fuSway(vec3 at, vec3 up, float own) {
 	float force = length(fuPush.xyz);
@@ -108,6 +116,9 @@ attribute float aSoft; // furFringe.js: 0, 1 = a thin end, 2 = the undercoat bet
 uniform float fuMany;
 varying vec2 vFuSoft; // how much of its pixels it covers, how pale it is
 #endif
+#ifdef FUR_FACE
+attribute float aCorner; // the nearest corner of the mesh
+#endif
 uniform float fuSoft; // 1 = a fringe draws the last of every tip
 uniform float fuSpan; // how long a packed way to a tuft is
 uniform vec4 hsForm; // width, 0, undercoat, the fewest pixels a hair is wide
@@ -132,7 +143,11 @@ void hsStrand() {
 	bool fluff = aSoft > 1.5;
 	if (!fluff) t = mix(0.45, 1.0, t);
 #endif
-	vec3 root = (M * vec4(aRoot.xyz, 1.0)).xyz, up = normalize(R * aOut);
+	vec3 stand = aRoot.xyz;
+#ifdef FUR_FACE
+	stand += fuMove(int(aCorner + 0.5));
+#endif
+	vec3 root = (M * vec4(stand, 1.0)).xyz, up = normalize(R * aOut);
 	up = normalize(mix(up, -fuFall, 0.6 * grass)); // grass grows to the sky, also on a slope
 	vec3 lay = normalize(R * aLay), across = cross(up, lay);
 	float len = fuForm.x * aRoot.w * mix(0.72, 1.08, aRand.z) * mix(1.0, 0.55 + 0.65 * aRand.w, grass) * (1.0 + 0.1 * log2(fuGrow));
@@ -233,7 +248,11 @@ void hsStrand() {
 	mat4 M = fuPlace();
 	mat3 R = mat3(M);
 	float h = (float(gl_InstanceID) + 1.0) / fuTime.w;
-	vec3 root = (M * vec4(position, 1.0)).xyz, up = normalize(R * aOut), lay = normalize(R * aLay.xyz + up * 1e-5);
+	vec3 stand = position;
+#ifdef FUR_FACE
+	stand += fuMove(gl_VertexID);
+#endif
+	vec3 root = (M * vec4(stand, 1.0)).xyz, up = normalize(R * aOut), lay = normalize(R * aLay.xyz + up * 1e-5);
 	// it follows the whole coat while that is short, then stays under the long hairs
 	float len = fuForm.x * hsForm.z * aLay.w * (1.0 - 0.42 * smoothstep(0.2, 0.6, aLay.w));
 	float lie = mix(1.0, fuForm.y, smoothstep(0.02, 0.5, aLay.w));

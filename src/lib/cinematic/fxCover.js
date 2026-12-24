@@ -727,7 +727,7 @@ export function createFxCover(o) {
 					if (!deforms.has(m)) {
 						const key = m.customProgramCacheKey;
 						const d = m.defines ?? {};
-						const nodes = kind === 'fur' ? furNodes({ T }, obj.furUniforms, obj.name === 'fur-shells', 'FUR_SKIN' in d, 'FUR_FIELD' in d) : strandNodes({ W, T }, obj.strandUniforms);
+						const nodes = kind === 'fur' ? furNodes({ T }, obj.furUniforms, obj.name === 'fur-shells', 'FUR_SKIN' in d, 'FUR_FIELD' in d, 'FUR_FACE' in d) : strandNodes({ W, T }, obj.strandUniforms);
 						Object.assign(m, nodes);
 						m.customProgramCacheKey = () => key.call(m) + '|node' + nodes.positionNode.id; // as in coverDeform: each head its own guides, each animal its own coat
 						m.needsUpdate = true;

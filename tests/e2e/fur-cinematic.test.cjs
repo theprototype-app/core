@@ -2,6 +2,7 @@
 //   1. the view comes on without an error and draws the coat: hiding it changes the picture, in the fur's colour
 //   1b. a second animal is drawn with its own coat (place and colour), not with the first one's
 //   1c. an animal with bones, a texture and colours of its corners is drawn too (WebGPU takes eight vertex buffers)
+//   1d. a shape key that moves its skin takes its coat along
 //   2. leaving gives the material back, and the standard view draws the fur again
 //   APP_URL=https://theprototype.app:7231/ e2e-slot --dev $PWD 7231 -- env E2E_GPU=1 node tests/e2e/fur-cinematic.test.cjs   (SHOTS=<dir> keeps the picture)
 const h = require('./helpers.cjs');
@@ -61,6 +62,8 @@ h.run(async () => {
 		g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3));
 		g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(n * 4).map((_, i) => (i % 4 ? 0 : 1)), 4));
 		g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(n * 4).map((_, i) => (i % 4 ? 0 : 1)), 4));
+		g.morphAttributes.position = [new THREE.BufferAttribute(new Float32Array(n * 3).map((_, k) => (k % 3 === 1 ? 1 : 0)), 3)];
+		g.morphTargetsRelative = true;
 		const map = new THREE.DataTexture(new Uint8Array([20, 160, 40, 255]), 1, 1);
 		map.colorSpace = THREE.SRGBColorSpace;
 		map.needsUpdate = true;
@@ -99,21 +102,22 @@ h.run(async () => {
 			},
 			[v, skin]
 		);
-	/** what a coat adds to the picture @param {'#c02010' | '#1030c0' | '#ffffff'} skin */
-	const adds = async (skin) => {
+	/** what a coat adds to the picture @param {'#c02010' | '#1030c0' | '#ffffff'} skin @param {string} [with_] the picture with it */
+	const adds = async (skin, with_ = on) => {
 		await show(false, skin);
 		await page.waitForTimeout(500);
 		const off = await grab(page);
 		await show(true, skin);
 		return page.evaluate(
 			async (urls) => {
+				let wide = 0;
 				const [a, b] = await Promise.all(
 					urls.map(async (url) => {
 						const img = new Image();
 						img.src = url;
 						await img.decode();
 						const c = document.createElement('canvas');
-						[c.width, c.height] = [img.width, img.height];
+						[c.width, c.height] = [wide = img.width, img.height];
 						const x = c.getContext('2d');
 						x.drawImage(img, 0, 0);
 						return x.getImageData(0, 0, c.width, c.height).data;
@@ -123,16 +127,18 @@ h.run(async () => {
 				let red = 0;
 				let blue = 0;
 				let green = 0;
+				let down = 0;
 				for (let i = 0; i < a.length; i += 4) {
 					if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) < 30) continue;
 					n++;
+					down += Math.floor(i / 4 / wide) / (a.length / 4 / wide);
 					if (a[i] > a[i + 1] * 1.4 && a[i] > a[i + 2] * 1.4) red++;
 					if (a[i + 2] > a[i] * 1.4 && a[i + 2] > a[i + 1] * 1.2) blue++;
 					if (a[i + 1] > a[i] * 1.4 && a[i + 1] > a[i + 2] * 1.2) green++;
 				}
-				return { n, red, blue, green, share: n / (a.length / 4) };
+				return { n, red, blue, green, share: n / (a.length / 4), down: down / n };
 			},
-			[on, off]
+			[with_, off]
 		);
 	};
 	const diff = await adds('#c02010');
@@ -143,6 +149,12 @@ h.run(async () => {
 	h.check(other.share > 0.02 && other.blue > other.n * 0.4, `1b. the second animal has its own coat (${(other.share * 100).toFixed(1)} % of the picture, ${other.blue} of ${other.n} blue)`);
 	const leaf = (boned.green / boned.n) * boned.share;
 	h.check(leaf > 0.02, `1c. one with bones, a texture and colours has its coat, in the texture's colour (${(leaf * 100).toFixed(1)} % of the picture)`);
+	const pull = (w) => page.evaluate((w) => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); g.getObjectByProperty('uuid', window.__animal).morphTargetInfluences[0] = w; }, w);
+	await pull(1);
+	await page.waitForTimeout(500);
+	const lifted = await adds('#ffffff', await grab(page));
+	h.check(lifted.share > boned.share * 0.5 && lifted.down < boned.down - 0.1, `1d. a shape key takes the coat along (from ${boned.down.toFixed(2)} to ${lifted.down.toFixed(2)} of the picture's height)`);
+	await pull(0);
 	const d = await page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug());
 	h.check(d.errors.length === 0 && !d.fx?.errors?.length, `1. no error (${JSON.stringify([d.errors, d.fx?.errors]).slice(0, 600)})`);
 	h.check(!d.state.notShown, `1. nothing is listed as not shown (${d.state.notShown || 'none'})`);

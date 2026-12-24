@@ -8,8 +8,8 @@ import { fringeOf } from './furFringe.js';
 /** @typedef {{ position: Float32Array, normal: Float32Array, uv: Float32Array | null, index: ArrayLike<number> | null, even: number[] | null, grass: boolean,
  *   paint: Float32Array | null, rule: { bones: import('./coatRule.js').Bone[], eyes: { position: Float32Array, index: ArrayLike<number> | null }[], areas: Record<string, number> | null } | null,
  *   skinIndex: Float32Array | null, skinWeight: Float32Array | null, bones: number, colour: { array: Float32Array, size: number } | null,
- *   shells: boolean, fringe: number, count: number, way: number[], unit: number, lean: number, tuft: number, up: number[] | null }} Job
- * eyes = the meshes of its eyes, in the same pose at rest | even = how much shorter each axis is than the longest | bones = how many the skeleton has | fringe = one hair in so many has a soft end, 0 = none */
+ *   shapes: boolean, shells: boolean, fringe: number, count: number, way: number[], unit: number, lean: number, tuft: number, up: number[] | null }} Job
+ * shapes = it has shape keys, each hair says its nearest corner (furMoved.js) | eyes = the meshes of its eyes, in the same pose at rest | even = how much shorter each axis is than the longest | bones = how many the skeleton has | fringe = one hair in so many has a soft end, 0 = none */
 /** @typedef {{ count: number, coat: Record<string, any>, soft: Record<string, any> | null, under: { aOut: Int8Array, aLay: Int16Array } | null, area: number, tuft: number, by: number }} Grown
  * tuft = what the packed way to a tuft is multiplied by | by = what a packed bone number is */
 
@@ -67,6 +67,7 @@ export function growAll(job, basis = basisOf(job)) {
 			out.color = new Float32Array(n * 3);
 			for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) out.color[i * 3 + k] = k < size ? array[tone[i] * size + k] : 1;
 		}
+		if (job.shapes) out.aCorner = Float32Array.from({ length: n }, (_, i) => vertex[i]);
 		if (job.skinIndex && job.skinWeight) {
 			out.fuIndex = corner(job.skinIndex, vertex, Bone, by);
 			out.fuWeight = corner(job.skinWeight, vertex, Uint8Array, 1);

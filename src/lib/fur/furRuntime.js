@@ -19,6 +19,7 @@ import { REDUCED_LAYER } from '../overloadGuard.js';
 import { cornersOf, FUR_LEVELS, furGovernor, furPaint, furStart } from './furCore.js';
 import { areaOf, facing, groundMap } from './coatCore.js';
 import { basisOf, buffersIn, growShared } from './furGrow.js';
+import { hasShapes, movedCorners } from './furMoved.js';
 import { growAway, workers } from './furWork.js';
 import { coatFragment, coatVertex, shellFragment, shellVertex, fringeFragment } from './furShader.js';
 
@@ -210,6 +211,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 	const up = grass ? new THREE.Vector3(0, 1, 0).applyMatrix3(new THREE.Matrix3().setFromMatrix4(whole).transpose()).normalize() : null;
 	const own = {
 		grass, way,
+		shapes: !grass && hasShapes(g),
 		even: uneven ? even.toArray() : null,
 		bones: skinned ? mesh.skeleton.bones.length : 0,
 		shells: shells > 0,
@@ -274,6 +276,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		const roots = /** @type {{ count: number, area: number }} */ (field ?? grown);
 		const n = roots.count;
 
+		const moved = own.shapes ? movedCorners(g, even) : null; // the way a face goes
 		const u = {
 			hrA: { value: new THREE.Vector4() },
 			hrB: { value: new THREE.Vector4() },
@@ -292,6 +295,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			fuTip: { value: new THREE.Vector4() },
 			fuCell: { value: 1 },
 			...(field ? { fuMap: { value: field.map }, fuArea: { value: field.where }, fuEye: { value: field.eye }, fuBase: { value: field.base } } : {}),
+			...(moved ? { fuMoved: { value: moved.texture } } : {}),
 			fuBones: { value: skinned ? mesh.skeleton.boneTexture : null },
 			fuBind: { value: skinned ? mesh.bindMatrix : new THREE.Matrix4() },
 			fuUnbind: { value: skinned ? mesh.bindMatrixInverse : new THREE.Matrix4() }
@@ -311,7 +315,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		 * @param {Record<string, string>} [also] more defines @param {Record<string, { value: any }>} [more] uniforms of its own */
 		function part(geometry, vertex, fragment, name, shadow, also = {}, more = {}) {
 			geometry.boundingSphere = around;
-			const defines = { ...(skinned ? { FUR_SKIN: '' } : {}), ...(field ? { FUR_FIELD: '' } : {}), ...also };
+			const defines = { ...(skinned ? { FUR_SKIN: '' } : {}), ...(moved ? { FUR_FACE: '' } : {}), ...(field ? { FUR_FIELD: '' } : {}), ...also };
 			const material = new THREE.MeshStandardMaterial({ side: name === 'fur-shells' ? THREE.FrontSide : THREE.DoubleSide, roughness: 0.6, vertexColors: !!colours && !field });
 			material.defines = { ...material.defines, ...defines };
 			material.userData.neverWet = true; // it is told how wet it is
@@ -460,6 +464,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 				mesh.skeleton.update();
 				u.fuBones.value = mesh.skeleton.boneTexture;
 			}
+			moved?.follow(mesh.morphTargetInfluences);
 			const scale = pose();
 			at.copy(mid).applyMatrix4(whole);
 			if (!Number.isFinite(at.x + at.y + at.z) || !(scale > 1e-9)) return void (shown = false);
@@ -593,6 +598,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 					for (const [k, a] of Object.entries(o.attributes)) if (Object.values(g.attributes).includes(a)) o.deleteAttribute(k);
 				}
 				for (const t of trash) t.dispose();
+				moved?.texture.dispose();
 			}
 		};
 	}

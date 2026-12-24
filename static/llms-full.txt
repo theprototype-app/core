@@ -1638,6 +1638,20 @@ module sees the latest mesh as a plain model.
 The stamp is not a proof of ownership: a saved scene or a peer can carry it, with any `data`. Treat
 `modelData` as input (cap and validate it) before you build from it.
 
+**A face for the person's own model: `api.setShapes`, `api.holdFace` (2.9).** `setShapes` writes shape keys (a blink, a
+snarl) into a model that is in the scene already, with its bones, clips and textures left as they are:
+
+```js
+const { shapes } = await api.setShapes(uuid, [{ mesh: 'Head', shapes: [{ name: 'blink', position, normal }] }]); // dx, dy, dz for every point
+await api.holdFace(uuid, { blink: 0.6 });                 // on this screen only, gone with your module; null ends it
+await api.holdFace(uuid, { blink: 1 }, { keep: true });   // held for everyone, one undo step a gesture
+```
+
+`setShapes` and `keep` are for official modules, on the model the person has SELECTED. They refuse a viewer, an object another
+person holds, a running simulation, a VRM and another module's model. Points only move, none can be added; no point may move
+further than the model is big. At most 4 meshes a call, 8 shapes and 200,000 points a mesh, 12 MB for the finished model, one call at a time and two
+seconds apart. A shape of the same name is replaced, `remove: ['blink']` takes one off, and the whole call is one undo step.
+
 **Inspector buttons, Code documents, Add rows, recipe makers (2.x).**
 
 ```js

@@ -679,6 +679,28 @@
 				},
 				present: (t) => (M.modelLoader.modelStats().owners[t.id] ?? []).length > 0
 			},
+			// 2.9: a face shown on this screen only is gone with the module
+			holdFace: {
+				needs: ['animatedImports', 'objects', 'browser'],
+				async call(api, t) {
+					const geometry = new THREE.BoxGeometry();
+					geometry.morphAttributes.position = [new THREE.Float32BufferAttribute(new Array(72).fill(0.1), 3)];
+					geometry.morphTargetsRelative = true;
+					const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());
+					mesh.morphTargetDictionary = { blink: 0 };
+					mesh.morphTargetInfluences = [0];
+					t.data.mesh = mesh;
+					t.data.root = new THREE.Group().add(mesh);
+					t.env.get(M.sceneStore.objectsGroup).add(t.data.root);
+					M.animatedImports.registerAnimatedImport(t.data.root, [], new ArrayBuffer(8));
+					await api.holdFace(t.data.root.uuid, { blink: 1 });
+				},
+				present: (t) => t.data.mesh.morphTargetInfluences[0] === 1,
+				cleanup(t) {
+					M.animatedImports.dropAnimatedImport(t.data.root.uuid);
+					t.data.root.removeFromParent();
+				}
+			},
 			own: {
 				call(api, t) {
 					const parent = new THREE.Group();

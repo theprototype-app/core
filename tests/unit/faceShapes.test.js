@@ -62,6 +62,16 @@ describe('shape keys in clips', () => {
 		plain.add(m);
 		expect(tpToThreeClip(tp, plain).tracks).toHaveLength(0);
 	});
+	it('shape rows of a file: keys in order from 0, at most an hour, and a limit on all of them together', () => {
+		const { root } = face();
+		const tp = tpFromThreeClip(root, clip());
+		const read = (/** @type {any[]} */ shapes) => decodeTpanim(encodeTpanim({ ...tp, shapes })).shapes ?? [];
+		const row = (/** @type {number[]} */ times) => ({ ...tp.shapes?.[0], times, values: times.map(() => 1) });
+		expect(read([row([0, 0.5, 0.5, 3600])])).toHaveLength(1);
+		for (const bad of [[-1, 0], [0, 2, 1], [0, 1e9]]) expect(read([row(bad)])).toHaveLength(0);
+		const long = row(Array.from({ length: 20000 }, (_, i) => i / 60));
+		expect(read(Array.from({ length: 60 }, () => long))).toHaveLength(50);
+	});
 	it('a kept clip is written by shape NAME into the new file, whatever its order and count', () => {
 		const from = face().root, to = face({ smile: 0, snarl: 1, blink: 2 }).root;
 		const { animation, skipped } = clipToGlbAnimation(clip(), new Map([['Fox', 3]]), { from, to });
@@ -161,6 +171,11 @@ describe('a held face', () => {
 		for (const no of [null, 'x', 3, [1, 2]]) expect(anim.faceRow(no)).toEqual({});
 		root.userData.vrmExpressions = wild;
 		expect(anim.heldFace(root.uuid)).toEqual({ blink: 1, snarl: 0 });
+	});
+	it('a shape name too long to be held is not offered', () => {
+		mesh.morphTargetDictionary = { ['n'.repeat(65)]: 0, snarl: 1 };
+		expect(anim.vrmExpressionNames(root.uuid)).toEqual(['snarl']);
+		expect(anim.setVrmExpression(root.uuid, 'n'.repeat(65), 1)).toBe(false);
 	});
 	it('undo of a face stands down while another person holds the object', () => {
 		const before = anim.heldFace(root.uuid);

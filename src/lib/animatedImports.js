@@ -840,7 +840,7 @@ function keepHeldShapes(record) {
 /** the expressions a VRM offers, or the shape keys of any other model @param {string} uuid @returns {string[]} */
 export function vrmExpressionNames(uuid) {
 	if (vrmMod?.isVrm(uuid)) return vrmMod.expressionNames(uuid);
-	return [...new Set(shapedMeshes(objectByUuid(uuid)).flatMap((o) => Object.keys(o.morphTargetDictionary)))];
+	return [...new Set(shapedMeshes(objectByUuid(uuid)).flatMap((o) => Object.keys(o.morphTargetDictionary)))].filter((name) => name.length <= 64); // a longer name could not be held
 }
 
 /**
@@ -850,10 +850,11 @@ export function vrmExpressionNames(uuid) {
  * @param {string} uuid @param {string} name @param {number} weight @param {boolean} [replicate]
  */
 export function setVrmExpression(uuid, name, weight, replicate = true) {
+	name = String(name).slice(0, 64); // what a peer takes and a held row keeps
 	const root = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
 	const w = Math.max(0, Math.min(1, Number(weight) || 0));
 	// its file is still on the way (a big model takes seconds): held until it lands
-	if (!root && !replicate) return parkFace(uuid, String(name).slice(0, 64), w);
+	if (!root && !replicate) return parkFace(uuid, name, w);
 	if (!root || !(vrmMod?.isVrm(uuid) ? vrmMod.setExpression(uuid, name, weight) : holdShape(root, name, w))) return false;
 	root.userData.vrmExpressions = { ...faceRow(root.userData.vrmExpressions), [name]: w };
 	pokeScene();

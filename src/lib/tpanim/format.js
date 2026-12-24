@@ -173,11 +173,20 @@ export function tpExtrasOf(tp) {
 	};
 }
 
+/** Shape rows of one clip file: numbers in all (times and values; 52 shapes for five minutes at 60 a second fit), and the latest key in seconds. */
+const MAX_SHAPE_NUMBERS = 2_000_000;
+const MAX_SHAPE_SECONDS = 3600;
+
 /** The shape rows of a file, checked (a clip can come from anyone) @param {any} raw @returns {TpShape[]} */
 function readShapes(raw) {
 	const nums = (/** @type {any} */ a) => Array.isArray(a) && a.length > 0 && a.length <= 20000 && a.every(Number.isFinite);
+	// one late key would stretch the whole clip
+	const inOrder = (/** @type {number[]} */ t) => t[0] >= 0 && t[t.length - 1] <= MAX_SHAPE_SECONDS && t.every((v, i) => i === 0 || v >= t[i - 1]);
 	const word = (/** @type {any} */ s) => typeof s === 'string' && s.length > 0 && s.length <= 128 && !/[[\]]/.test(s);
-	return (Array.isArray(raw) ? raw.slice(0, 256) : []).filter((r) => word(r?.node) && word(r.shape) && nums(r.times) && nums(r.values) && r.times.length === r.values.length).map((r) => ({ node: r.node, shape: r.shape, times: [...r.times], values: [...r.values] }));
+	let left = MAX_SHAPE_NUMBERS;
+	return (Array.isArray(raw) ? raw.slice(0, 256) : [])
+		.filter((r) => word(r?.node) && word(r.shape) && nums(r.times) && nums(r.values) && r.times.length === r.values.length && inOrder(r.times) && (left -= r.times.length * 2) >= 0)
+		.map((r) => ({ node: r.node, shape: r.shape, times: [...r.times], values: [...r.values] }));
 }
 
 // ---- decode -------------------------------------------------------------------------

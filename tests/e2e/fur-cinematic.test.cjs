@@ -127,16 +127,15 @@ h.run(async () => {
 				let red = 0;
 				let blue = 0;
 				let green = 0;
-				let down = 0;
+				let greenDown = 0;
 				for (let i = 0; i < a.length; i += 4) {
 					if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) < 30) continue;
 					n++;
-					down += Math.floor(i / 4 / wide) / (a.length / 4 / wide);
 					if (a[i] > a[i + 1] * 1.4 && a[i] > a[i + 2] * 1.4) red++;
 					if (a[i + 2] > a[i] * 1.4 && a[i + 2] > a[i + 1] * 1.2) blue++;
-					if (a[i + 1] > a[i] * 1.4 && a[i + 1] > a[i + 2] * 1.2) green++;
+					if (a[i + 1] > a[i] * 1.4 && a[i + 1] > a[i + 2] * 1.2) (green++, (greenDown += Math.floor(i / 4 / wide) / (a.length / 4 / wide)));
 				}
-				return { n, red, blue, green, share: n / (a.length / 4), down: down / n };
+				return { n, red, blue, green, share: n / (a.length / 4), greenDown: greenDown / green };
 			},
 			[with_, off]
 		);
@@ -152,8 +151,9 @@ h.run(async () => {
 	const pull = (w) => page.evaluate((w) => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); g.getObjectByProperty('uuid', window.__animal).morphTargetInfluences[0] = w; }, w);
 	await pull(1);
 	await page.waitForTimeout(500);
+	// by its own green: the grain of the other two coats differs from picture to picture
 	const lifted = await adds('#ffffff', await grab(page));
-	h.check(lifted.share > boned.share * 0.5 && lifted.down < boned.down - 0.1, `1d. a shape key takes the coat along (from ${boned.down.toFixed(2)} to ${lifted.down.toFixed(2)} of the picture's height)`);
+	h.check(lifted.green > boned.green * 0.5 && lifted.greenDown < boned.greenDown - 0.2, `1d. a shape key takes the coat along (from ${boned.greenDown.toFixed(3)} to ${lifted.greenDown.toFixed(3)} of the picture's height)`);
 	await pull(0);
 	const d = await page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug());
 	h.check(d.errors.length === 0 && !d.fx?.errors?.length, `1. no error (${JSON.stringify([d.errors, d.fx?.errors]).slice(0, 600)})`);

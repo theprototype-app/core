@@ -1,6 +1,7 @@
 // FUR IN THE CINEMATIC VIEW (src/lib/cinematic/furCover.js), on a real WebGPU adapter.
 //   1. the view comes on without an error and draws the coat: hiding it changes the picture, in the fur's colour
 //   1b. a second animal is drawn with its own coat (place and colour), not with the first one's
+//   1c. an animal with bones, a texture and colours of its corners is drawn too (WebGPU takes eight vertex buffers)
 //   2. leaving gives the material back, and the standard view draws the fur again
 //   APP_URL=https://theprototype.app:7231/ e2e-slot --dev $PWD 7231 -- env E2E_GPU=1 node tests/e2e/fur-cinematic.test.cjs   (SHOTS=<dir> keeps the picture)
 const h = require('./helpers.cjs');
@@ -51,7 +52,32 @@ h.run(async () => {
 		controls?.update?.();
 		cam.updateMatrixWorld(true);
 	});
-	await h.eventually(() => strands(page), (x) => x.length === 2 && x.every((c) => c.strands >= 200), 'premise: both balls have fur', 30000);
+	// all a coat can have at once: bones, a texture and colours of its corners. Too many buffers, and the view does not start
+	await page.evaluate(() => {
+		const s = window.__tp.test.v1, { THREE } = s;
+		let group;
+		s.objectsGroup.subscribe((x) => (group = x))();
+		const g = new THREE.SphereGeometry(0.5, 32, 24), n = g.attributes.position.count;
+		g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+		g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(n * 4).map((_, i) => (i % 4 ? 0 : 1)), 4));
+		g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(n * 4).map((_, i) => (i % 4 ? 0 : 1)), 4));
+		const map = new THREE.DataTexture(new Uint8Array([20, 160, 40, 255]), 1, 1);
+		map.colorSpace = THREE.SRGBColorSpace;
+		map.needsUpdate = true;
+		const animal = new THREE.SkinnedMesh(g, new THREE.MeshStandardMaterial({ map, vertexColors: true }));
+		const [root, tip] = [new THREE.Bone(), new THREE.Bone()];
+		root.add(tip);
+		animal.add(root);
+		const top = new THREE.Group();
+		top.add(animal);
+		top.position.set(2, 1.5, 0);
+		group.add(top);
+		top.updateMatrixWorld(true);
+		animal.bind(new THREE.Skeleton([root, tip]));
+		window.__animal = animal.uuid;
+		s.furActions.setObjectFur(top.uuid, { preset: 'long' });
+	});
+	await h.eventually(() => strands(page), (x) => x.length === 3 && x.every((c) => c.strands >= 200), 'premise: both balls and the animal have fur', 30000);
 
 	// ---- 1
 	await page.evaluate(() => void window.__tp.test.v1.cinematicState.setCinematic(true));
@@ -62,18 +88,18 @@ h.run(async () => {
 		fs.mkdirSync(process.env.SHOTS, { recursive: true });
 		fs.writeFileSync(process.env.SHOTS + '/fur-cinematic.png', Buffer.from(on.split(',')[1], 'base64'));
 	}
-	/** @param {boolean} v @param {'#c02010' | '#1030c0'} skin whose coat */
+	/** @param {boolean} v @param {'#c02010' | '#1030c0' | '#ffffff'} skin whose coat, by the colour of its material */
 	const show = (v, skin) =>
 		page.evaluate(
-			([x, second]) => {
+			([x, skin]) => {
 				let scene;
 				window.__tp.test.v1.globalScene.subscribe((y) => (scene = y))();
 				// by its animal: which coat is ready first is not told
-				for (const n of ['fur-coat', 'fur-shells']) scene.children.find((o) => o.name === n && scene.getObjectByProperty('uuid', o.userData.coatOf)?.material.color.b > 0.1 === second).visible = x;
+				for (const n of ['fur-coat', 'fur-shells']) scene.children.find((o) => o.name === n && '#' + scene.getObjectByProperty('uuid', o.userData.coatOf)?.material.color.getHexString() === skin).visible = x;
 			},
-			[v, skin === '#1030c0']
+			[v, skin]
 		);
-	/** what a coat adds to the picture @param {'#c02010' | '#1030c0'} skin */
+	/** what a coat adds to the picture @param {'#c02010' | '#1030c0' | '#ffffff'} skin */
 	const adds = async (skin) => {
 		await show(false, skin);
 		await page.waitForTimeout(500);
@@ -96,22 +122,27 @@ h.run(async () => {
 				let n = 0;
 				let red = 0;
 				let blue = 0;
+				let green = 0;
 				for (let i = 0; i < a.length; i += 4) {
 					if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) < 30) continue;
 					n++;
 					if (a[i] > a[i + 1] * 1.4 && a[i] > a[i + 2] * 1.4) red++;
 					if (a[i + 2] > a[i] * 1.4 && a[i + 2] > a[i + 1] * 1.2) blue++;
+					if (a[i + 1] > a[i] * 1.4 && a[i + 1] > a[i + 2] * 1.2) green++;
 				}
-				return { n, red, blue, share: n / (a.length / 4) };
+				return { n, red, blue, green, share: n / (a.length / 4) };
 			},
 			[on, off]
 		);
 	};
 	const diff = await adds('#c02010');
 	const other = await adds('#1030c0');
+	const boned = await adds('#ffffff');
 	h.check(diff.share > 0.02, `1. the coat is in the picture (${(diff.share * 100).toFixed(1)} % of it)`);
 	h.check(diff.red > diff.n * 0.4, `1. in their own colour (${diff.red} of ${diff.n})`);
 	h.check(other.share > 0.02 && other.blue > other.n * 0.4, `1b. the second animal has its own coat (${(other.share * 100).toFixed(1)} % of the picture, ${other.blue} of ${other.n} blue)`);
+	const leaf = (boned.green / boned.n) * boned.share;
+	h.check(leaf > 0.02, `1c. one with bones, a texture and colours has its coat, in the texture's colour (${(leaf * 100).toFixed(1)} % of the picture)`);
 	const d = await page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug());
 	h.check(d.errors.length === 0 && !d.fx?.errors?.length, `1. no error (${JSON.stringify([d.errors, d.fx?.errors]).slice(0, 600)})`);
 	h.check(!d.state.notShown, `1. nothing is listed as not shown (${d.state.notShown || 'none'})`);
@@ -126,6 +157,6 @@ h.run(async () => {
 		return m ? ['positionNode', 'normalNode', 'colorNode', 'roughnessNode', 'maskNode'].filter((k) => m[k]).length : -1;
 	});
 	h.check(left === 0, `2. no node is left on the fur (${left})`);
-	await h.eventually(() => strands(page), (x) => x.length === 2 && x.every((c) => c.strands >= 200), '2. and the fur is still there', 10000);
+	await h.eventually(() => strands(page), (x) => x.length === 3 && x.every((c) => c.strands >= 200), '2. and the fur is still there', 10000);
 	await h.finish(browser);
 });

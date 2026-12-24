@@ -33,13 +33,14 @@ export const FUR_PRESETS = Object.freeze([
 /** @typedef {{ strands: number, blades: number, links: number, shells: number, coats: number, parts: number, full: number, layered: number, shadow: boolean, fringe: number, fine: number, least: number }} Level */
 /** WHAT EACH LEVEL DRAWS. blades = of grass, on one ground | strands, links = ribbons on one coat and corners along each | shells = undercoat layers |
  * coats = how many animals grow one (the rest are painted) | parts = how many meshes in all | full = how many of them get all their strands; more share | layered = triangles the undercoat of all of them may draw; one past it has hairs alone | fringe = up to how many animals each have a soft edge (furFringe.js) | fine = so many times as many hairs, each that much thinner, for as few animals with a coat by body part. `off` = the painted coat alone. Measured in the fur study.
- * least = pixels a hair has to be long, or the coat is not drawn and the painted one does. On a phone the undercoat's layers are most of what a coat
- * costs (nine of them and the hairs: 8 to 14 ms of a frame on a strong one), hairs hardly count. Three still look like nine; with none the skin shows.
+ * least = pixels a hair has to be long, or the coat is not drawn and the painted one does; from one and a half times that on it gets shorter and
+ * thinner. A strong phone pays 8 to 14 ms of a frame for nine undercoat layers and the hairs, and still 8 to 10 for 16,000 hairs without
+ * layers. Three layers still look like nine; with none the skin shows.
  * @type {Readonly<Record<'off' | 'simple' | 'low' | 'mid' | 'high', Level>>} */
 export const FUR_LEVELS = Object.freeze({
 	off: { strands: 0, blades: 0, links: 0, shells: 0, coats: 0, parts: 0, full: 1, layered: 0, shadow: false, fringe: 0, fine: 1, least: 0 },
-	simple: { strands: 10000, blades: 20000, links: 2, shells: 0, coats: 1, parts: 8, full: 1, layered: 0, shadow: false, fringe: 0, fine: 1, least: 6 },
-	low: { strands: 20000, blades: 60000, links: 2, shells: 3, coats: 2, parts: 16, full: 1, layered: 1.5e6, shadow: false, fringe: 0, fine: 1, least: 6 },
+	simple: { strands: 10000, blades: 20000, links: 2, shells: 0, coats: 1, parts: 8, full: 1, layered: 0, shadow: false, fringe: 0, fine: 1, least: 30 },
+	low: { strands: 20000, blades: 60000, links: 2, shells: 3, coats: 2, parts: 16, full: 1, layered: 1.5e6, shadow: false, fringe: 0, fine: 1, least: 16 },
 	mid: { strands: 80000, blades: 300000, links: 3, shells: 13, coats: 8, parts: 64, full: 8, layered: 6e6, shadow: true, fringe: 2, fine: 2.5, least: 0 },
 	high: { strands: 160000, blades: 500000, links: 4, shells: 18, coats: 8, parts: 64, full: 4, layered: 9e6, shadow: true, fringe: 2, fine: 2.5, least: 0 }
 });

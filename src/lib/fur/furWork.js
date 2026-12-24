@@ -1,6 +1,6 @@
 // WHO GROWS THE COATS (lazy): two workers while there is something to grow, gone soon after. Each has one job at a time and there is no
 // queue: who finds both busy asks again when one is done, so a setting that keeps changing leaves no pile of old jobs behind.
-/** null = it could not be grown: no coat. undefined = no worker started: ask again, workers() says what now @typedef {import('./furGrow.js').Grown | null | undefined} Answer */
+/** null = it could not be grown: no coat. undefined = no worker started: ask again, workers() says what now @typedef {import('./furGrow.js').Ready | null | undefined} Answer */
 /** @typedef {{ worker: Worker, up: boolean, job: { done: (a: Answer) => void, timer: any } | null }} Man up = its script has run */
 /** @type {Man[]} */
 let crew = [];

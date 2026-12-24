@@ -18,7 +18,7 @@ import { headFrame } from '../hair/hairStrands.js';
 import { REDUCED_LAYER } from '../overloadGuard.js';
 import { cornersOf, FUR_LEVELS, furGovernor, furPaint, furStart } from './furCore.js';
 import { areaOf, facing, groundMap } from './coatCore.js';
-import { basisOf, buffersIn, growAll } from './furGrow.js';
+import { basisOf, buffersIn, growShared } from './furGrow.js';
 import { growAway, workers } from './furWork.js';
 import { coatFragment, coatVertex, shellFragment, shellVertex, fringeFragment } from './furShader.js';
 
@@ -167,7 +167,7 @@ const mown = (grounds) => Math.max(1, grounds / 4);
 /** @param {any} mesh @param {any} holder @param {import('./furCore.js').Fur} fur @param {import('./furCore.js').Level} l @param {number} many animals on this screen
  * @param {number} share its share of its animal's hairs @param {number} span how long its animal is, in the holder's units
  * @param {boolean} layers has it an undercoat @param {number} grounds of grass on this screen
- * @returns {{ away: boolean, ask: string, job: () => import('./furGrow.js').Job, build: (grown: import('./furGrow.js').Grown | null) => any } | null} away = a worker can do it |
+ * @returns {{ away: boolean, ask: string, job: () => import('./furGrow.js').Job, build: (grown: import('./furGrow.js').Ready | null) => any } | null} away = a worker can do it |
  * ask = the same for the same coat | job = everything a worker needs, copied | build = the coat of its answer (null: of the page's own work) */
 function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 	const g = mesh.geometry;
@@ -251,7 +251,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		const seen = [g, ...(rule?.eyes ?? [])].flatMap((e) => [e.uuid, nameOf(e.index), ...Object.values(e.attributes).map(nameOf)]);
 		return { away: true, ask: JSON.stringify([own, rule?.bones, rule?.areas, seen]), job, build: (grown) => {
 			const mine = grown ? null : job();
-			return mine && !small(mine) ? null : build(grown ?? growAll(/** @type {any} */ (mine)), null);
+			return mine && !small(mine) ? null : build(grown ?? growShared(/** @type {any} */ (mine)), null);
 		} };
 	}
 	return { away: false, ask: '', job, build: () => {
@@ -266,10 +266,10 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		if (area > Math.min(most, 40000) * gap * gap) field = ground(mine.position, top, basis.painted, up, gap, most);
 		if (field) field.area = area;
 		else mine.count = want = Math.min(most, Math.max(50, Math.round(area / (gap * gap))));
-		return build(field ? null : growAll(mine, basis), field);
+		return build(field ? null : growShared(mine, basis), field);
 	} };
 
-	/** @param {import('./furGrow.js').Grown | null} grown @param {ReturnType<typeof ground> | null} field one of the two */
+	/** @param {import('./furGrow.js').Ready | null} grown @param {ReturnType<typeof ground> | null} field one of the two */
 	function build(grown, field) {
 		const roots = /** @type {{ count: number, area: number }} */ (field ?? grown);
 		const n = roots.count;
@@ -348,10 +348,10 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			return m;
 		}
 
-		/** what each hair stands with, small whole numbers mostly (furGrow.js) @param {any} geometry @param {Record<string, any>} list */
+		/** what each hair stands with, small whole numbers mostly (furGrow.js) @param {any} geometry @param {import('./furGrow.js').Shared} list */
 		function attributes(geometry, list) {
-			const four = ['aRoot', 'aOut', 'aLay', 'aTuft', 'aRand', 'fuIndex', 'fuWeight'];
-			for (const [name, array] of Object.entries(list)) geometry.setAttribute(name, new THREE.InstancedBufferAttribute(array, four.includes(name) ? 4 : name === 'uv' ? 2 : name === 'color' ? 3 : 1, !(array instanceof Float32Array) && name !== 'aSoft'));
+			const buffers = list.buffers.map((b) => new THREE.InstancedInterleavedBuffer(b.array, b.wide));
+			for (const [name, [k, size, start]] of Object.entries(list.at)) geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(buffers[k], size, start, name !== 'aSoft' && !(list.buffers[k].array instanceof Float32Array)));
 		}
 
 		if (n && l.links) {
@@ -370,7 +370,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			geometry.instanceCount = n;
 			const coat = part(geometry, coatVertex, coatFragment, 'fur-coat', l.shadow, by);
 			if (grown?.soft) {
-				const many = grown.soft.aSoft.length;
+				const many = grown.soft.many;
 				const thin = new THREE.InstancedBufferGeometry();
 				thin.setIndex(index);
 				thin.setAttribute('position', geometry.attributes.position);
@@ -464,7 +464,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			u.fuTime.value.x = (time / 1000) % 3600;
 			u.fuTime.value.y = world;
 			const hair = long(now, scale) * scale;
-			u.fuForm.value.x = hair;
+			u.fuForm.value.x = full = hair;
 			u.hsWet.value = wet;
 			around.center.copy(at);
 			around.radius = world * 0.9 + hair * 1.5;
@@ -488,6 +488,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		}
 
 		let drawn = n;
+		let full = 0; // how long the hairs are, before a small device shortens them far away
 		/** @type {any} */
 		let under = null;
 		for (const m of parts)
@@ -504,10 +505,12 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 				if (seen) unseen = 0;
 				const far = Math.max(0.05, ball.distanceToPoint(q3.setFromMatrixPosition(camera.matrixWorld)));
 				const wide = camera.isOrthographicCamera ? 1 : (u.hsForm.value.x * u.hsView.value.x) / far;
-				// a small device: far away the painted coat does, hairs a few pixels long cost as much as they show little
-				if (!grass && l.least && !camera.isOrthographicCamera && (u.fuForm.value.x * u.hsView.value.x) / far < l.least) seen = false;
+				// a small device: far away the painted coat does. The hairs get shorter and fewer on the way there, or the animal would turn thin in one step
+				const long = l.least && !grass && !camera.isOrthographicCamera ? Math.min(1, ((full * u.hsView.value.x) / far / l.least - 1) * 2) : 1;
+				if (long <= 0) seen = false;
+				u.fuForm.value.x = full * Math.max(0.01, long);
 				if (m.name === 'fur-coat') {
-					drawn = field ? n : Math.ceil(n * Math.min(1, Math.max(0.05, wide / u.hsForm.value.w)));
+					drawn = field ? n : Math.ceil(n * Math.min(1, Math.max(0.05, wide / u.hsForm.value.w)) * Math.max(0.05, long));
 					if (field) field.look(q3.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(m4.copy(whole).invert()));
 					m.geometry.instanceCount = seen ? drawn : 0;
 					// drawn after its coat. Not in the Cinematic view: that has no shader of it, and its ribbons keep their whole tips
@@ -517,7 +520,8 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 						soft.mesh.geometry.instanceCount = on ? Math.ceil((soft.many * drawn) / n) : 0;
 					}
 					// what shows between the hairs is dark, or the skin looks bald; far away it is most of what one sees, and is the coat's own colour
-					if (seen && under && !field) under.w = (shells ? 0.5 : 0.08 /* no undercoat: there it would be dark spots */) * Math.min(1, Math.max(0, (u.fuForm.value.x * u.hsView.value.x) / far / 12 - 0.15));
+					if (under && !field && long <= 0) under.w = 0;
+					if (seen && under && !field) under.w = long * (shells ? 0.5 : 0.08 /* no undercoat: there it would be dark spots */) * Math.min(1, Math.max(0, (u.fuForm.value.x * u.hsView.value.x) / far / 12 - 0.15));
 				} else {
 					// all layers or none: a layer less changes how high each one stands, which would show as a step
 					const high = camera.isOrthographicCamera ? 99 : (u.fuForm.value.x * u.hsView.value.x) / far;

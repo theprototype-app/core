@@ -8,7 +8,7 @@ import * as furRuntime from '../../src/lib/fur/furRuntime.js';
 import { FUR_LEVELS } from '../../src/lib/fur/furCore.js';
 import { isContentRoot } from '../../src/lib/cleanView.js';
 import { REDUCED_LAYER } from '../../src/lib/overloadGuard.js';
-import { growAll } from '../../src/lib/fur/furGrow.js';
+import { growShared } from '../../src/lib/fur/furGrow.js';
 import { fine } from '../../src/lib/render/view.js';
 import { globalScene, globalRenderer } from '../../src/stores/sceneStore';
 
@@ -64,7 +64,7 @@ class Grower {
 	postMessage({ job }) {
 		work.jobs++;
 		work.most = Math.max(work.most, ++work.busy);
-		setTimeout(() => (work.busy--, this.onmessage({ data: work.fails ? { error: 'too much' } : { grown: growAll(job) } })), work.fails ? 1 : 30);
+		setTimeout(() => (work.busy--, this.onmessage({ data: work.fails ? { error: 'too much' } : { grown: growShared(job) } })), work.fails ? 1 : 30);
 	}
 	terminate() {}
 }

@@ -2,7 +2,7 @@
 // What a worker sends back has to be the coat growCoat made: packed small, but every hair in its place and on its bones.
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { basisOf, buffersOf, growAll } from '../../src/lib/fur/furGrow.js';
+import { basisOf, buffersOf, growAll, growShared } from '../../src/lib/fur/furGrow.js';
 import { growCoat, nearestTuft } from '../../src/lib/fur/coatCore.js';
 
 const g = new THREE.SphereGeometry(0.5, 16, 12);
@@ -27,6 +27,16 @@ describe('a coat grown apart', () => {
 		expect([...coat.fuIndex.slice(0, 4)]).toEqual([57, 1, 2, 3]);
 		for (let i = 0; i < count; i++) expect(coat.fuWeight[i * 4] + coat.fuWeight[i * 4 + 1] + coat.fuWeight[i * 4 + 2] + coat.fuWeight[i * 4 + 3]).toBe(255);
 	});
+	it('shares buffers, every value where it is said to be', () => {
+		const more = { colour: { array: new Float32Array(n * 3).fill(0.5), size: 3 } };
+		const [raw, got] = [growAll(job(more)), growShared(job(more))];
+		for (const part of ['coat', 'soft']) {
+			const { many, buffers, at } = got[part];
+			expect(buffers.length).toBeLessThanOrEqual(7); // and the ribbon itself
+			expect(Object.keys(at).sort()).toEqual(Object.keys(raw[part]).sort());
+			for (const [name, [k, size, start]] of Object.entries(at)) for (let i = 0; i < many; i += 97) for (let c = 0; c < size; c++) expect(buffers[k].array[i * buffers[k].wide + start + c]).toBe(raw[part][name][i * size + c]);
+		}
+	});
 	it('by body part, no hair is drawn further than it is long, nor to the other side of the body', () => {
 		const all = (x) => new Float32Array(n).fill(x);
 		const painted = Float32Array.from({ length: n * 4 }, (_, i) => (i % 4 === 3 ? 0.2 : i % 4 === 1 ? -1 : 0)); // short hairs, few of them: the next tuft is far
@@ -38,7 +48,7 @@ describe('a coat grown apart', () => {
 		const got = growAll(job());
 		const bytes = Object.values(got.coat).reduce((s, a) => s + a.byteLength, 0) / got.count;
 		expect(bytes).toBeLessThanOrEqual(52);
-		const all = buffersOf(got);
+		const all = buffersOf(growShared(job()));
 		expect(new Set(all).size).toBe(all.length);
 		expect(got.soft.aSoft.length * 4).toBe(got.soft.aRoot.length);
 		expect(got.under.aLay.length).toBe(n * 4);

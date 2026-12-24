@@ -103,7 +103,43 @@ export function growAll(job, basis = basisOf(job)) {
 	return { count: roots.count, coat: wrap(roots, roots.count, roots.vertex, roots.tone), soft, under, area: roots.area, tuft, by };
 }
 
-/** every buffer of an answer, once: they are handed over, not copied @param {Grown} g */
-export const buffersOf = (g) => [...new Set([g.coat, g.soft, g.under].flatMap((o) => (o ? Object.values(o).map((a) => a.buffer) : [])))];
+/** Values of one kind side by side in one buffer: WebGPU takes eight buffers, and a coat with bones, a texture and colours has eleven values.
+ * @typedef {{ many: number, buffers: { array: any, wide: number }[], at: Record<string, [buffer: number, size: number, start: number]> }} Shared
+ * @param {Record<string, any>} list @returns {Shared} */
+export function share(list) {
+	const many = list.aRoot.length / 4;
+	/** @type {Map<any, string[]>} */
+	const kinds = new Map();
+	for (const [name, array] of Object.entries(list)) {
+		const kind = name === 'aSoft' ? name : array.constructor; // the one that is no share of anything
+		kinds.set(kind, [...(kinds.get(kind) ?? []), name]);
+	}
+	/** @type {Shared} */
+	const out = { many, buffers: [], at: {} };
+	for (const names of kinds.values()) {
+		const sizes = names.map((name) => list[name].length / many || 1);
+		const wide = sizes.reduce((a, b) => a + b, 0);
+		const array = names.length === 1 ? list[names[0]] : new list[names[0]].constructor(many * wide);
+		let start = 0;
+		names.forEach((name, j) => {
+			const [from, size] = [list[name], sizes[j]];
+			if (names.length > 1) for (let i = 0, to = start; i < from.length; i += size, to += wide) for (let k = 0; k < size; k++) array[to + k] = from[i + k];
+			out.at[name] = [out.buffers.length, size, start];
+			start += size;
+		});
+		out.buffers.push({ array, wide });
+	}
+	return out;
+}
+
+/** A coat as the card gets it. @param {Job} job @param {ReturnType<typeof basisOf>} [basis] */
+export function growShared(job, basis) {
+	const grown = growAll(job, basis);
+	return { ...grown, coat: share(grown.coat), soft: grown.soft && share(grown.soft) };
+}
+/** @typedef {ReturnType<typeof growShared>} Ready */
+
+/** every buffer of an answer, once: they are handed over, not copied @param {Ready} g @returns {ArrayBuffer[]} */
+export const buffersOf = (g) => [...new Set([g.coat, g.soft].flatMap((o) => (o ? o.buffers.map((b) => b.array.buffer) : [])).concat(g.under ? [g.under.aOut.buffer, g.under.aLay.buffer] : []))];
 /** the same of a job @param {Job} job @returns {ArrayBuffer[]} */
 export const buffersIn = (job) => /** @type {any} */ ([...new Set([job.position, job.normal, job.uv, job.index, job.paint, job.skinIndex, job.skinWeight, job.colour?.array, ...(job.rule?.eyes ?? []).flatMap((e) => [e.position, e.index])].flatMap((a) => (a ? [/** @type {any} */ (a).buffer] : [])))]);

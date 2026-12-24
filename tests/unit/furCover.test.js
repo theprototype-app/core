@@ -124,12 +124,46 @@ describe('fur in the Cinematic view', () => {
 			expect(out.vertex).toContain('textureLoad');
 		}
 	});
+	it('stays inside the eight vertex buffers WebGPU has, with bones, a texture and colours', () => {
+		const animal = onBones();
+		const n = animal.geometry.attributes.position.count;
+		animal.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(0.5), 3));
+		animal.material.vertexColors = true;
+		animal.material.map = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+		for (const [name, part] of Object.entries(coat(animal, {}))) {
+			const { attributes } = part.geometry;
+			expect(Object.keys(attributes)).toEqual(expect.arrayContaining(['fuIndex', 'fuWeight', 'uv', 'color']));
+			expect(new Set(Object.values(attributes).map((x) => x.data ?? x)).size, name).toBeLessThanOrEqual(8);
+		}
+	});
 	it('builds grass on a big ground, with no blade stored', () => {
 		const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200, 8, 8).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial());
 		const parts = coat(ground, { kind: 'grass', length: 0.06 });
 		expect(parts['fur-shells']).toBe(undefined);
 		expect(Object.keys(parts['fur-coat'].geometry.attributes)).toEqual(['position']);
 		expect(build(parts['fur-coat']).vertex).toContain('textureLoad');
+	});
+	it('a small device draws no coat far away: shorter on the way there, and nothing is left on the skin', () => {
+		forceFurLevel('low');
+		const animal = onBones();
+		const hairs = coat(animal, { length: 0.06 })['fur-coat'];
+		const skin = new THREE.Vector4(); // how dark the painted coat is under the hairs
+		scanFur([[animal, furOf({ length: 0.06 }), animal]], () => skin);
+		const camera = new THREE.PerspectiveCamera(32, 1, 0.02, 100);
+		const at = (/** @type {number} */ z) => {
+			camera.position.set(0, 0, z);
+			camera.updateMatrixWorld(true);
+			hairs.onBeforeRender({ getRenderTarget: () => ({ height: 1000, samples: 4 }) }, scene, camera);
+			return { drawn: hairs.geometry.instanceCount, length: hairs.furUniforms.fuForm.value.x, skin: skin.w };
+		};
+		const [near, half, far, back] = [2, 5.5, 12, 2].map(at);
+		expect(near.length).toBeCloseTo(0.06, 3);
+		expect(near.skin).toBeGreaterThan(0.1);
+		expect(half.length).toBeLessThan(near.length * 0.9);
+		expect(half.drawn).toBeGreaterThan(0);
+		expect(half.drawn).toBeLessThan(near.drawn);
+		expect([far.drawn, far.skin]).toEqual([0, 0]);
+		expect(back).toEqual(near);
 	});
 	it('two animals are two programs, each with its own coat, and get their keys back', () => {
 		const [a, b] = [ball(), ball()];

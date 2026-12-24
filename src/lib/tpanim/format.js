@@ -37,8 +37,9 @@ const GENERATOR = 'theprototype .tpanim ' + TPANIM_FORMAT;
  *   name: string, duration: number, fps: number, frames: number, loop: boolean,
  *   rootMotion: 'moving'|'inplace', nodes: TpNode[], tracks: TpTrack[],
  *   humanoid: Record<string, number> | null, sig: string, provenance: TpProvenance | null,
- *   tpExtras: boolean
+ *   tpExtras: boolean, shapes?: TpShape[]
  * }} TpClip
+ * @typedef {{node: string, shape: string, times: number[], values: number[]}} TpShape one shape key's weight over time, by mesh + shape NAME (absent = none, bytes as before)
  *   `humanoid` = VRM bone -> node index (null = a skeleton clip); `tpExtras` = the file carried
  *   our extras (false for a plain .vrma / .glb read as a clip)
  */
@@ -167,8 +168,16 @@ export function tpExtrasOf(tp) {
 		frames: tp.frames,
 		loop: !!tp.loop,
 		rootMotion: tp.rootMotion === 'inplace' ? 'inplace' : 'moving',
-		provenance: tp.provenance ?? null
+		provenance: tp.provenance ?? null,
+		...(tp.shapes?.length ? { shapes: tp.shapes } : {})
 	};
+}
+
+/** The shape rows of a file, checked (a clip can come from anyone) @param {any} raw @returns {TpShape[]} */
+function readShapes(raw) {
+	const nums = (/** @type {any} */ a) => Array.isArray(a) && a.length > 0 && a.length <= 20000 && a.every(Number.isFinite);
+	const word = (/** @type {any} */ s) => typeof s === 'string' && s.length > 0 && s.length <= 128 && !/[[\]]/.test(s);
+	return (Array.isArray(raw) ? raw.slice(0, 256) : []).filter((r) => word(r?.node) && word(r.shape) && nums(r.times) && nums(r.values) && r.times.length === r.values.length).map((r) => ({ node: r.node, shape: r.shape, times: [...r.times], values: [...r.values] }));
 }
 
 // ---- decode -------------------------------------------------------------------------
@@ -239,7 +248,8 @@ export function decodeTpanim(bytes, opts = {}) {
 			if (isVrmHumanBone(bone) && Number.isInteger(/** @type {any} */ (def)?.node) && nodes[/** @type {any} */ (def).node]) humanoid[bone] = /** @type {any} */ (def).node;
 		if (!Object.keys(humanoid).length) humanoid = null;
 	}
-	const duration = tracks.reduce((m, tr) => Math.max(m, tr.times[tr.times.length - 1] ?? 0), 0);
+	const shapes = tpExtras ? readShapes(ext.shapes) : [];
+	const duration = [...tracks, ...shapes].reduce((m, tr) => Math.max(m, tr.times[tr.times.length - 1] ?? 0), 0);
 	const fps = tpExtras && Number(ext.fps) > 0 ? Number(ext.fps) : detectFps(tracks);
 	return {
 		name: String(anim.name ?? '') || 'Clip',
@@ -253,7 +263,8 @@ export function decodeTpanim(bytes, opts = {}) {
 		humanoid,
 		sig: tpExtras && typeof ext.skeleton?.sig === 'string' ? ext.skeleton.sig : nodesSig(nodes),
 		provenance: tpExtras && ext.provenance && typeof ext.provenance === 'object' ? ext.provenance : null,
-		tpExtras
+		tpExtras,
+		...(shapes.length ? { shapes } : {})
 	};
 }
 
@@ -355,6 +366,18 @@ export function detectFps(tracks) {
 
 // ---- three <-> TpClip -----------------------------------------------------------------
 
+/** A weights track (the whole face, or one shape) as one row per shape @param {any} mesh @param {string | undefined} only @param {any} track @returns {TpShape[]} */
+function shapeRows(mesh, only, track) {
+	const names = Object.entries(mesh?.morphTargetDictionary ?? {});
+	const n = names.length;
+	const times = Array.from(track.times, Number);
+	if (only !== undefined) return names.some(([name]) => name === only) ? [{ node: mesh.name, shape: only, times, values: Array.from(track.values, Number) }] : [];
+	const cubic = !!track.createInterpolant?.isInterpolantFactoryMethodGLTFCubicSpline;
+	const stride = cubic ? n * 3 : n;
+	if (!n || track.values.length !== times.length * stride) return [];
+	return names.map(([shape, i]) => ({ node: mesh.name, shape, times, values: times.map((_, k) => Number(track.values[k * stride + (cubic ? n : 0) + /** @type {number} */ (i)])) })).filter((r) => r.values.some((v) => v !== 0));
+}
+
 /**
  * A model's clip -> a skeleton TpClip. `root` must be in its REST pose (a fresh parse, or rest
  * restored); the file carries the model's whole bone set (so its signature matches the model's)
@@ -371,11 +394,14 @@ export function tpFromThreeClip(root, clip, opts = {}) {
 	});
 	/** @type {{obj: THREE.Object3D, path: 'translation'|'rotation'|'scale', track: THREE.KeyframeTrack}[]} */
 	const bound = [];
+	/** @type {TpShape[]} */
+	const shapes = [];
 	for (const track of clip.tracks) {
 		const parsed = THREE.PropertyBinding.parseTrackName(track.name);
+		if (parsed.propertyName === 'morphTargetInfluences') shapes.push(...shapeRows(byName.get(parsed.nodeName), parsed.propertyIndex, track));
 		const prop = /** @type {keyof typeof PATHS} */ (parsed.propertyName);
 		const path = /** @type {'translation'|'rotation'|'scale' | undefined} */ (PATHS[prop]);
-		if (!path) continue; // morph weights, material props: not in a clip file
+		if (!path) continue; // material props: not in a clip file (shape weights: above)
 		const key = parsed.objectName === 'bones' && parsed.objectIndex !== undefined ? String(parsed.objectIndex) : parsed.nodeName;
 		const obj = byName.get(key) ?? byName.get(sanitizeName(key));
 		if (!obj) continue;
@@ -432,7 +458,8 @@ export function tpFromThreeClip(root, clip, opts = {}) {
 		humanoid: null,
 		sig: bones.length ? modelSignature(root) : nodesSig(nodes),
 		provenance: opts.provenance ?? null,
-		tpExtras: true
+		tpExtras: true,
+		...(shapes.length ? { shapes } : {})
 	};
 }
 
@@ -456,6 +483,12 @@ export function tpToThreeClip(tp, root) {
 		return clean;
 	};
 	const tracks = tp.tracks.map((tr) => makeTrack(bindName(tp.nodes[tr.node].name) + '.' + PROPS[tr.path], tr));
+	for (const r of tp.shapes ?? []) {
+		// only a shape THIS model has: three throws on a mesh without a dictionary
+		const mesh = /** @type {any} */ (root?.getObjectByName(bindName(r.node)));
+		if (!mesh?.morphTargetDictionary || !Object.hasOwn(mesh.morphTargetDictionary, r.shape)) continue;
+		tracks.push(new THREE.NumberKeyframeTrack(mesh.name + '.morphTargetInfluences[' + r.shape + ']', r.times, r.values));
+	}
 	return new THREE.AnimationClip(tp.name, tp.duration, tracks);
 }
 
@@ -768,7 +801,7 @@ export function clipFit(tp, root, map) {
 		names.add(sanitizeName(o.name));
 		names.add(o.name);
 	});
-	const animated = [...new Set(tp.tracks.map((tr) => tp.nodes[tr.node].name))];
+	const animated = [...new Set([...tp.tracks.map((tr) => tp.nodes[tr.node].name), ...(tp.shapes ?? []).map((r) => r.node)])];
 	const matched = animated.filter((n) => names.has(n) || names.has(sanitizeName(n))).length;
 	if (tp.sig && tp.sig === modelSignature(root) && matched === animated.length) return { fit: 'exact', matched, total: animated.length };
 	return { fit: matched === 0 ? 'none' : matched === animated.length ? 'exact' : 'partial', matched, total: animated.length };

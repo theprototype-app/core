@@ -8,7 +8,7 @@
 	import Section from '../../ui/Section.svelte';
 	import UiButton from '../../ui/Button.svelte';
 	import { sceneRevision } from '../../../stores/sceneStore';
-	import { animatedObjects, vrmExpressionNames, setVrmExpression } from '$lib/animatedImports';
+	import { animatedObjects, vrmExpressionNames, setVrmExpression, heldFace, recordFace } from '$lib/animatedImports';
 	import { openApplyClip, openDownload, openSkeleton } from '$lib/characterUi.js';
 	import { licenceOf, licenceLabel, licenceFlags, normalizeProvenance } from '$lib/provenance';
 
@@ -70,6 +70,8 @@
 		if (expressions.length && !expressions.includes(expression))
 			expression = expressions.includes('happy') ? 'happy' : expressions[0];
 	});
+	/** the face before the slider moved: one drag is one undo step @type {Record<string, number> | null} */
+	let faceBefore = null;
 	const exprWeight = $derived.by(() => {
 		void $sceneRevision;
 		return Number(object?.userData?.vrmExpressions?.[expression] ?? 0);
@@ -78,6 +80,34 @@
 	const permit = (v) =>
 		v === 'true' || v === 'Allow' ? 'yes' : v === 'false' || v === 'Disallow' ? 'no' : v || '—';
 </script>
+
+{#snippet face()}
+	{#if expressions.length}
+		<div id="character-expression" class="flex items-center gap-2 pt-1">
+			<span class="text-text-muted w-20 shrink-0">Expression</span>
+			<select class="ui-input min-w-0 flex-1" aria-label="Expression" bind:value={expression}>
+				{#each expressions as name (name)}<option value={name}>{name}</option>{/each}
+			</select>
+			<input
+				type="range"
+				class="accent-accent w-20"
+				aria-label="Expression weight"
+				min="0"
+				max="1"
+				step="0.05"
+				value={exprWeight}
+				oninput={(e) => {
+					faceBefore ??= heldFace(object.uuid);
+					setVrmExpression(object.uuid, expression, +e.currentTarget.value);
+				}}
+				onchange={() => {
+					if (faceBefore) recordFace(object.uuid, faceBefore);
+					faceBefore = null;
+				}}
+			/>
+		</div>
+	{/if}
+{/snippet}
 
 {#if rig}
 	<Section variant="panel" label="Character" aliases={['Humanoid', 'Rig', 'Skeleton', 'Retarget']}>
@@ -164,24 +194,7 @@
 						>{:else if licenceWords}<span id="character-licence-text" class="text-text-faint break-all">Licence: {licenceWords}</span>{/if}
 				</div>
 			{/if}
-			{#if expressions.length}
-				<div id="character-expression" class="flex items-center gap-2 pt-1">
-					<span class="text-text-muted w-20 shrink-0">Expression</span>
-					<select class="ui-input min-w-0 flex-1" aria-label="Expression" bind:value={expression}>
-						{#each expressions as name (name)}<option value={name}>{name}</option>{/each}
-					</select>
-					<input
-						type="range"
-						class="accent-accent w-20"
-						aria-label="Expression weight"
-						min="0"
-						max="1"
-						step="0.05"
-						value={exprWeight}
-						oninput={(e) => setVrmExpression(object.uuid, expression, +e.currentTarget.value)}
-					/>
-				</div>
-			{/if}
+			{@render face()}
 			{#if steps.length}
 				<div
 					id="character-provenance"
@@ -200,5 +213,9 @@
 				</div>
 			{/if}
 		</div>
+	</Section>
+{:else if expressions.length}
+	<Section variant="panel" label="Face" aliases={['Shape keys', 'Blend shapes', 'Morph targets', 'Blink', 'Expression']}>
+		<div id="face-section" class="space-y-1 text-xs">{@render face()}</div>
 	</Section>
 {/if}

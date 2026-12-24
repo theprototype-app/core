@@ -69,6 +69,8 @@ const euler = (v) => Array.isArray(v) && v.length === 4 && allFinite(v.slice(0, 
 const texRef = uuid;
 /** small plain JSON (a view block, curve, option block, morph dictionary) @type {Rule} */
 const plain = (v) => isPlainJson(v, 0) && jsonChars(v) <= 1024 * 1024;
+/** shape name -> its place in the weights @type {Rule} */
+const shapeTable = (v) => plain(v) && !!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((at) => Number.isInteger(at) && at >= 0 && at < 65536);
 /** @type {Rule} */ const uuidList = (v) => Array.isArray(v) && v.length <= MAX_LIST && v.every(uuid);
 /** a mesh's material: one uuid or an array of them (a multi-slot mesh) @type {Rule} */
 const materialRef = (v) => uuid(v) || (Array.isArray(v) && v.length > 0 && v.length <= 1024 && v.every(uuid));
@@ -158,7 +160,7 @@ const OBJECT_BASE = {
 	children: () => true // walked
 };
 const DRAWABLE = { geometry: uuid, material: materialRef };
-const MORPHS = { morphTargetDictionary: plain, morphTargetInfluences: anyNums };
+const MORPHS = { morphTargetDictionary: shapeTable, morphTargetInfluences: anyNums };
 const LIGHT = { color, intensity: num };
 const SHADOWED = { shadow: () => true }; // checked by checkShadow
 const PERSPECTIVE = { fov: num, zoom: num, near: num, far: num, focus: num, aspect: num, view: plain, filmGauge: num, filmOffset: num };

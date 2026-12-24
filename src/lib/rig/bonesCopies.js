@@ -31,6 +31,65 @@ function flipWinding(geo) {
 	geo.index.needsUpdate = true;
 }
 
+const SHAPE_DATA = /** @type {const} */ (['position', 'normal']);
+
+/**
+ * The shape keys (morph targets) of `src` follow its copy into the rig's space, as differences from the base. A clone's own
+ * applyMatrix4 moves the base only: a difference takes the matrix without its translation. Colour targets are left out.
+ * @param {any} src the live mesh @param {any} geo its clone, already moved by `m` @param {any} m
+ * @returns {{names: Record<string, number>, weights: number[]} | null} null = no shapes
+ */
+export function carryShapes(src, geo, m) {
+	const from = src.geometry;
+	geo.morphAttributes = {};
+	if (!from.morphAttributes?.position?.length || !src.morphTargetInfluences?.length) return null;
+	const linear = new THREE.Matrix3().setFromMatrix4(m);
+	const normal = new THREE.Matrix3().getNormalMatrix(m);
+	const v = new THREE.Vector3(),
+		base = new THREE.Vector3();
+	for (const key of SHAPE_DATA) {
+		const list = from.morphAttributes[key];
+		if (!list?.length || !from.attributes[key]) continue;
+		geo.morphAttributes[key] = list.map((/** @type {any} */ a) => {
+			const array = new Float32Array(a.count * 3);
+			for (let i = 0; i < a.count; i++) {
+				v.fromBufferAttribute(a, i);
+				if (!from.morphTargetsRelative) v.sub(base.fromBufferAttribute(from.attributes[key], i));
+				v.applyMatrix3(key === 'normal' ? normal : linear).toArray(array, i * 3);
+			}
+			const b = new THREE.BufferAttribute(array, 3);
+			b.name = a.name;
+			return b;
+		});
+	}
+	geo.morphTargetsRelative = true;
+	return { names: { ...(src.morphTargetDictionary ?? Object.fromEntries(from.morphAttributes.position.map((/** @type {any} */ a, /** @type {number} */ i) => [a.name || String(i), i]))) }, weights: [...src.morphTargetInfluences] };
+}
+
+/** the shapes as plain point data, so whatever adds or drops points (material slots, the mouth cut) treats them alike @param {any} c a copy */
+export function shapesAsPoints(c) {
+	if (!c.shapes) return c;
+	const geo = c.geo.clone();
+	for (const key of SHAPE_DATA) (c.geo.morphAttributes[key] ?? []).forEach((/** @type {any} */ a, /** @type {number} */ i) => geo.setAttribute('shape_' + key + '_' + i, a));
+	geo.morphAttributes = {};
+	return { ...c, geo };
+}
+
+/** the way back @param {any} c a copy whose `geo` holds shape_<what>_<n> attributes */
+export function shapesFromPoints(c) {
+	if (!c.shapes) return c;
+	for (const key of SHAPE_DATA) {
+		const list = [];
+		for (let i = 0, a; (a = c.geo.attributes['shape_' + key + '_' + i]); i++) {
+			list.push(a);
+			c.geo.deleteAttribute('shape_' + key + '_' + i);
+		}
+		if (list.length) c.geo.morphAttributes[key] = list;
+	}
+	c.geo.morphTargetsRelative = true;
+	return c;
+}
+
 /** a baked copy of every source, in root-local space (pure: the scene keeps its own) @param {any} root */
 export function copiesOf(root) {
 	root.updateMatrixWorld(true);
@@ -42,9 +101,9 @@ export function copiesOf(root) {
 		geo.applyMatrix4(m);
 		if (m.determinant() < 0) flipWinding(geo);
 		for (const key of ['skinIndex', 'skinWeight']) if (geo.attributes[key]) geo.deleteAttribute(key);
-		geo.morphAttributes = {};
+		const shapes = carryShapes(src, geo, m);
 		const material = Array.isArray(src.material) ? src.material.map((/** @type {any} */ mat) => mat.clone()) : src.material.clone();
-		return { src, from: String(src.name || ''), geo, material, castShadow: src.castShadow, receiveShadow: src.receiveShadow };
+		return { src, from: String(src.name || ''), geo, material, castShadow: src.castShadow, receiveShadow: src.receiveShadow, ...(shapes ? { shapes } : {}) };
 	});
 }
 

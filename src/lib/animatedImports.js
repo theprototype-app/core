@@ -1,10 +1,10 @@
 import { embeddedOnlyManager, checkFbx, refusal } from './loadGuard.js';
-import { clearInboundDraftFlags } from './objectPermissions';
+import { canEditObject, clearInboundDraftFlags } from './objectPermissions';
 import * as THREE from 'three';
 import { writable, get } from 'svelte/store';
 import { createGltfLoader } from './gltfLoader';
 import { parseGltfSceneSafe } from './ktx2Twins';
-import { objectsGroup, pokeScene } from '../stores/sceneStore';
+import { lockedObjects, objectsGroup, pokeScene } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
 import { registerHistoryKind, recordEntry } from './history';
 import { runtimeNow } from './moduleSDK';
@@ -35,7 +35,7 @@ const fileBytes = new Map();
 setReparsedRootTest((uuid) => fileBytes.has(uuid)); // 199 (partKeys.js): these roots' inner uuids are each parse's own
 /** @type {Map<string, 'gltf'|'fbx'|'vrm'>} rootUuid -> which parser those bytes need */
 const fileKinds = new Map();
-/** @type {Map<string, {mixer: any, actions: Record<string, any>, durations: Record<string, number>, rest?: Map<any, {p: number[], q: number[], s: number[]}>, assets?: Record<string, string>, clipSpeed?: Record<string, number>, clipOnce?: Record<string, boolean>, layers?: {name: string, weight: number, additive: boolean, speed: number}[], assetKeys?: Record<string, string>, embeddedOff?: boolean, embedded?: string[], stashed?: Record<string, any>, parts?: boolean, nodeCount?: number, born?: number}>} */
+/** @type {Map<string, {mixer: any, actions: Record<string, any>, durations: Record<string, number>, rest?: Map<any, {p: number[], q: number[], s: number[]}>, assets?: Record<string, string>, clipSpeed?: Record<string, number>, clipOnce?: Record<string, boolean>, layers?: {name: string, weight: number, additive: boolean, speed: number}[], assetKeys?: Record<string, string>, embeddedOff?: boolean, embedded?: string[], stashed?: Record<string, any>, parts?: boolean, nodeCount?: number, born?: number, shaped?: any[], heldRow?: any, held?: any[]}>} */
 const mixers = new Map();
 
 // ---- 57 M2: a rig's REST POSE, and clips computed on this peer ---------------------------
@@ -228,8 +228,7 @@ function rootDataFields(root) {
 function applyRootData(root, data) {
 	if (data.character && typeof data.character === 'object') root.userData.character = data.character;
 	if (Array.isArray(data.provenance)) root.userData.provenance = data.provenance;
-	if (data.vrmExpressions && typeof data.vrmExpressions === 'object')
-		root.userData.vrmExpressions = data.vrmExpressions;
+	if (data.vrmExpressions && typeof data.vrmExpressions === 'object') root.userData.vrmExpressions = faceRow(data.vrmExpressions);
 }
 
 // ---- 57 M1: CLIP ASSETS (`.tpanim`) ---------------------------------------------------
@@ -632,12 +631,22 @@ registerPosePark(() => {
 // peer's ingest queue (an agent imports a model and animates it at once): parked here by uuid and
 // applied when the object arrives, refs first, so the transport finds its clip. Unclaimed ones expire.
 const EARLY_TTL_MS = 30000;
-/** @type {Map<string, {t: number, refs?: any[], clipsOff?: boolean, graph?: any, state?: any}>} */
+/** @type {Map<string, {t: number, refs?: any[], clipsOff?: boolean, graph?: any, state?: any, face?: Record<string, number>}>} */
 const early = new Map();
 
-/** @param {string} uuid @param {{refs?: any[], clipsOff?: boolean, graph?: any, state?: any}} part @returns {false} */
+/** @param {string} uuid @param {{refs?: any[], clipsOff?: boolean, graph?: any, state?: any, face?: Record<string, number>}} part @returns {false} */
 function parkEarly(uuid, part) {
 	early.set(uuid, { ...(early.get(uuid) ?? {}), ...part, t: performance.now() });
+	return false;
+}
+
+/** the same for one held face shape: 64 names a model, 256 models, and the 30 s run from the first @param {string} uuid @param {string} name @param {number} w @returns {false} */
+function parkFace(uuid, name, w) {
+	const held = early.get(uuid);
+	if (!held && early.size >= 256) return false;
+	const face = held?.face ?? {};
+	if (!Object.hasOwn(face, name) && Object.keys(face).length >= 64) return false;
+	early.set(uuid, { ...(held ?? {}), face: { ...face, [name]: w }, t: held?.t ?? performance.now() });
 	return false;
 }
 
@@ -654,6 +663,7 @@ function drainEarly(group) {
 		if (held.refs) setClipRefs(uuid, held.refs, { replicate: false, record: false, ...(typeof held.clipsOff === 'boolean' ? { clipsOff: held.clipsOff } : {}) });
 		if ('graph' in held) void setAnimGraph(uuid, held.graph, { replicate: false, record: false });
 		if (held.state) setAnimationState(uuid, held.state, false);
+		for (const [name, w] of Object.entries(held.face ?? {})) setVrmExpression(uuid, name, w, false);
 	}
 }
 
@@ -767,22 +777,85 @@ export function vrmDebug(uuid) {
 		: null;
 }
 
-/** the expressions a VRM offers ([] for anything else) @param {string} uuid @returns {string[]} */
-export function vrmExpressionNames(uuid) {
-	return vrmMod?.expressionNames(uuid) ?? [];
+/** @param {string} uuid @returns {any} */
+const objectByUuid = (uuid) => get(objectsGroup)?.getObjectByProperty('uuid', uuid);
+
+/** The meshes under `root` that hold shape keys @param {any} root @returns {any[]} */
+function shapedMeshes(root) {
+	/** @type {any[]} */
+	const out = [];
+	root?.traverse?.((/** @type {any} */ o) => o.morphTargetInfluences?.length && o.morphTargetDictionary && out.push(o));
+	return out;
+}
+
+/** where a mesh keeps the weight of the shape `name` (-1 = nowhere): the table comes from a file or a peer @param {any} mesh @param {string} name */
+function shapeAt(mesh, name) {
+	const at = Object.hasOwn(mesh.morphTargetDictionary, name) ? mesh.morphTargetDictionary[name] : -1;
+	return Number.isInteger(at) && at >= 0 && at < mesh.morphTargetInfluences.length ? at : -1;
+}
+
+/** a held face row from a file, a save or a peer: at most 256 names, weights 0..1 @param {any} raw @returns {Record<string, number>} */
+export function faceRow(raw) {
+	/** @type {Record<string, number>} */
+	const out = {};
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+	for (const [name, w] of Object.entries(raw).slice(0, 256)) if (name.length <= 64 && name !== '__proto__' && typeof w === 'number' && Number.isFinite(w)) out[name] = Math.max(0, Math.min(1, w));
+	return out;
 }
 
 /**
- * Set a VRM expression (0..1). The weights live on the root (`userData.vrmExpressions`, riding
+ * Hold a shape key at `w` on a model that is not a VRM. The mixer keeps its own copy of a weight a clip
+ * drives (what it puts back when the clip stops), so that copy follows, and its next write goes through.
+ * @param {any} root @param {string} name @param {number} w @returns {boolean} the model has that shape
+ */
+function holdShape(root, name, w) {
+	let hit = false;
+	const mixer = mixers.get(root.uuid)?.mixer;
+	for (const mesh of shapedMeshes(root)) {
+		const at = shapeAt(mesh, name);
+		if (at < 0) continue;
+		hit = true;
+		mesh.morphTargetInfluences[at] = w;
+		for (const pm of mixer?._bindings ?? []) {
+			if (pm?.binding?.node !== mesh || pm.binding.parsedPath?.propertyName !== 'morphTargetInfluences') continue;
+			if (pm.valueSize > 1) pm.buffer[3 * pm.valueSize + at] = w;
+			else if (pm.binding.propertyIndex === at) pm.buffer[3] = w;
+		}
+		if (mixer) forceMixerWriteOn(mixer, mesh);
+	}
+	return hit;
+}
+
+/** A clip that plays blends OVER the held face: each shape shows the larger of the two. The list is made once per held row (every change is a new row). @param {any} record a mixer record with `shaped` */
+function keepHeldShapes(record) {
+	const row = record.mixer.getRoot()?.userData?.vrmExpressions;
+	if (!record.held || record.heldRow !== row) {
+		record.heldRow = row;
+		record.held = [];
+		for (const [name, w] of Object.entries(faceRow(row))) for (const mesh of record.shaped) if (w > 0 && shapeAt(mesh, name) >= 0) record.held.push([mesh, shapeAt(mesh, name), w]);
+	}
+	for (const [mesh, at, w] of record.held) if (mesh.morphTargetInfluences[at] < w) mesh.morphTargetInfluences[at] = w;
+}
+
+/** the expressions a VRM offers, or the shape keys of any other model @param {string} uuid @returns {string[]} */
+export function vrmExpressionNames(uuid) {
+	if (vrmMod?.isVrm(uuid)) return vrmMod.expressionNames(uuid);
+	return [...new Set(shapedMeshes(objectByUuid(uuid)).flatMap((o) => Object.keys(o.morphTargetDictionary)))];
+}
+
+/**
+ * Hold a face (0..1): a VRM's expression, or a shape key of any other model. The weights live on the root (`userData.vrmExpressions`, riding
  * the bytes for joiners / saves); `replicate` sends them (an Inspector edit). The Set Expression
  * node passes false: its trigger stamp already reached every peer, which each run it themselves.
  * @param {string} uuid @param {string} name @param {number} weight @param {boolean} [replicate]
  */
 export function setVrmExpression(uuid, name, weight, replicate = true) {
 	const root = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
-	if (!root || !vrmMod?.setExpression(uuid, name, weight)) return false;
 	const w = Math.max(0, Math.min(1, Number(weight) || 0));
-	root.userData.vrmExpressions = { ...(root.userData.vrmExpressions ?? {}), [name]: w };
+	// its file is still on the way (a big model takes seconds): held until it lands
+	if (!root && !replicate) return parkFace(uuid, String(name).slice(0, 64), w);
+	if (!root || !(vrmMod?.isVrm(uuid) ? vrmMod.setExpression(uuid, name, weight) : holdShape(root, name, w))) return false;
+	root.userData.vrmExpressions = { ...faceRow(root.userData.vrmExpressions), [name]: w };
 	pokeScene();
 	if (replicate) {
 		/** @type {any} */
@@ -791,6 +864,29 @@ export function setVrmExpression(uuid, name, weight, replicate = true) {
 	}
 	return true;
 }
+
+/** the held face of a model, a copy @param {string} uuid @returns {Record<string, number>} */
+export const heldFace = (uuid) => faceRow(objectByUuid(uuid)?.userData?.vrmExpressions);
+
+/** One undo step for a face somebody set; `before` = heldFace() from before the change. @param {string} uuid @param {Record<string, number>} before */
+export function recordFace(uuid, before) {
+	const after = heldFace(uuid);
+	if (Object.keys({ ...before, ...after }).some((k) => (before[k] ?? 0) !== (after[k] ?? 0))) recordEntry({ kind: 'face', uuid, before, after });
+}
+
+registerHistoryKind('face', (entry, state) => {
+	if (!objectByUuid(entry.uuid)) {
+		showToast('Cannot undo/redo: the object no longer exists');
+		return false;
+	}
+	// a viewer now, or held by another person meanwhile: their screens would refuse it, so it does not happen here either
+	if (!canEditObject(objectByUuid(entry.uuid)) || get(lockedObjects).some((l) => l[1] === entry.uuid && l[0] !== /** @type {any} */ (get(peers))?.peer?.id)) {
+		showToast('Cannot undo/redo: that object cannot be edited right now');
+		return false;
+	}
+	for (const name of Object.keys({ ...entry.before, ...entry.after })) setVrmExpression(entry.uuid, name, state?.[name] ?? 0);
+	return true;
+});
 
 /** @param {string} uuid */
 export function animatedImportPayload(uuid) {
@@ -837,7 +933,8 @@ export function registerAnimatedImport(root, animations, bytes, kind = 'gltf') {
 		durations[clip.name] = clip.duration;
 	});
 	const embeddedOff = !!root.userData.clipsOff;
-	mixers.set(root.uuid, { mixer, actions, durations, rest: captureRest(root), embedded: animations.map((c) => c.name), embeddedOff });
+	if (kind !== 'vrm') for (const [name, w] of Object.entries(faceRow(root.userData.vrmExpressions))) holdShape(root, name, w);
+	mixers.set(root.uuid, { mixer, actions, durations, rest: captureRest(root), embedded: animations.map((c) => c.name), embeddedOff, shaped: kind === 'vrm' ? [] : shapedMeshes(root) });
 	root.userData.animatedClips = animations.map((c) => c.name);
 	const spec = normalizeBehavior(root.userData.behavior);
 	if (spec && !actions[spec.clip]) {
@@ -1016,6 +1113,8 @@ export function tickAnimatedMixers() {
 		}
 		mixer.setTime(t);
 	});
+	// a held face stays under the clips
+	mixers.forEach((record) => record.shaped?.length && keepHeldShapes(record));
 	// 57 M4: spring bones + expressions, after the mixers posed the bones
 	vrmMod?.tickVrms();
 	// 57 M12: objects attached to a socket follow it, after the sockets were posed this frame

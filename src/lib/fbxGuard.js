@@ -7,8 +7,6 @@
 import { Unzlib } from 'fflate';
 import { MAX_NUMBERS } from './loadGuardCore.js';
 
-/** What all of a file's arrays may decode to, in bytes. */
-export const MAX_FBX_ARRAY_BYTES = MAX_NUMBERS * 8;
 /** Node records one file may hold. */
 const MAX_FBX_RECORDS = 2_000_000;
 /** Compressed input fed to the inflater per step (zlib expands at most ~1032x, so at most ~64 MB out per step). */
@@ -24,44 +22,68 @@ const SCALAR_BYTES = /** @type {Record<string, number>} */ ({ C: 1, D: 8, F: 4, 
  * triangles, so an honest one-piece body (70,000 triangles, 52 shapes) already needs about 44 million numbers.
  */
 const MAX_FBX_SHAPE_NUMBERS = MAX_NUMBERS * 2;
+/** The most corners one face may have, and all steps whose number is a square or a product (cutting big faces, looking up a bone or a moving part among all parts). */
+const MAX_FACE_CORNERS = 10_000;
+const MAX_STEPS = MAX_NUMBERS * 64;
+/** Records three finds by the number they start with; without one it would take what they hold for them. */
+const NUMBERED = new Set(['AnimationStack', 'AnimationLayer', 'AnimationCurveNode', 'AnimationCurve']);
 /** How often one pair of objects may be connected (real files: once or a few times). */
 const MAX_FBX_REPEATS = 1000;
 /** The highest order a NURBS curve may have (modelling tools stay under 10). */
 const MAX_NURBS_ORDER = 64;
 /** The arrays whose numbers matter to fbxTally, not only their length. */
-const TALLIED = new Set(['PolygonVertexIndex', 'KeyValueFloat', 'Points', 'Indexes']);
+const TALLIED = new Set(['PolygonVertexIndex', 'KeyValueFloat', 'KeyTime', 'Points', 'Indexes']);
 
 /**
- * Adds up what three makes of a file beyond its stored arrays. Every shape key gets all corners of its mesh, however few
- * points it names, once per connection; a turn of more than 180 degrees between two keys is cut into steps; a NURBS curve
- * is drawn with 12 points per control point; a skin part or a curve connected twice is read twice. Records are known by
- * name AND id, and what a record holds counts for the ones round it too, so the sums are never too low.
+ * Adds up what three makes of a file beyond its stored arrays. A mesh gets all its corners written out: place, normal,
+ * material, colour, every UV layer, bone weights; and once more for every shape key, however few points that names. A
+ * curve is written out for every clip it is reached from, a skin for every mesh it is connected to; a turn of more than
+ * 180 degrees between two keys is cut into steps; a NURBS curve is drawn with 12 points per control point. Records are
+ * known by name AND id, and what a record holds counts for the ones round it too, so the sums are never too low.
  */
 export function fbxTally() {
-	/** @type {{ids: string[], corners: number, blend: boolean, size: number}[]} */
+	/** @typedef {{ids: string[], numbered: boolean, corners: number, squares: number, blend: boolean, skin: boolean, size: number, all: number, cuts: number, uvs: number, colour: boolean}} Open */
+	/** @type {Open[]} */
 	const open = [];
 	/** @type {Map<string, number>} */ const corners = new Map();
+	/** @type {Map<string, number>} */ const squares = new Map();
 	/** @type {Set<string>} */ const blends = new Set();
+	/** @type {Set<string>} */ const skins = new Set();
+	/** @type {Map<string, Set<string>>} record name -> the ids it was seen with */ const kinds = new Map();
+	/** @type {{id: string, corners: number, each: number, plain: boolean}[]} */ const meshes = [];
 	/** @type {Map<string, Map<string, number>>} parent -> child -> how often */ const links = new Map();
 	/** @type {Map<string, number>} */ const sizes = new Map();
 	let made = 0;
+	let steps = 0;
 	let points = 0;
 	let order = 0;
+	/** keys and moving parts as the file holds them */ let stored = 0;
+	/** skin points as the file holds them */ let indexes = 0;
 	let refused = false;
 	/** @param {Map<string, number>} map @param {string} id @param {number} n */
 	const raise = (map, id, n) => void (n > (map.get(id) ?? 0) && map.set(id, n));
 	const top = () => open[open.length - 1];
+	/** three looks things up by the whole number in the id @param {any} id */
+	const whole = (id) => String(parseInt(id));
 	return {
 		/** a record begins @param {string} name */
 		open(name) {
-			open.push({ ids: [name], corners: 0, blend: false, size: 0 });
+			open.push({ ids: [name], numbered: false, corners: 0, squares: 0, blend: false, skin: false, size: 0, all: 0, cuts: 0, uvs: 0, colour: false });
+			// the object round it: a direct child of the top record
+			const owner = open[1] ?? open[0];
+			if (name === 'UV') owner.uvs++;
+			else if (name === 'LayerElementColor') owner.colour = true;
 		},
 		/** a value of the open record @param {any} value @param {number} at its place in the record */
 		value(value, at) {
 			const record = top();
 			if (!record) return;
-			if (at === 0) record.ids.push(String(value));
+			if (at === 0) {
+				record.ids.push(String(value));
+				record.numbered = typeof value === 'number' && !Number.isNaN(value);
+			}
 			if (value === 'BlendShape') record.blend = true;
+			if (value === 'Skin') record.skin = true;
 			if (record.ids[0] === 'Order' && at === 0) this.order(value);
 		},
 		/** a curve's order @param {any} value */
@@ -79,15 +101,20 @@ export function fbxTally() {
 		},
 		/** the numbers of an array, one by one; end() when it is through @param {string} name */
 		array(name) {
-			let run = 0, count = 0, sum = 0, last = NaN;
+			let run = 0, count = 0, sum = 0, square = 0, last = NaN;
 			return {
 				/** @param {number} v */
 				add(v) {
 					count++;
 					if (name === 'PolygonVertexIndex') {
 						run++;
-						// a negative index closes a face: n corners make n - 2 triangles
-						if (v < 0) (sum += 3 * Math.max(1, run - 2)), (run = 0);
+						// a negative index closes a face: n corners make n - 2 triangles, and cutting it can take n x n steps
+						if (v < 0) {
+							if (run > MAX_FACE_CORNERS) refused = true;
+							if (run > 100) square += run * run;
+							sum += 3 * Math.max(1, run - 2);
+							run = 0;
+						}
 					} else if (name === 'KeyValueFloat') {
 						if (v === Infinity || v === -Infinity) refused = true;
 						const turn = Math.abs(v - last) / 180;
@@ -96,27 +123,50 @@ export function fbxTally() {
 					}
 				},
 				end() {
-					if (name === 'PolygonVertexIndex') for (const record of open) record.corners = Math.max(record.corners, sum);
-					else if (name === 'KeyValueFloat') made += sum * 7;
-					else if (name === 'Points') points += count;
-					if (name === 'KeyValueFloat' || name === 'Indexes') for (const record of open) record.size = Math.max(record.size, count);
+					if (name === 'PolygonVertexIndex') {
+						for (const record of open) {
+							record.corners = Math.max(record.corners, sum);
+							record.squares = Math.max(record.squares, square);
+						}
+						const owner = open[1] ?? open[0];
+						if (owner) (owner.all += sum), (owner.cuts += square);
+					} else if (name === 'Points') points += count;
+					else {
+						if (name === 'Indexes') indexes += count;
+						else (stored += count + sum), (made += sum * 7);
+						for (const record of open) record.size = Math.max(record.size, count + sum);
+					}
 				}
 			};
 		},
 		close() {
 			const record = open.pop();
 			if (!record) return;
-			for (const id of record.ids) {
-				raise(corners, id, record.corners);
-				raise(sizes, id, record.size);
-				if (record.blend) blends.add(id);
+			const [name, id = ''] = record.ids;
+			if (NUMBERED.has(name) && !record.numbered) refused = true;
+			if (record.numbered) {
+				let ids = kinds.get(name);
+				if (!ids) kinds.set(name, (ids = new Set()));
+				ids.add(whole(id));
+			}
+			if (record.all) {
+				const plain = name === 'Geometry' && record.numbered;
+				meshes.push({ id, corners: record.all, each: 7 + 2 * record.uvs + (record.colour || !plain ? 3 : 0), plain });
+				steps += record.cuts;
+			}
+			for (const key of record.ids) {
+				raise(corners, key, record.corners);
+				raise(squares, key, record.squares);
+				raise(sizes, key, record.size);
+				if (record.blend) blends.add(key);
+				if (record.skin) skins.add(key);
 			}
 		},
 		/** @returns {boolean} everything within the limits */
 		fits() {
 			while (open.length) this.close();
-			/** three looks children up by the whole number in the id @param {string} id */
-			const kidsOf = (id) => links.get(String(parseInt(id)));
+			/** @param {string} id */
+			const kidsOf = (id) => links.get(whole(id));
 			/** a sum over the children of `id`, made once @param {(kid: string, times: number) => number} of */
 			const sumOver = (of) => {
 				/** @type {Map<string, number>} */ const known = new Map();
@@ -130,16 +180,45 @@ export function fbxTally() {
 					return sum;
 				};
 			};
-			const channels = sumOver((_, times) => times);
-			const shapes = sumOver((kid, times) => (blends.has(kid) ? times * channels(kid) : 0));
-			const below = sumOver((kid) => sizes.get(kid) ?? 0);
+			const is = (/** @type {string} */ kind, /** @type {string} */ id) => kinds.get(kind)?.has(whole(id)) ?? false;
+			const rows = sumOver((_, times) => times);
+			/** the numbers in the children */ const below = sumOver((kid, times) => times * (sizes.get(kid) ?? 0));
+			const shapes = sumOver((kid, times) => (blends.has(kid) ? times * rows(kid) : 0));
+			/** the points the shapes under a blend name */ const named = sumOver((kid, times) => times * below(kid));
+			const shapePoints = sumOver((kid, times) => (blends.has(kid) ? times * named(kid) : 0));
+
 			let keys = 0;
-			for (const [id, size] of corners) keys += shapes(id) * size * 4;
-			for (const kids of links.values()) for (const [kid, times] of kids) if (times > 1) made += (times - 1) * ((sizes.get(kid) ?? 0) + below(kid));
+			for (const [id, size] of corners) {
+				keys += shapes(id) * size * 4;
+				steps += shapes(id) * (squares.get(id) ?? 0) + (size ? shapePoints(id) : 0);
+			}
+			const skinned = sumOver((kid) => (skins.has(kid) ? 1 : 0));
+			for (const { id, corners: size, each, plain } of meshes) made += size * (each + (!plain || skinned(id) ? 8 : 0));
+
+			// skins: read once more for every mesh they are connected to; every part looks for itself among all bones
+			let skinPoints = 0;
+			let bones = 0;
+			let parts = 0;
+			for (const kids of links.values())
+				for (const [kid, times] of kids) {
+					if (skins.has(kid)) skinPoints += times * below(kid);
+					if (is('Model', kid)) parts += times;
+				}
+			for (const id of skins) bones += rows(id);
+			made += Math.max(0, skinPoints - indexes) * 4;
+			steps += parts * bones;
+
+			// clips: stack -> layer -> moving part -> curve, each written out for every way it is reached
+			const moving = sumOver((kid, times) => (is('AnimationCurveNode', kid) ? times * (8 + below(kid)) : 0));
+			let written = 0;
+			for (const id of kinds.get('AnimationStack') ?? []) for (const [kid, times] of kidsOf(id) ?? []) if (is('AnimationLayer', kid)) written += times * moving(kid);
+			made += Math.max(0, written - stored - 8 * (kinds.get('AnimationCurveNode')?.size ?? 0)) * 7;
+			for (const id of kinds.get('AnimationLayer') ?? []) steps += rows(id) * (kinds.get('Model')?.size ?? 0);
+
 			// 12 points per control point (4 numbers) of 3 numbers each, and order x order steps for every one
 			made += points * 9;
-			if (order > MAX_NURBS_ORDER || points * 3 * order * order > MAX_NUMBERS * 64) refused = true;
-			return !refused && made <= MAX_NUMBERS && keys <= MAX_FBX_SHAPE_NUMBERS;
+			steps += points * 3 * order * order;
+			return !refused && order <= MAX_NURBS_ORDER && steps <= MAX_STEPS && made <= MAX_NUMBERS && keys <= MAX_FBX_SHAPE_NUMBERS;
 		}
 	};
 }
@@ -251,8 +330,8 @@ function textWithinLimits(bytes) {
 }
 
 /**
- * Does a binary FBX keep every array within what it declares, and all of them within
- * MAX_FBX_ARRAY_BYTES, and what three makes of them (fbxTally) within its limits? A text FBX has
+ * Does a binary FBX keep every array within what it declares, and all of them within MAX_NUMBERS
+ * numbers (each becomes a full JS number, however small it is stored), and what three makes of them (fbxTally) within its limits? A text FBX has
  * no compressed arrays: only the second question. A binary one three could not parse fails here first.
  * @param {ArrayBuffer | ArrayBufferView} input @returns {boolean}
  */
@@ -326,8 +405,8 @@ export function fbxWithinLimits(input) {
 		const encoding = u32();
 		const stored = u32();
 		const declared = length * element;
-		total += declared;
-		if (total > MAX_FBX_ARRAY_BYTES) throw new Error('size');
+		total += length;
+		if (total > MAX_NUMBERS) throw new Error('size');
 		const sum = place === 0 && TALLIED.has(name) ? tally.array(name) : null;
 		const sink = sum && numbersOf(type, sum.add);
 		if (encoding === 0) {

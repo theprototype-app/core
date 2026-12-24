@@ -81,6 +81,44 @@ function face({ quads = 4, channels = 2, shapes = channels, twice = 0, name = 'G
 		]]
 	]);
 }
+/** a two-bone character with clips: `stacks` clips share `layers` layers; `keys` per curve; `meshes` share one skin; `again` = how often each bone is connected */
+function rigged({ quads = 4, uvs = 1, stacks = 1, layers = stacks, keys = 3, meshes = 1, points = 4, bones = 2, again = 1 } = {}) {
+	const many = (n, f) => Array.from({ length: n }, (_, i) => f(i)).flat();
+	const V = [], I = [];
+	for (let i = 0; i <= quads; i++) V.push(i, 0, 0, i, 1, 0);
+	for (let i = 0; i < quads; i++) I.push(i * 2, i * 2 + 2, i * 2 + 3, -(i * 2 + 1) - 1);
+	const layer = (n) => ['LayerElementUV', [n], [['MappingInformationType', ['AllSame']], ['ReferenceInformationType', ['Direct']], ['UV', [Float64Array.of(0, 1)]], ['UVIndex', [Int32Array.of(0)]]]];
+	const unit = Float64Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+	const C = (...v) => ['C', [v.length > 2 ? 'OP' : 'OO', ...v]];
+	return /** @type {Node[]} */ ([
+		['FBXHeaderExtension', [], [['FBXVersion', [7400]]]],
+		['Objects', [], [
+			...many(meshes, (m) => [
+				['Geometry', [1000 + m, 'Body', 'Mesh'], [['Vertices', [Float64Array.from(V)]], ['PolygonVertexIndex', [Int32Array.from(I)]], ...many(uvs, (n) => [layer(n)])]],
+				['Model', [2000 + m, 'Body' + m, 'Mesh'], [['Version', [232]]]]
+			]),
+			['Deformer', [30, 'Skin', 'Skin'], [['Version', [100]]]],
+			...many(bones, (b) => [
+				['Model', [3000 + b, 'Bone' + b, 'LimbNode'], [['Version', [232]]]],
+				['Deformer', [4000 + b, 'Part' + b, 'Cluster'], [['Indexes', [Int32Array.from({ length: points }, (_, i) => i)]], ['Weights', [new Float64Array(points).fill(0.5)]], ['Transform', [unit]], ['TransformLink', [unit]]]]
+			]),
+			...many(stacks, (n) => [['AnimationStack', [50000 + n, 'Clip' + n, ''], [['Version', [1]]]]]),
+			...many(layers, (n) => [
+				['AnimationLayer', [60000 + n, 'Layer' + n, ''], [['Version', [1]]]],
+				['AnimationCurveNode', [70000 + n, 'R', ''], [['Version', [1]]]],
+				['AnimationCurve', [80000 + n, '', ''], [['KeyTime', [Float64Array.from({ length: keys }, (_, i) => i * 1e9)]], ['KeyValueFloat', [Float32Array.from({ length: keys }, (_, i) => i % 90)]]]]
+			])
+		]],
+		['Connections', [], [
+			...many(meshes, (m) => [C(2000 + m, 0), C(1000 + m, 2000 + m), C(30, 1000 + m)]),
+			...many(bones, (b) => [...many(again, () => [C(3000 + b, b ? 2999 + b : 0), C(4000 + b, 30)]), C(3000 + b, 4000 + b)]),
+			...many(stacks, (n) => [C(60000 + (n % layers), 50000 + n)]),
+			...many(layers, (n) => [C(70000 + n, 60000 + n), C(70000 + n, 3000, 'Lcl Rotation'), C(80000 + n, 70000 + n, 'd|X')])
+		]]
+	]);
+}
+/** a mesh of `n` faces with `sides` corners each */
+const faces = (sides, n = 1) => object(['Geometry', [10, 'Face', 'Mesh'], [['PolygonVertexIndex', [Int32Array.from({ length: sides * n }, (_, i) => (i % sides === sides - 1 ? -(i % sides) - 1 : i % sides))]]]]);
 /** one object with one part: a curve, or an animation curve */
 const object = (/** @type {Node} */ node) => /** @type {Node[]} */ ([['FBXHeaderExtension', [], [['FBXVersion', [7400]]]], ['Objects', [], [node]]]);
 const kinds = /** @type {[string, (n: Node[]) => ArrayBuffer][]} */ ([['binary', binary], ['text', text]]);
@@ -96,6 +134,42 @@ describe.each(kinds)('a %s FBX', (kind, make) => {
 	});
 	it('a one-piece body of 70,000 triangles with 52 shape keys passes', () => {
 		expect(fbxWithinLimits(make(face({ quads: 35_000, channels: 52 })))).toBe(true);
+	});
+	it('a rigged character with clips passes, and three reads that very file', () => {
+		expect(fbxWithinLimits(make(rigged({ quads: 20_000, uvs: 2, stacks: 30, keys: 2000, points: 10_000, bones: 60 })))).toBe(true);
+		const file = make(rigged({ stacks: 2, uvs: 2 }));
+		expect(fbxWithinLimits(file)).toBe(true);
+		const root = new FBXLoader().parse(file, '');
+		/** @type {any} */ let mesh = null;
+		root.traverse((/** @type {any} */ o) => o.isSkinnedMesh && (mesh = o));
+		expect(Object.keys(mesh.geometry.attributes).sort()).toEqual(['position', 'skinIndex', 'skinWeight', 'uv', 'uv1']);
+		expect(mesh.geometry.attributes.position.count).toBe(24);
+		expect(root.animations.map((a) => a.tracks.map((t) => t.times.length))).toEqual([[3], [3]]);
+	});
+	it('the mesh itself counts, with every UV layer written out', () => {
+		expect(fbxWithinLimits(make(rigged({ quads: 100_000, uvs: 2 })))).toBe(true);
+		expect(fbxWithinLimits(make(rigged({ quads: 100_000, uvs: 50 })))).toBe(false);
+	});
+	it('a layer shared by many clips counts once for each', () => {
+		expect(fbxWithinLimits(make(rigged({ stacks: 20, layers: 1, keys: 50_000 })))).toBe(true);
+		expect(fbxWithinLimits(make(rigged({ stacks: 2000, layers: 1, keys: 50_000 })))).toBe(false);
+	});
+	it('a skin shared by many meshes counts once for each', () => {
+		expect(fbxWithinLimits(make(rigged({ meshes: 5, points: 50_000 })))).toBe(true);
+		expect(fbxWithinLimits(make(rigged({ meshes: 200, points: 50_000 })))).toBe(false);
+	});
+	it('a face has at most 10,000 corners, and only a few are that big', () => {
+		expect(fbxWithinLimits(make(faces(10_000)))).toBe(true);
+		expect(fbxWithinLimits(make(faces(10_001)))).toBe(false);
+		expect(fbxWithinLimits(make(faces(10_000, 30)))).toBe(false);
+		expect(fbxWithinLimits(make(faces(64, 5000)))).toBe(true);
+	});
+	it('bones are looked up among all bones: thousands are fine, tens of thousands of connections are not', () => {
+		expect(fbxWithinLimits(make(rigged({ bones: 2000 })))).toBe(true);
+		expect(fbxWithinLimits(make(rigged({ bones: 60, again: 900 })))).toBe(false);
+	}, 20_000);
+	it('a clip record without a number is refused', () => {
+		for (const id of [[], ['Layer']]) expect(fbxWithinLimits(make(object(['AnimationLayer', id, [['Version', [1]]]])))).toBe(false);
 	});
 	it('many keys on one shape are counted at the full mesh each', () => {
 		expect(fbxWithinLimits(make(face({ quads: 20_000, channels: 130, shapes: 1 })))).toBe(true);

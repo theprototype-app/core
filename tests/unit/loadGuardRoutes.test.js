@@ -65,7 +65,8 @@ describe('pack reference addresses', () => {
 });
 
 import { guardGltfElement, isSafeCssValue } from '../../src/lib/loadGuardCore.js';
-import { fbxWithinLimits, MAX_FBX_ARRAY_BYTES } from '../../src/lib/fbxGuard.js';
+import { MAX_NUMBERS } from '../../src/lib/loadGuardCore.js';
+import { fbxWithinLimits } from '../../src/lib/fbxGuard.js';
 import { zlibSync } from 'fflate';
 
 /** A minimal binary FBX: one node 'A' with one compressed float array of `length` elements. */
@@ -103,7 +104,11 @@ describe('FBX array sizes', () => {
 	it('passes ordinary arrays and text files, refuses inflate claims over the limit', () => {
 		expect(fbxWithinLimits(fbx(2, 7400, zlibSync(new Uint8Array(8))))).toBe(true);
 		expect(fbxWithinLimits(fbx(2, 7500, zlibSync(new Uint8Array(8))))).toBe(true);
-		expect(fbxWithinLimits(fbx(MAX_FBX_ARRAY_BYTES / 4 + 1))).toBe(false);
+		expect(fbxWithinLimits(fbx(MAX_NUMBERS + 1))).toBe(false);
+		// an honest array: every number of it becomes a full one, so they are counted, not their bytes
+		const zeros = (/** @type {number} */ n) => zlibSync(new Uint8Array(n * 4), { level: 1 });
+		expect(fbxWithinLimits(fbx(MAX_NUMBERS / 4, 7400, zeros(MAX_NUMBERS / 4)))).toBe(true);
+		expect(fbxWithinLimits(fbx(MAX_NUMBERS + 1, 7400, zeros(MAX_NUMBERS + 1)))).toBe(false);
 		expect(fbxWithinLimits(fbx(0xfffffff0, 7500))).toBe(false);
 		expect(fbxWithinLimits(new TextEncoder().encode('; FBX 7.4.0 project file\nFBXHeaderExtension: {\n}'))).toBe(true);
 		// a real zlib stream that inflates past what its array declares (a 'bomb')

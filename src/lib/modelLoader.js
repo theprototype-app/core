@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-// @ts-ignore - three addons ship no declarations here (project-wide)
-import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { cloneSkinned } from './skeletonShare.js';
 import { get } from 'svelte/store';
 import { globalScene, objectsGroup } from '../stores/sceneStore';
 import { loadGltf, gltfLoaderStats } from './gltfLoader';

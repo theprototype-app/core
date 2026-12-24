@@ -61,7 +61,7 @@ const jawFacts = (page, uuid, deg = 25) =>
 						});
 					});
 					const r3 = (v) => Math.round(v * 1000) / 1000;
-					r({ bones: skins[0].skeleton.bones.length, skins: skins.length, names: skins.map((m) => m.name).sort(), upper: r3(upper), lower: r3(lower), n, row: o.userData?.builtBones?.bones?.length ?? 0 });
+					r({ bones: skins[0].skeleton.bones.length, skins: skins.length, skeletons: new Set(skins.map((m) => m.skeleton)).size, names: skins.map((m) => m.name).sort(), upper: r3(upper), lower: r3(lower), n, row: o.userData?.builtBones?.bones?.length ?? 0 });
 				})()
 			),
 		{ uuid, deg }
@@ -109,7 +109,7 @@ h.run(async () => {
 	console.log('\n=== 3. the mouth: cut, lined, only the lower half opens ===');
 	const cut = await ex('create_bones', { object: uuid, space: 'world', bones: BONES, mouth: MOUTH });
 	h.check(cut?.ok === true && cut.mouth === 'cut' && cut.parts?.some((p) => /^Mouth/.test(p.part)), '3. create_bones {mouth}: ' + short(cut, 400));
-	const good = (f) => f?.bones === 2 && f.skins === 2 && f.upper < 0.005 && f.lower > 0.2;
+	const good = (f) => f?.bones === 2 && f.skins === 2 && f.skeletons === 1 && f.upper < 0.005 && f.lower > 0.2;
 	const a = await jawFacts(page, uuid);
 	h.check(good(a), '3. the upper snout stays (' + a?.upper + ' m), the lower opens (at least ' + a?.lower + ' m): ' + short(a));
 	await h.eventually(() => jawFacts(B.page, uuid), good, '3. the second person\'s jaw opens the same', 30000);

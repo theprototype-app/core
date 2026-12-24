@@ -78,8 +78,9 @@ h.run(async () => {
 	await h.eventually(() => where(B.page), eq, '6. the same on the peer', 20000);
 
 	console.log('\n=== 5. Light Flicker ===');
-	const lampMade = await tool(p, 'create_objects', { objects: [{ kind: 'light', light: 'PointLight', name: 'Fire', position: [3, 1, 0] }] });
-	const lamp = lampMade.created[0].uuid;
+	const lampMade = await tool(p, 'create_objects', { objects: [{ kind: 'light', light: 'point', name: 'Fire', position: [3, 1, 0] }] });
+	const lamp = lampMade.created?.[0]?.uuid;
+	h.check(!!lamp, '5. premise: a lamp: ' + JSON.stringify(lampMade).slice(0, 200));
 	const lit = () => p.evaluate(`(() => { let l = null; (${GET})(window.__tp.test.v1.objectsGroup).getObjectByProperty('uuid', '${lamp}').traverse((o) => { if (o.isLight && !l) l = o; }); return l.intensity; })()`);
 	const own = await lit();
 	const node = await tool(p, 'create_flow_nodes', { graph: lamp, text: 'f = lightflicker {kind: "fire"}' });

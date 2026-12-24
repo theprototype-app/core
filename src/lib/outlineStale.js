@@ -13,18 +13,18 @@ const _clear = new Color();
 export function clearWhenEmpty(effect) {
 	const draw = effect.update;
 	effect.update = function (/** @type {any} */ renderer, /** @type {any} */ inputBuffer, /** @type {number} */ delta) {
-		if (this.selection.size > 0) return draw.call(this, renderer, inputBuffer, delta);
-		if (!this.forceUpdate) return;
-		this.forceUpdate = false;
+		if (effect.selection.size > 0) return draw.call(effect, renderer, inputBuffer, delta);
+		if (!effect.forceUpdate) return;
+		effect.forceUpdate = false;
 		const target = renderer.getRenderTarget();
 		renderer.getClearColor(_clear);
 		const alpha = renderer.getClearAlpha();
 		// the mask's "nothing here" is white, the outline's is black
 		renderer.setClearColor(0xffffff, 1);
-		renderer.setRenderTarget(this.renderTargetMask);
+		renderer.setRenderTarget(effect.renderTargetMask);
 		renderer.clear();
 		renderer.setClearColor(0x000000, 0);
-		renderer.setRenderTarget(this.renderTargetOutline);
+		renderer.setRenderTarget(effect.renderTargetOutline);
 		renderer.clear();
 		renderer.setClearColor(_clear, alpha);
 		renderer.setRenderTarget(target);

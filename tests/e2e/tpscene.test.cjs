@@ -4,6 +4,21 @@
 const h = require('./helpers.cjs');
 const { unzipSync, strFromU8 } = require('fflate');
 
+/** a 32 x 32 bitmap of noise as a data URL: big enough to be worth sharing */
+function woodPicture() {
+	const head = Buffer.alloc(54);
+	head.write('BM');
+	head.writeUInt32LE(54 + 3072, 2);
+	head.writeUInt32LE(54, 10);
+	head.writeUInt32LE(40, 14);
+	head.writeInt32LE(32, 18);
+	head.writeInt32LE(32, 22);
+	head.writeUInt16LE(1, 26);
+	head.writeUInt16LE(24, 28);
+	head.writeUInt32LE(3072, 34);
+	return 'data:image/bmp;base64,' + Buffer.concat([head, Buffer.from(Array.from({ length: 3072 }, (_, i) => (i * 73 + (i >> 5) * 151) % 256))]).toString('base64');
+}
+
 h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A', { storage: { 'ui:projectActions': 'list' } }); // 41b H14: the List layout's format row
@@ -79,21 +94,14 @@ h.run(async () => {
 	h.check((await A.page.locator('#tpscene-packs').count()) === 1, 'include-packs switch present');
 
 	// a picture on several objects is in the file once, and every object shows it again when the file is opened
-	const once = await A.page.evaluate(async () => {
+	const wood = woodPicture();
+	const once = await A.page.evaluate(async (url) => {
 		const s = window.__tp.test.v1;
 		const wait = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 		let g;
 		s.objectsGroup.subscribe((x) => (g = x))();
 		s.commandsHandler.sceneCommand('/clear all');
 		await wait(300);
-		const canvas = document.createElement('canvas');
-		canvas.width = canvas.height = 64;
-		const ctx = canvas.getContext('2d');
-		for (let i = 0; i < 256; i++) {
-			ctx.fillStyle = 'rgb(200,' + ((i * 37) % 60) + ',' + ((i * 91) % 60) + ')';
-			ctx.fillRect((i % 16) * 4, (i >> 4) * 4, 4, 4);
-		}
-		const url = canvas.toDataURL('image/png');
 		for (let i = 0; i < 4; i++) s.commandsHandler.sceneCommand('/create box');
 		await wait(300);
 		for (const o of g.children) s.materialsHandler.applyMap(o, url);
@@ -101,43 +109,35 @@ h.run(async () => {
 		const payload = s.sessions.buildSessionPayload('shared');
 		const zip = Array.from(await s.sessions.exportSessionZip(payload, { assets: true, packs: false, flow: true }));
 		const saved = await s.sessions.saveSession('shared');
-		return { url, zip, objects: g.children.length, id: saved?.id ?? null, live: payload.objects.every((/** @type {any} */ o) => o.images[0].url === url) };
-	});
+		return { zip, objects: g.children.length, id: saved?.id ?? null, live: payload.objects.every((/** @type {any} */ o) => o.images[0].url === url) };
+	}, wood);
 	const onceEntries = unzipSync(new Uint8Array(once.zip));
 	const onceText = strFromU8(onceEntries['session.json']);
-	const inFile = onceText.split(once.url).length - 1;
+	const inFile = onceText.split(wood).length - 1;
 	h.check(once.objects === 4 && inFile === 1, 'a picture on ' + once.objects + ' objects is in the file once (' + inFile + ')');
 	h.check(once.live, 'saving leaves the live payload with its own pictures');
-	/** the red of the first pixel of every object's picture after a payload is loaded */
-	const reds = (/** @type {{zip?: number[], id?: string}} */ from) =>
-		A.page.evaluate(async (from) => {
+	/** every object's picture after a payload is loaded: its width, whether it is the wood, whether the Inspector's copy is */
+	const shown = (/** @type {{zip?: number[], id?: string}} */ from) =>
+		A.page.evaluate(async ([from, wood]) => {
 			const s = window.__tp.test.v1;
 			const payload = from.zip ? await s.sessions.readSessionZip(new Uint8Array(from.zip).buffer) : await s.sessions.getSession(from.id);
 			await s.sessions.applySession(payload);
 			await new Promise((r) => setTimeout(r, 1000));
 			let g;
 			s.objectsGroup.subscribe((x) => (g = x))();
-			return g.children.map((/** @type {any} */ o) => {
-				const image = o.material?.map?.image;
-				if (!image?.width) return null;
-				const c = document.createElement('canvas');
-				c.width = c.height = 1;
-				const x = c.getContext('2d');
-				x.drawImage(image, 0, 0, 1, 1, 0, 0, 1, 1);
-				return [image.width, x.getImageData(0, 0, 1, 1).data[0], (o.material.userData?.mapDataUrl ?? '').length];
-			});
-		}, from);
-	const whole = JSON.stringify(Array(4).fill([64, 200, once.url.length]));
-	const fromFile = JSON.stringify(await reds({ zip: once.zip }));
+			return g.children.map((/** @type {any} */ o) => [o.material?.map?.image?.width, o.material?.map?.image?.src === wood, o.material?.userData?.mapDataUrl === wood]);
+		}, [from, wood]);
+	const whole = JSON.stringify(Array(4).fill([32, true, true]));
+	const fromFile = JSON.stringify(await shown({ zip: once.zip }));
 	h.check(fromFile === whole, 'the opened file shows the picture on every object ' + fromFile);
-	const fromStore = JSON.stringify(await reds({ id: once.id }));
+	const fromStore = JSON.stringify(await shown({ id: once.id }));
 	h.check(fromStore === whole, 'a stored session does as well ' + fromStore);
 	// a file that names pictures it does not hold still opens: the objects come, in a plain colour
 	const crafted = JSON.parse(onceText);
-	crafted.sharedPictures = ['https://example.com/a.png'];
+	crafted.sharedPictures = ['https://example.com/a'];
 	crafted.objects[1].images[0].sharedPicture = 1e9;
-	const plain = await reds({ zip: Array.from(zipSync({ ...onceEntries, 'session.json': strToU8(JSON.stringify(crafted)) })) });
-	h.check(plain.length === 4 && plain.every((/** @type {any} */ p) => p?.[0] === 1), 'missing pictures: the objects open in a plain colour ' + JSON.stringify(plain));
+	const plain = await shown({ zip: Array.from(zipSync({ ...onceEntries, 'session.json': strToU8(JSON.stringify(crafted)) })) });
+	h.check(plain.length === 4 && plain.every((/** @type {any} */ p) => p[0] === 1 && !p[1]), 'missing pictures: the objects open in a plain colour ' + JSON.stringify(plain));
 
 	await h.finish(browser);
 });

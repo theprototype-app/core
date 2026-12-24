@@ -90,7 +90,7 @@ describe('an older file and a crafted one', () => {
 	it('a small file that names one picture very often is refused before anything is decoded, with a plain reason', () => {
 		const big = picture('AAAA', 1 << 20); // 4 MB
 		const p = { ...scene(Array.from({ length: 200 }, (_, i) => ({ images: [{ uuid: 'i' + i, url: STAND_IN, sharedPicture: 0 }] }))), sharedPictures: [big] };
-		let error;
+		/** @type {any} */ let error;
 		try {
 			openPayload(p);
 		} catch (e) {

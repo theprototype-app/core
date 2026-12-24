@@ -5,6 +5,7 @@
 
 import { parseCheckedObject } from './loadGuard.js';
 import { sessionTooLarge, TOO_LARGE_TOAST } from './sessionSize.js'; // 141.2: the size gate, a leaf
+import { withSharedPictures } from './sharedPictures.js'; // a leaf
 import { openPayload } from './format/open.js'; // 2.0: the one door a payload comes in through
 import { SESSION_FORMAT, SESSION_FORMAT_MINOR } from './format/upgrades.js';
 import * as THREE from 'three';
@@ -481,17 +482,6 @@ async function storablePayload(payload) {
 	const { packRowBlobs } = await import('./explorer');
 	const packed = await packRowBlobs(items);
 	return packed === items ? payload : { ...payload, library: { ...payload.library, items: packed } };
-}
-
-/** The payload with its repeated pictures held once; the same object when none repeats, and when the part that does it
- * cannot load (offline): a bigger save is still a save. The live payload is not written. @param {any} payload */
-export async function withSharedPictures(payload) {
-	try {
-		return (await import('./sharedGeometryWrite.js')).sharePictures(payload);
-	} catch (error) {
-		console.warn('Repeated pictures are stored in full:', error);
-		return payload;
-	}
 }
 
 /** A stored payload with its library files as Blobs again, whichever shape they were kept in. @param {string} key */

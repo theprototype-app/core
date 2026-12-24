@@ -44,7 +44,7 @@ import { objectsGroup } from '../stores/sceneStore';
 import { showToast, showInfoToast, checkpointSaveOpen, settingsOpen, settingsSection } from '../stores/appStore';
 import { autosaveStatus } from './autosave';
 import { buildSessionPayload, requestLoadPayload } from './sessions';
-import { withSharedPictures } from './sessionFormat.js';
+import { withSharedPictures } from './sharedPictures.js'; // a leaf
 import { currentLevel, sceneSignature, keptPrivate } from './levels';
 import { markKeptPrivate, privateSceneNow } from './privateHold.js'; // a leaf
 import { sceneFileName } from './gameSettings';

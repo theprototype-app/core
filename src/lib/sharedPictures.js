@@ -60,3 +60,14 @@ export function inflateSharedPictures(payload, max = PICTURES_EXPAND_MAX) {
 	delete payload.sharedPictures;
 	return payload;
 }
+
+/** The payload with its repeated pictures held once; the same object when none repeats, and when the part that does it
+ * cannot load (offline): a bigger save is still a save. The live payload is not written. @param {any} payload */
+export async function withSharedPictures(payload) {
+	try {
+		return (await import('./sharedGeometryWrite.js')).sharePictures(payload);
+	} catch (error) {
+		console.warn('Repeated pictures are stored in full:', error);
+		return payload;
+	}
+}

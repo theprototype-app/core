@@ -43,3 +43,5 @@ export function hearContact(uuid, other, speed, contact) {
 }
 /** the loaded half, or null @returns {typeof import('./runtime.js') | null} */
 export const worldSoundsNow = () => live;
+/** where the tag is written, for the suites */
+export const surfaceWrite = () => import('./surfaceSet.js');

@@ -1,4 +1,4 @@
-// WORLD SOUNDS: what a thing sounds like. A tag set by hand (`userData.surface = {type}`) always wins, on the thing itself or on a
+// WORLD SOUNDS: what a thing sounds like. A tag set by hand (`userData.surface = {type, sound?: {hash, name}}`) always wins, on the thing itself or on a
 // group around it. Without one, Auto guesses: the material preset, the words in its names, how metallic it is; a painted terrain by
 // the colour under the point. No store, no three.js import: a unit test and the Inspector ask the same functions.
 
@@ -11,6 +11,20 @@ export const SURFACE_TYPES = Object.freeze([...SOUNDING, 'silent']);
 export function tagOf(raw) {
 	const type = raw && typeof raw === 'object' ? raw.type : undefined;
 	return typeof type === 'string' && SURFACE_TYPES.includes(type) ? type : '';
+}
+
+/** a sound of its own on the tag: the content hash of a library file, or '' @param {any} raw @returns {string} */
+export function ownSoundOf(raw) {
+	const hash = raw && typeof raw === 'object' && raw.sound && typeof raw.sound === 'object' ? raw.sound.hash : '';
+	return typeof hash === 'string' && /^[\w-]{8,128}$/.test(hash) ? hash : '';
+}
+/** the nearest own sound from a thing up to its group @param {any} object @param {any} [root] @returns {string} */
+export function ownSoundOn(object, root = null) {
+	for (let o = object; o && o !== root; o = o.parent) {
+		const hash = ownSoundOf(o.userData?.surface);
+		if (hash) return hash;
+	}
+	return '';
 }
 
 /** words in a name, in the order they are asked: what a thing is made of, then what is usually made of it ("Metal crate" is

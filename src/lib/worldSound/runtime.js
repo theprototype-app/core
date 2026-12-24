@@ -17,9 +17,12 @@ import { avatarInstances } from '../avatars/avatarState';
 import { gaitPlants } from '../rig/gaitPlants.js';
 import { liveSplat, terrainBounds } from '../terrainSurface';
 import { normalizeLayers } from '../terrainPaintCore';
+import { itemByHash } from '../explorer';
+import { requestAsset } from '../assetShare';
+import { sampleBuffer } from '../soundRuntime';
 import { buildWorldSound } from './kit.js';
 import { loadTakes, takeOf } from './takes.js';
-import { surfaceOf, surfaceOfColor } from './surfaces.js';
+import { ownSoundOn, surfaceOf, surfaceOfColor } from './surfaces.js';
 import { footfall, kinks, paces, pitchOf, strengthOf, RUN_FROM } from './motion.js';
 import { worldSoundVolume } from './volume.js';
 
@@ -35,7 +38,7 @@ const FOLLOWED = 160;
 
 /** @type {{played: number, dropped: number, quiet: number, hits: number, steps: number, last: any[]}} */
 const stats = { played: 0, dropped: 0, quiet: 0, hits: 0, steps: 0, last: [] };
-/** @typedef {{surface: string, kind: 'walk' | 'run' | 'land', speed: number, who: string, at: number[]}} Step */
+/** @typedef {{surface: string, own: string, kind: 'walk' | 'run' | 'land', speed: number, who: string, at: number[]}} Step */
 /** who else wants to hear of steps (the On Step node, flowRuntime) @type {{step: ((s: Step) => void) | null}} */
 export const listeners = { step: null };
 
@@ -69,11 +72,71 @@ function hush(v, t) {
 	setTimeout(() => v.tail.disconnect(), 60);
 }
 
+// ---- a sound of its own (userData.surface.sound: a library file by content hash, so it may come from anybody in the session)
+
+/** the file may be this big, bytes; more is not a step */
+const OWN_BYTES = 1024 * 1024;
+/** so much of it is played, seconds */
+const OWN_SECONDS = 1.5;
+/** so many are kept in one session */
+const OWN_FILES = 24;
+/** decoded; null = being fetched or not usable @type {Map<string, {buffer: AudioBuffer | null, from: number, next: number}>} */
+const own = new Map();
+/** the decoded file, or null for now: the kit speaks until it is here @param {string} hash */
+function ownSound(hash) {
+	const now = performance.now();
+	let e = own.get(hash);
+	if (e?.buffer) return e;
+	if (e ? now < e.next : own.size >= OWN_FILES) return null;
+	if (!e) own.set(hash, (e = { buffer: null, from: 0, next: 0 }));
+	const entry = e;
+	const item = itemByHash(hash);
+	entry.next = now + 2000;
+	if (!item) requestAsset(hash);
+	else if (item.kind !== 'audio' || !(item.size <= OWN_BYTES)) entry.next = Infinity;
+	else {
+		entry.next = Infinity;
+		void sampleBuffer(hash, { timeoutMs: 0 }).then(
+			(b) => {
+				if (!b) return void (entry.next = performance.now() + 5000);
+				// a file often opens with silence: a step may not wait for it
+				const d = b.getChannelData(0);
+				const end = Math.min(d.length, b.sampleRate);
+				let i = 0;
+				while (i < end && Math.abs(d[i]) < 0.02) i++;
+				entry.from = i < end ? Math.max(0, i / b.sampleRate - 0.003) : 0;
+				entry.buffer = b;
+			},
+			() => {} // not a sound this browser knows: the kit stays
+		);
+	}
+	return null;
+}
+/** @param {BaseAudioContext} ctx @param {AudioNode} dest @param {{buffer: AudioBuffer | null, from: number}} file @param {import('./kit.js').WorldSound} sound @param {number} t @returns {number} seconds */
+function buildOwn(ctx, dest, file, sound, t) {
+	const buffer = /** @type {AudioBuffer} */ (file.buffer);
+	const rate = (0.94 + Math.random() * 0.12) * Math.min(1.3, Math.max(0.8, sound.pitch ?? 1));
+	const seconds = Math.min(OWN_SECONDS, (buffer.duration - file.from) / rate);
+	const src = ctx.createBufferSource();
+	const g = ctx.createGain();
+	src.buffer = buffer;
+	src.playbackRate.value = rate;
+	const level = (sound.level ?? 1) * (sound.kind === 'hit' ? 0.15 + 0.65 * (sound.strength ?? 0.5) : sound.kind === 'walk' ? 0.35 : 0.5);
+	g.gain.setValueAtTime(level, t);
+	g.gain.setValueAtTime(level, t + Math.max(0, seconds - 0.06));
+	g.gain.linearRampToValueAtTime(0, t + seconds);
+	src.connect(g).connect(dest);
+	src.start(t, file.from);
+	src.stop(t + seconds + 0.01);
+	return seconds;
+}
+
 /**
  * Play one step or hit. `at` = where in the world; null = right here (this player's own feet).
- * @param {import('./kit.js').WorldSound} sound @param {{x: number, y: number, z: number} | null} at @returns {boolean}
+ * @param {import('./kit.js').WorldSound} sound @param {{x: number, y: number, z: number} | null} at
+ * @param {string} [file] the thing's own sound, a content hash @returns {boolean}
  */
-export function playSound(sound, at) {
+export function playSound(sound, at, file = '') {
 	if (mute || sound.surface === 'silent' || !sound.surface) return false;
 	if (sfxLevel() <= 0 || get(worldSoundVolume) <= 0) {
 		stats.quiet++;
@@ -122,8 +185,9 @@ export function playSound(sound, at) {
 			tail = panner;
 		}
 		tail.connect(outlet());
-		void loadTakes(ctx);
-		const seconds = buildWorldSound(ctx, gain, sound, t + 0.003, takeOf);
+		const mine = file ? ownSound(file) : null;
+		if (!mine) void loadTakes(ctx);
+		const seconds = mine ? buildOwn(ctx, gain, mine, sound, t + 0.003) : buildWorldSound(ctx, gain, sound, t + 0.003, takeOf);
 		if (!seconds) {
 			tail.disconnect();
 			return false;
@@ -131,7 +195,7 @@ export function playSound(sound, at) {
 		voices.push({ end: t + seconds, gain, tail, far });
 		burst.n++;
 		stats.played++;
-		stats.last.push({ ...sound, at: at ? [at.x, at.y, at.z] : null, t: performance.now() });
+		stats.last.push({ ...sound, own: !!mine, at: at ? [at.x, at.y, at.z] : null, t: performance.now() });
 		if (stats.last.length > 60) stats.last.shift();
 		return true;
 	} catch {
@@ -204,11 +268,12 @@ function probe(from, dir, depth, not) {
 	return null;
 }
 
-/** what somebody stands on at a point @param {THREE.Vector3} feet @param {any} [not] themselves @returns {string} */
+/** what somebody stands on at a point @param {THREE.Vector3} feet @param {any} [not] themselves @returns {{surface: string, own: string}} */
 export function floorAt(feet, not) {
-	if (queryWater(feet.x, feet.y + 0.02, feet.z)) return 'water';
+	if (queryWater(feet.x, feet.y + 0.02, feet.z)) return { surface: 'water', own: '' };
 	const hit = probe(_v.copy(feet).setY(feet.y + 0.45).clone(), DOWN, 1.4, not);
-	return (hit && surfaceOf(hit.object, get(objectsGroup), { point: hit.point, groundAt, material: hit.material })) || 'stone';
+	const root = get(objectsGroup);
+	return { surface: (hit && surfaceOf(hit.object, root, { point: hit.point, groundAt, material: hit.material })) || 'stone', own: hit ? ownSoundOn(hit.object, root) : '' };
 }
 
 // ---- hits -------------------------------------------------------------------------------------------------------------
@@ -237,9 +302,11 @@ function strike(thing, other, key, speed, at) {
 	const floor = queryWater(at.x, at.y, at.z) ? 'water' : other ? surfaceOf(other, root, { point: at, groundAt }) || (other.userData?.physics?.mode === 'dynamic' ? 'wood' : 'stone') : 'stone';
 	if (mine === 'silent' || floor === 'silent') return;
 	const soft = SOFT.has(floor);
-	playSound({ surface: floor, kind: 'hit', strength, level: soft ? 1 : 0.6 }, at);
+	const ours = ownSoundOn(thing, root);
+	const theirs = other && floor !== 'water' ? ownSoundOn(other, root) : '';
+	playSound({ surface: floor, kind: 'hit', strength, level: soft ? 1 : 0.6 }, at, theirs);
 	// the thing itself rings too; in grass or water hardly, and two of the same kind are one sound
-	if (floor !== mine) playSound({ surface: mine, kind: 'hit', strength: strength * (soft ? 0.5 : 1), pitch: pitchOf(radiusOf(thing)), level: soft ? 0.25 : 0.75 }, at);
+	if (floor !== mine || theirs !== ours) playSound({ surface: mine, kind: 'hit', strength: strength * (soft ? 0.5 : 1), pitch: pitchOf(radiusOf(thing)), level: soft ? 0.25 : 0.75 }, at, ours);
 }
 
 /** @param {string} a @param {string} b */
@@ -294,7 +361,7 @@ function step(s, at, size = 1) {
 	stats.steps++;
 	listeners.step?.(s);
 	const level = (at ? 0.9 : 0.55) * (s.kind === 'land' ? Math.min(1, s.speed / 7 + 0.35) : 1) * Math.min(1.3, Math.max(0.25, size));
-	playSound({ surface: s.surface, kind: s.kind, level, pitch: Math.min(1.4, Math.max(0.8, Math.pow(size, -0.25))) }, at);
+	playSound({ surface: s.surface, kind: s.kind, level, pitch: Math.min(1.4, Math.max(0.8, Math.pow(size, -0.25))) }, at, s.own);
 }
 
 const pace = paces();
@@ -311,7 +378,7 @@ function ownSteps(dt) {
 	const feet = new THREE.Vector3(me.eye.x, me.feetY, me.eye.z);
 	if (myLast) {
 		const s = pace(Math.hypot(feet.x - myLast.x, feet.z - myLast.z), dt, w.grounded, w.vy);
-		if (s) step({ ...s, surface: floorAt(feet), who: 'player', at: feet.toArray() }, null);
+		if (s) step({ ...s, ...floorAt(feet), who: 'player', at: feet.toArray() }, null);
 	}
 	myLast = feet;
 }
@@ -374,7 +441,7 @@ function otherSteps(group, now, dt) {
 		if (vy < -2.2) w.fall = Math.min(w.fall, vy);
 		else if (w.fall < 0 && vy > -0.5) {
 			const at = new THREE.Vector3(x, y, z);
-			step({ kind: 'land', speed: -w.fall, surface: floorAt(at, w.root), who: w.who, at: at.toArray() }, at, size);
+			step({ kind: 'land', speed: -w.fall, ...floorAt(at, w.root), who: w.who, at: at.toArray() }, at, size);
 			w.fall = 0;
 			continue;
 		}
@@ -384,7 +451,7 @@ function otherSteps(group, now, dt) {
 			f.bone.getWorldPosition(_v);
 			if (!f.down(_v.y - y, now, w.size) || !walks) continue;
 			const at = _v.clone().setY(Math.min(_v.y, y + w.size * 0.1));
-			step({ kind: w.speed > RUN_FROM * Math.sqrt(size) ? 'run' : 'walk', speed: w.speed, surface: floorAt(at, w.root), who: w.who, at: at.toArray() }, at.clone(), size / Math.sqrt(w.feet.length / 2));
+			step({ kind: w.speed > RUN_FROM * Math.sqrt(size) ? 'run' : 'walk', speed: w.speed, ...floorAt(at, w.root), who: w.who, at: at.toArray() }, at.clone(), size / Math.sqrt(w.feet.length / 2));
 		}
 	}
 }
@@ -395,7 +462,7 @@ function planted(root, p, on, speed, legs) {
 	const at = new THREE.Vector3(p.x, p.y, p.z);
 	const size = Math.max(0.05, boxOf(root).getSize(_w).y) / 1.7;
 	const surface = queryWater(at.x, at.y + 0.02, at.z) ? 'water' : (on && surfaceOf(on, get(objectsGroup), { point: at, groundAt })) || 'stone';
-	step({ kind: speed > RUN_FROM * Math.sqrt(size) ? 'run' : 'walk', speed, surface, who: root.uuid, at: at.toArray() }, at, size / Math.sqrt(Math.max(1, legs / 2)));
+	step({ kind: speed > RUN_FROM * Math.sqrt(size) ? 'run' : 'walk', speed, surface, own: on && surface !== 'water' ? ownSoundOn(on, get(objectsGroup)) : '', who: root.uuid, at: at.toArray() }, at, size / Math.sqrt(Math.max(1, legs / 2)));
 }
 gaitPlants.hear = planted;
 
@@ -435,9 +502,11 @@ export async function preview(object, kind) {
 	const surface = surfaceOf(object, get(objectsGroup)) || (kind === 'walk' ? 'stone' : 'wood');
 	const ctx = ensureAudioContext();
 	resumeAudio();
+	const file = ownSoundOn(object, get(objectsGroup));
 	await loadTakes(ctx);
-	if (kind === 'hit') playSound({ surface, kind, strength: 0.8, pitch: pitchOf(radiusOf(object)) }, null);
-	else for (let i = 0; i < 4; i++) setTimeout(() => playSound({ surface, kind }, null), i * 480);
+	if (file) for (let i = 0; i < 20 && !ownSound(file); i++) await new Promise((r) => setTimeout(r, 100));
+	if (kind === 'hit') playSound({ surface, kind, strength: 0.8, pitch: pitchOf(radiusOf(object)) }, null, file);
+	else for (let i = 0; i < 4; i++) setTimeout(() => playSound({ surface, kind }, null, file), i * 480);
 	return surface;
 }
 

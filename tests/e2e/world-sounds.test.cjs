@@ -7,6 +7,7 @@
 //   5  walking over six floors: each gives its own steps; a silent one gives none
 //   6  On Impact says how hard and on what, On Step counts, on both pages
 //   7  the switch off (an old scene): the same drop is silent
+//   8  a thing with a sound of its own plays that, on the other page too
 const h = require('./helpers.cjs');
 const tp = (p, fn, arg) => p.page.evaluate(fn, arg);
 const FLOORS = ['grass', 'gravel', 'wood', 'stone', 'metal', 'water'];
@@ -165,6 +166,27 @@ h.run(async () => {
 	const stp = await Promise.all([A, B].map((p) => tp(p, () => [window.__ws.S.flowRuntime.nodeValueOf('stp', 'speed'), window.__ws.S.flowRuntime.nodeValueOf('stp', 'surface')])));
 	h.check(stp[0][0] > 0.3 && !!stp[0][1] && JSON.stringify(stp[0]) === JSON.stringify(stp[1]), `6.2 On Step: speed and surface, the same on both (${JSON.stringify(stp)})`);
 	await tp(A, () => window.__ws.S.isLocked.set(false));
+
+	// ---- 8: a sound of its own, from A's library, heard on B once the file is there; it opens with 0.3 s of silence
+	const own = await tp(A, async (u) => {
+		const { S, now, find } = window.__ws;
+		const rate = 22050, n = Math.round(rate * 0.6), pcm = new DataView(new ArrayBuffer(44 + n * 2));
+		const text = (at, s) => [...s].forEach((c, i) => pcm.setUint8(at + i, c.charCodeAt(0)));
+		text(0, 'RIFF'), pcm.setUint32(4, 36 + n * 2, true), text(8, 'WAVEfmt '), pcm.setUint32(16, 16, true), pcm.setUint16(20, 1, true), pcm.setUint16(22, 1, true);
+		pcm.setUint32(24, rate, true), pcm.setUint32(28, rate * 2, true), pcm.setUint16(32, 2, true), pcm.setUint16(34, 16, true), text(36, 'data'), pcm.setUint32(40, n * 2, true);
+		for (let i = 0; i < n; i++) pcm.setInt16(44 + i * 2, i < rate * 0.3 ? 0 : 9000 * Math.sin(i * 0.2), true);
+		const item = await S.explorer.addItemFromBytes(pcm.buffer, 'knock.wav');
+		const it = item?.hash ? item : S.explorer.itemByHash(await S.explorer.hashBytes(pcm.buffer));
+		const m = await S.worldSound.surfaceWrite();
+		m.setOwnSound(u, { hash: it.hash, name: it.name });
+		await now().preview(find(u), 'hit');
+		return { tag: find(u).userData.surface, last: now().worldSoundDebug().last.at(-1) };
+	}, floors[4]);
+	h.check(own.tag?.sound?.name === 'knock.wav' && own.tag.type === 'metal' && own.last?.own === true, `8.1 A's own sound is played for the metal floor (${JSON.stringify(own.tag?.sound?.name)})`);
+	await h.eventually(() => tp(B, async (u) => {
+		await window.__ws.now().preview(window.__ws.find(u), 'hit');
+		return window.__ws.now().worldSoundDebug().last.at(-1)?.own;
+	}, floors[4]), (v) => v === true, '8.2 B fetches the file and plays it too', 30000);
 
 	// ---- 7
 	await tp(A, () => window.__ws.S.scenePhysics.setScenePhysics({ play: { worldSounds: false } }));

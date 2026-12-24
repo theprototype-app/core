@@ -1,3 +1,4 @@
+import { ownSoundOf } from './worldSound/surfaces.js';
 import { mapPreviewUrl } from './loadGuard.js';
 import { writable, get } from 'svelte/store';
 import { flowGraphs, allNodes } from '../stores/flowStore';
@@ -143,6 +144,13 @@ function compute() {
 		});
 	}
 	get(objectsGroup)?.traverse?.((/** @type {any} */ object) => {
+		// world sounds: a thing with a step and hit sound of its own
+		const own = ownSoundOf(object.userData?.surface);
+		if (own && !seenAudio.has(own)) {
+			seenAudio.add(own);
+			const item = itemByHash(own);
+			out.push({ id: 'audio:' + own, group: 'audio', name: String(object.userData.surface.sound.name || item?.name || 'sound').slice(0, 120), kind: 'audio', hash: own, itemId: item?.id ?? null, derived: false });
+		}
 		// UV2: one entry per TEXTURED SLOT. A multi-material mesh (imported
 		// .obj/.mtl, a merged mesh) used to be skipped entirely, so its textures
 		// were missing from the manifest and from a .tpscene export. Slot 0 keeps

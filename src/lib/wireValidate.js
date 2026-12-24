@@ -384,7 +384,7 @@ const PARAM_SHAPES = {
 	rope: (d) => isUuid(d.uuid) && smallBlock(d.rope),
 	breakable: (d) => isUuid(d.uuid) && smallBlock(d.breakable),
 	// what a thing sounds like: {type: a short word}, or null = Auto; an unknown word reads as Auto
-	surface: (d) => isUuid(d.uuid) && (d.surface === null || (smallBlock(d.surface) && typeof d.surface.type === 'string' && d.surface.type.length <= 24)),
+	surface: (d) => isUuid(d.uuid) && (d.surface === null || (smallBlock(d.surface) && (d.surface.type !== undefined || d.surface.sound !== undefined) && (d.surface.type === undefined || (typeof d.surface.type === 'string' && d.surface.type.length <= 24)) && (d.surface.sound === undefined || (typeof d.surface.sound?.hash === 'string' && d.surface.sound.hash.length <= 128 && (d.surface.sound.name === undefined || (typeof d.surface.sound.name === 'string' && d.surface.sound.name.length <= 120)))))),
 	fluidEmitter: hasUuid,
 	flowPath: hasUuid,
 	portal: hasUuid,

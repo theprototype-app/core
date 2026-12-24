@@ -144,6 +144,9 @@ export function restoreEnvironment(gl, scene, rec) {
 	};
 	if (scene.environment === rec.eqEnv) scene.environment = rec.environment;
 	if (scene.background === rec.eqBg) scene.background = rec.background;
+	// the view's renderer marks such a texture as new when it meets one (a sky set while the view was on): there is nothing to
+	// upload, and the standard view threw on every frame
+	for (const t of [rec.environment, rec.background, scene.environment, scene.background]) if (livesOnGpu(t)) t.version = 0;
 	refill(rec.environment, rec.eqEnv);
 	refill(rec.background, rec.eqBg);
 	rec.eqEnv?.dispose?.();

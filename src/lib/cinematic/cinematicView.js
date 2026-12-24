@@ -19,7 +19,7 @@
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { setViewOwner, flushHeldDisposals, viewSelection } from '../render/view.js';
-import { releaseMainContext, rememberArrays, restoreMainContext } from './mainContext.js';
+import { releaseMainContext, rememberArrays, restoreMainContext, stopCompile } from './mainContext.js';
 import { glGenerationEnding, glGenerationStarting, gpuGenerationStarting, gpuGenerationEnded, generationStats } from '../render/generations.js';
 import { compileAsync } from '../render/compile.js';
 import { holdShadowUpdates, renderHeldShadows } from '../render/shadowUpdates.js';
@@ -293,6 +293,9 @@ async function fail(reason) {
  */
 export function enterCinematic(ctx) {
 	app = ctx;
+	// a second ask (the boot's own, a press) that waited for a start that failed: off is off for the session, and that
+	// start is still giving the standard view back
+	if (cinematicDisabled.reason) return Promise.resolve(null);
 	if (busy) return busy.then(() => (live ? true : enterCinematic(ctx)));
 	if (live) return Promise.resolve(true);
 	busy = enter().finally(() => (busy = null));
@@ -422,8 +425,13 @@ async function enterSteps() {
 	live.mask.scan();
 	patchState({ notShown: notShownText(shownKinds(live.swap)) });
 	try {
-		live.built = await build(currentPlan());
-		await compileAsync(r, scene, cam);
+		const built = await build(currentPlan());
+		// it failed meanwhile: the scene is given back, nothing may compile it any more
+		if (!live || live.failing) return void built.dispose(), null;
+		live.built = built;
+		live.compiling = compileAsync(r, scene, cam);
+		await live.compiling;
+		if (live) live.compiling = null;
 	} catch (e) {
 		log.errors.push({ at: Math.round(now()), msg: String(/** @type {any} */ (e)?.message ?? e).slice(0, 300), stack: String(/** @type {any} */ (e)?.stack ?? '').split('\n').slice(1, 7).join(' | ').slice(0, 900) });
 		await fail(reasonOf(e, NO_COMPILE));
@@ -675,6 +683,7 @@ async function teardown(reason) {
 	setViewOwner(null);
 	g.onFirst?.();
 	g.ro?.disconnect();
+	await stopCompile(g.r, g.compiling); // before anything of the scene is given back
 	g.built?.dispose();
 	g.fx?.undo();
 	g.relief?.undo();

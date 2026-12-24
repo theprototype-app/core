@@ -164,7 +164,12 @@ describe('fur in the Cinematic view', () => {
 		const parts = coat(ground, { kind: 'grass', length: 0.06 });
 		expect(parts['fur-shells']).toBe(undefined);
 		expect(Object.keys(parts['fur-coat'].geometry.attributes)).toEqual(['position']);
-		expect(build(parts['fur-coat']).vertex).toContain('textureLoad');
+		const { vertex } = build(parts['fur-coat']);
+		expect(vertex).toContain('textureLoad');
+		// a vector shifted by a plain number is no WGSL: the view went off for the whole session
+		const by = [...vertex.matchAll(/>>\s*([\w<>]+)/g)].map((m) => m[1]);
+		expect(by.length).toBeGreaterThanOrEqual(2);
+		expect(by.every((x) => x === 'vec3<u32>')).toBe(true);
 	});
 	it('a small device draws no coat far away: shorter on the way there, and nothing is left on the skin', () => {
 		forceFurLevel('low');

@@ -34,6 +34,9 @@ import { qualityOverrides } from '../qualityGovernor';
 import { isVRMode } from '../../stores/sceneStore';
 import { hdriQuality } from './hdriPrefs.js';
 import { environment, presetPayload } from '../environment';
+import { retryBusyRead } from './busyRead.js';
+import { loadSettled } from '../sceneLoader';
+import { showToast } from '../../stores/appStore';
 import { createRenderTarget } from '../render/renderTargets.js'; // 101 F3: the one factory
 import { compileAsync } from '../render/compile.js'; // 101 F3: the one compileAsync
 
@@ -487,8 +490,17 @@ function ensure(renderer, src, tier) {
 	const key = src + '|' + tier;
 	const held = prefiltered.get(key);
 	if (held) return held;
-	hdriStatus.update((s) => ({ ...s, state: 'loading', src, tier, error: '' }));
-	const pending = prefilter(renderer, src, tier).then(
+	hdriStatus.update((s) => ({ ...s, state: 'loading', src, tier, error: '', retrying: false }));
+	// a big scene being read keeps the storage busy past its 10 s limit: the sky asks again once the load is
+	// over, and the row says it is waiting (it used to give up, and the scene stayed black)
+	const pending = retryBusyRead(() => prefilter(renderer, src, tier), {
+		wanted: () => wantKey === key,
+		settled: loadSettled,
+		onRetry: () => {
+			if (!get(hdriStatus).retrying) showToast('The sky is still loading. It shows as soon as the scene has been read.');
+			hdriStatus.update((s) => ({ ...s, state: 'loading', src, tier, error: '', retrying: true }));
+		}
+	}).then(
 		(entry) => {
 			if (!entry) {
 				prefiltered.delete(key);
@@ -508,6 +520,7 @@ function ensure(renderer, src, tier) {
 				return;
 			}
 			console.warn('[hdri] could not load', src, err);
+			if (wantKey === key && err?.timedOut) showToast('The sky could not be read from storage. Pick it again under Sky image.');
 			if (wantKey === key) hdriStatus.update((s) => ({ ...s, state: 'error', src, tier, error: String(err?.message ?? err) }));
 		}
 	);

@@ -32,7 +32,7 @@ import { isViewer } from '../objectPermissions';
 import { whileAsking } from '../askWait.js';
 import { ownerOf } from '../agent/confirmCore.js';
 import { APP_VERSION } from '../version';
-import { boneListOf, normalizeBones, restLocals, bonesInBox, partWeights, builtBonesRow, clampBlend, mouthOf, toLocalBones, toLocalMouth, usesBody, BLEND_DEFAULT } from './bonesCore.js';
+import { boneListOf, normalizeBones, restLocals, bonesInBox, partWeights, builtBonesRow, clampBlend, mouthOf, toLocalBones, toLocalMouth, usesBody, looseParts, BLEND_DEFAULT } from './bonesCore.js';
 import { bodyTooBig } from './bodyJob.js';
 import { copiesOf, sourcesOf, stampOf, withLookNow } from './bonesCopies.js';
 
@@ -169,7 +169,7 @@ async function weighCopies(copies, bones, opts) {
 		geo.computeVertexNormals();
 		return { from: 'Mouth', lining: true, geo, skin, material: new THREE.MeshStandardMaterial({ name: 'Mouth', vertexColors: true, roughness: 0.45, side: THREE.DoubleSide }), castShadow: false, receiveShadow: true };
 	});
-	return { weighed, stray: body.stray };
+	return { weighed, stray: body.stray.map((s) => ({ part: String(list[s.part]?.from ?? 'Mouth'), at: s.at })) };
 }
 
 /**
@@ -314,7 +314,8 @@ export async function createBones(args, opts = {}) {
 	/** @type {ReturnType<typeof buildRig> | null} */
 	let rig = null;
 	let stamp = '';
-	let stray = 0;
+	/** @type {{part: string, at: number[]}[]} */
+	let stray = [];
 	try {
 		if (whole) {
 			if (weighing) return { error: 'Another body is being weighed in this tab, one at a time. Try again when it is done.' };
@@ -394,7 +395,7 @@ export async function createBones(args, opts = {}) {
 		bones: bones.map((b) => b.name),
 		parts: rig.report,
 		...(mouth ? { mouth: 'cut' } : {}),
-		...(stray ? { loosePieces: stray + ' triangles of small loose pieces (teeth, scales) sit on skin that stretches at the corner of the mouth. They were kept, and may stand free when the jaw opens wide.' } : {}),
+		...(stray.length ? { looseParts: looseParts(stray) } : {}),
 		verticesPerBone: rig.lead,
 		bytes: bytes.byteLength,
 		ms: Math.round(performance.now() - started),

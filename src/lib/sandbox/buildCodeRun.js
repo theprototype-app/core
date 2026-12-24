@@ -7,7 +7,7 @@
 // worker nothing freezes, so the engine's own deadline is longer THERE only (setWorkerDeadline refuses on a page).
 // The program is still inside QuickJS: it never sees the worker's globals (fetch, importScripts, indexedDB), and it
 // gets no host function at all (the ops table is empty).
-import { BUILD_LIMITS, BUILD_RUN_MS, BUILD_KILL_MS, CODE_FILE, validateBuild, assembleBuild, buildGlb, codeError } from './buildCodeCore.js';
+import { BUILD_LIMITS, BUILD_RUN_MS, BUILD_KILL_MS, CODE_FILE, validateBuild, assembleBuild, facingDown, buildGlb, codeError } from './buildCodeCore.js';
 
 /** The engine is in: this worker needs nothing of the browser any more. The program cannot see these names; without them
  * a fault in the engine itself would find no network and no storage either. (A page or node is left alone.) */
@@ -137,6 +137,7 @@ export async function runBuildProgram(job, opts = {}) {
 			if ('error' in shaped) return { ...shaped, ...log };
 			surfaces = shaped.notes;
 		}
+		const down = facingDown(build);
 		const made = assembleBuild(build);
 		if ('error' in made) return { ...made, ...log };
 		if (surface && surfaces) surface.shadeSurfaces(build, made, end, surfaces);
@@ -151,6 +152,7 @@ export async function runBuildProgram(job, opts = {}) {
 			bounds: made.bounds,
 			loose: made.loose,
 			fur: made.meshes.some((/** @type {any} */ m) => m.fur),
+			...(down.length ? { facingDown: down } : {}),
 			...(surfaces?.length ? { surfaces: surfaces.slice(0, 24) } : {}),
 			runMs,
 			totalMs: Math.round(performance.now() - t0),

@@ -143,11 +143,15 @@ describe('G9 Catmull-Clark', () => {
 });
 
 describe('W1 asset search core', () => {
-	it('scores name over tags and needs every word', () => {
+	it('scores name over tags; a row with more of the words always comes first', () => {
 		const w = core.queryWords('Pine Tree!');
 		expect(w).toEqual(['pine', 'tree']);
 		expect(core.scoreAsset({ name: 'pine tree' }, w)).toBeGreaterThan(core.scoreAsset({ name: 'pine', tags: ['tree'] }, w));
-		expect(core.scoreAsset({ name: 'oak tree' }, w)).toBe(0);
+		expect(core.scoreAsset({ name: 'pine', tags: ['tree'] }, w)).toBeGreaterThan(core.scoreAsset({ name: 'tree' }, w));
+		expect(core.scoreAsset({ name: 'oak' }, w)).toBe(0);
+		// four things in one search: each is found (it used to need every word in one row, and found nothing)
+		const four = core.queryWords('campfire tent lantern log');
+		for (const name of ['Campfire small', 'Tent', 'Lantern', 'Log pile']) expect(core.scoreAsset({ name }, four), name).toBeGreaterThan(0);
 		expect(core.scoreAsset({ name: 'anything' }, [])).toBe(1);
 	});
 	it('parses the four id shapes and refuses the rest', () => {

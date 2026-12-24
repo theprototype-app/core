@@ -6,6 +6,34 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 2.7.1: Bigger scenes, better hair
+
+### Saving and opening
+
+- **Very large scenes open again**: a scene past about 127 MB in memory could end as an empty scene with no message, because the browser refused to store it as one piece. It is now stored in parts and opens. If opening still fails, a message says so. One saved session that cannot be read no longer hides the others.
+- **A big rigged model is never left out of a saved scene**: a model with bones over 12 MB used to be missing from the saved scene, with only a short message. It is now saved with smaller textures, its bones and clips intact, and you are told; the model on screen does not change. When smaller textures do not help, it is saved whole.
+- The connected AI can pose and animate a character of any size; one over 12 MB was refused before.
+
+### Long hair
+
+- Long hair looks finer: short fine hairs along the hairline and the parting that thin out, a parting that is a soft strip of skin, and smooth strand edges from a distance.
+- Wet long hair joins into thick, curved, pointed locks.
+- In the Cinematic view the head under long hair takes the hair's colour and shade, and the highlight takes the hair's colour.
+- Long hair swings in its own natural time and calms down after a move. It used to swing twice too fast and could whip itself up.
+
+### Looks and speed
+
+- **Dark areas stay dark with a colour grade**: Brightness / contrast together with Hue / saturation could draw dark parts of the picture white, as dots or whole surfaces. Seen on a Mac and on an NVIDIA graphics card.
+- A game with a big node graph runs smoother, most of all on phones: each frame looks only at the nodes and wires that matter to it. In a test game with about 1,200 nodes the graph takes about 40% less of each frame.
+
+### For the connected AI
+
+- **The connected AI judges its work the way you would.** `screenshot {look: true}` draws one sheet with the same four cameras every time, turned with the thing's front: once in the scene's light and once in plain grey, where only the form is left. The answer's `hold` brings back exactly the same cameras after a change.
+- **Blind compare**: `screenshot {look: {blind: true}}` with two to four objects shows them as A, B and so on in a hidden order. The AI judges first and asks which is which afterwards.
+- **The AI can look at movement.** `screenshot {strip: {seconds, frames}}` takes 2 to 12 pictures over up to 10 seconds from one still camera, with their times, on one sheet. It also says how much each picture changed, and when nothing moved.
+- `screenshot {shading: "grey"}` shows any single picture in plain grey.
+- A picture of one object alone no longer shows the fur or long hair of the objects it leaves out.
+
 ## 2.7.0: Breaking, long hair and fur
 
 ### Breaking

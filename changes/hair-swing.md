@@ -1,1 +1,0 @@
-- Long hair swings in its own natural time and calms down after a move. It used to swing twice too fast and could whip itself up.

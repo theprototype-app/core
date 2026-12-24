@@ -17,10 +17,13 @@ uniform vec3 fuFall;
 uniform highp sampler2D fuBones;
 uniform mat4 fuBind;
 uniform mat4 fuUnbind;
-attribute vec4 fuIndex;
+attribute vec4 fuIndex; // the hairs' own are packed: a share of FUR_BY
 attribute vec4 fuWeight;
+#ifndef FUR_BY
+#define FUR_BY 1.0
+#endif
 mat4 fuBone(float i) {
-	int j = int(i + 0.5) * 4, w = textureSize(fuBones, 0).x, x = j % w, y = j / w;
+	int j = int(i * FUR_BY + 0.5) * 4, w = textureSize(fuBones, 0).x, x = j % w, y = j / w;
 	return mat4(texelFetch(fuBones, ivec2(x, y), 0), texelFetch(fuBones, ivec2(x + 1, y), 0), texelFetch(fuBones, ivec2(x + 2, y), 0), texelFetch(fuBones, ivec2(x + 3, y), 0));
 }
 mat4 fuPlace() {
@@ -106,6 +109,7 @@ uniform float fuMany;
 varying vec2 vFuSoft; // how much of its pixels it covers, how pale it is
 #endif
 uniform float fuSoft; // 1 = a fringe draws the last of every tip
+uniform float fuSpan; // how long a packed way to a tuft is
 uniform vec4 hsForm; // width, 0, undercoat, the fewest pixels a hair is wide
 uniform vec4 hsView; // pixels per unit at 1 m, links, strands, 1 = no smooth edges (a thinner tip would break into dots)
 uniform float hsWet;
@@ -145,7 +149,7 @@ void hsStrand() {
 	vec3 low = normalize(mix(up * mix(1.0, 0.45, lie) + lay * lie * 0.7, up * 0.35 + lay * 0.9 + fuFall * 0.15, hang)); // out over the neck first
 	vec3 high = normalize(up * mix(1.0, 0.16, lie) + lay * lie + fuFall * mix(0.12 + 0.5 * (1.0 - hsForm.z) + 0.3 * hsWet, /* long hair hangs */ 0.75 * lie * aRand.x + 0.2 * hsWet, grass) + fuSway(root, up, aRand.x));
 	high = normalize(high + up * max(0.0, 0.08 + 0.1 * aRand.w - dot(high, up)) * (1.0 - hang) + (fuFall * 3.0 + lay * 1.6) * hang);
-	vec3 tuft = R * aTuft;
+	vec3 tuft = R * aTuft * fuSpan;
 	float pull = mix(fuForm.w * mix(0.35, 1.1, aRand.w), 1.0, hsWet * (1.0 - 0.5 * grass));
 	vec3 mid = low * len * 0.45 + tuft * pull * 0.2, tip = mid + high * len * 0.6 + tuft * pull * 0.7;
 	vec3 p = root + 2.0 * t * (1.0 - t) * mid + t * t * tip;

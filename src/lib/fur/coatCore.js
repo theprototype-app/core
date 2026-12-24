@@ -33,7 +33,10 @@ export function weldNormals(position, normal, corner = 0.75) {
 }
 
 const CROWD = 24;
-/** The nearest of `count` points to each of `many`, on a grid: a coat has too many hairs to ask every tuft.
+/** the 27 cells round one, the near ones first */
+const ROUND = [...Array(27).keys()].map((i) => [(i % 3) - 1, (((i / 3) | 0) % 3) - 1, ((i / 9) | 0) - 1]).sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
+/** The nearest of `count` points to each of `many`, on a grid: a coat has too many hairs to ask every tuft. This is most of the work of
+ * growing, so it is flat arrays, and a cell farther away than the best one so far is not opened.
  * @param {Float32Array} points @param {number} count @param {number} many @returns {Uint32Array} */
 export function nearestTuft(points, count, many) {
 	const out = new Uint32Array(many);
@@ -43,28 +46,43 @@ export function nearestTuft(points, count, many) {
 		lo[i % 3] = Math.min(lo[i % 3], points[i]);
 		hi[i % 3] = Math.max(hi[i % 3], points[i]);
 	}
-	const cell = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / Math.max(1, Math.sqrt(count / 3)) || 1;
-	/** @type {Map<number, number[]>} */
-	const grid = new Map();
-	const key = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => (x + 512) * 4194304 + (y + 512) * 2048 + z + 512;
+	const wide = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+	const cell = wide / Math.min(160, Math.max(1, Math.sqrt(count / 3))) || 1;
+	const [nx, ny, nz] = [0, 1, 2].map((k) => Math.floor((hi[k] - lo[k]) / cell) + 1 || 1);
 	const at = (/** @type {number} */ i, /** @type {number} */ k) => Math.floor((points[i * 3 + k] - lo[k]) / cell);
+	const inside = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => x >= 0 && y >= 0 && z >= 0 && x < nx && y < ny && z < nz;
+	const have = new Uint8Array(nx * ny * nz);
+	const from = new Uint32Array(nx * ny * nz + 1);
+	const cells = new Int32Array(count);
 	for (let i = 0; i < count; i++) {
-		const k = key(at(i, 0), at(i, 1), at(i, 2));
-		const list = grid.get(k);
-		if (list) list.length < CROWD && list.push(i); // points all in one place: any of them will do
-		else grid.set(k, [i]);
+		const [x, y, z] = [at(i, 0), at(i, 1), at(i, 2)];
+		const c = inside(x, y, z) ? (z * ny + y) * nx + x : -1;
+		// points all in one place: any of them will do
+		cells[i] = c >= 0 && have[c] < CROWD ? c : -1;
+		if (cells[i] >= 0) have[c]++;
 	}
+	for (let c = 0; c < have.length; c++) from[c + 1] = from[c] + have[c];
+	const list = new Uint32Array(from[have.length]);
+	have.fill(0);
+	for (let i = 0; i < count; i++) if (cells[i] >= 0) list[from[cells[i]] + have[cells[i]]++] = i;
 	for (let i = 0; i < many; i++) {
+		const [px, py, pz] = [points[i * 3], points[i * 3 + 1], points[i * 3 + 2]];
 		const [x, y, z] = [at(i, 0), at(i, 1), at(i, 2)];
 		let best = Infinity;
-		for (let r = 1; r < 5 && best === Infinity; r++)
-			for (let a = -r; a <= r; a++)
-				for (let b = -r; b <= r; b++)
-					for (let c = -r; c <= r; c++)
-						for (const j of grid.get(key(x + a, y + b, z + c)) ?? []) {
-							const d = (points[j * 3] - points[i * 3]) ** 2 + (points[j * 3 + 1] - points[i * 3 + 1]) ** 2 + (points[j * 3 + 2] - points[i * 3 + 2]) ** 2;
-							if (d < best) [best, out[i]] = [d, j];
-						}
+		const look = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ c) => {
+			if (!inside(a, b, c)) return;
+			const [ax, by, cz] = [lo[0] + a * cell, lo[1] + b * cell, lo[2] + c * cell];
+			const [dx, dy, dz] = [Math.max(ax - px, 0, px - ax - cell), Math.max(by - py, 0, py - by - cell), Math.max(cz - pz, 0, pz - cz - cell)];
+			if ((dx * dx + dy * dy + dz * dz) * 0.9999 > best) return;
+			const k = (c * ny + b) * nx + a;
+			for (let e = from[k]; e < from[k + 1]; e++) {
+				const j = list[e];
+				const d = (points[j * 3] - px) ** 2 + (points[j * 3 + 1] - py) ** 2 + (points[j * 3 + 2] - pz) ** 2;
+				if (d < best) [best, out[i]] = [d, j];
+			}
+		};
+		for (const [a, b, c] of ROUND) look(x + a, y + b, z + c);
+		for (let r = 2; r < 5 && best === Infinity; r++) for (let c = -r; c <= r; c++) for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) look(x + a, y + b, z + c);
 		if (best === Infinity) out[i] = i % count;
 	}
 	return out;
@@ -172,8 +190,8 @@ export function areaOf(p, index) {
 	let sum = 0;
 	const many = index ? index.length : p.length / 3;
 	for (let t = 0; t + 2 < many; t += 3) {
-		const [a, b, c] = [0, 1, 2].map((k) => (index ? index[t + k] : t + k) * 3);
-		const [ux, uy, uz, vx, vy, vz] = [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2], p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]];
+		const a = (index ? index[t] : t) * 3, b = (index ? index[t + 1] : t + 1) * 3, c = (index ? index[t + 2] : t + 2) * 3;
+		const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
 		const one = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
 		if (Number.isFinite(one)) sum += one;
 	}

@@ -22,7 +22,7 @@ export function furNodes({ T }, u, shells, skinned, field) {
 		const wide = int(u.fuBones.value.image.width);
 		const texel = (/** @type {any} */ i) => textureLoad(u.fuBones.value, ivec2(i.mod(wide), i.div(wide)));
 		const bone = (/** @type {string} */ k) => {
-			const i = int(index[k].add(0.5)).mul(4).toVar();
+			const i = int(index[k].mul(shells ? 1 : u.fuBy.value).add(0.5)).mul(4).toVar();
 			return mat4(texel(i), texel(i.add(1)), texel(i.add(2)), texel(i.add(3))).mul(weight[k]);
 		};
 		return matrix.mul(unbind).mul(bone('x').add(bone('y')).add(bone('z')).add(bone('w'))).mul(bind);
@@ -120,7 +120,7 @@ export function furNodes({ T }, u, shells, skinned, field) {
 		const low = normalize(mix(up.mul(mix(1, 0.45, lie)).add(lay.mul(lie).mul(0.7)), up.mul(0.35).add(lay.mul(0.9)).add(fall.mul(0.15)), hang));
 		const high = normalize(up.mul(mix(1, 0.16, lie)).add(lay.mul(lie)).add(fall.mul(mix(wet.mul(0.3).add(float(1).sub(form.z).mul(0.5)).add(0.12), lie.mul(rand.x).mul(0.75).add(wet.mul(0.2)), grass))).add(sway(root, up, rand.x))).toVar();
 		high.assign(normalize(high.add(up.mul(max(0, rand.w.mul(0.1).add(0.08).sub(dot(high, up)))).mul(float(1).sub(hang))).add(fall.mul(3).add(lay.mul(1.6)).mul(hang))));
-		const tuft = R(r.tuft).toVar();
+		const tuft = R(r.tuft).mul(u.fuSpan.value).toVar();
 		const pull = mix(long.w.mul(mix(0.35, 1.1, rand.w)), 1, wet.mul(float(1).sub(grass.mul(0.5)))).toVar();
 		const mid = low.mul(len).mul(0.45).add(tuft.mul(pull).mul(0.2)).toVar();
 		const tip = mid.add(high.mul(len).mul(0.6)).add(tuft.mul(pull).mul(0.7)).toVar();

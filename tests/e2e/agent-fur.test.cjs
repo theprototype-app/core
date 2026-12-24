@@ -121,7 +121,7 @@ add(sphere(0.05).move(0.12, 0.75, 0.5).material('#101010').name('eye'));`;
 			for (let i = 0; i < aRoot.count; i++) {
 				let k = 0;
 				for (let e = 1; e < 4; e++) if (fuWeight.getComponent(i, e) > fuWeight.getComponent(i, k)) k = e;
-				const name = /tail|head|spine/i.exec(bones[0]?.[fuIndex.getComponent(i, k)] ?? '')?.[0]?.toLowerCase();
+				const name = /tail|head|spine/i.exec(bones[0]?.[Math.round(fuIndex.getComponent(i, k) * 255)] /* packed as a share of 255 */ ?? '')?.[0]?.toLowerCase();
 				if (name) (sum[name] ??= []).push(aRoot.getW(i));
 			}
 		}

@@ -294,7 +294,16 @@ export function growCoat(surface, o) {
 		const p = long ? /** @type {Float32Array} */ (parts?.hair) : o.painted;
 		const told = p && Math.hypot(p[v], p[v + 1], p[v + 2]) > 0.01;
 		root.set([r.at[i * 3], r.at[i * 3 + 1], r.at[i * 3 + 2], long || length], n * 4);
-		lay.set(layOn(nn, told ? [p[v], p[v + 1], p[v + 2]] : o.way), n * 3);
+		const go = told ? [p[v], p[v + 1], p[v + 2]] : o.way;
+		const on = layOn(nn, go);
+		if (long) {
+			// long hair is not held by the skin: half its own way, or a tail's would stand out behind
+			const own = Math.hypot(go[0], go[1], go[2]) || 1;
+			for (let c = 0; c < 3; c++) on[c] = on[c] * 0.4 + (go[c] / own) * 0.6;
+			const size = Math.hypot(on[0], on[1], on[2]) || 1;
+			for (let c = 0; c < 3; c++) on[c] /= size;
+		}
+		lay.set(on, n * 3);
 		normal.set(nn, n * 3);
 		uv.copyWithin(n * 2, i * 2, i * 2 + 2);
 		vertex[n] = tone[n] = r.vertex[i];

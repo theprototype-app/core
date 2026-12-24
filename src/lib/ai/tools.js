@@ -14,7 +14,8 @@ import { lockSkip } from './lockNote.js';
 import { rebindSceneRoot, sceneCounts } from '../transientObjects.js';
 import { sceneFilter, cursorOffset, cursorAt, PAGE_MAX, SPATIAL_TESTS, nearGap, worldBox } from './sceneFilter.js';
 import { placeObject, comfortRefusal, withBodyUnits, frontVector, FRONT_AXES, aimFront } from './placement.js';
-import { ASSIST_TOOL_NAMES, ASSIST_AI_TOOLS, ASSIST_PROMPT, assistTool } from './assistTools.js';
+import { groupArgsError, middleOf } from './groupArgs.js';
+import { ASSIST_TOOL_NAMES, ASSIST_AI_TOOLS, ASSIST_PROMPT, assistTool, pivotPoint } from './assistTools.js';
 import { foreignConfirm } from './personAsk.js';
 import { pressGate } from './planTurn.js'; // 102b
 export { spendPanelRemoval } from './planTurn.js'; // 67 S3: an AI's scene panel press (scenePanelRun.js holds this chunk)
@@ -2111,27 +2112,37 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 		}
 
 		case 'group_objects': {
-			const members = Array.isArray(args?.memberUuids) ? args.memberUuids : [];
+			// 2.8 (fix batch): a wrong field used to leave an empty group and answer as if it had worked
+			const bad = groupArgsError(args);
+			if (bad) return { error: bad };
+			/** @type {any[]} */
+			const members = [];
+			/** @type {string[]} */
+			const skippedWhy = [];
+			for (const uuid of new Set(args.memberUuids)) {
+				const o = objectOf(uuid);
+				if (o && !lockedByPeer(uuid)) members.push(o);
+				else skippedWhy.push(o ? String(lockSkip(uuid, o)) : uuid + ': ' + refProblem(uuid));
+			}
+			if (!members.length) return { error: 'no group made, none of memberUuids can go in it: ' + skippedWhy[0], skippedWhy };
+			// the pivot at the members' centre: the move handles stand on the group, not at the world's origin
+			const at = pivotPoint('center', members) ?? middleOf(members);
 			const name = (args?.name || 'Group').replace(/\s+/g, '_');
 			const groupUuid = genUuid();
 			const command = '/group ' + name;
 			createGroup(command, groupUuid);
 			const group = objectOf(groupUuid);
 			if (!group) return { error: 'group creation failed' };
+			// placed BEFORE the members join and before its undo entry (groupSelection's order), so every peer works out the same local poses
+			group.position.copy(at);
+			group.updateMatrixWorld(true);
 			broadcast({ type: 'group', command, uuid: groupUuid, userData: group.userData });
 			recordObjectPresence('create', group);
 			// 55 (41's research): the name as given — the command form turns 'G group' into 'G_group Group'
 			if (typeof args?.name === 'string' && args.name.trim()) renameObject(groupUuid, args.name.trim().slice(0, 120));
-			const moved = [];
-			/** @type {string[]} */
-			const skippedWhy = [];
-			for (const uuid of members) {
-				if (objectOf(uuid) && !lockedByPeer(uuid)) {
-					moveObjectToGroup(uuid, groupUuid);
-					moved.push(uuid);
-				} else skippedWhy.push(objectOf(uuid) ? String(lockSkip(uuid, objectOf(uuid))) : uuid + ': ' + refProblem(uuid));
-			}
-			return { groupUuid, name: group.name, members: moved, ...(skippedWhy.length ? { skippedWhy } : {}) };
+			broadcast({ type: 'move', uuid: groupUuid, pos: group.position.toArray(), rot: group.rotation.toArray(), scale: group.scale.toArray() });
+			for (const o of members) moveObjectToGroup(o.uuid, groupUuid);
+			return { groupUuid, name: group.name, pivot: at.toArray().map((/** @type {number} */ v) => Math.round(v * 1000) / 1000), members: members.map((o) => o.uuid), ...(skippedWhy.length ? { skippedWhy } : {}) };
 		}
 
 		case 'clear_scene': {

@@ -88,7 +88,7 @@ function setPivotTool(args) {
  * Where a pivot group goes: a world point, or a named point of the members' joint bounds.
  * @param {any} at @param {any[]} members @returns {THREE.Vector3 | null}
  */
-function pivotPoint(at, members) {
+export function pivotPoint(at, members) {
 	const given = point(at);
 	if (given) return new THREE.Vector3().fromArray(given);
 	if (!PIVOT_POINTS.includes(at)) return null;

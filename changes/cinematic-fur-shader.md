@@ -1,0 +1,2 @@
+- **Grass on a big ground** no longer turns the Cinematic view off.
+- **After a Cinematic view fails to start**, the normal view goes on drawing without errors.

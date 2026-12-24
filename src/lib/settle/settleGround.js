@@ -13,6 +13,7 @@ import { decodeSplatBlock, normalizeLayers, baseIsMaterial } from '../terrainPai
 import { terrainBounds } from '../terrainSurface';
 import { settle } from './settlePatch.js';
 import { bankOf, clamp } from './settleCore.js';
+import { seamPicture, SEAM_W, SEAM_H } from './settleSeam.js';
 
 // B1: SETTLE INTO THE GROUND, the half that touches the scene (menu row and AI tool both call settleObjects; loaded
 // with the first use). One undo step: each thing sinks a little by its size and shape, ONE mesh called "Settled ground"
@@ -255,11 +256,7 @@ function patchMesh(mesh, material, r) {
 	g.setAttribute('color', new THREE.Float32BufferAttribute(r.color, 3));
 	g.setIndex(r.index);
 	g.applyMatrix4(frame.clone().invert());
-	// steps too small to see: a third of the text in the file, in undo and on the wire
-	for (const [key, step] of /** @type {[string, number][]} */ ([['position', 4096], ['normal', 128], ['uv', 8192], ['color', 256]])) { // prettier-ignore
-		const list = g.attributes[key]?.array;
-		for (let i = 0; i < (list?.length ?? 0); i++) list[i] = Math.round(list[i] * step) / step;
-	}
+	round(g);
 	g.computeBoundingSphere();
 	const patch = new THREE.Mesh(g, m);
 	patch.name = 'Settled ground';
@@ -272,6 +269,56 @@ function patchMesh(mesh, material, r) {
 		if (mesh.userData.terrainLayers) patch.userData.terrainLayers = structuredClone(mesh.userData.terrainLayers);
 	}
 	return patch;
+}
+
+/** The seam as a child of the patch: it goes wherever the patch goes. @param {any} patch @param {any} seam */
+function addSeam(patch, seam) {
+	if (!seam?.position.length || typeof document === 'undefined') return;
+	const canvas = document.createElement('canvas');
+	canvas.width = SEAM_W;
+	canvas.height = SEAM_H;
+	const ctx = canvas.getContext('2d');
+	if (!ctx) return;
+	const image = ctx.createImageData(SEAM_W, SEAM_H);
+	image.data.set(seamPicture(seam.soil, seam.mean));
+	ctx.putImageData(image, 0, 0);
+	const map = new THREE.CanvasTexture(canvas);
+	map.wrapS = THREE.RepeatWrapping;
+	map.flipY = false;
+	map.colorSpace = THREE.SRGBColorSpace;
+	map.anisotropy = 4;
+	const g = new THREE.BufferGeometry();
+	g.setAttribute('position', new THREE.Float32BufferAttribute(seam.position, 3));
+	g.setAttribute('normal', new THREE.Float32BufferAttribute(seam.normal, 3));
+	g.setAttribute('uv', new THREE.Float32BufferAttribute(seam.uv, 2));
+	g.applyMatrix4(patch.matrix.clone().invert());
+	round(g);
+	// the same corner once
+	/** @type {Map<string, number>} */
+	const seen = new Map();
+	/** @type {number[]} */ const first = [];
+	const index = Array.from({ length: g.attributes.position.count }, (_, i) => {
+		const k = ['position', 'normal', 'uv'].map((a) => g.attributes[a].array.slice(i * g.attributes[a].itemSize, (i + 1) * g.attributes[a].itemSize).join()).join();
+		if (!seen.has(k)) seen.set(k, first.push(i) - 1);
+		return seen.get(k);
+	});
+	for (const a of ['position', 'normal', 'uv']) {
+		const { array, itemSize } = g.attributes[a];
+		g.setAttribute(a, new THREE.Float32BufferAttribute(first.flatMap((i) => [...array.slice(i * itemSize, (i + 1) * itemSize)]), itemSize));
+	}
+	g.setIndex(index);
+	const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
+	mesh.name = 'Seam';
+	mesh.receiveShadow = true;
+	patch.add(mesh);
+}
+
+/** Steps too small to see: a third of the text in the file, in undo and on the wire. @param {any} g */
+function round(g) {
+	for (const [key, step] of /** @type {[string, number][]} */ ([['position', 4096], ['normal', 128], ['uv', 8192], ['color', 256]])) { // prettier-ignore
+		const list = g.attributes[key]?.array;
+		for (let i = 0; i < (list?.length ?? 0); i++) list[i] = Math.round(list[i] * step) / step;
+	}
 }
 
 /** Scatter at the things' feet goes: all of it under them, thinner towards the rim. @param {any} tp terrainPaint @param {any} mesh @param {any} r @returns {number} */
@@ -392,6 +439,7 @@ export async function settleObjects(uuids, opts = {}) {
 		}
 		if (!r.index.length) continue;
 		const patch = patchMesh(mesh, material, r);
+		addSeam(patch, r.seam);
 		patch.userData.settled = { v: 1, ground: mesh.uuid, objects: mine, ...(opts.amount !== undefined ? { amount: opts.amount } : {}) };
 		made.push(patch);
 		thin.push([mesh, r]);

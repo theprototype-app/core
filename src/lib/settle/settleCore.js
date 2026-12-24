@@ -193,13 +193,13 @@ export function bedding(g, u, ground, { height, volume, solid = 1, amount = 1 })
 	const near = gaps.length > 0 && gap < Math.max(0.12, 0.35 * height) && gap > -0.9 * height;
 	const weight = 0.25 + 0.75 * ss(0.004, 0.35, volume);
 	// a round SOLID thing beds deep; a tent or a bench touches with little too, but stands on its feet
-	let sink = (0.018 + 0.075 * (1 - ss(0.15, 0.7, flat)) * ss(0.08, 0.35, solid)) * height * weight * amount;
+	let sink = (0.018 + 0.1 * (1 - ss(0.15, 0.7, flat)) * ss(0.08, 0.35, solid)) * height * weight * amount;
 	const open = ss(0.1, 0.45, solid); // 0 = tent, chair, guitar; 1 = rock, crate, log
 	sink = Math.min(sink, solid < 0.08 ? 0.02 : 0.12, thick.length ? Math.max(0.001, 0.4 * percentile(thick, 0.1)) : 1);
 	// on uneven ground the high side is buried more than the sink: never past a part of the height, nor of a bottom log
-	const most = Math.min((0.02 + 0.11 * open) * height, thick.length ? Math.max(0.004, 0.3 * percentile(thick, 0.5)) : 1) * Math.max(1, amount);
+	const most = Math.min((0.02 + 0.13 * open) * height, thick.length ? Math.max(0.004, 0.3 * percentile(thick, 0.5)) : 1) * Math.max(1, amount);
 	const down = Math.min(gap + sink, percentile(gaps, 0.03) + most);
-	return { near, size, flat, sink, move: near ? Math.min(0, -down) : 0 };
+	return { near, size, flat, solid, sink, move: near ? Math.min(0, -down) : 0 };
 }
 
 /** No cliffs: every point at most `step` a cell above its lowest neighbour (sign 1), or below its highest one (sign -1).

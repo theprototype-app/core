@@ -44,6 +44,9 @@ const ALLOWED = {
 		'src/lib/agent/screenshotHud.js': 'a HUD screenshot draws through the HUD canvas painter'
 	},
 	'sequence-run': {
+		'video-desk': 'the cut runtime reads the Timeline\'s evaluation (sequenceEval). Never the other way round: every page fetches the player as it starts',
+		cameraMoves: 'the key tools read sequenceEval (lazy)',
+		'src/lib/cameraMoveLibrary.js': 'saved camera moves read sequenceEval (lazy)',
 		'src/components/editors/TimelineEditor.svelte': 'the Timeline editor is the player\'s door',
 		'src/components/film/FilmMode.svelte': 'film mode plays the sequence',
 		'src/lib/connector/throughCamera.js': 'a camera cut reads the player',
@@ -74,7 +77,6 @@ const ALLOWED = {
 		'src/components/menu/UnderlayWindow.svelte': 'the Reference images window'
 	},
 	'video-desk': {
-		'sequence-run': 'the player cuts through clip media (both lazy, loaded together)',
 		'opentype.js/dist/opentype.module.js': 'caption burn-in text outlines',
 		'src/components/editors/CutInspector.svelte': 'the cut inspector',
 		'src/components/editors/TimelineEditor.svelte': 'the Timeline editor',

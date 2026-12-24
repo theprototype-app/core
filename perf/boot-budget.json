@@ -5,14 +5,14 @@
 		"play": {
 			"html": "play.html",
 			"maxJsGzBytes": 1766400,
-			"maxStartLazyGzBytes": 263168,
+			"maxStartLazyGzBytes": 36864,
 			"maxCssGzBytes": 35840,
 			"maxFirstFrameMs": 20000
 		},
 		"editor": {
 			"html": "index.html",
 			"maxJsGzBytes": 2622464,
-			"maxStartLazyGzBytes": 284672,
+			"maxStartLazyGzBytes": 58368,
 			"maxCssGzBytes": 92160,
 			"maxFirstFrameMs": 32000
 		}
@@ -437,6 +437,13 @@
 			"play": "maxJsGzBytes unchanged (1685.7 KB). NEW maxStartLazyGzBytes: 2.7.1 258.1 KB, main 270.2 KB -> 253.7 KB, line 257 KB",
 			"editor": "maxJsGzBytes unchanged (2420.3 KB). NEW maxStartLazyGzBytes: 2.7.1 278.5 KB, main 290.5 KB -> 274.1 KB, line 278 KB",
 			"note": "boot code fetches files with import() as it starts, and maxJsGzBytes never counted them: play really downloads 1942.7 KB of JS before its first frame, not 1685.7. Hair and fur code had reached every start that way (12 KB, in the chunk of the water write path). 221.7 KB of the new number is the video-desk chunk, there since before 2.7.1: lower the line when it leaves the start."
+		},
+		{
+			"date": "2026-12-24",
+			"lane": "video-desk-start (2.8.0)",
+			"play": "maxStartLazyGzBytes: 253.7 KB -> 32.8 KB, line 257 -> 36 KB",
+			"editor": "maxStartLazyGzBytes: 274.1 KB -> 53.2 KB, line 278 -> 57 KB",
+			"note": "the video-desk chunk (221.7 KB) left the start: it held sequenceEval, which the Timeline's player imports, and every page fetches the player as it starts. The sequence-run group is listed first now and keeps it."
 		}
 	],
 	"throttle": {

@@ -442,15 +442,16 @@ export default defineConfig({
 						// a .svelte file's recursion takes the Svelte runtime, which no boot group holds, and the group lands on boot);
 						// the scripts guest's sources ride the QuickJS core's file, which engine.js loads at the same moment
 						{ name: 'underlay-edit', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](underlayGizmo|underlayEdit|underlayPose)\.js$/ },
+						// boot-diet-195 (files: group, never add): the Timeline's player, its evaluation half (sequenceEval) and its sequence
+						// sync (a peer's document merged, undo as a delta) left both boots (sequenceBoot is their door); they load together with the scene's first
+						// sequence (flowRuntime primes the player after boot for the Play Sequence node). ONE lazy file. Plain JS only.
+						// BEFORE 'video-desk': both use sequenceEval, the first group listed keeps it, and the player is fetched as every page starts.
+						{ name: 'sequence-run', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](sequencePlayer|sequenceSync|sequenceMergeJoin|sequenceEval)\.js$/ },
 						// 77-video-diet (files: group, never add): the video desk's lazy plain-JS code -- the cut runtime and its clip
 						// media/import, caption jobs + subtitle formats + burn-in, the live-caption capture -- rides ONE lazy file, fetched
 						// the first time a cut plays, a caption job runs or a clip is imported (10 files -> 1). Plain JS only, as above.
 						// boot-diet-195: + the film look's per-frame code (post/filmLookFrame), off both boots, same file
 						{ name: 'video-desk', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](cut[\\/](cutRuntime|clipMedia|clipImport|mbDecode|testClips|mixCore)|cutCore|captionJobs|subtitleFormat|captionBurn|liveCaptionCapture|recording[\\/]exportAudioCore|post[\\/](filmLookFrame|filmLookMath))\.js$/ },
-						// boot-diet-195 (files: group, never add): the Timeline's player, its evaluation half (sequenceEval) and its sequence
-						// sync (a peer's document merged, undo as a delta) left both boots (sequenceBoot is their door); they load together with the scene's first
-						// sequence (flowRuntime primes the player after boot for the Play Sequence node). ONE lazy file. Plain JS only.
-						{ name: 'sequence-run', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](sequencePlayer|sequenceSync|sequenceMergeJoin|sequenceEval)\.js$/ },
 						// boot-diet-196 (files: group, never add): plain-JS halves that left both boots and load on first use -- the field
 						// clipboard's text forms (a field's first hover / press / menu), the glTF look-animation writer (the first glTF
 						// export), the recorder's sizes / camera paths / container (a recording or video export starts), the Profiler's saved

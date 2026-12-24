@@ -1,0 +1,1 @@
+- **Smaller scene files, faster saves:** a picture used on several objects is now saved once in scene files, stored sessions and checkpoints. A test scene went from 34 MB to 7 MB. Older files open as before; an older app shows a plain colour where a repeated picture was.

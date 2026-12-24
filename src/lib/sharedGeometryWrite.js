@@ -85,3 +85,4 @@ export function shareGeometries(payload, maxBytes = SHARED_EXPAND_MAX_BYTES) {
 
 
 export { inflateSharedGeometries } from './sharedGeometry.js';
+export { sharePictures } from './sharedPicturesWrite.js';

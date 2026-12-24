@@ -77,7 +77,8 @@ export const SCENE_FIELDS = Object.freeze(
 		{ key: 'flowViews', minor: 0, write: 'set', autosave: 'same', owner: 'flowView.js', restore: 'restoreGraphs', what: 'Where each graph was left in the node editor (pan and zoom).' },
 		{ key: 'chat', minor: 0, write: 'set', autosave: 'no', owner: 'sessions.js', restore: 'mergeChatHistory', what: 'The session chat, in a scene stored on the device only. Never in a file.', note: 'written when a session is stored, not by the builder' },
 		{ key: 'library', minor: 0, write: 'set', autosave: 'no', owner: 'sessions.js', restore: '', what: 'The Explorer library, in a save that asks for it.', note: 'written by the save that includes the library, not by the builder' },
-		{ key: 'sharedGeometries', minor: 4, write: 'set', autosave: 'no', owner: 'sharedGeometry.js', restore: 'inflateSharedGeometries', what: 'Meshes that repeat in the file, saved once. They are put back where they were used when the file is opened.', note: 'written by the file writer; a payload in memory never has it' }
+		{ key: 'sharedGeometries', minor: 4, write: 'set', autosave: 'no', owner: 'sharedGeometry.js', restore: 'inflateSharedGeometries', what: 'Meshes that repeat in the file, saved once. They are put back where they were used when the file is opened.', note: 'written by the file writer; a payload in memory never has it' },
+		{ key: 'sharedPictures', minor: 9, write: 'set', autosave: 'no', owner: 'sharedPictures.js', restore: 'inflateSharedPictures', what: 'Pictures that repeat in the file, saved once. They are put back where they were used when the file is opened.', note: 'written by the file writer and the stored sessions; a payload in memory never has it' }
 	]).map((row) => Object.freeze(row))
 );
 

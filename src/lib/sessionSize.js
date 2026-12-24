@@ -47,7 +47,7 @@ export function isTooBigToWrite(error) {
  */
 export function cannotOpenText(name, error) {
 	const why = error?.expandsPastMb
-		? 'its models take more than ' + error.expandsPastMb + ' MB when it is opened, which is over the limit'
+		? 'its ' + (error.expandsWhat === 'pictures' ? 'pictures' : 'models') + ' take more than ' + error.expandsPastMb + ' MB when it is opened, which is over the limit'
 		: isTooBigToWrite(error)
 			? 'it is too big for this browser'
 			: 'it is damaged or not a scene file';

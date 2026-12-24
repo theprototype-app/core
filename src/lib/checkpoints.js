@@ -44,6 +44,7 @@ import { objectsGroup } from '../stores/sceneStore';
 import { showToast, showInfoToast, checkpointSaveOpen, settingsOpen, settingsSection } from '../stores/appStore';
 import { autosaveStatus } from './autosave';
 import { buildSessionPayload, requestLoadPayload } from './sessions';
+import { withSharedPictures } from './sessionFormat.js';
 import { currentLevel, sceneSignature, keptPrivate } from './levels';
 import { markKeptPrivate, privateSceneNow } from './privateHold.js'; // a leaf
 import { sceneFileName } from './gameSettings';
@@ -220,21 +221,22 @@ export async function saveCheckpoint(opts = {}) {
 			if (same) return same;
 		} else if (auto && rows[0]?.sig === sig && !!rows[0].private === secret) return null; // nothing changed since the newest row
 		markKeptPrivate(payload); // after the signature: it is no part of the content
-		const bytes = JSON.stringify(payload).length;
+		const kept = await withSharedPictures(payload); // a repeated picture is stored, and counted, once (sharedPictures.js)
+		const bytes = JSON.stringify(kept).length;
 		const capBytes = capOverride ?? get(checkpointCapMb) * 1024 * 1024;
 		if (bytes > capBytes) {
 			if (!quiet) showToast('This scene is larger than the checkpoint storage limit (' + get(checkpointCapMb) + ' MB, Settings ▸ Scene)');
 			return null;
 		}
 		const id = String(payload.id);
-		payload.checkpoint = { id, name, note: String(opts.note ?? '').trim(), auto, pinned, scene, sig, bytes };
-		const meta = metaOf(payload);
+		kept.checkpoint = { id, name, note: String(opts.note ?? '').trim(), auto, pinned, scene, sig, bytes };
+		const meta = metaOf(kept);
 		const plan = planEviction([meta, ...rows], capBytes, MAX_CHECKPOINTS, id);
 		if (!plan.fits) {
 			if (!quiet) showToast('Checkpoint storage is full of pinned checkpoints. Unpin or delete some in the timeline');
 			return null;
 		}
-		await idbPut(KEY + id, payload);
+		await idbPut(KEY + id, kept);
 		for (const gone of plan.evict) await idbDelete(KEY + gone).catch(() => {});
 		await writeIndex([meta, ...rows.filter((r) => !plan.evict.includes(r.id))]);
 		if (!quiet)

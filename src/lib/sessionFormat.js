@@ -374,12 +374,14 @@ export async function persistSession(payload, opts = {}) {
 		if (chat.length) payload.chat = chat;
 	}
 	markKeptPrivate(payload);
-	if (sessionTooLarge(payload)) {
+	// a repeated picture is stored once, and the size limit counts it once (sharedPictures.js; `readPayload` puts it back)
+	const stored = await withSharedPictures(payload);
+	if (sessionTooLarge(stored)) {
 		showToast(TOO_LARGE_TOAST);
 		return null;
 	}
-	await idbPut(KEY + payload.id, await storablePayload(payload));
-	if (opts.listOnly) sessions.update((list) => [metaOf(payload), ...list.filter((m) => m.id !== payload.id)]);
+	await idbPut(KEY + payload.id, await storablePayload(stored));
+	if (opts.listOnly) sessions.update((list) => [metaOf(stored), ...list.filter((m) => m.id !== payload.id)]);
 	else await loadSessions();
 	return payload;
 }
@@ -479,6 +481,17 @@ async function storablePayload(payload) {
 	const { packRowBlobs } = await import('./explorer');
 	const packed = await packRowBlobs(items);
 	return packed === items ? payload : { ...payload, library: { ...payload.library, items: packed } };
+}
+
+/** The payload with its repeated pictures held once; the same object when none repeats, and when the part that does it
+ * cannot load (offline): a bigger save is still a save. The live payload is not written. @param {any} payload */
+export async function withSharedPictures(payload) {
+	try {
+		return (await import('./sharedGeometryWrite.js')).sharePictures(payload);
+	} catch (error) {
+		console.warn('Repeated pictures are stored in full:', error);
+		return payload;
+	}
 }
 
 /** A stored payload with its library files as Blobs again, whichever shape they were kept in. @param {string} key */
@@ -754,7 +767,7 @@ export async function finishImport(payload) {
 	payload.id = crypto.randomUUID(); // never collide with an existing slot
 	payload.name = payload.name || 'Imported session';
 	payload.createdAt = Date.now();
-	await idbPut(KEY + payload.id, await storablePayload(payload));
+	await idbPut(KEY + payload.id, await storablePayload(await withSharedPictures(payload)));
 	await loadSessions();
 	return payload;
 }

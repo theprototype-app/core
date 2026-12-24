@@ -126,7 +126,7 @@ export const PACK_FIELDS = Object.freeze({
 		transport: 'pack', patch: 'drop', modules: 'pack', hud: 'pack', game: 'pack', sequences: 'pack',
 		scenePanels: 'drop', // panels travel as panels/<id>.json, without values
 		chats: 'drop', chatRefs: 'drop', camera: 'pack', workspace: 'drop', flowViews: 'drop', chat: 'drop',
-		library: 'drop', sharedGeometries: 'pack'
+		library: 'drop', sharedGeometries: 'pack', sharedPictures: 'pack'
 	}),
 	part: Object.freeze(['format', 'formatMinor', 'appVersion', 'objects', 'animated', 'animations', 'graphs', 'shaderGraphs', 'joints', 'soundEdits', 'sequences', 'sharedGeometries']),
 	panel: Object.freeze(['id', 'spec', 'script']),

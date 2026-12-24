@@ -10,6 +10,7 @@ import { registerOutlineLayer, parkEditOverlays } from '../../src/lib/editOverla
 import { facingDown } from '../../src/lib/sandbox/buildCodeCore.js';
 import { groupArgsError, middleOf } from '../../src/lib/ai/groupArgs.js';
 import { flickerLevel, flameSeed, FLAME_KINDS } from '../../src/lib/motion/tweenCore.js';
+import catalog from '../../tools/agent/catalog.json';
 
 const timeout = () => Object.assign(new Error('idb get timed out after 10000ms'), { timedOut: true });
 
@@ -105,6 +106,15 @@ describe('group_objects arguments', () => {
 		const a = new THREE.Object3D(), b = new THREE.Object3D();
 		a.position.set(-4, 1, 0); b.position.set(-2, 3, 0);
 		expect(middleOf([a, b]).toArray()).toEqual([-3, 2, 0]);
+	});
+});
+
+describe('group_objects and a walking animal', () => {
+	const tool = (name) => catalog.tools.find((t) => t.name === name);
+	it('says to put the pivot on the ground, with a set_pivot call that exists', () => {
+		const text = tool('group_objects').description;
+		expect(text).toMatch(/walks or stands.*set_pivot \{updates: \[\{uuid: groupUuid, preset: "bottom"\}\]\}.*ground/s);
+		expect(JSON.stringify(catalog.tools)).toMatch(/"enum":\["bottom","center"/);
 	});
 });
 

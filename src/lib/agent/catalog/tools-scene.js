@@ -504,7 +504,7 @@ export default [
 		name: 'group_objects',
 		title: 'Group objects',
 		marks: { destructive: false },
-		description: 'Create a new group and move the given objects into it (memberUuids: their uuids); nothing moves in the world, and the group\'s pivot is the centre of its members. Returns groupUuid, pivot and members.',
+		description: 'Create a new group and move the given objects into it (memberUuids: their uuids); nothing moves in the world, and the group\'s pivot is the centre of its members. For something that walks or stands (an animal made of parts), then set_pivot {updates: [{uuid: groupUuid, preset: "bottom"}]}: its pivot goes on the ground under its feet, where a walk places it. Returns groupUuid, pivot and members.',
 		standalone: true,
 		everyday: true,
 		parameters: {

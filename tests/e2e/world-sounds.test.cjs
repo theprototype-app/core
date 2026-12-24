@@ -176,4 +176,5 @@ h.run(async () => {
 	const fell = await tp(A, (u) => window.__ws.find(u).position.y < 1, crateG);
 	h.check(fell && before.join() === after.join(), `7.1 switched off, the same drop is silent on both (${before} -> ${after})`);
 	await tp(A, () => window.__ws.S.physics.stopSimulation());
+	await h.finish(browser);
 });

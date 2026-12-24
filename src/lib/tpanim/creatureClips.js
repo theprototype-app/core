@@ -123,6 +123,19 @@ export const STYLE = {
 	earBack: 0.5, lidClose: 1.1, lidLower: 0.3, lidRest: 0.04, breath: 0.085, eyeIn: 0
 };
 
+/** what each kind of animal does its own way, on top of STYLE. `wolf` = STYLE as it is, for dogs and foxes too @type {Record<string, any>} */
+export const ANIMALS = {
+	wolf: {},
+	cat: {
+		walkStride: 1.56, walkNeck: -0.55, walkTrail: 0.045, walkReach: 0.04, tailWalk: -0.95, tailWave: 1.3,
+		runTime: 0.4667, runStride: 2.1, runNeck: -0.48, runBob: 0.012, runLow: 0.16, runReach: 0.09, runBlade: 0.06, runSway: 0.08, runLoose: 1, tailTrot: -0.5, tailRun: -0.15,
+		sprintTime: 0.4333, sprintStride: 3.9, sprintPhase: { HL: 0, HR: 0.1, FR: 0.59, FL: 0.71 }, sprintDuty: { H: 0.25, F: 0.22 }, sprintLift: { F: 0.3, H: 0.32 },
+		sprintFlex: 0.62, sprintRock: 0.08, sprintNeck: -0.62, sprintLow: 0.06,
+		sitNeck: 0.25, sitBody: 0.95, sitBack: [1.3, 1.25, 0.5], sitThigh: 0.16, sitHip: 0.28, sitHind: 0.7, sitWide: 0.08, sitSplay: 0.6, tailSit: 0.5, tailSitBase: 1.35,
+		howlPitch: 0.5, howlNeck: 0.32, howlJaw: 0.42, howlTime: 3.4, earBack: 0.35
+	}
+};
+
 /** a blank pose: standing as at rest @param {any} M @returns {Dict} */
 const blank = (M) => ({
 	hip: [M.hipX, M.hipY, 0], // where the hip joints are (between left and right)

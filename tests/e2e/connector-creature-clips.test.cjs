@@ -144,17 +144,21 @@ h.run(async () => {
 	console.log('\n=== 6. the object menu ===');
 	const menu = (id) => A.page.evaluate((u) => {
 		const m = window.__tp.test.v1.objectMenu;
-		return m.flattenMenuItems(m.buildObjectMenuItems(u)).filter((i) => i.label === 'Make four-legged clips').map((i) => i.path.join(' > '));
+		return m.flattenMenuItems(m.buildObjectMenuItems(u)).filter((i) => i.path.at(-1) === 'Make four-legged clips').map((i) => [...i.path, i.label].join(' > '));
 	}, id);
-	h.check((await menu(uuid)).join() === 'Character', '6. Character > Make four-legged clips is there');
+	const row = 'Character > Make four-legged clips > ';
+	h.check((await menu(uuid)).join() === [row + 'Pick by its body', row + 'Moves like a wolf or dog', row + 'Moves like a cat'].join(), '6. ' + row + 'by its body, wolf, cat');
 	const box = (await ex('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Crate', position: [3, 0.5, 0] }] }))?.created?.[0]?.uuid;
 	h.check(!!box && (await menu(box)).length === 0, '6. a crate has no such row');
 	await A.page.evaluate((u) => {
 		const m = window.__tp.test.v1.objectMenu;
-		return m.findMenuItem(m.buildObjectMenuItems(u), 'Make four-legged clips').action();
+		return m.findMenuItem(m.buildObjectMenuItems(u), 'Moves like a cat').action();
 	}, uuid);
 	for (const [p, who] of both) await h.eventually(() => facts(p, uuid), all, '6. ' + who + ': the row makes them, in place of the old Walk', 30000);
 
+	h.check(await h.toastShown(A.page, /moving like a cat/), '6. and says which animal it moves like');
+	const odd = await ex('animate_parts', { action: 'creature', object: uuid, animal: 'horse', reset: true });
+	h.check(!odd?.ok && /wolf/.test(said(odd)), '6. an animal it does not know is refused: ' + said(odd).slice(0, 160));
 	const again = await ex('animate_parts', { action: 'creature', object: uuid });
 	h.check(/reset: true/.test(said(again)), '6. a second call without reset is refused, its own clips too: ' + said(again).slice(0, 160));
 

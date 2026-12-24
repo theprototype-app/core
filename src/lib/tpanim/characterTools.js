@@ -20,7 +20,7 @@
 import { get } from 'svelte/store';
 import { Matrix4, Vector3 } from 'three';
 import { refProblem } from '../ai/objectRefScene.js';
-import { objectsGroup } from '../../stores/sceneStore';
+import { objectsGroup, lockedObjects } from '../../stores/sceneStore';
 import {
 	animatedObjects,
 	clipRefsOf,
@@ -33,6 +33,7 @@ import {
 	restRowsOf,
 	restPoseOf
 } from '../animatedImports';
+import { busyRefusal } from '../busyMarkers.js';
 import { beginHistoryBatch, endHistoryBatch, historyBatchOpen, keepHistoryTag } from '../history';
 import { restOf, checkJoints, buildPoseClip, poseOfClip, jointFacts, POSE_CLIP, checkMotionKeys, buildMotionClip, motionOfClip, MOTION_CLIP } from './poseCore.js';
 import { saveClip } from './clipEdit.js';
@@ -372,8 +373,21 @@ function toeSkin(root, rows, rest) {
 	return out;
 }
 
-/** what the clip files of `creature` say made them */
-const CREATURE_TOOL = 'creature';
+/**
+ * Why `creature` may not write on this model right now, or null. Clips of the same names and Animation states are replaced
+ * only when asked: what a clip file says made it is anybody's word, so it is no reason to let go of one.
+ * @param {any} root @param {string[]} names the clips to write @param {boolean} reset @returns {string | null}
+ */
+function creatureBlocker(root, names, reset) {
+	if (get(lockedObjects).some((/** @type {any} */ l) => l[1] === root.uuid) || busyRefusal(root.uuid)) return 'that object is being edited by another peer';
+	const refs = clipRefsOf(root).map((r) => r.name);
+	const own = clipInfo(root.uuid).map((c) => c.name).filter((n) => names.includes(n) && !refs.includes(n));
+	if (own.length) return label(root) + ' already has its own clips with these names (' + own.join(', ') + '). Nothing changed';
+	if (reset) return null;
+	const same = refs.filter((n) => names.includes(n));
+	if (same.length) return label(root) + ' already plays clips with these names (' + same.join(', ') + '): reset: true puts the new ones in their place';
+	return root.userData?.animGraph ? label(root) + ' already has Animation states: reset: true replaces them' : null;
+}
 
 /**
  * creature: idle, walk, trot, gallop, sit and howl for an animal on four legs, made from its own skeleton, with the
@@ -388,19 +402,10 @@ export async function creatureCharacter(spec) {
 	const rows = restRowsOf(root.uuid);
 	const fit = fitCreature(rows, { toes: toeSkin(root, rows, restMatrices(rows)) });
 	if ('error' in fit) return { error: label(root) + ' cannot take the four-legged clips: ' + fit.error + '. The clips need the bone names the four-leg landmarks of create_bones make' };
-	const made = creatureClipsFor(fit, root.getWorldScale(new Vector3()).y);
+	const made = creatureClipsFor(fit, Math.max(Math.abs(root.getWorldScale(new Vector3()).y), 0.001));
 	const names = made.clips.map((c) => c.name);
-	const { loadClip } = await import('./clipAssets.js');
-	const refs = clipRefsOf(root);
-	const own = clipInfo(root.uuid).map((c) => c.name).filter((n) => names.includes(n) && !refs.some((r) => r.name === n));
-	if (own.length) return { error: label(root) + ' already has its own clips with these names (' + own.join(', ') + '). Nothing changed' };
-	if (spec.reset !== true) {
-		/** @type {string[]} */
-		const other = [];
-		for (const r of refs.filter((q) => names.includes(q.name))) if ((await loadClip(r.hash))?.provenance?.tool !== CREATURE_TOOL) other.push(r.name);
-		if (other.length) return { error: label(root) + ' already plays other clips with these names (' + other.join(', ') + '): reset: true puts the new ones in their place' };
-		if (root.userData?.animGraph && !refs.some((r) => names.includes(r.name))) return { error: label(root) + ' already has Animation states: reset: true replaces them' };
-	}
+	const before = creatureBlocker(root, names, spec.reset === true);
+	if (before) return { error: before };
 	const { tpFromThreeClip } = await import('./format.js');
 	const { AnimationClip, QuaternionKeyframeTrack, VectorKeyframeTrack } = await import('three');
 	const rest = restPoseOf(root.uuid);
@@ -412,17 +417,19 @@ export async function creatureCharacter(spec) {
 			const node = rows[t.row].name;
 			return t.path === 'rotation' ? new QuaternionKeyframeTrack(node + '.quaternion', t.times, t.values) : new VectorKeyframeTrack(node + (t.path === 'scale' ? '.scale' : '.position'), t.times, t.values);
 		});
-		const tp = tpFromThreeClip(root, new AnimationClip(c.name, c.seconds, tracks), { rest, fps: c.fps, loop: c.loop, rootMotion: 'inplace', provenance: { tool: CREATURE_TOOL, source: root.name || 'model', date: new Date().toISOString().slice(0, 10) } });
+		const tp = tpFromThreeClip(root, new AnimationClip(c.name, c.seconds, tracks), { rest, fps: c.fps, loop: c.loop, rootMotion: 'inplace', provenance: { tool: 'creature', source: root.name || 'model', date: new Date().toISOString().slice(0, 10) } });
 		const saved = await saveClip(tp, (root.name ? root.name + ' - ' : '') + c.name);
 		if (!saved) return { error: 'the clips could not be written to the Explorer. Nothing changed on ' + label(root) };
 		added.push({ hash: saved.hash, name: c.name, ...(c.loop ? {} : { loop: false }) });
 	}
 	if (rootOf(root.uuid) !== root) return { error: label(root) + ' changed while its clips were being made. Try again' };
+	const now = creatureBlocker(root, names, spec.reset === true); // somebody may have taken the model or given it clips since
+	if (now) return { error: now };
 	await keep(async () => {
 		const mine = !historyBatchOpen();
 		if (mine) beginHistoryBatch();
 		try {
-			setClipRefs(root.uuid, [...refs.filter((r) => !names.includes(r.name)), ...added]);
+			setClipRefs(root.uuid, [...clipRefsOf(root).filter((r) => !names.includes(r.name)), ...added]);
 			await setAnimGraph(root.uuid, made.graph);
 		} finally {
 			if (mine) endHistoryBatch('Four-legged clips');
@@ -438,7 +445,7 @@ export async function creatureCharacter(spec) {
 		speeds: { walk: move.walkSpeed, run: move.runSpeed, sprint: move.sprintSpeed },
 		params: { sit: 'yes / no: sit down and stay, or stand up', howl: 'trigger: howl once, standing or sitting' },
 		...(made.short.length ? { warning: 'The feet do not reach every step in ' + made.short.join(', ') + ': look at them from the side' } : {}),
-		note: 'It idles now, and walks, trots and gallops by how fast ' + label(root) + ' moves (m/s in speeds). Set sit and howl with a Set Animation Parameter node or in Animation states. After resizing the model call this again: the speeds follow its size. One undo step.'
+		note: 'It idles now, and walks, trots and gallops by how fast ' + label(root) + ' moves (m/s in speeds). Set sit and howl with a Set Animation Parameter node or in Animation states. After resizing the model call this again with reset: true: the speeds follow its size. One undo step.'
 	};
 }
 

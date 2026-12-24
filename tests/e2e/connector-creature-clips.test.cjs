@@ -138,7 +138,7 @@ h.run(async () => {
 	const mine = await ex('animate_parts', { object: uuid, clip: 'Walk', tracks: [{ part: 'Head', keys: [{ t: 0, rot: [0, 0, 0] }, { t: 1, rot: [0, 20, 0] }] }] });
 	h.check(mine?.ok === true, '5. a clip called Walk of its own: ' + short(mine, 120));
 	const held = await ex('animate_parts', { action: 'creature', object: uuid });
-	h.check(/already plays other clips with these names \(Walk\)/.test(said(held)), '5. is not replaced unasked: ' + said(held).slice(0, 180));
+	h.check(/already plays clips with these names \(Walk\)/.test(said(held)), '5. is not replaced unasked: ' + said(held).slice(0, 180));
 	h.check((await facts(A.page, uuid))?.refs === 1, '5. and nothing changed');
 
 	console.log('\n=== 6. the object menu ===');
@@ -154,6 +154,37 @@ h.run(async () => {
 		return m.findMenuItem(m.buildObjectMenuItems(u), 'Make four-legged clips').action();
 	}, uuid);
 	for (const [p, who] of both) await h.eventually(() => facts(p, uuid), all, '6. ' + who + ': the row makes them, in place of the old Walk', 30000);
+
+	const again = await ex('animate_parts', { action: 'creature', object: uuid });
+	h.check(/reset: true/.test(said(again)), '6. a second call without reset is refused, its own clips too: ' + said(again).slice(0, 160));
+
+	console.log('\n=== 6b. taken by somebody while the clips are being made ===');
+	const refsNow = () => A.page.evaluate((u) => new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe((g) => r(JSON.stringify(g.getObjectByProperty('uuid', u).userData.clipRefs)))()), uuid);
+	await A.page.evaluate((u) => new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe((g) => { g.getObjectByProperty('uuid', u).scale.setScalar(1.5); r(true); })()), uuid);
+	const graphNow = () => A.page.evaluate((u) => new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe((g) => r(JSON.stringify(g.getObjectByProperty('uuid', u).userData.animGraph)))()), uuid);
+	const kept = await refsNow(), states = await graphNow();
+	// lock it as another peer when the first clip file is hashed: after the first check, before the write
+	await A.page.evaluate((u) => {
+		const real = crypto.subtle.digest.bind(crypto.subtle);
+		window.__takenAt = 0;
+		window.__digest = () => delete crypto.subtle.digest;
+		crypto.subtle.digest = (how, bytes) => {
+			if (!window.__takenAt && bytes.byteLength > 5000) { window.__takenAt = bytes.byteLength; window.__tp.test.v1.lockedObjects.update((x) => [...x, ['somebody', u]]); }
+			return real(how, bytes);
+		};
+	}, uuid);
+	const taken = await ex('animate_parts', { action: 'creature', object: uuid, reset: true });
+	const takenAt = await A.page.evaluate(() => { window.__digest(); window.__tp.test.v1.lockedObjects.update((x) => x.filter((l) => l[0] !== 'somebody')); return window.__takenAt; });
+	h.check(takenAt > 0, '6b. it was taken after the work began (a clip file of ' + takenAt + ' bytes)');
+	h.check(/edited by another peer/.test(said(taken)) && (await refsNow()) === kept && (await graphNow()) === states, '6b. nothing is written on it: ' + said(taken).slice(0, 120));
+	const freed = await ex('animate_parts', { action: 'creature', object: uuid, reset: true });
+	h.check(freed?.ok === true && (await graphNow()) !== states, '6b. free again, the same call writes (counterfactual), at the new size: ' + short(freed?.speeds ?? freed));
+
+	console.log('\n=== 6c. a mirrored model ===');
+	await A.page.evaluate((u) => new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe((g) => { g.getObjectByProperty('uuid', u).scale.set(1, -1, 1); r(true); })()), uuid);
+	const mirrored = await ex('animate_parts', { action: 'creature', object: uuid, reset: true });
+	h.check(mirrored?.ok === true && mirrored.speeds.walk > 0 && mirrored.speeds.walk < mirrored.speeds.run, '6c. speeds stay above zero: ' + short(mirrored?.speeds ?? mirrored));
+	await A.page.evaluate((u) => new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe((g) => { g.getObjectByProperty('uuid', u).scale.setScalar(1); r(true); })()), uuid);
 
 	console.log('\n=== 7. a late joiner ===');
 	const C = await h.setupPage(browser, 'C');

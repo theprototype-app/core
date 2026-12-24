@@ -405,7 +405,10 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	const px = new THREE.Vector2();
 	/** what the picture was prepared with, while the shadow is drawn (both renderers; the Cinematic view calls onBeforeRender for it too) @type {number[] | null} */
 	let picture = null;
-	strands.onBeforeShadow = () => {
+	/** the camera of that shadow @type {any} */
+	let light = null;
+	strands.onBeforeShadow = (/** @type {any} */ _renderer, /** @type {any} */ _object, /** @type {any} */ _camera, /** @type {any} */ shadowCamera) => {
+		light = shadowCamera;
 		picture ??= [geometry.instanceCount, u.hsView.value.x];
 		geometry.instanceCount = seen() && !broken ? Math.ceil(N * SHADOW_SHARE) : 0;
 		u.hsView.value.x = (-1.1 * SHADOW_SHARE) / Math.max(u.hsForm.value.x, 1e-6); // under 0: at every distance (hairShader.js)
@@ -415,7 +418,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		picture = null;
 	};
 	strands.onBeforeRender = (/** @type {any} */ renderer, /** @type {any} */ _scene, /** @type {any} */ camera) => {
-		if (picture) return;
+		if (picture && camera === light) return;
+		picture = null; // still there: that shadow failed on the way
 		const target = renderer.getRenderTarget();
 		const tall = target ? target.height : renderer.getDrawingBufferSize(px).y;
 		u.hsView.value.x = (camera.projectionMatrix.elements[5] * tall) / 2;

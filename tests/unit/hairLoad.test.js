@@ -287,6 +287,16 @@ describe('one head, drawn', () => {
 		expect(pictures[0]).toBeGreaterThan(pictures[2]); // premise: from afar a picture has fewer
 		for (const x of shadows) expect(x).toEqual(shadows[0]);
 		expect(shadows[0][0]).toBeGreaterThan(0);
+		// a shadow that failed on the way: the next picture is a whole one again
+		const whole = () => {
+			strands.onBeforeRender(renderer, null, from(2));
+			const was = now();
+			strands.onAfterRender(renderer, null, from(2));
+			return was;
+		};
+		const before = whole();
+		strands.onBeforeShadow(renderer, strands, from(2), light);
+		expect(whole()).toEqual(before);
 		m.visible = false;
 		expect(shadow(false)[0]).toBe(0);
 		h.dispose();

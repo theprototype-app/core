@@ -450,6 +450,7 @@ describe('the end', () => {
 	});
 	it('opening and closing many leaves the engine with room', async () => {
 		for (let i = 0; i < 150; i++) {
+			resumeForeign(BATCH_SLOT); // this row is about room, not time: a loaded machine can pause the slot
 			const b = open('out.x = t;', { items: 4000, input: { y: new Float32Array(4000) } });
 			expect(await first(b), i + ' ' + b.reason).not.toBe(null);
 			b.dispose();

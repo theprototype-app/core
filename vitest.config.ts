@@ -17,6 +17,8 @@ export default defineConfig({
 	test: {
 		include: ['tests/unit/**/*.test.js'],
 		// node, not jsdom: a test that needs a DOM belongs in tests/e2e
-		environment: 'node'
+		environment: 'node',
+		// heavy geometry and save-corpus rows take 1 to 16 s when a battery runs beside: the 5 s default went red there
+		testTimeout: 30000
 	}
 });

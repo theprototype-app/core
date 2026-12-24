@@ -12,6 +12,7 @@ import { SCENE_FIELDS } from '../../src/lib/format/sceneFields.js';
 import { COMMUNITY_PREFIX, isCommunityLib, planMineSave, libraryCatalog } from '../../src/lib/nodes/library/libraryCatalog.js';
 import { registerNative, forgetNative } from '../../src/lib/nodes/library/nativeTable.js';
 import { hashOf } from '../../src/lib/nodes/library/libraryState.js';
+import { stopwatch } from './cpuTime.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const enc = new TextEncoder();
@@ -661,10 +662,10 @@ describe('scanBundle', () => {
 		expect(B.scanText('open ?s=abcdefgh1234&x=1', 'w')[0].excerpt).toBe('?s=...');
 	});
 	test('the scan stays fast and whole on text built to slow it', () => {
-		const t0 = Date.now();
+		const first = stopwatch();
 		expect(B.scanText('Authorization:' + ' '.repeat(300_000) + 'x', 'w')).toEqual([]);
 		expect(B.scanText('Authorization:"' + '\t'.repeat(300_000), 'w')).toEqual([]);
-		expect(Date.now() - t0).toBeLessThan(2500);
+		expect(first()).toBeLessThan(2500);
 		// a very long key-shaped run is found, not thrown on
 		const long = B.scanText('sk-' + 'a'.repeat(8_000_000), 'w');
 		expect(long.map((f) => f.rule)).toContain('key.provider');
@@ -672,9 +673,9 @@ describe('scanBundle', () => {
 		const key = HITS['key.sourcehost'][0];
 		for (const at of [65536 - 20, 65536, 200_000, 131072 - 3]) expect(B.scanText('x '.repeat(at / 2) + ' ' + key + ' ' + 'y '.repeat(50_000), 'w').map((f) => f.rule), String(at)).toEqual(['key.sourcehost']);
 		// the worst text for each pattern still reads at a steady pace
-		const t1 = Date.now();
+		const worst = stopwatch();
 		for (const unit of ['-eyJ', 'a.', 'sk-', '@a', ' 1']) B.scanText(unit.repeat(2_000_000 / unit.length), 'w');
-		expect(Date.now() - t1).toBeLessThan(2500);
+		expect(worst()).toBeLessThan(2500);
 		// the same hit is not listed once per window
 		expect(B.scanText((HITS['pii.email'][0] + ' ').repeat(20_000), 'w')).toHaveLength(1);
 	});

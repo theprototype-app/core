@@ -18,10 +18,10 @@ const biggest = () => Math.max(...memories.map((m) => m.buffer.byteLength)) / MB
 const current = () => memories[memories.length - 1].buffer.byteLength / MB;
 
 // These rows are about memory. Filling it takes a good part of an entry's 250 ms, and more than that on a loaded machine,
-// where the time limit would stop the code first: the clock runs at a tenth of its speed here (sandboxTime.test.js has
+// where the time limit would stop the code first: the clock runs at a fortieth of its speed here (sandboxTime.test.js has
 // the time limit)
 const clock = performance.now.bind(performance);
-performance.now = () => clock() / 10;
+performance.now = () => clock() / 40;
 
 const engine = await import('../../src/lib/sandbox/engine.js');
 const { compileInGuest, runValueInGuest, forgetCompiled } = await import('../../src/lib/sandbox/scripts.js');

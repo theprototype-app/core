@@ -106,6 +106,8 @@ export function fbxTally() {
 			if (!record) return;
 			if (record.ids[0] === 'Properties70' && value !== '') throw new Error('name');
 			if (at === 0) {
+				// an object's id: three looks some up as they are and some by their whole number, so they have to be the same
+				if (typeof value === 'number' && !Number.isSafeInteger(value) && (open[open.length - 2]?.ids[0] === 'Objects' || NUMBERED.has(record.ids[0]))) refused = true;
 				record.ids.push(String(value));
 				record.numbered = typeof value === 'number' && !Number.isNaN(value);
 			}
@@ -124,6 +126,7 @@ export function fbxTally() {
 		},
 		/** `from` is connected into `to` @param {any} from @param {any} to */
 		link(from, to) {
+			for (const id of [from, to]) if (typeof id === 'number' && !Number.isNaN(id) && !Number.isSafeInteger(id)) refused = true;
 			const parent = String(to);
 			let kids = links.get(parent);
 			if (!kids) links.set(parent, (kids = new Map()));

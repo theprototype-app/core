@@ -270,6 +270,19 @@ describe.each(kinds)('a %s FBX', (kind, make) => {
 });
 
 describe('which reader a file gets', () => {
+	it('an object has a whole number, and so has what is connected', () => {
+		const step = (/** @type {number} */ i) => i * 1e9;
+		/** the same file, its moving part under another number @param {number} id @param {number} keys */
+		const file = (id, keys) => {
+			const swap = (/** @type {any} */ v) => (v === 70000 ? id : Array.isArray(v) ? v.map(swap) : v);
+			return fbxWithinLimits(binary(swap(rigged({ keys, axes: [step, (i) => step(i) + 3e8, (i) => step(i) + 6e8] }))));
+		};
+		expect(file(500, 1000)).toBe(true);
+		expect(file(500, 100_000)).toBe(false);
+		for (const id of [5.5, 1e21, 2 ** 53, -0.5]) for (const keys of [1000, 100_000]) expect(file(id, keys), id + ' ' + keys).toBe(false);
+		// other records start with a value, not an id
+		expect(fbxWithinLimits(binary(object(['Model', [5, 'x', 'Mesh'], [['Shading', [0.5]], ['Time', [2 ** 60]]]])))).toBe(true);
+	}, 20_000);
 	it('many tiny arrays are read quickly', () => {
 		const shape = (_, n) => ['Geometry', [10 + n, 'Face', 'Shape'], Array.from({ length: 1000 }, () => ['Indexes', [Int32Array.of(1, 2)]])];
 		const one = binary([['Objects', [], Array.from({ length: 20 }, shape)]]);

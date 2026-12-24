@@ -282,9 +282,15 @@ const SHELL_DOT = /* glsl */ `
 	{
 		float h = vHsK.x;
 		vec3 at = vFuAt.xyz * fuCell, lay = normalize(vFuLay + vec3(1e-6)), wide = at, luck, l2;
-		// a short coat (a face) is a fine one; the two meet in patches, not along a line
-		if (vFuAt.w < 0.13 + 0.09 * fuNoise(at * 0.35)) at *= 1.5;
 		float size = max(length(dFdx(at)), length(dFdy(at))); // cells a pixel
+		// a short coat (a face) is a fine one; every coat is finer where a hair would be many pixels wide: the eye is near, or the skin
+		// is stretched, as on a closed lid. They meet in patches, not along a line
+		if (vFuAt.w < 0.22 || size < 0.14) {
+			float patch3 = fuNoise(at * 0.35);
+			float finer = (vFuAt.w < 0.13 + 0.09 * patch3 ? 1.5 : 1.0) * exp2(clamp(floor(log2(0.14 / max(size, 1e-4)) + patch3), 0.0, 2.0));
+			at *= finer;
+			size *= finer;
+		}
 		float d = fuDot(at, at, lay, luck), d2 = fuDot(at, at - lay * 0.9, lay, l2);
 		if (d2 < d) { d = d2; luck = l2; }
 		d2 = fuDot(at, at + lay * 0.9, lay, l2);

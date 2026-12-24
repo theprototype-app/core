@@ -191,10 +191,13 @@ export function furNodes({ T }, u, shells, skinned, field) {
 	const dot4 = Fn(() => {
 		const cell = live('fuCell');
 		const broad = skin.xyz.mul(cell).toVar();
-		// a short coat (a face) is a fine one (furShader.js SHELL_DOT)
-		const at = broad.mul(select(skin.w.lessThan(noise(broad.mul(0.35)).mul(0.09).add(0.13)), float(1.5), float(1))).toVar();
+		const size = max(length(dFdx(broad)), length(dFdy(broad))).toVar();
+		// a short coat (a face) is a fine one, every coat finer near the eye and on stretched skin (furShader.js SHELL_DOT)
+		const patch = noise(broad.mul(0.35)).toVar();
+		const finer = select(skin.w.lessThan(patch.mul(0.09).add(0.13)), float(1.5), float(1)).mul(exp2(clamp(floor(T.log2(float(0.14).div(max(size, 1e-4))).add(patch)), 0, 2))).toVar();
+		const at = broad.mul(finer).toVar();
+		size.mulAssign(finer);
 		const lay = normalize(lays.add(vec3(1e-6))).toVar();
-		const size = max(length(dFdx(at)), length(dFdy(at))).toVar();
 		const near = (/** @type {any} */ c) => {
 			const id = floor(c).toVar();
 			const q = fract(id.mul(vec3(0.1031, 0.103, 0.0973))).toVar();

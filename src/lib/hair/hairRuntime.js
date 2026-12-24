@@ -11,7 +11,8 @@ import { arraysChanged } from '../arrayTick.js';
 import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
 import { hairOf, hairNumbers } from './hairCore.js';
 import { HAIR_DECL, HAIR_VERTEX, hairFragment } from './hairShader.js';
-import { bareParts, furOf, paintedCoat } from '../fur/furCore.js';
+import { furOf, paintedCoat } from '../fur/furCore.js';
+import { bareParts } from '../fur/furParts.js';
 import { growHair, strandKey, headFrame, HEADS } from './hairStrands.js';
 
 const ID = 'hair';

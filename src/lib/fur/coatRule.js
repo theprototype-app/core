@@ -4,6 +4,7 @@
 // shares of a leg, a tail, an ear or the head.
 
 import { weld } from './coatCore.js';
+import { AREAS, usual } from './furCore.js';
 
 /** @typedef {{ name: string, parent: number, at: number[] }} Bone at = its joint at rest, in the mesh's own space */
 /** @typedef {{ at: number[], radius: number }} Eye */
@@ -12,9 +13,6 @@ const LINKS = 64;
 /** what else is said of each point: lock = hairs draw into locks | close = short hairs, but many | hair = the way (3) and the length, in the mesh's own
  * units, of long hair on top of the coat: a mane, a forelock, a horse's tail; null without any
  * @typedef {{ lock: Float32Array, close: Float32Array, hair: Float32Array | null, tone: number }} Parts tone = the point whose colour the long hair has, the middle of the tail: a mane is the tail's colour */
-export const AREAS = Object.freeze(['face', 'ears', 'neck', 'back', 'belly', 'legs', 'tail', 'mane']);
-/** an area nobody set: as the rule says, and no mane: a deer has hooves too @param {string} k */
-export const usual = (k) => (k === 'mane' ? 0 : 1);
 
 /** what a bone belongs to, by its name @param {string} name */
 export function roleOf(name) {

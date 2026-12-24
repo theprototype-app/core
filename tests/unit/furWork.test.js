@@ -1,7 +1,7 @@
 // @ts-nocheck: plain fixtures
 // Who grows the coats: one job for each worker, a clock that starts with the job, and a bad job that takes no other with it.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { cornersOf } from '../../src/lib/fur/furCore.js';
+import { cornersOf } from '../../src/lib/fur/furParts.js';
 import { weld, weldNormals } from '../../src/lib/fur/coatCore.js';
 import { coatByRule } from '../../src/lib/fur/coatRule.js';
 

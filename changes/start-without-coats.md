@@ -1,0 +1,1 @@
+- The app and shared games start with less to download: the code for hair and fur now loads with the first scene that has some.

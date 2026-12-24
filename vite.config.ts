@@ -482,7 +482,10 @@ export default defineConfig({
 						// Never what the boot holds (rainCore, wetGate, stormHook, stormState), and plain JS only, as above. The records and the actions that
 						// write them, which the agent's fields and the Inspector import, are the small file beside it (with
 						// hudArrange, a small helper of the AI tools too: no file more).
-						{ name: 'coat-record', priority: 51, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](hair[\\/](hairCore|hairActions)|fur[\\/](furCore|furActions)|weather[\\/](rainMath|rainPresets|wetActions)|storm[\\/]stormPresets|water[\\/]waterActions|hudArrange)\.js$/ },
+						// The write path of water (waterActions) has a file of its own: every page, play too, fetches it as it starts (addObjects,
+						// sdk/refs), and in coat-record it brought all the records along. boot-frame.cjs counts what a start fetches.
+						{ name: 'water-actions', priority: 52, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/]water[\\/]waterActions\.js$/ },
+						{ name: 'coat-record', priority: 51, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](hair[\\/](hairCore|hairActions)|fur[\\/](furCore|furActions)|weather[\\/](rainMath|rainPresets|wetActions)|storm[\\/]stormPresets|hudArrange)\.js$/ },
 						{ name: 'scene-effects', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](fogShader|storm[\\/](stormRuntime|thunder)|weather[\\/](wetRuntime|wetMirror|wetShader|wetSources|rainFall)|hair[\\/](hairRuntime|hairStrands|hairShader|strandsCore)|fur[\\/](furRuntime|furShader|coatCore)|relief[\\/](reliefRuntime|reliefShader))\.js$/ },
 						// boot-diet (files: group, never add): 20 tiny editor-only modules of 0.3-3 KB, one lazy file (scripts/editor-bits.cjs has the rules)
 						{ name: 'editor-bits', priority: 50, includeDependenciesRecursively: true, test: createRequire(import.meta.url)('./scripts/editor-bits.cjs').EDITOR_BITS_TEST },

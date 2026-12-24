@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { coatByRule, eyesOf, pieces, roleOf } from '../../src/lib/fur/coatRule.js';
 import { shareShort, growCoat, LOCK } from '../../src/lib/fur/coatCore.js';
 import { fringeOf, FLUFF } from '../../src/lib/fur/furFringe.js';
-import { furOf, bareParts } from '../../src/lib/fur/furCore.js';
+import { furOf } from '../../src/lib/fur/furCore.js';
+import { bareParts } from '../../src/lib/fur/furParts.js';
 
 /** A plain animal: a rod of points along every bone. Turned and moved as asked, since a rule must not lean on an axis or a place. */
 function animal({ turn = 0, move = [0, 0, 0], legs = true, mane = 0, jaw = false } = {}) {

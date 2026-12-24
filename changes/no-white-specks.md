@@ -1,1 +1,0 @@
-- **Dark areas stay dark with a colour grade**: Brightness / contrast together with Hue / saturation could draw dark parts of the picture white, as dots or whole surfaces. Seen on a Mac and on an NVIDIA graphics card.

@@ -1,1 +1,0 @@
-- A game with a big node graph runs smoother, most of all on phones: each frame looks only at the nodes and wires that matter to it. In a test game with about 1,200 nodes the graph takes about 40% less of each frame.

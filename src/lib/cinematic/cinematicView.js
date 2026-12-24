@@ -19,7 +19,7 @@
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { setViewOwner, flushHeldDisposals, viewSelection } from '../render/view.js';
-import { releaseMainContext, restoreMainContext } from './mainContext.js';
+import { releaseMainContext, rememberArrays, restoreMainContext } from './mainContext.js';
 import { glGenerationEnding, glGenerationStarting, gpuGenerationStarting, gpuGenerationEnded, generationStats } from '../render/generations.js';
 import { compileAsync } from '../render/compile.js';
 import { holdShadowUpdates, renderHeldShadows } from '../render/shadowUpdates.js';
@@ -353,6 +353,7 @@ async function enterSteps() {
 	};
 	try {
 		await r.init();
+		if (live) live.arraysBack = rememberArrays(r);
 	} catch (e) {
 		await fail(reasonOf(e, 'WebGPU did not start on this graphics card.'));
 		return null;
@@ -688,6 +689,7 @@ async function teardown(reason) {
 	g.canvas.remove();
 	const t1 = now();
 	glGenerationStarting();
+	g.arraysBack?.(); // before the standard view uploads them again
 	const restored = await restoreMainContext(g.gl);
 	g.wet?.giveBack();
 	const envBack = restoreEnvironment(g.gl, g.scene, g.env);

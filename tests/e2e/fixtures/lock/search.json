@@ -303,7 +303,6 @@
 		"Pinch zoom": {
 			"rows": [
 				"Allow browser pinch zoom",
-				"Pen only draws",
 				"Pinch zoom",
 				"Trackpad gestures"
 			],
@@ -5073,7 +5072,6 @@
 		"pinch": {
 			"rows": [
 				"Allow browser pinch zoom",
-				"Pen only draws",
 				"Pinch zoom",
 				"Trackpad gestures"
 			],
@@ -5089,7 +5087,6 @@
 				"High contrast",
 				"Motion",
 				"Node editor opens",
-				"Pen only draws",
 				"Pinch zoom",
 				"Show captions",
 				"Trackpad gestures",
@@ -5140,7 +5137,6 @@
 				"Open code for me",
 				"Panels button",
 				"Panels you allowed",
-				"Pen only draws",
 				"Press game buttons for me",
 				"Press my Undo and Redo",
 				"Reset panel positions",

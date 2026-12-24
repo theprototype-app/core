@@ -127,7 +127,8 @@ h.run(async () => {
 		const r = await ex('create_mesh', { name: p.name, vertices: p.vertices, faces: p.faces, color: p.color });
 		made.push(r?.created?.[0]?.uuid);
 	}
-	const grouped = await ex('group_objects', { name: 'Fox', memberUuids: made });
+	// the walk stands its feet by the group's own height, so the pivot is on the ground (group_objects puts it in the middle since 2.8.0)
+	const grouped = await ex('set_pivot', { group: true, objects: made, at: [0, 0, 0], name: 'Fox' });
 	const fox = grouped?.groupUuid ?? '';
 	h.check(made.every(Boolean) && !!fox, '1. seven parts grouped as Fox');
 	const rig = await ex('create_bones', { object: fox, space: 'world', ...foxBones() });

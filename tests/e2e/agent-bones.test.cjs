@@ -1,6 +1,6 @@
 // 96 R1 + R2 (lane mac-96-bones-core) — BONES FOR A MESH YOU BUILT, through the Claude connector (fake relay, two
 // apps connected so every call carries its own owner / caller, the 1.88.1 identity model).
-//   1. THE FOX is built from vertices: seven create_mesh calls + group_objects (7 shapes);
+//   1. THE FOX is built from vertices: seven create_mesh calls + set_pivot {group: true} on the ground (7 shapes);
 //   2. edit_shape {action: 'bones'} is listed and answers what_can_you_do; create_bones gives it 21 bones (hips,
 //      spine, chest, neck, head, four legs of three, a tail of four): same uuid, seven skinned parts, the saved
 //      `builtBones` row; refusals (a second skeleton, a bad parent) change nothing;
@@ -240,7 +240,8 @@ h.run(async () => {
 		made.push(r?.created?.[0]?.uuid);
 	}
 	h.check(made.length === 7 && made.every(Boolean), '1. seven parts made from vertices (create_mesh)');
-	const grouped = await ex('group_objects', { name: 'Fox', memberUuids: made });
+	// the walk stands its feet by the group's own height, so the pivot is on the ground (group_objects puts it in the middle since 2.8.0)
+	const grouped = await ex('set_pivot', { group: true, objects: made, at: [0, 0, 0], name: 'Fox' });
 	fox = grouped?.groupUuid ?? '';
 	h.check(!!fox, '1. grouped as Fox: ' + short(grouped, 160));
 	await page.waitForTimeout(600);

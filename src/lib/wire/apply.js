@@ -106,7 +106,7 @@ import { receiveBehaviourMessage } from '$lib/behaviours/load.js';
 import { applyRemoteTriggers, sendTriggers } from '$lib/triggerSync';
 import { applySessionProposal, applySessionAnswer, deferUntilShareChoice, localSceneCount, noteSceneClearedBy } from '$lib/sessions';
 import { applyRemoteGeometry } from '$lib/geometryEdit';
-import { applyObjectFile, dropAnimatedImport } from '$lib/animatedImports';
+import { applyObjectFile, dropAnimatedImport, forgetArriving } from '$lib/animatedImports';
 import { applyRemoteBehavior } from '$lib/packBehavior';
 import { sendArchBehaviorStates } from '$lib/arch/archParts.js';
 import { objectsGroup, pokeScene, peerHands } from '../../stores/sceneStore';
@@ -853,6 +853,7 @@ export const APPLY = {
 	},
 	delete(self, conn, data, dispatch) {
 		deleteObject(data.uuid);
+		forgetArriving(data.uuid); // its file may still be being read
 		// 59 T1: a model REPLACED in place — the add that follows reuses this uuid, so the
 		// animated record (bytes, mixer) of the old one must go now, or this peer would
 		// save and serve the old file under it. Additive: absent on every other delete.

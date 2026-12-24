@@ -427,6 +427,20 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			visible = there();
 		}
 
+		/** how its shadow was last drawn: pushed so, as wet, as many hairs as long */
+		const pushShadow = new THREE.Vector3(NaN, NaN, NaN);
+		let [wetShadow, drawnShadow, longShadow] = [NaN, NaN, NaN];
+		/** Its shadow is drawn again (render/shadowUpdates.js) when the coat leans, is wet or is counted differently; the small
+		 * play of the wind in it asks for none. Another look asks by itself (cast). @param {number} wet */
+		function reshape(wet) {
+			const push = u.fuPush.value;
+			const same = Math.abs(push.x - pushShadow.x) + Math.abs(push.y - pushShadow.y) + Math.abs(push.z - pushShadow.z) < 0.05;
+			if (same && Math.abs(wet - wetShadow) < 0.02 && Math.abs(drawn - drawnShadow) <= 0.1 * drawnShadow && Math.abs(full - longShadow) <= 0.02 * longShadow) return;
+			pushShadow.set(push.x, push.y, push.z);
+			[wetShadow, drawnShadow, longShadow] = [wet, drawn, full];
+			for (const m of parts) if (m.castShadow) /** @type {any} */ (m).shadowShape = (/** @type {any} */ (m).shadowShape ?? 0) + 1;
+		}
+
 		function tick(/** @type {number} */ time) {
 			const dt = last ? (time - last) / 1000 : 0;
 			if (last && dt < 0.002 && (shown || !there())) return; // the second part, eye or mirror: the same frame
@@ -466,6 +480,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			const hair = long(now, scale) * scale;
 			u.fuForm.value.x = full = hair;
 			u.hsWet.value = wet;
+			reshape(wet);
 			around.center.copy(at);
 			around.radius = world * 0.9 + hair * 1.5;
 		}

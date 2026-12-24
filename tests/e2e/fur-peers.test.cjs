@@ -86,7 +86,13 @@ h.run(async () => {
 	/** both screens stand at the same coat, another one than `not` */
 	const same = async (id, not, label) => {
 		let both = [];
-		await h.eventually(async () => (both = await Promise.all([coat(A.page, id), coat(B.page, id)])), ([a, b]) => a.hairs > 500 && a.sum === b.sum && a.hairs === b.hairs && a.sum !== not, label, 45000);
+		// the parts of an animal grow one after another: it is done when nothing has changed for two seconds
+		let [last, since] = ['', 0];
+		await h.eventually(async () => {
+			both = await Promise.all([coat(A.page, id), coat(B.page, id)]);
+			if (last !== (last = both.map(say).join())) since = Date.now();
+			return both;
+		}, ([a, b]) => a.hairs > 500 && a.sum === b.sum && a.hairs === b.hairs && a.sum !== not && Date.now() - since > 2000, label, 45000);
 		console.log('   ', both.map(say).join(' | '));
 		if (both[0].sum !== both[1].sum) console.log('    apart:', JSON.stringify(apart(await hairs(A.page, id), await hairs(B.page, id))));
 		return both[0];

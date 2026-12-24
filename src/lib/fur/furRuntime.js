@@ -202,7 +202,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 	/** how broad a blade of grass is, in the coat's own space: the taller, the finer for its height @param {import('./furCore.js').Fur} f @param {number} scale */
 	const blade = (f, scale) => (0.0042 * (Math.max(f.length, 1e-3) / 0.07) ** 0.45) / scale;
 	/** a hair's length in the coat's own space @param {import('./furCore.js').Fur} f @param {number} scale */
-	const long = (f, scale) => (grass ? f.length : f.length * l.short * span * holder.matrixWorld.getMaxScaleOnAxis()) / scale;
+	const long = (f, scale) => (grass ? f.length : f.length * span * holder.matrixWorld.getMaxScaleOnAxis()) / scale;
 	const most = Math.max(120, Math.round((grass ? l.blades / mown(grounds) : (l.strands * (0.25 + 0.75 * fur.density)) / thinner(l, many)) * share));
 	const fine = parts4 ? finer(fur, l, many) : 1;
 	let want = Math.round(most * fine);
@@ -517,7 +517,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 						soft.mesh.geometry.instanceCount = on ? Math.ceil((soft.many * drawn) / n) : 0;
 					}
 					// what shows between the hairs is dark, or the skin looks bald; far away it is most of what one sees, and is the coat's own colour
-					if (seen && under && !field) under.w = 0.5 * Math.min(1, Math.max(0, (u.fuForm.value.x * u.hsView.value.x) / far / 12 - 0.15));
+					if (seen && under && !field) under.w = (shells ? 0.5 : 0.08 /* no undercoat: there it would be dark spots */) * Math.min(1, Math.max(0, (u.fuForm.value.x * u.hsView.value.x) / far / 12 - 0.15));
 				} else {
 					// all layers or none: a layer less changes how high each one stands, which would show as a step
 					const high = camera.isOrthographicCamera ? 99 : (u.fuForm.value.x * u.hsView.value.x) / far;
@@ -549,7 +549,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			const reach = hair * scale;
 			// a long coat has a short undercoat (its layers would stand too far apart and show as dashes), so its hairs close it
 			const under = Math.min(1, 0.05 / Math.max(f.length, 1e-3));
-			const width = grass ? blade(f, scale) * scale : (l.cover * (shells ? (fine > 1 ? 1.9 : 2.2) + 1.8 * (1 - under) : 4) * roots.area * scale * scale) / (Math.max(1, want) * reach);
+			const width = grass ? blade(f, scale) * scale : ((shells ? (fine > 1 ? 1.9 : 2.2) + 1.8 * (1 - under) : 4) * roots.area * scale * scale) / (Math.max(1, want) * reach);
 			u.hsForm.value.set(Math.min(width, reach * (grass ? 0.12 : 0.09)), 0, under, u.hsForm.value.w || 1.1);
 			u.fuCell.value = (0.4 + f.density) / (Math.max(hair * u.hsForm.value.z, (hair * 0.025) / Math.max(f.length, 1e-3)) * 0.026);
 		}

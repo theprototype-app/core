@@ -1,33 +1,58 @@
 // WHERE EACH HAIR STANDS (pure, lazy): roots spread over a mesh with a length, a way to lie and a tuft each.
 import { scatterRoots } from '../hair/strandsCore.js';
 
+/** the last ones looked at: a coat asks five times for the same points @type {WeakMap<Float32Array, { id: Int32Array, count: number }>} */
+const welded = new WeakMap();
+/** Which points are at one place (to 1/100000), numbered in their order. @param {Float32Array} position @returns {{ id: Int32Array, count: number }} */
+export function weld(position) {
+	const known = welded.get(position);
+	if (known) return known;
+	const n = position.length / 3;
+	const id = new Int32Array(n);
+	const size = 2 ** Math.ceil(Math.log2(n * 2 + 2));
+	const table = new Int32Array(size); // 1 + the first point of a place
+	const place = new Float64Array(n * 3);
+	for (let i = 0; i < n * 3; i++) place[i] = Math.round(position[i] * 1e5) + 0;
+	let count = 0;
+	for (let i = 0; i < n; i++) {
+		const x = place[i * 3], y = place[i * 3 + 1], z = place[i * 3 + 2];
+		let h = (Math.imul(x | 0, 73856093) ^ Math.imul(y | 0, 19349663) ^ Math.imul(z | 0, 83492791)) >>> 0;
+		h = (h ^ (h >>> 15)) & (size - 1);
+		for (;;) {
+			const j = table[h] - 1;
+			if (j < 0) {
+				table[h] = i + 1;
+				id[i] = count++;
+				break;
+			}
+			if (place[j * 3] === x && place[j * 3 + 1] === y && place[j * 3 + 2] === z) {
+				id[i] = id[j];
+				break;
+			}
+			h = (h + 1) & (size - 1);
+		}
+	}
+	const out = { id, count };
+	welded.set(position, out);
+	return out;
+}
+
 /** Vertices at one place share a normal, or the coat splits open along every hard edge. A thin sheet's two sides stay apart.
  * @param {Float32Array} position @param {Float32Array} normal @param {number} [corner] a real corner (a box) keeps its sides above this, or a flat
  * ground whose corners lean out would comb its whole coat outwards @returns {Float32Array} */
 export function weldNormals(position, normal, corner = 0.75) {
 	const n = position.length / 3;
-	/** @type {Map<string, number>} */
-	const seen = new Map();
-	const id = new Int32Array(n);
-	/** @type {number[]} */
-	const sum = [];
+	const { id, count } = weld(position);
+	const sum = new Float64Array(count * 3);
+	for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) sum[id[i] * 3 + k] += normal[i * 3 + k];
+	const out = new Float32Array(normal);
 	for (let i = 0; i < n; i++) {
-		const key = position[i * 3].toFixed(5) + ',' + position[i * 3 + 1].toFixed(5) + ',' + position[i * 3 + 2].toFixed(5);
-		let j = seen.get(key);
-		if (j === undefined) {
-			seen.set(key, (j = sum.length));
-			sum.push(0, 0, 0);
-		}
-		id[i] = j;
-		for (let k = 0; k < 3; k++) sum[j + k] += normal[i * 3 + k];
-	}
-	const out = new Float32Array(n * 3);
-	for (let i = 0; i < n; i++) {
-		const [x, y, z] = [sum[id[i]], sum[id[i] + 1], sum[id[i] + 2]];
-		const own = normal.subarray(i * 3, i * 3 + 3);
+		const j = id[i] * 3, x = sum[j], y = sum[j + 1], z = sum[j + 2];
 		const l = Math.hypot(x, y, z);
-		if (l > 0.2 && (x * own[0] + y * own[1] + z * own[2]) / l > corner) out.set([x / l, y / l, z / l], i * 3);
-		else out.set(own, i * 3);
+		if (!(l > 0.2 && (x * normal[i * 3] + y * normal[i * 3 + 1] + z * normal[i * 3 + 2]) / l > corner)) continue;
+		out[i * 3] = x / l;
+		out[i * 3 + 1] = y / l;
+		out[i * 3 + 2] = z / l;
 	}
 	return out;
 }
@@ -66,22 +91,25 @@ export function nearestTuft(points, count, many) {
 	have.fill(0);
 	for (let i = 0; i < count; i++) if (cells[i] >= 0) list[from[cells[i]] + have[cells[i]]++] = i;
 	for (let i = 0; i < many; i++) {
-		const [px, py, pz] = [points[i * 3], points[i * 3 + 1], points[i * 3 + 2]];
-		const [x, y, z] = [at(i, 0), at(i, 1), at(i, 2)];
+		const px = points[i * 3], py = points[i * 3 + 1], pz = points[i * 3 + 2];
+		const x = at(i, 0), y = at(i, 1), z = at(i, 2);
 		let best = Infinity;
 		const look = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ c) => {
 			if (!inside(a, b, c)) return;
-			const [ax, by, cz] = [lo[0] + a * cell, lo[1] + b * cell, lo[2] + c * cell];
-			const [dx, dy, dz] = [Math.max(ax - px, 0, px - ax - cell), Math.max(by - py, 0, py - by - cell), Math.max(cz - pz, 0, pz - cz - cell)];
+			const ax = lo[0] + a * cell, by = lo[1] + b * cell, cz = lo[2] + c * cell;
+			const dx = Math.max(ax - px, 0, px - ax - cell), dy = Math.max(by - py, 0, py - by - cell), dz = Math.max(cz - pz, 0, pz - cz - cell);
 			if ((dx * dx + dy * dy + dz * dz) * 0.9999 > best) return;
 			const k = (c * ny + b) * nx + a;
 			for (let e = from[k]; e < from[k + 1]; e++) {
 				const j = list[e];
 				const d = (points[j * 3] - px) ** 2 + (points[j * 3 + 1] - py) ** 2 + (points[j * 3 + 2] - pz) ** 2;
-				if (d < best) [best, out[i]] = [d, j];
+				if (d < best) {
+					best = d;
+					out[i] = j;
+				}
 			}
 		};
-		for (const [a, b, c] of ROUND) look(x + a, y + b, z + c);
+		for (let e = 0; e < 27; e++) look(x + ROUND[e][0], y + ROUND[e][1], z + ROUND[e][2]);
 		for (let r = 2; r < 5 && best === Infinity; r++) for (let c = -r; c <= r; c++) for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) look(x + a, y + b, z + c);
 		if (best === Infinity) out[i] = i % count;
 	}
@@ -279,9 +307,14 @@ function withLong(surface, r, o) {
 	const own = new Uint8Array(n);
 	for (let i = 0, j = 0, k = 0; i < n; i++) {
 		const second = k < b.count && (j >= r.count || (k + 1) * r.count <= (j + 1) * b.count);
-		const [from, e] = second ? [b, k++] : [r, j++];
+		const from = second ? b : r;
+		const e = second ? k++ : j++;
 		own[i] = second ? 0 : 1;
-		for (const [key, size] of /** @type {const} */ ([['at', 3], ['normal', 3], ['uv', 2]])) for (let c = 0; c < size; c++) out[key][i * size + c] = from[key][e * size + c];
+		for (let c = 0; c < 3; c++) {
+			out.at[i * 3 + c] = from.at[e * 3 + c];
+			out.normal[i * 3 + c] = from.normal[e * 3 + c];
+			if (c < 2) out.uv[i * 2 + c] = from.uv[e * 2 + c];
+		}
 		out.vertex[i] = from.vertex[e];
 	}
 	return { r: out, many: (i) => own[i] === 1 };
@@ -295,7 +328,10 @@ export function growCoat(surface, o) {
 	if (up) surface = { ...surface, index: facing(surface, up) };
 	const parts = up ? null : (o.parts ?? null);
 	const { r, many: main } = withLong(surface, scatterRoots(surface, o.count, o.seed, () => true), o);
-	const luck = (/** @type {number} */ i, /** @type {number} */ k) => (0.5 + (i + 1) * k) % 1;
+	const luck = (/** @type {number} */ i, /** @type {number} */ k) => {
+		const x = 0.5 + (i + 1) * k;
+		return x - Math.floor(x);
+	};
 	const root = new Float32Array(r.count * 4);
 	const [normal, lay, uv, vertex] = [r.normal, new Float32Array(r.count * 3), r.uv, r.vertex];
 	const tone = new Uint32Array(r.count);
@@ -311,7 +347,8 @@ export function growCoat(surface, o) {
 		const nn = lean([normal[i * 3], normal[i * 3 + 1], normal[i * 3 + 2]], r.at.subarray(i * 3, i * 3 + 3));
 		const p = long ? /** @type {Float32Array} */ (parts?.hair) : o.painted;
 		const told = p && Math.hypot(p[v], p[v + 1], p[v + 2]) > 0.01;
-		root.set([r.at[i * 3], r.at[i * 3 + 1], r.at[i * 3 + 2], long || length], n * 4);
+		for (let c = 0; c < 3; c++) root[n * 4 + c] = r.at[i * 3 + c];
+		root[n * 4 + 3] = long || length;
 		const go = told ? [p[v], p[v + 1], p[v + 2]] : o.way;
 		const on = layOn(nn, go);
 		if (long) {
@@ -321,9 +358,12 @@ export function growCoat(surface, o) {
 			const size = Math.hypot(on[0], on[1], on[2]) || 1;
 			for (let c = 0; c < 3; c++) on[c] /= size;
 		}
-		lay.set(on, n * 3);
-		normal.set(nn, n * 3);
-		uv.copyWithin(n * 2, i * 2, i * 2 + 2);
+		for (let c = 0; c < 3; c++) {
+			lay[n * 3 + c] = on[c];
+			normal[n * 3 + c] = nn[c];
+		}
+		uv[n * 2] = uv[i * 2];
+		uv[n * 2 + 1] = uv[i * 2 + 1];
 		vertex[n] = tone[n] = r.vertex[i];
 		if (long) {
 			tone[n] = parts?.tone ?? 0;
@@ -332,14 +372,17 @@ export function growCoat(surface, o) {
 		n++;
 	}
 	const flat = new Float32Array(n * 3);
-	for (let i = 0; i < n; i++) flat.set(root.subarray(i * 4, i * 4 + 3), i * 3);
+	for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) flat[i * 3 + c] = root[i * 4 + c];
 	const tufts = Math.max(1, Math.min(n, Math.round(areaOf(surface.position, surface.index) / (o.tuft * o.tuft))));
 	const own = n ? nearestTuft(flat, tufts, n) : new Uint32Array(0);
 	const tuft = new Float32Array(n * 3);
 	const rand = new Float32Array(n * 4);
 	for (let i = 0; i < n; i++) {
 		for (let k = 0; k < 3; k++) tuft[i * 3 + k] = flat[own[i] * 3 + k] - flat[i * 3 + k];
-		rand.set([luck(i, 0.8191725134), luck(own[i], 0.6180339887), luck(i, 0.5497004779), luck(i, 0.4503)], i * 4);
+		rand[i * 4] = luck(i, 0.8191725134);
+		rand[i * 4 + 1] = luck(own[i], 0.6180339887);
+		rand[i * 4 + 2] = luck(i, 0.5497004779);
+		rand[i * 4 + 3] = luck(i, 0.4503);
 		const w = root[i * 4 + 3] > 1 ? 0.5 : (parts?.lock[vertex[i]] ?? 0);
 		if (!(w > 0)) continue;
 		const out = Math.min(1, Math.hypot(tuft[i * 3], tuft[i * 3 + 1], tuft[i * 3 + 2]) / o.tuft);

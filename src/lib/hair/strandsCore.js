@@ -62,29 +62,42 @@ export function scatterRoots(s, count, seed, grows) {
 	const random = randomOf(seed);
 	const start = random();
 	const tries = count * 12;
+	// where to begin looking for a share of the area: the first triangle past each of `tris` even steps
+	const guide = new Uint32Array(tris + 1);
+	for (let g = 0, t = 0; g <= tris; g++) {
+		while (t < tris - 1 && sums[t] <= (g / tris) * sum) t++;
+		guide[g] = t;
+	}
 	for (let i = 0; i < tries && out.count < count; i++) {
 		const want = ((start + i * 0.6180339887498949) % 1) * sum;
-		let lo = 0;
-		let hi = tris - 1;
-		while (lo < hi) {
-			const mid = (lo + hi) >> 1;
-			if (sums[mid] <= want) lo = mid + 1;
-			else hi = mid;
-		}
+		let lo = guide[Math.floor((want / sum) * tris)];
+		while (lo > 0 && sums[lo - 1] > want) lo--;
+		while (lo < tris - 1 && sums[lo] <= want) lo++;
 		let u = random();
 		let v = random();
-		if (u + v > 1) [u, v] = [1 - u, 1 - v];
+		if (u + v > 1) {
+			u = 1 - u;
+			v = 1 - v;
+		}
 		const w = 1 - u - v;
-		const [a, b, c] = [at(lo * 3), at(lo * 3 + 1), at(lo * 3 + 2)];
-		const mix = (/** @type {ArrayLike<number>} */ from, /** @type {number} */ size, /** @type {number} */ k) => from[a * size + k] * w + from[b * size + k] * u + from[c * size + k] * v;
-		const [x, y, z] = [mix(p, 3, 0), mix(p, 3, 1), mix(p, 3, 2)];
+		const a = at(lo * 3), b = at(lo * 3 + 1), c = at(lo * 3 + 2);
+		const x = p[a * 3] * w + p[b * 3] * u + p[c * 3] * v;
+		const y = p[a * 3 + 1] * w + p[b * 3 + 1] * u + p[c * 3 + 1] * v;
+		const z = p[a * 3 + 2] * w + p[b * 3 + 2] * u + p[c * 3 + 2] * v;
 		if (!grows(x, y, z)) continue;
 		const n = out.count++;
-		const [nx, ny, nz] = [mix(s.normal, 3, 0), mix(s.normal, 3, 1), mix(s.normal, 3, 2)];
+		const m = s.normal;
+		const nx = m[a * 3] * w + m[b * 3] * u + m[c * 3] * v;
+		const ny = m[a * 3 + 1] * w + m[b * 3 + 1] * u + m[c * 3 + 1] * v;
+		const nz = m[a * 3 + 2] * w + m[b * 3 + 2] * u + m[c * 3 + 2] * v;
 		const l = Math.hypot(nx, ny, nz) || 1;
-		out.at.set([x, y, z], n * 3);
-		out.normal.set([nx / l, ny / l, nz / l], n * 3);
-		if (s.uv) out.uv.set([mix(s.uv, 2, 0), mix(s.uv, 2, 1)], n * 2);
+		out.at[n * 3] = x;
+		out.at[n * 3 + 1] = y;
+		out.at[n * 3 + 2] = z;
+		out.normal[n * 3] = nx / l;
+		out.normal[n * 3 + 1] = ny / l;
+		out.normal[n * 3 + 2] = nz / l;
+		if (s.uv) for (let k = 0; k < 2; k++) out.uv[n * 2 + k] = s.uv[a * 2 + k] * w + s.uv[b * 2 + k] * u + s.uv[c * 2 + k] * v;
 		out.vertex[n] = w >= u && w >= v ? a : u >= v ? b : c;
 	}
 	return out;

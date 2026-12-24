@@ -3,6 +3,8 @@
 // record (`rule`, `areas`), so it is never sent or saved. No animal's own measures are in here: all of it is said in
 // shares of a leg, a tail, an ear or the head.
 
+import { weld } from './coatCore.js';
+
 /** @typedef {{ name: string, parent: number, at: number[] }} Bone at = its joint at rest, in the mesh's own space */
 /** @typedef {{ at: number[], radius: number }} Eye */
 /** bones of one leg or tail that count: every point is measured against each of them */
@@ -326,20 +328,6 @@ export function coatByRule({ position, normal, index, skinIndex, skinWeight, bon
 	return out;
 }
 
-/** points at one place are one point: a seam in the picture layout must not be a parting in the coat @param {Float32Array} position */
-function weld(position) {
-	/** @type {Map<string, number>} */
-	const seen = new Map();
-	const id = new Int32Array(position.length / 3);
-	for (let i = 0; i < id.length; i++) {
-		const key = position[i * 3].toFixed(5) + ',' + position[i * 3 + 1].toFixed(5) + ',' + position[i * 3 + 2].toFixed(5);
-		let j = seen.get(key);
-		if (j === undefined) seen.set(key, (j = seen.size));
-		id[i] = j;
-	}
-	return { id, count: seen.size };
-}
-
 /** @param {Float32Array} position @param {ArrayLike<number> | null} index @returns {{ island: Int32Array, size: number[] }} the piece of each point, how big each is; a thin one (a whisker) counts by its skin, not by its length */
 export function pieces(position, index) {
 	const { id, count } = weld(position);
@@ -350,7 +338,7 @@ export function pieces(position, index) {
 	};
 	const many = index?.length ?? id.length;
 	for (let t = 0; t + 2 < many; t += 3) {
-		const [a, b, c] = [0, 1, 2].map((k) => top(id[index ? index[t + k] : t + k]));
+		const a = top(id[index ? index[t] : t]), b = top(id[index ? index[t + 1] : t + 1]), c = top(id[index ? index[t + 2] : t + 2]);
 		up[b] = a;
 		up[top(c)] = a;
 	}
@@ -399,8 +387,11 @@ function soften(coat, position, normal, index, rounds) {
 		const next = now.slice();
 		const w = new Float32Array(count).fill(1);
 		for (let t = 0; t + 2 < many; t += 3) {
-			const v = [0, 1, 2].map((k) => id[index ? index[t + k] : t + k]);
-			for (const a of v) for (const b of v) if (a !== b) {
+			const v0 = id[index ? index[t] : t], v1 = id[index ? index[t + 1] : t + 1], v2 = id[index ? index[t + 2] : t + 2];
+			for (let e = 0; e < 6; e++) {
+				const a = e < 2 ? v0 : e < 4 ? v1 : v2;
+				const b = e === 0 || e === 5 ? v1 : e === 1 || e === 3 ? v2 : v0;
+				if (a === b) continue;
 				for (let k = 0; k < 4; k++) next[a * 4 + k] += now[b * 4 + k] * 0.5;
 				w[a] += 0.5;
 			}

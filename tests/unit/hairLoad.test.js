@@ -247,4 +247,48 @@ describe('one head, drawn', () => {
 		g?.dispose();
 	});
 	it('a scene picture keeps it', () => expect(isContentRoot({ name: 'hair-strands' }, new Set())).toBe(true));
+
+	it('its shadow has its own hairs: the same whatever the picture before drew, in both renderers', () => {
+		const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 24, 16), new THREE.MeshStandardMaterial());
+		m.updateMatrixWorld(true);
+		const h = growHair(m, m, hairOf({ length: 1, density: 0 }), 'quest', 1);
+		const strands = h.mesh;
+		const renderer = { getRenderTarget: () => ({ height: 600 }), getDrawingBufferSize: (v) => v.set(800, 600) };
+		const from = (z) => {
+			const c = new THREE.PerspectiveCamera(40, 4 / 3, 0.1, 200);
+			c.position.set(0, 0, z);
+			c.updateMatrixWorld(true);
+			return c;
+		};
+		const now = () => [strands.geometry.instanceCount, strands.strandUniforms.hsView.value.x];
+		const light = from(5);
+		/** @param {boolean} calls does this renderer call onBeforeRender for a shadow too (WebGPU) */
+		const shadow = (calls) => {
+			strands.onBeforeShadow(renderer, strands, light, light);
+			if (calls) strands.onBeforeRender(renderer, null, light);
+			const own = now();
+			if (calls) strands.onAfterRender(renderer, null, light);
+			strands.onAfterShadow(renderer, strands, light, light);
+			return own;
+		};
+		const pictures = [];
+		const shadows = [];
+		for (const z of [2, 100])
+			for (const calls of [false, true]) {
+				const c = from(z);
+				strands.onBeforeRender(renderer, null, c);
+				const was = now();
+				shadows.push(shadow(calls)); // the Cinematic view draws it in between
+				expect(now()).toEqual(was);
+				strands.onAfterRender(renderer, null, c);
+				shadows.push(shadow(calls));
+				pictures.push(was[0]);
+			}
+		expect(pictures[0]).toBeGreaterThan(pictures[2]); // premise: from afar a picture has fewer
+		for (const x of shadows) expect(x).toEqual(shadows[0]);
+		expect(shadows[0][0]).toBeGreaterThan(0);
+		m.visible = false;
+		expect(shadow(false)[0]).toBe(0);
+		h.dispose();
+	});
 });

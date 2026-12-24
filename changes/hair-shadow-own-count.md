@@ -1,0 +1,1 @@
+- The shadow that long hair throws stays the same from near and far. Now and then it left a brown patch on a forehead.

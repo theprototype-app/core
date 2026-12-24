@@ -21,6 +21,8 @@ const MOST_VERTICES = 300000;
 const STEP = 1 / 90;
 /** a guide that moved this far, in metres, throws another shadow; a wet one can tremble by 2 mm for ever, which no shadow map shows */
 const SHADOW_MOVE = 0.005;
+/** the share of the hairs that throws the shadow, each as much wider: the same from everywhere, whatever the picture before drew */
+const SHADOW_SHARE = 0.25;
 /** a step longer than this (m) is a move, not a motion */
 const JUMP = 1.5;
 /** what makes the strands themselves; the rest is only numbers for the shader and the simulation */
@@ -392,13 +394,28 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		material.envMapIntensity = from.envMapIntensity ?? 1;
 		// A head can be left out of the picture by its layers alone, and its hair goes with it: none while it is broken
 		// (breaking/breakRuntime.js), only the last one, 31, in a scene that is too full (overloadGuard.js). `<< 1` drops that one.
-		let seen = mesh.visible && mesh.layers.mask << 1 !== 0;
-		for (let o = mesh.parent; o && seen; o = o.parent) seen = o.visible;
-		shown = seen && !broken;
+		shown = seen() && !broken;
+	}
+	function seen() {
+		let is = mesh.visible && mesh.layers.mask << 1 !== 0;
+		for (let o = mesh.parent; o && is; o = o.parent) is = o.visible;
+		return is;
 	}
 
 	const px = new THREE.Vector2();
+	/** what the picture was prepared with, while the shadow is drawn (both renderers; the Cinematic view calls onBeforeRender for it too) @type {number[] | null} */
+	let picture = null;
+	strands.onBeforeShadow = () => {
+		picture ??= [geometry.instanceCount, u.hsView.value.x];
+		geometry.instanceCount = seen() && !broken ? Math.ceil(N * SHADOW_SHARE) : 0;
+		u.hsView.value.x = (-1.1 * SHADOW_SHARE) / Math.max(u.hsForm.value.x, 1e-6); // under 0: at every distance (hairShader.js)
+	};
+	strands.onAfterShadow = () => {
+		if (picture) [geometry.instanceCount, u.hsView.value.x] = picture;
+		picture = null;
+	};
 	strands.onBeforeRender = (/** @type {any} */ renderer, /** @type {any} */ _scene, /** @type {any} */ camera) => {
+		if (picture) return;
 		const target = renderer.getRenderTarget();
 		const tall = target ? target.height : renderer.getDrawingBufferSize(px).y;
 		u.hsView.value.x = (camera.projectionMatrix.elements[5] * tall) / 2;
@@ -421,25 +438,23 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		geometry.instanceCount = shown ? drawn : 0;
 	};
 	strands.onAfterRender = () => {
-		look();
-		geometry.instanceCount = shown ? drawn || N : 0; // what its shadow is drawn with
+		if (!picture) look();
 	};
 	drawnAsPrepared([strands], () => {
 		const was = [geometry.instanceCount, u.hsView.value.x, drawn];
 		return () => void ([geometry.instanceCount, u.hsView.value.x, drawn] = was);
 	});
 
-	/** the shape its shadow was last drawn with: the guides, how wet, how many hairs */
+	/** the shape its shadow was last drawn with: the guides, how wet */
 	const rowsShadow = new Float32Array(rows.length).fill(NaN);
-	let [wetShadow, drawnShadow, lookShadow] = [NaN, NaN, ''];
+	let [wetShadow, lookShadow] = [NaN, ''];
 	/** Its shadow is drawn again (render/shadowUpdates.js) only when it would look different: hair at rest asks for none. @param {number} wet */
 	function reshape(wet) {
-		const many = drawn || N;
-		let other = !(Math.abs(wet - wetShadow) < 0.02) || !(Math.abs(many - drawnShadow) < 0.1 * drawnShadow);
+		let other = !(Math.abs(wet - wetShadow) < 0.02);
 		for (let i = 0; !other && i < rows.length; i++) other = !(Math.abs(rows[i] - rowsShadow[i]) < SHADOW_MOVE);
 		if (!other) return;
 		rowsShadow.set(rows);
-		[wetShadow, drawnShadow] = [wet, many];
+		wetShadow = wet;
 		/** @type {any} */ (strands).shadowShape = (/** @type {any} */ (strands).shadowShape ?? 0) + 1;
 	}
 

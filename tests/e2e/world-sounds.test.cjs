@@ -1,0 +1,179 @@
+// WORLD SOUNDS: steps and hits are heard by the surface they land on. Nothing is played out loud: the pages are headless and the
+// suite reads what the runtime played (worldSoundDebug) and renders sounds offline.
+//   1  a fresh page loads none of it
+//   2  every surface renders: a sound at once, never clipped, recorded takes start where the table says
+//   3  hits: a crate dropped on metal and one on grass sound of what they met, here and on the page that only watches
+//   4  a pile that rests is silent
+//   5  walking over six floors: each gives its own steps; a silent one gives none
+//   6  On Impact says how hard and on what, On Step counts, on both pages
+//   7  the switch off (an old scene): the same drop is silent
+const h = require('./helpers.cjs');
+const tp = (p, fn, arg) => p.page.evaluate(fn, arg);
+const FLOORS = ['grass', 'gravel', 'wood', 'stone', 'metal', 'water'];
+
+const init = () => {
+	const S = window.__tp.test.v1;
+	const read = (s) => {
+		let v;
+		s.subscribe((x) => (v = x))();
+		return v;
+	};
+	const now = () => S.worldSound.worldSoundsNow();
+	window.__ws = {
+		S,
+		read,
+		now,
+		find: (u) => read(S.objectsGroup).getObjectByProperty('uuid', u),
+		heard: (since = 0) => (now()?.worldSoundDebug().last ?? []).filter((x) => x.t >= since).map(({ surface, kind, strength, t }) => ({ surface, kind, strength, t })),
+		stats: () => {
+			const d = now()?.worldSoundDebug();
+			return d && { played: d.played, dropped: d.dropped, hits: d.hits, steps: d.steps, live: d.live, awake: d.awake };
+		}
+	};
+};
+/** boxes on A, told to B @param {any} A @param {any[]} list [name, position, scale, userData] */
+const make = (A, list) =>
+	tp(
+		A,
+		(items) => {
+			const { S, read } = window.__ws;
+			return items.map(([name, pos, scale, data]) => {
+				S.commandsHandler.sceneCommand('/create box');
+				const g = read(S.objectsGroup);
+				const o = g.children[g.children.length - 1];
+				o.name = name;
+				o.position.set(...pos);
+				o.scale.set(...scale);
+				o.updateMatrix();
+				const peer = read(S.peers);
+				for (const [k, v] of Object.entries(data)) {
+					o.userData[k] = v;
+					peer?.send?.({ type: 'objectparams', parameter: k, uuid: o.uuid, [k]: v });
+				}
+				peer?.send?.({ type: 'move', uuid: o.uuid, pos: o.position.toArray(), rot: o.rotation.toArray(), scale: o.scale.toArray() });
+				return o.uuid;
+			});
+		},
+		list
+	);
+const clock = (p) => tp(p, () => performance.now());
+
+h.run(async () => {
+	const browser = await h.launch({ args: h.AUDIO_ARGS });
+	const A = await h.setupPage(browser, 'A');
+	const B = await h.setupPage(browser, 'B');
+	const takes = [];
+	A.page.on('request', (r) => /takes[^/]*\.mp3/.test(r.url()) && takes.push(r.url()));
+	await h.connect(A, B);
+	await Promise.all([tp(A, init), tp(B, init)]);
+	await tp(A, () => window.__ws.S.physics.warmup().catch(() => {}));
+
+	// ---- 1
+	h.check(await tp(A, () => window.__ws.now() === null), '1.1 a page where nothing happens has not loaded the sounds');
+	h.check(await tp(A, () => window.__ws.read(window.__ws.S.scenePhysics.scenePlay).worldSounds === true), '1.2 a new scene has the switch on');
+
+	const floors = await make(A, FLOORS.map((s, i) => ['Floor ' + i, [0, -0.1, -4 * i], [4, 0.2, 4], { physics: { mode: 'static' }, surface: { type: s } }]));
+	const [crateM, crateG] = await make(A, [
+		['Crate one', [1, 2.5, -16], [0.5, 0.5, 0.5], { physics: { mode: 'dynamic', mass: 2, restitution: 0.3 } }],
+		['Crate two', [1, 2.5, 0], [0.5, 0.5, 0.5], { physics: { mode: 'dynamic', mass: 2, restitution: 0.3 } }]
+	]);
+	await h.eventually(() => tp(B, (u) => u.every((x) => window.__ws.find(x)?.userData.surface?.type), floors), (v) => v, 'setup: B has the floors with their surfaces', 20000);
+	// the node: On Impact owned by crate one, On Step for any player, both in the scene graph
+	await tp(A, (u) => {
+		const { S } = window.__ws;
+		S.flowNodes.set([
+			{ id: 'imp', type: 'onimpact', v: 2, position: { x: 0, y: 0 }, data: { type: 'onimpact', label: 'On Impact', pulse: 0.3, minStrength: 1, direction: 'any' } },
+			{ id: 'sel', type: 'objectselector', v: 2, position: { x: 200, y: 0 }, data: { type: 'objectselector', selected: u, pick: 'object' } },
+			{ id: 'stp', type: 'onstep', position: { x: 0, y: 200 }, data: { type: 'onstep', label: 'On Step', pulse: 0.2, who: 'player' } }
+		]);
+		S.flowEdges.set([{ id: 'e1', source: 'imp', target: 'sel' }]);
+	}, crateM);
+
+	// ---- 3 (the first run loads the runtime; its sounds are read from the second on)
+	await tp(A, () => window.__ws.S.physics.toggleSimulation());
+	await h.eventually(() => Promise.all([A, B].map((p) => tp(p, () => !!window.__ws.now()))), (v) => v.every(Boolean), '3.0 a running simulation loads the sounds on both pages', 30000);
+	await tp(A, () => window.__ws.S.physics.stopSimulation());
+
+	// ---- 2
+	const rendered = await tp(A, async (floorsOf) => {
+		const m = window.__ws.now();
+		const out = [];
+		for (const surface of floorsOf)
+			for (const [kind, strength] of [['walk'], ['run'], ['land'], ['hit', 0.1], ['hit', 1]]) for (let i = 0; i < 2; i++) out.push({ surface, kind, strength, ...(await m.renderWorldSound({ surface, kind, strength })) });
+		return out;
+	}, FLOORS);
+	const bad = rendered.filter((r) => !(r.rms > 0.0005) || !(r.onset < 0.02) || r.peak > 1.4);
+	h.check(rendered.length === 60 && !bad.length, `2.1 all six surfaces make every step and hit, within 20 ms, not clipped (${JSON.stringify(bad.slice(0, 4))})`);
+	const loud = (s, k, st) => Math.max(...rendered.filter((r) => r.surface === s && r.kind === k && r.strength === st).map((r) => r.rms));
+	h.check(FLOORS.every((s) => loud(s, 'hit', 1) > loud(s, 'hit', 0.1)), '2.2 a hard hit is louder than a light one on every surface');
+	const ms = rendered.map((r) => r.ms).sort((a, b) => a - b);
+	console.log(`MEASURE build of one sound: median ${ms[30].toFixed(2)} ms, worst ${ms[59].toFixed(2)} ms (this machine)`);
+	h.check(takes.length === 1, `2.3 the takes were fetched once (${takes.length})`);
+
+	const t = await Promise.all([clock(A), clock(B)]);
+	await tp(A, () => window.__ws.S.physics.toggleSimulation());
+	await A.page.waitForTimeout(3500);
+	const [ha, hb] = await Promise.all([A, B].map((p, i) => tp(p, (since) => window.__ws.heard(since), t[i])));
+	const first = (list, s) => list.find((x) => x.kind === 'hit' && x.surface === s);
+	h.check(!!first(ha, 'metal') && !!first(ha, 'grass') && !!first(ha, 'wood'), `3.1 A hears metal, grass and the crates' wood (${ha.map((x) => x.surface).join(' ')})`);
+	h.check(!!first(hb, 'metal') && !!first(hb, 'grass'), `3.2 B, who only watches, hears metal and grass too (${hb.map((x) => x.surface).join(' ')})`);
+	const [sa, sb] = [first(ha, 'metal')?.strength, first(hb, 'metal')?.strength];
+	h.check(Math.abs(sa - sb) < 0.2, `3.3 about as hard on both (${sa?.toFixed(2)} and ${sb?.toFixed(2)})`);
+	h.check(Math.max(...ha.filter((x) => x.surface === 'metal').map((x) => x.strength)) === sa, '3.4 the first hit is the loudest');
+
+	// ---- 6a
+	const imp = await Promise.all([A, B].map((p) => tp(p, () => ['strength', 'surface'].map((k) => window.__ws.S.flowRuntime.nodeValueOf('imp', k)))));
+	h.check(imp[0][0] > 1 && imp[0][1] === 'metal' && JSON.stringify(imp[0]) === JSON.stringify(imp[1]), `6.1 On Impact: strength and surface, the same on both (${JSON.stringify(imp)})`);
+	await tp(A, () => window.__ws.S.physics.stopSimulation());
+
+	// ---- 4
+	await make(A, Array.from({ length: 20 }, (_, i) => ['Pile ' + i, [-1 + (i % 4) * 0.52, 0.26 + Math.floor(i / 4) * 0.505, -12], [0.5, 0.5, 0.5], { physics: { mode: 'dynamic', mass: 1 } }]));
+	await tp(A, () => window.__ws.S.physics.toggleSimulation());
+	await A.page.waitForTimeout(4000);
+	const rest0 = await Promise.all([A, B].map((p) => tp(p, () => window.__ws.stats())));
+	await A.page.waitForTimeout(10000);
+	const rest1 = await Promise.all([A, B].map((p) => tp(p, () => window.__ws.stats())));
+	h.check(rest1[0].awake && rest1.every((s, i) => s.played === rest0[i].played), `4.1 a pile of 20 at rest is silent for 10 s on both (${rest0.map((s) => s.played)} -> ${rest1.map((s) => s.played)})`);
+	await tp(A, () => window.__ws.S.physics.stopSimulation());
+
+	// ---- 5
+	await tp(A, (u) => window.__ws.S.worldSound.worldSoundsNow() && (window.__ws.find(u).userData.surface = { type: 'silent' }), floors[3]);
+	await tp(A, () => {
+		const { S } = window.__ws;
+		S.scenePhysics.setScenePhysics({ play: { simOnPlay: false, spawn: { position: [-1.6, 0.05, 1.5], yaw: 0 } } });
+		S.isLocked.set(true);
+	});
+	await A.page.waitForTimeout(1500);
+	const t5 = await clock(A);
+	await A.page.keyboard.down('KeyW');
+	const end = await h.eventually(
+		() => tp(A, () => {
+			let c;
+			window.__ws.S.playerCam.subscribe((x) => (c = x))();
+			return c?.getWorldPosition ? c.getWorldPosition(new window.__ws.S.THREE.Vector3()).z : 0;
+		}),
+		(z) => z < -21,
+		'5.0 the player walked over all six floors',
+		60000
+	);
+	await A.page.keyboard.up('KeyW');
+	void end;
+	const steps = (await tp(A, (since) => window.__ws.heard(since), t5)).filter((x) => x.kind !== 'hit');
+	const order = steps.map((x) => x.surface).filter((s, i, l) => s !== l[i - 1]);
+	h.check(['grass', 'gravel', 'wood', 'metal', 'water'].every((s) => order.includes(s)) && !steps.some((x) => x.surface === 'stone'), `5.1 every floor its own steps, the silent one none (${order.join(' ')})`);
+	h.check(steps.length >= 12, `5.2 a step every stride (${steps.length} steps over 22 m)`);
+	const stp = await Promise.all([A, B].map((p) => tp(p, () => [window.__ws.S.flowRuntime.nodeValueOf('stp', 'speed'), window.__ws.S.flowRuntime.nodeValueOf('stp', 'surface')])));
+	h.check(stp[0][0] > 0.3 && !!stp[0][1] && JSON.stringify(stp[0]) === JSON.stringify(stp[1]), `6.2 On Step: speed and surface, the same on both (${JSON.stringify(stp)})`);
+	await tp(A, () => window.__ws.S.isLocked.set(false));
+
+	// ---- 7
+	await tp(A, () => window.__ws.S.scenePhysics.setScenePhysics({ play: { worldSounds: false } }));
+	await h.eventually(() => tp(B, () => window.__ws.read(window.__ws.S.scenePhysics.scenePlay).worldSounds !== true), (v) => v, '7.0 the switch reaches B', 10000);
+	const before = await Promise.all([A, B].map((p) => tp(p, () => window.__ws.stats().played)));
+	await tp(A, () => window.__ws.S.physics.toggleSimulation());
+	await A.page.waitForTimeout(3500);
+	const after = await Promise.all([A, B].map((p) => tp(p, () => window.__ws.stats().played)));
+	const fell = await tp(A, (u) => window.__ws.find(u).position.y < 1, crateG);
+	h.check(fell && before.join() === after.join(), `7.1 switched off, the same drop is silent on both (${before} -> ${after})`);
+	await tp(A, () => window.__ws.S.physics.stopSimulation());
+});

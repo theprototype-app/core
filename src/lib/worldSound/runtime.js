@@ -446,3 +446,25 @@ export async function preview(object, kind) {
 
 /** counts for the suites */
 export const worldSoundDebug = () => ({ ...stats, last: [...stats.last], live: voices.length, awake, walkers: [...walkers.values()].map((w) => ({ who: w.who, feet: w.feet.length, speed: w.speed, size: w.size })), followed: followed.size });
+
+/**
+ * Render one sound offline and measure it, takes and all (the suites; files only, never a speaker).
+ * @param {import('./kit.js').WorldSound} sound @returns {Promise<{seconds: number, rms: number, peak: number, onset: number, ms: number} | null>} onset in seconds, ms = what building it cost
+ */
+export async function renderWorldSound(sound) {
+	await loadTakes(ensureAudioContext());
+	const rate = 48000;
+	const ctx = new OfflineAudioContext(1, rate * 1.6, rate);
+	const t0 = performance.now();
+	const seconds = buildWorldSound(ctx, ctx.destination, sound, 0, takeOf);
+	const ms = performance.now() - t0;
+	if (!seconds) return null;
+	const data = (await ctx.startRendering()).getChannelData(0);
+	let peak = 0, sum = 0;
+	for (const v of data) {
+		peak = Math.max(peak, Math.abs(v));
+		sum += v * v;
+	}
+	const onset = data.findIndex((v) => Math.abs(v) > peak * 0.1) / rate;
+	return { seconds, rms: Math.sqrt(sum / data.length), peak, onset, ms };
+}

@@ -840,7 +840,8 @@ const PARAM_APPLY = {
     cloth: (data, from) => PARAM_APPLY.sprite(data, from),
     rope: (data, from) => PARAM_APPLY.sprite(data, from),
     breakable: (data, from) => PARAM_APPLY.sprite(data, from),
-    surface: (data, from) => PARAM_APPLY.sprite(data, from), // world sounds: read through worldSound/surfaces.js tagOf
+    // world sounds: read through worldSound/surfaces.js tagOf
+    surface: (data, from) => PARAM_APPLY.sprite(data, from),
     fluidEmitter(data) {
         // 36-fb F23: a Fluid emitter's settings, normalized at the boundary (the particles stay local)
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);

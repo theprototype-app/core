@@ -143,7 +143,7 @@ const KINDS = KINDS_199.flatMap((k) => (k === 'lod' ? [k, 'spawnPoint'] : k === 
 describe('object parameters table (NET-11)', () => {
 	test('the 57 kinds of the 1.99 chain, in its order, plus the start mark', () => {
 		expect(objectParamKinds()).toEqual(KINDS);
-		expect(objectParamKinds().length).toBe(66);
+		expect(objectParamKinds().length).toBe(67);
 	});
 
 	test('every row has ONE applier and ONE shape test, and neither table has a kind with no row', () => {

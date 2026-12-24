@@ -16,17 +16,21 @@ import { hairNumbers, HAIR_DEFAULTS } from '../hair/hairCore.js';
 import { reducedMotion } from '../motion.js';
 import { headFrame } from '../hair/hairStrands.js';
 import { REDUCED_LAYER } from '../overloadGuard.js';
-import { FUR_LEVELS, furGovernor, furPaint, furStart } from './furCore.js';
-import { eyesOf } from './coatRule.js';
+import { cornersOf, FUR_LEVELS, furGovernor, furPaint, furStart } from './furCore.js';
 import { areaOf, facing, groundMap } from './coatCore.js';
-import { basisOf, growAll } from './furGrow.js';
-import { canWork, growAway } from './furWork.js';
+import { basisOf, buffersIn, growAll } from './furGrow.js';
+import { growAway, workers } from './furWork.js';
 import { coatFragment, coatVertex, shellFragment, shellVertex, fringeFragment } from './furShader.js';
 
 /** a finer mesh stays bare: growing on it would stop the page for a second, on a phone from fewer */
 const most = () => (shadowTier(get(globalRenderer)) === 'phone' ? 100000 : 300000);
 /** @param {any} g */
-const heavy = (g) => g.attributes.position.count > most() || (g.index?.count ?? 0) > most() * 6;
+const heavy = (g) => g.attributes.position.count > most() || (!!g.index && !(/** @type {any} */ (cornersOf(g))?.length <= most() * 6));
+/** a skeleton with more bones has no coat by body part, and an animal no more eyes */
+const BONES = 512;
+const EYES = 8;
+/** without workers only a small one grows: it stops the page */
+const small = (/** @type {import('./furGrow.js').Job} */ job) => job.position.length <= 180000 && job.bones <= 128;
 /** what makes the hairs themselves; the rest is only numbers for the shader */
 const SHAPE = /** @type {const} */ (['kind', 'density', 'comb', 'clump']);
 const QUIET = 300;
@@ -35,34 +39,26 @@ const WAY = { back: [0, -0.35, -1], down: [0, -1, -0.15], up: [0, 1, 0], out: [0
 
 /** mesh -> its coat @type {Map<any, { key: string, next: string, since: number, geometry: any, holder: any, coat: any }>} */
 const coats = new Map();
-/** mesh -> the coat a worker grows for it; until it is ready the old one stays @type {Map<any, { key: string, geometry: any, holder: any, plan: NonNullable<ReturnType<typeof grow>>, grown: import('./furGrow.js').Grown | null, ready: boolean, coat: any }>} */
+/** mesh -> the coat a worker grows for it; until it is ready the old one stays. linking = its programs @type {Map<any, { key: string, geometry: any, holder: any, plan: NonNullable<ReturnType<typeof grow>>, grown: import('./furWork.js').Answer, ready: boolean, coat: any, linking: Promise<any> | null }>} */
 const jobs = new Map();
 /** @param {any} mesh */
 function drop(mesh) {
-	jobs.get(mesh)?.coat?.dispose(); // finished, never shown
+	const { coat, linking } = jobs.get(mesh) ?? {};
 	jobs.delete(mesh);
+	// finished, never shown
+	if (linking) linking.then(() => coat.dispose());
+	else coat?.dispose();
 }
-/** kinds of coat whose programs this renderer has linked (true) or is linking @type {WeakMap<any, Map<string, Promise<any> | true>>} */
-const linked = new WeakMap();
-/** Link a coat's programs before its first picture: that one frame waited 180 ms for the driver. @param {any} coat @returns {Promise<any> | null} null = nothing to wait for */
+/** Link a coat's programs before its first picture: that one frame waited 180 ms for the driver. It also holds on to them while the old coat goes.
+ * @param {any} coat @returns {Promise<any> | null} null = nothing to wait for */
 function link(coat) {
 	const [renderer, camera, scene] = [get(globalRenderer), get(globalCamera), get(globalScene)];
 	if (!renderer?.isWebGLRenderer || !camera || !scene || !coat.parts.length) return null;
-	const kind = coat.parts.map((/** @type {any} */ m) => [m.name, m.children.length, ...Object.keys(m.material.defines), m.material.vertexColors].join()).join('|');
-	const known = linked.get(renderer) ?? new Map();
-	linked.set(renderer, known);
-	const now = known.get(kind);
-	if (now) return now === true ? null : now; // the second animal waits for the first one's
 	const all = new THREE.Group();
 	all.children = coat.parts; // only to be walked: they stay nobody's children
-	const work = import('../render/warm.js')
-		.then((W) => W.warmPrograms(renderer, all, camera, scene, { timeoutMs: 1500 }))
-		.catch(() => {}) // unlinked it draws all the same, a frame late
-		.then(() => void known.set(kind, true));
-	known.set(kind, work);
-	return work;
+	return import('../render/warm.js').then((W) => W.warmPrograms(renderer, all, camera, scene, { timeoutMs: 1500 })).catch(() => {}); // unlinked it draws all the same, a frame late
 }
-/** the last answer for a geometry: a herd of one model is grown once @type {WeakMap<any, { ask: string, answer: Promise<import('./furGrow.js').Grown | null> }>} */
+/** the last answer for a geometry: a herd of one model is grown once @type {WeakMap<any, { ask: string, answer: Promise<import('./furWork.js').Answer> }>} */
 const recent = new WeakMap();
 /** @type {ReturnType<typeof furGovernor> | null} */
 let governor = null;
@@ -94,6 +90,11 @@ const level = () => {
 
 /** @param {any} a @param {number} size */
 function read(a, size) {
+	if (a.itemSize === size && !a.isInterleavedBufferAttribute && !a.normalized && a.array.length === a.count * size) {
+		const out = new Float32Array(a.array);
+		for (let i = 0; i < out.length; i++) if (out[i] - out[i] !== 0) out[i] = 0; // not a number, or endless
+		return out;
+	}
 	const out = new Float32Array(a.count * size);
 	for (let i = 0; i < a.count; i++) for (let k = 0; k < size; k++) {
 		const x = a.getComponent(i, k);
@@ -140,12 +141,13 @@ function ruled(mesh, holder, fur) {
 		parent: mesh.skeleton.bones.indexOf(b.parent),
 		at: q3.setFromMatrixPosition(m4.copy(boneInverses[i]).invert()).applyMatrix4(back).toArray()
 	}));
-	/** @type {import('./coatRule.js').Eye[]} */
+	/** @type {any[]} */
 	const eyes = [];
 	holder.traverse((/** @type {any} */ o) => {
 		// a part that hangs on the same bones is measured in the same rest pose
-		if (!o.isSkinnedMesh || o === mesh || !/eye(?!lid|brow|lash)/i.test(o.name + ' ' + (o.material?.name ?? '')) || o.geometry.attributes.position.count > 20000) return;
-		eyes.push(...eyesOf(read(o.geometry.attributes.position, 3), o.geometry.index?.array ?? null));
+		if (eyes.length >= EYES || !o.isSkinnedMesh || o === mesh || !/eye(?!lid|brow|lash)/i.test(o.name + ' ' + (o.material?.name ?? ''))) return;
+		const g = o.geometry;
+		if (g.attributes.position.count <= 20000 && (!g.index || /** @type {any} */ (cornersOf(g))?.length <= 120000)) eyes.push(g);
 	});
 	return { bones, eyes, areas: fur.areas ?? null };
 }
@@ -160,7 +162,8 @@ const mown = (grounds) => Math.max(1, grounds / 4);
 /** @param {any} mesh @param {any} holder @param {import('./furCore.js').Fur} fur @param {import('./furCore.js').Level} l @param {number} many animals on this screen
  * @param {number} share its share of its animal's hairs @param {number} span how long its animal is, in the holder's units
  * @param {boolean} layers has it an undercoat @param {number} grounds of grass on this screen
- * @returns {{ job: import('./furGrow.js').Job | null, build: (grown: import('./furGrow.js').Grown | null) => any } | null} job = what a worker can do, build = the coat of its answer */
+ * @returns {{ away: boolean, ask: string, job: () => import('./furGrow.js').Job, build: (grown: import('./furGrow.js').Grown | null) => any } | null} away = a worker can do it |
+ * ask = the same for the same coat | job = everything a worker needs, copied | build = the coat of its answer (null: of the page's own work) */
 function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 	const g = mesh.geometry;
 	const count = g.attributes.position.count;
@@ -172,21 +175,10 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 	const even = skinned ? new THREE.Vector3(1, 1, 1) : stretch(mesh);
 	const uneven = Math.min(even.x, even.y, even.z) < 0.999;
 	if (skinned && !mesh.skeleton.boneTexture) mesh.skeleton.computeBoneTexture();
-	const position = read(g.attributes.position, 3);
-	if (uneven) for (let i = 0; i < position.length; i++) position[i] *= even.getComponent(i % 3);
-	let normals = g.attributes.normal;
-	if (!normals) {
-		const c = g.clone();
-		c.computeVertexNormals();
-		normals = c.attributes.normal;
-	}
-	const flat = read(normals, 3);
-	if (uneven)
-		for (let i = 0; i < flat.length; i += 3) q3.fromArray(flat, i).divide(even).normalize().toArray(flat, i);
 	const paint = furPaint(g);
-	const parts4 = !paint && fur.rule && skinned;
-	const box = new THREE.Box3().setFromArray(position);
-	const sides = box.getSize(new THREE.Vector3());
+	const parts4 = !paint && fur.rule && skinned && mesh.skeleton.bones.length <= BONES;
+	if (!g.boundingBox) g.computeBoundingBox();
+	const sides = g.boundingBox.getSize(new THREE.Vector3()).multiply(even);
 	const size = Math.max(sides.x, sides.y, sides.z);
 	if (!(size > 1e-6) || !Number.isFinite(size)) return null;
 	const inverse = new THREE.Matrix3().setFromMatrix4(headFrame(mesh, holder).invert());
@@ -211,18 +203,10 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 	let want = Math.round(most * fine);
 	const shells = grass || !layers ? 0 : l.shells;
 	const up = grass ? new THREE.Vector3(0, 1, 0).applyMatrix3(new THREE.Matrix3().setFromMatrix4(whole).transpose()).normalize() : null;
-	/** @type {import('./furGrow.js').Job} */
-	const job = {
-		position, normal: flat, grass, way,
-		uv: g.attributes.uv ? read(g.attributes.uv, 2) : null,
-		index: g.index?.array ?? null,
+	const own = {
+		grass, way,
 		even: uneven ? even.toArray() : null,
-		paint: paint ? read(paint, 4) : null,
-		rule: parts4 ? ruled(mesh, holder, fur) : null,
-		skinIndex: skinned ? read(g.attributes.skinIndex, 4) : null,
-		skinWeight: skinned ? read(g.attributes.skinWeight, 4) : null,
 		bones: skinned ? mesh.skeleton.bones.length : 0,
-		colour: g.attributes.color ? { array: read(g.attributes.color, g.attributes.color.itemSize), size: g.attributes.color.itemSize } : null,
 		shells: shells > 0,
 		fringe: grass || !l.links || !l.fringe ? 0 : fine > 1 ? 6 : 2,
 		count: want,
@@ -231,18 +215,54 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		tuft: Math.max(size * 0.004, long(fur, first) * (grass ? 0.5 : 0.38)),
 		up: up?.toArray() ?? null
 	};
-	if (!up) return { job, build: (grown) => build(grown ?? growAll(job), null) };
-	// a ground is worked out blade by blade as it is drawn, or it is a small one: neither is work for a worker
-	const basis = basisOf(job);
-	/** @type {ReturnType<typeof ground> | null} */
-	let field = null;
-	const gap = blade(fur, first) * 2.1 / (0.35 + fur.density);
-	const top = facing({ position, index: g.index?.array ?? null }, up.toArray());
-	const area = areaOf(position, top);
-	if (area > Math.min(most, 40000) * gap * gap) field = ground(position, top, basis.painted, up, gap, most);
-	if (field) field.area = area;
-	else job.count = want = Math.min(most, Math.max(50, Math.round(area / (gap * gap))));
-	return { job: null, build: () => build(field ? null : growAll(job, basis), field) };
+	const rule = parts4 ? ruled(mesh, holder, fur) : null;
+	/** @returns {import('./furGrow.js').Job} */
+	const job = () => {
+		const position = read(g.attributes.position, 3);
+		if (uneven) for (let i = 0; i < position.length; i++) position[i] *= even.getComponent(i % 3);
+		let normals = g.attributes.normal;
+		if (!normals) {
+			const c = g.clone();
+			c.computeVertexNormals();
+			normals = c.attributes.normal;
+		}
+		const flat = read(normals, 3);
+		if (uneven)
+			for (let i = 0; i < flat.length; i += 3) q3.fromArray(flat, i).divide(even).normalize().toArray(flat, i);
+		const corners = cornersOf(g);
+		return {
+			...own, position, normal: flat,
+			uv: g.attributes.uv ? read(g.attributes.uv, 2) : null,
+			index: corners ? /** @type {any} */ (corners).slice() : null,
+			paint: paint ? read(paint, 4) : null,
+			rule: rule && { ...rule, eyes: rule.eyes.map((e) => ({ position: read(e.attributes.position, 3), index: /** @type {any} */ (cornersOf(e))?.slice() ?? null })) },
+			skinIndex: skinned ? read(g.attributes.skinIndex, 4) : null,
+			skinWeight: skinned ? read(g.attributes.skinWeight, 4) : null,
+			colour: g.attributes.color ? { array: read(g.attributes.color, g.attributes.color.itemSize), size: g.attributes.color.itemSize } : null
+		};
+	};
+	if (!up) {
+		// a shape changed in place is another one
+		const seen = [g, ...(rule?.eyes ?? [])].flatMap((e) => [e.uuid, e.index?.version ?? 0, ...Object.values(e.attributes).map((a) => a.version ?? a.data?.version)]);
+		return { away: true, ask: JSON.stringify([own, rule?.bones, rule?.areas, seen]), job, build: (grown) => {
+			const mine = grown ? null : job();
+			return mine && !small(mine) ? null : build(grown ?? growAll(/** @type {any} */ (mine)), null);
+		} };
+	}
+	return { away: false, ask: '', job, build: () => {
+		// a ground is worked out blade by blade as it is drawn, or it is a small one: neither is work for a worker
+		const mine = job();
+		const basis = basisOf(mine);
+		/** @type {ReturnType<typeof ground> | null} */
+		let field = null;
+		const gap = blade(fur, first) * 2.1 / (0.35 + fur.density);
+		const top = facing({ position: mine.position, index: mine.index }, up.toArray());
+		const area = areaOf(mine.position, top);
+		if (area > Math.min(most, 40000) * gap * gap) field = ground(mine.position, top, basis.painted, up, gap, most);
+		if (field) field.area = area;
+		else mine.count = want = Math.min(most, Math.max(50, Math.round(area / (gap * gap))));
+		return build(field ? null : growAll(mine, basis), field);
+	} };
 
 	/** @param {import('./furGrow.js').Grown | null} grown @param {ReturnType<typeof ground> | null} field one of the two */
 	function build(grown, field) {
@@ -362,7 +382,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		if (shells && grown?.under) {
 			const geometry = new THREE.InstancedBufferGeometry();
 			geometry.setIndex(g.index);
-			geometry.setAttribute('position', uneven ? new THREE.BufferAttribute(position, 3) : g.attributes.position);
+			geometry.setAttribute('position', uneven ? new THREE.BufferAttribute(read(g.attributes.position, 3).map((x, i) => x * even.getComponent(i % 3)), 3) : g.attributes.position);
 			geometry.setAttribute('aOut', new THREE.BufferAttribute(grown.under.aOut, 4, true));
 			geometry.setAttribute('aLay', new THREE.BufferAttribute(grown.under.aLay, 4, true));
 			if (g.attributes.uv) geometry.setAttribute('uv', g.attributes.uv);
@@ -383,7 +403,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		const at = new THREE.Vector3();
 		/** the coat trails a body that moves: a soft spring on one push for all of it */
 		const lag = new THREE.Vector3();
-		const mid = box.getCenter(new THREE.Vector3());
+		const mid = g.boundingBox.getCenter(new THREE.Vector3()).multiply(even);
 
 		let visible = true;
 		const there = () => {
@@ -593,7 +613,11 @@ const skins = new WeakMap();
 function skin(g) {
 	if (heavy(g)) return 0;
 	let a = skins.get(g);
-	if (a === undefined) skins.set(g, (a = areaOf(g.attributes.position.array.length === g.attributes.position.count * 3 ? g.attributes.position.array : read(g.attributes.position, 3), g.index?.array ?? null)));
+	if (a === undefined) {
+		const p = g.attributes.position, corners = cornersOf(g) ?? null;
+		// only its share of an animal: a big mesh is measured by some of its triangles
+		skins.set(g, (a = areaOf(p.isInterleavedBufferAttribute || p.normalized || p.array.length !== p.count * 3 ? read(p, 3) : p.array, corners, Math.ceil((corners?.length ?? p.count) / 30000))));
+	}
 	return a;
 }
 
@@ -667,6 +691,7 @@ export function scanFur(list, skinOf = () => null) {
 			e.coat?.wear(skinOf(mesh));
 			if (e.key === key) {
 				e.next = '';
+				if (jobs.has(mesh)) drop(mesh); // changed, and changed back
 				continue;
 			}
 			// a slider still being dragged
@@ -679,7 +704,10 @@ export function scanFur(list, skinOf = () => null) {
 		}
 		// growing costs time: somebody who switches fur on and off, or a mesh that keeps changing, does not get it every time
 		const start = performance.now();
-		if (start < Math.max(rest, rested.get(mesh) ?? 0)) {
+		let work = jobs.get(mesh);
+		if (work && (work.key !== key || work.geometry !== mesh.geometry || work.holder !== holder)) work = void drop(mesh); // its answer comes too late
+		if (work && !work.ready) continue;
+		if (!work && start < Math.max(rest, rested.get(mesh) ?? 0)) {
 			later(Math.max(rest, rested.get(mesh) ?? 0) - start + 5);
 			continue;
 		}
@@ -687,34 +715,41 @@ export function scanFur(list, skinOf = () => null) {
 			later(0);
 			continue;
 		}
-		let work = jobs.get(mesh);
-		if (work && (work.key !== key || work.geometry !== mesh.geometry || work.holder !== holder)) work = void drop(mesh); // its answer comes too late
-		if (work && !work.ready) continue;
 		until ||= performance.now() + 6;
 		/** @type {any} */
 		let coat = null;
 		try {
 			const plan = work?.plan ?? grow(mesh, holder, fur, l, herds.length, share, span, layers, grounds);
-			if (plan?.job && !work && canWork()) {
-				const { position, normal, uv, index, paint, skinIndex, skinWeight, colour, ...ask } = plan.job;
-				const asked = JSON.stringify(ask);
+			if (plan?.away && !work && workers() !== 'none') {
 				let old = recent.get(mesh.geometry);
-				if (old?.ask !== asked) recent.set(mesh.geometry, (old = { ask: asked, answer: growAway(plan.job) }));
-				const mine = { key, geometry: mesh.geometry, holder, plan, grown: /** @type {any} */ (null), ready: false, coat: /** @type {any} */ (null) };
+				if (old?.ask !== plan.ask) {
+					if (workers() === 'busy') continue; // asked again as soon as one is done
+					const job = plan.job();
+					recent.set(mesh.geometry, (old = { ask: plan.ask, answer: growAway(job, buffersIn(job)) }));
+				}
+				const mine = { key, geometry: mesh.geometry, holder, plan, grown: /** @type {any} */ (null), ready: false, coat: /** @type {any} */ (null), linking: null };
 				jobs.set(mesh, mine);
-				old.answer.then((grown) => {
-					[mine.grown, mine.ready] = [grown, true];
-					if (jobs.get(mesh) === mine) arraysChanged();
+				rested.set(mesh, start + QUIET);
+				const { answer } = old;
+				answer.then((grown) => {
+					// as long again as it took: a slider does not keep a phone busy
+					rested.set(mesh, performance.now() + Math.max(QUIET, performance.now() - start));
+					if (jobs.get(mesh) === mine) {
+						if (grown === undefined) drop(mesh), recent.delete(mesh.geometry), rested.delete(mesh); // no workers: the page does it
+						[mine.grown, mine.ready] = [grown, true];
+					}
+					arraysChanged(); // others may wait for a worker
 				});
 				continue;
 			}
-			coat = work?.coat ?? plan?.build(work?.grown ?? null) ?? null;
+			if (work) coat = work.coat ?? (work.grown ? work.plan.build(work.grown) : null); // null: it could not be grown, and is not tried again
+			else coat = plan?.build(null) ?? null;
 			const wait = work && coat && !work.coat ? link(coat) : null;
 			if (work && wait) {
 				const mine = work;
 				[mine.coat, mine.grown, mine.ready] = [coat, null, false];
-				wait.then(() => {
-					mine.ready = true;
+				mine.linking = wait.then(() => {
+					[mine.linking, mine.ready] = [null, true];
 					if (jobs.get(mesh) === mine) arraysChanged();
 				});
 				continue;
@@ -727,7 +762,7 @@ export function scanFur(list, skinOf = () => null) {
 		jobs.delete(mesh);
 		e?.coat?.dispose();
 		const cost = performance.now() - start;
-		rested.set(mesh, start + cost + Math.max(QUIET, cost * 10));
+		if (!work) rested.set(mesh, start + cost + Math.max(QUIET, cost * 10));
 		if (cost > 40) rest = start + cost * 3;
 		lit(skinOf(mesh));
 		coat?.wear(skinOf(mesh));

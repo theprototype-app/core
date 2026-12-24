@@ -8,6 +8,7 @@ import * as furRuntime from '../../src/lib/fur/furRuntime.js';
 import { FUR_LEVELS } from '../../src/lib/fur/furCore.js';
 import { isContentRoot } from '../../src/lib/cleanView.js';
 import { REDUCED_LAYER } from '../../src/lib/overloadGuard.js';
+import { growAll } from '../../src/lib/fur/furGrow.js';
 import { fine } from '../../src/lib/render/view.js';
 import { globalScene, globalRenderer } from '../../src/stores/sceneStore';
 
@@ -54,6 +55,19 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
+/** a stand-in for the browser's workers; the crew keeps them from one test to the next */
+const work = { jobs: 0, busy: 0, most: 0, fails: false };
+class Grower {
+	constructor() {
+		queueMicrotask(() => this.onmessage({ data: { up: true } }));
+	}
+	postMessage({ job }) {
+		work.jobs++;
+		work.most = Math.max(work.most, ++work.busy);
+		setTimeout(() => (work.busy--, this.onmessage({ data: work.fails ? { error: 'too much' } : { grown: growAll(job) } })), work.fails ? 1 : 30);
+	}
+	terminate() {}
+}
 describe('a furry object and its copies', () => {
 	it('a cloth keeps the painted coat: the coat would stand where the cloth hung at first', () => {
 		const mesh = root.children[0].children[0];
@@ -230,7 +244,37 @@ describe('a furry object and its copies', () => {
 		root.clear();
 		root.add(heavy, broken);
 		scan(6);
-		expect(coats(scene).map((c) => c.name)).toEqual(['fur-coat']);
+		expect(coats(scene).length).toBe(0); // no workers here: a mesh this size would stop the page
+	});
+	it('with workers it has hairs, and a setting that keeps changing is grown a few times, not every time', async () => {
+		Object.assign(work, { jobs: 0, most: 0, fails: false });
+		vi.stubGlobal('Worker', Grower);
+		const heavy = animal();
+		heavy.children[0].geometry = new THREE.SphereGeometry(0.5, 700, 400);
+		root.clear();
+		root.add(heavy);
+		await vi.waitFor(() => (scan(1), expect(coats(scene).map((c) => c.name)).toEqual(['fur-coat'])), 5000);
+		const was = work.jobs;
+		for (let i = 0; i < 40; i++) {
+			heavy.userData.fur = { length: 0.05, density: 0.3 + i / 100 };
+			clock += 20;
+			scene.updateMatrixWorld(true);
+			scanHair(root);
+			await new Promise((r) => setTimeout(r, 2));
+		}
+		expect(work.jobs - was).toBeLessThan(6);
+		expect(work.most).toBeLessThanOrEqual(2);
+		await vi.waitFor(() => (scan(1), expect(work.busy).toBe(0)), 5000);
+	});
+	it('what a worker could not grow stays without a coat: the page does not try the same', async () => {
+		Object.assign(work, { jobs: 0, fails: true });
+		vi.stubGlobal('Worker', Grower);
+		const [one, twin] = [animal(), animal()];
+		twin.children[0].geometry = one.children[0].geometry;
+		root.clear();
+		root.add(one, twin);
+		for (let i = 0; i < 10; i++) scan(1), await new Promise((r) => setTimeout(r, 10));
+		expect([work.jobs, coats(scene).length]).toEqual([1, 0]);
 	});
 	it('the undercoat gives back what it borrows from the mesh before it goes', () => {
 		const g = root.children[0].children[0].geometry;

@@ -1,15 +1,15 @@
 // GROWING A COAT (pure, lazy): from a mesh's numbers to what the graphics card gets, all of it here so that it can run in a worker
 // (furGrow.worker.js): a big animal takes a second on a desktop. Also PACKED here: a hair is about 50 bytes instead of 108. Directions
 // and shares need no 32 bits; only where a hair stands does.
-import { coatByRule } from './coatRule.js';
+import { coatByRule, eyesOf } from './coatRule.js';
 import { growCoat, weldNormals } from './coatCore.js';
 import { fringeOf } from './furFringe.js';
 
 /** @typedef {{ position: Float32Array, normal: Float32Array, uv: Float32Array | null, index: ArrayLike<number> | null, even: number[] | null, grass: boolean,
- *   paint: Float32Array | null, rule: { bones: import('./coatRule.js').Bone[], eyes: import('./coatRule.js').Eye[], areas: Record<string, number> | null } | null,
+ *   paint: Float32Array | null, rule: { bones: import('./coatRule.js').Bone[], eyes: { position: Float32Array, index: ArrayLike<number> | null }[], areas: Record<string, number> | null } | null,
  *   skinIndex: Float32Array | null, skinWeight: Float32Array | null, bones: number, colour: { array: Float32Array, size: number } | null,
  *   shells: boolean, fringe: number, count: number, way: number[], unit: number, lean: number, tuft: number, up: number[] | null }} Job
- * even = how much shorter each axis is than the longest | bones = how many the skeleton has | fringe = one hair in so many has a soft end, 0 = none */
+ * eyes = the meshes of its eyes, in the same pose at rest | even = how much shorter each axis is than the longest | bones = how many the skeleton has | fringe = one hair in so many has a soft end, 0 = none */
 /** @typedef {{ count: number, coat: Record<string, any>, soft: Record<string, any> | null, under: { aOut: Int8Array, aLay: Int16Array } | null, area: number, tuft: number, by: number }} Grown
  * tuft = what the packed way to a tuft is multiplied by | by = what a packed bone number is */
 
@@ -32,7 +32,7 @@ export function basisOf(job) {
 	const n = position.length / 3;
 	/** @type {import('./coatRule.js').Parts | null} */
 	const parts = job.rule ? { lock: new Float32Array(n), close: new Float32Array(n), hair: null, tone: 0 } : null;
-	const painted = job.paint ?? (job.rule && parts ? coatByRule({ position, normal: job.normal, index: job.index, skinIndex: /** @type {Float32Array} */ (job.skinIndex), skinWeight: /** @type {Float32Array} */ (job.skinWeight), ...job.rule, parts }) : null);
+	const painted = job.paint ?? (job.rule && parts ? coatByRule({ position, normal: job.normal, index: job.index, skinIndex: /** @type {Float32Array} */ (job.skinIndex), skinWeight: /** @type {Float32Array} */ (job.skinWeight), ...job.rule, eyes: job.rule.eyes.flatMap((e) => eyesOf(e.position, e.index)), parts }) : null);
 	// a file's numbers: the way made one long (none when it is no way), the length 0..1
 	if (painted)
 		for (let i = 0; i < painted.length; i += 4) {
@@ -105,3 +105,5 @@ export function growAll(job, basis = basisOf(job)) {
 
 /** every buffer of an answer, once: they are handed over, not copied @param {Grown} g */
 export const buffersOf = (g) => [...new Set([g.coat, g.soft, g.under].flatMap((o) => (o ? Object.values(o).map((a) => a.buffer) : [])))];
+/** the same of a job @param {Job} job @returns {ArrayBuffer[]} */
+export const buffersIn = (job) => /** @type {any} */ ([...new Set([job.position, job.normal, job.uv, job.index, job.paint, job.skinIndex, job.skinWeight, job.colour?.array, ...(job.rule?.eyes ?? []).flatMap((e) => [e.position, e.index])].flatMap((a) => (a ? [/** @type {any} */ (a).buffer] : [])))]);

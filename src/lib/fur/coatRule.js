@@ -5,6 +5,8 @@
 
 /** @typedef {{ name: string, parent: number, at: number[] }} Bone at = its joint at rest, in the mesh's own space */
 /** @typedef {{ at: number[], radius: number }} Eye */
+/** bones of one leg or tail that count: every point is measured against each of them */
+const LINKS = 64;
 /** what else is said of each point: lock = hairs draw into locks | close = short hairs, but many | hair = the way (3) and the length, in the mesh's own
  * units, of long hair on top of the coat: a mane, a forelock, a horse's tail; null without any
  * @typedef {{ lock: Float32Array, close: Float32Array, hair: Float32Array | null, tone: number }} Parts tone = the point whose colour the long hair has, the middle of the tail: a mane is the tail's colour */
@@ -118,7 +120,7 @@ export function coatByRule({ position, normal, index, skinIndex, skinWeight, bon
 		const chain = [i];
 		for (;;) {
 			const next = kids[b].find((k) => role[k] === r || (r === 'leg' && role[k] === 'toe'));
-			if (next === undefined) break;
+			if (next === undefined || chain.length >= LINKS) break;
 			pts.push(bones[(b = next)].at);
 			chain.push(b);
 		}
@@ -181,7 +183,7 @@ export function coatByRule({ position, normal, index, skinIndex, skinWeight, bon
 	const inside = mix(nose, 1, fwd, -0.12 * skull);
 	const muzzle = unit(sub(nose, bones[head].at));
 	const eyeAt = eyes.filter((e) => Math.hypot(...sub(e.at, bones[head].at)) < skull * 1.3);
-	const hinds = [...new Set(line.values())].filter((l) => l.role === 'leg' && l.rear).map((l) => l.pts[0]);
+	const hinds = [...new Set(line.values())].filter((l) => l.role === 'leg' && l.rear).slice(0, 8).map((l) => l.pts[0]);
 	const area = (/** @type {string} */ k) => (typeof areas?.[k] === 'number' && Number.isFinite(areas[k]) ? Math.min(2, Math.max(0, areas[k])) : usual(k));
 	const of = Object.fromEntries(AREAS.map((k) => [k, area(k)]));
 

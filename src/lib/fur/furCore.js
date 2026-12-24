@@ -139,12 +139,21 @@ export const furPaint = (g) => (g?.attributes?._fur?.itemSize === 4 && g.attribu
 
 /** parts no animal has fur on, by their own or their material's name */
 const BARE = /\b(eye|lid|lash|mouth|gum|tooth|teeth|fang|tongue|nose|nostril|claw|nail|hoof|hooves|horn|antler|beak|whisker)/i;
+/** The corners of a mesh's triangles, exactly as many as it says: a file can hold a list of another shape, or share one long buffer between many.
+ * @param {any} g @returns {ArrayLike<number> | null | undefined} null = none, its points are the corners; undefined = no list one can use */
+export function cornersOf(g) {
+	const i = g.index;
+	if (!i) return null;
+	if (i.itemSize !== 1 || i.isInterleavedBufferAttribute || !i.array) return undefined;
+	const n = Math.min(i.count, i.array.length);
+	return i.array.length === n ? i.array : i.array.subarray(0, n);
+}
 /** its biggest piece, measured once @type {WeakMap<any, number>} */
 const biggest = new WeakMap();
 /** @param {any} g */
 function loose(g) {
 	let s = biggest.get(g);
-	if (s === undefined) biggest.set(g, (s = g.attributes.position.count > 300000 ? Infinity : pieces(plain(g.attributes.position), g.index?.array ?? null).size.reduce((a, b) => Math.max(a, b), 0)));
+	if (s === undefined) biggest.set(g, (s = g.attributes.position.count > 300000 || (g.index && !(/** @type {any} */ (cornersOf(g))?.length <= 1800000)) ? Infinity : pieces(plain(g.attributes.position), cornersOf(g) ?? null).size.reduce((a, b) => Math.max(a, b), 0)));
 	return s;
 }
 /** @param {any} a @returns {Float32Array} */

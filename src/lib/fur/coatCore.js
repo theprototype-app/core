@@ -185,17 +185,17 @@ export function groundMap(position, index, painted, base, fine) {
 	return { data, w, h, lo, span };
 }
 
-/** @param {Float32Array} p @param {ArrayLike<number> | null} index */
-export function areaOf(p, index) {
+/** @param {Float32Array} p @param {ArrayLike<number> | null} index @param {number} [every] measure only one triangle in so many, for a share */
+export function areaOf(p, index, every = 1) {
 	let sum = 0;
 	const many = index ? index.length : p.length / 3;
-	for (let t = 0; t + 2 < many; t += 3) {
+	for (let t = 0; t + 2 < many; t += 3 * every) {
 		const a = (index ? index[t] : t) * 3, b = (index ? index[t + 1] : t + 1) * 3, c = (index ? index[t + 2] : t + 2) * 3;
 		const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
 		const one = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
 		if (Number.isFinite(one)) sum += one;
 	}
-	return sum;
+	return sum * every;
 }
 
 /** most sharp edges looked at for every hair: a box has 12, a model with many corners closes by itself */

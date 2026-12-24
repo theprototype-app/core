@@ -13,9 +13,15 @@ export function shapeName(raw) {
 	return name;
 }
 
+// what an array IS and how long, asked of the language and not of the array
+const TYPED = Object.getPrototypeOf(Float32Array.prototype);
+const ask = (/** @type {string | symbol} */ key) => /** @type {() => any} */ (Object.getOwnPropertyDescriptor(TYPED, key)?.get);
+const [kindOf, lengthOf] = [ask(Symbol.toStringTag), ask('length')];
+
 /** @param {any} raw @param {string} what @returns {Float32Array} a copy */
 function numbers(raw, what) {
-	if (Object.prototype.toString.call(raw) !== '[object Float32Array]' || !ArrayBuffer.isView(raw)) throw new Error(what + ' must be a Float32Array');
+	if (kindOf.call(raw) !== 'Float32Array') throw new Error(what + ' must be a Float32Array');
+	if (lengthOf.call(raw) > FACE_LIMITS.points * 3) throw new Error(what + ' has more than 200,000 points');
 	return new Float32Array(/** @type {Float32Array} */ (raw));
 }
 
@@ -41,9 +47,13 @@ export function readParts(raw) {
 			const name = shapeName(rawName);
 			if (names.has(name)) throw new Error('the shape "' + name + '" is there twice');
 			names.add(name);
-			bytes += (Number(p?.byteLength) || 0) + (Number(n?.byteLength) || 0);
-			if (bytes > FACE_LIMITS.callBytes) throw new Error('more than 24 MB of numbers in one call');
-			return { name, position: numbers(p, 'position'), normal: n === undefined || n === null ? null : numbers(n, 'normal') };
+			const kept = (/** @type {any} */ list, /** @type {string} */ what) => {
+				const copy = numbers(list, what);
+				bytes += copy.byteLength;
+				if (bytes > FACE_LIMITS.callBytes) throw new Error('more than 24 MB of numbers in one call');
+				return copy;
+			};
+			return { name, position: kept(p, 'position'), normal: n === undefined || n === null ? null : kept(n, 'normal') };
 		});
 		return { mesh, shapes: list, remove: Array.from(remove, (r) => String(r).slice(0, 64)) };
 	});

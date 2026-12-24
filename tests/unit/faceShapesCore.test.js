@@ -92,7 +92,19 @@ describe('what a call may hold', () => {
 		expect(() => readParts([...row(), ...row()])).toThrow('each once');
 		expect(() => readParts([{ mesh: 'Head', shapes: [] }])).toThrow('no shapes');
 		expect(() => readParts([{ mesh: 'Head', shapes: [{ name: 'a', position: move(1) }, { name: ' a', position: move(1) }] }])).toThrow('twice');
-		expect(() => readParts([{ mesh: 'Head', shapes: [0, 1].map((i) => ({ name: 'n' + i, position: new Float32Array(4e6) })) }])).toThrow('24 MB');
+		const big = (mesh) => ({ mesh, shapes: Array.from({ length: 8 }, (_, i) => ({ name: 'n' + i, position: new Float32Array(600_000) })) });
+		expect(() => readParts([big('a')])).not.toThrow();
+		expect(() => readParts([big('a'), big('b')])).toThrow('24 MB');
+		expect(() => readParts(row({ position: new Float32Array(600_003) }))).toThrow('200,000');
+	});
+	it('asks what an array is, not what it says it is', () => {
+		class Small extends Float32Array {
+			get byteLength() { return 0; }
+			get length() { return 9; }
+		}
+		expect(() => readParts(row({ position: new Small(600_003) }))).toThrow('200,000');
+		expect(() => readParts(['a', 'b'].map((mesh) => ({ mesh, shapes: Array.from({ length: 8 }, (_, i) => ({ name: 'n' + i, position: new Small(600_000) })) })))).toThrow('24 MB');
+		for (const Other of [Float64Array, Uint8Array]) expect(() => readParts(row({ position: Object.defineProperty(new Other(9), Symbol.toStringTag, { value: 'Float32Array' }) }))).toThrow('Float32Array');
 	});
 	it('fits the mesh: points, reach, finite, normals', () => {
 		const part = (o) => ({ mesh: 'Head', remove: [], shapes: [{ name: 'a', position: move(1), normal: null, ...o }] });

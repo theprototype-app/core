@@ -110,6 +110,16 @@ h.run(async () => {
 	await h.eventually(() => facts(A.page, plain), (f) => shape(f, 'blink', 0.05, 0.7) && !Object.keys(f.held).length, '4. A sees it, and no row holds it', 5000);
 	await B.page.waitForTimeout(1500);
 	h.check(shape(await facts(B.page, plain), 'blink', 0.05, 0), '4. B does not');
+	const written = await A.page.evaluate(async (u) => {
+		const s = window.__tp.test.v1;
+		let root = null;
+		s.objectsGroup.subscribe((g) => (root = g.getObjectByProperty('uuid', u)))();
+		const b = await s.fileHandler.gltfBytesFor([root], { binary: true });
+		const json = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 20, new DataView(b).getUint32(12, true))));
+		return json.meshes.map((m) => m.weights ?? null);
+	}, plain);
+	h.check(written.length > 0 && written.every((w) => w && w.every((x) => x === 0)), '4. an export does not write it: ' + short(written));
+	await h.eventually(() => facts(A.page, plain), (f) => shape(f, 'blink', 0.05, 0.7), '4. and it is still shown after that', 5000);
 	await show({ blink: 0.2 });
 	await h.eventually(() => facts(A.page, plain), (f) => shape(f, 'blink', 0.05, 0.2), '4. it can go back down', 5000);
 	await call(A.page, 'faces', plain, '', { unload: true });

@@ -22,6 +22,7 @@ import { renderPaused } from './overloadGuard';
 import { sceneBatchOpen } from '../stores/sceneStore';
 import { loading as sceneLoading } from './sceneLoader';
 import { safeStorage } from './safeStorage';
+import { filming } from './filmClock.js';
 import { xrThresholds, XR_START_LEVEL, XR_FRAMEBUFFER_SCALE, PHONE_START_LEVEL, isPhoneLike, phoneThresholds } from './qualityGovernorCore';
 import { globalRenderer } from '../stores/sceneStore';
 import { lodBias } from './lod';
@@ -180,6 +181,11 @@ export function noteFrameForQuality(ms) {
 	}
 	if (wasHidden) {
 		wasHidden = false;
+		governor.forget();
+		return;
+	}
+	// a film waits for each picture (recording/offlineRender.js): slow is no reason for a step in the middle of it
+	if (filming()) {
 		governor.forget();
 		return;
 	}

@@ -24,6 +24,7 @@ import { get } from 'svelte/store';
 import { frameCanvas, frameCount } from '../render/view.js'; // 100 C1: the Cinematic view's canvas when it draws
 import { globalRenderer, globalScene, isVRMode, isLocked } from '../../stores/sceneStore';
 import { isPhoneDevice, qualityState } from '../qualityGovernor';
+import { cinematicState, cinematicView } from '../cinematic/cinematicState.js';
 import { PHONE_START_LEVEL } from '../qualityGovernorCore';
 import { recordingState, recordingPrefs, IDLE_RECORDING, exportJob, frameExact } from './recordingStores.js';
 import { coerceRecordingPrefs, coverRect, recordingFileName } from './recordingCore.js';
@@ -136,6 +137,8 @@ export async function startExport(override) {
 	const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d', { alpha: plan.alpha, willReadFrequently: plan.path === 'gif' }));
 	const name = recordingFileName(prefs.mode, new Date(), plan.ext);
 	recordingState.set({ ...IDLE_RECORDING, status: 'preparing', duration: plan.duration });
+	// the Cinematic view may have stepped down while it was live: a film is drawn in the quality that was picked
+	if (get(cinematicState).dropped) await (await cinematicView()).requalify();
 	// 102b-sound: the take's sound, rendered offline to the file's own clock before the first frame
 	/** @type {import('./exportSinks.js').SinkAudio | null} */
 	let audio = null;

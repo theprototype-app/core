@@ -4,6 +4,7 @@
 //   1c. an animal with bones, a texture and colours of its corners is drawn too (WebGPU takes eight vertex buffers)
 //   1d. a shape key that moves its skin takes its coat along
 //   2. leaving gives the material back, and the standard view draws the fur again
+//   3. grass on a big ground (its blades are worked out in the shader) compiles and is drawn
 //   APP_URL=https://theprototype.app:7231/ e2e-slot --dev $PWD 7231 -- env E2E_GPU=1 node tests/e2e/fur-cinematic.test.cjs   (SHOTS=<dir> keeps the picture)
 const h = require('./helpers.cjs');
 const fs = require('fs');
@@ -200,5 +201,51 @@ h.run(async () => {
 	});
 	h.check(left === 0, `2. no node is left on the fur (${left})`);
 	await h.eventually(() => strands(page), (x) => x.length === 3 && x.every((c) => c.strands >= 200), '2. and the fur is still there', 10000);
+
+	// ---- 3
+	const field = await page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		const ground = s.addObjects.spawnAtPoint('/create box', [0, 0, 0]);
+		ground.scale.set(200, 0.1, 200);
+		ground.updateMatrixWorld(true);
+		s.objectActions.deselectObject();
+		s.furActions.setObjectFur(ground.uuid, { preset: 'meadow', color: '#00ff00', tip: '#00ff00' });
+		return ground.uuid;
+	});
+	await h.eventually(() => strands(page), (x) => x.some((c) => c.uuid === field && c.field), '3. premise: the big ground draws rings of blades', 30000);
+	await page.evaluate(() => void window.__tp.test.v1.cinematicState.setCinematic(true));
+	await h.eventually(() => mode(page), (m) => m === 'on', '3. the view comes on with a meadow', 60000);
+	await page.waitForTimeout(1500);
+	const after = await page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug().errors);
+	h.check(after.length === d.errors.length, `3. no error (${JSON.stringify(after.slice(d.errors.length)).slice(0, 400)})`);
+	if ((await mode(page)) === 'on') {
+		await page.evaluate((id) => {
+			let scene;
+			window.__tp.test.v1.globalScene.subscribe((y) => (scene = y))();
+			window.__meadow = scene.children.find((o) => o.name === 'fur-coat' && o.userData.coatOf === id);
+		}, field);
+		const share = await page.evaluate(async () => {
+			const view = await window.__tp.test.v1.cinematicState.cinematicView();
+			const read = async () => {
+				const img = new Image();
+				img.src = await view.grabCinematic();
+				await img.decode();
+				const c = document.createElement('canvas');
+				[c.width, c.height] = [img.width, img.height];
+				const x = c.getContext('2d');
+				x.drawImage(img, 0, 0);
+				return x.getImageData(0, 0, c.width, c.height).data;
+			};
+			const a = await read();
+			window.__meadow.visible = false;
+			await new Promise((r) => setTimeout(r, 500));
+			const b = await read();
+			window.__meadow.visible = true;
+			let n = 0;
+			for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) >= 30) n++;
+			return n / (a.length / 4);
+		});
+		h.check(share > 0.05, `3. the meadow is in the picture (${(share * 100).toFixed(1)} % of it)`);
+	} else h.check(false, '3. the meadow is in the picture (the view is off)');
 	await h.finish(browser);
 });

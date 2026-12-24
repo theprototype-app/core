@@ -56,12 +56,13 @@ export function furNodes({ T }, u, shells, skinned, field, face = false) {
 	const blade = () => {
 		const [area, eye, base] = ['fuArea', 'fuEye', 'fuBase'].map(live);
 		const luck = (/** @type {any} */ i, /** @type {any} */ j, /** @type {any} */ k) => {
+			// WGSL shifts a vector by a vector only: a plain number there is no shader, and the whole view goes off
 			const v = uvec3(ivec3(i, j, k)).mul(1664525).add(1013904223).toVar();
 			const turn = () => (v.x.addAssign(v.y.mul(v.z)), v.y.addAssign(v.z.mul(v.x)), v.z.addAssign(v.x.mul(v.y)));
 			turn();
-			v.assign(v.bitXor(v.shiftRight(16)));
+			v.assign(v.bitXor(v.shiftRight(uvec3(16))));
 			turn();
-			return vec3(v.shiftRight(8)).div(16777216);
+			return vec3(v.shiftRight(uvec3(8))).div(16777216);
 		};
 		const across = int(eye.w.add(0.5));
 		const all = across.mul(across);

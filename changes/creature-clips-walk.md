@@ -1,1 +1,0 @@
-- Four-legged clips: a calmer walk. The head stays level, the paws land nearly on one line, and the hind paw steps close to the front print.

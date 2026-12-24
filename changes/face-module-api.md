@@ -1,2 +1,0 @@
-- **Official modules can give your model a face**: `api.setShapes` adds shapes such as a blink to the model you have selected, as one undo step. Everyone in the session sees them, and they save with the scene. `api.holdFace` shows a face, on your screen only or for everyone.
-- **Undoing a replaced model** now waits while another person is editing it, and a viewer can no longer do it.

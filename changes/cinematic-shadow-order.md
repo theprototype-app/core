@@ -1,1 +1,0 @@
-- In the Cinematic view, a head of hair or a coat of fur at the front of the picture is drawn with its own hairs. Now and then it showed large flat patches.

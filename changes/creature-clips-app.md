@@ -1,1 +1,0 @@
-- An animal on four legs can get its movement from its own skeleton: idle, walk, trot, gallop, sit and howl, picked by how fast it moves. Object menu, Character, Make four-legged clips; the AI can do it too.

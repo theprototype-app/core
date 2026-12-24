@@ -68,3 +68,19 @@ export function rememberArrays(renderer) {
 		return n;
 	};
 }
+
+/**
+ * A start that fails while its programs still compile: three goes on through the scene one object at a time, also after the
+ * renderer is disposed, and marks the sky's own texture (back in the scene by then) as new. It lives only on the graphics
+ * card, so the standard view has nothing to upload and threw on every frame. So the compile ends at the object it is at, and
+ * the scene is given back after that. @param {any} renderer three's WebGPURenderer @param {Promise<any> | null | undefined} compiling
+ * @param {number} [ms] the longest wait @returns {Promise<void>}
+ */
+export async function stopCompile(renderer, compiling, ms = 5000) {
+	if (!compiling) return;
+	if (renderer._nodes?.getForRenderAsync) renderer._nodes.getForRenderAsync = () => Promise.reject(new Error('the view is off'));
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
+	let timer;
+	await Promise.race([compiling.catch(() => {}), new Promise((resolve) => (timer = setTimeout(resolve, ms)))]);
+	clearTimeout(timer);
+}

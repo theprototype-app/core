@@ -340,12 +340,13 @@ export async function characterLocomotion(spec) {
 }
 
 /**
- * Skin points of the front and hind toe bones at rest, in the model's own space: where its paws end and touch the ground.
+ * Skin points of the front and hind toe bones and of the head at rest, in the model's own space: where its paws end and touch
+ * the ground, and how long its face is.
  * @param {any} root @param {any[]} rows @param {Matrix4[]} rest each row's rest matrix in the model's space
  */
-function toeSkin(root, rows, rest) {
+function creatureSkin(root, rows, rest) {
 	/** @type {Record<string, number[][]>} */
-	const out = { F: [], H: [] };
+	const out = { F: [], H: [], head: [] };
 	const at = new Map(rows.map((r, i) => [r.name, i]));
 	const p = new Vector3(), v = new Vector3(), sum = new Vector3();
 	root.traverse((/** @type {any} */ mesh) => {
@@ -359,15 +360,15 @@ function toeSkin(root, rows, rest) {
 		for (let i = 0; i < spot.count; i++) {
 			let best = 0;
 			for (let k = 1; k < 4; k++) if (weight.getComponent(i, k) > weight.getComponent(i, best)) best = k;
-			const toe = /^([FH])Toe[LR]$/.exec(names[index.getComponent(i, best)]);
-			if (!toe) continue;
+			const name = names[index.getComponent(i, best)], to = /^(Head|Jaw)$/.test(name) ? 'head' : /^([FH])Toe[LR]$/.exec(name)?.[1];
+			if (!to) continue;
 			p.fromBufferAttribute(spot, i);
 			sum.set(0, 0, 0);
 			for (let k = 0; k < 4; k++) {
 				const w = weight.getComponent(i, k), m = w > 0 ? pull[index.getComponent(i, k)] : null;
 				if (m) sum.addScaledVector(v.copy(p).applyMatrix4(m), w);
 			}
-			out[toe[1]].push(sum.toArray());
+			out[to].push(sum.toArray());
 		}
 	});
 	return out;
@@ -392,15 +393,17 @@ function creatureBlocker(root, names, reset) {
 /**
  * creature: idle, walk, trot, gallop, sit and howl for an animal on four legs, made from its own skeleton, with the
  * Animation states graph that ties them together. ONE undo step. Everything is made before anything is written.
- * @param {any} spec {object, reset?}
+ * @param {any} spec {object, animal?: 'wolf' | 'cat', reset?} without animal its body decides
  */
 export async function creatureCharacter(spec) {
+	if (spec?.animal !== undefined && spec.animal !== 'wolf' && spec.animal !== 'cat') return { error: 'animal: "wolf" (dogs and foxes too) or "cat"; leave it out and its body decides' };
 	const root = rootOf(spec?.object);
 	if (!root) return { error: refProblem(spec?.object) };
 	if (!hasAnimatedImport(root.uuid)) return { error: label(root) + ' has no skeleton yet. Give it one first: bones with four-leg landmarks (create_bones)' };
 	const { fitCreature, creatureClipsFor, restMatrices } = await import('./creatureFit.js');
 	const rows = restRowsOf(root.uuid);
-	const fit = fitCreature(rows, { toes: toeSkin(root, rows, restMatrices(rows)) });
+	const { head, ...toes } = creatureSkin(root, rows, restMatrices(rows));
+	const fit = fitCreature(rows, { toes, head, animal: spec.animal });
 	if ('error' in fit) return { error: label(root) + ' cannot take the four-legged clips: ' + fit.error + '. The clips need the bone names the four-leg landmarks of create_bones make' };
 	const made = creatureClipsFor(fit, Math.max(Math.abs(root.getWorldScale(new Vector3()).y), 0.001));
 	const names = made.clips.map((c) => c.name);
@@ -440,12 +443,13 @@ export async function creatureCharacter(spec) {
 		ok: true,
 		uuid: root.uuid,
 		object: root.name,
+		animal: fit.animal,
 		clips: names,
 		states: made.graph.states.map((/** @type {any} */ s) => s.name),
 		speeds: { walk: move.walkSpeed, run: move.runSpeed, sprint: move.sprintSpeed },
 		params: { sit: 'yes / no: sit down and stay, or stand up', howl: 'trigger: howl once, standing or sitting' },
 		...(made.short.length ? { warning: 'The feet do not reach every step in ' + made.short.join(', ') + ': look at them from the side' } : {}),
-		note: 'It idles now, and walks, trots and gallops by how fast ' + label(root) + ' moves (m/s in speeds). Set sit and howl with a Set Animation Parameter node or in Animation states. After resizing the model call this again with reset: true: the speeds follow its size. One undo step.'
+		note: (spec.animal ? '' : 'It moves like a ' + fit.animal + ', by its body: animal: "' + (fit.animal === 'cat' ? 'wolf' : 'cat') + '" with reset: true if that is wrong. ') + 'It idles now, and walks, trots and gallops by how fast ' + label(root) + ' moves (m/s in speeds). Set sit and howl with a Set Animation Parameter node or in Animation states. After resizing the model call this again with reset: true: the speeds follow its size. One undo step.'
 	};
 }
 

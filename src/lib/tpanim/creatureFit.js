@@ -5,7 +5,7 @@
 //
 // Pure: three's maths only (the unit suite runs it in Node). Loaded when a creature action is called, never before.
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import { measure, creatureClips, creatureGraph } from './creatureClips.js';
+import { measure, creatureClips, creatureGraph, ANIMALS } from './creatureClips.js';
 
 /** @typedef {{name: string, parent: number, t: number[], q: number[], s: number[]}} RestRow a node at rest, parents first (animatedImports.restRowsOf) */
 
@@ -34,11 +34,30 @@ export function restMatrices(rows) {
 }
 
 /**
+ * Which animal does this body move like? A cat has a short face for the width of its head AND a long tail; anything less clear
+ * is a wolf. Face / width measured on our models: cat 0.6; fox and wolf heads 0.82 to 1.08; horse 2.2.
+ * Tail / shoulder height: cat 1.25, wolf 1.0.
+ * @param {{name: string, matrix: number[]}[]} joints @param {Vector3[]} head skin points, both in the maker's frame
+ */
+function animalOf(joints, head) {
+	if (!head.length) return 'wolf';
+	const at = (/** @type {{matrix: number[]}} */ j) => new Vector3().fromArray(j.matrix, 12);
+	const named = (/** @type {string} */ n) => at(/** @type {any} */ (joints.find((j) => j.name === n)));
+	const skull = named('Head').x, face = head.reduce((m, p) => Math.max(m, p.x), -Infinity) - skull;
+	const wide = head.reduce((m, p) => Math.max(m, p.z), -Infinity) - head.reduce((m, p) => Math.min(m, p.z), Infinity);
+	const links = joints.filter((j) => /^Tail\d+$/.test(j.name)).map(at);
+	// bones sit at the start of their link, so the last link counts as long as the others
+	const tail = (links.length / Math.max(1, links.length - 1)) * links.reduce((sum, p, i) => sum + (i ? p.distanceTo(links[i - 1]) : 0), 0);
+	return face < wide * 0.7 && tail > named('FUpperL').y * 0.9 ? 'cat' : 'wolf';
+}
+
+/**
  * Measure an animal in the scene.
  * @param {RestRow[]} rows
- * @param {{toes?: Record<string, number[][]>}} [opts] toes = skin points of each front / hind toe bone ({F, H}) in the model's
+ * @param {{toes?: Record<string, number[][]>, head?: number[][], animal?: string}} [opts] toes = skin points of each front / hind toe bone ({F, H}) in the model's
  *   own space: the lowest is the ground, the foremost is where a paw ends. Without them the ground is the model's y = 0
- * @returns {{M: any, rows: RestRow[], rest: Matrix4[], links: Map<string, {row: number, from: string | null}>} | {error: string}}
+ *   head = skin points of the head and jaw, the same way; animal = which one it moves like (ANIMALS), without it its body decides
+ * @returns {{M: any, animal: string, rows: RestRow[], rest: Matrix4[], links: Map<string, {row: number, from: string | null}>} | {error: string}}
  */
 export function fitCreature(rows, opts = {}) {
 	const missing = missingCreatureBones(rows.map((r) => r.name));
@@ -87,7 +106,8 @@ export function fitCreature(rows, opts = {}) {
 		const last = pts.reduce((m, p) => (ahead(p) > ahead(m) ? p : m));
 		toeTip[end] = [ahead(last), last[1] - ground];
 	}
-	return { M: measure(joints, { toeTip }), rows, rest, links };
+	const animal = opts.animal ?? animalOf(joints, (opts.head ?? []).map((p) => new Vector3().fromArray(p).applyMatrix4(frame)));
+	return { M: measure(joints, { toeTip, style: ANIMALS[animal] }), animal, rows, rest, links };
 }
 
 /**

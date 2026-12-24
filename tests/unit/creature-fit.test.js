@@ -89,6 +89,29 @@ describe('creature clips for an animal in the scene', () => {
 		for (const bone of ['Root', 'FToeL', 'HToeR']) expect(b[bone].y - a[bone].y).toBeCloseTo(1.5, 3);
 	});
 
+	const skull = (/** @type {number} */ face) => [[0.33 + face, 0.44, 0], [0.33, 0.47, 0.06], [0.33, 0.47, -0.06]];
+	const tailed = (/** @type {any[]} */ r, /** @type {number} */ k) => r.map((b) => (/^Tail[2-9]/.test(b.name) ? { ...b, t: b.t.map((/** @type {number} */ v) => v * k) } : b));
+	const long = tailed(plain, 1.4);
+	it.each([
+		['a short face and a long tail', long, skull(0.07), 'cat'],
+		['a long face and a long tail (a fox)', long, skull(0.12), 'wolf'],
+		['a short face and a short tail (a pug)', tailed(plain, 0.4), skull(0.07), 'wolf'],
+		['no skin on its head', long, [], 'wolf']
+	])('%s: it moves like the right animal, and a named one wins', (_, r, head, animal) => {
+		expect(ok(fitCreature(r, { head })).animal).toBe(animal);
+		for (const named of ['wolf', 'cat']) expect(ok(fitCreature(r, { head, animal: named })).animal).toBe(named);
+	});
+	it('a turned and lifted model is the same animal', () => {
+		const head = skull(0.07).map((p) => new THREE.Vector3().fromArray(p).applyMatrix4(turned).toArray());
+		expect(ok(fitCreature(tailed(rows({ place: turned }), 1.4), { head })).animal).toBe('cat');
+	});
+	it('a cat keeps its feet in reach and moves its own way', () => {
+		const cat = creatureClipsFor(ok(fitCreature(plain, { animal: 'cat' }))), wolf = creatureClipsFor(ok(fitCreature(plain, { animal: 'wolf' })));
+		expect(cat.clips.map((c) => c.name)).toEqual(wolf.clips.map((c) => c.name));
+		const tail = (/** @type {any} */ of) => posed(plain, of.clips.find((/** @type {any} */ c) => c.name === 'Walk'), 9).Tail3.y;
+		expect(tail(cat)).toBeGreaterThan(tail(wolf) + 0.03); // carried high
+	});
+
 	it('names the clips in which the feet do not reach, and only those', () => {
 		expect(creatureClipsFor(ok(fitCreature(plain))).short).toEqual([]);
 		// hind legs as short as half the front ones cannot make these steps

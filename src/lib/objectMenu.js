@@ -255,12 +255,12 @@ function vectorMenuRows(object, targets, multi, locked, lockedTooltip) {
 }
 
 /** Character ▸ Make four-legged clips: the tool's own action (animate_parts creature); asked for by hand, so clips and
- * states of the same names are replaced (one undo) @param {string} uuid */
-async function makeCreatureClips(uuid) {
+ * states of the same names are replaced (one undo) @param {string} uuid @param {'wolf' | 'cat'} [animal] without it its body decides */
+async function makeCreatureClips(uuid, animal) {
 	const { animateParts } = await import('./tpanim/animateParts.js');
-	const made = /** @type {any} */ (await animateParts(/** @type {any} */ ({ action: 'creature', object: uuid, reset: true })));
+	const made = /** @type {any} */ (await animateParts(/** @type {any} */ ({ action: 'creature', object: uuid, animal, reset: true })));
 	const { showToast } = await import('../stores/appStore');
-	showToast(made.error ?? 'Made ' + made.clips.length + ' clips. It now walks, trots and gallops by how fast it moves; sit and howl are in Animation states');
+	showToast(made.error ?? 'Made ' + made.clips.length + ' clips, moving like a ' + made.animal + '. It now walks, trots and gallops by how fast it moves; sit and howl are in Animation states');
 }
 
 /**
@@ -1038,7 +1038,11 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 								icon: 'person-standing',
 								disabled: locked,
 								tooltip: locked ? lockedTooltip : 'Idle, walk, trot, gallop, sit and howl, made from this animal\u2019s own skeleton and played by how fast it moves (one undo)',
-								action: () => makeCreatureClips(uuid)
+								children: [
+									{ label: 'Pick by its body', icon: 'sparkles', disabled: locked, tooltip: 'A short face and a long tail move like a cat, any other animal like a wolf', action: () => makeCreatureClips(uuid) },
+									{ label: 'Moves like a wolf or dog', icon: 'footprints', disabled: locked, action: () => makeCreatureClips(uuid, 'wolf') },
+									{ label: 'Moves like a cat', icon: 'footprints', disabled: locked, action: () => makeCreatureClips(uuid, 'cat') }
+								]
 							}
 						]
 					: [])

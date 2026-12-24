@@ -30,7 +30,7 @@ const heavy = (g) => g.attributes.position.count > most() || (!!g.index && !(/**
 const BONES = 512;
 const EYES = 8;
 /** without workers only a small one grows: it stops the page */
-const small = (/** @type {import('./furGrow.js').Job} */ job) => job.position.length <= 180000 && job.bones <= 128;
+const small = (/** @type {import('./furGrow.js').Job} */ job) => job.position.length <= 180000 && (job.index?.length ?? 0) <= 360000 && job.bones <= 128;
 /** what makes the hairs themselves; the rest is only numbers for the shader */
 const SHAPE = /** @type {const} */ (['kind', 'density', 'comb', 'clump']);
 const QUIET = 300;
@@ -60,6 +60,11 @@ function link(coat) {
 }
 /** the last answer for a geometry: a herd of one model is grown once @type {WeakMap<any, { ask: string, answer: Promise<import('./furWork.js').Answer> }>} */
 const recent = new WeakMap();
+/** a number of its own for every attribute: one put in the place of another starts at the same version @type {WeakMap<any, number>} */
+const names = new WeakMap();
+let named = 0;
+/** @param {any} a */
+const nameOf = (a) => (a ? (names.get(a) ?? (names.set(a, ++named), named)) + '.' + (a.version ?? a.data?.version) : '');
 /** @type {ReturnType<typeof furGovernor> | null} */
 let governor = null;
 /** @type {keyof typeof FUR_LEVELS | null} */
@@ -197,7 +202,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 	/** how broad a blade of grass is, in the coat's own space: the taller, the finer for its height @param {import('./furCore.js').Fur} f @param {number} scale */
 	const blade = (f, scale) => (0.0042 * (Math.max(f.length, 1e-3) / 0.07) ** 0.45) / scale;
 	/** a hair's length in the coat's own space @param {import('./furCore.js').Fur} f @param {number} scale */
-	const long = (f, scale) => (grass ? f.length : f.length * span * holder.matrixWorld.getMaxScaleOnAxis()) / scale;
+	const long = (f, scale) => (grass ? f.length : f.length * l.short * span * holder.matrixWorld.getMaxScaleOnAxis()) / scale;
 	const most = Math.max(120, Math.round((grass ? l.blades / mown(grounds) : (l.strands * (0.25 + 0.75 * fur.density)) / thinner(l, many)) * share));
 	const fine = parts4 ? finer(fur, l, many) : 1;
 	let want = Math.round(most * fine);
@@ -243,7 +248,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 	};
 	if (!up) {
 		// a shape changed in place is another one
-		const seen = [g, ...(rule?.eyes ?? [])].flatMap((e) => [e.uuid, e.index?.version ?? 0, ...Object.values(e.attributes).map((a) => a.version ?? a.data?.version)]);
+		const seen = [g, ...(rule?.eyes ?? [])].flatMap((e) => [e.uuid, nameOf(e.index), ...Object.values(e.attributes).map(nameOf)]);
 		return { away: true, ask: JSON.stringify([own, rule?.bones, rule?.areas, seen]), job, build: (grown) => {
 			const mine = grown ? null : job();
 			return mine && !small(mine) ? null : build(grown ?? growAll(/** @type {any} */ (mine)), null);
@@ -495,10 +500,12 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 				u.hsView.value.w = (target ? target.samples > 0 : renderer.getContext?.()?.getContextAttributes?.()?.antialias) ? 0 : 1;
 				u.hsForm.value.w = fine > 1 && !u.hsView.value.w ? 0.6 : 1.1;
 				ball.copy(around);
-				const seen = shown && frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth).intersectsSphere(ball);
+				let seen = shown && frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth).intersectsSphere(ball);
 				if (seen) unseen = 0;
 				const far = Math.max(0.05, ball.distanceToPoint(q3.setFromMatrixPosition(camera.matrixWorld)));
 				const wide = camera.isOrthographicCamera ? 1 : (u.hsForm.value.x * u.hsView.value.x) / far;
+				// a small device: far away the painted coat does, hairs a few pixels long cost as much as they show little
+				if (!grass && l.least && !camera.isOrthographicCamera && (u.fuForm.value.x * u.hsView.value.x) / far < l.least) seen = false;
 				if (m.name === 'fur-coat') {
 					drawn = field ? n : Math.ceil(n * Math.min(1, Math.max(0.05, wide / u.hsForm.value.w)));
 					if (field) field.look(q3.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(m4.copy(whole).invert()));
@@ -542,7 +549,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			const reach = hair * scale;
 			// a long coat has a short undercoat (its layers would stand too far apart and show as dashes), so its hairs close it
 			const under = Math.min(1, 0.05 / Math.max(f.length, 1e-3));
-			const width = grass ? blade(f, scale) * scale : ((shells ? (fine > 1 ? 1.9 : 2.2) + 1.8 * (1 - under) : 4) * roots.area * scale * scale) / (Math.max(1, want) * reach);
+			const width = grass ? blade(f, scale) * scale : (l.cover * (shells ? (fine > 1 ? 1.9 : 2.2) + 1.8 * (1 - under) : 4) * roots.area * scale * scale) / (Math.max(1, want) * reach);
 			u.hsForm.value.set(Math.min(width, reach * (grass ? 0.12 : 0.09)), 0, under, u.hsForm.value.w || 1.1);
 			u.fuCell.value = (0.4 + f.density) / (Math.max(hair * u.hsForm.value.z, (hair * 0.025) / Math.max(f.length, 1e-3)) * 0.026);
 		}
@@ -719,6 +726,7 @@ export function scanFur(list, skinOf = () => null) {
 		/** @type {any} */
 		let coat = null;
 		try {
+			if (!work && fur.kind !== 'grass' && !recent.has(mesh.geometry) && workers() === 'busy') continue; // its turn comes
 			const plan = work?.plan ?? grow(mesh, holder, fur, l, herds.length, share, span, layers, grounds);
 			if (plan?.away && !work && workers() !== 'none') {
 				let old = recent.get(mesh.geometry);

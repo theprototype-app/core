@@ -11,7 +11,7 @@ let idle;
 const MEN = 2;
 const IDLE = 15000;
 /** ms one coat may take: a horse is 0.6 s on a desktop and 1.9 s on a phone */
-const LONGEST = 20000;
+const LONGEST = 30000;
 
 /** @param {Man} who @param {Answer} answer */
 function finish(who, answer) {
@@ -55,7 +55,12 @@ export const workers = () => (failed > 1 || typeof Worker === 'undefined' ? 'non
 /** Only when workers() says free. @param {import('./furGrow.js').Job} job handed over: its arrays are gone afterwards @param {ArrayBuffer[]} buffers of them @returns {Promise<Answer>} */
 export const growAway = (job, buffers) => new Promise((done) => start(job, buffers, done));
 /** apart, so that the clock does not keep the job @param {(a: Answer) => void} done */
-const clock = (/** @type {Man} */ who, done) => ({ done, timer: setTimeout(() => fire(who, 'it took too long'), LONGEST) });
+const clock = (/** @type {Man} */ who, done) => ({ done, timer: setTimeout(() => late(who), LONGEST) });
+/** a page that slept finds the clock run out and the answer waiting: that one is read first @param {Man} who */
+function late(who) {
+	const { job } = who;
+	if (job) job.timer = setTimeout(() => who.job === job && fire(who, 'it took too long'), 200);
+}
 /** @param {import('./furGrow.js').Job} job @param {ArrayBuffer[]} buffers @param {(a: Answer) => void} done */
 function start(job, buffers, done) {
 	/** @type {Man} */
@@ -67,6 +72,7 @@ function start(job, buffers, done) {
 		console.log('fur grows on the page, no worker here:', error);
 		return done(undefined);
 	}
+	clearTimeout(idle); // or the crew goes home in the middle of it
 	who.job = clock(who, done);
 	try {
 		who.worker.postMessage({ job }, buffers);

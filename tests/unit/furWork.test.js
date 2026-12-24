@@ -53,7 +53,7 @@ describe('the workers that grow coats', () => {
 	it('one that hangs is let go, and the other goes on', async () => {
 		const [a, b] = [W.growAway('a', []), W.growAway('b', [])];
 		made.forEach(up);
-		vi.advanceTimersByTime(12000);
+		vi.advanceTimersByTime(22000);
 		made[1].onmessage({ data: { grown: 2 } });
 		expect(await b).toBe(2);
 		const c = W.growAway('c', []);
@@ -62,6 +62,27 @@ describe('the workers that grow coats', () => {
 		expect([made[0].gone, made[1].gone]).toEqual([true, false]);
 		made[1].onmessage({ data: { grown: 3 } });
 		expect([await c, W.workers()]).toEqual([3, 'free']);
+	});
+	it('one asked for just before the crew would go home is finished', async () => {
+		const a = W.growAway('a', []);
+		up(made[0]);
+		made[0].onmessage({ data: { grown: 1 } });
+		await a;
+		vi.advanceTimersByTime(14000);
+		const b = W.growAway('b', []);
+		vi.advanceTimersByTime(5000);
+		expect(made[0].gone).toBe(false);
+		made[0].onmessage({ data: { grown: 2 } });
+		expect(await b).toBe(2);
+	});
+	it('an answer that waits while the page sleeps is read before the clock counts', async () => {
+		const a = W.growAway('a', []);
+		up(made[0]);
+		vi.advanceTimersByTime(30100);
+		made[0].onmessage({ data: { grown: 1 } });
+		expect(await a).toBe(1);
+		vi.advanceTimersByTime(1000);
+		expect(made[0].gone).toBe(false);
 	});
 	it('a job that cannot be sent leaves its worker free', async () => {
 		expect(await W.growAway('bad', [])).toBe(null);

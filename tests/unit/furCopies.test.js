@@ -266,6 +266,19 @@ describe('a furry object and its copies', () => {
 		expect(work.most).toBeLessThanOrEqual(2);
 		await vi.waitFor(() => (scan(1), expect(work.busy).toBe(0)), 5000);
 	});
+	it('a shape changed in place is grown again for the next animal that has it', async () => {
+		Object.assign(work, { jobs: 0, fails: false });
+		vi.stubGlobal('Worker', Grower);
+		const [one, twin] = [animal(), animal()];
+		const g = (twin.children[0].geometry = one.children[0].geometry);
+		root.clear();
+		root.add(one);
+		await vi.waitFor(() => (scan(1), expect(coats(scene).length).toBe(2)), 5000);
+		g.setAttribute('position', new THREE.BufferAttribute(g.attributes.position.array.map((x) => x * 1.5), 3));
+		root.add(twin);
+		await vi.waitFor(() => (scan(1), expect(coats(scene).length).toBe(4)), 5000);
+		expect(work.jobs).toBeGreaterThan(1);
+	});
 	it('what a worker could not grow stays without a coat: the page does not try the same', async () => {
 		Object.assign(work, { jobs: 0, fails: true });
 		vi.stubGlobal('Worker', Grower);

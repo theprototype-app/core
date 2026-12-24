@@ -106,7 +106,7 @@
 	const DOUBLE_CLICK = [
 		{ value: 'properties', label: 'Properties', title: 'Open the object’s properties (default)' },
 		{ value: 'meshedit', label: 'Edit mesh', title: 'Jump straight into vertex / edge / face editing' },
-		{ value: 'isolate', label: 'Isolate', title: 'Frame it and hide everything else until Esc' },
+		{ value: 'isolate', label: 'Isolate', title: 'Frame it and hide everything else until you leave it' },
 		{ value: 'sametype', label: 'Same type', title: 'Select every object of the same kind' }
 	];
 	const ANGLES = [

@@ -15,6 +15,7 @@
 // No per app, show's pace (113: per tab, Settings ▸ AI), a Back line for each change, never in Play, not while they type or drag, not
 // while they record or film. Playing a sequence for EVERYONE stays the game's (autoplay, a Play Sequence node).
 
+import { endPlayWords } from '../keyLabel.js';
 import { get } from 'svelte/store';
 import { refProblem } from './objectRefScene.js';
 import { isLocked, objectsGroup } from '../../stores/sceneStore';
@@ -35,7 +36,7 @@ export async function showTimeline(args, ctx = {}) {
 	const { showFlat, gateShowKind, busyCamera } = await import('./showTool.js');
 	const picks = ['sequence', 'object', 'file'].filter((k) => a[k] !== undefined);
 	if (picks.length !== 1) return { error: 'one of sequence (open the Timeline on it), object (the Animation panel on it) or file (a .tpanim in the clip viewer)' };
-	if (get(isLocked)) return { error: 'the person is playing: panels and previews belong to Edit (ask them to press Esc first)', refused: true };
+	if (get(isLocked)) return { error: 'the person is playing: panels and previews belong to Edit (ask them to ' + endPlayWords() + ' first)', refused: true };
 	const answer = (/** @type {any} */ x) => ({ confirmId: a.confirmId, ...(a.wait !== undefined ? { wait: a.wait } : {}), ...x });
 
 	if (a.object !== undefined) {

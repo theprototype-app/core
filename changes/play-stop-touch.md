@@ -1,0 +1,2 @@
+- **Stop ends Play every time**, also while you look around as a possessed object: the connected AI, the touch X and a Quit button used to let go of the pointer only, and Play went on.
+- **A touch screen no longer names the Esc key** in hints, notices and the AI's answers; the button that does the same is right there.

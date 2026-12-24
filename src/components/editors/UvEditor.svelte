@@ -1,6 +1,6 @@
 <script>
 	import Lazy from '../shared/Lazy.svelte';
-	import { keyLabel, keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
+	import { keyLabel, keyText, noEsc } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { feelSnap } from '$lib/uiHaptics'; // 103 (H13): snapping touch feedback
 	import { mapPreviewUrl } from '$lib/loadGuard.js';
 	import { createDockWindow } from '$lib/windows/dockWindow.svelte.js';
@@ -2252,7 +2252,7 @@
 						<!-- a modal grab has no button held, so it needs to SAY it is running -->
 						<div id="uv-grab-badge" class="pointer-events-none absolute left-1/2 top-2 -translate-x-1/2 rounded-sm bg-ink-warn/90 px-2 py-0.5 text-[11px] font-medium text-app">
 							{xform === 'rotate' ? 'Rotating' : xform === 'scale' ? 'Scaling' : 'Moving'}
-							{selCluster.length === 1 ? '1 point' : selCluster.length + ' points'}. Click or Enter to place, Esc to cancel
+							{selCluster.length === 1 ? '1 point' : selCluster.length + ' points'}{noEsc('. Click or Enter to place, Esc to cancel')}
 						</div>
 					{/if}
 				{/if}

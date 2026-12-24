@@ -9,6 +9,7 @@
 // WHAT IT REACHES (R3): queued create / copy / move / remove, checked by agentPanelCore.checkRunEdits, applied
 // through the same local paths the AI's free-tier scene tools use (create_objects, its `from` copy, the transform
 // write, delete): role, lock, replication and undo come with them. Nothing else.
+import { endPlayWords } from './keyLabel.js';
 import { isDenied, aiMetOthers } from './sandbox/madeHere.js';
 import { REMOVED_TEXT } from './sandbox/engine.js';
 import { get, derived } from 'svelte/store';
@@ -455,7 +456,7 @@ export function aiScenePanel(args, by = 'The assistant') {
 		};
 	}
 	if (iAmViewer()) return { error: 'a viewer cannot change scene panels', refused: true };
-	if (get(isLocked) === true) return { error: 'the person is playing: scene panels are edited in Edit mode. Ask them to press Esc first', refused: true };
+	if (get(isLocked) === true) return { error: 'the person is playing: scene panels are edited in Edit mode. Ask them to ' + endPlayWords() + ' first', refused: true };
 	if (op === 'create') {
 		if (list().length >= SCENE_PANELS_MAX) return { error: 'a scene holds at most ' + SCENE_PANELS_MAX + ' panels: delete one first' };
 		const id = newScenePanelId(list().map((p) => p.id));

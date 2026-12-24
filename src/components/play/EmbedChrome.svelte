@@ -1,4 +1,5 @@
 <script>
+	import { noEsc } from '$lib/keyLabel.js';
 	import Lazy from '../shared/Lazy.svelte';
 	// 29-E + 36-export — THE PLAYER'S CHROME on a play link, an embed and an exported game (all
 	// three are `embedMode`). The editor chrome is gone for the page's life; what a player needs
@@ -137,7 +138,7 @@
 				{/if}
 			</div>
 			<button id="embed-access" type="button" class="embed-access" onclick={() => openAccessCard()}>Accessibility</button>
-			<div class="embed-hint">Click to look around · Esc to pause</div>
+			<div class="embed-hint">{noEsc('Click to look around · Esc to pause')}</div>
 			{#if playEntry}
 				<!-- 94-routes A3: the cloud plugin's account line (sign in to join, who you are) -->
 				<div id="play-account-slot" class="embed-account"><CloudSlot mount={$profileSlot} /></div>

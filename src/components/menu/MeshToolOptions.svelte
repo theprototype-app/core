@@ -19,6 +19,7 @@
 	// The operators are NOT called from here: the toolbox owns the toasts, the
 	// flash feedback and the "is there a target" checks, so the Apply buttons
 	// AND the adjust callbacks call back into it. This component is layout.
+	import { noEsc } from '$lib/keyLabel.js';
 	import { faceEditAmount, faceAutoApply, opAdjustState, knifePreview, bisectPlaced } from '$lib/faceEditState';
 	import { faceEditNow } from '$lib/faceEditLazy';
 	import { proportionalRadius } from '$lib/meshEdit';
@@ -778,8 +779,7 @@
 {:else if focus === 'bisect'}
 	<span class="tbx-label">Bisect options</span>
 	<div class="tbx-row text-xs text-text-muted">
-		Click two points to draw the cut line; the plane runs through it, straight away from you. Drag the gizmo to
-		move or turn it, then Apply (Enter). It cuts the selected faces, or the whole mesh when none are. Esc drops it.
+		{noEsc('Click two points to draw the cut line; the plane runs through it, straight away from you. Drag the gizmo to move or turn it, then Apply (Enter). It cuts the selected faces, or the whole mesh when none are. Esc drops it.')}
 	</div>
 	<div id="bisect-params" class="tbx-row text-xs text-text-2">
 		<span>clear</span>
@@ -808,8 +808,7 @@
 {:else if focus === 'knife'}
 	<span class="tbx-label">Knife options</span>
 	<div class="tbx-row text-xs text-text-muted">
-		Click one end of the cut, then the other. Shift+click places a corner and keeps going
-		(a polyline); Enter ends at the last corner, Backspace takes one back, Esc drops the cut.
+		{noEsc('Click one end of the cut, then the other. Shift+click places a corner and keeps going (a polyline); Enter ends at the last corner, Backspace takes one back, Esc drops the cut.')}
 	</div>
 	<div id="knife-params" class="tbx-row text-xs text-text-2">
 		<label class="flex items-center gap-1" title="Cut only the picked faces: nothing behind or beside them (off, or none picked = all the line crosses, the far side too)">

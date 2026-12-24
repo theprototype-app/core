@@ -112,7 +112,7 @@ export function furNodes({ T }, u, shells, skinned, field) {
 		up.assign(normalize(mix(up, fall.negate(), grass.mul(0.6))));
 		const lay = normalize(R(r.lay)).toVar();
 		const len = long.x.mul(r.root.w).mul(mix(0.72, 1.08, rand.z)).mul(mix(1, rand.w.mul(0.65).add(0.55), grass)).mul(T.log2(r.wide).mul(0.1).add(1)).toVar();
-		const turn = rand.x.sub(0.5).mul(0.9).add(rand.y.sub(0.5).mul(1.5)).mul(long.z).mul(mix(1, 4, grass));
+		const turn = rand.x.sub(0.5).mul(0.9).add(rand.y.sub(0.5).mul(1.5)).mul(long.z).mul(mix(1, 4, grass)).mul(float(1).sub(smoothstep(1.02, 1.6, r.root.w).mul(0.6)));
 		lay.assign(lay.mul(cos(turn)).add(cross(up, lay).mul(sin(turn))));
 		const lie = clamp(long.y.mul(mix(1, rand.z.mul(1.6).add(0.5), grass)).add(rand.w.sub(0.5).mul(0.5).mul(long.z)).add(wet.mul(0.3)), 0, 1).toVar();
 		lie.assign(mix(1, lie, mix(smoothstep(0.02, 0.5, r.root.w), 1, grass)));

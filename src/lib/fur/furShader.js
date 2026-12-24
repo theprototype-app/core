@@ -140,7 +140,7 @@ void hsStrand() {
 	len *= 1.0 - fuSoft * 0.34 * fract(aRand.z * 7.13 + aRand.x) * step(aRoot.w, 1.0); // uneven ends: thinner and thinner outwards, not a brush
 #endif
 	// each hair goes a little its own way, each tuft more so
-	float turn = ((aRand.x - 0.5) * 0.9 + (aRand.y - 0.5) * 1.5) * fuForm.z * mix(1.0, 4.0, grass);
+	float turn = ((aRand.x - 0.5) * 0.9 + (aRand.y - 0.5) * 1.5) * fuForm.z * mix(1.0, 4.0, grass) * (1.0 - 0.6 * smoothstep(1.02, 1.6, aRoot.w)); // long hair falls together
 	lay = lay * cos(turn) + across * sin(turn);
 	float lie = clamp(fuForm.y * mix(1.0, 0.5 + 1.6 * aRand.z, grass) + (aRand.w - 0.5) * 0.5 * fuForm.z + 0.3 * hsWet, 0.0, 1.0);
 	lie = mix(1.0, lie, mix(smoothstep(0.02, 0.5, aRoot.w), 1.0, grass)); // short coats lie flat

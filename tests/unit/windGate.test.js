@@ -56,6 +56,13 @@ describe('a wind and the standing answers for the sky', () => {
 		expect(asked.needsConfirm).toBe(true);
 		expect(applied).toBe(0);
 		expect(cards[0].text).toContain('wind 8 m/s');
+		// both sides are told why: the card offers no standing answer, and the waiting call says so and how to go on
+		expect(cards[0].text).toContain('wind is asked every time');
+		expect(asked).toMatchObject({ status: 'pending' });
+		expect(asked.note).toMatch(/WAITING FOR THE PERSON/);
+		expect(asked.note).toMatch(/carries wind is asked on its own every time/);
+		expect(asked.note).toContain('(Allow / Deny)');
+		expect(asked.note).toContain(asked.confirmId);
 		const labels = cards[0].actions.map((a) => a.label);
 		expect(labels).not.toContain('Always');
 		expect(labels).not.toContain('This session');

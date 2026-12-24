@@ -1,4 +1,5 @@
 <script>
+	import { noEsc } from '$lib/keyLabel.js';
 	import Lazy from '../shared/Lazy.svelte';
 	// 31 K3 — THE PAUSE MENU, desktop. "I should be able to enter main menu during game in
 	// any game." One card over the game: Resume · Restart · Levels (when the game registered
@@ -331,7 +332,7 @@
 					</div>
 					{#if !coarse || padRows.length}
 						<h3 class="gs-group">Controls</h3>
-						<p class="gs-note" data-remap-note aria-live="polite">{capturing ? captureNote || (capturing.kind === 'pad' ? 'Press a gamepad button… (Esc cancels)' : 'Press a key… (Esc cancels)') : captureNote || 'Pick a control, then press the key or button you want for it.'}</p>
+						<p class="gs-note" data-remap-note aria-live="polite">{capturing ? captureNote || (capturing.kind === 'pad' ? noEsc('Press a gamepad button… (Esc cancels)') : noEsc('Press a key… (Esc cancels)')) : captureNote || 'Pick a control, then press the key or button you want for it.'}</p>
 					{/if}
 					{#if !coarse}
 						{#each keyRows as row (row.code)}

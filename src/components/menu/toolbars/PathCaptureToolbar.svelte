@@ -3,6 +3,7 @@
 	// a toast and a toggle on the node card, which leaves the screen the moment the editor
 	// shows another graph — and the mode kept eating viewport clicks with nothing to say so.
 	// The shared ToolboxWindow shell, like the spline and measure sessions.
+	import { noEsc } from '$lib/keyLabel.js';
 	import Icon from '../../ui/Icon.svelte';
 	import ToolboxWindow from '../../ui/ToolboxWindow.svelte';
 	import { pathCaptureNode, endPathCapture } from '$lib/pathCapture';
@@ -46,7 +47,7 @@
 			</span>
 		</div>
 		<div class="tbx-row text-xs text-text-muted">
-			Click the scene to add · drag a marker to move it · right-click removes · Esc or ✓ to finish
+			{noEsc('Click the scene to add · drag a marker to move it · right-click removes · Esc or ✓ to finish')}
 		</div>
 		<div class="tbx-row">
 			<button id="path-capture-undo" class="tbx-cmd" disabled={!count} title="Remove the last waypoint" onclick={undoLast}>Undo last point</button>

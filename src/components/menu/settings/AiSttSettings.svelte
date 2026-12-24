@@ -19,6 +19,7 @@
 	// same file (no new component: the build is at its file ceiling): the "Speak replies" switch, the engine (browser
 	// voice / OpenAI / a custom OpenAI-style server / the person's own Mac or PC), a voice PER LANGUAGE (English,
 	// Russian) with a Test each, speed and length. Config: lib/ai/tts.js (key aiTts) behind aiState.loadSpeech; the switch is aiState.speakReplies (key aiSpeak). This device only.
+	import { noEsc } from '$lib/keyLabel.js';
 	import Section from '../../ui/Section.svelte';
 	import SettingRow from '../../ui/SettingRow.svelte';
 	import Segmented from '../../ui/Segmented.svelte';
@@ -254,7 +255,7 @@
 		<!-- voice-hf-core: HANDS-FREE. The mode itself has no setting (its button is in the AI window; it is never stored); the one switch here widens what the microphone does, so only the person sets it -->
 		<Section variant="card" label="Hands-free" badge="This device">
 			<p id="ai-hf-about" class="stt-note">
-				Start hands-free with its button in the AI window or the VR AI panel. While the assistant speaks, the microphone is ignored: press Esc, tap the Speaking line or press Stop to cut it.
+				{noEsc('Start hands-free with its button in the AI window or the VR AI panel. While the assistant speaks, the microphone is ignored: press Esc, tap the Speaking line or press Stop to cut it.')}
 			</p>
 			{#if apple}<p id="ai-hf-ios" class="stt-note">Hands-free is not available on iPhone and iPad yet.</p>{/if}
 			<SettingRow

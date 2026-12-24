@@ -16,6 +16,7 @@
 //           Code tab's "Bound nodes" does it (codeWorkspace.goToNode); select: false sets the scope alone,
 //           which holds until the person's selection changes.
 
+import { endPlayWords } from '../keyLabel.js';
 import { get } from 'svelte/store';
 import { objectsGroup, selectedObjects, isLocked } from '../../stores/sceneStore';
 import { inspectorClose, inspectorKind, specatorMode, anyModalOpen } from '../../stores/appStore';
@@ -134,7 +135,7 @@ const MODES = ['set', 'add', 'remove', 'clear'];
 
 /** @param {any} args @param {ShowCtx} ctx */
 async function selectAction(args, ctx) {
-	if (get(isLocked) === true) return ctx.fail('the person is playing (Play mode): ask them to press Esc first', { refused: true });
+	if (get(isLocked) === true) return ctx.fail('the person is playing (Play mode): ask them to ' + endPlayWords() + ' first', { refused: true });
 	const mode = String(args.mode ?? (args.uuids === undefined && args.frame === undefined ? '' : 'set'));
 	if (!MODES.includes(mode)) return ctx.fail('select: mode set | add | remove | clear (with uuids: the objects, list_scene gives them)');
 	const raw = args.uuids ?? args.frame;
@@ -387,7 +388,7 @@ export async function publishNotNow(a, ctx) {
 	if (state !== 'open') return ctx.fail('publish: state check (read the publish check) or open (default: fill the form and open it)');
 	const S = await import('../export/exportStores.js');
 	if (!get(S.publishSlot)) return ctx.fail('this app has no publishing (the hosted app at theprototype.app has it): the person can Export instead', { refused: true, noPublish: true });
-	if (get(isLocked) === true) return ctx.fail('the person is playing: the Publish form opens in Edit. Ask them to press Esc first', { refused: true, playing: true });
+	if (get(isLocked) === true) return ctx.fail('the person is playing: the Publish form opens in Edit. Ask them to ' + endPlayWords() + ' first', { refused: true, playing: true });
 	if (get(specatorMode)) return ctx.fail("the person is watching someone else's view: ask them to press Exit first", { refused: true });
 	if (ctx.inVR()) return ctx.fail('the person is in a VR headset: the Publish form is on their screen, not in the headset', { refused: true, vr: true });
 	if (get(anyModalOpen)) return ctx.fail("a dialog is open on the person's screen (Settings, Sessions, ...): ask them to close it first", { busy: true, retryAfter: 5 });

@@ -146,23 +146,15 @@ export function embedOpenUrl() {
 let playQueued = false;
 
 /**
- * THE CANONICAL EXIT. Leaving play is two different acts depending on who holds the
- * pointer: with a lock held the exit IS releasing it (the `pointerlockchange` handler
- * in PointerLockControls turns that into `isLocked = false`), and with no lock — the
- * E3 menu substate, and every touch device, where there is no pointer to lock — the
- * store write is the whole of it.
- *
- * That pair is what the Escape branch in PointerLockControls has always done; this is
- * the same decision reachable by anything that is not a keystroke (the touch ✕, the
- * Android back button, and a HUD quit button when one is authored). PLC keeps its own
- * copy on purpose: it is a `lang="ts"` file whose `isLocked` writes are part of the
- * 385 baseline, so rewriting them belongs to the annotation change that fixes the
- * store's type, not to this one.
+ * THE CANONICAL EXIT, for anything that is not a keystroke: the touch X, the Back button, a HUD quit button, the AI.
+ * It ends Play itself and then lets go of the pointer. It used to leave the ending to the lock's own event wherever a
+ * lock was held, but that event ends Play only for the lock Play took (PointerLockControls): with the mouse look of a
+ * possessed object, which locks the page (possess.js), Play went on, and in a game it opened the menu instead.
  */
 export function exitPlay() {
 	if (get(isLocked) !== true) return;
+	isLocked.set(false);
 	if (typeof document !== 'undefined' && document.pointerLockElement) document.exitPointerLock();
-	else isLocked.set(false);
 }
 
 /* ------------------------------------------------------ the back button (W4) --- */

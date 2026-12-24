@@ -1,5 +1,6 @@
 <script>
 	// 81 X5: the small chip while editor fly mode is on (Shift+F). LOCAL chrome, pointer-events none.
+	import { noEsc } from '$lib/keyLabel.js';
 	import { flyModeOn, flySpeed } from '$lib/flyMode';
 </script>
 
@@ -7,7 +8,7 @@
 	<div id="fly-mode-hud" class="fly" role="status" aria-live="off">
 		<strong>Fly</strong>
 		<span id="fly-mode-speed">{$flySpeed.toFixed($flySpeed < 10 ? 2 : 1)}x</span>
-		<span class="hint">wheel: speed. Enter or click: keep view. Esc: cancel</span>
+		<span class="hint">{noEsc('wheel: speed. Enter or click: keep view. Esc: cancel')}</span>
 	</div>
 {/if}
 

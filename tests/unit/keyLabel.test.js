@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { keyLabel, keyText, keyGlyphRun, keyHint, setMacKeysForTest } from '../../src/lib/keyLabel.js';
+import { keyLabel, keyText, keyGlyphRun, keyHint, noEsc, setMacKeysForTest } from '../../src/lib/keyLabel.js';
 import { readFileSync } from 'node:fs';
 
 // the registry cannot be imported in node (it pulls the scene stack), so its combos are read as text
@@ -142,5 +142,27 @@ describe('on a Mac', () => {
 		expect(shape(el)).toEqual(['\u21E71']);
 		keyHint(undefined)(el);
 		expect(shape(el)).toEqual([]);
+	});
+});
+
+describe('a touch screen has no Esc', () => {
+	it('the way out by key goes, the rest of the line stays', () => {
+		for (const [from, to] of [
+			['Esc or ✓ to finish', '✓ to finish'],
+			['Click the scene to add · right-click removes · Esc or ✓ to finish', 'Click the scene to add · right-click removes · ✓ to finish'],
+			['Click to look around · Esc to pause', 'Click to look around'],
+			['Claude started Play. Esc stops it.', 'Claude started Play.'],
+			['Press a key… (Esc cancels)', 'Press a key…'],
+			['Bisect: click the other end of the cut line. Esc cancels', 'Bisect: click the other end of the cut line.'],
+			['wheel: speed. Enter or click: keep view. Esc: cancel', 'wheel: speed. Enter or click: keep view.'],
+			['. Click or Enter to place, Esc to cancel', '. Click or Enter to place'],
+			['the microphone is ignored: press Esc, tap the line or press Stop to cut it.', 'the microphone is ignored: tap the line or press Stop to cut it.'],
+			['Isolated. Press Esc to bring the scene back', 'Isolated.']
+		]) {
+			expect(noEsc(from, true)).toBe(to);
+			expect(noEsc(from, false)).toBe(from);
+		}
+		expect(noEsc('Escort the cat', true)).toBe('Escort the cat');
+		expect(noEsc(undefined, true)).toBe(undefined);
 	});
 });

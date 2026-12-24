@@ -254,6 +254,15 @@ function vectorMenuRows(object, targets, multi, locked, lockedTooltip) {
 	return [{ label: 'Shape', icon: 'pen-tool', children }];
 }
 
+/** Character ▸ Make four-legged clips: the tool's own action (animate_parts creature); asked for by hand, so clips and
+ * states of the same names are replaced (one undo) @param {string} uuid */
+async function makeCreatureClips(uuid) {
+	const { animateParts } = await import('./tpanim/animateParts.js');
+	const made = /** @type {any} */ (await animateParts(/** @type {any} */ ({ action: 'creature', object: uuid, reset: true })));
+	const { showToast } = await import('../stores/appStore');
+	showToast(made.error ?? 'Made ' + made.clips.length + ' clips. It now walks, trots and gallops by how fast it moves; sit and howl are in Animation states');
+}
+
 /**
  * The FULL object context menu, shared so the direct object menu (right-click an
  * object / an object-list row, Controls.svelte) and the empty-space menu's
@@ -1020,7 +1029,19 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 					icon: 'bone',
 					tooltip: 'The humanoid map, the bones (rename, move, add, delete, mirror) and the skin weights',
 					action: () => openSkeleton(uuid)
-				}
+				},
+				// the bones the four-leg landmarks make: this animal can take the clips made from its own skeleton
+				...(['FToeL', 'HToeR', 'Neck2'].every((n) => restRowsOf(uuid).some((r) => r.name === n))
+					? [
+							{
+								label: 'Make four-legged clips',
+								icon: 'person-standing',
+								disabled: locked,
+								tooltip: locked ? lockedTooltip : 'Idle, walk, trot, gallop, sit and howl, made from this animal\u2019s own skeleton and played by how fast it moves (one undo)',
+								action: () => makeCreatureClips(uuid)
+							}
+						]
+					: [])
 			]
 		: [];
 

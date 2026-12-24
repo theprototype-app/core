@@ -8,6 +8,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { get } from 'svelte/store';
 import { globalRenderer } from '../stores/sceneStore';
 import { gltfUsesExtension } from './modelLoaderCore';
+import { shareSkeletons } from './skeletonShare.js';
 // 36-export: decoder paths resolve against the PAGE, so an export served from a subpath finds them
 import { pageUrl } from './export/exportBoot.js';
 
@@ -42,6 +43,7 @@ export function createGltfLoader(manager) {
 	const loader = new GLTFLoader(manager);
 	loader.setDRACOLoader(sharedDraco());
 	loader.setMeshoptDecoder(MeshoptDecoder);
+	loader.register(() => ({ name: 'TP_shared_skeletons', afterRoot: async (/** @type {any} */ gltf) => void (gltf.scenes ?? []).forEach(shareSkeletons) }));
 	return loader;
 }
 

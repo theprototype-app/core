@@ -103,12 +103,15 @@ h.run(async () => {
 		const coat = scene.getObjectByName(name);
 		const { onBeforeRender, onAfterRender, renderOrder } = coat;
 		const open = [];
-		let [shadows, wrong] = [0, 0];
+		let [shadows, wrong, own] = [0, 0, 0];
 		const now = () => [coat.geometry.instanceCount, (coat.strandUniforms ?? coat.furUniforms).hsView.value.x];
 		coat.renderOrder = -100;
 		coat.onBeforeRender = (...a) => {
 			onBeforeRender.apply(coat, a);
-			if (open.length) open[open.length - 1].between = true;
+			if (open.length) {
+				open[open.length - 1].between = true;
+				if (now()[1] < 0) own++;
+			}
 			open.push({ was: now() });
 		};
 		coat.onAfterRender = (...a) => {
@@ -121,9 +124,10 @@ h.run(async () => {
 			await new Promise((f) => requestAnimationFrame(f));
 		}
 		Object.assign(coat, { onBeforeRender, onAfterRender, renderOrder });
-		return { shadows, wrong };
+		return { shadows, wrong, own };
 	}, 'hair-strands');
 	h.check(between.shadows > 0, `1. premise: its shadow was drawn between its preparing and its drawing (${between.shadows} pictures)`);
+	h.check(between.own >= between.shadows, `1. the shadow has its own hairs, at no distance (${between.own} times)`);
 	h.check(between.wrong === 0, `1. and it is drawn as prepared, not as its shadow (${between.wrong} pictures wrong)`);
 
 	// ---- 2

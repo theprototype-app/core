@@ -359,7 +359,7 @@ attribute vec3 aBlend;
 attribute vec4 aRand;
 uniform sampler2D hsTex;
 uniform vec4 hsForm; // width, volume, curl radius, turns
-uniform vec4 hsView; // pixels per unit at 1 m, links, strands, lock pull
+uniform vec4 hsView; // pixels per unit at 1 m (under 0: at every distance, for a shadow), links, strands, lock pull
 uniform float hsWet;
 vec3 hsP, hsT, hsN;
 vec4 hsK;
@@ -436,10 +436,10 @@ void hsStrand() {
 		T = normalize(T * reach + (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * hsForm.w);
 	}
 	vec3 toEye = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : cameraPosition - p;
-	float far = isOrthographic ? 1.0 : max(length(toEye), 1e-3);
+	float far = isOrthographic || hsView.x < 0.0 ? 1.0 : max(length(toEye), 1e-3), scale = abs(hsView.x);
 	vec3 side = normalize(cross(T, toEye) + vec3(1e-7));
 	// thinner than a pixel would shimmer: from there on fewer hairs, as wide as a pixel, each leaving by narrowing
-	float px = hsForm.x * hsView.x / far;
+	float px = hsForm.x * scale / far;
 	float keep = clamp(px / 1.1, 0.06, 1.0);
 	float rank = float(gl_InstanceID) / hsView.z;
 	float stay = keep >= 1.0 ? 1.0 : 1.0 - smoothstep(keep * 0.75, keep, rank);
@@ -448,14 +448,14 @@ void hsStrand() {
 	// (a fine hair gives up colour only over bare skin, aBlend.xy: an end that lies back over the hair is frost if it is pale)
 	// never under a pixel wide: a thinner ribbon is a row of dots and steps. What it lacks in width it gives up in colour
 	// where skin is under it (the hairline, a fine hair), and the number of hairs does the rest (keep)
-	float pixel = far / hsView.x;
+	float pixel = far / scale;
 	float width = fine ? hsForm.x * 0.5 : hsForm.x / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * (bed ? 3.0 : 0.6 * mix(0.2, 1.0, edge));
 	float thin = isOrthographic ? 1.0 : clamp(width / pixel, 0.0, 1.0);
 	hsF = fine ? clamp(1.0 - thin * (1.0 - 0.6 * t), 0.25 + 0.6 * t, 0.95) * (1.0 - smoothstep(0.0, 0.03, aBlend.x + aBlend.y * t)) * (0.75 - 0.6 * hsWet) : (1.0 - edge) * (1.0 - smoothstep(0.02, 0.12, t)) * max(0.55, 1.0 - thin) * (1.0 - 0.4 * hsWet);
 	width = (isOrthographic ? width : max(width, 0.8 * pixel)) * stay; // a whole pixel made straw of blond hair from afar
 	// tips narrow, but not under a pixel: there they would break into dots
 	float taper = 1.0 - smoothstep(ends * mix(0.86, 0.7, hsWet), ends, t) * 0.9;
-	width *= max(taper, min(1.0, 0.9 * far / max(width * hsView.x, 1e-6))) * (t > ends + 1e-3 ? 0.0 : 1.0);
+	width *= max(taper, min(1.0, 0.9 * far / max(width * scale, 1e-6))) * (t > ends + 1e-3 ? 0.0 : 1.0);
 	hsGone = stay <= 0.0;
 	hsP = p + side * position.x * width;
 	// where it comes up it leans out of the head: lit like that, every root glints by itself

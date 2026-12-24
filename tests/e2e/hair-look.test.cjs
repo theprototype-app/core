@@ -266,5 +266,68 @@ h.run(async () => {
 	const sinking = await drawnIn(2500);
 	h.check(sinking >= 3, `7. while wet hair sinks its shadow comes along (${sinking} times)`);
 	await h.eventually(() => drawnIn(1000), (n) => n === 0, '7. and once it hangs still, no more', 30000);
+
+	// ---- 8: the same picture with a new shadow, after a view from close by and after one from afar: the shadow does not depend on it
+	const D = await h.setupPage(browser, 'D');
+	await D.page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		s.commandsHandler.sceneCommand('/create sphere');
+		let o;
+		s.selectedObject.subscribe((x) => (o = x))();
+		window.__longId = o.uuid;
+		s.selectedObjects?.set?.([]);
+		o.position.set(0, 6, 0);
+		o.updateMatrixWorld(true);
+		s.hairActions.setObjectHair(o.uuid, { style: 'spiky' });
+		o.material.color.set('#c99a78');
+	});
+	await h.eventually(() => strands(D.page), (x) => x.length === 1 && x[0].strands >= 200, '8. spikes on a new page', 20000);
+	await D.page.waitForTimeout(1500);
+	const seen = await D.page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		const { THREE } = s;
+		const read = (st) => {
+			let v;
+			st.subscribe((x) => (v = x))();
+			return v;
+		};
+		const [r, scene] = [read(s.globalRenderer), read(s.globalScene)];
+		const [W, H] = [300, 200];
+		const draw = (pos) => {
+			const c = new THREE.PerspectiveCamera(20, W / H, 0.1, 200);
+			c.position.set(...pos);
+			c.lookAt(0, 6.1, 0);
+			c.updateMatrixWorld(true);
+			const t = new THREE.WebGLRenderTarget(W, H);
+			const old = r.getRenderTarget();
+			r.setRenderTarget(t);
+			r.render(scene, c);
+			const px = new Uint8Array(W * H * 4);
+			r.readRenderTargetPixels(t, 0, 0, W, H, px);
+			r.setRenderTarget(old);
+			t.dispose();
+			return px;
+		};
+		const near = [-1, 7, 3];
+		// performance.now stands still: no wind and no swing between the pictures
+		const now = performance.now();
+		const real = performance.now;
+		performance.now = () => now;
+		const after = (before) => {
+			draw(before);
+			r.shadowMap.needsUpdate = true;
+			return draw(near);
+		};
+		const [a, b, again] = [after(near), after([0, 6, 90]), after(near)];
+		performance.now = real;
+		const differ = (x, y) => {
+			let n = 0;
+			for (let i = 0; i < x.length; i += 4) if (Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]) > 24) n++;
+			return n;
+		};
+		return { afar: differ(a, b), same: differ(a, again) };
+	});
+	h.check(seen.same < 20, `8. premise: the same picture twice is the same (${seen.same} pixels differ)`);
+	h.check(seen.afar <= seen.same + 20, `8. and after a view from afar too: its shadow has its own hairs (${seen.afar} pixels differ)`);
 	await h.finish(browser);
 });

@@ -8,7 +8,7 @@
  * @returns {{ positionNode: any, normalNode: any, colorNode: any, roughnessNode: any, metalnessNode: any }} */
 export function strandNodes({ T }, u) {
 	const {
-		Fn, uniform, attribute, textureLoad, varying, select, int, ivec2, float, vec2, vec3, mat3, mix, clamp, pow, exp, sin, cos, sqrt, dot, max, min,
+		Fn, uniform, attribute, textureLoad, varying, select, int, ivec2, float, vec2, vec3, mat3, mix, clamp, pow, exp, sin, cos, sqrt, abs, dot, max, min,
 		smoothstep, fract, cross, length, normalize, positionGeometry, cameraPosition, cameraViewMatrix, instanceIndex, materialColor
 	} = T;
 	const [form, view, a, b] = [u.hsForm, u.hsView, u.hrA, u.hrB].map((x) => uniform(x.value));
@@ -81,20 +81,20 @@ export function strandNodes({ T }, u) {
 		p.addAssign(s1.mul(cos(turn).sub(cos(seed))).add(s2.mul(sin(turn).sub(sin(seed)))).mul(grow));
 		T1.assign(normalize(T1.mul(reach).add(s2.mul(cos(turn)).sub(s1.mul(sin(turn))).mul(grow).mul(form.w).mul(6.2832))));
 		const toEye = cameraPosition.sub(p).toVar();
-		const far = max(length(toEye), 1e-3);
+		const far = select(view.x.lessThan(0), 1, max(length(toEye), 1e-3)).toVar(), scale = abs(view.x); // under 0: its shadow, the same at every distance
 		const side = normalize(cross(T1, toEye).add(vec3(1e-7)));
-		const px = form.x.mul(view.x).div(far).toVar();
+		const px = form.x.mul(scale).div(far).toVar();
 		const keep = clamp(px.div(1.1), 0.06, 1).toVar();
 		const stay = select(keep.greaterThanEqual(1), float(1), float(1).sub(smoothstep(keep.mul(0.75), keep, float(instanceIndex).div(view.z))));
 		const ends = select(fine, 1, mix(mix(0.86, 0.68, wet), 1, mix(rand.z.mul(0.75).add(rand.y.mul(0.25)), rand.z.mul(0.2).add(rand.y.mul(0.8)), wet)));
 		// never under a pixel wide; what it lacks in width it gives up in colour where skin is under it
-		const pixel = far.div(view.x);
+		const pixel = far.div(scale);
 		const width = select(fine, form.x.mul(0.5), form.x.div(sqrt(keep)).mul(max(1, float(1.1).div(max(px.div(sqrt(keep)), 1e-3)))).mul(select(bed, 3, mix(0.2, 1, edge).mul(0.6)))).toVar();
 		const thin = clamp(width.div(pixel), 0, 1);
 		fade.assign(select(fine, clamp(float(1).sub(thin.mul(float(1).sub(t.mul(0.6)))), t.mul(0.6).add(0.25), 0.95).mul(float(1).sub(smoothstep(0, 0.03, blend.x.add(blend.y.mul(t))))).mul(float(0.75).sub(wet.mul(0.6))), float(1).sub(edge).mul(float(1).sub(smoothstep(0.02, 0.12, t))).mul(max(0.55, float(1).sub(thin))).mul(float(1).sub(wet.mul(0.4)))));
 		width.assign(max(width, pixel.mul(0.8)).mul(stay));
 		const taper = float(1).sub(smoothstep(ends.mul(mix(0.86, 0.7, wet)), ends, t).mul(0.9));
-		width.mulAssign(max(taper, min(1, far.mul(0.9).div(max(width.mul(view.x), 1e-6)))).mul(select(t.greaterThan(ends.add(1e-3)), 0, 1)));
+		width.mulAssign(max(taper, min(1, far.mul(0.9).div(max(width.mul(scale), 1e-6)))).mul(select(t.greaterThan(ends.add(1e-3)), 0, 1)));
 		tangent.assign(normalize(T1.sub(up.mul(dot(T1, up)).mul(float(1).sub(smoothstep(0.1, 0.5, t))).mul(float(1).sub(smoothstep(0.6, 0.9, dot(T1, up)))))));
 		outward.assign(normalize(up.mul(1.15).sub(T1.mul(dot(up, T1)).mul(0.6)).sub(normalize(M.mul(lock).add(up.mul(1e-5))).mul(select(fine, 0, wet.mul(0.7).mul(smoothstep(0.1, 0.5, t)).mul(within(M.mul(lock))))))));
 		under.assign(select(fine, float(0.75).sub(wet.mul(0.45)), mix(mix(0.75, rand.w.mul(0.36).add(0.34), edge), select(bed, 0.3, clamp(high.mul(0.85).add(t.mul(0.2)), 0, 1)), smoothstep(0.05, 0.45, t))));

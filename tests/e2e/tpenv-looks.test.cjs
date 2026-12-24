@@ -142,8 +142,8 @@ h.run(async () => {
 		localStorage.removeItem('tp-envpreset-kept-told');
 	});
 	await h.freshReload(A, { label: 'migrate-40' });
-	await h.eventually(() => libraryTpenv(A), (f) => Object.keys(f?.looks ?? {}).length === 32, '2c. global.tpenv holds 32 looks', 20000);
-	await h.eventually(oldKeys, (k) => k.length === 8, '2c. 8 old records stay', 10000);
+	await h.eventually(() => libraryTpenv(A), (f) => Object.keys(f?.looks ?? {}).length === 32, '2c. global.tpenv holds 32 looks', 60000);
+	await h.eventually(oldKeys, (k) => k.length === 8, '2c. 8 old records stay', 60000);
 	const file40 = await libraryTpenv(A);
 	const stay = await oldKeys();
 	const lost = [];

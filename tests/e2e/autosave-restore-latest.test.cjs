@@ -143,8 +143,19 @@ h.run(async () => {
 		const before = g.children.length;
 		t.commandsHandler.sceneCommand('/create box');
 		t.commandsHandler.sceneCommand('/create box');
-		t.idb.debugForceNextTx('abort');
+		// aimed at the autosave store: "the next transaction" could be another write of the app, and then the
+		// save this row wants broken went through
+		const put = IDBObjectStore.prototype.put;
+		IDBObjectStore.prototype.put = function (value, key) {
+			const request = put.call(this, value, key);
+			if (key === 'latest') {
+				IDBObjectStore.prototype.put = put;
+				this.transaction.abort();
+			}
+			return request;
+		};
 		await t.autosave.saveNow();
+		IDBObjectStore.prototype.put = put;
 		let st;
 		t.autosave.autosaveStatus.subscribe((v) => (st = v))();
 		return { before, error: st.lastError };

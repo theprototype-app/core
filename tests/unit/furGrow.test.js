@@ -30,7 +30,7 @@ describe('a coat grown apart', () => {
 	it('by body part, no hair is drawn further than it is long, nor to the other side of the body', () => {
 		const all = (x) => new Float32Array(n).fill(x);
 		const painted = Float32Array.from({ length: n * 4 }, (_, i) => (i % 4 === 3 ? 0.2 : i % 4 === 1 ? -1 : 0)); // short hairs, few of them: the next tuft is far
-		const c = growCoat({ position: g.attributes.position.array, normal: g.attributes.normal.array, uv: null, index: g.index.array }, { count: 600, seed: 3, painted, way: [0, -1, 0], thin: true, unit: 0.05, lean: 0, tuft: 0.05, up: null, parts: { lock: all(1), close: all(0), hair: null, tone: 0 } });
+		const c = growCoat({ position: g.attributes.position.array, normal: g.attributes.normal.array, uv: null, index: g.index.array }, { count: 600, seed: 3, painted, way: [0, -1, 0], thin: true, unit: 0.05, lean: 0, tuft: 0.3, up: null, parts: { lock: all(1), close: all(0), hair: null, tone: 0 } });
 		expect(c.count).toBeGreaterThan(20);
 		for (let i = 0; i < c.count; i++) expect(Math.hypot(c.tuft[i * 3], c.tuft[i * 3 + 1], c.tuft[i * 3 + 2])).toBeLessThanOrEqual(0.8 * c.root[i * 4 + 3] * 0.05 + 1e-6);
 	});

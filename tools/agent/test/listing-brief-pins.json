@@ -141,7 +141,7 @@
 	},
 	"boolean_objects": {
 		"description": "8013e3d5534f",
-		"brief": "cc1a8d90d486"
+		"brief": "2a2df1809d34"
 	},
 	"convert_to_mesh": {
 		"description": "54d6e11be4bd",
@@ -161,7 +161,7 @@
 	},
 	"settle_objects": {
 		"description": "9024f3cd248f",
-		"brief": "79a6b546deb6"
+		"brief": "c042dbddce46"
 	},
 	"drape_cloth": {
 		"description": "a818a3f4aea6",

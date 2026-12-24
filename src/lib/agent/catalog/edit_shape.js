@@ -390,7 +390,7 @@ export default {
 		},
 		boolean: {
 			full: 'boolean_objects',
-			actionBrief: 'Cut one mesh out of another, join two, or keep the overlap (vector shapes stay so); answers closed. An open Edit Mesh is Done first.',
+			actionBrief: 'Cut one mesh out of another, join two, or keep the overlap (vector shapes stay so); answers closed.',
 			description: 'Combine two MESH objects like Mesh ▸ Boolean (two vector shapes combine as a Shape op and stay vector shapes): subtract = cut the cutter out of the object (a window out of a wall), union = one solid, intersect = only where they overlap. The object keeps its uuid and first material; the cutter is deleted unless keepCutter. Closed meshes give clean results (the answer says closed: true / false and counts open edges). Edit Mesh open on either is Done first (its edits kept). One undo step brings both back. The answer names the engine: "module" = the official Mesh booleans module (two closed meshes always give a closed mesh), "built-in" otherwise. Without the module the person may first be asked to let you load it (the answer says how to go on); after a No the built-in engine does the cut.',
 			parameters: {
 				type: 'object',
@@ -561,7 +561,7 @@ export default {
 			full: 'settle_objects',
 			title: 'Settle objects into the ground',
 			marks: {},
-			actionBrief: 'Beds things into the ground they stand on: earth, soil, shade.',
+			actionBrief: 'Beds outdoor things into the ground.',
 			description:
 				'Make things belong to the ground they stand on: each sinks a little by size and shape, and one mesh "Settled ground" in the ground\'s own material banks earth against them, with bare soil, a dark foot, crumbs, grass and dead leaves; scatter at their feet is thinned. Use it LAST, outdoors: rocks, logs, crates, tents on a terrain, a plane or any wide surface. After moving one, call it again: the old earth is replaced. The ground is never edited. One undo step.',
 			parameters: {

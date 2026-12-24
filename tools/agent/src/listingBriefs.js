@@ -67,7 +67,7 @@ export const FIELDS_KEPT = Object.freeze(
  */
 export const ASKED_FIRST = Object.freeze(
 	new Set([
-		'edit_mesh', 'create_text',
+		'edit_mesh', 'create_text', 'simplify_mesh', 'convert_to_mesh', 'settle_objects',
 		// set_look, every action: its line names the fields a first call needs
 		'set_material', 'set_sky', 'set_light',
 		'list_materials', 'get_material', 'create_shader', 'edit_shader', 'assign_shader', 'bake_shader', 'bake_mesh_maps', 'add_relief', 'describe_shader_nodes', 'preview_shader', 'shader_code', 'shader_glsl',

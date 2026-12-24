@@ -16811,12 +16811,7 @@
 							"description": "The point an object turns and scales about. group: true = several objects about one point."
 						},
 						"simplify": {
-							"properties": {
-								"uuid": {},
-								"percent": {},
-								"triangles": {},
-								"bake": {}
-							},
+							"type": "object",
 							"required": [
 								"uuid"
 							],
@@ -16847,16 +16842,10 @@
 								"cutter",
 								"op"
 							],
-							"description": "Cut one mesh out of another, join two, or keep the overlap (vector shapes stay so); answers closed. An open Edit Mesh is Done first."
+							"description": "Cut one mesh out of another, join two, or keep the overlap (vector shapes stay so); answers closed."
 						},
 						"convert": {
-							"properties": {
-								"objects": {
-									"type": "array"
-								},
-								"name": {},
-								"byLook": {}
-							},
+							"type": "object",
 							"required": [
 								"objects"
 							],
@@ -16888,20 +16877,11 @@
 							"description": "Reshape, mesh untouched: preset squash | stretch | bend | twist | taper | skew (amount, axis) or lattice control points (2 to 5 per axis); an object, a model or a group; apply bakes it, remove takes it off."
 						},
 						"settle": {
-							"properties": {
-								"objects": {
-									"type": "array"
-								},
-								"amount": {},
-								"sink": {},
-								"grass": {},
-								"litter": {},
-								"remove": {}
-							},
+							"type": "object",
 							"required": [
 								"objects"
 							],
-							"description": "Beds things into the ground they stand on: earth, soil, shade."
+							"description": "Beds outdoor things into the ground."
 						},
 						"drape": {
 							"type": "object",

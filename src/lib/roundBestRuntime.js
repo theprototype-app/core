@@ -13,7 +13,8 @@ import { gameFeelOn } from './gameFeel.js';
 import { readStored, writeStored } from './gameStorage.js';
 import { playStateOf } from './play/playStatsCore.js';
 import { kit } from './kit/runtime.js';
-import { bestKeyOf, judgeRound, roundResult } from './roundBest.js';
+import { roundCard } from './hudDocs.js';
+import { bestKeyOf, judgeRound, resultFacts, resultLines, resultWanted, roundResult } from './roundBest.js';
 
 /** the kit's last score and end events travel beside the game state, not in it: let them land */
 const SETTLE_MS = 250;
@@ -31,6 +32,12 @@ function scoreOf(g) {
 	if (total) return total;
 	const name = Object.keys(g?.vars ?? {}).find((k) => k.toLowerCase() === 'score');
 	return name ? g.vars[name] : 0;
+}
+
+/** @param {import('./roundBest.js').RoundResult | null} r */
+function publish(r) {
+	roundResult.set(r);
+	roundCard.set(r ? { lines: resultLines(r), facts: resultFacts(r) ?? {}, wanted: resultWanted } : null);
 }
 
 /** @type {(() => void) | null} */
@@ -64,7 +71,7 @@ export function startRoundBest(sceneLevel = () => '') {
 		}
 		const { result, row } = judgeRound({ round: g.round, won, byClock: kitEnd?.reason === 'time', time, score: scoreOf(now) }, readStored(key, null));
 		if (row) writeStored(key, row);
-		roundResult.set(result);
+		publish(result);
 	};
 
 	const offs = [
@@ -74,7 +81,7 @@ export function startRoundBest(sceneLevel = () => '') {
 					live = { round: g.round, played: false, pausedAt: 0 };
 					kitEnd = null;
 					clearTimeout(timer);
-					roundResult.set(null);
+					publish(null);
 				}
 				live.pausedAt = g.state === 'paused' ? g.pausedAt : 0;
 				if (get(gameFeelOn)) live.played = true;
@@ -87,7 +94,7 @@ export function startRoundBest(sceneLevel = () => '') {
 				const key = currentKey(sceneLevel());
 				clearTimeout(timer);
 				timer = setTimeout(() => finish(g, was, key), SETTLE_MS);
-			} else if (g.state !== 'over') roundResult.set(null);
+			} else if (g.state !== 'over') publish(null);
 		}),
 		gameFeelOn.subscribe((on) => {
 			if (on && live) live.played = true;
@@ -98,7 +105,7 @@ export function startRoundBest(sceneLevel = () => '') {
 	stopRunning = () => {
 		clearTimeout(timer);
 		for (const off of offs) if (typeof off === 'function') off();
-		roundResult.set(null);
+		publish(null);
 		stopRunning = null;
 	};
 	return stopRunning;

@@ -105,6 +105,12 @@ export function isGameHud(docs) {
 /** 30 P1: the rule above as a store — HudLayer and the game chip both read it. */
 export const hudIsGame = derived(hudDocs, (docs) => isGameHud(docs));
 
+/** The round that just ended with this device's best (roundBestRuntime.js writes it), null while playing. LOCAL.
+ * It sits here so the headset's panel and the AI's game view read it without loading the rules: `lines` as shown,
+ * `facts` for the AI, `wanted` = does it belong on the visible screens. @type {import('svelte/store').Writable<{lines: string[],
+ * facts: Record<string, any>, wanted: (screens: any[], docs: Record<string, any>, runtime: Record<string, any>) => boolean} | null>} */
+export const roundCard = writable(null);
+
 /** The editor's current selection, per document key -> element ids. LOCAL.
  * @type {import('svelte/store').Writable<Record<string, string[]>>} */
 export const hudSelection = writable({});

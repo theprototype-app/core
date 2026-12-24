@@ -1,6 +1,6 @@
 // The BEST of a round on THIS device, for any game: the time of a won round (lower is better) and the
-// score (higher is better), per game and level. Pure rules plus the one store the finish card, the
-// headset and the AI's game view read. roundBestRuntime.js watches the rounds (loaded on the first one).
+// score (higher is better), per game and level. Pure rules plus the finish card's own store.
+// roundBestRuntime.js watches the rounds (loaded on the first one).
 //
 // LOCAL: kept in this browser only, never replicated, never in a scene file, never uploaded.
 

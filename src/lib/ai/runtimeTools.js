@@ -20,9 +20,8 @@ import { refProblem, sceneRef } from './objectRefScene.js';
 import { objectsGroup, isLocked, globalCamera } from '../../stores/sceneStore.js';
 import { notifications } from '../../stores/appStore.js';
 import { allNodes, allEdges, flowTriggers, scriptErrors } from '../../stores/flowStore.js';
-import { hudDocs, hudRuntime } from '$lib/hudDocs.js';
+import { hudDocs, hudRuntime, roundCard } from '$lib/hudDocs.js';
 import { gameState } from '$lib/gameState.js';
-import { resultFacts, roundResult } from '$lib/roundBest.js';
 import { entries as diagnosticEntries, redactSecrets } from '$lib/diagnostics.js';
 import { sessionNow } from '$lib/sessionClock.js';
 import { behaviourHost } from './aiExtensions.js';
@@ -163,7 +162,7 @@ async function world() {
 /** the shared game shell, as read-only numbers */
 function gameView() {
 	const g = /** @type {any} */ (get(gameState));
-	const result = resultFacts(get(roundResult)); // time, score and this device's best of the round that ended
+	const result = get(roundCard)?.facts; // time, score and this device's best of the round that ended
 	const vars = Object.fromEntries(Object.entries(g.vars ?? {}).slice(0, 40));
 	return { state: g.state, round: g.round, ...(g.outcome ? { outcome: g.outcome } : {}), ...(result ? { result } : {}), vars };
 }

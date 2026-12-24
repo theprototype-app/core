@@ -34,7 +34,7 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { globalScene, globalRenderer } from '../../stores/sceneStore';
 import { setEditorMode } from '../objectActions';
-import { hudDocs, hudRuntime, hudValueOf, setHudValue, visibleScreen, activeHudKeys, rectInFrame, hudScreenOverride } from '../hudDocs';
+import { hudDocs, hudRuntime, hudValueOf, setHudValue, visibleScreen, activeHudKeys, rectInFrame, hudScreenOverride, roundCard } from '../hudDocs';
 import { isInteractiveKind, isRenderableKind } from '../hudKinds';
 import { fireHudButton, hudOptionsOf } from '../flowRuntime';
 import { cameraPreview } from '../cameraPreview';
@@ -62,7 +62,6 @@ import {
 	toggleShellMenu
 } from '../gameShell';
 import { gameSettingValues } from '../gameSettings';
-import { resultLines, resultWanted, roundResult } from '../roundBest.js';
 import { accessValues } from '../playerAccess'; // 53 (A6): the Accessibility page redraws on a change
 import { shellVrRows } from '../shellVrRows'; // 53 (A7): the VR comfort rows on that page
 import { drawShellPage, SHELL_STAGE, fitLabel, collectOverflow, drawCaptionStrip, captionStripHeight, CAPTION_STRIP_W } from '../shellPanelDraw';
@@ -665,9 +664,10 @@ export function vrGamePanelFrame(opts = {}) {
 	// 31 K3 G3: this game's Show FPS puts the counter FIRST on the HUD band and the wrist
 	// 33 Q1: not twice — with the app-wide perf strip on, the head-locked perf strip carries it
 	const fps = live && get(gameSettingValues).showFps && !get(perfStatsShown) ? fpsText(get(fpsReading)).main : null;
-	// the round that just ended, with this device's best (roundBest.js): the headset's finish card
+	// the round that just ended, with this device's best (roundBestRuntime.js): the headset's finish card
 	const seen = [...(entry ? [entry] : []), ...overlay].map((o) => o.screen);
-	const ended = live && get(roundResult) && resultWanted(seen, get(hudDocs), runtime) ? resultLines(get(roundResult)) : [];
+	const card = live ? get(roundCard) : null;
+	const ended = card?.wanted(seen, get(hudDocs), runtime) ? card.lines : [];
 	lines.unshift(...ended);
 	if (fps) lines.unshift(fps);
 	const wrist = surface('vr-game-wrist', 320 * WRIST_RES, 300 * WRIST_RES, WRIST_W);

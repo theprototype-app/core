@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { hasWind, windRt } from '../wind/windField.js';
 import { soaked } from '../weather/wetGate.js';
+import { drawnAsPrepared } from '../render/shadowBetween.js';
 import { hairNumbers } from './hairCore.js';
 import { strandFragment, strandVertex } from './hairShader.js';
 import { POINTS, randomOf, smoothGuide, scatterRoots, pickGuides, nearestThree, fieldOf, partedAt, lockAt, combAt, hairline, guidesOf, combGuides, stepGuides } from './strandsCore.js';
@@ -423,6 +424,10 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		look();
 		geometry.instanceCount = shown ? drawn || N : 0; // what its shadow is drawn with
 	};
+	drawnAsPrepared([strands], () => {
+		const was = [geometry.instanceCount, u.hsView.value.x, drawn];
+		return () => void ([geometry.instanceCount, u.hsView.value.x, drawn] = was);
+	});
 
 	/** the shape its shadow was last drawn with: the guides, how wet, how many hairs */
 	const rowsShadow = new Float32Array(rows.length).fill(NaN);

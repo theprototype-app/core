@@ -1,0 +1,1 @@
+- Animation states can hold a sprint next to walk and run, and keep the steps of all three in time while the speed changes.

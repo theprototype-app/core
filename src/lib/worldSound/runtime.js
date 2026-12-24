@@ -33,14 +33,16 @@ const WALKERS = 10;
 /** at most this many moving things are followed on a device that does not step the physics */
 const FOLLOWED = 160;
 
-const stats = { played: 0, dropped: 0, quiet: 0, hits: 0, steps: 0, /** @type {any[]} */ last: [] };
+/** @type {{played: number, dropped: number, quiet: number, hits: number, steps: number, last: any[]}} */
+const stats = { played: 0, dropped: 0, quiet: 0, hits: 0, steps: 0, last: [] };
 /** @typedef {{surface: string, kind: 'walk' | 'run' | 'land', speed: number, who: string, at: number[]}} Step */
 /** who else wants to hear of steps (the On Step node, flowRuntime) @type {{step: ((s: Step) => void) | null}} */
 export const listeners = { step: null };
 
 // ---- voices ---------------------------------------------------------------------------------------------------------
 
-/** @type {{end: number, gain: GainNode, tail: AudioNode, far: number}[]} */
+/** @typedef {{end: number, gain: GainNode, tail: AudioNode, far: number}} Voice */
+/** @type {Voice[]} */
 let voices = [];
 /** @type {GainNode | null} */
 let out = null;
@@ -61,7 +63,7 @@ worldSoundVolume.subscribe((v) => {
 	if (out) out.gain.value = v;
 });
 
-/** a voice stops early, without a click @param {(typeof voices)[number]} v @param {number} t */
+/** a voice stops early, without a click @param {Voice} v @param {number} t */
 function hush(v, t) {
 	v.gain.gain.setTargetAtTime(0, t, 0.006);
 	setTimeout(() => v.tail.disconnect(), 60);
@@ -149,7 +151,7 @@ function groundAt(object, point) {
 	const paint = point && object.userData.terrainSplat ? liveSplat(object) : null;
 	const box = paint ? terrainBounds(object) : null;
 	let layer = 0;
-	if (paint && box) {
+	if (point && paint && box) {
 		object.worldToLocal(_v.set(point.x, point.y, point.z));
 		const x = Math.floor(Math.min(0.999, Math.max(0, (_v.x - box.minX) / box.sizeX)) * paint.res);
 		const z = Math.floor(Math.min(0.999, Math.max(0, (_v.z - box.minZ) / box.sizeZ)) * paint.res);
@@ -165,23 +167,18 @@ function groundAt(object, point) {
 	return !hex && Math.max(r, g, b) - Math.min(r, g, b) < 0.08 ? '' : surfaceOfColor(r, g, b);
 }
 
-/** the boxes of what stands in the scene, re-measured when one has moved @type {Map<any, {box: THREE.Box3, x: number, y: number, z: number}>} */
-let boxes = new Map();
-let boxesRev = -1;
-/** @param {any} group @param {any} o */
-function boxOf(group, o) {
+/** the boxes of what stands in the scene, measured again when a thing has moved, or after a while if the scene changed
+ * @type {WeakMap<any, {box: THREE.Box3, x: number, y: number, z: number, rev: number, t: number}>} */
+const boxes = new WeakMap();
+/** @param {any} o */
+function boxOf(o) {
 	const rev = get(sceneRevision);
-	if (rev !== boxesRev) {
-		boxesRev = rev;
-		boxes = new Map();
-	}
 	const p = o.position;
-	let b = boxes.get(o);
-	if (!b || Math.abs(b.x - p.x) + Math.abs(b.y - p.y) + Math.abs(b.z - p.z) > 0.02) {
-		b = { box: new THREE.Box3().setFromObject(o), x: p.x, y: p.y, z: p.z };
-		boxes.set(o, b);
-	}
-	return b.box;
+	const b = boxes.get(o);
+	if (b && Math.abs(b.x - p.x) + Math.abs(b.y - p.y) + Math.abs(b.z - p.z) < 0.02 && (b.rev === rev || lastNow - b.t < 3000)) return b.box;
+	const box = (b?.box ?? new THREE.Box3()).setFromObject(o);
+	boxes.set(o, { box, x: p.x, y: p.y, z: p.z, rev, t: lastNow });
+	return box;
 }
 
 /** the material under a hit, on a mesh with several @param {any} hit */
@@ -197,7 +194,7 @@ function probe(from, dir, depth, not) {
 	ray.set(from, dir);
 	ray.near = 0;
 	ray.far = depth;
-	const near = group.children.filter((/** @type {any} */ o) => o !== not && o.visible && !o.isLight && (boxOf(group, o).containsPoint(from) || ray.ray.intersectBox(boxOf(group, o), _w)));
+	const near = group.children.filter((/** @type {any} */ o) => o !== not && o.visible && !o.isLight && !walkers.has(o) && (boxOf(o).containsPoint(from) || ray.ray.intersectBox(boxOf(o), _w)));
 	if (!near.length) return null;
 	for (const hit of ray.intersectObjects(near, true)) {
 		const o = /** @type {any} */ (hit.object);
@@ -222,7 +219,7 @@ const pairs = new Map();
 const SOFT = new Set(['grass', 'gravel', 'water']);
 
 /** @param {any} object */
-const radiusOf = (object) => boxOf(get(objectsGroup), object).getSize(_w).length() / 2;
+const radiusOf = (object) => boxOf(object).getSize(_w).length() / 2;
 
 /**
  * Two things met. @param {any} thing the loose one @param {any} other what it met, null = the ground @param {string} key the pair
@@ -337,21 +334,21 @@ let walkersAt = 0;
 /** @param {any} group @param {number} now */
 function findWalkers(group, now) {
 	const rev = get(sceneRevision);
-	if (rev === walkersRev && now - walkersAt < 1000) return;
+	if (now - walkersAt < 1000 && walkersAt) return;
 	/** @type {Map<any, Walker>} */
 	const next = new Map();
-	const add = (/** @type {any} */ root, /** @type {string} */ who, /** @type {number} */ size) => {
+	const add = (/** @type {any} */ root, /** @type {string} */ who, /** @type {() => number} */ size) => {
 		const old = walkers.get(root);
 		if (old && old.feet.every((f) => f.bone.parent)) return void next.set(root, old);
 		const feet = feetOf(root);
-		if (feet.length > 1) next.set(root, { root, who, size, feet: feet.map((bone) => ({ bone, down: footfall() })), x: NaN, y: 0, z: 0, speed: 0, fall: 0 });
+		if (feet.length > 1) next.set(root, { root, who, size: size(), feet: feet.map((bone) => ({ bone, down: footfall() })), x: NaN, y: 0, z: 0, speed: 0, fall: 0 });
 	};
-	for (const [name, a] of avatarInstances) if (a?.object) add(a.object, 'player:' + name, 1.7);
+	for (const [name, a] of avatarInstances) if (a?.object) add(a.object, 'player:' + name, () => 1.7);
 	if (rev !== walkersRev)
 		for (const o of group.children) {
 			let skinned = false;
 			o.traverse((/** @type {any} */ m) => (skinned ||= !!m.isSkinnedMesh));
-			if (skinned) add(o, o.uuid, Math.max(0.05, boxOf(group, o).getSize(_w).y));
+			if (skinned) add(o, o.uuid, () => Math.max(0.05, boxOf(o).getSize(_w).y));
 		}
 	else for (const [root, w] of walkers) if (root.parent === group) next.set(root, w);
 	walkers = next;
@@ -396,7 +393,7 @@ function otherSteps(group, now, dt) {
 function planted(root, p, on, speed, legs) {
 	if (!awake) return;
 	const at = new THREE.Vector3(p.x, p.y, p.z);
-	const size = Math.max(0.05, boxOf(get(objectsGroup), root).getSize(_w).y) / 1.7;
+	const size = Math.max(0.05, boxOf(root).getSize(_w).y) / 1.7;
 	const surface = queryWater(at.x, at.y + 0.02, at.z) ? 'water' : (on && surfaceOf(on, get(objectsGroup), { point: at, groundAt })) || 'stone';
 	step({ kind: speed > RUN_FROM * Math.sqrt(size) ? 'run' : 'walk', speed, surface, who: root.uuid, at: at.toArray() }, at, size / Math.sqrt(Math.max(1, legs / 2)));
 }

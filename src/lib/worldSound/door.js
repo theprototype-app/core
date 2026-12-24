@@ -37,7 +37,7 @@ export function tickWorldSounds(root, camera, now, moving) {
 	);
 }
 
-/** the physics step's owner saw a contact @param {string} uuid @param {string} other '' = the ground @param {number | null} speed closing speed, m/s @param {{point: number[]} | null} contact */
+/** the physics step's owner saw a contact @param {string} uuid @param {string} other '' = the ground @param {number | null} speed closing speed, m/s @param {{point: number[]} | null} [contact] */
 export function hearContact(uuid, other, speed, contact) {
 	if (live && speed !== null && soundsOn()) live.contact(uuid, other, speed, contact?.point ?? null);
 }

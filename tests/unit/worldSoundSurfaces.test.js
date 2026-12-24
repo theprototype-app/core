@@ -54,7 +54,7 @@ describe('Auto', () => {
 		expect(surfaceOf(g)).toBe('wood');
 		const m = box('Floor');
 		const steel = new THREE.MeshStandardMaterial({ name: 'Steel' });
-		m.material = [new THREE.MeshStandardMaterial({ name: 'Oak' }), steel];
+		m.material = /** @type {any} */ ([new THREE.MeshStandardMaterial({ name: 'Oak' }), steel]);
 		expect(surfaceOf(m)).toBe('wood');
 		expect(surfaceOf(m, null, { material: steel })).toBe('metal');
 	});

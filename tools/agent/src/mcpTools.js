@@ -159,7 +159,7 @@ export function bridgeTools() {
 					seconds: { type: 'number', minimum: 2, maximum: 600, description: 'mode photo: time limit in seconds (default 60)' },
 					denoise: { type: 'boolean', description: 'mode photo: smooth the remaining noise (default true)' },
 					save: { type: 'boolean', description: 'mode photo: also save the PNG to the Library under Scene shots/<scene> (default false)' },
-					video: { type: 'object', description: 'mode photo: film a sequence instead, {sequence, format?, resolution?, fps?, captions?: burn | file | both | none}, into the Library (file = a .vtt beside it)' },
+					video: { type: 'object', description: 'mode photo: film a sequence instead, {sequence, name? (of the file), format?, resolution?, fps?, captions?: burn | file | both | none}, into the Library (file = a .vtt beside it). A phone films 20 s at most' },
 					postEffects: {
 						type: 'boolean',
 						description:

@@ -4,7 +4,7 @@ import { REDUCED_LAYER } from '../../src/lib/overloadGuard.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as THREE from 'three';
 vi.mock('$lib/geometries.svelte', () => ({}));
-import { scanHair, strandsDebug } from '../../src/lib/hair/hairRuntime.js';
+import { scanHair, strandsDebug, strandsHere, strandsNote } from '../../src/lib/hair/hairRuntime.js';
 import { growHair, HEADS } from '../../src/lib/hair/hairStrands.js';
 import { deformSpecsOf } from '../../src/lib/vertexDeform.js';
 import { hairOf } from '../../src/lib/hair/hairCore.js';
@@ -300,5 +300,46 @@ describe('one head, drawn', () => {
 		m.visible = false;
 		expect(shadow(false)[0]).toBe(0);
 		h.dispose();
+	});
+});
+
+describe('what this screen says about it', () => {
+	const read = () => {
+		let v;
+		strandsHere.subscribe((x) => (v = x))();
+		return v;
+	};
+	it('nothing while every head grows; over the limit, who does and who does not', () => {
+		const most = HEADS.pc;
+		const all = Array.from({ length: most }, () => ball());
+		for (const o of all) {
+			o.userData.hair = { length: 1, density: 0 };
+			root.add(o);
+		}
+		scan();
+		expect(strandsNote(root, all[0].uuid)).toBe('');
+		const small = ball(0.2);
+		small.userData.hair = { length: 1, density: 0 };
+		root.add(small);
+		scene.updateMatrixWorld(true);
+		expect(strandsNote(root, small.uuid)).toBe(`Strands on ${most} heads at most on this device, this one shows the painted look`);
+		expect(strandsNote(root, all[0].uuid)).toContain(`${most} of ${most + 1} heads`);
+		expect(read()).toMatchObject({ asked: most + 1, most });
+	});
+	it('of heads as big the longer hair grows, also when the short one was there first', () => {
+		const short = Array.from({ length: HEADS.pc }, () => ball());
+		for (const o of short) {
+			o.userData.hair = { length: 0.25, density: 0 };
+			root.add(o);
+		}
+		for (let i = 0; i < 8; i++) {
+			scan();
+			vi.advanceTimersByTime(2000);
+		}
+		const long = ball();
+		long.userData.hair = { length: 2, density: 0 };
+		root.add(long);
+		scan();
+		expect(read().grows).toContain(long.uuid);
 	});
 });

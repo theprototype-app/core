@@ -236,3 +236,13 @@ describe('export plan', () => {
 		expect(formatBytes(3 * 1048576)).toBe('3.0 MB');
 	});
 });
+
+describe('the name of a film', () => {
+	it('is a file name: no folder, no ending, not endless', async () => {
+		const { filmName } = await import('../../src/lib/recording/recordingCore.js');
+		expect(filmName('Hair show.mp4')).toBe('Hair show');
+		expect(filmName('../a/b: c?')).toBe('a b c');
+		expect(filmName('x'.repeat(200))).toHaveLength(80);
+		for (const none of [undefined, 5, '  ', '.mp4']) expect(filmName(none)).toBe('');
+	});
+});

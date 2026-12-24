@@ -26,7 +26,7 @@ import { globalRenderer, globalScene, isVRMode, isLocked } from '../../stores/sc
 import { isPhoneDevice, qualityState } from '../qualityGovernor';
 import { PHONE_START_LEVEL } from '../qualityGovernorCore';
 import { recordingState, recordingPrefs, IDLE_RECORDING, exportJob, frameExact } from './recordingStores.js';
-import { coerceRecordingPrefs, coverRect, recordingFileName } from './recordingCore.js';
+import { coerceRecordingPrefs, coverRect, recordingFileName, filmName } from './recordingCore.js';
 import { pathT, timelineTime, sinkHasRoom, rangeTime, rangesDuration } from './frameClock.js';
 import { exportPlan, probeCaps, FORMAT_INFO } from './videoExportCore.js';
 import { createSink, canEncodeWebp } from './exportSinks.js';
@@ -57,7 +57,7 @@ const PREP_FRAMES = 4;
 
 /**
  * @type {null | {
- *   prefs: import('./recordingCore.js').RecordingPrefs, plan: ReturnType<typeof exportPlan>,
+ *   prefs: import('./recordingCore.js').RecordingPrefs, named: string, plan: ReturnType<typeof exportPlan>,
  *   sink: import('./exportSinks.js').Sink, canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D,
  *   seq: any, ranges?: number[][] | null, pose: ((t: number) => any) | null, loop: boolean, phase: 'preparing'|'rendering'|'finishing',
  *   prep: number, i: number, posed: number, settle: number, poseRender: number, thumbnail: string | null,
@@ -96,7 +96,7 @@ export function exportBlocker(prefs) {
  * Start an export with the remembered options (or `override`). Resolves once it has STARTED (or was
  * refused, the reason in `recordingState.error`); the file arrives through `recordingState` ('done').
  * Where WebCodecs is missing, MP4/WebM fall back to the live MediaRecorder recorder.
- * @param {Partial<import('./recordingCore.js').RecordingPrefs>} [override]
+ * @param {Partial<import('./recordingCore.js').RecordingPrefs> & { name?: string }} [override] `name` = the file's, for this film only
  * @returns {Promise<boolean>}
  */
 export async function startExport(override) {
@@ -131,7 +131,8 @@ export async function startExport(override) {
 	document.body.appendChild(canvas);
 	// willReadFrequently: the GIF encoder reads every frame back
 	const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d', { alpha: plan.alpha, willReadFrequently: plan.path === 'gif' }));
-	const name = recordingFileName(prefs.mode, new Date(), plan.ext);
+	const named = filmName(override?.name);
+	const name = named ? named + '.' + plan.ext : recordingFileName(prefs.mode, new Date(), plan.ext);
 	recordingState.set({ ...IDLE_RECORDING, status: 'preparing', duration: plan.duration });
 	// 102b-sound: the take's sound, rendered offline to the file's own clock before the first frame
 	/** @type {import('./exportSinks.js').SinkAudio | null} */
@@ -176,6 +177,7 @@ export async function startExport(override) {
 	frameExact.set(true);
 	session = {
 		prefs,
+		named,
 		plan,
 		sink,
 		canvas,
@@ -326,7 +328,7 @@ async function finish() {
 	teardown();
 	try {
 		const out = await s.sink.finish();
-		const name = recordingFileName(s.prefs.mode, new Date(), out.ext);
+		const name = s.named ? s.named + '.' + out.ext : recordingFileName(s.prefs.mode, new Date(), out.ext);
 		const blob = new Blob([/** @type {BlobPart} */ (out.bytes)], { type: out.mime });
 		const kind = out.mime.startsWith('video/') ? 'video' : out.mime.startsWith('image/') ? 'image' : '';
 		const saved = kind

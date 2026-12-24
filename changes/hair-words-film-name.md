@@ -1,0 +1,4 @@
+- **Hair says what this device does with it.** Where only a few heads grow strands (2 on a phone), the Inspector and the connected AI name the ones that show the painted look, and why. Of heads of the same size the longer hair grows first.
+- A tuned hair style is named after the one it came from: "custom (bob, tuned)".
+- **The connected AI can name the film it makes**, and knows before it starts that a phone films 20 seconds at most.
+- When the connected AI points at a field further down a panel, the panel scrolls to it.

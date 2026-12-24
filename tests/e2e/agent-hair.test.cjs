@@ -51,12 +51,22 @@ h.run(async () => {
 	const tuned = await set({ hairCurl: 0.6, hairColor: '#aa3311', hairSway: 0 });
 	h.check(!tuned.error, '2. the fields tune it: ' + short(tuned));
 	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.curl === 0.6 && w.hair?.color === '#aa3311' && w.hair?.sway === 0, '2. the host has the curl, the colour and no wind', 20000);
+	const read = json(await call(B.client, 'list_scene', { describe: head, paths: ['object.hairStyle'] }));
+	h.check(JSON.stringify(read).includes('custom (long, tuned)'), '2. a tuned style is named after the one it came from: ' + short(read));
 	const bad = await set({ hairCurl: 40 });
 	h.check((await onHost(A.page, head)).hair?.curl === 0.6, '2. a value out of range changes nothing: ' + short(bad));
 
 	const undo = json(await call(B.client, 'history', { action: 'undo' }));
 	h.check(!undo.error, '3. the agent takes one step back: ' + short(undo));
 	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.length === 2 && w.hair?.curl === 0.22, '3. the curl is as it was', 20000);
+
+	// ---- a computer grows strands on 6 heads: a seventh, smaller one is told so
+	const more = json(await call(B.client, 'create_objects', { objects: Array.from({ length: 6 }, (_, i) => ({ kind: 'primitive', primitive: 'Sphere', params: [i === 5 ? 0.2 : 0.5, 24, 16], name: 'Head ' + i, position: [1.5 * (i + 1), 1.5, 0] })) }));
+	const heads = more.created.map((c) => c.uuid);
+	const all = json(await call(B.client, 'update_objects', { updates: heads.map((uuid) => ({ uuid, set: { 'object.hairStyle': 'bob' } })) }));
+	h.check(/on 6 heads at most on this device, this one shows the painted look/.test(JSON.stringify(all)), '3. a head over the limit of this device is told that it shows the painted look: ' + short(all));
+	await call(B.client, 'delete_objects', { uuids: heads });
+
 	const none = await set({ hair: 'none' });
 	h.check(!none.error, '3. none takes it all off: ' + short(none));
 	await h.eventually(() => onHost(A.page, head), (w) => !w.hair && !w.look && !w.strands.length, '3. nothing is left on the host', 20000);

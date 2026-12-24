@@ -132,3 +132,14 @@ describe('water on a bone chain', () => {
 		expect(w.windFollow).toBeCloseTo(0.35);
 	});
 });
+
+describe('a tuned style keeps its name', () => {
+	it('says which one it came from', async () => {
+		const { hairStyleWords, HAIR_STYLES } = await import('../../src/lib/hair/hairCore.js');
+		const style = (v) => HAIR_STYLES.find((s) => s.value === v).hair;
+		expect(hairStyleWords(null)).toBe('none');
+		for (const { value, hair } of HAIR_STYLES.slice(1)) expect(hairStyleWords(hair)).toBe(value);
+		expect(hairStyleWords({ ...style('bob'), length: 1.3 })).toBe('custom (bob, tuned)');
+		expect(hairStyleWords({ ...style('curly'), hold: 0.2 })).toBe('custom (curly, tuned)');
+	});
+});

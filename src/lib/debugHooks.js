@@ -921,7 +921,9 @@ export function installDebugHooks(opts = {}) {
 	// boot-diet-191: + the modules that load on first use since 1.91 (tests/e2e/first-use-191)
 	const skipCold = (name) => (seqCold && (name === 'sequenceSync' || name === 'sequencePlayer')) || cold && (name === 'objectMenu' || COLD_191.has(name) || (/^vector/.test(name) && name !== 'vectorGate'));
 	return Promise.all([
-		Promise.all(DEBUG_HOOKS.map(([name, load]) => (skipCold(name) ? null : load()))),
+		// chunk-fail-e2e (`debugSeqCold`): the sequence file is BLOCKED there, and since 2.8.0 other rows share it
+		// (cutCore imports sequenceEval): a row that cannot load is left null instead of taking the whole table down
+		Promise.all(DEBUG_HOOKS.map(([name, load]) => (skipCold(name) ? null : seqCold ? load().catch(() => null) : load()))),
 		import('./testFacade.js'),
 		import('./editSession').then((m) => m.loadKernelOps()),
 		// 102-boot-diet-3: the lazy editor panels (dock windows, mesh toolbox), so a suite that opens one and acts at once finds it

@@ -42,6 +42,10 @@ h.run(async () => {
 		const seq = S.sequences.createSequence('Sway', { duration: 1.5 });
 		const track = S.sequences.addPropTrack(seq, { target: head.uuid, path: 'position', type: 'vec3', t: 0, value: [-0.6, 1.5, 0] });
 		S.sequences.editSequence(seq, (s) => ({ ...s, tracks: s.tracks.map((t) => (t.id === track ? { ...t, keys: [0, 0.5, 1, 1.5].map((at, i) => ({ t: at, v: [i % 2 ? 0.6 : -0.6, 1.5, 0], i: 'linear' })) } : t)) }));
+		// the flag moves too, so the cloth keeps moving: at rest it takes no steps and the row about them has nothing
+		// to count (not wind: that pushes the hair as well, and its tip then differs from film to film)
+		const wave = S.sequences.addPropTrack(seq, { target: flag.uuid, path: 'position', type: 'vec3', t: 0, value: [0, 3, -2] });
+		S.sequences.editSequence(seq, (s) => ({ ...s, tracks: s.tracks.map((t) => (t.id === wave ? { ...t, keys: [0, 0.5, 1, 1.5].map((at, i) => ({ t: at, v: [i % 2 ? 0.5 : -0.5, 3, -2], i: 'linear' })) } : t)) }));
 		S.objectActions.deselectObject();
 		return { head: head.uuid, spin: spin.uuid, ball: ball.uuid, flag: flag.uuid, seq };
 	});

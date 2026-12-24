@@ -30,6 +30,7 @@ import { Box3 } from 'three';
 import { isLocked, editorCam, orbitControls, objectsGroup, selectedObjects, globalCamera, playerCam, pokeScene } from '../../stores/sceneStore';
 import { showToastById, peers } from '../../stores/appStore';
 import { heldOf } from '../lockHeld';
+import { resultFacts, roundResult } from '../roundBest.js';
 import { askPerson, askKnown } from './personAsk.js';
 import { ownerOf } from '../agent/confirmCore.js';
 import { sessionAnswers, alwaysAllowed, setAlways } from './showGrants.js';
@@ -521,7 +522,7 @@ async function runCheck(plan, places, by, owner) {
 				}
 			}
 			fired = firedSince(t0, get(flowStore.flowTriggers), nodeOf(), nameOf);
-			gameAfter = gameFacts(get(gs.gameState));
+			gameAfter = gameFacts(get(gs.gameState), resultFacts(get(roundResult)));
 			hudAfter = hudFacts(/** @type {any} */ (get(hud.hudRuntime)));
 			errors = diag
 				.entries()
@@ -700,7 +701,7 @@ async function doPress(act, words, by) {
 		did,
 		fired: fired.slice(0, 60),
 		...(fired.length > 60 ? { moreFired: fired.length - 60 } : {}),
-		game: { before: gameBefore, after: gameFacts(get(gameState)) },
+		game: { before: gameBefore, after: gameFacts(get(gameState), resultFacts(get(roundResult))) },
 		hud: hudFacts(/** @type {any} */ (get(hudRuntime))),
 		say: words.charAt(0).toUpperCase() + words.slice(1) + ' as a player' + (fired.length ? '; ' + fired.length + ' node(s) fired.' : '; nothing fired.'),
 		...(fired.length ? {} : { note: 'Nothing fired. inspect {action: "inspect", node} says why a node did not.' })

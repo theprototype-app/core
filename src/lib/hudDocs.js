@@ -58,7 +58,7 @@ export const HUD_KINDS = REGISTERED_KINDS;
  * @typedef {{id: string, kind: string, anchor: string, x: number, y: number, w: number,
  *   h: number, z: number, label: string, bind?: string, style?: any, at?: number,
  *   [key: string]: any}} HudElement
- * @typedef {{id: string, name: string, showWhile: string, input: string, elements: HudElement[]}} HudScreen
+ * @typedef {{id: string, name: string, showWhile: string, input: string, showBest?: boolean, elements: HudElement[]}} HudScreen
  * @typedef {{screens: HudScreen[], active: string, changedAt: number}} HudDoc
  */
 
@@ -339,6 +339,8 @@ export function normalizeHudScreen(screen, i = 0) {
 		// Absent/unknown = 'game', so every existing document is byte-identical and an
 		// older peer simply ignores the field (the showWhile rule).
 		input: screen?.input === 'menu' ? 'menu' : 'game',
+		// `showBest: false` keeps the time / score / best card off this finish screen (roundBest.js).
+		// Absent = shown; the spread above carries it.
 		elements: (Array.isArray(screen?.elements) ? screen.elements : []).map(normalizeHudElement)
 	};
 }

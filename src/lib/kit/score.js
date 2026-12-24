@@ -87,7 +87,7 @@ export default {
 		/** the device-best key: the kit levels' game (+ level) when they are in use @returns {string} */
 		const bestKey = () => {
 			const lv = ctx.read('levels');
-			const game = ctx.local.game || lv?.game || 'default';
+			const game = ctx.local.game || lv?.game || ctx.gameKey();
 			return 'score:' + game + (lv?.current ? ':' + lv.current : '');
 		};
 		const best = () => Number(ctx.storage?.get?.(bestKey(), 0)) || 0;

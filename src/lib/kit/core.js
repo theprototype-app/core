@@ -48,6 +48,7 @@ export const REFUSAL_WINDOW = 20;
  *   isAuthority: () => boolean,
  *   authorityId?: () => string | null,
  *   nameOf?: (id: string) => string,
+ *   gameKey?: () => string,
  *   storage?: {get: (key: string, fallback?: any) => any, set: (key: string, value: any) => any},
  *   game?: {get: () => any, set: (state: string, opts?: any) => any, restart?: (opts?: any) => any},
  *   emit?: (piece: string, event: string, payload: any, opts?: {local?: boolean}) => void,
@@ -178,6 +179,8 @@ export function createKit(host, pieces) {
 		/** another piece's slice (read-only) @param {string} other */
 		read: (other) => doc.slices[other],
 		storage: host.storage ?? null,
+		/** the open game's id, for what a device keeps per game */
+		gameKey: () => host.gameKey?.() || 'default',
 		game: host.game ?? null,
 		rules: host.rules ?? null,
 		local: (locals[piece] ??= {}),

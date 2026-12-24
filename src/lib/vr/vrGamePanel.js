@@ -62,6 +62,7 @@ import {
 	toggleShellMenu
 } from '../gameShell';
 import { gameSettingValues } from '../gameSettings';
+import { resultLines, resultWanted, roundResult } from '../roundBest.js';
 import { accessValues } from '../playerAccess'; // 53 (A6): the Accessibility page redraws on a change
 import { shellVrRows } from '../shellVrRows'; // 53 (A7): the VR comfort rows on that page
 import { drawShellPage, SHELL_STAGE, fitLabel, collectOverflow, drawCaptionStrip, captionStripHeight, CAPTION_STRIP_W } from '../shellPanelDraw';
@@ -664,6 +665,10 @@ export function vrGamePanelFrame(opts = {}) {
 	// 31 K3 G3: this game's Show FPS puts the counter FIRST on the HUD band and the wrist
 	// 33 Q1: not twice — with the app-wide perf strip on, the head-locked perf strip carries it
 	const fps = live && get(gameSettingValues).showFps && !get(perfStatsShown) ? fpsText(get(fpsReading)).main : null;
+	// the round that just ended, with this device's best (roundBest.js): the headset's finish card
+	const seen = [...(entry ? [entry] : []), ...overlay].map((o) => o.screen);
+	const ended = live && get(roundResult) && resultWanted(seen, get(hudDocs), runtime) ? resultLines(get(roundResult)) : [];
+	lines.unshift(...ended);
 	if (fps) lines.unshift(fps);
 	const wrist = surface('vr-game-wrist', 320 * WRIST_RES, 300 * WRIST_RES, WRIST_W);
 	const leftHand = opts.hands?.[0] ?? null;
@@ -697,7 +702,7 @@ export function vrGamePanelFrame(opts = {}) {
 	} else wrist.mesh.visible = false;
 
 	// 36 B12: the playing screen on the curved band (head / world); 'wrist' = the card only
-	const band = vrHudFrame({ head, overlay, runtime, live, dt: opts.dt, extra: fps, menu: !!menuOffer });
+	const band = vrHudFrame({ head, overlay, runtime, live, dt: opts.dt, extra: [fps, ...ended].filter(Boolean).join('   ') || null, menu: !!menuOffer });
 
 	// ---- the announce banner (head-locked; shown in any mode while presenting)
 	const note = get(gameAnnouncement);

@@ -26,6 +26,8 @@ import { sessionNow } from '../sessionClock';
 import { readStored, writeStored } from '../gameStorage';
 import { gameState, setGameState, commitGameState } from '../gameState';
 import { pickAuthority } from './authority.js';
+import { gameIdentity } from '../gameIdentity';
+import { currentGameId } from '../gameSettings';
 import { rolesInfo } from '../cloudHooks';
 import { peerFacts } from '../inviteStore';
 import { createKit, KIT_DOC, KIT_REQ } from './core.js';
@@ -131,6 +133,8 @@ const host = {
 		const row = (/** @type {any[]} */ (get(userdata)) ?? []).find((r) => r?.[0] === id);
 		return (row && typeof row[1] === 'string' && row[1]) || id;
 	},
+	// two games with no name of their own must not share one best score
+	gameKey: () => get(gameIdentity)?.gameId || currentGameId(),
 	storage: {
 		get: (key, fallback = null) => readStored('tp:kit:' + key, fallback),
 		set: (key, value) => writeStored('tp:kit:' + key, value) !== null

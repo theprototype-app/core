@@ -742,3 +742,33 @@ describe('the cube budget (moving case)', () => {
 		expect(su.shadowUpdateStats().cubeBudget).toBe(2);
 	});
 });
+
+describe('hair and fur', () => {
+	test('a coat is drawn again when it says its shape is another one, and only then', async () => {
+		const w = world();
+		const coat = /** @type {any} */ (box('coat', [0, 1, 0]));
+		w.scene.add(pointLight('A', [0, 3, 0]), coat);
+		expect(await w.frame()).toEqual(['A']);
+		expect(await w.frame()).toEqual([]);
+		coat.shadowShape = 1;
+		expect(await w.frame()).toEqual(['A']);
+		expect(await w.frame()).toEqual([]);
+	});
+
+	test('while coats move, all of them in one frame of three, and the last shape gets its own', async () => {
+		const w = world();
+		const [a, b] = [box('a', [0, 1, 0]), box('b', [1, 1, 0])].map((x) => /** @type {any} */ (x));
+		w.scene.add(pointLight('A', [0, 3, 0]), a, b);
+		await w.frame();
+		for (let i = 0; i < 4; i++) await w.frame();
+		let n = 0;
+		for (let i = 1; i <= 9; i++) {
+			a.shadowShape = b.shadowShape = i;
+			n += (await w.frame()).length;
+		}
+		expect(n).toBe(3);
+		for (let i = 0; i < 3; i++) n += (await w.frame()).length;
+		expect(n).toBe(4);
+		for (let i = 0; i < 5; i++) expect(await w.frame()).toEqual([]);
+	});
+});

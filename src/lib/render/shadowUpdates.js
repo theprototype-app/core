@@ -141,7 +141,10 @@ function mixMaterial(h, m) {
 	return h;
 }
 
-const CASTER_SIG = 22;
+const CASTER_SIG = 23;
+/** the shadow of hair and fur that move is drawn in one frame of so many; the last shape always gets its own */
+const SHAPE_EVERY = 3;
+let shapeAt = -SHAPE_EVERY;
 /** 10 microns / 1e-5 of a unit axis: far under a shadow texel at any map size this app draws */
 const MATRIX_EPS = 1e-5;
 
@@ -218,6 +221,15 @@ function casterSignature(o, rec) {
 	if (o.isInstancedMesh && instancesChanged(o, rec)) changed = true;
 	if (put(sig, 20, o.layers.mask)) changed = true;
 	if (put(sig, 21, mh)) changed = true;
+	// hair and fur bend in their shader: they say themselves when their shape is another one (hair/hairStrands.js, fur/furRuntime.js)
+	const shape = o.shadowShape ?? 0;
+	// all coats together, or many heads in the wind would take turns and draw it in every frame
+	if (!(sig[22] >= 0)) sig[22] = shape; // new here: drawn anyway
+	else if (sig[22] !== shape && (frameNo === shapeAt || frameNo - shapeAt >= SHAPE_EVERY)) {
+		sig[22] = shape;
+		shapeAt = frameNo;
+		changed = true;
+	}
 	return changed;
 }
 

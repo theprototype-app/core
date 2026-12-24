@@ -35,7 +35,7 @@ const fileBytes = new Map();
 setReparsedRootTest((uuid) => fileBytes.has(uuid)); // 199 (partKeys.js): these roots' inner uuids are each parse's own
 /** @type {Map<string, 'gltf'|'fbx'|'vrm'>} rootUuid -> which parser those bytes need */
 const fileKinds = new Map();
-/** @type {Map<string, {mixer: any, actions: Record<string, any>, durations: Record<string, number>, rest?: Map<any, {p: number[], q: number[], s: number[]}>, assets?: Record<string, string>, clipSpeed?: Record<string, number>, clipOnce?: Record<string, boolean>, layers?: {name: string, weight: number, additive: boolean, speed: number}[], assetKeys?: Record<string, string>, embeddedOff?: boolean, embedded?: string[], stashed?: Record<string, any>, parts?: boolean, nodeCount?: number, born?: number, shaped?: any[], heldRow?: any, held?: any[]}>} */
+/** @type {Map<string, {mixer: any, actions: Record<string, any>, durations: Record<string, number>, rest?: Map<any, {p: number[], q: number[], s: number[]}>, assets?: Record<string, string>, clipSpeed?: Record<string, number>, clipOnce?: Record<string, boolean>, layers?: {name: string, weight: number, additive: boolean, speed: number}[], assetKeys?: Record<string, string>, embeddedOff?: boolean, embedded?: string[], stashed?: Record<string, any>, parts?: boolean, nodeCount?: number, born?: number, shaped?: any[], heldRow?: any, held?: any[], local?: Map<string, Record<string, number>>}>} */
 const mixers = new Map();
 
 // ---- 57 M2: a rig's REST POSE, and clips computed on this peer ---------------------------
@@ -835,7 +835,30 @@ function keepHeldShapes(record) {
 		for (const [name, w] of Object.entries(faceRow(row))) for (const mesh of record.shaped) if (w > 0 && shapeAt(mesh, name) >= 0) record.held.push([mesh, shapeAt(mesh, name), w]);
 	}
 	for (const [mesh, at, w] of record.held) if (mesh.morphTargetInfluences[at] < w) mesh.morphTargetInfluences[at] = w;
+	for (const row of record.local?.values() ?? []) for (const name in row) for (const mesh of record.shaped) if (mesh.morphTargetInfluences[shapeAt(mesh, name)] < row[name]) mesh.morphTargetInfluences[shapeAt(mesh, name)] = row[name];
 }
+
+/**
+ * A face a module shows on THIS screen only (api.holdFace): over the held one, never in a row, a file or a message. `null` takes the
+ * owner's away and gives the shapes back. Models with a file only, not a VRM.
+ * @param {string} uuid @param {string} owner @param {Record<string, number> | null} weights @returns {boolean}
+ */
+export function localFace(uuid, owner, weights) {
+	const record = mixers.get(uuid);
+	const root = objectByUuid(uuid);
+	if (!root || !record?.shaped?.length || !fileBytes.has(uuid)) return false;
+	record.local ??= new Map();
+	const held = heldFace(uuid);
+	for (const name of Object.keys({ ...record.local.get(owner), ...weights })) holdShape(root, name, held[name] ?? 0);
+	if (weights) record.local.set(owner, Object.assign(Object.create(null), weights));
+	else record.local.delete(owner);
+	keepHeldShapes(record);
+	pokeScene();
+	return true;
+}
+
+/** the faces a module showed, gone with it @param {string} owner */
+export const dropLocalFaces = (owner) => mixers.forEach((record, uuid) => record.local?.has(owner) && localFace(uuid, owner, null));
 
 /** the expressions a VRM offers, or the shape keys of any other model @param {string} uuid @returns {string[]} */
 export function vrmExpressionNames(uuid) {

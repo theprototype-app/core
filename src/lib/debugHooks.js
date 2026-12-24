@@ -791,6 +791,7 @@ export const DEBUG_HOOKS = [
 	['replaceModel', () => import('./replaceModel')],
 	// 59 T1/T2/T7: Replace from file, Edit in Blender, the drop router, the file watch
 	['modelReplace', () => import('./modelReplace')],
+	['sdkModels', () => import('./sdk/models.js')],
 	// 102 M1/M2: Simplify (scene half + pure core) and Export for 3D print / AR (writers, dialogs)
 	['meshSimplify', () => import('./meshSimplify')],
 	['meshSimplifyAction', () => import('./meshSimplifyAction')],

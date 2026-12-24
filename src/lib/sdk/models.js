@@ -17,8 +17,11 @@ export function sdkModels(ctx) {
 	/** the loader module once this module has used it (teardown must stay synchronous) @type {any} */
 	let loader = null;
 	let dead = false;
+	/** the faces this module shows, once it has shown one (as `loader`) @type {any} */
+	let faces = null;
 	onDispose(() => {
 		dead = true;
+		faces?.stop();
 		loader?.releaseModelsOf(moduleId);
 	});
 	return {
@@ -121,6 +124,39 @@ export function sdkModels(ctx) {
 			return id;
 		},
 		/**
+		 * FACE SHAPES for a model the PERSON has in the scene and has SELECTED (official modules only): each row names a mesh of
+		 * it and gives shapes, how far every point moves (dx, dy, dz in the mesh's own space, as many points as it has; no points
+		 * can be added). A shape of the same name is replaced, `remove` takes named ones off, others stay. They go into the
+		 * model's file, so everyone sees them, they save with the scene, and it is ONE undo step. At most 4 meshes a call, 8
+		 * shapes a mesh, 200,000 points a mesh, 12 MB for the finished model; one call at a time, two seconds apart. Rejects with a
+		 * plain sentence: nothing selected, only a viewer, held by another person, the simulation runs, a VRM, another module's model.
+		 * @param {string} uuid @param {{mesh: string, shapes?: {name: string, position: Float32Array, normal?: Float32Array}[], remove?: string[]}[]} parts
+		 * @param {{label?: string}} [opts]
+		 * @returns {Promise<{shapes: string[]}>} the shapes those meshes have now
+		 */
+		async setShapes(uuid, parts, opts) {
+			try {
+				return await (await import('../faceShapes.js')).setShapes(moduleId, String(uuid ?? ''), parts, opts, () => !dead);
+			} catch (error) {
+				throw new Error('setShapes: ' + String(/** @type {any} */ (error)?.message ?? error));
+			}
+		},
+		/**
+		 * SHOW A FACE: `weights` = {shape name: 0..1}, at most 16, names the model has. On THIS screen only, nothing sent or saved,
+		 * gone when the module unloads; `null` ends it. `{keep: true}` = as the Inspector's slider does it: held for everyone, one
+		 * undo step a gesture; official modules, on the selected model only.
+		 * @param {string} uuid @param {Record<string, number> | null} weights @param {{keep?: boolean}} [opts]
+		 * @returns {Promise<boolean>} false = it was not done
+		 */
+		async holdFace(uuid, weights, opts) {
+			const keep = opts?.keep === true;
+			if (!faces) {
+				const { faceHolder } = await import('../faceHold.js');
+				if (!dead) faces ??= faceHolder(moduleId);
+			}
+			return !dead && faces.hold(String(uuid ?? ''), weights, keep);
+		},
+		/**
 		 * The data rows this module stored on an object it placed (a copy), or null when the
 		 * object is gone or is not this module's. Works for a copy a person duplicated too.
 		 * @param {string} uuid @returns {any}
@@ -162,5 +198,7 @@ sdkModels.surface = {
 	loadModel: 'registers',
 	placeModel: 'content',
 	replaceModel: 'content',
+	setShapes: 'content',
+	holdFace: 'registers',
 	modelData: 'read'
 };

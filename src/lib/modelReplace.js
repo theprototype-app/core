@@ -185,7 +185,7 @@ function meshesOf(root) {
 }
 
 /** @param {any} material */
-function overridden(material) {
+export function carriesOverrides(material) {
 	const list = Array.isArray(material) ? material : [material];
 	return list.some((m) => m && OVERRIDE_STAMPS.some((key) => m.userData?.[key] !== undefined));
 }
@@ -206,7 +206,7 @@ export function carryMaterialOverrides(oldRoot, newRoot) {
 		const source = (before.length === 1 && after.length === 1 ? before[0] : byName.get(mesh.name)) ?? null;
 		// a part whose material carries the stamp itself came back from our own export (Edit in
 		// Blender keeps material extras): it IS the edited material, perhaps changed since — the file wins
-		if (!source || !overridden(source.material) || overridden(mesh.material)) continue;
+		if (!source || !carriesOverrides(source.material) || carriesOverrides(mesh.material)) continue;
 		mesh.material = Array.isArray(source.material) ? source.material.map((/** @type {any} */ m) => m.clone()) : source.material.clone();
 		carried++;
 	}
@@ -326,6 +326,11 @@ registerHistoryKind('modelreplace', (entry, state) => {
 	const want = entry.versions?.[state?.which];
 	if (!live || !want) {
 		showToast('Cannot undo/redo: that model is no longer in the scene');
+		return false;
+	}
+	// a viewer now, or held by another person meanwhile: their screens would refuse it, so it does not happen here either
+	if (!canEditObject(live) || lockedByOther(entry.uuid)) {
+		showToast('Cannot undo/redo: that object cannot be edited right now');
 		return false;
 	}
 	if (want.root === live) return true;

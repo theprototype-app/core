@@ -12,7 +12,7 @@ import { normalizeBehavior } from './behaviorCore';
 import { normalizeLayerFields, layersOf, poseLayers, stopLayers } from './tpanim/clipLayers.js';
 import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
 import { setReparsedRootTest, partRootLanded } from './partKeys.js'; // 199: authored sets on a re-parsed model's inner nodes
-import { registerPosePark } from './parkHooks.js'; // gaps-play-4: a playing parts clip is parked at rest for every send/save
+import { registerParkHook, registerPosePark } from './parkHooks.js'; // gaps-play-4: a playing parts clip is parked at rest for every send/save
 import { sendToPeer } from './wire/send.js';
 
 // Animated imports (GLTF/GLB and, since 17-D2, FBX). Rigs cannot survive the
@@ -835,7 +835,7 @@ function keepHeldShapes(record) {
 		for (const [name, w] of Object.entries(faceRow(row))) for (const mesh of record.shaped) if (w > 0 && shapeAt(mesh, name) >= 0) record.held.push([mesh, shapeAt(mesh, name), w]);
 	}
 	for (const [mesh, at, w] of record.held) if (mesh.morphTargetInfluences[at] < w) mesh.morphTargetInfluences[at] = w;
-	for (const row of record.local?.values() ?? []) for (const name in row) for (const mesh of record.shaped) if (mesh.morphTargetInfluences[shapeAt(mesh, name)] < row[name]) mesh.morphTargetInfluences[shapeAt(mesh, name)] = row[name];
+	if (!facesParked) for (const row of record.local?.values() ?? []) for (const name in row) for (const mesh of record.shaped) if (mesh.morphTargetInfluences[shapeAt(mesh, name)] < row[name]) mesh.morphTargetInfluences[shapeAt(mesh, name)] = row[name];
 }
 
 /**
@@ -856,6 +856,22 @@ export function localFace(uuid, owner, weights) {
 	pokeScene();
 	return true;
 }
+
+/** a save, an export or a send reads the scene: the faces shown on this screen only are off, also for the frames meanwhile */
+let facesParked = false;
+registerParkHook(() => {
+	facesParked = true;
+	mixers.forEach((record, uuid) => {
+		const root = record.local?.size && objectByUuid(uuid);
+		if (!root) return;
+		const held = heldFace(uuid);
+		for (const row of record.local?.values() ?? []) for (const name in row) holdShape(root, name, held[name] ?? 0);
+	});
+	return () => {
+		facesParked = false;
+		mixers.forEach((record) => record.local?.size && keepHeldShapes(record));
+	};
+});
 
 /** the faces a module showed, gone with it @param {string} owner */
 export const dropLocalFaces = (owner) => mixers.forEach((record, uuid) => record.local?.has(owner) && localFace(uuid, owner, null));

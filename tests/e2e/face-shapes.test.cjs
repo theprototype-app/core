@@ -94,9 +94,11 @@ h.run(async () => {
 
 	console.log('\n=== 6. a face clip ===');
 	const clip = await place(A.page, snout(true), 'Talker');
+	h.check(await A.page.evaluate((u) => window.__tp.test.v1.animatedImports.localFace(u, 'here', { snarl: 1 }), clip), '6. premise: A shows a snarl on this screen only');
 	const clipBones = await ex('create_bones', { object: clip, bones: BONES });
 	h.check(clipBones?.ok === true, '6. a model with only a face clip may get bones: ' + short(clipBones));
 	for (const [p, who] of people) await h.eventually(() => facts(p, clip), (f) => f?.bones === 2 && both(f) && f.clips.includes('Face'), '6. ' + who + ' has bones, shapes and the clip', 30000);
+	for (const [p, who] of people) h.check((await facts(p, clip)).shapes.snarl.w === 0, '6. the snarl of one screen is not in the new model, for ' + who);
 	await A.page.evaluate((u) => window.__tp.test.v1.animatedImports.setAnimationState(u, { clip: 'Face', playing: true, speed: 1 }), clip);
 	await h.eventually(() => range(B.page, clip, 2500), (r) => r.hi[0] > 0.6 && r.hi[1] > 0.6 && r.lo[0] < 0.3, '6. it plays for B', 20000);
 	const a = await range(A.page, clip);

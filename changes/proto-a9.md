@@ -1,0 +1,4 @@
+- Fur by body part: an animal with bones can have its coat worked out from them, short on the face and the legs, long on the neck and the tail, each part combed its own way. Every part's length can be changed on its own, by you or by a connected AI. A horse can have a mane, a forelock and a long tail.
+- A furry animal that stands still throws the shadow of its whole coat.
+- A furry animal with bones, a texture and colours can be shown in the Cinematic view.
+- On a phone a coat costs less, and far away the painted coat is shown instead.

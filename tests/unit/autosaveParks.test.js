@@ -409,10 +409,13 @@ describe('5. a moving object keeps moving while a save is written', () => {
 			const restore = flowRuntime.parkAnimatedAtBase();
 			const parkedAt = other.position.y;
 			restore();
+			const after = other.position.y;
 			open();
 			await saving;
 			expect(new Set(inWindow).size).toBeGreaterThan(1);
 			expect(parkedAt).toBe(5);
+			// back where it stood at once: a frame drawn before the next tick showed it at rest
+			expect(after).toBe(inWindow.at(-1));
 			const node = (snapshotScene()?.nodes ?? []).find((n) => n.name === 'other');
 			expect(node.matrix.slice(12, 15)).toEqual([4, 5, 6]);
 		} finally {

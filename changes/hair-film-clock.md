@@ -1,1 +1,2 @@
 - **Long hair no longer jerks in an exported film.** Hair, fur, cloth, physics, springs, wind, rain, water and a flow's motion now go by the film's own time, so each picture shows exactly its own moment, however long it took to draw. The scene settles in its first pose before the first picture.
+- Things a flow moves no longer flash back to their resting place for one picture when the scene saves itself.

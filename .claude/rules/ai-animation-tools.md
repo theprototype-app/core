@@ -12,6 +12,7 @@ paths:
   - "src/lib/tpanim/animateParts.js"
   - "src/lib/tpanim/characterTools.js"
   - "src/lib/tpanim/poseCore.js"
+  - "src/lib/tpanim/creatureFit.js"
   - "src/lib/tpanim/clipEdit.js"
   - "src/lib/tpanim/clipKeysCore.js"
   - "src/lib/tpanim/clipAssets.js"
@@ -53,6 +54,7 @@ Scope: the timeline, clip, rig and character tools an AI calls, and the clip and
 - **Keep the default `parts` action byte-unchanged.** An absent action means keys on named parts; existing callers depend on that output.
 - **Refuse a plain move on a bone.** `update_objects` on a bone of an animated import would be a silent no-op (clips pose it every frame, its uuid is this tab's parse); the refusal names the character, the joint and the pose call. Guard: e2e `connector-characters-108`. (`tools.js`)
 - **Write a pose from the character's own rest.** The retarget correction is then identity and an older peer binds it like any clip file. The frame is `restBasis` snapped with `snapAxisAligned`: x is its left, y up, z forward. Guard: `poseCore`. (`poseCore.js`, `humanoid/retarget.js`)
+- **Call the clip maker through `fitCreature` only.** It works in its own frame. Unit `creature-fit`. (`creatureFit.js`)
 - **Hold a pose with two keys one frame apart.** A clip's length comes from its last key, and a length-0 clip cannot play.
 - **Continue a pose only from a clip whose provenance tool is `pose`.** A motion clip of the same name is refused, not overwritten. (`poseCore.js`: `poseOfClip`)
 - **Check a pose fully before any write.** An unknown joint or an unmapped humanoid refuses. A model of any size can be posed: every save carries it (over `MAX_SAVED_BYTES` with smaller textures, or whole). Then `saveClip`, one `setClipRefs`, play.

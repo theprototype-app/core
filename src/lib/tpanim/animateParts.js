@@ -26,11 +26,11 @@ export { locomotionFor } from './characterTools.js';
  * @returns {Promise<{ok: true, uuid: string, clip: string, hash: string, parts: string[], missing: string[]} | {error: string, missing?: string[]}>}
  */
 export async function animateParts(spec) {
-	// 108 C1: pose / motion / joints / apply / locomotion (characterTools.js); absent or 'parts' = keys on named parts
+	// 108 C1: pose / motion / joints / apply / locomotion / creature (characterTools.js); absent or 'parts' = keys on named parts
 	const action = spec?.action ?? 'parts';
 	if (action !== 'parts') {
 		const run = /** @type {Record<string, (spec: any) => Promise<any>>} */ (CHARACTER_ACTIONS)[action];
-		if (!run) return { error: 'action: parts (keys on named parts, the default), pose, motion, joints, apply, locomotion or clip' };
+		if (!run) return { error: 'action: parts (keys on named parts, the default), pose, motion, joints, apply, locomotion, creature or clip' };
 		return await run(spec);
 	}
 	const group = get(objectsGroup);

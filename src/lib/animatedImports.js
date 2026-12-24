@@ -1393,6 +1393,13 @@ export function setAnimationState(uuid, next, replicate = true) {
 	}
 }
 
+/** files being read, by object: a delete, a clear or a newer file takes the older one's place @type {Map<string, object>} */
+const arriving = new Map();
+/** The object was deleted: a file still being read for it does not land. @param {string} uuid */
+export function forgetArriving(uuid) {
+	arriving.delete(uuid);
+}
+
 /** Receive side of the raw-bytes sync (a local restore may pass `live`, see
  * animatedImportsRestore). `opts.inbound`: the message came from a peer, so nothing in it makes the
  * object a draft here (clearInboundDraftFlags) @param {any} data @param {{inbound?: boolean}} [opts] */
@@ -1440,7 +1447,15 @@ export async function applyObjectFile(data, opts = {}) {
 		const bytes =
 			data.buffer instanceof ArrayBuffer ? data.buffer : (data.buffer?.buffer ?? data.buffer);
 		// absent kind = 'gltf' (every pre-17-D2 sender)
-		const { root, animations } = await parseAnimatedBytes(bytes, data.kind);
+		const ticket = {};
+		arriving.set(data.uuid, ticket);
+		const { root, animations } = await parseAnimatedBytes(bytes, data.kind).catch((error) => {
+			if (arriving.get(data.uuid) === ticket) arriving.delete(data.uuid);
+			throw error;
+		});
+		// deleted, cleared or replaced by a newer file while this one was read: it must not land late
+		if (arriving.get(data.uuid) !== ticket) return;
+		arriving.delete(data.uuid);
 		// 36 F20: a scene load restoring this rig was superseded while it parsed
 		if (data.live && !data.live()) return;
 		root.uuid = data.uuid;
@@ -1846,6 +1861,7 @@ export function dropAnimatedImport(uuid) {
 
 /** Scene was wiped — forget every registry entry */
 export function dropAllAnimatedImports() {
+	arriving.clear();
 	vrmMod?.dropAllVrms();
 	behaviors.clear();
 	restRows.clear();

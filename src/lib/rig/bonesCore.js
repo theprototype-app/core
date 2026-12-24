@@ -54,6 +54,21 @@ export function areaOf(b) {
 	return out;
 }
 
+/**
+ * What the tool says of loose pieces at the mouth, with what to do about them. The sentence is fixed: a part's name is
+ * somebody's text and stays in `places`, never in the advice.
+ * @param {{part: string, at: number[]}[]} stray places in the object's own space
+ */
+export function looseParts(stray) {
+	const one = stray.length === 1,
+		it = one ? 'it' : 'them';
+	return {
+		note: stray.length + (one ? ' loose part is' : ' loose parts are') + ' not attached to the jaw or skull and will hang free when the mouth opens. Kept as made. To fix it: undo this step, move ' + it + ' to the gum or delete ' + it + ', then make the bones again.',
+		places: stray.slice(0, 8).map((s) => ({ part: s.part.replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, ' ').slice(0, 40), at: s.at.map((x) => Number(x.toFixed(3))) })),
+		...(stray.length > 8 ? { more: stray.length - 8 } : {})
+	};
+}
+
 /** does this call weigh all the parts as ONE body (areas, a mouth, a preset) and not part by part? @param {any} args */
 export function usesBody(args) {
 	if (args?.skin === 'body' || args?.mouth || args?.landmarks) return true;

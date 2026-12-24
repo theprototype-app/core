@@ -1,6 +1,6 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { cloneSkinned } from './skeletonShare.js';
 import { get, writable } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../stores/sceneStore';
 import { showToast } from '../stores/appStore';

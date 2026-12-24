@@ -20,7 +20,7 @@ export function bodyTooBig(vertices, triangles = 0) {
 /**
  * @param {{parts: BodyPart[], bones: any[], mouth?: Mouth | null, softness?: number}} job bones: normalized (parent = index),
  *   with their `limits` / `first`, and what a preset adds (wins, tube, still, radius)
- * @returns {{parts: (BodyPart & {skinIndex: Uint16Array, skinWeight: Float32Array})[], lining: BodyPart | null, cut: number, steps: number, stray: number}}
+ * @returns {{parts: (BodyPart & {skinIndex: Uint16Array, skinWeight: Float32Array})[], lining: BodyPart | null, cut: number, steps: number, stray: {part: number, at: number[]}[]}}
  *   a mouth's lining is the last part
  */
 export function bodyJob({ parts, bones, mouth = null, softness }) {
@@ -56,11 +56,45 @@ export function bodyJob({ parts, bones, mouth = null, softness }) {
 		bones.map((b) => ({ ...b, parent: b.parent >= 0 ? bones[b.parent].name : null, wins: b.wins ?? (b.first ? 1e4 : undefined) })),
 		softness === undefined ? {} : { softness }
 	);
-	// small loose pieces on the stretched corner of the mouth: counted for the answer, never taken out of the person's model
-	let stray = 0;
-	parts.forEach((p, i) => {
-		const s = w.stray[i], n = p.index?.length ?? s.length;
-		for (let t = 0; t + 2 < n; t += 3) if (s[p.index ? p.index[t] : t]) stray++;
-	});
+	// small loose pieces on the stretched corner of the mouth: named for the answer, never taken out of the person's model
+	const stray = parts.flatMap((p, i) => looseIn(p, w.stray[i]).map((at) => ({ part: i, at })));
 	return { parts: parts.map((p, i) => ({ ...p, ...w.parts[i] })), lining, cut, steps: w.steps, stray };
+}
+
+const SOLID = 8;
+
+/**
+ * The middle of each loose piece made of marked points (points at one place are one point: a hard edge has several).
+ * A piece with fewer points than a box is a hair card: it lies along the skin and is not named.
+ * @param {BodyPart} part @param {Uint8Array} marked @returns {number[][]} the largest first
+ */
+function looseIn(part, marked) {
+	const P = part.attributes.position.array;
+	/** @type {Map<string, string>} */
+	const up = new Map();
+	const key = (/** @type {number} */ v) => P[v * 3] + ',' + P[v * 3 + 1] + ',' + P[v * 3 + 2];
+	const top = (/** @type {string} */ k) => {
+		for (let u = up.get(k) ?? k; u !== k; u = up.get(k) ?? k) {
+			up.set(k, up.get(u) ?? u);
+			k = u;
+		}
+		return k;
+	};
+	const n = part.index?.length ?? marked.length,
+		corner = (/** @type {number} */ t) => (part.index ? part.index[t] : t);
+	for (let t = 0; t + 2 < n; t += 3) {
+		if (!marked[corner(t)]) continue;
+		const keys = [0, 1, 2].map((e) => key(corner(t + e)));
+		for (const k of keys) if (!up.has(k)) up.set(k, k);
+		for (const k of keys) up.set(top(k), top(keys[0]));
+	}
+	/** @type {Map<string, {n: number, sum: number[]}>} */
+	const pieces = new Map();
+	for (const k of [...up.keys()]) {
+		const g = pieces.get(top(k)) ?? { n: 0, sum: [0, 0, 0] };
+		k.split(',').forEach((x, a) => (g.sum[a] += Number(x)));
+		g.n++;
+		pieces.set(top(k), g);
+	}
+	return [...pieces.values()].filter((g) => g.n >= SOLID).sort((a, b) => b.n - a.n).map((g) => g.sum.map((x) => x / g.n));
 }

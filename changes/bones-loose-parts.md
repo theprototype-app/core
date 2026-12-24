@@ -1,0 +1,1 @@
+- The bones step names loose teeth and scales at an opened mouth, where they are and how to fix them.

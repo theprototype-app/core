@@ -454,13 +454,14 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			look();
 			u.hsView.value.x = (camera.projectionMatrix.elements[5] * tall) / 2;
 			u.hsView.value.w = (target ? target.samples > 0 : renderer.getContext?.()?.getContextAttributes?.()?.antialias) ? 0 : 1;
+			u.hsForm.value.w = fine > 1 && !u.hsView.value.w ? 0.6 : 1.1;
 			ball.copy(around);
 			const seen = shown && frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth).intersectsSphere(ball);
 			if (seen) unseen = 0;
 			const far = Math.max(0.05, ball.distanceToPoint(q3.setFromMatrixPosition(camera.matrixWorld)));
 			const wide = camera.isOrthographicCamera ? 1 : (u.hsForm.value.x * u.hsView.value.x) / far;
 			if (m.name === 'fur-coat') {
-				drawn = field ? n : Math.ceil(n * Math.min(1, Math.max(0.05, wide / 1.1)));
+				drawn = field ? n : Math.ceil(n * Math.min(1, Math.max(0.05, wide / u.hsForm.value.w)));
 				if (field) field.look(q3.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(m4.copy(whole).invert()));
 				m.geometry.instanceCount = seen ? drawn : 0;
 				// drawn after its coat. Not in the Cinematic view: that has no shader of it, and its ribbons keep their whole tips
@@ -503,7 +504,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		// a long coat has a short undercoat (its layers would stand too far apart and show as dashes), so its hairs close it
 		const under = Math.min(1, 0.05 / Math.max(f.length, 1e-3));
 		const width = grass ? blade(f, scale) * scale : ((shells ? (fine > 1 ? 1.9 : 2.2) + 1.8 * (1 - under) : 4) * roots.area * scale * scale) / (Math.max(1, want) * reach);
-		u.hsForm.value.set(Math.min(width, reach * (grass ? 0.12 : 0.09)), 0, under, 0);
+		u.hsForm.value.set(Math.min(width, reach * (grass ? 0.12 : 0.09)), 0, under, u.hsForm.value.w || 1.1);
 		u.fuCell.value = (0.4 + f.density) / (Math.max(hair * u.hsForm.value.z, (hair * 0.025) / Math.max(f.length, 1e-3)) * 0.026);
 	}
 	write(fur);

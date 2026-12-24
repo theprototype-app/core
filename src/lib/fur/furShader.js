@@ -1,7 +1,7 @@
 // FUR IN GLSL: how a hair of a coat bends, and the undercoat. The light, the ribbon's varyings and the way they reach three's
 // shader are long hair's own (hair/hairShader.js strandVertex, strandFragment): one strand light for both.
 //
-// Calm in motion: a hair is never drawn thinner than a pixel; with distance there are fewer, wider ones, each leaving by
+// Calm in motion: a hair is never drawn thinner than a pixel (a coat of fine hairs where edges are smoothed: 0.6 of one); with distance there are fewer, wider ones, each leaving by
 // narrowing. The undercoat's dots fade into their own average cover before they get as small as a pixel. So nothing in the
 // coat is finer than the picture can hold, which is what sparkles.
 import { strandFragment, strandVertex } from '../hair/hairShader.js';
@@ -106,7 +106,7 @@ uniform float fuMany;
 varying vec2 vFuSoft; // how much of its pixels it covers, how pale it is
 #endif
 uniform float fuSoft; // 1 = a fringe draws the last of every tip
-uniform vec4 hsForm; // width, 0, 0, 0
+uniform vec4 hsForm; // width, 0, undercoat, the fewest pixels a hair is wide
 uniform vec4 hsView; // pixels per unit at 1 m, links, strands, 1 = no smooth edges (a thinner tip would break into dots)
 uniform float hsWet;
 vec3 hsP, hsT, hsN;
@@ -167,7 +167,7 @@ void hsStrand() {
 #ifdef FUR_FIELD
 	float keep = 1.0; // the rings are that already
 #else
-	float keep = clamp(px / 1.1, 0.05, 1.0);
+	float keep = clamp(px / hsForm.w, 0.05, 1.0);
 #endif
 #ifdef FUR_FRINGE
 	float rank = float(gl_InstanceID) / fuMany;
@@ -178,9 +178,9 @@ void hsStrand() {
 	// the far side of the body is never seen
 	if (dot(up, rootEye) < -0.55 * rootFar && grass < 0.5 && hang < 0.5) stay = 0.0;
 	stay *= fuHere;
-	float width = full / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * stay * mix(0.7, 1.2, aRand.w);
+	float width = full / sqrt(keep) * max(1.0, hsForm.w / max(px / sqrt(keep), 1e-3)) * stay * mix(0.7, 1.2, aRand.w);
 	float taper = 1.0 - (grass > 0.5 ? pow(t, 2.6) : smoothstep(0.1, 1.0, t)) * 0.92;
-	width *= max(taper, min(1.0, mix(0.7, 1.05, hsView.w) * far / max(width * hsView.x, 1e-6)));
+	width *= max(taper, min(1.0, mix(0.64 * hsForm.w, 1.05, hsView.w) * far / max(width * hsView.x, 1e-6)));
 #ifdef FUR_FRINGE
 	// as thin as a hair is; under a pixel wide it is drawn a pixel wide and covers that much less of it: neither needles nor dots
 	float thick = full / sqrt(keep) * (fluff ? 0.3 : 0.36) * (1.0 - 0.8 * smoothstep(fluff ? 0.1 : 0.5, 1.0, t));

@@ -125,7 +125,7 @@ add(sphere(0.05).move(0.12, 0.75, 0.5).material('#101010').name('eye'));`;
 				if (name) (sum[name] ??= []).push(aRoot.getW(i));
 			}
 		}
-		return { fur: root?.userData?.fur ?? null, ...Object.fromEntries(Object.entries(sum).map(([k, l]) => [k, Math.round((l.reduce((a, b) => a + b, 0) / l.length) * 1000) / 1000])) };
+		return { fur: root?.userData?.fur ?? null, hanging: (sum.tail ?? []).filter((w) => w > 1).length, ...Object.fromEntries(Object.entries(sum).map(([k, l]) => [k, Math.round((l.reduce((a, b) => a + b, 0) / l.length) * 1000) / 1000])) };
 	}, fox);
 	await h.eventually(lengths, (w) => w.spine === 1 && w.head === 1 && w.tail === 1, '5. without the rule every hair is as long', 40000);
 	const ruled = await set(fox, { furRule: 'animal' });
@@ -134,12 +134,12 @@ add(sphere(0.05).move(0.12, 0.75, 0.5).material('#101010').name('eye'));`;
 	const longer = await lengths();
 	const tail = await set(fox, { furTail: 0.4 });
 	h.check(!tail.error, '5. one part of the body: ' + short(tail));
-	await h.eventually(lengths, (w) => w.fur?.areas?.tail === 0.4 && w.tail < longer.tail * 0.6 && Math.abs(w.spine - longer.spine) < 0.05, '5. the tail alone is shorter', 40000);
+	await h.eventually(lengths, (w) => w.fur?.areas?.tail === 0.4 && w.hanging === 0 && w.tail < longer.tail * 0.6 && Math.abs(w.spine - longer.spine) < 0.05, '5. the tail alone is shorter', 40000);
 	const maned = await set(fox, { furMane: 1 });
 	h.check(!maned.error, '5. a mane: ' + short(maned));
-	await h.eventually(lengths, (w) => w.fur?.areas?.mane === 1 && w.fur?.areas?.tail === 0.4 && w.tail > 1, '5. long hair on the tail, on top of its coat', 40000);
+	await h.eventually(lengths, (w) => w.fur?.areas?.mane === 1 && w.fur?.areas?.tail === 0.4 && w.hanging > 100, '5. long hair on the tail, on top of its coat', 40000);
 	await set(fox, { furRule: 'none' });
-	await h.eventually(lengths, (w) => w.fur && !w.fur.rule && w.head === 1, '5. and off again', 40000);
+	await h.eventually(lengths, (w) => w.fur && !w.fur.rule && w.head === 1 && w.hanging === 0, '5. and off again', 40000);
 
 	h.check(shaderErrors.length === 0, `no shader error (${shaderErrors[0] ?? 'none'})`);
 	await bounded(h.finish(browser), 30000);

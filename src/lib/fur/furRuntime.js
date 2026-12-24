@@ -330,6 +330,21 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		for (let o = mesh.parent; o && visible; o = o.parent) visible = o.visible;
 	}
 
+	/** how its shadow was last drawn: pushed so, as wet, as many hairs as long */
+	const pushShadow = new THREE.Vector3(NaN, NaN, NaN);
+	let [wetShadow, drawnShadow, longShadow, lookShadow] = [NaN, NaN, NaN, ''];
+	/** Its shadow is drawn again (render/shadowUpdates.js) when the coat leans, is wet or is counted differently; the small
+	 * play of the wind in it asks for none. @param {number} wet */
+	function reshape(wet) {
+		const push = u.fuPush.value;
+		const hair = u.fuForm.value.x;
+		const same = Math.abs(push.x - pushShadow.x) + Math.abs(push.y - pushShadow.y) + Math.abs(push.z - pushShadow.z) < 0.05;
+		if (same && Math.abs(wet - wetShadow) < 0.02 && Math.abs(drawn - drawnShadow) <= 0.1 * drawnShadow && Math.abs(hair - longShadow) <= 0.02 * longShadow) return;
+		pushShadow.set(push.x, push.y, push.z);
+		[wetShadow, drawnShadow, longShadow] = [wet, drawn, hair];
+		for (const m of parts) if (m.castShadow) /** @type {any} */ (m).shadowShape = (/** @type {any} */ (m).shadowShape ?? 0) + 1;
+	}
+
 	function tick(/** @type {number} */ time) {
 		const dt = last ? (time - last) / 1000 : 0;
 		if (last && dt < 0.002) return; // the second part, eye or mirror: the same frame
@@ -365,6 +380,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		const hair = long(now, scale) * scale;
 		u.fuForm.value.x = hair;
 		u.hsWet.value = wet;
+		reshape(wet);
 		around.center.copy(at);
 		around.radius = world * 0.9 + hair * 1.5;
 	}
@@ -419,6 +435,9 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 	/** @param {import('./furCore.js').Fur} f @param {number} [whole] how long its animal is now */
 	function write(f, whole = span) {
 		now = f;
+		const told = JSON.stringify([f, whole]); // it is told again every second, the same or not
+		if (told !== lookShadow) wetShadow = NaN;
+		lookShadow = told;
 		span = whole;
 		const { a, b } = hairNumbers({ ...HAIR_DEFAULTS, shine: f.shine, spread: 0.55, variation: f.variation, soft: grass ? 1 : 0.55 });
 		u.hrA.value.fromArray(a);

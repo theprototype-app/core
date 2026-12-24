@@ -5,6 +5,7 @@
 //   4. wet: darker, and nothing breaks where both shaders meet; a skinned mesh compiles too
 //   5. long hair: strands on both screens, drawn far from the origin, gone again with None
 //   6. a head left out of the picture (scene too full, or broken in Play) takes its hair along and gets it back
+//   7. the shadow of long hair is drawn again while the hair moves, and not while it rests
 //   APP_URL=https://theprototype.app:7208/ e2e-slot --remote-only --dev $PWD 7208 -- node tests/e2e/hair-look.test.cjs
 const h = require('./helpers.cjs');
 
@@ -240,5 +241,30 @@ h.run(async () => {
 	await setLong(A.page, null);
 	await h.eventually(() => strands(B.page), (x) => x.length === 0, '5. None takes them off everywhere', 10000);
 	h.check(shaderErrors.length === 0, `no shader error (${shaderErrors[0] ?? 'none'})`);
+
+	// ---- 7: a shadow map is drawn only when something it shows changed, and hair moves in its shader. One head alone on a new page: nothing else moves there
+	const C = await h.setupPage(browser, 'C');
+	await C.page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		s.commandsHandler.sceneCommand('/create sphere');
+		let o;
+		s.selectedObject.subscribe((x) => (o = x))();
+		window.__longId = o.uuid;
+		s.selectedObjects?.set?.([]);
+		s.hairActions.setObjectHair(o.uuid, { style: 'long' });
+	});
+	await h.eventually(() => strands(C.page), (x) => x.length === 1 && x[0].strands >= 200, '7. long hair on a new page', 20000);
+	const maps = () => C.page.evaluate(() => window.__tp.test.v1.shadowUpdates.shadowUpdateStats().drawn);
+	const drawnIn = async (ms) => {
+		const from = await maps();
+		await C.page.waitForTimeout(ms);
+		return (await maps()) - from;
+	};
+	await h.eventually(() => drawnIn(1000), (n) => n === 0, '7. hair at rest asks for no new shadow', 30000);
+	await C.page.evaluate(() => window.__tp.test.v1.wetActions.setObjectWet(window.__longId, { amount: 1 }));
+	await C.page.waitForTimeout(400); // the wet look itself may draw it once
+	const sinking = await drawnIn(2500);
+	h.check(sinking >= 3, `7. while wet hair sinks its shadow comes along (${sinking} times)`);
+	await h.eventually(() => drawnIn(1000), (n) => n === 0, '7. and once it hangs still, no more', 30000);
 	await h.finish(browser);
 });

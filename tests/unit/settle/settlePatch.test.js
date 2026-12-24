@@ -24,7 +24,7 @@ describe('settle into the ground', () => {
 		expect(d[4]).toBeCloseTo(Math.SQRT2);
 	});
 	it('thins a flat grid to two triangles', () => {
-		expect(thinGrid(16, () => 0).length).toBe(6);
+		expect(thinGrid(16, () => 0)().length).toBe(6);
 	});
 	it('banks earth against a crate, dark at the foot, ground colour under the rim', () => {
 		const crate = box(0, 0, 0, 1, 1, 1);

@@ -3,7 +3,7 @@
 	"format": 2,
 	"generator": {
 		"source": "tpAgent.tools() via core scripts/agent-tool-catalog.cjs, mapped by tools/agent/src/catalog.js",
-		"hostTools": 128,
+		"hostTools": 129,
 		"dropped": []
 	},
 	"instructions": "You are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app, open the AI window and turn on AI building, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nWhen the person says \"undo that\" or \"take that back\", call history {action: \"undo\"}; if it refuses, say who changed what.\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call status {users: true} and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.\nCheck an edit by its answer's `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
@@ -4810,6 +4810,54 @@
 			},
 			"annotations": {
 				"title": "Let a cloth settle under its weight",
+				"readOnlyHint": false,
+				"destructiveHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "settle_objects",
+			"title": "Settle objects into the ground",
+			"description": "Make things look like they belong to the ground they stand on, not placed ON it: each sinks a little by size and shape, and one mesh \"Settled ground\" in the ground's own material banks earth against them, with bare soil, a dark foot, crumbs, and blades and dead leaves where the ground is green or brown; scatter at their feet is thinned. Use it LAST, outdoors, after the things have their final place: rocks, logs, crates, tents, posts on a terrain, a plane or any wide surface (not indoor floors). After moving one, call it again: it replaces the old earth. The ground is never edited; remove: true takes the earth away. One undo step.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"objects": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "uuids, 1 to 60; things that stand near each other in one call"
+					},
+					"amount": {
+						"type": "number",
+						"minimum": 0.1,
+						"maximum": 2,
+						"description": "how much earth (default 1)"
+					},
+					"sink": {
+						"type": "boolean",
+						"description": "false: leave their heights as they are"
+					},
+					"grass": {
+						"type": "boolean",
+						"description": "blades at the foot (default: where the ground is green)"
+					},
+					"litter": {
+						"type": "boolean",
+						"description": "dead leaves at the foot (default: on brown and green ground)"
+					},
+					"remove": {
+						"type": "boolean",
+						"description": "only take their settled ground away"
+					}
+				},
+				"required": [
+					"objects"
+				]
+			},
+			"annotations": {
+				"title": "Settle objects into the ground",
 				"readOnlyHint": false,
 				"destructiveHint": true,
 				"openWorldHint": false
@@ -15357,6 +15405,7 @@
 				"check": "check_shapes",
 				"bones": "create_bones",
 				"deform": "deform_shape",
+				"settle": "settle_objects",
 				"drape": "drape_cloth",
 				"form": "shape_form",
 				"unwrap": "uv_unwrap",
@@ -16598,6 +16647,7 @@
 								"check",
 								"bones",
 								"deform",
+								"settle",
 								"drape",
 								"form",
 								"unwrap",
@@ -16836,6 +16886,22 @@
 								"object"
 							],
 							"description": "Reshape, mesh untouched: preset squash | stretch | bend | twist | taper | skew (amount, axis) or lattice control points (2 to 5 per axis); an object, a model or a group; apply bakes it, remove takes it off."
+						},
+						"settle": {
+							"properties": {
+								"objects": {
+									"type": "array"
+								},
+								"amount": {},
+								"sink": {},
+								"grass": {},
+								"litter": {},
+								"remove": {}
+							},
+							"required": [
+								"objects"
+							],
+							"description": "Beds things into the ground they stand on: earth, soil, shade."
 						},
 						"drape": {
 							"type": "object",

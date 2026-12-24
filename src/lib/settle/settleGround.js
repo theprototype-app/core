@@ -42,8 +42,8 @@ function meshesOf(root, fn) {
 	walk(root);
 }
 
-/** One mesh's world triangles, posed as drawn. @param {any} mesh @param {number[]} out */
-function worldTriangles(mesh, out) {
+/** One mesh's world triangles, posed as drawn. @param {any} mesh @returns {Float32Array[]} */
+function worldTriangles(mesh) {
 	const g = mesh.geometry;
 	const pos = g.attributes.position;
 	const count = g.index ? g.index.count : pos.count;
@@ -56,29 +56,41 @@ function worldTriangles(mesh, out) {
 			matrices.push(m.premultiply(mesh.matrixWorld));
 		}
 	else matrices.push(mesh.matrixWorld);
-	for (const m of matrices)
-		for (let i = 0; i < count - (count % 3); i++) {
+	const n = count - (count % 3);
+	return matrices.map((m) => {
+		const out = new Float32Array(n * 3);
+		for (let i = 0; i < n; i++) {
 			const k = g.index ? g.index.getX(i) : i;
 			if (bent) mesh.getVertexPosition(k, V);
 			else V.fromBufferAttribute(pos, k);
-			V.applyMatrix4(m);
-			out.push(V.x, V.y, V.z);
+			V.applyMatrix4(m).toArray(out, i * 3);
 		}
+		return out;
+	});
 }
 
 /** @param {any} object @param {boolean} fixed */
 function thingOf(object, fixed) {
-	/** @type {number[]} */
-	const tris = [];
-	meshesOf(object, (mesh) => tris.length < MAX_TRIS * 9 && worldTriangles(mesh, tris));
-	if (!tris.length) return null;
+	/** @type {Float32Array[]} */
+	const lists = [];
+	let size = 0;
+	meshesOf(object, (mesh) => {
+		if (size < MAX_TRIS * 9) for (const l of worldTriangles(mesh)) (size += l.length), lists.push(l);
+	});
+	if (!size) return null;
+	const tris = new Float32Array(size);
+	let at = 0;
+	for (const l of lists) {
+		tris.set(l, at);
+		at += l.length;
+	}
 	const min = [1e9, 1e9, 1e9];
 	const max = [-1e9, -1e9, -1e9];
 	for (let i = 0; i < tris.length; i++) {
 		if (tris[i] < min[i % 3]) min[i % 3] = tris[i];
 		if (tris[i] > max[i % 3]) max[i % 3] = tris[i];
 	}
-	return { object, tris: new Float32Array(tris), min, max, fixed };
+	return { object, tris, min, max, fixed };
 }
 
 /** A group of separate props settles prop by prop; a table stays one thing. @param {any} object @returns {any[]} */
@@ -146,49 +158,67 @@ function groundTriangles(mesh, near, slot) {
 	return { pos: new Float32Array(pos), nor: new Float32Array(normals), uv: uvAt ? new Float32Array(uv) : null, col: colAt ? new Float32Array(col) : null };
 }
 
-/** A picture's average colour, linear. @param {any} texture @returns {number[]} */
-function averageOf(texture) {
+const PICTURE = 64;
+/** A picture as a small table of linear colours: what the ground shows at a uv. @param {any} texture @returns {((u: number, v: number) => number[]) & {mean: number[]}} */
+function pictureColors(texture) {
+	const plain = (/** @type {number[]} */ c) => Object.assign(() => c, { mean: c });
+	const image = texture?.image;
+	if (!image) return plain([1, 1, 1]);
 	try {
-		const image = texture?.image;
-		if (!image) return [1, 1, 1];
 		const canvas = document.createElement('canvas');
-		canvas.width = canvas.height = 16;
+		canvas.width = canvas.height = PICTURE;
 		const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d', { willReadFrequently: true }));
-		ctx.drawImage(image, 0, 0, 16, 16);
-		const d = ctx.getImageData(0, 0, 16, 16).data;
-		const sum = [0, 0, 0];
+		ctx.imageSmoothingQuality = 'high';
+		ctx.drawImage(image, 0, 0, PICTURE, PICTURE);
+		const d = ctx.getImageData(0, 0, PICTURE, PICTURE).data;
+		const table = new Float32Array(PICTURE * PICTURE * 3);
+		const mean = [0, 0, 0];
 		const c = new THREE.Color();
-		for (let i = 0; i < d.length; i += 4) {
-			c.setRGB(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255, texture.colorSpace === THREE.SRGBColorSpace ? THREE.SRGBColorSpace : THREE.LinearSRGBColorSpace);
-			sum[0] += c.r;
-			sum[1] += c.g;
-			sum[2] += c.b;
+		for (let i = 0; i < PICTURE * PICTURE; i++) {
+			c.setRGB(d[i * 4] / 255, d[i * 4 + 1] / 255, d[i * 4 + 2] / 255, texture.colorSpace === THREE.SRGBColorSpace ? THREE.SRGBColorSpace : THREE.LinearSRGBColorSpace);
+			c.toArray(table, i * 3);
+			for (let k = 0; k < 3; k++) mean[k] += table[i * 3 + k] / (PICTURE * PICTURE);
 		}
-		return sum.map((v) => Math.max(0.01, v / (d.length / 4)));
+		texture.updateMatrix();
+		const at = new THREE.Vector2();
+		return Object.assign(
+			(/** @type {number} */ u, /** @type {number} */ v) => {
+				at.set(u, v).applyMatrix3(texture.matrix);
+				const i = Math.floor((at.x - Math.floor(at.x)) * PICTURE) % PICTURE;
+				const y = at.y - Math.floor(at.y);
+				const j = Math.floor((texture.flipY ? 1 - y : y) * PICTURE) % PICTURE;
+				const o = (j * PICTURE + i) * 3;
+				return [table[o], table[o + 1], table[o + 2]];
+			},
+			{ mean }
+		);
 	} catch {
-		return [0.35, 0.35, 0.35]; // a picture that may not be read: assume a middle one
+		return plain([0.35, 0.35, 0.35]); // a picture that may not be read: assume a middle one
 	}
 }
 
 /** The colour the ground shows at a world point, before its vertex colours. @param {any} mesh @param {any} material */
 function groundColor(mesh, material) {
-	const map = averageOf(material?.map);
-	const base = (material?.color?.toArray?.() ?? [0.5, 0.5, 0.5]).map((/** @type {number} */ v, /** @type {number} */ i) => v * map[i]);
+	const picture = pictureColors(material?.map);
+	const tint = material?.color?.toArray?.() ?? [0.5, 0.5, 0.5];
+	const base = (/** @type {number} */ u, /** @type {number} */ v) => picture(u, v).map((c, i) => c * tint[i]);
+	const mean = picture.mean.map((c, i) => c * tint[i]);
 	const splat = decodeSplatBlock(mesh.userData.terrainSplat);
 	const b = splat && terrainBounds(mesh);
-	if (!splat || !b) return () => base;
+	if (!splat || !b) return Object.assign((/** @type {number} */ _x, /** @type {number} */ _y, /** @type {number} */ _z, /** @type {number} */ u, /** @type {number} */ v) => base(u, v), { mean });
 	const layers = normalizeLayers(mesh.userData.terrainLayers);
-	const colors = layers.map((/** @type {any} */ l, /** @type {number} */ i) =>
-		i === 0 && baseIsMaterial(l) ? base : new THREE.Color(l.color || '#ffffff').toArray().map((v) => v * (l.texture ? 0.35 : 1))
-	);
+	const own = baseIsMaterial(layers[0]);
+	const colors = layers.map((/** @type {any} */ l) => new THREE.Color(l.color || '#ffffff').toArray().map((v) => v * (l.texture ? 0.35 : 1)));
 	const inverse = mesh.matrixWorld.clone().invert();
-	return (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => {
+	const at = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z, /** @type {number} */ u, /** @type {number} */ v) => {
 		V.set(x, y, z).applyMatrix4(inverse);
 		const i = clamp(Math.floor(((V.x - b.minX) / b.sizeX) * splat.res), 0, splat.res - 1);
 		const j = clamp(Math.floor(((V.z - b.minZ) / b.sizeZ) * splat.res), 0, splat.res - 1);
 		const o = (j * splat.res + i) * 4;
-		return [0, 1, 2].map((c) => colors.reduce((/** @type {number} */ s, /** @type {number[]} */ l, /** @type {number} */ k) => s + (l[c] * splat.bytes[o + k]) / 255, 0));
+		const first = own ? base(u, v) : colors[0];
+		return [0, 1, 2].map((c) => colors.reduce((/** @type {number} */ s, /** @type {number[]} */ l, /** @type {number} */ k) => s + ((k ? l[c] : first[c]) * splat.bytes[o + k]) / 255, 0));
 	};
+	return Object.assign(at, { mean: own ? mean : colors[0] });
 }
 
 /** @param {any} mesh the ground @param {any} material @param {any} r settle()'s answer */
@@ -201,7 +231,7 @@ function patchMesh(mesh, material, r) {
 	}
 	m.vertexColors = true;
 	m.flatShading = false;
-	m.side = THREE.DoubleSide; // the blades of grass
+	m.side = THREE.FrontSide; // the blades of grass carry both their sides
 	m.aoMap = m.lightMap = null; // they need the ground's second uv
 	const g = new THREE.BufferGeometry();
 	// a painted terrain mixes its layers by LOCAL place, so its patch lives in the terrain's own frame
@@ -248,7 +278,7 @@ async function thinScatter(mesh, r) {
 	for (const set of sets) {
 		/** @type {Record<string, any>} */
 		const patch = {};
-		for (const inst of tp.scatterInstancesOf(mesh.uuid, set.id)) {
+		for (const inst of /** @type {any[]} */ (tp.scatterInstancesOf(mesh.uuid, set.id))) {
 			V.set(inst.x, inst.y ?? 0, inst.z).applyMatrix4(mesh.matrixWorld);
 			const q = r.nearness(V.x, V.z);
 			// repeatable: the place decides, not a random number
@@ -264,7 +294,7 @@ async function thinScatter(mesh, r) {
 /**
  * Settle objects into what they stand on. One undo step.
  * @param {string[]} [uuids] default: the selection
- * @param {{amount?: number, grass?: boolean, crumbs?: boolean, sink?: boolean, remove?: boolean}} [opts] grass: default = where the ground
+ * @param {{amount?: number, grass?: boolean, litter?: boolean, crumbs?: boolean, sink?: boolean, remove?: boolean}} [opts] grass: default = where the ground
  *   is green. remove = only take the settled ground of these objects away
  * @returns {Promise<{error?: string, patches?: any[], settled?: any[], skipped?: {uuid: string, reason: string}[], thinned?: number, removed?: number}>}
  */
@@ -306,6 +336,8 @@ export async function settleObjects(uuids, opts = {}) {
 		for (let o = m; o; o = o.parent) if (chosen.has(o)) return;
 		if (!m.isInstancedMesh && !m.isSkinnedMesh) floor.push(m);
 	}); // prettier-ignore
+	/** @type {any[]} things that stand on nothing wide: maybe on another of the things */
+	const stacked = [];
 	/** @type {Map<any, {slot: number, things: any[]}>} */
 	const grounds = new Map();
 	for (const part of parts) {
@@ -313,6 +345,7 @@ export async function settleObjects(uuids, opts = {}) {
 		const thing = thingOf(part, opts.sink === false || !free || part.userData?.physics?.type === 'dynamic' || isAnimatedTarget(part.uuid));
 		const hit = thing && groundOf(thing, floor);
 		if (!hit) {
+			if (thing && free) stacked.push(thing);
 			skipped.push({ uuid: part.uuid, reason: thing ? 'nothing under it to settle into' : 'it has no surface' });
 			continue;
 		}
@@ -324,8 +357,10 @@ export async function settleObjects(uuids, opts = {}) {
 
 	/** @type {any[]} */
 	const made = [];
-	/** @type {any[]} */
+	/** @type {[any, number][]} */
 	const moves = [];
+	/** @type {[any, number][]} */
+	const sunk = [];
 	/** @type {any[]} */
 	const settled = [];
 	/** @type {[any, any][]} */
@@ -333,10 +368,10 @@ export async function settleObjects(uuids, opts = {}) {
 	for (const [mesh, { slot, things }] of grounds) {
 		const material = Array.isArray(mesh.material) ? (mesh.material[slot] ?? mesh.material[0]) : mesh.material;
 		const colorAt = groundColor(mesh, material);
-		const [t] = things;
-		const c = colorAt((t.min[0] + t.max[0]) / 2, t.min[1], (t.min[2] + t.max[2]) / 2);
-		const grass = opts.grass ?? c[1] > 1.12 * Math.max(c[0], c[2]);
-		const r = settle(things, groundTriangles(mesh, things, slot), { amount: opts.amount, crumbs: opts.crumbs, grass, colorAt });
+		// living ground (green, or brown like a wood's floor) gets dead leaves, and blades of grass where it is green; sand, snow, stone and floors do not
+		const c = colorAt.mean;
+		const litter = opts.litter ?? (Math.max(c[0], c[1]) > 1.6 * c[2] && Math.max(c[0], c[1]) < 0.35);
+		const r = settle(things, groundTriangles(mesh, things, slot), { amount: opts.amount, crumbs: opts.crumbs, grass: opts.grass, litter, colorAt });
 		/** @type {string[]} */
 		const mine = [];
 		for (const thing of things) {
@@ -346,7 +381,10 @@ export async function settleObjects(uuids, opts = {}) {
 			}
 			mine.push(thing.object.uuid);
 			settled.push({ uuid: thing.object.uuid, name: thing.object.name, sunk: -r.moves.get(thing), ground: mesh.name });
-			if (r.moves.get(thing)) moves.push([thing.object, r.moves.get(thing)]);
+			if (r.moves.get(thing)) {
+				moves.push([thing.object, r.moves.get(thing)]);
+				sunk.push([thing, r.moves.get(thing)]);
+			}
 		}
 		if (!r.index.length) continue;
 		const patch = patchMesh(mesh, material, r);
@@ -355,6 +393,17 @@ export async function settleObjects(uuids, opts = {}) {
 		thin.push([mesh, r]);
 	}
 	if (!made.length) return { error: 'these objects do not touch the ground', skipped };
+
+	// a crate on a crate goes down with the one under it
+	stacked.sort((a, b) => a.min[1] - b.min[1]);
+	for (const t of stacked) {
+		const under = sunk.find(([u]) => t.min[0] < u.max[0] && u.min[0] < t.max[0] && t.min[2] < u.max[2] && u.min[2] < t.max[2] && Math.abs(t.min[1] - u.max[1]) < 0.03);
+		if (!under || t.fixed) continue;
+		moves.push([t.object, under[1]]);
+		sunk.push([t, under[1]]);
+		const row = skipped.find((s) => s.uuid === t.object.uuid);
+		if (row) row.reason = 'it stands on another thing and went down with it';
+	}
 
 	if (own) beginHistoryBatch();
 	let thinned = 0;
@@ -379,7 +428,7 @@ export async function settleObjects(uuids, opts = {}) {
 			group.add(patch);
 			patch.updateMatrixWorld(true);
 			recordObjectPresence('create', patch);
-			peer?.send?.({ type: 'object', element: objectToJSON(patch) });
+			if (peer) peer.send({ type: 'object', element: objectToJSON(patch) }); // pictures become data URLs here: not without a peer
 		}
 		for (const [mesh, r] of thin) if (canEditObject(mesh) && !held(mesh)) thinned += await thinScatter(mesh, r);
 	} finally {

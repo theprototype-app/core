@@ -2321,6 +2321,7 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 		case 'assign_shader':
 		case 'bake_shader': // bake-slot-shader: set_look {action: 'shader_bake'}
 		case 'add_relief': // oq-surfaces: set_look {action: 'relief'}
+		case 'settle_objects': // b1-settle: edit_shape {action: 'settle'}
 		case 'drape_cloth': // oq-surfaces: edit_shape {action: 'drape'}
 		case 'bake_mesh_maps': // bake-ao-normal: set_look {action: 'mesh_bake'}
 		case 'describe_shader_nodes':

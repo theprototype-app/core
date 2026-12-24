@@ -146,6 +146,16 @@ export function underside(g, tris) {
 	return { low, floor };
 }
 
+/** How much of its box a thing fills, 0..1 (a stone about 0.5, a tent near 0). @param {ArrayLike<number>} t @param {number[]} min @param {number[]} max */
+export function solidity(t, min, max) {
+	let v = 0;
+	for (let o = 0; o < t.length; o += 9) {
+		const [ax, ay, az, bx, by, bz, cx, cy, cz] = [t[o] - min[0], t[o + 1] - min[1], t[o + 2] - min[2], t[o + 3] - min[0], t[o + 4] - min[1], t[o + 5] - min[2], t[o + 6] - min[0], t[o + 7] - min[1], t[o + 8] - min[2]];
+		v += (ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)) / 6;
+	}
+	return Math.abs(v) / Math.max(1e-9, (max[0] - min[0]) * (max[1] - min[1]) * (max[2] - min[2]));
+}
+
 /** @param {number[]} list @param {number} p 0..1 */
 export function percentile(list, p) {
 	if (!list.length) return 0;
@@ -157,13 +167,13 @@ export function percentile(list, p) {
  * How a thing meets the ground, and how far down it goes. Heavy and round things bed in, light ones lie on top. The
  * depth is measured from the ground, so asking twice moves nothing the second time.
  * @param {Grid} g @param {ReturnType<typeof underside>} u @param {Float32Array} ground heights, NaN = no ground
- * @param {{height: number, volume: number, amount?: number}} o
+ * @param {{height: number, volume: number, solid?: number, amount?: number}} o
  * @returns {{near: boolean, size: number, flat: number, move: number, sink: number}} move = metres to add to y (never up)
  */
-export function bedding(g, u, ground, { height, volume, amount = 1 }) {
+export function bedding(g, u, ground, { height, volume, solid = 1, amount = 1 }) {
 	let min = 1e9;
 	for (let k = 0; k < u.low.length; k++) if (u.low[k] < min) min = u.low[k];
-	const band = Math.max(0.02, 0.05 * height);
+	const band = clamp(0.05 * height, 0.02, 0.045);
 	/** @type {number[]} */
 	const gaps = [];
 	/** @type {number[]} */
@@ -178,11 +188,12 @@ export function bedding(g, u, ground, { height, volume, amount = 1 }) {
 	}
 	const size = Math.sqrt(over) * g.cell;
 	const flat = over ? gaps.length / over : 0;
-	const gap = percentile(gaps, 0.8);
+	const gap = percentile(gaps, solid < 0.08 ? 0.3 : 0.8); // a tent stands on its pegs, not on its cloth
 	const near = gaps.length > 0 && gap < Math.max(0.12, 0.35 * height) && gap > -0.9 * height;
 	const weight = 0.25 + 0.75 * ss(0.004, 0.35, volume);
-	let sink = (0.018 + 0.075 * (1 - ss(0.15, 0.7, flat))) * height * weight * amount;
-	sink = Math.min(sink, 0.14, thick.length ? Math.max(0.001, 0.4 * percentile(thick, 0.1)) : 1);
+	// a round SOLID thing beds deep; a tent or a bench touches with little too, but stands on its feet
+	let sink = (0.018 + 0.075 * (1 - ss(0.15, 0.7, flat)) * ss(0.08, 0.35, solid)) * height * weight * amount;
+	sink = Math.min(sink, solid < 0.08 ? 0.02 : 0.12, thick.length ? Math.max(0.001, 0.4 * percentile(thick, 0.1)) : 1);
 	return { near, size, flat, sink, move: near ? Math.min(0, -(gap + sink)) : 0 };
 }
 
@@ -196,7 +207,7 @@ export function bankOf(size, amount = 1) {
  * there are never cracks (RTIN).
  * @param {number} n cells per side, a power of two
  * @param {(mid: number, a: number, b: number) => number} err how wrong the straight line a..b is at mid, 1 = just too much
- * @returns {number[]} grid indices, 3 per triangle
+ * @returns {(limit?: number) => number[]} grid indices, 3 per triangle; a higher limit = fewer triangles from the same table
  */
 export function thinGrid(n, err) {
 	const S = n + 1;
@@ -204,7 +215,8 @@ export function thinGrid(n, err) {
 	const all = n * n * 2 - 2;
 	const parents = all - n * n;
 	/** @type {number[]} */
-	const out = [];
+	let out = [];
+	let limit = 1;
 	for (let i = all - 1; i >= 0; i--) {
 		let id = i + 2;
 		let ax = 0, ay = 0, bx = 0, by = 0, cx = 0, cy = 0; // prettier-ignore
@@ -239,12 +251,16 @@ export function thinGrid(n, err) {
 	const go = (/** @type {number} */ ax, /** @type {number} */ ay, /** @type {number} */ bx, /** @type {number} */ by, /** @type {number} */ cx, /** @type {number} */ cy) => {
 		const mx = (ax + bx) >> 1;
 		const my = (ay + by) >> 1;
-		if (Math.abs(ax - cx) + Math.abs(ay - cy) > 1 && E[my * S + mx] > 1) {
+		if (Math.abs(ax - cx) + Math.abs(ay - cy) > 1 && E[my * S + mx] > limit) {
 			go(cx, cy, ax, ay, mx, my);
 			go(bx, by, cx, cy, mx, my);
 		} else out.push(ay * S + ax, by * S + bx, cy * S + cx);
 	};
-	go(0, 0, n, n, n, 0);
-	go(n, n, 0, 0, 0, n);
-	return out;
+	return (at = 1) => {
+		out = [];
+		limit = at;
+		go(0, 0, n, n, n, 0);
+		go(n, n, 0, 0, 0, n);
+		return out;
+	};
 }

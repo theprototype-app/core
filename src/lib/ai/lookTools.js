@@ -77,6 +77,7 @@ export const LOOK_TOOL_NAMES = [
 	'bake_mesh_maps',
 	'add_relief',
 	'drape_cloth',
+	'settle_objects',
 	'describe_shader_nodes',
 	'preview_shader',
 	'shader_code',
@@ -1881,6 +1882,32 @@ function numberIn(v, name, lo, hi) {
 	return v === undefined || (typeof v === 'number' && v >= lo && v <= hi) ? null : name + ': ' + lo + ' to ' + hi;
 }
 
+/** edit_shape {action: 'settle'}: things bedded into the ground they stand on (settle/settleGround.js). @param {any} args */
+async function settleObjectsTool(args) {
+	const { uuids, error } = targetsOf(args, 60);
+	if (error) return { error };
+	const bad = numberIn(args.amount, 'amount', 0.1, 2);
+	if (bad) return { error: bad };
+	for (const uuid of uuids) {
+		const object = objectOf(uuid);
+		if (!object) return { error: refProblem(uuid) };
+		const locked = writeRefusal(uuid, object, object);
+		if (locked) return { error: locked };
+	}
+	const { settleObjects } = await import('$lib/settle/settleGround.js');
+	const flag = (/** @type {string} */ k) => (typeof args[k] === 'boolean' ? { [k]: args[k] } : {});
+	const r = await settleObjects(uuids, { amount: args.amount, ...flag('sink'), ...flag('grass'), ...flag('litter'), ...flag('remove') });
+	if (r.error) return { error: r.error, ...(r.skipped?.length ? { skipped: r.skipped } : {}) };
+	if (r.removed) return { ok: true, removed: r.removed };
+	return {
+		ok: true,
+		created: r.patches,
+		settled: r.settled?.map((s) => ({ ...s, sunk: r3(s.sunk) })),
+		...(r.skipped?.length ? { skipped: r.skipped } : {}),
+		...(r.thinned ? { scatterRemoved: r.thinned } : {})
+	};
+}
+
 /** edit_shape {action: 'drape'}: a cloth mesh settles onto what is below it, as one mesh edit. @param {any} args */
 async function drapeClothTool(args) {
 	const uuid = String(args?.object ?? '');
@@ -2911,6 +2938,8 @@ export async function lookTool(name, args, opts) {
 			return bakeMeshMapsTool(args ?? {});
 		case 'add_relief':
 			return addReliefTool(args ?? {});
+		case 'settle_objects':
+			return settleObjectsTool(args ?? {});
 		case 'drape_cloth':
 			return drapeClothTool(args ?? {});
 		case 'describe_shader_nodes':
@@ -3018,6 +3047,7 @@ export const LOOK_AI_TOOLS = [
 	aiTool('bake_mesh_maps'),
 	aiTool('add_relief'),
 	aiTool('drape_cloth'),
+	aiTool('settle_objects'),
 	aiTool('describe_shader_nodes'),
 	// 108 M2: the picture, your own GLSL, the generated GLSL
 	aiTool('preview_shader'),

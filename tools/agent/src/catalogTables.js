@@ -83,6 +83,9 @@ export const TOOL_ANNOTATIONS = freeze({
 		"title": "Deform a shape with a lattice",
 		"destructive": false
 	},
+	"settle_objects": {
+		"title": "Settle objects into the ground"
+	},
 	"drape_cloth": {
 		"title": "Let a cloth settle under its weight",
 		"destructive": true
@@ -729,6 +732,7 @@ export const ACTION_BRIEF = freeze({
 	"check_shapes": "A build in words (default the whole scene): what floats, what is inside another object, open edges, size against the scene. rank: true = the whole scene ranked worst first: each finding's fix is one update_objects, fixAll does the page (use it only for fix everything).",
 	"create_bones": "Bones for a mesh, group or a program's model.",
 	"deform_shape": "Reshape, mesh untouched: preset squash | stretch | bend | twist | taper | skew (amount, axis) or lattice control points (2 to 5 per axis); an object, a model or a group; apply bakes it, remove takes it off.",
+	"settle_objects": "Beds things into the ground they stand on: earth, soil, shade.",
 	"drape_cloth": "A cloth mesh settles into folds, or hangs from pins.",
 	"shape_form": "Named forms of a deformed object (\"rest\" always exists): op save | apply (seconds, ease) | rename (to) | delete | list.",
 	"uv_unwrap": "New UVs: smart, box, planar, cylindrical, spherical, seams …",

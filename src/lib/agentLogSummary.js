@@ -228,6 +228,11 @@ export function summarizeToolCall(tool, args, result, nameOf = () => '') {
 			const done = arr(result.updated).filter((r) => r && r.ok);
 			return done.length ? 'gave ' + count(done.length, 'surface') + ' a fine relief (' + String(done[0].kind) + ')' : null;
 		}
+		case 'settle_objects': {
+			if (result.removed) return 'took settled ground away';
+			const done = arr(result.settled);
+			return done.length ? 'settled ' + count(done.length, 'object') + ' into the ground' : null;
+		}
 		case 'drape_cloth': {
 			const on = nameOf(String(result.object ?? args?.object ?? ''));
 			return 'let ' + (on || 'a cloth') + ' settle into folds';

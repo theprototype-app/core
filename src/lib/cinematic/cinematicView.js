@@ -27,6 +27,7 @@ import { captureEnvironment, useCopies, restoreEnvironment } from './envHandover
 import { buildPipeline, bakedMrt } from './pipeline.js';
 import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError } from './cinematicCore.js';
 import { HEIGHT_FOG } from '../fogModes.js';
+import { filming } from '../filmClock.js';
 
 /** 102b-papercuts: what the chip names — the stand-ins, plus a height fog (WebGL-only shader chunk) @param {any} swap */
 const shownKinds = (swap) => (HEIGHT_FOG[2] > 0.5 ? [...swap.kinds, 'heightfog'] : swap.kinds);
@@ -595,7 +596,9 @@ function draw(_delta) {
 		const ms = a - g.last;
 		log.frames.push(ms);
 		if (log.frames.length > 6000) log.frames.splice(0, 3000);
-		if (g.drop.feed(ms, a) && g.built.plan.steps > 0 && !g.rebuilding) {
+		// a film waits for each picture: slow is no reason to draw it worse, nor for a step in the middle of it
+		if (filming()) g.drop.reset();
+		else if (g.drop.feed(ms, a) && g.built.plan.steps > 0 && !g.rebuilding) {
 			g.drops++;
 			void rebuild();
 		}
@@ -754,11 +757,12 @@ function giveCamerasBack(gl, scene, extra) {
 	return n;
 }
 
-/** the quality step changed in the menu */
+/** the quality step changed in the menu, or a film is about to be made: what was picked, without the steps down
+ * @returns {Promise<void> | undefined} */
 export function requalify() {
 	if (!live) return;
 	live.drops = 0;
-	void rebuild();
+	return rebuild();
 }
 
 /**

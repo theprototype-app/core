@@ -31,10 +31,10 @@ const useSky = (/** @type {any} */ page, /** @type {string} */ hash) =>
 	}, hash);
 const status = (/** @type {any} */ page) => page.evaluate(`(${GET})(window.__tp.test.v1.hdriStores.hdriStatus)`);
 const chain = (/** @type {any} */ page) => page.evaluate(() => /** @type {any} */ (window).__postDebug());
-/** the middle grey of a piece of sky, 0..255 */
+/** the middle grey of a piece of sky no card or bar covers, 0..255 */
 async function skyLight(/** @type {any} */ page) {
 	await page.waitForTimeout(700);
-	const png = await page.screenshot({ clip: { x: 500, y: 130, width: 120, height: 60 } });
+	const png = await page.screenshot({ clip: { x: 120, y: 420, width: 120, height: 60 } });
 	return page.evaluate(async (/** @type {string} */ b64) => {
 		const img = new Image();
 		img.src = 'data:image/png;base64,' + b64;

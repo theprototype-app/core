@@ -45,6 +45,11 @@ const PRIME = 67108859;
 /** the bits of one number */
 const bits = new Uint32Array(2);
 const bitsOf = new Float64Array(bits.buffer);
+/**
+ * A whole number that its text gives back exactly (from 1e21 on that is "1e+21"). Blender writes ids of 63 bits.
+ * @param {number} v
+ */
+const isId = (v) => Number.isInteger(v) && Math.abs(v) < 1e21;
 /** three's unit of time, in a second */
 const TICKS = 46186158000;
 
@@ -107,7 +112,7 @@ export function fbxTally() {
 			if (record.ids[0] === 'Properties70' && value !== '') throw new Error('name');
 			if (at === 0) {
 				// an object's id: three looks some up as they are and some by their whole number, so they have to be the same
-				if (typeof value === 'number' && !Number.isSafeInteger(value) && (open[open.length - 2]?.ids[0] === 'Objects' || NUMBERED.has(record.ids[0]))) refused = true;
+				if (typeof value === 'number' && !isId(value) && (open[open.length - 2]?.ids[0] === 'Objects' || NUMBERED.has(record.ids[0]))) refused = true;
 				record.ids.push(String(value));
 				record.numbered = typeof value === 'number' && !Number.isNaN(value);
 			}
@@ -126,7 +131,7 @@ export function fbxTally() {
 		},
 		/** `from` is connected into `to` @param {any} from @param {any} to */
 		link(from, to) {
-			for (const id of [from, to]) if (typeof id === 'number' && !Number.isNaN(id) && !Number.isSafeInteger(id)) refused = true;
+			for (const id of [from, to]) if (typeof id === 'number' && !isId(id)) refused = true;
 			const parent = String(to);
 			let kids = links.get(parent);
 			if (!kids) links.set(parent, (kids = new Map()));
@@ -329,6 +334,24 @@ export function fbxTally() {
 	};
 }
 
+/**
+ * A 64-bit whole number just as three reads it (BinaryReader.getInt64 of FBXLoader, r187), its slip with many negative ones included: an id or a
+ * key time has to be the very number three goes on with. Compare it when three is updated.
+ * @param {DataView} view @param {number} at
+ */
+export function int64AsThree(view, at) {
+	let low = view.getUint32(at, true);
+	let high = view.getUint32(at + 4, true);
+	if (high & 0x80000000) {
+		high = ~high & 0xffffffff;
+		low = ~low & 0xffffffff;
+		if (low === 0xffffffff) high = (high + 1) & 0xffffffff;
+		low = (low + 1) & 0xffffffff;
+		return -(high * 0x100000000 + low);
+	}
+	return high * 0x100000000 + low;
+}
+
 /** the numbers of a binary array, fed in pieces of any length @param {string} type @param {(v: number) => void} add */
 function numbersOf(type, add) {
 	const step = ARRAY_BYTES[type];
@@ -343,7 +366,7 @@ function numbersOf(type, add) {
 		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 		let at = 0;
 		for (; at + step <= bytes.length; at += step)
-			add(type === 'i' ? view.getInt32(at, true) : type === 'f' ? view.getFloat32(at, true) : type === 'd' ? view.getFloat64(at, true) : type === 'l' ? Number(view.getBigInt64(at, true)) : view.getUint8(at));
+			add(type === 'i' ? view.getInt32(at, true) : type === 'f' ? view.getFloat32(at, true) : type === 'd' ? view.getFloat64(at, true) : type === 'l' ? int64AsThree(view, at) : view.getUint8(at));
 		rest = bytes.slice(at);
 	};
 }
@@ -542,7 +565,7 @@ export function fbxWithinLimits(input) {
 			if (type === 'Y') return view.getInt16(from, true);
 			if (type === 'I') return view.getInt32(from, true);
 			if (type === 'F') return view.getFloat32(from, true);
-			return type === 'D' ? view.getFloat64(from, true) : Number(view.getBigInt64(from, true));
+			return type === 'D' ? view.getFloat64(from, true) : int64AsThree(view, from);
 		}
 		if (type === 'R' || type === 'S') {
 			const length = u32();

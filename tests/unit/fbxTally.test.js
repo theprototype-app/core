@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { zlibSync } from 'fflate';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
-import { fbxWithinLimits } from '../../src/lib/fbxGuard.js';
+import { fbxWithinLimits, int64AsThree } from '../../src/lib/fbxGuard.js';
 
 globalThis.self ??= /** @type {any} */ (globalThis);
 globalThis.window ??= /** @type {any} */ (globalThis);
@@ -15,9 +15,10 @@ function binary(nodes, { zip = true, end = '\0' } = {}) {
 	const u32 = (v) => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
 	const prop = (v) => {
 		if (typeof v === 'number') return Number.isInteger(v) && Math.abs(v) < 2 ** 31 ? [73, ...u32(v)] : [68, ...new Uint8Array(Float64Array.of(v).buffer)];
+		if (typeof v === 'bigint') return [76, ...new Uint8Array(BigInt64Array.of(v).buffer)];
 		if (typeof v === 'string') { const b = new TextEncoder().encode(v); return [83, ...u32(b.length), ...b]; }
 		const raw = new Uint8Array(v.buffer), data = zip ? zlibSync(raw) : raw;
-		return [v instanceof Int32Array ? 105 : v instanceof Float32Array ? 102 : 100, ...u32(v.length), ...u32(zip ? 1 : 0), ...u32(data.length), data];
+		return [v instanceof BigInt64Array ? 108 : v instanceof Int32Array ? 105 : v instanceof Float32Array ? 102 : 100, ...u32(v.length), ...u32(zip ? 1 : 0), ...u32(data.length), data];
 	};
 	const push = (list) => { for (const v of list) v instanceof Uint8Array ? out.push(v) : out.push(Uint8Array.of(v)); };
 	const size = (list) => list.reduce((n, v) => n + (v instanceof Uint8Array ? v.length : 1), 0);
@@ -120,6 +121,8 @@ function rigged({ quads = 4, uvs = 1, stacks = 1, layers = stacks, keys = 3, mes
 	]);
 }
 /** a mesh of `n` faces with `sides` corners each */
+/** a number of 63 bits */
+const long63 = (/** @type {number} */ n) => 7_345_678_901_234_567_891n / BigInt(n);
 const faces = (sides, n = 1) => object(['Geometry', [10, 'Face', 'Mesh'], [['PolygonVertexIndex', [Int32Array.from({ length: sides * n }, (_, i) => (i % sides === sides - 1 ? -(i % sides) - 1 : i % sides))]]]]);
 /** one object with one part: a curve, or an animation curve */
 const object = (/** @type {Node} */ node) => /** @type {Node[]} */ ([['FBXHeaderExtension', [], [['FBXVersion', [7400]]]], ['Objects', [], [node]]]);
@@ -279,10 +282,54 @@ describe('which reader a file gets', () => {
 		};
 		expect(file(500, 1000)).toBe(true);
 		expect(file(500, 100_000)).toBe(false);
-		for (const id of [5.5, 1e21, 2 ** 53, -0.5]) for (const keys of [1000, 100_000]) expect(file(id, keys), id + ' ' + keys).toBe(false);
+		for (const id of [5.5, 1e21, NaN, -0.5]) for (const keys of [1000, 100_000]) expect(file(id, keys), id + ' ' + keys).toBe(false);
 		// other records start with a value, not an id
 		expect(fbxWithinLimits(binary(object(['Model', [5, 'x', 'Mesh'], [['Shading', [0.5]], ['Time', [2 ** 60]]]])))).toBe(true);
 	}, 20_000);
+	it('a 64-bit number is the one three reads, a wrong one too', () => {
+		const step = (/** @type {number} */ i) => i * 1e9;
+		/** the moving part has one id in its record and one in its connections @param {bigint} id @param {bigint} linked @param {number} keys @param {any} [axes] */
+		const nodes = (id, linked, keys, axes = [step, (/** @type {number} */ i) => step(i) + 3e8, (/** @type {number} */ i) => step(i) + 6e8]) => {
+			const swap = (/** @type {any} */ v, /** @type {bigint} */ to) => (v === 70000 ? to : Array.isArray(v) ? v.map((x) => swap(x, to)) : v);
+			const all = rigged({ keys, axes });
+			return [all[0], swap(all[1], id), swap(all[2], linked)];
+		};
+		const tracks = (/** @type {any} */ n) => new FBXLoader().parse(binary(n), '').animations[0]?.tracks.length ?? 0;
+		// Blender's long ids
+		const long = 7_345_678_901_234_567_891n;
+		expect(tracks(nodes(long, long, 5))).toBe(1);
+		expect(fbxWithinLimits(binary(nodes(long, long, 1000)))).toBe(true);
+		expect(fbxWithinLimits(binary(nodes(long, long, 100_000)))).toBe(false);
+		// three reads -2147483648 as 2147483648
+		expect(tracks(nodes(2147483648n, -2147483648n, 5))).toBe(1);
+		expect(fbxWithinLimits(binary(nodes(2147483648n, -2147483648n, 1000)))).toBe(true);
+		expect(fbxWithinLimits(binary(nodes(2147483648n, -2147483648n, 100_000)))).toBe(false);
+		// times that rise in the file and not in three
+		const times = (/** @type {number} */ from) => {
+			const all = rigged({ keys: 100_000, axes: [step, step, step] });
+			for (const n of /** @type {any} */ (all[1][2])) if (n[0] === 'AnimationCurve') n[2][0][1][0] = BigInt64Array.from({ length: 100_000 }, (_, i) => BigInt(from) + BigInt(i) * 1_000_000_000n);
+			return fbxWithinLimits(binary(all));
+		};
+		expect(times(0)).toBe(true);
+		expect(times(-1e14)).toBe(false);
+	}, 20_000);
+	it('the 64-bit reader is still the one of the three in use', () => {
+		const seen = /** @type {number[]} */ ([]);
+		const values = [0n, 1n, -1n, 2147483648n, -2147483648n, -4294967296n, -21474836473n, long63(1), long63(7), -long63(3), 2n ** 63n - 1n, -(2n ** 63n)];
+		for (const v of values) {
+			const view = new DataView(BigInt64Array.of(v).buffer);
+			seen.push(int64AsThree(view, 0));
+		}
+		// three's own, through a file: the values of a pose, which it keeps as they are
+		const three = values.map((v) => {
+			const all = rigged({});
+			const curve = /** @type {any} */ (all[1][2]).find((/** @type {any} */ n) => n[0] === 'AnimationCurve');
+			curve[2][0][1][0] = BigInt64Array.of(v, v, v);
+			return new FBXLoader().parse(binary(all), '').animations[0].tracks[0].times[0];
+		});
+		expect(three).toHaveLength(values.length);
+		values.forEach((v, i) => expect(Math.abs(three[i] - seen[i] / 46186158000), String(v)).toBeLessThanOrEqual(Math.abs(three[i]) * 1e-6 + 1e-9));
+	});
 	it('many tiny arrays are read quickly', () => {
 		const shape = (_, n) => ['Geometry', [10 + n, 'Face', 'Shape'], Array.from({ length: 1000 }, () => ['Indexes', [Int32Array.of(1, 2)]])];
 		const one = binary([['Objects', [], Array.from({ length: 20 }, shape)]]);

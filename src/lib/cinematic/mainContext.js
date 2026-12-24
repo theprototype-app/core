@@ -38,3 +38,33 @@ export async function restoreMainContext(renderer, ms = 10000) {
 	setMainReleased(false);
 	return ok;
 }
+
+/**
+ * WebGPU has no 8 or 16 bit whole numbers, so three swaps such an array (the bone numbers of every rigged model) for a 32 bit
+ * one ON THE ATTRIBUTE. WebGL reads 32 bit ones as integers, its shader wants floats, and the draw is refused: the model was
+ * gone after leaving the view. Call it once the renderer is ready; the answer gives every swapped array its own kind back.
+ * @param {any} renderer three's WebGPURenderer @returns {() => number} how many were given back
+ */
+export function rememberArrays(renderer) {
+	const utils = renderer.backend?.attributeUtils;
+	if (!utils?.createAttribute) return () => 0;
+	/** @type {Map<WeakRef<any>, any>} */
+	const swapped = new Map();
+	const create = utils.createAttribute;
+	utils.createAttribute = function (/** @type {any} */ attribute, /** @type {any[]} */ ...rest) {
+		const own = attribute.isInterleavedBufferAttribute ? attribute.data : attribute;
+		const Kind = own.array?.constructor;
+		const out = create.call(this, attribute, ...rest);
+		if (own.array?.constructor !== Kind && own.array?.BYTES_PER_ELEMENT > Kind.BYTES_PER_ELEMENT) swapped.set(new WeakRef(own), Kind);
+		return out;
+	};
+	return () => {
+		let n = 0;
+		for (const [ref, Kind] of swapped) {
+			const own = ref.deref();
+			if (own && own.array.constructor !== Kind) (own.array = new Kind(own.array)), n++; // a copy, so what was edited in the view stays
+		}
+		swapped.clear();
+		return n;
+	};
+}

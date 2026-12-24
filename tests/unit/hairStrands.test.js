@@ -6,6 +6,7 @@ import { POINTS, scatterRoots, pickGuides, nearestThree, fieldOf, fieldAt, hairl
 import { strandFragment, strandVertex } from '../../src/lib/hair/hairShader.js';
 import { growHair, lockLeaders } from '../../src/lib/hair/hairStrands.js';
 import { hairOf, hairStyleOf, hairPresetOf, HAIR_STYLES } from '../../src/lib/hair/hairCore.js';
+import { needWind, setSceneWind } from '../../src/lib/wind/windField.js';
 
 const ball = () => {
 	const g = new THREE.SphereGeometry(0.5, 32, 24);
@@ -307,6 +308,39 @@ describe('the strands', () => {
 		clock.mockRestore();
 		expect(far()).toBeGreaterThan(small * 1.7);
 		hair.dispose();
+	});
+	it('moves in the wind as much as its row says, and at 0 not at all', async () => {
+		await needWind();
+		setSceneWind({ direction: 90, strength: 10, gust: 0 });
+		const clock = vi.spyOn(performance, 'now');
+		const day = vi.spyOn(Date, 'now'); // the gust runs on the session clock
+		const tip = (sway) => {
+			const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 12), new THREE.MeshStandardMaterial());
+			const hair = growHair(m, m, hairOf({ length: 1.5, ...(sway === undefined ? {} : { sway }) }), 'quest', 1);
+			for (let i = 1; i < 120; i++) {
+				clock.mockReturnValue(i * 30);
+				day.mockReturnValue(1e12 + i * 30);
+				m.updateMatrixWorld(true);
+				hair.mesh.onBeforeRender({ getRenderTarget: () => ({ height: 600 }) }, null, new THREE.PerspectiveCamera());
+			}
+			const at = hair.debug().tip;
+			hair.dispose();
+			return new THREE.Vector3().fromArray(at);
+		};
+		const [off, half, unset] = [tip(0), tip(0.5), tip()];
+		setSceneWind(null);
+		const calm = tip(0.5);
+		clock.mockRestore();
+		day.mockRestore();
+		expect(off.distanceTo(calm)).toBeLessThan(1e-6);
+		expect(half.distanceTo(calm)).toBeGreaterThan(0.05);
+		expect(unset.distanceTo(half)).toBeLessThan(1e-6); // hair saved before the row blows as it did
+	});
+	it('the wind row leaves the style and the look what they are', () => {
+		const h = { ...hairOf({ ...HAIR_STYLES[3].hair }), sway: 0 };
+		expect(hairStyleOf(h)).toBe('long');
+		expect(hairPresetOf(h)).toBe('natural');
+		expect(hairOf({ sway: 7 }).sway).toBe(1);
 	});
 	it('styles are known again, and a look is still itself with strands on', () => {
 		for (const s of HAIR_STYLES) expect(hairStyleOf({ ...s.hair })).toBe(s.value);

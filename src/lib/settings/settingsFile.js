@@ -85,7 +85,7 @@ export const SECTIONS = [
 		label: 'Controls and input',
 		keys: [
 			'enableShiftAdd', 'helpersInPlay', 'noteDoubleClickToOpen', 'trackpadMode', 'trackpadPanEnabled', 'trackpadReversePan',
-			'trackpadPinchZoom', 'allowBrowserZoom', 'orbitPrefs', 'penOnlyDraws', 'gamepadPrefs', 'flow:mouseBindings', 'flow:opens',
+			'trackpadPinchZoom', 'allowBrowserZoom', 'orbitPrefs', 'penOnlyDraws', 'brushPinchZoom', 'gamepadPrefs', 'flow:mouseBindings', 'flow:opens',
 			'flowEdgeStyle', 'flowPaletteSide', 'flow:animateInEditor', 'film:speed', 'film:zoomSpeed', 'film:smoothing',
 			'film:horizonLock', 'film:motion', 'film:walkScale', 'film:countdown', 'film:mask', 'film:overlays', 'film:help',
 			'film:passthrough'

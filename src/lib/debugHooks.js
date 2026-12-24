@@ -483,6 +483,7 @@ export const DEBUG_HOOKS = [
 	['meshPaintPrefs', () => import('./meshPaintPrefs')],
 	// 103 H2: pen / finger rule
 	['penInput', () => import('./penInput')],
+	['brushTouch', () => import('./brushTouch.js')],
 	['uvUnwrap', () => import('./uvUnwrap')],
 	['meshTopology', () => import('./meshTopology')],
 	['meshBoolean', () => import('./meshBoolean')],

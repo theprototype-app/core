@@ -94,7 +94,7 @@ function onBones() {
 }
 /** both the material as it is drawn and, as nothing lit reads the normal here, its normal as a colour */
 function build(part, defines = part.material.defines) {
-	const nodes = () => furNodes({ T }, part.furUniforms, part.name === 'fur-shells', 'FUR_SKIN' in defines, 'FUR_FIELD' in defines);
+	const nodes = () => furNodes({ T }, part.furUniforms, part.name === 'fur-shells', 'FUR_SKIN' in defines, 'FUR_FIELD' in defines, 'FUR_FACE' in defines);
 	Object.assign(part.material, nodes());
 	const out = wgsl(part.material, part.geometry);
 	const n = nodes();
@@ -124,15 +124,38 @@ describe('fur in the Cinematic view', () => {
 			expect(out.vertex).toContain('textureLoad');
 		}
 	});
-	it('stays inside the eight vertex buffers WebGPU has, with bones, a texture and colours', () => {
+	it('follows the shapes of a face, on bones too, and only a mesh that has some', () => {
+		const animal = onBones();
+		const shape = new Float32Array(animal.geometry.attributes.position.array.length);
+		shape[4] = 0.3;
+		animal.geometry.morphAttributes.position = [new THREE.BufferAttribute(shape, 3)];
+		animal.geometry.morphTargetsRelative = true;
+		animal.updateMorphTargets();
+		const parts = coat(animal, {});
+		expect(parts['fur-coat'].geometry.attributes.aCorner).toBeDefined();
+		expect(build(parts['fur-coat']).vertex).toContain('aCorner');
+		expect(build(parts['fur-shells']).vertex).toContain('vertexIndex');
+		const moved = parts['fur-coat'].furUniforms.fuMoved.value;
+		expect(moved.image.data[5]).toBe(0);
+		animal.morphTargetInfluences[0] = 1;
+		const camera = new THREE.PerspectiveCamera();
+		clock += 50;
+		vi.spyOn(performance, 'now').mockImplementation(() => 1e9 + clock);
+		parts['fur-coat'].onBeforeRender({ getRenderTarget: () => ({ height: 1000, samples: 4 }) }, scene, camera);
+		expect(moved.image.data[5]).toBeCloseTo(0.3);
+		expect('FUR_FACE' in coat(ball(), {})['fur-coat'].material.defines).toBe(false);
+	});
+	it('stays inside the eight vertex buffers WebGPU has, with bones, a texture, colours and shapes', () => {
 		const animal = onBones();
 		const n = animal.geometry.attributes.position.count;
+		animal.geometry.morphAttributes.position = [new THREE.BufferAttribute(new Float32Array(n * 3), 3)];
 		animal.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(0.5), 3));
 		animal.material.vertexColors = true;
 		animal.material.map = new THREE.DataTexture(new Uint8Array(4), 1, 1);
 		for (const [name, part] of Object.entries(coat(animal, {}))) {
 			const { attributes } = part.geometry;
 			expect(Object.keys(attributes)).toEqual(expect.arrayContaining(['fuIndex', 'fuWeight', 'uv', 'color']));
+			if (name === 'fur-coat') expect(attributes.aCorner).toBeDefined();
 			expect(new Set(Object.values(attributes).map((x) => x.data ?? x)).size, name).toBeLessThanOrEqual(8);
 		}
 	});

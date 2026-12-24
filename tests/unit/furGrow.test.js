@@ -27,6 +27,16 @@ describe('a coat grown apart', () => {
 		expect([...coat.fuIndex.slice(0, 4)]).toEqual([57, 1, 2, 3]);
 		for (let i = 0; i < count; i++) expect(coat.fuWeight[i * 4] + coat.fuWeight[i * 4 + 1] + coat.fuWeight[i * 4 + 2] + coat.fuWeight[i * 4 + 3]).toBe(255);
 	});
+	it('on a mesh with shapes each hair, its fringe too, says its nearest corner', () => {
+		const { coat, soft, count } = growAll(job({ shapes: true }));
+		expect(coat.aCorner).toHaveLength(count);
+		const p = g.attributes.position;
+		const gap = (i, v) => Math.hypot(coat.aRoot[i * 4] - p.getX(v), coat.aRoot[i * 4 + 1] - p.getY(v), coat.aRoot[i * 4 + 2] - p.getZ(v));
+		for (let i = 0; i < count; i += 97) expect(gap(i, coat.aCorner[i])).toBeLessThan(0.2);
+		expect(soft.aCorner).toHaveLength(soft.aRoot.length / 4);
+		expect(growShared(job({ shapes: true })).coat.at.aCorner[1]).toBe(1);
+		expect(growAll(job()).coat.aCorner).toBeUndefined();
+	});
 	it('shares buffers, every value where it is said to be', () => {
 		const more = { colour: { array: new Float32Array(n * 3).fill(0.5), size: 3 } };
 		const [raw, got] = [growAll(job(more)), growShared(job(more))];

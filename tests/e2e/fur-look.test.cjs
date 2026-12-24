@@ -5,6 +5,7 @@
 //   4. painted fur (`_fur`) survives the way to a peer and a prefab; parts without it stay bare; it grows on bones
 //   5. grass: a lawn on a box, and rings of blades on a ground of 200 m
 //   6. a lower level draws less, off leaves the painted coat, None leaves nothing
+//   9. a face that moves (a shape key) takes its hairs and its undercoat along, on bones too, and back
 //   APP_URL=https://theprototype.app:7231/ e2e-slot --remote-only --dev $PWD 7231 -- node tests/e2e/fur-look.test.cjs
 const h = require('./helpers.cjs');
 
@@ -25,10 +26,10 @@ const parts = (page) =>
 		read(s.objectsGroup).traverse((o) => is(o) && inside++);
 		return { root: read(s.globalScene).children.filter(is).length, inside };
 	});
-/** pixels the coats change in a picture @param {any} page @param {number[]} from @param {number[]} to */
-const covers = (page, from, to) =>
+/** pixels the coats change in a picture @param {any} page @param {number[]} from @param {number[]} to @param {string[]} [names] only these parts of them */
+const covers = (page, from, to, names = ['fur-coat', 'fur-shells']) =>
 	page.evaluate(
-		([from, to]) => {
+		([from, to, names]) => {
 			const s = window.__tp.test.v1;
 			const read = (st) => {
 				let v;
@@ -53,7 +54,7 @@ const covers = (page, from, to) =>
 				r.setRenderTarget(old);
 				return px;
 			};
-			const list = scene.children.filter((o) => o.name === 'fur-coat' || o.name === 'fur-shells');
+			const list = scene.children.filter((o) => names.includes(o.name));
 			const on = take();
 			for (const o of list) o.visible = false;
 			const off = take();
@@ -63,7 +64,7 @@ const covers = (page, from, to) =>
 			for (let i = 0; i < on.length; i += 4) if (Math.abs(on[i] - off[i]) + Math.abs(on[i + 1] - off[i + 1]) + Math.abs(on[i + 2] - off[i + 2]) > 12) n++;
 			return n / (N * N);
 		},
-		[from, to]
+		[from, to, names]
 	);
 /** @param {any} page @param {string} command @param {number[]} at @param {string} name */
 const make = (page, command, at, name, scale = [1, 1, 1]) =>
@@ -304,6 +305,46 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.playMode.exitPlay?.());
 	await h.eventually(pieces, (i) => !i?.drawn, '8. whole again after Play', 40000);
 	await h.eventually(see, (v) => v > whole * 0.7, '8. with its coat', 20000);
+	// ---- 9. a shape key moves the skin: here all of it, three units up, on a ball without bones and on one with
+	const shaped = await A.page.evaluate(() => {
+		const s = window.__tp.test.v1, { THREE } = s;
+		let group;
+		s.objectsGroup.subscribe((x) => (group = x))();
+		return [false, true].map((bones, i) => {
+			const g = new THREE.SphereGeometry(0.5, 32, 24), n = g.attributes.position.count;
+			g.morphAttributes.position = [new THREE.BufferAttribute(new Float32Array(n * 3).map((_, k) => (k % 3 === 1 ? 3 : 0)), 3)];
+			g.morphTargetsRelative = true;
+			g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(n * 4), 4));
+			g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(n * 4).map((_, k) => (k % 4 ? 0 : 1)), 4));
+			const m = new (bones ? THREE.SkinnedMesh : THREE.Mesh)(g, new THREE.MeshStandardMaterial({ color: '#c06020' }));
+			m.frustumCulled = false;
+			const top = new THREE.Group(), bone = new THREE.Bone();
+			if (bones) m.add(bone);
+			top.add(m);
+			top.position.set(i * 20, 1, 120);
+			group.add(top);
+			top.updateMatrixWorld(true);
+			if (bones) m.bind(new THREE.Skeleton([bone]));
+			s.furActions.setObjectFur(top.uuid, { preset: 'fox' });
+			return { mesh: m.uuid, x: i * 20, label: bones ? 'on bones' : 'without bones' };
+		});
+	});
+	const pull = (id, w) => A.page.evaluate(([id, w]) => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); g.getObjectByProperty('uuid', id).morphTargetInfluences[0] = w; }, [id, w]);
+	for (const { mesh, x, label } of shaped) {
+		await h.eventually(() => coats(A.page), grown(mesh), `9. premise: a coat on a face, ${label}`, 40000);
+		for (const part of ['fur-coat', 'fur-shells']) {
+			const at = (y) => covers(A.page, [x, y, 122.6], [x, y, 120], [part]);
+			const rest = await at(1);
+			h.check(rest > 0.03 && (await at(4)) < 0.002, `9. ${part} ${label} stands on the face at rest (${(rest * 100).toFixed(1)} %)`);
+			await pull(mesh, 1);
+			await A.page.waitForTimeout(100);
+			const [gone, there] = [await at(1), await at(4)];
+			h.check(gone < 0.002 && there > rest * 0.7, `9. ${part} ${label} goes with the shape (${(there * 100).toFixed(1)} % there, ${(gone * 100).toFixed(1)} % left behind)`);
+			await pull(mesh, 0);
+			await A.page.waitForTimeout(100);
+			h.check((await at(1)) > rest * 0.7 && (await at(4)) < 0.002, `9. ${part} ${label} comes back with it`);
+		}
+	}
 	h.check(errors.length === 0, `no shader error (${errors[0] ?? 'none'})`);
 	await h.finish(browser);
 });

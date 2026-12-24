@@ -10,6 +10,10 @@ describe('every piece of the fur shaders lands', () => {
 		const s = coatFragment(fragmentShader);
 		for (const piece of ['fuTip.rgb', 'a mane is coarse']) expect(s).toContain(piece);
 	});
+	it('a face that moves takes its hairs and its undercoat along', () => {
+		expect(coatVertex(vertexShader, true)).toContain('stand += fuMove(int(aCorner + 0.5));');
+		expect(shellVertex(vertexShader)).toContain('stand += fuMove(gl_VertexID);');
+	});
 	it('the soft edge', () => {
 		for (const piece of ['varying vec2 vFuSoft', 'diffuseColor.a *= vFuSoft.x']) expect(fringeFragment(fragmentShader)).toContain(piece);
 	});

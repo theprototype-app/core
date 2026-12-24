@@ -3,12 +3,12 @@
 // light is this view's own lobe on a normal that faces the eye along the hair (as hairCover.js); the undercoat's dots are cut,
 // not blended, and a still pattern on the screen stands in for what is finer than a pixel.
 
-/** @param {{ T: any }} o three/tsl @param {Record<string, { value: any }>} u furRuntime.js uniforms @param {boolean} shells @param {boolean} skinned @param {boolean} field
+/** @param {{ T: any }} o three/tsl @param {Record<string, { value: any }>} u furRuntime.js uniforms @param {boolean} shells @param {boolean} skinned @param {boolean} field @param {boolean} [face] it follows shape keys
  * @returns {{ positionNode: any, normalNode: any, colorNode: any, roughnessNode: any, maskNode?: any }} */
-export function furNodes({ T }, u, shells, skinned, field) {
+export function furNodes({ T }, u, shells, skinned, field, face = false) {
 	const {
 		Fn, uniform, attribute, textureLoad, varying, select, int, ivec2, ivec3, uvec3, float, vec2, vec3, vec4, mat3, mat4, mix, clamp, pow, exp2, sin, cos, sqrt, dot, max, min, abs, floor,
-		smoothstep, fract, cross, length, normalize, positionGeometry, cameraPosition, cameraViewMatrix, instanceIndex, materialColor, dFdx, dFdy
+		smoothstep, fract, cross, length, normalize, positionGeometry, cameraPosition, cameraViewMatrix, instanceIndex, vertexIndex, materialColor, dFdx, dFdy
 	} = T;
 	/** its value now, whatever object it is by then @param {string} k */
 	const live = (k) => uniform(u[k].value).onRenderUpdate(() => u[k].value);
@@ -26,6 +26,12 @@ export function furNodes({ T }, u, shells, skinned, field) {
 			return mat4(texel(i), texel(i.add(1)), texel(i.add(2)), texel(i.add(3))).mul(weight[k]);
 		};
 		return matrix.mul(unbind).mul(bone('x').add(bone('y')).add(bone('z')).add(bone('w'))).mul(bind);
+	};
+	/** where a root stands with the shapes that are on (furMoved.js) @param {any} at @param {() => any} corner */
+	const stand = (at, corner) => {
+		if (!face) return at;
+		const i = int(corner()).toVar(), wide = int(u.fuMoved.value.image.width);
+		return at.add(textureLoad(u.fuMoved.value, ivec2(i.mod(wide), i.div(wide))).xyz);
 	};
 	const sway = (/** @type {any} */ at, /** @type {any} */ up, /** @type {any} */ own) => {
 		const force = length(push.xyz);
@@ -107,7 +113,7 @@ export function furNodes({ T }, u, shells, skinned, field) {
 		const R = (/** @type {any} */ v) => M.mul(vec4(v, 0)).xyz;
 		const t = positionGeometry.y.div(view.y);
 		const grass = time.z;
-		const root = M.mul(vec4(r.root.xyz, 1)).xyz.toVar();
+		const root = M.mul(vec4(stand(r.root.xyz, () => attribute('aCorner', 'float').add(0.5)), 1)).xyz.toVar();
 		const up = normalize(R(r.out)).toVar();
 		up.assign(normalize(mix(up, fall.negate(), grass.mul(0.6))));
 		const lay = normalize(R(r.lay)).toVar();
@@ -160,7 +166,7 @@ export function furNodes({ T }, u, shells, skinned, field) {
 		const M = place().toVar();
 		const R = (/** @type {any} */ v) => M.mul(vec4(v, 0)).xyz;
 		const h = float(instanceIndex).add(1).div(time.w).toVar();
-		const root = M.mul(vec4(positionGeometry, 1)).xyz.toVar();
+		const root = M.mul(vec4(stand(positionGeometry, () => vertexIndex), 1)).xyz.toVar();
 		const up = normalize(R(attribute('aOut', 'vec3'))).toVar();
 		const lay = normalize(R(lay4.xyz).add(up.mul(1e-5))).toVar();
 		const len = long.x.mul(form.z).mul(lay4.w).mul(float(1).sub(smoothstep(0.2, 0.6, lay4.w).mul(0.42)));

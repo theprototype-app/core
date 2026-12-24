@@ -129,6 +129,11 @@ h.run(async () => {
 		const mine = JSON.stringify(await finish(A.page));
 		await h.eventually(() => finish(B.page), (f) => JSON.stringify(f) === mine, '6. the peer has the same finish', 60000);
 
+		// --- two one-sided sheets, one wound each way: the one that faces down is named, the other is not
+		const sheets = await build(A.page, T, { name: 'Two sheets', code: 'add(grid((u, v) => [u * 4, 0, v * 4], 4, 4).name("one")); add(grid((u, v) => [v * 4, 1, u * 4], 4, 4).name("two"));' });
+		const down = (sheets.warnings ?? []).filter((/** @type {string} */ w) => /facing DOWN/.test(w)).join();
+		h.check(!!sheets.uuid && /: one\./.test(down) !== /: two\./.test(down), '6b. a one-sided sheet facing down is named: ' + short(sheets.warnings ?? sheets));
+
 		// --- a program that fails, then a No
 		const bad = await build(A.page, T, { code: 'const r = 1;\nadd(sphere(r).move(NaN, 0, 0));', name: 'Bad' });
 		h.check(bad.built === false && bad.line === 2, '7. an error names its line and builds nothing: ' + short(bad));

@@ -43,6 +43,10 @@ export async function buildWithCodeTool(args, opts) {
 	return gateScenewide(BUILD_TOOL, { code: ready.code, name: ready.name, seed: ready.seed, position: ready.position }, { summary: programSummary(ready.code, ready.name), program: ready.code, name: ready.name, call: fresh, apply: (own) => build(ready, String(args.model ?? ''), own === true) }, callerOf(opts), { hostOnly: true });
 }
 
+/** @param {string[]} names one-sided sheets that face down (buildCodeCore.facingDown) */
+export const downWarning = (names) =>
+	'one-sided and facing DOWN, so it cannot be seen from above: ' + names.join(', ') + '. For a ground, a floor or a table top turn it over (swap u and v in grid(), the order of the indices in mesh()) or give its material doubleSide: true; a ceiling is right as it is.';
+
 /** @param {{code: string, name: string, seed: number, position?: number[]}} job @param {string} model @param {boolean} fresh the call that runs it began with an empty batch */
 async function build(job, model, fresh) {
 	const made = await runBuildCode(job);
@@ -55,6 +59,7 @@ async function build(job, model, fresh) {
 	);
 	if (placed.error) return { ...placed, built: false };
 	const { loose } = made;
+	const warnings = [...(made.facingDown ? [downWarning(made.facingDown)] : []), ...(placed.warnings ?? [])];
 	return {
 		created: placed.created,
 		uuid: placed.uuid,
@@ -67,7 +72,7 @@ async function build(job, model, fresh) {
 		...(made.surfaces ? { surfaces: made.surfaces } : {}),
 		...(made.log ? { log: made.log } : {}),
 		ms: made.totalMs,
-		...(placed.warnings ? { warnings: placed.warnings } : {}),
+		...(warnings.length ? { warnings } : {}),
 		note: 'One undo step; everyone sees it. bounds are the program\'s own coordinates. Look at it: screenshot {view: "focus", uuid, shading: "studio"}. To change it, delete it and run the edited program.' + (made.fur ? ' Its hair is marked but not grown yet: update_objects {updates: [{uuid, set: {"object.fur": "fox"}}]} grows it.' : '')
 	};
 }

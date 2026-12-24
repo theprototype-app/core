@@ -44,7 +44,7 @@ const QUICK_ANSWER_MS = 3000;
 const namedApp = (who) => !/^(an )?ai app$/i.test(String(who).trim());
 
 /**
- * @typedef {{id: string, tool: string, summary: string, status: 'pending'|'allowed'|'denied'|'busy'|'expired'|'dismissed'|'applied', entry?: string,
+ * @typedef {{id: string, tool: string, askedAs?: string, summary: string, status: 'pending'|'allowed'|'denied'|'busy'|'expired'|'dismissed'|'applied', entry?: string,
  *   reason?: string, targets: Set<string>, apply: (call?: any) => Promise<any> | any, result?: any, at: number, waiters: (() => void)[],
  *   app?: string, key?: string, grant?: string, remote?: boolean, owner: string, about?: string, note?: string, spent?: boolean}} Ask `about` (110): the one
  *   thing an owner question is about (peer + reference), so its confirmId answers nothing else; `note`: its own pending words. `owner`: the identity of the call that asked (a
@@ -150,9 +150,12 @@ function settle(ask, status, reason) {
 	for (const wake of ask.waiters.splice(0)) wake();
 }
 
+/** the names a set_sky question goes by when it carries more than the sky, and that part in words */
+const OWN_QUESTION = /** @type {Record<string, string>} */ Object.assign(Object.create(null), { set_wind: 'wind', set_rain: 'rain', set_storm: 'a storm' }); // no prototype: a peer names the tool
+
 /** @param {string} tool */
 const whyAsked = (tool) =>
-	tool === 'history' ? 'going back to a checkpoint undoes work other people can see' : tool === PROGRAM_TOOL ? 'this runs a program you wrote' : 'this changes the whole scene\'s look';
+	OWN_QUESTION[tool] ? 'a call that carries ' + OWN_QUESTION[tool] + ' is asked on its own, by design: This session or Always given for the sky does not cover it, only the person\'s Allow everything does (sky, fog or exposure without it go in a call of their own)' : tool === 'history' ? 'going back to a checkpoint undoes work other people can see' : tool === PROGRAM_TOOL ? 'this runs a program you wrote' : 'this changes the whole scene\'s look';
 
 /** what a call answers while nothing has run @param {Ask} ask */
 function pendingResult(ask) {
@@ -164,8 +167,8 @@ function pendingResult(ask) {
 			confirmId: ask.id,
 			summary: ask.summary,
 			note:
-				'Nothing has changed yet: ' + whyAsked(ask.tool) + ', so the person was asked on their own screen' +
-				(lookKindOf(ask.tool) ? ' (Allow / This session / Always / Deny)' : ' (Allow / Deny)') +
+				'WAITING FOR THE PERSON. Nothing has changed yet: ' + whyAsked(ask.askedAs ?? ask.tool) + ', so the person was asked on their own screen' +
+				(lookKindOf(ask.askedAs ?? ask.tool) ? ' (Allow / This session / Always / Deny)' : ' (Allow / Deny)') +
 				'. Call this tool again with {"confirmId": "' +
 				ask.id +
 				'", "wait": 30} to get the answer: it applies the moment they allow it.'
@@ -176,8 +179,8 @@ function pendingResult(ask) {
 		confirmId: ask.id,
 		summary: ask.summary,
 		note:
-			'Nothing has changed yet: ' +
-			whyAsked(ask.tool) +
+			'WAITING FOR THE PERSON. Nothing has changed yet: ' +
+			whyAsked(ask.askedAs ?? ask.tool) +
 			', so the host was asked (Allow / Deny). Call this tool again with {"confirmId": "' +
 			ask.id +
 			'", "wait": 30} to get the answer: it applies the moment they press Allow.'
@@ -189,7 +192,7 @@ function pendingResult(ask) {
  * @param {string} tool @param {string} summary
  */
 export function askLine(tool, summary) {
-	return tool === 'history' || tool === PROGRAM_TOOL ? ' wants to ' + summary : ' wants to change the whole scene: ' + summary;
+	return tool === 'history' || tool === PROGRAM_TOOL ? ' wants to ' + summary : ' wants to change the whole scene: ' + summary + (OWN_QUESTION[tool] ? ' (an Always for the sky does not cover ' + OWN_QUESTION[tool] + ')' : '');
 }
 
 /** team-demo-fixes: the owner's card, short and plain: "Blender was asked by Builder to clear the whole scene."
@@ -347,6 +350,7 @@ export async function gateScenewide(tool, args, change, caller, only) {
 		owner,
 		app,
 		tool,
+		...(asked !== tool ? { askedAs: asked } : {}),
 		summary: cleanSummary(change.summary),
 		status: 'pending',
 		targets: new Set(),
@@ -370,7 +374,7 @@ export async function gateScenewide(tool, args, change, caller, only) {
 		if (everything) more.push(everything);
 		// owner mock v7: every answer gets the short answer toast (Allow everything shows its own)
 		const entry = promptHere(
-			who + askLine(tool, ask.summary),
+			who + askLine(asked, ask.summary),
 			(allow) => {
 				settle(ask, allow ? 'allowed' : 'denied');
 				// owner v10: Allow (once) has no answer toast; Deny says what was not allowed

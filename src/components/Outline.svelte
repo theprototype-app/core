@@ -34,6 +34,7 @@
 	// module cannot: the NormalPass, added ON DEMAND below when a graph reads normals.
 	import '$lib/postGraphs';
 	import { registerOutlineLayer } from '$lib/editOverlays';
+	import { clearWhenEmpty } from '$lib/outlineStale';
 	import { faceEditObject, meshEditOutline } from '$lib/faceEditState';
 	import { editingObject } from '$lib/meshEdit';
 	import { coarsePointer } from '$lib/inputDevice';
@@ -125,6 +126,8 @@
 		xRay: true,
 		blur: true
 	});
+	clearWhenEmpty(outlineEffectSelected);
+	clearWhenEmpty(outlineEffectLocked);
 	// CHAIN POSITION IS A DECISION, NOT AN ACCIDENT: RenderPass -> the scene's post
 	// stack -> these two outline passes, ALWAYS last. The selection and lock
 	// outlines are EDITOR GIZMOS, not part of the authored look — they must not be
@@ -154,8 +157,8 @@
 	// the reported ghost that survives a scene replace and does not move with the
 	// camera. Publishing the two numbers lets `editOverlays` scrub them at the
 	// parse and serialize sites it already owns — the wireframe's own two halves.
-	if (outlineEffectSelected) registerOutlineLayer(outlineEffectSelected.selection.layer);
-	if (outlineEffectLocked) registerOutlineLayer(outlineEffectLocked.selection.layer);
+	if (outlineEffectSelected) registerOutlineLayer(outlineEffectSelected.selection.layer, outlineEffectSelected.selection);
+	if (outlineEffectLocked) registerOutlineLayer(outlineEffectLocked.selection.layer, outlineEffectLocked.selection);
 
 	// ---- the scene post stack ------------------------------------------------
 	/** passes compiled from the stack, in chain order (between render and outlines) */

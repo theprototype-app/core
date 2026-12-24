@@ -393,6 +393,30 @@ export function assembleBuild(build) {
 	return { meshes, lo, hi, size, triangles, vertices, bounds: { min: lo.map(r3), max: hi.map(r3), size: hi.map((h, k) => r3(h - lo[k])) }, loose: looseParts(build, lo, size, eps) };
 }
 
+/**
+ * One-sided parts that are an open sheet facing DOWN (a ground or a floor wound the wrong way): nobody sees them from
+ * above. A closed part's faces cancel out, so only an open one is left with a direction.
+ * @param {Build} build @returns {string[]} their names, at most 6
+ */
+export function facingDown(build) {
+	/** @type {string[]} */
+	const out = [];
+	for (const [n, it] of build.items.entries()) {
+		if (build.materials[it.mat]?.doubleSide) continue;
+		const p = it.pos;
+		let area = 0, down = 0;
+		for (let t = 0; t < it.idx.length; t += 3) {
+			const a = it.idx[t] * 3, b = it.idx[t + 1] * 3, c = it.idx[t + 2] * 3;
+			const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
+			const y = uz * vx - ux * vz;
+			area += Math.hypot(uy * vz - uz * vy, y, ux * vy - uy * vx) / 2;
+			down -= y / 2;
+		}
+		if (area > 0.01 && down > area * 0.6 && out.push(it.name || 'part ' + (n + 1)) >= 6) break;
+	}
+	return out;
+}
+
 /** a tangent-space normal map from heights (0..1 over one tile): `bump` = the height of 1 in tile widths. It tiles.
  * @param {Tex} t @returns {Uint8Array} rgb */
 export function normalPixels(t) {

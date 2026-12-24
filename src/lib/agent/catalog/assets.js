@@ -8,7 +8,7 @@ export default {
 			full: 'search_assets',
 			title: 'Find assets',
 			marks: { read: true, openWorld: true },
-			description: 'Find assets to build with, by words and kind: models and prefabs to place, sounds, images, CC0 materials and HDRIs. Searches the built-in kits (room, mannequin, lab glass, cyclorama, neon tube: kit:<Name>, offline), the shared library, the packs (models, and the sounds of the sound packs: pack:<name>/<file>), your prefabs and Poly Haven. Each result has an id, name, kind, source, licence, size when known, and how to use it. source "community" searches kits by other people instead (the person is asked first, each session): query, kind and page; with item it reads one. Read-only.',
+			description: 'Find assets to build with, by words and kind (several words list what matches any of them, the best match first): models and prefabs to place, sounds, images, CC0 materials and HDRIs. Searches the built-in kits (room, mannequin, lab glass, cyclorama, neon tube: kit:<Name>, offline), the shared library, the packs (models, and the sounds of the sound packs: pack:<name>/<file>), your prefabs and Poly Haven. Each result has an id, name, kind, source, licence, size when known, and how to use it. source "community" searches kits by other people instead (the person is asked first, each session): query, kind and page; with item it reads one. Read-only.',
 			parameters: {
 				type: 'object',
 				properties: {

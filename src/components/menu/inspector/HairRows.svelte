@@ -6,7 +6,7 @@
 	import PropRow from '../../ui/PropRow.svelte';
 	import { objectsGroup } from '../../../stores/sceneStore';
 	import { setObjectHair } from '$lib/hair/hairActions.js';
-	import { hairOf, hairPresetOf, HAIR_DEFAULTS, HAIR_PRESETS, HAIR_STYLES, hairStyleOf } from '$lib/hair/hairCore.js';
+	import { hairOf, hairPresetOf, HAIR_DEFAULTS, HAIR_PRESETS, HAIR_STYLES, hairStyleOf, strandsLine } from '$lib/hair/hairCore.js';
 
 	/** @type {{ uuid: string }} */
 	let { uuid } = $props();
@@ -16,6 +16,17 @@
 	const hair = $derived(hairOf(raw));
 	/** @param {any} from @param {string} key @returns {number} */
 	const num = (from, key) => from[key];
+	/** how many heads this screen grows strands on (hairRuntime.js, loaded where there is hair) @type {any} */
+	let here = $state(null);
+	const long = $derived((hair?.length ?? 0) > 0);
+	$effect(() => {
+		if (!long) return;
+		let stop = () => {};
+		let gone = false;
+		import('$lib/hair/hairRuntime.js').then((m) => !gone && (stop = m.strandsHere.subscribe((v) => (here = v))), () => {});
+		return () => ((gone = true), stop());
+	});
+	const limit = $derived(long && here ? strandsLine(here, uuid) : '');
 	const looks = [{ value: 'none', label: 'None' }, ...HAIR_PRESETS.map(({ value, label }) => ({ value, label }))];
 	const grows = [
 		{ value: 'down', label: 'Down' },
@@ -52,6 +63,7 @@
 <Chips label="Hair look" options={looks} value={hairPresetOf(raw)} onpress={(/** @type {string} */ v) => setObjectHair(uuid, v === 'none' ? null : { preset: v })} />
 <Chips label="Long hair" options={HAIR_STYLES.map(({ value, label }) => ({ value, label }))} value={hairStyleOf(raw)} onpress={(/** @type {string} */ v) => setObjectHair(uuid, { style: v })} />
 {#if hair && hair.length > 0}
+	{#if limit}<p id="hair-strands-here" class="px-1 pb-1 text-xs text-text-muted">{limit}.</p>{/if}
 	<SliderRow id="hair-length" label="Length" max={4} resetValue={1} value={hair.length} onchange={(v) => setObjectHair(uuid, { length: v }, { gesture: true })} />
 	{#each cut as [key, label] (key)}
 		<SliderRow id={'hair-' + key} {label} resetValue={num(HAIR_DEFAULTS, key)} value={num(hair, key)} onchange={(v) => setObjectHair(uuid, { [key]: v }, { gesture: true })} />

@@ -9,7 +9,7 @@ import { wetOf } from '$lib/weather/rainCore.js';
 import { setObjectFur } from '$lib/fur/furActions.js';
 import { furOf, furPresetOf, FUR_COMB, FUR_PRESETS } from '$lib/fur/furCore.js';
 import { setObjectHair } from '$lib/hair/hairActions.js';
-import { hairOf, hairPresetOf, hairStyleOf, HAIR_PRESETS, HAIR_STYLES, HAIR_ALONG, HAIR_COMB } from '$lib/hair/hairCore.js';
+import { hairOf, hairPresetOf, hairStyleWords, HAIR_PRESETS, HAIR_STYLES, HAIR_ALONG, HAIR_COMB } from '$lib/hair/hairCore.js';
 import { applyShadowFlags } from '../../shadowFlags.js';
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../../../stores/sceneStore.js';
@@ -58,7 +58,7 @@ registerArea({
 				{ key: 'wetness', label: 'Wetness', type: 'number', min: 0, max: 1, note: '0 dry, 1 soaked: darker, smoother, a film of water', get: (x) => wetOf(x.userData?.wet)?.amount ?? 0 },
 				{ key: 'rainReaches', label: 'Rain reaches it', type: 'bool', note: 'false = the scene rain leaves it dry', get: (x) => wetOf(x.userData?.wet)?.rain ?? true },
 				{ key: 'hair', label: 'Hair look', type: 'enum', options: ['none', ...HAIR_PRESETS.map((p) => p.value)], note: 'shades the mesh as hair: two highlights, strands, locks when wet. Once set, hairShine, hairSpread, hairStrands and the other hair fields tune it', get: (x) => hairPresetOf(x.userData?.hair) || 'custom' },
-				{ key: 'hairStyle', label: 'Long hair', type: 'enum', options: HAIR_STYLES.map((s) => s.value), note: 'grows real strands from the mesh that swing, blow in the wind and get wet; the face is +z', get: (x) => hairStyleOf(x.userData?.hair) || 'custom' },
+				{ key: 'hairStyle', label: 'Long hair', type: 'enum', options: HAIR_STYLES.map((s) => s.value), note: 'grows real strands from the mesh that swing, blow in the wind and get wet; the face is +z', get: (x) => hairStyleWords(x.userData?.hair) },
 				{ key: 'fur', label: 'Fur and grass', type: 'enum', options: ['none', ...FUR_PRESETS.map((p) => p.value)], note: 'a coat on an animal, a toy or a rug, or grass on a ground (lawn, meadow). It takes the colours of the object and leaves small parts (eyes, claws) bare. Once set, furLength, furColor, furTip and the other fur fields tune it', get: (x) => furPresetOf(x.userData?.fur) || 'custom' }
 			);
 		if (furOf(o.userData?.fur)) {
@@ -107,9 +107,11 @@ registerArea({
 			);
 		return f;
 	},
-	write(o, patch) {
+	async write(o, patch) {
 		/** @type {string[]} */
 		const errors = [];
+		/** @type {string[]} */
+		const notes = [];
 		if (patch.name !== undefined) {
 			const name = String(patch.name).trim();
 			if (!name) errors.push('object.name: cannot be empty');
@@ -128,7 +130,12 @@ registerArea({
 			/** @type {any} */
 			const hair = { ...(patch.hair !== undefined ? { preset: patch.hair } : {}), ...(patch.hairStyle !== undefined ? { style: patch.hairStyle } : {}) };
 			for (const [k, to] of Object.entries(HAIR_KEYS)) if (patch[k] !== undefined) hair[to] = patch[k];
-			if (Object.keys(hair).length) setObjectHair(o.uuid, hair);
+			if (Object.keys(hair).length) {
+				setObjectHair(o.uuid, hair);
+				// how many heads grow strands is this screen's own limit, and it is no error to be over it
+				const line = (hairOf(o.userData?.hair)?.length ?? 0) > 0 ? (await import('$lib/hair/hairRuntime.js')).strandsNote(get(objectsGroup), o.uuid) : '';
+				if (line) notes.push(line);
+			}
 		}
 		if (patch.fur === 'none') setObjectFur(o.uuid, null);
 		else {
@@ -139,6 +146,6 @@ registerArea({
 			if (Object.keys(fur).length) setObjectFur(o.uuid, fur);
 		}
 		if (patch.clickThrough !== undefined) setPickThrough(o.uuid, patch.clickThrough);
-		return { errors };
+		return { errors, notes };
 	}
 });

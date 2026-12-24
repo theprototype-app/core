@@ -85,6 +85,16 @@ export function hairStyleOf(raw) {
 	return HAIR_STYLES.find((s) => STRANDS.every((k) => /** @type {any} */ (s.hair)[k] === h[k]))?.value ?? '';
 }
 
+/** the style in words, for one tuned by hand too: which style it is nearest to @param {any} raw @returns {string} */
+export function hairStyleWords(raw) {
+	const known = hairStyleOf(raw);
+	if (known) return known;
+	const h = /** @type {any} */ (hairOf(raw));
+	const far = (/** @type {any} */ s) => STRANDS.reduce((sum, k) => sum + (typeof h[k] === 'number' ? Math.abs((s[k] ?? HAIR_DEFAULTS[k]) - h[k]) : (s[k] ?? HAIR_DEFAULTS[k]) === h[k] ? 0 : 0.5), 0);
+	const near = HAIR_STYLES.filter((s) => s.value !== 'none').reduce((a, b) => (far(b.hair) < far(a.hair) ? b : a));
+	return 'custom (' + near.value + ', tuned)';
+}
+
 /** the preset a record is, whatever way it grows and however long it is; '' for one tuned by hand, 'none' without one @param {any} raw */
 export function hairPresetOf(raw) {
 	const h = hairOf(raw);
@@ -100,4 +110,14 @@ export function hairNumbers(h) {
 		a: [h.shine * h.shine * 4, 0.05 + 0.3 * h.spread * h.spread + 0.08 * h.spread, 0.02 + 0.08 * h.shift, h.strands],
 		b: [h.variation, h.soft, h.clump, HAIR_ALONG.indexOf(h.along)]
 	};
+}
+
+/** What this screen does with an object's long hair, in words. Every screen decides for itself (hairRuntime.js); '' = nothing to say.
+ * @param {{ asked: number, most: number, grows: string[], cannot: string[] }} here @param {string} uuid */
+export function strandsLine({ asked, most, grows, cannot }, uuid) {
+	if (!asked) return '';
+	if (grows.includes(uuid)) return asked > most ? 'This one grows strands; ' + most + ' of ' + asked + ' heads with long hair do on this device' : '';
+	if (cannot.includes(uuid)) return 'No strands can grow on this shape, this one shows the painted look';
+	if (!most) return 'No strands on this device, this one shows the painted look';
+	return 'Strands on ' + most + ' heads at most on this device, this one shows the painted look';
 }

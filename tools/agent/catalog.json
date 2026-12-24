@@ -12037,7 +12037,7 @@
 					},
 					"video": {
 						"type": "object",
-						"description": "mode photo: film a sequence instead, {sequence, format?, resolution?, fps?, captions?: burn | file | both | none}, into the Library (file = a .vtt beside it)"
+						"description": "mode photo: film a sequence instead, {sequence, name? (of the file), format?, resolution?, fps?, captions?: burn | file | both | none}, into the Library (file = a .vtt beside it). A phone films 20 s at most"
 					},
 					"postEffects": {
 						"type": "boolean",
@@ -15319,7 +15319,7 @@
 					},
 					"video": {
 						"type": "object",
-						"description": "mode photo: film a sequence instead, {sequence, format?, resolution?, fps?, captions?…"
+						"description": "mode photo: film a sequence instead, {sequence, name? …"
 					},
 					"postEffects": {
 						"description": "true = draw it through the scene's post effects (bloom, vignette…"
@@ -19836,7 +19836,7 @@
 						},
 						"video": {
 							"type": "object",
-							"description": "mode photo: film a sequence instead, {sequence, format?, resolution?, fps?, captions?…"
+							"description": "mode photo: film a sequence instead, {sequence, name? …"
 						},
 						"postEffects": {
 							"description": "true = draw it through the scene's post effects (bloom, vignette…"

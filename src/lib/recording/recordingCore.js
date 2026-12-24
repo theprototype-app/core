@@ -115,6 +115,16 @@ export function recordingFileName(mode, when, ext) {
 	return `${label} ${stamp}.${ext || 'webm'}`;
 }
 
+/** a name somebody chose for the file, without a folder or an ending; '' = none @param {any} raw */
+export const filmName = (raw) =>
+	(typeof raw === 'string' ? raw : '')
+		.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ')
+		.replace(/\.(mp4|webm|gif|webp|png|zip)\s*$/i, '')
+		.replace(/\s+/g, ' ')
+		.replace(/^[. ]+/, '')
+		.slice(0, 80)
+		.trim();
+
 /* ------------------------------------------------------------------ turntable ---- */
 
 /** @typedef {{center: Vec3, distance: number, elevation: number, azimuth: number, revolutions: number, sign: number}} Orbit */

@@ -573,7 +573,7 @@ h.run(async () => {
 		!(await page.evaluate(() => !!document.querySelector('.tp-point-ring'))),
 		'5 the ring is gone after 2 s'
 	);
-	// a control scrolled out of the Inspector: not scrolled to
+	// a control scrolled out of the Inspector: the Inspector alone scrolls to it, but not while the person types in it
 	const deep = await page.evaluate(() => {
 		const ins = document.querySelector('#inspector');
 		if (!ins) return null;
@@ -583,12 +583,20 @@ h.run(async () => {
 	if (deep) {
 		const all = (await tree({ panel: 'inspector' })).nodes;
 		const last = all[all.length - 1];
+		const at = () => page.evaluate(() => ({ list: document.querySelector('#inspector')?.scrollTop ?? 0, page: scrollY }));
+		const typing = await page.evaluate(() => {
+			const field = [...document.querySelectorAll('#inspector input')].find((el) => /^(text|number|search)$/.test(el.type) && el.checkVisibility());
+			field?.focus({ preventScroll: true });
+			return !!field && document.activeElement === field;
+		});
+		h.check(typing, '5 premise: the person has the cursor in a field of the Inspector');
 		const p2 = await point(last.id);
-		const scroll = await page.evaluate(() => document.querySelector('#inspector')?.scrollTop ?? 0);
-		h.check(
-			p2?.scrolledOut === true && p2.ringed === false && scroll === 0,
-			`5 a control scrolled out of view: not scrolled to, said so (${short(p2)})`
-		);
+		const held = await at();
+		h.check(p2?.scrolledOut === true && p2.ringed === false && held.list === 0, `5 a control scrolled out of view while they type: not scrolled to, said so (${short(p2)})`);
+		await page.evaluate(() => /** @type {any} */ (document.activeElement)?.blur?.());
+		const p3 = await point(last.id);
+		const now = await at();
+		h.check(p3?.ringed === true && p3.scrolled === true && now.list > 0 && now.page === 0, `5 else the Inspector scrolls to it, nothing else does (${short(p3)}, ${now.list} px)`);
 	}
 	await page.evaluate(() => window.__tp.test.v1.profilerClose.set(true));
 	await page.waitForTimeout(500);

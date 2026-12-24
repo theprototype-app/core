@@ -654,8 +654,15 @@ export async function pointAt(args, ctx = {}) {
 	// checked again now: the element must still be one the tree may name
 	if (refusedHere(el, root))
 		return fail('no control "' + id + '": read the panel again', { refused: true });
-	const rect = el.getBoundingClientRect();
-	if (!shownIn(rect, clipBoxOf(el, root)))
+	const shown = () => shownIn(el.getBoundingClientRect(), clipBoxOf(el, root));
+	let scrolled = false;
+	let asked = false;
+	if (!shown() && !typingIn(root)) {
+		if (pointGate) await pointGate(String(ctx.by || 'The assistant'), 'draw');
+		asked = true;
+		scrolled = scrollTo(el, root);
+	}
+	if (!shown())
 		return {
 			id,
 			panel,
@@ -667,7 +674,7 @@ export async function pointAt(args, ctx = {}) {
 				title +
 				': nothing was scrolled. Tell the person where to scroll.'
 		};
-	if (pointGate) await pointGate(String(ctx.by || 'The assistant'), 'draw');
+	if (pointGate && !asked) await pointGate(String(ctx.by || 'The assistant'), 'draw');
 	const ok = drawRing(el, root);
 	debug.points++;
 	debug.last = { id, at: Date.now() };
@@ -678,9 +685,30 @@ export async function pointAt(args, ctx = {}) {
 				ringed: true,
 				seconds: RING_MS / 1000,
 				...(brought ? { broughtForward: true } : {}),
-				note: "A ring shows on the person's screen for 2 s. Nothing was pressed."
+				...(scrolled ? { scrolled: true } : {}),
+				note: "A ring shows on the person's screen for 2 s. " + (scrolled ? title + ' was scrolled to it. ' : '') + 'Nothing was pressed.'
 			}
 		: { id, panel, ringed: false, note: 'It is not on screen now.' };
+}
+
+/** the person is typing in this panel: it stays where it is @param {Element} root */
+function typingIn(root) {
+	const at = document.activeElement;
+	return !!at && root.contains(at) && at.matches('input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=color]), textarea, [contenteditable=true]');
+}
+
+/** The panel's own lists scroll until `el` is in the middle of them; nothing outside the panel moves. @param {Element} el @param {Element} root */
+function scrollTo(el, root) {
+	let moved = false;
+	for (let list = el.parentElement; list && root.contains(list); list = list.parentElement) {
+		if (list.scrollHeight <= list.clientHeight + 1 || !/auto|scroll/.test(getComputedStyle(list).overflowY)) continue;
+		const [a, b] = [el.getBoundingClientRect(), list.getBoundingClientRect()];
+		if (a.top >= b.top && a.bottom <= b.top + list.clientHeight) continue;
+		const was = list.scrollTop;
+		list.scrollTop += (a.top + a.bottom) / 2 - (b.top + list.clientHeight / 2);
+		moved ||= list.scrollTop !== was;
+	}
+	return moved;
 }
 
 /**

@@ -114,7 +114,7 @@ h.run(async () => {
 			{ camera: 'Tour cam 2', caption: 'The fountain', hold: 0.5 }
 		] }));
 		h.check(!cut.error, '4. premise: the teaser sequence is made: ' + short(cut.error ?? cut.stops));
-		const vArgs = { mode: 'photo', video: { sequence: 'Tour teaser', format: 'webm', fps: 12 } };
+		const vArgs = { mode: 'photo', video: { sequence: 'Tour teaser', name: 'Garden walk.mp4', format: 'webm', fps: 12 } };
 		let v = json(await call(B.client, 'screenshot', vArgs));
 		// a film longer than one call's wait answers its progress; the same call again picks the render up
 		let filmCalls = 1;
@@ -125,6 +125,7 @@ h.run(async () => {
 		}
 		h.check(!v.error && v.video?.frames > 0 && v.library?.folder === 'Recordings' && v.video.width === 854 && v.video.frames === 18, '4. the teaser is filmed into the Library (480p by default on the agent page; the tour ends at its last stop: 1.5 s = 18 frames): ' + short(v.video ?? v));
 		if (v.error) console.log('   video answer: ' + short(v));
+		h.check(v.video?.name === 'Garden walk.webm' && v.library?.name === v.video.name, '4. under the name it was given: ' + short(v.video?.name));
 		// 2.0 (AGEN-15): the photo itself: a picture plus its facts, never the page's canvas
 		const ph = await call(B.client, 'screenshot', { mode: 'photo', samples: 2, seconds: 4 });
 		const phFacts = (() => { try { return JSON.parse(ph.content.find((c) => c.type === 'text')?.text ?? '{}'); } catch { return {}; } })();

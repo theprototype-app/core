@@ -573,7 +573,7 @@ async function takeVideoTool(args, opts) {
 	const onPersonsScreen = !!(opts?.person || opts?.personTab);
 	const v = args.video && typeof args.video === 'object' ? args.video : {};
 	const ref = typeof v.sequence === 'string' ? v.sequence.trim() : '';
-	if (!ref) return { error: 'video: {sequence (id or name), format?: mp4 | webm | gif | webp, resolution?, fps?}' };
+	if (!ref) return { error: 'video: {sequence (id or name), name?, format?: mp4 | webm | gif | webp, resolution?, fps?}' };
 	const { get } = await import('svelte/store');
 	const { sequences } = await import('../sequences');
 	const all = /** @type {Record<string, any>} */ (get(sequences));
@@ -595,7 +595,7 @@ async function takeVideoTool(args, opts) {
 		const cap = v.captions === undefined ? null : String(v.captions).toLowerCase();
 		if (cap !== null && !['burn', 'file', 'both', 'none'].includes(cap)) return { error: 'video.captions: burn, file (a .vtt beside the video), both or none' };
 		const capPrefs = cap === null ? {} : { captions: cap === 'burn' || cap === 'both', captionsFile: cap === 'file' || cap === 'both' };
-		const override = { ...capPrefs, mode: /** @type {'timeline'} */ ('timeline'), sequence: seq.id, format, duration, ...(resolution !== undefined ? { resolution } : {}), ...(v.fps !== undefined ? { fps: Number(v.fps) } : {}) };
+		const override = { ...capPrefs, mode: /** @type {'timeline'} */ ('timeline'), sequence: seq.id, format, duration, ...(typeof v.name === 'string' ? { name: v.name } : {}), ...(resolution !== undefined ? { resolution } : {}), ...(v.fps !== undefined ? { fps: Number(v.fps) } : {}) };
 		if (videoJob && videoJob.seq !== seq.id) return { error: 'video: another sequence is being filmed (' + Math.round(videoJob.progress() * 100) + ' %); ask again when it is done' };
 		if (!videoJob) {
 			const started = await rec.startExport(override);

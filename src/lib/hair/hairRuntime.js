@@ -4,7 +4,7 @@
 // once a second.
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { get } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 import { globalRenderer, globalScene } from '../../stores/sceneStore';
 import { shadowTier } from '../environment';
 import { arraysChanged } from '../arrayTick.js';
@@ -14,6 +14,7 @@ import { HAIR_DECL, HAIR_VERTEX, hairFragment } from './hairShader.js';
 import { furOf, paintedCoat } from '../fur/furCore.js';
 import { bareParts } from '../fur/furParts.js';
 import { growHair, strandKey, headFrame, HEADS } from './hairStrands.js';
+import { strandsLine } from './hairCore.js';
 
 const ID = 'hair';
 /** mesh -> what it draws with @type {Map<any, { u: any, low: boolean, geometry: any, source: any }>} */
@@ -157,13 +158,25 @@ function sizeOf(mesh) {
 	return ball.copy(mesh.geometry.boundingSphere).applyMatrix4(mesh.matrixWorld).radius || 0;
 }
 
+/** what this screen did with long hair at its last look: how many heads ask for strands, how many it grows, and which objects' hair it is
+ * @type {import('svelte/store').Writable<{ asked: number, most: number, grows: string[], cannot: string[] }>} */
+export const strandsHere = writable({ asked: 0, most: 0, grows: [], cannot: [] });
+/** ... in words, for one object with long hair, after a look at the tree now @param {any} root objectsGroup @param {string} uuid */
+export function strandsNote(root, uuid) {
+	scanHair(root);
+	return strandsLine(get(strandsHere), uuid);
+}
+/** how much of a head's strands there is to see: of two heads as big, the longer hair grows @param {any} hair */
+const shows = (hair) => 0.4 + 0.6 * Math.min(1, hair.length);
+
 /** The strands: on the biggest few meshes (HEADS), one grown per look, so a record over a whole building costs no more than
  * one over a head. @param {[any, any, any][]} long mesh, record, the object with the record @param {'pc' | 'phone' | 'quest'} tier */
 function grow(long, tier) {
 	const scene = get(globalScene);
-	if (long.length > HEADS[tier]) {
+	const asked = long.length;
+	if (asked > HEADS[tier]) {
 		// who has hair keeps it unless another is clearly bigger
-		const size = new Map(long.map(([mesh]) => [mesh, sizeOf(mesh) * (heads.has(mesh) ? 1.5 : 1)]));
+		const size = new Map(long.map(([mesh, hair]) => [mesh, sizeOf(mesh) * shows(hair) * (heads.has(mesh) ? 1.5 : 1)]));
 		long = [...long].sort((a, b) => (size.get(b[0]) ?? 0) - (size.get(a[0]) ?? 0)).slice(0, HEADS[tier]);
 	}
 	const wanted = new Set(scene ? long.map(([mesh]) => mesh) : []);
@@ -216,6 +229,10 @@ function grow(long, tier) {
 		heads.set(mesh, { key, next: '', since: 0, flat, geometry: mesh.geometry, holder, grown });
 		if (grown) scene.add(grown.mesh);
 	}
+	const uuids = (/** @type {any[]} */ list) => [...new Set(list.map(([, , holder]) => holder.uuid))];
+	const failed = (/** @type {any} */ mesh) => !!heads.get(mesh) && !heads.get(mesh)?.grown;
+	const here = { asked, most: HEADS[tier], grows: uuids(long.filter(([mesh]) => !failed(mesh))), cannot: uuids(long.filter(([mesh]) => failed(mesh))) };
+	if (JSON.stringify(here) !== JSON.stringify(get(strandsHere))) strandsHere.set(here);
 }
 
 /** the strands this screen draws (tests) */

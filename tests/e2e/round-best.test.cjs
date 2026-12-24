@@ -5,8 +5,8 @@
 //   2  after a reload the best is still there (this device), and another game does not see it
 //   3  "time and best" off in the HUD editor takes the card away, on brings it back; a screen with its own best keeps
 //      the card out
-//   4  a phone (412 x 915): the card is inside the screen
-//   5  the AI: create_hud {showBest: false} reaches the document, and its game view reads the round's result
+//   4  the AI: create_hud {showBest: false} reaches the document, and its game view reads the round's result
+//   5  a phone (412 x 915): the card is inside the screen
 // Run: e2e-slot --dev <tree> <port> -- node tests/e2e/round-best.test.cjs   (ROUND_BEST_SHOTS=<dir> keeps pictures)
 const path = require('path');
 const h = require('./helpers.cjs');
@@ -113,7 +113,7 @@ h.run(async () => {
 	};
 	const flip = async () => {
 		await editor(true);
-		await page.getByText('Finish', { exact: true }).first().click();
+		await page.locator('.hud-screen-name', { hasText: 'Finish' }).click();
 		await page.locator('#hud-screen-best-over button').click({ timeout: 10000 });
 		await shot(page, 'editor');
 		const v = await page.evaluate(() => window.__tp.test.v1.hudDocs.hudDocOf('scene').screens.find((s) => s.id === 'over').showBest);
@@ -130,37 +130,43 @@ h.run(async () => {
 	await page.waitForTimeout(300);
 	h.check((await card(page)) === null, '3.5 a finish screen with its own best keeps the card out');
 
-	console.log('\n=== 5. the AI ===');
-	await page.evaluate(() => window.__tp.test.v1.isLocked.set(null));
-	let changed = 0;
-	const B = await startBridge([BASE + '/#' + A.id], () => changed++);
+	console.log('\n=== 4. the AI ===');
+	// a page of its own: the reload above gave the first one another session id
+	await h.closePeer(A);
+	const H = await h.setupPage(browser, 'host');
+	const host = H.page;
+	await ready(host, 'e2e-ai');
+	await host.evaluate(() => window.__tp.test.v1.isLocked.set(null));
+	const B = await startBridge([BASE + '/#' + H.id]);
 	try {
-		await h.approveButton(page).click({ timeout: 120000 });
-		await h.eventually(async () => changed, (n) => n > 0, '5.0 the host tools arrived', 60000);
+		await h.approveButton(host).click({ timeout: 60000 });
+		await h.eventually(async () => json(await call(B.client, 'status')), (st) => !!st?.joined && !st.loading, '4.0 the agent joined', 60000);
 		await call(B.client, 'create_hud', { screens: [{ name: 'Quiet end', showWhile: 'over', showBest: false, elements: [{ kind: 'text', text: 'The end', anchor: 'center' }] }] });
-		const made = await h.eventually(
-			() => page.evaluate(() => window.__tp.test.v1.hudDocs.hudDocOf('scene').screens.find((s) => s.name === 'Quiet end')?.showBest ?? null),
+		await h.eventually(
+			() => host.evaluate(() => window.__tp.test.v1.hudDocs.hudDocOf('scene').screens.find((s) => s.name === 'Quiet end')?.showBest ?? null),
 			(v) => v === false,
-			'5.1 create_hud showBest: false reaches the document'
+			'4.1 create_hud showBest: false reaches the document'
 		);
-		void made;
-		await page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
-		await round(page, 77000);
-		const seen = json(await call(B.client, 'inspect_runtime', {}));
+		await host.evaluate(() => window.__tp.test.v1.isLocked.set(true));
+		await round(host, 77000);
+		// the best belongs to the device that played: the person's own AI reads it in their tab, an agent that only watched has none
+		const seen = await host.evaluate(async () => (await import('/src/lib/ai/runtimeTools.js')).runtimeTool('inspect_runtime', {}));
 		const result = seen?.game?.result;
-		h.check(result?.newBestTime === true && result.time >= 77 && result.time < 79, '5.2 the AI reads the time and the new best (' + JSON.stringify(seen?.game ?? seen).slice(0, 200) + ')');
+		h.check(result?.newBestTime === true && result.time >= 77 && result.time < 79, '4.2 the AI reads the time and the new best (' + JSON.stringify(seen?.game ?? seen).slice(0, 200) + ')');
+		const watched = json(await call(B.client, 'inspect_runtime', {}));
+		h.check(watched?.game?.state === 'over' && !watched.game.result, '4.3 an agent that did not play has no result of its own');
 	} finally {
 		await B.client.close().catch(() => {});
 	}
-	await h.closePeer(A);
+	await h.closePeer(H);
 
-	console.log('\n=== 4. a phone ===');
-	const P = await h.setupPage(browser, 'P', { viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
+	console.log('\n=== 5. a phone ===');
+	const P = await h.setupPage(browser, 'P', { context: { viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true } });
 	await ready(P.page, 'e2e-phone');
 	await P.page.evaluate(() => window.__tp.test.v1.gameState.setGameVar('score', 120));
 	await round(P.page, 42000);
 	const p = await card(P.page);
-	h.check(p?.inside === true && p?.over === 0 && /Time .*New best!.*Score 120 New best!/.test(p?.text ?? ''), '4.1 time and score, inside the screen, clear of the finish screen (' + JSON.stringify(p) + ')');
+	h.check(p?.inside === true && p?.over === 0 && /Time .*New best!.*Score 120 New best!/.test(p?.text ?? ''), '5.1 time and score, inside the screen, clear of the finish screen (' + JSON.stringify(p) + ')');
 	await shot(P.page, 'phone');
 
 	await h.finish(browser);

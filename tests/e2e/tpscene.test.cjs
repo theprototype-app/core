@@ -100,7 +100,7 @@ h.run(async () => {
 		await wait(800);
 		const payload = s.sessions.buildSessionPayload('shared');
 		const zip = Array.from(await s.sessions.exportSessionZip(payload, { assets: true, packs: false, flow: true }));
-		const saved = await s.sessions.persistSession(payload);
+		const saved = await s.sessions.saveSession('shared');
 		return { url, zip, objects: g.children.length, id: saved?.id ?? null, live: payload.objects.every((/** @type {any} */ o) => o.images[0].url === url) };
 	});
 	const onceEntries = unzipSync(new Uint8Array(once.zip));

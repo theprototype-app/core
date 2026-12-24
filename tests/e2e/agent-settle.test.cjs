@@ -31,6 +31,7 @@ const look = (page, uuids) =>
 		g.traverse((o) => {
 			if (!o.userData?.settled) return;
 			const p = o.geometry.attributes.position;
+			const seam = o.children.find((/** @type {any} */ c) => c.name === 'Seam');
 			patches.push({
 				uuid: o.uuid,
 				name: o.name,
@@ -38,6 +39,7 @@ const look = (page, uuids) =>
 				tris: o.geometry.index.count / 3,
 				colors: !!o.geometry.attributes.color,
 				picture: o.material.map?.image?.width ?? 0,
+				seam: seam ? [seam.geometry.index.count / 3, seam.material.map?.image?.width ?? 0, seam.material.transparent, seam.material.depthWrite].join() : null,
 				box: o.userData.terrainSplat?.box ?? null,
 				sum: Math.round(Array.from(p.array.slice(0, 3000)).reduce((a, v) => a + v, 0) * 100) / 100
 			});
@@ -114,9 +116,10 @@ h.run(async () => {
 	const s1 = await look(A.page, [c1, c2, c3]);
 	h.check(s1.patches.length === 1 && s1.patches[0].name === 'Settled ground' && s1.patches[0].tris > 500 && s1.patches[0].tris <= 32000, `1. one settled ground (${short(s1.patches)})`);
 	h.check(s1.patches[0]?.picture > 0 && s1.patches[0].colors, '1. it wears the picture of the lawn and its own shades');
+	h.check(/^\d+,256,true,false$/.test(s1.patches[0]?.seam ?? '') && parseInt(s1.patches[0].seam) > 200, `1. a soft seam lies on it (${s1.patches[0]?.seam})`);
 	h.check(s1.y[0] < start[0] - 0.005 && s1.y[1] < start[1] - 0.005 && s1.y[2] === start[2], `1. the two crates sank a little, the third did not (${short(s1.y)})`);
 	h.check((await depth(A.page)) === d0 + 1, '1. one undo step');
-	const same = (a) => (b) => b.patches.length === a.patches.length && b.patches[0]?.sum === a.patches[0]?.sum && b.patches[0]?.picture > 0 && b.y.every((y, i) => near(y, a.y[i]));
+	const same = (a) => (b) => b.patches.length === a.patches.length && b.patches[0]?.sum === a.patches[0]?.sum && b.patches[0]?.picture > 0 && b.patches[0].seam === a.patches[0].seam && b.y.every((y, i) => near(y, a.y[i]));
 	await h.eventuallyAfter(A, B, () => look(B.page, [c1, c2, c3]), same(s1), '1. the other person sees the same earth, picture and heights', 40000);
 
 	// ---- 2. undo, redo -----------------------------------------------------------------------------------

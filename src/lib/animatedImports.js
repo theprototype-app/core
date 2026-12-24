@@ -829,7 +829,7 @@ function holdShape(root, name, w) {
 /** A clip that plays blends OVER the held face: each shape shows the larger of the two. The list is made once per held row (every change is a new row). @param {any} record a mixer record with `shaped` */
 function keepHeldShapes(record) {
 	const row = record.mixer.getRoot()?.userData?.vrmExpressions;
-	if (record.heldRow !== row) {
+	if (!record.held || record.heldRow !== row) {
 		record.heldRow = row;
 		record.held = [];
 		for (const [name, w] of Object.entries(faceRow(row))) for (const mesh of record.shaped) if (w > 0 && shapeAt(mesh, name) >= 0) record.held.push([mesh, shapeAt(mesh, name), w]);

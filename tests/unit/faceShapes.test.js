@@ -122,6 +122,18 @@ describe('a held face', () => {
 		for (const bad of ['nope', '__proto__', 'constructor']) expect(anim.setVrmExpression(root.uuid, bad, 1)).toBe(false);
 		expect(anim.heldFace(root.uuid)).toEqual({ blink: 1 });
 	});
+	it('a model with shapes that holds no face plays its clips, and a face can be held and let go meanwhile', () => {
+		anim.registerAnimatedImport(root, [clip()], new ArrayBuffer(8));
+		expect(() => (anim.tickAnimatedMixers(), anim.tickAnimatedMixers())).not.toThrow();
+		anim.setVrmExpression(root.uuid, 'snarl', 0.7, false);
+		mesh.morphTargetInfluences[1] = 0;
+		anim.tickAnimatedMixers();
+		expect(mesh.morphTargetInfluences[1]).toBeCloseTo(0.7);
+		delete root.userData.vrmExpressions;
+		mesh.morphTargetInfluences[1] = 0;
+		anim.tickAnimatedMixers();
+		expect(mesh.morphTargetInfluences[1]).toBe(0);
+	});
 	it('AI: update_objects set {"face.blink": 1} holds it, one undo step for the whole face', () => {
 		expect(area().applies(root)).toBe(true);
 		const { plan, errors } = planWrites(areasOf('object'), root, [['face.blink', 1], ['face.snarl', 0.5]]);

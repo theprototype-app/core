@@ -190,7 +190,9 @@ function loadTextures() {
 /** Refresh one painted terrain's uniforms from its stored layers + bounds. @param {any} object @param {any} uniforms */
 function fillUniforms(object, uniforms) {
 	const layers = normalizeLayers(object.userData.terrainLayers);
-	const b = terrainBounds(object);
+	// B1: a settled-ground patch wears its terrain's paint: `box` = that terrain's own bounds
+	const own = object.userData.terrainSplat?.box;
+	const b = Array.isArray(own) && own.length === 4 && own.every(Number.isFinite) && own[2] > 0 && own[3] > 0 ? { minX: own[0], minZ: own[1], sizeX: own[2], sizeZ: own[3] } : terrainBounds(object);
 	if (b) {
 		uniforms.uSplatMin.value.set(b.minX, b.minZ);
 		uniforms.uSplatInvSize.value.set(1 / b.sizeX, 1 / b.sizeZ);

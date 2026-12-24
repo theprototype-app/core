@@ -626,6 +626,13 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 			tooltip: locked ? lockedTooltip : 'Rest on the surface below, or on the ground (one undo)',
 			action: () => dropSelection({ uuids: targets })
 		},
+		{
+			label: 'Settle into the ground',
+			icon: 'mountain',
+			disabled: locked,
+			tooltip: locked ? lockedTooltip : 'Bed it into what it stands on: earth banked against it, bare soil, a dark foot, less grass (one undo)',
+			action: () => import('./settle/settleGround.js').then((m) => m.settleFromMenu(targets))
+		},
 		// 47 M2: Align (the selection's bounds, or the ACTIVE object) and Distribute (3+)
 		...(multi
 			? [

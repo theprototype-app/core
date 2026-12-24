@@ -1,1 +1,0 @@
-- Animated models made of several pieces draw faster: all pieces of one animal now share one skeleton. They look and move the same.

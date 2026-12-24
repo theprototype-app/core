@@ -1,1 +1,0 @@
-- Models with bones no longer disappear from the standard view after the Cinematic view was switched on and off.

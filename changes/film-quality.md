@@ -1,1 +1,0 @@
-- **A film keeps its quality from the first picture to the last.** On a slow computer or phone the Cinematic view and the automatic quality stepped down in the middle of an export. The Cinematic view also goes back to the quality you picked before a film starts.

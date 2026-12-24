@@ -1,2 +1,0 @@
-- **Animals bend like animals.** The bones step can weigh a whole body as one skin: a jaw, an ear or a tail gets its own area, small hard parts (horns, teeth, claws) stay stiff, and a closed mouth is cut and lined so the jaw opens without pulling the snout.
-- A connected AI can give an animal on four legs its whole skeleton from a few named points, also on a model made by a program. One undo step.

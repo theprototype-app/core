@@ -1,1 +1,0 @@
-- Four-legged clips: a cat moves like a cat. The app tells by a short face and a long tail; the object menu and the AI can also name wolf or cat.

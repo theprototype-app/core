@@ -1,1 +1,0 @@
-- The shadow of long hair and fur follows them while they swing, lean in the wind or get wet. In a calm scene it used to stay as it was.

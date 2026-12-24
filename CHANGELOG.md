@@ -6,6 +6,67 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 2.8.0: Animals that move, steady films
+
+### Animals
+
+- **Animals bend like animals.** The bones step can weigh a whole body as one skin: a jaw, an ear or a tail gets its own area, small hard parts (horns, teeth, claws) stay stiff, and a closed mouth is cut and lined so the jaw opens without pulling the snout. Loose teeth and scales at an opened mouth are named, with where they are and how to fix them.
+- **Make four-legged clips**: an animal on four legs gets its movement from its own skeleton: idle, walk, trot, gallop, sit and call, picked by how fast it moves. Object menu, Character. A cat moves like a cat, a dog like a wolf; the app tells them apart by the body, or you pick.
+- Animation states can hold a sprint next to walk and run, and keep the steps of all three in time while the speed changes.
+- **Fur by body part**: an animal with bones can have its coat worked out from them, short on the face and the legs, long on the neck and the tail, each part combed its own way. Every part's length can be changed on its own. A horse can have a mane, a forelock and a long tail.
+- **Faces**: a model with face shapes (a blink, a snarl) keeps them when it is saved, replaced or shared. The Inspector has a Face slider for each, and the Set Expression node drives them too. Fur follows the face as it moves.
+- Animated models made of several pieces draw faster: all pieces of one animal share one skeleton. They look and move the same.
+
+### Films
+
+- **Long hair no longer jerks in an exported film.** Hair, fur, cloth, physics, springs, wind, rain, water and a flow's motion go by the film's own time, so each picture shows exactly its own moment, however long it took to draw. The scene settles in its first pose before the first picture.
+- **A film keeps its quality from the first picture to the last.** On a slow computer or phone the Cinematic view and the automatic quality stepped down in the middle of an export.
+- Things a flow moves no longer flash back to their resting place for one picture when the scene saves itself.
+
+### Hair and fur
+
+- **Long hair has the row Moves in the wind**: 0 keeps it still, 0.5 is what it did before.
+- **Hair says what this device does with it.** Where only a few heads grow strands (2 on a phone), the Inspector names the ones that show the painted look, and why. Of heads of the same size the longer hair grows first.
+- The shadow of long hair and fur follows them while they swing, lean in the wind or get wet, and stays the same from near and far. A furry animal that stands still throws the shadow of its whole coat.
+- A tuned hair style is named after the one it came from: "custom (bob, tuned)".
+- On a phone a coat costs less, and far away the painted coat is shown instead.
+
+### Cinematic view
+
+- **Grass on a big ground** no longer turns the Cinematic view off.
+- Hair and fur at the front of the picture are drawn with their own hairs. Now and then they showed large flat patches.
+- A furry animal with bones, a texture and colours can be shown in the Cinematic view.
+- Models with bones no longer disappear from the standard view after the Cinematic view was switched on and off. After a Cinematic view fails to start, the normal view goes on drawing.
+
+### Brushes and touch
+
+- **A brush in hand no longer turns the view by accident**: one finger, or the left mouse button, only paints. Beside the object it does nothing. Two fingers or a right-button drag turn the view. This holds for painting on a model, sculpting, terrain paint, scatter, bone weights and freehand drawing.
+- **Two-finger zoom while brushing is off** until you switch it on beside the brush's other settings. The mouse wheel zooms as before.
+- **Pen only draws**: once a pen is seen, one finger does nothing and two move the view.
+- **Stop ends Play every time**, also while you look around as a possessed object. A touch screen no longer names the Esc key; the button that does the same is right there.
+
+### Scenes and speed
+
+- **A faster start**: the app and shared games download about 220 KB less before the first picture. The Timeline's video tools and the code for hair and fur load when a scene or a person uses them.
+- **A sky on a big saved scene comes by itself.** It used to give up while the storage was busy and leave the scene black. A sky that arrives late is as bright as one that was there first.
+- **New node: Light Flicker** (fire, candle, lantern). Put it on a light or a lantern model; wire a Latch into level to light it and put it out. Everyone sees the same flame.
+- No outline is left behind after you deselect while the scene is being saved.
+- **Undoing a replaced model** waits while another person is editing it, and a viewer can no longer do it.
+- The model check has firmer limits for very large or unusual files.
+
+### For the connected AI
+
+- The AI can do all of this too: give an animal its skeleton from a few named points, make its four-legged clips, set the length of each part's fur, hold a face, set `hairSway` and add a `lightflicker`.
+- It can name the film it makes, and knows before it starts that a phone films 20 seconds at most.
+- Groups it makes have their pivot in the middle of their members. A call with a wrong field makes nothing and says what to send.
+- Asset search finds what matches any of several words, the best match first. A one-sided ground that faces down is named in the answer to a build.
+- When it points at a field further down a panel, the panel scrolls to it.
+- Wind, rain and storm have a question of their own, and it now says so: an Always for the sky does not cover them. Nothing about what is allowed has changed.
+
+### For module makers
+
+- **Official modules can give your model a face**: `api.setShapes` adds shapes such as a blink to the model you have selected, as one undo step. Everyone in the session sees them, and they save with the scene. `api.holdFace` shows a face, on your screen only or for everyone.
+
 ## 2.7.1: Bigger scenes, better hair
 
 ### Saving and opening

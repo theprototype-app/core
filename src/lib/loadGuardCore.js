@@ -619,9 +619,45 @@ export function guardGltfElement(element, opts = {}) {
 		}
 	}
 	if (!Number.isFinite(numbers) || numbers > MAX_NUMBERS) return { ok: false, reason: 'size' };
+	const shapes = shapeKeyNumbers(json);
+	if (shapes < 0) return { ok: false, reason: 'shape' };
+	if (shapes > MAX_NUMBERS) return { ok: false, reason: 'size' };
 	return { ok: true };
 }
 
+/**
+ * The numbers three keeps for shape keys, next to the accessors themselves: each primitive gets its own table of
+ * points x targets x 4 for the position, twice that with normals, three times with colours, whichever targets hold them.
+ * @param {any} json a glTF whose accessors were checked @returns {number} -1 = not a list where one is due
+ */
+function shapeKeyNumbers(json) {
+	if (json.meshes === undefined) return 0;
+	if (!Array.isArray(json.meshes)) return -1;
+	let total = 0;
+	for (const mesh of json.meshes) {
+		if (!mesh || typeof mesh !== 'object') return -1;
+		if (mesh.primitives === undefined) continue;
+		if (!Array.isArray(mesh.primitives)) return -1;
+		for (const primitive of mesh.primitives) {
+			if (!primitive || typeof primitive !== 'object') return -1;
+			const targets = primitive.targets;
+			if (targets === undefined) continue;
+			if (!Array.isArray(targets)) return -1;
+			let points = json.accessors?.[primitive.attributes?.POSITION]?.count ?? 0;
+			let tables = 0;
+			for (const target of targets) {
+				if (!target || typeof target !== 'object') return -1;
+				for (const [name, slot] of /** @type {const} */ ([['POSITION', 1], ['NORMAL', 2], ['COLOR_0', 3]])) {
+					if (target[name] === undefined) continue;
+					tables = Math.max(tables, slot);
+					points = Math.max(points, json.accessors?.[target[name]]?.count ?? 0);
+				}
+			}
+			total += targets.length * (1 + points * 4 * tables); // a target that holds nothing still has a weight
+		}
+	}
+	return total;
+}
 
 /**
  * Does an STL keep its triangle count within its own bytes? three decides binary vs text the

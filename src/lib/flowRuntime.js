@@ -135,7 +135,7 @@ import { applyRotor, applyFlowFloat, turntableAsRotor } from './sim/motionNodes.
 import { stampOnEffectClock } from './motion/tweenCore.js';
 /** @typedef {import('./motion/tweenCore.js').PauseSpan} PauseSpan */
 import { applyOscillate, applyTween, tweenPosition, noteTweenRead, tickTweenNodes } from './motion/tweenNodes.js';
-import { applyLightSwitch, applyLightIntensity, applyLightCycle, pruneLightNodes } from './motion/lightNodes.js';
+import { applyLightSwitch, applyLightIntensity, applyLightCycle, applyLightFlicker, pruneLightNodes } from './motion/lightNodes.js';
 import { applyHighlight, applyPress, prunePressNodes } from './motion/pressNodes.js'; // 85 I2
 import { isHovered } from './hoverState.js'; // 85 I2
 import { openEvent } from './motion/tweenCore.js';
@@ -7008,6 +7008,7 @@ const RT = {
 	// NODE-01: what the Effects family's `tick` / `tickPairs` reach
 	applyHighlight,
 	applyLightCycle,
+	applyLightFlicker,
 	applyLightIntensity,
 	applyLightSwitch,
 	applyPress,

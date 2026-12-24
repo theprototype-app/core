@@ -95,6 +95,27 @@ export default {
 			card: 'AnimationNode'
 		},
 		{
+			type: 'lightflicker',
+			label: 'Light Flicker',
+			defaults: { kind: 'fire', strength: 1, speed: 1, level: 1, glow: true },
+			params: [
+				{ key: 'kind', kind: 'select', options: ['fire', 'candle', 'lantern'], doc: 'fire = lively and deep, candle = calm with a dip now and then, lantern = a soft waver' },
+				{ key: 'strength', kind: 'range', min: 0, max: 1.5, step: 0.05, doc: 'how deep it dips (0 = steady)' },
+				{ key: 'speed', kind: 'range', min: 0.1, max: 3, step: 0.05, doc: 'times the flame\'s own pace' },
+				{ key: 'level', kind: 'range', min: 0, max: 10, step: 0.05, doc: 'times the light\'s own intensity; a wired true / false is lit / out' },
+				{ key: 'glow', kind: 'toggle', label: 'flicker glowing parts too' }
+			],
+			sockets: { out: 'effect', in: { strength: 'number', speed: 'number', level: 'number' } },
+			aliases: ['flicker', 'candle', 'torch', 'firelight', 'campfire', 'lantern'],
+			flags: ['poseFree', 'directTarget'],
+			tick(anim, { object, data, time, ctx }, rt) {
+				const key = anim.id + '|' + object.uuid;
+				rt.noteLiveLight(key);
+				rt.applyLightFlicker(object, data, time, key);
+			},
+			card: 'AnimationNode'
+		},
+		{
 			type: 'lightcycle',
 			label: 'Light Colour Cycle',
 			defaults: { mode: 'rainbow', period: 4, saturation: 1, colors: '#ff3b30, #ffcc00, #34c759, #0a84ff', step: false, glow: true },

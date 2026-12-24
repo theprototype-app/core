@@ -1,6 +1,6 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { lightLevel, cycleColour, clampNum, tweenEvents } from './tweenCore.js';
+import { lightLevel, cycleColour, flickerLevel, flameSeed, clampNum, tweenEvents } from './tweenCore.js';
 import { registerParkHook } from '../parkHooks.js';
 
 // 85 N4 — the light nodes: Light Switch (on / off with a fade), Light Intensity (fade to a
@@ -143,6 +143,20 @@ export function applyLightIntensity(object, data, time, key) {
 	fades.set(key, f);
 	const u = fade > 0 ? Math.max(0, Math.min(1, (time - f.t) / fade)) : 1;
 	const level = f.from + (f.to - f.from) * (u * u * (3 - 2 * u));
+	for (const t of targets) writeIntensity(t, level);
+	reads.set(key, { level, seen: frameNo });
+	return level;
+}
+
+/**
+ * Light Flicker: a fire's, candle's or lantern's unsteady light, from the shared clock (every peer the same flame);
+ * two objects never flicker in step.
+ * @param {any} object @param {any} data @param {number} time @param {string} key
+ */
+export function applyLightFlicker(object, data, time, key) {
+	const targets = lightTargets(object, data?.glow !== false);
+	mark(key, targets);
+	const level = flickerLevel(data, time, flameSeed(String(object.uuid)));
 	for (const t of targets) writeIntensity(t, level);
 	reads.set(key, { level, seen: frameNo });
 	return level;

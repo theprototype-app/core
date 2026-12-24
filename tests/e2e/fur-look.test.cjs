@@ -102,6 +102,34 @@ h.run(async () => {
 	h.check(share > 0.15, `1. it is in the picture (${(share * 100).toFixed(1)} % of it)`);
 	h.check(errors.length === 0, `1. it compiles (${errors[0] ?? 'no error'})`);
 
+	// a coat leans in its shader: its shadow is drawn again then, and not while it rests
+	const maps = () => A.page.evaluate(() => window.__tp.test.v1.shadowUpdates.shadowUpdateStats().drawn);
+	const drawnIn = async (ms) => {
+		const from = await maps();
+		await A.page.waitForTimeout(ms);
+		return (await maps()) - from;
+	};
+	await h.eventually(() => drawnIn(1000), (n) => n === 0, '1. a coat at rest asks for no new shadow', 30000);
+	const push = (to) => A.page.evaluate(([id, x]) => new Promise((done) => {
+		let g;
+		window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
+		const o = g.getObjectByProperty('uuid', id);
+		const from = o.position.x;
+		const t0 = performance.now();
+		(function step() {
+			const f = Math.min(1, (performance.now() - t0) / 400);
+			o.position.x = from + (x - from) * f;
+			o.updateMatrixWorld(true);
+			// two frames more: the ball itself has its last shadow by then
+			f < 1 ? requestAnimationFrame(step) : requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)));
+		})();
+	}), [ball, to]);
+	await push(1.5);
+	const trailing = await drawnIn(1000);
+	h.check(trailing >= 2, `1. the ball has stopped, its hairs still swing back: the shadow comes along (${trailing} times)`);
+	await push(0);
+	await h.eventually(() => drawnIn(1000), (n) => n === 0, '1. they hang still again: no more', 30000);
+
 	// ---- 2
 	await h.connect(A, B);
 	await h.eventually(() => coats(B.page), grown(ball), '2. a joiner sees the fur', 40000);

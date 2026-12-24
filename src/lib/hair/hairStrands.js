@@ -18,6 +18,8 @@ export const HEADS = { pc: 6, phone: 2, quest: 0 };
 /** a mesh with more vertices than this is no head */
 const MOST_VERTICES = 300000;
 const STEP = 1 / 90;
+/** a guide that moved this far, in metres, throws another shadow; a wet one can tremble by 2 mm for ever, which no shadow map shows */
+const SHADOW_MOVE = 0.005;
 /** a step longer than this (m) is a move, not a motion */
 const JUMP = 1.5;
 /** what makes the strands themselves; the rest is only numbers for the shader and the simulation */
@@ -365,6 +367,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		}
 		texture.needsUpdate = true;
 		u.hsWet.value = wet;
+		reshape(wet);
 		const tall = height * scale;
 		// wide enough that the coat covers: about ten hairs over every place
 		const width = (10 * covered * Math.PI * tall * tall) / (n * Math.min(Math.max(now.length, 0.12), 0.8) * tall) / 1.6;
@@ -421,9 +424,26 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		geometry.instanceCount = shown ? drawn || N : 0; // what its shadow is drawn with
 	};
 
+	/** the shape its shadow was last drawn with: the guides, how wet, how many hairs */
+	const rowsShadow = new Float32Array(rows.length).fill(NaN);
+	let [wetShadow, drawnShadow, lookShadow] = [NaN, NaN, ''];
+	/** Its shadow is drawn again (render/shadowUpdates.js) only when it would look different: hair at rest asks for none. @param {number} wet */
+	function reshape(wet) {
+		const many = drawn || N;
+		let other = !(Math.abs(wet - wetShadow) < 0.02) || !(Math.abs(many - drawnShadow) < 0.1 * drawnShadow);
+		for (let i = 0; !other && i < rows.length; i++) other = !(Math.abs(rows[i] - rowsShadow[i]) < SHADOW_MOVE);
+		if (!other) return;
+		rowsShadow.set(rows);
+		[wetShadow, drawnShadow] = [wet, many];
+		/** @type {any} */ (strands).shadowShape = (/** @type {any} */ (strands).shadowShape ?? 0) + 1;
+	}
+
 	/** @param {import('./hairCore.js').Hair} h */
 	function write(h) {
 		now = h;
+		const told = JSON.stringify(h); // it is told again every second, the same or not
+		if (told !== lookShadow) wetShadow = NaN;
+		lookShadow = told;
 		const { a, b } = hairNumbers(h);
 		u.hrA.value.fromArray(a);
 		u.hrB.value.fromArray(b);

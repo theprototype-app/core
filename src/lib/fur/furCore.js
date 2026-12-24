@@ -7,7 +7,10 @@
 // the mesh's own space, w = length 0..1 of the record's). Without one it is the same length everywhere, combed by `comb`.
 
 /** @typedef {{ kind: 'fur' | 'grass', length: number, density: number, lie: number, clump: number, messy: number,
- *   variation: number, shine: number, sway: number, comb: 'back' | 'down' | 'up' | 'out', color: string | null, tip: string | null }} Fur */
+ *   variation: number, shine: number, sway: number, comb: 'back' | 'down' | 'up' | 'out', color: string | null, tip: string | null, rule?: 'animal', areas?: Record<string, number> }} Fur
+ * rule = lengths and directions worked out from the skeleton (coatRule.js), where the mesh has no painted ones | areas = how long each part of the body is, 1 = as the rule says */
+
+import { AREAS, pieces, usual } from './coatRule.js';
 
 export const FUR_KINDS = Object.freeze(['fur', 'grass']);
 export const FUR_COMB = Object.freeze(['back', 'down', 'up', 'out']);
@@ -27,16 +30,19 @@ export const FUR_PRESETS = Object.freeze([
 	{ value: 'meadow', label: 'Tall grass', fur: { ...FUR_DEFAULTS, kind: 'grass', length: 0.4, density: 0.7, lie: 0.35, clump: 0.4, messy: 0.8, shine: 0.2, sway: 0.9, comb: 'up', color: '#46562a', tip: '#a89d5e' } }
 ]);
 
-/** @typedef {{ strands: number, blades: number, links: number, shells: number, coats: number, parts: number, full: number, layered: number, shadow: boolean }} Level */
+/** @typedef {{ strands: number, blades: number, links: number, shells: number, coats: number, parts: number, full: number, layered: number, shadow: boolean, fringe: number, fine: number, least: number }} Level */
 /** WHAT EACH LEVEL DRAWS. blades = of grass, on one ground | strands, links = ribbons on one coat and corners along each | shells = undercoat layers |
- * coats = how many animals grow one (the rest are painted) | parts = how many meshes in all | full = how many of them get all their strands; more share | layered = triangles the undercoat of all of them may draw; one past it has hairs alone. `off` = the painted coat alone. Measured in the fur study.
+ * coats = how many animals grow one (the rest are painted) | parts = how many meshes in all | full = how many of them get all their strands; more share | layered = triangles the undercoat of all of them may draw; one past it has hairs alone | fringe = up to how many animals each have a soft edge (furFringe.js) | fine = so many times as many hairs, each that much thinner, for as few animals with a coat by body part. `off` = the painted coat alone. Measured in the fur study.
+ * least = pixels a hair has to be long, or the coat is not drawn and the painted one does; from one and a half times that on it gets shorter and
+ * thinner. A strong phone pays 8 to 14 ms of a frame for nine undercoat layers and the hairs, and still 8 to 10 for 16,000 hairs without
+ * layers. Three layers still look like nine; with none the skin shows.
  * @type {Readonly<Record<'off' | 'simple' | 'low' | 'mid' | 'high', Level>>} */
 export const FUR_LEVELS = Object.freeze({
-	off: { strands: 0, blades: 0, links: 0, shells: 0, coats: 0, parts: 0, full: 1, layered: 0, shadow: false },
-	simple: { strands: 16000, blades: 20000, links: 2, shells: 0, coats: 1, parts: 8, full: 1, layered: 0, shadow: false },
-	low: { strands: 36000, blades: 60000, links: 2, shells: 9, coats: 2, parts: 16, full: 1, layered: 1.5e6, shadow: false },
-	mid: { strands: 80000, blades: 300000, links: 3, shells: 13, coats: 8, parts: 64, full: 8, layered: 6e6, shadow: true },
-	high: { strands: 160000, blades: 500000, links: 4, shells: 18, coats: 8, parts: 64, full: 4, layered: 9e6, shadow: true }
+	off: { strands: 0, blades: 0, links: 0, shells: 0, coats: 0, parts: 0, full: 1, layered: 0, shadow: false, fringe: 0, fine: 1, least: 0 },
+	simple: { strands: 10000, blades: 20000, links: 2, shells: 0, coats: 1, parts: 8, full: 1, layered: 0, shadow: false, fringe: 0, fine: 1, least: 30 },
+	low: { strands: 20000, blades: 60000, links: 2, shells: 3, coats: 2, parts: 16, full: 1, layered: 1.5e6, shadow: false, fringe: 0, fine: 1, least: 16 },
+	mid: { strands: 80000, blades: 300000, links: 3, shells: 13, coats: 8, parts: 64, full: 8, layered: 6e6, shadow: true, fringe: 2, fine: 2.5, least: 0 },
+	high: { strands: 160000, blades: 500000, links: 4, shells: 18, coats: 8, parts: 64, full: 4, layered: 9e6, shadow: true, fringe: 2, fine: 2.5, least: 0 }
 });
 /** WHERE EACH DEVICE STARTS. pc: mid, timed on a fast desktop card with one animal (1.2 to 1.6 ms a frame, 0.8 without fur)
  * and with eight (5.8, 3.4 without). A weaker one is not timed: furGovernor steps it down. */
@@ -84,6 +90,13 @@ const num = (v, lo, hi, fallback) => (typeof v === 'number' && Number.isFinite(v
 /** @param {any} v @returns {string | null} */
 const hex = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
 
+/** @param {any} v @returns {{ rule?: 'animal', areas?: Record<string, number> }} */
+function ruleOf(v) {
+	if (v.rule !== 'animal' || v.kind === 'grass') return {};
+	const list = AREAS.flatMap((k) => (typeof v.areas?.[k] === 'number' && Number.isFinite(v.areas[k]) && v.areas[k] !== usual(k) ? [[k, Math.min(2, Math.max(0, v.areas[k]))]] : []));
+	return { rule: 'animal', ...(list.length ? { areas: Object.fromEntries(list) } : {}) };
+}
+
 /** A stored, received or edited record, clamped; null for anything that is not one. @param {any} v @returns {Fur | null} */
 export function furOf(v) {
 	if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
@@ -100,7 +113,8 @@ export function furOf(v) {
 		sway: num(v.sway, 0, 1, d.sway),
 		comb: FUR_COMB.includes(v.comb) ? v.comb : d.comb,
 		color: hex(v.color),
-		tip: hex(v.tip)
+		tip: hex(v.tip),
+		...ruleOf(v)
 	};
 }
 
@@ -126,6 +140,28 @@ function soil({ color, tip }) {
  * @param {any} g a geometry @returns {any} the attribute or null */
 export const furPaint = (g) => (g?.attributes?._fur?.itemSize === 4 && g.attributes._fur.count === g.attributes.position?.count ? g.attributes._fur : null);
 
+/** parts no animal has fur on, by their own or their material's name */
+const BARE = /\b(eye|lid|lash|mouth|gum|tooth|teeth|fang|tongue|nose|nostril|claw|nail|hoof|hooves|horn|antler|beak|whisker)/i;
+/** The corners of a mesh's triangles, exactly as many as it says: a file can hold a list of another shape, or share one long buffer between many.
+ * @param {any} g @returns {ArrayLike<number> | null | undefined} null = none, its points are the corners; undefined = no list one can use */
+export function cornersOf(g) {
+	const i = g.index;
+	if (!i) return null;
+	if (i.itemSize !== 1 || i.isInterleavedBufferAttribute || !i.array) return undefined;
+	const n = Math.min(i.count, i.array.length);
+	return i.array.length === n ? i.array : i.array.subarray(0, n);
+}
+/** its biggest piece, measured once @type {WeakMap<any, number>} */
+const biggest = new WeakMap();
+/** @param {any} g */
+function loose(g) {
+	let s = biggest.get(g);
+	if (s === undefined) biggest.set(g, (s = g.attributes.position.count > 300000 || (g.index && !(/** @type {any} */ (cornersOf(g))?.length <= 1800000)) ? Infinity : pieces(plain(g.attributes.position), cornersOf(g) ?? null).size.reduce((a, b) => Math.max(a, b), 0)));
+	return s;
+}
+/** @param {any} a @returns {Float32Array} */
+const plain = (a) => (a.isInterleavedBufferAttribute || a.normalized || !(a.array instanceof Float32Array) ? Float32Array.from({ length: a.count * 3 }, (_, i) => a.getComponent(Math.floor(i / 3), i % 3)) : a.array);
+
 /** The parts of an animal without a coat: eyes, claws, a nose. One part has a painted coat: only painted parts have one. Else the ones
  * tiny next to the biggest. A part with a record of its own always has it.
  * @param {any} holder the object with the record @returns {Set<any>} */
@@ -146,5 +182,7 @@ export function bareParts(holder) {
 	};
 	walk(holder);
 	const most = parts.reduce((m, p) => Math.max(m, p[1]), 0);
+	// by rule: a part that is all small pieces (four paws of claws, whiskers) is bare too, however far apart they are
+	if (!painted && furOf(holder.userData?.fur)?.rule) return new Set(parts.filter(([o]) => o !== holder && (BARE.test((o.name + ' ' + (o.material?.name ?? '')).replace(/([a-z])([A-Z])/g, '$1 $2')) || loose(o.geometry) * o.matrixWorld.getMaxScaleOnAxis() < most * 0.2)).map((p) => p[0]));
 	return new Set(parts.filter(([o, r]) => o !== holder && (painted ? !furPaint(o.geometry) : r < most * 0.1)).map((p) => p[0]));
 }

@@ -164,7 +164,7 @@ void hsStrand() {
 	}
 	float full = hsForm.x * fuGrow;
 	if (grass > 0.5) full = min(full, len * (0.12 + 0.05 * log2(fuGrow))); // broader far away, but never a lump
-	else full *= mix(0.35, 1.0, smoothstep(0.0, 0.5, aRoot.w)) * mix(0.55, 1.25, aRand.z); // a short coat (a face) is a fine one
+	else full *= mix(0.2, 1.0, smoothstep(0.04, 0.5, aRoot.w)) * mix(0.55, 1.25, aRand.z); // a short coat (a face) is a fine one
 	// is it here, how much of it: asked once, at its root, or a long hair could be here at one end and gone at the other
 	vec3 rootEye = isOrthographic ? toEye : cameraPosition - root;
 	float rootFar = isOrthographic ? 1.0 : max(length(rootEye), 1e-3);
@@ -281,14 +281,16 @@ const SHELL_DOT = /* glsl */ `
 	fuK = vHsK;
 	{
 		float h = vHsK.x;
-		vec3 at = vFuAt.xyz * fuCell, lay = normalize(vFuLay + vec3(1e-6)), luck, l2;
+		vec3 at = vFuAt.xyz * fuCell, lay = normalize(vFuLay + vec3(1e-6)), wide = at, luck, l2;
+		// a short coat (a face) is a fine one; the two meet in patches, not along a line
+		if (vFuAt.w < 0.13 + 0.09 * fuNoise(at * 0.35)) at *= 1.5;
 		float size = max(length(dFdx(at)), length(dFdy(at))); // cells a pixel
 		float d = fuDot(at, at, lay, luck), d2 = fuDot(at, at - lay * 0.9, lay, l2);
 		if (d2 < d) { d = d2; luck = l2; }
 		d2 = fuDot(at, at + lay * 0.9, lay, l2);
 		if (d2 < d) { d = d2; luck = l2; }
 		// the coat is higher here and lower there, or it would be one flat colour where it points at the eye
-		float lump = 0.5 + 0.25 * (sin(at.x * 0.31 + 2.0 * sin(at.y * 0.23)) + sin(at.y * 0.29 + at.z * 0.33 + 2.0 * sin(at.z * 0.19 + at.x * 0.11)));
+		float lump = 0.5 + 0.25 * (sin(wide.x * 0.31 + 2.0 * sin(wide.y * 0.23)) + sin(wide.y * 0.29 + wide.z * 0.33 + 2.0 * sin(wide.z * 0.19 + wide.x * 0.11)));
 		float tall = mix(0.55, 1.0, luck.x) * mix(0.75, 1.0, lump);
 		float r = mix(0.62, 0.12, h / tall);
 		float edge = max(size * 0.7, 0.02);
@@ -333,7 +335,7 @@ export const coatVertex = (s, lit) => strandVertex(s, lit, COAT_VERTEX).replace(
 // asked just over the coat, where only other things throw a shadow.
 	worldPosition.xyz += (fuTime.z > 0.5 ? -fuFall * (1.2 - 0.7 * hsK.x) : normalize(hsN) * 0.7) * fuForm.x;`);
 /** @param {string} s */
-export const coatFragment = (s) => tipped(strandFragment(s));
+export const coatFragment = (s) => tipped(strandFragment(s)).replace('hrOpen = mix(mix(0.13', 'hrGloss *= 1.0 - 0.65 * smoothstep(1.0, 1.2, vHsK.z); // a mane is coarse: with a coat\'s gloss black hair is grey\n	hrOpen = mix(mix(0.13');
 /** the soft edge: the coat's own light, see-through, its undercoat paler than the coat @param {string} s */
 export const fringeFragment = (s) =>
 	coatFragment(s)
@@ -347,7 +349,7 @@ export const shellFragment = (s) =>
 		.replaceAll('vHsR', 'fuR')
 		.replace('varying vec4 fuR;', '')
 		.replace('float along = clamp(vHsK.x, 0.0, 1.0);', 'float along = fuK.x;')
-		.replace('hrOpen = mix(0.13', 'hrGloss *= 0.45; // the undercoat is matt: at the rim it would go pale\n	hrOpen = mix(0.13')
+		.replace('hrOpen = mix(mix(0.13', 'hrGloss *= 0.45; // the undercoat is matt: at the rim it would go pale\n	hrOpen = mix(mix(0.13')
 		.replaceAll('vHsK.w', 'fuK.w')
 		.replaceAll('vHsK.z', 'fuK.z')
 		.replace('#include <common>', '#include <common>\n' + SHELL_CELL)

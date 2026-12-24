@@ -54,16 +54,16 @@ const lumps = (x, y, z) => (Math.sin(x * 1.7 + 2 * Math.sin(y * 1.3)) + Math.sin
 /** THE LENGTHS, in shares of the record's own: along each part from where it starts to its tip. The one table to tune. */
 export const COAT = Object.freeze({
 	back: 0.43, belly: 0.46, chest: 0.62, neck: 0.5,
-	/** how much longer the fold before the thigh is: it hangs over the thin skin there */ flank: 0.32,
-	/** and the same along the whole lower edge of the body: or its underside shows as a bare slab in the shade */ hem: 0.34,
+	/** how much longer the fold before the thigh is: it hangs over the thin skin there */ flank: 0.46,
+	/** and the same along the whole lower edge of the body: or its underside shows as a bare slab in the shade */ hem: 0.42,
 	/** a ruff is layered: this much longer here and shorter there */ layers: 0.22,
 	/** hip or shoulder to toe */ leg: [[0, 0.42], [0.2, 0.38], [0.4, 0.29], [0.6, 0.25], [0.8, 0.19], [0.92, 0.14], [1, 0.09]],
 	/** more behind the thigh */ feather: 0.16,
 	tail: [[0, 0.47], [0.12, 0.61], [0.35, 0.83], [0.7, 0.86], [0.9, 0.7], [1, 0.48]],
 	/** skull to nose */ head: [[0, 0.29], [0.15, 0.2], [0.3, 0.13], [0.5, 0.085], [0.75, 0.055], [1, 0.035]],
-	/** the ruff, hanging back and down behind the jaw */ cheek: 0.42,
-	ear: [[0, 0.17], [0.25, 0.08], [1, 0.055]], inner: [[0, 0.24], [0.4, 0.09], [1, 0.035]],
-	/** long hair, in shares of how tall the legs are: withers to poll, over the forehead, the tail from root to tip */ mane: [[0, 0.24], [0.3, 0.42], [1, 0.4]], forelock: 0.2, switch: /* they all end near the hocks, or it hangs in tiers */ [[0, 0.66], [0.4, 0.5], [1, 0.34]]
+	/** the ruff, hanging back and down behind the jaw */ cheek: 0.5,
+	ear: [[0, 0.17], [0.25, 0.08], [1, 0.055]], inner: [[0, 0.34], [0.35, 0.16], [0.7, 0.07], [1, 0.035]],
+	/** long hair, in shares of how tall the legs are: withers to poll, over the forehead, the tail from root to tip */ mane: [[0, 0.24], [0.3, 0.42], [1, 0.4]], forelock: 0.3, switch: /* they all end near the hocks, or it hangs in tiers */ [[0, 0.66], [0.4, 0.5], [1, 0.34]]
 });
 
 /** @param {{ position: Float32Array, normal: Float32Array, index: ArrayLike<number> | null, skinIndex: ArrayLike<number>, skinWeight: ArrayLike<number>,
@@ -219,8 +219,9 @@ export function coatByRule({ position, normal, index, skinIndex, skinWeight, bon
 			let d = [0, 0, 0];
 			if (r === 'head' || r === 'jaw') {
 				const x = Math.min(1, Math.max(0, dot(sub(p, bones[head].at), muzzle) / skull));
-				const low = step(0.02, -0.12, dot(sub(p, bones[head].at), up) / skull);
-				const cheek = low * step(0.42, 0.12, x) * step(0.1, 0.45, Math.abs(dot(m, side)));
+				// the ruff: from under the ears down, behind the corner of the mouth; none on the crown
+				const low = step(0.2, -0.05, dot(sub(p, bones[head].at), up) / skull);
+				const cheek = low * step(0.5, 0.2, x) * step(0.05, 0.4, Math.abs(dot(m, side)));
 				l = (curve(COAT.head, x) + COAT.cheek * cheek) * of.face;
 				d = unit(sub(p, inside));
 				d = mix(d, 1, fwd, -0.35);
@@ -307,11 +308,12 @@ export function coatByRule({ position, normal, index, skinIndex, skinWeight, bon
 			const { t, way: go } = along(at, p);
 			if (Math.abs(t - 0.5) < middle) [middle, parts.tone] = [Math.abs(t - 0.5), i];
 			parts.hair.set([...unit(mix(go, 0.5, up, -1)), curve(COAT.switch, t) * tall * of.mane], i * 4);
-		} else if (thin < 0.035 + 0.02 * Math.abs(lumps(p[0] * 40, p[1] * 40, p[2] * 40)) * (r === 'head' ? 1.5 : 0) /* no straight edge on the forehead */ && (r === 'neck' || r === 'head') && dot(m, up) + (r === 'head' ? 0.4 : -0.5) * dot(m, fwd) > 0.45) {
+		} else if ((r === 'neck' || r === 'head') && dot(m, up) + (r === 'head' ? 0.4 : -0.5) * dot(m, fwd) > 0.45) {
 			const x = dot(sub(p, bones[head].at), muzzle) / skull;
 			const t = upNeck(p);
-			if (x > -0.04 && x < 0.09) /* between the ears; the mane ends before it, or its end stands out to the side */ parts.hair.set([...unit(mix(muzzle, 1, side, 0.12)), COAT.forelock * tall * of.mane], i * 4);
-			else if (t > -0.02 && x <= -0.04 && thin < 0.035) parts.hair.set([...unit(mix(mix(side, 1, fwd, -0.15), 1, up, 0.16)) /* up and over, or it sinks into the neck */, curve(COAT.mane, t) * (0.45 + 0.55 * step(0.04, 0.3, -x)) /* shorter to the ears, or its end stands out */ * tall * of.mane], i * 4);
+			// from between the ears, running out in a point over the forehead: no straight edge
+			if (x > -0.16 && thin < 0.05 * step(0.14, -0.1, x + 0.05 * lumps(p[0] * 40, p[1] * 40, p[2] * 40))) parts.hair.set([...unit(mix(mix(muzzle, 1, side, 0.12), 1, up, 0.28)), COAT.forelock * tall * of.mane], i * 4);
+			else if (t > -0.02 && x <= -0.16 && thin < 0.035) parts.hair.set([...unit(mix(mix(side, 1, fwd, -0.15), 1, up, 0.02)) /* up and over, or it sinks into the neck */, curve(COAT.mane, t) * (0.45 + 0.55 * step(0.1, 0.4, -x)) /* shorter to the ears, or its end stands out */ * tall * of.mane], i * 4);
 		}
 	}
 	soften(out, position, normal, index, 9);

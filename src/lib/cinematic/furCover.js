@@ -116,6 +116,7 @@ export function furNodes({ T }, u, shells, skinned, field) {
 		lay.assign(lay.mul(cos(turn)).add(cross(up, lay).mul(sin(turn))));
 		const lie = clamp(long.y.mul(mix(1, rand.z.mul(1.6).add(0.5), grass)).add(rand.w.sub(0.5).mul(0.5).mul(long.z)).add(wet.mul(0.3)), 0, 1).toVar();
 		lie.assign(mix(1, lie, mix(smoothstep(0.02, 0.5, r.root.w), 1, grass)));
+		lie.assign(mix(lie, 0.93, smoothstep(0.55, 0.85, r.root.w).mul(float(1).sub(grass)).mul(0.8))); // long hair lies along the body
 		const hang = smoothstep(1.02, 1.6, r.root.w).mul(float(1).sub(grass)).toVar(); // a mane, a horse's tail (furShader.js)
 		const low = normalize(mix(up.mul(mix(1, 0.45, lie)).add(lay.mul(lie).mul(0.7)), up.mul(0.35).add(lay.mul(0.9)).add(fall.mul(0.15)), hang));
 		const high = normalize(up.mul(mix(1, 0.16, lie)).add(lay.mul(lie)).add(fall.mul(mix(wet.mul(0.3).add(float(1).sub(form.z).mul(0.5)).add(0.12), lie.mul(rand.x).mul(0.75).add(wet.mul(0.2)), grass))).add(sway(root, up, rand.x))).toVar();
@@ -132,7 +133,7 @@ export function furNodes({ T }, u, shells, skinned, field) {
 		const flat = normalize(cross(T1, vec3(cos(rand.x.mul(44)), 0.1, sin(rand.x.mul(44))))).toVar();
 		side.assign(select(grass.greaterThan(0.5), normalize(mix(select(dot(flat, side).lessThan(0), flat.negate(), flat), side, 0.4)), side));
 		const full = form.x.mul(r.wide).toVar();
-		full.assign(select(grass.greaterThan(0.5), min(full, len.mul(T.log2(r.wide).mul(0.05).add(0.12))), full.mul(mix(0.35, 1, smoothstep(0, 0.5, r.root.w))).mul(mix(0.55, 1.25, rand.z))));
+		full.assign(select(grass.greaterThan(0.5), min(full, len.mul(T.log2(r.wide).mul(0.05).add(0.12))), full.mul(mix(0.2, 1, smoothstep(0.04, 0.5, r.root.w))).mul(mix(0.55, 1.25, rand.z))));
 		const rootEye = cameraPosition.sub(root).toVar();
 		const rootFar = max(length(rootEye), 1e-3).toVar();
 		const px = full.mul(view.x).div(rootFar).toVar();
@@ -189,7 +190,9 @@ export function furNodes({ T }, u, shells, skinned, field) {
 	/** the dot of the undercoat at this pixel: x = 0 no hair, else how light it is there, yzw = its luck */
 	const dot4 = Fn(() => {
 		const cell = live('fuCell');
-		const at = skin.xyz.mul(cell).toVar();
+		const broad = skin.xyz.mul(cell).toVar();
+		// a short coat (a face) is a fine one (furShader.js SHELL_DOT)
+		const at = broad.mul(select(skin.w.lessThan(noise(broad.mul(0.35)).mul(0.09).add(0.13)), float(1.5), float(1))).toVar();
 		const lay = normalize(lays.add(vec3(1e-6))).toVar();
 		const size = max(length(dFdx(at)), length(dFdy(at))).toVar();
 		const near = (/** @type {any} */ c) => {
@@ -206,7 +209,7 @@ export function furNodes({ T }, u, shells, skinned, field) {
 			best.assign(select(n.x.lessThan(best.x), n, best));
 		}
 		const h = along;
-		const lump = sin(at.x.mul(0.31).add(sin(at.y.mul(0.23)).mul(2))).add(sin(at.y.mul(0.29).add(at.z.mul(0.33)).add(sin(at.z.mul(0.19).add(at.x.mul(0.11))).mul(2)))).mul(0.25).add(0.5).toVar();
+		const lump = sin(broad.x.mul(0.31).add(sin(broad.y.mul(0.23)).mul(2))).add(sin(broad.y.mul(0.29).add(broad.z.mul(0.33)).add(sin(broad.z.mul(0.19).add(broad.x.mul(0.11))).mul(2)))).mul(0.25).add(0.5).toVar();
 		const tall = mix(0.55, 1, best.y).mul(mix(0.75, 1, lump));
 		const r = mix(0.62, 0.12, h.div(tall));
 		const on = select(h.lessThan(tall).and(best.x.lessThan(r)), float(1), float(0));

@@ -355,7 +355,7 @@ export function growCoat(surface, o) {
 		const length = Number.isFinite(said) ? Math.min(1, Math.max(0, said)) : 0;
 		const long = main(i) ? 0 : /** @type {Float32Array} */ (parts?.hair)[v + 3] / (o.unit || 1);
 		const close = parts?.close[r.vertex[i]] ?? 0;
-		if (main(i) ? length <= 0 || (o.thin && share(length) * (1 - close) + shareShort(length) * close < luck(i, 0.7548776662)) : !(long > 0)) continue;
+		if (main(i) ? length <= 0 || (parts && o.thin && length < 0.11 + 0.05 * luck(i, 0.2360679775)) /* a few single ones on a face are strays: there the undercoat is the coat */ || (o.thin && share(length) * (1 - close) + shareShort(length) * close < luck(i, 0.7548776662)) : !(long > 0)) continue;
 		const nn = lean([normal[i * 3], normal[i * 3 + 1], normal[i * 3 + 2]], r.at.subarray(i * 3, i * 3 + 3));
 		const p = long ? /** @type {Float32Array} */ (parts?.hair) : o.painted;
 		const told = p && Math.hypot(p[v], p[v + 1], p[v + 2]) > 0.01;

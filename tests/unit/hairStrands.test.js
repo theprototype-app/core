@@ -6,6 +6,7 @@ import { POINTS, scatterRoots, pickGuides, nearestThree, fieldOf, fieldAt, hairl
 import { strandFragment, strandVertex } from '../../src/lib/hair/hairShader.js';
 import { growHair, lockLeaders } from '../../src/lib/hair/hairStrands.js';
 import { hairOf, hairStyleOf, hairPresetOf, HAIR_STYLES } from '../../src/lib/hair/hairCore.js';
+import { runFilmClock } from '../../src/lib/filmClock.js';
 import { needWind, setSceneWind } from '../../src/lib/wind/windField.js';
 
 const ball = () => {
@@ -335,6 +336,48 @@ describe('the strands', () => {
 		expect(off.distanceTo(calm)).toBeLessThan(1e-6);
 		expect(half.distanceTo(calm)).toBeGreaterThan(0.05);
 		expect(unset.distanceTo(half)).toBeLessThan(1e-6); // hair saved before the row blows as it did
+	});
+	it('in a film it moves by the film\'s time, however long a picture took and however often it was drawn', () => {
+		const FPS = 30;
+		// the head goes to and fro; `late` = it gets there only for the second drawing of a picture
+		const film = (/** @type {(i: number) => number} */ took, draws = 2, late = false) => {
+			let wall = 1000;
+			const clock = vi.spyOn(performance, 'now').mockImplementation(() => wall);
+			const m = new THREE.Mesh(new THREE.SphereGeometry(0.12, 24, 16), new THREE.MeshStandardMaterial());
+			const hair = growHair(m, m, hairOf({ length: 1.5, sway: 0 }), 'quest', 1);
+			const camera = new THREE.PerspectiveCamera();
+			const draw = () => hair.mesh.onBeforeRender({ getRenderTarget: () => ({ height: 600 }) }, null, camera);
+			const tip = () => hair.debug().tip[0];
+			let second = -1;
+			draw();
+			runFilmClock(() => second);
+			for (let i = 1; i <= 15; i++) {
+				second = i / 15 - 1;
+				wall += 40;
+				draw();
+			}
+			const out = [];
+			for (let i = 0; i < 60; i++) {
+				second = i / FPS;
+				for (let d = 0; d < draws; d++) {
+					wall += took(i * draws + d);
+					if (!late || d) m.position.x = 0.1 * Math.sin((i / FPS) * 2 * Math.PI);
+					draw();
+				}
+				out.push(tip());
+			}
+			runFilmClock(null);
+			clock.mockRestore();
+			hair.dispose?.();
+			return out;
+		};
+		const even = film(() => 1000 / FPS, 1);
+		expect(Math.max(...even) - Math.min(...even)).toBeGreaterThan(0.05);
+		expect(film((i) => 5 + ((i * 7919) % 180), 3)).toEqual(even);
+		expect(film((i) => 5 + ((i * 7919) % 180), 2, true)).toEqual(even);
+		// no jerk: the change of speed from one picture to the next stays that of the swing
+		const jerk = even.slice(2).map((x, i) => Math.abs(x - 2 * even[i + 1] + even[i]));
+		expect(Math.max(...jerk)).toBeLessThan(0.02);
 	});
 	it('the wind row leaves the style and the look what they are', () => {
 		const h = { ...hairOf({ ...HAIR_STYLES[3].hair }), sway: 0 };

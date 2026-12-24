@@ -20,6 +20,7 @@ import { hasWind, windAt } from '../wind/windField.js';
 import { session as editSession } from '../editSessionState';
 import { deviceClass } from '../deviceClass.js';
 import { clothOf, gridFor, MAX_SHEET, sheet, weld, pinned, gatherPins } from './clothCore.js';
+import { filming } from '../filmClock.js';
 import { driven, clock as flowClock } from './softLoad.js';
 import { ropeOf, hang, ropePoints, frames } from './ropeCore.js';
 import { addCloth, addRope, pushSoft, sane, makeBrake } from './softWorld.js';
@@ -790,7 +791,7 @@ function move(root, camera) {
 	if (follow || people || pulled || windy) calm = 0;
 	if (!soft.length || calm > 1.2) return;
 	// behind by a few steps it catches up; where they are dear it does one a frame, and the cloth is late, not the page
-	owed = Math.min(owed + dt, slow ? tick : tick * 3);
+	owed = Math.min(owed + dt, filming() ? 0.5 : slow ? tick : tick * 3); // (a film waits for it)
 	clock = flowClock.now - owed;
 	let stepped = false;
 	let ran = 0;

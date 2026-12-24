@@ -5,7 +5,7 @@ import { airPush, gustPhases, windReading, windVector, zoneOf, MAX_ZONES, ZONE_A
 import { driveWind, sceneWind, setWindZones, windAt, windZones } from './windField.js';
 import { tickScatterWind } from './scatterWind.js';
 import { pruneSwayNodes } from '../motion/swayNodes.js';
-import { sessionNow } from '../sessionClock';
+import { filmWall } from '../filmClock.js';
 
 // SCENE WIND, everything that runs only in a scene that has some: one lazy file (vite.config.ts, first-use) with the
 // Wind Sway / Flowing Water runtime. Doors: windField.js needWind (the scene's wind, a node of the family, a
@@ -62,7 +62,7 @@ export function readWind(e, time) {
  * @param {number[]} at world @param {number} follow 0..1 @param {number} [phase]
  */
 export function windPush(at, follow, phase = 0) {
-	const time = (sessionNow() % 86400000) / 1000;
+	const time = (filmWall() % 86400000) / 1000;
 	return airPush(windAt(at[0], at[1], at[2], time), follow, time, phase);
 }
 

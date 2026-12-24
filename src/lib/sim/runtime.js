@@ -2,6 +2,7 @@
 // tanks. Scene's useTask calls `tickSim` (a single line there, the merge-hot-spot rule).
 // Everything here is LOCAL per peer; what is shared is the inputs (poses, node data,
 // userData), never the results.
+import { filmMs } from '../filmClock.js';
 import { tickJiggle } from './jiggleRuntime.js';
 import { tickSplashes } from './splashWatch.js';
 import { ensureWaterRoot, beginWaterFrame } from './waterQuery.js';
@@ -20,7 +21,7 @@ import { heavyWorkDeferred } from '../sceneLoader';
  * @param {number} now ms
  */
 export function tickSim(root, camera, renderer, now) {
-	tickJiggle(root, now);
+	tickJiggle(root, filmMs(now));
 	ensureWaterRoot(root);
 	beginWaterFrame();
 	tickSplashes(root, now);

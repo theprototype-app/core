@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { sceneRevision } from '../../stores/sceneStore';
 import { syncedAnimations } from '../../stores/flowStore';
+import { filmSeconds } from '../filmClock.js';
 import { sessionNow } from '../sessionClock';
 import {
 	normalizeSprite,
@@ -441,7 +442,7 @@ export function tickSprites2d(root, camera, renderer) {
 	if (!sprites.length && !layers.length) return;
 	// sprites-one-draw: sprites sharing a sheet draw as one instanced call (spriteBatch.js)
 	if (sprites.length) startSpriteBatch(() => sprites);
-	const now = spriteClock();
+	const now = filmSeconds(spriteClock(), get(syncedAnimations));
 	for (const object of sprites) {
 		try {
 			tickSprite(object, now);

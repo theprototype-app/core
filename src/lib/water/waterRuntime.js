@@ -7,6 +7,7 @@ import { HELPER_LAYER } from '../helperLayer';
 import { isEditOverlay } from '../editOverlays';
 import { qualityOverrides, settleQuality } from '../qualityGovernor';
 import { noteSimplified } from './simplifiedNotice.js';
+import { filmSeconds } from '../filmClock.js';
 import { sessionNow } from '../sessionClock';
 import { waterVolumes, invertAffine, localBounds } from './volumes.js';
 import { waveComponents } from './waves.js';
@@ -68,7 +69,9 @@ export function waterClock() {
 export function freezeWaterClock(t) {
 	frozenClock = typeof t === 'number' && Number.isFinite(t) ? t : null;
 }
-waterVolumes.setClock(waterClock);
+/** ... and where the water stands in this picture: a film's own clock while one is made */
+const drawnClock = () => frozenClock ?? filmSeconds(waterClock());
+waterVolumes.setClock(drawnClock);
 
 /** @type {any} */ let root = null;
 /** @type {any} */ let sceneRef = null;
@@ -1433,7 +1436,7 @@ function disposeEmitter(em) {
 export function tickWater(_delta) {
 	if (!root) return;
 	frameNo++;
-	const t = waterClock();
+	const t = drawnClock();
 	currentT = t;
 	shared.uTime.value = t % 3600;
 	const nextTier = resolveTier(rendererRef);

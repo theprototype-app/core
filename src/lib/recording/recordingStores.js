@@ -4,6 +4,7 @@
 // graph.
 import { writable, get } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
+import { runFilmClock } from '../filmClock.js';
 import { coerceRecordingPrefs } from './recordingPrefs.js'; // boot-diet-196: the boot half
 
 /** the Recording dialog is open @type {import('svelte/store').Writable<boolean>} */
@@ -93,6 +94,7 @@ let frameHooks = null;
 /** @param {{before: () => void, after: () => void, cancel: () => void, time?: () => number} | null} hooks */
 export function setFrameHooks(hooks) {
 	frameHooks = hooks;
+	runFilmClock(hooks?.time);
 }
 export const frameHooksNow = () => frameHooks;
 /** 110-tour: is a frame-exact export running? It asks for every frame, so a draw-rate cap stands aside @returns {boolean} */
@@ -101,7 +103,8 @@ export function exportOwnsFrames() {
 }
 /** the second of the FILE the export draws now, null while none runs (the storm keeps the file's time) @returns {number | null} */
 export function exportTime() {
-	return frameHooks?.time?.() ?? null;
+	const t = frameHooks?.time?.();
+	return t === undefined ? null : Math.max(0, t);
 }
 /** 95 SM1: the moment buffer's tap, called from the capture stage while no recording runs @type {(() => void) | null} */
 let momentTap = null;

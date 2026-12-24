@@ -5,6 +5,7 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
 import { hasWind, windRt } from '../wind/windField.js';
+import { filmMs, filming } from '../filmClock.js';
 import { soaked } from '../weather/wetGate.js';
 import { drawnAsPrepared } from '../render/shadowBetween.js';
 import { hairNumbers } from './hairCore.js';
@@ -212,6 +213,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	/** where the head was at the last frame, and on its way to this one */
 	const from = new Float32Array(count * 16);
 	const way = new Float32Array(count * 16);
+	const drawnAt = new Float32Array(count * 16);
 	const u = {
 		hrA: { value: new THREE.Vector4() },
 		hrB: { value: new THREE.Vector4() },
@@ -263,6 +265,10 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	let now = hair;
 	let last = 0;
 	let left = 0;
+	/** as the hair was before the film picture it draws now @type {any} */
+	let start = null;
+	/** the film it was last combed for */
+	let filmed = 0;
 	let scale = 1;
 	const was = new THREE.Vector3();
 	/** the length, hold and size of the head the guides were combed for; a size that changes by under 3 % is the same */
@@ -323,13 +329,32 @@ export function growHair(mesh, holder, hair, tier, heads) {
 
 	/** @param {number} time ms */
 	function tick(time) {
-		const dt = last ? Math.min(0.1, (time - last) / 1000) : 0;
-		if (last && dt < 0.002) return; // the second eye, a mirror: the same frame
+		const film = filming();
+		const again = film && time === last && start !== null; // a film draws each picture more than once, and the head can still move between
+		let dt = last ? Math.min(film ? 0.25 : 0.1, (time - last) / 1000) : 0;
+		if (last && !again && Math.abs(dt) < 0.002) return; // the second eye, a mirror: the same frame
+		if (dt < 0) dt = 0; // back from a film's clock
 		last = time;
 		look();
-		if (!shown) return;
-		from.set(to);
-		place();
+		if (!shown) return void (start = null);
+		// a film starts with the hair as it is combed, not as the last move left it
+		if (film && film !== filmed) guides.ready = moved = false;
+		filmed = film;
+		if (again) {
+			drawnAt.set(to);
+			place();
+			if (to.every((x, i) => x === drawnAt[i])) return;
+			// this picture's piece of time over again, to where the head is now
+			dt = start.dt;
+			from.set(start.from);
+			was.copy(start.was);
+			guides.points.set(start.points);
+			guides.before.set(start.before);
+		} else {
+			from.set(to);
+			start = film && moved && guides.ready ? { dt, from: from.slice(), was: was.clone(), points: guides.points.slice(), before: guides.before.slice() } : null;
+			place();
+		}
 		if (!to.every(Number.isFinite) || !back.every(Number.isFinite)) return void (shown = false);
 		if (!guides.ready) comb(false);
 		else {
@@ -356,13 +381,15 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		// a long frame: the head goes its way step by step, not all of it in the first
 		if (!moved || !from.every(Number.isFinite)) from.set(to);
 		moved = true;
-		const steps = Math.floor(left / STEP);
+		// in a film a picture's time is cut into whole steps: as many in each, none left over
+		const steps = film ? Math.round(dt / STEP) || (dt > 0 ? 1 : 0) : Math.floor(left / STEP);
+		const step = film && steps ? dt / steps : STEP;
 		for (let s = 1; s <= steps; s++) {
 			const f = s / steps;
 			for (let i = 0; i < way.length; i++) way[i] = from[i] + (to[i] - from[i]) * f;
-			stepGuides(guides, to, back, field, p, STEP);
+			stepGuides(guides, to, back, field, p, step);
 		}
-		left -= steps * STEP;
+		left = film ? 0 : left - steps * STEP;
 		for (let i = 0; i < count; i++) {
 			const o = i * W * 4;
 			smoothGuide(guides.points, i * POINTS * 3, rows, o, R);
@@ -424,7 +451,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const tall = target ? target.height : renderer.getDrawingBufferSize(px).y;
 		u.hsView.value.x = (camera.projectionMatrix.elements[5] * tall) / 2;
 		try {
-			if (!broken) tick(performance.now());
+			if (!broken) tick(filmMs());
 		} catch (e) {
 			broken = true;
 			shown = false;

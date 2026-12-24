@@ -1,8 +1,8 @@
 // Equal pictures are saved once: what is written opens as it was, and a file that lies about its table opens safely.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { sharePictures, shareGeometries } from '../../src/lib/sharedGeometryWrite.js';
-import { inflateSharedPictures, STAND_IN } from '../../src/lib/sharedPictures.js';
+import { shareGeometries } from '../../src/lib/sharedGeometryWrite.js';
+import { inflateSharedPictures, sharePictures, STAND_IN } from '../../src/lib/sharedPictures.js';
 import { openPayload } from '../../src/lib/format/open.js';
 import { SESSION_FORMAT_MINOR } from '../../src/lib/format/upgrades.js';
 import { cannotOpenText } from '../../src/lib/sessionSize.js';
@@ -105,7 +105,9 @@ describe('every store that keeps a scene writes the shared form', () => {
 	const src = (/** @type {string} */ f) => readFileSync(new URL('../../src/lib/' + f, import.meta.url), 'utf8');
 	it('files, stored sessions and checkpoints', () => {
 		expect(src('sessionZip.js')).toMatch(/JSON\.stringify\(sharePictures\(shareGeometries\(wire\)\)\)/);
-		expect(src('sessionFormat.js').match(/await withSharedPictures\(payload\)/g)).toHaveLength(2);
+		expect(src('sessionFormat.js').match(/[= ,(]sharePictures\(payload\)/g)).toHaveLength(2);
+		// at once: a load waits for its backup, so nothing is fetched on the way (see sharedPictures.js)
+		expect(src('sharedPictures.js')).not.toMatch(/\bimport\s*\(|^import /m);
 		expect(src('checkpoints.js')).toMatch(/idbPut\(KEY \+ id, kept\)/);
 	});
 });

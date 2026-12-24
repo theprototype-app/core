@@ -44,7 +44,7 @@ import { objectsGroup } from '../stores/sceneStore';
 import { showToast, showInfoToast, checkpointSaveOpen, settingsOpen, settingsSection } from '../stores/appStore';
 import { autosaveStatus } from './autosave';
 import { buildSessionPayload, requestLoadPayload } from './sessions';
-import { withSharedPictures } from './sharedPictures.js'; // a leaf
+import { sharePictures } from './sharedPictures.js'; // a leaf
 import { currentLevel, sceneSignature, keptPrivate } from './levels';
 import { markKeptPrivate, privateSceneNow } from './privateHold.js'; // a leaf
 import { sceneFileName } from './gameSettings';
@@ -221,7 +221,7 @@ export async function saveCheckpoint(opts = {}) {
 			if (same) return same;
 		} else if (auto && rows[0]?.sig === sig && !!rows[0].private === secret) return null; // nothing changed since the newest row
 		markKeptPrivate(payload); // after the signature: it is no part of the content
-		const kept = await withSharedPictures(payload); // a repeated picture is stored, and counted, once (sharedPictures.js)
+		const kept = sharePictures(payload); // a repeated picture is stored, and counted, once (sharedPictures.js)
 		const bytes = JSON.stringify(kept).length;
 		const capBytes = capOverride ?? get(checkpointCapMb) * 1024 * 1024;
 		if (bytes > capBytes) {

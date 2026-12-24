@@ -18,6 +18,7 @@ import { localThumb } from './loadGuardCore.js';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
 import { confirmModuleRequirements, confirmSessionFormat, finishImport, parseSessionJson } from './sessionFormat.js';
 import { withoutKeptPrivate } from './privateHold.js'; // a leaf
+import { sharePictures } from './sharedPictures.js'; // a leaf
 import { sceneRefsStrict, noteFileCarried } from './sceneRefTrust';
 import { shareScope } from './shareScope';
 
@@ -154,7 +155,7 @@ export async function exportSessionZip(payload, opts = { assets: true, packs: fa
 	}
 	// 102b: equal shapes are written once (sharedGeometry.js); the live payload is not changed
 	// and equal pictures (sharedPictures.js)
-	const { shareGeometries, sharePictures } = await import('./sharedGeometryWrite.js');
+	const { shareGeometries } = await import('./sharedGeometryWrite.js');
 	files['session.json'] = strToU8(JSON.stringify(sharePictures(shareGeometries(wire))));
 	Object.assign(files, presetFiles);
 	/** @type {Array<{hash: string, name: string, kind: string, file: string}>} */

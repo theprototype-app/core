@@ -5,7 +5,7 @@
 
 import { parseCheckedObject } from './loadGuard.js';
 import { sessionTooLarge, TOO_LARGE_TOAST } from './sessionSize.js'; // 141.2: the size gate, a leaf
-import { withSharedPictures } from './sharedPictures.js'; // a leaf
+import { sharePictures } from './sharedPictures.js'; // a leaf
 import { openPayload } from './format/open.js'; // 2.0: the one door a payload comes in through
 import { SESSION_FORMAT, SESSION_FORMAT_MINOR } from './format/upgrades.js';
 import * as THREE from 'three';
@@ -376,7 +376,7 @@ export async function persistSession(payload, opts = {}) {
 	}
 	markKeptPrivate(payload);
 	// a repeated picture is stored once, and the size limit counts it once (sharedPictures.js; `readPayload` puts it back)
-	const stored = await withSharedPictures(payload);
+	const stored = sharePictures(payload);
 	if (sessionTooLarge(stored)) {
 		showToast(TOO_LARGE_TOAST);
 		return null;
@@ -757,7 +757,7 @@ export async function finishImport(payload) {
 	payload.id = crypto.randomUUID(); // never collide with an existing slot
 	payload.name = payload.name || 'Imported session';
 	payload.createdAt = Date.now();
-	await idbPut(KEY + payload.id, await storablePayload(await withSharedPictures(payload)));
+	await idbPut(KEY + payload.id, await storablePayload(sharePictures(payload)));
 	await loadSessions();
 	return payload;
 }

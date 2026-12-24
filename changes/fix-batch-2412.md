@@ -5,4 +5,4 @@
 - **Groups made by the connected AI have their pivot in the middle of their members**, so the move handles stand on the group. A call with a wrong field makes nothing and says what to send.
 - **Building with a program**: a one-sided ground or floor that faces down is named in the answer, and the help says how points and the `turn` texture direction work.
 - **Asset search by the connected AI** finds what matches any of several words, the best match first.
-- **Wind, rain and storm are asked every time, and now say so** on the question and in the AI's waiting answer. Nothing about what is allowed has changed.
+- **Wind, rain and storm have a question of their own, and it now says so**, as does the AI's waiting answer: an Always for the sky does not cover them. Nothing about what is allowed has changed.

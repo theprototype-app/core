@@ -57,10 +57,10 @@ describe('a wind and the standing answers for the sky', () => {
 		expect(applied).toBe(0);
 		expect(cards[0].text).toContain('wind 8 m/s');
 		// both sides are told why: the card offers no standing answer, and the waiting call says so and how to go on
-		expect(cards[0].text).toContain('wind is asked every time');
+		expect(cards[0].text).toContain('an Always for the sky does not cover wind');
 		expect(asked).toMatchObject({ status: 'pending' });
 		expect(asked.note).toMatch(/WAITING FOR THE PERSON/);
-		expect(asked.note).toMatch(/carries wind is asked on its own every time/);
+		expect(asked.note).toMatch(/carries wind is asked on its own, by design/);
 		expect(asked.note).toContain('(Allow / Deny)');
 		expect(asked.note).toContain(asked.confirmId);
 		const labels = cards[0].actions.map((a) => a.label);
@@ -79,5 +79,8 @@ describe('a wind and the standing answers for the sky', () => {
 		expect(cards).toHaveLength(0);
 		handleConfirmRelay('bot1', { type: 'agentconfirmreq', id: 'c2', tool: 'set_wind', summary: 'b' });
 		expect(cards).toHaveLength(1);
+		// the tool name is the peer's word: a prototype key finds none of ours
+		handleConfirmRelay('bot1', { type: 'agentconfirmreq', id: 'c3', tool: 'constructor', summary: 'c' });
+		expect(cards.map((c) => c.text).join()).not.toMatch(/native code|does not cover function/);
 	});
 });

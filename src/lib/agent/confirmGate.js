@@ -151,11 +151,11 @@ function settle(ask, status, reason) {
 }
 
 /** the names a set_sky question goes by when it carries more than the sky, and that part in words */
-const OWN_QUESTION = /** @type {Record<string, string>} */ ({ set_wind: 'wind', set_rain: 'rain', set_storm: 'a storm' });
+const OWN_QUESTION = /** @type {Record<string, string>} */ Object.assign(Object.create(null), { set_wind: 'wind', set_rain: 'rain', set_storm: 'a storm' }); // no prototype: a peer names the tool
 
 /** @param {string} tool */
 const whyAsked = (tool) =>
-	OWN_QUESTION[tool] ? 'a call that carries ' + OWN_QUESTION[tool] + ' is asked on its own every time, by design: an answer given for the sky (This session, Always) does not cover it (sky, fog or exposure without it go in a call of their own)' : tool === 'history' ? 'going back to a checkpoint undoes work other people can see' : tool === PROGRAM_TOOL ? 'this runs a program you wrote' : 'this changes the whole scene\'s look';
+	OWN_QUESTION[tool] ? 'a call that carries ' + OWN_QUESTION[tool] + ' is asked on its own, by design: This session or Always given for the sky does not cover it, only the person\'s Allow everything does (sky, fog or exposure without it go in a call of their own)' : tool === 'history' ? 'going back to a checkpoint undoes work other people can see' : tool === PROGRAM_TOOL ? 'this runs a program you wrote' : 'this changes the whole scene\'s look';
 
 /** what a call answers while nothing has run @param {Ask} ask */
 function pendingResult(ask) {
@@ -192,7 +192,7 @@ function pendingResult(ask) {
  * @param {string} tool @param {string} summary
  */
 export function askLine(tool, summary) {
-	return tool === 'history' || tool === PROGRAM_TOOL ? ' wants to ' + summary : ' wants to change the whole scene: ' + summary + (OWN_QUESTION[tool] ? ' (' + OWN_QUESTION[tool] + ' is asked every time)' : '');
+	return tool === 'history' || tool === PROGRAM_TOOL ? ' wants to ' + summary : ' wants to change the whole scene: ' + summary + (OWN_QUESTION[tool] ? ' (an Always for the sky does not cover ' + OWN_QUESTION[tool] + ')' : '');
 }
 
 /** team-demo-fixes: the owner's card, short and plain: "Blender was asked by Builder to clear the whole scene."

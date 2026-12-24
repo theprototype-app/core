@@ -717,7 +717,8 @@ async function section_4(browser) {
 	// 20-w3-int-3: 5019 chars with the three shared game nodes (timer, pickup, tally) of 2.0; budget 5200.
 	// 210-release (2.1.0): 5350 chars once loaded modules' nodes are listed (#1144: "From loaded modules" + the module-text note); budget 5600.
 	// 232-release (2.3.2): 5802 chars with #1197's On Enter Area, Turntable, When True and Objectives; budget 6000.
-	const BUDGET = { default: 4000, list_scene: 8000, describe_node_types: 6000 };
+	// 280-release (2.8.0): 6005 chars with the light flicker node; budget 6250.
+	const BUDGET = { default: 4000, list_scene: 8000, describe_node_types: 6250 };
 
 			const A = await h.setupPage(browser, 'A', { storage: { agentApi: '1' } });
 		await A.page.waitForFunction(() => typeof window.tpAgent?.exec === 'function', undefined, { timeout: 60000 });

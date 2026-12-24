@@ -269,11 +269,10 @@ function patchMesh(mesh, material, r) {
 	return patch;
 }
 
-/** Scatter at the things' feet goes: all of it under them, thinner towards the rim. @param {any} mesh @param {any} r @returns {Promise<number>} */
-async function thinScatter(mesh, r) {
+/** Scatter at the things' feet goes: all of it under them, thinner towards the rim. @param {any} tp terrainPaint @param {any} mesh @param {any} r @returns {number} */
+function thinScatter(tp, mesh, r) {
 	const sets = mesh.userData.terrainScatter?.sets ?? [];
-	if (!sets.length) return 0;
-	const tp = await import('../terrainPaint');
+	if (!tp || !sets.length) return 0;
 	let gone = 0;
 	for (const set of sets) {
 		/** @type {Record<string, any>} */
@@ -405,6 +404,8 @@ export async function settleObjects(uuids, opts = {}) {
 		if (row) row.reason = 'it stands on another thing and went down with it';
 	}
 
+	// loaded before the undo step opens: nothing else may slip into it
+	const tp = thin.some(([mesh]) => mesh.userData.terrainScatter?.sets?.length) ? await import('../terrainPaint') : null;
 	if (own) beginHistoryBatch();
 	let thinned = 0;
 	try {
@@ -430,7 +431,7 @@ export async function settleObjects(uuids, opts = {}) {
 			recordObjectPresence('create', patch);
 			if (peer) peer.send({ type: 'object', element: objectToJSON(patch) }); // pictures become data URLs here: not without a peer
 		}
-		for (const [mesh, r] of thin) if (canEditObject(mesh) && !held(mesh)) thinned += await thinScatter(mesh, r);
+		for (const [mesh, r] of thin) if (canEditObject(mesh) && !held(mesh)) thinned += thinScatter(tp, mesh, r);
 	} finally {
 		if (own) endHistoryBatch('Settle into the ground');
 	}

@@ -31,6 +31,8 @@ import { scriptInputs, scriptOutputs, isScriptValue, coerceInput, SCRIPT_API_VER
 import { updateSounds } from './soundRuntime';
 import { colliderSpecOf } from './colliderSpec'; // B6: pure THREE leaf
 import { impactStrengthFor } from './impactSpeed'; // fix-batch-1 #14: a leaf
+import { surfaceOf } from './worldSound/surfaces.js'; // a leaf
+import { hearSteps } from './worldSound/door.js';
 import { updateParticles } from './particleRuntime';
 // 36-sim: jiggle's park (a leaf over three + flowStore; closes no cycle)
 import { startObjectFlowWatcher } from './objectFlow';
@@ -1135,6 +1137,9 @@ const triggerPoints = new Map();
  * other peer, so the node's `other` output agrees everywhere. @type {Map<string, string>}
  */
 const contactOthers = new Map();
+/** world sounds: the strength (m/s) and the surface of the newest hit or step of a node; its sender's word, like `other`
+ * @type {Map<string, {strength: number, surface: string}>} */
+const contactHits = new Map();
 
 /** test/debug view: the other body of a contact node's last pulse @param {string} nodeId */
 export function contactOtherOf(nodeId) {
@@ -1212,10 +1217,11 @@ function contactPassesEither(data, uuid, other) {
 }
 
 /** 36 X6: pulse a contact node and carry the other body with the stamp.
- * @param {any} node @param {string} other */
-function fireContact(node, other, uuid = '') {
+ * @param {any} node @param {string} other @param {string} [uuid] @param {{strength: number, surface: string} | null} [hit] */
+function fireContact(node, other, uuid = '', hit = null) {
 	const t = syncedNow();
 	contactOthers.set(node.id, other);
+	if (hit) contactHits.set(node.id, hit); // world sounds: how hard, and on what
 	const share = replicatesPulse(node);
 	noteFired(node, uuid); // 102b-flows: which watched object (a set member) the contact was on
 	const fresh = freshFired;
@@ -1224,7 +1230,7 @@ function fireContact(node, other, uuid = '') {
 	if (share) {
 		/** @type {any} */
 		const peer = get(peers);
-		if (peer) peer.send(obj ? { type: 'nodetrigger', id: node.id, t, other, obj } : { type: 'nodetrigger', id: node.id, t, other });
+		if (peer) peer.send({ type: 'nodetrigger', id: node.id, t, other, ...(obj ? { obj } : {}), ...(hit ? { hit: [hit.strength, hit.surface] } : {}) });
 	}
 }
 
@@ -3592,6 +3598,7 @@ export const valueTypes = [
 	'gamepadbutton', // 21-E5: pad trigger — the keypress model verbatim
 	'gamepadaxis', // 21-E5: a stick, read LOCALLY (never streamed)
 	'onimpact', // PFX-C: physics impact trigger
+	'onstep', // world sounds: a foot came down
 	'ontear', // a cloth tore: a handle map, __default pulse + torn
 	'onbreak', // a thing broke: a handle map, __default pulse + broken, place
 	'ongrab', // 30b (core-games): a player picked it up
@@ -4939,10 +4946,35 @@ export function fireObjectImpact(uuid, down, otherUuid = '', speed = down, conta
 		if (reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid) {
 			// 102 M3: where it touched, for a Stamp Decal behind this node (initiator-local)
 			if (contact) contactPlaces.set(node.id, { point: contact.point, normal: contact.normal, other: otherUuid });
-			fireContact(node, otherUuid, uuid);
+			const object = otherUuid ? sceneObjects?.getObjectByProperty('uuid', otherUuid) : null;
+			fireContact(node, otherUuid, uuid, { strength: Math.round(strength * 100) / 100, surface: surfaceOf(object, sceneObjects) || 'stone' });
 		}
 	});
 }
+
+/** the received half of a contact's `hit` (wireValidate checked its shape) @param {string} id @param {any} hit */
+export function noteContactHit(id, hit) {
+	if (Array.isArray(hit)) contactHits.set(id, { strength: hit[0], surface: hit[1] });
+}
+
+/** world sounds: somebody's foot came down. A player's step is told by that player's own device, a character's by the device that
+ * decides for the scene; everybody gets the stamp. @param {{surface: string, kind: string, speed: number, who: string}} s */
+function fireStep(s) {
+	const player = s.who === 'player';
+	if (!player && (s.who.startsWith('player:') || !stepsDecidedHere())) return;
+	const hit = { strength: Math.round(s.speed * 100) / 100, surface: s.surface };
+	for (const node of nodes) {
+		if (node.type !== 'onstep' || (node.data?.who === 'object') === player) continue;
+		if (!player && !reachesObjectSelector(node.id, s.who) && implicitOwnerOf(node) !== s.who) continue;
+		fireContact(node, player ? 'player' : '', player ? '' : s.who, hit);
+	}
+}
+function stepsDecidedHere() {
+	const me = /** @type {any} */ (get(peers))?.peer?.id;
+	const who = kitAuthorityId();
+	return !me || !who || who === me;
+}
+hearSteps(fireStep, () => nodes.some((/** @type {any} */ n) => n.type === 'onstep'));
 
 /**
  * 24-A A2: the last hit each On Hit node ACCEPTED — its value outputs. Runtime state
@@ -7113,6 +7145,7 @@ const RT = {
 	charControl,
 	colliderSpecOf,
 	contactOthers,
+	contactHits,
 	doors,
 	edgesInto,
 	evalNode,

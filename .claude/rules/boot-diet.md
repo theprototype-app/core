@@ -30,6 +30,7 @@ What must stay a lazy chunk, what the boot may not import, and how first-use UI 
 
 ## Budgets and guards
 - **Run `node scripts/boot-size.cjs --check` after a build.** It holds `maxJsGzBytes` per page (play, editor) from `perf/boot-budget.json`. Read the numbers there; a raise goes in the same change with a reason in `history`.
+- **`boot-size.cjs` misses what the boot loads with `import()`.** `node scripts/boot-frame.cjs --check` counts it (`maxStartLazyGzBytes`). Never group what the start fetches (`waterActions`).
 - **The build has a file ceiling.** `scripts/export-manifest.cjs` (postbuild) fails above `MAX_BUILD_FILES`, because exported games copy the build and stores cap a zip's file count. A new chunk file is a cost: check the count before adding an `import()` or a second importer of a lazy module.
 - **A lazy group holds only modules nothing imports statically.** In `vite.config.ts` a `codeSplitting` group with `priority: 50` is lazy; one static import of any member loads the whole group early. `node scripts/check-lazy-groups.cjs` fails a group in a boot set, or a static importer that is not in its `ALLOWED` doors, and names the file.
 - **An `import()` of a boot module from a lazy module that /play can also reach gives the boot module a chunk of its own.** So does a static back-edge from a lazy module to its boot loader. Publish through `registerDebugHook` in the leaf `debugHookRegistry.js`, not through `debugHooks.js`.

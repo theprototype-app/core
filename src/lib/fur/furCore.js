@@ -10,7 +10,13 @@
  *   variation: number, shine: number, sway: number, comb: 'back' | 'down' | 'up' | 'out', color: string | null, tip: string | null, rule?: 'animal', areas?: Record<string, number> }} Fur
  * rule = lengths and directions worked out from the skeleton (coatRule.js), where the mesh has no painted ones | areas = how long each part of the body is, 1 = as the rule says */
 
-import { AREAS, pieces, usual } from './coatRule.js';
+// The Inspector and the AI read this without drawing anything: import nothing that grows or draws (what looks at a mesh is in
+// furParts.js). tests/unit/furRecordLight.test.js holds that.
+
+/** the parts of a body a coat by rule can have its own length on */
+export const AREAS = Object.freeze(['face', 'ears', 'neck', 'back', 'belly', 'legs', 'tail', 'mane']);
+/** an area nobody set: as the rule says, and no mane: a deer has hooves too @param {string} k */
+export const usual = (k) => (k === 'mane' ? 0 : 1);
 
 export const FUR_KINDS = Object.freeze(['fur', 'grass']);
 export const FUR_COMB = Object.freeze(['back', 'down', 'up', 'out']);
@@ -139,50 +145,3 @@ function soil({ color, tip }) {
 /** Where hair grows, painted into the mesh: four numbers for each of its points, or it is not one (a file can hold anything)
  * @param {any} g a geometry @returns {any} the attribute or null */
 export const furPaint = (g) => (g?.attributes?._fur?.itemSize === 4 && g.attributes._fur.count === g.attributes.position?.count ? g.attributes._fur : null);
-
-/** parts no animal has fur on, by their own or their material's name */
-const BARE = /\b(eye|lid|lash|mouth|gum|tooth|teeth|fang|tongue|nose|nostril|claw|nail|hoof|hooves|horn|antler|beak|whisker)/i;
-/** The corners of a mesh's triangles, exactly as many as it says: a file can hold a list of another shape, or share one long buffer between many.
- * @param {any} g @returns {ArrayLike<number> | null | undefined} null = none, its points are the corners; undefined = no list one can use */
-export function cornersOf(g) {
-	const i = g.index;
-	if (!i) return null;
-	if (i.itemSize !== 1 || i.isInterleavedBufferAttribute || !i.array) return undefined;
-	const n = Math.min(i.count, i.array.length);
-	return i.array.length === n ? i.array : i.array.subarray(0, n);
-}
-/** its biggest piece, measured once @type {WeakMap<any, number>} */
-const biggest = new WeakMap();
-/** @param {any} g */
-function loose(g) {
-	let s = biggest.get(g);
-	if (s === undefined) biggest.set(g, (s = g.attributes.position.count > 300000 || (g.index && !(/** @type {any} */ (cornersOf(g))?.length <= 1800000)) ? Infinity : pieces(plain(g.attributes.position), cornersOf(g) ?? null).size.reduce((a, b) => Math.max(a, b), 0)));
-	return s;
-}
-/** @param {any} a @returns {Float32Array} */
-const plain = (a) => (a.isInterleavedBufferAttribute || a.normalized || !(a.array instanceof Float32Array) ? Float32Array.from({ length: a.count * 3 }, (_, i) => a.getComponent(Math.floor(i / 3), i % 3)) : a.array);
-
-/** The parts of an animal without a coat: eyes, claws, a nose. One part has a painted coat: only painted parts have one. Else the ones
- * tiny next to the biggest. A part with a record of its own always has it.
- * @param {any} holder the object with the record @returns {Set<any>} */
-export function bareParts(holder) {
-	/** @type {[any, number][]} */
-	const parts = [];
-	let painted = false;
-	const walk = (/** @type {any} */ o) => {
-		if (o !== holder && (o.userData?.fur || o.userData?.hair)) return;
-		o.updateWorldMatrix?.(o === holder, false); // from the top down, each once: asked mesh by mesh, a deep tree is walked again for every one
-		const g = o.isMesh ? o.geometry : null;
-		if (g?.attributes?.position) {
-			if (furPaint(g)) painted = true;
-			if (!g.boundingSphere) g.computeBoundingSphere();
-			parts.push([o, (g.boundingSphere?.radius || 0) * o.matrixWorld.getMaxScaleOnAxis()]);
-		}
-		for (const c of o.children) walk(c);
-	};
-	walk(holder);
-	const most = parts.reduce((m, p) => Math.max(m, p[1]), 0);
-	// by rule: a part that is all small pieces (four paws of claws, whiskers) is bare too, however far apart they are
-	if (!painted && furOf(holder.userData?.fur)?.rule) return new Set(parts.filter(([o]) => o !== holder && (BARE.test((o.name + ' ' + (o.material?.name ?? '')).replace(/([a-z])([A-Z])/g, '$1 $2')) || loose(o.geometry) * o.matrixWorld.getMaxScaleOnAxis() < most * 0.2)).map((p) => p[0]));
-	return new Set(parts.filter(([o, r]) => o !== holder && (painted ? !furPaint(o.geometry) : r < most * 0.1)).map((p) => p[0]));
-}

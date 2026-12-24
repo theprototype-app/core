@@ -1,7 +1,8 @@
 // @ts-nocheck
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { bareParts, furPaint, furOf, furPresetOf, furStart, furGovernor, FUR_PRESETS, FUR_DEFAULTS, FUR_LEVELS } from '../../src/lib/fur/furCore.js';
+import { bareParts } from '../../src/lib/fur/furParts.js';
+import { furPaint, furOf, furPresetOf, furStart, furGovernor, FUR_PRESETS, FUR_DEFAULTS, FUR_LEVELS } from '../../src/lib/fur/furCore.js';
 import { facing, groundMap, growCoat, nearestTuft, weldNormals, layOn, share } from '../../src/lib/fur/coatCore.js';
 import { coatVertex, coatFragment, shellVertex, shellFragment } from '../../src/lib/fur/furShader.js';
 

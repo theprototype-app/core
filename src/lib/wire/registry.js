@@ -298,6 +298,7 @@ export const OBJECT_PARAMS = Object.freeze({
 	cloth: {},
 	rope: {},
 	breakable: {},
+	surface: {},
 	fluidEmitter: {},
 	flowPath: {},
 	portal: {},

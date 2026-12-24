@@ -383,6 +383,8 @@ const PARAM_SHAPES = {
 	cloth: (d) => isUuid(d.uuid) && smallBlock(d.cloth),
 	rope: (d) => isUuid(d.uuid) && smallBlock(d.rope),
 	breakable: (d) => isUuid(d.uuid) && smallBlock(d.breakable),
+	// what a thing sounds like: {type: a short word}, or null = Auto; an unknown word reads as Auto
+	surface: (d) => isUuid(d.uuid) && (d.surface === null || (smallBlock(d.surface) && typeof d.surface.type === 'string' && d.surface.type.length <= 24)),
 	fluidEmitter: hasUuid,
 	flowPath: hasUuid,
 	portal: hasUuid,
@@ -636,7 +638,9 @@ export const VALIDATORS = {
 		// 2.0-int: a held-key re-stamp is marked; older peers ignore the field
 		(d.held === undefined || d.held === 1) &&
 		// 102b-flows: WHICH watched object fired (a many-target selector's member); older peers ignore it
-		(d.obj === undefined || d.obj === null || isUuid(d.obj)),
+		(d.obj === undefined || d.obj === null || isUuid(d.obj)) &&
+		// world sounds: [how hard in m/s, the surface's word]; older peers ignore it
+		(d.hit === undefined || (isArray(d.hit) && d.hit.length === 2 && Number.isFinite(d.hit[0]) && Math.abs(d.hit[0]) <= 1000 && typeof d.hit[1] === 'string' && /^[a-z]{0,12}$/.test(d.hit[1]))),
 	// one vertex move: whole non-negative indices and a finite position (the applier writes it to each index)
 	verts: (d) => isUuid(d.uuid) && isArray(d.indices) && d.indices.every((/** @type {any} */ i) => Number.isInteger(i) && i >= 0) && isVec3(d.position),
 	// a whole mesh: whole, finite triangles (a ragged or non-finite soup breaks the bounds and the spatial queries)

@@ -24,7 +24,7 @@ import { objectsGroup } from '../../stores/sceneStore';
 import { simulating } from '../physics';
 import { editingObject } from '../meshEdit';
 import { faceEditObject } from '../faceEditState';
-import { installRebuild, modelLockedByOther } from '../modelReplace';
+import { installRebuild, modelLockedByOther, modelFileClips } from '../modelReplace';
 import { hasAnimatedImport, parseImportBytes } from '../animatedImports';
 import { parkAnimatedAtBase } from '../flowRuntime';
 import { addProvenance } from '../provenance';
@@ -34,7 +34,7 @@ import { ownerOf } from '../agent/confirmCore.js';
 import { APP_VERSION } from '../version';
 import { boneListOf, normalizeBones, restLocals, bonesInBox, partWeights, builtBonesRow, clampBlend, mouthOf, toLocalBones, toLocalMouth, usesBody, looseParts, BLEND_DEFAULT } from './bonesCore.js';
 import { bodyTooBig } from './bodyJob.js';
-import { copiesOf, sourcesOf, stampOf, withLookNow } from './bonesCopies.js';
+import { copiesOf, shapesAsPoints, shapesFromPoints, sourcesOf, stampOf, withLookNow } from './bonesCopies.js';
 
 /** @typedef {import('./bonesCore.js').Bone} Bone */
 
@@ -62,7 +62,7 @@ export function bonesBlocker(root) {
 		if (o.userData?.isScatterProxy || o.userData?.terrainScatter || o.userData?.terrainScatterOf) scatter = true;
 	});
 	if (bones) return name + ' already has a skeleton. Change it in the Skeleton window, or undo and call again with the new bones.';
-	if (hasAnimatedImport(root.uuid)) return name + ' is an animated model: its clips move its parts by name. Bones are for objects built in the app.';
+	if (hasAnimatedImport(root.uuid) && !shapeClipsOf(root.uuid).length) return name + ' is an animated model: its clips move its parts by name. Bones are for objects built in the app.';
 	if (scatter || instanced) return name + ' is scattered copies, which cannot be skinned. Give bones to the object they copy.';
 	if (!sourcesOf(root).length) return name + ' has no mesh to skin.';
 	if (modelLockedByOther(root.uuid)) return name + ' is being edited by someone else. Ask for control first.';
@@ -131,7 +131,7 @@ function tooBig(meshes) {
  * @param {any[]} copies @param {Bone[]} bones @param {{mouth?: any, softness?: number, extra?: Record<string, any>}} opts
  */
 async function weighCopies(copies, bones, opts) {
-	const list = copies.flatMap((c) => {
+	const list = copies.map(shapesAsPoints).flatMap((c) => {
 		if (!Array.isArray(c.material)) return [c];
 		const n = c.geo.attributes.position.count,
 			all = c.geo.index ? c.geo.index.array : Uint32Array.from({ length: n }, (_, i) => i);
@@ -165,11 +165,17 @@ async function weighCopies(copies, bones, opts) {
 		for (const [k, a] of Object.entries(p.attributes)) geo.setAttribute(k, new THREE.BufferAttribute(a.array, a.size));
 		if (p.index) geo.setIndex(new THREE.BufferAttribute(/** @type {Uint32Array} */ (p.index), 1));
 		const skin = { skinIndex: p.skinIndex, skinWeight: p.skinWeight };
-		if (list[i]) return { ...list[i], geo, skin };
+		if (list[i]) return shapesFromPoints({ ...list[i], geo, skin });
 		geo.computeVertexNormals();
 		return { from: 'Mouth', lining: true, geo, skin, material: new THREE.MeshStandardMaterial({ name: 'Mouth', vertexColors: true, roughness: 0.45, side: THREE.DoubleSide }), castShadow: false, receiveShadow: true };
 	});
 	return { weighed, stray: body.stray.map((s) => ({ part: String(list[s.part]?.from ?? 'Mouth'), at: s.at })) };
+}
+
+/** the clips of `uuid` when every track is a shape-key weight (a face clip moves no part: bones may join it) @param {string} uuid */
+function shapeClipsOf(uuid) {
+	const clips = hasAnimatedImport(uuid) ? modelFileClips(uuid) : [];
+	return clips.length && clips.every((/** @type {any} */ c) => c.tracks.length && c.tracks.every((/** @type {any} */ t) => /\.morphTargetInfluences(\[|$)/.test(t.name))) ? clips : [];
 }
 
 /**
@@ -228,6 +234,10 @@ export function buildRig(copies, bones, opts = {}) {
 		mesh.castShadow = src.castShadow;
 		mesh.receiveShadow = src.receiveShadow;
 		mesh.bind(skeleton, new THREE.Matrix4());
+		if (src.shapes) {
+			mesh.morphTargetDictionary = { ...src.shapes.names };
+			mesh.morphTargetInfluences = [...src.shapes.weights];
+		}
 		parts.push(mesh);
 		report.push({ part: name, vertices: pos.count, bones: (allowed ?? bones.map((_, i) => i)).map((i) => bones[i].name) });
 	}
@@ -245,14 +255,14 @@ function leadOf(skin, n) {
 	return out;
 }
 
-/** the rig as .glb bytes @param {{tops: any[], parts: any[]}} rig @returns {Promise<ArrayBuffer>} */
-export async function rigToGlb(rig) {
+/** the rig as .glb bytes @param {{tops: any[], parts: any[]}} rig @param {any[]} [animations] @returns {Promise<ArrayBuffer>} */
+export async function rigToGlb(rig, animations = []) {
 	const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
 	const scene = new THREE.Scene();
 	for (const t of rig.tops) scene.add(t);
 	for (const p of rig.parts) scene.add(p);
 	scene.updateMatrixWorld(true);
-	return /** @type {ArrayBuffer} */ (await new Promise((resolve, reject) => new GLTFExporter().parse(scene, (/** @type {any} */ b) => resolve(b), reject, { binary: true, onlyVisible: false })));
+	return /** @type {ArrayBuffer} */ (await new Promise((resolve, reject) => new GLTFExporter().parse(scene, (/** @type {any} */ b) => resolve(b), reject, { binary: true, onlyVisible: false, animations })));
 }
 
 /**
@@ -356,7 +366,7 @@ export async function createBones(args, opts = {}) {
 	/** @type {any} */
 	let parsed;
 	try {
-		bytes = await rigToGlb(rig);
+		bytes = await rigToGlb(rig, shapeClipsOf(uuid));
 		parsed = await parseImportBytes(bytes, 'gltf');
 	} catch (error) {
 		console.error('create_bones: could not write the rigged model', error);

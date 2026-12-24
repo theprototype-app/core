@@ -149,7 +149,7 @@
 	import { nameOf } from '$lib/lockControl';
 	import { geometrySpec } from '$lib/geometryParams';
 	import { LIGHT_PARAMS, SHADOW_TYPES, SHADOW_SIZES, setShadowMapSize, cappedShadowSize } from '$lib/lightParams';
-	import { animatedObjects, setAnimationState, restRowsOf } from '$lib/animatedImports';
+	import { animatedObjects, setAnimationState, restRowsOf, vrmExpressionNames } from '$lib/animatedImports';
 	import CharacterSection from './inspector/CharacterSection.svelte';
 	import { captureAutoKey, playheadOf, keyChannelsNow } from '$lib/animationPreview';
 	import { moveObjectToGroup, selectObject, flyTo, setPickThrough, renameObject } from '$lib/objectActions';
@@ -3852,7 +3852,7 @@
 				</Section>
 			{/if}
 			<!-- 57: a rigged model's humanoid map, applied clips, licence -->
-			{#if $animatedObjects[$selectedObject.uuid] && restRowsOf($selectedObject.uuid).length}
+			{#if ($animatedObjects[$selectedObject.uuid] && restRowsOf($selectedObject.uuid).length) || ($sceneRevision >= 0 && vrmExpressionNames($selectedObject.uuid).length)}
 				<CharacterSection object={$selectedObject} />
 			{/if}
 			<!-- 102 M7: constraints + IK on any object or bone (lazy: its own chunk) -->

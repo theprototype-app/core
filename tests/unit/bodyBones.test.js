@@ -137,6 +137,20 @@ describe('bones step: the mouth cut', () => {
 		expect(lips.filter((q) => q.y > 0).every((q) => q.w < 0.1)).toBe(true);
 		expect(lips.length).toBeGreaterThan(3);
 	});
+	it('point data that rides along (a shape key) is given to every point the cut makes', () => {
+		const m = mouthOf(mouth, listed([HEAD, JAW]));
+		if ('error' in m) throw new Error(m.error);
+		const t = tube(), n = t.positions.length / 3;
+		const shape = Float32Array.from({ length: n * 3 }, (_, i) => (i % 3 === 0 ? t.positions[i] : 0.5)); // x = where the point sits, y and z = 0.5
+		const out = bodyJob({ parts: [{ index: t.index, attributes: { position: { array: t.positions.slice(), size: 3 }, shape_position_0: { array: shape, size: 3 } } }], bones: m.bones, mouth: m.mouth });
+		const P = out.parts[0].attributes.position.array, S = out.parts[0].attributes.shape_position_0.array;
+		expect(out.cut).toBeGreaterThan(20);
+		expect(S).toHaveLength(P.length);
+		expect(P.length / 3).toBeGreaterThan(n);
+		let off = 0;
+		for (let v = 0; v < P.length / 3; v++) off = Math.max(off, Math.abs(S[v * 3] - P[v * 3]), Math.abs(S[v * 3 + 1] - 0.5));
+		expect(off).toBeLessThan(0.02);
+	});
 	it('cut: false only limits the jaw (a model that already has a slit)', () => {
 		const m = mouthOf({ ...mouth, cut: false }, listed([HEAD, JAW]));
 		if ('error' in m) throw new Error(m.error);

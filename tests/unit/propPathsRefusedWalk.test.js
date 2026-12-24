@@ -19,6 +19,7 @@ import { areasOf, describeArea, planWrites } from '../../src/lib/ai/propPaths/co
 import '../../src/lib/ai/propPaths/areas/index.js';
 import { sceneJoints } from '../../src/lib/joints.js';
 import { flowGraphs } from '../../src/stores/flowStore.js';
+import { objectsGroup } from '../../src/stores/sceneStore.js';
 
 const DIR = path.resolve(__dirname, '../../src/lib/ai/propPaths');
 
@@ -39,10 +40,17 @@ function fixtures() {
 	cut.userData.sectionCut = { on: true, flip: false, visitors: true };
 	const rope = new THREE.Mesh(new THREE.SphereGeometry(), new THREE.MeshStandardMaterial()); // cloth and ropes
 	rope.userData.rope = { length: 2, b: { at: [1, 0, 0] } };
+	const fox = /** @type {any} */ (new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial())); // a model with a shape key
+	fox.geometry.morphAttributes.position = [new THREE.BufferAttribute(new Float32Array(72), 3)];
+	fox.morphTargetDictionary = { blink: 0 };
+	fox.morphTargetInfluences = [0];
+	const group = new THREE.Group();
+	group.add(fox);
+	objectsGroup.set(/** @type {any} */ (group));
 	const scripted = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
 	flowGraphs.set({ ...get(flowGraphs), [scripted.uuid]: { nodes: [{ id: 'n1', type: 'script', data: { code: '' } }], edges: [] } });
 	sceneJoints.set([{ id: 'j1', kind: 'revolute', a: crate.uuid, b: decal.uuid, anchorA: [0, 0, 0], anchorB: [0, 0, 0], axis: [0, 1, 0] }]);
-	return { object: [...lights, crate, decal, cam, cut, rope, scripted], scene: [null, {}], joint: [{ id: 'j1' }] };
+	return { object: [...lights, crate, decal, cam, cut, rope, fox, scripted], scene: [null, {}], joint: [{ id: 'j1' }] };
 }
 
 /** every path an area can answer on a target, with its label (describe's own walk) */
@@ -57,7 +65,7 @@ describe('107b-int-1: the whole props / scene path table never reaches the refus
 	for (const kind of /** @type {const} */ (['object', 'scene', 'joint'])) for (const area of areasOf(kind)) for (const o of F[kind]) walked[kind].push(...pathsOf(area, o).map((r) => ({ ...r, area: area.id })));
 
 	it('the table is exactly the areas the two lanes shipped (a new area must come through this walk)', () => {
-		expect(areasOf('object').map((a) => a.id)).toEqual(['object', 'light', 'physics', 'decal', 'tags', 'variants', 'layer', 'script', 'camera', 'sectionCut', 'cloth', 'rope', 'breakable', 'joints']);
+		expect(areasOf('object').map((a) => a.id)).toEqual(['object', 'light', 'physics', 'decal', 'tags', 'variants', 'layer', 'script', 'face', 'camera', 'sectionCut', 'cloth', 'rope', 'breakable', 'joints']);
 		expect(areasOf('scene').map((a) => a.id)).toEqual(['world', 'play', 'embed']);
 		expect(areasOf('joint').map((a) => a.id)).toEqual(['joint']);
 	});

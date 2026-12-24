@@ -505,7 +505,7 @@ export async function replaceModelFromFile(uuid, file, opts = {}) {
 		if (matrix && parsed.glb) bytes = transformRootNodes(bytes, matrix);
 		if (keep.length) {
 			const index = nodeIndexOf(parsed.root, parsed.parser);
-			bytes = appendAnimations(bytes, keep.map((c) => clipToGlbAnimation(c, index).animation));
+			bytes = appendAnimations(bytes, keep.map((c) => clipToGlbAnimation(c, index, { from: objectOf(uuid), to: parsed.root }).animation));
 		}
 		let root = parsed.root;
 		let animations = parsed.animations;

@@ -287,6 +287,6 @@ export async function convertToMesh(uuids, options = {}) {
 	// 107b-small: the agent's convert leaves the person's selection alone (selecting is show's, under its own question)
 	if (options.select !== false) applySelectionSet([mesh.uuid]);
 	if (options.report) options.report({ uuid: mesh.uuid, name: mesh.name, merged: sources.length, slots: materials.length, drawGroups: Math.max(1, merged.groups.length) });
-	else showToast(`Merged ${sources.length} meshes into "${mesh.name}"`);
+	else showToast(`Merged ${sources.length} meshes into "${mesh.name}"` + (sources.some(({ mesh: m }) => m.morphTargetInfluences?.length) ? '. Its face shapes (shape keys) are not kept; Undo brings them back' : ''));
 	return mesh.uuid;
 }

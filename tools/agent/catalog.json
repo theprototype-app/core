@@ -5522,6 +5522,10 @@
 									],
 									"description": "menu = the mouse is free to click this screen in Play"
 								},
+								"showBest": {
+									"type": "boolean",
+									"description": "false = no automatic time / score / best card on this \"over\" screen"
+								},
 								"active": {
 									"type": "boolean",
 									"description": "the screen that shows by default"
@@ -5689,6 +5693,10 @@
 										"menu"
 									],
 									"description": "menu = the mouse is free to click this screen in Play"
+								},
+								"showBest": {
+									"type": "boolean",
+									"description": "false = no automatic time / score / best card on this \"over\" screen"
 								},
 								"active": {
 									"type": "boolean",
@@ -17620,6 +17628,9 @@
 													"menu"
 												],
 												"description": "menu = the mouse is free to click this screen in Play"
+											},
+											"showBest": {
+												"description": "false = no automatic time / score / best card on this \"over\"…"
 											},
 											"active": {
 												"description": "the screen that shows by default"

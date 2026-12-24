@@ -26,6 +26,7 @@ export default {
 									description: 'show this screen while the game is menu / playing / paused / over ("" = only when a hudscreen node shows it)'
 								},
 								input: { type: 'string', enum: ['game', 'menu'], description: 'menu = the mouse is free to click this screen in Play' },
+								showBest: { type: 'boolean', description: 'false = no automatic time / score / best card on this "over" screen' },
 								active: { type: 'boolean', description: 'the screen that shows by default' },
 								elements: {
 									type: 'array',
@@ -114,6 +115,7 @@ export default {
 									description: 'show this screen while the game is menu / playing / paused / over ("" = only when a hudscreen node shows it)'
 								},
 								input: { type: 'string', enum: ['game', 'menu'], description: 'menu = the mouse is free to click this screen in Play' },
+								showBest: { type: 'boolean', description: 'false = no automatic time / score / best card on this "over" screen' },
 								active: { type: 'boolean', description: 'the screen that shows by default' }
 							}
 						}

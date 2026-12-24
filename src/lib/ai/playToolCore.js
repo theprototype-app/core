@@ -212,10 +212,10 @@ export function firedSince(before, after, nodeOf, nameOf) {
 	return rows.sort((a, b) => /** @type {number} */ (a.at) - /** @type {number} */ (b.at)).map(({ at: _a, ...r }) => r);
 }
 
-/** the game shell in a few fields (inspect's `game` view) @param {any} g */
-export function gameFacts(g) {
+/** the game shell in a few fields (inspect's `game` view) @param {any} g @param {any} [result] roundBest.js resultFacts */
+export function gameFacts(g, result = null) {
 	const vars = Object.fromEntries(Object.entries(g?.vars ?? {}).slice(0, 40));
-	return { state: g?.state, round: g?.round, ...(g?.outcome ? { outcome: g.outcome } : {}), vars };
+	return { state: g?.state, round: g?.round, ...(g?.outcome ? { outcome: g.outcome } : {}), ...(result ? { result } : {}), vars };
 }
 
 /** the HUD's live values (inspect's `hud` view) @param {Record<string, any> | null | undefined} runtime */

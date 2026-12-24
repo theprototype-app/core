@@ -51,3 +51,4 @@ HUD documents, their sync, element kinds, input values, flow nodes, actions and 
 - **Find an element in the live viewport by rect.** A `pointer-events: none` box is invisible to `elementsFromPoint`. (`hudViewportDrag.js`)
 - **The eyedropper seam is two write-once stores with a token (`hudPickArm` / `hudPickResult`), not a callback.** The field lives in the node editor and the artboard in the HUD editor, and a second armed field must not consume the first one's answer.
 - **Build the palette and the artboard's Add submenu from the same `paletteGroups()`.**
+- **The finish card is LOCAL and one lazy file.** `RoundResult.svelte` + `roundBest.js` + `roundBestRuntime.js` load with the first round played; the headset and the AI read `hudDocs.roundCard`, never the rules file (it would pull them into another lazy group). Time counts on a won round only. Suites `round-best`, `round-best-export`.

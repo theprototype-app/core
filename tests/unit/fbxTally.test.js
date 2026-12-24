@@ -25,7 +25,7 @@ function binary(nodes, { zip = true, end = '\0' } = {}) {
 		const p = props.map(prop).flat(), head = [...new TextEncoder().encode(name)];
 		let here = at + 13 + head.length + size(p);
 		const inner = [];
-		for (const k of kids) { const b = build(k, here); here += size(b); inner.push(...b); }
+		for (const k of kids) { const b = build(k, here); here += size(b); for (const v of b) inner.push(v); }
 		if (kids.length) { inner.push(...new Array(13).fill(0)); here += 13; }
 		return [...u32(here), ...u32(props.length), ...u32(size(p)), head.length, ...head, ...p, ...inner];
 	};
@@ -196,6 +196,31 @@ describe.each(kinds)('a %s FBX', (kind, make) => {
 		expect(at((i) => step(Math.max(0, i - 1)))).toBe(false);
 		expect(fbxWithinLimits(make(rigged({ keys: 5000, axes: [step, (i) => step(i) + 5, (i) => step(Math.max(0, i - 1))] })))).toBe(true);
 	}, 20_000);
+	it('the times of a curve are its own, not those of a record inside it', () => {
+		const step = (i) => i * 1e9, off = (i) => step(i) + 5e8, twice = (i) => step(Math.max(0, i - 1));
+		const file = (first, keys = 100_000) => {
+			const nodes = rigged({ keys, axes: [first, step, step] });
+			const curve = /** @type {any} */ (nodes[1][2]).find((n) => n[0] === 'AnimationCurve');
+			curve[2].push(['Zzz', [0], [['KeyTime', [Float64Array.from({ length: keys }, (_, i) => step(i))]]]]);
+			return fbxWithinLimits(make(nodes));
+		};
+		expect(file(step)).toBe(true);
+		expect(file(off)).toBe(false);
+		expect(file(twice)).toBe(false);
+		expect(file(off, 5000)).toBe(true);
+	}, 20_000);
+	it('records lie in each other a few deep, not hundreds', () => {
+		const deep = (n, many = 1) => {
+			let node = /** @type {any} */ (['Deep', [1], Array.from({ length: many }, () => ['KeyTime', [new Float64Array(0)]])]);
+			for (let i = 1; i < n; i++) node = ['Deep', [1], [node]];
+			return make(object(node));
+		};
+		expect(fbxWithinLimits(deep(40))).toBe(true);
+		expect(fbxWithinLimits(deep(200))).toBe(false);
+		const file = deep(50, 20_000), from = performance.now();
+		fbxWithinLimits(file);
+		expect(performance.now() - from).toBeLessThan(5000);
+	}, 20_000);
 	it('a skinned mesh that many models hold has a skeleton for each', () => {
 		expect(fbxWithinLimits(make(rigged({ models: 50, bones: 100 })))).toBe(true);
 		expect(fbxWithinLimits(make(rigged({ models: 2000, bones: 600 })))).toBe(false);
@@ -245,9 +270,25 @@ describe('which reader a file gets', () => {
 	it('a text list that ends and goes on in the next line is read anew each time', () => {
 		const file = (lines, line) => new TextEncoder().encode('Objects:  {\n\tGeometry: 1, "a", "Mesh" {\n\t\tNormals: *3 {\n\t\t\ta: 0' + (line.endsWith(',') ? ',' : '') + ('\n' + line).repeat(lines) + '\n\t\t}\n\t}\n}');
 		expect(fbxWithinLimits(file(40_000, '0,0'))).toBe(false);
+		expect(fbxWithinLimits(file(10_000, '0,0'))).toBe(false); // each number is written out as a text and read again
 		expect(fbxWithinLimits(file(40_000, '0,0,'))).toBe(true);
 		expect(fbxWithinLimits(file(2000, ',0,0,0,0'))).toBe(true);
 	});
+	it('a text list given twice is the last one', () => {
+		const file = (/** @type {number[]} */ ...cuts) => {
+			let out = new TextDecoder().decode(text(rigged({ keys: 100_000, axes: [(i) => i * 1e9, (i) => i * 1e9] })));
+			let at = 0;
+			for (const cut of cuts) {
+				at = out.indexOf('KeyTime:', at) + 1;
+				let to = at;
+				for (let i = 0; i < cut; i++) to = out.indexOf(',\n', to + 1);
+				if (cut) out = out.slice(0, to) + '\n\t\t\ta: ' + out.slice(to + 2);
+			}
+			return new TextEncoder().encode(out);
+		};
+		expect(fbxWithinLimits(file(0, 0))).toBe(true);
+		expect(fbxWithinLimits(file(1, 2))).toBe(false);
+	}, 20_000);
 	it('a text file holds as many numbers as a binary one may, whatever they are for', () => {
 		const file = (n) => new TextEncoder().encode('Objects:  {\n\tGeometry: 1, "a", "Mesh" {\n\t\tNormals: *3 {\n\t\t\ta: ' + '0,'.repeat(n) + '0\n\t\t}\n\t}\n}');
 		expect(fbxWithinLimits(file(1000))).toBe(true);

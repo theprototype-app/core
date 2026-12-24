@@ -30,6 +30,10 @@ const MAX_STEPS = 200_000_000;
 const NUMBERED = new Set(['AnimationStack', 'AnimationLayer', 'AnimationCurveNode', 'AnimationCurve']);
 /** How often one pair of objects may be connected (real files: once or a few times). */
 const MAX_FBX_REPEATS = 1000;
+/** How deep records may lie in each other (real files: under 10). */
+const MAX_FBX_DEPTH = 64;
+/** The characters of a number three wrote back into a text, about: what reading it again costs. */
+const NUMBER_TEXT = 20;
 /** The highest order a NURBS curve may have (modelling tools stay under 10). */
 const MAX_NURBS_ORDER = 64;
 /** The arrays whose numbers matter to fbxTally, not only their length. */
@@ -80,6 +84,7 @@ export function fbxTally() {
 	return {
 		/** a record begins @param {string} name */
 		open(name) {
+			if (open.length >= MAX_FBX_DEPTH) throw new Error('depth');
 			open.push({ ids: [name], numbered: false, corners: 0, squares: 0, blend: false, skin: false, size: 0, spread: 0, times: 0, straight: false, all: 0, cuts: 0, uvs: 0, colour: false });
 			// the object round it: a direct child of the top record
 			const owner = open[1] ?? open[0];
@@ -128,6 +133,10 @@ export function fbxTally() {
 				run = 0;
 			};
 			return {
+				/** the list begins anew: three keeps the last one only */
+				again() {
+					rising = false;
+				},
 				/** @param {number} v */
 				add(v) {
 					count++;
@@ -158,10 +167,11 @@ export function fbxTally() {
 					if (run) face(); // three collects the corners of a face that never closes too
 					let spread = 0;
 					if (named) for (const n of named) spread += n * n;
-					for (const record of open) {
-						record.spread = Math.max(record.spread, Math.sqrt(spread));
-						if (name === 'KeyTime') record.times = rising ? markA * PRIME + markB + 1 : NaN; // a time that comes twice: like no other list
-					}
+					spread = Math.sqrt(spread);
+					if (spread) for (const record of open) record.spread = Math.max(record.spread, spread);
+					// only the curve's own list, as three reads it: not one in a record inside it
+					const curve = open[open.length - 2];
+					if (name === 'KeyTime' && curve) curve.times = rising && curve.times === 0 ? markA * PRIME + markB + 1 : NaN; // a time that comes twice, a second list: like no other
 					if (name === 'PolygonVertexIndex') {
 						for (const record of open) {
 							record.corners = Math.max(record.corners, sum);
@@ -198,7 +208,7 @@ export function fbxTally() {
 				raise(squares, key, record.squares);
 				raise(sizes, key, record.size);
 				raise(spreads, key, record.spread);
-				if (record.times) times.set(key, times.has(key) && times.get(key) !== record.times ? NaN : record.times);
+				if (name === 'AnimationCurve') times.set(key, times.has(key) && times.get(key) !== record.times ? NaN : record.times || NaN);
 				if (name === 'AnimationCurveNode') straight.set(key, record.straight && straight.get(key) !== false);
 				if (record.blend) blends.add(key);
 				if (record.skin) skins.add(key);
@@ -370,7 +380,7 @@ const LINE_RULES = [];
 function textWithinLimits(bytes) {
 	const tally = fbxTally();
 	/** @type {string[]} */ const names = [];
-	/** the array of each open record: where its numbers go, and the last one, which may go on in the next line `done`: its last line had no comma at the end @type {({ sum: ReturnType<typeof tally.array> | null, rest: string, many: number, done: boolean } | null)[]} */
+	/** the array of each open record: where its numbers go, and the last one, which may go on in the next line `done`: its last line had no comma at the end @type {({ sum: ReturnType<typeof tally.array> | null, rest: string, many: number, done: boolean, begun: boolean } | null)[]} */
 	const arrays = [];
 	/** what each open array says it holds, as far as the text could hold it */ const claims = /** @type {number[]} */ ([]);
 	let room = bytes.length / 2;
@@ -383,9 +393,11 @@ function textWithinLimits(bytes) {
 	/** more of an array, number by number @param {number} depth @param {string} line @param {boolean} fresh a new list, not the last number going on */
 	const more = (depth, line, fresh) => {
 		const name = names[depth - 1];
-		const array = (arrays[depth - 1] ??= { sum: TALLIED.has(name) ? tally.array(name, claims[depth - 1]) : null, rest: '', many: 0, done: true });
+		const array = (arrays[depth - 1] ??= { sum: TALLIED.has(name) ? tally.array(name, claims[depth - 1]) : null, rest: '', many: 0, done: true, begun: false });
 		// three makes a list of it at such a line, and a text again for the next one
-		if (!fresh && array.done) tally.work(array.many + 1);
+		if (!fresh && array.done) tally.work((array.many + 1) * NUMBER_TEXT);
+		if (fresh && array.begun) array.sum?.again();
+		array.begun = true;
 		array.done = !line.endsWith(',');
 		if (fresh && array.rest) {
 			number(array, array.rest);

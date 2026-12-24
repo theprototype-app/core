@@ -2,6 +2,7 @@
 // Who grows the coats: one job for each worker, a clock that starts with the job, and a bad job that takes no other with it.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { cornersOf } from '../../src/lib/fur/furCore.js';
+import { weld, weldNormals } from '../../src/lib/fur/coatCore.js';
 import { coatByRule } from '../../src/lib/fur/coatRule.js';
 
 let made, W;
@@ -106,6 +107,21 @@ describe('odd meshes', () => {
 		expect(cornersOf({ index: { itemSize: 16, count: 6, array: long } })).toBe(undefined);
 		expect(cornersOf({ index: { itemSize: 1, count: 6, array: long, isInterleavedBufferAttribute: true } })).toBe(undefined);
 		expect(cornersOf({ index: null })).toBe(null);
+	});
+	it('points are matched as fast whatever their numbers are, and the same places are one', () => {
+		const n = 100000;
+		let q = 7;
+		const some = () => (q = (q * 16807) % 2147483647) / 2147483647 - 0.5;
+		const time = (/** @type {Float32Array} */ p) => {
+			const t = process.cpuUsage().user;
+			const { id } = weld(p);
+			expect(id.length).toBe(n);
+			return process.cpuUsage().user - t;
+		};
+		const plain = Math.max(time(Float32Array.from({ length: n * 3 }, some)), 20000);
+		for (const size of [1e18, 1e30, NaN, Infinity]) expect(time(Float32Array.from({ length: n * 3 }, () => some() * size))).toBeLessThan(plain * 8);
+		expect([...weld(Float32Array.of(1, 2, 3, -0, 0, 0, 1, 2, 3.000001, 0, -0, NaN)).id]).toEqual([0, 1, 0, 1]);
+		expect(weldNormals(new Float32Array(30), new Float32Array(6)).length).toBe(30);
 	});
 	it('a tail of very many bones is no more work than one of 64', () => {
 		const n = 3000;

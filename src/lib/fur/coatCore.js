@@ -1,6 +1,8 @@
 // WHERE EACH HAIR STANDS (pure, lazy): roots spread over a mesh with a length, a way to lie and a tuft each.
 import { scatterRoots } from '../hair/strandsCore.js';
 
+/** places one point is compared with at most: whatever the numbers are, matching them takes no longer */
+const STEPS = 64;
 /** the last ones looked at: a coat asks five times for the same points @type {WeakMap<Float32Array, { id: Int32Array, count: number }>} */
 const welded = new WeakMap();
 /** Which points are at one place (to 1/100000), numbered in their order. @param {Float32Array} position @returns {{ id: Int32Array, count: number }} */
@@ -12,13 +14,22 @@ export function weld(position) {
 	const size = 2 ** Math.ceil(Math.log2(n * 2 + 2));
 	const table = new Int32Array(size); // 1 + the first point of a place
 	const place = new Float64Array(n * 3);
-	for (let i = 0; i < n * 3; i++) place[i] = Math.round(position[i] * 1e5) + 0;
+	for (let i = 0; i < n * 3; i++) place[i] = Math.round(position[i] * 1e5) + 0 || 0; // -0 and what is no number are 0
+	const bits = new Uint32Array(place.buffer); // all of a number counts: huge ones differ only in their upper half
 	let count = 0;
 	for (let i = 0; i < n; i++) {
 		const x = place[i * 3], y = place[i * 3 + 1], z = place[i * 3 + 2];
-		let h = (Math.imul(x | 0, 73856093) ^ Math.imul(y | 0, 19349663) ^ Math.imul(z | 0, 83492791)) >>> 0;
-		h = (h ^ (h >>> 15)) & (size - 1);
-		for (;;) {
+		let h = 0;
+		for (let k = i * 6; k < i * 6 + 6; k++) {
+			h = Math.imul(h ^ bits[k], 0x9e3779b1);
+			h ^= h >>> 15;
+		}
+		h &= size - 1;
+		for (let step = 0; ; step++) {
+			if (step === STEPS) {
+				id[i] = count++; // too crowded here: a place of its own
+				break;
+			}
 			const j = table[h] - 1;
 			if (j < 0) {
 				table[h] = i + 1;
@@ -45,7 +56,8 @@ export function weldNormals(position, normal, corner = 0.75) {
 	const { id, count } = weld(position);
 	const sum = new Float64Array(count * 3);
 	for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) sum[id[i] * 3 + k] += normal[i * 3 + k];
-	const out = new Float32Array(normal);
+	const out = new Float32Array(n * 3);
+	out.set(normal.subarray(0, n * 3));
 	for (let i = 0; i < n; i++) {
 		const j = id[i] * 3, x = sum[j], y = sum[j + 1], z = sum[j + 2];
 		const l = Math.hypot(x, y, z);

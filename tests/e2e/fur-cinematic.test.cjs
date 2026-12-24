@@ -159,6 +159,36 @@ h.run(async () => {
 	h.check(d.errors.length === 0 && !d.fx?.errors?.length, `1. no error (${JSON.stringify([d.errors, d.fx?.errors]).slice(0, 600)})`);
 	h.check(!d.state.notShown, `1. nothing is listed as not shown (${d.state.notShown || 'none'})`);
 
+	// a coat that is the first lit thing of a picture is prepared, then its shadow is drawn, then the coat itself
+	const between = await page.evaluate(async (name) => {
+		let scene;
+		window.__tp.test.v1.globalScene.subscribe((x) => (scene = x))();
+		const coat = scene.getObjectByName(name);
+		const { onBeforeRender, onAfterRender, renderOrder } = coat;
+		const open = [];
+		let [shadows, wrong] = [0, 0];
+		const now = () => [coat.geometry.instanceCount, (coat.strandUniforms ?? coat.furUniforms).hsView.value.x];
+		coat.renderOrder = -100;
+		coat.onBeforeRender = (...a) => {
+			onBeforeRender.apply(coat, a);
+			if (open.length) open[open.length - 1].between = true;
+			open.push({ was: now() });
+		};
+		coat.onAfterRender = (...a) => {
+			const o = open.pop();
+			if (o?.between) (shadows++, (wrong += now().some((x, i) => x !== o.was[i]) ? 1 : 0));
+			onAfterRender.apply(coat, a);
+		};
+		for (let i = 0; i < 40; i++) {
+			coat.shadowShape = (coat.shadowShape ?? 0) + 1;
+			await new Promise((f) => requestAnimationFrame(f));
+		}
+		Object.assign(coat, { onBeforeRender, onAfterRender, renderOrder });
+		return { shadows, wrong };
+	}, 'fur-coat');
+	h.check(between.shadows > 0, `1. premise: its shadow was drawn between its preparing and its drawing (${between.shadows} pictures)`);
+	h.check(between.wrong === 0, `1. and it is drawn as prepared, not as its shadow (${between.wrong} pictures wrong)`);
+
 	// ---- 2
 	await page.evaluate(() => void window.__tp.test.v1.cinematicState.setCinematic(false));
 	await h.eventually(() => mode(page), (m) => m === 'off', '2. the view went off', 60000);

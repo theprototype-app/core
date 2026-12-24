@@ -8,6 +8,7 @@ import { get } from 'svelte/store';
 import { globalCamera, globalRenderer, globalScene } from '../../stores/sceneStore';
 import { shadowTier } from '../environment';
 import { markShadowsDirty } from '../render/shadowUpdates.js';
+import { drawnAsPrepared } from '../render/shadowBetween.js';
 import { arraysChanged } from '../arrayTick.js';
 import { fine } from '../render/view.js';
 import { hasWind, windRt } from '../wind/windField.js';
@@ -553,6 +554,18 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			// a map is drawn once and kept while nothing moves (render/shadowUpdates.js), and the first one came before the hairs were in their place
 			if (cast === 'no' && shown && u.fuForm.value.x > 0) cast = 'due'; // said between frames, in see(): in here other passes of this frame follow, with things hidden
 		};
+
+		drawnAsPrepared(parts, (camera) => {
+			const meshes = soft ? [...parts, soft.mesh] : parts;
+			const counts = meshes.map((m) => m.geometry.instanceCount);
+			const was = [u.hsView.value.x, u.hsView.value.w, u.hsForm.value.w, u.fuForm.value.x, u.fuSoft.value, drawn, under?.w];
+			return () => {
+				meshes.forEach((m, i) => (m.geometry.instanceCount = counts[i]));
+				[u.hsView.value.x, u.hsView.value.w, u.hsForm.value.w, u.fuForm.value.x, u.fuSoft.value, drawn] = was;
+				if (under) under.w = was[6];
+				field?.look(q3.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(m4.copy(whole).invert()));
+			};
+		});
 
 		/** @param {import('./furCore.js').Fur} f @param {number} [whole] how long its animal is now */
 		function write(f, whole = span) {

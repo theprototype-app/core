@@ -5,7 +5,7 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { globalRenderer, globalScene } from '../../stores/sceneStore';
+import { globalCamera, globalRenderer, globalScene } from '../../stores/sceneStore';
 import { shadowTier } from '../environment';
 import { markShadowsDirty } from '../render/shadowUpdates.js';
 import { arraysChanged } from '../arrayTick.js';
@@ -35,8 +35,27 @@ const WAY = { back: [0, -0.35, -1], down: [0, -1, -0.15], up: [0, 1, 0], out: [0
 
 /** mesh -> its coat @type {Map<any, { key: string, next: string, since: number, geometry: any, holder: any, coat: any }>} */
 const coats = new Map();
-/** mesh -> the coat a worker grows for it; until it is ready the old one stays @type {Map<any, { key: string, geometry: any, holder: any, plan: NonNullable<ReturnType<typeof grow>>, grown: import('./furGrow.js').Grown | null, ready: boolean }>} */
+/** mesh -> the coat a worker grows for it; until it is ready the old one stays @type {Map<any, { key: string, geometry: any, holder: any, plan: NonNullable<ReturnType<typeof grow>>, grown: import('./furGrow.js').Grown | null, ready: boolean, coat: any }>} */
 const jobs = new Map();
+/** @param {any} mesh */
+function drop(mesh) {
+	jobs.get(mesh)?.coat?.dispose(); // finished, never shown
+	jobs.delete(mesh);
+}
+/** kinds of coat whose programs this renderer has linked @type {WeakMap<any, Set<string>>} */
+const linked = new WeakMap();
+/** Link a coat's programs before its first picture: that one frame waited 180 ms for the driver. @param {any} coat @returns {Promise<any> | null} null = nothing to wait for */
+function link(coat) {
+	const [renderer, camera, scene] = [get(globalRenderer), get(globalCamera), get(globalScene)];
+	if (!renderer?.isWebGLRenderer || !camera || !scene || !coat.parts.length) return null;
+	const kind = coat.parts.map((/** @type {any} */ m) => [m.name, m.children.length, ...Object.keys(m.material.defines), m.material.vertexColors].join()).join('|');
+	const known = linked.get(renderer) ?? new Set();
+	if (known.has(kind)) return null;
+	linked.set(renderer, known.add(kind));
+	const all = new THREE.Group();
+	all.children = coat.parts; // only to be walked: they stay nobody's children
+	return import('../render/warm.js').then((W) => W.warmPrograms(renderer, all, camera, scene, { timeoutMs: 1500 })).catch(() => {}); // unlinked it draws all the same, a frame late
+}
 /** the last answer for a geometry: a herd of one model is grown once @type {WeakMap<any, { ask: string, answer: Promise<import('./furGrow.js').Grown | null> }>} */
 const recent = new WeakMap();
 /** @type {ReturnType<typeof furGovernor> | null} */
@@ -624,7 +643,7 @@ export function scanFur(list, skinOf = () => null) {
 			coats.delete(m);
 			recent.delete(m.geometry);
 		}
-	for (const m of jobs.keys()) if (!wanted.has(m)) jobs.delete(m);
+	for (const m of jobs.keys()) if (!wanted.has(m)) drop(m);
 	let layered = l.layered;
 	let until = 0; // one coat a look, and more while they are small: an animal of twenty parts does not come up piece by piece
 	for (const { m: mesh, fur, share, h } of chosen) {
@@ -663,7 +682,7 @@ export function scanFur(list, skinOf = () => null) {
 			continue;
 		}
 		let work = jobs.get(mesh);
-		if (work && (work.key !== key || work.geometry !== mesh.geometry || work.holder !== holder)) work = void jobs.delete(mesh); // its answer comes too late
+		if (work && (work.key !== key || work.geometry !== mesh.geometry || work.holder !== holder)) work = void drop(mesh); // its answer comes too late
 		if (work && !work.ready) continue;
 		until ||= performance.now() + 6;
 		/** @type {any} */
@@ -675,7 +694,7 @@ export function scanFur(list, skinOf = () => null) {
 				const asked = JSON.stringify(ask);
 				let old = recent.get(mesh.geometry);
 				if (old?.ask !== asked) recent.set(mesh.geometry, (old = { ask: asked, answer: growAway(plan.job) }));
-				const mine = { key, geometry: mesh.geometry, holder, plan, grown: /** @type {any} */ (null), ready: false };
+				const mine = { key, geometry: mesh.geometry, holder, plan, grown: /** @type {any} */ (null), ready: false, coat: /** @type {any} */ (null) };
 				jobs.set(mesh, mine);
 				old.answer.then((grown) => {
 					[mine.grown, mine.ready] = [grown, true];
@@ -683,7 +702,18 @@ export function scanFur(list, skinOf = () => null) {
 				});
 				continue;
 			}
-			coat = plan?.build(work?.grown ?? null) ?? null;
+			coat = work?.coat ?? plan?.build(work?.grown ?? null) ?? null;
+			const wait = work && coat && !work.coat ? link(coat) : null;
+			if (work && wait) {
+				const mine = work;
+				[mine.coat, mine.grown, mine.ready] = [coat, null, false];
+				wait.then(() => {
+					mine.ready = true;
+					if (jobs.get(mesh) === mine) arraysChanged();
+				});
+				continue;
+			}
+			if (work) work.coat = null; // it is shown now
 			coat?.write(fur, span); // the numbers may have moved on meanwhile
 		} catch (err) {
 			console.log('fur could not grow', err); // not tried again until its shape changes

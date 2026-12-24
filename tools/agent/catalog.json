@@ -4818,7 +4818,7 @@
 		{
 			"name": "settle_objects",
 			"title": "Settle objects into the ground",
-			"description": "Make things look like they belong to the ground they stand on, not placed ON it: each sinks a little by size and shape, and one mesh \"Settled ground\" in the ground's own material banks earth against them, with bare soil, a dark foot, crumbs, and blades and dead leaves where the ground is green or brown; scatter at their feet is thinned. Use it LAST, outdoors, after the things have their final place: rocks, logs, crates, tents, posts on a terrain, a plane or any wide surface (not indoor floors). After moving one, call it again: it replaces the old earth. The ground is never edited; remove: true takes the earth away. One undo step.",
+			"description": "Make things belong to the ground they stand on: each sinks a little by size and shape, and one mesh \"Settled ground\" in the ground's own material banks earth against them, with bare soil, a dark foot, crumbs, grass and dead leaves; scatter at their feet is thinned. Use it LAST, outdoors: rocks, logs, crates, tents on a terrain, a plane or any wide surface. After moving one, call it again: the old earth is replaced. The ground is never edited. One undo step.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -4827,7 +4827,7 @@
 						"items": {
 							"type": "string"
 						},
-						"description": "uuids, 1 to 60; things that stand near each other in one call"
+						"description": "uuids, 1 to 60"
 					},
 					"amount": {
 						"type": "number",
@@ -4841,11 +4841,11 @@
 					},
 					"grass": {
 						"type": "boolean",
-						"description": "blades at the foot (default: where the ground is green)"
+						"description": "default: where the ground is green"
 					},
 					"litter": {
 						"type": "boolean",
-						"description": "dead leaves at the foot (default: on brown and green ground)"
+						"description": "dead leaves (default: on brown and green ground)"
 					},
 					"remove": {
 						"type": "boolean",

@@ -563,15 +563,15 @@ export default {
 			marks: {},
 			actionBrief: 'Beds things into the ground they stand on: earth, soil, shade.',
 			description:
-				'Make things look like they belong to the ground they stand on, not placed ON it: each sinks a little by size and shape, and one mesh "Settled ground" in the ground\'s own material banks earth against them, with bare soil, a dark foot, crumbs, and blades and dead leaves where the ground is green or brown; scatter at their feet is thinned. Use it LAST, outdoors, after the things have their final place: rocks, logs, crates, tents, posts on a terrain, a plane or any wide surface (not indoor floors). After moving one, call it again: it replaces the old earth. The ground is never edited; remove: true takes the earth away. One undo step.',
+				'Make things belong to the ground they stand on: each sinks a little by size and shape, and one mesh "Settled ground" in the ground\'s own material banks earth against them, with bare soil, a dark foot, crumbs, grass and dead leaves; scatter at their feet is thinned. Use it LAST, outdoors: rocks, logs, crates, tents on a terrain, a plane or any wide surface. After moving one, call it again: the old earth is replaced. The ground is never edited. One undo step.',
 			parameters: {
 				type: 'object',
 				properties: {
-					objects: { type: 'array', items: { type: 'string' }, description: 'uuids, 1 to 60; things that stand near each other in one call' },
+					objects: { type: 'array', items: { type: 'string' }, description: 'uuids, 1 to 60' },
 					amount: { type: 'number', minimum: 0.1, maximum: 2, description: 'how much earth (default 1)' },
 					sink: { type: 'boolean', description: 'false: leave their heights as they are' },
-					grass: { type: 'boolean', description: 'blades at the foot (default: where the ground is green)' },
-					litter: { type: 'boolean', description: 'dead leaves at the foot (default: on brown and green ground)' },
+					grass: { type: 'boolean', description: 'default: where the ground is green' },
+					litter: { type: 'boolean', description: 'dead leaves (default: on brown and green ground)' },
 					remove: { type: 'boolean', description: 'only take their settled ground away' }
 				},
 				required: ['objects']

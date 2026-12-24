@@ -1,5 +1,5 @@
 // B1 SETTLE INTO THE GROUND: the patch itself, as plain arrays. Pure like settleCore.js. World space, metres.
-import { clamp, ss, noise2, fbm2, random, distance, solidity, eachPoint, underside, bedding, bankOf, thinGrid } from './settleCore.js';
+import { clamp, ss, noise2, fbm2, random, distance, solidity, eachPoint, underside, bedding, bankOf, slopes, thinGrid } from './settleCore.js';
 
 /** the most triangles one settle may make: about 1 MB in a saved scene */
 export const MAX_TRIANGLES = 32000;
@@ -9,6 +9,8 @@ const MAX_CELLS = 1024;
 /** how far the rim goes under the ground, and how far the patch stays above it everywhere else */
 const TUCK = 0.006;
 const OVER = 0.005;
+/** the steepest the earth lies */
+const STEEP = 0.65;
 
 /**
  * @typedef {{tris: Float32Array, min: number[], max: number[], fixed?: boolean}} Thing world triangles, 9 numbers each
@@ -89,10 +91,12 @@ export function settleCluster(things, ground, opts = {}) {
 	const N = g.w * g.h;
 	const lift = new Float32Array(N);
 	const cap = new Float32Array(N).fill(1e9);
+	const fill = new Float32Array(N).fill(-1); // earth that closes a gap under a thing
 	const earth = new Float32Array(N);
 	const light = new Float32Array(N).fill(1);
 	const show = new Float32Array(N); // 1 = the patch covers this point, 0 = its rim is under the ground
 	const inside = new Uint8Array(N);
+	const edge = new Float32Array(N).fill(1e9); // the same from the outline you see: a log touches further in than its side reaches
 	const ring = new Float32Array(N).fill(1e9); // metres to the nearest thing over that thing's reach
 	const lump = Math.max(0.05, 5 * g.cell);
 	/** @type {{move: number, near: boolean, size: number, reach: number, bank: number, at: number[]}[]} */
@@ -115,11 +119,14 @@ export function settleCluster(things, ground, opts = {}) {
 		const { bank, reach } = bankOf(bed.size, amount);
 		settled.push({ move, near: bed.near, size: bed.size, reach, bank, at: [(t.min[0] + t.max[0]) / 2, (t.min[2] + t.max[2]) / 2] });
 		if (!bed.near) continue;
+		const low = under.low.reduce((a, v) => Math.min(a, v), 1e9);
 		const touch = new Uint8Array(H.length);
 		let any = false;
 		for (let k = 0; k < H.length; k++) if (under.low[k] + move < H[k] + Math.max(0.006, 0.3 * bank)) any = !!(touch[k] = 1);
 		if (!any) continue;
 		const far = distance(touch, win.w, win.h);
+		const hang = 0.5 * Math.min(height, bed.size);
+		const seenFrom = distance(touch.map((v, k) => (v || under.low[k] + move < H[k] + hang ? 1 : 0)), win.w, win.h);
 		const out = distance(touch.map((v) => 1 - v), win.w, win.h);
 		for (let j = 0; j < win.h; j++)
 			for (let i = 0; i < win.w; i++) {
@@ -132,19 +139,32 @@ export function settleCluster(things, ground, opts = {}) {
 				const wob = fbm2(x / (0.45 * reach + 0.05), z / (0.45 * reach + 0.05), 31); // the edge is never a ring
 				const q = d / (reach * (0.82 + 0.45 * wob));
 				if (q < ring[k]) ring[k] = q;
+				const s = Math.max(0, seenFrom[w] * g.cell - 0.5 * g.cell);
+				edge[k] = Math.min(edge[k], s / reach);
 				if (q >= 1) continue;
 				const uneven = 0.62 + 0.3 * noise2(x / (0.9 * reach), z / (0.9 * reach), 51) + 0.16 * noise2(x / (0.25 * reach + 0.02), z / (0.25 * reach + 0.02), 52);
-				const up = 1.05 * bank * uneven * Math.exp(-q / 0.17) + 0.2 * bank * uneven * Math.exp(-((q / 0.55) ** 2));
+				const up = 1.05 * bank * uneven * Math.exp(-q / 0.2) + 0.2 * bank * uneven * Math.exp(-((q / 0.55) ** 2));
 				if (up > lift[k]) lift[k] = up;
 				const patchy = fbm2(x / (0.2 * reach + 0.03), z / (0.2 * reach + 0.03), 77) * 0.5 + 0.5;
-				const bare = clamp((1 - ss(0.1, 0.85, q + 0.6 * (patchy - 0.5))) * (0.85 + 0.4 * patchy), 0, 1) * Math.min(1, 0.4 + 0.6 * amount);
+				const bare = clamp((1 - ss(0.06, 0.6, q + 0.55 * (patchy - 0.5))) * (0.8 + 0.4 * patchy), 0, 1) * Math.min(1, 0.4 + 0.6 * amount);
 				earth[k] = 1 - (1 - earth[k]) * (1 - bare);
-				light[k] *= 1 - 0.45 * Math.exp(-d / (0.07 * reach + 0.01)) - 0.22 * Math.exp(-q / 0.35) * (1 - ss(0.6, 0.95, q));
+				light[k] = Math.min(light[k], 1 - 0.55 * Math.exp(-s / (0.1 * reach + 0.014)), 1 - 0.32 * Math.exp(-d / (0.01 * bed.size + 0.012)) - 0.5 * Math.exp(-d / (0.055 * reach + 0.014)) - 0.14 * Math.exp(-q / 0.26) * (1 - ss(0.55, 0.9, q)));
 				show[k] = Math.max(show[k], 1 - ss(0.84, 1, q));
 				if (touch[w] && out[w] > 2.5) inside[k] = 1;
+				const hole = under.low[w] + move - H[w];
+				// under a round side little sky is left
+				if (hole < 0.5 * bed.size) light[k] = Math.min(light[k], 0.4 + 0.6 * ss(0, 0.5 * bed.size, hole));
+				if (hole > 0 && hole < 1.1 * bank && under.low[w] < low + 0.045) fill[k] = Math.max(fill[k], hole + 0.004);
 				if (under.floor[w] < 1e8 && under.low[w] + move < H[w] + 1.5 * bank) cap[k] = Math.min(cap[k], under.floor[w] + move - 0.003);
 			}
 	}
+	// the earth comes up to a thing's low side, and falls off gently where it must stay under a floor
+	slopes(fill, g.w, g.h, STEEP * g.cell, -1);
+	for (let k = 0; k < N; k++) {
+		lift[k] = Math.max(lift[k], fill[k]);
+		cap[k] = Number.isNaN(G.y[k]) ? 1e9 : cap[k] - G.y[k];
+	}
+	slopes(cap, g.w, g.h, STEEP * g.cell, 1);
 	// clods, only where the earth is bare
 	const Y = new Float32Array(N);
 	for (let k = 0; k < N; k++) {
@@ -152,8 +172,9 @@ export function settleCluster(things, ground, opts = {}) {
 		const z = g.z0 + Math.floor(k / g.w) * g.cell;
 		if (show[k] > 0) lift[k] += earth[k] * show[k] * Math.min(0.009, 0.0022 + 0.09 * lift[k]) * (0.6 * noise2(x / lump, z / lump, 5) + 0.4 * noise2((2.3 * x) / lump, (2.3 * z) / lump, 6) + 0.6);
 		lift[k] = lift[k] * show[k] + (OVER + TUCK) * show[k] - TUCK;
-		const y = Number.isNaN(G.y[k]) ? 0 : G.y[k];
-		Y[k] = Math.min(y + lift[k], cap[k]);
+		lift[k] = Math.min(lift[k], cap[k]);
+		cap[k] += Number.isNaN(G.y[k]) ? 0 : G.y[k];
+		Y[k] = (Number.isNaN(G.y[k]) ? 0 : G.y[k]) + lift[k];
 	}
 
 	// ---- the surface
@@ -201,11 +222,11 @@ export function settleCluster(things, ground, opts = {}) {
 			seen(k).forEach((/** @type {number} */ v, /** @type {number} */ i) => (mean[i] += v));
 		}
 	for (let i = 0; i < 3; i++) mean[i] = samples ? mean[i] / samples : 0.4;
-	/** what the vertex colour must be for the soil to show through this ground @param {number} k */
-	const soilTint = (k) => {
-		const c = seen(k);
-		return soilOf(mean).map((/** @type {number} */ v, /** @type {number} */ i) => clamp(v / Math.max(0.01, c[i]), 0, 2.5));
-	};
+	// one tint, never lighter than the ground: its picture stays sharp and keeps its own colours
+	const soil = soilOf(mean);
+	const lum = (/** @type {number[]} */ c) => 0.21 * c[0] + 0.72 * c[1] + 0.07 * c[2];
+	const damp = lum(soil) / Math.max(0.004, lum(mean));
+	const tint = soil.map((/** @type {number} */ v, /** @type {number} */ i) => clamp(0.55 * damp + (0.45 * v) / Math.max(0.004, mean[i]), 0.42, 0.96));
 	const own = (/** @type {number} */ k) => (ground.col ? [corner(ground.col, 3, k, 0), corner(ground.col, 3, k, 1), corner(ground.col, 3, k, 2)] : [1, 1, 1]);
 	const id = new Int32Array(N).fill(-1);
 	const point = (/** @type {number} */ k) => {
@@ -233,7 +254,7 @@ export function settleCluster(things, ground, opts = {}) {
 		normal.push(nx / l, 1 / l, nz / l);
 		uv.push(corner(ground.uv, 2, k, 0), corner(ground.uv, 2, k, 1));
 		const e = earth[k] * show[k];
-		const s = e > 0 ? soilTint(k) : [1, 1, 1];
+		const s = e > 0 ? tint : [1, 1, 1];
 		const grain = 1 + e * 0.3 * noise2(x / (0.45 * lump), z / (0.45 * lump), 9);
 		const o = own(k);
 		for (let c = 0; c < 3; c++) color.push(o[c] * (1 + (s[c] - 1) * e) * (1 + (light[k] - 1) * show[k]) * grain);
@@ -253,13 +274,26 @@ export function settleCluster(things, ground, opts = {}) {
 	// ---- crumbs of earth and blades of grass at the foot
 	const kAt = (/** @type {number} */ x, /** @type {number} */ z) => clamp(Math.round((z - g.z0) / g.cell), 0, n) * g.w + clamp(Math.round((x - g.x0) / g.cell), 0, n);
 	let lastSpot = 0;
-	/** @param {number} k @param {number[]} p @param {number[]} nn @param {number[]} tint */
-	const loose = (k, p, nn, tint) => {
+	/** The ground's uv at any place near grid point k: snapped to the grid, small faces would have no direction for a normal map and draw black. @param {number} k @param {number} x @param {number} z */
+	const uvNear = (k, x, z) => {
+		const o = G.tri[k];
+		const p = ground.pos;
+		const list = ground.uv;
+		if (!list || o < 0) return [0, 0];
+		const [ax, az, bx, bz, cx, cz] = [p[o], p[o + 2], p[o + 3], p[o + 5], p[o + 6], p[o + 8]];
+		const area = (bx - ax) * (cz - az) - (cx - ax) * (bz - az) || 1e-9;
+		const b = ((x - ax) * (cz - az) - (cx - ax) * (z - az)) / area;
+		const c = ((bx - ax) * (z - az) - (x - ax) * (bz - az)) / area;
+		const u = (o / 9) * 6;
+		return [0, 1].map((i) => list[u + i] * (1 - b - c) + list[u + 2 + i] * b + list[u + 4 + i] * c);
+	};
+	/** @param {number} k @param {number[]} p @param {number[]} nn @param {number[]} tint @param {number} x where the picture is taken @param {number} z */
+	const loose = (k, p, nn, tint, x, z) => {
 		if (G.tri[k] < 0) k = lastSpot;
 		lastSpot = k;
 		position.push(p[0], p[1], p[2]);
 		normal.push(nn[0], nn[1], nn[2]);
-		uv.push(corner(ground.uv, 2, k, 0), corner(ground.uv, 2, k, 1));
+		uv.push(...uvNear(k, x, z));
 		const o = own(k);
 		color.push(o[0] * tint[0], o[1] * tint[1], o[2] * tint[2]);
 	};
@@ -278,8 +312,7 @@ export function settleCluster(things, ground, opts = {}) {
 				if (!usable(k) || rnd() > earth[k] ** 1.5 * Math.exp(-ring[k] / 0.3)) continue;
 				made++;
 				const r = clamp(0.13 * s.bank + 0.002, 0.003, 0.011) * (0.45 + 1.5 * rnd() ** 4);
-				const st = soilTint(k);
-				const shade = (0.7 + 0.75 * rnd()) * (0.55 + 0.45 * light[k]);
+				const shade = (0.8 + 0.6 * rnd()) * (0.55 + 0.45 * light[k]);
 				const base = position.length / 3;
 				const turn = rnd() * 6.283;
 				// a dome: its skirt is under the earth, so no dark underside shows
@@ -288,7 +321,7 @@ export function settleCluster(things, ground, opts = {}) {
 					const e = 0.75 + 0.5 * rnd();
 					const w = v === 10 ? 0 : v > 4 ? 0.72 : 1;
 					const h = v === 10 ? 0.75 : v > 4 ? 0.5 : -0.35;
-					loose(kAt(x + Math.cos(a) * w * 3 * r, z + Math.sin(a) * w * 3 * r), [x + Math.cos(a) * w * r * e * 1.2, Y[k] + r * h * e, z + Math.sin(a) * w * r * e], [Math.cos(a) * w * 0.8, 0.7, Math.sin(a) * w * 0.8], st.map((c) => c * shade));
+					loose(k, [x + Math.cos(a) * w * r * e * 1.2, Y[k] + r * h * e, z + Math.sin(a) * w * r * e], [Math.cos(a) * w * 0.8, 0.7, Math.sin(a) * w * 0.8], tint.map((c) => c * shade), x + Math.cos(a) * w * 3 * r, z + Math.sin(a) * w * 3 * r);
 				}
 				for (let v = 0; v < 5; v++) {
 					const w = (v + 1) % 5;
@@ -299,35 +332,37 @@ export function settleCluster(things, ground, opts = {}) {
 		if (opts.litter) {
 			// dead leaves blown against the foot: small, curled, lying flat, one over the other. Each takes its colour from one
 			// spot of the ground's own picture, so they belong to it.
-			const want = Math.round(clamp(60 + 150 * s.size, 40, 230) * Math.min(1.4, amount) * few);
+			const want = Math.round(clamp(80 + 190 * s.size, 50, 300) * Math.min(1.4, amount) * few);
 			for (let made = 0, tries = 0; made < want && tries < want * 40; tries++) {
 				const [x, z] = spot();
 				const k = kAt(x, z);
 				const drift = 0.35 + 0.65 * ss(-0.3, 0.4, fbm2(x / (0.6 * s.reach), z / (0.6 * s.reach), 61));
-				if (!usable(k) || rnd() > drift * (Math.exp(-ring[k] / 0.13) + 0.06)) continue;
+				if (!usable(k) || rnd() > drift * ((edge[k] > 0 ? 1 : 0.15) * Math.exp(-Math.min(ring[k], edge[k]) / 0.1) + 0.05)) continue;
 				made++;
 				const i = k % g.w;
 				const j = Math.floor(k / g.w);
 				const gx = (Y[j * g.w + Math.min(n, i + 1)] - Y[j * g.w + Math.max(0, i - 1)]) / (2 * g.cell);
 				const gz = (Y[Math.min(n, j + 1) * g.w + i] - Y[Math.max(0, j - 1) * g.w + i]) / (2 * g.cell);
-				const long = clamp(0.03 * s.size + 0.007, 0.008, 0.021) * (0.55 + 0.8 * rnd());
-				const wide = long * (0.34 + 0.24 * rnd());
+				const long = clamp(0.04 * s.size + 0.009, 0.01, 0.032) * (0.45 + 1.1 * rnd() ** 1.6);
+				const wide = long * (0.24 + 0.3 * rnd());
 				const a = rnd() * 6.283;
 				const [ca, sa] = [Math.cos(a), Math.sin(a)];
-				const tilt = (rnd() - 0.5) * 0.35;
-				const curl = 0.3 + 0.5 * rnd();
-				const heap = 0.001 + curl * wide + rnd() * 0.02 * Math.exp(-ring[k] / 0.1);
-				const shade = (0.45 + 0.75 * rnd()) * (0.55 + 0.45 * light[k]);
+				const tilt = (rnd() - 0.5) * 0.12;
+				const curl = 0.08 + 0.2 * rnd();
+				const heap = 0.001 + curl * wide + rnd() * 0.005;
+				const shade = (0.42 + 0.55 * rnd()) * (0.55 + 0.45 * light[k]);
 				const warm = [1.1, 0.85 + 0.15 * rnd(), 0.65].map((c) => c * shade);
 				const base = position.length / 3;
+				// one colour and one normal a leaf: seen edge on, what differs across it overshoots to black specks
+				const up = [-gx + 0.25 * (rnd() - 0.5), 1, -gz + 0.25 * (rnd() - 0.5)];
 				for (const [u, v] of LEAF) {
 					const l = u * long;
 					const w = v * wide;
 					const px = l * ca - w * sa;
 					const pz = l * sa + w * ca;
 					// the edges point down, so no leaf shows its dark back
-					const up = heap - Math.abs(w) * curl + l * tilt - u * u * long * 0.18;
-					loose(kAt(x + 1.3 * px, z + 1.3 * pz), [x + px, Y[k] + clamp(gx, -1, 1) * px + clamp(gz, -1, 1) * pz + up, z + pz], [-gx - 0.55 * v * sa, 1, -gz + 0.55 * v * ca], v === 0 ? warm.map((c) => c * 0.8) : warm);
+					const y = heap - Math.abs(w) * curl + l * tilt - u * u * long * 0.08;
+					loose(k, [x + px, Y[k] + clamp(gx, -0.7, 0.7) * px + clamp(gz, -0.7, 0.7) * pz + y, z + pz], up, warm, x + 1.3 * px, z + 1.3 * pz);
 				}
 				for (const f of LEAF_FACES) index.push(base + f);
 			}
@@ -372,14 +407,14 @@ export function settleCluster(things, ground, opts = {}) {
 					const hue = [1.05 + 0.35 * rnd() + 0.55 * dry, 1.05 + 0.3 * rnd() + 0.15 * dry, 0.8 + 0.2 * rnd()].map((v, i) => v * leaf[i]);
 					// each corner takes another spot of the ground's picture: with one spot a normal map has no direction and draws black
 					const spread = 3 * g.cell + 0.03;
-					const at = [[-1, -1], [1, -1], [-1, 0], [1, 0], [0, 1]].map(([u, w]) => kAt(px + u * spread, pz + w * spread * 2)); // prettier-ignore
+					const at = [[-1, -1], [1, -1], [-1, 0], [1, 0], [0, 1]].map(([u, w]) => [px + u * spread, pz + w * spread * 2]); // prettier-ignore
 					const nn = [lx / (h + lean), 0.85, lz / (h + lean)];
 					const base = position.length / 3;
-					loose(at[0], [px - sx, y, pz - sz], nn, hue.map((c) => c * 0.5));
-					loose(at[1], [px + sx, y, pz + sz], nn, hue.map((c) => c * 0.5));
-					loose(at[2], [px + lx * 0.35 - sx * 0.8, y + h * 0.55, pz + lz * 0.35 - sz * 0.8], nn, hue.map((c) => c * 0.85));
-					loose(at[3], [px + lx * 0.35 + sx * 0.8, y + h * 0.55, pz + lz * 0.35 + sz * 0.8], nn, hue.map((c) => c * 0.85));
-					loose(at[4], [px + lx, y + h * 0.95, pz + lz], nn, hue.map((c) => c * 1.15));
+					loose(k, [px - sx, y, pz - sz], nn, hue.map((c) => c * 0.5), at[0][0], at[0][1]);
+					loose(k, [px + sx, y, pz + sz], nn, hue.map((c) => c * 0.5), at[1][0], at[1][1]);
+					loose(k, [px + lx * 0.35 - sx * 0.8, y + h * 0.55, pz + lz * 0.35 - sz * 0.8], nn, hue.map((c) => c * 0.85), at[2][0], at[2][1]);
+					loose(k, [px + lx * 0.35 + sx * 0.8, y + h * 0.55, pz + lz * 0.35 + sz * 0.8], nn, hue.map((c) => c * 0.85), at[3][0], at[3][1]);
+					loose(k, [px + lx, y + h * 0.95, pz + lz], nn, hue.map((c) => c * 1.15), at[4][0], at[4][1]);
 					// both sides face out: a back face would turn its normal down and draw black
 					index.push(base, base + 1, base + 3, base, base + 3, base + 2, base + 2, base + 3, base + 4);
 					index.push(base, base + 3, base + 1, base, base + 2, base + 3, base + 2, base + 4, base + 3);

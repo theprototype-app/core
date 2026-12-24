@@ -187,16 +187,40 @@ export function bedding(g, u, ground, { height, volume, solid = 1, amount = 1 })
 		if (u.floor[k] < 1e8) thick.push(u.floor[k] - u.low[k]);
 	}
 	const size = Math.sqrt(over) * g.cell;
+	solid = Math.min(1, (solid * volume) / Math.max(1e-9, size * size * height)); // over its own footprint: a log that lies askew is as solid as one that lies straight
 	const flat = over ? gaps.length / over : 0;
 	const gap = percentile(gaps, solid < 0.08 ? 0.3 : 0.8); // a tent stands on its pegs, not on its cloth
 	const near = gaps.length > 0 && gap < Math.max(0.12, 0.35 * height) && gap > -0.9 * height;
 	const weight = 0.25 + 0.75 * ss(0.004, 0.35, volume);
 	// a round SOLID thing beds deep; a tent or a bench touches with little too, but stands on its feet
 	let sink = (0.018 + 0.075 * (1 - ss(0.15, 0.7, flat)) * ss(0.08, 0.35, solid)) * height * weight * amount;
+	const open = ss(0.1, 0.45, solid); // 0 = tent, chair, guitar; 1 = rock, crate, log
 	sink = Math.min(sink, solid < 0.08 ? 0.02 : 0.12, thick.length ? Math.max(0.001, 0.4 * percentile(thick, 0.1)) : 1);
-	return { near, size, flat, sink, move: near ? Math.min(0, -(gap + sink)) : 0 };
+	// on uneven ground the high side is buried more than the sink: never past a part of the height, nor of a bottom log
+	const most = Math.min((0.02 + 0.11 * open) * height, thick.length ? Math.max(0.004, 0.3 * percentile(thick, 0.5)) : 1) * Math.max(1, amount);
+	const down = Math.min(gap + sink, percentile(gaps, 0.03) + most);
+	return { near, size, flat, sink, move: near ? Math.min(0, -down) : 0 };
 }
 
+/** No cliffs: every point at most `step` a cell above its lowest neighbour (sign 1), or below its highest one (sign -1).
+ * In place. @param {Float32Array} f @param {number} w @param {number} h @param {number} step @param {1 | -1} sign */
+export function slopes(f, w, h, step, sign) {
+	const across = step * Math.SQRT2;
+	for (const dir of [1, -1])
+		for (let n = 0, k = dir > 0 ? 0 : w * h - 1; n < w * h; n++, k += dir) {
+			const i = k % w;
+			const back = dir > 0 ? i > 0 : i < w - 1;
+			const ahead = dir > 0 ? i < w - 1 : i > 0;
+			const up = dir > 0 ? k >= w : k < w * (h - 1);
+			let v = sign * f[k];
+			if (back) v = Math.min(v, sign * f[k - dir] + step);
+			if (up) v = Math.min(v, sign * f[k - dir * w] + step);
+			if (up && back) v = Math.min(v, sign * f[k - dir * (w + 1)] + across);
+			if (up && ahead) v = Math.min(v, sign * f[k - dir * (w - 1)] + across);
+			f[k] = sign * v;
+		}
+	return f;
+}
 /** what the numbers of one thing's bank follow from its size @param {number} size @param {number} amount */
 export function bankOf(size, amount = 1) {
 	return { bank: clamp(0.075 * size, 0.006, 0.085) * amount, reach: clamp(0.5 * size, 0.07, 0.95) * (0.6 + 0.4 * amount) };

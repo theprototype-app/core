@@ -232,7 +232,7 @@ function patchMesh(mesh, material, r) {
 	m.vertexColors = true;
 	m.flatShading = false;
 	m.side = THREE.FrontSide; // the blades of grass carry both their sides
-	m.aoMap = m.lightMap = null; // they need the ground's second uv
+	for (const key of ['aoMap', 'lightMap']) if (m[key]?.channel) m[key] = null; // drawn by the ground's second uv, which the patch has not
 	const g = new THREE.BufferGeometry();
 	// a painted terrain mixes its layers by LOCAL place, so its patch lives in the terrain's own frame
 	const painted = !!mesh.userData.terrainSplat;
@@ -255,6 +255,11 @@ function patchMesh(mesh, material, r) {
 	g.setAttribute('color', new THREE.Float32BufferAttribute(r.color, 3));
 	g.setIndex(r.index);
 	g.applyMatrix4(frame.clone().invert());
+	// steps too small to see: a third of the text in the file, in undo and on the wire
+	for (const [key, step] of /** @type {[string, number][]} */ ([['position', 4096], ['normal', 128], ['uv', 8192], ['color', 256]])) { // prettier-ignore
+		const list = g.attributes[key]?.array;
+		for (let i = 0; i < (list?.length ?? 0); i++) list[i] = Math.round(list[i] * step) / step;
+	}
 	g.computeBoundingSphere();
 	const patch = new THREE.Mesh(g, m);
 	patch.name = 'Settled ground';

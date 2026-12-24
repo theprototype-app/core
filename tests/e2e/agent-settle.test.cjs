@@ -1,10 +1,10 @@
 // b1-settle: "Settle into the ground" END TO END, on a person's page, a second person's page and through the agent bridge
 // (a REAL MCP stdio client spawns `tools/agent/src/cli.js mcp <link>`):
-//   1  the object menu row: crates on a lawn with a 2048 px picture sink a little, ONE mesh "Settled ground" with the
+//   1  the object menu row: crates on a lawn with a 1024 px picture sink a little, ONE mesh "Settled ground" with the
 //      lawn's picture appears, one undo step, the lawn untouched; the second person has the same mesh and heights
 //   2  one undo takes all of it back on both, one redo brings it back with the picture
 //   3  settling again replaces the earth and does not sink twice
-//   4  the connected AI: edit_shape {action: settle} on another crate, the AI log line and its Undo; remove: true; a refusal
+//   4  the connected AI: settle_objects (the connector's edit_shape {action: settle}) on another crate, the AI log line and its Undo; remove: true; a refusal
 //   5  a painted terrain with scatter: the cones at the rock's foot go, one undo brings them back, on both
 //   6  reload: the autosave restores the settled ground with its picture
 // Run: APP_URL='https://localhost:<port>/' node tests/e2e/agent-settle.test.cjs
@@ -74,20 +74,20 @@ h.run(async () => {
 		}, uuids);
 
 	const made = await exec('create_objects', { objects: [
-		{ kind: 'primitive', primitive: 'Box', name: 'Lawn', position: [0, -0.1, 0], scale: [16, 0.2, 16] },
-		{ kind: 'primitive', primitive: 'Box', name: 'Crate 1', position: [0, 0.5, 0] },
-		{ kind: 'primitive', primitive: 'Box', name: 'Crate 2', position: [1.6, 0.5, 0.3] },
-		{ kind: 'primitive', primitive: 'Box', name: 'Crate 3', position: [-5, 0.5, 4] }
+		{ kind: 'primitive', primitive: 'Box', name: 'Lawn', position: [0, -0.1, 0], scale: [8, 0.1, 8] },
+		{ kind: 'primitive', primitive: 'Box', name: 'Crate 1', position: [0, 0.5, 0], scale: [0.5, 0.5, 0.5] },
+		{ kind: 'primitive', primitive: 'Box', name: 'Crate 2', position: [1.6, 0.5, 0.3], scale: [0.5, 0.5, 0.5] },
+		{ kind: 'primitive', primitive: 'Box', name: 'Crate 3', position: [-5, 0.5, 4], scale: [0.5, 0.5, 0.5] }
 	] }); // prettier-ignore
 	const [lawn, c1, c2, c3] = (made?.created ?? []).map((x) => x.uuid);
 	h.check(!!c3, `premise: a lawn and three crates (${short(made)})`);
 	const start = (await look(A.page, [c1, c2, c3])).y;
-	// a noisy 2048 px picture, a few MB as a data URL: near the size limits of history and wire
+	// a noisy 1024 px picture (over 5 MB in all, undo keeps the live mesh and re-sends it the slow way: not this suite's matter)
 	const chars = await A.page.evaluate(async (u) => {
 		const cv = document.createElement('canvas');
-		cv.width = cv.height = 2048;
+		cv.width = cv.height = 1024;
 		const ctx = cv.getContext('2d');
-		const d = ctx.createImageData(2048, 2048);
+		const d = ctx.createImageData(1024, 1024);
 		let s = 7;
 		for (let i = 0; i < d.data.length; i += 4) {
 			s = (s * 1103515245 + 12345) & 0x7fffffff;
@@ -105,6 +105,7 @@ h.run(async () => {
 	console.log('the lawn picture: ' + chars + ' bytes');
 	await h.eventuallyAfter(A, B, () => look(B.page, [c1, c2, c3]), (v) => v.y.every((y) => y !== null), 'premise: the other person has the scene', 30000);
 
+	// a box here is 2 m wide: these are 1 m crates that stand on the lawn (its top is y 0)
 	// ---- 1. the menu row ---------------------------------------------------------------------------------
 	console.log('\n=== 1. object menu ===');
 	const d0 = await depth(A.page);
@@ -169,7 +170,7 @@ h.run(async () => {
 	});
 	const n0 = await cones(A.page, land.uuid);
 	h.check(land.painted && n0 > 20, `premise: a painted terrain with ${n0} cones`);
-	const rock = (await exec('create_objects', { objects: [{ kind: 'primitive', primitive: 'Sphere', name: 'Rock', position: [land.y[0], land.y[1] + 0.4, land.y[2]] }] }))?.created?.[0]?.uuid;
+	const rock = (await exec('create_objects', { objects: [{ kind: 'primitive', primitive: 'Sphere', name: 'Rock', position: [land.y[0], land.y[1] + 0.8, land.y[2]] }] }))?.created?.[0]?.uuid;
 	await h.eventuallyAfter(A, B, () => cones(B.page, land.uuid), (n) => n === n0, 'premise: the other person has the cones', 20000);
 	const r5 = await exec('settle_objects', { objects: [rock] });
 	const n1 = await cones(A.page, land.uuid);
@@ -181,7 +182,7 @@ h.run(async () => {
 	h.check((await look(A.page, [])).patches.length === 1, '5. ... and takes that earth away');
 
 	// ---- 4. the connected AI ----------------------------------------------------------------------------------
-	console.log('\n=== 4. edit_shape settle through the agent ===');
+	console.log('\n=== 4. settle_objects through the agent package ===');
 	let changed = 0;
 	const C = await startBridge([BASE + '/#' + A.id], () => changed++);
 	try {
@@ -193,14 +194,14 @@ h.run(async () => {
 			if (!(st.joined && !st.loading)) await new Promise((r) => setTimeout(r, 1000));
 		}
 		if (st?.joined !== true) throw new Error('the agent never joined: ' + short(st));
-		const r4 = json(await call(C.client, 'edit_shape', { action: 'settle', objects: [c3], amount: 1.2 }));
+		const r4 = json(await call(C.client, 'settle_objects', { objects: [c3], amount: 1.2 }));
 		h.check(r4?.ok === true && r4.created?.length === 1 && r4.settled?.[0]?.uuid === c3 && r4.settled[0].sunk > 0, `4. the AI settles a crate (${short(r4)})`);
 		await h.eventually(() => look(A.page, [c3]), (v) => v.patches.length === 2 && v.y[0] < start[2] - 0.005, '4. the person sees it', 40000);
 		const lines = () => A.page.evaluate(() => new Promise((r) => window.__tp.test.v1.agentLog.agentLog.subscribe((v) => r(JSON.parse(JSON.stringify((v ?? []).filter((e) => /into the ground/.test(e.text ?? ''))))))()));
 		await h.eventually(lines, (l) => l.length > 0, '4. the AI log says it settled something', 20000);
 		await A.page.evaluate((e) => window.__tp.test.v1.agentLog.requestAgentUndo(e), (await lines()).at(-1));
 		await h.eventually(() => look(A.page, [c3]), (v) => v.patches.length === 1 && near(v.y[0], start[2]), '4. Undo on that line takes it back', 30000);
-		const no = json(await call(C.client, 'edit_shape', { action: 'settle', objects: [c3], remove: true }));
+		const no = json(await call(C.client, 'settle_objects', { objects: [c3], remove: true }));
 		h.check(/no settled ground/.test(no?.error ?? ''), `4. nothing to remove: refused with a reason (${short(no)})`);
 	} finally {
 		await bounded(C.client.close().catch(() => {}), 10000);

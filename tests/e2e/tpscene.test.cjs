@@ -78,5 +78,66 @@ h.run(async () => {
 	h.check((await A.page.locator('#save-options-modal').count()) === 1, 'cog opens Save options');
 	h.check((await A.page.locator('#tpscene-packs').count()) === 1, 'include-packs switch present');
 
+	// a picture on several objects is in the file once, and every object shows it again when the file is opened
+	const once = await A.page.evaluate(async () => {
+		const s = window.__tp.test.v1;
+		const wait = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+		let g;
+		s.objectsGroup.subscribe((x) => (g = x))();
+		s.commandsHandler.sceneCommand('/clear all');
+		await wait(300);
+		const canvas = document.createElement('canvas');
+		canvas.width = canvas.height = 64;
+		const ctx = canvas.getContext('2d');
+		for (let i = 0; i < 256; i++) {
+			ctx.fillStyle = 'rgb(200,' + ((i * 37) % 60) + ',' + ((i * 91) % 60) + ')';
+			ctx.fillRect((i % 16) * 4, (i >> 4) * 4, 4, 4);
+		}
+		const url = canvas.toDataURL('image/png');
+		for (let i = 0; i < 4; i++) s.commandsHandler.sceneCommand('/create box');
+		await wait(300);
+		for (const o of g.children) s.materialsHandler.applyMap(o, url);
+		await wait(800);
+		const payload = s.sessions.buildSessionPayload('shared');
+		const zip = Array.from(await s.sessions.exportSessionZip(payload, { assets: true, packs: false, flow: true }));
+		const saved = await s.sessions.persistSession(payload);
+		return { url, zip, objects: g.children.length, id: saved?.id ?? null, live: payload.objects.every((/** @type {any} */ o) => o.images[0].url === url) };
+	});
+	const onceEntries = unzipSync(new Uint8Array(once.zip));
+	const onceText = strFromU8(onceEntries['session.json']);
+	const inFile = onceText.split(once.url).length - 1;
+	h.check(once.objects === 4 && inFile === 1, 'a picture on ' + once.objects + ' objects is in the file once (' + inFile + ')');
+	h.check(once.live, 'saving leaves the live payload with its own pictures');
+	/** the red of the first pixel of every object's picture after a payload is loaded */
+	const reds = (/** @type {{zip?: number[], id?: string}} */ from) =>
+		A.page.evaluate(async (from) => {
+			const s = window.__tp.test.v1;
+			const payload = from.zip ? await s.sessions.readSessionZip(new Uint8Array(from.zip).buffer) : await s.sessions.getSession(from.id);
+			await s.sessions.applySession(payload);
+			await new Promise((r) => setTimeout(r, 1000));
+			let g;
+			s.objectsGroup.subscribe((x) => (g = x))();
+			return g.children.map((/** @type {any} */ o) => {
+				const image = o.material?.map?.image;
+				if (!image?.width) return null;
+				const c = document.createElement('canvas');
+				c.width = c.height = 1;
+				const x = c.getContext('2d');
+				x.drawImage(image, 0, 0, 1, 1, 0, 0, 1, 1);
+				return [image.width, x.getImageData(0, 0, 1, 1).data[0], (o.material.userData?.mapDataUrl ?? '').length];
+			});
+		}, from);
+	const whole = JSON.stringify(Array(4).fill([64, 200, once.url.length]));
+	const fromFile = JSON.stringify(await reds({ zip: once.zip }));
+	h.check(fromFile === whole, 'the opened file shows the picture on every object ' + fromFile);
+	const fromStore = JSON.stringify(await reds({ id: once.id }));
+	h.check(fromStore === whole, 'a stored session does as well ' + fromStore);
+	// a file that names pictures it does not hold still opens: the objects come, in a plain colour
+	const crafted = JSON.parse(onceText);
+	crafted.sharedPictures = ['https://example.com/a.png'];
+	crafted.objects[1].images[0].sharedPicture = 1e9;
+	const plain = await reds({ zip: Array.from(zipSync({ ...onceEntries, 'session.json': strToU8(JSON.stringify(crafted)) })) });
+	h.check(plain.length === 4 && plain.every((/** @type {any} */ p) => p?.[0] === 1), 'missing pictures: the objects open in a plain colour ' + JSON.stringify(plain));
+
 	await h.finish(browser);
 });

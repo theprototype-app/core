@@ -5,13 +5,14 @@ import { fringeOf, FLUFF } from '../../src/lib/fur/furFringe.js';
 import { furOf, bareParts } from '../../src/lib/fur/furCore.js';
 
 /** A plain animal: a rod of points along every bone. Turned and moved as asked, since a rule must not lean on an axis or a place. */
-function animal({ turn = 0, move = [0, 0, 0], legs = true, mane = 0 } = {}) {
+function animal({ turn = 0, move = [0, 0, 0], legs = true, mane = 0, jaw = false } = {}) {
 	const at = (/** @type {number[]} */ p) => [p[0] * Math.cos(turn) + p[2] * Math.sin(turn) + move[0], p[1] + move[1], -p[0] * Math.sin(turn) + p[2] * Math.cos(turn) + move[2]];
 	const way = (/** @type {number[]} */ p) => [p[0] * Math.cos(turn) + p[2] * Math.sin(turn), p[1], -p[0] * Math.sin(turn) + p[2] * Math.cos(turn)];
 	/** @type {[string, number, number[]][]} */
 	const list = [['Hips', -1, [-0.2, 0.4, 0]], ['Spine', 0, [0, 0.4, 0]], ['Neck', 1, [0.2, 0.42, 0]], ['Head', 2, [0.3, 0.5, 0]], ['EarL', 3, [0.3, 0.55, -0.03]], ['Tail1', 0, [-0.25, 0.4, 0]], ['Tail2', 5, [-0.4, 0.35, 0]]];
 	if (legs) for (const [n, x, p] of /** @type {[string, number, number][]} */ ([['F', 0.18, 1], ['H', -0.18, 0]])) for (const [s, z] of /** @type {[string, number][]} */ ([['L', -0.05], ['R', 0.05]])) list.push([n + 'Upper' + s, p, [x, 0.33, z]], [n + 'Toe' + s, list.length, [x, 0.03, z]]);
-	const ends = { Head: [0.5, 0.48, 0], EarL: [0.3, 0.63, -0.05], Tail2: [-0.6, 0.25, 0], Neck: [0.3, 0.5, 0], Spine: [0.2, 0.42, 0], Hips: [0, 0.4, 0] };
+	if (jaw) list.push(['Jaw', 3, [0.34, 0.47, 0]]);
+	const ends = { Head: jaw ? [0.38, 0.52, 0] : [0.5, 0.48, 0], Jaw: [0.5, 0.47, 0], EarL: [0.3, 0.63, -0.05], Tail2: [-0.6, 0.25, 0], Neck: [0.3, 0.5, 0], Spine: [0.2, 0.42, 0], Hips: [0, 0.4, 0] };
 	const [position, normal, skinIndex, skinWeight, name] = [[], [], [], [], []].map((x) => /** @type {any[]} */ (x));
 	list.forEach(([n, , a], b) => {
 		const kid = list.findIndex((o) => o[1] === b);
@@ -52,6 +53,12 @@ describe('fur by rule', () => {
 		expect(a.dir('Spine')[0]).toBeLessThan(-0.4);
 		expect(a.dir('EarL')[1]).toBeGreaterThan(0.3);
 		expect(a.dir('FUpperL')[1]).toBeLessThan(-0.3);
+	});
+	it('a muzzle that hangs on the jaw still ends in a bare nose, and no brow is bare', () => {
+		const a = animal({ jaw: true });
+		expect(a.run('Jaw')[10]).toBeLessThan(0.005);
+		expect(a.run('Jaw')[5]).toBeGreaterThan(0.01);
+		expect(Math.min(...a.run('Head'))).toBeGreaterThan(0.01);
 	});
 	it('a leg gets shorter hair little by little, and its shank still has a coat', () => {
 		const run = animal().run('FUpperL');

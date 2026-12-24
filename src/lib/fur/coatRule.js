@@ -170,12 +170,14 @@ export function coatByRule({ position, normal, index, skinIndex, skinWeight, bon
 	};
 
 	// THE HEAD: from the skull to the nose
-	const isHead = (/** @type {string} */ r) => r === 'head';
+	// a muzzle without a bone of its own often hangs on the jaw: without it the foremost point of the head is a brow
+	const jawed = reach(head, fwd, (r) => r === 'jaw') > reach(head, fwd, (r) => r === 'head') * 1.05;
+	const isHead = (/** @type {string} */ r) => r === 'head' || (jawed && r === 'jaw');
 	const nose = (() => {
 		const far = reach(head, fwd, isHead);
 		let s = [0, 0, 0];
 		let m = 0;
-		for (let i = 0; i < n; i++) if (role[heavy[i]] === 'head') {
+		for (let i = 0; i < n; i++) if (isHead(role[heavy[i]])) {
 			const p = Array.from(position.subarray(i * 3, i * 3 + 3));
 			if (dot(sub(p, bones[head].at), fwd) > far * 0.96) [s, m] = [mix(s, 1, p, 1), m + 1];
 		}

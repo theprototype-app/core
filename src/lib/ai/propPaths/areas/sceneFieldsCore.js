@@ -43,6 +43,7 @@ export const SCENE_PLAY_FIELDS = Object.freeze([
 	{ path: 'play.flying', label: 'Flying (off = players walk, allowed, removed = even if a game module asks)', type: 'enum', options: ['off', 'allowed', 'removed'] },
 	{ path: 'play.simOnPlay', label: 'Start the simulation when play mode opens', type: 'bool' },
 	{ path: 'play.walker', label: 'Walk with gravity, jumps and steps with no Character Controller (the default walker; on for new scenes)', type: 'bool' },
+	{ path: 'play.worldSounds', label: 'Steps and hits make sounds (by the surface of each thing: surface.type; on for new scenes)', type: 'bool' },
 	{ path: 'play.banner.mode', label: 'Playing banner (hint = "Playing · Press Esc to stop")', type: 'enum', options: ['hint', 'hide', 'custom'] },
 	{ path: 'play.banner.text', label: 'Banner text (sets the banner to custom)', type: 'string', maxLength: 80 },
 	{ path: 'play.moments', label: 'Players of the published game can share moments', type: 'bool', readOnly: true, note: "the person's own choice in Configure Scene ▸ Play (it is about the published game)" },
@@ -266,6 +267,7 @@ export function playPartial(play, values) {
 		else if (path === 'play.banner.text') {
 			if (!values.has('play.banner.mode')) out.banner = { mode: 'custom', text: value };
 		} else if (path === 'play.walker') out.walker = value === true;
+		else if (path === 'play.worldSounds') out.worldSounds = value === true;
 		else out[path.slice('play.'.length)] = value;
 	}
 	return out;

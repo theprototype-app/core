@@ -50,6 +50,7 @@ import { paceLimits, catchUpFeed, handoffCandidate, handoffDue, handoffBlocked, 
 import { isViewer } from './objectPermissions'; // 78 F25: a viewer never takes the world
 // fix-batch-1 #14: the impact rule (closing speed along the contact normal, the legacy
 // downward channel beside it) as a leaf of pure functions
+import { hearContact } from './worldSound/door.js';
 import { closingSpeed, IMPACT_MIN_DOWN_VY, IMPACT_MIN_SPEED } from './impactSpeed';
 // B7: spawned objects are swept when the run ends. transientObjects is a LEAF (the two
 // stores only), so this edge closes nothing — unlike objectActions, which the
@@ -2553,6 +2554,7 @@ function dispatchImpacts() {
 		// stamp replicates (nodetrigger), so every peer computes the same pulse.
 		// fix-batch-1 #14: each node picks its channel (direction any | down)
 		fireObjectImpact(uuid, down, other, speed, contact);
+		hearContact(uuid, other, speed, contact); // world sounds: nothing unless the scene has them on
 		// the emitters keep the landing rule: their "On impact" has no direction option, so
 		// a sideways contact bursting them would change every scene that uses one
 		if (down === null) return;

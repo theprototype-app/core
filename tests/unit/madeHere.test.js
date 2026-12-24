@@ -3,6 +3,10 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { codeHash, isMadeHere, originOf, markMadeHere, markAppShipped, registerAppCode, madeHereDebug } from '../../src/lib/sandbox/madeHere.js';
 import { safeStorage } from '../../src/lib/safeStorage';
 
+// Node 26 has a sessionStorage of its own, which would keep what the tab met over madeHereDebug.reload(): these rows
+// are about a page with none (the row that is about the storage makes one)
+delete (/** @type {any} */ (globalThis)).sessionStorage;
+
 beforeEach(() => madeHereDebug.reset());
 
 describe('the hash', () => {

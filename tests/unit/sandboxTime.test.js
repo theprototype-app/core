@@ -13,6 +13,7 @@ import { compileInGuest, runValueInGuest } from '../../src/lib/sandbox/scripts.j
 import { runScriptValue } from '../../src/lib/scriptRuntime.js';
 import { scriptErrors } from '../../src/stores/flowStore';
 import { markMadeHere } from '../../src/lib/sandbox/madeHere.js';
+import { stopwatch } from './cpuTime.js';
 
 beforeAll(async () => void (await loadSandbox()));
 beforeEach(async () => {
@@ -27,19 +28,19 @@ function timed(text) {
 	const body = text + '\n// ' + key; // a code that was stopped is refused at once when it comes again: each try is its own
 	markMadeHere(body);
 	let out;
-	const t = performance.now(), cpu = process.threadCpuUsage?.();
+	const took = stopwatch();
 	try {
 		const bad = compileInGuest(key, 'value', body);
 		out = bad === null ? 'loading' : bad ? 'refused: ' + bad : runValueInGuest(key, {}, 0);
 	} catch (e) {
 		out = 'threw ' + e.name + ': ' + e.message;
 	}
-	const ms = performance.now() - t, used = cpu && process.threadCpuUsage(cpu);
 	// on a loaded machine this process waits for its turn: the time it had the processor is what counts
-	return { ms: used ? Math.min(ms, (used.user + used.system) / 1000) : ms, out };
+	return { ms: took(), out };
 }
-/** the entry's 250 ms, the time the engine gets to stop by itself, and room for a loaded machine */
-const MOST = 450;
+/** the entry's 250 ms, the time the engine gets to stop by itself, and room for a slow or loaded machine
+ * (a slow CI runner took 500 ms of processor time for one of these) */
+const MOST = 700;
 
 // each takes from one to a few seconds without the check (finite, so a red run ends)
 const SLOW = {
@@ -55,7 +56,7 @@ const SLOW = {
 	'a name looked up along a long chain': `let o = {}; for (let i = 0; i < 50000; i++) o = Object.create(o); ${'o.zz;'.repeat(4000)} return 1;`,
 	'built-ins that call each other': `let p = {}; for (let i = 0; i < 300; i++) p = new Proxy(p, {}); const f = () => { ${'p.x;'.repeat(8000)} }; for (let i = 0; i < 20; i++) f(); return 1;`,
 	'calls with many arguments': `const a = Array(60000).fill(1), f = () => 1; const g = new Function('f', 'a', ${JSON.stringify('f(...a);f.apply(null,a);'.repeat(4000))}); for (let i = 0; i < 20; i++) g(f, a); return 1;`,
-	'the bits of a big number turned round': `const p = (1n << 1040000n) - 1n; ${'~p;'.repeat(20000)} return 1;`,
+	'the bits of a big number turned round': `const p = (1n << 1040000n) - 1n; for (let k = 0; k < 10; k++) { ${'~p;'.repeat(20000)} } return 1;`,
 	'a pattern that backtracks': `return /^(a+)+$/.test('a'.repeat(29) + 'b') ? 1 : 0;`,
 	'a sort without a compare function': `const a = [], p = 'y'.repeat(20000); for (let i = 0; i < 1500; i++) a.push(p + ((i * 7919) % 1500)); for (let k = 0; k < 20; k++) a.toSorted(); return a.length;`
 };
@@ -130,12 +131,12 @@ describe('one entry after others', () => {
 			await new Promise((r) => setTimeout(r));
 			foreignFrame();
 			resumeForeign(slot);
-			const t = performance.now();
+			const took = stopwatch();
 			try {
 				g.callEntry('__go', code);
-				return { ms: performance.now() - t, out: 'ran' };
+				return { ms: took(), out: 'ran' };
 			} catch (e) {
-				return { ms: performance.now() - t, out: e.message };
+				return { ms: took(), out: e.message };
 			}
 		};
 		expect((await go('globalThis.H = {}')).out).toBe('ran');
@@ -151,9 +152,9 @@ describe('one entry after others', () => {
 
 describe('the loop guard itself', () => {
 	const took = (code) => {
-		const t = performance.now();
+		const took = stopwatch();
 		const out = instrument(code);
-		return { ms: performance.now() - t, out };
+		return { ms: took(), out };
 	};
 	it('reads a long text in one go', () => {
 		for (const code of ['let x = 9;' + 'x-->0;'.repeat(33000), 'while (a) {}'.repeat(20000)]) {
@@ -166,10 +167,10 @@ describe('the loop guard itself', () => {
 		const { ms, out } = took('x=1' + '+/['.repeat(60000));
 		expect(out.error).toMatch(/inside each other/);
 		expect(ms).toBeLessThan(1000);
-		const t = performance.now();
+		const since = stopwatch();
 		expect(nestedPast('x=1' + '+/['.repeat(60000), 256)).toBe(true);
 		expect(codeMask('x=1' + '+/['.repeat(60000))).toBe(null);
-		expect(performance.now() - t).toBeLessThan(1000);
+		expect(since()).toBeLessThan(1000);
 		expect(nestedPast('a / b; c / d;'.repeat(20000), 256)).toBe(false);
 	});
 	it('refuses loops inside each other without end', () => {
@@ -208,19 +209,19 @@ describe('one frame', () => {
 	it('a slow entry does not make room for more by making its frame old', async () => {
 		const call = await hanging();
 		foreignFrame();
-		const t = performance.now();
+		const took = stopwatch();
 		const out = Array.from({ length: 12 }, call);
 		expect(out).toEqual(['stopped', ...Array(11).fill('SandboxPaused')]);
-		expect(performance.now() - t).toBeLessThan(800); // (12 x 250 ms before)
+		expect(took()).toBeLessThan(800); // (12 x 250 ms before)
 	});
 	it('and frames made long that way pause the slot', async () => {
 		const call = await hanging();
 		let ms = 0;
 		for (let frame = 0; frame < 6; frame++) {
 			foreignFrame();
-			const t = performance.now();
+			const took = stopwatch();
 			for (let i = 0; i < 42; i++) call();
-			ms += performance.now() - t;
+			ms += took();
 			await new Promise((r) => setTimeout(r));
 		}
 		foreignFrame();
@@ -311,9 +312,9 @@ describe('one task', () => {
 		await task();
 		for (const frame of [false, true]) {
 			if (frame) foreignFrame();
-			const t = performance.now();
+			const took = stopwatch();
 			for (let i = 0; i < 6; i++) go(g, HANG);
-			const ms = performance.now() - t;
+			const ms = took();
 			console.log('six entries', frame, Math.round(ms));
 			expect(ms).toBeLessThan(600);
 			await task();
@@ -325,9 +326,9 @@ describe('one task', () => {
 	it('does not add up over slots', async () => {
 		const gs = await guests(['task-b', 'task-c', 'task-d', 'task-e']);
 		await task();
-		const t = performance.now();
+		const took = stopwatch();
 		for (const g of gs) go(g, HANG);
-		const ms = performance.now() - t;
+		const ms = took();
 		console.log('four slots', Math.round(ms));
 		expect(ms).toBeLessThan(600);
 		await task();

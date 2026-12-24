@@ -17,6 +17,7 @@ import {
 	SVG_MAX_CSS
 } from '../../src/lib/svg/svgSanitize.js';
 import { checkSvgText } from '../../src/lib/vector/vectorSvgSafety.js';
+import { stopwatch } from './cpuTime.js';
 
 const HEAD = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"';
 const svg = (body, attrs = '') => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"${attrs}>${body}</svg>`;
@@ -772,9 +773,9 @@ describe('a hostile data-tp record (the 64-vector reader)', () => {
 		const big = head + node.repeat(Math.floor((400000 - head.length - tail.length) / node.length)) + tail;
 		expect(big.length).toBeLessThanOrEqual(400000);
 		expect(big.length).toBeGreaterThan(400000 - node.length);
-		const t0 = performance.now();
+		const took = stopwatch();
 		const { items, verdict } = await place([big, big]); // two: escaped, each is about 970 KB of output
-		const ms = performance.now() - t0;
+		const ms = took();
 		console.log(`TIMING data-tp: two 400 KB records through sanitise + gate + reader + caps: ${ms.toFixed(1)} ms`);
 		expect(ms).toBeLessThan(1000);
 		expect(items).toHaveLength(2);

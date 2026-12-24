@@ -163,6 +163,52 @@ export function measureRefreshHz(frameMs) {
 	return best !== null && Math.abs(best - hz) / best <= 0.08 ? best : null;
 }
 
+/** a phone's panel runs at this rate or faster; anything slower has to be proven (createPhoneRate) */
+export const PHONE_MIN_HZ = 60;
+/** this many frames in a row with nothing left to blame prove a slower rate */
+export const PHONE_CAP_FRAMES = 90;
+
+/**
+ * THE RATE A PHONE IS JUDGED AGAINST. `measureRefreshHz` names the fast end of the frames, and a scene that
+ * misses EVERY other refresh has no fast end: a steady 30 fps on a 60 Hz panel read as a 30 Hz panel, so its
+ * 33 ms frames were "on time" and quality walked UP to full while the scene stayed slow. A reading under
+ * PHONE_MIN_HZ is therefore the scene's until something proves it is the browser's own cap (a phone's low
+ * power mode draws at 30): PHONE_CAP_FRAMES in a row either in an EMPTY scene or with every resolution step
+ * already taken. From then on the slower rate is the budget, and quality is given back, because lowering it
+ * bought nothing. A reading at PHONE_MIN_HZ or faster ends the cap at once; after that the steps cannot prove
+ * it again until a new scene (`newScene`), so a scene on the edge does not walk the ladder up and down.
+ */
+export function createPhoneRate() {
+	const bottom = GOVERNOR_STEPS.findIndex((s) => s.key === 'res50') + 1;
+	let run = 0;
+	let capped = false;
+	let tried = false;
+	return {
+		/**
+		 * @param {{measured: number | null, frames: number, level: number, empty: boolean}} d `frames` = drawn since the last call
+		 * @returns {number | null} the rate to judge by, null = no reading, keep the last one
+		 */
+		judge({ measured, frames, level, empty }) {
+			run = empty || (level >= bottom && !tried) ? run + frames : 0;
+			if (measured === null) return null;
+			if (measured >= PHONE_MIN_HZ) {
+				capped = false;
+				run = 0;
+				return measured;
+			}
+			if (!capped && run >= PHONE_CAP_FRAMES) {
+				capped = true;
+				if (!empty) tried = true;
+			}
+			return capped ? measured : PHONE_MIN_HZ;
+		},
+		newScene() {
+			run = 0;
+			tried = false;
+		}
+	};
+}
+
 /**
  * Is this scene too light to govern? (36 G1) @param {{calls?: number|null, p95?: number|null, budgetMs?: number|null}} d
  */

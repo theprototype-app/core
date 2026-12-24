@@ -11,6 +11,7 @@ import { markShadowsDirty } from '../render/shadowUpdates.js';
 import { drawnAsPrepared } from '../render/shadowBetween.js';
 import { arraysChanged } from '../arrayTick.js';
 import { fine } from '../render/view.js';
+import { filmMs, filming } from '../filmClock.js';
 import { hasWind, windRt } from '../wind/windField.js';
 import { soaked } from '../weather/wetGate.js';
 import { hairNumbers, HAIR_DEFAULTS } from '../hair/hairCore.js';
@@ -409,6 +410,8 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 
 		let now = fur;
 		let last = 0;
+		/** as it was before the film picture it draws now */
+		const start = { dt: 0, lag: new THREE.Vector3(), was: new THREE.Vector3() };
 		let shown = true;
 		const was = new THREE.Vector3();
 		const at = new THREE.Vector3();
@@ -448,9 +451,20 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		}
 
 		function tick(/** @type {number} */ time) {
-			const dt = last ? (time - last) / 1000 : 0;
-			if (last && dt < 0.002 && (shown || !there())) return; // the second part, eye or mirror: the same frame
+			const film = filming();
+			const again = film && time === last; // a film draws each picture more than once, and the animal can still move between
+			let dt = last ? (time - last) / 1000 : 0;
+			if (last && !again && Math.abs(dt) < 0.002 && (shown || !there())) return; // the second part, eye or mirror: the same frame
 			last = time;
+			if (again) {
+				dt = start.dt;
+				lag.copy(start.lag);
+				was.copy(start.was);
+			} else if (film) {
+				start.dt = dt;
+				start.lag.copy(lag);
+				start.was.copy(was);
+			}
 			// a broken object is left out by an empty layer mask, only while the picture is drawn (breaking/breakRuntime.js): its coat goes with it
 			if (!visible && there()) {
 				visible = true;
@@ -517,7 +531,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			m.onBeforeRender = (/** @type {any} */ renderer, /** @type {any} */ _scene, /** @type {any} */ camera) => {
 				const target = renderer.getRenderTarget();
 				const tall = target ? target.height : renderer.getDrawingBufferSize(px).y;
-				tick(performance.now());
+				tick(filmMs());
 				look();
 				u.hsView.value.x = (camera.projectionMatrix.elements[5] * tall) / 2;
 				u.hsView.value.w = (target ? target.samples > 0 : renderer.getContext?.()?.getContextAttributes?.()?.antialias) ? 0 : 1;

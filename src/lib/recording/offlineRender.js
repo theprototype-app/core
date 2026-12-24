@@ -12,8 +12,8 @@
 //                 and hand it to the sink; only then does i advance.
 // So the file has exactly round(duration × fps) frames, each showing its own instant, however long a
 // 4K frame took to draw or the encoder to swallow it. A hidden tab simply pauses the export (no frames
-// are drawn, none are lost). World motion that runs on its own clock (flow spins, physics) is not
-// frame-exact — the timeline and the camera are.
+// are drawn, none are lost). What the scene moves by itself (effects of a flow, physics, cloth, hair, water, wind)
+// goes by the same clock (filmClock.js); a value a flow computes from the Time node and fluid tanks still run live.
 // 102b-sound (row 2): the SOUND is rendered offline first (exportAudio.js) to the same clock — the
 // timeline's audio clips where each frame shows them, and the scene's music bed — and muxed beside the
 // frames; sounds a flow plays on its own clock are not in a frame-exact file.
@@ -54,6 +54,9 @@ let burnCaptionsAt = null;
 const SETTLE = 1;
 /** frames the pixel-ratio change gets to reach the canvas and the composer's targets */
 const PREP_FRAMES = 4;
+/** ... and then the scene stands in the first pose for a second of its own time (filmClock.js), in this many steps, so hair,
+ * cloth and springs do not swing into it on the film */
+const SETTLE_FRAMES = 15;
 
 /**
  * @type {null | {
@@ -200,12 +203,20 @@ export async function startExport(override) {
 		startedAt: performance.now(),
 		soundNote
 	};
-	setFrameHooks({ before, after, cancel: cancelExport, time: () => (session && session.phase !== 'preparing' ? session.i / session.plan.fps : 0) });
+	setFrameHooks({ before, after, cancel: cancelExport, time: filmTime });
 	recordingDriver()?.invalidate?.();
 	return true;
 }
 
 /* -------------------------------------------------------------- per frame ---- */
+
+/** the second of the file it draws now; the second before 0 is the settling */
+function filmTime() {
+	const s = session;
+	if (!s) return 0;
+	if (s.phase === 'preparing') return Math.max(0, s.prep - PREP_FRAMES) / SETTLE_FRAMES - 1;
+	return s.i / s.plan.fps;
+}
 
 /** the pose stage */
 function before() {
@@ -240,7 +251,7 @@ function after() {
 	const s = session;
 	if (!s || s.phase === 'finishing') return;
 	if (s.phase === 'preparing') {
-		if (++s.prep >= PREP_FRAMES) s.phase = 'rendering';
+		if (++s.prep >= PREP_FRAMES + SETTLE_FRAMES) s.phase = 'rendering';
 		return;
 	}
 	// nothing was rendered since the pose (a paused or throttled frame): it is not frame i yet

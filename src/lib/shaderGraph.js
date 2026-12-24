@@ -26,6 +26,7 @@
 // tracks the scene's light set, which ShaderFrog silently does not).
 
 import { writable, get } from 'svelte/store';
+import { filmWall } from './filmClock.js';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 import { objectsGroup, globalScene, globalCamera, globalRenderer, pokeScene } from '../stores/sceneStore.js';
 import { compileShaderGraphToIR } from './shaderCompile.js';
@@ -851,7 +852,7 @@ export function stopReconcile() {
 
 /** Wall clock wrapped daily to keep float precision. @returns {number} */
 export function shaderClockNow() {
-	return (sessionNow() % 86400000) / 1000;
+	return (filmWall() % 86400000) / 1000;
 }
 
 /** @type {number|null} */

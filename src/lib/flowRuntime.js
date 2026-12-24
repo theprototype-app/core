@@ -6,6 +6,7 @@ import { blendLatticeTo } from './lattice/latticeRuntime.js';
 import { beatAtWall, wallAtBeat, runAnchor, onBeatGrid, lastGridBeat, nextGridBeat, euclidSpec, lastEuclidBeat, nextEuclidBeat, snapBeat } from './musicPatterns.js'; // sound-nodes-a: a leaf
 import { gameValueOf, gameValueMax } from './gameValues.js';
 import { cameraShake, screenFlash, hitPause } from './gameFeelFx.js'; // 102b-hud row 19 // 102b-hud: the Game Value node's published source
+import { filmSeconds } from './filmClock.js';
 import { sessionNow, onSessionClockJump } from './sessionClock'; // 25-E: the synced clock is the SESSION's
 import { elapsedNow } from './scriptElapsed.js';
 import { autostartElapsed, wiredElapsed } from './hudTimerClock.js'; // 92-correct row 1: a leaf
@@ -2076,7 +2077,7 @@ let pauseOffset = 0;
 
 /** the clock EFFECTS evaluate at @param {number} time */
 function effectTime(time) {
-	return (pauseFrozeAt !== null ? pauseFrozeAt : time) - pauseOffset;
+	return (pauseFrozeAt !== null ? pauseFrozeAt : filmSeconds(time, synced)) - pauseOffset; // a film's own clock while one is made
 }
 /** the pauses so far, oldest first; a restarted offset (a new clock) drops them @type {PauseSpan[]} */
 let pauseSpans = [];

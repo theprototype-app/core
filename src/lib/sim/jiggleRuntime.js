@@ -234,7 +234,7 @@ let lastTime = 0;
  * @param {any} root @param {number} now ms
  */
 export function tickJiggle(root, now) {
-	const dt = lastTime ? Math.min((now - lastTime) / 1000, 0.1) : 1 / 60;
+	const dt = lastTime ? Math.max(0, Math.min((now - lastTime) / 1000, 0.1)) : 1 / 60;
 	lastTime = now;
 	if (!root) targets = [];
 	else if (targetsDirty) {

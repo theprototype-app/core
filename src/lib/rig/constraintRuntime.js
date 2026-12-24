@@ -25,6 +25,7 @@ import { get } from 'svelte/store';
 import * as THREE from 'three';
 import { objectsGroup } from '../../stores/sceneStore';
 import { registerPosePark } from '../parkHooks';
+import { filmMs } from '../filmClock.js';
 import { sessionNow } from '../sessionClock';
 import { servoState, commandServo, forgetServos, noteServoHeld } from './servoCore.js';
 import {
@@ -240,10 +241,11 @@ function liveOverride(uuid, id, now) {
 function solvePass(group, now, opts) {
 	let ran = 0;
 	// a long gap (a hidden tab, a parked save) is not a fling: the springs step as if one frame passed
-	const dt = lastTick && now - lastTick < 1000 ? Math.max(0, now - lastTick) / 1000 : 1 / 60;
+	const clock = filmMs(now);
+	const dt = lastTick && clock - lastTick < 1000 ? Math.max(0, clock - lastTick) / 1000 : 1 / 60;
 	// ... but a damped follow that missed that second is simply where its target is (it snaps, never crawls back)
-	const stale = !!lastTick && now - lastTick >= 1000;
-	lastTick = now;
+	const stale = !!lastTick && clock - lastTick >= 1000;
+	lastTick = clock;
 	const resolve = (/** @type {any} */ ref) => resolveIn(group, ref);
 	const session = opts.session ?? sessionNow();
 	const baseOf = (/** @type {THREE.Object3D} */ n) => bases.get(n)?.base ?? null;

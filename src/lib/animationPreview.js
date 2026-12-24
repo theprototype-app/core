@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { filmSeconds } from './filmClock.js';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 import { writable, get } from 'svelte/store';
 import { easeSegment, sampleLegacyKeys } from './curveCore.js'; // 102 M8: one evaluation
@@ -3005,7 +3006,7 @@ export function tickAnimationPreview() {
 	const map = get(playback);
 	const uuids = Object.keys(map);
 	if (!uuids.length) return;
-	const now = syncedNow();
+	const now = filmSeconds(syncedNow(), get(syncedAnimations));
 	/** @type {Record<string, number>} */
 	const heads = {};
 	/** @type {string[]} */

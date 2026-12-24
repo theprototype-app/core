@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { globalScene, globalRenderer, globalCamera, objectsGroup } from '../../stores/sceneStore';
 import { environment, presetPayload, shadowTier } from '../environment';
+import { filmMs, filmWall } from '../filmClock.js';
 import { sessionNow } from '../sessionClock';
 import { createRenderTarget } from '../render';
 import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
@@ -421,7 +422,7 @@ export function tick(root) {
 
 function tickWet() {
 	const rain = rainShown();
-	const now = sessionNow();
+	const now = filmWall();
 	const idle = rainIdle(rain, now);
 	const wetting = writeZones();
 	const t = performance.now();
@@ -441,7 +442,7 @@ function tickWet() {
 	WET[3] = rain?.level ?? 0;
 	const scene = get(globalScene);
 	const tier = shadowTier(get(globalRenderer));
-	if (scene) tickRainFall(scene, tier, rain?.fall === false ? 0 : WET[3], brightness, t, !!drawer);
+	if (scene) tickRainFall(scene, tier, rain?.fall === false ? 0 : WET[3], brightness, filmMs(t), !!drawer);
 	if (scene) tickMirror(get(globalRenderer), scene, tier === 'pc' && !drawer && !!get(globalRenderer)?.isWebGLRenderer && WET[0] + WET[1] > 0);
 	// an object a node has just taken hold of is wet now, not at the next scan
 	if (t < nextScan && (t - scannedAt < SCAN_FLOOR_MS || [...driven.keys()].every((k) => seen.has(k)))) return;

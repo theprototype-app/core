@@ -45,6 +45,7 @@ import { pickSuccessor, takeOverVerdict, olderResumesPaused } from './simSuccess
 import { pickAwayTarget, awayVotes, readDev, stepperSilent, startEpoch, readEpoch, epochVerdict, resumeHoldMs, deviceOf, BEAT_STEP_MS } from './simAway';
 import { rolesInfo } from './cloudHooks'; // mac-play-sim-successor: a viewer never takes the run over (store-only)
 // 78 F25: the pace caps + the handoff vote rules (a leaf: pure functions + the frame meter)
+import { filmMs } from './filmClock.js';
 import { paceLimits, catchUpFeed, handoffCandidate, handoffDue, handoffBlocked, currentFrameMs, startFrameMeter, VOTE_EVERY_MS, VOTE_STALE_MS } from './simPace';
 import { isViewer } from './objectPermissions'; // 78 F25: a viewer never takes the world
 // fix-batch-1 #14: the impact rule (closing speed along the contact normal, the legacy
@@ -1431,7 +1432,7 @@ async function startSimulation(opts = {}) {
 	myEpoch = seenEpoch = startEpoch(seenEpoch, !!opts.handoff);
 	resumeHoldUntil = 0;
 	if (peer) peer.send({ type: 'simulate', running: true, epoch: myEpoch, ...(opts.handoff ? { handoff: true } : {}), ...(get(simPaused) ? { paused: true } : {}) });
-	lastStep = performance.now();
+	lastStep = filmMs();
 	lastStepEnd = 0;
 	accumulator = 0;
 	resetPace();
@@ -2077,7 +2078,7 @@ function stepInner(now) {
 	}
 	if (!world) return;
 	if (get(simPaused)) {
-		lastStep = now; // don't accumulate a giant timestep across the pause
+		lastStep = filmMs(now); // don't accumulate a giant timestep across the pause
 		accumulator = 0;
 		return;
 	}
@@ -2096,9 +2097,10 @@ function stepInner(now) {
 	const limits = paceLimits(substepEma, FIXED_DT);
 	pace.maxSub = limits.maxSub;
 	pace.feed = limits.feed;
-	accumulator += catchUpFeed((now - lastStep) / 1000, limits.feed) * timeScale; // a gap catches up one feed at most
-	lastStep = now;
-	const substeps = Math.min(Math.floor(accumulator / FIXED_DT), limits.maxSub);
+	const clock = filmMs(now); // a film's own clock while one is made
+	accumulator += catchUpFeed((clock - lastStep) / 1000, limits.feed) * timeScale; // a gap catches up one feed at most
+	lastStep = clock;
+	const substeps = Math.min(Math.floor(accumulator / FIXED_DT + 1e-6), limits.maxSub); // (a film's 1/30 s is two steps, not 1.9999999)
 	if (substeps === 0) return; // sub-frame remainder — step next frame
 	accumulator -= substeps * FIXED_DT;
 	const keep = Math.max(FIXED_DT, limits.feed * timeScale);

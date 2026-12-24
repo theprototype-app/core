@@ -18,7 +18,7 @@
 import { get } from 'svelte/store';
 import * as THREE from 'three';
 import { globalCamera } from '../../stores/sceneStore';
-import { sessionNow } from '../sessionClock';
+import { filmMs, filmWall } from '../filmClock.js';
 import { normalizeConstraint, chainAbove } from './constraintCore.js';
 import { groupsFor, chooseSteps, landingPoint, bodyFit, liftCurve, easeStep, reachLift, slopeStride, stanceLift, swingClear, heelRise, SWAY, CROUCH } from './gaitCore.js';
 import { probeGround, rebuildGround, beginGroundFrame, markGroundDirty, groundStats, resetGroundForTest } from './walkGround.js';
@@ -286,16 +286,17 @@ export function governPass(passMs, walkers) {
 export function tickGait(group, now, setOverride, liveOverride, opts = {}) {
 	if (dirty || now - lastScan > RESCAN_MS) rescan(group, now);
 	if (!bodies.size) {
-		lastNow = now;
+		lastNow = filmMs(now);
 		gaitStats.bodies = gaitStats.active = gaitStats.legs = 0;
 		return 0;
 	}
 	const t0 = performance.now();
 	beginGroundFrame();
-	const dt = lastNow < 0 ? 1 / 60 : Math.min(0.1, Math.max(0, (now - lastNow) / 1000));
-	lastNow = now;
+	const clock = filmMs(now);
+	const dt = lastNow < 0 ? 1 / 60 : Math.min(0.1, Math.max(0, (clock - lastNow) / 1000));
+	lastNow = clock;
 	if (dt > 0) frameMs += (Math.min(50, dt * 1000) - frameMs) * 0.05;
-	const clockSec = sessionNow() / 1000;
+	const clockSec = filmWall() / 1000;
 	let legsRun = 0;
 	/** @type {Body[]} */
 	const on = [];

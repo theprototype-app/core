@@ -34,8 +34,13 @@ const MAX_FBX_REPEATS = 1000;
 const MAX_NURBS_ORDER = 64;
 /** The arrays whose numbers matter to fbxTally, not only their length. */
 const TALLIED = new Set(['PolygonVertexIndex', 'KeyValueFloat', 'KeyTime', 'Points', 'Indexes']);
-/** A prime: two lists of key times are the same list when their remainders are (the multiplier is drawn for each file). */
+/** A prime: two lists of key times are the same list when their remainders are, by two multipliers drawn for each file. */
 const PRIME = 67108859;
+/** the bits of one number */
+const bits = new Uint32Array(2);
+const bitsOf = new Float64Array(bits.buffer);
+/** three's unit of time, in a second */
+const TICKS = 46186158000;
 
 /**
  * Adds up what three makes of a file beyond its stored arrays. A mesh gets all its corners written out: place, normal,
@@ -53,7 +58,7 @@ export function fbxTally() {
 	/** how unevenly a list names its points: the root of the sum of squares @type {Map<string, number>} */ const spreads = new Map();
 	/** @type {Map<string, number>} */ const times = new Map();
 	/** moving parts that need no search among their keys @type {Map<string, boolean>} */ const straight = new Map();
-	const draw = 1_000_000 + Math.floor(Math.random() * 60_000_000);
+	const [drawA, drawB] = [0, 1].map(() => 1_000_000 + Math.floor(Math.random() * 60_000_000));
 	/** @type {Set<string>} */ const blends = new Set();
 	/** @type {Set<string>} */ const skins = new Set();
 	/** @type {Map<string, Set<string>>} record name -> the ids it was seen with */ const kinds = new Map();
@@ -94,6 +99,10 @@ export function fbxTally() {
 			if (value === 'Skin') record.skin = true;
 			if (record.ids[0] === 'Order' && at === 0) this.order(value);
 		},
+		/** steps the reader itself takes @param {number} n */
+		work(n) {
+			steps += n;
+		},
 		/** a curve's order @param {any} value */
 		order(value) {
 			order = Math.max(order, parseInt(value) || 0);
@@ -109,7 +118,7 @@ export function fbxTally() {
 		},
 		/** the numbers of an array, one by one; end() when it is through @param {string} name @param {number} length about how many */
 		array(name, length) {
-			let run = 0, count = 0, sum = 0, square = 0, last = NaN, mark = 0;
+			let run = 0, count = 0, sum = 0, square = 0, last = NaN, markA = 0, markB = 0, now = -Infinity, rising = true;
 			// how often each point is named; two that share a place only make the sum higher
 			const named = name === 'PolygonVertexIndex' || name === 'Indexes' ? new Uint32Array(2 ** Math.min(20, Math.ceil(Math.log2(Math.max(2, length))))) : null;
 			const face = () => {
@@ -132,7 +141,18 @@ export function fbxTally() {
 						const turn = Math.abs(v - last) / 180;
 						if (turn >= 1) sum += turn + 1;
 						last = v;
-					} else if (name === 'KeyTime') mark = (mark * draw + (Math.abs(v) % PRIME)) % PRIME;
+					} else if (name === 'KeyTime') {
+						// as three has it, in seconds: two times can become one there
+						const time = v / TICKS;
+						if (!(time > now)) rising = false;
+						now = time;
+						bitsOf[0] = time;
+						// pieces of 25 bits, never 0, so that every bit and the length count
+						for (const piece of [bits[0] & 0x1ffffff, (bits[0] >>> 25) | ((bits[1] & 0x3ffff) << 7), bits[1] >>> 18]) {
+							markA = (markA * drawA + piece + 1) % PRIME;
+							markB = (markB * drawB + piece + 1) % PRIME;
+						}
+					}
 				},
 				end() {
 					if (run) face(); // three collects the corners of a face that never closes too
@@ -140,7 +160,7 @@ export function fbxTally() {
 					if (named) for (const n of named) spread += n * n;
 					for (const record of open) {
 						record.spread = Math.max(record.spread, Math.sqrt(spread));
-						if (name === 'KeyTime') record.times = mark + 1; // no number among them: like no other list
+						if (name === 'KeyTime') record.times = rising ? markA * PRIME + markB + 1 : NaN; // a time that comes twice: like no other list
 					}
 					if (name === 'PolygonVertexIndex') {
 						for (const record of open) {
@@ -219,10 +239,24 @@ export function fbxTally() {
 			const weights = sumOver((kid, n) => n * (spreads.get(kid) ?? 0));
 			const worn = sumOver((kid, n) => (skins.has(kid) ? n * weights(kid) : 0));
 			let all = 0;
+			let rowsAll = 0;
 			for (const id of skins) all += weights(id);
+			/** how many models hold each mesh @type {Map<string, number>} */
+			const held = new Map(meshes.map(({ id }) => [whole(id), 0]));
+			for (const kids of links.values())
+				for (const [kid, times] of kids) {
+					rowsAll += times;
+					if (held.has(whole(kid))) held.set(whole(kid), (held.get(whole(kid)) ?? 0) + times);
+				}
+			const bonesOf = sumOver((kid, n) => (skins.has(kid) ? n * rows(kid) : 0));
 			for (const { id, corners: size, each, plain } of meshes) {
 				made += size * (each + (!plain || skinned(id) ? 8 : 0));
 				steps += (spreads.get(id) ?? size) * (plain ? worn(id) : all);
+				// every model that holds it goes through its groups, or evens out its weights and gets a skeleton of its own
+				const models = plain ? (held.get(whole(id)) ?? 0) : rowsAll;
+				const wears = !plain || skinned(id) > 0;
+				steps += (models * size) / (wears ? 1 : 20);
+				if (wears) made += models * (plain ? bonesOf(id) : rowsAll) * 32;
 			}
 
 			// skins: read once more for every mesh they are connected to; every part looks for itself among all bones
@@ -336,19 +370,23 @@ const LINE_RULES = [];
 function textWithinLimits(bytes) {
 	const tally = fbxTally();
 	/** @type {string[]} */ const names = [];
-	/** the array of each open record: where its numbers go, and the last one, which may go on in the next line @type {({ sum: ReturnType<typeof tally.array> | null, rest: string } | null)[]} */
+	/** the array of each open record: where its numbers go, and the last one, which may go on in the next line `done`: its last line had no comma at the end @type {({ sum: ReturnType<typeof tally.array> | null, rest: string, many: number, done: boolean } | null)[]} */
 	const arrays = [];
 	/** what each open array says it holds, as far as the text could hold it */ const claims = /** @type {number[]} */ ([]);
 	let room = bytes.length / 2;
 	let total = 0;
-	const number = (/** @type {{ sum: any }} */ array, /** @type {string} */ v) => {
+	const number = (/** @type {{ sum: any, many: number }} */ array, /** @type {string} */ v) => {
+		array.many++;
 		if (++total > MAX_NUMBERS) throw new Error('size');
 		array.sum?.add(parseFloat(v));
 	};
 	/** more of an array, number by number @param {number} depth @param {string} line @param {boolean} fresh a new list, not the last number going on */
 	const more = (depth, line, fresh) => {
 		const name = names[depth - 1];
-		const array = (arrays[depth - 1] ??= { sum: TALLIED.has(name) ? tally.array(name, claims[depth - 1]) : null, rest: '' });
+		const array = (arrays[depth - 1] ??= { sum: TALLIED.has(name) ? tally.array(name, claims[depth - 1]) : null, rest: '', many: 0, done: true });
+		// three makes a list of it at such a line, and a text again for the next one
+		if (!fresh && array.done) tally.work(array.many + 1);
+		array.done = !line.endsWith(',');
 		if (fresh && array.rest) {
 			number(array, array.rest);
 			array.rest = '';

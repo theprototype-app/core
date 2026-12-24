@@ -82,8 +82,9 @@ function face({ quads = 4, channels = 2, shapes = channels, twice = 0, name = 'G
 	]);
 }
 /** a two-bone character with clips: `stacks` clips share `layers` layers; `keys` per curve; `meshes` share one skin; `again` = how often each bone is connected;
- * `pile` = every corner and every weight on point 0; `parts` = moving parts of each layer; `move` = what they move */
-function rigged({ quads = 4, uvs = 1, stacks = 1, layers = stacks, keys = 3, meshes = 1, points = 4, bones = 2, again = 1, pile = 0, parts = 1, move = 'R' } = {}) {
+ * `pile` = every corner and every weight on point 0; `parts` = moving parts of each layer; `move` = what they move; `axes` = the key times of X, Y, Z;
+ * `models` = how many hold each mesh */
+function rigged({ quads = 4, uvs = 1, stacks = 1, layers = stacks, keys = 3, meshes = 1, points = 4, bones = 2, again = 1, pile = 0, parts = 1, move = 'R', axes = [(i) => i * 1e9], models = 1 } = {}) {
 	const many = (n, f) => Array.from({ length: n }, (_, i) => f(i)).flat();
 	const V = [], I = [];
 	for (let i = 0; i <= quads; i++) V.push(i, 0, 0, i, 1, 0);
@@ -96,7 +97,7 @@ function rigged({ quads = 4, uvs = 1, stacks = 1, layers = stacks, keys = 3, mes
 		['Objects', [], [
 			...many(meshes, (m) => [
 				['Geometry', [1000 + m, 'Body', 'Mesh'], [['Vertices', [Float64Array.from(V)]], ['PolygonVertexIndex', [Int32Array.from(I)]], ...many(uvs, (n) => [layer(n)])]],
-				['Model', [2000 + m, 'Body' + m, 'Mesh'], [['Version', [232]]]]
+				...many(models, (k) => [['Model', [2000 + m + k * 1e6, 'Body' + m, 'Mesh'], [['Version', [232]]]]])
 			]),
 			['Deformer', [30, 'Skin', 'Skin'], [['Version', [100]]]],
 			...many(bones, (b) => [
@@ -107,14 +108,14 @@ function rigged({ quads = 4, uvs = 1, stacks = 1, layers = stacks, keys = 3, mes
 			...many(layers, (n) => [
 				['AnimationLayer', [60000 + n, 'Layer' + n, ''], [['Version', [1]]]],
 				...many(parts, (k) => [['AnimationCurveNode', [70000 + n + k * 1e6, move, ''], [['Version', [1]]]]]),
-				['AnimationCurve', [80000 + n, '', ''], [['KeyTime', [Float64Array.from({ length: keys }, (_, i) => i * 1e9)]], ['KeyValueFloat', [Float32Array.from({ length: keys }, (_, i) => i % 90)]]]]
+				...axes.map((time, a) => ['AnimationCurve', [80000 + n + a * 1e6, '', ''], [['KeyTime', [Float64Array.from({ length: keys }, (_, i) => time(i))]], ['KeyValueFloat', [Float32Array.from({ length: keys }, (_, i) => i % 90)]]]])
 			])
 		]],
 		['Connections', [], [
-			...many(meshes, (m) => [C(2000 + m, 0), C(1000 + m, 2000 + m), C(30, 1000 + m)]),
+			...many(meshes, (m) => [...many(models, (k) => [C(2000 + m + k * 1e6, 0), C(1000 + m, 2000 + m + k * 1e6)]), C(30, 1000 + m)]),
 			...many(bones, (b) => [...many(again, () => [C(3000 + b, b ? 2999 + b : 0), C(4000 + b, 30)]), C(3000 + b, 4000 + b)]),
 			...many(stacks, (n) => [C(60000 + (n % layers), 50000 + n)]),
-			...many(layers, (n) => [...many(parts, (k) => [C(70000 + n + k * 1e6, 60000 + n), C(70000 + n + k * 1e6, 3000, 'Lcl Rotation')]), C(80000 + n, 70000 + n, 'd|X')])
+			...many(layers, (n) => [...many(parts, (k) => [C(70000 + n + k * 1e6, 60000 + n), C(70000 + n + k * 1e6, 3000, 'Lcl Rotation')]), ...axes.map((_, a) => C(80000 + n + a * 1e6, 70000 + n, 'd|' + 'XYZ'[a]))])
 		]]
 	]);
 }
@@ -187,6 +188,19 @@ describe.each(kinds)('a %s FBX', (kind, make) => {
 		expect(fbxWithinLimits(make(rigged({ keys: 200_000, move: 'T' })))).toBe(false);
 		expect(fbxWithinLimits(make(rigged({ keys: 200_000, move: 'R' })))).toBe(true);
 	});
+	it('axes with other moments, or a moment that comes twice, are walked again and again', () => {
+		const P = 67108859, step = (i) => i * 1e9;
+		const at = (...axes) => fbxWithinLimits(make(rigged({ keys: 100_000, axes })));
+		expect(at(step, step, step)).toBe(true);
+		expect(at((i) => 2 * i * P, (i) => (2 * i + 1) * P)).toBe(false);
+		expect(at((i) => step(Math.max(0, i - 1)))).toBe(false);
+		expect(fbxWithinLimits(make(rigged({ keys: 5000, axes: [step, (i) => step(i) + 5, (i) => step(Math.max(0, i - 1))] })))).toBe(true);
+	}, 20_000);
+	it('a skinned mesh that many models hold has a skeleton for each', () => {
+		expect(fbxWithinLimits(make(rigged({ models: 50, bones: 100 })))).toBe(true);
+		expect(fbxWithinLimits(make(rigged({ models: 2000, bones: 600 })))).toBe(false);
+		expect(fbxWithinLimits(make(rigged({ models: 2000, quads: 20_000 })))).toBe(false); // its weights are evened out for each
+	}, 20_000);
 	it('a clip record without a number is refused', () => {
 		for (const id of [[], ['Layer']]) expect(fbxWithinLimits(make(object(['AnimationLayer', id, [['Version', [1]]]])))).toBe(false);
 	});
@@ -227,6 +241,12 @@ describe('which reader a file gets', () => {
 		expect(new DataView(file.buffer).getUint32(at, true)).toBe(4);
 		new DataView(file.buffer).setUint32(at, 3, true);
 		expect(fbxWithinLimits(file)).toBe(false);
+	});
+	it('a text list that ends and goes on in the next line is read anew each time', () => {
+		const file = (lines, line) => new TextEncoder().encode('Objects:  {\n\tGeometry: 1, "a", "Mesh" {\n\t\tNormals: *3 {\n\t\t\ta: 0' + (line.endsWith(',') ? ',' : '') + ('\n' + line).repeat(lines) + '\n\t\t}\n\t}\n}');
+		expect(fbxWithinLimits(file(40_000, '0,0'))).toBe(false);
+		expect(fbxWithinLimits(file(40_000, '0,0,'))).toBe(true);
+		expect(fbxWithinLimits(file(2000, ',0,0,0,0'))).toBe(true);
 	});
 	it('a text file holds as many numbers as a binary one may, whatever they are for', () => {
 		const file = (n) => new TextEncoder().encode('Objects:  {\n\tGeometry: 1, "a", "Mesh" {\n\t\tNormals: *3 {\n\t\t\ta: ' + '0,'.repeat(n) + '0\n\t\t}\n\t}\n}');

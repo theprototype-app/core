@@ -42,19 +42,25 @@ function drop(mesh) {
 	jobs.get(mesh)?.coat?.dispose(); // finished, never shown
 	jobs.delete(mesh);
 }
-/** kinds of coat whose programs this renderer has linked @type {WeakMap<any, Set<string>>} */
+/** kinds of coat whose programs this renderer has linked (true) or is linking @type {WeakMap<any, Map<string, Promise<any> | true>>} */
 const linked = new WeakMap();
 /** Link a coat's programs before its first picture: that one frame waited 180 ms for the driver. @param {any} coat @returns {Promise<any> | null} null = nothing to wait for */
 function link(coat) {
 	const [renderer, camera, scene] = [get(globalRenderer), get(globalCamera), get(globalScene)];
 	if (!renderer?.isWebGLRenderer || !camera || !scene || !coat.parts.length) return null;
 	const kind = coat.parts.map((/** @type {any} */ m) => [m.name, m.children.length, ...Object.keys(m.material.defines), m.material.vertexColors].join()).join('|');
-	const known = linked.get(renderer) ?? new Set();
-	if (known.has(kind)) return null;
-	linked.set(renderer, known.add(kind));
+	const known = linked.get(renderer) ?? new Map();
+	linked.set(renderer, known);
+	const now = known.get(kind);
+	if (now) return now === true ? null : now; // the second animal waits for the first one's
 	const all = new THREE.Group();
 	all.children = coat.parts; // only to be walked: they stay nobody's children
-	return import('../render/warm.js').then((W) => W.warmPrograms(renderer, all, camera, scene, { timeoutMs: 1500 })).catch(() => {}); // unlinked it draws all the same, a frame late
+	const work = import('../render/warm.js')
+		.then((W) => W.warmPrograms(renderer, all, camera, scene, { timeoutMs: 1500 }))
+		.catch(() => {}) // unlinked it draws all the same, a frame late
+		.then(() => void known.set(kind, true));
+	known.set(kind, work);
+	return work;
 }
 /** the last answer for a geometry: a herd of one model is grown once @type {WeakMap<any, { ask: string, answer: Promise<import('./furGrow.js').Grown | null> }>} */
 const recent = new WeakMap();

@@ -68,7 +68,8 @@ h.run(async () => {
 			([x, second]) => {
 				let scene;
 				window.__tp.test.v1.globalScene.subscribe((y) => (scene = y))();
-				for (const n of ['fur-coat', 'fur-shells']) scene.children.filter((o) => o.name === n)[second ? 1 : 0].visible = x;
+				// by its animal: which coat is ready first is not told
+				for (const n of ['fur-coat', 'fur-shells']) scene.children.find((o) => o.name === n && scene.getObjectByProperty('uuid', o.userData.coatOf)?.material.color.b > 0.1 === second).visible = x;
 			},
 			[v, skin === '#1030c0']
 		);

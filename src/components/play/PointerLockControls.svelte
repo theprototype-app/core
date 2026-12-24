@@ -240,6 +240,7 @@
       } else {
         // left play (or the transient on the way out) — nothing to keep asking for
         cancelLockRetry()
+        held = false // a lock let go of after Play ended says nothing about the next Play
       }
     })
 

@@ -8,6 +8,7 @@
 //              Option, Shift, Command, then the key, no plus signs: `Ctrl+Shift+S` -> `⇧⌘S`.
 //   keyText  - PROSE (sentences, toasts, hint lines, aria-labels): words, `Ctrl+S` -> `Cmd+S`.
 // A bare modifier or a gesture (`hold Alt`, `Ctrl+click`, `Ctrl-click`) is words in both.
+// keyText also leaves Esc out on a touch screen (noEsc).
 // Everywhere else both functions return their argument unchanged (the same string, not a copy), so
 // Linux / Windows labels cannot drift. The glyphs are text (U+2303 U+2325 U+21E7 U+2318), not emoji.
 //
@@ -100,6 +101,32 @@ export function keyLabel(combo) {
 	}));
 }
 
+// ---- a touch screen has no Esc ----
+const ESC = /\bEsc(ape)?\b/;
+const touchFirst = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+
+/**
+ * A hint without its Esc on a touch screen: `… (Esc cancels)`, `… · Esc to stop` and `Esc cancels.` go, `Esc or ✓ to finish`
+ * keeps the other way. Every such place has a button of its own. Unchanged anywhere else, and where nothing would be left.
+ * @template T @param {T} text @param {boolean} [touch] @returns {T}
+ */
+export function noEsc(text, touch = undefined) {
+	if (typeof text !== 'string' || !ESC.test(text) || !(touch ?? touchFirst())) return text;
+	const cap = (/** @type {string} */ s) => s.charAt(0).toUpperCase() + s.slice(1);
+	const out = text
+		.replace(/\b(?:[Pp]ress )?Esc or (?:the )?(\S)/g, (_m, c, at) => (at === 0 || /[.!?] $/.test(text.slice(0, at)) ? c.toUpperCase() : c))
+		.replace(/\s*\([^()]*\bEsc\b[^()]*\)/g, '')
+		.replace(/\b[Pp]ress Esc, |, (?:and )?Esc\b[^,.;]*/g, '')
+		.split(/(?<=[.!?]) +/)
+		.map((s) => (ESC.test(s) ? cap(s.split(/ · /).filter((p) => !ESC.test(p)).join(' · ')) : s))
+		.filter(Boolean)
+		.join(' ');
+	return /** @type {T} */ (/** @type {unknown} */ (out || text));
+}
+
+/** how the person ends Play here, for the AI to say */
+export const endPlayWords = () => (touchFirst() ? 'tap the X that ends Play' : 'press Esc');
+
 // a modifier run (`Ctrl`, `Ctrl+Alt`, `Ctrl+Shift`), optionally followed by +key (a key ends at
 // space or punctuation that closes a phrase); `Ctrl-click`, `hold Alt` and `Ctrl A` match the run alone.
 // Lower-case `ctrl` ("ctrl-click for several") reads `cmd`; lower-case `alt` is left alone (alt text).
@@ -112,6 +139,7 @@ const COMBO_IN_TEXT = /\b(?:Ctrl|ctrl|Alt)\b(?:[+](?:Ctrl|Alt|Shift)\b)*(?:\+[^\
  * @template {string | null | undefined} T @param {T} text @returns {T}
  */
 export function keyText(text) {
+	text = noEsc(text);
 	if (!text || !isMacKeys() || typeof text !== 'string') return text;
 	if (/\b[Cc]md\b|\u2318/.test(text)) return text;
 	return /** @type {T} */ (text.replace(COMBO_IN_TEXT, macWords));

@@ -18,6 +18,7 @@
 // this module is part of the assistant's static graph (and of the catalog generator's SSR load).
 import { LOFT_GTYPE, loadVectorCore, isVectorObject } from '$lib/vector/vectorGate.js'; // 108 M3; 110-defects (2)
 import { checksFor } from './loftTools.js'; // 108 M3: the result in words
+import { endPlayWords } from '../keyLabel.js';
 import { parentTarget } from './parentTarget.js';
 import { refProblem } from './objectRefScene.js';
 import { get } from 'svelte/store';
@@ -1495,7 +1496,7 @@ const nameOfObject = (uuid) => String(objectOf(uuid)?.name || uuid);
 /** why Edit Mesh cannot open on `uuid` in the person's tab now, or null (show's refusals: Play, a headset, their hands)
  * @param {any} fe @param {any} me @param {string} uuid */
 function sessionRefusal(fe, me, uuid) {
-	if (get(isLocked) === true) return 'the person is playing (Play mode): Edit Mesh belongs to Edit. Nothing changed. Ask them to press Esc, then call again';
+	if (get(isLocked) === true) return 'the person is playing (Play mode): Edit Mesh belongs to Edit. Nothing changed. Ask them to ' + endPlayWords() + ', then call again';
 	/** @type {any} */
 	const r = get(globalRenderer);
 	if (r?.xr?.isPresenting || get(isVRMode)) return 'the person is in a VR headset: edit_mesh does not open their Edit Mesh there. Nothing changed. Call without session to make the edit without it';
@@ -2416,7 +2417,7 @@ async function doneBeforeBoolean(uuids) {
 	const me = await import('$lib/meshEdit');
 	const open = get(fe.faceEditObject) ?? get(me.editingObject);
 	if (!open || !uuids.includes(String(open))) return null;
-	if (get(isLocked) === true) return 'Edit Mesh is open on ' + nameOfObject(String(open)) + ' and the person is playing: nothing changed. Ask them to press Esc, then call again';
+	if (get(isLocked) === true) return 'Edit Mesh is open on ' + nameOfObject(String(open)) + ' and the person is playing: nothing changed. Ask them to ' + endPlayWords() + ', then call again';
 	if (/** @type {any} */ (get(TControls))?.dragging) return 'the person is dragging in Edit Mesh on ' + nameOfObject(String(open)) + ': call again in a moment. Nothing changed';
 	await closeSession(fe, me);
 	return { note: 'Edit Mesh was open on ' + nameOfObject(String(open)) + ': pressed Done first (its edits are kept, one undo step)' };

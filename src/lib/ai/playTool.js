@@ -23,6 +23,7 @@
 // here can start, stop or steer Play or a recording on another peer. A press is a real game event for everyone in
 // the session, exactly as the person's own press (the existing trigger / HUD value messages; nothing new is sent).
 
+import { endPlayWords } from '../keyLabel.js';
 import { get } from 'svelte/store';
 import { refProblem } from './objectRefScene.js';
 import { Box3 } from 'three';
@@ -121,7 +122,7 @@ function putViewBack(v) {
 const selectionNow = () => get(selectedObjects).map((/** @type {any} */ o) => o?.uuid ?? o).filter(Boolean);
 
 /** the refusals after a No in this session */
-const PLAY_DENIED = 'the person said no to letting you start and stop Play in this session: ask them to press Play (or Esc to stop)';
+const playDenied = () => 'the person said no to letting you start and stop Play in this session: ask them to press Play (or to stop: ' + endPlayWords() + ')';
 const PRESS_DENIED = 'the person said no to letting you press game buttons in this session: ask them to press it';
 const CHECK_DENIED = 'the person said no to a Play check in this session: ask them to press Play and try it themselves';
 
@@ -205,7 +206,7 @@ export async function playModeTool(args = {}, ctx = {}) {
 	// the read of a question this page asked goes on to its own answer (a No reads as that No; any other answer meets
 	// the session's No again before anything runs); every other call is refused here
 	const known = askKnown('play_mode', args.confirmId, ctx.owner);
-	const playNo = () => (sessionAnswers.get(answerKey(PLAY_KIND, by, ctx.owner)) === 'no' ? PLAY_DENIED : null);
+	const playNo = () => (sessionAnswers.get(answerKey(PLAY_KIND, by, ctx.owner)) === 'no' ? playDenied() : null);
 	const checkNo = () => (sessionAnswers.get(answerKey(CHECK_KIND, by, ctx.owner)) === 'no' ? CHECK_DENIED : playNo());
 	const no = what === 'check' ? checkNo() : playNo();
 	if (no && !known) return fail(no, { refused: true, denied: true });
@@ -321,7 +322,7 @@ async function stopPlay(by) {
 	const hold = travelHold;
 	playMode.exitPlay();
 	for (let i = 0; i < 30 && playing(); i++) await sleep(50);
-	if (playing()) return fail('Play did not stop: ask the person to press Esc');
+	if (playing()) return fail('Play did not stop: ask the person to ' + endPlayWords());
 	// the transient exit settles on the next macrotask; Play here puts its own view back on it
 	await sleep(60);
 	let viewBack = null;

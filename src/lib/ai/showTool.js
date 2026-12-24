@@ -21,6 +21,7 @@
 // time and No last until the page reloads. An app the Worker cannot name ("an AI app") is never offered Always
 // and never uses a stored one (104-int: 89's app names x 104's show).
 
+import { endPlayWords } from '../keyLabel.js';
 import { get } from 'svelte/store';
 import { refProblem } from './objectRefScene.js';
 import { showToastById, specatorMode, peers as peersStore } from '../../stores/appStore';
@@ -357,7 +358,7 @@ function editingElsewhere() {
 
 /** why a panel that is open is still not visible, for the note @param {any} st */
 function hiddenWhy(st) {
-	if (get(isLocked) === true) return 'The person is playing (Play mode hides the editor): it shows when they press Esc.';
+	if (get(isLocked) === true) return 'The person is playing (Play mode hides the editor): it shows when they ' + endPlayWords() + '.';
 	if (st.where && !st.visible) return 'It is open but not showing on this screen (a narrow screen or a phone can fold it away).';
 	return '';
 }
@@ -395,7 +396,7 @@ async function targetAction(tid, state, by) {
  * @returns {Promise<{error: string, extra: any} | null>}
  */
 async function panelsNotNow(ownDialog = false) {
-	if (get(isLocked) === true) return { error: 'the person is playing: panels belong to Edit, and Play hides them. Nothing was opened. Ask them to press Esc to go back to Edit, then call again', extra: { refused: true, playing: true } };
+	if (get(isLocked) === true) return { error: 'the person is playing: panels belong to Edit, and Play hides them. Nothing was opened. Ask them to ' + endPlayWords() + ' to go back to Edit, then call again', extra: { refused: true, playing: true } };
 	const { anyModalOpen } = await import('../../stores/appStore');
 	if (!ownDialog && get(anyModalOpen)) return { error: 'a dialog is open on the person\'s screen (Settings, Sessions, Modules, ...): it puts the panels back as they were when it closes. Ask them to close it first', extra: { busy: true, retryAfter: 5 } };
 	if (get(specatorMode)) return { error: 'the person is watching someone else\'s view: their panels come back when they press Exit', extra: { refused: true } };
@@ -794,7 +795,7 @@ function cameraPose() {
 /** @param {any} args @param {string} by */
 async function cameraAction(args, by) {
 	if (inVR()) return fail('the person is in a VR headset: show does not move a headset\'s view in this release (it would be uncomfortable). Ask them where to look, or use status {users: true}.', { refused: true, vr: true });
-	if (get(isLocked) === true) return fail('the person is playing (Play mode): their camera belongs to the game. Ask them to press Esc first.', { refused: true });
+	if (get(isLocked) === true) return fail('the person is playing (Play mode): their camera belongs to the game. Ask them to ' + endPlayWords() + ' first.', { refused: true });
 	if (get(specatorMode)) return fail('the person is watching someone else\'s view: ask them to press Exit first.', { refused: true });
 	// 104-int (104-world x 104-show): a recording, Film on the phone or a sequence shot owns the view; moving it would cut the take
 	const wait = cameraGap(by) - (Date.now() - lastCameraAt);

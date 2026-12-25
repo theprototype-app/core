@@ -1,0 +1,254 @@
+// @ts-nocheck
+// LONG HAIR AS LINES (src/lib/cinematic/hairLines.js): who draws a head, the ribbons or the lines, and the limits of the line buffer.
+// The WGSL itself needs a device: it was run on Dawn, and the Cinematic e2e runs it on a real one.
+import { describe, it, expect, vi } from 'vitest';
+import * as W from 'three/src/Three.WebGPU.js';
+import * as T from 'three/src/Three.TSL.js';
+import { createHairLines, firstOf, kidsFor, rectOf, LINES_LAYER } from '../../src/lib/cinematic/hairLines.js';
+import { strandNodes } from '../../src/lib/cinematic/hairCover.js';
+import { growHair } from '../../src/lib/hair/hairStrands.js';
+import { hairOf } from '../../src/lib/hair/hairCore.js';
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+/** a device that takes everything and draws nothing */
+function setup({ refuse = '' } = {}) {
+	const pass = new Proxy({}, { get: () => () => {} });
+	const device = {
+		limits: { maxStorageBufferBindingSize: 2 ** 27 },
+		pushErrorScope() {},
+		popErrorScope: async () => (refuse ? { message: refuse } : null),
+		createShaderModule: () => ({}),
+		createComputePipelineAsync: async () => ({ getBindGroupLayout: () => ({}) }),
+		createRenderPipelineAsync: async () => ({ getBindGroupLayout: () => ({}) }),
+		createBindGroup: () => ({}),
+		createBuffer: ({ size }) => ({ size, destroy() {} }),
+		createCommandEncoder: () => ({ beginComputePass: () => pass, beginRenderPass: () => pass, finish: () => ({}) }),
+		queue: { writeBuffer: vi.fn(), submit: vi.fn() }
+	};
+	const renderer = {
+		isWebGPURenderer: true,
+		backend: { isWebGPUBackend: true, device, get: () => ({ texture: { createView: () => ({}) } }) },
+		getDrawingBufferSize: (v) => v.set(1920, 1080),
+		getRenderTarget: () => null,
+		setRenderTarget() {},
+		getMRT: () => null,
+		setMRT() {},
+		initRenderTarget() {},
+		render: vi.fn()
+	};
+	const scene = new W.Scene();
+	const light = new W.DirectionalLight();
+	const head = new W.Mesh(new W.SphereGeometry(1, 12, 8), new W.MeshStandardMaterial());
+	scene.add(head, light);
+	const hair = growHair(head, head, hairOf({ length: 1, density: 0.05 }), 'pc', 1);
+	scene.add(hair.mesh);
+	const camera = new W.PerspectiveCamera(40, 16 / 9, 0.1, 100);
+	camera.position.set(0, 0, 5);
+	camera.updateMatrixWorld(true);
+	const lines = createHairLines({ W, T, renderer, scene, strandNodes });
+	/** one picture: the scene pass, then the lines @returns {[number, number]} ribbons drawn, heads drawn as lines */
+	const picture = (cam = camera) => {
+		hair.mesh.onBeforeRender(renderer, scene, cam);
+		const ribbons = hair.mesh.geometry.instanceCount;
+		lines.render(cam, {});
+		return [ribbons, lines.state.drawn];
+	};
+	return { device, renderer, scene, light, hair, camera, lines, picture };
+}
+
+describe('long hair as lines', () => {
+	it('a head is never without hair and never drawn twice, from the first picture on', async () => {
+		const s = setup();
+		s.lines.scan();
+		let [ribbons, lines] = s.picture(); // still compiling
+		expect(ribbons > 0 && lines === 0).toBe(true);
+		await tick();
+		await tick();
+		expect(s.lines.state.ready).toBe(true);
+		for (let i = 0; i < 4; i++) {
+			[ribbons, lines] = s.picture();
+			expect(ribbons > 0).toBe(lines === 0);
+		}
+		expect(lines).toBe(1);
+		// the Basic step, and a view without perspective: the ribbons are back in the next picture
+		s.lines.rest();
+		s.hair.mesh.onBeforeRender(s.renderer, s.scene, s.camera);
+		expect(s.hair.mesh.geometry.instanceCount).toBeGreaterThan(0);
+		s.picture();
+		s.picture();
+		const flat = new W.OrthographicCamera(-2, 2, 2, -2, 0.1, 50);
+		flat.position.z = 5;
+		flat.updateMatrixWorld(true);
+		s.picture(flat);
+		[ribbons, lines] = s.picture(flat);
+		expect(ribbons > 0 && lines === 0).toBe(true);
+		s.hair.dispose();
+	});
+	it('the standard view keeps its ribbons whatever the lines say, and so does the shadow', async () => {
+		const s = setup();
+		s.lines.scan();
+		await tick();
+		await tick();
+		s.picture();
+		await tick(); // its points' programs are made between two pictures
+		s.picture();
+		s.picture();
+		expect(s.hair.mesh.drawnAsLines).toBe(true);
+		s.hair.mesh.onAfterRender();
+		s.hair.mesh.onBeforeShadow(s.renderer, s.hair.mesh, s.camera, new W.OrthographicCamera());
+		expect(s.hair.mesh.geometry.instanceCount).toBeGreaterThan(0); // what the shadow draws
+		s.hair.mesh.onAfterShadow();
+		expect(s.hair.mesh.geometry.instanceCount).toBe(0);
+		s.hair.mesh.onBeforeRender({ ...s.renderer, isWebGPURenderer: false }, s.scene, s.camera);
+		expect(s.hair.mesh.geometry.instanceCount).toBeGreaterThan(0);
+		s.hair.dispose();
+	});
+	it('a card that refuses the shaders, or an error while drawing, gives the ribbons back', async () => {
+		const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+		const no = setup({ refuse: 'no' });
+		no.lines.scan();
+		await tick();
+		await tick();
+		expect(no.lines.state.failed).toBe(true);
+		expect(no.picture()[0]).toBeGreaterThan(0);
+		expect(no.picture()[0]).toBeGreaterThan(0);
+		const s = setup();
+		s.lines.scan();
+		await tick();
+		await tick();
+		s.picture();
+		await tick();
+		s.picture();
+		s.renderer.render.mockImplementation(() => {
+			throw new Error('lost');
+		});
+		s.picture();
+		expect(s.lines.state).toMatchObject({ failed: true, heads: 0 });
+		expect(s.camera.layers.mask).toBe(1); // the camera is as it was
+		expect(s.picture()[0]).toBeGreaterThan(0);
+		log.mockRestore();
+	});
+	it('leaves nothing behind: its points, the lights, the coat', async () => {
+		const s = setup();
+		const [children, mask] = [s.scene.children.length, s.light.layers.mask];
+		s.lines.scan();
+		expect(s.scene.children.length).toBe(children + 1);
+		expect(s.light.layers.mask).toBe(mask | (1 << LINES_LAYER));
+		s.lines.dispose();
+		expect(s.scene.children.length).toBe(children);
+		expect(s.light.layers.mask).toBe(mask);
+		expect(s.hair.mesh.drawnAsLines).toBe(false);
+		expect(s.hair.mesh.geometry.attributes.aRoot).toBeTruthy(); // the coat keeps its own
+		// a head that went away
+		const t = setup();
+		t.lines.scan();
+		t.hair.dispose();
+		t.lines.scan();
+		expect(t.lines.state.heads).toBe(0);
+	});
+	it('a line has a number that fits beside its nearness', () => {
+		for (const links of [100, 250000, 924000, 1400000, 2000000, 4190000]) for (const px of [0.05, 0.5, 1, 3, 20]) {
+			const kids = kidsFor(px, links);
+			expect(kids).toBeGreaterThanOrEqual(1);
+			expect(kids).toBeLessThanOrEqual(2);
+			expect(kids * links).toBeLessThan(2 ** 22);
+		}
+		expect(kidsFor(4, 924000)).toBe(2);
+		expect(kidsFor(0.3, 924000)).toBe(1);
+	});
+	it('a picture with a small head and a big one is sent off with no buffer that is gone', async () => {
+		const s = setup();
+		const [gone, used, bad] = [new Set(), new Set(), []];
+		s.device.createBuffer = ({ size }) => {
+			const b = { size, destroy: () => gone.add(b) };
+			return b;
+		};
+		s.device.createBindGroup = ({ entries }) => (entries.forEach((e) => e.resource?.buffer && used.add(e.resource.buffer)), {});
+		s.device.queue.submit = () => {
+			for (const b of used) if (gone.has(b)) bad.push(b.size);
+			used.clear();
+		};
+		const far = new W.Mesh(new W.SphereGeometry(0.4, 12, 8), new W.MeshStandardMaterial());
+		far.position.set(1, 0, -14);
+		s.scene.add(far);
+		far.updateMatrixWorld(true);
+		const other = growHair(far, far, hairOf({ length: 1, density: 0.05 }), 'pc', 1);
+		s.scene.add(other.mesh);
+		s.lines.scan();
+		for (let i = 0; i < 4; i++) {
+			other.mesh.onBeforeRender(s.renderer, s.scene, s.camera);
+			s.picture();
+			await tick();
+		}
+		expect(s.lines.state.drawn).toBe(2);
+		expect(bad).toEqual([]);
+		other.dispose();
+	});
+	it('the part of the picture a head is in holds all of it', () => {
+		const cam = new W.PerspectiveCamera(50, 1.6, 0.1, 100);
+		cam.updateProjectionMatrix();
+		const p = cam.projectionMatrix.elements;
+		const [w, h] = [1600, 1000];
+		for (const [x, y, z, r] of [[0, 0, -5, 1], [2, -1, -6, 1.5], [-3, 1, -4, 1], [0.4, 0.2, -2, 1.5]]) {
+			const [x0, y0, rw, rh] = rectOf({ x, y, z }, r, p, w, h);
+			for (let i = 0; i < 400; i++) {
+				const [a, b] = [i * 2.399963, Math.acos(1 - (2 * (i + 0.5)) / 400)];
+				const v = new W.Vector3(x + r * Math.sin(b) * Math.cos(a), y + r * Math.sin(b) * Math.sin(a), z + r * Math.cos(b)).applyMatrix4(cam.projectionMatrix);
+				const [sx, sy] = [(v.x * 0.5 + 0.5) * w, (0.5 - v.y * 0.5) * h];
+				if (sx < 0 || sy < 0 || sx >= w || sy >= h) continue;
+				expect(sx >= x0 && sx <= x0 + rw && sy >= y0 && sy <= y0 + rh).toBe(true);
+			}
+		}
+		expect(rectOf({ x: 0, y: 0, z: 5 }, 1, p, w, h)).toBe(null); // behind
+		expect(rectOf({ x: 40, y: 0, z: -5 }, 1, p, w, h)).toBe(null); // beside
+		expect(rectOf({ x: 0, y: 0, z: -0.5 }, 1, p, w, h)).toEqual([0, 0, w, h]); // the eye is in it
+	});
+	it('a head at the edge that only its shadow was drawn of is lit at the scale of the picture', async () => {
+		const s = setup();
+		s.lines.scan();
+		for (let i = 0; i < 3; i++) (s.picture(), await tick());
+		const view = s.hair.mesh.strandUniforms.hsView.value;
+		const right = (s.camera.projectionMatrix.elements[5] * 1080) / 2;
+		const seen = [];
+		s.renderer.render = () => seen.push(view.x);
+		view.x = right / 100; // what a shadow's camera leaves there
+		s.lines.render(s.camera, {});
+		expect(s.lines.state.drawn).toBe(1);
+		expect(seen).toEqual([right]);
+	});
+	it('a shadow drawn between preparing a head and drawing it leaves the head as prepared', () => {
+		const s = setup();
+		const { mesh } = s.hair;
+		const sun = new W.OrthographicCamera(-9, 9, 9, -9, 0.1, 50);
+		sun.position.set(0, 0, 9);
+		sun.updateMatrixWorld(true);
+		for (const asLines of [false, true]) {
+			mesh.drawnAsLines = asLines;
+			mesh.onBeforeRender(s.renderer, s.scene, s.camera);
+			const state = () => [mesh.geometry.instanceCount, mesh.strandUniforms.hsView.value.x, mesh.strandsShown];
+			const prepared = state();
+			expect(prepared[0] > 0).toBe(!asLines);
+			// as three does it (ShadowBaseNode)
+			mesh.onBeforeShadow(s.renderer, mesh, s.camera, sun);
+			mesh.onBeforeRender(s.renderer, s.scene, sun);
+			expect(state()).not.toEqual(prepared);
+			mesh.onAfterRender(s.renderer, s.scene, sun);
+			mesh.onAfterShadow(s.renderer, mesh, s.camera, sun);
+			expect(state()).toEqual(prepared);
+			mesh.onAfterRender(s.renderer, s.scene, s.camera);
+		}
+	});
+	it('full pixels are looked for where hair is crowded, not close up', () => {
+		const tall = (d) => (2 * 540) / Math.tan((17.5 * Math.PI) / 180) / d; // a head of 2 m in a picture of 1080 lines
+		for (const d of [1.5, 2, 2.5]) expect(firstOf(34722, 2, tall(d))).toBe(34722); // all in one go
+		for (const d of [4, 9, 20]) expect(firstOf(34722, 2, tall(d))).toBeLessThan(34722 / 4);
+	});
+	it('lines and ribbons come from one set of formulas', () => {
+		const m = new W.Mesh(new W.SphereGeometry(1, 12, 8), new W.MeshStandardMaterial());
+		const h = growHair(m, m, hairOf({ length: 1, density: 0 }), 'pc', 1);
+		expect(strandNodes({ W, T }, h.mesh.strandUniforms).wide).toBeUndefined();
+		const n = strandNodes({ W, T }, h.mesh.strandUniforms, true);
+		for (const k of ['positionNode', 'colorNode', 'normalNode', 'roughnessNode', 'metalnessNode', 'wide']) expect(n[k]).toBeTruthy();
+		h.dispose();
+	});
+});

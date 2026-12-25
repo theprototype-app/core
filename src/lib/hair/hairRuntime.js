@@ -3,9 +3,12 @@
 // the object, its material settings or its saves changes. Called after each look at the tree: once a scene change, else
 // once a second.
 // @ts-ignore - no bundled three type declarations (project-wide)
+import { compileAsync } from '../render/compile.js';
+import { viewOwnsFrame, fine } from '../render/view.js';
+import { filming } from '../filmClock.js';
 import * as THREE from 'three';
 import { get, writable } from 'svelte/store';
-import { globalRenderer, globalScene } from '../../stores/sceneStore';
+import { globalRenderer, globalScene, editorMode, isLocked } from '../../stores/sceneStore';
 import { shadowTier } from '../environment';
 import { arraysChanged } from '../arrayTick.js';
 import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
@@ -13,13 +16,15 @@ import { hairOf, hairNumbers } from './hairCore.js';
 import { HAIR_DECL, HAIR_VERTEX, hairFragment } from './hairShader.js';
 import { furOf, paintedCoat } from '../fur/furCore.js';
 import { bareParts } from '../fur/furParts.js';
-import { growHair, strandKey, headFrame, HEADS } from './hairStrands.js';
+import { drawNape, napePicture } from './hairNape.js';
+import { LONGEST, growHair, strandKey, headFrame, HEADS } from './hairStrands.js';
+import { cutOf } from './strandsCore.js';
 import { strandsLine } from './hairCore.js';
 
 const ID = 'hair';
 /** mesh -> what it draws with @type {Map<any, { u: any, low: boolean, geometry: any, source: any }>} */
 let meshes = new Map();
-/** mesh -> the strands on it @type {Map<any, { key: string, next: string, since: number, flat: boolean, geometry: any, holder: any, grown: ReturnType<typeof growHair> }>} */
+/** mesh -> the strands on it @type {Map<any, { key: string, hair: any, before: any, next: string, since: number, flat: boolean, geometry: any, holder: any, old?: any, grown: ReturnType<typeof growHair>, u: any }>} */
 const heads = new Map();
 
 /** fur grows by its own rules (fur/furRuntime.js); here it is the painted coat under it @type {any} */
@@ -63,6 +68,9 @@ function measure(mesh, holder, u) {
 	u.hrSpan.value.set(hi, Math.max(hi - lo, 1e-4));
 }
 
+/** how much of the water's look hair has that is only painted on: all of it made its soft edge a wide black band, no strands lie over that */
+const PAINTED = 0.45;
+
 /** @param {any} u @param {import('./hairCore.js').Hair} h */
 function write(u, h) {
 	const { a, b } = hairNumbers(h);
@@ -70,7 +78,7 @@ function write(u, h) {
 	u.hrB.value.fromArray(b);
 	u.hrTint.value.set(h.tint ?? '#ffffff');
 	const cap = u.hrCap.value;
-	[cap.x, cap.y, cap.w] = [h.cover, h.comb === 'down' ? 0 : 1, h.length > 0 ? (h.comb === 'parted' ? 2 : 1) : 0];
+	[cap.x, cap.y, cap.w] = [h.cover, h.comb === 'down' ? 0 : 1, h.length > 0 ? (h.comb === 'parted' ? 2 : h.comb === 'back' ? (cutOf(h) === 'crop' ? 1.35 : 1.25) : 1) : 0];
 	own.set(h.color ?? '#ffffff');
 	u.hrOwn.value.set(own.r, own.g, own.b, h.color ? 1 : 0);
 }
@@ -100,9 +108,14 @@ export function scanHair(root) {
 		if (coat && bare?.has(o)) hair = coat = null; // its own children too: a pupil on an eye
 		if (coat && o.isMesh && !o.isInstancedMesh && !hangs(o) && o.geometry?.attributes?.position && [o.material].flat().every(Boolean) && [o.material].flat().length) furry.push([o, coat, holder]);
 		if (hair && o.isMesh && o.geometry?.attributes?.position && o.material && (Array.isArray(o.material) ? o.material : [o.material]).every(canBeHair)) {
+			if (bald) {
+				if (hair.length > 0 && !hangs(o)) long.push([o, hair, holder]);
+				for (const c of o.children) walk(c, hair, holder, coat, bare);
+				return;
+			}
 			let e = meshes.get(o);
 			if (!e || e.low !== low || e.geometry !== o.geometry || e.source !== holder || !hasDeformer(o, ID)) {
-				const u = e?.u ?? {
+				const u = e?.u ?? kept.get(o) ?? {
 					hrA: { value: new THREE.Vector4() },
 					hrB: { value: new THREE.Vector4() },
 					hrTint: { value: new THREE.Color() },
@@ -112,14 +125,19 @@ export function scanHair(root) {
 					hrDown: { value: new THREE.Vector3(0, -1, 0) },
 					hrSide: { value: new THREE.Vector3(1, 0, 0) },
 					hrMid: { value: new THREE.Vector3() },
-					hrBare: { value: 0 }
+					hrBare: { value: 0 },
+					hrNapeMap: { value: napePicture() },
+					// how wet its strands are now: the Cinematic scalp has no other way to know
+					hrSoak: { get value() { return /** @type {any} */ (heads.get(o)?.grown?.mesh)?.strandUniforms.hsWet.value ?? 0; } }
 				};
 				e = { u, low, geometry: o.geometry, source: holder };
 				measure(o, holder, u);
-				addDeformer(o, ID, { kind: ID, prefix: 'hr', key: low ? 'hairlow1' : 'hair1', decl: HAIR_DECL, vertex: HAIR_VERTEX, fragment: (/** @type {string} */ s) => hairFragment(s, low), uniforms: u }, { slots: true });
+				addDeformer(o, ID, { kind: ID, prefix: 'hr', key: low ? 'hairlow1' : 'hair2', decl: HAIR_DECL, vertex: HAIR_VERTEX, fragment: (/** @type {string} */ s) => hairFragment(s, low), uniforms: u }, { slots: true });
 			}
 			const shade = e.u.hrCap.value.w; // its coat's own to say (furRuntime.js)
-			write(e.u, hair);
+			write(e.u, (!coat && drawnAs(heads.get(o), hair)) || hair);
+			const on = heads.get(o);
+			(on?.old ?? on?.grown)?.shade(e.u); // the hair that is on the head now
 			if (coat && shade < 0.5) e.u.hrCap.value.w = shade;
 			next.set(o, e);
 			if (hair.length > 0 && !hangs(o)) long.push([o, hair, holder]);
@@ -129,10 +147,77 @@ export function scanHair(root) {
 	if (root) walk(root, null, null);
 	for (const mesh of meshes.keys()) if (!next.has(mesh)) removeDeformer(mesh, ID);
 	meshes = next;
-	grow(long, tier);
+	if (!bald) kept.clear();
+	if (eager !== 'scalps') grow(long, tier);
+	for (const e of heads.values()) e.grown?.around(root);
+	lamps = [];
+	if (heads.size) get(globalScene)?.traverse((/** @type {any} */ o) => void (o.isLight && lamps.push(o)));
+	else {
+		[lit, making] = [-1, 0];
+		lights.clear();
+	}
+	fine.wait = heads.size ? waitForLight : null;
 	if (furry.length) fur ??= import('../fur/furRuntime.js').then((m) => ((fur = m), arraysChanged()), () => (fur = null));
 	fur?.scanFur?.(furry, (/** @type {any} */ mesh) => meshes.get(mesh)?.u.hrCap.value ?? null);
-	for (const [o, e] of meshes) e.u.hrBare.value = heads.get(o)?.grown ? 0 : 1;
+	// (the Cinematic scalp has no painted hair to show meanwhile: it is the scalp of the hair that comes)
+	const coming = viewOwnsFrame() ? growing : null;
+	for (const [o, e] of meshes) {
+		e.u.hrBare.value = covered(heads.get(o)) || (coming?.has(o) && heads.get(o)?.grown !== null) ? 0 : 1;
+		if (e.u.hrBare.value && e.u.hrCap.value.w > 0.5) e.u.hrB.value.z *= PAINTED; // (written anew at each look)
+	}
+}
+
+/** Lights that throw other shadows, more lights or fewer: every program is made anew. Those of hair are the longest: made beside the drawing, all at once, while the last picture stays.
+ * @type {any[]} */
+let lamps = [];
+let lit = -1;
+let making = 0;
+let ran = 0;
+/** the light sets there are programs for already @type {Set<number>} */
+const lights = new Set();
+let held = -Infinity;
+/** the picture stands still for them once in so many ms at most */
+const REST = 10000;
+let stops = 0;
+const playing = () => get(editorMode) === 'interact' || !!get(isLocked);
+/** (tests) how often the picture stood still for hair programs, and whether anything looks at the lights at all */
+export const lightStops = () => ({ stops, looks: fine.wait !== null, making: making > 0 });
+const KINDS = ['isDirectionalLight', 'isPointLight', 'isSpotLight', 'isRectAreaLight', 'isHemisphereLight'];
+/** what of the lights is in a program: how many of each kind, with a shadow and without */
+function litBy() {
+	let sum = 0;
+	for (const o of lamps) {
+		const kind = KINDS.findIndex((k) => o[k]);
+		if (kind < 0) continue;
+		let is = true;
+		for (let p = o; p && is; p = p.parent) is = p.visible;
+		if (is) sum += 33 ** (kind * 2 + (o.castShadow ? 1 : 0));
+	}
+	return sum;
+}
+/** @param {any} renderer @param {any} scene @param {any} camera @param {any} target what the scene is drawn into */
+function waitForLight(renderer, scene, camera, target) {
+	if (making) return performance.now() < making;
+	const now = litBy();
+	if (now === lit) return false;
+	const known = lit < 0 || lights.has(now);
+	lit = now;
+	lights.add(now);
+	if (known) return false; // these programs are there
+	const drawn = [...heads].filter(([, e]) => e.grown?.stands() && /** @type {any} */ (e.grown.mesh).strandsShown);
+	// in play a picture that stands still is worse than one that comes late, and lights that a script keeps switching would make it stop and go
+	const at = performance.now();
+	if (shadowTier(renderer) !== 'pc' || !drawn.length || filming() || !renderer.compileAsync || playing() || at - held < REST) return false;
+	held = at;
+	making = at + LONGEST;
+	stops++;
+	const run = ++ran;
+	const was = renderer.getRenderTarget();
+	renderer.setRenderTarget(target);
+	const made = drawn.flatMap(([mesh, e]) => [e.grown?.mesh, mesh]).map((o) => compileAsync(renderer, o, camera, scene));
+	renderer.setRenderTarget(was);
+	Promise.allSettled(made).then(() => run === ran && (making = 0));
+	return true;
 }
 
 /** a shape that is still being dragged waits until it has been the same for this long (ms) */
@@ -158,6 +243,75 @@ function sizeOf(mesh) {
 	return ball.copy(mesh.geometry.boundingSphere).applyMatrix4(mesh.matrixWorld).radius || 0;
 }
 
+/** a scene is being loaded: first the scalps alone, then a head of a common cut grows @type {'' | 'scalps' | 'head'} */
+let eager = '';
+/** A loaded scene comes with its painted scalps, but waits only so long for them (packRefs.js warmObjects). Longer, and its heads are bare until those programs are ready */
+let bald = false;
+let opens = 0;
+/** what a scalp's shader reads, while it is off the mesh @type {Map<any, any>} */
+const kept = new Map();
+const BALD_MS = 8000;
+/** The hair of a scene that is being loaded, before its first picture. A scalp's program found missing in the picture was waited for there: it is made on a material of its own,
+ * and the mesh gets it when it is ready. @param {any} root objectsGroup @param {any} renderer @param {any} camera @param {any} target
+ * @returns {{ but: Set<any>, made: Promise<any>, bare: () => void } | null} `but`: the meshes and programs that are made here; `made`: when the scalps are ready; `bare`: the scene is drawn now, without them */
+export function readyHair(root, renderer, camera, target) {
+	const scene = get(globalScene);
+	if (shadowTier(renderer) !== 'pc' || !scene || !renderer?.compileAsync || !renderer.properties || renderer.getContext?.().isContextLost?.()) return null;
+	scene.updateMatrixWorld(true);
+	const look = (/** @type {typeof eager} */ as) => {
+		eager = as;
+		try {
+			scanHair(root);
+		} finally {
+			eager = '';
+		}
+	};
+	bald = false;
+	look('scalps');
+	const run = ++opens;
+	/** @type {any[]} */
+	const twins = [];
+	/** @type {any[]} */
+	const made = [];
+	const before = renderer.getRenderTarget();
+	renderer.setRenderTarget(target);
+	for (const [o, e] of meshes) {
+		kept.set(o, e.u);
+		const own = o.material;
+		const twin = [own].flat().map((m) => Object.assign(m.clone(), { onBeforeCompile: m.onBeforeCompile, customProgramCacheKey: m.customProgramCacheKey }));
+		twins.push(...twin);
+		o.material = Array.isArray(own) ? twin : twin[0];
+		made.push(compileAsync(renderer, o, camera, scene));
+		o.material = own;
+	}
+	renderer.setRenderTarget(before);
+	const but = new Set([...meshes.keys(), ...twins.map((m) => renderer.properties.get(m)?.currentProgram)]);
+	fine.making++;
+	look('head'); // of a cut that others share its programs with, while the card's driver works on the scalps
+	let ended = false;
+	const end = () => {
+		clearTimeout(limit);
+		if (ended) return;
+		ended = true;
+		setTimeout(() => twins.forEach((m) => m.dispose()), 2000); // until then its programs are kept for the meshes
+		if (run === opens) {
+			bald = false;
+			// its lines now, alone in the driver
+			for (const e of heads.values()) e.grown?.prepare(renderer, scene, camera, target);
+			arraysChanged();
+		}
+		fine.making--;
+	};
+	const limit = setTimeout(end, BALD_MS);
+	const all = Promise.allSettled(made).then(end);
+	const bare = () => {
+		if (ended || run !== opens) return;
+		bald = true;
+		look('scalps');
+	};
+	return { but, made: all, bare };
+}
+
 /** what this screen did with long hair at its last look: how many heads ask for strands, how many it grows, and which objects' hair it is
  * @type {import('svelte/store').Writable<{ asked: number, most: number, grows: string[], cannot: string[] }>} */
 export const strandsHere = writable({ asked: 0, most: 0, grows: [], cannot: [] });
@@ -166,6 +320,20 @@ export function strandsNote(root, uuid) {
 	scanHair(root);
 	return strandsLine(get(strandsHere), uuid);
 }
+/** the meshes that have strands or will @type {Set<any>} */
+let growing = new Set();
+/** are strands drawn on it: its own, or those it had until the new ones can be drawn? @param {any} e */
+const covered = (e) => !!e?.grown && (e.grown.stands() || !!e.old);
+/** another cut, not a slider of the same one: hair of the one never takes the shape of the other @param {any} a @param {any} b */
+const another = (a, b) => cutOf(a) !== cutOf(b) && strandKey(a, 'pc', 1) !== strandKey(b, 'pc', 1);
+/** the record of the hair that is on the head now, while that of another cut is still to be drawn @param {any} e @param {any} hair */
+const drawnAs = (e, hair) => (!e?.grown || !(hair.length > 0) ? null : e.old ? e.before : e.grown.stands() && another(e.hair, hair) ? e.hair : null);
+/** @param {any} e */
+const takeOff = (e) => {
+	e.old?.dispose();
+	e.grown?.dispose();
+	e.old = e.grown = null;
+};
 /** how much of a head's strands there is to see: of two heads as big, the longer hair grows @param {any} hair */
 const shows = (hair) => 0.4 + 0.6 * Math.min(1, hair.length);
 
@@ -180,26 +348,31 @@ function grow(long, tier) {
 		long = [...long].sort((a, b) => (size.get(b[0]) ?? 0) - (size.get(a[0]) ?? 0)).slice(0, HEADS[tier]);
 	}
 	const wanted = new Set(scene ? long.map(([mesh]) => mesh) : []);
+	growing = wanted;
 	for (const [mesh, e] of heads)
 		if (!wanted.has(mesh)) {
-			e.grown?.dispose();
+			takeOff(e);
+			if (e.u) drawNape(e.u.hrNapeMap.value, null, e.u);
 			heads.delete(mesh);
 		}
 	let grew = false;
+	if (eager) long = [...long].sort((a, b) => +(cutOf(a[1]) === 'crop') - +(cutOf(b[1]) === 'crop'));
 	for (const [mesh, hair, holder] of scene ? long : []) {
 		const key = strandKey(hair, tier, long.length);
 		const e = heads.get(mesh);
 		const flat = !(Math.abs(mesh.matrixWorld.determinant()) > 1e-18);
 		const other = !e || e.geometry !== mesh.geometry || e.holder !== holder || (e.grown && e.grown.mesh.parent !== scene) || (!e.grown && e.flat && !flat);
 		if (e && !other) {
-			e.grown?.write(hair);
+			// another cut: what is on the head stays as it is until the new hair is drawn. Told the new shape, long hair was combed into a short one, a tangle
+			const cut = another(e.hair, hair);
+			if (!cut) e.grown?.write((e.hair = hair));
 			if (e.key === key) {
 				e.next = '';
 				continue;
 			}
 			const now = performance.now();
 			if (e.next !== key) [e.next, e.since] = [key, now];
-			if (now - e.since < QUIET) {
+			if (now - e.since < QUIET && !cut) {
 				lookAgain(QUIET + 20);
 				continue;
 			}
@@ -209,13 +382,16 @@ function grow(long, tier) {
 			continue;
 		}
 		const start = performance.now();
-		const ready = Math.max(rest, rested.get(mesh) ?? 0);
+		const ready = eager ? 0 : Math.max(rest, rested.get(mesh) ?? 0);
 		if (start < ready) {
 			lookAgain(ready - start + 5);
 			continue;
 		}
 		grew = true;
-		e?.grown?.dispose();
+		// what is on the head stays until the new hair can be drawn
+		let old = e ? (e.old ?? (e.grown?.stands() ? e.grown : null)) : null;
+		if (e?.grown && e.grown !== old) e.grown.dispose();
+		if (old && (old.mesh.parent !== scene || e?.holder !== holder || e?.geometry !== mesh.geometry)) old = void old.dispose();
 		/** @type {ReturnType<typeof growHair>} */
 		let grown = null;
 		try {
@@ -223,11 +399,33 @@ function grow(long, tier) {
 		} catch (err) {
 			console.log('long hair could not grow', err); // not tried again until its shape changes
 		}
+		const u = meshes.get(mesh)?.u ?? kept.get(mesh);
+		const nape = () => u && drawNape(u.hrNapeMap.value, grown?.nape ?? null, u);
+		if (!old) nape();
 		const cost = performance.now() - start;
 		rested.set(mesh, start + cost + Math.max(grown ? QUIET : 0, cost * 10));
 		if (cost > 40) rest = start + cost * 2;
-		heads.set(mesh, { key, next: '', since: 0, flat, geometry: mesh.geometry, holder, grown });
+		/** @type {any} */
+		const entry = { key, hair, before: old ? (e?.old ? e.before : e?.hair) : null, next: '', since: 0, flat, geometry: mesh.geometry, holder, grown, old, u };
+		heads.set(mesh, entry);
+		const swap = () => {
+			if (entry.old) {
+				// the head under it goes with it
+				entry.old.dispose();
+				entry.old = null;
+				nape();
+				if (u && hair.length > 0) write(u, entry.hair);
+			}
+			if (u) grown?.shade(u);
+			const at = meshes.get(mesh)?.u;
+			if (!at) return;
+			at.hrBare.value = entry.grown ? 0 : 1;
+			at.hrB.value.z = hairNumbers(hair).b[2] * (entry.grown ? 1 : PAINTED);
+		};
 		if (grown) scene.add(grown.mesh);
+		lights.clear(); // it has programs for these lights alone
+		if (lit >= 0) lights.add(lit);
+		if (!grown?.later(swap)) swap();
 	}
 	const uuids = (/** @type {any[]} */ list) => [...new Set(list.map(([, , holder]) => holder.uuid))];
 	const failed = (/** @type {any} */ mesh) => !!heads.get(mesh) && !heads.get(mesh)?.grown;
@@ -235,8 +433,10 @@ function grow(long, tier) {
 	if (JSON.stringify(here) !== JSON.stringify(get(strandsHere))) strandsHere.set(here);
 }
 
+/** (tests) counts of hair on the page, for pictures that must come out the same; who counts */
+export { countOnPage, hairWork } from './hairWork.js';
 /** the strands this screen draws (tests) */
-export const strandsDebug = () => [...heads].map(([mesh, e]) => ({ uuid: mesh.uuid, ...e.grown?.debug() }));
+export const strandsDebug = () => [...heads].map(([mesh, e]) => ({ uuid: mesh.uuid, ...e.grown?.debug(), mixed: [e.old, e.grown].filter((g) => g?.mixed()).length }));
 
 /** what this screen draws as hair (tests) */
 export function hairDebug() {

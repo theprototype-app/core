@@ -67,6 +67,29 @@ beforeEach(() => {
 });
 
 describe('createWetCover', () => {
+	it('rain leaves a head under long hair its own look, when it starts and when it ends', () => {
+		const { vec3, float } = T;
+		const look = { colorNode: vec3(0.5), roughnessNode: float(0.7) };
+		let grown = true;
+		const m = new W.MeshStandardMaterial({ color: '#c99a78' });
+		Object.assign(m, look, { scalpNodes: () => (grown ? look : null) });
+		const cover = createWetCover({ W, T });
+		marks.materials.set(m, []);
+		cover.scan();
+		expect(m.colorNode).toBe(look.colorNode);
+		expect(m.roughnessNode).toBe(look.roughnessNode);
+		expect(m.normalNode).toBeTruthy(); // the water's own shine and slope stay
+		marks.materials = new Map();
+		cover.scan();
+		expect(m.colorNode).toBe(look.colorNode);
+		expect(m.normalNode).toBeUndefined();
+		// no strands on it: a surface like any other
+		grown = false;
+		marks.materials.set(m, []);
+		cover.scan();
+		expect(m.colorNode).not.toBe(look.colorNode);
+		cover.undo();
+	});
 	it('dresses the marked materials, builds, and leaves them as they were', () => {
 		const m = new W.MeshStandardMaterial({ color: '#884422', roughness: 0.9 });
 		const plain = wgsl(m).fragment;

@@ -302,7 +302,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
     // Phones, tablets and headsets stop at worthProbing and download nothing (100-int).
     if (webglOk) setTimeout(() => {
       if (!worthProbing({ desktop: get(deviceClass) === 'desktop' && !browserSaysMobile(), userAgent: navigator.userAgent, gpu: !!(/** @type {any} */ (navigator)).gpu })) return
-      void import('$lib/cinematic/cinematicState.js').then((m) => m.probeCinematic().then((ok) => { if (ok && get(m.cinematicPrefs).on) void m.setCinematic(true) }))
+      void import('$lib/cinematic/cinematicState.js').then((m) => m.probeCinematic().then((ok) => { if (ok && get(m.cinematicPrefs).on) void m.setCinematic(true, false) }))
     }, 4000)
     // 78 F5: the viewport capture stack (one Esc owner, installed before any tool arms)
     startCaptureModes()

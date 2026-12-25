@@ -75,7 +75,8 @@ function ctx() {
 		toast: (/** @type {string} */ msg) => showToast(msg),
 		// C2-3: the water runtime's entries + underwater test (boot code already; the view chunk imports no app module)
 		water: waterViewState,
-		noWater: safeStorage.getItem('debugCinematicNoWater') === '1'
+		noWater: safeStorage.getItem('debugCinematicNoWater') === '1',
+		noHairLines: safeStorage.getItem('debugCinematicNoHairLines') === '1'
 	};
 }
 
@@ -84,12 +85,17 @@ export function cinematicView() {
 	return import('./cinematicView.js');
 }
 
-/** turn the view on or off on this device @param {boolean} on */
-export async function setCinematic(on) {
+/** the last thing that was asked */
+let wish = false;
+/** turn the view on or off on this device @param {boolean} on @param {boolean} [cover] keep the last picture over the 3D area until the first new one: not for a scene that is only opening */
+export async function setCinematic(on, cover = true) {
+	wish = on;
 	if (on && !(await probeCinematic())) return false;
+	if (wish !== on) return false; // on waits for the graphics card's answer, off does not: a later wish came first
 	cinematicPrefs.update((p) => ({ ...p, on }));
 	const v = await cinematicView();
-	return on ? v.enterCinematic(ctx()) : v.leaveCinematic();
+	if (wish !== on) return false;
+	return on ? v.enterCinematic({ ...ctx(), cover }) : v.leaveCinematic();
 }
 
 /** the switch's press and the keyboard shortcut */

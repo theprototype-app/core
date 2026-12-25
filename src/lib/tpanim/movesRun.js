@@ -2,23 +2,24 @@
 // movement for one figure WITHOUT writing or sending anything (a picture of it), and puts one on it.
 //
 // `useMove` writes nothing itself: a movement goes on through the editor's own paths (applyClipTo, the four-legged maker,
-// the transport), so it is one message, one undo step, and a person who joins later gets it with the model.
+// the transport), so a person who joins later gets it with the model. One use is one undo step (asOneStep), and undo gives
+// back what played before.
 // Its parts are plain imports on purpose: an import() of a loaded module still waits its turn on a busy page (over half a
 // second each on a slow one), and opening the window made four of them in a row.
 // Lazy: the window and animate_parts {action: "list"} load it.
 import { get } from 'svelte/store';
 import { PropertyBinding } from 'three';
 import { objectsGroup, lockedObjects } from '../../stores/sceneStore';
-import { hasAnimatedImport, restRowsOf, clipInfo, clipRefsOf, threeClipOf, setAnimationState } from '../animatedImports';
+import { animatedObjects, hasAnimatedImport, restRowsOf, clipInfo, clipRefsOf, threeClipOf, setAnimationState } from '../animatedImports';
 import { busyRefusal } from '../busyMarkers.js';
-import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '../history';
+import { beginHistoryBatch, endHistoryBatch, historyBatchOpen, onHistoryRecord, recordEntry, registerHistoryKind, retractEntry } from '../history';
 import { explorerItems } from '../explorer';
 import * as hr from '../humanoid/humanoidRig.js';
 import { creatureCharacter, makeCreature } from './characterTools.js';
 import { loadClip } from './clipAssets.js';
 import { decodeTpanim, tpToThreeClip } from './format.js';
 import { motionBytes, motionClips } from './motionKit.js';
-import { FIGURE_LABEL, figureKind, fitOf, listMoves, searchMoves } from './movesCore.js';
+import { FIGURE_LABEL, figureKind, fitOf, listMoves, madeByUse, searchMoves } from './movesCore.js';
 
 /** @typedef {import('./movesCore.js').Figure} Figure */
 /** @typedef {import('./movesCore.js').Move} Move */
@@ -121,6 +122,64 @@ export function moveMaker(figure, animal) {
 	};
 }
 
+// ---- one use = one undo step ------------------------------------------------------------------------
+// The transport (which clip plays) has no undo of its own, so a use remembers it: undo gives back what played before.
+/** what plays on a figure @param {string} uuid @returns {{clip: string, playing: boolean} | null} */
+const playsOn = (uuid) => {
+	const st = get(animatedObjects)[uuid];
+	return st ? { clip: st.clip, playing: !!st.playing } : null;
+};
+/** the newest wish for a figure: an older one still waiting for its clip gives up @type {Map<string, object>} */
+const wishes = new Map();
+/** play it now, or when its clip is back (a redo binds the clip a moment later) @param {string} uuid @param {{clip: string, playing: boolean}} want */
+function playWhenThere(uuid, want) {
+	const wish = {};
+	wishes.set(uuid, wish);
+	const there = () => !want.clip || !!get(animatedObjects)[uuid]?.clips.includes(want.clip);
+	if (there()) return setAnimationState(uuid, { ...want });
+	const end = Date.now() + 10000;
+	const timer = setInterval(() => {
+		const mine = wishes.get(uuid) === wish && rootOf(uuid) && Date.now() < end;
+		if (mine && !there()) return;
+		clearInterval(timer);
+		if (mine) setAnimationState(uuid, { ...want });
+	}, 50);
+}
+registerHistoryKind('clipplay', (entry, state) => {
+	if (!rootOf(entry.uuid)) return false;
+	playWhenThere(entry.uuid, state);
+	return true;
+});
+
+/** @template T @param {string[]} uuids @param {() => Promise<T>} job @returns {Promise<T>} */
+async function asOneStep(uuids, job) {
+	const before = new Map(uuids.map((u) => [u, playsOn(u)]));
+	for (const u of uuids) wishes.delete(u);
+	/** @type {any[]} */
+	const seen = [];
+	const off = onHistoryRecord((e) => seen.push(e));
+	try {
+		return await job();
+	} finally {
+		off();
+		/** @type {any[]} */
+		const plays = [];
+		for (const u of uuids) {
+			const was = before.get(u), now = playsOn(u);
+			if (was && now && (was.clip !== now.clip || was.playing !== now.playing)) plays.push({ kind: 'clipplay', uuid: u, before: was, after: now });
+		}
+		if (plays.length) {
+			// inside somebody's open batch the steps are held there already
+			if (historyBatchOpen()) plays.forEach(recordEntry);
+			else {
+				const steps = seen.filter((e) => madeByUse(e, uuids));
+				steps.forEach(retractEntry);
+				recordEntry({ kind: 'aibatch', label: 'Animations', entries: [...plays, ...steps.flatMap((e) => (e.kind === 'aibatch' ? e.entries : [e]))], before: 'before', after: 'after' });
+			}
+		}
+	}
+}
+
 /**
  * Put a movement on figures and play it, for everyone in the session. One undo step.
  * @param {Figure[]} figures @param {Move} move @param {{animal?: string}} [opts]
@@ -136,10 +195,17 @@ export async function useMove(figures, move, opts = {}) {
 		return !why;
 	});
 	/** @type {string[]} */
-	let applied = [];
+	const applied = [];
+	await asOneStep(free.map((f) => f.uuid), () => put(free, move, opts, applied, refused));
+	return { applied, refused, states: applied.filter((u) => rootOf(u)?.userData?.animGraph) };
+}
+
+/** @param {Figure[]} free @param {Move} move @param {{animal?: string}} opts @param {string[]} applied @param {{uuid: string, why: string}[]} refused */
+async function put(free, move, opts, applied, refused) {
+	const play = (/** @type {string} */ uuid, /** @type {string} */ clip) => (applied.push(uuid), setAnimationState(uuid, { clip, playing: true }));
 	if (move.from === 'own') {
 		for (const { uuid } of free)
-			if (threeClipOf(uuid, move.name)) applied.push(uuid), setAnimationState(uuid, { clip: move.name, playing: true });
+			if (threeClipOf(uuid, move.name)) play(uuid, move.name);
 			else refused.push({ uuid, why: 'it does not have this clip' });
 	} else if (move.from === 'made') {
 		const many = free.length > 1 && !historyBatchOpen();
@@ -153,12 +219,21 @@ export async function useMove(figures, move, opts = {}) {
 		} finally {
 			if (many) endHistoryBatch('Animations');
 		}
-	} else if (free.length) {
-		const res = await hr.applyClipTo(free.map((f) => f.uuid), move.src);
-		applied = res.applied;
+	} else {
+		// used before: it is on the figure already, a second copy would only fill its list
+		const src = JSON.stringify(move.src);
+		/** @type {string[]} */
+		const fresh = [];
+		for (const { uuid } of free) {
+			const held = hr.configOf(uuid).clips?.find((c) => JSON.stringify(c.src) === src)?.name;
+			if (held && threeClipOf(uuid, held)) play(uuid, held);
+			else fresh.push(uuid);
+		}
+		if (!fresh.length) return;
+		const res = await hr.applyClipTo(fresh, move.src);
+		applied.push(...res.applied);
 		refused.push(...res.refused);
 	}
-	return { applied, refused, states: applied.filter((u) => rootOf(u)?.userData?.animGraph) };
 }
 
 /** how many movements one list answer holds */

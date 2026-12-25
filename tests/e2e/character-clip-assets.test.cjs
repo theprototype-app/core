@@ -107,6 +107,7 @@ h.run(async () => {
 	);
 
 	// 3. the Animations window lists it under "Clip files"
+	await A.page.evaluate(() => localStorage.setItem('animations:layout', '{"place":"page"}')); // the big page; the row has its own suite (animations-row)
 	await A.page.evaluate((knight) => window.__tp.test.v1.characterUi.openAnimations({ targets: [knight] }), knight);
 	const row = await A.page.waitForSelector(`[data-move="file:${made.hash}"]`, { state: 'attached', timeout: 30000 }).then((e) => e.getAttribute('title'), () => '');
 	h.check(row === 'Kick · Clip files', `the Animations window lists the clip file (${row})`);

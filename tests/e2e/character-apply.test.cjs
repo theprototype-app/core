@@ -178,6 +178,7 @@ h.run(async () => {
 	);
 
 	// 3. the Animations window: avatar motion Walking_A onto BOTH
+	await A.page.evaluate(() => localStorage.setItem('animations:layout', '{"place":"page"}')); // the big page; the row has its own suite (animations-row)
 	await A.page.click('#character-animations');
 	await A.page.waitForSelector('#animations-window [data-move="avatars:Walking_A"]', { state: 'attached', timeout: 30000 });
 	await A.page.evaluate(() => window.__tp.test.v1.characterUi.animationsRequest.set(null));

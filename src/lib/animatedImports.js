@@ -133,8 +133,9 @@ export function setRuntimeClips(uuid, clips) {
 		const list = Object.keys(record.actions);
 		// 108 C1: a clip ASSET the transport names whose bytes have not bound yet (a restore rebuilds the applied
 		// clips first) keeps the transport — it used to fall to list[0], and a posed character came back playing that
+		// 206: so does a playing clip this device never had: two quick uses, and the second one's state came before its clip
 		const root = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
-		const waiting = !!entry.clip && !record.actions[entry.clip] && clipRefsOf(root).some((r) => r.name === entry.clip);
+		const waiting = !!entry.clip && !record.actions[entry.clip] && ((entry.playing && !old.has(entry.clip)) || clipRefsOf(root).some((r) => r.name === entry.clip));
 		const clip = entry.clip && (record.actions[entry.clip] || waiting) ? entry.clip : list[0];
 		animatedObjects.update((map) => ({ ...map, [uuid]: { ...entry, clips: list, clip } }));
 		// a late clip the transport already names (a joiner's state arrived before the retarget)

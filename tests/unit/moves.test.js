@@ -1,9 +1,9 @@
 // 206 A1: the Animations window's list: which figure takes which movement, how they are grouped and found.
 import { describe, it, expect } from 'vitest';
-import { figureKind, moveKind, fitOf, searchMoves, groupMoves, moveLabel, listMoves, MADE_MOVES } from '../../src/lib/tpanim/movesCore.js';
+import { figureKind, moveKind, fitOf, searchMoves, groupMoves, moveLabel, listMoves, madeByUse, MADE_MOVES } from '../../src/lib/tpanim/movesCore.js';
 import { CREATURE_BONES } from '../../src/lib/tpanim/creatureFit.js';
 import { nextPicture } from '../../src/lib/tpanim/movePreview.js';
-import { layoutOf, DEFAULT_LAYOUT } from '../../src/components/characters/animationsLayout.js';
+import { layoutOf, picksOf, DEFAULT_LAYOUT } from '../../src/components/characters/animationsLayout.js';
 
 /** @type {any} */
 const people = { uuid: 'p', name: 'Ann', kind: 'people', nodes: ['Hips', 'Head'] };
@@ -112,6 +112,26 @@ describe('the layout file', () => {
 	it('fills in what is missing and drops what it does not know', () => {
 		expect(layoutOf(null)).toEqual(DEFAULT_LAYOUT);
 		expect(layoutOf({ size: 'large', group: 'nope', x: 1 })).toEqual({ ...DEFAULT_LAYOUT, size: 'large' });
+		expect(picksOf({ size: 'large', group: 'nope', x: 1 })).toEqual({ size: 'large' });
+	});
+	it('starts as a row that uses at once; the big page tries first', () => {
+		expect(layoutOf(null)).toMatchObject({ place: 'row', tap: 'use' });
+		expect(layoutOf({ place: 'page' })).toMatchObject({ place: 'page', tap: 'try' });
+	});
+	it('keeps a press the person chose when the place changes', () => {
+		expect(layoutOf({ place: 'page', tap: 'use' }).tap).toBe('use');
+		expect(layoutOf({ place: 'row', tap: 'try' }).tap).toBe('try');
+	});
+});
+
+describe('one use is one undo step', () => {
+	it('takes in what the use wrote, never an edit of the person in the same moment', () => {
+		expect(madeByUse({ kind: 'clipRefs', uuid: 'a' }, ['a'])).toBe(true);
+		expect(madeByUse({ kind: 'humanoidcfg', uuid: 'b' }, ['a'])).toBe(false);
+		expect(madeByUse({ uuid: 'a', before: {}, after: {} }, ['a'])).toBe(false);
+		expect(madeByUse({ kind: 'aibatch', entries: [{ kind: 'clipRefs', uuid: 'a' }, { kind: 'humanoidcfg', uuid: 'b' }] }, ['a', 'b'])).toBe(true);
+		expect(madeByUse({ kind: 'aibatch', entries: [{ kind: 'clipRefs', uuid: 'a' }, { kind: 'props', uuid: 'a' }] }, ['a'])).toBe(false);
+		expect(madeByUse({ kind: 'aibatch', entries: [] }, ['a'])).toBe(false);
 	});
 });
 

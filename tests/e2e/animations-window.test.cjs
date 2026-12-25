@@ -6,6 +6,7 @@
 //   5. View: a changed layout is kept after closing; "Uses it" puts a movement on with one press;
 //   6. on a phone the window is the whole screen and Use is in reach; a late joiner has the movement.
 // Counterfactual: on the base there is no #animations-window.
+// The big page only (View > Place); the row, which is the start setting, has its own suite: animations-row.
 // Run: APP_URL='https://localhost:7431/' node tests/e2e/animations-window.test.cjs
 const h = require('./helpers.cjs');
 const OUT = process.env.SHOTS || '';
@@ -59,6 +60,7 @@ const shot = async (page, name) => OUT && page.screenshot({ path: OUT + '/' + na
 
 	console.log('\n=== 1. open ===');
 	await A.page.evaluate((u) => window.__tp.test.v1.objectActions.selectObject(u, true), knight);
+	await A.page.evaluate(() => localStorage.setItem('animations:layout', '{"place":"page"}')); // the big page; the row has its own suite (animations-row)
 	await A.page.click('#character-animations');
 	await A.page.waitForSelector('#animations-window [data-move="avatars:Walking_A"]', { timeout: 30000, state: 'attached' });
 	h.check((await A.page.textContent('#animations-figure')).includes('Knight · Person'), '1. it opens on the picked figure');

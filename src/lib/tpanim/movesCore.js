@@ -92,6 +92,15 @@ export function listMoves(figure, s) {
 	return out;
 }
 
+/**
+ * Is this undo step part of a use on these figures? A person's own edit made in the same moment is not.
+ * @param {any} step @param {string[]} uuids @returns {boolean}
+ */
+export function madeByUse(step, uuids) {
+	if (step?.kind === 'aibatch') return !!step.entries?.length && step.entries.every((/** @type {any} */ e) => madeByUse(e, uuids));
+	return (step?.kind === 'clipRefs' || step?.kind === 'humanoidcfg') && uuids.includes(step.uuid);
+}
+
 /** every word must be found, in any order @template {Move} T @param {T[]} rows @param {string} text @returns {T[]} */
 export function searchMoves(rows, text) {
 	const want = text.toLowerCase().split(/\s+/).filter(Boolean);

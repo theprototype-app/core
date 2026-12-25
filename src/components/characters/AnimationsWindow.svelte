@@ -2,7 +2,8 @@
 	// 206 A1: THE ANIMATIONS WINDOW: every movement one figure can do, moving on that figure, in one place. Pick a figure,
 	// find a movement, try it (nothing in the scene changes), use it (everyone sees it, one undo). It replaces Apply clip
 	// and Make four-legged clips. How it is laid out is animationsLayout.js alone; the engine is tpanim/movesRun.js.
-	import { onDestroy, onMount, untrack } from 'svelte';
+	// Two places: a low row at the bottom with the scene in sight (the start setting), or a big page of pictures.
+	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import ModalDialog from '../ui/ModalDialog.svelte';
 	import Button from '../ui/Button.svelte';
 	import Checkbox from '../ui/Checkbox.svelte';
@@ -11,6 +12,11 @@
 	import Segmented from '../ui/Segmented.svelte';
 	import ThemedSelect from '../ui/ThemedSelect.svelte';
 	import { animationsRequest } from '$lib/characterUi.js';
+	import { animatedObjects } from '$lib/animatedImports';
+	import { backClose } from '$lib/backStack.js';
+	import { dockMinimized } from '$lib/bottomDock';
+	import { minimalScroll } from '$lib/ui/minimalScroll.js';
+	import { rememberFocus, takeAgentOpen } from '$lib/keyboardNav.js';
 	import { safeStorage } from '$lib/safeStorage.js';
 	import { reducedMotion } from '$lib/motion.js';
 	import { showToast } from '../../stores/appStore';
@@ -19,7 +25,7 @@
 	import { figuresInScene, movesFor, moveMaker, useMove } from '$lib/tpanim/movesRun.js';
 	import { creatureCharacter } from '$lib/tpanim/characterTools.js';
 	import { previewStage } from '$lib/tpanim/movePreview.js';
-	import { layoutOf, LAYOUT_SWITCHES, STAGE_HEIGHT, TILE, WINDOW_WIDTH } from './animationsLayout.js';
+	import { layoutOf, LAYOUT_SWITCHES, picksOf, ROW_TILE, ROW_WIDTH, STAGE_HEIGHT, TILE, WINDOW_WIDTH } from './animationsLayout.js';
 
 	/** @typedef {import('$lib/tpanim/movesCore.js').Move} Move */
 	const KEY = 'animations:layout';
@@ -44,7 +50,9 @@
 	let also = $state({});
 	/** @type {Record<string, string>} why a movement does not fit, by row */
 	let unfit = $state({});
-	let layout = $state(layoutOf(kept()));
+	let picks = $state.raw(picksOf(kept()));
+	const layout = $derived(layoutOf(picks));
+	const row = $derived(layout.place === 'row');
 
 	function kept() {
 		try {
@@ -55,8 +63,8 @@
 	}
 	/** @param {string} key @param {string} value */
 	function setLayout(key, value) {
-		layout = layoutOf({ ...layout, [key]: value });
-		safeStorage.setItem(KEY, JSON.stringify(layout));
+		picks = picksOf({ ...picks, [key]: value });
+		safeStorage.setItem(KEY, JSON.stringify(picks));
 	}
 
 	const figure = $derived(figures.find((f) => f.uuid === figureId) ?? null);
@@ -167,10 +175,63 @@
 		offline = got.offline;
 		const src = want && moves.find((m) => JSON.stringify(m.src) === want);
 		if (src) chosenId = src.id;
-		else if (!moves.some((m) => m.id === chosenId)) chosenId = layout.tap === 'try' ? (moves[0]?.id ?? '') : '';
+		else if (layout.tap === 'use') chosenId = playing();
+		else if (!moves.some((m) => m.id === chosenId)) chosenId = moves[0]?.id ?? '';
 		for (const v of inView.values()) if (moves.some((m) => m.id === v.move.id)) void load(v.move);
 		if (chosen) void load(chosen);
 	}
+
+	/** the row of what the figure plays now: a press that uses at once marks that one */
+	function playing() {
+		const st = $animatedObjects[figureId];
+		if (!st?.playing) return '';
+		// the one just pressed keeps the mark, though the figure's own list has it too now
+		if (chosen?.name === st.clip) return chosen.id;
+		return moves.find((m) => m.from === 'own' && m.name === st.clip)?.id ?? '';
+	}
+
+	/** the list again, after a use, an undo or somebody else's change: the pressed picture stays under the finger */
+	async function reread() {
+		const f = figure, no = turnNo;
+		if (!f) return;
+		const had = chosen;
+		const got = await movesFor(f);
+		if (no !== turnNo) return;
+		const xOf = () => strip?.querySelector('[data-move="' + CSS.escape(chosenId) + '"]')?.getBoundingClientRect().left;
+		const x = xOf();
+		moves = got.moves;
+		offline = got.offline;
+		for (const id of clips.keys()) if (!moves.some((m) => m.id === id)) clips.delete(id);
+		if (layout.tap === 'use') chosenId = playing();
+		else if (!chosen) chosenId = moves.find((m) => m.from === 'own' && m.label === had?.label)?.id ?? '';
+		await tick();
+		const now = xOf();
+		if (strip && x !== undefined && now !== undefined) strip.scrollLeft += now - x;
+	}
+	// the row stays open beside the scene: what the figure has and plays may change without it
+	const has = $derived.by(() => {
+		const st = $animatedObjects[figureId];
+		return st ? JSON.stringify([st.clips, st.clip, st.playing]) : '';
+	});
+	$effect(() => {
+		void has;
+		untrack(() => {
+			if (ready && !loading && !busy) void reread();
+		});
+	});
+	// a figure that came or went
+	const all = $derived(($objectsGroup?.children ?? []).flatMap((/** @type {any} */ c) => ($animatedObjects[c.uuid] ? c.uuid : [])).join());
+	$effect(() => {
+		void all;
+		untrack(() => {
+			if (!ready) return;
+			figures = figuresInScene();
+			if (figures.some((f) => f.uuid === figureId)) return;
+			figureId = figures[0]?.uuid ?? '';
+			also = {};
+			void readFigure();
+		});
+	});
 
 	onMount(async () => {
 		const req = $animationsRequest ?? {};
@@ -198,10 +259,13 @@
 		chosenId = move.id;
 		if (layout.tap === 'use' && !unfit[move.id]) void use(move);
 	}
+	/** pressed while the one before was still being put on: it follows, as its own undo step @type {Move | null} */
+	let waiting = null;
 
 	/** @param {Move | null} move */
 	async function use(move) {
-		if (!move || !figure || busy) return;
+		if (!move || !figure) return;
+		if (busy) return void (waiting = move);
 		busy = true;
 		try {
 			const to = [figure, ...twins.filter((t) => also[t.uuid])];
@@ -216,13 +280,12 @@
 							: '"' + move.label + '" plays on ' + applied.length + ' figures'
 				);
 			for (const r of refused) showToast(nameOf(r.uuid) + ': not used. ' + r.why);
-			if (applied.length && move.from !== 'own') {
-				const got = await movesFor(figure);
-				moves = got.moves;
-				if (!moves.some((m) => m.id === chosenId)) chosenId = moves.find((m) => m.from === 'own' && m.label === move.label)?.id ?? '';
-			}
+			if (applied.length) await reread();
 		} finally {
 			busy = false;
+			const next = waiting;
+			waiting = null;
+			if (next) void use(next);
 		}
 	}
 
@@ -233,11 +296,46 @@
 		try {
 			const made = /** @type {any} */ (await creatureCharacter({ object: figure.uuid, animal: animal || undefined, reset: true }));
 			showToast(made.error ?? figure.name + ' has ' + made.clips.length + ' movements like a ' + made.animal + ' and picks them by how fast it moves. Sit and howl are in Animation states.');
-			if (!made.error) moves = (await movesFor(figure)).moves;
+			if (!made.error) await reread();
 		} finally {
 			busy = false;
 		}
 	}
+
+	// ---- the row --------------------------------------------------------------------------------
+	/** the pictures' scroller @type {HTMLElement | null} */
+	let strip = $state(null);
+	/** it takes the keyboard when a person opened it, and gives it back; the scene stays live beside it @param {HTMLElement} el */
+	function held(el) {
+		const back = rememberFocus(() => el);
+		if (!takeAgentOpen()) el.focus({ preventScroll: true });
+		const up = roomForScene();
+		return { destroy: () => (up(), back()) };
+	}
+	/** on a phone the docked sheet (Properties, where the row is opened from) folds away while the row is there; a sheet the
+	 * person opens meanwhile takes the place of the row */
+	function roomForScene() {
+		if (!matchMedia('(max-width: 640px)').matches || $dockMinimized) return () => {};
+		dockMinimized.set(true);
+		let mine = true;
+		const off = dockMinimized.subscribe((min) => {
+			if (min || !mine) return;
+			mine = false;
+			close();
+		});
+		return () => {
+			off();
+			if (mine) dockMinimized.set(false);
+		};
+	}
+	/** a mouse wheel moves the row sideways @param {WheelEvent} e */
+	function wheel(e) {
+		if (strip && !e.deltaX && !e.shiftKey) strip.scrollLeft += e.deltaY;
+	}
+	/** what the row must say: why a press did nothing, or that it reaches more figures */
+	const note = $derived(
+		chosen && unfit[chosen.id] ? unfit[chosen.id] : offline ? 'The Motion pack cannot be reached right now.' : count > 1 ? 'A movement goes on ' + count + ' figures (View).' : ''
+	);
 
 	/** @param {PointerEvent} e */
 	function drag(e) {
@@ -256,105 +354,162 @@
 	}
 </script>
 
-<ModalDialog
-	title="Animations"
-	bind:open
-	modal={false}
-	onkeydown={(/** @type {KeyboardEvent} */ e) => {
-		if (e.key === 'Escape') close();
-	}}
-	oncancel={close}
-	outsideclose
-	desktopWidth={WINDOW_WIDTH}
-	id="animations-window"
->
-	<div class="aw">
-		{#if ready && !figure}
-			<EmptyState icon="person-standing" title="No figure with a skeleton yet" description="Import a character or an animal with bones, or give one a skeleton. Its movements are then listed here." />
-		{:else if figure}
-			<div class="aw-top">
-				<div class="aw-figure">
-					<ThemedSelect
-						id="animations-figure"
-						items={figures.map((f) => ({ value: f.uuid, name: f.name + ' · ' + FIGURE_LABEL[f.kind] }))}
-						bind:value={figureId}
-						onchange={() => {
-							also = {};
-							void readFigure();
-						}}
-					/>
-				</div>
-				<div class="aw-find"><SearchField id="animations-find" placeholder="Find a movement" bind:value={find} /></div>
-				<Button id="animations-view" variant="ghost" aria-expanded={viewOpen} onclick={() => (viewOpen = !viewOpen)}>View</Button>
+{#snippet pick()}
+	<div class="aw-figure">
+		<ThemedSelect
+			id="animations-figure"
+			items={figures.map((f) => ({ value: f.uuid, name: f.name + ' · ' + FIGURE_LABEL[f.kind] }))}
+			bind:value={figureId}
+			onchange={() => {
+				also = {};
+				void readFigure();
+			}}
+		/>
+	</div>
+	<div class="aw-find"><SearchField id="animations-find" placeholder="Find a movement" bind:value={find} /></div>
+	<Button id="animations-view" variant="ghost" aria-expanded={viewOpen} onclick={() => (viewOpen = !viewOpen)}>View</Button>
+{/snippet}
+
+{#snippet view()}
+	<div class="aw-view" id="animations-view-options" use:minimalScroll>
+		{#each LAYOUT_SWITCHES as s (s.key)}
+			<div class="aw-switch">
+				<span>{s.label}</span>
+				<Segmented label={s.label} options={s.options.map(([value, label]) => ({ value, label }))} value={layout[s.key]} onchange={(/** @type {string} */ v) => setLayout(s.key, v)} />
 			</div>
-			{#if viewOpen}
-				<div class="aw-view" id="animations-view-options">
-					{#each LAYOUT_SWITCHES as s (s.key)}
-						<div class="aw-switch">
-							<span>{s.label}</span>
-							<Segmented label={s.label} options={s.options.map(([value, label]) => ({ value, label }))} value={layout[s.key]} onchange={(/** @type {string} */ v) => setLayout(s.key, v)} />
-						</div>
-					{/each}
-				</div>
-			{/if}
-			{#if figure.kind === 'four-legs'}
-				<div class="aw-switch">
-					<span>Moves like</span>
-					<Segmented
-						id="animations-animal"
-						label="Moves like"
-						options={[{ value: '', label: 'Its body says' }, { value: 'wolf', label: 'Wolf or dog' }, { value: 'cat', label: 'Cat' }]}
-						value={animal}
-						onchange={(/** @type {string} */ v) => {
-							animal = v;
-							void readFigure();
-						}}
-					/>
-					<Button id="animations-all" size="sm" disabled={busy} onclick={useAll} title="All its movements at once, picked by how fast it moves (one undo)">Use all</Button>
-				</div>
-			{/if}
-			{#if layout.tap === 'try' && chosen}
-				<div class="aw-stage" style:height={STAGE_HEIGHT + 'px'}>
-					<canvas bind:this={big} id="animations-stage" aria-label={chosen.label + ' on ' + figure.name} onpointerdown={drag}></canvas>
-					{#if unfit[chosen.id]}<p class="aw-why" role="status">{unfit[chosen.id]}</p>{/if}
-				</div>
-			{/if}
-			<div class="aw-list" id="animations-list">
-				{#each groups as g (g.id)}
-					<h3>{g.label} <span>{g.rows.length}</span></h3>
-					<div class="aw-grid" style:--tile={TILE[layout.size] + 'px'}>
-						{#each g.rows as m (figureId + animal + m.id)}
-							<button type="button" class="aw-tile" class:chosen={m.id === chosenId} class:unfit={!!unfit[m.id]} data-move={m.id} aria-pressed={m.id === chosenId} title={unfit[m.id] ?? m.label + ' · ' + m.source} onclick={() => press(m)}>
-								<canvas use:watched={m} aria-hidden="true"></canvas>
-								<span class="aw-name">{m.label}</span>
-								{#if unfit[m.id]}<span class="aw-no">Does not fit</span>{/if}
-							</button>
-						{/each}
-					</div>
-				{:else}
-					{#if loading}<p class="aw-none">Loading the movements…</p>{:else if ready}<p class="aw-none" id="animations-none">{find ? 'No movement called "' + find + '".' : 'No movement for this figure yet. Drop a clip file (.tpanim) on it, or give it a skeleton for people or four legs.'}</p>{/if}
+		{/each}
+		{#if row && figure?.kind === 'four-legs'}{@render like()}{/if}
+		{#if row && twins.length}{@render others()}{/if}
+	</div>
+{/snippet}
+
+{#snippet like()}
+	<div class="aw-switch">
+		<span>Moves like</span>
+		<Segmented
+			id="animations-animal"
+			label="Moves like"
+			options={[{ value: '', label: 'Its body says' }, { value: 'wolf', label: 'Wolf or dog' }, { value: 'cat', label: 'Cat' }]}
+			value={animal}
+			onchange={(/** @type {string} */ v) => {
+				animal = v;
+				void readFigure();
+			}}
+		/>
+		{#if !row}{@render everything()}{/if}
+	</div>
+{/snippet}
+
+{#snippet everything()}
+	<Button id="animations-all" size="sm" disabled={busy} onclick={useAll} title="All its movements at once, picked by how fast it moves (one undo)">Use all</Button>
+{/snippet}
+
+{#snippet others()}
+	<div class="aw-also" id="animations-also">
+		<span>Also on</span>
+		{#each twins as t (t.uuid)}
+			<label data-uuid={t.uuid}><Checkbox checked={!!also[t.uuid]} label={t.name} onchange={(/** @type {boolean} */ v) => (also = { ...also, [t.uuid]: v })} /><span>{t.name}</span></label>
+		{/each}
+	</div>
+{/snippet}
+
+{#snippet list()}
+	{#each groups as g (g.id)}
+		<div class="aw-group">
+			<h3>{g.label} <span>{g.rows.length}</span></h3>
+			<div class="aw-grid">
+				{#each g.rows as m (figureId + animal + m.id)}
+					<button type="button" class="aw-tile" class:chosen={m.id === chosenId} class:unfit={!!unfit[m.id]} data-move={m.id} aria-pressed={m.id === chosenId} title={unfit[m.id] ?? m.label + ' · ' + m.source} onclick={() => press(m)}>
+						<canvas use:watched={m} aria-hidden="true"></canvas>
+						<span class="aw-name">{m.label}</span>
+						{#if unfit[m.id]}<span class="aw-no">Does not fit</span>{/if}
+					</button>
 				{/each}
-				{#if offline}<p class="aw-none">The Motion pack cannot be reached right now.</p>{/if}
 			</div>
-			{#if twins.length}
-				<div class="aw-also" id="animations-also">
-					<span>Also on</span>
-					{#each twins as t (t.uuid)}
-						<label data-uuid={t.uuid}><Checkbox checked={!!also[t.uuid]} label={t.name} onchange={(/** @type {boolean} */ v) => (also = { ...also, [t.uuid]: v })} /><span>{t.name}</span></label>
-					{/each}
-				</div>
+		</div>
+	{:else}
+		{#if loading}<p class="aw-none">Loading the movements…</p>{:else if ready}<p class="aw-none" id="animations-none">{find ? 'No movement called "' + find + '".' : 'No movement for this figure yet. Drop a clip file (.tpanim) on it, or give it a skeleton for people or four legs.'}</p>{/if}
+	{/each}
+{/snippet}
+
+{#snippet useIt()}
+	<Button id="animations-use" variant="primary" disabled={!chosen || busy || !!unfit[chosen?.id ?? '']} onclick={() => use(chosen)}>
+		{count > 1 ? 'Use on ' + count : 'Use'}
+	</Button>
+{/snippet}
+
+{#if row}
+	<div
+		class="aw-row tp-ui"
+		id="animations-window"
+		role="dialog"
+		aria-label="Animations"
+		tabindex="-1"
+		style:--row-width={ROW_WIDTH}
+		style:--tile={ROW_TILE[layout.size] + 'px'}
+		use:held
+		use:backClose={close}
+		onkeydown={(e) => {
+			if (e.key === 'Escape' && !e.defaultPrevented) e.preventDefault(), close();
+		}}
+	>
+		<div class="aw-top">
+			{#if figure}
+				{@render pick()}
+				{#if figure.kind === 'four-legs'}{@render everything()}{/if}
+				{#if layout.tap === 'try'}{@render useIt()}{/if}
+			{:else}
+				<p class="aw-none aw-figure">{ready ? 'No figure with a skeleton yet. Import a character or an animal with bones.' : 'Loading the movements…'}</p>
 			{/if}
+			<Button variant="icon" icon="x" label="Close" onclick={close} />
+		</div>
+		{#if figure}
+			{#if viewOpen}{@render view()}{/if}
+			<div class="aw-strip" id="animations-list" use:minimalScroll bind:this={strip} onwheel={wheel}>{@render list()}</div>
+			{#if note}<p class="aw-note" id="animations-note" role="status">{note}</p>{/if}
 		{/if}
 	</div>
-	{#snippet footer()}
-		<div class="flex justify-end gap-2">
-			<Button variant="ghost" onclick={close}>Close</Button>
-			<Button id="animations-use" variant="primary" disabled={!chosen || busy || !!unfit[chosen?.id ?? '']} onclick={() => use(chosen)}>
-				{count > 1 ? 'Use on ' + count : 'Use'}
-			</Button>
+{:else}
+	<ModalDialog
+		title="Animations"
+		bind:open
+		modal={false}
+		onkeydown={(/** @type {KeyboardEvent} */ e) => {
+			if (e.key === 'Escape') close();
+		}}
+		oncancel={close}
+		outsideclose
+		desktopWidth={WINDOW_WIDTH}
+		id="animations-window"
+	>
+		<div class="aw">
+			{#if ready && !figure}
+				<EmptyState icon="person-standing" title="No figure with a skeleton yet" description="Import a character or an animal with bones, or give one a skeleton. Its movements are then listed here." />
+			{:else if figure}
+				<div class="aw-top">{@render pick()}</div>
+				{#if viewOpen}{@render view()}{/if}
+				{#if figure.kind === 'four-legs'}{@render like()}{/if}
+				{#if layout.tap === 'try' && chosen}
+					<div class="aw-stage" style:height={STAGE_HEIGHT + 'px'}>
+						<canvas bind:this={big} id="animations-stage" aria-label={chosen.label + ' on ' + figure.name} onpointerdown={drag}></canvas>
+						{#if unfit[chosen.id]}<p class="aw-why" role="status">{unfit[chosen.id]}</p>{/if}
+					</div>
+				{/if}
+				<div class="aw-list" id="animations-list" style:--tile={TILE[layout.size] + 'px'}>
+					{@render list()}
+					{#if offline}<p class="aw-none">The Motion pack cannot be reached right now.</p>{/if}
+				</div>
+				{#if twins.length}{@render others()}{/if}
+			{/if}
 		</div>
-	{/snippet}
-</ModalDialog>
+		{#snippet footer()}
+			<div class="flex justify-end gap-2">
+				<Button variant="ghost" onclick={close}>Close</Button>
+				{@render useIt()}
+			</div>
+		{/snippet}
+	</ModalDialog>
+{/if}
 
 <style>
 	.aw { display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-body); }
@@ -366,8 +521,8 @@
 	.aw-stage { position: sticky; top: 0; z-index: 1; border: 1px solid var(--border); border-radius: var(--radius-input); background: var(--surface-2); }
 	.aw-stage canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: pan-y; }
 	.aw-why { position: absolute; inset: auto 8px 8px; margin: 0; color: var(--text); }
-	.aw-list h3 { margin: 6px 0 4px; font-size: var(--fs-badge); font-weight: 600; color: var(--text-muted); }
-	.aw-list h3 span { color: var(--text-faint); font-weight: 400; }
+	h3 { margin: 6px 0 4px; font-size: var(--fs-badge); font-weight: 600; color: var(--text-muted); }
+	h3 span { color: var(--text-faint); font-weight: 400; }
 	.aw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--tile), 1fr)); gap: 6px; }
 	.aw-tile { display: flex; flex-direction: column; min-width: 0; padding: 0 0 4px; text-align: center; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-input); overflow: hidden; cursor: pointer; }
 	.aw-tile canvas { width: 100%; aspect-ratio: 1; display: block; }
@@ -378,4 +533,19 @@
 	.aw-none { margin: 8px 0; color: var(--text-muted); }
 	.aw-also { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; color: var(--text-muted); }
 	.aw-also label { display: flex; gap: 6px; align-items: center; cursor: pointer; color: var(--text); }
+
+	/* the row: low, above the bottom bar, so the figure stays in sight */
+	.aw-row { position: fixed; left: 50%; bottom: calc(var(--bottom-inset, 0px) + 76px); z-index: calc(var(--z-dock) - 1); display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; width: min(var(--row-width), 100vw - 24px); padding: 8px; transform: translateX(-50%); font-family: var(--font-ui); font-size: var(--fs-body); color: var(--text); background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-window); box-shadow: var(--shadow-window); outline: none; }
+	.aw-row .aw-top { flex-wrap: nowrap; gap: 6px; }
+	.aw-row .aw-none { margin: 0; }
+	.aw-row .aw-view { max-height: 38vh; overflow-y: auto; }
+	.aw-strip { display: flex; gap: 12px; overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: 2px; }
+	.aw-strip .aw-group { flex: none; }
+	.aw-strip h3 { position: sticky; left: 0; width: max-content; margin: 0 0 4px; }
+	.aw-strip .aw-grid { display: flex; }
+	.aw-strip .aw-tile { flex: none; width: var(--tile); }
+	.aw-note { margin: 0; color: var(--text-muted); font-size: var(--fs-badge); }
+	@media (max-width: 640px) {
+		.aw-row { left: 0; bottom: max(var(--ps-bar-h, var(--controls-inset, 0px)), var(--kb-inset, 0px)); z-index: calc(var(--z-sheet) + 2); width: 100vw; transform: none; border-width: 1px 0 0; border-radius: var(--radius-modal) var(--radius-modal) 0 0; box-shadow: none; }
+	}
 </style>

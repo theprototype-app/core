@@ -10,6 +10,7 @@ import { startsValue } from './startSettings'; // roadmap 112 (a leaf)
 import { normalizePassThrough, PASS_DEFAULTS } from './selectThrough'; // 36 F22 (a leaf)
 import { normalizeLevelsTable } from './gameLevels/table.js'; // 93 LP0 (a leaf)
 import { coerceTouchLayout } from './touchActions'; // 102b-play: the author's touch layout (a leaf)
+import { cleanVisitors } from './playVisitors.js'; // what visitors may click (a leaf)
 import { normalizeGameMenus } from './gameMenusCore.js'; // 92: title / pause / saves / auto-admit (pure)
 
 // CL-A A6 / 21-B B1: scene-wide physics settings. ONE shared object for the
@@ -246,9 +247,11 @@ export function normalizeScenePhysics(raw) {
 				...optional('touch', normalizeSceneTouch(playRaw.touch)),
 				// 92 (GC1/GC2/GC5/GC8): the game's title screen, pause rule, save slots and auto-admit —
 				// present only when authored (gameMenusCore.js; a newer app's config is kept verbatim)
-				...optional('menus', normalizeGameMenus(playRaw.menus))
+				...optional('menus', normalizeGameMenus(playRaw.menus)),
+				// what visitors may do besides touching things: present only when set (absent = touch only)
+				...optional('visitors', cleanVisitors(playRaw.visitors))
 			},
-			['interaction', 'grounded', 'simOnPlay', 'cursor', 'locomotion', 'spawn', 'bounds', 'reach', 'rayHits', 'banner', 'moments', 'walker', 'feet', 'touch', 'menus', 'starts']
+			['interaction', 'grounded', 'simOnPlay', 'cursor', 'locomotion', 'spawn', 'bounds', 'reach', 'rayHits', 'banner', 'moments', 'walker', 'feet', 'touch', 'menus', 'starts', 'visitors']
 		),
 		// A1: the 20 ceiling is throwVelocity's MAX_LINVEL, restated rather than imported —
 		// this module is store-only and the response clamps through clampThrow anyway

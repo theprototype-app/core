@@ -44,6 +44,7 @@ import { applyFlowPathTo } from '$lib/sim/flowPathObject.js'; // 36-fb F24
 import { normalizePortal, normalizeCheckpoint } from '$lib/gameLevels/objects.js'; // 93 LP1 / LP3
 import { applyTextPathTo, bumpTextTurn } from '$lib/textPathObject.js'; // 64 D2
 import { runSceneClearHandlers } from '$lib/moduleSDK'
+import { cleanVisitorClick } from '$lib/playVisitors.js'
 import { privateSceneCleared } from '$lib/privateHold.js' // a leaf
 import { annotations } from '$lib/annotationsHandler'
 import { isViewer, warnViewerReadOnly, clearInboundDraftFlags } from '$lib/objectPermissions'
@@ -840,6 +841,10 @@ const PARAM_APPLY = {
     cloth: (data, from) => PARAM_APPLY.sprite(data, from),
     rope: (data, from) => PARAM_APPLY.sprite(data, from),
     breakable: (data, from) => PARAM_APPLY.sprite(data, from),
+    // what visitors may click: only what this version knows of the mark is kept
+    visitorClick(data, from) {
+        PARAM_APPLY.sprite({ ...data, visitorClick: cleanVisitorClick(data.visitorClick) }, from);
+    },
     fluidEmitter(data) {
         // 36-fb F23: a Fluid emitter's settings, normalized at the boundary (the particles stay local)
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);

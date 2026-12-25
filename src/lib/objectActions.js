@@ -1048,7 +1048,7 @@ registerHistoryKind('props', (entry, state) => {
 		else delete object.userData.fluid;
 		if (peer) peer.send({ type: 'objectparams', parameter: 'fluid', uuid: entry.uuid, fluid: state.fluid ?? null });
 	}
-	for (const key of ['sprite', 'layer2d', 'cloth', 'rope', 'breakable']) {
+	for (const key of ['sprite', 'layer2d', 'cloth', 'rope', 'breakable', 'visitorClick']) {
 		// 64-2d: a sprite's settings / a group's 2D layer block (sprite2d/spriteActions is the write path); cloth and
 		// ropes (softbody/softProps.js is)
 		if (!(key in state)) continue;

@@ -383,6 +383,8 @@ const PARAM_SHAPES = {
 	cloth: (d) => isUuid(d.uuid) && smallBlock(d.cloth),
 	rope: (d) => isUuid(d.uuid) && smallBlock(d.rope),
 	breakable: (d) => isUuid(d.uuid) && smallBlock(d.breakable),
+	// "Visitors can click this" (playVisitors.js), or null = no mark: a part this version does not know is dropped when stored
+	visitorClick: (d) => isUuid(d.uuid) && smallBlock(d.visitorClick),
 	fluidEmitter: hasUuid,
 	flowPath: hasUuid,
 	portal: hasUuid,

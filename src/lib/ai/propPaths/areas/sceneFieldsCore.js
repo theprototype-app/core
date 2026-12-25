@@ -3,7 +3,8 @@
 // {path, label, type, value, min?, max?, step?, unit?, options?, nullable?, readOnly?}, and `update_objects
 // {updates: [{uuid: target, set: {path: value}}]}` writes them. This file holds the RANGES (the Inspector's own,
 // read from its markup on v1.86.0: Configure Scene ▸ Play / Physics, Properties ▸ Camera, Physics ▸ Joints) and
-// the one value check, so an area never writes what the Inspector could not. Imports NOTHING: unit-tested.
+// the one value check, so an area never writes what the Inspector could not. Imports only a leaf: unit-tested.
+import { VISITOR_COUNTS, VISITOR_MODES, VISITOR_REACH, VISITOR_WAIT, visitorsOf } from '$lib/playVisitors.js'; // a leaf
 
 /** @typedef {'number'|'bool'|'enum'|'string'|'object'} FieldType */
 /**
@@ -36,6 +37,9 @@ export const SCENE_PHYSICS_FIELDS = Object.freeze([
 	{ path: 'world.knock.spin', label: 'Knock spin', type: 'number', min: 0, max: 2, step: 0.05 }
 ]);
 
+/** the rule is saved and shared, but the check of a visitor's click is not built: the AI must not promise it */
+const NOT_YET = 'Saved with the scene, but this version does not let visitors click yet: say so';
+
 /** Configure Scene ▸ Play (target "scene", area `play`). @type {readonly FieldSpec[]} */
 export const SCENE_PLAY_FIELDS = Object.freeze([
 	{ path: 'play.interaction', label: 'Pointer (grab = grab and throw, click = click only, off = look only)', type: 'enum', options: ['grab', 'click', 'off'] },
@@ -45,6 +49,9 @@ export const SCENE_PLAY_FIELDS = Object.freeze([
 	{ path: 'play.walker', label: 'Walk with gravity, jumps and steps with no Character Controller (the default walker; on for new scenes)', type: 'bool' },
 	{ path: 'play.banner.mode', label: 'Playing banner (hint = "Playing · Press Esc to stop")', type: 'enum', options: ['hint', 'hide', 'custom'] },
 	{ path: 'play.banner.text', label: 'Banner text (sets the banner to custom)', type: 'string', maxLength: 80 },
+	{ path: 'play.visitors.mode', label: 'What people who join with view only may do (touch = walk, collect and set off zones, marked = also click things with visitorClick.on)', type: 'enum', options: [...VISITOR_MODES], note: NOT_YET },
+	{ path: 'play.visitors.reach', label: 'How close a visitor must be to click', type: 'number', min: VISITOR_REACH[0], max: VISITOR_REACH[1], step: 0.1, unit: 'm' },
+	{ path: 'play.visitors.wait', label: 'Wait between two clicks of a visitor', type: 'number', min: VISITOR_WAIT[0], max: VISITOR_WAIT[1], step: 0.1, unit: 's' },
 	{ path: 'play.moments', label: 'Players of the published game can share moments', type: 'bool', readOnly: true, note: "the person's own choice in Configure Scene ▸ Play (it is about the published game)" },
 	{ path: 'play.spawn', label: 'Spawn point {position, yaw}', type: 'object', nullable: true, readOnly: true, note: 'game_setup {spawn} sets it' }
 ]);
@@ -70,6 +77,15 @@ export const SECTION_CUT_FIELDS = Object.freeze([
 	{ path: 'sectionCut.on', label: 'On', type: 'bool' },
 	{ path: 'sectionCut.flip', label: 'Flip side: keep its -Z side instead of +Z', type: 'bool' },
 	{ path: 'sectionCut.visitors', label: 'Players can slide it in Play', type: 'bool' }
+]);
+
+/** "Visitors can click this" (playVisitors.js). @type {readonly FieldSpec[]} */
+export const VISITOR_CLICK_FIELDS = Object.freeze([
+	{ path: 'visitorClick.on', label: 'Visitors can click this', type: 'bool', note: 'needs play.visitors.mode "marked" on the target "scene". ' + NOT_YET },
+	{ path: 'visitorClick.reach', label: 'Reach (null = as in the game)', type: 'number', min: VISITOR_REACH[0], max: VISITOR_REACH[1], step: 0.1, unit: 'm', nullable: true },
+	{ path: 'visitorClick.wait', label: 'Wait between clicks (null = as in the game)', type: 'number', min: VISITOR_WAIT[0], max: VISITOR_WAIT[1], step: 0.1, unit: 's', nullable: true },
+	{ path: 'visitorClick.count', label: 'The wait counts for (each = every visitor alone, all = everyone together)', type: 'enum', options: [...VISITOR_COUNTS] },
+	{ path: 'visitorClick.once', label: 'Only once per visitor, until a new round', type: 'bool' }
 ]);
 
 const TAU = 2 * Math.PI;
@@ -266,6 +282,7 @@ export function playPartial(play, values) {
 		else if (path === 'play.banner.text') {
 			if (!values.has('play.banner.mode')) out.banner = { mode: 'custom', text: value };
 		} else if (path === 'play.walker') out.walker = value === true;
+		else if (path.startsWith('play.visitors.')) (out.visitors ??= visitorsOf(play))[path.slice('play.visitors.'.length)] = value;
 		else out[path.slice('play.'.length)] = value;
 	}
 	return out;

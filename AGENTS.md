@@ -73,7 +73,7 @@ Commit style: `[feat]` / `[fix]` / `[docs]` and a lowercase summary, then body b
 
 - **This file:** what every change needs.
 - **A folder's `CLAUDE.md`:** rules for the code in that folder. Read it before you edit there (Claude Code loads
-  it by itself). Folders that have one: `scripts/`, `scripts/templates/`, `src/components/`, `src/components/hud/`, `src/components/menu/`, `src/components/menu/connect/`, `src/lib/`, `src/lib/agent/`, `src/lib/ai/`, `src/lib/behaviours/`, `src/lib/connector/`, `src/lib/gizmo/`, `src/lib/kit/`, `src/lib/lattice/`, `src/lib/loft/`, `src/lib/meshKernel/`, `src/lib/moment/`, `src/lib/nodes/`, `src/lib/path/`, `src/lib/sdk/`, `src/lib/shadows/`, `src/lib/sim/`, `src/lib/svg/`, `src/lib/tools/`, `src/lib/vr/`, `src/modules/`, `src/stores/`, `tests/e2e/`, `tools/agent/`.
+  it by itself). Folders that have one: `scripts/`, `scripts/templates/`, `src/components/`, `src/components/hud/`, `src/components/menu/`, `src/components/menu/connect/`, `src/lib/`, `src/lib/agent/`, `src/lib/ai/`, `src/lib/behaviours/`, `src/lib/connector/`, `src/lib/gizmo/`, `src/lib/kit/`, `src/lib/lattice/`, `src/lib/loft/`, `src/lib/meshKernel/`, `src/lib/moment/`, `src/lib/nodes/`, `src/lib/path/`, `src/lib/rig/`, `src/lib/sdk/`, `src/lib/shadows/`, `src/lib/sim/`, `src/lib/svg/`, `src/lib/tools/`, `src/lib/vr/`, `src/modules/`, `src/stores/`, `tests/e2e/`, `tools/agent/`.
 - **`.claude/rules/<topic>.md`:** rules for files that share a topic but not a folder (`src/lib` is flat). Each
   starts with a `paths:` list; Claude Code loads the file when you read a matching path. Any other agent:
   `grep -l "<file name>" .claude/rules/*.md` before editing a file, and read what it names. Topics:

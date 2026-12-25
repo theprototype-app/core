@@ -46,7 +46,6 @@ Scope: the timeline, clip, rig and character tools an AI calls, and the clip and
 - **Write constraints only through `setConstraintsFor`, once per owner, in one history batch.** One undo step, no new message. Guards: `rigTools`, e2e `agent-rig`. (`rig/constraintEdit.js`, `rigToolsRun.js`)
 - **Store a constraint for a node inside a rigged import on the root, with `bone` set to the node's name.** Inner uuids are each peer's own parse and do not travel. Targets and poles follow the same rule. (`animatedImports.js`: `hasAnimatedImport`)
 - **Keep `settle()` bounded by a timer.** It waits for the runtime load plus 3 frames, capped at 400 ms, because frames stop in a hidden tab.
-- **Expect helper bones in `skeleton.bones`.** A helper (`userData.tpHalf`) turns half as far as the bone beside it and does not say `isBone`, so lists of bones leave it out; code that reads skin indices counts its skin with the bone it follows. Guard: unit `halfLive`. (`rig/halfLive.js`, `rig/halfMark.js`)
 - **Keep the two rig warnings.** A `set_pivot` point (`userData.origin`) on a joint is ignored by the solver (joints turn about each node's own origin, so build pivot groups), and an unevenly scaled ancestor shears the turn.
 - **`rig {list}` is a read in the tab but not for a look-only connection.** The read scope is per tool, like `files` and `scene`. (`personToolNames.js`: `personToolReads`)
 

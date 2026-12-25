@@ -1,6 +1,7 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
 import { normalizeFlowPath } from './flowPathCore.js';
+import { mistLight, readAirLight } from '../air/airCore.js';
 import { waterRows, layerGrid, sprayFeet, sprayPuff, foamPixels, ripplePixels, TILE_TIME } from './flowWaterCore.js';
 
 // The natural look of a Flow path (LAZY: flowPaths.js loads it when a river with look "natural" is
@@ -68,7 +69,7 @@ function scrolling(tex) {
 /** how many puffs a cloud has: fewer on a phone @param {number} spray @param {boolean} light */
 const puffCount = (spray, light) => Math.round((light ? 10 : 22) * Math.min(1, 0.4 + spray));
 
-const right = new THREE.Vector3(), up = new THREE.Vector3(), turned = new THREE.Quaternion(), own = new THREE.Quaternion();
+const right = new THREE.Vector3(), up = new THREE.Vector3(), turned = new THREE.Quaternion(), own = new THREE.Quaternion(), lit = [1, 1, 1];
 
 /**
  * Every cloud of one river as ONE mesh: a square per puff, turned to the camera here (so it is one draw, and
@@ -98,6 +99,9 @@ function makeSpray(feet, each, map) {
 	mesh.frustumCulled = false; // its corners are written every frame
 	mesh.renderOrder = 11;
 	mesh.raycast = () => {};
+	/** the scene's light, read twice a second: spray is white by day, dark at night @type {import('../air/airCore.js').AirLight | null} */
+	let light = null;
+	let readAt = -1;
 	return {
 		mesh,
 		/** @param {number} time @param {number} amount @param {any} camera @param {any} group */
@@ -108,6 +112,16 @@ function makeSpray(feet, each, map) {
 				group.getWorldQuaternion(own);
 				turned.premultiply(own.invert());
 			}
+			lit.fill(1);
+			if (camera && group.parent) {
+				if (!light || Math.abs(time - readAt) > 0.5) {
+					readAt = time;
+					let top = group.parent;
+					while (top.parent) top = top.parent;
+					light = readAirLight(top);
+				}
+				mistLight(light, camera.getWorldDirection(right).toArray(), lit);
+			}
 			right.set(1, 0, 0).applyQuaternion(turned);
 			up.set(0, 1, 0).applyQuaternion(turned);
 			for (let k = 0; k < n; k++) {
@@ -116,7 +130,7 @@ function makeSpray(feet, each, map) {
 				CORNERS.forEach(([x, y], j) => {
 					const a = x * c - y * s, b = x * s + y * c;
 					position.setXYZ(k * 4 + j, q.p[0] + right.x * a + up.x * b, q.p[1] + right.y * a + up.y * b, q.p[2] + right.z * a + up.z * b);
-					color.setW(k * 4 + j, q.alpha);
+					color.setXYZW(k * 4 + j, lit[0], lit[1], lit[2], q.alpha);
 				});
 			}
 			position.needsUpdate = color.needsUpdate = true;

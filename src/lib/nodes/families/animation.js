@@ -23,6 +23,11 @@ function tweenTick(anim, { object, base, data, time, ctx }, rt) {
 	rt.applyTween(anim.type, object, base, data, read.pos, { root: rt.sceneObjects });
 }
 
+/** Mist Bank and Light Beam: air/airLook.js draws what was noted this frame @type {import('../registry.js').NodeTick} */
+function airTick(anim, { object, data }, rt) {
+	rt.noteAir(anim.type === 'mistbank' ? 'mist' : 'beam', anim.id + '|' + object.uuid, object, data);
+}
+
 /** @type {import('../registry.js').NodeFamily} */
 export default {
 	group: 'Animation',
@@ -601,6 +606,51 @@ export default {
 			tick(anim, { object, data }, rt) {
 				rt.windNow()?.noteWindZone(anim.id + '|' + object.uuid, object, data);
 			},
+			card: 'AnimationNode'
+		},
+		// MIST BANK, LIGHT BEAM: air you can see, hung on an object (air/airLook.js, lazy)
+		{
+			type: 'mistbank',
+			label: 'Mist Bank',
+			defaults: { width: 20, height: 3, depth: 12, amount: 0.5, drift: 0.4, color: '#f2f5f8', enabled: true },
+			inputs: ['enabled'],
+			inputLabels: { enabled: 'on' },
+			params: [
+				{ key: 'width', kind: 'range', min: 0.5, max: 600, step: 0.5, doc: 'metres along the object' },
+				{ key: 'height', kind: 'range', min: 0.2, max: 100, step: 0.1, doc: 'metres' },
+				{ key: 'depth', kind: 'range', min: 0.5, max: 600, step: 0.5, doc: 'metres' },
+				{ key: 'amount', kind: 'range', min: 0, max: 1, step: 0.05, doc: 'how thick it is' },
+				{ key: 'drift', kind: 'range', min: -10, max: 10, step: 0.1, doc: 'metres per second along the width' },
+				{ key: 'color', kind: 'color' },
+				{ key: 'enabled', kind: 'toggle', label: 'on' }
+			],
+			sockets: { out: 'effect', in: { amount: 'number', drift: 'number', color: 'color', enabled: 'boolean' } },
+			aliases: ['mist', 'fogbank', 'groundfog'],
+			flags: ['poseFree', 'directTarget'],
+			tick: airTick,
+			card: 'AnimationNode'
+		},
+		{
+			type: 'lightbeam',
+			label: 'Light Beam',
+			defaults: { from: 'sun', rays: 5, length: 20, width: 1.5, area: 8, spread: 0, strength: 0.4, color: '#ffe9c4', enabled: true },
+			inputs: ['enabled'],
+			inputLabels: { enabled: 'on' },
+			params: [
+				{ key: 'from', kind: 'select', options: ['sun', 'object'], doc: 'sun = along the sunlight and in its colour; object = straight down from the object, turn it to aim' },
+				{ key: 'rays', kind: 'range', min: 1, max: 16, step: 1 },
+				{ key: 'length', kind: 'range', min: 0.5, max: 600, step: 0.5, doc: 'metres from the object' },
+				{ key: 'width', kind: 'range', min: 0.05, max: 60, step: 0.05, doc: 'metres, one ray' },
+				{ key: 'area', kind: 'range', min: 0, max: 300, step: 0.5, doc: 'metres the rays are spread over' },
+				{ key: 'spread', kind: 'range', min: 0, max: 1, step: 0.05, doc: 'how much it opens on its way, for a lamp' },
+				{ key: 'strength', kind: 'range', min: 0, max: 1, step: 0.05 },
+				{ key: 'color', kind: 'color' },
+				{ key: 'enabled', kind: 'toggle', label: 'on' }
+			],
+			sockets: { out: 'effect', in: { strength: 'number', length: 'number', color: 'color', enabled: 'boolean' } },
+			aliases: ['godrays', 'sunbeam', 'lightshaft'],
+			flags: ['poseFree', 'directTarget'],
+			tick: airTick,
 			card: 'AnimationNode'
 		},
 		// HOLD CLOTH: a curtain that drops, a banner let go, a cloth that catches more or less of the wind

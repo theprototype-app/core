@@ -327,7 +327,7 @@ export function createFxCover(o) {
 		const m = fxMaterial();
 		const map = texture(src.map);
 		const c = varying(attribute('color', 'vec4'));
-		m.colorNode = map.sample(uv()).rgb.mul(vec3(src.color.r, src.color.g, src.color.b));
+		m.colorNode = map.sample(uv()).rgb.mul(c.rgb).mul(vec3(src.color.r, src.color.g, src.color.b));
 		place(m, cameraProjectionMatrix.mul(modelViewMatrix).mul(vec4(positionGeometry, 1)), map.sample(uv()).a.mul(c.a));
 		return { m, map };
 	}

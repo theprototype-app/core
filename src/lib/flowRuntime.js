@@ -144,6 +144,7 @@ import { isHovered } from './hoverState.js'; // 85 I2
 import { openEvent } from './motion/tweenCore.js';
 // 85 N5: Wind Sway + Flowing Water (vertex deformers + map scroll, a three leaf)
 import { softNow } from './softbody/softProps.js'; // cloth and ropes
+import { noteAir } from './air/airGate.js'; // mist banks and light beams, lazy
 import { needWind, windRt } from './wind/windField.js'; // the sway / water / wind runtime, lazy
 // 85 N3: Ambient Animal (a three leaf over motionNodes' Wander) + where the players are (stores only)
 import { applyAmbientAnimal, ambientRead, tickAmbientNodes } from './motion/ambientNodes.js';
@@ -7082,6 +7083,7 @@ const RT = {
 	 * @param {any} level @param {any} seconds @param {number} stamp @param {number} time */
 	runPlayRain: (level, seconds, stamp, time) => wet('runPlayRain', level, seconds, sessionNow() - Math.max(0, time - stamp) * 1000),
 	wet,
+	noteAir,
 	runVibrate,
 	sandboxedWrite,
 	sendToPage,

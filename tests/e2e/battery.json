@@ -769,6 +769,7 @@
 		"mesh-bake-maps": 200,
 		"chase-wall": 90,
 		"natural-river": 60,
+		"mist-beams": 60,
 		"glide-play": 60,
 		"gltf-bake-export": 150,
 		"agent-node-module": 120,

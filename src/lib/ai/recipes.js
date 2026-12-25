@@ -204,6 +204,23 @@ export const RECIPES = [
 		]
 	},
 	{
+		name: 'mist-and-sunbeams',
+		when: 'depth and mood in a landscape or a hall: a bank of mist over water or in a valley, sunbeams through a gap or a window, the cone of a lamp',
+		steps: [
+			'set_look a low sun first: mist glows when you look towards it, sunbeams follow it; then create_objects one small object where the mist or the light should be (its middle for mist, the gap for beams)',
+			{
+				call: 'create_flow_nodes',
+				args: { graph: '<uuid of the object in the mist>', text: code('m = mistbank {width: 60, height: 6, depth: 25, amount: 0.5, drift: 0.6}') },
+				note: 'metres. Several thin banks one behind the other give more depth than one thick bank'
+			},
+			{
+				call: 'create_flow_nodes',
+				args: { graph: '<uuid of the object in the gap>', text: code('b = lightbeam {from: "sun", rays: 6, length: 40, width: 3, area: 14, strength: 0.4}') },
+				note: 'a lamp instead: from: "object", rays: 1, spread: 0.5 shines straight down from the object; turn the object to aim it'
+			}
+		]
+	},
+	{
 		name: 'once-per-round',
 		when: 'a star lights once per round (a second click does nothing), and a new round makes it dark again',
 		steps: [

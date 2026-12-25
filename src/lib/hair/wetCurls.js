@@ -265,14 +265,15 @@ void hsStrand() {
 	if (radius > 0.0) {
 		vec3 a = normalize(cross(T, up + vec3(1e-4, 2e-4, 0.0))), b = cross(T, a);
 		float seed = aRand.y * (6.2832 - 3.8 * hsWet) + (loose ? aRand.x * 40.0 - 6.2832 * hsWet * (fract(aRand.x * 6.3662 + 0.5) - 0.5) : (aRand.x - 0.5) * 0.7); // water draws a loose hair into step with its lock: out of step they were a net
-		float turn = 6.2832 * turns * t + seed;
+		float late = max(0.0, 2.0 * t - 1.0), slow = 1.0 - 0.8 * hsWet * late; // wet, it turns ever slower toward the tip: an end in the middle of a bend was a hook
+		float turn = 6.2832 * turns * (t - 0.2 * hsWet * late * late) + seed;
 		grow = smoothstep(0.0, 0.18, t);
 		open = hsOpen(skin, radius, hsTall);
 		swing = hsLies(skin, (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow, open, 1.0 + 0.6 * hsWet);
 		// wet, a wave lingers where it turns, as a river does: flat and steep, it was straight pieces with corners
 		float linger = 0.5 * hsWet * grow;
 		swing += T * reach * linger * sin(2.0 * turn) / (12.5664 * turns);
-		T = normalize(T * reach * (1.0 + linger * cos(2.0 * turn)) + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * turns, open, 1.0 + 0.6 * hsWet));
+		T = normalize(T * reach * (1.0 + linger * cos(2.0 * turn)) + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * turns * slow, open, 1.0 + 0.6 * hsWet));
 	}
 	p += swing;
 	if (!fine && skin.w < clearOf) { // it slides over the head (hairShader.js)

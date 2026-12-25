@@ -233,7 +233,8 @@ export function strandNodes({ W, T }, u, lines = false) {
 		const s1 = normalize(aside.sub(T1.mul(dot(aside, T1))).add(vec3(1e-6))).toVar();
 		const s2 = cross(T1, s1).toVar();
 		const seed = rand.y.mul(wet.mul(-3.8).add(6.2832)).add(select(loose, rand.x.mul(40).sub(wet.mul(6.2832).mul(fract(rand.x.mul(6.3662).add(0.5)).sub(0.5))), rand.x.sub(0.5).mul(0.7))).toVar();
-		const turn = t.mul(turns).mul(6.2832).add(seed).toVar();
+		const late = max(0, t.mul(2).sub(1)).toVar(), slow = float(1).sub(wet.mul(0.8).mul(late)).toVar(); // (hairShader.js)
+		const turn = t.sub(wet.mul(0.2).mul(late).mul(late)).mul(turns).mul(6.2832).add(seed).toVar();
 		// flat on the head, open where it leaves it, and never into it (hairShader.js hsOff, hsOpen, hsOver)
 		const inSkull = skullAt.mul(vec4(p, 1)).xyz.toVar();
 		const inSkull1 = clamp(inSkull, 0, 1).toVar();
@@ -256,7 +257,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 		p.addAssign(normalize(p.sub(round.xyz).add(vec3(1e-6))).add(s1.mul(sin(rand.y.mul(40).add(t.mul(3.5))).mul(0.4))).mul(stray).mul(rand.w.mul(rand.w)).mul(smoothstep(0.3, 1, t)).mul(tall).mul(0.13));
 		// the side of a curl that turns in to the head lies in the shade of the rest of it
 		const inward = select(fine.or(loose).or(stray.greaterThan(0)), float(0), dot(s1.mul(cos(turn)).add(s2.mul(sin(turn))), normalize(p.sub(round.xyz).add(vec3(1e-6)))).mul(-0.5).add(0.5)).mul(smoothstep(0.1, 0.4, t)).toVar();
-		T1.assign(normalize(T1.mul(reach).mul(linger.mul(cos(turn.mul(2))).add(1)).add(lies(s2.mul(cos(turn)).sub(s1.mul(sin(turn))).mul(grow).mul(turns).mul(6.2832).toVar()))));
+		T1.assign(normalize(T1.mul(reach).mul(linger.mul(cos(turn.mul(2))).add(1)).add(lies(s2.mul(cos(turn)).sub(s1.mul(sin(turn))).mul(grow).mul(turns).mul(slow).mul(6.2832).toVar()))));
 		T1.assign(select(slid.greaterThan(0), normalize(T1.sub(outWay.mul(min(0, dot(T1, outWay))).mul(smoothstep(0, tall.mul(0.012), slid)))), T1));
 		// soaked, the lock's one line of shine lies on this hair, a little nearer to the eye (hairShader.js `carry`)
 		const carry = select(first, smoothstep(0.3, 0.7, soak), float(0)).toVar();

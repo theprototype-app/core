@@ -12,7 +12,7 @@
 // Interact stops it · 6 a replicated pulse makes the second peer announce too.
 const h = require('./helpers.cjs');
 
-const NOW = () => (Date.now() % 86400000) / 1000;
+// a pulse is stamped in the page: the browser may run on another machine whose clock is seconds off
 
 h.run(async () => {
 	const browser = await h.launch();
@@ -89,7 +89,7 @@ h.run(async () => {
 
 	console.log('\n=== 1. a pulse: banner, sound, burst, buzz ===');
 	const pulse = async (replicate = false) => {
-		await page.evaluate(({ t, replicate }) => window.__tp.test.v1.flowRuntime.applyNodeTrigger('fKey', t, replicate), { t: NOW(), replicate });
+		await page.evaluate((replicate) => window.__tp.test.v1.flowRuntime.applyNodeTrigger('fKey', (Date.now() % 86400000) / 1000, replicate), replicate);
 		await page.waitForTimeout(500);
 	};
 	await pulse();

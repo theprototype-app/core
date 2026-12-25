@@ -4,7 +4,7 @@ export const ADD_SKELETON = Object.freeze({
 	points: 'guess', // the app guesses all points, the maker fixes them
 	move: 'drag', // drag the point itself
 	magnifier: true,
-	names: 'unsure', // 'unsure' = a name only beside a point the app is not sure of; 'all'; 'none'
+	names: /** @type {'unsure' | 'all' | 'none'} */ ('unsure'), // 'unsure' = a name only beside a point the app is not sure of; 'all'; 'none'
 	unsureColour: 'orange',
 	after: Object.freeze(['bones', 'movement', 'keep']), // show the bones, then try a movement, then the Keep button
 	keepMovements: true, // Keep also keeps the movements that were tried

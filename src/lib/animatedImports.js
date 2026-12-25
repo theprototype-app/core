@@ -1322,8 +1322,13 @@ export async function setAnimGraph(uuid, graph, opts = {}) {
 	if (!root && opts.replicate === false) return parkEarly(uuid, { graph: graph ?? null });
 	if (!root || !ensureClipModel(root)) return false;
 	const { normalizeAnimGraph } = await import('./tpanim/animGraph.js');
+	return writeAnimGraph(root, graph ? normalizeAnimGraph(graph) : null, opts);
+}
+
+/** @param {any} root @param {any} after a normalized graph, or null @param {{replicate?: boolean, record?: boolean}} opts */
+function writeAnimGraph(root, after, opts) {
+	const uuid = root.uuid;
 	const before = root.userData.animGraph ?? null;
-	const after = graph ? normalizeAnimGraph(graph) : null;
 	if (JSON.stringify(before) === JSON.stringify(after)) return false;
 	if (after) root.userData.animGraph = after;
 	else delete root.userData.animGraph;
@@ -1339,11 +1344,13 @@ export async function setAnimGraph(uuid, graph, opts = {}) {
 }
 
 registerHistoryKind('animGraph', (entry, state) => {
-	if (!get(objectsGroup)?.getObjectByProperty('uuid', entry.uuid)) {
+	const root = get(objectsGroup)?.getObjectByProperty('uuid', entry.uuid);
+	if (!root) {
 		showToast('Cannot undo/redo: the object no longer exists');
 		return false;
 	}
-	void setAnimGraph(entry.uuid, state, { record: false });
+	// at once, not after an import: the next part of the same step may swap the model, which carries the graph over
+	if (ensureClipModel(root)) writeAnimGraph(root, state, { record: false });
 	return true;
 });
 /** @type {Map<string, {weights: Record<string, number>, rates: Record<string, number>, phase: Record<string, number>, stamp: number, last: number, hold?: boolean, times?: Record<string, number> | null}>} */

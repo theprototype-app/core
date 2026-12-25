@@ -22,7 +22,7 @@ export const whyWords = (why) => WHY[why] ?? 'The app is not sure of this place.
 /** a point on the middle of the body (it has no twin on the other side) @param {string} name */
 export const onMiddle = (name) => /^(nose|skull|neckBase|mouth|jawTip|tail\d)$/.test(name);
 
-/** the unsure points, in walking order @param {Record<string, {sure: number}>} points @param {string[]} order @param {number} limit */
+/** the unsure points, in walking order @param {Record<string, {sure: number}>} points @param {readonly string[]} order @param {number} limit */
 export function unsureOf(points, order, limit) {
 	const rank = (/** @type {string} */ n) => (order.indexOf(n) + 1 || order.length + 1);
 	return Object.keys(points).filter((n) => points[n].sure < limit).sort((a, b) => rank(a) - rank(b));

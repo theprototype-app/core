@@ -1,0 +1,153 @@
+// 205 ADD SKELETON: a still four-legged model gets bones by hand, on a phone, with a second person in the session.
+//   1. the row in the object menu opens it; the app has guessed the points and says which it is not sure of;
+//   2. one finger drags a point (the magnifier shows), beside a point it does nothing; the scene is unchanged;
+//   3. "Show the bones" changes nothing in the scene; "Try a movement" gives bones and moves them on this screen only;
+//   4. closing without Keep takes the bones out again, for both people;
+//   5. Keep: bones and movements for both, ONE undo step takes all of it back, for both;
+//   6. the AI, through the agent package, gets the same points from edit_shape bones (guess), changes nothing with it, and can make the bones.
+// Counterfactual: without the window there is no row, sections 1 to 5 are red; without `guess` section 6 is.
+// Run: APP_URL='https://localhost:7460/' node tests/e2e/add-skeleton.test.cjs
+const h = require('./helpers.cjs');
+const { foxParts } = require('./lib/foxFixture.cjs');
+const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
+
+const short = (v, n = 260) => JSON.stringify(v ?? null).slice(0, n);
+const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true };
+
+/** bones, clips and the pose of one bone, as this page has them */
+const facts = (page, uuid) =>
+	page.evaluate((uuid) => {
+		let g;
+		window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+		const o = g?.getObjectByProperty('uuid', uuid);
+		if (!o) return null;
+		let bones = 0;
+		o.traverse((n) => n.isBone && bones++);
+		return { bones, clips: (o.userData.clips ?? o.userData.clipRefs ?? []).length, graph: !!o.userData.animGraph, leg: o.getObjectByName('FUpperL')?.quaternion.toArray().map((v) => +v.toFixed(3)).join() ?? '' };
+	}, uuid);
+const steps = (page) => page.evaluate(() => { let s; window.__tp.test.v1.history.undoStack.subscribe((v) => (s = v))(); return s.map((e) => e.label ?? e.kind); });
+const camera = (page) => page.evaluate(() => { let c; window.__tp.test.v1.globalCamera.subscribe((v) => (c = v))(); return c.position.toArray().map((v) => +v.toFixed(3)).join(); });
+const dot = (page, name) => page.locator(`[data-point="${name}"]`).evaluate((e) => [parseFloat(e.style.left), parseFloat(e.style.top)]);
+
+h.run(async () => {
+	const browser = await h.launch({ args: [...h.GPU_ARGS] });
+	const [A, B] = await Promise.all([h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 800 } } }), h.setupPage(browser, 'B')]);
+	const page = A.page;
+	const pet = await page.evaluate(async (parts) => {
+		const run = window.__tp.test.v1.aiTools.executeAiTool;
+		const made = [];
+		for (const p of parts) made.push((await run('create_mesh', { name: p.name, vertices: p.vertices, faces: p.faces, color: p.color }))?.created?.[0]?.uuid);
+		return (await run('set_pivot', { group: true, objects: made, at: [0, 0, 0], name: 'Pet' }))?.groupUuid ?? '';
+	}, foxParts());
+	await h.connect(B, A);
+	await h.eventually(() => facts(B.page, pet), (f) => !!f, '0. (setup) the second person has the animal', 60000);
+	await page.setViewportSize(PHONE.viewport); // the phone shell cannot dial: it is linked first, then made small
+	const cdp = await page.context().newCDPSession(page);
+	await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+	const touch = (type, at) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [{ x: at[0], y: at[1] }] : [] });
+	const drag = async (from, to, mid) => {
+		await touch('touchStart', from);
+		for (let i = 1; i <= 5; i++) await touch('touchMove', from.map((v, k) => v + ((to[k] - v) * i) / 5));
+		const seen = mid ? await mid() : null;
+		await touch('touchEnd');
+		return seen;
+	};
+	const open = async () => {
+		await page.evaluate(async (u) => {
+			const rows = [];
+			const walk = (list) => list.forEach((r) => (rows.push(r), r.children && walk(r.children)));
+			walk(window.__tp.test.v1.objectMenu.buildObjectMenuItems(u));
+			const row = rows.find((r) => r.label === 'Add skeleton…');
+			if (!row) throw new Error('no row Add skeleton');
+			await row.action();
+		}, pet);
+		await page.locator('[data-point="hip"]').waitFor({ timeout: 30000 });
+		await page.waitForTimeout(700); // the camera flies to the animal
+	};
+	const button = (name) => page.locator('#add-skeleton').getByRole('button', { name, exact: true });
+
+	console.log('\n=== 1. the points ===');
+	const before = await steps(page);
+	await open();
+	const unsure = await page.locator('.dot.unsure').evaluateAll((l) => l.map((e) => e.dataset.point));
+	h.check((await page.locator('[data-point]').count()) >= 17, '1. every joint of one side has a point');
+	h.check(unsure.includes('shoulder') && unsure.includes('hip'), '1. shoulder and hip are marked as not sure: ' + short(unsure));
+	h.check((await page.locator('.name').count()) === unsure.length, '1. only the unsure points have a name');
+
+	console.log('\n=== 2. one finger ===');
+	const at = await dot(page, 'hip'), to = [at[0] + 14, at[1] - 10];
+	const glass = await drag(at, to, () => page.locator('.glass canvas').isVisible());
+	h.check(glass === true, '2. the magnifier shows while a point is dragged');
+	await h.eventually(() => dot(page, 'hip'), (p) => Math.hypot(p[0] - to[0], p[1] - to[1]) < 2, '2. the point is where the finger left it', 5000);
+	h.check(!(await page.locator('.dot.unsure').evaluateAll((l) => l.map((e) => e.dataset.point))).includes('hip'), '2. a placed point is sure');
+	const cam = await camera(page);
+	await drag([40, 130], [200, 230]);
+	h.check((await camera(page)) === cam, '2. one finger beside the points does not turn the view');
+	h.check(short(await steps(page)) === short(before), '2. nothing in the scene changed');
+
+	console.log('\n=== 3. bones, then a movement ===');
+	await button('Show the bones').click();
+	await h.eventually(() => page.locator('.bone').count(), (n) => n >= 20, '3. the bones are drawn', 5000);
+	h.check((await facts(page, pet)).bones === 0 && short(await steps(page)) === short(before), '3. and still nothing changed');
+	await button('Try a movement').click();
+	await button('Keep').waitFor({ timeout: 60000 });
+	const one = await facts(page, pet);
+	await h.eventually(() => facts(page, pet), (f) => f.leg !== one.leg, '3. the front leg moves', 8000);
+	await h.eventually(() => facts(B.page, pet), (f) => f?.bones === one.bones && f.bones > 0, '3. the second person has the bones', 60000);
+	const still = await facts(B.page, pet);
+	await page.waitForTimeout(500);
+	h.check((await facts(B.page, pet)).leg === still.leg, '3. and does not see the trial move');
+
+	console.log('\n=== 4. closed without Keep ===');
+	await button('Close without keeping').click();
+	await h.eventually(() => facts(page, pet), (f) => f?.bones === 0, '4. the bones are gone', 15000);
+	await h.eventually(() => facts(B.page, pet), (f) => f?.bones === 0, '4. for the second person too', 30000);
+	h.check(short(await steps(page)) === short(before), '4. no step is left to undo: ' + short(await steps(page)));
+
+	console.log('\n=== 5. Keep ===');
+	await open();
+	await button('Show the bones').click();
+	await button('Try a movement').click();
+	await button('Keep').waitFor({ timeout: 60000 });
+	await button('Keep').click();
+	await page.locator('#add-skeleton').waitFor({ state: 'detached', timeout: 30000 });
+	const kept = await facts(page, pet);
+	h.check(kept.bones > 0 && kept.graph, '5. bones and movements stay: ' + short(kept));
+	h.check(short(await steps(page)) === short([...before, 'Add skeleton']), '5. one step to undo: ' + short(await steps(page)));
+	await h.eventually(() => facts(B.page, pet), (f) => f?.bones === kept.bones && f.graph, '5. the second person has both', 60000);
+	await page.evaluate(() => window.__tp.test.v1.history.undo());
+	await h.eventually(() => facts(page, pet), (f) => f?.bones === 0 && !f.graph, '5. one undo takes all of it', 15000);
+	await h.eventually(() => facts(B.page, pet), (f) => f?.bones === 0 && !f.graph, '5. for the second person too', 30000);
+
+	console.log('\n=== 6. the AI ===');
+	await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+	await page.setViewportSize({ width: 1280, height: 800 });
+	let changed = 0;
+	const agent = await startBridge([h.URL.replace(/\/+$/, '') + '/#' + A.id], () => changed++);
+	const ai = async (args) => {
+		const r = await call(agent.client, 'create_bones', args);
+		try {
+			return json(r);
+		} catch {
+			return { error: r.content?.[0]?.text };
+		}
+	};
+	try {
+		await h.approveButton(page).click({ timeout: 60000 });
+		await h.eventually(async () => changed, (n) => n > 0, '6. (setup) the agent package is in the session', 60000);
+		await h.eventually(async () => json(await call(agent.client, 'status')), (st) => st?.joined && !st.loading, '6. (setup) and has the scene', 60000);
+		const g = await ai({ object: pet, guess: true });
+		h.check(g?.ok === true && g.landmarks?.tail?.length >= 2 && 'hip' in g.unsure, '6. it gets the points and which are unsure: ' + short(g, 500));
+		h.check((await facts(page, pet)).bones === 0 && short(await steps(page)) === short(before), '6. asking changes nothing');
+		const put = await ai({ object: pet, guess: true, landmarks: { hip: g.landmarks.hip } });
+		h.check(put?.ok === true && !('hip' in put.unsure), '6. a point it gives is no longer unsure: ' + short(put?.unsure));
+		const rig = await ai({ object: pet, landmarks: g.landmarks });
+		h.check(rig?.ok === true, '6. the points make the bones: ' + short(rig));
+	} finally {
+		await bounded(agent.client.close().catch(() => {}), 10000);
+		try {
+			if (agent.transport.pid) process.kill(agent.transport.pid);
+		} catch {}
+	}
+	await h.finish(browser);
+});

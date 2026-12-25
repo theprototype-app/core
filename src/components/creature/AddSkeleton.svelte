@@ -446,7 +446,7 @@
 					onfocus={() => (picked = name)}
 					onkeydown={(e) => nudge(e, name)}
 				></button>
-				{#if (open || allNames || picked === name) && !(dragging && magnifier)}
+				{#if ((open && START.names !== 'none') || allNames || picked === name) && !(dragging && magnifier)}
 					<span class="name" class:unsure={open} class:left={nameLeft(name)} style:left="{d.x}px" style:top="{d.y}px">{pointName(name)}</span>
 				{/if}
 			{/if}

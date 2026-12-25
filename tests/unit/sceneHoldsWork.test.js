@@ -112,6 +112,18 @@ describe('the table answers for every field', () => {
 });
 
 describe('who asks', () => {
+	it('the crash copy: a scene with only a menu has one, and it is offered', async () => {
+		L.autosave.autosaveEnabled.set(true);
+		menu();
+		await L.autosave.saveNow();
+		expect(kept('my long menu')).toContain('latest');
+		expect(L.autosave.holdsWork(stored.get('latest'))).toBe(true);
+	});
+	it('the crash copy: an empty scene never replaces it', async () => {
+		stored.set('latest', { ts: 1, objects: 3, scene: { asset: {} } });
+		await L.autosave.saveNow();
+		expect(stored.get('latest').objects).toBe(3);
+	});
 	it('a checkpoint restore keeps the scene it replaces when that is only a menu', async () => {
 		get(L.scene.objectsGroup).add(box());
 		const row = await L.checkpoints.saveCheckpoint({ name: 'one', quiet: true });

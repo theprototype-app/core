@@ -8,7 +8,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { objectsGroup, globalCamera, globalScene, orbitControls, pokeScene, beginSceneBatch, endSceneBatch } from '../stores/sceneStore';
 import { adoptLoadedDrafts } from './objectPermissions'; // 80a migration
 import { flowGraphs, restoreGraphs, SCENE_GRAPH } from '../stores/flowStore';
-import { captureGraphs, captureSceneFields, sceneView } from './sceneCapture.js';
+import { captureGraphs, captureSceneFields, holdsAnyWork, sceneView } from './sceneCapture.js';
 import { writeSceneFields } from './format/sceneFields.js';
 import { mergeNodeLibrary, preloadCodeNodesFor, convertToLibrary, nodeLibrary } from './nodes/library/libraryState.js'; // LIB-01
 import { restoreSessionSeed } from './sessionSeedSync.js';
@@ -538,7 +538,6 @@ async function writeSnapshot() {
 	// are pruned from the OUTPUT only.
 	const group = get(objectsGroup);
 	const graphs = captureGraphs(group);
-	const nodes = graphs[SCENE_GRAPH]?.nodes ?? [];
 	/** @type {any} */
 	let scene = null;
 	/** @type {Awaited<ReturnType<typeof exportScene>>} */
@@ -557,9 +556,9 @@ async function writeSnapshot() {
 		reportSaveFailure('export-failed', 'Autosave could not write this scene, so crash recovery is off for now. Save it yourself.');
 		return;
 	}
-	// never overwrite a good snapshot with emptiness
-	if (!scene && nodes.length === 0 && Object.keys(graphs).length <= 1) return;
 	const fields = captureSceneFields('autosave', group, { graphs, annotations: annotationsSnapshot() });
+	// never overwrite a good snapshot with emptiness (a menu, notes or a panel with no object is not empty)
+	if (!scene && !holdsAnyWork(fields)) return;
 	const copies = smallerCopiesPending(); // A7: read now, they may be done before the write is
 	const clearedAtStart = clearedCount;
 	fields.animated = fields.animated?.map((/** @type {any} */ e) => ({ ...e, ...written?.places.get(e.uuid) }));
@@ -626,8 +625,11 @@ async function writeSnapshot() {
 			return;
 		}
 		// the earlier copy moves only when this copy is really written (not when another tab's is newer)
+		// ...and again when this copy is the first one with no objects left: the one that has them stays findable
+		if (!snapshot.objects && lastCopyObjects > 0) earlierSettled = false;
 		await keepEarlierCopy();
 		await idbPut('latest', snapshot);
+		lastCopyObjects = snapshot.objects;
 		// a change made DURING the export is not in the bytes just written (the held-body
 		// `lastWritten` rule): clearing unconditionally would mark it saved when it isn't
 		if (get(dirtyPulse) === markAtStart) {
@@ -799,8 +801,7 @@ export function staleSince(snapshot, stamp) {
  */
 export function holdsWork(snapshot) {
 	if (!snapshot) return false;
-	if (snapshot.scene) return true;
-	return !!snapshot.nodes?.length || Object.values(snapshot.graphs ?? {}).some((/** @type {any} */ g) => g?.nodes?.length);
+	return !!snapshot.scene || holdsAnyWork(snapshot);
 }
 
 /**
@@ -830,6 +831,8 @@ export function keepsEarlier(earlier, outgoing, now, seenTs = 0) {
 let earlierMeta;
 /** this page has made its first write (the earlier copy is settled for this boot) */
 let earlierSettled = false;
+/** how many objects the copy this page wrote last holds */
+let lastCopyObjects = 0;
 /** the person restored the EARLIER copy: the newest one is kept as the earlier copy, whatever its size */
 let keepNewestAsEarlier = false;
 
@@ -1046,7 +1049,7 @@ async function autoRestore(offer) {
 		: '';
 	showInfoToast(
 		'restore-done',
-		`Restored ${count} object${count === 1 ? '' : 's'} from your last session (saved ${when})${older}`
+		`Restored ${count ? `${count} object${count === 1 ? '' : 's'}` : 'what you made'} from your last session (saved ${when})${older}`
 	);
 }
 

@@ -111,3 +111,20 @@ describe('hidden objects and the crash copy', () => {
 		expect(shown()).toMatchObject({ one: true, two: true });
 	}, 60000);
 });
+
+it('the last object is deleted and a menu stays: the copy with the object is kept as the earlier one', async () => {
+	const { objectsGroup } = await import('../../src/stores/sceneStore');
+	const autosave = await import('../../src/lib/autosave.js');
+	const hud = await import('../../src/lib/hudDocs.js');
+	autosave.autosaveEnabled.set(true);
+	const group = new THREE.Group();
+	group.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
+	objectsGroup.set(group);
+	hud.setHudDocFor('scene', { elements: [{ id: 'm', kind: 'text', text: 'Start' }] });
+	await autosave.saveNow();
+	expect(stored.get('latest').objects).toBe(1);
+	group.clear();
+	await autosave.saveNow();
+	expect(stored.get('latest').objects).toBe(0);
+	expect(stored.get('latest-previous').objects).toBe(1);
+});

@@ -809,16 +809,17 @@ vec4 hsOff(vec3 p) {
 	float size = length(way);
 	return vec4(way / size, (s.w + length((q - in1) * hsSkullWide.xyz)) / size); // (past the grid it only gets further off)
 }
-// A wave where a hair lies on the head: 'most' = as wide as it swings. On the skin it lies flat, and it opens as the hair leaves the head, within its own width
-// or a few centimetres. By how far off the skin it is and by nothing else: a nape's hair hangs free soon, a crown's does not
+// A wave where a hair lies on the head: 'most' = as wide as it swings. On the skin it lies nearly flat, and it opens as the hair leaves the head, within its own width
+// or a centimetre or two. By how far off the skin it is and by nothing else: a nape's hair hangs free soon, a crown's does not
 float hsOpen(vec4 skin, float most, float tall) {
-	return mix(1.0, smoothstep(0.0, 1.0, (skin.w - 0.006 * tall) / max(min(2.2 * most, 0.1 * tall), 1e-6)), hsSkullWide.w);
+	return mix(1.0, mix(0.3, 1.0, smoothstep(0.0, 1.0, (skin.w - 0.006 * tall) / max(min(1.2 * most, 0.05 * tall), 1e-6))), hsSkullWide.w);
 }
-// 'open' goes for its way in and out. Along the skin a wave is no wider than it was but hardly flatter: pressed on the head it is still a wave
-vec3 hsLies(vec4 skin, vec3 wave, float open) {
+// 'open' goes for its way in and out. Along the skin a wave keeps its width ('side' = 1), and a soaked one, narrower all over,
+// gets some of it back there: seen from the front, wet curls hung straight from the temple to the cheek
+vec3 hsLies(vec4 skin, vec3 wave, float open, float side) {
 	if (open >= 1.0) return wave;
 	vec3 out1 = skin.xyz * dot(wave, skin.xyz);
-	return (wave - out1) * mix(0.7, 1.0, open) + out1 * open;
+	return (wave - out1) * mix(side, 1.0, open) + out1 * open;
 }
 // and what still swings into the head slides over it, each hair in its own layer ('high' 0..1). A hair that lay lower before it swung stays there, but never under the skin
 vec3 hsOver(vec4 skin, vec3 swing, float most, float high, float tall) {
@@ -1128,8 +1129,8 @@ void hsStrand() {
 		float turn = 6.2832 * turns * t + seed;
 		grow = smoothstep(0.0, 0.3, t);
 		open = hsOpen(skin, radius, hsTall);
-		swing = hsLies(skin, (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow, open);
-		T = normalize(T * reach + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * turns, open));
+		swing = hsLies(skin, (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow, open, 1.0 + 0.6 * hsWet);
+		T = normalize(T * reach + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * turns, open, 1.0 + 0.6 * hsWet));
 	}
 	if (!fine && hsThread < 1.5 && hsSkullWide.w > 0.0) {
 		// (short hair lies on the skin on purpose, hsThread over 1.5)

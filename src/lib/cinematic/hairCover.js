@@ -240,9 +240,9 @@ export function strandNodes({ W, T }, u, lines = false) {
 		const outSize = length(outOf).toVar();
 		const outWay = outOf.div(outSize).toVar();
 		const offSkin = skull.w.add(length(inSkull.sub(inSkull1).mul(skullWide.xyz))).div(outSize).toVar();
-		const open = mix(1, smoothstep(0, 1, offSkin.sub(tall.mul(0.006)).div(max(min(radius.mul(2.2), tall.mul(0.1)), 1e-6))), skullWide.w).toVar();
+		const open = mix(1, mix(0.3, 1, smoothstep(0, 1, offSkin.sub(tall.mul(0.006)).div(max(min(radius.mul(1.2), tall.mul(0.05)), 1e-6)))), skullWide.w).toVar();
 		const grow = smoothstep(0, 0.3, t).mul(radius).toVar();
-		const lies = (/** @type {any} */ wave) => { const out1 = outWay.mul(dot(wave, outWay)).toVar(); return select(open.greaterThanEqual(1), wave, wave.sub(out1).mul(mix(0.7, 1, open)).add(out1.mul(open))); }; // (hairShader.js hsLies)
+		const lies = (/** @type {any} */ wave) => { const out1 = outWay.mul(dot(wave, outWay)).toVar(); return select(open.greaterThanEqual(1), wave, wave.sub(out1).mul(mix(wet.mul(0.6).add(1), 1, open)).add(out1.mul(open))); }; // (hairShader.js hsLies)
 		const swung = lies(s1.mul(cos(turn).sub(cos(seed))).add(s2.mul(sin(turn).sub(sin(seed)))).mul(grow).toVar()).toVar();
 		const into = clamp(offSkin, tall.mul(0.003), tall.mul(high.mul(0.014).add(0.006))).sub(offSkin).sub(dot(swung, outWay)).toVar();
 		const soft = min(grow.mul(open).mul(0.3), tall.mul(0.012)).toVar();

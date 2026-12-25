@@ -265,8 +265,8 @@ void hsStrand() {
 		float turn = 6.2832 * hsForm.w * t + seed;
 		grow = smoothstep(0.0, 0.18, t);
 		open = hsOpen(skin, radius, hsTall);
-		swing = hsLies(skin, (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow, open);
-		T = normalize(T * reach + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * hsForm.w, open));
+		swing = hsLies(skin, (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow, open, 1.0 + 0.6 * hsWet);
+		T = normalize(T * reach + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * hsForm.w, open, 1.0 + 0.6 * hsWet));
 	}
 	if (!fine) { // it slides over the head (hairShader.js)
 		vec3 over = hsOver(skin, swing, radius * grow * open, high, hsTall) * smoothstep(0.0, 0.08, t);

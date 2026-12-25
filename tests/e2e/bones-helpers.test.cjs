@@ -162,9 +162,16 @@ h.run(async () => {
 	console.log('turns ' + short(await facts(page, pet)) + ' ' + short(await facts(B.page, pet)));
 
 	console.log('\n=== 5. saved and reloaded ===');
-	const payload = await page.evaluate(() => window.__tp.test.v1.sessions.buildSessionPayload('bones-helpers', { thumbnail: false }));
+	// as a scene FILE: the clip is a file of its own beside the model, the scene's data alone does not carry it
+	const file = await page.evaluate(async () => {
+		const S = window.__tp.test.v1.sessions, zip = await S.exportSessionZip(S.buildSessionPayload('bones-helpers', { thumbnail: false }), { assets: true, packs: false, flow: true });
+		return Array.from(new Uint8Array(zip.buffer ?? zip));
+	});
 	const L = await h.setupPage(browser, 'L');
-	await L.page.evaluate((p) => window.__tp.test.v1.sessions.applySession(p), payload);
+	await L.page.evaluate(async (arr) => {
+		const S = window.__tp.test.v1.sessions;
+		await S.applySession(await S.importSessionZip(new Uint8Array(arr).buffer));
+	}, file);
 	await h.eventually(() => facts(L.page, pet), same, '5. a fresh tab has the bones and the helpers', 60000);
 	await h.eventually(() => facts(L.page, pet), halfway, '5. and the clip bends them there', 20000);
 	await L.ctx.close();

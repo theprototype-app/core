@@ -352,7 +352,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 		under.assign(select(fine, under, min(clamp(mix(under, 0.7, among).mul(shapeShade(firm)), 0, 1), mix(mix(0.36, 0.7, among), 1, rise))));
 		under.assign(select(fine, under, max(under, float(1).sub(wet).mul(float(1).sub(firm)).mul(smoothstep(0.35, 0.9, less))))); // hairShader.js
 		under.mulAssign(float(1).sub(back1.mul(0.32).mul(smoothstep(0.34, 0.54, dot(below.xyz, p).add(below.w)))));
-		const [upNow, downNow] = readCount(vec4(p.add(outward.mul(round.w.mul(1.2 / u.hsCount.value.image.width))), 1).toVar());
+		const [upNow, downNow] = readCount(vec4(p.add((u.hsCrop.value > 0 ? outward.mul(float(2).sub(wet)) : outward).mul(round.w.mul(1.2 / u.hsCount.value.image.width))), 1).toVar()); // hairShader.js hsCounted. (A dry crop asks further out: it lies so close that some hairs asked a cell of the head itself, and it had dark clouds)
 		waysUp.assign(upNow);
 		waysDown.assign(downNow);
 		// deep in the gap between two curls it is dark; a hair that lies outside on them keeps its light, or dark ones made a net over the lit
@@ -474,6 +474,18 @@ export function strandNodes({ W, T }, u, lines = false) {
 			const crownward = float(1).sub(smoothstep(0.15, 0.5, along)).toVar();
 			const glare = shone.sub(before).mul(mix(1, 2, crownward.mul(rich))).toVar();
 			glare.divAssign(max(glare.r, max(glare.g, glare.b)).mul(rich).mul(mix(0.6, 0.3, crownward)).add(1)); // at a parting with the light behind it the hair burnt out
+			if (u.hsCrop.value > 0) {
+				// A dry crop shines along its hairs, not as a ball does (one milky spot): each hair at its own height, some much brighter than others, broken on its way
+				const T2 = normalize(cameraViewMatrix.mul(vec4(tangent, 0)).xyz);
+				const luck = fract(kind.x.mul(vec3(7.13, 13.7, 29.3)).add(kind.y.mul(3.7))).toVar();
+				const at = dot(T2, light.lightDirection.add(T.positionViewDirection)).add(luck.x.sub(0.5).mul(0.22)).add(fract(kind.y.mul(5.3)).sub(0.5).mul(0.12)).toVar();
+				const broken = smoothstep(0, 0.9, fract(along.mul(luck.z.add(1)).add(luck.y)).sub(0.5).abs().mul(2));
+				const some = luck.y.mul(luck.y).mul(luck.y).mul(1.6).add(0.15).mul(broken.mul(0.75).add(0.25)).toVar();
+				const lobe = (/** @type {number} */ wide1, /** @type {number} */ off) => exp(at.add(off).div(wide1).pow(2).mul(-0.5));
+				const shines = lobe(0.09, 0.08).mul(mix(vec3(1), tintOf(), 0.45)).add(lobe(0.2, -0.12).mul(tintOf()).mul(0.5)); // off its skin, and through it in its own colour
+				const streaks = light.lightColor.mul(left(toward(light.lightDirection).toVar())).mul(shines).mul(some).mul(smoothstep(-0.1, 0.5, dot(normalView, light.lightDirection))).mul(0.17);
+				glare.assign(mix(glare.mul(some.mul(0.15)).mul(mix(vec3(1), tintOf(), 0.5)).add(streaks), glare, wet));
+			}
 			shone.assign(before.add(glare.mul(float(1).sub(own)).mul(mix(vec3(1), mix(tintOf().mul(kind.y.mul(0.5).add(0.15)), pow(tintOf(), vec3(0.4)).mul(vec3(1, 0.9, 0.7)).mul(0.8), smoothstep(0.88, 0.92, fract(kind.y.mul(5.7))).mul(float(1).sub(smoothstep(0.85, 0.95, kind.x))).mul(smoothstep(0.3, 0.55, along))), rich))));
 			T.If(wet.greaterThan(0), () => { light.reflectedLight.directSpecular.addAssign(light.lightColor.mul(mix(vec3(1), glow(), mix(drenched.mul(0.3).add(0.55), select(carries.greaterThan(1), 0.3, select(band.greaterThan(0.5), 0.55, mix(0.7, 0.55, curls))), glint))).mul(select(carries.greaterThan(1), 0.45, 0.2)).mul(line(light.lightDirection)).mul(gaps(vec3(towardAll(light.lightDirection).mul(0.45))))); }); // dry hair does not pay for it
 			return done;

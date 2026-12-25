@@ -101,6 +101,15 @@ export function growFringe(coat, u, n, fine, links, curly, tufts, hands = 0, cro
 	return {
 		mesh: thin.mesh,
 		many: thin.many + (very?.many ?? 0),
+		/** Soft hairs blend over hair that marked its pixels for the corner shadows (hsMark, in alpha). Blended as usual they wrote the mark away, and a crop had
+		 * a band of dark dots: they leave that alpha as it is @param {boolean} on this picture has marks */
+		keepMark(on) {
+			for (const { material } of both) {
+				material.blending = on ? THREE.CustomBlending : THREE.NormalBlending; // the same colours either way
+				material.blendSrcAlpha = on ? THREE.ZeroFactor : null;
+				material.blendDstAlpha = on ? THREE.OneFactor : null;
+			}
+		},
 		/** @param {number} share how much of the coat is drawn (0 = none of either) @param {boolean} [soaked] the very hairs too (hsTips) */
 		draw(share, soaked = false) {
 			thin.geometry.instanceCount = Math.ceil(thin.many * share);

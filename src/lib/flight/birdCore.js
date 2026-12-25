@@ -4,6 +4,10 @@
 export const WINGS = Object.freeze({ glide: 1, beat: 2, dive: 3, rollRight: 4, rollLeft: 5, loop: 6 });
 /** a beat keeps the wings going this long (s), so one beat after another is one movement */
 const BEAT_HOLD = 0.35;
+/** a long glide is not one held pose: after AIRY s of gliding the wings beat for AIRY_BEAT s, then again and again (a picture only: the flight itself does not change) */
+const AIRY = 2.2;
+const AIRY_BEAT = 0.85;
+const AIRY_AGAIN = 4.6;
 /** a peer farther than this (m) from where it was drawn was put there: no gliding over */
 const PUT = 12;
 const clamp = (/** @type {number} */ v, /** @type {number} */ lo, /** @type {number} */ hi) => Math.max(lo, Math.min(hi, v));
@@ -31,9 +35,9 @@ export function birdClips(names) {
 	return { glide, beat: beat || glide, dive: dive || glide };
 }
 
-/** @typedef {{w: Record<string, number>, hold: number}} BirdBlend */
+/** @typedef {{w: Record<string, number>, hold: number, still: number}} BirdBlend still = s of gliding without a beat */
 /** @returns {BirdBlend} */
-export const newBlend = () => ({ w: {}, hold: 0 });
+export const newBlend = () => ({ w: {}, hold: 0, still: 0 });
 
 /**
  * The clip weights of this frame, eased. A roll folds the wings like a dive.
@@ -43,7 +47,9 @@ export function blendStep(b, wings, clips, dt) {
 	b.hold = wings === WINGS.beat ? BEAT_HOLD : Math.max(0, b.hold - dt);
 	const folded = wings === WINGS.dive || wings === WINGS.rollLeft || wings === WINGS.rollRight;
 	if (folded) b.hold = 0;
-	const want = folded ? clips.dive : b.hold > 0 ? clips.beat : clips.glide;
+	b.still = folded || b.hold > 0 ? 0 : b.still + dt;
+	if (b.still > AIRY + AIRY_BEAT) b.still -= AIRY_AGAIN;
+	const want = folded ? clips.dive : b.hold > 0 || b.still > AIRY ? clips.beat : clips.glide;
 	const first = !Object.keys(b.w).length;
 	const k = first ? 1 : 1 - Math.exp(-dt * 12);
 	for (const name of new Set([clips.glide, clips.beat, clips.dive])) {

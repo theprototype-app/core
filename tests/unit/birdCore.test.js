@@ -42,6 +42,21 @@ describe('birdCore', () => {
 		for (let i = 0; i < 90; i++) blendStep(b, WINGS.glide, clips, DT);
 		expect(b.w).toEqual({ Glide: 1, Beat: 0, Dive: 0 });
 	});
+	it('a long glide beats now and then, and only for a moment', () => {
+		const b = newBlend();
+		const clips = birdClips(['Glide', 'Beat', 'Dive']);
+		let beats = 0;
+		let on = 0;
+		let was = false;
+		for (let i = 0; i < 12 / DT; i++) {
+			const beat = blendStep(b, WINGS.glide, clips, DT).Beat > 0.5;
+			if (beat && !was) beats++;
+			on += beat ? DT : 0;
+			was = beat;
+		}
+		expect(beats).toBeGreaterThanOrEqual(2);
+		expect(on).toBeLessThan(4);
+	});
 	it('a peer leans as much as the flyer does, from 20 messages a second', () => {
 		const f = newFlight(cfg);
 		const at = [0, 100, 0];

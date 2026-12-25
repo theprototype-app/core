@@ -2,7 +2,7 @@
 // ahead of it and shakes a little when fast or near danger. In calm mode it stays level, still and at one width.
 // A trick turns the bird, never the camera.
 
-/** @typedef {{pos: number[], look: number[], roll: number, fov: number, jolt: number, fresh: boolean, t: number}} FlightCam */
+/** @typedef {{pos: number[], look: number[], yaw: number, roll: number, fov: number, jolt: number, fresh: boolean, t: number}} FlightCam */
 /** @typedef {{distance?: number, height?: number, fov?: number, widen?: number, lean?: number, shake?: number, calm?: boolean}} FlightCamLook
  *   widen: degrees added at top speed; lean: the share of the bird's bank; shake 0..1 */
 
@@ -11,11 +11,15 @@ export const FLIGHT_CAM = Object.freeze({ distance: 5.5, height: 1.6, fov: 60, w
 /** the player's lens is made for walking (75); behind a bird it made the bird small and pulled the trees at the edge long */
 export const flightLens = (/** @type {number} */ fov) => Math.min(fov, Math.max(50, fov * 0.8));
 
+/** in a turn the camera comes round this much later than the bird (1/s) and never more than this behind it (rad): the bird shows its side */
+const TRAIL = 2.6;
+const TRAIL_MOST = 0.5;
+
 const ease = (/** @type {number} */ v, /** @type {number} */ to, /** @type {number} */ k) => v + (to - v) * k;
 const part = (/** @type {number} */ v) => Math.min(1, Math.max(0, v));
 
 /** @returns {FlightCam} the first step after this jumps into place */
-export const newFlightCam = () => ({ pos: [0, 0, 0], look: [0, 0, 0], roll: 0, fov: FLIGHT_CAM.fov, jolt: 0, fresh: true, t: 0 });
+export const newFlightCam = () => ({ pos: [0, 0, 0], look: [0, 0, 0], yaw: 0, roll: 0, fov: FLIGHT_CAM.fov, jolt: 0, fresh: true, t: 0 });
 
 /**
  * One frame. `at` = where the bird is now, `moved` = how far it came this frame: camera and look point travel with it
@@ -32,8 +36,11 @@ export function flightCamStep(cam, at, moved, f, cfg, look, dt, around = {}) {
 	const back = o.distance * (1 - 0.15 * fast);
 	const sin = Math.sin(f.yaw);
 	const cos = Math.cos(f.yaw);
+	const late = cam.yaw - f.yaw;
+	const behind = cam.fresh || calm ? 0 : (late - 2 * Math.PI * Math.round(late / (2 * Math.PI))) * Math.exp(-TRAIL * dt);
+	cam.yaw = f.yaw + Math.min(TRAIL_MOST, Math.max(-TRAIL_MOST, behind));
 	const flat = Math.cos(pitch) * back;
-	const wantPos = [at[0] + sin * flat, at[1] + o.height - Math.sin(pitch) * back * 0.8, at[2] + cos * flat];
+	const wantPos = [at[0] + Math.sin(cam.yaw) * flat, at[1] + o.height - Math.sin(pitch) * back * 0.8, at[2] + Math.cos(cam.yaw) * flat];
 	const level = Math.cos(f.pitch) * 11;
 	const wantLook = [at[0] - sin * level, at[1] + 0.5 + Math.sin(f.pitch) * (calm ? 4 : 11), at[2] - cos * level];
 	const kPos = cam.fresh ? 1 : 1 - Math.exp(-7 * dt);

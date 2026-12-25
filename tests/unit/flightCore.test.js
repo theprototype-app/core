@@ -300,6 +300,16 @@ describe('flight camera', () => {
 			expect(view.look[2]).toBeLessThan(at[2]);
 		}
 	});
+	it('comes round later than the bird in a turn, and not at all late in calm mode', () => {
+		const late = (look) => {
+			const { view, at, f } = follow({ steer: 1 }, 1.5, look);
+			const d = Math.atan2(view.pos[0] - at[0], view.pos[2] - at[2]) - f.yaw;
+			return Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
+		};
+		expect(late({ shake: 0 })).toBeGreaterThan(0.25);
+		expect(late({ shake: 0 })).toBeLessThan(0.75);
+		expect(late({ calm: true })).toBeLessThan(0.25);
+	});
 	it('widens with speed and leans less than the bird', () => {
 		expect(follow({ dive: true }, 5).view.fov).toBeGreaterThan(FLIGHT_CAM.fov + 8);
 		const { view, f } = follow({ steer: 1 }, 2);

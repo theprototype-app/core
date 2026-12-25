@@ -189,12 +189,12 @@ export function sprayPuff(f, i, time, amount) {
 	const at = time / life + rnd(i + 7.7);
 	const turn = Math.floor(at), age = at - turn;
 	const seed = i * 13.7 + (turn % 97) * 3.1;
-	const across = (rnd(seed) - 0.5) * f.width * (0.9 + age * 0.4);
+	const across = (rnd(seed) - 0.5) * f.width * (1.1 + age * 2.2); // the cloud rolls out to both sides
 	const down = (rnd(seed + 1) - 0.2) * f.width * 0.25 + age * high * 0.7;
 	const up = high * (1 - (1 - age) * (1 - age)) * (0.35 + 0.65 * rnd(seed + 2));
 	return {
 		p: [f.p[0] + f.side[0] * across + f.along[0] * down, f.p[1] + up, f.p[2] + f.side[2] * across + f.along[2] * down],
-		size: (high * 0.5 + f.width * 0.15) * (0.45 + age * 0.9),
+		size: (high * 0.62 + f.width * 0.2) * (0.45 + age * 0.9),
 		alpha: amount * 0.85 * smoothstep(0, 0.12, age) * (1 - age) * Math.sqrt(1 - age),
 		turn: rnd(seed + 3) * Math.PI * 2 + age * (rnd(seed + 4) - 0.5)
 	};

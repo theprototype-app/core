@@ -18,7 +18,7 @@ import { flightConfig, flightPose, newFlight, relaunch } from './flightCore.js';
 import { birdsNow, dropBird, flyBird } from './bird.js';
 import { wingsOf } from './birdCore.js';
 import { flightRead } from './flightSettings.js';
-import { flightCamStep, newFlightCam } from './flightCamera.js';
+import { flightCamStep, flightLens, newFlightCam } from './flightCamera.js';
 import { floorProbe, glideFrame, rapierProbe } from './flightHost.js';
 
 /** farther than this from where the last frame left it (m) = somebody put the player there: a start, a gate, a portal */
@@ -173,7 +173,7 @@ function view(distance, height, dt, fov) {
 	if (!f) return null;
 	const moved = seen ? [at[0] - seen[0], at[1] - seen[1], at[2] - seen[2]] : [0, 0, 0];
 	seen = [...at];
-	const next = flightCamStep(cam, at, moved, f, cfg, { distance, height, fov, calm: !!get(reducedMotion) }, dt);
+	const next = flightCamStep(cam, at, moved, f, cfg, { distance, height, fov: flightLens(fov), calm: !!get(reducedMotion) }, dt);
 	const out = shot ?? next;
 	shot = { ...next, look: [...next.look] };
 	return out;

@@ -8,6 +8,9 @@
 
 export const FLIGHT_CAM = Object.freeze({ distance: 5.5, height: 1.6, fov: 60, widen: 15, lean: 0.38, shake: 0.45 });
 
+/** the player's lens is made for walking (75); behind a bird it made the bird small and pulled the trees at the edge long */
+export const flightLens = (/** @type {number} */ fov) => Math.min(fov, Math.max(50, fov * 0.8));
+
 const ease = (/** @type {number} */ v, /** @type {number} */ to, /** @type {number} */ k) => v + (to - v) * k;
 const part = (/** @type {number} */ v) => Math.min(1, Math.max(0, v));
 

@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { describe, it, expect } from 'vitest';
 import { flightConfig, newFlight, flightStep, flightDirection, flightContact, flightPose, relaunch, addFlow, trickRefused, FLIGHT_DEFAULTS, FLIGHT_LIMITS, FLIGHT_GRAVITY as G } from '../../src/lib/flight/flightCore.js';
-import { newFlightCam, flightCamStep, FLIGHT_CAM } from '../../src/lib/flight/flightCamera.js';
+import { flightLens, newFlightCam, flightCamStep, FLIGHT_CAM } from '../../src/lib/flight/flightCamera.js';
 
 const cfg = flightConfig({});
 /** fly `seconds` with one input (or a function of time); answers where it went and what happened */
@@ -314,6 +314,9 @@ describe('flight camera', () => {
 		const f = { yaw: 0, pitch: 0, bank: 0, speed: 60 };
 		const a = flightCamStep(cam, [0, 0, 0], [0, 0, 0], f, cfg, { calm: true }, 1 / 60, { danger: 1 });
 		expect(a.pos).toEqual(cam.pos);
+	});
+	it('the lens in flight is narrower than for walking, never under 50 and never wider than the player asked', () => {
+		expect([75, 60, 40].map(flightLens)).toEqual([60, 50, 40]);
 	});
 	it('never under the floor', () => {
 		expect(follow({ climb: 1 }, 1, {}, { floor: 500 }).view.pos[1]).toBeGreaterThan(499);

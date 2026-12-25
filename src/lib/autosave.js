@@ -61,6 +61,7 @@ import { registerMetricSource } from './sceneBudget';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
 import { withUuidExtras, withoutScratchUserData, savedUuid } from './userDataKeys.js'; // fix-autosave-stamp
 import { heldPoseNodes } from './parkHooks.js';
+import { ownCopies, withOwnMeshes } from './gltfTruth.js'; // a leaf
 import { exportView, withPoses, freezeHeld, withLooks, putMatrices } from './exportView.js'; // fix-autosave-stamp-2
 import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
 
@@ -383,7 +384,7 @@ function exportScene() {
 		// 46: KTX2 twins are kept across a reload (KHR_texture_basisu beside the plain image)
 		// fix-agenttest 1: lights ride the `lights` sidecar instead (lightSnapshot.js)
 		// scratch `__` keys never reach the file (userDataKeys.js); the uuid plugin goes after it
-		const exporter = withLooks(withUuidExtras(withoutScratchUserData(withoutPunctualLights(withTwins(new GLTFExporter()))), view), looks);
+		const exporter = withLooks(withUuidExtras(withoutScratchUserData(withoutPunctualLights(withTwins(withOwnMeshes(new GLTFExporter(), looks)))), view), looks);
 		exporter.parse(
 			view,
 			(result) => {
@@ -1204,6 +1205,7 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 				if (saved) child.uuid = saved;
 				delete child.userData.__uuid;
 			});
+			ownCopies(container); // a prefab's copies were written once
 			// mcp-diorama2: the groups as groups again (GLTFLoader made them plain Object3D nodes)
 			regroup(container, snapshot.groups);
 			// fix-agenttest 1: the lights from their sidecar, BEFORE the build loop so the

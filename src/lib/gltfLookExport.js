@@ -8,6 +8,7 @@ import * as THREE from 'three';
 // the other plugins only a file export needs, in the same lazy chunk (fileHandler loads it before it parks anything)
 export { withIndexedSoups } from './gltfIndexedExport.js';
 export { withSharedImages } from './gltfSharedImages.js';
+export { helpersIn, withHalfTracks } from './rig/halfTracks.js'; // keys for helper bones, which only this app turns by itself
 
 const POINTER = 'KHR_animation_pointer';
 const VISIBILITY = 'KHR_node_visibility';

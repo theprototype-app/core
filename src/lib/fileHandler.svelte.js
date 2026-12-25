@@ -185,7 +185,12 @@ function selectedRoots() {
  * @param {any[]} roots @returns {any[] | null}
  */
 function bakedForExporter(roots) {
-	const perRoot = roots.map((root) => bakeAnimationsForExport(root));
+	const perRoot = roots.map((root) => {
+		const clips = bakeAnimationsForExport(root),
+			more = clips.length ? lookExport : null,
+			helpers = more?.helpersIn([root]) ?? [];
+		return more && helpers.length ? clips.map((/** @type {any} */ c) => more.withHalfTracks(c, helpers)) : clips;
+	});
 	if (!perRoot.some((clips) => clips.length)) return null;
 	return roots.length === 1 ? perRoot[0] : perRoot;
 }

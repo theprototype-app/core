@@ -7,7 +7,7 @@ const JOINT = /^(?:[FH](?:Lower|Foot|Toe)[LR]|Neck\d?|Head)$/;
 /** the limbs those joints stand in, each a line of bones from root to tip */
 const LADDERS = [/^(?:Chest|Neck\d?|Head)$/, /^F(?:Upper|Lower|Foot|Toe)L$/, /^F(?:Upper|Lower|Foot|Toe)R$/, /^H(?:Upper|Lower|Foot|Toe)L$/, /^H(?:Upper|Lower|Foot|Toe)R$/];
 /** a helper's name: the bone it follows plus this */
-export const HALF = '_half';
+export const HALF = '_half'; // how it finds that bone again: halfMark.js
 
 /** which bones of this list get a helper @param {{name: string, parent: number}[]} bones @returns {number[]} */
 export const halvesOf = (bones) => bones.flatMap((b, i) => (b.parent >= 0 && JOINT.test(b.name) ? [i] : []));

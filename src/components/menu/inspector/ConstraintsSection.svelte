@@ -24,6 +24,7 @@
 		endConstraintGesture,
 		makeItWalk
 	} from '$lib/rig/constraintEdit.js';
+	import { followsOf } from '$lib/rig/halfMark.js';
 	import { selectObject } from '$lib/objectActions';
 	import { showToast } from '../../../stores/appStore';
 
@@ -91,7 +92,7 @@
 		const parts = [];
 		const seen = new Set();
 		o?.traverse?.((/** @type {any} */ n) => {
-			if (n === o || !n.name || seen.has(n.name) || n.userData?.isHelper) return;
+			if (n === o || !n.name || seen.has(n.name) || n.userData?.isHelper || followsOf(n)) return;
 			seen.add(n.name);
 			if (n.isBone) bones.push({ value: n.name, name: n.name });
 			else parts.push({ value: n.name, name: 'Part: ' + n.name });

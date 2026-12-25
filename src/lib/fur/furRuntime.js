@@ -22,6 +22,7 @@ import { FUR_LEVELS, furGovernor, furPaint, furStart } from './furCore.js';
 import { cornersOf } from './furParts.js';
 import { areaOf, facing, groundMap } from './coatCore.js';
 import { basisOf, buffersIn, growShared } from './furGrow.js';
+import { followsOf } from '../rig/halfMark.js';
 import { hasShapes, movedCorners } from './furMoved.js';
 import { growAway, workers } from './furWork.js';
 import { coatFragment, coatVertex, shellFragment, shellVertex, fringeFragment } from './furShader.js';
@@ -145,9 +146,11 @@ function herd(holder, meshes) {
 function ruled(mesh, holder, fur) {
 	const { boneInverses } = mesh.skeleton;
 	const back = new THREE.Matrix4().copy(mesh.bindMatrix).invert(); // not bindMatrixInverse: that one follows where the animal stands now
+	const halfAt = (/** @type {any} */ b) => (followsOf(b) ? mesh.skeleton.bones.findIndex((/** @type {any} */ c) => c.name === followsOf(b)) : -1);
 	const bones = mesh.skeleton.bones.map((/** @type {any} */ b, /** @type {number} */ i) => ({
 		name: b.name,
 		parent: mesh.skeleton.bones.indexOf(b.parent),
+		...(halfAt(b) >= 0 ? { half: halfAt(b) } : {}),
 		at: q3.setFromMatrixPosition(m4.copy(boneInverses[i]).invert()).applyMatrix4(back).toArray()
 	}));
 	/** @type {any[]} */

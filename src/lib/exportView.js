@@ -13,7 +13,9 @@
 // live objects themselves. Nothing is ever ADDED to a view node's children (no `.add`): its
 // `parent` still points at the live parent, which no exporter reads.
 //
-// Imports nothing.
+// Imports one leaf.
+
+import { followsOf } from './rig/halfMark.js'; // a helper bone is a joint too
 
 /**
  * @param {any} root
@@ -80,7 +82,7 @@ export function poseOf(node) {
 export function withPoses(root, nodes, patch) {
 	const out = new Map(patch);
 	for (const node of nodes) {
-		for (let up = node; up && up !== root; up = up.parent) if (up.isBone) return null;
+		for (let up = node; up && up !== root; up = up.parent) if (up.isBone || followsOf(up)) return null;
 		out.set(node, { ...out.get(node), pose: poseOf(node) });
 	}
 	return out;
@@ -110,7 +112,7 @@ export function freezeHeld(root, nodes, patch) {
 			looks.set(m, look);
 		}
 		let bone = false;
-		for (let up = node; up && up !== root; up = up.parent) bone ||= !!up.isBone;
+		for (let up = node; up && up !== root; up = up.parent) bone ||= !!up.isBone || !!followsOf(up);
 		if (bone) {
 			node.updateMatrix();
 			matrices.set(node.uuid, node.matrix.toArray());

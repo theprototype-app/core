@@ -33,6 +33,7 @@ import {
 	restRowsOf,
 	restPoseOf
 } from '../animatedImports';
+import { followsOf } from '../rig/halfMark.js';
 import { busyRefusal } from '../busyMarkers.js';
 import { beginHistoryBatch, endHistoryBatch, historyBatchOpen, keepHistoryTag } from '../history';
 import { restOf, checkJoints, buildPoseClip, poseOfClip, jointFacts, POSE_CLIP, checkMotionKeys, buildMotionClip, motionOfClip, MOTION_CLIP } from './poseCore.js';
@@ -352,9 +353,10 @@ function creatureSkin(root, rows, rest) {
 	root.traverse((/** @type {any} */ mesh) => {
 		const index = mesh.isSkinnedMesh && mesh.geometry?.attributes?.skinIndex, weight = mesh.geometry?.attributes?.skinWeight, spot = mesh.geometry?.attributes?.position;
 		if (!index || !weight || !spot || !mesh.skeleton) return;
-		const names = mesh.skeleton.bones.map((/** @type {any} */ b) => b?.name ?? '');
+		// a helper's skin counts as the skin of the bone it follows, and at rest it stands where that bone does
+		const names = mesh.skeleton.bones.map((/** @type {any} */ b) => followsOf(b) || (b?.name ?? ''));
 		const pull = mesh.skeleton.bones.map((/** @type {any} */ b, /** @type {number} */ i) => {
-			const row = at.get(b?.name);
+			const row = at.get(names[i]);
 			return row === undefined ? null : new Matrix4().multiplyMatrices(rest[row], mesh.skeleton.boneInverses[i]).multiply(mesh.bindMatrix);
 		});
 		for (let i = 0; i < spot.count; i++) {

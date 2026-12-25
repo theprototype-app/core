@@ -6,6 +6,63 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 2.9.0: Hair that looks and moves like hair
+
+### Hair
+
+- **Long hair is drawn anew.** Every cut ends in fine single hairs, with loose hairs, a softer hairline and shade between the locks. Spiky hair is tufts of single hairs. The short cut has a fine neckline.
+- **Wet hair looks wet.** It joins into clumps, gets darker and shines in the light. A wet bob covers the neck and a wet short cut ends in points.
+- **Moves in the wind now goes from calm to wild.** At 0 the hair is calm. It is no longer fully still, as it was in 2.8.0. With reduced motion switched on, hair stays still.
+- **New row: Hair over the face and head.** At 0 the wind leaves the face clear, at 1 locks wrap over it.
+- **New row: Wet hair, tidy to soaked.** It shows when the hair is wet.
+- **New choice: Hair collides with.** Off, Body only (as it comes), or Body + chosen: pick up to four objects the hair lies on, such as a chair or a bag.
+- **Soaked spiky hair lies down.**
+- Long straight hair falls down at the temples.
+- **Hair turns with the head at once** when a character turns round in one step.
+- Hair throws a soft shadow on the face it frames, not dark spots with square steps.
+
+### Rain
+
+- **Rain wets hair and fur on big heads, on animals and on figures made in one piece.** With Shelter on, they used to stay dry. A hat no longer counts as a roof. Under a real roof they stay dry, and out from under it they get wet over a few seconds.
+- **Wet skin keeps a natural colour.** Heads, necks and faces no longer turn dark orange in the rain.
+
+### Cinematic view
+
+- The two nearest heads have hair drawn as thin single hairs, with warm shade between them. Curls have depth again.
+- A head with long hair keeps the colour of its skin and its parting in the rain.
+- Hair shows the colour you set more truly, so browns can look darker than before, and the same colour can look different in the two looks. In the normal look hair is a little brighter and warmer. Pick a lighter colour if you liked the old one.
+- While the view starts, the last picture stands still instead of a dark area. Switching it on and off quickly ends as you last asked.
+- When you pick another haircut, the old one stays whole until the new one is drawn. Picked quickly one after the other, the last one stays, and the head is never without hair.
+
+### Games
+
+- **Games remember your best.** The finish screen shows your time and score with your best on this device, and says New best! when you beat it. It works in any game and in exported games. A time counts when you win the round. The switch "time and best" on a finish screen turns it off.
+- The Game Kit's own best score and best race time are now kept for each game. Games without a level set used to share one, so such an old best starts again.
+
+### Speed
+
+- **On phones, a scene that drops to 30 pictures a second now steps quality down** to run smoothly again.
+
+### Smaller fixes
+
+- A face a module shows on your screen only stays out of exports, saves and Add bones.
+- Text and node editors use newer libraries: damaged fonts are handled better, and Shift no longer stays stuck in the node editor after a screenshot on a Mac.
+
+### For the connected AI
+
+- The AI can set the new hair rows too: `hairOver`, `hairSoaked` and `hairCollides`. `hairSway` at 0 is calm now, not still. The person picks the chosen objects in the Inspector.
+- `showBest` on a finish screen turns the time and best lines on or off, and the AI can read the finished round's time, score and best in your own tab.
+- When it groups an animal that walks, it is told to put the pivot on the ground first.
+
+### Known limits
+
+- A new haircut appears after about 0.5 to 2 seconds; the old one stays whole until the new one is drawn. In 2.8.0 it changed at once.
+- Switching to the Cinematic view: the first time ever the picture stands still for about 2.8 seconds (2.8.0: about 2.5 seconds dark), later for about 1.4 seconds (2.8.0: about 1.0 seconds dark). It is a little slower than 2.8.0, but never dark. Right after it the hair first shows as simpler ribbons and gets finer.
+- When you add a light or switch its shadow on while hair is in view, the picture can stand still for about one and a half to two seconds. This happens in the editor, not in Play.
+- The first time you open a scene with several heads of long hair, the empty grid shows about half a second longer than in 2.8.0. Then every head has painted hair, and the real hair follows head by head.
+- On a phone, the first visit shows dry hair after about 2.3 seconds (2.8.0: about 1.8 seconds).
+- The first time rain falls on a scene with hair, the picture stands still for about 0.8 seconds with five heads (2.8.0: about 0.4 seconds).
+
 ## 2.8.0: Animals that move, steady films
 
 ### Animals

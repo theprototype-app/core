@@ -248,11 +248,30 @@ export function autoWeights(uuid) {
 	});
 }
 
-/** current skin attributes of a mesh as vec4 arrays @param {any} mesh */
+/**
+ * The skin attributes of a mesh as plain vec4 arrays, weights 0..1. Read by component: a file may store them as 8 / 16-bit
+ * fractions, or joints and weights interleaved in one buffer, where the raw array is something else. @param {any} mesh
+ */
 function currentWeights(mesh) {
-	const si = mesh.geometry.attributes.skinIndex;
-	const sw = mesh.geometry.attributes.skinWeight;
-	return { joints: new Uint16Array(si.array), weights: new Float32Array(sw.array) };
+	const { skinIndex, skinWeight } = mesh.geometry.attributes;
+	const joints = new Uint16Array(skinIndex.count * 4);
+	const weights = new Float32Array(skinWeight.count * 4);
+	for (let i = 0; i < skinIndex.count; i++)
+		for (let k = 0; k < 4; k++) {
+			joints[i * 4 + k] = skinIndex.getComponent(i, k);
+			weights[i * 4 + k] = skinWeight.getComponent(i, k);
+		}
+	return { joints, weights };
+}
+
+/** the brush writes whole arrays back: a mesh stored any other way gets plain attributes first @param {any} mesh */
+function plainWeights(mesh) {
+	const { skinIndex, skinWeight } = mesh.geometry.attributes;
+	const plain = (/** @type {any} */ a) => !a.isInterleavedBufferAttribute && !a.normalized;
+	if (plain(skinIndex) && plain(skinWeight) && skinWeight.array instanceof Float32Array) return;
+	const { joints, weights } = currentWeights(mesh);
+	mesh.geometry.setAttribute('skinIndex', new THREE.BufferAttribute(joints, 4));
+	mesh.geometry.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4));
 }
 
 /** Smooth every mesh's weights @param {string} uuid */
@@ -304,11 +323,13 @@ let stroke = null;
 export function beginStroke(uuid, bone) {
 	const state = get(animatedObjects)[uuid];
 	if (state?.playing) setAnimationState(uuid, { playing: false });
+	const meshes = skinnedMeshes(uuid);
+	meshes.forEach(plainWeights);
 	stroke = {
 		uuid,
 		bone,
 		played: !!state?.playing,
-		meshes: skinnedMeshes(uuid).map((mesh) => ({
+		meshes: meshes.map((mesh) => ({
 			mesh,
 			positions: bindGeometry(mesh).positions,
 			index: mesh.geometry.attributes.skinIndex.array.slice(),

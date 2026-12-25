@@ -16,7 +16,7 @@ import { restoreSessionSeed } from './sessionSeedSync.js';
 import { mergeNodeLibrary, preloadCodeNodesFor } from './nodes/library/libraryState.js'; // LIB-01
 import { stripEditOverlays } from './editOverlays';
 import { adoptLoadedDrafts, clearInboundDraftFlags } from './objectPermissions'; // 80a migration
-import { stubNodeCount, fillPackRef, warmPrograms } from './packRefs';
+import { stubNodeCount, fillPackRef, warmPrograms, warmObjects } from './packRefs';
 // 36 L2: the scene's saved view is applied at the START of a load (startView.js)
 import { beginStartView, settleStartView, sceneHoldsCamera } from './startView';
 import { startSimOnLoad } from './sim/simOnLoad.js';
@@ -404,7 +404,7 @@ async function applySessionNow(payload, opts, job) {
 	// 46 P3: the KTX2 twins a "For Quest / web" .tpscene carries beside its pictures
 	if (payload.__ktx2) (await import('./ktx2Twins.js')).attachTwinsByTextureUuid(group, payload.__ktx2);
 	// the objects this load built (kit pieces warm themselves as their packs land) — then draw
-	await within(warmPrograms(group), WARM_WAIT_MS);
+	await warmObjects(group);
 	releaseFrames();
 	// 36 F20: superseded while the programs warmed — nothing below may touch the newer scene
 	if (!isLive(job)) return;

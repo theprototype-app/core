@@ -6,7 +6,7 @@ import { writable, get } from 'svelte/store';
 import { objectsGroup, pokeScene, globalRenderer, globalCamera, globalScene } from '../stores/sceneStore';
 import { PACKS_BASE } from './packs';
 import { hashBytes } from './explorer';
-import { schedule } from './sceneLoader';
+import { schedule, within, WARM_WAIT_MS } from './sceneLoader';
 import { registerMetricSource } from './sceneBudget';
 import {
 	noteAttempt,
@@ -26,6 +26,8 @@ import {
 import { drawPlaceholders as drawPlaceholderBoxes, placeholderBoxOf, setRetryAllHook } from './placeholders';
 import { cachedPackBuffer, putPackBuffer, fetchPackBuffer } from './packCache';
 import { measureDims, rememberDims } from './placementDims';
+import { viewOwnsFrame } from './render/view.js';
+import { hairPart } from './arrayTick.js';
 import { createRenderTarget } from './render/renderTargets.js'; // 101 F3: the one factory
 import { NUMBER_PARAMS, BOOL_PARAMS, COLOR_PARAMS } from './materialParamRules.js';
 
@@ -529,9 +531,9 @@ async function warmTemplate(scene) {
  * links inside the first frame that drew a loaded scene, with the programs already created. It
  * is a cached no-op for a program already used. Best effort: a failure means the first frame
  * compiles, as it always did.
- * @param {any} root
+ * @param {any} root @param {Set<any>} [but] meshes and programs that are made elsewhere
  */
-export async function warmPrograms(root) {
+export async function warmPrograms(root, but) {
 	/** @type {any} */
 	const renderer = get(globalRenderer);
 	const camera = get(globalCamera);
@@ -540,7 +542,7 @@ export async function warmPrograms(root) {
 	/** @type {any[]} */
 	const drawables = [];
 	root.traverse((/** @type {any} */ node) => {
-		if ((node.isMesh || node.isLine || node.isPoints || node.isSprite) && node.material) drawables.push(node);
+		if ((node.isMesh || node.isLine || node.isPoints || node.isSprite) && node.material && !but?.has(node)) drawables.push(node);
 	});
 	// BATCHED through TWINS. `compile(object, camera, scene)` walks the whole target scene for its
 	// lights on every call, so one call per mesh was quadratic (1200 meshes = 1200 walks of 1200
@@ -586,10 +588,32 @@ export async function warmPrograms(root) {
 					renderer.setRenderTarget(previous);
 				}
 			});
-		for (const program of [...(renderer.info?.programs ?? [])]) await schedule(() => program.getUniforms?.());
+		for (const program of [...(renderer.info?.programs ?? [])]) {
+			if (but?.has(program) || program.cacheKey?.includes('hairstrands')) continue; // the scene does not wait for its hair
+			while (program.isReady?.() === false) await new Promise((r) => setTimeout(r, 8)); // read before that, it is waited for right here
+			await schedule(() => program.getUniforms?.());
+		}
 	} catch {
 		/* the first frame compiles instead */
 	}
+}
+
+/** a scene that is ready waits this much longer for the painted scalps of its heads, then it is shown without them */
+const SCALPS_MS = 1000;
+/** The programs of the objects a load built, long hair's with them (hair/hairRuntime.js readyHair), before the viewport draws them.
+ * @param {any} group objectsGroup */
+export async function warmObjects(group) {
+	let hairy = false;
+	group?.traverse((/** @type {any} */ o) => void (hairy ||= !!o.userData?.hair));
+	/** @type {any} */
+	let hair = null;
+	if (hairy && !viewOwnsFrame() && !(/** @type {any} */ (get(globalRenderer))?.xr?.isPresenting)) {
+		if (!warmTarget) warmTarget = createRenderTarget(1, 1);
+		hair = await within(import('./hair/hairRuntime.js').then((m) => m.readyHair(group, get(globalRenderer), get(globalCamera), warmTarget)).catch(() => null), WARM_WAIT_MS);
+	}
+	if (hairy && viewOwnsFrame()) await within(Promise.resolve(hairPart()), WARM_WAIT_MS); // the Cinematic view prepares none of it here, but its heads are never bald
+	await within(warmPrograms(group, hair?.but), WARM_WAIT_MS);
+	if (hair && !(await within(hair.made.then(() => true), SCALPS_MS))) hair.bare();
 }
 
 // ---- the fingerprint ---------------------------------------------------------

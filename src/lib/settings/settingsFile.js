@@ -326,7 +326,7 @@ export const EXCLUDED = {
 	'chatHint:e2e': 'test hook', xrOfferDeclined: 'one-time answer', 'characterStudio:inScene': 'transient state',
 	'tp-play-start-from': 'transient state', 'tp-play-here-from': 'transient state', 'tp-never': 'transient state',
 	// debug and test hooks
-	debugCinematicNoWater: 'debug', debugCinematicSoftware: 'debug', debugFirstUse: 'debug', debugLazyPanels: 'debug',
+	debugCinematicNoHairLines: 'debug', debugCinematicNoWater: 'debug', debugCinematicSoftware: 'debug', debugFirstUse: 'debug', debugLazyPanels: 'debug',
 	debugNoGenPrune: 'debug', debugPanelPrefetch: 'debug', debugSeqCold: 'debug', debugStores: 'debug', debugWireProto: 'debug',
 	funnelUnderTest: 'test hook', playStatsUnderTest: 'test hook', toursUnderTest: 'test hook', 'tp.flowDebug': 'debug', 'tp.testRun': 'test hook',
 	'tp.modulesAnyway': 'debug', 'tp.errorReports.alive': 'report bookkeeping', 'tp.errorReports.count': 'report bookkeeping',

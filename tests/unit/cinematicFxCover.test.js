@@ -79,7 +79,7 @@ function deformedMesh(kinds) {
 	const U = {
 		jiggle: { jOffset: { value: new THREE.Vector3() }, jPivot: { value: new THREE.Vector3() }, jRadius: { value: 1 }, jFalloff: { value: 1.5 }, jWobble: { value: 0 } },
 		bodywave: { bwToRoot: { value: new THREE.Matrix4() }, bwFromRoot: { value: new THREE.Matrix3() }, bwAxis: { value: new THREE.Vector3(0, 0, 1) }, bwSide: { value: new THREE.Vector3(1, 0, 0) }, bwRange: { value: new THREE.Vector2(0, 1) }, bwShape: { value: new THREE.Vector4(1, 0.3, 2, 1) }, bwDrive: { value: new THREE.Vector3() } },
-		wet: { woOwn: { value: new THREE.Vector2(1, 1) } },
+		wet: { woOwn: { value: new THREE.Vector3(1, 1, 0) } },
 		windsway: { wsToRoot: { value: new THREE.Matrix4() }, wsFromRoot: { value: new THREE.Matrix3() }, wsAxis: { value: new THREE.Vector3(0, 1, 0) }, wsRange: { value: new THREE.Vector2(0, 1) }, wsBend: { value: new THREE.Vector3(1, 0, 0) }, wsDrive: { value: new THREE.Vector4() }, wsMode: { value: 0 }, wsBlow: { value: new THREE.Vector4() }, wsCross: { value: new THREE.Vector3(0, 0, 1) } },
 		waterflow: { wfToRoot: { value: new THREE.Matrix4() }, wfFromRoot: { value: new THREE.Matrix3() }, wfDrive: { value: new THREE.Vector4() } },
 		other: { xA: { value: 1 } }

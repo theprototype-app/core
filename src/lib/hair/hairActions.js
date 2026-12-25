@@ -8,7 +8,7 @@ export function setObjectHair(uuid, patch, opts = {}) {
 	const now = hairOf(objectOf(uuid)?.userData?.hair);
 	const { preset, style, ...rest } = patch ?? {};
 	// a look leaves the strands as they are, a style leaves the look
-	const cut = /** @type {any} */ (now ? { along: now.along, color: now.color, length: now.length, density: now.density, curl: now.curl, hold: now.hold, volume: now.volume, cover: now.cover, sway: now.sway, comb: now.comb } : {});
+	const cut = /** @type {any} */ (now ? { along: now.along, collide: now.collide, things: now.things, sway: now.sway, over: now.over, soaked: now.soaked, color: now.color, length: now.length, density: now.density, curl: now.curl, hold: now.hold, volume: now.volume, cover: now.cover, comb: now.comb } : {});
 	const base = { ...(preset ? { ...hairPreset(preset), ...cut } : now), ...HAIR_STYLES.find((s) => s.value === style)?.hair };
 	if (style && style !== 'none' && !base.color) base.color = HAIR_BROWN;
 	return writeObjectKey(uuid, 'hair', patch ? hairOf({ ...base, ...rest }) : null, { immediate: !opts.gesture });

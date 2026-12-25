@@ -131,7 +131,7 @@ export const STYLE = {
 export const ANIMALS = {
 	wolf: {},
 	cat: {
-		tailLate: 0.95, walkTime: 0.8, walkHock: 9, walkBlade: 0.28, walkDuty: { F: 0.62, H: 0.58 }, walkStride: 1.7, walkNeck: -0.55, walkTrail: -0.03, walkReach: 0.1, tailWalk: -0.95, tailWave: 1.3,
+		tailLate: 0.95, walkTime: 0.8, walkHock: 9, walkBlade: 0.28, walkDuty: { F: 0.59, H: 0.57 }, walkStride: 1.7, walkNeck: -0.55, walkTrail: -0.03, walkReach: 0.1, tailWalk: -0.95, tailWave: 1.3,
 		runTime: 0.4667, runStride: 2.1, runNeck: -0.48, runBob: 0.012, runLow: 0.16, runReach: 0.09, runBlade: 0.06, runSway: 0.08, runLoose: 1, tailTrot: -0.5, tailRun: -0.15,
 		sprintTime: 0.4333, sprintStride: 3.9, sprintPhase: { HL: 0, HR: 0.1, FR: 0.59, FL: 0.71 }, sprintDuty: { H: 0.25, F: 0.22 }, sprintLift: { F: 0.3, H: 0.32 },
 		sprintFlex: 0.62, sprintRock: 0.08, sprintNeck: -0.62, sprintLow: 0.06,

@@ -10,3 +10,9 @@
 - **A second AI motion or pose on the same clip** keeps the speed, layer, weight and play once you set on it.
 - **Extract clips** keeps a clip somebody added to the character in the meantime.
 - **Adding bones to a compressed model** keeps its shape. Its points used to be destroyed.
+- **A skeleton edit** (move, rename, add or delete a bone, paint weights) keeps the model's group, physics, colliders, constraints, hiding and draft mark, and the objects standing in it. They used to be lost.
+- **Renaming or deleting a bone**: constraints, attached objects and the humanoid map follow the new name. Undo and redo turn them back, also several steps in a row.
+- **A change made right after a skeleton edit** reaches everyone in the session, and so does a copy.
+- **Weight tools** work on models with 8-bit weights, and the Skeleton buttons come back when a weight job fails.
+- **An object an older version let stand inside a character** is kept when a crash copy or a grouped model is opened.
+- **Recolouring or hiding one part of a rigged model** now says that it cannot be kept yet, and changes nothing. Such a change was in no save and reached nobody else.

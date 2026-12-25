@@ -294,6 +294,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 	// 36 U9: a kit piece still loading is an empty Group (its stub) — not a group to ungroup
 	const loadingStub = !!(object?.userData?.packStub && object?.userData?.packRef && !object.children?.length);
 	const isGroup = object?.type === 'Group' && !loadingStub;
+	const rigged = !multi && !!object && restRowsOf(uuid).length > 0;
 
 	/** run a per-object action across the target set */
 	const forEach = (/** @type {(u: string) => void} */ fn) => () => targets.forEach(fn);
@@ -612,6 +613,18 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 							selectObject(uuid, false);
 							import('./shaderGraph').then((m) => m.openShaderEditor());
 						}
+					}
+				]),
+		// 205: a still model gets bones (four legs). A made primitive and a model that has bones are no candidates
+		...(multi || !object || rigged || object.isLight || object.isCamera || (object.isMesh ? !!object.userData?.geometryParams : !isGroup)
+			? []
+			: [
+					{
+						label: 'Add skeleton…',
+						icon: 'bone',
+						disabled: locked,
+						tooltip: locked ? lockedTooltip : 'Give a still four-legged animal bones, so that it can move: the app guesses the joints and you correct them',
+						action: () => import('./rig/addSkeletonOpen.js').then((m) => m.openAddSkeleton(uuid))
 					}
 				])
 	];
@@ -1014,7 +1027,6 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 	];
 
 	// 57: a RIGGED model (bones captured at registration) gets Character ▸ — its clips and its skeleton
-	const rigged = !multi && !!object && restRowsOf(uuid).length > 0;
 	/** @type {any[]} */
 	const character = rigged
 		? [
@@ -1090,7 +1102,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 	];
 
 	// 2.0: 'Edit & add' folds the editing entry points and the pin-something rows into one submenu (full names kept, so search still finds each)
-	const EDIT_ADD = ['Edit mesh', 'Edit shader', 'Edit spline', 'Sculpt terrain', 'Sculpt mesh', 'Add note', 'Add decal here'];
+	const EDIT_ADD = ['Edit mesh', 'Edit shader', 'Edit spline', 'Sculpt terrain', 'Sculpt mesh', 'Add skeleton…', 'Add note', 'Add decal here'];
 	const editAddRows = [...edit, ...primary, ...view].filter((it) => EDIT_ADD.includes(it.label)).sort((p, q) => EDIT_ADD.indexOf(p.label) - EDIT_ADD.indexOf(q.label));
 	const editAddAt = editAddRows.findIndex((it) => it.label === 'Add note' || it.label === 'Add decal here');
 	if (editAddRows.length) more.unshift({ label: 'Edit & add', icon: 'pen-tool', children: editAddAt > 0 ? [...editAddRows.slice(0, editAddAt), { section: ' ' }, ...editAddRows.slice(editAddAt)] : editAddRows });

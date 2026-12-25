@@ -344,7 +344,7 @@ export async function characterLocomotion(spec) {
  * the ground, and how long its face is.
  * @param {any} root @param {any[]} rows @param {Matrix4[]} rest each row's rest matrix in the model's space
  */
-function creatureSkin(root, rows, rest) {
+export function creatureSkin(root, rows, rest) {
 	/** @type {Record<string, number[][]>} */
 	const out = { F: [], H: [], head: [] };
 	const at = new Map(rows.map((r, i) => [r.name, i]));

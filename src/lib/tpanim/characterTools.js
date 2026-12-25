@@ -250,9 +250,10 @@ export async function applyCharacterClip(spec) {
 			const { motionClips } = await import('./motionKit.js');
 			const motion = (await motionClips().catch(() => [])).map((/** @type {any} */ c) => String(c.name));
 			const mp = pickClip(motion, want);
-			if ('error' in mp) return { error: 'no clip "' + want + '" in the Explorer or the Motion pack; from: <character> uses another character\'s clip', ...(motion.length ? { motionPack: motion.slice(0, 40) } : {}) };
-			src = { motion: mp.name };
-			fromName = 'the Motion pack';
+			const avatar = 'error' in mp ? pickClip(await hr.avatarClipNames(), want) : mp;
+			if ('error' in avatar) return { error: 'no clip "' + want + '" in the Explorer or the Motion pack; from: <character> uses another character\'s clip', ...(motion.length ? { motionPack: motion.slice(0, 40) } : {}) };
+			src = 'error' in mp ? { lib: 'avatars', clip: avatar.name } : { motion: mp.name };
+			fromName = 'error' in mp ? 'the avatar motions' : 'the Motion pack';
 		}
 	}
 	const before = new Set(clipInfo(root.uuid).map((c) => c.name));
@@ -260,7 +261,7 @@ export async function applyCharacterClip(spec) {
 	if (!res.applied.length) return { error: 'not applied: ' + (res.refused[0]?.why ?? 'the clip is not available yet') };
 	const cfgName = /** @type {any} */ (hr.configOf(root.uuid)).clips?.slice(-1)[0]?.name;
 	const added = clipInfo(root.uuid).map((c) => c.name).filter((n) => !before.has(n));
-	const clip = 'uuid' in src ? cfgName : (added[0] ?? clipRefsOf(root).slice(-1)[0]?.name);
+	const clip = 'uuid' in src || 'lib' in src ? cfgName : (added[0] ?? clipRefsOf(root).slice(-1)[0]?.name);
 	return {
 		ok: true,
 		uuid: root.uuid,
@@ -401,22 +402,46 @@ export function keepOwnClips(graph, kept) {
  * Why `creature` may not write on this model right now, or null. Clips of the same names and Animation states are replaced
  * only when asked: what a clip file says made it is anybody's word, so it is no reason to let go of one.
  * @param {any} root @param {string[]} names the clips to write @param {boolean} reset @param {string} [choice] what to do with the model's own clips: 'replace' or 'keep'
+ * @param {boolean} [states] the states are written too
  * @returns {{error: string, own?: string[]} | null} own = the model's own clips somebody has to decide about
  */
-function creatureBlocker(root, names, reset, choice) {
+function creatureBlocker(root, names, reset, choice, states = true) {
 	if (get(lockedObjects).some((/** @type {any} */ l) => l[1] === root.uuid) || busyRefusal(root.uuid)) return { error: 'that object is being edited by another peer' };
 	const own = choice ? [] : ownClips(root, names);
 	if (own.length) return { error: label(root) + ' has its own clips with these names (' + own.join(', ') + '). Nothing changed. Ask the person which they want: own: "replace" puts the new ones in their place (undo brings theirs back), own: "keep" leaves theirs and adds the rest', own };
 	if (reset) return null;
 	const same = clipRefsOf(root).map((r) => r.name).filter((n) => names.includes(n));
 	if (same.length) return { error: label(root) + ' already plays clips with these names (' + same.join(', ') + '): reset: true puts the new ones in their place' };
-	return root.userData?.animGraph ? { error: label(root) + ' already has Animation states: reset: true replaces them' } : null;
+	return states && root.userData?.animGraph ? { error: label(root) + ' already has Animation states: reset: true replaces them' } : null;
+}
+
+/**
+ * An animal's clips made from its own skeleton, nothing written (the Animations window shows them before one is used).
+ * @param {any} root @param {string} [animal] without it its body decides
+ */
+export async function makeCreature(root, animal) {
+	const { fitCreature, creatureClipsFor, restMatrices } = await import('./creatureFit.js');
+	const rows = restRowsOf(root.uuid);
+	const { head, ...toes } = creatureSkin(root, rows, restMatrices(rows));
+	const fit = fitCreature(rows, { toes, head, animal });
+	if ('error' in fit) return { error: String(fit.error) };
+	const made = creatureClipsFor(fit, Math.max(Math.abs(root.getWorldScale(new Vector3()).y), 0.001));
+	const { AnimationClip, QuaternionKeyframeTrack, VectorKeyframeTrack } = await import('three');
+	const clips = made.clips.map((c) => {
+		const tracks = c.tracks.map((t) => {
+			const node = rows[t.row].name;
+			return t.path === 'rotation' ? new QuaternionKeyframeTrack(node + '.quaternion', t.times, t.values) : new VectorKeyframeTrack(node + (t.path === 'scale' ? '.scale' : '.position'), t.times, t.values);
+		});
+		return { name: c.name, fps: c.fps, loop: c.loop, clip: new AnimationClip(c.name, c.seconds, tracks) };
+	});
+	return { animal: fit.animal, clips, graph: made.graph, short: made.short };
 }
 
 /**
  * creature: idle, walk, trot, gallop, sit and howl for an animal on four legs, made from its own skeleton, with the
  * Animation states graph that ties them together. ONE undo step. Everything is made before anything is written.
- * @param {any} spec {object, animal?: 'wolf' | 'cat', own?: 'replace' | 'keep', reset?} without animal its body decides; own = what happens to clips of the same names the model brought
+ * @param {any} spec {object, animal?: 'wolf' | 'cat', own?: 'replace' | 'keep', reset?, clip?} without animal its body decides; own = what happens to
+ *   clips of the same names the model brought; clip = just that one, by its name, played at once and without the states (the Animations window's Use)
  */
 export async function creatureCharacter(spec) {
 	if (spec?.animal !== undefined && spec.animal !== 'wolf' && spec.animal !== 'cat') return { error: 'animal: "wolf" (dogs and foxes too) or "cat"; leave it out and its body decides' };
@@ -424,50 +449,49 @@ export async function creatureCharacter(spec) {
 	const root = rootOf(spec?.object);
 	if (!root) return { error: refProblem(spec?.object) };
 	if (!hasAnimatedImport(root.uuid)) return { error: label(root) + ' has no skeleton yet. Give it one first: bones with four-leg landmarks (create_bones)' };
-	const { fitCreature, creatureClipsFor, restMatrices } = await import('./creatureFit.js');
-	const rows = restRowsOf(root.uuid);
-	const { head, ...toes } = creatureSkin(root, rows, restMatrices(rows));
-	const fit = fitCreature(rows, { toes, head, animal: spec.animal });
-	if ('error' in fit) return { error: label(root) + ' cannot take the four-legged clips: ' + fit.error + '. The clips need the bone names the four-leg landmarks of create_bones make' };
-	const made = creatureClipsFor(fit, Math.max(Math.abs(root.getWorldScale(new Vector3()).y), 0.001));
-	const all = made.clips.map((c) => c.name), file = embeddedClipsOf(root.uuid);
+	const made = await makeCreature(root, spec.animal);
+	if ('error' in made) return { error: label(root) + ' cannot take the four-legged clips: ' + made.error + '. The clips need the bone names the four-leg landmarks of create_bones make' };
+	const only = spec.clip === undefined ? null : String(spec.clip);
+	const wanted = made.clips.filter((c) => !only || c.name === only);
+	if (!wanted.length) return { error: 'clip: one of ' + made.clips.map((c) => c.name).filter((n) => !n.endsWith('Short')).join(', ') };
+	const all = wanted.map((c) => c.name), file = embeddedClipsOf(root.uuid);
 	// kept: its own clips, also one an earlier call had replaced
 	const kept = spec.own === 'keep' ? all.filter((n) => ownClips(root, all).includes(n) || (!file.off && file.names.includes(n))) : [];
 	const keptMoves = keepOwnClips(made.graph, kept);
-	const clips = made.clips.filter((c) => !kept.includes(c.name) && !(c.name.endsWith('Short') && kept.includes(c.name.slice(0, -5))));
+	const clips = wanted.filter((c) => !kept.includes(c.name) && !(c.name.endsWith('Short') && kept.includes(c.name.slice(0, -5))));
+	if (!clips.length) return { error: label(root) + ' keeps its own ' + kept.join(', ') + ', so there is nothing to make' };
 	const names = clips.map((c) => c.name);
-	const before = creatureBlocker(root, all, spec.reset === true, spec.own);
+	const before = creatureBlocker(root, all, spec.reset === true, spec.own, !only);
 	if (before) return before;
 	const replaced = spec.own === 'replace' ? ownClips(root, all) : [];
 	const { tpFromThreeClip } = await import('./format.js');
-	const { AnimationClip, QuaternionKeyframeTrack, VectorKeyframeTrack } = await import('three');
 	const rest = restPoseOf(root.uuid);
 	const keep = keepHistoryTag(); // the step is this call's, though it lands after the files are written
 	/** @type {any[]} */
 	const added = [];
 	for (const c of clips) {
-		const tracks = c.tracks.map((t) => {
-			const node = rows[t.row].name;
-			return t.path === 'rotation' ? new QuaternionKeyframeTrack(node + '.quaternion', t.times, t.values) : new VectorKeyframeTrack(node + (t.path === 'scale' ? '.scale' : '.position'), t.times, t.values);
-		});
-		const tp = tpFromThreeClip(root, new AnimationClip(c.name, c.seconds, tracks), { rest, fps: c.fps, loop: c.loop, rootMotion: 'inplace', provenance: { tool: 'creature', source: root.name || 'model', date: new Date().toISOString().slice(0, 10) } });
+		const tp = tpFromThreeClip(root, c.clip, { rest, fps: c.fps, loop: c.loop, rootMotion: 'inplace', provenance: { tool: 'creature', source: root.name || 'model', date: new Date().toISOString().slice(0, 10) } });
 		const saved = await saveClip(tp, (root.name ? root.name + ' - ' : '') + c.name);
 		if (!saved) return { error: 'the clips could not be written to the Explorer. Nothing changed on ' + label(root) };
 		added.push({ hash: saved.hash, name: c.name, ...(c.loop ? {} : { loop: false }) });
 	}
 	if (rootOf(root.uuid) !== root) return { error: label(root) + ' changed while its clips were being made. Try again' };
-	const now = creatureBlocker(root, all, spec.reset === true, spec.own); // somebody may have taken the model or given it clips since
+	const now = creatureBlocker(root, all, spec.reset === true, spec.own, !only); // somebody may have taken the model or given it clips since
 	if (now) return now;
 	await keep(async () => {
 		const mine = !historyBatchOpen();
 		if (mine) beginHistoryBatch();
 		try {
 			setClipRefs(root.uuid, [...clipRefsOf(root).filter((r) => !all.includes(r.name)), ...added]);
-			await setAnimGraph(root.uuid, made.graph);
+			if (!only) await setAnimGraph(root.uuid, made.graph);
 		} finally {
 			if (mine) endHistoryBatch('Four-legged clips');
 		}
 	});
+	if (only) {
+		setAnimationState(root.uuid, { clip: only, playing: true });
+		return { ok: true, uuid: root.uuid, object: root.name, animal: made.animal, clip: only, ...(replaced.length ? { replaced } : {}) };
+	}
 	const move = made.graph.states[0].blend, short = made.short.filter((n) => names.includes(n));
 	const warning = [
 		...(short.length ? ['The feet do not reach every step in ' + short.join(', ') + ': look at them from the side'] : []),
@@ -477,7 +501,7 @@ export async function creatureCharacter(spec) {
 		ok: true,
 		uuid: root.uuid,
 		object: root.name,
-		animal: fit.animal,
+		animal: made.animal,
 		clips: names,
 		states: made.graph.states.map((/** @type {any} */ s) => s.name),
 		...(kept.length ? { kept } : {}),
@@ -485,7 +509,7 @@ export async function creatureCharacter(spec) {
 		speeds: { ...(keptMoves.includes('Walk') ? {} : { slowest: Math.floor(standsBelow(move) * 100 + 1) / 100 }), walk: move.walkSpeed, run: move.runSpeed, sprint: move.sprintSpeed },
 		params: { sit: 'yes / no: sit down and stay, or stand up', howl: 'trigger: howl once, standing or sitting' },
 		...(warning ? { warning } : {}),
-		note: (spec.animal ? '' : 'It moves like a ' + fit.animal + ', by its body: animal: "' + (fit.animal === 'cat' ? 'wolf' : 'cat') + '" with reset: true if that is wrong. ') + 'It idles now, and walks, trots and gallops by how fast ' + label(root) + ' moves (m/s in speeds; slowest = the slowest clean walk, below it stands). ' + (replaced.length ? 'Undo brings back its own ' + replaced.join(', ') + '. ' : '') + 'Set sit and howl with a Set Animation Parameter node or in Animation states. After resizing the model call this again with reset: true: the speeds follow its size. One undo step.'
+		note: (spec.animal ? '' : 'It moves like a ' + made.animal + ', by its body: animal: "' + (made.animal === 'cat' ? 'wolf' : 'cat') + '" with reset: true if that is wrong. ') + 'It idles now, and walks, trots and gallops by how fast ' + label(root) + ' moves (m/s in speeds; slowest = the slowest clean walk, below it stands). ' + (replaced.length ? 'Undo brings back its own ' + replaced.join(', ') + '. ' : '') + 'Set sit and howl with a Set Animation Parameter node or in Animation states. After resizing the model call this again with reset: true: the speeds follow its size. One undo step.'
 	};
 }
 
@@ -560,4 +584,11 @@ export async function characterClipRead(spec) {
 	};
 }
 
-export const CHARACTER_ACTIONS = { pose: poseCharacter, motion: animateCharacter, joints: characterJoints, apply: applyCharacterClip, locomotion: characterLocomotion, clip: characterClipRead, creature: creatureCharacter };
+/** list: a READ. What a figure can do: its own clips, the ones made from its skeleton, packs, other figures, files @param {any} spec {object, clip?} */
+export async function characterMoves(spec) {
+	const root = rootOf(spec?.object);
+	if (!root) return { error: refProblem(spec?.object) };
+	return (await import('./movesRun.js')).listForTool(root, String(spec?.clip ?? ''));
+}
+
+export const CHARACTER_ACTIONS = { list: characterMoves, pose: poseCharacter, motion: animateCharacter, joints: characterJoints, apply: applyCharacterClip, locomotion: characterLocomotion, clip: characterClipRead, creature: creatureCharacter };

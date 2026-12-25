@@ -620,7 +620,7 @@ function addAnimatedImport(result, buffer, name, kind, position) {
 			? 'Placed "' + root.name + '". It opens with a click in Interact or Play'
 			: result.animations.length
 				? 'Animated model: ' + result.animations.length + ' clip(s): play them from the Animation panel'
-				: 'Rigged character: Inspector ▸ Character ▸ Apply clip…, or drop an animation clip (.tpanim) on it'
+				: 'Rigged character: Inspector ▸ Character ▸ Animations…, or drop an animation clip (.tpanim) on it'
 	);
 }
 

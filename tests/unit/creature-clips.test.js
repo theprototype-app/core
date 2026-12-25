@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { measure, creatureClips, creatureGraph, SHORT, STYLE } from '../../src/lib/tpanim/creatureClips.js';
 import { normalizeAnimGraph, stepGraph } from '../../src/lib/tpanim/animGraph.js';
+import { MADE_MOVES } from '../../src/lib/tpanim/movesCore.js';
 import { gaitBlend } from '../../src/lib/tpanim/blendSpeed.js';
 
 /** a plain four-legged skeleton: k stretches the back, leg the legs */
@@ -20,6 +21,7 @@ const BUILDS = { short: rig(1), long: rig(1.2) };
 
 describe.each(Object.entries(BUILDS))('creature clips on a %s back', (_, joints) => {
 	const M = measure(joints), clips = Object.fromEntries(creatureClips(M).map((c) => [c.name, c]));
+	it('the Animations window lists exactly these clips', () => expect(Object.keys(clips).filter((/** @type {string} */ n) => !n.endsWith('Short'))).toEqual([...MADE_MOVES])); // the short steps are only mixed in
 
 	it('makes every clip, all numbers finite', () => {
 		expect(Object.keys(clips)).toEqual(['Idle', 'Walk', 'WalkShort', 'Run', 'RunShort', 'Sprint', 'SitDown', 'Sit', 'StandUp', 'Howl', 'SitHowl']);

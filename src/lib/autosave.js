@@ -302,7 +302,30 @@ function withLater(atStart, read) {
 	return [...(atStart ?? []), ...read((node) => isTransient(node) || had.has(node.uuid))];
 }
 
-/** @returns {Promise<{scene: any, multiMaterial: any[], lights: any[], places: Map<string, any>} | null>} */
+/** The objects somebody hid (a layer, isolation and the camera preview are parked, so they do not count): glTF has no
+ * word for hidden, so they ride beside it. Read while parked only. @param {any} group @returns {{uuid: string}[]} */
+function hiddenSnapshot(group) {
+	/** @type {{uuid: string}[]} */
+	const out = [];
+	const walk = (/** @type {any} */ node) => {
+		if (isTransient(node)) return;
+		if (node.visible === false) out.push({ uuid: node.uuid });
+		node.children.forEach(walk);
+	};
+	(group?.children ?? []).forEach(walk);
+	return out;
+}
+
+/** Hide again what the snapshot says was hidden. @param {any} root @param {any} hidden a snapshot's `hidden` (absent in an older one) */
+function restoreHidden(root, hidden) {
+	if (!Array.isArray(hidden) || !hidden.length) return;
+	const ids = new Set(hidden.map((e) => e?.uuid));
+	root?.traverse?.((/** @type {any} */ node) => {
+		if (ids.has(node.uuid)) node.visible = false;
+	});
+}
+
+/** @returns {Promise<{scene: any, multiMaterial: any[], lights: any[], hidden: {uuid: string}[], places: Map<string, any>} | null>} */
 function exportScene() {
 	return new Promise((resolve) => {
 		const started = performance.now();
@@ -342,6 +365,7 @@ function exportScene() {
 		// these two read the live scene, so they are taken now, while it stands as authored
 		const multiMaterial = multiMaterialSnapshot();
 		const lights = lightsSnapshot(group, isTransient);
+		const hidden = hiddenSnapshot(group);
 		// an animated import is restored from its own file and the place in its entry, which is read at the end
 		/** @type {Map<string, any>} */
 		const places = new Map();
@@ -368,13 +392,15 @@ function exportScene() {
 				for (const n of /** @type {any} */ (result)?.nodes ?? []) if (n.matrix) n.matrix = Array.from(n.matrix);
 				putMatrices(result, matrices);
 				restore();
-				done({ scene: result, multiMaterial, lights, places });
+				done({ scene: result, multiMaterial, lights, hidden, places });
 			},
 			(error) => {
 				restore();
 				log('warn', 'autosave', 'export failed', String(error));
 				done(null);
-			}
+			},
+			// the exporter leaves hidden objects out unless told otherwise
+			{ onlyVisible: false }
 		);
 	});
 }
@@ -444,7 +470,7 @@ function unsavedObjects(group) {
 
 /**
  * A7: a snapshot over its limit, without the biggest rigged models' own files: largest first, and only when leaving
- * them out makes it fit. One is left out only while its still shape is in `scene` (a hidden model is not). A crash
+ * them out makes it fit. One is left out only while its still shape is in `scene`. A crash
  * copy short of a skeleton is worth more than none; it is said now, and again at the restore (`leftOut`). A scene the
  * person saves is never cut.
  * @param {any} snapshot @param {number} [max]
@@ -515,7 +541,7 @@ async function writeSnapshot() {
 	const nodes = graphs[SCENE_GRAPH]?.nodes ?? [];
 	/** @type {any} */
 	let scene = null;
-	/** @type {{scene: any, multiMaterial: any[], lights: any[], places: Map<string, any>} | null} */
+	/** @type {Awaited<ReturnType<typeof exportScene>>} */
 	let written = null;
 	try {
 		written = await exportScene();
@@ -554,6 +580,7 @@ async function writeSnapshot() {
 		// fix-agenttest 1: and no LIGHT survives it whole: Hemisphere/Ambient/RectArea came
 		// back as empty nodes, the rest without shadows, decay or direction (lightSnapshot.js)
 		lights: withLater(written?.lights, (skip) => lightsSnapshot(group, skip)),
+		hidden: written?.hidden ?? [],
 		// FORM-07b: THE SIDE FIELDS ARE THE SCENE FILE'S OWN, from the one capture the session builder
 		// uses (sceneCapture.js), written through the field table (format/sceneFields.js): same keys,
 		// same values, an unset optional field left out. The stamp (format, formatMinor, appVersion) is
@@ -1182,6 +1209,7 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 			restoreLights(container, snapshot.lights ?? [], (error) =>
 				log('warn', 'autosave', 'light restore failed', String(error))
 			);
+			restoreHidden(container, snapshot.hidden); // before the build loop: a peer's copy arrives hidden too
 			/** @type {any} */
 			const peer = get(peers);
 			// 33 L1: the wire copy is built only when somebody can receive it — a toJSON
@@ -1238,6 +1266,7 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 		// twin the GLTF export wrote — and authored tracks from the snapshot
 		await animatedImportsRestore(sideFields.animated ?? [], share, () => isLive(job));
 		if (!isLive(job)) return null; // superseded while the rigs parsed
+		restoreHidden(group, snapshot.hidden); // the objects the two steps above replaced
 		if (Array.isArray(snapshot.leftOut) && snapshot.leftOut.length)
 			showInfoToast('autosave-restored-partial', 'Restored as still shapes, without bones and clips, because the scene was too large to autosave whole: ' + namesOf(snapshot.leftOut) + '. If you saved this scene, open that file instead.');
 		animationsRestore(sideFields.animations ?? {});

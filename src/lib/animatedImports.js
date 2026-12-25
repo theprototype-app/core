@@ -376,7 +376,7 @@ export function pruneClipActions(uuid, keep) {
 		const back = (/** @type {string} */ c) => !!record.actions[c] && !record.embeddedOff;
 		const clips = entry.clips.filter((c) => !gone.includes(c) || back(c));
 		const clip = gone.includes(entry.clip) && !back(entry.clip) ? clips[0] : entry.clip;
-		// a playing clip that goes stops — and comes back playing if its ref returns (undo, then redo); the model's own clip
+		// a playing clip that goes stops, and comes back playing if its ref returns (undo, then redo); the model's own clip
 		// that was under it plays on in its place
 		const lost = gone.includes(entry.clip) && !back(entry.clip);
 		const stopped = lost && entry.playing ? { resume: entry.clip } : {};

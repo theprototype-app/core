@@ -13,7 +13,7 @@ import { drawnAsPrepared } from '../render/shadowBetween.js';
 import { hairNumbers } from './hairCore.js';
 import { boneOf, hairBody } from './hairBody.js';
 import { strandFragment, strandVertex, phoneFragment, phoneVertex } from './hairShader.js';
-import { NO_MAP } from './hairMapShader.js';
+import { NO_MAP, waysOf } from './hairMapShader.js';
 import { compileAsync } from '../render/compile.js';
 import { growWetCurls } from './wetCurls.js';
 import { inWater } from './wetColour.js';
@@ -645,10 +645,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			on.hrMapAt.value.z = dry1 > 1e-4 ? light(inWater(q1, u.hsWet.value, isShort(), q1)) / dry1 : 1;
 			u.hsMap.value = on.hrMap.value;
 			u.hsMapAt.value.copy(on.hrMapAt.value);
-			// the ways out from the middle of the head, as the scalp has them (hairRuntime.js measure)
-			const [down, side, mid] = [on.hrDown.value, on.hrSide.value, on.hrMid.value], face = q3.crossVectors(down, side);
-			const up = mid.dot(down) - on.hrSpan.value.x + on.hrMapAt.value.y * on.hrSpan.value.y;
-			handsOf.set(side.x, side.y, side.z, -mid.dot(side), -down.x, -down.y, -down.z, up, face.x, face.y, face.z, -mid.dot(face), 0, 0, 0, 1);
+			waysOf(on, on.hrMapAt.value.y, handsOf);
 			onHead();
 		}
 		if (on && now.color) {
@@ -1931,6 +1928,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			way: new Float32Array(napeAre.flatMap((i) => [...napeWays.subarray(i * 3, i * 3 + 3)])),
 			wide: (0.3 * 0.9 * 10 * covered * Math.PI * height) / (n * Math.min(Math.max(hair.length, 0.12), 0.8)) / 1.6
 		},
+		/** where its guides are now, the world, POINTS a guide from root to tip: what a brush looks for (hairBrush.js) */
+		guides: () => guides.points,
 		counts: () => (two ? { grid: onPage?.grid, places: onPage?.places, some, now: () => { counted = -Infinity; }, gone } : { grid, places, some, step: recount }),
 		/** the lowest guide tip, in metres, and what is drawn (tests) */
 		debug: () => {

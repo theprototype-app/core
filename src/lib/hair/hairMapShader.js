@@ -55,6 +55,15 @@ vec4 hsHand(float t) {
 }
 `;
 
+/** A mesh's own space to the ways out from the middle of its head, as the scalp's shader has them (hairRuntime.js `measure`).
+ * @param {any} u the scalp's numbers @param {number} at how far down the middle is, in heights @param {any} [out] */
+export function waysOf(u, at, out = new THREE.Matrix4()) {
+	const [down, side, mid] = [u.hrDown.value, u.hrSide.value, u.hrMid.value], face = faceOf.crossVectors(down, side);
+	const up = mid.dot(down) - u.hrSpan.value.x + at * u.hrSpan.value.y;
+	return out.set(side.x, side.y, side.z, -mid.dot(side), -down.x, -down.y, -down.z, up, face.x, face.y, face.z, -mid.dot(face), 0, 0, 0, 1);
+}
+const faceOf = new THREE.Vector3();
+
 /** what a corner hands on, and what a pixel does with it before anything asks for the hair's colour */
 export const HAND_VARY = 'centroid varying vec4 vHsHand;\n';
 export const HAND_BODY = '\nmaterial.diffuseColor = material.diffuseColor * (1.0 - vHsHand.a) + vHsHand.rgb;\n';

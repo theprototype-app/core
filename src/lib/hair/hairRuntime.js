@@ -13,7 +13,7 @@ import { shadowTier } from '../environment';
 import { arraysChanged } from '../arrayTick.js';
 import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
 import { hairOf, hairNumbers } from './hairCore.js';
-import { NO_MAP, handUniforms } from './hairMapShader.js';
+import { NO_MAP, handUniforms, waysOf } from './hairMapShader.js';
 import { HAIR_DECL, HAIR_VERTEX, hairFragment } from './hairShader.js';
 import { furOf, paintedCoat } from '../fur/furCore.js';
 import { bareParts } from '../fur/furParts.js';
@@ -42,6 +42,14 @@ function byHand(u, holder, h) {
 }
 /** a stroke is about to be drawn: its first dab waits for nothing */
 export const readyHands = async () => void (hands = await import('./hairMapLook.js'));
+
+/** What a brush over an object's hair looks at: of each of its meshes the world to the ways out from the middle of the head, the head's
+ * size in those, how far down hair grows, and its guides if it has strands here. @param {any} holder @param {number} at the map's own middle */
+export const hairToBrush = (holder, at) =>
+	[...meshes].filter(([, e]) => e.source === holder).map(([mesh, { u }]) => {
+		const e = heads.get(mesh), frame = headFrame(mesh, holder); // (it brings the holder's place up to date)
+		return { mesh, ways: waysOf(u, at).multiply(frame.premultiply(holder.matrixWorld).invert()), tall: u.hrSpan.value.y, cover: Math.max(u.hrCap.value.x, 0.05), guides: (e?.old ?? e?.grown)?.guides() ?? null };
+	});
 
 /** @param {any} m */
 const canBeHair = (m) => m?.type === 'MeshStandardMaterial' || m?.type === 'MeshPhysicalMaterial';

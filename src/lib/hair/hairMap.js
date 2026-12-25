@@ -123,11 +123,11 @@ function lay(to, from, p, colour, much, erase) {
 }
 
 /** A stroke, drawn into the map as it goes. However often it passes a place, it goes no deeper than its strength.
- * @param {HairMap} m @param {Paint & { size?: number, where?: 'here' | 'whole' | 'roots' | 'tips', soft?: number, mirror?: boolean }} o
- * size = how far round the head it reaches, radians; where = which part of each hair takes it */
+ * @param {HairMap} m @param {Paint & { size?: number, where?: 'here' | 'whole' | 'roots' | 'tips', soft?: number, long?: number, mirror?: boolean }} o
+ * size = how far round the head it reaches, radians; long = and how much of a hair's length; where = which part of each hair takes it */
 export function startStroke(m, o) {
 	const before = m.rgba.slice(), size = clamp(o.size ?? 0.3, 0.06, Math.PI), strength = clamp(o.strength ?? 0.7), soft = clamp(o.soft ?? 0.6, 0.05, 1);
-	const reach = Math.max(size, 2.2 / PLACES * RIM), long = Math.max(0.12, size * 0.4), where = o.where ?? 'here', colours = steps(o);
+	const reach = Math.max(size, 2.2 / PLACES * RIM), long = Math.max(0.12, o.long ?? size * 0.4), where = o.where ?? 'here', colours = steps(o);
 	const depth = new Float32Array(m.rgba.length / 4);
 	const one = (/** @type {number[]} */ way, /** @type {number} */ t) => {
 		const l = Math.hypot(way[0], way[1], way[2]);

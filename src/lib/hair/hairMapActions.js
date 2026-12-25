@@ -45,16 +45,20 @@ export function strokeHair(uuid, brush) {
 	};
 	return {
 		at: map.at,
-		/** @param {number[]} way out from the middle of the head @param {number} t where along the hair, root 0 .. tip 1 */
-		dab(way, t) {
-			if (over) return;
-			stroke.dab(way, t);
+		/** one touch of the brush: @param {[way: number[], t: number][]} places ways out from the middle of the head, and where along the hair, root 0 .. tip 1 */
+		dabs(places) {
+			if (over || !places.length) return;
+			for (const [way, t] of places) stroke.dab(way, t);
 			show();
 			const now = performance.now();
 			if (now - told < TELL_MS) return;
 			told = now;
 			sent = true;
 			setObjectHair(uuid, { map: writeMap(map) }, { open: true });
+		},
+		/** @param {number[]} way @param {number} t */
+		dab(way, t) {
+			this.dabs([[way, t]]);
 		},
 		/** one undo step for all of it */
 		done() {

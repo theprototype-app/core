@@ -623,11 +623,12 @@ import-reduce-gate [exclude]: ONE STORY: the oversized import offers Reduce / Lo
 import-small-skip: A SMALL MODEL SKIPS THE IMPORT OPTIMIZER
 import-wild [exclude]: "FILES FROM THE WILD", real AI-generated models through...
 
-## invite (4)
+## invite (5)
 invite-limits [optional]: AGENT INVITE AND JOIN LIMITS
 invite-link-live [host-skip:darwin optional tier1]: an invite link pasted INTO THE OPEN TAB
 invite-links [optional]: INVITE LINKS FOR PEOPLE AND AI AGENTS, AGENT PRESENCE...
 invite-review-role [optional]: ADMIT FROM REVIEW KEEPS THE INVITE'S ROLE; THE...
+invite-tabs [optional]: INVITES WITH TWO TABS OF ONE BROWSER
 
 ## kit (7)
 kit-core [optional]: THE GAME KIT IN THE APP, on real peers

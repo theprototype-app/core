@@ -15,7 +15,7 @@
 //     that address, and PeerJS has no renegotiation to move it. The row says so.
 //   - A Settings reset does not switch this off: a reset must not quietly drop a protection.
 import { writable, get } from 'svelte/store';
-import { safeStorage } from './safeStorage';
+import { safeStorage, readStored, onOtherTab } from './safeStorage';
 
 const KEY = 'hideMyIp';
 
@@ -28,7 +28,15 @@ export const RELAY_READY_WAIT_MS = 4000;
 
 /** @type {import('svelte/store').Writable<boolean>} */
 export const hideMyIp = writable(safeStorage.getItem(KEY) === 'true');
-hideMyIp.subscribe((on) => safeStorage.setItem(KEY, on ? 'true' : 'false'));
+// only a change is written: the default a page starts with is no choice, and every tab hears what is stored
+let started = false;
+hideMyIp.subscribe((on) => started && safeStorage.setItem(KEY, on ? 'true' : 'false'));
+started = true;
+// one choice for every tab; a storage that was cleared is no choice, so this tab keeps its own
+onOtherTab([KEY], () => {
+	const now = readStored(KEY);
+	if (now.ok && now.value !== null) hideMyIp.set(now.value === 'true');
+});
 
 /**
  * The ICE config with the relay policy on or off, every other key kept. A new object: the plugin

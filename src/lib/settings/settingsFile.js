@@ -202,6 +202,7 @@ export const NEVER_EXPORT = {
 	'tp:rejoin': 'rejoin ticket for a session (sign-in/session)',
 	'tp:hostrejoin': 'host rejoin ticket (session)',
 	'tp:invites': 'invite links',
+	'tp:invites:gone': 'invite links that were removed',
 	'tp:inviteMints': 'invite links',
 	'tp:access:last': 'player access grant (session)',
 	'session:shareScope': 'session state',

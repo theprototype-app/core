@@ -5,6 +5,7 @@
 
 import { writable, derived } from 'svelte/store';
 import { connectorProvider } from '../cloudHooks.js';
+import { sayRevoked } from '../tabRevokes.js';
 
 /**
  * @typedef {{phase: 'idle'|'pairing'|'connecting'|'connected'|'reconnecting'|'closed'|'error', reason: string, message: string,
@@ -130,4 +131,5 @@ export function setLibraryRevoker(fn) {
 /** the person's Revoke (one row, or every row with no key): that app asks again @param {string} [key] */
 export function revokeLibraryGrant(key) {
 	libraryRevoker?.(key);
+	sayRevoked('library', { key }); // said here: libraryAi.js may not be loaded in this tab
 }

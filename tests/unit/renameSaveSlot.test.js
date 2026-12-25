@@ -2,7 +2,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 const disk = new Map();
 const h = vi.hoisted(() => ({ full: false }));
-vi.mock('../../src/lib/safeStorage', () => ({
+vi.mock('../../src/lib/safeStorage', async (orig) => ({
+	...(await orig()),
 	safeStorage: { getItem: (k) => disk.get(k) ?? null, setItem: (k, v) => (h.full ? false : (disk.set(k, String(v)), true)), removeItem: (k) => void disk.delete(k) }
 }));
 const slots = await import('../../src/lib/saveSlots.js');

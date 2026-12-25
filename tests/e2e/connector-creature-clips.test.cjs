@@ -157,6 +157,7 @@ h.run(async () => {
 	const one = await ex('animate_parts', { action: 'creature', object: uuid, clip: 'Run' });
 	h.check(one?.ok === true && one.clip === 'Run', '6. one movement by the tool: ' + short(one, 160));
 	for (const [p, who] of both) await h.eventually(() => facts(p, uuid), (f) => f?.refs === 2 && f.clips.includes('Run') && f.states.length === 0, '6. ' + who + ': just that one, no states', 20000);
+	await A.page.evaluate(() => localStorage.setItem('animations:layout', '{"place":"page"}')); // the big page; the row has its own suite (animations-row)
 	await A.page.evaluate((u) => window.__tp.test.v1.characterUi.openAnimations({ targets: [u] }), uuid);
 	await A.page.locator('#animations-animal').getByText('Cat', { exact: true }).click();
 	await A.page.waitForSelector('[data-move="made:Sprint"]', { timeout: 20000 });
@@ -169,6 +170,18 @@ h.run(async () => {
 	for (const [p, who] of both) await h.eventually(() => facts(p, uuid), all, '6. ' + who + ': Use all makes them, in place of the old Walk', 30000);
 	h.check(await h.toastShown(A.page, /like a cat/), '6. and says which animal it moves like');
 	await A.page.evaluate(() => window.__tp.test.v1.characterUi.animationsRequest.set(null));
+	// the row, on a phone's width: Use all is in reach, Moves like is under View
+	const view = A.page.viewportSize();
+	await A.page.setViewportSize({ width: 393, height: 852 });
+	await A.page.evaluate((u) => { localStorage.removeItem('animations:layout'); window.__tp.test.v1.characterUi.openAnimations({ targets: [u] }); }, uuid);
+	await A.page.waitForSelector('[data-move="own:Walk"]', { state: 'attached', timeout: 20000 });
+	const edge = await A.page.evaluate(() => [...document.querySelectorAll('#animations-window .aw-top button, #animations-find')].map((e) => Math.round(e.getBoundingClientRect().right)));
+	h.check((await A.page.locator('#animations-all').count()) === 1 && edge.every((x) => x > 0 && x <= 393), '6. the row holds Use all and every control on a phone: ' + edge.join(', '));
+	if (process.env.SHOTS) await A.page.screenshot({ path: process.env.SHOTS + '/row-animal-phone.png' });
+	await A.page.click('#animations-view');
+	h.check((await A.page.locator('#animations-view-options #animations-animal').count()) === 1, '6. and Moves like is under View');
+	await A.page.evaluate(() => window.__tp.test.v1.characterUi.animationsRequest.set(null));
+	await A.page.setViewportSize(view);
 	const odd = await ex('animate_parts', { action: 'creature', object: uuid, animal: 'horse', reset: true });
 	h.check(!odd?.ok && /wolf/.test(said(odd)), '6. an animal it does not know is refused: ' + said(odd).slice(0, 160));
 	const again = await ex('animate_parts', { action: 'creature', object: uuid });

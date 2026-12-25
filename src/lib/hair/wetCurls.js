@@ -276,9 +276,13 @@ void hsStrand() {
 		open *= 1.0 - 0.7 * hsWet * (1.0 - open); // water presses it flat on the head
 		swing = hsLies(skin, (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow, open, 1.0 + 0.6 * hsWet);
 		// wet, a wave lingers where it turns, as a river does: flat and steep, it was straight pieces with corners
-		float linger = 0.5 * hsWet * grow;
-		swing += T * reach * linger * sin(2.0 * turn) / (12.5664 * turns);
-		T = normalize(T * reach * (1.0 + linger * cos(2.0 * turn)) + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * turns * slow, open, 1.0 + 0.6 * hsWet));
+		float linger = 0.6 * hsWet * grow;
+		// (the turns the eye sees, from any side: lingering at the others made these sharper)
+		vec3 seen = cross(T, isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : cameraPosition - p);
+		vec2 to = vec2(dot(a, seen), dot(b, seen)) / max(length(seen), 1e-6);
+		float seenCos = cos(turn) * to.x + sin(turn) * to.y, seenSin = sin(turn) * to.x - cos(turn) * to.y;
+		swing += T * reach * linger * 2.0 * seenCos * seenSin / (12.5664 * turns);
+		T = normalize(T * reach * (1.0 + linger * (seenCos * seenCos - seenSin * seenSin)) + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * turns * slow, open, 1.0 + 0.6 * hsWet));
 	}
 	p += swing;
 	if (!fine && skin.w < clearOf) { // it slides over the head (hairShader.js)
@@ -347,7 +351,8 @@ export const wetCurlsFragment = (source) =>
 		.replace('#include <lights_fragment_begin>', () => HAND_BODY + PAINT);
 
 /** links of a hair, at even steps */
-const R = 45; // points a hair. With 34 a curl was straight pieces with corners
+const R = 45; // points a hair at least. With 34 a curl was straight pieces with corners
+const MOST = 67; // and at most: about nine to a turn, long hair has many
 const FAR = 34; // but on a small head nobody sees them
 
 /** @param {{ surface: import('./strandsCore.js').Surface, wanted: number, grows: (x: number, y: number, z: number) => boolean, inside: (x: number, y: number, z: number) => number, aside: (list: ArrayLike<number>, many: number) => Float32Array,
@@ -426,7 +431,7 @@ export function growWetCurls({
 	const geometry = new THREE.InstancedBufferGeometry();
 	const ribbon = [],
 		index = [];
-	for (let k = 0; k < R; k++) {
+	for (let k = 0; k < MOST; k++) {
 		ribbon.push(-0.5, k, 0, 0.5, k, 0);
 		if (k) index.push(k * 2 - 2, k * 2 - 1, k * 2, k * 2, k * 2 - 1, k * 2 + 1);
 	}
@@ -435,7 +440,8 @@ export function growWetCurls({
 	for (const [name, [array, items]] of Object.entries(all))
 		geometry.setAttribute(name, new THREE.InstancedBufferAttribute(array, items));
 	geometry.instanceCount = 0;
-	const W = R + 3;
+	geometry.setDrawRange(0, (R - 1) * 6);
+	const W = MOST + 3;
 	const rows = new Float32Array(W * guides * 4);
 
 	let many = R;
@@ -509,7 +515,8 @@ export function growWetCurls({
 		/** @param {number} share of them, 0 = none in this picture @param {number} [high] how many pixels high the head is */
 		send(share, high = 1e6) {
 			// between the two it stays as it is, or a head at that distance would go to and fro
-			const now = high < 260 ? FAR : high > 320 ? R : many;
+			const near = Math.min(MOST, Math.max(R, Math.ceil(8.8 * u.hsForm.value.w)));
+			const now = high < 260 ? FAR : high > 320 || many > FAR ? near : many;
 			if (share > 0 && now !== many && hung) {
 				many = now;
 				u.hsView.value.y = many - 1;

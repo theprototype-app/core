@@ -1326,6 +1326,12 @@ describe("a phone's soaked bob, long cut and curls send fewer hairs", () => {
 		expect(state().last).toBe(33);
 		c.send(1, 330);
 		expect(state()).toEqual(near);
+		c.u.hsForm.value.w = 6; // more turns, more points; never over 67
+		c.send(1, 900);
+		expect(state()).toEqual({ ...near, last: 52, drawn: 52 });
+		c.u.hsForm.value.w = 12;
+		c.send(1, 900);
+		expect(state()).toEqual({ ...near, last: 66, drawn: 66 });
 	});
 
 	it('only their wet program asks for the place of a hair, and that of dry long hair, which has fewer', () => {

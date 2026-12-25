@@ -1155,9 +1155,13 @@ void hsStrand() {
 		open *= 1.0 - 0.7 * hsWet * hsCurls * (1.0 - open); // water presses it flat on the head
 		swing = hsLies(skin, (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow, open, 1.0 + 0.6 * hsWet);
 		// wet, a wave lingers where it turns, as a river does: flat and steep, it was straight pieces with corners
-		float linger = 0.5 * hsWet * grow;
-		swing += T * reach * linger * sin(2.0 * turn) / (12.5664 * turns);
-		T = normalize(T * reach * (1.0 + linger * cos(2.0 * turn)) + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * turns * slow, open, 1.0 + 0.6 * hsWet));
+		float linger = 0.6 * hsWet * grow;
+		// (the turns the eye sees, from any side: lingering at the others made these sharper)
+		vec3 seen = cross(T, isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : cameraPosition - p);
+		vec2 to = vec2(dot(a, seen), dot(b, seen)) / max(length(seen), 1e-6);
+		float seenCos = cos(turn) * to.x + sin(turn) * to.y, seenSin = sin(turn) * to.x - cos(turn) * to.y;
+		swing += T * reach * linger * 2.0 * seenCos * seenSin / (12.5664 * turns);
+		T = normalize(T * reach * (1.0 + linger * (seenCos * seenCos - seenSin * seenSin)) + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * turns * slow, open, 1.0 + 0.6 * hsWet));
 	}
 	if (!fine && hsThread < 1.5 && hsSkullWide.w > 0.0 && skin.w < clearOf) {
 		// (short hair lies on the skin on purpose, hsThread over 1.5)

@@ -240,13 +240,13 @@ describe('bones step: four legs from named points', () => {
 		if ('error' in n) throw new Error(n.error);
 		const names = n.bones.map((b) => b.name);
 		for (const w of ['Hips', 'Neck2', 'Head', 'Jaw', 'EarL', 'EarR', 'FUpperL', 'HToeR', 'Tail2', 'Tongue']) expect(names).toContain(w);
-		expect(n.bones.find((b) => b.name === 'Jaw')?.limits).toHaveLength(2);
+		expect(n.bones.find((b) => b.name === 'Jaw')?.limits).toHaveLength(3);
 		expect(r.mouth).toMatchObject({ bone: 'Jaw', corner: [0.39, 0.4735, 0], chin: [0.447, 0.466, 0] });
 		// the preset's jaw keeps its own area; a caller cannot pass for a preset
 		const own = mouthOf(r.mouth, n.bones), copy = mouthOf({ ...r.mouth }, n.bones);
 		if ('error' in own || 'error' in copy) throw new Error('no mouth');
-		expect(own.bones.find((b) => b.name === 'Jaw')?.limits).toHaveLength(2);
-		expect(copy.bones.find((b) => b.name === 'Jaw')?.limits).toHaveLength(4);
+		expect(own.bones.find((b) => b.name === 'Jaw')?.limits).toHaveLength(3);
+		expect(copy.bones.find((b) => b.name === 'Jaw')?.limits).toHaveLength(5);
 	});
 	it('names the points that are missing, and refuses what is not a point', () => {
 		const { elbow, ...rest } = P;

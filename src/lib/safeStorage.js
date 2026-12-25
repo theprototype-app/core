@@ -174,6 +174,21 @@ export function getItem(key) {
 }
 
 /**
+ * What REAL storage holds under a key, and whether it could be read at all: `getItem` answers null both for a key
+ * that is not there and for a read that failed, and gives this tab's own copy after a write that failed. For a list
+ * several tabs write (localList.js). @param {string} key @returns {{ok: boolean, value: string | null}}
+ */
+export function readStored(key) {
+	try {
+		const store = backing();
+		return { ok: true, value: store ? store.getItem(key) : (memory.get(key) ?? null) };
+	} catch (error) {
+		noteFailure(error);
+		return { ok: false, value: null };
+	}
+}
+
+/**
  * Write a key. NEVER throws — that is the entire point — and returns whether it reached
  * real storage, for the rare caller that wants to say so.
  * @param {string} key @param {any} value @returns {boolean}
@@ -203,6 +218,15 @@ export function onDisk(key) {
 	} catch {
 		return false;
 	}
+}
+
+/** Another tab wrote (or cleared) one of these keys: a value read once at start is old now.
+ * @param {string[]} watched @param {() => void} fn */
+export function onOtherTab(watched, fn) {
+	if (typeof window === 'undefined') return;
+	window.addEventListener?.('storage', (e) => {
+		if (e.key === null || watched.includes(e.key)) fn();
+	});
 }
 
 /** @param {string} key */

@@ -2,30 +2,13 @@
 // added since, and after a read that failed it drops everything. So a write is a merge by id in one transaction
 // (idb.idbUpdate): what THIS tab added, changed or removed since it last saw the stored list is applied to what is stored
 // now, and a tab that wrote tells the others. The Explorer library and the project manifest have their own merges.
+// The same for a list kept in localStorage: localList.js. Both use the one rule in mergeStoredList.js.
 import { get } from 'svelte/store';
 import { idbGet, idbPut, idbUpdate } from './idb';
+import { mergeStoredList } from './mergeStoredList.js';
 
-/** @typedef {{id: string, [key: string]: any}} Row */
-
-/**
- * `base` = the stored list as this tab last knew it, `mine` = this tab's list now, `disk` = what is stored now. A row
- * this tab did not touch is taken from the disk (changed or gone there: so it is here), a row it did touch wins.
- * "Touched" is by identity: a store update makes a new row object. PURE.
- * @param {Row[]} base @param {Row[]} mine @param {Row[]} disk @returns {Row[]}
- */
-export function mergeStoredList(base, mine, disk) {
-	const was = new Map(base.map((r) => [r.id, r]));
-	const now = new Map(mine.map((r) => [r.id, r]));
-	const stored = new Set(disk.map((r) => r.id));
-	const out = [];
-	for (const row of disk) {
-		const here = now.get(row.id);
-		if (here) out.push(here === was.get(row.id) ? row : here);
-		else if (!was.has(row.id)) out.push(row); // another tab's: only a row this tab had can be removed by it
-	}
-	for (const row of mine) if (!stored.has(row.id) && row !== was.get(row.id)) out.push(row);
-	return out;
-}
+export { mergeStoredList };
+/** @typedef {import('./mergeStoredList.js').Row} Row */
 
 /**
  * @param {{key: string, store: import('svelte/store').Writable<any[]>, channel: string}} opts

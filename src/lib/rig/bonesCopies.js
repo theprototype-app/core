@@ -90,6 +90,16 @@ export function shapesFromPoints(c) {
 	return c;
 }
 
+/** packed numbers (a compressed model keeps its points as small whole numbers) as plain ones: a moved point does not fit
+ * back into the packed range and would land anywhere. @param {any} geo @param {string} key */
+function widen(geo, key) {
+	const a = geo.attributes[key];
+	if (!a || (a.array instanceof Float32Array && !a.isInterleavedBufferAttribute)) return;
+	const out = new Float32Array(a.count * a.itemSize);
+	for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) out[i * a.itemSize + k] = a.getComponent(i, k);
+	geo.setAttribute(key, new THREE.BufferAttribute(out, a.itemSize));
+}
+
 /** a baked copy of every source, in root-local space (pure: the scene keeps its own) @param {any} root */
 export function copiesOf(root) {
 	root.updateMatrixWorld(true);
@@ -98,6 +108,7 @@ export function copiesOf(root) {
 	return sourcesOf(root).map((src) => {
 		const geo = src.geometry.clone();
 		m.multiplyMatrices(inv, src.matrixWorld);
+		for (const key of ['position', 'normal', 'tangent']) widen(geo, key);
 		geo.applyMatrix4(m);
 		if (m.determinant() < 0) flipWinding(geo);
 		for (const key of ['skinIndex', 'skinWeight']) if (geo.attributes[key]) geo.deleteAttribute(key);

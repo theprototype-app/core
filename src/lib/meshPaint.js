@@ -25,6 +25,8 @@
 // paints the rounded point too). The truth is the commit that follows (`map`, `mapSlot`, `meshgeo`), so a late
 // joiner gets the texture, never the path history. Both types are ROOM_SCOPED.
 import * as THREE from 'three';
+import { refusePart } from './objectPermissions';
+import { PART_WORDS } from './partKeys.js';
 import { carrierRefusal } from './proxyCarrier.js'; // 102-int-2: decals and splats draw nothing of their own
 import { get, derived } from 'svelte/store';
 import { objectsGroup, pokeScene, globalScene, globalCamera, globalRenderer } from '../stores/sceneStore';
@@ -886,7 +888,7 @@ export async function beginStroke(opts) {
 	if (ruleBusy) return false; // a Paint by rule is opening this layer: its undo image must stay its own
 	if (stroke) endStroke();
 	const object = objectOf(opts.uuid);
-	if (!object?.geometry) return false;
+	if (!object?.geometry || refusePart(object)) return false;
 	const carrier = carrierRefusal(object, 'paint');
 	if (carrier) {
 		showToast(carrier);
@@ -1248,7 +1250,7 @@ export async function paintByRule(opts) {
 	if ('error' in rule) return rule;
 	const object = objectOf(String(opts?.uuid ?? ''));
 	if (!object?.geometry?.attributes?.position) return { error: 'not a mesh: give the uuid of a mesh object' };
-	const carrier = carrierRefusal(object, 'paint');
+	const carrier = carrierRefusal(object, 'paint') || (refusePart(object) ? PART_WORDS : '');
 	if (carrier) return { error: carrier };
 	const slot = Number.isInteger(opts.slot) && opts.slot >= 0 ? opts.slot : 0;
 	const ch = opts.channel === undefined ? get(paintChannel) : String(opts.channel);
@@ -1409,6 +1411,7 @@ export async function shadeVertices(uuid, shade, strength) {
 	const object = objectOf(uuid);
 	const pos = object?.geometry?.attributes?.position;
 	if (!pos || pos !== shade.stamp || pos.count !== shade.open.length) return { error: 'the object changed while it was measured; try again' };
+	if (refusePart(object)) return { error: PART_WORDS };
 	if (!object.material || Array.isArray(object.material)) return { error: 'this object has no single material to shade' };
 	ruleBusy = true;
 	try {

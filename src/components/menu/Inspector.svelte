@@ -3767,7 +3767,10 @@
 						// 107b H1: one undo step, replicated (renameObject records it; an empty name keeps the old one)
 						const name = e.currentTarget.value;
 						if (!name) e.currentTarget.value = $selectedObject.name;
-						else if ($objectsGroup?.getObjectByProperty('uuid', $selectedObject.uuid)) renameObject($selectedObject.uuid, name);
+						else if ($objectsGroup?.getObjectByProperty('uuid', $selectedObject.uuid)) {
+							renameObject($selectedObject.uuid, name);
+							e.currentTarget.value = $selectedObject.name; // a refused name goes back
+						}
 						else {
 							// not a scene object (no undo step for it): the old direct write
 							$selectedObject.name = name;

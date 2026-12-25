@@ -20,7 +20,7 @@ import { withTwins, attachTwinsFromGltf } from './ktx2Twins';
 import { restoreGltfNames } from './gltfNames';
 // B7: a spawner's copies must never reach a snapshot — a crash mid-run would otherwise
 // restore them as permanent scene content
-import { isTransient, transientObjects, rebindSceneRoot } from './transientObjects';
+import { inTransient, isTransient, transientObjects, rebindSceneRoot } from './transientObjects';
 import { packStubPatches, fillPackRef, isPristinePackRef, stubElementOf, warmPrograms, warmObjects } from './packRefs';
 import { beginLoad, endLoad, progress, slice, updateLoad, onCancel, isLive, LoadCancelled, throttledPoke, holdFrames, releaseFrames, nextFrames, within, WARM_WAIT_MS, warmComposer, loading as sceneLoading, loadSettled, sceneLoad } from './sceneLoader';
 // 36 L2: the saved view is applied at the START of a restore (startView.js)
@@ -280,7 +280,7 @@ function hasNewRoot() {
  * the same shape animated rigs already use for the same reason.
  * @param {(node: any) => boolean} [skip]
  */
-function multiMaterialSnapshot(skip = isTransient) {
+function multiMaterialSnapshot(skip = inTransient) {
 	const group = get(objectsGroup);
 	/** @type {any[]} */
 	const out = [];
@@ -300,7 +300,7 @@ function multiMaterialSnapshot(skip = isTransient) {
  */
 function withLater(atStart, read) {
 	const had = new Set(atStart?.map((e) => e.uuid));
-	return [...(atStart ?? []), ...read((node) => isTransient(node) || had.has(node.uuid))];
+	return [...(atStart ?? []), ...read((node) => inTransient(node) || had.has(node.uuid))];
 }
 
 /** The objects somebody hid (a layer, isolation and the camera preview are parked, so they do not count): glTF has no
@@ -377,7 +377,7 @@ function exportScene() {
 		const view = exportView(group, { skip: transientObjects(group), patch });
 		// these two read the live scene, so they are taken now, while it stands as authored
 		const multiMaterial = multiMaterialSnapshot();
-		const lights = lightsSnapshot(group, isTransient);
+		const lights = lightsSnapshot(group, inTransient);
 		const hidden = hiddenSnapshot(group);
 		const order = hiddenSnapshot(group, (node) => (node.renderOrder ? { order: node.renderOrder } : undefined));
 		// an animated import is restored from its own file and the place in its entry, which is read at the end

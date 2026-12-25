@@ -47,7 +47,7 @@ import { runSceneClearHandlers } from '$lib/moduleSDK'
 import { privateSceneCleared } from '$lib/privateHold.js' // a leaf
 import { readHiddenNodes } from '$lib/gltfTruth.js'
 import { clearNotes } from '$lib/annotationsHandler'
-import { isViewer, warnViewerReadOnly, clearInboundDraftFlags } from '$lib/objectPermissions'
+import { isViewer, refusePart, warnViewerReadOnly, clearInboundDraftFlags } from '$lib/objectPermissions'
 import { isHeldOut, peerLabel } from '$lib/peerModeration' // 55 A9
 import { get, writable } from 'svelte/store'
 import { addMessage, loading, loadingcount, showToast, fixLight, specatorMode } from '../stores/appStore';
@@ -204,6 +204,7 @@ export function sceneCommand(command) {
                 peer.send({type: 'clearscene', peerId: peer.peer.id});
             } else {
                 let object = sceneObjects.getObjectByProperty('uuid', command.split(' ')[1])
+                if (refusePart(object)) return;
                 if (object != null) {
                     // the undo entry is a toJSON SNAPSHOT (history.captureObjectSnapshot),
                     // not a live reference, so freeing the buffers here cannot strand it

@@ -907,7 +907,7 @@ export function registerReferenceSnapshot(fn) {
 
 /** heldModels.js (the editor's; a player's page keeps the plain limit): what an object would cost held as itself, and
  * how it reaches the peers again. Registered, never imported: this module is in the play page's first load.
- * @typedef {{cost: (root: any) => {bytes: number, heavy: boolean} | null, limit: number, send: (object: any, parentUuid: string | null) => void}} HeldModels */
+ * @typedef {{cost: (root: any) => {bytes: number, heavy: boolean} | null, limit: number, back?: (object: any) => void, send: (object: any, parentUuid: string | null) => void}} HeldModels */
 /** @type {HeldModels | null} */
 let heldModels = null;
 /** @param {HeldModels} fns */
@@ -1041,6 +1041,7 @@ function applyPresence(entry, state) {
 			? group.getObjectByProperty('uuid', entry.snapshot.parentUuid)
 			: null;
 		(parent ?? group).add(object);
+		if (entry.snapshot.live) heldModels?.back?.(object);
 		markLatticesDirty(); // 111 deform: a restored object is bent on the first frame it is drawn
 		pokeScene();
 		// receivers take the same ObjectLoader path as light/parent sync

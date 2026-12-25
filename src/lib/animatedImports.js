@@ -4,15 +4,17 @@ import * as THREE from 'three';
 import { writable, get } from 'svelte/store';
 import { createGltfLoader } from './gltfLoader';
 import { parseGltfSceneSafe } from './ktx2Twins';
-import { lockedObjects, objectsGroup, pokeScene } from '../stores/sceneStore';
+import { lockedObjects, objectsGroup, pokeScene, selectedObject, TControls } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
 import { registerHistoryKind, recordEntry } from './history';
 import { runtimeNow } from './moduleSDK';
 import { normalizeBehavior } from './behaviorCore';
 import { normalizeLayerFields, layersOf, poseLayers, stopLayers } from './tpanim/clipLayers.js';
 import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
-import { setReparsedRootTest, partRootLanded } from './partKeys.js'; // 199: authored sets on a re-parsed model's inner nodes
+import { markConstraintsDirty } from './rig/constraintHub.js'; // 102 M7
+import { setReparsedRootTest, setModelPartTest, partRootLanded } from './partKeys.js'; // 199: authored sets on a re-parsed model's inner nodes
 import { registerParkHook, registerPosePark } from './parkHooks.js'; // gaps-play-4: a playing parts clip is parked at rest for every send/save
+import { inTransient } from './transientObjects'; // a leaf
 import { sendToPeer } from './wire/send.js';
 
 // Animated imports (GLTF/GLB and, since 17-D2, FBX). Rigs cannot survive the
@@ -33,6 +35,7 @@ export const animatedObjects = writable({});
 /** @type {Map<string, ArrayBuffer>} rootUuid -> original file bytes */
 const fileBytes = new Map();
 setReparsedRootTest((uuid) => fileBytes.has(uuid)); // 199 (partKeys.js): these roots' inner uuids are each parse's own
+setModelPartTest((o) => fileParts.has(o) && fileParts.get(o) !== o && fileBytes.has(fileParts.get(o).uuid));
 /** @type {Map<string, 'gltf'|'fbx'|'vrm'>} rootUuid -> which parser those bytes need */
 const fileKinds = new Map();
 /** @type {Map<string, {mixer: any, actions: Record<string, any>, durations: Record<string, number>, rest?: Map<any, {p: number[], q: number[], s: number[]}>, assets?: Record<string, string>, clipSpeed?: Record<string, number>, clipOnce?: Record<string, boolean>, layers?: {name: string, weight: number, additive: boolean, speed: number}[], assetKeys?: Record<string, string>, embeddedOff?: boolean, embedded?: string[], stashed?: Record<string, any>, parts?: boolean, nodeCount?: number, born?: number, shaped?: any[], heldRow?: any, held?: any[], local?: Map<string, Record<string, number>>}>} */
@@ -694,6 +697,9 @@ function sweepPartsModels(time) {
 		visit(child);
 		// 199: a parts model standing INSIDE a group (grouped after it was animated, or imported into one) is one
 		// too: only the top level was swept, so after a load its clips were never bound again
+		if (child.children.length) child.traverse((/** @type {any} */ o) => {
+			if (o !== child && o.userData?.attachTo && !socketFollowers.has(o.uuid)) syncSocketFollower(o);
+		});
 		if (child.children.length) child.traverse((/** @type {any} */ o) => o !== child && (o.userData?.clipRefs || o.userData?.animGraph || mixers.has(o.uuid)) && visit(o));
 	}
 	for (const [uuid, record] of mixers) if (record.parts && !group.getObjectByProperty('uuid', uuid)) dropPartsRecord(uuid, record);
@@ -958,6 +964,7 @@ function noteBuiltBones(root) {
  */
 export function registerAnimatedImport(root, animations, bytes, kind = 'gltf') {
 	noteBuiltBones(root);
+	if (fileParts.get(root) !== root) root.traverse((/** @type {any} */ o) => fileParts.set(o, root));
 	fileBytes.set(root.uuid, bytes);
 	partRootLanded(); // 199: its inner nodes have this parse's uuids: authored sets saved for them are found again
 	fileKinds.set(root.uuid, kind);
@@ -1007,6 +1014,52 @@ export function registerAnimatedImport(root, animations, bytes, kind = 'gltf') {
 		} catch (error) {
 			console.log('animated registration listener failed', error);
 		}
+	}
+}
+
+/** the clips in the model's own file, as its mixer holds them (one a clip file of the same name took over is stashed) @param {any} record @returns {any[]} */
+const ownClipsOf = (record) => (record.embedded ?? []).map((/** @type {string} */ name) => (record.assets?.[name] ? record.stashed?.[name] : record.actions[name])?.getClip()).filter(Boolean);
+
+/**
+ * A duplicate of a rigged model is one too: the same file, a mixer of its own, and the clip the first one plays. Every
+ * peer makes the copy itself, from its own model. Call it with the copy in the scene and its uuids set.
+ * @param {Map<any, any>} twins node -> its copy, for the whole copied tree
+ */
+export function copyAnimatedImports(twins) {
+	for (const [from, to] of twins) {
+		const bytes = fileBytes.get(from.uuid);
+		const record = mixers.get(from.uuid);
+		if (!bytes || !record || record.mixer.getRoot() !== from) continue;
+		const state = get(animatedObjects)[from.uuid];
+		/** @type {Map<any, any>} */
+		const rest = new Map();
+		for (const [node, row] of record.rest ?? []) if (twins.has(node)) rest.set(twins.get(node), row);
+		// a clip or a door starts from the rest pose, not from the frame the copy was made in
+		if (state?.playing || behaviors.has(from.uuid))
+			for (const [node, r] of rest) {
+				node.position.fromArray(r.p);
+				node.quaternion.fromArray(r.q);
+				node.scale.fromArray(r.s);
+			}
+		// a track names its node, or holds the uuid of one without a name
+		const byUuid = new Map([...twins].map(([a, b]) => [a.uuid, b.uuid]));
+		const clips = ownClipsOf(record).map((clip) => {
+			const dot = (/** @type {any} */ t) => t.name.indexOf('.');
+			if (!clip.tracks.some((/** @type {any} */ t) => byUuid.has(t.name.slice(0, dot(t))))) return clip;
+			const own = clip.clone();
+			for (const t of own.tracks) t.name = (byUuid.get(t.name.slice(0, dot(t))) ?? t.name.slice(0, dot(t))) + t.name.slice(dot(t));
+			return own;
+		});
+		const rows = restRows.get(from.uuid);
+		const kind = animatedImportKind(from.uuid);
+		registerAnimatedImport(to, clips, bytes, kind);
+		const reading = /** @type {any} */ (arriving.get(from.uuid));
+		if (reading) (reading.copies ??= []).push(to.uuid);
+		if (rows) restRows.set(to.uuid, rows);
+		/** @type {any} */ (mixers.get(to.uuid)).rest = rest;
+		if (state) setAnimationState(to.uuid, { clip: state.clip, playing: state.playing, speed: state.speed, ...(Number.isFinite(state.at) ? { at: state.at } : {}) }, false);
+		// springs, expressions and the bone map of a VRM come only from its file
+		if (kind === 'vrm' && !to.userData.transient) void applyObjectFile({ ...fileFields(to), replace: true });
 	}
 }
 
@@ -1101,6 +1154,7 @@ export function tickAnimatedMixers() {
 	if (graphTick) graphTick(time);
 	mixers.forEach((record, uuid) => {
 		if (behaviors.has(uuid)) return; // 33 P2: packBehavior poses these
+		if (!record.mixer.getRoot().parent) return; // deleted: an undo step may still hold it
 		// 57 M3: a Blend by Speed node (or a state machine) drives this model's weights LOCALLY
 		const driver = drivers.get(uuid);
 		if (driver && (driver.hold || (time - driver.stamp < DRIVER_STALE_S && time >= driver.stamp - 1))) return applyDriver(record, driver, time);
@@ -1182,6 +1236,9 @@ export function syncSocketFollower(object) {
 	else socketFollowers.delete(object?.uuid);
 }
 
+/** the node a socket names; '' = the model itself, whatever it is called by then @param {any} model @param {string} socket */
+const socketNode = (model, socket) => (socket === '' ? model : (model?.getObjectByName(socket) ?? model?.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(socket))));
+
 /**
  * Attach an object to a model's socket (a named node), or detach it (`socket` null). `snap` puts
  * it ON the socket; otherwise it keeps where it stands relative to the socket. Applied here and —
@@ -1199,9 +1256,9 @@ export function attachToSocket(itemUuid, modelUuid, socket, opts = {}) {
 	/** @type {any} */
 	let after = null;
 	if (opts.spec !== undefined) after = opts.spec;
-	else if (modelUuid && socket) {
+	else if (modelUuid && typeof socket === 'string') {
 		const model = group.getObjectByProperty('uuid', modelUuid);
-		const node = model?.getObjectByName(socket) ?? model?.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(socket));
+		const node = socketNode(model, socket);
 		if (!model || !node || model === item || item.getObjectByProperty('uuid', model.uuid)) return false;
 		let offset = [0, 0, 0, 0, 0, 0, 1];
 		if (!opts.snap) {
@@ -1213,7 +1270,7 @@ export function attachToSocket(itemUuid, modelUuid, socket, opts = {}) {
 			rel.decompose(p, q, new THREE.Vector3());
 			offset = [...p.toArray(), ...q.toArray()];
 		}
-		after = { uuid: model.uuid, socket: node.name, offset };
+		after = { uuid: model.uuid, socket: node === model ? '' : node.name, offset };
 	}
 	if (JSON.stringify(before) === JSON.stringify(after)) return false;
 	if (after) item.userData.attachTo = after;
@@ -1260,9 +1317,10 @@ function followSockets() {
 	for (const [uuid, a] of socketFollowers) {
 		const obj = group.getObjectByProperty('uuid', uuid);
 		const model = group.getObjectByProperty('uuid', a.uuid);
-		const socket = model?.getObjectByName(a.socket) ?? model?.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(a.socket));
+		const socket = socketNode(model, a.socket);
 		if (!obj || !socket || obj.userData?.attachTo?.uuid !== a.uuid) {
-			if (!obj || !obj.userData?.attachTo) socketFollowers.delete(uuid);
+			if (!obj) socketFollowers.delete(uuid);
+			else syncSocketFollower(obj); // it names another model by now, or none
 			continue;
 		}
 		socket.updateWorldMatrix(true, false);
@@ -1539,22 +1597,142 @@ export function forgetArriving(uuid) {
 	arriving.delete(uuid);
 }
 
+// ---- objects a person put INSIDE a model (a hat on a bone, a box dropped on it in the object list) ----
+// They are no part of its file, so a new file for it (a rig edit) has to hand them on.
+
+/** the nodes a model's own file made -> that model's root @type {WeakMap<any, any>} */
+const fileParts = new WeakMap();
+
+/** what the app draws by itself inside an object is made again, never handed on @param {any} o */
+const madeByApp = (o) => !!o.userData?.localOnly || Object.keys(o.userData ?? {}).some((key) => key.startsWith('__') && key !== '__localOnly');
+
+/** what is set on a model beside its file, each value on its own @param {any} root @returns {Record<string, any>} */
+function setOn(root) {
+	const { buffer, kind, uuid, userData, parent, visible, ...rest } = /** @type {any} */ (fileFields(root));
+	return { ...rest, visible: root.visible, ...Object.fromEntries(Object.entries(userData ?? {}).map(([key, value]) => ['userData.' + key, value])) };
+}
+
+/**
+ * A model stands and is edited while its new file is read: what changed since the file was sent is newer than the file.
+ * @param {any} data @param {Record<string, any>} was @param {Record<string, any>} is
+ */
+function withLaterEdits(data, was, is) {
+	const out = { ...data, userData: { ...data.userData } };
+	for (const key of new Set([...Object.keys(was), ...Object.keys(is)])) {
+		if (JSON.stringify(was[key]) === JSON.stringify(is[key])) continue;
+		const row = key.startsWith('userData.') ? key.slice(9) : '';
+		if (row) out.userData[row] = is[key];
+		else out[key] = is[key];
+		if (row && is[key] === undefined) delete out.userData[row];
+	}
+	return out;
+}
+
+/** the nearest model an object stands in without being a part of its file @param {any} o @returns {any} */
+function hostOf(o) {
+	for (let p = o?.parent; p; p = p.parent) if (fileBytes.has(p.uuid)) return fileParts.get(o) === p ? null : p;
+	return null;
+}
+
+/**
+ * An object that stands INSIDE a model (an older version put it there) follows that part instead, as one dropped there
+ * now does: the model is saved and sent as its file, so what stands in it would be in no save.
+ * @param {string} uuid @returns {boolean}
+ */
+export function hangOnModel(uuid) {
+	const group = get(objectsGroup);
+	const o = group?.getObjectByProperty('uuid', uuid);
+	const model = hostOf(o);
+	if (!model) return false;
+	let part = o.parent;
+	while (part !== model && !part.name) part = part.parent;
+	group.attach(o);
+	return attachToSocket(uuid, model.uuid, part === model ? '' : part.name, { replicate: false, record: false });
+}
+
+/** a name as any of the writers may have changed it: cleaned, with a number put behind it @param {any} name */
+const plainName = (name) => THREE.PropertyBinding.sanitizeNodeName(String(name ?? '')).replace(/(_\d+)+$/, '');
+
+/**
+ * A crash copy, and a model saved inside a group, also hold the model as a still copy, with the objects an older version
+ * let stand inside it. The file takes that copy's place: what is no part of the file is handed on.
+ * @param {any} twin the still copy, out of the scene @param {any} root @param {Set<string>} models saved as files of their own
+ * @returns {string[]} the objects handed on
+ */
+function guestsOfTwin(twin, root, models) {
+	const parts = filePartsOf(root);
+	const own = new Set(parts.map((o) => plainName(o.name)));
+	/** @type {{o: any, on: string}[]} */
+	const found = [];
+	const walk = (/** @type {any} */ node, /** @type {string} */ on) => {
+		for (const o of node.children) {
+			if (models.has(o.uuid)) continue;
+			let shape = false;
+			o.traverse((/** @type {any} */ n) => (shape ||= (n.isMesh && !n.isSkinnedMesh) || n.isLight));
+			if (shape && o.name && !own.has(plainName(o.name)) && !madeByApp(o)) found.push({ o, on });
+			else walk(o, plainName(o.name) || on);
+		}
+	};
+	walk(twin, '');
+	for (const { o, on } of found) {
+		((on && parts.find((n) => n !== root && plainName(n.name) === on)) || root).add(o);
+		hangOnModel(o.uuid);
+	}
+	return found.map(({ o }) => o.uuid);
+}
+
+/** the file's own nodes, in the file's order @param {any} root @returns {any[]} */
+function filePartsOf(root) {
+	/** @type {any[]} */
+	const out = [];
+	const walk = (/** @type {any} */ o) => {
+		out.push(o);
+		for (const child of o.children) if (fileParts.get(child) === root) walk(child);
+	};
+	walk(root);
+	return out;
+}
+
+/**
+ * The objects on a model that is about to leave the scene. @param {any} old
+ * @returns {(root: any) => void} puts each on the same part of the new model; that part gone = on the model, where it stood
+ */
+function takeGuests(old) {
+	const parts = filePartsOf(old);
+	old.updateWorldMatrix(true, true);
+	const inverse = old.matrixWorld.clone().invert();
+	const guests = parts.flatMap((node, at) =>
+		node.children
+			.filter((/** @type {any} */ o) => fileParts.get(o) !== old && !madeByApp(o))
+			.map((/** @type {any} */ o) => ({ o, at, name: node.name, stood: inverse.clone().multiply(o.matrixWorld) }))
+	);
+	return (root) => {
+		const now = filePartsOf(root);
+		for (const { o, at, name, stood } of guests) {
+			const seat = at === 0 ? root : now.length === parts.length ? now[at] : name && now.find((n) => n.name === name);
+			if (!seat) stood.decompose(o.position, o.quaternion, o.scale);
+			(seat || root).add(o);
+		}
+	};
+}
+
 /** Receive side of the raw-bytes sync (a local restore may pass `live`, see
  * animatedImportsRestore). `opts.inbound`: the message came from a peer, so nothing in it makes the
- * object a draft here (clearInboundDraftFlags) @param {any} data @param {{inbound?: boolean}} [opts] */
+ * object a draft here (clearInboundDraftFlags) @param {any} data @param {{inbound?: boolean}} [opts]
+ * @returns {Promise<any>} the model that landed; nothing when none did */
 export async function applyObjectFile(data, opts = {}) {
 	const group = get(objectsGroup);
 	if (!group) return;
 	// the objects group is the container, never the object a file replaces (it would be found by id here)
 	if (data.uuid === group.uuid) return;
 	let held = group.getObjectByProperty('uuid', data.uuid);
-	// 57 M6: a rig fix REPLACES the bytes — drop the held tree and parse the new file in its place
-	// (its transform, config and clip state ride the message like any arrival)
-	if (held && data.replace) {
-		held.parent?.remove(held);
-		dropAnimatedImport(data.uuid);
-		held = null;
-	}
+	// 57 M6: a rig fix REPLACES the bytes — the new file is parsed and takes the held tree's place (its
+	// transform, config and clip state ride the message like any arrival). The old model stands until then:
+	// a file that cannot be read loses nothing, and the next undo step finds the object.
+	const old = data.replace ? held : null;
+	const asSent = old ? setOn(old) : null;
+	const stoodIn = old?.parent;
+	if (old) held = undefined;
 	if (held) {
 		// R22 round 32 — AN ARRIVAL HEAL, and deliberately NOT a re-parse. A rig's
 		// geometry is not scene-editable (it travels as its original file bytes precisely
@@ -1564,15 +1742,28 @@ export async function applyObjectFile(data, opts = {}) {
 		// animation on every walk-in for no gain.
 		if (!data.override) return;
 		if (data.name) held.name = data.name;
-		applyUserDataFields(held, opts.inbound ? withoutDraftFlag(data.userData) : data.userData);
+		// the message says all there is: a row it does not carry was taken off while this peer was away
+		const rows = (opts.inbound ? withoutDraftFlag(data.userData) : data.userData) ?? {};
+		const face = heldFace(data.uuid);
+		const retargeted = !!(held.userData.character || data.character);
+		for (const key of Object.keys(held.userData)) if (!(key in rows) && !SET_BY_NAME.has(key) && !CARRIED_ELSEWHERE.has(key) && !key.startsWith('__')) delete held.userData[key];
+		applyUserDataFields(held, rows, SET_BY_NAME);
 		markLatticesDirty(); // 111 deform
+		markConstraintsDirty();
 		if (data.lod && typeof data.lod === 'object') held.userData.lod = data.lod;
+		else delete held.userData.lod;
+		held.visible = data.visible !== false;
 		applyRootData(held, data);
-		if (data.character)
+		const nextFace = faceRow(data.vrmExpressions);
+		for (const name of Object.keys({ ...face, ...nextFace })) if ((face[name] ?? 0) !== (nextFace[name] ?? 0)) setVrmExpression(data.uuid, name, nextFace[name] ?? 0, false);
+		if (Object.keys(nextFace).length) held.userData.vrmExpressions = nextFace;
+		else delete held.userData.vrmExpressions;
+		if (retargeted)
 			void import('./humanoid/humanoidRig.js').then((m) => m.rebuildHumanoidClips(data.uuid));
-		if (data.clipRefs || data.clipsOff !== undefined)
-			setClipRefs(data.uuid, data.clipRefs ?? clipRefsOf(held), { replicate: false, record: false, clipsOff: !!data.clipsOff });
-		if (data.animGraph !== undefined) void setAnimGraph(data.uuid, data.animGraph, { replicate: false, record: false });
+		// these compare with what the model has now, bind and start what is new, and drop what went
+		if (data.clipRefs || held.userData.clipRefs || !!data.clipsOff !== !!held.userData.clipsOff)
+			setClipRefs(data.uuid, data.clipRefs ?? [], { replicate: false, record: false, clipsOff: !!data.clipsOff });
+		if (data.animGraph || held.userData.animGraph) void setAnimGraph(data.uuid, data.animGraph ?? null, { replicate: false, record: false });
 		if (data.pos) held.position.fromArray(data.pos);
 		if (data.rot) held.rotation.set(data.rot[0], data.rot[1], data.rot[2]);
 		if (data.scale) held.scale.fromArray(data.scale);
@@ -1586,6 +1777,7 @@ export async function applyObjectFile(data, opts = {}) {
 		const bytes =
 			data.buffer instanceof ArrayBuffer ? data.buffer : (data.buffer?.buffer ?? data.buffer);
 		// absent kind = 'gltf' (every pre-17-D2 sender)
+		/** @type {{copies?: string[]}} */
 		const ticket = {};
 		arriving.set(data.uuid, ticket);
 		const { root, animations } = await (data.parsed ?? parseAnimatedBytes(bytes, data.kind)).catch((/** @type {any} */ error) => {
@@ -1597,6 +1789,8 @@ export async function applyObjectFile(data, opts = {}) {
 		arriving.delete(data.uuid);
 		// 36 F20: a scene load restoring this rig was superseded while it parsed
 		if (data.live && !data.live()) return;
+		if (old && !old.parent) return; // deleted here while its new file was read
+		if (old && asSent) data = withLaterEdits(data, asSent, setOn(old));
 		root.uuid = data.uuid;
 		root.name = data.name ?? 'Animated import';
 		// 33 P2: the spec rides the message (it lives in the pack row, not the file); absent =
@@ -1623,7 +1817,17 @@ export async function applyObjectFile(data, opts = {}) {
 		// 59 T1: `parent` (additive) — the pose above is LOCAL to it; a parent we do not hold
 		// (yet) falls back to the scene root, which is where every pre-59 objectfile landed
 		const parent = typeof data.parent === 'string' ? group.getObjectByProperty('uuid', data.parent) : null;
-		(parent ?? group).add(root);
+		const at = old?.parent;
+		const seat = old ? takeGuests(old) : null; // the objects put inside it go over
+		if (old) {
+			at.remove(old);
+			dropAnimatedImport(data.uuid);
+		}
+		(at && at !== stoodIn ? at : (parent ?? at ?? group)).add(root);
+		// the selection and the gizmo hold the object itself: they go over to the new one
+		if (old && get(selectedObject) === old) selectedObject.set(root);
+		const gizmo = /** @type {any} */ (get(TControls));
+		if (old && gizmo?.object === old) gizmo.attach(root);
 		markLatticesDirty(); // 111 deform: its lattice rides the root's userData
 		pokeScene();
 		registerAnimatedImport(
@@ -1632,28 +1836,26 @@ export async function applyObjectFile(data, opts = {}) {
 			bytes,
 			data.kind === 'fbx' ? 'fbx' : data.kind === 'vrm' ? 'vrm' : 'gltf'
 		);
+		seat?.(root);
+		// copied while this file was read: the copy was made from the old one, so it gets the new file too
+		for (const uuid of ticket.copies ?? []) {
+			const copy = group.getObjectByProperty('uuid', uuid);
+			if (copy) void applyObjectFile({ ...fileFields(copy), ...rootDataFields(root), buffer: bytes, replace: true });
+		}
 		if (behaviors.has(data.uuid)) {
 			if (data.behaviorState) behaviorHooks.apply?.(data.uuid, data.behaviorState);
 		} else if (data.anim) setAnimationState(data.uuid, data.anim, false);
+		return root;
 	} catch (error) {
 		console.log('objectfile parse failed', error);
 		showToast('Could not load an animated model from a peer');
 	}
 }
 
-/**
- * Broadcast one animated root to a connection (or everyone)
- * @param {any} conn @param {any} root
- * @param {{override?: boolean, replace?: boolean}} [opts] R22 round 32 — an ARRIVAL HEAL (see sendObject);
- *   absent for every other caller, and then the message is byte-identical to before. 57 M6
- *   `replace`: new bytes for a model the receiver already holds (a rig fix).
- */
-export function sendAnimatedImport(conn, root, opts = {}) {
+/** what an `objectfile` message says about a model: its file and everything set on the object @param {any} root */
+function fileFields(root) {
 	const state = get(animatedObjects)[root.uuid];
-	sendToPeer(conn, {
-		type: 'objectfile',
-		...(opts.override ? { override: true } : {}),
-		...(opts.replace ? { replace: true } : {}),
+	return {
 		uuid: root.uuid,
 		name: root.name,
 		kind: animatedImportKind(root.uuid),
@@ -1662,7 +1864,8 @@ export function sendAnimatedImport(conn, root, opts = {}) {
 		rot: [root.rotation.x, root.rotation.y, root.rotation.z],
 		scale: root.scale.toArray(),
 		...hiddenField(root), // additive, absent for a visible model, as `object` messages have it
-		anim: state ? { clip: state.clip, playing: state.playing, speed: state.speed } : null,
+		// `at`: when the clip began, so one that plays once and is over stays over for a joiner
+		anim: state ? { clip: state.clip, playing: state.playing, speed: state.speed, ...(state.playing && Number.isFinite(state.at) ? { at: state.at } : {}) } : null,
 		// 33 P2: additive — absent for every import without a behavior / a LOD group
 		...behaviorFields(root.uuid),
 		...rootDataFields(root),
@@ -1673,6 +1876,22 @@ export function sendAnimatedImport(conn, root, opts = {}) {
 		...parentFields(root),
 		// 59 T1: additive — the object's own rows (physics, colliders …); absent when none
 		...userDataFields(root)
+	};
+}
+
+/**
+ * Broadcast one animated root to a connection (or everyone)
+ * @param {any} conn @param {any} root
+ * @param {{override?: boolean, replace?: boolean}} [opts] R22 round 32 — an ARRIVAL HEAL (see sendObject);
+ *   absent for every other caller, and then the message is byte-identical to before. 57 M6
+ *   `replace`: new bytes for a model the receiver already holds (a rig fix).
+ */
+export function sendAnimatedImport(conn, root, opts = {}) {
+	sendToPeer(conn, {
+		type: 'objectfile',
+		...(opts.override ? { override: true } : {}),
+		...(opts.replace ? { replace: true } : {}),
+		...fileFields(root)
 	});
 }
 
@@ -1707,17 +1926,17 @@ function withoutDraftFlag(rows) {
 	return rest;
 }
 
-/** what an objectfile / save entry's `userData` puts back on the parsed root @param {any} root @param {any} rows */
-function applyUserDataFields(root, rows) {
+/** rows with a setter of their own (it binds the clips, starts the graph, moves the face): written past it, it sees no change and does nothing */
+const SET_BY_NAME = new Set(['clipRefs', 'clipsOff', 'animGraph', 'vrmExpressions']);
+
+/** what an objectfile / save entry's `userData` puts back on the parsed root @param {any} root @param {any} rows @param {Set<string>} [skip] */
+function applyUserDataFields(root, rows, skip) {
 	if (!rows || typeof rows !== 'object' || Array.isArray(rows)) return;
-	for (const key of Object.keys(rows)) if (!CARRIED_ELSEWHERE.has(key)) root.userData[key] = rows[key];
+	for (const key of Object.keys(rows)) if (!CARRIED_ELSEWHERE.has(key) && !skip?.has(key)) root.userData[key] = rows[key];
 }
 
 /** a hidden model says so; read it while the scene is parked (a layer or an isolation hides on this screen only) @param {any} root */
 const hiddenField = (root) => (root?.visible === false ? { visible: false } : {});
-
-/** the last rig edit still running, by object: the next one (a quick second undo) waits for it @type {Map<string, Promise<any>>} */
-const replacing = new Map();
 
 /** the `parent` an objectfile names: absent at the scene root @param {any} root */
 function parentFields(root) {
@@ -1833,7 +2052,7 @@ export function animatedImportsSnapshot(group, opts = {}) {
 	/** @type {any[]} */
 	const roots = [];
 	group?.traverse?.((/** @type {any} */ o) => {
-		if (o !== group && fileBytes.has(o.uuid)) roots.push(o);
+		if (o !== group && fileBytes.has(o.uuid) && !inTransient(o)) roots.push(o); // a spawner's copy is not saved
 	});
 	for (const child of roots) {
 		const bytes = fileBytes.get(child.uuid);
@@ -1984,6 +2203,11 @@ export async function animatedImportsRestore(entries, replicate = true, live = (
 			const root = get(objectsGroup)?.getObjectByProperty('uuid', entry.uuid);
 			if (root && replicate && peer) sendAnimatedImport(peer, root); // peers reparse the same file
 			if (root) restored++;
+			const kept = root && stale ? guestsOfTwin(stale, root, new Set(entries.map((e) => e?.uuid))) : [];
+			if (kept.length && replicate && peer) {
+				const { sendCreated } = await import('./geometries.svelte');
+				for (const uuid of kept) sendCreated(uuid);
+			}
 		} catch (error) {
 			console.log('animated import restore failed', error);
 		}
@@ -2032,34 +2256,20 @@ registerHistoryKind('animimport', (entry, state) => {
 	const existing = group.getObjectByProperty('uuid', entry.uuid);
 	if (state.present) {
 		if (existing) return true;
-		applyObjectFile({
-			uuid: entry.uuid,
-			name: entry.name,
-			// 17-D2: an undone FBX must come back through FBXLoader. The entry's own
-			// `kind` is the HISTORY kind ('animimport'), so the parser lives on
-			// `fileKind` — reusing `kind` would break the registry dispatch.
-			kind: entry.fileKind,
-			buffer: entry.buffer,
-			pos: entry.pos,
-			behavior: entry.behavior,
-			lod: entry.lod,
-			character: entry.character,
-			provenance: entry.provenance,
-			vrmExpressions: entry.vrmExpressions,
-			clipRefs: entry.clipRefs,
-			clipsOff: entry.clipsOff,
-			animGraph: entry.animGraph,
-			animRef: entry.animRef
-		}).then(() => {
-			const root = get(objectsGroup)?.getObjectByProperty('uuid', entry.uuid);
-			if (root && peer) sendAnimatedImport(peer, root); // peer.send broadcasts
-		});
+		// the model itself comes back, as it was when it went: at once, so the next step finds it
+		(group.getObjectByProperty('uuid', entry.parent) ?? group).add(entry.live);
+		reviveImports(entry.live);
+		pokeScene();
+		if (peer) sendAnimatedImport(peer, entry.live); // peer.send broadcasts
 		return true;
 	}
 	if (!existing) {
 		showToast('Cannot undo/redo: the object no longer exists');
 		return false;
 	}
+	keepImports(existing);
+	entry.live = existing;
+	entry.parent = existing.parent?.uuid;
 	existing.parent?.remove(existing);
 	pokeScene();
 	if (peer) peer.send({ type: 'delete', uuid: entry.uuid, peerId: peer.peer.id });
@@ -2071,15 +2281,46 @@ export function recordAnimatedImport(root) {
 	recordEntry({
 		kind: 'animimport',
 		uuid: root.uuid,
-		name: root.name,
-		fileKind: animatedImportKind(root.uuid),
-		buffer: fileBytes.get(root.uuid),
-		pos: root.position.toArray(),
-		...(behaviors.has(root.uuid) ? { behavior: behaviors.get(root.uuid) } : {}),
-		...rootDataFields(root),
-		...(animRefOf(root) ? { animRef: animRefOf(root) } : {}),
+		buffer: fileBytes.get(root.uuid), // what the history counts for this step (meshBudget.js)
 		before: { present: false },
 		after: { present: true }
+	});
+}
+
+/** a model an undo step holds -> its file, clips and transport @type {WeakMap<any, {bytes: ArrayBuffer, kind: 'gltf'|'fbx'|'vrm', clips: any[], rest: any, rows: any, state: any}>} */
+const keptImports = new WeakMap();
+
+/** the uuids of the models with a file in this tree @param {any} root @returns {any[]} */
+export function importsUnder(root) {
+	/** @type {any[]} */
+	const out = [];
+	root?.traverse?.((/** @type {any} */ o) => fileBytes.has(o.uuid) && out.push(o));
+	return out;
+}
+
+/** An undo step takes hold of this tree: what its models need to come back whole is kept with them. @param {any} root */
+export function keepImports(root) {
+	const models = importsUnder(root);
+	const ids = new Set(models.map((o) => o.uuid));
+	let applied = false; // a clip applied from one of them that has no file of its own yet
+	if (ids.size) get(objectsGroup)?.traverse?.((/** @type {any} */ o) => (applied ||= !!o.userData?.character?.clips?.some?.((/** @type {any} */ c) => !c?.file && ids.has(c?.src?.uuid))));
+	if (applied) void import('./humanoid/humanoidRig.js').then((m) => m.keepAppliedClips(models));
+	for (const o of models) {
+		const record = mixers.get(o.uuid);
+		if (!record || record.mixer.getRoot() !== o) continue;
+		keptImports.set(o, { bytes: /** @type {any} */ (fileBytes.get(o.uuid)), kind: animatedImportKind(o.uuid), clips: ownClipsOf(record), rest: record.rest, rows: restRows.get(o.uuid), state: get(animatedObjects)[o.uuid] });
+	}
+}
+
+/** The tree is back in the scene: a model whose mixer went, or drives another tree by now, gets its own again. @param {any} root */
+export function reviveImports(root) {
+	root.traverse((/** @type {any} */ o) => {
+		const kept = keptImports.get(o);
+		if (!kept || mixers.get(o.uuid)?.mixer.getRoot() === o) return;
+		registerAnimatedImport(o, kept.clips, kept.bytes, kept.kind);
+		if (kept.rows) restRows.set(o.uuid, kept.rows);
+		/** @type {any} */ (mixers.get(o.uuid)).rest = kept.rest;
+		if (kept.state) setAnimationState(o.uuid, { clip: kept.state.clip, playing: kept.state.playing, speed: kept.state.speed }, false);
 	});
 }
 
@@ -2089,21 +2330,34 @@ export function recordAnimatedImport(root) {
 // at the same uuid, transform, config and clip state. Sent ONCE per operation (a brush stroke is
 // one operation) and undoable — the history entry holds both files.
 
+/** what else names a bone and follows it (its constraints); rigFixes.js sets it, and every step that has one was made
+ * there @type {{follow: null | ((uuid: string, step: any) => any)}} */
+export const boneHooks = { follow: null };
+
+/** the rig edits of a model still running: the next one starts when they are done @type {Map<string, Promise<any>>} */
+const rigEdits = new Map();
+
 /**
+ * One at a time per model: two undo steps in a row must each find the model the one before left.
  * @param {string} uuid @param {ArrayBuffer} bytes the new file
- * @param {{history?: boolean, label?: string}} [opts]
+ * @param {{history?: boolean, label?: string, bones?: any, made?: any}} [opts] `made`: the record of how it was made (null = none); `bones`: a bone renamed or deleted (followBone in
+ *   rig/constraintEdit.js), applied to the new tree before it is sent; it and its way back ride the undo entry
  */
 export function replaceAnimatedBytes(uuid, bytes, opts = {}) {
-	const job = (replacing.get(uuid) ?? Promise.resolve()).then(() => swapAnimatedBytes(uuid, bytes, opts));
-	const settled = job.catch(() => {}).then(() => {
-		if (replacing.get(uuid) === settled) replacing.delete(uuid);
+	const job = (rigEdits.get(uuid) ?? Promise.resolve()).then(() => replaceBytesNow(uuid, bytes, opts));
+	/** @type {Promise<void>} */
+	const done = job.then(
+		() => {},
+		() => {}
+	).then(() => {
+		if (rigEdits.get(uuid) === done) rigEdits.delete(uuid);
 	});
-	replacing.set(uuid, settled);
+	rigEdits.set(uuid, done);
 	return job;
 }
 
-/** @param {string} uuid @param {ArrayBuffer} bytes @param {any} opts @returns {Promise<boolean>} */
-async function swapAnimatedBytes(uuid, bytes, opts) {
+/** @param {string} uuid @param {ArrayBuffer} bytes @param {{history?: boolean, label?: string, bones?: any, made?: any}} opts @returns {Promise<boolean>} */
+async function replaceBytesNow(uuid, bytes, opts) {
 	if (!fileBytes.has(uuid)) return false;
 	// the new file is read FIRST: one that cannot be read leaves the model as it is
 	const { parkAnimatedAtBase } = await import('./flowRuntime'); // dynamic: flowRuntime imports this module
@@ -2119,6 +2373,9 @@ async function swapAnimatedBytes(uuid, bytes, opts) {
 	const old = group?.getObjectByProperty('uuid', uuid);
 	const before = fileBytes.get(uuid);
 	if (!old || !before) return false;
+	const madeBefore = old.userData.provenance ?? null;
+	if (opts.made) old.userData.provenance = opts.made;
+	else if (opts.made === null) delete old.userData.provenance;
 	const kind = animatedImportKind(uuid);
 	const state = get(animatedObjects)[uuid];
 	const unpark = parkAnimatedAtBase();
@@ -2136,13 +2393,20 @@ async function swapAnimatedBytes(uuid, bytes, opts) {
 		scale: old.scale.toArray(),
 		anim: state ? { clip: state.clip, playing: state.playing, speed: state.speed } : null,
 		...behaviorFields(uuid),
-		...rootDataFields(old)
+		...rootDataFields(old),
+		// its group and its own rows (physics, colliders, constraints), as sendAnimatedImport names them
+		...parentFields(old),
+		...userDataFields(old)
 	};
-	old.parent?.remove(old);
-	dropAnimatedImport(uuid);
-	await applyObjectFile(data);
-	const root = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
-	if (!root) return false;
+	// a draft stays a draft: the rows above leave the flag out (they are what peers get), and without it this would be sent
+	if (old.userData.__localOnly) data.userData = { ...data.userData, __localOnly: true };
+	const root = await applyObjectFile({ ...data, replace: true });
+	if (!root) {
+		if (madeBefore) old.userData.provenance = madeBefore;
+		else delete old.userData.provenance;
+		return false;
+	}
+	const back = opts.bones ? boneHooks.follow?.(uuid, opts.bones) : null;
 	/** @type {any} */
 	const peer = get(peers);
 	if (peer) {
@@ -2155,8 +2419,8 @@ async function swapAnimatedBytes(uuid, bytes, opts) {
 			kind: 'rigbytes',
 			uuid,
 			label: opts.label ?? 'Rig edit',
-			before: { bytes: before },
-			after: { bytes }
+			before: { bytes: before, made: madeBefore, ...(back ? { bones: back } : {}) },
+			after: { bytes, made: root.userData.provenance ?? null, ...(back ? { bones: opts.bones } : {}) }
 		});
 	return true;
 }
@@ -2166,6 +2430,6 @@ registerHistoryKind('rigbytes', (entry, state) => {
 		showToast('Cannot undo/redo: the object no longer exists');
 		return false;
 	}
-	void replaceAnimatedBytes(entry.uuid, state.bytes, { history: false });
+	void replaceAnimatedBytes(entry.uuid, state.bytes, { history: false, bones: state.bones, made: state.made });
 	return true;
 });

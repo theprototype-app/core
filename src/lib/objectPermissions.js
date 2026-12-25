@@ -9,7 +9,8 @@
 import { get } from 'svelte/store';
 import { rolesInfo } from './cloudHooks';
 import { parkEditOverlays } from './editOverlays';
-import { showToast, showLocalObjects, peers } from '../stores/appStore';
+import { showToast, showInfoToast, showLocalObjects, peers } from '../stores/appStore';
+import { isModelPart, PART_WORDS } from './partKeys.js';
 import { objectsGroup, pokeScene } from '../stores/sceneStore';
 import { scrubDrafts } from './draftGateCore.js';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
@@ -21,6 +22,28 @@ import { wireSet } from './wire/registry.js';
 /** the local user's role, or null when there is no roles plugin */
 export function localRole() {
 	return get(rolesInfo)?.myRole || null;
+}
+/** one part of a rigged model: said once, nothing is changed @param {any} object @returns {boolean} true = leave it alone */
+export function refusePart(object) {
+	if (!isModelPart(object)) return false;
+	partRefusals++;
+	showInfoToast('model-part', PART_WORDS);
+	return true;
+}
+let partRefusals = 0;
+/** how often a part was refused so far: an AI call that ran into one says so in its answer (ai/tools.js) */
+export const partRefusalCount = () => partRefusals;
+/**
+ * These objects without the parts of rigged models, which stay (said once). A part whose model is in the list too is
+ * dropped without a word: it goes with its model. @param {any[]} objects @returns {any[]}
+ */
+export function withoutParts(objects) {
+	const all = new Set(objects);
+	return objects.filter((object) => {
+		if (!isModelPart(object)) return true;
+		for (let up = object.parent; up; up = up.parent) if (all.has(up)) return false;
+		return !refusePart(object);
+	});
 }
 export function isViewer() {
 	return localRole() === 'viewer';

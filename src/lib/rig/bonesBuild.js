@@ -42,7 +42,7 @@ import { copiesOf, shapesAsPoints, shapesFromPoints, sourcesOf, stampOf, withLoo
 /** @typedef {import('./bonesCore.js').Bone} Bone */
 
 /** @param {string} ref uuid, or the exact name of an object */
-function objectOf(ref) {
+export function objectOf(ref) {
 	/** @type {any} */
 	const group = get(objectsGroup);
 	if (!group || !ref) return null;
@@ -113,7 +113,7 @@ function weighBody(job, transfer) {
 }
 
 /** how much one job would get: a mesh with material slots counts what its slots draw @param {any[]} meshes {geo, material} */
-function tooBig(meshes) {
+export function tooBig(meshes) {
 	let vertices = 0,
 		triangles = 0;
 	for (const { geo, material } of meshes) {

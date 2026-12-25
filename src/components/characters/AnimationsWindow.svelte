@@ -10,7 +10,6 @@
 	import SearchField from '../ui/SearchField.svelte';
 	import Segmented from '../ui/Segmented.svelte';
 	import ThemedSelect from '../ui/ThemedSelect.svelte';
-	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	import { animationsRequest } from '$lib/characterUi.js';
 	import { safeStorage } from '$lib/safeStorage.js';
 	import { reducedMotion } from '$lib/motion.js';
@@ -94,6 +93,7 @@
 			const p = picture('big', big, chosenId, true);
 			if (p.turn !== turn) p.drawn = false;
 			p.turn = turn;
+			p.first = true;
 			list.push(p);
 		}
 		for (const [id, v] of inView) list.push(picture(id, v.canvas, id, id === chosenId || (layout.play === 'all' && !$reducedMotion)));
@@ -258,7 +258,7 @@
 	}}
 	oncancel={close}
 	outsideclose
-	width={WINDOW_WIDTH}
+	desktopWidth={WINDOW_WIDTH}
 	id="animations-window"
 >
 	<div class="aw">
@@ -312,7 +312,7 @@
 					{#if unfit[chosen.id]}<p class="aw-why" role="status">{unfit[chosen.id]}</p>{/if}
 				</div>
 			{/if}
-			<div class="aw-list" id="animations-list" use:minimalScroll>
+			<div class="aw-list" id="animations-list">
 				{#each groups as g (g.id)}
 					<h3>{g.label} <span>{g.rows.length}</span></h3>
 					<div class="aw-grid" style:--tile={TILE[layout.size] + 'px'}>
@@ -352,14 +352,13 @@
 <style>
 	.aw { display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-body); }
 	.aw-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-	.aw-figure, .aw-find { flex: 1 1 160px; min-width: 0; }
+	.aw-figure, .aw-find { flex: 1 1 110px; min-width: 0; }
 	.aw-view { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-input); }
 	.aw-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 	.aw-switch > span { min-width: 76px; color: var(--text-muted); }
-	.aw-stage { position: relative; border: 1px solid var(--border); border-radius: var(--radius-input); background: var(--surface-2); }
+	.aw-stage { position: sticky; top: 0; z-index: 1; border: 1px solid var(--border); border-radius: var(--radius-input); background: var(--surface-2); }
 	.aw-stage canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: pan-y; }
 	.aw-why { position: absolute; inset: auto 8px 8px; margin: 0; color: var(--text); }
-	.aw-list { max-height: 44vh; overflow-y: auto; }
 	.aw-list h3 { margin: 6px 0 4px; font-size: var(--fs-badge); font-weight: 600; color: var(--text-muted); }
 	.aw-list h3 span { color: var(--text-faint); font-weight: 400; }
 	.aw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--tile), 1fr)); gap: 6px; }

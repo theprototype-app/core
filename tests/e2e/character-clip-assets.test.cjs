@@ -1,7 +1,7 @@
-// 57 union (M1 clip assets x M2 retarget): a HUMANOID `.tpanim` clip file, applied with Apply clip…
+// 57 union (M1 clip assets x M2 retarget): a HUMANOID `.tpanim` clip file, applied from the Animations window
 // to a rig of another family (the shipped KayKit knight), plays retargeted on every peer. The clip is
 // written in 57 M1's shape (encodeTpanim(toHumanoid(...)), from a Mixamo-named rig's own clip), sits in
-// the Explorer, and Apply clip lists it under "Clip files"; applying assigns it as a CLIP ASSET (the
+// the Explorer, and the window lists it under "Clip files"; applying assigns it as a CLIP ASSET (the
 // refs replicate, B pulls the bytes by hash and binds through the M2 retarget for itself).
 const h = require('./helpers.cjs');
 const { mixamoGlb, FULL_RESOURCE_TIMING } = require('./characterFixtures.cjs');
@@ -106,14 +106,11 @@ h.run(async () => {
 		`premise: a humanoid .tpanim is in the Explorer (${JSON.stringify(made)})`
 	);
 
-	// 3. Apply clip… lists it under "Clip files"
-	const listed = await A.page.evaluate(async () =>
-		(await window.__tp.test.v1.humanoidRig.clipSourcesInScene()).filter((s) => s.group === 'Clip files')
-	);
-	h.check(
-		listed.some((s) => s.label === 'Kick' && s.src.asset === made.hash),
-		`Apply clip lists the clip file (${JSON.stringify(listed)})`
-	);
+	// 3. the Animations window lists it under "Clip files"
+	await A.page.evaluate((knight) => window.__tp.test.v1.characterUi.openAnimations({ targets: [knight] }), knight);
+	const row = await A.page.waitForSelector(`[data-move="file:${made.hash}"]`, { state: 'attached', timeout: 30000 }).then((e) => e.getAttribute('title'), () => '');
+	h.check(row === 'Kick · Clip files', `the Animations window lists the clip file (${row})`);
+	await A.page.evaluate(() => window.__tp.test.v1.characterUi.animationsRequest.set(null));
 
 	// 4. apply it to the knight: a clip ASSET on it (one ref), playing, retargeted onto KayKit bones
 	const res = await A.page.evaluate(

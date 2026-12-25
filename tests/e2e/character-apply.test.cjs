@@ -1,4 +1,4 @@
-// 57 M2 — Apply clip… onto rigged characters: a KayKit avatar (the shipped knight.glb) and a
+// 57 M2 — The Animations window onto rigged characters: a KayKit avatar (the shipped knight.glb) and a
 // Mixamo-named test rig (built in-page), from the built-in avatar motions. Rigs WITHOUT clips ride
 // the raw-bytes path now; the applied clip is a CONFIG that every peer (and a late joiner) retargets
 // for itself — the model bytes never change, and one undo takes it back everywhere.
@@ -177,41 +177,22 @@ h.run(async () => {
 		'Inspector ▸ Character: the test rig is a full Mixamo humanoid'
 	);
 
-	// 3. Apply clip… through the dialog: avatar motion Walking_A onto BOTH
-	await A.page.click('#character-apply-clip');
-	await A.page.waitForSelector('#apply-clip-dialog #apply-clip-targets .ac-row', {
-		timeout: 20000
-	});
-	// preselect the walk (ThemedSelect is a portaled list; reopen with the source preset instead)
+	// 3. the Animations window: avatar motion Walking_A onto BOTH
+	await A.page.click('#character-animations');
+	await A.page.waitForSelector('#animations-window [data-move="avatars:Walking_A"]', { state: 'attached', timeout: 30000 });
 	await A.page.evaluate(() => window.__tp.test.v1.characterUi.animationsRequest.set(null));
 	await A.page.waitForTimeout(200);
 	await A.page.evaluate(
-		(rig) =>
-			window.__tp.test.v1.characterUi.openAnimations({
-				targets: [rig],
-				src: { lib: 'avatars', clip: 'Walking_A' }
-			}),
+		(rig) => window.__tp.test.v1.characterUi.openAnimations({ targets: [rig], src: { lib: 'avatars', clip: 'Walking_A' } }),
 		rig
 	);
-	await A.page.waitForSelector(`#apply-clip-targets .ac-row[data-uuid="${knight}"]`, {
-		timeout: 20000
-	});
-	await A.page.waitForFunction(
-		() => document.querySelector('#apply-clip-source')?.textContent?.includes('Walking_A'),
-		null,
-		{ timeout: 20000 }
-	);
-	await A.page.click(`#apply-clip-targets .ac-row[data-uuid="${knight}"] label`);
-	h.check(
-		await A.page.evaluate(() =>
-			document.querySelector('#apply-clip-go')?.textContent?.includes('Apply to 2')
-		),
-		'the dialog counts both characters'
-	);
+	await A.page.waitForSelector('[data-move="avatars:Walking_A"][aria-pressed="true"]', { timeout: 30000 });
+	await A.page.click(`#animations-also label[data-uuid="${knight}"]`);
+	h.check((await A.page.textContent('#animations-use')).includes('Use on 2'), 'the window counts both characters');
 	const undoBase = await A.page.evaluate(
 		() => new Promise((r) => window.__tp.test.v1.history.undoStack.subscribe((s) => r(s.length))())
 	);
-	await A.page.click('#apply-clip-go');
+	await A.page.click('#animations-use');
 	await h.eventually(
 		() => states(A.page),
 		(m) => m[knight]?.clips?.includes('Walking_A') && m[rig]?.clips?.includes('Walking_A'),

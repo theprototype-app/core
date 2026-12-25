@@ -9,7 +9,7 @@ import { acquireOffscreen, blitOffscreen } from '../render/offscreen.js';
 import { cloneSkinned } from '../skeletonShare.js';
 import { restRowsOf } from '../animatedImports';
 
-/** @typedef {{canvas: HTMLCanvasElement, clip: THREE.AnimationClip | null, moving: boolean, turn?: number, drawn?: boolean}} Picture */
+/** @typedef {{canvas: HTMLCanvasElement, clip: THREE.AnimationClip | null, moving: boolean, first?: boolean, turn?: number, drawn?: boolean}} Picture first = drawn every frame, before the others take turns */
 
 /** ms of one frame the pictures may take; what is left over is drawn in the next one */
 export const FRAME_MS = 6;
@@ -88,7 +88,8 @@ export function previewStage(root) {
 	});
 	if (box.isEmpty()) box.set(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 1, 0.5));
 	const size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
-	const reach = Math.max(size.x, size.y, size.z) * 0.62;
+	// half of what must fit, with room for a jump or a stretched leg
+	const tall = size.y * 0.62, wide = Math.max(size.x, size.z) * 0.6, reach = Math.max(tall, wide);
 	// a long body (an animal) is looked at from its side, a person from the front, both a little turned
 	const side = size.z > size.y * 1.1 ? Math.PI / 2 : 0;
 	const camera = new THREE.PerspectiveCamera(30, 1, reach * 0.05, reach * 40);
@@ -127,7 +128,7 @@ export function previewStage(root) {
 		const w = p.canvas.clientWidth, h = p.canvas.clientHeight;
 		if (!w || !h) return;
 		pose(p.clip, time);
-		const far = reach / Math.sin(THREE.MathUtils.degToRad(15)) / Math.min(1, w / h);
+		const far = Math.max(tall, (wide * h) / w) / Math.tan(THREE.MathUtils.degToRad(15)) + wide * 0.5;
 		const turn = side + 0.55 + (p.turn ?? 0);
 		camera.aspect = w / h;
 		camera.position.set(mid.x + Math.sin(turn) * far, mid.y + far * 0.18, mid.z + Math.cos(turn) * far);
@@ -146,16 +147,14 @@ export function previewStage(root) {
 	function frame(now) {
 		if (stopped) return;
 		raf = requestAnimationFrame(frame);
-		const todo = pictures.filter((p) => p.clip && (p.moving || !p.drawn));
-		if (!todo.length) return;
+		const due = pictures.filter((p) => p.clip && (p.moving || !p.drawn));
+		if (!due.length) return;
 		const t0 = performance.now();
-		// one picture at least, then as many as fit: with too many each moves in larger steps, never slower, and the scene keeps its speed
-		for (let n = 0; n < todo.length && (!n || performance.now() - t0 < FRAME_MS); n++) {
-			last = nextPicture(last, todo.length);
-			const p = todo[last];
-			draw(p, p.moving ? now / 1000 : (p.clip?.duration ?? 0) * 0.3);
-			stats.drawn++;
-		}
+		const one = (/** @type {Picture} */ p) => (draw(p, p.moving ? now / 1000 : (p.clip?.duration ?? 0) * 0.3), stats.drawn++);
+		due.filter((p) => p.first).forEach(one);
+		// then one picture at least, and as many as fit: with too many each moves in larger steps, never slower, and the scene keeps its speed
+		const todo = due.filter((p) => !p.first);
+		for (let n = 0; n < todo.length && (!n || performance.now() - t0 < FRAME_MS); n++) one(todo[(last = nextPicture(last, todo.length))]);
 		stats.frames++;
 		stats.ms = performance.now() - t0;
 	}

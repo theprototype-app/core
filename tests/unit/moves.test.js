@@ -2,10 +2,14 @@
 import { describe, it, expect } from 'vitest';
 import { figureKind, moveKind, fitOf, searchMoves, groupMoves, moveLabel, listMoves, MADE_MOVES } from '../../src/lib/tpanim/movesCore.js';
 import { CREATURE_BONES } from '../../src/lib/tpanim/creatureFit.js';
+import { nextPicture } from '../../src/lib/tpanim/movePreview.js';
 import { layoutOf, DEFAULT_LAYOUT } from '../../src/components/characters/animationsLayout.js';
 
+/** @type {any} */
 const people = { uuid: 'p', name: 'Ann', kind: 'people', nodes: ['Hips', 'Head'] };
+/** @type {any} */
 const wolf = { uuid: 'w', name: 'Wolf', kind: 'four-legs', nodes: ['Root', 'Hips', 'FToeL'] };
+/** @type {any} */
 const crate = { uuid: 'c', name: 'Crane', kind: 'other', nodes: ['Arm', 'Hook'], why: '' };
 
 describe('figureKind', () => {
@@ -108,5 +112,16 @@ describe('the layout file', () => {
 	it('fills in what is missing and drops what it does not know', () => {
 		expect(layoutOf(null)).toEqual(DEFAULT_LAYOUT);
 		expect(layoutOf({ size: 'large', group: 'nope', x: 1 })).toEqual({ ...DEFAULT_LAYOUT, size: 'large' });
+	});
+});
+
+describe('the pictures take turns', () => {
+	it('goes round all in view, and starts over when fewer are left', () => {
+		let last = -1;
+		const seen = [];
+		for (let i = 0; i < 5; i++) seen.push((last = nextPicture(last, 3)));
+		expect(seen).toEqual([0, 1, 2, 0, 1]);
+		expect(nextPicture(7, 2)).toBeLessThan(2);
+		expect(nextPicture(0, 0)).toBe(-1);
 	});
 });

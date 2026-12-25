@@ -14,8 +14,8 @@ export const DEFAULT_LAYOUT = Object.freeze({ size: 'medium', group: 'kind', tap
 export const TILE = Object.freeze({ small: 84, medium: 116, large: 168 });
 /** the chosen movement's large picture, px high */
 export const STAGE_HEIGHT = 200;
-/** the window's width on a desktop (a phone always gets the whole screen) @type {'sm' | 'md' | 'lg' | 'xl'} */
-export const WINDOW_WIDTH = 'md';
+/** the window's width on a desktop (a phone always gets the whole screen) */
+export const WINDOW_WIDTH = '720px';
 
 /** the switches, in the order View shows them @type {{key: keyof AnimationsLayout, label: string, options: [string, string][]}[]} */
 export const LAYOUT_SWITCHES = [

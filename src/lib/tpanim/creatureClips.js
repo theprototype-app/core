@@ -119,7 +119,7 @@ export const STYLE = {
 		walkHock: 16, // degrees the hock is open as a hind paw lands: more = the shank stands steeper
 		walkDuty: { F: 0.68, H: 0.64 }, // share of a stride each foot stands
 		walkRoll: 0.105, walkChest: 0.06, // hips and chest lean, each over its own legs: the back twists between them
-		walkReach: 0.18, walkBlade: 0.3, walkDrop: 0.004, walkLow: 0.08, walkSink: 0.018, // to let a paw reach the shoulder blade slides forward and down, and the chest hangs a little
+		walkReach: -0.04, walkBlade: 0.3, walkDrop: 0.004, walkLow: 0.04, walkSink: 0.018, // to let a paw reach the shoulder blade slides forward and down, and the chest hangs a little
 		walkTrack: 0.085, walkNod: -0.03, // how far the front paws reach (above), how far each foot closes in on the middle line, how much the neck gives against the sinking chest, so that the head stays calm
 	},
 	sitBody: 0.86, // pitch of the trunk when sitting

@@ -111,6 +111,54 @@ describe.each(/** @type {['wolf' | 'cat', any][]} */ (Object.entries(REAL)))('th
 	});
 });
 
+/** weight, and how paws lift, swing and land. Angles: a real cat at 0.4 m/s (Lecomte et al. 2021, doi 10.3389/fninf.2021.712623, figure 4); no such curves for a wolf, so both only have to move the same way */
+describe.each(['wolf', 'cat'])('weight and paws of a walking %s', (name) => {
+	const A = animal(name), FPS = 60, at = (/** @type {string} */ n) => A.by[n].getWorldPosition(new Vector3());
+	const angle = (/** @type {string} */ a, /** @type {string} */ b, /** @type {string} */ c) => { const m = at(b); return at(a).sub(m).angleTo(at(c).sub(m)) * 57.2958; };
+	const withers = A.by.Chest.worldToLocal(at('FUpperL').add(at('FUpperR')).multiplyScalar(0.5)); // fixed to the trunk, whatever the shoulder blades do
+	const pictures = walk(A, () => A.blend.walkSpeed, 9, { fps: FPS, seen: () => ({ trunk: A.by.Chest.localToWorld(withers.clone()).y, joint: Object.fromEntries(LEGS.map((l) => [l, [angle(l[0] + 'Upper' + l[1], l[0] + 'Lower' + l[1], l[0] + 'Foot' + l[1]), angle(l[0] + 'Lower' + l[1], l[0] + 'Foot' + l[1], l[0] + 'Toe' + l[1])]])) }) }).filter((p) => p.t > 3);
+	/** 0 .. 1 from this leg's landing @param {any} p @param {string} l */
+	const since = (p, l) => (((p.stride - A.blend.legs[LEGS.indexOf(l)].walk[0]) % 1) + 1) % 1, duty = (/** @type {string} */ l) => A.blend.legs[LEGS.indexOf(l)].walk[1];
+
+	it('a paw stays where it landed for as long as it carries', () => {
+		for (const l of LEGS) {
+			/** @type {any} */ let from = null;
+			for (const p of pictures) {
+				const u = since(p, l);
+				if (u < 0.02 || u > duty(l) - 0.03) { from = null; continue; }
+				from ??= p.paw[l];
+				expect(Math.hypot(p.paw[l][0] - from[0], p.paw[l][2] - from[2]) * 1000, l + ' place').toBeLessThan(3);
+				expect(Math.abs(p.paw[l][1]) * 1000, l + ' height').toBeLessThan(3);
+			}
+		}
+	});
+
+	it('the trunk sinks onto a front paw that has just landed and is highest over it', () => {
+		const bins = Array.from({ length: 20 }, () => /** @type {number[]} */ ([]));
+		for (const p of pictures) bins[Math.floor(((since(p, 'FL') * 2) % 1) * 20)].push(p.more.trunk);
+		const c = bins.map((b) => b.reduce((a, v) => a + v, 0) / b.length), low = Math.min(...c), high = Math.max(...c);
+		expect((high - low) / A.H).toBeGreaterThan(0.015);
+		expect((high - low) / A.H).toBeLessThan(0.04);
+		expect((c.indexOf(low) + 0.5) / 40).toBeLessThan(0.13);
+		expect((c.indexOf(high) + 0.5) / 40).toBeGreaterThan(0.25);
+	});
+
+	it('a lifted leg folds: wrist and elbow, hock and knee, and the paw is open again before it lands', () => {
+		for (const l of LEGS) for (const j of [0, 1]) {
+			const mean = (/** @type {number} */ a, /** @type {number} */ b) => { const v = pictures.filter((p) => since(p, l) >= a && since(p, l) < b).map((p) => p.more.joint[l][j]); return v.reduce((x, y) => x + y, 0) / v.length; };
+			const d = duty(l), air = Array.from({ length: 8 }, (_, i) => mean(d + ((1 - d) * i) / 8, d + ((1 - d) * (i + 1)) / 8)), least = Math.min(...air), lift = mean(d - 0.04, d), what = l + (j ? ' wrist or hock' : ' elbow or knee');
+			expect(lift - least, what + ' folds in the air').toBeGreaterThan(18);
+			expect(air.indexOf(least), what + ': not at the very end').toBeLessThan(6);
+			if (j) expect(Math.abs(mean(0.95, 1) - mean(d * 0.4, d * 0.6)), what + ' open again').toBeLessThan(12);
+		}
+	});
+
+	it('a paw comes down slowly', () => {
+		for (const l of LEGS) for (let i = 2; i < pictures.length; i++) if (since(pictures[i], l) < since(pictures[i - 1], l)) // it lands in this picture; the two before it = 1/30 s
+			expect(((pictures[i - 2].paw[l][1] - pictures[i].paw[l][1]) * FPS) / 2, l + ' m/s').toBeLessThan(0.4);
+	});
+});
+
 describe('the legs in the graph', () => {
 	const graph = () => animal('wolf').graph;
 	it('are kept whole', () => {

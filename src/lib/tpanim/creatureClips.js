@@ -111,8 +111,8 @@ export const STYLE = {
 	walkNeck: -0.52, walkTrail: 0.1, // the hind leg stays down until it is stretched behind
 	walkDuty: { F: 0.68, H: 0.64 }, // share of a stride each foot stands
 	walkRoll: 0.105, walkChest: 0.06, // hips and chest lean, each over its own legs: the back twists between them
-	walkReach: 0.16, walkBlade: 0.2, walkDrop: 0.05, walkLow: 0.045, // to let a paw reach the shoulder blade slides forward and down, and the chest hangs a little
-	 walkTrack: 0.085, walkNod: 0, // how far the front paws reach (above), how far each foot closes in on the middle line, how much the head nods (nearly nothing)
+	walkReach: 0.21, walkBlade: 0.26, walkDrop: 0.03, walkLow: 0.055, walkSink: 0.0115, // to let a paw reach the shoulder blade slides forward and down, and the chest hangs a little
+	 walkTrack: 0.085, walkNod: -0.02, // how far the front paws reach (above), how far each foot closes in on the middle line, how much the neck gives against the sinking chest, so that the head stays calm
 	sitBody: 0.86, // pitch of the trunk when sitting
 	sitHip: 0.272, // hip joint height when sitting, in shoulder heights
 	sitFront: -0.2, sitHind: 0.47, // how far the feet step, in shoulder heights
@@ -130,7 +130,7 @@ export const STYLE = {
 export const ANIMALS = {
 	wolf: {},
 	cat: {
-		tailLate: 0.95, walkTime: 0.8, walkBlade: 0.24, walkDuty: { F: 0.6, H: 0.55 }, walkStride: 1.56, walkNeck: -0.55, walkTrail: 0.045, walkReach: 0.2, tailWalk: -0.95, tailWave: 1.3,
+		tailLate: 0.95, walkTime: 0.8, walkBlade: 0.24, walkDuty: { F: 0.565, H: 0.54 }, walkStride: 1.56, walkNeck: -0.55, walkTrail: 0.045, walkReach: 0.235, tailWalk: -0.95, tailWave: 1.3,
 		runTime: 0.4667, runStride: 2.1, runNeck: -0.48, runBob: 0.012, runLow: 0.16, runReach: 0.09, runBlade: 0.06, runSway: 0.08, runLoose: 1, tailTrot: -0.5, tailRun: -0.15,
 		sprintTime: 0.4333, sprintStride: 3.9, sprintPhase: { HL: 0, HR: 0.1, FR: 0.59, FL: 0.71 }, sprintDuty: { H: 0.25, F: 0.22 }, sprintLift: { F: 0.3, H: 0.32 },
 		sprintFlex: 0.62, sprintRock: 0.08, sprintNeck: -0.62, sprintLow: 0.06,
@@ -166,6 +166,39 @@ function frameTurn(a, s, b, t) {
 		return new Matrix4().makeBasis(x, new Vector3().crossVectors(z, x), z);
 	};
 	return new Quaternion().setFromRotationMatrix(basis(b, t).multiply(basis(a, s).transpose()));
+}
+
+/**
+ * Turn the foot so that its joint (wrist or hock) has the angle the step asks for: `bend` = degrees more open (+) or folded (-)
+ * than at rest. The leg above follows from where the toes are, so a lifted paw folds the whole leg like a real one.
+ * @param {any} M @param {string} l @param {Dict} f @param {Vector3} hip @param {Vector3} tip @param {number} side
+ */
+function bendFoot(M, l, f, hip, tip, side) {
+	const { J } = M, [U, L, F, T] = legBones(l), front = l[0] === 'F';
+	const flat = (/** @type {Vector3} */ a, /** @type {Vector3} */ b) => [a.x - b.x, a.y - b.y];
+	const [tx, ty] = flat(M.tip[l], J[T].p), [fx, fy] = flat(J[T].p, J[F].p);
+	const l1 = J[L].p.distanceTo(J[U].p), l2 = J[F].p.distanceTo(J[L].p), across = tip.z - hip.z;
+	const [lx, ly] = flat(J[L].p, J[F].p), way = Math.sign(lx * fy - ly * fx) || 1;
+	// 0 .. 2 pi, on the side it folds to at rest: past straight it goes on over pi
+	const between = (/** @type {number} */ ax, /** @type {number} */ ay, /** @type {number} */ bx, /** @type {number} */ by) => (atan2(way * (ax * by - ay * bx), ax * bx + ay * by) + TAU) % TAU;
+	const want = between(lx, ly, fx, fy) + (f.bend * Math.PI) / 180;
+	const toeFor = (/** @type {number} */ a) => mix(f.toe, a + f.droop, f.loose);
+	const angle = (/** @type {number} */ a) => {
+		const t = toeFor(a), ax = tip.x - (tx * cos(t) - ty * sin(t)) - (fx * cos(a) - fy * sin(a)), ay = tip.y - (tx * sin(t) + ty * cos(t)) - (fx * sin(a) + fy * cos(a));
+		const vx = hip.x - ax, vy = hip.y - ay, d = clamp(hypot(vx, vy, across), abs(l1 - l2) * 1.05, (l1 + l2) * 0.9985);
+		// from the foot joint to the knee: towards the hip, turned to the side the knee is on (elbow behind, knee in front)
+		const c = acos(clamp((l2 * l2 + d * d - l1 * l1) / (2 * l2 * d), -1, 1)) * (front ? 1 : -1), h = atan2(vy, vx) + c;
+		return between(cos(h), sin(h), fx * cos(a) - fy * sin(a), fx * sin(a) + fy * cos(a));
+	};
+	// a front paw folds, a hind foot opens, the further it turns back
+	let a = -1.7, b = 1.1;
+	for (let i = 0; i < 18; i++) {
+		const c = (a + b) / 2;
+		if (angle(c) < want === front) a = c;
+		else b = c;
+	}
+	f.foot = (a + b) / 2;
+	f.toe = toeFor(f.foot);
 }
 
 /**
@@ -208,6 +241,7 @@ export function solve(M, pose) {
 		// foot: the toe tip is placed, the toe turns about it, the foot stands on the toe
 		const yaw = qy(-side * f.yaw);
 		const tip = M.tip[l].clone().add(new Vector3(f.x, f.y, side * f.z));
+		if (f.bend !== undefined) bendFoot(M, l, f, P[U], tip, side);
 		D[T] = yaw.clone().multiply(qz(f.toe));
 		P[T] = tip.clone().sub(M.tip[l].clone().sub(J[T].p).applyQuaternion(D[T]));
 		D[F] = yaw.clone().multiply(qz(f.foot));
@@ -415,14 +449,18 @@ function step(front, u, duty, reach, lift, K) {
 	const g = u < duty ? (u / duty) * 0.5 : 0.5 + ((u - duty) / (1 - duty)) * 0.5; // 0..0.5 down, 0.5..1 in the air
 	f.foot = K.foot(g);
 	f.toe = K.toe(g);
+	if (K.bend) (f.bend = K.bend(g)), (f.droop = K.droop), (f.loose = f.air ?? 0);
 	return { z: 0, yaw: 0, splay: 0, ...f };
 }
 /** @type {Record<string, Record<string, Dict>>} */
 const GAIT = {
 	walk: {
 		// the wrist folds and opens in one soft wave
-		F: { match: 0.85, set: 0.1, arc: curve([[0, 0], [0.1, 0.4], [0.38, 1], [0.7, 0.8], [0.88, 0.46], [1, 0]]), foot: curve([[0, 0.2], [0.25, -0.02], [0.42, -0.36], [0.5, -0.66], [0.6, -1.02], [0.68, -1.08], [0.8, -0.6], [0.92, 0.12]], true), toe: curve([[0, 0.02], [0.05, 0], [0.33, 0], [0.5, -0.6], [0.6, -1.0], [0.68, -1.1], [0.8, -0.66], [0.94, 0.08]], true) },
-		H: { match: 0.85, set: 0.1, arc: curve([[0, 0], [0.1, 0.4], [0.38, 1], [0.7, 0.78], [0.88, 0.46], [1, 0]]), foot: curve([[0, 0.2], [0.25, 0], [0.4, -0.45], [0.5, -0.95], [0.6, -1.1], [0.78, -0.4], [0.93, 0.2]], true), toe: curve([[0, 0.02], [0.05, 0], [0.3, 0], [0.5, -0.8], [0.6, -1.1], [0.78, -0.5], [0.95, 0.1]], true) }
+		F: { match: 0.85, set: 0.12, arc: curve([[0, 0], [0.12, 0.35], [0.45, 1], [0.7, 0.66], [0.86, 0.26], [0.95, 0.06], [1, 0]]), foot: curve([[0, 0.2], [0.25, -0.02], [0.42, -0.36], [0.5, -0.66], [0.6, -1.02], [0.68, -1.08], [0.8, -0.6], [0.92, 0.12]], true), toe: curve([[0, 0.02], [0.05, 0], [0.4, 0], [0.5, -0.42], [0.6, -1.0], [0.68, -1.1], [0.8, -0.66], [0.94, 0.08]], true),
+			bend: curve([[0, -7], [0.25, -5], [0.4, -8], [0.46, -22], [0.5, -30], [0.6, -50], [0.64, -50], [0.8, -16], [0.92, -6]], true), droop: -0.45 },
+		H: { match: 0.85, set: 0.12, arc: curve([[0, 0], [0.12, 0.35], [0.45, 1], [0.7, 0.68], [0.86, 0.26], [0.95, 0.06], [1, 0]]), foot: curve([[0, 0.2], [0.25, 0], [0.4, -0.45], [0.5, -0.95], [0.6, -1.1], [0.78, -0.4], [0.93, 0.2]], true), toe: curve([[0, 0.02], [0.05, 0], [0.3, 0], [0.5, -0.8], [0.6, -1.1], [0.78, -0.5], [0.95, 0.1]], true),
+			// the hock gives as the leg takes the weight, opens to push off, and folds up in the air together with the knee
+			bend: curve([[0, 0], [0.08, -5], [0.25, -4], [0.37, 2], [0.5, 17], [0.55, 15], [0.67, -5], [0.79, -15], [0.9, -2]], true), droop: -0.45 }
 	},
 	trot: {
 		F: { match: 0.7, set: 0.08, arc: curve([[0, 0], [0.32, 1], [0.6, 0.76], [0.88, 0.32], [1, 0]]), foot: curve([[0, 0.28], [0.22, 0], [0.42, -0.42], [0.5, -0.8], [0.62, -1.25], [0.74, -0.7], [0.84, 0.05], [0.94, 0.3]], true), toe: curve([[0, 0.03], [0.05, 0], [0.32, 0], [0.5, -0.8], [0.62, -1.3], [0.74, -0.8], [0.86, -0.05], [0.95, 0.12]], true) },
@@ -458,23 +496,23 @@ function walk(M, part = 1) {
 		for (const l of LEGS) {
 			const fr = l[0] === 'F', duty = st.walkDuty[l[0]], c = t - WALK[l] + 1, i = Math.floor(c), u = c - i, k = ramp(u, duty, 1); // k = on the way to the next landing
 			const sd = l[1];
-			p.feet[l] = step(fr, u, duty, stride * duty, H * (fr ? 0.085 : 0.08) * work * (1 + 0.16 * vary(l, i, 0)), GAIT.walk[l[0]]);
-			p.feet[l].x += (fr ? st.walkReach : 0.03 - st.walkTrail) * H * work;
+			p.feet[l] = step(fr, u, duty, stride * duty, H * (fr ? 0.045 : 0.05) * work * (1 + 0.16 * vary(l, i, 0)), GAIT.walk[l[0]]);
+			p.feet[l].x += (fr ? st.walkReach : 0.012 - st.walkTrail) * H * work;
 			p.feet[l].z = H * (0.03 * swing(u, duty) - st.walkTrack + 0.01 * mix(vary(l, i, 1), vary(l, i + 1, 1), k)); // the feet close in on the middle line
-			if (fr) (p.slide[sd] = clamp(p.feet[l].x * (p.feet[l].x > 0 ? 1.5 * st.walkBlade : 0.24), -0.09 * H, st.walkBlade * H)), (p.rise[sd] = H * work * (0.055 * (ramp(u, 0.12, 0.36) * (1 - ramp(u, duty - 0.12, duty + 0.1)) - 0.4) - st.walkDrop * (u < duty ? 1 - ramp(u, 0.08, 0.36) : ramp(u, duty + (1 - duty) * 0.4, 1))));
+			if (fr) (p.slide[sd] = clamp(p.feet[l].x * (p.feet[l].x > 0 ? 1.5 * st.walkBlade : 0.24), -0.09 * H, st.walkBlade * H)), (p.rise[sd] = H * work * (0.045 * (ramp(u, 0.12, 0.36) * (1 - ramp(u, duty - 0.12, duty + 0.1)) - 0.4) - st.walkDrop * (u < duty ? 1 - ramp(u, 0.08, 0.36) : ramp(u, duty + (1 - duty) * 0.55, 1))));
 		}
 		const a = TAU * t;
-		// each half falls as its foot takes the weight and rises over it
-		p.hip = [M.hipX, M.hipY - H * 0.02 + H * 0.012 * work * sin(2 * a - 0.9), -H * 0.016 * cos(a - TAU * 0.31)]; // over the leg that stands
-		p.shoulderY = M.H - H * st.walkLow + H * 0.009 * work * sin(2 * a + 2.2);
+		// each half sinks onto the foot that has just landed and rises over it as over a pole: lowest 0.06 of a stride after it lands, highest in the middle of its stand
+		p.hip = [M.hipX, M.hipY - H * 0.02 + H * 0.011 * work * sin(2 * a - 2.3), -H * 0.016 * cos(a - TAU * 0.31)]; // over the leg that stands
+		p.shoulderY = M.H - H * st.walkLow + H * st.walkSink * work * sin(2 * a + 0.57);
 		// hips and shoulders turn with their own legs: the side whose foot lands is ahead
 		const hy = -0.08 * work * cos(a), cy = -0.045 * work * cos(a - TAU * WALK.FL);
 		p.Hips = [st.walkRoll * work * sin(a - 0.4), 0, hy];
 		const lean = st.walkChest * work * sin(a - TAU * WALK.FL - 0.4);
 		p.Spine = [(p.Hips[0] + lean) / 2, 0, (hy + cy) / 2];
 		p.Chest = [lean, 0, cy];
-		// the head goes down as each front foot lands; it also wanders and looks about over the whole loop
-		const nod = st.walkNod * (1 + 0.25 * sin(slow + 1)) * sin(2 * a + 0.9), gaze = 0.16 * sin(slow) + 0.06 * sin(2 * slow + 1);
+		// the neck holds the head level while the chest sinks and rises; it also wanders and looks about over the whole loop
+		const nod = st.walkNod * (1 + 0.25 * sin(slow + 1)) * sin(2 * a + 0.57), gaze = 0.16 * sin(slow) + 0.06 * sin(2 * slow + 1);
 		p.Neck = [0, st.walkNeck + nod + 0.03 * sin(slow + 2), 0.4 * cy + 0.3 * gaze];
 		p.Neck2 = [0, st.walkNeck * 0.6 + nod * 0.6, 0.15 * cy + 0.6 * gaze];
 		p.Head = [0.025 * sin(a) - 0.12 * gaze, -0.03 - nod * 0.3, 0.012 * sin(a) + gaze];

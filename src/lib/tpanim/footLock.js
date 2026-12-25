@@ -7,7 +7,8 @@
 import { Quaternion, Vector3 } from 'three';
 
 /** the first and the last part of a paw's way through the air: it goes straight up from its place, and straight down onto the next */
-const RISE = 0.1, SINK = 0.12;
+const RISE = 0.1, SINK = 0.24;
+const soft = (/** @type {number} */ k) => ((k = Math.min(1, Math.max(0, k))), k * k * (3 - 2 * k));
 
 /** @typedef {{bones: string[], tip: number[], ground: number}} LegSpec upper, lower, foot and toe bone; where the paw ends, in the toe bone's space; its height at rest in the model's space */
 /** @typedef {{b: any[], spec: LegSpec, front: boolean, side: number, len: number, a: Vector3, hold: Vector3 | null, off: Vector3, from: Vector3, step: number, down: boolean, high: number, was: Quaternion[] | null}} Leg */
@@ -16,7 +17,7 @@ const STEP_S = 0.24; // one catching-up step
 const SETTLE_S = 0.07; // how fast a paw in the air goes back to its clip
 /** in leg lengths: when a standing paw may step while the body moves, once it stands, when it must, and what is no walking at all */
 const FAR = 0.26, HOME = 0.03, MUST = 0.5, GONE = 1.6;
-const LOW = 0.009, LIFT = 0.1, CLEAR = 0.06; // when a paw counts as down if only its height tells; how high a catching-up step goes; the least a paw in the air is off the ground
+const LOW = 0.009, LIFT = 0.1, CLEAR = 0.05; // when a paw counts as down if only its height tells; how high a catching-up step goes; the least a paw in the air is off the ground
 
 const _u = new Vector3(), _l = new Vector3(), _f = new Vector3(), _to = new Vector3(), _n = new Vector3(), _v = new Vector3(), _w = new Vector3(), _up = new Vector3(), _by = new Vector3();
 const _q = new Quaternion(), _p = new Quaternion(), _keep = new Quaternion(), _r = new Quaternion();
@@ -103,7 +104,7 @@ export function plantFeet(feet, dt, speed, air = null) {
 		const high = g.a.dot(_up) - base - g.spec.ground * scale, up = air?.[i] ?? -1;
 		g.down = air ? up < 0 : high < LOW * g.len;
 		// two clips mixed: a paw that stands is ON the ground, one in the air is clear of it
-		g.high = (g.down ? 0 : Math.max(high, up > 0 ? feet.going * CLEAR * g.len * Math.min(1, up / RISE, (1 - up) / SINK) : 0)) - high;
+		g.high = (g.down ? 0 : Math.max(high, up > 0 ? feet.going * CLEAR * g.len * soft(up / RISE) * soft((1 - up) / SINK) : 0)) - high;
 		if (g.step >= 0) continue;
 		const low = high < 0.045 * g.len, free = air && !g.down && feet.going > 0.5 && !(low && (up < RISE || up > 1 - SINK));
 		if (free || (!air && !g.down)) {

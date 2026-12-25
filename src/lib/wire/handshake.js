@@ -139,13 +139,15 @@ export function requestFullState(self, conn, opts = {}) {
 	// ...and only about the scene it held then (none put on screen here since)
 	const since = heard !== null && stampsClearedAt() <= heard ? heard : null;
 	const known = opts.known && (!agent || since !== null) ? knownForAsk(conn.peer, holdsObject, agent ? { ownSince: since } : {}) : undefined;
+	// this peer's page reloaded (hostProven) and may have restored an older copy: its flow must not replace ours
+	const keepOurs = !!self.sawReturn?.has(conn.peer);
 	sendToPeer(conn, {type: 'getobjects', count: localSceneCount(), ...(opts.arriving ? { arriving: true } : {}), ...(known ? { known } : {})})
 	noteSnapshotAsked(conn.peer)
 	// the `getstate` FEATURE: toward a peer whose link has it, ONE ask stands for every request below, answered
 	// in the same order. A link whose features are not heard yet (our own dial, before its `modules`) has no
 	// feature, so a first handshake we dial sends the requests one by one, as every link did before.
 	if (peerHas(conn.peer, 'getstate') && myFeatures().includes('getstate')) {
-		sendToPeer(conn, {type: 'getstate', ask: noteNodesAsked(conn.peer)})
+		sendToPeer(conn, {type: 'getstate', ask: noteNodesAsked(conn.peer, { keepOurs })})
 		noteNodeSyncHandshake(conn.peer)
 		return
 	}
@@ -158,7 +160,7 @@ export function requestFullState(self, conn, opts = {}) {
 			continue
 		}
 		// a reply never reverts a data write we make after this ask; `ask` = the id the reply echoes (ggp-reply-mark)
-		sendToPeer(conn, {type: 'getnodes', ask: noteNodesAsked(conn.peer)})
+		sendToPeer(conn, {type: 'getnodes', ask: noteNodesAsked(conn.peer, { keepOurs })})
 		noteNodeSyncHandshake(conn.peer) // 54i row g: a deferred ask re-arms the nodesync join window
 	}
 }

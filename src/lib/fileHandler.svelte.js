@@ -475,7 +475,7 @@ export async function exportGltfQuest(roots, filename, excludeLocal = false) {
  * which is never in the scene. The seam exists so the prefab path reuses this module's
  * whole ritual (parkAnimatedAtBase, the `userData.origin` bake on CLONES, the animation
  * bake) instead of growing a second copy of it that would drift.
- * `{ onlyVisible: false }` in the options because a prefab captured with a hidden child still contains it —
+ * `{ onlyVisible: false }` in the options because a prefab captured with a hidden child still contains it:
  * dropping it silently is the documented GLTFExporter trap.
  * @param {any} roots one root or an array of them @param {string=} filename
  * @returns {boolean} false when there was nothing to export

@@ -168,3 +168,18 @@ export function runParkHooks() {
 		poses();
 	};
 }
+
+/** @type {(() => PoseUndo | null | void) | null} */
+let runStartPark = null;
+/** physics.js: how to put things where they stood when the run began @param {() => PoseUndo | null | void} fn */
+export function registerRunStartPark(fn) {
+	runStartPark = fn;
+}
+/**
+ * For a SAVE only (a person who joins must see where things are now), and only while nothing else runs: physics goes on
+ * writing places, so call the result in the same task. @returns {(() => void) & {nodes: any[]}}
+ */
+export function parkForSave() {
+	const undo = runStartPark?.();
+	return Object.assign(() => undo?.(), { nodes: [...(undo?.nodes ?? [])] });
+}

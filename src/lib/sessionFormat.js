@@ -20,6 +20,7 @@ import { usedNodeLibrary } from './nodes/library/libraryState.js'; // LIB-01
 import { stampNodeVersions } from './nodes/index.js'; // 2.0-n3c: per-node `v`
 import { serializeNode, serializeEdge } from './nodesHandler';
 import { parkAnimatedAtBase } from './flowRuntime';
+import { parkForSave } from './parkHooks.js'; // a leaf
 import { withCleanView } from './cleanView'; // 50-window (C2): thumbnails without the editor's scaffolding
 import { isPristinePackRef, stubElementOf } from './packRefs';
 // B7: a spawner's copies exist only while the world runs — never in a scene file
@@ -223,6 +224,7 @@ export function buildSessionPayload(name, opts = {}) {
 	// sessions store animation BASE poses, not the current swing (88);
 	// toJSON + thumbnail read the graph synchronously
 	const restore = parkAnimatedAtBase();
+	const unstart = parkForSave(); // and, while physics runs, the places things started from
 	const animatedUuids = animatedImportUuids(group);
 	try {
 		// FORM-09: written THROUGH the field table (format/sceneFields.js): its key order, an unset
@@ -259,6 +261,7 @@ export function buildSessionPayload(name, opts = {}) {
 			})
 		});
 	} finally {
+		unstart();
 		restore();
 	}
 }

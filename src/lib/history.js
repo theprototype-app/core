@@ -162,7 +162,7 @@ registerHistoryMerge('aibatch', {
 /** @type {import('svelte/store').Writable<any[]>} exported READ-ONLY (tests/debug) */
 export const undoStack = writable([]);
 /** @type {import('svelte/store').Writable<any[]>} */
-const redoStack = writable([]);
+export const redoStack = writable([]);
 
 export const canUndo = derived(undoStack, (stack) => stack.length > 0);
 export const canRedo = derived(redoStack, (stack) => stack.length > 0);

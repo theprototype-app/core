@@ -17,9 +17,11 @@ import {
 	animatedImportKind,
 	restRowsOf,
 	replaceAnimatedBytes,
+	boneHooks,
 	setAnimationState,
 	animatedObjects
 } from '../animatedImports';
+import { followBone } from './constraintEdit.js';
 import { isGlb } from '../download/glbEdit.js';
 import * as ops from './rigOps.js';
 import { normalizeWeights, brushWeights } from './weightsCore.js';
@@ -27,6 +29,14 @@ import { addProvenance } from '../provenance.js';
 import { APP_VERSION } from '../version';
 
 const HELPER_NAME = 'rig-fix-helpers';
+
+// a renamed bone is found by its place in the bone tree: the parser cleans names and tells twins apart
+boneHooks.follow = (uuid, step) => {
+	if (!step.renamed) return followBone(uuid, step);
+	const { from, row } = step.renamed;
+	const to = restRowsOf(uuid)[row]?.name;
+	return to && to !== from ? followBone(uuid, { rename: [from, to] }) : null;
+};
 
 /** the picked bone of the open view ('' = none) */
 export const pickedBone = writable('');
@@ -67,8 +77,9 @@ export function rigInfo(uuid) {
 /**
  * Run one file edit and send it.
  * @param {string} uuid @param {string} label @param {(bytes: ArrayBuffer) => Uint8Array | Promise<Uint8Array>} fn
+ * @param {any} [bones] what the constraints have to follow
  */
-async function runOp(uuid, label, fn) {
+async function runOp(uuid, label, fn, bones) {
 	const root = rootOf(uuid);
 	const bytes = animatedImportPayload(uuid);
 	if (!root || !bytes) return false;
@@ -90,7 +101,7 @@ async function runOp(uuid, label, fn) {
 		const ab = /** @type {ArrayBuffer} */ (
 			next.buffer.slice(next.byteOffset, next.byteOffset + next.byteLength)
 		);
-		const ok = await replaceAnimatedBytes(uuid, ab, { label });
+		const ok = await replaceAnimatedBytes(uuid, ab, { label, bones });
 		refreshHelpers(uuid);
 		pokeScene();
 		return ok;
@@ -104,7 +115,8 @@ async function runOp(uuid, label, fn) {
 
 /** rename a bone; a humanoid map fix naming it follows @param {string} uuid @param {string} bone @param {string} name */
 export async function renameBone(uuid, bone, name) {
-	const ok = await runOp(uuid, 'rename bone', (b) => ops.renameBone(b, bone, name));
+	const row = restRowsOf(uuid).findIndex((r) => r.name === bone);
+	const ok = await runOp(uuid, 'rename bone', (b) => ops.renameBone(b, bone, name), { renamed: { from: bone, row } });
 	if (ok) {
 		const { configOf, applyHumanoidConfig } = await import('../humanoid/humanoidRig.js');
 		const cfg = configOf(uuid);
@@ -127,7 +139,7 @@ export const addBone = (uuid, parent, name, offset) =>
 	runOp(uuid, 'add bone', (b) => ops.addBone(b, parent, name, offset));
 /** @param {string} uuid @param {string} bone */
 export const deleteBone = (uuid, bone) =>
-	runOp(uuid, 'delete bone', (b) => ops.deleteBone(b, bone));
+	runOp(uuid, 'delete bone', (b) => ops.deleteBone(b, bone), { drop: bone });
 /** @param {string} uuid @param {'left'|'right'} from */
 export const mirrorBones = (uuid, from) =>
 	runOp(uuid, 'mirror ' + from + ' to ' + (from === 'left' ? 'right' : 'left'), (b) => {

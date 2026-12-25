@@ -155,3 +155,85 @@ describe('the rig tool: remove all on one bone', () => {
 		expect(ids()).toEqual(['a', 'b', 'skin']);
 	});
 });
+
+describe('constraints follow a bone that is renamed or deleted', () => {
+	const OTHER = '77777777-2222-4333-8444-555555555555';
+	const limit = (id, bone) => ({ id, kind: 'limit', bone, axes: [true, false, false] });
+	const leg = (foot) => ({ foot, home: [0, 0, 0] });
+	const own = () => (root().userData.constraints ?? []).map((c) => [c.id, c.bone ?? '']);
+	const walk = () => root().userData.constraints.find((c) => c.kind === 'walk');
+	const other = () => group.getObjectByProperty('uuid', OTHER);
+	const aims = () => other().userData.constraints.map((c) => [c.id, c.target?.bone ?? '', c.pole?.bone ?? '', c.end?.bone ?? '']);
+	const steps = () => get(undoStack).length;
+	let rig, undoStack;
+
+	beforeEach(async () => {
+		rig = await import('../../src/lib/rig/rigFixes.js');
+		({ undoStack } = await import('../../src/lib/history'));
+		rig.closeSession('');
+		root().userData.constraints = [limit('a', 'A'), limit('b', 'B'), { id: 'w', kind: 'walk', hull: 'B', legs: [leg('A'), leg('B')] }, limit('b2', 'B')];
+		const box = new THREE.Group();
+		box.uuid = OTHER;
+		box.userData.constraints = [
+			{ id: 't', kind: 'lookat', target: { uuid: ID, bone: 'B' } },
+			{ id: 'p', kind: 'ik2', target: { uuid: ID, bone: 'A' }, pole: { uuid: ID, bone: 'B' } },
+			{ id: 's', kind: 'stroke', target: { uuid: ID }, end: { uuid: ID, bone: 'B' } },
+			{ id: 'x', kind: 'lookat', target: { uuid: PARENT, bone: 'B' } } // another object's B
+		];
+		group.add(box);
+		sent.length = 0;
+	});
+
+	it('rename: every constraint that named it names the new one, in one step, here and for peers', async () => {
+		const before = steps();
+		expect(await rig.renameBone(ID, 'B', 'Left Hand')).toBe(true);
+		const name = root().getObjectByName('Left_Hand')?.name; // as the parser writes it
+		expect(name).toBe('Left_Hand');
+		const wantOwn = [['a', 'A'], ['b', name], ['w', ''], ['b2', name]];
+		const wantAims = [['t', name, '', ''], ['p', 'A', name, ''], ['s', '', '', name], ['x', 'B', '', '']];
+		expect(own()).toEqual(wantOwn);
+		expect({ hull: walk().hull, feet: walk().legs.map((l) => l.foot) }).toEqual({ hull: name, feet: ['A', name] });
+		expect(aims()).toEqual(wantAims);
+		expect(steps()).toBe(before + 1);
+		expect(files()).toHaveLength(1);
+		expect(files()[0].userData.constraints.map((c) => [c.id, c.bone])).toEqual(wantOwn);
+		const params = sent.filter((m) => m.type === 'objectparams' && m.parameter === 'constraints');
+		expect(params.map((m) => m.uuid)).toEqual([OTHER]); // the model's own list rides its file
+
+		undo();
+		await vi.waitFor(() => expect(files()).toHaveLength(2));
+		expect(hasBone('B')).toBe(true);
+		expect(own()).toEqual([['a', 'A'], ['b', 'B'], ['w', ''], ['b2', 'B']]);
+		expect({ hull: walk().hull, feet: walk().legs.map((l) => l.foot) }).toEqual({ hull: 'B', feet: ['A', 'B'] });
+		expect(aims()).toEqual([['t', 'B', '', ''], ['p', 'A', 'B', ''], ['s', '', '', 'B'], ['x', 'B', '', '']]);
+		redo();
+		await vi.waitFor(() => expect(files()).toHaveLength(3));
+		expect(own()).toEqual(wantOwn);
+		expect(aims()).toEqual(wantAims);
+	});
+
+	it('delete: its constraints go and come back in their places; the rest, and aims at it, are left alone', async () => {
+		const before = steps();
+		const aimed = aims();
+		expect(await rig.deleteBone(ID, 'B')).toBe(true);
+		expect(hasBone('B')).toBe(false);
+		expect(own()).toEqual([['a', 'A'], ['w', '']]);
+		expect(files()[0].userData.constraints.map((c) => c.id)).toEqual(['a', 'w']);
+		expect(aims()).toEqual(aimed);
+		expect(steps()).toBe(before + 1);
+		undo();
+		await vi.waitFor(() => expect(files()).toHaveLength(2));
+		expect(own()).toEqual([['a', 'A'], ['b', 'B'], ['w', ''], ['b2', 'B']]);
+		redo();
+		await vi.waitFor(() => expect(files()).toHaveLength(3));
+		expect(own()).toEqual([['a', 'A'], ['w', '']]);
+	});
+
+	it('undo leaves what was changed since', async () => {
+		await rig.renameBone(ID, 'B', 'Hand');
+		root().userData.constraints = [...root().userData.constraints.filter((c) => c.id !== 'a'), { ...limit('late', 'A'), mute: true }];
+		undo();
+		await vi.waitFor(() => expect(files()).toHaveLength(2));
+		expect(own()).toEqual([['b', 'B'], ['w', ''], ['b2', 'B'], ['late', 'A']]);
+	});
+});

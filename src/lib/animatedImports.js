@@ -2079,9 +2079,14 @@ export function recordAnimatedImport(root) {
 // at the same uuid, transform, config and clip state. Sent ONCE per operation (a brush stroke is
 // one operation) and undoable — the history entry holds both files.
 
+/** what else names a bone and follows it (its constraints); rigFixes.js sets it, and every step that has one was made
+ * there @type {{follow: null | ((uuid: string, step: any) => any)}} */
+export const boneHooks = { follow: null };
+
 /**
  * @param {string} uuid @param {ArrayBuffer} bytes the new file
- * @param {{history?: boolean, label?: string}} [opts]
+ * @param {{history?: boolean, label?: string, bones?: any}} [opts] `bones`: a bone renamed or deleted (followBone in
+ *   rig/constraintEdit.js), applied to the new tree before it is sent; it and its way back ride the undo entry
  */
 export async function replaceAnimatedBytes(uuid, bytes, opts = {}) {
 	const group = get(objectsGroup);
@@ -2112,6 +2117,7 @@ export async function replaceAnimatedBytes(uuid, bytes, opts = {}) {
 	await applyObjectFile(data);
 	const root = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
 	if (!root) return false;
+	const back = opts.bones ? boneHooks.follow?.(uuid, opts.bones) : null;
 	/** @type {any} */
 	const peer = get(peers);
 	if (peer) sendAnimatedImport(peer, root, { replace: true });
@@ -2120,8 +2126,8 @@ export async function replaceAnimatedBytes(uuid, bytes, opts = {}) {
 			kind: 'rigbytes',
 			uuid,
 			label: opts.label ?? 'Rig edit',
-			before: { bytes: before },
-			after: { bytes }
+			before: { bytes: before, ...(back ? { bones: back } : {}) },
+			after: { bytes, ...(back ? { bones: opts.bones } : {}) }
 		});
 	return true;
 }
@@ -2131,6 +2137,6 @@ registerHistoryKind('rigbytes', (entry, state) => {
 		showToast('Cannot undo/redo: the object no longer exists');
 		return false;
 	}
-	void replaceAnimatedBytes(entry.uuid, state.bytes, { history: false });
+	void replaceAnimatedBytes(entry.uuid, state.bytes, { history: false, bones: state.bones });
 	return true;
 });

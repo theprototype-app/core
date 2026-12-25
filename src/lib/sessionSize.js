@@ -46,11 +46,13 @@ export function isTooBigToWrite(error) {
  * @param {string} name @param {any} error @returns {string}
  */
 export function cannotOpenText(name, error) {
-	const why = error?.expandsPastMb
-		? 'its models take more than ' + error.expandsPastMb + ' MB when it is opened, which is over the limit'
-		: isTooBigToWrite(error)
-			? 'it is too big for this browser'
-			: 'it is damaged or not a scene file';
+	const why = error?.expandsPastUses
+		? 'it repeats its pictures more than ' + error.expandsPastUses + ' times, which is over the limit'
+		: error?.expandsPastMb
+			? 'its ' + (error.expandsWhat === 'pictures' ? 'pictures' : 'models') + ' take more than ' + error.expandsPastMb + ' MB when it is opened, which is over the limit'
+			: isTooBigToWrite(error)
+				? 'it is too big for this browser'
+				: 'it is damaged or not a scene file';
 	return '"' + (cleanLabel(name, 80) || 'The file') + '" was not opened: ' + why + '. Your scene did not change.';
 }
 

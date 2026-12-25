@@ -61,7 +61,7 @@
   import ReplaceModelModal from './components/menu/dialogs/ReplaceModelModal.svelte'
   // 59 T2; 102-boot-diet-3: the Edit-in-Blender card loads when something opens it (the store stays in the boot)
   import { editInBlenderCard } from '$lib/editInBlenderState'
-  // 57: Apply clip… / Download… / the Skeleton view — a tiny host, the dialogs load on open
+  // 57: Animations / Download… / the Skeleton view — a tiny host, the dialogs load on open
   import CharacterDialogs from './components/characters/CharacterDialogs.svelte'
   import PlaceholderTooltip from './components/menu/PlaceholderTooltip.svelte'
   import Flow from './components/Flow.svelte'

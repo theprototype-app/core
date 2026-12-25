@@ -9,7 +9,7 @@ import { wetOf } from '$lib/weather/rainCore.js';
 import { setObjectFur } from '$lib/fur/furActions.js';
 import { furOf, furPresetOf, FUR_COMB, FUR_PRESETS } from '$lib/fur/furCore.js';
 import { setObjectHair } from '$lib/hair/hairActions.js';
-import { hairOf, hairPresetOf, hairStyleWords, HAIR_PRESETS, HAIR_STYLES, HAIR_ALONG, HAIR_COMB } from '$lib/hair/hairCore.js';
+import { hairOf, hairPresetOf, hairStyleOf, hairStyleWords, HAIR_PRESETS, HAIR_STYLES, HAIR_ALONG, HAIR_COMB, HAIR_COLLIDE } from '$lib/hair/hairCore.js';
 import { applyShadowFlags } from '../../shadowFlags.js';
 import { isModelPart, PART_WORDS } from '../../../partKeys.js';
 import { get } from 'svelte/store';
@@ -25,7 +25,7 @@ function meshesOf(o) {
 }
 
 /** the hair look's own numbers: agent key -> record key */
-const HAIR_KEYS = /** @type {const} */ ({ hairShine: 'shine', hairSpread: 'spread', hairStrands: 'strands', hairVariation: 'variation', hairSoft: 'soft', hairClump: 'clump', hairSway: 'sway', hairAlong: 'along', hairTint: 'tint', hairLength: 'length', hairDensity: 'density', hairCurl: 'curl', hairHold: 'hold', hairVolume: 'volume', hairCover: 'cover', hairComb: 'comb', hairColor: 'color' });
+const HAIR_KEYS = /** @type {const} */ ({ hairShine: 'shine', hairSpread: 'spread', hairStrands: 'strands', hairVariation: 'variation', hairSoft: 'soft', hairClump: 'clump', hairAlong: 'along', hairTint: 'tint', hairLength: 'length', hairDensity: 'density', hairCurl: 'curl', hairHold: 'hold', hairVolume: 'volume', hairCover: 'cover', hairComb: 'comb', hairCollides: 'collide', hairSway: 'sway', hairOver: 'over', hairSoaked: 'soaked', hairColor: 'color' });
 
 /** the fur's own numbers: agent key -> record key */
 const FUR_KEYS = /** @type {const} */ ({ furLength: 'length', furDensity: 'density', furLie: 'lie', furClump: 'clump', furMessy: 'messy', furVariation: 'variation', furShine: 'shine', furSway: 'sway', furComb: 'comb', furColor: 'color', furTip: 'tip', furRule: 'rule' });
@@ -97,8 +97,11 @@ registerArea({
 				{ key: 'hairHold', label: 'Hold', type: 'number', min: 0, max: 1, note: '0 limp, 1 stands up', get: (x) => hairOf(x.userData?.hair)?.hold },
 				{ key: 'hairVolume', label: 'Volume', type: 'number', min: 0, max: 1, get: (x) => hairOf(x.userData?.hair)?.volume },
 				{ key: 'hairCover', label: 'Grows down to', type: 'number', min: 0.05, max: 1, note: 'share of the height, from the top', get: (x) => hairOf(x.userData?.hair)?.cover },
-				{ key: 'hairSway', label: 'Moves in the wind', type: 'number', min: 0, max: 1, get: (x) => hairOf(x.userData?.hair)?.sway },
-				{ key: 'hairComb', label: 'Combed', type: 'enum', options: [...HAIR_COMB], get: (x) => hairOf(x.userData?.hair)?.comb }
+				{ key: 'hairComb', label: 'Combed', type: 'enum', options: [...HAIR_COMB], get: (x) => hairOf(x.userData?.hair)?.comb },
+				{ key: 'hairCollides', label: 'Hair collides with', type: 'enum', options: [...HAIR_COLLIDE], note: 'chosen = the body and what the person picked in the Inspector', get: (x) => hairOf(x.userData?.hair)?.collide },
+				{ key: 'hairSway', label: 'Moves in the wind', type: 'number', min: 0, max: 1, note: '0 calm, 0.5 as it comes, 1 swings out with every gust', get: (x) => hairOf(x.userData?.hair)?.sway },
+				{ key: 'hairOver', label: 'Hair over the face and head', type: 'number', min: 0, max: 1, note: 'in wind: 0 a clear face, 1 locks wrap over', get: (x) => hairOf(x.userData?.hair)?.over },
+				{ key: 'hairSoaked', label: 'Wet hair, tidy to soaked', type: 'number', min: 0, max: 1, note: 'only shows on wet hair', get: (x) => hairOf(x.userData?.hair)?.soaked }
 			);
 		if (!o.isLight)
 			f.push(

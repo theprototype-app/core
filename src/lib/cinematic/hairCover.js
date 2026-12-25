@@ -66,6 +66,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 	// ---- hairs in the way (hairShader.js hsCounted, hsHits)
 	const [skullAt, skullTurn, skullWide] = [u.hsSkullAt, u.hsSkullTurn, u.hsSkullWide].map((x) => uniform(x.value)); // where the head is
 	const uneven = uniform(0).onRenderUpdate(() => u.hsUneven.value);
+	const curls = uniform(0).onRenderUpdate(() => u.hsCurls.value);
 	const [countAt, countTurn, round] = [u.hsCountAt, u.hsCountTurn, u.hsRound].map((x) => uniform(x.value));
 	const edgeZ = 1 / u.hsCount.value.image.depth;
 	const [countAtB, goes] = u.hsGoes ? [uniform(u.hsCountAtB.value), uniform(1).onRenderUpdate(() => u.hsGoes.value)] : [null, null];
@@ -123,7 +124,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 		const front = swept.mul(float(1).sub(smoothstep(0.6, 1, less))).toVar();
 		const hem = select(fine, 0, front.mul(float(1).sub(smoothstep(0.7, 1, edge)))).toVar(); // hairShader.js: the hairs of a forehead run into their lock
 		const thinned = mix(smoothstep(0.25, 1, edge), 1, max(smoothstep(0.85, 0.95, view.w).mul(smoothstep(0.1, 0.6, wet)).mul(0.85), front).mul(step(0.05, edge))).toVar(); // hairShader.js
-		const snug = wet.mul(float(1).sub(drenched.sub(split).mul(0.6))).mul(smoothstep(0.45, 0.8, reach.div(tall))).mul(float(1).sub(smoothstep(guide4.w.mul(0.6).add(0.2), guide4.w.mul(0.75).add(0.5), t.mul(reach).div(tall)))).toVar();
+		const snug = wet.mul(float(1).sub(drenched.sub(split).mul(0.6))).mul(smoothstep(0.45, 0.8, reach.div(tall))).mul(float(1).sub(smoothstep(guide4.w.mul(0.6).add(0.2), guide4.w.mul(0.75).add(0.5), t.mul(reach).div(tall)))).mul(float(1).sub(curls)).toVar();
 		const held = wet.mul(smoothstep(0.45, 0.8, reach.div(tall))).mul(float(1).sub(smoothstep(guide4.w.mul(0.6).mul(float(1).sub(split.mul(0.7))).add(0.2), guide4.w.mul(0.75).mul(float(1).sub(split.mul(0.7))).add(0.5), t.mul(reach).div(tall)))).toVar(); // hairShader.js
 		const gather = select(bed, select(thread.greaterThan(2.5), 0.3, max(guide4.w, split)), 1).mul(float(1).sub(snug.mul(0.9))).mul(thinned).toVar(); // hairShader.js hsGather
 		// near its root a hair turns its guides' way with the scalp (hairShader.js hsWay)

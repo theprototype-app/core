@@ -439,6 +439,7 @@ export function growWetCurls({
 		hsSkullAt: own.hsSkullAt,
 		hsSkullTurn: own.hsSkullTurn,
 		hsUneven: own.hsUneven,
+		hsCurls: own.hsCurls,
 		hsSkullWide: own.hsSkullWide,
 		hsForm: { value: new THREE.Vector4() },
 		hsView: { value: new THREE.Vector4(1000, R - 1, N, 0.45) },

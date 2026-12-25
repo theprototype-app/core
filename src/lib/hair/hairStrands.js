@@ -143,7 +143,7 @@ const TUCK = { near: 1.1, from: 0.2, over: 0.26 };
 /** a soaked crop's: the same, of the short back that lies flat on the skin (lieDown): just under it, or it stands off the outline */
 const LIES = { near: -0.12, from: 0.24, over: 0.12 };
 /** Soaked, how a cut shines: thin white glints on its locks (0 = the soft tinted shine alone), how much of that soft shine stays, how much darker and greyer than its pigment the water makes it @type {Record<string, number[]>} */
-const GLOSS = { bob: [1, 0.12, 0.14], long: [1, 0.22, 0.24], curly: [0.4, 0.7, 0.3], crop: [1, 0.3, 0.32] };
+const GLOSS = { bob: [1, 0.12, 0.14], long: [1, 0.22, 0.24], curly: [0.5, 0.45, 0.24], crop: [1, 0.3, 0.32] };
 
 /** @param {import('./hairCore.js').Hair} h @param {string} tier @param {number} heads */
 export const strandKey = (h, tier, heads) => SHAPE.map((k) => h[k]).join() + (h.curl > 0.15) + (h.curl > 0.5) + CUTS[cutOf(h)].lock + CUTS[cutOf(h)].loose + tier + Math.ceil(heads / LEVEL[/** @type {'pc'} */ (tier)].heads);
@@ -551,6 +551,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hsSkullAt: { value: new THREE.Matrix4() },
 		hsSkullTurn: { value: new THREE.Matrix3() },
 		hsUneven: { value: 0 },
+		hsCurls: { value: 0 },
 		hsSkullWide: { value: new THREE.Vector4(field.cell[0] * field.size, field.cell[1] * field.size, field.cell[2] * field.size, 1) },
 		hsLight: { value: [new THREE.Vector4(), new THREE.Vector4()] },
 		hsSunny: { value: 2 },
@@ -1385,7 +1386,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		if (lead !== told) for (let i = 0; i < count; i++) rows[(i * W + R) * 4 + 3] = lead[i];
 		told = lead;
 		u.hsSplit.value = lead === hung ? u.hsSoaked.value : 0;
-		u.hsThread.value = ['bob', 'curly', 'long', 'swept'].includes(cutOf(now)) ? (['bob', 'curly'].includes(cutOf(now)) ? 0 : 1) : cutOf(now) === 'crop' ? 3 : 2; // on a bob the thread drew pale blobs at the temple
+		u.hsThread.value = ['bob', 'curly', 'long', 'swept'].includes(cutOf(now)) ? asCurled(now, (cut) => +(cut !== 'bob')) : cutOf(now) === 'crop' ? 3 : 2; // on a bob the thread drew pale blobs at the temple. Without it a wet curl's thin hairs broke into dots
+		u.hsUneven.value = 0.5 * Math.max(smooth(0.75, 1, now.curl), wet * smooth(0.45, 0.75, now.curl)); // wet, locks stand apart: two in step drew a diamond beside a face
 		const tall = height * scale;
 		u.hsTall.value = tall;
 		// wide enough that the coat covers: about ten hairs over every place
@@ -1870,6 +1872,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			relock();
 		}
 		// a bob as it comes is the same picture it always was: it minds the head from a little more curl on
+		u.hsCurls.value = curledAt(h);
 		u.hsUneven.value = 0.5 * smooth(0.75, 1, h.curl);
 		u.hsSkullWide.value.w = straightCutOf(h) === 'bob' ? smooth(0.05, 0.15, h.curl) : 1;
 		u.hsCut.value.set(asCurled(h, (cut) => CUTS[cut].taper), asCurled(h, (cut) => CUTS[cut].short), crowd, asCurled(h, (cut) => CUTS[cut].wave));

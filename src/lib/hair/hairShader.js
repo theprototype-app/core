@@ -800,7 +800,8 @@ export const SKULL = /* glsl */ `
 uniform highp sampler3D hsSkull; // the way out of the head (in its own axes), how far off its skin (in them)
 uniform mat4 hsSkullAt; // the world to its place in there
 uniform mat3 hsSkullTurn; // its ways out to the world's
-uniform float hsUneven; // how unlike the curls of two locks are: 0 up to a curl of 0.75
+uniform float hsUneven; // how unlike the curls of two locks are: dry, 0 up to a curl of 0.75
+uniform float hsCurls; // 0 = its straight cut, 1 = a head of curls
 uniform vec4 hsSkullWide; // how big it is, in the head's own axes, and how much the hair minds it: 0 = not at all (a bob as it comes)
 // tight curls of one wave length swung in step, and side by side they drew a grid. A lock has its own
 float hsOwnTurns(float lock) { return 1.0 + hsUneven * (fract(lock * 11.37 + 0.31) - 0.5); }
@@ -1001,7 +1002,7 @@ void hsStrand() {
 	// it hangs while the locks over it draw together, or a nape is bare
 	// Soaked, a lock draws together where it hangs free. As long as it lies on the skull it stays broad and flat, or skin shows between it and
 	// the next: from the crown that is most of a head's height, from the nape a little. A crop has nothing that hangs free: it keeps its locks
-	float snug = hsWet * (1.0 - 0.6 * (hsSoaked - hsSplit)) * smoothstep(0.45, 0.8, reach / hsTall) * (1.0 - smoothstep(0.2 + 0.6 * aGuide.w, 0.5 + 0.75 * aGuide.w, t * reach / hsTall));
+	float snug = hsWet * (1.0 - 0.6 * (hsSoaked - hsSplit)) * smoothstep(0.45, 0.8, reach / hsTall) * (1.0 - smoothstep(0.2 + 0.6 * aGuide.w, 0.5 + 0.75 * aGuide.w, t * reach / hsTall)) * (1.0 - hsCurls); // (curls have hair behind them: spread out on the head, each hair was a dry wire of its own)
 	// a soaked bob turns into its clumps from further up than its locks draw together: the turn keeps it as far from the head as it was. Drawing
 	// together that far up pushed hair out to a corner at one side
 	float held = hsWet * smoothstep(0.45, 0.8, reach / hsTall) * (1.0 - smoothstep(0.2 + 0.6 * aGuide.w * (1.0 - 0.7 * hsSplit), 0.5 + 0.75 * aGuide.w * (1.0 - 0.7 * hsSplit), t * reach / hsTall));
@@ -1157,7 +1158,7 @@ void hsStrand() {
 		vec3 eye = toEye / far, away = normalize(p - hsRound.xyz + vec3(1e-6)), o = away - T * dot(away, T);
 		// where a hair stands on end, or curls, that side changes at every step and the line had corners: there it stays in the middle of its lock
 		curly = smoothstep(0.1, 0.5, radius * 6.2832 * turns / max(reach, 1e-5));
-		float steady = smoothstep(0.15, 0.5, length(o)) * (1.0 - 0.85 * curly);
+		float steady = smoothstep(0.15, 0.5, length(o)) * (1.0 - 0.85 * curly * (1.0 - hsCurls));
 		o = normalize(o + vec3(1e-6));
 		vec3 s = cross(T, o);
 		vec3 h = normalize(normalize(vec3(0.0, 1.0, 0.0) + 0.9 * away) + eye);

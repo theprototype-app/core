@@ -193,6 +193,7 @@ export function tickKit() {
 	kit.tick();
 	touchPickups();
 	touchRace();
+	stepChase();
 	for (const fn of tickHooks) fn();
 }
 
@@ -262,6 +263,16 @@ function touchRace() {
 		const object = group.getObjectByProperty('uuid', id);
 		return object ? object.getWorldPosition(_at).toArray() : null;
 	}, undefined, path);
+}
+
+/** kit.chase: the rules load only when a scene has a Chase wall. @type {any} */
+let chasePlay = null;
+let chaseAsked = false;
+function stepChase() {
+	if (chasePlay) return chasePlay.tickChase();
+	if (chaseAsked || !kit.impls.chase?.host.config()) return;
+	chaseAsked = true;
+	import('../chase/chasePlay.js').then((m) => (chasePlay = m)).catch(() => (chaseAsked = false));
 }
 
 /** play-viewer-plays: where a REGISTERED pickup is in THIS peer's world and how near a body must be;

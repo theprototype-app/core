@@ -44,9 +44,9 @@ const json = (v) => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
  * The host half of one behaviour's guest. `hostCtx` is the core.js context of the instance, learnt
  * from the `this` of the first stub call (core.js always calls handlers with it).
  */
-/** kit pieces that act on the whole scene (its entities, its one round and race): not for a kit's code yet
+/** kit pieces that act on the whole scene (its entities, its one round, race and chase): not for a kit's code yet
  * @type {Set<string>} */
-const SCENE_WIDE_PIECES = new Set(['kit.round', 'kit.race']);
+const SCENE_WIDE_PIECES = new Set(['kit.round', 'kit.race', 'kit.chase']);
 /**
  * 116: the capability row a kit piece is read by. A kit piece: its own row. An ENGINE piece (a game module's,
  * behaviours/engines.js): `kit.official-engine` when the module that lends it is official (built into the app, or

@@ -177,6 +177,33 @@ export const RECIPES = [
 		]
 	},
 	{
+		name: 'chase-wall',
+		when: 'a storm, smoke or an avalanche that hunts the players along a course (a flight, a run, a race), with what they see and hear of it',
+		steps: [
+			'make a Path object along the course, from the start to the end (the wall comes from behind its first point)',
+			{
+				call: 'create_flow_nodes',
+				args: {
+					graph: 'scene',
+					text: code(
+						'p = objectselector {selected: "<path uuid>"}',
+						'w = kit-chase-start {kind: "storm", speed: 26, start: 230, near: 45, far: 250, back: 190, mercy: 0.5}',
+						'p -> w.path'
+					)
+				},
+				note: 'left unwired it starts behind the players at the first Play press; wire an event into trigger to start it again. speed: a little under the player\'s own (metres per second). Whom it catches goes back to the start or the last race gate'
+			},
+			{
+				call: 'create_flow_nodes',
+				args: {
+					graph: '<uuid of the object that shows the wall>',
+					text: code('f = kit-chase-front', 'one = number {value: 1}', 'm = moveto {space: "world"}', 'f -> m.to', 'one -> m.amount')
+				},
+				note: 'the wall has no look of its own: this carries a wide dark object (or a group with rain and a Wind Zone) with it. kit-chase-dark, kit-chase-sound, kit-chase-gust, kit-chase-bits and kit-chase-shake say how much of it this player should see, hear and feel; kit-chase-gap is the distance for a meter; kit-chase-caught is the event'
+			}
+		]
+	},
+	{
 		name: 'once-per-round',
 		when: 'a star lights once per round (a second click does nothing), and a new round makes it dark again',
 		steps: [

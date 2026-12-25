@@ -96,6 +96,16 @@ export default {
 				return { __handles: { x, y } };
 			}
 		},
+		// the gliding player's own numbers (Character Controller mode glide), for meters. LOCAL, as Move Input
+		{
+			type: 'readflight', label: 'Read Flight', defaults: {},
+			sockets: { out: 'number', outHandles: { strength: 'number', flow: 'number', height: 'number' } },
+			card: 'AnimationNode',
+			eval(_node, _x, rt) {
+				const f = rt.flightNow();
+				return { __default: f?.speed ?? 0, __handles: { strength: f?.strength ?? 0, flow: f?.flow ?? 0, height: f?.at[1] ?? 0 } };
+			}
+		},
 		// possess.js as a node pair on one card. `release` is its own event input
 		// rather than a second node, because a release with no matching possession is
 		// harmless and one card keeps the pairing visible.

@@ -1,0 +1,82 @@
+// kit.chase: A WALL THAT HUNTS THE PLAYERS along a path (a storm, smoke, an avalanche).
+//
+//   the run     the kit DOCUMENT: `{off, run: {at, s, v}}` = where the front was, when, how fast. Every device works out
+//               the same place from the session clock. Written about once a second at most, by the authority.
+//   settings    LOCAL, the same on every peer: the Chase wall node (flowRuntime `configure`).
+//   the rules   chase/chaseWallCore.js, stepped by chase/chaseHost.js: LAZY (kit/runtime loads it when a scene has a wall),
+//               so this file stays small. The host writes `local.feel`, which the values read.
+//   caught      seen by the caught player's OWN device; it asks for `back` (the front goes back, never forward).
+
+import spec from './chase.spec.js';
+
+const initial = () => ({ off: false, run: null });
+const fin = (/** @type {any} */ v) => typeof v === 'number' && Number.isFinite(v);
+
+/** @param {any} r @returns {{at: number, s: number, v: number} | null} */
+const runOf = (r) => (fin(r?.at) && fin(r?.s) && fin(r?.v) && Math.abs(r.s) <= 1e6 ? { at: r.at, s: r.s, v: Math.min(240, Math.max(0, r.v)) } : null);
+
+const NONE = Object.freeze({ gap: 0, on: false, dark: 0, sound: 0, wind: 0, bits: 0, shake: 0, front: Object.freeze([0, 0, 0]), heading: 0 });
+
+export default {
+	spec,
+	initial,
+	/** @param {any} raw */
+	normalize: (raw) => ({ off: raw?.off === true, run: runOf(raw?.run) }),
+	ops: {
+		/** again from behind the players: the host sets the new run @param {any} _s */
+		start: (_s) => ({ slice: initial() }),
+		/** @param {any} _s */
+		stop: (_s) => ({ slice: { off: true, run: null } }),
+		/** the authority's own step (null = nobody plays: the next Play starts fresh) @param {any} s @param {any[]} args @param {any} ctx */
+		run(s, [raw], ctx) {
+			if (ctx.from && ctx.from !== ctx.me()) return { result: { ok: false, reason: 'the authority moves the wall' } };
+			return s.off ? { result: { ok: false, reason: 'stopped' } } : { slice: { ...s, run: runOf(raw) } };
+		},
+		/** a player starts again behind the front: it gives room @param {any} s @param {any[]} args @param {any} ctx */
+		back(s, [player, raw, caught], ctx) {
+			const next = runOf(raw);
+			if (!next || !s.run || s.off) return { result: { ok: false, reason: 'no wall' } };
+			const at = ctx.now();
+			const here = s.run.s + (s.run.v * Math.max(0, at - s.run.at)) / 1000;
+			/** @type {[string, any][]} */
+			const events = caught ? [['caught', { by: String(player || ctx.from || '').slice(0, 64) }]] : [];
+			return { slice: { ...s, run: { at, s: Math.min(here, next.s), v: next.v } }, events };
+		}
+	},
+	/** @param {any} ctx */
+	make(ctx) {
+		const feel = () => ctx.local.feel ?? NONE;
+		return {
+			start: () => ctx.request('start', []),
+			stop: () => ctx.request('stop', []),
+			gap: () => feel().gap,
+			chasing: () => feel().on,
+			dark: () => feel().dark,
+			sound: () => feel().sound,
+			gust: () => feel().wind,
+			bits: () => feel().bits,
+			shake: () => feel().shake,
+			front: () => feel().front,
+			heading: () => feel().heading,
+			on: ctx.on,
+			/** app only (not on `api.kit`): the host's side */
+			host: {
+				/** @returns {{off: boolean, run: {at: number, s: number, v: number} | null}} */
+				state: () => ctx.slice() ?? initial(),
+				config: () => ctx.local.config ?? null,
+				run: (/** @type {any} */ run) => ctx.request('run', [run]),
+				back: (/** @type {any} */ run, /** @type {boolean} */ caught) => ctx.request('back', ['', run, caught]),
+				/** @param {any} f null = no wall for this player */
+				feel: (f) => void (ctx.local.feel = f)
+			},
+			extra: {
+				/** the wall's settings, the same on every peer; null = the scene has none
+				 * @param {Record<string, any> | null} config `path` = a Path object's uuid, or `points: [[x, y, z], ...]` */
+				configure(config) {
+					ctx.local.config = config ?? null;
+					if (!config) ctx.local.feel = null;
+				}
+			}
+		};
+	}
+};

@@ -86,6 +86,7 @@ import {
 	localPlayerBody
 } from './charController';
 import { playViewSettings } from './playViewSettings.js'; // 92-input GC4 (a leaf)
+import { glidePlay } from './playViewSeam.js';
 import { gameFeelActive } from './gameFeel'; // 78 F10: a leaf (sceneStore + svelte/store)
 import { scenePhysicsState_ } from './scenePhysics'; // gaps-hud-play: the title screen rule (already in boot)
 // 78 F2/F3/F8: the pure halves of On Hover, Hover Animate and Toggle Animation (a leaf)
@@ -1378,6 +1379,28 @@ function updateRaceNodes(time, ctx) {
 		held.off();
 		raceRegistrations.delete(nodeId);
 	}
+}
+
+// --- the Chase wall node hands its settings to kit.chase, the same on every peer ---------------------
+let chaseNodesSeen = /** @type {any[] | null} */ (null);
+let chaseCheckedAt = 0;
+let chaseSig = '';
+
+/** The first Chase wall node of the scene, wired or not (a Start race node's rule). @param {number} time @param {any} ctx */
+function updateChaseNodes(time, ctx) {
+	const now = performance.now();
+	if (nodes === chaseNodesSeen && now - chaseCheckedAt < 1000) return;
+	chaseNodesSeen = nodes;
+	chaseCheckedAt = now;
+	const chase = kit.impls.chase?.extra;
+	const node = idx().ofType('kit-chase-start')[0];
+	const d = node ? resolveInputs(node, nodes, edges, time, ctx) : null;
+	const owner = node?.__graph && node.__graph !== SCENE_GRAPH ? node.__graph : null;
+	const config = d && { path: typeof d.path === 'string' && d.path && d.path !== '-None-' ? d.path : owner, kind: d.kind, speed: d.speed, start: d.start, near: d.near, far: d.far, back: d.back, wind: d.wind, mercy: d.mercy, chase: d.chase };
+	const sig = JSON.stringify(config);
+	if (!chase || sig === chaseSig) return;
+	chaseSig = sig;
+	chase.configure(config);
 }
 
 /**
@@ -6542,6 +6565,7 @@ function runTick(now) {
 	// never acknowledged (after the game nodes, so a press this frame is already asked)
 	updateTouchPickupNodes(time, ctx); // 78 F12: before the touch check tickKit runs
 	updateRaceNodes(time, ctx); // gaps G2: the same, for race gates
+	updateChaseNodes(time, ctx);
 	tickKit();
 	if (paused && !ownLive) toView();
 	// 36 (U10): triggers wired INTO a behaviour's declared inputs run its handlers (authority)
@@ -6981,6 +7005,7 @@ const RT = {
 	noteLiveSway: (key) => liveSway.add(key),
 	softNow,
 	windNow,
+	flightNow: () => glidePlay()?.now() ?? null,
 	noteTweenRead,
 	originOffsetOf,
 	originPivotOf,

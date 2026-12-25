@@ -11,6 +11,7 @@ import { runtimeNow } from './moduleSDK';
 import { normalizeBehavior } from './behaviorCore';
 import { normalizeLayerFields, layersOf, poseLayers, stopLayers } from './tpanim/clipLayers.js';
 import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
+import { markConstraintsDirty } from './rig/constraintHub.js'; // 102 M7
 import { setReparsedRootTest, partRootLanded } from './partKeys.js'; // 199: authored sets on a re-parsed model's inner nodes
 import { registerParkHook, registerPosePark } from './parkHooks.js'; // gaps-play-4: a playing parts clip is parked at rest for every send/save
 import { sendToPeer } from './wire/send.js';
@@ -1608,15 +1609,28 @@ export async function applyObjectFile(data, opts = {}) {
 		// animation on every walk-in for no gain.
 		if (!data.override) return;
 		if (data.name) held.name = data.name;
-		applyUserDataFields(held, opts.inbound ? withoutDraftFlag(data.userData) : data.userData);
+		// the message says all there is: a row it does not carry was taken off while this peer was away
+		const rows = (opts.inbound ? withoutDraftFlag(data.userData) : data.userData) ?? {};
+		const face = heldFace(data.uuid);
+		const retargeted = !!(held.userData.character || data.character);
+		for (const key of Object.keys(held.userData)) if (!(key in rows) && !SET_BY_NAME.has(key) && !CARRIED_ELSEWHERE.has(key) && !key.startsWith('__')) delete held.userData[key];
+		applyUserDataFields(held, rows, SET_BY_NAME);
 		markLatticesDirty(); // 111 deform
+		markConstraintsDirty();
 		if (data.lod && typeof data.lod === 'object') held.userData.lod = data.lod;
+		else delete held.userData.lod;
+		held.visible = data.visible !== false;
 		applyRootData(held, data);
-		if (data.character)
+		const nextFace = faceRow(data.vrmExpressions);
+		for (const name of Object.keys({ ...face, ...nextFace })) if ((face[name] ?? 0) !== (nextFace[name] ?? 0)) setVrmExpression(data.uuid, name, nextFace[name] ?? 0, false);
+		if (Object.keys(nextFace).length) held.userData.vrmExpressions = nextFace;
+		else delete held.userData.vrmExpressions;
+		if (retargeted)
 			void import('./humanoid/humanoidRig.js').then((m) => m.rebuildHumanoidClips(data.uuid));
-		if (data.clipRefs || data.clipsOff !== undefined)
-			setClipRefs(data.uuid, data.clipRefs ?? clipRefsOf(held), { replicate: false, record: false, clipsOff: !!data.clipsOff });
-		if (data.animGraph !== undefined) void setAnimGraph(data.uuid, data.animGraph, { replicate: false, record: false });
+		// these compare with what the model has now, bind and start what is new, and drop what went
+		if (data.clipRefs || held.userData.clipRefs || !!data.clipsOff !== !!held.userData.clipsOff)
+			setClipRefs(data.uuid, data.clipRefs ?? [], { replicate: false, record: false, clipsOff: !!data.clipsOff });
+		if (data.animGraph || held.userData.animGraph) void setAnimGraph(data.uuid, data.animGraph ?? null, { replicate: false, record: false });
 		if (data.pos) held.position.fromArray(data.pos);
 		if (data.rot) held.rotation.set(data.rot[0], data.rot[1], data.rot[2]);
 		if (data.scale) held.scale.fromArray(data.scale);
@@ -1664,6 +1678,7 @@ export async function applyObjectFile(data, opts = {}) {
 		if (data.pos) root.position.fromArray(data.pos);
 		if (data.rot) root.rotation.set(data.rot[0], data.rot[1], data.rot[2]);
 		if (data.scale) root.scale.fromArray(data.scale);
+		if (data.visible === false || old?.visible === false) root.visible = false;
 		// 59 T1: `parent` (additive) — the pose above is LOCAL to it; a parent we do not hold
 		// (yet) falls back to the scene root, which is where every pre-59 objectfile landed
 		const parent = typeof data.parent === 'string' ? group.getObjectByProperty('uuid', data.parent) : null;
@@ -1706,7 +1721,9 @@ function fileFields(root) {
 		pos: root.position.toArray(),
 		rot: [root.rotation.x, root.rotation.y, root.rotation.z],
 		scale: root.scale.toArray(),
-		anim: state ? { clip: state.clip, playing: state.playing, speed: state.speed } : null,
+		...(root.visible ? {} : { visible: false }), // additive: a hidden model stays hidden for a joiner
+		// `at`: when the clip began, so one that plays once and is over stays over for a joiner
+		anim: state ? { clip: state.clip, playing: state.playing, speed: state.speed, ...(state.playing && Number.isFinite(state.at) ? { at: state.at } : {}) } : null,
 		// 33 P2: additive — absent for every import without a behavior / a LOD group
 		...behaviorFields(root.uuid),
 		...rootDataFields(root),
@@ -1767,10 +1784,13 @@ function withoutDraftFlag(rows) {
 	return rest;
 }
 
-/** what an objectfile / save entry's `userData` puts back on the parsed root @param {any} root @param {any} rows */
-function applyUserDataFields(root, rows) {
+/** rows with a setter of their own (it binds the clips, starts the graph, moves the face): written past it, it sees no change and does nothing */
+const SET_BY_NAME = new Set(['clipRefs', 'clipsOff', 'animGraph', 'vrmExpressions']);
+
+/** what an objectfile / save entry's `userData` puts back on the parsed root @param {any} root @param {any} rows @param {Set<string>} [skip] */
+function applyUserDataFields(root, rows, skip) {
 	if (!rows || typeof rows !== 'object' || Array.isArray(rows)) return;
-	for (const key of Object.keys(rows)) if (!CARRIED_ELSEWHERE.has(key)) root.userData[key] = rows[key];
+	for (const key of Object.keys(rows)) if (!CARRIED_ELSEWHERE.has(key) && !skip?.has(key)) root.userData[key] = rows[key];
 }
 
 /** the `parent` an objectfile names: absent at the scene root @param {any} root */
@@ -1901,6 +1921,7 @@ export function animatedImportsSnapshot(group, opts = {}) {
 			pos: child.position.toArray(),
 			rot: [child.rotation.x, child.rotation.y, child.rotation.z],
 			scale: child.scale.toArray(),
+			...(child.visible ? {} : { visible: false }),
 			anim: state ? { clip: state.clip, playing: state.playing, speed: state.speed } : null,
 			// 33 P2: the SPEC is saved (it is not in the bytes); the open/shut state is runtime
 			// and never is — a scene saved with its door open reopens shut
@@ -2019,6 +2040,7 @@ export async function animatedImportsRestore(entries, replicate = true, live = (
 				pos: entry.pos,
 				rot: entry.rot,
 				scale: entry.scale,
+				visible: entry.visible,
 				anim: entry.anim,
 				behavior: entry.behavior,
 				lod: entry.lod,

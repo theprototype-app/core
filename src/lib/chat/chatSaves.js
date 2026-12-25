@@ -19,6 +19,7 @@ import { messages, peers, username, userdata } from '../../stores/appStore';
 import { safeStorage } from '../safeStorage';
 import { idbGet, idbPut, idbDelete } from '../idb.js';
 import { readIdb, sayNotRead } from '../storedRead.js';
+import { storedList } from '../storedList.js';
 import { mergeChat } from '../chatTokens';
 import { normalizeChat, serializeTpchat } from './tpchatCore.js';
 import { saveChat, downloadDocMarkdown, downloadDocTpchat } from './tpchatStore.js';
@@ -68,23 +69,51 @@ const safeGet = (key) => idbGet(key).catch(() => null);
 const safePut = (key, value) => idbPut(key, value).catch(() => {});
 
 /**
- * One of History's two lists as stored, read once. False = the storage did not answer: the list here is then not the
- * stored one and must not be written over it. The next caller tries again.
- * @param {string} key @param {string} id the field every row has @param {import('svelte/store').Writable<any[]>} store
- * @returns {() => Promise<boolean>}
+ * History's two lists, each written by every tab: a save merges (storedList.js), so a chat of another tab stays and a
+ * deleted one stays deleted. `read` false = the storage did not answer: the list here is not the stored one, and nothing
+ * may be decided from it. The next caller tries again.
+ * @param {Parameters<typeof storedList>[0]} opts
  */
-function indexReader(key, id, store) {
-	/** @type {Promise<boolean> | null} */
-	let read = null;
-	return () =>
-		(read ??= readIdb(key).then(({ ok, value }) => {
-			if (!ok) read = null;
-			else if (Array.isArray(value)) store.set(value.filter((r) => r && typeof r[id] === 'string'));
-			return ok;
-		}));
+function historyIndex(opts) {
+	const list = storedList(opts);
+	const done = (/** @type {Promise<void>} */ job) =>
+		job.then(
+			() => true,
+			(error) => {
+				console.log('chat list', opts.key, error);
+				return false;
+			}
+		);
+	return { read: () => done(list.load()), save: () => done(list.save()) };
 }
-const readLogIndex = indexReader(LOG_INDEX, 'key', sessionLogs);
-const readAiIndex = indexReader(AI_INDEX, 'id', aiChats);
+const logIndex = historyIndex({
+	key: LOG_INDEX,
+	store: sessionLogs,
+	channel: 'tp-chatlogs',
+	from: (v) => (Array.isArray(v) ? v.filter((r) => typeof r?.key === 'string').map((r) => ({ ...r, id: r.key })) : v)
+});
+const aiIndex = historyIndex({ key: AI_INDEX, store: aiChats, channel: 'tp-aichats' });
+/** take a row out of a list. False = storage did not take it: the row stays here too, and nothing of it may be deleted
+ * @param {import('svelte/store').Writable<any[]>} store @param {ReturnType<typeof historyIndex>} index @param {string} id */
+async function unlist(store, index, id) {
+	const row = get(store).find((r) => r.id === id);
+	store.update((rows) => rows.filter((r) => r.id !== id));
+	if (await index.save()) return true;
+	if (row) store.update((rows) => [...rows, row]);
+	return false;
+}
+/** a merged list has another tab's rows last @param {any[]} rows */
+const newestFirst = (rows) => [...rows].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+
+/** put a chat into the list, and let the oldest go past the cap (counted over every tab's chats) @param {any} row */
+async function listAiChat(row) {
+	aiChats.set(upsertRow(get(aiChats), row, 'id'));
+	if (!(await aiIndex.save())) return;
+	const dropped = new Set(newestFirst(get(aiChats)).slice(AI_CHATS_CAP).map((r) => r.id));
+	if (!dropped.size) return;
+	aiChats.update((rows) => rows.filter((r) => !dropped.has(r.id)));
+	if (await aiIndex.save()) await dropAiChats([...dropped]);
+}
 
 const me = () => /** @type {any} */ (get(peers))?.peer?.id ?? null;
 
@@ -124,13 +153,25 @@ const nameCache = new Map();
 /** @param {string} id */
 const nameOf = (id) => nameCache.get(id) ?? '';
 
+/** one piece of work on the scene logs at a time: two that read the same log before either wrote would lose lines, and a
+ * delete between a read and its write would come back @type {Promise<any>} */
+let logJob = Promise.resolve();
+/** @template T @param {() => Promise<T>} fn @returns {Promise<T>} */
+const onLogs = (fn) => {
+	const job = logJob.then(fn);
+	logJob = job.catch(() => {});
+	return job;
+};
+
 /** write every waiting line to its log. A log that cannot be read is NOT written: its lines keep waiting */
-export async function flush() {
+export const flush = () => onLogs(flushNow);
+
+async function flushNow() {
 	clearTimeout(flushTimer);
 	flushTimer = null;
 	const batches = [...pending.entries()];
 	pending.clear();
-	const indexKnown = await readLogIndex();
+	const indexKnown = await logIndex.read();
 	let failed = !indexKnown;
 	for (const [key, lines] of batches) {
 		const saved = indexKnown ? await readLog(key) : null;
@@ -142,9 +183,8 @@ export async function flush() {
 		const title = key === get(chatRoom).key ? get(chatRoom).title : (titles.get(key) ?? get(sessionLogs).find((l) => l.key === key)?.title ?? key);
 		const next = appendLines(saved, lines, SESSION_CAP);
 		await safePut(LOG_PREFIX + key, { key, title, lines: next });
-		const index = upsertRow(get(sessionLogs), logRow(key, title, next));
-		sessionLogs.set(index);
-		await safePut(LOG_INDEX, index);
+		sessionLogs.set(upsertRow(get(sessionLogs), { id: key, ...logRow(key, title, next) }));
+		await logIndex.save();
 	}
 	failedReads = failed && batches.length ? failedReads + 1 : 0;
 	if (failedReads === 2) sayNotRead('the saved chat');
@@ -192,16 +232,14 @@ export async function viewLog(key) {
 	archiveView.set({ key, title: row?.title ?? key, lines });
 }
 
-/** forget one scene's saved log on this device @param {string} key */
-export async function deleteLog(key) {
-	if (!(await readLogIndex())) return sayNotRead('your chat history');
-	pending.delete(key); // lines still waiting would bring the log back
-	await idbDelete(LOG_PREFIX + key).catch(() => {});
-	const index = get(sessionLogs).filter((l) => l.key !== key);
-	sessionLogs.set(index);
-	await safePut(LOG_INDEX, index);
-	if (get(archiveView)?.key === key) archiveView.set(null);
-}
+/** forget one scene's saved log on this device @param {string} key @returns {Promise<void>} */
+export const deleteLog = (key) =>
+	onLogs(async () => {
+		if (!(await logIndex.read()) || !(await unlist(sessionLogs, logIndex, key))) return sayNotRead('your chat history');
+		pending.delete(key); // lines still waiting would bring the log back
+		await idbDelete(LOG_PREFIX + key).catch(() => {});
+		if (get(archiveView)?.key === key) archiveView.set(null);
+	});
 
 // ---- provider chats -----------------------------------------------------------------------------
 
@@ -252,19 +290,14 @@ function flushAi() {
 /** @param {string} id @param {{label: string, stored: any[], images: Record<string, any>, updatedAt: number}} job @returns {Promise<boolean>} false = not read, so not written */
 async function storeAi(id, { label, stored, images, updatedAt }) {
 	const { ok, value: prev } = await readIdb(AI_PREFIX + id);
-	if (!ok || !(await readAiIndex())) return false;
+	if (!ok || !(await aiIndex.read())) return false;
 	for (const [key, bytes] of Object.entries(images)) {
 		if (!(await safeGet(IMG_PREFIX + key))) await safePut(IMG_PREFIX + key, bytes);
 	}
 	// a title the person typed (renameAiChat) stays; otherwise it is the first words
 	const record = { id, title: prev?.titled ? prev.title : aiTitle(stored), provider: prev?.provider || label, updatedAt, messages: stored, ...(prev?.titled ? { titled: true } : {}) };
 	await safePut(AI_PREFIX + id, record);
-	let index = upsertRow(get(aiChats), { id, title: record.title, provider: record.provider, updatedAt, count: stored.length }, 'id');
-	const dropped = index.slice(AI_CHATS_CAP);
-	index = index.slice(0, AI_CHATS_CAP);
-	aiChats.set(index);
-	await safePut(AI_INDEX, index);
-	if (dropped.length) await dropAiChats(dropped.map((r) => r.id));
+	await listAiChat({ id, title: record.title, provider: record.provider, updatedAt, count: stored.length });
 	return true;
 }
 
@@ -285,17 +318,20 @@ async function dropAiChats(ids) {
 	for (const key of imageKeysOf(gone)) if (!still.has(key)) await idbDelete(IMG_PREFIX + key).catch(() => {});
 }
 
-/** forget one provider chat on this device @param {string} id */
-export async function deleteAiChat(id) {
-	if (!(await readAiIndex())) return sayNotRead('your chat history');
-	aiWaiting.delete(id);
-	aiChats.set(get(aiChats).filter((r) => r.id !== id));
-	await safePut(AI_INDEX, get(aiChats));
-	await dropAiChats([id]);
-	if (get(activeAiChatId) === id) {
-		activeAiChatId.set(null);
-		ai?.resetAiConversation();
-	}
+/** forget one provider chat on this device. In line with the saves (aiJob), so one under way cannot bring it back
+ * @param {string} id @returns {Promise<void>} */
+export function deleteAiChat(id) {
+	const job = aiJob.then(async () => {
+		if (!(await aiIndex.read()) || !(await unlist(aiChats, aiIndex, id))) return sayNotRead('your chat history');
+		aiWaiting.delete(id);
+		await dropAiChats([id]);
+		if (get(activeAiChatId) === id) {
+			activeAiChatId.set(null);
+			ai?.resetAiConversation();
+		}
+	});
+	aiJob = job.catch(() => {});
+	return job;
 }
 
 /** open a saved provider chat in the Assistant tab @param {string} id @returns {Promise<boolean>} */
@@ -363,7 +399,7 @@ export async function deviceChatsForProject(mode, ids = []) {
 /** the stored Assistant chats, newest first, for Save options' picker @returns {Promise<{id: string, title: string}[]>} */
 export async function listDeviceChats() {
 	const index = await safeGet(AI_INDEX);
-	return (Array.isArray(index) ? index : [])
+	return newestFirst(Array.isArray(index) ? index : [])
 		.filter((/** @type {any} */ r) => r && typeof r.id === 'string')
 		.map((/** @type {any} */ r) => ({ id: r.id, title: String(r.title || 'Chat') }));
 }
@@ -398,13 +434,13 @@ export async function renameAiChat(id, title) {
 	const t = cleanChatTitle(title);
 	const rec = await safeGet(AI_PREFIX + id);
 	if (!t || !rec) return false;
-	if (!(await readAiIndex())) {
+	if (!(await aiIndex.read())) {
 		sayNotRead('your chat history');
 		return false;
 	}
 	await safePut(AI_PREFIX + id, { ...rec, title: t, titled: true });
 	aiChats.set(get(aiChats).map((r) => (r.id === id ? { ...r, title: t } : r)));
-	await safePut(AI_INDEX, get(aiChats));
+	await aiIndex.save();
 	return true;
 }
 
@@ -416,19 +452,14 @@ export async function renameAiChat(id, title) {
 export async function continueAiChat(id) {
 	const rec = await safeGet(AI_PREFIX + id);
 	if (!rec || !Array.isArray(rec.messages)) return null;
-	if (!(await readAiIndex())) {
+	if (!(await aiIndex.read())) {
 		sayNotRead('your chat history');
 		return null;
 	}
 	const nid = 'ai-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
 	const updatedAt = Date.now();
 	await safePut(AI_PREFIX + nid, { ...rec, id: nid, updatedAt });
-	let index = upsertRow(get(aiChats), { id: nid, title: rec.title, provider: rec.provider, updatedAt, count: rec.messages.length }, 'id');
-	const dropped = index.slice(AI_CHATS_CAP);
-	index = index.slice(0, AI_CHATS_CAP);
-	aiChats.set(index);
-	await safePut(AI_INDEX, index);
-	if (dropped.length) await dropAiChats(dropped.map((r) => r.id));
+	await listAiChat({ id: nid, title: rec.title, provider: rec.provider, updatedAt, count: rec.messages.length });
 	return nid;
 }
 
@@ -443,7 +474,7 @@ let started = false;
 export async function startChatSaves(opts = {}) {
 	if (started) return;
 	started = true;
-	await Promise.all([readLogIndex(), readAiIndex()]);
+	await Promise.all([logIndex.read(), aiIndex.read()]);
 
 	// names on the roster, remembered so a saved line keeps its author's name after they leave
 	userdata.subscribe((rows) => {

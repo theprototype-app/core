@@ -11,10 +11,11 @@ export { mergeStoredList };
 /** @typedef {import('./mergeStoredList.js').Row} Row */
 
 /**
- * @param {{key: string, store: import('svelte/store').Writable<any[]>, channel: string}} opts
+ * `from(stored)`: rows out of a stored shape whose rows have no `id` of their own.
+ * @param {{key: string, store: import('svelte/store').Writable<any[]>, channel: string, from?: (stored: any) => any}} opts
  * @returns {{load: () => Promise<void>, save: () => Promise<void>}} both reject when the storage refuses
  */
-export function storedList({ key, store, channel }) {
+export function storedList({ key, store, channel, from = (v) => v }) {
 	/** @type {Row[]} */
 	let base = [];
 	let loaded = false;
@@ -23,7 +24,10 @@ export function storedList({ key, store, channel }) {
 	/** @type {BroadcastChannel | null} */
 	let tabs = null;
 
-	const rows = (/** @type {any} */ v) => (Array.isArray(v) ? v.filter((r) => r?.id) : []);
+	const rows = (/** @type {any} */ stored) => {
+		const v = from(stored);
+		return Array.isArray(v) ? v.filter((r) => r?.id) : [];
+	};
 	/** take the stored list, keeping what this tab changed since `seen` @param {Row[]} seen @param {Row[]} list */
 	const adopt = (seen, list) => {
 		const mine = get(store);

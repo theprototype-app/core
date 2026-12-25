@@ -13,6 +13,7 @@
 //   use an old list. `onRemote` runs after another tab changed this list.
 // - `join(mine, disk)`: see mergeStoredList. With it, a change whose write failed (full storage) is also sent to the
 //   open tabs directly. `clean(list)` drops rows nobody needs (too old, not readable); that is no removal.
+// `from(stored)`: rows out of an older stored shape. Read only: the list is stored as rows with the next change.
 // Add both keys to NEVER_EXPORT / the settings tables where the list's own key is named.
 import { writable } from 'svelte/store';
 import { safeStorage, readStored, storageIsolated } from './safeStorage.js';
@@ -36,10 +37,10 @@ const parse = (text) => {
 
 /**
  * @template {{id: string}} T
- * @param {{key: string, join?: (mine: T, disk: T) => T, clean?: (list: T[]) => T[], keepGoneMs?: number, onRemote?: () => void}} opts
+ * @param {{key: string, join?: (mine: T, disk: T) => T, clean?: (list: T[]) => T[], keepGoneMs?: number, onRemote?: () => void, from?: (stored: any) => any}} opts
  * @returns {import('svelte/store').Writable<T[]> & {sync: () => void}}
  */
-export function localList({ key, join, clean = (l) => l, keepGoneMs = 30 * DAY_MS, onRemote }) {
+export function localList({ key, join, clean = (l) => l, keepGoneMs = 30 * DAY_MS, onRemote, from = (v) => v }) {
 	const goneKey = key + ':gone';
 	/** the stored list as this tab last read or wrote it @type {T[]} */
 	let base = [];
@@ -70,7 +71,7 @@ export function localList({ key, join, clean = (l) => l, keepGoneMs = 30 * DAY_M
 			return false;
 		}
 		if (seen && !unsaved && seen[0] === list.value && seen[1] === removed.value) return true;
-		const disk = rows(parse(list.value));
+		const disk = rows(from(parse(list.value)));
 		const diskGone = goneOf(parse(removed.value));
 		gone = mergeGone(gone, diskGone, keepGoneMs);
 		mine = merge(base, disk);

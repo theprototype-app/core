@@ -22,6 +22,15 @@ vi.mock('../../src/lib/idb', async (orig) => ({
 		h.puts.push(k);
 		h.disk.set(k, k === 'session:synckeys' ? v : structuredClone(v));
 	},
+	idbUpdate: async (k, fn) => {
+		if (h.once.delete(k) || h.down.has(k)) throw new Error('idb update timed out after 10000ms');
+		const next = fn(structuredClone(h.disk.get(k)));
+		if (next !== undefined) {
+			h.puts.push(k);
+			h.disk.set(k, structuredClone(next));
+		}
+		return structuredClone(h.disk.get(k));
+	},
 	idbDelete: async (k) => void h.disk.delete(k),
 	idbKeys: async () => [...h.disk.keys()]
 }));
@@ -176,6 +185,19 @@ describe('chat', () => {
 		expect(await toasts()).toContain('Could not read the saved chat; nothing was changed');
 		expect(lines()).toEqual(['m1']);
 	}, LONG);
+	it('two saves at once keep both lines, and a delete at the same moment wins', async () => {
+		const { m, say, key, lines } = await start();
+		say('m1');
+		const first = m.flush();
+		say('m2');
+		await Promise.all([first, m.flush()]);
+		expect(lines()).toEqual(['m1', 'm2']);
+		say('m3');
+		const save = m.flush();
+		await Promise.all([save, m.deleteLog(key)]);
+		expect(disk.has('chatlog:' + key)).toBe(false);
+		expect(disk.get('chatlog:index')).toEqual([]);
+	}, LONG);
 	it('a list of chats that could not be read at the start is not replaced', async () => {
 		disk.set('chatlog:index', [{ key: 'other', title: 'Other', count: 3, updatedAt: 1 }]);
 		const { m, say } = await start(() => void once.add('chatlog:index'));
@@ -243,6 +265,30 @@ describe('assistant chats', () => {
 		expect(disk.has('aichat:' + id)).toBe(false);
 		expect(disk.get('aichat:index')).toEqual([]);
 	}, LONG);
+	it('a delete that storage refuses keeps the chat and its waiting turn', async () => {
+		const { m, say, stored } = await setup();
+		const id = await say('one');
+		once.add('aichat:' + id);
+		await say('two');
+		down.add('aichat:index');
+		await m.deleteAiChat(id);
+		expect(stored(id)).toBe(1);
+		expect(get(m.aiChats).map((r) => r.id)).toEqual([id]);
+		expect(await toasts()).toContain('Could not read your chat history; nothing was changed');
+		down.clear();
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(stored(id)).toBe(2);
+	}, LONG);
+	it('a delete while the chat is being saved wins', async () => {
+		const { m, ai, say } = await setup();
+		const id = await say('one');
+		ai.aiMessages.update((l) => [...l, { role: 'user', text: 'two', content: 'two' }]);
+		vi.advanceTimersByTime(600); // the save starts
+		await m.deleteAiChat(id);
+		await vi.advanceTimersByTimeAsync(6000);
+		expect(disk.has('aichat:' + id)).toBe(false);
+		expect(disk.get('aichat:index')).toEqual([]);
+	}, LONG);
 	it('deleting a chat keeps every picture when another chat could not be read', async () => {
 		const img = (id) => ({ id, title: id, messages: [{ role: 'user', text: '', images: [{ key: 'p' }], imageKeys: ['p'] }] });
 		disk.set('aichat:index', [{ id: 'x' }, { id: 'y' }]);
@@ -263,6 +309,63 @@ describe('assistant chats', () => {
 		messages.update((l) => [...l, { id: 'm1', type: 'received', text: 'hi', sender: 'p', from: 'p', name: 'P', at: 5, ts: 5, time: 5 }]);
 		await m.flush();
 		expect(disk.get('chatlog:' + get(m.chatRoom).key)?.lines.length).toBe(1);
+	}, LONG);
+});
+
+describe('two tabs: the lists in chat History', () => {
+	const Channel = globalThis.BroadcastChannel;
+	beforeEach(() => void (globalThis.BroadcastChannel = undefined)); // a tab that did not hear of the other yet
+	afterEach(() => void (globalThis.BroadcastChannel = Channel));
+	const chat = (id, at) => {
+		disk.set('aichat:' + id, { id, title: id, provider: 'P', updatedAt: at, messages: [{ role: 'user', content: id }] });
+		return { id, title: id, provider: 'P', updatedAt: at, count: 1 };
+	};
+	const ids = () => disk.get('aichat:index').map((r) => r.id);
+	const tab = async () => {
+		vi.resetModules();
+		const m = await import('../../src/lib/chat/chatSaves.js');
+		await m.startChatSaves();
+		await new Promise((r) => setTimeout(r, 20));
+		return m;
+	};
+	it('CONTROL: one tab copies a chat and deletes the old one', async () => {
+		disk.set('aichat:index', [chat('x', 1)]);
+		const a = await tab();
+		const copy = await a.continueAiChat('x');
+		await a.deleteAiChat('x');
+		expect(ids()).toEqual([copy]);
+	}, LONG);
+	it('a chat made in each tab: both are listed', async () => {
+		disk.set('aichat:index', [chat('x', 1)]);
+		const [a, b] = [await tab(), await tab()];
+		const [one, two] = [await a.continueAiChat('x'), await b.continueAiChat('x')];
+		expect(ids().sort()).toEqual(['x', one, two].sort());
+	}, LONG);
+	it('deleted in one tab, then a new chat in the other: it stays deleted', async () => {
+		disk.set('aichat:index', [chat('x', 1), chat('y', 2)]);
+		const [a, b] = [await tab(), await tab()];
+		await a.deleteAiChat('y');
+		const two = await b.continueAiChat('x');
+		expect(ids().sort()).toEqual(['x', two].sort());
+	}, LONG);
+	it('past the cap the oldest go, counted over both tabs', async () => {
+		disk.set('aichat:index', Array.from({ length: 49 }, (_, i) => chat('c' + i, i + 1)));
+		const [a, b] = [await tab(), await tab()];
+		const [one, two] = [await a.continueAiChat('c48'), await b.continueAiChat('c48')];
+		expect(ids().length).toBe(50);
+		expect(ids()).toEqual(expect.arrayContaining([one, two, 'c1']));
+		expect(ids()).not.toContain('c0');
+		expect(disk.has('aichat:c0')).toBe(false);
+	}, LONG);
+	it('scene chats: a list row the other tab wrote stays, a deleted one stays deleted', async () => {
+		disk.set('chatlog:index', [{ key: 'scene:Old', title: 'Old', updatedAt: 1, count: 1, people: [] }]);
+		const [a, b] = [await tab(), await tab()];
+		await a.deleteLog('scene:Old');
+		disk.set('chatlog:index', [...disk.get('chatlog:index'), { key: 'scene:New', title: 'New', updatedAt: 2, count: 1, people: [] }]);
+		const { messages } = await import('../../src/stores/appStore');
+		messages.update((l) => [...l, { id: 'm1', type: 'received', text: 'hi', sender: 'p', from: 'p', name: 'P', at: 5, ts: 5, time: 5 }]);
+		await b.flush();
+		expect(disk.get('chatlog:index').map((r) => r.key).sort()).toEqual(['scene:New', 'untitled']);
 	}, LONG);
 });
 

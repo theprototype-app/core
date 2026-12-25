@@ -814,6 +814,12 @@ vec4 hsOff(vec3 p) {
 float hsOpen(vec4 skin, float most, float tall) {
 	return mix(1.0, smoothstep(0.0, 1.0, (skin.w - 0.006 * tall) / max(min(2.2 * most, 0.1 * tall), 1e-6)), hsSkullWide.w);
 }
+// 'open' goes for its way in and out. Along the skin a wave is no wider than it was but hardly flatter: pressed on the head it is still a wave
+vec3 hsLies(vec4 skin, vec3 wave, float open) {
+	if (open >= 1.0) return wave;
+	vec3 out1 = skin.xyz * dot(wave, skin.xyz);
+	return (wave - out1) * mix(0.7, 1.0, open) + out1 * open;
+}
 // and what still swings into the head slides over it, each hair in its own layer ('high' 0..1). A hair that lay lower before it swung stays there, but never under the skin
 vec3 hsOver(vec4 skin, vec3 swing, float most, float high, float tall) {
 	float low = clamp(skin.w, 0.003 * tall, (0.006 + 0.014 * high) * tall), into = low - skin.w - dot(swing, skin.xyz), soft = min(0.3 * most, 0.012 * tall);
@@ -1115,18 +1121,19 @@ void hsStrand() {
 	}
 	vec4 skin = fine || hsSkullWide.w <= 0.0 ? vec4(up, 0.0) : hsOff(p);
 	vec3 swing = vec3(0.0);
-	float grow = 0.0;
+	float grow = 0.0, open = 1.0;
 	if (radius > 0.0) {
 		vec3 a = normalize(aside - T * dot(aside, T) + vec3(1e-6)), b = cross(T, a);
 		float seed = aRand.y * 6.2832 + (loose ? aRand.x * 40.0 : (aRand.x - 0.5) * 0.7);
 		float turn = 6.2832 * turns * t + seed;
-		grow = smoothstep(0.0, 0.3, t) * hsOpen(skin, radius, hsTall);
-		swing = (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow;
-		T = normalize(T * reach + (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * turns);
+		grow = smoothstep(0.0, 0.3, t);
+		open = hsOpen(skin, radius, hsTall);
+		swing = hsLies(skin, (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow, open);
+		T = normalize(T * reach + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * turns, open));
 	}
 	if (!fine && hsThread < 1.5 && hsSkullWide.w > 0.0) {
 		// (short hair lies on the skin on purpose, hsThread over 1.5)
-		vec3 over = hsOver(skin, swing, radius * grow, high, hsTall) * smoothstep(0.0, 0.08, t);
+		vec3 over = hsOver(skin, swing, radius * grow * open, high, hsTall) * smoothstep(0.0, 0.08, t);
 		p += swing + over;
 		T = normalize(T - skin.xyz * min(0.0, dot(T, skin.xyz)) * smoothstep(0.0, 0.012 * hsTall, length(over)));
 	} else p += swing;

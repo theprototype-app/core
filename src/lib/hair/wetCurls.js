@@ -258,17 +258,18 @@ void hsStrand() {
 	}
 	vec4 skin = fine || hsSkullWide.w <= 0.0 ? vec4(up, 0.0) : hsOff(p);
 	vec3 swing = vec3(0.0);
-	float grow = 0.0;
+	float grow = 0.0, open = 1.0;
 	if (radius > 0.0) {
 		vec3 a = normalize(cross(T, up + vec3(1e-4, 2e-4, 0.0))), b = cross(T, a);
 		float seed = aRand.y * 6.2832 + (loose ? aRand.x * 40.0 : (aRand.x - 0.5) * 0.7);
 		float turn = 6.2832 * hsForm.w * t + seed;
-		grow = smoothstep(0.0, 0.18, t) * hsOpen(skin, radius, hsTall);
-		swing = (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow;
-		T = normalize(T * reach + (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * hsForm.w);
+		grow = smoothstep(0.0, 0.18, t);
+		open = hsOpen(skin, radius, hsTall);
+		swing = hsLies(skin, (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow, open);
+		T = normalize(T * reach + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * hsForm.w, open));
 	}
 	if (!fine) { // it slides over the head (hairShader.js)
-		vec3 over = hsOver(skin, swing, radius * grow, high, hsTall) * smoothstep(0.0, 0.08, t);
+		vec3 over = hsOver(skin, swing, radius * grow * open, high, hsTall) * smoothstep(0.0, 0.08, t);
 		p += swing + over;
 		T = normalize(T - skin.xyz * min(0.0, dot(T, skin.xyz)) * smoothstep(0.0, 0.012 * hsTall, length(over)));
 	}

@@ -26,7 +26,7 @@
 // (`setUnderlayScene`), so this module never reaches levels.js.
 import { get, writable, derived } from 'svelte/store';
 import { peers, showToast } from '../stores/appStore';
-import { idbGet, idbPut } from './idb';
+import { storedList } from './storedList.js';
 import { retryUntilOpen } from './netBackoff.js';
 import { sendToPeer } from './wire/send.js';
 
@@ -150,37 +150,40 @@ export function underlayHeight(u) {
 
 // ---- persistence (mine only) ------------------------------------------------------------------
 
+// every tab writes this list, so a write is a merge; one that could not be read is never written over
+const library = storedList({
+	key: IDB_KEY,
+	store: mine,
+	channel: 'tp-underlays',
+	from: (/** @type {any} */ rows) => (Array.isArray(rows) ? rows : []).map(normalizeUnderlay).filter((u) => u?.src)
+});
 let loaded = false;
 let saveTimer = /** @type {any} */ (null);
 function persist() {
-	if (!loaded) return;
 	clearTimeout(saveTimer);
 	saveTimer = setTimeout(() => void saveUnderlaysNow(), 250);
+}
+/** the stored rows are here now: names given before that reach them too */
+function settled() {
+	loaded = true;
+	for (const [from, to] of named.splice(0)) underlaySceneNamed(from, to);
 }
 /** write them now (the Storage window reads the store again right after a removal) */
 export function saveUnderlaysNow() {
 	clearTimeout(saveTimer);
-	return idbPut(IDB_KEY, get(mine)).catch(() => showToast('Could not save the reference images on this device'));
+	return library.save().then(settled, () => showToast('Could not save the reference images on this device'));
 }
 
-/** read my underlays back (once, at start) */
+/** read my underlays back (once, at start; one that failed is tried again the next time) */
 export async function loadUnderlays() {
 	if (loaded) return;
 	try {
-		const rows = await idbGet(IDB_KEY);
-		/** @type {Underlay[]} */
-		const list = [];
-		for (const row of Array.isArray(rows) ? rows : []) {
-			const u = normalizeUnderlay(row);
-			if (u?.src) list.push(/** @type {Underlay} */ (u));
-		}
-		// what this session added before the read landed stays, after what was stored
-		mine.update((now) => [...list.filter((u) => !now.some((n) => n.id === u.id)), ...now]);
-	} catch {
-		/* nothing stored, or storage refused — the session simply starts empty */
+		await library.load(); // what this session added before the read landed stays
+	} catch (error) {
+		console.log('reference images load failed', error);
+		return;
 	}
-	loaded = true;
-	for (const [from, to] of named.splice(0)) underlaySceneNamed(from, to);
+	settled();
 	// rows that were shared when the page closed are shared again: a reload is not an unshare
 	for (const u of get(mine)) if (u.shared && u.scene === get(underlayScene)) send({ type: 'underlay', id: u.id, rec: wireRec(u), src: u.src });
 }

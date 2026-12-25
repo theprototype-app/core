@@ -543,7 +543,9 @@ float hrGetShadow( sampler2DShadow map, vec2 size, float strength, float bias, f
 export function hairFragment(source, low) {
 	// (a phone's hair throws no shadow)
 	if (!low) source = source.replace('#include <shadowmap_pars_fragment>', () => SOFT_SHADOW + ShaderChunk.shadowmap_pars_fragment.replace('cascadeShadow = getShadow(', 'cascadeShadow = hrGetShadow(') + '\n#if defined( USE_SHADOWMAP ) && defined( SHADOWMAP_TYPE_PCF )\n#define getShadow hrGetShadow\n#endif\n');
-	return (low ? '#define TP_HAIR_LOW\n' : '') + HEAD + HEAD_LOOK + source.replace('#include <lights_physical_pars_fragment>', () => PARS).replace('#include <lights_fragment_begin>', () => BODY);
+	return (low ? '#define TP_HAIR_LOW\n' : '') + HEAD + HEAD_LOOK + (low ? '' : 'uniform float hrMark;\n') + source.replace('#include <lights_physical_pars_fragment>', () => PARS).replace('#include <lights_fragment_begin>', () => BODY)
+		// a crop's scalp shows between its hairs: marked as they are (hsMark), or each gap is a dark dot of corner shadow
+		.replace('#include <dithering_fragment>', (all) => all + (low ? '' : '\n\tif (hrMark < 1.0 && hrCap.w > 1.3 && hrCap.w < 1.4) gl_FragColor.a *= mix(1.0, hrMark, clamp(max(smoothstep(-0.02, 0.06, hrRoom()), 2.0 * hrTone), 0.0, 1.0));'));
 }
 
 // ---- real strands (hairStrands.js): the same light, each hair with its own direction --------------------------

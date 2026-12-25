@@ -1,0 +1,57 @@
+// The camera behind a flying player, pure (imports nothing): it widens with speed, leans less than the bird, looks
+// ahead of it and shakes a little when fast or near danger. In calm mode it stays level, still and at one width.
+// A trick turns the bird, never the camera.
+
+/** @typedef {{pos: number[], look: number[], roll: number, fov: number, jolt: number, fresh: boolean, t: number}} FlightCam */
+/** @typedef {{distance?: number, height?: number, fov?: number, widen?: number, lean?: number, shake?: number, calm?: boolean}} FlightCamLook
+ *   widen: degrees added at top speed; lean: the share of the bird's bank; shake 0..1 */
+
+export const FLIGHT_CAM = Object.freeze({ distance: 5.5, height: 1.6, fov: 60, widen: 15, lean: 0.38, shake: 0.45 });
+
+const ease = (/** @type {number} */ v, /** @type {number} */ to, /** @type {number} */ k) => v + (to - v) * k;
+const part = (/** @type {number} */ v) => Math.min(1, Math.max(0, v));
+
+/** @returns {FlightCam} the first step after this jumps into place */
+export const newFlightCam = () => ({ pos: [0, 0, 0], look: [0, 0, 0], roll: 0, fov: FLIGHT_CAM.fov, jolt: 0, fresh: true, t: 0 });
+
+/**
+ * One frame. `at` = where the bird is now, `moved` = how far it came this frame: camera and look point travel with it
+ * first and only ease the rest, so a fast bird does not run away from its camera.
+ * @param {FlightCam} cam @param {number[]} at @param {number[]} moved
+ * @param {{yaw: number, pitch: number, bank: number, speed: number}} f @param {{cruise: number, top: number}} cfg
+ * @param {FlightCamLook} look @param {number} dt @param {{danger?: number, floor?: number}} [around] danger 0..1, floor = the lowest the camera may be
+ */
+export function flightCamStep(cam, at, moved, f, cfg, look, dt, around = {}) {
+	const o = { ...FLIGHT_CAM, ...look };
+	const calm = !!o.calm;
+	const fast = part((f.speed - cfg.cruise * 0.85) / Math.max(1, cfg.top - cfg.cruise * 0.85));
+	const pitch = f.pitch * (calm ? 0.3 : 0.62);
+	const back = o.distance * (1 - 0.15 * fast);
+	const sin = Math.sin(f.yaw);
+	const cos = Math.cos(f.yaw);
+	const flat = Math.cos(pitch) * back;
+	const wantPos = [at[0] + sin * flat, at[1] + o.height - Math.sin(pitch) * back * 0.8, at[2] + cos * flat];
+	const level = Math.cos(f.pitch) * 11;
+	const wantLook = [at[0] - sin * level, at[1] + 0.5 + Math.sin(f.pitch) * (calm ? 4 : 11), at[2] - cos * level];
+	const kPos = cam.fresh ? 1 : 1 - Math.exp(-7 * dt);
+	const kLook = cam.fresh ? 1 : 1 - Math.exp(-(calm ? 5 : 10) * dt);
+	const k4 = cam.fresh ? 1 : 1 - Math.exp(-4 * dt);
+	for (let i = 0; i < 3; i++) {
+		const step = cam.fresh ? 0 : moved[i];
+		cam.pos[i] = ease(cam.pos[i] + step, wantPos[i], kPos);
+		cam.look[i] = ease(cam.look[i] + step, wantLook[i], kLook);
+	}
+	if (around.floor !== undefined) cam.pos[1] = Math.max(cam.pos[1], around.floor);
+	cam.roll = calm ? 0 : ease(cam.roll, -f.bank * o.lean, k4);
+	cam.fov = calm ? o.fov : ease(cam.fov, o.fov + o.widen * fast, k4);
+	cam.jolt = ease(cam.jolt, 0, k4);
+	cam.fresh = false;
+	cam.t += dt;
+	const shake = calm ? 0 : o.shake * (fast * fast * 0.1 + part(around.danger ?? 0) * 0.14) + cam.jolt * 0.5 * o.shake;
+	return {
+		pos: [cam.pos[0] + Math.sin(cam.t * 37) * shake, cam.pos[1] + Math.sin(cam.t * 43 + 1) * shake, cam.pos[2]],
+		look: cam.look,
+		roll: cam.roll,
+		fov: cam.fov
+	};
+}

@@ -1451,7 +1451,9 @@ describe('a head of curls that stops', () => {
 					m.updateMatrixWorld(true);
 					h.mesh.onBeforeRender({ getRenderTarget: () => null, getDrawingBufferSize: (v) => v.set(400, 400) }, null, cam);
 				}
-				return Array.from(tex.data, (v, i) => (i % 4 === 0 ? v - m.position.x : v));
+				// the last number of a row is no place: how far that guide's curls are drawn out
+				const row = tex.width * 4, out = Array.from(tex.data, (v, i) => (i % row === row - 1 ? 0 : i % 4 === 0 ? v - m.position.x : v));
+				return Object.assign(out, { drawn: Array.from({ length: tex.height }, (_, i) => tex.data[(i + 1) * row - 1]) });
 			};
 		};
 		const run = (spring) => {
@@ -1467,6 +1469,11 @@ describe('a head of curls that stops', () => {
 		expect(far(none.stopped, much.stopped)).toBeGreaterThan(0.001);
 		expect(far(none.stopped, much.stopped)).toBeLessThan(0.06);
 		expect(far(none.later, much.later)).toBeLessThan(0.0005);
+		// and the shader is told: pulled up as it stops, no two alike, nothing at rest
+		expect([none.rest, none.stopped, much.rest].every((x) => x.drawn.every((v) => v === 0))).toBe(true);
+		expect(Math.min(...much.stopped.drawn)).toBeLessThan(-0.03);
+		expect(new Set(much.stopped.drawn.filter(Boolean).map((v) => v.toFixed(4))).size).toBeGreaterThan(3);
+		expect(Math.max(...much.later.drawn.map(Math.abs))).toBeLessThan(0.002);
 		clock.mockRestore();
 	});
 });

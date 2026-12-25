@@ -248,6 +248,7 @@ export const NEVER_EXPORT_PREFIXES = ['session:', 'tp:flag:', 'tp:export:', 'fla
 export const EXCLUDED = {
 	// data (scenes, libraries, history) — the project / library export carries it, not settings
 	'aichat:active': 'data: the open chat',
+	'aichat:gone': 'data: chats deleted on this device',
 	avatar: 'data: your character (exported with the character, not settings)',
 	avatarConfig: 'data: your character',
 	avatarReset: 'one-time state',

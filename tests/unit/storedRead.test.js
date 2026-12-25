@@ -155,10 +155,11 @@ describe('chat', () => {
 		const { m, say, key, lines } = await start();
 		say('m1');
 		await m.flush();
-		once.add('chatlog:' + key);
+		down.add('chatlog:' + key);
 		say('m2');
 		await m.flush();
 		expect(lines()).toEqual(['m1']);
+		down.clear();
 		say('m3');
 		await m.flush();
 		expect(lines()).toEqual(['m1', 'm2', 'm3']);
@@ -169,10 +170,11 @@ describe('chat', () => {
 		await m.flush();
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 		try {
-			once.add('chatlog:' + key);
+			down.add('chatlog:' + key);
 			say('m2');
 			await m.flush();
 			expect(lines()).toEqual(['m1']);
+			down.clear();
 			await vi.advanceTimersByTimeAsync(5000);
 			expect(lines()).toEqual(['m1', 'm2']);
 		} finally {
@@ -244,9 +246,10 @@ describe('assistant chats', () => {
 	it('a turn that could not be saved yet is saved later, also after New chat', async () => {
 		const { m, say, stored } = await setup();
 		const id = await say('one');
-		once.add('aichat:' + id);
+		down.add('aichat:' + id);
 		await say('two');
 		expect(stored(id)).toBe(1);
+		down.clear();
 		m.newAiChat();
 		await vi.advanceTimersByTimeAsync(5000);
 		expect(stored(id)).toBe(2);
@@ -274,7 +277,7 @@ describe('assistant chats', () => {
 	it('a delete that storage refuses keeps the chat and its waiting turn', async () => {
 		const { m, say, stored } = await setup();
 		const id = await say('one');
-		once.add('aichat:' + id);
+		down.add('aichat:' + id);
 		await say('two');
 		down.add('aichat:index');
 		await m.deleteAiChat(id);
@@ -284,6 +287,28 @@ describe('assistant chats', () => {
 		down.clear();
 		await vi.advanceTimersByTimeAsync(5000);
 		expect(stored(id)).toBe(2);
+	}, LONG);
+	it.each(['New chat', 'another chat'])('a turn is kept when %s is opened at once', async (what) => {
+		disk.set('aichat:y', { id: 'y', title: 'Y', provider: 'P', updatedAt: 1, messages: [{ role: 'user', content: 'y1' }] });
+		disk.set('aichat:index', [{ id: 'y', title: 'Y', provider: 'P', updatedAt: 1, count: 1 }]);
+		const { m, ai, say, stored } = await setup();
+		const id = await say('one');
+		ai.aiMessages.update((l) => [...l, { role: 'user', content: 'two' }]);
+		if (what === 'New chat') m.newAiChat();
+		else expect(await m.openAiChat('y')).toBe(true);
+		await vi.advanceTimersByTimeAsync(700);
+		expect(stored(id)).toBe(2);
+		expect(stored('y')).toBe(1);
+	}, LONG);
+	it('a picture that could not be read: the chat is not opened without it', async () => {
+		disk.set('aichat:y', { id: 'y', title: 'Y', provider: 'P', updatedAt: 1, messages: [{ role: 'user', content: 'y1', images: [{ key: 'k', name: 'p', mimeType: 'image/png' }] }] });
+		disk.set('aichat:img:k', { mimeType: 'image/png', data: 'AAAA' });
+		const { m } = await setup();
+		down.add('aichat:img:k');
+		expect(await m.openAiChat('y')).toBe(false);
+		expect(await toasts()).toContain('Could not read that saved chat');
+		down.clear();
+		expect(await m.openAiChat('y')).toBe(true);
 	}, LONG);
 	it('a delete while the chat is being saved wins', async () => {
 		const { m, ai, say } = await setup();
@@ -315,6 +340,129 @@ describe('assistant chats', () => {
 		messages.update((l) => [...l, { id: 'm1', type: 'received', text: 'hi', sender: 'p', from: 'p', name: 'P', at: 5, ts: 5, time: 5 }]);
 		await m.flush();
 		expect(disk.get('chatlog:' + get(m.chatRoom).key)?.lines.length).toBe(1);
+	}, LONG);
+});
+
+describe('two tabs: one assistant chat open in both', () => {
+	const Channel = globalThis.BroadcastChannel;
+	beforeEach(() => {
+		disk.set('aichat:x', { id: 'x', title: 'X', provider: 'P', updatedAt: 1, messages: [{ role: 'user', content: 'old' }] });
+		disk.set('aichat:index', [{ id: 'x', title: 'X', provider: 'P', updatedAt: 1, count: 1 }]);
+		ls.set('aichat:active', 'x');
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+		globalThis.BroadcastChannel = Channel;
+	});
+	const tabs = async (hear) => {
+		if (!hear) globalThis.BroadcastChannel = undefined;
+		const all = [];
+		for (let i = 0; i < 2; i++) {
+			vi.resetModules();
+			const m = await import('../../src/lib/chat/chatSaves.js');
+			await m.startChatSaves();
+			const ai = await import('../../src/lib/ai/assistant.js');
+			const { toastStore } = await import('../../src/stores/appStore');
+			const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+			all.push({
+				m,
+				ai,
+				toasts: () => get(toastStore).map((t) => t?.text ?? t).join('\n'),
+				view: () => get(ai.aiMessages).map((x) => x.content),
+				say: async (text) => {
+					ai.aiMessages.update((l) => [...l, { role: 'user', content: text }]);
+					await wait(700);
+				},
+				wait
+			});
+		}
+		await all[1].wait(400); // what a tab does by itself after it opened
+		return all;
+	};
+	const texts = () => [...disk].filter(([k]) => /^aichat:(x|ai-)/.test(k)).map(([, v]) => v.messages.map((x) => x.content).join(' '));
+	const listed = () => disk.get('aichat:index').map((r) => r.id).sort();
+	it('CONTROL: opening a chat in a second tab writes nothing', async () => {
+		await tabs(false);
+		expect(texts()).toEqual(['old']);
+		expect(listed()).toEqual(['x']);
+	}, LONG);
+	it('a turn in each: both are kept, the second as its own chat', async () => {
+		const [a, b] = await tabs(false);
+		await a.say('from a');
+		await b.say('from b');
+		await b.say('more b');
+		expect(texts().sort()).toEqual(['old from a', 'old from b more b']);
+		expect(listed().length).toBe(2);
+		expect(get(b.m.activeAiChatId)).not.toBe('x');
+		expect(disk.get('aichat:' + get(b.m.activeAiChatId)).title).toBe('X (other tab)');
+		expect(b.toasts()).toContain('kept as its own chat');
+	}, LONG);
+	it('an idle tab shows the turn made in the other one, and goes on from there', async () => {
+		const [a, b] = await tabs(true);
+		await a.say('from a');
+		await b.wait(100);
+		expect(b.view()).toEqual(['old', 'from a']);
+		await b.say('from b');
+		expect(texts()).toEqual(['old from a from b']);
+		expect(listed()).toEqual(['x']);
+	}, LONG);
+	it('deleted in one tab, a turn in the other: the deleted turns do not come back, the new one is kept', async () => {
+		const [a, b] = await tabs(false);
+		await a.m.deleteAiChat('x');
+		await b.say('new one');
+		await b.say('new two');
+		expect(texts()).toEqual(['new one new two']);
+		expect(listed()).toEqual([get(b.m.activeAiChatId)]);
+		expect(b.toasts()).toContain('deleted in another tab');
+	}, LONG);
+	it('deleted in one tab while a reply is on its way in the other: the reply is not cut off', async () => {
+		const [a, b] = await tabs(false);
+		b.ai.aiBusy.set(false);
+		await a.m.deleteAiChat('x');
+		b.ai.aiMessages.update((l) => [...l, { role: 'user', content: 'ask' }]);
+		await b.wait(590);
+		b.ai.aiBusy.set(true);
+		await b.wait(300);
+		b.ai.aiMessages.update((l) => [...l, { role: 'assistant', content: 'answer' }]);
+		b.ai.aiBusy.set(false);
+		await b.wait(700);
+		expect(b.view()).toEqual(['ask', 'answer']);
+		expect(texts()).toEqual(['ask answer']);
+	}, LONG);
+	it('deleted in one tab, past the message cap: still only the new turn is kept', async () => {
+		disk.get('aichat:x').messages = Array.from({ length: 400 }, (_, i) => ({ role: 'user', content: 'm' + i }));
+		const [a, b] = await tabs(false);
+		await a.m.deleteAiChat('x');
+		await b.say('new one');
+		expect(texts()).toEqual(['new one']);
+		expect(b.view()).toEqual(['new one']);
+	}, LONG);
+	it('deleted in one tab while its row waits for room in the other: the row does not come back', async () => {
+		const [a, b] = await tabs(false);
+		h.full.add('aichat:index');
+		await a.say('from a');
+		h.full.clear();
+		await b.m.deleteAiChat('x');
+		await a.wait(5200);
+		expect(listed()).not.toContain('x');
+		expect(texts()).toEqual(['from a']);
+	}, LONG);
+	it('a delete the storage refuses leaves the chat open and saved in both', async () => {
+		const [a, b] = await tabs(false);
+		h.full.add('aichat:index');
+		await a.m.deleteAiChat('x');
+		h.full.clear();
+		await b.say('still here');
+		expect(texts()).toEqual(['old still here']);
+		expect(listed()).toEqual(['x']);
+	}, LONG);
+	it('deleted in one tab: an idle one closes it', async () => {
+		const [a, b] = await tabs(true);
+		await a.m.deleteAiChat('x');
+		await b.wait(100);
+		expect(b.view()).toEqual([]);
+		expect(get(b.m.activeAiChatId)).toBe(null);
+		expect(texts()).toEqual([]);
 	}, LONG);
 });
 

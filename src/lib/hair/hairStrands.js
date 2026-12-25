@@ -683,7 +683,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		});
 		made.mesh.onBeforeRender = (/** @type {any} */ r1) => {
 			made.u.hsView.value.x = u.hsView.value.x;
-			made.send(shown && !r1.isWebGPURenderer && curlsHere > 0 ? Math.min(1, keep * Math.max(1, made.u.hsForm.value.x / u.hsForm.value.x)) : 0);
+			made.send(shown && !r1.isWebGPURenderer && curlsHere > 0 ? Math.min(1, keep * Math.max(1, made.u.hsForm.value.x / u.hsForm.value.x)) : 0, high);
 		};
 	}
 	/** The programs that read colours, made beside the drawing when this head gets its first: it is drawn without them for that long. It keeps them when the colours go. @type {any[] | null} */
@@ -1060,6 +1060,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	/** how many are worth drawing from here */
 	let drawn = 0;
 	let keep = 1; // the share of the hairs that stays at this distance
+	let high = 1e6; // the head's height on the screen, in pixels
 	let shown = true;
 	/** no hair is better than a slow room: numbers that never come right, or an error @type {boolean} */
 	let broken = false;
@@ -1860,6 +1861,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			v3.setFromMatrixPosition(camera.matrixWorld);
 			const far = Math.max(0.05, round.w > 0 ? Math.hypot(v3.x - round.x, v3.y - round.y, v3.z - round.z) - round.w : sphere.distanceToPoint(v3));
 			keep = camera.isOrthographicCamera ? 1 : Math.min(1, Math.max(0.06, (u.hsForm.value.x * u.hsView.value.x) / far / 1.1));
+			high = camera.isOrthographicCamera ? 1e6 : (u.hsTall.value * u.hsView.value.x) / (far + (round.w > 0 ? round.w : sphere.radius));
 			if (lists) {
 				// (the Cinematic view counts them by itself)
 				// (other cuts than a crop: only their wet program knows a hair's place, so not before that one draws)

@@ -343,7 +343,8 @@ export const wetCurlsFragment = (source) =>
 		.replace('#include <lights_fragment_begin>', () => HAND_BODY + PAINT);
 
 /** links of a hair, at even steps */
-const R = 45; // (with 34 a curl was straight pieces with corners)
+const R = 45; // points a hair. With 34 a curl was straight pieces with corners
+const FAR = 34; // but on a small head nobody sees them
 
 /** @param {{ surface: import('./strandsCore.js').Surface, wanted: number, grows: (x: number, y: number, z: number) => boolean, inside: (x: number, y: number, z: number) => number, aside: (list: ArrayLike<number>, many: number) => Float32Array,
  * guideAt: Float32Array, guideApart: Float32Array, fine: Record<string, Float32Array>, fineCount: number, own: Record<string, { value: any }>, material: any, leads: ArrayLike<number> }} from `fine` = the short hairs of a hairline, as the other hair has them */
@@ -433,7 +434,9 @@ export function growWetCurls({
 	const W = R + 3;
 	const rows = new Float32Array(W * guides * 4);
 
-	for (let i = 0; i < guides; i++) rows[(i * W + R) * 4 + 3] = leads[i];
+	let many = R;
+	/** @type {[ArrayLike<number>, Float32Array, number] | null} */
+	let hung = null;
 	const texture = new THREE.DataTexture(rows, W, guides, THREE.RGBAFormat, THREE.FloatType);
 	const u = {
 		hrA: own.hrA,
@@ -489,16 +492,26 @@ export function growWetCurls({
 		paint,
 		/** @param {ArrayLike<number>} points the guides' @param {Float32Array} to where each guide's root stands */
 		hang(points, to, each = points.length / guides) {
+			hung = [points, to, each];
 			for (let i = 0; i < guides; i++) {
 				const o = i * W * 4;
-				smoothGuide(points, i * each, rows, o, R);
+				smoothGuide(points, i * each, rows, o, many);
+				rows[o + many * 4 + 3] = leads[i];
 				for (let c = 0; c < 3; c++)
-					for (let k = 0; k < 3; k++) rows[o + (R + c) * 4 + k] = to[i * 16 + c * 4 + k];
+					for (let k = 0; k < 3; k++) rows[o + (many + c) * 4 + k] = to[i * 16 + c * 4 + k];
 			}
 			texture.needsUpdate = true;
 		},
-		/** @param {number} share of them, 0 = none in this picture */
-		send(share) {
+		/** @param {number} share of them, 0 = none in this picture @param {number} [high] how many pixels high the head is */
+		send(share, high = 1e6) {
+			// between the two it stays as it is, or a head at that distance would go to and fro
+			const now = high < 260 ? FAR : high > 320 ? R : many;
+			if (share > 0 && now !== many && hung) {
+				many = now;
+				u.hsView.value.y = many - 1;
+				geometry.setDrawRange(0, (many - 1) * 6);
+				this.hang(...hung);
+			}
 			geometry.instanceCount = Math.ceil(N * share);
 		},
 		dispose() {

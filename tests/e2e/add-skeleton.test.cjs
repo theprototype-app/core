@@ -133,6 +133,7 @@ h.run(async () => {
 		}
 	};
 	try {
+		await page.evaluate(() => window.__tp.test.v1.objectActions.deselectObject()); // an object the maker holds is not the agent's
 		await h.approveButton(page).click({ timeout: 60000 });
 		await h.eventually(async () => changed, (n) => n > 0, '6. (setup) the agent package is in the session', 60000);
 		await h.eventually(async () => json(await call(agent.client, 'status')), (st) => st?.joined && !st.loading, '6. (setup) and has the scene', 60000);

@@ -486,8 +486,11 @@ export async function loadProjectManifest() {
 	loaded = true;
 	try {
 		const stored = await idbGet(IDB_KEY);
-		if (stored) {
-			projectManifest.set(normalizeManifest(stored));
+		// a project opened meanwhile replaces the stored one; anything else recorded meanwhile (a scene saved
+		// while this read was under way) is kept beside it
+		if (stored && !replacing) {
+			const before = normalizeManifest(stored);
+			projectManifest.set(manifestInUse() ? mergeManifests(get(projectManifest), before).doc : before);
 			// our own index from last session: the Explorer records carry their own flags,
 			// so this is a no-op reconcile — but a peer's rows we had adopted need re-adopting
 			notifySharedIndex();

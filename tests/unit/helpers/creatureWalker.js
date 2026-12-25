@@ -94,14 +94,19 @@ export function walk(A, speedAt, seconds, { fps = 30, turn = () => 0, seen, samp
 
 /** how far paws move over the ground per picture, in mm: `stand` = down in both pictures, `land` = coming down, nearly there @param {ReturnType<typeof walk>} pictures @param {number} H shoulder height */
 export function slides(pictures, H, from = 0, to = Infinity) {
-	let stand = 0, land = 0, pairs = 0;
+	let stand = 0, land = 0, pairs = 0, hang = 0;
+	/** @type {Record<string, number>} */
+	const still = {};
 	for (let i = 1; i < pictures.length; i++) {
 		if (pictures[i].t < from || pictures[i].t > to) continue;
 		for (const l of LEGS) {
 			const a = pictures[i - 1].paw[l], b = pictures[i].paw[l], d = Math.hypot(b[0] - a[0], b[2] - a[2]) * 1000;
 			if (a[1] < H * 0.006 && b[1] < H * 0.006) (stand = Math.max(stand, d)), pairs++;
-			else if (a[1] < H * 0.03 && b[1] < a[1]) land = Math.max(land, d);
+			else if (a[1] < H * 0.012 && b[1] < a[1]) land = Math.max(land, d); // about to touch
+			// a paw that hangs still in the air: off the ground, going nowhere and not coming down either
+			still[l] = Math.min(a[1], b[1]) > H * 0.012 && d < 2 && Math.abs(b[1] - a[1]) * 1000 < 2 ? (still[l] ?? 0) + 1 : 0;
+			hang = Math.max(hang, still[l]);
 		}
 	}
-	return { stand, land, pairs };
+	return { stand, land, pairs, hang };
 }

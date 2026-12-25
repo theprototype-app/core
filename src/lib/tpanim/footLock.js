@@ -9,7 +9,7 @@ import { Quaternion, Vector3 } from 'three';
 /** the first and the last part of a paw's way through the air: it goes straight up from its place, and straight down onto the next */
 const RISE = 0.1, SINK = 0.27;
 /** a paw that follows its clip is held from here on: any sooner and it hangs still in the air before it lands */
-const TOUCH = 0.05;
+const TOUCH = 0.12;
 const soft = (/** @type {number} */ k) => ((k = Math.min(1, Math.max(0, k))), k * k * (3 - 2 * k));
 
 /** @typedef {{bones: string[], tip: number[], ground: number}} LegSpec upper, lower, foot and toe bone; where the paw ends, in the toe bone's space; its height at rest in the model's space */

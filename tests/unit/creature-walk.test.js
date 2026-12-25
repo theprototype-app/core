@@ -16,6 +16,7 @@ describe.each(['wolf', 'cat'])('a %s over the ground', (name) => {
 			expect(r.pairs, s + ' m/s: paws do stand').toBeGreaterThan(20);
 			expect(r.stand, s + ' m/s, standing').toBeLessThan(LIMIT);
 			expect(r.land, s + ' m/s, landing').toBeLessThan(LIMIT);
+			expect(r.hang, s + ' m/s: pictures a paw hangs still in the air').toBeLessThan(2);
 		}
 	});
 

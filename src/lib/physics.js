@@ -1180,12 +1180,13 @@ function createBodyFor(object, p, opts) {
 function trackBody(object, p, made) {
 	const { entry, body, colliders } = made;
 	if (entry?.mode === 'dynamic') {
-		beforeStates.push({ uuid: object.uuid, before: transformOf(object) });
-		// dynamic wins over an animation: suspend the effect for the run
+		// dynamic wins over an animation: suspend the effect for the run. First, for that puts the object where it was
+		// built: what Stop gives back is that place, not a moment of the animation
 		if (isAnimatedTarget(object.uuid)) {
 			suspendAnimation(object.uuid);
 			suspendedForRun.push(object.uuid);
 		}
+		beforeStates.push({ uuid: object.uuid, before: transformOf(object) });
 		bodies.push(entry);
 	} else if (entry) {
 		bodies.push(entry);

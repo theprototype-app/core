@@ -44,8 +44,9 @@ import { applyFlowPathTo } from '$lib/sim/flowPathObject.js'; // 36-fb F24
 import { normalizePortal, normalizeCheckpoint } from '$lib/gameLevels/objects.js'; // 93 LP1 / LP3
 import { applyTextPathTo, bumpTextTurn } from '$lib/textPathObject.js'; // 64 D2
 import { runSceneClearHandlers } from '$lib/moduleSDK'
+import { cleanTag } from '$lib/worldSound/surfaces.js'
 import { privateSceneCleared } from '$lib/privateHold.js' // a leaf
-import { annotations } from '$lib/annotationsHandler'
+import { clearNotes } from '$lib/annotationsHandler'
 import { isViewer, warnViewerReadOnly, clearInboundDraftFlags } from '$lib/objectPermissions'
 import { isHeldOut, peerLabel } from '$lib/peerModeration' // 55 A9
 import { get, writable } from 'svelte/store'
@@ -66,7 +67,7 @@ import { yieldToEventLoop } from './sceneLoader';
 // 33 (L4): the scene going away is when its modules may be left behind (a leaf)
 import { noteSceneLeaving } from './sceneScope';
 import { withoutScratchUserData } from './userDataKeys.js'; // fix-autosave-stamp
-import { objectToJSON, slotLayoutOf } from './slotGroups.js'; // 105: one serializer for slot groups (+ row 6: the glTF send)
+import { objectToJSON, losesPoints, slotLayoutOf } from './slotGroups.js'; // 105: one serializer for slot groups (+ row 6: the glTF send)
 import { markConstraintsDirty } from './rig/constraintHub.js'; // 102 M7 (the solver loads on first use)
 import { embedRestore } from './embedHook.js'; // embed-followups: a clear takes the scene's embed lists with it
 import { lazyOnce } from './lazyOnce.js';
@@ -338,7 +339,7 @@ export function clearSceneLocal(opts = {}) {
     sceneObjects?.clear();
     privateSceneCleared(); // a private open that stopped half way: its objects are gone now
     runSceneClearHandlers({ shared: !!opts.shared }); // modules remove their scene-root content
-    annotations.set([]);
+    clearNotes();
     lockedObjects.set([]);
     // the embed lists (public events / values, allowed pages) belong to the scene being wiped:
     // without this a Clear, or a peer's clearscene, left them to be saved with the next scene.
@@ -840,6 +841,10 @@ const PARAM_APPLY = {
     cloth: (data, from) => PARAM_APPLY.sprite(data, from),
     rope: (data, from) => PARAM_APPLY.sprite(data, from),
     breakable: (data, from) => PARAM_APPLY.sprite(data, from),
+    // world sounds: only what this version knows of the tag is kept
+    surface(data, from) {
+        PARAM_APPLY.sprite({ ...data, surface: cleanTag(data.surface) }, from);
+    },
     fluidEmitter(data) {
         // 36-fb F23: a Fluid emitter's settings, normalized at the boundary (the particles stay local)
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
@@ -1162,6 +1167,9 @@ let ingestDraining = false;
  * was cleared is off the queue, so dropping the queue cannot reach it: it compares this after each await and
  * lands nothing when a clear came in between (card clear-all-stray-box, suite clear-ingest-race). */
 let ingestEpoch = 0;
+/** The job the drainer is applying now (off the queue): a removal that comes in while its file is read marks it.
+ * @type {{args: any[], dropped?: boolean} | null} */
+let ingestLanding = null;
 
 // ---------------------------------------------------------------------------
 // 26-C (roadmap 26 Stage 2) — THE INGEST GATE.
@@ -1282,6 +1290,7 @@ async function drainIngest() {
                 };
                 try {
                     lookAheadIngest();
+                    ingestLanding = job;
                     const [a0, a1, a2, a3, a4, a5, a6, a7] = job.args;
                     // Q10 part 2: the stamps of the geometry this message puts here (a peer's message only); a mesh that
                     // is here before a handshake is not replaced by it, so it keeps its own stamp (or none)
@@ -1311,6 +1320,7 @@ async function drainIngest() {
         }
     } finally {
         ingestDraining = false;
+        ingestLanding = null;
         endSceneBatch();
         if (!ingestQueue.length) ingestCap = Infinity;
     }
@@ -1328,6 +1338,36 @@ export function dropIngestQueue() {
     for (const job of ingestQueue) job.resolve(undefined);
     ingestQueue = [];
     return dropped;
+}
+
+/**
+ * A peer removed `uuid`: what is still parked for it, or for a place inside it, is not made any more (it would come
+ * back on this page only). Call it BEFORE the object leaves the scene: the groups inside it are read from there.
+ * @param {string} uuid @returns {number} how many were dropped
+ */
+export function dropQueuedObject(uuid) {
+    if (!uuid || (!ingestQueue.length && !ingestLanding)) return 0;
+    /** @type {Set<string>} */
+    const gone = new Set([uuid]);
+    sceneObjects?.getObjectByProperty('uuid', uuid)?.traverse?.((/** @type {any} */ o) => gone.add(o.uuid));
+    /** @type {string[]} */
+    const dropped = [];
+    const idsOf = (/** @type {{args: any[]}} */ job) => (Array.isArray(job.args[1]) ? job.args[1] : [job.args[0]?.element?.object?.uuid]);
+    const goes = (/** @type {{args: any[]}} */ job) => gone.has(idsOf(job)[0]) || gone.has(job.args[3]);
+    ingestQueue = ingestQueue.filter((job) => {
+        if (!goes(job)) return true;
+        dropped.push(...idsOf(job).filter(Boolean));
+        job.resolve(undefined);
+        return false;
+    });
+    // the one whose file is being read is off the queue already: it lands nothing when the read is done
+    if (ingestLanding && !ingestLanding.dropped && goes(ingestLanding)) {
+        ingestLanding.dropped = true;
+        dropped.push(...idsOf(ingestLanding).filter(Boolean));
+    }
+    // counted as arrived, or the progress bar waits for something that is never coming
+    if (dropped.length) noteLoadFailed(dropped);
+    return dropped.length;
 }
 
 // fix-late-joiners row 1 — LOOK AHEAD. A glTF parse is mostly waiting (a data-URI fetch per buffer, then the
@@ -1423,9 +1463,10 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
         if (uuid.includes(sceneObjects.uuid)) throw refusedObject(from, 'names the objects group');
         // fix-late-joiners: parsed ahead by the drainer when it could (parseIncomingGltf), applied here in order
         const epoch = ingestEpoch;
+        const landing = ingestLanding;
         const result = await (parsed ?? parseIncomingGltf(object, from));
-        // a clear came in while this was read: it belongs to the wiped scene, nothing lands
-        if (epoch !== ingestEpoch) return undefined;
+        // a clear (or its own removal) came in while this was read: it belongs to the wiped scene, nothing lands
+        if (epoch !== ingestEpoch || landing?.dropped) return undefined;
         if (result.scene.children.length > uuid.length) throw refusedObject(from, 'more nodes than ids');
         // 46: a texture the sender drew from a KTX2 twin arrives with the twin beside its
         // plain image (KHR_texture_basisu + fallback): re-form the twin here
@@ -1437,7 +1478,7 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
         if (object?.slots && result.scene.children.length === 1) {
             const node = result.scene.children[0];
             const { rejoinSlotPrimitives } = await import('./slotRejoin.js'); // lazy: only a `slots` message pays
-            if (epoch !== ingestEpoch) return undefined;
+            if (epoch !== ingestEpoch || landing?.dropped) return undefined;
             const whole = rejoinSlotPrimitives(node, object.slots);
             if (whole) {
                 result.scene.remove(node);
@@ -1519,7 +1560,7 @@ export function sendObjects(peerId, element, opts = {}) {
     if (peerId === null && element?.isMesh && element.userData?.splat) {
         // 102: a placed SPLAT carrier is ONE mesh, not an import root — the root path below sends a
         // 'group' (the record without the mesh) and then only its children, so a peer got an empty node
-        peer.send(withObjectRevs({ type: 'object', element: element.toJSON(), groupuuid: element.parent?.uuid, pos: element.position.toArray(), rot: element.rotation.toArray(), scale: element.scale.toArray(), ...(opts.override ? { override: true } : {}) }));
+        peer.send(withObjectRevs({ type: 'object', element: objectToJSON(element), groupuuid: element.parent?.uuid, pos: element.position.toArray(), rot: element.rotation.toArray(), scale: element.scale.toArray(), ...(opts.override ? { override: true } : {}) }));
         return;
     }
     if (peerId === null) {
@@ -1642,6 +1683,8 @@ export function primitiveSyncable(element) {
     if (element.userData?.vertexEdited || element.userData?.faceEdited || geometry.userData?.__topo) return false;
     if (Object.keys(geometry.morphAttributes ?? {}).length) return false;
     for (const attribute of Object.values(geometry.attributes ?? {})) if (/** @type {any} */ (attribute).version !== 0) return false;
+    // the points themselves: a copy of an edited shape starts its versions at 0 again
+    if (losesPoints(element)) return false;
     const material = element.material;
     if (!material || Array.isArray(material)) return false;
     for (const value of Object.values(material)) if (/** @type {any} */ (value)?.isTexture) return false;
@@ -1744,7 +1787,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             // Send each object as a JSON object
             sendToPeer(conn, withObjectRevs({
                 type: 'object',
-                element: element.toJSON(),
+                element: objectToJSON(element),
                 groupuuid: groupuuid,
                 pos: test.toArray(),
                 rot: element.rotation.toArray(),
@@ -1778,7 +1821,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             // late joiner got a Group the text runtime never picks up (measured: type Group, no text)
             sendToPeer(conn, withObjectRevs({
                 type: 'object',
-                element: element.toJSON(),
+                element: objectToJSON(element),
                 groupuuid: groupuuid,
                 pos: element.position.toArray(),
                 rot: element.rotation.toArray(),
@@ -1820,7 +1863,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             // ObjectLoader path keeps name, visibility, userData and the parametric geometry exactly
             sendToPeer(conn, withObjectRevs({
                 type: 'object',
-                element: element.toJSON(),
+                element: objectToJSON(element),
                 groupuuid: groupuuid,
                 pos: element.position.toArray(),
                 rot: element.rotation.toArray(),

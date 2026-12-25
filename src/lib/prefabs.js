@@ -362,7 +362,7 @@ async function placeRig(prefab, twin) {
 	const still = (/** @type {string} */ why) => {
 		if (!twin.parent) return null;
 		recordObjectPresence('create', twin);
-		if (peer) peer.send({ type: 'object', element: twin.toJSON() });
+		if (peer) peer.send({ type: 'object', element: objectToJSON(twin) });
 		showToast('"' + (prefab.name || 'Prefab') + '" was placed as a still copy: ' + why);
 		return twin;
 	};
@@ -730,7 +730,7 @@ export function instantiatePrefab(prefab, position) {
 		recordObjectPresence('create', object);
 		/** @type {any} */
 		const peer = get(peers);
-		if (peer) peer.send({ type: 'object', element: object.toJSON() });
+		if (peer) peer.send({ type: 'object', element: objectToJSON(object) });
 		if (cables.length) addCablesRemapped(cables, Object.fromEntries(uuidMap));
 	} finally {
 		if (cables.length) endHistoryBatch('Prefab ' + (prefab.name || ''));

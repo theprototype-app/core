@@ -2644,6 +2644,10 @@ export function dropAllAnimations() {
 	stopAll();
 	animations.set({});
 	playback.set({});
+	// the poses to go back to belong to the objects just wiped: an object that loads next under the same id
+	// (another version of this scene) must keep the place its own file gives it
+	bases.clear();
+	posedPositions.clear();
 }
 
 // --- transport ---------------------------------------------------------------

@@ -65,6 +65,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 	const skin = uniform(u.hsSkin.value);
 	// ---- hairs in the way (hairShader.js hsCounted, hsHits)
 	const [skullAt, skullTurn, skullWide] = [u.hsSkullAt, u.hsSkullTurn, u.hsSkullWide].map((x) => uniform(x.value)); // where the head is
+	const uneven = uniform(0).onRenderUpdate(() => u.hsUneven.value);
 	const [countAt, countTurn, round] = [u.hsCountAt, u.hsCountTurn, u.hsRound].map((x) => uniform(x.value));
 	const edgeZ = 1 / u.hsCount.value.image.depth;
 	const [countAtB, goes] = u.hsGoes ? [uniform(u.hsCountAtB.value), uniform(1).onRenderUpdate(() => u.hsGoes.value)] : [null, null];
@@ -209,7 +210,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 		const between = length(over).add(abs(round1).mul(length(at1))).mul(float(1).sub(join)).toVar();
 		p.addAssign(aside.mul(reach).mul(soak).mul(float(1).sub(fallen.mul(0.8))).mul(swing.sub(0.5).mul(0.07).mul(t).mul(t).add(sin(swing.mul(40).add(t.mul(7))).mul(0.02).mul(t))));
 		const radius = select(fine, 0, form.z.mul(float(1).sub(wet.mul(0.55))).mul(rand.y.mul(0.6).add(0.7)).mul(select(loose, 0.6, 1)).mul(cut.w.mul(smoothstep(0.1, 0.9, t)).mul(float(1).sub(wet.mul(0.4))).add(1))).toVar();
-		const turns = form.w.mul(min(cut.w, 1).mul(0.5).mul(fract(rand.y.mul(7.13)).sub(0.6)).add(1)).toVar();
+		const turns = form.w.mul(min(cut.w, 1).mul(0.5).mul(fract(rand.y.mul(7.13)).sub(0.6)).add(1)).mul(uneven.mul(fract(rand.y.mul(11.37).add(0.31)).sub(0.5)).add(1)).toVar(); // (hairShader.js hsOwnTurns)
 		const way = M.mul(lock).toVar();
 		way.subAssign(up.mul(dot(way, up)).mul(select(less.greaterThan(0), 0.8, 0.5)).mul(wet));
 		way.assign(mix(way, normalize(cell(min(int(2), last), row(guide.x)).sub(cell(int(0), row(guide.x))).add(up.mul(1e-6))).mul(length(way)), swept.mul(min(1, less.mul(2))).mul(select(thread.greaterThan(2.5), 0.85, 0.55))));

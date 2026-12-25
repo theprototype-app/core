@@ -259,15 +259,15 @@ void hsStrand() {
 	float clearOf = 0.1 * hsTall + 2.2 * radius;
 	vec4 skin = fine || hsSkullWide.w <= 0.0 ? vec4(up, 0.0) : hsOff(p, up, clearOf);
 	vec3 swing = vec3(0.0);
-	float grow = 0.0, open = 1.0;
+	float grow = 0.0, open = 1.0, turns = hsForm.w * hsOwnTurns(aRand.y);
 	if (radius > 0.0) {
 		vec3 a = normalize(cross(T, up + vec3(1e-4, 2e-4, 0.0))), b = cross(T, a);
 		float seed = aRand.y * 6.2832 + (loose ? aRand.x * 40.0 : (aRand.x - 0.5) * 0.7);
-		float turn = 6.2832 * hsForm.w * t + seed;
+		float turn = 6.2832 * turns * t + seed;
 		grow = smoothstep(0.0, 0.18, t);
 		open = hsOpen(skin, radius, hsTall);
 		swing = hsLies(skin, (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow, open, 1.0 + 0.6 * hsWet);
-		T = normalize(T * reach + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * hsForm.w, open, 1.0 + 0.6 * hsWet));
+		T = normalize(T * reach + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * turns, open, 1.0 + 0.6 * hsWet));
 	}
 	p += swing;
 	if (!fine && skin.w < clearOf) { // it slides over the head (hairShader.js)
@@ -438,6 +438,7 @@ export function growWetCurls({
 		hsSkull: own.hsSkull,
 		hsSkullAt: own.hsSkullAt,
 		hsSkullTurn: own.hsSkullTurn,
+		hsUneven: own.hsUneven,
 		hsSkullWide: own.hsSkullWide,
 		hsForm: { value: new THREE.Vector4() },
 		hsView: { value: new THREE.Vector4(1000, R - 1, N, 0.45) },

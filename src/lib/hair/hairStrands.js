@@ -501,6 +501,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hsNape: { value: 0 },
 		hsLockWide: { value: lockWide },
 		hsSoft: { value: 0 },
+		hsCrop: { value: cutOf(hair) === 'crop' ? 1 : 0 }, // for the Cinematic view, asked when its program is built (cinematic/hairCover.js)
 		hsMark: { value: 1 }, // half where corner shadows must know hair from skin (render/view.js fine)
 		hsTips: { value: 0 },
 		hsCount: { value: inWay },

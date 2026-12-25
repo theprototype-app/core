@@ -10,6 +10,7 @@ import { selectObject } from './objectActions';
 import { parkEditOverlays, stripEditOverlays } from './editOverlays';
 import { draftsInSelection, isDraftUuid, liftLocalObjects, noteLocalObjectsExcluded } from './objectPermissions';
 import { idbGet, idbPut, idbDelete } from './idb';
+import { storedList } from './storedList.js';
 import { stampElementKeys, linkNode, linkRoot, elementKey, prefabPivot } from './prefabSync';
 import { graphOf } from '../stores/flowStore';
 import { serializeNode, serializeEdge } from './nodesHandler';
@@ -27,13 +28,12 @@ import { hasAnimatedImport, animatedImportPayload, animatedImportKind, animatedI
 export const prefabs = writable([]);
 
 const KEY = 'prefabs-v1';
-let loaded = false;
+const library = storedList({ key: KEY, store: prefabs, channel: 'tp-prefabs' });
 
 export async function loadPrefabs() {
-	if (loaded || typeof indexedDB === 'undefined') return;
-	loaded = true;
+	if (typeof indexedDB === 'undefined') return;
 	try {
-		prefabs.set((await idbGet(KEY)) ?? []);
+		await library.load(); // once; one that failed is tried again the next time
 	} catch (error) {
 		console.log('prefabs load failed', error);
 	}
@@ -41,7 +41,7 @@ export async function loadPrefabs() {
 
 async function persist() {
 	try {
-		await idbPut(KEY, get(prefabs));
+		await library.save();
 	} catch (error) {
 		console.log('prefabs persist failed', error);
 		showToast('Could not save the prefab library');

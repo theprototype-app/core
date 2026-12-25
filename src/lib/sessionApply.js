@@ -25,7 +25,7 @@ import { animatedImportsRestore } from './animatedImports';
 import { animationsRestore } from './animationPreview';
 import { shaderGraphsRestore, shaderGraphs } from './shaderGraph';
 import { preloadSandboxFor } from './sandbox/preload.js';
-import { peers, showToast, showInfoToast, dismissToastById, modulesOpen, templatesModalOpen, templatesModalTab, mergeChatHistory } from '../stores/appStore';
+import { peers, userdata, showToast, showInfoToast, dismissToastById, modulesOpen, templatesModalOpen, templatesModalTab, mergeChatHistory } from '../stores/appStore';
 import { annotationsRestore } from './autosave';
 // #20 P5: selection + any open edit session ride the file; PANEL LAYOUT does not (that
 // is a local preference, workspace.js). Its own module so this file keeps no static edge
@@ -823,9 +823,20 @@ export function applySessionAnswer(data, link = data?.from) {
 		return;
 	}
 	pendingProposal.accepts.add(data.from);
-	if (pendingProposal.needed.every((id) => pendingProposal?.accepts.has(id))) {
-		const proposal = pendingProposal;
-		pendingProposal = null;
-		void applyAcceptedProposal(proposal);
-	}
+	settleProposal();
 }
+
+/** The proposal goes ahead once everybody asked who is STILL HERE said yes: a person who left without answering no
+ * longer holds it up. Run at each answer and at each change of the roster. */
+function settleProposal() {
+	if (!pendingProposal) return;
+	const links = /** @type {any} */ (get(peers))?.connections ?? {};
+	const { needed, accepts } = pendingProposal;
+	// gone = no link AND off the roster: a link that is only being dialled again still has a say
+	const here = new Set((get(userdata) ?? []).map((/** @type {any} */ r) => r?.[0]));
+	if (!needed.every((id) => accepts.has(id) || (!links[id] && !here.has(id)))) return;
+	const proposal = pendingProposal;
+	pendingProposal = null;
+	void applyAcceptedProposal(proposal);
+}
+userdata.subscribe(() => settleProposal());

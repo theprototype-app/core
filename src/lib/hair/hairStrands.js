@@ -1758,6 +1758,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		/** @type {any} */ (strands).strandsShown = shown;
 		u.hsMark.value = finePicture.marks && shown && tier === 'pc' ? 0.5 : 1;
 		if (u.hsMark.value < 1) finePicture.hair = true;
+		if (crop) fringe?.keepMark(u.hsMark.value < 1);
 		geometry.instanceCount = shown && !(renderer.isWebGPURenderer && (/** @type {any} */ (strands).drawnAsLines || linesFirst())) && (curlsHere < 1 || renderer.isWebGPURenderer) ? drawn : 0; // cinematic/hairLines.js
 		// the Cinematic view draws whole tips by itself (cinematic/hairCover.js)
 		fringe?.draw(shown && !renderer.isWebGPURenderer ? keep * soft : 0, u.hsTips.value > 0 && u.hsWet.value > 0.3);

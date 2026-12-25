@@ -128,7 +128,9 @@ export function scanHair(root) {
 					hrBare: { value: 0 },
 					hrNapeMap: { value: napePicture() },
 					// how wet its strands are now: the Cinematic scalp has no other way to know
-					hrSoak: { get value() { return /** @type {any} */ (heads.get(o)?.grown?.mesh)?.strandUniforms.hsWet.value ?? 0; } }
+					hrSoak: { get value() { return /** @type {any} */ (heads.get(o)?.grown?.mesh)?.strandUniforms.hsWet.value ?? 0; } },
+					// its strands' mark for the corner shadows (hairShader.js hairFragment)
+					hrMark: { get value() { return fine.marks ? (/** @type {any} */ (heads.get(o)?.grown?.mesh)?.strandUniforms.hsMark.value ?? 1) : 1; } }
 				};
 				e = { u, low, geometry: o.geometry, source: holder };
 				measure(o, holder, u);

@@ -34,7 +34,7 @@ import { sessionNow } from './sessionClock.js';
 // object; one note per pin. Replication mirrors the flow-graph pattern:
 // live CRUD messages + a full-state reply on the connection handshake.
 
-/** @type {import('svelte/store').Writable<{id: string, objectUuid: string, objectName: string, offset: number[], text: string, author: string, authorKey: string, ts: number, name: string, color: string, label: string, shape: string, camera: {position: number[], target: number[]} | null, follow: boolean, replies?: any[], resolved?: {by: string, ts: number}}[]>} */
+/** @type {import('svelte/store').Writable<{id: string, objectUuid: string, objectName: string, offset: number[], text: string, author: string, authorKey: string, ts: number, name: string, color: string, label: string, shape: string, camera: {position: number[], target: number[]} | null, follow: boolean, replies?: any[], resolved?: {by: string, ts: number}, changedAt?: number}[]>} */
 export const annotations = writable([]);
 /** popover state: { id, mode:'view'|'edit' } for an existing note, { draft: {...} } for a new one, or null */
 /** @type {import('svelte/store').Writable<any>} */
@@ -814,7 +814,7 @@ objectsGroup.subscribe(() => {
 // persist with the autosave snapshot
 registerAnnotationsPersistence(
 	() => get(annotations),
-	(list, opts) => {
+	(/** @type {any[]} */ list, /** @type {{merge?: boolean} | undefined} */ opts) => {
 		// restored into a room that is linked: what it wrote since the draft stays
 		if (opts?.merge) applyAnnotationsSnapshot(list);
 		else annotations.set((Array.isArray(list) ? list : []).map(normalizeAnnotation));

@@ -895,7 +895,7 @@ let waitingOutLoad = false;
 /** Phase 22 registers its annotations getter/setter here (avoids a hard dependency) */
 /** @type {(() => any[]) | null} */ let annotationsProvider = null;
 /** @type {((annotations: any[], opts?: {merge?: boolean}) => void) | null} */ let annotationsRestorer = null;
-/** @param {() => any[]} provider @param {(annotations: any[]) => void} restorer */
+/** @param {() => any[]} provider @param {(annotations: any[], opts?: {merge?: boolean}) => void} restorer */
 export function registerAnnotationsPersistence(provider, restorer) {
 	annotationsProvider = provider;
 	annotationsRestorer = restorer;
@@ -1278,7 +1278,7 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 		if (!roomNewer(sideFields.patch, get(patch))) patchRestore(sideFields.patch, share);
 		// same reasoning: replicate, so a restore into a live room brings the HUD too
 		// (linked: never `replace`, which drops here, and for everybody, what somebody made since the draft)
-		hudDocsRestore(notInRoom(sideFields.hud, get(hudDocs)), !linked, share);
+		hudDocsRestore(notInRoom(sideFields.hud, get(hudDocs)) ?? null, !linked, share);
 		sequencesRestore(notInRoom(sideFields.sequences, get(sequences)) ?? null, !linked, share); // 48 S2
 		// 102b: joints come back and replicate like every block above (an older snapshot has no
 		// key: leave the list alone). The sessions.js restore shape: local set, then one jointcreate each.

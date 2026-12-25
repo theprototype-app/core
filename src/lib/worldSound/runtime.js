@@ -269,9 +269,16 @@ function probe(from, dir, depth, not) {
 	return null;
 }
 
+/** how the water at a point is set, null = no water there @param {number} x @param {number} y @param {number} z @returns {Tuning | null} */
+function waterAt(x, y, z) {
+	const hit = /** @type {any} */ (queryWater(x, y, z));
+	return hit && tuningOf(hit.volume?.object, get(objectsGroup));
+}
+
 /** what somebody stands on at a point @param {THREE.Vector3} feet @param {any} [not] themselves @returns {{surface: string, tuning: Tuning}} */
 export function floorAt(feet, not) {
-	if (queryWater(feet.x, feet.y + 0.02, feet.z)) return { surface: 'water', tuning: PLAIN };
+	const wet = waterAt(feet.x, feet.y + 0.02, feet.z);
+	if (wet) return { surface: 'water', tuning: wet };
 	const hit = probe(_v.copy(feet).setY(feet.y + 0.45).clone(), DOWN, 1.4, not);
 	const root = get(objectsGroup);
 	return { surface: (hit && surfaceOf(hit.object, root, { point: hit.point, groundAt, material: hit.material })) || 'stone', tuning: hit ? tuningOf(hit.object, root) : PLAIN };
@@ -300,11 +307,12 @@ function strike(thing, other, key, speed, at) {
 	const root = get(objectsGroup);
 	const strength = strengthOf(speed);
 	const mine = surfaceOf(thing, root) || 'wood';
-	const floor = queryWater(at.x, at.y, at.z) ? 'water' : other ? surfaceOf(other, root, { point: at, groundAt }) || (other.userData?.physics?.mode === 'dynamic' ? 'wood' : 'stone') : 'stone';
+	const wet = waterAt(at.x, at.y, at.z);
+	const floor = wet ? 'water' : other ? surfaceOf(other, root, { point: at, groundAt }) || (other.userData?.physics?.mode === 'dynamic' ? 'wood' : 'stone') : 'stone';
 	if (mine === 'silent' || floor === 'silent') return;
 	const soft = SOFT.has(floor);
 	const ours = tuningOf(thing, root);
-	const theirs = other && (floor !== 'water' || surfaceOf(other, root) === 'water') ? tuningOf(other, root) : PLAIN;
+	const theirs = wet ?? (other ? tuningOf(other, root) : PLAIN);
 	playSound({ surface: floor, kind: 'hit', strength, level: soft ? 1 : 0.6 }, at, theirs);
 	// the thing itself rings too; in grass or water hardly, and two of the same kind are one sound
 	if (floor !== mine || JSON.stringify(theirs) !== JSON.stringify(ours)) playSound({ surface: mine, kind: 'hit', strength: strength * (soft ? 0.5 : 1), pitch: pitchOf(radiusOf(thing)), level: soft ? 0.25 : 0.75 }, at, ours);
@@ -479,8 +487,9 @@ function planted(root, p, on, speed, legs) {
 	if (!awake) return;
 	const at = new THREE.Vector3(p.x, p.y, p.z);
 	const size = Math.max(0.05, boxOf(root).getSize(_w).y) / 1.7;
-	const surface = queryWater(at.x, at.y + 0.02, at.z) ? 'water' : (on && surfaceOf(on, get(objectsGroup), { point: at, groundAt })) || 'stone';
-	step({ kind: speed > RUN_FROM * Math.sqrt(size) ? 'run' : 'walk', speed, surface, tuning: on && surface !== 'water' ? tuningOf(on, get(objectsGroup)) : PLAIN, who: root.uuid, at: at.toArray() }, at, size / Math.sqrt(Math.max(1, legs / 2)), root);
+	const wet = waterAt(at.x, at.y + 0.02, at.z);
+	const surface = wet ? 'water' : (on && surfaceOf(on, get(objectsGroup), { point: at, groundAt })) || 'stone';
+	step({ kind: speed > RUN_FROM * Math.sqrt(size) ? 'run' : 'walk', speed, surface, tuning: wet ?? (on ? tuningOf(on, get(objectsGroup)) : PLAIN), who: root.uuid, at: at.toArray() }, at, size / Math.sqrt(Math.max(1, legs / 2)), root);
 }
 gaitPlants.hear = planted;
 

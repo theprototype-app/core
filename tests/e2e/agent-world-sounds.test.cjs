@@ -68,6 +68,24 @@ h.run(async () => {
 		const heard = await drop();
 		h.check(heard.includes(surface), `the drop sounds of ${surface} (${heard.join(' ')})`);
 	}
+	// every other part of it, and the scene's own choices
+	const parts = { 'surface.version': 'recorded', 'surface.volume': 0.5, 'surface.pitch': -3, 'surface.soft': 0.25, 'surface.walks': false };
+	const tuned = await set(slab, parts);
+	h.check(!tuned.error, 'update_objects sets version, loudness, pitch, softness and walks: ' + short(tuned));
+	await h.eventually(() => A.page.evaluate((u) => {
+		let g;
+		window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+		return JSON.stringify(g.getObjectByProperty('uuid', u)?.userData.surface);
+	}, slab), (v) => v === JSON.stringify({ type: 'grass', version: 'recorded', volume: 0.5, pitch: -3, soft: 0.25, walks: false }), 'the host has all of them', 20000);
+	await set(slab, { 'surface.version': 'scene', 'surface.volume': 1, 'surface.pitch': 0, 'surface.soft': 0, 'surface.walks': true });
+	const asked = set('scene', { 'play.soundSet.versions.grass': 'generated', 'play.soundSet.steps.self': false });
+	await h.approveButton(A.page).click({ timeout: 20000 }).catch(() => {}); // the scene's settings change it for everyone: it may ask
+	const scened = await asked;
+	await h.eventually(() => A.page.evaluate(() => {
+		let p;
+		window.__tp.test.v1.scenePhysics.scenePlay.subscribe((x) => (p = x))();
+		return JSON.stringify(p.soundSet ?? null);
+	}), (v) => v === JSON.stringify({ versions: { grass: 'generated' }, quiet: ['self'] }), "the scene's own choices reach the host: " + short(scened), 20000);
 	const bad = await set(slab, { 'surface.type': 'lava' });
 	h.check((await tag(slab)) === 'grass', 'an unknown surface changes nothing: ' + short(bad));
 	await set(slab, { 'surface.type': 'auto' });

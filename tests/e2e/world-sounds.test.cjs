@@ -8,6 +8,7 @@
 //   6  On Impact says how hard and on what, On Step counts, on both pages
 //   7  the switch off (an old scene): the same drop is silent
 //   8  a thing with a sound of its own plays that, on the other page too
+//   9  version, loudness, pitch and softness, of a thing and of the scene, on both pages; no file loads that nobody asked for
 const h = require('./helpers.cjs');
 const tp = (p, fn, arg) => p.page.evaluate(fn, arg);
 const FLOORS = ['grass', 'gravel', 'wood', 'stone', 'metal', 'water'];
@@ -181,11 +182,16 @@ h.run(async () => {
 		const item = await S.explorer.addItemFromBytes(pcm.buffer, 'knock.wav');
 		const it = item?.hash ? item : S.explorer.itemByHash(await S.explorer.hashBytes(pcm.buffer));
 		const m = await S.worldSound.surfaceWrite();
-		m.setOwnSound(u, { hash: it.hash, name: it.name });
+		m.setSurface(u, { hits: { hash: it.hash, name: it.name } });
 		await now().preview(find(u), 'hit');
 		return { tag: find(u).userData.surface, last: now().worldSoundDebug().last.at(-1) };
 	}, floors[4]);
-	h.check(own.tag?.sound?.name === 'knock.wav' && own.tag.type === 'metal' && own.last?.own === true, `8.1 A's own sound is played for the metal floor (${JSON.stringify(own.tag?.sound?.name)})`);
+	h.check(own.tag?.hits?.name === 'knock.wav' && own.tag.type === 'metal' && own.last?.own === true, `8.1 A's own sound is played for hits on the metal floor (${JSON.stringify(own.tag?.hits?.name)})`);
+	const stepped = await tp(A, async (u) => {
+		await window.__ws.now().preview(window.__ws.find(u), 'walk');
+		return window.__ws.now().worldSoundDebug().last.at(-1);
+	}, floors[4]);
+	h.check(stepped.kind === 'walk' && stepped.own === false, `8.1b steps keep the sound of the surface (${stepped.kind} ${stepped.own})`);
 	await h.eventually(() => tp(B, async (u) => {
 		await window.__ws.now().preview(window.__ws.find(u), 'hit');
 		return window.__ws.now().worldSoundDebug().last.at(-1)?.own;
@@ -197,7 +203,7 @@ h.run(async () => {
 		const m = await S.worldSound.surfaceWrite();
 		const heard = async (bytes, name) => {
 			await S.explorer.addItemFromBytes(bytes, name);
-			m.setOwnSound(u, { hash: await S.explorer.hashBytes(bytes), name });
+			m.setSurface(u, { hits: { hash: await S.explorer.hashBytes(bytes), name } });
 			await now().preview(find(u), 'hit');
 			return now().worldSoundDebug().last.at(-1)?.own;
 		};
@@ -224,6 +230,29 @@ h.run(async () => {
 	}, floors[4]);
 	h.check(more.long === false && more.own.ready === 2, `8.4 a file of 20 s is not used, the kit speaks (${JSON.stringify(more)})`);
 	h.check(more.recorded === true, '8.5 a recording made in the browser is');
+
+	// ---- 9: loudness, pitch, softness and version are shared and played; the other files load only when asked for
+	await tp(A, async (u) => (await window.__ws.S.worldSound.surfaceWrite()).setSurface(u, { hits: null, version: 'recorded', volume: 0.5, pitch: 12, soft: 0.5 }), floors[4]);
+	const tuned = await Promise.all([A, B].map((p) => h.eventually(() => tp(p, async (u) => {
+		await window.__ws.now().preview(window.__ws.find(u), 'hit');
+		const d = window.__ws.now().worldSoundDebug();
+		return { ...d.last.at(-1), takes: d.takes };
+	}, floors[4]), (v) => v.version === 'recorded', '9.0 the version is there', 20000)));
+	const got = await Promise.all([A, B].map((p) => tp(p, async (u) => {
+		await window.__ws.now().preview(window.__ws.find(u), 'hit');
+		const d = window.__ws.now().worldSoundDebug();
+		return { ...d.last.at(-1), takes: d.takes };
+	}, floors[4])));
+	h.check(got.every((g) => g.version === 'recorded' && g.level === 0.5 && g.pitch > 1.5 && g.soft === 0.5 && g.own === false && g.takes.includes('recorded') && !g.takes.includes('generated')), `9.1 recorded, half as loud, an octave up, softer, on both; no file nobody asked for (${JSON.stringify(got[1])}, ${tuned.length})`);
+	await tp(A, () => window.__ws.S.scenePhysics.setScenePhysics({ play: { soundSet: { versions: { grass: 'generated' }, quiet: ['self'] } } }));
+	await h.eventually(() => tp(B, () => window.__ws.read(window.__ws.S.scenePhysics.scenePlay).soundSet?.versions?.grass), (v) => v === 'generated', "9.2 the scene's choice reaches B", 10000);
+	const scened = await tp(B, async () => {
+		await window.__ws.now().previewSurface('grass', 'hit');
+		const d = window.__ws.now().worldSoundDebug();
+		return { version: d.last.at(-1)?.version, surface: d.last.at(-1)?.surface, takes: d.takes };
+	});
+	h.check(scened.version === 'generated' && scened.surface === 'grass' && scened.takes.includes('generated'), `9.3 and is what B hears (${JSON.stringify(scened)})`);
+	await tp(A, () => window.__ws.S.scenePhysics.setScenePhysics({ play: { soundSet: null } }));
 
 	// ---- 7
 	await tp(A, () => window.__ws.S.scenePhysics.setScenePhysics({ play: { worldSounds: false } }));

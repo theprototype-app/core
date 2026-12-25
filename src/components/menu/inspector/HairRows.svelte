@@ -61,7 +61,8 @@
 	const blows = [
 		['sway', 'Moves in the wind'],
 		['over', 'Hair over the face and head'],
-		['soaked', 'Wet hair, tidy to soaked']
+		['soaked', 'Wet hair, tidy to soaked'],
+		['spring', 'Spring of curls']
 	];
 	const collides = [
 		{ value: 'off', label: 'Off' },

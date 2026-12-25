@@ -1431,3 +1431,42 @@ describe('the head as the shaders know it', () => {
 		}
 	});
 });
+
+describe('a head of curls that stops', () => {
+	it('draws its free curls up and lets them settle; at rest the slider changes nothing', () => {
+		let now = 5000;
+		const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+		const grown = (spring) => {
+			const m = new THREE.Mesh(new THREE.SphereGeometry(0.12, 32, 24), new THREE.MeshStandardMaterial());
+			m.updateMatrixWorld(true);
+			const h = growHair(m, m, hairOf({ ...HAIR_STYLES.find((s) => s.value === 'curly').hair, density: 0.05, spring }), 'phone', 1);
+			const cam = new THREE.PerspectiveCamera();
+			cam.position.z = 1;
+			cam.updateMatrixWorld(true);
+			const tex = h.mesh.strandUniforms.hsTex.value.image;
+			return (pictures, speed) => {
+				for (let i = 0; i < pictures; i++) {
+					now += 16;
+					m.position.x += speed * 0.016;
+					m.updateMatrixWorld(true);
+					h.mesh.onBeforeRender({ getRenderTarget: () => null, getDrawingBufferSize: (v) => v.set(400, 400) }, null, cam);
+				}
+				return Array.from(tex.data, (v, i) => (i % 4 === 0 ? v - m.position.x : v));
+			};
+		};
+		const run = (spring) => {
+			now = 5000;
+			const go = grown(spring), rest = go(120, 0);
+			go(40, 0.8);
+			return { rest, stopped: go(6, 0), later: go(150, 0) };
+		};
+		const far = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+		const [none, much] = [run(0), run(1)];
+		expect(none.rest.every(Number.isFinite)).toBe(true);
+		expect(far(none.rest, much.rest)).toBe(0);
+		expect(far(none.stopped, much.stopped)).toBeGreaterThan(0.001);
+		expect(far(none.stopped, much.stopped)).toBeLessThan(0.06);
+		expect(far(none.later, much.later)).toBeLessThan(0.0005);
+		clock.mockRestore();
+	});
+});

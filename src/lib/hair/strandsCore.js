@@ -346,6 +346,21 @@ export const CUTS = Object.freeze({
 /** @param {{ length: number, curl: number, hold: number, comb: string }} h */
 export const cutOf = (h) => (h.hold > 0.8 ? 'spiky' : h.curl > 0.5 ? 'curly' : h.comb === 'back' ? (h.length < 0.5 ? 'crop' : 'swept') : h.length < 1.5 ? 'bob' : 'long');
 
+/** the cut under its curls @param {{ length: number, curl: number, hold: number, comb: string }} h */
+export const straightCutOf = (h) => cutOf({ ...h, curl: 0 });
+/** How far hair is on its way from its straight cut to a head of curls: the curl slider goes from one to the other without a jump, and what a style brings (0.05, 0.22, 0.75)
+ * is all the one or all the other. A crop and spikes are as they are until they are cut anew. @param {{ length: number, curl: number, hold: number, comb: string }} h @returns {number} 0..1 */
+export function curledAt(h) {
+	if (['crop', 'spiky'].includes(straightCutOf(h))) return +(cutOf(h) === 'curly');
+	const t = Math.min(1, Math.max(0, (h.curl - 0.25) / 0.5));
+	return t * t * (3 - 2 * t);
+}
+/** a number of a cut, between its straight one's and the curls' @param {Parameters<typeof curledAt>[0]} h @param {(cut: string) => number} of */
+export function asCurled(h, of) {
+	const k = curledAt(h);
+	return k <= 0 ? of(straightCutOf(h)) : k >= 1 ? of('curly') : of(straightCutOf(h)) * (1 - k) + of('curly') * k;
+}
+
 /** One hair of a lock: how far it falls short (0 = as long as the lock, 1 = its shortest) and its share of the lock's pull. The hairs in the middle are the longest, so a point is made of ever
  * fewer hairs; the further out, the more of them go their own way.
  * @param {{ loose: number }} cut @param {number} out 0 = the lock's middle, 1 = its rim @param {number} a @param {number} b @param {number} c chances, 0..1

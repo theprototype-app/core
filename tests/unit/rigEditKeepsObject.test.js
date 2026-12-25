@@ -219,6 +219,23 @@ describe('objects put inside a rigged model', () => {
 	});
 });
 
+it('a hidden model stays hidden through an edit and its undo, here and on a peer that gets the file', async () => {
+	root().visible = false;
+	sent.length = 0;
+	await edit();
+	expect(root().visible).toBe(false);
+	undo();
+	await vi.waitFor(() => expect(files()).toHaveLength(2));
+	expect(root().visible).toBe(false);
+	expect(files().map((f) => f.visible)).toEqual([false, false]);
+	await anim.applyObjectFile({ ...files()[0], buffer: files()[0].buffer.slice(0) }, { inbound: true });
+	expect(root().visible).toBe(false);
+	root().visible = true;
+	expect(await anim.replaceAnimatedBytes(ID, anim.animatedImportPayload(ID))).toBe(true);
+	expect(root().visible).toBe(true);
+	expect('visible' in files().at(-1)).toBe(false);
+});
+
 describe('the rig tool: remove all on one bone', () => {
 	const limit = (id, bone) => ({ id, kind: 'limit', bone, axes: [true, false, false] });
 	const ids = () => (root().userData.constraints ?? []).map((c) => c.id);

@@ -1700,6 +1700,7 @@ export async function applyObjectFile(data, opts = {}) {
 		if (data.pos) root.position.fromArray(data.pos);
 		if (data.rot) root.rotation.set(data.rot[0], data.rot[1], data.rot[2]);
 		if (data.scale) root.scale.fromArray(data.scale);
+		if (data.visible === false) root.visible = false;
 		// 59 T1: `parent` (additive) — the pose above is LOCAL to it; a parent we do not hold
 		// (yet) falls back to the scene root, which is where every pre-59 objectfile landed
 		const parent = typeof data.parent === 'string' ? group.getObjectByProperty('uuid', data.parent) : null;
@@ -1742,6 +1743,8 @@ export function sendAnimatedImport(conn, root, opts = {}) {
 		pos: root.position.toArray(),
 		rot: [root.rotation.x, root.rotation.y, root.rotation.z],
 		scale: root.scale.toArray(),
+		// additive: absent for a model that shows
+		...(root.visible ? {} : { visible: false }),
 		anim: state ? { clip: state.clip, playing: state.playing, speed: state.speed } : null,
 		// 33 P2: additive — absent for every import without a behavior / a LOD group
 		...behaviorFields(root.uuid),
@@ -2186,6 +2189,7 @@ export async function replaceAnimatedBytes(uuid, bytes, opts = {}) {
 		pos: old.position.toArray(),
 		rot: [old.rotation.x, old.rotation.y, old.rotation.z],
 		scale: old.scale.toArray(),
+		visible: old.visible,
 		anim: state ? { clip: state.clip, playing: state.playing, speed: state.speed } : null,
 		...behaviorFields(uuid),
 		...rootDataFields(old),

@@ -1,0 +1,3 @@
+- **Colour hair by hand.** In Properties, under Hair colour, press Colour by hand: a brush colours the hair you stroke, on both sides of the head at once. Choose one colour, or two or three from root to tip, and whether a stroke takes only that place, the whole hair, the roots or the tips. Take off brings the hair's own colour back.
+- **Colour a part by name:** all of it, roots, tips, inside, left, right or front.
+- The colours are saved with the hair, everyone in the session sees a stroke while you draw it, one undo takes it back, and they stay when you change the haircut. A connected AI can colour parts too.

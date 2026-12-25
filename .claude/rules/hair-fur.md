@@ -29,6 +29,7 @@ Scope: the hair look on a mesh (`hairShader.js`: `hairFragment`) and the long ha
 - **Change the strand shader and its Cinematic twin together.** `strandVertex` and the strand colours exist once in GLSL and once in TSL. (`hairShader.js`, `cinematic/hairCover.js`: `strandNodes`)
 - **Wet hair takes its wetness from the rain code and gets no film of its own.** The strands' material is `neverWet`, and the surface shader leaves hair out, or the water is drawn twice. (`hairStrands.js`, `weather/wetShader.js`: `TP_HAIR`)
 - **Colours by hand are `hair.map`, one string in the record: change it only through `hairMapActions.js`.** A place is a way out from the middle of the head, not a hair, so another cut keeps its colours. `hairMap.js` is lazy; what the shaders read is in `hairMapShader.js`, and its Cinematic twin is `handNodes` in `hairCover.js`. (units `hairMap`, `hairMapActions`)
+- **The hair toolbox's layout is `hairToolsLayout.js` alone**: tools, order, place and first settings. The brush (`hairBrush.js`) loads `hairRuntime.js` by `import()`, never statically, or the strands leave their own file. (`npm run check:lazy-groups`, unit `hairPick`, e2e `hair-toolbox`)
 - **The Cinematic strand has no value left to hand from a corner to a pixel.** Put a new one in the fourth number of one that is there. (unit `hairCover`, "few enough values")
 - **Judge the look in the app on a real GPU.** A software renderer shows shader errors and shapes, but thin strands and glints look different there.
 

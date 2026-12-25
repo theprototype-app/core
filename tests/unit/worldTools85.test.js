@@ -24,6 +24,7 @@ const { viewerToolRefusal } = await import('../../src/lib/ai/viewerGate.js');
 const { READ_ONLY_TOOLS } = await import('../../src/lib/agent/agentCore.js');
 const { stampGeometryParams } = await import('../../src/lib/geometryEdit.js');
 const { terrainGeometry } = await import('../../src/lib/customGeometries.js');
+const { stampFlowPath } = await import('../../src/lib/sim/flowPathObject.js');
 const sm = await import('../../src/lib/sceneMusic.js');
 // objectActions is mocked (it reaches geometries.svelte.js), so its 'props' kind is stood in for: the userData half
 history.registerHistoryKind('props', (entry, state) => {
@@ -55,6 +56,15 @@ function createBase(spec) {
 		group.add(g);
 		history.recordObjectPresence('create', g);
 		return { uuid: g.uuid, name: g.name };
+	}
+	if (spec.primitive === 'FlowPath') {
+		const f = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial());
+		stampFlowPath(f);
+		f.name = spec.name;
+		f.position.fromArray(spec.position);
+		group.add(f);
+		history.recordObjectPresence('create', f);
+		return { uuid: f.uuid, name: f.name };
 	}
 	if (spec.primitive === 'Terrain') {
 		// geometries.svelte.js's Terrain: the flat grid, the sage look, the marker the sculpt + paint tools key off
@@ -440,5 +450,32 @@ describe('gaps-tools-2 sec read: rim bounds on every build path; a flat-scaled t
 		o.scale.y = 0;
 		const r = await call('terrain', { uuid: o.uuid, ops: [{ op: 'flatten', at: [0, 0], radius: 2, level: 3 }] });
 		expect(r.updated[0].warnings.join(' ')).toMatch(/no height to level/);
+	});
+});
+
+describe('water, kind river', () => {
+	const path = [[10, 50, 0], [40, 49, 5], [42, 9, 5], [80, 8, 0]];
+	it('makes a river with a fall where the points are, in one undo step, and tells the others', async () => {
+		const r = await call('water', { kind: 'river', path, width: 8, speed: 2, spray: 1, color: '#205060' });
+		expect(r.error).toBeUndefined();
+		const row = r.created[0], o = find(row.uuid);
+		expect(row.falls.length).toBe(1);
+		expect(row.falls[0].drop).toBeGreaterThan(35);
+		expect(o.userData.flowPath).toMatchObject({ look: 'natural', smooth: true, width: 8, spray: 1, color: '#205060' });
+		o.updateWorldMatrix(true, false);
+		expect(new THREE.Vector3(...o.userData.flowPath.points[2]).applyMatrix4(o.matrixWorld).toArray()).toEqual(path[2]);
+		expect(sent.some((m) => m.parameter === 'flowPath' && m.uuid === row.uuid)).toBe(true);
+		expect(stack().length).toBe(1);
+	});
+	it('changes one by uuid and leaves the rest alone', async () => {
+		const { uuid } = (await call('water', { path })).created[0];
+		const r = await call('water', { uuid, foam: 0.9 });
+		expect(r.updated[0].ok).toBe(true);
+		expect(find(uuid).userData.flowPath).toMatchObject({ foam: 0.9, width: 4 });
+		expect(find(uuid).userData.flowPath.points.length).toBe(4);
+	});
+	it('names what is wrong before anything is made', async () => {
+		for (const bad of [{ kind: 'river' }, { path: [[0, 0, 0]] }, { path, width: 500 }, { path, spray: 2 }, { path: [[0, 0, 0], [9999, 0, 0]] }]) expect((await call('water', bad)).error, JSON.stringify(bad)).toMatch(/path|width|spray/);
+		expect(group.children.length).toBe(0);
 	});
 });

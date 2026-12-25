@@ -1,0 +1,55 @@
+// @ts-nocheck — plain fixtures; the code under test is typed
+// The natural look on real three objects, without a renderer: which layers exist, that they move with the
+// clock and that nothing is left behind.
+import { describe, it, expect } from 'vitest';
+import { createFlowWater } from '../../src/lib/sim/flowWaterLook.js';
+import { flowPathGeometry } from '../../src/lib/sim/flowPathObject.js';
+
+const river = { look: 'natural', smooth: true, width: 20, speed: 3, points: [[0, 100, 0], [100, 98, 10], [104, 20, 0], [200, 18, 0]] };
+const names = (w) => w.group.children.map((c) => c.name.split(' ')[1]);
+
+describe('createFlowWater', () => {
+	it('river with a fall: water, foam, strands, spray; a flat river has no strands and no spray', () => {
+		const w = createFlowWater(river);
+		expect(names(w).slice(0, 3)).toEqual(['body', 'foam', 'falls']);
+		expect(names(w).filter((n) => n === 'spray').length).toBeGreaterThan(15);
+		expect(new Set(names(createFlowWater({ look: 'natural' })))).toEqual(new Set(['body', 'foam']));
+		w.dispose();
+	});
+	it('a phone draws fewer puffs, spray 0 none', () => {
+		const count = (r, o) => names(createFlowWater(r, o)).filter((n) => n === 'spray').length;
+		expect(count(river, { light: true })).toBeLessThan(count(river));
+		expect(count({ ...river, spray: 0 })).toBe(0);
+	});
+	it('the pictures move DOWN the river, and two devices at the same moment agree', () => {
+		const a = createFlowWater(river), b = createFlowWater(river);
+		a.tick(1000.25);
+		b.tick(1000.25);
+		const map = (w) => w.group.children[1].material.map;
+		expect(map(a).offset.y).toBe(map(b).offset.y);
+		expect(a.group.children.at(-1).position).toEqual(b.group.children.at(-1).position);
+		// the place on the river where the picture's row 0 is, now and a moment later
+		const g = a.group.children[1].geometry, uv = g.getAttribute('uv'), pos = g.getAttribute('position');
+		const xOf = (row) => {
+			for (let i = 0; i + 7 < uv.count; i += 7) if (uv.getY(i) >= row && uv.getY(i + 7) < row) return pos.getX(i + 3);
+		};
+		const before = xOf(-1.5 - map(a).offset.y);
+		a.tick(1000.65);
+		expect(xOf(-1.5 - map(a).offset.y)).toBeGreaterThan(before);
+	});
+	it('dispose leaves no material, texture or geometry behind', () => {
+		const w = createFlowWater(river);
+		let gone = 0;
+		const all = new Set();
+		w.group.traverse((o) => [o.geometry, o.material, o.isMesh && o.material.map].forEach((x) => x && !(o.isSprite && x === o.geometry) && all.add(x)));
+		for (const x of all) x.addEventListener('dispose', () => gone++);
+		w.dispose();
+		expect(gone).toBe(all.size);
+		expect(w.group.parent).toBe(null);
+	});
+	it('the saved ribbon of a wide river stays small, a small stream keeps its rows', () => {
+		const wide = flowPathGeometry({ ...river, width: 30, points: [[0, 0, 0], [1500, -50, 100], [2000, -60, 900]] });
+		expect(wide.getAttribute('position').count).toBeLessThan(1700);
+		expect(flowPathGeometry({}).getAttribute('position').count).toBeGreaterThan(24);
+	});
+});

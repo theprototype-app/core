@@ -11,14 +11,14 @@
 	// @ts-ignore - no bundled three type declarations (project-wide)
 	import * as THREE from 'three';
 	import { objectsGroup } from '../../stores/sceneStore';
-	import { normalizeFlowPath, MAX_FLOW_POINTS, arcLengths } from '$lib/sim/flowPathCore.js';
+	import { normalizeFlowPath, MAX_FLOW_POINTS, MAX_FLOW_WIDTH, arcLengths, flowLine } from '$lib/sim/flowPathCore.js';
 	import { setFlowPathFor } from '$lib/sim/fluidEmitterActions.js';
 	import TextOnPathButton from '../menu/TextOnPathButton.svelte'; // 64 D2
 
 	/** @type {{object: any}} */
 	let { object } = $props();
 	const f = $derived(normalizeFlowPath(object?.userData?.flowPath));
-	const length = $derived(arcLengths(f.points).total);
+	const length = $derived(arcLengths(flowLine(f)).total);
 
 	/** @param {any} patch */
 	function set(patch) {
@@ -66,7 +66,7 @@
 	}
 	/** @param {number} x */
 	const round = (x) => Math.round(x * 1000) / 1000;
-	const keywords = 'flow path river chute pipe stream current loop recycle fountain water';
+	const keywords = 'flow path river chute pipe stream current loop recycle fountain water waterfall fall foam spray smooth bend natural';
 </script>
 
 <div data-keywords={keywords} class="contents">
@@ -85,13 +85,30 @@
 				/>
 			</div>
 			<SliderRow id="flow-path-speed" label="Speed m/s" min={0} max={20} step={0.1} value={f.speed} onchange={(v) => set({ speed: v })} />
-			<SliderRow id="flow-path-width" label="Width" min={0.05} max={10} step={0.05} value={f.width} onchange={(v) => set({ width: v })} />
+			<SliderRow id="flow-path-width" label="Width" min={0.05} max={MAX_FLOW_WIDTH} step={0.05} value={f.width} onchange={(v) => set({ width: v })} />
 			{#if f.kind === 'river'}
 				<SliderRow id="flow-path-depth" label="Depth" min={0.02} max={5} step={0.02} value={f.depth} onchange={(v) => set({ depth: v })} />
 				<SliderRow id="flow-path-strength" label="Pull /s" min={0} max={40} step={0.5} value={f.strength} onchange={(v) => set({ strength: v })} />
 				<InsToggle id="flow-path-recycle" checked={f.recycle} onchange={(/** @type {any} */ e) => set({ recycle: e.currentTarget.checked })}
 					>Loop: water reaching the end starts again</InsToggle
 				>
+				<InsToggle id="flow-path-smooth" checked={f.smooth} onchange={(/** @type {any} */ e) => set({ smooth: e.currentTarget.checked })}>Round bends</InsToggle>
+				<div class="ui-row items-center gap-2">
+					<span class="w-20 shrink-0 text-xs text-text-muted">Look</span>
+					<ThemedSelect
+						id="flow-path-look"
+						items={[
+							{ value: 'simple', name: 'Simple' },
+							{ value: 'natural', name: 'Natural (foam, falls, spray)' }
+						]}
+						value={f.look}
+						onchange={(/** @type {any} */ v) => set({ look: v })}
+					/>
+				</div>
+				{#if f.look === 'natural'}
+					<SliderRow id="flow-path-foam" label="Foam" min={0} max={1} step={0.05} value={f.foam} onchange={(v) => set({ foam: v })} />
+					<SliderRow id="flow-path-spray" label="Spray" min={0} max={1} step={0.05} value={f.spray} onchange={(v) => set({ spray: v })} />
+				{/if}
 			{/if}
 			<InsToggle id="flow-path-show" checked={f.show} onchange={(/** @type {any} */ e) => set({ show: e.currentTarget.checked })}
 				>{f.kind === 'pipe' ? 'Show the pipe' : 'Show the water surface'}</InsToggle

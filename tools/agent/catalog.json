@@ -7856,7 +7856,7 @@
 		{
 			"name": "water",
 			"title": "Add or change water",
-			"description": "Water: without uuid it makes a body of water: kind tank, pool, round, lake or ocean, size [w, h, d] (round: [diameter, depth, diameter]), at position (its bottom centre). With uuid it changes one (or makes an object water with a preset). preset: pool, aquarium, ocean, lake, river, lava, swamp, toxic, ice. level 0-1 (how full; 1 = to the top), color (tints the whole body, shallow to deep), look {shallowColor, deepColor, clarity, foam, …}, waves {count, amplitude, wavelength, speed, direction}, flow. Things float in it in Play. remove: true makes it a plain object again. The answer gives surface (world height of the still water) and waves {height} (how far they rise and fall), and warns when a terrain lies inside that band. One undo step.",
+			"description": "Water: without uuid it makes a body of water: kind tank, pool, round, lake or ocean, size [w, h, d] (round: [diameter, depth, diameter]), at position (its bottom centre). kind river = water that bends, runs downhill and falls: path = 2-32 world points from the source down, on the ground; a waterfall = two points nearly above each other; width metres, speed m/s, foam and spray 0-1; the answer lists the falls. With uuid it changes one (or makes an object water with a preset). preset: pool, aquarium, ocean, lake, river, lava, swamp, toxic, ice. level 0-1 (how full; 1 = to the top), color (tints the whole body, shallow to deep), look {shallowColor, deepColor, clarity, foam, …}, waves {count, amplitude, wavelength, speed, direction}, flow. Things float in it in Play. remove: true makes it a plain object again. The answer gives surface (world height of the still water) and waves {height} (how far they rise and fall), and warns when a terrain lies inside that band. One undo step.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -7870,8 +7870,30 @@
 							"pool",
 							"ocean",
 							"lake",
-							"round"
+							"round",
+							"river"
 						]
+					},
+					"path": {
+						"type": "array",
+						"items": {
+							"type": "array",
+							"items": {
+								"type": "number"
+							}
+						}
+					},
+					"width": {
+						"type": "number"
+					},
+					"speed": {
+						"type": "number"
+					},
+					"foam": {
+						"type": "number"
+					},
+					"spray": {
+						"type": "number"
 					},
 					"preset": {
 						"type": "string"
@@ -17490,9 +17512,19 @@
 										"pool",
 										"ocean",
 										"lake",
-										"round"
+										"round",
+										"river"
 									]
 								},
+								"path": {
+									"items": {
+										"type": "array"
+									}
+								},
+								"width": {},
+								"speed": {},
+								"foam": {},
+								"spray": {},
 								"preset": {},
 								"size": {
 									"type": "array"
@@ -17514,7 +17546,7 @@
 								},
 								"remove": {}
 							},
-							"description": "Water: without uuid it makes a body (kind tank, pool, round, lake or ocean; position = its bottom centre); with uuid it changes one or makes an object water. The answer gives surface (world height)."
+							"description": "Water: without uuid it makes a body (kind tank, pool, round, lake or ocean; position = its bottom centre) or a river with falls (kind river, path); with uuid it changes one or makes an object water. The answer gives surface (world height)."
 						},
 						"particles": {
 							"properties": {

@@ -1,6 +1,8 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { normalizeFlowPath, compileFlow, MAX_FLOWS } from './flowPathCore.js';
+import { filmWall } from '../filmClock.js';
+import { coarsePointer } from '../inputDevice.js';
+import { normalizeFlowPath, compileFlow, flowSolverLine, MAX_FLOWS } from './flowPathCore.js';
 
 // 36-fb F24: the runtime side of FLOW PATHS.
 //   · flowFieldFor — every path reaching an emitter's area, compiled into the solver's frame
@@ -27,7 +29,7 @@ export function flowFieldFor(root, areaW, center) {
 		if (out.length >= MAX_FLOWS || !o.userData?.flowPath) return;
 		const spec = normalizeFlowPath(o.userData.flowPath);
 		o.updateWorldMatrix(true, false);
-		const local = spec.points.map((p) => {
+		const local = flowSolverLine(spec).map((p) => {
 			v.set(p[0], p[1], p[2]).applyMatrix4(o.matrixWorld);
 			return [v.x - center.x, v.y - center.y, v.z - center.z];
 		});
@@ -83,6 +85,47 @@ void main() {
 const overlays = new Map();
 let visualParent = /** @type {any} */ (null);
 
+/** the natural look's rivers, by object: which record they were built from */
+/** @type {Map<string, {record: any, water: ReturnType<typeof import('./flowWaterLook.js').createFlowWater>}>} */
+const natural = new Map();
+/** @type {typeof import('./flowWaterLook.js') | null} */
+let look = null;
+let lookAsked = false;
+const DAY_MS = 86400000;
+
+/**
+ * The natural look of one river, once its part is loaded (until then the simple surface shows).
+ * @param {any} o @param {any} inv the visual parent's inverse matrix @returns {boolean} drawn
+ */
+function drawNatural(o, inv) {
+	if (!look) {
+		if (!lookAsked) {
+			lookAsked = true;
+			import('./flowWaterLook.js').then(
+				(m) => (look = m),
+				() => setTimeout(() => (lookAsked = false), 5000) // offline for a moment: ask again
+			);
+		}
+		return false;
+	}
+	let entry = natural.get(o.uuid);
+	if (entry && entry.record !== o.userData.flowPath) {
+		entry.water.dispose();
+		entry = undefined;
+	}
+	if (!entry) {
+		entry = { record: o.userData.flowPath, water: look.createFlowWater(o.userData.flowPath, { light: coarsePointer() }) };
+		natural.set(o.uuid, entry);
+	}
+	const { group } = entry.water;
+	if (group.parent !== visualParent) visualParent.add(group);
+	o.updateWorldMatrix(true, false);
+	group.matrix.copy(inv).multiply(o.matrixWorld);
+	group.matrixWorldNeedsUpdate = true;
+	entry.water.tick((filmWall() % DAY_MS) / 1000);
+	return true;
+}
+
 /** @param {any} spec */
 function makeOverlay(spec) {
 	const material = new THREE.ShaderMaterial({
@@ -112,6 +155,8 @@ export function tickFlowPaths(root, now) {
 	visualParent = root?.parent ?? null;
 	/** @type {Set<string>} */
 	const alive = new Set();
+	/** @type {Set<string>} */
+	const aliveNatural = new Set();
 	if (root && visualParent) {
 		visualParent.updateWorldMatrix(true, false);
 		const inv = new THREE.Matrix4().copy(visualParent.matrixWorld).invert();
@@ -119,6 +164,10 @@ export function tickFlowPaths(root, now) {
 			if (!o.userData?.flowPath || !o.geometry) return;
 			const spec = normalizeFlowPath(o.userData.flowPath);
 			if (spec.kind !== 'river' || !spec.show || !o.visible) return;
+			if (spec.look === 'natural') {
+				aliveNatural.add(o.uuid);
+				if (drawNatural(o, inv)) return;
+			}
 			alive.add(o.uuid);
 			let ov = overlays.get(o.uuid);
 			if (!ov) {
@@ -142,9 +191,17 @@ export function tickFlowPaths(root, now) {
 			ov.material.dispose();
 			overlays.delete(uuid);
 		}
+	for (const [uuid, entry] of natural)
+		if (!aliveNatural.has(uuid)) {
+			entry.water.dispose();
+			natural.delete(uuid);
+		}
 }
 
 /** TEST/DEBUG */
 export function flowPathDebug() {
 	return [...overlays.keys()];
 }
+
+/** TEST/DEBUG: the rivers drawn with the natural look */
+export const naturalFlowDebug = () => [...natural.values()].map((e) => e.water.group);

@@ -17,7 +17,7 @@ import {
 	BODY_WAVE_DEFAULTS
 } from './motionCore.js';
 import { normalizeSpline, isSplineObject } from '../splineTube.js';
-import { normalizeFlowPath } from '../sim/flowPathCore.js';
+import { normalizeFlowPath, flowLineOf } from '../sim/flowPathCore.js';
 import { lodTreesOf } from '../lodTrees.js';
 
 // 40 F15 — GENERAL-PURPOSE MOTION, the THREE half: what flowRuntime.applyAnimation calls for
@@ -226,9 +226,9 @@ function pathSourceOf(root, data) {
 			if (o.userData?.flowPath) {
 				const f = normalizeFlowPath(o.userData.flowPath);
 				return {
-					points: f.points.map((/** @type {number[]} */ p) => vA.fromArray(p).applyMatrix4(o.matrixWorld).toArray()),
+					points: (f.smooth ? flowLineOf(o.userData.flowPath) : f.points).map((/** @type {number[]} */ p) => vA.fromArray(p).applyMatrix4(o.matrixWorld).toArray()),
 					closed: false,
-					smooth: on(data.smooth)
+					smooth: !f.smooth && on(data.smooth) // a smooth path is a curve already
 				};
 			}
 		}

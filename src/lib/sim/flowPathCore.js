@@ -19,9 +19,15 @@ export const FLOW_PATH_VERSION = 1;
 export const MAX_FLOW_POINTS = 32;
 /** the most paths one emitter's solver steers with */
 export const MAX_FLOWS = 8;
+/** metres: how wide a river may be, and how far its points may lie from the object (a valley river is 3 km) */
+export const MAX_FLOW_WIDTH = 100;
+export const MAX_FLOW_REACH = 2000;
+/** the most pieces a smooth path is cut into for the solver (each particle looks at every one) */
+const SOLVER_PIECES = 96;
 
 /** @typedef {{version: number, kind: 'river'|'pipe', points: number[][], width: number, depth: number, speed: number,
- *   strength: number, recycle: boolean, show: boolean, color: string, opacity: number}} FlowPathSpec */
+ *   strength: number, recycle: boolean, show: boolean, color: string, opacity: number,
+ *   smooth: boolean, look: 'simple'|'natural', foam: number, spray: number}} FlowPathSpec */
 
 export const FLOW_PATH_DEFAULTS = Object.freeze({
 	version: FLOW_PATH_VERSION,
@@ -34,7 +40,11 @@ export const FLOW_PATH_DEFAULTS = Object.freeze({
 	recycle: false,
 	show: true, // draw the animated water surface (the Quest fallback's body of water)
 	color: '#3f8fd0',
-	opacity: 0.6
+	opacity: 0.6,
+	smooth: false, // round bends through the points instead of corners
+	look: /** @type {'simple'} */ ('simple'), // natural = foam that runs, white falls, spray (flowWaterLook.js, loaded on use)
+	foam: 0.5, // natural: how much white water
+	spray: 0.6 // natural: the cloud at the foot of a fall
 });
 
 /** @param {any} v @param {number} d @param {number} lo @param {number} hi */
@@ -52,7 +62,7 @@ export function normalizeFlowPath(raw) {
 		? r.points
 				.slice(0, MAX_FLOW_POINTS)
 				.filter((/** @type {any} */ p) => Array.isArray(p) && p.length === 3 && p.every((/** @type {any} */ v) => typeof v === 'number' && Number.isFinite(v)))
-				.map((/** @type {number[]} */ p) => p.map((v) => Math.min(500, Math.max(-500, v))))
+				.map((/** @type {number[]} */ p) => p.map((v) => Math.min(MAX_FLOW_REACH, Math.max(-MAX_FLOW_REACH, v))))
 		: [];
 	// drop zero-length segments (a duplicate point has no tangent)
 	points = points.filter((p, i) => i === 0 || Math.hypot(p[0] - points[i - 1][0], p[1] - points[i - 1][1], p[2] - points[i - 1][2]) > 1e-4);
@@ -61,15 +71,82 @@ export function normalizeFlowPath(raw) {
 		version: FLOW_PATH_VERSION,
 		kind: r.kind === 'pipe' ? 'pipe' : 'river',
 		points,
-		width: clampNum(r.width, d.width, 0.05, 10),
+		width: clampNum(r.width, d.width, 0.05, MAX_FLOW_WIDTH),
 		depth: clampNum(r.depth, d.depth, 0.02, 5),
 		speed: clampNum(r.speed, d.speed, 0, 20),
 		strength: clampNum(r.strength, d.strength, 0, 40),
 		recycle: r.recycle === true,
 		show: r.show !== false,
 		color: typeof r.color === 'string' && /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : d.color,
-		opacity: clampNum(r.opacity, d.opacity, 0.05, 1)
+		opacity: clampNum(r.opacity, d.opacity, 0.05, 1),
+		smooth: r.smooth === true,
+		look: r.look === 'natural' ? 'natural' : 'simple',
+		foam: clampNum(r.foam, d.foam, 0, 1),
+		spray: clampNum(r.spray, d.spray, 0, 1)
 	};
+}
+
+/**
+ * The line the water really follows: the points themselves, or (smooth) a curve through them
+ * (centripetal Catmull-Rom, so a short piece beside a long one makes no loop). Between two points
+ * the height never leaves the range of the two: water does not run uphill because a curve swings over.
+ * @param {FlowPathSpec} spec @param {number} [step] metres between samples @param {number} [maxPieces]
+ * @returns {number[][]}
+ */
+export function flowLine(spec, step = Math.max(0.25, spec.width / 4), maxPieces = 1024) {
+	const pts = spec.points;
+	if (!spec.smooth || spec.kind === 'pipe' || pts.length < 3) return pts;
+	const n = pts.length;
+	const s = Math.max(step, arcLengths(pts).total / Math.max(1, maxPieces - n));
+	/** the point before the first and after the last: mirrored @param {number} i */
+	const at = (i) => (i < 0 ? pts[0].map((v, a) => 2 * v - pts[1][a]) : i >= n ? pts[n - 1].map((v, a) => 2 * v - pts[n - 2][a]) : pts[i]);
+	/** @param {number[]} a @param {number[]} b */
+	const knot = (a, b) => Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])) || 1e-4;
+	const out = [pts[0].slice()];
+	for (let i = 0; i + 1 < n; i++) {
+		const p0 = at(i - 1), p1 = pts[i], p2 = pts[i + 1], p3 = at(i + 2);
+		const d0 = knot(p0, p1), d1 = knot(p1, p2), d2 = knot(p2, p3);
+		const pieces = Math.max(1, Math.ceil((d1 * d1) / s));
+		for (let k = 1; k <= pieces; k++) {
+			if (k === pieces) {
+				out.push(p2.slice());
+				break;
+			}
+			const u = k / pieces, u2 = u * u, u3 = u2 * u;
+			const q = [0, 0, 0];
+			for (let a = 0; a < 3; a++) {
+				let m1 = d1 * ((p1[a] - p0[a]) / d0 - (p2[a] - p0[a]) / (d0 + d1) + (p2[a] - p1[a]) / d1);
+				let m2 = d1 * ((p2[a] - p1[a]) / d1 - (p3[a] - p1[a]) / (d1 + d2) + (p3[a] - p2[a]) / d2);
+				if (a === 1) {
+					// monotone slopes (Fritsch-Carlson): between two heights it only goes one way
+					const rise = p2[1] - p1[1];
+					m1 = oneWay(m1, rise);
+					m2 = oneWay(m2, rise);
+				}
+				q[a] = (2 * u3 - 3 * u2 + 1) * p1[a] + (u3 - 2 * u2 + u) * m1 + (3 * u2 - 2 * u3) * p2[a] + (u3 - u2) * m2;
+			}
+			out.push(q);
+		}
+	}
+	return out;
+}
+
+/** a slope that keeps the sign of `rise` and is at most three times as steep @param {number} m @param {number} rise */
+const oneWay = (m, rise) => (m * rise <= 0 ? 0 : Math.sign(rise) * Math.min(Math.abs(m), 3 * Math.abs(rise)));
+
+/** the same line, cut coarse enough for the particle solver @param {FlowPathSpec} spec */
+export const flowSolverLine = (spec) => flowLine(spec, Math.max(0.1, spec.width / 4), SOLVER_PIECES);
+
+/** @type {WeakMap<object, number[][]>} a record -> its coarse line (a change of shape stores a new record) */
+const lineCache = new WeakMap();
+/** The coarse line of an object's stored record, worked out once: riders ask every frame. @param {any} record */
+export function flowLineOf(record) {
+	let line = record && typeof record === 'object' ? lineCache.get(record) : undefined;
+	if (!line) {
+		line = flowSolverLine(normalizeFlowPath(record));
+		if (record && typeof record === 'object') lineCache.set(record, line);
+	}
+	return line;
 }
 
 /**

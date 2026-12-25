@@ -1166,11 +1166,13 @@ async function waterTool(args, createBase) {
 			wa.removeObjectWater(object.uuid);
 			return { updated: [{ uuid: object.uuid, ok: true, removed: true }] };
 		}
+		if (object.userData.flowPath) return (await import('./riverTool.js')).riverTool(args, { createBase, objectOf, tint });
 		if (!object.userData.water && args.preset === undefined) return { error: 'that object is not water yet: give a preset to make it water' };
 	} else {
-		const kind = args.kind ?? 'pool';
+		const kind = args.kind ?? (args.path ? 'river' : 'pool');
+		if (kind === 'river') return (await import('./riverTool.js')).riverTool(args, { createBase, objectOf, tint });
 		const k = WATER_SHAPES[kind];
-		if (!k) return { error: 'kind: one of ' + Object.keys(WATER_SHAPES).join(', ') };
+		if (!k) return { error: 'kind: one of ' + [...Object.keys(WATER_SHAPES), 'river'].join(', ') };
 		const at = args.position === undefined ? [0, 0, 0] : vec3(args.position);
 		if (!at) return { error: 'position: [x, y, z] metres (the bottom centre of the water)' };
 		let params = k.params;

@@ -19,7 +19,7 @@ describe('normalizeFlowPath', () => {
 		const f = normalizeFlowPath({ kind: 'lava', points: [[0, 0, 0], [0, 0, 0], [1, 'x', 0], [2, 0, 0]], width: 99, speed: -3 });
 		expect(f.kind).toBe('river');
 		expect(f.points).toEqual([[0, 0, 0], [2, 0, 0]]);
-		expect(f.width).toBe(10);
+		expect(f.width).toBe(99);
 		expect(f.speed).toBe(0);
 		expect(normalizeFlowPath({ points: [[1, 1, 1]] }).points).toEqual(FLOW_PATH_DEFAULTS.points.map((p) => [...p]));
 		expect(normalizeFlowPath({ kind: 'pipe' }).kind).toBe('pipe');

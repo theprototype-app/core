@@ -1,6 +1,6 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { normalizeFlowPath, FLOW_PATH_DEFAULTS, arcLengths } from './flowPathCore.js';
+import { normalizeFlowPath, FLOW_PATH_DEFAULTS, arcLengths, flowLine } from './flowPathCore.js';
 
 // 36-fb F24: the FLOW PATH object (Add ▸ Water ▸ Flow path). Its geometry is a pure function
 // of `userData.flowPath` (the spline-tube rule): a river is a flat ribbon along the path at its
@@ -18,7 +18,9 @@ const SEG_STEP = 0.25; // m between ribbon rows (smooth enough for the scrolling
 export function flowPathGeometry(raw) {
 	const spec = normalizeFlowPath(raw);
 	if (spec.kind === 'pipe') return pipeGeometry(spec);
-	const pts = spec.points;
+	const pts = flowLine(spec);
+	// a small stream keeps its fine rows; a 30 m river 3 km long would carry 12,000 of them in every save
+	const rowStep = Math.max(SEG_STEP, spec.width / 4);
 	const { cum, total } = arcLengths(pts);
 	/** @type {number[]} */
 	const pos = [];
@@ -32,7 +34,7 @@ export function flowPathGeometry(raw) {
 	for (let i = 0; i + 1 < pts.length; i++) {
 		const a = pts[i], b = pts[i + 1];
 		const len = cum[i + 1] - cum[i];
-		const steps = Math.max(1, Math.ceil(len / SEG_STEP));
+		const steps = Math.max(1, Math.ceil(len / rowStep));
 		// the horizontal perpendicular (a vertical drop keeps the last one)
 		const tx = b[0] - a[0], tz = b[2] - a[2];
 		const hl = Math.hypot(tx, tz);
@@ -109,7 +111,8 @@ function lookOf(object, raw) {
 	m.opacity = spec.kind === 'pipe' ? 1 : spec.opacity;
 	m.depthWrite = spec.kind === 'pipe';
 	m.side = THREE.DoubleSide;
-	m.visible = spec.show;
+	// natural: the layers of flowWaterLook.js are drawn instead of this plain sheet
+	m.visible = spec.show && !(spec.kind === 'river' && spec.look === 'natural');
 	m.needsUpdate = true;
 }
 

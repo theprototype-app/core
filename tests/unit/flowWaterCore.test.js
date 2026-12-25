@@ -1,0 +1,123 @@
+// @ts-nocheck — plain fixtures; the code under test is typed
+// The natural look of a Flow path: bends without corners, water that speeds up in a fall, foam where
+// it belongs, a spray cloud at the foot. All of it without a browser.
+import { describe, it, expect } from 'vitest';
+import { normalizeFlowPath, flowLine, flowLineOf, flowSolverLine, MAX_FLOW_WIDTH } from '../../src/lib/sim/flowPathCore.js';
+import { waterRows, layerGrid, sprayFeet, sprayPuff, foamPixels, ripplePixels, MAX_ROWS } from '../../src/lib/sim/flowWaterCore.js';
+
+const valley = (extra = {}) =>
+	normalizeFlowPath({ look: 'natural', smooth: true, width: 30, speed: 3, points: [[0, 300, 0], [200, 298, 60], [400, 295, 0], [404, 290, 0], [410, 90, 0], [430, 88, 0], [900, 80, 200]], ...extra });
+
+describe('the line', () => {
+	it('an old record keeps its corners; smooth goes through every point', () => {
+		const pts = [[0, 0, 0], [10, 0, 0], [10, 0, 10]];
+		expect(flowLine(normalizeFlowPath({ points: pts }))).toEqual(pts);
+		const line = flowLine(normalizeFlowPath({ points: pts, smooth: true }));
+		for (const p of pts) expect(line.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) < 1e-9)).toBe(true);
+		// no corner left: the way turns a little at a time (a corner is 90 degrees)
+		let worst = 0;
+		for (let i = 1; i + 1 < line.length; i++) {
+			const a = Math.atan2(line[i][2] - line[i - 1][2], line[i][0] - line[i - 1][0]), b = Math.atan2(line[i + 1][2] - line[i][2], line[i + 1][0] - line[i][0]);
+			worst = Math.max(worst, Math.abs(b - a));
+		}
+		expect(worst).toBeLessThan(0.3);
+	});
+	it('never runs uphill between falling points', () => {
+		const line = flowLine(valley());
+		for (let i = 1; i < line.length; i++) expect(line[i][1]).toBeLessThanOrEqual(line[i - 1][1] + 1e-9);
+	});
+	it('stays small for the particle solver, and is worked out once per record', () => {
+		const spec = valley();
+		expect(flowSolverLine(spec).length).toBeLessThanOrEqual(97);
+		expect(flowLineOf(spec)).toBe(flowLineOf(spec));
+	});
+	it('limits: wide valley rivers, foam and spray 0 to 1', () => {
+		const f = normalizeFlowPath({ width: 999, foam: 7, spray: -1, look: 'lava', points: [[0, 0, 0], [9999, 0, 0]] });
+		expect([f.width, f.foam, f.spray, f.look, f.points[1][0]]).toEqual([MAX_FLOW_WIDTH, 1, 0, 'simple', 2000]);
+	});
+});
+
+describe('the water', () => {
+	const rows = waterRows(valley());
+	const fallRow = rows.reduce((a, b) => (b.speed > a.speed ? b : a));
+	it('speeds up in the fall, slows down after it, and time always goes on', () => {
+		expect(rows[0].speed).toBeCloseTo(3, 5);
+		expect(fallRow.speed).toBeGreaterThan(25);
+		expect(fallRow.speed).toBeLessThan(45);
+		expect(rows.at(-1).speed).toBeLessThan(8);
+		for (let i = 1; i < rows.length; i++) expect(rows[i].time).toBeGreaterThan(rows[i - 1].time);
+		expect(rows.length).toBeLessThanOrEqual(MAX_ROWS + 1);
+	});
+	it('is white in the fall and just below it, calm far away', () => {
+		const at = (x) => rows.reduce((a, b) => (Math.abs(b.p[0] - x) < Math.abs(a.p[0] - x) ? b : a));
+		expect(at(407).fall).toBeGreaterThan(0.95);
+		expect(at(440).foam).toBeGreaterThan(0.4);
+		expect(at(850).foam).toBeLessThan(0.2);
+		expect(at(850).fall).toBe(0);
+	});
+	it('a path straight down keeps its across and draws a wall', () => {
+		const r = waterRows(normalizeFlowPath({ points: [[0, 0, 0], [5, 0, 0], [5, -20, 0]], width: 4 }));
+		for (const q of r) expect(Math.abs(q.side[2])).toBeCloseTo(1, 5);
+		expect(r.at(-1).fall).toBe(1);
+	});
+	it('layers: strands only in the fall, no alpha over 1, faces look up', () => {
+		const spec = valley({ foam: 1, opacity: 1 });
+		const body = layerGrid(rows, spec, 'body'), foam = layerGrid(rows, spec, 'foam'), falls = layerGrid(rows, spec, 'falls');
+		for (const g of [body, foam, falls]) {
+			for (let i = 3; i < g.color.length; i += 4) expect(g.color[i] >= 0 && g.color[i] <= 1).toBe(true);
+			expect(g.position.every(Number.isFinite) && g.uv.every(Number.isFinite)).toBe(true);
+		}
+		expect(falls.index.length).toBeLessThan(body.index.length / 2);
+		expect(falls.index.length).toBeGreaterThan(0);
+		const [a, b, c] = body.index.slice(0, 3).map((k) => [...body.position.slice(k * 3, k * 3 + 3)]);
+		const up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+		expect(up).toBeGreaterThan(0);
+	});
+	it('foam 0 = no foam at all', () => {
+		expect(layerGrid(rows, valley({ foam: 0 }), 'foam').index.length).toBe(0);
+	});
+});
+
+describe('spray', () => {
+	const feet = sprayFeet(waterRows(valley()), 30);
+	it('one cloud, at the foot, none on a flat river', () => {
+		expect(feet.length).toBe(1);
+		expect(feet[0].drop).toBeGreaterThan(180);
+		expect(feet[0].p[1]).toBeLessThan(110);
+		expect(feet[0].along[0]).toBeGreaterThan(0.9);
+		expect(sprayFeet(waterRows(normalizeFlowPath({})), 1)).toEqual([]);
+	});
+	it('a fall that ends the path has a foot too', () => {
+		expect(sprayFeet(waterRows(normalizeFlowPath({ points: [[0, 0, 0], [5, 0, 0], [5.1, -20, 0]], width: 4 })), 4).length).toBe(1);
+	});
+	it('a puff is the same for everybody, starts and ends unseen, stays above the foot', () => {
+		expect(sprayPuff(feet[0], 3, 12.3, 1)).toEqual(sprayPuff(feet[0], 3, 12.3, 1));
+		let last = sprayPuff(feet[0], 3, 0, 1);
+		for (let t = 0.02; t < 40; t += 0.02) {
+			const q = sprayPuff(feet[0], 3, t, 1);
+			// where it jumps back to the foot nobody sees it
+			if (Math.hypot(...q.p.map((v, a) => v - last.p[a])) > 3) expect(Math.min(q.alpha, last.alpha)).toBeLessThan(0.03);
+			expect(q.p[1]).toBeGreaterThanOrEqual(feet[0].p[1]);
+			last = q;
+		}
+	});
+});
+
+describe('pictures', () => {
+	it('tile without a seam and are neither empty nor full', () => {
+		for (const kind of ['foam', 'falls']) {
+			const w = 64, h = 64, px = foamPixels(kind, w, h);
+			let mean = 0, seam = 0, inside = 0;
+			for (let j = 0; j < h; j++) {
+				seam += Math.abs(px[(j * w) * 4 + 3] - px[(j * w + w - 1) * 4 + 3]);
+				inside += Math.abs(px[(j * w + 20) * 4 + 3] - px[(j * w + 21) * 4 + 3]);
+				for (let i = 0; i < w; i++) mean += px[(j * w + i) * 4 + 3] / 255 / (w * h);
+			}
+			expect(mean, kind).toBeGreaterThan(0.15);
+			expect(mean, kind).toBeLessThan(0.85);
+			expect(seam, kind).toBeLessThan(inside * 3 + h * 12);
+		}
+		const n = ripplePixels(32);
+		expect(n[2]).toBeGreaterThan(150);
+	});
+});

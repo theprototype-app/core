@@ -516,8 +516,12 @@ export async function confirmClearScene(opts = {}) {
 	// notes, a panel, a tempo: work with no name in the list below is still asked about, and Undo brings it back
 	const other = !count && !parts.length && !mods.length && (await import('./sessionFormat.js')).sceneHasWork();
 	const extra = parts.length > 0 || mods.length > 0 || other;
-	const objectsLine = count
-		? count + ' object' + (count === 1 ? '' : 's') + ' will be removed for everyone in the session.'
+	const notes = sw.sceneNoteCount();
+	const many = (/** @type {number} */ n, /** @type {string} */ word) => n + ' ' + word + (n === 1 ? '' : 's');
+	/** what goes in either answer: the objects and the notes */
+	const goes = [count ? many(count, 'object') : '', notes ? many(notes, 'note') : ''].filter(Boolean).join(' and ');
+	const objectsLine = goes
+		? goes + ' will be removed for everyone in the session.'
 		: 'There are no objects.';
 	const setupLine =
 		[parts.length ? 'Resets ' + parts.join(', ') : other ? 'Removes the notes, panels and settings made for this scene' : '', mods.length ? 'unloads ' + mods.map((m) => m.name).join(', ') : '']
@@ -559,7 +563,7 @@ export async function confirmClearScene(opts = {}) {
 		return 'everything';
 	}
 	const left = extra ? [...parts, ...mods.map((m) => m.name)] : [];
-	if (!count) {
+	if (!count && !notes) {
 		// nothing to take back: only module content was cleared
 		await clearObjects();
 		if (left.length)
@@ -573,7 +577,7 @@ export async function confirmClearScene(opts = {}) {
 	offerClearUndo(
 		before,
 		[],
-		count + ' object' + (count === 1 ? '' : 's') + ' cleared.' + (left.length ? ' Still here: ' + left.join(', ') + '.' : ''),
+		goes + ' cleared.' + (left.length ? ' Still here: ' + left.join(', ') + '.' : ''),
 		// the old follow-up toast's offer rides the same card, after Undo
 		left.length
 			? [{ label: 'Clear those too', action: () => void clearEverythingUndoable(sw.sceneUserModules(), 'Scene cleared.') }]

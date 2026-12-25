@@ -19,6 +19,7 @@ import {
 	replaceAnimatedBytes,
 	boneHooks,
 	setAnimationState,
+	attachToSocket,
 	animatedObjects
 } from '../animatedImports';
 import { followBone } from './constraintEdit.js';
@@ -30,12 +31,40 @@ import { APP_VERSION } from '../version';
 
 const HELPER_NAME = 'rig-fix-helpers';
 
+/**
+ * What else names a bone, on a rename: the objects attached to it, and the model's humanoid map (its file carries that).
+ * @param {string} uuid the model @param {string} from @param {string} to
+ * @param {{held: string[], map: string[]}} [only] just these objects and map rows (the way back leaves later edits alone)
+ */
+function followName(uuid, from, to, only) {
+	/** @type {string[]} */
+	const held = [];
+	/** @type {any} */ (get(objectsGroup))?.traverse((/** @type {any} */ o) => {
+		const a = o.userData?.attachTo;
+		if (a?.uuid === uuid && a.socket === from && (!only || only.held.includes(o.uuid))) held.push(o.uuid);
+	});
+	for (const id of held) attachToSocket(id, null, null, { spec: { ...rootOf(id).userData.attachTo, socket: to }, record: false });
+	const root = rootOf(uuid);
+	const cfg = root?.userData.character;
+	const map = Object.keys(cfg?.map ?? {}).filter((k) => cfg.map[k] === from && (!only || only.map.includes(k)));
+	if (map.length) {
+		root.userData.character = { ...cfg, map: { ...cfg.map, ...Object.fromEntries(map.map((k) => [k, to])) } };
+		void import('../humanoid/humanoidRig.js').then((m) => m.rebuildHumanoidClips(uuid));
+	}
+	return { held, map };
+}
+
 // a renamed bone is found by its place in the bone tree: the parser cleans names and tells twins apart
 boneHooks.follow = (uuid, step) => {
-	if (!step.renamed) return followBone(uuid, step);
-	const { from, row } = step.renamed;
-	const to = restRowsOf(uuid)[row]?.name;
-	return to && to !== from ? followBone(uuid, { rename: [from, to] }) : null;
+	let rename = step.rename;
+	if (step.renamed) {
+		const to = restRowsOf(uuid)[step.renamed.row]?.name;
+		if (!to || to === step.renamed.from) return null;
+		rename = [step.renamed.from, to];
+	}
+	if (!rename) return followBone(uuid, step);
+	const names = followName(uuid, rename[0], rename[1], step.names);
+	return { ...followBone(uuid, { rename, only: step.only }), names };
 };
 
 /** the picked bone of the open view ('' = none) */
@@ -113,21 +142,11 @@ async function runOp(uuid, label, fn, bones) {
 	}
 }
 
-/** rename a bone; a humanoid map fix naming it follows @param {string} uuid @param {string} bone @param {string} name */
+/** rename a bone; what names it follows (boneHooks) @param {string} uuid @param {string} bone @param {string} name */
 export async function renameBone(uuid, bone, name) {
 	const row = restRowsOf(uuid).findIndex((r) => r.name === bone);
 	const ok = await runOp(uuid, 'rename bone', (b) => ops.renameBone(b, bone, name), { renamed: { from: bone, row } });
-	if (ok) {
-		const { configOf, applyHumanoidConfig } = await import('../humanoid/humanoidRig.js');
-		const cfg = configOf(uuid);
-		if (cfg.map && Object.values(cfg.map).includes(bone)) {
-			const map = Object.fromEntries(
-				Object.entries(cfg.map).map(([k, v]) => [k, v === bone ? name : v])
-			);
-			applyHumanoidConfig(uuid, { ...cfg, map }, { history: false });
-		}
-		pickedBone.set(name);
-	}
+	if (ok) pickedBone.set(name);
 	return ok;
 }
 

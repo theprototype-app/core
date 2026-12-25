@@ -236,4 +236,42 @@ describe('constraints follow a bone that is renamed or deleted', () => {
 		await vi.waitFor(() => expect(files()).toHaveLength(2));
 		expect(own()).toEqual([['b', 'B'], ['w', ''], ['b2', 'B'], ['late', 'A']]);
 	});
+
+	it('an object that hangs on the bone follows a rename, its undo and its redo', async () => {
+		const spec = (uuid) => ({ uuid, socket: 'B', offset: [0, 0, 0, 0, 0, 0, 1] });
+		const sword = new THREE.Group();
+		const lamp = new THREE.Group();
+		group.add(sword, lamp);
+		anim.attachToSocket(sword.uuid, null, null, { spec: spec(ID), record: false });
+		anim.attachToSocket(lamp.uuid, null, null, { spec: spec(PARENT), record: false }); // another model's B
+		sent.length = 0;
+		const held = () => [sword, lamp].map((o) => o.userData.attachTo.socket);
+		const before = steps();
+		await rig.renameBone(ID, 'B', 'Left Hand');
+		expect(held()).toEqual(['Left_Hand', 'B']);
+		expect(sent.filter((m) => m.parameter === 'attachTo').map((m) => [m.uuid, m.attachTo.socket])).toEqual([[sword.uuid, 'Left_Hand']]);
+		expect(steps()).toBe(before + 1);
+		undo();
+		await vi.waitFor(() => expect(files()).toHaveLength(2));
+		expect(held()).toEqual(['B', 'B']);
+		redo();
+		await vi.waitFor(() => expect(files()).toHaveLength(3));
+		expect(held()).toEqual(['Left_Hand', 'B']);
+	});
+
+	it('the humanoid map follows a rename, its undo and its redo, in the file every peer gets', async () => {
+		root().userData.character = { map: { hips: 'A', spine: 'B' } };
+		const map = () => root().userData.character.map;
+		await rig.renameBone(ID, 'B', 'Hand');
+		expect(map()).toEqual({ hips: 'A', spine: 'Hand' });
+		undo();
+		await vi.waitFor(() => expect(files()).toHaveLength(2));
+		expect(map()).toEqual({ hips: 'A', spine: 'B' });
+		redo();
+		await vi.waitFor(() => expect(files()).toHaveLength(3));
+		expect(map()).toEqual({ hips: 'A', spine: 'Hand' });
+		expect(files().map((f) => f.character.map.spine)).toEqual(['Hand', 'B', 'Hand']);
+		await rig.renameBone(ID, 'Hand', 'Left Hand'); // the name as the parser writes it, which the map is read by
+		expect(map().spine).toBe('Left_Hand');
+	});
 });

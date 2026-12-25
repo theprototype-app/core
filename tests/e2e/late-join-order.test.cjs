@@ -8,7 +8,7 @@
 // and on a HEAL (both ends), read from the direct-send ring (`wireSend.stats().recent`: types only).
 //
 // The expected orders were captured on the commit BEFORE the lists were merged (hand-kept lines), so a row
-// that moves, drops or doubles goes red here. LATE_JOIN_CAPTURE=1 prints the slices instead of judging them.
+// that moves, drops or doubles goes red here (the joining end was changed on purpose since: see `join`). LATE_JOIN_CAPTURE=1 prints the slices instead of judging them.
 const h = require('./helpers.cjs');
 
 const CAPTURE = process.env.LATE_JOIN_CAPTURE === '1';
@@ -44,11 +44,14 @@ const PRESETS = ['handmodel', 'envpresets', 'matpresets'];
 const TAIL = ['game', 'kit', 'getmodulestate', 'getproject'];
 // toward a link without the `getstate` feature the state ask is the requests one by one (wire/registry.js STATE_PULLS)
 const PULLS = ['gettriggers', 'getnodes', 'getannotations', 'getjoints', 'getanim', 'getscenepost', 'getscenebake', 'getroomanchor', 'getshadergraphs', 'gethuds', 'gethudvalues', 'getseqs', 'gettpchats', 'getunderlays'];
-const shake = (look, asks) => [...HEAD, ...SINGLETONS, ...(look ? ['scenepost'] : []), ...PRESETS, 'atscene', 'getobjects', ...asks, ...TAIL];
-const JOINER = shake(false, ['getstate']);
-const HOST = shake(true, ['getstate']);
-const HEAL_ASKS = shake(true, ['getstate']);
-const OLD = shake(true, PULLS);
+const shake = (asks) => [...HEAD, ...SINGLETONS, 'scenepost', ...PRESETS, 'atscene', 'getobjects', ...asks, ...TAIL];
+// the end that JOINS a session states no scene document of its own: the host's world is the one that counts (its own
+// goes with the objects the person shares, or not at all)
+const join = (asks) => [...HEAD, ...PRESETS, 'atscene', 'getobjects', ...asks, 'getmodulestate', 'getproject'];
+const JOINER = join(['getstate']);
+const HOST = shake(['getstate']);
+const HEAL_ASKS = shake(['getstate']);
+const OLD = shake(PULLS);
 // the objects answer: the same documents minus tempo and routing, the game and kit straight after
 const REPLY = ['environment', 'music', 'scenephysics', 'scenepost', 'game', 'kit'];
 
@@ -72,7 +75,7 @@ h.run(async () => {
 	const joinA = await since(A, a0);
 	const joinB = await since(B, b0);
 	if (CAPTURE) console.log(`CAPTURE raw A: ${JSON.stringify(joinA)}\nCAPTURE raw B: ${JSON.stringify(joinB)}`);
-	same(handshakeOf(joinB), JOINER, 'JOIN, the joiner: its singletons, its asks, its documents, in order');
+	same(handshakeOf(joinB), JOINER, 'JOIN, the joiner: its presets and its asks, in order, and no scene document');
 	same(handshakeOf(joinA), HOST, 'JOIN, the host: the same rows, with its look');
 	same(runAfterHandshake(joinA, 'environment', REPLY.length), REPLY, 'REPLY: the objects answer repeats the look, minus tempo and routing');
 
@@ -114,7 +117,7 @@ h.run(async () => {
 	// C's FIRST handshake is the one to the host (it meets B after)
 	const firstEnd = (oldC ?? []).indexOf('getproject');
 	const firstC = firstEnd < 0 ? [] : oldC.slice(oldC.lastIndexOf('hosts', firstEnd), firstEnd + 1);
-	same(firstC.filter((t) => t !== 'scenepost'), OLD.filter((t) => t !== 'scenepost'), 'NO FEATURE, the joiner: the requests one by one, in the list order');
+	same(firstC, join(PULLS), 'NO FEATURE, the joiner: the requests one by one, in the list order');
 	same(handshakeOf(oldA ?? []), OLD, 'NO FEATURE, the host: the requests one by one, in the list order');
 
 	await h.finish(browser);

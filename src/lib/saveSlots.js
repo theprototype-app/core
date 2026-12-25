@@ -17,7 +17,7 @@
 import { get } from 'svelte/store';
 import { safeStorage } from './safeStorage';
 import { SAVE_SLOTS } from './gameMenusCore.js';
-import { saveKey, upgradeSave, encodeSave, SAVE_VERSION } from './gameLevels/save.js';
+import { saveKey, upgradeSave, encodeSave, NOT_STORED, SAVE_VERSION } from './gameLevels/save.js';
 import { activeSlot } from './gameMenus';
 import { exportConfig } from './export/exportBoot.js';
 import { currentGameId } from './gameSettings';
@@ -178,15 +178,19 @@ async function writeSlotNow(n, opts) {
 		}
 	};
 	const enc = encodeSave(full);
+	let stored = false;
 	if (!enc.ok) {
 		// over the cap with the picture: try once without it before refusing
 		const bare = encodeSave({ ...full, slot: { ...full.slot, thumb: undefined } });
 		if (!bare.ok) return { ok: false, reason: enc.reason };
-		safeStorage.setItem(slotKey(slot, game), bare.json);
-	} else safeStorage.setItem(slotKey(slot, game), enc.json);
-	// the old single save moves into slot 1 by this write: only now is it safe to remove
-	if (slot === 1 && safeStorage.getItem(slotKey(1, game))) safeStorage.removeItem(saveKey(game));
+		stored = safeStorage.setItem(slotKey(slot, game), bare.json);
+	} else stored = safeStorage.setItem(slotKey(slot, game), enc.json);
 	activeSlot.set(slot);
+	// a full or blocked storage keeps the save in memory only: it loads until this tab closes, and the player
+	// is told. The old single save stays: it may be the only copy on disk (reading back would answer from memory)
+	if (!stored) return { ok: false, reason: NOT_STORED };
+	// the old single save moves into slot 1 by this write: only now is it safe to remove
+	if (slot === 1) safeStorage.removeItem(saveKey(game));
 	debug.writes.push(slot);
 	return { ok: true };
 }

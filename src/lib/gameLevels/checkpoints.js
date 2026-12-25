@@ -15,7 +15,7 @@ import { runtimeStartsNow } from '../playSettings';
 import { sceneLevelsTable } from './runtime.js';
 import { captureKept, resetOwnKept, withoutKeptVars, withKeptVars } from './keep.js';
 import { spawnOfObject, setPlayerSpawn, clearPlayerSpawn, respawnNow, LEVELS_SPAWN_OWNER } from './spawn.js';
-import { SAVE_VERSION, saveKey, upgradeSave, encodeSave } from './save.js';
+import { SAVE_VERSION, saveKey, upgradeSave, encodeSave, NOT_STORED } from './save.js';
 // 92 (GC5): the save slot in use (a leaf store); the slots themselves are a lazy chunk (saveSlots.js)
 import { activeSlot } from '../gameMenus';
 
@@ -119,11 +119,25 @@ export async function saveProgress() {
 	const slot = get(activeSlot);
 	if (slot) {
 		const res = await (await import('../saveSlots.js')).writeSlot(slot, { auto: true });
+		if (res.ok) toldNotStored = false;
+		else if (res.reason === NOT_STORED) tellNotStored();
 		return res.ok ? { ok: true, bytes: enc.bytes, slot } : { ok: false, reason: res.reason };
 	}
 	if (!persisting()) return { ok: false, skipped: true, bytes: enc.bytes };
-	safeStorage.setItem(saveKey(gameId()), enc.json);
+	if (!safeStorage.setItem(saveKey(gameId()), enc.json)) {
+		tellNotStored();
+		return { ok: false, reason: NOT_STORED };
+	}
+	toldNotStored = false;
 	return { ok: true, bytes: enc.bytes };
+}
+
+let toldNotStored = false;
+/** a checkpoint the browser could not store: the player hears it once, not at every checkpoint */
+function tellNotStored() {
+	if (toldNotStored) return;
+	toldNotStored = true;
+	void import('../../stores/appStore').then((m) => m.showToast(NOT_STORED, undefined, { play: 'triangle-alert' })).catch(() => {});
 }
 
 /** the stored record, upgraded against the game as it is now (null = none) */

@@ -104,7 +104,7 @@
 				const raw = JSON.parse(safeStorage.getItem(key) ?? 'null');
 				if (raw) {
 					raw.slot = { ...(raw.slot ?? {}), name };
-					safeStorage.setItem(key, JSON.stringify(raw));
+					if (!safeStorage.setItem(key, JSON.stringify(raw))) showToast('The new name could not be stored: this browser has no room left.', undefined, { play: 'triangle-alert' });
 				} else await m.writeSlot(n, { name });
 			} catch {
 				/* an unreadable slot keeps its old name */

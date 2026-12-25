@@ -85,6 +85,15 @@ describe('kit.chase', () => {
 		expect(/** @type {number} */ (w.front('a'))).toBeLessThan(60);
 	});
 
+	it('a player who may not ask (a play guest) still gets room from the authority', () => {
+		const w = world({ a: 34, b: 34 });
+		w.run(3);
+		w.p.b.v = 0;
+		w.p.b.host.tick = () => {};
+		w.run(18);
+		expect(/** @type {number} */ (w.front('a'))).toBeLessThan(w.p.b.z);
+	});
+
 	it('caught again at the same gate: more room each time', () => {
 		const w = world({ a: 0 });
 		const rooms = [];

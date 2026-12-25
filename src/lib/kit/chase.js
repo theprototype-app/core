@@ -35,11 +35,13 @@ export default {
 		/** a player starts again behind the front: it gives room @param {any} s @param {any[]} args @param {any} ctx */
 		back(s, [player, raw, caught], ctx) {
 			const next = runOf(raw);
+			// only the authority speaks for somebody else
+			const by = String((ctx.from === ctx.me() && player) || ctx.from || '').slice(0, 64);
 			if (!next || !s.run || s.off) return { result: { ok: false, reason: 'no wall' } };
 			const at = ctx.now();
 			const here = s.run.s + (s.run.v * Math.max(0, at - s.run.at)) / 1000;
 			/** @type {[string, any][]} */
-			const events = caught ? [['caught', { by: String(player || ctx.from || '').slice(0, 64) }]] : [];
+			const events = caught ? [['caught', { by }]] : [];
 			return { slice: { ...s, run: { at, s: Math.min(here, next.s), v: next.v } }, events };
 		}
 	},
@@ -65,7 +67,8 @@ export default {
 				state: () => ctx.slice() ?? initial(),
 				config: () => ctx.local.config ?? null,
 				run: (/** @type {any} */ run) => ctx.request('run', [run]),
-				back: (/** @type {any} */ run, /** @type {boolean} */ caught) => ctx.request('back', ['', run, caught]),
+				/** @param {any} run @param {boolean} caught @param {string} [who] default: this player */
+				back: (run, caught, who = '') => ctx.request('back', [who, run, caught]),
 				/** @param {any} f null = no wall for this player */
 				feel: (f) => void (ctx.local.feel = f)
 			},

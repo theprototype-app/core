@@ -7,3 +7,6 @@ export const FLIGHT_LIMITS = Object.freeze({ cruise: [8, 60], turnRate: [0.3, 3]
 /** @typedef {{style: any, cruise: any, turnRate: any, help: any, tricks: any}} GlideRaw */
 /** the glide fields of a Character Controller's data, as they stand (flightConfig puts them in range) @param {any} d @returns {GlideRaw} */
 export const glideFields = (d) => ({ style: d.style, cruise: d.cruise, turnRate: d.turnRate, help: d.help, tricks: d.tricks });
+
+/** the flight as a meter reads it; flightPlay.js (lazy) puts its own reader here @type {{now: () => any}} */
+export const flightRead = { now: () => null };

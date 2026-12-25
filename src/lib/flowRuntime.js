@@ -86,7 +86,7 @@ import {
 	localPlayerBody
 } from './charController';
 import { playViewSettings } from './playViewSettings.js'; // 92-input GC4 (a leaf)
-import { glidePlay } from './playViewSeam.js';
+import { flightRead } from './flight/flightSettings.js'; // a leaf (playViewSeam here would close the history cycle)
 import { gameFeelActive } from './gameFeel'; // 78 F10: a leaf (sceneStore + svelte/store)
 import { scenePhysicsState_ } from './scenePhysics'; // gaps-hud-play: the title screen rule (already in boot)
 // 78 F2/F3/F8: the pure halves of On Hover, Hover Animate and Toggle Animation (a leaf)
@@ -7005,7 +7005,7 @@ const RT = {
 	noteLiveSway: (key) => liveSway.add(key),
 	softNow,
 	windNow,
-	flightNow: () => glidePlay()?.now() ?? null,
+	flightNow: () => flightRead.now(),
 	noteTweenRead,
 	originOffsetOf,
 	originPivotOf,

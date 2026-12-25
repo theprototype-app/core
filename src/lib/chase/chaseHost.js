@@ -7,6 +7,8 @@ import { asRun, hunted, makeTrack, nextRun, progressOn, setBack, startRun, track
 const SETTLE_MS = 500;
 /** after a catch nothing is asked again until the answer had time to arrive (ms) */
 const DEAF_MS = 1500;
+/** another player under the front this long has no way to ask (a play guest): the authority gives them room (ms) */
+const STUCK_MS = 2500;
 /** farther than this in one frame = somebody was put there, not flown (m) */
 const PUT = 25;
 /** starting again within this of the last time is the same gate (m) */
@@ -31,6 +33,8 @@ export function createChaseHost(wall, deps) {
 	let builtAt = -Infinity;
 	/** each player's last place and progress @type {Map<string, {at: number[], s: number, since: number, seen: number}>} */
 	const players = new Map();
+	/** who has been under the front since when, the authority's own list @type {Map<string, number>} */
+	const under = new Map();
 	let deafUntil = 0;
 	let again = 0;
 	/** @type {number | null} */ let lastStart = null;
@@ -117,10 +121,21 @@ export function createChaseHost(wall, deps) {
 		if (deps.isAuthority()) {
 			for (const o of deps.others()) {
 				const p = progress(o.id, o.at, now);
-				if (p.ready) all.push(p.s);
+				if (!p.ready) continue;
+				all.push(p.s);
+				if (!run || off || held || wallAt(run, now) < p.s) under.delete(o.id);
+				else if (!under.has(o.id)) under.set(o.id, now);
+				else if (now - /** @type {number} */ (under.get(o.id)) > STUCK_MS) {
+					under.delete(o.id);
+					wall.back(setBack(run, now, p.s, cfg), true, o.id);
+					run = asRun(wall.state().run);
+				}
 			}
 		}
-		for (const [id, p] of players) if (p.seen !== now) players.delete(id);
+		for (const [id, p] of players) if (p.seen !== now) {
+			players.delete(id);
+			under.delete(id);
+		}
 
 		if (deps.isAuthority() && !off) {
 			if (!players.size) {

@@ -14,6 +14,7 @@ import { backToStart, respawnAfterFall } from '../playSpawn';
 import { sessionNow } from '../sessionClock';
 import { hasWind, windAt } from '../wind/windField.js';
 import { flightConfig, newFlight, relaunch } from './flightCore.js';
+import { flightRead } from './flightSettings.js';
 import { flightCamStep, newFlightCam } from './flightCamera.js';
 import { floorProbe, glideFrame, rapierProbe } from './flightHost.js';
 
@@ -173,5 +174,6 @@ function view(distance, height, dt, fov) {
 
 /** the flight as a meter or a suite reads it, or null when nobody glides */
 const now = () => (f ? { speed: f.speed, strength: f.strength, flow: f.flow, pitch: f.pitch, bank: f.bank, yaw: f.yaw, trick: f.trick?.kind ?? '', at: [...at], events: [...events] } : null);
+flightRead.now = now;
 
 export const flightPlay = { frame, view, reset, now };

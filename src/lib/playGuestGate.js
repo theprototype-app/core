@@ -60,6 +60,10 @@ export const KIT_VERDICTS = /** @type {Record<string, 'touch' | 'deny'>} */ ({
 	'race.start': 'deny',
 	'race.enter': 'deny',
 	'race.gate': 'deny',
+	'chase.start': 'deny',
+	'chase.stop': 'deny',
+	'chase.run': 'deny',
+	'chase.back': 'deny', // the authority gives a guest room by itself (chaseHost)
 	// the game's own rules
 	'rules.setReach': 'deny',
 	'rules.setJump': 'deny',

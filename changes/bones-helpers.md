@@ -1,0 +1,2 @@
+- **Bones for a model you built bend better.** Elbows, wrists, knees and necks keep their volume when they bend, and the skin tears far less. It works on four legs, birds, dragons and other bodies skinned as one piece, and a downloaded model takes the movement along.
+- **Four-leg bones** now work with ears that point to the side and legs that stand out to the side. A model that cannot walk is refused with a plain reason.

@@ -142,7 +142,7 @@ export const ANIMALS = {
 	cat: {
 		walkStride: 1.56, walkNeck: -0.55, walkTrail: 0.045, walkReach: 0.04,
 		walkEarly: 0.08, walkLift: 0.057, walkHeavy: 0.016, walkGive: 0.006, walkBent: 0.016, walkBow: -0.01,
-		walkPush: 0.04, walkSit: 2.15, walkOpen: 0.03, walkFar: 0.01, walkGlide: 0.14, walkNod: -0.035, walkBend: 0.04, walkLong: { walkTime: 0.8, walkStride: 1.75, walkGlide: 0.24, walkFar: 0.05, walkTrail: 0.13, walkSit: 2.6 },
+		walkPush: 0.04, walkSit: 2.15, walkOpen: 0.03, walkFar: 0.01, walkGlide: 0.14, walkNod: -0.035, walkBend: 0.04, walkLong: { walkTime: 0.8, walkStride: 1.75, walkGlide: 0.13, walkFar: 0.05, walkTrail: 0.13, walkSit: 2.6, walkEarly: 0.03 },
 		amble: { walkTime: 0.8, walkHock: 9, walkBlade: 0.28, walkDuty: { F: 0.59, H: 0.57 }, walkStride: 1.7, walkNeck: -0.55, walkTrail: -0.03, walkReach: 0.1 },
 		tailLate: 0.95, tailWalk: -0.95, tailWave: 1.3,
 		runTime: 0.4667, runStride: 2.1, runNeck: -0.48, runBob: 0.012, runLow: 0.16, runReach: 0.09, runBlade: 0.06, runSway: 0.08, runLoose: 1, tailTrot: -0.5, tailRun: -0.15,
@@ -509,7 +509,7 @@ const RUN_DUTY = 0.4;
 /** WIP, gone before the merge: how many steps of the second walk ladder are on (0 = the winner of the first) */
 const ladder = () => /** @type {any} */ (globalThis).__walkLadder ?? 9;
 /** the front paws land this much of a stride earlier, so further ahead on the same print */
-const early = (/** @type {any} */ st, /** @type {string} */ l) => (l[0] === 'F' ? st.walkEarly + (ladder() > 2 ? st.walkOpen : 0) : 0);
+const early = (/** @type {any} */ st, /** @type {string} */ l) => (l[0] === 'F' ? (ladder() > 4 && st.walkLong.walkEarly || st.walkEarly + (ladder() > 2 ? st.walkOpen : 0)) : 0);
 /** and leave this much later, so further behind */
 const late = (/** @type {any} */ st, /** @type {string} */ l) => (l[0] === 'F' && ladder() > 0 ? st.walkPush : 0);
 /** when each leg lands in its stride and how long it stands, per gait: what the foot lock needs @param {any} M @param {string} l */

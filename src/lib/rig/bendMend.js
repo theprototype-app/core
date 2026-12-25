@@ -1,5 +1,5 @@
-// THE BEND TEST THAT MENDS ITSELF (a LEAF: no three, runs in the weights worker). The easing in bodyWeights looks at one joint
-// at a time and at the weights alone. What a person sees is a leg that bends at three joints together. So the finished weights
+// THE BEND TEST THAT MENDS ITSELF (a LEAF: no three, runs in the weights worker). The spreading in bodyWeights looks at the
+// weights alone. What a person sees is a leg that bends at three joints together. So the finished weights
 // are bent here in a few strong ways, and where a triangle still tears, the points round it take a mix of their neighbours'
 // weights, but only a mix that tears less than what they have: it can not get worse in these poses.
 

@@ -36,11 +36,14 @@ void hrPaint(vec3 own) {
 	hrOwnHere = hrOwn;
 	if (hrMapAt.x < 0.5) return;
 	float down = (hrSpan.x - vHrAt.y) / hrSpan.y;
+	float round1 = atan(vHrAt.x, -vHrAt.z), streak = sin(round1 * 131.0 + 0.7 * sin(down * 9.0 + round1 * 5.0)) * sin(round1 * 47.0 + 2.0 * sin(round1 * 11.0) + down * 5.0);
+	// clipped hair is only painted here, whole short hairs: what is seen of them is most of the way to their tips, on their way out from under the long hair
+	bool clipped = hrBare < 0.5 && hrCap.w > 1.1 && hrCap.w < 1.5;
+	float far1 = clipped ? clamp(1.3 - 1.4 * vHrAt.z / hrCap.z, 0.0, 1.0) * clamp(0.45 + 0.9 * (down - 0.4) + 0.12 * streak, 0.0, 0.9) : 0.0;
 	// with strands on it the scalp is their roots; without, a hair is as long as the hair goes down
-	vec4 c = hmLit(hmRead(hrMap, vec3(vHrAt.x, vHrAt.y - hrSpan.x + hrMapAt.y * hrSpan.y, vHrAt.z), hrBare > 0.5 ? down / max(hrCap.x, 0.05) : 0.0), hrMapAt.z);
-	// clipped hair is only painted: in one bright colour it was a flat print. Its tone goes up and down, and where the colour is thin it comes in streaks
-	if (hrBare < 0.5 && hrCap.w > 1.1 && hrCap.w < 1.5) {
-		float round1 = atan(vHrAt.x, -vHrAt.z), streak = sin(round1 * 131.0 + 0.7 * sin(down * 9.0 + round1 * 5.0)) * sin(round1 * 47.0 + 2.0 * sin(round1 * 11.0) + down * 5.0);
+	vec4 c = hmLit(hmRead(hrMap, vec3(vHrAt.x, vHrAt.y - hrSpan.x + hrMapAt.y * hrSpan.y, vHrAt.z), hrBare > 0.5 ? down / max(hrCap.x, 0.05) : far1), hrMapAt.z);
+	// in one bright colour it was a flat print. Its tone goes up and down, and where the colour is thin it comes in streaks
+	if (clipped) {
 		hrHand = c.a;
 		c *= 1.0 + (1.0 - c.a) * min(1.0, 4.0 * c.a) * streak;
 		c.rgb *= exp2(0.6 * streak - 0.2);
@@ -55,8 +58,10 @@ export const MAP_STRAND = /* glsl */ `
 uniform sampler2D hsMap;
 uniform vec3 hsMapAt; // is there one, unused, how much darker water makes it
 uniform mat4 hsMapOf; // the world to the ways out from the middle of the head
-vec4 hsHand(float t) {
+vec4 hsHand(float t, float brief) {
 	if (hsMapAt.x < 0.5) return vec4(0.0);
+	// each hair has its own depth of colour; on short hair, whose locks end all over the head, much more so: whole locks in the tips' colour were spots
+	t = clamp(t + (fract(aRand.z * 5.3 + aRand.y * 2.9) - 0.5) * (1.2 * t * (1.0 - t) + 0.7 * brief * t), 0.0, 1.0);
 	int g0 = int(mod(aGuide.x, 512.0) + 0.5), last = int(hsView.y + 0.5);
 	vec3 root = texelFetch(hsTex, ivec2(0, g0), 0).xyz + mat3(texelFetch(hsTex, ivec2(last + 1, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 2, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 3, g0), 0).xyz) * aRoot.xyz;
 	// a forehead's few short hairs are not the tips of anything: in the tips' colour they were specks

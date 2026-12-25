@@ -920,6 +920,27 @@ function releaseBase(uuid) {
 	resumeAnimation(uuid); // released pose becomes the new flow base (no-op if untracked)
 }
 
+/**
+ * The object's clips are about to go (undo, a peer, the last clip deleted): put it back where it stands and forget the
+ * stored pose. A base left behind would be written back by every later save, over whatever moved the object since.
+ * Call it BEFORE the set leaves the store: which channels are the clip's is read from there.
+ * @param {string} uuid
+ */
+function letGoOfClips(uuid) {
+	const object = objectFor(uuid);
+	// dragged since it was stopped: that place is the one to keep
+	if (object) rebaseIfMoved(uuid, object, /** @type {any} */ (clipOf(uuid, get(playback)[uuid]?.clipId)));
+	releaseBase(uuid);
+	clearHead(uuid);
+}
+
+/** The objects themselves are gone (a wipe): nothing to put back, only to forget. @param {string} uuid */
+function forgetBase(uuid) {
+	bases.delete(uuid);
+	posedPositions.delete(uuid);
+	resumeAnimation(uuid);
+}
+
 // --- posing ------------------------------------------------------------------
 
 // The per-object ORIGIN (objectOrigin.js, `userData.origin`) is read INLINE here
@@ -1246,6 +1267,7 @@ export function applyAnimData(data) {
 	if (incoming?.part && !objectFor(uuid)) markPartsDirty(); // its model is not here yet
 	const current = get(animations)[uuid];
 	if (incoming && current && num(current.changedAt) > num(incoming.changedAt)) return;
+	if (!incoming) letGoOfClips(uuid);
 	applyingRemote = true;
 	try {
 		animations.update((map) => {
@@ -1337,7 +1359,10 @@ export function sendAnimations(peerId, attempt = 0) {
 registerHistoryKind('anim', (entry, state) => {
 	const target = state === entry.before ? entry.beforeSet : entry.afterSet;
 	const set = normalizeAnimSet(target);
-	if (!set) stop(entry.uuid);
+	if (!set) {
+		letGoOfClips(entry.uuid); // before the stop, which would pose it once more
+		stop(entry.uuid);
+	}
 	animations.update((map) => {
 		const next = { ...map };
 		if (set) next[entry.uuid] = withPart(entry.uuid, { ...set, changedAt: sessionNow() });
@@ -1655,6 +1680,7 @@ export function deleteClip(uuid, clipId) {
 	if (!set || !set.clips[clipId]) return;
 	if (get(playback)[uuid]?.clipId === clipId) resetPreview(uuid);
 	if (Object.keys(set.clips).length <= 1) {
+		letGoOfClips(uuid);
 		const before = structuredClone(get(animations)[uuid] ?? null);
 		animations.update((map) => {
 			const next = { ...map };
@@ -2625,6 +2651,7 @@ export function copyAnimationsFrom(set, toUuid) {
 /** Forget an object's animation (scene wipe). @param {string} uuid */
 export function dropAnimation(uuid) {
 	stop(uuid);
+	forgetBase(uuid);
 	animations.update((map) => {
 		if (!(uuid in map)) return map;
 		const next = { ...map };
@@ -2642,6 +2669,7 @@ export function dropAnimation(uuid) {
 /** Forget every authored animation (scene wipe). */
 export function dropAllAnimations() {
 	stopAll();
+	for (const uuid of [...bases.keys()]) forgetBase(uuid); // the next scene may hold the same ids, standing elsewhere
 	animations.set({});
 	playback.set({});
 }

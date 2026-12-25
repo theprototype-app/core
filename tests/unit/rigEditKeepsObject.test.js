@@ -138,6 +138,87 @@ describe('a rig edit keeps what was set on the object', () => {
 	});
 });
 
+describe('objects put inside a rigged model', () => {
+	const put = (seat, at = [1, 2, 3]) => {
+		const o = new THREE.Group();
+		o.position.fromArray(at);
+		o.name = 'guest';
+		seat.add(o);
+		return o;
+	};
+	const move = async (name = 'Hip') => anim.replaceAnimatedBytes(ID, renameBone(anim.animatedImportPayload(ID), 'A', name).slice().buffer, { label: 'rename bone' });
+	const landed = (n) => vi.waitFor(() => expect(files()).toHaveLength(n));
+
+	it('live through an edit, its undo and its redo: the same object, in the same place', async () => {
+		const box = put(root());
+		const inside = put(box);
+		const held = put(root().getObjectByName('B'));
+		const same = () => {
+			expect(group.getObjectByProperty('uuid', box.uuid)).toBe(box);
+			expect(box.parent).toBe(root());
+			expect(inside.parent).toBe(box);
+			expect(held.parent).toBe(root().getObjectByName('B'));
+			expect([box, held].map((o) => o.position.toArray())).toEqual([[1, 2, 3], [1, 2, 3]]);
+			expect(group.children.map((o) => o.uuid)).toEqual([PARENT]); // nothing left behind
+			expect(root().parent.children).toHaveLength(1);
+		};
+		sent.length = 0;
+		expect(await move()).toBe(true);
+		same();
+		undo();
+		await landed(2);
+		same();
+		redo();
+		await landed(3);
+		same();
+	});
+
+	it('another rigged model lives through it as well, with its file', async () => {
+		const RIDER = '55555555-2222-4333-8444-555555555555';
+		await anim.applyObjectFile({ uuid: RIDER, name: 'rider', kind: 'gltf', buffer: glb(), parent: ID });
+		const rider = group.getObjectByProperty('uuid', RIDER);
+		expect(rider.parent).toBe(root());
+		await move();
+		expect(group.getObjectByProperty('uuid', RIDER)).toBe(rider);
+		expect(rider.parent).toBe(root());
+		expect(anim.hasAnimatedImport(RIDER)).toBe(true);
+	});
+
+	it('one on a bone that is deleted stays in the model, where it stood', async () => {
+		const { deleteBone } = await import('../../src/lib/rig/rigOps.js');
+		const held = put(root().getObjectByName('B'));
+		group.updateMatrixWorld(true);
+		const stood = held.getWorldPosition(new THREE.Vector3()).toArray();
+		await anim.replaceAnimatedBytes(ID, deleteBone(anim.animatedImportPayload(ID), 'B').slice().buffer);
+		expect(held.parent).toBe(root());
+		held.getWorldPosition(new THREE.Vector3()).toArray().forEach((v, i) => expect(v).toBeCloseTo(stood[i], 5));
+	});
+
+	it('on a peer that gets the new file too, and one moved or taken out while it is read keeps that', async () => {
+		const [box, out] = [put(root()), put(root())];
+		sent.length = 0;
+		await move();
+		const file = files()[0];
+		const reading = anim.applyObjectFile({ ...file, buffer: file.buffer.slice(0) }, { inbound: true });
+		expect(group.getObjectByProperty('uuid', box.uuid)).toBe(box); // still in the scene meanwhile
+		box.position.x = 9;
+		group.add(out);
+		await reading;
+		expect([box.parent, box.position.x, out.parent]).toEqual([root(), 9, group]);
+	});
+
+	it('a model deleted while its new file is read takes them with it', async () => {
+		const box = put(root());
+		sent.length = 0;
+		const file = { uuid: ID, replace: true, kind: 'gltf', buffer: anim.animatedImportPayload(ID).slice(0), parent: PARENT };
+		const reading = anim.applyObjectFile(file, { inbound: true });
+		anim.forgetArriving(ID);
+		await reading;
+		expect(root()).toBeUndefined();
+		expect(group.getObjectByProperty('uuid', box.uuid)).toBeUndefined();
+	});
+});
+
 describe('the rig tool: remove all on one bone', () => {
 	const limit = (id, bone) => ({ id, kind: 'limit', bone, axes: [true, false, false] });
 	const ids = () => (root().userData.constraints ?? []).map((c) => c.id);

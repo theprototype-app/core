@@ -958,6 +958,7 @@ function noteBuiltBones(root) {
  */
 export function registerAnimatedImport(root, animations, bytes, kind = 'gltf') {
 	noteBuiltBones(root);
+	if (fileParts.get(root) !== root) root.traverse((/** @type {any} */ o) => fileParts.set(o, root));
 	fileBytes.set(root.uuid, bytes);
 	partRootLanded(); // 199: its inner nodes have this parse's uuids: authored sets saved for them are found again
 	fileKinds.set(root.uuid, kind);
@@ -1537,6 +1538,85 @@ const arriving = new Map();
 /** The object was deleted: a file still being read for it does not land. @param {string} uuid */
 export function forgetArriving(uuid) {
 	arriving.delete(uuid);
+	const wait = guestsWaiting.get(uuid);
+	if (!wait) return;
+	guestsWaiting.delete(uuid);
+	wait.stand.parent?.remove(wait.stand);
+}
+
+// ---- objects a person put INSIDE a model (a hat on a bone, a box dropped on it in the object list) ----
+// They are no part of its file, so a new file for it (a rig edit) has to hand them on. The file is read over some
+// frames: until it lands they stand in the scene in a plain group in the model's place, so an edit of one still finds it.
+
+/** the nodes a model's own file made -> that model's root @type {WeakMap<any, any>} */
+const fileParts = new WeakMap();
+/** @type {Map<string, {stand: any, count: number, seats: {at: number, name: string, node: any}[]}>} */
+const guestsWaiting = new Map();
+
+/** what the app draws by itself inside an object is made again, never handed on @param {any} o */
+const madeByApp = (o) => !!o.userData?.localOnly || Object.keys(o.userData ?? {}).some((key) => key.startsWith('__') && key !== '__localOnly');
+
+/** the file's own nodes, in the file's order @param {any} root @returns {any[]} */
+function filePartsOf(root) {
+	/** @type {any[]} */
+	const out = [];
+	const walk = (/** @type {any} */ o) => {
+		out.push(o);
+		for (const child of o.children) if (fileParts.get(child) === root) walk(child);
+	};
+	walk(root);
+	return out;
+}
+
+/** a model is about to leave for its new file @param {any} old still in the scene */
+function holdGuests(old) {
+	const parts = filePartsOf(old);
+	const seats = parts
+		.map((node, at) => ({ node, at, guests: node.children.filter((/** @type {any} */ c) => fileParts.get(c) !== old && !madeByApp(c)) }))
+		.filter((seat) => seat.guests.length);
+	if (!seats.length || !old.parent) return;
+	old.updateWorldMatrix(true, true);
+	const stand = new THREE.Group();
+	stand.name = old.name;
+	stand.visible = old.visible;
+	stand.position.copy(old.position);
+	stand.quaternion.copy(old.quaternion);
+	stand.scale.copy(old.scale);
+	const inverse = old.matrixWorld.clone().invert();
+	const wait = { stand, count: parts.length, seats: /** @type {any[]} */ ([]) };
+	for (const { node, at, guests } of seats) {
+		let place = stand;
+		if (node !== old) {
+			place = new THREE.Group();
+			place.name = node.name;
+			inverse.clone().multiply(node.matrixWorld).decompose(place.position, place.quaternion, place.scale);
+			stand.add(place);
+		}
+		place.add(...guests);
+		wait.seats.push({ at, name: node.name, node: place });
+	}
+	old.parent.add(stand);
+	guestsWaiting.set(old.uuid, wait);
+}
+
+/** the new file landed: each goes back to the part it was on; that part gone = to the model, where it stands @param {any} root */
+function seatGuests(root) {
+	const wait = guestsWaiting.get(root.uuid);
+	if (!wait) return;
+	guestsWaiting.delete(root.uuid);
+	const parts = filePartsOf(root);
+	const places = new Set(wait.seats.map((seat) => seat.node));
+	wait.stand.updateWorldMatrix(true, true);
+	root.updateWorldMatrix(true, true);
+	for (const { at, name, node } of wait.seats) {
+		const seat = at === 0 ? root : parts.length === wait.count ? parts[at] : name && parts.find((o) => o.name === name);
+		for (const guest of [...node.children]) {
+			if (places.has(guest)) continue;
+			if (seat) seat.add(guest);
+			else root.attach(guest);
+		}
+	}
+	wait.stand.parent?.remove(wait.stand);
 }
 
 /** Receive side of the raw-bytes sync (a local restore may pass `live`, see
@@ -1551,6 +1631,7 @@ export async function applyObjectFile(data, opts = {}) {
 	// 57 M6: a rig fix REPLACES the bytes — drop the held tree and parse the new file in its place
 	// (its transform, config and clip state ride the message like any arrival)
 	if (held && data.replace) {
+		holdGuests(held);
 		held.parent?.remove(held);
 		dropAnimatedImport(data.uuid);
 		held = null;
@@ -1631,6 +1712,7 @@ export async function applyObjectFile(data, opts = {}) {
 			bytes,
 			data.kind === 'fbx' ? 'fbx' : data.kind === 'vrm' ? 'vrm' : 'gltf'
 		);
+		seatGuests(root);
 		if (behaviors.has(data.uuid)) {
 			if (data.behaviorState) behaviorHooks.apply?.(data.uuid, data.behaviorState);
 		} else if (data.anim) setAnimationState(data.uuid, data.anim, false);
@@ -2001,6 +2083,7 @@ export function dropAnimatedImport(uuid) {
 /** Scene was wiped — forget every registry entry */
 export function dropAllAnimatedImports() {
 	arriving.clear();
+	guestsWaiting.clear();
 	vrmMod?.dropAllVrms();
 	behaviors.clear();
 	restRows.clear();
@@ -2112,6 +2195,7 @@ export async function replaceAnimatedBytes(uuid, bytes, opts = {}) {
 	};
 	// a draft stays a draft: the rows above leave the flag out (they are what peers get), and without it this would be sent
 	if (old.userData.__localOnly) data.userData = { ...data.userData, __localOnly: true };
+	holdGuests(old);
 	old.parent?.remove(old);
 	dropAnimatedImport(uuid);
 	await applyObjectFile(data);

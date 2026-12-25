@@ -1,4 +1,5 @@
 import { embeddedOnlyManager, checkFbx, refusal, checkStl, checkGltf } from './loadGuard.js';
+import { objectToJSON } from './slotGroups.js'; // an edited shape keeps its points
 import { dropModuleStamps } from './moduleWorldItems.js'; // pp12: a model file never brings a module's stamp
 import { addProvenance } from '$lib/provenance';
 import { lockMessage } from './lockHeld';
@@ -1635,7 +1636,7 @@ try {
 	objectsArray.forEach((child) => {
 		sceneObjects.add(child);
         //Send object to peers
-        peer.send({type: 'object', element: child.toJSON()})
+        peer.send({type: 'object', element: objectToJSON(child)})
 	});
 	//Trigger reactivity for UI list of objects
 	pokeScene();

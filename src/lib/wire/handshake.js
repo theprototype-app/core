@@ -29,19 +29,20 @@ import { sceneFilesScopeMessage } from '$lib/sceneFilesScope';
 import { myLockRows, busyHooks, heardBeforeHeal } from '$lib/lockHeld'; // busyHooks: plan 90 A2
 import { yieldOrphanedRun, simulating, simPaused, simEpoch } from '$lib/physics';
 import { handModelState } from '$lib/handModels';
-import { envPresetsState, environmentState } from '$lib/environment';
+import { envPresetsState, environmentState, environment } from '$lib/environment';
 import { materialPresetsState } from '$lib/materialPresets';
-import { musicState } from '$lib/sceneMusic';
-import { soundEditsState } from '$lib/soundEdits'; // 102b-sound
-import { scenePanelsState } from '$lib/scenePanels.js'; // 67 S2
-import { scenePhysicsState } from '$lib/scenePhysics';
-import { scenePostStates } from '$lib/scenePost';
+import { musicState, music } from '$lib/sceneMusic';
+import { soundEditsState, soundEdits } from '$lib/soundEdits'; // 102b-sound
+import { scenePanelsState, scenePanels } from '$lib/scenePanels.js'; // 67 S2
+import { scenePhysicsState, scenePhysicsState_ } from '$lib/scenePhysics';
+import { scenePostStates, postStacks } from '$lib/scenePost';
 import { sceneBakeState } from '$lib/sceneBake'; // 98 P1
-import { transportState } from '$lib/musicClock';
+import { transportState, transport } from '$lib/musicClock';
 import { startClockSync } from '$lib/clockSync';
 import { sessionNow } from '$lib/sessionClock';
-import { patchState } from '$lib/audioPatch';
+import { patchState, patch } from '$lib/audioPatch';
 import { gameStatePayload } from '$lib/gameSync';
+import { gameState } from '$lib/gameState';
 import { kitPayload } from '$lib/kit/runtime.js';
 import { kitEntityPayloads } from '$lib/kit/entityApp.js'; // 34 R2 (kit-entities)
 import { behaviourPayloads } from '$lib/behaviours/load.js';
@@ -139,13 +140,15 @@ export function requestFullState(self, conn, opts = {}) {
 	// ...and only about the scene it held then (none put on screen here since)
 	const since = heard !== null && stampsClearedAt() <= heard ? heard : null;
 	const known = opts.known && (!agent || since !== null) ? knownForAsk(conn.peer, holdsObject, agent ? { ownSince: since } : {}) : undefined;
+	// this peer's page reloaded (hostProven) and may have restored an older copy: its flow must not replace ours
+	const keepOurs = !!self.sawReturn?.has(conn.peer);
 	sendToPeer(conn, {type: 'getobjects', count: localSceneCount(), ...(opts.arriving ? { arriving: true } : {}), ...(known ? { known } : {})})
 	noteSnapshotAsked(conn.peer)
 	// the `getstate` FEATURE: toward a peer whose link has it, ONE ask stands for every request below, answered
 	// in the same order. A link whose features are not heard yet (our own dial, before its `modules`) has no
 	// feature, so a first handshake we dial sends the requests one by one, as every link did before.
 	if (peerHas(conn.peer, 'getstate') && myFeatures().includes('getstate')) {
-		sendToPeer(conn, {type: 'getstate', ask: noteNodesAsked(conn.peer)})
+		sendToPeer(conn, {type: 'getstate', ask: noteNodesAsked(conn.peer, { keepOurs })})
 		noteNodeSyncHandshake(conn.peer)
 		return
 	}
@@ -158,7 +161,7 @@ export function requestFullState(self, conn, opts = {}) {
 			continue
 		}
 		// a reply never reverts a data write we make after this ask; `ask` = the id the reply echoes (ggp-reply-mark)
-		sendToPeer(conn, {type: 'getnodes', ask: noteNodesAsked(conn.peer)})
+		sendToPeer(conn, {type: 'getnodes', ask: noteNodesAsked(conn.peer, { keepOurs })})
 		noteNodeSyncHandshake(conn.peer) // 54i row g: a deferred ask re-arms the nodesync join window
 	}
 }
@@ -280,10 +283,19 @@ export function sendHandshake(self, conn, peerId, getobjects, id, opts = {}) {
 	// …and neither does a link that came back through the reconnect check: what both sides hold is this session's scene
 	const holdContent = secret || (getobjects && !opts.heal && !self.cameBack.has(peerId) && connectDecisionApplies(get(sessionHost) === peerId, myScene()?.scene ?? ''));
 	if (holdContent && !secret) noteHandshakeDeferred(peerId);
+	// JOINING: the first contact with the host whose session we join. Its world is the one that counts: ours is not
+	// stated here at all (a sky we looked at, a game a scene load reset, would replace the running ones for everybody);
+	// with work of ours it goes with the objects the person agreed to share (pushWorldState), and with none it yields.
+	const joining = get(sessionHost) === peerId && !opts.heal && !self.cameBack.has(peerId);
+	if (joining) {
+		const empty = localSceneCount() === 0;
+		joiningHosts.set(peerId, empty);
+		if (empty) yieldWorld();
+	} else joiningHosts.delete(peerId);
 	// NET-05: the scene singletons, from the one list (WORLD_PUSH, below): sky, music, sound edits,
 	// scene panels, physics, tempo, routing, the looks, the bake. Withheld together: a joiner's fresher `changedAt` would
 	// otherwise clobber the host's (23-A2/A4 for tempo and routing)
-	if (!holdContent) pushWorldRows(conn, (row) => !row.late)
+	if (!holdContent && !joining) pushWorldRows(conn, (row) => !row.late)
 	sendToPeer(conn, handModelState())
 	sendToPeer(conn, envPresetsState())
 	sendToPeer(conn, materialPresetsState())
@@ -294,7 +306,7 @@ export function sendHandshake(self, conn, peerId, getobjects, id, opts = {}) {
 	// NET-05: the documents that follow the asks, from the same list: the game, the kit document (34 R2: its
 	// events are NOT sent, history fires nothing), the kit's entity set from every peer that holds one, and
 	// every behaviour document this peer holds (34 R3 D1: a joiner takes the newer)
-	if (!holdContent) pushWorldRows(conn, (row) => !!row.late)
+	if (!holdContent && !joining) pushWorldRows(conn, (row) => !!row.late)
 	// 24-A A2: WHETHER A SIM IS RUNNING HERE, for a late joiner. `simulate` went out at
 	// start/stop only, so a peer joining mid-run kept `remoteSimulating` null and neither
 	// the knock probes nor play-mode grab armed until the sim restarted (A1's finding;
@@ -304,7 +316,7 @@ export function sendHandshake(self, conn, peerId, getobjects, id, opts = {}) {
 	// mac-play-sim-successor: a run we kept stepping alone while offline gives way BEFORE it could be pushed here
 	// (the room kept its game running meanwhile; the push from their side makes us adopt it)
 	yieldOrphanedRun({ downMs: opts?.heal ? Date.now() - (self.windowOpenedAt.get(peerId) ?? Date.now()) : 0 })
-	if (!holdContent && get(simulating))
+	if (!holdContent && !joining && get(simulating))
 		sendToPeer(conn, { type: 'simulate', running: true, paused: get(simPaused), epoch: simEpoch() })
 	// module state is the one PER-PEER payload in the get* family (each peer
 	// answers with its OWN states — e.g. campreview presence), so it can't be
@@ -358,6 +370,22 @@ const WORLD_PUSH = Object.freeze([
 	{ name: 'broken things', late: true, msgs: () => softNow()?.breakNow()?.breakPayloads() ?? [] }
 ]);
 
+/** hosts we are joining and have not answered yet -> did our world yield already (once: the host's own state arrives
+ * before its ask) @type {Map<string, boolean>} */
+const joiningHosts = new Map();
+
+/** Our page holds nothing of its own and joins a session: what its sky, game, gravity and the rest say counts as older
+ * than anything the host says, its untouched defaults (stamp 0) included. */
+function yieldWorld() {
+	for (const store of /** @type {any[]} */ ([environment, music, scenePhysicsState_, transport, patch]))
+		store.update((/** @type {any} */ v) => ({ ...v, changedAt: -1 }));
+	// a host that never made one of these says nothing about it, so ours go (what it has comes with its answer)
+	postStacks.set({});
+	soundEdits.set({ edits: {}, changedAt: 0 });
+	scenePanels.set({ list: [], changedAt: 0 });
+	gameState.update((/** @type {any} */ v) => ({ ...v, changedAt: -1, varsAt: {} }));
+}
+
 /** Send the rows of WORLD_PUSH that `pick` keeps, in list order, down one link.
  * @param {any} conn @param {(row: {late?: boolean, handshakeOnly?: boolean}) => boolean} pick */
 function pushWorldRows(conn, pick) {
@@ -395,6 +423,13 @@ export function pushWorldState(peerId) {
 	const peer = get(peers);
 	const conn = peer?.connections?.[peerId];
 	if (!conn?.open) return;
+	// joining with nothing of ours (an empty page, or the work was stashed or dismissed): the host's world is the world
+	const yielded = joiningHosts.get(peerId);
+	joiningHosts.delete(peerId);
+	if (yielded !== undefined && localSceneCount() === 0) {
+		if (!yielded) yieldWorld();
+		return;
+	}
 	// NET-05: the handshake's own rows in the handshake's order, minus the two it alone sends (tempo, routing)
 	pushWorldRows(conn, (row) => !row.handshakeOnly);
 	// mac-play-sim-successor-3: A RUNNING WORLD IS PART OF THE WORLD. The handshake's `simulate` push is ROOM content,

@@ -27,6 +27,61 @@ const playing = () => {
 	return o;
 };
 const y = (element) => new THREE.Matrix4().fromArray(element.object.matrix).elements[13];
+describe('a playing object is stored at its base pose', () => {
+	afterEach(() => { anim.stop('BOX'); vi.useRealTimers(); });
+	it('CONTROL: the scene save has the base (y = 0)', async () => {
+		playing();
+		const { buildSessionPayload } = await import('../../src/lib/sessionFormat.js');
+		expect(y(buildSessionPayload('x', { thumbnail: false }).objects[0])).toBeCloseTo(0, 3);
+	});
+	it('a prefab of it has the base', () => {
+		playing();
+		expect(y(prefabs.prefabElementFor(['BOX'], 'Box').element)).toBeCloseTo(0, 3);
+	});
+	it('the undo step of a delete has the base', () => {
+		const o = playing();
+		expect(y(history.captureObjectSnapshot(o).element)).toBeCloseTo(0, 3);
+	});
+	it('a prefab of several has the base, and the clip goes on where it was', () => {
+		const o = playing();
+		const other = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+		other.uuid = 'OTHER'; get(objectsGroup).add(other);
+		const shown = o.position.y;
+		const { element } = prefabs.prefabElementFor(['BOX', 'OTHER'], 'Both');
+		const ys = element.object.children.map((c) => c.matrix[13]);
+		expect(ys[0]).toBeCloseTo(ys[1], 3);
+		expect(o.position.y).toBeCloseTo(shown, 3);
+		expect(o.matrixWorld.elements[13]).toBeCloseTo(shown, 3);
+	});
+	it('delete in the middle of a clip, then undo: it stands where it was placed', async () => {
+		const o = playing();
+		history.recordObjectPresence('delete', o);
+		o.removeFromParent();
+		anim.stop('BOX');
+		vi.useRealTimers();
+		await history.undo();
+		await new Promise((r) => setTimeout(r, 50));
+		const back = get(objectsGroup).getObjectByProperty('uuid', 'BOX');
+		expect(back, 'premise: undo brought it back').toBeTruthy();
+		expect(back.position.y).toBeCloseTo(0, 3);
+	});
+	it('an object that does not move keeps the place it has now', () => {
+		playing();
+		const still = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+		still.position.set(1, 2, 3); still.updateMatrix(); get(objectsGroup).add(still);
+		expect(y(history.captureObjectSnapshot(still).element)).toBe(2);
+	});
+	it('a heavy model kept as it is: undo puts it where it was placed', async () => {
+		const o = playing();
+		history.registerHeldModels({ cost: () => ({ bytes: 1, heavy: true }), limit: 100, send: () => {} });
+		history.recordObjectPresence('delete', o);
+		expect(o.position.y, 'premise: it goes on moving').toBeGreaterThan(0.2);
+		o.removeFromParent();
+		await history.undo();
+		history.registerHeldModels({ cost: () => null, limit: 100, send: () => {} });
+		expect(get(objectsGroup).getObjectByProperty('uuid', 'BOX').position.y).toBeCloseTo(0, 3);
+	});
+});
 describe('moved with the gizmo after its clip stopped', () => {
 	const save = async () => (await import('../../src/lib/sessionFormat.js')).buildSessionPayload('x', { thumbnail: false });
 	const moved = (how = 'stop') => {

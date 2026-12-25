@@ -4,6 +4,7 @@ import { renderOffscreen } from './render/offscreen.js';
 import { writable, get } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../stores/sceneStore';
 import { peers, showToast, inspectorClose } from '../stores/appStore';
+import { parkPosesAtBase } from './flowRuntime';
 import { recordObjectPresence, beginHistoryBatch, endHistoryBatch } from './history';
 import { patch as audioPatch, addCablesRemapped } from './audioPatch';
 import { selectObject } from './objectActions';
@@ -182,15 +183,31 @@ function stampCables(element, cables) {
 function buildPrefabElement(uuids, name, opts = {}) {
 	const all = (uuids ?? []).filter(Boolean);
 	const drafts = draftsInSelection(all);
-	if (!drafts) return buildPrefabElementInner(all, name, opts);
+	if (!drafts) return buildAtRest(all, name, opts);
 	noteLocalObjectsExcluded(drafts);
 	const list = all.filter((uuid) => !isDraftUuid(uuid));
 	if (!list.length) return null;
 	const lift = liftLocalObjects();
 	try {
-		return buildPrefabElementInner(list, name, opts);
+		return buildAtRest(list, name, opts);
 	} finally {
 		lift.restore();
+	}
+}
+
+/** Built from the authored poses, as a scene save is: never from the frame a playing clip or motion happens to show.
+ * @param {string[]} uuids @param {string} [name] @param {any} [opts] */
+function buildAtRest(uuids, name, opts) {
+	const compose = () => {
+		for (const uuid of uuids) get(objectsGroup)?.getObjectByProperty('uuid', uuid)?.updateWorldMatrix(true, true);
+	};
+	const unpose = parkPosesAtBase();
+	try {
+		compose();
+		return buildPrefabElementInner(uuids, name, opts);
+	} finally {
+		unpose();
+		compose();
 	}
 }
 

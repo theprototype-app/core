@@ -3427,12 +3427,7 @@ export function resumeAnimation(uuid) {
  * suspended are left alone.
  */
 export function parkAnimatedAtBase() {
-	const flow = sharedPosePark();
-	const clips = runPoseParks(); // the clips, the Timeline, constraints and swinging bones: they name what they hold (heldPoseNodes)
-	const poses = () => {
-		flow(); // first: it takes the object as it stands for the new base
-		clips();
-	};
+	const poses = parkPosesAtBase();
 	const rest = sharedPark();
 	return Object.assign(
 		() => {
@@ -3441,6 +3436,17 @@ export function parkAnimatedAtBase() {
 		},
 		{ poses }
 	);
+}
+
+/** The pose half alone, for a reader of ONE object that takes its look as it is (an undo step, a prefab): everything
+ * that moves by itself stands at its authored place until the returned function is called. */
+export function parkPosesAtBase() {
+	const flow = sharedPosePark();
+	const clips = runPoseParks(); // the clips, the Timeline, constraints and swinging bones: they name what they hold (heldPoseNodes)
+	return () => {
+		flow(); // first: it takes the object as it stands for the new base
+		clips();
+	};
 }
 
 /** the objects the pose park holds right now @type {string[]} */

@@ -2,9 +2,10 @@ import { parseCheckedObject } from './loadGuard.js';
 import { writable, derived, get } from 'svelte/store';
 import { objectsGroup, TControls, selectedObject, pokeScene } from '../stores/sceneStore';
 import { peers, showToast, closeSelectionInspector } from '../stores/appStore';
-import { notifyExternalMove } from '$lib/flowRuntime';
+import { notifyExternalMove, parkPosesAtBase } from '$lib/flowRuntime';
 import { parkEditOverlays, stripEditOverlays } from '$lib/editOverlays';
 import { fitHistory, stepActor, registerPayloadBytes, forgetPayloadBytes } from '$lib/meshBudget';
+import { heldPoseNodes } from './parkHooks.js'; // a leaf
 import { withWireBatch } from '$lib/wireBatch';
 import { registerAskWait } from './askWait.js';
 import { vectorWireElement, rebuildVectorFromRecord } from '$lib/vector/vectorGate.js'; // 64-vector (a boot leaf); 108 M3: the heavy record shapes' undo
@@ -927,6 +928,9 @@ export function captureObjectSnapshot(object, quiet = false) {
 	// the entry, or undo brings back a permanently wireframed object and the
 	// re-broadcast hands one to every peer (editOverlays.js)
 	const unpark = parkEditOverlays(object);
+	// and never the frame a playing clip or motion happens to show: undo would bring the object back there for good
+	const unpose = parkPosesAtBase();
+	object.updateWorldMatrix?.(true, true); // the serializer reads the composed matrices
 	try {
 		const reference = referenceSnapshot ? referenceSnapshot(object) : null;
 		// 108 M3: a HEAVY vector shape or loft is kept as its record (no triangles; undo rebuilds them, as a peer
@@ -935,7 +939,7 @@ export function captureObjectSnapshot(object, quiet = false) {
 		const cost = reference || wire ? null : heldModels?.cost(object);
 		// past the limit as JSON: the object itself is kept while it is not too big for that either
 		const held = () => {
-			if (cost && heldModels && cost.bytes <= heldModels.limit) return { live: object, parentUuid: parentUuidOf(object), chars: cost.bytes };
+			if (cost && heldModels && cost.bytes <= heldModels.limit) return { live: object, rest: restOf(object), parentUuid: parentUuidOf(object), chars: cost.bytes };
 			if (!quiet) showToast('Object is too large for undo history. This step will not be undoable');
 			return null;
 		};
@@ -949,8 +953,20 @@ export function captureObjectSnapshot(object, quiet = false) {
 		console.log('captureObjectSnapshot failed', error);
 		return null;
 	} finally {
+		unpose();
+		object.updateWorldMatrix?.(true, true);
 		unpark();
 	}
+}
+
+/** The authored pose of an object kept as it is (called while the poses are parked): it goes on showing a motion after
+ * this, so undo has to set it. @param {any} object @returns {[any, any, any, any][]} */
+function restOf(object) {
+	const inside = heldPoseNodes().filter((node) => {
+		for (let n = node?.parent; n; n = n.parent) if (n === object) return true;
+		return false;
+	});
+	return [object, ...inside].map((node) => [node, node.position?.clone(), node.quaternion?.clone(), node.scale?.clone()]);
 }
 
 /** @param {any} object */
@@ -1007,6 +1023,13 @@ function applyPresence(entry, state) {
 		let object;
 		try {
 			object = entry.snapshot.live ?? parseCheckedObject(entry.snapshot.element, 'device', 'history');
+			for (const [node, pos, quat, scale] of entry.snapshot.rest ?? []) {
+				if (!pos) continue;
+				node.position.copy(pos);
+				node.quaternion.copy(quat);
+				node.scale.copy(scale);
+				node.updateMatrix();
+			}
 			stripEditOverlays(object); // an entry an older build recorded mid-session
 			rebuildVectorFromRecord(object); // 108 M3: a heavy record shape was kept without its triangles
 		} catch (error) {

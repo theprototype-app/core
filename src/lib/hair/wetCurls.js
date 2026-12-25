@@ -113,7 +113,7 @@ void RE_Direct_Hair(const in IncidentLight directLight, const in vec3 geometryPo
 	float wrap = 0.5 * hrB.y * (1.0 - 0.6 * hrWet);
 	float d = saturate((dot(mix(geometryNormal, hrFacing(V, geometryNormal), 0.3), L) + wrap) / ((1.0 + wrap) * (1.0 + wrap)));
 	reflectedLight.directDiffuse += directLight.color * colour * RECIPROCAL_PI * d * hrOpen;
-	reflectedLight.directSpecular += directLight.color * spec * hrOpen;
+	reflectedLight.directSpecular += directLight.color * spec * hrOpen * (1.0 - 0.5 * hrWet); // (soaked, half: in full its curls were bright patches on black, and the slider jumped where they come in)
 }
 void RE_IndirectSpecular_Hair(const in vec3 radiance, const in vec3 irradiance, const in vec3 clearcoatRadiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight) {
 	if (!hrOn) {
@@ -171,7 +171,7 @@ const PAINT = /* glsl */ `
 	// the shine breaks up lock by lock
 	hrGloss *= 0.75 + 0.3 * sin(lockR * 37.0 + along * 3.0 * (1.0 - hrWet)) * (1.0 - 0.5 * hrWet);
 	// how much of the light gets down to it, past the hair above
-	hrOpen = mix(mix(0.13, 1.0, pow(clamp(vHsK.z, 0.0, 1.0), 1.6)), 1.0, vHsF);
+	hrOpen = mix(mix(0.13 + 0.3 * hrWet, 1.0, pow(clamp(vHsK.z, 0.0, 1.0), 1.6)), 1.0, vHsF);
 	// soaked, a hair that stands for the skin under it has no shine of its own: it showed as pale streaks at the hairline
 	hrGloss *= mix((1.0 - vHsF) * (1.0 - vHsF), 1.0 - smoothstep(0.0, 0.25, vHsF), hrWet);
 	material.roughness = clamp(sqrt(hrWide), 0.15, 1.0);

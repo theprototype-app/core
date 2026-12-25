@@ -3,11 +3,14 @@
 	import Lazy from '../shared/Lazy.svelte';
 	// 57 — the character tools' lazy HOST: App mounts this one tiny component; each dialog's code
 	// (and the retarget / VRM / rig code behind it) loads only when its store opens it.
-	import { applyClipRequest, downloadRequest, skeletonTarget } from '$lib/characterUi.js';
+	import { animationsRequest, downloadRequest, skeletonTarget } from '$lib/characterUi.js';
 </script>
 
-{#if $applyClipRequest}
-	<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./ApplyClipDialog.svelte')} />
+{#if $animationsRequest}
+	<!-- it does not block the scene: asked for again from another figure, it opens on that one -->
+	{#key $animationsRequest}
+		<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./AnimationsWindow.svelte')} />
+	{/key}
 {/if}
 {#if $downloadRequest}
 	<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./DownloadDialog.svelte')} />

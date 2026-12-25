@@ -28,7 +28,7 @@ import { addParticlesPreset, removeObjectParticles, burstObjectParticles } from 
 import { PARTICLE_PRESETS } from './particlePresets';
 import { SAVE_AS_FORMATS, saveSelectionAs } from './saveAs';
 import { restRowsOf, hasAnimatedImport } from './animatedImports';
-import { openApplyClip, openDownload, openSkeleton } from './characterUi.js';
+import { openAnimations, openDownload, openSkeleton } from './characterUi.js';
 import { enterEditMode } from './meshEdit';
 import { gizmoControlRows } from './gizmo/gizmoMenu.js'; // the gizmo menu's controls: Transform > ends with them
 // 24-E3: a group's origin from its context menu, and the set's pivot point
@@ -252,15 +252,6 @@ function vectorMenuRows(object, targets, multi, locked, lockedTooltip) {
 		action: () => import('./vector/vectorSvgActions.js').then((m) => m.downloadShapesSvg(vectors.length ? vectors : [object.uuid]))
 	});
 	return [{ label: 'Shape', icon: 'pen-tool', children }];
-}
-
-/** Character ▸ Make four-legged clips: the tool's own action (animate_parts creature); asked for by hand, so clips and
- * states of the same names are replaced (one undo) @param {string} uuid @param {'wolf' | 'cat'} [animal] without it its body decides */
-async function makeCreatureClips(uuid, animal) {
-	const { animateParts } = await import('./tpanim/animateParts.js');
-	const made = /** @type {any} */ (await animateParts(/** @type {any} */ ({ action: 'creature', object: uuid, animal, reset: true })));
-	const { showToast } = await import('../stores/appStore');
-	showToast(made.error ?? 'Made ' + made.clips.length + ' clips, moving like a ' + made.animal + '. It now walks, trots and gallops by how fast it moves; sit and howl are in Animation states');
 }
 
 /**
@@ -1031,33 +1022,17 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 	const character = rigged
 		? [
 				{
-					label: 'Apply clip…',
+					label: 'Animations…',
 					icon: 'person-standing',
-					tooltip: 'Play a clip from another model or the built-in motions on this character (fitted to its skeleton)',
-					action: () => openApplyClip({ targets: [uuid] })
+					tooltip: 'Every movement this figure can do, shown moving on it: find one, try it, use it',
+					action: () => openAnimations({ targets: [uuid] })
 				},
 				{
 					label: 'Skeleton…',
 					icon: 'bone',
 					tooltip: 'The humanoid map, the bones (rename, move, add, delete, mirror) and the skin weights',
 					action: () => openSkeleton(uuid)
-				},
-				// the bones the four-leg landmarks make: this animal can take the clips made from its own skeleton
-				...(['FToeL', 'HToeR', 'Neck2'].every((n) => restRowsOf(uuid).some((r) => r.name === n))
-					? [
-							{
-								label: 'Make four-legged clips',
-								icon: 'person-standing',
-								disabled: locked,
-								tooltip: locked ? lockedTooltip : 'Idle, walk, trot, gallop, sit and howl, made from this animal\u2019s own skeleton and played by how fast it moves (one undo)',
-								children: [
-									{ label: 'Pick by its body', icon: 'sparkles', disabled: locked, tooltip: 'A short face and a long tail move like a cat, any other animal like a wolf', action: () => makeCreatureClips(uuid) },
-									{ label: 'Moves like a wolf or dog', icon: 'footprints', disabled: locked, action: () => makeCreatureClips(uuid, 'wolf') },
-									{ label: 'Moves like a cat', icon: 'footprints', disabled: locked, action: () => makeCreatureClips(uuid, 'cat') }
-								]
-							}
-						]
-					: [])
+				}
 			]
 		: [];
 

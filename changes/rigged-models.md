@@ -1,0 +1,1 @@
+- **Duplicate on a rigged model** gives a real second character: it has its own skeleton, file and clips, moves on its own, and is saved and shared as one. A copy made in the Cinematic view stays when you leave the view.

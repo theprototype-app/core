@@ -82,6 +82,8 @@ import('./flowGraphs').then((m) => (graphModule = m));
 import('./shaderGraph').then((m) => (shaderModule = m));
 // 23-A4: the cables internal to a duplicated set ride onto the copies
 import('./audioPatch').then((m) => (patchModule = m));
+/** a copied rigged model gets its own file, clips and mixer @type {any} */ let importsModule = null;
+import('./animatedImports').then((m) => (importsModule = m));
 
 /**
  * 23-A4: old uuid -> new uuid for every node of a duplicated tree, so a cable
@@ -747,6 +749,29 @@ function collectTree(object, list = []) {
 }
 
 /**
+ * A copy of a tree, and which node is the copy of which. `clone(true)` leaves a skinned mesh on the ORIGINAL's bones, so
+ * a copied character was drawn where the first one stood: here each skeleton whose bones are in the tree is made again
+ * from the copied bones (pieces that shared one still do).
+ * @param {any} source @returns {{clone: any, twins: Map<any, any>}}
+ */
+function cloneTree(source) {
+	const clone = source.clone(true);
+	const from = collectTree(source);
+	const to = collectTree(clone);
+	/** @type {Map<any, any>} */
+	const twins = new Map(from.length === to.length ? from.map((node, i) => [node, to[i]]) : [[source, clone]]);
+	/** @type {Map<any, any>} */
+	const skeletons = new Map();
+	for (const [node, twin] of twins) {
+		const own = node.isSkinnedMesh ? node.skeleton : null;
+		if (!own?.bones?.some((/** @type {any} */ b) => twins.has(b))) continue; // a part copied without its bones keeps them
+		if (!skeletons.has(own)) skeletons.set(own, new THREE.Skeleton(own.bones.map((/** @type {any} */ b) => twins.get(b) ?? b), own.boneInverses.map((/** @type {any} */ m) => m.clone())));
+		twin.skeleton = skeletons.get(own);
+	}
+	return { clone, twins };
+}
+
+/**
  * @param {any} clone - give cloned meshes their own materials and geometry (three's
  * clone() shares both)
  *
@@ -834,7 +859,7 @@ export function duplicateObject(uuid, options = {}) {
 		showToast('Nothing selected to duplicate');
 		return null;
 	}
-	const clone = source.clone(true);
+	const { clone, twins } = cloneTree(source);
 	// `clone(true)` copies CHILDREN, and the mesh-edit wireframe is one of them —
 	// duplicating the object you are editing handed the copy a frozen wireframe
 	// that no session owns (they stack up: the reported file had two on one mesh).
@@ -862,6 +887,7 @@ export function duplicateObject(uuid, options = {}) {
 	}
 	if (options.transient) markTransient(clone, source.uuid);
 	source.parent.add(clone);
+	importsModule?.copyAnimatedImports(twins);
 	pokeScene();
 
 	/** @type {any} */
@@ -967,7 +993,7 @@ export function applyRemoteDuplicate(sourceUuid, uuids, name, pos, transient = f
 	if (!source) return;
 	// a draft is only on this device: a peer has no copy of it to duplicate
 	if (draftUuids().has(sourceUuid)) return;
-	const clone = source.clone(true);
+	const { clone, twins } = cloneTree(source);
 	stripEditOverlays(clone); // see duplicateObject: the index walk below counts nodes
 	// a draft inside the source stays ours: the copy is shared, so it is made without it (the sender's
 	// copy has no draft of ours either, so the uuids still line up node for node)
@@ -988,6 +1014,7 @@ export function applyRemoteDuplicate(sourceUuid, uuids, name, pos, transient = f
 	clone.position.fromArray(pos);
 	if (transient) markTransient(clone, sourceUuid);
 	source.parent.add(clone);
+	importsModule?.copyAnimatedImports(twins);
 	pokeScene();
 }
 

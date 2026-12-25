@@ -1,5 +1,5 @@
 // A duplicated rigged model is a rigged model: its own bones, its file (so it saves and reaches peers as one), its clips.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import * as THREE from 'three';
 import { get } from 'svelte/store';
@@ -47,6 +47,8 @@ function clipped(name = 'arm') {
 	anim.registerAnimatedImport(o, [new THREE.AnimationClip('Go', 1, [new THREE.NumberKeyframeTrack((name || arm.uuid) + '.position[y]', [0, 1], [4, 4])])], bytes());
 	return o;
 }
+// a copy's materials start a lazy part of the app: let it land, or it loads after this file is torn down
+afterAll(() => vi.dynamicImportSettled());
 beforeEach(() => {
 	anim.dropAllAnimatedImports();
 	group = new THREE.Group();

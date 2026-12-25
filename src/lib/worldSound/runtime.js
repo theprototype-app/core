@@ -17,10 +17,11 @@ import { avatarInstances } from '../avatars/avatarState';
 import { gaitPlants } from '../rig/gaitPlants.js';
 import { liveSplat, terrainBounds } from '../terrainSurface';
 import { normalizeLayers } from '../terrainPaintCore';
-import { itemByHash } from '../explorer';
+import { itemBlob, itemByHash } from '../explorer';
 import { requestAsset } from '../assetShare';
-import { sampleBuffer } from '../soundRuntime';
+import { sceneClearHandlers } from '../sdk/registries.js';
 import { buildWorldSound } from './kit.js';
+import { OWN_SECONDS, ownSounds, secondsOf } from './ownSounds.js';
 import { loadTakes, takeOf } from './takes.js';
 import { ownSoundOn, surfaceOf, surfaceOfColor } from './surfaces.js';
 import { footfall, kinks, paces, pitchOf, strengthOf, RUN_FROM } from './motion.js';
@@ -89,51 +90,22 @@ function hush(v, t) {
 	setTimeout(() => v.tail.disconnect(), 60);
 }
 
-// ---- a sound of its own (userData.surface.sound: a library file by content hash, so it may come from anybody in the session)
+// ---- a sound of its own (ownSounds.js) --------------------------------------------------------------------------------
 
-/** the file may be this big, bytes; more is not a step */
-const OWN_BYTES = 1024 * 1024;
-/** so much of it is played, seconds */
-const OWN_SECONDS = 1.5;
-/** so many are kept in one session */
-const OWN_FILES = 24;
-/** decoded; null = being fetched or not usable @type {Map<string, {buffer: AudioBuffer | null, from: number, next: number}>} */
-const own = new Map();
-/** the decoded file, or null for now: the kit speaks until it is here @param {string} hash */
-function ownSound(hash) {
-	const now = performance.now();
-	let e = own.get(hash);
-	if (e?.buffer) return e;
-	if (e ? now < e.next : own.size >= OWN_FILES) return null;
-	if (!e) own.set(hash, (e = { buffer: null, from: 0, next: 0 }));
-	const entry = e;
-	const item = itemByHash(hash);
-	entry.next = now + 2000;
-	if (!item) requestAsset(hash);
-	else if (item.kind !== 'audio' || !(item.size <= OWN_BYTES)) entry.next = Infinity;
-	else {
-		entry.next = Infinity;
-		void sampleBuffer(hash, { timeoutMs: 0 }).then(
-			(b) => {
-				if (!b) return void (entry.next = performance.now() + 5000);
-				// a file often opens with silence: a step may not wait for it
-				const d = b.getChannelData(0);
-				const end = Math.min(d.length, b.sampleRate);
-				let i = 0;
-				while (i < end && Math.abs(d[i]) < 0.02) i++;
-				entry.from = i < end ? Math.max(0, i / b.sampleRate - 0.003) : 0;
-				entry.buffer = b;
-			},
-			() => {} // not a sound this browser knows: the kit stays
-		);
-	}
-	return null;
-}
-/** @param {BaseAudioContext} ctx @param {AudioNode} dest @param {{buffer: AudioBuffer | null, from: number}} file @param {import('./kit.js').WorldSound} sound @param {number} t @returns {number} seconds */
-function buildOwn(ctx, dest, file, sound, t) {
-	const buffer = /** @type {AudioBuffer} */ (file.buffer);
+const own = ownSounds({
+	item: itemByHash,
+	blob: itemBlob,
+	ask: requestAsset,
+	seconds: secondsOf,
+	decode: (bytes) => ensureAudioContext().decodeAudioData(bytes),
+	make: (channels, length, rate) => ensureAudioContext().createBuffer(channels, length, rate),
+	now: () => performance.now()
+});
+sceneClearHandlers.push(own.clear);
+/** @param {BaseAudioContext} ctx @param {AudioNode} dest @param {AudioBuffer} buffer @param {import('./kit.js').WorldSound} sound @param {number} t @returns {number} seconds */
+function buildOwn(ctx, dest, buffer, sound, t) {
 	const rate = (0.94 + Math.random() * 0.12) * Math.min(1.3, Math.max(0.8, sound.pitch ?? 1));
-	const seconds = Math.min(OWN_SECONDS, (buffer.duration - file.from) / rate);
+	const seconds = Math.min(OWN_SECONDS, buffer.duration / rate);
 	const src = ctx.createBufferSource();
 	const g = ctx.createGain();
 	src.buffer = buffer;
@@ -143,7 +115,7 @@ function buildOwn(ctx, dest, file, sound, t) {
 	g.gain.setValueAtTime(level, t + Math.max(0, seconds - 0.06));
 	g.gain.linearRampToValueAtTime(0, t + seconds);
 	src.connect(g).connect(dest);
-	src.start(t, file.from);
+	src.start(t);
 	src.stop(t + seconds + 0.01);
 	return seconds;
 }
@@ -202,7 +174,7 @@ export function playSound(sound, at, file = '') {
 			tail = panner;
 		}
 		tail.connect(outlet());
-		const mine = file ? ownSound(file) : null;
+		const mine = file ? own.get(file) : null;
 		if (!mine) void loadTakes(ctx);
 		const seconds = mine ? buildOwn(ctx, gain, mine, sound, t + 0.003) : buildWorldSound(ctx, gain, sound, t + 0.003, takeOf);
 		if (!seconds) {
@@ -531,14 +503,14 @@ export async function preview(object, kind) {
 	resumeAudio();
 	const file = ownSoundOn(object, get(objectsGroup));
 	await loadTakes(ctx);
-	if (file) for (let i = 0; i < 20 && !ownSound(file); i++) await new Promise((r) => setTimeout(r, 100));
+	if (file) for (let i = 0; i < 20 && !own.get(file); i++) await new Promise((r) => setTimeout(r, 100));
 	if (kind === 'hit') playSound({ surface, kind, strength: 0.8, pitch: pitchOf(radiusOf(object)) }, null, file);
 	else for (let i = 0; i < 4; i++) setTimeout(() => playSound({ surface, kind }, null, file), i * 480);
 	return surface;
 }
 
 /** counts for the suites */
-export const worldSoundDebug = () => ({ ...stats, last: [...stats.last], live: voices.length, awake, walkers: [...walkers.values()].map((w) => ({ who: w.who, feet: w.feet.length, speed: w.speed, size: w.size })), followed: followed.size });
+export const worldSoundDebug = () => ({ ...stats, last: [...stats.last], live: voices.length, awake, own: own.debug(), walkers: [...walkers.values()].map((w) => ({ who: w.who, feet: w.feet.length, speed: w.speed, size: w.size })), followed: followed.size });
 
 /**
  * Render one sound offline and measure it, takes and all (the suites; files only, never a speaker).

@@ -599,6 +599,7 @@ function rebuildRuntimeGraph() {
 		({ nodes, edges } = runtimeGraph(live, allEdges().filter((e) => ids.has(e.source) && ids.has(e.target))));
 	}
 	addCopyInstances();
+	for (const id of contactHits.keys()) if (!nodeById(nodes, id)) contactHits.delete(id);
 	// 102b-flows: a graph with a tag / group / name selector fetches the resolver chunk now, not on first use
 	if (!selectorCoreNow() && nodes.some((n) => n.type === 'objectselector' && isManySelector(n.data))) void loadSelectorCore();
 	if (nodes.some((n) => n.type === 'setvariant')) withVariants(() => {}); // primes its lazy chunk
@@ -4954,7 +4955,7 @@ export function fireObjectImpact(uuid, down, otherUuid = '', speed = down, conta
 
 /** the received half of a contact's `hit` (wireValidate checked its shape) @param {string} id @param {any} hit */
 export function noteContactHit(id, hit) {
-	if (Array.isArray(hit)) contactHits.set(id, { strength: hit[0], surface: hit[1] });
+	if (Array.isArray(hit) && nodeById(nodes, id)) contactHits.set(id, { strength: hit[0], surface: hit[1] });
 }
 
 /** world sounds: somebody's foot came down. A player's step is told by that player's own device, a character's by the device that

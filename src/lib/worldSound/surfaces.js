@@ -18,6 +18,12 @@ export function ownSoundOf(raw) {
 	const hash = raw && typeof raw === 'object' && raw.sound && typeof raw.sound === 'object' ? raw.sound.hash : '';
 	return typeof hash === 'string' && /^[\w-]{8,128}$/.test(hash) ? hash : '';
 }
+/** a tag with only what this version knows, or null = none @param {string} type @param {any} raw a tag to take the own sound from */
+export function tagWith(type, raw) {
+	const hash = ownSoundOf(raw);
+	if (!type && !hash) return null;
+	return { ...(type ? { type } : {}), ...(hash ? { sound: { hash, ...(raw.sound.name ? { name: String(raw.sound.name).slice(0, 120) } : {}) } } : {}) };
+}
 /** the nearest own sound from a thing up to its group @param {any} object @param {any} [root] @returns {string} */
 export function ownSoundOn(object, root = null) {
 	for (let o = object; o && o !== root; o = o.parent) {

@@ -23,7 +23,7 @@
 	const fileName = $derived(file && $sceneRevision >= 0 ? object.userData.surface.sound.name || 'sound' : '');
 	async function pickOwn() {
 		const uuids = $selectedObjects?.length > 1 ? $selectedObjects : [object.uuid];
-		const item = await pickFromExplorer({ title: 'Pick a sound for steps and hits', accept: ['audio'], hint: 'Up to 1 MB. The first 1.5 seconds are played.' });
+		const item = await pickFromExplorer({ title: 'Pick a sound for steps and hits', accept: ['audio'], hint: 'Up to 1 MB and 10 seconds. The first 1.5 seconds are played.' });
 		if (item?.hash) for (const uuid of uuids) setOwnSound(uuid, item);
 	}
 	const play = (/** @type {'walk' | 'hit'} */ kind) => void import('$lib/worldSound/runtime.js').then((m) => m.preview(object, kind));

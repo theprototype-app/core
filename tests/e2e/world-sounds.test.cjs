@@ -190,6 +190,40 @@ h.run(async () => {
 		await window.__ws.now().preview(window.__ws.find(u), 'hit');
 		return window.__ws.now().worldSoundDebug().last.at(-1)?.own;
 	}, floors[4]), (v) => v === true, '8.2 B fetches the file and plays it too', 30000);
+	const kept = (await tp(B, () => window.__ws.now().worldSoundDebug())).own;
+	h.check(kept.ready === 1 && kept.seconds[0] < 0.35, `8.3 only the part that is played is kept (${JSON.stringify(kept)})`);
+	const more = await tp(A, async (u) => {
+		const { S, now, find } = window.__ws;
+		const m = await S.worldSound.surfaceWrite();
+		const heard = async (bytes, name) => {
+			await S.explorer.addItemFromBytes(bytes, name);
+			m.setOwnSound(u, { hash: await S.explorer.hashBytes(bytes), name });
+			await now().preview(find(u), 'hit');
+			return now().worldSoundDebug().last.at(-1)?.own;
+		};
+		// 20 quiet seconds, 8 bit at 8 kHz
+		const n = 160000, wav = new DataView(new ArrayBuffer(44 + n));
+		const text = (at, s) => [...s].forEach((c, i) => wav.setUint8(at + i, c.charCodeAt(0)));
+		text(0, 'RIFF'), wav.setUint32(4, 36 + n, true), text(8, 'WAVEfmt '), wav.setUint32(16, 16, true), wav.setUint16(20, 1, true), wav.setUint16(22, 1, true);
+		wav.setUint32(24, 8000, true), wav.setUint32(28, 8000, true), wav.setUint16(32, 1, true), wav.setUint16(34, 8, true), text(36, 'data'), wav.setUint32(40, n, true);
+		new Uint8Array(wav.buffer, 44).fill(129);
+		const long = await heard(wav.buffer, 'long.wav');
+		// a recording made in the browser: its file does not say how long it is
+		const ctx = new AudioContext(), to = ctx.createMediaStreamDestination(), osc = ctx.createOscillator();
+		osc.connect(to), osc.start();
+		const rec = new MediaRecorder(to.stream), parts = [];
+		rec.ondataavailable = (e) => parts.push(e.data);
+		const ended = new Promise((r) => (rec.onstop = r));
+		rec.start();
+		await new Promise((r) => setTimeout(r, 700));
+		rec.stop();
+		await ended;
+		await ctx.close();
+		const recorded = await heard(await new Blob(parts).arrayBuffer(), 'recorded.webm');
+		return { long, recorded, own: now().worldSoundDebug().own };
+	}, floors[4]);
+	h.check(more.long === false && more.own.ready === 2, `8.4 a file of 20 s is not used, the kit speaks (${JSON.stringify(more)})`);
+	h.check(more.recorded === true, '8.5 a recording made in the browser is');
 
 	// ---- 7
 	await tp(A, () => window.__ws.S.scenePhysics.setScenePhysics({ play: { worldSounds: false } }));

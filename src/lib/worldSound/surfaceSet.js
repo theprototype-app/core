@@ -5,7 +5,7 @@ import { objectsGroup, pokeScene } from '../../stores/sceneStore';
 import { peers } from '../../stores/appStore';
 import { recordEntry } from '../history';
 import { canEditObject, warnViewerReadOnly } from '../objectPermissions';
-import { SURFACE_TYPES, ownSoundOf, tagOf } from './surfaces.js';
+import { SURFACE_TYPES, tagOf, tagWith } from './surfaces.js';
 
 /** @param {string} uuid @param {(before: any) => any} change the next tag from the one there, null = none @returns {boolean} */
 function write(uuid, change) {
@@ -25,19 +25,14 @@ function write(uuid, change) {
 	pokeScene();
 	return true;
 }
-/** @param {string} type @param {any} sound */
-const tag = (type, sound) => (type || sound ? { ...(type ? { type } : {}), ...(sound ? { sound } : {}) } : null);
-/** @param {any} raw */
-const soundIn = (raw) => (ownSoundOf(raw) ? { hash: ownSoundOf(raw), ...(raw.sound.name ? { name: String(raw.sound.name).slice(0, 120) } : {}) } : null);
-
 /**
  * @param {string} uuid @param {string} type one of SURFACE_TYPES; anything else ('auto', '') takes the type off
  * @returns {boolean} whether the thing now has what was asked for
  */
-export const setSurface = (uuid, type) => write(uuid, (before) => tag(SURFACE_TYPES.includes(type) ? type : '', soundIn(before)));
+export const setSurface = (uuid, type) => write(uuid, (before) => tagWith(SURFACE_TYPES.includes(type) ? type : '', before));
 
 /**
  * A sound of its own for steps and hits on this thing. @param {string} uuid @param {{hash: string, name?: string} | null} item a sound of the library, null = the kit again
  * @returns {boolean}
  */
-export const setOwnSound = (uuid, item) => write(uuid, (before) => tag(tagOf(before), soundIn({ sound: item })));
+export const setOwnSound = (uuid, item) => write(uuid, (before) => tagWith(tagOf(before), { sound: item }));

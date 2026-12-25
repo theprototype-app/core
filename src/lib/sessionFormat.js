@@ -15,7 +15,7 @@ import { objectsGroup, globalCamera, globalScene, globalRenderer, orbitControls 
 import { SCENE_GRAPH } from '../stores/flowStore';
 import { serializeGraphs } from './flowGraphs';
 import { writeSceneFields } from './format/sceneFields.js';
-import { captureSceneFields } from './sceneCapture.js';
+import { captureSceneFields, holdsAnyWork } from './sceneCapture.js';
 import { usedNodeLibrary } from './nodes/library/libraryState.js'; // LIB-01
 import { stampNodeVersions } from './nodes/index.js'; // 2.0-n3c: per-node `v`
 import { serializeNode, serializeEdge } from './nodesHandler';
@@ -154,10 +154,22 @@ function payloadBytes(payload) {
 	let bytes = 0;
 	try {
 		const { library, ...rest } = payload ?? {};
-		for (const row of library?.items ?? []) bytes += Number(row?.blob?.size) || 0;
+		for (const row of [...(library?.items ?? []), ...(library?.versions ?? [])]) bytes += Number(row?.blob?.size) || 0;
 		bytes += new TextEncoder().encode(JSON.stringify(rest)).length;
 	} catch {}
 	return bytes;
+}
+
+/**
+ * Is there anything on screen that somebody made? Every place that asks before it replaces, skips or copies the scene
+ * asks this one: objects are only the usual half, a menu, a graph, notes or a panel is work with no object beside it.
+ * Cheap: with objects it stops at the first one, without them there is little to capture.
+ * @returns {boolean}
+ */
+export function sceneHasWork() {
+	const group = /** @type {any} */ (get(objectsGroup));
+	if (group?.children?.length) return true;
+	return holdsAnyWork(captureSceneFields('scene', group, { annotations: annotationsSnapshot() }));
 }
 
 /** @param {any} payload */
@@ -177,11 +189,15 @@ function metaOf(payload) {
 	};
 }
 
+/** a project-sync record, stored under the same prefix as the saves @param {string} key */
+export const isSyncRecordKey = (key) => key === 'session:synckeys' || key.startsWith('session:sync:');
+
 export async function loadSessions() {
 	try {
 		const keys = await idbKeys();
 		const list = [];
-		for (const key of keys.filter((/** @type {any} */ k) => String(k).startsWith(KEY))) {
+		// `session:sync…` is the record of copied projects (sessionProjectSync.js), never a save
+		for (const key of keys.filter((/** @type {any} */ k) => String(k).startsWith(KEY) && !isSyncRecordKey(String(k)))) {
 			// the list reads a row's name, date and stored size only: the record as stored, not opened
 			// one record that cannot be read costs its own row, never the list: an empty list calls every save unreadable
 			try {
@@ -402,19 +418,25 @@ export async function persistSession(payload, opts = {}) {
  * @param {string} name @returns {Promise<any>}
  */
 export async function saveSessionWithLibrary(name) {
-	const { explorerFolders, explorerItems, itemBlob } = await import('./explorer');
+	const { explorerFolders, explorerItems, hiddenItems, itemBlob } = await import('./explorer');
+	const { projectManifest } = await import('./projectManifest');
 	const base = buildSessionPayload(name);
 	if (!base) return null;
 	/** @type {any[]} */
 	const items = [];
-	for (const item of get(explorerItems)) {
+	/** the scenes' OLD versions (the hidden shelf): "save, then clear" deletes them with the rest. Their own key, so
+	 * nothing that lists a saved project's files shows them as files @type {any[]} */
+	const versions = [];
+	const shelves = /** @type {[any[], any[]][]} */ ([[get(explorerItems), items], [get(hiddenItems), versions]]);
+	const scenes = get(projectManifest).scenes;
+	for (const [shelf, out] of shelves) for (const item of shelf) {
 		const blob = await itemBlob(item.id);
 		if (!blob) continue; // an index row whose bytes are gone carries nothing
 		// R22 round 11 (user): "would be nice to be able to see thumbnails from project
 		// files". The picture is already on the library record and was simply not copied
 		// across, so a saved project's files had nothing to show. Additive: a project saved
 		// before this carries no `thumbnail` key and falls back to its kind icon.
-		items.push({
+		out.push({
 			name: item.name,
 			kind: item.kind,
 			folderId: item.folderId,
@@ -427,7 +449,10 @@ export async function saveSessionWithLibrary(name) {
 	const payload = base;
 	payload.library = {
 		folders: get(explorerFolders).map((f) => ({ id: f.id, name: f.name, parentId: f.parentId })),
-		items
+		items,
+		...(versions.length ? { versions } : {}),
+		// which versions belong to which scene: without it the old ones could not be found again
+		...(Object.keys(scenes).length ? { scenes: structuredClone(scenes) } : {})
 	};
 	const saved = await persistSession(payload);
 	if (saved) showToast('Session saved: ' + saved.name + ' (with ' + items.length + ' library file' + (items.length === 1 ? '' : 's') + ')');
@@ -442,7 +467,7 @@ export async function saveSessionWithLibrary(name) {
 export async function restoreSessionLibrary(payload) {
 	const lib = payload?.library;
 	if (!lib) return 0;
-	const { createFolder, addItemFromBytes } = await import('./explorer');
+	const { createFolder, addItemFromBytes, allItems, setItemHidden } = await import('./explorer');
 	for (const f of lib.folders ?? []) createFolder(String(f.name ?? 'Folder'), f.parentId ?? null, { id: f.id });
 	let n = 0;
 	for (const row of lib.items ?? []) {
@@ -450,6 +475,15 @@ export async function restoreSessionLibrary(payload) {
 			const buffer = await row.blob.arrayBuffer();
 			await addItemFromBytes(buffer, row.name, row.folderId ?? null);
 			n++;
+		} catch {}
+	}
+	// old scene versions go back to the hidden shelf; bytes the library already shows stay where they are
+	for (const row of lib.versions ?? []) {
+		try {
+			const buffer = await row.blob.arrayBuffer();
+			const had = new Set(allItems().map((i) => i.id));
+			const item = await addItemFromBytes(buffer, row.name, row.folderId ?? null);
+			if (item && !had.has(item.id)) setItemHidden(item.id, true);
 		} catch {}
 	}
 	return n;
@@ -474,21 +508,23 @@ export function getSession(id) {
  * whole save. The live payload is not written. @param {any} payload
  */
 async function storablePayload(payload) {
-	const items = payload?.library?.items;
-	if (!Array.isArray(items) || !items.length) return payload;
+	const { items, versions } = payload?.library ?? {};
+	if (!items?.length && !versions?.length) return payload;
 	const { packRowBlobs } = await import('./explorer');
 	const packed = await packRowBlobs(items);
-	return packed === items ? payload : { ...payload, library: { ...payload.library, items: packed } };
+	const packedVersions = await packRowBlobs(versions);
+	if (packed === items && packedVersions === versions) return payload;
+	return { ...payload, library: { ...payload.library, items: packed, ...(versions ? { versions: packedVersions } : {}) } };
 }
 
 /** A stored payload with its library files as Blobs again, whichever shape they were kept in. @param {string} key */
 async function readStored(key) {
 	const payload = await idbGet(key);
-	const items = payload?.library?.items;
-	if (Array.isArray(items) && items.some((r) => r?.blob && !(r.blob instanceof Blob))) {
-		const { unpackRowBlobs } = await import('./explorer');
-		unpackRowBlobs(items);
-	}
+	for (const rows of [payload?.library?.items, payload?.library?.versions])
+		if (Array.isArray(rows) && rows.some((r) => r?.blob && !(r.blob instanceof Blob))) {
+			const { unpackRowBlobs } = await import('./explorer');
+			unpackRowBlobs(rows);
+		}
 	return payload;
 }
 
@@ -532,7 +568,7 @@ export async function renameSession(id, name) {
 export async function writeSessionLibrary(id, library) {
 	const payload = await idbGet(KEY + id);
 	if (!payload) return false;
-	payload.library = { folders: library?.folders ?? [], items: library?.items ?? [] };
+	payload.library = { ...payload.library, folders: library?.folders ?? [], items: library?.items ?? [] };
 	await idbPut(KEY + id, await storablePayload(payload));
 	await loadSessions();
 	return true;

@@ -29,6 +29,7 @@ import { measureDims, rememberDims } from './placementDims';
 import { viewOwnsFrame } from './render/view.js';
 import { hairPart } from './arrayTick.js';
 import { createRenderTarget } from './render/renderTargets.js'; // 101 F3: the one factory
+import { NUMBER_PARAMS, BOOL_PARAMS, COLOR_PARAMS } from './materialParamRules.js';
 
 // 30c — KIT REFERENCES: a pack piece in a scene is a REFERENCE, not a copy.
 //
@@ -701,6 +702,26 @@ function textureKey(texture) {
 /** @param {any} color */
 const colorKey = (color) => (color?.getHexString ? color.getHexString() : '-');
 
+/** every other value the material editor can set, so an edit to any of them is an edit to the piece */
+const MORE_PARAMS = [...Object.keys(NUMBER_PARAMS), ...BOOL_PARAMS, ...COLOR_PARAMS].filter(
+	(key) => !['color', 'roughness', 'metalness', 'emissive', 'emissiveIntensity', 'opacity', 'transparent', 'alphaTest', 'vertexColors', 'flatShading', 'wireframe', 'envMapIntensity'].includes(key)
+);
+
+/** what somebody set on a PART of the piece (physics, a note of its own): the root's data rides the stub, a part's does
+ * not. Runtime marks (`__`) are no content, and a shadow switched off on the whole piece comes back with the root.
+ * @param {any} node @param {any} root */
+function partDataKey(node, root) {
+	const data = Object.entries(node.userData ?? {}).filter(
+		([key, value]) => !key.startsWith('__') && value !== undefined && !(key === 'shadow' && (value !== false || root.userData?.shadow === false))
+	);
+	if (!data.length) return '';
+	try {
+		return '|' + JSON.stringify(data.sort((a, b) => (a[0] < b[0] ? -1 : 1)));
+	} catch {
+		return '|?';
+	}
+}
+
 /** @param {any} material @param {(number[] | null)[]} sink */
 function materialKey(material, sink) {
 	if (!material) return '-';
@@ -719,7 +740,8 @@ function materialKey(material, sink) {
 		material.flatShading ? 1 : 0,
 		material.wireframe ? 1 : 0,
 		num(material.normalScale?.x) + ',' + num(material.normalScale?.y),
-		num(material.envMapIntensity)
+		num(material.envMapIntensity),
+		...MORE_PARAMS.filter((key) => key in material).map((key) => key + '=' + (material[key]?.isColor ? colorKey(material[key]) : num(material[key])))
 	].join(',');
 	const maps = MAP_SLOTS.map((slot) => {
 		const texture = material[slot];
@@ -744,7 +766,7 @@ export function fingerprintOf(root) {
 	const lines = [];
 	root.traverse((/** @type {any} */ node) => {
 		if (node === root) return;
-		let line = node.type + ':' + node.name + ':' + (node.visible ? 1 : 0) + ':' + node.matrix.elements.map(num).join(',');
+		let line = node.type + ':' + node.name + ':' + (node.visible ? 1 : 0) + ':' + node.matrix.elements.map(num).join(',') + partDataKey(node, root);
 		if (node.isMesh || node.isLine || node.isPoints) {
 			line += '|' + geometryKey(node.geometry);
 			const materials = Array.isArray(node.material) ? node.material : [node.material];

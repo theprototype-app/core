@@ -68,6 +68,38 @@ export async function sceneFileRule() {
 	}
 }
 
+/** a library file as scene data names it: its content hash, alone or behind a short prefix ("hash:<sha256>") */
+const FILE_HASH = /(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/g;
+
+/**
+ * Every content hash a payload names, wherever it sits: HUD and dialogue pictures, title and level pictures, shader
+ * textures, decals, terrain layers and scatter models, LOD models, looks. The scene file is written from what the
+ * payload SAYS, so a new kind of reference travels without a source of its own.
+ * Code and embedded data (long strings) are not read, and a saved project's library travels as its own section.
+ * @param {any} payload @returns {Set<string>}
+ */
+export function filesNamedIn(payload) {
+	/** @type {Set<string>} */
+	const out = new Set();
+	const stack = Object.entries(payload ?? {}).filter(([key]) => key !== 'library' && key !== 'thumbnail').map(([, value]) => value);
+	while (stack.length) {
+		const v = stack.pop();
+		if (typeof v === 'string') {
+			if (v.length >= 64 && v.length <= 512) for (const hash of v.match(FILE_HASH) ?? []) out.add(hash);
+		} else if (Array.isArray(v)) {
+			// a list of numbers (geometry, matrices) holds no names
+			if (typeof v[0] !== 'number') for (const x of v) stack.push(x);
+		} else if (v && typeof v === 'object' && !ArrayBuffer.isView(v) && !(v instanceof ArrayBuffer) && !(v instanceof Blob)) {
+			for (const key in v) stack.push(v[key]);
+		}
+	}
+	return out;
+}
+
+/** Does a named file ride in a scene file? Another scene (its own save), a script (its code is in the scene) and notes do not.
+ * @param {any} item */
+const ridesAlong = (item) => item.kind !== 'scene' && item.kind !== 'perf' && !/\.tp$/i.test(item.name ?? '') && (item.kind !== 'text' || /\.cube$/i.test(item.name ?? ''));
+
 /**
  * Build a .zip Uint8Array for a session: session.json + assets/<hash>.<ext>
  * (the 108 scene manifest's audio/config/textures) + an assets/index.json map.
@@ -82,8 +114,9 @@ export async function sceneFileRule() {
  * 46 P3: `preset: 'quest'` applies the "For Quest / web" preset (sceneOptimize.js) and leaves
  * its numbers on `opts.report`; `onProgress` follows the texture work.
  * @param {any} payload
- * @param {{assets?: boolean, packs?: boolean, flow?: boolean, preset?: 'full' | 'quest', onProgress?: (p: any) => void, report?: any, chats?: 'all' | 'published'}} [opts]
+ * @param {{assets?: boolean, packs?: boolean, flow?: boolean, preset?: 'full' | 'quest', onProgress?: (p: any) => void, report?: any, chats?: 'all' | 'published', saved?: boolean}} [opts]
  *   56 C10: `chats: 'all'` = the scene's own save; absent = an outward door (private chats left out)
+ *   `saved: true` = a stored payload (a Sessions entry): its files come from the payload
  */
 export async function exportSessionZip(payload, opts = { assets: true, packs: false, flow: true }) {
 	const { zipSync, strToU8 } = await import('fflate');
@@ -165,8 +198,16 @@ export async function exportSessionZip(payload, opts = { assets: true, packs: fa
 	const carries = opts.assets !== false ? await sceneFileRule() : null;
 	/** @type {string[]} */
 	const leftOut = [];
+	// the live list describes the scene that is open; everything else the payload names is read from the payload
+	/** @type {{hash: string | null, kind: string}[]} */
+	const assets = opts.saved ? [] : sceneAssetList();
 	if (opts.assets !== false)
-		for (const asset of sceneAssetList()) {
+		for (const hash of filesNamedIn(payload)) {
+			const item = /** @type {any} */ (itemByHash(hash));
+			if (item && ridesAlong(item)) assets.push({ hash, kind: item.kind });
+		}
+	if (opts.assets !== false)
+		for (const asset of assets) {
 			if (!asset.hash || seen.has(asset.hash)) continue;
 			if (carries && !carries.may(asset.hash)) {
 				if (!leftOut.includes(asset.hash)) leftOut.push(asset.hash);

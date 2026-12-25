@@ -6949,7 +6949,12 @@
 	 *  is, and the mount goes dirty until Save writes it back. */
 	async function saveVolumeText(item: any, code: string) {
 		const buffer = new TextEncoder().encode(code).buffer;
-		volumeUpdateBytes(item.volumeId, item.id, { buffer, hash: await hashBytes(buffer) });
+		const hash = await hashBytes(buffer);
+		if (volumeUpdateBytes(item.volumeId, item.id, { buffer, hash })) return;
+		// the file went away while its window was open (a Refresh, a delete): the text comes back as a file
+		const row = volumeAddBytes(item.volumeId, { name: item.name, kind: item.kind, hash, buffer });
+		if (row) item = Object.assign(item, { id: row.id });
+		showToast(row ? '"' + item.name + '" was gone from the project. Your text was added to it again' : 'Not saved: this project is not mounted any more. Copy your text before you close it');
 	}
 
 	async function openItem(item: any) {

@@ -23,7 +23,7 @@ import { nameOf } from './lockControl';
 import { showChoice } from './confirmDialog';
 // 36-community (C4): the scene's permanent game id rides session.json; a load takes it from the file
 import { noteSceneLeft } from './gameIdentity.js';
-import { buildSessionPayload, persistSession } from './sessionFormat.js';
+import { buildSessionPayload, persistSession, sceneHasWork } from './sessionFormat.js';
 
 // ---- share-or-stash on connect (50.4) --------------------------------------
 // The first time another peer requests our state while we own local objects,
@@ -204,6 +204,9 @@ function healOpts(sender, context, override) {
 	if (skip.size) out.skipUuids = skip;
 	return out;
 }
+
+/** hosts whose first request found no objects here: what came later is theirs, not something made before joining */
+const keptBefore = new Set();
 
 /** How many objects we own — rides on the handshake getobjects request so the
  * other side only asks share-or-stash when BOTH scenes are non-empty. */
@@ -470,6 +473,14 @@ export function deferUntilShareChoice(kind, sender, opts = {}) {
 		// unnamed room's private token would name this joiner's world after it, gate it
 		// away from the very host it just joined, and put the token on screen. Measured
 		// exactly that way before the split: the joiner took nothing.
+		// no objects is not nothing: a menu, a graph or notes made before joining go into Sessions, since the host's
+		// scene lands on them (built now, before anything of theirs can arrive)
+		if (fromHost && kind === 'objects' && !keptBefore.has(sender) && sceneHasWork())
+			void persistSession(buildSessionPayload('Before joining ' + nameOf(sender) + ' ' + new Date().toLocaleTimeString()), { listOnly: true }).then(
+				(saved) => saved && showToast('What you made before joining is in Sessions: ' + saved.name),
+				() => showToast('What you made before joining could not be kept in Sessions')
+			);
+		if (fromHost && kind === 'objects') keptBefore.add(sender); // from here on it is the session's scene
 		// published-link-scene: an empty joiner takes the host's scene, so the link we last
 		// published (another scene's) is no longer this one's
 		if (fromHost) noteSceneLeft();

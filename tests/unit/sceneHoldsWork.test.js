@@ -140,4 +140,10 @@ describe('who asks', () => {
 		expect(copy.name).toBe('Before restoring');
 		expect(stored.get('checkpoint:' + copy.id).scenePanels).toHaveLength(1);
 	});
+	it('joining a host with only a menu keeps it in Sessions, once', async () => {
+		menu();
+		for (const kind of ['objects', 'nodes', 'objects']) L.handshake.deferUntilShareChoice(kind, 'host', { otherCount: 4, fromHost: true });
+		await new Promise((r) => setTimeout(r, 50));
+		expect(kept('my long menu').filter((k) => k.startsWith('session:'))).toHaveLength(1);
+	});
 });

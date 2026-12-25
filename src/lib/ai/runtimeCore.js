@@ -278,7 +278,7 @@ export function validateScene(w) {
 		});
 	// 78 F11: an all-static walk level starts its world on Play by itself; one with moving bodies
 	// keeps the author's "run physics on Play" choice — and without it nothing stops a player
-	const walks = !!w.play?.grounded || w.nodes.some((n) => n.type === 'charcontroller' && (n.data?.mode === 'walk' || n.data?.mode === 'drive'));
+	const walks = !!w.play?.grounded || w.nodes.some((n) => n.type === 'charcontroller' && (n.data?.mode === 'walk' || n.data?.mode === 'drive' || n.data?.mode === 'glide'));
 	if (walks && w.dynamicBodies === true && !w.play?.simOnPlay)
 		add({
 			code: 'walk-no-physics',

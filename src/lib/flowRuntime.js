@@ -115,6 +115,7 @@ import { runGameFeelAction, updateGameMusicNodes, primeGameFeelActions, runVibra
 // 34 R2 (T3): the game kit — its action nodes act on the stamp edge here, its document ticks here
 import { KIT_ACTION_TYPES, runKitNodeAction, installKitNodes } from './kit/nodes.js';
 import { kartConfig } from './kartDrive.js'; // a leaf: drive mode's settings in range
+import { glideFields } from './flight/flightSettings.js'; // a leaf
 import { tickKit, primeKitRuntime, kitAuthorityId, kit } from './kit/runtime.js';
 /** 34 R3: behaviours/app.js, set when it loads (behaviours/load.js; 102-boot-diet) @type {any} */
 let behavioursRef = null;
@@ -2742,7 +2743,9 @@ function updateCharNodes(time, ctx) {
 		// 92-input GC4: the camera this controller asks for (null = first person, every scene before it)
 		const view = playViewSettings(d);
 		const drive = d.mode === 'drive' && settings.mode === 'walk' ? kartConfig(d) : null;
-		setCharControl({ ...settings, sourceNodeId: winner.id, ...(drive ? { drive } : {}), ...(view ? { view } : {}) });
+		// glide (a bird) is a flier with its own rules (lib/flight, lazy): VR and older readers see a flier
+		const glide = d.mode === 'glide' && settings.mode === 'fly' ? glideFields(d) : null;
+		setCharControl({ ...settings, sourceNodeId: winner.id, ...(drive ? { drive } : {}), ...(glide ? { glide } : {}), ...(view ? { view } : {}) });
 	}
 
 	// 2. THE ACTIONS, each on a fresh stamp for its OWN handle

@@ -329,7 +329,7 @@ function maybeSimOnPlay() {
 			// floors, sensors — so it starts with no flag: without it the walker stood on the flat
 			// ground plane and went through every wall. A scene WITH dynamic bodies keeps the
 			// author's choice (the flag), and Play says why walls do not stop you.
-			const walking = play.grounded === true || get(cc.charControl)?.mode === 'walk';
+			const walking = play.grounded === true || get(cc.charControl)?.mode === 'walk' || !!get(cc.charControl)?.glide;
 			if (!walking) return none();
 			// a module's play contract owns its world (the dungeon walks its own raster)
 			if (ps.playPublishers(get(globalScene)).length) return none();

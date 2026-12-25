@@ -63,7 +63,7 @@ const KCC_MAX_DT = 1 / 30;
 
 /**
  * @typedef {{mode: 'fly'|'walk', speed: number, jumpHeight: number, eyeHeight: number,
- *   gravity: boolean, sourceNodeId: string, drive?: {topSpeed: number, accel: number, turnRate: number} | null, view?: import('./playViewSettings.js').PlayView | null}} CharControl
+ *   gravity: boolean, sourceNodeId: string, drive?: {topSpeed: number, accel: number, turnRate: number} | null, view?: import('./playViewSettings.js').PlayView | null, glide?: import('./flight/flightSettings.js').GlideRaw | null}} CharControl
  */
 
 /** The declared controller, or NULL for "no controller node exists" — which is the
@@ -258,6 +258,8 @@ export function setCharControl(next) {
 		current.sourceNodeId === next.sourceNodeId &&
 		// drive mode (the kart): a walker that steers; absent on both = on foot, as before
 		JSON.stringify(current.drive ?? null) === JSON.stringify(next.drive ?? null) &&
+		// glide mode (a bird): a flier with its own rules; absent on both = the plain flier, as before
+		JSON.stringify(current.glide ?? null) === JSON.stringify(next.glide ?? null) &&
 		// 92-input GC4: the play camera (third / side / top); absent on both = first person, as before
 		JSON.stringify(/** @type {any} */ (current).view ?? null) === JSON.stringify(/** @type {any} */ (next).view ?? null)
 	)
@@ -611,6 +613,13 @@ export function startLift(world, collider, centre, offset, flags, groups, solid)
 function floorHeight() {
 	const ground = get(scenePhysicsGround);
 	return ground?.enabled ? Number(ground.height ?? 0) || 0 : 0;
+}
+
+/** What a player who does not walk (the glide) meets: the live collision world, or the flat floor; `hold` = keep still
+ * this frame (Play is stopped, or the world is about to exist). */
+export function playerWorldNow() {
+	const rt = physicsRuntime();
+	return { rt, floor: floorHeight(), hold: !!get(worldHold) || waitingForWorld(rt) };
 }
 
 // ---- the walker -------------------------------------------------------------

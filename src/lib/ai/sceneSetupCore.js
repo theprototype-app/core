@@ -2,6 +2,7 @@ import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 import { stormFrom, STORM_PRESETS } from '../storm/stormPresets.js';
 import { resolveLook, stateFromLook, lookFromState, lookNameOf, sanitizeLooks, MAX_LOOKS } from '../tpenvCore.js'; // tpenv-v1
 import { windOf, MAX_WIND } from '../wind/windOf.js';
+import { FLIGHT_LIMITS, FLIGHT_STYLE_NAMES } from '../flight/flightSettings.js'; // a leaf
 // Roadmap 85 H3-H7 — the PURE half of the scene-setup tools (imports nothing; the unit layer runs it).
 //
 //   set_sky          a look preset, an HDRI sky by name (+ rotation, strength, blur, Sky quality, minimum), the
@@ -514,17 +515,19 @@ export function planOpeningView(raw, ctx) {
 	return { error: 'openingView: {"position": [x,y,z], "target": [x,y,z]}, "spawn", "frame", or null to forget it' };
 }
 
-export const PLAY_CAMERA_MODES = ['first', 'third', 'side', 'top', 'kart', 'orbit', 'fixed', 'none'];
+export const PLAY_CAMERA_MODES = ['first', 'third', 'side', 'top', 'kart', 'glide', 'orbit', 'fixed', 'none'];
 /** 92-input GC4: the words an agent (or a person) uses for the views */
-const PLAY_CAMERA_ALIASES = { 'third-person': 'third', thirdperson: 'third', 'side-scroller': 'side', sidescroller: 'side', platformer: 'side', '2d': 'side', 'top-down': 'top', topdown: 'top', overhead: 'top', 'first-person': 'first', car: 'kart', drive: 'kart', driving: 'kart', racing: 'kart', vehicle: 'kart' };
+const PLAY_CAMERA_ALIASES = { 'third-person': 'third', thirdperson: 'third', 'side-scroller': 'side', sidescroller: 'side', platformer: 'side', '2d': 'side', 'top-down': 'top', topdown: 'top', overhead: 'top', 'first-person': 'first', car: 'kart', drive: 'kart', driving: 'kart', racing: 'kart', vehicle: 'kart', bird: 'glide', eagle: 'glide', gliding: 'glide', flight: 'glide' };
 /** each view's tunables an agent may set, with their limits (the node card's ranges) */
 /** the kart's own numbers (metres per second, m/s^2, radians per second): the Character Controller card's drive rows */
 const KART_FIELDS = /** @type {[string, number, number][]} */ ([['topSpeed', 1, 60], ['accel', 1, 60], ['turnRate', 0.3, 6]]);
+/** the glide's own numbers (metres per second, radians per second): the card's glide rows */
+const GLIDE_FIELDS = /** @type {[string, number, number][]} */ ([['cruise', ...FLIGHT_LIMITS.cruise], ['turnRate', ...FLIGHT_LIMITS.turnRate]]);
 const PLAY_VIEW_FIELDS = /** @type {[string, number, number][]} */ ([['distance', 0.5, 60], ['height', -2, 10], ['lookAhead', 0, 10], ['angle', 15, 90], ['minZoom', 0.5, 60], ['maxZoom', 0.5, 120]]);
 
 /** what the app cannot do yet, said so an agent can take the route that works today */
 export const PLAY_CAMERA_LATER =
-	'is not a Play camera this build has. Play cameras: first (the player\'s own eyes), third (behind the player), side (a side-scroller), top (top-down) and kart (the player drives, seen from behind). To drive an object of the scene, a Possess Object node (camera chase / orbit) on an On Play start or a key does it; for a fixed shot, put a camera object in the scene and a Start camera node look through it.';
+	'is not a Play camera this build has. Play cameras: first (the player\'s own eyes), third (behind the player), side (a side-scroller), top (top-down), kart (the player drives, seen from behind) and glide (the player is a gliding bird). To drive an object of the scene, a Possess Object node (camera chase / orbit) on an On Play start or a key does it; for a fixed shot, put a camera object in the scene and a Start camera node look through it.';
 
 /**
  * Plan the Character Controller a play camera is.
@@ -535,16 +538,18 @@ export const PLAY_CAMERA_LATER =
 export function planPlayCamera(args) {
 	const raw = String(args?.mode ?? '').toLowerCase();
 	const mode = /** @type {Record<string, string>} */ (PLAY_CAMERA_ALIASES)[raw] ?? raw;
-	if (!PLAY_CAMERA_MODES.includes(mode)) return { error: 'mode: one of first, third, side, top, kart, none' };
+	if (!PLAY_CAMERA_MODES.includes(mode)) return { error: 'mode: one of first, third, side, top, kart, glide, none' };
 	if (mode === 'none') return { controller: null, words: 'the default Play camera' };
 	if (mode === 'orbit' || mode === 'fixed') return { later: '"' + mode + '" ' + PLAY_CAMERA_LATER };
 	// a kart is the player driving, seen from behind: a third view on a Character Controller in drive mode
 	const kart = mode === 'kart';
-	const camera = kart ? 'third' : mode;
+	// a bird: the third view, with the flight's own camera, on a Character Controller in glide mode
+	const glide = mode === 'glide';
+	const camera = kart || glide ? 'third' : mode;
 	// a side-scroller or a top-down game walks: flying past the plane or the view makes no game
-	const fly = !kart && mode !== 'side' && mode !== 'top' && (args?.fly === true || args?.walk === false);
+	const fly = !kart && !glide && mode !== 'side' && mode !== 'top' && (args?.fly === true || args?.walk === false);
 	/** @type {Record<string, any>} */
-	const controller = { mode: kart ? 'drive' : fly ? 'fly' : 'walk', speed: 0.1, jumpHeight: kart ? 0 : 1.2, eyeHeight: 1.7, gravity: true, camera, ...(kart ? { distance: 6, height: 1 } : {}) };
+	const controller = { mode: glide ? 'glide' : kart ? 'drive' : fly ? 'fly' : 'walk', speed: 0.1, jumpHeight: kart ? 0 : 1.2, eyeHeight: 1.7, gravity: true, camera, ...(kart ? { distance: 6, height: 1 } : glide ? { distance: 5.5, height: 1.6 } : {}) };
 	/** what was asked outside its range, said back so the caller knows the number in force @type {string[]} */
 	const warnings = [];
 	const take = (/** @type {string} */ k, /** @type {number} */ lo, /** @type {number} */ hi) => {
@@ -563,6 +568,17 @@ export function planPlayCamera(args) {
 			const bad = take(k, lo, hi);
 			if (bad) return bad;
 		}
+	if (glide) {
+		for (const [k, lo, hi] of GLIDE_FIELDS) {
+			const bad = take(k, lo, hi);
+			if (bad) return bad;
+		}
+		if (args?.style !== undefined) {
+			if (!FLIGHT_STYLE_NAMES.includes(args.style)) return { error: 'style: one of ' + FLIGHT_STYLE_NAMES.join(', ') };
+			controller.style = args.style;
+		}
+		for (const k of ['help', 'tricks']) if (args?.[k] !== undefined) controller[k] = args[k] !== false;
+	}
 	if (args?.gravity !== undefined) controller.gravity = args.gravity !== false;
 	if (camera !== 'first') {
 		for (const [k, lo, hi] of PLAY_VIEW_FIELDS) {
@@ -571,6 +587,7 @@ export function planPlayCamera(args) {
 		}
 		if (args?.collide !== undefined) controller.collide = args.collide !== false;
 	}
+	if (glide) return { controller, words: 'a gliding bird (height is speed), seen from behind', ...(warnings.length ? { warnings } : {}) };
 	if (kart) return { controller, words: 'a kart (the player drives, seen from behind)', ...(warnings.length ? { warnings } : {}) };
 	const words = { first: 'first person', third: 'third person (behind the player)', side: 'a side-scroller', top: 'top-down' }[mode];
 	return { controller, words: words + ', ' + controller.mode + 'ing', ...(warnings.length ? { warnings } : {}) };

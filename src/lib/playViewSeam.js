@@ -13,7 +13,7 @@
 // VR keeps first person (comfort: a headset view never leaves the head). A possession owns the
 // camera (the 'keys' claim) and a scene camera made active (Set Active Camera) is not the play
 // camera: both stand the view down.
-import { writable } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 import { charControl } from './charController';
 import { isLocked, isVRMode, playerCam } from '../stores/sceneStore';
 import { inputClaims } from './inputRuntime';
@@ -29,6 +29,17 @@ let vr = false;
 /** @type {any} */ let cam = null;
 /** @type {any} the lazy half (playView.js) */ let impl = null;
 let loading = false;
+/** @type {any} the glide's lazy half (flight/flightPlay.js) */ let glide = null;
+let glideAsked = false;
+
+/** the glide of a scene that has one, or null while it loads */
+export const glidePlay = () => glide;
+
+function loadGlide() {
+	if (glideAsked) return;
+	glideAsked = true;
+	import('./flight/flightPlay.js').then((m) => (glide = m.flightPlay)).catch(() => (glideAsked = false));
+}
 
 /** YOUR body while a view other than first person is in force: AvatarRig's `preview` pose object
  * (mutated per frame by playView.js, never re-set), or null. @type {import('svelte/store').Writable<any>} */
@@ -57,11 +68,13 @@ function load() {
 charControl.subscribe((c) => {
 	view = /** @type {any} */ (c)?.view ?? null;
 	if (view) load();
+	if (c?.glide) loadGlide();
 	refreshBody();
 });
 isLocked.subscribe((v) => {
 	locked = v === true;
 	impl?.reset();
+	glide?.reset();
 	refreshBody();
 });
 isVRMode.subscribe((v) => {
@@ -81,6 +94,7 @@ export function playViewKind() {
 
 /** does the mouse / right stick / touch drag turn the player? (side + top fix the view) */
 export function playViewLooks() {
+	if (get(charControl)?.glide) return false; // the bird turns itself and the camera follows
 	const k = playViewKind();
 	return k === 'first' || k === 'third';
 }
@@ -93,7 +107,7 @@ export function playViewLooks() {
 export function applyPlayView(camera, xr) {
 	const v = active();
 	if (!v || xr || !impl || !camera || camera !== cam) return null;
-	return impl.apply(camera, v);
+	return impl.apply(camera, v, get(charControl)?.glide ? glide : null);
 }
 
 /**
@@ -124,5 +138,5 @@ export function playViewWheel(deltaY) {
 
 /** suites: the lazy half's state, or null before it loaded */
 export function playViewDebug() {
-	return { kind: playViewKind(), view, loaded: !!impl, ...(impl?.debug?.() ?? {}) };
+	return { kind: playViewKind(), view, loaded: !!impl, ...(impl?.debug?.() ?? {}), glide: glide?.now() ?? null };
 }

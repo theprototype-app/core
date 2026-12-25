@@ -56,7 +56,11 @@ export const BUILTIN_ACTIONS = /** @type {Record<string, {label: string, icon: s
 	reload: { label: 'Reload', icon: 'reload', keys: ['KeyR'] },
 	// E rises and Q sinks — PointerLockControls' and editorNavigation's own convention
 	up: { label: 'Up', icon: 'up', keys: ['KeyE'] },
-	down: { label: 'Down', icon: 'down', keys: ['KeyQ'] }
+	down: { label: 'Down', icon: 'down', keys: ['KeyQ'] },
+	// a gliding bird (lib/flight/flightPlay): the same keys as the keyboard and the pad
+	beat: { label: 'Beat', icon: 'up', keys: ['Space'] },
+	dive: { label: 'Dive', icon: 'down', keys: ['ShiftLeft'] },
+	trick: { label: 'Trick', icon: 'reload', keys: ['KeyE'] }
 });
 
 /**
@@ -75,6 +79,8 @@ export const TOUCH_PRESETS = /** @type {Record<string, {stick: boolean, look: bo
 	// camera frames the car), and the pedals come from the game's own actions (gas first, so it
 	// takes the big bottom-right slot under the right thumb, brake beside it)
 	drive: { stick: true, look: false, buttons: [] },
+	// a gliding bird: the stick steers and climbs, the camera follows by itself
+	glide: { stick: true, look: false, buttons: ['beat', 'dive', 'trick'] },
 	explore: { stick: true, look: true, buttons: [] },
 	custom: { stick: true, look: true, buttons: [] }
 });
@@ -183,10 +189,10 @@ const FLY_ACTIONS = new Set(['up', 'down']);
  * What the overlay draws for this scene, PURE (the unit layer drives it).
  * 37 R24: `canFly` false (the scene's play rules do not allow flying) hides the Up/Down buttons
  * whoever asked for them — a module's 'fly' preset falls back to 'explore'.
- * @param {{declared?: TouchDeclaration[], walk?: boolean, fly?: boolean, canFly?: boolean, keyCodes?: string[]}} input
+ * @param {{declared?: TouchDeclaration[], walk?: boolean, fly?: boolean, glide?: boolean, canFly?: boolean, keyCodes?: string[]}} input
  * @returns {TouchControlsSpec}
  */
-export function resolveTouchControls({ declared = [], walk = false, fly = false, canFly = true, keyCodes = [] } = {}) {
+export function resolveTouchControls({ declared = [], walk = false, fly = false, glide = false, canFly = true, keyCodes = [] } = {}) {
 	/** @type {TouchAction[]} */
 	const actions = [];
 	const add = (/** @type {TouchAction | null} */ a) => {
@@ -194,7 +200,7 @@ export function resolveTouchControls({ declared = [], walk = false, fly = false,
 		if (!actions.some((x) => x.id === a.id) && actions.length < MAX_BUTTONS) actions.push(a);
 	};
 	const withPreset = [...declared].reverse().find((d) => d.preset);
-	let preset = withPreset?.preset || (declared.length ? 'custom' : walk ? 'platformer' : fly && canFly ? 'fly' : 'explore');
+	let preset = withPreset?.preset || (declared.length ? 'custom' : glide ? 'glide' : walk ? 'platformer' : fly && canFly ? 'fly' : 'explore');
 	if (preset === 'fly' && !canFly) preset = 'explore';
 	const frame = TOUCH_PRESETS[preset] ?? TOUCH_PRESETS.custom;
 	let stick = frame.stick;

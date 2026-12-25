@@ -767,6 +767,7 @@
 		"agent-shader-bake": 200,
 		"agent-duplicate-map": 180,
 		"mesh-bake-maps": 200,
+		"glide-play": 60,
 		"gltf-bake-export": 150,
 		"agent-node-module": 120,
 		"node-library": 150,

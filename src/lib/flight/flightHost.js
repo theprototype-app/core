@@ -15,7 +15,7 @@ const SKIN = 0.03;
 const SIDE = 22;
 
 /**
- * A rapier world as a probe. @param {any} rt {world, RAPIER} @param {number} groups the player's collision groups
+ * A rapier world as a probe. @param {any} rt {world, RAPIER, solid?} @param {number} groups the player's collision groups
  * @returns {Probe | null}
  */
 export function rapierProbe(rt, groups) {
@@ -23,17 +23,27 @@ export function rapierProbe(rt, groups) {
 	const RAPIER = rt?.RAPIER;
 	if (!world || !RAPIER) return null;
 	const flags = RAPIER.QueryFilterFlags?.EXCLUDE_SENSORS;
+	const solid = typeof rt.solid === 'function' ? rt.solid : undefined; // a hidden or deleted object's collider is not there
 	const v = (/** @type {number[]} */ p) => ({ x: p[0], y: p[1], z: p[2] });
 	return {
 		ray(from, dir, far) {
-			const hit = world.castRayAndGetNormal(new RAPIER.Ray(v(from), v(dir)), far, true, flags, groups);
+			const hit = world.castRayAndGetNormal(new RAPIER.Ray(v(from), v(dir)), far, true, flags, groups, undefined, undefined, solid);
 			return hit ? { t: hit.timeOfImpact, normal: facing([hit.normal.x, hit.normal.y, hit.normal.z], dir) } : null;
 		},
 		ball(from, dir, far, radius) {
-			const hit = world.castShape(v(from), { x: 0, y: 0, z: 0, w: 1 }, v(dir), new RAPIER.Ball(radius), 0, far, true, flags, groups);
+			const hit = world.castShape(v(from), { x: 0, y: 0, z: 0, w: 1 }, v(dir), new RAPIER.Ball(radius), 0, far, true, flags, groups, undefined, undefined, solid);
 			return hit ? { t: hit.time_of_impact, normal: facing([hit.normal1.x, hit.normal1.y, hit.normal1.z], dir) } : null;
 		}
 	};
+}
+
+/** no world runs: a flat floor at this height is all there is to touch @param {number} y @returns {Probe} */
+export function floorProbe(y) {
+	const hit = (/** @type {number[]} */ from, /** @type {number[]} */ dir, /** @type {number} */ far, /** @type {number} */ r) => {
+		const t = dir[1] < -1e-6 ? Math.max(0, (from[1] - r - y) / -dir[1]) : Infinity;
+		return t <= far ? { t, normal: [0, 1, 0] } : null;
+	};
+	return { ray: (from, dir, far) => hit(from, dir, far, 0), ball: (from, dir, far, radius) => hit(from, dir, far, radius) };
 }
 
 /** a surface has two sides: the normal that matters looks back at the one who comes @param {number[]} n @param {number[]} dir */

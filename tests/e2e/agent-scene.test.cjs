@@ -119,6 +119,8 @@ h.run(async () => {
 		const third = json(await call(B.client, 'set_play_camera', { mode: 'third', distance: 5 }));
 		h.check(!third.error && third.playCamera?.mode === 'third', '4. set_play_camera third: ' + short(third));
 		await h.eventually(() => controllersOnHost(A.page), (n) => n.length === 1 && n[0].data?.camera === 'third' && n[0].data?.distance === 5, '4. the host\'s one Character Controller is third person', 20000);
+		const bird = json(await call(B.client, 'set_play_camera', { mode: 'glide', cruise: 30, style: 'hunter' }));
+		h.check(!bird.error && !!bird.playCamera, '4. set_play_camera glide: ' + short(bird));
 		const orbit = json(await call(B.client, 'set_play_camera', { mode: 'orbit' }));
 		h.check(orbit.unavailable === true && /Possess Object/.test(orbit.error || ''), '4. orbit is said to be unavailable, with the route: ' + String(orbit.error).slice(0, 80));
 		// walker-feet-above-ground (#994): the default walker is a Play field the AI reaches by path through the agent

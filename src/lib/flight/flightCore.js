@@ -1,8 +1,9 @@
-// Gliding flight: height is speed. A pure step (imports nothing) for the Character Controller's glide mode: going
+// Gliding flight: height is speed. A pure step (imports only its settings) for the Character Controller's glide mode: going
 // down gains speed, climbing spends it, a wing beat is a small push that costs strength, rising air lifts.
 // Local to each player, like the walker. The host moves the body by the step's answer, finds what it hit and
 // reports it with `flightContact`. Angles in radians, metres, seconds. yaw 0 looks along -z, a turn to the right
 // lowers it; pitch is positive nose up; bank is positive to the right.
+import { FLIGHT_DEFAULTS, FLIGHT_LIMITS } from './flightSettings.js';
 
 /** How a bird flies: drag = how fast it sinks, nose and top = how steep and fast it dives. All three are open from the start; a race puts everybody on the same one. */
 export const FLIGHT_STYLES = Object.freeze({
@@ -10,9 +11,7 @@ export const FLIGHT_STYLES = Object.freeze({
 	hunter: Object.freeze({ drag: 1.08, nose: -1.2, top: 2.8, turn: 1, roll: 0.74, cost: 1 }),
 	acrobat: Object.freeze({ drag: 1.05, nose: -1, top: 2.4, turn: 1.18, roll: 0.56, cost: 1.25 })
 });
-export const FLIGHT_DEFAULTS = Object.freeze({ style: 'glider', cruise: 26, turnRate: 1.2, help: true, tricks: true });
-/** What the card and the AI tool accept. cruise in m/s, turnRate in rad/s. */
-export const FLIGHT_LIMITS = Object.freeze({ cruise: [8, 60], turnRate: [0.3, 3] });
+export { FLIGHT_DEFAULTS, FLIGHT_LIMITS };
 
 /** the pull of the ground, a little over the real one so a dive answers at once (m/s^2) */
 export const FLIGHT_GRAVITY = 12;

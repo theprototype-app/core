@@ -1,0 +1,1 @@
+- **Smaller scene files:** a picture used on several objects is now saved once in scene files, stored sessions and checkpoints. A test scene went from 34 MB to 7 MB. Older files open as before. Files saved with 2.10 show some repeated pictures as a plain colour in older versions; do not save them there.

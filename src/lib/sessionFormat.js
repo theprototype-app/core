@@ -23,7 +23,8 @@ import { parkAnimatedAtBase } from './flowRuntime';
 import { withCleanView } from './cleanView'; // 50-window (C2): thumbnails without the editor's scaffolding
 import { isPristinePackRef, stubElementOf } from './packRefs';
 // B7: a spawner's copies exist only while the world runs — never in a scene file
-import { isTransient } from './transientObjects';
+import { isTransient, transientObjects } from './transientObjects';
+import { exportView } from './exportView.js';
 import { animatedImportUuids, animatedImportsSnapshot } from './animatedImports';
 import { animationsSnapshot } from './animationPreview';
 import { shaderGraphsSnapshot } from './shaderGraph';
@@ -229,8 +230,9 @@ export function buildSessionPayload(name, opts = {}) {
 			// B7: and a TRANSIENT object is not saved at all: it exists only while the
 			// simulation runs, so saving mid-run would bake a spawner's crates into the
 			// scene file as permanent content
-			objects: (group?.children ?? [])
-				.filter((/** @type {any} */ child) => !animatedUuids.includes(child.uuid) && !isTransient(child))
+			// (one inside a group is left out of that group: the view is the scene itself when there is none)
+			objects: (exportView(group, { skip: transientObjects(group) })?.children ?? [])
+				.filter((/** @type {any} */ child) => !animatedUuids.includes(child.uuid))
 				// 30c: a pristine KIT PIECE is written as a stub its pack refills (packRefs.js
 				// has the measurement: one wall is 7.9 MB as toJSON)
 				.map((/** @type {any} */ child) => (isPristinePackRef(child) ? stubElementOf(child) : objectToJSON(child))),
@@ -287,7 +289,7 @@ export function buildSelectionPayload(name, uuids) {
 		const objects = roots
 			.map((uuid) => group?.getObjectByProperty('uuid', uuid))
 			.filter((/** @type {any} */ object) => object && !animatedUuids.includes(object.uuid) && !isTransient(object))
-			.map((/** @type {any} */ object) => (isPristinePackRef(object) ? stubElementOf(object) : objectToJSON(object)));
+			.map((/** @type {any} */ object) => (isPristinePackRef(object) ? stubElementOf(object) : objectToJSON(exportView(object, { skip: transientObjects(object) }))));
 		const clips = animationsSnapshot();
 		/** @type {any} */
 		const animations = {};

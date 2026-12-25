@@ -63,11 +63,23 @@ export function spawnedFromOf(uuid) {
 	return (typeof uuid === 'string' && copiesOf.get(uuid)) || null;
 }
 
-/** Every transient object currently in the scene, oldest-first in child order.
+/** Is this node a transient object, or a part of one? @param {any} node */
+export function inTransient(node) {
+	for (let o = node; o; o = o.parent) if (isTransient(o)) return true;
+	return false;
+}
+
+/** Every transient object currently in the scene, oldest-first in child order. The WHOLE tree: a template that stands
+ * inside a group has its copies beside it, in that group.
  * @param {any=} group defaults to the live objectsGroup @returns {any[]} */
 export function transientObjects(group) {
-	const root = group ?? get(objectsGroup);
-	return (root?.children ?? []).filter((/** @type {any} */ child) => isTransient(child));
+	/** @type {any[]} */
+	const out = [];
+	const visit = (/** @type {any} */ node) => {
+		for (const child of node?.children ?? []) isTransient(child) ? out.push(child) : visit(child);
+	};
+	visit(group ?? get(objectsGroup));
+	return out;
 }
 
 /** @param {any=} group */

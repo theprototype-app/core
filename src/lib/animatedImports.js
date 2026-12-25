@@ -14,6 +14,7 @@ import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
 import { markConstraintsDirty } from './rig/constraintHub.js'; // 102 M7
 import { setReparsedRootTest, partRootLanded } from './partKeys.js'; // 199: authored sets on a re-parsed model's inner nodes
 import { registerParkHook, registerPosePark } from './parkHooks.js'; // gaps-play-4: a playing parts clip is parked at rest for every send/save
+import { inTransient } from './transientObjects'; // a leaf
 import { sendToPeer } from './wire/send.js';
 
 // Animated imports (GLTF/GLB and, since 17-D2, FBX). Rigs cannot survive the
@@ -1907,7 +1908,7 @@ export function animatedImportsSnapshot(group, opts = {}) {
 	/** @type {any[]} */
 	const roots = [];
 	group?.traverse?.((/** @type {any} */ o) => {
-		if (o !== group && fileBytes.has(o.uuid)) roots.push(o);
+		if (o !== group && fileBytes.has(o.uuid) && !inTransient(o)) roots.push(o); // a spawner's copy is not saved
 	});
 	for (const child of roots) {
 		const bytes = fileBytes.get(child.uuid);

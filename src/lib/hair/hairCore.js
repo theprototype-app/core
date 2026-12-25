@@ -22,7 +22,7 @@ export const MAP_MOST = 30000;
  * color = the hair's (null = the object's own) | comb | collide = what it lies on, things = the ids of those chosen |
  * sway = how it moves in the wind: calm .. wild | over = how much of it the wind lays over the face and the head (windOf in strandsCore.js) |
  * soaked = when it is wet: tidy .. soaked through | spring = how much curls bounce when the head stops | map = colours by hand, by place and root to tip (hairMap.js), null = none @type {Readonly<Hair>} */
-export const HAIR_DEFAULTS = Object.freeze({ shine: 0.5, spread: 0.35, shift: 0.5, tint: null, strands: 240, variation: 0.5, soft: 0.5, clump: 1, along: 'down', length: 0, density: 0.5, curl: 0, hold: 0.25, volume: 0.4, cover: 0.55, color: null, comb: 'down', collide: 'body', things: /** @type {string[]} */ ([]), sway: 0.5, over: 0.5, soaked: 0.5, spring: 0.3, map: null });
+export const HAIR_DEFAULTS = Object.freeze({ shine: 0.5, spread: 0.35, shift: 0.5, tint: null, strands: 240, variation: 0.5, soft: 0.5, clump: 1, along: 'down', length: 0, density: 0.5, curl: 0, hold: 0.25, volume: 0.4, cover: 0.55, color: null, comb: 'down', collide: 'body', things: /** @type {string[]} */ ([]), sway: 0.5, over: 0.5, soaked: 0.5, spring: 0.5, map: null });
 const STRANDS = /** @type {const} */ (['length', 'density', 'curl', 'hold', 'volume', 'cover', 'comb']);
 
 /** strands on an object nobody gave a hair colour: skin and hair are rarely the same */

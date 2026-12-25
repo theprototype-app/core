@@ -17,7 +17,7 @@ import { NO_MAP, waysOf } from './hairMapShader.js';
 import { compileAsync } from '../render/compile.js';
 import { growWetCurls } from './wetCurls.js';
 import { inWater } from './wetColour.js';
-import { restSprings, springsOf, springy as springOf, stepSprings, stretch } from './hairSpring.js';
+import { curlNow, restSprings, springsOf, springy as springOf, stepSprings, stretch } from './hairSpring.js';
 import { fine as finePicture, viewOwnsFrame } from '../render/view.js';
 import { growFringe } from './hairFringe.js';
 import { countGrid, fitCount, isBed, goOver, keepCount, keptCount, layHairs, packLight, placeHairs, strongLights, sumCount, sunnyAt, sumLight } from './hairCount.js';
@@ -1351,7 +1351,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			join: 0.1 + 0.1 * springy + 0.2 * limp,
 			bulk: springy * (1 - 0.6 * limp),
 			bond: 0.08 + 0.05 * springy + 0.15 * limp,
-			home: 1.2 + 6 * springy * (1 - 0.7 * limp),
+			home: 1.2 + 8 * springy * (1 - 0.7 * limp),
 			along: Math.max(0.03, 0.1 * Math.max(limp, springy), 0.85 * cropped),
 			snug: 6 * Math.max(limp, springy),
 			limp,
@@ -1414,7 +1414,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		}
 		// curls spring as the head stops and as they are curled: only where they hang free, what lies on the head stays there
 		const lively = get(reducedMotion) || hair.hold > 0.8 ? 0 : springOf(now.spring, now.curl, wet);
-		if ((lively > 0 || springs.curl[0] > 0) && stepSprings(springs, { dt, much: lively, curl: now.curl, spring: lively > 0 ? now.spring : 0, reach: Math.max(0.3, now.length) * tallNow, points: shownAt, each: POINTS * 3, hangs: (i, way) => {
+		const curl = curlNow(springs, now.curl, dt, lively > 0);
+		if ((lively > 0 || springs.curl[0] > 0) && stepSprings(springs, { dt, much: lively, curl, spring: lively > 0 ? now.spring : 0, reach: Math.max(0.3, now.length) * tallNow, points: shownAt, each: POINTS * 3, hangs: (i, way) => {
 			const o = i * POINTS * 3, e = o + (POINTS - 1) * 3, m = o + (POINTS >> 1) * 3;
 			for (let c = 0; c < 3; c++) way[c] = shownAt[e + c] - shownAt[m + c];
 			const l = Math.hypot(way[0], way[1], way[2]) || 1;
@@ -1493,12 +1494,12 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		plain = width;
 		wider = wavy && fewDry ? is(1 / wavy.hairs) : 1;
 		u.hsMore.value.set(fewDry || 1e6, soaks === 1 ? 1 - dryWaves : Math.max(0, 2 * curlsHere - 1));
-		u.hsForm.value.set(width * wider, now.volume * 0.16 * tall * Math.min(1, now.length * 2) * flat, now.curl * 0.07 * tall * is(wavy?.wide ?? 1) * flat, now.curl > 0 ? now.length * (1.2 + 2.6 * now.curl) * is(wavy?.waves ?? 1) : 0);
+		u.hsForm.value.set(width * wider, now.volume * 0.16 * tall * Math.min(1, now.length * 2) * flat, curl * 0.07 * tall * is(wavy?.wide ?? 1) * flat, curl > 0 ? now.length * (1.2 + 2.6 * curl) * is(wavy?.waves ?? 1) : 0);
 		u.hsView.value.w = Math.min(0.97, (0.45 + 0.38 * now.curl) * Math.min(1, 0.2 + now.length) + 0.75 * now.hold ** 6);
 		if (curls && curlsHere > 0) {
 			curls.hang(shownAt, to);
 			curls.u.hsHere.value = Math.min(1, 2 * curlsHere);
-			curls.u.hsForm.value.set((width * n) / curls.n, now.volume * 0.16 * tall * Math.min(1, now.length * 2), now.curl * 0.07 * tall, now.length * (1.2 + 2.6 * now.curl));
+			curls.u.hsForm.value.set((width * n) / curls.n, now.volume * 0.16 * tall * Math.min(1, now.length * 2), curl * 0.07 * tall, now.length * (1.2 + 2.6 * curl));
 			curls.u.hsView.value.w = u.hsView.value.w;
 		}
 		const close = isClose(u, time);

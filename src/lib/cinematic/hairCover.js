@@ -232,7 +232,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 		T1.assign(select(fine, normalize(way.add(bend.mul(t).mul(2)).add(up.mul(1e-6))), T1));
 		const s1 = normalize(aside.sub(T1.mul(dot(aside, T1))).add(vec3(1e-6))).toVar();
 		const s2 = cross(T1, s1).toVar();
-		const seed = rand.y.mul(6.2832).add(select(loose, rand.x.mul(40).sub(wet.mul(6.2832).mul(fract(rand.x.mul(6.3662).add(0.5)).sub(0.5))), rand.x.sub(0.5).mul(0.7))).toVar();
+		const seed = rand.y.mul(wet.mul(-3.8).add(6.2832)).add(select(loose, rand.x.mul(40).sub(wet.mul(6.2832).mul(fract(rand.x.mul(6.3662).add(0.5)).sub(0.5))), rand.x.sub(0.5).mul(0.7))).toVar();
 		const turn = t.mul(turns).mul(6.2832).add(seed).toVar();
 		// flat on the head, open where it leaves it, and never into it (hairShader.js hsOff, hsOpen, hsOver)
 		const inSkull = skullAt.mul(vec4(p, 1)).xyz.toVar();
@@ -244,7 +244,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 		const offSkin = skull.w.add(length(inSkull.sub(inSkull1).mul(skullWide.xyz))).div(outSize).toVar();
 		const open = mix(1, mix(0.3, 1, smoothstep(0, 1, offSkin.sub(tall.mul(0.006)).div(max(min(radius.mul(1.2), tall.mul(0.05)), 1e-6)))), skullWide.w).toVar();
 		const grow = smoothstep(0, 0.3, t).mul(radius).toVar();
-		const linger = select(fine, 0, wet.mul(0.6).mul(smoothstep(0, 0.3, t))).toVar(); // (hairShader.js)
+		const linger = select(fine, 0, wet.mul(0.5).mul(smoothstep(0, 0.3, t))).toVar(); // (hairShader.js)
 		const lies = (/** @type {any} */ wave) => { const out1 = outWay.mul(dot(wave, outWay)).toVar(); return select(open.greaterThanEqual(1), wave, wave.sub(out1).mul(mix(wet.mul(0.6).add(1), 1, open)).add(out1.mul(open))); }; // (hairShader.js hsLies)
 		const swung = lies(s1.mul(cos(turn).sub(cos(seed))).add(s2.mul(sin(turn).sub(sin(seed)))).mul(grow).toVar()).add(T1.mul(reach).mul(linger).mul(sin(turn.mul(2))).div(turns.mul(12.5664))).toVar();
 		const into = clamp(offSkin, tall.mul(0.003), tall.mul(high.mul(0.014).add(0.006))).sub(offSkin).sub(dot(swung, outWay)).toVar();

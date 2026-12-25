@@ -1132,13 +1132,13 @@ void hsStrand() {
 	float grow = 0.0, open = 1.0;
 	if (radius > 0.0) {
 		vec3 a = normalize(aside - T * dot(aside, T) + vec3(1e-6)), b = cross(T, a);
-		float seed = aRand.y * 6.2832 + (loose ? aRand.x * 40.0 - 6.2832 * hsWet * (fract(aRand.x * 6.3662 + 0.5) - 0.5) : (aRand.x - 0.5) * 0.7); // water draws a loose hair into step with its lock: out of step they were a net
+		float seed = aRand.y * (6.2832 - 3.8 * hsWet) + (loose ? aRand.x * 40.0 - 6.2832 * hsWet * (fract(aRand.x * 6.3662 + 0.5) - 0.5) : (aRand.x - 0.5) * 0.7); // water draws a loose hair into step with its lock: out of step they were a net
 		float turn = 6.2832 * turns * t + seed;
 		grow = smoothstep(0.0, 0.3, t);
 		open = hsOpen(skin, radius, hsTall);
 		swing = hsLies(skin, (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow, open, 1.0 + 0.6 * hsWet);
 		// wet, a wave lingers where it turns, as a river does: flat and steep, it was straight pieces with corners
-		float linger = 0.6 * hsWet * grow;
+		float linger = 0.5 * hsWet * grow;
 		swing += T * reach * linger * sin(2.0 * turn) / (12.5664 * turns);
 		T = normalize(T * reach * (1.0 + linger * cos(2.0 * turn)) + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * turns, open, 1.0 + 0.6 * hsWet));
 	}

@@ -11,6 +11,7 @@ import { sessionNow } from '../sessionClock';
 import { createRenderTarget } from '../render';
 import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
 import { wetOf } from './rainCore.js';
+import { skinParts } from './wetSkin.js';
 import { wetAt, rainIdle, wetSpring } from './rainMath.js';
 import { rainShown, owned, driven, zones, lookForWet } from './wetSources.js';
 import { tickRainFall, stopRainFall, lightRain, rainFallDebug } from './rainFall.js';
@@ -85,31 +86,33 @@ function unmark(material, keys) {
 
 // ---- an object's own wetness ----------------------------------------------------------------------
 const OWN = 'wet';
-const OWN_DECL = '#define TP_WET_OWN\nuniform vec2 woOwn;\n';
-/** mesh -> its uniform value (x = always this wet, y = 1 when rain reaches it) @type {Map<any, any>} */
+const OWN_DECL = '#define TP_WET_OWN\nuniform vec3 woOwn;\n';
+/** mesh -> its uniform value (x = always this wet, y = 1 when rain reaches it, z = 1 on skin beside a head with hair, wetSkin.js) @type {Map<any, any>} */
 let ownMeshes = new Map();
 
 /** Every mesh under an object with its own wetness gets one number of its own (vertexDeform's one clone per mesh); the
- * nearest such object up the tree decides. */
-function ownWetness() {
+ * nearest such object up the tree decides. So does skin beside a head with hair, in the rain too. @param {boolean} everything */
+function ownWetness(everything) {
 	/** @type {Map<any, any>} */
 	const next = new Map();
+	const group = get(objectsGroup);
+	const wanted = group && (everything || owned.size || driven.size);
+	const skin = wanted ? skinParts(group) : new Set();
 	/** @param {any} o @param {any} from */
 	const walk = (o, from) => {
 		const w = driven.get(o.uuid) ?? wetOf(o.userData?.wet) ?? from;
-		if (w && o.isMesh && o.material && (Array.isArray(o.material) ? o.material : [o.material]).every(canBeWet)) {
+		if ((w || (everything && skin.has(o))) && o.isMesh && o.material && (Array.isArray(o.material) ? o.material : [o.material]).every(canBeWet)) {
 			let value = ownMeshes.get(o);
 			if (!value || !hasDeformer(o, OWN)) {
-				value ??= new THREE.Vector2();
-				addDeformer(o, OWN, { kind: OWN, prefix: 'wo', key: 'wetown1', decl: '', vertex: '#include <begin_vertex>', fragment: OWN_DECL, uniforms: { woOwn: { value } } }, { slots: true });
+				value ??= new THREE.Vector3();
+				addDeformer(o, OWN, { kind: OWN, prefix: 'wo', key: 'wetown2', decl: '', vertex: '#include <begin_vertex>', fragment: OWN_DECL, uniforms: { woOwn: { value } } }, { slots: true });
 			}
-			value.set(w.amount, w.rain ? 1 : 0);
+			value.set(w?.amount ?? 0, !w || w.rain ? 1 : 0, skin.has(o) ? 1 : 0);
 			next.set(o, value);
 		}
 		for (const c of o.children) walk(c, w);
 	};
-	const group = get(objectsGroup);
-	if (group && (owned.size || driven.size)) walk(group, null);
+	if (wanted) walk(group, null);
 	for (const mesh of ownMeshes.keys()) if (!next.has(mesh)) removeDeformer(mesh, OWN);
 	ownMeshes = next;
 }
@@ -119,7 +122,7 @@ function pushDriven() {
 	for (const w of driven.values()) {
 		const o = w.object;
 		o?.traverse?.((/** @type {any} */ m) => {
-			if (m === o || !(driven.has(m.uuid) || m.userData?.wet)) ownMeshes.get(m)?.set(w.amount, w.rain ? 1 : 0);
+			if (m === o || !(driven.has(m.uuid) || m.userData?.wet)) ownMeshes.get(m)?.set(w.amount, w.rain ? 1 : 0, ownMeshes.get(m).z);
 		});
 	}
 }
@@ -159,7 +162,7 @@ function scan(everything) {
 		if (!o.isMesh || !o.material) return;
 		for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (canBeWet(m) && !next.has(m) && wetFits(m)) next.set(m, mark(m));
 	};
-	ownWetness();
+	ownWetness(everything);
 	slotsTaken = scene.environment ? 1 : 0;
 	scene.traverseVisible((/** @type {any} */ o) => {
 		if (o.isLight && o.castShadow) slotsTaken++;
@@ -386,8 +389,42 @@ function sceneLight() {
 export { runPlayRain, noteWet, noteWetZone } from './wetSources.js';
 export const wake = () => {};
 
-/** object -> is it under a roof, by the drawn map, asked twice a second @type {WeakMap<any, { open: number, next: number }>} */
+/** object -> is it under a roof, by the drawn map, asked twice a second: `goal` the last answer (-1 = none yet), `open` on its way there
+ * @type {WeakMap<any, { open: number, goal: number, at: number, next: number }>} */
 const roofed = new WeakMap();
+const [body, part] = [new THREE.Box3(), new THREE.Box3()];
+/** @param {any} o @param {THREE.Box3} to @returns {boolean} whether it has a size */
+function boxOf(o, to) {
+	const g = o.geometry;
+	if (!g?.attributes?.position || g.isInstancedBufferGeometry) return false;
+	if (!g.boundingBox) g.computeBoundingBox();
+	if (g.boundingBox.isEmpty()) return false;
+	to.copy(g.boundingBox).applyMatrix4(o.matrixWorld);
+	return Number.isFinite(to.min.x + to.max.x + to.min.y + to.max.y + to.min.z + to.max.z);
+}
+/** Where an object is asked for a roof: over the middle of it, on top of itself and of what it wears (a hat: a part of the same character that
+ * begins on it and goes up from there). Asked at its origin, whatever reached higher than that was its own roof and stayed dry in the rain.
+ * @param {any} object @param {any} [everything] objectsGroup: what lies in it by itself is nobody's part @returns {[number, number, number]} */
+export function topOf(object, everything = get(objectsGroup)) {
+	const e = object.matrixWorld.elements;
+	if (!boxOf(object, body)) {
+		// a coat is a group of its parts
+		body.makeEmpty();
+		object.traverse((/** @type {any} */ o) => void (o.isMesh && boxOf(o, part) && body.union(part)));
+		if (body.isEmpty()) return [e[12], e[13], e[14]];
+	}
+	const x = (body.min.x + body.max.x) / 2, z = (body.min.z + body.max.z) / 2, from = body.min.y, gap = 0.1 * (body.max.y - from);
+	let top = body.max.y;
+	const up = object.parent;
+	/** @type {[number, number][]} */
+	const worn = [];
+	(up && up !== everything && !up.isScene ? up : object).traverse((/** @type {any} */ o) => {
+		if (o === object || !o.isMesh || !boxOf(o, part) || part.max.y <= top || part.min.y <= from) return;
+		if (part.min.x <= x && part.max.x >= x && part.min.z <= z && part.max.z >= z) worn.push([part.min.y, part.max.y]);
+	});
+	for (const [low, high] of worn.sort((a, b) => a[0] - b[0])) if (low <= top + gap) top = Math.max(top, high);
+	return [x, top, z];
+}
 /** many chains in the rain share the look at the roofs: one read-back at a time */
 let nextLook = 0;
 /** A bone chain's spring as wet as its object: what a node or the object itself says, else the rain on it.
@@ -400,15 +437,23 @@ export function soaked(object, params) {
 	if (WET[0] > 0 && own?.rain !== false) {
 		const now = performance.now();
 		let r = roofed.get(object);
-		if (!r) roofed.set(object, (r = { open: 1, next: 0 }));
-		if (WET[7] !== 1) r.open = 1;
+		if (!r) roofed.set(object, (r = { open: 1, goal: -1, at: now, next: 0 }));
+		if (WET[7] !== 1) Object.assign(r, { open: 1, goal: 1 });
 		else if (now > r.next && now > nextLook) {
 			r.next = now + 500;
 			nextLook = now + 30;
-			const e = object.matrixWorld.elements;
+			const [x, y, z] = topOf(object);
 			const state = r;
-			shelteredAt(e[12], e[13], e[14], true).then((under) => (state.open = under ? 0 : 1), () => {});
+			shelteredAt(x, y, z, true).then((under) => {
+				const goal = under ? 0 : 1;
+				if (state.goal < 0) state.open = goal; // the first answer: that is how it stands already
+				state.goal = goal;
+			}, () => {});
 		}
+		// out from under a roof it soaks, and under one it dries, in the rain's own times
+		const rain = rainShown(), step = (now - r.at) / 1000;
+		if (r.goal >= 0) r.open = r.goal > r.open ? Math.min(r.goal, r.open + step / Math.max(rain?.soak ?? 8, 1e-3)) : Math.max(r.goal, r.open - step / Math.max(rain?.dry ?? 30, 1e-3));
+		r.at = now;
 		wet = WET[0] * r.open;
 	}
 	return /** @type {any} */ (wetSpring(/** @type {any} */ (params), Math.max(wet, own?.amount ?? 0)));

@@ -132,6 +132,11 @@ const BODY = /* glsl */ `
 	#ifdef TP_HAIR
 		// hair takes it from here (hair/hairShader.js): no flat film on it, the strands draw together
 		hrWet = wetFilm;
+		hrMeasure();
+		// skin has its film up to the hair and it fades out there: cut off, it was a hard dark step along a soaked hairline and a line in the parting
+		float wetSkin = hrFilm();
+		wetFilm *= wetSkin;
+		wetPool *= wetSkin;
 		if (!hrHere())
 	#endif
 	{
@@ -142,6 +147,14 @@ const BODY = /* glsl */ `
 	#endif
 	float wetDark = wetFilm * wetPorous;
 	vec3 wetTint = pow(max(material.diffuseColor, vec3(1e-4)), vec3(1.0 + 0.5 * wetDark)) * (1.0 - 0.42 * wetDark) * (1.0 - 0.5 * wetPool);
+	#ifdef TP_WET_OWN
+		// skin beside a head with hair (wetSkin.js): as the head's own, below
+		wetTint = mix(wetTint, material.diffuseColor * (1.0 - 0.22 * wetFilm), woOwn.z);
+	#endif
+	#ifdef TP_HAIR
+		// a head and its neck are skin: it drinks no water like stone or cloth. A little darker, in its own hue, and glossy. Further down the same mesh may wear clothes (the Cinematic twin: hairCover.js scalpLook)
+		wetTint = mix(material.diffuseColor * (1.0 - 0.22 * wetFilm), wetTint, smoothstep(1.15, 1.45, (hrSpan.x - vHrAt.y) / hrSpan.y));
+	#endif
 	material.diffuseContribution *= wetTint / max(material.diffuseColor, vec3(1e-4));
 	material.diffuseColor = wetTint;
 

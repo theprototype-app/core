@@ -4,12 +4,14 @@ import { REDUCED_LAYER } from '../../src/lib/overloadGuard.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as THREE from 'three';
 vi.mock('$lib/geometries.svelte', () => ({}));
-import { scanHair, strandsDebug, strandsHere, strandsNote } from '../../src/lib/hair/hairRuntime.js';
+import { fine } from '../../src/lib/render/view.js';
+import { editorMode } from '../../src/stores/sceneStore';
+import { scanHair, strandsDebug, strandsHere, strandsNote, lightStops } from '../../src/lib/hair/hairRuntime.js';
 import { growHair, HEADS } from '../../src/lib/hair/hairStrands.js';
 import { deformSpecsOf } from '../../src/lib/vertexDeform.js';
-import { hairOf } from '../../src/lib/hair/hairCore.js';
+import { hairOf, HAIR_STYLES } from '../../src/lib/hair/hairCore.js';
 import { isContentRoot } from '../../src/lib/cleanView.js';
-import { globalScene } from '../../src/stores/sceneStore';
+import { globalScene, globalRenderer, globalCamera } from '../../src/stores/sceneStore';
 
 const ball = (r = 0.5) => new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), new THREE.MeshStandardMaterial());
 const hairs = (scene) => scene.children.filter((c) => c.name === 'hair-strands');
@@ -70,9 +72,53 @@ describe('a screen full of hair', () => {
 		root.userData.hair = { length: 1, density: 0 };
 		for (let i = 0; i < 8; i++) root.add(ball());
 		scan(20);
+		vi.advanceTimersByTime(8700); // until then, while its programs are made, its scalp is painted in full
 		const bare = root.children.map((m) => deformSpecsOf(m).find((s) => s.uniforms.hrBare).uniforms.hrBare.value);
 		expect(bare.filter((v) => v === 0).length).toBe(hairs(scene).length);
 		expect(bare.filter((v) => v === 1).length).toBe(8 - hairs(scene).length);
+	});
+	it('the picture waits for changed lights once, only with hair in view, never in play nor again and again', async () => {
+		const sun = new THREE.DirectionalLight();
+		scene.add(sun);
+		root.add(ball());
+		scan();
+		expect(fine.wait).toBe(null); // no hair: nothing looks at the lights
+		root.children[0].userData.hair = { length: 1, density: 0 };
+		scan();
+		vi.advanceTimersByTime(8700);
+		const camera = new THREE.PerspectiveCamera();
+		let finish = () => {};
+		const renderer = { compileAsync: () => new Promise((f) => (finish = f)), getRenderTarget: () => null, setRenderTarget: () => {} };
+		const looks = () => fine.wait(renderer, scene, camera, null);
+		const before = lightStops().stops;
+		const [coat] = hairs(scene);
+		expect(looks()).toBe(false);
+		sun.castShadow = true;
+		coat.strandsShown = false;
+		expect(looks()).toBe(false); // behind the camera
+		coat.strandsShown = true;
+		scene.add(new THREE.PointLight());
+		scan();
+		expect(looks()).toBe(true);
+		expect(looks()).toBe(true);
+		vi.advanceTimersByTime(8100);
+		expect(looks()).toBe(false); // at most so long
+		finish();
+		sun.castShadow = false;
+		looks();
+		sun.castShadow = true;
+		expect(looks()).toBe(false); // known by now
+		scene.add(new THREE.PointLight());
+		scan();
+		expect(looks()).toBe(false); // too soon after the last
+		vi.advanceTimersByTime(10000);
+		editorMode.set('interact');
+		scene.add(new THREE.PointLight());
+		scan();
+		expect(looks()).toBe(false);
+		editorMode.set('edit');
+		expect(lightStops().stops).toBe(before + 1);
+		scene.traverse((o) => o.isLight && (o.visible = false));
 	});
 	it('a headset grows none', () => {
 		expect(HEADS.quest).toBe(0);
@@ -98,6 +144,28 @@ describe('a screen full of hair', () => {
 		scan();
 		expect(hairs(scene).length).toBe(1);
 		expect(hairs(scene)[0]).not.toBe(first);
+	});
+	it('another cut leaves the hair on the head as it is until the new one is drawn; a slider of the same cut moves it at once', () => {
+		const m = ball();
+		root.add(m);
+		const of = (cut) => ({ ...HAIR_STYLES.find((s) => s.value === cut).hair });
+		m.userData.hair = of('long');
+		scan();
+		const [old] = hairs(scene);
+		const shape = () => JSON.stringify([old.strandUniforms.hsCut.value.toArray(), old.strandUniforms.hrA.value.toArray(), old.strandUniforms.hrB.value.toArray(), old.strandUniforms.hsForm.value.toArray()]);
+		const was = shape();
+		m.userData.hair = { ...of('long'), shine: 0.9 };
+		scan();
+		expect(shape()).not.toBe(was);
+		const now = shape();
+		m.userData.hair = of('short');
+		scan(2);
+		expect(shape()).toBe(now);
+		expect(strandsDebug()[0].mixed).toBe(0);
+		vi.advanceTimersByTime(2000);
+		scan(2);
+		expect(hairs(scene).length).toBeGreaterThan(0);
+		expect(shape()).toBe(now);
 	});
 	it('hair firm enough to stand in points is grown once more, when the slider rests', () => {
 		const m = ball();
@@ -143,6 +211,110 @@ describe('a screen full of hair', () => {
 		m.scale.setScalar(1);
 		scan();
 		expect(hairs(scene).length).toBe(1);
+	});
+	it('a loaded scene waits a second for its painted scalps, then it is shown with bare heads; one without hair never waits', async () => {
+		const { warmObjects } = await import('../../src/lib/packRefs.js');
+		const properties = new WeakMap();
+		const finish = [];
+		const renderer = {
+			compile: () => {},
+			compileAsync: () => new Promise((f) => finish.push(f)),
+			properties: { get: (m) => properties.get(m) ?? (properties.set(m, { currentProgram: {} }), properties.get(m)) },
+			info: { programs: [] },
+			getRenderTarget: () => null,
+			setRenderTarget: () => {}
+		};
+		globalRenderer.set(renderer);
+		globalCamera.set(new THREE.PerspectiveCamera());
+		const load = async () => {
+			let at = -1;
+			const from = performance.now();
+			warmObjects(root).then(() => (at = performance.now() - from));
+			for (let i = 0; i < 80 && at < 0; i++) {
+				await new Promise((f) => setImmediate(f));
+				vi.advanceTimersByTime(25);
+			}
+			return at;
+		};
+		const m = ball();
+		root.add(m);
+		expect(await load()).toBeLessThan(200);
+		expect(finish.length).toBe(0);
+		m.userData.hair = { length: 1, density: 0 };
+		const painted = () => deformSpecsOf(m).some((s) => s.uniforms.hrBare);
+		const waited = await load();
+		expect(waited).toBeGreaterThan(900);
+		expect(waited).toBeLessThan(1400);
+		expect(painted()).toBe(false);
+		scan();
+		expect(painted()).toBe(false);
+		finish.forEach((f) => f());
+		await new Promise((f) => setImmediate(f));
+		scan();
+		expect(painted()).toBe(true);
+		finish.forEach((f) => f());
+		globalRenderer.set(null);
+		globalCamera.set(null);
+	});
+	it('the lines are drawn as soon as their own program is ready; the soft edge and the shadow join later, each by itself', async () => {
+		const m = ball();
+		const parent = new THREE.Scene();
+		parent.add(m);
+		const asked = [];
+		const renderer = { compileAsync: (o) => new Promise((f) => asked.push([o, f])), getRenderTarget: () => null, setRenderTarget: () => {} };
+		const of = (cut) => hairOf(HAIR_STYLES.find((s) => s.value === cut).hair);
+		const h = growHair(m, m, of('short'), 'pc', 1);
+		parent.add(h.mesh);
+		h.later(() => {});
+		h.prepare(renderer, parent, new THREE.PerspectiveCamera(), null);
+		vi.advanceTimersByTime(20);
+		const settle = async () => {
+			for (let i = 0; i < 12; i++) await Promise.resolve();
+		};
+		expect(asked.length).toBe(1);
+		expect(h.mesh.visible).toBe(false);
+		asked[0][1]();
+		await settle();
+		expect(h.mesh.visible).toBe(true);
+		const edges = h.mesh.children;
+		expect(edges.length).toBeGreaterThan(0);
+		expect([edges.some((e) => e.visible), h.mesh.castShadow]).toEqual([false, false]);
+		const twin = growHair(m, m, of('short'), 'pc', 1); // a second head of the kind while the edge is not there
+		parent.add(twin.mesh);
+		twin.later(() => {});
+		expect([twin.mesh.visible, twin.mesh.children.some((e) => e.visible)]).toEqual([true, false]);
+		asked.filter(([o]) => edges.includes(o)).forEach(([, f]) => f());
+		await settle();
+		expect([h, twin].map((x) => [x.mesh.children.every((e) => e.visible), x.mesh.castShadow])).toEqual([[true, false], [true, false]]);
+		asked.forEach(([, f]) => f());
+		await settle();
+		expect([h.mesh.castShadow, twin.mesh.castShadow]).toEqual([true, true]);
+		h.dispose();
+		twin.dispose();
+	});
+	it('programs that are never ready: the hair is there at the limit, counted once from its start; a phone never waits', () => {
+		const m = ball();
+		const parent = new THREE.Scene();
+		parent.add(m);
+		const camera = new THREE.PerspectiveCamera();
+		let asked = 0;
+		const renderer = { compileAsync: () => (asked++, new Promise(() => {})), getRenderTarget: () => null, setRenderTarget: () => {}, getDrawingBufferSize: (v) => v.set(800, 600) };
+		// two cuts: the second waits for its turn too, and no longer for that
+		const [a, b] = ['bob', 'short'].map((cut) => growHair(m, m, hairOf(HAIR_STYLES.find((s) => s.value === cut).hair), 'pc', 1));
+		for (const h of [a, b]) {
+			parent.add(h.mesh);
+			h.later(() => {});
+			h.prepare(renderer, parent, camera, null);
+		}
+		vi.advanceTimersByTime(7900);
+		expect(asked).toBeGreaterThan(0);
+		expect([a.stands(), b.stands()]).toEqual([false, false]);
+		vi.advanceTimersByTime(200);
+		expect([a.mesh.visible, b.mesh.visible]).toEqual([true, true]);
+		const c = growHair(m, m, hairOf(HAIR_STYLES.find((s) => s.value === 'short').hair), 'phone', 1);
+		c.later(() => {});
+		expect(c.mesh.visible).toBe(true);
+		for (const h of [a, b, c]) h.dispose();
 	});
 });
 
@@ -260,7 +432,7 @@ describe('one head, drawn', () => {
 			c.updateMatrixWorld(true);
 			return c;
 		};
-		const now = () => [strands.geometry.instanceCount, strands.strandUniforms.hsView.value.x];
+		const now = () => [strands.geometry.instanceCount, strands.strandUniforms.hsView.value.x, strands.strandUniforms.hsSoft.value];
 		const light = from(5);
 		/** @param {boolean} calls does this renderer call onBeforeRender for a shadow too (WebGPU) */
 		const shadow = (calls) => {

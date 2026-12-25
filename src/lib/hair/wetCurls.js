@@ -2,6 +2,7 @@
 // (hairStrands.js), which goes hair by hair once these are there. Light, bend and paint are one text, made for this alone: nothing else here changes with it.
 import * as THREE from 'three';
 import { locksOf, nearestThree, scatterRoots, smoothGuide } from './strandsCore.js';
+import { SKULL } from './hairShader.js';
 
 const VARY =
 	'varying vec3 vHsT;\nvarying vec3 vHsN;\nvarying vec4 vHsK;\nvarying vec4 vHsR;\nvarying float vHsF;\nfloat hsF = 0.0;\n';
@@ -175,7 +176,7 @@ const PAINT = /* glsl */ `
 #include <lights_fragment_begin>
 `;
 /** one hair: a ribbon turned to the eye along a blend of three guides */
-const BEND = /* glsl */ `
+const BEND = SKULL + /* glsl */ `
 attribute vec3 aRoot;
 attribute vec3 aOut;
 attribute vec3 aLock;
@@ -186,6 +187,7 @@ uniform sampler2D hsTex;
 uniform vec4 hsForm; // width, volume, curl radius, turns
 uniform vec4 hsView; // pixels per unit at 1 m (under 0: at every distance, for a shadow), links, strands, lock pull
 uniform float hsWet;
+uniform float hsTall; // the head, in metres
 uniform float hsHere; // how many of them have come, 0..1
 vec3 hsP, hsT, hsN;
 vec4 hsK;
@@ -254,12 +256,21 @@ void hsStrand() {
 		p = hsCell(0, aGuide.x) + M * aRoot + way * t + bend * t * t;
 		T = normalize(way + bend * 2.0 * t + up * 1e-6);
 	}
+	vec4 skin = fine ? vec4(up, 0.0) : hsOff(p);
+	vec3 swing = vec3(0.0);
+	float grow = 0.0;
 	if (radius > 0.0) {
 		vec3 a = normalize(cross(T, up + vec3(1e-4, 2e-4, 0.0))), b = cross(T, a);
 		float seed = aRand.y * 6.2832 + (loose ? aRand.x * 40.0 : (aRand.x - 0.5) * 0.7);
-		float turn = 6.2832 * hsForm.w * t + seed, grow = smoothstep(0.0, 0.18, t);
-		p += (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow;
+		float turn = 6.2832 * hsForm.w * t + seed;
+		grow = smoothstep(0.0, 0.18, t) * hsOpen(skin, radius, hsTall);
+		swing = (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow;
 		T = normalize(T * reach + (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * hsForm.w);
+	}
+	if (!fine) { // it slides over the head (hairShader.js)
+		vec3 over = hsOver(skin, swing, radius * grow, high, hsTall) * smoothstep(0.0, 0.08, t);
+		p += swing + over;
+		T = normalize(T - skin.xyz * min(0.0, dot(T, skin.xyz)) * smoothstep(0.0, 0.012 * hsTall, length(over)));
 	}
 	vec3 toEye = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : cameraPosition - p;
 	float far = isOrthographic || hsView.x < 0.0 ? 1.0 : max(length(toEye), 1e-3), scale = abs(hsView.x);
@@ -420,6 +431,11 @@ export function growWetCurls({
 		hsSkin: own.hsSkin,
 		hsWet: own.hsWet,
 		hsTex: { value: texture },
+		hsTall: own.hsTall,
+		hsSkull: own.hsSkull,
+		hsSkullAt: own.hsSkullAt,
+		hsSkullTurn: own.hsSkullTurn,
+		hsSkullWide: own.hsSkullWide,
 		hsForm: { value: new THREE.Vector4() },
 		hsView: { value: new THREE.Vector4(1000, R - 1, N, 0.45) },
 		hsHere: { value: 0 }

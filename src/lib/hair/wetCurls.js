@@ -15,6 +15,7 @@ float hrWet = 0.0;
 
 #define TP_HAIR_STRANDS
 uniform float hsWet;
+uniform float hsDamp;
 varying vec3 vHsT;
 varying vec3 vHsN;
 varying vec4 vHsK; // along, across, depth under the coat, width in pixels
@@ -84,7 +85,7 @@ void RE_Direct_Hair(const in IncidentLight directLight, const in vec3 geometryPo
 	vec3 spec = mix(vec3(1.0), own, 0.55 + 0.2 * hrWet) * hrLobe(hrWide, s + 2.0 * hrShift) * HR_WHITE * cosHalf * f * lit;
 
 	f = hrFresnel(cosD * 0.5);
-	spec += HR_SHEEN * (1.0 - f) * (1.0 - f) * f * lit * pow(colour, vec3(0.6 / cosD)) * hrTint * HR_COLOURED;
+	spec += HR_SHEEN * (1.0 - f) * (1.0 - f) * f * lit * pow(colour, vec3(0.6 / cosD)) * hrTint * HR_COLOURED * (1.0 - 0.6 * hrWet); // (all of it made wet curls red)
 	#ifdef TP_HAIR_STRANDS
 		// water runs round each soaked lock and mirrors the light
 		spec += mix(vec3(1.0), own, 0.65) * hrWet * 0.17 * lit * pow(saturate(dot(geometryNormal, normalize(L + V))), 90.0);
@@ -156,6 +157,7 @@ const PAINT = /* glsl */ `
 	vec3 shade = material.diffuseColor * (1.0 + (0.5 * r + 0.6 * lockR) * vary) * mix(vec3(1.0), vec3(1.12, 0.98, 0.84), (vHsR.y - 0.35) * vary * 1.4 * apart);
 	shade *= mix(0.6, 1.0, smoothstep(0.0, 0.6, along)) * mix(0.92, 1.3, along); // dark at the roots, bleached at the tips
 	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.15 * hrWet)) * (1.0 - 0.52 * hrWet);
+	shade = mix(shade, vec3(dot(shade, vec3(0.3, 0.59, 0.11))), 0.45 * hsDamp * hrWet) * (1.0 - hsDamp * hrWet); // water takes light and colour, as from the straighter hair (hairShader.js)
 	shade = mix(shade, hsSkin * (1.0 - 0.4 * hrWet), vHsF); // wet skin is darker too
 	material.diffuseColor = shade;
 	material.diffuseContribution = shade;
@@ -433,6 +435,7 @@ export function growWetCurls({
 		hrTint: own.hrTint,
 		hsSkin: own.hsSkin,
 		hsWet: own.hsWet,
+		hsDamp: own.hsDamp,
 		hsTex: { value: texture },
 		hsTall: own.hsTall,
 		hsSkull: own.hsSkull,

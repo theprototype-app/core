@@ -163,7 +163,7 @@ const REGION = {
 	roots: (_, t) => partOf('roots', t, 0, 1),
 	tips: (_, t) => partOf('tips', t, 0, 1),
 	/** what the top hair hangs over. Its upper edge is soft both ways, down the head and along each hair: a level line showed across the back */
-	inside: (w, t) => (1 - smooth(-0.3, 0.35, w[1])) * (1 - 0.6 * smooth(-0.35, 0, w[1]) * (1 - smooth(0, 0.45, t))),
+	inside: (w, t) => (1 - smooth(-0.2, 0.42, w[1])) * (1 - 0.6 * smooth(-0.35, 0, w[1]) * (1 - smooth(0, 0.45, t))),
 	left: (w) => smooth(-0.05, 0.15, w[0]),
 	right: (w) => smooth(-0.05, 0.15, -w[0]),
 	front: (w) => smooth(0.2, 0.5, w[2])

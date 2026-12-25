@@ -52,6 +52,8 @@ vec4 hsHand(float t) {
 	int g0 = int(mod(aGuide.x, 512.0) + 0.5), last = int(hsView.y + 0.5);
 	vec3 root = texelFetch(hsTex, ivec2(0, g0), 0).xyz + mat3(texelFetch(hsTex, ivec2(last + 1, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 2, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 3, g0), 0).xyz) * aRoot.xyz;
 	vec4 c = hmLit(hmRead(hsMap, (hsMapOf * vec4(root, 1.0)).xyz, t), hsMapAt.z);
+	// where it is thin some hairs take more of it than others: all alike, teal over brown was one grey
+	c *= 1.0 + 2.0 * (1.0 - c.a) * (fract(aRand.x * 7.7 + aRand.z * 3.1) - 0.5) * min(1.0, 4.0 * c.a);
 	// blue, teal and green differ less from hair to hair by their pigment than brown does (hsPigment), and were one flat sheet: some hairs and locks are deeper
 	float most = max(c.g, c.b), cool = clamp((most - c.r) / max(most, 1e-4), 0.0, 1.0);
 	c.rgb *= mix(1.0, exp2(-0.35 + 1.1 * (aRand.x - 0.5) + 0.9 * (aRand.y - 0.5)), cool);

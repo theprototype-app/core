@@ -155,8 +155,8 @@ describe('33 (G3): level tabs + the headset grid pages', () => {
 });
 
 describe('Restart', () => {
-	const run = (verdict) => {
-		const did = { hook: 0, respawn: 0, said: [] };
+	const run = (/** @type {any} */ verdict) => {
+		const did = { hook: 0, respawn: 0, said: /** @type {string[]} */ ([]) };
 		registerShellSeams({ reset: () => verdict, respawn: () => did.respawn++, toast: (m) => did.said.push(m) });
 		const off = onGameRestart(() => did.hook++);
 		showShellPage('main');

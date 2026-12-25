@@ -4845,7 +4845,7 @@ function applyToggleAnim(object, base, anim, data, time, ctx) {
 	}
 	// midnight passed under a door (the clock starts at 0 again): its last move is from yesterday
 	if (synced && door.st.end - time > 43200) {
-		if (door.arrived === door.st.end) door.arrived -= 86400;
+		if (door.arrived !== null && door.arrived === door.st.end) door.arrived -= 86400;
 		door.st = { ...door.st, start: door.st.start - 86400, end: door.st.end - 86400 };
 	}
 	/** @type {{kind: any, t: number, pose?: any}[]} */

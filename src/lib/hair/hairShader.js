@@ -1137,7 +1137,10 @@ void hsStrand() {
 		grow = smoothstep(0.0, 0.3, t);
 		open = hsOpen(skin, radius, hsTall);
 		swing = hsLies(skin, (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow, open, 1.0 + 0.6 * hsWet);
-		T = normalize(T * reach + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * turns, open, 1.0 + 0.6 * hsWet));
+		// wet, a wave lingers where it turns, as a river does: flat and steep, it was straight pieces with corners
+		float linger = 0.6 * hsWet * grow;
+		swing += T * reach * linger * sin(2.0 * turn) / (12.5664 * turns);
+		T = normalize(T * reach * (1.0 + linger * cos(2.0 * turn)) + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * turns, open, 1.0 + 0.6 * hsWet));
 	}
 	if (!fine && hsThread < 1.5 && hsSkullWide.w > 0.0 && skin.w < clearOf) {
 		// (short hair lies on the skin on purpose, hsThread over 1.5)

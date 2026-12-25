@@ -19,6 +19,9 @@ let ever = false;
 /** hair looks (hair/hairRuntime.js): lazy, told after each look @type {any} */
 let hair;
 
+/** the hair part, or the wait for it: a scene shown before it is there has bald heads in its first pictures */
+export const hairPart = () => (hair ??= import('./hair/hairRuntime.js').then((m) => ((hair = m), (wanted = true)), () => (hair = null)));
+
 objectsGroup.subscribe(() => {
 	wanted = true;
 });
@@ -35,7 +38,7 @@ export function tickArraysLazy(root, now) {
 			if (o !== root && o.userData?.array) found.push(o);
 			if ([o.material].flat().some((m) => m?.userData?.relief)) relief(); // the same look finds deep relief
 			if (o.userData?.wet) wet('wake'); // the same look finds an object with a wetness of its own
-			if (o.userData?.hair || o.userData?.fur) hair ??= import('./hair/hairRuntime.js').then((m) => ((hair = m), (wanted = true)), () => (hair = null));
+			if (o.userData?.hair || o.userData?.fur) hairPart();
 		});
 		carriers = found;
 		hair?.scanHair?.(root);

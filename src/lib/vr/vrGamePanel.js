@@ -34,7 +34,7 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { globalScene, globalRenderer } from '../../stores/sceneStore';
 import { setEditorMode } from '../objectActions';
-import { hudDocs, hudRuntime, hudValueOf, setHudValue, visibleScreen, activeHudKeys, rectInFrame, hudScreenOverride } from '../hudDocs';
+import { hudDocs, hudRuntime, hudValueOf, setHudValue, visibleScreen, activeHudKeys, rectInFrame, hudScreenOverride, roundCard } from '../hudDocs';
 import { isInteractiveKind, isRenderableKind } from '../hudKinds';
 import { fireHudButton, hudOptionsOf } from '../flowRuntime';
 import { cameraPreview } from '../cameraPreview';
@@ -664,6 +664,11 @@ export function vrGamePanelFrame(opts = {}) {
 	// 31 K3 G3: this game's Show FPS puts the counter FIRST on the HUD band and the wrist
 	// 33 Q1: not twice — with the app-wide perf strip on, the head-locked perf strip carries it
 	const fps = live && get(gameSettingValues).showFps && !get(perfStatsShown) ? fpsText(get(fpsReading)).main : null;
+	// the round that just ended, with this device's best (roundBestRuntime.js): the headset's finish card
+	const seen = [...(entry ? [entry] : []), ...overlay].map((o) => o.screen);
+	const card = live ? get(roundCard) : null;
+	const ended = card?.wanted(seen, get(hudDocs), runtime) ? card.lines : [];
+	lines.unshift(...ended);
 	if (fps) lines.unshift(fps);
 	const wrist = surface('vr-game-wrist', 320 * WRIST_RES, 300 * WRIST_RES, WRIST_W);
 	const leftHand = opts.hands?.[0] ?? null;
@@ -697,7 +702,7 @@ export function vrGamePanelFrame(opts = {}) {
 	} else wrist.mesh.visible = false;
 
 	// 36 B12: the playing screen on the curved band (head / world); 'wrist' = the card only
-	const band = vrHudFrame({ head, overlay, runtime, live, dt: opts.dt, extra: fps, menu: !!menuOffer });
+	const band = vrHudFrame({ head, overlay, runtime, live, dt: opts.dt, extra: [fps, ...ended].filter(Boolean).join('   ') || null, menu: !!menuOffer });
 
 	// ---- the announce banner (head-locked; shown in any mode while presenting)
 	const note = get(gameAnnouncement);

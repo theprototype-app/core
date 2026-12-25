@@ -372,7 +372,7 @@ export const shellVertex = (s) => strandVertex(s, true, SHELL_VERTEX);
 export const shellFragment = (s) =>
 	tipped(strandFragment(s))
 		.replaceAll('vHsR', 'fuR')
-		.replace('varying vec4 fuR;', '')
+		.replace('centroid varying vec4 fuR;', '')
 		.replace('float along = clamp(vHsK.x, 0.0, 1.0);', 'float along = fuK.x;')
 		.replace('hrOpen = mix(mix(0.13', 'hrGloss *= 0.45; // the undercoat is matt: at the rim it would go pale\n	hrOpen = mix(mix(0.13')
 		.replaceAll('vHsK.w', 'fuK.w')

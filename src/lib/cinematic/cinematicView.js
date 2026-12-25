@@ -18,14 +18,18 @@
 // and the switch is disabled for the rest of the session with the reason.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { setViewOwner, flushHeldDisposals, viewSelection } from '../render/view.js';
+import { fine, setViewOwner, flushHeldDisposals, viewSelection } from '../render/view.js';
+import { loading } from '../sceneLoader';
 import { releaseMainContext, rememberArrays, restoreMainContext, stopCompile } from './mainContext.js';
 import { glGenerationEnding, glGenerationStarting, gpuGenerationStarting, gpuGenerationEnded, generationStats } from '../render/generations.js';
 import { compileAsync } from '../render/compile.js';
 import { holdShadowUpdates, renderHeldShadows } from '../render/shadowUpdates.js';
 import { captureEnvironment, useCopies, restoreEnvironment } from './envHandover.js';
 import { buildPipeline, bakedMrt } from './pipeline.js';
-import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError } from './cinematicCore.js';
+import { createHairLines } from './hairLines.js';
+import { strandNodes } from './hairCover.js';
+import { keepLastPicture, dropLastPicture, lastPicture } from './lastPicture.js';
+import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, OPENING_MS, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError } from './cinematicCore.js';
 import { HEIGHT_FOG } from '../fogModes.js';
 import { filming } from '../filmClock.js';
 
@@ -41,7 +45,7 @@ import { createWetCover } from './wetCover.js';
 import { createWaterCover } from './waterCover.js';
 import { registerParkHook } from '../parkHooks.js'; // fix-autosave-stamp-2
 
-/** @typedef {{ gl: any, scene: any, camera: () => any, toast: (msg: string) => void, water?: (camera: any, out?: any[]) => any, noWater?: boolean }} ViewCtx */
+/** @typedef {{ gl: any, scene: any, camera: () => any, toast: (msg: string) => void, water?: (camera: any, out?: any[]) => any, noWater?: boolean, noHairLines?: boolean, cover?: boolean }} ViewCtx */
 /** @type {ViewCtx | null} what the app handed over (cinematicState.js) */
 let app = null;
 
@@ -264,6 +268,95 @@ function guardDevice(device, g) {
 	if (done) q.onSubmittedWorkDone = () => done().catch((/** @type {any} */ e) => rejected(e));
 }
 
+/** a program made beside the drawing came out wrong: from then on nothing is prepared, the first picture makes them as it always did */
+let plain = false;
+/** e2e: the next program that is prepared is a wrong one */
+let breakNext = false;
+
+/** Between two pictures three makes a program ready for 8 ms at a time, then the next picture is drawn: for one of hair that was 2 seconds of waiting for pictures, for
+ * each head, and all of them came at the end. A program of hair is made ready in one piece; the card compiles it beside the drawing as before. @param {any} r */
+function hairInOnePiece(r) {
+	const nodes = r._nodes;
+	const build = nodes?.getForRenderAsync;
+	if (!build) return;
+	const on = async () => {};
+	nodes.getForRenderAsync = (/** @type {any} */ o, /** @type {any} */ rest) => build.call(nodes, o, o.object?.strandUniforms || o.object?.parent?.strandUniforms ? on : rest);
+}
+
+/** how many programs that nothing uses any more stay on the card */
+const KEEP = 16;
+/** three throws a program away with the last thing that used it: back to a haircut the scene had a moment ago cost as much as a new one. The last ones stay a while. @param {any} r */
+function keepPrograms(r) {
+	const all = r._pipelines;
+	if (!all?._releasePipeline || !all._releaseProgram) return;
+	const [pipeline, program] = [all._releasePipeline.bind(all), all._releaseProgram.bind(all)];
+	/** @type {any[]} the oldest first */
+	const kept = [];
+	const free = (/** @type {any} */ x) => x && x.usedTimes === 0 && !kept.some((p) => p.vertexProgram === x || p.fragmentProgram === x);
+	all._releaseProgram = (/** @type {any} */ x) => void (free(x) && program(x));
+	all._releasePipeline = (/** @type {any} */ p) => {
+		if (!p.vertexProgram) return pipeline(p); // a compute one
+		if (kept.includes(p)) kept.splice(kept.indexOf(p), 1);
+		kept.push(p);
+		while (kept.length > KEEP) {
+			const old = kept.shift();
+			if (old.usedTimes > 0) continue; // in use again
+			pipeline(old);
+			for (const x of new Set([old.vertexProgram, old.fragmentProgram])) if (free(x)) program(x);
+		}
+	};
+}
+
+/** What is prepared wrong must not keep the view off: thrown away with its renderer, and the view starts again without preparing. @param {any} device @param {any} g */
+function watchPreparing(device, g) {
+	if (!device?.createRenderPipelineAsync) return;
+	const make = device.createRenderPipelineAsync.bind(device);
+	const wrong = (/** @type {any} */ e) => {
+		if (plain || live !== g || g.failing) return;
+		// a shader the card refuses is refused in a picture too: that switches the view off, at once
+		if (/ShaderModule|shader module|WGSL|entry point/i.test(String(e?.message ?? e))) return;
+		plain = g.redo = true;
+		log.errors.push({ at: Math.round(now()), prepared: String(e?.message ?? e).slice(0, 300) });
+		if (g.shown) startAgain();
+	};
+	device.createRenderPipelineAsync = (/** @type {any} */ d) => {
+		const ours = String(d?.label ?? '').startsWith('renderPipeline_'); // three's; the hair lines look after their own
+		if (ours && breakNext) {
+			breakNext = false;
+			d = { ...d, fragment: { ...d.fragment, targets: [{ format: 'no-such-format' }] } };
+		}
+		try {
+			const made = make(d);
+			if (ours) made.catch(wrong);
+			return made;
+		} catch (e) {
+			if (ours) wrong(e);
+			throw e;
+		}
+	};
+}
+
+function startAgain() {
+	if (busy || !wanted) return;
+	void inTurn(() => teardown('prepared wrong').then(() => (wanted ? enter() : null)));
+}
+
+/** the last wish: on or off. A start that is not wanted any more takes itself away */
+let wanted = false;
+/** One switch at a time, in the order they were asked. The sign that one is running is taken away by the last one only: the first to end took it away for all, and the next start ran
+ * into the leaving before it, with two canvases left in the page. @param {() => any} step @returns {Promise<any>} */
+function inTurn(step) {
+	const p = busy ? busy.then(step) : Promise.resolve(step());
+	const mine = p.then(
+		() => {},
+		() => {}
+	).then(() => {
+		if (busy === mine) busy = null;
+	});
+	busy = mine;
+	return p;
+}
+
 /** e2e (G30): the next start's device behaves like one whose instance the browser dropped mid-start */
 let dropOnNextStart = false;
 
@@ -276,7 +369,7 @@ function dropInstance(device) {
 
 /** @param {string} reason a short plain sentence */
 async function fail(reason) {
-	if (live?.failing) return;
+	if (live?.failing || (live?.redo && reason !== LOST)) return; // it starts again anyway
 	// G30: already off for a failure (a late rejection after the teardown, a second catch): said once
 	if (!live && cinematicDisabled.reason) return;
 	if (live) live.failing = true;
@@ -296,10 +389,9 @@ export function enterCinematic(ctx) {
 	// a second ask (the boot's own, a press) that waited for a start that failed: off is off for the session, and that
 	// start is still giving the standard view back
 	if (cinematicDisabled.reason) return Promise.resolve(null);
-	if (busy) return busy.then(() => (live ? true : enterCinematic(ctx)));
-	if (live) return Promise.resolve(true);
-	busy = enter().finally(() => (busy = null));
-	return busy;
+	wanted = true;
+	if (live && !busy) return Promise.resolve(true);
+	return inTurn(() => (cinematicDisabled.reason || !wanted ? null : live ? true : enter()));
 }
 
 async function enter() {
@@ -311,9 +403,12 @@ async function enter() {
 		log.errors.push({ at: Math.round(now()), msg: String(/** @type {any} */ (e)?.message ?? e).slice(0, 300), stack: String(/** @type {any} */ (e)?.stack ?? '').split('\n').slice(1, 7).join(' | ').slice(0, 900) });
 		await fail(reasonOf(e, NO_COMPILE));
 		return null;
+	} finally {
+		dropLastPicture(); // the first picture is there, or none comes
 	}
 }
 
+/** @returns {Promise<any>} */
 async function enterSteps() {
 	const gl = app?.gl;
 	const scene = app?.scene;
@@ -331,8 +426,13 @@ async function enterSteps() {
 		return null;
 	}
 	t.imported = now();
+	if (!wanted) return patchState({ mode: 'off' }), null;
 	// 1. what lives only on the WebGL context, copied out while it is alive
 	const env = captureEnvironment(gl, scene);
+	if (app?.cover) {
+		app.cover = false; // once: a start that begins again has no picture to keep
+		await keepLastPicture(gl);
+	}
 	// 2. the WebGL renderer's GPU state goes (one renderer in memory at a time), and with it its generation's
 	//    dispose listeners on every live object (render/generations.js: the ~3 MB-per-trip leak)
 	const glDied = glGenerationEnding(gl, scene);
@@ -345,12 +445,12 @@ async function enterSteps() {
 	canvas.id = 'cinematic-canvas';
 	canvas.setAttribute('aria-hidden', 'true');
 	canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:block';
-	glCanvas.parentElement.appendChild(canvas);
+	glCanvas.parentElement.insertBefore(canvas, lastPicture());
 	glCanvas.style.opacity = '0';
 	const gpuEra = gpuGenerationStarting();
 	/** @type {any} */
 	const r = new W.WebGPURenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
-	live = { W, T, r, gpuEra, gl, scene, canvas, glCanvas, env, built: null, swap: null, labels: null, fx: null, water: null, ro: null, errors: [], frames: 0, last: 0, drop: createDropWatch(), drops: 0, meter: createCostMeter(), settle: 0, costPending: false, mask: null, rebuilding: false, failing: false, camera: cam, t };
+	live = { W, T, r, gpuEra, gl, scene, canvas, glCanvas, env, built: null, old: new Set(), swap: null, labels: null, fx: null, water: null, ro: null, errors: [], frames: 0, last: 0, drop: createDropWatch(), drops: 0, meter: createCostMeter(), settle: 0, costPending: false, mask: null, rebuilding: false, failing: false, camera: cam, t };
 	r.onDeviceLost = (/** @type {any} */ info) => {
 		log.errors.push({ at: Math.round(now()), lost: String(info?.message ?? info?.reason ?? '') });
 		void fail(LOST);
@@ -364,11 +464,16 @@ async function enterSteps() {
 	}
 	t.init = now();
 	if (!live) return null;
+	if (!wanted) return await teardown('not wanted'), null;
 	if (dropOnNextStart) {
 		dropOnNextStart = false;
 		if (r.backend?.device) dropInstance(r.backend.device);
 	}
 	guardDevice(r.backend?.device, live);
+	hairInOnePiece(r);
+	keepPrograms(r);
+	/** @type {any} */ (r).preparesNothing = plain;
+	watchPreparing(r.backend?.device, live);
 	r.backend?.device?.addEventListener?.('uncapturederror', (/** @type {any} */ ev) => {
 		const msg = String(ev?.error?.message ?? ev).slice(0, 600);
 		if (log.errors.length < 200) log.errors.push({ at: Math.round(now()), msg });
@@ -409,6 +514,8 @@ async function enterSteps() {
 	live.wet.scan();
 	live.fx = createFxCover({ W, T, scene, glCanvas, wet: live.wet });
 	live.fx.scan();
+	live.lines = app?.noHairLines ? null : createHairLines({ W, T, renderer: r, scene, strandNodes }); // long hair up close (Basic keeps the ribbons)
+	live.lines?.scan();
 	live.relief = createReliefCover({ W, T, scene, wet: live.wet }); // deep relief: the marked materials' nodes
 	live.relief.scan();
 	// C2-3: water surfaces and tank bodies drawn through TSL (also before the stand-ins)
@@ -429,8 +536,11 @@ async function enterSteps() {
 		// it failed meanwhile: the scene is given back, nothing may compile it any more
 		if (!live || live.failing) return void built.dispose(), null;
 		live.built = built;
-		live.compiling = compileAsync(r, scene, cam);
+		// the programs of the hair lines come after the first pictures (hairLines.js render): until then the ribbons draw all hair
+		live.compiling = plain ? compileAsync(r, scene, cam) : built.prepare(scene);
 		await live.compiling;
+		r.setRenderTarget(null);
+		r.setMRT(null);
 		if (live) live.compiling = null;
 	} catch (e) {
 		log.errors.push({ at: Math.round(now()), msg: String(/** @type {any} */ (e)?.message ?? e).slice(0, 300), stack: String(/** @type {any} */ (e)?.stack ?? '').split('\n').slice(1, 7).join(' | ').slice(0, 900) });
@@ -438,6 +548,8 @@ async function enterSteps() {
 		return null;
 	}
 	if (!live || live.failing) return null;
+	if (!wanted) return await teardown('not wanted'), null;
+	if (live.redo) return await teardown('prepared wrong'), enterSteps();
 	t.compiled = now();
 	// 4. threlte's render task hands its frames to this renderer
 	const first = new Promise((resolve) => (live.onFirst = resolve));
@@ -456,6 +568,8 @@ async function enterSteps() {
 		quality: live.built.quality
 	};
 	log.switches.push(rec);
+	live.shown = true;
+	if (live.redo) setTimeout(startAgain);
 	return rec;
 }
 
@@ -465,8 +579,8 @@ function currentPlan() {
 	return lightingPlan({ asked: p.quality, pixels: live ? drawnPixels(live.r, live.glCanvas) : 0, drops: live?.drops ?? 0, reflections: p.reflections, globalLight: p.globalLight });
 }
 
-/** does the scene hold an object with baked light now (the pipeline reads the mask only then) */
-const bakedNow = () => (live?.mask?.count() ?? 0) > 0;
+/** The picture reads the mask of hair and baked light from the start: put together again at the first hair, it made every program of the scene anew. It costs no texture (the velocity's spare channel) */
+const bakedNow = () => !live?.mask?.offForTest;
 
 /** @param {ReturnType<typeof lightingPlan>} pl */
 async function build(pl) {
@@ -474,8 +588,9 @@ async function build(pl) {
 	// the water pass and the underwater look exist only while there is water to draw: a scene with none gets the
 	// pipeline it had before C2-3, unchanged (draw() rebuilds when water appears or goes)
 	const withWater = !!live.water && live.water.count > 0;
-	const b = await buildPipeline({ W: live.W, T: live.T, renderer: live.r, scene: live.scene, camera: live.camera, quality: pl.quality, lighting: pl, baked, outline: viewSelection, fx: live.fx, water: withWater ? live.water : null });
-	return Object.assign(b, { key: planKey(pl, baked), plan: pl, withWater });
+	const withLines = !!live.lines && pl.quality !== 'basic';
+	const b = await buildPipeline({ W: live.W, T: live.T, renderer: live.r, scene: live.scene, camera: live.camera, quality: pl.quality, lighting: pl, baked, outline: viewSelection, fx: live.fx, water: withWater ? live.water : null, lines: withLines ? live.lines : null });
+	return Object.assign(b, { key: planKey(pl, baked), plan: pl, withWater, withLines });
 }
 
 /**
@@ -492,6 +607,9 @@ function createBakeMask(T, scene) {
 	const marked = new Set();
 	/** @param {any} m */
 	const isBaked = (m) => m?.lightMap?.userData?.bake === true;
+	/** hair carries its own shade between the locks (hairCover.js `under`), as in the standard view: the screen AO on top
+	 * shaded it twice, and only the ribbons, never the lines laid over the picture @param {any} o */
+	const ownShade = (o) => o.name === 'hair-strands' && !!o.strandUniforms;
 	const api = {
 		/** e2e (106): the counterfactual run, the mask switched off and kept off */
 		offForTest: false,
@@ -502,7 +620,7 @@ function createBakeMask(T, scene) {
 			const seen = new Set();
 			scene.traverse((/** @type {any} */ o) => {
 				if (!o.isMesh) return;
-				for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (isBaked(m)) seen.add(m);
+				for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (isBaked(m) || ownShade(o)) seen.add(m);
 			});
 			let changed = false;
 			for (const m of seen) {
@@ -534,6 +652,20 @@ function createBakeMask(T, scene) {
 	return api;
 }
 
+/** The old picture's targets go once nothing is prepared for them any more: thrown away under a head whose programs were being made, those came out wrong and the view started again
+ * @param {any} g @param {any} old */
+function retire(g, old) {
+	const until = now() + 10000;
+	g.old.add(old);
+	const look = () => {
+		if (!g.old.has(old)) return;
+		if (live === g && now() < until && (fine.making > 0 || g.lines?.preparing())) return void setTimeout(look, 200);
+		g.old.delete(old);
+		old.dispose();
+	};
+	look();
+}
+
 /** a new pipeline beside the old one (the old keeps drawing until the new one is ready) */
 async function rebuild() {
 	if (!live || live.rebuilding) return;
@@ -544,7 +676,7 @@ async function rebuild() {
 		if (!live) return next.dispose();
 		const old = live.built;
 		live.built = next;
-		old?.dispose();
+		if (old) retire(live, old);
 		live.drop.reset();
 		// the first frames of a new pipeline compile: not what the passes cost
 		live.settle = live.frames + 30;
@@ -568,17 +700,23 @@ function syncRenderer() {
 /** one frame, from threlte's render task @param {number} _delta */
 function draw(_delta) {
 	const g = live;
-	if (!g?.built || g.failing) return;
+	if (!g?.built || g.failing || g.redo) return;
 	const c = app?.camera() || g.camera;
 	if (c !== g.camera) {
 		g.camera = c;
 		void rebuild();
 	}
 	syncRenderer();
+	// what is being prepared beside the drawing leaves its own target and outputs set between its steps
+	g.r.setRenderTarget(null);
+	g.r.setMRT(null);
 	const a = now();
 	// every frame: a burst fires and is gone in half a second, so its twin must exist the frame it appears
 	g.wet?.scan();
 	g.fx?.scan();
+	if (g.lines?.scan()) g.mask?.scan(); // before its programs are made, not a second later
+	// the first hair (or baked light) came, or the last went: the picture is put together with its mask, or without. Left out, the screen's shade lay on the hair's own: spikes were pale and flat
+	if (g.built.baked !== bakedNow() && !g.rebuilding) void rebuild();
 	g.relief?.scan();
 	try {
 		g.water?.scan();
@@ -594,6 +732,7 @@ function draw(_delta) {
 	}
 	try {
 		g.water?.beforeRender();
+		if (!g.built.withLines) g.lines?.rest(); // here, not when it is built: until then the old pipeline takes the hair for its lines
 		renderHeldShadows(g.scene, g.camera, () => g.built.render());
 	} catch (e) {
 		if (log.errors.length < 200) log.errors.push({ at: Math.round(a), render: String(/** @type {any} */ (e)?.message ?? e).slice(0, 300) });
@@ -605,8 +744,9 @@ function draw(_delta) {
 		log.frames.push(ms);
 		if (log.frames.length > 6000) log.frames.splice(0, 3000);
 		// a film waits for each picture: slow is no reason to draw it worse, nor for a step in the middle of it
+		if (loading() || fine.making > 0) g.quiet = a + OPENING_MS;
 		if (filming()) g.drop.reset();
-		else if (g.drop.feed(ms, a) && g.built.plan.steps > 0 && !g.rebuilding) {
+		else if (g.drop.feed(ms, a, a < (g.quiet ?? 0)) && g.built.plan.steps > 0 && !g.rebuilding) {
 			g.drops++;
 			void rebuild();
 		}
@@ -656,8 +796,7 @@ function sampleCost(g, a) {
 function rescan(g) {
 	const before = notShownText(shownKinds(g.swap));
 	g.swap.scan();
-	// a bake applied or removed while the view is on: the mask joins or leaves the pipeline
-	if (g.mask?.scan() && g.built && g.built.baked !== bakedNow()) void rebuild();
+	g.mask?.scan(); // a bake applied or removed while the view is on: draw() puts the mask in or takes it out
 	g.labels?.scan(g.scene);
 	const after = notShownText(shownKinds(g.swap));
 	if (after !== before) patchState({ notShown: after });
@@ -665,13 +804,13 @@ function rescan(g) {
 
 /** turn the view off (the standard view draws again) @param {{ reason?: string }} [o] */
 export function leaveCinematic(o = {}) {
-	const p = (busy ?? Promise.resolve()).then(() => teardown(o.reason ?? null));
-	busy = p.finally(() => (busy = null));
-	return p;
+	wanted = false;
+	return inTurn(() => (wanted ? null : teardown(o.reason ?? null)));
 }
 
 /** @param {string | null} reason */
 async function teardown(reason) {
+	dropLastPicture();
 	const g = live;
 	if (!g) {
 		patchState({ mode: 'off' });
@@ -684,7 +823,10 @@ async function teardown(reason) {
 	g.onFirst?.();
 	g.ro?.disconnect();
 	await stopCompile(g.r, g.compiling); // before anything of the scene is given back
+	for (const b of g.old) b.dispose();
+	g.old.clear();
 	g.built?.dispose();
+	g.lines?.dispose();
 	g.fx?.undo();
 	g.relief?.undo();
 	g.wet?.undo();
@@ -816,6 +958,7 @@ export async function viewStill(plan) {
  * @param {any} g @param {any} built */
 function renderWith(g, built) {
 	g.water?.beforeRender();
+	if (!built.withLines) g.lines?.rest();
 	try {
 		renderHeldShadows(g.scene, g.camera, () => built.render());
 	} finally {
@@ -838,6 +981,8 @@ export function cinematicDebug(reset = false) {
 		lighting: live?.built?.lighting ?? null,
 		planKey: live?.built?.key ?? null,
 		baked: live?.mask?.count() ?? 0,
+		/** is the picture put together with that mask? */
+		masked: !!live?.built?.baked,
 		costSamples: live?.meter?.counts() ?? null,
 		frames: { n: f.length, median: quantile(f, 0.5), p95: quantile(f, 0.95) },
 		switches: log.switches.slice(-40),
@@ -845,6 +990,7 @@ export function cinematicDebug(reset = false) {
 		memory: live ? { ...live.r.info.memory } : null,
 		labels: live?.labels ? live.labels.stats() : null,
 		fx: live?.fx ? live.fx.stats() : null,
+		hairLines: live?.lines?.state ?? null,
 		relief: live?.relief ? live.relief.stats() : null,
 		water: live?.water ? live.water.stats() : null,
 		wet: live?.wet ? live.wet.stats() : null,
@@ -880,6 +1026,13 @@ export async function loseDeviceForTest() {
 export function dropInstanceOnNextStartForTest() {
 	dropOnNextStart = true;
 }
+
+/** e2e: the next program prepared beside the drawing is a wrong one; what came of it */
+export function breakNextPreparationForTest() {
+	breakNext = true;
+	plain = false;
+}
+export const preparesNothing = () => plain;
 
 /** e2e: a compile failure, simulated (what D3D11 / FXC reports) */
 export async function failCompileForTest() {

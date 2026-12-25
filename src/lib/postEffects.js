@@ -40,7 +40,7 @@ import { get, writable } from 'svelte/store';
 import { isLocked } from '../stores/sceneStore';
 import { TRAAPass } from './post/traaPass.js';
 import { traaActive } from './post/traaCore.js';
-import { fixHalfResTargets } from './n8aoHalfRes.js';
+import { fixHalfResTargets, spareHair } from './n8aoHalfRes.js';
 import { fine } from './render/view.js';
 
 // 102-boot-diet-2 (Row 2): N8AO (~75 KB gz, most of it an inlined noise texture) loads ON DEMAND -- it was on
@@ -264,7 +264,7 @@ registerPostEffect('ao', {
 			void loadN8ao().catch(() => {});
 			return null;
 		}
-		const pass = fixHalfResTargets(new N8AOPostPass(ctx.scene, ctx.camera, ctx.width, ctx.height));
+		const pass = spareHair(fixHalfResTargets(new N8AOPostPass(ctx.scene, ctx.camera, ctx.width, ctx.height)), fine);
 		pass.configuration.aoRadius = num(params.aoRadius, 1.5);
 		pass.configuration.intensity = pass.tpIntensity = num(params.intensity, 2.5);
 		pass.configuration.distanceFalloff = num(params.distanceFalloff, 1.0);

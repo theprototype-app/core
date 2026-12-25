@@ -696,6 +696,9 @@ function sweepPartsModels(time) {
 		visit(child);
 		// 199: a parts model standing INSIDE a group (grouped after it was animated, or imported into one) is one
 		// too: only the top level was swept, so after a load its clips were never bound again
+		if (child.children.length) child.traverse((/** @type {any} */ o) => {
+			if (o !== child && o.userData?.attachTo && !socketFollowers.has(o.uuid)) syncSocketFollower(o);
+		});
 		if (child.children.length) child.traverse((/** @type {any} */ o) => o !== child && (o.userData?.clipRefs || o.userData?.animGraph || mixers.has(o.uuid)) && visit(o));
 	}
 	for (const [uuid, record] of mixers) if (record.parts && !group.getObjectByProperty('uuid', uuid)) dropPartsRecord(uuid, record);
@@ -1229,6 +1232,9 @@ export function syncSocketFollower(object) {
 	else socketFollowers.delete(object?.uuid);
 }
 
+/** the node a socket names; '' = the model itself, whatever it is called by then @param {any} model @param {string} socket */
+const socketNode = (model, socket) => (socket === '' ? model : (model?.getObjectByName(socket) ?? model?.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(socket))));
+
 /**
  * Attach an object to a model's socket (a named node), or detach it (`socket` null). `snap` puts
  * it ON the socket; otherwise it keeps where it stands relative to the socket. Applied here and —
@@ -1246,9 +1252,9 @@ export function attachToSocket(itemUuid, modelUuid, socket, opts = {}) {
 	/** @type {any} */
 	let after = null;
 	if (opts.spec !== undefined) after = opts.spec;
-	else if (modelUuid && socket) {
+	else if (modelUuid && typeof socket === 'string') {
 		const model = group.getObjectByProperty('uuid', modelUuid);
-		const node = model?.getObjectByName(socket) ?? model?.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(socket));
+		const node = socketNode(model, socket);
 		if (!model || !node || model === item || item.getObjectByProperty('uuid', model.uuid)) return false;
 		let offset = [0, 0, 0, 0, 0, 0, 1];
 		if (!opts.snap) {
@@ -1260,7 +1266,7 @@ export function attachToSocket(itemUuid, modelUuid, socket, opts = {}) {
 			rel.decompose(p, q, new THREE.Vector3());
 			offset = [...p.toArray(), ...q.toArray()];
 		}
-		after = { uuid: model.uuid, socket: node.name, offset };
+		after = { uuid: model.uuid, socket: node === model ? '' : node.name, offset };
 	}
 	if (JSON.stringify(before) === JSON.stringify(after)) return false;
 	if (after) item.userData.attachTo = after;
@@ -1307,9 +1313,10 @@ function followSockets() {
 	for (const [uuid, a] of socketFollowers) {
 		const obj = group.getObjectByProperty('uuid', uuid);
 		const model = group.getObjectByProperty('uuid', a.uuid);
-		const socket = model?.getObjectByName(a.socket) ?? model?.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(a.socket));
+		const socket = socketNode(model, a.socket);
 		if (!obj || !socket || obj.userData?.attachTo?.uuid !== a.uuid) {
-			if (!obj || !obj.userData?.attachTo) socketFollowers.delete(uuid);
+			if (!obj) socketFollowers.delete(uuid);
+			else syncSocketFollower(obj); // it names another model by now, or none
 			continue;
 		}
 		socket.updateWorldMatrix(true, false);

@@ -1260,6 +1260,16 @@ export function renameObject(uuid, name) {
 }
 
 /**
+ * The rigged model `object` is, or is a part of: null for anything else. Such a model is saved and sent as its FILE, so an
+ * object put under it would be in no save and reach nobody who joins later.
+ * @param {any} object @returns {any}
+ */
+export function riggedModelOf(object) {
+	for (let o = object; o; o = o.parent) if (importsModule?.hasAnimatedImport(o.uuid)) return o;
+	return null;
+}
+
+/**
  * Move an object into a group ('up' = one level up, 'root' = all the way to
  * the scene root). Replicates through the existing `group` message; the root
  * case walks up one replicated hop at a time because the root group's uuid
@@ -1275,6 +1285,8 @@ export function moveObjectToGroup(uuid, target, opts = /** @type {{anyParent?: b
 	const fromParent = object.parent === group ? 'root' : object.parent?.uuid;
 
 	if (target === 'root') {
+		// out of everything: it lets go of the model it follows too
+		if (object.userData?.attachTo) importsModule?.attachToSocket(uuid, null, null);
 		while (object.parent && object.parent !== group) {
 			const destination = object.parent.parent;
 			if (peer) peer.send({ type: 'group', uuid: uuid, group: 'up' });
@@ -1296,6 +1308,16 @@ export function moveObjectToGroup(uuid, target, opts = /** @type {{anyParent?: b
 		while (ancestor) {
 			if (ancestor === object) return;
 			ancestor = ancestor.parent;
+		}
+		// onto a rigged model or one of its bones: it follows that part (Attach to Socket) and stays an object of its own,
+		// which is saved, sent and undone like any other
+		const model = riggedModelOf(destination);
+		if (model && riggedModelOf(object) !== model) {
+			let part = destination;
+			while (part !== model && !part.name) part = part.parent;
+			if (importsModule.attachToSocket(uuid, model.uuid, part === model ? '' : part.name))
+				showToast('"' + (object.name || 'The object') + '" follows "' + (part.name || 'the model') + '" now. Drag it to the top level of the list to let go.');
+			return;
 		}
 		toggleExpand.set(destination.uuid);
 		if (peer) peer.send({ type: 'group', uuid: uuid, group: destination.uuid });
@@ -1340,7 +1362,7 @@ export function moveObjectsToParent(uuids, target) {
 	if (!group || !destination) return 0;
 	const movable = uuids.filter((uuid) => {
 		const object = group.getObjectByProperty('uuid', uuid);
-		if (!object || object === destination || object.parent === destination) return false;
+		if (!object || object === destination || (object.parent === destination && !(target === 'root' && object.userData?.attachTo))) return false;
 		for (let up = destination; up; up = up.parent) if (up === object) return false; // into itself
 		return canEditObject(object);
 	});

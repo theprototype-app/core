@@ -84,23 +84,32 @@ describe('a playing object is stored at its base pose', () => {
 });
 describe('moved with the gizmo after its clip stopped', () => {
 	const save = async () => (await import('../../src/lib/sessionFormat.js')).buildSessionPayload('x', { thumbnail: false });
+	const pose = (o) => ({ pos: o.position.toArray(), rot: o.rotation.toArray(), scale: o.scale.toArray() });
+	/** a gizmo drag as the app records it when it is let go (Scene.svelte) */
+	const drag = (o, change) => {
+		const before = pose(o);
+		change();
+		o.updateMatrix(); o.updateMatrixWorld(true);
+		history.recordTransform({ uuid: o.uuid, before, after: pose(o) });
+	};
 	const moved = (how = 'stop') => {
 		const o = playing();
 		anim[how]('BOX');
 		vi.useRealTimers();
-		o.position.y = 9; o.rotation.y = 0.5; o.updateMatrix(); o.updateMatrixWorld(true);
-		return o;
+		const shown = o.position.y;
+		drag(o, () => { o.position.y = 9; o.rotation.y = 0.5; });
+		return { o, base: how === 'pause' ? 9 - shown : 9 }; // paused: the whole movement goes with the object
 	};
 	for (const how of ['stop', 'pause'])
 		it(how + ': a save stores the new place, twice over, and the object stays there', async () => {
-			const o = moved(how);
-			expect(y((await save()).objects[0])).toBeCloseTo(9, 3);
+			const { o, base } = moved(how);
+			expect(y((await save()).objects[0])).toBeCloseTo(base, 3);
 			expect([o.position.y, o.rotation.y]).toEqual([9, 0.5]);
-			expect(y((await save()).objects[0])).toBeCloseTo(9, 3);
+			expect(y((await save()).objects[0])).toBeCloseTo(base, 3);
 			expect(o.position.y).toBe(9);
 		});
 	it('an undo step of something else leaves it there', () => {
-		const o = moved();
+		const { o } = moved();
 		const other = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
 		get(objectsGroup).add(other);
 		history.captureObjectSnapshot(other);
@@ -120,7 +129,7 @@ describe('moved with the gizmo after its clip stopped', () => {
 		vi.useRealTimers();
 		anim.animations.update((all) => { all.BOX.clips.default.tracks.push({ id: 's', channel: 'scale', keys: [{ t: 0, v: 1 }] }, { id: 'r', channel: 'rot.y', keys: [{ t: 0, v: 0 }] }); return { ...all }; });
 		anim.play('BOX'); anim.stop('BOX');
-		o.scale.setScalar(2); o.rotation.y = 0.5; o.updateMatrix();
+		drag(o, () => { o.scale.setScalar(2); o.rotation.y = 0.5; });
 		await save();
 		expect([o.scale.x, o.rotation.y]).toEqual([2, 0.5]);
 		expect(new THREE.Vector3().setFromMatrixScale(new THREE.Matrix4().fromArray((await save()).objects[0].object.matrix)).x).toBeCloseTo(2, 3);

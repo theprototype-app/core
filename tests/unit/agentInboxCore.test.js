@@ -254,6 +254,33 @@ describe('agent inbox: replies, terminal turns, asks', () => {
 		expect(inbox.gate('create_objects', true)).toBeNull();
 	});
 
+	it('a word to somebody else is a message of its own: the request it came in stays open and keeps its answer', async () => {
+		for (const started of [true, false]) {
+			const { inbox, sent } = fake();
+			inbox.receive('ed1', req());
+			await inbox.next(10);
+			const texts = () => sent.filter((m) => m.text !== undefined).map((m) => [m.to, m.replyTo ?? null, m.text]);
+			if (started) inbox.reply({ text: 'Working on it.' });
+			expect(inbox.reply({ to: 'VIEW1', text: 'Eddie asked for trees.', final: true }).ok).toBe(true);
+			expect(texts().at(-1)).toEqual(['view1', null, 'Eddie asked for trees.']);
+			expect(inbox.state().current?.done).toBe(false);
+			inbox.reply({ text: 'Done.', final: true });
+			expect(texts().at(-1)).toEqual(['ed1', 'r1', started ? 'Working on it.\n\nDone.' : 'Done.']);
+			expect(inbox.state().current?.done).toBe(true);
+		}
+	});
+
+	it('to the person who asked it is the answer, as without a name; a Stop holds for everybody', async () => {
+		const { inbox, sent } = fake();
+		inbox.receive('ed1', req());
+		await inbox.next(10);
+		inbox.reply({ text: 'One.' });
+		inbox.reply({ to: 'ed1', text: 'Two.' });
+		expect(sent.filter((m) => m.text !== undefined).at(-1)).toMatchObject({ to: 'ed1', replyTo: 'r1', text: 'One.\n\nTwo.' });
+		inbox.receive('ed1', { type: 'agentchat', cancel: 'r1', to: 'agent1' });
+		expect(inbox.reply({ to: 'view1', text: 'still going' })).toMatchObject({ ok: false, cancelled: true });
+	});
+
 	it('a reply with no app request running is tagged via cli', () => {
 		const { inbox, sent } = fake();
 		inbox.reply({ text: 'hello from the terminal', final: true });

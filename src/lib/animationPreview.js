@@ -3,16 +3,17 @@ import { filmSeconds } from './filmClock.js';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 import { writable, get } from 'svelte/store';
 import { easeSegment, sampleLegacyKeys } from './curveCore.js'; // 102 M8: one evaluation
-import { objectsGroup, TControls } from '../stores/sceneStore';
+import { objectsGroup } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
 import { syncedAnimations } from '../stores/flowStore';
 import {
+	registerHandFollower,
 	suspendAnimation,
 	resumeAnimation,
 	fireAnimFinished as notifyClipFinished,
 	fireAnimMarker as notifyMarker
 } from './flowRuntime';
-import { recordEntry, registerHistoryKind, registerHistoryMerge, sameJson } from './history';
+import { recordEntry, registerRestMover, registerHistoryKind, registerHistoryMerge, sameJson } from './history';
 import { retryUntilOpen } from './netBackoff.js';
 import { registerPosePark } from './parkHooks.js';
 import { setLatticeChannel, clearLatticeChannels, latticeChannelApplies, latticeChannelValue } from './lattice/latticeRuntime.js'; // 111 deform
@@ -847,6 +848,33 @@ function rebaseIfMoved(uuid, object, clip) {
 	posedPositions.delete(uuid);
 }
 
+/** the turn and size an object shows, as one row @param {any} o @returns {number[]} */
+const turnOf = (o) => [o.rotation.x, o.rotation.y, o.rotation.z, o.scale.x, o.scale.y, o.scale.z];
+/**
+ * Somebody moved, turned or sized the object since its clip was stopped or paused: the base takes the same change, so a
+ * save keeps it, the object stays where it was dropped and the movement goes with it. Told by a recorded step, its undo
+ * and another person's move (flowRuntime.noteHandMove), never guessed: physics and the Timeline move objects too.
+ * Not while the clip plays (its pose is the clip's) or while auto-key records (the change becomes keys).
+ * @param {string} uuid
+ */
+export function followHand(uuid) {
+	const base = bases.get(uuid);
+	const object = base ? objectFor(uuid) : null;
+	if (!base || !object || get(playback)[uuid]?.playing || get(autoKeyFor) === uuid) return;
+	const at = object.position.toArray(), turn = turnOf(object);
+	const from = posedPositions.get(uuid) ?? at, last = posedTurns.get(uuid), was = last ? [...last.rot, ...last.scale] : turn;
+	const by = (/** @type {number} */ a, /** @type {number} */ b) => (Math.abs(a - b) > 1e-4 ? a - b : 0);
+	for (let i = 0; i < 3; i++) {
+		base.pos[i] += by(at[i], num(from[i]));
+		base.rot[i] += by(turn[i], was[i]);
+		if (by(turn[i + 3], was[i + 3]) && was[i + 3]) base.scale[i] *= turn[i + 3] / was[i + 3];
+	}
+	if (posedPositions.has(uuid)) posedPositions.set(uuid, at);
+	noteTurn(uuid, object);
+}
+
+registerHandFollower(followHand);
+
 /** The position `poseAt` last wrote per object — the reference rebaseIfMoved
  * compares against. @type {Map<string, number[]>} */
 const posedPositions = new Map();
@@ -855,28 +883,11 @@ const posedTurns = new Map();
 /** What stands now was put there by a clip (or is recorded in it): no move of the user's. @param {any} object */
 function notePosed(object) {
 	posedPositions.set(object.uuid, object.position.toArray());
-	posedTurns.set(object.uuid, { rot: object.rotation.toArray().slice(0, 3), scale: object.scale.toArray() });
+	noteTurn(object.uuid, object);
 }
-
-/**
- * The gizmo wrote the transform of an object whose clip stands still, and nobody told the clip: a save would put the
- * object back at the old base and store that. What differs from the last written pose is the user's, so it becomes the
- * base (as an edit does, adoptEditedPose). Not in the middle of a drag: auto-key still measures that one.
- * @param {string} uuid @param {any} object
- */
-function adoptMoved(uuid, object) {
-	const pos = posedPositions.get(uuid);
-	const turn = posedTurns.get(uuid);
-	/** @type {any} */
-	const gizmo = get(TControls);
-	if (!pos || !turn || get(playback)[uuid]?.playing || (gizmo?.dragging && gizmo.object === object)) return;
-	const differs = (/** @type {number[]} */ a, /** @type {any[]} */ b) => a.some((v, i) => Math.abs(v - b[i]) > 1e-4);
-	const changed = {
-		pos: differs(pos, object.position.toArray()),
-		rot: differs(turn.rot, object.rotation.toArray()),
-		scale: differs(turn.scale, object.scale.toArray())
-	};
-	if (changed.pos || changed.rot || changed.scale) adoptEditedPose(uuid, changed);
+/** the turn and size alone @param {string} uuid @param {any} object */
+function noteTurn(uuid, object) {
+	posedTurns.set(uuid, { rot: object.rotation.toArray().slice(0, 3), scale: object.scale.toArray() });
 }
 
 /**
@@ -934,6 +945,7 @@ export function adoptEditedPose(uuid, changed) {
 	}
 	if (changed.rot) base.rot = [object.rotation.x, object.rotation.y, object.rotation.z];
 	if (changed.scale) base.scale = object.scale.toArray();
+	if (changed.rot || changed.scale) noteTurn(uuid, object);
 }
 
 /** @param {string} uuid */
@@ -947,6 +959,56 @@ function releaseBase(uuid) {
 	posedPositions.delete(uuid); // nothing is posed any more (rebaseIfMoved)
 	posedTurns.delete(uuid);
 	resumeAnimation(uuid); // released pose becomes the new flow base (no-op if untracked)
+}
+
+/**
+ * The object's clips are about to go (undo, a peer, the last clip deleted): put it back where it stands and forget the
+ * stored pose. A base left behind would be written back by every later save, over whatever moved the object since.
+ * Call it BEFORE the set leaves the store: which channels are the clip's is read from there.
+ * @param {string} uuid
+ */
+function letGoOfClips(uuid) {
+	const object = objectFor(uuid);
+	// dragged since it was stopped: that place is the one to keep
+	if (object) rebaseIfMoved(uuid, object, /** @type {any} */ (clipOf(uuid, get(playback)[uuid]?.clipId)));
+	releaseBase(uuid);
+	clearHead(uuid);
+}
+
+/** what a clip goes on from after movingRest @type {Map<string, any>} */
+const resuming = new Map();
+
+/**
+ * Move an object that a clip holds, for good: `write` moves the place the movement plays FROM. Without this a playing
+ * clip puts its own pose back on the next frame, and a save keeps the old place. The clip steps back on every peer,
+ * the write (and its message) lands on the resting object, and the clip goes on from there at the time it was at.
+ * @param {string} uuid @param {() => void} write
+ */
+export function movingRest(uuid, write) {
+	const was = get(playback)[uuid];
+	if (!was || !bases.has(uuid)) return write();
+	resetPreview(uuid);
+	resuming.set(uuid, was);
+	write();
+	// after the rest of the step (the clip's own change is part of it); a caller that starts the clip itself was first
+	queueMicrotask(() => {
+		if (resuming.get(uuid) !== was) return; // a later step of the same moment took over
+		resuming.delete(uuid);
+		const object = objectFor(uuid);
+		if (!object || bases.has(uuid) || !clipOf(uuid, was.clipId) || (!was.playing && !was.pausedAt)) return;
+		ensureBase(uuid, object);
+		setPlay(uuid, { ...was, changedAt: undefined }, true);
+		posePaused(uuid);
+	});
+}
+registerRestMover(movingRest);
+
+/** The objects themselves are gone (a wipe): nothing to put back, only to forget. @param {string} uuid */
+function forgetBase(uuid) {
+	bases.delete(uuid);
+	posedPositions.delete(uuid);
+	posedTurns.delete(uuid);
+	resumeAnimation(uuid);
 }
 
 // --- posing ------------------------------------------------------------------
@@ -1275,6 +1337,7 @@ export function applyAnimData(data) {
 	if (incoming?.part && !objectFor(uuid)) markPartsDirty(); // its model is not here yet
 	const current = get(animations)[uuid];
 	if (incoming && current && num(current.changedAt) > num(incoming.changedAt)) return;
+	if (!incoming) letGoOfClips(uuid);
 	applyingRemote = true;
 	try {
 		animations.update((map) => {
@@ -1366,7 +1429,10 @@ export function sendAnimations(peerId, attempt = 0) {
 registerHistoryKind('anim', (entry, state) => {
 	const target = state === entry.before ? entry.beforeSet : entry.afterSet;
 	const set = normalizeAnimSet(target);
-	if (!set) stop(entry.uuid);
+	if (!set) {
+		letGoOfClips(entry.uuid); // before the stop, which would pose it once more
+		stop(entry.uuid);
+	}
 	animations.update((map) => {
 		const next = { ...map };
 		if (set) next[entry.uuid] = withPart(entry.uuid, { ...set, changedAt: sessionNow() });
@@ -1684,6 +1750,7 @@ export function deleteClip(uuid, clipId) {
 	if (!set || !set.clips[clipId]) return;
 	if (get(playback)[uuid]?.clipId === clipId) resetPreview(uuid);
 	if (Object.keys(set.clips).length <= 1) {
+		letGoOfClips(uuid);
 		const before = structuredClone(get(animations)[uuid] ?? null);
 		animations.update((map) => {
 			const next = { ...map };
@@ -2654,6 +2721,7 @@ export function copyAnimationsFrom(set, toUuid) {
 /** Forget an object's animation (scene wipe). @param {string} uuid */
 export function dropAnimation(uuid) {
 	stop(uuid);
+	forgetBase(uuid);
 	animations.update((map) => {
 		if (!(uuid in map)) return map;
 		const next = { ...map };
@@ -2675,7 +2743,7 @@ export function dropAllAnimations() {
 	playback.set({});
 	// the poses to go back to belong to the objects just wiped: an object that loads next under the same id
 	// (another version of this scene) must keep the place its own file gives it
-	bases.clear();
+	for (const uuid of [...bases.keys()]) forgetBase(uuid);
 	posedPositions.clear();
 	posedTurns.clear();
 }
@@ -2988,8 +3056,7 @@ export function parkAuthoredAtBase() {
 		const object = objectFor(uuid);
 		if (!object) continue;
 		followNow(uuid); // a save keeps an edit made since the last pose (it used to park the object back at the stale base)
-		adoptMoved(uuid, object);
-		if (!get(playback)[uuid]?.playing) stood.set(uuid, { pos: object.position.toArray(), rot: object.rotation.toArray(), scale: object.scale.toArray() });
+		if (!get(playback)[uuid]?.playing) stood.set(uuid, { pos: object.position.toArray(), rot: object.rotation.toArray(), scale: object.scale.toArray(), at: posedPositions.get(uuid), turn: posedTurns.get(uuid) });
 		restoreBase(object, base);
 		parked.push(uuid);
 		nodes.push(object, ...(base.nodes?.keys() ?? []));
@@ -3006,13 +3073,16 @@ export function parkAuthoredAtBase() {
 			if (!p || !clip || !object || !base) continue;
 			const elapsed = elapsedOf(p, syncedNow());
 			poseAt(object, clip, clipSecondsFor(clip, elapsed, !!p.reverse, p), base);
-			const was = p.playing ? null : stood.get(uuid);
+			// exactly what was on screen: a keyed turn or size is absolute, so the pose alone would take back what a hand did
+			const was = stood.get(uuid);
 			if (!was) continue;
 			object.position.fromArray(was.pos);
 			object.rotation.fromArray(was.rot);
 			object.scale.fromArray(was.scale);
 			object.updateMatrix();
-			notePosed(object);
+			// what the clip wrote last, not what shows: a drag still running is measured from it when its step is recorded
+			if (was.at) posedPositions.set(uuid, was.at);
+			if (was.turn) posedTurns.set(uuid, was.turn);
 		}
 	}, { nodes });
 }

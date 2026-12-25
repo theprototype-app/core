@@ -250,7 +250,7 @@ let triggerHistoryAt = 0;
  * replies (we dialled two peers) must not walk the epoch backwards.
  */
 export function markTriggerHistory() {
-	triggerHistoryAt = Math.max(triggerHistoryAt, syncedNow());
+	triggerHistoryAt = Math.max(triggerHistoryAt, cutoffOf(syncedNow()));
 }
 
 /**
@@ -260,24 +260,50 @@ export function markTriggerHistory() {
  * @param {number|null|undefined} stamp @returns {boolean}
  */
 function historicTrigger(stamp) {
-	return typeof stamp === 'number' && stamp < triggerHistoryAt;
+	return typeof stamp === 'number' && triggerHistoryAt > 0 && cutoffOf(stamp) < triggerHistoryAt;
 }
 
-/** test/debug view of the epoch. */
+/** test/debug view of the epoch, on the trigger clock (0 = none). */
 export function triggerHistoryEpoch() {
-	return triggerHistoryAt;
+	return triggerHistoryAt && stampOfCutoff(triggerHistoryAt);
+}
+
+/**
+ * THE TRIGGER CLOCK STARTS AT 0 AGAIN AT MIDNIGHT UTC, so a cutoff that is kept (the epoch, a node's first sight) is a
+ * session TIME in ms, never a stamp: compared as stamps, every pulse after midnight read as older than the node.
+ * @param {number} stamp @returns {number}
+ */
+function cutoffOf(stamp) {
+	return synced ? sessionMsOfStamp(stamp) : stamp * 1000;
+}
+/** @param {number} ms @returns {number} */
+function stampOfCutoff(ms) {
+	return synced ? toSyncedStamp(ms) : ms / 1000;
+}
+
+/** how far ahead of this peer's clock a real stamp may be (another peer's clock, a clock not corrected yet) */
+const STAMP_AHEAD_S = 120;
+/**
+ * Did stamp `a` happen after stamp `b`? Both are in the past, so one that lies ahead of now is from before midnight.
+ * @param {number} a @param {number} b @returns {boolean}
+ */
+function stampAfter(a, b) {
+	if (!synced) return a > b;
+	const ahead = logicNow() + STAMP_AHEAD_S;
+	const aYesterday = a > ahead,
+		bYesterday = b > ahead;
+	return aYesterday === bYesterday ? a > b : bYesterday;
 }
 
 // 25-E: THE CUTOFFS FOLLOW THE CLOCK. The epoch above and every `actionSeenAt` entry are
-// SESSION seconds recorded as local cutoffs, and a joiner records most of them during its
+// SESSION times recorded as local cutoffs, and a joiner records most of them during its
 // handshake — before its clock has been corrected onto the host's. A -90 s correction
 // would then leave every one of them 90 s in the future, so every live pulse would be
 // refused as older than the node acting on it. Shift them by the jump instead. A callback
 // registration, not a subscribe, so nothing here runs at module eval.
 onSessionClockJump((deltaMs) => {
-	const d = deltaMs / 1000;
-	if (triggerHistoryAt) triggerHistoryAt += d;
-	for (const [id, seen] of actionSeenAt) actionSeenAt.set(id, seen + d);
+	if (triggerHistoryAt) triggerHistoryAt += deltaMs;
+	for (const [id, seen] of actionSeenAt) actionSeenAt.set(id, seen + deltaMs);
 });
 
 /**
@@ -289,7 +315,7 @@ onSessionClockJump((deltaMs) => {
  * @param {any} node @param {number} time
  */
 function seeActionNode(node, time) {
-	if (!actionSeenAt.has(node.id)) actionSeenAt.set(node.id, time);
+	if (!actionSeenAt.has(node.id)) actionSeenAt.set(node.id, cutoffOf(time));
 }
 
 /**
@@ -305,7 +331,7 @@ function staleTrigger(node, stamp) {
 	// families one map instead of three.
 	if (historicTrigger(stamp)) return true;
 	const seenAt = actionSeenAt.get(node.id);
-	return seenAt !== undefined && stamp < seenAt;
+	return seenAt !== undefined && cutoffOf(stamp) < seenAt;
 }
 
 /**
@@ -2176,7 +2202,7 @@ function updateBehaviourInputs(time, ctx) {
 			}
 			if (staleTrigger(node, stamp)) {
 				behaviourInputStats.stale++;
-				behaviourInputStats.last = { key, stamp, seenAt: actionSeenAt.get(node.id), history: triggerHistoryAt, verdict: 'stale' };
+				behaviourInputStats.last = { key, stamp, seenAt: stampOfCutoff(actionSeenAt.get(node.id) ?? NaN), history: triggerHistoryEpoch(), verdict: 'stale' };
 				continue;
 			}
 			behaviourInputStats.offered++;
@@ -2184,7 +2210,7 @@ function updateBehaviourInputs(time, ctx) {
 			// results (a coin for the toucher, a score for the scorer) without guessing
 			const ok = behavioursRef.behaviourInput?.(node.id, handle, stamp, { by: stampOrigin(node.id, stamp, ctx, handle) });
 			if (!ok) behaviourInputStats.refused++;
-			behaviourInputStats.last = { key, stamp, seenAt: actionSeenAt.get(node.id), verdict: ok ? 'offered' : 'no such input' };
+			behaviourInputStats.last = { key, stamp, seenAt: stampOfCutoff(actionSeenAt.get(node.id) ?? NaN), verdict: ok ? 'offered' : 'no such input' };
 		}
 	}
 	for (const key of [...behaviourActed.keys()]) if (!live.has(key)) behaviourActed.delete(key);
@@ -2841,7 +2867,7 @@ function handleStamp(node, handle, ctx, seen = new Set()) {
 	for (const edge of edgesInto(edges, node.id)) {
 		if ((edge.targetHandle ?? null) !== handle) continue;
 		const stamp = stampOfSource(edge, ctx, seen);
-		if (typeof stamp === 'number' && (newest === null || stamp > newest)) newest = stamp;
+		if (typeof stamp === 'number' && (newest === null || stampAfter(stamp, newest))) newest = stamp;
 	}
 	return newest;
 }
@@ -3095,7 +3121,7 @@ function scriptEventMoment(node, key, time, ctx) {
 	let newest = null;
 	for (const edge of edgesInto(edges, node.id)) {
 		const stamp = stampOfSource(edge, ctx, new Set());
-		if (typeof stamp === 'number' && (newest === null || stamp > newest)) newest = stamp;
+		if (typeof stamp === 'number' && (newest === null || stampAfter(stamp, newest))) newest = stamp;
 	}
 	if (newest === null || newest > time || time - newest > SCRIPT_EVENT_ADOPT_S) return time;
 	const last = ctx.triggers[key]?.lastT;
@@ -3149,7 +3175,7 @@ function triggerStampFor(nodeId, ctx, alias = '') {
 		// derived - so reading the log directly here left those nodes unable to drive
 		// anything that acts on a trigger edge (hudscreen, setgamestate, playanim).
 		const stamp = stampOfSource(edge, ctx, new Set());
-		if (typeof stamp === 'number' && (newest === null || stamp > newest)) newest = stamp;
+		if (typeof stamp === 'number' && (newest === null || stampAfter(stamp, newest))) newest = stamp;
 	}
 	return newest;
 }
@@ -3499,6 +3525,15 @@ const sharedPark = outermostPark(() => {
 	};
 });
 
+/** a step moved the object by hand: a stopped clip's stored pose goes with it (animationPreview.followHand) @param {string} uuid */
+export const noteHandMove = (uuid) => handFollower?.(uuid);
+/** @type {((uuid: string) => void) | null} */
+let handFollower = null;
+/** @param {(uuid: string) => void} fn */
+export function registerHandFollower(fn) {
+	handFollower = fn;
+}
+
 /**
  * An external move (remote peer, undo, align-to-ground) just wrote the intended
  * transform directly to the object — adopt it as the new animation base instead
@@ -3506,6 +3541,7 @@ const sharedPark = outermostPark(() => {
  * @param {string} uuid
  */
 export function notifyExternalMove(uuid) {
+	noteHandMove(uuid);
 	if (!baseState.has(uuid) || suspended.has(uuid)) return;
 	const object = sceneObjects?.getObjectByProperty('uuid', uuid);
 	// `visible` stays the base's: a node that hides the object now is no wish of whoever moved it (setBaseVisible is)
@@ -4818,9 +4854,15 @@ function applyToggleAnim(object, base, anim, data, time, ctx) {
 	if (!door) {
 		// FIRST SIGHT: the saved state, never a replay of old presses (the actionSeenAt rule)
 		const at = Math.max(0, poseIndexOf(poses, data.state));
-		door = { st: { from: null, fromPose: null, to: at, start: -Infinity, end: -Infinity }, seen: { ...stamps }, arrived: null, moving: false, adopted: String(data.state ?? '') };
+		// at rest since now: Auto close counts from this moment
+		door = { st: { from: null, fromPose: null, to: at, start: time, end: time }, seen: { ...stamps }, arrived: null, moving: false, adopted: String(data.state ?? '') };
 		doors.set(anim.id, door);
 		seeActionNode(anim, time);
+	}
+	// midnight passed under a door (the clock starts at 0 again): its last move is from yesterday
+	if (synced && door.st.end - time > 43200) {
+		if (door.arrived !== null && door.arrived === door.st.end) door.arrived -= 86400;
+		door.st = { ...door.st, start: door.st.start - 86400, end: door.st.end - 86400 };
 	}
 	/** @type {{kind: any, t: number, pose?: any}[]} */
 	const events = [];
@@ -4829,7 +4871,7 @@ function applyToggleAnim(object, base, anim, data, time, ctx) {
 			// a LATE JOINER's restored trigger log is history (the door already stands where the
 			// host saved it): it moves nothing and pulses nothing — the shared staleTrigger rule
 			const fresh = !staleTrigger(anim, t);
-			if (fresh && (door.seen[kind] === null || t > /** @type {number} */ (door.seen[kind]))) events.push({ kind, t, ...(kind === 'goto' ? { pose: data.pose } : {}) });
+			if (fresh && (door.seen[kind] === null || stampAfter(t, /** @type {number} */ (door.seen[kind])))) events.push({ kind, t, ...(kind === 'goto' ? { pose: data.pose } : {}) });
 			door.seen[kind] = t;
 		}
 	}
@@ -4840,7 +4882,7 @@ function applyToggleAnim(object, base, anim, data, time, ctx) {
 		door.adopted = savedState;
 		const at = poseIndexOf(poses, savedState);
 		if (at >= 0 && !events.length && !door.moving && at !== door.st.to)
-			door.st = { from: null, fromPose: null, to: at, start: -Infinity, end: -Infinity };
+			door.st = { from: null, fromPose: null, to: at, start: time, end: time };
 	}
 	const enabled = !(data.enabled === false || data.enabled === 0);
 	const autoClose = num(data.autoClose ?? 0);
@@ -7137,6 +7179,7 @@ const RT = {
 	gameSettingValue,
 	get,
 	handleStamp,
+	stampAfter,
 	hashString,
 	hitInfo,
 	firedObjectOf, // 102b-flows

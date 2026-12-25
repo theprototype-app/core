@@ -285,7 +285,7 @@ async function undoLastTool(call, opts) {
 	}
 	// 102b: a plan (or its answer); with no count while an OK'd plan's turn is open, the whole turn
 	if (isPlanCall(args)) return planTool(args, opts);
-	if (args?.count === undefined && args?.preview !== true && args?.checkpoint === undefined && args?.restore === undefined && args?.checkpoints !== true) {
+	if (args?.redo !== true && args?.count === undefined && args?.preview !== true && args?.checkpoint === undefined && args?.restore === undefined && args?.checkpoints !== true) {
 		// the turn's own checkpoint, restored the way any checkpoint is: with other people here the host is asked first
 		const recorder = await import('$lib/agentLogRecorder.js');
 		const turn = recorder.recordingThisCall(opts?.owner) ? await undoTurn(args, opts, (a) => checkpointTool(a, recorder, opts)) : null;

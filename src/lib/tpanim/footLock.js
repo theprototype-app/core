@@ -8,6 +8,8 @@ import { Quaternion, Vector3 } from 'three';
 
 /** the first and the last part of a paw's way through the air: it goes straight up from its place, and straight down onto the next */
 const RISE = 0.1, SINK = 0.27;
+/** a paw that follows its clip is held from here on: any sooner and it hangs still in the air before it lands */
+const TOUCH = 0.05;
 const soft = (/** @type {number} */ k) => ((k = Math.min(1, Math.max(0, k))), k * k * (3 - 2 * k));
 
 /** @typedef {{bones: string[], tip: number[], ground: number}} LegSpec upper, lower, foot and toe bone; where the paw ends, in the toe bone's space; its height at rest in the model's space */
@@ -106,7 +108,7 @@ export function plantFeet(feet, dt, speed, air = null) {
 		// two clips mixed: a paw that stands is ON the ground, one in the air is clear of it
 		g.high = (g.down ? 0 : Math.max(high, up > 0 ? feet.going * CLEAR * g.len * soft(up / RISE) * soft((1 - up) / SINK) : 0)) - high;
 		if (g.step >= 0) continue;
-		const low = high < 0.045 * g.len, free = air && !g.down && feet.going > 0.5 && !(low && (up < RISE || up > 1 - SINK));
+		const low = high < 0.045 * g.len, free = air && !g.down && feet.going > 0.5 && !(low && (up < RISE || up > 1 - TOUCH));
 		if (free || (!air && !g.down)) {
 			g.hold = null;
 			g.off.multiplyScalar(Math.exp(-dt / SETTLE_S));

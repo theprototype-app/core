@@ -78,9 +78,13 @@ h.run(async () => {
 		return JSON.stringify(g.getObjectByProperty('uuid', u)?.userData.surface);
 	}, slab), (v) => v === JSON.stringify({ type: 'grass', version: 'recorded', volume: 0.5, pitch: -3, soft: 0.25, walks: false }), 'the host has all of them', 20000);
 	await set(slab, { 'surface.version': 'scene', 'surface.volume': 1, 'surface.pitch': 0, 'surface.soft': 0, 'surface.walks': true });
-	const asked = set('scene', { 'play.soundSet.versions.grass': 'generated', 'play.soundSet.steps.self': false });
-	await h.approveButton(A.page).click({ timeout: 20000 }).catch(() => {}); // the scene's settings change it for everyone: it may ask
-	const scened = await asked;
+	const choices = { 'play.soundSet.versions.grass': 'generated', 'play.soundSet.steps.self': false };
+	let scened = await set('scene', choices);
+	const id = scened.updated?.[0]?.confirmId; // the scene's settings change it for everyone: the host is asked
+	if (id) {
+		h.check(await h.pressArmedLabel(A.page, /^\s*Allow( once)?\s*$/, { timeout: 30000 }), 'the host allows the write to the scene');
+		scened = json(await call(B.client, 'update_objects', { updates: [{ uuid: 'scene', confirmId: id, wait: 30 }] }));
+	}
 	await h.eventually(() => A.page.evaluate(() => {
 		let p;
 		window.__tp.test.v1.scenePhysics.scenePlay.subscribe((x) => (p = x))();

@@ -24,8 +24,8 @@
 		<InsToggle id="scene-steps-{key}" checked={!set.quiet?.includes(key)} onchange={(/** @type {any} */ e) => hear(key, e.currentTarget.checked)}>{label}</InsToggle>
 	{/each}
 	{#each SOUNDING as surface (surface)}
-		<div class="ui-row items-center gap-2">
-			<span class="w-14 shrink-0 text-xs text-text-muted">{word(surface)}</span>
+		<div class="ui-row items-center gap-1">
+			<span class="w-11 shrink-0 text-xs text-text-muted">{word(surface)}</span>
 			<ThemedSelect id="scene-sound-{surface}" items={items(surface)} value={set.versions?.[surface] ?? ''} onchange={(/** @type {string} */ v) => write({ versions: { ...set.versions, [surface]: v } })} />
 			<button id="scene-try-steps-{surface}" class="ui-chip" aria-label="Try steps on {surface}" onclick={() => play(surface, 'walk')}>Steps</button>
 			<button id="scene-try-hit-{surface}" class="ui-chip" aria-label="Try a hit on {surface}" onclick={() => play(surface, 'hit')}>Hit</button>

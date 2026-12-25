@@ -19,7 +19,7 @@ vi.mock('../../src/lib/idb.js', () => ({
 }));
 vi.mock('$app/navigation', () => ({ pushState() {}, replaceState() {}, goto() {}, beforeNavigate() {}, afterNavigate() {} }));
 
-let S, app, levels, panels, hud, post, notes, guard, sw, sessions, panel;
+let S, app, levels, panels, hud, post, notes, guard, sessions, panel;
 beforeAll(async () => {
 	S = await import('../../src/stores/sceneStore');
 	S.objectsGroup.set(new THREE.Group());
@@ -35,8 +35,6 @@ beforeAll(async () => {
 	notes = await import('../../src/lib/annotationsHandler.js');
 	sessions = await import('../../src/lib/sessions.js');
 	guard = await import('../../src/lib/sceneOpenGuard.js');
-	sw = await import('../../src/lib/sceneSwitch.js');
-	await sw.primeSetupRefs();
 }, 120000);
 beforeEach(async () => {
 	levels.currentLevel.set(null);

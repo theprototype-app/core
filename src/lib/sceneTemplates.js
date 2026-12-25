@@ -513,12 +513,14 @@ export async function confirmClearScene(opts = {}) {
 	const count = get(objectsGroup)?.children.length ?? 0;
 	const parts = sw.sceneSetupParts();
 	const mods = sw.sceneUserModules();
-	const extra = parts.length > 0 || mods.length > 0;
+	// notes, a panel, a tempo: work with no name in the list below is still asked about, and Undo brings it back
+	const other = !count && !parts.length && !mods.length && (await import('./sessionFormat.js')).sceneHasWork();
+	const extra = parts.length > 0 || mods.length > 0 || other;
 	const objectsLine = count
 		? count + ' object' + (count === 1 ? '' : 's') + ' will be removed for everyone in the session.'
 		: 'There are no objects.';
 	const setupLine =
-		[parts.length ? 'Resets ' + parts.join(', ') : '', mods.length ? 'unloads ' + mods.map((m) => m.name).join(', ') : '']
+		[parts.length ? 'Resets ' + parts.join(', ') : other ? 'Removes the notes, panels and settings made for this scene' : '', mods.length ? 'unloads ' + mods.map((m) => m.name).join(', ') : '']
 			.filter(Boolean)
 			.join('; ') + '.';
 	if (blank) {

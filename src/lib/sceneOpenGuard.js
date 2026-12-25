@@ -30,7 +30,7 @@ import { recomputeSceneDirty } from './sceneIdentity';
 import { showChoice } from './confirmDialog';
 import { activeFolder } from './explorer';
 import { peerScenes } from './peerScenes';
-import { sceneHasWork } from './sceneSwitch';
+import { sceneHasWork } from './sessionFormat.js';
 
 /**
  * Is there work on screen that replacing the scene would destroy? The PREDICATE half of

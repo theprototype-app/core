@@ -15,7 +15,7 @@ import { objectsGroup, globalCamera, globalScene, globalRenderer, orbitControls 
 import { SCENE_GRAPH } from '../stores/flowStore';
 import { serializeGraphs } from './flowGraphs';
 import { writeSceneFields } from './format/sceneFields.js';
-import { captureSceneFields } from './sceneCapture.js';
+import { captureSceneFields, holdsAnyWork } from './sceneCapture.js';
 import { usedNodeLibrary } from './nodes/library/libraryState.js'; // LIB-01
 import { stampNodeVersions } from './nodes/index.js'; // 2.0-n3c: per-node `v`
 import { serializeNode, serializeEdge } from './nodesHandler';
@@ -158,6 +158,18 @@ function payloadBytes(payload) {
 		bytes += new TextEncoder().encode(JSON.stringify(rest)).length;
 	} catch {}
 	return bytes;
+}
+
+/**
+ * Is there anything on screen that somebody made? Every place that asks before it replaces, skips or copies the scene
+ * asks this one: objects are only the usual half, a menu, a graph, notes or a panel is work with no object beside it.
+ * Cheap: with objects it stops at the first one, without them there is little to capture.
+ * @returns {boolean}
+ */
+export function sceneHasWork() {
+	const group = /** @type {any} */ (get(objectsGroup));
+	if (group?.children?.length) return true;
+	return holdsAnyWork(captureSceneFields('scene', group, { annotations: annotationsSnapshot() }));
 }
 
 /** @param {any} payload */

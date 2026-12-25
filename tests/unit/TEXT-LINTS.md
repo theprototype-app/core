@@ -235,7 +235,7 @@ tests that name it in the same commit.
 - `src/lib/sandbox/panels.js`: capabilities, sandboxKitScope
 - `src/lib/sandbox/preload.js`: madeHere
 - `src/lib/sandbox/scripts.js`: capabilities, sandboxKitScope, scriptApiVersion
-- `src/lib/sceneCapture.js`: sceneFields
+- `src/lib/sceneCapture.js`: saveNullBackupSweep, sceneFields
 - `src/lib/scenePanelRun.js`: scenePanels
 - `src/lib/scenePhysics.js`: sceneSteps
 - `src/lib/scenePrivacy.js`: actionToastSites
@@ -245,7 +245,7 @@ tests that name it in the same commit.
 - `src/lib/sdk/core.js`: playNotices
 - `src/lib/sdk/storage.js`: playNotices
 - `src/lib/sessionApply.js`: actionToastSites, customNodeDefsFile, draftGate, formatUpgrades, gameModulesLazy, proposalAccept, saveNullBackupSweep, sceneFields
-- `src/lib/sessionFormat.js`: actionToastSites, customNodeDefsFile, formatUpgrades, gameModulesLazy, moduleIntegrity, sceneFields, sessionTooLarge, walkerDefaultNewScene
+- `src/lib/sessionFormat.js`: actionToastSites, customNodeDefsFile, formatUpgrades, gameModulesLazy, moduleIntegrity, saveNullBackupSweep, sceneFields, sessionTooLarge, walkerDefaultNewScene
 - `src/lib/sessionHandshake.js`: actionToastSites, customNodeDefsFile, embedApi, formatUpgrades, gameModulesLazy, playNotices, sessionTooLarge
 - `src/lib/sessionProject.js`: actionToastSites, sceneRefsHeldOpened
 - `src/lib/sessionProjectSync.js`: actionToastSites, askArming
@@ -457,7 +457,7 @@ tests that name it in the same commit.
 - `rolesWait.test.js` (1): src/lib/cloudPlugin.js
 - `sandboxHud.test.js` (1): src/components/hud/HudElement.svelte
 - `sandboxKitScope.test.js` (6): src/lib/behaviours/core.js, src/lib/gameStorage.js, src/lib/sandbox/behaviours.js, src/lib/sandbox/hud.js, src/lib/sandbox/panels.js, src/lib/sandbox/scripts.js
-- `saveNullBackupSweep.test.js` (2): src/components/menu/checkpoints/CheckpointTimeline.svelte, src/lib/sessionApply.js
+- `saveNullBackupSweep.test.js` (4): src/components/menu/checkpoints/CheckpointTimeline.svelte, src/lib/sceneCapture.js, src/lib/sessionApply.js, src/lib/sessionFormat.js
 - `sceneChecks.test.js` (1): src/lib/helperLayer.js
 - `sceneFields.test.js` (5): src/lib/autosave.js, src/lib/format/open.js, src/lib/sceneCapture.js, src/lib/sessionApply.js, src/lib/sessionFormat.js
 - `sceneFilesScope.test.js` (2): src/lib/sessionVolumes.js, src/lib/sharedLibrary.js

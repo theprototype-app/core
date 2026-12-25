@@ -65,11 +65,11 @@ import { forgetHistory } from './history';
 import { nameOf } from './lockControl';
 import { showChoice } from './confirmDialog';
 // 33 (L2/L4): what happens to modules when the scene changes
-import { prepareSceneSwitch, sceneArrived, sceneHasWork } from './sceneSwitch';
+import { prepareSceneSwitch, sceneArrived } from './sceneSwitch';
 import { oldRulesGame, RETIRED_GAME_NODES } from './oldGameScene.js';
 // 36-community (C4): the scene's permanent game id rides session.json; a load takes it from the file
 import { noteLoadedGame } from './gameIdentity.js';
-import { deleteSession, getSession, restoreSessionLibrary, saveSession, sessions } from './sessionFormat.js';
+import { deleteSession, getSession, restoreSessionLibrary, saveSession, sessions, sceneHasWork } from './sessionFormat.js';
 
 /** 2.0 TEMP-19: the late game-module load below runs once per page */
 let gamesTried = false;

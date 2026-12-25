@@ -1466,7 +1466,7 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 		if (opts.node === true && get(sessionHost) === null && !get((await import('./playMode')).embedMode)) {
 			try {
 				const at = get(currentLevel);
-				keep = at?.name && typeof at.signature === 'string' ? (await import('./sceneIdentity.js')).recomputeSceneDirty() : (get(objectsGroup)?.children?.length ?? 0) > 0;
+				keep = at?.name && typeof at.signature === 'string' ? (await import('./sceneIdentity.js')).recomputeSceneDirty() : (await import('./sessionFormat.js')).sceneHasWork();
 			} catch {
 				keep = true;
 			}

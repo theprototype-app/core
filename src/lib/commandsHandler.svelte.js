@@ -1162,6 +1162,9 @@ let ingestDraining = false;
  * was cleared is off the queue, so dropping the queue cannot reach it: it compares this after each await and
  * lands nothing when a clear came in between (card clear-all-stray-box, suite clear-ingest-race). */
 let ingestEpoch = 0;
+/** The job the drainer is applying now (off the queue): a removal that comes in while its file is read marks it.
+ * @type {{args: any[], dropped?: boolean} | null} */
+let ingestLanding = null;
 
 // ---------------------------------------------------------------------------
 // 26-C (roadmap 26 Stage 2) — THE INGEST GATE.
@@ -1282,6 +1285,7 @@ async function drainIngest() {
                 };
                 try {
                     lookAheadIngest();
+                    ingestLanding = job;
                     const [a0, a1, a2, a3, a4, a5, a6, a7] = job.args;
                     // Q10 part 2: the stamps of the geometry this message puts here (a peer's message only); a mesh that
                     // is here before a handshake is not replaced by it, so it keeps its own stamp (or none)
@@ -1311,6 +1315,7 @@ async function drainIngest() {
         }
     } finally {
         ingestDraining = false;
+        ingestLanding = null;
         endSceneBatch();
         if (!ingestQueue.length) ingestCap = Infinity;
     }
@@ -1328,6 +1333,36 @@ export function dropIngestQueue() {
     for (const job of ingestQueue) job.resolve(undefined);
     ingestQueue = [];
     return dropped;
+}
+
+/**
+ * A peer removed `uuid`: what is still parked for it, or for a place inside it, is not made any more (it would come
+ * back on this page only). Call it BEFORE the object leaves the scene: the groups inside it are read from there.
+ * @param {string} uuid @returns {number} how many were dropped
+ */
+export function dropQueuedObject(uuid) {
+    if (!uuid || (!ingestQueue.length && !ingestLanding)) return 0;
+    /** @type {Set<string>} */
+    const gone = new Set([uuid]);
+    sceneObjects?.getObjectByProperty('uuid', uuid)?.traverse?.((/** @type {any} */ o) => gone.add(o.uuid));
+    /** @type {string[]} */
+    const dropped = [];
+    const idsOf = (/** @type {{args: any[]}} */ job) => (Array.isArray(job.args[1]) ? job.args[1] : [job.args[0]?.element?.object?.uuid]);
+    const goes = (/** @type {{args: any[]}} */ job) => gone.has(idsOf(job)[0]) || gone.has(job.args[3]);
+    ingestQueue = ingestQueue.filter((job) => {
+        if (!goes(job)) return true;
+        dropped.push(...idsOf(job).filter(Boolean));
+        job.resolve(undefined);
+        return false;
+    });
+    // the one whose file is being read is off the queue already: it lands nothing when the read is done
+    if (ingestLanding && !ingestLanding.dropped && goes(ingestLanding)) {
+        ingestLanding.dropped = true;
+        dropped.push(...idsOf(ingestLanding).filter(Boolean));
+    }
+    // counted as arrived, or the progress bar waits for something that is never coming
+    if (dropped.length) noteLoadFailed(dropped);
+    return dropped.length;
 }
 
 // fix-late-joiners row 1 — LOOK AHEAD. A glTF parse is mostly waiting (a data-URI fetch per buffer, then the
@@ -1423,9 +1458,10 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
         if (uuid.includes(sceneObjects.uuid)) throw refusedObject(from, 'names the objects group');
         // fix-late-joiners: parsed ahead by the drainer when it could (parseIncomingGltf), applied here in order
         const epoch = ingestEpoch;
+        const landing = ingestLanding;
         const result = await (parsed ?? parseIncomingGltf(object, from));
-        // a clear came in while this was read: it belongs to the wiped scene, nothing lands
-        if (epoch !== ingestEpoch) return undefined;
+        // a clear (or its own removal) came in while this was read: it belongs to the wiped scene, nothing lands
+        if (epoch !== ingestEpoch || landing?.dropped) return undefined;
         if (result.scene.children.length > uuid.length) throw refusedObject(from, 'more nodes than ids');
         // 46: a texture the sender drew from a KTX2 twin arrives with the twin beside its
         // plain image (KHR_texture_basisu + fallback): re-form the twin here
@@ -1437,7 +1473,7 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
         if (object?.slots && result.scene.children.length === 1) {
             const node = result.scene.children[0];
             const { rejoinSlotPrimitives } = await import('./slotRejoin.js'); // lazy: only a `slots` message pays
-            if (epoch !== ingestEpoch) return undefined;
+            if (epoch !== ingestEpoch || landing?.dropped) return undefined;
             const whole = rejoinSlotPrimitives(node, object.slots);
             if (whole) {
                 result.scene.remove(node);

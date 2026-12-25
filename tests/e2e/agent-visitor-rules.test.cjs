@@ -57,7 +57,7 @@ h.run(async () => {
 	h.check((await held(A.page, door)) === all, '3. a reach out of range changes nothing: ' + short(wide));
 
 	const C = await h.setupPage(browser, 'late');
-	await h.connect(C.page, A.id, A.page);
+	await h.connect(C, A);
 	await h.eventually(() => held(C.page, door), (v) => v === all, '4. somebody who joins later has both', 60000);
 
 	await set(door, { 'visitorClick.on': false });

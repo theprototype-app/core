@@ -40,13 +40,16 @@ h.run(async () => {
 			for (const wet of WET) {
 				await page.evaluate(([style, wet]) => {
 					const s = window.__tp.test.v1, id = window.__head.uuid;
+					window.__was = wet ? null : window.__read(s.globalScene).children.find((c) => c.name === 'hair-strands'); // another cut is other hair; wet, it may stay the same
 					s.hairActions.setObjectHair(id, { style });
 					s.wetActions.setObjectWet(id, { amount: wet });
 				}, [style, wet]);
 				const { drawn, pictures } = await page.evaluate(async ([wet, most]) => {
 					const there = () => {
 						const d = window.__tp.test.v1.hairRuntime?.strandsDebug?.() ?? [];
-						return d.length === 1 && d[0].strands > 500 && (wet ? d[0].wet > 0.9 : d[0].wet < 0.1);
+						// (the old hair goes when a picture has drawn the new: until then there are two)
+						const hairs = window.__read(window.__tp.test.v1.globalScene).children.filter((c) => c.name === 'hair-strands');
+						return hairs.length === 1 && hairs[0].visible && hairs[0] !== window.__was && d.length === 1 && d[0].strands > 500 && (wet ? d[0].wet > 0.9 : d[0].wet < 0.1);
 					};
 					const t0 = performance.now();
 					let pictures = 0;
@@ -55,7 +58,9 @@ h.run(async () => {
 						await new Promise((r) => requestAnimationFrame(r));
 						pictures++;
 					}
-					return { drawn: there(), pictures };
+					const drawn = there();
+					for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
+					return { drawn, pictures };
 				}, [wet, PICTURES]);
 				await page.waitForTimeout(700); // a program is linked with its first picture
 				h.check(drawn && !bad.size, `${level}: ${style} ${wet ? 'wet' : 'dry'} is drawn, no shader message (${pictures} pictures)${bad.size ? ': ' + [...bad][0].slice(0, 140) : ''}`);

@@ -95,9 +95,9 @@ const DAY_MS = 86400000;
 
 /**
  * The natural look of one river, once its part is loaded (until then the simple surface shows).
- * @param {any} o @param {any} inv the visual parent's inverse matrix @returns {boolean} drawn
+ * @param {any} o @param {any} inv the visual parent's inverse matrix @param {any} camera @returns {boolean} drawn
  */
-function drawNatural(o, inv) {
+function drawNatural(o, inv, camera) {
 	if (!look) {
 		if (!lookAsked) {
 			lookAsked = true;
@@ -122,7 +122,7 @@ function drawNatural(o, inv) {
 	o.updateWorldMatrix(true, false);
 	group.matrix.copy(inv).multiply(o.matrixWorld);
 	group.matrixWorldNeedsUpdate = true;
-	entry.water.tick((filmWall() % DAY_MS) / 1000);
+	entry.water.tick((filmWall() % DAY_MS) / 1000, camera);
 	return true;
 }
 
@@ -149,9 +149,9 @@ function makeOverlay(spec) {
 
 /**
  * Per frame (tickSim): keep one surface overlay per visible river, glued to its path.
- * @param {any} root objectsGroup @param {number} now ms (the overlay's clock; the look only)
+ * @param {any} root objectsGroup @param {number} now ms (the overlay's clock; the look only) @param {any} [camera] the spray turns to it
  */
-export function tickFlowPaths(root, now) {
+export function tickFlowPaths(root, now, camera) {
 	visualParent = root?.parent ?? null;
 	/** @type {Set<string>} */
 	const alive = new Set();
@@ -166,7 +166,7 @@ export function tickFlowPaths(root, now) {
 			if (spec.kind !== 'river' || !spec.show || !o.visible) return;
 			if (spec.look === 'natural') {
 				aliveNatural.add(o.uuid);
-				if (drawNatural(o, inv)) return;
+				if (drawNatural(o, inv, camera)) return;
 			}
 			alive.add(o.uuid);
 			let ov = overlays.get(o.uuid);

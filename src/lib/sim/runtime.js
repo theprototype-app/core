@@ -29,7 +29,7 @@ export function tickSim(root, camera, renderer, now) {
 		tickFluid(root, camera, renderer, now);
 		tickPours(root, camera, renderer, now, simHeld()); // 36-fb-water F16/F17 (+ S9 pause): pour emitters + tank spills
 		tickFluidEmitters(root, camera, renderer, now); // 36-fb F23
-		tickFlowPaths(root, now); // 36-fb F24
+		tickFlowPaths(root, now, camera); // 36-fb F24
 		tickSoftBodies(root, camera, now);
 	}
 }

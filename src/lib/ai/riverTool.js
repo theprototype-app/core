@@ -18,9 +18,9 @@ function fieldsOf(args) {
 	}
 	if (args.path === undefined) return { patch };
 	const p = args.path;
-	if (!Array.isArray(p) || p.length < 2 || p.length > MAX_FLOW_POINTS || !p.every((q) => Array.isArray(q) && q.length === 3 && q.every(Number.isFinite)))
+	if (!Array.isArray(p) || p.length < 2 || p.length > MAX_FLOW_POINTS || !p.every((/** @type {any} */ q) => Array.isArray(q) && q.length === 3 && q.every(Number.isFinite)))
 		return { error: `path: 2 to ${MAX_FLOW_POINTS} world points [x, y, z], from the source down` };
-	if (p.some((q) => q.some((v, a) => Math.abs(v - p[0][a]) > MAX_FLOW_REACH))) return { error: `path: every point within ${MAX_FLOW_REACH} m of the first` };
+	if (p.some((/** @type {number[]} */ q) => q.some((v, a) => Math.abs(v - p[0][a]) > MAX_FLOW_REACH))) return { error: `path: every point within ${MAX_FLOW_REACH} m of the first` };
 	return { patch };
 }
 
@@ -50,7 +50,7 @@ export async function riverTool(args, { createBase, objectOf, tint }) {
 		patch.points = args.path.map((/** @type {number[]} */ q) => new THREE.Vector3(q[0], q[1], q[2]).applyMatrix4(inv).toArray());
 	}
 	const spec = normalizeFlowPath(setFlowPathFor(object.uuid, patch));
-	const falls = sprayFeet(waterRows(spec), spec.width).map((q) => ({ drop: Math.round(q.drop * 10) / 10, foot: new THREE.Vector3(q.p[0], q.p[1], q.p[2]).applyMatrix4(object.matrixWorld).toArray().map((v) => Math.round(v * 10) / 10) }));
+	const falls = sprayFeet(waterRows(spec), spec.width).map((q) => ({ drop: Math.round(q.drop * 10) / 10, foot: new THREE.Vector3(q.p[0], q.p[1], q.p[2]).applyMatrix4(object.matrixWorld).toArray().map((/** @type {number} */ v) => Math.round(v * 10) / 10) }));
 	const row = { uuid: object.uuid, name: object.name, length: Math.round(arcLengths(flowLine(spec)).total * 10) / 10, width: spec.width, falls };
 	return made ? { created: [row] } : { updated: [{ ...row, ok: true }] };
 }

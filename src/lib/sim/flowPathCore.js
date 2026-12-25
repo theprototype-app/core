@@ -21,7 +21,7 @@ export const MAX_FLOW_POINTS = 32;
 export const MAX_FLOWS = 8;
 /** metres: how wide a river may be, and how far its points may lie from the object (a valley river is 3 km) */
 export const MAX_FLOW_WIDTH = 100;
-export const MAX_FLOW_REACH = 2000;
+export const MAX_FLOW_REACH = 5000;
 /** the most pieces a smooth path is cut into for the solver (each particle looks at every one) */
 const SOLVER_PIECES = 96;
 
@@ -107,6 +107,7 @@ export function flowLine(spec, step = Math.max(0.25, spec.width / 4), maxPieces 
 		const p0 = at(i - 1), p1 = pts[i], p2 = pts[i + 1], p3 = at(i + 2);
 		const d0 = knot(p0, p1), d1 = knot(p1, p2), d2 = knot(p2, p3);
 		const pieces = Math.max(1, Math.ceil((d1 * d1) / s));
+		const steep = Math.abs(p2[1] - p1[1]) > Math.hypot(p2[0] - p1[0], p2[2] - p1[2]);
 		for (let k = 1; k <= pieces; k++) {
 			if (k === pieces) {
 				out.push(p2.slice());
@@ -117,9 +118,10 @@ export function flowLine(spec, step = Math.max(0.25, spec.width / 4), maxPieces 
 			for (let a = 0; a < 3; a++) {
 				let m1 = d1 * ((p1[a] - p0[a]) / d0 - (p2[a] - p0[a]) / (d0 + d1) + (p2[a] - p1[a]) / d1);
 				let m2 = d1 * ((p2[a] - p1[a]) / d1 - (p3[a] - p1[a]) / (d1 + d2) + (p3[a] - p2[a]) / d2);
-				if (a === 1) {
-					// monotone slopes (Fritsch-Carlson): between two heights it only goes one way
-					const rise = p2[1] - p1[1];
+				if (a === 1 || steep) {
+					// monotone slopes (Fritsch-Carlson): between two points the height only goes one way, and a fall
+					// does not swing back into the rock behind it
+					const rise = p2[a] - p1[a];
 					m1 = oneWay(m1, rise);
 					m2 = oneWay(m2, rise);
 				}

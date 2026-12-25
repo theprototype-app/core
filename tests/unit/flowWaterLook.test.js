@@ -2,22 +2,44 @@
 // The natural look on real three objects, without a renderer: which layers exist, that they move with the
 // clock and that nothing is left behind.
 import { describe, it, expect } from 'vitest';
+import * as THREE from 'three';
+import { fxCoverKind } from '../../src/lib/cinematic/cinematicCore.js';
 import { createFlowWater } from '../../src/lib/sim/flowWaterLook.js';
 import { flowPathGeometry } from '../../src/lib/sim/flowPathObject.js';
 
 const river = { look: 'natural', smooth: true, width: 20, speed: 3, points: [[0, 100, 0], [100, 98, 10], [104, 20, 0], [200, 18, 0]] };
+const puffs = (w) => (w.group.children.find((c) => c.name.includes('spray'))?.geometry.getAttribute('position').count ?? 0) / 4;
 const names = (w) => w.group.children.map((c) => c.name.split(' ')[1]);
+
+describe('spray', () => {
+	it('faces the camera, also when the river is turned, and the Cinematic view knows it', () => {
+		const w = createFlowWater(river), cam = new THREE.PerspectiveCamera();
+		w.group.matrixAutoUpdate = true;
+		w.group.rotation.y = 0.9;
+		cam.position.set(50, 40, 90);
+		cam.lookAt(104, 20, 0);
+		w.group.updateMatrixWorld(true);
+		cam.updateMatrixWorld(true);
+		w.tick(500, cam);
+		const mesh = w.group.children.at(-1), p = mesh.geometry.getAttribute('position');
+		const at = (i) => new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(mesh.matrixWorld);
+		const n = at(1).sub(at(0)).cross(at(3).sub(at(0))).normalize();
+		expect(n.dot(cam.getWorldDirection(new THREE.Vector3()))).toBeCloseTo(-1, 4);
+		expect(fxCoverKind(mesh, mesh.material)).toBe('spray');
+	});
+});
 
 describe('createFlowWater', () => {
 	it('river with a fall: water, foam, strands, spray; a flat river has no strands and no spray', () => {
 		const w = createFlowWater(river);
 		expect(names(w).slice(0, 3)).toEqual(['body', 'foam', 'falls']);
-		expect(names(w).filter((n) => n === 'spray').length).toBeGreaterThan(15);
+		expect(names(w)).toEqual(['body', 'foam', 'falls', 'spray']);
+		expect(puffs(w)).toBeGreaterThan(15);
 		expect(new Set(names(createFlowWater({ look: 'natural' })))).toEqual(new Set(['body', 'foam']));
 		w.dispose();
 	});
 	it('a phone draws fewer puffs, spray 0 none', () => {
-		const count = (r, o) => names(createFlowWater(r, o)).filter((n) => n === 'spray').length;
+		const count = (r, o) => puffs(createFlowWater(r, o));
 		expect(count(river, { light: true })).toBeLessThan(count(river));
 		expect(count({ ...river, spray: 0 })).toBe(0);
 	});
@@ -27,7 +49,8 @@ describe('createFlowWater', () => {
 		b.tick(1000.25);
 		const map = (w) => w.group.children[1].material.map;
 		expect(map(a).offset.y).toBe(map(b).offset.y);
-		expect(a.group.children.at(-1).position).toEqual(b.group.children.at(-1).position);
+		const cloud = (w) => [...w.group.children.at(-1).geometry.getAttribute('position').array];
+		expect(cloud(a)).toEqual(cloud(b));
 		// the place on the river where the picture's row 0 is, now and a moment later
 		const g = a.group.children[1].geometry, uv = g.getAttribute('uv'), pos = g.getAttribute('position');
 		const xOf = (row) => {
@@ -41,7 +64,7 @@ describe('createFlowWater', () => {
 		const w = createFlowWater(river);
 		let gone = 0;
 		const all = new Set();
-		w.group.traverse((o) => [o.geometry, o.material, o.isMesh && o.material.map].forEach((x) => x && !(o.isSprite && x === o.geometry) && all.add(x)));
+		w.group.traverse((o) => [o.geometry, o.material, o.isMesh && o.material.map].forEach((x) => x && !(o.name.includes('spray') && x === o.material.map) && all.add(x)));
 		for (const x of all) x.addEventListener('dispose', () => gone++);
 		w.dispose();
 		expect(gone).toBe(all.size);

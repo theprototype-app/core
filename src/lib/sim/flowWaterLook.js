@@ -68,6 +68,63 @@ function scrolling(tex) {
 /** how many puffs a cloud has: fewer on a phone @param {number} spray @param {boolean} light */
 const puffCount = (spray, light) => Math.round((light ? 10 : 22) * Math.min(1, 0.4 + spray));
 
+const right = new THREE.Vector3(), up = new THREE.Vector3(), turned = new THREE.Quaternion(), own = new THREE.Quaternion();
+
+/**
+ * Every cloud of one river as ONE mesh: a square per puff, turned to the camera here (so it is one draw, and
+ * the Cinematic view can draw the same buffers in its effects pass: cinematic/fxCover.js, kind "spray").
+ * @param {any[]} feet @param {number} each puffs per fall @param {any} map
+ */
+function makeSpray(feet, each, map) {
+	const n = feet.length * each;
+	if (!n) return null;
+	const position = new THREE.BufferAttribute(new Float32Array(n * 12), 3).setUsage(THREE.DynamicDrawUsage);
+	const color = new THREE.BufferAttribute(new Float32Array(n * 16).fill(1), 4).setUsage(THREE.DynamicDrawUsage);
+	const uv = new Float32Array(n * 8);
+	/** @type {number[]} */
+	const index = [];
+	for (let k = 0; k < n; k++) {
+		uv.set([0, 0, 1, 0, 1, 1, 0, 1], k * 8);
+		index.push(k * 4, k * 4 + 1, k * 4 + 2, k * 4, k * 4 + 2, k * 4 + 3);
+	}
+	const geometry = new THREE.BufferGeometry();
+	geometry.setAttribute('position', position);
+	geometry.setAttribute('color', color);
+	geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+	geometry.setIndex(index);
+	const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map, color: '#f4f8fb', vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+	mesh.name = 'Flow spray (visual)';
+	mesh.userData.__fluidVisual = true;
+	mesh.frustumCulled = false; // its corners are written every frame
+	mesh.renderOrder = 11;
+	mesh.raycast = () => {};
+	return {
+		mesh,
+		/** @param {number} time @param {number} amount @param {any} camera @param {any} group */
+		tick(time, amount, camera, group) {
+			turned.identity();
+			if (camera) {
+				camera.getWorldQuaternion(turned);
+				group.getWorldQuaternion(own);
+				turned.premultiply(own.invert());
+			}
+			right.set(1, 0, 0).applyQuaternion(turned);
+			up.set(0, 1, 0).applyQuaternion(turned);
+			for (let k = 0; k < n; k++) {
+				const q = sprayPuff(feet[Math.floor(k / each)], k, time, amount);
+				const c = (Math.cos(q.turn) * q.size) / 2, s = (Math.sin(q.turn) * q.size) / 2;
+				CORNERS.forEach(([x, y], j) => {
+					const a = x * c - y * s, b = x * s + y * c;
+					position.setXYZ(k * 4 + j, q.p[0] + right.x * a + up.x * b, q.p[1] + right.y * a + up.y * b, q.p[2] + right.z * a + up.z * b);
+					color.setW(k * 4 + j, q.alpha);
+				});
+			}
+			position.needsUpdate = color.needsUpdate = true;
+		}
+	};
+}
+const CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+
 /**
  * The look of one river. `group` hangs in the scene; the caller keeps its matrix on the path.
  * @param {any} record @param {{light?: boolean}} [opts] light = a phone or headset
@@ -108,37 +165,20 @@ export function createFlowWater(record, opts = {}) {
 	// a little light of its own: a real fall is lit through, never black on the shadow side
 	add('falls', new THREE.MeshStandardMaterial({ ...over(3), roughness: 0.95, map: falls, emissive: '#dfeaf2', emissiveMap: falls, emissiveIntensity: 0.12 }), falls, 10);
 
-	/** @type {{foot: any, i: number, sprite: any}[]} */
-	const puffs = [];
-	if (spec.spray > 0)
-		for (const foot of sprayFeet(rows, spec.width))
-			for (let i = 0; i < puffCount(spec.spray, !!opts.light); i++) {
-				const material = new THREE.SpriteMaterial({ map: pics.puff, color: '#f4f8fb', transparent: true, depthWrite: false, opacity: 0 });
-				const sprite = new THREE.Sprite(material);
-				sprite.name = 'Flow spray (visual)';
-				sprite.userData.__fluidVisual = true;
-				sprite.renderOrder = 11;
-				sprite.raycast = () => {};
-				trash.push(material);
-				group.add(sprite);
-				puffs.push({ foot, i, sprite });
-			}
+	const spray = spec.spray > 0 ? makeSpray(sprayFeet(rows, spec.width), puffCount(spec.spray, !!opts.light), pics.puff) : null;
+	if (spray) {
+		trash.push(spray.mesh.geometry, spray.mesh.material);
+		group.add(spray.mesh);
+	}
 
 	return {
 		group,
-		/** @param {number} time seconds on the shared clock */
-		tick(time) {
+		/** @param {number} time seconds on the shared clock @param {any} [camera] the spray turns to it */
+		tick(time, camera) {
 			// v runs against the way of the water, so the picture moves down the river; only the part under
 			// one picture is kept: a big number would lose its fine steps on a phone
 			for (const s of scrolls) s.map.offset.y = (time / s.period) % 1;
-			for (const { foot, i, sprite } of puffs) {
-				const q = sprayPuff(foot, i, time, spec.spray);
-				sprite.position.set(q.p[0], q.p[1], q.p[2]);
-				sprite.scale.setScalar(q.size);
-				sprite.material.opacity = q.alpha;
-				sprite.material.rotation = q.turn;
-				sprite.visible = q.alpha > 0.004;
-			}
+			spray?.tick(time, spec.spray, camera, group);
 		},
 		dispose() {
 			group.removeFromParent();

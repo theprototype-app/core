@@ -26,6 +26,12 @@ describe('the line', () => {
 		const line = flowLine(valley());
 		for (let i = 1; i < line.length; i++) expect(line[i][1]).toBeLessThanOrEqual(line[i - 1][1] + 1e-9);
 	});
+	it('a fall does not swing back into the rock behind it', () => {
+		// lip, two points down the wall, foot: with a plain curve x went back by more than a metre
+		const line = flowLine(normalizeFlowPath({ smooth: true, width: 20, points: [[0, 200, 0], [300, 195, 0], [306, 150, 0], [310, 60, 0], [314, 5, 0], [600, 0, 0]] }), 1);
+		const wall = line.filter((p) => p[0] > 299 && p[0] < 330);
+		for (let i = 1; i < wall.length; i++) expect(wall[i][0]).toBeGreaterThanOrEqual(wall[i - 1][0] - 1e-9);
+	});
 	it('stays small for the particle solver, and is worked out once per record', () => {
 		const spec = valley();
 		expect(flowSolverLine(spec).length).toBeLessThanOrEqual(97);
@@ -33,7 +39,7 @@ describe('the line', () => {
 	});
 	it('limits: wide valley rivers, foam and spray 0 to 1', () => {
 		const f = normalizeFlowPath({ width: 999, foam: 7, spray: -1, look: 'lava', points: [[0, 0, 0], [9999, 0, 0]] });
-		expect([f.width, f.foam, f.spray, f.look, f.points[1][0]]).toEqual([MAX_FLOW_WIDTH, 1, 0, 'simple', 2000]);
+		expect([f.width, f.foam, f.spray, f.look, f.points[1][0]]).toEqual([MAX_FLOW_WIDTH, 1, 0, 'simple', 5000]);
 	});
 });
 

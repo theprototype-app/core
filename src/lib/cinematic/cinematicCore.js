@@ -196,12 +196,13 @@ export const DEFORM_COVERED = Object.freeze(['jiggle', 'bodywave', 'windsway', '
  *   bubbles        the water runtime's bubble mesh (standalone userData.bubbles and water-volume bubbles)
  *   drops          a pour / spill drop pool (pourDrops.js: THREE.Points + a GLSL sphere sprite over CPU buffers; C2-3)
  *   rain           a layer of the falling rain (weather/rainFall.js: streaks or splashes)
+ *   spray          the cloud at a fall's foot (sim/flowWaterLook.js: squares over CPU buffers)
  *   deform         a mesh whose material is a vertexDeform clone and every deformer on it is a covered kind
  *   strands        long hair (hair/hairStrands.js): nodes on its own material (hairCover.js)
  *   fur            fur and grass (fur/furRuntime.js): the same (furCover.js)
  * null for everything else (a stand-in or the renderer's own conversion, as before).
  * @param {any} o @param {any} m @param {(o: any) => string[]} [deformKinds] the deformer kinds on a mesh
- * @returns {'particles' | 'particleStrip' | 'burst' | 'bubbles' | 'drops' | 'rain' | 'deform' | 'strands' | 'fur' | null}
+ * @returns {'particles' | 'particleStrip' | 'burst' | 'bubbles' | 'drops' | 'rain' | 'spray' | 'deform' | 'strands' | 'fur' | null}
  */
 export function fxCoverKind(o, m, deformKinds) {
 	if (!o || !m || m.isNodeMaterial || Array.isArray(o.material)) return null;
@@ -215,6 +216,7 @@ export function fxCoverKind(o, m, deformKinds) {
 	if (o.isMesh && m.isShaderMaterial && m.name === 'water-bubbles' && o.geometry?.isInstancedBufferGeometry) return 'bubbles';
 	if (o.isPoints && m.isShaderMaterial && /^(pour|spill)-drops$/.test(name) && m.uniforms?.uSize && m.uniforms?.uScale && o.geometry?.getAttribute?.('aFade')) return 'drops';
 	if (o.isMesh && m.isShaderMaterial && /^rain-(streaks|splashes)$/.test(name) && m.uniforms?.uLight && o.geometry?.getAttribute?.('seed')) return 'rain';
+	if (o.isMesh && m.isMeshBasicMaterial && name === 'Flow spray (visual)') return 'spray';
 	if (o.isMesh && name === 'hair-strands' && o.strandUniforms) return 'strands';
 	if (o.isMesh && (name === 'fur-coat' || name === 'fur-shells') && o.furUniforms) return 'fur';
 	if (o.isMesh && deformKinds) {

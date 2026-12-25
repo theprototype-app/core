@@ -320,6 +320,18 @@ export function createFxCover(o) {
 		return { m, map };
 	}
 
+	// ---- spray: a natural river's cloud (sim/flowWaterLook.js), squares already turned to the camera ------------
+
+	/** @param {any} src its MeshBasicMaterial */
+	function sprayMaterial(src) {
+		const m = fxMaterial();
+		const map = texture(src.map);
+		const c = varying(attribute('color', 'vec4'));
+		m.colorNode = map.sample(uv()).rgb.mul(vec3(src.color.r, src.color.g, src.color.b));
+		place(m, cameraProjectionMatrix.mul(modelViewMatrix).mul(vec4(positionGeometry, 1)), map.sample(uv()).a.mul(c.a));
+		return { m, map };
+	}
+
 	// ---- bursts: PointsMaterial over CPU buffers --------------------------------------------------------------
 
 	/** @param {any} src the burst PointsMaterial @param {any} g its geometry @param {any} pairs */
@@ -651,6 +663,10 @@ export function createFxCover(o) {
 		if (kind === 'bubbles') {
 			const { m } = bubbleMaterial(sm);
 			return addTwin(obj, obj.geometry, m, null, kind);
+		}
+		if (kind === 'spray') {
+			const { m, map } = sprayMaterial(sm);
+			return addTwin(obj, obj.geometry, m, map, kind);
 		}
 		if (kind === 'rain' && wet) return addTwin(obj, obj.geometry, wet.rainMaterial(sm, obj.name === 'rain-splashes', { material: fxMaterial, place }), null, kind);
 		return null;

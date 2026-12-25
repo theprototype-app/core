@@ -254,13 +254,25 @@ function vectorMenuRows(object, targets, multi, locked, lockedTooltip) {
 	return [{ label: 'Shape', icon: 'pen-tool', children }];
 }
 
-/** Character ▸ Make four-legged clips: the tool's own action (animate_parts creature); asked for by hand, so clips and
- * states of the same names are replaced (one undo) @param {string} uuid @param {'wolf' | 'cat'} [animal] without it its body decides */
+/** Character ▸ Make four-legged clips: the tool's own action (animate_parts creature); asked for by hand, so clip files and
+ * states of the same names are replaced (one undo). Clips the model brought itself: the person is asked first @param {string} uuid @param {'wolf' | 'cat'} [animal] without it its body decides */
 async function makeCreatureClips(uuid, animal) {
 	const { animateParts } = await import('./tpanim/animateParts.js');
-	const made = /** @type {any} */ (await animateParts(/** @type {any} */ ({ action: 'creature', object: uuid, animal, reset: true })));
+	const make = async (/** @type {string | undefined} */ own = undefined) => /** @type {any} */ (await animateParts(/** @type {any} */ ({ action: 'creature', object: uuid, animal, own, reset: true })));
+	let made = await make();
+	if (made.own) {
+		const { showChoice } = await import('./confirmDialog.js');
+		const what = made.own.length > 1 ? 'clips' : made.own[0] === 'Walk' ? 'walk' : 'clip';
+		const own = await showChoice({
+			title: 'Replace its own ' + what + '?',
+			message: 'This model came with ' + made.own.join(', ') + '. The new ones fit the four-legged movement, and Undo brings yours back. If you keep yours, only the missing clips are added and its paws may slide.',
+			choices: [{ value: 'replace', label: 'Replace my ' + what }, { value: 'keep', label: 'Keep my ' + what }]
+		});
+		if (!own) return;
+		made = await make(own);
+	}
 	const { showToast } = await import('../stores/appStore');
-	showToast(made.error ?? 'Made ' + made.clips.length + ' clips, moving like a ' + made.animal + '. It now walks, trots and gallops by how fast it moves; sit and howl are in Animation states');
+	showToast(made.error ?? 'Made ' + made.clips.length + ' clips, moving like a ' + made.animal + '. ' + (made.kept ? 'Kept your ' + made.kept.join(', ') + '. ' : '') + 'It now walks, trots and gallops by how fast it moves; sit and howl are in Animation states');
 }
 
 /**

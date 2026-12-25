@@ -53,13 +53,16 @@ const LENGTH_FADE = 0.4;
 /** @typedef {'idle' | 'walk' | 'run' | 'sprint'} Gait */
 /** @typedef {{gait: Gait, w: Record<Gait, number>, len: {walk: number, run: number}}} GaitMix which gait it is in, how far the change to it has come, how long its steps are (0 short .. 1 full) */
 
+/** up to this speed a four-legged animal stands (m/s): anything faster is a clean walk @param {{walkSpeed: number}} b */
+export const standsBelow = (b) => Math.min(IDLE_SPEED, b.walkSpeed * 0.4);
+
 /**
  * Which gait a speed asks for. An animal changes gait, it never stays between two: `now` keeps it in its gait a little longer.
  * @param {number} s @param {any} b @param {Gait} [now] @returns {Gait}
  */
 function gaitFor(s, b, now) {
 	const order = /** @type {Gait[]} */ (['idle', 'walk', 'run', 'sprint']), at = now ? order.indexOf(now) : -1;
-	const edges = [Math.min(IDLE_SPEED, b.walkSpeed * 0.4), Math.sqrt(b.walkSpeed * b.runSpeed), b.sprint ? Math.sqrt(b.runSpeed * b.sprintSpeed) : Infinity];
+	const edges = [standsBelow(b), Math.sqrt(b.walkSpeed * b.runSpeed), b.sprint ? Math.sqrt(b.runSpeed * b.sprintSpeed) : Infinity];
 	let g = 0;
 	edges.forEach((e, i) => (g = s > e * (at < 0 ? 1 : at > i ? 0.9 : i ? 1.06 : 1) ? i + 1 : g));
 	return order[g];

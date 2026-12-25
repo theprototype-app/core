@@ -22,7 +22,7 @@ function rows(fore, hind, trunk, tail) {
 }
 const paws = (/** @type {number[]} */ f, /** @type {number[]} */ h, /** @type {number} */ z) => ({ F: [[...f, z], [f[0] - 0.03, 0, z]], H: [[...h, z], [h[0] - 0.03, 0, z]] });
 /** @type {Record<string, any>} */
-const ANIMALS = {
+export const ANIMALS = {
 	wolf: {
 		scale: 1.95, toes: paws([0.196, 0.012], [-0.14, 0.012], 0.045), nose: [0.46, 0.44],
 		rows: rows([[0.15, 0.33, 0.044], [0.112, 0.232, 0.052], [0.135, 0.12, 0.049], [0.137, 0.048, 0.048]], [[-0.18, 0.338, 0.04], [-0.128, 0.246, 0.054], [-0.226, 0.136, 0.05], [-0.2, 0.048, 0.049]],

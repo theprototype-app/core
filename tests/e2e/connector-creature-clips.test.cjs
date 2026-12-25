@@ -1,8 +1,9 @@
 // CLIPS FOR AN ANIMAL ON FOUR LEGS (2.8.0, A4), by the AI tool and by the object menu, with a second person in the session:
 //   1. a plain dog-like body is built from vertices and gets its bones from landmarks; both people have it;
-//   2. animate_parts {action: "creature"} makes nine clips and the Animation states graph; both people have them, it idles;
+//   2. animate_parts {action: "creature"} makes eleven clips and the Animation states graph; both people have them, it idles;
 //   3. moved at the walk speed the answer gave, it walks: the paws lift, on both screens;
 //   4. ONE undo takes clips and states away for both; Redo brings them back;
+//   4b. a model with its own Walk: the AI is told both choices, the menu asks (Keep / Replace), one undo brings the old one back;
 //   5. a pose of the same name made by somebody else is not replaced unasked;
 //   6. the object menu's Character row does the same; a model without these bones has no such row and is refused in words;
 //   7. a person who joins late has the clips and the states.
@@ -11,7 +12,7 @@
 const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
 const short = (v, n = 260) => JSON.stringify(v ?? null).slice(0, n);
-const NAMES = ['Idle', 'Walk', 'Run', 'Sprint', 'SitDown', 'Sit', 'StandUp', 'Howl', 'SitHowl'];
+const NAMES = ['Idle', 'Walk', 'WalkShort', 'Run', 'RunShort', 'Sprint', 'SitDown', 'Sit', 'StandUp', 'Howl', 'SitHowl'];
 
 const vertices = [], faces = [];
 /** a tube through points [x, y, z, radius], closed at both ends */
@@ -54,7 +55,7 @@ const facts = (page, uuid) =>
 			),
 		uuid
 	);
-const all = (f) => NAMES.every((n) => f?.clips.includes(n)) && f.refs === 9 && f.states.length === 6;
+const all = (f) => NAMES.every((n) => f?.clips.includes(n)) && f.refs === 11 && f.states.length === 6;
 const none = (f) => f?.bones > 20 && f.refs === 0 && f.states.length === 0 && !f.clips.includes('Walk');
 
 /** how high each paw gets above the model's floor over `ms`, with the model moved forward at `speed` on this page alone (0 = it stands) */
@@ -116,8 +117,8 @@ h.run(async () => {
 
 	console.log('\n=== 2. the clips and the states ===');
 	const got = await ex('animate_parts', { action: 'creature', object: 'Dog' });
-	h.check(got?.ok === true && NAMES.every((n) => got.clips.includes(n)) && got.speeds.walk < got.speeds.run && got.speeds.run < got.speeds.sprint && !got.warning, '2. creature: ' + short(got, 500));
-	for (const [p, who] of both) await h.eventually(() => facts(p, uuid), all, '2. ' + who + ' has nine clips and six states', 30000);
+	h.check(got?.ok === true && NAMES.every((n) => got.clips.includes(n)) && got.speeds.slowest < got.speeds.walk && got.speeds.walk < got.speeds.run && got.speeds.run < got.speeds.sprint && !got.warning, '2. creature: ' + short(got, 500));
+	for (const [p, who] of both) await h.eventually(() => facts(p, uuid), all, '2. ' + who + ' has eleven clips and six states', 30000);
 
 	console.log('\n=== 3. it walks when it moves ===');
 	for (const [p, who] of both) {
@@ -133,6 +134,30 @@ h.run(async () => {
 	for (const [p, who] of both) await h.eventually(() => facts(p, uuid), all, '4. ' + who + ': Redo brings them back', 20000);
 	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 	await h.eventually(() => facts(A.page, uuid), none, '4. and off again', 20000);
+
+	console.log('\n=== 4b. a model that brings its own Walk ===');
+	// the clip as a file would bring it: on the model, no clip file of the scene
+	await A.page.evaluate((u) => { const v = window.__tp.test.v1; v.animatedImports.setRuntimeClips(u, [new v.THREE.AnimationClip('Walk', 7, [new v.THREE.VectorKeyframeTrack('Head.position', [0, 7], [0, 0, 0, 0, 0, 0])])]); }, uuid);
+	const walkFor = () => A.page.evaluate((u) => window.__tp.test.v1.animatedImports.clipInfo(u).find((c) => c.name === 'Walk')?.duration, uuid);
+	const own = await ex('animate_parts', { action: 'creature', object: uuid, reset: true });
+	h.check(/its own clips/.test(said(own)) && /"replace"/.test(said(own)) && /"keep"/.test(said(own)) && (await facts(A.page, uuid)).refs === 0, '4b. the AI is told both choices, nothing changed: ' + said(own).slice(0, 200));
+	const pressMenu = () => A.page.evaluate((u) => { const m = window.__tp.test.v1.objectMenu; void m.findMenuItem(m.buildObjectMenuItems(u), 'Moves like a wolf or dog').action(); }, uuid);
+	await pressMenu();
+	await A.page.getByRole('button', { name: 'Keep my walk' }).click();
+	await h.eventually(() => facts(A.page, uuid), (f) => f?.refs === 9 && f.states.length === 6, '4b. Keep my walk: the nine others are added', 30000);
+	h.check((await walkFor()) === 7, '4b. and its own walk is the one that plays');
+	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
+	await h.eventually(() => facts(A.page, uuid), (f) => f?.refs === 0 && f.states.length === 0, '4b. one undo', 20000);
+	await pressMenu();
+	await A.page.getByRole('button', { name: 'Replace my walk' }).click();
+	await h.eventually(walkFor, (d) => d > 0 && d !== 7, '4b. Replace my walk: the new one plays', 30000);
+	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
+	await h.eventually(walkFor, (d) => d === 7, '4b. one undo brings its own back', 20000);
+	const swapped = await ex('animate_parts', { action: 'creature', object: uuid, own: 'replace' });
+	h.check(swapped?.replaced?.join() === 'Walk', '4b. the AI with own: "replace": ' + short(swapped, 200));
+	await ex('history', { action: 'undo' });
+	await A.page.evaluate((u) => window.__tp.test.v1.animatedImports.setRuntimeClips(u, []), uuid);
+	await h.eventually(() => facts(A.page, uuid), none, '4b. and off again', 20000);
 
 	console.log('\n=== 5. somebody else\'s clip of that name ===');
 	const mine = await ex('animate_parts', { object: uuid, clip: 'Walk', tracks: [{ part: 'Head', keys: [{ t: 0, rot: [0, 0, 0] }, { t: 1, rot: [0, 20, 0] }] }] });

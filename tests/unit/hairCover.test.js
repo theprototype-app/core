@@ -7,7 +7,8 @@ import * as W from 'three/src/Three.WebGPU.js';
 import * as T from 'three/src/Three.TSL.js';
 import WGSLNodeBuilder from 'three/src/renderers/webgpu/nodes/WGSLNodeBuilder.js';
 import StandardNodeLibrary from 'three/src/renderers/webgpu/nodes/StandardNodeLibrary.js';
-import { strandNodes, scalpColor } from '../../src/lib/cinematic/hairCover.js';
+import { strandNodes, scalpLook, keyLight } from '../../src/lib/cinematic/hairCover.js';
+import { napePicture } from '../../src/lib/hair/hairNape.js';
 import { createFxCover } from '../../src/lib/cinematic/fxCover.js';
 import { fxCoverKind } from '../../src/lib/cinematic/cinematicCore.js';
 import { growHair } from '../../src/lib/hair/hairStrands.js';
@@ -40,14 +41,15 @@ const renderer = () => ({
 });
 
 /** the fragment + vertex WGSL three writes for a material */
-function wgsl(material, geometry = new W.BoxGeometry(1, 1, 1)) {
-	const r = renderer();
+function wgsl(material, geometry = new W.BoxGeometry(1, 1, 1), lights = [], scene = {}) {
+	const r = { ...renderer(), ...scene.renderer };
 	const b = new WGSLNodeBuilder(new W.Mesh(geometry, material), r);
 	b.material = r.library.fromMaterial(material);
 	b.camera = new W.PerspectiveCamera();
 	b.scene = new W.Scene();
 	b.context.material = b.material;
-	b.lightsNode = T.lights([]);
+	b.lightsNode = T.lights(lights);
+	if (scene.fog) b.fogNode = scene.fog;
 	b.build();
 	return { fragment: b.fragmentShader, vertex: b.vertexShader };
 }
@@ -67,6 +69,36 @@ const grown = () => {
 };
 
 describe('long hair in the Cinematic view', () => {
+	// WebGPU hands on 16 values from a corner to its pixels, 15 where dots are drawn; three adds two for the motion of the picture, the fog and the shadows one each.
+	// Over that the card refuses the material, and the whole Cinematic view does not start
+	it('hands on few enough values for the smallest card, with fog, motion and up to eight lights', () => {
+		const mrt = T.mrt({ output: T.output, normal: T.vec4(T.packNormalToRGB(T.normalView), T.roughness), velocity: T.velocity });
+		const target = { textures: ['output', 'normal', 'velocity'].map((name) => Object.assign(new W.Texture(), { name })) };
+		const kinds = [W.DirectionalLight, W.SpotLight, W.PointLight];
+		for (const lines of [false, true]) for (const many of [1, 8]) {
+			const h = grown();
+			const { wide, ...nodes } = strandNodes({ W, T }, h.mesh.strandUniforms, lines);
+			Object.assign(h.mesh.material, nodes);
+			const lights = Array.from({ length: many }, (_, i) => new kinds[i % 3]());
+			const { vertex } = wgsl(h.mesh.material, h.mesh.geometry, lights, { fog: T.fog(T.color(0xffffff), T.rangeFogFactor(1, 9)), renderer: { getMRT: () => mrt, getRenderTarget: () => target } });
+			const values = vertex.match(/struct VaryingsStruct \{([\s\S]*?)\}/)[1].split('\n').filter((x) => x.includes('@location'));
+			expect(values.join()).toContain('positionPrevious');
+			expect(values.join()).toContain('v_positionView ');
+			expect(values.length).toBeLessThanOrEqual(12); // two or three to spare
+		}
+	});
+	it('so does the head under it, and no light takes a value', () => {
+		const u = { hrMid: new THREE.Vector3(), hrSide: new THREE.Vector3(1, 0, 0), hrDown: new THREE.Vector3(0, -1, 0), hrCap: new THREE.Vector4(0.5, 1, 0.5, 2), hrSpan: new THREE.Vector2(0.5, 1), hrOwn: new THREE.Vector4(0.8, 0.1, 0.1, 1), hrB: new THREE.Vector4(0, 0, 1, 0), hrSoak: 1, hrBare: 0 };
+		const counts = [1, 8].map((many) => {
+			const m = new W.MeshStandardMaterial();
+			Object.assign(m, scalpLook(T, Object.fromEntries(Object.entries(u).map(([k, v]) => [k, T.uniform(v)])), napePicture()));
+			const { vertex, fragment } = wgsl(m, undefined, Array.from({ length: many }, () => new W.PointLight()), { fog: T.fog(T.color(0xffffff), T.rangeFogFactor(1, 9)) });
+			expect(fragment.match(/: texture_/g).length).toBeLessThanOrEqual(2); // each shadow adds one, the smallest card has 16
+			return vertex.match(/struct VaryingsStruct \{([\s\S]*?)\}/)[1].split('\n').filter((x) => x.includes('@location')).length;
+		});
+		expect(counts[1]).toBe(counts[0]);
+		expect(counts[0]).toBeLessThanOrEqual(8);
+	});
 	it('builds: the strand, its normal, its colour', () => {
 		const h = grown();
 		Object.assign(h.mesh.material, strandNodes({ W, T }, h.mesh.strandUniforms));
@@ -74,7 +106,7 @@ describe('long hair in the Cinematic view', () => {
 		expect(out.vertex).toContain('aGuide');
 		expect(out.vertex).toContain('textureLoad');
 		expect(out.vertex).toContain('instanceIndex');
-		expect(out.fragment).toContain('vHairA'); // the colour along the strand
+		expect(out.fragment).toContain('vHairW'); // the colour along the strand
 		// the stub has no lights, so nothing above reads the normal: build it as a colour of its own
 		const n = strandNodes({ W, T }, h.mesh.strandUniforms);
 		const bare = new W.MeshBasicNodeMaterial();
@@ -83,6 +115,36 @@ describe('long hair in the Cinematic view', () => {
 		expect(wgsl(bare, h.mesh.geometry).fragment).toContain('vHairT');
 		h.dispose();
 	});
+	it('every light passes the hairs in the way, as in the standard view', () => {
+		const h = grown();
+		Object.assign(h.mesh.material, strandNodes({ W, T }, h.mesh.strandUniforms));
+		const out = wgsl(h.mesh.material, h.mesh.geometry, [new W.DirectionalLight('#ffffff', 1)]);
+		expect(out.vertex).toContain('texture_3d');
+		expect(out.vertex).toMatch(/vHairUp/);
+		// each light asks for itself: the count is mixed by the light's own way
+		expect(out.fragment).toMatch(/vHairDown/);
+		expect(out.fragment).toMatch(/vHairUp/);
+		const plain = new W.MeshStandardMaterial();
+		expect(wgsl(plain, h.mesh.geometry, [new W.DirectionalLight('#ffffff', 1)]).fragment).not.toMatch(/vHairUp/);
+		h.dispose();
+	});
+	it('the shadow is asked toward the strongest light that throws one', () => {
+		const scene = new W.Scene();
+		const add = (x, much, casts) => {
+			const l = new W.DirectionalLight('#ffffff', much);
+			l.position.set(x, 1, 0);
+			l.castShadow = casts;
+			scene.add(l, l.target);
+		};
+		add(1, 2, true);
+		add(-1, 1, true);
+		add(-3, 9, false);
+		scene.updateMatrixWorld(true);
+		const out = new W.Vector3();
+		keyLight(scene, out);
+		expect(out.x).toBeCloseTo(Math.SQRT1_2, 5);
+		expect(() => keyLight(null, out)).not.toThrow();
+	});
 	it('the highlight takes the hair colour: a metal part by soft, none without it', () => {
 		const h = grown();
 		const n = strandNodes({ W, T }, h.mesh.strandUniforms);
@@ -90,29 +152,31 @@ describe('long hair in the Cinematic view', () => {
 		const bare = new W.MeshBasicNodeMaterial();
 		bare.positionNode = n.positionNode;
 		bare.colorNode = T.vec3(n.metalnessNode);
-		expect(wgsl(bare, h.mesh.geometry).fragment).toContain('vHairF');
+		expect(wgsl(bare, h.mesh.geometry).fragment).toContain('vHairD');
 		h.dispose();
 	});
 	it('the head under the strands: scalp in the hair colour, and the material gets its own colour back', () => {
-		const u = { hrMid: new THREE.Vector3(), hrSide: new THREE.Vector3(1, 0, 0), hrDown: new THREE.Vector3(0, -1, 0), hrCap: new THREE.Vector4(0.5, 1, 0.5, 2), hrSpan: new THREE.Vector2(0.5, 1), hrOwn: new THREE.Vector4(0.8, 0.1, 0.1, 1), hrBare: 0 };
+		const u = { hrMid: new THREE.Vector3(), hrSide: new THREE.Vector3(1, 0, 0), hrDown: new THREE.Vector3(0, -1, 0), hrCap: new THREE.Vector4(0.5, 1, 0.5, 2), hrSpan: new THREE.Vector2(0.5, 1), hrOwn: new THREE.Vector4(0.8, 0.1, 0.1, 1), hrB: new THREE.Vector4(0, 0, 1, 0), hrSoak: 1, hrBare: 0 };
 		const m = new W.MeshBasicNodeMaterial();
-		m.colorNode = scalpColor(T, Object.fromEntries(Object.entries(u).map(([k, v]) => [k, T.uniform(v)])));
+		Object.assign(m, scalpLook(T, Object.fromEntries(Object.entries(u).map(([k, v]) => [k, T.uniform(v)])), napePicture()));
 		const out = wgsl(m);
 		expect(out.vertex).toContain('vHairAt');
 		expect(out.fragment).toContain('vHairAt');
 		expect(said).toEqual([]);
 		// through the cover: a head with a hair look gets the node, and loses it with the look
 		const head = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 8), new THREE.MeshStandardMaterial());
-		const raw = Object.fromEntries(Object.entries(u).map(([k, value]) => [k, { value }]));
+		const raw = { ...Object.fromEntries(Object.entries(u).map(([k, value]) => [k, { value }])), hrNapeMap: { value: napePicture() } };
 		const scene = new THREE.Scene();
 		scene.add(head);
 		addDeformer(head, 'hair', { kind: 'hair', prefix: 'hr', key: 'hair1', decl: '', vertex: '', fragment: (x) => x, uniforms: raw }, { slots: true });
 		const fx = createFxCover({ W, T, scene, glCanvas: { width: 100, height: 100 } });
 		fx.scan();
 		expect(head.material.colorNode).toBeTruthy();
+		expect(head.material.roughnessNode).toBeTruthy();
 		removeDeformer(head, 'hair');
 		fx.scan();
 		expect(head.material.colorNode).toBeUndefined();
+		expect(head.material.roughnessNode).toBeUndefined();
 	});
 	it('two heads are two programs, each with its own guides, and get their keys back', () => {
 		const [a, b] = [grown(), grown()];

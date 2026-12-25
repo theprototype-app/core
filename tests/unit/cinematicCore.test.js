@@ -153,3 +153,23 @@ describe('worthProbing (100-int)', () => {
 	it('a headset browser stops here even when it reports a desktop pointer', () => expect(worthProbing({ desktop: true, userAgent: quest, gpu: true })).toBe(false));
 	it('no WebGPU stops here', () => expect(worthProbing({ desktop: true, userAgent: chrome, gpu: false })).toBe(false));
 });
+
+describe('an opening scene is not a slow one', () => {
+	/** @param {(t: number, go: (ms: number) => number) => boolean} feed */
+	const run = (feed) => {
+		let drops = 0;
+		for (let t = 0; t < 10000; ) drops += +feed(t, (/** @type {number} */ ms) => (t += ms));
+		return drops;
+	};
+	it('slow pictures of a scene that opens, and long stops, never step down', () => {
+		const w = createDropWatch();
+		expect(run((t, go) => w.feed(go(90) - t, t, true))).toBe(0);
+		const s = createDropWatch();
+		let n = 0;
+		expect(run((t, go) => s.feed(go(n++ % 60 ? 16 : 700) - t, t))).toBe(0);
+	});
+	it('really slow running steps down as before, also right after an opening', () => {
+		const w = createDropWatch();
+		expect(run((t, go) => w.feed(go(90) - t, t, t < 3000))).toBeGreaterThan(0);
+	});
+});

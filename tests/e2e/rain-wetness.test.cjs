@@ -110,6 +110,34 @@ h.run(async () => {
 	h.check(underOpen < underDry * 0.92, `2. with the roof rule off it gets wet too (${underOpen.toFixed(1)})`);
 	await setRain(A.page, { shelter: true, puddles: 1 }, 0);
 
+	// ---- who stands in the rain: asked on top of itself (hair, fur and hanging parts go by this)
+	const heads = await A.page.evaluate(async () => {
+		const s = window.__tp.test.v1, { THREE } = s;
+		const read = (st) => { let v; st.subscribe((x) => (v = x))(); return v; };
+		await s.wetActions.setSceneRain({ level: 1, puddles: 0, fall: false, shelter: true, soak: 2, dry: 3 }, 0);
+		const all = read(s.objectsGroup);
+		const ball = (r, at) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), new THREE.MeshStandardMaterial()); m.position.set(...at); return m; };
+		const open = ball(0.5, [-5, 1, 4]), under = ball(0.5, [5, 1, 0]), face = ball(0.12, [0, 1.7, 0]), figure = new THREE.Group();
+		const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.2, 0.6), new THREE.MeshStandardMaterial()), body = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.5, 0.3), new THREE.MeshStandardMaterial());
+		hat.position.set(0, 2.1, 0); body.position.set(0, 0.8, 0); figure.add(face, hat, body); figure.position.set(-2, 0, 5);
+		all.add(open, under, figure); all.updateMatrixWorld(true);
+		const wet = (o) => +(s.wetRuntime.soaked(o, { gravity: 0, damping: 0, stiffness: 1, maxOffset: 1, windFollow: 1 }).gravity / 0.6).toFixed(3);
+		const ask = async (ms) => { const t0 = performance.now(), seen = []; while (performance.now() - t0 < ms) { seen.push([Math.round(performance.now() - t0), wet(open), wet(under), wet(face)]); await new Promise((f) => setTimeout(f, 50)); } return seen; };
+		await new Promise((f) => setTimeout(f, 1500)); // the map is drawn with them in it
+		const still = (await ask(2500)).pop();
+		under.position.set(-5, 1, -4); all.updateMatrixWorld(true); const out = (await ask(6000)).map((x) => [x[0], x[2]]);
+		under.position.set(5, 1, 0); all.updateMatrixWorld(true); const back = (await ask(7000)).map((x) => [x[0], x[2]]);
+		all.remove(open, under, figure);
+		const between = (l) => { const m = l.filter((x) => x[1] > 0.05 && x[1] < 0.95); return m.length ? m[m.length - 1][0] - m[0][0] : 0; };
+		return { still, out: { end: out[out.length - 1][1], ms: between(out) }, back: { end: back[back.length - 1][1], ms: between(back) } };
+	});
+	h.check(heads.still[1] === 1, `2. a big head in the open gets wet, it is not its own roof (${heads.still[1]})`);
+	h.check(heads.still[2] === 0, `2. the same head under a roof stays dry (${heads.still[2]})`);
+	h.check(heads.still[3] === 1, `2. the head of a figure with a body and a tall hat gets wet (${heads.still[3]})`);
+	h.check(heads.out.end === 1 && heads.out.ms > 1000, `2. out from under the roof it soaks over the rain's 2 s, not at once (${JSON.stringify(heads.out)})`);
+	h.check(heads.back.end === 0 && heads.back.ms > 1700, `2. back under it, it dries over the rain's 3 s (${JSON.stringify(heads.back)})`);
+	await setRain(A.page, { shelter: true, puddles: 1, soak: 8, dry: 30 }, 0);
+
 	// ---- what a puddle shows: a glowing box is seen in the water in front of it, for the camera on screen only
 	const glow = (lit, px = 512, aside = 0) =>
 		A.page.evaluate(([lit, px, aside]) => {

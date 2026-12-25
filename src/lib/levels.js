@@ -307,7 +307,15 @@ export function sceneSignature(payload) {
 		// (the branch's own merge note asked for exactly this)
 		transport: stripStamps(payload.transport ?? null),
 		patch: stripStamps(payload.patch ?? null),
-		...(payload.nodeLibrary ? { nodeLibrary: payload.nodeLibrary } : {}) // LIB-01
+		...(payload.nodeLibrary ? { nodeLibrary: payload.nodeLibrary } : {}), // LIB-01
+		// a panel made for this scene is work too; keyed in only when present, as above
+		...(payload.scenePanels?.length ? { scenePanels: stripStamps(payload.scenePanels) } : {}),
+		// what an embedding page may read and call. Its page list is left out: a device that never allowed a page
+		// holds it back, so there it differs from the file with nobody having touched it. (The session `seed` is left
+		// out for the same kind of reason: a load can roll one.)
+		...(payload.embed?.events?.length || payload.embed?.values?.length
+			? { embed: [payload.embed.events ?? [], payload.embed.values ?? []] }
+			: {})
 	};
 	return JSON.stringify(pick);
 }

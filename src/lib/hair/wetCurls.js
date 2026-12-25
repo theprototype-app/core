@@ -113,7 +113,7 @@ void RE_Direct_Hair(const in IncidentLight directLight, const in vec3 geometryPo
 	float wrap = 0.5 * hrB.y * (1.0 - 0.6 * hrWet);
 	float d = saturate((dot(mix(geometryNormal, hrFacing(V, geometryNormal), 0.3), L) + wrap) / ((1.0 + wrap) * (1.0 + wrap)));
 	reflectedLight.directDiffuse += directLight.color * colour * RECIPROCAL_PI * d * hrOpen;
-	reflectedLight.directSpecular += directLight.color * spec * hrOpen * (1.0 - 0.5 * hrWet); // (soaked, half: in full its curls were bright patches on black, and the slider jumped where they come in)
+	reflectedLight.directSpecular += directLight.color * spec * hrOpen * (1.0 - 0.65 * hrWet); // (soaked, a third: in full its curls were bright patches on black, and the slider jumped where they come in)
 }
 void RE_IndirectSpecular_Hair(const in vec3 radiance, const in vec3 irradiance, const in vec3 clearcoatRadiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight) {
 	if (!hrOn) {
@@ -121,6 +121,9 @@ void RE_IndirectSpecular_Hair(const in vec3 radiance, const in vec3 irradiance, 
 		return;
 	}
 	reflectedLight.indirectDiffuse += material.diffuseColor * irradiance * RECIPROCAL_PI * hrOpen;
+	// the sky on a wet coat, as on the straighter hair (hairShader.js): without it a crown was black
+	vec3 hue = material.diffuseColor / max(max(max(material.diffuseColor.r, material.diffuseColor.g), material.diffuseColor.b), 1e-3);
+	reflectedLight.indirectSpecular += mix(vec3(1.0), hue, 0.7 * (1.0 - hrWet * hrWet * hrWet * hrWet)) * irradiance * RECIPROCAL_PI * hrWet * min(0.3, hrFresnel(abs(dot(geometryNormal, geometryViewDir)))) * clamp(hrGloss, 0.5, 2.0) * hrOpen;
 	#ifdef USE_ENVMAP
 		vec3 N = hrFacing(geometryViewDir, geometryNormal);
 		float rough = clamp(sqrt(hrWide), 0.15, 1.0);
@@ -156,7 +159,7 @@ const PAINT = /* glsl */ `
 	float apart = smoothstep(0.03, 0.4, along) * (1.0 - 0.6 * hrWet); // locks tell apart further down, not where they come up
 	float lockR = (vHsR.y * 2.0 - 1.0) * apart; // shared by a lock
 	vec3 shade = material.diffuseColor * (1.0 + (0.5 * r + 0.6 * lockR) * vary) * mix(vec3(1.0), vec3(1.12, 0.98, 0.84), (vHsR.y - 0.35) * vary * 1.4 * apart);
-	shade *= mix(0.6, 1.0, smoothstep(0.0, 0.6, along)) * mix(0.92, 1.3, along); // dark at the roots, bleached at the tips
+	shade *= mix(0.6 + 0.25 * hrWet, 1.0, smoothstep(0.0, 0.6, along)) * mix(0.92, 1.3, along); // dark at the roots, bleached at the tips
 	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.15 * hrWet)) * (1.0 - 0.52 * hrWet);
 	shade = mix(shade, vec3(dot(shade, vec3(0.3, 0.59, 0.11))), 0.45 * hsDamp * hrWet) * (1.0 - hsDamp * hrWet); // water takes light and colour, as from the straighter hair (hairShader.js)
 	shade = mix(shade, hsSkin * (1.0 - 0.4 * hrWet), vHsF); // wet skin is darker too
@@ -268,8 +271,9 @@ void hsStrand() {
 		float seed = aRand.y * (6.2832 - 3.8 * hsWet) + (loose ? aRand.x * 40.0 - 6.2832 * hsWet * (fract(aRand.x * 6.3662 + 0.5) - 0.5) : (aRand.x - 0.5) * (0.7 - 0.5 * hsWet)); // water draws a loose hair into step with its lock: out of step they were a net
 		float late = max(0.0, 2.0 * t - 1.0), slow = 1.0 - 0.8 * hsWet * late; // wet, it turns ever slower toward the tip: an end in the middle of a bend was a hook
 		float turn = 6.2832 * turns * (t - 0.2 * hsWet * late * late) + seed;
-		grow = smoothstep(0.0, 0.18, t);
+		grow = smoothstep(0.0, 0.18 + 0.2 * hsWet, t);
 		open = hsOpen(skin, radius, hsTall);
+		open *= 1.0 - 0.7 * hsWet * (1.0 - open); // water presses it flat on the head
 		swing = hsLies(skin, (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow, open, 1.0 + 0.6 * hsWet);
 		// wet, a wave lingers where it turns, as a river does: flat and steep, it was straight pieces with corners
 		float linger = 0.5 * hsWet * grow;
@@ -300,10 +304,10 @@ void hsStrand() {
 	float width = fine ? hsForm.x * 0.5 : hsForm.x / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * (bed ? 3.0 : 0.6 * mix(0.2, 1.0, edge));
 	float thin = isOrthographic ? 1.0 : clamp(width / pixel, 0.0, 1.0);
 	hsF = fine ? clamp(1.0 - thin * (1.0 - 0.6 * t), 0.25 + 0.6 * t, 0.95) * (1.0 - smoothstep(0.0, 0.03, aBlend.x + aBlend.y * t)) * (0.75 - 0.6 * hsWet) : (1.0 - edge) * (1.0 - smoothstep(0.02, 0.12, t)) * max(0.55, 1.0 - thin) * (1.0 - 0.4 * hsWet);
-	width = (isOrthographic ? width : max(width, 0.8 * pixel)) * stay; // a whole pixel made straw of blond hair from afar
+	width = (isOrthographic ? width : max(width, (fine ? 0.8 : 0.8 + 0.4 * hsWet) * pixel)) * stay; // a whole pixel made straw of blond hair from afar
 	// tips narrow, but not under a pixel: there they would break into dots
 	float taper = 1.0 - smoothstep(ends * mix(0.86, 0.7, hsWet), ends, t) * 0.9;
-	width *= max(taper, min(1.0, 0.9 * far / max(width * scale, 1e-6))) * (t > ends + 1e-3 ? 0.0 : 1.0);
+	width *= max(taper, min(1.0, (0.9 + (fine ? 0.0 : 0.2 * hsWet)) * far / max(width * scale, 1e-6))) * (t > ends + 1e-3 ? 0.0 : 1.0);
 	hsGone = stay <= 0.0;
 	hsP = p + side * position.x * width;
 	// where it comes up it leans out of the head: lit like that, every root glints by itself

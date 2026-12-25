@@ -249,8 +249,10 @@ export function strandNodes({ W, T }, u, lines = false) {
 		const outWay = outOf.div(outSize).toVar();
 		const offSkin = skull.w.add(length(inSkull.sub(inSkull1).mul(skullWide.xyz))).div(outSize).toVar();
 		const open = mix(1, mix(0.3, 1, smoothstep(0, 1, offSkin.sub(tall.mul(0.006)).div(max(min(radius.mul(1.2), tall.mul(0.05)), 1e-6)))), skullWide.w).toVar();
-		const grow = smoothstep(0, 0.3, t).mul(radius).toVar();
-		const linger = select(fine, 0, wet.mul(0.5).mul(smoothstep(0, 0.3, t))).toVar(); // (hairShader.js)
+		open.mulAssign(float(1).sub(wet.mul(curls).mul(0.7).mul(float(1).sub(open)))); // (hairShader.js: water presses it flat on the head)
+		const setIn = smoothstep(0, wet.mul(curls).mul(0.15).add(0.3), t).toVar();
+		const grow = setIn.mul(radius).toVar();
+		const linger = select(fine, 0, wet.mul(0.5).mul(setIn)).toVar(); // (hairShader.js)
 		const lies = (/** @type {any} */ wave) => { const out1 = outWay.mul(dot(wave, outWay)).toVar(); return select(open.greaterThanEqual(1), wave, wave.sub(out1).mul(mix(wet.mul(0.6).add(1), 1, open)).add(out1.mul(open))); }; // (hairShader.js hsLies)
 		const swung = lies(s1.mul(cos(turn).sub(cos(seed))).add(s2.mul(sin(turn).sub(sin(seed)))).mul(grow).toVar()).add(T1.mul(reach).mul(linger).mul(select(turns.greaterThan(1e-3), sin(turn.mul(2)).div(max(turns, 1e-3).mul(12.5664)), 0))).toVar();
 		const into = clamp(offSkin, tall.mul(0.003), tall.mul(high.mul(0.014).add(0.006))).sub(offSkin).sub(dot(swung, outWay)).toVar();
@@ -307,7 +309,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 		const behind = float(1).sub(smoothstep(-0.35, 0.1, dot(normalize(start.sub(round.xyz)), face))); // hairShader.js: at the back a soaked crop keeps its hairs over the fade
 		const unlost = float(1).sub(smoothstep(rand.z.mul(0.7), rand.z.mul(0.7).add(0.3), speck)).mul(float(1).sub(smoothstep(rand.z.mul(0.75), rand.z.mul(0.75).add(0.25), tone)))
 			.mul(select(fine, select(less.lessThanEqual(0).and(rand.z.greaterThan(0.1)), float(1).sub(swept), 1), select(fract(rand.z.mul(7).add(rand.x)).lessThan(hem.mul(0.45)).or(fine.not().and(fract(rand.x.mul(13.7).add(rand.z.mul(5.3))).lessThan(crops.mul(select(bed, 0.6, 0.55)).mul(float(1).sub(behind.mul(max(smoothstep(0.05, 0.35, less), sin(guide4.w.mul(3.14159)).mul(0.6)))))))), 0, 1))).toVar(); // (fewer hairs at a soaked forehead, hairShader.js)
-		width.assign(max(width, pixel.mul(select(fine, less.mul(0.4).add(0.8), 0.8))).mul(stay).mul(unlost));
+		width.assign(max(width, pixel.mul(select(fine, less.mul(0.4).add(0.8), wet.mul(curls).mul(0.4).add(0.8)))).mul(stay).mul(unlost));
 		const taper = float(1).sub(smoothstep(ends.mul(float(1).sub(cut.x).sub(wet.mul(mix(0.12, 0.35, max(fallen, swept.mul(clipped)))))), ends, t).mul(0.9));
 		const rise = smoothstep(0, min(rand.y.mul(0.12).add(0.03), reach.div(tall).mul(0.35)).mul(float(1).sub(max(atLine, clipped).mul(0.75))), t.mul(reach).div(tall)).toVar(); // it comes up thin and dark
 		const out1st = smoothstep(0.4, 0.75, dot(normalize(p.sub(round.xyz)), normalize(toEye)).abs()).toVar();
@@ -325,7 +327,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 			thick.mulAssign(float(1).sub(crops.mul(select(fine, 0, float(1).sub(smoothstep(0.6, 1, edge)))).mul(float(1).sub(smoothstep(0.15, 0.6, t))).mul(0.92)));
 			fade.assign(0);
 		}
-		width.mulAssign(max(taper.mul(mix(0.2, 1, rise)), min(1, far.mul(0.9).div(max(width.mul(scale), 1e-6)))).mul(select(t.greaterThan(ends.add(1e-3)), 0, 1)));
+		width.mulAssign(max(taper.mul(mix(0.2, 1, rise)), min(1, far.mul(select(fine, 0.9, wet.mul(curls).mul(0.2).add(0.9))).div(max(width.mul(scale), 1e-6)))).mul(select(t.greaterThan(ends.add(1e-3)), 0, 1)));
 		width.mulAssign(slim);
 		if (thick) thick = thick.mul(slim);
 		width.mulAssign(select(fine, 1, mix(1, smoothstep(0, 0.7, rise), float(1).sub(smoothstep(0.8, 1, edge)).mul(float(1).sub(wet.mul(0.7)))))); // at a hairline its first piece is a point
@@ -466,7 +468,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 		const core = y.mul(strip).div(clamp(strip.mul(mix(0.25, 0.5, luck.y)).mul(float(1).sub(glint.mul(0.4))), float(2).sub(glint.mul(0.4)), 3.2)).div(select(thread.greaterThan(2.5), mix(1, bump.mul(0.65).add(0.35), glint), mix(1, bump.mul(0.85).add(0.15), many))).toVar();
 		const soft = float(1).sub(y.mul(y));
 		const ends1 = mix(smoothstep(0.02, mix(0.2, 0.5, luck.z), along).mul(float(1).sub(smoothstep(mix(0.4, 0.75, luck.y), mix(0.8, 1, luck.z), along))), smoothstep(0.02, 0.15, along).mul(float(1).sub(smoothstep(0.8, 1, along))), many);
-		const one = select(band.greaterThan(0.5), 0.45, curls.mul(0.8).add(1)).mul(own).mul(max(0, long)).mul(carries.sub(1)).mul(mix(mix(0.2, 1, luck.x.mul(luck.x)), select(thread.greaterThan(2.5), luck.x.mul(luck.x).mul(1.8).add(0.24).mul(bump.mul(bump)).mul(sin(run.mul(0.31).add(luck.y.mul(9))).mul(0.4).add(0.6)), select(thread.greaterThan(1.5), luck.x.mul(luck.x).mul(3.36).add(0.168).mul(exp(along.sub(mix(0.15, 0.6, luck.y)).div(mix(0.12, 0.38, luck.z)).toVar().pow(2).negate())), luck.x.mul(luck.x).mul(select(thread.greaterThan(0.5), 1.6, 0.95)).add(0.2).mul(bump.mul(bump)).mul(sin(run.mul(0.31).add(luck.y.mul(9))).mul(0.4).add(0.6)).mul(among))), glint)).mul(mix(many.mul(0.3).add(0.1), 0.75, close)).mul(ends1).mul(mix(many.mul(select(thread.greaterThan(0.5), 1.1, 0.6)).add(0.25), 1.2, smoothstep(-0.25, 0.55, normalize(place.sub(round.xyz)).y))).mul(select(thread.greaterThan(0.5), mix(0.55, 1, close), 1).mul(exp(core.mul(core).mul(-2))).add(soft.mul(soft).mul(select(thread.greaterThan(0.5), mix(0.5, 0.2, close), float(0.2).sub(glint.mul(0.14)))))).mul(float(1).sub(fade))
+		const one = select(band.greaterThan(0.5), 0.45, curls.mul(0.4).add(1)).mul(own).mul(max(0, long)).mul(carries.sub(1)).mul(mix(mix(0.2, 1, luck.x.mul(luck.x)), select(thread.greaterThan(2.5), luck.x.mul(luck.x).mul(1.8).add(0.24).mul(bump.mul(bump)).mul(sin(run.mul(0.31).add(luck.y.mul(9))).mul(0.4).add(0.6)), select(thread.greaterThan(1.5), luck.x.mul(luck.x).mul(3.36).add(0.168).mul(exp(along.sub(mix(0.15, 0.6, luck.y)).div(mix(0.12, 0.38, luck.z)).toVar().pow(2).negate())), luck.x.mul(luck.x).mul(select(thread.greaterThan(0.5), 1.6, 0.95)).add(0.2).mul(bump.mul(bump)).mul(sin(run.mul(0.31).add(luck.y.mul(9))).mul(0.4).add(0.6)).mul(among))), glint)).mul(mix(many.mul(0.3).add(0.1), 0.75, close)).mul(ends1).mul(mix(many.mul(select(thread.greaterThan(0.5), 1.1, 0.6)).add(0.25), 1.2, smoothstep(-0.25, 0.55, normalize(place.sub(round.xyz)).y))).mul(select(thread.greaterThan(0.5), mix(0.55, 1, close), 1).mul(exp(core.mul(core).mul(-2))).add(soft.mul(soft).mul(select(thread.greaterThan(0.5), mix(0.5, 0.2, close), float(0.2).sub(glint.mul(0.14)))))).mul(float(1).sub(fade))
 			.mul(pow(clamp(dot(rope(T2), normalize(h.sub(T2.mul(s)))), 0, 1), float(12).sub(many.mul(7)))).mul(exp(s.mul(s).mul(-1.2)));
 		return select(carries.greaterThan(1), one, spread.mul(carries));
 	};

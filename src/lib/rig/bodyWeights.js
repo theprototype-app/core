@@ -346,7 +346,7 @@ export function bodyWeights(parts, bones, opts = {}) {
 	}
 	// four a point
 	const J4 = new Uint16Array(n * 4), W4 = new Float32Array(n * 4);
-	const ladders = (opts.halves ?? []).length ? (opts.ladders ?? []).map((/** @type {number[]} */ L) => L.map((j) => { const k = opts.halves.indexOf(j); return { j, h: k < 0 ? -1 : B + k }; })) : [], all = B + (opts.halves?.length ?? 0), row = new Float32Array(all);
+	const ladders = (opts.halves ?? []).length ? (opts.ladders ?? []).map((/** @type {number[]} */ L) => L.map((j) => { const k = opts.halves.indexOf(j); return { j, h: k < 0 ? -1 : B + k }; })).filter((L) => L.some((r) => r.h >= 0)) : [], all = B + (opts.halves?.length ?? 0), row = new Float32Array(all);
 	for (let v = 0; v < n; v++) {
 		let sum = 0;
 		row.fill(0);

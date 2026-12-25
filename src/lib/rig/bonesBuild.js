@@ -172,7 +172,7 @@ async function weighCopies(copies, bones, opts) {
 		geo.computeVertexNormals();
 		return { from: 'Mouth', lining: true, geo, skin, material: new THREE.MeshStandardMaterial({ name: 'Mouth', vertexColors: true, roughness: 0.45, side: THREE.DoubleSide }), castShadow: false, receiveShadow: true };
 	});
-	return { weighed, stray: body.stray.map((s) => ({ part: String(list[s.part]?.from ?? 'Mouth'), at: s.at })) };
+	return { weighed, halves: body.halves, plump: body.plump, stray: body.stray.map((s) => ({ part: String(list[s.part]?.from ?? 'Mouth'), at: s.at })) };
 }
 
 /** the clips of `uuid` when every track is a shape-key weight (a face clip moves no part: bones may join it) @param {string} uuid */
@@ -258,11 +258,10 @@ export async function createBones(args, opts = {}) {
 		// a part the call pins to some bones is weighed by itself, as ever
 		const pinned = copies.filter((c) => Array.isArray(parts?.[c.from])),
 			skin = copies.filter((c) => !pinned.includes(c));
-		const halves = args.landmarks ? halvesOf(bones) : [];
 		if (!skin.length) return { error: 'parts pins every part: nothing is left to weigh as one body' };
 		try {
 			// what the person does while the worker runs is a step of their own, not a part of this call's
-			const { weighed, stray: loose } = await whileAsking(() => weighCopies(skin, bones, { mouth, extra: list.extra, softness: args.blend === undefined ? undefined : (0.9 * blend) / BLEND_DEFAULT, halves }), ownerOf(opts.owner));
+			const { weighed, stray: loose, halves, plump } = await whileAsking(() => weighCopies(skin, bones, { mouth, extra: list.extra, softness: args.blend === undefined ? undefined : (0.9 * blend) / BLEND_DEFAULT, halves: halvesOf(bones) }), ownerOf(opts.owner));
 			stray = loose;
 			if (mouth && !weighed.some((c) => c.lining)) return { error: 'mouth: no skin crosses the line from corner to lip, so nothing was cut. Check the two points, or give cut: false when the model has an open mouth.' };
 			// the look as AUTHORED: parked, or a shader graph's or an animation's look of this frame is baked in
@@ -273,7 +272,7 @@ export async function createBones(args, opts = {}) {
 			} finally {
 				unparkLook();
 			}
-			rig = buildRig(dressed, bones, { blend, parts, halves });
+			rig = buildRig(dressed, bones, { blend, parts, halves, plump });
 		} catch (error) {
 			const said = String(/** @type {any} */ (error)?.message ?? error);
 			return { error: said.startsWith(NO_FIT) ? said : 'Could not weigh the skin: ' + said };

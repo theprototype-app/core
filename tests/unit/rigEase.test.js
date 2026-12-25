@@ -2,7 +2,8 @@
 // The last steps of whole-body weights: no edge is pulled long by one joint, and a joint with a helper bone keeps its volume.
 import { describe, expect, it } from 'vitest';
 import { bodyWeights } from '../../src/lib/rig/bodyWeights.js';
-import { halvesOf, helperBones, laddersOf } from '../../src/lib/rig/halfBones.js';
+import { halvesOf, helperBones, laddersOf, thickHalves } from '../../src/lib/rig/halfBones.js';
+import { plumpOf } from '../../src/lib/rig/halfPlump.js';
 
 // a closed tube along x with rings much closer together in the middle, where the joint is: short edges tear first
 const tube = (r = 0.2) => {
@@ -14,9 +15,9 @@ const tube = (r = 0.2) => {
 };
 const limb = (more = {}) => [{ name: 'FUpperL', parent: null, head: [-1, 0, 0], tail: [0, 0, 0], limb: true, ...more }, { name: 'FLowerL', parent: 'FUpperL', head: [0, 0, 0], tail: [1, 0, 0], limb: true, ...more }];
 /** the second bone turned round z, its helper (bone 2) half as far */
-const bent = (P, w, deg) => {
-	const out = new Float32Array(P.length), M = [0, deg, deg / 2].map((d) => [Math.cos((d * Math.PI) / 180), Math.sin((d * Math.PI) / 180)]);
-	for (let v = 0; v < P.length / 3; v++) for (let e = 0; e < 4; e++) { const k = w.skinWeight[v * 4 + e], [c, s] = M[w.skinIndex[v * 4 + e]], x = P[v * 3], y = P[v * 3 + 1]; out[v * 3] += k * (x * c - y * s); out[v * 3 + 1] += k * (x * s + y * c); out[v * 3 + 2] += k * P[v * 3 + 2]; }
+const bent = (P, w, deg, grow = 0) => {
+	const g = [1, 1, 1 + grow * (1 - Math.cos((deg * Math.PI) / 180))], out = new Float32Array(P.length), M = [0, deg, deg / 2].map((d) => [Math.cos((d * Math.PI) / 180), Math.sin((d * Math.PI) / 180)]);
+	for (let v = 0; v < P.length / 3; v++) for (let e = 0; e < 4; e++) { const k = w.skinWeight[v * 4 + e], b = w.skinIndex[v * 4 + e], [c, s] = M[b], x = P[v * 3] * g[b], y = P[v * 3 + 1] * g[b]; out[v * 3] += k * (x * c - y * s); out[v * 3 + 1] += k * (x * s + y * c); out[v * 3 + 2] += k * P[v * 3 + 2] * g[b]; }
 	return out;
 };
 const volume = (P, I) => { let s = 0; for (let i = 0; i < I.length; i += 3) { const [a, b, c] = [I[i] * 3, I[i + 1] * 3, I[i + 2] * 3]; s += P[a] * (P[b + 1] * P[c + 2] - P[b + 2] * P[c + 1]) + P[a + 1] * (P[b + 2] * P[c] - P[b] * P[c + 2]) + P[a + 2] * (P[b] * P[c + 1] - P[b + 1] * P[c]); } return Math.abs(s / 6); };
@@ -46,5 +47,24 @@ describe('whole-body weights: the last steps', () => {
 		const index = bones.map((b, i) => ({ ...b, parent: i - 1 })), w = bodyWeights([t], bones, { halves: halvesOf(index), ladders: laddersOf(index) }).parts[0];
 		for (let v = 0; v < w.skinWeight.length / 4; v++) { const s = [...w.skinWeight.slice(v * 4, v * 4 + 4)]; expect(s.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 4); expect(s.filter((x) => x > 1e-4).length).toBeLessThanOrEqual(2); }
 		expect(helperBones(index, halvesOf(index))).toMatchObject([{ name: 'FLowerL_half', parent: 0, head: [0, 0, 0], half: 'FLowerL' }]);
+	});
+	it('a swelling helper brings the rest of the volume back, at angles it was not fitted to as well', () => {
+		const index = bones.map((b, i) => ({ ...b, parent: i - 1 })), H = halvesOf(index), w = bodyWeights([t], bones, { halves: H, ladders: laddersOf(index) }).parts[0], [g] = plumpOf([{ ...t, ...w }], index, H);
+		const lost = (deg, grow) => 1 - volume(bent(t.positions, w, deg, grow), t.index) / volume(t.positions, t.index);
+		expect(g).toBeGreaterThan(0.005);
+		for (const deg of [60, 90, 110]) expect(Math.abs(lost(deg, g)), deg + ' degrees').toBeLessThan(lost(deg, 0) * 0.4);
+	});
+	it('any skeleton gets helpers along its limbs: not at a fork, a drawn area or a long tail', () => {
+		const line = (n, name, from, up, more = {}) => Array.from({ length: n }, (_, i) => ({ name: name + i, parent: i ? from + i - 1 : up, head: [i, 0, 0], tail: [i + 1, 0, 0], ...more }));
+		expect(halvesOf(line(4, 'arm', 0, -1))).toEqual([1, 2, 3]);
+		expect(halvesOf(line(9, 'tail', 0, -1))).toEqual([]);
+		expect(halvesOf(line(3, 'arm', 0, -1, { limits: [{ at: [0, 0, 0], dir: [1, 0, 0] }] }))).toEqual([]);
+		expect(halvesOf([...line(3, 'a', 0, -1), { name: 'thumb', parent: 0, head: [1, 0, 0], tail: [1.2, 0, 0] }])).toEqual([1, 2]);
+		expect(halvesOf([...line(2, 'a', 0, -1), { name: 'apart', parent: 1, head: [2, 1, 0], tail: [2, 2, 0] }])).toEqual([1]);
+	});
+	it('a flat limb gets none', () => {
+		const index = [[-1, 0], [0, 1]].map(([a, b], i) => ({ name: 'x' + i, parent: i - 1, head: [a, 0, 0], tail: [b, 0, 0] })), flat = t.positions.map((x, i) => (i % 3 === 1 ? x * 0.2 : x));
+		expect(thickHalves([t], index, [1])).toEqual([1]);
+		expect(thickHalves([{ positions: flat }], index, [1])).toEqual([]);
 	});
 });

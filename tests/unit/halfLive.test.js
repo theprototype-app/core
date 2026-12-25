@@ -17,13 +17,13 @@ globalThis.FileReader ??= class { readAsArrayBuffer(b) { b.arrayBuffer().then((r
 
 const bones = [{ name: 'FUpperL', parent: -1, head: [-1, 0, 0], tail: [0, 0, 0] }, { name: 'FLowerL', parent: 0, head: [0, 0, 0], tail: [1, 0, 0] }, { name: 'FFootL', parent: 1, head: [1, 0, 0], tail: [1.4, 0, 0] }];
 /** a strip along x: a quarter of the points on each bone and one on the elbow's helper (bone 3) */
-const file = (halves = [1]) => {
+const file = (halves = [1], plump = []) => {
 	const geo = new THREE.BufferGeometry(), n = 4;
 	geo.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 1.2, 0, 0, 0, 0.3, 0], 3));
 	geo.setIndex([0, 1, 3, 1, 2, 3]);
 	const skin = { skinIndex: new Uint16Array(n * 4), skinWeight: new Float32Array(n * 4) };
 	[0, 1, 2, halves.length ? 3 : 1].forEach((b, v) => { skin.skinIndex[v * 4] = b; skin.skinWeight[v * 4] = 1; });
-	const rig = buildRig([{ from: 'Skin', geo, skin, material: new THREE.MeshStandardMaterial(), castShadow: true, receiveShadow: true }], bones, { halves });
+	const rig = buildRig([{ from: 'Skin', geo, skin, material: new THREE.MeshStandardMaterial(), castShadow: true, receiveShadow: true }], bones, { halves, plump });
 	return { rig, bytes: () => rigToGlb(rig) };
 };
 const load = async (bytes) => { const b = bytes instanceof ArrayBuffer ? bytes : bytes.slice().buffer; const g = await new GLTFLoader().parseAsync(b, ''); g.scene.updateMatrixWorld(true); g.scene.animations = g.animations; return g.scene; };
@@ -43,6 +43,17 @@ describe('helper bones in the app', () => {
 			near(at(model, 3), half45);
 			near(at(model, 1), [0, 0.5, 0]);
 		}
+	});
+	it('a helper swells as its bone bends, live and in the keys of a model that leaves', async () => {
+		const bytes = await file([1], [0.2]).bytes(), root = await load(bytes);
+		near(at(root, 3), [0, 0.3, 0]);
+		root.getObjectByName('FLowerL').quaternion.copy(turn(90));
+		near(at(root, 3), half45.map((x) => x * 1.2));
+		root.getObjectByName('FLowerL').quaternion.copy(turn(0));
+		near(at(root, 3), [0, 0.3, 0]);
+		const clip = new THREE.AnimationClip('Bend', 1, [new THREE.QuaternionKeyframeTrack('FLowerL.quaternion', [0, 1], [0, 0, 0, 1, ...turn(90).toArray()])]);
+		const out = await load(glbWithClips(bytes, [clip], []).bytes), t = out.animations[0].tracks.find((x) => x.name === 'FLowerL_half.scale');
+		near([...t.values], [1, 1, 1, 1.2, 1.2, 1.2]);
 	});
 	it('no list of bones shows a helper; the skeleton keeps it', async () => {
 		const root = await load(await file().bytes());

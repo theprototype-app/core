@@ -2,7 +2,8 @@
 // mouth when asked (mouthCut), then weigh every part as one surface with the limits its bones carry (bodyWeights).
 import { bodyWeights } from './bodyWeights.js';
 import { cutMouth } from './mouthCut.js';
-import { laddersOf } from './halfBones.js';
+import { laddersOf, thickHalves } from './halfBones.js';
+import { plumpOf } from './halfPlump.js';
 import { legsMissing } from './legCheck.js';
 
 /** the most one job takes: past this a phone runs out of memory before the time limit ends it */
@@ -22,7 +23,7 @@ export function bodyTooBig(vertices, triangles = 0) {
 /**
  * @param {{parts: BodyPart[], bones: any[], mouth?: Mouth | null, softness?: number, halves?: number[]}} job bones: normalized (parent = index),
  *   with their `limits` / `first`, and what a preset adds (wins, tube, still, radius)
- * @returns {{parts: (BodyPart & {skinIndex: Uint16Array, skinWeight: Float32Array})[], lining: BodyPart | null, cut: number, steps: number, stray: {part: number, at: number[]}[]}}
+ * @returns {{parts: (BodyPart & {skinIndex: Uint16Array, skinWeight: Float32Array})[], lining: BodyPart | null, cut: number, steps: number, stray: {part: number, at: number[]}[], halves: number[], plump: number[]}} halves = the helpers it kept, plump = how much each helper swells (halfPlump.js)
  *   a mouth's lining is the last part
  */
 export function bodyJob({ parts, bones, mouth = null, softness, halves }) {
@@ -55,6 +56,7 @@ export function bodyJob({ parts, bones, mouth = null, softness, halves }) {
 		const big = bodyTooBig(parts.map((p) => p.attributes.position.array.length / 3), parts.reduce((n, p) => n + (p.index?.length ?? p.attributes.position.array.length / 3) / 3, 0));
 		if (big) throw new Error('the mouth cut goes through too much of this mesh. ' + big);
 	}
+	if (halves) halves = thickHalves(parts.map((p) => ({ positions: p.attributes.position.array })), bones, halves);
 	const w = bodyWeights(
 		parts.map((p) => ({ positions: p.attributes.position.array, index: p.index, lip: /** @type {any} */ (p).lip })),
 		bones.map((b) => ({ ...b, parent: b.parent >= 0 ? bones[b.parent].name : null, wins: b.wins ?? (b.first ? 1e4 : undefined) })),
@@ -62,7 +64,7 @@ export function bodyJob({ parts, bones, mouth = null, softness, halves }) {
 	);
 	// small loose pieces on the stretched corner of the mouth: named for the answer, never taken out of the person's model
 	const stray = parts.flatMap((p, i) => looseIn(p, w.stray[i]).map((at) => ({ part: i, at })));
-	return { parts: parts.map((p, i) => ({ ...p, ...w.parts[i] })), lining, cut, steps: w.steps, stray };
+	return { parts: parts.map((p, i) => ({ ...p, ...w.parts[i] })), lining, cut, steps: w.steps, stray, halves: halves ?? [], plump: halves?.length ? plumpOf(parts.map((p, i) => ({ positions: p.attributes.position.array, index: p.index, ...w.parts[i] })), bones, halves) : [] };
 }
 
 const SOLID = 8;

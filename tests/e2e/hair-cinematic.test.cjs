@@ -1,5 +1,6 @@
 // LONG HAIR IN THE CINEMATIC VIEW (src/lib/cinematic/hairCover.js), on a real WebGPU adapter.
 //   1. the view comes on without an error and draws the strands: hiding them changes the picture, in the hair's colour
+//   3. (run before 2) a step up from Basic draws the near head as thin lines: no error, as much hair as the ribbons, and hiding it hides them
 //   2. leaving gives the material back, and the standard view draws the hair again
 //   APP_URL=https://theprototype.app:7208/ e2e-slot --dev $PWD 7208 -- env E2E_GPU=1 node tests/e2e/hair-cinematic.test.cjs   (SHOTS=<dir> keeps the picture)
 const h = require('./helpers.cjs');
@@ -30,7 +31,7 @@ h.run(async () => {
 		};
 		s.commandsHandler.sceneCommand('/create sphere');
 		const o = read(s.selectedObject);
-		o.position.set(0, 1.5, 0);
+		o.position.set(0, 5.5, 0); // clear of the ground: its see-through shadow would lie over the ribbons, not over the lines
 		o.material.color.set('#c99a78');
 		o.updateMatrixWorld(true);
 		s.hairActions.setObjectHair(o.uuid, { style: 'long', color: '#c02010' });
@@ -38,9 +39,9 @@ h.run(async () => {
 		s.selectedObject?.set?.(null);
 		const cam = read(s.globalCamera);
 		const controls = read(s.orbitControls ?? { subscribe: (f) => (f(null), () => {}) });
-		cam.position.set(1, 2, 5);
-		if (controls?.target) controls.target.set(0, 1, 0);
-		cam.lookAt(0, 1, 0);
+		cam.position.set(1, 6, 5);
+		if (controls?.target) controls.target.set(0, 5, 0);
+		cam.lookAt(0, 5, 0);
 		controls?.update?.();
 		cam.updateMatrixWorld(true);
 	});
@@ -96,6 +97,174 @@ h.run(async () => {
 	h.check(d.errors.length === 0 && !d.fx?.errors?.length, `1. no error (${JSON.stringify([d.errors, d.fx?.errors]).slice(0, 600)})`);
 	h.check(!d.state.notShown, `1. nothing is listed as not shown (${d.state.notShown || 'none'})`);
 
+	// ---- 3
+	const lines = () => page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug().hairLines);
+	h.check((await lines())?.drawn === 0, '3. Basic draws ribbons');
+	await page.evaluate(() => window.__tp.test.v1.cinematicState.setCinematicQuality('standard'));
+	await h.eventually(lines, (x) => x?.drawn === 1 || x?.failed, '3. the head is drawn as lines', 60000);
+	await page.waitForTimeout(800);
+	const thin = await grab(page);
+	if (process.env.SHOTS) fs.writeFileSync(process.env.SHOTS + '/hair-cinematic-lines.png', Buffer.from(thin.split(',')[1], 'base64'));
+	const red = (url) =>
+		page.evaluate(async (u) => {
+			const img = new Image();
+			img.src = u;
+			await img.decode();
+			const c = document.createElement('canvas');
+			[c.width, c.height] = [img.width, img.height];
+			const x = c.getContext('2d');
+			x.drawImage(img, 0, 0);
+			const p = x.getImageData(0, 0, c.width, c.height).data;
+			let [n, sum] = [0, 0];
+			for (let i = 0; i < p.length; i += 4) if (p[i] > 40 && p[i] > p[i + 1] * 1.6 && p[i] > p[i + 2] * 1.6) [n, sum] = [n + 1, sum + p[i]];
+			return { n, light: Math.round(sum / Math.max(n, 1)) };
+		}, url);
+	const [ribbon, line] = [await red(on), await red(thin)];
+	const [ribbonPx, linePx] = [ribbon.n, line.n];
+	h.check(linePx > ribbonPx * 0.6 && linePx < ribbonPx * 1.6, `3. as much hair as the ribbons (${linePx} against ${ribbonPx} pixels)`);
+	await show(false);
+	await page.waitForTimeout(500);
+	const hidden = await grab(page);
+	if (process.env.SHOTS) fs.writeFileSync(process.env.SHOTS + '/hair-cinematic-hidden.png', Buffer.from(hidden.split(',')[1], 'base64'));
+	const none = (await red(hidden)).n;
+	const gone = (await lines())?.drawn;
+	await show(true);
+	// a slow computer steps down while the lines are drawn: the old picture goes on until Basic is ready, and must not take the ribbons along
+	const quality = () => page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug().quality);
+	const after = [];
+	for (let i = 0; i < 5; i++) {
+		await h.eventually(lines, (x) => x?.drawn === 1, `3. drawn as lines before step down ${i + 1}`, 60000);
+		// one more picture of the old kind after the step has begun: on a slow computer there is always one
+		const late = await page.evaluate(async () => {
+			const view = await window.__tp.test.v1.cinematicState.cinematicView();
+			const g = view.cinematicLiveForTest();
+			const old = g.built;
+			const step = view.stepDownForTest();
+			const begun = !!g.rebuilding && g.built === old;
+			old.render();
+			await step;
+			return begun;
+		});
+		h.check(late, `3. the old picture was drawn after step ${i + 1} had begun`);
+		await h.eventually(quality, (q) => q === 'basic', `3. stepped down to Basic ${i + 1}`, 60000);
+		await page.waitForTimeout(700);
+		after.push((await red(await grab(page))).n);
+		await page.evaluate(async () => {
+			const c = window.__tp.test.v1.cinematicState;
+			(await c.cinematicView()).cinematicLiveForTest().drops = 0;
+			c.setCinematicQuality('basic');
+			c.setCinematicQuality('standard');
+		});
+	}
+	h.check(after.every((n) => n > ribbonPx * 0.6), `3. a step down to Basic keeps the hair, 5 times (${after.join(', ')} of ${ribbonPx} pixels)`);
+	await h.eventually(lines, (x) => x?.drawn === 1, '3. and lines again after it', 60000);
+	// the same quality without the lines: a head that changes from one to the other must not change its light
+	const reopen = async (/** @type {boolean} */ ribbons) => {
+		await page.evaluate((r) => (r ? localStorage.setItem('debugCinematicNoHairLines', '1') : localStorage.removeItem('debugCinematicNoHairLines'), void window.__tp.test.v1.cinematicState.setCinematic(false)), ribbons);
+		await h.eventually(() => mode(page), (m) => m === 'off', '3. the view went off', 60000);
+		await page.evaluate(() => void window.__tp.test.v1.cinematicState.setCinematic(true));
+		await h.eventually(() => mode(page), (m) => m === 'on', '3. and on again', 90000);
+		await page.waitForTimeout(1500);
+	};
+	await reopen(true);
+	const ribbons = await grab(page);
+	if (process.env.SHOTS) fs.writeFileSync(process.env.SHOTS + '/hair-cinematic-ribbons.png', Buffer.from(ribbons.split(',')[1], 'base64'));
+	// over the same pixels, those that are hair in both: `red` leaves the dark ones out, and the lines have more of them
+	const light = await page.evaluate(async (urls) => {
+		const [a, b, bare] = await Promise.all(urls.map(async (u) => {
+			const img = new Image();
+			img.src = u;
+			await img.decode();
+			const c = document.createElement('canvas');
+			[c.width, c.height] = [img.width, img.height];
+			c.getContext('2d').drawImage(img, 0, 0);
+			return c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+		}));
+		const far = (p, i) => Math.max(Math.abs(p[i] - bare[i]), Math.abs(p[i + 1] - bare[i + 1]), Math.abs(p[i + 2] - bare[i + 2])) > 12;
+		let [n, x, y] = [0, 0, 0];
+		for (let i = 0; i < a.length; i += 4) if (far(a, i) && far(b, i)) [n, x, y] = [n + 1, x + a[i], y + b[i]];
+		return { n, lines: +(x / Math.max(n, 1)).toFixed(1), ribbons: +(y / Math.max(n, 1)).toFixed(1) };
+	}, [thin, ribbons, hidden]);
+	h.check((await lines()) === null && light.n > 50000 && Math.abs(light.lines / light.ribbons - 1) < 0.12, `3. as light as the ribbons: neither is shaded a second time (${light.lines} against ${light.ribbons} over ${light.n} pixels)`);
+	await reopen(false);
+	await h.eventually(lines, (x) => x?.drawn === 1, '3. the lines are back', 60000);
+	h.check(gone === 0 && none < linePx * 0.2, `3. a hidden head has no lines (${gone} drawn; ${none} red pixels are its scalp)`);
+	const e = await page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug());
+	h.check(e.errors.length === 0 && !e.hairLines.failed, `3. no error (${JSON.stringify(e.errors).slice(0, 600)})`);
+
+	// ---- 4: hair given, cut and made longer while the view is on. Its grid was not handed over before the first count, and the card refused the frame
+	for (const change of [{ style: 'none' }, { style: 'bob' }, { style: 'curly' }, { length: 0.6 }, { style: 'long' }]) {
+		await page.evaluate((change) => {
+			let scene;
+			const s = window.__tp.test.v1;
+			s.globalScene.subscribe((x) => (scene = x))();
+			let o;
+			scene.traverse((x) => x.userData?.hair && (o = x));
+			s.hairActions.setObjectHair(o.uuid, change);
+		}, change);
+		await page.waitForTimeout(1200);
+	}
+	await h.eventually(() => strands(page), (x) => x.length === 1 && x[0].strands >= 200, '4. the new haircut has strands', 30000);
+	const cut = await page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug());
+	h.check((await mode(page)) === 'on' && cut.errors.length === 0, `4. a haircut in the view gives no error (${JSON.stringify(cut.errors).slice(0, 400)})`);
+
+	// 5. each cut: what is prepared is what the drawing asks for, and the first hair of a scene puts the picture together with its mask
+	const five = await page.evaluate(async () => {
+		const s = window.__tp.test.v1;
+		const read = (st) => {
+			let v;
+			st.subscribe((x) => (v = x))();
+			return v;
+		};
+		const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+		const view = await s.cinematicState.cinematicView();
+		const scene = read(s.globalScene);
+		const heads = [];
+		read(s.objectsGroup).traverse((o) => o.userData.hair && heads.push(o));
+		for (const o of heads) s.hairActions.setObjectHair(o.uuid, { style: 'none' });
+		await wait(1500);
+		const bare = view.cinematicDebug().masked;
+		const made = [];
+		const was = GPUDevice.prototype.createShaderModule;
+		GPUDevice.prototype.createShaderModule = function (d) {
+			if (/aRoot/.test(d.code)) made.push({ code: d.code, shown: scene.children.some((c) => c.name === 'hair-strands' && c.visible) });
+			return was.call(this, d);
+		};
+		const out = {};
+		let masked = null;
+		for (const style of ['bob', 'long', 'curly', 'short', 'spiky']) {
+			// the view keeps the programs of the last cuts: out and in again, so that this one has to make its own
+			await s.cinematicState.setCinematic(false);
+			await s.cinematicState.setCinematic(true);
+			await wait(1000);
+			made.length = 0;
+			s.hairActions.setObjectHair(heads[0].uuid, { style, color: '#c02010' });
+			await wait(3000);
+			masked ??= view.cinematicDebug().masked;
+			const before = new Set(made.filter((m) => !m.shown).map((m) => m.code));
+			// (its shadow is not prepared: a program without the way to the eye; the points of its lines come when it stands: they do not move from picture to picture)
+			const own = (m) => /positionViewDirection/.test(m.code) && /positionPrevious/.test(m.code);
+			const late = made.filter((m) => m.shown && !before.has(m.code));
+			out[style] = { prepared: before.size, late: late.filter(own).length };
+			s.hairActions.setObjectHair(heads[0].uuid, { style: 'none' });
+			await wait(700);
+		}
+		// and back to a cut it had a moment ago: nothing is made
+		made.length = 0;
+		s.hairActions.setObjectHair(heads[0].uuid, { style: 'spiky', color: '#c02010' });
+		await wait(3000);
+		const back = made.length;
+		GPUDevice.prototype.createShaderModule = was;
+		s.hairActions.setObjectHair(heads[0].uuid, { style: 'long', color: '#c02010' });
+		await wait(3000);
+		return { bare, masked, back, out, errors: view.cinematicDebug().errors };
+	});
+	console.log('5.', JSON.stringify(five));
+	h.check(five.bare === true && five.masked === true, `5. hair is left out of the screen's shade from the start: the first one makes nothing anew (${five.bare}, ${five.masked})`);
+	for (const [cut, n] of Object.entries(five.out)) h.check(n.prepared > 0 && n.late === 0, `5. ${cut}: the drawing asks for no program but the ${n.prepared} that were prepared (${n.late} others)`);
+	h.check(five.back === 0, `5. back to a haircut makes no program (${five.back})`);
+	h.check(five.errors.length === 0, `5. no error (${JSON.stringify(five.errors).slice(0, 400)})`);
+
 	// a coat that is the first lit thing of a picture is prepared, then its shadow is drawn, then the coat itself
 	const between = await page.evaluate(async (name) => {
 		let scene;
@@ -137,9 +306,240 @@ h.run(async () => {
 		let scene;
 		window.__tp.test.v1.globalScene.subscribe((x) => (scene = x))();
 		const m = scene.getObjectByName('hair-strands')?.material;
-		return m ? ['positionNode', 'normalNode', 'colorNode', 'roughnessNode'].filter((k) => m[k]).length : -1;
+		return m ? ['positionNode', 'normalNode', 'colorNode', 'roughnessNode', 'mrtNode'].filter((k) => m[k]).length : -1;
 	});
 	h.check(left === 0, `2. no node is left on the hair (${left})`);
 	await h.eventually(() => strands(page), (x) => x.length === 1 && x[0].broken === 0, '2. and the hair is still there', 10000);
+	await page.close();
+
+	// 6. a slow computer: the first heads come into an open view, and the picture they are prepared for is replaced meanwhile (it was thrown away under them, and the view started again)
+	const slow = (await h.setupPage(browser, 'B', { context: { viewport: { width: 900, height: 600 } }, storage: { debugCinematicSoftware: '1' } })).page;
+	const cdp = await slow.context().newCDPSession(slow);
+	await slow.evaluate(async () => {
+		const s = window.__tp.test.v1;
+		window.__read = (st) => {
+			let v;
+			st.subscribe((x) => (v = x))();
+			return v;
+		};
+		// what the card holds: made and not given back, on a device that lives (a destroyed one holds nothing, and what is asked of it afterwards is not made)
+		const onCard = new Map();
+		const dead = new WeakSet();
+		Object.defineProperty(window, '__held', { get: () => [...onCard.values()].reduce((n, x) => n + x.size, 0) });
+		const end1 = GPUDevice.prototype.destroy;
+		GPUDevice.prototype.destroy = function () {
+			dead.add(this);
+			onCard.delete(this);
+			return end1.call(this);
+		};
+		const make = GPUDevice.prototype.createTexture;
+		GPUDevice.prototype.createTexture = function (d) {
+			const t = make.call(this, d);
+			if (dead.has(this)) return t;
+			if (!onCard.has(this)) onCard.set(this, new Set());
+			const mine = onCard.get(this);
+			mine.add(t);
+			const end = t.destroy;
+			t.destroy = function () {
+				mine.delete(t);
+				return end.call(this);
+			};
+			return t;
+		};
+		window.__on = async (on) => {
+			void s.cinematicState.setCinematic(on);
+			for (let i = 0; i < 400 && window.__read(s.cinematicState.cinematicState).mode !== (on ? 'on' : 'off'); i++) await new Promise((f) => setTimeout(f, 50));
+		};
+		s.cinematicState.setCinematicQuality('standard');
+		await window.__on(true);
+		await new Promise((f) => setTimeout(f, 1500));
+	});
+	await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+	const six = await slow.evaluate(async () => {
+		const s = window.__tp.test.v1;
+		const o = [];
+		for (const [i, style] of ['bob', 'short', 'long', 'curly'].entries()) {
+			s.commandsHandler.sceneCommand('/create sphere');
+			const m = window.__read(s.selectedObject);
+			m.position.set(i * 1.6 - 2.4, 2, 0);
+			m.updateMatrixWorld(true);
+			o.push([m.uuid, style]);
+		}
+		for (const [uuid, style] of o) s.hairActions.setObjectHair(uuid, { style, color: '#c02010' });
+		s.selectedObjects?.set?.([]);
+		s.selectedObject?.set?.(null);
+		window.__heads = o;
+		const t0 = performance.now();
+		const up = () => window.__read(s.globalScene).children.filter((c) => c.name === 'hair-strands' && c.visible).length;
+		while (up() < 4 && performance.now() - t0 < 30000) await new Promise((f) => setTimeout(f, 200));
+		await new Promise((f) => setTimeout(f, 1000));
+		const view = await s.cinematicState.cinematicView();
+		return { up: up(), ms: Math.round(performance.now() - t0), again: view.preparesNothing(), masked: view.cinematicDebug().masked, errors: view.cinematicDebug().errors, mode: window.__read(s.cinematicState.cinematicState).mode };
+	});
+	await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+	h.check(six.up === 4 && six.mode === 'on' && six.masked, `6. on a slow computer the first four heads get their hair (${six.up} in ${six.ms} ms, ${six.mode})`);
+	h.check(!six.again && six.errors.length === 0, `6. and the view did not start again (${six.again}, ${JSON.stringify(six.errors).slice(0, 400)})`);
+
+	// 7. what was replaced is given back: after ten haircuts, after going in and out five times, also in the middle of a haircut
+	const seven = await slow.evaluate(async () => {
+		const s = window.__tp.test.v1;
+		const wait = (ms) => new Promise((f) => setTimeout(f, ms));
+		const head = window.__heads[0][0];
+		const cut = (style) => s.hairActions.setObjectHair(head, { style, color: '#c02010' });
+		for (const [uuid] of window.__heads.slice(1)) s.hairActions.setObjectHair(uuid, { style: 'none' });
+		await window.__on(false);
+		await window.__on(true);
+		await wait(2500);
+		const start = window.__held;
+		for (const style of ['short', 'long', 'curly', 'spiky', 'none', 'bob', 'none', 'long', 'short', 'bob']) {
+			cut(style);
+			await wait(700);
+		}
+		await wait(2500);
+		const cuts = window.__held;
+		for (let i = 0; i < 5; i++) {
+			cut(i % 2 ? 'bob' : 'long');
+			await wait(i * 60);
+			await window.__on(false);
+			await window.__on(true);
+		}
+		cut('bob');
+		await wait(3000);
+		return { start, cuts, trips: window.__held };
+	});
+	console.log('7.', JSON.stringify(seven));
+	h.check(seven.cuts <= seven.start + 2, `7. ten haircuts leave no picture behind on the card (${seven.start} textures, then ${seven.cuts})`);
+	h.check(seven.trips <= seven.start + 2, `7. nor do five times in and out, in the middle of a haircut (${seven.start}, then ${seven.trips})`);
+	// ---- 8: on and off faster than a start takes, on a slow computer: the last wish counts, and nothing of the others stays
+	const brake = await slow.context().newCDPSession(slow);
+	await brake.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+	const quick = (/** @type {any[]} */ steps) =>
+		slow.evaluate(async (steps) => {
+			const s = window.__tp.test.v1;
+			const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+			let state;
+			let most = 0;
+			let told = null;
+			let ran = false; // a start began before the leaving was over
+			const stop = s.cinematicState.cinematicState.subscribe((v) => {
+				ran ||= state?.mode === 'leaving' && v.mode === 'entering';
+				state = v;
+				if (told?.[0] === v.mode) told[1]();
+			});
+			const look = new MutationObserver(() => (most = Math.max(most, document.querySelectorAll('#cinematic-canvas').length)));
+			look.observe(document.body, { childList: true, subtree: true });
+			for (const [on, ms] of steps) {
+				void s.cinematicState.setCinematic(on);
+				if (typeof ms === 'string') await Promise.race([new Promise((r) => (state.mode === ms ? r() : (told = [ms, r]))), wait(8000)]); // in the same moment
+				else await wait(ms);
+			}
+			const last = steps.at(-1)[0];
+			for (let i = 0, same = 0; i < 600 && same < 15; i++) {
+				same = state.mode === (last ? 'on' : 'off') ? same + 1 : 0;
+				await wait(100);
+			}
+			stop();
+			look.disconnect();
+			return { ran, most, mode: state.mode, views: document.querySelectorAll('#cinematic-canvas').length, covers: document.querySelectorAll('#last-picture').length };
+		}, steps);
+	for (const [name, steps] of [
+		['off during a start, on again while it leaves', [[false, 1500], [true, 'entering'], [false, 'leaving'], [true, 0]]],
+		['on, off as it leaves, on again', [[false, 1500], [true, 'on'], [false, 'leaving'], [true, 0]]],
+		['on, off, on', [[false, 1500], [true, 120], [false, 120], [true, 0]]],
+		['six times, off last', [[false, 1500], [true, 60], [false, 60], [true, 60], [false, 60], [true, 60], [false, 0]]],
+		['off in the middle of a start', [[true, 900], [false, 0]]],
+		['six times, on last', [[true, 300], [false, 40], [true, 300], [false, 700], [true, 40], [false, 40], [true, 0]]]
+	]) {
+		const r = await quick(steps);
+		const on = steps.at(-1)[0];
+		h.check(r.mode === (on ? 'on' : 'off') && r.views === (on ? 1 : 0) && r.covers === 0 && !r.ran && r.most <= 1, `8. ${name}: the last wish counts and nothing stays (${JSON.stringify(r)})`);
+	}
+	await brake.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+
+	// ---- 9: a scene with heads opened in the view, on a page that has met no hair yet: its first picture with the heads has their painted hair, they are never bald
+	const saved = await slow.evaluate(async () => {
+		const { THREE, ...s } = window.__tp.test.v1;
+		await s.cinematicState.setCinematic(false);
+		s.commandsHandler.sceneCommand('/create sphere');
+		let o;
+		s.selectedObject.subscribe((v) => (o = v))();
+		o.name = 'opened-head';
+		o.material.color.set('#c89070');
+		s.hairActions.setObjectHair(o.uuid, { style: 'bob', color: '#301808' });
+		return JSON.stringify(await s.sessions.buildSessionPayload());
+	});
+	const { page: fresh } = await h.setupPage(browser, 'C', { context: { viewport: { width: 1200, height: 800 } }, storage: { debugCinematicSoftware: '1' } });
+	const opened = await fresh.evaluate(async (saved) => {
+		const s = window.__tp.test.v1;
+		const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+		let state, scene;
+		s.cinematicState.cinematicState.subscribe((v) => (state = v));
+		s.globalScene.subscribe((v) => (scene = v))();
+		void s.cinematicState.setCinematic(true);
+		for (let i = 0; i < 300 && state.mode !== 'on'; i++) await wait(100);
+		await wait(1000);
+		const seen = [];
+		const was = scene.onAfterRender;
+		scene.onAfterRender = function (...a) {
+			was?.apply(this, a);
+			const head = scene.getObjectByName('opened-head');
+			if (head && seen.length < 400) seen.push(!!head.material.scalpNodes?.());
+		};
+		void s.sessions.applySession(JSON.parse(saved), { backup: false });
+		for (let i = 0; i < 100 && seen.length < 60; i++) await wait(100);
+		scene.onAfterRender = was;
+		return { mode: state.mode, pictures: seen.length, bald: seen.filter((x) => !x).length, first: seen[0] };
+	}, saved);
+	h.check(opened.mode === 'on' && opened.pictures > 0 && opened.first === true && opened.bald === 0, `9. a scene opened in the view: no picture with a bald head (${JSON.stringify(opened)})`);
+
+	// ---- 10: haircuts tapped faster than they grow: never a picture without hair, and the last one stays
+	const taps = await fresh.evaluate(async () => {
+		const s = window.__tp.test.v1;
+		const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+		let scene;
+		s.globalScene.subscribe((v) => (scene = v))();
+		const head = scene.getObjectByName('opened-head');
+		const cut = (style) => s.hairActions.setObjectHair(head.uuid, { style, color: '#301808' });
+		const hairs = () => scene.children.filter((c) => c.name === 'hair-strands' && c.visible);
+		const shape = () => hairs().map((c) => [...c.strandUniforms.hsCut.value.toArray(), ...c.strandUniforms.hsForm.value.toArray()].map((x) => x.toFixed(3)).join()).join('|');
+		const calm = {};
+		for (const style of ['curly', 'bob']) {
+			cut(style);
+			await wait(3500);
+			calm[style] = shape();
+		}
+		const out = [];
+		for (const [list, gap] of [[['short', 'long', 'spiky', 'curly'], 250], [['short', 'bob', 'spiky', 'curly'], 250], [['short', 'long', 'spiky', 'curly', 'long', 'short', 'curly', 'bob'], 375]]) {
+			const t0 = performance.now();
+			let [i, bald] = [0, 0];
+			while (performance.now() - t0 < list.length * gap + 4000) {
+				if (i < list.length && performance.now() - t0 >= i * gap) cut(list[i++]);
+				await new Promise((r) => requestAnimationFrame(r));
+				if (!hairs().length) bald++;
+			}
+			out.push({ taps: list.length, bald, last: shape() === calm[list.at(-1)] });
+		}
+		// a storm: replaced at every moment of its preparation, the view off and on in the middle. No program comes out wrong, or the whole view would start again
+		const view = await s.cinematicState.cinematicView();
+		const wrong = view.cinematicDebug().errors.length;
+		let bald = 0;
+		for (let n = 0; n < 40; n++) {
+			cut(['short', 'long', 'spiky', 'curly', 'bob'][n % 5]);
+			if (n === 20) {
+				await s.cinematicState.setCinematic(false);
+				await s.cinematicState.setCinematic(true);
+			}
+			const till = performance.now() + 30 + ((n * 37) % 420);
+			while (performance.now() < till) {
+				await new Promise((r) => requestAnimationFrame(r));
+				if (!hairs().length) bald++;
+			}
+		}
+		await wait(4000);
+		return { two: calm.curly !== calm.bob, out, storm: { bald, wrong: view.cinematicDebug().errors.length - wrong, last: shape() === calm.bob, plain: view.preparesNothing() } };
+	});
+	h.check(!taps.storm.bald && !taps.storm.wrong && !taps.storm.plain && taps.storm.last, `10. a storm of 40 haircuts, the view off and on in the middle: never without hair, no program comes out wrong (${JSON.stringify(taps.storm)})`);
+	h.check(taps.two && taps.out.every((x) => !x.bald && x.last), `10. haircuts tapped fast: never without hair, the last one stays (${JSON.stringify(taps)})`);
+
 	await h.finish(browser);
 });

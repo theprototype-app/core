@@ -17,7 +17,18 @@
 const owner = { draw: null, canvas: null, frames: 0, released: false, selection: null };
 
 /** what in the scene is too fine to draw without samples: fur says how many the composer takes while a coat is out */
-export const fine = { samples: 0 };
+export const fine = {
+	samples: 0,
+	/** this picture's corner shadows ask head hair to mark its pixels: half in alpha, whole again after them (n8aoHalfRes.js spareHair) */
+	marks: false,
+	/** and some hair did */
+	hair: false,
+	/** long hair is there and has its programs made for other lights: the last picture stays till then (hair/hairRuntime.js)
+	 * @type {null | ((renderer: any, scene: any, camera: any, target: any) => boolean)} */
+	wait: null,
+	/** how many heads' programs are being made beside the drawing */
+	making: 0
+};
 
 /** is another renderer drawing the main view right now? */
 export function viewOwnsFrame() {

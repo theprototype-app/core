@@ -45,6 +45,10 @@ export const HIGH_MAX_PIXELS = 2560 * 1440;
 /** a frame p95 above this for DROP_AFTER_MS steps the quality down (a 30 fps floor) */
 export const FRAME_BUDGET_MS = 1000 / 30;
 export const DROP_AFTER_MS = 2000;
+/** a scene that opens and programs that are being made say nothing of how it runs: nor do the first pictures after them, for this long */
+export const OPENING_MS = 3000;
+/** one picture longer than this is a stop, not slow running */
+export const STOP_MS = 500;
 
 /**
  * The choices for a view of `pixels` drawn pixels (CSS size x device pixel ratio).
@@ -76,7 +80,7 @@ export function quantile(xs, q) {
 /**
  * The dynamic step down. Feed it every drawn frame; it answers true ONCE when the frame p95 of the
  * last second has stayed over budget for DROP_AFTER_MS, then starts over (the next step gets its own
- * 2 s). Frames over a second (a tab in the background, a compile) are not frames.
+ * 2 s). Frames over STOP_MS (a tab in the background, a compile) are not frames, nor are those of an opening scene.
  * @param {{ budgetMs?: number, afterMs?: number, windowMs?: number }} [o]
  */
 export function createDropWatch(o = {}) {
@@ -87,9 +91,11 @@ export function createDropWatch(o = {}) {
 	let frames = [];
 	let overSince = -1;
 	return {
-		/** @param {number} frameMs @param {number} now @returns {boolean} drop one step now */
-		feed(frameMs, now) {
-			if (!(frameMs > 0) || frameMs > 1000) return false;
+		/** @param {number} frameMs @param {number} now @param {boolean} [opening] the scene loads, programs are made, or did just now
+		 * @returns {boolean} drop one step now */
+		feed(frameMs, now, opening = false) {
+			if (opening) return this.reset(), false;
+			if (!(frameMs > 0) || frameMs > STOP_MS) return false;
 			frames.push({ t: now, ms: frameMs });
 			while (frames.length && frames[0].t < now - windowMs) frames.shift();
 			// judge a full window only
@@ -198,10 +204,11 @@ export const DEFORM_COVERED = Object.freeze(['jiggle', 'bodywave', 'windsway', '
  *   rain           a layer of the falling rain (weather/rainFall.js: streaks or splashes)
  *   deform         a mesh whose material is a vertexDeform clone and every deformer on it is a covered kind
  *   strands        long hair (hair/hairStrands.js): nodes on its own material (hairCover.js)
+ *   fringe         its soft edge: draws nothing here, the strands have whole tips in this view
  *   fur            fur and grass (fur/furRuntime.js): the same (furCover.js)
  * null for everything else (a stand-in or the renderer's own conversion, as before).
  * @param {any} o @param {any} m @param {(o: any) => string[]} [deformKinds] the deformer kinds on a mesh
- * @returns {'particles' | 'particleStrip' | 'burst' | 'bubbles' | 'drops' | 'rain' | 'deform' | 'strands' | 'fur' | null}
+ * @returns {'particles' | 'particleStrip' | 'burst' | 'bubbles' | 'drops' | 'rain' | 'deform' | 'strands' | 'fringe' | 'fur' | null}
  */
 export function fxCoverKind(o, m, deformKinds) {
 	if (!o || !m || m.isNodeMaterial || Array.isArray(o.material)) return null;
@@ -216,6 +223,7 @@ export function fxCoverKind(o, m, deformKinds) {
 	if (o.isPoints && m.isShaderMaterial && /^(pour|spill)-drops$/.test(name) && m.uniforms?.uSize && m.uniforms?.uScale && o.geometry?.getAttribute?.('aFade')) return 'drops';
 	if (o.isMesh && m.isShaderMaterial && /^rain-(streaks|splashes)$/.test(name) && m.uniforms?.uLight && o.geometry?.getAttribute?.('seed')) return 'rain';
 	if (o.isMesh && name === 'hair-strands' && o.strandUniforms) return 'strands';
+	if (o.isMesh && name === 'hair-fringe') return 'fringe';
 	if (o.isMesh && (name === 'fur-coat' || name === 'fur-shells') && o.furUniforms) return 'fur';
 	if (o.isMesh && deformKinds) {
 		const kinds = deformKinds(o);

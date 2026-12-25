@@ -15,9 +15,9 @@ export const WALL_KINDS = Object.freeze({
 	smoke: Object.freeze({ sound: 0.8, dark: 0.9, wind: 0.3, bits: 0.6, shake: 0.15 }),
 	snow: Object.freeze({ sound: 1.6, dark: 0.4, wind: 0.5, bits: 0.5, shake: 1 })
 });
-export const WALL_DEFAULTS = Object.freeze({ kind: 'storm', speed: 30, start: 230, near: 45, far: 250, back: 190, wind: 14, chase: 'last' });
+export const WALL_DEFAULTS = Object.freeze({ kind: 'storm', speed: 30, start: 230, near: 45, far: 250, back: 190, wind: 14, mercy: 0, chase: 'last' });
 /** What the card, a file and the AI tool may hold. Metres and m/s. */
-export const WALL_LIMITS = Object.freeze({ speed: [0.5, 120], start: [0, 5000], near: [1, 1000], far: [5, 5000], back: [1, 5000], wind: [0, 60] });
+export const WALL_LIMITS = Object.freeze({ speed: [0.5, 120], start: [0, 5000], near: [1, 1000], far: [5, 5000], back: [1, 5000], wind: [0, 60], mercy: [0, 0.9] });
 export const MAX_TRACK_POINTS = 64;
 /** the front never jumps: a new run is at least this long after the last (ms) and this different (m/s) */
 const HOLD_MS = 1000;
@@ -28,7 +28,7 @@ const fin = (/** @type {any} */ v) => typeof v === 'number' && Number.isFinite(v
 
 /** Settings in range; data from a peer or a file goes through here. @param {any} raw */
 export function wallConfig(raw) {
-	const n = (/** @type {'speed'|'start'|'near'|'far'|'back'|'wind'} */ k) => (fin(raw?.[k]) ? clamp(raw[k], WALL_LIMITS[k][0], WALL_LIMITS[k][1]) : WALL_DEFAULTS[k]);
+	const n = (/** @type {'speed'|'start'|'near'|'far'|'back'|'wind'|'mercy'} */ k) => (fin(raw?.[k]) ? clamp(raw[k], WALL_LIMITS[k][0], WALL_LIMITS[k][1]) : WALL_DEFAULTS[k]);
 	const near = n('near');
 	return {
 		kind: /** @type {keyof typeof WALL_KINDS} */ (Object.hasOwn(WALL_KINDS, String(raw?.kind)) ? raw.kind : WALL_DEFAULTS.kind),
@@ -38,6 +38,8 @@ export function wallConfig(raw) {
 		far: Math.max(n('far'), near * 1.5),
 		back: n('back'),
 		wind: n('wind'),
+		/** how much it holds back right behind you: 0 = a slow player is taken, 0.75 = time to circle up with it at your tail */
+		mercy: n('mercy'),
 		/** whom it hunts: the last player (a group must stay together) or the first (a race) */
 		chase: /** @type {'last'|'first'} */ (raw?.chase === 'first' ? 'first' : 'last')
 	};
@@ -118,13 +120,15 @@ export const wallAt = (run, now) => run.s + (run.v * Math.max(0, now - run.at)) 
 export const startRun = (now, s, cfg) => ({ at: now, s: s - cfg.start, v: cfg.speed });
 
 /**
- * How fast it hunts at a distance: a little slower when it is close (a beginner can get away), faster when it is far
- * behind (a good player still hears it). Its own speed is what it has halfway between.
+ * How fast it hunts at a distance: a little slower when it is close (a beginner can get away; with `mercy` it holds back
+ * more the closer it is), faster when it is far behind (a good player still hears it). Its own speed is what it has
+ * halfway between.
  * @param {number} gap metres from the front to the player it hunts @param {WallConfig} cfg
  */
 export function huntSpeed(gap, cfg) {
+	if (gap < cfg.near) return cfg.speed * 0.8 * (1 - cfg.mercy * (1 - Math.max(0, gap) / cfg.near));
 	const k = (gap - cfg.near) / (cfg.far - cfg.near);
-	return cfg.speed * (k < 0.5 ? 0.8 + 0.4 * Math.max(0, k) : 1 + 0.6 * (Math.min(k, 1.5) - 0.5));
+	return cfg.speed * (k < 0.5 ? 0.8 + 0.4 * k : 1 + 0.6 * (Math.min(k, 1.5) - 0.5));
 }
 
 /** which player it hunts now @param {number[]} progress of everybody still flying @param {WallConfig} cfg @returns {number | null} */
@@ -144,9 +148,13 @@ export function nextRun(run, now, s, cfg) {
 }
 
 /** it took somebody, or a player starts again at a gate: the front goes back so there is room. Never forward.
- * @param {WallRun} run @param {number} now @param {number} s where that player starts again @param {WallConfig} cfg @returns {WallRun} */
-export function setBack(run, now, s, cfg) {
-	return { at: now, s: Math.min(wallAt(run, now), s - cfg.back), v: huntSpeed(cfg.back, cfg) };
+ * `again` = how often this player already started from this very gate: each time gives half as much room again (up to
+ * four times), so a gate before a long climb is never the end of a flight.
+ * @param {WallRun} run @param {number} now @param {number} s where that player starts again @param {WallConfig} cfg
+ * @param {number} [again] @returns {WallRun} */
+export function setBack(run, now, s, cfg, again = 0) {
+	const room = cfg.back * Math.min(4, 1 + 0.5 * Math.max(0, again));
+	return { at: now, s: Math.min(wallAt(run, now), s - room), v: huntSpeed(Math.min(room, cfg.far), cfg) };
 }
 
 const near01 = (/** @type {number} */ gap, /** @type {number} */ reach) => {

@@ -80,6 +80,20 @@ describe('chase wall: the hunt', () => {
 			last = v;
 		}
 	});
+	it('mercy holds it back right behind a player, and changes nothing farther away', () => {
+		const kind = wallConfig({ mercy: 0.75 });
+		expect(huntSpeed(0, kind)).toBeCloseTo(cfg.speed * 0.2, 6);
+		expect(huntSpeed(kind.near, kind)).toBeCloseTo(huntSpeed(cfg.near, cfg), 6);
+		expect(huntSpeed(200, kind)).toBe(huntSpeed(200, cfg));
+		expect(wallConfig({ mercy: 5 }).mercy).toBe(0.9);
+	});
+	it('starting from the same gate again gives more room each time, up to four times', () => {
+		const run = { at: 0, s: 1000, v: 30 };
+		const room = (again) => 1000 - setBack(run, 0, 1000, cfg, again).s;
+		expect(room(0)).toBe(cfg.back);
+		expect(room(1)).toBe(cfg.back * 1.5);
+		expect(room(50)).toBe(cfg.back * 4);
+	});
 	it('a player who only just keeps up lives, one who dawdles is taken, a fast one still feels it', () => {
 		expect(chase(26, 180).caught).toBe(0);
 		expect(chase(18, 180).caught).toBeGreaterThan(20);

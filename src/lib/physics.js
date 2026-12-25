@@ -1180,8 +1180,8 @@ function createBodyFor(object, p, opts) {
 function trackBody(object, p, made) {
 	const { entry, body, colliders } = made;
 	if (entry?.mode === 'dynamic') {
-		// dynamic wins over an animation: suspend the effect for the run. FIRST: it puts the authored pose back, and that
-		// (not a frame of the animation) is what Reset and the undo entry return to
+		// dynamic wins over an animation: suspend the effect for the run. First, for that puts the object where it was
+		// built: what Stop gives back is that place, not a moment of the animation
 		if (isAnimatedTarget(object.uuid)) {
 			suspendAnimation(object.uuid);
 			suspendedForRun.push(object.uuid);

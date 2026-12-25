@@ -850,12 +850,6 @@ function rebaseIfMoved(uuid, object, clip) {
 
 /** the turn and size an object shows, as one row @param {any} o @returns {number[]} */
 const turnOf = (o) => [o.rotation.x, o.rotation.y, o.rotation.z, o.scale.x, o.scale.y, o.scale.z];
-/** the object's turn and size are the clip's own doing, or already in its base: no hand moved them @param {string} uuid @param {any} object */
-function noteTurn(uuid, object) {
-	const base = bases.get(uuid);
-	if (base) base.turn = turnOf(object);
-}
-
 /**
  * Somebody moved, turned or sized the object since its clip was stopped or paused: the base takes the same change, so a
  * save keeps it, the object stays where it was dropped and the movement goes with it. Told by a recorded step, its undo
@@ -868,7 +862,7 @@ export function followHand(uuid) {
 	const object = base ? objectFor(uuid) : null;
 	if (!base || !object || get(playback)[uuid]?.playing || get(autoKeyFor) === uuid) return;
 	const at = object.position.toArray(), turn = turnOf(object);
-	const from = posedPositions.get(uuid) ?? at, was = base.turn ?? turn;
+	const from = posedPositions.get(uuid) ?? at, last = posedTurns.get(uuid), was = last ? [...last.rot, ...last.scale] : turn;
 	const by = (/** @type {number} */ a, /** @type {number} */ b) => (Math.abs(a - b) > 1e-4 ? a - b : 0);
 	for (let i = 0; i < 3; i++) {
 		base.pos[i] += by(at[i], num(from[i]));
@@ -876,7 +870,7 @@ export function followHand(uuid) {
 		if (by(turn[i + 3], was[i + 3]) && was[i + 3]) base.scale[i] *= turn[i + 3] / was[i + 3];
 	}
 	if (posedPositions.has(uuid)) posedPositions.set(uuid, at);
-	base.turn = turn;
+	noteTurn(uuid, object);
 }
 
 registerHandFollower(followHand);
@@ -884,6 +878,17 @@ registerHandFollower(followHand);
 /** The position `poseAt` last wrote per object — the reference rebaseIfMoved
  * compares against. @type {Map<string, number[]>} */
 const posedPositions = new Map();
+/** its rotation and size at that moment @type {Map<string, {rot: number[], scale: number[]}>} */
+const posedTurns = new Map();
+/** What stands now was put there by a clip (or is recorded in it): no move of the user's. @param {any} object */
+function notePosed(object) {
+	posedPositions.set(object.uuid, object.position.toArray());
+	noteTurn(object.uuid, object);
+}
+/** the turn and size alone @param {string} uuid @param {any} object */
+function noteTurn(uuid, object) {
+	posedTurns.set(uuid, { rot: object.rotation.toArray().slice(0, 3), scale: object.scale.toArray() });
+}
 
 /**
  * F6: the base an ONION-SKIN ghost should be posed from — the stored base while a
@@ -952,6 +957,7 @@ function releaseBase(uuid) {
 	if (object) restoreBase(object, base);
 	bases.delete(uuid);
 	posedPositions.delete(uuid); // nothing is posed any more (rebaseIfMoved)
+	posedTurns.delete(uuid);
 	resumeAnimation(uuid); // released pose becomes the new flow base (no-op if untracked)
 }
 
@@ -1001,6 +1007,7 @@ registerRestMover(movingRest);
 function forgetBase(uuid) {
 	bases.delete(uuid);
 	posedPositions.delete(uuid);
+	posedTurns.delete(uuid);
 	resumeAnimation(uuid);
 }
 
@@ -1254,8 +1261,7 @@ export function poseAt(obj, clip, seconds, base) {
 	if (base?.follows) base.driven = keyed;
 	// remember what we wrote, so a later play/scrub can tell the difference between
 	// "the preview put it there" and "the user dragged it" (rebaseIfMoved)
-	posedPositions.set(obj.uuid, obj.position.toArray());
-	if (base) base.turn = turnOf(obj);
+	notePosed(obj);
 }
 
 // --- replication -------------------------------------------------------------
@@ -2470,8 +2476,7 @@ export function captureAutoKey(uuid, seconds) {
 	// ...and the drag has just been ABSORBED into the clip, so it is no longer an
 	// unrecorded user move: without this the next scrub would treat it as one and
 	// re-anchor the whole clip onto it (rebaseIfMoved)
-	posedPositions.set(uuid, object.position.toArray());
-	noteTurn(uuid, object);
+	notePosed(object);
 	return writes.length;
 }
 
@@ -2563,8 +2568,7 @@ export function keyChannelsNow(uuid, channels, seconds) {
 		endAnimGesture();
 	}
 	// the edit is now IN the clip, not an unrecorded move: the next scrub must not re-anchor onto it
-	posedPositions.set(uuid, object.position.toArray());
-	noteTurn(uuid, object);
+	notePosed(object);
 	if (first) animFocus.set({ uuid, trackId: first });
 	return first;
 }
@@ -2735,9 +2739,13 @@ export function dropAnimation(uuid) {
 /** Forget every authored animation (scene wipe). */
 export function dropAllAnimations() {
 	stopAll();
-	for (const uuid of [...bases.keys()]) forgetBase(uuid); // the next scene may hold the same ids, standing elsewhere
 	animations.set({});
 	playback.set({});
+	// the poses to go back to belong to the objects just wiped: an object that loads next under the same id
+	// (another version of this scene) must keep the place its own file gives it
+	for (const uuid of [...bases.keys()]) forgetBase(uuid);
+	posedPositions.clear();
+	posedTurns.clear();
 }
 
 // --- transport ---------------------------------------------------------------
@@ -3042,13 +3050,13 @@ export function parkAuthoredAtBase() {
 	const parked = [];
 	/** @type {any[]} */
 	const nodes = [];
-	/** @type {Map<string, {as: number[], at: number[] | undefined, turn: number[] | undefined}>} a clip that stands still: exactly what is on screen */
-	const shown = new Map();
+	/** where an object with a clip that stands still was: it goes back exactly there @type {Map<string, any>} */
+	const stood = new Map();
 	for (const [uuid, base] of bases) {
 		const object = objectFor(uuid);
 		if (!object) continue;
-		if (!get(playback)[uuid]?.playing) shown.set(uuid, { as: [...object.position.toArray(), ...turnOf(object)], at: posedPositions.get(uuid), turn: base.turn });
 		followNow(uuid); // a save keeps an edit made since the last pose (it used to park the object back at the stale base)
+		if (!get(playback)[uuid]?.playing) stood.set(uuid, { pos: object.position.toArray(), rot: object.rotation.toArray(), scale: object.scale.toArray(), at: posedPositions.get(uuid), turn: posedTurns.get(uuid) });
 		restoreBase(object, base);
 		parked.push(uuid);
 		nodes.push(object, ...(base.nodes?.keys() ?? []));
@@ -3065,16 +3073,16 @@ export function parkAuthoredAtBase() {
 			if (!p || !clip || !object || !base) continue;
 			const elapsed = elapsedOf(p, syncedNow());
 			poseAt(object, clip, clipSecondsFor(clip, elapsed, !!p.reverse, p), base);
-			// a keyed turn or size is absolute, so the pose alone would take back what a hand did to it
-			const was = shown.get(uuid);
+			// exactly what was on screen: a keyed turn or size is absolute, so the pose alone would take back what a hand did
+			const was = stood.get(uuid);
 			if (!was) continue;
-			const { as } = was;
-			object.position.fromArray(as);
-			object.rotation.set(as[3], as[4], as[5]);
-			object.scale.fromArray(as, 6);
+			object.position.fromArray(was.pos);
+			object.rotation.fromArray(was.rot);
+			object.scale.fromArray(was.scale);
 			object.updateMatrix();
-			if (was.at) posedPositions.set(uuid, was.at); // what the clip wrote last, for the step a drag records later
-			base.turn = was.turn;
+			// what the clip wrote last, not what shows: a drag still running is measured from it when its step is recorded
+			if (was.at) posedPositions.set(uuid, was.at);
+			if (was.turn) posedTurns.set(uuid, was.turn);
 		}
 	}, { nodes });
 }

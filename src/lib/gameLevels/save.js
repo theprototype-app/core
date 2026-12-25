@@ -12,6 +12,8 @@
 export const SAVE_VERSION = 1;
 export const SAVE_CAP = 256 * 1024;
 export const SAVE_PREFIX = 'tp:levels-save:';
+/** what a player reads when the browser took no write (full, or blocked in a private window) */
+export const NOT_STORED = 'The save could not be stored: this browser has no room left. It is kept only until you close this tab.';
 
 /** the storage key of a game's save @param {string} gameId */
 export function saveKey(gameId) {

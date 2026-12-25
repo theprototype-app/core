@@ -114,6 +114,12 @@ export function markKeptPrivate(payload) {
 }
 /** @param {any} payload @returns {any} the payload as a file */
 export function withoutKeptPrivate(payload) {
+	const lib = payload?.library;
+	// a saved project's old scene versions stay on this device too (a file carries its visible files, as before)
+	if (lib?.versions || lib?.scenes) {
+		const { versions: _versions, scenes: _scenes, ...shown } = lib;
+		payload = { ...payload, library: shown };
+	}
 	if (payload?.keptPrivate === undefined) return payload;
 	const { keptPrivate: _local, ...rest } = payload;
 	return rest;

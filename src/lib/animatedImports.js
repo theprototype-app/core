@@ -1588,7 +1588,7 @@ export async function applyObjectFile(data, opts = {}) {
 		// absent kind = 'gltf' (every pre-17-D2 sender)
 		const ticket = {};
 		arriving.set(data.uuid, ticket);
-		const { root, animations } = await parseAnimatedBytes(bytes, data.kind).catch((error) => {
+		const { root, animations } = await (data.parsed ?? parseAnimatedBytes(bytes, data.kind)).catch((/** @type {any} */ error) => {
 			if (arriving.get(data.uuid) === ticket) arriving.delete(data.uuid);
 			throw error;
 		});
@@ -1619,6 +1619,7 @@ export async function applyObjectFile(data, opts = {}) {
 		if (data.pos) root.position.fromArray(data.pos);
 		if (data.rot) root.rotation.set(data.rot[0], data.rot[1], data.rot[2]);
 		if (data.scale) root.scale.fromArray(data.scale);
+		if (data.visible === false) root.visible = false;
 		// 59 T1: `parent` (additive) — the pose above is LOCAL to it; a parent we do not hold
 		// (yet) falls back to the scene root, which is where every pre-59 objectfile landed
 		const parent = typeof data.parent === 'string' ? group.getObjectByProperty('uuid', data.parent) : null;
@@ -1660,6 +1661,7 @@ export function sendAnimatedImport(conn, root, opts = {}) {
 		pos: root.position.toArray(),
 		rot: [root.rotation.x, root.rotation.y, root.rotation.z],
 		scale: root.scale.toArray(),
+		...hiddenField(root), // additive, absent for a visible model, as `object` messages have it
 		anim: state ? { clip: state.clip, playing: state.playing, speed: state.speed } : null,
 		// 33 P2: additive — absent for every import without a behavior / a LOD group
 		...behaviorFields(root.uuid),
@@ -1710,6 +1712,12 @@ function applyUserDataFields(root, rows) {
 	if (!rows || typeof rows !== 'object' || Array.isArray(rows)) return;
 	for (const key of Object.keys(rows)) if (!CARRIED_ELSEWHERE.has(key)) root.userData[key] = rows[key];
 }
+
+/** a hidden model says so; read it while the scene is parked (a layer or an isolation hides on this screen only) @param {any} root */
+const hiddenField = (root) => (root?.visible === false ? { visible: false } : {});
+
+/** the last rig edit still running, by object: the next one (a quick second undo) waits for it @type {Map<string, Promise<any>>} */
+const replacing = new Map();
 
 /** the `parent` an objectfile names: absent at the scene root @param {any} root */
 function parentFields(root) {
@@ -1839,6 +1847,7 @@ export function animatedImportsSnapshot(group, opts = {}) {
 			pos: child.position.toArray(),
 			rot: [child.rotation.x, child.rotation.y, child.rotation.z],
 			scale: child.scale.toArray(),
+			...hiddenField(child),
 			anim: state ? { clip: state.clip, playing: state.playing, speed: state.speed } : null,
 			// 33 P2: the SPEC is saved (it is not in the bytes); the open/shut state is runtime
 			// and never is — a scene saved with its door open reopens shut
@@ -1957,6 +1966,7 @@ export async function animatedImportsRestore(entries, replicate = true, live = (
 				pos: entry.pos,
 				rot: entry.rot,
 				scale: entry.scale,
+				visible: entry.visible,
 				anim: entry.anim,
 				behavior: entry.behavior,
 				lod: entry.lod,
@@ -2083,17 +2093,43 @@ export function recordAnimatedImport(root) {
  * @param {string} uuid @param {ArrayBuffer} bytes the new file
  * @param {{history?: boolean, label?: string}} [opts]
  */
-export async function replaceAnimatedBytes(uuid, bytes, opts = {}) {
+export function replaceAnimatedBytes(uuid, bytes, opts = {}) {
+	const job = (replacing.get(uuid) ?? Promise.resolve()).then(() => swapAnimatedBytes(uuid, bytes, opts));
+	const settled = job.catch(() => {}).then(() => {
+		if (replacing.get(uuid) === settled) replacing.delete(uuid);
+	});
+	replacing.set(uuid, settled);
+	return job;
+}
+
+/** @param {string} uuid @param {ArrayBuffer} bytes @param {any} opts @returns {Promise<boolean>} */
+async function swapAnimatedBytes(uuid, bytes, opts) {
+	if (!fileBytes.has(uuid)) return false;
+	// the new file is read FIRST: one that cannot be read leaves the model as it is
+	const { parkAnimatedAtBase } = await import('./flowRuntime'); // dynamic: flowRuntime imports this module
+	const parsed = await parseAnimatedBytes(bytes, animatedImportKind(uuid)).catch((error) => {
+		console.log('rig edit parse failed', error);
+		return null;
+	});
+	if (!parsed) {
+		showToast('Could not read the edited model, so it was left as it was');
+		return false;
+	}
 	const group = get(objectsGroup);
 	const old = group?.getObjectByProperty('uuid', uuid);
 	const before = fileBytes.get(uuid);
 	if (!old || !before) return false;
 	const kind = animatedImportKind(uuid);
 	const state = get(animatedObjects)[uuid];
+	const unpark = parkAnimatedAtBase();
+	const hidden = hiddenField(old);
+	unpark();
 	const data = {
 		uuid,
 		name: old.name,
 		kind,
+		parsed: Promise.resolve(parsed),
+		...hidden,
 		buffer: bytes,
 		pos: old.position.toArray(),
 		rot: [old.rotation.x, old.rotation.y, old.rotation.z],
@@ -2109,7 +2145,11 @@ export async function replaceAnimatedBytes(uuid, bytes, opts = {}) {
 	if (!root) return false;
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer) sendAnimatedImport(peer, root, { replace: true });
+	if (peer) {
+		const unparkSent = parkAnimatedAtBase();
+		sendAnimatedImport(peer, root, { replace: true });
+		unparkSent();
+	}
 	if (opts.history !== false)
 		recordEntry({
 			kind: 'rigbytes',

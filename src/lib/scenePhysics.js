@@ -438,8 +438,7 @@ export function physicsForSignature(p) {
 
 /** walker-feet-above-ground: has the author set anything up here — not at the defaults, and not just a new scene's
  * start either (Clear's "is there a setup" question; a save still writes the new scene's `play.walker`) */
-export function scenePhysicsSetUp() {
-	const snap = scenePhysicsSnapshot();
+export function scenePhysicsSetUp(snap = scenePhysicsSnapshot()) {
 	if (!snap) return false;
 	const { changedAt: _s, ...rest } = snap;
 	const { changedAt: _d, ...fresh } = normalizeScenePhysics(NEW_SCENE_PHYSICS);

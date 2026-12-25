@@ -163,7 +163,7 @@ export function dropPeerCursor(peerId) {
 /** an UNMARKED snapshot (an older peer) answers an ask only this long after it was sent */
 export const NODES_ASK_MS = 30000;
 const ASKS_KEPT = 8; // per peer; a marked reply finds its ask however late it comes (a share question can wait minutes)
-/** @type {Map<string, {id: number, at: number}[]>} peerId -> the getnodes we sent it that are not answered yet, oldest first */
+/** @type {Map<string, {id: number, at: number, keepOurs?: boolean}[]>} peerId -> the getnodes we sent it that are not answered yet, oldest first */
 const nodesAsks = new Map();
 let nextAskId = 1 + Math.floor(Math.random() * 0x3fffffff); // not 1: a reloaded page must not match a reply to its old self
 /** @type {Map<string, number>} peerId -> the id of its latest getnodes we have not answered yet */
@@ -172,12 +172,14 @@ const asksToAnswer = new Map();
 const isAskId = (v) => Number.isSafeInteger(v) && v > 0;
 /** @type {Map<string, number>} graphId \n nodeId \n key -> when we last wrote it here */
 const localDataAt = new Map();
-/** we are sending `peerId` a getnodes: the id it must carry as `ask` @param {string} peerId @returns {number} */
-export function noteNodesAsked(peerId) {
+/** we are sending `peerId` a getnodes: the id it must carry as `ask`. `keepOurs`: that peer's page reloaded, so what it
+ * holds is an older copy (its autosave): its reply only adds what we lack, as an objects reply to us does
+ * @param {string} peerId @param {{keepOurs?: boolean}} [opts] @returns {number} */
+export function noteNodesAsked(peerId, opts = {}) {
 	const id = nextAskId++;
 	if (!peerId) return id;
 	const asks = nodesAsks.get(peerId) ?? [];
-	asks.push({ id, at: Date.now() });
+	asks.push({ id, at: Date.now(), ...(opts.keepOurs ? { keepOurs: true } : {}) });
 	if (asks.length > ASKS_KEPT) asks.splice(0, asks.length - ASKS_KEPT);
 	nodesAsks.set(peerId, asks);
 	return id;
@@ -189,7 +191,7 @@ export function noteNodesAskFrom(peerId, ask) {
 	else asksToAnswer.delete(peerId);
 }
 /**
- * Which of our asks does this snapshot from `from` answer? Its time, or undefined for a snapshot nobody asked for.
+ * Which of our asks does this snapshot from `from` answer? That ask, or undefined for a snapshot nobody asked for.
  * @param {string | undefined} from @param {any} re the snapshot's mark (undefined = an older peer) @param {boolean} plain no `replaceGraphs`
  */
 function takeAsk(from, re, plain) {
@@ -199,14 +201,14 @@ function takeAsk(from, re, plain) {
 		// an older peer: the next plain snapshot is the reply (a `replaceGraphs` chunk, a flow given, leaves the ask open)
 		const last = asks[asks.length - 1];
 		if (plain) nodesAsks.delete(from);
-		return Date.now() - last.at <= NODES_ASK_MS ? last.at : undefined;
+		return Date.now() - last.at <= NODES_ASK_MS ? last : undefined;
 	}
 	const i = isAskId(re) ? asks.findIndex((a) => a.id === re) : -1;
 	if (i < 0) return undefined; // `re: 0`, or an ask we no longer hold: not a reply, and the open asks stay open
-	const at = asks[i].at;
+	const answered = asks[i];
 	asks.splice(0, i + 1); // the link is ordered: the peer saw the older asks first, and this answers them too
 	if (!asks.length) nodesAsks.delete(from);
-	return at;
+	return answered;
 }
 /** tests: the asks to `peerId` still open @param {string} peerId */
 export function nodesAsksOpen(peerId) {
@@ -229,8 +231,9 @@ export function mayWriteGraph(graphId) {
 }
 
 /** Merge one graph's snapshot: known nodes update in place, unknown append. */
-/** @param {string} graphId @param {any[]} nodes @param {any[]} edges @param {number} [askedAt] the reply's ask */
-function mergeGraphSnapshot(graphId, nodes, edges, askedAt) {
+/** @param {string} graphId @param {any[]} nodes @param {any[]} edges @param {number} [askedAt] the reply's ask
+ * @param {boolean} [keepOurs] the sender's copy is the older one: a node we hold stays as it is */
+function mergeGraphSnapshot(graphId, nodes, edges, askedAt, keepOurs = false) {
 	// the receiver mirrors the sender: nothing is filled in here (a fill on this side only - 2.0-n3c tried data.type -
 	// makes a live node created without it hash differently on every joiner for ever: nodesync-join). A file's nodes
 	// are filled by the SENDER (sessions.applySession sends what restoreGraphs made of them).
@@ -244,6 +247,7 @@ function mergeGraphSnapshot(graphId, nodes, edges, askedAt) {
 				const update = incoming.get(n.id);
 				if (!update) return n;
 				incoming.delete(n.id);
+				if (keepOurs) return n;
 				// 2.0-n3c: a node whose TYPE changed under the same id (a scene saved with a node converted to code,
 				// loaded into a room that holds the built-in) is a different node: take the snapshot's whole. The
 				// in-place merge kept our type and our data keys, so the nodesync hashes could never agree.
@@ -274,7 +278,7 @@ export function applyNodesSnapshot(graphs, replace, from, re, library) {
 	// LIB-01: the map before the instances it serves; the parser half starts if a node needs it
 	if (library) mergeNodeLibrary(library);
 	preloadCodeNodesFor({ graphs });
-	const askedAt = takeAsk(from, re, replace === undefined);
+	const ask = takeAsk(from, re, replace === undefined);
 	const whole = new Set(Array.isArray(replace) ? replace.filter((g) => typeof g === 'string' && g !== SCENE_GRAPH) : []);
 	if (graphs && typeof graphs === 'object') {
 		for (const [graphId, graph] of Object.entries(graphs)) {
@@ -286,7 +290,7 @@ export function applyNodesSnapshot(graphs, replace, from, re, library) {
 			}
 			// fix-late-joiners: a graph deleted here moments ago is not brought back by a stale snapshot
 			if (graphId !== SCENE_GRAPH && !graphExists(graphId) && graphTombstoned(graphId)) continue;
-			mergeGraphSnapshot(graphId, graph?.nodes ?? [], graph?.edges ?? [], askedAt);
+			mergeGraphSnapshot(graphId, graph?.nodes ?? [], graph?.edges ?? [], ask?.at, ask?.keepOurs);
 		}
 	}
 	// a stale snapshot must not resurrect edges into a control a custom node no longer has (NODE-06)...

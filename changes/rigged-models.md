@@ -7,3 +7,6 @@
 - **An object dropped onto a character or one of its bones** in the object list follows that part, and is saved and shared. It used to vanish from the saved scene. Drag it to the top level of the list to let go. A follower that stands in a group follows after a reload too.
 - **A clip applied from another character** stays when that character is deleted and the scene is saved and opened. The motion is kept as a clip file in the Explorer. In a scene from an older version this happens when you delete the character.
 - **A character exported as GLB or glTF** together with an object whose pivot you moved opens again in other programs. The file used to be broken.
+- **A second AI motion or pose on the same clip** keeps the speed, layer, weight and play once you set on it.
+- **Extract clips** keeps a clip somebody added to the character in the meantime.
+- **Adding bones to a compressed model** keeps its shape. Its points used to be destroyed.

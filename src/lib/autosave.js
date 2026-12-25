@@ -304,13 +304,15 @@ function withLater(atStart, read) {
 }
 
 /** The objects somebody hid (a layer, isolation and the camera preview are parked, so they do not count): glTF has no
- * word for hidden, so they ride beside it. Read while parked only. @param {any} group @returns {{uuid: string}[]} */
-function hiddenSnapshot(group) {
+ * word for hidden, nor for a draw order, so both ride beside it. Read while parked only. @param {any} group
+ * @param {(node: any) => any} [read] what is noted of an object, undefined = nothing @returns {{uuid: string}[]} */
+function hiddenSnapshot(group, read = (node) => (node.visible === false ? {} : undefined)) {
 	/** @type {{uuid: string}[]} */
 	const out = [];
 	const walk = (/** @type {any} */ node) => {
 		if (isTransient(node)) return;
-		if (node.visible === false) out.push({ uuid: node.uuid });
+		const note = read(node);
+		if (note) out.push({ uuid: node.uuid, ...note });
 		node.children.forEach(walk);
 	};
 	(group?.children ?? []).forEach(walk);
@@ -326,7 +328,16 @@ function restoreHidden(root, hidden) {
 	});
 }
 
-/** @returns {Promise<{scene: any, multiMaterial: any[], lights: any[], hidden: {uuid: string}[], places: Map<string, any>} | null>} */
+/** @param {any} root @param {any} order a snapshot's `order` (absent in an older one) */
+function restoreOrder(root, order) {
+	if (!Array.isArray(order) || !order.length) return;
+	const by = new Map(order.map((e) => [e?.uuid, Number(e?.order) || 0]));
+	root?.traverse?.((/** @type {any} */ node) => {
+		if (by.has(node.uuid)) node.renderOrder = by.get(node.uuid);
+	});
+}
+
+/** @returns {Promise<{scene: any, multiMaterial: any[], lights: any[], hidden: {uuid: string}[], order: {uuid: string}[], places: Map<string, any>} | null>} */
 function exportScene() {
 	return new Promise((resolve) => {
 		const started = performance.now();
@@ -367,6 +378,7 @@ function exportScene() {
 		const multiMaterial = multiMaterialSnapshot();
 		const lights = lightsSnapshot(group, isTransient);
 		const hidden = hiddenSnapshot(group);
+		const order = hiddenSnapshot(group, (node) => (node.renderOrder ? { order: node.renderOrder } : undefined));
 		// an animated import is restored from its own file and the place in its entry, which is read at the end
 		/** @type {Map<string, any>} */
 		const places = new Map();
@@ -393,7 +405,7 @@ function exportScene() {
 				for (const n of /** @type {any} */ (result)?.nodes ?? []) if (n.matrix) n.matrix = Array.from(n.matrix);
 				putMatrices(result, matrices);
 				restore();
-				done({ scene: result, multiMaterial, lights, hidden, places });
+				done({ scene: result, multiMaterial, lights, hidden, order, places });
 			},
 			(error) => {
 				restore();
@@ -581,6 +593,7 @@ async function writeSnapshot() {
 		// back as empty nodes, the rest without shadows, decay or direction (lightSnapshot.js)
 		lights: withLater(written?.lights, (skip) => lightsSnapshot(group, skip)),
 		hidden: written?.hidden ?? [],
+		...(written?.order?.length ? { order: written.order } : {}),
 		// FORM-07b: THE SIDE FIELDS ARE THE SCENE FILE'S OWN, from the one capture the session builder
 		// uses (sceneCapture.js), written through the field table (format/sceneFields.js): same keys,
 		// same values, an unset optional field left out. The stamp (format, formatMinor, appVersion) is
@@ -1214,6 +1227,7 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 			restoreLights(container, snapshot.lights ?? [], (error) =>
 				log('warn', 'autosave', 'light restore failed', String(error))
 			);
+			restoreOrder(container, snapshot.order);
 			restoreHidden(container, snapshot.hidden); // before the build loop: a peer's copy arrives hidden too
 			/** @type {any} */
 			const peer = get(peers);
@@ -1271,6 +1285,7 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 		// twin the GLTF export wrote — and authored tracks from the snapshot
 		await animatedImportsRestore(sideFields.animated ?? [], share, () => isLive(job));
 		if (!isLive(job)) return null; // superseded while the rigs parsed
+		restoreOrder(group, snapshot.order);
 		restoreHidden(group, snapshot.hidden); // the objects the two steps above replaced
 		if (Array.isArray(snapshot.leftOut) && snapshot.leftOut.length)
 			showInfoToast('autosave-restored-partial', 'Restored as still shapes, without bones and clips, because the scene was too large to autosave whole: ' + namesOf(snapshot.leftOut) + '. If you saved this scene, open that file instead.');

@@ -339,6 +339,10 @@ export async function prefabRigFor(uuids, name) {
 	return uuids?.length === 1 ? rigOf(uuids[0], name) : null;
 }
 
+/** the Library name of a character's model file @param {any} name @param {any} kind */
+const rigFileName = (name, kind) =>
+	String(name || 'Character').replace(/\.(glb|gltf|fbx|vrm)$/i, '') + (kind === 'fbx' ? '.fbx' : kind === 'vrm' ? '.vrm' : '.glb');
+
 /** @param {string} uuid @param {string} name */
 async function rigOf(uuid, name) {
 	if (!uuid || !hasAnimatedImport(uuid)) return null;
@@ -347,10 +351,9 @@ async function rigOf(uuid, name) {
 	const entry = root ? animatedImportEntry(root) : null;
 	if (!root || !bytes || !entry) return null;
 	const kind = animatedImportKind(uuid);
-	const ext = kind === 'fbx' ? '.fbx' : kind === 'vrm' ? '.vrm' : '.glb';
 	try {
 		const { addItemFromBytes } = await import('./explorer');
-		const item = await addItemFromBytes(bytes, String(name || root.name || 'Character').replace(/\.(glb|gltf|fbx|vrm)$/i, '') + ext);
+		const item = await addItemFromBytes(bytes, rigFileName(name || root.name, kind));
 		if (!item?.hash) return null;
 		const { uuid: _u, name: _n, pos: _p, rot: _r, scale: _s, parent: _pa, bytes: _b, ...data } = entry;
 		return { hash: item.hash, kind, data };
@@ -836,9 +839,49 @@ export async function renamePrefab(id, name) {
 	await persist();
 }
 
-/** JSON string for sharing a prefab as a file @param {any} prefab */
-export function exportPrefab(prefab) {
-	return JSON.stringify({ name: prefab.name, element: prefab.element, ...(prefab.graphs ? { graphs: prefab.graphs } : {}) });
+/**
+ * JSON string for sharing a prefab as a file. A character's `rig` names its model file; `rigFile` (base64) puts the file in
+ * too, see `exportPrefabFile`. @param {any} prefab @param {string} [rigFile]
+ */
+export function exportPrefab(prefab, rigFile) {
+	return JSON.stringify({
+		name: prefab.name,
+		element: prefab.element,
+		...(prefab.graphs ? { graphs: prefab.graphs } : {}),
+		...(prefab.rig ? { rig: { ...prefab.rig, ...(rigFile ? { file: rigFile } : {}) } } : {})
+	});
+}
+
+/** The same with a character's model file inside, so it is a character on another device too @param {any} prefab */
+export async function exportPrefabFile(prefab) {
+	if (!prefab?.rig?.hash) return exportPrefab(prefab);
+	const { itemByHash, itemBlob } = await import('./explorer');
+	const item = itemByHash(prefab.rig.hash);
+	const blob = item ? await itemBlob(item.id) : null;
+	if (!blob) {
+		showToast('"' + (prefab.name || 'Prefab') + '" is exported as a still copy: its rig file is no longer in your Library');
+		return exportPrefab(prefab);
+	}
+	const { bytesToBase64 } = await import('./terrainPaintCore.js');
+	return exportPrefab(prefab, bytesToBase64(new Uint8Array(await blob.arrayBuffer())));
+}
+
+/**
+ * The rig row of a prefab file: its model goes into the Library, the row keeps the hash. Its settings may not say which
+ * object, parent or bytes they are for: placing the prefab does. @param {any} rig @param {string} name
+ */
+async function readRig(rig, name) {
+	if (!rig || typeof rig.hash !== 'string' || !['gltf', 'fbx', 'vrm'].includes(rig.kind)) return null;
+	const { uuid: _u, name: _n, parent: _p, replace: _r, override: _o, buffer: _bu, bytes: _b, ...data } = rig.data && typeof rig.data === 'object' ? rig.data : {};
+	let hash = rig.hash;
+	if (rig.file) {
+		const [{ addItemFromBytes }, { base64ToBytes }] = await Promise.all([import('./explorer'), import('./terrainPaintCore.js')]);
+		const bytes = base64ToBytes(rig.file);
+		const item = bytes?.length ? await addItemFromBytes(/** @type {ArrayBuffer} */ (bytes.buffer), rigFileName(name, rig.kind)) : null;
+		if (!item?.hash) return null;
+		hash = item.hash;
+	}
+	return { hash, kind: rig.kind, data };
 }
 
 /** Import a previously exported prefab @param {string} json */
@@ -848,13 +891,15 @@ export async function importPrefab(json) {
 		if (!parsed?.element) throw new Error('not a prefab file');
 		const id = crypto.randomUUID();
 		stampElementKeys(parsed.element, id);
+		const rig = await readRig(parsed.rig, parsed.name).catch((error) => (console.log('prefab rig file failed', error), null));
 		const entry = {
 			id,
 			name: parsed.name || 'Imported prefab',
 			createdAt: Date.now(),
 			thumbnail: renderThumbnail(parsed.element),
 			element: parsed.element,
-			...(parsed.graphs && typeof parsed.graphs === 'object' ? { graphs: parsed.graphs } : {})
+			...(parsed.graphs && typeof parsed.graphs === 'object' ? { graphs: parsed.graphs } : {}),
+			...(rig ? { rig } : {})
 		};
 		prefabs.update((list) => [...list, entry]);
 		await persist();

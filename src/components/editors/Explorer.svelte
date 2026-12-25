@@ -344,7 +344,7 @@
 		restorePrefabBytes,
 		savePrefabSelection,
 		addPrefabRecord,
-		exportPrefab, duplicatePrefab } from '$lib/prefabs';
+		exportPrefabFile, duplicatePrefab } from '$lib/prefabs';
 	// 37 R4: an edited prefab offers to update its instances (replicated, one undo)
 	import { offerInstanceUpdate, updateInstances, selectInstances, prefabInstanceCounts } from '$lib/prefabLinks';
 	// 37 R4: the prefab tab's folders + tags (local organisation of a local library)
@@ -4440,8 +4440,8 @@
 	const fileStem = (name: string) => String(name || 'prefab').replace(/[^\w-]+/g, '_');
 
 	/** Export ▸ prefab (.json): the same bytes `importPrefab` reads back */
-	function downloadPrefabJson(prefab: any) {
-		const blob = new Blob([exportPrefab(prefab)], { type: 'application/json' });
+	async function downloadPrefabJson(prefab: any) {
+		const blob = new Blob([await exportPrefabFile(prefab)], { type: 'application/json' });
 		const a = document.createElement('a');
 		document.body.appendChild(a);
 		a.style.display = 'none';
@@ -4720,7 +4720,7 @@
 						{
 							label: 'prefab (.json)',
 							tooltip: 'This prefab as a file. Import it back on any machine',
-							action: () => downloadPrefabJson(prefab)
+							action: () => void downloadPrefabJson(prefab)
 						},
 						{
 							// 21-I3: the third format, and the only one this app itself can OPEN —

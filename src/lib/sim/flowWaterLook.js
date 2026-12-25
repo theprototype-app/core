@@ -46,6 +46,41 @@ const shared = () =>
 		puff: picture(puffPixels(64), 64, true)
 	});
 
+// Water shows the sky. A scene with a sky image gives it one; with a plain background it had nothing to show and was
+// a grey strip. So: a small sky in the scene's own colours (above, horizon, ground), one for all rivers.
+/** @type {{key: string, map: any} | null} */
+let sky = null;
+const SKY_W = 32, SKY_H = 32;
+/** @param {any} scene @returns {any} a texture for `envMap`, null = the scene has its own */
+export function skyFor(scene) {
+	if (!scene || scene.environment) return null;
+	/** @type {any} */
+	let hemi = null;
+	scene.traverseVisible((/** @type {any} */ o) => {
+		if (o.isHemisphereLight && !(hemi?.intensity >= o.intensity)) hemi = o;
+	});
+	const plain = scene.background?.isColor ? scene.background : (scene.fog?.color ?? hemi?.color);
+	if (!plain) return null;
+	const k = Math.min(1.5, hemi?.intensity ?? 1);
+	const above = hemi ? hemi.color.clone().multiplyScalar(k) : plain.clone(), under = hemi ? hemi.groundColor.clone().multiplyScalar(k * 0.5) : plain.clone().multiplyScalar(0.3);
+	const key = [above, plain, under].map((c) => c.getHexString() + k.toFixed(2)).join();
+	if (sky?.key === key) return sky.map;
+	const data = new Uint16Array(SKY_W * SKY_H * 4), c = new THREE.Color();
+	for (let j = 0; j < SKY_H; j++) {
+		const y = ((j + 0.5) / SKY_H) * 2 - 1; // -1 straight down, 1 straight up
+		if (y >= 0) c.copy(plain).lerp(above, Math.min(1, y * 1.6));
+		else c.copy(plain).lerp(under, Math.min(1, -y * 5));
+		for (let i = 0; i < SKY_W; i++) [c.r, c.g, c.b, 1].forEach((v, n) => (data[(j * SKY_W + i) * 4 + n] = THREE.DataUtils.toHalfFloat(v)));
+	}
+	const map = new THREE.DataTexture(data, SKY_W, SKY_H, THREE.RGBAFormat, THREE.HalfFloatType);
+	map.mapping = THREE.EquirectangularReflectionMapping;
+	map.magFilter = map.minFilter = THREE.LinearFilter;
+	map.needsUpdate = true;
+	sky?.map.dispose();
+	sky = { key, map };
+	return map;
+}
+
 /** @param {any[]} rows @param {any} spec @param {'body'|'foam'|'falls'} layer */
 function geometryOf(rows, spec, layer) {
 	const g = layerGrid(rows, spec, layer);
@@ -67,7 +102,7 @@ function scrolling(tex) {
 }
 
 /** how many puffs a cloud has: fewer on a phone @param {number} spray @param {boolean} light */
-const puffCount = (spray, light) => Math.round((light ? 10 : 22) * Math.min(1, 0.4 + spray));
+const puffCount = (spray, light) => Math.round((light ? 14 : 34) * Math.min(1, 0.4 + spray));
 
 const right = new THREE.Vector3(), up = new THREE.Vector3(), turned = new THREE.Quaternion(), own = new THREE.Quaternion(), lit = [1, 1, 1];
 
@@ -121,6 +156,9 @@ function makeSpray(feet, each, map) {
 					light = readAirLight(top);
 				}
 				mistLight(light, camera.getWorldDirection(right).toArray(), lit);
+				// drops are whiter and brighter than thin mist: in the plain light colour spray vanished before sunlit rock
+				const grey = lit[0] * 0.3 + lit[1] * 0.55 + lit[2] * 0.15;
+				for (let i = 0; i < 3; i++) lit[i] = Math.min(1.4, (lit[i] * 0.35 + grey * 0.65) * 1.6);
 			}
 			right.set(1, 0, 0).applyQuaternion(turned);
 			up.set(0, 1, 0).applyQuaternion(turned);
@@ -172,12 +210,14 @@ export function createFlowWater(record, opts = {}) {
 		scrolls.push({ map, period: TILE_TIME[layer] });
 	}
 	const common = { vertexColors: true, transparent: true, side: THREE.DoubleSide, metalness: 0 };
+	let skyAt = -1;
 	const ripple = scrolling(pics.ripple), foam = scrolling(pics.foam), falls = scrolling(pics.falls);
-	add('body', new THREE.MeshStandardMaterial({ ...common, color: spec.color, roughness: 0.12, normalMap: ripple, normalScale: new THREE.Vector2(0.45, 0.45) }), ripple, 8);
+	const water = new THREE.MeshStandardMaterial({ ...common, color: spec.color, roughness: 0.12, normalMap: ripple, normalScale: new THREE.Vector2(0.45, 0.45) });
+	add('body', water, ripple, 8);
 	const over = (/** @type {number} */ n) => ({ ...common, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -n, polygonOffsetUnits: -n });
 	add('foam', new THREE.MeshStandardMaterial({ ...over(2), roughness: 0.9, map: foam }), foam, 9);
 	// a little light of its own: a real fall is lit through, never black on the shadow side
-	add('falls', new THREE.MeshStandardMaterial({ ...over(3), roughness: 0.95, map: falls, emissive: '#dfeaf2', emissiveMap: falls, emissiveIntensity: 0.12 }), falls, 10);
+	add('falls', new THREE.MeshStandardMaterial({ ...over(3), roughness: 0.95, map: falls, emissive: '#dfeaf2', emissiveMap: falls, emissiveIntensity: 0.38 }), falls, 10);
 
 	const spray = spec.spray > 0 ? makeSpray(sprayFeet(rows, spec.width), puffCount(spec.spray, !!opts.light), pics.puff) : null;
 	if (spray) {
@@ -192,6 +232,16 @@ export function createFlowWater(record, opts = {}) {
 			// v runs against the way of the water, so the picture moves down the river; only the part under
 			// one picture is kept: a big number would lose its fine steps on a phone
 			for (const s of scrolls) s.map.offset.y = (time / s.period) % 1;
+			if (group.parent && Math.abs(time - skyAt) > 1) {
+				skyAt = time;
+				let top = group.parent;
+				while (top.parent) top = top.parent;
+				const map = skyFor(top);
+				if (water.envMap !== map) {
+					water.needsUpdate = !water.envMap !== !map; // with or without: another program
+					water.envMap = map;
+				}
+			}
 			spray?.tick(time, spec.spray, camera, group);
 		},
 		dispose() {

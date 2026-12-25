@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { fxCoverKind } from '../../src/lib/cinematic/cinematicCore.js';
-import { createFlowWater } from '../../src/lib/sim/flowWaterLook.js';
+import { createFlowWater, skyFor } from '../../src/lib/sim/flowWaterLook.js';
 import { flowPathGeometry } from '../../src/lib/sim/flowPathObject.js';
 
 const river = { look: 'natural', smooth: true, width: 20, speed: 3, points: [[0, 100, 0], [100, 98, 10], [104, 20, 0], [200, 18, 0]] };
@@ -59,6 +59,23 @@ describe('createFlowWater', () => {
 		const before = xOf(-1.5 - map(a).offset.y);
 		a.tick(1000.65);
 		expect(xOf(-1.5 - map(a).offset.y)).toBeGreaterThan(before);
+	});
+	it('water shows a sky in the colours of the scene, and leaves a scene with a sky image alone', () => {
+		const scene = new THREE.Scene(), w = createFlowWater(river), body = w.group.children[0].material;
+		scene.background = new THREE.Color('#e9cfa6');
+		scene.add(new THREE.HemisphereLight('#8fb0d8', '#4a4638', 0.9), w.group);
+		w.tick(10);
+		const map = body.envMap;
+		expect(map.mapping).toBe(THREE.EquirectangularReflectionMapping);
+		const px = (row) => THREE.DataUtils.fromHalfFloat(map.image.data[row * 32 * 4]) / THREE.DataUtils.fromHalfFloat(map.image.data[row * 32 * 4 + 2]);
+		expect(px(17)).toBeGreaterThan(px(31)); // warm at the horizon, blue above
+		w.tick(12);
+		expect(body.envMap).toBe(map); // made once
+		scene.environment = new THREE.Texture();
+		w.tick(14);
+		expect(body.envMap).toBe(null);
+		expect(skyFor(new THREE.Scene())).toBe(null);
+		w.dispose();
 	});
 	it('dispose leaves no material, texture or geometry behind', () => {
 		const w = createFlowWater(river);

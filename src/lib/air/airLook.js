@@ -9,12 +9,13 @@ import { MAX_AIR, MAX_AIR_LIGHT, beamOf, beamRay, mistLight, mistOf, mistPuff, p
 // (cinematic/fxCover.js, kind "spray"). LOCAL, never saved: it hangs next to the content, like the river's look.
 
 const MIST = 'Mist bank (visual)', BEAM = 'Light beam (visual)';
-/** a bank or beam not noted for this long is gone (its node, its object, or On at a graph that stopped) */
-const GONE_MS = 500;
+/** a bank or beam not noted for this long AND this many frames is gone (its node or graph). Frames too: on a busy device
+ * one frame can take longer than the time, and the mist would go and come */
+const GONE_MS = 500, GONE_FRAMES = 4;
 const DAY_MS = 86400000;
 const BEAM_STEPS = 6;
 
-/** @type {Map<string, {kind: 'mist' | 'beam', object: any, data: any, at: number}>} */
+/** @type {Map<string, {kind: 'mist' | 'beam', object: any, data: any, at: number, frame: number}>} */
 const notes = new Map();
 /** @type {Map<string, any>} */
 const drawn = new Map();
@@ -23,10 +24,11 @@ let pictures = null;
 /** @type {import('./airCore.js').AirLight} */
 let light = { sky: [0.5, 0.5, 0.5], sun: null };
 let lightAt = -1e9;
+let frame = 0;
 
 /** @param {'mist' | 'beam'} kind @param {string} key @param {any} object @param {any} data */
 export function noteAir(kind, key, object, data) {
-	notes.set(kind + key, { kind, object, data, at: performance.now() });
+	notes.set(kind + key, { kind, object, data, at: performance.now(), frame });
 }
 
 /** @param {number} w @param {number} h @param {(x: number, y: number) => number} alpha x, y in 0..1 */
@@ -176,7 +178,7 @@ function writeBeam(entry, data, time, camera) {
 			if (side > 1e-4) right.divideScalar(side);
 			const w = (r.width * open) / 2;
 			const toSun = Math.max(0, -along.dot(dir));
-			const alpha = r.alpha * smooth(0, 0.12, t) * (1 - smooth(0.45, 1, t)) * smooth(0.05, 0.3, side) * smooth(0.3, 2, far / w) * (0.55 + 0.9 * toSun * toSun) / (1 + (open - 1) * 0.5);
+			const alpha = r.alpha * smooth(0, 0.12, t) * (1 - smooth(0.45, 1, t)) * smooth(0.25, 0.65, side) * smooth(0.3, 2, far / w) * (0.55 + 0.9 * toSun * toSun) / (1 + (open - 1) * 0.5);
 			for (let j = 0; j < 2; j++) {
 				const v = k * (BEAM_STEPS + 1) * 2 + s * 2 + j, x = j ? w : -w;
 				position.setXYZ(v, p.x + right.x * x, p.y + right.y * x, p.z + right.z * x);
@@ -210,11 +212,12 @@ function shows(object, root) {
 export function tickAir(root, camera) {
 	const parent = root?.parent, now = performance.now();
 	if (!parent || !camera) return;
+	frame++;
 	/** @type {{key: string, note: any, far: number}[]} */
 	const list = [];
 	eye.setFromMatrixPosition(camera.matrixWorld);
 	for (const [key, note] of notes) {
-		if (now - note.at > GONE_MS) notes.delete(key);
+		if (now - note.at > GONE_MS && frame - note.frame > GONE_FRAMES) notes.delete(key);
 		else if (shows(note.object, root)) list.push({ key, note, far: note.object.getWorldPosition(p).distanceToSquared(eye) });
 	}
 	const weak = coarsePointer(), most = weak ? MAX_AIR_LIGHT : MAX_AIR;

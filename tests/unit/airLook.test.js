@@ -135,8 +135,10 @@ describe('the look', () => {
 		expect(show()).toBe(0);
 		group.visible = true;
 		expect(show()).toBe(1);
-		now += 600; // no note any more: the node was deleted
+		now += 600; // one slow frame is not a deleted node
 		tickAir(root, cam);
+		expect(airDebug().length).toBe(1);
+		for (let i = 0; i < 4; i++) tickAir(root, cam); // no note for frames: it was
 		expect(airDebug().length).toBe(0);
 		expect(show()).toBe(1);
 		group.removeFromParent();

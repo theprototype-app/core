@@ -117,7 +117,8 @@ export function layerGrid(rows, spec, layer) {
 	rows.forEach((r, i) => {
 		for (let c = 0; c < n; c++) {
 			const k = i * n + c, x = ACROSS[c];
-			const off = x * half * wander(r.s, spec.width, x < 0 ? -1 : 1);
+			// water in the air spreads
+			const off = x * half * (1 + 0.4 * r.fall) * wander(r.s, spec.width, x < 0 ? -1 : 1);
 			position[k * 3] = r.p[0] + r.side[0] * off;
 			position[k * 3 + 1] = r.p[1];
 			position[k * 3 + 2] = r.p[2] + r.side[2] * off;
@@ -144,7 +145,7 @@ function alphaOf(layer, r, x, spec) {
 	if (layer === 'body') return soft * spec.opacity * (1 - 0.35 * r.fall);
 	if (layer === 'falls') return Math.min(1, r.fall * (1 - smoothstep(0.7, 1, x)) * (0.6 + 0.8 * spec.foam));
 	const bank = smoothstep(0.5, 0.9, x) * 0.55;
-	return Math.min(1, soft * Math.max(r.foam, bank, 0.12) * (1 - r.fall) * 2 * spec.foam);
+	return Math.min(1, soft * Math.max(r.foam, bank, 0.2) * (1 - r.fall) * 2 * spec.foam);
 }
 
 /** @typedef {{p: number[], along: number[], side: number[], width: number, drop: number, speed: number}} SprayFoot */
@@ -183,7 +184,7 @@ const rnd = (n) => {
  * @returns {{p: number[], size: number, alpha: number, turn: number}}
  */
 export function sprayPuff(f, i, time, amount) {
-	const high = Math.sqrt(f.drop) * 3; // a 200 m fall throws its cloud about 40 m up, a 4 m one about 6
+	const high = Math.sqrt(f.drop) * 4; // a 200 m fall throws its cloud about 55 m up, a 4 m one about 8
 	const life = 2.5 + Math.sqrt(high) * (0.8 + 0.5 * rnd(i + 0.3));
 	const at = time / life + rnd(i + 7.7);
 	const turn = Math.floor(at), age = at - turn;
@@ -194,7 +195,7 @@ export function sprayPuff(f, i, time, amount) {
 	return {
 		p: [f.p[0] + f.side[0] * across + f.along[0] * down, f.p[1] + up, f.p[2] + f.side[2] * across + f.along[2] * down],
 		size: (high * 0.5 + f.width * 0.15) * (0.45 + age * 0.9),
-		alpha: amount * 0.5 * smoothstep(0, 0.12, age) * (1 - age) * (1 - age),
+		alpha: amount * 0.85 * smoothstep(0, 0.12, age) * (1 - age) * Math.sqrt(1 - age),
 		turn: rnd(seed + 3) * Math.PI * 2 + age * (rnd(seed + 4) - 0.5)
 	};
 }

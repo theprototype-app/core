@@ -87,7 +87,7 @@ export function mistPuff(m, k, time) {
 		wide,
 		tall: m.height * (0.9 + 0.5 * hash(k, 6)),
 		flip: hash(k, 7) > 0.5,
-		alpha: m.amount * 0.42 * smooth(0, 0.35, 1 - Math.abs(u)) * (1 - 0.45 * lift) * (0.85 + 0.15 * breath)
+		alpha: m.amount * 0.6 * smooth(0, 0.35, 1 - Math.abs(u)) * (1 - 0.45 * lift) * (0.85 + 0.15 * breath)
 	};
 }
 
@@ -154,7 +154,7 @@ export function readAirLight(scene) {
 export function mistLight(light, view, out) {
 	const s = light.sun;
 	const c = s ? Math.max(0, view[0] * s.dir[0] + view[1] * s.dir[1] + view[2] * s.dir[2]) : 0;
-	const k = 0.3 + 1.1 * c * c * c * c;
-	for (let i = 0; i < 3; i++) out[i] = Math.min(1.4, light.sky[i] + (s ? s.color[i] * k : 0));
+	const k = 0.5 + 1.1 * c * c * c * c;
+	for (let i = 0; i < 3; i++) out[i] = Math.min(1.4, light.sky[i] * 1.8 + (s ? s.color[i] * k : 0));
 	return out;
 }

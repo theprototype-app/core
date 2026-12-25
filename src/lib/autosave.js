@@ -14,7 +14,7 @@ import { mergeNodeLibrary, preloadCodeNodesFor, convertToLibrary, nodeLibrary } 
 import { restoreSessionSeed } from './sessionSeedSync.js';
 import { parkAnimatedAtBase, parkedPoseObjects } from './flowRuntime';
 import { scriptBonesPosed } from './sandbox/scripts.js';
-import { shaderGraphsRestore } from './shaderGraph';
+import { shaderGraphs, shaderGraphsRestore } from './shaderGraph';
 import { stripEditOverlays } from './editOverlays';
 import { withTwins, attachTwinsFromGltf } from './ktx2Twins';
 import { restoreGltfNames } from './gltfNames';
@@ -894,7 +894,7 @@ let waitingOutLoad = false;
 
 /** Phase 22 registers its annotations getter/setter here (avoids a hard dependency) */
 /** @type {(() => any[]) | null} */ let annotationsProvider = null;
-/** @type {((annotations: any[]) => void) | null} */ let annotationsRestorer = null;
+/** @type {((annotations: any[], opts?: {merge?: boolean}) => void) | null} */ let annotationsRestorer = null;
 /** @param {() => any[]} provider @param {(annotations: any[]) => void} restorer */
 export function registerAnnotationsPersistence(provider, restorer) {
 	annotationsProvider = provider;
@@ -906,8 +906,8 @@ export function annotationsSnapshot() {
 	return annotationsProvider ? annotationsProvider() : [];
 }
 /** @param {any[]} annotations */
-export function annotationsRestore(annotations) {
-	if (annotations?.length && annotationsRestorer) annotationsRestorer(annotations);
+export function annotationsRestore(annotations, opts = {}) {
+	if (annotations?.length && annotationsRestorer) annotationsRestorer(annotations, opts);
 }
 
 /**
@@ -1117,6 +1117,14 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 	const believed = (/** @type {number} */ at) => (at > sessionNow() + 60000 ? 0 : at);
 	const roomNewer = (/** @type {any} */ saved, /** @type {any} */ current) =>
 		linked && (Number(saved?.changedAt) || 0) <= believed(Number(current?.changedAt) || 0);
+	// ...the same for a block the draft keeps without a stamp: what the room has written stays
+	const roomWrote = (/** @type {any} */ current) => linked && believed(Number(current?.changedAt) || 0) > 0;
+	// ...and for documents kept by id: only those the room does not hold, or holds in an older version, go back
+	const notInRoom = (/** @type {Record<string, any> | null | undefined} */ saved, /** @type {Record<string, any>} */ held) =>
+		linked && saved && typeof saved === 'object' ? Object.fromEntries(Object.entries(saved).filter(([id, doc]) => !held[id] || !roomNewer(doc, held[id]))) : saved;
+	// a flow has no stamp: one the room already gave this page stays whole
+	const withRoomGraphs = (/** @type {Record<string, any>} */ saved) =>
+		linked ? { ...saved, ...Object.fromEntries(Object.entries(get(flowGraphs)).filter(([, g]) => g?.nodes?.length)) } : saved;
 	// the post block is the scene look AND every camera look: its stamp is the newest of them
 	const postStamp = (/** @type {any} */ post) => ({
 		changedAt: Math.max(Number(post?.changedAt) || 0, ...Object.values(post?.stacks ?? {}).map((/** @type {any} */ st) => Number(st?.changedAt) || 0))
@@ -1136,7 +1144,7 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 			return null;
 		}
 		if (!roomNewer(postStamp(sideFields.post), postStamp(scenePostSnapshot()))) scenePostRestore(sideFields.post, share);
-		sceneBakeRestore(sideFields.bake, share);
+		if (!(linked && get(bakeRecord) && roomNewer(sideFields.bake, get(bakeRecord)))) sceneBakeRestore(sideFields.bake, share);
 		await within(warmComposer(), WARM_WAIT_MS);
 		releaseFrames();
 		await nextFrames(2);
@@ -1233,7 +1241,7 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 		// shader graphs come back and recompile onto the restored objects, whose uuids
 		// the __uuid stamp above put back — order does not matter, the objectsGroup
 		// reconcile catches a graph whose target arrives later
-		shaderGraphsRestore(sideFields.shaderGraphs ?? {});
+		shaderGraphsRestore(notInRoom(sideFields.shaderGraphs, get(shaderGraphs)) ?? {});
 		// rigs come back from their ORIGINAL bytes — this also replaces the static
 		// twin the GLTF export wrote — and authored tracks from the snapshot
 		await animatedImportsRestore(sideFields.animated ?? [], share, () => isLive(job));
@@ -1249,11 +1257,11 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 		mergeNodeLibrary(sideFields.nodeLibrary, { theirsWins: true }); // LIB-01: before its instances
 		preloadCodeNodesFor(sideFields);
 		if (sideFields.graphs && typeof sideFields.graphs === 'object') {
-			restoreGraphs(sideFields.graphs, { views: sideFields.flowViews }); // H1 format: every graph document
+			restoreGraphs(withRoomGraphs(sideFields.graphs), { views: sideFields.flowViews }); // H1 format: every graph document
 		} else if (sideFields.nodes?.length || sideFields.edges?.length) {
-			restoreGraphs({ [SCENE_GRAPH]: { nodes: sideFields.nodes ?? [], edges: sideFields.edges ?? [] } });
+			restoreGraphs(withRoomGraphs({ [SCENE_GRAPH]: { nodes: sideFields.nodes ?? [], edges: sideFields.edges ?? [] } }));
 		}
-		annotationsRestore(sideFields.annotations ?? []);
+		annotationsRestore(sideFields.annotations ?? [], { merge: linked });
 		// the restored look replicates alongside the objects this function just
 		// re-broadcast, so a restore into a live room is consistent
 		// (the look was restored before the objects, with the environment)
@@ -1262,24 +1270,33 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 		// (the environment was restored before the objects — see the build loop)
 		if (!roomNewer(sideFields.physics, get(scenePhysicsState_))) scenePhysicsRestore(sideFields.physics, share);
 		embedRestore(sideFields.embed);
-		soundEditsRestore(sideFields.soundEdits, share); // FORM-07b: a trimmed sound survives a reload, as in a saved scene
-		scenePanelsRestore(sideFields.scenePanels ?? null, share); // 67 S2
+		if (!linked || (sideFields.soundEdits && !roomWrote(get(soundEdits)))) soundEditsRestore(sideFields.soundEdits, share); // FORM-07b: a trimmed sound survives a reload, as in a saved scene
+		if (!roomWrote(get(scenePanels))) scenePanelsRestore(sideFields.scenePanels ?? null, share); // 67 S2
 		// resume:false — a reload must not start the beat lab on its own, the same
 		// reasoning that keeps MUSIC out of this snapshot entirely
-		transportRestore(sideFields.transport, share, { resume: false });
+		if (!roomNewer(sideFields.transport, get(transport))) transportRestore(sideFields.transport, share, { resume: false });
 		if (!roomNewer(sideFields.patch, get(patch))) patchRestore(sideFields.patch, share);
 		// same reasoning: replicate, so a restore into a live room brings the HUD too
-		hudDocsRestore(sideFields.hud, true, share);
-		sequencesRestore(sideFields.sequences ?? null, true, share); // 48 S2
+		// (linked: never `replace`, which drops here, and for everybody, what somebody made since the draft)
+		hudDocsRestore(notInRoom(sideFields.hud, get(hudDocs)), !linked, share);
+		sequencesRestore(notInRoom(sideFields.sequences, get(sequences)) ?? null, !linked, share); // 48 S2
 		// 102b: joints come back and replicate like every block above (an older snapshot has no
 		// key: leave the list alone). The sessions.js restore shape: local set, then one jointcreate each.
 		if (Array.isArray(sideFields.joints)) {
-			jointsRestore(sideFields.joints);
+			const held = linked ? get(sceneJoints) : [];
+			const back = sideFields.joints.filter((/** @type {any} */ j) => !held.some((/** @type {any} */ h) => h.id === j?.id));
+			jointsRestore([...held, ...back]);
 			const jointPeer = /** @type {any} */ (get(peers));
-			if (jointPeer && share) for (const joint of sideFields.joints) jointPeer.send({ type: 'jointcreate', joint });
+			if (jointPeer && share) for (const joint of back) jointPeer.send({ type: 'jointcreate', joint });
 		}
-		chatsRestore(sideFields.chats ?? null, sideFields.chatRefs ?? null, true, share); // 56 C10
-		gameStateRestore(sideFields.game, share);
+		const heldChats = get(chats);
+		chatsRestore(
+			linked ? (sideFields.chats ?? []).filter((/** @type {any} */ c) => !heldChats[c?.id] || !roomNewer(c, heldChats[c.id])) : (sideFields.chats ?? null),
+			linked && get(chatRefs).list.length ? null : (sideFields.chatRefs ?? null),
+			!linked,
+			share
+		); // 56 C10
+		if (!roomNewer(sideFields.game, get(gameState))) gameStateRestore(sideFields.game, share);
 		// #20 P5: windows, selection and edit mode — the EXPLICIT-restore path. A plain
 		// reload never reaches here, which is exactly the point.
 		if (sideFields.workspace) applyEditResume(sideFields.workspace);

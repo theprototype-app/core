@@ -402,6 +402,7 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 		[atlas.textures[0].name, atlas.textures[1].name] = ['output', 'place'];
 		[atlas.textures[0].type, atlas.textures[1].type] = [W.HalfFloatType, W.FloatType];
 		scene.add(dots);
+		coat.linesComing = true; // (hairStrands.js: hair that takes another's place waits for them)
 		heads.set(coat, { ready: false, dots, mat, atlas, points, strands, numbers: device.createBuffer({ size: WORDS * 4, usage: 0x40 | 0x8 }) }); // UNIFORM | COPY_DST
 		return true;
 	}
@@ -411,13 +412,18 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 		/** @type {Promise<any>[]} */
 		const all = [];
 		for (const [coat, head] of heads) {
-			if (head.asked || !coat.visible) continue; // its ribbons first
+			if (head.asked || !(coat.visible || coat.takesOver)) continue; // its ribbons first, if they are to be seen
 			head.asked = true;
 			if (!renderer.compileAsync || renderer.preparesNothing) {
 				head.ready = true;
 				continue;
 			}
-			const done = () => (clearTimeout(limit), (head.ready = true));
+			const done = () => {
+				clearTimeout(limit);
+				head.ready = true;
+				head.leave?.();
+				head.leave = null;
+			};
 			const limit = setTimeout(done, 8000);
 			const back = forAtlas(camera);
 			try {
@@ -438,13 +444,18 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 	function drop(coat) {
 		const h = heads.get(coat);
 		heads.delete(coat);
-		coat.drawnAsLines = false;
+		coat.drawnAsLines = coat.linesComing = false;
 		h.dots.removeFromParent();
-		h.dots.geometry.attributes = {}; // the coat's own: it still draws with them
-		h.dots.geometry.dispose();
-		h.mat.dispose();
-		h.atlas.dispose();
-		h.numbers.destroy();
+		const leave = () => {
+			h.dots.geometry.attributes = {}; // the coat's own: it still draws with them
+			h.dots.geometry.dispose();
+			h.mat.dispose();
+			h.atlas.dispose();
+			h.numbers.destroy();
+		};
+		// (its programs are being made for its atlas: taken away under them they came out wrong, and the whole view started again)
+		if (h.asked && !h.ready && !gone) h.leave = leave;
+		else leave();
 	}
 
 	/** which heads and lights there are, before each picture */
@@ -467,7 +478,7 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 	function render(camera, depth) {
 		drawn = 0;
 		// between two pictures, never in one: what is prepared takes the renderer's target and moves its frame on
-		if (!failed && camera.isPerspectiveCamera && [...heads].some(([coat, h]) => !h.asked && coat.visible)) setTimeout(() => failed || prepare(camera));
+		if (!failed && camera.isPerspectiveCamera && [...heads].some(([coat, h]) => !h.asked && (coat.visible || coat.takesOver))) setTimeout(() => failed || prepare(camera));
 		if (!programs || failed || !camera.isPerspectiveCamera) return rest();
 		renderer.getDrawingBufferSize(buffer);
 		const [w, h] = [buffer.x, buffer.y];
@@ -483,8 +494,13 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 		list.sort((a, b) => a.far - b.far);
 		// from the next picture on the ribbons leave these alone (hairStrands.js); a head that is only now ready waits for that
 		const near = new Set(list.slice(0, MOST_HEADS).map((x) => x.coat));
-		const now = list.slice(0, MOST_HEADS).filter((x) => x.coat.drawnAsLines).reverse();
-		for (const coat of heads.keys()) coat.drawnAsLines = near.has(coat);
+		const ready = list.slice(0, MOST_HEADS).filter((x) => x.coat.drawnAsLines);
+		const replaced = new Set(ready.map((x) => x.coat.takesOver));
+		const now = ready.filter((x) => !replaced.has(x.coat)).reverse(); // never two haircuts in one picture
+		for (const [coat, head] of heads) {
+			coat.drawnAsLines = near.has(coat);
+			coat.linesComing = near.has(coat) || !head.ready || !coat.visible;
+		}
 		if (!now.length) return clean();
 		const gpuDepth = renderer.backend.get(depth)?.texture;
 		if (!gpuDepth) return clean();
@@ -608,7 +624,7 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 
 	/** the ribbons draw everything again */
 	function rest() {
-		for (const coat of heads.keys()) coat.drawnAsLines = false;
+		for (const coat of heads.keys()) coat.drawnAsLines = coat.linesComing = false;
 		clean();
 	}
 

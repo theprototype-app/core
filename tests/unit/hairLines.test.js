@@ -128,6 +128,63 @@ describe('long hair as lines', () => {
 		expect(s.picture()[0]).toBeGreaterThan(0);
 		log.mockRestore();
 	});
+	/** a head with hair that is drawn as lines gets another haircut */
+	async function another() {
+		const s = setup();
+		s.renderer.getMRT = () => ({}); // (the Cinematic view's scene pass)
+		s.lines.scan();
+		for (let i = 0; i < 3; i++) await tick(), s.picture();
+		const [head] = s.scene.children;
+		const next = growHair(head, head, hairOf({ length: 0.5, density: 0.05 }), 'pc', 1);
+		s.scene.add(next.mesh);
+		const gone = vi.fn();
+		next.later(gone, s.hair.mesh);
+		s.lines.scan();
+		/** @returns {[number, number]} ribbons of the new hair, heads drawn as lines */
+		const both = () => {
+			next.mesh.onBeforeRender(s.renderer, s.scene, s.camera);
+			const ribbons = next.mesh.geometry.instanceCount;
+			const [, drawn] = s.picture();
+			next.mesh.onAfterRender();
+			return [ribbons, drawn];
+		};
+		return { ...s, head, next, gone, both };
+	}
+	it('another haircut takes over as lines: no ribbons first, never both, and the old hair stays till then', async () => {
+		const s = await another();
+		s.renderer.compileAsync = () => new Promise((r) => (s.made = r));
+		expect(s.lines.state.drawn).toBe(1);
+		s.picture(); // the old hair, while the new one waits for its programs: its lines are asked for already
+		await tick();
+		expect(s.made).toBeTruthy();
+		delete s.renderer.compileAsync;
+		s.head.onBeforeRender(s.renderer, s.scene, s.camera);
+		expect(s.next.mesh.visible).toBe(true);
+		for (let i = 0; i < 3; i++) {
+			expect(s.both()).toEqual([0, 1]);
+			await tick();
+		}
+		expect(s.gone).not.toHaveBeenCalled();
+		s.made();
+		await tick();
+		for (let i = 0; i < 3 && !s.next.mesh.drawnAsLines; i++) expect(s.both()).toEqual([0, 1]);
+		expect(s.gone).not.toHaveBeenCalled();
+		expect(s.both()).toEqual([0, 1]); // the new one's
+		await tick();
+		expect(s.gone).toHaveBeenCalledTimes(1);
+		s.next.dispose();
+		s.hair.dispose();
+	});
+	it('lines that do not come: after a second its ribbons take over', async () => {
+		const s = await another();
+		s.head.onBeforeRender(s.renderer, s.scene, s.camera);
+		s.renderer.compileAsync = () => new Promise(() => {});
+		expect(s.both()).toEqual([0, 1]);
+		await vi.waitFor(() => expect(s.gone).toHaveBeenCalledTimes(1), 1500);
+		expect(s.both()[0]).toBeGreaterThan(0);
+		s.next.dispose();
+		s.hair.dispose();
+	});
 	it('leaves nothing behind: its points, the lights, the coat', async () => {
 		const s = setup();
 		const [children, mask] = [s.scene.children.length, s.light.layers.mask];

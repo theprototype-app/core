@@ -641,11 +641,21 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	/** @type {null | (() => void)} */
 	let whenSeen = null;
 	const nowSeen = () => {
+		if (gone1 || !stands) return; // replaced before it was drawn, or only being prepared: what is on the head stays
 		seen1 = true;
+		/** @type {any} */ (strands).takesOver = null;
 		const tell = whenSeen;
 		whenSeen = null;
 		tell?.();
 	};
+	/** other hair is on the head still, and in the Cinematic view this one is to be lines (cinematic/hairLines.js): it takes over as lines, not as ribbons for a moment */
+	const linesFirst = () => !!(/** @type {any} */ (strands).takesOver && /** @type {any} */ (strands).linesComing);
+	/** nobody looks (behind the camera), or its lines do not come: as it is, then */
+	const seenBy = (left = 1) =>
+		void setTimeout(() => {
+			if (linesFirst() && !seen1 && !gone1 && left) return seenBy(left - 1);
+			nowSeen();
+		}, 500);
 	/** asks for its programs, while it waits for them @type {null | ((renderer: any, drawnIn: any, camera: any, target: any, mrt: any) => void)} */
 	let begin = null;
 	/** gone before its programs are ready: the next kind has its turn @type {null | (() => void)} */
@@ -683,14 +693,16 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		made.then(go, go);
 	};
 	/** Its programs are big. Waited for in the picture they were a freeze, at the first head of a visit the longest of all: they are made beside the drawing, after the next
-	 * picture of the head (a program is made for that picture's target and lights), and only then is the hair drawn. Is it to wait? @param {() => void} done */
-	function later(done) {
+	 * picture of the head (a program is made for that picture's target and lights), and only then is the hair drawn. Is it to wait? @param {() => void} done
+	 * @param {any} [over] the hair that is on the head till then */
+	function later(done, over = null) {
 		whenSeen = done;
+		/** @type {any} */ (strands).takesOver = over;
 		// (the Cinematic view makes each head programs of its own)
 		// (a phone and a headset draw it at once, as ever: there the wait was longer than the stop it saves)
 		if (tier !== 'pc' || (drawnKinds.get(kind) && !viewOwnsFrame()) || here || filming()) {
 			stand();
-			setTimeout(nowSeen, 500); // behind the camera
+			seenBy();
 			return true;
 		}
 		strands.visible = false;
@@ -705,7 +717,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			}
 			if (stands || gone1) return;
 			stand();
-			setTimeout(nowSeen, 500);
+			seenBy();
 		};
 		letGo = up;
 		const limit = setTimeout(up, LONGEST); // too slow, or nobody asks: drawn as it is, the picture waits for what is missing
@@ -1730,7 +1742,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		/** @type {any} */ (strands).strandsShown = shown;
 		u.hsMark.value = finePicture.marks && shown && tier === 'pc' ? 0.5 : 1;
 		if (u.hsMark.value < 1) finePicture.hair = true;
-		geometry.instanceCount = shown && !(/** @type {any} */ (strands).drawnAsLines && renderer.isWebGPURenderer) && (curlsHere < 1 || renderer.isWebGPURenderer) ? drawn : 0; // cinematic/hairLines.js
+		geometry.instanceCount = shown && !(renderer.isWebGPURenderer && (/** @type {any} */ (strands).drawnAsLines || linesFirst())) && (curlsHere < 1 || renderer.isWebGPURenderer) ? drawn : 0; // cinematic/hairLines.js
 		// the Cinematic view draws whole tips by itself (cinematic/hairCover.js)
 		fringe?.draw(shown && !renderer.isWebGPURenderer ? keep * soft : 0, u.hsTips.value > 0 && u.hsWet.value > 0.3);
 	};
@@ -1742,7 +1754,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		}
 		nextList = null;
 		if (!picture) look();
-		if (!seen1 && shown && geometry.instanceCount > 0 && !picture) setTimeout(nowSeen); // not in the middle of a picture
+		if (!seen1 && shown && (geometry.instanceCount > 0 || (/** @type {any} */ (strands).drawnAsLines && cinema)) && !picture) setTimeout(nowSeen); // not in the middle of a picture
 	};
 	drawnAsPrepared([strands], () => {
 		const was = [geometry.instanceCount, u.hsView.value.x, drawn];

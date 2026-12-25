@@ -322,17 +322,26 @@ h.run(async () => {
 			st.subscribe((x) => (v = x))();
 			return v;
 		};
-		// what the card holds: made and not given back
-		window.__held = 0;
+		// what the card holds: made and not given back, on a device that lives (a destroyed one holds nothing, and what is asked of it afterwards is not made)
+		const onCard = new Map();
+		const dead = new WeakSet();
+		Object.defineProperty(window, '__held', { get: () => [...onCard.values()].reduce((n, x) => n + x.size, 0) });
+		const end1 = GPUDevice.prototype.destroy;
+		GPUDevice.prototype.destroy = function () {
+			dead.add(this);
+			onCard.delete(this);
+			return end1.call(this);
+		};
 		const make = GPUDevice.prototype.createTexture;
 		GPUDevice.prototype.createTexture = function (d) {
 			const t = make.call(this, d);
-			window.__held++;
+			if (dead.has(this)) return t;
+			if (!onCard.has(this)) onCard.set(this, new Set());
+			const mine = onCard.get(this);
+			mine.add(t);
 			const end = t.destroy;
-			let gone = false;
 			t.destroy = function () {
-				if (!gone) window.__held--;
-				gone = true;
+				mine.delete(t);
 				return end.call(this);
 			};
 			return t;
@@ -482,6 +491,55 @@ h.run(async () => {
 		return { mode: state.mode, pictures: seen.length, bald: seen.filter((x) => !x).length, first: seen[0] };
 	}, saved);
 	h.check(opened.mode === 'on' && opened.pictures > 0 && opened.first === true && opened.bald === 0, `9. a scene opened in the view: no picture with a bald head (${JSON.stringify(opened)})`);
+
+	// ---- 10: haircuts tapped faster than they grow: never a picture without hair, and the last one stays
+	const taps = await fresh.evaluate(async () => {
+		const s = window.__tp.test.v1;
+		const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+		let scene;
+		s.globalScene.subscribe((v) => (scene = v))();
+		const head = scene.getObjectByName('opened-head');
+		const cut = (style) => s.hairActions.setObjectHair(head.uuid, { style, color: '#301808' });
+		const hairs = () => scene.children.filter((c) => c.name === 'hair-strands' && c.visible);
+		const shape = () => hairs().map((c) => [...c.strandUniforms.hsCut.value.toArray(), ...c.strandUniforms.hsForm.value.toArray()].map((x) => x.toFixed(3)).join()).join('|');
+		const calm = {};
+		for (const style of ['curly', 'bob']) {
+			cut(style);
+			await wait(3500);
+			calm[style] = shape();
+		}
+		const out = [];
+		for (const [list, gap] of [[['short', 'long', 'spiky', 'curly'], 250], [['short', 'bob', 'spiky', 'curly'], 250], [['short', 'long', 'spiky', 'curly', 'long', 'short', 'curly', 'bob'], 375]]) {
+			const t0 = performance.now();
+			let [i, bald] = [0, 0];
+			while (performance.now() - t0 < list.length * gap + 4000) {
+				if (i < list.length && performance.now() - t0 >= i * gap) cut(list[i++]);
+				await new Promise((r) => requestAnimationFrame(r));
+				if (!hairs().length) bald++;
+			}
+			out.push({ taps: list.length, bald, last: shape() === calm[list.at(-1)] });
+		}
+		// a storm: replaced at every moment of its preparation, the view off and on in the middle. No program comes out wrong, or the whole view would start again
+		const view = await s.cinematicState.cinematicView();
+		const wrong = view.cinematicDebug().errors.length;
+		let bald = 0;
+		for (let n = 0; n < 40; n++) {
+			cut(['short', 'long', 'spiky', 'curly', 'bob'][n % 5]);
+			if (n === 20) {
+				await s.cinematicState.setCinematic(false);
+				await s.cinematicState.setCinematic(true);
+			}
+			const till = performance.now() + 30 + ((n * 37) % 420);
+			while (performance.now() < till) {
+				await new Promise((r) => requestAnimationFrame(r));
+				if (!hairs().length) bald++;
+			}
+		}
+		await wait(4000);
+		return { two: calm.curly !== calm.bob, out, storm: { bald, wrong: view.cinematicDebug().errors.length - wrong, last: shape() === calm.bob, plain: view.preparesNothing() } };
+	});
+	h.check(!taps.storm.bald && !taps.storm.wrong && !taps.storm.plain && taps.storm.last, `10. a storm of 40 haircuts, the view off and on in the middle: never without hair, no program comes out wrong (${JSON.stringify(taps.storm)})`);
+	h.check(taps.two && taps.out.every((x) => !x.bald && x.last), `10. haircuts tapped fast: never without hair, the last one stays (${JSON.stringify(taps)})`);
 
 	await h.finish(browser);
 });

@@ -1,9 +1,14 @@
 // hair-built: the BUILT app draws long hair on a phone and on a computer without one shader message. The build changes the
 // shader text (it drops comments), so a dev server can be green while the shipped page draws bald heads.
 //   node scripts/serve-build.cjs --port 5323 & APP_URL=https://localhost:5323/ node tests/e2e/hair-built.test.cjs
+// It waits for PICTURES, not for seconds: drawn in software one picture of wet curls takes longer than any sensible limit.
+// HAIR_ROWS=dry leaves the wet rows out: CI has no graphics card, the desk's battery draws them on one (battery.json desk.gpu).
 const h = require('./helpers.cjs');
 
 const CUTS = ['bob', 'short', 'long', 'curly', 'spiky'];
+const WET = process.env.HAIR_ROWS === 'dry' ? [0] : [0, 1];
+/** wet is there after one or two pictures, on every machine tried */
+const PICTURES = 60;
 
 h.run(async () => {
 	const browser = await h.launch({ args: h.GPU_ARGS });
@@ -32,18 +37,28 @@ h.run(async () => {
 			c.updateMatrixWorld(true);
 		});
 		for (const style of CUTS)
-			for (const wet of [0, 1]) {
+			for (const wet of WET) {
 				await page.evaluate(([style, wet]) => {
 					const s = window.__tp.test.v1, id = window.__head.uuid;
 					s.hairActions.setObjectHair(id, { style });
 					s.wetActions.setObjectWet(id, { amount: wet });
 				}, [style, wet]);
-				const drawn = await page.waitForFunction((wet) => {
-					const d = window.__tp.test.v1.hairRuntime?.strandsDebug?.() ?? [];
-					return d.length === 1 && d[0].strands > 500 && (wet ? d[0].wet > 0.9 : d[0].wet < 0.1);
-				}, wet, { timeout: 40000 }).then(() => true, () => false);
+				const { drawn, pictures } = await page.evaluate(async ([wet, most]) => {
+					const there = () => {
+						const d = window.__tp.test.v1.hairRuntime?.strandsDebug?.() ?? [];
+						return d.length === 1 && d[0].strands > 500 && (wet ? d[0].wet > 0.9 : d[0].wet < 0.1);
+					};
+					const t0 = performance.now();
+					let pictures = 0;
+					// (the part that draws hair is loaded with the first one: pictures of an empty head do not count against it)
+					while (!there() && (pictures < most || performance.now() - t0 < 40000)) {
+						await new Promise((r) => requestAnimationFrame(r));
+						pictures++;
+					}
+					return { drawn: there(), pictures };
+				}, [wet, PICTURES]);
 				await page.waitForTimeout(700); // a program is linked with its first picture
-				h.check(drawn && !bad.size, `${level}: ${style} ${wet ? 'wet' : 'dry'} is drawn, no shader message${bad.size ? ': ' + [...bad][0].slice(0, 140) : ''}`);
+				h.check(drawn && !bad.size, `${level}: ${style} ${wet ? 'wet' : 'dry'} is drawn, no shader message (${pictures} pictures)${bad.size ? ': ' + [...bad][0].slice(0, 140) : ''}`);
 				bad.clear();
 			}
 		await page.context().close();

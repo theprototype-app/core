@@ -326,6 +326,8 @@ let growing = new Set();
 const covered = (e) => !!e?.grown && (e.grown.stands() || !!e.old);
 /** another cut, not a slider of the same one: hair of the one never takes the shape of the other @param {any} a @param {any} b */
 const another = (a, b) => cutOf(a) !== cutOf(b) && strandKey(a, 'pc', 1) !== strandKey(b, 'pc', 1);
+/** another cut that was picked: it brings more than one number, a slider that comes to another cut brings one @param {any} a @param {any} b */
+const tapped = (a, b) => another(a, b) && Object.keys(b).filter((k) => typeof b[k] === 'number' && a[k] !== b[k]).length > 1;
 /** the record of the hair that is on the head now, while that of another cut is still to be drawn @param {any} e @param {any} hair */
 const drawnAs = (e, hair) => (!e?.grown || !(hair.length > 0) ? null : e.old ? e.before : e.grown.stands() && another(e.hair, hair) ? e.hair : null);
 /** @param {any} e */
@@ -382,7 +384,8 @@ function grow(long, tier) {
 			continue;
 		}
 		const start = performance.now();
-		const ready = eager ? 0 : Math.max(rest, rested.get(mesh) ?? 0);
+		// (a head rests long after its hair grew, for a slider that is still moving; a tap on another cut is answered at once)
+		const ready = eager ? 0 : e && !other && tapped(e.hair, hair) ? rest : Math.max(rest, rested.get(mesh) ?? 0);
 		if (start < ready) {
 			lookAgain(ready - start + 5);
 			continue;
@@ -425,7 +428,7 @@ function grow(long, tier) {
 		if (grown) scene.add(grown.mesh);
 		lights.clear(); // it has programs for these lights alone
 		if (lit >= 0) lights.add(lit);
-		if (!grown?.later(swap)) swap();
+		if (!grown?.later(swap, entry.old?.mesh)) swap();
 	}
 	const uuids = (/** @type {any[]} */ list) => [...new Set(list.map(([, , holder]) => holder.uuid))];
 	const failed = (/** @type {any} */ mesh) => !!heads.get(mesh) && !heads.get(mesh)?.grown;

@@ -84,3 +84,90 @@ describe('a door saved open with Auto close', () => {
 		expect(box.rotation.y).toBeCloseTo(Math.PI / 2, 3);
 	});
 });
+
+describe('midnight UTC', () => {
+	const setter = (value) => n('v', 'setvariable', { name: 'a', op: 'set', value });
+	const value = () => get(game.gameState).vars.a;
+
+	it('an action node acts before and after it', () => {
+		at(LATE);
+		graph([n('c', 'onclick'), setter(1)], [e('c', 'v', 'trigger')]);
+		tick();
+		press('c');
+		expect(value()).toBe(1);
+		graph([n('c', 'onclick'), setter(7)], [e('c', 'v', 'trigger')]);
+		at(NEXT);
+		press('c');
+		expect(value()).toBe(7);
+	});
+
+	it('a node first seen in the morning still acts late in the evening, and the next day', () => {
+		at(Date.UTC(2026, 0, 5, 9));
+		graph([n('c', 'onclick'), setter(1)], [e('c', 'v', 'trigger')]);
+		tick();
+		let v = 1;
+		for (const when of [Date.UTC(2026, 0, 5, 22), Date.UTC(2026, 0, 6, 8, 59), Date.UTC(2026, 0, 6, 22, 5)]) {
+			graph([n('c', 'onclick'), setter(++v)], [e('c', 'v', 'trigger')]);
+			at(when);
+			press('c');
+			expect(value()).toBe(v);
+		}
+	});
+
+	it('a pulse older than the node is still refused, also one from before midnight', () => {
+		game.gameState.update((s) => ({ ...s, vars: { ...s.vars, a: 0 } }));
+		for (const [now, old] of [[NOON, 43100], [NEXT, 86395]]) {
+			round++;
+			at(now);
+			graph([]);
+			tick();
+			store.flowTriggers.set({ [own('c')]: { count: 0, lastT: old } });
+			graph([n('c', 'onclick'), setter(9)], [e('c', 'v', 'trigger')]);
+			tick();
+			tick();
+			expect(value()).toBe(0);
+		}
+	});
+
+	it('restored history is not acted on, a press after it is', () => {
+		at(LATE);
+		graph([n('c', 'onclick'), setter(3)], [e('c', 'v', 'trigger')]);
+		tick();
+		flow.markTriggerHistory();
+		expect(flow.triggerHistoryEpoch()).toBeCloseTo(stamp(), 1);
+		at(NEXT);
+		press('c');
+		expect(value()).toBe(3);
+	});
+
+	it('the newest pulse on a Latch wins: across midnight, and hours apart on one day', () => {
+		graph([n('s', 'onclick'), n('r', 'onclick'), n('l', 'latch', {})], [e('s', 'l', 'set'), e('r', 'l', 'reset')]);
+		const latch = (now, set, reset) => {
+			at(now);
+			store.flowTriggers.set({ [own('s')]: { count: 0, lastT: set }, [own('r')]: { count: 0, lastT: reset } });
+			tick();
+			return flow.nodeValueOf(own('l'));
+		};
+		expect(latch(NEXT, 86390, 5)).toBe(false);
+		expect(latch(NEXT, 5, 86390)).toBe(true);
+		const evening = Date.UTC(2026, 0, 5, 22, 0, 10);
+		expect(latch(evening, 32400, 79200)).toBe(false); // set 09:00, reset 22:00
+		expect(latch(evening, 79200, 32400)).toBe(true);
+		expect(latch(evening, 79200, 79200)).toBe(true); // a tie reads as set
+	});
+
+	it('a door opened just before it stays open, and closes on a press after it', () => {
+		at(LATE);
+		graph([n('c', 'onclick'), n('d', 'toggleanim', { duration: 0.6, autoClose: 0 }), n('s', 'objectselector', { selected: box.uuid })], [e('c', 'd', 'trigger'), e('d', 's')]);
+		tick();
+		tick(); // the door is seen first, then pressed
+		press('c');
+		run(2);
+		expect(box.rotation.y).toBeCloseTo(Math.PI / 2, 3);
+		at(NEXT);
+		expect(box.rotation.y).toBeCloseTo(Math.PI / 2, 3);
+		press('c');
+		run(2);
+		expect(box.rotation.y).toBeCloseTo(0, 3);
+	});
+});

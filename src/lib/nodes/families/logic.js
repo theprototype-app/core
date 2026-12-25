@@ -341,7 +341,7 @@ export default {
 				const base =
 					setT === null && resetT === null
 						? !!d.initial
-						: (setT ?? -Infinity) >= (resetT ?? -Infinity); // a same-millisecond tie reads as SET
+						: setT !== null && (resetT === null || !rt.stampAfter(resetT, setT)); // a same-millisecond tie reads as SET
 				// toggle PARITY is the half a stamp cannot carry (a stamp is not a count), so it
 				// is counted in applyNodeTrigger - the counter precedent - and CLEARED there by
 				// any set/reset, which is what lets the two halves compose instead of fighting.
@@ -367,7 +367,7 @@ export default {
 			schedule: {
 				at(node, handle, inT, ctx, seen, rt) {
 					const cancelT = rt.handleStamp(node, 'cancel', ctx, seen);
-					if (cancelT !== null && cancelT >= inT) return null;
+					if (cancelT !== null && !rt.stampAfter(inT, cancelT)) return null;
 					return inT + Math.max(0, rt.num(node.data?.seconds ?? 1));
 				}
 			},

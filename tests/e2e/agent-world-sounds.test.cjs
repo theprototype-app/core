@@ -45,7 +45,16 @@ h.run(async () => {
 	}, uuid);
 	/** drop the thing once and name what the host heard */
 	const drop = async () => {
-		const since = await A.page.evaluate(() => (window.__tp.test.v1.physics.toggleSimulation(), performance.now()));
+		const since = await A.page.evaluate((u) => {
+			const s = window.__tp.test.v1;
+			let g;
+			s.objectsGroup.subscribe((x) => (g = x))();
+			const o = g.getObjectByProperty('uuid', u);
+			o.position.set(0, 2.5, 0); // a stopped simulation leaves it where it fell
+			o.rotation.set(0, 0, 0);
+			s.physics.toggleSimulation();
+			return performance.now();
+		}, thing);
 		await h.eventually(() => A.page.evaluate(() => !!window.__tp.test.v1.worldSound.worldSoundsNow()), (v) => v, 'the sounds are loaded', 30000);
 		await A.page.waitForTimeout(3000);
 		await A.page.evaluate(() => window.__tp.test.v1.physics.toggleSimulation());

@@ -10,7 +10,7 @@ import { globalCamera, isLocked, isVRMode, objectsGroup, sceneRevision } from '.
 import { bus, ensureAudioContext, resumeAudio } from '../audioEngine';
 import { sfxLevel } from '../gameSettings';
 import { deviceClass } from '../deviceClass.js';
-import { walkerState, localPlayerBody, kartSpeedNow } from '../charController';
+import { floorHeight, walkerState, localPlayerBody, kartSpeedNow } from '../charController';
 import { simulating, remoteSimulating } from '../physics';
 import { queryWater } from '../sim/waterQuery.js';
 import { avatarInstances } from '../avatars/avatarState';
@@ -53,12 +53,29 @@ let out = null;
 const burst = { t: 0, n: 0 };
 const ear = new THREE.Vector3();
 
+/** soft above 0.6, never over 1: a hard hit is a peak of two or three, and the mixer's limiter needs 3 ms to answer
+ * @param {BaseAudioContext} ctx @param {AudioNode} dest @returns {AudioNode} */
+function ceiling(ctx, dest) {
+	const ROOM = 4;
+	const inp = ctx.createGain();
+	const shape = ctx.createWaveShaper();
+	const curve = new Float32Array(4097);
+	for (let i = 0; i < curve.length; i++) {
+		const x = (i / 2048 - 1) * ROOM;
+		const a = Math.abs(x);
+		curve[i] = Math.sign(x) * (a < 0.6 ? a : 0.6 + 0.4 * Math.tanh((a - 0.6) / 0.4));
+	}
+	inp.gain.value = 1 / ROOM;
+	shape.curve = curve;
+	inp.connect(shape).connect(dest);
+	return inp;
+}
 function outlet() {
 	const ctx = ensureAudioContext();
 	if (!out) {
 		out = ctx.createGain();
 		out.gain.value = get(worldSoundVolume);
-		out.connect(bus('sfx'));
+		out.connect(ceiling(ctx, bus('sfx')));
 	}
 	return out;
 }
@@ -364,21 +381,30 @@ function step(s, at, size = 1) {
 	playSound({ surface: s.surface, kind: s.kind, level, pitch: Math.min(1.4, Math.max(0.8, Math.pow(size, -0.25))) }, at, s.own);
 }
 
+/** a thing, the scene's floor or water right under these feet @param {THREE.Vector3} feet */
+function onFloor(feet) {
+	if (Math.abs(feet.y - floorHeight()) < 0.2 || queryWater(feet.x, feet.y + 0.02, feet.z)) return true;
+	const hit = probe(feet.clone().setY(feet.y + 0.45), DOWN, 0.7);
+	return !!hit && Math.abs(hit.point.y - feet.y) < 0.25;
+}
+
 const pace = paces();
 /** @type {THREE.Vector3 | null} */
 let myLast = null;
 /** this device's player @param {number} dt */
 function ownSteps(dt) {
 	const w = get(walkerState);
-	const me = w.source === 'none' || kartSpeedNow() ? null : localPlayerBody();
+	const me = w.source === 'wait' || w.source === 'held' || kartSpeedNow() ? null : localPlayerBody();
 	if (!me) {
 		myLast = null;
 		return;
 	}
 	const feet = new THREE.Vector3(me.eye.x, me.feetY, me.eye.z);
 	if (myLast) {
-		const s = pace(Math.hypot(feet.x - myLast.x, feet.z - myLast.z), dt, w.grounded, w.vy);
-		if (s) step({ ...s, ...floorAt(feet), who: 'player', at: feet.toArray() }, null);
+		// with no walker (Play without physics) the player glides at eye height: a step needs a floor right under the feet
+		const glides = w.source === 'none';
+		const s = pace(Math.hypot(feet.x - myLast.x, feet.z - myLast.z), dt, glides || w.grounded, w.vy);
+		if (s && (!glides || onFloor(feet))) step({ ...s, ...floorAt(feet), who: 'player', at: feet.toArray() }, null);
 	}
 	myLast = feet;
 }
@@ -490,6 +516,7 @@ export function tick(root, _camera, now, on, asked = false) {
 		myLast = null;
 		return;
 	}
+	if (on) void loadTakes(ensureAudioContext()); // before the first hit, not with it
 	/** @type {any} */ (get(globalCamera))?.getWorldPosition?.(ear);
 	if (playing) ownSteps(dt);
 	otherSteps(root, now, dt);
@@ -522,7 +549,7 @@ export async function renderWorldSound(sound) {
 	const rate = 48000;
 	const ctx = new OfflineAudioContext(1, rate * 1.6, rate);
 	const t0 = performance.now();
-	const seconds = buildWorldSound(ctx, ctx.destination, sound, 0, takeOf);
+	const seconds = buildWorldSound(ctx, ceiling(ctx, ctx.destination), sound, 0, takeOf);
 	const ms = performance.now() - t0;
 	if (!seconds) return null;
 	const data = (await ctx.startRendering()).getChannelData(0);

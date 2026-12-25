@@ -64,7 +64,7 @@ h.run(async () => {
 	const A = await h.setupPage(browser, 'A');
 	const B = await h.setupPage(browser, 'B');
 	const takes = [];
-	A.page.on('request', (r) => /takes[^/]*\.mp3/.test(r.url()) && takes.push(r.url()));
+	A.page.on('request', (r) => r.resourceType() === 'fetch' && /takes[^/]*\.mp3/.test(r.url()) && takes.push(r.url()));
 	await h.connect(A, B);
 	await Promise.all([tp(A, init), tp(B, init)]);
 	await tp(A, () => window.__ws.S.physics.warmup().catch(() => {}));
@@ -88,6 +88,9 @@ h.run(async () => {
 			{ id: 'stp', type: 'onstep', position: { x: 0, y: 200 }, data: { type: 'onstep', label: 'On Step', pulse: 0.2, who: 'player' } }
 		]);
 		S.flowEdges.set([{ id: 'e1', source: 'imp', target: 'sel' }]);
+		const peer = window.__ws.read(S.peers);
+		for (const node of window.__ws.read(S.flowNodes)) peer.send({ type: 'nodecreate', node });
+		peer.send({ type: 'edgecreate', edge: { id: 'e1', source: 'imp', target: 'sel' } });
 	}, crateM);
 
 	// ---- 3 (the first run loads the runtime; its sounds are read from the second on)
@@ -103,7 +106,7 @@ h.run(async () => {
 			for (const [kind, strength] of [['walk'], ['run'], ['land'], ['hit', 0.1], ['hit', 1]]) for (let i = 0; i < 2; i++) out.push({ surface, kind, strength, ...(await m.renderWorldSound({ surface, kind, strength })) });
 		return out;
 	}, FLOORS);
-	const bad = rendered.filter((r) => !(r.rms > 0.0005) || !(r.onset < 0.02) || r.peak > 1.4);
+	const bad = rendered.filter((r) => !(r.rms > 0.0005) || !(r.onset < 0.02) || r.peak > 1);
 	h.check(rendered.length === 60 && !bad.length, `2.1 all six surfaces make every step and hit, within 20 ms, not clipped (${JSON.stringify(bad.slice(0, 4))})`);
 	const loud = (s, k, st) => Math.max(...rendered.filter((r) => r.surface === s && r.kind === k && r.strength === st).map((r) => r.rms));
 	h.check(FLOORS.every((s) => loud(s, 'hit', 1) > loud(s, 'hit', 0.1)), '2.2 a hard hit is louder than a light one on every surface');
@@ -191,6 +194,17 @@ h.run(async () => {
 	// ---- 7
 	await tp(A, () => window.__ws.S.scenePhysics.setScenePhysics({ play: { worldSounds: false } }));
 	await h.eventually(() => tp(B, () => window.__ws.read(window.__ws.S.scenePhysics.scenePlay).worldSounds !== true), (v) => v, '7.0 the switch reaches B', 10000);
+	// lifted again: a stopped simulation leaves things where they fell
+	await tp(A, (list) => {
+		const { S, read, find } = window.__ws;
+		for (const u of list) {
+			const o = find(u);
+			o.position.y = 2.5;
+			o.rotation.set(0, 0, 0);
+			read(S.peers).send({ type: 'move', uuid: u, pos: o.position.toArray(), rot: o.rotation.toArray(), scale: o.scale.toArray() });
+		}
+	}, [crateM, crateG]);
+	await h.eventually(() => tp(B, (u) => window.__ws.find(u).position.y, crateG), (y) => y > 2, '7.0 lifted on both', 10000);
 	const before = await Promise.all([A, B].map((p) => tp(p, () => window.__ws.stats().played)));
 	await tp(A, () => window.__ws.S.physics.toggleSimulation());
 	await A.page.waitForTimeout(3500);

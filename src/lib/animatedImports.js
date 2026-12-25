@@ -2100,7 +2100,10 @@ export async function replaceAnimatedBytes(uuid, bytes, opts = {}) {
 		scale: old.scale.toArray(),
 		anim: state ? { clip: state.clip, playing: state.playing, speed: state.speed } : null,
 		...behaviorFields(uuid),
-		...rootDataFields(old)
+		...rootDataFields(old),
+		// its group and its own rows (physics, colliders, constraints), as sendAnimatedImport names them
+		...parentFields(old),
+		...userDataFields(old)
 	};
 	old.parent?.remove(old);
 	dropAnimatedImport(uuid);

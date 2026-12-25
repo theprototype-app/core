@@ -256,7 +256,7 @@ void hsStrand() {
 		p = hsCell(0, aGuide.x) + M * aRoot + way * t + bend * t * t;
 		T = normalize(way + bend * 2.0 * t + up * 1e-6);
 	}
-	vec4 skin = fine ? vec4(up, 0.0) : hsOff(p);
+	vec4 skin = fine || hsSkullWide.w <= 0.0 ? vec4(up, 0.0) : hsOff(p);
 	vec3 swing = vec3(0.0);
 	float grow = 0.0;
 	if (radius > 0.0) {

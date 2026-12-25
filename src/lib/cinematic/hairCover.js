@@ -239,12 +239,12 @@ export function strandNodes({ W, T }, u, lines = false) {
 		const outOf = skullTurn.mul(normalize(skull.xyz.add(vec3(1e-6)))).toVar();
 		const outSize = length(outOf).toVar();
 		const outWay = outOf.div(outSize).toVar();
-		const offSkin = skull.w.add(length(inSkull.sub(inSkull1).mul(skullWide))).div(outSize).toVar();
-		const grow = smoothstep(0, 0.3, t).mul(radius).mul(smoothstep(0, 1, offSkin.sub(tall.mul(0.006)).div(max(min(radius.mul(2.2), tall.mul(0.1)), 1e-6)))).toVar();
+		const offSkin = skull.w.add(length(inSkull.sub(inSkull1).mul(skullWide.xyz))).div(outSize).toVar();
+		const grow = smoothstep(0, 0.3, t).mul(radius).mul(mix(1, smoothstep(0, 1, offSkin.sub(tall.mul(0.006)).div(max(min(radius.mul(2.2), tall.mul(0.1)), 1e-6))), skullWide.w)).toVar();
 		const swung = s1.mul(cos(turn).sub(cos(seed))).add(s2.mul(sin(turn).sub(sin(seed)))).mul(grow).toVar();
 		const into = clamp(offSkin, tall.mul(0.003), tall.mul(high.mul(0.014).add(0.006))).sub(offSkin).sub(dot(swung, outWay)).toVar();
 		const soft = min(grow.mul(0.3), tall.mul(0.012)).toVar();
-		const slid = select(fine.or(thread.greaterThanEqual(1.5)), float(0), into.add(sqrt(into.mul(into).add(soft.mul(soft)))).mul(0.5).mul(smoothstep(0, 0.08, t))).toVar();
+		const slid = select(fine.or(thread.greaterThanEqual(1.5)).or(skullWide.w.lessThanEqual(0)), float(0), into.add(sqrt(into.mul(into).add(soft.mul(soft)))).mul(0.5).mul(skullWide.w).mul(smoothstep(0, 0.08, t))).toVar();
 		p.addAssign(swung.add(outWay.mul(slid)));
 		// a few leave the curls toward their tips. They show only round the outline: across the front of a curl they were scratches
 		const stray = select(rand.x.greaterThan(0.9).and(first.not()).and(fine.not()), min(deep, 1), float(0)).toVar();
@@ -252,7 +252,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 		// the side of a curl that turns in to the head lies in the shade of the rest of it
 		const inward = select(fine.or(loose).or(stray.greaterThan(0)), float(0), dot(s1.mul(cos(turn)).add(s2.mul(sin(turn))), normalize(p.sub(round.xyz).add(vec3(1e-6)))).mul(-0.5).add(0.5)).mul(smoothstep(0.1, 0.4, t)).toVar();
 		T1.assign(normalize(T1.mul(reach).add(s2.mul(cos(turn)).sub(s1.mul(sin(turn))).mul(grow).mul(turns).mul(6.2832))));
-		T1.assign(normalize(T1.sub(outWay.mul(min(0, dot(T1, outWay))).mul(smoothstep(0, tall.mul(0.012), slid)))));
+		T1.assign(select(slid.greaterThan(0), normalize(T1.sub(outWay.mul(min(0, dot(T1, outWay))).mul(smoothstep(0, tall.mul(0.012), slid)))), T1));
 		// soaked, the lock's one line of shine lies on this hair, a little nearer to the eye (hairShader.js `carry`)
 		const carry = select(first, smoothstep(0.3, 0.7, soak), float(0)).toVar();
 		const half1 = float(u.hsLockWide.value).mul(length(cell(last.add(1), row(guide.x)))).mul(max(0.3, float(1).sub(pull))).toVar();

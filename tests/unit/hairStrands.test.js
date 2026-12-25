@@ -1330,6 +1330,12 @@ describe('the curl slider', () => {
 		expect(another(style('bob'), style('curly'))).toBe(true);
 		expect(another(style('curly'), style('short'))).toBe(true);
 	});
+	it('a bob as it comes does not mind the head, so it stays the picture it was; more curl and long hair do', () => {
+		const minds = (h) => growHair(...[head()].flatMap((m) => [m, m]), h, 'phone', 1).mesh.strandUniforms.hsSkullWide.value.w;
+		expect(['bob', 'long', 'curly'].map((s) => minds(style(s, { density: 0.1 })))).toEqual([0, 1, 1]);
+		expect(minds(style('bob', { density: 0.1, curl: 0.1 }))).toBeCloseTo(0.5, 6);
+		expect(minds(style('bob', { density: 0.1, curl: 0.15 }))).toBe(1);
+	});
 	it.each(['pc', 'phone'])('hairs change their lock one by one, and it ends where hair grown there starts (%s)', (tier) => {
 		const [from, to] = [style('long', { density: 0.2, curl: 0.3 }), style('long', { density: 0.2, curl: 0.45 })];
 		expect(strandKey(from, tier, 1)).toBe(strandKey(to, tier, 1));

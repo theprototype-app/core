@@ -1,2 +1,2 @@
-- **Curls lie on the head, then curl**: where a lock of hair touches the head it lies flat, and its wave opens as it leaves it. No lock goes into the forehead or a temple any more, with any amount of curl, dry or wet.
+- **Curls lie on the head, then curl**: where a lock of hair touches the head it lies flat, and its wave opens as it leaves it. Long and curly locks no longer go into the forehead or a temple, with any amount of curl, dry or wet. The Bob style looks as it did.
 - **The Curl slider has no jump**: long hair and a bob go over to curls smoothly from 0 to 1. The styles Bob, Long and Curly keep their cut.

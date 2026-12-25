@@ -2,7 +2,10 @@
 // `disk` = IndexedDB; `once` = keys whose next read fails, `down` = keys whose every read fails.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { get } from 'svelte/store';
-const h = vi.hoisted(() => ({ disk: new Map(), once: new Set(), down: new Set(), puts: [] }));
+const h = vi.hoisted(() => ({ disk: new Map(), once: new Set(), down: new Set(), full: new Set(), puts: [] }));
+const refuse = (k) => {
+	if ([...h.full].some((f) => k.startsWith(f))) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+};
 const { disk, once, down } = h;
 for (const [k, v] of Object.entries({ $state: (x) => x, $derived: (x) => x, $effect: () => {} })) globalThis[k] = v;
 globalThis.$state.raw = (v) => v;
@@ -19,6 +22,7 @@ vi.mock('../../src/lib/idb', async (orig) => ({
 		return k === 'session:synckeys' ? v : structuredClone(v); // a CryptoKey is kept as it is
 	},
 	idbPut: async (k, v) => {
+		refuse(k);
 		h.puts.push(k);
 		h.disk.set(k, k === 'session:synckeys' ? v : structuredClone(v));
 	},
@@ -26,6 +30,7 @@ vi.mock('../../src/lib/idb', async (orig) => ({
 		if (h.once.delete(k) || h.down.has(k)) throw new Error('idb update timed out after 10000ms');
 		const next = fn(structuredClone(h.disk.get(k)));
 		if (next !== undefined) {
+			refuse(k);
 			h.puts.push(k);
 			h.disk.set(k, structuredClone(next));
 		}
@@ -40,6 +45,7 @@ beforeEach(() => {
 	disk.clear();
 	once.clear();
 	down.clear();
+	h.full.clear();
 	ls.clear();
 	h.puts.length = 0;
 });
@@ -309,6 +315,55 @@ describe('assistant chats', () => {
 		messages.update((l) => [...l, { id: 'm1', type: 'received', text: 'hi', sender: 'p', from: 'p', name: 'P', at: 5, ts: 5, time: 5 }]);
 		await m.flush();
 		expect(disk.get('chatlog:' + get(m.chatRoom).key)?.lines.length).toBe(1);
+	}, LONG);
+});
+
+describe('a chat the storage does not take', () => {
+	afterEach(() => void vi.useRealTimers());
+	const start = async () => {
+		const m = await import('../../src/lib/chat/chatSaves.js');
+		const { messages } = await import('../../src/stores/appStore');
+		await m.startChatSaves();
+		const ai = await import('../../src/lib/ai/assistant.js');
+		await new Promise((r) => setTimeout(r, 30));
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		return { m, ai, messages };
+	};
+	it.each(['aichat:ai-', 'aichat:index'])('an assistant chat (%s): said once, kept, and saved when there is room', async (key) => {
+		const { m, ai } = await start();
+		h.full.add(key);
+		ai.aiMessages.update((l) => [...l, { role: 'user', content: 'one' }]);
+		await vi.advanceTimersByTimeAsync(700);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(await toasts()).toContain('Could not save this assistant chat');
+		h.full.clear();
+		await vi.advanceTimersByTimeAsync(5000);
+		const id = get(m.activeAiChatId);
+		expect(disk.get('aichat:' + id).messages.length).toBe(1);
+		expect(disk.get('aichat:index').map((r) => r.id)).toEqual([id]);
+	}, LONG);
+	it.each(['chatlog:untitled', 'chatlog:index'])('a scene chat (%s): said once, kept, and saved when there is room', async (key) => {
+		const { m, messages } = await start();
+		h.full.add(key);
+		messages.update((l) => [...l, { id: 'm1', type: 'received', text: 'hi', sender: 'p', from: 'p', name: 'P', at: 5, ts: 5, time: 5 }]);
+		await m.flush();
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(await toasts()).toContain('Could not save the chat of this scene');
+		h.full.clear();
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(disk.get('chatlog:untitled').lines.map((l) => l.id)).toEqual(['m1']);
+		expect(disk.get('chatlog:index').map((r) => r.key)).toEqual(['untitled']);
+	}, LONG);
+	it('a rename and a copy that were not stored say so', async () => {
+		disk.set('aichat:x', { id: 'x', title: 'X', provider: 'P', updatedAt: 1, messages: [{ role: 'user', content: 'old' }] });
+		disk.set('aichat:index', [{ id: 'x', title: 'X', provider: 'P', updatedAt: 1, count: 1 }]);
+		const { m } = await start();
+		h.full.add('aichat:');
+		expect(await m.renameAiChat('x', 'Mine')).toBe(false);
+		expect(await m.continueAiChat('x')).toBe(null);
+		expect(get(m.aiChats).map((r) => r.title)).toEqual(['X']);
+		expect(await toasts()).toContain('Could not save the new name');
+		expect(await toasts()).toContain('Could not save the copy');
 	}, LONG);
 });
 

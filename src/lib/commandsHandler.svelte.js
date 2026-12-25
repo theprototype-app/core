@@ -45,7 +45,7 @@ import { normalizePortal, normalizeCheckpoint } from '$lib/gameLevels/objects.js
 import { applyTextPathTo, bumpTextTurn } from '$lib/textPathObject.js'; // 64 D2
 import { runSceneClearHandlers } from '$lib/moduleSDK'
 import { privateSceneCleared } from '$lib/privateHold.js' // a leaf
-import { annotations } from '$lib/annotationsHandler'
+import { clearNotes } from '$lib/annotationsHandler'
 import { isViewer, warnViewerReadOnly, clearInboundDraftFlags } from '$lib/objectPermissions'
 import { isHeldOut, peerLabel } from '$lib/peerModeration' // 55 A9
 import { get, writable } from 'svelte/store'
@@ -338,7 +338,7 @@ export function clearSceneLocal(opts = {}) {
     sceneObjects?.clear();
     privateSceneCleared(); // a private open that stopped half way: its objects are gone now
     runSceneClearHandlers({ shared: !!opts.shared }); // modules remove their scene-root content
-    annotations.set([]);
+    clearNotes();
     lockedObjects.set([]);
     // the embed lists (public events / values, allowed pages) belong to the scene being wiped:
     // without this a Clear, or a peer's clearscene, left them to be saved with the next scene.

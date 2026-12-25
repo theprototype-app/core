@@ -1191,7 +1191,7 @@ export const APPLY = {
 		applyAnnotation(data);
 	},
 	annotations(self, conn, data, dispatch) {
-		applyAnnotationsSnapshot(data.annotations);
+		applyAnnotationsSnapshot(data.annotations, conn);
 	},
 	getannotations(self, conn, data, dispatch) {
 		if (sameRoomOrUnknown(conn.peer)) sendAnnotations(data.sender);

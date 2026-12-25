@@ -5,10 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 globalThis.self = globalThis;
+globalThis.$state ??= Object.assign((v) => v, { raw: (v) => v });
 const anim = await import('../../src/lib/animatedImports');
 const { objectsGroup, globalScene } = await import('../../src/stores/sceneStore');
 const { peers } = await import('../../src/stores/appStore');
 const { undo, redo } = await import('../../src/lib/history');
+await import('../../src/lib/objectActions'); // the undo of an object's rows (always loaded in the app)
 const { renameBone } = await import('../../src/lib/rig/rigOps.js');
 const { appendAccessor, writeGlb } = await import('../../src/lib/download/glbEdit.js');
 
@@ -123,5 +125,23 @@ describe('a rig edit keeps what was set on the object', () => {
 		await edit();
 		expect(root().parent).toBe(group);
 		expect(files()[0]).not.toHaveProperty('parent');
+	});
+});
+
+describe('the rig tool: remove all on one bone', () => {
+	const limit = (id, bone) => ({ id, kind: 'limit', bone, axes: [true, false, false] });
+	const ids = () => (root().userData.constraints ?? []).map((c) => c.id);
+
+	it.each([
+		['B', ['b'], ['a', 'skin']],
+		['A', ['a', 'b'], ['skin']] // the bone and what hangs on it
+	])('%s: the constraints of the other bones stay, one undo step brings the rest back', async (object, gone, left) => {
+		const { runRig } = await import('../../src/lib/ai/rigToolsRun.js');
+		root().userData.constraints = [limit('a', 'A'), limit('b', 'B'), limit('skin', 'Skin')];
+		const answer = await runRig({ action: 'remove', object, all: true });
+		expect(answer.removed.map((c) => c.id)).toEqual(gone);
+		expect(ids()).toEqual(left);
+		undo();
+		expect(ids()).toEqual(['a', 'b', 'skin']);
 	});
 });

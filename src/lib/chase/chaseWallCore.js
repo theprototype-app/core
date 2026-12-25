@@ -73,6 +73,7 @@ export function makeTrack(points) {
  * valley that bends back on itself does not throw a player a kilometre ahead.
  * Before the start and past the end it goes on straight (negative, or more than the whole length).
  * @param {Track} track @param {number} x @param {number} z @param {number | null} [hint]
+ * @returns {number}
  */
 export function progressOn(track, x, z, hint = null) {
 	const { points, cum } = track;

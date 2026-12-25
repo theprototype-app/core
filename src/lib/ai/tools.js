@@ -48,7 +48,7 @@ import '../tools/builtinTools.js'; // 59 T5: the registry the prompt's tool line
 import { viewerToolRefusal } from './viewerGate.js';
 import { aiCreatePhysics } from './aiPhysicsDefault.js';
 import { setPhysicsFor } from '$lib/physics';
-import { isViewer } from '$lib/objectPermissions';
+import { isViewer, partRefusalCount } from '$lib/objectPermissions';
 import { graphOf, SCENE_GRAPH } from '../../stores/flowStore';
 import { sceneJoints, deleteJoint } from '$lib/joints';
 import { graphToText } from '$lib/graphText';
@@ -1230,6 +1230,10 @@ async function updateOne(spec) {
 	const was = { position: object.position.toArray(), rotation: [object.rotation.x, object.rotation.y, object.rotation.z], scale: object.scale.toArray() };
 	const moves = ['position', 'rotation', 'scale', 'size', 'move', 'turn', 'resize', 'at', 'snap', 'face_user', 'parentUuid', 'lookAt'].some((k) => spec[k] !== undefined);
 
+	if (isModelPart(object) && (typeof spec.name === 'string' || spec.parentUuid)) {
+		errors.push('name, parentUuid: ' + PART_WORDS);
+		spec = { ...spec, name: undefined, parentUuid: undefined };
+	}
 	if (typeof spec.name === 'string') renameObject(uuid, spec.name);
 	// 55 (1.48.1 a): re-nest FIRST (the object keeps its world pose), then a given position is LOCAL to the new parent
 	if (spec.parentUuid) {
@@ -1711,11 +1715,20 @@ export async function executeAiTool(rawName, rawArgs, opts) {
 	}
 }
 
+/** An edit further down refused a part of a rigged model: the answer never reads as if it was done. @param {() => Promise<any>} run */
+async function sayingRefusedParts(run) {
+	const before = partRefusalCount();
+	const answer = await run();
+	if (partRefusalCount() === before || !answer || typeof answer !== 'object' || Array.isArray(answer) || JSON.stringify(answer).includes(PART_WORDS)) return answer;
+	const undone = (/** @type {any} */ row) => (row?.ok === true ? { ...row, ok: false } : row);
+	return { ...undone(answer), ...(answer.updated?.length === 1 ? { updated: answer.updated.map(undone) } : {}), notDone: PART_WORDS };
+}
+
 /** @param {string} rawName @param {any} rawArgs @param {ToolOpts} [opts] @returns {Promise<any>} */
 async function observedAiTool(rawName, rawArgs, opts) {
 	// tool-always-answers: a throw, an error with no words or a call that never settles still answers (toolAnswer.js),
 	// and the action log's line gets that answer too
-	const guarded = () => answerAlways(String(rawName ?? ''), () => runAiTool(rawName, rawArgs, opts));
+	const guarded = () => answerAlways(String(rawName ?? ''), () => sayingRefusedParts(() => runAiTool(rawName, rawArgs, opts)));
 	if (!aiToolObserver) return guarded();
 	const { name, args } = repairToolCall(rawName, rawArgs);
 	/** @type {any} */
@@ -2082,11 +2095,17 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			// 107b-small (S1): "note:<id>" deletes a note, "layer:<name>" removes a layer (its objects stay, on no layer)
 			const otherRefs = all.filter((/** @type {any} */ u) => typeof u === 'string' && (u.startsWith('note:') || u.startsWith('layer:')));
 			const uuids = all.filter((/** @type {any} */ u) => !jointRefs.includes(u) && !otherRefs.includes(u));
-			const allowed = uuids.filter((/** @type {string} */ u) => objectOf(u) && !lockedByPeer(u));
+			// a part of a rigged model stays, unless its model goes too
+			const inModel = (/** @type {any} */ o) => {
+				if (!isModelPart(o)) return false;
+				for (let up = o.parent; up; up = up.parent) if (uuids.includes(up.uuid)) return false;
+				return true;
+			};
+			const allowed = uuids.filter((/** @type {string} */ u) => objectOf(u) && !lockedByPeer(u) && !inModel(objectOf(u)));
 			const skipped = uuids.filter((/** @type {string} */ u) => !allowed.includes(u));
 			const count = deleteObjectsByUuid(allowed);
 			// 55 (1.48.1 b): why each was skipped — gone, or locked by whom
-			const why = skipped.map((/** @type {string} */ u) => (objectOf(u) ? lockSkip(u, objectOf(u)) : u + ': ' + refProblem(u)));
+			const why = skipped.map((/** @type {string} */ u) => (!objectOf(u) ? u + ': ' + refProblem(u) : inModel(objectOf(u)) ? u + ': ' + PART_WORDS : lockSkip(u, objectOf(u))));
 			/** @type {string[]} */
 			const jointsGone = [];
 			for (const ref of jointRefs) {
@@ -2126,7 +2145,8 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			const skippedWhy = [];
 			for (const uuid of new Set(args.memberUuids)) {
 				const o = objectOf(uuid);
-				if (o && !lockedByPeer(uuid)) members.push(o);
+				if (o && isModelPart(o)) skippedWhy.push(uuid + ': ' + PART_WORDS);
+				else if (o && !lockedByPeer(uuid)) members.push(o);
 				else skippedWhy.push(o ? String(lockSkip(uuid, o)) : uuid + ': ' + refProblem(uuid));
 			}
 			if (!members.length) return { error: 'no group made, none of memberUuids can go in it: ' + skippedWhy[0], skippedWhy };

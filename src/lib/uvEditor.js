@@ -12,6 +12,7 @@ import { applyMap, materialAt, recordMaterialChange, copyTextureParams, onMapApp
 import { unwrap } from './uvUnwrap';
 import { activeMaterialSlot } from './slotDraw.js'; // 105-slots
 import { MAX_SNAPSHOT } from './meshBudget';
+import { refusePart } from './objectPermissions';
 import { safeStorage } from './safeStorage';
 // UV1: read-only reuse of the mesh snapshot pipeline. faceEdit owns the triangle
 // <-> geometry conversion AND the 'meshgeo' history kind (which already accepts a
@@ -1421,7 +1422,7 @@ function strokeSegment(entry, from, to, color, size, pmode = 'size') {
 export async function beginPaintStroke(uuid, slot = 0) {
 	const object = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
 	const material = materialAt(object, slot);
-	if (!material || !('map' in material)) return false;
+	if (!material || !('map' in material) || refusePart(object)) return false;
 	if (!(await paintSurface(uuid, slot))) return false;
 	strokeSeq++;
 	paintStroke = {

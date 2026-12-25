@@ -26,10 +26,12 @@ let modelPart = () => false;
 export function setModelPartTest(fn) {
 	modelPart = fn;
 }
-/** A look set on such a part would be in no save and reach nobody: the edits refuse it. @param {any} object @returns {boolean} */
+/** An edit of such a part would be in no save and reach nobody: the edits refuse it. @param {any} object @returns {boolean} */
 export const isModelPart = (object) => !!object && modelPart(object);
 /** what the person and an AI app are told */
-export const PART_WORDS = 'This is one part of a rigged model. Its look and visibility cannot be changed on their own yet: the change would not be saved or reach anyone else.';
+export const PART_WORDS = 'This is one part of a rigged model. A part cannot be painted, renamed, hidden, deleted or moved out on its own yet: the change would not be saved or reach anyone else.';
+/** the same for taking the whole model apart */
+export const UNGROUP_WORDS = 'This is a rigged model, so it cannot be ungrouped yet: its parts would be lost for everyone else. The model is unchanged.';
 
 /** @type {Set<() => void>} */
 const landed = new Set();

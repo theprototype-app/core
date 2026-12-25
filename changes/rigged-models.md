@@ -15,4 +15,5 @@
 - **A change made right after a skeleton edit** reaches everyone in the session, and so does a copy.
 - **Weight tools** work on models with 8-bit weights, and the Skeleton buttons come back when a weight job fails.
 - **An object an older version let stand inside a character** is kept when a crash copy or a grouped model is opened.
-- **Recolouring or hiding one part of a rigged model** now says that it cannot be kept yet, and changes nothing. Such a change was in no save and reached nobody else.
+- **Changing one part of a rigged model** (recolour, paint, rename, hide, delete, move out) now says that it cannot be kept yet, and changes nothing. Such a change was in no save and reached nobody else. An AI app gets the same answer.
+- **Ungroup on a rigged model** is refused with the reason. It used to delete the model for everyone else.

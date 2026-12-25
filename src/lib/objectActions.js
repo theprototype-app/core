@@ -42,9 +42,11 @@ import {
 	closeSelectionInspector,
 	specatorMode,
 	showToast,
+	showInfoToast,
 	toggleExpand
 } from '../stores/appStore';
-import { refusePart, canEditObject, warnViewerReadOnly, draftUuids, clearInboundDraftFlags } from './objectPermissions';
+import { UNGROUP_WORDS } from './partKeys.js';
+import { refusePart, withoutParts, canEditObject, warnViewerReadOnly, draftUuids, clearInboundDraftFlags } from './objectPermissions';
 import { lockMessage, dropMyLocks, heldByOther, heldOf, myLocks, lockedView as lockedViewStore, busyHooks } from './lockHeld'; // 80a K3 / K4 (busyHooks: plan 90 A2)
 import { lockOnEdit, editLocksToDrop } from './lockMode'; // 80a K15
 import { isAgentPinned } from './agentLocks.js'; // 113-consent row 6
@@ -625,9 +627,24 @@ registerPresenceSelection((uuid, on, held) => {
 	return false;
 });
 
+/** the ids a delete may take: a part of a rigged model stays, or goes with its model @param {string[]} uuids */
+function deletable(uuids) {
+	const group = get(objectsGroup);
+	/** @type {Map<any, string>} */
+	const held = new Map();
+	for (const uuid of uuids) {
+		const object = group?.getObjectByProperty('uuid', uuid);
+		if (object) held.set(object, uuid);
+	}
+	const kept = new Set(withoutParts([...held.keys()]));
+	const out = new Set([...held].filter(([object]) => !kept.has(object)).map(([, uuid]) => uuid));
+	return out.size ? uuids.filter((uuid) => !out.has(uuid)) : uuids;
+}
+
 /** Delete the whole selection (context menu / Delete key) */
 /** Delete a specific set of objects by uuid (replicated + undoable). @param {string[]} uuids */
 export function deleteObjectsByUuid(uuids) {
+	uuids = deletable(uuids);
 	if (!uuids.length) return 0;
 	// 107 (scout): deleting SOME objects keeps the rest of the selection (it used to clear all of it). The gizmo
 	// lets go first (it may hold a doomed object); what is still in the scene afterwards is selected again.
@@ -671,6 +688,7 @@ export function deleteSelection() {
 
 /** the person's delete of these objects, with the Undo offer (see deleteSelection) @param {string[]} uuids */
 function deleteWithUndo(uuids) {
+	uuids = deletable(uuids);
 	if (!uuids.length) return 0;
 	const group = get(objectsGroup);
 	const first = group?.getObjectByProperty('uuid', uuids[0]);
@@ -699,7 +717,7 @@ function deleteWithUndo(uuids) {
  * Used by the viewport menu Delete + the Delete/Backspace shortcut.
  */
 export function requestDeleteSelection() {
-	const uuids = selectionUuids();
+	const uuids = deletable(selectionUuids()); // a part is refused before the question, not after it
 	if (!uuids.length) return;
 	const group = get(objectsGroup);
 	if (uuids.length === 1) {
@@ -716,7 +734,7 @@ export function requestDeleteSelection() {
 			return;
 		}
 	}
-	deleteSelection();
+	deleteWithUndo(uuids);
 }
 
 /**
@@ -1249,7 +1267,7 @@ export function toggleObjectVisibility(uuid) {
 export function renameObject(uuid, name) {
 	const group = get(objectsGroup);
 	const object = group?.getObjectByProperty('uuid', uuid);
-	if (!object || !name) return;
+	if (!object || !name || refusePart(object)) return;
 	if (object.name !== name)
 		recordEntry({ kind: 'props', uuid: uuid, before: { name: object.name }, after: { name: name } });
 	object.name = name;
@@ -1279,7 +1297,7 @@ export function riggedModelOf(object) {
 export function moveObjectToGroup(uuid, target, opts = /** @type {{anyParent?: boolean}} */ ({})) {
 	const group = get(objectsGroup);
 	const object = group?.getObjectByProperty('uuid', uuid);
-	if (!object) return;
+	if (!object || refusePart(object)) return;
 	/** @type {any} */
 	const peer = get(peers);
 	const fromParent = object.parent === group ? 'root' : object.parent?.uuid;
@@ -1360,12 +1378,14 @@ export function moveObjectsToParent(uuids, target) {
 	const group = get(objectsGroup);
 	const destination = target === 'root' ? group : group?.getObjectByProperty('uuid', target);
 	if (!group || !destination) return 0;
-	const movable = uuids.filter((uuid) => {
+	let movable = uuids.filter((uuid) => {
 		const object = group.getObjectByProperty('uuid', uuid);
 		if (!object || object === destination || (object.parent === destination && !(target === 'root' && object.userData?.attachTo))) return false;
 		for (let up = destination; up; up = up.parent) if (up === object) return false; // into itself
 		return canEditObject(object);
 	});
+	const kept = new Set(withoutParts(movable.map((uuid) => group.getObjectByProperty('uuid', uuid))).map((o) => o.uuid));
+	movable = movable.filter((uuid) => kept.has(uuid));
 	if (!movable.length) return 0;
 	const many = movable.length > 1;
 	if (many) beginHistoryBatch();
@@ -1384,12 +1404,17 @@ export function moveObjectsToParent(uuids, target) {
  * Ungroup (216): move every child up to the group's parent (world transform kept
  * via moveObjectToGroup 'up', which replicates + records undo per child), then
  * delete the now-empty group. Peers apply the child moves BEFORE the delete, so
- * children survive. @param {string} groupUuid @returns {boolean}
+ * children survive. A rigged model is refused: its parts have other ids on every page, so the moves would name
+ * nothing there and the delete would take the whole figure. @param {string} groupUuid @returns {boolean}
  */
 export function ungroupObject(groupUuid) {
 	const root = get(objectsGroup);
 	const grp = root?.getObjectByProperty('uuid', groupUuid);
-	if (!grp || grp.type !== 'Group') return false;
+	if (!grp || grp.type !== 'Group' || refusePart(grp)) return false;
+	if (importsModule?.hasAnimatedImport(groupUuid)) {
+		showInfoToast('model-ungroup', UNGROUP_WORDS);
+		return false;
+	}
 	const children = [...grp.children]; // snapshot: attach() mutates .children
 	// 15-G: one undo step, not N+1 (a move per child plus the group delete)
 	beginHistoryBatch();
@@ -1409,13 +1434,12 @@ export function ungroupObject(groupUuid) {
  * in a single step. Returns the new group's uuid (or null if <2 selected).
  */
 export function groupSelection() {
-	const uuids = selectionUuids();
+	let uuids = selectionUuids();
 	if (uuids.length < 2) return null;
 	const group = get(objectsGroup);
-	const members = uuids
-		.map((uuid) => group?.getObjectByProperty('uuid', uuid))
-		.filter(Boolean);
+	const members = withoutParts(uuids.map((uuid) => group?.getObjectByProperty('uuid', uuid)).filter(Boolean));
 	if (members.length < 2) return null;
+	uuids = members.map((o) => o.uuid);
 
 	// centroid of members in world space → the group's pivot
 	const centroid = new THREE.Vector3();

@@ -278,6 +278,26 @@ works('RQ4-20 the colour and hiding of one mesh inside a rigged model are refuse
 	expect([W.out.length, read(W.history.undoStack).length]).toEqual([0, steps]);
 	return differences(before, picture(W));
 });
+works('RQ2-31 Ungroup of a rigged model is refused: it stays whole here, at the other person and in the save', async () => {
+	W.out.length = 0;
+	const before = picture(W);
+	const steps = read(W.history.undoStack).length;
+	expect(W.act.ungroupObject(rig)).toBe(false);
+	await settle(W);
+	expect([W.out.length, read(W.history.undoStack).length]).toEqual([0, steps]);
+	return [...differences(before, picture(W)), ...(await saved())];
+});
+works('RQ2-32 rename, delete and moving out of one mesh inside a rigged model are refused: nothing changes, nothing is sent', async () => {
+	W.out.length = 0;
+	const before = picture(W);
+	const steps = read(W.history.undoStack).length;
+	W.act.renameObject(skinOf().uuid, 'Coat');
+	W.act.deleteObjectsByUuid([skinOf().uuid]);
+	W.act.moveObjectToGroup(skinOf().uuid, 'root');
+	await settle(W);
+	expect([W.out.length, read(W.history.undoStack).length]).toEqual([0, steps]);
+	return differences(before, picture(W));
+});
 open('RQ4-21 a joint between two objects of a group goes with the group', /left/, async () => {
 	const ball = add('sphere', [0, 1, 0]);
 	W.act.applySelectionSet([box, ball]);

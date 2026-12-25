@@ -26,8 +26,24 @@ export function localRole() {
 /** one part of a rigged model: said once, nothing is changed @param {any} object @returns {boolean} true = leave it alone */
 export function refusePart(object) {
 	if (!isModelPart(object)) return false;
+	partRefusals++;
 	showInfoToast('model-part', PART_WORDS);
 	return true;
+}
+let partRefusals = 0;
+/** how often a part was refused so far: an AI call that ran into one says so in its answer (ai/tools.js) */
+export const partRefusalCount = () => partRefusals;
+/**
+ * These objects without the parts of rigged models, which stay (said once). A part whose model is in the list too is
+ * dropped without a word: it goes with its model. @param {any[]} objects @returns {any[]}
+ */
+export function withoutParts(objects) {
+	const all = new Set(objects);
+	return objects.filter((object) => {
+		if (!isModelPart(object)) return true;
+		for (let up = object.parent; up; up = up.parent) if (all.has(up)) return false;
+		return !refusePart(object);
+	});
 }
 export function isViewer() {
 	return localRole() === 'viewer';

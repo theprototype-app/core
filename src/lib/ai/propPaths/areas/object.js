@@ -11,6 +11,7 @@ import { furOf, furPresetOf, FUR_COMB, FUR_PRESETS } from '$lib/fur/furCore.js';
 import { setObjectHair } from '$lib/hair/hairActions.js';
 import { hairOf, hairPresetOf, hairStyleWords, HAIR_PRESETS, HAIR_STYLES, HAIR_ALONG, HAIR_COMB } from '$lib/hair/hairCore.js';
 import { applyShadowFlags } from '../../shadowFlags.js';
+import { isModelPart, PART_WORDS } from '../../../partKeys.js';
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../../../stores/sceneStore.js';
 
@@ -112,6 +113,10 @@ registerArea({
 		const errors = [];
 		/** @type {string[]} */
 		const notes = [];
+		if (isModelPart(o) && (patch.name !== undefined || patch.visible !== undefined)) {
+			errors.push('object.name, object.visible: ' + PART_WORDS);
+			patch = { ...patch, name: undefined, visible: undefined };
+		}
 		if (patch.name !== undefined) {
 			const name = String(patch.name).trim();
 			if (!name) errors.push('object.name: cannot be empty');

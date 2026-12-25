@@ -817,6 +817,11 @@ async function setMaterialTool(args) {
 			skipped.push({ uuid, reason: locked });
 			continue;
 		}
+		// first, so the reason is this one and not a later step's
+		if (isModelPart(object)) {
+			skipped.push({ uuid, reason: PART_WORDS });
+			continue;
+		}
 		if (!object.material) {
 			skipped.push({ uuid, reason: 'it has no material (a group or a light)' });
 			continue;
@@ -893,10 +898,6 @@ async function setMaterialTool(args) {
 			newSlots.set(uuid, { slot: made, from, ...slotTiling(mh.materialAt(object, made)) });
 		}
 		const material = mh.materialAt(object, slot);
-		if (isModelPart(object)) {
-			skipped.push({ uuid, reason: PART_WORDS });
-			continue;
-		}
 		if (!material) {
 			skipped.push({ uuid, reason: 'it has no material slot ' + slot });
 			continue;
@@ -1735,6 +1736,7 @@ async function bakeMeshMapsTool(args) {
  */
 function writeRefusal(uuid, object, mesh, linked = []) {
 	if (isViewer()) return 'you can only look in this session now';
+	if (isModelPart(mesh)) return PART_WORDS;
 	const own = lockSkip(uuid, object) ?? (mesh === object ? null : lockSkip(mesh.uuid, mesh));
 	if (own) return own;
 	if (heldInTree(mesh)) return 'somebody is moving or editing the object it is part of';

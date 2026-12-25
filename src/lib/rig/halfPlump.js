@@ -5,6 +5,8 @@
 /** the growth at a right angle stays within these; the goal is no loss, not a swollen knee */
 const LEAST = -0.12,
 	MOST = 0.25;
+/** how much of a point this joint must hold to count: skin shared with the belly does count, or the patch loses a side */
+const HERE = 0.3;
 
 const sub = (/** @type {ArrayLike<number>} */ a, /** @type {ArrayLike<number>} */ b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const cross = (/** @type {number[]} */ a, /** @type {number[]} */ b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -53,7 +55,7 @@ export function plumpOf(parts, bones, halves) {
 				let below = 0, mid = 0, here = 0;
 				for (let e = i * 4; e < i * 4 + 4; e++) { const w = p.skinWeight[e], s = p.skinIndex[e]; if (!w) continue; if (s === N + k) mid += w; else if (under[k][s < N ? s : halves[s - N]]) below += w; if (s === N + k || s === j || s === b.parent || halves[s - N] === b.parent || (s < N ? bones[s].parent : bones[halves[s - N]].parent) === j) here += w; }
 				const key = q.map((x) => Math.round(x / grid)).join();
-				let r = here > 0.5 ? (at.get(key) ?? P.length) : -1;
+				let r = here > HERE ? (at.get(key) ?? P.length) : -1;
 				if (r === P.length) { at.set(key, r); P.push(d); down.push(below); half.push(mid); }
 				own.set(i, r);
 				return r;

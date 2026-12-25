@@ -485,7 +485,7 @@
 			<small>Add skeleton, step {at + 1} of 3</small>
 			<h2>{TITLES[step]}</h2>
 		</div>
-		{#if step === 'points'}<Button variant="icon" icon="sliders-horizontal" label="Settings" pressed={settings} onclick={() => { settings = !settings; if ($phoneShell) look(view); }} />{/if}
+		{#if step === 'points' && Object.keys(points).length}<Button variant="icon" icon="sliders-horizontal" label="Settings" pressed={settings} onclick={() => { settings = !settings; if ($phoneShell) look(view); }} />{/if}
 		<Button variant="icon" icon="x" label="Close without keeping" disabled={!!busy} onclick={onclose} />
 	</header>
 	<div class="bar" aria-hidden="true">{#each [0, 1, 2] as i (i)}<i class:on={i <= at}></i>{/each}</div>
@@ -494,6 +494,12 @@
 
 	{#if busy}
 		<p class="busy" role="status"><span class="spin"></span>{busy}</p>
+	{:else if step === 'points' && !Object.keys(points).length}
+		{#if error}
+			<div class="foot"><span></span><Button variant="primary" text="Close" onclick={onclose} /></div>
+		{:else}
+			<p class="busy" role="status"><span class="spin"></span>Looking for the joints.</p>
+		{/if}
 	{:else if step === 'points'}
 		{#if missing.length}
 			<p>Tap the animal where this is: <b>{pointName(missing[0])}</b></p>
@@ -525,7 +531,7 @@
 		{/if}
 		<div class="foot">
 			<Segmented label="View" options={[{ value: 'side', label: 'Side' }, { value: 'front', label: 'Front' }]} value={view} onchange={look} />
-			<Button variant="primary" text="Show the bones" disabled={!!missing.length || !Object.keys(points).length} onclick={showBones} />
+			<Button variant="primary" text="Show the bones" disabled={!!missing.length} onclick={showBones} />
 		</div>
 	{:else if step === 'bones'}
 		<p>Turn the animal and check: each bone should run inside a leg, the neck or the tail.</p>

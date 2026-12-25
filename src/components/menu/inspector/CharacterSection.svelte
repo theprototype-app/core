@@ -1,7 +1,7 @@
 <script>
 	// 57 — Inspector ▸ Character, for a rigged model: which rig it is and how much of the VRM 1.0
 	// humanoid set it maps (M2), the clips applied to it from elsewhere (remove one here), and the
-	// ways in — Apply clip… (M2), Skeleton… (M6, the map editor lives there) and Download… (M9).
+	// ways in — Animations… (206), Skeleton… (M6, the map editor lives there) and Download… (M9).
 	// The VRM's own licence / permissions (M4) and the provenance line (M7) sit at the bottom.
 	// Shown only for a model with bones; the humanoid code loads when it is first shown.
 	import { httpsUrl } from '$lib/safeUrl.js';
@@ -9,7 +9,7 @@
 	import UiButton from '../../ui/Button.svelte';
 	import { sceneRevision } from '../../../stores/sceneStore';
 	import { animatedObjects, vrmExpressionNames, setVrmExpression, heldFace, recordFace } from '$lib/animatedImports';
-	import { openApplyClip, openDownload, openSkeleton } from '$lib/characterUi.js';
+	import { openAnimations, openDownload, openSkeleton } from '$lib/characterUi.js';
 	import { licenceOf, licenceLabel, licenceFlags, normalizeProvenance } from '$lib/provenance';
 
 	/** @type {{ object: any }} */
@@ -146,12 +146,11 @@
 			{/if}
 			<div class="flex flex-wrap gap-1 pt-1">
 				<UiButton
-					id="character-apply-clip"
+					id="character-animations"
 					size="sm"
 					variant="outline"
-					disabled={!rig.ok}
-					title="Play a clip from another model or the built-in motions on this character"
-					onclick={() => openApplyClip({ targets: [object.uuid] })}>Apply clip…</UiButton
+					title="Every movement this figure can do, shown moving on it"
+					onclick={() => openAnimations({ targets: [object.uuid] })}>Animations…</UiButton
 				>
 				<UiButton
 					id="character-skeleton"

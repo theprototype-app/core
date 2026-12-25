@@ -176,7 +176,7 @@ export const SECTIONS = [
 		label: 'Window places and sizes (this device)',
 		device: true,
 		keys: [
-			'dockedWindows', 'dockUndockMode', 'windows:layouts', 'windows:sceneLayouts', 'windows:alwaysStrip', 'windowTabGroups',
+			'animations:layout', 'dockedWindows', 'dockUndockMode', 'windows:layouts', 'windows:sceneLayouts', 'windows:alwaysStrip', 'windowTabGroups',
 			'vrWindowPoses', 'objectListRect', 'inspectorSheetH', 'notesSheetH', 'phoneSheetDetents', 'connectDrawerPinned',
 			'explorerDocked', 'explorerExpanded', 'explorerHeight', 'explorerRootsH', 'explorerPacksExpanded', 'explorerSceneExpanded',
 			'explorerWinW', 'explorerWinH', 'flowDocked', 'flowWinW', 'flowWinH', 'animationDocked', 'animationWinW', 'animationWinH',

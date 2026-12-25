@@ -16,7 +16,10 @@ import {
 	gameShellDebug,
 	shellLevelTabs,
 	shellMenu,
-	showShellPage
+	showShellPage,
+	registerShellSeams,
+	onGameRestart,
+	restartGame
 } from '../../src/lib/gameShell.js';
 import { get } from 'svelte/store';
 import { gameSettingValue, setGameSetting, debugResetGameSettings, registerGameSetting } from '../../src/lib/gameSettings.js';
@@ -148,5 +151,30 @@ describe('33 (G3): level tabs + the headset grid pages', () => {
 		expect(get(shellMenu).levelPage).toBe(1);
 		showShellPage('settings');
 		expect(get(shellMenu).levelPage).toBe(null);
+	});
+});
+
+describe('Restart', () => {
+	const run = (verdict) => {
+		const did = { hook: 0, respawn: 0, said: [] };
+		registerShellSeams({ reset: () => verdict, respawn: () => did.respawn++, toast: (m) => did.said.push(m) });
+		const off = onGameRestart(() => did.hook++);
+		showShellPage('main');
+		const answer = restartGame();
+		off?.();
+		return { did, answer, menu: get(shellMenu) };
+	};
+
+	it('allowed: the game restarts and the menu closes', () => {
+		const { did, answer, menu } = run({ ok: true });
+		expect({ did, ok: answer.ok }).toEqual({ did: { hook: 1, respawn: 1, said: [] }, ok: true });
+		expect(menu?.open ?? menu).toBeFalsy();
+	});
+
+	it('refused (a guest): it says so and touches nothing, the menu closes', () => {
+		const { did, answer, menu } = run({ ok: false, reason: 'Only the session host can reset the game.' });
+		expect(answer.ok).toBe(false);
+		expect(did).toEqual({ hook: 0, respawn: 0, said: ['Only the session host can reset the game. Carrying on with the game as it is.'] });
+		expect(menu?.open ?? menu).toBeFalsy();
 	});
 });

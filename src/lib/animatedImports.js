@@ -1346,7 +1346,7 @@ registerHistoryKind('animGraph', (entry, state) => {
 	void setAnimGraph(entry.uuid, state, { record: false });
 	return true;
 });
-/** @type {Map<string, {weights: Record<string, number>, rates: Record<string, number>, phase: Record<string, number>, stamp: number, last: number, hold?: boolean, times?: Record<string, number> | null}>} */
+/** @type {Map<string, {weights: Record<string, number>, rates: Record<string, number>, phase: Record<string, number>, stamp: number, last: number, hold?: boolean, times?: Record<string, number> | null, after?: (() => void) | null}>} */
 const drivers = new Map();
 
 /**
@@ -1355,7 +1355,7 @@ const drivers = new Map();
  * at absolute clip times (the Animation window's scrub preview) and `hold` keeps the driver until
  * `clearPoseDriver`, with no per-frame feeding.
  * @param {string} uuid @param {Record<string, number>} weights @param {Record<string, number>} [rates]
- * @param {{times?: Record<string, number>, hold?: boolean}} [opts]
+ * @param {{times?: Record<string, number>, hold?: boolean, after?: (() => void) | null}} [opts] after = runs once the mixer has posed the model
  */
 export function setPoseDriver(uuid, weights, rates = {}, opts = {}) {
 	if (!mixers.has(uuid) || behaviors.has(uuid)) return false;
@@ -1366,6 +1366,7 @@ export function setPoseDriver(uuid, weights, rates = {}, opts = {}) {
 	d.stamp = now;
 	d.hold = !!opts.hold;
 	d.times = opts.times ?? null;
+	d.after = opts.after ?? null;
 	drivers.set(uuid, d);
 	return true;
 }
@@ -1418,6 +1419,7 @@ function applyDriver(record, d, time) {
 	}
 	if (record.layers?.length) poseLayers(record, time, blended);
 	record.mixer.update(0);
+	d.after?.();
 }
 
 /** @param {string} uuid @param {any} record */

@@ -5,7 +5,7 @@
 //
 // Pure: three's maths only (the unit suite runs it in Node). Loaded when a creature action is called, never before.
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import { measure, creatureClips, creatureGraph, ANIMALS } from './creatureClips.js';
+import { measure, creatureClips, creatureGraph, footfalls, ANIMALS } from './creatureClips.js';
 
 /** @typedef {{name: string, parent: number, t: number[], q: number[], s: number[]}} RestRow a node at rest, parents first (animatedImports.restRowsOf) */
 
@@ -57,7 +57,7 @@ function animalOf(joints, head) {
  * @param {{toes?: Record<string, number[][]>, head?: number[][], animal?: string}} [opts] toes = skin points of each front / hind toe bone ({F, H}) in the model's
  *   own space: the lowest is the ground, the foremost is where a paw ends. Without them the ground is the model's y = 0
  *   head = skin points of the head and jaw, the same way; animal = which one it moves like (ANIMALS), without it its body decides
- * @returns {{M: any, animal: string, rows: RestRow[], rest: Matrix4[], links: Map<string, {row: number, from: string | null}>} | {error: string}}
+ * @returns {{M: any, animal: string, rows: RestRow[], rest: Matrix4[], links: Map<string, {row: number, from: string | null}>, back: Matrix4} | {error: string}} back = the maker's frame into the model's own space
  */
 export function fitCreature(rows, opts = {}) {
 	const missing = missingCreatureBones(rows.map((r) => r.name));
@@ -107,7 +107,7 @@ export function fitCreature(rows, opts = {}) {
 		toeTip[end] = [ahead(last), last[1] - ground];
 	}
 	const animal = opts.animal ?? animalOf(joints, (opts.head ?? []).map((p) => new Vector3().fromArray(p).applyMatrix4(frame)));
-	return { M: measure(joints, { toeTip, style: ANIMALS[animal] }), animal, rows, rest, links };
+	return { M: measure(joints, { toeTip, style: ANIMALS[animal] }), animal, rows, rest, links, back: frame.clone().invert() };
 }
 
 /**
@@ -153,5 +153,13 @@ export function creatureClipsFor(fit, scale = 1) {
 		}
 		return { name: c.name, seconds: c.seconds, fps: c.fps, loop: c.loop, tracks };
 	});
-	return { clips, graph: creatureGraph(M, scale), short: made.filter((c) => c.miss > M.H * 0.08).map((c) => c.name) };
+	const graph = creatureGraph(M, scale);
+	// where each paw ends, in its toe bone's own space, for the foot lock
+	const legs = ['FL', 'FR', 'HL', 'HR'].map((l) => {
+		const bones = LEG.map((p) => l[0] + p + l[1]), toe = rest[/** @type {{row: number}} */ (links.get(bones[3])).row];
+		const model = /** @type {Matrix4} */ (fit.back), at = M.tip[l].clone();
+		return { bones, tip: at.clone().applyMatrix4(toe.clone().invert()).toArray().map((/** @type {number} */ n) => +n.toFixed(6)), ground: +at.applyMatrix4(model).y.toFixed(6), ...footfalls(M, l) };
+	});
+	Object.assign(graph.states[0].blend, { legs });
+	return { clips, graph, short: made.filter((c) => c.miss > M.H * 0.08).map((c) => c.name) };
 }

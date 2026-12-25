@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { measure, creatureClips, creatureGraph, STYLE } from '../../src/lib/tpanim/creatureClips.js';
+import { measure, creatureClips, creatureGraph, SHORT, STYLE } from '../../src/lib/tpanim/creatureClips.js';
 import { normalizeAnimGraph, stepGraph } from '../../src/lib/tpanim/animGraph.js';
 import { gaitBlend } from '../../src/lib/tpanim/blendSpeed.js';
 
@@ -22,7 +22,7 @@ describe.each(Object.entries(BUILDS))('creature clips on a %s back', (_, joints)
 	const M = measure(joints), clips = Object.fromEntries(creatureClips(M).map((c) => [c.name, c]));
 
 	it('makes every clip, all numbers finite', () => {
-		expect(Object.keys(clips)).toEqual(['Idle', 'Walk', 'Run', 'Sprint', 'SitDown', 'Sit', 'StandUp', 'Howl', 'SitHowl']);
+		expect(Object.keys(clips)).toEqual(['Idle', 'Walk', 'WalkShort', 'Run', 'RunShort', 'Sprint', 'SitDown', 'Sit', 'StandUp', 'Howl', 'SitHowl']);
 		for (const c of Object.values(clips)) for (const set of [c.rot, c.pos, c.scale]) for (const v of Object.values(set)) expect(v.every(Number.isFinite)).toBe(true);
 	});
 
@@ -112,11 +112,11 @@ describe.each(Object.entries(BUILDS))('creature clips on a %s back', (_, joints)
 
 	it('at every speed a foot on the ground moves back as fast as the body goes forward', () => {
 		const g = normalizeAnimGraph(creatureGraph(M)), b = g.states[0].blend, dur = Object.fromEntries(Object.values(clips).map((c) => [c.name, c.seconds]));
-		const per = { walk: STYLE.walkStride, run: STYLE.runStride, sprint: STYLE.sprintStride };
+		const per = /** @type {Record<string, number>} */ ({ idle: 0, walk: STYLE.walkStride, walkShort: STYLE.walkStride * SHORT.walk, run: STYLE.runStride, runShort: STYLE.runStride * SHORT.run, sprint: STYLE.sprintStride });
 		for (let s = 0.05; s < b.sprintSpeed * 1.1; s += 0.05) {
 			const { weights: w, cadence } = gaitBlend(s, b, dur);
-			expect(w.idle + w.walk + w.run + w.sprint).toBeCloseTo(1, 6);
-			if (w.idle < 1 && cadence < 4) expect(cadence * M.H * (w.walk * per.walk + w.run * per.run + w.sprint * per.sprint)).toBeCloseTo(s, 1);
+			expect(Object.values(w).reduce((a, v) => a + v, 0)).toBeCloseTo(1, 6);
+			if (w.idle < 1 && cadence < 4) expect(cadence * M.H * Object.entries(w).reduce((a, [k, v]) => a + v * per[k], 0)).toBeCloseTo(s, 1);
 		}
 	});
 
@@ -126,7 +126,7 @@ describe.each(Object.entries(BUILDS))('creature clips on a %s back', (_, joints)
 		let mixed = 0;
 		for (let i = 0; i < 600; i++) {
 			const o = stepGraph(g, run, { speed: (b.sprintSpeed * i) / 599, sit: false }, i / 60, Object.keys(dur), dur);
-			const ph = Object.keys(o.times).map((c) => ((o.times[c] / dur[c]) * (c === 'Walk' ? STYLE.walkSteps : 1)) % 1);
+			const ph = Object.keys(o.times).map((c) => ((o.times[c] / dur[c]) * (c.startsWith('Walk') ? STYLE.walkSteps : 1)) % 1);
 			if (ph.length < 2) continue;
 			mixed++;
 			const e = Math.abs(ph[0] - ph[1]);

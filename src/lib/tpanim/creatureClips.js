@@ -402,9 +402,10 @@ function step(front, u, duty, reach, lift, K) {
 		f.x = reach * (0.5 - u / duty);
 		f.y = 0;
 	} else {
-		const k = (u - duty) / (1 - duty), k2 = k * k, k3 = k2 * k, v = (-reach / duty) * (1 - duty);
-		// leaves and lands at the speed of the ground, so it neither jerks nor skids
-		f.x = (2 * k3 - 3 * k2 + 1) * (-reach / 2) + (k3 - 2 * k2 + k) * v * K.match + (-2 * k3 + 3 * k2) * (reach / 2) + (k3 - k2) * v * K.match;
+		const k = (u - duty) / (1 - duty), still = (-reach / duty) * (1 - duty); // still = moving with the ground
+		// leaves and lands at the speed of the ground, so it neither jerks nor skids: over its place a little early (set), then straight down
+		const far = 1 - K.set, end = reach / 2 - still * K.set, j = min(k / far, 1), j2 = j * j, j3 = j2 * j;
+		f.x = k > far ? reach / 2 - still * (1 - k) : (2 * j3 - 3 * j2 + 1) * (-reach / 2) + (j3 - 2 * j2 + j) * still * far * K.match + (-2 * j3 + 3 * j2) * end + (j3 - j2) * still * far * (K.set ? 1 : K.match);
 		f.y = lift * K.arc(k);
 		f.air = ramp(k, 0.05, 0.4) * (1 - ramp(k, 0.7, 1));
 	}
@@ -417,47 +418,55 @@ function step(front, u, duty, reach, lift, K) {
 const GAIT = {
 	walk: {
 		// the wrist folds and opens in one soft wave
-		F: { match: 0.85, arc: curve([[0, 0], [0.1, 0.4], [0.38, 1], [0.75, 0.7], [0.92, 0.28], [1, 0]]), foot: curve([[0, 0.2], [0.25, -0.02], [0.42, -0.36], [0.5, -0.66], [0.6, -1.02], [0.68, -1.08], [0.8, -0.6], [0.92, 0.12]], true), toe: curve([[0, 0.02], [0.05, 0], [0.33, 0], [0.5, -0.6], [0.6, -1.0], [0.68, -1.1], [0.8, -0.66], [0.94, 0.08]], true) },
-		H: { match: 0.85, arc: curve([[0, 0], [0.1, 0.4], [0.38, 1], [0.75, 0.66], [0.92, 0.26], [1, 0]]), foot: curve([[0, 0.2], [0.25, 0], [0.4, -0.45], [0.5, -0.95], [0.6, -1.1], [0.78, -0.4], [0.93, 0.2]], true), toe: curve([[0, 0.02], [0.05, 0], [0.3, 0], [0.5, -0.8], [0.6, -1.1], [0.78, -0.5], [0.95, 0.1]], true) }
+		F: { match: 0.85, set: 0.1, arc: curve([[0, 0], [0.1, 0.4], [0.38, 1], [0.7, 0.8], [0.88, 0.46], [1, 0]]), foot: curve([[0, 0.2], [0.25, -0.02], [0.42, -0.36], [0.5, -0.66], [0.6, -1.02], [0.68, -1.08], [0.8, -0.6], [0.92, 0.12]], true), toe: curve([[0, 0.02], [0.05, 0], [0.33, 0], [0.5, -0.6], [0.6, -1.0], [0.68, -1.1], [0.8, -0.66], [0.94, 0.08]], true) },
+		H: { match: 0.85, set: 0.1, arc: curve([[0, 0], [0.1, 0.4], [0.38, 1], [0.7, 0.78], [0.88, 0.46], [1, 0]]), foot: curve([[0, 0.2], [0.25, 0], [0.4, -0.45], [0.5, -0.95], [0.6, -1.1], [0.78, -0.4], [0.93, 0.2]], true), toe: curve([[0, 0.02], [0.05, 0], [0.3, 0], [0.5, -0.8], [0.6, -1.1], [0.78, -0.5], [0.95, 0.1]], true) }
 	},
 	trot: {
-		F: { match: 0.7, arc: curve([[0, 0], [0.32, 1], [0.6, 0.72], [0.85, 0.25], [1, 0]]), foot: curve([[0, 0.28], [0.22, 0], [0.42, -0.42], [0.5, -0.8], [0.62, -1.25], [0.74, -0.7], [0.84, 0.05], [0.94, 0.3]], true), toe: curve([[0, 0.03], [0.05, 0], [0.32, 0], [0.5, -0.8], [0.62, -1.3], [0.74, -0.8], [0.86, -0.05], [0.95, 0.12]], true) },
-		H: { match: 0.7, arc: curve([[0, 0], [0.38, 1], [0.7, 0.6], [0.9, 0.2], [1, 0]]), foot: curve([[0, 0.28], [0.22, 0.02], [0.42, -0.42], [0.5, -0.8], [0.62, -0.95], [0.78, -0.3], [0.93, 0.28]], true), toe: curve([[0, 0.03], [0.05, 0], [0.32, 0], [0.5, -0.7], [0.62, -1.0], [0.78, -0.42], [0.95, 0.12]], true) }
+		F: { match: 0.7, set: 0.08, arc: curve([[0, 0], [0.32, 1], [0.6, 0.76], [0.88, 0.32], [1, 0]]), foot: curve([[0, 0.28], [0.22, 0], [0.42, -0.42], [0.5, -0.8], [0.62, -1.25], [0.74, -0.7], [0.84, 0.05], [0.94, 0.3]], true), toe: curve([[0, 0.03], [0.05, 0], [0.32, 0], [0.5, -0.8], [0.62, -1.3], [0.74, -0.8], [0.86, -0.05], [0.95, 0.12]], true) },
+		H: { match: 0.7, set: 0.08, arc: curve([[0, 0], [0.38, 1], [0.7, 0.66], [0.88, 0.36], [1, 0]]), foot: curve([[0, 0.28], [0.22, 0.02], [0.42, -0.42], [0.5, -0.8], [0.62, -0.95], [0.78, -0.3], [0.93, 0.28]], true), toe: curve([[0, 0.03], [0.05, 0], [0.32, 0], [0.5, -0.7], [0.62, -1.0], [0.78, -0.42], [0.95, 0.12]], true) }
 	},
 	gallop: {
 		// front: the wrist folds tight under the chest, stays folded while the paw comes forward high, then the whole straight leg reaches
-		F: { match: 0.85, arc: curve([[0, 0], [0.05, 0.12], [0.3, 0.86], [0.55, 1], [0.78, 0.8], [0.94, 0.24], [1, 0]]), foot: curve([[0, 0.5], [0.2, 0.05], [0.4, -0.55], [0.5, -1.05], [0.6, -1.45], [0.7, -1.45], [0.79, -0.75], [0.87, 0.1], [0.95, 0.5]], true), toe: curve([[0, 0.05], [0.06, 0], [0.28, 0], [0.5, -1.0], [0.6, -1.55], [0.7, -1.6], [0.79, -0.95], [0.88, -0.1], [0.96, 0.2]], true) },
+		F: { match: 0.85, set: 0, arc: curve([[0, 0], [0.05, 0.12], [0.3, 0.86], [0.55, 1], [0.78, 0.8], [0.94, 0.24], [1, 0]]), foot: curve([[0, 0.5], [0.2, 0.05], [0.4, -0.55], [0.5, -1.05], [0.6, -1.45], [0.7, -1.45], [0.79, -0.75], [0.87, 0.1], [0.95, 0.5]], true), toe: curve([[0, 0.05], [0.06, 0], [0.28, 0], [0.5, -1.0], [0.6, -1.55], [0.7, -1.6], [0.79, -0.95], [0.88, -0.1], [0.96, 0.2]], true) },
 		// hind: pushes until the leg is almost straight, then the hock folds up under the belly
-		H: { match: 0.95, arc: curve([[0, 0], [0.05, 0.12], [0.3, 0.9], [0.5, 1], [0.76, 0.66], [0.93, 0.2], [1, 0]]), foot: curve([[0, 0.5], [0.2, 0.1], [0.4, -0.75], [0.5, -1.3], [0.6, -1.4], [0.72, -0.95], [0.84, -0.1], [0.94, 0.45]], true), toe: curve([[0, 0.05], [0.06, 0], [0.26, 0], [0.5, -1.05], [0.6, -1.5], [0.72, -1.15], [0.84, -0.25], [0.95, 0.2]], true) }
+		H: { match: 0.95, set: 0, arc: curve([[0, 0], [0.05, 0.12], [0.3, 0.9], [0.5, 1], [0.76, 0.66], [0.93, 0.2], [1, 0]]), foot: curve([[0, 0.5], [0.2, 0.1], [0.4, -0.75], [0.5, -1.3], [0.6, -1.4], [0.72, -0.95], [0.84, -0.1], [0.94, 0.45]], true), toe: curve([[0, 0.05], [0.06, 0], [0.26, 0], [0.5, -1.05], [0.6, -1.5], [0.72, -1.15], [0.84, -0.25], [0.95, 0.2]], true) }
 	}
 };
 
 /** when each foot lands in a walk: a hind foot, then the FRONT FOOT OF THE SAME SIDE (it leaves its print just before the hind foot steps in) @type {Record<string, number>} */
 export const WALK = { HL: 0, FL: 0.27, HR: 0.5, FR: 0.77 };
 
-/** @param {any} M */
-function walk(M) {
-	const st = M.style, H = M.H, stride = st.walkStride * H, duty = 0.6;
+/** share of a stride a foot is on the ground */
+const DUTY = { walk: 0.6, run: 0.4 };
+/** when each leg lands in its stride and how long it stands, per gait: what the foot lock needs @param {any} M @param {string} l */
+export const footfalls = (M, l) => ({ walk: [WALK[l], DUTY.walk], run: [TROT[l], DUTY.run], sprint: [M.style.sprintPhase[l], M.style.sprintDuty[l[0]]] });
+
+/** a clip with short steps on the same beat as the full one: a slow animal is a mix of the two, and its paws still stand. The body works less with it */
+export const SHORT = { walk: 0.5, run: 0.6 };
+
+/** @param {any} M @param {number} [part] of the full step length */
+function walk(M, part = 1) {
+	const st = M.style, H = M.H, stride = st.walkStride * H * part, duty = DUTY.walk, work = 0.4 + 0.6 * part;
 	const n = st.walkSteps;
 	// no two strides are the same: how high and how wide each foot goes, per stride
 	const vary = (/** @type {string} */ l, /** @type {number} */ i, /** @type {number} */ k) => sin(((i + n) % n) * 2.4 + LEGS.indexOf(l) * 1.7 + k * 2.1);
-	return bake(M, 'Walk', st.walkTime * n, 30, (at) => {
+	return bake(M, part < 1 ? 'WalkShort' : 'Walk', st.walkTime * n, 30, (at) => {
 		const p = blank(M), t = at * n, slow = TAU * at;
 		for (const l of LEGS) {
 			const fr = l[0] === 'F', c = t - WALK[l] + 1, i = Math.floor(c), u = c - i, k = ramp(u, duty, 1); // k = on the way to the next landing
 			const sd = l[1];
-			p.feet[l] = step(fr, u, duty, stride * duty, H * (fr ? 0.085 : 0.08) * (1 + 0.16 * vary(l, i, 0)), GAIT.walk[l[0]]);
-			p.feet[l].x += fr ? st.walkReach * H : (0.03 - st.walkTrail) * H;
+			p.feet[l] = step(fr, u, duty, stride * duty, H * (fr ? 0.085 : 0.08) * work * (1 + 0.16 * vary(l, i, 0)), GAIT.walk[l[0]]);
+			p.feet[l].x += (fr ? st.walkReach : 0.03 - st.walkTrail) * H * work;
 			p.feet[l].z = H * (0.03 * swing(u, duty) - st.walkTrack + 0.01 * mix(vary(l, i, 1), vary(l, i + 1, 1), k)); // the feet close in on the middle line
-			if (fr) (p.slide[sd] = clamp(p.feet[l].x * 0.24, -0.09 * H, 0.1 * H)), (p.rise[sd] = H * 0.055 * (ramp(u, 0, 0.2) * (1 - ramp(u, duty - 0.12, duty + 0.1)) - 0.4));
+			if (fr) (p.slide[sd] = clamp(p.feet[l].x * 0.24, -0.09 * H, 0.1 * H)), (p.rise[sd] = H * 0.055 * work * (ramp(u, 0, 0.2) * (1 - ramp(u, duty - 0.12, duty + 0.1)) - 0.4));
 		}
 		const a = TAU * t;
 		// each half falls as its foot takes the weight and rises over it
-		p.hip = [M.hipX, M.hipY - H * 0.02 + H * 0.012 * sin(2 * a - 0.9), -H * 0.016 * cos(a - TAU * 0.31)]; // over the leg that stands
-		p.shoulderY = M.H - H * 0.03 + H * 0.009 * sin(2 * a + 2.2);
+		p.hip = [M.hipX, M.hipY - H * 0.02 + H * 0.012 * work * sin(2 * a - 0.9), -H * 0.016 * cos(a - TAU * 0.31)]; // over the leg that stands
+		p.shoulderY = M.H - H * 0.03 + H * 0.009 * work * sin(2 * a + 2.2);
 		// hips and shoulders turn with their own legs: the side whose foot lands is ahead
-		const hy = -0.08 * cos(a), cy = -0.045 * cos(a - TAU * WALK.FL);
-		p.Hips = [0.06 * sin(a - 0.4), 0, hy];
+		const hy = -0.08 * work * cos(a), cy = -0.045 * work * cos(a - TAU * WALK.FL);
+		p.Hips = [0.06 * work * sin(a - 0.4), 0, hy];
 		p.Spine = [0.015 * sin(a + 0.6), 0, (hy + cy) / 2];
 		p.Chest = [0, 0, cy];
 		// the head goes down as each front foot lands; it also wanders and looks about over the whole loop
@@ -471,7 +480,7 @@ function walk(M) {
 		p.lid = blinks(sec, [T * 0.3, T * 0.82]);
 		p.ear.L = [0.06 + 0.05 * sin(2 * a + 2), 0.55 * bump(at, 0.2, 0.05) - 0.4 * hold(at, 0.5, 0.72, 0.05)];
 		p.ear.R = [0.06 + 0.05 * sin(2 * a + 2.6), -0.35 * hold(at, 0.12, 0.34, 0.05) + 0.55 * bump(at, 0.62, 0.05) + 0.4 * bump(at, 0.72, 0.04)];
-		tailWave(p, M, t, 0.24, 1, st.tailWalk);
+		tailWave(p, M, t, 0.24 * work, 1, st.tailWalk);
 		p.tail.forEach((/** @type {number[]} */ q, /** @type {number} */ i) => ((q[0] += 0.03 * sin(2 * a - 0.8 - i * 1.1)), (q[1] -= 0.02 * i * sin(a - i * 1.2)))); // it gives link by link, the tip last
 		return p;
 	}, true, { speed: stride / st.walkTime });
@@ -483,14 +492,14 @@ export const TROT = { HL: 0, FR: 0.985, HR: 0.5, FL: 0.485 };
 /** 0 while the foot stands, 1 halfway through the air @param {number} u @param {number} duty */
 const swing = (u, duty) => (u < duty ? 0 : sin((Math.PI * (u - duty)) / (1 - duty)) ** 2);
 
-/** @param {any} M */
-function trot(M) {
-	const st = M.style, H = M.H, stride = st.runStride * H, duty = 0.4, loose = st.runLoose;
-	return bake(M, 'Run', st.runTime, 60, (t) => {
+/** @param {any} M @param {number} [part] of the full step length */
+function trot(M, part = 1) {
+	const st = M.style, H = M.H, stride = st.runStride * H * part, duty = DUTY.run, loose = st.runLoose;
+	return bake(M, part < 1 ? 'RunShort' : 'Run', st.runTime, 60, (t) => {
 		const p = blank(M), a = TAU * t;
 		for (const l of LEGS) {
 			const fr = l[0] === 'F', u = (t - TROT[l] + 2) % 1, sd = l[1];
-			p.feet[l] = step(fr, u, duty, stride * duty, H * (fr ? 0.17 : 0.13), GAIT.trot[l[0]]);
+			p.feet[l] = step(fr, u, duty, stride * duty, H * (fr ? 0.17 : 0.13) * (0.4 + 0.6 * part), GAIT.trot[l[0]]);
 			p.feet[l].x += H * (fr ? st.runReach : 0.02 * (1 - loose));
 			p.feet[l].z = H * (st.track.pass * swing(u, duty) - st.track.run); // the feet run almost in one line
 			if (fr) (p.slide[sd] = clamp(p.feet[l].x * 0.16, -0.09 * H, 0.09 * H)), (p.rise[sd] = H * st.runBlade * (ramp(u, 0, 0.15) * (1 - ramp(u, duty - 0.1, duty + 0.1)) - 0.4));
@@ -711,19 +720,19 @@ function howl(M, seated) {
 
 /** every clip for a measured animal @param {any} M */
 export function creatureClips(M) {
-	return [idle(M), walk(M), trot(M), gallop(M), sitDown(M), sit(M), standUp(M), howl(M, false), howl(M, true)];
+	return [idle(M), walk(M), walk(M, SHORT.walk), trot(M), trot(M, SHORT.run), gallop(M), sitDown(M), sit(M), standUp(M), howl(M, false), howl(M, true)];
 }
 
 /** the Animation states graph that ties the clips together; walk and run speeds for a model drawn at `scale` @param {any} M */
 export function creatureGraph(M, scale = 1) {
-	const st = M.style, v = (/** @type {string} */ k) => +(((st[k + 'Stride'] * M.H) / st[k + 'Time']) * scale).toFixed(3);
+	const st = M.style, v = (/** @type {string} */ k, part = 1) => +(((st[k + 'Stride'] * part * M.H) / st[k + 'Time']) * scale).toFixed(3);
 	const t = (/** @type {string} */ from, /** @type {string} */ to, /** @type {number} */ fade, /** @type {any[]} */ when, /** @type {number} */ exitTime = -1) => ({ from, to, fade, when, ...(exitTime >= 0 ? { exitTime } : {}) });
 	const go = [{ param: 'speed', op: '>', value: 0.15 }];
 	return {
 		version: 1, entry: 'move', driver: 'motion',
 		params: [{ name: 'speed', type: 'float' }, { name: 'sit', type: 'bool', default: false }, { name: 'howl', type: 'trigger' }],
 		states: [
-			{ id: 'move', name: 'Move', blend: { param: 'speed', idle: 'Idle', walk: 'Walk', run: 'Run', sprint: 'Sprint', walkSpeed: v('walk'), runSpeed: v('run'), sprintSpeed: v('sprint'), strides: { walk: st.walkSteps, run: 1, sprint: 1 } } },
+			{ id: 'move', name: 'Move', blend: { param: 'speed', idle: 'Idle', walk: 'Walk', run: 'Run', sprint: 'Sprint', walkShort: 'WalkShort', runShort: 'RunShort', walkSpeed: v('walk'), runSpeed: v('run'), sprintSpeed: v('sprint'), walkShortSpeed: v('walk', SHORT.walk), runShortSpeed: v('run', SHORT.run), strides: { walk: st.walkSteps, run: 1, sprint: 1 } } },
 			{ id: 'down', name: 'Sit down', clip: 'SitDown', loop: false },
 			{ id: 'sit', name: 'Sit', clip: 'Sit' },
 			{ id: 'up', name: 'Stand up', clip: 'StandUp', loop: false },

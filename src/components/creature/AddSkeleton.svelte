@@ -17,6 +17,7 @@
 	import { showToast } from '../../stores/appStore';
 	import { brushFingers, holdBrushTouch } from '$lib/brushTouch.js';
 	import { registerPipView } from '$lib/pipViews';
+	import { openSkeleton } from '$lib/characterUi.js';
 	import { deselectObject, flyTo, selectObject } from '$lib/objectActions';
 	import { undoStack, undoEntry, retractEntry, recordEntry } from '$lib/history';
 	import { ADD_SKELETON as START, ADD_SKELETON_LAYOUT as LAYOUT } from '$lib/rig/addSkeletonDefaults.js';
@@ -32,6 +33,8 @@
 	let step = $state('points');
 	let busy = $state('');
 	let error = $state('');
+	/** the model has bones already: the way on is the Skeleton window */
+	let rigged = $state(false);
 	/** @type {Record<string, {at: number[], sure: number, why: string}>} */
 	let points = $state({});
 	/** @type {string[]} */
@@ -79,6 +82,17 @@
 	const canvasNow = () => /** @type {HTMLCanvasElement | null} */ (/** @type {any} */ (get(globalRenderer))?.domElement ?? null);
 	const v = new THREE.Vector3();
 
+	/** Says why it cannot go on. The refusals are written for a caller of the AI tool too, so the common one has a person's words here. @param {string} why */
+	function refuse(why) {
+		const root = rootNow();
+		root?.traverse((/** @type {any} */ o) => (rigged ||= !!(o.isBone || o.isSkinnedMesh)));
+		error = rigged ? `"${root.name || 'This model'}" already has a skeleton. Open the Skeleton window to change it.` : why;
+	}
+	function openRig() {
+		onclose();
+		openSkeleton(uuid);
+	}
+
 	// ---- the guess ---------------------------------------------------------------------------
 	let asking = false, askAgain = false;
 	async function guess() {
@@ -89,7 +103,7 @@
 				askAgain = false;
 				const r = await guessFor(uuid, { moved: Object.fromEntries(moved.map((n) => [n, [...points[n].at]])), ...(turned ? { forward: turned } : {}) });
 				if (gone || askAgain || ('stale' in r && r.stale)) continue;
-				if (!r.ok) return void (error = r.error);
+				if (!r.ok) return refuse(r.error);
 				error = '';
 				({ side, forward } = r);
 				missing = [...r.missing, ...(mouth ? ['mouth', 'jawTip'].filter((n) => !r.points[n]) : [])];
@@ -337,7 +351,7 @@
 		try {
 			const { createBones } = await import('$lib/rig/bonesBuild.js');
 			const r = /** @type {any} */ (await createBones({ object: uuid, space: 'local', landmarks: landmarksOf($state.snapshot(points)) }, { person: true }));
-			if (r.error) return void (error = r.error);
+			if (r.error) return refuse(r.error);
 			const entry = get(undoStack).at(-1);
 			if (entry) made = [entry];
 			if (gone) return takeBack();
@@ -496,7 +510,10 @@
 		<p class="busy" role="status"><span class="spin"></span>{busy}</p>
 	{:else if step === 'points' && !Object.keys(points).length}
 		{#if error}
-			<div class="foot"><span></span><Button variant="primary" text="Close" onclick={onclose} /></div>
+			<div class="foot">
+				<Button variant={rigged ? 'outline' : 'primary'} text="Close" onclick={onclose} />
+				{#if rigged}<Button variant="primary" icon="bone" text="Open Skeleton" onclick={openRig} />{/if}
+			</div>
 		{:else}
 			<p class="busy" role="status"><span class="spin"></span>Looking for the joints.</p>
 		{/if}
@@ -514,7 +531,7 @@
 			<p>All points look right. Drag any point that is not.</p>
 		{/if}
 		{#if unsure.length}
-			<div class="list" role="group" aria-label="Points to check">
+			<div class="list" class:more={unsure.length > 3} role="group" aria-label="Points to check">
 				{#each unsure as name (name)}
 					<button type="button" class="chip" aria-pressed={picked === name} onclick={() => lookAt(name)}><i></i>{pointName(name)}</button>
 				{/each}
@@ -541,7 +558,7 @@
 		</div>
 	{:else}
 		{#if movements.length}
-			<div class="list" role="group" aria-label="Movements">
+			<div class="list rows" role="group" aria-label="Movements">
 				{#each movements as name (name)}
 					<button type="button" class="chip" aria-pressed={movement === name} onclick={() => play(name)}>{words(name)}</button>
 				{/each}
@@ -733,7 +750,12 @@
 		overflow-x: auto;
 		scrollbar-width: none;
 	}
-	.card:not(.phone) .list {
+	.phone .list.more:not(.rows) {
+		padding-right: 28px;
+		mask-image: linear-gradient(to right, black calc(100% - 28px), transparent);
+	}
+	.card:not(.phone) .list,
+	.list.rows {
 		flex-wrap: wrap;
 	}
 	.chip {

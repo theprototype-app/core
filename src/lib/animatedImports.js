@@ -1315,19 +1315,14 @@ function loadGraphRuntime(root) {
 
 /**
  * Set (or clear, with null) a model's Animation states graph — ONE message, ONE undo step.
- * @param {string} uuid @param {any} graph @param {{replicate?: boolean, record?: boolean}} [opts]
+ * @param {string} uuid @param {any} graph @param {{replicate?: boolean, record?: boolean, ready?: boolean}} [opts]
+ *   ready: `graph` is a normalized one, or null: written at once, nothing is waited for
  */
 export async function setAnimGraph(uuid, graph, opts = {}) {
 	const root = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
 	if (!root && opts.replicate === false) return parkEarly(uuid, { graph: graph ?? null });
 	if (!root || !ensureClipModel(root)) return false;
-	const { normalizeAnimGraph } = await import('./tpanim/animGraph.js');
-	return writeAnimGraph(root, graph ? normalizeAnimGraph(graph) : null, opts);
-}
-
-/** @param {any} root @param {any} after a normalized graph, or null @param {{replicate?: boolean, record?: boolean}} opts */
-function writeAnimGraph(root, after, opts) {
-	const uuid = root.uuid;
+	const after = graph && !opts.ready ? (await import('./tpanim/animGraph.js')).normalizeAnimGraph(graph) : (graph ?? null);
 	const before = root.userData.animGraph ?? null;
 	if (JSON.stringify(before) === JSON.stringify(after)) return false;
 	if (after) root.userData.animGraph = after;
@@ -1344,13 +1339,12 @@ function writeAnimGraph(root, after, opts) {
 }
 
 registerHistoryKind('animGraph', (entry, state) => {
-	const root = get(objectsGroup)?.getObjectByProperty('uuid', entry.uuid);
-	if (!root) {
+	if (!get(objectsGroup)?.getObjectByProperty('uuid', entry.uuid)) {
 		showToast('Cannot undo/redo: the object no longer exists');
 		return false;
 	}
-	// at once, not after an import: the next part of the same step may swap the model, which carries the graph over
-	if (ensureClipModel(root)) writeAnimGraph(root, state, { record: false });
+	// ready = at once: the next part of the same step may swap the model, which carries the graph over
+	void setAnimGraph(entry.uuid, state, { record: false, ready: true });
 	return true;
 });
 /** @type {Map<string, {weights: Record<string, number>, rates: Record<string, number>, phase: Record<string, number>, stamp: number, last: number, hold?: boolean, times?: Record<string, number> | null}>} */

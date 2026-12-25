@@ -5,6 +5,7 @@
 //   4. closing without Keep takes the bones out again, for both people;
 //   5. Keep: bones and movements for both, ONE undo step takes all of it back, for both;
 //   6. the AI, through the agent package, gets the same points from edit_shape bones (guess), changes nothing with it, and can make the bones.
+//   7. a model that has bones is refused in plain words, with the way to the Skeleton window.
 // Counterfactual: without the window there is no row, sections 1 to 5 are red; without `guess` section 6 is.
 // Run: APP_URL='https://localhost:7460/' node tests/e2e/add-skeleton.test.cjs
 const h = require('./helpers.cjs');
@@ -59,6 +60,7 @@ h.run(async () => {
 			walk(window.__tp.test.v1.objectMenu.buildObjectMenuItems(u));
 			const row = rows.find((r) => r.label === 'Add skeleton…');
 			if (!row) throw new Error('no row Add skeleton');
+			window.__addSkeletonRow = row; // section 7: a menu that was open when the bones came
 			await row.action();
 		}, pet);
 		await page.locator('[data-point="hip"]').waitFor({ timeout: 30000 });
@@ -91,6 +93,8 @@ h.run(async () => {
 	h.check((await facts(page, pet)).bones === 0 && short(await steps(page)) === short(before), '3. and still nothing changed');
 	await button('Try a movement').click();
 	await button('Keep').waitFor({ timeout: 60000 });
+	const chips = await page.locator('#add-skeleton [aria-label="Movements"] button').evaluateAll((l) => l.map((e) => e.getBoundingClientRect()).map((r) => r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight));
+	h.check(chips.length >= 9 && chips.every(Boolean), '3. every movement is on the phone screen: ' + short(chips));
 	const one = await facts(page, pet);
 	await h.eventually(() => facts(page, pet), (f) => f.leg !== one.leg, '3. the front leg moves', 8000);
 	await h.eventually(() => facts(B.page, pet), (f) => f?.bones === one.bones && f.bones > 0, '3. the second person has the bones', 60000);
@@ -150,5 +154,12 @@ h.run(async () => {
 			if (agent.transport.pid) process.kill(agent.transport.pid);
 		} catch {}
 	}
+	console.log('\n=== 7. a model that has bones ===');
+	await page.evaluate(() => window.__addSkeletonRow.action());
+	const said = (await page.locator('#add-skeleton [role="alert"]').innerText({ timeout: 15000 })).trim();
+	h.check(/already has a skeleton\. Open the Skeleton window/.test(said) && !/call/.test(said), '7. it says so in a person\'s words: ' + said);
+	await button('Open Skeleton').click();
+	await h.eventually(async () => [await page.locator('#add-skeleton').count(), await page.locator('#skeleton-window').count()].join(), (v) => v === '0,1', '7. and opens the Skeleton window', 15000);
+
 	await h.finish(browser);
 });

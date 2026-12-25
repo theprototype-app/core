@@ -6,7 +6,6 @@
 // Pure: three's maths only (the unit suite runs it in Node). Loaded when a creature action is called, never before.
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { measure, creatureClips, creatureGraph, ANIMALS } from './creatureClips.js';
-import { followsOf } from '../rig/halfMark.js';
 
 /** @typedef {{name: string, parent: number, t: number[], q: number[], s: number[]}} RestRow a node at rest, parents first (animatedImports.restRowsOf) */
 
@@ -65,8 +64,8 @@ export function creatureSkin(root, rows, rest) {
 	root.traverse((/** @type {any} */ mesh) => {
 		const index = mesh.isSkinnedMesh && mesh.geometry?.attributes?.skinIndex, weight = mesh.geometry?.attributes?.skinWeight, spot = mesh.geometry?.attributes?.position;
 		if (!index || !weight || !spot || !mesh.skeleton) return;
-		// a helper's skin counts as the skin of the bone it follows, and at rest it stands where that bone does
-		const names = mesh.skeleton.bones.map((/** @type {any} */ b) => followsOf(b) || (b?.name ?? ''));
+		// where a skin has helper bones (tpHalf names the bone each follows), a helper's skin counts as the skin of the bone it follows, and at rest it stands where that bone does
+		const names = mesh.skeleton.bones.map((/** @type {any} */ b) => (typeof b?.userData?.tpHalf === 'string' && b.userData.tpHalf) || (b?.name ?? ''));
 		const pull = mesh.skeleton.bones.map((/** @type {any} */ b, /** @type {number} */ i) => {
 			const row = at.get(names[i]);
 			return row === undefined ? null : new Matrix4().multiplyMatrices(rest[row], mesh.skeleton.boneInverses[i]).multiply(mesh.bindMatrix);

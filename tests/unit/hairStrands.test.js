@@ -1336,6 +1336,12 @@ describe('the curl slider', () => {
 		expect(minds(style('bob', { density: 0.1, curl: 0.1 }))).toBeCloseTo(0.5, 6);
 		expect(minds(style('bob', { density: 0.1, curl: 0.15 }))).toBe(1);
 	});
+	it('two locks curl unlike each other only from a curl of 0.75 on', () => {
+		const uneven = (curl) => growHair(...[head()].flatMap((m) => [m, m]), style('curly', { density: 0.1, curl }), 'phone', 1).mesh.strandUniforms.hsUneven.value;
+		expect([0.3, 0.75].map(uneven)).toEqual([0, 0]);
+		expect(uneven(0.9)).toBeGreaterThan(0.2);
+		expect(uneven(1)).toBeCloseTo(0.5, 6);
+	});
 	it.each(['pc', 'phone'])('hairs change their lock one by one, and it ends where hair grown there starts (%s)', (tier) => {
 		const [from, to] = [style('long', { density: 0.2, curl: 0.3 }), style('long', { density: 0.2, curl: 0.45 })];
 		expect(strandKey(from, tier, 1)).toBe(strandKey(to, tier, 1));

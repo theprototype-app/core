@@ -800,7 +800,10 @@ export const SKULL = /* glsl */ `
 uniform highp sampler3D hsSkull; // the way out of the head (in its own axes), how far off its skin (in them)
 uniform mat4 hsSkullAt; // the world to its place in there
 uniform mat3 hsSkullTurn; // its ways out to the world's
+uniform float hsUneven; // how unlike the curls of two locks are: 0 up to a curl of 0.75
 uniform vec4 hsSkullWide; // how big it is, in the head's own axes, and how much the hair minds it: 0 = not at all (a bob as it comes)
+// tight curls of one wave length swung in step, and side by side they drew a grid. A lock has its own
+float hsOwnTurns(float lock) { return 1.0 + hsUneven * (fract(lock * 11.37 + 0.31) - 0.5); }
 // the way out of the head here and how far off its skin it is, both in the world. Where it is further than 'far' nobody needs to know how far, and most of long hair is: no look at the texture there
 vec4 hsOff(vec3 p, vec3 up, float far) {
 	vec3 q = (hsSkullAt * vec4(p, 1.0)).xyz, in1 = clamp(q, 0.0, 1.0), past = (q - in1) * hsSkullWide.xyz;
@@ -1101,7 +1104,7 @@ void hsStrand() {
 	float radius = fine ? 0.0 : hsForm.z * (1.0 - 0.55 * hsWet) * (0.7 + 0.6 * aRand.y) * (loose ? 0.6 : 1.0);
 	// long hair hangs in broad locks that swing wider to their ends, no two alike
 	radius *= 1.0 + hsCut.w * smoothstep(0.1, 0.9, t) * (1.0 - 0.4 * hsWet);
-	float turns = hsForm.w * (1.0 + min(hsCut.w, 1.0) * 0.5 * (fract(aRand.y * 7.13) - 0.6));
+	float turns = hsForm.w * (1.0 + min(hsCut.w, 1.0) * 0.5 * (fract(aRand.y * 7.13) - 0.6)) * hsOwnTurns(aRand.y);
 	if (fine) {
 		vec3 way = M * aLock.xyz;
 		way -= up * dot(way, up) * (aRoot.w > 0.0 ? 0.8 : 0.5) * hsWet; // wet, beside a parting they lie down, but not flat: that was dashes on the skin

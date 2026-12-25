@@ -550,6 +550,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hsSkull: { value: skull },
 		hsSkullAt: { value: new THREE.Matrix4() },
 		hsSkullTurn: { value: new THREE.Matrix3() },
+		hsUneven: { value: 0 },
 		hsSkullWide: { value: new THREE.Vector4(field.cell[0] * field.size, field.cell[1] * field.size, field.cell[2] * field.size, 1) },
 		hsLight: { value: [new THREE.Vector4(), new THREE.Vector4()] },
 		hsSunny: { value: 2 },
@@ -1869,6 +1870,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			relock();
 		}
 		// a bob as it comes is the same picture it always was: it minds the head from a little more curl on
+		u.hsUneven.value = 0.5 * smooth(0.75, 1, h.curl);
 		u.hsSkullWide.value.w = straightCutOf(h) === 'bob' ? smooth(0.05, 0.15, h.curl) : 1;
 		u.hsCut.value.set(asCurled(h, (cut) => CUTS[cut].taper), asCurled(h, (cut) => CUTS[cut].short), crowd, asCurled(h, (cut) => CUTS[cut].wave));
 		look();

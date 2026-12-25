@@ -874,7 +874,8 @@ export const VALIDATORS = {
 		isVec3(d.position) &&
 		isFiniteArray(d.rotation, 3) &&
 		(d.feet === undefined || Number.isFinite(d.feet)) &&
-		(d.knocked === undefined || d.knocked === 0 || d.knocked === 1),
+		(d.knocked === undefined || d.knocked === 0 || d.knocked === 1) &&
+		(d.wings === undefined || (Number.isInteger(d.wings) && d.wings >= 0 && d.wings <= 9)), // a gliding bird (flight/birdCore.js)
 	// 34 R2 (kit-entities): the ONE wire type kit entities replicate on — written by the
 	// authority peer only (the applier refuses anyone else), applied straight into poses and
 	// hit points, so every row is checked here: finite numbers, bounded counts, bounded strings

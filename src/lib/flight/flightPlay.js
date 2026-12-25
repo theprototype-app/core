@@ -8,12 +8,15 @@ import { getInput } from '../inputRuntime';
 import { gamepadPrefs } from '../gamepadPrefs';
 import { lookTuning } from '../gameSettings';
 import { reducedMotion } from '../motion';
+import { peerPlayModes } from '../../stores/appStore';
 import { playerInteractionGroups } from '../collisionGroups';
 import { playerWorldNow } from '../charController';
 import { backToStart, respawnAfterFall } from '../playSpawn';
 import { sessionNow } from '../sessionClock';
 import { hasWind, windAt } from '../wind/windField.js';
-import { flightConfig, newFlight, relaunch } from './flightCore.js';
+import { flightConfig, flightPose, newFlight, relaunch } from './flightCore.js';
+import { birdsNow, dropBird, flyBird } from './bird.js';
+import { wingsOf } from './birdCore.js';
 import { flightRead } from './flightSettings.js';
 import { flightCamStep, newFlightCam } from './flightCamera.js';
 import { floorProbe, glideFrame, rapierProbe } from './flightHost.js';
@@ -104,17 +107,21 @@ function probeOf(now) {
 /** which way the rig looks @param {any} rig */
 const yawOf = (rig) => _euler.setFromQuaternion(rig.getWorldQuaternion(_q)).y;
 
+/** the numbers in force @param {any} raw the controller's glide fields */
+function configure(raw) {
+	const calm = !!get(reducedMotion);
+	const key = JSON.stringify(raw) + calm;
+	if (key === cfgKey) return;
+	cfgKey = key;
+	cfg = flightConfig(raw, calm);
+}
+
 /**
  * One frame (PointerLockControls' task). @param {any} rig the play camera: it IS the player @param {any} ctrl
  * @param {{forward: number, backward: number, left: number, right: number}} move @param {number} dt seconds
  */
 function frame(rig, ctrl, move, dt) {
-	const calm = !!get(reducedMotion);
-	const key = JSON.stringify(ctrl.glide) + calm;
-	if (key !== cfgKey) {
-		cfgKey = key;
-		cfg = flightConfig(ctrl.glide, calm);
-	}
+	configure(ctrl.glide);
 	rig.updateWorldMatrix(true, false);
 	rig.getWorldPosition(_world);
 	if (!f) f = newFlight(cfg, { yaw: yawOf(rig) });
@@ -174,6 +181,23 @@ function view(distance, height, dt, fov) {
 
 /** the flight as a meter or a suite reads it, or null when nobody glides */
 const now = () => (f ? { speed: f.speed, strength: f.strength, flow: f.flow, pitch: f.pitch, bank: f.bank, yaw: f.yaw, trick: f.trick?.kind ?? '', at: [...at], events: [...events] } : null);
+/** what this player's wings do, for the camera message (0 = not flying) */
+const wings = () => wingsOf(f);
+
+/**
+ * A gliding player drawn as the scene's model (AvatarRig, every frame). @param {string} id @param {any} root the player's group
+ * @param {any} glide the controller's glide fields @param {boolean} self @param {number} dt @param {boolean} shown
+ * @returns {boolean} false = draw the avatar
+ */
+function stand(id, root, glide, self, dt, shown) {
+	const flying = self ? !!f : get(peerPlayModes)[id] === 'playing';
+	if (flying && glide?.target) {
+		configure(glide);
+		if (flyBird(id, glide.target, root, self && f ? flightPose(f) : null, self ? wings() : root.userData.wings || 1, cfg, dt, shown)) return true;
+	}
+	dropBird(id);
+	return false;
+}
 flightRead.now = now;
 
-export const flightPlay = { frame, view, reset, now };
+export const flightPlay = { frame, view, reset, now, wings, stand, drop: dropBird, birds: birdsNow };

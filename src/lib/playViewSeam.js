@@ -32,6 +32,16 @@ let loading = false;
 /** @type {any} the glide's lazy half (flight/flightPlay.js) */ let glide = null;
 let glideAsked = false;
 
+/** the glide in force, whoever flies */
+let gliding = /** @type {any} */ (null);
+/** AvatarRig, every frame: is this player drawn as the scene's own bird? Then its avatar stays away.
+ * @param {string} id @param {any} root @param {boolean} self @param {number} dt @param {boolean} shown */
+export const standIn = (id, root, self, dt, shown) => !!glide && glide.stand(id, root, gliding, self, dt, shown);
+/** the player left @param {string} id */
+export const dropStandIn = (id) => glide?.drop(id);
+/** what my wings do, for the camera message; 0 = not flying */
+export const myWings = () => glide?.wings() ?? 0;
+
 /** the glide of a scene that has one, or null while it loads */
 export const glidePlay = () => glide;
 
@@ -68,7 +78,8 @@ function load() {
 charControl.subscribe((c) => {
 	view = /** @type {any} */ (c)?.view ?? null;
 	if (view) load();
-	if (c?.glide) loadGlide();
+	gliding = c?.glide ?? null;
+	if (gliding) loadGlide();
 	refreshBody();
 });
 isLocked.subscribe((v) => {
@@ -138,5 +149,5 @@ export function playViewWheel(deltaY) {
 
 /** suites: the lazy half's state, or null before it loaded */
 export function playViewDebug() {
-	return { kind: playViewKind(), view, loaded: !!impl, ...(impl?.debug?.() ?? {}), glide: glide?.now() ?? null };
+	return { kind: playViewKind(), view, loaded: !!impl, ...(impl?.debug?.() ?? {}), glide: glide?.now() ?? null, birds: glide?.birds() ?? [] };
 }

@@ -6493,7 +6493,7 @@
 		{
 			"name": "set_play_camera",
 			"title": "Set the play camera and opening view",
-			"description": "How Play looks and where the editor opens. mode: first = through the player's eyes; third = behind the player (distance, height above the head, collide: walls pull the camera in); side = a side-scroller (the player walks a locked plane left / right, the view leads by lookAhead); top = top-down (angle in degrees, distance); kart = the player drives, seen from behind: forward / back is gas and brake, left / right steers, it follows the ground and walls stop it (topSpeed 1 to 60 m/s, default 14; accel 1 to 60; turnRate 0.3 to 6 radians a second; in VR the player walks); glide = the player is a gliding bird, seen from behind: diving gains speed, climbing spends it, Space beats the wings, Shift dives, Q / E roll, C loop, R half turn, wind and Wind Zones carry it, a crash goes back to the start or the last race gate (style glider, hunter or acrobat; cruise 8 to 60 m/s, default 26; turnRate 0.3 to 3; help: false = no steering help; tricks: false = none; in VR a plain flier); the wheel zooms third / side / top between minZoom and maxZoom. Every mode walks (fly: true to fly, first / third only) with speed, jumpHeight, eyeHeight, gravity (speed: metres per 1/60 s, 0.01 to 1, 0.1 = 6 m/s): one Character Controller node in the scene graph, changed in place on a second call; your own avatar is drawn in third / side / top. none = the default Play camera. orbit / fixed are not Play cameras (the answer says what to use instead). openingView (H6): where the editor camera starts when the scene opens: {position, target}, \"here\" (the person's view now), \"spawn\" (behind the player), \"frame\" (the whole scene) or null; saved with the scene, nobody's view moves now.",
+			"description": "How Play looks and where the editor opens. mode: first = through the player's eyes; third = behind the player (distance, height above the head, collide: walls pull the camera in); side = a side-scroller (the player walks a locked plane left / right, the view leads by lookAhead); top = top-down (angle in degrees, distance); kart = the player drives, seen from behind: forward / back is gas and brake, left / right steers, it follows the ground and walls stop it (topSpeed 1 to 60 m/s, default 14; accel 1 to 60; turnRate 0.3 to 6 radians a second; in VR the player walks); glide = the player is a gliding bird, seen from behind: diving gains speed, climbing spends it, Space beats the wings, Shift dives, Q / E roll, C loop, R half turn, wind and Wind Zones carry it, a crash goes back to the start or the last race gate (style glider, hunter or acrobat; cruise 8 to 60 m/s, default 26; turnRate 0.3 to 3; help: false = no steering help; tricks: false = none; bird: an object's name, the player looks like it for everyone, a copy per player, front along -Z, clips named Glide / Beat / Dive follow the flight, the object itself stays and may be hidden, \"\" = the avatar; in VR a plain flier); the wheel zooms third / side / top between minZoom and maxZoom. Every mode walks (fly: true to fly, first / third only) with speed, jumpHeight, eyeHeight, gravity (speed: metres per 1/60 s, 0.01 to 1, 0.1 = 6 m/s): one Character Controller node in the scene graph, changed in place on a second call; your own avatar is drawn in third / side / top. none = the default Play camera. orbit / fixed are not Play cameras (the answer says what to use instead). openingView (H6): where the editor camera starts when the scene opens: {position, target}, \"here\" (the person's view now), \"spawn\" (behind the player), \"frame\" (the whole scene) or null; saved with the scene, nobody's view moves now.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -6529,6 +6529,9 @@
 					},
 					"tricks": {
 						"type": "boolean"
+					},
+					"bird": {
+						"type": "string"
 					},
 					"fly": {
 						"type": "boolean"
@@ -17873,6 +17876,7 @@
 								"cruise": {},
 								"help": {},
 								"tricks": {},
+								"bird": {},
 								"fly": {},
 								"topSpeed": {},
 								"accel": {},
@@ -17905,7 +17909,7 @@
 									}
 								}
 							},
-							"description": "How Play looks: mode first (the player's eyes), third (behind), side (side-scroller), top (top-down), kart (the player drives: topSpeed m/s, accel, turnRate), glide (the player is a bird: style, cruise m/s) or none (default), with speed, jumpHeight, eyeHeight, fly. openingView: where the editor camera starts (\"here\" = the person's view now)."
+							"description": "How Play looks: mode first (the player's eyes), third (behind), side (side-scroller), top (top-down), kart (the player drives: topSpeed m/s, accel, turnRate), glide (the player is a bird: style, cruise m/s, bird = the model to be) or none (default), with speed, jumpHeight, eyeHeight, fly. openingView: where the editor camera starts (\"here\" = the person's view now)."
 						},
 						"levels": {
 							"type": "object",

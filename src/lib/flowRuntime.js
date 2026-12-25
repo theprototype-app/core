@@ -2769,6 +2769,9 @@ function updateCharNodes(time, ctx) {
 		const drive = d.mode === 'drive' && settings.mode === 'walk' ? kartConfig(d) : null;
 		// glide (a bird) is a flier with its own rules (lib/flight, lazy): VR and older readers see a flier
 		const glide = d.mode === 'glide' && settings.mode === 'fly' ? glideFields(d) : null;
+		// the object the player looks like while it glides (flight/bird.js draws a copy of it)
+		const bird = glide && charTargetOf(winner, d);
+		if (bird) glide.target = bird;
 		setCharControl({ ...settings, sourceNodeId: winner.id, ...(drive ? { drive } : {}), ...(glide ? { glide } : {}), ...(view ? { view } : {}) });
 	}
 

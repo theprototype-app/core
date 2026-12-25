@@ -25,12 +25,13 @@ export default {
 			type: 'charcontroller',
 			label: 'Character Controller',
 			defaults: { mode: 'fly', speed: 0.1, jumpHeight: 1.2, eyeHeight: 1.7, gravity: true, camera: 'first' },
-			// `inputs: []` is not an oversight: an EMPTY list still opts this card into
+			// an `inputs` list (even an empty one) opts this card into
 			// the B6 labelled-row socket layout, so each range param owns the handle in
 			// its own row. With `inputs` absent the sockets are placed by pixel offset
 			// instead, which drifts away from its labels the moment a select or a
 			// toggle sits between two ranges — and this card has both.
-			inputs: [],
+			inputs: ['target'],
+			inputLabels: { target: 'glide: the player looks like' },
 			params: [
 				{ key: 'mode', kind: 'select', options: ['fly', 'walk', 'drive', 'glide'], doc: 'drive = a kart: forward / back is gas and brake, left / right steers, it follows the ground like a walker; glide = a bird: height is speed' },
 				// drive only, metres per second: the kart's own speed (the walk speed row is not used while driving)
@@ -68,7 +69,9 @@ export default {
 			// into an Object Selector (velocity's precedent), and every range param keeps the
 			// numeric fallback, so only the EVENT and OBJECT handles need declaring here — an
 			// undeclared handle types as 'number', which would refuse an Object Selector.
-			sockets: { out: 'effect', in: { speed: 'number' } },
+			// glide: the object the player looks like (its clips Glide / Beat / Dive follow the flight)
+			sockets: { out: 'effect', in: { speed: 'number', target: 'object' } },
+			flags: ['directTarget'],
 			// 21-E6: the character controller. All spec-driven except Move Input, which is
 			// the only one with several OUTPUTS and so needs its own labelled rows.
 			card: 'AnimationNode'

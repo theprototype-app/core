@@ -13,6 +13,7 @@
 	import { feetBelowHead } from '$lib/avatars/catalog'
 	import { DizzyFx } from '$lib/avatars/dizzy'
 	import { nearFadeAlpha, fadeAvatar } from '$lib/nearAvatars'
+	import { standIn, dropStandIn } from '$lib/playViewSeam'
 
 	// Builds a peer's character from their replicated avatar config (userdata
 	// slot 5: { character, head, outfit, body, hat, face, shape, showLabel }).
@@ -31,7 +32,9 @@
 	const { camera, renderer, scene } = useThrelte()
 	$: config = resolveAvatar(user[5])
 	// the local "show everyone as classic heads" switch never applies to your own preview
-	$: look = $peersAsClassic && !preview ? null : lookOf(config, lookId || user[0], user[2] || '')
+	// a gliding player is drawn as the scene's own bird (flight/bird.js): no body of its own meanwhile
+	let asBird = false
+	$: look = asBird || ($peersAsClassic && !preview) ? null : lookOf(config, lookId || user[0], user[2] || '')
 	$: photoCard = usesPhotoCard(config, user[2])
 
 	let avatar: RiggedAvatar | null = null
@@ -66,6 +69,7 @@
 		})
 	}
 	onDestroy(() => {
+		dropStandIn(user[0])
 		if (avatar) dropAvatar()
 	})
 
@@ -168,6 +172,7 @@
 			if (preview.feet !== undefined) root.userData.feet = preview.feet ?? undefined
 			if (avatar) avatar.snap = !!preview.snap
 		}
+		if (root) asBird = user[0] !== 'avatar-preview' && standIn(user[0], root, !!preview, Math.min(delta, 0.1), (preview?.alpha ?? 1) > 0.4)
 		if (card) card.lookAt(viewer)
 		if (labelGroup) labelGroup.lookAt(viewer)
 		if (captionGroup) captionGroup.lookAt(viewer)
@@ -194,7 +199,7 @@
 <T.Group bind:ref={root} position={[0, 1000, 0]} name={user[0]}>
 	{#if !look}
 		<!-- name label ABOVE the head (129): hi-res, camera-facing, toggleable -->
-		{#if config.showLabel}
+		{#if config.showLabel && !(asBird && preview)}
 			<T.Group bind:ref={labelGroup} position={[0, 1.05, 0]} name={`${user[0]}-label`}>
 				<!-- fix-late-joiners: the glyph SDFs in troika's worker, not on a main-thread WebGL context the first
 				     name tag of a join creates (measured 1.9 s at CPU x4 inside the join) -->
@@ -219,7 +224,7 @@
 		{/if}
 
 		<!-- 37 R22: the head's knocked-off sway rides this inner group -->
-		<T.Group bind:ref={swayGroup}>
+		<T.Group bind:ref={swayGroup} visible={!asBird}>
 		{#if photoCard && faceTexture}
 			<!-- 129: a camera-facing square card carries the photo (no sphere) -->
 			<T.Mesh bind:ref={card} name={`${user[0]}-face-card`}>

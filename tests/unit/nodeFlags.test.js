@@ -14,7 +14,7 @@ import { FOLD_MATH, FOLD_GATE } from '../../src/lib/variadicNodes.js';
 const PINNED = {
 	constraintEffect: ['constraintweight', 'constrainttarget', 'jointtarget'],
 	poseFree: ['setcolor', 'setuniform', 'constraintweight', 'constrainttarget', 'walkonlegs', 'deviceparam', 'notetrigger', 'rotor', 'turntable', 'lightswitch', 'lightintensity', 'lightflicker', 'lightcycle', 'windsway', 'windzone', 'mistbank', 'lightbeam', 'holdcloth', 'ropelength', 'waterflow', 'wetness', 'wetzone', 'reliefdepth', 'highlight', 'jointtarget'],
-	directTarget: ['setcolor', 'visibility', 'spin', 'tearcloth', 'break', 'oscillate', 'moveto', 'rotateto', 'scaleto', 'lightswitch', 'lightintensity', 'lightflicker', 'lightcycle', 'windsway', 'windzone', 'mistbank', 'lightbeam', 'holdcloth', 'ropelength', 'waterflow', 'wetness', 'wetzone', 'reliefdepth', 'ambientanimal', 'grabbable', 'highlight', 'pressbutton', 'sitspot', 'particle', 'sound'],
+	directTarget: ['charcontroller', 'setcolor', 'visibility', 'spin', 'tearcloth', 'break', 'oscillate', 'moveto', 'rotateto', 'scaleto', 'lightswitch', 'lightintensity', 'lightflicker', 'lightcycle', 'windsway', 'windzone', 'mistbank', 'lightbeam', 'holdcloth', 'ropelength', 'waterflow', 'wetness', 'wetzone', 'reliefdepth', 'ambientanimal', 'grabbable', 'highlight', 'pressbutton', 'sitspot', 'particle', 'sound'],
 	tween: ['moveto', 'rotateto', 'scaleto'],
 	toggleTween: ['moveto', 'rotateto', 'scaleto', 'lightswitch'],
 	needsPhysics: ['mass', 'bounciness', 'friction', 'angularvelocity', 'motor', 'collider', 'onimpact', 'onenter', 'onexit', 'velocity'],

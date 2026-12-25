@@ -10,6 +10,8 @@ vi.mock('../../src/lib/inputRuntime', () => ({ getInput: () => ({ ...input, code
 vi.mock('../../src/lib/charController', () => ({ charControl: { subscribe: (fn) => (fn(null), () => {}) }, playerWorldNow: () => world }));
 vi.mock('../../src/lib/playSpawn', () => ({ backToStart: (...a) => back(...a), respawnAfterFall: () => false }));
 
+vi.mock('../../src/lib/animatedImports', () => ({ animatedRecordOf: () => null }));
+
 import { flightPlay } from '../../src/lib/flight/flightPlay.js';
 import { playViewImpl } from '../../src/lib/playView.js';
 import { playViewSettings } from '../../src/lib/playViewSettings.js';

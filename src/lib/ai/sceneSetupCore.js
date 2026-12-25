@@ -532,7 +532,7 @@ export const PLAY_CAMERA_LATER =
 /**
  * Plan the Character Controller a play camera is.
  * @param {any} args {mode, walk?: boolean (default true), speed?, jumpHeight?, eyeHeight?, gravity?,
- *   distance?, height?, lookAhead?, angle?, minZoom?, maxZoom?, collide?}
+ *   distance?, height?, lookAhead?, angle?, minZoom?, maxZoom?, collide?, bird? (glide: an object's uuid)}
  * @returns {{controller: Record<string, any> | null, words: string, warnings?: string[]} | {later: string} | {error: string}}
  */
 export function planPlayCamera(args) {
@@ -577,6 +577,8 @@ export function planPlayCamera(args) {
 			if (!FLIGHT_STYLE_NAMES.includes(args.style)) return { error: 'style: one of ' + FLIGHT_STYLE_NAMES.join(', ') };
 			controller.style = args.style;
 		}
+		// the object the player looks like: an id (the caller looked it up), '' = the avatar again
+		if (args?.bird !== undefined) controller.target = String(args.bird ?? '');
 		for (const k of ['help', 'tricks']) if (args?.[k] !== undefined) controller[k] = args[k] !== false;
 	}
 	if (args?.gravity !== undefined) controller.gravity = args.gravity !== false;

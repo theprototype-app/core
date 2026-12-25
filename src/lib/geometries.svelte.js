@@ -532,6 +532,7 @@ export function moveCamera(data) {
     peerMesh.userData.feet = Number.isFinite(data.feet) ? data.feet : null;
     peerMesh.userData.poseAt = performance.now(); // play-viewer-plays: how old the pose this peer holds is
     peerMesh.userData.knocked = data.knocked === 1;
+    peerMesh.userData.wings = Number.isInteger(data.wings) ? data.wings : 0; // a gliding bird's wings (flight/birdCore.js WINGS)
 }
 
 /**

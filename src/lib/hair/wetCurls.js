@@ -1,6 +1,7 @@
 // THE WET CURLS OF A PHONE: the program and the hairs of 2.8.0, which people picked over three newer ways. They hang on the guides of the hair they come for
 // (hairStrands.js), which goes hair by hair once these are there. Light, bend and paint are one text, made for this alone: nothing else here changes with it.
 import * as THREE from 'three';
+import { HAND_BODY, HAND_VARY, MAP_READ, MAP_STRAND } from './hairMapShader.js';
 import { locksOf, nearestThree, scatterRoots, smoothGuide } from './strandsCore.js';
 import { SKULL } from './hairShader.js';
 
@@ -319,7 +320,7 @@ void hsStrand() {
 /** @param {string} source a physical vertex shader */
 export const wetCurlsVertex = (source) =>
 	source
-		.replace('#include <common>', () => '#include <common>\n' + VARY + BEND)
+		.replace('#include <common>', () => '#include <common>\n' + VARY + HAND_VARY + BEND + MAP_READ + MAP_STRAND)
 		.replace('#include <begin_vertex>', 'vec3 transformed = hsP;')
 		.replace(
 			'#include <beginnormal_vertex>',
@@ -327,7 +328,7 @@ export const wetCurlsVertex = (source) =>
 		)
 		.replace(
 			'#include <project_vertex>',
-			'#include <project_vertex>\nvHsT = (viewMatrix * vec4(hsT, 0.0)).xyz;\nvHsN = (viewMatrix * vec4(hsN, 0.0)).xyz;\nvHsK = hsK;\nvHsR = aRand;\nvHsF = hsF;'
+			'#include <project_vertex>\nvHsT = (viewMatrix * vec4(hsT, 0.0)).xyz;\nvHsN = (viewMatrix * vec4(hsN, 0.0)).xyz;\nvHsK = hsK;\nvHsR = aRand;\nvHsF = hsF;\nvHsHand = hsHand(hsK.x);'
 		)
 		.replace(
 			'#include <worldpos_vertex>',
@@ -336,9 +337,10 @@ export const wetCurlsVertex = (source) =>
 /** @param {string} source a physical fragment shader */
 export const wetCurlsFragment = (source) =>
 	HEAD +
+	HAND_VARY +
 	source
 		.replace('#include <lights_physical_pars_fragment>', () => LIGHT)
-		.replace('#include <lights_fragment_begin>', () => PAINT);
+		.replace('#include <lights_fragment_begin>', () => HAND_BODY + PAINT);
 
 /** links of a hair, at even steps */
 const R = 45; // (with 34 a curl was straight pieces with corners)
@@ -440,6 +442,9 @@ export function growWetCurls({
 		hsSkin: own.hsSkin,
 		hsWet: own.hsWet,
 		hsDamp: own.hsDamp,
+		hsMap: own.hsMap,
+		hsMapAt: own.hsMapAt,
+		hsMapOf: own.hsMapOf,
 		hsTex: { value: texture },
 		hsTall: own.hsTall,
 		hsSkull: own.hsSkull,

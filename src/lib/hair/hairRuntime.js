@@ -13,6 +13,7 @@ import { shadowTier } from '../environment';
 import { arraysChanged } from '../arrayTick.js';
 import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
 import { hairOf, hairNumbers } from './hairCore.js';
+import { NO_MAP, handUniforms } from './hairMapShader.js';
 import { HAIR_DECL, HAIR_VERTEX, hairFragment } from './hairShader.js';
 import { furOf, paintedCoat } from '../fur/furCore.js';
 import { bareParts } from '../fur/furParts.js';
@@ -29,6 +30,18 @@ const heads = new Map();
 
 /** fur grows by its own rules (fur/furRuntime.js); here it is the painted coat under it @type {any} */
 let fur;
+
+/** colours by hand (hairMapLook.js), there once a record has some @type {any} */
+let hands;
+/** @param {any} u @param {any} holder @param {import('./hairCore.js').Hair} h */
+function byHand(u, holder, h) {
+	if (h.map) hands ??= import('./hairMapLook.js').then((m) => ((hands = m), arraysChanged()), () => (hands = null));
+	const look = hands?.mapLook?.(holder, h.map);
+	u.hrMap.value = look?.texture ?? NO_MAP;
+	u.hrMapAt.value.set(look ? 1 : 0, look?.at ?? 0.5, u.hrMapAt.value.z);
+}
+/** a stroke is about to be drawn: its first dab waits for nothing */
+export const readyHands = async () => void (hands = await import('./hairMapLook.js'));
 
 /** @param {any} m */
 const canBeHair = (m) => m?.type === 'MeshStandardMaterial' || m?.type === 'MeshPhysicalMaterial';
@@ -126,6 +139,7 @@ export function scanHair(root) {
 					hrSide: { value: new THREE.Vector3(1, 0, 0) },
 					hrMid: { value: new THREE.Vector3() },
 					hrBare: { value: 0 },
+					...handUniforms(),
 					hrNapeMap: { value: napePicture() },
 					// how wet its strands are now: the Cinematic scalp has no other way to know
 					hrSoak: { get value() { return /** @type {any} */ (heads.get(o)?.grown?.mesh)?.strandUniforms.hsWet.value ?? 0; } },
@@ -138,6 +152,7 @@ export function scanHair(root) {
 			}
 			const shade = e.u.hrCap.value.w; // its coat's own to say (furRuntime.js)
 			write(e.u, (!coat && drawnAs(heads.get(o), hair)) || hair);
+			byHand(e.u, holder, hair);
 			const on = heads.get(o);
 			(on?.old ?? on?.grown)?.shade(e.u); // the hair that is on the head now
 			if (coat && shade < 0.5) e.u.hrCap.value.w = shade;

@@ -1,0 +1,67 @@
+// Colours by hand (hairMap.js), as the hair's shaders read them: the scalp once a pixel, a strand once a corner. A head without
+// any skips it all. The Cinematic twin is `handNodes` in cinematic/hairCover.js: change both together.
+// @ts-ignore - no bundled three type declarations (project-wide)
+import * as THREE from 'three';
+
+/** places across and steps along, as in hairMap.js (which is loaded only where there are colours) */
+export const [ACROSS, ALONG] = [48, 8];
+
+/** hmRead: how much of which colour is at a place (q = the way out from the middle of the head: the figure's left, up, its face) and that far
+ * along the hair, times how much of it there is; hmOn: over the hair's own */
+export const MAP_READ = /* glsl */ `
+vec4 hmRead(sampler2D map, vec3 q, float t) {
+	float flat1 = length(q.xz), r = 0.5 * min(1.0, atan(flat1, q.y) / 2.51327412);
+	vec2 at = clamp((0.5 + r * q.xz / max(flat1, 1e-6)) * 48.0, 0.5, 47.5);
+	float s = clamp(t, 0.0, 1.0) * 7.0, a = min(floor(s), 6.0);
+	const vec2 size = vec2(48.0, 384.0);
+	return mix(texture2D(map, (at + vec2(0.0, a * 48.0)) / size), texture2D(map, (at + vec2(0.0, a * 48.0 + 48.0)) / size), s - a);
+}
+vec4 hmLit(vec4 c, float wet) {
+	if (c.a < 0.004) return vec4(0.0);
+	vec3 k = c.rgb / c.a;
+	return vec4(mix(k / 12.92, pow((k + 0.055) / 1.055, vec3(2.4)), step(0.04045, k)) * wet * c.a, c.a);
+}
+vec3 hmOn(vec3 own, vec4 c) {
+	return own * (1.0 - c.a) + c.rgb;
+}
+`;
+
+/** the scalp's: `hrOwn` is the hair's colour at this place from here on (hrPaint, first of all) */
+export const MAP_SCALP = /* glsl */ `
+uniform sampler2D hrMap;
+uniform vec3 hrMapAt; // is there one, how far down the middle of the head is, how much darker water makes it
+vec4 hrOwnHere = vec4(0.0);
+void hrPaint(vec3 own) {
+	hrOwnHere = hrOwn;
+	if (hrMapAt.x < 0.5) return;
+	float down = (hrSpan.x - vHrAt.y) / hrSpan.y;
+	// with strands on it the scalp is their roots; without, a hair is as long as the hair goes down
+	vec4 c = hmLit(hmRead(hrMap, vec3(vHrAt.x, vHrAt.y - hrSpan.x + hrMapAt.y * hrSpan.y, vHrAt.z), hrBare > 0.5 ? down / max(hrCap.x, 0.05) : 0.0), hrMapAt.z);
+	if (c.a > 0.0) hrOwnHere = vec4(hmOn(hrOwn.w > 0.5 ? hrOwn.rgb : own, c), 1.0);
+}
+#define hrOwn hrOwnHere
+`;
+
+/** a strand's: its root's place, wherever the head is */
+export const MAP_STRAND = /* glsl */ `
+uniform sampler2D hsMap;
+uniform vec3 hsMapAt; // is there one, unused, how much darker water makes it
+uniform mat4 hsMapOf; // the world to the ways out from the middle of the head
+vec4 hsHand(float t) {
+	if (hsMapAt.x < 0.5) return vec4(0.0);
+	int g0 = int(mod(aGuide.x, 512.0) + 0.5), last = int(hsView.y + 0.5);
+	vec3 root = texelFetch(hsTex, ivec2(0, g0), 0).xyz + mat3(texelFetch(hsTex, ivec2(last + 1, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 2, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 3, g0), 0).xyz) * aRoot.xyz;
+	return hmLit(hmRead(hsMap, (hsMapOf * vec4(root, 1.0)).xyz, t), hsMapAt.z);
+}
+`;
+
+/** what a corner hands on, and what a pixel does with it before anything asks for the hair's colour */
+export const HAND_VARY = 'centroid varying vec4 vHsHand;\n';
+export const HAND_BODY = '\nmaterial.diffuseColor = material.diffuseColor * (1.0 - vHsHand.a) + vHsHand.rgb;\n';
+
+/** nothing by hand; every head without colours shares it */
+export const NO_MAP = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+NO_MAP.magFilter = NO_MAP.minFilter = THREE.LinearFilter; // as the real ones have it: the Cinematic view swaps one for the other
+NO_MAP.needsUpdate = true;
+/** what a head's scalp and strands read; the look at the tree fills it in (hairRuntime.js) */
+export const handUniforms = () => ({ hrMap: { value: NO_MAP }, hrMapAt: { value: new THREE.Vector3(0, 0.5, 1) } });

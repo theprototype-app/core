@@ -1,5 +1,6 @@
 // @ts-nocheck: plain fixtures
 // Long hair: where it grows, the guides' motion (length kept, off the head, wind, wet), and the strands' shader on three's own.
+import * as MAPS from '../../src/lib/hair/hairMapShader.js';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { parseAst } from 'rolldown/parseAst';
@@ -870,7 +871,7 @@ describe('the strands', () => {
 		const bare = createRequire(import.meta.url)('../../scripts/glsl-comments.cjs').stripShaderComments(file, '/app/src/lib/hair/hairShader.js', (/** @type {string} */ text) => parseAst(text));
 		expect(bare.removed).toBeGreaterThan(1000);
 		const code = bare.code.replace(/^import .*$/gm, '').replace(/^export (const|function)/gm, '$1');
-		const built = new Function('ShaderChunk', code + '\nreturn { phoneVertex, phoneFragment };')(THREE.ShaderChunk);
+		const built = new Function('ShaderChunk', ...Object.keys(MAPS), code + '\nreturn { phoneVertex, phoneFragment };')(THREE.ShaderChunk, ...Object.values(MAPS));
 		for (const from of [{ phoneVertex, phoneFragment }, built])
 			for (const wet of [false, true])
 				for (const text of [from.phoneVertex(THREE.ShaderLib.physical.vertexShader, { wet, sleek: true }), from.phoneFragment(THREE.ShaderLib.physical.fragmentShader, { wet })]) {

@@ -13,6 +13,7 @@ import { drawnAsPrepared } from '../render/shadowBetween.js';
 import { hairNumbers } from './hairCore.js';
 import { boneOf, hairBody } from './hairBody.js';
 import { strandFragment, strandVertex, phoneFragment, phoneVertex } from './hairShader.js';
+import { NO_MAP } from './hairMapShader.js';
 import { compileAsync } from '../render/compile.js';
 import { growWetCurls } from './wetCurls.js';
 import { inWater } from './wetColour.js';
@@ -556,7 +557,11 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hsSkullWide: { value: new THREE.Vector4(field.cell[0] * field.size, field.cell[1] * field.size, field.cell[2] * field.size, 1) },
 		hsLight: { value: [new THREE.Vector4(), new THREE.Vector4()] },
 		hsSunny: { value: 2 },
-		hsGrey: { value: 0 }
+		hsGrey: { value: 0 },
+		// colours by hand (hairMapShader.js): the same for the scalp, which is told them (shade)
+		hsMap: { value: NO_MAP },
+		hsMapAt: { value: new THREE.Vector3(0, 0, 1) },
+		hsMapOf: { value: new THREE.Matrix4() }
 	};
 	const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.5 });
 	material.userData.neverWet = true; // it is told how wet it is
@@ -627,9 +632,25 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	const isShort = () => ['crop', 'spiky'].includes(cutOf(now));
 	/** the painted scalp's numbers (hairShader.js `hrCap`, `hrOwn`) @type {any} */
 	let scalp = null;
+	const handsOf = new THREE.Matrix4();
+	const onHead = () => void u.hsMapOf.value.multiplyMatrices(handsOf, m4.fromArray(back));
 	/** Between wet curls the head shows: down to its hem behind the ears it is in the shade of its hair, and the face stays as free as it was. It has the wet colour of its hair. @param {any} [on] */
 	const shade = (on = scalp) => {
 		scalp = on;
+		if (on?.hrMap) {
+			// water darkens these as it does the hair's own colour
+			const light = (/** @type {any} */ c) => 0.3 * c.r + 0.59 * c.g + 0.11 * c.b;
+			q1.set(now.color ?? '#808080');
+			const dry1 = light(q1);
+			on.hrMapAt.value.z = dry1 > 1e-4 ? light(inWater(q1, u.hsWet.value, isShort(), q1)) / dry1 : 1;
+			u.hsMap.value = on.hrMap.value;
+			u.hsMapAt.value.copy(on.hrMapAt.value);
+			// the ways out from the middle of the head, as the scalp has them (hairRuntime.js measure)
+			const [down, side, mid] = [on.hrDown.value, on.hrSide.value, on.hrMid.value], face = q3.crossVectors(down, side);
+			const up = mid.dot(down) - on.hrSpan.value.x + on.hrMapAt.value.y * on.hrSpan.value.y;
+			handsOf.set(side.x, side.y, side.z, -mid.dot(side), -down.x, -down.y, -down.z, up, face.x, face.y, face.z, -mid.dot(face), 0, 0, 0, 1);
+			onHead();
+		}
 		if (on && now.color) {
 			inWater(q1.set(now.color), u.hsWet.value, isShort(), q1);
 			on.hrOwn.value.set(q1.r, q1.g, q1.b, 1);
@@ -1036,6 +1057,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			back.set(m4.invert().elements, i * 16);
 		}
 		scale = Math.cbrt(Math.abs(m4.fromArray(to).determinant())) || 1;
+		onHead();
 	}
 
 	const bodyGap = () => gap * scale * 1.6;

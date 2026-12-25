@@ -1,0 +1,158 @@
+// @ts-nocheck: plain fixtures
+// The hair map: colours by place on the scalp and by step from root to tip, as one short string in the hair record.
+import { describe, it, expect } from 'vitest';
+import { PLACES, STEPS, emptyMap, readMap, writeMap, placeAt, wayTo, colourAt, startStroke, colourRegion, REGIONS } from '../../src/lib/hair/hairMap.js';
+import { hairOf, hairPresetOf, hairStyleOf, HAIR_DEFAULTS, MAP_MOST } from '../../src/lib/hair/hairCore.js';
+
+const RED = '#e6397c', GOLD = '#f4c542', BLUE = '#2f6fe0';
+const close = (a, b, by = 12) => a.forEach((v, i) => expect(Math.abs(v - b[i]), `${a} against ${b}`).toBeLessThanOrEqual(by));
+const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+
+describe('a place on the scalp', () => {
+	it('comes back from its own way out, all over the head', () => {
+		for (const d of [[0, 1, 0], [0.6, 0.8, 0], [0, 0.2, 0.98], [-0.7, -0.3, 0.65], [0, 0, -1]]) {
+			const l = Math.hypot(...d), [u, v] = placeAt(...d), w = wayTo(u, v);
+			w.forEach((x, i) => expect(x).toBeCloseTo(d[i] / l, 5));
+		}
+	});
+	it('has the other side of the head at the mirrored place', () => {
+		const [u, v] = placeAt(0.5, 0.6, 0.3), [u2, v2] = placeAt(-0.5, 0.6, 0.3);
+		expect(u2).toBeCloseTo(1 - u, 6);
+		expect(v2).toBeCloseTo(v, 6);
+	});
+	it('is a number for the very middle and for the point straight down', () => {
+		for (const d of [[0, 0, 0], [0, -1, 0], [NaN, 0, 0]]) placeAt(...d).forEach((x) => expect(Number.isFinite(x) && x >= 0 && x <= 1).toBe(true));
+	});
+});
+
+describe('the string', () => {
+	it('brings the colours back, near enough, and where the hair starts', () => {
+		const m = emptyMap(0.4);
+		startStroke(m, { colour: RED, size: 0.5, strength: 1 }).dab([0.5, 0.7, 0.2], 0.5);
+		const back = readMap(writeMap(m));
+		expect(back.at).toBeCloseTo(0.4, 2);
+		const c = colourAt(back, [0.5, 0.7, 0.2], 0.5);
+		close(c.slice(0, 3), rgb(RED));
+		expect(c[3]).toBeGreaterThan(240);
+		expect(colourAt(back, [-0.5, 0.7, 0.2], 0.5)[3]).toBe(0);
+	});
+	it('is the same string for the same map, also after a round trip', () => {
+		const m = emptyMap();
+		startStroke(m, { colour: GOLD, size: 0.6, strength: 0.7, mirror: true }).dab([0.3, 0.8, 0.4], 0.8);
+		const s = writeMap(m);
+		expect(writeMap(readMap(s))).toBe(s);
+	});
+	it('is null for a map with nothing on it', () => expect(writeMap(emptyMap())).toBe(null));
+	it('never outgrows its room, even for a head of noise', () => {
+		const m = emptyMap();
+		let seed = 7;
+		for (let i = 0; i < m.rgba.length; i++) m.rgba[i] = (seed = (seed * 1664525 + 1013904223) >>> 0) >>> 24;
+		const s = writeMap(m);
+		expect(s.length).toBeLessThanOrEqual(MAP_MOST);
+		expect(readMap(s)).not.toBe(null);
+	});
+	it('refuses what is no map, and a small one that says it is huge', async () => {
+		const { deflateSync } = await import('fflate');
+		const bomb = 'h1.' + Buffer.from(deflateSync(new Uint8Array(20_000_000))).toString('base64');
+		for (const s of [null, '', 'h1.', 'h1.####', 'h2.AAAA', 'h1.' + 'A'.repeat(400), bomb]) expect(readMap(s)).toBe(null);
+	});
+});
+
+describe('a stroke', () => {
+	it('goes no deeper than its strength, however often it passes', () => {
+		const m = emptyMap(), s = startStroke(m, { colour: RED, size: 0.5, strength: 0.5 });
+		for (let i = 0; i < 20; i++) s.dab([0, 1, 0], 0.5);
+		const a = colourAt(m, [0, 1, 0], 0.5)[3];
+		expect(a).toBeGreaterThan(110);
+		expect(a).toBeLessThan(135);
+	});
+	it('colours only here, and the whole hair when asked', () => {
+		const here = emptyMap(), whole = emptyMap();
+		startStroke(here, { colour: RED, size: 0.5 }).dab([0, 1, 0], 0.9);
+		startStroke(whole, { colour: RED, size: 0.5, strength: 1, where: 'whole' }).dab([0, 1, 0], 0.9);
+		expect(colourAt(here, [0, 1, 0], 0.1)[3]).toBe(0);
+		expect(colourAt(whole, [0, 1, 0], 0.1)[3]).toBeGreaterThan(200);
+	});
+	it('blends two and three colours from the roots to the tips', () => {
+		const m = emptyMap();
+		startStroke(m, { colours: [RED, GOLD, BLUE], size: 0.5, where: 'whole' }).dab([0, 1, 0], 0.5);
+		close(colourAt(m, [0, 1, 0], 0).slice(0, 3), rgb(RED));
+		close(colourAt(m, [0, 1, 0], 1).slice(0, 3), rgb(BLUE));
+		close(colourAt(m, [0, 1, 0], 0.5).slice(0, 3), rgb(GOLD), 45);
+	});
+	it('paints both sides with the mirror on', () => {
+		const m = emptyMap();
+		startStroke(m, { colour: RED, size: 0.3, mirror: true }).dab([0.7, 0.5, 0.1], 0.5);
+		expect(colourAt(m, [-0.7, 0.5, 0.1], 0.5)).toEqual(colourAt(m, [0.7, 0.5, 0.1], 0.5));
+	});
+	it('takes colour off again, to nothing', () => {
+		const m = emptyMap();
+		startStroke(m, { colour: RED, size: 0.5, where: 'whole' }).dab([0, 1, 0], 0.5);
+		startStroke(m, { erase: true, size: 1.5, where: 'whole', strength: 1 }).dab([0, 1, 0], 0.5);
+		expect(writeMap(m)).toBe(null);
+	});
+	it('puts everything back when it is given up', () => {
+		const m = emptyMap();
+		colourRegion(m, 'tips', { colour: GOLD });
+		const before = writeMap(m), s = startStroke(m, { colour: RED, size: 1 });
+		s.dab([0, 1, 0], 0.9);
+		expect(writeMap(m)).not.toBe(before);
+		s.cancel();
+		expect(writeMap(m)).toBe(before);
+	});
+});
+
+describe('a region by name', () => {
+	const at = (region, way, t) => {
+		const m = emptyMap();
+		colourRegion(m, region, { colour: RED });
+		return colourAt(m, way, t)[3];
+	};
+	it('is where its name says', () => {
+		const up = [0, 1, 0.05], low = [0.6, 0.05, -0.6];
+		expect([at('all', up, 0), at('all', low, 1)].every((a) => a > 200)).toBe(true);
+		expect(at('roots', up, 0)).toBeGreaterThan(200);
+		expect(at('roots', up, 1)).toBe(0);
+		expect(at('tips', up, 1)).toBeGreaterThan(200);
+		expect(at('tips', up, 0)).toBe(0);
+		expect(at('inside', low, 0.5)).toBeGreaterThan(200);
+		expect(at('inside', up, 0.5)).toBe(0);
+		expect(at('front', [0.2, 0.6, 0.7], 0.5)).toBeGreaterThan(200);
+		expect(at('front', [0, 0.6, -0.7], 0.5)).toBe(0);
+		// the figure's own left: it looks along +z, so its left hand is at +x
+		expect(at('left', [0.7, 0.5, 0], 0.5)).toBeGreaterThan(200);
+		expect(at('left', [-0.7, 0.5, 0], 0.5)).toBe(0);
+		expect(at('right', [-0.7, 0.5, 0], 0.5)).toBeGreaterThan(200);
+	});
+	it('says no to a name it does not know', () => {
+		expect(colourRegion(emptyMap(), 'toes', { colour: RED })).toBe(false);
+		expect(REGIONS).toContain('tips');
+	});
+	it('stays well inside its room, all of them together', () => {
+		const m = emptyMap();
+		REGIONS.forEach((r, i) => colourRegion(m, r, { colour: [RED, GOLD, BLUE][i % 3], strength: 0.6 }));
+		expect(writeMap(m).length).toBeLessThan(8000);
+	});
+});
+
+describe('in the hair record', () => {
+	const map = () => {
+		const m = emptyMap();
+		colourRegion(m, 'tips', { colour: RED });
+		return writeMap(m);
+	};
+	it('is kept as it came, and an old record has none', () => {
+		const s = map();
+		expect(hairOf({ map: s }).map).toBe(s);
+		expect(hairOf({}).map).toBe(null);
+		expect(HAIR_DEFAULTS.map).toBe(null);
+	});
+	it('is dropped when it is no such string or too long', () => {
+		for (const bad of [5, {}, ['h1.AAAA'], '<svg>', 'h1.AA AA', 'h1.' + 'A'.repeat(MAP_MOST)]) expect(hairOf({ map: bad }).map).toBe(null);
+	});
+	it('makes it no other look and no other cut', () => {
+		expect(hairPresetOf({ ...HAIR_DEFAULTS, map: map() })).toBe('natural');
+		expect(hairStyleOf({ ...HAIR_DEFAULTS, map: map() })).toBe('none');
+	});
+	it('has room for every place and step', () => expect(PLACES * PLACES * STEPS * 4).toBe(emptyMap().rgba.length));
+});

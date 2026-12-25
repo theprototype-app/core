@@ -15,6 +15,7 @@
 
 // @ts-ignore - no bundled three type declarations (project-wide)
 import { ShaderChunk } from 'three';
+import { HAND_BODY, HAND_VARY, MAP_READ, MAP_SCALP, MAP_STRAND } from './hairMapShader.js';
 
 export const HAIR_DECL = /* glsl */ `
 uniform vec3 hrDown;
@@ -69,7 +70,7 @@ vec3 hrSoaked(vec3 colour) {
 	return colour * mix(pow(c, vec3(more)), vec3(pow(dot(c, vec3(0.3, 0.59, 0.11)), more)), 0.65); // the same mix as hsPigment, or a scalp is olive under brown hair
 }
 `;
-const HEAD_LOOK = /* glsl */ `
+const HEAD_LOOK_OWN = /* glsl */ `
 uniform vec2 hrSpan;
 uniform vec4 hrCap; // with strands on it only the scalp is hair: how far down, is the face free, half the depth, on: 1, clipped at the nape 1.25 (a crop 1.35), parted 2 (under 0.5: skin all over in the shade of fur, twice this deep)
 uniform vec4 hrOwn; // the hair's own colour, on
@@ -78,6 +79,8 @@ uniform float hrBare; // no strands grew here (too many heads, a headset): nothi
 varying vec3 vHrFlow;
 varying vec3 vHrAt;
 varying vec2 vHrUv;
+`;
+const HEAD_LOOK_AT = /* glsl */ `
 // how far from the parting, in its own widths and a bit: it wanders, it is wider here and narrower there, and hairs lie over it
 float hrLine(float x, float z) {
 	return abs(x + 0.003 * sin(z * 31.0) + 0.006 * sin(z * 12.0 + 1.0)) * 11.0 / (1.0 + 0.35 * sin(z * 27.0 + 2.0)) + 1.095 + 0.012 * sin(z * 43.0 + 2.0 * sin(z * 19.0)); // never quite bare: a slit of skin glares between the roots
@@ -331,6 +334,7 @@ void RE_IndirectSpecular_Hair(const in vec3 radiance, const in vec3 irradiance, 
 `;
 
 const BODY = /* glsl */ `
+hrPaint(material.diffuseColor);
 hrMeasure();
 hrOn = hrHere();
 vec3 hrBareSkin = material.diffuseColor, hrSkin = hrBareSkin;
@@ -543,7 +547,7 @@ float hrGetShadow( sampler2DShadow map, vec2 size, float strength, float bias, f
 export function hairFragment(source, low) {
 	// (a phone's hair throws no shadow)
 	if (!low) source = source.replace('#include <shadowmap_pars_fragment>', () => SOFT_SHADOW + ShaderChunk.shadowmap_pars_fragment.replace('cascadeShadow = getShadow(', 'cascadeShadow = hrGetShadow(') + '\n#if defined( USE_SHADOWMAP ) && defined( SHADOWMAP_TYPE_PCF )\n#define getShadow hrGetShadow\n#endif\n');
-	return (low ? '#define TP_HAIR_LOW\n' : '') + HEAD + HEAD_LOOK + (low ? '' : 'uniform float hrMark;\n') + source.replace('#include <lights_physical_pars_fragment>', () => PARS).replace('#include <lights_fragment_begin>', () => BODY)
+	return (low ? '#define TP_HAIR_LOW\n' : '') + HEAD + HEAD_LOOK_OWN + MAP_READ + MAP_SCALP + HEAD_LOOK_AT + (low ? '' : 'uniform float hrMark;\n') + source.replace('#include <lights_physical_pars_fragment>', () => PARS).replace('#include <lights_fragment_begin>', () => BODY)
 		// a crop's scalp shows between its hairs: marked as they are (hsMark), or each gap is a dark dot of corner shadow
 		.replace('#include <dithering_fragment>', (all) => all + (low ? '' : '\n\tif (hrMark < 1.0 && hrCap.w > 1.3 && hrCap.w < 1.4) gl_FragColor.a *= mix(1.0, hrMark, clamp(max(smoothstep(-0.02, 0.06, hrRoom()), 2.0 * hrTone), 0.0, 1.0));'));
 }
@@ -793,7 +797,7 @@ const marked = (source, fringe) => (fringe ? source : 'uniform float hsMark;\n' 
 /** @param {string} source @param {{ counted?: boolean, fringe?: boolean, dry?: boolean, plain?: boolean }} [has] plain: wet hair with one line of shine, the sun's or without a sun the sky's; dry: no water anywhere; fringe: the soft hairs drawn over the coat (hairFringe.js); counted: it knows how much hair is in the way (long hair; a coat of fur does not) */
 export function strandFragment(source, { counted = false, fringe = false, dry = false, plain = false } = {}) {
 	if (counted) source = marked(source.replace('#include <dithering_fragment>', () => GREY), fringe);
-	return (fringe ? '#define HS_FRINGE\n' : '') + (dry ? '#define HS_DRY\n' : '') + (plain ? '#define HS_PLAIN\n' : '') + HEAD + (dry ? waterless(STRAND_HEAD) : STRAND_HEAD) + (counted ? COUNT_HEAD : '') + source.replace('#include <lights_physical_pars_fragment>', () => PARS).replace('#include <lights_fragment_begin>', () => STRAND_BODY);
+	return (fringe ? '#define HS_FRINGE\n' : '') + (dry ? '#define HS_DRY\n' : '') + (plain ? '#define HS_PLAIN\n' : '') + HEAD + (dry ? waterless(STRAND_HEAD) : STRAND_HEAD) + (counted ? COUNT_HEAD + HAND_VARY : '') + source.replace('#include <lights_physical_pars_fragment>', () => PARS).replace('#include <lights_fragment_begin>', () => (counted ? HAND_BODY : '') + STRAND_BODY);
 }
 
 /** One hair: a ribbon turned to the eye along a blend of three guides. `hsTex` holds one guide a row: its points in the
@@ -1436,11 +1440,11 @@ export function strandVertex(source, lit, body = STRAND_VERTEX, fringe = false, 
 	const counted = lit && body === STRAND_VERTEX;
 	// hsF (how much of a hair is the skin under it) stays 0 for a body that does not set it (fur)
 	const vary = (sleek ? '#define HS_SLEEK\n' + (few ? '#define HS_FEW\n' : '') : '') + (dry ? DRY_VARY + 'centroid varying vec4 vHsK;\n#define HS_ROUND\n' : (lit ? 'centroid varying vec3 vHsT;\ncentroid varying vec3 vHsN;\ncentroid varying vec4 vHsK;\ncentroid varying vec4 vHsR;\ncentroid varying float vHsF;\n' : '') + (counted ? '#define HS_ROUND\ncentroid varying vec4 vHsL;\ncentroid varying float vHsSky;\n' : '')) + 'float hsF = 0.0;\n' + (fringe ? '#define HS_FRINGE\ncentroid varying float vHsC;\n' : '');
-	let s = source.replace('#include <common>', () => '#include <common>\n' + vary + (counted ? COUNT_VERTEX : '') + body).replace('#include <begin_vertex>', 'vec3 transformed = hsP;');
+	let s = source.replace('#include <common>', () => '#include <common>\n' + vary + (counted ? HAND_VARY + COUNT_VERTEX : '') + body + (counted ? MAP_READ + MAP_STRAND : '')).replace('#include <begin_vertex>', 'vec3 transformed = hsP;');
 	if (lit)
 		s = s
 			.replace('#include <beginnormal_vertex>', 'hsStrand();\nvec3 objectNormal = hsN;')
-			.replace('#include <project_vertex>', '#include <project_vertex>\nif (hsGone) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);\nvHsT = (viewMatrix * vec4(hsT, 0.0)).xyz;\nvHsN = (viewMatrix * vec4(hsN, 0.0)).xyz;\nvHsK = hsK;\n' + (dry ? 'vHsP = vec4(aRand.xyz, hsLong);' : 'vHsR = aRand;') + '\nvHsF = hsF;' + (counted ? (dry ? '' : '\nvHsL = vec4(hsX, hsLong, hsLockPx, hsCarry);') + '\nhsCounted(hsP, hsN);\nvHsSky = hsSkyAt(hsP, normalize(hsT), normalize(hsN), hsK.x, aRand.y, abs(hsLong));' : '') + (fringe ? '\nvHsC = hsC;' : ''))
+			.replace('#include <project_vertex>', '#include <project_vertex>\nif (hsGone) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);\nvHsT = (viewMatrix * vec4(hsT, 0.0)).xyz;\nvHsN = (viewMatrix * vec4(hsN, 0.0)).xyz;\nvHsK = hsK;\n' + (dry ? 'vHsP = vec4(aRand.xyz, hsLong);' : 'vHsR = aRand;') + '\nvHsF = hsF;' + (counted ? (dry ? '' : '\nvHsL = vec4(hsX, hsLong, hsLockPx, hsCarry);') + '\nhsCounted(hsP, hsN);\nvHsSky = hsSkyAt(hsP, normalize(hsT), normalize(hsN), hsK.x, aRand.y, abs(hsLong));\nvHsHand = hsHand(hsK.x);' : '') + (fringe ? '\nvHsC = hsC;' : ''))
 			// a shadow is looked up a little off the head: hair would speckle itself, its own depth is hsK.z
 			.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n#if defined( USE_SHADOWMAP ) || NUM_SPOT_LIGHT_COORDS > 0\n\tworldPosition.xyz += normalize(hsN) * (hsForm.y + hsForm.x * 20.0);' + (body === STRAND_VERTEX ? ' // soaked, locks lie on each other: twice that\n\tworldPosition.xyz += normalize(hsN) * (hsForm.y + hsForm.x * 20.0) * hsWet;' : '') + '\n#endif');
 	else s = s.replace('void main() {', 'void main() {\n\thsStrand();').replace('#include <project_vertex>', '#include <project_vertex>\nif (hsGone) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);');
@@ -1521,7 +1525,7 @@ export function phoneVertex(source, { wet = false, sleek = false, few = false, s
 		(wet ? '#define HS_PHONE_WET\n' : '') +
 		'#define HS_ROUND\n' +
 		source
-			.replace('#include <common>', () => '#include <common>\nfloat hsF = 0.0;\nuniform vec3 diffuse;\nvec3 hsEye1;\nvec3 hsOut1;\nstruct HsPaint { vec3 diffuseColor; vec3 diffuseContribution; float roughness; } material;\nfloat hrShift, hrWide, hrGloss, hrOpen;\nvec3 hrT;\n' + PHONE_VARY + head)
+			.replace('#include <common>', () => '#include <common>\nfloat hsF = 0.0;\nuniform vec3 diffuse;\nvec3 hsEye1;\nvec3 hsOut1;\nstruct HsPaint { vec3 diffuseColor; vec3 diffuseContribution; float roughness; } material;\nfloat hrShift, hrWide, hrGloss, hrOpen;\nvec3 hrT;\n' + PHONE_VARY + head + MAP_READ + MAP_STRAND)
 			.replace('#include <begin_vertex>', 'vec3 transformed = hsP;')
 			.replace('#include <beginnormal_vertex>', 'hsStrand();\nif (hsGone) {\n\tgl_Position = vec4(2.0, 2.0, 2.0, 1.0); // it is not drawn: no light is worked out for it either\n\treturn;\n}\nvec3 objectNormal = hsN;')
 			.replace(
@@ -1537,7 +1541,7 @@ export function phoneVertex(source, { wet = false, sleek = false, few = false, s
 	vHsL = vec4(hsX, hsLong, hsLockPx, hsCarry);
 	hsCounted(hsP, hsN);
 	vHsSky = hsSkyAt(hsP, normalize(hsT), normalize(hsN), hsK.x, aRand.y, abs(hsLong));
-	material.diffuseColor = diffuse;
+	material.diffuseColor = hmOn(diffuse, hsHand(hsK.x));
 	${body}
 	// (soaked, a dark head was black here: a strong PC's picture lays a little light over all that is dark, a phone's does not)
 	vec3 paint = pow(max(material.diffuseColor, vec3(1e-3)), vec3(1.0 - 0.2 * hrWet));

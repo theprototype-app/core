@@ -5,7 +5,7 @@ import { mistLight, readAirLight } from '../air/airCore.js';
 import { waterRows, layerGrid, sprayFeet, sprayPuff, foamPixels, ripplePixels, TILE_TIME } from './flowWaterCore.js';
 
 // The natural look of a Flow path (LAZY: flowPaths.js loads it when a river with look "natural" is
-// on screen). Three layers over the path (the water, lace of foam, strands in the falls) and a spray
+// on screen). Layers over the path (the water, lace of foam, strands and a veil in the falls) and a spray
 // cloud at the foot of each fall. ORDINARY materials with scrolling pictures, no shader of our own:
 // the Cinematic view converts them by itself, and Windows has no new program to compile.
 // LOCAL, never saved: it hangs next to the content like the simple surface.
@@ -81,7 +81,7 @@ export function skyFor(scene) {
 	return map;
 }
 
-/** @param {any[]} rows @param {any} spec @param {'body'|'foam'|'falls'} layer */
+/** @param {any[]} rows @param {any} spec @param {'body'|'foam'|'falls'|'veil'} layer */
 function geometryOf(rows, spec, layer) {
 	const g = layerGrid(rows, spec, layer);
 	if (!g.index.length) return null;
@@ -194,7 +194,7 @@ export function createFlowWater(record, opts = {}) {
 	/** @type {any[]} */
 	const trash = [];
 
-	/** @param {'body'|'foam'|'falls'} layer @param {any} material @param {any} map @param {number} order */
+	/** @param {'body'|'foam'|'falls'|'veil'} layer @param {any} material @param {any} map @param {number} order */
 	function add(layer, material, map, order) {
 		const geometry = geometryOf(rows, spec, layer);
 		trash.push(material, map);
@@ -217,7 +217,13 @@ export function createFlowWater(record, opts = {}) {
 	const over = (/** @type {number} */ n) => ({ ...common, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -n, polygonOffsetUnits: -n });
 	add('foam', new THREE.MeshStandardMaterial({ ...over(2), roughness: 0.9, map: foam }), foam, 9);
 	// a little light of its own: a real fall is lit through, never black on the shadow side
-	add('falls', new THREE.MeshStandardMaterial({ ...over(3), roughness: 0.95, map: falls, emissive: '#dfeaf2', emissiveMap: falls, emissiveIntensity: 0.38 }), falls, 10);
+	/** @param {number} n @param {any} map */
+	const strands = (n, map) => new THREE.MeshStandardMaterial({ ...over(n), roughness: 0.95, map, emissive: '#dfeaf2', emissiveMap: map, emissiveIntensity: 0.38 });
+	add('falls', strands(3, falls), falls, 10);
+	if (!opts.light) {
+		const veil = scrolling(pics.falls);
+		add('veil', strands(4, veil), veil, 10);
+	}
 
 	const spray = spec.spray > 0 ? makeSpray(sprayFeet(rows, spec.width), puffCount(spec.spray, !!opts.light), pics.puff) : null;
 	if (spray) {

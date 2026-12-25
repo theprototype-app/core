@@ -96,7 +96,7 @@ function wander(s, width, bank) {
 }
 
 /** seconds of travel in one texture length, per layer */
-export const TILE_TIME = { body: 2.4, foam: 3.2, falls: 1.1 };
+export const TILE_TIME = { body: 2.4, foam: 3.2, falls: 1.1, veil: 1.83 };
 /** the columns across: closer together at the banks, where the foam and the soft edge are */
 const ACROSS = [-1, -0.86, -0.55, 0, 0.55, 0.86, 1];
 
@@ -105,7 +105,8 @@ const ACROSS = [-1, -0.86, -0.55, 0, 0.55, 0.86, 1];
  *   body  = the water itself: soft at the banks, thinner in a fall
  *   foam  = lace on the river: banks, bends, below a fall
  *   falls = strands, only where it is steep
- * @param {WaterRow[]} rows @param {{width: number, foam: number, opacity: number}} spec @param {'body'|'foam'|'falls'} layer
+ *   veil  = the same strands wider and slower over them: with two pictures of unlike length no repeat is seen down a high fall
+ * @param {WaterRow[]} rows @param {{width: number, foam: number, opacity: number}} spec @param {'body'|'foam'|'falls'|'veil'} layer
  */
 export function layerGrid(rows, spec, layer) {
 	const n = ACROSS.length;
@@ -113,7 +114,7 @@ export function layerGrid(rows, spec, layer) {
 	const uv = new Float32Array(rows.length * n * 2);
 	const color = new Float32Array(rows.length * n * 4).fill(1);
 	const half = spec.width / 2;
-	const tile = layer === 'falls' ? Math.max(2, spec.width / 3) : Math.max(1, spec.width / 2);
+	const tile = layer === 'veil' ? Math.max(3, spec.width / 1.7) : layer === 'falls' ? Math.max(2, spec.width / 3) : Math.max(1, spec.width / 2);
 	rows.forEach((r, i) => {
 		for (let c = 0; c < n; c++) {
 			const k = i * n + c, x = ACROSS[c];
@@ -122,7 +123,8 @@ export function layerGrid(rows, spec, layer) {
 			position[k * 3] = r.p[0] + r.side[0] * off;
 			position[k * 3 + 1] = r.p[1];
 			position[k * 3 + 2] = r.p[2] + r.side[2] * off;
-			uv[k * 2] = off / tile;
+			// the strands lean a little one way, then the other: they do not stack up in columns
+			uv[k * 2] = off / tile + (layer === 'veil' ? 0.37 - 0.2 * Math.sin(r.s / (spec.width * 1.9)) : layer === 'falls' ? 0.16 * Math.sin(r.s / (spec.width * 1.3)) : 0);
 			uv[k * 2 + 1] = -r.time / TILE_TIME[layer];
 			color[k * 4 + 3] = alphaOf(layer, r, Math.abs(x), spec);
 		}
@@ -139,11 +141,12 @@ export function layerGrid(rows, spec, layer) {
 }
 
 /** never over 1: a float picture does not clamp it and the blend would go negative
- * @param {'body'|'foam'|'falls'} layer @param {WaterRow} r @param {number} x 0 middle, 1 bank @param {{foam: number, opacity: number}} spec */
+ * @param {'body'|'foam'|'falls'|'veil'} layer @param {WaterRow} r @param {number} x 0 middle, 1 bank @param {{foam: number, opacity: number}} spec */
 function alphaOf(layer, r, x, spec) {
 	const soft = 1 - smoothstep(0.8, 1, x);
 	if (layer === 'body') return soft * spec.opacity * (1 - 0.35 * r.fall);
 	if (layer === 'falls') return Math.min(1, r.fall * (1 - smoothstep(0.7, 1, x)) * (0.6 + 0.8 * spec.foam));
+	if (layer === 'veil') return Math.min(1, r.fall * (1 - smoothstep(0.6, 1, x)) * (0.45 + 0.6 * spec.foam));
 	const bank = smoothstep(0.5, 0.9, x) * 0.55;
 	return Math.min(1, soft * Math.max(r.foam, bank, 0.2) * (1 - r.fall) * 2 * spec.foam);
 }
@@ -267,7 +270,7 @@ export function foamPixels(kind, w, h) {
 				a = island * Math.min(1, big * 0.85 + small * 0.5 + island * 0.25);
 				shade = 0.86 + 0.14 * big;
 			} else {
-				const sway = (fbm(x, y, 3, 2, 2, 71) - 0.5) * 0.12;
+				const sway = (fbm(x, y, 3, 2, 2, 71) - 0.5) * 0.06;
 				const strand = fbm(x + sway, y, 14, 2, 4, 83), clump = fbm(x + sway, y, 4, 3, 3, 97);
 				const body = strand * 0.62 + clump * 0.38;
 				a = smoothstep(0.34, 0.6, body);

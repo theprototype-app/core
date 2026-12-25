@@ -68,8 +68,8 @@ describe('the water', () => {
 	});
 	it('layers: strands only in the fall, no alpha over 1, faces look up', () => {
 		const spec = valley({ foam: 1, opacity: 1 });
-		const body = layerGrid(rows, spec, 'body'), foam = layerGrid(rows, spec, 'foam'), falls = layerGrid(rows, spec, 'falls');
-		for (const g of [body, foam, falls]) {
+		const body = layerGrid(rows, spec, 'body'), foam = layerGrid(rows, spec, 'foam'), falls = layerGrid(rows, spec, 'falls'), veil = layerGrid(rows, spec, 'veil');
+		for (const g of [body, foam, falls, veil]) {
 			for (let i = 3; i < g.color.length; i += 4) expect(g.color[i] >= 0 && g.color[i] <= 1).toBe(true);
 			expect(g.position.every(Number.isFinite) && g.uv.every(Number.isFinite)).toBe(true);
 		}

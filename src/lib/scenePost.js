@@ -846,13 +846,14 @@ export function keepPostLook() {
  * room brings its look along (the jointsRestore precedent).
  * @param {any} payload @param {boolean} [replicate] */
 export function scenePostRestore(payload, replicate = false) {
-	if (!payload) return;
+	// absent = no look (the A6 "absent = default" rule): the look of the scene before must not stay on
+	if (!payload && !Object.keys(get(postStacks)).length && !held.size) return;
 	// `stacks` is the keyed map; a payload without it is a pre-camera save whose top
 	// level IS the scene document
 	const source =
-		payload.stacks && typeof payload.stacks === "object"
+		payload?.stacks && typeof payload.stacks === "object"
 			? payload.stacks
-			: { [POST_SCENE_KEY]: payload };
+			: payload ? { [POST_SCENE_KEY]: payload } : {};
 	/** @type {Record<string, PostStack>} */
 	const next = {};
 	// past every stamp this device knows, shown or waiting (a peer's may lie ahead of the clock), so the room takes it

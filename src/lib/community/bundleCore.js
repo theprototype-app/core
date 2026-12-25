@@ -128,7 +128,7 @@ export const PACK_FIELDS = Object.freeze({
 		chats: 'drop', chatRefs: 'drop', camera: 'pack', workspace: 'drop', flowViews: 'drop', chat: 'drop',
 		library: 'drop', sharedGeometries: 'pack', sharedPictures: 'pack'
 	}),
-	part: Object.freeze(['format', 'formatMinor', 'appVersion', 'objects', 'animated', 'animations', 'graphs', 'shaderGraphs', 'joints', 'soundEdits', 'sequences', 'sharedGeometries']),
+	part: Object.freeze(['format', 'formatMinor', 'appVersion', 'objects', 'animated', 'animations', 'graphs', 'shaderGraphs', 'joints', 'soundEdits', 'sequences', 'sharedGeometries', 'sharedPictures']),
 	panel: Object.freeze(['id', 'spec', 'script']),
 	index: Object.freeze(['hash', 'name', 'kind', 'file']),
 	manifest: Object.freeze(['format', 'item', 'owner', 'kind', 'name', 'slug', 'version', 'summary', 'tags', 'license', 'credits', 'appVersion', 'contents', 'needs', 'modules']),

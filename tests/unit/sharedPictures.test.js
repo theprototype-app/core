@@ -2,10 +2,11 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { shareGeometries } from '../../src/lib/sharedGeometryWrite.js';
-import { inflateSharedPictures, sharePictures, STAND_IN } from '../../src/lib/sharedPictures.js';
+import { inflateSharedPictures, sharePictures, PICTURES_EXPAND_MAX, PICTURE_USES_MAX, STAND_IN } from '../../src/lib/sharedPictures.js';
 import { openPayload } from '../../src/lib/format/open.js';
+import { PACK_FIELDS } from '../../src/lib/community/bundleCore.js';
 import { SESSION_FORMAT_MINOR } from '../../src/lib/format/upgrades.js';
-import { cannotOpenText } from '../../src/lib/sessionSize.js';
+import { cannotOpenText, MAX_SESSION_BYTES } from '../../src/lib/sessionSize.js';
 
 /** @param {string} seed @param {number} [n] */
 const picture = (seed, n = 4000) => 'data:image/png;base64,' + seed.repeat(n);
@@ -69,7 +70,7 @@ describe('a picture used more than once is written once', () => {
 	});
 });
 
-describe('an older file and a crafted one', () => {
+describe('an older file and an odd one', () => {
 	it('a file without a table is untouched', () => {
 		const old = scene([plank(0, picture('AAAA'))]);
 		expect(inflateSharedPictures(old)).toBe(old);
@@ -96,8 +97,59 @@ describe('an older file and a crafted one', () => {
 		} catch (e) {
 			error = e;
 		}
-		expect(error?.expandsPastMb).toBe(512);
-		expect(cannotOpenText('a.tpscene', error)).toMatch(/its pictures take more than 512 MB/);
+		expect(error?.expandsPastMb).toBe(200);
+		expect(cannotOpenText('a.tpscene', error)).toMatch(/its pictures take more than 200 MB/);
+	});
+});
+
+describe('the limits', () => {
+	const uses = (/** @type {any} */ p) => p.objects.filter((/** @type {any} */ el) => 'sharedPicture' in el.images[0]).length;
+	it('follow the size of a whole scene', () => {
+		expect(PICTURES_EXPAND_MAX).toBe(4 * MAX_SESSION_BYTES);
+	});
+	it('a file may name so many uses and no more, however small the picture', () => {
+		const file = (/** @type {number} */ n) => ({ ...scene(Array.from({ length: n }, (_, i) => ({ images: [{ uuid: 'i' + i, url: STAND_IN, sharedPicture: 0 }] }))), sharedPictures: [picture('AAAA', 1)] });
+		expect(() => openPayload(file(PICTURE_USES_MAX))).not.toThrow();
+		/** @type {any} */ let error;
+		try {
+			openPayload(file(PICTURE_USES_MAX + 1));
+		} catch (e) {
+			error = e;
+		}
+		expect(cannotOpenText('a.tpscene', error)).toMatch(/repeats its pictures more than 2000 times/);
+	});
+	it('a scene with more uses than that is saved with the rest in full, and opens', () => {
+		const wood = picture('AAAA', 200);
+		const many = scene(Array.from({ length: PICTURE_USES_MAX + 50 }, (_, i) => ({ images: [{ uuid: 'i' + i, url: wood }] })));
+		const written = sharePictures(many);
+		expect(uses(written)).toBe(PICTURE_USES_MAX);
+		expect(openPayload(file(written))).toEqual(many);
+	});
+	it('a scene at the size limit opens, and can be written as one text and shared again', () => {
+		const big = picture('AAAA', 1 << 19); // 2 MB
+		const n = Math.floor(PICTURES_EXPAND_MAX / big.length);
+		const full = scene(Array.from({ length: n + 5 }, (_, i) => ({ images: [{ uuid: 'i' + i, url: big }] })));
+		const written = sharePictures(full);
+		expect(uses(written)).toBe(n);
+		const back = openPayload(JSON.stringify(written));
+		expect(() => JSON.stringify(back)).not.toThrow();
+		expect(sharePictures(back).sharedPictures).toHaveLength(1);
+	});
+	it('a stored record keeps its table; any other value under the key is no table', () => {
+		const wood = picture('AAAA');
+		const stored = sharePictures(scene([plank(0, wood), plank(1, wood)]));
+		expect(sharePictures(stored)).toBe(stored);
+		for (const odd of [null, 5, 'x', {}]) {
+			const live = { ...scene([plank(0, wood), plank(1, wood)]), sharedPictures: odd };
+			expect(sharePictures(live).sharedPictures).toEqual([wood]);
+			expect('sharedPictures' in sharePictures({ ...scene([plank(0, wood)]), sharedPictures: odd })).toBe(false);
+		}
+	});
+	it('a kit part keeps its pictures: the table travels, and the install puts them back', () => {
+		expect(PACK_FIELDS.part).toEqual(expect.arrayContaining(['sharedGeometries', 'sharedPictures']));
+		const install = readFileSync(new URL('../../src/lib/community/communityInstall.js', import.meta.url), 'utf8');
+		expect(install.indexOf('part = inflateSharedPictures(inflateSharedGeometries(part))')).toBeGreaterThan(-1);
+		expect(install.indexOf('part = inflateSharedPictures(')).toBeLessThan(install.indexOf('of Array.isArray(part.objects)'));
 	});
 });
 

@@ -18,7 +18,6 @@
 
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { refProblem } from '../ai/objectRefScene.js';
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore';
 import { simulating } from '../physics';
@@ -277,7 +276,7 @@ export async function createBones(args, opts = {}) {
 	const viewer = isViewer();
 	const ref = String(args?.object ?? args?.uuid ?? '');
 	const root = objectOf(ref);
-	if (!root) return { error: refProblem(ref) };
+	if (!root) return { error: (await import('../ai/objectRefScene.js')).refProblem(ref) }; // it brings the whole tool catalog, which a person's window never needs
 	const uuid = root.uuid;
 	const why = bonesBlocker(root);
 	if (why) return { error: why };

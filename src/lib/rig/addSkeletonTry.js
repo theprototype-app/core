@@ -5,8 +5,7 @@ import { get } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../../stores/sceneStore';
 import { restRowsOf } from '../animatedImports';
 import { registerPosePark } from '../parkHooks';
-import { creatureSkin } from '../tpanim/characterTools.js';
-import { creatureClipsFor, fitCreature, restMatrices } from '../tpanim/creatureFit.js';
+import { creatureClipsFor, creatureSkin, fitCreature, restMatrices } from '../tpanim/creatureFit.js';
 
 /** @param {string} uuid @returns {{names: string[], play: (name: string) => void, stop: () => void} | {error: string}} */
 export function tryMovements(uuid) {

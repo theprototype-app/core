@@ -18,7 +18,7 @@
 //                 states graph that ties them together: clip files, one setClipRefs and one setAnimGraph in ONE batch.
 
 import { get } from 'svelte/store';
-import { Matrix4, Vector3 } from 'three';
+import { Vector3 } from 'three';
 import { refProblem } from '../ai/objectRefScene.js';
 import { objectsGroup, lockedObjects } from '../../stores/sceneStore';
 import {
@@ -340,41 +340,6 @@ export async function characterLocomotion(spec) {
 }
 
 /**
- * Skin points of the front and hind toe bones and of the head at rest, in the model's own space: where its paws end and touch
- * the ground, and how long its face is.
- * @param {any} root @param {any[]} rows @param {Matrix4[]} rest each row's rest matrix in the model's space
- */
-export function creatureSkin(root, rows, rest) {
-	/** @type {Record<string, number[][]>} */
-	const out = { F: [], H: [], head: [] };
-	const at = new Map(rows.map((r, i) => [r.name, i]));
-	const p = new Vector3(), v = new Vector3(), sum = new Vector3();
-	root.traverse((/** @type {any} */ mesh) => {
-		const index = mesh.isSkinnedMesh && mesh.geometry?.attributes?.skinIndex, weight = mesh.geometry?.attributes?.skinWeight, spot = mesh.geometry?.attributes?.position;
-		if (!index || !weight || !spot || !mesh.skeleton) return;
-		const names = mesh.skeleton.bones.map((/** @type {any} */ b) => b?.name ?? '');
-		const pull = mesh.skeleton.bones.map((/** @type {any} */ b, /** @type {number} */ i) => {
-			const row = at.get(b?.name);
-			return row === undefined ? null : new Matrix4().multiplyMatrices(rest[row], mesh.skeleton.boneInverses[i]).multiply(mesh.bindMatrix);
-		});
-		for (let i = 0; i < spot.count; i++) {
-			let best = 0;
-			for (let k = 1; k < 4; k++) if (weight.getComponent(i, k) > weight.getComponent(i, best)) best = k;
-			const name = names[index.getComponent(i, best)], to = /^(Head|Jaw)$/.test(name) ? 'head' : /^([FH])Toe[LR]$/.exec(name)?.[1];
-			if (!to) continue;
-			p.fromBufferAttribute(spot, i);
-			sum.set(0, 0, 0);
-			for (let k = 0; k < 4; k++) {
-				const w = weight.getComponent(i, k), m = w > 0 ? pull[index.getComponent(i, k)] : null;
-				if (m) sum.addScaledVector(v.copy(p).applyMatrix4(m), w);
-			}
-			out[to].push(sum.toArray());
-		}
-	});
-	return out;
-}
-
-/**
  * Why `creature` may not write on this model right now, or null. Clips of the same names and Animation states are replaced
  * only when asked: what a clip file says made it is anybody's word, so it is no reason to let go of one.
  * @param {any} root @param {string[]} names the clips to write @param {boolean} reset @returns {string | null}
@@ -400,7 +365,7 @@ export async function creatureCharacter(spec) {
 	const root = rootOf(spec?.object);
 	if (!root) return { error: refProblem(spec?.object) };
 	if (!hasAnimatedImport(root.uuid)) return { error: label(root) + ' has no skeleton yet. Give it one first: bones with four-leg landmarks (create_bones)' };
-	const { fitCreature, creatureClipsFor, restMatrices } = await import('./creatureFit.js');
+	const { creatureSkin, fitCreature, creatureClipsFor, restMatrices } = await import('./creatureFit.js');
 	const rows = restRowsOf(root.uuid);
 	const { head, ...toes } = creatureSkin(root, rows, restMatrices(rows));
 	const fit = fitCreature(rows, { toes, head, animal: spec.animal });

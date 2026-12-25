@@ -60,6 +60,7 @@
 - Switching to the Cinematic view: the first time ever the picture stands still for about 2.8 seconds (2.8.0: about 2.5 seconds dark), later for about 1.4 seconds (2.8.0: about 1.0 seconds dark). It is a little slower than 2.8.0, but never dark. Right after it the hair first shows as simpler ribbons and gets finer.
 - When you add a light or switch its shadow on while hair is in view, the picture can stand still for about one and a half to two seconds. This happens in the editor, not in Play.
 - Opening a scene with hair: the first picture comes about 0.6 to 0.8 seconds later than in 2.8.0, all hair is finished about 0.6 to 0.7 seconds sooner. Until then every head has painted hair.
+- On older graphics cards the Cinematic view may go back to the normal view at Standard quality.
 - A scene with several heads of long hair that opens in the Cinematic view shows its hair about 1 to 2 seconds later than in 2.8.0. There 2.8.0 lowers its picture quality by itself.
 - On a phone, the first visit shows dry hair after about 2.3 seconds (2.8.0: about 1.8 seconds).
 - The first time rain falls on a scene with hair, the picture stands still for about 0.8 seconds with five heads (2.8.0: about 0.4 seconds).

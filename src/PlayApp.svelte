@@ -19,9 +19,8 @@
   import '$lib/troikaFonts.js';
   import { onMount } from 'svelte';
   import { get } from 'svelte/store';
-  import { Canvas } from '@threlte/core';
   // 101 F3: the main renderer comes from the renderer seam (see App.svelte)
-  import { createMainRenderer, MAIN_SHADOW_MAP } from '$lib/render/mainRenderer.js';
+  import MainCanvas from './components/MainCanvas.svelte';
   import Scene from './components/Scene.svelte';
   import Lazy from './components/shared/Lazy.svelte'; // 2.0 EDIT-06: every part that loads on first need
   import { loadConfirmModal, loadGameShellMenu } from '$lib/lazyParts';
@@ -221,9 +220,9 @@
 
 <div id="viewport" role="region" aria-label="3D viewport" class="viewport">
   {#if webglOk}
-  <Canvas shadows={MAIN_SHADOW_MAP} createRenderer={createMainRenderer}>
+  <MainCanvas>
     <Scene />
-  </Canvas>
+  </MainCanvas>
   {/if}
 </div>
 {#if !webglOk}<NoWebGLScreen />{/if}

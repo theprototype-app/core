@@ -369,10 +369,10 @@ export function strandNodes({ W, T }, u, lines = false) {
 		T.If(handAt.x.greaterThan(0.5), () => {
 			// hsHand: each hair has its own depth of colour, on short hair much more so
 			const brief = float(1).sub(smoothstep(0.4, 0.75, long.abs()));
-			const alongIt = clamp(shown.add(fract(rand.z.mul(5.3).add(rand.y.mul(2.9))).sub(0.5).mul(shown.mul(float(1).sub(shown)).mul(1.2).add(brief.mul(shown).mul(0.7)))), 0, 1).toVar();
+			const alongIt = clamp(shown.add(fract(rand.z.mul(5.3).add(rand.y.mul(2.9))).sub(0.5).mul(shown.mul(float(1).sub(shown)).mul(0.6).add(brief.mul(shown).mul(0.5)))), 0, 1).toVar();
 			byHand.assign(handNodes(T, u.hsMap, handOf.mul(vec4(cell(int(0), row(guide.x)).add(M.mul(root)), 1)).xyz, select(fine.and(root4.w.lessThanEqual(0)), alongIt.mul(0.3), alongIt), handAt.z));
 			// hairMapShader.js hsHand: where it is thin some hairs take more of it, and cool colours differ more from hair to hair
-			byHand.mulAssign(float(1).sub(byHand.w).mul(fract(rand.x.mul(7.7).add(rand.z.mul(3.1))).sub(0.5)).mul(min(1, byHand.w.mul(4))).mul(2).add(1));
+			byHand.mulAssign(float(1).sub(byHand.w).mul(fract(rand.x.mul(7.7).add(rand.z.mul(3.1))).sub(0.5)).mul(min(1, byHand.w.mul(4))).mul(1.4).add(1));
 			const most = max(byHand.y, byHand.z).toVar(), cool = clamp(most.sub(byHand.x).div(max(most, 1e-4)), 0, 1);
 			byHand.assign(vec4(byHand.xyz.mul(mix(float(1), T.exp2(rand.x.sub(0.5).mul(1.1).add(rand.y.sub(0.5).mul(0.9)).sub(0.35)), cool)), byHand.w));
 		});
@@ -653,15 +653,15 @@ export function scalpLook(T, u, napeMap, handMap = null) {
 		if (handMap)
 			T.If(u.hrMapAt.x.greaterThan(0.5), () => {
 				const under = span.x.sub(at.y), down1 = under.div(span.y).toVar();
-				const round1 = atan(at.x, at.z.negate()).toVar(), streak = sin(round1.mul(131).add(sin(down1.mul(9).add(round1.mul(5))).mul(0.7))).mul(sin(round1.mul(47).add(sin(round1.mul(11)).mul(2)).add(down1.mul(5)))).toVar();
+				const round1 = atan(at.x, at.z.negate()).toVar(), streak = sin(round1.mul(113).add(sin(round1.mul(13)).mul(5))).mul(sin(down1.mul(38).add(sin(round1.mul(71)).mul(4)).add(sin(round1.mul(29)).mul(3)))).toVar();
 				const clipped = u.hrBare.lessThan(0.5).and(cap.w.greaterThan(1.1)).and(cap.w.lessThan(1.5));
-				const far1 = select(clipped, clamp(float(1.3).sub(at.z.div(cap.z).mul(1.4)), 0, 1).mul(clamp(down1.sub(0.4).mul(0.9).add(0.45).add(streak.mul(0.12)), 0, 0.9)), 0);
+				const far1 = select(clipped, clamp(float(1.3).sub(at.z.div(cap.z).mul(1.4)), 0, 1).mul(clamp(down1.sub(0.4).mul(0.9).add(0.45).add(streak.mul(0.08)), 0, 0.9)), 0);
 				const c = handNodes(T, handMap, vec3(at.x, u.hrMapAt.y.mul(span.y).sub(under), at.z), select(u.hrBare.greaterThan(0.5), down1.div(max(cap.x, 0.05)), far1), u.hrMapAt.z).toVar();
 				// clipped hair: its tone goes up and down, and thin colour comes in streaks (hrPaint)
 				T.If(clipped, () => {
 					hand.assign(c.w);
 					c.mulAssign(float(1).sub(c.w).mul(min(1, c.w.mul(4))).mul(streak).add(1));
-					c.assign(vec4(c.xyz.mul(T.exp2(streak.mul(0.6).sub(0.2))), c.w));
+					c.assign(vec4(c.xyz.mul(T.exp2(streak.mul(0.35).sub(0.15))), c.w));
 				});
 				T.If(c.w.greaterThan(0), () => own4.assign(vec4(select(own4.w.greaterThan(0.5), own4.xyz, materialColor.rgb).mul(float(1).sub(c.w)).add(c.xyz), 1)));
 			});

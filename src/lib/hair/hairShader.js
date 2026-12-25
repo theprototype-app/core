@@ -515,7 +515,11 @@ if (hrOn) {
 		diffuseColor.a *= 1.0 - gap * tip;
 	#endif
 }
+if (hrVeil.w > 0.0 && !hrOn) material.diffuseColor = material.diffuseContribution = mix(material.diffuseColor, hrVeil.rgb, 0.9 * hrVeil.w);
 #include <lights_fragment_begin>
+#if defined( RE_IndirectDiffuse ) && ! defined( TP_HAIR_LOW )
+	if (!hrOn) irradiance *= 1.0 + 9.0 * hrVeil.w * hrUnder; // of the light from all round only: at night it does not glow
+#endif
 `;
 
 /** (written out, no loop and no way out half way: Windows' compiler warns of the two together) */

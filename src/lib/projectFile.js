@@ -126,6 +126,38 @@ function folderScope(folderId) {
 	return { id, ids, name, hashes };
 }
 
+/**
+ * What a folder's own project file says about the shared library: the rows that live in the folder, re-rooted like
+ * the library rows, and the renames that lead to a scene the file carries. BUILT UP, not filtered down: the
+ * deletion log, the unshared list and any field this build does not know describe the whole project, so they stay out.
+ * @param {any} manifest @param {NonNullable<ReturnType<typeof folderScope>>} scope @param {string[]} claimed
+ */
+function folderManifest(manifest, scope, claimed) {
+	const local = new Map(allItems().map((/** @type {any} */ i) => [i.id, i]));
+	const up = (/** @type {string | null | undefined} */ id) => (id === scope.id ? null : (id ?? null));
+	// this library's own record says where a file is now; a shared row may still name the folder it left
+	const folderOf = (/** @type {any} */ row) => (local.has(row.id) ? local.get(row.id).folderId : row.folderId) ?? '';
+	const folders = (manifest.folders ?? [])
+		.filter((/** @type {any} */ f) => f.id !== scope.id && scope.ids.has(f.id))
+		.map((/** @type {any} */ f) => ({ ...f, parentId: up(f.parentId) }));
+	const items = (manifest.items ?? [])
+		.filter((/** @type {any} */ r) => scope.ids.has(folderOf(r)))
+		.map((/** @type {any} */ r) => ({ ...r, folderId: up(folderOf(r)) }));
+	/** @type {Record<string, any>} */
+	const renames = {};
+	for (const [from, r] of Object.entries(/** @type {Record<string, any>} */ (manifest.renames ?? {}))) {
+		let to = r?.to;
+		for (let hops = 0; manifest.renames[to] && hops < 50; hops++) to = manifest.renames[to].to;
+		if (claimed.includes(to)) renames[from] = r;
+	}
+	return {
+		changedAt: manifest.changedAt,
+		...(folders.length ? { folders } : {}),
+		...(items.length ? { items } : {}),
+		...(Object.keys(renames).length ? { renames } : {})
+	};
+}
+
 /** The stored bytes of a content hash, or null when this machine does not hold them.
  * @param {string} hash @returns {Promise<{item: any, bytes: Uint8Array}|null>} */
 async function bytesOf(hash) {
@@ -319,7 +351,10 @@ export async function exportProject(opts = {}) {
 		let rowHash = hashRemap.get(item.hash) ?? item.hash;
 		if (!file) {
 			const found = await bytesOf(item.hash);
-			if (!found) continue; // an index row whose blob is gone — nothing to carry
+			if (!found) {
+				skippedAssets++; // a row whose bytes are gone: nothing to carry, but said
+				continue;
+			}
 			// 56 C10: a scene item outside the manifest (a loose .tpscene) passes the same door
 			const door = openDoor && item.kind === 'scene' ? await sceneBytesForDoor(found.bytes) : { bytes: found.bytes, hash: null, dropped: 0 };
 			if (door.hash) {
@@ -383,7 +418,7 @@ export async function exportProject(opts = {}) {
 	/** @type {any} */
 	const outManifest = remapManifestHashes(
 		{
-			...manifest,
+			...(scope ? folderManifest(manifest, scope, claimed) : manifest),
 			...(scope ? { name: scope.name, assets: assetHashes } : {}),
 			scenes: Object.fromEntries(claimed.map((name) => [name, gateEntry(manifest.scenes[name])]))
 		},

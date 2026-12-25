@@ -65,7 +65,7 @@ import { forgetHistory } from './history';
 import { nameOf } from './lockControl';
 import { showChoice } from './confirmDialog';
 // 33 (L2/L4): what happens to modules when the scene changes
-import { prepareSceneSwitch, sceneArrived } from './sceneSwitch';
+import { prepareSceneSwitch, sceneArrived, sceneHasWork } from './sceneSwitch';
 import { oldRulesGame, RETIRED_GAME_NODES } from './oldGameScene.js';
 // 36-community (C4): the scene's permanent game id rides session.json; a load takes it from the file
 import { noteLoadedGame } from './gameIdentity.js';
@@ -235,8 +235,7 @@ export const BACKUP_NOT_SAVED = 'the backup could not be saved';
  * @returns {Promise<boolean>} true = written or not needed; false = the load stopped
  */
 async function backupBeforeLoad(payload, job, quiet = false) {
-	const group = get(objectsGroup);
-	if (!group?.children.length || job.interrupted) return true;
+	if (job.interrupted || !sceneHasWork()) return true;
 	const phase = job.phase;
 	updateLoad(job, { phase: 'backup' });
 	const kept = await saveSession('Backup before "' + payload.name + '"', { listOnly: true });
@@ -268,7 +267,7 @@ async function applySessionNow(payload, opts, job) {
 	const group = get(objectsGroup);
 	// 33 L1: a load that interrupted another one still building finds HALF of that scene on
 	// screen — nothing anybody made, so no "Backup before" of it
-	const hadContent = !!group?.children.length && !job.interrupted;
+	const hadContent = !job.interrupted && sceneHasWork();
 	// 141.2: `backedUp` = requestLoadPayload already wrote this load's backup (before its
 	// module switch); the Cancel toast below still names it
 	if (backup && !backedUp && !(await backupBeforeLoad(payload, job))) return;
@@ -731,7 +730,7 @@ export function applySessionProposal(data, link = data?.from) {
 			pid,
 			name,
 			// an empty scene needs no backup (undefined); null = it could not be written
-			save: async () => (get(objectsGroup)?.children.length ? saveSession(backupName(name), { listOnly: true }) : undefined),
+			save: async () => (sceneHasWork() ? saveSession(backupName(name), { listOnly: true }) : undefined),
 			answer,
 			restore: (id) => requestLoadSession(id)
 		});

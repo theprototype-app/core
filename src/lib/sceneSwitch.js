@@ -215,24 +215,38 @@ export function sceneSetupParts() {
 	return parts;
 }
 
+/** Is there anything on screen that somebody made? Objects are only the usual half: a menu, a graph, notes or a panel
+ * is work with no object beside it. @returns {boolean} */
+export function sceneHasWork() {
+	return (
+		(get(objectsGroup)?.children?.length ?? 0) > 0 ||
+		sceneSetupParts().length > 0 ||
+		(setupRefs.notes ? get(/** @type {any} */ (setupRefs.notes.annotations)).length > 0 : false) ||
+		!!setupRefs.panels?.scenePanelsSnapshot()
+	);
+}
+
 /** the singleton modules sceneSetupParts reads — PRIMED dynamic imports (resolved at boot,
  * long before anyone presses Clear), so the click path is synchronous: one await per import
  * cost a frame each on a heavy game scene, and the modal took ~15 s to appear (measured).
- * @type {{hud?: any, game?: any, phys?: any, mus?: any, env?: any, post?: any, seq?: any}} */
+ * @type {{hud?: any, game?: any, phys?: any, mus?: any, env?: any, post?: any, seq?: any, notes?: any, panels?: any}} */
 const setupRefs = {};
-if (typeof window !== 'undefined') {
-	void Promise.all([
+/** (exported for the unit tests: a page does it once, at boot) */
+export const primeSetupRefs = () =>
+	Promise.all([
 		import('./hudDocs'),
 		import('./gameState'),
 		import('./scenePhysics'),
 		import('./sceneMusic'),
 		import('./environment'),
 		import('./scenePost'),
-		import('./sequences')
+		import('./sequences'),
+		import('./annotationsHandler'),
+		import('./scenePanels')
 	])
-		.then(([hud, game, phys, mus, env, post, seq]) => Object.assign(setupRefs, { hud, game, phys, mus, env, post, seq }))
+		.then(([hud, game, phys, mus, env, post, seq, notes, panels]) => Object.assign(setupRefs, { hud, game, phys, mus, env, post, seq, notes, panels }))
 		.catch(() => {});
-}
+if (typeof window !== 'undefined') void primeSetupRefs();
 
 /**
  * CLEAR EVERYTHING: the scene's modules unloaded (this device), then an EMPTY scene applied

@@ -86,13 +86,13 @@ describe('the registry list', () => {
 	test('the registry is a leaf: it and the door import leaves only (no stores, no three.js)', () => {
 		for (const [file, allowed] of [
 			['upgrades.js', ['../mainGraph.js', '../nodes/nodeVersions.js', './sceneFields.js', './sceneSteps.js']],
-			['open.js', ['../sharedGeometry.js', './upgrades.js']]
+			['open.js', ['../sharedGeometry.js', '../sharedPictures.js', './upgrades.js']]
 		]) {
 			const src = readFileSync(new URL('../../src/lib/format/' + file, import.meta.url), 'utf8');
 			const imports = [...src.matchAll(/^import .* from '([^']+)';/gm)].map((m) => m[1]);
 			expect(imports).toEqual(allowed);
 		}
-		for (const leaf of ['mainGraph.js', 'sharedGeometry.js', 'nodes/nodeVersions.js', 'format/sceneSteps.js', 'format/sceneFields.js']) {
+		for (const leaf of ['mainGraph.js', 'sharedGeometry.js', 'sharedPictures.js', 'nodes/nodeVersions.js', 'format/sceneSteps.js', 'format/sceneFields.js']) {
 			const src = readFileSync(new URL('../../src/lib/' + leaf, import.meta.url), 'utf8');
 			expect(src).not.toMatch(/^import /m);
 		}

@@ -64,6 +64,7 @@ const NEWEST_SHAPE = [
 	['format is one this build reads', (p) => (Number(p.format) || 0) <= SESSION_FORMAT],
 	['formatMinor is not above what this build writes', (p) => payloadMinor(p) <= SESSION_FORMAT_MINOR],
 	['no shared geometry table is left (every mesh holds its own data)', (p) => !('sharedGeometries' in p) && !p.objects.some((el) => el?.geometries?.some?.((g) => 'sharedGeometry' in (g ?? {})))],
+	['no shared picture table is left (every image holds its own)', (p) => !('sharedPictures' in p) && !p.objects.some((el) => el?.images?.some?.((i) => 'sharedPicture' in (i ?? {})))],
 	['graphs, when there, is a map of {nodes, edges}', (p) => p.graphs == null || Object.values(p.graphs).every((g) => Array.isArray(g?.nodes ?? []) && Array.isArray(g?.edges ?? []))],
 	[
 		'U02: a scene with modules or object graphs has its links on the Main graph',
@@ -134,7 +135,7 @@ describe('the save corpus', () => {
 
 		// nothing is lost: every top-level key the file had is still there (the shared table and, since U09, the saved
 		// custom node definitions are the keys the door spends), every object row, every graph node
-		for (const k of Object.keys(raw)) if (k !== 'sharedGeometries' && k !== 'nodeDefs') expect(k in opened, name + ': key ' + k).toBe(true);
+		for (const k of Object.keys(raw)) if (k !== 'sharedGeometries' && k !== 'sharedPictures' && k !== 'nodeDefs') expect(k in opened, name + ': key ' + k).toBe(true);
 		expect(opened.objects.length).toBe(raw.objects.length);
 		const added = mainLinks(opened).filter((id) => !mainLinks(raw).includes(id));
 		const rawNodes = raw.graphs && typeof raw.graphs === 'object' ? graphNodes(raw) : (raw.nodes?.length ?? 0);

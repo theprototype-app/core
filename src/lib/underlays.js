@@ -69,6 +69,20 @@ export function setUnderlayScene(scene) {
 	underlayScene.set(String(scene ?? ''));
 }
 
+/** names given before the stored rows were read @type {[string, string][]} */
+const named = [];
+/**
+ * The scene got its (new) name: my reference images in it follow. Not for a scene that is OPENED: those have their own.
+ * @param {string} from '' = it had none yet @param {string} to
+ */
+export function underlaySceneNamed(from, to) {
+	if (!to || from === to) return;
+	if (!loaded) named.push([from, to]);
+	if (!get(mine).some((u) => u.scene === from)) return;
+	mine.update((list) => list.map((u) => (u.scene === from ? { ...u, scene: to } : u)));
+	persist();
+}
+
 const myId = () => /** @type {any} */ (get(peers))?.peer?.id ?? '';
 const clamp = (/** @type {number} */ v, /** @type {number} */ lo, /** @type {number} */ hi) => Math.min(hi, Math.max(lo, v));
 const finite = (/** @type {any} */ a, /** @type {number} */ n) => Array.isArray(a) && a.length === n && a.every((v) => Number.isFinite(v));
@@ -166,6 +180,7 @@ export async function loadUnderlays() {
 		/* nothing stored, or storage refused — the session simply starts empty */
 	}
 	loaded = true;
+	for (const [from, to] of named.splice(0)) underlaySceneNamed(from, to);
 	// rows that were shared when the page closed are shared again: a reload is not an unshare
 	for (const u of get(mine)) if (u.shared && u.scene === get(underlayScene)) send({ type: 'underlay', id: u.id, rec: wireRec(u), src: u.src });
 }

@@ -103,6 +103,22 @@ describe('hidden objects and the crash copy', () => {
 		expect(shown()).toMatchObject({ shown: true, hiddenBox: false, cart: true, body: true, wheel: false, dice: false });
 	}, 60000);
 
+	it('a draw order set by hand comes back, one of a part and one of a multi-material mesh too', async () => {
+		const front = box('front');
+		front.renderOrder = 5;
+		const parent = new THREE.Group();
+		parent.name = 'cart';
+		const wheel = box('wheel');
+		wheel.renderOrder = -2;
+		parent.add(wheel);
+		const multi = new THREE.Mesh(new THREE.BoxGeometry(), Array.from({ length: 6 }, () => new THREE.MeshStandardMaterial()));
+		multi.name = 'dice';
+		multi.renderOrder = 3;
+		await roundTrip(front, parent, multi, box('plain'));
+		const order = (n) => get(S.objectsGroup).getObjectByName(n).renderOrder;
+		expect(['front', 'wheel', 'dice', 'plain'].map(order)).toEqual([5, -2, 3, 0]);
+	}, 60000);
+
 	it('isolating an object hides nothing in the copy', async () => {
 		const one = box('one');
 		one.userData.isolate = true;

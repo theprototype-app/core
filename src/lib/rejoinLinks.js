@@ -157,9 +157,10 @@ export function createRelinks(deps) {
 		lapsed(peerId) {
 			this.unloaded(peerId);
 		},
-		/** Our own reload: the guests we had, from the host record. @param {Record<string, {s: string, role?: string, inv?: string}>} guests @param {number} at */
+		/** Our own reload: the guests we had, from the host record (one already due back then keeps its own `at`).
+		 * @param {Record<string, {s: string, role?: string, inv?: string, at?: number}>} guests @param {number} at */
 		restoreReturning(guests, at) {
-			for (const [g, v] of Object.entries(guests ?? {})) if (isSecret(v?.s)) parked.set(g, { ...row(v), at });
+			for (const [g, v] of Object.entries(guests ?? {})) if (isSecret(v?.s)) parked.set(g, { ...row(v), at: v.at ?? at });
 			prune();
 		},
 		/** Is anyone still due back from before our reload or theirs. */
@@ -192,10 +193,13 @@ export function createRelinks(deps) {
 			parked.set(peerId, v);
 			prune();
 		},
-		/** What our pagehide keeps while hosting: the guests among `peerIds` that hold a secret. @param {Iterable<string>} peerIds */
+		/** What our pagehide keeps while hosting: the guests among `peerIds` that hold a secret, and those still due
+		 * back (from before our last reload, or their own), each with the time it had. @param {Iterable<string>} peerIds */
 		hostRecord(peerIds) {
-			/** @type {Record<string, {s: string, role?: string, inv?: string}>} */
+			/** @type {Record<string, {s: string, role?: string, inv?: string, at?: number}>} */
 			const out = {};
+			prune();
+			for (const [id, v] of [...taken, ...parked]) out[id] = { ...row(v), at: v.at };
 			for (const id of peerIds) {
 				const v = issued.get(id);
 				if (v) out[id] = row(v);

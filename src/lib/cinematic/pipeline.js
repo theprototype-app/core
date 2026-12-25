@@ -28,13 +28,14 @@
 //     tint and caustics go over the finished image in display space (the runtime's fog swap and full-screen overlay).
 //   · the selection outline (W14) is TSL's OutlineNode over the objects Outline.svelte outlines,
 //     composited LAST, after the bloom (an editor helper, never graded).
+import { compileAsync } from '../render/compile.js';
 import { QUALITY } from './cinematicCore.js';
 
 /** the lighting numbers per step (100-light presets "medium" / "high"; GI intensity as tuned there) */
 const LIGHT = { slices: 2, steps: 8, giIntensity: 10, aoIntensity: 1, radius: 12, thickness: 1, ssrMaxDistance: 6, ssrIntensity: 1, dielectric: 0.25 };
 
 /**
- * @param {{ W: any, T: any, renderer: any, scene: any, camera: any, quality: import('./cinematicCore.js').Quality, lighting?: { gi: boolean, ssr: boolean, scale: number }, baked?: boolean, outline?: () => { selected: any[], locked: any[], colors?: { selected?: any, locked?: any } }, fx?: { layer: number, count: number, setSceneDepth: (tex: any) => void } | null, water?: { layer: number, count: number, under: Record<string, any>, setSceneTextures: (color: any, depth: any) => void } | null }} o
+ * @param {{ W: any, T: any, renderer: any, scene: any, camera: any, quality: import('./cinematicCore.js').Quality, lighting?: { gi: boolean, ssr: boolean, scale: number }, baked?: boolean, outline?: () => { selected: any[], locked: any[], colors?: { selected?: any, locked?: any } }, fx?: { layer: number, count: number, setSceneDepth: (tex: any) => void } | null, water?: { layer: number, count: number, under: Record<string, any>, setSceneTextures: (color: any, depth: any) => void } | null, lines?: { texture: any, render: (camera: any, depth: any) => void } | null }} o
  */
 export async function buildPipeline(o) {
 	const { W, T, renderer, scene, camera } = o;
@@ -129,6 +130,10 @@ export async function buildPipeline(o) {
 	let shown = aa;
 	/** @type {any} where the water / fx passes drew (their alpha): not the scene's pixels */
 	let drawn = null;
+	if (o.lines) {
+		const hair = linesOver(W, T, o.lines, camera, scenePass.getTexture('depth'));
+		shown = vec4(shown.rgb.mul(hair.a.oneMinus()).add(hair.rgb), shown.a);
+	}
 	if (o.water) {
 		const w = waterOver(o.water, shown);
 		shown = w.img;
@@ -272,6 +277,29 @@ export async function buildPipeline(o) {
 		return vec4(rgb, out.a);
 	}
 
+	/** The pictures three puts between two steps by itself (convertToTexture): nobody gives them back, and each pipeline that was replaced left two of the window's size on the card */
+	function between() {
+		/** @type {Set<any>} */
+		const seen = new Set();
+		/** @type {{ dispose: () => void }[]} */
+		const out = [];
+		const todo = [/** @type {any} */ (pipeline).outputNode];
+		while (todo.length) {
+			const n = todo.pop();
+			if (!n?.isNode || seen.has(n)) continue;
+			seen.add(n);
+			if (n.isRTTNode)
+				out.push({
+					dispose() {
+						n.renderTarget?.dispose();
+						n._quadMesh?.material?.dispose();
+					}
+				});
+			for (const c of n.getChildren()) todo.push(c);
+		}
+		return out;
+	}
+
 	return {
 		pipeline,
 		nodes,
@@ -281,6 +309,26 @@ export async function buildPipeline(o) {
 		baked: !!o.baked,
 		/** the camera the passes were built for (another camera = the view rebuilds the pipeline) */
 		camera,
+		/** Makes the programs of what is in `object` as the scene pass will ask for them, beside the drawing: made for the screen, none of them fitted and the first picture made
+		 * them all again. @param {any} object @returns {Promise<any>} */
+		prepare(object) {
+			const p = /** @type {any} */ (scenePass);
+			const r = o.renderer;
+			const was = [r.getRenderTarget(), r.getMRT(), r.contextNode];
+			const size = r.getDrawingBufferSize(new W.Vector2());
+			p.renderTarget.samples = p.options.samples ?? r.samples;
+			p.setSize(size.x, size.y);
+			r.setRenderTarget(p.renderTarget);
+			r.setMRT(p._mrt);
+			if (p.contextNode !== null) r.contextNode = p._getContextNode(r);
+			try {
+				return compileAsync(r, object, camera, scene);
+			} finally {
+				r.setRenderTarget(was[0]);
+				r.setMRT(was[1]);
+				r.contextNode = was[2];
+			}
+		},
 		/** one frame of the view */
 		render() {
 			if (o.outline && sel) {
@@ -298,7 +346,7 @@ export async function buildPipeline(o) {
 			} catch {
 				/* best effort */
 			}
-			for (const n of Object.values(nodes)) {
+			for (const n of [...Object.values(nodes), ...between()]) {
 				try {
 					n?.dispose?.();
 				} catch {
@@ -307,6 +355,32 @@ export async function buildPipeline(o) {
 			}
 		}
 	};
+}
+
+/** Long hair as lines (hairLines.js): drawn after the scene pass, whose depth it reads, and laid over the anti-aliased picture.
+ * @param {any} W @param {any} T @param {{ texture: any, render: (camera: any, depth: any) => void }} lines @param {any} camera @param {any} depth */
+export function linesOver(W, T, lines, camera, depth) {
+	class HairLinesNode extends W.Node {
+		constructor() {
+			super('vec4');
+			this.updateBeforeType = W.NodeUpdateType.FRAME;
+		}
+		updateBefore() {
+			// the picture is drawn with a camera that trembles for the smoothing over frames; this is not part of that
+			const v = camera.view;
+			const jitter = v?.enabled ? [v.fullWidth, v.fullHeight, v.offsetX, v.offsetY, v.width, v.height] : null;
+			if (jitter) camera.clearViewOffset();
+			try {
+				lines.render(camera, depth);
+			} finally {
+				if (jitter) camera.setViewOffset(...jitter);
+			}
+		}
+		setup() {
+			return T.texture(lines.texture, T.screenUV);
+		}
+	}
+	return T.nodeObject(new HairLinesNode());
 }
 
 /**

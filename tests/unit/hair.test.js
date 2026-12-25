@@ -52,6 +52,24 @@ describe('the shader', () => {
 		expect(out.match(/#include <lights_fragment_begin>/g).length).toBe(1);
 		expect(hairFragment(FRAG, true)).toContain('#define TP_HAIR_LOW');
 	});
+	it('a head reads the shadow of its hair softly, on a phone nothing changes', () => {
+		const src = '#include <shadowmap_pars_fragment>\n' + FRAG;
+		const out = hairFragment(src, false);
+		expect(out).toContain('cascadeShadow = hrGetShadow(');
+		const soft = out.slice(out.indexOf('float hrGetShadow('), out.indexOf('#define hrGetShadow getShadow'));
+		expect(soft.match(/textureLod\(/g)).toHaveLength(16);
+		expect(soft).not.toMatch(/\bfor\b|\btexture\(/);
+		expect(out.indexOf('float getShadow(')).toBeLessThan(out.indexOf('#define getShadow hrGetShadow'));
+		expect(out.indexOf('#define getShadow hrGetShadow')).toBeLessThan(out.indexOf('#include <lights_fragment_begin>'));
+		expect(hairFragment(src, true)).toContain('#include <shadowmap_pars_fragment>');
+		expect(hairFragment(src, true)).not.toContain('hrGetShadow');
+		// its reads weigh 52 each way, and lie the same way round the point asked for
+		for (const s of [0, 0.3, 0.5, 1]) {
+			const w = [6 - 5 * s, 28 - 11 * s, 17 + 11 * s, 1 + 5 * s], at = [5 - 4 * s, 16 - 4 * s, 5 + 7 * s, s].map((v, i) => v / w[i] + [-3.5, -1.5, 0.5, 2.5][i]);
+			expect(w.reduce((a, b) => a + b)).toBeCloseTo(52);
+			expect(w.reduce((a, v, i) => a + v * at[i], 0) / 52).toBeCloseTo(s - 0.5);
+		}
+	});
 	it('three still has the pieces it stands on', () => {
 		const C = THREE.ShaderChunk;
 		for (const name of ['RE_Direct_Physical', 'RE_IndirectSpecular_Physical', 'diffuseContribution']) expect(C.lights_physical_pars_fragment).toContain(name);
@@ -111,7 +129,7 @@ describe('the runtime', () => {
 		const m = mesh();
 		m.userData.hair = {};
 		root.add(m);
-		addDeformer(m, 'wet', { kind: 'wet', prefix: 'wo', key: 'wetown1', decl: '', vertex: '#include <begin_vertex>', fragment: '#define TP_WET_OWN\nuniform vec2 woOwn;\n', uniforms: { woOwn: { value: new THREE.Vector2(1, 1) } } });
+		addDeformer(m, 'wet', { kind: 'wet', prefix: 'wo', key: 'wetown2', decl: '', vertex: '#include <begin_vertex>', fragment: '#define TP_WET_OWN\nuniform vec3 woOwn;\n', uniforms: { woOwn: { value: new THREE.Vector2(1, 1) } } });
 		scanHair(root);
 		expect(deformersOf(m)).toEqual(['wet', 'hair']);
 		const s = compiled(m.material);

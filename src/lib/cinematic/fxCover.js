@@ -32,7 +32,7 @@
 // `scan()` runs every frame (a burst fires and lives for half a second; a once-a-second pass would miss it whole).
 import { fxCoverKind, DEFORM_COVERED } from './cinematicCore.js';
 import { deformSpecsOf } from '../vertexDeform.js';
-import { strandNodes, scalpColor } from './hairCover.js';
+import { strandNodes, scalpLook, softShadows } from './hairCover.js';
 import { furNodes } from './furCover.js';
 /** windCore.js GUST_RATES (rad/s), as the GLSL carries them: an import here would fetch the wind with every Cinematic view */
 const GUST_RATES = [1.9477874, 0.84823];
@@ -47,6 +47,7 @@ export const FX_LAYER = 27;
  */
 export function createFxCover(o) {
 	const { W, T, scene, glCanvas, wet } = o;
+	softShadows(W, T);
 	const {
 		uniform, attribute, bufferAttribute, positionGeometry, modelViewMatrix, cameraProjectionMatrix, cameraViewMatrix,
 		varying, select, texture, screenUV, vec2, vec3, vec4, float, mix, clamp, pow, exp, sin, cos, sqrt, cross, length, dot, min, max,
@@ -686,7 +687,12 @@ export function createFxCover(o) {
 		const key = m.customProgramCacheKey;
 		const node = (m.positionNode = deformNode(specs));
 		const hair = specs.find((s) => s.kind === 'hair');
-		if (hair) m.colorNode = scalpColor(T, bridgeAll(hair.uniforms)); // the head under long hair, in its colour and shade
+		if (hair) {
+			const look = scalpLook(T, bridgeAll(hair.uniforms), hair.uniforms.hrNapeMap.value); // the head under long hair, in its colour and shade
+			const { hrCap, hrBare } = hair.uniforms;
+			// its own water is in there: rain that comes later must not paint over it (wetCover.js). Under fur, or without strands, it may
+			Object.assign(m, look, { scalpNodes: () => (hrCap.value.w >= 0.5 && hrBare.value < 0.5 ? look : null) });
+		}
 		// a deformer's program key says only its kind, and the renderer shares a build (with the FIRST material's uniform
 		// nodes) between equal keys: two swaying objects were both drawn with the settings of one
 		m.customProgramCacheKey = () => key.call(m) + '|node' + node.id;
@@ -698,7 +704,7 @@ export function createFxCover(o) {
 	function undoDeform(m) {
 		const rec = deforms.get(m);
 		if (rec) m.customProgramCacheKey = rec.key;
-		for (const k of ['positionNode', 'normalNode', 'colorNode', 'roughnessNode', 'metalnessNode', 'maskNode']) delete m[k];
+		for (const k of ['positionNode', 'normalNode', 'colorNode', 'roughnessNode', 'metalnessNode', 'maskNode', 'aoNode', 'receivedShadowPositionNode', 'setupLightingModel', 'softShadow', 'scalpNodes']) delete m[k];
 		m.needsUpdate = true;
 		deforms.delete(m);
 	}
@@ -728,7 +734,7 @@ export function createFxCover(o) {
 			const m = obj.material;
 			if (!m || Array.isArray(m)) return;
 			const kind = fxCoverKind(obj, m, deformKinds);
-			if (!kind) return;
+			if (!kind || kind === 'fringe') return;
 			if (kind === 'deform') {
 				coverDeform(obj, m);
 				if (deforms.has(m)) {

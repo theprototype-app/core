@@ -22,6 +22,7 @@
 	import { ADD_SKELETON as START, ADD_SKELETON_LAYOUT as LAYOUT } from '$lib/rig/addSkeletonDefaults.js';
 	import { dragTo, figureOf, pointName, takenBy, unsureOf, whyWords } from '$lib/rig/addSkeletonCore.js';
 	import { guessFor, landmarksOf, POINT_ORDER, UNSURE } from '$lib/rig/guessFor.js';
+	import { tryMovements } from '$lib/rig/addSkeletonTry.js';
 	import { fourLegBones } from '$lib/rig/fourLegs.js';
 
 	/** @type {{uuid: string, onclose: () => void}} */
@@ -340,7 +341,6 @@
 			const entry = get(undoStack).at(-1);
 			if (entry) made = [entry];
 			if (gone) return takeBack();
-			const { tryMovements } = await import('$lib/rig/addSkeletonTry.js');
 			const t = tryMovements(uuid);
 			step = 'movement';
 			if ('error' in t) return void (error = t.error);

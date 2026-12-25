@@ -20,10 +20,11 @@ import { normalizeLayers } from '../terrainPaintCore';
 import { itemBlob, itemByHash } from '../explorer';
 import { requestAsset } from '../assetShare';
 import { sceneClearHandlers } from '../sdk/registries.js';
-import { buildWorldSound } from './kit.js';
+import { buildWorldSound, softened } from './kit.js';
 import { OWN_SECONDS, ownSounds, secondsOf } from './ownSounds.js';
-import { loadTakes, takeOf } from './takes.js';
-import { ownSoundOn, surfaceOf, surfaceOfColor } from './surfaces.js';
+import { loadTakes, packOf, takeOf, takesHere } from './takes.js';
+import { cleanTag, surfaceOf, surfaceOfColor, tuningOf, versionOf } from './surfaces.js';
+import { scenePhysicsState_ } from '../scenePhysics';
 import { footfall, kinks, paces, pitchOf, strengthOf, RUN_FROM } from './motion.js';
 import { worldSoundVolume } from './volume.js';
 
@@ -39,7 +40,8 @@ const FOLLOWED = 160;
 
 /** @type {{played: number, dropped: number, quiet: number, hits: number, steps: number, last: any[]}} */
 const stats = { played: 0, dropped: 0, quiet: 0, hits: 0, steps: 0, last: [] };
-/** @typedef {{surface: string, own: string, kind: 'walk' | 'run' | 'land', speed: number, who: string, at: number[]}} Step */
+/** @typedef {import('./surfaces.js').Tuning} Tuning */
+/** @typedef {{surface: string, tuning: Tuning, kind: 'walk' | 'run' | 'land', speed: number, who: string, at: number[]}} Step */
 /** who else wants to hear of steps (the On Step node, flowRuntime) @type {{step: ((s: Step) => void) | null}} */
 export const listeners = { step: null };
 
@@ -104,29 +106,39 @@ const own = ownSounds({
 sceneClearHandlers.push(own.clear);
 /** @param {BaseAudioContext} ctx @param {AudioNode} dest @param {AudioBuffer} buffer @param {import('./kit.js').WorldSound} sound @param {number} t @returns {number} seconds */
 function buildOwn(ctx, dest, buffer, sound, t) {
-	const rate = (0.94 + Math.random() * 0.12) * Math.min(1.3, Math.max(0.8, sound.pitch ?? 1));
+	const rate = (0.94 + Math.random() * 0.12) * (sound.pitch ?? 1);
 	const seconds = Math.min(OWN_SECONDS, buffer.duration / rate);
 	const src = ctx.createBufferSource();
 	const g = ctx.createGain();
 	src.buffer = buffer;
 	src.playbackRate.value = rate;
 	const level = (sound.level ?? 1) * (sound.kind === 'hit' ? 0.15 + 0.65 * (sound.strength ?? 0.5) : sound.kind === 'walk' ? 0.35 : 0.5);
-	g.gain.setValueAtTime(level, t);
-	g.gain.setValueAtTime(level, t + Math.max(0, seconds - 0.06));
-	g.gain.linearRampToValueAtTime(0, t + seconds);
-	src.connect(g).connect(dest);
+	const soft = sound.soft ?? 0;
+	g.gain.setValueAtTime(level * (1 - soft), t);
+	g.gain.linearRampToValueAtTime(level, t + 0.002 + 0.03 * soft);
+	g.gain.setValueAtTime(level, t + Math.max(0.04, seconds - 0.06));
+	g.gain.linearRampToValueAtTime(0, t + Math.max(0.05, seconds));
+	src.connect(g).connect(soft > 0 ? softened(ctx, dest, soft) : dest);
 	src.start(t);
 	src.stop(t + seconds + 0.01);
 	return seconds;
 }
 
+/** a thing nobody has set anything on @type {Tuning} */
+const PLAIN = Object.freeze({ version: '', steps: '', hits: '', volume: 1, pitch: 0, soft: 0 });
+/** the scene's own choices (Configure Scene, Play) */
+const soundSet = () => get(scenePhysicsState_).play.soundSet;
+
 /**
  * Play one step or hit. `at` = where in the world; null = right here (this player's own feet).
- * @param {import('./kit.js').WorldSound} sound @param {{x: number, y: number, z: number} | null} at
- * @param {string} [file] the thing's own sound, a content hash @returns {boolean}
+ * @param {import('./kit.js').WorldSound} raw @param {{x: number, y: number, z: number} | null} at
+ * @param {Tuning} [tuning] how the thing it lands on (a hit: the thing that rings) is set @returns {boolean}
  */
-export function playSound(sound, at, file = '') {
-	if (mute || sound.surface === 'silent' || !sound.surface) return false;
+export function playSound(raw, at, tuning = PLAIN) {
+	if (mute || raw.surface === 'silent' || !raw.surface || tuning.volume <= 0) return false;
+	const version = versionOf(raw.surface, tuning.version, soundSet());
+	const sound = { ...raw, version, soft: tuning.soft, level: (raw.level ?? 1) * tuning.volume, pitch: (raw.pitch ?? 1) * Math.pow(2, tuning.pitch / 12) };
+	const file = raw.kind === 'hit' ? tuning.hits : tuning.steps;
 	if (sfxLevel() <= 0 || get(worldSoundVolume) <= 0) {
 		stats.quiet++;
 		return false;
@@ -175,7 +187,7 @@ export function playSound(sound, at, file = '') {
 		}
 		tail.connect(outlet());
 		const mine = file ? own.get(file) : null;
-		if (!mine) void loadTakes(ctx);
+		if (!mine) void loadTakes(ctx, packOf(sound.surface, version));
 		const seconds = mine ? buildOwn(ctx, gain, mine, sound, t + 0.003) : buildWorldSound(ctx, gain, sound, t + 0.003, takeOf);
 		if (!seconds) {
 			tail.disconnect();
@@ -257,12 +269,12 @@ function probe(from, dir, depth, not) {
 	return null;
 }
 
-/** what somebody stands on at a point @param {THREE.Vector3} feet @param {any} [not] themselves @returns {{surface: string, own: string}} */
+/** what somebody stands on at a point @param {THREE.Vector3} feet @param {any} [not] themselves @returns {{surface: string, tuning: Tuning}} */
 export function floorAt(feet, not) {
-	if (queryWater(feet.x, feet.y + 0.02, feet.z)) return { surface: 'water', own: '' };
+	if (queryWater(feet.x, feet.y + 0.02, feet.z)) return { surface: 'water', tuning: PLAIN };
 	const hit = probe(_v.copy(feet).setY(feet.y + 0.45).clone(), DOWN, 1.4, not);
 	const root = get(objectsGroup);
-	return { surface: (hit && surfaceOf(hit.object, root, { point: hit.point, groundAt, material: hit.material })) || 'stone', own: hit ? ownSoundOn(hit.object, root) : '' };
+	return { surface: (hit && surfaceOf(hit.object, root, { point: hit.point, groundAt, material: hit.material })) || 'stone', tuning: hit ? tuningOf(hit.object, root) : PLAIN };
 }
 
 // ---- hits -------------------------------------------------------------------------------------------------------------
@@ -291,11 +303,11 @@ function strike(thing, other, key, speed, at) {
 	const floor = queryWater(at.x, at.y, at.z) ? 'water' : other ? surfaceOf(other, root, { point: at, groundAt }) || (other.userData?.physics?.mode === 'dynamic' ? 'wood' : 'stone') : 'stone';
 	if (mine === 'silent' || floor === 'silent') return;
 	const soft = SOFT.has(floor);
-	const ours = ownSoundOn(thing, root);
-	const theirs = other && floor !== 'water' ? ownSoundOn(other, root) : '';
+	const ours = tuningOf(thing, root);
+	const theirs = other && (floor !== 'water' || surfaceOf(other, root) === 'water') ? tuningOf(other, root) : PLAIN;
 	playSound({ surface: floor, kind: 'hit', strength, level: soft ? 1 : 0.6 }, at, theirs);
 	// the thing itself rings too; in grass or water hardly, and two of the same kind are one sound
-	if (floor !== mine || theirs !== ours) playSound({ surface: mine, kind: 'hit', strength: strength * (soft ? 0.5 : 1), pitch: pitchOf(radiusOf(thing)), level: soft ? 0.25 : 0.75 }, at, ours);
+	if (floor !== mine || JSON.stringify(theirs) !== JSON.stringify(ours)) playSound({ surface: mine, kind: 'hit', strength: strength * (soft ? 0.5 : 1), pitch: pitchOf(radiusOf(thing)), level: soft ? 0.25 : 0.75 }, at, ours);
 }
 
 /** @param {string} a @param {string} b */
@@ -345,12 +357,20 @@ function follow(group, now) {
 
 // ---- steps ------------------------------------------------------------------------------------------------------------
 
-/** @param {Step} s @param {{x: number, y: number, z: number} | null} at @param {number} [size] of the walker, 1 = a person */
-function step(s, at, size = 1) {
+/** a walking thing with "Makes steps" off, on itself or on its group @param {any} root */
+function walksQuietly(root) {
+	for (let o = root; o; o = o.parent) if (cleanTag(o.userData?.surface)?.walks === false) return true;
+	return false;
+}
+/** @param {Step} s @param {{x: number, y: number, z: number} | null} at @param {number} [size] of the walker, 1 = a person @param {any} [root] the walking thing */
+function step(s, at, size = 1, root = null) {
 	stats.steps++;
 	listeners.step?.(s);
+	// the scene, or the walking thing itself, may say it is not heard walking
+	const kind = s.who === 'player' ? 'self' : s.who.startsWith('player:') ? 'players' : 'creatures';
+	if (soundSet()?.quiet?.includes(kind) || (root && walksQuietly(root))) return;
 	const level = (at ? 0.9 : 0.55) * (s.kind === 'land' ? Math.min(1, s.speed / 7 + 0.35) : 1) * Math.min(1.3, Math.max(0.25, size));
-	playSound({ surface: s.surface, kind: s.kind, level, pitch: Math.min(1.4, Math.max(0.8, Math.pow(size, -0.25))) }, at, s.own);
+	playSound({ surface: s.surface, kind: s.kind, level, pitch: Math.min(1.4, Math.max(0.8, Math.pow(size, -0.25))) }, at, s.tuning);
 }
 
 /** a thing, the scene's floor or water right under these feet @param {THREE.Vector3} feet */
@@ -439,7 +459,7 @@ function otherSteps(group, now, dt) {
 		if (vy < -2.2) w.fall = Math.min(w.fall, vy);
 		else if (w.fall < 0 && vy > -0.5) {
 			const at = new THREE.Vector3(x, y, z);
-			step({ kind: 'land', speed: -w.fall, ...floorAt(at, w.root), who: w.who, at: at.toArray() }, at, size);
+			step({ kind: 'land', speed: -w.fall, ...floorAt(at, w.root), who: w.who, at: at.toArray() }, at, size, w.root);
 			w.fall = 0;
 			continue;
 		}
@@ -449,7 +469,7 @@ function otherSteps(group, now, dt) {
 			f.bone.getWorldPosition(_v);
 			if (!f.down(_v.y - y, now, w.size) || !walks) continue;
 			const at = _v.clone().setY(Math.min(_v.y, y + w.size * 0.1));
-			step({ kind: w.speed > RUN_FROM * Math.sqrt(size) ? 'run' : 'walk', speed: w.speed, ...floorAt(at, w.root), who: w.who, at: at.toArray() }, at.clone(), size / Math.sqrt(w.feet.length / 2));
+			step({ kind: w.speed > RUN_FROM * Math.sqrt(size) ? 'run' : 'walk', speed: w.speed, ...floorAt(at, w.root), who: w.who, at: at.toArray() }, at.clone(), size / Math.sqrt(w.feet.length / 2), w.root);
 		}
 	}
 }
@@ -460,7 +480,7 @@ function planted(root, p, on, speed, legs) {
 	const at = new THREE.Vector3(p.x, p.y, p.z);
 	const size = Math.max(0.05, boxOf(root).getSize(_w).y) / 1.7;
 	const surface = queryWater(at.x, at.y + 0.02, at.z) ? 'water' : (on && surfaceOf(on, get(objectsGroup), { point: at, groundAt })) || 'stone';
-	step({ kind: speed > RUN_FROM * Math.sqrt(size) ? 'run' : 'walk', speed, surface, own: on && surface !== 'water' ? ownSoundOn(on, get(objectsGroup)) : '', who: root.uuid, at: at.toArray() }, at, size / Math.sqrt(Math.max(1, legs / 2)));
+	step({ kind: speed > RUN_FROM * Math.sqrt(size) ? 'run' : 'walk', speed, surface, tuning: on && surface !== 'water' ? tuningOf(on, get(objectsGroup)) : PLAIN, who: root.uuid, at: at.toArray() }, at, size / Math.sqrt(Math.max(1, legs / 2)), root);
 }
 gaitPlants.hear = planted;
 
@@ -488,36 +508,43 @@ export function tick(root, _camera, now, on, asked = false) {
 		myLast = null;
 		return;
 	}
-	if (on) void loadTakes(ensureAudioContext()); // before the first hit, not with it
+	if (on) void loadTakes(ensureAudioContext(), 'base'); // before the first hit, not with it
 	/** @type {any} */ (get(globalCamera))?.getWorldPosition?.(ear);
 	if (playing) ownSteps(dt);
 	otherSteps(root, now, dt);
 	if (on && !get(simulating) && get(remoteSimulating)) follow(root, now);
 }
 
-/** for the Inspector's two buttons: what this thing sounds like, right here @param {any} object @param {'walk' | 'hit'} kind @returns {Promise<string>} the surface heard */
-export async function preview(object, kind) {
+/** Try buttons: one hit, or four steps, right here @param {string} surface @param {'walk' | 'hit'} kind @param {Tuning} tuning @param {number} [pitch] */
+async function tryOut(surface, kind, tuning, pitch = 1) {
 	mute = false; // the person pressed it
-	const surface = surfaceOf(object, get(objectsGroup)) || (kind === 'walk' ? 'stone' : 'wood');
 	const ctx = ensureAudioContext();
 	resumeAudio();
-	const file = ownSoundOn(object, get(objectsGroup));
-	await loadTakes(ctx);
+	const file = kind === 'hit' ? tuning.hits : tuning.steps;
+	await loadTakes(ctx, packOf(surface, versionOf(surface, tuning.version, soundSet())));
 	if (file) for (let i = 0; i < 20 && !own.get(file); i++) await new Promise((r) => setTimeout(r, 100));
-	if (kind === 'hit') playSound({ surface, kind, strength: 0.8, pitch: pitchOf(radiusOf(object)) }, null, file);
-	else for (let i = 0; i < 4; i++) setTimeout(() => playSound({ surface, kind }, null, file), i * 480);
+	if (kind === 'hit') playSound({ surface, kind, strength: 0.8, pitch }, null, tuning);
+	else for (let i = 0; i < 4; i++) setTimeout(() => playSound({ surface, kind }, null, tuning), i * 480);
+}
+/** what this thing sounds like as it is set now (the Inspector) @param {any} object @param {'walk' | 'hit'} kind @returns {Promise<string>} the surface heard */
+export async function preview(object, kind) {
+	const root = get(objectsGroup);
+	const surface = surfaceOf(object, root) || (kind === 'walk' ? 'stone' : 'wood');
+	await tryOut(surface, kind, tuningOf(object, root), kind === 'hit' ? pitchOf(radiusOf(object)) : 1);
 	return surface;
 }
+/** what a surface sounds like in this scene (Configure Scene) @param {string} surface @param {'walk' | 'hit'} kind */
+export const previewSurface = (surface, kind) => tryOut(surface, kind, PLAIN);
 
 /** counts for the suites */
-export const worldSoundDebug = () => ({ ...stats, last: [...stats.last], live: voices.length, awake, own: own.debug(), walkers: [...walkers.values()].map((w) => ({ who: w.who, feet: w.feet.length, speed: w.speed, size: w.size })), followed: followed.size });
+export const worldSoundDebug = () => ({ ...stats, last: [...stats.last], live: voices.length, awake, own: own.debug(), takes: takesHere(), walkers: [...walkers.values()].map((w) => ({ who: w.who, feet: w.feet.length, speed: w.speed, size: w.size })), followed: followed.size });
 
 /**
  * Render one sound offline and measure it, takes and all (the suites; files only, never a speaker).
  * @param {import('./kit.js').WorldSound} sound @returns {Promise<{seconds: number, rms: number, peak: number, onset: number, ms: number} | null>} onset in seconds, ms = what building it cost
  */
 export async function renderWorldSound(sound) {
-	await loadTakes(ensureAudioContext());
+	await loadTakes(ensureAudioContext(), packOf(sound.surface, sound.version ?? 'mixed'));
 	const rate = 48000;
 	const ctx = new OfflineAudioContext(1, rate * 1.6, rate);
 	const t0 = performance.now();

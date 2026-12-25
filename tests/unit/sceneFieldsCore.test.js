@@ -38,7 +38,7 @@ describe('field tables', () => {
 	it('covers every Inspector row of Configure Scene ▸ Physics and ▸ Play', () => {
 		// scout inventory C 2.1: Physics 19 writable rows (+ the fluid budget), Play 8 (one read-out, one action)
 		expect(SCENE_PHYSICS_FIELDS.length).toBe(20);
-		expect(SCENE_PLAY_FIELDS.length).toBe(10); // + world sounds
+		expect(SCENE_PLAY_FIELDS.length).toBe(19); // + world sounds: the switch, 6 versions, 3 walkers
 	});
 	it("every scene number range is inside what normalizeScenePhysics keeps (a value we accept is never clamped)", () => {
 		for (const f of SCENE_PHYSICS_FIELDS.filter((x) => x.type === 'number' && !x.path.includes('fluidBudget'))) {
@@ -151,6 +151,14 @@ describe('play partial', () => {
 		const play = normalizeScenePhysics({ play: { ...playPartial({}, vals({ 'play.reach': 2, 'play.interaction': 'click', 'play.simOnPlay': true, 'play.banner.mode': 'hide' })) } }).play;
 		expect(play).toMatchObject({ reach: 2, interaction: 'click', simOnPlay: true, banner: { mode: 'hide' } });
 		expect('reach' in normalizeScenePhysics({ play: { reach: null } }).play).toBe(false);
+	});
+	it('world sounds: versions and walkers one at a time, the rest kept; best and true leave nothing behind', () => {
+		let play = normalizeScenePhysics({ play: playPartial({}, vals({ 'play.soundSet.versions.wood': 'recorded', 'play.soundSet.steps.self': false })) }).play;
+		expect(play.soundSet).toEqual({ versions: { wood: 'recorded' }, quiet: ['self'] });
+		play = normalizeScenePhysics({ play: { ...play, ...playPartial(play, vals({ 'play.soundSet.versions.metal': 'generated', 'play.soundSet.steps.creatures': false })) } }).play;
+		expect(play.soundSet).toEqual({ versions: { wood: 'recorded', metal: 'generated' }, quiet: ['self', 'creatures'] });
+		play = normalizeScenePhysics({ play: { ...play, ...playPartial(play, vals({ 'play.soundSet.versions.wood': 'best', 'play.soundSet.versions.metal': 'best', 'play.soundSet.steps.self': true, 'play.soundSet.steps.creatures': true })) } }).play;
+		expect('soundSet' in play).toBe(false);
 	});
 	it('world sounds: play.worldSounds on = true, off leaves no key (a scene that never had it stays as it was)', () => {
 		expect(normalizeScenePhysics({ play: playPartial({}, vals({ 'play.worldSounds': true })) }).play.worldSounds).toBe(true);

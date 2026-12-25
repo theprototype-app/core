@@ -2,7 +2,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { OWN_BYTES, OWN_FILES, OWN_SECONDS, ownSounds, playedPart } from '../../src/lib/worldSound/ownSounds.js';
-import { tagOf, tagWith } from '../../src/lib/worldSound/surfaces.js';
+import { cleanTag } from '../../src/lib/worldSound/surfaces.js';
 
 /** as much of an AudioBuffer as is used */
 const make = (/** @type {number} */ channels, /** @type {number} */ length, /** @type {number} */ rate) => {
@@ -141,11 +141,10 @@ describe('the table', () => {
 });
 
 describe('a tag from somebody else', () => {
-	it('is stored with only what this version knows', () => {
+	it('is stored with only what this version knows, in range, and without what is usual anyway', () => {
 		const hash = 'a'.repeat(64);
-		const raw = { type: 'wood', more: 'x'.repeat(5000), sound: { hash, name: 'knock', extra: [1, 2] } };
-		expect(tagWith(tagOf(raw), raw)).toEqual({ type: 'wood', sound: { hash, name: 'knock' } });
-		expect(tagWith(tagOf({ type: 'lava', x: 1 }), { type: 'lava', x: 1 })).toBe(null);
-		expect(tagWith('', null)).toBe(null);
+		expect(cleanTag({ type: 'wood', more: 'x'.repeat(5000), steps: { hash, name: 'knock', extra: [1, 2] } })).toEqual({ type: 'wood', steps: { hash, name: 'knock' } });
+		expect(cleanTag({ volume: 50, pitch: -99, soft: -1, walks: true, version: 'lava' })).toEqual({ volume: 2, pitch: -12 });
+		for (const none of [{ type: 'lava', x: 1 }, null, 'wood', { volume: 1, pitch: 0 }, { volume: NaN }, { walks: 'no' }]) expect(cleanTag(none)).toBe(null);
 	});
 });

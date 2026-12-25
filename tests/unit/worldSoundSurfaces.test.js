@@ -1,9 +1,9 @@
 // World sounds: what a thing sounds like (worldSound/surfaces.js), and the shapes that travel.
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { SURFACE_TYPES, SOUNDING, surfaceInWords, surfaceOf, surfaceOfColor, tagOf } from '../../src/lib/worldSound/surfaces.js';
-import { EVEN } from '../../src/lib/worldSound/kit.js';
-import { TAKES } from '../../src/lib/worldSound/takes.js';
+import { BEST, SURFACE_TYPES, SOUNDING, VERSIONS, cleanSoundSet, surfaceInWords, surfaceOf, surfaceOfColor, tagOf, versionOf } from '../../src/lib/worldSound/surfaces.js';
+import { EVEN, EVEN_OF, buildWorldSound } from '../../src/lib/worldSound/kit.js';
+import { TAKES, packOf } from '../../src/lib/worldSound/takes.js';
 import { STARTER_PRESETS } from '../../src/lib/materialPresetsCore.js';
 import { normalizeScenePhysics, NEW_SCENE_PHYSICS, scenePhysicsRestore, scenePhysicsSnapshot } from '../../src/lib/scenePhysics.js';
 import { validateWireMessage } from '../../src/lib/wireValidate.js';
@@ -69,18 +69,91 @@ describe('Auto', () => {
 	});
 });
 
-it('every surface has a level for every step and hit, and a take where it needs one', () => {
+it('every surface has a level for every step and hit in all three versions, and a take where it needs one', () => {
 	const kinds = ['walk', 'run', 'land', 'light', 'hard'];
 	expect(Object.keys(EVEN).sort()).toEqual([...SOUNDING].sort());
-	for (const s of SOUNDING) for (const k of kinds) expect(EVEN[s][k]).toBeGreaterThan(0);
-	let end = 0.19;
-	for (const s of ['grass', 'wood', 'stone'])
-		for (const k of kinds)
-			for (const n of [1, 2]) {
-				const [at, long] = TAKES[s][k + '-' + n];
-				expect(at).toBeGreaterThan(end); // in order, none inside another
-				end = at + long;
-			}
+	for (const s of SOUNDING)
+		for (const v of VERSIONS) {
+			const pack = packOf(s, v);
+			for (const k of kinds) expect(((pack && EVEN_OF[pack]?.[s]) || EVEN[s])[k]).toBeGreaterThan(0);
+			if (pack) for (const k of kinds) for (const n of [1, 2]) expect(TAKES[pack][s][k + '-' + n][1], `${pack} ${s} ${k}`).toBeGreaterThan(0.03);
+		}
+	for (const table of Object.values(TAKES)) {
+		let end = 0.19;
+		for (const set of Object.values(table)) for (const [at, long] of Object.values(set)) {
+			expect(at).toBeGreaterThan(end); // in order, none inside another
+			end = at + long;
+		}
+	}
+});
+
+describe('the version that plays', () => {
+	it('is the choice of the thing, then of the scene, then the best one', () => {
+		for (const s of SOUNDING) expect(VERSIONS).toContain(BEST[s]);
+		expect(versionOf('wood', '', undefined)).toBe(BEST.wood);
+		expect(versionOf('wood', '', { versions: { wood: 'recorded' } })).toBe('recorded');
+		expect(versionOf('wood', 'mixed', { versions: { wood: 'recorded' } })).toBe('mixed');
+	});
+	/** as much of Web Audio as the kit uses; every number set on a node is kept */
+	function studio() {
+		/** @type {any[]} */
+		const nodes = [];
+		const param = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} });
+		const node = (/** @type {string} */ kind) => {
+			const n = { kind, gain: param(), frequency: param(), Q: param(), playbackRate: param(), detune: param(), connect: (/** @type {any} */ to) => to, start() {}, stop() {}, disconnect() {} };
+			nodes.push(n);
+			return n;
+		};
+		const buffer = (/** @type {number} */ _c, /** @type {number} */ length) => ({ length, duration: length / 8000, getChannelData: () => new Float32Array(length) });
+		return { nodes, ctx: /** @type {any} */ ({ sampleRate: 8000, currentTime: 0, createGain: () => node('gain'), createBiquadFilter: () => node('filter'), createBufferSource: () => node('source'), createOscillator: () => node('osc'), createBuffer: buffer }) };
+	}
+	it('asks for its own takes; until they are here the mixed one speaks', () => {
+		const asked = /** @type {string[]} */ ([]);
+		const { ctx } = studio();
+		const play = (/** @type {string} */ surface, /** @type {string} */ version, /** @type {string[]} */ here) => {
+			asked.length = 0;
+			return buildWorldSound(ctx, ctx.createGain(), { surface, kind: 'walk', version }, 0, (pack, _s, take) => {
+				if (!here.includes(pack)) return null;
+				asked.push(pack + '/' + take);
+				return ctx.createBuffer(1, 80, 8000);
+			}, () => 0.4);
+		};
+		expect(play('metal', 'recorded', ['recorded'])).toBeGreaterThan(0);
+		expect(asked.some((a) => a.startsWith('recorded/walk-'))).toBe(true);
+		expect(play('metal', 'recorded', [])).toBeGreaterThan(0); // made
+		expect(asked).toEqual([]);
+		play('wood', 'generated', ['base', 'wood']);
+		expect(asked.at(-1)).toMatch(/^wood\//);
+		play('wood', 'generated', ['base']);
+		expect(asked.at(-1)).toMatch(/^base\//);
+		expect(play('stone', 'recorded', [])).toBe(0);
+	});
+	it('pitch moves every surface, and softness takes the top off', () => {
+		for (const surface of SOUNDING) {
+			const sum = (/** @type {number} */ pitch) => {
+				const { ctx, nodes } = studio();
+				buildWorldSound(ctx, ctx.createGain(), { surface, kind: 'run', pitch }, 0, () => ctx.createBuffer(1, 80, 8000), () => 0.4);
+				return nodes.reduce((n, o) => n + (o.kind === 'source' ? o.playbackRate.value * 1000 : 0) + (o.kind === 'filter' ? o.frequency.value : 0), 0);
+			};
+			expect(sum(0.5), surface).toBeLessThan(sum(1));
+		}
+		const top = (/** @type {number} */ soft) => {
+			const { ctx, nodes } = studio();
+			buildWorldSound(ctx, ctx.createGain(), { surface: 'stone', kind: 'hit', soft }, 0, () => ctx.createBuffer(1, 80, 8000), () => 0.4);
+			return nodes.filter((n) => n.kind === 'filter' && n.type === 'lowpass').map((n) => n.frequency.value);
+		};
+		expect(top(0)).toEqual([]);
+		expect(top(1)[0]).toBeLessThan(500);
+	});
+});
+
+describe("the scene's own choices", () => {
+	it('keep only what is known and not usual; they live on when the switch is off; an old scene has none', () => {
+		expect(cleanSoundSet({ versions: { wood: 'recorded', lava: 'mixed', stone: 'best' }, quiet: ['self', 'ghosts'], more: 1 })).toEqual({ versions: { wood: 'recorded' }, quiet: ['self'] });
+		for (const none of [null, 'x', {}, { versions: {}, quiet: [] }, { versions: { wood: 'constructor' }, quiet: 'self' }]) expect(cleanSoundSet(none)).toBe(null);
+		expect('soundSet' in normalizeScenePhysics({ play: { walker: true } }).play).toBe(false);
+		expect(normalizeScenePhysics({ play: { soundSet: { quiet: ['players'] } } }).play.soundSet).toEqual({ quiet: ['players'] });
+	});
 });
 
 describe('the scene switch', () => {
@@ -103,6 +176,7 @@ describe('what travels', () => {
 		const say = (/** @type {any} */ surface) => ok({ type: 'objectparams', parameter: 'surface', uuid, surface });
 		expect(say({ type: 'wood' })).toBeTruthy();
 		expect(say(null)).toBeTruthy();
+		expect(say({ volume: 0.5, later: { x: 1 } })).toBeTruthy(); // a newer version's part does not cost the rest
 		for (const bad of ['wood', { type: 3 }, { type: 'x'.repeat(200) }, {}, [], undefined]) expect(say(bad)).toBeFalsy();
 	});
 	it('a contact carries a finite strength and a plain word', () => {

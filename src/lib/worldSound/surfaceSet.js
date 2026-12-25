@@ -3,9 +3,9 @@
 import { get } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../../stores/sceneStore';
 import { peers } from '../../stores/appStore';
-import { recordEntry } from '../history';
+import { beginHistoryBatch, endHistoryBatch, historyBatchOpen, recordEntry } from '../history';
 import { canEditObject, warnViewerReadOnly } from '../objectPermissions';
-import { SURFACE_TYPES, tagOf, tagWith } from './surfaces.js';
+import { cleanTag } from './surfaces.js';
 
 /** @param {string} uuid @param {(before: any) => any} change the next tag from the one there, null = none @returns {boolean} */
 function write(uuid, change) {
@@ -26,13 +26,19 @@ function write(uuid, change) {
 	return true;
 }
 /**
- * @param {string} uuid @param {string} type one of SURFACE_TYPES; anything else ('auto', '') takes the type off
- * @returns {boolean} whether the thing now has what was asked for
+ * Change parts of what things sound like: only the parts named; null (or the usual value) takes a part off. Several things are one undo step.
+ * @param {string | string[]} uuids @param {{type?: string | null, version?: string | null, steps?: {hash: string, name?: string} | null, hits?: {hash: string, name?: string} | null,
+ *   volume?: number | null, pitch?: number | null, soft?: number | null, walks?: boolean | null}} patch
+ * @returns {boolean} whether every thing now has what was asked for
  */
-export const setSurface = (uuid, type) => write(uuid, (before) => tagWith(SURFACE_TYPES.includes(type) ? type : '', before));
-
-/**
- * A sound of its own for steps and hits on this thing. @param {string} uuid @param {{hash: string, name?: string} | null} item a sound of the library, null = the kit again
- * @returns {boolean}
- */
-export const setOwnSound = (uuid, item) => write(uuid, (before) => tagWith(tagOf(before), { sound: item }));
+export function setSurface(uuids, patch) {
+	const list = Array.isArray(uuids) ? uuids : [uuids];
+	const all = () => list.map((uuid) => write(uuid, (before) => cleanTag({ ...before, ...patch }))).every(Boolean);
+	if (list.length < 2 || historyBatchOpen()) return all();
+	beginHistoryBatch();
+	try {
+		return all();
+	} finally {
+		endHistoryBatch(`Surface (${list.length})`);
+	}
+}

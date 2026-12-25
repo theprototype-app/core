@@ -1,4 +1,4 @@
-import { ownSoundOf } from './worldSound/surfaces.js';
+import { ownFilesOf } from './worldSound/surfaces.js';
 import { mapPreviewUrl } from './loadGuard.js';
 import { writable, get } from 'svelte/store';
 import { flowGraphs, allNodes } from '../stores/flowStore';
@@ -144,12 +144,12 @@ function compute() {
 		});
 	}
 	get(objectsGroup)?.traverse?.((/** @type {any} */ object) => {
-		// world sounds: a thing with a step and hit sound of its own
-		const own = ownSoundOf(object.userData?.surface);
-		if (own && !seenAudio.has(own)) {
-			seenAudio.add(own);
-			const item = itemByHash(own);
-			out.push({ id: 'audio:' + own, group: 'audio', name: String(object.userData.surface.sound.name || item?.name || 'sound').slice(0, 120), kind: 'audio', hash: own, itemId: item?.id ?? null, derived: false });
+		// world sounds: a thing with step or hit sounds of its own
+		for (const { hash, name } of ownFilesOf(object.userData?.surface)) {
+			if (seenAudio.has(hash)) continue;
+			seenAudio.add(hash);
+			const item = itemByHash(hash);
+			out.push({ id: 'audio:' + hash, group: 'audio', name: String(name || item?.name || 'sound').slice(0, 120), kind: 'audio', hash, itemId: item?.id ?? null, derived: false });
 		}
 		// UV2: one entry per TEXTURED SLOT. A multi-material mesh (imported
 		// .obj/.mtl, a merged mesh) used to be skipped entirely, so its textures

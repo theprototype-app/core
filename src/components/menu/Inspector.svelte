@@ -2688,6 +2688,7 @@
 				>
 					Steps and hits make sounds
 				</InsToggle>
+				{#if $scenePlay.worldSounds === true}<Lazy load={() => import('./inspector/shapeSections.js').then((m) => ({ default: m.SceneSoundsSection }))} />{/if}
 				<!-- 95 SM3: Share a moment for a PUBLISHED game's players (default off). In the editor
 				     everyone in Play may share; a play link / embed / export only when this is on. -->
 				<InsToggle

@@ -28,9 +28,57 @@ The cuts come from the site's public preview files, not from the original upload
 | Stone - Throwing pebbles | Vrymaa | https://freesound.org/s/734669/ | stone-light-1, stone-light-2 |
 | Stone on Stone Hit | xtra1 | https://freesound.org/s/858891/ | stone-hard-1, stone-hard-2 |
 
-Gravel, metal and water have no recordings: `kit.js` makes them from noise bursts, ringing bodies, grains and bubbles. The
-papers those parts follow are named at the top of that file. No generated (AI model) sound and no output of another sound
-program is in here.
+## The version "Recorded" of gravel, metal and water
 
-The levels in `EVEN` (kit.js) bring every set to the same loudness for its kind of step or hit (loudest 50 ms, high-passed at
+`takes-recorded.mp3` holds 30 more takes, cut and marked the same way, from these recordings. Licence of each: Creative Commons
+Zero 1.0, as stated on its page on 25 December 2026. ("Recorded" grass, wood and stone play the takes of `takes.mp3` as they are.)
+
+| Recording | Author on Freesound | Page | Used for |
+|---|---|---|---|
+| walking_in_gravel.wav | C-V | https://freesound.org/s/509253/ | gravel-walk |
+| Footsteps_Gravel+Dirt_5 | Joao_Janz | https://freesound.org/s/571959/ | gravel-run |
+| Feet Land On Gravel.wav | danhelbling | https://freesound.org/s/272376/ | gravel-land-1 |
+| Human jumping down to gravel w/ impact | DeqstersLab | https://freesound.org/s/819656/ | gravel-land-2 |
+| Gravel Impacts and Falls.wav | lolamadeus | https://freesound.org/s/179341/ | gravel-light, gravel-hard |
+| Footsteps On Metal | IENBA | https://freesound.org/s/834029/ | metal-walk |
+| Metal Grate Running | Oilcan03 | https://freesound.org/s/786977/ | metal-run |
+| Stomping on FireEscape.wav | RossBell | https://freesound.org/s/389433/ | metal-land |
+| item drop hard metal thin steel wire | MeanRaccoon | https://freesound.org/s/829695/ | metal-light |
+| Iron Hits.wav | Mrthenoronha | https://freesound.org/s/371353/ | metal-hard-1 |
+| Metal Impact 2 | Yoyodaman234 | https://freesound.org/s/334679/ | metal-hard-2 |
+| Walking in Puddles | pascalcolors | https://freesound.org/s/787465/ | water-walk |
+| Splashing Footsteps Shallow Water | ChristopherJngs | https://freesound.org/s/861369/ | water-run |
+| Splashing Stomps Impacts Shallow Water | ChristopherJngs | https://freesound.org/s/861370/ | water-land |
+| Water Splash | alegemaate | https://freesound.org/s/364700/ | water-light-1 |
+| Rock Splash | Fission9 | https://freesound.org/s/583348/ | water-light-2, water-hard-2 |
+| Rock Splash 8 | deadrobotmusic | https://freesound.org/s/609953/ | water-hard-1 |
+
+## The version "Generated"
+
+`takes-wood.mp3` and `takes-generated.mp3` were made with MOSS-SoundEffect 2.0 (OpenMOSS team), run on our own computer from short
+text prompts such as "footsteps on wood". Its code and weights are Apache-2.0 and it states no terms for what it makes
+(https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0, read on 25 December 2026). The takes were cut and levelled like the others.
+
+## The version "Mixed"
+
+Grass, wood and stone: the takes of `takes.mp3` with made grit around them. Gravel, metal and water have no recordings: `kit.js`
+makes them from noise bursts, ringing bodies, grains and bubbles. The papers those parts follow are named at the top of that file.
+No output of another sound program is in here.
+
+## Which version is the best one (`BEST` in surfaces.js)
+
+Two hearing models named the surface of every sound without knowing it, and two judges marked pictures of the sounds without
+knowing the version (25 December 2026). Score = the share named right / 10 + the mean mark; under half a point apart is a tie, and
+then the version that needs no extra file is taken. Nobody has compared them by ear yet.
+
+| | Mixed | Recorded | Generated | Best |
+|---|---|---|---|---|
+| Grass | 15.8 | 15.8 | 13.4 | Mixed |
+| Gravel | 17.8 | 14.9 | 12.6 | Mixed |
+| Wood | 14.5 | 14.7 | 17.0 | Generated |
+| Stone | 9.4 | 9.4 | 7.2 | Mixed |
+| Metal | 17.2 | 14.5 | 13.0 | Mixed |
+| Water | 17.2 | 14.8 | 9.0 | Mixed |
+
+The levels in `EVEN` and `EVEN_OF` (kit.js) bring every set to the same loudness for its kind of step or hit (loudest 50 ms, high-passed at
 100 Hz: walk -23, run -19, land -16, light -27, hard -14 dB). Measure them again when a recipe changes.

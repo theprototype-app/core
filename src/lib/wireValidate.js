@@ -383,8 +383,13 @@ const PARAM_SHAPES = {
 	cloth: (d) => isUuid(d.uuid) && smallBlock(d.cloth),
 	rope: (d) => isUuid(d.uuid) && smallBlock(d.rope),
 	breakable: (d) => isUuid(d.uuid) && smallBlock(d.breakable),
-	// what a thing sounds like: {type: a short word}, or null = Auto; an unknown word reads as Auto
-	surface: (d) => isUuid(d.uuid) && (d.surface === null || (smallBlock(d.surface) && (d.surface.type !== undefined || d.surface.sound !== undefined) && (d.surface.type === undefined || (typeof d.surface.type === 'string' && d.surface.type.length <= 24)) && (d.surface.sound === undefined || (typeof d.surface.sound?.hash === 'string' && d.surface.sound.hash.length <= 128 && (d.surface.sound.name === undefined || (typeof d.surface.sound.name === 'string' && d.surface.sound.name.length <= 120)))))),
+	// what a thing sounds like (worldSound/surfaces.js cleanTag), or null = Auto; an unknown word reads as Auto
+	surface: (d) => isUuid(d.uuid) && (d.surface === null || (smallBlock(d.surface) && Object.keys(d.surface).length > 0 && Object.entries(d.surface).every(([k, v]) => {
+		if (k === 'type' || k === 'version') return typeof v === 'string' && v.length <= 24;
+		if (k === 'steps' || k === 'hits') return typeof v?.hash === 'string' && v.hash.length <= 128 && (v.name === undefined || (typeof v.name === 'string' && v.name.length <= 120));
+		if (k === 'volume' || k === 'pitch' || k === 'soft') return Number.isFinite(v) && Math.abs(v) <= 100;
+		return k === 'walks' ? typeof v === 'boolean' : true; // a part of a newer version: dropped when it is stored
+	}))),
 	fluidEmitter: hasUuid,
 	flowPath: hasUuid,
 	portal: hasUuid,

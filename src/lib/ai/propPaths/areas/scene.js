@@ -35,6 +35,8 @@ function playValue(path) {
 	if (path === 'play.moments') return play?.moments === true;
 	if (path === 'play.walker') return play?.walker === true;
 	if (path === 'play.worldSounds') return play?.worldSounds === true;
+	if (path.startsWith('play.soundSet.versions.')) return play?.soundSet?.versions?.[path.split('.')[3]] ?? 'best';
+	if (path.startsWith('play.soundSet.steps.')) return !play?.soundSet?.quiet?.includes(path.split('.')[3]);
 	if (path === 'play.reach') return play?.reach ?? null;
 	if (path === 'play.spawn') return play?.spawn ?? null;
 	return at(play, path.slice('play.'.length));

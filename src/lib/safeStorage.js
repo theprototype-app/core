@@ -195,6 +195,16 @@ export function setItem(key, value) {
 	return false;
 }
 
+/** Is this key in REAL storage (so it is there after a reload)? A caller moving a value asks before it removes the
+ * original. @param {string} key @returns {boolean} */
+export function onDisk(key) {
+	try {
+		return (backing()?.getItem(key) ?? null) !== null;
+	} catch {
+		return false;
+	}
+}
+
 /** @param {string} key */
 export function removeItem(key) {
 	memory.delete(key);

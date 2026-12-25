@@ -513,12 +513,18 @@ export async function confirmClearScene(opts = {}) {
 	const count = get(objectsGroup)?.children.length ?? 0;
 	const parts = sw.sceneSetupParts();
 	const mods = sw.sceneUserModules();
-	const extra = parts.length > 0 || mods.length > 0;
-	const objectsLine = count
-		? count + ' object' + (count === 1 ? '' : 's') + ' will be removed for everyone in the session.'
+	// notes, a panel, a tempo: work with no name in the list below is still asked about, and Undo brings it back
+	const other = !count && !parts.length && !mods.length && (await import('./sessionFormat.js')).sceneHasWork();
+	const extra = parts.length > 0 || mods.length > 0 || other;
+	const notes = sw.sceneNoteCount();
+	const many = (/** @type {number} */ n, /** @type {string} */ word) => n + ' ' + word + (n === 1 ? '' : 's');
+	/** what goes in either answer: the objects and the notes */
+	const goes = [count ? many(count, 'object') : '', notes ? many(notes, 'note') : ''].filter(Boolean).join(' and ');
+	const objectsLine = goes
+		? goes + ' will be removed for everyone in the session.'
 		: 'There are no objects.';
 	const setupLine =
-		[parts.length ? 'Resets ' + parts.join(', ') : '', mods.length ? 'unloads ' + mods.map((m) => m.name).join(', ') : '']
+		[parts.length ? 'Resets ' + parts.join(', ') : other ? 'Removes the notes, panels and settings made for this scene' : '', mods.length ? 'unloads ' + mods.map((m) => m.name).join(', ') : '']
 			.filter(Boolean)
 			.join('; ') + '.';
 	if (blank) {
@@ -557,7 +563,7 @@ export async function confirmClearScene(opts = {}) {
 		return 'everything';
 	}
 	const left = extra ? [...parts, ...mods.map((m) => m.name)] : [];
-	if (!count) {
+	if (!count && !notes) {
 		// nothing to take back: only module content was cleared
 		await clearObjects();
 		if (left.length)
@@ -571,7 +577,7 @@ export async function confirmClearScene(opts = {}) {
 	offerClearUndo(
 		before,
 		[],
-		count + ' object' + (count === 1 ? '' : 's') + ' cleared.' + (left.length ? ' Still here: ' + left.join(', ') + '.' : ''),
+		goes + ' cleared.' + (left.length ? ' Still here: ' + left.join(', ') + '.' : ''),
 		// the old follow-up toast's offer rides the same card, after Undo
 		left.length
 			? [{ label: 'Clear those too', action: () => void clearEverythingUndoable(sw.sceneUserModules(), 'Scene cleared.') }]
@@ -610,17 +616,19 @@ async function snapshotForUndo() {
 /** Clear everything (sceneSwitch's path) and offer the Undo. @param {{id: string, name: string}[]} mods @param {string} text */
 async function clearEverythingUndoable(mods, text) {
 	const before = await snapshotForUndo();
+	const steps = (await import('./history')).holdHistory();
 	await sceneSwitch.clearSceneEverything(mods);
 	// sceneSwitch.unloadModules already says which modules went (with a Modules link)
-	offerClearUndo(before, mods, text);
+	offerClearUndo(before, mods, text, [], steps);
 }
 
 /**
  * @param {any} before the payload to put back (null = nothing to offer)
  * @param {{id: string}[]} mods modules the clear unloaded (re-enabled first)
  * @param {string} text @param {{label: string, action: () => void}[]} [actions]
+ * @param {(() => void) | null} [steps] brings the undo steps of the cleared scene back with it (null = as they are now)
  */
-function offerClearUndo(before, mods, text, actions = []) {
+function offerClearUndo(before, mods, text, actions = [], steps = null) {
 	if (!before) return;
 	offerUndo({
 		id: 'clear-scene',
@@ -630,7 +638,9 @@ function offerClearUndo(before, mods, text, actions = []) {
 		undo: async () => {
 			const { applySession, enableRequired } = await import('./sessions');
 			if (mods.length) await enableRequired(mods, { quiet: true });
+			const putBack = steps ?? (await import('./history')).holdHistory();
 			const ok = await applySession(before, { backup: false, workspace: false, quiet: true });
+			if (ok) putBack();
 			// a load restores notes locally only; the Clear removed them for everyone
 			if (ok) (await import('./annotationsHandler')).broadcastAllAnnotations();
 			return ok;

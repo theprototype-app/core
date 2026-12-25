@@ -89,7 +89,8 @@ export async function saveSceneOnHost(args = {}, ctx = {}) {
 	}
 	if (ctx.remote && at?.name) {
 		const { sceneAtRisk } = await import('./sceneOpenGuard');
-		if (!sceneAtRisk()) return { ok: true, name, file: at.name, hash: at.hash };
+		// `unsaved` / no hash = opened from a file or a saved session: no Library holds it yet
+		if (!at.unsaved && at.hash && !sceneAtRisk()) return { ok: true, name, file: at.name, hash: at.hash };
 	}
 	let folderId = null;
 	const want = String(args.folder ?? '').trim();

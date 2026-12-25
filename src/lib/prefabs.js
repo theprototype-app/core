@@ -4,12 +4,14 @@ import { renderOffscreen } from './render/offscreen.js';
 import { writable, get } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../stores/sceneStore';
 import { peers, showToast, inspectorClose } from '../stores/appStore';
+import { parkPosesAtBase } from './flowRuntime';
 import { recordObjectPresence, beginHistoryBatch, endHistoryBatch } from './history';
 import { patch as audioPatch, addCablesRemapped } from './audioPatch';
 import { selectObject } from './objectActions';
 import { parkEditOverlays, stripEditOverlays } from './editOverlays';
 import { draftsInSelection, isDraftUuid, liftLocalObjects, noteLocalObjectsExcluded } from './objectPermissions';
 import { idbGet, idbPut, idbDelete } from './idb';
+import { storedList } from './storedList.js';
 import { stampElementKeys, linkNode, linkRoot, elementKey, prefabPivot } from './prefabSync';
 import { graphOf } from '../stores/flowStore';
 import { serializeNode, serializeEdge } from './nodesHandler';
@@ -27,13 +29,12 @@ import { hasAnimatedImport, animatedImportPayload, animatedImportKind, animatedI
 export const prefabs = writable([]);
 
 const KEY = 'prefabs-v1';
-let loaded = false;
+const library = storedList({ key: KEY, store: prefabs, channel: 'tp-prefabs' });
 
 export async function loadPrefabs() {
-	if (loaded || typeof indexedDB === 'undefined') return;
-	loaded = true;
+	if (typeof indexedDB === 'undefined') return;
 	try {
-		prefabs.set((await idbGet(KEY)) ?? []);
+		await library.load(); // once; one that failed is tried again the next time
 	} catch (error) {
 		console.log('prefabs load failed', error);
 	}
@@ -41,7 +42,7 @@ export async function loadPrefabs() {
 
 async function persist() {
 	try {
-		await idbPut(KEY, get(prefabs));
+		await library.save();
 	} catch (error) {
 		console.log('prefabs persist failed', error);
 		showToast('Could not save the prefab library');
@@ -182,15 +183,31 @@ function stampCables(element, cables) {
 function buildPrefabElement(uuids, name, opts = {}) {
 	const all = (uuids ?? []).filter(Boolean);
 	const drafts = draftsInSelection(all);
-	if (!drafts) return buildPrefabElementInner(all, name, opts);
+	if (!drafts) return buildAtRest(all, name, opts);
 	noteLocalObjectsExcluded(drafts);
 	const list = all.filter((uuid) => !isDraftUuid(uuid));
 	if (!list.length) return null;
 	const lift = liftLocalObjects();
 	try {
-		return buildPrefabElementInner(list, name, opts);
+		return buildAtRest(list, name, opts);
 	} finally {
 		lift.restore();
+	}
+}
+
+/** Built from the authored poses, as a scene save is: never from the frame a playing clip or motion happens to show.
+ * @param {string[]} uuids @param {string} [name] @param {any} [opts] */
+function buildAtRest(uuids, name, opts) {
+	const compose = () => {
+		for (const uuid of uuids) get(objectsGroup)?.getObjectByProperty('uuid', uuid)?.updateWorldMatrix(true, true);
+	};
+	const unpose = parkPosesAtBase();
+	try {
+		compose();
+		return buildPrefabElementInner(uuids, name, opts);
+	} finally {
+		unpose();
+		compose();
 	}
 }
 
@@ -365,10 +382,12 @@ async function placeRig(prefab, twin) {
 	const still = (/** @type {string} */ why) => {
 		if (!twin.parent) return null;
 		recordObjectPresence('create', twin);
-		if (peer) peer.send({ type: 'object', element: twin.toJSON() });
+		if (peer) peer.send({ type: 'object', element: objectToJSON(twin) });
 		showToast('"' + (prefab.name || 'Prefab') + '" was placed as a still copy: ' + why);
 		return twin;
 	};
+	/** where the still copy was, once it is taken out @type {any} */
+	let lifted = null;
 	try {
 		const { itemByHash, itemBlob } = await import('./explorer');
 		const item = itemByHash(prefab.rig.hash);
@@ -384,6 +403,7 @@ async function placeRig(prefab, twin) {
 		const data = prefab.rig.data ?? {};
 		const pose = { pos: twin.position.toArray(), rot: [twin.rotation.x, twin.rotation.y, twin.rotation.z], scale: twin.scale.toArray() };
 		parent.remove(twin);
+		lifted = parent;
 		await applyObjectFile({ ...data, uuid, name, kind: prefab.rig.kind, buffer, ...pose, userData: { ...(data.userData ?? {}), ...link }, ...(parent !== get(objectsGroup) ? { parent: parent.uuid } : {}) });
 		const root = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
 		if (!root) {
@@ -397,6 +417,7 @@ async function placeRig(prefab, twin) {
 		return root;
 	} catch (error) {
 		console.log('prefab rig failed', error);
+		if (lifted && !get(objectsGroup)?.getObjectByProperty('uuid', twin.uuid)) lifted.add(twin);
 		return still('its rig file could not be read');
 	}
 }
@@ -473,7 +494,7 @@ export async function updatePrefab(id, uuids, opts = {}) {
  * `element` is plain JSON and `thumbnail` a dataURL string, so the snapshot is a value:
  * nothing it points at can be mutated out from under it.
  * @param {string} id
- * @returns {{id: string, element: any, graphs: any, thumbnail: string|null, updatedAt: number|null}|null}
+ * @returns {{id: string, element: any, graphs: any, rig?: any, thumbnail: string|null, updatedAt: number|null}|null}
  */
 export function prefabSnapshot(id) {
 	const entry = prefabById(id);
@@ -482,6 +503,7 @@ export function prefabSnapshot(id) {
 		id,
 		element: entry.element,
 		graphs: entry.graphs ?? null,
+		rig: entry.rig ?? null,
 		thumbnail: entry.thumbnail ?? null,
 		updatedAt: entry.updatedAt ?? null
 	};
@@ -495,7 +517,7 @@ export function prefabSnapshot(id) {
  * 37 R4: putting old bytes back is a NEW revision, never a step back in the count —
  * instances updated in between were placed from the revision being replaced, and their
  * overrides are measured against it.
- * @param {{id: string, element: any, graphs?: any, thumbnail: string|null, updatedAt: number|null}|null} snap
+ * @param {{id: string, element: any, graphs?: any, rig?: any, thumbnail: string|null, updatedAt: number|null}|null} snap
  */
 export async function restorePrefabBytes(snap) {
 	if (!snap?.id || !snap.element) return null;
@@ -511,8 +533,10 @@ export async function restorePrefabBytes(snap) {
 		rev: (entry.rev ?? 0) + 1
 	};
 	if (!next.graphs) delete next.graphs;
+	if (snap.rig) next.rig = snap.rig;
+	else if (snap.rig === null) delete next.rig;
 	if (next.updatedAt === null) delete next.updatedAt; // it had never been updated
-	prefabs.update((list) => list.map((p) => (p.id === snap.id ? next : p)));
+	prefabs.update((list) => list.map((p) => (p.id === snap.id ? { ...next, name: p.name } : p)));
 	await persist();
 	return next;
 }
@@ -733,7 +757,7 @@ export function instantiatePrefab(prefab, position) {
 		recordObjectPresence('create', object);
 		/** @type {any} */
 		const peer = get(peers);
-		if (peer) peer.send({ type: 'object', element: object.toJSON() });
+		if (peer) peer.send({ type: 'object', element: objectToJSON(object) });
 		if (cables.length) addCablesRemapped(cables, Object.fromEntries(uuidMap));
 	} finally {
 		if (cables.length) endHistoryBatch('Prefab ' + (prefab.name || ''));

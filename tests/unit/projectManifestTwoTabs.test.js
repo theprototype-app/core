@@ -69,3 +69,41 @@ describe('two tabs, one stored project', () => {
 		expect(Object.keys(store.get(KEY).scenes)).toEqual(['Kept']);
 	});
 });
+
+describe('opening a project replaces the stored one', () => {
+	const opened = (history = ['n1']) => pm.normalizeManifest({ name: 'New', scenes: { Arena: { history, pinned: [] } } });
+	it('the project before it is not back on disk, and same-named scenes do not mix', async () => {
+		store.set(KEY, { ...other(5, 'Old scene'), name: 'Old', scenes: { 'Old scene': { history: ['h1'], pinned: [] }, Arena: { history: ['old'], pinned: [] } } });
+		pm.manifestRestore(opened(), false);
+		expect(await pm.projectWritten()).toBe(true);
+		expect(Object.keys(store.get(KEY).scenes)).toEqual(['Arena']);
+		expect(store.get(KEY).scenes.Arena.history).toEqual(['n1']);
+	});
+
+	it('also when the first write fails: the next one replaces', async () => {
+		store.set(KEY, other(5, 'Old scene'));
+		fail.get = true;
+		pm.manifestRestore(opened(), false);
+		expect(await pm.projectWritten()).toBe(false);
+		fail.get = false;
+		pm.publishSceneVersion('Arena', 'n2');
+		await pm.projectWritten();
+		expect(Object.keys(store.get(KEY).scenes)).toEqual(['Arena']);
+	});
+
+	it('also when the opened project is empty', async () => {
+		store.set(KEY, other(5, 'Old scene'));
+		pm.manifestRestore(pm.normalizeManifest({}), false);
+		await pm.projectWritten();
+		expect(Object.keys(store.get(KEY).scenes)).toEqual([]);
+	});
+
+	it('the write after it merges again', async () => {
+		pm.manifestRestore(opened(), false);
+		await pm.projectWritten();
+		store.set(KEY, other(Date.now() + 60_000));
+		pm.publishSceneVersion('Arena', 'n3');
+		await pm.projectWritten();
+		expect(Object.keys(store.get(KEY).scenes).sort()).toEqual(['Arena', 'Other tab']);
+	});
+});

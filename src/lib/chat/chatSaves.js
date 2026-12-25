@@ -153,6 +153,7 @@ export async function viewLog(key) {
 
 /** forget one scene's saved log on this device @param {string} key */
 export async function deleteLog(key) {
+	await readIndexes();
 	await idbDelete(LOG_PREFIX + key).catch(() => {});
 	const index = get(sessionLogs).filter((l) => l.key !== key);
 	sessionLogs.set(index);
@@ -209,6 +210,7 @@ async function dropAiChats(ids) {
 
 /** forget one provider chat on this device @param {string} id */
 export async function deleteAiChat(id) {
+	await readIndexes();
 	aiChats.set(get(aiChats).filter((r) => r.id !== id));
 	await safePut(AI_INDEX, get(aiChats));
 	await dropAiChats([id]);
@@ -343,6 +345,17 @@ export async function continueAiChat(id) {
 
 let started = false;
 
+/** @type {Promise<void> | null} */
+let indexesRead = null;
+/** the two lists as stored, once: a delete before the chat window ever opened must not write an empty list back */
+function readIndexes() {
+	return (indexesRead ??= (async () => {
+		const [logIndex, aiIndex] = await Promise.all([safeGet(LOG_INDEX), safeGet(AI_INDEX)]);
+		if (Array.isArray(logIndex)) sessionLogs.set(logIndex.filter((r) => r && typeof r.key === 'string'));
+		if (Array.isArray(aiIndex)) aiChats.set(aiIndex.filter((r) => r && typeof r.id === 'string'));
+	})());
+}
+
 /**
  * Start saving (idempotent). `providerLabel` names the provider a new chat is with.
  * @param {{providerLabel?: () => string}} [opts]
@@ -350,9 +363,7 @@ let started = false;
 export async function startChatSaves(opts = {}) {
 	if (started) return;
 	started = true;
-	const [logIndex, aiIndex] = await Promise.all([safeGet(LOG_INDEX), safeGet(AI_INDEX)]);
-	if (Array.isArray(logIndex)) sessionLogs.set(logIndex.filter((r) => r && typeof r.key === 'string'));
-	if (Array.isArray(aiIndex)) aiChats.set(aiIndex.filter((r) => r && typeof r.id === 'string'));
+	await readIndexes();
 
 	// names on the roster, remembered so a saved line keeps its author's name after they leave
 	userdata.subscribe((rows) => {

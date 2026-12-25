@@ -487,6 +487,9 @@ export default defineConfig({
 						// sdk/refs), and in coat-record it brought all the records along. boot-frame.cjs counts what a start fetches.
 						{ name: 'water-actions', priority: 52, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/]water[\\/]waterActions\.js$/ },
 						{ name: 'coat-record', priority: 51, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](hair[\\/](hairCore|hairActions)|fur[\\/](furCore|furActions)|weather[\\/](rainMath|rainPresets|wetActions)|storm[\\/]stormPresets|hudArrange)\.js$/ },
+						// what the Cinematic view is doing, a small store the fur reads and so do photo mode, the shadow levels, the preview and
+						// more: a file of its own (as before the fur read it), or each of them fetches all of scene-effects to reach it.
+						{ name: 'cinematic-store', priority: 52, test: /[\\/]src[\\/]lib[\\/]cinematic[\\/]cinematicStore\.js$/ },
 						{ name: 'scene-effects', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](fogShader|storm[\\/](stormRuntime|thunder)|weather[\\/](wetRuntime|wetMirror|wetShader|wetSources|rainFall)|hair[\\/](hairRuntime|hairStrands|hairShader|strandsCore)|fur[\\/](furRuntime|furShader|coatCore)|relief[\\/](reliefRuntime|reliefShader))\.js$/ },
 						// boot-diet (files: group, never add): 20 tiny editor-only modules of 0.3-3 KB, one lazy file (scripts/editor-bits.cjs has the rules)
 						{ name: 'editor-bits', priority: 50, includeDependenciesRecursively: true, test: createRequire(import.meta.url)('./scripts/editor-bits.cjs').EDITOR_BITS_TEST },

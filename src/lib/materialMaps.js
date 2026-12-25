@@ -23,8 +23,8 @@ import { linkedEdit, linkedOthers } from './slotDraw.js'; // 105-slots LINK (the
  * @param {string[]} uuids @param {number} slot @returns {[string, number][]}
  */
 function withLinked(uuids, slot) {
-	/** @type {[string, number][]} */
 	uuids = uuids.filter((u) => !refusePart(objectOf(u)));
+	/** @type {[string, number][]} */
 	const out = uuids.map((u) => [u, slot]);
 	const seen = new Set(out.map(([u, s]) => u + ':' + s));
 	for (const uuid of uuids)

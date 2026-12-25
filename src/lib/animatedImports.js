@@ -1029,7 +1029,7 @@ export function copyAnimatedImports(twins) {
 	for (const [from, to] of twins) {
 		const bytes = fileBytes.get(from.uuid);
 		const record = mixers.get(from.uuid);
-		if (!bytes || record?.mixer.getRoot() !== from) continue;
+		if (!bytes || !record || record.mixer.getRoot() !== from) continue;
 		const state = get(animatedObjects)[from.uuid];
 		/** @type {Map<any, any>} */
 		const rest = new Map();
@@ -2304,7 +2304,7 @@ export function keepImports(root) {
 	if (applied) void import('./humanoid/humanoidRig.js').then((m) => m.keepAppliedClips(models));
 	for (const o of models) {
 		const record = mixers.get(o.uuid);
-		if (record?.mixer.getRoot() !== o) continue;
+		if (!record || record.mixer.getRoot() !== o) continue;
 		keptImports.set(o, { bytes: /** @type {any} */ (fileBytes.get(o.uuid)), kind: animatedImportKind(o.uuid), clips: ownClipsOf(record), rest: record.rest, rows: restRows.get(o.uuid), state: get(animatedObjects)[o.uuid] });
 	}
 }
@@ -2342,7 +2342,13 @@ const rigEdits = new Map();
  */
 export function replaceAnimatedBytes(uuid, bytes, opts = {}) {
 	const job = (rigEdits.get(uuid) ?? Promise.resolve()).then(() => replaceBytesNow(uuid, bytes, opts));
-	const done = job.catch(() => {}).then(() => rigEdits.get(uuid) === done && rigEdits.delete(uuid));
+	/** @type {Promise<void>} */
+	const done = job.then(
+		() => {},
+		() => {}
+	).then(() => {
+		if (rigEdits.get(uuid) === done) rigEdits.delete(uuid);
+	});
 	rigEdits.set(uuid, done);
 	return job;
 }

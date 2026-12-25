@@ -3,7 +3,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 /** @type {any} */ (globalThis).self = globalThis;
-const disk = vi.hoisted(() => ({ map: new Map(), /** @type {null | (() => void)} */ onPut: null }));
+const disk = vi.hoisted(() => ({ map: new Map(), onPut: /** @type {any} */ (null) }));
 vi.mock('../../src/lib/idb.js', () => ({
 	idbGet: async (/** @type {string} */ k) => disk.map.get(k),
 	idbPut: async (/** @type {string} */ k, /** @type {any} */ v) => (disk.onPut?.(), void disk.map.set(k, v)),

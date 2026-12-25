@@ -1,4 +1,4 @@
-// @ts-nocheck — a hand-made storage stands in for the browser's
+// @ts-nocheck: a hand-made storage stands in for the browser's
 // A game save that the browser could not store is never reported as saved, and the save it was meant to
 // replace stays on disk.
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest';

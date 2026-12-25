@@ -1,4 +1,4 @@
-// @ts-nocheck — scene fixtures built ad hoc (the checkJs rule for test fixtures)
+// @ts-nocheck: scene fixtures built ad hoc (the checkJs rule for test fixtures)
 // A scene file carries the files ITS payload names: every kind of picture and model reference, and for a saved
 // entry (Sessions > Download) the files of that entry.
 import { describe, it, expect, vi, beforeAll } from 'vitest';

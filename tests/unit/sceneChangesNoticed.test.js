@@ -1,4 +1,4 @@
-// @ts-nocheck — scene fixtures built ad hoc (the checkJs rule for test fixtures)
+// @ts-nocheck: scene fixtures built ad hoc (the checkJs rule for test fixtures)
 // Work that touches no object counts as work: a panel or an embed list makes the scene changed, a scene with only a
 // menu, a note or a panel is asked about before another one opens, and a scene without a look opens without one.
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';

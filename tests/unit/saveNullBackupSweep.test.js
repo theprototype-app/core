@@ -74,6 +74,7 @@ vi.mock('../../src/lib/sceneLoader', async () => {
 });
 vi.mock('../../src/lib/sceneIdentity', () => ({ recomputeSceneDirty: () => h.dirty }));
 vi.mock('../../src/lib/confirmDialog', () => ({ showChoice: async () => h.choice }));
+vi.mock('../../src/lib/sceneSwitch', () => ({ sceneHasWork: () => true }));
 vi.mock('../../src/lib/explorer', () => ({ activeFolder: writable(null) }));
 vi.mock('../../src/lib/peerScenes', () => ({ peerScenes: writable({}) }));
 

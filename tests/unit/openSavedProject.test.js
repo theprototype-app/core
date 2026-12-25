@@ -1,4 +1,4 @@
-// @ts-nocheck — scene fixtures built ad hoc (the checkJs rule for test fixtures)
+// @ts-nocheck: scene fixtures built ad hoc (the checkJs rule for test fixtures)
 // Sessions > Open project: the library on this device leaves only when the project really opens, and
 // "Save project" carries the old scene versions that opening (or "Save mine first") then deletes.
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';

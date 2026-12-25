@@ -33,7 +33,7 @@ vi.mock('../../src/lib/confirmDialog', () => ({
 vi.mock('../../src/lib/explorer', () => ({ activeFolder: { subscribe: (fn) => (fn(null), () => {}) } }));
 vi.mock('../../src/lib/peerScenes', () => ({ peerScenes: { subscribe: (fn) => (fn({}), () => {}) } }));
 vi.mock('../../src/stores/appStore', () => ({ showToast: () => {} }));
-vi.mock('../../src/stores/sceneStore', () => ({ objectsGroup: { subscribe: (fn) => (fn({ children: [{}] }), () => {}) } }));
+vi.mock('../../src/lib/sceneSwitch', () => ({ sceneHasWork: () => true }));
 
 const guard = await import('../../src/lib/sceneOpenGuard.js');
 

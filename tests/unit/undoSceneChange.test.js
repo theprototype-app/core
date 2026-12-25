@@ -1,4 +1,4 @@
-// @ts-nocheck — scene fixtures built ad hoc (the checkJs rule for test fixtures)
+// @ts-nocheck: scene fixtures built ad hoc (the checkJs rule for test fixtures)
 // Undo stays inside the scene that is open: opening another one forgets the steps of the one before, and the Undo
 // after Clear scene brings the steps back together with the scene.
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';

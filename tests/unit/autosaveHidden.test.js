@@ -1,4 +1,4 @@
-// @ts-nocheck — scene fixtures built ad hoc (the checkJs rule for test fixtures)
+// @ts-nocheck: scene fixtures built ad hoc (the checkJs rule for test fixtures)
 // The crash copy holds hidden objects too, and they come back hidden. What only this screen hides (isolation)
 // comes back shown.
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';

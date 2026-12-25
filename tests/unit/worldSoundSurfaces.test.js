@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { BEST, SURFACE_TYPES, SOUNDING, VERSIONS, cleanSoundSet, surfaceInWords, surfaceOf, surfaceOfColor, tagOf, versionOf } from '../../src/lib/worldSound/surfaces.js';
 import { EVEN, EVEN_OF, buildWorldSound } from '../../src/lib/worldSound/kit.js';
 import { TAKES, packOf } from '../../src/lib/worldSound/takes.js';
+import { PLAIN, stepHeard, tuned } from '../../src/lib/worldSound/tuned.js';
 import { STARTER_PRESETS } from '../../src/lib/materialPresetsCore.js';
 import { normalizeScenePhysics, NEW_SCENE_PHYSICS, scenePhysicsRestore, scenePhysicsSnapshot } from '../../src/lib/scenePhysics.js';
 import { validateWireMessage } from '../../src/lib/wireValidate.js';
@@ -144,6 +145,35 @@ describe('the version that plays', () => {
 		};
 		expect(top(0)).toEqual([]);
 		expect(top(1)[0]).toBeLessThan(500);
+	});
+});
+
+describe('one step or hit, as it is set', () => {
+	it('loudness and pitch multiply what the hit itself says; steps and hits have a sound of their own each', () => {
+		const set = { ...PLAIN, volume: 0.5, pitch: 12, soft: 0.3, steps: 'steps-file', hits: 'hits-file' };
+		expect(tuned({ surface: 'wood', kind: 'hit', level: 0.8, pitch: 1.5 }, set, undefined)).toEqual({ sound: { surface: 'wood', kind: 'hit', level: 0.4, pitch: 3, soft: 0.3, version: BEST.wood }, file: 'hits-file' });
+		for (const kind of /** @type {const} */ (['walk', 'run', 'land'])) expect(tuned({ surface: 'wood', kind }, set, undefined)?.file).toBe('steps-file');
+		expect(tuned({ surface: 'wood', kind: 'walk' }, PLAIN, { versions: { wood: 'recorded' } })).toEqual({ sound: { surface: 'wood', kind: 'walk', level: 1, pitch: 1, soft: 0, version: 'recorded' }, file: '' });
+	});
+	it('loudness 0, Silent and no surface are not heard', () => {
+		expect(tuned({ surface: 'wood', kind: 'hit' }, { ...PLAIN, volume: 0 }, undefined)).toBe(null);
+		for (const surface of ['silent', '']) expect(tuned({ surface, kind: 'hit' }, PLAIN, undefined)).toBe(null);
+	});
+	it('each kind of walker can be left out by the scene, one walking thing by itself or its group', () => {
+		const wolf = box('Wolf');
+		const all = () => [stepHeard('player', null, set), stepHeard('player:ann', box(), set), stepHeard(wolf.uuid, wolf, set)];
+		/** @type {any} */
+		let set;
+		expect(all()).toEqual([true, true, true]);
+		set = { quiet: ['self'] };
+		expect(all()).toEqual([false, true, true]);
+		set = { quiet: ['players', 'creatures'] };
+		expect(all()).toEqual([true, false, false]);
+		set = undefined;
+		const pack = new THREE.Group();
+		pack.add(wolf);
+		pack.userData.surface = { walks: false };
+		expect(all()).toEqual([true, true, false]);
 	});
 });
 

@@ -23,8 +23,9 @@ import { sceneClearHandlers } from '../sdk/registries.js';
 import { buildWorldSound, softened } from './kit.js';
 import { OWN_SECONDS, ownSounds, secondsOf } from './ownSounds.js';
 import { loadTakes, packOf, takeOf, takesHere } from './takes.js';
-import { cleanTag, surfaceOf, surfaceOfColor, tuningOf, versionOf } from './surfaces.js';
+import { surfaceOf, surfaceOfColor, tuningOf, versionOf } from './surfaces.js';
 import { scenePhysicsState_ } from '../scenePhysics';
+import { PLAIN, stepHeard, tuned } from './tuned.js';
 import { footfall, kinks, paces, pitchOf, strengthOf, RUN_FROM } from './motion.js';
 import { worldSoundVolume } from './volume.js';
 
@@ -124,8 +125,6 @@ function buildOwn(ctx, dest, buffer, sound, t) {
 	return seconds;
 }
 
-/** a thing nobody has set anything on @type {Tuning} */
-const PLAIN = Object.freeze({ version: '', steps: '', hits: '', volume: 1, pitch: 0, soft: 0 });
 /** the scene's own choices (Configure Scene, Play) */
 const soundSet = () => get(scenePhysicsState_).play.soundSet;
 
@@ -135,10 +134,9 @@ const soundSet = () => get(scenePhysicsState_).play.soundSet;
  * @param {Tuning} [tuning] how the thing it lands on (a hit: the thing that rings) is set @returns {boolean}
  */
 export function playSound(raw, at, tuning = PLAIN) {
-	if (mute || raw.surface === 'silent' || !raw.surface || tuning.volume <= 0) return false;
-	const version = versionOf(raw.surface, tuning.version, soundSet());
-	const sound = { ...raw, version, soft: tuning.soft, level: (raw.level ?? 1) * tuning.volume, pitch: (raw.pitch ?? 1) * Math.pow(2, tuning.pitch / 12) };
-	const file = raw.kind === 'hit' ? tuning.hits : tuning.steps;
+	const what = mute ? null : tuned(raw, tuning, soundSet());
+	if (!what) return false;
+	const { sound, file } = what;
 	if (sfxLevel() <= 0 || get(worldSoundVolume) <= 0) {
 		stats.quiet++;
 		return false;
@@ -187,7 +185,7 @@ export function playSound(raw, at, tuning = PLAIN) {
 		}
 		tail.connect(outlet());
 		const mine = file ? own.get(file) : null;
-		if (!mine) void loadTakes(ctx, packOf(sound.surface, version));
+		if (!mine) void loadTakes(ctx, packOf(sound.surface, sound.version));
 		const seconds = mine ? buildOwn(ctx, gain, mine, sound, t + 0.003) : buildWorldSound(ctx, gain, sound, t + 0.003, takeOf);
 		if (!seconds) {
 			tail.disconnect();
@@ -365,18 +363,11 @@ function follow(group, now) {
 
 // ---- steps ------------------------------------------------------------------------------------------------------------
 
-/** a walking thing with "Makes steps" off, on itself or on its group @param {any} root */
-function walksQuietly(root) {
-	for (let o = root; o; o = o.parent) if (cleanTag(o.userData?.surface)?.walks === false) return true;
-	return false;
-}
 /** @param {Step} s @param {{x: number, y: number, z: number} | null} at @param {number} [size] of the walker, 1 = a person @param {any} [root] the walking thing */
 function step(s, at, size = 1, root = null) {
 	stats.steps++;
 	listeners.step?.(s);
-	// the scene, or the walking thing itself, may say it is not heard walking
-	const kind = s.who === 'player' ? 'self' : s.who.startsWith('player:') ? 'players' : 'creatures';
-	if (soundSet()?.quiet?.includes(kind) || (root && walksQuietly(root))) return;
+	if (!stepHeard(s.who, root, soundSet())) return;
 	const level = (at ? 0.9 : 0.55) * (s.kind === 'land' ? Math.min(1, s.speed / 7 + 0.35) : 1) * Math.min(1.3, Math.max(0.25, size));
 	playSound({ surface: s.surface, kind: s.kind, level, pitch: Math.min(1.4, Math.max(0.8, Math.pow(size, -0.25))) }, at, s.tuning);
 }

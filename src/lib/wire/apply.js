@@ -7,7 +7,7 @@ import { loadSoft } from '../softbody/softProps.js';
 import { busyHooks, heardBeforeHeal } from '$lib/lockHeld'; // plan 90 A2
 import { sessionNow } from '$lib/sessionClock';
 import { stampsClearedAt, editedAt, KNOWN_SENT } from '$lib/editStamps'; // an agent's drop-time edits
-import { sendObjects, lockRestore, userData, spectator, cameraSettings, createObject, objectParameters, applyClearScene, deleteObject, colorObject, createLoader, handleDisconnected } from '../commandsHandler.svelte';
+import { sendObjects, lockRestore, userData, spectator, cameraSettings, createObject, objectParameters, applyClearScene, deleteObject, dropQueuedObject, colorObject, createLoader, handleDisconnected } from '../commandsHandler.svelte';
 import { createGroup, changeName, moveGeometry, moveCamera } from '$lib/geometries.svelte';
 import { applySeed } from '$lib/sessionSeedSync.js';
 import { markLatticesDirty } from '$lib/lattice/latticeMark.js'; // 111 deform
@@ -852,6 +852,7 @@ export const APPLY = {
 		noteSceneClearedBy(conn.peer, held); // 141.186: a proposal's load arrived, its accept is settled
 	},
 	delete(self, conn, data, dispatch) {
+		dropQueuedObject(data.uuid); // made and removed while a big load is still landing
 		deleteObject(data.uuid);
 		forgetArriving(data.uuid); // its file may still be being read
 		// 59 T1: a model REPLACED in place — the add that follows reuses this uuid, so the
@@ -1191,7 +1192,7 @@ export const APPLY = {
 		applyAnnotation(data);
 	},
 	annotations(self, conn, data, dispatch) {
-		applyAnnotationsSnapshot(data.annotations);
+		applyAnnotationsSnapshot(data.annotations, conn);
 	},
 	getannotations(self, conn, data, dispatch) {
 		if (sameRoomOrUnknown(conn.peer)) sendAnnotations(data.sender);

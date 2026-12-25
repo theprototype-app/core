@@ -553,7 +553,7 @@
 				);
 			return;
 		}
-		const bytes = await exportSessionZip(payload);
+		const bytes = await exportSessionZip(payload, { assets: true, packs: false, flow: true, saved: true });
 		saveBlob(
 			new Blob([/** @type {BlobPart} */ (bytes)], { type: containerType('.tpscene') }),
 			safe + '.tpscene'

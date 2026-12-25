@@ -3,7 +3,7 @@ import { filmSeconds } from './filmClock.js';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 import { writable, get } from 'svelte/store';
 import { easeSegment, sampleLegacyKeys } from './curveCore.js'; // 102 M8: one evaluation
-import { objectsGroup } from '../stores/sceneStore';
+import { objectsGroup, TControls } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
 import { syncedAnimations } from '../stores/flowStore';
 import {
@@ -850,6 +850,34 @@ function rebaseIfMoved(uuid, object, clip) {
 /** The position `poseAt` last wrote per object — the reference rebaseIfMoved
  * compares against. @type {Map<string, number[]>} */
 const posedPositions = new Map();
+/** its rotation and size at that moment @type {Map<string, {rot: number[], scale: number[]}>} */
+const posedTurns = new Map();
+/** What stands now was put there by a clip (or is recorded in it): no move of the user's. @param {any} object */
+function notePosed(object) {
+	posedPositions.set(object.uuid, object.position.toArray());
+	posedTurns.set(object.uuid, { rot: object.rotation.toArray().slice(0, 3), scale: object.scale.toArray() });
+}
+
+/**
+ * The gizmo wrote the transform of an object whose clip stands still, and nobody told the clip: a save would put the
+ * object back at the old base and store that. What differs from the last written pose is the user's, so it becomes the
+ * base (as an edit does, adoptEditedPose). Not in the middle of a drag: auto-key still measures that one.
+ * @param {string} uuid @param {any} object
+ */
+function adoptMoved(uuid, object) {
+	const pos = posedPositions.get(uuid);
+	const turn = posedTurns.get(uuid);
+	/** @type {any} */
+	const gizmo = get(TControls);
+	if (!pos || !turn || get(playback)[uuid]?.playing || (gizmo?.dragging && gizmo.object === object)) return;
+	const differs = (/** @type {number[]} */ a, /** @type {any[]} */ b) => a.some((v, i) => Math.abs(v - b[i]) > 1e-4);
+	const changed = {
+		pos: differs(pos, object.position.toArray()),
+		rot: differs(turn.rot, object.rotation.toArray()),
+		scale: differs(turn.scale, object.scale.toArray())
+	};
+	if (changed.pos || changed.rot || changed.scale) adoptEditedPose(uuid, changed);
+}
 
 /**
  * F6: the base an ONION-SKIN ghost should be posed from — the stored base while a
@@ -917,6 +945,7 @@ function releaseBase(uuid) {
 	if (object) restoreBase(object, base);
 	bases.delete(uuid);
 	posedPositions.delete(uuid); // nothing is posed any more (rebaseIfMoved)
+	posedTurns.delete(uuid);
 	resumeAnimation(uuid); // released pose becomes the new flow base (no-op if untracked)
 }
 
@@ -1170,7 +1199,7 @@ export function poseAt(obj, clip, seconds, base) {
 	if (base?.follows) base.driven = keyed;
 	// remember what we wrote, so a later play/scrub can tell the difference between
 	// "the preview put it there" and "the user dragged it" (rebaseIfMoved)
-	posedPositions.set(obj.uuid, obj.position.toArray());
+	notePosed(obj);
 }
 
 // --- replication -------------------------------------------------------------
@@ -2380,7 +2409,7 @@ export function captureAutoKey(uuid, seconds) {
 	// ...and the drag has just been ABSORBED into the clip, so it is no longer an
 	// unrecorded user move: without this the next scrub would treat it as one and
 	// re-anchor the whole clip onto it (rebaseIfMoved)
-	posedPositions.set(uuid, object.position.toArray());
+	notePosed(object);
 	return writes.length;
 }
 
@@ -2472,7 +2501,7 @@ export function keyChannelsNow(uuid, channels, seconds) {
 		endAnimGesture();
 	}
 	// the edit is now IN the clip, not an unrecorded move: the next scrub must not re-anchor onto it
-	posedPositions.set(uuid, object.position.toArray());
+	notePosed(object);
 	if (first) animFocus.set({ uuid, trackId: first });
 	return first;
 }
@@ -2648,6 +2677,7 @@ export function dropAllAnimations() {
 	// (another version of this scene) must keep the place its own file gives it
 	bases.clear();
 	posedPositions.clear();
+	posedTurns.clear();
 }
 
 // --- transport ---------------------------------------------------------------
@@ -2952,10 +2982,14 @@ export function parkAuthoredAtBase() {
 	const parked = [];
 	/** @type {any[]} */
 	const nodes = [];
+	/** where an object with a clip that stands still was: it goes back exactly there @type {Map<string, any>} */
+	const stood = new Map();
 	for (const [uuid, base] of bases) {
 		const object = objectFor(uuid);
 		if (!object) continue;
 		followNow(uuid); // a save keeps an edit made since the last pose (it used to park the object back at the stale base)
+		adoptMoved(uuid, object);
+		if (!get(playback)[uuid]?.playing) stood.set(uuid, { pos: object.position.toArray(), rot: object.rotation.toArray(), scale: object.scale.toArray() });
 		restoreBase(object, base);
 		parked.push(uuid);
 		nodes.push(object, ...(base.nodes?.keys() ?? []));
@@ -2972,6 +3006,13 @@ export function parkAuthoredAtBase() {
 			if (!p || !clip || !object || !base) continue;
 			const elapsed = elapsedOf(p, syncedNow());
 			poseAt(object, clip, clipSecondsFor(clip, elapsed, !!p.reverse, p), base);
+			const was = p.playing ? null : stood.get(uuid);
+			if (!was) continue;
+			object.position.fromArray(was.pos);
+			object.rotation.fromArray(was.rot);
+			object.scale.fromArray(was.scale);
+			object.updateMatrix();
+			notePosed(object);
 		}
 	}, { nodes });
 }

@@ -4,6 +4,7 @@
 // surface: points two parts share get one weight, loose bits (eyes, claws, hair cards) ride on the skin under them, a bone
 // may carry limits (planes it fades in behind), and a joint is as soft as the limb is thick.
 
+import { bladeSkin } from './bladeSkin.js';
 import { mendBends, testBends } from './bendMend.js';
 
 const EPS = 1e-9;
@@ -334,6 +335,8 @@ export function bodyWeights(parts, bones, opts = {}) {
 		const was1 = spine.reduce((x, j) => x + cur[a + j], 0) || 1;
 		spine.forEach((j, i) => { cur[a + j] = (cur[a + j] / was1 * (1 - f) + Math.max(0, 1 - Math.abs(at - i)) * f) * all; });
 	}
+	// before the easing and the mending, so both see it
+	bladeSkin({ Q, cur, B, bones, points: body });
 	/** the limbs with their helpers: helper k is bone B + k */
 	const ladders = (opts.halves ?? []).length ? (opts.ladders ?? []).map((/** @type {number[]} */ L) => L.map((j) => { const k = opts.halves.indexOf(j); return { j, h: k < 0 ? -1 : B + k }; })).filter((L) => L.some((r) => r.h >= 0)) : [], all = B + (opts.halves?.length ?? 0), row = new Float32Array(all);
 	/** what the bones and helpers hold of a point, a limb on two rungs beside each other at most, into `row` */

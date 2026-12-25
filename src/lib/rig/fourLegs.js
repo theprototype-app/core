@@ -4,8 +4,8 @@
 // closed skin does not tear at the jaw, the ears and the tail. Works for any facing: forward is read from the points.
 
 /** @typedef {{at: number[], dir: number[], soft: number}} Limit   the bone fades in over `soft` behind the plane at `at`, facing `dir` */
-/** @typedef {{name: string, parent: string | null, head: number[], tail: number[], limits?: Limit[], wins?: number, ear?: boolean, tube?: number[], limb?: boolean, chain?: number, radius?: number}} BodyBone
- *   wins = takes its skin before the body's bones; tube = [full, none] in limb radiuses; limb = shares its root with the trunk by thickness */
+/** @typedef {{name: string, parent: string | null, head: number[], tail: number[], limits?: Limit[], wins?: number, ear?: boolean, tube?: number[], limb?: boolean, blade?: boolean, chain?: number, radius?: number}} BodyBone
+ *   wins = takes its skin before the body's bones; tube = [full, none] in limb radiuses; limb = shares its root with the trunk by thickness; blade = the skin over the shoulder blade goes with it (bladeSkin.js) */
 
 export const FOUR_LEG_POINTS = Object.freeze(['nose', 'skull', 'earBase', 'earTip', 'neckBase', 'shoulder', 'elbow', 'wrist', 'frontPaw', 'frontToe', 'hip', 'knee', 'hock', 'hindPaw', 'hindToe']);
 
@@ -89,7 +89,7 @@ export function fourLegBones(p) {
 				// the leg hands over to the body between its first joint and the next one
 				// (a belly can hang as low as the elbow: the foot's bones start under it, on the shin)
 				limits.push(i < 2 ? { at: add(q[0], first.dir, -first.reach * (i ? 0.12 : 0.35)), dir: first.dir, soft: first.reach * (i ? 0.75 : 0.85) } : { at: mix(q[1], q[2], 0.15), dir: second.dir, soft: second.reach * 0.35 });
-				B(tag + names[i] + S, i ? tag + names[i - 1] + S : par, q[i], q[i + 1], { wins: 30, limits, limb: true, ...(i < 2 ? { tube: [1.6, 3.4] } : {}) });
+				B(tag + names[i] + S, i ? tag + names[i - 1] + S : par, q[i], q[i + 1], { wins: 30, limits, limb: true, ...(i < 2 ? { tube: [1.6, 3.4] } : {}), ...(tag === 'F' && !i && first.dir[1] === -1 ? { blade: true } : {}) });
 			}
 		};
 		leg('F', 'Chest', [p.shoulder, p.elbow, p.wrist, p.frontPaw, p.frontToe]);

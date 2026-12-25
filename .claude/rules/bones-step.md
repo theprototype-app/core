@@ -6,6 +6,7 @@ paths:
   - "src/lib/rig/bodyJob.js"
   - "src/lib/rig/bodyWeights.js"
   - "src/lib/rig/bendMend.js"
+  - "src/lib/rig/bladeSkin.js"
   - "src/lib/rig/mouthCut.js"
   - "src/lib/rig/holes.js"
   - "src/lib/rig/fourLegs.js"

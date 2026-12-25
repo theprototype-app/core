@@ -65,6 +65,16 @@ describe('four legs from points: animals not built like a dog', () => {
 		shoulder: [0.2, 0.11, 0.06], elbow: [0.155, 0.125, 0.165], wrist: [0.205, 0.035, 0.19], frontPaw: [0.235, 0.022, 0.198], frontToe: [0.295, 0.017, 0.208],
 		hip: [-0.17, 0.1, 0.052], knee: [-0.105, 0.12, 0.175], hock: [-0.205, 0.036, 0.195], hindPaw: [-0.175, 0.022, 0.205], hindToe: [-0.105, 0.017, 0.215], tail: [[-0.22, 0.108, 0], [-0.6, 0.07, 0], [-1, 0.04, 0]]
 	};
+	it('the skin over a shoulder blade goes with that leg (bladeSkin.js, through the whole way)', () => {
+		const r = rig(TALL, tallBody), s = r.parts[0], P = tallBody[0].attributes.position.array, leg = { L: r.bones.findIndex((b) => b.name === 'FUpperL'), R: r.bones.findIndex((b) => b.name === 'FUpperR') };
+		/** of the skin on one side, half way up from the joint to the back @param {number} side @param {number} bone */
+		const share = (side, bone) => { let sum = 0, n = 0; for (let v = 0; v < P.length / 3; v++) { if (Math.abs(P[v * 3] - 0.47) > 0.12 || P[v * 3 + 1] < 2.3 || P[v * 3 + 1] > 2.55 || P[v * 3 + 2] * side < 0.15) continue; n++; for (let e = 0; e < 4; e++) if (s.skinIndex[v * 4 + e] === bone) sum += s.skinWeight[v * 4 + e]; } return sum / n; };
+		const left = r.bones[leg.L].head[2] > 0 ? 1 : -1;
+		expect(share(left, leg.L)).toBeGreaterThan(0.3);
+		expect(share(-left, leg.R)).toBeGreaterThan(0.3);
+		expect(share(left, leg.R)).toBeLessThan(0.02);
+	});
+
 	it('legs that stand out to the side make a skeleton, and each leg has its own skin', () => {
 		const r = rig(LOW, [tube([-0.25, 0.11, 0], [0.42, 0.125, 0], 0.06, 33, 20), tube([0.2, 0.11, 0.03], [0.155, 0.125, 0.18], 0.02), tube([0.155, 0.13, 0.165], [0.205, 0.02, 0.19], 0.017), tube([-0.17, 0.1, 0.03], [-0.105, 0.12, 0.19], 0.022), tube([-0.105, 0.125, 0.175], [-0.205, 0.02, 0.195], 0.017), tube([-0.205, 0.036, 0.195], [-0.175, 0.01, 0.205], 0.014), tube([0.205, 0.04, 0.19], [0.235, 0.015, 0.198], 0.014), tube([-0.205, 0.036, -0.195], [-0.175, 0.01, -0.205], 0.014), tube([0.205, 0.04, -0.19], [0.235, 0.015, -0.198], 0.014)]);
 		expect(r.error).toBeUndefined();

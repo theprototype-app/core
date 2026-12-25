@@ -36,9 +36,10 @@ function clipped(parent, points = 0) {
 	return o;
 }
 // the clip runs from 4 to 5 (a mixer writes only what changed)
-const armY = (/** @type {string} */ uuid) => {
+const armY = async (/** @type {string} */ uuid) => {
 	const arm = group.getObjectByProperty('uuid', uuid).getObjectByName('arm');
 	arm.position.y = 0;
+	await new Promise((r) => setTimeout(r, 5)); // the clock moves on, so the value differs
 	anim.tickAnimatedMixers();
 	return Math.floor(arm.position.y);
 };
@@ -65,7 +66,7 @@ it('delete, undo, redo, undo: it plays, and peers get its file', async () => {
 		expect(sent.map((m) => m.type)).toContain('objectfile');
 		expect(sent.map((m) => m.type)).not.toContain('object');
 		play(o.uuid);
-		expect(armY(o.uuid)).toBe(4);
+		expect(await armY(o.uuid)).toBe(4);
 	}
 });
 it('a very big one has its undo step too', async () => {
@@ -84,7 +85,7 @@ it('inside a deleted group, beside a lamp: the model in it is alive again', asyn
 	await undo();
 	expect(groups).toEqual([box]);
 	play(o.uuid);
-	expect(armY(o.uuid)).toBe(4);
+	expect(await armY(o.uuid)).toBe(4);
 	expect(anim.animatedImportsSnapshot(group)).toHaveLength(1);
 });
 it('its mixer was dropped meanwhile: the model gets a new one', async () => {
@@ -95,7 +96,7 @@ it('its mixer was dropped meanwhile: the model gets a new one', async () => {
 	await undo();
 	expect(anim.hasAnimatedImport(o.uuid)).toBe(true);
 	expect(anim.animationState(o.uuid)?.playing).toBe(true);
-	expect(armY(o.uuid)).toBe(4);
+	expect(await armY(o.uuid)).toBe(4);
 });
 it('import undone and redone: turn, scale, rows and parent are as they were, and the next redo finds it', async () => {
 	const box = new THREE.Group();

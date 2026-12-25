@@ -14,3 +14,4 @@
 - [changed] Cinematic: while the view starts, the last picture stands still instead of a dark area.
 - [fixed] Cinematic: switching it on and off quickly ends as you last asked.
 - [fixed] A scene opens with its painted hair, not with bald heads. The first time, a scene with several heads of long hair shows the empty grid a little longer before that.
+- [changed] On a phone, the first visit shows dry hair after about 2.3 s (2.8.0: about 1.8 s), median of 3 on an Honor.

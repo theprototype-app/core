@@ -31,7 +31,7 @@ function legsOf(raw) {
 	if (!Array.isArray(raw) || raw.length !== 4) return null;
 	const legs = raw.map((g) => ({ bones: (Array.isArray(g?.bones) ? g.bones : []).slice(0, 4).map((/** @type {any} */ n) => str(n, 80)), tip: [0, 1, 2].map((i) => num(g?.tip?.[i])), ground: num(g?.ground) }));
 	legs.forEach((g, i) => {
-		for (const k of ['walk', 'run', 'sprint']) if (Array.isArray(raw[i]?.[k])) /** @type {any} */ (g)[k] = [((num(raw[i][k][0]) % 1) + 1) % 1, Math.min(1, Math.max(0, num(raw[i][k][1], 1)))];
+		for (const k of ['walk', 'walkShort', 'run', 'sprint']) if (Array.isArray(raw[i]?.[k])) /** @type {any} */ (g)[k] = [((num(raw[i][k][0]) % 1) + 1) % 1, Math.min(1, Math.max(0, num(raw[i][k][1], 1)))];
 	});
 	return legs.every((g) => g.bones.length === 4 && g.bones.every(Boolean)) ? legs : null;
 }
@@ -123,7 +123,8 @@ function airOf(b, run) {
 	const g = run.gait?.gait;
 	if (!b?.legs?.every((/** @type {any} */ l) => l[g])) return null;
 	return b.legs.map((/** @type {any} */ l) => {
-		const [land, duty] = l[g], u = (((run.stride - land) % 1) + 1) % 1;
+		// between short and full steps the paws land and leave in between, too
+		const [full, stay] = l[g], [low, long] = l[g + 'Short'] ?? l[g], part = run.gait.len?.[g] ?? 1, land = low + (full - low) * part, duty = long + (stay - long) * part, u = (((run.stride - land) % 1) + 1) % 1;
 		return u < duty ? -1 : (u - duty) / Math.max(1 - duty, 1e-6);
 	});
 }

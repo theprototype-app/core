@@ -95,7 +95,7 @@ export function measure(joints, opts = {}) {
 /** how an animal moves; a second build overrides what differs */
 export const STYLE = {
 	walkSteps: 4, // strides in one walk loop, each a little different
-	walkTime: 1.0, walkStride: 1.76, // stride = ground covered in one cycle, in shoulder heights
+	walkTime: 1.0, walkStride: 1.55, // stride = ground covered in one cycle, in shoulder heights
 	// run = a TROT: opposite legs step together, the back stays level
 	runTime: 0.5, runStride: 2.2, runNeck: -0.24, runBob: 0.022, runSway: 0.05,
 	track: { run: 0.1, sprint: 0.085, pass: 0.04 }, // how far each foot closes in on the middle line; a foot in the air passes the standing one a little wider
@@ -108,12 +108,18 @@ export const STYLE = {
 	sprintRock: 0.1, // the shoulders rise while the hind legs push; the rump hardly ever stands above them
 	sprintNeck: -0.42, sprintLow: 0.045,
 	runLow: 0.045, runReach: 0.02, runBlade: 0.02, runLoose: 0, // trot: how low the body hangs, how far ahead the front paws land, how much the shoulder blades rise, how late shoulders and tail follow the hips (0 .. 1)
-	walkNeck: -0.58, walkTrail: 0.025, // how far behind the hips the hind feet work: less = the knee is straighter as the paw lands and can give more
-	walkHock: 16, // degrees the hock is open as a hind paw lands: more = the shank stands steeper
-	walkDuty: { F: 0.68, H: 0.64 }, // share of a stride each foot stands
-	walkRoll: 0.105, walkChest: 0.06, // hips and chest lean, each over its own legs: the back twists between them
-	walkReach: 0.18, walkBlade: 0.3, walkDrop: 0.004, walkLow: 0.08, walkSink: 0.018, // to let a paw reach the shoulder blade slides forward and down, and the chest hangs a little
-	 walkTrack: 0.085, walkNod: -0.03, // how far the front paws reach (above), how far each foot closes in on the middle line, how much the neck gives against the sinking chest, so that the head stays calm
+	walkNeck: -0.52, walkTrail: 0.1, // the hind leg stays down until it is stretched behind
+	walkReach: 0.06, walkTrack: 0.085, walkNod: 0, // how far the front paws reach, how far each foot closes in on the middle line, how much the head nods (nearly nothing)
+	// the slow walk (its steps are half of walkStride here)
+	amble: {
+		walkTime: 1.0, walkStride: 1.76,
+		walkNeck: -0.58, walkTrail: 0.025, // how far behind the hips the hind feet work: less = the knee is straighter as the paw lands and can give more
+		walkHock: 16, // degrees the hock is open as a hind paw lands: more = the shank stands steeper
+		walkDuty: { F: 0.68, H: 0.64 }, // share of a stride each foot stands
+		walkRoll: 0.105, walkChest: 0.06, // hips and chest lean, each over its own legs: the back twists between them
+		walkReach: 0.18, walkBlade: 0.3, walkDrop: 0.004, walkLow: 0.08, walkSink: 0.018, // to let a paw reach the shoulder blade slides forward and down, and the chest hangs a little
+		walkTrack: 0.085, walkNod: -0.03, // how far the front paws reach (above), how far each foot closes in on the middle line, how much the neck gives against the sinking chest, so that the head stays calm
+	},
 	sitBody: 0.86, // pitch of the trunk when sitting
 	sitHip: 0.272, // hip joint height when sitting, in shoulder heights
 	sitFront: -0.2, sitHind: 0.47, // how far the feet step, in shoulder heights
@@ -131,7 +137,9 @@ export const STYLE = {
 export const ANIMALS = {
 	wolf: {},
 	cat: {
-		tailLate: 0.95, walkTime: 0.8, walkHock: 9, walkBlade: 0.28, walkDuty: { F: 0.59, H: 0.57 }, walkStride: 1.7, walkNeck: -0.55, walkTrail: -0.03, walkReach: 0.1, tailWalk: -0.95, tailWave: 1.3,
+		walkStride: 1.56, walkNeck: -0.55, walkTrail: 0.045, walkReach: 0.04,
+		amble: { walkTime: 0.8, walkHock: 9, walkBlade: 0.28, walkDuty: { F: 0.59, H: 0.57 }, walkStride: 1.7, walkNeck: -0.55, walkTrail: -0.03, walkReach: 0.1 },
+		tailLate: 0.95, tailWalk: -0.95, tailWave: 1.3,
 		runTime: 0.4667, runStride: 2.1, runNeck: -0.48, runBob: 0.012, runLow: 0.16, runReach: 0.09, runBlade: 0.06, runSway: 0.08, runLoose: 1, tailTrot: -0.5, tailRun: -0.15,
 		sprintTime: 0.4333, sprintStride: 3.9, sprintPhase: { HL: 0, HR: 0.1, FR: 0.59, FL: 0.71 }, sprintDuty: { H: 0.25, F: 0.22 }, sprintLift: { F: 0.3, H: 0.32 },
 		sprintFlex: 0.62, sprintRock: 0.08, sprintNeck: -0.62, sprintLow: 0.06,
@@ -458,6 +466,11 @@ function step(front, u, duty, reach, lift, K) {
 const GAIT = {
 	walk: {
 		// the wrist folds and opens in one soft wave
+		F: { match: 0.85, set: 0, arc: curve([[0, 0], [0.1, 0.4], [0.38, 1], [0.75, 0.7], [0.92, 0.28], [1, 0]]), foot: curve([[0, 0.2], [0.25, -0.02], [0.42, -0.36], [0.5, -0.66], [0.6, -1.02], [0.68, -1.08], [0.8, -0.6], [0.92, 0.12]], true), toe: curve([[0, 0.02], [0.05, 0], [0.33, 0], [0.5, -0.6], [0.6, -1.0], [0.68, -1.1], [0.8, -0.66], [0.94, 0.08]], true) },
+		H: { match: 0.85, set: 0, arc: curve([[0, 0], [0.1, 0.4], [0.38, 1], [0.75, 0.66], [0.92, 0.26], [1, 0]]), foot: curve([[0, 0.2], [0.25, 0], [0.4, -0.45], [0.5, -0.95], [0.6, -1.1], [0.78, -0.4], [0.93, 0.2]], true), toe: curve([[0, 0.02], [0.05, 0], [0.3, 0], [0.5, -0.8], [0.6, -1.1], [0.78, -0.5], [0.95, 0.1]], true) }
+	},
+	amble: {
+		// the wrist folds and opens in one soft wave
 		F: { match: 0.85, set: 0.12, arc: curve([[0, 0], [0.1, 0.25], [0.42, 1], [0.7, 0.75], [0.88, 0.22], [0.96, 0.02], [1, 0]]), foot: curve([[0, 0.2], [0.25, -0.02], [0.42, -0.36], [0.5, -0.66], [0.6, -1.02], [0.68, -1.08], [0.8, -0.6], [0.92, 0.12]], true), toe: curve([[0, 0.02], [0.05, 0], [0.4, 0], [0.5, -0.42], [0.6, -1.0], [0.68, -1.1], [0.8, -0.66], [0.94, 0.08]], true),
 			bend: curve([[0, -7], [0.25, -5], [0.4, -8], [0.46, -16], [0.5, -22], [0.6, -46], [0.68, -46], [0.82, -20], [0.93, -6]], true), droop: 0.3, hang: [0.1, 0.85], flat: [0.7, 1] },
 		H: { match: 0.85, set: 0.12, arc: curve([[0, 0], [0.1, 0.4], [0.4, 1], [0.7, 0.7], [0.88, 0.2], [0.96, 0.02], [1, 0]]), foot: curve([[0, 0.2], [0.25, 0], [0.4, -0.45], [0.5, -0.95], [0.6, -1.1], [0.78, -0.4], [0.93, 0.2]], true), toe: curve([[0, 0.02], [0.05, 0], [0.3, 0], [0.5, -0.8], [0.6, -1.1], [0.78, -0.5], [0.95, 0.1]], true),
@@ -482,23 +495,66 @@ export const WALK = { HL: 0, FL: 0.27, HR: 0.5, FR: 0.77 };
 /** share of a stride a foot stands in a trot */
 const RUN_DUTY = 0.4;
 /** when each leg lands in its stride and how long it stands, per gait: what the foot lock needs @param {any} M @param {string} l */
-export const footfalls = (M, l) => ({ walk: [WALK[l], M.style.walkDuty[l[0]]], run: [TROT[l], RUN_DUTY], sprint: [M.style.sprintPhase[l], M.style.sprintDuty[l[0]]] });
+export const footfalls = (M, l) => ({ walk: [WALK[l], 0.6], walkShort: [WALK[l], { ...M.style, ...M.style.amble }.walkDuty[l[0]]], run: [TROT[l], RUN_DUTY], sprint: [M.style.sprintPhase[l], M.style.sprintDuty[l[0]]] });
 
 /** a clip with short steps on the same beat as the full one: a slow animal is a mix of the two, and its paws still stand. The body works less with it */
 export const SHORT = { walk: 0.5, run: 0.6 };
 
-/** @param {any} M @param {number} [part] of the full step length */
-function walk(M, part = 1) {
-	const st = M.style, H = M.H, stride = st.walkStride * H * part, work = 0.4 + 0.6 * part;
+/** @param {any} M */
+function walk(M) {
+	const st = M.style, H = M.H, stride = st.walkStride * H, duty = 0.6;
 	const n = st.walkSteps;
 	// no two strides are the same: how high and how wide each foot goes, per stride
 	const vary = (/** @type {string} */ l, /** @type {number} */ i, /** @type {number} */ k) => sin(((i + n) % n) * 2.4 + LEGS.indexOf(l) * 1.7 + k * 2.1);
-	return bake(M, part < 1 ? 'WalkShort' : 'Walk', st.walkTime * n, 30, (at) => {
+	return bake(M, 'Walk', st.walkTime * n, 30, (at) => {
+		const p = blank(M), t = at * n, slow = TAU * at;
+		for (const l of LEGS) {
+			const fr = l[0] === 'F', c = t - WALK[l] + 1, i = Math.floor(c), u = c - i, k = ramp(u, duty, 1); // k = on the way to the next landing
+			const sd = l[1];
+			p.feet[l] = step(fr, u, duty, stride * duty, H * (fr ? 0.085 : 0.08) * (1 + 0.16 * vary(l, i, 0)), GAIT.walk[l[0]]);
+			p.feet[l].x += fr ? st.walkReach * H : (0.03 - st.walkTrail) * H;
+			p.feet[l].z = H * (0.03 * swing(u, duty) - st.walkTrack + 0.01 * mix(vary(l, i, 1), vary(l, i + 1, 1), k)); // the feet close in on the middle line
+			if (fr) (p.slide[sd] = clamp(p.feet[l].x * 0.24, -0.09 * H, 0.1 * H)), (p.rise[sd] = H * 0.055 * (ramp(u, 0, 0.2) * (1 - ramp(u, duty - 0.12, duty + 0.1)) - 0.4));
+		}
+		const a = TAU * t;
+		// each half falls as its foot takes the weight and rises over it
+		p.hip = [M.hipX, M.hipY - H * 0.02 + H * 0.012 * sin(2 * a - 0.9), -H * 0.016 * cos(a - TAU * 0.31)]; // over the leg that stands
+		p.shoulderY = M.H - H * 0.03 + H * 0.009 * sin(2 * a + 2.2);
+		// hips and shoulders turn with their own legs: the side whose foot lands is ahead
+		const hy = -0.08 * cos(a), cy = -0.045 * cos(a - TAU * WALK.FL);
+		p.Hips = [0.06 * sin(a - 0.4), 0, hy];
+		p.Spine = [0.015 * sin(a + 0.6), 0, (hy + cy) / 2];
+		p.Chest = [0, 0, cy];
+		// the head goes down as each front foot lands; it also wanders and looks about over the whole loop
+		const nod = st.walkNod * (1 + 0.25 * sin(slow + 1)) * sin(2 * a + 0.9), gaze = 0.16 * sin(slow) + 0.06 * sin(2 * slow + 1);
+		p.Neck = [0, st.walkNeck + nod + 0.03 * sin(slow + 2), 0.4 * cy + 0.3 * gaze];
+		p.Neck2 = [0, st.walkNeck * 0.6 + nod * 0.6, 0.15 * cy + 0.6 * gaze];
+		p.Head = [0.025 * sin(a) - 0.12 * gaze, -0.03 - nod * 0.3, 0.012 * sin(a) + gaze];
+		p.eye[0] = 0.5 * gaze;
+		p.breath = 0.5 + 0.5 * sin(a);
+		const T = st.walkTime * n, sec = at * T;
+		p.lid = blinks(sec, [T * 0.3, T * 0.82]);
+		p.ear.L = [0.06 + 0.05 * sin(2 * a + 2), 0.55 * bump(at, 0.2, 0.05) - 0.4 * hold(at, 0.5, 0.72, 0.05)];
+		p.ear.R = [0.06 + 0.05 * sin(2 * a + 2.6), -0.35 * hold(at, 0.12, 0.34, 0.05) + 0.55 * bump(at, 0.62, 0.05) + 0.4 * bump(at, 0.72, 0.04)];
+		tailWave(p, M, t, 0.24, 1, st.tailWalk);
+		p.tail.forEach((/** @type {number[]} */ q, /** @type {number} */ i) => ((q[0] += 0.03 * sin(2 * a - 0.8 - i * 1.1)), (q[1] -= 0.02 * i * sin(a - i * 1.2)))); // it gives link by link, the tip last
+		return p;
+	}, true, { speed: stride / st.walkTime });
+}
+
+/** the slow walk: short steps, long on the ground, the shoulder blades reach @param {any} M */
+function amble(M) {
+	const part = SHORT.walk;
+	const st = { ...M.style, ...M.style.amble }, H = M.H, stride = st.walkStride * H * part, work = 0.4 + 0.6 * part;
+	const n = st.walkSteps;
+	// no two strides are the same: how high and how wide each foot goes, per stride
+	const vary = (/** @type {string} */ l, /** @type {number} */ i, /** @type {number} */ k) => sin(((i + n) % n) * 2.4 + LEGS.indexOf(l) * 1.7 + k * 2.1);
+	return bake(M, 'WalkShort', st.walkTime * n, 30, (at) => {
 		const p = blank(M), t = at * n, slow = TAU * at;
 		for (const l of LEGS) {
 			const fr = l[0] === 'F', duty = st.walkDuty[l[0]], c = t - WALK[l] + 1, i = Math.floor(c), u = c - i, k = ramp(u, duty, 1); // k = on the way to the next landing
 			const sd = l[1];
-			p.feet[l] = step(fr, u, duty, stride * duty, H * (fr ? 0.06 : 0.07) * work * (1 + 0.16 * vary(l, i, 0)), GAIT.walk[l[0]]);
+			p.feet[l] = step(fr, u, duty, stride * duty, H * (fr ? 0.06 : 0.07) * work * (1 + 0.16 * vary(l, i, 0)), GAIT.amble[l[0]]);
 			if (!fr) p.feet[l].bend += st.walkHock * (u < duty ? 1 - ramp(u / duty, 0.1, 0.5) : ramp((u - duty) / (1 - duty), 0.58, 0.8));
 			p.feet[l].x += (fr ? st.walkReach : 0.012 - st.walkTrail) * H * work;
 			p.feet[l].z = H * (0.03 * swing(u, duty) - st.walkTrack + 0.01 * mix(vary(l, i, 1), vary(l, i + 1, 1), k)); // the feet close in on the middle line
@@ -767,19 +823,19 @@ function howl(M, seated) {
 
 /** every clip for a measured animal @param {any} M */
 export function creatureClips(M) {
-	return [idle(M), walk(M), walk(M, SHORT.walk), trot(M), trot(M, SHORT.run), gallop(M), sitDown(M), sit(M), standUp(M), howl(M, false), howl(M, true)];
+	return [idle(M), walk(M), amble(M), trot(M), trot(M, SHORT.run), gallop(M), sitDown(M), sit(M), standUp(M), howl(M, false), howl(M, true)];
 }
 
 /** the Animation states graph that ties the clips together; walk and run speeds for a model drawn at `scale` @param {any} M */
 export function creatureGraph(M, scale = 1) {
-	const st = M.style, v = (/** @type {string} */ k, part = 1) => +(((st[k + 'Stride'] * part * M.H) / st[k + 'Time']) * scale).toFixed(3);
+	const st = M.style, slow = { ...st, ...st.amble }, v = (/** @type {string} */ k, part = 1) => +(((st[k + 'Stride'] * part * M.H) / st[k + 'Time']) * scale).toFixed(3);
 	const t = (/** @type {string} */ from, /** @type {string} */ to, /** @type {number} */ fade, /** @type {any[]} */ when, /** @type {number} */ exitTime = -1) => ({ from, to, fade, when, ...(exitTime >= 0 ? { exitTime } : {}) });
 	const go = [{ param: 'speed', op: '>', value: 0.15 }];
 	return {
 		version: 1, entry: 'move', driver: 'motion',
 		params: [{ name: 'speed', type: 'float' }, { name: 'sit', type: 'bool', default: false }, { name: 'howl', type: 'trigger' }],
 		states: [
-			{ id: 'move', name: 'Move', blend: { param: 'speed', idle: 'Idle', walk: 'Walk', run: 'Run', sprint: 'Sprint', walkShort: 'WalkShort', runShort: 'RunShort', walkSpeed: v('walk'), runSpeed: v('run'), sprintSpeed: v('sprint'), walkShortSpeed: v('walk', SHORT.walk), runShortSpeed: v('run', SHORT.run), strides: { walk: st.walkSteps, run: 1, sprint: 1 } } },
+			{ id: 'move', name: 'Move', blend: { param: 'speed', idle: 'Idle', walk: 'Walk', run: 'Run', sprint: 'Sprint', walkShort: 'WalkShort', runShort: 'RunShort', walkSpeed: v('walk'), runSpeed: v('run'), sprintSpeed: v('sprint'), walkShortSpeed: +(((slow.walkStride * SHORT.walk * M.H) / slow.walkTime) * scale).toFixed(3), runShortSpeed: v('run', SHORT.run), strides: { walk: st.walkSteps, run: 1, sprint: 1 } } },
 			{ id: 'down', name: 'Sit down', clip: 'SitDown', loop: false },
 			{ id: 'sit', name: 'Sit', clip: 'Sit' },
 			{ id: 'up', name: 'Stand up', clip: 'StandUp', loop: false },

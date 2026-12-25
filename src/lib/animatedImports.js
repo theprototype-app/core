@@ -2336,7 +2336,7 @@ const rigEdits = new Map();
 /**
  * One at a time per model: two undo steps in a row must each find the model the one before left.
  * @param {string} uuid @param {ArrayBuffer} bytes the new file
- * @param {{history?: boolean, label?: string, bones?: any}} [opts] `bones`: a bone renamed or deleted (followBone in
+ * @param {{history?: boolean, label?: string, bones?: any, made?: any}} [opts] `made`: the record of how it was made (null = none); `bones`: a bone renamed or deleted (followBone in
  *   rig/constraintEdit.js), applied to the new tree before it is sent; it and its way back ride the undo entry
  */
 export function replaceAnimatedBytes(uuid, bytes, opts = {}) {
@@ -2346,12 +2346,15 @@ export function replaceAnimatedBytes(uuid, bytes, opts = {}) {
 	return job;
 }
 
-/** @param {string} uuid @param {ArrayBuffer} bytes @param {{history?: boolean, label?: string, bones?: any}} opts @returns {Promise<boolean>} */
+/** @param {string} uuid @param {ArrayBuffer} bytes @param {{history?: boolean, label?: string, bones?: any, made?: any}} opts @returns {Promise<boolean>} */
 async function replaceBytesNow(uuid, bytes, opts) {
 	const group = get(objectsGroup);
 	const old = group?.getObjectByProperty('uuid', uuid);
 	const before = fileBytes.get(uuid);
 	if (!old || !before) return false;
+	const madeBefore = old.userData.provenance ?? null;
+	if (opts.made) old.userData.provenance = opts.made;
+	else if (opts.made === null) delete old.userData.provenance;
 	const kind = animatedImportKind(uuid);
 	const state = get(animatedObjects)[uuid];
 	const data = {
@@ -2373,7 +2376,11 @@ async function replaceBytesNow(uuid, bytes, opts) {
 	// a draft stays a draft: the rows above leave the flag out (they are what peers get), and without it this would be sent
 	if (old.userData.__localOnly) data.userData = { ...data.userData, __localOnly: true };
 	const root = await applyObjectFile({ ...data, replace: true });
-	if (!root) return false;
+	if (!root) {
+		if (madeBefore) old.userData.provenance = madeBefore;
+		else delete old.userData.provenance;
+		return false;
+	}
 	const back = opts.bones ? boneHooks.follow?.(uuid, opts.bones) : null;
 	/** @type {any} */
 	const peer = get(peers);
@@ -2383,8 +2390,8 @@ async function replaceBytesNow(uuid, bytes, opts) {
 			kind: 'rigbytes',
 			uuid,
 			label: opts.label ?? 'Rig edit',
-			before: { bytes: before, ...(back ? { bones: back } : {}) },
-			after: { bytes, ...(back ? { bones: opts.bones } : {}) }
+			before: { bytes: before, made: madeBefore, ...(back ? { bones: back } : {}) },
+			after: { bytes, made: root.userData.provenance ?? null, ...(back ? { bones: opts.bones } : {}) }
 		});
 	return true;
 }
@@ -2394,6 +2401,6 @@ registerHistoryKind('rigbytes', (entry, state) => {
 		showToast('Cannot undo/redo: the object no longer exists');
 		return false;
 	}
-	void replaceAnimatedBytes(entry.uuid, state.bytes, { history: false, bones: state.bones });
+	void replaceAnimatedBytes(entry.uuid, state.bytes, { history: false, bones: state.bones, made: state.made });
 	return true;
 });

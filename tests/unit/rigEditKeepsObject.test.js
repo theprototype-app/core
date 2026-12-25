@@ -419,6 +419,22 @@ describe('edits that come close together', () => {
 		expect(new Uint8Array(anim.animatedImportPayload(copy.uuid))).toEqual(new Uint8Array(buffer));
 	});
 
+	it('undo of a rig edit takes the edit off the record of how the model was made', async () => {
+		const rig = await import('../../src/lib/rig/rigFixes.js');
+		const made = () => (root().userData.provenance ?? []).map((p) => p.model);
+		root().userData.provenance = [{ tool: 'import', model: 'GLB', date: '2026-01-01T00:00:00Z' }];
+		sent.length = 0;
+		await rig.renameBone(ID, 'B', 'Hand');
+		expect(made()).toEqual(['GLB', 'rename bone']);
+		undo();
+		await vi.waitFor(() => expect(files()).toHaveLength(2));
+		expect(made()).toEqual(['GLB']);
+		redo();
+		await vi.waitFor(() => expect(files()).toHaveLength(3));
+		expect(made()).toEqual(['GLB', 'rename bone']);
+		expect(files().map((f) => f.provenance.length)).toEqual([2, 1, 2]);
+	});
+
 	it('what somebody sets on the model while its new file is read here is newer than the file', async () => {
 		sent.length = 0;
 		await edit();

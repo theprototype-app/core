@@ -119,7 +119,7 @@ async function runOp(uuid, label, fn, bones) {
 	rigBusy.set(true);
 	try {
 		const next = await fn(bytes);
-		addProvenance(root.userData, {
+		const made = addProvenance({ provenance: root.userData.provenance }, {
 			tool: 'rig-fix',
 			model: label,
 			version: APP_VERSION,
@@ -130,7 +130,7 @@ async function runOp(uuid, label, fn, bones) {
 		const ab = /** @type {ArrayBuffer} */ (
 			next.buffer.slice(next.byteOffset, next.byteOffset + next.byteLength)
 		);
-		const ok = await replaceAnimatedBytes(uuid, ab, { label, bones });
+		const ok = await replaceAnimatedBytes(uuid, ab, { label, bones, made });
 		refreshHelpers(uuid);
 		pokeScene();
 		return ok;

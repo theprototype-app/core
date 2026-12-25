@@ -2,3 +2,4 @@
 - **Undo after deleting a rigged model** brings the character back with its clips, for everyone. A very big one has its undo step too, and so has a group with a character in it. Redo of an import keeps the turn, size and settings you gave it.
 - **Coming back to a session** shows a rigged model as it is now: clips, clip settings, Animation states, faces and fur changed or removed while you were away. A hidden rigged model stays hidden after a reload and for people who join.
 - **A spawner whose template stands in a group**: its copies are gone after Stop and are no longer saved with the scene.
+- **Moving, adding or deleting a bone in a packed (meshopt) model** is refused with the reason. It used to bend the model out of shape.

@@ -93,7 +93,7 @@ describe('helper bones in the app', () => {
 		expect(m.skeleton.bones.map((b) => b.name)).toEqual(['FUpperL', 'FFootL']);
 		for (let v = 0; v < 4; v++) near(at(root, v), [[-0.5, 0, 0], [0.5, 0, 0], [1.2, 0, 0], [0, 0.3, 0]][v]);
 	});
-	it('a save that copies held poses never wraps a helper', async () => {
+	it('a save that copies held poses never wraps a helper (it hangs on a bone)', async () => {
 		const root = await load(await file().bytes()), helper = root.getObjectByName('FLowerL_half');
 		const held = freezeHeld(root, [helper], new Map());
 		expect(held.patch.has(helper)).toBe(false);

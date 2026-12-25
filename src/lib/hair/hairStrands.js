@@ -343,7 +343,9 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	};
 	/** Curls hang in smaller locks than straight hair. As the slider goes from one to the other the hairs change their lock one by one: grown anew, the whole head jumped */
 	const goesOver = !['crop', 'spiky'].includes(straightCutOf(hair));
-	const lockedAt = (/** @type {import('./hairCore.js').Hair} */ h) => Math.round(curledAt(h) * 50) / 50;
+	/** how wet, in tenths: water draws curls into the wide locks of straight hair, or wet curls were thin and busy and looked dry */
+	let soakedIn = 0;
+	const lockedAt = (/** @type {import('./hairCore.js').Hair} */ h) => Math.round(curledAt(h) * (1 - soakedIn) * 50) / 50;
 	const lockSets = /** @type {{ straight: Float32Array[] | null, curly: Float32Array[] | null }} */ ({ straight: null, curly: null });
 	const grownIn = [aRoot, aLock, aGuide, aBlend, aRand];
 	let locked = -1;
@@ -1437,9 +1439,17 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		texture.needsUpdate = textureWas.needsUpdate = true;
 		reshape(wet);
 		u.hsWet.value = wet;
+		const tenths = Math.min(1, Math.round(wet * 12) / 10);
+		if (goesOver && tenths !== soakedIn) {
+			soakedIn = tenths;
+			if (Math.abs(lockedAt(now) - locked) > 1e-6) {
+				lockThem(lockedAt(now));
+				relock();
+			}
+		}
 		if (wetRows) geometry.setIndex(wet > 0.5 ? wetRows : dryRows);
 		const lead = now.soaked > 0 && hung && cutOf(now) === 'bob' ? hung : joined;
-		[u.hsGlint.value, u.hsBand.value, u.hsDamp.value] = [0, 1, 2].map((i) => asCurled(now, (cut) => (GLOSS[cut] ?? [1, 0.35, 0])[i]));
+		[u.hsGlint.value, u.hsBand.value, u.hsDamp.value] = GLOSS[goesOver ? straightCutOf(now) : cutOf(now)] ?? [1, 0.35, 0]; // the same with any curl: with a shine of their own wet curls were lighter and as busy as dry ones
 		u.hsSoaked.value = wet * soaks * asCurled(now, (cut) => soakedMost(now.soaked, cut));
 		if (lead !== told) for (let i = 0; i < count; i++) rows[(i * W + R) * 4 + 3] = lead[i];
 		told = lead;

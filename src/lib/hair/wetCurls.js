@@ -367,7 +367,7 @@ export function growWetCurls({
 	const n = roots.count;
 	const N = n + fineCount;
 	const apart = aside(roots.at, n);
-	const lockOf = locksOf(apart, Math.min(Math.max(8, Math.round(n / 70)), n));
+	const lockOf = locksOf(apart, Math.min(Math.max(8, Math.round(n / 150)), n));
 	/** @type {Record<string, [Float32Array, number]>} */
 	const all = {
 		aRoot: [new Float32Array(N * 3), 3],

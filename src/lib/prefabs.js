@@ -366,6 +366,8 @@ async function placeRig(prefab, twin) {
 		showToast('"' + (prefab.name || 'Prefab') + '" was placed as a still copy: ' + why);
 		return twin;
 	};
+	/** where the still copy was, once it is taken out @type {any} */
+	let lifted = null;
 	try {
 		const { itemByHash, itemBlob } = await import('./explorer');
 		const item = itemByHash(prefab.rig.hash);
@@ -381,6 +383,7 @@ async function placeRig(prefab, twin) {
 		const data = prefab.rig.data ?? {};
 		const pose = { pos: twin.position.toArray(), rot: [twin.rotation.x, twin.rotation.y, twin.rotation.z], scale: twin.scale.toArray() };
 		parent.remove(twin);
+		lifted = parent;
 		await applyObjectFile({ ...data, uuid, name, kind: prefab.rig.kind, buffer, ...pose, userData: { ...(data.userData ?? {}), ...link }, ...(parent !== get(objectsGroup) ? { parent: parent.uuid } : {}) });
 		const root = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
 		if (!root) {
@@ -394,6 +397,7 @@ async function placeRig(prefab, twin) {
 		return root;
 	} catch (error) {
 		console.log('prefab rig failed', error);
+		if (lifted && !get(objectsGroup)?.getObjectByProperty('uuid', twin.uuid)) lifted.add(twin);
 		return still('its rig file could not be read');
 	}
 }
@@ -470,7 +474,7 @@ export async function updatePrefab(id, uuids, opts = {}) {
  * `element` is plain JSON and `thumbnail` a dataURL string, so the snapshot is a value:
  * nothing it points at can be mutated out from under it.
  * @param {string} id
- * @returns {{id: string, element: any, graphs: any, thumbnail: string|null, updatedAt: number|null}|null}
+ * @returns {{id: string, element: any, graphs: any, rig?: any, thumbnail: string|null, updatedAt: number|null}|null}
  */
 export function prefabSnapshot(id) {
 	const entry = prefabById(id);
@@ -479,6 +483,7 @@ export function prefabSnapshot(id) {
 		id,
 		element: entry.element,
 		graphs: entry.graphs ?? null,
+		rig: entry.rig ?? null,
 		thumbnail: entry.thumbnail ?? null,
 		updatedAt: entry.updatedAt ?? null
 	};
@@ -492,7 +497,7 @@ export function prefabSnapshot(id) {
  * 37 R4: putting old bytes back is a NEW revision, never a step back in the count —
  * instances updated in between were placed from the revision being replaced, and their
  * overrides are measured against it.
- * @param {{id: string, element: any, graphs?: any, thumbnail: string|null, updatedAt: number|null}|null} snap
+ * @param {{id: string, element: any, graphs?: any, rig?: any, thumbnail: string|null, updatedAt: number|null}|null} snap
  */
 export async function restorePrefabBytes(snap) {
 	if (!snap?.id || !snap.element) return null;
@@ -508,8 +513,10 @@ export async function restorePrefabBytes(snap) {
 		rev: (entry.rev ?? 0) + 1
 	};
 	if (!next.graphs) delete next.graphs;
+	if (snap.rig) next.rig = snap.rig;
+	else if (snap.rig === null) delete next.rig;
 	if (next.updatedAt === null) delete next.updatedAt; // it had never been updated
-	prefabs.update((list) => list.map((p) => (p.id === snap.id ? next : p)));
+	prefabs.update((list) => list.map((p) => (p.id === snap.id ? { ...next, name: p.name } : p)));
 	await persist();
 	return next;
 }

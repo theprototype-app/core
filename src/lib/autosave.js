@@ -60,7 +60,7 @@ import { safeStorage, storageIsolated } from './safeStorage';
 import { registerMetricSource } from './sceneBudget';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
 import { withUuidExtras, withoutScratchUserData, savedUuid } from './userDataKeys.js'; // fix-autosave-stamp
-import { heldPoseNodes } from './parkHooks.js';
+import { heldPoseNodes, parkForSave } from './parkHooks.js';
 import { ownCopies, withOwnMeshes } from './gltfTruth.js'; // a leaf
 import { exportView, withPoses, freezeHeld, withLooks, putMatrices } from './exportView.js'; // fix-autosave-stamp-2
 import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
@@ -353,6 +353,7 @@ function exportScene() {
 		if (!group || group.children.length === 0) return resolve(null);
 		// snapshots must store animation BASE poses, not the current swing (88)
 		const restore = parkAnimatedAtBase();
+		const atStart = parkForSave(); // while physics runs: where things started from, copied out below
 		// B7: transient objects (a spawner's copies) are LEFT OUT of the export. There is
 		// no per-child filter to hook here — the whole group goes through one GLTF pass —
 		// and hiding them instead would lean on GLTFExporter's onlyVisible default, which
@@ -372,7 +373,7 @@ function exportScene() {
 		const posed = scriptBonesPosed() ? null : withPoses(group, parkedPoseObjects(), stubs);
 		// What a clip, the Timeline or a constraint moves is copied out either way: their ticks do not wait for a save, so
 		// the file used to get the pose of whatever frame the writer reached.
-		const { patch, matrices, looks } = freezeHeld(group, heldPoseNodes(), posed ?? stubs);
+		const { patch, matrices, looks } = freezeHeld(group, [...heldPoseNodes(), ...atStart.nodes], posed ?? stubs);
 		const view = exportView(group, { skip: transientObjects(group), patch });
 		// these two read the live scene, so they are taken now, while it stands as authored
 		const multiMaterial = multiMaterialSnapshot();
@@ -382,8 +383,9 @@ function exportScene() {
 		// an animated import is restored from its own file and the place in its entry, which is read at the end
 		/** @type {Map<string, any>} */
 		const places = new Map();
-		for (const o of [...parkedPoseObjects(), ...heldPoseNodes()])
+		for (const o of [...parkedPoseObjects(), ...heldPoseNodes(), ...atStart.nodes])
 			if (hasAnimatedImport(o.uuid)) places.set(o.uuid, { pos: o.position.toArray(), rot: [o.rotation.x, o.rotation.y, o.rotation.z], scale: o.scale.toArray() });
+		atStart(); // physics writes on with the next frame
 		if (posed) restore.poses();
 		// H1 fix: GLTFLoader assigns NEW uuids on parse, which orphans everything
 		// keyed by object uuid (object flows, annotations). Each node carries its

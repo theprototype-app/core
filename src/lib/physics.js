@@ -7,7 +7,9 @@ import { flowGraphs, allNodes, allEdges, SCENE_GRAPH, runtimeGraph } from '../st
 import { objectsGroup, lockedObjects, selectedObject, selectedObjects, pokeScene, editorMode, isLocked, sceneRevision } from '../stores/sceneStore';
 import { resolveTargets } from './selectorPick.js'; // 102b-flows: a selector may name a set
 import { peers, showToast, openSceneSection, peerPlayModes } from '../stores/appStore';
-import { recordTransformSet, recordEntry } from './history';
+import { recordTransformSet, recordEntry, undoStack, redoStack } from './history';
+import { noteRunStart, noteRunMoved, noteStartMove, runStartOf, parkAtRunStart } from './simStart.js'; // a leaf
+import { registerRunStartPark } from './parkHooks.js'; // a leaf
 import {
 	notifyExternalMove,
 	setPostTick,
@@ -310,6 +312,17 @@ export async function rapierModule() {
 }
 
 /** @param {any} object */
+/** a run begins (or moved here): where everything stands is what a save made during it writes
+ * @param {{object: any, pose?: any}[]} rows @param {boolean} same the run that was on already */
+function noteRun(rows, same) {
+	(same ? noteRunMoved : noteRunStart)(rows.filter((r) => r.object), [...get(undoStack), ...get(redoStack)]);
+}
+registerRunStartPark(() =>
+	get(simulating) || get(remoteSimulating)
+		? parkAtRunStart((uuid) => get(objectsGroup)?.getObjectByProperty('uuid', uuid), get(undoStack), get(redoStack))
+		: null
+);
+
 function transformOf(object) {
 	return {
 		pos: object.position.toArray(),
@@ -1420,9 +1433,11 @@ async function startSimulation(opts = {}) {
 			entry.body.setAngvel({ x: v[3], y: v[4], z: v[5] }, true);
 		});
 		beforeStates.forEach((row) => {
-			if (before?.[row.uuid]) row.before = before[row.uuid];
+			const start = before?.[row.uuid] ?? runStartOf(row.uuid);
+			if (start) row.before = { ...row.before, ...start };
 		});
 	}
+	noteRun(beforeStates.map((row) => ({ object: group?.getObjectByProperty('uuid', row.uuid), pose: row.before })), !!opts.handoff);
 
 	simulating.set(true);
 	// host-away-followups: a run handed over paused (its host went away while it was paused) stays paused here
@@ -1798,6 +1813,9 @@ export function parkedBodies() {
  * @param {string} uuid
  */
 export function physicsExternalMove(uuid, peerId = null) {
+	// somebody who is not in Play puts it there (in Play it is a throw)
+	if (peerId && peerId !== get(remoteSimulating) && /** @type {any} */ (get(peerPlayModes))?.[peerId] !== 'playing' && (get(simulating) || get(remoteSimulating)))
+		noteStartMove(get(objectsGroup)?.getObjectByProperty('uuid', uuid));
 	if (!world || !get(simulating)) return false;
 	const entry = bodies.find((e) => e.object.uuid === uuid && e.mode === 'dynamic');
 	if (!entry || entry.hold === 'user') return false;
@@ -2837,6 +2855,11 @@ export function applySimulate(data) {
 		stepperBeatAt = 0;
 	}
 	stepperEpoch = data?.running ? theirEpoch : null;
+	if (data?.running && !watched) {
+		const root = get(objectsGroup);
+		const movable = Object.entries(collectParams(root)).filter(([, p]) => p.mass != null && !p.forceStatic);
+		noteRun(movable.map(([uuid]) => ({ object: root?.getObjectByProperty('uuid', uuid) })), data?.handoff === true || verdict === 'yield');
+	}
 	remoteSimulating.set(data?.running ? theirs : null);
 	queryOwnerLeft = false; // mac-play-walls-guest: a run started or stopped — the query world follows it again
 	remoteSimPaused.set(!!(data?.running && data?.paused));

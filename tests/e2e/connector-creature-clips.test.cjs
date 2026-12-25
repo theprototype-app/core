@@ -141,6 +141,7 @@ h.run(async () => {
 	const walkFor = () => A.page.evaluate((u) => window.__tp.test.v1.animatedImports.clipInfo(u).find((c) => c.name === 'Walk')?.duration, uuid);
 	const own = await ex('animate_parts', { action: 'creature', object: uuid, reset: true });
 	h.check(/its own clips/.test(said(own)) && /"replace"/.test(said(own)) && /"keep"/.test(said(own)) && (await facts(A.page, uuid)).refs === 0, '4b. the AI is told both choices, nothing changed: ' + said(own).slice(0, 200));
+	await A.page.evaluate(() => localStorage.setItem('animations:layout', '{"place":"page"}')); // the row lies under the AI window here
 	await A.page.evaluate((u) => window.__tp.test.v1.characterUi.openAnimations({ targets: [u] }), uuid);
 	await A.page.waitForSelector('[data-move="own:Walk"]', { state: 'attached', timeout: 20000 });
 	const useAll = () => A.page.click('#animations-all');

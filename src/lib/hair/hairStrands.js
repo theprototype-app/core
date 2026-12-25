@@ -593,7 +593,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		m.customProgramCacheKey = () => 'hairstrands3' + (isDry() ? 'dry' : '') + (crop ? 'crop' : '') + (fewDry ? 'few' : soaks < 1 ? 'same' : '');
 	};
 	program(material, () => dryNow);
-	if (hair.map) material.defines.HS_HAND = '';
+	if (hair.map) Object.assign(material, { defines: { ...material.defines, HS_HAND: '' } });
 	/** the program for wet hair, made beside the drawing when the first water comes; the hair is drawn dry for that long @type {any} */
 	let soaking = null;
 	let ready = false;

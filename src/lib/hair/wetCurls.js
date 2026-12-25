@@ -464,7 +464,7 @@ export function growWetCurls({
 		s.vertexShader = wetCurlsVertex(s.vertexShader);
 		s.fragmentShader = wetCurlsFragment(s.fragmentShader);
 	};
-	Object.assign(material.defines, like.defines); // has it colours by hand?
+	material.defines = { ...material.defines, ...like.defines }; // has it colours by hand?
 	material.customProgramCacheKey = () => 'hairwetcurls';
 	const mesh = new THREE.Mesh(geometry, material);
 	mesh.name = 'hair-strands-wet';

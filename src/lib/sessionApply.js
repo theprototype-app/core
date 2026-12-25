@@ -356,6 +356,8 @@ async function applySessionNow(payload, opts, job) {
 	const peer = get(peers);
 	/** @type {Promise<any>[]} kit pieces still refilling from their pack */
 	const refills = [];
+	/** objects of the file that could not be read, by name @type {string[]} */
+	const unread = [];
 	const poke = throttledPoke(pokeScene);
 	beginSceneBatch();
 	try {
@@ -368,7 +370,9 @@ async function applySessionNow(payload, opts, job) {
 			let object;
 			try {
 				object = parseCheckedObject(element, 'file', 'scene');
-			} catch {
+			} catch (error) {
+				console.warn('an object of the scene could not be read', error);
+				unread.push(String(element?.object?.name || element?.object?.type || 'an object without a name').slice(0, 60));
 				progress(job);
 				continue;
 			}
@@ -511,7 +515,12 @@ async function applySessionNow(payload, opts, job) {
 	const loaded = () => {
 		if (!isLive(job)) return;
 		endLoad(job);
-		if (!quiet) showToast('Session loaded: ' + payload.name + ' (' + (payload.count ?? 0) + ' objects)');
+		if (!quiet) showToast('Session loaded: ' + payload.name + ' (' + Math.max(0, (payload.count ?? 0) - unread.length) + ' objects)');
+		// said on a quiet load too: the next save would leave them out for good
+		if (unread.length) {
+			const names = unread.slice(0, 5).join(', ') + (unread.length > 5 ? ' and ' + (unread.length - 5) + ' more' : '');
+			showToast((unread.length === 1 ? '1 object' : unread.length + ' objects') + ' of this scene could not be read and ' + (unread.length === 1 ? 'was' : 'were') + ' left out: ' + names + '. Save under another name to keep the old file as it is.');
+		}
 		// 36-fb-water F14: a simulation scene starts running — on the peer that loaded it
 		if (own) void startSimOnLoad(payload.physics);
 	};

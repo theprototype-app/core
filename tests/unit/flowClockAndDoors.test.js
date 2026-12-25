@@ -171,3 +171,20 @@ describe('midnight UTC', () => {
 		expect(box.rotation.y).toBeCloseTo(0, 3);
 	});
 });
+
+describe('Timers', () => {
+	it('two in a ring answer, and do not pause the flow', () => {
+		graph([n('t1', 'timer', { delay: 1, a: 4 }), n('t2', 'timer', { delay: 1, a: 5 })], [e('t1', 't2', 'a'), e('t2', 't1', 'a')]);
+		expect(flow.nodeValueOf(own('t1'))).toBe(5);
+		expect(flow.nodeValueOf(own('t2'))).toBe(4);
+		graph([n('t1', 'timer'), n('t2', 'timer'), n('h', 'hudtext', { element: 'x' })], [e('t1', 't2', 'a'), e('t2', 't1', 'a'), e('t1', 'h', 'value')]);
+		tick();
+		for (let i = 0; i < 5; i++) tick();
+		expect(get(store.flowPaused)).toEqual({ paused: false, reason: '' });
+	});
+
+	it('a loop through one Timer reads as before: what feeds it is read once more, a delay ago', () => {
+		graph([n('one', 'number', { value: 1 }), n('m', 'math', { op: 'add', a: 0, b: 0 }), n('t', 'timer', { delay: 1, a: 0 })], [e('one', 'm', 'a'), e('t', 'm', 'b'), e('m', 't', 'a')]);
+		expect(flow.nodeValueOf(own('m'))).toBe(2);
+	});
+});

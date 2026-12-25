@@ -508,7 +508,7 @@ export default {
 			type: 'timer', label: 'Timer', defaults: { delay: 1, a: 0 },
 			sockets: { out: 'number', in: { a: 'number' } },
 			card: 'TimerNode',
-			eval(node, { d, allEdges, allNodes, time, ctx }, rt) {
+			eval(node, { d, allEdges, allNodes, time, ctx, seen }, rt) {
 				// delay line: re-evaluate the wired input at a clock-shifted time
 				const delay = rt.num(d.delay ?? 1);
 				const edge = rt.edgesInto(allEdges, node.id).find((e) => e.targetHandle === 'a');
@@ -518,7 +518,8 @@ export default {
 						allNodes,
 						allEdges,
 						time - delay,
-						new Set([node.id]),
+						// what feeds it is read at another time, so only the Timers passed on the way count as a loop
+						new Set([...seen].filter((id) => rt.nodeById(allNodes, id)?.type === 'timer')),
 						ctx
 					);
 					return v !== undefined ? v : rt.num(d.a ?? 0);

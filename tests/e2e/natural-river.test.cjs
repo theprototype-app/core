@@ -23,7 +23,7 @@ const read = (/** @type {any} */ p) =>
 			inContent: !!g.getObjectByName('Flow water (visual)')
 		};
 	});
-const tool = (/** @type {any} */ p, /** @type {any} */ args) => E(p, async (/** @type {any} */ a) => /** @type {any} */ (window).__tp.test.v1.aiTools.executeTool('water', a), args);
+const tool = (/** @type {any} */ p, /** @type {any} */ args) => E(p, async (/** @type {any} */ a) => /** @type {any} */ (window).__tp.test.v1.aiTools.executeAiTool('water', a), args);
 
 h.run(async () => {
 	const browser = await h.launch();
@@ -42,7 +42,7 @@ h.run(async () => {
 
 	await tool(A, { uuid: made.uuid, spray: 0 });
 	await h.eventually(() => read(A), (s) => s.groups === 1 && s.spray === 0, '4. spray 0: the cloud is gone, still one river', 5000);
-	await E(A, (/** @type {string} */ id) => /** @type {any} */ (window).__tp.test.v1.commandsHandler.sceneCommand('/delete ' + id), made.uuid);
+	await E(A, (/** @type {string} */ id) => /** @type {any} */ (window).__tp.test.v1.objectActions.deleteObjectsByUuid([id]), made.uuid);
 	await h.eventually(() => read(A), (s) => s.groups === 0, '5. deleted: nothing is left', 5000);
 	await h.finish(browser);
 });

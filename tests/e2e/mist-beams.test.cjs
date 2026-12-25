@@ -16,7 +16,7 @@ const read = (/** @type {any} */ p) =>
 		const max = (/** @type {any} */ m) => Math.max(...[...m.geometry.getAttribute('color').array].filter((/** @type {any} */ _, /** @type {number} */ i) => i % 4 === 3));
 		return { mist: mist.length, beam: beam.length, thick: mist[0] ? max(mist[0]) : 0, bright: beam[0] ? max(beam[0]) : 0, at: mist[0]?.geometry.getAttribute('position').array[0] ?? null, inContent: !!g.getObjectByName('Mist bank (visual)') };
 	});
-const tool = (/** @type {any} */ p, /** @type {string} */ name, /** @type {any} */ args) => E(p, async (/** @type {any} */ [n, a]) => /** @type {any} */ (window).__tp.test.v1.aiTools.executeTool(n, a), [name, args]);
+const tool = (/** @type {any} */ p, /** @type {string} */ name, /** @type {any} */ args) => E(p, async (/** @type {any} */ [n, a]) => /** @type {any} */ (window).__tp.test.v1.aiTools.executeAiTool(n, a), [name, args]);
 
 h.run(async () => {
 	const browser = await h.launch();
@@ -39,7 +39,7 @@ h.run(async () => {
 	const a = await read(A);
 	h.check(!a.inContent, '2. they are not part of the content (never saved)');
 	await h.eventually(() => read(A), (s) => s.at !== a.at, '3. the mist moves', 5000);
-	for (const id of ids) await E(A, (/** @type {string} */ u) => /** @type {any} */ (window).__tp.test.v1.commandsHandler.sceneCommand('/delete ' + u), id);
+	for (const id of ids) await E(A, (/** @type {string} */ u) => /** @type {any} */ (window).__tp.test.v1.objectActions.deleteObjectsByUuid([u]), id);
 	await h.eventually(() => read(A), (s) => s.mist === 0 && s.beam === 0, '4. deleted: nothing is left', 5000);
 	await h.finish(browser);
 });

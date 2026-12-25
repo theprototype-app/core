@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { restLocals, bonesInBox, partWeights } from './bonesCore.js';
 import { helperBones } from './halfBones.js';
-import { HALF_OF, HALF_PLUMP } from './halfMark.js';
+import { HALF_OF } from './halfMark.js';
 import './halfLive.js'; // whoever reads the file back counts its bones, and a helper is none
 
 /** @typedef {import('./bonesCore.js').Bone} Bone */
@@ -12,8 +12,8 @@ import './halfLive.js'; // whoever reads the file back counts its bones, and a h
  * Build the rigged copy (pure three: nothing in the scene changes).
  * @param {any[]} copies copiesOf(), some with `skin` weights already (weighCopies)
  * @param {Bone[]} bones normalized, in root-local space
- * @param {{blend?: number, parts?: Record<string, string[]>, halves?: number[], plump?: number[]}} [opts] parts = mesh name -> the bones it may follow;
- *   halves = bones that get a helper (halfBones.js): `skin` numbers helper k as bone `bones.length + k`; plump = how much each swells (halfPlump.js)
+ * @param {{blend?: number, parts?: Record<string, string[]>, halves?: number[]}} [opts] parts = mesh name -> the bones it may follow;
+ *   halves = bones that get a helper (halfBones.js): `skin` numbers helper k as bone `bones.length + k`
  */
 export function buildRig(copies, bones, opts = {}) {
 	const index = new Map(bones.map((b, i) => [b.name, i]));
@@ -32,7 +32,6 @@ export function buildRig(copies, bones, opts = {}) {
 		helper.name = helpers[k].name;
 		helper.position.fromArray(locals[i]);
 		helper.userData[HALF_OF] = helpers[k].half;
-		if (opts.plump?.[k]) helper.userData[HALF_PLUMP] = opts.plump[k];
 		nodes.push(helper);
 	});
 	/** the bone a skin index stands for @param {number} i */

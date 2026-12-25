@@ -6,7 +6,7 @@
 // stays in its skeleton's `bones`, where the skin finds it. So whoever walks `skeleton.bones` has to expect one.
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { followsOf, halfTurn, plumpOfNode, swell } from './halfMark.js';
+import { followsOf, halfTurn } from './halfMark.js';
 
 const proto = /** @type {any} */ (THREE.Bone.prototype);
 if (!Object.prototype.hasOwnProperty.call(proto, 'isBone')) {
@@ -24,10 +24,9 @@ if (!Object.prototype.hasOwnProperty.call(proto, 'isBone')) {
 		const name = followsOf(this);
 		const bone = name && this.parent?.children.find((/** @type {any} */ c) => c.name === name && c.isBone);
 		if (bone) {
-			const q = bone.quaternion.toArray();
 			this.position.copy(bone.position);
-			this.quaternion.fromArray(halfTurn(q));
-			this.scale.copy(bone.scale).addScalar(1).multiplyScalar(0.5 * swell(q, plumpOfNode(this)));
+			this.quaternion.fromArray(halfTurn(bone.quaternion.toArray()));
+			this.scale.copy(bone.scale).addScalar(1).multiplyScalar(0.5);
 		}
 		updateMatrix.call(this);
 	};

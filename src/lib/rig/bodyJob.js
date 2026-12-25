@@ -3,7 +3,6 @@
 import { bodyWeights } from './bodyWeights.js';
 import { cutMouth } from './mouthCut.js';
 import { laddersOf, thickHalves } from './halfBones.js';
-import { plumpOf } from './halfPlump.js';
 import { legsMissing } from './legCheck.js';
 
 /** the most one job takes: past this a phone runs out of memory before the time limit ends it */
@@ -23,7 +22,7 @@ export function bodyTooBig(vertices, triangles = 0) {
 /**
  * @param {{parts: BodyPart[], bones: any[], mouth?: Mouth | null, softness?: number, halves?: number[]}} job bones: normalized (parent = index),
  *   with their `limits` / `first`, and what a preset adds (wins, tube, still, radius)
- * @returns {{parts: (BodyPart & {skinIndex: Uint16Array, skinWeight: Float32Array})[], lining: BodyPart | null, cut: number, steps: number, stray: {part: number, at: number[]}[], halves: number[], plump: number[]}} halves = the helpers it kept, plump = how much each helper swells (halfPlump.js)
+ * @returns {{parts: (BodyPart & {skinIndex: Uint16Array, skinWeight: Float32Array})[], lining: BodyPart | null, cut: number, steps: number, stray: {part: number, at: number[]}[], halves: number[]}} halves = the helpers it kept
  *   a mouth's lining is the last part
  */
 export function bodyJob({ parts, bones, mouth = null, softness, halves }) {
@@ -64,7 +63,7 @@ export function bodyJob({ parts, bones, mouth = null, softness, halves }) {
 	);
 	// small loose pieces on the stretched corner of the mouth: named for the answer, never taken out of the person's model
 	const stray = parts.flatMap((p, i) => looseIn(p, w.stray[i]).map((at) => ({ part: i, at })));
-	return { parts: parts.map((p, i) => ({ ...p, ...w.parts[i] })), lining, cut, steps: w.steps, stray, halves: halves ?? [], plump: halves?.length ? plumpOf(parts.map((p, i) => ({ positions: p.attributes.position.array, index: p.index, ...w.parts[i] })), bones, halves) : [] };
+	return { parts: parts.map((p, i) => ({ ...p, ...w.parts[i] })), lining, cut, steps: w.steps, stray, halves: halves ?? [] };
 }
 
 const SOLID = 8;

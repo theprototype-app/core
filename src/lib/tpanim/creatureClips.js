@@ -95,7 +95,7 @@ export function measure(joints, opts = {}) {
 /** how an animal moves; a second build overrides what differs */
 export const STYLE = {
 	walkSteps: 4, // strides in one walk loop, each a little different
-	walkTime: 1.0, walkStride: 1.63, // stride = ground covered in one cycle, in shoulder heights
+	walkTime: 1.0, walkStride: 1.7, // stride = ground covered in one cycle, in shoulder heights
 	// run = a TROT: opposite legs step together, the back stays level
 	runTime: 0.5, runStride: 2.2, runNeck: -0.24, runBob: 0.022, runSway: 0.05,
 	track: { run: 0.1, sprint: 0.085, pass: 0.04 }, // how far each foot closes in on the middle line; a foot in the air passes the standing one a little wider
@@ -108,12 +108,12 @@ export const STYLE = {
 	sprintRock: 0.1, // the shoulders rise while the hind legs push; the rump hardly ever stands above them
 	sprintNeck: -0.42, sprintLow: 0.045,
 	runLow: 0.045, runReach: 0.02, runBlade: 0.02, runLoose: 0, // trot: how low the body hangs, how far ahead the front paws land, how much the shoulder blades rise, how late shoulders and tail follow the hips (0 .. 1)
-	walkNeck: -0.52, walkTrail: 0.1, // the hind leg stays down until it is stretched behind
-	walkReach: 0.1, walkTrack: 0.085, // how far the front paws reach, how far each foot closes in on the middle line
-	// the front paw lands this share of a stride early, on the same print; the shoulder blade glides along (from this reach on); how high it lifts; how much deeper the chest hangs and gives, and when
-	walkEarly: 0.065, walkSlide: 0.1, walkFrom: 0.45, walkLift: 0.085, walkHeavy: 0.03, walkGive: 0.007, walkWhen: 0.94, walkBent: 0.005,
+	walkNeck: -0.74, walkFace: 0.16, walkTrail: 0.08, // how low the neck hangs, how far the face turns up again; the hind leg stays down until it is stretched behind
+	walkReach: 0.167, walkTrack: 0.085, // how far the front paws reach, how far each foot closes in on the middle line
+	// the front paw lands this share of a stride early, on the same print; the shoulder blade glides along, from walkGo before the landing until walkHold after it; how high it lifts; how much deeper the chest hangs and gives, and when
+	walkEarly: 0.065, walkSlide: 0.185, walkGo: -0.065, walkHold: 0.12, walkLift: 0.085, walkHeavy: 0.03, walkGive: 0.007, walkWhen: 0.94, walkBent: 0.005,
 	// how much the hips rock and when (lowest just after a hind paw lands), how much the head bows and how long after the shoulder, how much the trunk bends
-	walkRock: 0.0195, walkSit: 2.4, walkNod: -0.045, walkAfter: 5.2, walkBend: 0,
+	walkRock: 0.0195, walkSit: 2.4, walkNod: -0.045, walkAfter: 5.2, walkBend: 0.02,
 	// the slow walk (its steps are half of walkStride here)
 	amble: {
 		walkTime: 1.0, walkStride: 1.76,
@@ -141,7 +141,7 @@ export const STYLE = {
 export const ANIMALS = {
 	wolf: {},
 	cat: {
-		walkTime: 0.8, walkStride: 1.75, walkNeck: -0.55, walkTrail: 0.07, walkReach: 0.135, walkSlide: 0.105,
+		walkTime: 0.8, walkStride: 1.75, walkNeck: -0.55, walkFace: 0, walkTrail: 0.04, walkReach: 0.18, walkSlide: 0.14, walkGo: -0.09,
 		walkEarly: 0.03, walkLift: 0.057, walkHeavy: 0.04, walkGive: 0.0125, walkBent: 0.03, walkRock: 0.015, walkSit: 2.6, walkNod: -0.035, walkBend: 0.04,
 		amble: { walkTime: 0.8, walkHock: 9, walkBlade: 0.28, walkDuty: { F: 0.59, H: 0.57 }, walkStride: 1.7, walkNeck: -0.55, walkTrail: -0.03, walkReach: 0.1 },
 		tailLate: 0.95, tailWalk: -0.95, tailWave: 1.3,
@@ -471,8 +471,9 @@ function step(front, u, duty, reach, lift, K, first = 0) {
 const GAIT = {
 	walk: {
 		// the wrist folds and opens in one soft wave
-		F: { match: 1.2, set: 0, arc: curve([[0, 0], [0.1, 0.27], [0.4, 1], [0.7, 0.7], [0.88, 0.24], [0.96, 0.04], [1, 0]]), foot: curve([[0, 0.2], [0.25, -0.02], [0.42, -0.36], [0.5, -0.7], [0.57, -1.18], [0.63, -1.26], [0.75, -0.48], [0.86, 0.14], [0.95, 0.24]], true), toe: curve([[0, 0.02], [0.05, 0], [0.33, 0], [0.5, -0.65], [0.57, -1.08], [0.64, -1.18], [0.78, -0.62], [0.94, 0.08]], true) },
-		H: { match: 0.85, set: 0, arc: curve([[0, 0], [0.1, 0.4], [0.38, 1], [0.75, 0.66], [0.92, 0.26], [1, 0]]), foot: curve([[0, 0.2], [0.25, 0], [0.4, -0.45], [0.5, -0.95], [0.6, -1.1], [0.78, -0.4], [0.93, 0.2]], true), toe: curve([[0, 0.02], [0.05, 0], [0.3, 0], [0.5, -0.8], [0.6, -1.1], [0.78, -0.5], [0.95, 0.1]], true) }
+		F: { match: 1.2, set: 0, arc: curve([[0, 0], [0.1, 0.27], [0.4, 1], [0.7, 0.7], [0.88, 0.24], [0.96, 0.04], [1, 0]]), foot: curve([[0, 0.46], [0.09, 0.12], [0.25, -0.02], [0.42, -0.36], [0.5, -0.7], [0.56, -1.05], [0.62, -1.24], [0.69, -1.16], [0.77, -0.5], [0.84, 0.16], [0.93, 0.5]], true), toe: curve([[0, 0.02], [0.05, 0], [0.33, 0], [0.5, -0.65], [0.57, -1.08], [0.64, -1.18], [0.78, -0.62], [0.94, 0.08]], true) },
+		H: { match: 0.85, set: 0, arc: curve([[0, 0], [0.1, 0.4], [0.38, 1], [0.75, 0.66], [0.92, 0.26], [1, 0]]), foot: curve([[0, 0.2], [0.25, 0], [0.4, -0.45], [0.5, -0.95], [0.6, -1.1], [0.78, -0.4], [0.93, 0.2]], true), toe: curve([[0, 0.02], [0.05, 0], [0.3, 0], [0.5, -0.8], [0.6, -1.1], [0.78, -0.5], [0.95, 0.1]], true),
+			bend: curve([[0, 16], [0.08, 9], [0.25, 6], [0.37, 13], [0.5, 32], [0.55, 18], [0.63, -8], [0.73, -14], [0.84, 3], [0.94, 16]], true), droop: 0, hang: [0.05, 0.4], flat: [0.7, 1] }
 	},
 	amble: {
 		// the wrist folds and opens in one soft wave
@@ -521,7 +522,7 @@ function walk(M) {
 			p.feet[l] = step(fr, u, duty, stride * duty, H * (fr ? st.walkLift : 0.08) * (1 + 0.16 * vary(l, i, 0)), fr ? GAIT.walk.F : GAIT.walk.H, first);
 			p.feet[l].x += fr ? (st.walkReach + first * st.walkStride * 0.5) * H : (0.03 - st.walkTrail) * H;
 			p.feet[l].z = H * (0.03 * swing(u, duty) - st.walkTrack + 0.01 * mix(vary(l, i, 1), vary(l, i + 1, 1), k)); // the feet close in on the middle line
-			if (fr) (p.slide[sd] = clamp(p.feet[l].x * 0.24, -0.09 * H, 0.1 * H) + st.walkSlide * H * ramp(p.feet[l].x / H, st.walkFrom, 0.68)), (p.rise[sd] = H * 0.055 * (ramp(u - first, 0, 0.2) * (1 - ramp(u, duty - 0.12, duty + 0.1)) - 0.4));
+			if (fr) (p.slide[sd] = clamp(p.feet[l].x * 0.24, -0.09 * H, 0.1 * H) + st.walkSlide * H * (1 - ramp(u < duty ? u : u - 1, st.walkGo, st.walkHold)) * (u < duty ? 1 : ramp((u - duty) / (1 - duty), 0.25, 0.8))), (p.rise[sd] = H * 0.055 * (ramp(u - first, 0, 0.2) * (1 - ramp(u, duty - 0.12, duty + 0.1)) - 0.4));
 		}
 		const a = TAU * t;
 		// each half falls as its foot takes the weight and rises over it
@@ -537,7 +538,7 @@ function walk(M) {
 		const nod = st.walkNod * sin(2 * a + st.walkWhen - st.walkAfter), gaze = 0.16 * sin(slow) + 0.06 * sin(2 * slow + 1);
 		p.Neck = [0, st.walkNeck + nod + 0.03 * sin(slow + 2), 0.4 * cy + 0.3 * gaze];
 		p.Neck2 = [0, st.walkNeck * 0.6 + nod * 0.6, 0.15 * cy + 0.6 * gaze];
-		p.Head = [0.025 * sin(a) - 0.12 * gaze, -0.03 - nod * 0.3, 0.012 * sin(a) + gaze];
+		p.Head = [0.025 * sin(a) - 0.12 * gaze, st.walkFace - 0.03 - nod * 0.3, 0.012 * sin(a) + gaze];
 		p.eye[0] = 0.5 * gaze;
 		p.breath = 0.5 + 0.5 * sin(a);
 		const T = st.walkTime * n, sec = at * T;

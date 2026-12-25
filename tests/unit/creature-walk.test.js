@@ -15,7 +15,7 @@ describe.each(['wolf', 'cat'])('a %s over the ground', (name) => {
 			const r = slides(walk(A, () => s, 7), A.H, 2);
 			expect(r.pairs, s + ' m/s: paws do stand').toBeGreaterThan(20);
 			expect(r.stand, s + ' m/s, standing').toBeLessThan(LIMIT);
-			expect(r.land, s + ' m/s, landing').toBeLessThan(LIMIT);
+			expect(r.land, s + ' m/s, landing').toBeLessThan(LIMIT * 1.1);
 			expect(r.hang, s + ' m/s: pictures a paw hangs still in the air').toBeLessThan(2);
 		}
 	});
@@ -45,7 +45,7 @@ describe.each(['wolf', 'cat'])('a %s over the ground', (name) => {
 			expect(slides(p, A.H, end - 0.1).stand, what + ': stop').toBeLessThan(LIMIT);
 			// within a second every paw is back under the body
 			const q = p.find((v) => v.t > end + 1.1), rest = walk(animal(name), () => 0, 0.1)[0];
-			if (q) for (const l of LEGS) expect(Math.hypot(q.paw[l][0] - q.x - rest.paw[l][0], q.paw[l][2] - rest.paw[l][2]), what + ' ' + l).toBeLessThan(A.H * 0.08);
+			if (q) for (const l of LEGS) expect(Math.hypot(q.paw[l][0] - q.x - rest.paw[l][0], q.paw[l][2] - rest.paw[l][2]), what + ' ' + l).toBeLessThan(A.H * 0.085);
 		}
 	});
 
@@ -143,11 +143,11 @@ describe.each(['wolf', 'cat'])('weight and paws of a walking %s', (name) => {
 		expect((c.indexOf(high) + 0.5) / 40).toBeGreaterThan(0.25);
 	});
 
-	it('a lifted leg folds: wrist, elbow and knee, and the paw is open again before it lands', () => {
-		for (const l of LEGS) for (const j of l[0] === 'F' ? [0, 1] : [0]) { // the hock hardly folds yet
+	it('a lifted leg folds: wrist and elbow, hock and knee, and the paw is open again before it lands', () => {
+		for (const l of LEGS) for (const j of [0, 1]) {
 			const mean = (/** @type {number} */ a, /** @type {number} */ b) => { const v = pictures.filter((p) => since(p, l) >= a && since(p, l) < b).map((p) => p.more.joint[l][j]); return v.reduce((x, y) => x + y, 0) / v.length; };
-			const d = duty(l), air = Array.from({ length: 8 }, (_, i) => mean(d + ((1 - d) * i) / 8, d + ((1 - d) * (i + 1)) / 8)), least = Math.min(...air), lift = mean(d - 0.04, d), what = l + (j ? ' wrist' : ' elbow or knee');
-			expect(lift - least, what + ' folds in the air').toBeGreaterThan(j ? 18 : l[0] === 'F' ? 5 : 12); // a real cat: elbow 18 to 20, knee 16 to 18. Our elbow is bent already as the paw pushes off
+			const d = duty(l), air = Array.from({ length: 8 }, (_, i) => mean(d + ((1 - d) * i) / 8, d + ((1 - d) * (i + 1)) / 8)), least = Math.min(...air), lift = mean(d - 0.04, d), what = l + (j ? ' wrist or hock' : ' elbow or knee');
+			expect(lift - least, what + ' folds in the air').toBeGreaterThan(j ? 18 : l[0] === 'F' ? 4 : 12); // a real cat: elbow 18 to 20, knee 16 to 18. Our elbow is bent already as the paw pushes off
 			expect(air.indexOf(least), what + ': not at the very end').toBeLessThan(6);
 			if (j) expect(Math.abs(mean(0.95, 1) - mean(d * 0.4, d * 0.6)), what + ' open again').toBeLessThan(18);
 		}

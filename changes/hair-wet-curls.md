@@ -1,0 +1,1 @@
+- **Wet curls hang in solid locks**: with a lot of curl, wet hair keeps its clumps and its shine instead of looking dry. Neighbouring locks lie beside each other, not across each other as a net, they bend without corners, and their ends run out to a point. On a phone wet curls no longer turn redder than straighter wet hair.

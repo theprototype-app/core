@@ -1022,7 +1022,7 @@ registerHistoryKind('props', (entry, state) => {
 	// blocks that are one userData key and ride a kind of the same name; whatever draws them re-reads on the poke below:
 	// a particle emitter (PFX-A), water, bubbles and a pour (36-water), an object's own wetness, a hair look, camera settings
 	// (16-P5), a section cut, a device's document (23-A3), click-through (30 P2), an LOD group (33)
-	for (const k of ['particles', 'water', 'bubbles', 'wet', 'pour', 'hair', 'fur', 'camera', 'sectionCut', 'device', 'pick', 'lod'])
+	for (const k of ['particles', 'water', 'bubbles', 'wet', 'pour', 'hair', 'fur', 'camera', 'sectionCut', 'device', 'pick', 'lod', 'surface'])
 		if (k in state) {
 			if (state[k]) object.userData[k] = state[k];
 			else delete object.userData[k];

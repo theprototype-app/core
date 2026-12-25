@@ -64,29 +64,60 @@ export function furStart(tier, gpu) {
 	return /** @type {any} */ (strong ? FUR_START.phone : FUR_START.phoneSimple);
 }
 
-/** Drops a level when frames stay slow, never comes back up by itself (a coat that comes and goes is worse than a plain one).
+/** a scene or the Cinematic view that opens, and programs that are made, say nothing of how it runs: nor do the pictures for this long after */
+export const FUR_OPENING_MS = 3000;
+/** what never ends, or starts again and again, is no opening */
+const OPENING_MOST_MS = 30000;
+/** and this long of drawn pictures well under the limit gives the last level back */
+export const FUR_CALM_MS = 20000;
+
+/** Drops a level when frames stay slow. After a calm while it gives one back, once, and from none at all it tries the simplest, once: a coat that comes and goes is worse than a plain one.
  * @param {keyof typeof FUR_LEVELS} start @param {number} [slow] ms */
 export function furGovernor(start, slow = start === 'mid' || start === 'high' ? 24 : 30) {
 	let level = start;
 	let mean = 0;
 	let bad = 0;
 	let stuck = 0;
+	let calm = 0;
+	let closed = FUR_OPENING_MS;
+	let opened = 0;
+	let returned = false;
+	let tried = false;
+	/** @param {-1 | 1} by */
+	const step = (by) => {
+		level = ORDER[ORDER.indexOf(level) + by];
+		mean = bad = calm = 0;
+		return true;
+	};
 	return {
 		get level() {
 			return level;
 		},
-		/** @param {number} ms since the frame before @returns {boolean} it dropped */
-		frame(ms) {
+		/** nothing is drawn now, and it may still try once */
+		get waits() {
+			return level === 'off' && start !== 'off' && !tried;
+		},
+		/** @param {number} ms since the frame before @param {boolean} [opening] something is opened or made @param {boolean} [drawn] false = nothing was drawn: says nothing good @returns {boolean} it changed */
+		frame(ms, opening = false, drawn = true) {
+			if (!(ms > 0)) return false;
+			closed = opening ? 0 : closed + ms;
+			opened = closed < FUR_OPENING_MS ? opened + ms : 0;
+			if (opened && opened < OPENING_MOST_MS) return (mean = bad = stuck = calm = 0), false;
 			// one long frame is a hidden tab or a loading hitch and says nothing about fur; several in a row do
 			stuck = ms > 250 ? stuck + 1 : 0;
-			if (!(ms > 0) || (ms > 250 && stuck < 4)) return false;
+			if (ms > 250 && stuck < 4) return false;
 			ms = Math.min(ms, 1250); // a second a frame: down a level every two or three, not every ten
 			mean = mean ? mean + (ms - mean) * 0.05 : ms;
 			bad = mean > slow ? bad + ms : 0;
-			if (bad < 2500 || level === 'off') return false;
-			level = ORDER[ORDER.indexOf(level) - 1];
-			mean = bad = 0;
-			return true;
+			if (bad >= 2500 && level !== 'off') return step(-1);
+			const none = level === 'off';
+			if (level === start || (none ? tried : returned)) return false;
+			if (mean > slow * 0.75) calm = 0;
+			else if (drawn) calm += ms;
+			if (calm < FUR_CALM_MS) return false;
+			if (none) tried = true;
+			else returned = true;
+			return step(1);
 		}
 	};
 }

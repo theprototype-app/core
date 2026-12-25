@@ -1131,7 +1131,8 @@ export function applyRemoteEnvironment(data) {
 	if (!data?.preset || typeof data.preset !== 'string') return;
 	const at = data.changedAt ?? 0;
 	if (typeof at !== 'number' || !(at <= sessionNow() + STAMP_AHEAD_MS)) return;
-	if (!environmentSync.newer(at, Math.max(get(environment).changedAt ?? 0, held?.changedAt ?? 0))) return;
+	// (below 0 = this page joined with nothing of its own: even a sky nobody touched is newer)
+	if (!environmentSync.newer(at, Math.max(get(environment).changedAt ?? 0, held?.changedAt ?? -1))) return;
 	showRemote({
 		preset: data.preset,
 		exposure: exposureOf(data.exposure),

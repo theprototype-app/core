@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { bareParts } from '../../src/lib/fur/furParts.js';
-import { furPaint, furOf, furPresetOf, furStart, furGovernor, FUR_PRESETS, FUR_DEFAULTS, FUR_LEVELS } from '../../src/lib/fur/furCore.js';
+import { furPaint, furOf, furPresetOf, furStart, furGovernor, FUR_PRESETS, FUR_DEFAULTS, FUR_LEVELS, FUR_OPENING_MS, FUR_CALM_MS } from '../../src/lib/fur/furCore.js';
 import { facing, groundMap, growCoat, nearestTuft, weldNormals, layOn, share } from '../../src/lib/fur/coatCore.js';
 import { coatVertex, coatFragment, shellVertex, shellFragment } from '../../src/lib/fur/furShader.js';
 
@@ -74,6 +74,60 @@ describe('levels', () => {
 		const g = furGovernor('mid');
 		for (let i = 0; i < 13; i++) g.frame(2000);
 		expect(g.level).toBe('off');
+	});
+	/** @param {any} g @param {number} seconds @param {number} ms a frame */
+	const run = (g, seconds, ms, ...rest) => { let steps = 0; for (let t = 0; t < seconds * 1000; t += ms) steps += +g.frame(ms, ...rest); return steps; };
+	it('an opening is not slowness, nor are the pictures right after it', () => {
+		const g = furGovernor('mid');
+		run(g, 12, 60, true);
+		run(g, FUR_OPENING_MS / 1000 - 0.2, 60);
+		run(g, 20, 16);
+		expect(g.level).toBe('mid');
+		run(g, 6, 60);
+		expect(g.level).not.toBe('mid');
+	});
+	it('what never ends is no opening: it still saves', () => {
+		const g = furGovernor('mid');
+		run(g, 60, 60, true);
+		expect(g.level).not.toBe('mid');
+		const again = furGovernor('mid');
+		for (let i = 0; i < 60; i++) run(again, 0.5, 60, true), run(again, 0.5, 60);
+		expect(again.level).not.toBe('mid');
+	});
+	it('comes back up once after a calm while, one level, and then never again', () => {
+		const g = furGovernor('mid');
+		expect(run(g, 4, 60)).toBe(1);
+		expect(run(g, FUR_CALM_MS / 1000 - 2, 16)).toBe(0);
+		expect(g.level).toBe('low');
+		expect(run(g, 6, 16)).toBe(1);
+		expect(g.level).toBe('mid');
+		expect(run(g, 4, 60)).toBe(1);
+		expect(run(g, 200, 16)).toBe(0);
+		expect(g.level).toBe('low');
+	});
+	it('with no fur left it tries the simplest once after a calm while, and is off for good when that is slow too', () => {
+		const g = furGovernor('mid');
+		run(g, 20, 60);
+		expect([g.level, g.waits]).toEqual(['off', true]);
+		run(g, 100, 21);
+		run(g, 100, 16, false, false);
+		expect(g.level).toBe('off');
+		expect(run(g, FUR_CALM_MS / 1000 + 6, 16)).toBe(1);
+		expect([g.level, g.waits]).toEqual(['simple', false]);
+		expect(run(g, 4, 60)).toBe(1);
+		expect(run(g, 200, 16)).toBe(0);
+		expect([g.level, g.waits]).toEqual(['off', false]);
+		expect(furGovernor('off').waits).toBe(false);
+	});
+	it('stays down where it is only just fast enough, or where nothing is drawn, and never goes over its start', () => {
+		const g = furGovernor('mid');
+		run(g, 3, 60);
+		run(g, 100, 21);
+		run(g, 100, 16, false, false);
+		expect(g.level).toBe('low');
+		const fast = furGovernor('low');
+		run(fast, 100, 8);
+		expect(fast.level).toBe('low');
 	});
 	it('a deep tree is walked once, not once for every mesh', () => {
 		let calls = 0;

@@ -1,0 +1,3 @@
+- **Curls lie on the head, then curl**: where a lock of hair touches the head it lies flat, and its wave opens as it leaves it. Long and curly locks no longer go into the forehead or a temple, with any amount of curl, dry or wet. The Bob style looks as it did.
+- **The Curl slider has no jump**: long hair and a bob go over to curls smoothly from 0 to 1. The styles Bob, Long and Curly keep their cut.
+- **What it costs**: with long or curly hair filling the picture, a frame takes up to 6 % longer, about half a millisecond on a desktop. The Bob costs 1 to 2 %.

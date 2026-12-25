@@ -86,22 +86,29 @@ export function peekRejoin(now = Date.now()) {
  * @param {string | null} [secret] */
 export function rememberRejoin(id, host, now = Date.now(), secret = null) {
 	if (id && host && id !== host) store.set(REJOIN_KEY, JSON.stringify(secret && SECRET.test(secret) ? { id, host, at: now, s: secret } : { id, host, at: now }));
+	// reloaded again before the way back was settled: the same record, with the time it had (never a longer window)
+	else if (unsettled && id === unsettled.id) store.set(REJOIN_KEY, JSON.stringify(unsettled));
 	else store.remove(REJOIN_KEY);
 }
 
+/** the record this page took and has not settled yet (still dialling) @type {{id: string, host: string, at: number, s?: string} | null} */
+let unsettled = null;
+
 /** One guest's row of the host record: its secret, the role an invite gave it and that invite's id. @param {any} v */
 function guestRow(v) {
-	/** @type {{s: string, role?: string, inv?: string}} */
+	/** @type {{s: string, role?: string, inv?: string, at?: number}} */
 	const out = { s: v.s };
+	// a guest that was already due back keeps the time it had
+	if (Number.isFinite(v.at)) out.at = v.at;
 	if (v.role === 'edit' || v.role === 'view') out.role = v.role;
 	if (typeof v.inv === 'string' && INVITE_ID.test(v.inv)) out.inv = v.inv;
 	return out;
 }
 
 /** On pagehide while hosting: our id and each admitted guest's secret, or nothing (no guest holds one).
- * @param {string | null | undefined} id @param {Record<string, {s: string, role?: string, inv?: string}>} guests @param {number} [now] */
+ * @param {string | null | undefined} id @param {Record<string, {s: string, role?: string, inv?: string, at?: number}>} guests @param {number} [now] */
 export function rememberHostRejoin(id, guests, now = Date.now()) {
-	/** @type {Record<string, {s: string, role?: string, inv?: string}>} */
+	/** @type {Record<string, {s: string, role?: string, inv?: string, at?: number}>} */
 	const keep = {};
 	let n = 0;
 	for (const [g, v] of Object.entries(guests ?? {})) {
@@ -114,7 +121,7 @@ export function rememberHostRejoin(id, guests, now = Date.now()) {
 }
 
 /** The host record, ONCE per page and only while fresh. @param {number} [now]
- * @returns {{id: string, at: number, guests: Record<string, {s: string, role?: string, inv?: string}>} | null} */
+ * @returns {{id: string, at: number, guests: Record<string, {s: string, role?: string, inv?: string, at?: number}>} | null} */
 export function takeHostRejoin(now = Date.now()) {
 	let rec;
 	try {
@@ -126,11 +133,12 @@ export function takeHostRejoin(now = Date.now()) {
 	if (!rec || typeof rec !== 'object' || typeof rec.id !== 'string' || !PEER_ID.test(rec.id)) return null;
 	if (!Number.isFinite(rec.at) || now - rec.at < 0 || now - rec.at > REJOIN_WINDOW_MS) return null;
 	if (!rec.guests || typeof rec.guests !== 'object' || Array.isArray(rec.guests)) return null;
-	/** @type {Record<string, {s: string, role?: string, inv?: string}>} */
+	/** @type {Record<string, {s: string, role?: string, inv?: string, at?: number}>} */
 	const guests = {};
 	let n = 0;
 	for (const [g, v] of Object.entries(rec.guests)) {
 		if (n >= MAX_GUESTS || !PEER_ID.test(g) || g === rec.id || !v || typeof v !== 'object' || typeof v.s !== 'string' || !SECRET.test(v.s)) continue;
+		if (v.at !== undefined && (!Number.isFinite(v.at) || now - v.at < 0 || now - v.at > REJOIN_WINDOW_MS)) continue;
 		guests[g] = guestRow(v);
 		n++;
 	}
@@ -139,6 +147,7 @@ export function takeHostRejoin(now = Date.now()) {
 
 /** Leave, a removal, the window running out: no record of either kind survives. */
 export function forgetRejoinRecords() {
+	unsettled = null;
 	store.remove(REJOIN_KEY);
 	store.remove(HOST_REJOIN_KEY);
 }
@@ -154,12 +163,14 @@ export function takeRejoin() {
 		if (get(rejoinState) === 'pending') rejoinState.set('none');
 		return null;
 	}
+	unsettled = rec;
 	rejoinState.set('pending');
 	return rec;
 }
 
 /** @param {'joined' | 'failed'} outcome */
 export function settleRejoin(outcome) {
+	unsettled = null;
 	if (get(rejoinState) === 'pending') rejoinState.set(outcome);
 }
 

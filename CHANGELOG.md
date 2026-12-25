@@ -59,7 +59,7 @@
 - A new haircut appears after about 0.5 to 2 seconds; the old one stays whole until the new one is drawn. In 2.8.0 it changed at once.
 - Switching to the Cinematic view: the first time ever the picture stands still for about 2.8 seconds (2.8.0: about 2.5 seconds dark), later for about 1.4 seconds (2.8.0: about 1.0 seconds dark). It is a little slower than 2.8.0, but never dark. Right after it the hair first shows as simpler ribbons and gets finer.
 - When you add a light or switch its shadow on while hair is in view, the picture can stand still for about one and a half to two seconds. This happens in the editor, not in Play.
-- The first time you open a scene with several heads of long hair, the empty grid stays up to 0.8 seconds longer than in 2.8.0. Then every head has painted hair, the real hair follows head by head, and all heads have it about 0.6 seconds sooner.
+- Opening a scene with hair: the first picture comes about 0.6 to 0.8 seconds later than in 2.8.0, all hair is finished about 0.6 to 0.7 seconds sooner. Until then every head has painted hair.
 - A scene with several heads of long hair that opens in the Cinematic view shows its hair about 1 to 2 seconds later than in 2.8.0. There 2.8.0 lowers its picture quality by itself.
 - On a phone, the first visit shows dry hair after about 2.3 seconds (2.8.0: about 1.8 seconds).
 - The first time rain falls on a scene with hair, the picture stands still for about 0.8 seconds with five heads (2.8.0: about 0.4 seconds).

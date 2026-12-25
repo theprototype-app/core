@@ -532,7 +532,7 @@ export default [
 			properties: {
 				action: { type: 'string', enum: ['parts', 'pose', 'motion', 'joints', 'apply', 'locomotion', 'creature', 'clip', 'list'], description: 'default parts' },
 				object: { type: 'string', description: 'the model: its uuid (from list_scene) or exact name' },
-				clip: { type: 'string', description: 'the clip name, e.g. "Spin" or "Open"; pose: default "Pose"; apply: the clip to use; clip: the clip to read' },
+				clip: { type: 'string', description: 'the clip name, e.g. "Spin" or "Open"; pose: default "Pose"; apply: the clip to use; clip: the clip to read; creature: just this one; list: words to look for' },
 				tracks: {
 					type: 'array',
 					items: {

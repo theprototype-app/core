@@ -1381,7 +1381,7 @@
 					},
 					"clip": {
 						"type": "string",
-						"description": "the clip name, e.g. \"Spin\" or \"Open\"; pose: default \"Pose\"; apply: the clip to use; clip: the clip to read"
+						"description": "the clip name, e.g. \"Spin\" or \"Open\"; pose: default \"Pose\"; apply: the clip to use; clip: the clip to read; creature: just this one; list: words to look for"
 					},
 					"tracks": {
 						"type": "array",
@@ -12953,7 +12953,7 @@
 					},
 					"clip": {
 						"type": "string",
-						"description": "the clip name, e.g. \"Spin\" or \"Open\"; pose: default \"Pose\"; apply: the clip to use; clip: the clip to read"
+						"description": "the clip name, e.g. \"Spin\" or \"Open\"; pose: default \"Pose\"; apply: the clip to use; clip: the clip to read; creature: just this one; list: words to look for"
 					},
 					"tracks": {
 						"type": "array",

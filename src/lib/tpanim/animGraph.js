@@ -169,7 +169,7 @@ function holds(c, params, run) {
  * @param {number} [stride] the shared stride phase of a locked blend, in strides @param {import('./blendSpeed.js').GaitMix} [mix] where its change of gait is
  * @returns {{weights: Record<string, number>, rates: Record<string, number>, times: Record<string, number>, cadence?: number}} cadence = strides a second, locked blends only
  */
-export function stateWeights(st, params, clips, durations, sinceEntered, stride = 0, mix = undefined) {
+export function stateWeights(st, params, clips, durations, sinceEntered, stride = 0, mix) {
 	/** @type {Record<string, number>} */
 	const weights = {};
 	/** @type {Record<string, number>} */

@@ -613,7 +613,7 @@ export default {
 			type: 'mistbank',
 			label: 'Mist Bank',
 			defaults: { width: 20, height: 3, depth: 12, amount: 0.5, drift: 0.4, color: '#f2f5f8', enabled: true },
-			inputs: ['enabled'],
+			inputs: ['color', 'enabled'],
 			inputLabels: { enabled: 'on' },
 			params: [
 				{ key: 'width', kind: 'range', min: 0.5, max: 600, step: 0.5, doc: 'metres along the object' },
@@ -634,7 +634,7 @@ export default {
 			type: 'lightbeam',
 			label: 'Light Beam',
 			defaults: { from: 'sun', rays: 5, length: 20, width: 1.5, area: 8, spread: 0, strength: 0.4, color: '#ffe9c4', enabled: true },
-			inputs: ['enabled'],
+			inputs: ['color', 'enabled'],
 			inputLabels: { enabled: 'on' },
 			params: [
 				{ key: 'from', kind: 'select', options: ['sun', 'object'], doc: 'sun = along the sunlight and in its colour; object = straight down from the object, turn it to aim' },

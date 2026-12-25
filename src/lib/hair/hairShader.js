@@ -795,7 +795,44 @@ export function strandFragment(source, { counted = false, fringe = false, dry = 
 
 /** One hair: a ribbon turned to the eye along a blend of three guides. `hsTex` holds one guide a row: its points in the
  * world, then the three columns that turn mesh space to world there. */
-const STRAND_VERTEX = /* glsl */ `
+/** Where the head is, for what the shaders add to a hair after its guides were kept out of it (strandsCore.js skullOf) */
+export const SKULL = /* glsl */ `
+uniform highp sampler3D hsSkull; // the way out of the head (in its own axes), how far off its skin (in them)
+uniform mat4 hsSkullAt; // the world to its place in there
+uniform mat3 hsSkullTurn; // its ways out to the world's
+uniform float hsUneven; // how unlike the curls of two locks are: 0 up to a curl of 0.75
+uniform vec4 hsSkullWide; // how big it is, in the head's own axes, and how much the hair minds it: 0 = not at all (a bob as it comes)
+// tight curls of one wave length swung in step, and side by side they drew a grid. A lock has its own
+float hsOwnTurns(float lock) { return 1.0 + hsUneven * (fract(lock * 11.37 + 0.31) - 0.5); }
+// the way out of the head here and how far off its skin it is, both in the world. Where it is further than 'far' nobody needs to know how far, and most of long hair is: no look at the texture there
+vec4 hsOff(vec3 p, vec3 up, float far) {
+	vec3 q = (hsSkullAt * vec4(p, 1.0)).xyz, in1 = clamp(q, 0.0, 1.0), past = (q - in1) * hsSkullWide.xyz;
+	if (dot(past, past) > far * far * dot(hsSkullTurn[1], hsSkullTurn[1])) return vec4(up, 2.0 * far);
+	vec4 s = textureLod(hsSkull, in1, 0.0);
+	vec3 way = hsSkullTurn * normalize(s.xyz + vec3(1e-6));
+	float size = length(way);
+	return vec4(way / size, (s.w + length(past)) / size); // (past the grid it only gets further off)
+}
+// A wave where a hair lies on the head: 'most' = as wide as it swings. On the skin it lies nearly flat, and it opens as the hair leaves the head, within its own width
+// or a centimetre or two. By how far off the skin it is and by nothing else: a nape's hair hangs free soon, a crown's does not
+float hsOpen(vec4 skin, float most, float tall) {
+	return mix(1.0, mix(0.3, 1.0, smoothstep(0.0, 1.0, (skin.w - 0.006 * tall) / max(min(1.2 * most, 0.05 * tall), 1e-6))), hsSkullWide.w);
+}
+// 'open' goes for its way in and out. Along the skin a wave keeps its width ('side' = 1), and a soaked one, narrower all over,
+// gets some of it back there: seen from the front, wet curls hung straight from the temple to the cheek
+vec3 hsLies(vec4 skin, vec3 wave, float open, float side) {
+	if (open >= 1.0) return wave;
+	vec3 out1 = skin.xyz * dot(wave, skin.xyz);
+	return (wave - out1) * mix(side, 1.0, open) + out1 * open;
+}
+// and what still swings into the head slides over it, each hair in its own layer ('high' 0..1). A hair that lay lower before it swung stays there, but never under the skin
+vec3 hsOver(vec4 skin, vec3 swing, float most, float high, float tall) {
+	float low = clamp(skin.w, 0.003 * tall, (0.006 + 0.014 * high) * tall), into = low - skin.w - dot(swing, skin.xyz), soft = min(0.3 * most, 0.012 * tall);
+	return skin.xyz * hsSkullWide.w * 0.5 * (into + sqrt(into * into + soft * soft));
+}
+`;
+
+const STRAND_VERTEX = SKULL + /* glsl */ `
 // what a crop alone has (strandVertex's sleek): left out of the text of every other cut, one more factor of 1 already changed how that is rounded
 #ifdef HS_SLEEK
 #define HS_S(x) x
@@ -1067,7 +1104,7 @@ void hsStrand() {
 	float radius = fine ? 0.0 : hsForm.z * (1.0 - 0.55 * hsWet) * (0.7 + 0.6 * aRand.y) * (loose ? 0.6 : 1.0);
 	// long hair hangs in broad locks that swing wider to their ends, no two alike
 	radius *= 1.0 + hsCut.w * smoothstep(0.1, 0.9, t) * (1.0 - 0.4 * hsWet);
-	float turns = hsForm.w * (1.0 + min(hsCut.w, 1.0) * 0.5 * (fract(aRand.y * 7.13) - 0.6));
+	float turns = hsForm.w * (1.0 + min(hsCut.w, 1.0) * 0.5 * (fract(aRand.y * 7.13) - 0.6)) * hsOwnTurns(aRand.y);
 	if (fine) {
 		vec3 way = M * aLock.xyz;
 		way -= up * dot(way, up) * (aRoot.w > 0.0 ? 0.8 : 0.5) * hsWet; // wet, beside a parting they lie down, but not flat: that was dashes on the skin
@@ -1087,13 +1124,26 @@ void hsStrand() {
 		p -= near * t * t;
 		T = normalize(way + (bend - near) * 2.0 * t + up * 1e-6);
 	}
+	// (a wave swings in by two radii at most)
+	float clearOf = 0.1 * hsTall + 2.2 * radius;
+	vec4 skin = fine || hsSkullWide.w <= 0.0 ? vec4(up, 0.0) : hsOff(p, up, clearOf);
+	vec3 swing = vec3(0.0);
+	float grow = 0.0, open = 1.0;
 	if (radius > 0.0) {
 		vec3 a = normalize(aside - T * dot(aside, T) + vec3(1e-6)), b = cross(T, a);
 		float seed = aRand.y * 6.2832 + (loose ? aRand.x * 40.0 : (aRand.x - 0.5) * 0.7);
-		float turn = 6.2832 * turns * t + seed, grow = smoothstep(0.0, 0.3, t);
-		p += (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow;
-		T = normalize(T * reach + (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * turns);
+		float turn = 6.2832 * turns * t + seed;
+		grow = smoothstep(0.0, 0.3, t);
+		open = hsOpen(skin, radius, hsTall);
+		swing = hsLies(skin, (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow, open, 1.0 + 0.6 * hsWet);
+		T = normalize(T * reach + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * turns, open, 1.0 + 0.6 * hsWet));
 	}
+	if (!fine && hsThread < 1.5 && hsSkullWide.w > 0.0 && skin.w < clearOf) {
+		// (short hair lies on the skin on purpose, hsThread over 1.5)
+		vec3 over = hsOver(skin, swing, radius * grow * open, high, hsTall) * smoothstep(0.0, 0.08, t);
+		p += swing + over;
+		T = normalize(T - skin.xyz * min(0.0, dot(T, skin.xyz)) * smoothstep(0.0, 0.012 * hsTall, length(over)));
+	} else p += swing;
 #ifdef HS_SLEEK
 	// and it eases onto the skull there: standing off it, its end was a corner in the outline
 	vec3 out1 = p - hsRound.xyz + hsBelow.xyz * dot(p - hsRound.xyz, hsBelow.xyz) * -hsTall * hsTall;

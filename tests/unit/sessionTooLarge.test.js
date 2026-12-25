@@ -35,13 +35,13 @@ describe('the save path uses it, and a failed backup never sweeps (141.2)', () =
 	});
 	it('stashAndJoin returns before sweepGateWork when the stash was not written', () => {
 		const body = handshake.slice(handshake.indexOf('async function stashAndJoin('));
-		const guard = body.search(/if \(!\(await persistSession\(payload\)\)\) return/);
+		const guard = body.search(/const payload = await saveBackup\(mine\.backupName\);[\s\S]*?if \(!payload\) \{[^}]*return;\s*\}/);
 		expect(guard).toBeGreaterThan(-1);
 		expect(guard).toBeLessThan(body.indexOf('sweepGateWork()'));
 	});
 	it('dismissAndJoin falls back to Disconnect (scene unchanged) when the backup was not written', () => {
 		const body = handshake.slice(handshake.indexOf('async function dismissAndJoin('));
-		const guard = body.search(/if \(!\(await persistSession\(payload\)\)\) return disconnectFromDecision\(sender\);/);
+		const guard = body.search(/if \(!payload\) return disconnectFromDecision\(sender\);/);
 		expect(guard).toBeGreaterThan(-1);
 		expect(guard).toBeLessThan(body.indexOf('sweepGateWork()'));
 	});

@@ -3,6 +3,8 @@
 // Everything a hair hangs on is in the mesh's own space, so a scaled, turned or skinned head needs nothing extra: a guide
 // is carried by one matrix, mesh space to world.
 
+import { DataUtils } from 'three';
+
 /** Math.hypot takes several times as long, and this runs for every point of every hair @param {number} x @param {number} y */
 const len = (x, y, z = 0) => Math.sqrt(x * x + y * y + z * z);
 /** points along one guide */
@@ -241,6 +243,20 @@ export function fieldAt(f, x, y, z, out) {
 	return out;
 }
 
+/** The same field for the shaders: at each point of its grid the way out and how far off the skin, four half floats. @param {Field} f @returns {Uint16Array} */
+export function skullOf(f) {
+	const n = f.size, out = new Uint16Array(n ** 3 * 4), D = f.data;
+	/** the change across a point, from both sides where there are two @param {number} o @param {number} i @param {number} step @param {number} cell */
+	const slope = (o, i, step, cell) => (D[o + (i < n - 1 ? step : 0)] - D[o - (i ? step : 0)]) / (cell * (i && i < n - 1 ? 2 : 1));
+	for (let k = 0, o = 0; k < n; k++)
+		for (let j = 0; j < n; j++)
+			for (let i = 0; i < n; i++, o++) {
+				const [x, y, z] = [slope(o, i, 1, f.cell[0]), slope(o, j, n, f.cell[1]), slope(o, k, n * n, f.cell[2])], l = len(x, y, z) || 1;
+				[x / l, y / l, z / l, D[o]].forEach((v, c) => (out[o * 4 + c] = DataUtils.toHalfFloat(v)));
+			}
+	return out;
+}
+
 /** fieldAt's first number alone @param {Field} f @param {number} x @param {number} y @param {number} z */
 export function depthAt(f, x, y, z) {
 	const u = (x - f.min[0]) / f.cell[0], v = (y - f.min[1]) / f.cell[1], w = (z - f.min[2]) / f.cell[2];
@@ -329,6 +345,21 @@ export const CUTS = Object.freeze({
 });
 /** @param {{ length: number, curl: number, hold: number, comb: string }} h */
 export const cutOf = (h) => (h.hold > 0.8 ? 'spiky' : h.curl > 0.5 ? 'curly' : h.comb === 'back' ? (h.length < 0.5 ? 'crop' : 'swept') : h.length < 1.5 ? 'bob' : 'long');
+
+/** the cut under its curls @param {{ length: number, curl: number, hold: number, comb: string }} h */
+export const straightCutOf = (h) => cutOf({ ...h, curl: 0 });
+/** How far hair is on its way from its straight cut to a head of curls: the curl slider goes from one to the other without a jump, and what a style brings (0.05, 0.22, 0.75)
+ * is all the one or all the other. A crop and spikes are as they are until they are cut anew. @param {{ length: number, curl: number, hold: number, comb: string }} h @returns {number} 0..1 */
+export function curledAt(h) {
+	if (['crop', 'spiky'].includes(straightCutOf(h))) return +(cutOf(h) === 'curly');
+	const t = Math.min(1, Math.max(0, (h.curl - 0.25) / 0.5));
+	return t * t * (3 - 2 * t);
+}
+/** a number of a cut, between its straight one's and the curls' @param {Parameters<typeof curledAt>[0]} h @param {(cut: string) => number} of */
+export function asCurled(h, of) {
+	const k = curledAt(h);
+	return k <= 0 ? of(straightCutOf(h)) : k >= 1 ? of('curly') : of(straightCutOf(h)) * (1 - k) + of('curly') * k;
+}
 
 /** One hair of a lock: how far it falls short (0 = as long as the lock, 1 = its shortest) and its share of the lock's pull. The hairs in the middle are the longest, so a point is made of ever
  * fewer hairs; the further out, the more of them go their own way.

@@ -48,7 +48,7 @@
 
 import { writable, get } from 'svelte/store';
 import { idbKeys, idbGet, idbDelete } from './idb';
-import { explorerItems, hiddenItems, deleteItem, storedValueBytes } from './explorer';
+import { explorerItems, hiddenItems, deleteItem, storedValueBytes, loadExplorer, libraryIndexAtRisk } from './explorer';
 import { sessions, loadSessions, deleteSession } from './sessions';
 import { projectManifest, keepableHashes } from './projectManifest';
 import { deletedLog, purgeDeletedItem } from './sharedLibrary';
@@ -436,6 +436,11 @@ export async function scanStorage() {
 			keys = await idbKeys();
 		} catch {}
 
+		// a file with no record is garbage only while the library list is whole: not when its last read or write
+		// failed, and not while an Open project (in any tab) holds the library aside
+		await loadExplorer();
+		const listWhole = !libraryIndexAtRisk() && !keys.map(String).includes('explorer:index-detached');
+
 		/** @type {Map<string, StorageRow[]>} */
 		const buckets = new Map();
 		for (const c of CATEGORIES) buckets.set(c.key, []);
@@ -519,10 +524,11 @@ export async function scanStorage() {
 					push({
 						id: key,
 						category: 'other',
-						label: 'Orphaned file bytes',
-						sub: id.slice(0, 12) + (measured ? ': no library record' : ': size could not be read'),
+						label: listWhole ? 'Orphaned file bytes' : 'Library file',
+						sub: id.slice(0, 12) + (measured ? (listWhole ? ': no library record' : '') : ': size could not be read'),
 						bytes,
-						removable: true,
+						removable: listWhole,
+						reason: listWhole ? undefined : 'The library list is not complete right now, so this may be one of your files. Reload the page and look again.',
 						kind: 'item',
 						ref: id
 					});

@@ -4811,7 +4811,8 @@ function applyToggleAnim(object, base, anim, data, time, ctx) {
 	if (!door) {
 		// FIRST SIGHT: the saved state, never a replay of old presses (the actionSeenAt rule)
 		const at = Math.max(0, poseIndexOf(poses, data.state));
-		door = { st: { from: null, fromPose: null, to: at, start: -Infinity, end: -Infinity }, seen: { ...stamps }, arrived: null, moving: false, adopted: String(data.state ?? '') };
+		// at rest since now: Auto close counts from this moment
+		door = { st: { from: null, fromPose: null, to: at, start: time, end: time }, seen: { ...stamps }, arrived: null, moving: false, adopted: String(data.state ?? '') };
 		doors.set(anim.id, door);
 		seeActionNode(anim, time);
 	}
@@ -4833,7 +4834,7 @@ function applyToggleAnim(object, base, anim, data, time, ctx) {
 		door.adopted = savedState;
 		const at = poseIndexOf(poses, savedState);
 		if (at >= 0 && !events.length && !door.moving && at !== door.st.to)
-			door.st = { from: null, fromPose: null, to: at, start: -Infinity, end: -Infinity };
+			door.st = { from: null, fromPose: null, to: at, start: time, end: time };
 	}
 	const enabled = !(data.enabled === false || data.enabled === 0);
 	const autoClose = num(data.autoClose ?? 0);

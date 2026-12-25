@@ -109,9 +109,10 @@ export const STYLE = {
 	sprintNeck: -0.42, sprintLow: 0.045,
 	runLow: 0.045, runReach: 0.02, runBlade: 0.02, runLoose: 0, // trot: how low the body hangs, how far ahead the front paws land, how much the shoulder blades rise, how late shoulders and tail follow the hips (0 .. 1)
 	walkNeck: -0.52, walkTrail: 0.1, // the hind leg stays down until it is stretched behind
-	walkReach: 0.1, walkTrack: 0.085, // how far the front paws reach, how far each foot closes in on the middle line, how much the head nods (nearly nothing)
-	// the ladder: land earlier, lift, how much deeper the chest hangs and sinks and when, the hips, the head's bow after it
+	walkReach: 0.1, walkTrack: 0.085, // how far the front paws reach, how far each foot closes in on the middle line
+	// the front paw lands this share of a stride early, on the same print; the shoulder blade glides along (from this reach on); how high it lifts; how much deeper the chest hangs and gives, and when
 	walkEarly: 0.065, walkSlide: 0.1, walkFrom: 0.45, walkLift: 0.085, walkHeavy: 0.03, walkGive: 0.007, walkWhen: 0.94, walkBent: 0.005,
+	// how much the hips rock and when (lowest just after a hind paw lands), how much the head bows and how long after the shoulder, how much the trunk bends
 	walkRock: 0.0195, walkSit: 2.4, walkNod: -0.045, walkAfter: 5.2, walkBend: 0,
 	// the slow walk (its steps are half of walkStride here)
 	amble: {

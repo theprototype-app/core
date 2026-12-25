@@ -6,3 +6,4 @@
 - **Download a character as one GLB** holds the clip files on it too, trimmed as you trimmed them. When a clip cannot be read, the note says so.
 - **An object dropped onto a character or one of its bones** in the object list follows that part, and is saved and shared. It used to vanish from the saved scene. Drag it to the top level of the list to let go. A follower that stands in a group follows after a reload too.
 - **A clip applied from another character** stays when that character is deleted and the scene is saved and opened. The motion is kept as a clip file in the Explorer. In a scene from an older version this happens when you delete the character.
+- **A character exported as GLB or glTF** together with an object whose pivot you moved opens again in other programs. The file used to be broken.

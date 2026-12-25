@@ -111,4 +111,21 @@ describe('the table answers for every field', () => {
 		});
 });
 
-
+describe('who asks', () => {
+	it('a checkpoint restore keeps the scene it replaces when that is only a menu', async () => {
+		get(L.scene.objectsGroup).add(box());
+		const row = await L.checkpoints.saveCheckpoint({ name: 'one', quiet: true });
+		L.scene.objectsGroup.set(new THREE.Group());
+		menu();
+		expect(await L.checkpoints.restoreCheckpoint(row.id)).toBe('applied');
+		expect(kept('my long menu').some((k) => k.startsWith('checkpoint:'))).toBe(true);
+	});
+	it('a checkpoint restore keeps panel work made since the last checkpoint', async () => {
+		get(L.scene.objectsGroup).add(box());
+		await L.checkpoints.saveCheckpoint({ name: 'one', quiet: true });
+		await L.panels.scenePanelsRestore([panel()]);
+		const copy = await L.checkpoints.saveCheckpoint({ name: 'Before restoring', auto: true, quiet: true, backup: true });
+		expect(copy.name).toBe('Before restoring');
+		expect(stored.get('checkpoint:' + copy.id).scenePanels).toHaveLength(1);
+	});
+});

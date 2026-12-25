@@ -21,8 +21,9 @@ export function smoothstep(a, b, x) {
 	return t * t * (3 - 2 * t);
 }
 
-/** @typedef {{p: number[], side: number[], s: number, time: number, speed: number, fall: number, foam: number}} WaterRow
- *   side = level unit vector across; s = metres from the start; time = seconds of travel; fall, foam 0..1 */
+/** @typedef {{p: number[], side: number[], s: number, time: number, speed: number, fall: number, foam: number, open: number}} WaterRow
+ *   side = level unit vector across; s = metres from the start; time = seconds of travel; fall, foam 0..1;
+ *   open = how far a fall has come apart, 0 at the lip, towards 1 a few widths down */
 
 /**
  * The path cut into rows, each with its speed, travel time and how white it is.
@@ -34,7 +35,7 @@ export function waterRows(spec) {
 	/** @type {WaterRow[]} */
 	const rows = [];
 	let side = firstSide(line);
-	let v2 = v0 * v0, time = 0, s = 0, churn = 0;
+	let v2 = v0 * v0, time = 0, s = 0, churn = 0, down = 0;
 	for (let i = 0; i < line.length; i++) {
 		const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)];
 		const tx = b[0] - a[0], ty = b[1] - a[1], tz = b[2] - a[2];
@@ -56,10 +57,11 @@ export function waterRows(spec) {
 			s += ds;
 		}
 		const fall = smoothstep(FALL_FROM, FALL_FULL, -ty / len);
+		down = fall > 0.3 ? down + ds : down * Math.exp(-ds / (spec.width * 0.5 + 1));
 		// white water: made by falling and by tight bends, carried on and lost over a few widths
 		churn *= Math.exp(-ds / (spec.width * 1.5 + 2));
 		churn = Math.max(churn, smoothstep(0.04, FALL_FULL, -ty / len), Math.min(0.6, ds > 0 ? (turn / ds) * spec.width * 0.35 : 0));
-		rows.push({ p: line[i], side, s, time, speed: Math.sqrt(v2), fall, foam: churn });
+		rows.push({ p: line[i], side, s, time, speed: Math.sqrt(v2), fall, foam: churn, open: 1 - Math.exp(-down / (spec.width * 2.5 + 4)) });
 	}
 	return rows;
 }
@@ -118,8 +120,8 @@ export function layerGrid(rows, spec, layer) {
 	rows.forEach((r, i) => {
 		for (let c = 0; c < n; c++) {
 			const k = i * n + c, x = ACROSS[c];
-			// water in the air spreads
-			const off = x * half * (1 + 0.4 * r.fall) * wander(r.s, spec.width, x < 0 ? -1 : 1);
+			// water in the air spreads, more and more on its way down
+			const off = x * half * (1 + (0.12 + 0.7 * r.open) * r.fall) * wander(r.s, spec.width, x < 0 ? -1 : 1);
 			position[k * 3] = r.p[0] + r.side[0] * off;
 			position[k * 3 + 1] = r.p[1];
 			position[k * 3 + 2] = r.p[2] + r.side[2] * off;
@@ -144,9 +146,9 @@ export function layerGrid(rows, spec, layer) {
  * @param {'body'|'foam'|'falls'|'veil'} layer @param {WaterRow} r @param {number} x 0 middle, 1 bank @param {{foam: number, opacity: number}} spec */
 function alphaOf(layer, r, x, spec) {
 	const soft = 1 - smoothstep(0.8, 1, x);
-	if (layer === 'body') return soft * spec.opacity * (1 - 0.35 * r.fall);
-	if (layer === 'falls') return Math.min(1, r.fall * (1 - smoothstep(0.7, 1, x)) * (0.6 + 0.8 * spec.foam));
-	if (layer === 'veil') return Math.min(1, r.fall * (1 - smoothstep(0.6, 1, x)) * (0.45 + 0.6 * spec.foam));
+	if (layer === 'body') return soft * spec.opacity * (1 - (0.35 + 0.35 * r.open) * r.fall); // the rock shows between the strands lower down
+	if (layer === 'falls') return Math.min(1, r.fall * (1 - smoothstep(0.7 - 0.3 * r.open, 1, x)) * (0.6 + 0.8 * spec.foam));
+	if (layer === 'veil') return Math.min(1, r.fall * (1 - smoothstep(0.6 - 0.2 * r.open, 1, x)) * (0.45 + 0.6 * spec.foam) * (1 - 0.25 * r.open));
 	const bank = smoothstep(0.5, 0.9, x) * 0.55;
 	return Math.min(1, soft * Math.max(r.foam, bank, 0.2) * (1 - r.fall) * 2 * spec.foam);
 }
@@ -271,10 +273,10 @@ export function foamPixels(kind, w, h) {
 				shade = 0.86 + 0.14 * big;
 			} else {
 				const sway = (fbm(x, y, 3, 2, 2, 71) - 0.5) * 0.06;
-				const strand = fbm(x + sway, y, 14, 2, 4, 83), clump = fbm(x + sway, y, 4, 3, 3, 97);
-				const body = strand * 0.62 + clump * 0.38;
-				a = smoothstep(0.34, 0.6, body);
-				shade = 0.55 + 0.45 * smoothstep(0.42, 0.68, body);
+				const strand = fbm(x + sway, y, 19, 2, 4, 83), clump = fbm(x + sway, y, 5, 2, 3, 97);
+				const body = strand * 0.58 + clump * 0.42;
+				a = smoothstep(0.4, 0.6, body);
+				shade = 0.5 + 0.5 * smoothstep(0.44, 0.66, body);
 			}
 			out[k] = 255 * shade;
 			out[k + 1] = 255 * (shade * 0.94 + 0.06);

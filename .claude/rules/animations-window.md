@@ -15,3 +15,4 @@ One list of the movements a figure can do, shown moving on that figure, and `ani
 - **Draw only pictures in view, within `FRAME_MS`.** The chosen one is drawn every frame, the others take turns. Time comes from the clock, so a slow device shows fewer pictures, not slower movement.
 - **Refuse in words.** A clip that moves under 60 % of the figure's bones by name says why (`fitOf`); it is never put on to see what happens.
 - **A maker clip name is not what the animal does.** `Run` is a trot and `Sprint` a gallop: say them through `MADE_LABEL`, keep the names, Animation states find clips by them.
+- **Import statically inside `movesRun.js`.** An `import()` of a loaded module waits its turn on a busy page: four in a row made opening take seconds. The whole chunk is lazy already.

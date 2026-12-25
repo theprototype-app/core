@@ -17,6 +17,7 @@
 	import { objectsGroup } from '../../stores/sceneStore';
 	import { FIGURE_LABEL, groupMoves, searchMoves } from '$lib/tpanim/movesCore.js';
 	import { figuresInScene, movesFor, moveMaker, useMove } from '$lib/tpanim/movesRun.js';
+	import { creatureCharacter } from '$lib/tpanim/characterTools.js';
 	import { previewStage } from '$lib/tpanim/movePreview.js';
 	import { layoutOf, LAYOUT_SWITCHES, STAGE_HEIGHT, TILE, WINDOW_WIDTH } from './animationsLayout.js';
 
@@ -25,6 +26,8 @@
 
 	let open = $state(true);
 	let ready = $state(false);
+	/** the lists from the network are still on their way */
+	let loading = $state(false);
 	/** @type {import('$lib/tpanim/movesCore.js').Figure[]} */
 	let figures = $state.raw([]);
 	let figureId = $state('');
@@ -151,10 +154,15 @@
 		const f = figure;
 		const root = f && $objectsGroup?.children.find((/** @type {any} */ c) => c.uuid === f.uuid);
 		if (!f || !root) return void (moves = []);
-		const got = await movesFor(f);
-		if (no !== turnNo) return;
 		maker = moveMaker(f, animal || undefined);
 		stage = previewStage(root);
+		loading = true;
+		const got = await movesFor(f, (now) => {
+			moves = now;
+			ready = true;
+		});
+		if (no !== turnNo) return;
+		loading = false;
 		moves = got.moves;
 		offline = got.offline;
 		const src = want && moves.find((m) => JSON.stringify(m.src) === want);
@@ -166,7 +174,7 @@
 
 	onMount(async () => {
 		const req = $animationsRequest ?? {};
-		figures = await figuresInScene();
+		figures = figuresInScene();
 		const from = req.src && 'uuid' in req.src ? req.src.uuid : '';
 		const asked = (req.targets ?? []).filter((u) => figures.some((f) => f.uuid === u));
 		// a clip to give away: the figure is another one than its own
@@ -223,7 +231,6 @@
 		if (!figure || busy) return;
 		busy = true;
 		try {
-			const { creatureCharacter } = await import('$lib/tpanim/characterTools.js');
 			const made = /** @type {any} */ (await creatureCharacter({ object: figure.uuid, animal: animal || undefined, reset: true }));
 			showToast(made.error ?? figure.name + ' has ' + made.clips.length + ' movements like a ' + made.animal + ' and picks them by how fast it moves. Sit and howl are in Animation states.');
 			if (!made.error) moves = (await movesFor(figure)).moves;
@@ -325,7 +332,7 @@
 						{/each}
 					</div>
 				{:else}
-					{#if ready}<p class="aw-none" id="animations-none">{find ? 'No movement called "' + find + '".' : 'No movement for this figure yet. Drop a clip file (.tpanim) on it, or give it a skeleton for people or four legs.'}</p>{/if}
+					{#if loading}<p class="aw-none">Loading the movements…</p>{:else if ready}<p class="aw-none" id="animations-none">{find ? 'No movement called "' + find + '".' : 'No movement for this figure yet. Drop a clip file (.tpanim) on it, or give it a skeleton for people or four legs.'}</p>{/if}
 				{/each}
 				{#if offline}<p class="aw-none">The Motion pack cannot be reached right now.</p>{/if}
 			</div>

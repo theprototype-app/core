@@ -3,6 +3,8 @@
 //
 // `useMove` writes nothing itself: a movement goes on through the editor's own paths (applyClipTo, the four-legged maker,
 // the transport), so it is one message, one undo step, and a person who joins later gets it with the model.
+// Its parts are plain imports on purpose: an import() of a loaded module still waits its turn on a busy page (over half a
+// second each on a slow one), and opening the window made four of them in a row.
 // Lazy: the window and animate_parts {action: "list"} load it.
 import { get } from 'svelte/store';
 import { PropertyBinding } from 'three';
@@ -11,7 +13,12 @@ import { hasAnimatedImport, restRowsOf, clipInfo, clipRefsOf, threeClipOf, setAn
 import { busyRefusal } from '../busyMarkers.js';
 import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '../history';
 import { explorerItems } from '../explorer';
-import { figureKind, fitOf, listMoves } from './movesCore.js';
+import * as hr from '../humanoid/humanoidRig.js';
+import { creatureCharacter, makeCreature } from './characterTools.js';
+import { loadClip } from './clipAssets.js';
+import { decodeTpanim, tpToThreeClip } from './format.js';
+import { motionBytes, motionClips } from './motionKit.js';
+import { FIGURE_LABEL, figureKind, fitOf, listMoves, searchMoves } from './movesCore.js';
 
 /** @typedef {import('./movesCore.js').Figure} Figure */
 /** @typedef {import('./movesCore.js').Move} Move */
@@ -22,36 +29,41 @@ const roots = () => /** @type {any} */ (get(objectsGroup))?.children ?? [];
 /** @param {string} uuid */
 const rootOf = (uuid) => roots().find((c) => c.uuid === uuid) ?? null;
 
-/** every model with a skeleton, in the scene's order @returns {Promise<Figure[]>} */
-export async function figuresInScene() {
-	const { humanoidOf } = await import('../humanoid/humanoidRig.js');
+/** every model with a skeleton, in the scene's order @returns {Figure[]} */
+export function figuresInScene() {
 	return roots()
 		.filter((c) => hasAnimatedImport(c.uuid) && restRowsOf(c.uuid).length)
 		.map((c) => {
 			const bones = restRowsOf(c.uuid).map((r) => r.name);
-			return { uuid: c.uuid, name: c.name || 'Figure', kind: figureKind({ humanoid: !!humanoidOf(c.uuid)?.ok, bones }), nodes: bones.map(clean) };
+			return { uuid: c.uuid, name: c.name || 'Figure', kind: figureKind({ humanoid: !!hr.humanoidOf(c.uuid)?.ok, bones }), nodes: bones.map(clean) };
 		});
 }
 
 /**
  * What a figure can do, and what could not be listed.
- * @param {Figure} figure @returns {Promise<{moves: Move[], offline: boolean}>}
+ * @param {Figure} figure @param {(moves: Move[]) => void} [first] gets what is here already, before the lists from the network
+ * @returns {Promise<{moves: Move[], offline: boolean}>}
  */
-export async function movesFor(figure) {
+export async function movesFor(figure, first) {
 	const people = figure.kind === 'people';
-	const hr = people ? await import('../humanoid/humanoidRig.js') : null;
+	first?.(rowsFor(figure, [], []));
 	let offline = false;
 	const [motion, avatars] = await Promise.all([
 		people
-			? import('./motionKit.js').then((m) => m.motionClips()).catch(() => ((offline = true), []))
+			? motionClips().catch(() => ((offline = true), []))
 			: [],
-		hr ? hr.avatarClipNames() : []
+		people ? hr.avatarClipNames() : []
 	]);
+	return { offline, moves: rowsFor(figure, motion, avatars) };
+}
+
+/** @param {Figure} figure @param {any[]} motion @param {string[]} avatars */
+function rowsFor(figure, motion, avatars) {
 	const files = /** @type {any[]} */ (get(explorerItems)).filter((i) => i?.kind === 'anim' && i.hash && !i.hidden);
 	const own = clipInfo(figure.uuid).map((c) => c.name);
 	const held = new Set(clipRefsOf(rootOf(figure.uuid)).map((r) => r.hash)); // a file it already plays is listed once
-	const others = hr ? roots().filter((c) => c.uuid !== figure.uuid && hr.humanoidOf(c.uuid)?.ok).map((c) => ({ uuid: c.uuid, name: c.name || 'Model', clips: clipInfo(c.uuid).map((k) => k.name) })) : [];
-	return { offline, moves: listMoves(figure, { own, motion, avatars, others, files: files.filter((f) => !held.has(f.hash)).map((f) => ({ hash: f.hash, name: String(f.name ?? 'Clip') })) }) };
+	const others = figure.kind === 'people' ? roots().filter((c) => c.uuid !== figure.uuid && hr.humanoidOf(c.uuid)?.ok).map((c) => ({ uuid: c.uuid, name: c.name || 'Model', clips: clipInfo(c.uuid).map((k) => k.name) })) : [];
+	return listMoves(figure, { own, motion, avatars, others, files: files.filter((f) => !held.has(f.hash)).map((f) => ({ hash: f.hash, name: String(f.name ?? 'Clip') })) });
 }
 
 /**
@@ -73,18 +85,16 @@ export function moveMaker(figure, animal) {
 			return clip ? { clip } : { error: 'This clip is still on its way.' };
 		}
 		if (move.from === 'made') {
-			creature ??= import('./characterTools.js').then((m) => m.makeCreature(root, animal));
+			creature ??= makeCreature(root, animal);
 			const made = await creature;
 			if (made.error) return { error: 'It cannot be made for ' + figure.name + ': ' + made.error + '.' };
 			return { clip: made.clips.find((/** @type {any} */ c) => c.name === move.name).clip };
 		}
-		const hr = await import('../humanoid/humanoidRig.js');
 		if (move.from === 'avatars' || move.from === 'other') {
 			const clip = await hr.fittedClip(move.src, figure.uuid);
 			return clip ? { clip } : { error: 'This clip is not available yet.' };
 		}
-		const { decodeTpanim, tpToThreeClip } = await import('./format.js');
-		const tp = move.from === 'motion' ? decodeTpanim(await (await import('./motionKit.js')).motionBytes(move.name)) : await (await import('./clipAssets.js')).loadClip(move.src.asset);
+		const tp = move.from === 'motion' ? decodeTpanim(await motionBytes(move.name)) : await loadClip(move.src.asset);
 		if (!tp) return { error: 'This clip file is not on this device yet.' };
 		const fit = fitOf({ humanoid: !!tp.humanoid, nodes: [...new Set(tp.tracks.map((t) => clean(tp.nodes[t.node].name)))] }, figure);
 		if (!fit.fits) return { error: String(fit.why) };
@@ -132,7 +142,6 @@ export async function useMove(figures, move, opts = {}) {
 			if (threeClipOf(uuid, move.name)) applied.push(uuid), setAnimationState(uuid, { clip: move.name, playing: true });
 			else refused.push({ uuid, why: 'it does not have this clip' });
 	} else if (move.from === 'made') {
-		const { creatureCharacter } = await import('./characterTools.js');
 		const many = free.length > 1 && !historyBatchOpen();
 		if (many) beginHistoryBatch();
 		try {
@@ -145,7 +154,7 @@ export async function useMove(figures, move, opts = {}) {
 			if (many) endHistoryBatch('Animations');
 		}
 	} else if (free.length) {
-		const res = await (await import('../humanoid/humanoidRig.js')).applyClipTo(free.map((f) => f.uuid), move.src);
+		const res = await hr.applyClipTo(free.map((f) => f.uuid), move.src);
 		applied = res.applied;
 		refused.push(...res.refused);
 	}
@@ -160,8 +169,7 @@ const LIST_MAX = 60;
  * @param {any} root @param {string} [find] words to look for
  */
 export async function listForTool(root, find = '') {
-	const { searchMoves, FIGURE_LABEL } = await import('./movesCore.js');
-	const figure = (await figuresInScene()).find((f) => f.uuid === root.uuid);
+	const figure = figuresInScene().find((f) => f.uuid === root.uuid);
 	if (!figure) return { error: '"' + root.name + '" has no skeleton, so no movement fits it. Its named parts can be keyed: animate_parts {object, clip, tracks}.' };
 	const { moves, offline } = await movesFor(figure);
 	const maker = moveMaker(figure);

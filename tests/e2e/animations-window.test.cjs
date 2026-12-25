@@ -123,6 +123,17 @@ const shot = async (page, name) => OUT && page.screenshot({ path: OUT + '/' + na
 	await A.page.click('[data-move="avatars:Walking_A"]');
 	for (const [p, who] of [[A, 'A'], [B, 'B']]) await h.eventually(() => states(p.page), (m) => m[knight]?.clip === 'Walking_A' && m[knight]?.playing, '5. ' + who + ': one press puts it on', 20000);
 
+	// asked for again while it is open: it goes to the figure asked for
+	await A.page.evaluate(async () => {
+		const bytes = await (await fetch('/avatars/barbarian.glb')).arrayBuffer();
+		await window.__tp.test.v1.fileHandler.importFile(new File([bytes], 'barbarian.glb'), 'Barbarian', undefined, [2, 0, 0]);
+	});
+	const second = await uuidOf(A.page, 'Barbarian');
+	await open({ targets: [second] });
+	await h.eventually(() => A.page.textContent('#animations-figure'), (t) => t.includes('Barbarian'), '5. asked for on another figure while open: it shows that one', 20000);
+	await open({ targets: [knight] });
+	await h.eventually(() => A.page.textContent('#animations-figure'), (t) => t.includes('Knight'), '5. and back', 20000);
+
 	console.log('\n=== 6. phone, late joiner ===');
 	await A.page.setViewportSize({ width: 393, height: 852 });
 	await A.page.fill('#animations-find', '');

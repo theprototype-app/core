@@ -7,7 +7,10 @@
 </script>
 
 {#if $animationsRequest}
-	<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./AnimationsWindow.svelte')} />
+	<!-- it does not block the scene: asked for again from another figure, it opens on that one -->
+	{#key $animationsRequest}
+		<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./AnimationsWindow.svelte')} />
+	{/key}
 {/if}
 {#if $downloadRequest}
 	<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./DownloadDialog.svelte')} />

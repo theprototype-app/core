@@ -46,6 +46,7 @@ import { applyTextPathTo, bumpTextTurn } from '$lib/textPathObject.js'; // 64 D2
 import { runSceneClearHandlers } from '$lib/moduleSDK'
 import { privateSceneCleared } from '$lib/privateHold.js' // a leaf
 import { annotations } from '$lib/annotationsHandler'
+import { readHiddenNodes } from '$lib/gltfTruth.js'
 import { isViewer, warnViewerReadOnly, clearInboundDraftFlags } from '$lib/objectPermissions'
 import { isHeldOut, peerLabel } from '$lib/peerModeration' // 55 A9
 import { get, writable } from 'svelte/store'
@@ -1341,7 +1342,7 @@ const INGEST_LOOKAHEAD = 8;
 /** checked, then parsed by three's loader (embedded data only) @param {any} object @param {string} from */
 function parseIncomingGltf(object, from) {
     if (!checkGltf(object.element, from, 'object')) return Promise.reject(refusal('object'));
-    const loader = new GLTFLoader(embeddedOnlyManager(from, 'object'));
+    const loader = readHiddenNodes(new GLTFLoader(embeddedOnlyManager(from, 'object')));
     return new Promise((resolve, reject) => {
         loader.parse(object.element, '', (gltf) => resolve(gltf), (error) => reject(error));
     });

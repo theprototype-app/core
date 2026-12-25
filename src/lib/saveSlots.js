@@ -22,7 +22,6 @@ import { activeSlot } from './gameMenus';
 import { exportConfig } from './export/exportBoot.js';
 import { currentGameId } from './gameSettings';
 import { sceneLevelsTable } from './gameLevels/runtime.js';
-import { hasKeepList } from './gameLevels/keep.js';
 import { gameState } from './gameState';
 import { APP_VERSION } from './version.js';
 import { globalRenderer, globalScene, globalCamera } from '../stores/sceneStore';
@@ -162,9 +161,6 @@ async function writeSlotNow(n, opts) {
 	const game = slotGameId();
 	const cp = await import('./gameLevels/checkpoints.js');
 	const record = opts.record ?? (await cp.buildSave());
-	// a game with no keep list keeps EVERYTHING (keep.js's own rule: no list = the whole game state carries),
-	// so a slot of such a game holds all its variables — a manual Save game means "save my game"
-	if (!opts.record && !hasKeepList(sceneLevelsTable())) record.kept = { ...(record.kept ?? {}), vars: { ...(get(gameState)?.vars ?? {}) } };
 	const before = readJson(slotKey(slot, game));
 	const prevMeta = before?.slot && typeof before.slot === 'object' ? before.slot : {};
 	const thumb = opts.thumb ?? (opts.auto && prevMeta.thumb ? prevMeta.thumb : captureSlotThumb());
@@ -193,6 +189,22 @@ async function writeSlotNow(n, opts) {
 	if (slot === 1) safeStorage.removeItem(saveKey(game));
 	debug.writes.push(slot);
 	return { ok: true };
+}
+
+/**
+ * Rename slot `n`: only the name changes, the stored game stays as it was saved. The one save from before slots
+ * (shown as slot 1) is renamed where it is.
+ * @param {number} n @param {string} name @returns {{ok: boolean, reason?: string}}
+ */
+export function renameSlot(n, name) {
+	const slot = clampSlot(n);
+	const own = slotKey(slot);
+	const key = slot === 1 && !readJson(own) ? saveKey(slotGameId()) : own;
+	const raw = readJson(key);
+	if (!raw || typeof raw !== 'object') return { ok: false, reason: 'empty' };
+	const meta = raw.slot && typeof raw.slot === 'object' ? raw.slot : {};
+	const stored = safeStorage.setItem(key, JSON.stringify({ ...raw, slot: { ...meta, name: String(name).slice(0, 40) } }));
+	return stored ? { ok: true } : { ok: false, reason: NOT_STORED };
 }
 
 /** @param {number} n */

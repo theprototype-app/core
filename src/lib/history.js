@@ -2,7 +2,7 @@ import { parseCheckedObject } from './loadGuard.js';
 import { writable, derived, get } from 'svelte/store';
 import { objectsGroup, TControls, selectedObject, pokeScene } from '../stores/sceneStore';
 import { peers, showToast, closeSelectionInspector } from '../stores/appStore';
-import { notifyExternalMove } from '$lib/flowRuntime';
+import { notifyExternalMove, noteHandMove } from '$lib/flowRuntime';
 import { parkEditOverlays, stripEditOverlays } from '$lib/editOverlays';
 import { fitHistory, stepActor, registerPayloadBytes, forgetPayloadBytes } from '$lib/meshBudget';
 import { withWireBatch } from '$lib/wireBatch';
@@ -861,12 +861,14 @@ function recordSealed(entry) {
 
 /** @param {any} entry */
 export function recordTransform(entry) {
+	noteHandMove(entry.uuid);
 	recordEntry(entry);
 }
 
 /** Batch transform entry, applied item-by-item @param {{uuid: string, before: any, after: any}[]} items */
 export function recordTransformSet(items) {
 	if (items.length === 0) return;
+	for (const item of items) noteHandMove(item.uuid);
 	recordEntry({ kind: 'transformSet', items, before: 'before', after: 'after' });
 }
 

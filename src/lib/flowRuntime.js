@@ -3519,6 +3519,15 @@ const sharedPark = outermostPark(() => {
 	};
 });
 
+/** a step moved the object by hand: a stopped clip's stored pose goes with it (animationPreview.followHand) @param {string} uuid */
+export const noteHandMove = (uuid) => handFollower?.(uuid);
+/** @type {((uuid: string) => void) | null} */
+let handFollower = null;
+/** @param {(uuid: string) => void} fn */
+export function registerHandFollower(fn) {
+	handFollower = fn;
+}
+
 /**
  * An external move (remote peer, undo, align-to-ground) just wrote the intended
  * transform directly to the object — adopt it as the new animation base instead
@@ -3526,6 +3535,7 @@ const sharedPark = outermostPark(() => {
  * @param {string} uuid
  */
 export function notifyExternalMove(uuid) {
+	noteHandMove(uuid);
 	if (!baseState.has(uuid) || suspended.has(uuid)) return;
 	const object = sceneObjects?.getObjectByProperty('uuid', uuid);
 	// a move says nothing about `visible`: what shows now may be an effect's doing (setBaseVisible takes a hand-set one)

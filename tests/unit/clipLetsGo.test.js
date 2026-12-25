@@ -138,3 +138,55 @@ describe('a movement moved to another place while it is on', () => {
 		expect(get(anim.playback)[box.uuid]).toMatchObject({ playing: true, at: was.at, pausedAt: was.pausedAt });
 	});
 });
+
+describe('an object changed by hand after its clip was stopped', () => {
+	beforeEach(fresh);
+	const now = () => ({ pos: box.position.toArray(), rot: [box.rotation.x, box.rotation.y, box.rotation.z], scale: box.scale.toArray() });
+	/** a gizmo drag, with an autosave in the middle of it */
+	const drag = (change) => {
+		const before = now();
+		change();
+		saved();
+		recordTransform({ uuid: box.uuid, before, after: now() });
+	};
+
+	it('two saves keep where it was dropped and nothing jumps on screen', () => {
+		animate(K);
+		anim.stop(box.uuid);
+		for (const to of [[7, 0, 7], [9, 0, 9]]) {
+			drag(() => box.position.fromArray(to));
+			expect([saved(), saved(), stands()]).toEqual([to, to, to]);
+		}
+		undo();
+		expect([saved(), stands()]).toEqual([[7, 0, 7], [7, 0, 7]]);
+	});
+
+	it('paused half way: the movement goes with it, by as much as the hand moved', () => {
+		animate(K);
+		anim.pause(box.uuid);
+		anim.scrub(box.uuid, 0.5);
+		const [, y] = stands();
+		drag(() => (box.position.x += 3));
+		expect(saved()).toEqual([3, 0, 0]);
+		expect(stands()).toEqual([3, y, 0]);
+	});
+
+	it('a turn and a size of a clip that keys them are saved too', () => {
+		animate(K);
+		anim.stop(box.uuid);
+		anim.editSet(box.uuid, (set) => (set.clips[set.active].tracks.push({ id: 'r', channel: 'rot.y', keys: [{ t: 0, v: 0 }, { t: 1, v: 1 }] }, { id: 's', channel: 'scale.x', keys: [{ t: 0, v: 1 }, { t: 1, v: 2 }] }), set));
+		anim.repose(box.uuid);
+		drag(() => ((box.rotation.y = 0.5), (box.scale.x = 3)));
+		const back = anim.parkAuthoredAtBase();
+		expect([box.rotation.y, box.scale.x]).toEqual([0.5, 3]);
+		back();
+		expect([box.rotation.y, box.scale.x]).toEqual([0.5, 3]);
+	});
+
+	it('what only moves the picture (the Timeline, physics) is not saved as a hand edit', () => {
+		animate(K);
+		anim.stop(box.uuid);
+		box.position.set(7, 0, 7);
+		expect([saved(), stands()]).toEqual([K, [7, 0, 7]]);
+	});
+});

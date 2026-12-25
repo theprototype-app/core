@@ -65,7 +65,7 @@ export const SECTIONS = [
 		label: 'Interface',
 		keys: [
 			'theme', 'customThemes', 'ui:density', 'allowTextSelection', 'avatars:peersClassic', 'avatars:knockedAfter',
-			'game:soundVolume', 'game:musicVolume', 'showWelcomeOnStart', 'showWhatsNewNotice', 'toastsInDrawerOnly',
+			'game:soundVolume', 'game:worldSoundVolume', 'game:musicVolume', 'showWelcomeOnStart', 'showWhatsNewNotice', 'toastsInDrawerOnly',
 			'toursAutoStart', 'xrOfferSession', 'hudStackLift', 'toolbarOnTop', 'floatingToolbar', 'touchTools',
 			'mobileUndockAllowed', 'advancedMode', 'showEnvInList', 'showLocalObjects', 'objectSearchEnabled',
 			'perfStats:show', 'viewPrefs', 'showRoomsButton', 'notifyPrefs', 'ui:projectActions', 'chromeButtons',

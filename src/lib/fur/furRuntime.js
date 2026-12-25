@@ -10,7 +10,9 @@ import { shadowTier } from '../environment';
 import { markShadowsDirty } from '../render/shadowUpdates.js';
 import { drawnAsPrepared } from '../render/shadowBetween.js';
 import { arraysChanged } from '../arrayTick.js';
-import { fine } from '../render/view.js';
+import { fine, frameCount } from '../render/view.js';
+import { loading } from '../sceneLoader';
+import { cinematicState } from '../cinematic/cinematicStore.js';
 import { filmMs, filming } from '../filmClock.js';
 import { hasWind, windRt } from '../wind/windField.js';
 import { soaked } from '../weather/wetGate.js';
@@ -688,17 +690,29 @@ function skin(g) {
 let animals = 0;
 let before = 0;
 let watching = false;
+/** something here would have a coat, and this device's level is none for now */
+let bald = false;
 /** ms of drawn frames since a camera had a coat in its view; an idle view draws none and does not count */
 let unseen = 1e9;
 let drew = -1;
 const LINGER = 2000; // a blinking or passing animal must not switch the picture's samples and shading to and fro
+let picture = -1;
+/** is a scene or the Cinematic view opening, are programs made, or is a film waiting for its pictures: slow then says nothing of how it runs */
+function opening() {
+	if (loading() || fine.making > 0 || filming()) return true;
+	for (const j of jobs.values()) if (j.linking) return true;
+	const { mode } = get(cinematicState);
+	return mode === 'entering' || mode === 'leaving';
+}
 /** frame times while a coat is out, for the governor */
 function watch() {
-	watching = coats.size > 0;
+	watching = coats.size > 0 || (bald && !!governor?.waits);
 	fine.samples = watching && unseen < LINGER && FUR_LEVELS[level()].shadow ? 4 : 0; // not on a phone
 	if (!watching) return void (before = 0);
 	requestAnimationFrame((now) => {
-		if (before && governor?.frame(now - before)) arraysChanged();
+		const shown = frameCount(get(globalRenderer));
+		if (before && governor?.frame(now - before, opening(), shown !== picture)) arraysChanged();
+		picture = shown;
 		const frame = /** @type {any} */ (get(globalRenderer))?.info?.render.frame ?? drew + 1;
 		if (before && frame !== drew) unseen += Math.min(now - before, 250);
 		drew = frame;
@@ -717,6 +731,7 @@ export function scanFur(list, skinOf = () => null) {
 	const scene = get(globalScene);
 	const name = level();
 	const l = FUR_LEVELS[name];
+	bald = name === 'off' && !forced && list.length > 0;
 	/** @type {Map<any, [any, import('./furCore.js').Fur][]>} */
 	const by = new Map();
 	if (scene && l.coats) for (const [m, fur, holder] of list) by.get(holder)?.push([m, fur]) ?? by.set(holder, [[m, fur]]);
@@ -833,7 +848,7 @@ export function scanFur(list, skinOf = () => null) {
 		coats.set(mesh, { key, next: '', since: 0, geometry: mesh.geometry, holder, coat });
 		if (coat) for (const m of coat.parts) scene.add(m);
 	}
-	if (coats.size && !watching) watch();
+	if ((coats.size || bald) && !watching) watch();
 }
 
 /** @param {number} ms */

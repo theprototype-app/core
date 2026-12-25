@@ -331,6 +331,18 @@ describe('the running tick', () => {
 		expect(count(), 'the delay made again fires again, once').toBe(2);
 	});
 
+	it('a hit is remembered for a node that is there, and goes with it', () => {
+		const hit = () => flow.nodeValueOf('imp', 'strength');
+		flow.noteContactHit('imp', [3, 'wood']);
+		graph([n('imp', 'onimpact')], []);
+		expect(hit(), 'told before the node was there').toBe(0);
+		flow.noteContactHit('imp', [3, 'wood']);
+		expect(hit()).toBe(3);
+		graph([], []);
+		graph([n('imp', 'onimpact')], []);
+		expect(hit(), 'a node made again starts new').toBe(0);
+	});
+
 	it('the debugger holds a pause: the held clock, and a graph edited meanwhile', () => {
 		graph([n('sp', 'spin', { speed: 1 }), pick(box)], [e('sp', 's')]);
 		tick(500);

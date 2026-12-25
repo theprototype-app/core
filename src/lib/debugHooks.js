@@ -363,6 +363,8 @@ export const DEBUG_HOOKS = [
 	['explorerPick', () => import('./explorerPick.js')],
 	['assetShare', () => import('./assetShare')],
 	['soundRuntime', () => import('./soundRuntime')],
+	// world sounds: the eager door (worldSoundsNow() is the loaded half) + the surface write
+	['worldSound', () => import('./worldSound/door.js')],
 	// 102b-sound: a scene's sound trims / fades (soundEdits, setSoundEdit, editedBuffer)
 	['soundEdits', () => import('./soundEdits')],
 	['dungeonPlay', () => import('./dungeonPlay')],

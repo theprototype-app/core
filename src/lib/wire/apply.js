@@ -7,14 +7,14 @@ import { loadSoft } from '../softbody/softProps.js';
 import { busyHooks, heardBeforeHeal } from '$lib/lockHeld'; // plan 90 A2
 import { sessionNow } from '$lib/sessionClock';
 import { stampsClearedAt, editedAt, KNOWN_SENT } from '$lib/editStamps'; // an agent's drop-time edits
-import { sendObjects, lockRestore, userData, spectator, cameraSettings, createObject, objectParameters, applyClearScene, deleteObject, colorObject, createLoader, handleDisconnected } from '../commandsHandler.svelte';
+import { sendObjects, lockRestore, userData, spectator, cameraSettings, createObject, objectParameters, applyClearScene, deleteObject, dropQueuedObject, colorObject, createLoader, handleDisconnected } from '../commandsHandler.svelte';
 import { createGroup, changeName, moveGeometry, moveCamera } from '$lib/geometries.svelte';
 import { applySeed } from '$lib/sessionSeedSync.js';
 import { markLatticesDirty } from '$lib/lattice/latticeMark.js'; // 111 deform
 import { noteNodesAskFrom, applyNodesSnapshot, healLibraryFrom, noteNodesSnapshot, applyNodeSync, createFlowNode, moveFlowNode, updateFlowNodeData, deleteFlowNodes, createFlowEdge, deleteFlowEdges, applyFlowCursor, noteLibraryDigest } from '$lib/nodesHandler';
 import { preloadSandboxFor, noteArrivedMessage, noteArrivedPanels } from '$lib/sandbox/preload.js';
 import { applyGraphCreate, applyGraphDelete } from '$lib/flowGraphs';
-import { applyNodeTrigger } from '$lib/flowRuntime';
+import { applyNodeTrigger, noteContactHit } from '$lib/flowRuntime';
 import { applyBurst } from '$lib/particleRuntime';
 import { applyRemoteDuplicate } from '$lib/objectActions';
 import { applyVerts } from '$lib/meshEdit';
@@ -852,6 +852,7 @@ export const APPLY = {
 		noteSceneClearedBy(conn.peer, held); // 141.186: a proposal's load arrived, its accept is settled
 	},
 	delete(self, conn, data, dispatch) {
+		dropQueuedObject(data.uuid); // made and removed while a big load is still landing
 		deleteObject(data.uuid);
 		forgetArriving(data.uuid); // its file may still be being read
 		// 59 T1: a model REPLACED in place — the add that follows reuses this uuid, so the
@@ -957,6 +958,7 @@ export const APPLY = {
 		deleteFlowEdges(data.ids, data.graphId);
 	},
 	nodetrigger(self, conn, data, dispatch) {
+			noteContactHit(data.id, data.hit); // world sounds: how hard, and on what
 			applyNodeTrigger(data.id, data.t, false, null, data.at ?? null, data.other, true, conn.peer, data.held === 1, data.obj); // 102b-flows: + which object fired. 2.0-int: + a held re-stamp. 2.0-n3b: + who sent it. 134: shared-timestamp pulse (31: + where, for a clap; 36 X6: + the contact's other body)
 	},
 	gettriggers(self, conn, data, dispatch) {
@@ -1190,7 +1192,7 @@ export const APPLY = {
 		applyAnnotation(data);
 	},
 	annotations(self, conn, data, dispatch) {
-		applyAnnotationsSnapshot(data.annotations);
+		applyAnnotationsSnapshot(data.annotations, conn);
 	},
 	getannotations(self, conn, data, dispatch) {
 		if (sameRoomOrUnknown(conn.peer)) sendAnnotations(data.sender);

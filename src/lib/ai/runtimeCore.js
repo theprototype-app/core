@@ -68,7 +68,7 @@ const HUD_FIELDS = /** @type {Record<string, 'element' | 'screen'>} */ ({
 });
 
 /** sources that reach an object (by a selector downstream or the graph owner) — they need a target */
-const OBJECT_SOURCES = new Set(['onclick', 'ongrab', 'onhit', 'onimpact', 'onrest', 'ontear', 'onbreak']);
+const OBJECT_SOURCES = new Set(['onclick', 'ongrab', 'onhit', 'onimpact', 'onstep', 'onrest', 'ontear', 'onbreak']);
 
 /** @param {World} w */
 function index(w) {

@@ -9130,6 +9130,10 @@
 						"additionalProperties": {
 							"type": "array"
 						}
+					},
+					"guess": {
+						"type": "boolean",
+						"description": "true = changes nothing: answers the four-leg landmarks of a still model and which are unsure"
 					}
 				},
 				"required": [

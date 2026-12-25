@@ -495,8 +495,9 @@ function lockedByPeer(uuid) {
 /**
  * Move an object and replicate + record (mirrors alignToGround/transformSet).
  * @param {any} object @param {{position?: number[], rotation?: number[], scale?: number[]}} t
+ * @param {{rest?: boolean}} [mark] rest: the step moves the place a clip plays from (history's registerRestMover)
  */
-export function applyAiTransform(object, t) {
+export function applyAiTransform(object, t, mark = {}) {
 	const oriented = hasOriented(t);
 	if (!t.position && !t.rotation && !t.scale && !oriented) return [];
 	/** @type {any} */ let before;
@@ -533,7 +534,7 @@ export function applyAiTransform(object, t) {
 	if (errors.length && JSON.stringify(before) === JSON.stringify(after)) return errors;
 	pokeScene();
 	broadcast({ type: 'move', uuid: object.uuid, pos: after.pos, rot: after.rot, scale: after.scale });
-	recordTransform({ uuid: object.uuid, before, after });
+	recordTransform({ uuid: object.uuid, before, after, ...mark });
 	return errors;
 }
 

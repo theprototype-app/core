@@ -1081,6 +1081,13 @@ registerHistoryKind('transformSet', (entry, state) => {
 	return any;
 });
 
+/** @type {((uuid: string, write: () => void) => void) | null} */
+let restMover = null;
+/** how an entry marked `rest` is written: it moves the place a clip plays from (animationPreview.movingRest) @param {(uuid: string, write: () => void) => void} fn */
+export function registerRestMover(fn) {
+	restMover = fn;
+}
+
 /** @param {any} entry @param {any} state */
 function applyState(entry, state) {
 	if (entry.kind && kindHandlers[entry.kind]) return kindHandlers[entry.kind](entry, state);
@@ -1091,14 +1098,18 @@ function applyState(entry, state) {
 		showToast('Cannot undo/redo: the object no longer exists');
 		return false;
 	}
-	object.position.fromArray(state.pos);
-	object.rotation.set(state.rot[0], state.rot[1], state.rot[2]);
-	object.scale.fromArray(state.scale);
-	notifyExternalMove(entry.uuid); // undoing an animated object rewrites its base
-	pokeScene();
-	/** @type {any} */
-	const peer = get(peers);
-	if (peer) peer.send({ type: 'move', uuid: entry.uuid, pos: state.pos, rot: state.rot, scale: state.scale });
+	const write = () => {
+		object.position.fromArray(state.pos);
+		object.rotation.set(state.rot[0], state.rot[1], state.rot[2]);
+		object.scale.fromArray(state.scale);
+		notifyExternalMove(entry.uuid); // undoing an animated object rewrites its base
+		pokeScene();
+		/** @type {any} */
+		const peer = get(peers);
+		if (peer) peer.send({ type: 'move', uuid: entry.uuid, pos: state.pos, rot: state.rot, scale: state.scale });
+	};
+	if (entry.rest && restMover) restMover(entry.uuid, write);
+	else write();
 	return true;
 }
 

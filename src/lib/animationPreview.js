@@ -12,7 +12,7 @@ import {
 	fireAnimFinished as notifyClipFinished,
 	fireAnimMarker as notifyMarker
 } from './flowRuntime';
-import { recordEntry, registerHistoryKind, registerHistoryMerge, sameJson } from './history';
+import { recordEntry, registerRestMover, registerHistoryKind, registerHistoryMerge, sameJson } from './history';
 import { retryUntilOpen } from './netBackoff.js';
 import { registerPosePark } from './parkHooks.js';
 import { setLatticeChannel, clearLatticeChannels, latticeChannelApplies, latticeChannelValue } from './lattice/latticeRuntime.js'; // 111 deform
@@ -933,6 +933,34 @@ function letGoOfClips(uuid) {
 	releaseBase(uuid);
 	clearHead(uuid);
 }
+
+/** what a clip goes on from after movingRest @type {Map<string, any>} */
+const resuming = new Map();
+
+/**
+ * Move an object that a clip holds, for good: `write` moves the place the movement plays FROM. Without this a playing
+ * clip puts its own pose back on the next frame, and a save keeps the old place. The clip steps back on every peer,
+ * the write (and its message) lands on the resting object, and the clip goes on from there at the time it was at.
+ * @param {string} uuid @param {() => void} write
+ */
+export function movingRest(uuid, write) {
+	const was = get(playback)[uuid];
+	if (!was || !bases.has(uuid)) return write();
+	resetPreview(uuid);
+	resuming.set(uuid, was);
+	write();
+	// after the rest of the step (the clip's own change is part of it); a caller that starts the clip itself was first
+	queueMicrotask(() => {
+		if (resuming.get(uuid) !== was) return; // a later step of the same moment took over
+		resuming.delete(uuid);
+		const object = objectFor(uuid);
+		if (!object || bases.has(uuid) || !clipOf(uuid, was.clipId) || (!was.playing && !was.pausedAt)) return;
+		ensureBase(uuid, object);
+		setPlay(uuid, { ...was, changedAt: undefined }, true);
+		posePaused(uuid);
+	});
+}
+registerRestMover(movingRest);
 
 /** The objects themselves are gone (a wipe): nothing to put back, only to forget. @param {string} uuid */
 function forgetBase(uuid) {

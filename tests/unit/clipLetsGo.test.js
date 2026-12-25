@@ -36,15 +36,16 @@ const animate = (to) => {
 	anim.tickAnimationPreview();
 };
 const A = [2, 0.5, 0], K = [0, 0, 0];
+const fresh = () => {
+	anim.dropAllAnimations();
+	box = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+	box.position.fromArray(A);
+	objectsGroup.set(new THREE.Group().add(box));
+	undoStack.set([]);
+};
 
 describe('a clip that goes lets go of the object', () => {
-	beforeEach(() => {
-		anim.dropAllAnimations();
-		box = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
-		box.position.fromArray(A);
-		objectsGroup.set(new THREE.Group().add(box));
-		undoStack.set([]);
-	});
+	beforeEach(fresh);
 
 	it('undo, redo and undo again: each save has the place the object is seen at', () => {
 		animate(K);
@@ -90,5 +91,50 @@ describe('a clip that goes lets go of the object', () => {
 		anim.dropAllAnimations();
 		box.position.fromArray(A);
 		expect([saved(), stands()]).toEqual([A, A]);
+	});
+});
+
+describe('a movement moved to another place while it is on', () => {
+	beforeEach(fresh);
+	/** as an AI keys a clip again: the object moves for good, then the clip is written and plays */
+	const again = (to) => {
+		beginHistoryBatch();
+		anim.movingRest(box.uuid, () => {
+			const before = pose();
+			box.position.fromArray(to);
+			recordTransform({ uuid: box.uuid, before, after: pose(), rest: true });
+		});
+		anim.editSet(box.uuid, (set) => ((set.clips[set.active].tracks[0].keys = [{ t: 0, v: to[0] }, { t: 1, v: to[0] }]), set));
+		endHistoryBatch('Animate');
+		anim.play(box.uuid, null, { from: 0 });
+	};
+	const next = () => new Promise((r) => setTimeout(r));
+	const N = [5, 0, 5];
+
+	for (const how of ['playing', 'paused', 'stopped'])
+		it('it is saved at the new place, undo gives the first back, redo the new one: ' + how, async () => {
+			animate(K);
+			if (how === 'paused') (anim.pause(box.uuid), anim.scrub(box.uuid, 0.5));
+			if (how === 'stopped') anim.stop(box.uuid);
+			again(N);
+			anim.tickAnimationPreview();
+			const got = [saved()];
+			undo();
+			await next();
+			got.push(saved());
+			redo();
+			await next();
+			got.push(saved());
+			expect(got).toEqual([N, K, N]);
+		});
+
+	it('undo leaves the clip playing at the same moment', async () => {
+		animate(K);
+		again(N);
+		const was = { ...get(anim.playback)[box.uuid], at: 12.5 }; // not the moment the first clip began
+		anim.playback.update((map) => ({ ...map, [box.uuid]: was }));
+		undo();
+		await next();
+		expect(get(anim.playback)[box.uuid]).toMatchObject({ playing: true, at: was.at, pausedAt: was.pausedAt });
 	});
 });

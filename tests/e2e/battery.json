@@ -779,6 +779,7 @@
 		"natural-river": 60,
 		"mist-beams": 60,
 		"glide-play": 60,
+		"glide-bird": 75,
 		"gltf-bake-export": 150,
 		"agent-node-module": 120,
 		"node-library": 150,

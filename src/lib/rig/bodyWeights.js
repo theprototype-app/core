@@ -4,8 +4,8 @@
 // surface: points two parts share get one weight, loose bits (eyes, claws, hair cards) ride on the skin under them, a bone
 // may carry limits (planes it fades in behind), and a joint is as soft as the limb is thick.
 
-import { bladeSkin } from './bladeSkin.js';
 import { mendBends, testBends } from './bendMend.js';
+import { headOf, headStiff } from './headStiff.js';
 
 const EPS = 1e-9;
 /** how much wider a joint away from the trunk is smoothed */
@@ -21,18 +21,6 @@ const LOOSE = 0.85;
 const COVER = 0.4;
 /** the most rounds of averaging: a finer mesh than this allows for bends a little sharper */
 const MOST = 700;
-/** how much longer an edge of the skin may get, in its own lengths, when one joint makes a right angle */
-const EASE = 1.5;
-/** a step of the easing goes this much past the middle: it settles in fewer rounds */
-const OVER = 1.5;
-/** easing spreads the skin over more bones, a point holds four, and cutting down to four makes new steps: the two take turns */
-const TURNS = 10;
-/** the rounds of easing in each turn, and at the end, when no point may hold more than four bones */
-const ROUNDS = [30, 200];
-/** how far a jaw opens, as a share of a right angle */
-const JAW = 0.33;
-/** a point that gives this much to the trunk or another limb is moved by the first bone of a limb only */
-const ROOT = 0.5;
 /** trunk distance over limb distance, both in own thicknesses: under the first it is trunk, over the second limb */
 const LIMB = [0.85, 1.8];
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
@@ -144,79 +132,9 @@ export function bodyWeights(parts, bones, opts = {}) {
 	});
 	return { tall, foot };
 	};
-	const tris = trisOf(onBody), { tall, foot } = tris;
+	const tris = trisOf(onBody);
 
 	const holds = () => Uint8Array.from(cur, (w) => (w > 0 ? 1 : 0));
-
-	/**
-	 * No edge may be pulled longer than about 1 + `most` times when one joint makes a right angle: where the weights of two
-	 * neighbours are further apart than that they are moved towards each other, a little on both sides, until it holds.
-	 * What counts is the share of everything that hangs on a joint, times how far the skin lies from it.
-	 */
-	const easeSkin = (/** @type {number} */ most, /** @type {number} */ rounds, /** @type {Uint8Array | null} */ own = null) => {
-		const keep = keeper(own);
-		const up1 = bones.map((b) => bones.findIndex((c) => c.name === b.parent)), depth = bones.map((_, j) => { let d = 0; for (let i = up1[j]; i >= 0; i = up1[i]) d++; return d; });
-		const inOrder = bones.map((_, j) => j).sort((a, b) => depth[b] - depth[a]); // tips first
-		const turns = new Float32Array(B); // how far it can turn: 1 = a right angle, 0 = its edge is left alone
-		for (const j of live) if (up1[j] >= 0) turns[j] = (bones[j].limits ?? []).some((/** @type {any} */ L) => L.fan || L.lip) ? JAW : 1;
-		// a plane somebody drew for a bone is an edge they want: left as it is (the preset's own planes are only where a bone starts)
-		const drawn = live.filter((j) => bones[j].limits?.length && !bones[j].limb && !bones[j].tube && !bones[j].ear && bones[j].chain === undefined && !bones[j].limits.some((/** @type {any} */ L) => L.fan || L.lip));
-		const S = new Float32Array(B), H = bones.map((b) => b.head);
-		/** how far S, a step between neighbours of length e at x y z, pulls the skin @type {(x: number, y: number, z: number, e: number) => number} */
-		const pulled = (x, y, z, e) => {
-			let any = false, most1 = 0;
-			for (let j = 0; j < B; j++) if (S[j] > 1e-4 || S[j] < -1e-4) { any = true; break; }
-			if (!any) return 0;
-			for (const j of drawn) if (Math.abs(S[j]) > 0.01) return 0;
-			under.set(S);
-			for (const j of inOrder) {
-				const d = under[j];
-				if (d === 0) continue;
-				if (up1[j] >= 0) under[up1[j]] += d;
-				if (!turns[j] || (d < 1e-4 && d > -1e-4)) continue;
-				const h = H[j], w = (d * turns[j]) ** 2 * ((x - h[0]) ** 2 + (y - h[1]) ** 2 + (z - h[2]) ** 2);
-				if (w > most1) most1 = w;
-			}
-			return (Math.sqrt(most1) * 1.414) / e;
-		};
-		const under = new Float32Array(B), moved = new Uint8Array(n);
-		let list = body;
-		for (const v of body) moved[v] = 1;
-		for (let round = 0; round < rounds && list.length; round++) {
-			/** @type {number[]} */
-			const again = [], mark = new Uint8Array(n), hit = (/** @type {number} */ v) => { if (!mark[v]) { mark[v] = 1; again.push(v); } };
-			for (const v of list) for (const u of nb[v]) {
-				if (moved[u] && u < v) continue; // the pair is done from its other end
-				const a = v * B, b = u * B, x = (Q[v * 3] + Q[u * 3]) / 2, y = (Q[v * 3 + 1] + Q[u * 3 + 1]) / 2, z = (Q[v * 3 + 2] + Q[u * 3 + 2]) / 2;
-				for (let j = 0; j < B; j++) S[j] = cur[a + j] - cur[b + j];
-				const pull1 = pulled(x, y, z, Math.hypot(Q[v * 3] - Q[u * 3], Q[v * 3 + 1] - Q[u * 3 + 1], Q[v * 3 + 2] - Q[u * 3 + 2]) || EPS);
-				if (pull1 <= most * 1.02) continue;
-				const f = ((1 - most / pull1) / 2) * OVER;
-				for (let j = 0; j < B; j++) { const d = S[j] * f; cur[a + j] -= d; cur[b + j] += d; }
-				keep(a); keep(b);
-				hit(v); hit(u);
-			}
-			// across a triangle: its top point against the place under it on its long side. In a thin one that is a far shorter way
-			// than any of its edges
-			for (let t = 0; t < tall.length; t += 3) {
-				const a = tall[t], b = tall[t + 1], c = tall[t + 2];
-				if (!moved[a] && !moved[b] && !moved[c] && !mark[a] && !mark[b] && !mark[c]) continue;
-				const at = foot[(t / 3) * 2], A = a * B, C = b * B, V = c * B;
-				for (let j = 0; j < B; j++) S[j] = cur[V + j] - cur[A + j] * (1 - at) - cur[C + j] * at;
-				const pull1 = pulled(Q[c * 3], Q[c * 3 + 1], Q[c * 3 + 2], foot[(t / 3) * 2 + 1]);
-				if (pull1 <= most * 1.02) continue;
-				const f = 1 - most / pull1;
-				for (let j = 0; j < B; j++) cur[V + j] -= S[j] * f;
-				keep(V);
-				hit(c);
-			}
-			for (const v of list) moved[v] = 0;
-			for (const v of again) moved[v] = 1;
-			list = again;
-		}
-		for (const v of list) moved[v] = 0;
-	};
-
 
 	// how thick is the limb round each bone: the middle distance of the points nearest to it
 	const seg = bones.map((b) => { const d = [0, 1, 2].map((k) => b.tail[k] - b.head[k]); return { d, l2: d[0] ** 2 + d[1] ** 2 + d[2] ** 2 }; });
@@ -316,6 +234,7 @@ export function bodyWeights(parts, bones, opts = {}) {
 		}
 		if (part[k]) { const f = part[k] / whole1; for (const v of body) for (let j = 0, a = v * B; j < B; j++) cur[a + j] += now[a + j] * f; }
 	}
+	const stiff = headStiff({ Q, cur, B, bones, points: body, lip });
 	// beside a leg the trunk keeps two bones, or five of about the same weight meet at the groin and four slots cannot hold them.
 	// Which two: the place on the spine (hips 0, spine 1, chest 2 ...) that the weights point to, shared by the bones on either side of it
 	const spine = live.filter((j) => bones[j].chain !== undefined).sort((x, y) => bones[x].chain - bones[y].chain), legs = live.filter((j) => bones[j].limb);
@@ -335,8 +254,6 @@ export function bodyWeights(parts, bones, opts = {}) {
 		const was1 = spine.reduce((x, j) => x + cur[a + j], 0) || 1;
 		spine.forEach((j, i) => { cur[a + j] = (cur[a + j] / was1 * (1 - f) + Math.max(0, 1 - Math.abs(at - i)) * f) * all; });
 	}
-	// before the easing and the mending, so both see it
-	bladeSkin({ Q, cur, B, bones, points: body });
 	/** the limbs with their helpers: helper k is bone B + k */
 	const ladders = (opts.halves ?? []).length ? (opts.ladders ?? []).map((/** @type {number[]} */ L) => L.map((j) => { const k = opts.halves.indexOf(j); return { j, h: k < 0 ? -1 : B + k }; })).filter((L) => L.some((r) => r.h >= 0)) : [], all = B + (opts.halves?.length ?? 0), row = new Float32Array(all);
 	/** what the bones and helpers hold of a point, a limb on two rungs beside each other at most, into `row` */
@@ -370,33 +287,17 @@ export function bodyWeights(parts, bones, opts = {}) {
 			for (let k = 0; k < 4; k++) { if (top[k] < 0) break; const w = (row[top[k]] - fifth) / sum, two = above.get(top[k]); if (two) for (const j of two) cur[v * B + j] += w / 2; else cur[v * B + top[k]] += w; }
 		}
 	};
-	// skin that is partly the trunk's lies at the root of a limb: of that limb only the first bone can move it, not the shin
-	// (a belly that hangs on the knee swings twice as far as it should)
-	const roots = () => { for (const L of opts.ladders ?? []) {
-		if (bones[L[0]].chain !== undefined || !bones.some((b) => b.name === bones[L[0]].parent)) continue;
-		for (const v of body) {
-			let own = 0;
-			for (const j of L) own += cur[v * B + j];
-			if (own < 1e-4) continue;
-			// a ceiling, not a share taken off: it runs several times and has to say the same each time
-			const past = own - cur[v * B + L[0]], most = own * (1 - smooth((1 - own) / ROOT));
-			if (past > most) for (let i = 1; i < L.length; i++) { const w = cur[v * B + L[i]] * (1 - most / past); cur[v * B + L[i]] -= w; cur[v * B + L[0]] += w; }
-		}
-	} };
-	// where the jaw pulls the skin most, taken before the easing softens it: a loose piece there has nothing to hold on to
+	// where the jaw pulls the skin most, taken before the mending: a loose piece there has nothing to hold on to
 	const jaws = live.filter((j) => bones[j].limits?.some((/** @type {any} */ L) => L.fan || L.lip));
 	const pull = new Float32Array(n);
 	if (jaws.length) for (const g of skin) for (const v of g.v) for (const u of near[v]) {
 		const e = Math.hypot(Q[v * 3] - Q[u * 3], Q[v * 3 + 1] - Q[u * 3 + 1], Q[v * 3 + 2] - Q[u * 3 + 2]) || EPS;
 		for (const j of jaws) { const h = bones[j].head, d = Math.abs(cur[v * B + j] - cur[u * B + j]) * Math.hypot(Q[v * 3] - h[0], Q[v * 3 + 1] - h[1], Q[v * 3 + 2] - h[2]) * 0.5 / e; if (1 + d > pull[v]) pull[v] = 1 + d; }
 	}
-	for (let i = 0; i < TURNS; i++) { roots(); cutToFour(); easeSkin(EASE, ROUNDS[0]); }
-	roots();
-	cutToFour(true);
-	easeSkin(EASE, ROUNDS[1], holds());
+	cutToFour(ladders.length > 0);
 	const poses = testBends(bones, bones.map((b) => bones.findIndex((c) => c.name === b.parent)), opts.ladders ?? [], opts.halves ?? []);
 	const mend = (/** @type {number[]} */ points, /** @type {{tall: number[], foot: number[]}} */ t) => { const own = holds(); return mendBends({ Q, cur, B, points, near: nb, tris: t, poses, held: (v) => { rungs(v); return row; }, keep: keeper(own), own }); };
-	mend(body, tris);
+	mend(body.filter((v) => !stiff[v]), tris);
 	/** pieces that bend along with the skin under them */
 	const rides = /** @type {number[]} */ ([]);
 	// the holes in the skin: every closed run of open edges, the lips of a cut mouth left out
@@ -443,13 +344,21 @@ export function bodyWeights(parts, bones, opts = {}) {
 		}
 		const hits = off.map((q) => ({ ...q, ...{ h: nearest(Q[q.v * 3], Q[q.v * 3 + 1], Q[q.v * 3 + 2]) } })), bins = [0, 1, 2, 3, 4].map((i) => hits.some((q) => Math.min(4, Math.floor(q.t * 5)) === i && q.h.d < Math.max(wl, l * 0.03)));
 		// a long piece that touches the skin from end to end (a wing's finger, a belly plate) is not held at one end: it bends along
-		const along = l > diag * 0.05 && bins.every(Boolean) && hits.every((q) => q.h.d < l * 0.12);
-		if (along || (l > wl * 6 && bins.filter(Boolean).length > 3)) { for (const q of hits) for (let j = 0; j < B; j++) cur[q.v * B + j] = cur[q.h.v * B + j]; rides.push(...g.v); continue; }
+		// what lies on the head or the jaw is as hard as they are
+		const who = headOf(bones), skull = who && hits.reduce((x, q) => { for (let j = 0; j < B; j++) if (who.on[j]) x += cur[q.h.v * B + j]; return x; }, 0) > hits.length * 0.97;
+		const along = !skull && l > diag * 0.05 && bins.every(Boolean) && hits.every((q) => q.h.d < l * 0.12);
+		if (along || (!skull && l > wl * 6 && bins.filter(Boolean).length > 3)) { for (const q of hits) for (let j = 0; j < B; j++) cur[q.v * B + j] = cur[q.h.v * B + j]; rides.push(...g.v); continue; }
 		const end = (/** @type {typeof hits} */ s) => { const m = [0, 1, 2].map((k) => s.reduce((x, q) => x + q.o[k], 0) / (s.length || 1)); return s.reduce((x, q) => Math.max(x, to(q.o, m)), 0); };
 		const A = hits.filter((q) => q.t < 0.2), Z = hits.filter((q) => q.t > 0.8), ra = end(A), rz = end(Z), foot = ra > rz * 1.4 ? A : rz > ra * 1.4 ? Z : hits, sum = new Float64Array(B);
 		for (const q of foot.sort((x, y) => x.h.d - y.h.d).slice(0, Math.max(3, foot.length >> 1))) for (let j = 0; j < B; j++) sum[j] += cur[q.h.v * B + j];
 		let one = live[0];
 		for (const j of live) if (sum[j] > sum[one]) one = j;
+		// a tongue lies in the lower jaw, whichever lip is nearer: a long piece in front of the corner of the mouth, between the two
+		if (skull && who.jaw >= 0 && one === who.head) {
+			const J = bones[who.jaw], JL = Math.hypot(...[0, 1, 2].map((k) => J.tail[k] - J.head[k])), side = (/** @type {number} */ j) => { let m = Infinity; for (const v of body) if (stiff[v] && cur[v * B + j] > 0.5) m = Math.min(m, to(at(v), c)); return m; };
+			const h0 = bones[who.head], d1 = [0, 1, 2].map((k) => h0.tail[k] - h0.head[k]), d2 = [0, 1, 2].map((k) => J.tail[k] - J.head[k]), over = [d1[1] * d2[2] - d1[2] * d2[1], d1[2] * d2[0] - d1[0] * d2[2], d1[0] * d2[1] - d1[1] * d2[0]], ol = Math.hypot(...over), aside = ol ? Math.abs(over.reduce((x, y, k) => x + y * (c[k] - J.head[k]), 0)) / ol : Infinity;
+			if (aside < JL * 0.06 && l > JL * 0.3 && dist(g.v[0], who.jaw) < JL * 0.35 && side(who.jaw) < JL * 0.12 && side(who.head) < JL * 0.12) one = who.jaw;
+		}
 		for (const v of g.v) for (let j = 0; j < B; j++) cur[v * B + j] = j === one ? 1 : 0;
 		// a hole in the skin that a hard piece covers (an eye in its socket) goes with that piece, or a slit opens under
 		// the eye when the cheek follows the jaw
@@ -461,7 +370,7 @@ export function bodyWeights(parts, bones, opts = {}) {
 			if (hole.every((v) => cur[v * B + one] > LOOSE)) continue;
 			for (const s of skin) for (const v of s.v) {
 				const q = at(v);
-				if (to(q, c) > l + wide) continue;
+				if (stiff[v] || to(q, c) > l + wide) continue;
 				let d = Infinity;
 				for (const p of P) d = Math.min(d, to(q, p));
 				const f = 1 - smooth(d / wide);

@@ -1,7 +1,8 @@
 // @ts-nocheck
-// The last steps of whole-body weights: no edge is pulled long by one joint, and a joint with a helper bone keeps its volume.
+// How a body bends: a skull is hard, a leg keeps its thickness, the neck has no helper bone, and a joint with one keeps its volume.
 import { describe, expect, it } from 'vitest';
 import { bodyWeights } from '../../src/lib/rig/bodyWeights.js';
+import { fourLegBones } from '../../src/lib/rig/fourLegs.js';
 import { halvesOf, helperBones, laddersOf, thickHalves } from '../../src/lib/rig/halfBones.js';
 import { plumpOf } from '../../src/lib/rig/halfPlump.js';
 
@@ -21,43 +22,55 @@ const bent = (P, w, deg, grow = 0) => {
 	return out;
 };
 const volume = (P, I) => { let s = 0; for (let i = 0; i < I.length; i += 3) { const [a, b, c] = [I[i] * 3, I[i + 1] * 3, I[i + 2] * 3]; s += P[a] * (P[b + 1] * P[c + 2] - P[b + 2] * P[c + 1]) + P[a + 1] * (P[b + 2] * P[c] - P[b] * P[c + 2]) + P[a + 2] * (P[b] * P[c + 1] - P[b + 1] * P[c]); } return Math.abs(s / 6); };
-const longest = (A, B, I) => { let m = 0; const d = (P, a, b) => Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 1] - P[b * 3 + 1], P[a * 3 + 2] - P[b * 3 + 2]); for (let i = 0; i < I.length; i += 3) for (const [a, b] of [[I[i], I[i + 1]], [I[i + 1], I[i + 2]], [I[i + 2], I[i]]]) { const l = d(A, a, b); if (l > 1e-6) m = Math.max(m, d(B, a, b) / l); } return m; };
 
-describe('whole-body weights: the last steps', () => {
+describe('whole-body weights: how it bends', () => {
 	const t = tube(), bones = limb();
-	it('a joint bent to a right angle pulls no edge past three times its length, however sharp the weights began', () => {
-		// the skin changes hands far from the joint, over a short stretch: as at a hip, where the far side swings widest
-		const far = limb(); far[1].limits = [{ at: [0.15, 0, 0], dir: [1, 0, 0], soft: 0.001 }];
-		const w = bodyWeights([t], far, { softness: 0.05 }).parts[0];
-		expect(longest(t.positions, bent(t.positions, w, 90), t.index)).toBeLessThan(3);
-	});
 	const share = (w, v, own) => [0, 1, 2, 3].reduce((a, e) => a + (own.includes(w.skinIndex[v * 4 + e]) ? w.skinWeight[v * 4 + e] : 0), 0);
-	it('skin the trunk holds follows only the first bone of a limb, never the lower leg', () => {
-		// a very short upper leg: the belly is as near to the lower leg as to the upper
-		const b = [{ name: 'Spine', parent: null, head: [-1, 0, 0], tail: [-0.05, 0, 0] }, { name: 'FUpperL', parent: 'Spine', head: [-0.05, 0, 0], tail: [0.05, 0, 0], limb: true }, { name: 'FLowerL', parent: 'FUpperL', head: [0.05, 0, 0], tail: [1, 0, 0], limb: true }];
-		const w = bodyWeights([t], b, { halves: [2], ladders: [[1, 2]] }).parts[0];
-		let most = 0, shared = 0;
-		for (let v = 0; v < w.skinWeight.length / 4; v++) if (share(w, v, [0]) > 0.55) { most = Math.max(most, share(w, v, [2, 3])); if (share(w, v, [1]) > 0.05) shared++; }
-		expect(shared).toBeGreaterThan(0);
-		expect(most).toBeLessThan(0.02);
+	/** a neck and a head along x, an ear standing at the back of the head */
+	const skull = (name = 'Head') => [{ name: 'Neck', parent: null, head: [-1, 0, 0], tail: [0, 0, 0] }, { name, parent: 'Neck', head: [0, 0, 0], tail: [1, 0, 0] }];
+	it('a skull is one hard piece from behind the ears to the nose; the neck takes over behind it', () => {
+		const front = (b) => { const w = bodyWeights([t], b).parts[0]; let least = 1; for (let v = 0; v < w.skinWeight.length / 4; v++) if (t.positions[v * 3] > -0.04) least = Math.min(least, share(w, v, [1])); return { w, least }; };
+		const { w, least } = front(skull());
+		expect(least).toBeGreaterThan(0.999);
+		// the same body with a joint of another name bends there, so it is the rule that holds the head
+		expect(front(skull('FootL')).least).toBeLessThan(0.7);
+		let mixed = 0, neck = 0;
+		for (let v = 0; v < w.skinWeight.length / 4; v++) { const s = share(w, v, [1]); if (s > 0.1 && s < 0.9) mixed++; if (t.positions[v * 3] < -0.8 && s < 0.01) neck++; }
+		expect(mixed).toBeGreaterThan(20);
+		expect(neck).toBeGreaterThan(20);
 	});
-	it('a mouth that opens stretches the skin beside it softly', () => {
-		const jaw = limb({ limb: undefined }); jaw[1].limits = [{ at: [0.3, 0, 0], dir: [1, 0, 0], soft: 0.001, lip: true }];
-		const w = bodyWeights([t], jaw, { softness: 0.05 }).parts[0];
-		expect(longest(t.positions, bent(t.positions, w, 30), t.index)).toBeLessThan(3);
+	it('an eye goes with the skull, whatever skin it touches', () => {
+		const e = [[0.05, 0.2, 0], [0.09, 0.2, 0], [0.07, 0.24, 0], [0.07, 0.21, 0.03]].flat(), eye = { positions: new Float32Array(e), index: new Uint32Array([0, 1, 2, 0, 1, 3, 1, 2, 3, 0, 2, 3]) };
+		const w = bodyWeights([t, eye], skull()).parts[1];
+		for (let v = 0; v < 4; v++) expect(share(w, v, [1])).toBeCloseTo(1, 4);
 	});
-	it('a thin triangle is not pulled open across its short side', () => {
-		// a square tube: rings close together, every second one moved on by half a step, so the triangles are 0.1 long and 0.02 high
-		const P = [], I = [], N = 100, S = 16, on = (/** @type {number} */ k) => { const q = ((k + S) % S) / 4, f = q % 1; return [[0.2, 0.2 - f * 0.4], [0.2 - f * 0.4, -0.2], [-0.2, f * 0.4 - 0.2], [f * 0.4 - 0.2, 0.2]][Math.floor(q)]; };
-		for (let i = 0; i <= N; i++) for (let k = 0; k < S; k++) P.push((i / N) * 2 - 1, ...on(k + (i % 2) / 2));
-		for (let i = 0; i < N; i++) for (let k = 0; k < S; k++) { const a = i * S + k, b = i * S + ((k + 1) % S), c = a + S, d = b + S; if (i % 2) I.push(a, b, d, a, d, c); else I.push(a, b, c, b, d, c); }
-		const s = { positions: new Float32Array(P), index: new Uint32Array(I) }, far = limb(); far[1].limits = [{ at: [0.4, 0, 0], dir: [1, 0, 0], soft: 0.001 }];
-		const w = bodyWeights([s], far, { softness: 0.05 }).parts[0], B = bent(s.positions, w, 90);
-		const high = (X, t0) => { const q = [0, 1, 2].map((e) => [0, 1, 2].map((c) => X[s.index[t0 + e] * 3 + c])), d = (a, b) => a.map((x, i) => x - b[i]), l = (a) => Math.hypot(...a), x = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; return l(x(d(q[1], q[0]), d(q[2], q[0]))) / Math.max(l(d(q[1], q[0])), l(d(q[2], q[1])), l(d(q[0], q[2]))); };
-		let worst = 0; for (let i = 0; i < I.length; i += 3) worst = Math.max(worst, high(B, i) / high(s.positions, i));
-		// 4.4 without the rule, 3.06 with it: the goal of 3 is not quite met on slivers
-		expect(worst).toBeLessThan(3.5);
+	it('a leg keeps its thickness: each shaft goes with its own bone, not with a mix along the leg', () => {
+		const index = bones.map((b, i) => ({ ...b, parent: i - 1 })), w = bodyWeights([t], bones, { halves: halvesOf(index), ladders: laddersOf(index) }).parts[0], P = bent(t.positions, w, 90);
+		let shaft = 1, thin = Infinity, wide = 0;
+		for (let v = 0; v < w.skinWeight.length / 4; v++) {
+			const x = t.positions[v * 3];
+			if (Math.abs(x) < 0.45 || Math.abs(x) > 0.8) continue;
+			shaft = Math.min(shaft, share(w, v, [x > 0 ? 1 : 0]));
+			// the lower bone points along y after the turn: how far the skin lies from its bone
+			const r = (x > 0 ? Math.hypot(P[v * 3], P[v * 3 + 2]) : Math.hypot(P[v * 3 + 1], P[v * 3 + 2])) / Math.hypot(t.positions[v * 3 + 1], t.positions[v * 3 + 2]);
+			thin = Math.min(thin, r); wide = Math.max(wide, r);
+		}
+		expect(shaft).toBeGreaterThan(0.9);
+		expect(thin).toBeGreaterThan(0.93);
+		expect(wide).toBeLessThan(1.07);
 	});
+	it('helpers sit at elbow, wrist, knee and hock, never in the neck, the paw or the tail', () => {
+		const p = { nose: [1.3, 0.9, 0], skull: [1, 1, 0], neckBase: [0.7, 0.8, 0], earBase: [1, 1.1, 0.06], earTip: [1, 1.25, 0.08], shoulder: [0.6, 0.7, 0.1], elbow: [0.5, 0.45, 0.1], wrist: [0.55, 0.2, 0.1], frontPaw: [0.55, 0.05, 0.1], frontToe: [0.65, 0.02, 0.1], hip: [-0.4, 0.7, 0.1], knee: [-0.3, 0.45, 0.1], hock: [-0.5, 0.25, 0.1], hindPaw: [-0.45, 0.05, 0.1], hindToe: [-0.35, 0.02, 0.1], tail: [[-0.6, 0.75, 0], [-0.8, 0.7, 0], [-1, 0.6, 0]] };
+		const list = fourLegBones(p).bones, index = list.map((b) => ({ ...b, parent: list.findIndex((c) => c.name === b.parent) }));
+		expect(halvesOf(index).map((i) => index[i].name).sort()).toEqual(['FFootL', 'FFootR', 'FLowerL', 'FLowerR', 'HFootL', 'HFootR', 'HLowerL', 'HLowerR']);
+		// any other skeleton: the line from its root to a head is no limb
+		const line = (names, up = -1) => names.map((name, i) => ({ name, parent: i ? up + i : up, head: [i, 0, 0], tail: [i + 1, 0, 0] }));
+		expect(halvesOf(line(['spine', 'chest', 'neck', 'skull']))).toEqual([]);
+	});
+
+
+
+
 	it('a plane somebody drew for a bone keeps its sharp edge', () => {
 		const own = limb({ limb: undefined }); own[1].limits = [{ at: [0, 0, 0], dir: [1, 0, 0], soft: 0.001 }]; own[1].wins = 1e4;
 		const w = bodyWeights([t], own, { softness: 0.05 }).parts[0];
@@ -92,7 +105,8 @@ describe('whole-body weights: the last steps', () => {
 	});
 	it('any skeleton gets helpers along its limbs: not at a fork, a drawn area or a long tail', () => {
 		const line = (n, name, from, up, more = {}) => Array.from({ length: n }, (_, i) => ({ name: name + i, parent: i ? from + i - 1 : up, head: [i, 0, 0], tail: [i + 1, 0, 0], ...more }));
-		expect(halvesOf(line(4, 'arm', 0, -1))).toEqual([1, 2, 3]);
+		expect(halvesOf(line(3, 'arm', 0, -1))).toEqual([1, 2]);
+		expect(halvesOf(line(4, 'leg', 0, -1)), 'not its paw').toEqual([1, 2]);
 		expect(halvesOf(line(9, 'tail', 0, -1))).toEqual([]);
 		expect(halvesOf(line(3, 'arm', 0, -1, { limits: [{ at: [0, 0, 0], dir: [1, 0, 0] }] }))).toEqual([]);
 		expect(halvesOf([...line(3, 'a', 0, -1), { name: 'thumb', parent: 0, head: [1, 0, 0], tail: [1.2, 0, 0] }])).toEqual([1, 2]);

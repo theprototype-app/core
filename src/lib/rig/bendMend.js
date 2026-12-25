@@ -123,7 +123,7 @@ export function mendBends({ Q, cur, B, points, near, tris: { tall, foot }, poses
 	for (let r = 0; r < ROUNDS && look.length; r++) {
 		const at = /** @type {Set<number>} */ (new Set()), again = /** @type {number[]} */ ([]);
 		left = 0;
-		for (const t of look) if (torn(t)) { left++; for (let e = 0; e < 3; e++) at.add(tall[t * 3 + e]); }
+		for (const t of look) if (torn(t)) { left++; for (let e = 0; e < 3; e++) if (may[tall[t * 3 + e]]) at.add(tall[t * 3 + e]); }
 		if (!r) found = left;
 		// the points round them too: a tear closes by moving what is beside it
 		for (const v of [...at]) for (const u of near[v]) if (may[u]) at.add(u);

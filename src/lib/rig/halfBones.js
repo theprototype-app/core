@@ -2,8 +2,9 @@
 // angle an elbow loses about a sixth of its volume. With a helper at the joint that turns half as far, the skin bends in two
 // smaller steps and keeps most of it. A helper sits beside the bone it follows: same parent, same place.
 
-/** the joints of the four-leg preset that get one: elbow, wrist, knee, hock and paw, neck and head (a tail gained nothing) */
-const JOINT = /^(?:[FH](?:Lower|Foot|Toe)[LR]|Neck\d?|Head)$/;
+/** the joints of the four-leg preset that get one: elbow, wrist, knee and hock. Not the neck: it is thick for its
+ * length, and a helper there makes rings and a step in the nape. Not the paw and the tail: nothing is lost there */
+const JOINT = /^[FH](?:Lower|Foot)[LR]$/;
 /** the limbs those joints stand in, each a line of bones from root to tip */
 const LADDERS = [/^(?:Chest|Neck\d?|Head)$/, /^F(?:Upper|Lower|Foot|Toe)L$/, /^F(?:Upper|Lower|Foot|Toe)R$/, /^H(?:Upper|Lower|Foot|Toe)L$/, /^H(?:Upper|Lower|Foot|Toe)R$/];
 /** a helper's name: the bone it follows plus this */
@@ -40,8 +41,19 @@ function limbsOf(bones) {
 	});
 }
 
-/** which bones of this list get a helper @param {any[]} bones @returns {number[]} */
-export const halvesOf = (bones) => (preset(bones) ? bones.flatMap((b, i) => (b.parent >= 0 && JOINT.test(b.name) ? [i] : [])) : limbsOf(bones).flatMap((l) => l.slice(1)).sort((a, b) => a - b));
+/** the line from the root to the head: the trunk and the neck, never a limb @param {any[]} bones */
+const trunkOf = (bones) => {
+	const on = new Set();
+	for (let i = bones.findIndex((b) => /^(head|skull)$/i.test(b.name)); i >= 0 && !on.has(i); i = bones[i].parent) on.add(i);
+	return on;
+};
+
+/** which bones of this list get a helper: the joints between a limb's root and its paw @param {any[]} bones @returns {number[]} */
+export const halvesOf = (bones) => {
+	if (preset(bones)) return bones.flatMap((b, i) => (b.parent >= 0 && JOINT.test(b.name) ? [i] : []));
+	const trunk = trunkOf(bones);
+	return limbsOf(bones).filter((l) => !l.some((i) => trunk.has(i))).flatMap((l) => l.slice(1, l.length > 3 ? -1 : undefined)).sort((a, b) => a - b);
+};
 
 /** the limbs, as places in the list @param {any[]} bones @returns {number[][]} */
 export const laddersOf = (bones) => (preset(bones) ? LADDERS.map((r) => bones.flatMap((b, i) => (r.test(b.name) ? [i] : []))).filter((l) => l.length > 1) : limbsOf(bones));

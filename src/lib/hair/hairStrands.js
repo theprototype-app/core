@@ -1387,7 +1387,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		told = lead;
 		u.hsSplit.value = lead === hung ? u.hsSoaked.value : 0;
 		u.hsThread.value = ['bob', 'curly', 'long', 'swept'].includes(cutOf(now)) ? asCurled(now, (cut) => +(cut !== 'bob')) : cutOf(now) === 'crop' ? 3 : 2; // on a bob the thread drew pale blobs at the temple. Without it a wet curl's thin hairs broke into dots
-		u.hsUneven.value = 0.5 * Math.max(smooth(0.75, 1, now.curl), wet * smooth(0.45, 0.75, now.curl)); // wet, locks stand apart: two in step drew a diamond beside a face
+		u.hsUneven.value = Math.max(0.5 * smooth(0.75, 1, now.curl), 0.8 * wet * smooth(0.45, 0.75, now.curl)); // wet, locks stand apart: two in step drew a diamond beside a face
 		const tall = height * scale;
 		u.hsTall.value = tall;
 		// wide enough that the coat covers: about ten hairs over every place

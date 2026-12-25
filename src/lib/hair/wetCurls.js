@@ -337,7 +337,7 @@ export const wetCurlsFragment = (source) =>
 		.replace('#include <lights_fragment_begin>', () => PAINT);
 
 /** links of a hair, at even steps */
-const R = 34;
+const R = 56; // ten to a wave: with 34 a curl was straight pieces with corners
 
 /** @param {{ surface: import('./strandsCore.js').Surface, wanted: number, grows: (x: number, y: number, z: number) => boolean, inside: (x: number, y: number, z: number) => number, aside: (list: ArrayLike<number>, many: number) => Float32Array,
  * guideAt: Float32Array, guideApart: Float32Array, fine: Record<string, Float32Array>, fineCount: number, own: Record<string, { value: any }>, material: any, leads: ArrayLike<number> }} from `fine` = the short hairs of a hairline, as the other hair has them */

@@ -328,7 +328,7 @@ export const wetCurlsVertex = (source) =>
 		)
 		.replace(
 			'#include <project_vertex>',
-			'#include <project_vertex>\nvHsT = (viewMatrix * vec4(hsT, 0.0)).xyz;\nvHsN = (viewMatrix * vec4(hsN, 0.0)).xyz;\nvHsK = hsK;\nvHsR = aRand;\nvHsF = hsF;\nvHsHand = hsHand(hsK.x, 0.0);'
+			'#include <project_vertex>\nvHsT = (viewMatrix * vec4(hsT, 0.0)).xyz;\nvHsN = (viewMatrix * vec4(hsN, 0.0)).xyz;\nvHsK = hsK;\nvHsR = aRand;\nvHsF = hsF;\nvHsHand = hsHand(hsK.x, 0.0, false);'
 		)
 		.replace(
 			'#include <worldpos_vertex>',

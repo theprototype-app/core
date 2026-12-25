@@ -66,14 +66,15 @@ export const MAP_STRAND = /* glsl */ `
 uniform sampler2D hsMap;
 uniform vec3 hsMapAt; // is there one, unused, how much darker water makes it
 uniform mat4 hsMapOf; // the world to the ways out from the middle of the head
-vec4 hsHand(float t, float brief) {
+// (what is short or grows on a forehead its caller says: a soaked curl's root has no fourth number)
+vec4 hsHand(float t, float brief, bool forehead) {
 	if (hsMapAt.x < 0.5) return vec4(0.0);
 	// each hair has its own depth of colour; on short hair, whose locks end all over the head, much more so: whole locks in the tips' colour were spots
 	t = clamp(t + (fract(aRand.z * 5.3 + aRand.y * 2.9) - 0.5) * (0.6 * t * (1.0 - t) + 0.5 * brief * t), 0.0, 1.0);
 	int g0 = int(mod(aGuide.x, 512.0) + 0.5), last = int(hsView.y + 0.5);
 	vec3 root = texelFetch(hsTex, ivec2(0, g0), 0).xyz + mat3(texelFetch(hsTex, ivec2(last + 1, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 2, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 3, g0), 0).xyz) * aRoot.xyz;
 	// a forehead's few short hairs are not the tips of anything: in the tips' colour they were specks
-	vec4 c = hmLit(hmRead(hsMap, (hsMapOf * vec4(root, 1.0)).xyz, aBlend.z < -0.5 && aRoot.w <= 0.0 ? 0.3 * t : t), hsMapAt.z);
+	vec4 c = hmLit(hmRead(hsMap, (hsMapOf * vec4(root, 1.0)).xyz, forehead ? 0.3 * t : t), hsMapAt.z);
 	// where it is thin some hairs take more of it than others: all alike, teal over brown was one grey
 	c *= 1.0 + 1.4 * (1.0 - c.a) * (fract(aRand.x * 7.7 + aRand.z * 3.1) - 0.5) * min(1.0, 4.0 * c.a);
 	// blue, teal and green differ less from hair to hair by their pigment than brown does (hsPigment), and were one flat sheet: some hairs and locks are deeper

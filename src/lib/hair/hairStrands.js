@@ -593,6 +593,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		m.customProgramCacheKey = () => 'hairstrands3' + (isDry() ? 'dry' : '') + (crop ? 'crop' : '') + (fewDry ? 'few' : soaks < 1 ? 'same' : '');
 	};
 	program(material, () => dryNow);
+	if (hair.map) material.defines.HS_HAND = '';
 	/** the program for wet hair, made beside the drawing when the first water comes; the hair is drawn dry for that long @type {any} */
 	let soaking = null;
 	let ready = false;
@@ -610,6 +611,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		} else if (!soaking) {
 			soaking = new THREE.Mesh(geometry, material.clone());
 			soaking.receiveShadow = strands.receiveShadow;
+			Object.assign(soaking.material.defines, material.defines);
 			program(soaking.material, () => false);
 			const done = () => (ready = true);
 			// after this picture, and for the same target: a program is made for one
@@ -683,6 +685,39 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			made.send(shown && !r1.isWebGPURenderer && curlsHere > 0 ? Math.min(1, keep * Math.max(1, made.u.hsForm.value.x / u.hsForm.value.x)) : 0);
 		};
 	}
+	/** The programs that read colours, made beside the drawing when this head gets its first: it is drawn without them for that long. It keeps them when the colours go. @type {any[] | null} */
+	let coloured = hair.map ? [] : null;
+	/** @param {any} renderer @param {any} drawnIn @param {any} camera */
+	function coloursFor(renderer, drawnIn, camera) {
+		if (coloured || renderer.isWebGPURenderer || !(u.hsMapAt.value.x > 0.5)) return;
+		const of = () => [material, ...(fringe?.materials ?? []), ...(curls ? [curls.mesh.material] : [])];
+		const done = () => {
+			if (gone1) return;
+			for (const m of of()) {
+				m.defines.HS_HAND = '';
+				m.needsUpdate = true;
+			}
+		};
+		coloured = [];
+		if (!renderer.compileAsync) return done();
+		const target = renderer.getRenderTarget();
+		setTimeout(() => {
+			if (gone1) return;
+			const twins = of().map((m) => {
+				const twin = Object.assign(m.clone(), { onBeforeCompile: m.onBeforeCompile, customProgramCacheKey: m.customProgramCacheKey });
+				twin.defines = { ...m.defines, HS_HAND: '' };
+				const o = new THREE.Mesh(geometry, twin);
+				o.receiveShadow = true;
+				return o;
+			});
+			coloured = twins.map((o) => o.material);
+			const was = renderer.getRenderTarget();
+			renderer.setRenderTarget(target);
+			const made = twins.map((o) => compileAsync(renderer, o, camera, drawnIn));
+			renderer.setRenderTarget(was);
+			Promise.allSettled(made).then(done);
+		});
+	}
 	const strands = new THREE.Mesh(geometry, material);
 	strands.name = 'hair-strands';
 	strands.userData.local = true;
@@ -695,7 +730,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	strands.castShadow = tier === 'pc';
 	strands.receiveShadow = true;
 	/** what programs it draws with: heads of one kind share them */
-	const kind = tier + (crop ? ' crop' : '');
+	const kind = tier + (crop ? ' crop' : '') + (hair.map ? ' hand' : '');
 	let stands = false;
 	let gone1 = false;
 	/** a picture had it: only then may go what was there before */
@@ -862,6 +897,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	/** What it has on the card. Once more when a preparation ends that began before it was gone: three puts there again whatever it still needs for it. */
 	const giveBack = () => {
 		soaking?.material.dispose();
+		coloured?.forEach((m) => m.dispose());
 		curls?.dispose();
 		geometry.dispose();
 		material.map = null;
@@ -1806,6 +1842,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			curlsFor(renderer, scene, camera);
 			cinema = !!renderer.isWebGPURenderer;
 			shade();
+			coloursFor(renderer, scene, camera);
 		} catch (e) {
 			broken = true;
 			shown = false;

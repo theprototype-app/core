@@ -1,7 +1,7 @@
 // THE WET CURLS OF A PHONE: the program and the hairs of 2.8.0, which people picked over three newer ways. They hang on the guides of the hair they come for
 // (hairStrands.js), which goes hair by hair once these are there. Light, bend and paint are one text, made for this alone: nothing else here changes with it.
 import * as THREE from 'three';
-import { HAND_BODY, HAND_VARY, MAP_READ, MAP_STRAND } from './hairMapShader.js';
+import { HAND_BODY, HAND_VARY, handOut, MAP_READ, MAP_STRAND } from './hairMapShader.js';
 import { locksOf, nearestThree, scatterRoots, smoothGuide } from './strandsCore.js';
 import { SKULL } from './hairShader.js';
 
@@ -328,7 +328,7 @@ export const wetCurlsVertex = (source) =>
 		)
 		.replace(
 			'#include <project_vertex>',
-			'#include <project_vertex>\nvHsT = (viewMatrix * vec4(hsT, 0.0)).xyz;\nvHsN = (viewMatrix * vec4(hsN, 0.0)).xyz;\nvHsK = hsK;\nvHsR = aRand;\nvHsF = hsF;\nvHsHand = hsHand(hsK.x, 0.0, false);'
+			'#include <project_vertex>\nvHsT = (viewMatrix * vec4(hsT, 0.0)).xyz;\nvHsN = (viewMatrix * vec4(hsN, 0.0)).xyz;\nvHsK = hsK;\nvHsR = aRand;\nvHsF = hsF;' + handOut('hsHand(hsK.x, 0.0, false)')
 		)
 		.replace(
 			'#include <worldpos_vertex>',
@@ -464,6 +464,7 @@ export function growWetCurls({
 		s.vertexShader = wetCurlsVertex(s.vertexShader);
 		s.fragmentShader = wetCurlsFragment(s.fragmentShader);
 	};
+	Object.assign(material.defines, like.defines); // has it colours by hand?
 	material.customProgramCacheKey = () => 'hairwetcurls';
 	const mesh = new THREE.Mesh(geometry, material);
 	mesh.name = 'hair-strands-wet';

@@ -169,3 +169,18 @@ describe('in the hair record', () => {
 	});
 	it('has room for every place and step', () => expect(PLACES * PLACES * STEPS * 4).toBe(emptyMap().rgba.length));
 });
+
+describe('hair without colours', () => {
+	it('carries none of their work: it is only in programs with the define', async () => {
+		const THREE = await import('three');
+		const { strandVertex, strandFragment, phoneVertex } = await import('../../src/lib/hair/hairShader.js');
+		const { wetCurlsVertex, wetCurlsFragment } = await import('../../src/lib/hair/wetCurls.js');
+		const { vertexShader: v, fragmentShader: f } = THREE.ShaderLib.physical;
+		/** what is left of a text without HS_HAND @param {string} text */
+		const without = (text) => text.replace(/#ifdef HS_HAND\n((?:(?!#endif)[^])*?)(?:#else\n((?:(?!#endif)[^])*?))?#endif/g, (_, _a, b) => b ?? '');
+		for (const text of [strandVertex(v, true), strandVertex(v, true, undefined, false, true), strandFragment(f, { counted: true }), phoneVertex(v), phoneVertex(v, { wet: true }), wetCurlsVertex(v), wetCurlsFragment(f)]) {
+			expect(text).toContain('#ifdef HS_HAND');
+			expect(without(text)).not.toMatch(/vHsHand|hsMap\b|hsMapOf/);
+		}
+	});
+});

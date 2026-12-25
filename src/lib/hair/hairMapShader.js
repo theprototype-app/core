@@ -61,8 +61,10 @@ void hrPaint(vec3 own) {
 #define hrOwn hrOwnHere
 `;
 
-/** a strand's: its root's place, wherever the head is */
+/** a strand's: its root's place, wherever the head is. Only in the programs of heads with colours (their material's define, `hairStrands.js`):
+ * asked by a number instead, it made every hair without colours up to 14 % slower */
 export const MAP_STRAND = /* glsl */ `
+#ifdef HS_HAND
 uniform sampler2D hsMap;
 uniform vec3 hsMapAt; // is there one, unused, how much darker water makes it
 uniform mat4 hsMapOf; // the world to the ways out from the middle of the head
@@ -82,6 +84,9 @@ vec4 hsHand(float t, float brief, bool forehead) {
 	c.rgb *= mix(1.0, exp2(-0.35 + 1.1 * (aRand.x - 0.5) + 0.9 * (aRand.y - 0.5)), cool);
 	return c;
 }
+#else
+vec4 hsHand(float t, float brief, bool forehead) { return vec4(0.0); }
+#endif
 `;
 
 /** A mesh's own space to the ways out from the middle of its head, as the scalp's shader has them (hairRuntime.js `measure`).
@@ -94,8 +99,10 @@ export function waysOf(u, at, out = new THREE.Matrix4()) {
 const faceOf = new THREE.Vector3();
 
 /** what a corner hands on, and what a pixel does with it before anything asks for the hair's colour */
-export const HAND_VARY = 'centroid varying vec4 vHsHand;\n';
-export const HAND_BODY = '\nmaterial.diffuseColor = material.diffuseColor * (1.0 - vHsHand.a) + vHsHand.rgb;\n';
+export const HAND_VARY = '#ifdef HS_HAND\ncentroid varying vec4 vHsHand;\n#endif\n';
+export const HAND_BODY = '\n#ifdef HS_HAND\nmaterial.diffuseColor = material.diffuseColor * (1.0 - vHsHand.a) + vHsHand.rgb;\n#endif\n';
+/** @param {string} call */
+export const handOut = (call) => `\n#ifdef HS_HAND\nvHsHand = ${call};\n#endif\n`;
 
 /** nothing by hand; every head without colours shares it */
 export const NO_MAP = new THREE.DataTexture(new Uint8Array(4), 1, 1);

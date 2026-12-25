@@ -120,6 +120,16 @@ describe('a rig edit keeps what was set on the object', () => {
 		expect(root().parent).toBe(group);
 	});
 
+	it('a draft stays a draft through the edit and its undo, and the file never carries the flag', async () => {
+		root().userData.__localOnly = true;
+		await edit();
+		expect(root().userData.__localOnly).toBe(true);
+		undo();
+		await vi.waitFor(() => expect(hasBone('A')).toBe(true));
+		expect(root().userData.__localOnly).toBe(true);
+		for (const m of files()) expect(m.userData).not.toHaveProperty('__localOnly');
+	});
+
 	it('a model at the scene root names no parent', async () => {
 		group.add(root());
 		await edit();

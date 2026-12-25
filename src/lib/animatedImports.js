@@ -2105,6 +2105,8 @@ export async function replaceAnimatedBytes(uuid, bytes, opts = {}) {
 		...parentFields(old),
 		...userDataFields(old)
 	};
+	// a draft stays a draft: the rows above leave the flag out (they are what peers get), and without it this would be sent
+	if (old.userData.__localOnly) data.userData = { ...data.userData, __localOnly: true };
 	old.parent?.remove(old);
 	dropAnimatedImport(uuid);
 	await applyObjectFile(data);

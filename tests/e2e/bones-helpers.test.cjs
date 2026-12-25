@@ -1,5 +1,5 @@
 // 205 BONES (lane/bones-half): THE HELPER BONES OF A WHOLE-BODY SKIN, in the app. `create_bones` with landmarks weighs all
-// parts as one skin and puts a helper beside each elbow, wrist, knee, paw, neck and head bone that turns half as far.
+// parts as one skin and puts a helper beside each elbow, wrist, knee and hock (none in the neck) that turns half as far.
 //   1. the fox of agent-bones gets the four-leg skeleton; a person who was already here gets it too;
 //   2. helpers sit in the skeleton and are in no list of bones; bent joints pull no triangle over 3x;
 //   3. undo takes bones and helpers back in one step, for both people; redo brings them again;
@@ -138,7 +138,7 @@ h.run(async () => {
 	await h.eventually(() => facts(B.page, pet), same, '1. the second person gets the same bones and helpers', 60000);
 
 	console.log('\n=== 2. helpers, and how the skin bends ===');
-	h.check(H >= 8 && own.listed === 0 && !rig.bones.some((b) => /_half/.test(b)), `2. ${H} helpers in the skeleton, none in a list of bones`);
+	h.check(H === 8 && own.listed === 0 && !rig.bones.some((b) => /_half/.test(b)), `2. ${H} helpers in the skeleton, none in a list of bones`);
 	const bentA = await bend(page, pet);
 	h.check(Object.values(bentA).every((p) => p.moved > 0.01), '2. every bend moves the skin: ' + short(bentA, 400));
 	h.check(Object.values(bentA).every((p) => p.torn === 0), '2. no triangle is pulled over 3x: ' + short(bentA, 400));

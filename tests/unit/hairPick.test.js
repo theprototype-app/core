@@ -11,7 +11,7 @@ camera.position.set(0, 0, 4);
 camera.updateMatrixWorld(true);
 /** guides that hang straight down from these roots, a metre long */
 const hang = (/** @type {number[][]} */ roots) => Float32Array.from(roots.flatMap(([x, y, z]) => Array.from({ length: POINTS }, (_, k) => [x, y - k / (POINTS - 1), z]).flat()));
-const head = (/** @type {any} */ o) => ({ ways: new THREE.Matrix4(), tall: 1, cover: 0.5, guides: null, hit: null, ...o });
+const head = (/** @type {any} */ o) => ({ ways: new THREE.Matrix4(), tall: 1, cover: 0.5, guides: null, points: POINTS, hit: null, ...o });
 /** where a point of the world is on the screen */
 const on = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => {
 	const p = new THREE.Vector3(x, y, z).project(camera);

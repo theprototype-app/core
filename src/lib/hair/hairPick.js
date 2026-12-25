@@ -1,7 +1,6 @@
 // What of the hair is under a round brush on the screen, and a person's brush settings: the pure half of hairBrush.js.
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { POINTS } from './strandsCore.js';
 import { SIZES, START, TOOLS, WHERE } from './hairToolsLayout.js';
 
 const HEX = /^#[0-9a-f]{6}$/;
@@ -35,7 +34,7 @@ const GUIDE = 0.2;
 
 /**
  * The hair under a round spot on the screen.
- * @param {{ ways: any, tall: number, cover: number, guides: Float32Array | null, hit: any }[]} heads what hairToBrush says, and where the pointer's ray meets the mesh (world), or null
+ * @param {{ ways: any, tall: number, cover: number, guides: Float32Array | null, points: number, hit: any }[]} heads what hairToBrush says, and where the pointer's ray meets the mesh (world), or null
  * @param {any} camera @param {{ width: number, height: number }} view @param {number} x @param {number} y @param {number} r pixels, from the view's left top @param {number} at the map's middle
  * @returns {{ places: [number[], number][], size: number, long: number } | null}
  */
@@ -50,7 +49,7 @@ export function hairUnder(heads, camera, view, x, y, r, at) {
 	let front = Infinity;
 	for (const head of heads) {
 		if (head.hit) front = Math.min(front, depth(head.hit.toArray(), e) + 0.02 * r * pixel(depth(head.hit.toArray(), e)));
-		const g = head.guides;
+		const g = head.guides, POINTS = head.points;
 		if (!g) continue;
 		for (let i = 0; i < g.length; i += POINTS * 3) {
 			/** @type {any} */ let best = null;
@@ -74,7 +73,7 @@ export function hairUnder(heads, camera, view, x, y, r, at) {
 	const seen = under.filter((f) => f.d <= first + 0.35 * at * f.head.tall * scale(f.head) && f.d <= front + 1e-3);
 	const v = new THREE.Vector3();
 	if (seen.length) {
-		const one = seen.reduce((a, b) => (b.off < a.off ? b : a)), g = one.head.guides, wide = r * pixel(one.d);
+		const one = seen.reduce((a, b) => (b.off < a.off ? b : a)), g = one.head.guides, POINTS = one.head.points, wide = r * pixel(one.d);
 		let length = 0;
 		for (let k = 1; k < POINTS; k++) length += Math.hypot(...[0, 1, 2].map((a) => g[one.q + k * 3 + a] - g[one.q + k * 3 - 3 + a]));
 		return {

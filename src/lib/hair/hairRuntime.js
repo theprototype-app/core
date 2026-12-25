@@ -19,7 +19,7 @@ import { furOf, paintedCoat } from '../fur/furCore.js';
 import { bareParts } from '../fur/furParts.js';
 import { drawNape, napePicture } from './hairNape.js';
 import { LONGEST, growHair, another, strandKey, headFrame, HEADS } from './hairStrands.js';
-import { cutOf } from './strandsCore.js';
+import { cutOf, POINTS } from './strandsCore.js';
 import { strandsLine } from './hairCore.js';
 
 const ID = 'hair';
@@ -44,11 +44,11 @@ function byHand(u, holder, h) {
 export const readyHands = async () => void (hands = await import('./hairMapLook.js'));
 
 /** What a brush over an object's hair looks at: of each of its meshes the world to the ways out from the middle of the head, the head's
- * size in those, how far down hair grows, and its guides if it has strands here. @param {any} holder @param {number} at the map's own middle */
+ * size in those, how far down hair grows, and its guides (so many points each) if it has strands here. @param {any} holder @param {number} at the map's own middle */
 export const hairToBrush = (holder, at) =>
 	[...meshes].filter(([, e]) => e.source === holder).map(([mesh, { u }]) => {
 		const e = heads.get(mesh), frame = headFrame(mesh, holder); // (it brings the holder's place up to date)
-		return { mesh, ways: waysOf(u, at).multiply(frame.premultiply(holder.matrixWorld).invert()), tall: u.hrSpan.value.y, cover: Math.max(u.hrCap.value.x, 0.05), guides: (e?.old ?? e?.grown)?.guides() ?? null };
+		return { mesh, ways: waysOf(u, at).multiply(frame.premultiply(holder.matrixWorld).invert()), tall: u.hrSpan.value.y, cover: Math.max(u.hrCap.value.x, 0.05), guides: (e?.old ?? e?.grown)?.guides() ?? null, points: POINTS };
 	});
 
 /** @param {any} m */

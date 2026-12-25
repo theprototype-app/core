@@ -10,7 +10,6 @@ import { brushFingers, holdBrushTouch } from '../brushTouch.js';
 import { notePointer, mayDraw } from '../penInput';
 import { objectOf } from '../water/waterActions.js';
 import { mapOn, strokeHair } from './hairMapActions.js';
-import { hairToBrush, readyHands } from './hairRuntime.js';
 import { brushOf, hairUnder, strokeOf } from './hairPick.js';
 import { SIZES } from './hairToolsLayout.js';
 
@@ -28,7 +27,9 @@ hairBrush.subscribe((v) => safeStorage.setItem(KEY, JSON.stringify(v)));
 
 /** Brush this object's hair until the returned function runs. @param {string} uuid */
 export function attachHairBrush(uuid) {
-	void readyHands();
+	/** what draws the hair: there already where there is hair, and in a file of its own @type {any} */
+	let drawn = null;
+	void import('./hairRuntime.js').then((m) => (m.readyHands(), (drawn = m)));
 	const release = holdBrushTouch(), ray = new THREE.Raycaster();
 	/** @type {ReturnType<typeof strokeHair>} */
 	let stroke = null;
@@ -47,10 +48,10 @@ export function attachHairBrush(uuid) {
 	/** @param {number} x @param {number} y client */
 	const under = (x, y) => {
 		const object = objectOf(uuid), camera = /** @type {any} */ (get(globalCamera)), at = stroke?.at ?? mapOn(uuid)?.at;
-		if (!object || !camera || !at) return null;
+		if (!object || !camera || !at || !drawn) return null;
 		const view = canvas().getBoundingClientRect();
 		ray.setFromCamera(new THREE.Vector2(((x - view.left) / view.width) * 2 - 1, 1 - ((y - view.top) / view.height) * 2), camera);
-		const heads = hairToBrush(object, at).map((h) => ({ ...h, hit: ray.intersectObject(h.mesh, false)[0]?.point ?? null }));
+		const heads = drawn.hairToBrush(object, at).map((/** @type {any} */ h) => ({ ...h, hit: ray.intersectObject(h.mesh, false)[0]?.point ?? null }));
 		return hairUnder(heads, camera, view, x - view.left, y - view.top, size(), at);
 	};
 	function drop() {

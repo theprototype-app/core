@@ -102,6 +102,7 @@ import {
 	sceneOfHash,
 	projectWritten
 } from './projectManifest';
+import { underlaySceneNamed } from './underlays';
 import { copySceneValues } from './gameStorage'; // 1.96 values-by-scene-id (a leaf)
 import { sessionHost } from './connectionState';
 import { peerFacts } from './inviteStore';
@@ -659,6 +660,7 @@ export function renameOpenLooseScene(hash, fileName) {
 	if (!next || next === at.name) return false;
 	// the SIGNATURE is content identity and the content did not change, so it rides
 	// across unchanged - renaming a scene must not make it look edited
+	underlaySceneNamed(at.name, next);
 	currentLevel.set({ ...at, name: next });
 	return true;
 }
@@ -791,6 +793,8 @@ export async function saveSceneAsLevel(name, folderId = null, opts = {}) {
 	// the reorder: scene-adopt's headline red, `told: 0`, the host never took the name.
 	// …and only while that scene is still the one on screen: one opened meanwhile keeps its own name
 	const announced = stillAt(cameFrom) ? await announceSceneName(cameFrom, payload.name, item.hash, opts) : { told: 0, note: '' };
+	// a first name, or a new one for a scene not saved yet. Saved under a second name, the first keeps its own images
+	if (stillAt(cameFrom) && (!cameFrom?.name || cameFrom.unsaved)) underlaySceneNamed(cameFrom?.name ?? '', payload.name);
 	if (stillAt(cameFrom))
 		currentLevel.set({
 			hash: item.hash,
@@ -1058,6 +1062,7 @@ export function applySceneRenames() {
 	for (const from of Object.keys(renames)) {
 		const to = resolveProjectSceneName(from);
 		if (to === from) continue;
+		underlaySceneNamed(from, to);
 		const line = sceneEntry(to)?.history ?? [];
 		if (line.length) touched += renameItemsWhere(line, levelFileName(from), levelFileName(to));
 		const at = get(currentLevel);
@@ -1138,6 +1143,7 @@ export function renameScene(from, to) {
 	const hash = at?.name === a && at.hash ? at.hash : held?.hash;
 	if (!hash) return { ok: false, reason: 'missing' };
 	renameItemsWhere([hash], file, levelFileName(b));
+	underlaySceneNamed(a, b);
 	if (at?.name === a && at.hash === hash) currentLevel.set({ ...at, name: b });
 	showToast('Renamed "' + a + '" to "' + b + '"');
 	return { ok: true, reason: 'loose' };

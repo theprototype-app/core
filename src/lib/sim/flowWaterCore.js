@@ -101,6 +101,10 @@ function wander(s, width, bank) {
 export const TILE_TIME = { body: 2.4, foam: 3.2, falls: 1.1, veil: 1.83 };
 /** the columns across: closer together at the banks, where the foam and the soft edge are */
 const ACROSS = [-1, -0.86, -0.55, 0, 0.55, 0.86, 1];
+/** a fall has more: its water comes down in a few thick chutes with thin places between them */
+const ACROSS_FALL = [-1, -0.88, -0.74, -0.58, -0.4, -0.2, 0, 0.2, 0.4, 0.58, 0.74, 0.88, 1];
+/** two slow waves that never line up, 0..1: where along a bank foam collects, where across a fall the water is thick @param {number} a @param {number} b */
+const patchy = (a, b) => 0.5 + 0.3 * Math.sin(a * 2.3 + b) + 0.2 * Math.sin(a * 5.9 - b * 1.7 + 1.3);
 
 /**
  * The grid of one layer, ready for a geometry. Pieces nobody would see (alpha 0 all round) are left out.
@@ -111,7 +115,8 @@ const ACROSS = [-1, -0.86, -0.55, 0, 0.55, 0.86, 1];
  * @param {WaterRow[]} rows @param {{width: number, foam: number, opacity: number}} spec @param {'body'|'foam'|'falls'|'veil'} layer
  */
 export function layerGrid(rows, spec, layer) {
-	const n = ACROSS.length;
+	const across = layer === 'falls' || layer === 'veil' ? ACROSS_FALL : ACROSS;
+	const n = across.length;
 	const position = new Float32Array(rows.length * n * 3);
 	const uv = new Float32Array(rows.length * n * 2);
 	const color = new Float32Array(rows.length * n * 4).fill(1);
@@ -119,7 +124,7 @@ export function layerGrid(rows, spec, layer) {
 	const tile = layer === 'veil' ? Math.max(3, spec.width / 1.7) : layer === 'falls' ? Math.max(2, spec.width / 3) : Math.max(1, spec.width / 2);
 	rows.forEach((r, i) => {
 		for (let c = 0; c < n; c++) {
-			const k = i * n + c, x = ACROSS[c];
+			const k = i * n + c, x = across[c];
 			// water in the air spreads, more and more on its way down
 			const off = x * half * (1 + (0.12 + 0.7 * r.open) * r.fall) * wander(r.s, spec.width, x < 0 ? -1 : 1);
 			position[k * 3] = r.p[0] + r.side[0] * off;
@@ -128,7 +133,7 @@ export function layerGrid(rows, spec, layer) {
 			// the strands lean a little one way, then the other: they do not stack up in columns
 			uv[k * 2] = off / tile + (layer === 'veil' ? 0.37 - 0.2 * Math.sin(r.s / (spec.width * 1.9)) : layer === 'falls' ? 0.16 * Math.sin(r.s / (spec.width * 1.3)) : 0);
 			uv[k * 2 + 1] = -r.time / TILE_TIME[layer];
-			color[k * 4 + 3] = alphaOf(layer, r, Math.abs(x), spec);
+			color[k * 4 + 3] = alphaOf(layer, r, Math.abs(x), spec) * thick(layer, r, x, spec.width);
 		}
 	});
 	/** @type {number[]} */
@@ -142,6 +147,17 @@ export function layerGrid(rows, spec, layer) {
 	return { position, uv, color, index };
 }
 
+/** the share of white here: foam lies in patches along the banks, a fall is thick in its chutes and torn at its edges
+ * @param {'body'|'foam'|'falls'|'veil'} layer @param {WaterRow} r @param {number} x -1..1 @param {number} width */
+function thick(layer, r, x, width) {
+	if (layer === 'body') return 1;
+	const s = r.s / Math.max(width, 0.5);
+	if (layer === 'foam') return r.foam + (1 - r.foam) * smoothstep(0.35, 0.75, patchy(s * 0.9, x < 0 ? 0 : 2.6));
+	const chute = smoothstep(0.22, 0.68, patchy(x * 2.2 + 0.25 * Math.sin(s * 0.8), layer === 'veil' ? 4 : 0.6));
+	const torn = 1 - smoothstep(0.55, 1, Math.abs(x)) * smoothstep(0.3, 0.7, patchy(s * 1.6, x < 0 ? 1 : 3.4));
+	return (1 - 0.72 * r.open * (1 - chute)) * torn;
+}
+
 /** never over 1: a float picture does not clamp it and the blend would go negative
  * @param {'body'|'foam'|'falls'|'veil'} layer @param {WaterRow} r @param {number} x 0 middle, 1 bank @param {{foam: number, opacity: number}} spec */
 function alphaOf(layer, r, x, spec) {
@@ -149,8 +165,9 @@ function alphaOf(layer, r, x, spec) {
 	if (layer === 'body') return soft * spec.opacity * (1 - (0.35 + 0.35 * r.open) * r.fall); // the rock shows between the strands lower down
 	if (layer === 'falls') return Math.min(1, r.fall * (1 - smoothstep(0.7 - 0.3 * r.open, 1, x)) * (0.6 + 0.8 * spec.foam));
 	if (layer === 'veil') return Math.min(1, r.fall * (1 - smoothstep(0.6 - 0.2 * r.open, 1, x)) * (0.45 + 0.6 * spec.foam) * (1 - 0.25 * r.open));
-	const bank = smoothstep(0.5, 0.9, x) * 0.55;
-	return Math.min(1, soft * Math.max(r.foam, bank, 0.2) * (1 - r.fall) * 2 * spec.foam);
+	// calm water in the middle is dark and clear: white only where it breaks (r.foam) and along the banks
+	const bank = smoothstep(0.55, 0.92, x) * 0.6;
+	return Math.min(1, soft * Math.max(smoothstep(0.1, 0.7, r.foam), bank, 0.02) * (1 - r.fall) * 2 * spec.foam);
 }
 
 /** @typedef {{p: number[], along: number[], side: number[], width: number, drop: number, speed: number}} SprayFoot */
@@ -237,24 +254,8 @@ function fbm(x, y, nx, ny, oct, seed) {
 	return sum / all;
 }
 
-/** distance to the second nearest minus the nearest of scattered points: 0 on the walls between cells @param {number} x @param {number} y @param {number} n @param {number} seed */
-function cellWall(x, y, n, seed) {
-	const xi = Math.floor(x), yi = Math.floor(y);
-	let d1 = 9, d2 = 9;
-	for (let j = -1; j <= 1; j++)
-		for (let i = -1; i <= 1; i++) {
-			const a = (((xi + i) % n) + n) % n, b = (((yi + j) % n) + n) % n;
-			const d = Math.hypot(xi + i + hash(a, b, seed) - x, yi + j + hash(a, b, seed + 9) - y);
-			if (d < d1) {
-				d2 = d1;
-				d1 = d;
-			} else if (d < d2) d2 = d;
-		}
-	return d2 - d1;
-}
-
 /**
- * foam: lace, white walls round dark holes, torn into islands. falls: strands along v, with gaps and
+ * foam: streaks along the water, broken up fine, torn into islands. falls: strands along v, with gaps and
  * blue-grey shade between them. RGB = shade, A = how much of it is there.
  * @param {'foam'|'falls'} kind @param {number} w @param {number} h @returns {Uint8Array}
  */
@@ -266,15 +267,16 @@ export function foamPixels(kind, w, h) {
 			let a, shade;
 			if (kind === 'foam') {
 				const wx = fbm(x, y, 4, 4, 3, 11) - 0.5, wy = fbm(x, y, 4, 4, 3, 23) - 0.5;
-				const big = 1 - smoothstep(0.02, 0.3, cellWall(x * 7 + wx * 2.2, y * 7 + wy * 2.2, 7, 31));
-				const small = 1 - smoothstep(0.02, 0.35, cellWall(x * 17 + wx * 3, y * 17 + wy * 3, 17, 47));
-				const island = smoothstep(0.32, 0.58, fbm(x, y, 3, 3, 4, 59));
-				a = island * Math.min(1, big * 0.85 + small * 0.5 + island * 0.25);
+				// drawn out along the river, broken up fine: a net of cells all over looked like marble
+				const big = smoothstep(0.42, 0.6, fbm(x + wx * 0.12, y + wy * 0.1, 13, 4, 5, 31));
+				const small = smoothstep(0.34, 0.62, fbm(x, y, 34, 17, 3, 47));
+				const island = smoothstep(0.28, 0.55, fbm(x, y, 3, 3, 4, 59));
+				a = island * big * (0.45 + 0.55 * small);
 				shade = 0.86 + 0.14 * big;
 			} else {
 				const sway = (fbm(x, y, 3, 2, 2, 71) - 0.5) * 0.06;
 				const strand = fbm(x + sway, y, 19, 2, 4, 83), clump = fbm(x + sway, y, 5, 2, 3, 97);
-				const body = strand * 0.58 + clump * 0.42;
+				const body = strand * 0.5 + clump * 0.5;
 				a = smoothstep(0.4, 0.6, body);
 				shade = 0.5 + 0.5 * smoothstep(0.44, 0.66, body);
 			}

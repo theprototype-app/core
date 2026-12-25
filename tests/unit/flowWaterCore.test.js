@@ -79,6 +79,16 @@ describe('the water', () => {
 		const up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
 		expect(up).toBeGreaterThan(0);
 	});
+	it('calm water is clear in the middle and has patches of foam along the banks', () => {
+		const g = layerGrid(rows, valley({ foam: 0.5 }), 'foam');
+		const n = g.color.length / 4 / rows.length;
+		const calm = rows.map((r, i) => ({ r, i })).filter(({ r }) => r.foam < 0.05 && r.fall === 0);
+		expect(calm.length).toBeGreaterThan(20);
+		const alpha = (c) => calm.map(({ i }) => g.color[(i * n + c) * 4 + 3]);
+		expect(Math.max(...alpha((n - 1) / 2))).toBeLessThan(0.05);
+		expect(Math.max(...alpha(1))).toBeGreaterThan(0.25);
+		expect(Math.min(...alpha(1))).toBeLessThan(0.1);
+	});
 	it('foam 0 = no foam at all', () => {
 		expect(layerGrid(rows, valley({ foam: 0 }), 'foam').index.length).toBe(0);
 	});

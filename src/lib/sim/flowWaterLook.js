@@ -212,7 +212,8 @@ export function createFlowWater(record, opts = {}) {
 	const common = { vertexColors: true, transparent: true, side: THREE.DoubleSide, metalness: 0 };
 	let skyAt = -1;
 	const ripple = scrolling(pics.ripple), foam = scrolling(pics.foam), falls = scrolling(pics.falls);
-	const water = new THREE.MeshStandardMaterial({ ...common, color: spec.color, roughness: 0.12, normalMap: ripple, normalScale: new THREE.Vector2(0.45, 0.45) });
+	// not a mirror: with a smooth surface the far river turned into one flat white strip under a low sun
+	const water = new THREE.MeshStandardMaterial({ ...common, color: spec.color, roughness: 0.24, normalMap: ripple, normalScale: new THREE.Vector2(0.85, 0.85) });
 	add('body', water, ripple, 8);
 	const over = (/** @type {number} */ n) => ({ ...common, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -n, polygonOffsetUnits: -n });
 	add('foam', new THREE.MeshStandardMaterial({ ...over(2), roughness: 0.9, map: foam }), foam, 9);

@@ -141,9 +141,12 @@ let saveTimer = /** @type {any} */ (null);
 function persist() {
 	if (!loaded) return;
 	clearTimeout(saveTimer);
-	saveTimer = setTimeout(() => {
-		void idbPut(IDB_KEY, get(mine)).catch(() => showToast('Could not save the reference images on this device'));
-	}, 250);
+	saveTimer = setTimeout(() => void saveUnderlaysNow(), 250);
+}
+/** write them now (the Storage window reads the store again right after a removal) */
+export function saveUnderlaysNow() {
+	clearTimeout(saveTimer);
+	return idbPut(IDB_KEY, get(mine)).catch(() => showToast('Could not save the reference images on this device'));
 }
 
 /** read my underlays back (once, at start) */

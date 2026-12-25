@@ -177,11 +177,15 @@ function metaOf(payload) {
 	};
 }
 
+/** a project-sync record, stored under the same prefix as the saves @param {string} key */
+export const isSyncRecordKey = (key) => key === 'session:synckeys' || key.startsWith('session:sync:');
+
 export async function loadSessions() {
 	try {
 		const keys = await idbKeys();
 		const list = [];
-		for (const key of keys.filter((/** @type {any} */ k) => String(k).startsWith(KEY))) {
+		// `session:sync…` is the record of copied projects (sessionProjectSync.js), never a save
+		for (const key of keys.filter((/** @type {any} */ k) => String(k).startsWith(KEY) && !isSyncRecordKey(String(k)))) {
 			// the list reads a row's name, date and stored size only: the record as stored, not opened
 			// one record that cannot be read costs its own row, never the list: an empty list calls every save unreadable
 			try {

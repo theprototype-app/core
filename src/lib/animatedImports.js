@@ -2158,7 +2158,12 @@ export function importsUnder(root) {
 
 /** An undo step takes hold of this tree: what its models need to come back whole is kept with them. @param {any} root */
 export function keepImports(root) {
-	for (const o of importsUnder(root)) {
+	const models = importsUnder(root);
+	const ids = new Set(models.map((o) => o.uuid));
+	let applied = false; // a clip applied from one of them that has no file of its own yet
+	if (ids.size) get(objectsGroup)?.traverse?.((/** @type {any} */ o) => (applied ||= !!o.userData?.character?.clips?.some?.((/** @type {any} */ c) => !c?.file && ids.has(c?.src?.uuid))));
+	if (applied) void import('./humanoid/humanoidRig.js').then((m) => m.keepAppliedClips(models));
+	for (const o of models) {
 		const record = mixers.get(o.uuid);
 		if (record?.mixer.getRoot() !== o) continue;
 		keptImports.set(o, { bytes: /** @type {any} */ (fileBytes.get(o.uuid)), kind: animatedImportKind(o.uuid), clips: ownClipsOf(record), rest: record.rest, rows: restRows.get(o.uuid), state: get(animatedObjects)[o.uuid] });

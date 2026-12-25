@@ -1,0 +1,16 @@
+- A short wet crop ends in points and a wet bob covers the nape.
+- Spiky hair is tufts of single hairs, and straight hair falls down at the temples.
+- Long hair grows faster.
+- Long hair: the row "Moves in the wind" now goes from calm to wild. At 0 the hair is calm; it no longer stands quite still, as it did in 2.8.0.
+- [changed] Wet skin keeps its colour: a head, and a neck or a face that is a part of its own, no longer turn dark orange in the rain.
+- [fixed] Hair throws a soft shadow on the face it frames, not dark spots with square steps.
+- [fixed] In the rain hair and fur get wet on big heads, on animals and on figures in one piece too. With Shelter on, everything that reached more than 25 cm above its own origin counted as its own roof and stayed dry; a hat is no roof either. Out from under a real roof they now soak over seconds, not at once.
+- [fixed] Hair turns with the head when a character turns round at once.
+- [fixed] Cinematic: a head with long hair keeps the colour of its skin and its parting in the rain.
+- [changed] Long hair ends in fine single hairs instead of cut tips, and loose hairs and the hairline are softer.
+- In the Cinematic view, the two nearest heads have hair drawn as thin single hairs, with warm shade between them.
+- [changed] Cinematic: hair shows the colour you set more truly, so heads you already have can look darker. Pick a lighter colour if you liked the old one.
+- [changed] Spiky hair lies down when it is soaked.
+- [changed] Cinematic: while the view starts, the last picture stands still instead of a dark area.
+- [fixed] Cinematic: switching it on and off quickly ends as you last asked.
+- [fixed] A scene opens with its painted hair, not with bald heads. The first time, a scene with several heads of long hair shows the empty grid a little longer before that.

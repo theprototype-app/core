@@ -425,3 +425,62 @@ describe('edits that come close together', () => {
 		expect((await read(() => {})).userData.physics).toEqual(ROWS.physics);
 	});
 });
+
+describe('an object an older version let stand inside a model', () => {
+	const box = (name, at = [0, 1, 0]) => {
+		const o = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+		o.name = name;
+		o.position.fromArray(at);
+		return o;
+	};
+	/** the still copy of the model a crash copy (or a group in a save) holds, with what stood inside */
+	const twin = () => {
+		const copy = root().clone(true);
+		copy.uuid = ID;
+		return copy;
+	};
+	const restore = async (still) => {
+		const entry = anim.animatedImportEntry(root());
+		const bytes = Buffer.from(anim.animatedImportPayload(ID)).toString('base64');
+		root().removeFromParent();
+		anim.dropAnimatedImport(ID);
+		group.add(still);
+		await anim.animatedImportsRestore([{ ...entry, bytes }], false);
+	};
+
+	it('is kept when the file takes the place of the still copy, follows its part, and is an object of its own', async () => {
+		const still = twin();
+		const [hat, lamp, group2] = [box('Hat'), box('Lamp_2'), new THREE.Group()];
+		group2.name = 'Bag';
+		group2.add(box('Strap'));
+		still.getObjectByName('B').add(hat);
+		still.add(lamp, group2);
+		await restore(still);
+		expect([hat, lamp, group2].map((o) => o.parent)).toEqual([group, group, group]);
+		expect([hat, lamp, group2].map((o) => [o.userData.attachTo.uuid, o.userData.attachTo.socket])).toEqual([[ID, 'B'], [ID, ''], [ID, '']]);
+		expect(hat.userData.attachTo.offset.slice(0, 3).map((v) => +v.toFixed(4))).toEqual([0, 1, 0]);
+		expect(group.children.filter((o) => o.isMesh || o.name === 'Bag')).toHaveLength(3); // no still part of the model beside it
+		expect(root().getObjectByName('Skin')).toBeTruthy();
+	});
+
+	it('a part of the model is never taken for one, whatever the writer did to its name', async () => {
+		const still = twin();
+		const skin = still.getObjectByName('Skin');
+		const plain = box('Skin_1');
+		skin.parent.add(plain);
+		skin.removeFromParent();
+		const before = group.children.length;
+		await restore(still);
+		expect(group.children.length).toBe(before);
+		expect(plain.parent).not.toBe(group);
+	});
+
+	it('one a person on an older version puts inside follows here', () => {
+		const hat = box('Hat', [0, 3, 0]);
+		root().getObjectByName('B').attach(hat);
+		expect(anim.hangOnModel(hat.uuid)).toBe(true);
+		expect([hat.parent, hat.userData.attachTo.socket]).toEqual([group, 'B']);
+		expect(anim.hangOnModel(hat.uuid)).toBe(false);
+		expect(anim.hangOnModel(root().getObjectByName('Skin').uuid)).toBe(false); // its own part stays
+	});
+});

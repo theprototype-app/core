@@ -1625,6 +1625,59 @@ function withLaterEdits(data, was, is) {
 	return out;
 }
 
+/** the nearest model an object stands in without being a part of its file @param {any} o @returns {any} */
+function hostOf(o) {
+	for (let p = o?.parent; p; p = p.parent) if (fileBytes.has(p.uuid)) return fileParts.get(o) === p ? null : p;
+	return null;
+}
+
+/**
+ * An object that stands INSIDE a model (an older version put it there) follows that part instead, as one dropped there
+ * now does: the model is saved and sent as its file, so what stands in it would be in no save.
+ * @param {string} uuid @returns {boolean}
+ */
+export function hangOnModel(uuid) {
+	const group = get(objectsGroup);
+	const o = group?.getObjectByProperty('uuid', uuid);
+	const model = hostOf(o);
+	if (!model) return false;
+	let part = o.parent;
+	while (part !== model && !part.name) part = part.parent;
+	group.attach(o);
+	return attachToSocket(uuid, model.uuid, part === model ? '' : part.name, { replicate: false, record: false });
+}
+
+/** a name as any of the writers may have changed it: cleaned, with a number put behind it @param {any} name */
+const plainName = (name) => THREE.PropertyBinding.sanitizeNodeName(String(name ?? '')).replace(/(_\d+)+$/, '');
+
+/**
+ * A crash copy, and a model saved inside a group, also hold the model as a still copy, with the objects an older version
+ * let stand inside it. The file takes that copy's place: what is no part of the file is handed on.
+ * @param {any} twin the still copy, out of the scene @param {any} root @param {Set<string>} models saved as files of their own
+ * @returns {string[]} the objects handed on
+ */
+function guestsOfTwin(twin, root, models) {
+	const parts = filePartsOf(root);
+	const own = new Set(parts.map((o) => plainName(o.name)));
+	/** @type {{o: any, on: string}[]} */
+	const found = [];
+	const walk = (/** @type {any} */ node, /** @type {string} */ on) => {
+		for (const o of node.children) {
+			if (models.has(o.uuid)) continue;
+			let shape = false;
+			o.traverse((/** @type {any} */ n) => (shape ||= (n.isMesh && !n.isSkinnedMesh) || n.isLight));
+			if (shape && o.name && !own.has(plainName(o.name)) && !madeByApp(o)) found.push({ o, on });
+			else walk(o, plainName(o.name) || on);
+		}
+	};
+	walk(twin, '');
+	for (const { o, on } of found) {
+		((on && parts.find((n) => n !== root && plainName(n.name) === on)) || root).add(o);
+		hangOnModel(o.uuid);
+	}
+	return found.map(({ o }) => o.uuid);
+}
+
 /** the file's own nodes, in the file's order @param {any} root @returns {any[]} */
 function filePartsOf(root) {
 	/** @type {any[]} */
@@ -2138,6 +2191,11 @@ export async function animatedImportsRestore(entries, replicate = true, live = (
 			const root = get(objectsGroup)?.getObjectByProperty('uuid', entry.uuid);
 			if (root && replicate && peer) sendAnimatedImport(peer, root); // peers reparse the same file
 			if (root) restored++;
+			const kept = root && stale ? guestsOfTwin(stale, root, new Set(entries.map((e) => e?.uuid))) : [];
+			if (kept.length && replicate && peer) {
+				const { sendCreated } = await import('./geometries.svelte');
+				for (const uuid of kept) sendCreated(uuid);
+			}
 		} catch (error) {
 			console.log('animated import restore failed', error);
 		}

@@ -2,6 +2,7 @@
 // mouth when asked (mouthCut), then weigh every part as one surface with the limits its bones carry (bodyWeights).
 import { bodyWeights } from './bodyWeights.js';
 import { cutMouth } from './mouthCut.js';
+import { laddersOf } from './halfBones.js';
 import { legsMissing } from './legCheck.js';
 
 /** the most one job takes: past this a phone runs out of memory before the time limit ends it */
@@ -19,12 +20,12 @@ export function bodyTooBig(vertices, triangles = 0) {
 }
 
 /**
- * @param {{parts: BodyPart[], bones: any[], mouth?: Mouth | null, softness?: number}} job bones: normalized (parent = index),
+ * @param {{parts: BodyPart[], bones: any[], mouth?: Mouth | null, softness?: number, halves?: number[]}} job bones: normalized (parent = index),
  *   with their `limits` / `first`, and what a preset adds (wins, tube, still, radius)
  * @returns {{parts: (BodyPart & {skinIndex: Uint16Array, skinWeight: Float32Array})[], lining: BodyPart | null, cut: number, steps: number, stray: {part: number, at: number[]}[]}}
  *   a mouth's lining is the last part
  */
-export function bodyJob({ parts, bones, mouth = null, softness }) {
+export function bodyJob({ parts, bones, mouth = null, softness, halves }) {
 	const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
 	for (const p of parts) {
 		const a = p.attributes.position.array;
@@ -57,7 +58,7 @@ export function bodyJob({ parts, bones, mouth = null, softness }) {
 	const w = bodyWeights(
 		parts.map((p) => ({ positions: p.attributes.position.array, index: p.index, lip: /** @type {any} */ (p).lip })),
 		bones.map((b) => ({ ...b, parent: b.parent >= 0 ? bones[b.parent].name : null, wins: b.wins ?? (b.first ? 1e4 : undefined) })),
-		softness === undefined ? {} : { softness }
+		{ ...(softness === undefined ? {} : { softness }), ...(halves ? { halves, ladders: laddersOf(bones) } : {}) }
 	);
 	// small loose pieces on the stretched corner of the mouth: named for the answer, never taken out of the person's model
 	const stray = parts.flatMap((p, i) => looseIn(p, w.stray[i]).map((at) => ({ part: i, at })));

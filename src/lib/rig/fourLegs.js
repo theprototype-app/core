@@ -4,7 +4,7 @@
 // closed skin does not tear at the jaw, the ears and the tail. Works for any facing: forward is read from the points.
 
 /** @typedef {{at: number[], dir: number[], soft: number}} Limit   the bone fades in over `soft` behind the plane at `at`, facing `dir` */
-/** @typedef {{name: string, parent: string | null, head: number[], tail: number[], limits?: Limit[], wins?: number, tube?: number[], limb?: boolean, chain?: number, radius?: number}} BodyBone
+/** @typedef {{name: string, parent: string | null, head: number[], tail: number[], limits?: Limit[], wins?: number, ear?: boolean, tube?: number[], limb?: boolean, chain?: number, radius?: number}} BodyBone
  *   wins = takes its skin before the body's bones; tube = [full, none] in limb radiuses; limb = shares its root with the trunk by thickness */
 
 export const FOUR_LEG_POINTS = Object.freeze(['nose', 'skull', 'earBase', 'earTip', 'neckBase', 'shoulder', 'elbow', 'wrist', 'frontPaw', 'frontToe', 'hip', 'knee', 'hock', 'hindPaw', 'hindToe']);
@@ -77,7 +77,7 @@ export function fourLegBones(p) {
 		const m = (q) => (sd === own ? q : mirror(q));
 		const plane = { at: add([0, 0, 0], s, mid), dir: mul(s, sd), soft: size * 0.022 };
 		const eb = m(p.earBase), et = m(p.earTip), el = len(sub(et, eb));
-		B('Ear' + S, 'Head', eb, et, { wins: 1e4, limits: [{ at: add(eb, norm(sub(et, eb)), -0.03 * el), dir: norm(sub(et, eb)), soft: el * 0.42 }, { at: plane.at, dir: plane.dir, soft: size * 0.01 }, ...[face, crown].map((d) => ({ at: add(dot(eb, d) < dot(et, d) ? eb : et, d, -0.75 * el), dir: d, soft: el * 0.25 }))] });
+		B('Ear' + S, 'Head', eb, et, { wins: 1e4, ear: true, limits: [{ at: add(eb, norm(sub(et, eb)), -0.03 * el), dir: norm(sub(et, eb)), soft: el * 0.42 }, { at: plane.at, dir: plane.dir, soft: size * 0.01 }, ...[face, crown].map((d) => ({ at: add(dot(eb, d) < dot(et, d) ? eb : et, d, -0.75 * el), dir: d, soft: el * 0.25 }))] });
 		const leg = (tag, par, J) => {
 			const q = J.map(m), names = ['Upper', 'Lower', 'Foot', 'Toe'];
 			// how far a bone goes down; one that stands out to the side (a lizard's) is followed along itself instead

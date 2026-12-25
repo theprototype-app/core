@@ -18,6 +18,8 @@ const LOOSE = 0.85;
 const COVER = 0.4;
 /** the most rounds of averaging: a finer mesh than this allows for bends a little sharper */
 const MOST = 700;
+/** how much longer an edge of the skin may get, in its own lengths, when one joint makes a right angle */
+const EASE = 1.5;
 /** trunk distance over limb distance, both in own thicknesses: under the first it is trunk, over the second limb */
 const LIMB = [0.85, 1.8];
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
@@ -65,7 +67,8 @@ function nearestIn(Q, set) {
 /**
  * @param {{positions: Float32Array, index: ArrayLike<number> | null}[]} parts all in the space of the bone heads
  * @param {any[]} bones {head, tail, limits?, wins?, radius?, still?}; still = never moves skin
- * @param {{softness?: number, small?: number}} [opts]
+ * @param {{softness?: number, small?: number, halves?: number[], ladders?: number[][]}} [opts] halves = bones whose joint has a helper that turns
+ *   half as far (halfBones.js), helper k is bone `bones.length + k`; ladders = the limbs they stand in, each root to tip
  */
 export function bodyWeights(parts, bones, opts = {}) {
 	const soft = opts.softness ?? 0.9;
@@ -108,6 +111,39 @@ export function bodyWeights(parts, bones, opts = {}) {
 	const whole = new Set(list.filter((g) => isSkin(g) && g.area < most * 0.25 && !hasBone(g)));
 	const skin = list.filter((g) => isSkin(g) && !whole.has(g)), loose = list.filter((g) => !isSkin(g) || whole.has(g));
 	const body = skin.flatMap((g) => g.v);
+
+	/**
+	 * No edge may be pulled longer than about 1 + `most` times when one joint makes a right angle: where the weights of two
+	 * neighbours are further apart than that they are moved towards each other, a little on both sides, until it holds.
+	 * What counts is the share of everything that hangs on a joint, times how far the skin lies from it.
+	 */
+	const easeSkin = (/** @type {number} */ most) => {
+		const up1 = bones.map((b) => bones.findIndex((c) => c.name === b.parent)), below = bones.map((_, j) => bones.map((_, k) => k).filter((k) => { for (let i = k; i >= 0; i = up1[i]) if (i === j) return true; return false; }));
+		const turn = live.filter((j) => up1[j] >= 0 && !(bones[j].limits ?? []).some((/** @type {any} */ L) => L.fan || L.lip));
+		// a plane somebody drew for a bone is an edge they want: left as it is (the preset's own planes are only where a bone starts)
+		const drawn = live.filter((j) => bones[j].limits?.length && !bones[j].limb && !bones[j].tube && !bones[j].ear && bones[j].chain === undefined && !bones[j].limits.some((/** @type {any} */ L) => L.fan || L.lip));
+		let work = [];
+		for (const v of body) for (const u of nb[v]) if (u > v) work.push(v, u);
+		const S = new Float32Array(B);
+		for (let round = 0; round < 60 && work.length; round++) {
+			const again = new Set();
+			for (let i = 0; i < work.length; i += 2) {
+				const v = work[i], u = work[i + 1], a = v * B, b = u * B;
+				let any = false;
+				for (let j = 0; j < B; j++) { S[j] = cur[a + j] - cur[b + j]; if (S[j] > 1e-4 || S[j] < -1e-4) any = true; }
+				if (!any || drawn.some((j) => Math.abs(S[j]) > 0.01)) continue;
+				const x = (Q[v * 3] + Q[u * 3]) / 2, y = (Q[v * 3 + 1] + Q[u * 3 + 1]) / 2, z = (Q[v * 3 + 2] + Q[u * 3 + 2]) / 2, e = Math.hypot(Q[v * 3] - Q[u * 3], Q[v * 3 + 1] - Q[u * 3 + 1], Q[v * 3 + 2] - Q[u * 3 + 2]) || EPS;
+				let pull1 = 0;
+				for (const j of turn) { let d = 0; for (const k of below[j]) d += S[k]; if (!d) continue; const h = bones[j].head, w = Math.abs(d) * Math.hypot(x - h[0], y - h[1], z - h[2]) * 1.414 / e; if (w > pull1) pull1 = w; }
+				if (pull1 <= most * 1.02) continue;
+				const f = (1 - most / pull1) / 2;
+				for (let j = 0; j < B; j++) { const d = S[j] * f; cur[a + j] -= d; cur[b + j] += d; }
+				again.add(v); again.add(u);
+			}
+			work = [];
+			for (const v of again) for (const u of nb[v]) if (u > v || !again.has(u)) work.push(v, u);
+		}
+	};
 
 	// how thick is the limb round each bone: the middle distance of the points nearest to it
 	const seg = bones.map((b) => { const d = [0, 1, 2].map((k) => b.tail[k] - b.head[k]); return { d, l2: d[0] ** 2 + d[1] ** 2 + d[2] ** 2 }; });
@@ -226,6 +262,7 @@ export function bodyWeights(parts, bones, opts = {}) {
 		const was1 = spine.reduce((x, j) => x + cur[a + j], 0) || 1;
 		spine.forEach((j, i) => { cur[a + j] = (cur[a + j] / was1 * (1 - f) + Math.max(0, 1 - Math.abs(at - i)) * f) * all; });
 	}
+	easeSkin(EASE);
 	// the holes in the skin: every closed run of open edges, the lips of a cut mouth left out
 	const openings = (() => {
 		const own = new Uint8Array(n), used = new Map(), to = new Map(), out = [];
@@ -309,14 +346,28 @@ export function bodyWeights(parts, bones, opts = {}) {
 	}
 	// four a point
 	const J4 = new Uint16Array(n * 4), W4 = new Float32Array(n * 4);
+	const ladders = (opts.halves ?? []).length ? (opts.ladders ?? []).map((/** @type {number[]} */ L) => L.map((j) => { const k = opts.halves.indexOf(j); return { j, h: k < 0 ? -1 : B + k }; })) : [], all = B + (opts.halves?.length ?? 0), row = new Float32Array(all);
 	for (let v = 0; v < n; v++) {
 		let sum = 0;
-		for (let k = 0; k < 4; k++) { let b = -1, bw = 1e-4; for (let j = 0; j < B; j++) if (cur[v * B + j] > bw) { bw = cur[v * B + j]; b = j; } if (b < 0) break; J4[v * 4 + k] = b; W4[v * 4 + k] = bw; sum += bw; cur[v * B + b] = 0; }
+		row.fill(0);
+		for (let j = 0; j < B; j++) row[j] = cur[v * B + j];
+		// a ladder is a limb's bones root to tip with a helper between each two: the point's place on it is the middle of what
+		// the bones hold, and it goes to the two rungs beside that place. So a limb never takes more than two of the four slots
+		for (const L of ladders) {
+			let sum1 = 0, at = 0;
+			for (let i = 0; i < L.length; i++) { sum1 += row[L[i].j]; at += row[L[i].j] * i; row[L[i].j] = 0; }
+			if (sum1 < 1e-5) continue;
+			at /= sum1;
+			const i = Math.min(L.length - 2, Math.floor(at)), t = at - i, h = L[i + 1].h;
+			if (h < 0) { row[L[i].j] += sum1 * (1 - t); row[L[i + 1].j] += sum1 * t; }
+			else { const m = Math.min(t, 1 - t); row[L[i].j] += sum1 * (1 - t - m); row[L[i + 1].j] += sum1 * (t - m); row[h] += sum1 * 2 * m; }
+		}
+		for (let k = 0; k < 4; k++) { let b = -1, bw = 1e-4; for (let j = 0; j < all; j++) if (row[j] > bw) { bw = row[j]; b = j; } if (b < 0) break; J4[v * 4 + k] = b; W4[v * 4 + k] = bw; sum += bw; row[b] = 0; }
 		// what the fifth bone has comes off all four, so a bone fades out before it is dropped: cut off plainly, neighbours
 		// drop different bones and the skin steps
 		if (W4[v * 4 + 3] > 0) {
 			let fifth = 0;
-			for (let j = 0; j < B; j++) if (cur[v * B + j] > fifth) fifth = cur[v * B + j];
+			for (let j = 0; j < all; j++) if (row[j] > fifth) fifth = row[j];
 			if (sum - fifth * 4 > sum * 0.05) { sum = 0; for (let k = 0; k < 4; k++) sum += W4[v * 4 + k] -= fifth; }
 		}
 		for (let k = 0; k < 4; k++) W4[v * 4 + k] /= sum || 1;

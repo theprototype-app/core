@@ -395,4 +395,33 @@ describe('edits that come close together', () => {
 		await vi.waitFor(() => expect(files()).toHaveLength(6));
 		expect([hasBone('Hip'), hasBone('Hand'), bone()]).toEqual([true, true, 'Hand']);
 	});
+
+	it('what somebody sets on the model while its new file is read here is newer than the file', async () => {
+		sent.length = 0;
+		await edit();
+		const { buffer, ...file } = files()[0];
+		const read = async (change) => {
+			const reading = anim.applyObjectFile({ ...structuredClone(file), buffer: buffer.slice(0) }, { inbound: true });
+			change(root());
+			await reading;
+			return root();
+		};
+		const after = await read((o) => {
+			o.name = 'New name';
+			o.position.x = 7;
+			o.visible = false;
+			o.userData.physics = { type: 'static' };
+			o.userData.fur = { preset: 'fox' };
+			o.userData.character = { map: { head: 'B' } };
+			delete o.userData.colliders;
+		});
+		expect(after.userData).toMatchObject({ physics: { type: 'static' }, fur: { preset: 'fox' }, character: { map: { head: 'B' } }, constraints: ROWS.constraints });
+		expect([after.name, after.position.x, after.visible, 'colliders' in after.userData]).toEqual(['New name', 7, false, false]);
+		file.visible = false;
+		expect((await read((o) => (o.visible = true))).visible).toBe(true);
+		expect((await read((o) => group.add(o))).parent).toBe(group); // taken out of its group
+		// nothing set meanwhile: the file has the word, also over what stood here before
+		root().userData.physics = { type: 'kinematic' };
+		expect((await read(() => {})).userData.physics).toEqual(ROWS.physics);
+	});
 });

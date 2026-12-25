@@ -1603,6 +1603,28 @@ const fileParts = new WeakMap();
 /** what the app draws by itself inside an object is made again, never handed on @param {any} o */
 const madeByApp = (o) => !!o.userData?.localOnly || Object.keys(o.userData ?? {}).some((key) => key.startsWith('__') && key !== '__localOnly');
 
+/** what is set on a model beside its file, each value on its own @param {any} root @returns {Record<string, any>} */
+function setOn(root) {
+	const { buffer, kind, uuid, userData, parent, visible, ...rest } = /** @type {any} */ (fileFields(root));
+	return { ...rest, visible: root.visible, ...Object.fromEntries(Object.entries(userData ?? {}).map(([key, value]) => ['userData.' + key, value])) };
+}
+
+/**
+ * A model stands and is edited while its new file is read: what changed since the file was sent is newer than the file.
+ * @param {any} data @param {Record<string, any>} was @param {Record<string, any>} is
+ */
+function withLaterEdits(data, was, is) {
+	const out = { ...data, userData: { ...data.userData } };
+	for (const key of new Set([...Object.keys(was), ...Object.keys(is)])) {
+		if (JSON.stringify(was[key]) === JSON.stringify(is[key])) continue;
+		const row = key.startsWith('userData.') ? key.slice(9) : '';
+		if (row) out.userData[row] = is[key];
+		else out[key] = is[key];
+		if (row && is[key] === undefined) delete out.userData[row];
+	}
+	return out;
+}
+
 /** the file's own nodes, in the file's order @param {any} root @returns {any[]} */
 function filePartsOf(root) {
 	/** @type {any[]} */
@@ -1652,6 +1674,8 @@ export async function applyObjectFile(data, opts = {}) {
 	// transform, config and clip state ride the message like any arrival). The old model stands until then:
 	// a file that cannot be read loses nothing, and the next undo step finds the object.
 	const old = data.replace ? held : null;
+	const asSent = old ? setOn(old) : null;
+	const stoodIn = old?.parent;
 	if (old) held = undefined;
 	if (held) {
 		// R22 round 32 — AN ARRIVAL HEAL, and deliberately NOT a re-parse. A rig's
@@ -1709,6 +1733,7 @@ export async function applyObjectFile(data, opts = {}) {
 		// 36 F20: a scene load restoring this rig was superseded while it parsed
 		if (data.live && !data.live()) return;
 		if (old && !old.parent) return; // deleted here while its new file was read
+		if (old && asSent) data = withLaterEdits(data, asSent, setOn(old));
 		root.uuid = data.uuid;
 		root.name = data.name ?? 'Animated import';
 		// 33 P2: the spec rides the message (it lives in the pack row, not the file); absent =
@@ -1731,7 +1756,7 @@ export async function applyObjectFile(data, opts = {}) {
 		if (data.pos) root.position.fromArray(data.pos);
 		if (data.rot) root.rotation.set(data.rot[0], data.rot[1], data.rot[2]);
 		if (data.scale) root.scale.fromArray(data.scale);
-		if (data.visible === false || old?.visible === false) root.visible = false;
+		if (data.visible === false) root.visible = false;
 		// 59 T1: `parent` (additive) — the pose above is LOCAL to it; a parent we do not hold
 		// (yet) falls back to the scene root, which is where every pre-59 objectfile landed
 		const parent = typeof data.parent === 'string' ? group.getObjectByProperty('uuid', data.parent) : null;
@@ -1741,7 +1766,7 @@ export async function applyObjectFile(data, opts = {}) {
 			at.remove(old);
 			dropAnimatedImport(data.uuid);
 		}
-		(parent ?? at ?? group).add(root);
+		(at && at !== stoodIn ? at : (parent ?? at ?? group)).add(root);
 		// the selection and the gizmo hold the object itself: they go over to the new one
 		if (old && get(selectedObject) === old) selectedObject.set(root);
 		const gizmo = /** @type {any} */ (get(TControls));

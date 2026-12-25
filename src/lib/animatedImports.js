@@ -1316,15 +1316,15 @@ function loadGraphRuntime(root) {
 
 /**
  * Set (or clear, with null) a model's Animation states graph — ONE message, ONE undo step.
- * @param {string} uuid @param {any} graph @param {{replicate?: boolean, record?: boolean}} [opts]
+ * @param {string} uuid @param {any} graph @param {{replicate?: boolean, record?: boolean, ready?: boolean}} [opts]
+ *   ready: `graph` is a normalized one, or null: written at once, nothing is waited for
  */
 export async function setAnimGraph(uuid, graph, opts = {}) {
 	const root = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
 	if (!root && opts.replicate === false) return parkEarly(uuid, { graph: graph ?? null });
 	if (!root || !ensureClipModel(root)) return false;
-	const { normalizeAnimGraph } = await import('./tpanim/animGraph.js');
+	const after = graph && !opts.ready ? (await import('./tpanim/animGraph.js')).normalizeAnimGraph(graph) : (graph ?? null);
 	const before = root.userData.animGraph ?? null;
-	const after = graph ? normalizeAnimGraph(graph) : null;
 	if (JSON.stringify(before) === JSON.stringify(after)) return false;
 	if (after) root.userData.animGraph = after;
 	else delete root.userData.animGraph;
@@ -1344,7 +1344,8 @@ registerHistoryKind('animGraph', (entry, state) => {
 		showToast('Cannot undo/redo: the object no longer exists');
 		return false;
 	}
-	void setAnimGraph(entry.uuid, state, { record: false });
+	// ready = at once: the next part of the same step may swap the model, which carries the graph over
+	void setAnimGraph(entry.uuid, state, { record: false, ready: true });
 	return true;
 });
 /** @type {Map<string, {weights: Record<string, number>, rates: Record<string, number>, phase: Record<string, number>, stamp: number, last: number, hold?: boolean, times?: Record<string, number> | null}>} */

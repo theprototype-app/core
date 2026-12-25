@@ -58,7 +58,7 @@ describe.each(['wolf', 'cat'])('a %s over the ground', (name) => {
 	it('each hind paw is followed by the front paw of its side, slow and at its own speed', () => {
 		const A = animal(name);
 		for (const s of [0.2, 0.3, A.blend.walkSpeed]) {
-			const p = walk(A, () => s, 12, { fps: 60 }).filter((q) => q.t > 3), low = A.H * 0.006, order = [];
+			const p = walk(A, () => s, 12, { fps: 60 }).filter((q) => q.t > 3), low = A.H * 0.006, order = /** @type {string[]} */ ([]);
 			for (let i = 1; i < p.length; i++) for (const l of LEGS) if (p[i].paw[l][1] < low && p[i - 1].paw[l][1] >= low && order.at(-1) !== l) order.push(l);
 			const at = order.indexOf('HL');
 			expect(order.slice(at, at + 8).join(' '), s + ' m/s').toBe('HL FL HR FR HL FL HR FR');
@@ -117,8 +117,8 @@ describe.each(['wolf', 'cat'])('weight and paws of a walking %s', (name) => {
 	const angle = (/** @type {string} */ a, /** @type {string} */ b, /** @type {string} */ c) => { const m = at(b); return at(a).sub(m).angleTo(at(c).sub(m)) * 57.2958; };
 	const withers = A.by.Chest.worldToLocal(at('FUpperL').add(at('FUpperR')).multiplyScalar(0.5)); // fixed to the trunk, whatever the shoulder blades do
 	const pictures = walk(A, () => A.blend.walkSpeed, 9, { fps: FPS, seen: () => ({ trunk: A.by.Chest.localToWorld(withers.clone()).y, joint: Object.fromEntries(LEGS.map((l) => [l, [angle(l[0] + 'Upper' + l[1], l[0] + 'Lower' + l[1], l[0] + 'Foot' + l[1]), angle(l[0] + 'Lower' + l[1], l[0] + 'Foot' + l[1], l[0] + 'Toe' + l[1])]])) }) }).filter((p) => p.t > 3);
-	/** 0 .. 1 from this leg's landing @param {any} p @param {string} l */
-	const since = (p, l) => (((p.stride - A.blend.legs[LEGS.indexOf(l)].walk[0]) % 1) + 1) % 1, duty = (/** @type {string} */ l) => A.blend.legs[LEGS.indexOf(l)].walk[1];
+	/** 0 .. 1 from this leg's landing */
+	const since = (/** @type {any} */ p, /** @type {string} */ l) => (((p.stride - A.blend.legs[LEGS.indexOf(l)].walk[0]) % 1) + 1) % 1, duty = (/** @type {string} */ l) => A.blend.legs[LEGS.indexOf(l)].walk[1];
 
 	it('a paw stays where it landed for as long as it carries', () => {
 		for (const l of LEGS) {

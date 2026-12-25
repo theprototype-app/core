@@ -160,6 +160,6 @@ export function creatureClipsFor(fit, scale = 1) {
 		const model = /** @type {Matrix4} */ (fit.back), at = M.tip[l].clone();
 		return { bones, tip: at.clone().applyMatrix4(toe.clone().invert()).toArray().map((/** @type {number} */ n) => +n.toFixed(6)), ground: +at.applyMatrix4(model).y.toFixed(6), ...footfalls(M, l) };
 	});
-	Object.assign(graph.states[0].blend, { legs });
+	/** @type {any} */ (graph.states[0].blend).legs = legs;
 	return { clips, graph, short: made.filter((c) => c.miss > M.H * 0.08).map((c) => c.name) };
 }

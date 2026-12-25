@@ -1780,7 +1780,7 @@ export async function applyObjectFile(data, opts = {}) {
 		/** @type {{copies?: string[]}} */
 		const ticket = {};
 		arriving.set(data.uuid, ticket);
-		const { root, animations } = await parseAnimatedBytes(bytes, data.kind).catch((error) => {
+		const { root, animations } = await (data.parsed ?? parseAnimatedBytes(bytes, data.kind)).catch((/** @type {any} */ error) => {
 			if (arriving.get(data.uuid) === ticket) arriving.delete(data.uuid);
 			throw error;
 		});
@@ -1863,7 +1863,7 @@ function fileFields(root) {
 		pos: root.position.toArray(),
 		rot: [root.rotation.x, root.rotation.y, root.rotation.z],
 		scale: root.scale.toArray(),
-		...(root.visible ? {} : { visible: false }), // additive: a hidden model stays hidden for a joiner
+		...hiddenField(root), // additive, absent for a visible model, as `object` messages have it
 		// `at`: when the clip began, so one that plays once and is over stays over for a joiner
 		anim: state ? { clip: state.clip, playing: state.playing, speed: state.speed, ...(state.playing && Number.isFinite(state.at) ? { at: state.at } : {}) } : null,
 		// 33 P2: additive — absent for every import without a behavior / a LOD group
@@ -1934,6 +1934,9 @@ function applyUserDataFields(root, rows, skip) {
 	if (!rows || typeof rows !== 'object' || Array.isArray(rows)) return;
 	for (const key of Object.keys(rows)) if (!CARRIED_ELSEWHERE.has(key) && !skip?.has(key)) root.userData[key] = rows[key];
 }
+
+/** a hidden model says so; read it while the scene is parked (a layer or an isolation hides on this screen only) @param {any} root */
+const hiddenField = (root) => (root?.visible === false ? { visible: false } : {});
 
 /** the `parent` an objectfile names: absent at the scene root @param {any} root */
 function parentFields(root) {
@@ -2063,7 +2066,7 @@ export function animatedImportsSnapshot(group, opts = {}) {
 			pos: child.position.toArray(),
 			rot: [child.rotation.x, child.rotation.y, child.rotation.z],
 			scale: child.scale.toArray(),
-			...(child.visible ? {} : { visible: false }),
+			...hiddenField(child),
 			anim: state ? { clip: state.clip, playing: state.playing, speed: state.speed } : null,
 			// 33 P2: the SPEC is saved (it is not in the bytes); the open/shut state is runtime
 			// and never is — a scene saved with its door open reopens shut
@@ -2355,6 +2358,17 @@ export function replaceAnimatedBytes(uuid, bytes, opts = {}) {
 
 /** @param {string} uuid @param {ArrayBuffer} bytes @param {{history?: boolean, label?: string, bones?: any, made?: any}} opts @returns {Promise<boolean>} */
 async function replaceBytesNow(uuid, bytes, opts) {
+	if (!fileBytes.has(uuid)) return false;
+	// the new file is read FIRST: one that cannot be read leaves the model as it is
+	const { parkAnimatedAtBase } = await import('./flowRuntime'); // dynamic: flowRuntime imports this module
+	const parsed = await parseAnimatedBytes(bytes, animatedImportKind(uuid)).catch((error) => {
+		console.log('rig edit parse failed', error);
+		return null;
+	});
+	if (!parsed) {
+		showToast('Could not read the edited model, so it was left as it was');
+		return false;
+	}
 	const group = get(objectsGroup);
 	const old = group?.getObjectByProperty('uuid', uuid);
 	const before = fileBytes.get(uuid);
@@ -2364,15 +2378,19 @@ async function replaceBytesNow(uuid, bytes, opts) {
 	else if (opts.made === null) delete old.userData.provenance;
 	const kind = animatedImportKind(uuid);
 	const state = get(animatedObjects)[uuid];
+	const unpark = parkAnimatedAtBase();
+	const hidden = hiddenField(old);
+	unpark();
 	const data = {
 		uuid,
 		name: old.name,
 		kind,
+		parsed: Promise.resolve(parsed),
+		...hidden,
 		buffer: bytes,
 		pos: old.position.toArray(),
 		rot: [old.rotation.x, old.rotation.y, old.rotation.z],
 		scale: old.scale.toArray(),
-		visible: old.visible,
 		anim: state ? { clip: state.clip, playing: state.playing, speed: state.speed } : null,
 		...behaviorFields(uuid),
 		...rootDataFields(old),
@@ -2391,7 +2409,11 @@ async function replaceBytesNow(uuid, bytes, opts) {
 	const back = opts.bones ? boneHooks.follow?.(uuid, opts.bones) : null;
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer) sendAnimatedImport(peer, root, { replace: true });
+	if (peer) {
+		const unparkSent = parkAnimatedAtBase();
+		sendAnimatedImport(peer, root, { replace: true });
+		unparkSent();
+	}
 	if (opts.history !== false)
 		recordEntry({
 			kind: 'rigbytes',

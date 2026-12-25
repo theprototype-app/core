@@ -69,7 +69,7 @@ export function startWithoutTitle() {
 
 /** @param {{ok: boolean, reason?: string}} res */
 function sayIfFailed(res) {
-	if (!res.ok && res.reason) showToast(res.reason);
+	if (!res.ok && res.reason) showToast(res.reason, undefined, { play: 'triangle-alert' });
 	return res.ok;
 }
 

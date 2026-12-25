@@ -60,7 +60,8 @@ const STORE_KEY = 'explorer:mounts';
  * @typedef {{id: string, name: string, kind: string, folderId: string | null, hash: string,
  *   size: number, thumbnail: string | null, createdAt: number, blob?: Blob}} VolumeItem
  * @typedef {{id: string, sessionId: string, name: string, folders: VolumeFolder[],
- *   items: VolumeItem[], dirty: boolean, at: number, rev: number, missing?: boolean}} MountedVolume
+ *   items: VolumeItem[], base?: string[], dirty: boolean, at: number, rev: number, missing?: boolean}} MountedVolume
+ * `base`: the hashes the saved project held when this mount last read or wrote it
  */
 
 /**
@@ -155,6 +156,7 @@ function normalizeVolume(v) {
 		// `saveVolume` for the race it exists to close.
 		rev: Number(v?.rev) || 0,
 		at: Number(v?.at) || Date.now(),
+		...(Array.isArray(v?.base) ? { base: v.base.map(String) } : {}),
 		...(v?.missing ? { missing: true } : {})
 	};
 }
@@ -221,30 +223,62 @@ export function volumeSubtree(id, folderId) {
  * A volume's rows, as the session payload's `library` block. One `library.items` row per
  * item, in the shape `saveSessionWithLibrary` writes — this is what save-back puts back.
  * The bytes come from `volumeBlob`, so an untouched row's Blob is the one already in the
- * session and a copied-in row's is the one this store buffered.
- * @param {string} id @returns {Promise<{folders: any[], items: any[]} | null>}
+ * session and a copied-in row's is the one this store buffered. What another window wrote into the same
+ * project meanwhile is kept (`rewritten`, `added`).
+ * @param {string} id @returns {Promise<{folders: any[], items: any[], rewritten: Map<string, any>, added: any[]} | null>}
  */
 async function libraryBlockOf(id) {
 	const volume = volumeById(id);
 	if (!volume) return null;
+	const { getSession } = await import('./sessions');
+	/** @type {any[]} */
+	const stored = (await getSession(volume.sessionId))?.library?.items ?? [];
+	/** what another window put there since this mount read the project */
+	const news = stored.filter((r) => r?.blob && !(volume.base ?? volume.items.map((i) => i.hash)).includes(String(r.hash ?? '')));
 	/** @type {any[]} */
 	const items = [];
+	/** rows of this mount whose bytes another window rewrote, by row id @type {Map<string, any>} */
+	const rewritten = new Map();
 	for (const row of volume.items) {
-		const blob = await volumeBlob(id, row.id);
-		if (!blob) continue; // a row whose bytes we cannot resolve carries nothing
+		let blob = row.blob ?? stored.find((r) => r?.hash === row.hash)?.blob;
+		let from = /** @type {any} */ (row);
+		if (!blob) {
+			// not edited here and gone from the project: the other window's bytes, or a file it deleted
+			const at = news.findIndex((r) => r.name === row.name && (r.folderId ?? null) === (row.folderId ?? null));
+			if (at < 0) continue;
+			from = news.splice(at, 1)[0];
+			blob = from.blob;
+			rewritten.set(row.id, from);
+		}
 		items.push({
 			name: row.name,
 			kind: row.kind,
 			folderId: row.folderId ?? null,
-			hash: row.hash,
+			hash: from.hash,
 			blob,
-			...(row.thumbnail ? { thumbnail: row.thumbnail } : {})
+			...(from.thumbnail ? { thumbnail: from.thumbnail } : {})
 		});
 	}
+	// files the other window added stay too (without `base`, a mount of before, nobody can tell them from deleted ones)
+	const added = (volume.base ? news : []).filter((r) => !items.some((i) => i.hash === r.hash)).map((r) => ({
+		...r,
+		name: freeName(String(r.name ?? 'file'), items.filter((i) => i.folderId === (r.folderId ?? null)).map((i) => i.name)),
+		folderId: volume.folders.some((f) => f.id === r.folderId) ? r.folderId : null
+	}));
 	return {
 		folders: volume.folders.map((f) => ({ id: f.id, name: f.name, parentId: f.parentId ?? null })),
-		items
+		items: [...items, ...added],
+		rewritten,
+		added
 	};
+}
+
+/** `a.txt`, or `a (2).txt` when that name is taken @param {string} name @param {string[]} taken */
+function freeName(name, taken) {
+	if (!taken.includes(name)) return name;
+	const dot = name.lastIndexOf('.');
+	const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+	for (let n = 2; ; n++) if (!taken.includes(stem + ' (' + n + ')' + ext)) return stem + ' (' + n + ')' + ext;
 }
 
 /**
@@ -320,6 +354,7 @@ export async function mountVolume(sessionId) {
 		name: String(payload.name ?? 'Project'),
 		folders,
 		items,
+		base: items.map((i) => i.hash),
 		dirty: false,
 		rev: 0,
 		at: Date.now()
@@ -356,6 +391,12 @@ export async function refreshVolume(id) {
 		return false;
 	}
 	const { folders, items } = rowsFromPayload(payload);
+	// a file that is still there keeps its id: a text window opened before the Refresh saves into it by that id
+	const before = [...volume.items];
+	for (const item of items) {
+		const at = before.findIndex((i) => i.name === item.name && i.kind === item.kind && (i.folderId ?? null) === item.folderId);
+		if (at >= 0) item.id = before.splice(at, 1)[0].id;
+	}
 	await write((list) =>
 		list.map((v) =>
 			v.id === id
@@ -364,6 +405,7 @@ export async function refreshVolume(id) {
 						name: String(payload.name ?? v.name),
 						folders,
 						items,
+						base: items.map((i) => i.hash),
 						dirty: false,
 						rev: (v.rev ?? 0) + 1,
 						missing: false
@@ -560,6 +602,7 @@ export function volumeAddBytes(id, file) {
  * @param {{buffer: ArrayBuffer, hash: string}} bytes
  */
 export function volumeUpdateBytes(id, itemId, bytes) {
+	if (!volumeItems(id).some((i) => i.id === itemId)) return false; // gone meanwhile: the caller adds it again
 	return edit(id, (v) => ({
 		...v,
 		items: v.items.map((i) =>
@@ -594,7 +637,8 @@ export async function saveVolume(id) {
 	const library = await libraryBlockOf(id);
 	if (!library) return false;
 	const { writeSessionLibrary } = await import('./sessions');
-	const ok = await writeSessionLibrary(volume.sessionId, library);
+	const { rewritten, added, ...block } = library;
+	const ok = await writeSessionLibrary(volume.sessionId, block);
 	if (!ok) {
 		write((list) => list.map((v) => (v.id === id ? { ...v, missing: true } : v)));
 		showToast('Could not save "' + volume.name + '". That saved entry is gone');
@@ -604,9 +648,22 @@ export async function saveVolume(id) {
 	// bytes by hash and stop carrying a second copy of them — but only if nothing was
 	// edited while the save ran (see `rev` above): a volume that moved on is still dirty,
 	// and its buffered bytes are the only copy of what it moved on to.
+	const base = library.items.map((i) => String(i.hash ?? ''));
+	const more = rowsFromPayload({ library: { items: added } }).items;
 	await write((list) =>
-		list.map((v) => {
-			if (v.id !== id) return v;
+		list.map((was) => {
+			if (was.id !== id) return was;
+			const v = {
+				...was,
+				base,
+				items: [
+					...was.items.map((i) => {
+						const now = i.blob ? null : rewritten.get(i.id);
+						return now ? { ...i, hash: String(now.hash ?? ''), size: Number(now.blob?.size) || 0, thumbnail: localThumb(now.thumbnail) } : i;
+					}),
+					...more
+				]
+			};
 			if ((v.rev ?? 0) !== rev) return { ...v, at: Date.now() };
 			return {
 				...v,
@@ -621,7 +678,8 @@ export async function saveVolume(id) {
 		})
 	);
 	showToast(
-		'Saved "' + volume.name + '" (' + library.items.length + ' file' + (library.items.length === 1 ? '' : 's') + ')'
+		'Saved "' + volume.name + '" (' + library.items.length + ' file' + (library.items.length === 1 ? '' : 's') + ')' +
+			(rewritten.size + added.length ? '. Files another window saved meanwhile were kept: ' + (rewritten.size + added.length) : '')
 	);
 	return true;
 }

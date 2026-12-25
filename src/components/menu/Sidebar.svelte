@@ -146,7 +146,7 @@
 		}
 		void import('$lib/saveProject').then(async (m) => {
 			const r = await m.saveProjectPressed('burger', () => save(format));
-			if (!r.dialog && r.scene !== 'cancel' && r.scene !== 'without') noteFileSaved(at);
+			if (!r.dialog && !r.failed && r.scene !== 'cancel' && r.scene !== 'without') noteFileSaved(at);
 		});
 	}
 	// Clearing value (instead of the old {#key} recreate) lets the same file be

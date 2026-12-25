@@ -2,6 +2,7 @@
 // mouth when asked (mouthCut), then weigh every part as one surface with the limits its bones carry (bodyWeights).
 import { bodyWeights } from './bodyWeights.js';
 import { cutMouth } from './mouthCut.js';
+import { legsMissing } from './legCheck.js';
 
 /** the most one job takes: past this a phone runs out of memory before the time limit ends it */
 export const MAX_BODY_VERTICES = 300000;
@@ -36,6 +37,8 @@ export function bodyJob({ parts, bones, mouth = null, softness }) {
 	}
 	const diag = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
 	if (!(diag > 0)) throw new Error('this mesh has no size');
+	const unfit = legsMissing(parts, bones);
+	if (unfit) throw new Error(unfit);
 	/** @type {BodyPart | null} */
 	let lining = null;
 	let cut = 0;

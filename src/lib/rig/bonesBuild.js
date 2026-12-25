@@ -34,6 +34,7 @@ import { ownerOf } from '../agent/confirmCore.js';
 import { APP_VERSION } from '../version';
 import { boneListOf, normalizeBones, restLocals, bonesInBox, partWeights, builtBonesRow, clampBlend, mouthOf, toLocalBones, toLocalMouth, usesBody, looseParts, BLEND_DEFAULT } from './bonesCore.js';
 import { bodyTooBig } from './bodyJob.js';
+import { NO_FIT } from './legCheck.js';
 import { copiesOf, shapesAsPoints, shapesFromPoints, sourcesOf, stampOf, withLookNow } from './bonesCopies.js';
 
 /** @typedef {import('./bonesCore.js').Bone} Bone */
@@ -358,7 +359,8 @@ export async function createBones(args, opts = {}) {
 			}
 			rig = buildRig(dressed, bones, { blend, parts });
 		} catch (error) {
-			return { error: 'Could not weigh the skin: ' + String(/** @type {any} */ (error)?.message ?? error) };
+			const said = String(/** @type {any} */ (error)?.message ?? error);
+			return { error: said.startsWith(NO_FIT) ? said : 'Could not weigh the skin: ' + said };
 		}
 	}
 	/** @type {ArrayBuffer} */

@@ -21,7 +21,7 @@ import { restoreGltfNames } from './gltfNames';
 // B7: a spawner's copies must never reach a snapshot — a crash mid-run would otherwise
 // restore them as permanent scene content
 import { isTransient, transientObjects, rebindSceneRoot } from './transientObjects';
-import { packStubPatches, fillPackRef, isPristinePackRef, stubElementOf, warmPrograms } from './packRefs';
+import { packStubPatches, fillPackRef, isPristinePackRef, stubElementOf, warmPrograms, warmObjects } from './packRefs';
 import { beginLoad, endLoad, progress, slice, updateLoad, onCancel, isLive, LoadCancelled, throttledPoke, holdFrames, releaseFrames, nextFrames, within, WARM_WAIT_MS, warmComposer, loading as sceneLoading, loadSettled, sceneLoad } from './sceneLoader';
 // 36 L2: the saved view is applied at the START of a restore (startView.js)
 import { beginStartView, settleStartView, sceneHoldsCamera } from './startView';
@@ -1268,7 +1268,7 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 				endSceneBatch();
 			}
 			pokeScene();
-			await within(warmPrograms(group), WARM_WAIT_MS);
+			await warmObjects(group);
 		}
 		releaseFrames();
 		// 36 F20: superseded while the programs warmed — the newer load owns the scene

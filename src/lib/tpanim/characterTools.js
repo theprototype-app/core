@@ -114,8 +114,7 @@ export async function poseCharacter(spec) {
 	const built = buildPoseClip(rest, check.specs, { name, prev });
 	const saved = await saveClip(built.tp, (root.name ? root.name + ' - ' : '') + name);
 	if (!saved) return { error: 'the pose could not be written to the Explorer' };
-	const refs = clipRefsOf(root).filter((r) => r.name !== name);
-	setClipRefs(root.uuid, [...refs, { hash: saved.hash, name }]);
+	setClipRefs(root.uuid, withNewFile(root, name, saved.hash, spec.reset === true));
 	if (spec.play !== false) setAnimationState(root.uuid, { clip: name, playing: true, ...(Number(spec.fade) > 0 ? { fade: Math.min(5, Number(spec.fade)) } : {}) });
 	const limits = limitsOn(root, h.map, [...check.specs.keys()]);
 	return {
@@ -129,6 +128,20 @@ export async function poseCharacter(spec) {
 		...(limits.length ? { limits, limitNote: 'A rig limit on these joints still holds them inside its range every frame.' } : {}),
 		note: 'One clip on ' + label(root) + ' (Animation panel ▸ ' + name + '), saved with the scene; every peer sees it. ' + (spec.play === false ? 'Not playing yet.' : 'It is playing now.') + ' Another pose call with the same clip changes the named joints and keeps the rest.'
 	};
+}
+
+/**
+ * The model's clip list with a clip's new file in it. The clip keeps what was set on it (speed, layer, weight, mask):
+ * a second call on it changes the keys only. `fresh` = started again, so with nothing set.
+ * @param {any} root @param {string} name @param {string} hash @param {boolean} fresh @param {boolean} [loop]
+ */
+function withNewFile(root, name, hash, fresh, loop) {
+	const refs = clipRefsOf(root);
+	/** @type {any} */
+	const next = { ...(fresh ? {} : refs.find((r) => r.name === name)), hash, name };
+	if (loop === false) next.loop = false;
+	else if (loop) delete next.loop;
+	return [...refs.filter((r) => r.name !== name), next];
 }
 
 /**
@@ -158,12 +171,12 @@ export async function animateCharacter(spec) {
 		prev = motionOfClip(tp);
 		if (!prev) return { error: '"' + name + '" on ' + label(root) + ' is not a motion made by this action (a pose or a clip file): name the motion something else (clip), or reset: true to replace it' };
 	}
-	const built = buildMotionClip(rest, check.keys, { name, prev, loop: spec.loop !== false });
+	const loop = typeof spec.loop === 'boolean' ? spec.loop : spec.reset === true || ref?.loop !== false; // not said: as it was set
+	const built = buildMotionClip(rest, check.keys, { name, prev, loop });
 	if ('error' in built) return { error: 'nothing was written: ' + built.error };
 	const saved = await saveClip(built.tp, (root.name ? root.name + ' - ' : '') + name);
 	if (!saved) return { error: 'the motion could not be written to the Explorer' };
-	const refs = clipRefsOf(root).filter((r) => r.name !== name);
-	setClipRefs(root.uuid, [...refs, { hash: saved.hash, name, ...(spec.loop === false ? { loop: false } : {}) }]);
+	setClipRefs(root.uuid, withNewFile(root, name, saved.hash, spec.reset === true, loop));
 	if (spec.play !== false) setAnimationState(root.uuid, { clip: name, playing: true, ...(Number(spec.fade) > 0 ? { fade: Math.min(5, Number(spec.fade)) } : {}) });
 	const limits = limitsOn(root, h.map, [...new Set(check.keys.flatMap((k) => [...k.specs.keys()]))]);
 	return {
@@ -177,7 +190,7 @@ export async function animateCharacter(spec) {
 		allKeys: built.tp.provenance?.keys,
 		posed: built.posed,
 		...(limits.length ? { limits, limitNote: 'A rig limit on these joints still holds them inside its range every frame.' } : {}),
-		note: 'One clip on ' + label(root) + ' (Animation panel ▸ ' + name + '), saved with the scene; every peer sees it. ' + (spec.play === false ? 'Not playing yet.' : 'It is playing now' + (spec.loop === false ? ', once.' : ', looping (end on the first key\'s pose for a seamless loop).')) + ' Another motion call with the same clip changes the keys at the times it names and keeps the rest; reset: true starts again.'
+		note: 'One clip on ' + label(root) + ' (Animation panel ▸ ' + name + '), saved with the scene; every peer sees it. ' + (spec.play === false ? 'Not playing yet.' : 'It is playing now' + (!loop ? ', once.' : ', looping (end on the first key\'s pose for a seamless loop).')) + ' Another motion call with the same clip changes the keys at the times it names and keeps the rest; reset: true starts again.'
 	};
 }
 

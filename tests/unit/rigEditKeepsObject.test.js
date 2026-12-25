@@ -212,6 +212,7 @@ describe('objects put inside a rigged model', () => {
 		sent.length = 0;
 		const file = { uuid: ID, replace: true, kind: 'gltf', buffer: anim.animatedImportPayload(ID).slice(0), parent: PARENT };
 		const reading = anim.applyObjectFile(file, { inbound: true });
+		root().removeFromParent(); // as the delete of a peer does
 		anim.forgetArriving(ID);
 		await reading;
 		expect(root()).toBeUndefined();

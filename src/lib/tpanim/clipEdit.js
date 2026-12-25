@@ -171,8 +171,8 @@ export async function extractClips(uuid, opts = {}) {
 	}
 	const map = humanoidMapOf(root);
 	const rest = restPoseOf(uuid);
-	const refs = [...clipRefsOf(root)];
-	const taken = new Set(refs.map((r) => r.name));
+	/** @type {{hash: string, name: string}[]} */
+	const files = [];
 	let written = 0;
 	for (const name of names) {
 		const clip = threeClipOf(uuid, name);
@@ -188,12 +188,18 @@ export async function extractClips(uuid, opts = {}) {
 		const saved = await saveClip(tp, (root.name ? root.name + ' - ' : '') + name);
 		if (!saved) continue;
 		written++;
-		if (refs.some((r) => r.hash === saved.hash)) continue;
+		files.push({ hash: saved.hash, name });
+	}
+	// the list as it is NOW: a clip somebody added while the files were written stays
+	const refs = [...clipRefsOf(root)];
+	const taken = new Set(refs.map((r) => r.name));
+	for (const { hash, name } of files) {
+		if (refs.some((r) => r.hash === hash)) continue;
 		// with the embedded clips off the file takes the clip's own name; beside them it needs another
 		let nm = opts.useFiles ? name : name + ' (file)';
 		for (let i = 2; taken.has(nm); i++) nm = (opts.useFiles ? name : name + ' (file)') + ' ' + i;
 		taken.add(nm);
-		refs.push({ hash: saved.hash, name: nm });
+		refs.push({ hash, name: nm });
 	}
 	setClipRefs(uuid, refs, opts.useFiles ? { clipsOff: true } : {});
 	showToast('Extracted ' + written + ' clip' + (written === 1 ? '' : 's') + ' to the Explorer');

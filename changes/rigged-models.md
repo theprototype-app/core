@@ -1,0 +1,12 @@
+- **Duplicate on a rigged model** gives a real second character: it has its own skeleton, file and clips, moves on its own, and is saved and shared as one. A copy made in the Cinematic view stays when you leave the view.
+- **Undo after deleting a rigged model** brings the character back with its clips, for everyone. A very big one has its undo step too, and so has a group with a character in it. Redo of an import keeps the turn, size and settings you gave it.
+- **Coming back to a session** shows a rigged model as it is now: clips, clip settings, Animation states, faces and fur changed or removed while you were away. A hidden rigged model stays hidden after a reload and for people who join.
+- **A spawner whose template stands in a group**: its copies are gone after Stop and are no longer saved with the scene.
+- **Moving, adding or deleting a bone in a packed (meshopt) model** is refused with the reason. It used to bend the model out of shape.
+- **Download a character as one GLB** holds the clip files on it too, trimmed as you trimmed them. When a clip cannot be read, the note says so.
+- **An object dropped onto a character or one of its bones** in the object list follows that part, and is saved and shared. It used to vanish from the saved scene. Drag it to the top level of the list to let go. A follower that stands in a group follows after a reload too.
+- **A clip applied from another character** stays when that character is deleted and the scene is saved and opened. The motion is kept as a clip file in the Explorer. In a scene from an older version this happens when you delete the character.
+- **A character exported as GLB or glTF** together with an object whose pivot you moved opens again in other programs. The file used to be broken.
+- **A second AI motion or pose on the same clip** keeps the speed, layer, weight and play once you set on it.
+- **Extract clips** keeps a clip somebody added to the character in the meantime.
+- **Adding bones to a compressed model** keeps its shape. Its points used to be destroyed.

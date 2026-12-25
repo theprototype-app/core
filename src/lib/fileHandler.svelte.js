@@ -25,6 +25,7 @@ import { recordObjectPresence, recordEntry, registerHistoryKind } from '$lib/his
 import { downscaleImage } from '$lib/materialsHandler';
 import { shaderDrivenCount, shaderDrivenSlotCount } from '$lib/shaderGraph';
 import { originOf, bakeOriginForExport } from '$lib/objectOrigin';
+import { cloneSkinned } from './skeletonShare.js'; // a copied character binds to its copied bones
 import { bakeAnimationsForExport } from '$lib/animationPreview';
 // boot-diet-196: the look-animation writer (72 LK4) loads at the start of the first glTF export, before anything is
 // parked; a load that fails exports without it (the scene's own animation still goes)
@@ -277,7 +278,7 @@ function exportGltfNow(format, input, opts = {}) {
 			if (originOf(object)) carriesOrigin = true;
 		});
 	const payload = carriesOrigin
-		? roots.map((root) => bakeOriginForExport(root.clone(true)))
+		? roots.map((root) => bakeOriginForExport(cloneSkinned(root)))
 		: drafts ? (Array.isArray(input) ? roots : roots[0]) : input;
 	// 17-E A7: authored keyframes are OUR channels, which nothing downstream
 	// understands — sample them into real KeyframeTracks so the movement leaves
@@ -379,7 +380,7 @@ function gltfBytesNow(roots, opts = {}) {
 		root?.traverse?.((/** @type {any} */ object) => {
 			if (originOf(object)) carriesOrigin = true;
 		});
-	const payload = carriesOrigin ? list.map((root) => bakeOriginForExport(root.clone(true))) : list;
+	const payload = carriesOrigin ? list.map((root) => bakeOriginForExport(cloneSkinned(root))) : list;
 	const animations = bakedForExporter(list);
 	/** @type {any} */
 	const parseOptions = { onlyVisible: false, binary: !!opts.binary };

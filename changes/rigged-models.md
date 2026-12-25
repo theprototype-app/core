@@ -1,1 +1,2 @@
 - **Duplicate on a rigged model** gives a real second character: it has its own skeleton, file and clips, moves on its own, and is saved and shared as one. A copy made in the Cinematic view stays when you leave the view.
+- **Undo after deleting a rigged model** brings the character back with its clips, for everyone. A very big one has its undo step too, and so has a group with a character in it. Redo of an import keeps the turn, size and settings you gave it.

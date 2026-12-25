@@ -1145,6 +1145,7 @@ export function tickAnimatedMixers() {
 	if (graphTick) graphTick(time);
 	mixers.forEach((record, uuid) => {
 		if (behaviors.has(uuid)) return; // 33 P2: packBehavior poses these
+		if (!record.mixer.getRoot().parent) return; // deleted: an undo step may still hold it
 		// 57 M3: a Blend by Speed node (or a state machine) drives this model's weights LOCALLY
 		const driver = drivers.get(uuid);
 		if (driver && (driver.hold || (time - driver.stamp < DRIVER_STALE_S && time >= driver.stamp - 1))) return applyDriver(record, driver, time);
@@ -2083,34 +2084,20 @@ registerHistoryKind('animimport', (entry, state) => {
 	const existing = group.getObjectByProperty('uuid', entry.uuid);
 	if (state.present) {
 		if (existing) return true;
-		applyObjectFile({
-			uuid: entry.uuid,
-			name: entry.name,
-			// 17-D2: an undone FBX must come back through FBXLoader. The entry's own
-			// `kind` is the HISTORY kind ('animimport'), so the parser lives on
-			// `fileKind` — reusing `kind` would break the registry dispatch.
-			kind: entry.fileKind,
-			buffer: entry.buffer,
-			pos: entry.pos,
-			behavior: entry.behavior,
-			lod: entry.lod,
-			character: entry.character,
-			provenance: entry.provenance,
-			vrmExpressions: entry.vrmExpressions,
-			clipRefs: entry.clipRefs,
-			clipsOff: entry.clipsOff,
-			animGraph: entry.animGraph,
-			animRef: entry.animRef
-		}).then(() => {
-			const root = get(objectsGroup)?.getObjectByProperty('uuid', entry.uuid);
-			if (root && peer) sendAnimatedImport(peer, root); // peer.send broadcasts
-		});
+		// the model itself comes back, as it was when it went: at once, so the next step finds it
+		(group.getObjectByProperty('uuid', entry.parent) ?? group).add(entry.live);
+		reviveImports(entry.live);
+		pokeScene();
+		if (peer) sendAnimatedImport(peer, entry.live); // peer.send broadcasts
 		return true;
 	}
 	if (!existing) {
 		showToast('Cannot undo/redo: the object no longer exists');
 		return false;
 	}
+	keepImports(existing);
+	entry.live = existing;
+	entry.parent = existing.parent?.uuid;
 	existing.parent?.remove(existing);
 	pokeScene();
 	if (peer) peer.send({ type: 'delete', uuid: entry.uuid, peerId: peer.peer.id });
@@ -2122,15 +2109,41 @@ export function recordAnimatedImport(root) {
 	recordEntry({
 		kind: 'animimport',
 		uuid: root.uuid,
-		name: root.name,
-		fileKind: animatedImportKind(root.uuid),
-		buffer: fileBytes.get(root.uuid),
-		pos: root.position.toArray(),
-		...(behaviors.has(root.uuid) ? { behavior: behaviors.get(root.uuid) } : {}),
-		...rootDataFields(root),
-		...(animRefOf(root) ? { animRef: animRefOf(root) } : {}),
+		buffer: fileBytes.get(root.uuid), // what the history counts for this step (meshBudget.js)
 		before: { present: false },
 		after: { present: true }
+	});
+}
+
+/** a model an undo step holds -> its file, clips and transport @type {WeakMap<any, {bytes: ArrayBuffer, kind: 'gltf'|'fbx'|'vrm', clips: any[], rest: any, rows: any, state: any}>} */
+const keptImports = new WeakMap();
+
+/** the uuids of the models with a file in this tree @param {any} root @returns {any[]} */
+export function importsUnder(root) {
+	/** @type {any[]} */
+	const out = [];
+	root?.traverse?.((/** @type {any} */ o) => fileBytes.has(o.uuid) && out.push(o));
+	return out;
+}
+
+/** An undo step takes hold of this tree: what its models need to come back whole is kept with them. @param {any} root */
+export function keepImports(root) {
+	for (const o of importsUnder(root)) {
+		const record = mixers.get(o.uuid);
+		if (record?.mixer.getRoot() !== o) continue;
+		keptImports.set(o, { bytes: /** @type {any} */ (fileBytes.get(o.uuid)), kind: animatedImportKind(o.uuid), clips: ownClipsOf(record), rest: record.rest, rows: restRows.get(o.uuid), state: get(animatedObjects)[o.uuid] });
+	}
+}
+
+/** The tree is back in the scene: a model whose mixer went, or drives another tree by now, gets its own again. @param {any} root */
+export function reviveImports(root) {
+	root.traverse((/** @type {any} */ o) => {
+		const kept = keptImports.get(o);
+		if (!kept || mixers.get(o.uuid)?.mixer.getRoot() === o) return;
+		registerAnimatedImport(o, kept.clips, kept.bytes, kept.kind);
+		if (kept.rows) restRows.set(o.uuid, kept.rows);
+		/** @type {any} */ (mixers.get(o.uuid)).rest = kept.rest;
+		if (kept.state) setAnimationState(o.uuid, { clip: kept.state.clip, playing: kept.state.playing, speed: kept.state.speed }, false);
 	});
 }
 

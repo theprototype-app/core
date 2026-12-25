@@ -3528,7 +3528,8 @@ const sharedPark = outermostPark(() => {
 export function notifyExternalMove(uuid) {
 	if (!baseState.has(uuid) || suspended.has(uuid)) return;
 	const object = sceneObjects?.getObjectByProperty('uuid', uuid);
-	if (object) baseState.set(uuid, captureBase(object));
+	// a move says nothing about `visible`: what shows now may be an effect's doing (setBaseVisible takes a hand-set one)
+	if (object) baseState.set(uuid, { ...captureBase(object), visible: baseState.get(uuid).visible });
 }
 
 /**

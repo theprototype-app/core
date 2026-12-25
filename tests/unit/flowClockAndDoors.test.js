@@ -188,3 +188,18 @@ describe('Timers', () => {
 		expect(flow.nodeValueOf(own('m'))).toBe(2);
 	});
 });
+
+describe('an object a Visibility node hides while playing', () => {
+	it('is moved by somebody: it takes the move and shows again after Play', () => {
+		store.flowGraphs.set({ scene: { nodes: [], edges: [] }, [box.uuid]: { nodes: [n('v', 'visibility', { on: false, whilePlaying: true })], edges: [] } });
+		tick();
+		expect(box.visible).toBe(false);
+		box.position.set(1, 2, 3);
+		flow.notifyExternalMove(box.uuid);
+		tick();
+		scene.isLocked.set(null);
+		tick();
+		tick();
+		expect({ visible: box.visible, at: box.position.toArray() }).toEqual({ visible: true, at: [1, 2, 3] });
+	});
+});

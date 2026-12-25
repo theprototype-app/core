@@ -39,8 +39,7 @@ export function plumpOf(parts, bones, halves) {
 		const at = new Map();
 		/** @type {number[][]} */
 		const P = [];
-		/** @type {number[]} */
-		const down = [], half = [], tris = [];
+		const down = /** @type {number[]} */ ([]), half = /** @type {number[]} */ ([]), tris = /** @type {number[]} */ ([]);
 		/** nearest to the half bone above the joint, or to the half bone below @param {number[]} d from the joint */
 		const near = (d) => {
 			const a = Math.max(0, Math.min(1, -dot(d, u) / (lu * lu))), c = Math.max(0, Math.min(1, dot(d, v) / (lv * lv)));

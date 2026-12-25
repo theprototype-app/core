@@ -155,7 +155,7 @@ const library = storedList({
 	key: IDB_KEY,
 	store: mine,
 	channel: 'tp-underlays',
-	from: (rows) => (Array.isArray(rows) ? rows : []).map(normalizeUnderlay).filter((u) => u?.src)
+	from: (/** @type {any} */ rows) => (Array.isArray(rows) ? rows : []).map(normalizeUnderlay).filter((u) => u?.src)
 });
 let loaded = false;
 let saveTimer = /** @type {any} */ (null);

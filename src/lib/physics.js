@@ -312,6 +312,14 @@ export async function rapierModule() {
 }
 
 /** @param {any} object */
+function transformOf(object) {
+	return {
+		pos: object.position.toArray(),
+		rot: [object.rotation.x, object.rotation.y, object.rotation.z],
+		scale: object.scale.toArray()
+	};
+}
+
 /** a run begins (or moved here): where everything stands is what a save made during it writes
  * @param {{object: any, pose?: any}[]} rows @param {boolean} same the run that was on already */
 function noteRun(rows, same) {
@@ -322,14 +330,6 @@ registerRunStartPark(() =>
 		? parkAtRunStart((uuid) => get(objectsGroup)?.getObjectByProperty('uuid', uuid), get(undoStack), get(redoStack))
 		: null
 );
-
-function transformOf(object) {
-	return {
-		pos: object.position.toArray(),
-		rot: [object.rotation.x, object.rotation.y, object.rotation.z],
-		scale: object.scale.toArray()
-	};
-}
 
 /**
  * mcp-fix: why a start found nothing to run. Only `objectsGroup`'s direct children get bodies, while set_physics and

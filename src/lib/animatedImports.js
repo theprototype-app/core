@@ -12,7 +12,7 @@ import { normalizeBehavior } from './behaviorCore';
 import { normalizeLayerFields, layersOf, poseLayers, stopLayers } from './tpanim/clipLayers.js';
 import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
 import { markConstraintsDirty } from './rig/constraintHub.js'; // 102 M7
-import { setReparsedRootTest, partRootLanded } from './partKeys.js'; // 199: authored sets on a re-parsed model's inner nodes
+import { setReparsedRootTest, setModelPartTest, partRootLanded } from './partKeys.js'; // 199: authored sets on a re-parsed model's inner nodes
 import { registerParkHook, registerPosePark } from './parkHooks.js'; // gaps-play-4: a playing parts clip is parked at rest for every send/save
 import { inTransient } from './transientObjects'; // a leaf
 import { sendToPeer } from './wire/send.js';
@@ -35,6 +35,7 @@ export const animatedObjects = writable({});
 /** @type {Map<string, ArrayBuffer>} rootUuid -> original file bytes */
 const fileBytes = new Map();
 setReparsedRootTest((uuid) => fileBytes.has(uuid)); // 199 (partKeys.js): these roots' inner uuids are each parse's own
+setModelPartTest((o) => fileParts.has(o) && fileParts.get(o) !== o && fileBytes.has(fileParts.get(o).uuid));
 /** @type {Map<string, 'gltf'|'fbx'|'vrm'>} rootUuid -> which parser those bytes need */
 const fileKinds = new Map();
 /** @type {Map<string, {mixer: any, actions: Record<string, any>, durations: Record<string, number>, rest?: Map<any, {p: number[], q: number[], s: number[]}>, assets?: Record<string, string>, clipSpeed?: Record<string, number>, clipOnce?: Record<string, boolean>, layers?: {name: string, weight: number, additive: boolean, speed: number}[], assetKeys?: Record<string, string>, embeddedOff?: boolean, embedded?: string[], stashed?: Record<string, any>, parts?: boolean, nodeCount?: number, born?: number, shaped?: any[], heldRow?: any, held?: any[], local?: Map<string, Record<string, number>>}>} */

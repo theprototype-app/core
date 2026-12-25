@@ -13,6 +13,7 @@
 // postGraphs, uvEditor), so peers, Undo (one step per call: the caller's history batch), the viewer gate and the
 // A8 log behave as for the panels. Everything heavy loads on first use: this module sits in the assistant's static
 // graph and in the catalog generator's SSR load.
+import { isModelPart, PART_WORDS } from '../partKeys.js';
 import { get } from 'svelte/store';
 import { refProblem } from './objectRefScene.js';
 import * as THREE from 'three';
@@ -892,6 +893,10 @@ async function setMaterialTool(args) {
 			newSlots.set(uuid, { slot: made, from, ...slotTiling(mh.materialAt(object, made)) });
 		}
 		const material = mh.materialAt(object, slot);
+		if (isModelPart(object)) {
+			skipped.push({ uuid, reason: PART_WORDS });
+			continue;
+		}
 		if (!material) {
 			skipped.push({ uuid, reason: 'it has no material slot ' + slot });
 			continue;

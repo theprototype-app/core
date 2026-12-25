@@ -44,7 +44,7 @@ import {
 	showToast,
 	toggleExpand
 } from '../stores/appStore';
-import { canEditObject, warnViewerReadOnly, draftUuids, clearInboundDraftFlags } from './objectPermissions';
+import { refusePart, canEditObject, warnViewerReadOnly, draftUuids, clearInboundDraftFlags } from './objectPermissions';
 import { lockMessage, dropMyLocks, heldByOther, heldOf, myLocks, lockedView as lockedViewStore, busyHooks } from './lockHeld'; // 80a K3 / K4 (busyHooks: plan 90 A2)
 import { lockOnEdit, editLocksToDrop } from './lockMode'; // 80a K15
 import { isAgentPinned } from './agentLocks.js'; // 113-consent row 6
@@ -1229,7 +1229,7 @@ export function setPickThrough(uuid, on) {
 export function toggleObjectVisibility(uuid) {
 	const group = get(objectsGroup);
 	const object = group?.getObjectByProperty('uuid', uuid);
-	if (!object) return;
+	if (!object || refusePart(object)) return;
 	recordEntry({
 		kind: 'props',
 		uuid: uuid,

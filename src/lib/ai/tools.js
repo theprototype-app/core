@@ -1,4 +1,5 @@
 import { parentTarget } from './parentTarget.js';
+import { isModelPart, PART_WORDS } from '../partKeys.js';
 import { setObjectTags } from '../objectTags.js'; // 102b-flows
 import { get } from 'svelte/store';
 import { nodeOfRef, resolveArgRefs } from './objectRef.js';
@@ -1267,6 +1268,10 @@ async function updateOne(spec) {
 				if (row.error) errors.push(row.error);
 			}
 			spec = { ...spec, color: undefined, materialParams: text.rest };
+		}
+		if (isModelPart(object) && (spec.color || spec.materialType || spec.materialParams !== undefined || typeof spec.visible === 'boolean')) {
+			errors.push('color, material, visible: ' + PART_WORDS);
+			spec = { ...spec, color: undefined, materialType: undefined, materialParams: undefined, visible: undefined };
 		}
 		if (spec.color) {
 			const hex = colorOf(spec.color);

@@ -20,6 +20,17 @@ export function setReparsedRootTest(fn) {
 	reparsed = fn;
 }
 
+/** @type {(object: any) => boolean} */
+let modelPart = () => false;
+/** animatedImports: is this one part of a model that is saved and sent as its file? @param {(object: any) => boolean} fn */
+export function setModelPartTest(fn) {
+	modelPart = fn;
+}
+/** A look set on such a part would be in no save and reach nobody: the edits refuse it. @param {any} object @returns {boolean} */
+export const isModelPart = (object) => !!object && modelPart(object);
+/** what the person and an AI app are told */
+export const PART_WORDS = 'This is one part of a rigged model. Its look and visibility cannot be changed on their own yet: the change would not be saved or reach anyone else.';
+
 /** @type {Set<() => void>} */
 const landed = new Set();
 /** @param {() => void} fn */

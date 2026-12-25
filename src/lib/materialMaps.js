@@ -10,6 +10,7 @@ import {
 	decodeTextureFile,
 	setMaterialParam
 } from './materialsHandler';
+import { refusePart } from './objectPermissions';
 import { recordEntry, registerHistoryKind, registerHistoryMerge, beginHistoryBatch, endHistoryBatch, historyBatchOpen, sameJson } from '$lib/history';
 import { isMapSlotKey, isMapSlotImage, normalizeTexTransform, normalizeRelief, MAP_SLOTS, NORMAL_STRENGTH_MAX } from './materialParamRules.js';
 import { applyMapSlotTo, applyTexTransform, applyNormalStrength, applyRelief, mapSlotFilled, mapSlotUrl, normalStrengthOf, texTransformOf } from './materialMapTextures.js';
@@ -23,6 +24,7 @@ import { linkedEdit, linkedOthers } from './slotDraw.js'; // 105-slots LINK (the
  */
 function withLinked(uuids, slot) {
 	/** @type {[string, number][]} */
+	uuids = uuids.filter((u) => !refusePart(objectOf(u)));
 	const out = uuids.map((u) => [u, slot]);
 	const seen = new Set(out.map(([u, s]) => u + ':' + s));
 	for (const uuid of uuids)
@@ -158,6 +160,7 @@ export async function setObjectsMapSlot(uuids, key, file, slot = 0, allowed = ()
  * @param {string} uuid @param {string} key @param {string | null} before @param {string} url @param {number} [slot]
  */
 export function commitPaintedMapSlot(uuid, key, before, url, slot = 0) {
+	if (refusePart(objectOf(uuid))) return false;
 	// a painted map on a linked slot becomes every holder's map (each records its own before)
 	return linkedEdit(
 		objectOf(uuid),
@@ -211,6 +214,7 @@ export function clearSlot(uuids, key, slot) {
  * @param {string} uuid @param {{repeat?: number[], offset?: number[], rotation?: number}} patch @param {number} [slot]
  */
 export function setTexTransform(uuid, patch, slot = 0) {
+	if (refusePart(objectOf(uuid))) return false;
 	return linkedEdit(objectOf(uuid), slot, () => setTexTransformOne(uuid, patch, slot), (other, at) => setTexTransformOne(other, patch, at), 'Tiling');
 }
 
@@ -232,6 +236,7 @@ function setTexTransformOne(uuid, patch, slot) {
  * @param {string} uuid @param {{shadow?: boolean, cut?: boolean} | null} patch @param {number} [slot]
  */
 export function setRelief(uuid, patch, slot = 0) {
+	if (refusePart(objectOf(uuid))) return false;
 	return linkedEdit(objectOf(uuid), slot, () => setReliefOne(uuid, patch, slot), (other, at) => setReliefOne(other, patch, at), 'Deep relief');
 }
 
@@ -250,6 +255,7 @@ function setReliefOne(uuid, patch, slot) {
 
 /** @param {string} uuid @param {number} value @param {number} [slot] */
 export function setNormalStrength(uuid, value, slot = 0) {
+	if (refusePart(objectOf(uuid))) return false;
 	return linkedEdit(objectOf(uuid), slot, () => setNormalStrengthOne(uuid, value, slot), (other, at) => setNormalStrengthOne(other, value, at), 'Normal strength');
 }
 

@@ -8,7 +8,7 @@ const DAMPED = 0.3;
 /** the most a curl is longer or shorter for it, in its own lengths */
 export const SPRING_MOST = 0.24;
 /** what a push and a change of the curl do at a slider of 1 */
-const PUSH = 3.2;
+const PUSH = 4.5;
 const PULL = 1.44;
 /** seconds a push takes to arrive: a lock that got all of it in one picture jumped */
 const SOFT = 0.05;

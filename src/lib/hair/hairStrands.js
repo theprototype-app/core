@@ -1458,6 +1458,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			rows[o + 11] = q3.z;
 			for (let c = 0; c < 3; c++) for (let e = 0; e < 3; e++) rows[o + (R + c) * 4 + e] = to[i * 16 + c * 4 + e];
 			rows[o + (R + 1) * 4 + 3] = sides[i];
+			rows[o + (R + 2) * 4 + 3] = springs.state[(i * springs.state.length) / count]; // (a curl that is drawn out is narrower, one that pulls up is wider)
 		}
 		if (first) rowsWas.set(rows);
 		texture.needsUpdate = textureWas.needsUpdate = true;

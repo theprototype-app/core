@@ -396,6 +396,29 @@ describe('edits that come close together', () => {
 		expect([hasBone('Hip'), hasBone('Hand'), bone()]).toEqual([true, true, 'Hand']);
 	});
 
+	it('a copy made while the new file is read here gets the new file too, and keeps what is its own', async () => {
+		sent.length = 0;
+		const old = anim.animatedImportPayload(ID);
+		await edit();
+		const { buffer, ...file } = files()[0];
+		await anim.applyObjectFile({ ...structuredClone(file), buffer: old.slice(0), replace: true }, { inbound: true });
+		expect(hasBone('A')).toBe(true);
+		const reading = anim.applyObjectFile({ ...structuredClone(file), buffer: buffer.slice(0) }, { inbound: true });
+		const twins = new Map();
+		const copy = root().clone(true);
+		const pair = (a, b) => (twins.set(a, b), a.children.forEach((c, i) => pair(c, b.children[i])));
+		pair(root(), copy);
+		copy.name = 'Second';
+		copy.position.x = 4;
+		group.add(copy);
+		anim.copyAnimatedImports(twins);
+		await reading;
+		const now = () => group.getObjectByProperty('uuid', copy.uuid);
+		await vi.waitFor(() => expect(now().getObjectByName('Hip')).toBeTruthy());
+		expect([now().name, now().position.x, root().name]).toEqual(['Second', 4, file.name]);
+		expect(new Uint8Array(anim.animatedImportPayload(copy.uuid))).toEqual(new Uint8Array(buffer));
+	});
+
 	it('what somebody sets on the model while its new file is read here is newer than the file', async () => {
 		sent.length = 0;
 		await edit();

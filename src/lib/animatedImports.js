@@ -1052,6 +1052,8 @@ export function copyAnimatedImports(twins) {
 		const rows = restRows.get(from.uuid);
 		const kind = animatedImportKind(from.uuid);
 		registerAnimatedImport(to, clips, bytes, kind);
+		const reading = /** @type {any} */ (arriving.get(from.uuid));
+		if (reading) (reading.copies ??= []).push(to.uuid);
 		if (rows) restRows.set(to.uuid, rows);
 		/** @type {any} */ (mixers.get(to.uuid)).rest = rest;
 		if (state) setAnimationState(to.uuid, { clip: state.clip, playing: state.playing, speed: state.speed, ...(Number.isFinite(state.at) ? { at: state.at } : {}) }, false);
@@ -1774,6 +1776,7 @@ export async function applyObjectFile(data, opts = {}) {
 		const bytes =
 			data.buffer instanceof ArrayBuffer ? data.buffer : (data.buffer?.buffer ?? data.buffer);
 		// absent kind = 'gltf' (every pre-17-D2 sender)
+		/** @type {{copies?: string[]}} */
 		const ticket = {};
 		arriving.set(data.uuid, ticket);
 		const { root, animations } = await parseAnimatedBytes(bytes, data.kind).catch((error) => {
@@ -1833,6 +1836,11 @@ export async function applyObjectFile(data, opts = {}) {
 			data.kind === 'fbx' ? 'fbx' : data.kind === 'vrm' ? 'vrm' : 'gltf'
 		);
 		seat?.(root);
+		// copied while this file was read: the copy was made from the old one, so it gets the new file too
+		for (const uuid of ticket.copies ?? []) {
+			const copy = group.getObjectByProperty('uuid', uuid);
+			if (copy) void applyObjectFile({ ...fileFields(copy), ...rootDataFields(root), buffer: bytes, replace: true });
+		}
 		if (behaviors.has(data.uuid)) {
 			if (data.behaviorState) behaviorHooks.apply?.(data.uuid, data.behaviorState);
 		} else if (data.anim) setAnimationState(data.uuid, data.anim, false);

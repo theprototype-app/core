@@ -1102,7 +1102,7 @@ void hsStrand() {
 		p += aside * reach * soak * (1.0 - 0.8 * fallen) * (0.07 * (turn - 0.5) * t * t + 0.02 * sin(turn * 40.0 + t * 7.0) * t);
 	}
 	// curls turn together within a lock, and hang out straighter when wet
-	float radius = fine ? 0.0 : hsForm.z * (1.0 - 0.55 * hsWet) * (0.7 + 0.6 * aRand.y) * (loose ? 0.6 : 1.0);
+	float radius = fine ? 0.0 : hsForm.z * (1.0 - 0.55 * hsWet) * (0.7 + 0.6 * aRand.y) * (loose ? 0.6 + 0.4 * hsWet : 1.0);
 	// long hair hangs in broad locks that swing wider to their ends, no two alike
 	radius *= 1.0 + hsCut.w * smoothstep(0.1, 0.9, t) * (1.0 - 0.4 * hsWet);
 	float turns = hsForm.w * (1.0 + min(hsCut.w, 1.0) * 0.5 * (fract(aRand.y * 7.13) - 0.6)) * hsOwnTurns(aRand.y);
@@ -1132,7 +1132,7 @@ void hsStrand() {
 	float grow = 0.0, open = 1.0;
 	if (radius > 0.0) {
 		vec3 a = normalize(aside - T * dot(aside, T) + vec3(1e-6)), b = cross(T, a);
-		float seed = aRand.y * 6.2832 + (loose ? aRand.x * 40.0 : (aRand.x - 0.5) * 0.7);
+		float seed = aRand.y * 6.2832 + (loose ? aRand.x * 40.0 - 6.2832 * hsWet * (fract(aRand.x * 6.3662 + 0.5) - 0.5) : (aRand.x - 0.5) * 0.7); // water draws a loose hair into step with its lock: out of step they were a net
 		float turn = 6.2832 * turns * t + seed;
 		grow = smoothstep(0.0, 0.3, t);
 		open = hsOpen(skin, radius, hsTall);

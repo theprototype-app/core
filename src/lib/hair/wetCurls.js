@@ -264,7 +264,7 @@ void hsStrand() {
 	float grow = 0.0, open = 1.0, turns = hsForm.w * hsOwnTurns(aRand.y);
 	if (radius > 0.0) {
 		vec3 a = normalize(cross(T, up + vec3(1e-4, 2e-4, 0.0))), b = cross(T, a);
-		float seed = aRand.y * 6.2832 + (loose ? aRand.x * 40.0 : (aRand.x - 0.5) * 0.7);
+		float seed = aRand.y * 6.2832 + (loose ? aRand.x * 40.0 - 6.2832 * hsWet * (fract(aRand.x * 6.3662 + 0.5) - 0.5) : (aRand.x - 0.5) * 0.7); // water draws a loose hair into step with its lock: out of step they were a net
 		float turn = 6.2832 * turns * t + seed;
 		grow = smoothstep(0.0, 0.18, t);
 		open = hsOpen(skin, radius, hsTall);

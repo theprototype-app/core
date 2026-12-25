@@ -1,5 +1,5 @@
 {
 	"about": "known holes per body, in all its poses together; a number here may only go down (scripts/rig-holes-ratchet.cjs)",
 	"madeUp": { "snout, jaw 25": 0, "snout, jaw 10": 0 },
-	"animals": { "a10": 0, "fox-blender": 0, "fox-tp": 1, "wolf": 2, "horse": 4, "dragon": 7 }
+	"animals": { "a10": 0, "fox-blender": 0, "fox-tp": 1, "wolf": 2, "horse": 0, "dragon": 7 }
 }

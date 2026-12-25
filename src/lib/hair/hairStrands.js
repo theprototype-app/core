@@ -21,7 +21,7 @@ import { growFringe } from './hairFringe.js';
 import { countGrid, fitCount, isBed, goOver, keepCount, keptCount, layHairs, packLight, placeHairs, strongLights, sumCount, sunnyAt, sumLight } from './hairCount.js';
 import { LETTER, LIT, counterOf, headOf, letterFor } from './hairCounter.js';
 import { everyPicture, here, toWorker } from './hairWork.js';
-import { SOAKED, SOAKED_UNTIL, seenSoaked, seenClumped, soakedMost, windOf, POINTS, randomOf, smoothGuide, scatterRoots, pickGuides, nearestThree, fieldOf, fieldAt, depthAt, partedAt, partingAt, PARTING, CUTS, cutOf, fadeAt, cropFalls, turnIn, hairOfLock, levelCut, crownAt, locksOf, combAt, hairline, napeAt, guidesOf, findNear, combGuides, stepGuides, sidesOf, holdWhenWet, sendOrder, sentAt, roomOf, tuckIn, lieDown } from './strandsCore.js';
+import { SOAKED, SOAKED_UNTIL, seenSoaked, seenClumped, soakedMost, windOf, POINTS, randomOf, smoothGuide, scatterRoots, pickGuides, nearestThree, fieldOf, skullOf, fieldAt, depthAt, partedAt, partingAt, PARTING, CUTS, cutOf, fadeAt, cropFalls, turnIn, hairOfLock, levelCut, crownAt, locksOf, combAt, hairline, napeAt, guidesOf, findNear, combGuides, stepGuides, sidesOf, holdWhenWet, sendOrder, sentAt, roomOf, tuckIn, lieDown } from './strandsCore.js';
 
 /** the longest a head waits for its programs, ms: Windows takes 3 to 4 s where a Mac takes one */
 export const LONGEST = 8000;
@@ -474,6 +474,10 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	const inWay = counts(two ? new Uint16Array(cells ** 3 * 8) : grid.data);
 	const litNow = two ? counts(new Uint16Array(cells ** 3 * 2), true) : null;
 	const inWayB = two ? counts(new Uint16Array(cells ** 3 * 8)) : null;
+	const skull = new THREE.Data3DTexture(skullOf(field), field.size, field.size, field.size);
+	skull.type = THREE.HalfFloatType;
+	skull.minFilter = skull.magFilter = THREE.LinearFilter;
+	skull.needsUpdate = true;
 	// drawn before its first count it is all zeros, no hair in the way. Never handed over, WebGPU got a flat stand-in for it and refused the whole picture
 	const u = {
 		hrA: { value: new THREE.Vector4() },
@@ -510,6 +514,11 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hsFace: { value: new THREE.Vector3(0, 0, 1) }, // hsAhead in the world
 		hsBelow: { value: new THREE.Vector4() }, // how far under the top of the head a place in the world is, in head heights: dot(xyz, place) + w
 		hsRound: { value: new THREE.Vector4() },
+		// the head itself, for the waves (hairShader.js hsOff)
+		hsSkull: { value: skull },
+		hsSkullAt: { value: new THREE.Matrix4() },
+		hsSkullTurn: { value: new THREE.Matrix3() },
+		hsSkullWide: { value: new THREE.Vector3(...field.cell).multiplyScalar(field.size) },
 		hsLight: { value: [new THREE.Vector4(), new THREE.Vector4()] },
 		hsSunny: { value: 2 },
 		hsGrey: { value: 0 }
@@ -808,6 +817,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		textureWas.dispose();
 		fringe?.dispose();
 		inWay.dispose();
+		skull.dispose();
 		inWayB?.dispose();
 		litNow?.dispose();
 		for (const d of depths) d.dispose();
@@ -1648,6 +1658,10 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			/** @type {any} */ (u.hsGoes).value = front ? 1 - gone : gone;
 			rideIn(/** @type {any} */ (u.hsLitAt).value, lightBox, lightBox, 3);
 		} else rideIn(u.hsCountAt.value, grid.shown.min, grid.shown.cell, 0);
+		// (from the middle of its first cell)
+		const at = field.cell.map((c, a) => 0.5 - field.min[a] / c);
+		u.hsSkullAt.value.makeScale(...field.cell.map((c) => 1 / (c * field.size))).setPosition(...at.map((v) => v / field.size)).multiply(m4.fromArray(back));
+		u.hsSkullTurn.value.setFromMatrix4(m4).transpose();
 		u.hsCountTurn.value.setFromMatrix4(b4.extractRotation(m4.fromArray(to))).transpose();
 		u.hsFace.value.copy(u.hsAhead.value).applyMatrix4(b4); // (b4 = the head's own axes to the world)
 		const down1 = v3.copy(u.hsUpward.value).applyMatrix4(b4).divideScalar(-u.hsTall.value);

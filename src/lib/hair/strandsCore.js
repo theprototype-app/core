@@ -3,6 +3,8 @@
 // Everything a hair hangs on is in the mesh's own space, so a scaled, turned or skinned head needs nothing extra: a guide
 // is carried by one matrix, mesh space to world.
 
+import { DataUtils } from 'three';
+
 /** Math.hypot takes several times as long, and this runs for every point of every hair @param {number} x @param {number} y */
 const len = (x, y, z = 0) => Math.sqrt(x * x + y * y + z * z);
 /** points along one guide */
@@ -238,6 +240,20 @@ export function fieldAt(f, x, y, z, out) {
 	out[1] = gx / l;
 	out[2] = gy / l;
 	out[3] = gz / l;
+	return out;
+}
+
+/** The same field for the shaders: at each point of its grid the way out and how far off the skin, four half floats. @param {Field} f @returns {Uint16Array} */
+export function skullOf(f) {
+	const n = f.size, out = new Uint16Array(n ** 3 * 4), D = f.data;
+	/** the change across a point, from both sides where there are two @param {number} o @param {number} i @param {number} step @param {number} cell */
+	const slope = (o, i, step, cell) => (D[o + (i < n - 1 ? step : 0)] - D[o - (i ? step : 0)]) / (cell * (i && i < n - 1 ? 2 : 1));
+	for (let k = 0, o = 0; k < n; k++)
+		for (let j = 0; j < n; j++)
+			for (let i = 0; i < n; i++, o++) {
+				const [x, y, z] = [slope(o, i, 1, f.cell[0]), slope(o, j, n, f.cell[1]), slope(o, k, n * n, f.cell[2])], l = len(x, y, z) || 1;
+				[x / l, y / l, z / l, D[o]].forEach((v, c) => (out[o * 4 + c] = DataUtils.toHalfFloat(v)));
+			}
 	return out;
 }
 

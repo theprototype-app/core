@@ -66,7 +66,7 @@ import { yieldToEventLoop } from './sceneLoader';
 // 33 (L4): the scene going away is when its modules may be left behind (a leaf)
 import { noteSceneLeaving } from './sceneScope';
 import { withoutScratchUserData } from './userDataKeys.js'; // fix-autosave-stamp
-import { objectToJSON, slotLayoutOf } from './slotGroups.js'; // 105: one serializer for slot groups (+ row 6: the glTF send)
+import { objectToJSON, losesPoints, slotLayoutOf } from './slotGroups.js'; // 105: one serializer for slot groups (+ row 6: the glTF send)
 import { markConstraintsDirty } from './rig/constraintHub.js'; // 102 M7 (the solver loads on first use)
 import { embedRestore } from './embedHook.js'; // embed-followups: a clear takes the scene's embed lists with it
 import { lazyOnce } from './lazyOnce.js';
@@ -1555,7 +1555,7 @@ export function sendObjects(peerId, element, opts = {}) {
     if (peerId === null && element?.isMesh && element.userData?.splat) {
         // 102: a placed SPLAT carrier is ONE mesh, not an import root — the root path below sends a
         // 'group' (the record without the mesh) and then only its children, so a peer got an empty node
-        peer.send(withObjectRevs({ type: 'object', element: element.toJSON(), groupuuid: element.parent?.uuid, pos: element.position.toArray(), rot: element.rotation.toArray(), scale: element.scale.toArray(), ...(opts.override ? { override: true } : {}) }));
+        peer.send(withObjectRevs({ type: 'object', element: objectToJSON(element), groupuuid: element.parent?.uuid, pos: element.position.toArray(), rot: element.rotation.toArray(), scale: element.scale.toArray(), ...(opts.override ? { override: true } : {}) }));
         return;
     }
     if (peerId === null) {
@@ -1678,6 +1678,8 @@ export function primitiveSyncable(element) {
     if (element.userData?.vertexEdited || element.userData?.faceEdited || geometry.userData?.__topo) return false;
     if (Object.keys(geometry.morphAttributes ?? {}).length) return false;
     for (const attribute of Object.values(geometry.attributes ?? {})) if (/** @type {any} */ (attribute).version !== 0) return false;
+    // the points themselves: a copy of an edited shape starts its versions at 0 again
+    if (losesPoints(element)) return false;
     const material = element.material;
     if (!material || Array.isArray(material)) return false;
     for (const value of Object.values(material)) if (/** @type {any} */ (value)?.isTexture) return false;
@@ -1780,7 +1782,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             // Send each object as a JSON object
             sendToPeer(conn, withObjectRevs({
                 type: 'object',
-                element: element.toJSON(),
+                element: objectToJSON(element),
                 groupuuid: groupuuid,
                 pos: test.toArray(),
                 rot: element.rotation.toArray(),
@@ -1814,7 +1816,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             // late joiner got a Group the text runtime never picks up (measured: type Group, no text)
             sendToPeer(conn, withObjectRevs({
                 type: 'object',
-                element: element.toJSON(),
+                element: objectToJSON(element),
                 groupuuid: groupuuid,
                 pos: element.position.toArray(),
                 rot: element.rotation.toArray(),
@@ -1856,7 +1858,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             // ObjectLoader path keeps name, visibility, userData and the parametric geometry exactly
             sendToPeer(conn, withObjectRevs({
                 type: 'object',
-                element: element.toJSON(),
+                element: objectToJSON(element),
                 groupuuid: groupuuid,
                 pos: element.position.toArray(),
                 rot: element.rotation.toArray(),

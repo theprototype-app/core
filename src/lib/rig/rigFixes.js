@@ -198,24 +198,46 @@ function boneSegments(mesh) {
 	});
 }
 
+/** the longest one mesh may take before its worker is stopped (the limit bonesBuild.js has for a whole body) */
+const LONGEST_JOB = 90000;
 /** @type {Worker | null} */
 let worker = null;
 let nextId = 1;
-/** a worker job @param {any} msg @param {Transferable[]} transfer @returns {Promise<{joints: Uint16Array, weights: Float32Array}>} */
+/**
+ * A worker job. A worker that fails (its file did not load) or never answers is ended, and the next job starts a new one.
+ * @param {any} msg @param {Transferable[]} transfer @returns {Promise<{joints: Uint16Array, weights: Float32Array}>}
+ */
 function work(msg, transfer) {
-	if (!worker)
-		worker = new Worker(new URL('./weightsWorker.js', import.meta.url), { type: 'module' });
-	const w = worker;
+	const w = (worker ??= new Worker(new URL('./weightsWorker.js', import.meta.url), { type: 'module' }));
 	const id = nextId++;
 	return new Promise((resolve, reject) => {
+		const done = () => {
+			clearTimeout(timer);
+			w.removeEventListener('message', onMessage);
+			w.removeEventListener('error', onError);
+		};
+		const stop = (/** @type {string} */ why) => {
+			done();
+			w.terminate();
+			if (worker === w) worker = null;
+			reject(new Error(why));
+		};
+		const onError = () => stop('the weights worker stopped. Try again');
 		const onMessage = (/** @type {MessageEvent} */ e) => {
 			if (e.data?.id !== id) return;
-			w.removeEventListener('message', onMessage);
+			done();
 			if (e.data.error) reject(new Error(e.data.error));
 			else resolve(e.data);
 		};
+		const timer = setTimeout(() => stop('it took longer than ' + LONGEST_JOB / 1000 + ' s. Simplify the model first'), LONGEST_JOB);
 		w.addEventListener('message', onMessage);
-		w.postMessage({ ...msg, id }, transfer);
+		w.addEventListener('error', onError);
+		try {
+			w.postMessage({ ...msg, id }, transfer);
+		} catch (error) {
+			done();
+			reject(error);
+		}
 	});
 }
 

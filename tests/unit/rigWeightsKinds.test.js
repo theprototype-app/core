@@ -1,7 +1,7 @@
 // @ts-nocheck
 // The weight tools on the ways a GLB may store its weights (floats, 8-bit normalized, joints and weights
-// interleaved in one buffer).
-import { beforeEach, describe, expect, it } from 'vitest';
+// interleaved in one buffer), and what happens when the weights worker cannot run.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 globalThis.self = globalThis;
@@ -98,6 +98,10 @@ beforeEach(() => {
 	globalScene.set(scene);
 	rig.closeSession('');
 });
+afterEach(() => {
+	vi.unstubAllGlobals();
+	vi.useRealTimers();
+});
 
 describe.each(['float', 'u8', 'interleaved'])('%s weights', (kind) => {
 	it('a stroke paints under the brush and leaves the rest, on screen and in the file', async () => {
@@ -128,5 +132,50 @@ describe.each(['float', 'u8', 'interleaved'])('%s weights', (kind) => {
 		const before = drawn();
 		expect(await rig.normalizeAll(ID)).toBe(true);
 		expect(saved()).toEqual(before);
+	});
+});
+
+describe('the weights worker', () => {
+	/** a worker that never answers; `fails` = it could not be loaded */
+	const stub = (fails) => {
+		const made = [];
+		vi.stubGlobal('Worker', class extends EventTarget {
+			constructor() {
+				super();
+				made.push(this);
+				if (fails) setTimeout(() => {
+					const e = new Event('error');
+					this.onerror?.(e);
+					this.dispatchEvent(e);
+				}, 5);
+			}
+			postMessage() {}
+			terminate() {
+				this.ended = true;
+			}
+		});
+		return made;
+	};
+
+	it('that cannot load gives the buttons back, and the next try starts a new one', async () => {
+		await load('float');
+		const made = stub(true);
+		for (const n of [1, 2]) {
+			const done = rig.autoWeights(ID);
+			await vi.waitFor(() => expect(get(rig.rigBusy)).toBe(false), { timeout: 800 });
+			expect(await done).toBe(false);
+			expect(made).toHaveLength(n);
+			expect(made[n - 1].ended).toBe(true);
+		}
+	});
+
+	it('that never answers is stopped after a while', async () => {
+		await load('float');
+		const made = stub(false);
+		vi.useFakeTimers();
+		void rig.autoWeights(ID);
+		await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+		expect(get(rig.rigBusy)).toBe(false);
+		expect(made.at(-1)?.ended).toBe(true);
 	});
 });

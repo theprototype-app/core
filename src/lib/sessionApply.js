@@ -238,7 +238,14 @@ async function backupBeforeLoad(payload, job, quiet = false) {
 	if (job.interrupted || !sceneHasWork()) return true;
 	const phase = job.phase;
 	updateLoad(job, { phase: 'backup' });
-	const kept = await saveSession('Backup before "' + payload.name + '"', { listOnly: true });
+	let kept = null;
+	try {
+		kept = await saveSession('Backup before "' + payload.name + '"', { listOnly: true });
+	} catch (error) {
+		// a full or blocked storage throws: the same answer as a refused save, and the load must end
+		// (left running, it keeps the autosave waiting for good)
+		console.warn('the backup before a load failed', error);
+	}
 	updateLoad(job, { phase });
 	if (kept) return true;
 	job.cancelled = true;

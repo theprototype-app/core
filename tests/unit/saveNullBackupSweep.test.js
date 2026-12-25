@@ -182,7 +182,7 @@ describe('session load: a "Backup before" stash that was not written stops befor
 	const body = src.slice(src.indexOf('async function applySessionNow('), src.indexOf('beginStartView(job, payload.camera'));
 	const helper = src.slice(src.indexOf('async function backupBeforeLoad('), src.indexOf('async function applySessionNow('));
 	it('the backup result is kept and checked', () => {
-		expect(helper).toMatch(/const kept = await saveSession\('Backup before /);
+		expect(helper).toMatch(/\bkept = await saveSession\('Backup before /);
 		expect(helper).toMatch(/if \(kept\) return true;\s*job\.cancelled = true;\s*endLoad\(job\);[\s\S]*?return false;/);
 		expect(body).toMatch(/if \(backup && !backedUp && !\(await backupBeforeLoad\(payload, job\)\)\) return;/);
 	});

@@ -5,6 +5,7 @@ import { test, expect, beforeAll } from 'vitest';
 import { openWorld } from './world.js';
 import { search } from './check.js';
 import { DONE, OPS } from './ops.js';
+import { mix, PAIRS } from './mix.js';
 
 let W, B;
 beforeAll(async () => {
@@ -30,3 +31,12 @@ test('nearly every kind of step really did something', () => {
 	const idle = Object.keys(OPS).filter((k) => !DONE[k]?.[1]);
 	expect(idle).toEqual([]);
 });
+
+/** a few rows of any edit of the reach list, menus and the AI's tools too (the long run: mix.test.js) */
+for (const [who, two, n] of [['one person', false, 10], ['two people', true, 10]])
+	test('rows of edits from the reach list, ' + who, async () => {
+		for (const w of [W, B]) for (const [k, p] of [['explorer', 'lib/explorer.js'], ['origin', 'lib/objectOrigin.js']]) w[k] ??= await w.load(p);
+		const found = await mix(W, B, { from: 1000, n, two });
+		expect([...found].map(([sign, r]) => sign + ' <= ' + r.list.map((s) => s.name + ' ' + s.as.join('')).join(' + '))).toEqual([]);
+		if (two) expect(PAIRS.compared).toBeGreaterThan(2);
+	}, 60000);

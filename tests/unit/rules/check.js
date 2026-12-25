@@ -49,7 +49,6 @@ export const RULES = {
 	},
 	/** the same keys pressed fast: nobody waits for a model to be read again */
 	async undoFast(W, list) {
-		if (DODGE.has('fast')) list = list.filter((s) => !/^(bone|weights|addRig)/.test(s.op));
 		if (DODGE.has('snap')) list = list.filter((s) => s.op !== 'attach');
 		const first = picture(W);
 		for (const s of list) (await step(W, s), await settle(W));
@@ -66,7 +65,6 @@ export const RULES = {
 	},
 	/** nothing is drawn while the steps are made: a hidden tab, an AI faster than the screen */
 	async unseen(W, list) {
-		if (DODGE.has('fast')) list = list.filter((s) => !/^(bone|weights|addRig)/.test(s.op));
 		if (DODGE.has('snap')) list = list.filter((s) => s.op !== 'attach');
 		const first = picture(W);
 		for (const s of list) (await step(W, s), await settle(W, 6, DODGE.has('stale') && s.op.startsWith('copy')));
@@ -97,7 +95,7 @@ export const RULES = {
 		const cut = Math.ceil(list.length / 2);
 		for (const s of list.slice(0, cut)) (await step(W, s), await settle(W));
 		const R = rng(list.length ? list[0].r : 1);
-		const o = R.pick(W.root().children.filter((x) => !DODGE.has('rigCopy') || !W.anims.animatedImportUuids(x).length));
+		const o = R.pick(W.root().children);
 		if (!o) return null;
 		const before = picture(W, { order: true });
 		const copy = W.act.duplicateObject(o.uuid);
@@ -140,11 +138,13 @@ export const RULES = {
 		const a = W.out.splice(0), b = B.out.splice(0);
 		const both = touched(a).filter((u) => touched(b).includes(u));
 		if (both.length) return null; // the lock gate keeps two people off one object
-		for (const [to, list] of [[W, b], [B, a]])
+		for (const [to, list] of [[W, b], [B, a]]) {
 			for (const m of list) {
 				to.receive(m);
-				if (DODGE.has('late') && /object/.test(m.type)) await settle(to);
+				if (DODGE.has('arriving') && /object/.test(m.type)) await settle(to);
 			}
+			await settle(to); // before the other one acts: what this one still reads belongs to it
+		}
 		await settle(W, 10);
 		await settle(B, 10);
 		const where = differences(picture(W), picture(B));

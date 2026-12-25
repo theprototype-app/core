@@ -16,17 +16,6 @@ const any = (W, R, f = () => true) => R.pick(list(W).filter(f));
 const mesh = (o) => o.isMesh;
 const rigOf = (W, R) => any(W, R, (o) => !!W.anims.animatedImportPayload(o.uuid));
 const isRig = (W, o) => !!W.anims.animatedImportPayload(o.uuid);
-const holdsRig = (W, o) => {
-	let yes = false;
-	o.traverse((n) => (yes ||= isRig(W, n)));
-	return yes;
-};
-const CARRIED = new Set(['animatedClips', 'character', 'clipRefs', 'clipsOff', 'animGraph', 'provenance']);
-/** a model whose skeleton may be edited: see DODGE */
-const bare = (W, R) => {
-	const o = rigOf(W, R);
-	return o && DODGE.has('rigRows') && (o.parent !== W.root() || Object.keys(o.userData).some((k) => !CARRIED.has(k))) ? null : o;
-};
 const colour = (R) => '#' + R.int(0xffffff).toString(16).padStart(6, '0');
 const pose = (o) => ({ pos: o.position.toArray(), rot: [o.rotation.x, o.rotation.y, o.rotation.z], scale: o.scale.toArray() });
 const boneOf = (W, R, o) => R.pick(W.rig.rigInfo(o.uuid)?.bones.filter((b) => b.bone) ?? [])?.name;
@@ -79,10 +68,10 @@ export const OPS = {
 	flag: (W, R) => { const o = any(W, R, (x) => !DODGE.has('rigFlags') || !isRig(W, x)); return o && ((k) => W.multi.setObjectFlag(o, k, k === 'renderOrder' ? R.int(5) : R.bool()))(R.pick(['castShadow', 'receiveShadow', 'renderOrder', 'frustumCulled'])); },
 	tag: (W, R) => { const o = any(W, R); return o && W.tags.setObjectTags(o.uuid, R.bool(0.2) ? [] : ['t' + R.int(4), 'u' + R.int(4)]); },
 	colour: (W, R) => { const o = any(W, R, mesh); return o && (W.mats.setObjectColor(o.uuid, colour(R)), true); },
-	material: (W, R) => { const o = any(W, R, mesh); return o && W.mats.setMaterialParam(o.uuid, R.pick(['roughness', 'metalness', 'opacity']), R.num(0, 1)); },
+	material: (W, R) => { const o = any(W, R, mesh), k = R.pick(['roughness', 'metalness', 'opacity']), v = R.num(0, 1); return o && (k !== 'opacity' || W.mats.setMaterialParam(o.uuid, 'transparent', v < 1), W.mats.setMaterialParam(o.uuid, k, v)); }, // see-through goes with opacity, as in the Inspector
 	materialType: (W, R) => { const o = any(W, R, mesh); return o && (W.mats.switchMaterialType(o.uuid, R.pick(['MeshPhysicalMaterial', 'MeshStandardMaterial', 'MeshToonMaterial'])), true); },
 	slot: (W, R) => { const o = any(W, R, mesh); return o && (W.mats.addMaterialSlot(o.uuid), true); },
-	saveLook: (W, R) => { const o = any(W, R, (x) => !DODGE.has('inner') || !holdsRig(W, x)); return o && !!W.variants.saveVariant(o.uuid, 'look' + R.int(3)); },
+	saveLook: (W, R) => { const o = any(W, R); return o && !!W.variants.saveVariant(o.uuid, 'look' + R.int(3)); },
 	useLook: (W, R) => { const o = any(W, R, (x) => !!W.variants.variantsOf(x)); return o && W.variants.switchVariant(o.uuid, R.pick(W.variants.variantsOf(o).looks).name); },
 	light: (W, R) => {
 		const o = any(W, R, (x) => x.isLight);
@@ -99,11 +88,11 @@ export const OPS = {
 	modifiers: (W, R) => { const o = any(W, R, mesh); return o && W.subdiv.setModifiers(o.uuid, R.bool(0.3) ? null : [{ type: 'bevel', width: R.num(0.01, 0.1) }]); },
 	remove: (W, R) => { const o = any(W, R); return o && W.act.deleteObjectsByUuid([o.uuid]) > 0; },
 	removeTwo: (W, R) => { const s = W.root().children; const o = R.pick(s), p = R.pick(s); return o && o !== p && W.act.deleteObjectsByUuid([o.uuid, p.uuid]) > 0; },
-	copy: (W, R) => { const o = any(W, R, (x) => !DODGE.has('rigCopy') || !holdsRig(W, x)); return o && !!W.act.duplicateObject(o.uuid); },
+	copy: (W, R) => { const o = any(W, R); return o && !!W.act.duplicateObject(o.uuid); },
 	copyTwo: (W, R) => {
 		const s = W.root().children;
 		const o = R.pick(s), p = R.pick(s);
-		if (!o || o === p || (DODGE.has('rigCopy') && (holdsRig(W, o) || holdsRig(W, p)))) return false;
+		if (!o || o === p) return false;
 		W.act.applySelectionSet([o.uuid, p.uuid]);
 		return !!W.act.duplicateSelection()?.length;
 	},
@@ -155,15 +144,15 @@ export const OPS = {
 	detach: (W, R) => { const o = any(W, R, (x) => x.userData.attachTo); return o && W.anims.attachToSocket(o.uuid, null, null); },
 
 	// ---- the rig
-	boneName: (W, R) => { const o = bare(W, R); return o && !(DODGE.has('mapName') && o.userData.character) && W.rig.renameBone(o.uuid, boneOf(W, R, o), 'bone' + R.int(90)); },
-	boneMove: (W, R) => { const o = bare(W, R); return o && W.rig.moveBone(o.uuid, boneOf(W, R, o), [R.num(-0.5, 0.5), R.num(0.1, 0.6), R.num(-0.2, 0.2)]); },
-	boneAdd: (W, R) => { const o = bare(W, R); return o && W.rig.addBone(o.uuid, boneOf(W, R, o), 'extra' + R.int(90)); },
-	boneCut: (W, R) => { const o = bare(W, R); return o && W.rig.deleteBone(o.uuid, boneOf(W, R, o)); },
-	boneMirror: (W, R) => { const o = bare(W, R); return o && W.rig.mirrorBones(o.uuid, R.pick(['left', 'right'])); },
-	weightsAuto: (W, R) => { const o = bare(W, R); return o && W.rig.autoWeights(o.uuid); },
-	weightsSmooth: (W, R) => { const o = bare(W, R); return o && W.rig.smoothAll(o.uuid); },
+	boneName: (W, R) => { const o = rigOf(W, R); return o && W.rig.renameBone(o.uuid, boneOf(W, R, o), 'bone' + R.int(90)); },
+	boneMove: (W, R) => { const o = rigOf(W, R); return o && W.rig.moveBone(o.uuid, boneOf(W, R, o), [R.num(-0.5, 0.5), R.num(0.1, 0.6), R.num(-0.2, 0.2)]); },
+	boneAdd: (W, R) => { const o = rigOf(W, R); return o && W.rig.addBone(o.uuid, boneOf(W, R, o), 'extra' + R.int(90)); },
+	boneCut: (W, R) => { const o = rigOf(W, R); return o && W.rig.deleteBone(o.uuid, boneOf(W, R, o)); },
+	boneMirror: (W, R) => { const o = rigOf(W, R); return o && W.rig.mirrorBones(o.uuid, R.pick(['left', 'right'])); },
+	weightsAuto: (W, R) => { const o = rigOf(W, R); return o && W.rig.autoWeights(o.uuid); },
+	weightsSmooth: (W, R) => { const o = rigOf(W, R); return o && W.rig.smoothAll(o.uuid); },
 	weightsPaint: async (W, R) => {
-		const o = bare(W, R);
+		const o = rigOf(W, R);
 		if (!o) return false;
 		W.root().updateMatrixWorld(true);
 		W.rig.beginStroke(o.uuid, boneOf(W, R, o));
@@ -193,7 +182,7 @@ export const OPS = {
 	clipCut: (W, R) => { const { o } = clipAnd(W, R); return o && (W.prev.deleteClip(o.uuid, R.pick(Object.keys(W.prev.getAnimSet(o.uuid).clips))), true); },
 	clipName: (W, R) => { const { o } = clipAnd(W, R); return o && (W.prev.renameClip(o.uuid, R.pick(Object.keys(W.prev.getAnimSet(o.uuid).clips)), 'named ' + R.int(9)), true); },
 	clipMark: (W, R) => { const { o } = clipAnd(W, R); return o && (W.prev.addMarker(o.uuid, R.num(0, 1), 'mark'), true); },
-	clipSpeed: (W, R) => { const o = any(W, R); return o && !!W.prev.setSpeed && (W.prev.setSpeed(o.uuid, R.num(0.2, 3)), true); },
+	clipSpeed: (W, R) => { const o = any(W, R); return o && !!W.prev.setSpeed && (W.prev.setSpeed(o.uuid, R.num(0.2, 3), { record: true }), true); },
 	seqNew: (W, R) => !!W.seq.createSequence('seq ' + R.int(9)),
 	seqTrack: (W, R) => { const s = R.pick(Object.keys(read(W.seq.sequences))), o = any(W, R); return s && o && !!W.seq.addPropTrack(s, { target: o.uuid, ...R.pick([{ path: 'position', type: 'vec3', value: [0, 1, 0] }, { path: 'visible', type: 'bool', value: true }, { path: 'material.opacity', type: 'number', value: 0.5 }]), t: R.int(3) }); },
 	seqCut: (W, R) => { const s = R.pick(Object.keys(read(W.seq.sequences))); return s && (W.seq.deleteSequence(s), true); },
@@ -204,7 +193,7 @@ export const OPS = {
 };
 
 /** what has to be there before a step can do anything; half the time that comes first */
-const FIRST = {
+export const FIRST = {
 	useLook: ['saveLook'], jointEdit: ['joint'], jointCut: ['joint'], putOut: ['putInside', 'group'], ungroup: ['group'], detach: ['attach'],
 	furTune: ['fur'], furOff: ['fur'], hairTune: ['hair'], hairOff: ['hair'], clipFileCut: ['clipFiles'],
 	constrainEdit: ['constrain'], constrainOrder: ['constrain'], constrainOff: ['constrain'], constrainScrub: ['constrain'], constrainKey: ['constrain'],

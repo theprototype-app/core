@@ -127,6 +127,10 @@ function applyScreenFields(screen, spec) {
 		if (spec.input !== 'menu' && spec.input !== 'game') return 'input: "menu" (frees the mouse to click this screen in Play) or "game"';
 		screen.input = spec.input;
 	}
+	if (spec.showBest !== undefined) {
+		if (spec.showBest === false) screen.showBest = false;
+		else delete screen.showBest;
+	}
 	return null;
 }
 

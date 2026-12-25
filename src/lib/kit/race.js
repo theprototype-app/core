@@ -133,7 +133,7 @@ export default {
 		const asked = (ctx.local.asked ??= new Map());
 		const s = () => ctx.slice() ?? initial();
 		const mine = () => s().racers[ctx.me() ?? ''] ?? null;
-		const bestKey = () => 'race:' + (ctx.local.game || ctx.read('levels')?.game || 'default') + ':' + registry.size + 'x' + lapsOf(rules.laps);
+		const bestKey = () => 'race:' + (ctx.local.game || ctx.read('levels')?.game || ctx.gameKey()) + ':' + registry.size + 'x' + lapsOf(rules.laps);
 		const best = () => Math.max(0, Number(ctx.storage?.get?.(bestKey(), 0)) || 0);
 		if (!ctx.local.wired) {
 			ctx.local.wired = true;

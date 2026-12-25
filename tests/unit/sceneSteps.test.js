@@ -52,7 +52,7 @@ describe('the four steps are in the list', () => {
 		expect(rows).toContainEqual(['U04-anim-clips', 'shape']);
 		expect(rows).toContainEqual(['U05-walker-explicit', 6]);
 		expect(rows).toContainEqual(['U06-collider-hint', 7]);
-		expect(SESSION_FORMAT_MINOR).toBe(8); // 8: the scenePanels field (67)
+		expect(SESSION_FORMAT_MINOR).toBe(9); // 8: the scenePanels field (67); 9: pictures saved once
 	});
 	test('the step file is a leaf: no import at all', () => {
 		expect(source('lib/format/sceneSteps.js')).not.toMatch(/^import /m);

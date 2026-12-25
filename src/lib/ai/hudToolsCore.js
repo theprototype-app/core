@@ -223,6 +223,7 @@ export function describeHudDoc(doc, boundBy = () => []) {
 			name: s.name,
 			...(s.showWhile ? { showWhile: s.showWhile } : {}),
 			...(s.input === 'menu' ? { input: 'menu' } : {}),
+			...(s.showBest === false ? { showBest: false } : {}),
 			active: s.id === doc.active,
 			elements: s.elements.map((/** @type {any} */ el) => {
 				/** @type {Record<string, any>} */

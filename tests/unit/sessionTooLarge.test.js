@@ -30,7 +30,7 @@ describe('the save path uses it, and a failed backup never sweeps (141.2)', () =
 	const handshake = readFileSync(new URL('../../src/lib/sessionHandshake.js', import.meta.url), 'utf8');
 	it('persistSession gates on sessionTooLarge, not a bare JSON.stringify', () => {
 		const body = src.slice(src.indexOf('async function persistSession('), src.indexOf('export async function saveSessionWithLibrary'));
-		expect(body).toMatch(/if \(sessionTooLarge\(payload\)\) \{\s*showToast\(TOO_LARGE_TOAST\);\s*return null;/);
+		expect(body).toMatch(/if \(sessionTooLarge\(stored\)\) \{\s*showToast\(TOO_LARGE_TOAST\);\s*return null;/);
 		expect(body).not.toMatch(/JSON\.stringify\(payload\)/);
 	});
 	it('stashAndJoin returns before sweepGateWork when the stash was not written', () => {

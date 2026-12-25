@@ -58,7 +58,7 @@ export const HUD_KINDS = REGISTERED_KINDS;
  * @typedef {{id: string, kind: string, anchor: string, x: number, y: number, w: number,
  *   h: number, z: number, label: string, bind?: string, style?: any, at?: number,
  *   [key: string]: any}} HudElement
- * @typedef {{id: string, name: string, showWhile: string, input: string, elements: HudElement[]}} HudScreen
+ * @typedef {{id: string, name: string, showWhile: string, input: string, showBest?: boolean, elements: HudElement[]}} HudScreen
  * @typedef {{screens: HudScreen[], active: string, changedAt: number}} HudDoc
  */
 
@@ -104,6 +104,12 @@ export function isGameHud(docs) {
 
 /** 30 P1: the rule above as a store — HudLayer and the game chip both read it. */
 export const hudIsGame = derived(hudDocs, (docs) => isGameHud(docs));
+
+/** The round that just ended with this device's best (roundBestRuntime.js writes it), null while playing. LOCAL.
+ * It sits here so the headset's panel and the AI's game view read it without loading the rules: `lines` as shown,
+ * `facts` for the AI, `wanted` = does it belong on the visible screens. @type {import('svelte/store').Writable<{lines: string[],
+ * facts: Record<string, any>, wanted: (screens: any[], docs: Record<string, any>, runtime: Record<string, any>) => boolean} | null>} */
+export const roundCard = writable(null);
 
 /** The editor's current selection, per document key -> element ids. LOCAL.
  * @type {import('svelte/store').Writable<Record<string, string[]>>} */
@@ -339,6 +345,8 @@ export function normalizeHudScreen(screen, i = 0) {
 		// Absent/unknown = 'game', so every existing document is byte-identical and an
 		// older peer simply ignores the field (the showWhile rule).
 		input: screen?.input === 'menu' ? 'menu' : 'game',
+		// `showBest: false` keeps the time / score / best card off this finish screen (roundBest.js).
+		// Absent = shown; the spread above carries it.
 		elements: (Array.isArray(screen?.elements) ? screen.elements : []).map(normalizeHudElement)
 	};
 }

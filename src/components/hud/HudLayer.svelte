@@ -195,6 +195,13 @@
 		if (talking && !dialogueBox) dialogueBox = import('./DialogueBox.svelte');
 	});
 
+	// this device's best per game and level: the finish card, loaded with the first round somebody plays here
+	/** @type {Promise<any> | null} */
+	let roundCard = $state(null);
+	$effect(() => {
+		if (!roundCard && $gameFeelOn && $gameState.state === 'playing') roundCard = import('./RoundResult.svelte');
+	});
+
 	// ---- 21-E3: the MENU SUBSTATE - this component is the SINGLE WRITER ------------
 	// Visibility IS the state: any visible screen marked input:'menu' while playing
 	// frees the pointer, and a menu hidden by ANY path (a node, showWhile, undo, a doc
@@ -481,6 +488,12 @@
 			{#if $gameAnnouncement.sub}<div class="game-announce-sub">{$gameAnnouncement.sub}</div>{/if}
 		</div>
 	{/key}
+{/if}
+
+{#if roundCard}
+	<div style="display: contents" use:arPortal={arPlaying}>
+		{#await roundCard then m}<m.default {screens} visible={shown && (!$isVRMode || arPlaying) && layerAllowed} />{/await}
+	</div>
 {/if}
 
 {#if anyVisible || talking}

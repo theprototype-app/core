@@ -26,6 +26,7 @@
 	// and it belongs on this side of the seam.
 	import { untrack } from 'svelte';
 	import Icon from '../ui/Icon.svelte';
+	import Toggle from '../ui/Toggle.svelte';
 	import HeadDockPop from '../ui/HeadDockPop.svelte'; // uir-polish G2/G3
 	import { hudEditorClose, showToast } from '../../stores/appStore.js';
 	import {
@@ -773,6 +774,19 @@
 			screens: doc.screens.map((sc) => (sc.id === sid ? { ...sc, input } : sc))
 		});
 	}
+	/** the finish card (roundBest.js) on this screen: only "off" is written @param {string} sid @param {boolean} on */
+	function setScreenShowBest(sid, on) {
+		const doc = hudDocOf(docKey);
+		if (!doc) return;
+		setHudDocFor(docKey, {
+			...doc,
+			screens: doc.screens.map((sc) => {
+				if (sc.id !== sid) return sc;
+				const { showBest: _off, ...rest } = sc;
+				return on ? rest : { ...rest, showBest: false };
+			})
+		});
+	}
 	/** @param {string} sid @param {string} state */
 	function setScreenShowWhile(sid, state) {
 		const doc = hudDocOf(docKey);
@@ -1076,6 +1090,12 @@
 								{#each GAME_STATES as g (g)}<option value={g}>{g}</option>{/each}
 							</select>
 						</label>
+						{#if s.showWhile === 'over'}
+							<div class="hud-showwhile" id="hud-screen-best-{s.id}" title="Adds the round's time and score with this device's best to the finish screen. Left out by itself when the screen already shows a best.">
+								<span>time and best</span>
+								<Toggle checked={s.showBest !== false} onchange={(/** @type {boolean} */ on) => setScreenShowBest(s.id, on)} label="Show time and best" />
+							</div>
+						{/if}
 						<!-- 21-E3: a MENU screen frees the pointer while it is up in play mode -->
 						<label
 							class="hud-showwhile"

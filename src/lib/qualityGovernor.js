@@ -23,7 +23,7 @@ import { sceneBatchOpen } from '../stores/sceneStore';
 import { loading as sceneLoading } from './sceneLoader';
 import { safeStorage } from './safeStorage';
 import { filming } from './filmClock.js';
-import { xrThresholds, XR_START_LEVEL, XR_FRAMEBUFFER_SCALE, PHONE_START_LEVEL, isPhoneLike, phoneThresholds } from './qualityGovernorCore';
+import { xrThresholds, XR_START_LEVEL, XR_FRAMEBUFFER_SCALE, PHONE_START_LEVEL, isPhoneLike, phoneThresholds, createPhoneRate } from './qualityGovernorCore';
 import { globalRenderer } from '../stores/sceneStore';
 import { lodBias } from './lod';
 import { lodBiasFor } from './lodCore';
@@ -109,6 +109,8 @@ let phone = false;
 /** @type {number | null} */
 let phoneHz = null;
 let phoneFramesSeen = 0;
+/** a rate under 60 Hz is the scene being slow until proven to be the panel's (createPhoneRate) */
+const phoneRate = createPhoneRate();
 
 function now() {
 	return typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -209,6 +211,7 @@ export function noteFrameForQuality(ms) {
 		governor.settleFor(t);
 		// 40 F12: a new scene is new evidence — the last scene's flap lock does not carry over
 		governor.clearFlapLock();
+		phoneRate.newScene();
 		if (get(qualityState).held) qualityState.update((s) => ({ ...s, held: false }));
 	}
 	governor.noteFrame(ms, t);
@@ -224,21 +227,21 @@ export function noteFrameForQuality(ms) {
  * budget, status and ui state name the same number */
 function notePhoneFrame() {
 	if (xr.active || ++phoneFramesSeen % 30 !== 0) return;
-	const hz = displayRefreshHz();
+	const hz = phoneRate.judge({ measured: displayRefreshHz(), frames: 30, level: governor.level(), empty: sceneEmpty(get(sceneMetrics)) });
 	if (hz !== null && hz !== phoneHz) {
 		phoneHz = hz;
 		governor.setThresholds(phoneThresholds(hz));
 	}
 }
 
-/** One decision, now. Exported for the suite, which drives time it cannot wait out.
- * @param {number} [t] */
 /** 1.92.1 (2): nothing in the scene (the sampler's own count of the objects group); unknown = not empty
  * @param {any} metrics */
 function sceneEmpty(metrics) {
 	return metrics?.objects === 0;
 }
 
+/** One decision, now. Exported for the suite, which drives time it cannot wait out.
+ * @param {number} [t] */
 export function decideNow(t = now()) {
 	// 31 K3: a game's Quality preset (Low / Medium / High) holds the level while it is played
 	if (gameForcedLevel !== null) return { level: governor.level(), moved: null, reason: 'game preset', p95: null };

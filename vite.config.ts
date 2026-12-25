@@ -488,6 +488,10 @@ export default defineConfig({
 						{ name: 'water-actions', priority: 52, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/]water[\\/]waterActions\.js$/ },
 						{ name: 'coat-record', priority: 51, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](hair[\\/](hairCore|hairActions)|fur[\\/](furCore|furActions)|weather[\\/](rainMath|rainPresets|wetActions)|storm[\\/]stormPresets|hudArrange)\.js$/ },
 						{ name: 'scene-effects', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](fogShader|storm[\\/](stormRuntime|thunder)|weather[\\/](wetRuntime|wetMirror|wetShader|wetSources|rainFall)|hair[\\/](hairRuntime|hairStrands|hairShader|strandsCore)|fur[\\/](furRuntime|furShader|coatCore)|relief[\\/](reliefRuntime|reliefShader))\.js$/ },
+						// landscape-look (files: group, never add): natural rivers with their spray, mist banks and light beams, and the AI's river tool
+						// (it reads the same numbers, and a river it makes is drawn at once). ONE lazy file, not five. NOT in scene-effects: rain,
+						// fur and hair must not come along with a river. Doors: sim/flowPaths.js, air/airGate.js, ai/worldTools.js.
+						{ name: 'landscape-look', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](air[\\/](airLook|airCore)|sim[\\/](flowWaterLook|flowWaterCore)|ai[\\/]riverTool)\.js$/ },
 						// boot-diet (files: group, never add): 20 tiny editor-only modules of 0.3-3 KB, one lazy file (scripts/editor-bits.cjs has the rules)
 						{ name: 'editor-bits', priority: 50, includeDependenciesRecursively: true, test: createRequire(import.meta.url)('./scripts/editor-bits.cjs').EDITOR_BITS_TEST },
 						{ name: 'sandbox-engine', priority: 50, includeDependenciesRecursively: true, test: /([\\/]node_modules[\\/]quickjs-emscripten-core[\\/]|[\\/]src[\\/]lib[\\/]sandbox[\\/]guest(Sources|Math|Rig)\.js$)/ }

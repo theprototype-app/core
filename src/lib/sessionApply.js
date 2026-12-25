@@ -61,6 +61,7 @@ import { gameStateRestore } from './gameState';
 // 31 K3: which GAME a scene is decides whose per-game settings apply (a leaf)
 import { noteSceneFileName } from './gameSettings';
 import { sceneCommand, clearSceneLocal } from './commandsHandler.svelte';
+import { forgetHistory } from './history';
 import { nameOf } from './lockControl';
 import { showChoice } from './confirmDialog';
 // 33 (L2/L4): what happens to modules when the scene changes
@@ -299,6 +300,7 @@ async function applySessionNow(payload, opts, job) {
 	if (!isLive(job)) return;
 	if (replicate) sceneCommand('/clear all'); // replicated clear (objects + module content)
 	else clearSceneLocal();
+	forgetHistory(); // Undo stays inside the scene that is open
 	scenesCleared(job); // 36 F20: a superseded load's half scene went with the clear
 	updateLoad(job, { phase: 'objects' });
 	// 33 L1: Cancel (the load bar) takes back what this load had added — clearing for the
@@ -777,7 +779,10 @@ async function applyAcceptedProposal(proposal) {
  * proposal is settled, and its backup stays. @param {string} link @param {number} [held] objects this device held before the clear */
 export function noteSceneClearedBy(link, held = 0) {
 	// the load this device accepted: its objects are expected, not that peer's edits (peerRateGate.js)
-	if (proposalLoadArrived(link)) noteLoadAccepted(link);
+	if (proposalLoadArrived(link)) {
+		noteLoadAccepted(link);
+		forgetHistory();
+	}
 	// a clear nobody proposed: its Undo puts back at most what it took away here
 	else if (held > 0) noteLoadAccepted(link, held);
 }

@@ -751,8 +751,9 @@ export function retractEntry(entry) {
 let sessionBase = -1; // undoStack length at session start; -1 = no session
 let sessionRedoBase = 0; // redoStack length at session start (protected below)
 
-/** A private scene was left: an undo or redo of one of its steps would put its objects into the session. */
-onPrivateLeft(() => {
+/** Forget every step: the scene they belong to is not on screen any more (another one was loaded, a private one was
+ * left), so an undo would put its objects and documents into this one. Steps of a call that is still running go too. */
+export function forgetHistory() {
 	for (const list of idleLanes()) list.length = 0;
 	for (const lane of lanes.values()) if (lane.outer) lane.outer.length = 0;
 	if (batch) batch.length = 0;
@@ -760,7 +761,20 @@ onPrivateLeft(() => {
 	sessionRedoBase = 0;
 	undoStack.set([]);
 	redoStack.set([]);
-});
+}
+onPrivateLeft(forgetHistory);
+
+/** The steps as they are now, for an Undo that puts a whole scene back (Clear scene): the returned function brings them
+ * back with it. @returns {() => void} */
+export function holdHistory() {
+	const steps = get(undoStack);
+	const undone = get(redoStack);
+	return () => {
+		forgetHistory();
+		undoStack.set(steps);
+		redoStack.set(undone);
+	};
+}
 
 /** Open the barrier: undo/redo stop at the CURRENT stack tops. */
 export function beginHistorySession() {

@@ -610,17 +610,19 @@ async function snapshotForUndo() {
 /** Clear everything (sceneSwitch's path) and offer the Undo. @param {{id: string, name: string}[]} mods @param {string} text */
 async function clearEverythingUndoable(mods, text) {
 	const before = await snapshotForUndo();
+	const steps = (await import('./history')).holdHistory();
 	await sceneSwitch.clearSceneEverything(mods);
 	// sceneSwitch.unloadModules already says which modules went (with a Modules link)
-	offerClearUndo(before, mods, text);
+	offerClearUndo(before, mods, text, [], steps);
 }
 
 /**
  * @param {any} before the payload to put back (null = nothing to offer)
  * @param {{id: string}[]} mods modules the clear unloaded (re-enabled first)
  * @param {string} text @param {{label: string, action: () => void}[]} [actions]
+ * @param {(() => void) | null} [steps] brings the undo steps of the cleared scene back with it (null = as they are now)
  */
-function offerClearUndo(before, mods, text, actions = []) {
+function offerClearUndo(before, mods, text, actions = [], steps = null) {
 	if (!before) return;
 	offerUndo({
 		id: 'clear-scene',
@@ -630,7 +632,9 @@ function offerClearUndo(before, mods, text, actions = []) {
 		undo: async () => {
 			const { applySession, enableRequired } = await import('./sessions');
 			if (mods.length) await enableRequired(mods, { quiet: true });
+			const putBack = steps ?? (await import('./history')).holdHistory();
 			const ok = await applySession(before, { backup: false, workspace: false, quiet: true });
+			if (ok) putBack();
 			// a load restores notes locally only; the Clear removed them for everyone
 			if (ok) (await import('./annotationsHandler')).broadcastAllAnnotations();
 			return ok;

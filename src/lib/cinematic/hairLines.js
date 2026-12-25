@@ -412,7 +412,7 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 		/** @type {Promise<any>[]} */
 		const all = [];
 		for (const [coat, head] of heads) {
-			if (head.asked || !(coat.visible || coat.takesOver)) continue; // its ribbons first, if they are to be seen
+			if (head.asked || coat.parent !== scene || !(coat.visible || coat.takesOver)) continue; // its ribbons first, if they are to be seen
 			head.asked = true;
 			if (!renderer.compileAsync || renderer.preparesNothing) {
 				head.ready = true;
@@ -422,7 +422,6 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 				clearTimeout(limit);
 				head.ready = true;
 				head.leave?.();
-				head.leave = null;
 			};
 			const limit = setTimeout(done, 8000);
 			const back = forAtlas(camera);
@@ -447,15 +446,17 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 		coat.drawnAsLines = coat.linesComing = false;
 		h.dots.removeFromParent();
 		const leave = () => {
-			h.dots.geometry.attributes = {}; // the coat's own: it still draws with them
-			h.dots.geometry.dispose();
+			const g = h.dots.geometry;
+			if (!coat.giveBack) g.attributes = { position: g.attributes.position }; // the others are the coat's own: it still draws with them
+			g.dispose();
 			h.mat.dispose();
 			h.atlas.dispose();
 			h.numbers.destroy();
+			coat.giveBack?.(); // it is gone: what the preparation put on the card for it since
 		};
+		h.leave = leave; // (again when the preparation ends, should it take longer than the limit)
 		// (its programs are being made for its atlas: taken away under them they came out wrong, and the whole view started again)
-		if (h.asked && !h.ready && !gone) h.leave = leave;
-		else leave();
+		if (!h.asked || h.ready || gone) leave();
 	}
 
 	/** which heads and lights there are, before each picture */

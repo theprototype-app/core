@@ -203,6 +203,128 @@ describe('long hair as lines', () => {
 		t.lines.scan();
 		expect(t.lines.state.heads).toBe(0);
 	});
+	/** What three puts on the card while it prepares, and when it takes it off again (Textures, Geometries, RenderObject): what is asked for after it was given back is made
+	 * again. `gate` holds a preparation where three waits: before each thing, a haircut's ribbons excepted (cinematicView.js hairInOnePiece) */
+	function card(s) {
+		const on = new Map();
+		const put = (key, by, off) => {
+			if (on.has(key)) return;
+			const gone = () => {
+				by.removeEventListener('dispose', gone);
+				for (const k of off?.() ?? [key]) on.delete(k);
+				on.delete(key);
+			};
+			on.set(key, gone);
+			by.addEventListener('dispose', gone);
+		};
+		const c = { asked: 0, held: () => on.size, gate: Promise.resolve() };
+		const textures = (u, names) => names.forEach((k) => u[k]?.value && put(u[k].value, u[k].value));
+		c.bind = (o) => {
+			const coat = o.name === 'hair-points' ? c.coats.find((h) => h.geometry.attributes.aRoot === o.geometry.attributes.aRoot) : (o.strandUniforms && o) || o.parent;
+			textures(coat.strandUniforms, ['hsTex', 'hsCount', 'hsCountB', 'hsLit', ...(o.name === 'hair-points' ? [] : ['hsWas'])]);
+			const g = o.geometry;
+			put(g, g, () => Object.values(g.attributes));
+			for (const a of Object.values(g.attributes)) on.set(a, true);
+			put(o.material, o.material);
+		};
+		s.renderer.compileAsync = async (o) => {
+			c.asked++;
+			const all = [];
+			o.traverse((x) => x.isMesh || x.isPoints ? all.push(x) : 0);
+			for (const x of all) {
+				if (!x.strandUniforms) await c.gate;
+				c.bind(x);
+			}
+		};
+		return c;
+	}
+	/** one head whose lines are on the card, and a new haircut for it that is not prepared yet */
+	async function cutting() {
+		const s = setup();
+		s.renderer.getMRT = () => ({});
+		const c = card(s);
+		c.coats = [s.hair.mesh];
+		c.bind(s.hair.mesh);
+		s.lines.scan();
+		for (let i = 0; i < 3; i++) await tick(), s.picture();
+		const before = c.held();
+		const [head] = s.scene.children;
+		const next = growHair(head, head, hairOf({ length: 0.5, density: 0.05 }), 'pc', 1);
+		s.scene.add(next.mesh);
+		c.coats.push(next.mesh);
+		let go;
+		c.gate = new Promise((r) => (go = r));
+		return { ...s, c, head, next, before, go: async () => (go(), await tick(), await tick()) };
+	}
+	it('a haircut that is replaced while its lines are being prepared leaves nothing on the card', async () => {
+		const s = await cutting();
+		s.lines.scan();
+		s.picture();
+		await tick(); // they are being prepared
+		expect(s.c.asked).toBe(2);
+		s.next.dispose();
+		s.lines.scan();
+		await s.go();
+		expect(s.c.held()).toBe(s.before);
+		s.picture();
+		expect(s.lines.state).toMatchObject({ drawn: 1, failed: false }); // the head beside it keeps its own
+		s.hair.dispose();
+		s.lines.scan();
+		expect(s.c.held()).toBe(0);
+	});
+	it('nor does one that goes before they are asked for, or with the view, or one that takes longer than anybody waits', async () => {
+		const early = await cutting();
+		early.lines.scan();
+		early.picture();
+		early.next.dispose(); // and the next look at the scene comes with the next picture
+		await tick();
+		early.lines.scan();
+		await early.go();
+		expect(early.c.held()).toBe(early.before);
+		expect(early.c.asked).toBe(1);
+		early.hair.dispose();
+
+		const off = await cutting();
+		off.lines.scan();
+		off.picture();
+		await tick();
+		off.next.dispose();
+		off.lines.scan();
+		off.hair.dispose();
+		off.lines.dispose();
+		await off.go();
+		expect(off.c.held()).toBe(0);
+
+		for (const first of ['the limit', 'the cut']) {
+			const slow = await cutting();
+			slow.lines.scan();
+			slow.picture();
+			vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+			slow.lines.render(slow.camera, {});
+			vi.advanceTimersByTime(1);
+			expect(slow.c.asked).toBe(2);
+			if (first === 'the limit') vi.advanceTimersByTime(8100);
+			slow.next.dispose();
+			slow.lines.scan();
+			vi.advanceTimersByTime(8100);
+			vi.useRealTimers();
+			await slow.go();
+			expect(slow.c.held(), first).toBe(slow.before);
+			slow.hair.dispose();
+		}
+	});
+	it('nor one that is replaced while its ribbons and their soft edge are being prepared', async () => {
+		const s = await cutting();
+		expect(s.next.mesh.children.length).toBeGreaterThan(0);
+		s.next.later(() => {}, s.hair.mesh);
+		s.head.onBeforeRender(s.renderer, s.scene, s.camera);
+		await tick();
+		expect(s.c.asked).toBe(2);
+		s.next.dispose();
+		await s.go();
+		expect(s.c.held()).toBe(s.before);
+		s.hair.dispose();
+	});
 	it('a line has a number that fits beside its nearness', () => {
 		for (const links of [100, 250000, 924000, 1400000, 2000000, 4190000]) for (const px of [0.05, 0.5, 1, 3, 20]) {
 			const kids = kidsFor(px, links);

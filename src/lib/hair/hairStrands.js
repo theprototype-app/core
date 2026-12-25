@@ -763,6 +763,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 				if (mrt) renderer.setMRT(mrtWas);
 				renderer.setRenderTarget(before);
 				Promise.allSettled(made).then(() => {
+					if (gone1) giveBack();
 					if (gone1 || stands || !later1 || partsOf.has(kind)) return up();
 					partsOf.set(kind, { edge: false, shadow: false, tell: new Set() });
 					up();
@@ -796,6 +797,21 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		mesh.onBeforeRender = once;
 		return true;
 	}
+	/** What it has on the card. Once more when a preparation ends that began before it was gone: three puts there again whatever it still needs for it. */
+	const giveBack = () => {
+		soaking?.material.dispose();
+		curls?.dispose();
+		geometry.dispose();
+		material.map = null;
+		material.dispose();
+		texture.dispose();
+		textureWas.dispose();
+		fringe?.dispose();
+		inWay.dispose();
+		inWayB?.dispose();
+		litNow?.dispose();
+		for (const d of depths) d.dispose();
+	};
 	/** @type {any[]} */
 	const depths = [];
 	if (strands.castShadow)
@@ -1836,20 +1852,10 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			if (stands && !drawnKinds.get(kind)) partsOf.delete(kind); // its programs go with the last head
 			stands = false;
 			drawnHeads.delete(u);
-			soaking?.material.dispose();
-			curls?.dispose();
-			geometry.dispose();
-			material.map = null;
-			material.dispose();
-			texture.dispose();
-			textureWas.dispose();
-			fringe?.dispose();
-			inWay.dispose();
-			inWayB?.dispose();
-			litNow?.dispose();
+			giveBack();
+			/** @type {any} */ (strands).giveBack = giveBack; // (cinematic/hairLines.js)
 			work?.leave();
 			work = null;
-			for (const d of depths) d.dispose();
 		}
 	};
 }

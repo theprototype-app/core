@@ -14,7 +14,7 @@ import { mergeNodeLibrary, preloadCodeNodesFor, convertToLibrary, nodeLibrary } 
 import { restoreSessionSeed } from './sessionSeedSync.js';
 import { parkAnimatedAtBase, parkedPoseObjects } from './flowRuntime';
 import { scriptBonesPosed } from './sandbox/scripts.js';
-import { shaderGraphsRestore } from './shaderGraph';
+import { shaderGraphs, shaderGraphsRestore } from './shaderGraph';
 import { stripEditOverlays } from './editOverlays';
 import { withTwins, attachTwinsFromGltf } from './ktx2Twins';
 import { restoreGltfNames } from './gltfNames';
@@ -1458,6 +1458,7 @@ export function startAutosave() {
 	// snapshot, so watching the store here adds no import edge — and the edge must
 	// NOT go the other way: autosave <-> animationPreview would be a cycle.
 	animations.subscribe(() => markDirty());
+	shaderGraphs.subscribe(() => markDirty()); // a graph for the whole scene redraws no object
 	// L2: same reasoning one more time — authoring a LOOK touches no object, so
 	// without this a scene's post stack would be in the snapshot and never trigger
 	// one being written ("my grading is gone after a reload")

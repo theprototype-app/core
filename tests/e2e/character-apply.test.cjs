@@ -183,11 +183,11 @@ h.run(async () => {
 		timeout: 20000
 	});
 	// preselect the walk (ThemedSelect is a portaled list; reopen with the source preset instead)
-	await A.page.evaluate(() => window.__tp.test.v1.characterUi.applyClipRequest.set(null));
+	await A.page.evaluate(() => window.__tp.test.v1.characterUi.animationsRequest.set(null));
 	await A.page.waitForTimeout(200);
 	await A.page.evaluate(
 		(rig) =>
-			window.__tp.test.v1.characterUi.openApplyClip({
+			window.__tp.test.v1.characterUi.openAnimations({
 				targets: [rig],
 				src: { lib: 'avatars', clip: 'Walking_A' }
 			}),

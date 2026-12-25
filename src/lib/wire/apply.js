@@ -14,7 +14,7 @@ import { markLatticesDirty } from '$lib/lattice/latticeMark.js'; // 111 deform
 import { noteNodesAskFrom, applyNodesSnapshot, healLibraryFrom, noteNodesSnapshot, applyNodeSync, createFlowNode, moveFlowNode, updateFlowNodeData, deleteFlowNodes, createFlowEdge, deleteFlowEdges, applyFlowCursor, noteLibraryDigest } from '$lib/nodesHandler';
 import { preloadSandboxFor, noteArrivedMessage, noteArrivedPanels } from '$lib/sandbox/preload.js';
 import { applyGraphCreate, applyGraphDelete } from '$lib/flowGraphs';
-import { applyNodeTrigger } from '$lib/flowRuntime';
+import { applyNodeTrigger, noteContactHit } from '$lib/flowRuntime';
 import { applyBurst } from '$lib/particleRuntime';
 import { applyRemoteDuplicate } from '$lib/objectActions';
 import { applyVerts } from '$lib/meshEdit';
@@ -957,6 +957,7 @@ export const APPLY = {
 		deleteFlowEdges(data.ids, data.graphId);
 	},
 	nodetrigger(self, conn, data, dispatch) {
+			noteContactHit(data.id, data.hit); // world sounds: how hard, and on what
 			applyNodeTrigger(data.id, data.t, false, null, data.at ?? null, data.other, true, conn.peer, data.held === 1, data.obj); // 102b-flows: + which object fired. 2.0-int: + a held re-stamp. 2.0-n3b: + who sent it. 134: shared-timestamp pulse (31: + where, for a clap; 36 X6: + the contact's other body)
 	},
 	gettriggers(self, conn, data, dispatch) {

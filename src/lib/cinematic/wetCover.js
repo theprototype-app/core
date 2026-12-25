@@ -85,14 +85,17 @@ export function createWetCover({ W, T, renderer }) {
 		cam.matrixWorld.copy(camera.matrixWorld);
 		cam.matrixWorldInverse.copy(camera.matrixWorldInverse);
 		const was = renderer.getRenderTarget();
+		const outputs = renderer.getMRT();
 		const colour = renderer.getClearColor(new W.Color());
 		const alpha = renderer.getClearAlpha();
 		try {
 			renderer.setRenderTarget(target);
+			renderer.setMRT(null); // while the view is being prepared its outputs are set: none of them is in this picture, and a program without one switched the view off
 			renderer.setClearColor(0x000000, 0);
 			renderer.render(heights, cam);
 		} finally {
 			renderer.setRenderTarget(was);
+			renderer.setMRT(outputs);
 			renderer.setClearColor(colour, alpha);
 		}
 		map.value = target.texture;

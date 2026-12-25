@@ -49,7 +49,8 @@
 // way) so this module stays cheap and cannot participate in an import cycle.
 
 import { writable, get } from 'svelte/store';
-import { idbGet, idbPut } from './idb';
+import { idbPut } from './idb';
+import { readIdb, sayNotRead } from './storedRead.js';
 import { showToast } from '../stores/appStore';
 import { localThumb } from './loadGuardCore.js';
 
@@ -71,6 +72,8 @@ const STORE_KEY = 'explorer:mounts';
 export const mountedVolumes = writable([]);
 
 let loaded = false;
+/** false = the stored mounts could not be read, so nothing may be written over them (`write` refuses) */
+let known = true;
 /** the in-flight load, so a second caller awaits it instead of racing past the flag with
  * an empty store (the `loadExplorer` shape) @type {Promise<void> | null} */
 let loading = null;
@@ -112,26 +115,36 @@ function persist(list) {
  * @returns {Promise<void>}
  */
 function write(fn) {
+	if (!known) return Promise.resolve();
 	/** @type {MountedVolume[]} */
 	let next = [];
 	mountedVolumes.update((list) => (next = fn(list)));
 	return persist(next);
 }
 
+/** A read that failed is tried again by the next caller. @returns {Promise<void>} */
 export async function loadMountedVolumes() {
 	if (typeof indexedDB === 'undefined') return;
 	if (loaded) return loading ?? undefined;
 	loaded = true;
 	loading = (async () => {
 		try {
-			const stored = await idbGet(STORE_KEY);
+			const { ok, value: stored } = await readIdb(STORE_KEY);
+			known = ok;
+			if (!ok) {
+				loaded = false;
+				sayNotRead('your mounted projects');
+				return;
+			}
 			if (Array.isArray(stored) && stored.some((v) => v?.items?.some((/** @type {any} */ i) => i?.blob && !(i.blob instanceof Blob)))) {
 				const { unpackRowBlobs } = await import('./explorer');
 				for (const v of stored) unpackRowBlobs(v?.items);
 			}
 			if (Array.isArray(stored)) mountedVolumes.set(stored.map(normalizeVolume));
 		} catch (error) {
+			known = loaded = false; // read, but not usable here: the stored rows stay as they are
 			console.log('mounts load failed', error);
+			return;
 		}
 		// fork 3: the source of a mount is a session record the user can delete from the
 		// Sessions manager at any time. A row whose source has gone is marked UNAVAILABLE
@@ -297,6 +310,10 @@ export async function mountVolume(sessionId) {
 	const id = String(sessionId ?? '').trim();
 	if (!id) return null;
 	await loadMountedVolumes();
+	if (!known) {
+		sayNotRead('your mounted projects');
+		return null;
+	}
 	const already = get(mountedVolumes).find((v) => v.sessionId === id);
 	if (already) {
 		showToast('"' + already.name + '" is already mounted');
@@ -380,6 +397,7 @@ export async function refreshVolume(id) {
  * an item whose source record has gone is rendered as unavailable rather than dropped.
  */
 export async function revalidateVolumes() {
+	if (!known) return loadMountedVolumes(); // the read failed earlier: try it again (it comes back here)
 	const list = get(mountedVolumes);
 	if (!list.length) return;
 	const { getSession } = await import('./sessions');

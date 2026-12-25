@@ -256,7 +256,8 @@ void hsStrand() {
 		p = hsCell(0, aGuide.x) + M * aRoot + way * t + bend * t * t;
 		T = normalize(way + bend * 2.0 * t + up * 1e-6);
 	}
-	vec4 skin = fine || hsSkullWide.w <= 0.0 ? vec4(up, 0.0) : hsOff(p);
+	float clearOf = 0.1 * hsTall + 2.2 * radius;
+	vec4 skin = fine || hsSkullWide.w <= 0.0 ? vec4(up, 0.0) : hsOff(p, up, clearOf);
 	vec3 swing = vec3(0.0);
 	float grow = 0.0, open = 1.0;
 	if (radius > 0.0) {
@@ -268,9 +269,10 @@ void hsStrand() {
 		swing = hsLies(skin, (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow, open, 1.0 + 0.6 * hsWet);
 		T = normalize(T * reach + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * hsForm.w, open, 1.0 + 0.6 * hsWet));
 	}
-	if (!fine) { // it slides over the head (hairShader.js)
+	p += swing;
+	if (!fine && skin.w < clearOf) { // it slides over the head (hairShader.js)
 		vec3 over = hsOver(skin, swing, radius * grow * open, high, hsTall) * smoothstep(0.0, 0.08, t);
-		p += swing + over;
+		p += over;
 		T = normalize(T - skin.xyz * min(0.0, dot(T, skin.xyz)) * smoothstep(0.0, 0.012 * hsTall, length(over)));
 	}
 	vec3 toEye = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : cameraPosition - p;

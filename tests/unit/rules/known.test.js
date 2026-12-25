@@ -202,7 +202,7 @@ const dropPicture = async () => {
 	return plane.uuid;
 };
 const placeOf = (o) => (o ? o.position.toArray().join() : 'absent');
-open('RQ4-15 a picture dropped in the scene stands at the same place for the other person', /0,0,0/, async () => {
+works('RQ4-15 a picture dropped in the scene stands at the same place for the other person', async () => {
 	W.out.length = 0;
 	const id = await dropPicture();
 	for (const m of W.out.splice(0)) if (m.type === 'object') B.receive(m);
@@ -226,13 +226,13 @@ const moveNow = () => {
 	o.position.set(5, 5, 5);
 	W.history.recordTransform({ uuid: box, before, after: pose() });
 };
-open('RQ4-16 moved, then deleted with no frame between: undo puts it back where it was', /5,5,5 ->/, async () => {
+works('RQ4-16 moved, then deleted with no frame between: undo puts it back where it was', async () => {
 	moveNow();
 	expect(W.act.deleteObjectsByUuid([box])).toBe(1);
 	await undo();
 	return placeOf(get(box)) === '5,5,5' ? [] : ['5,5,5 -> ' + placeOf(get(box))];
 });
-open('RQ4-16 copied, undone and redone with no frame between: the copy stands beside the first one', /2.5,0.5,0.5 ->/, async () => {
+works('RQ4-16 copied, undone and redone with no frame between: the copy stands beside the first one', async () => {
 	const copy = W.act.duplicateObject(box).uuid;
 	expect(placeOf(get(copy))).toBe('2.5,0.5,0.5');
 	W.history.undo();

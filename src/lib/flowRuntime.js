@@ -1020,8 +1020,7 @@ function updateAttachSockets(pairs) {
  * @param {string} uuid @param {string} id @param {string} name
  */
 function fireAnimState(uuid, id, name) {
-	nodes.forEach((node) => {
-		if (node.type !== 'onanimstate') return;
+	idx().ofType('onanimstate').forEach((node) => {
 		const wanted = String(node.data?.state ?? '').trim().toLowerCase();
 		if (wanted && wanted !== String(name).toLowerCase() && wanted !== String(id).toLowerCase()) return;
 		if (!reachesObjectSelector(node.id, uuid) && implicitOwnerOf(node) !== uuid) return;
@@ -1187,20 +1186,7 @@ function sensorUnscoped(node, uuid, other) {
 }
 
 /** @param {string} startId */
-function reachesAnyObjectSelector(startId) {
-	const seen = new Set([startId]);
-	const stack = [startId];
-	while (stack.length) {
-		const cur = stack.pop();
-		for (const edge of edges) {
-			if (edge.source !== cur || seen.has(edge.target)) continue;
-			if (nodeById(nodes, edge.target)?.type === 'objectselector') return true;
-			seen.add(edge.target);
-			stack.push(edge.target);
-		}
-	}
-	return false;
-}
+const reachesAnyObjectSelector = (startId) => idx().selectorsPast(startId).length > 0;
 
 /** 2.0-n3b: contactPasses for a node with no sensor of its own — the filter may name EITHER party (the sensor
  * that was entered, or what entered it) @param {any} data @param {string} uuid @param {string} other */
@@ -3260,29 +3246,12 @@ let freshFired = /** @type {{id: string, uuid: string} | null} */ (null);
 
 /** the many-target selectors a trigger reaches (walking forward, as reachesObjectSelector does) @param {string} startId @returns {string[]} */
 function manySelectorsReached(startId) {
-	/** @type {string[]} */
-	const out = [];
-	const seen = new Set([startId]);
-	const stack = [startId];
-	while (stack.length) {
-		const cur = stack.pop();
-		for (const edge of edges) {
-			if (edge.source !== cur || seen.has(edge.target)) continue;
-			seen.add(edge.target);
-			const target = nodeById(nodes, edge.target);
-			if (target?.type === 'objectselector') {
-				if (isManySelector(target.data)) out.push(target.id);
-				continue;
-			}
-			stack.push(edge.target);
-		}
-	}
-	return out;
+	return idx().selectorsPast(startId).filter((s) => isManySelector(s.data)).map((s) => s.id);
 }
 
 /** is anything listening for WHICH object fired this trigger? (else nothing is recorded or sent) @param {string} nodeId */
 function firedWanted(nodeId) {
-	for (const edge of edges) if (edge.source === nodeId && nodeById(nodes, edge.target)?.type === 'firedobject') return true;
+	for (const edge of idx().wiresOut(nodeId)) if (nodeById(nodes, edge.target)?.type === 'firedobject') return true;
 	return manySelectorsReached(nodeId).length > 0;
 }
 
@@ -4213,8 +4182,7 @@ function nextTriggerLog(map, nodeId, t, walkId, walkHandle, touched) {
 	// this function runs on every peer from the SAME replicated stamp, so the
 	// derived state agrees without being sent. What it costs is a late joiner,
 	// whose trigger log starts empty; each case below says what that means for it.
-	edges.forEach((edge) => {
-		if (edge.source !== walkId) return;
+	idx().wiresOut(walkId).forEach((edge) => {
 		if (walkHandle !== null && (edge.sourceHandle ?? null) !== walkHandle) return;
 		const target = nodeById(nodes, edge.target);
 		if (!target) return;
@@ -4240,8 +4208,8 @@ function nextTriggerLog(map, nodeId, t, walkId, walkHandle, touched) {
 }
 
 /** Does a downstream Object Selector targeting `uuid` sit anywhere past `startId`?
- * Follows outgoing edges through intermediate nodes (e.g. On Click -> Particles ->
- * Object Selector), so a trigger wired THROUGH an effect node still fires on the
+ * Follows outgoing edges through intermediate nodes (flowTickIndex.selectorsPast: On Click -> Particles ->
+ * Object Selector; walked once per graph), so a trigger wired THROUGH an effect node still fires on the
  * click of the object that effect targets. @param {string} startId @param {string} uuid */
 function reachesObjectSelector(startId, uuid) {
 	// 31 (Stars Room S4): a spawned COPY answers to its template's selectors — a Spawn's
@@ -4251,22 +4219,8 @@ function reachesObjectSelector(startId, uuid) {
 	// 92-correct row 2: a node in the template's OWN flow reaches the copy through the copy's instance
 	// of it (copyGraphs.js) — matching here too would run the template's chain for a copy's event
 	if (from && nodeById(nodes, startId)?.__graph === from) from = null;
-	const seen = new Set([startId]);
-	const stack = [startId];
-	while (stack.length) {
-		const cur = stack.pop();
-		for (const edge of edges) {
-			if (edge.source !== cur || seen.has(edge.target)) continue;
-			const target = nodeById(nodes, edge.target);
-			// an Object Selector is a sink — check its target, don't traverse past it
-			if (target?.type === 'objectselector') {
-				if (selectorHas(target, uuid) || (from && selectorHas(target, from))) return true; // 102b-flows: or a member of its set
-				continue;
-			}
-			seen.add(edge.target);
-			stack.push(edge.target);
-		}
-	}
+	// 102b-flows: or a member of its set
+	for (const s of idx().selectorsPast(startId)) if (selectorHas(s, uuid) || (from && selectorHas(s, from))) return true;
 	return false;
 }
 
@@ -4279,8 +4233,7 @@ function reachesObjectSelector(startId, uuid) {
  * @param {string} uuid
  */
 export function fireAnimFinished(/** @type {string} */ uuid) {
-	nodes.forEach((node) => {
-		if (node.type !== 'animfinished') return;
+	idx().ofType('animfinished').forEach((node) => {
 		if (!reachesObjectSelector(node.id, uuid) && implicitOwnerOf(node) !== uuid) return;
 		noteFired(node, uuid); // 102b-flows: local on every peer, like the pulse
 		applyNodeTrigger(node.id, syncedNow(), false);
@@ -4297,8 +4250,7 @@ export function fireAnimFinished(/** @type {string} */ uuid) {
  * @param {string} uuid @param {string} name
  */
 export function fireAnimMarker(uuid, name) {
-	nodes.forEach((node) => {
-		if (node.type !== 'animmarker') return;
+	idx().ofType('animmarker').forEach((node) => {
 		const wanted = String(node.data?.name ?? '').trim();
 		if (wanted && wanted.toLowerCase() !== String(name).trim().toLowerCase()) return;
 		if (!reachesObjectSelector(node.id, uuid) && implicitOwnerOf(node) !== uuid) return;
@@ -4392,6 +4344,8 @@ export function fireModuleTrigger(type, match, opts) {
 /** NODE-01 part A: the event sources an object click / a player grab pulses, from their definitions (`trigger.on`) */
 const CLICK_SOURCE_TYPES = new Set(coreTriggerTypes('on', 'click'));
 const GRAB_SOURCE_TYPES = new Set(coreTriggerTypes('on', 'grab'));
+const isClickSource = (/** @type {any} */ type) => CLICK_SOURCE_TYPES.has(type);
+const isGrabSource = (/** @type {any} */ type) => GRAB_SOURCE_TYPES.has(type);
 
 /** @param {string} uuid */
 export function fireObjectClick(uuid) {
@@ -4404,8 +4358,7 @@ export function fireObjectClick(uuid) {
 			console.warn('click hook:', error);
 		}
 	}
-	nodes.forEach((node) => {
-		if (!CLICK_SOURCE_TYPES.has(node.type)) return; // NODE-01 part A: `trigger.on: 'click'` (families/triggers.js)
+	idx().where('click', isClickSource).forEach((node) => { // NODE-01 part A: `trigger.on: 'click'` (families/triggers.js)
 		// H1: an unwired OnClick inside the clicked object's own graph also fires
 		if (reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid) {
 			if (nodeTriggerOf(node.type)?.check) noteCheck(node.id, { who: objectNameOf(uuid) ?? 'an object', fired: true }); // 78 F26
@@ -4428,8 +4381,7 @@ export function fireObjectClick(uuid) {
  */
 export function fireObjectGrab(uuid) {
 	let fired = 0;
-	nodes.forEach((node) => {
-		if (!GRAB_SOURCE_TYPES.has(node.type)) return; // NODE-01 part A: `trigger.on: 'grab'`
+	idx().where('grab', isGrabSource).forEach((node) => { // NODE-01 part A: `trigger.on: 'grab'`
 		if (reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid) {
 			noteFired(node, uuid); // 102b-flows
 			applyNodeTrigger(node.id, syncedNow(), replicatesPulse(node));
@@ -4467,24 +4419,9 @@ export function hoverTargetUuids() {
 		const owner = implicitOwnerOf(node);
 		if (owner) set.add(owner);
 		// every Object Selector the node reaches (directly or through a Hover Animate)
-		const seen = new Set([node.id]);
-		const stack = [node.id];
-		while (stack.length) {
-			const cur = stack.pop();
-			for (const edge of edges) {
-				if (edge.source !== cur || seen.has(edge.target)) continue;
-				const target = nodeById(nodes, edge.target);
-				seen.add(edge.target);
-				if (target?.type === 'objectselector') {
-					if (isManySelector(target.data)) {
-						dyn = true; // 102b-flows: a set follows the scene, so this cache lasts one tick
-						for (const u of selectorTargets(target)) set.add(u);
-						continue;
-					}
-					const sel = target.data?.selected;
-					if (sel && sel !== '-None-' && !muted.includes(sel)) set.add(sel);
-				} else stack.push(edge.target);
-			}
+		for (const target of idx().selectorsPast(node.id)) {
+			if (isManySelector(target.data)) dyn = true; // 102b-flows: a set follows the scene, so this cache lasts one tick
+			for (const u of selectorTargets(target)) set.add(u);
 		}
 	}
 	hoverTargetCache = { nodes, edges, set, epoch: dyn ? selectorEpoch : -1 };
@@ -4530,8 +4467,7 @@ export function fireObjectHover(uuid, phase) {
 	let fired = 0;
 	const now = syncedNow();
 	const ctx = runtimeCtx();
-	for (const node of nodes) {
-		if (node.type !== 'onhover') continue;
+	for (const node of idx().ofType('onhover')) {
 		const on = node.data?.on ?? 'enter';
 		const wants = phase === 'enter' ? on === 'enter' || on === 'over' : phase === 'over' ? on === 'over' : on === 'leave';
 		if (!wants) continue;
@@ -4569,21 +4505,11 @@ function watchedObjectsOf(node) {
 	const set = new Set();
 	const owner = implicitOwnerOf(node);
 	if (owner) set.add(owner);
-	const seen = new Set([node.id]);
-	const stack = [node.id];
-	while (stack.length) {
-		const cur = stack.pop();
-		for (const edge of edges) {
-			if (edge.source !== cur || seen.has(edge.target)) continue;
-			seen.add(edge.target);
-			const target = nodeById(nodes, edge.target);
-			if (target?.type === 'objectselector') {
-				if (isManySelector(target.data)) for (const u of selectorTargets(target)) set.add(u); // 102b-flows
-				else {
-					const sel = target.data?.selected;
-					if (sel && sel !== '-None-') set.add(sel);
-				}
-			} else stack.push(edge.target);
+	for (const target of idx().selectorsPast(node.id)) {
+		if (isManySelector(target.data)) for (const u of selectorTargets(target)) set.add(u); // 102b-flows
+		else {
+			const sel = target.data?.selected;
+			if (sel && sel !== '-None-') set.add(sel);
 		}
 	}
 	return [...set];
@@ -4789,8 +4715,7 @@ function doorPosesOf(data, base, relative = false) {
 
 /** 141.9892: does `anim` reach `uuid` through a tag / group / name selector (selectorHas, the 102b-flows test)? @param {any} anim @param {string} uuid */
 function viaManySelector(anim, uuid) {
-	for (const edge of edges) {
-		if (edge.source !== anim.id) continue;
+	for (const edge of idx().wiresOut(anim.id)) {
 		const sel = nodeById(nodes, edge.target);
 		if (sel?.type === 'objectselector' && isManySelector(sel.data) && selectorHas(sel, uuid)) return true;
 	}
@@ -4878,8 +4803,8 @@ export function toggleAnimDebug(nodeId) {
  * fireObjectClick fires by — the VR hover tap and the sweep ask it before touching
  * anything. @param {string} uuid @returns {boolean} */
 export function objectHasOnClick(uuid) {
-	return nodes.some(
-		(node) => CLICK_SOURCE_TYPES.has(node.type) && (reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid)
+	return idx().where('click', isClickSource).some(
+		(node) => reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid
 	) || !!sitSpotFor(uuid); // 85 I3: a seat takes the click too
 }
 
@@ -4894,8 +4819,7 @@ export function registerClickHook(fn) {
 /** 85 I3: the Sit Spot node on `uuid` (its data), or null — the kinematicGrab shape @param {string} uuid */
 export function sitSpotFor(uuid) {
 	if (!uuid || muted.includes(uuid)) return null;
-	for (const node of nodes) {
-		if (node.type !== 'sitspot') continue;
+	for (const node of idx().ofType('sitspot')) {
 		const t = node.data?.target;
 		if ((typeof t === 'string' && t === uuid) || implicitOwnerOf(node) === uuid || reachesObjectSelector(node.id, uuid)) return node.data ?? {};
 	}
@@ -4930,8 +4854,7 @@ export function objectHasHoverHighlight(uuid) {
  */
 export function fireObjectImpact(uuid, down, otherUuid = '', speed = down, contact = null) {
 	const ctx = runtimeCtx();
-	nodes.forEach((node) => {
-		if (node.type !== 'onimpact') return;
+	idx().ofType('onimpact').forEach((node) => {
 		const data = resolveInputs(node, nodes, edges, syncedNow(), ctx);
 		const strength = impactStrengthFor(data.direction, down, speed ?? null);
 		if (strength === null || strength < num(data.minStrength ?? 0)) return;
@@ -4982,8 +4905,7 @@ export function fireObjectHit(hit, local) {
 	const stamp = stampFromWallClock(hit.at);
 	const speed = Number.isFinite(hit.speed) ? hit.speed : 0;
 	let fired = 0;
-	nodes.forEach((node) => {
-		if (node.type !== 'onhit') return;
+	idx().ofType('onhit').forEach((node) => {
 		if (!(reachesObjectSelector(node.id, hit.uuid) || implicitOwnerOf(node) === hit.uuid)) return;
 		const data = resolveInputs(node, nodes, edges, syncedNow(), ctx);
 		if (speed < num(data.minSpeed ?? 0)) return;
@@ -5012,8 +4934,7 @@ export function fireObjectHit(hit, local) {
  */
 export function fireObjectRest(uuid, resting) {
 	const ctx = runtimeCtx();
-	nodes.forEach((node) => {
-		if (node.type !== 'onrest') return;
+	idx().ofType('onrest').forEach((node) => {
 		if (!(reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid)) return;
 		const key = node.id + '|' + uuid;
 		if (resting <= 0) {
@@ -5078,8 +4999,7 @@ export function fireHudButton(elementId) {
  */
 function fireSensorEdge(type, uuid, otherUuid) {
 	const ctx = runtimeCtx();
-	nodes.forEach((node) => {
-		if (node.type !== type) return;
+	idx().ofType(type).forEach((node) => {
 		const scoped = reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid;
 		// 2.0-n3b (N3a health-respawn): a SCENE-graph On Enter whose output reaches no Object Selector has no
 		// sensor of its own and could never fire. It listens to every sensor now; a wired filter narrows it to

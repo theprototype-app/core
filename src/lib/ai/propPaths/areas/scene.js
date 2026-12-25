@@ -12,6 +12,7 @@ import { PHYSICS_MATERIALS } from '$lib/physics';
 import { DEFAULT_FLUID_BUDGET } from '$lib/sim/fluidEmitterCore.js';
 import { writeScenePhysics } from './scenePhysicsHistory.js';
 import { embedSettings, pendingOrigins, setEmbedSettings, prepareOrigins, EMBED_NAMES_MAX, EMBED_NAME_MAX } from '$lib/embedSettings.js'; // 107b-int-1: static, inside the lazy propPaths chunk
+import { visitorsOf } from '$lib/playVisitors.js';
 import { SCENE_PHYSICS_FIELDS, SCENE_PLAY_FIELDS, readPatch, fieldDefs, flyChoiceOf, materialPresetOf, physicsPartial, playPartial } from './sceneFieldsCore.js';
 
 /** @param {any} obj @param {string} path */
@@ -36,6 +37,7 @@ function playValue(path) {
 	if (path === 'play.walker') return play?.walker === true;
 	if (path === 'play.reach') return play?.reach ?? null;
 	if (path === 'play.spawn') return play?.spawn ?? null;
+	if (path.startsWith('play.visitors.')) return at(visitorsOf(play), path.slice('play.visitors.'.length));
 	return at(play, path.slice('play.'.length));
 }
 

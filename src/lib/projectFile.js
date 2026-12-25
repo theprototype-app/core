@@ -1080,6 +1080,41 @@ export async function openProject(buffer) {
 	return counts;
 }
 
+/**
+ * Sessions > Open project: a saved entry replaces the scene AND the library. The library leaves only once the load
+ * really goes ahead (every question answered, the backup written), and a load that stops or fails after that puts
+ * it and the project back as they were.
+ * @param {string} id @param {string} name @returns {Promise<boolean>} true = the project is open
+ */
+export async function openSavedProject(id, name) {
+	await loadExplorer();
+	// dynamic, as in exportProjectFromSession
+	const { requestLoadSession } = await import('./sessions');
+	/** @type {Awaited<ReturnType<typeof detachLibrary>> | null} */
+	let old = null;
+	const before = get(projectManifest);
+	let applied = false;
+	try {
+		applied = await requestLoadSession(id, {
+			beforeApply: async (/** @type {any} */ payload) => {
+				old = await detachLibrary();
+				// not replicated: the room was just left. The scenes come with their versions (absent in an older entry)
+				manifestRestore(normalizeManifest({ name, scenes: payload?.library?.scenes ?? {} }), false);
+			}
+		});
+	} catch (error) {
+		console.error('Open project failed', error);
+		showToast('Could not open that project.' + (old ? ' Your Explorer is as it was.' : ''));
+	}
+	const taken = /** @type {Awaited<ReturnType<typeof detachLibrary>> | null} */ (old);
+	if (applied) await taken?.commit();
+	else if (taken) {
+		await taken.rollback();
+		manifestRestore(before, false);
+	}
+	return applied;
+}
+
 /** The file's last-open scene, when the file still holds that scene. @param {any} doc @returns {string | null} */
 export function lastSceneOf(doc) {
 	const last = typeof doc?.lastScene === 'string' ? doc.lastScene : '';

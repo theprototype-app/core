@@ -521,7 +521,8 @@ let pendingProposal = null;
 /** Load a session — solo applies immediately, with peers it becomes a proposal
  * every connected peer must accept.
  * @param {string} id
- * @param {{job?: any}} [opts] 36 F20: a claim the caller already opened
+ * @param {{job?: any, beforeApply?: (payload: any) => Promise<void>}} [opts] 36 F20: a claim the caller already
+ *   opened; `beforeApply`: see requestLoadPayload
  * @returns {Promise<boolean>} true when the load APPLIED NOW (solo path); false when
  *   it became a proposal (or the session was missing) — 21-G8's "opened as the
  *   current scene, unsaved" marker only makes sense for a load that actually happened */
@@ -533,7 +534,7 @@ export async function requestLoadSession(id, opts = {}) {
 		endLoad(job);
 		return false;
 	}
-	return requestLoadPayload(payload, { job });
+	return requestLoadPayload(payload, { job, beforeApply: opts.beforeApply });
 }
 
 /**
@@ -605,21 +606,23 @@ async function confirmSceneSize(payload) {
 }
 
 /** @param {any} payload @returns {Promise<boolean>} see the block comment above
- * @param {{backup?: boolean, quiet?: boolean, job?: any, afterApply?: () => void, outcome?: {stopped?: string, proposed?: boolean}}} [opts] applySession's, carried through a proposal too
+ * @param {{backup?: boolean, quiet?: boolean, job?: any, beforeApply?: (payload: any) => Promise<void>, afterApply?: () => void, outcome?: {stopped?: string, proposed?: boolean}}} [opts] applySession's, carried through a proposal too
  * (36 B14: a checkpoint restore cuts its own backup into the timeline, so it asks for none here).
  * 36 F20: `job` = the claim the click opened (absent = claimed here); every await below is
  * followed by `isLive(job)` — a click that a newer load superseded never applies.
  * 64-2d: `afterApply` runs once the payload REALLY applied here — at once when alone, after
  * every peer accepted when it went out as a proposal (the return value is false then).
  * 141.2: `outcome` (filled in) tells the false returns apart: `stopped` = the reason the load
- * stopped before changing anything (BACKUP_NOT_SAVED), `proposed` = it went out to the room */
+ * stopped before changing anything (BACKUP_NOT_SAVED), `proposed` = it went out to the room.
+ * `beforeApply` (solo loads) runs once every question is answered and the backup is written, right before the scene
+ * is replaced: what a caller replaces WITH the scene (Open project's library) is untouched by a load that stops earlier */
 export async function requestLoadPayload(payload, opts = {}) {
 	if (!payload) {
 		if (opts.job) endLoad(opts.job);
 		return false;
 	}
 	const job = opts.job ?? claimLoad(payload.name ?? 'scene');
-	const { job: _claim, afterApply, outcome, ...applyOpts } = opts;
+	const { job: _claim, afterApply, outcome, beforeApply, ...applyOpts } = opts;
 	/** @param {boolean} go */
 	const stillGo = (go) => {
 		if (go && isLive(job)) return true;
@@ -673,6 +676,15 @@ export async function requestLoadPayload(payload, opts = {}) {
 			return false;
 		}
 		if (!stillGo(true)) return false;
+		if (beforeApply) {
+			try {
+				await beforeApply(payload);
+			} catch (error) {
+				endLoad(job);
+				throw error;
+			}
+			if (!stillGo(true)) return false;
+		}
 		moduleSwitch.run();
 		const run = (/** @type {any} */ more = {}) => applySession(payload, { ...applyOpts, ...more, backup: false, backedUp: applyOpts.backup ?? true, job });
 		// DYNAMIC: levels imports this module

@@ -1,5 +1,6 @@
 // 204: how an animal moves over the ground in the app. Red on 2.8.0: there it slid at slow speeds, at every start and at every stop.
 import { describe, it, expect } from 'vitest';
+import { Vector3 } from 'three';
 import { animal, walk, slides, LEGS } from './helpers/creatureWalker.js';
 import { normalizeAnimGraph } from '../../src/lib/tpanim/animGraph.js';
 
@@ -70,6 +71,43 @@ describe.each(['wolf', 'cat'])('a %s over the ground', (name) => {
 		const p = walk(A, () => 0.3, 7), r = slides(p, A.H, 2);
 		expect(p.at(-1)?.w).toEqual({ Walk: 1 });
 		expect(r.pairs).toBeGreaterThan(20);
+	});
+});
+
+/** what real animals do (plan 204, materials/creature-walk/README.md); only what we could measure on them */
+const REAL = {
+	wolf: { stride: [0.9, 1.05], front: [0.66, 0.76], hind: [0.62, 0.7], nose: [-0.16, 0] },
+	cat: { stride: [0.74, 0.86], front: [0.56, 0.64], hind: [0.52, 0.6], nose: [-0.12, 0.05] }
+};
+describe.each(/** @type {['wolf' | 'cat', any][]} */ (Object.entries(REAL)))('the walk of a %s beside a real one', (name, real) => {
+	const A = animal(name), back = A.H * 1.28, v = new Vector3(), w = new Vector3();
+	const yaw = (/** @type {string} */ a, /** @type {string} */ b) => (A.by[a].getWorldPosition(v), A.by[b].getWorldPosition(w), Math.atan2(w.z - v.z, w.x - v.x));
+	const lean = (/** @type {string} */ e) => (A.by[e + 'UpperL'].getWorldPosition(v), A.by[e + 'UpperR'].getWorldPosition(w), Math.atan2(v.y - w.y, w.z - v.z));
+	const pictures = walk(A, () => A.blend.walkSpeed, 10, { fps: 60, seen: () => ({ hips: Math.atan2(...(/** @type {[number, number]} */ ((A.by.HUpperL.getWorldPosition(v), A.by.HUpperR.getWorldPosition(w), [v.x - w.x, w.z - v.z])))), tail: yaw('Tail2', 'Tail1'), tip: yaw('Tail5', 'Tail4'), chest: lean('F'), rump: lean('H'), nose: A.by.Head.localToWorld(v.copy(A.nose.at)).x }) }).filter((p) => p.t > 3);
+	/** size and place in the stride of the once-a-stride part @param {string} k */
+	const wave = (k) => {
+		let c = 0, s = 0;
+		const mean = pictures.reduce((a, p) => a + p.more[k], 0) / pictures.length;
+		for (const p of pictures) (c += (p.more[k] - mean) * Math.cos(2 * Math.PI * p.stride)), (s += (p.more[k] - mean) * Math.sin(2 * Math.PI * p.stride));
+		return { size: (2 * Math.hypot(c, s)) / pictures.length, at: Math.atan2(s, c) / (2 * Math.PI) };
+	};
+	const between = (/** @type {number} */ x, /** @type {number[]} */ [a, b], what = '') => (expect(x, what).toBeGreaterThan(a), expect(x, what).toBeLessThan(b));
+
+	it('takes as long, and keeps its paws down as long', () => {
+		between(A.durations.Walk / A.blend.strides.walk, real.stride);
+		for (const l of LEGS) between(pictures.filter((p) => p.paw[l][1] < A.H * 0.006).length / pictures.length, l[0] === 'F' ? real.front : real.hind, l);
+	});
+	it('the front paws land just behind the nose', () => {
+		let n = 0;
+		for (let i = 1; i < pictures.length; i++) for (const l of ['FL', 'FR']) if (pictures[i].paw[l][1] < A.H * 0.006 && pictures[i - 1].paw[l][1] >= A.H * 0.006) n++, between((pictures[i].paw[l][0] - pictures[i].more.nose) / back, real.nose, l);
+		expect(n).toBeGreaterThan(5);
+	});
+	it('the chest leans against the hips, and the tail follows the hips, its end later still', () => {
+		expect(wave('chest').size).toBeGreaterThan(0.04);
+		expect(wave('rump').size).toBeGreaterThan(0.08);
+		const late = (/** @type {string} */ a, /** @type {string} */ b) => (((wave(a).at - wave(b).at) % 1) + 1) % 1;
+		between(late('tail', 'hips'), [0.02, 0.25], 'root after the hips');
+		between(late('tip', 'tail'), [0.05, 0.5], 'end after the root');
 	});
 });
 

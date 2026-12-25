@@ -48,9 +48,11 @@ h.run(async () => {
 	h.check(!marked.error, '2. update_objects marks the door: ' + short(marked));
 	await h.eventually(() => held(A.page, door), (v) => v === both(null, { reach: 2, once: true }), '2. the host has the mark', 20000);
 
-	const asked = set('scene', { 'play.visitors.mode': 'marked', 'play.visitors.wait': 2 });
-	await h.approveButton(A.page).click({ timeout: 20000 }).catch(() => {}); // a setting of the whole scene may ask
-	const ruled = await asked;
+	const asked = (await set('scene', { 'play.visitors.mode': 'marked', 'play.visitors.wait': 2 })).updated?.[0];
+	h.check(asked?.needsConfirm === true && !!asked.confirmId, '3. the rule of the game asks the host first: ' + short(asked));
+	h.check((await held(A.page, door)) === both(null, { reach: 2, once: true }), '3. nothing has changed before Allow');
+	await A.page.locator('.tp-toast', { hasText: 'play.visitors.mode' }).getByRole('button', { name: 'Allow', exact: true }).click({ timeout: 30000 });
+	const ruled = json(await call(B.client, 'update_objects', { updates: [{ uuid: 'scene', confirmId: asked.confirmId, wait: 30 }] }));
 	const all = both({ mode: 'marked', reach: 3, wait: 2 }, { reach: 2, once: true });
 	await h.eventually(() => held(A.page, door), (v) => v === all, '3. the host has the rule of the game: ' + short(ruled), 20000);
 	const wide = await set('scene', { 'play.visitors.reach': 500 });

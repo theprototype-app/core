@@ -33,7 +33,7 @@ describe('the scene field table', () => {
 	test('one row per key, every column filled from its set', () => {
 		const keys = SCENE_FIELDS.map((row) => row.key);
 		expect(new Set(keys).size).toBe(keys.length);
-		expect(keys.length).toBe(45);
+		expect(keys.length).toBe(46);
 		for (const row of SCENE_FIELDS) {
 			expect(['always', 'null', 'set', 'read'], row.key).toContain(row.write); // 'read': older files hold it, 2.0 never writes it
 			expect(['same', 'own', 'no'], row.key).toContain(row.autosave);
@@ -144,7 +144,7 @@ describe('the readers of the table', () => {
 	test('every field the builder writes is a key of the capture or of the builder itself', () => {
 		const builder = fnBody(sessions, 'export function buildSessionPayload(');
 		const text = fnBody(capture, 'export function captureSceneFields(') + builder;
-		const elsewhere = ['gameId', 'parentGameId', 'template', 'chat', 'library', 'sharedGeometries', 'nodeDefs']; // gameFields() and the writers named in their rows; nodeDefs is read only (step U09)
+		const elsewhere = ['gameId', 'parentGameId', 'template', 'chat', 'library', 'sharedGeometries', 'sharedPictures', 'nodeDefs']; // gameFields() and the writers named in their rows; nodeDefs is read only (step U09)
 		const missing = SCENE_FIELDS.filter((row) => row.write !== 'read' && !elsewhere.includes(row.key) && !new RegExp('^\\t+' + row.key + '[:,]', 'm').test(text)).map((row) => row.key);
 		expect(missing).toEqual([]);
 		expect(text).toContain('gameFields()');

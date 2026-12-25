@@ -57,7 +57,9 @@ export const SESSION_FORMAT = 1;
 // blocks of a file below 7). An older reader keeps reading the hint first, so it sees the same colliders.
 // 67 S2: 8 = a file may carry `scenePanels` (the scene's own tool windows). An older reader ignores the field and
 // opens the scene without them.
-export const SESSION_FORMAT_MINOR = 8;
+// 9 = a file may carry `sharedPictures` (repeated pictures saved once, see sharedPictures.js). An older reader shows
+// the plain colour where a repeated picture was.
+export const SESSION_FORMAT_MINOR = 9;
 
 /** `minor` of a step that decides from the payload's shape (see the header) */
 export const SHAPE = 'shape';

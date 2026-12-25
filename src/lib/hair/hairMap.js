@@ -162,22 +162,32 @@ const REGION = {
 	all: () => 1,
 	roots: (_, t) => partOf('roots', t, 0, 1),
 	tips: (_, t) => partOf('tips', t, 0, 1),
-	/** what the top hair hangs over */
-	inside: (w) => 1 - smooth(0.15, 0.55, w[1]),
+	/** what the top hair hangs over. Its upper edge is soft both ways, down the head and along each hair: a level line showed across the back */
+	inside: (w, t) => (1 - smooth(-0.3, 0.35, w[1])) * (1 - 0.6 * smooth(-0.35, 0, w[1]) * (1 - smooth(0, 0.45, t))),
 	left: (w) => smooth(-0.05, 0.15, w[0]),
 	right: (w) => smooth(-0.05, 0.15, -w[0]),
 	front: (w) => smooth(0.2, 0.5, w[2])
 };
+/** how far on in a blend the lowest hair starts */
+const LOW = 0.5;
+/** @param {number[][]} colours one a step @param {number} t */
+function between(colours, t) {
+	const at = t * (STEPS - 1), i = Math.min(STEPS - 2, Math.floor(at));
+	return colours[i].map((c, k) => c + (colours[i + 1][k] - c) * (at - i));
+}
 export const REGIONS = Object.freeze(Object.keys(REGION));
 
 /** Colour a part of the head by its name (the Inspector, an AI). @param {HairMap} m @param {string} region @param {Paint} paint @returns {boolean} false = no such part */
 export function colourRegion(m, region, paint) {
 	if (!Object.hasOwn(REGION, region)) return false;
 	const colours = steps(paint), strength = clamp(paint.strength ?? 1);
-	for (let s = 0; s < STEPS; s++)
-		for (const { i, way } of cells) {
-			const much = strength * REGION[region](way, s / (STEPS - 1)), p = (s * PLACES * PLACES + i) * 4;
-			if (much > 0) lay(m.rgba, m.rgba, p, colours[s], much, !!paint.erase);
+	for (const { i, way } of cells) {
+		// a blend goes down the HEAD as well as along each hair: hair that starts low starts further on in it, or a short cut's nape, all root, stayed in the root's colour
+		const low = LOW * (1 - smooth(-0.2, 0.55, way[1]));
+		for (let s = 0; s < STEPS; s++) {
+			const t = s / (STEPS - 1), much = strength * REGION[region](way, t), p = (s * PLACES * PLACES + i) * 4;
+			if (much > 0) lay(m.rgba, m.rgba, p, between(colours, t + (1 - t) * low), much, !!paint.erase);
 		}
+	}
 	return true;
 }

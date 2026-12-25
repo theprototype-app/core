@@ -51,7 +51,11 @@ vec4 hsHand(float t) {
 	if (hsMapAt.x < 0.5) return vec4(0.0);
 	int g0 = int(mod(aGuide.x, 512.0) + 0.5), last = int(hsView.y + 0.5);
 	vec3 root = texelFetch(hsTex, ivec2(0, g0), 0).xyz + mat3(texelFetch(hsTex, ivec2(last + 1, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 2, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 3, g0), 0).xyz) * aRoot.xyz;
-	return hmLit(hmRead(hsMap, (hsMapOf * vec4(root, 1.0)).xyz, t), hsMapAt.z);
+	vec4 c = hmLit(hmRead(hsMap, (hsMapOf * vec4(root, 1.0)).xyz, t), hsMapAt.z);
+	// blue, teal and green differ less from hair to hair by their pigment than brown does (hsPigment), and were one flat sheet: some hairs and locks are deeper
+	float most = max(c.g, c.b), cool = clamp((most - c.r) / max(most, 1e-4), 0.0, 1.0);
+	c.rgb *= mix(1.0, exp2(-0.35 + 1.1 * (aRand.x - 0.5) + 0.9 * (aRand.y - 0.5)), cool);
+	return c;
 }
 `;
 

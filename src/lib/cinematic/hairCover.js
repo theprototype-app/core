@@ -368,6 +368,9 @@ export function strandNodes({ W, T }, u, lines = false) {
 		const byHand = vec4(0).toVar();
 		T.If(handAt.x.greaterThan(0.5), () => {
 			byHand.assign(handNodes(T, u.hsMap, handOf.mul(vec4(cell(int(0), row(guide.x)).add(M.mul(root)), 1)).xyz, shown, handAt.z));
+			// hairMapShader.js hsHand: cool colours differ more from hair to hair
+			const most = max(byHand.y, byHand.z).toVar(), cool = clamp(most.sub(byHand.x).div(max(most, 1e-4)), 0, 1);
+			byHand.assign(vec4(byHand.xyz.mul(mix(float(1), T.exp2(rand.x.sub(0.5).mul(1.1).add(rand.y.sub(0.5).mul(0.9)).sub(0.35)), cool)), byHand.w));
 		});
 		for (const [to, k] of [[tangent4, 'x'], [outward4, 'y'], [sizes, 'z'], [place4, 'w']]) to.w.assign(byHand[k]);
 		place.assign(p);

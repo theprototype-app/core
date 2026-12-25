@@ -115,7 +115,7 @@ describe('a region by name', () => {
 		expect(at('roots', up, 1)).toBe(0);
 		expect(at('tips', up, 1)).toBeGreaterThan(200);
 		expect(at('tips', up, 0)).toBe(0);
-		expect(at('inside', low, 0.5)).toBeGreaterThan(200);
+		expect(at('inside', [0.4, -0.35, -0.6], 0.5)).toBeGreaterThan(200);
 		expect(at('inside', up, 0.5)).toBe(0);
 		expect(at('front', [0.2, 0.6, 0.7], 0.5)).toBeGreaterThan(200);
 		expect(at('front', [0, 0.6, -0.7], 0.5)).toBe(0);
@@ -123,6 +123,19 @@ describe('a region by name', () => {
 		expect(at('left', [0.7, 0.5, 0], 0.5)).toBeGreaterThan(200);
 		expect(at('left', [-0.7, 0.5, 0], 0.5)).toBe(0);
 		expect(at('right', [-0.7, 0.5, 0], 0.5)).toBeGreaterThan(200);
+	});
+	it('inside has no level edge across the back: it comes in slowly, down the head and along each hair', () => {
+		const back = (y, t) => at('inside', [0.05, y, -Math.sqrt(1 - y * y)], t);
+		const down = [0.5, 0.35, 0.2, 0.05, -0.1, -0.25, -0.4].map((y) => back(y, 1));
+		expect(Math.max(...down.slice(1).map((a, i) => a - down[i]))).toBeLessThan(110);
+		expect(back(0.05, 0)).toBeLessThan(0.6 * back(0.05, 0.6));
+	});
+	it('a blend is further on where the hair starts low: a nape is not all root colour', () => {
+		const m = emptyMap();
+		colourRegion(m, 'all', { colours: ['#000000', '#808080', '#ffffff'] });
+		expect(colourAt(m, [0, 1, 0.05], 0)[0]).toBeLessThan(8);
+		expect(colourAt(m, [0.1, -0.4, -0.9], 0)[0]).toBeGreaterThan(110);
+		expect(colourAt(m, [0.1, -0.4, -0.9], 1)[0]).toBe(255);
 	});
 	it('says no to a name it does not know', () => {
 		expect(colourRegion(emptyMap(), 'toes', { colour: RED })).toBe(false);

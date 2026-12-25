@@ -367,7 +367,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 		under.assign(max(under, stray.mul(smoothstep(0.3, 0.7, t)).mul(0.75)));
 		const byHand = vec4(0).toVar();
 		T.If(handAt.x.greaterThan(0.5), () => {
-			byHand.assign(handNodes(T, u.hsMap, handOf.mul(vec4(cell(int(0), row(guide.x)).add(M.mul(root)), 1)).xyz, shown, handAt.z));
+			byHand.assign(handNodes(T, u.hsMap, handOf.mul(vec4(cell(int(0), row(guide.x)).add(M.mul(root)), 1)).xyz, select(fine.and(root4.w.lessThanEqual(0)), shown.mul(0.3), shown), handAt.z));
 			// hairMapShader.js hsHand: where it is thin some hairs take more of it, and cool colours differ more from hair to hair
 			byHand.mulAssign(float(1).sub(byHand.w).mul(fract(rand.x.mul(7.7).add(rand.z.mul(3.1))).sub(0.5)).mul(min(1, byHand.w.mul(4))).mul(2).add(1));
 			const most = max(byHand.y, byHand.z).toVar(), cool = clamp(most.sub(byHand.x).div(max(most, 1e-4)), 0, 1);
@@ -646,11 +646,18 @@ export function scalpLook(T, u, napeMap, handMap = null) {
 		if (builder.material?.isShadowPassMaterial) return vec4(0, 0, 0, 1); // a shadow has no colour, and its program was as long as the scalp's
 		const [cap, span] = [u.hrCap, u.hrSpan];
 		// the hair's own colour, or that by hand here (hairMapShader.js hrPaint)
-		const own4 = u.hrOwn.toVar();
+		const own4 = u.hrOwn.toVar(), hand = float(0).toVar();
 		if (handMap)
 			T.If(u.hrMapAt.x.greaterThan(0.5), () => {
 				const under = span.x.sub(at.y);
 				const c = handNodes(T, handMap, vec3(at.x, u.hrMapAt.y.mul(span.y).sub(under), at.z), select(u.hrBare.greaterThan(0.5), under.div(span.y).div(max(cap.x, 0.05)), 0), u.hrMapAt.z).toVar();
+				// clipped hair: its tone goes up and down, and thin colour comes in streaks (hrPaint)
+				T.If(u.hrBare.lessThan(0.5).and(cap.w.greaterThan(1.1)).and(cap.w.lessThan(1.5)), () => {
+					const round1 = atan(at.x, at.z.negate()), down1 = under.div(span.y), streak = sin(round1.mul(131).add(sin(down1.mul(9).add(round1.mul(5))).mul(0.7))).mul(sin(round1.mul(47).add(sin(round1.mul(11)).mul(2)).add(down1.mul(5)))).toVar();
+					hand.assign(c.w);
+					c.mulAssign(float(1).sub(c.w).mul(min(1, c.w.mul(4))).mul(streak).add(1));
+					c.assign(vec4(c.xyz.mul(T.exp2(streak.mul(0.6).sub(0.2))), c.w));
+				});
 				T.If(c.w.greaterThan(0), () => own4.assign(vec4(select(own4.w.greaterThan(0.5), own4.xyz, materialColor.rgb).mul(float(1).sub(c.w)).add(c.xyz), 1)));
 			});
 		const front = clamp(at.z.div(cap.z).mul(1.4), 0, 1);
@@ -710,8 +717,9 @@ export function scalpLook(T, u, napeMap, handMap = null) {
 		const tone = mean.mul(seen);
 		const stroke = clamp(thick(nearBy(0.6)).sub(mean).mul(mix(mix(1.7, 2.8, pallor), 1, wet)), mean.negate(), mean.mul(1.1)).mul(seen);
 		const toned = mix(dry.mul(pow(max(dot(own4.xyz, vec3(0.3, 0.59, 0.11)), 0.004), -0.35).mul(1.4)), hair.mul(2), wet);
-		const deepToned = mix(toned, min(toned, dry.mul(1.6)), close.mul(0.8));
-		const under = max(mix(near, deepToned, tone).add(stroke.mul(mix(dry.mul(mix(0.5, 1.9, pallor)), hair, wet).sub(near))), vec3(0));
+		const byHand = hand.mul(float(1).sub(wet)).mul(smoothstep(0.04, 0.2, dot(own4.xyz, vec3(0.3, 0.59, 0.11)))).toVar(); // hairShader.js: dark strokes in a bright colour by hand
+		const deepToned = mix(toned, min(toned, dry.mul(1.6)), close.mul(0.8)).mul(float(1).sub(byHand.mul(0.3)));
+		const under = max(mix(near, deepToned, tone).add(stroke.mul(mix(mix(dry.mul(mix(0.5, 1.9, pallor)), hair, wet), dry.mul(0.35), byHand).sub(near))), vec3(0));
 		const way = at.z.div(span.y).toVar();
 		const bare = float(1).sub(smoothstep(0, sin(way.mul(53).add(sin(way.mul(21)).mul(2))).mul(0.045).add(0.135), far)).mul(clamp(at.z.div(cap.z).mul(1.5).add(0.75), 0, 1)).mul(smoothstep(0.11, 0.17, hairline)).mul(dryLine).mul(sin(way.mul(37)).mul(sin(way.mul(83).add(1))).mul(0.2).add(0.62));
 		const passes = pow(max(select(own4.w.greaterThan(0.5), own4.xyz, materialColor.rgb), vec3(0)), vec3(0.5)).toVar();

@@ -31,12 +31,20 @@ export const MAP_SCALP = /* glsl */ `
 uniform sampler2D hrMap;
 uniform vec3 hrMapAt; // is there one, how far down the middle of the head is, how much darker water makes it
 vec4 hrOwnHere = vec4(0.0);
+float hrHand = 0.0; // how much of it is by hand, where the hair is clipped
 void hrPaint(vec3 own) {
 	hrOwnHere = hrOwn;
 	if (hrMapAt.x < 0.5) return;
 	float down = (hrSpan.x - vHrAt.y) / hrSpan.y;
 	// with strands on it the scalp is their roots; without, a hair is as long as the hair goes down
 	vec4 c = hmLit(hmRead(hrMap, vec3(vHrAt.x, vHrAt.y - hrSpan.x + hrMapAt.y * hrSpan.y, vHrAt.z), hrBare > 0.5 ? down / max(hrCap.x, 0.05) : 0.0), hrMapAt.z);
+	// clipped hair is only painted: in one bright colour it was a flat print. Its tone goes up and down, and where the colour is thin it comes in streaks
+	if (hrBare < 0.5 && hrCap.w > 1.1 && hrCap.w < 1.5) {
+		float round1 = atan(vHrAt.x, -vHrAt.z), streak = sin(round1 * 131.0 + 0.7 * sin(down * 9.0 + round1 * 5.0)) * sin(round1 * 47.0 + 2.0 * sin(round1 * 11.0) + down * 5.0);
+		hrHand = c.a;
+		c *= 1.0 + (1.0 - c.a) * min(1.0, 4.0 * c.a) * streak;
+		c.rgb *= exp2(0.6 * streak - 0.2);
+	}
 	if (c.a > 0.0) hrOwnHere = vec4(hmOn(hrOwn.w > 0.5 ? hrOwn.rgb : own, c), 1.0);
 }
 #define hrOwn hrOwnHere
@@ -51,7 +59,8 @@ vec4 hsHand(float t) {
 	if (hsMapAt.x < 0.5) return vec4(0.0);
 	int g0 = int(mod(aGuide.x, 512.0) + 0.5), last = int(hsView.y + 0.5);
 	vec3 root = texelFetch(hsTex, ivec2(0, g0), 0).xyz + mat3(texelFetch(hsTex, ivec2(last + 1, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 2, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 3, g0), 0).xyz) * aRoot.xyz;
-	vec4 c = hmLit(hmRead(hsMap, (hsMapOf * vec4(root, 1.0)).xyz, t), hsMapAt.z);
+	// a forehead's few short hairs are not the tips of anything: in the tips' colour they were specks
+	vec4 c = hmLit(hmRead(hsMap, (hsMapOf * vec4(root, 1.0)).xyz, aBlend.z < -0.5 && aRoot.w <= 0.0 ? 0.3 * t : t), hsMapAt.z);
 	// where it is thin some hairs take more of it than others: all alike, teal over brown was one grey
 	c *= 1.0 + 2.0 * (1.0 - c.a) * (fract(aRand.x * 7.7 + aRand.z * 3.1) - 0.5) * min(1.0, 4.0 * c.a);
 	// blue, teal and green differ less from hair to hair by their pigment than brown does (hsPigment), and were one flat sheet: some hairs and locks are deeper

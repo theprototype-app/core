@@ -398,6 +398,10 @@ if (hrNape > 0.0 && hrBare < 0.5 && hrOwn.w > 0.5) {
 	// over 1: hair is lit from all its sides, skin is not. Dark hair gains the most by it
 	hrToned = mix(1.4 * pow(max(dot(hrOwn.rgb, vec3(0.3, 0.59, 0.11)), 0.004), -0.35) * hrOwn.rgb, 2.0 * hrSoaked(hrOwn.rgb) * hrDeep, hrWet * hrB.z);
 	hrToned = mix(hrToned, min(hrToned, 1.6 * hrOwn.rgb), 0.8 * close); // and as dark as that hair
+	// a bright colour by hand has dark strokes, as brown has: pale ones on pale skin had no depth (hairMapShader.js)
+	float hand = hrHand * (1.0 - soaked) * smoothstep(0.04, 0.2, light);
+	hrStrokeIs = mix(hrStrokeIs, 0.35 * hrOwn.rgb, hand);
+	hrToned *= 1.0 - 0.3 * hand;
 	#ifdef TP_HAIR_LOW
 	if (hrFinely) hrTone *= 1.0 - 0.25 * soaked; // each lets some skin through
 	#endif

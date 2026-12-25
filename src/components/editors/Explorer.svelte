@@ -3286,7 +3286,7 @@
 	 */
 	$effect(() => {
 		const list = $sessions;
-		if (!$mountedVolumes.length) return;
+		void $mountedVolumes.length; // none here may also mean "not read yet": revalidateVolumes tries that again
 		untrack(() => void revalidateVolumes());
 		void list;
 	});
@@ -4590,6 +4590,7 @@
 					tooltip: 'Make a folder where you are standing and move this into it',
 					action: async () => {
 						const path = await createPrefabFolder($prefabFolder);
+						if (!path) return;
 						await movePrefabsTo(ids, path);
 						startRenamePrefabFolder(path);
 					}

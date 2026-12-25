@@ -1270,6 +1270,7 @@ function writeHandle(index, local) {
 function refreshGeometryAfterWrite() {
 	if (!VS.object) return;
 	VS.object.geometry.attributes.position.needsUpdate = true;
+	VS.object.userData.vertexEdited = true; // as on the other pages (applyVerts): a new size warns first
 	meshNormals(VS.object.geometry, smoothShaded(VS.object)); // K10 (BUG-S3): a smooth mesh stays smooth, as on peers
 	VS.object.geometry.computeBoundingSphere();
 	if (VS.overlay) {

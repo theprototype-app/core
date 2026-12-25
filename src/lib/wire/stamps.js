@@ -93,6 +93,11 @@ const INNER_STAMPS = {
 		readStampRows(d.animations, 'changedAt', now);
 		readStampRows(d.playback, 'changedAt', now);
 	},
+	annotation: (d, now) => {
+		readStamp(d, 'at', now);
+		readStamp(d.annotation, 'changedAt', now);
+	},
+	annotations: (d, now) => readStampRows(d.annotations, 'changedAt', now),
 	hudvalue: (d, now) => readStamp(d, 'at', now),
 	hudvalues: (d, now) => readStampRows(d.values, 'at', now)
 };

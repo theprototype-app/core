@@ -21,6 +21,7 @@ import { get } from 'svelte/store';
 import { fine, setViewOwner, flushHeldDisposals, viewSelection } from '../render/view.js';
 import { loading } from '../sceneLoader';
 import { releaseMainContext, rememberArrays, restoreMainContext, stopCompile } from './mainContext.js';
+import { keepTrue } from './keepTrue.js';
 import { glGenerationEnding, glGenerationStarting, gpuGenerationStarting, gpuGenerationEnded, generationStats } from '../render/generations.js';
 import { compileAsync } from '../render/compile.js';
 import { holdShadowUpdates, renderHeldShadows } from '../render/shadowUpdates.js';
@@ -471,6 +472,7 @@ async function enterSteps() {
 	}
 	guardDevice(r.backend?.device, live);
 	hairInOnePiece(r);
+	keepTrue(/** @type {any} */ (r)._nodes);
 	keepPrograms(r);
 	/** @type {any} */ (r).preparesNothing = plain;
 	watchPreparing(r.backend?.device, live);

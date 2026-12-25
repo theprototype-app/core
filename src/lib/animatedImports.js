@@ -2239,12 +2239,24 @@ export function reviveImports(root) {
  * there @type {{follow: null | ((uuid: string, step: any) => any)}} */
 export const boneHooks = { follow: null };
 
+/** the rig edits of a model still running: the next one starts when they are done @type {Map<string, Promise<any>>} */
+const rigEdits = new Map();
+
 /**
+ * One at a time per model: two undo steps in a row must each find the model the one before left.
  * @param {string} uuid @param {ArrayBuffer} bytes the new file
  * @param {{history?: boolean, label?: string, bones?: any}} [opts] `bones`: a bone renamed or deleted (followBone in
  *   rig/constraintEdit.js), applied to the new tree before it is sent; it and its way back ride the undo entry
  */
-export async function replaceAnimatedBytes(uuid, bytes, opts = {}) {
+export function replaceAnimatedBytes(uuid, bytes, opts = {}) {
+	const job = (rigEdits.get(uuid) ?? Promise.resolve()).then(() => replaceBytesNow(uuid, bytes, opts));
+	const done = job.catch(() => {}).then(() => rigEdits.get(uuid) === done && rigEdits.delete(uuid));
+	rigEdits.set(uuid, done);
+	return job;
+}
+
+/** @param {string} uuid @param {ArrayBuffer} bytes @param {{history?: boolean, label?: string, bones?: any}} opts @returns {Promise<boolean>} */
+async function replaceBytesNow(uuid, bytes, opts) {
 	const group = get(objectsGroup);
 	const old = group?.getObjectByProperty('uuid', uuid);
 	const before = fileBytes.get(uuid);

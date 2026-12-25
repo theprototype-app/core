@@ -374,3 +374,25 @@ describe('constraints follow a bone that is renamed or deleted', () => {
 		expect(map().spine).toBe('Left_Hand');
 	});
 });
+
+describe('edits that come close together', () => {
+	it('a rename and an edit after it, both undone at once: the constraints name the bone that is there', async () => {
+		const rig = await import('../../src/lib/rig/rigFixes.js');
+		const bone = () => root().userData.constraints[0].bone;
+		await rig.renameBone(ID, 'B', 'Hand');
+		await rig.moveBone(ID, 'A', [0, 0.5, 0]);
+		await rig.renameBone(ID, 'A', 'Hip');
+		expect(bone()).toBe('Hand');
+		sent.length = 0;
+		undo();
+		undo();
+		undo();
+		await vi.waitFor(() => expect(files()).toHaveLength(3));
+		expect([hasBone('A'), hasBone('B'), bone()]).toEqual([true, true, 'B']);
+		redo();
+		redo();
+		redo();
+		await vi.waitFor(() => expect(files()).toHaveLength(6));
+		expect([hasBone('Hip'), hasBone('Hand'), bone()]).toEqual([true, true, 'Hand']);
+	});
+});

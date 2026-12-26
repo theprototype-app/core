@@ -68,8 +68,10 @@ export function rowsKept(cut, R, curl, soaked = false) {
 	let rows = KEPT[cut];
 	if (rows?.at(-1) !== R - 1 || (cut === 'long' && curl > 0.3)) return; // long waves would be drawn in straight pieces
 	if (soaked) rows = rows.filter((k, i) => !i || wetRow(k) !== wetRow(rows[i - 1]));
-	return rows.slice(1).flatMap((b, i) => [rows[i] * 2, rows[i] * 2 + 1, b * 2, b * 2, rows[i] * 2 + 1, b * 2 + 1]);
+	return rowsOf(rows);
 }
+const rowsOf = (/** @type {number[]} */ rows) => rows.slice(1).flatMap((b, i) => [rows[i] * 2, rows[i] * 2 + 1, b * 2, b * 2, rows[i] * 2 + 1, b * 2 + 1]);
+const range = (/** @type {number} */ n) => Array.from({ length: n }, (_, k) => k);
 /** the row a corner of long hair lies on once it is soaked: more than one goes to the same @param {number} k */
 export const wetRow = (k) => {
 	const at = KEPT.long.findLastIndex((x) => x <= k);
@@ -438,9 +440,12 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	}
 	geometry.setIndex(index);
 	// A phone draws a hair with corners only where it bends: the rows no triangle asks for are not worked out. Where the rest lie stays the same. A crop has others soaked than dry, and
-	// soaked curls have all of theirs: dry ones hide a corner among their hairs, a wet lock shows every one
+	// soaked curls have four in five of theirs: dry ones hide a corner among their hairs, a wet lock shows every one
 	const corners = tier === 'pc' ? undefined : rowsKept(cutOf(hair), R, hair.curl);
-	const wetRows = corners && ['crop', 'curly'].includes(cutOf(hair)) ? new THREE.Uint16BufferAttribute(cutOf(hair) === 'crop' ? corners : index, 1) : null;
+	const wetRows = corners && ['crop', 'curly'].includes(cutOf(hair)) ? new THREE.Uint16BufferAttribute(cutOf(hair) === 'crop' ? corners : rowsOf(range(R).filter((k) => k % 5 !== 2)), 1) : null;
+	/** and half of them where the head is small in the picture */
+	const smallRows = wetRows && cutOf(hair) === 'curly' ? new THREE.Uint16BufferAttribute(rowsOf(range(R).filter((k) => k % 2 === 0)), 1) : null;
+	let small = false;
 	if (wetRows) geometry.setIndex(cutOf(hair) === 'crop' ? (rowsKept('cropDry', R, hair.curl) ?? index) : /** @type {number[]} */ (corners));
 	const dryRows = geometry.index;
 	if (corners && !wetRows) geometry.setIndex(corners);
@@ -1473,7 +1478,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 				relock();
 			}
 		}
-		if (wetRows) geometry.setIndex(wet > 0.5 ? wetRows : dryRows);
+		if (wetRows) geometry.setIndex(wet > 0.5 ? (small && smallRows ? smallRows : wetRows) : dryRows);
 		const lead = now.soaked > 0 && hung && cutOf(now) === 'bob' ? hung : joined;
 		const gloss = GLOSS[goesOver ? straightCutOf(now) : cutOf(now)] ?? [1, 0.35, 0], ropes = goesOver ? smooth(0.1, 0.3, now.curl) : 0;
 		// the same with any curl: with a shine of their own wet curls were lighter and as busy as dry ones. From a curl of 0.1 on each lock has one broad shine, not thin glints
@@ -1935,6 +1940,10 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			if (fewRows) geometry.setIndex(isSoaked ? fewRows : manyRows);
 		}
 		nextList = null;
+		if (smallRows && small !== high < (small ? 300 : 260)) {
+			small = !small;
+			if (geometry.index !== dryRows) geometry.setIndex(small ? smallRows : wetRows);
+		}
 		if (!picture) look();
 		if (!seen1 && shown && (geometry.instanceCount > 0 || (/** @type {any} */ (strands).drawnAsLines && cinema)) && !picture) setTimeout(nowSeen); // not in the middle of a picture
 	};

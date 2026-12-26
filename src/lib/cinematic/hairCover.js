@@ -532,10 +532,11 @@ export function strandNodes({ W, T }, u, lines = false) {
 			// the second, soft shine further down, by its height (hairShader.js hsSkyAt)
 			const down = place.y.sub(round.y).div(round.w).add(0.2).add(kind.y.sub(0.5).mul(0.3)).toVar();
 			const again = float(1).add(exp(down.mul(down).div(-0.075)).mul(fract(kind.y.mul(7.31)).mul(0.55).add(0.45)).mul(float(1).sub(own)).mul(smoothstep(0.2, 0.45, along)).mul(mix(0.06, 1, smoothstep(0.4, 0.8, long.abs()))).mul(mix(10, 4, rich)));
+			// (wet waves and curls keep near half of it, in the hair's colour: with less, all between their shines was one black mass, and white it was ash)
+			const waves = select(thread.lessThan(1.5), float(1).sub(glint), 0).toVar();
 			const facing = clamp(float(1).sub(dot(normalView, T.positionViewDirection).abs()), 0, 1);
 			const shine = min(mix(0.12, 0.3, own), pow(facing, 5).mul(0.9535).add(0.0465)).mul(min(2, a.x.mul(1.5).mul(own.mul(0.45).add(1)).add(own.mul(0.2))));
-			reflectedLight.indirectSpecular.addAssign(mix(vec3(1), tint, float(1).sub(own.pow(4)).mul(mix(0.7, 1, rich))).mul(mix(1, 0.75, rich)).mul(irradiance).mul(1 / Math.PI).mul(shine).mul(exp(owned(mixed(turned(open()))).mul(-0.5))).mul(mix(1, select(thread.lessThan(1.5), mix(0.45, 0.08, glint), 0.08), smoothstep(0, 0.5, own))).mul(own.mul(2).add(1).mul(0.3)).mul(mix(sky.mul(3).add(0.5), 1, own)).mul(again));
-			// (wet waves and curls keep near half of it: with less, all between their shines was one black mass)
+			reflectedLight.indirectSpecular.addAssign(mix(vec3(1), tint, max(float(1).sub(own.pow(4)).mul(mix(0.7, 1, rich)), waves.mul(own))).mul(mix(1, 0.75, rich)).mul(irradiance).mul(1 / Math.PI).mul(shine).mul(exp(owned(mixed(turned(open()))).mul(-0.5))).mul(mix(1, mix(0.08, 0.4, waves), smoothstep(0, 0.5, own))).mul(own.mul(2).add(1).mul(0.3)).mul(mix(sky.mul(3).add(0.5), 1, own)).mul(again));
 			// from hair to hair and out again (hairShader.js `lit`)
 			const paint = clamp(shade, 0.004, 0.99).toVar();
 			const less = sqrt(mix(0.8, 0.45, smoothstep(0.25, 0.95, under).mul(float(1).sub(smoothstep(0.7, 1, along).mul(0.6))).mul(float(1).sub(own)).mul(float(1).sub(fade)))).sub(1).toVar();

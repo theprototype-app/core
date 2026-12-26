@@ -465,7 +465,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 		const many = select(thread.greaterThan(1.5), 0, glint).toVar(), broad = select(thread.greaterThan(1.5), 0, float(1).sub(glint)).toVar(); // hairShader.js
 		const out1 = countTurn.mul(normalize(place.sub(round.xyz))).toVar();
 		const among = float(1).sub(many.mul(smoothstep(0.12, 0.42, dot(out1, ahead))).mul(float(1).sub(smoothstep(0.85, 0.97, dot(out1, upward))))).toVar();
-		const spread = among.mul(float(1).sub(broad.mul(0.55))).mul(own).mul(drenched.mul(mix(5, 1.2, clamp(thread.sub(2), 0, 1))).mul(mix(1, band, glint)).add(1)).mul(mix(1, band.mul(0.7).add(0.5), glint)).mul(max(0, long)).mul(mix(0.48, 0.7, close)).mul(mix(ends, sqrt(ends), close)).mul(float(1).sub(fade))
+		const spread = among.mul(float(1).sub(broad.mul(0.3))).mul(own).mul(drenched.mul(mix(5, 1.2, clamp(thread.sub(2), 0, 1))).mul(mix(1, band, glint)).add(1)).mul(mix(1, band.mul(0.7).add(0.5), glint)).mul(max(0, long)).mul(mix(0.48, 0.7, close)).mul(mix(ends, sqrt(ends), close)).mul(float(1).sub(fade))
 			.mul(pow(clamp(dot(rope(T2), normalize(h.sub(T2.mul(s)))), 0, 1), min(most, thin.div(max(ends.mul(ends), 0.04))))).mul(sqrt(thin.div(150))).mul(exp(s.mul(s).mul(-1.2)));
 		const y = clamp(edgeOf, -1, 1);
 		const luck = fract(kind.y.mul(vec3(7.13, 13.7, 29.3))).toVar();
@@ -534,7 +534,8 @@ export function strandNodes({ W, T }, u, lines = false) {
 			const again = float(1).add(exp(down.mul(down).div(-0.075)).mul(fract(kind.y.mul(7.31)).mul(0.55).add(0.45)).mul(float(1).sub(own)).mul(smoothstep(0.2, 0.45, along)).mul(mix(0.06, 1, smoothstep(0.4, 0.8, long.abs()))).mul(mix(10, 4, rich)));
 			const facing = clamp(float(1).sub(dot(normalView, T.positionViewDirection).abs()), 0, 1);
 			const shine = min(mix(0.12, 0.3, own), pow(facing, 5).mul(0.9535).add(0.0465)).mul(min(2, a.x.mul(1.5).mul(own.mul(0.45).add(1)).add(own.mul(0.2))));
-			reflectedLight.indirectSpecular.addAssign(mix(vec3(1), tint, float(1).sub(own.pow(4)).mul(mix(0.7, 1, rich))).mul(mix(1, 0.75, rich)).mul(irradiance).mul(1 / Math.PI).mul(shine).mul(exp(owned(mixed(turned(open()))).mul(-0.5))).mul(mix(1, 0.08, smoothstep(0, 0.5, own))).mul(own.mul(2).add(1).mul(0.3)).mul(mix(sky.mul(3).add(0.5), 1, own)).mul(again));
+			reflectedLight.indirectSpecular.addAssign(mix(vec3(1), tint, float(1).sub(own.pow(4)).mul(mix(0.7, 1, rich))).mul(mix(1, 0.75, rich)).mul(irradiance).mul(1 / Math.PI).mul(shine).mul(exp(owned(mixed(turned(open()))).mul(-0.5))).mul(mix(1, select(thread.lessThan(1.5), mix(0.45, 0.08, glint), 0.08), smoothstep(0, 0.5, own))).mul(own.mul(2).add(1).mul(0.3)).mul(mix(sky.mul(3).add(0.5), 1, own)).mul(again));
+			// (wet waves and curls keep near half of it: with less, all between their shines was one black mass)
 			// from hair to hair and out again (hairShader.js `lit`)
 			const paint = clamp(shade, 0.004, 0.99).toVar();
 			const less = sqrt(mix(0.8, 0.45, smoothstep(0.25, 0.95, under).mul(float(1).sub(smoothstep(0.7, 1, along).mul(0.6))).mul(float(1).sub(own)).mul(float(1).sub(fade)))).sub(1).toVar();

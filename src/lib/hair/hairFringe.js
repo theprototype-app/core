@@ -42,6 +42,8 @@ export function fringeOf(a, n, fine, links, curly, tufts = curly, hands = 0) {
 /** @param {any} coat the coat's mesh @param {Record<string, { value: any }>} u its uniforms @param {number} n @param {number} fine @param {number} links @param {boolean} curly @param {boolean} tufts @param {number} [hands] @param {boolean} [crop] strandVertex's sleek */
 export function growFringe(coat, u, n, fine, links, curly, tufts, hands = 0, crop = false) {
 	const from = coat.geometry.attributes;
+	/** (as they grew: the coat may put its own in another order) */
+	const own1 = Object.fromEntries(Object.entries(from).map(([name, a]) => [name, { array: a.array, itemSize: a.itemSize }]));
 	const { list, copies, rows, step } = fringeOf(from, n, fine, links, curly, tufts, hands);
 	/** @type {number[]} */
 	const ribbon = [];
@@ -58,12 +60,18 @@ export function growFringe(coat, u, n, fine, links, curly, tufts, hands = 0, cro
 		geometry.setIndex(index);
 		geometry.setAttribute('position', new THREE.Float32BufferAttribute(ribbon, 3));
 		for (const name of ['aRoot', 'aOut', 'aLock', 'aGuide', 'aBlend', 'aRand', 'uv']) {
-			const { array, itemSize } = from[name];
+			const { itemSize } = from[name];
 			const out = new Float32Array(many * itemSize);
-			for (let i = 0; i < many; i++) for (let k = 0; k < itemSize; k++) out[i * itemSize + k] = array[list[i * 3] * itemSize + k];
-			if (name === 'aGuide') for (let i = 0; i < many; i++) for (const k of [1, 2]) out[i * itemSize + k] += PACK * list[i * 3 + k];
 			geometry.setAttribute(name, new THREE.InstancedBufferAttribute(out, itemSize));
 		}
+		/** @param {string[]} names what its hairs are now */
+		const copy = (names) => names.forEach((name) => {
+			const { array, itemSize } = own1[name], out = geometry.attributes[name].array;
+			for (let i = 0; i < many; i++) for (let k = 0; k < itemSize; k++) out[i * itemSize + k] = array[list[i * 3] * itemSize + k];
+			if (name === 'aGuide') for (let i = 0; i < many; i++) for (const k of [1, 2]) out[i * itemSize + k] += PACK * list[i * 3 + k];
+			geometry.attributes[name].needsUpdate = true;
+		});
+		copy(['aRoot', 'aOut', 'aLock', 'aGuide', 'aBlend', 'aRand', 'uv']);
 		geometry.boundingSphere = coat.geometry.boundingSphere;
 		geometry.instanceCount = 0;
 		const own = { ...u, hsMany: { value: Math.max(1, many) } };
@@ -85,7 +93,7 @@ export function growFringe(coat, u, n, fine, links, curly, tufts, hands = 0, cro
 		mesh.raycast = () => {};
 		mesh.receiveShadow = true;
 		coat.add(mesh); // hidden, shown and removed with it
-		return { mesh, geometry, material, many };
+		return { mesh, geometry, material, many, copy };
 	};
 	// the thin hairs, and the coat's very hairs for soaked hair: apart, so each list leaves with distance from its own end
 	const [thin, very] = [drawOf(list), copies.length ? drawOf(copies) : null];
@@ -93,6 +101,15 @@ export function growFringe(coat, u, n, fine, links, curly, tufts, hands = 0, cro
 	return {
 		mesh: thin.mesh,
 		many: thin.many + (very?.many ?? 0),
+		/** Soft hairs blend over hair that marked its pixels for the corner shadows (hsMark, in alpha). Blended as usual they wrote the mark away, and a crop had
+		 * a band of dark dots: they leave that alpha as it is @param {boolean} on this picture has marks */
+		keepMark(on) {
+			for (const { material } of both) {
+				material.blending = on ? THREE.CustomBlending : THREE.NormalBlending; // the same colours either way
+				material.blendSrcAlpha = on ? THREE.ZeroFactor : null;
+				material.blendDstAlpha = on ? THREE.OneFactor : null;
+			}
+		},
 		/** @param {number} share how much of the coat is drawn (0 = none of either) @param {boolean} [soaked] the very hairs too (hsTips) */
 		draw(share, soaked = false) {
 			thin.geometry.instanceCount = Math.ceil(thin.many * share);
@@ -101,6 +118,10 @@ export function growFringe(coat, u, n, fine, links, curly, tufts, hands = 0, cro
 		/** without its program it is left out whole: also of nothing three makes one, in the picture @param {boolean} on */
 		show(on) {
 			for (const { mesh } of both) mesh.visible = on;
+		},
+		/** hairs went over to other locks */
+		relock() {
+			for (const { copy } of both) copy(['aRoot', 'aLock', 'aGuide', 'aBlend', 'aRand']);
 		},
 		look() {
 			const m = coat.material;

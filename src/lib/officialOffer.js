@@ -3,7 +3,7 @@
 // Official means: listed in this build's table and checked by `installOfficial` (userModules.js); nothing here
 // decides trust. The row's choice is this device's own: it is never in a settings file (NEVER_EXPORT).
 import { writable, get } from 'svelte/store';
-import { safeStorage } from './safeStorage';
+import { safeStorage, onOtherTab } from './safeStorage';
 
 export const OFFICIAL_AUTO_KEY = 'tp:officialModulesAuto';
 
@@ -20,7 +20,7 @@ export const officialModulesAuto = writable(typeof localStorage === 'undefined' 
 /** write the row's choice; Ask removes only an Always (a stored 'never', officialOffersOff, stays) @param {boolean} on */
 export function storeOfficialAuto(on) {
 	try {
-		if (on) safeStorage.setItem(OFFICIAL_AUTO_KEY, 'always');
+		if (on) readAuto() || safeStorage.setItem(OFFICIAL_AUTO_KEY, 'always');
 		else if (safeStorage.getItem(OFFICIAL_AUTO_KEY) === 'always') safeStorage.removeItem(OFFICIAL_AUTO_KEY);
 	} catch {
 		// storage refused: the choice holds for this page
@@ -29,6 +29,8 @@ export function storeOfficialAuto(on) {
 officialModulesAuto.subscribe((on) => {
 	if (typeof localStorage !== 'undefined') storeOfficialAuto(on);
 });
+// taken back in another tab: this one asks again too
+onOtherTab([OFFICIAL_AUTO_KEY], () => officialModulesAuto.set(readAuto()));
 
 /**
  * Offers switched off on this device: the stored value 'never'. No row writes it (the Modules row is Ask or Always);

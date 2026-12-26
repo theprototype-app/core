@@ -25,7 +25,8 @@
 // Imports nothing of confirmGate (which imports THIS module for the owner's half): who the call is comes in as `who`.
 
 import { get, writable } from 'svelte/store';
-import { safeStorage } from '../safeStorage';
+import { safeStorage, onOtherTab } from '../safeStorage';
+import { sayRevoked, onRevoked } from '../tabRevokes.js';
 import { userdata, showAskToast } from '../../stores/appStore.js';
 import { underlays } from '../underlays';
 import { askPerson } from './personAsk.js';
@@ -180,18 +181,20 @@ export function referenceGrants() {
 
 /** take the kept answers back: one app's, or all of them (this page's own memory goes with them) @param {string} [app] */
 export function revokeReferenceGrants(app) {
-	if (app === undefined) {
-		writeStore({});
-		pageYes.clear();
-		pageNo.clear();
-		return;
-	}
-	const store = readStore();
-	delete store[app];
+	const store = app === undefined ? {} : readStore();
+	if (app !== undefined) delete store[app];
 	writeStore(store);
-	pageYes.delete(app);
-	for (const k of [...pageNo]) if (k.startsWith(app + '\n')) pageNo.delete(k);
+	for (const k of [...pageNo]) if (app === undefined || k.startsWith(app + '\n')) pageNo.delete(k);
+	endPageYes(app);
+	sayRevoked('reference', { app });
 }
+/** @param {string} [app] */
+function endPageYes(app) {
+	if (app === undefined) pageYes.clear();
+	else pageYes.delete(app);
+}
+onRevoked('reference', (what) => endPageYes(what?.app));
+onOtherTab([REFERENCE_GRANTS_KEY], () => referenceGrantsVersion.update((v) => v + 1));
 
 /** who holds a row, for an answer's words @param {any} u */
 function ownerName(u) {

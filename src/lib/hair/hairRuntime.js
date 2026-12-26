@@ -17,7 +17,7 @@ import { HAIR_DECL, HAIR_VERTEX, hairFragment } from './hairShader.js';
 import { furOf, paintedCoat } from '../fur/furCore.js';
 import { bareParts } from '../fur/furParts.js';
 import { drawNape, napePicture } from './hairNape.js';
-import { LONGEST, growHair, strandKey, headFrame, HEADS } from './hairStrands.js';
+import { LONGEST, growHair, another, strandKey, headFrame, HEADS } from './hairStrands.js';
 import { cutOf } from './strandsCore.js';
 import { strandsLine } from './hairCore.js';
 
@@ -128,7 +128,9 @@ export function scanHair(root) {
 					hrBare: { value: 0 },
 					hrNapeMap: { value: napePicture() },
 					// how wet its strands are now: the Cinematic scalp has no other way to know
-					hrSoak: { get value() { return /** @type {any} */ (heads.get(o)?.grown?.mesh)?.strandUniforms.hsWet.value ?? 0; } }
+					hrSoak: { get value() { return /** @type {any} */ (heads.get(o)?.grown?.mesh)?.strandUniforms.hsWet.value ?? 0; } },
+					// its strands' mark for the corner shadows (hairShader.js hairFragment)
+					hrMark: { get value() { return fine.marks ? (/** @type {any} */ (heads.get(o)?.grown?.mesh)?.strandUniforms.hsMark.value ?? 1) : 1; } }
 				};
 				e = { u, low, geometry: o.geometry, source: holder };
 				measure(o, holder, u);
@@ -324,8 +326,6 @@ export function strandsNote(root, uuid) {
 let growing = new Set();
 /** are strands drawn on it: its own, or those it had until the new ones can be drawn? @param {any} e */
 const covered = (e) => !!e?.grown && (e.grown.stands() || !!e.old);
-/** another cut, not a slider of the same one: hair of the one never takes the shape of the other @param {any} a @param {any} b */
-const another = (a, b) => cutOf(a) !== cutOf(b) && strandKey(a, 'pc', 1) !== strandKey(b, 'pc', 1);
 /** another cut that was picked: it brings more than one number, a slider that comes to another cut brings one @param {any} a @param {any} b */
 const tapped = (a, b) => another(a, b) && Object.keys(b).filter((k) => typeof b[k] === 'number' && a[k] !== b[k]).length > 1;
 /** the record of the hair that is on the head now, while that of another cut is still to be drawn @param {any} e @param {any} hair */

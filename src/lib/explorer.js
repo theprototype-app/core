@@ -1644,8 +1644,8 @@ export async function rekeyItem(oldId, newId) {
 	const swap = (/** @type {any[]} */ list) => list.map((item) => (item.id === from ? { ...item, id: to } : item));
 	explorerItems.update(swap);
 	hiddenItems.update(swap);
-	if (blob) await idbDelete(BLOB_KEY + from);
-	await persistIndex();
+	// the old bytes go only once the index that names the new id is on disk
+	if ((await persistIndex()) && blob) await idbDelete(BLOB_KEY + from);
 	return true;
 }
 

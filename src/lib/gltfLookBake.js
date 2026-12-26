@@ -20,6 +20,7 @@ import { slotIdsOf, ownMaterialsOf } from './slotDraw.js';
 import { materialAt } from './materialsHandler.js';
 import { selectionTintOriginals } from './objectActions';
 import { createRenderTarget, readPixelsSync } from './render/renderTargets.js';
+import { looksBack } from './parkHooks.js';
 import { bakeSizeFor, bakedImage } from './shaderBakeCore.js';
 import {
 	lookBakeNeeds,
@@ -326,8 +327,9 @@ function renderLight(t, lit, albedo, base, layout, size) {
 /** what each light pass saw (the suite and a bug report read it through lastLookBake) @type {any[]} */
 const lightDebug = [];
 
-/** a frame's breath between objects, so the progress row paints and Cancel can land */
-const breathe = () => new Promise((r) => setTimeout(r, 0));
+/** a breath between objects, so the progress row paints and Cancel can land; an autosave that began meanwhile has the baked
+ * light off the objects until it is written */
+const breathe = () => looksBack();
 
 /**
  * Bake every slot under the roots that needs it. Reads the scene; writes nothing to it.
@@ -340,6 +342,7 @@ export async function bakeLooksForExport(roots, opts = {}) {
 	const patch = new Map();
 	/** @type {{name: string, why: string}[]} */
 	const skipped = [];
+	await breathe();
 	const targets = lookBakeTargets(roots);
 	if (!targets.length) return { patch, baked: 0, skipped };
 	if (!bakeDesktop()) return { patch, baked: 0, skipped, refused: LOOK_BAKE_DESKTOP_ONLY };

@@ -62,6 +62,8 @@ const INSTRUCTION_LINES = [
 const INSTRUCTIONS = INSTRUCTION_LINES.join(' ');
 
 const CONNECT_WAIT_MS = 45000;
+/** how long a page that does not answer gets before connect replaces it */
+const DEAD_PAGE_MS = 1500;
 const WAIT_EDIT_MAX_MS = 120000;
 
 /** @param {number} ms */
@@ -86,6 +88,7 @@ export function catalogHostTools() {
  * @param {any[]} [opts.staticTools] host tools known before connecting (the catalog)
  * @param {number} [opts.pollMs] how often to re-read the host's tool list (default 5000)
  * @param {number} [opts.connectWaitMs]
+ * @param {number} [opts.deadPageMs]
  * @param {ImageSpool | null} [opts.spool] where chat images are written (null = no temp files)
  * @param {string[]} [opts.allowOrigins] servers beyond theprototype.app and this machine `connect` may open
  * @param {string[]} [opts.allowDirs] folders (beyond the working directory and the spool) local `path`s may be in
@@ -244,11 +247,11 @@ export function createBridgeServer(opts) {
 		return head + 'carry on with the scene tools (list_scene to see what is there); call status to see where you are. ' + TEAM_NOTE;
 	}
 
-	/** @param {string} link */
-	async function connect(link) {
+	/** @param {string} link @param {boolean} [fresh] a new page even for the session it is in (the old one is dead) */
+	async function connect(link, fresh = false) {
 		const parsed = parseLink(link); // throws a readable error on a bad link
 		checkOrigin(parsed, opts.allowOrigins); // A2: before the engine that is up now is closed
-		if (sameSession(link)) return starting;
+		if (!fresh && sameSession(link)) return starting;
 		if (engine) {
 			const old = engine;
 			engine = null;
@@ -351,10 +354,21 @@ export function createBridgeServer(opts) {
 				const link = a.link || a.peer_id || a.url;
 				if (!link) return textResult({ error: 'pass the session link: connect({ link: "https://theprototype.app/#F0FD3" })' }, true);
 				// the same session again (a client that calls connect twice) answers what it has and changes nothing
-				const again = sameSession(String(link));
+				let again = sameSession(String(link));
 				const p = connect(String(link));
 				await Promise.race([p, sleep(opts.connectWaitMs ?? CONNECT_WAIT_MS)]);
-				const st = await statusInfo();
+				let st = await statusInfo();
+				if (again && st.sessionError) {
+					// status told the agent to call connect again: a page that still does not answer a moment later is replaced
+					// (a page that was only loading itself again is kept)
+					await sleep(opts.deadPageMs ?? DEAD_PAGE_MS);
+					st = await statusInfo();
+					if (st.sessionError) {
+						again = false;
+						await Promise.race([connect(String(link), true), sleep(opts.connectWaitMs ?? CONNECT_WAIT_MS)]);
+						st = await statusInfo();
+					}
+				}
 				if (again) {
 					// agent-connect-midtask: small models call connect mid-task. Nothing was touched (same engine, same
 					// peer id, no second join request); the answer says so and what to call instead, and leaves the guide

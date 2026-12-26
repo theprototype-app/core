@@ -10,6 +10,7 @@
 //   agentconfirmreq  asker -> host/admins  {id, tool, summary}
 //   agentconfirmans  host/admin -> asker   {id, allow, error?, busy?}   the first answer from someone asked wins
 
+import { sayRevoked, onRevoked } from '../tabRevokes.js';
 import { get } from 'svelte/store';
 import { peers, userdata, showToast, notificationActions, showAskToast, withdrawAskToast } from '../../stores/appStore.js';
 import { armActions } from '../askArm.js';
@@ -874,7 +875,9 @@ export function trustPeerLeft(peerId) {
 }
 export function trustRevokeAll() {
 	trust.revokeAll();
+	sayRevoked('trust-book');
 }
+onRevoked('trust-book', () => trust.revokeAll());
 /** the host pressed Stop for this agent ('agents' = Stop all): its task grants end @param {string} agentId */
 export function trustStopped(agentId) {
 	return trust.stopped(agentId);

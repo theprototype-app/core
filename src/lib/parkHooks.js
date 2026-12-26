@@ -151,13 +151,25 @@ const outerPoseParks = outermostPark(() => {
 	};
 });
 
+let looksHeld = false;
 /** Park the other hooks only (what an object shows, not where it is). */
 export const runLookParks = outermostPark(() => {
 	const undo = parkAll(hooks);
+	looksHeld = true;
 	return () => {
+		looksHeld = false;
 		for (const u of undo.reverse()) u();
 	};
 });
+/**
+ * A save holds what objects show (baked light, own looks) for as long as it writes, over many tasks. A reader of the live
+ * looks waits here first, and reads in the same task it comes back in. @param {number} [ms] the longest wait
+ */
+export async function looksBack(ms = 10000) {
+	const end = Date.now() + ms;
+	do await new Promise((r) => setTimeout(r, 0));
+	while (looksHeld && Date.now() < end);
+}
 
 /** Park every registered runtime; the returned function restores them (idempotent). */
 export function runParkHooks() {
@@ -167,4 +179,19 @@ export function runParkHooks() {
 		looks();
 		poses();
 	};
+}
+
+/** @type {(() => PoseUndo | null | void) | null} */
+let runStartPark = null;
+/** physics.js: how to put things where they stood when the run began @param {() => PoseUndo | null | void} fn */
+export function registerRunStartPark(fn) {
+	runStartPark = fn;
+}
+/**
+ * For a SAVE only (a person who joins must see where things are now), and only while nothing else runs: physics goes on
+ * writing places, so call the result in the same task. @returns {(() => void) & {nodes: any[]}}
+ */
+export function parkForSave() {
+	const undo = runStartPark?.();
+	return Object.assign(() => undo?.(), { nodes: [...(undo?.nodes ?? [])] });
 }

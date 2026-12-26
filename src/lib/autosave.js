@@ -8,19 +8,19 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { objectsGroup, globalCamera, globalScene, orbitControls, pokeScene, beginSceneBatch, endSceneBatch } from '../stores/sceneStore';
 import { adoptLoadedDrafts } from './objectPermissions'; // 80a migration
 import { flowGraphs, restoreGraphs, SCENE_GRAPH } from '../stores/flowStore';
-import { captureGraphs, captureSceneFields, sceneView } from './sceneCapture.js';
+import { captureGraphs, captureSceneFields, holdsAnyWork, sceneView } from './sceneCapture.js';
 import { writeSceneFields } from './format/sceneFields.js';
 import { mergeNodeLibrary, preloadCodeNodesFor, convertToLibrary, nodeLibrary } from './nodes/library/libraryState.js'; // LIB-01
 import { restoreSessionSeed } from './sessionSeedSync.js';
 import { parkAnimatedAtBase, parkedPoseObjects } from './flowRuntime';
 import { scriptBonesPosed } from './sandbox/scripts.js';
-import { shaderGraphsRestore } from './shaderGraph';
+import { shaderGraphs, shaderGraphsRestore } from './shaderGraph';
 import { stripEditOverlays } from './editOverlays';
 import { withTwins, attachTwinsFromGltf } from './ktx2Twins';
 import { restoreGltfNames } from './gltfNames';
 // B7: a spawner's copies must never reach a snapshot — a crash mid-run would otherwise
 // restore them as permanent scene content
-import { isTransient, transientObjects, rebindSceneRoot } from './transientObjects';
+import { inTransient, isTransient, transientObjects, rebindSceneRoot } from './transientObjects';
 import { packStubPatches, fillPackRef, isPristinePackRef, stubElementOf, warmPrograms, warmObjects } from './packRefs';
 import { beginLoad, endLoad, progress, slice, updateLoad, onCancel, isLive, LoadCancelled, throttledPoke, holdFrames, releaseFrames, nextFrames, within, WARM_WAIT_MS, warmComposer, loading as sceneLoading, loadSettled, sceneLoad } from './sceneLoader';
 // 36 L2: the saved view is applied at the START of a restore (startView.js)
@@ -60,7 +60,8 @@ import { safeStorage, storageIsolated } from './safeStorage';
 import { registerMetricSource } from './sceneBudget';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
 import { withUuidExtras, withoutScratchUserData, savedUuid } from './userDataKeys.js'; // fix-autosave-stamp
-import { heldPoseNodes } from './parkHooks.js';
+import { heldPoseNodes, parkForSave } from './parkHooks.js';
+import { ownCopies, withOwnMeshes } from './gltfTruth.js'; // a leaf
 import { exportView, withPoses, freezeHeld, withLooks, putMatrices } from './exportView.js'; // fix-autosave-stamp-2
 import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
 
@@ -279,7 +280,7 @@ function hasNewRoot() {
  * the same shape animated rigs already use for the same reason.
  * @param {(node: any) => boolean} [skip]
  */
-function multiMaterialSnapshot(skip = isTransient) {
+function multiMaterialSnapshot(skip = inTransient) {
 	const group = get(objectsGroup);
 	/** @type {any[]} */
 	const out = [];
@@ -299,10 +300,44 @@ function multiMaterialSnapshot(skip = isTransient) {
  */
 function withLater(atStart, read) {
 	const had = new Set(atStart?.map((e) => e.uuid));
-	return [...(atStart ?? []), ...read((node) => isTransient(node) || had.has(node.uuid))];
+	return [...(atStart ?? []), ...read((node) => inTransient(node) || had.has(node.uuid))];
 }
 
-/** @returns {Promise<{scene: any, multiMaterial: any[], lights: any[], places: Map<string, any>} | null>} */
+/** The objects somebody hid (a layer, isolation and the camera preview are parked, so they do not count): glTF has no
+ * word for hidden, nor for a draw order, so both ride beside it. Read while parked only. @param {any} group
+ * @param {(node: any) => any} [read] what is noted of an object, undefined = nothing @returns {{uuid: string}[]} */
+function hiddenSnapshot(group, read = (node) => (node.visible === false ? {} : undefined)) {
+	/** @type {{uuid: string}[]} */
+	const out = [];
+	const walk = (/** @type {any} */ node) => {
+		if (isTransient(node)) return;
+		const note = read(node);
+		if (note) out.push({ uuid: node.uuid, ...note });
+		node.children.forEach(walk);
+	};
+	(group?.children ?? []).forEach(walk);
+	return out;
+}
+
+/** Hide again what the snapshot says was hidden. @param {any} root @param {any} hidden a snapshot's `hidden` (absent in an older one) */
+function restoreHidden(root, hidden) {
+	if (!Array.isArray(hidden) || !hidden.length) return;
+	const ids = new Set(hidden.map((e) => e?.uuid));
+	root?.traverse?.((/** @type {any} */ node) => {
+		if (ids.has(node.uuid)) node.visible = false;
+	});
+}
+
+/** @param {any} root @param {any} order a snapshot's `order` (absent in an older one) */
+function restoreOrder(root, order) {
+	if (!Array.isArray(order) || !order.length) return;
+	const by = new Map(order.map((e) => [e?.uuid, Number(e?.order) || 0]));
+	root?.traverse?.((/** @type {any} */ node) => {
+		if (by.has(node.uuid)) node.renderOrder = by.get(node.uuid);
+	});
+}
+
+/** @returns {Promise<{scene: any, multiMaterial: any[], lights: any[], hidden: {uuid: string}[], order: {uuid: string}[], places: Map<string, any>} | null>} */
 function exportScene() {
 	return new Promise((resolve) => {
 		const started = performance.now();
@@ -318,6 +353,7 @@ function exportScene() {
 		if (!group || group.children.length === 0) return resolve(null);
 		// snapshots must store animation BASE poses, not the current swing (88)
 		const restore = parkAnimatedAtBase();
+		const atStart = parkForSave(); // while physics runs: where things started from, copied out below
 		// B7: transient objects (a spawner's copies) are LEFT OUT of the export. There is
 		// no per-child filter to hook here — the whole group goes through one GLTF pass —
 		// and hiding them instead would lean on GLTFExporter's onlyVisible default, which
@@ -337,16 +373,19 @@ function exportScene() {
 		const posed = scriptBonesPosed() ? null : withPoses(group, parkedPoseObjects(), stubs);
 		// What a clip, the Timeline or a constraint moves is copied out either way: their ticks do not wait for a save, so
 		// the file used to get the pose of whatever frame the writer reached.
-		const { patch, matrices, looks } = freezeHeld(group, heldPoseNodes(), posed ?? stubs);
+		const { patch, matrices, looks } = freezeHeld(group, [...heldPoseNodes(), ...atStart.nodes], posed ?? stubs);
 		const view = exportView(group, { skip: transientObjects(group), patch });
 		// these two read the live scene, so they are taken now, while it stands as authored
 		const multiMaterial = multiMaterialSnapshot();
-		const lights = lightsSnapshot(group, isTransient);
+		const lights = lightsSnapshot(group, inTransient);
+		const hidden = hiddenSnapshot(group);
+		const order = hiddenSnapshot(group, (node) => (node.renderOrder ? { order: node.renderOrder } : undefined));
 		// an animated import is restored from its own file and the place in its entry, which is read at the end
 		/** @type {Map<string, any>} */
 		const places = new Map();
-		for (const o of [...parkedPoseObjects(), ...heldPoseNodes()])
+		for (const o of [...parkedPoseObjects(), ...heldPoseNodes(), ...atStart.nodes])
 			if (hasAnimatedImport(o.uuid)) places.set(o.uuid, { pos: o.position.toArray(), rot: [o.rotation.x, o.rotation.y, o.rotation.z], scale: o.scale.toArray() });
+		atStart(); // physics writes on with the next frame
 		if (posed) restore.poses();
 		// H1 fix: GLTFLoader assigns NEW uuids on parse, which orphans everything
 		// keyed by object uuid (object flows, annotations). Each node carries its
@@ -359,7 +398,7 @@ function exportScene() {
 		// 46: KTX2 twins are kept across a reload (KHR_texture_basisu beside the plain image)
 		// fix-agenttest 1: lights ride the `lights` sidecar instead (lightSnapshot.js)
 		// scratch `__` keys never reach the file (userDataKeys.js); the uuid plugin goes after it
-		const exporter = withLooks(withUuidExtras(withoutScratchUserData(withoutPunctualLights(withTwins(new GLTFExporter()))), view), looks);
+		const exporter = withLooks(withUuidExtras(withoutScratchUserData(withoutPunctualLights(withTwins(withOwnMeshes(new GLTFExporter(), looks)))), view), looks);
 		exporter.parse(
 			view,
 			(result) => {
@@ -368,13 +407,15 @@ function exportScene() {
 				for (const n of /** @type {any} */ (result)?.nodes ?? []) if (n.matrix) n.matrix = Array.from(n.matrix);
 				putMatrices(result, matrices);
 				restore();
-				done({ scene: result, multiMaterial, lights, places });
+				done({ scene: result, multiMaterial, lights, hidden, order, places });
 			},
 			(error) => {
 				restore();
 				log('warn', 'autosave', 'export failed', String(error));
 				done(null);
-			}
+			},
+			// the exporter leaves hidden objects out unless told otherwise
+			{ onlyVisible: false }
 		);
 	});
 }
@@ -444,7 +485,7 @@ function unsavedObjects(group) {
 
 /**
  * A7: a snapshot over its limit, without the biggest rigged models' own files: largest first, and only when leaving
- * them out makes it fit. One is left out only while its still shape is in `scene` (a hidden model is not). A crash
+ * them out makes it fit. One is left out only while its still shape is in `scene`. A crash
  * copy short of a skeleton is worth more than none; it is said now, and again at the restore (`leftOut`). A scene the
  * person saves is never cut.
  * @param {any} snapshot @param {number} [max]
@@ -512,10 +553,9 @@ async function writeSnapshot() {
 	// are pruned from the OUTPUT only.
 	const group = get(objectsGroup);
 	const graphs = captureGraphs(group);
-	const nodes = graphs[SCENE_GRAPH]?.nodes ?? [];
 	/** @type {any} */
 	let scene = null;
-	/** @type {{scene: any, multiMaterial: any[], lights: any[], places: Map<string, any>} | null} */
+	/** @type {Awaited<ReturnType<typeof exportScene>>} */
 	let written = null;
 	try {
 		written = await exportScene();
@@ -531,9 +571,9 @@ async function writeSnapshot() {
 		reportSaveFailure('export-failed', 'Autosave could not write this scene, so crash recovery is off for now. Save it yourself.');
 		return;
 	}
-	// never overwrite a good snapshot with emptiness
-	if (!scene && nodes.length === 0 && Object.keys(graphs).length <= 1) return;
 	const fields = captureSceneFields('autosave', group, { graphs, annotations: annotationsSnapshot() });
+	// never overwrite a good snapshot with emptiness (a menu, notes or a panel with no object is not empty)
+	if (!scene && !holdsAnyWork(fields)) return;
 	const copies = smallerCopiesPending(); // A7: read now, they may be done before the write is
 	const clearedAtStart = clearedCount;
 	fields.animated = fields.animated?.map((/** @type {any} */ e) => ({ ...e, ...written?.places.get(e.uuid) }));
@@ -554,6 +594,8 @@ async function writeSnapshot() {
 		// fix-agenttest 1: and no LIGHT survives it whole: Hemisphere/Ambient/RectArea came
 		// back as empty nodes, the rest without shadows, decay or direction (lightSnapshot.js)
 		lights: withLater(written?.lights, (skip) => lightsSnapshot(group, skip)),
+		hidden: written?.hidden ?? [],
+		...(written?.order?.length ? { order: written.order } : {}),
 		// FORM-07b: THE SIDE FIELDS ARE THE SCENE FILE'S OWN, from the one capture the session builder
 		// uses (sceneCapture.js), written through the field table (format/sceneFields.js): same keys,
 		// same values, an unset optional field left out. The stamp (format, formatMinor, appVersion) is
@@ -599,8 +641,11 @@ async function writeSnapshot() {
 			return;
 		}
 		// the earlier copy moves only when this copy is really written (not when another tab's is newer)
+		// ...and again when this copy is the first one with no objects left: the one that has them stays findable
+		if (!snapshot.objects && lastCopyObjects > 0) earlierSettled = false;
 		await keepEarlierCopy();
 		await idbPut('latest', snapshot);
+		lastCopyObjects = snapshot.objects;
 		// a change made DURING the export is not in the bytes just written (the held-body
 		// `lastWritten` rule): clearing unconditionally would mark it saved when it isn't
 		if (get(dirtyPulse) === markAtStart) {
@@ -772,8 +817,7 @@ export function staleSince(snapshot, stamp) {
  */
 export function holdsWork(snapshot) {
 	if (!snapshot) return false;
-	if (snapshot.scene) return true;
-	return !!snapshot.nodes?.length || Object.values(snapshot.graphs ?? {}).some((/** @type {any} */ g) => g?.nodes?.length);
+	return !!snapshot.scene || holdsAnyWork(snapshot);
 }
 
 /**
@@ -803,6 +847,8 @@ export function keepsEarlier(earlier, outgoing, now, seenTs = 0) {
 let earlierMeta;
 /** this page has made its first write (the earlier copy is settled for this boot) */
 let earlierSettled = false;
+/** how many objects the copy this page wrote last holds */
+let lastCopyObjects = 0;
 /** the person restored the EARLIER copy: the newest one is kept as the earlier copy, whatever its size */
 let keepNewestAsEarlier = false;
 
@@ -894,8 +940,8 @@ let waitingOutLoad = false;
 
 /** Phase 22 registers its annotations getter/setter here (avoids a hard dependency) */
 /** @type {(() => any[]) | null} */ let annotationsProvider = null;
-/** @type {((annotations: any[]) => void) | null} */ let annotationsRestorer = null;
-/** @param {() => any[]} provider @param {(annotations: any[]) => void} restorer */
+/** @type {((annotations: any[], opts?: {merge?: boolean}) => void) | null} */ let annotationsRestorer = null;
+/** @param {() => any[]} provider @param {(annotations: any[], opts?: {merge?: boolean}) => void} restorer */
 export function registerAnnotationsPersistence(provider, restorer) {
 	annotationsProvider = provider;
 	annotationsRestorer = restorer;
@@ -906,8 +952,8 @@ export function annotationsSnapshot() {
 	return annotationsProvider ? annotationsProvider() : [];
 }
 /** @param {any[]} annotations */
-export function annotationsRestore(annotations) {
-	if (annotations?.length && annotationsRestorer) annotationsRestorer(annotations);
+export function annotationsRestore(annotations, opts = {}) {
+	if (annotations?.length && annotationsRestorer) annotationsRestorer(annotations, opts);
 }
 
 /**
@@ -1019,7 +1065,7 @@ async function autoRestore(offer) {
 		: '';
 	showInfoToast(
 		'restore-done',
-		`Restored ${count} object${count === 1 ? '' : 's'} from your last session (saved ${when})${older}`
+		`Restored ${count ? `${count} object${count === 1 ? '' : 's'}` : 'what you made'} from your last session (saved ${when})${older}`
 	);
 }
 
@@ -1117,6 +1163,14 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 	const believed = (/** @type {number} */ at) => (at > sessionNow() + 60000 ? 0 : at);
 	const roomNewer = (/** @type {any} */ saved, /** @type {any} */ current) =>
 		linked && (Number(saved?.changedAt) || 0) <= believed(Number(current?.changedAt) || 0);
+	// ...the same for a block the draft keeps without a stamp: what the room has written stays
+	const roomWrote = (/** @type {any} */ current) => linked && believed(Number(current?.changedAt) || 0) > 0;
+	// ...and for documents kept by id: only those the room does not hold, or holds in an older version, go back
+	const notInRoom = (/** @type {Record<string, any> | null | undefined} */ saved, /** @type {Record<string, any>} */ held) =>
+		linked && saved && typeof saved === 'object' ? Object.fromEntries(Object.entries(saved).filter(([id, doc]) => !held[id] || !roomNewer(doc, held[id]))) : saved;
+	// a flow has no stamp: one the room already gave this page stays whole
+	const withRoomGraphs = (/** @type {Record<string, any>} */ saved) =>
+		linked ? { ...saved, ...Object.fromEntries(Object.entries(get(flowGraphs)).filter(([, g]) => g?.nodes?.length)) } : saved;
 	// the post block is the scene look AND every camera look: its stamp is the newest of them
 	const postStamp = (/** @type {any} */ post) => ({
 		changedAt: Math.max(Number(post?.changedAt) || 0, ...Object.values(post?.stacks ?? {}).map((/** @type {any} */ st) => Number(st?.changedAt) || 0))
@@ -1136,7 +1190,7 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 			return null;
 		}
 		if (!roomNewer(postStamp(sideFields.post), postStamp(scenePostSnapshot()))) scenePostRestore(sideFields.post, share);
-		sceneBakeRestore(sideFields.bake, share);
+		if (!(linked && get(bakeRecord) && roomNewer(sideFields.bake, get(bakeRecord)))) sceneBakeRestore(sideFields.bake, share);
 		await within(warmComposer(), WARM_WAIT_MS);
 		releaseFrames();
 		await nextFrames(2);
@@ -1174,6 +1228,7 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 				if (saved) child.uuid = saved;
 				delete child.userData.__uuid;
 			});
+			ownCopies(container); // a prefab's copies were written once
 			// mcp-diorama2: the groups as groups again (GLTFLoader made them plain Object3D nodes)
 			regroup(container, snapshot.groups);
 			// fix-agenttest 1: the lights from their sidecar, BEFORE the build loop so the
@@ -1182,6 +1237,8 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 			restoreLights(container, snapshot.lights ?? [], (error) =>
 				log('warn', 'autosave', 'light restore failed', String(error))
 			);
+			restoreOrder(container, snapshot.order);
+			restoreHidden(container, snapshot.hidden); // before the build loop: a peer's copy arrives hidden too
 			/** @type {any} */
 			const peer = get(peers);
 			// 33 L1: the wire copy is built only when somebody can receive it — a toJSON
@@ -1233,11 +1290,13 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 		// shader graphs come back and recompile onto the restored objects, whose uuids
 		// the __uuid stamp above put back — order does not matter, the objectsGroup
 		// reconcile catches a graph whose target arrives later
-		shaderGraphsRestore(sideFields.shaderGraphs ?? {});
+		shaderGraphsRestore(notInRoom(sideFields.shaderGraphs, get(shaderGraphs)) ?? {});
 		// rigs come back from their ORIGINAL bytes — this also replaces the static
 		// twin the GLTF export wrote — and authored tracks from the snapshot
 		await animatedImportsRestore(sideFields.animated ?? [], share, () => isLive(job));
 		if (!isLive(job)) return null; // superseded while the rigs parsed
+		restoreOrder(group, snapshot.order);
+		restoreHidden(group, snapshot.hidden); // the objects the two steps above replaced
 		if (Array.isArray(snapshot.leftOut) && snapshot.leftOut.length)
 			showInfoToast('autosave-restored-partial', 'Restored as still shapes, without bones and clips, because the scene was too large to autosave whole: ' + namesOf(snapshot.leftOut) + '. If you saved this scene, open that file instead.');
 		animationsRestore(sideFields.animations ?? {});
@@ -1249,11 +1308,11 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 		mergeNodeLibrary(sideFields.nodeLibrary, { theirsWins: true }); // LIB-01: before its instances
 		preloadCodeNodesFor(sideFields);
 		if (sideFields.graphs && typeof sideFields.graphs === 'object') {
-			restoreGraphs(sideFields.graphs, { views: sideFields.flowViews }); // H1 format: every graph document
+			restoreGraphs(withRoomGraphs(sideFields.graphs), { views: sideFields.flowViews }); // H1 format: every graph document
 		} else if (sideFields.nodes?.length || sideFields.edges?.length) {
-			restoreGraphs({ [SCENE_GRAPH]: { nodes: sideFields.nodes ?? [], edges: sideFields.edges ?? [] } });
+			restoreGraphs(withRoomGraphs({ [SCENE_GRAPH]: { nodes: sideFields.nodes ?? [], edges: sideFields.edges ?? [] } }));
 		}
-		annotationsRestore(sideFields.annotations ?? []);
+		annotationsRestore(sideFields.annotations ?? [], { merge: linked });
 		// the restored look replicates alongside the objects this function just
 		// re-broadcast, so a restore into a live room is consistent
 		// (the look was restored before the objects, with the environment)
@@ -1262,24 +1321,33 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 		// (the environment was restored before the objects — see the build loop)
 		if (!roomNewer(sideFields.physics, get(scenePhysicsState_))) scenePhysicsRestore(sideFields.physics, share);
 		embedRestore(sideFields.embed);
-		soundEditsRestore(sideFields.soundEdits, share); // FORM-07b: a trimmed sound survives a reload, as in a saved scene
-		scenePanelsRestore(sideFields.scenePanels ?? null, share); // 67 S2
+		if (!linked || (sideFields.soundEdits && !roomWrote(get(soundEdits)))) soundEditsRestore(sideFields.soundEdits, share); // FORM-07b: a trimmed sound survives a reload, as in a saved scene
+		if (!roomWrote(get(scenePanels))) scenePanelsRestore(sideFields.scenePanels ?? null, share); // 67 S2
 		// resume:false — a reload must not start the beat lab on its own, the same
 		// reasoning that keeps MUSIC out of this snapshot entirely
-		transportRestore(sideFields.transport, share, { resume: false });
+		if (!roomNewer(sideFields.transport, get(transport))) transportRestore(sideFields.transport, share, { resume: false });
 		if (!roomNewer(sideFields.patch, get(patch))) patchRestore(sideFields.patch, share);
 		// same reasoning: replicate, so a restore into a live room brings the HUD too
-		hudDocsRestore(sideFields.hud, true, share);
-		sequencesRestore(sideFields.sequences ?? null, true, share); // 48 S2
+		// (linked: never `replace`, which drops here, and for everybody, what somebody made since the draft)
+		hudDocsRestore(notInRoom(sideFields.hud, get(hudDocs)) ?? null, !linked, share);
+		sequencesRestore(notInRoom(sideFields.sequences, get(sequences)) ?? null, !linked, share); // 48 S2
 		// 102b: joints come back and replicate like every block above (an older snapshot has no
 		// key: leave the list alone). The sessions.js restore shape: local set, then one jointcreate each.
 		if (Array.isArray(sideFields.joints)) {
-			jointsRestore(sideFields.joints);
+			const held = linked ? get(sceneJoints) : [];
+			const back = sideFields.joints.filter((/** @type {any} */ j) => !held.some((/** @type {any} */ h) => h.id === j?.id));
+			jointsRestore([...held, ...back]);
 			const jointPeer = /** @type {any} */ (get(peers));
-			if (jointPeer && share) for (const joint of sideFields.joints) jointPeer.send({ type: 'jointcreate', joint });
+			if (jointPeer && share) for (const joint of back) jointPeer.send({ type: 'jointcreate', joint });
 		}
-		chatsRestore(sideFields.chats ?? null, sideFields.chatRefs ?? null, true, share); // 56 C10
-		gameStateRestore(sideFields.game, share);
+		const heldChats = get(chats);
+		chatsRestore(
+			linked ? (sideFields.chats ?? []).filter((/** @type {any} */ c) => !heldChats[c?.id] || !roomNewer(c, heldChats[c.id])) : (sideFields.chats ?? null),
+			linked && get(chatRefs).list.length ? null : (sideFields.chatRefs ?? null),
+			!linked,
+			share
+		); // 56 C10
+		if (!roomNewer(sideFields.game, get(gameState))) gameStateRestore(sideFields.game, share);
 		// #20 P5: windows, selection and edit mode — the EXPLICIT-restore path. A plain
 		// reload never reaches here, which is exactly the point.
 		if (sideFields.workspace) applyEditResume(sideFields.workspace);
@@ -1429,6 +1497,7 @@ export function startAutosave() {
 	// snapshot, so watching the store here adds no import edge — and the edge must
 	// NOT go the other way: autosave <-> animationPreview would be a cycle.
 	animations.subscribe(() => markDirty());
+	shaderGraphs.subscribe(() => markDirty()); // a graph for the whole scene redraws no object
 	// L2: same reasoning one more time — authoring a LOOK touches no object, so
 	// without this a scene's post stack would be in the snapshot and never trigger
 	// one being written ("my grading is gone after a reload")

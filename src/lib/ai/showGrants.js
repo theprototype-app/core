@@ -9,7 +9,8 @@
 // person's own buttons write a grant; no tool can.
 
 import { writable } from 'svelte/store';
-import { safeStorage } from '../safeStorage';
+import { safeStorage, onOtherTab } from '../safeStorage';
+import { sayRevoked, onRevoked } from '../tabRevokes.js';
 import { grantsList } from './uiStateCore.js';
 import { LOOK_GRANT_KINDS } from '../agent/confirmCore.js';
 // 114: the Settings ▸ Privacy row of the `all` grant says Q1's words (one table, showCore)
@@ -237,6 +238,12 @@ export function revokeGrant(kind, app) {
 	if (ALL_COVERED_KINDS.includes(kind)) revokeGrant('all', app);
 	const store = readStore();
 	for (const a of Object.keys(store)) if (!app || a === appKey(app)) setAlways(kind, false, a);
+	endHere(kind, app);
+	sayRevoked('grant', { kind, app });
+}
+
+/** this page's own part of a grant ends @param {string} kind @param {string} [app] */
+function endHere(kind, app) {
 	for (const [key, value] of [...sessionAnswers]) {
 		const [k, a] = key.split('\n');
 		if (k === kind && value === 'session' && (!app || a === appKey(app)))
@@ -245,6 +252,9 @@ export function revokeGrant(kind, app) {
 	for (const [key, label] of [...guestGrants]) if (key.split('\n')[0] === kind && (!app || label === appKey(app))) guestGrants.delete(key);
 	bump();
 }
+
+// one Revoke for every open tab, "This session" included; the stored answers are read fresh, the list looks again
+onRevoked('grant', (what) => typeof what?.kind === 'string' && endHere(what.kind, what.app));
 
 /** take every grant back */
 export function revokeAllGrants() {
@@ -332,3 +342,6 @@ export function marksOffReason(app) {
 		? null
 		: 'the person turned Guide marks off for ' + (appKey(app) || 'this app') + ' in Settings ▸ Privacy: nothing is drawn on their screen. Describe where to look instead';
 }
+
+// another tab changed what is stored: the lists here look again
+onOtherTab([GRANTS_KEY, MARKS_KEY, ALLOW_ALL_FLAG_KEY], bump);

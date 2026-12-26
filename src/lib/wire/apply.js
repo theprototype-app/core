@@ -7,7 +7,7 @@ import { loadSoft } from '../softbody/softProps.js';
 import { busyHooks, heardBeforeHeal } from '$lib/lockHeld'; // plan 90 A2
 import { sessionNow } from '$lib/sessionClock';
 import { stampsClearedAt, editedAt, KNOWN_SENT } from '$lib/editStamps'; // an agent's drop-time edits
-import { sendObjects, lockRestore, userData, spectator, cameraSettings, createObject, objectParameters, applyClearScene, deleteObject, colorObject, createLoader, handleDisconnected } from '../commandsHandler.svelte';
+import { sendObjects, lockRestore, userData, spectator, cameraSettings, createObject, objectParameters, applyClearScene, deleteObject, dropQueuedObject, colorObject, createLoader, handleDisconnected } from '../commandsHandler.svelte';
 import { createGroup, changeName, moveGeometry, moveCamera } from '$lib/geometries.svelte';
 import { applySeed } from '$lib/sessionSeedSync.js';
 import { markLatticesDirty } from '$lib/lattice/latticeMark.js'; // 111 deform
@@ -106,7 +106,7 @@ import { receiveBehaviourMessage } from '$lib/behaviours/load.js';
 import { applyRemoteTriggers, sendTriggers } from '$lib/triggerSync';
 import { applySessionProposal, applySessionAnswer, deferUntilShareChoice, localSceneCount, noteSceneClearedBy } from '$lib/sessions';
 import { applyRemoteGeometry } from '$lib/geometryEdit';
-import { applyObjectFile, dropAnimatedImport, forgetArriving } from '$lib/animatedImports';
+import { applyObjectFile, dropAnimatedImport, forgetArriving, hangOnModel } from '$lib/animatedImports';
 import { applyRemoteBehavior } from '$lib/packBehavior';
 import { sendArchBehaviorStates } from '$lib/arch/archParts.js';
 import { objectsGroup, pokeScene, peerHands } from '../../stores/sceneStore';
@@ -292,6 +292,7 @@ export const APPLY = {
 		// `override` (R22 round 32) rides an ARRIVAL HEAL only — see sendObject
 		// protocol 2 (NET-10): a group arrives as its record (name, parent, pose), never as a command
 		createGroup(undefined, data.uuid, data.group, data.name, data.groupparent, data.pos, data.rot, data.scale, data.override);
+		if (data.group && data.uuid) hangOnModel(data.uuid); // an older version puts an object inside a model
 		// 23-C1 fix: the late-joiner group message may carry userData (a device's
 		// document rides there); merge it onto the group just made
 		// fix-late-joiners: a HIDDEN group (a prefab original parked out of sight) arrives hidden — additive,
@@ -852,6 +853,7 @@ export const APPLY = {
 		noteSceneClearedBy(conn.peer, held); // 141.186: a proposal's load arrived, its accept is settled
 	},
 	delete(self, conn, data, dispatch) {
+		dropQueuedObject(data.uuid); // made and removed while a big load is still landing
 		deleteObject(data.uuid);
 		forgetArriving(data.uuid); // its file may still be being read
 		// 59 T1: a model REPLACED in place — the add that follows reuses this uuid, so the
@@ -1190,7 +1192,7 @@ export const APPLY = {
 		applyAnnotation(data);
 	},
 	annotations(self, conn, data, dispatch) {
-		applyAnnotationsSnapshot(data.annotations);
+		applyAnnotationsSnapshot(data.annotations, conn);
 	},
 	getannotations(self, conn, data, dispatch) {
 		if (sameRoomOrUnknown(conn.peer)) sendAnnotations(data.sender);

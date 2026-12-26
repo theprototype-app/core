@@ -40,10 +40,11 @@ import { idbGet, idbPut, idbDelete, idbKeys } from './idb';
 import { openPayload } from './format/open.js'; // 2.0: a stored payload is read through the one door
 import { safeStorage } from './safeStorage';
 import { log } from './diagnostics';
-import { objectsGroup } from '../stores/sceneStore';
 import { showToast, showInfoToast, checkpointSaveOpen, settingsOpen, settingsSection } from '../stores/appStore';
 import { autosaveStatus } from './autosave';
 import { buildSessionPayload, requestLoadPayload } from './sessions';
+import { sceneHasWork } from './sessionFormat.js';
+import { holdsAnyWork } from './sceneCapture.js';
 import { currentLevel, sceneSignature, keptPrivate } from './levels';
 import { markKeptPrivate, privateSceneNow } from './privateHold.js'; // a leaf
 import { sceneFileName } from './gameSettings';
@@ -178,12 +179,6 @@ function currentSceneName() {
 	return get(currentLevel)?.name || sceneFileName() || '';
 }
 
-/** Is there anything worth keeping? An empty scene with no graph is not a checkpoint. @param {any} p */
-function hasContent(p) {
-	if ((p?.objects?.length ?? 0) > 0) return true;
-	return Object.values(p?.graphs ?? {}).some((/** @type {any} */ g) => (g?.nodes?.length ?? 0) > 0);
-}
-
 let saving = false;
 /** TEST SEAM: a byte cap below the smallest setting, so eviction runs on a few small scenes */
 /** @type {number | null} */
@@ -207,7 +202,7 @@ export async function saveCheckpoint(opts = {}) {
 		const name = String(opts.name ?? '').trim() || (auto ? 'Autosave' : 'Checkpoint ' + new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }));
 		/** @type {any} */
 		const payload = buildSessionPayload(scene || name);
-		if (!payload || !hasContent(payload)) {
+		if (!payload || !holdsAnyWork(payload)) {
 			if (!quiet) showToast('Nothing to checkpoint yet. The scene is empty');
 			return null;
 		}
@@ -322,7 +317,7 @@ export async function restoreCheckpoint(id) {
 		showToast('That checkpoint is gone from this device');
 		return 'missing';
 	}
-	const hadContent = (get(objectsGroup)?.children.length ?? 0) > 0;
+	const hadContent = sceneHasWork();
 	/** @type {CheckpointMeta | null} */
 	const kept = hadContent
 		? await saveCheckpoint({ name: 'Before restoring “' + row.name + '”', auto: true, quiet: true, backup: true })

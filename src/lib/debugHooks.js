@@ -920,7 +920,8 @@ export function installDebugHooks(opts = {}) {
 	/** @param {string} name */
 	// boot-diet-191: + the modules that load on first use since 1.91 (tests/e2e/first-use-191)
 	const skipCold = (name) => (seqCold && (name === 'sequenceSync' || name === 'sequencePlayer')) || cold && (name === 'objectMenu' || COLD_191.has(name) || (/^vector/.test(name) && name !== 'vectorGate'));
-	return Promise.all([
+	// terrainSculpt first: it and scatterEdit import each other, and on a dev server scatterEdit entered first runs before it is ready
+	return import('./terrainSculpt').then(() => Promise.all([
 		// chunk-fail-e2e (`debugSeqCold`): the sequence file is BLOCKED there, and since 2.8.0 other rows share it
 		// (cutCore imports sequenceEval): a row that cannot load is left null instead of taking the whole table down
 		Promise.all(DEBUG_HOOKS.map(([name, load]) => (skipCold(name) ? null : seqCold ? load().catch(() => null) : load()))),
@@ -942,7 +943,7 @@ export function installDebugHooks(opts = {}) {
 		// nodes-panel-lazy: the Node editor's canvas (Flow.svelte's lazy FlowCanvas), so a suite that opens the panel and
 		// reads the graph's DOM at once finds it (`debugLazyPanels` = 'cold': the real first open)
 		opts.play || safeStorage.getItem('debugLazyPanels') === 'cold' ? null : registered.flowCanvasLazy?.load?.().catch(() => null)
-	]).then(([mods, facade]) => {
+	])).then(([mods, facade]) => {
 		/** @type {Record<string, any>} */
 		const stores = {};
 		DEBUG_HOOKS.forEach(([name], i) => {

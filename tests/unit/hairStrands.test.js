@@ -1568,4 +1568,20 @@ describe("a phone's fine head sends the hairs that make its outline in pieces", 
 		expect(seen.size / whole).toBeCloseTo(1 - spare, 1);
 		expect(which.length / whole, 'the budget').toBeLessThanOrEqual((1 - spare) * cost + 0.01);
 	});
+	it.each([['bob', 260], ['long', 130], ['curly', 700]])('%s from near, before it is fine: every hair is there, those in pieces reach the tip, and few are added', (name, most) => {
+		const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 32, 24), new THREE.MeshStandardMaterial());
+		m.updateMatrixWorld(true);
+		const grown = growHair(m, m, style(name), 'phone', 1), { which, whole } = grown.nearForTest(), u = grown.mesh.strandUniforms, seen = new Map();
+		for (const x of which) seen.set(Math.floor(x), [...(seen.get(Math.floor(x)) ?? []), (x % 1) * 8]);
+		expect(seen.size).toBe(whole);
+		expect([...which]).toEqual([...which].sort((a, b) => a - b));
+		// (as hairShader.js reads them: eighths 1 to 3 are pieces as a fine head's, 4 to 7 the four of a hair that bends at every place)
+		for (const its of seen.values()) {
+			if (its.length === 1) expect(its[0]).toBe(0);
+			else expect(its.length * u.hsPiece.value.x * (its[0] === 4 ? 1 : u.hsPiece.value.y)).toBeGreaterThanOrEqual(u.hsView.value.y);
+			its.forEach((x, i) => expect(x).toBe(its.length === 1 ? 0 : its[0] + i));
+		}
+		expect(which.length - seen.size, 'the budget').toBeGreaterThan(most * 0.9);
+		expect(which.length - seen.size, 'the budget').toBeLessThanOrEqual(most);
+	});
 });

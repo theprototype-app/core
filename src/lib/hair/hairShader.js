@@ -874,6 +874,11 @@ attribute vec4 aRand;
 #ifndef HS_FEW
 #define HS_LAID false
 #endif
+#if defined( HS_APART ) && !defined( HS_FEW )
+#define HS_BESIDE mix(0.85, 0.5, (1.0 - hsFine.z) * (1.0 - smoothstep(0.0, 0.1, hsWet))) // few as they are at first, a front lock has some of the lowest layer behind it too, or skin shows through as a slit
+#else
+#define HS_BESIDE 0.85
+#endif
 #ifdef HS_APART
 attribute float aCorner; // the how manieth corner this is
 #define HS_PLACE
@@ -977,10 +982,11 @@ void hsStrand() {
 #ifdef HS_APART
 	float hsRow = position.y - hsApart(position.y);
 	// a fine head's hairs that make its outline are sent in pieces, and bend at every place
-	float piece1 = fract(aPlace) * 4.0;
+	// (from the fourth eighth on it is one in four pieces: a curl beside a face, from near)
+	float piece1 = fract(aPlace) * 8.0, apart1 = piece1 > 3.5 ? 1.0 : hsPiece.y;
 	if (piece1 > 0.5) {
-		hsRow = floor(min((floor(piece1 - 0.5) * hsPiece.x + aCorner) * hsPiece.y, hsView.y) + 0.5);
-		if (hsPiece.y > 1.5) hsRow -= hsApart(hsRow);
+		hsRow = floor(min((floor(piece1 > 3.5 ? piece1 - 3.5 : piece1 - 0.5) * hsPiece.x + aCorner) * apart1, hsView.y) + 0.5);
+		if (apart1 > 1.5) hsRow -= hsApart(hsRow);
 	}
 #else
 #define hsRow position.y
@@ -1043,7 +1049,7 @@ void hsStrand() {
 	// eye than the rest. Spread over all the hairs of a lock, the line was cut wherever a strip of the next lock lay over it
 	bool first = !fine && dot(aLock.xyz, aLock.xyz) < 1e-12 && hsWet > 0.3;
 	float carry = first ? smoothstep(0.3, 0.7, soak) : 0.0, carryAt = 0.0, curly = 0.0;
-	bool loose = aRand.x > 0.94 && !first, bed = aRand.w < 0.3 && edge > 0.85 && !first;
+	bool loose = aRand.x > 0.94 && !first, bed = aRand.w < (edge > 0.85 ? 0.3 : 0.42) && edge > HS_BESIDE && !first;
 	// how much of the locks' gathering a soaked hair takes part in: the bed only where its root is on the crown. Lower down it stays where
 	// it hangs while the locks over it draw together, or a nape is bare
 	// Soaked, a lock draws together where it hangs free. As long as it lies on the skull it stays broad and flat, or skin shows between it and
@@ -1302,6 +1308,7 @@ void hsStrand() {
 		width *= mix(1.0, mix(mix(0.42, 1.15, own2 * own2), 1.0, 0.7 * hsWet) * mix(1.0, 0.7, smoothstep(0.35, 1.0, t) * (1.0 - hsWet)), hsFine.z);
 	}
 #endif
+	if (bed && edge <= 0.85) width *= mix(0.25, 1.0, smoothstep(0.1, 0.4, t)); // thin where they leave the temple: wide there, they were bands on the skin
 	float thin = isOrthographic ? 1.0 : clamp(width / pixel, 0.0, 1.0);
 	hsF = fine ? clamp(1.0 - thin * (1.0 - 0.6 * t), 0.25 + 0.6 * t, 0.95) * (1.0 - smoothstep(0.0, 0.03, aBlend.x + aBlend.y * t)) * (0.75 - 0.6 * hsWet) * (1.0 - 0.8 * swept * min(1.0, 2.0 * aRoot.w)) : (1.0 - edge) * (1.0 - smoothstep(0.02, 0.12, t)) * max(0.55, 1.0 - thin) * (1.0 - 0.4 * hsWet);
 	float rise = smoothstep(0.0, min(0.03 + 0.12 * aRand.y, 0.35 * reach / hsTall) * (1.0 - 0.75 * max(atLine, clipped)), t * reach / hsTall); // (at a parting soon: it is only this narrow)
@@ -1397,6 +1404,10 @@ void hsStrand() {
 	}
 	// near its root a hair lies flatter than it is drawn wide: half of it would be under the skin, and dashes left of it
 	hsP = p + side * position.x * width + up * width * 0.55 * (1.0 - smoothstep(0.1, 0.4, t) * (1.0 - stubble));
+#ifdef HS_APART
+	// two flat ones side by side go through each other straight across, and the one that comes out had a square end: each turned a little its own way, it comes out as a long point
+	if (!fine) hsP += toEye / far * position.x * width * blade * 2.4 * (fract(aRand.y * 37.1 + aRand.z * 13.3) - 0.5);
+#endif
 	if (hsThread > 2.5) hsP += normalize(p - hsRound.xyz + up * 1e-4) * hsTall * 0.007 * hsWet * smoothstep(0.0, fine ? 0.5 : 0.15, t); // a soaked crop lies on the skin, not half in it: that was broken black pieces
 	hsP += up * atLine * 0.003 * hsTall * (1.0 - smoothstep(0.05, 0.3, t)); // at a parting it comes right out of the skin: lying in it, soaked, it was dashes
 	// where it comes up it leans out of the head: lit like that, every root glints by itself

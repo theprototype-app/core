@@ -100,7 +100,8 @@ let heardFrames = false;
 let askedAt = -1e9;
 let fineNow = false;
 /** What a fine head may send, by its cut, against twice the hairs of any other head. pieces: how many corners for a hair in pieces; spare: which share of all hairs it leaves out, those that lie under first.
- * A phone keeps up with about 170 000 corners on its closest head: long hair and curls have so many each that few are left for pieces */
+ * A phone keeps up with about 170 000 corners on its closest head: long hair and curls have so many each that few are left for pieces
+ * @type {Record<string, { pieces: number, spare: number }>} a cut without a row is drawn as the fallback below */
 const FINE_COST = { crop: { pieces: 2, spare: 0 }, bob: { pieces: 1.3, spare: 0 }, long: { pieces: 1.1, spare: 0.2 }, curly: { pieces: 1.15, spare: 0.3 } };
 /** the one head a phone draws fine @type {object | null} */
 let fineHead = null;
@@ -1036,11 +1037,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			const its = [0, 1, 2].map((k) => guideRoot[at.aGuide.array[o * 4 + k]]);
 			if (Math.max(...its.map((g) => (g[2] - mid.z) / size.z)) > -0.15) return true;
 			const low = Math.min(1, Math.max(0, (Math.min(...its.map((g) => (box.max.y - g[1]) / size.y)) - 0.03 - 0.27) / 0.2));
-			const luck = (/** @type {number} */ o) => {
-			const edge = blend[o * 3 + 2], low = rand[o * 4 + 3];
-			if (hair.curl > 0.5 && edge < 1) return low - 3; // (the thick ones first)
-			return -(rand[o * 4] > 0.94 ? 0.5 + 0.7 * rand[o * 4 + 1] : 0.12 + 0.6 * rand[o * 4 + 1] + 0.3 * low) - (edge > 1 && hair.curl <= 0.5 ? 2 : 0);
-		};
+			const luck = (at.aRand.array[o * 4] * 29.3 + at.aRand.array[o * 4 + 2] * 11.9) % 1;
 			return luck < 0.001 || luck > 0.6 * low * low * (3 - 2 * low) - 0.001;
 		});
 		const whole = wholeOf();

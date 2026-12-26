@@ -88,9 +88,10 @@ export function applyHighlight(object, data, time, key, on) {
 			m.emissive.setHex(r.color);
 			m.emissiveIntensity = r.intensity;
 		} else {
-			// from the authored glow (colour x intensity) to the tint, carried at intensity 1
+			// the tint comes ON TOP of the authored glow (colour x intensity), carried at intensity 1: a lit
+			// lamp shade that you point at stays lit
 			from.setHex(r.color).multiplyScalar(r.intensity);
-			m.emissive.lerpColors(from, tint, s.level);
+			m.emissive.copy(tint).multiplyScalar(s.level).add(from);
 			m.emissiveIntensity = 1;
 		}
 		r.written = m.emissive.getHex();

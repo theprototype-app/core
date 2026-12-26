@@ -199,8 +199,9 @@ describe('creature clips for an animal in the scene', () => {
 			return low;
 		};
 		for (const name of ['SitDown', 'Sit', 'StandUp', 'SitHowl']) expect(lowest(name), name).toBeGreaterThan(0.02 * H);
-		// sitting they are right down at it, standing they hang well clear: nothing is tipped that need not be
-		expect(lowest('Sit')).toBeLessThan(0.1 * H);
+		// sitting they stay a hand's width off the floor and off the tail, not high up; standing they hang well clear
+		expect(lowest('Sit')).toBeGreaterThan(0.1 * H);
+		expect(lowest('Sit')).toBeLessThan(0.4 * H);
 		expect(lowest('Idle')).toBeGreaterThan(0.3 * H);
 	});
 	it('a sitting dragon lays its tail in one bow: no link turns far on the one before, the tip lies to the side and off the ground', () => {
@@ -208,6 +209,10 @@ describe('creature clips for an animal in the scene', () => {
 		const chain = real.map((r) => r.name).filter((n) => /^Tail\d+$/.test(n)).map((n) => sat[n]);
 		const along = chain.slice(1).map((v, i) => v.clone().sub(chain[i]).setY(0).normalize());
 		for (let i = 1; i < along.length; i++) expect(along[i].angleTo(along[i - 1])).toBeLessThan(0.6);
+		// it leaves to one side from its root, 25 to 60 degrees
+		const off = along[0].angleTo(new THREE.Vector3(-1, 0, 0));
+		expect(off).toBeGreaterThan(0.43);
+		expect(off).toBeLessThan(1.05);
 		expect(Math.abs(chain[chain.length - 1].z)).toBeGreaterThan(0.2 * H);
 		for (const v of chain) expect(v.y).toBeGreaterThan(0);
 	});
@@ -219,6 +224,16 @@ describe('creature clips for an animal in the scene', () => {
 		// the same model made larger in the scene is a larger animal
 		expect(clipsOf(big, { size: 3 }).Walk.seconds).toBeGreaterThan(a.Walk.seconds * 1.1);
 		expect(clipsOf(rows({ points: small(POINTS) })).Walk.seconds).toBeCloseTo(clipsOf(rows()).Walk.seconds, 5);
+	});
+
+	it('in a beat the chest rises while the wings go down, and they go down faster than up', () => {
+		const real = rows({ wings: true, points: DRAGON }), c = clipsOf(real).Flap, n = c.tracks[0].values.length / (c.tracks[0].path === 'rotation' ? 4 : 3), beat = Math.floor(n / 4);
+		const wrist = [], chest = [];
+		for (let i = 0; i <= beat; i++) { const now = posed(real, c, i); wrist.push(now.WingHandR.y); chest.push(now.WingUpperR.y); }
+		const top = wrist.indexOf(Math.max(...wrist)), low = wrist.indexOf(Math.min(...wrist));
+		expect(low).toBeGreaterThan(top);
+		expect((low - top) / beat).toBeLessThan(0.48);
+		expect(chest[low] - chest[top]).toBeGreaterThan(0.05);
 	});
 
 	it('a long neck shares its bend out over all its joints', () => {

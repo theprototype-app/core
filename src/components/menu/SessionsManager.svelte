@@ -30,11 +30,7 @@
 	import { mountedVolumes, mountVolume } from '$lib/mountedVolumes';
 	// R22 round 13 (user's verdict on the flagged fork): a project Open REPLACES - the
 	// Explorer becomes exactly the opened project, the contract openProject already
-	// keeps for a .tp from disk. clearLibrary is the same wipe that path uses, and the
-	// manifest is reset WITH it, because a manifest naming scenes whose files were just
-	// wiped is the dead-pointer shape the 21-G3 header forbids.
-	import { clearLibrary } from '$lib/explorer';
-	import { manifestRestore, normalizeManifest } from '$lib/projectManifest';
+	// keeps for a .tp from disk (projectFile.openSavedProject, loaded on the press).
 	import {
 		sessions,
 		loadSessions,
@@ -333,11 +329,8 @@
 		// the record is read BEFORE the wipe: a missing entry must abort while the
 		// library is still intact, or a dead row costs the user their files
 		if (!(await getSession(meta.id))) return showToast('That saved entry is no longer here');
-		await clearLibrary();
-		// replicate: false - the room was just left, and a fresh manifest named after
-		// the opened project is what the replace MEANS
-		manifestRestore(normalizeManifest({ name: String(meta.name ?? '') }), false);
-		const applied = await requestLoadSession(meta.id);
+		const { openSavedProject } = await import('$lib/projectFile');
+		const applied = await openSavedProject(meta.id, String(meta.name ?? ''));
 		if (applied) await markOpenedFromSessions(meta);
 	}
 
@@ -560,7 +553,7 @@
 				);
 			return;
 		}
-		const bytes = await exportSessionZip(payload);
+		const bytes = await exportSessionZip(payload, { assets: true, packs: false, flow: true, saved: true });
 		saveBlob(
 			new Blob([/** @type {BlobPart} */ (bytes)], { type: containerType('.tpscene') }),
 			safe + '.tpscene'

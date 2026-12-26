@@ -50,19 +50,39 @@ export function rememberArrays(renderer) {
 	if (!utils?.createAttribute) return () => 0;
 	/** @type {Map<WeakRef<any>, any>} */
 	const swapped = new Map();
+	// a duplicate or a snapshot made while the view is on is made with the array's own kind: nothing else would ever
+	// give it back (a copied character was gone after leaving, a saved one after loading)
+	const keepKind = (/** @type {any} */ a, /** @type {any} */ Kind) => {
+		const { clone, toJSON } = a;
+		a.clone = function (/** @type {any[]} */ ...args) {
+			const copy = clone.apply(this, args);
+			if (copy.isBufferAttribute && copy.array.constructor !== Kind) copy.array = new Kind(copy.array);
+			return copy;
+		};
+		a.toJSON = function (/** @type {any[]} */ ...args) {
+			const json = toJSON.apply(this, args);
+			return json.type === this.array.constructor.name ? { ...json, type: Kind.name } : json;
+		};
+	};
 	const create = utils.createAttribute;
 	utils.createAttribute = function (/** @type {any} */ attribute, /** @type {any[]} */ ...rest) {
 		const own = attribute.isInterleavedBufferAttribute ? attribute.data : attribute;
 		const Kind = own.array?.constructor;
 		const out = create.call(this, attribute, ...rest);
-		if (own.array?.constructor !== Kind && own.array?.BYTES_PER_ELEMENT > Kind.BYTES_PER_ELEMENT) swapped.set(new WeakRef(own), Kind);
+		if (own.array?.constructor !== Kind && own.array?.BYTES_PER_ELEMENT > Kind.BYTES_PER_ELEMENT) {
+			swapped.set(new WeakRef(own), Kind);
+			keepKind(attribute, Kind);
+		}
 		return out;
 	};
 	return () => {
 		let n = 0;
 		for (const [ref, Kind] of swapped) {
 			const own = ref.deref();
-			if (own && own.array.constructor !== Kind) (own.array = new Kind(own.array)), n++; // a copy, so what was edited in the view stays
+			if (!own) continue;
+			delete own.clone;
+			delete own.toJSON;
+			if (own.array.constructor !== Kind) (own.array = new Kind(own.array)), n++; // a copy, so what was edited in the view stays
 		}
 		swapped.clear();
 		return n;

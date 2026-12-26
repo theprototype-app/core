@@ -17,9 +17,12 @@ import {
 	animatedImportKind,
 	restRowsOf,
 	replaceAnimatedBytes,
+	boneHooks,
 	setAnimationState,
+	attachToSocket,
 	animatedObjects
 } from '../animatedImports';
+import { followBone } from './constraintEdit.js';
 import { isGlb } from '../download/glbEdit.js';
 import * as ops from './rigOps.js';
 import { normalizeWeights, brushWeights } from './weightsCore.js';
@@ -27,6 +30,42 @@ import { addProvenance } from '../provenance.js';
 import { APP_VERSION } from '../version';
 
 const HELPER_NAME = 'rig-fix-helpers';
+
+/**
+ * What else names a bone, on a rename: the objects attached to it, and the model's humanoid map (its file carries that).
+ * @param {string} uuid the model @param {string} from @param {string} to
+ * @param {{held: string[], map: string[]}} [only] just these objects and map rows (the way back leaves later edits alone)
+ */
+function followName(uuid, from, to, only) {
+	/** @type {string[]} */
+	const held = [];
+	/** @type {any} */ (get(objectsGroup))?.traverse((/** @type {any} */ o) => {
+		const a = o.userData?.attachTo;
+		if (a?.uuid === uuid && a.socket === from && (!only || only.held.includes(o.uuid))) held.push(o.uuid);
+	});
+	for (const id of held) attachToSocket(id, null, null, { spec: { ...rootOf(id).userData.attachTo, socket: to }, record: false });
+	const root = rootOf(uuid);
+	const cfg = root?.userData.character;
+	const map = Object.keys(cfg?.map ?? {}).filter((k) => cfg.map[k] === from && (!only || only.map.includes(k)));
+	if (map.length) {
+		root.userData.character = { ...cfg, map: { ...cfg.map, ...Object.fromEntries(map.map((k) => [k, to])) } };
+		void import('../humanoid/humanoidRig.js').then((m) => m.rebuildHumanoidClips(uuid));
+	}
+	return { held, map };
+}
+
+// a renamed bone is found by its place in the bone tree: the parser cleans names and tells twins apart
+boneHooks.follow = (uuid, step) => {
+	let rename = step.rename;
+	if (step.renamed) {
+		const to = restRowsOf(uuid)[step.renamed.row]?.name;
+		if (!to || to === step.renamed.from) return null;
+		rename = [step.renamed.from, to];
+	}
+	if (!rename) return followBone(uuid, step);
+	const names = followName(uuid, rename[0], rename[1], step.names);
+	return { ...followBone(uuid, { rename, only: step.only }), names };
+};
 
 /** the picked bone of the open view ('' = none) */
 export const pickedBone = writable('');
@@ -67,8 +106,9 @@ export function rigInfo(uuid) {
 /**
  * Run one file edit and send it.
  * @param {string} uuid @param {string} label @param {(bytes: ArrayBuffer) => Uint8Array | Promise<Uint8Array>} fn
+ * @param {any} [bones] what the constraints have to follow
  */
-async function runOp(uuid, label, fn) {
+async function runOp(uuid, label, fn, bones) {
 	const root = rootOf(uuid);
 	const bytes = animatedImportPayload(uuid);
 	if (!root || !bytes) return false;
@@ -79,7 +119,7 @@ async function runOp(uuid, label, fn) {
 	rigBusy.set(true);
 	try {
 		const next = await fn(bytes);
-		addProvenance(root.userData, {
+		const made = addProvenance({ provenance: root.userData.provenance }, {
 			tool: 'rig-fix',
 			model: label,
 			version: APP_VERSION,
@@ -90,7 +130,7 @@ async function runOp(uuid, label, fn) {
 		const ab = /** @type {ArrayBuffer} */ (
 			next.buffer.slice(next.byteOffset, next.byteOffset + next.byteLength)
 		);
-		const ok = await replaceAnimatedBytes(uuid, ab, { label });
+		const ok = await replaceAnimatedBytes(uuid, ab, { label, bones, made });
 		refreshHelpers(uuid);
 		pokeScene();
 		return ok;
@@ -102,20 +142,11 @@ async function runOp(uuid, label, fn) {
 	}
 }
 
-/** rename a bone; a humanoid map fix naming it follows @param {string} uuid @param {string} bone @param {string} name */
+/** rename a bone; what names it follows (boneHooks) @param {string} uuid @param {string} bone @param {string} name */
 export async function renameBone(uuid, bone, name) {
-	const ok = await runOp(uuid, 'rename bone', (b) => ops.renameBone(b, bone, name));
-	if (ok) {
-		const { configOf, applyHumanoidConfig } = await import('../humanoid/humanoidRig.js');
-		const cfg = configOf(uuid);
-		if (cfg.map && Object.values(cfg.map).includes(bone)) {
-			const map = Object.fromEntries(
-				Object.entries(cfg.map).map(([k, v]) => [k, v === bone ? name : v])
-			);
-			applyHumanoidConfig(uuid, { ...cfg, map }, { history: false });
-		}
-		pickedBone.set(name);
-	}
+	const row = restRowsOf(uuid).findIndex((r) => r.name === bone);
+	const ok = await runOp(uuid, 'rename bone', (b) => ops.renameBone(b, bone, name), { renamed: { from: bone, row } });
+	if (ok) pickedBone.set(name);
 	return ok;
 }
 
@@ -127,7 +158,7 @@ export const addBone = (uuid, parent, name, offset) =>
 	runOp(uuid, 'add bone', (b) => ops.addBone(b, parent, name, offset));
 /** @param {string} uuid @param {string} bone */
 export const deleteBone = (uuid, bone) =>
-	runOp(uuid, 'delete bone', (b) => ops.deleteBone(b, bone));
+	runOp(uuid, 'delete bone', (b) => ops.deleteBone(b, bone), { drop: bone });
 /** @param {string} uuid @param {'left'|'right'} from */
 export const mirrorBones = (uuid, from) =>
 	runOp(uuid, 'mirror ' + from + ' to ' + (from === 'left' ? 'right' : 'left'), (b) => {
@@ -198,24 +229,46 @@ function boneSegments(mesh) {
 	});
 }
 
+/** the longest one mesh may take before its worker is stopped (the limit bonesBuild.js has for a whole body) */
+const LONGEST_JOB = 90000;
 /** @type {Worker | null} */
 let worker = null;
 let nextId = 1;
-/** a worker job @param {any} msg @param {Transferable[]} transfer @returns {Promise<{joints: Uint16Array, weights: Float32Array}>} */
+/**
+ * A worker job. A worker that fails (its file did not load) or never answers is ended, and the next job starts a new one.
+ * @param {any} msg @param {Transferable[]} transfer @returns {Promise<{joints: Uint16Array, weights: Float32Array}>}
+ */
 function work(msg, transfer) {
-	if (!worker)
-		worker = new Worker(new URL('./weightsWorker.js', import.meta.url), { type: 'module' });
-	const w = worker;
+	const w = (worker ??= new Worker(new URL('./weightsWorker.js', import.meta.url), { type: 'module' }));
 	const id = nextId++;
 	return new Promise((resolve, reject) => {
+		const done = () => {
+			clearTimeout(timer);
+			w.removeEventListener('message', onMessage);
+			w.removeEventListener('error', onError);
+		};
+		const stop = (/** @type {string} */ why) => {
+			done();
+			w.terminate();
+			if (worker === w) worker = null;
+			reject(new Error(why));
+		};
+		const onError = () => stop('the weights worker stopped. Try again');
 		const onMessage = (/** @type {MessageEvent} */ e) => {
 			if (e.data?.id !== id) return;
-			w.removeEventListener('message', onMessage);
+			done();
 			if (e.data.error) reject(new Error(e.data.error));
 			else resolve(e.data);
 		};
+		const timer = setTimeout(() => stop('it took longer than ' + LONGEST_JOB / 1000 + ' s. Simplify the model first'), LONGEST_JOB);
 		w.addEventListener('message', onMessage);
-		w.postMessage({ ...msg, id }, transfer);
+		w.addEventListener('error', onError);
+		try {
+			w.postMessage({ ...msg, id }, transfer);
+		} catch (error) {
+			done();
+			reject(error);
+		}
 	});
 }
 
@@ -248,11 +301,30 @@ export function autoWeights(uuid) {
 	});
 }
 
-/** current skin attributes of a mesh as vec4 arrays @param {any} mesh */
+/**
+ * The skin attributes of a mesh as plain vec4 arrays, weights 0..1. Read by component: a file may store them as 8 / 16-bit
+ * fractions, or joints and weights interleaved in one buffer, where the raw array is something else. @param {any} mesh
+ */
 function currentWeights(mesh) {
-	const si = mesh.geometry.attributes.skinIndex;
-	const sw = mesh.geometry.attributes.skinWeight;
-	return { joints: new Uint16Array(si.array), weights: new Float32Array(sw.array) };
+	const { skinIndex, skinWeight } = mesh.geometry.attributes;
+	const joints = new Uint16Array(skinIndex.count * 4);
+	const weights = new Float32Array(skinWeight.count * 4);
+	for (let i = 0; i < skinIndex.count; i++)
+		for (let k = 0; k < 4; k++) {
+			joints[i * 4 + k] = skinIndex.getComponent(i, k);
+			weights[i * 4 + k] = skinWeight.getComponent(i, k);
+		}
+	return { joints, weights };
+}
+
+/** the brush writes whole arrays back: a mesh stored any other way gets plain attributes first @param {any} mesh */
+function plainWeights(mesh) {
+	const { skinIndex, skinWeight } = mesh.geometry.attributes;
+	const plain = (/** @type {any} */ a) => !a.isInterleavedBufferAttribute && !a.normalized;
+	if (plain(skinIndex) && plain(skinWeight) && skinWeight.array instanceof Float32Array) return;
+	const { joints, weights } = currentWeights(mesh);
+	mesh.geometry.setAttribute('skinIndex', new THREE.BufferAttribute(joints, 4));
+	mesh.geometry.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4));
 }
 
 /** Smooth every mesh's weights @param {string} uuid */
@@ -304,11 +376,13 @@ let stroke = null;
 export function beginStroke(uuid, bone) {
 	const state = get(animatedObjects)[uuid];
 	if (state?.playing) setAnimationState(uuid, { playing: false });
+	const meshes = skinnedMeshes(uuid);
+	meshes.forEach(plainWeights);
 	stroke = {
 		uuid,
 		bone,
 		played: !!state?.playing,
-		meshes: skinnedMeshes(uuid).map((mesh) => ({
+		meshes: meshes.map((mesh) => ({
 			mesh,
 			positions: bindGeometry(mesh).positions,
 			index: mesh.geometry.attributes.skinIndex.array.slice(),

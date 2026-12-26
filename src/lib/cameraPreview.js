@@ -289,9 +289,10 @@ export function toggleCameraControl() {
 	}
 	const object = findCameraObject(current.uuid);
 	if (!object) return;
+	// the shape of a 'transformSet' step
 	controlBefore = {
-		position: object.position.toArray(),
-		rotation: object.rotation.toArray(),
+		pos: object.position.toArray(),
+		rot: [object.rotation.x, object.rotation.y, object.rotation.z],
 		scale: object.scale.toArray()
 	};
 	cameraPreview.set({ ...current, controlling: true });
@@ -322,13 +323,13 @@ function endControl() {
 		return;
 	}
 	const after = {
-		position: object.position.toArray(),
-		rotation: object.rotation.toArray(),
+		pos: object.position.toArray(),
+		rot: [object.rotation.x, object.rotation.y, object.rotation.z],
 		scale: object.scale.toArray()
 	};
 	const moved =
-		after.position.some((/** @type {number} */ v, /** @type {number} */ i) => Math.abs(v - controlBefore.position[i]) > 1e-4) ||
-		after.rotation.some((/** @type {number} */ v, /** @type {number} */ i) => Math.abs(v - controlBefore.rotation[i]) > 1e-4);
+		after.pos.some((/** @type {number} */ v, /** @type {number} */ i) => Math.abs(v - controlBefore.pos[i]) > 1e-4) ||
+		after.rot.some((/** @type {number} */ v, /** @type {number} */ i) => Math.abs(v - controlBefore.rot[i]) > 1e-4);
 	if (moved) {
 		recordTransformSet([{ uuid: object.uuid, before: controlBefore, after }]);
 		sendPose(object, true);

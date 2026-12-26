@@ -1,6 +1,7 @@
 import { thinkingLevel, THINKING_BUDGET_MAX, IDLE_MIN_SEC, IDLE_MAX_SEC } from './chatWaitCore.js'; // 197-chat-wait: a leaf
 import { writable, get } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
+import { localList } from '../localList.js';
 import { registerSecretSource } from '../diagnostics';
 import { normalizeEndpointUrl, CHAT_TAILS, willCall, hostOf } from './url.js'; // fix-batch-2 B1: a leaf
 
@@ -142,27 +143,17 @@ const PROVIDERS_KEY = 'aiProviders';
 const ACTIVE_KEY = 'aiActiveProvider';
 const ENABLED_KEY = 'aiEnabled';
 
-/** @returns {AiProviderConfig[]} */
-function loadProviders() {
-	try {
-		const raw = safeStorage.getItem(PROVIDERS_KEY);
-		const parsed = raw ? JSON.parse(raw) : null;
-		return Array.isArray(parsed) ? parsed : [];
-	} catch {
-		return [];
-	}
-}
-
-/** @param {AiProviderConfig[]} list */
-function persistProviders(list) {
-	try {
-		safeStorage.setItem(PROVIDERS_KEY, JSON.stringify(list));
-	} catch {}
+/** another tab removed the provider in use here: turn to the one it chose (its own choice is stored already) */
+function followActive() {
+	const has = (/** @type {string|null} */ id) => get(aiProviders).some((p) => p.id === id);
+	if (!get(aiActiveProvider) || has(get(aiActiveProvider))) return;
+	const chosen = safeStorage.getItem(ACTIVE_KEY);
+	aiActiveProvider.set(has(chosen) ? chosen : (get(aiProviders)[0]?.id ?? null));
 }
 
 /** Saved provider configs (list — a user can keep Grok + several vLLM boxes).
- * @type {import('svelte/store').Writable<AiProviderConfig[]>} */
-export const aiProviders = writable(loadProviders());
+ * One list for every tab (localList.js). */
+export const aiProviders = /** @type {ReturnType<typeof localList<AiProviderConfig>>} */ (localList({ key: PROVIDERS_KEY, onRemote: followActive }));
 // 69 T2: the keys never reach a pasted diagnostics bundle
 registerSecretSource(() => get(aiProviders).map((p) => p.apiKey));
 
@@ -279,9 +270,7 @@ export function addAiProvider(config) {
 	}
 	// v3.1: a plugin-managed preset keeps its tag (the whitelist above used to drop it)
 	if (typeof config.managedBy === 'string' && config.managedBy) entry.managedBy = config.managedBy;
-	const list = [...get(aiProviders), entry];
-	aiProviders.set(list);
-	persistProviders(list);
+	aiProviders.update((list) => [...list, entry]);
 	// first provider becomes active automatically
 	if (!get(aiActiveProvider)) setAiActiveProvider(entry.id);
 	return entry.id;
@@ -292,7 +281,7 @@ export function addAiProvider(config) {
  * @param {Partial<AiProviderConfig>} patch
  */
 export function updateAiProvider(id, patch) {
-	const list = get(aiProviders).map((p) => {
+	aiProviders.update((list) => list.map((p) => {
 		if (p.id !== id) return p;
 		const next = { ...p, ...patch };
 		for (const k of WAIT_KEYS) delete next[k];
@@ -302,16 +291,13 @@ export function updateAiProvider(id, patch) {
 		if (typeof next.apiKey === 'string') next.apiKey = next.apiKey.trim();
 		if (typeof next.model === 'string') next.model = normalizeModel(next.model);
 		return next;
-	});
-	aiProviders.set(list);
-	persistProviders(list);
+	}));
 }
 
 /** @param {string} id */
 export function removeAiProvider(id) {
-	const list = get(aiProviders).filter((p) => p.id !== id);
-	aiProviders.set(list);
-	persistProviders(list);
+	aiProviders.update((all) => all.filter((p) => p.id !== id));
+	const list = get(aiProviders);
 	if (get(aiActiveProvider) === id) {
 		setAiActiveProvider(list.length ? list[0].id : null);
 	}

@@ -20,6 +20,19 @@ export function setReparsedRootTest(fn) {
 	reparsed = fn;
 }
 
+/** @type {(object: any) => boolean} */
+let modelPart = () => false;
+/** animatedImports: is this one part of a model that is saved and sent as its file? @param {(object: any) => boolean} fn */
+export function setModelPartTest(fn) {
+	modelPart = fn;
+}
+/** An edit of such a part would be in no save and reach nobody: the edits refuse it. @param {any} object @returns {boolean} */
+export const isModelPart = (object) => !!object && modelPart(object);
+/** what the person and an AI app are told */
+export const PART_WORDS = 'This is one part of a rigged model. A part cannot be painted, renamed, hidden, deleted or moved out on its own yet: the change would not be saved or reach anyone else.';
+/** the same for taking the whole model apart */
+export const UNGROUP_WORDS = 'This is a rigged model, so it cannot be ungrouped yet: its parts would be lost for everyone else. The model is unchanged.';
+
 /** @type {Set<() => void>} */
 const landed = new Set();
 /** @param {() => void} fn */

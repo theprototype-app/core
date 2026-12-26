@@ -17,12 +17,11 @@
 import { get } from 'svelte/store';
 import { safeStorage } from './safeStorage';
 import { SAVE_SLOTS } from './gameMenusCore.js';
-import { saveKey, upgradeSave, encodeSave, SAVE_VERSION } from './gameLevels/save.js';
+import { saveKey, upgradeSave, encodeSave, NOT_STORED, SAVE_VERSION } from './gameLevels/save.js';
 import { activeSlot } from './gameMenus';
 import { exportConfig } from './export/exportBoot.js';
 import { currentGameId } from './gameSettings';
 import { sceneLevelsTable } from './gameLevels/runtime.js';
-import { hasKeepList } from './gameLevels/keep.js';
 import { gameState } from './gameState';
 import { APP_VERSION } from './version.js';
 import { globalRenderer, globalScene, globalCamera } from '../stores/sceneStore';
@@ -162,9 +161,6 @@ async function writeSlotNow(n, opts) {
 	const game = slotGameId();
 	const cp = await import('./gameLevels/checkpoints.js');
 	const record = opts.record ?? (await cp.buildSave());
-	// a game with no keep list keeps EVERYTHING (keep.js's own rule: no list = the whole game state carries),
-	// so a slot of such a game holds all its variables — a manual Save game means "save my game"
-	if (!opts.record && !hasKeepList(sceneLevelsTable())) record.kept = { ...(record.kept ?? {}), vars: { ...(get(gameState)?.vars ?? {}) } };
 	const before = readJson(slotKey(slot, game));
 	const prevMeta = before?.slot && typeof before.slot === 'object' ? before.slot : {};
 	const thumb = opts.thumb ?? (opts.auto && prevMeta.thumb ? prevMeta.thumb : captureSlotThumb());
@@ -178,17 +174,37 @@ async function writeSlotNow(n, opts) {
 		}
 	};
 	const enc = encodeSave(full);
+	let stored = false;
 	if (!enc.ok) {
 		// over the cap with the picture: try once without it before refusing
 		const bare = encodeSave({ ...full, slot: { ...full.slot, thumb: undefined } });
 		if (!bare.ok) return { ok: false, reason: enc.reason };
-		safeStorage.setItem(slotKey(slot, game), bare.json);
-	} else safeStorage.setItem(slotKey(slot, game), enc.json);
-	// the old single save moves into slot 1 by this write: only now is it safe to remove
-	if (slot === 1 && safeStorage.getItem(slotKey(1, game))) safeStorage.removeItem(saveKey(game));
+		stored = safeStorage.setItem(slotKey(slot, game), bare.json);
+	} else stored = safeStorage.setItem(slotKey(slot, game), enc.json);
 	activeSlot.set(slot);
+	// a full or blocked storage keeps the save in memory only: it loads until this tab closes, and the player
+	// is told. The old single save stays: it may be the only copy on disk (reading back would answer from memory)
+	if (!stored) return { ok: false, reason: NOT_STORED };
+	// the old single save moves into slot 1 by this write: only now is it safe to remove
+	if (slot === 1) safeStorage.removeItem(saveKey(game));
 	debug.writes.push(slot);
 	return { ok: true };
+}
+
+/**
+ * Rename slot `n`: only the name changes, the stored game stays as it was saved. The one save from before slots
+ * (shown as slot 1) is renamed where it is.
+ * @param {number} n @param {string} name @returns {{ok: boolean, reason?: string}}
+ */
+export function renameSlot(n, name) {
+	const slot = clampSlot(n);
+	const own = slotKey(slot);
+	const key = slot === 1 && !readJson(own) ? saveKey(slotGameId()) : own;
+	const raw = readJson(key);
+	if (!raw || typeof raw !== 'object') return { ok: false, reason: 'empty' };
+	const meta = raw.slot && typeof raw.slot === 'object' ? raw.slot : {};
+	const stored = safeStorage.setItem(key, JSON.stringify({ ...raw, slot: { ...meta, name: String(name).slice(0, 40) } }));
+	return stored ? { ok: true } : { ok: false, reason: NOT_STORED };
 }
 
 /** @param {number} n */

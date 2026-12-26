@@ -49,7 +49,7 @@
     import { objectsGroup, TControls, selectedObject, selectedObjects, lockedObjects, visibilityRevision } from '../../stores/sceneStore';
     import { sceneCommand } from '$lib/commandsHandler.svelte';
     import { scenePhysicsState_ } from '$lib/scenePhysics';
-    import { selectObject, renameObject, toggleObjectVisibility, dragUuidsFor, moveObjectsToParent } from '$lib/objectActions';
+    import { selectObject, renameObject, toggleObjectVisibility, dragUuidsFor, moveObjectsToParent, riggedModelOf } from '$lib/objectActions';
     import { nameOf, peerColor } from '$lib/lockControl';
     import { myLocks, heldByMe } from '$lib/lockHeld'; // 80a K6: the "Held by me" chip
     import { objectName, objectTypeLabel } from '$lib/a11y/announce';
@@ -222,8 +222,12 @@
         const moves = [];
         for (const uuid of uuids) {
             const dragged = $objectsGroup.getObjectByProperty('uuid', uuid);
-            if (dragged?.userData?.__localOnly && !element.userData?.__localOnly) shareObject(dragged, element.uuid);
-            else moves.push(uuid);
+            if (dragged?.userData?.__localOnly && !element.userData?.__localOnly) {
+                // nothing goes INTO a rigged model: the object is shared where it stands, then follows the model
+                const rigged = riggedModelOf(element);
+                shareObject(dragged, rigged ? null : element.uuid);
+                if (rigged) moves.push(uuid);
+            } else moves.push(uuid);
         }
         moveObjectsToParent(moves, element.uuid);
         setExpanded(true);

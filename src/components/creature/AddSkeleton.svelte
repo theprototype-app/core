@@ -53,8 +53,8 @@
 	let allNames = $state(START.names === 'all');
 	/** the mouth is never guessed: a wrong place would cut the face */
 	let mouth = $state(false);
-	/** what the shape was read as; the maker can say the other @type {'' | 'four-legs' | 'bird'} */
-	let kind = $state('');
+	/** what the shape was read as; the maker can say the other */
+	let kind = $state(/** @type {'' | 'four-legs' | 'bird'} */ (''));
 	/** the maker said which kind it is */
 	let kindSaid = false;
 	let keepMovements = $state(START.keepMovements);
@@ -362,7 +362,7 @@
 		if ('error' in r) return void (error = 'Some points sit on top of each other or are missing. Move them apart, then try again.');
 		error = '';
 		picked = '';
-		bones = r.bones.filter((b) => b.name !== 'Root').map((b) => ({ name: b.name, head: b.head, tail: b.tail, twin: /[LR]$/.test(b.name) && (b.head[0] - points.nose.at[0]) * side[0] + (b.head[2] - points.nose.at[2]) * side[2] < 0 }));
+		bones = r.bones.filter((/** @type {any} */ b) => b.name !== 'Root').map((/** @type {any} */ b) => ({ name: b.name, head: b.head, tail: b.tail, twin: /[LR]$/.test(b.name) && (b.head[0] - points.nose.at[0]) * side[0] + (b.head[2] - points.nose.at[2]) * side[2] < 0 }));
 		step = 'bones';
 		look(view);
 	}

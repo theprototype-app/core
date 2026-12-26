@@ -19,8 +19,8 @@ export const MOVE_KINDS = [['move', 'Moving'], ['rest', 'Resting'], ['act', 'Act
 /** where a movement comes from, in the order it is listed @type {[MoveFrom, string][]} */
 export const MOVE_FROM = [['own', 'On this figure'], ['made', 'Made for its body'], ['motion', 'Motion pack'], ['avatars', 'Avatar motions'], ['other', 'Other figures'], ['file', 'Clip files']];
 
-/** what the four-legged maker's clips (creatureClips.js) are to a person: its Run is a trot, its Sprint a gallop @type {Record<string, string>} */
-const MADE_LABEL = { Idle: 'Idle', Walk: 'Walk', Run: 'Trot', Sprint: 'Gallop', SitDown: 'Sit down', Sit: 'Sit', StandUp: 'Stand up', Howl: 'Howl', SitHowl: 'Howl sitting' };
+/** what the four-legged maker's clips (creatureClips.js) are to a person: its Run is a trot, its Sprint a gallop, its Howl a call (a cat does not howl) @type {Record<string, string>} */
+const MADE_LABEL = { Idle: 'Idle', Walk: 'Walk', Run: 'Trot', Sprint: 'Gallop', SitDown: 'Sit down', Sit: 'Sit', StandUp: 'Stand up', Howl: 'Call', SitHowl: 'Call sitting' };
 /** the clips it makes, in the order it makes them */
 export const MADE_MOVES = Object.freeze(Object.keys(MADE_LABEL));
 /** the bird maker's clips (birdClips.js), in the order it makes them @type {Record<string, string>} */
@@ -51,9 +51,12 @@ export function moveKind(name) {
 	return FIGHT.test(w) ? 'fight' : REST.test(w) ? 'rest' : MOVE.test(w) ? 'move' : 'act';
 }
 
-/** a readable name: no underscores, no "Loop" at the end @param {string} name */
+/** the short words of clip packs, written out. RM = root motion: the clip itself carries the figure along @type {Record<string, string>} */
+const LONG = { fwd: 'forward', bwd: 'backward', rec: 'recover', rm: 'and travel' };
+
+/** a readable name: no underscores, no "Loop" at the end, short words written out @param {string} name */
 export function moveLabel(name) {
-	const w = words(name).replace(/ loop$/i, '') || String(name);
+	const w = words(name).replace(/ loop$/i, '').replace(/ (fwd|bwd|rec|rm)\b/gi, (_, k) => ' ' + LONG[k.toLowerCase()]) || String(name);
 	const low = w.split(' ').map((p, i) => (i && !/^[A-Z0-9]{1,2}$/.test(p) ? p.toLowerCase() : p)).join(' ');
 	return low[0].toUpperCase() + low.slice(1);
 }

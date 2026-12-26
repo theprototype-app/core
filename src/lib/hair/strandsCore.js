@@ -1161,3 +1161,25 @@ export function combGuides(g, roots, ids, to, back, field, p, worldStep) {
 	roomOf(g, g.rest, g.room);
 	g.ready = true;
 }
+
+/** The places half way down the head that hang furthest in front, up to eight on either side of a face: where they stand in `at`.
+ * @param {ArrayLike<number>} at guides in the world, `per` places each @param {number} per @param {{ x: number, y: number, z: number }} top of the head @param {{ x: number, y: number, z: number }} face
+ * @param {{ x: number, y: number, z: number }} down through the head, divided by its height @returns {[number[], number[]]} */
+export function hangsBeside(at, per, top, face, down) {
+	const tall = 1 / Math.hypot(down.x, down.y, down.z);
+	const side = [(face.y * down.z - face.z * down.y) * tall, (face.z * down.x - face.x * down.z) * tall, (face.x * down.y - face.y * down.x) * tall];
+	/** @type {[number, number][][]} */
+	const found = [[], []];
+	for (let g = 0; g < at.length / 3 / per; g++) {
+		let [near, most, i] = [0.12, 0, -1];
+		for (let k = 1; k < per; k++) {
+			const o = (g * per + k) * 3, off = Math.abs((at[o] - top.x) * down.x + (at[o + 1] - top.y) * down.y + (at[o + 2] - top.z) * down.z - 0.5);
+			if (off < near) [near, i] = [off, o];
+		}
+		if (i < 0) continue;
+		const [x, y, z] = [at[i] - top.x, at[i + 1] - top.y, at[i + 2] - top.z], across = x * side[0] + y * side[1] + z * side[2];
+		most = (x * face.x + y * face.y + z * face.z) / Math.max(Math.abs(across), 1e-6);
+		if (most > 0) found[across > 0 ? 1 : 0].push([most, i]);
+	}
+	return /** @type {[number[], number[]]} */ (found.map((f) => f.sort((a, b) => b[0] - a[0]).slice(0, 8).map((x) => x[1])));
+}

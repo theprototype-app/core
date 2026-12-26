@@ -27,6 +27,7 @@ import { healLinkLocks } from '$lib/lockControl';
 import { lockModeMessage } from '$lib/lockMode';
 import { sceneFilesScopeMessage } from '$lib/sceneFilesScope';
 import { myLockRows, busyHooks, heardBeforeHeal } from '$lib/lockHeld'; // busyHooks: plan 90 A2
+import { rowsOfLiving } from '$lib/lockDeleted';
 import { yieldOrphanedRun, simulating, simPaused, simEpoch } from '$lib/physics';
 import { handModelState } from '$lib/handModels';
 import { envPresetsState, environmentState, environment } from '$lib/environment';
@@ -199,7 +200,7 @@ export function sendHandshake(self, conn, peerId, getobjects, id, opts = {}) {
 	let hosts = meshHosts(id, peerId, self.connections, self.reconnecting);
 	console.log("sending to " + peerId + "  remote " + hosts)
 	// 80a K3 (L5): every object we hold, each with its stamp, not just the primary selection
-	let locks = [...locked, ...myLockRows()];
+	let locks = rowsOfLiving([...locked, ...myLockRows()]);
 	// A1: WHERE WE ARE, ahead of everything else — the reasoning lives on
 	// `sendMyScene`, which A2 shares with the arrival re-sync for the same reason.
 	self.sendMyScene(conn);

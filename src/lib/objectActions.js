@@ -48,6 +48,7 @@ import {
 import { UNGROUP_WORDS } from './partKeys.js';
 import { refusePart, withoutParts, canEditObject, warnViewerReadOnly, draftUuids, clearInboundDraftFlags } from './objectPermissions';
 import { lockMessage, dropMyLocks, heldByOther, heldOf, myLocks, lockedView as lockedViewStore, busyHooks } from './lockHeld'; // 80a K3 / K4 (busyHooks: plan 90 A2)
+import { noteDeleted } from './lockDeleted';
 import { lockOnEdit, editLocksToDrop } from './lockMode'; // 80a K15
 import { isAgentPinned } from './agentLocks.js'; // 113-consent row 6
 import { stripEditOverlays, isEditOverlay } from './editOverlays';
@@ -665,6 +666,7 @@ export function deleteObjectsByUuid(uuids) {
 			const object = group?.getObjectByProperty('uuid', uuid);
 			if (!object) continue;
 			recordObjectPresence('delete', object, { selected: wasSelected.has(uuid), held: wasHeld.has(uuid) });
+			noteDeleted(object);
 			object.parent?.remove(object);
 			if (peer) peer.send({ type: 'delete', uuid, peerId: peer.peer.id });
 		}

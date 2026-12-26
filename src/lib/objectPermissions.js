@@ -18,6 +18,7 @@ import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot 
 /** broadcast message `type`s that CREATE a scene object (peerHandler send-gate) */
 const CREATE_TYPES = wireSet('create');
 import { wireSet } from './wire/registry.js';
+import { heldByMe, lockMessage, myLocks } from './lockHeld';
 
 /** the local user's role, or null when there is no roles plugin */
 export function localRole() {
@@ -97,6 +98,8 @@ export function shareObject(object, groupUuid = null) {
 		const msg = { type: 'object', element: objectToJSON(object) };
 		if (groupUuid) msg.groupuuid = groupUuid;
 		peer?.send(msg);
+		// they dropped our hold when it left the room: say it again with the object
+		if (heldByMe(object.uuid)) peer?.send(lockMessage([...get(myLocks).keys()], peer.peer?.id));
 	} catch (e) {
 		console.warn('share failed', e);
 	} finally {

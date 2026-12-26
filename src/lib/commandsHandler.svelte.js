@@ -26,6 +26,7 @@ import { acceptedLockRows, mergeLockRows, sortLockTable, stampRestoredRows } fro
 import { withObjectRevs, adoptObjectRevs, heldBeforeObject, dropMeshRev } from '$lib/meshGeoApply'; // Q10 part 2: mesh revision stamps ride `object`
 import { lockMessage, myClaim, raceFloor } from '$lib/lockHeld'
 import { sessionNow } from '$lib/sessionClock'
+import { noteDeleted, stillArriving } from '$lib/lockDeleted'
 import { environment, editEnvSky } from '$lib/environment'
 import { hasAnimatedImport, sendAnimatedImport, setAnimationState, setClipRefs, setAnimGraph, attachToSocket, dropAllAnimatedImports, setVrmExpression } from '$lib/animatedImports'
 import { dropAllAnimations } from '$lib/animationPreview'
@@ -209,6 +210,7 @@ export function sceneCommand(command) {
                     // the undo entry is a toJSON SNAPSHOT (history.captureObjectSnapshot),
                     // not a live reference, so freeing the buffers here cannot strand it
                     recordObjectPresence('delete', object);
+                    noteDeleted(object);
                     const keep = keepSet(sceneRoot(), object);
                     // parent-aware so nested objects are removed too
                     (object.parent ?? sceneObjects).remove(object);
@@ -335,7 +337,10 @@ export function clearSceneLocal(opts = {}) {
     const doomed = sceneObjects ? [...sceneObjects.children] : [];
     if (doomed.length) {
         const keep = keepSet(sceneRoot(), doomed);
-        for (const child of doomed) disposeTree(child, { keep });
+        for (const child of doomed) {
+            noteDeleted(child);
+            disposeTree(child, { keep });
+        }
     }
     sceneObjects?.clear();
     privateSceneCleared(); // a private open that stopped half way: its objects are gone now
@@ -1100,6 +1105,7 @@ export async function objectParameters(data, from = 'peer') {
 export async function deleteObject(uuid) {
     let object = sceneObjects.getObjectByProperty('uuid', uuid)
     if (!object) return;
+    noteDeleted(object);
     object.traverse?.((/** @type {any} */ o) => dropMeshRev(o.uuid)); // Q10 part 2: a stamp ends with its mesh
     const keep = keepSet(sceneRoot(), object);
     object.parent?.remove(object);
@@ -1159,6 +1165,7 @@ const INGEST_SLICE_MS = 8;
 
 /** @type {{args: any[], resolve: (v?: any) => void, reject: (e: any) => void}[]} */
 let ingestQueue = [];
+stillArriving.add(() => ingestQueue.length > 0);
 let ingestDraining = false;
 /** Bumped by every clear (dropIngestQueue). An object whose glTF parse was already running when the scene
  * was cleared is off the queue, so dropping the queue cannot reach it: it compares this after each await and

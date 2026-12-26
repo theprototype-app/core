@@ -644,7 +644,7 @@ const STRAND_BODY = /* glsl */ `
 	#endif
 	if (hrWet > 0.0) shade = mix(shade, vec3(dot(shade, vec3(0.3, 0.59, 0.11))), 0.45 * hsDamp * hrWet) * (1.0 - hsDamp * hrWet); // water takes light and colour
 	#if defined( TP_HAIR_COUNT ) && ! defined( HS_DRY )
-	if (hrWet > 0.0) shade *= mix(vec3(1.0), vec3(0.72, 0.6, 0.56), hrWet * hsCurls * smoothstep(0.12, 0.4, light)); // the grey in it made soaked blond curls olive, and as light as dry ones
+	if (hrWet > 0.0) shade *= mix(vec3(1.0), vec3(0.72, 0.6, 0.56), hrWet * hsCurls * smoothstep(0.12, 0.4, dot(material.diffuseColor, vec3(0.3, 0.59, 0.11)))); // the grey in it made soaked blond curls olive, and as light as dry ones
 	#endif
 	shade = mix(shade, hsSkin * (1.0 - 0.22 * hrWet), vHsF); // wet skin is darker too
 #if defined( TP_HAIR_COUNT ) && ! defined( HS_PHONE_WET ) && ! defined( HS_DRY )

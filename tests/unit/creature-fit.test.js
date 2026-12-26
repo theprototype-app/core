@@ -64,6 +64,16 @@ function posed(rest, clip, i) {
 	const m = restMatrices(now);
 	return Object.fromEntries(now.map((r, k) => [r.name, new THREE.Vector3().setFromMatrixPosition(m[k])]));
 }
+/** where points that ride on bones (name -> a place in the rest pose) are at key i @param {any[]} rest @param {any} clip @param {number} i @param {Record<string, number[]>} on */
+function ridden(rest, clip, i, on) {
+	const now = rest.map((r) => ({ ...r }));
+	for (const t of clip.tracks) {
+		const w = t.path === 'rotation' ? 4 : 3;
+		now[t.row][/** @type {'q'} */ ({ rotation: 'q', translation: 't', scale: 's' }[/** @type {'rotation'} */ (t.path)])] = [...t.values.slice(i * w, i * w + w)];
+	}
+	const m0 = restMatrices(rest), m = restMatrices(now);
+	return Object.fromEntries(now.flatMap((r, k) => (on[r.name] ? [[r.name, new THREE.Vector3().fromArray(on[r.name]).applyMatrix4(m0[k].clone().invert()).applyMatrix4(m[k])]] : [])));
+}
 const ok = (/** @type {any} */ v) => {
 	expect(v.error).toBeUndefined();
 	return v;
@@ -177,6 +187,22 @@ describe('creature clips for an animal in the scene', () => {
 		expect(/** @type {any} */ (fitCreature(loose)).error).toBe('WingHandL hangs on WingUpperL, not on WingLowerL');
 	});
 
+	it('a dragon that sits keeps its folded wings off the ground: they tip up at the shoulder as the body does', () => {
+		const made = /** @type {any} */ (fourLegBones(DRAGON)), wings = /** @type {any} */ (wingBones(DRAGON, made)).bones;
+		const real = rows({ wings: true, points: DRAGON });
+		const wing = Object.fromEntries(wings.filter((/** @type {any} */ b) => /Hand|Finger/.test(b.name)).map((/** @type {any} */ b) => [b.name, b.tail]));
+		const clips = clipsOf(real, { wing }), H = posed(real, { tracks: [] }, 0).FUpperR.y;
+		const lowest = (/** @type {string} */ name) => {
+			let low = Infinity;
+			const c = clips[name], n = c.tracks[0].values.length / (c.tracks[0].path === 'rotation' ? 4 : 3);
+			for (let i = 0; i < n; i++) for (const v of Object.values(ridden(real, c, i, wing))) low = Math.min(low, v.y);
+			return low;
+		};
+		for (const name of ['SitDown', 'Sit', 'StandUp', 'SitHowl']) expect(lowest(name), name).toBeGreaterThan(0.02 * H);
+		// sitting they are right down at it, standing they hang well clear: nothing is tipped that need not be
+		expect(lowest('Sit')).toBeLessThan(0.1 * H);
+		expect(lowest('Idle')).toBeGreaterThan(0.3 * H);
+	});
 	it('wings held up at rest fold and beat like wings held out: they never cross over the back, and the beat stays off the ground', () => {
 		const made = /** @type {any} */ (fourLegBones(DRAGON)), wings = /** @type {any} */ (wingBones(DRAGON, made)).bones;
 		const real = rows({ wings: true, points: DRAGON });

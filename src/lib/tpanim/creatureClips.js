@@ -60,6 +60,9 @@ const LEGS = ['FL', 'FR', 'HL', 'HR'];
 const legBones = (l) => ['Upper', 'Lower', 'Foot', 'Toe'].map((p) => l[0] + p + l[1]);
 const SPINE = ['Neck', 'Neck2', 'Head'];
 
+/** the side axis a wing tips up about, and the most it may (radians) */
+const SIDE = new Vector3(0, 0, 1), WING_TIP_UP = 1.5;
+
 /**
  * How one wing lies at rest, whatever way its maker spread it: the plane of the sheet, how far elbow and wrist are turned in
  * it and which way they shut, where the hand and each finger point.
@@ -87,7 +90,7 @@ function wingRest(J, s, fingers, tips) {
 	// an arm held straight has no side yet: the lower wing shuts forwards, the hand back
 	const elbowSign = abs(elbow) > 0.15 ? Math.sign(elbow) : Math.sign(new Vector3().crossVectors(upper, new Vector3(1, 0, 0)).dot(n)) || 1;
 	const up = (/** @type {Vector3} */ v) => new Vector3().crossVectors(v, n).normalize();
-	return { out, n, upper, lower, hand, elbow, wrist: wristTurn, elbowSign, wristSign: abs(wristTurn) > 0.15 ? Math.sign(wristTurn) : -elbowSign, fan: F.map((f) => turn(hand, f)), lowerUp: up(lower), handUp: up(hand) };
+	return { out, n, upper, lower, hand, elbow, wrist: wristTurn, elbowSign, wristSign: abs(wristTurn) > 0.15 ? Math.sign(wristTurn) : -elbowSign, fan: F.map((f) => turn(hand, f)), fingers: F, lowerUp: up(lower), handUp: up(hand) };
 }
 
 /**
@@ -341,10 +344,25 @@ export function solve(M, pose) {
 		const to = out.clone().multiplyScalar(cos(w.sweep)).add(new Vector3(-sin(w.sweep), 0, 0));
 		const trail = new Vector3(-cos(w.sweep), 0, 0).addScaledVector(out, -sin(w.sweep));
 		const qs = frameTurn(arm, R.n, to, top.multiplyScalar(cos(w.twist)).addScaledVector(trail, sin(w.twist)));
-		put('WingUpper' + s), (D['WingUpper' + s] = D.Chest.clone().multiply(qs));
-		put('WingLower' + s), (D['WingLower' + s] = D['WingUpper' + s].clone().multiply(qe).multiply(about(R.lowerUp, w.bend)));
-		put('WingHand' + s), (D['WingHand' + s] = D['WingLower' + s].clone().multiply(qw).multiply(about(R.handUp, w.tip)));
-		M.fingers[s].forEach((/** @type {string} */ n, /** @type {number} */ i) => (put(n), (D[n] = D['WingHand' + s].clone().multiply(about(R.n, -R.fan[i] * w.fan)))));
+		// lay = the whole wing, tipped up about the shoulder by `a`; it answers how low its lowest tip then hangs
+		const lay = (/** @type {number} */ a) => {
+			put('WingUpper' + s), (D['WingUpper' + s] = about(SIDE, -a).multiply(D.Chest).multiply(qs));
+			put('WingLower' + s), (D['WingLower' + s] = D['WingUpper' + s].clone().multiply(qe).multiply(about(R.lowerUp, w.bend)));
+			put('WingHand' + s), (D['WingHand' + s] = D['WingLower' + s].clone().multiply(qw).multiply(about(R.handUp, w.tip)));
+			let low = P['WingHand' + s].y + R.hand.clone().applyQuaternion(D['WingHand' + s]).y;
+			M.fingers[s].forEach((/** @type {string} */ n, /** @type {number} */ i) => {
+				put(n), (D[n] = D['WingHand' + s].clone().multiply(about(R.n, -R.fan[i] * w.fan)));
+				low = min(low, P[n].y + R.fingers[i].clone().applyQuaternion(D[n]).y);
+			});
+			return low;
+		};
+		// a body that tips up to sit would push its folded wings into the ground: they tip up at the shoulder until the tips are clear
+		const floor = 0.04 * M.H;
+		if (lay(0) < floor && lay(WING_TIP_UP) > floor) {
+			let lo = 0, hi = WING_TIP_UP;
+			for (let i = 0; i < 14; i++) { const m = (lo + hi) / 2; if (lay(m) < floor) lo = m; else hi = m; }
+			lay(hi);
+		}
 	}
 	if (J.Jaw) put('Jaw'), (D.Jaw = head.clone().multiply(qz(-pose.jaw)));
 	if (J.Ribs) put('Ribs'), (D.Ribs = D.Chest.clone()), (S.Ribs = [0.35, 1, 1].map((k) => 1 + k * M.style.breath * pose.breath)) // along the body the ribs grow less;

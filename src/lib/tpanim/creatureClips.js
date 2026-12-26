@@ -103,14 +103,15 @@ export const STYLE = {
 	runTime: 0.5, runStride: 2.2, runNeck: -0.24, runBob: 0.027, runSway: 0.085,
 	track: { run: 0.1, sprint: 0.085, pass: 0.04 }, // how far each foot closes in on the middle line; a foot in the air passes the standing one a little wider
 	// sprint = a GALLOP. When each foot lands: in each pair one paw clearly leads (read off a real wolf, frame by frame)
-	sprintTime: 0.42, sprintStride: 3.7, sprintPhase: { HL: 0, HR: 0.12, FR: 0.43, FL: 0.56 }, sprintDuty: { H: 0.29, F: 0.25 },
-	sprintLift: { F: 0.27, H: 0.31 }, // how high a paw is carried in the air
+	sprintTime: 0.42, sprintStride: 3.7, sprintPhase: { HL: 0, HR: 0.12, FR: 0.42, FL: 0.57 }, sprintDuty: { H: 0.29, F: 0.25 },
+	sprintLift: { F: 0.21, H: 0.31 }, sprintCurl: 0.82, // how high a paw is carried in the air
 	sprintLead: 0.055, // the paw that lands second in its pair also lands further ahead (and the first one less far), in shoulder heights
-	sprintTrail: 0.18, // the hind legs push until they are stretched out far behind
-	sprintFlex: 0.21, // how much the back rounds and opens
+	sprintTrail: 0.1, sprintUnder: 0.08, // the hind legs push until they are stretched out far behind; how much further forward they swing under the rounded back
+	sprintFlex: 0.46, // how much the back rounds and opens
 	sprintRock: 0.1, // the shoulders rise while the hind legs push; the rump hardly ever stands above them
-	sprintNeck: -0.42, sprintNod: 0.09, sprintLow: 0.045,
-	follow: { run: [0.5, 0.5], sprint: [0, 0], sit: [0.5, 0.6] }, // how much neck and tail follow the trunk late (followLate)
+	sprintNeck: -0.42, sprintNod: 0.05, sprintLow: 0.045,
+	follow: { run: [0.4, 0.9, 0.25], sprint: [0.15, 0.5, 0.45], sit: [0.5, 0.8, 0] }, // followLate: how much neck and tail follow the trunk late, and how much of the shoulders' rise and fall the neck takes away from the head
+	runLift: 0.125, runRoll: 1.5, // trot: how high a front paw is lifted, how much hips and shoulders roll against each other
 	runLow: 0.045, runReach: 0.055, runBlade: 0.02, runLoose: 0, // trot: how low the body hangs, how far ahead the front paws land, how much the shoulder blades rise, how late shoulders and tail follow the hips (0 .. 1)
 	walkNeck: -1, walkFace: -0.4, walkTrail: 0.008, // how low the neck hangs, how far the face turns down; the hind leg stays down until it is stretched behind
 	walkReach: 0.215, walkTrack: 0.085, // how far the front paws reach, how far each foot closes in on the middle line
@@ -141,7 +142,7 @@ export const STYLE = {
 	sitWide: 0.06, // hind feet apart, so left and right never merge
 	sitThigh: 0.14, // how much a folded thigh swells
 	stance: { FL: 0.05, FR: -0.04, HL: -0.07, HR: 0.05 }, // nobody stands with the feet exactly side by side
-	howlPitch: 1.3, howlNeck: 0.62, howlJaw: 0.4, howlTime: 5.2, howlEnd: 1.25, howlChest: 1.4, // howlEnd = seconds before the end the head starts down; howlChest = how far the chest fills
+	howlPitch: 1.3, howlNeck: 0.62, howlJaw: 0.4, howlTime: 5.2, howlRise: 0.95, howlBack: 0.07, howlEnd: 1.25, howlChest: 1.4, // howlRise = seconds the head takes to go up; howlBack = how far the weight shifts back; howlEnd = seconds before the end the head starts down; howlChest = how far the chest fills
 	tailCarry: 0, tailLate: 0.5, tailWalk: 0.05, tailWave: 1, tailSit: 0.38, tailSitBase: 0.25, // tail curl to the side when sitting: per link, and at the root
 	earBack: 0.5, lidClose: 1.1, lidLower: 0.3, lidRest: 0.04, breath: 0.085, eyeIn: 0
 };
@@ -156,10 +157,10 @@ export const ANIMALS = {
 		amble: { walkTime: 0.8, walkHock: 9, walkBlade: 0.28, walkDuty: { F: 0.59, H: 0.57 }, walkStride: 1.7, walkNeck: -0.55, walkTrail: -0.03, walkReach: 0.1 },
 		tailLate: 0.95, tailWalk: -0.95, tailWave: 1.3,
 		runTime: 0.4667, runStride: 2.1, runNeck: -0.48, runBob: 0.045, runLow: 0.085, runFold: 0.66, runReach: 0.09, runBlade: 0.06, runSway: 0.08, runLoose: 1, tailTrot: -0.5, tailRun: -0.15,
-		sprintTime: 0.4333, sprintStride: 3.9, sprintPhase: { HL: 0, HR: 0.1, FR: 0.59, FL: 0.71 }, sprintDuty: { H: 0.25, F: 0.19 }, sprintLift: { F: 0.3, H: 0.32 }, sprintWide: 0.07, sprintTrail: 0.22, sprintNod: 0.14, follow: { run: [0.5, 0.5], sprint: [0.35, 0.5], sit: [0.5, 0.6] },
-		sprintFlex: 0.62, sprintRock: 0.08, sprintNeck: -0.62, sprintLow: 0.06,
+		sprintTime: 0.4333, sprintStride: 3.9, sprintPhase: { HL: 0, HR: 0.1, FR: 0.54, FL: 0.69 }, sprintDuty: { H: 0.25, F: 0.18 }, sprintLift: { F: 0.23, H: 0.32 }, sprintWide: 0.07, sprintTrail: 0.16, sprintNod: 0.06, follow: { run: [0.4, 0.9, 0.42], sprint: [0.2, 0.7, 0.6], sit: [0.5, 0.8, 0] },
+		sprintFlex: 0.72, sprintRock: 0.08, sprintNeck: -0.62, sprintLow: 0.06,
 		sitNeck: 0.25, sitBody: 0.95, sitBack: [1.3, 1.25, 0.5], sitThigh: 0.16, sitHip: 0.28, sitHind: 0.7, sitWide: 0.08, sitSplay: 0.6, tailSit: 0.5, tailSitBase: 1.35,
-		howlPitch: 0.5, howlNeck: 0.32, howlJaw: 0.62, howlTime: 3.4, howlEnd: 1.4, howlEar: 0.5, earBack: 0.35
+		howlPitch: 0.42, howlNeck: 0.15, howlBend: 0.8, howlJaw: 0.62, howlTime: 3.4, howlRise: 0.7, howlBack: 0.05, howlEnd: 1.4, howlEar: 0.5, earBack: 0.35
 	}
 };
 
@@ -455,10 +456,18 @@ function tailWave(pose, M, s, amp, rate, carry = 0, late = 0) {
 /**
  * What hangs on the trunk follows it late: the neck a little, the head more, the tail link by link. `fn` is asked for the
  * pose a moment ago, so the layer has nothing to tune per clip but how much. A still body leaves everything where it was.
- * @param {any} M @param {number} T seconds of the clip @param {boolean} loop @param {number[]} much [neck, tail] @param {(t: number) => Dict} fn @returns {(t: number) => Dict}
+ * In a loop the neck can also work against the shoulders, so that the head travels calmly while the back works.
+ * @param {any} M @param {number} T seconds of the clip @param {boolean} loop @param {number[]} much [neck, tail, steady head] @param {(t: number) => Dict} fn @returns {(t: number) => Dict}
  */
-function followLate(M, T, loop, [neck, tail], fn) {
-	const span = M.shX - M.hipX || M.H;
+function followLate(M, T, loop, [neck, tail, steady = 0], fn) {
+	const span = M.shX - M.hipX || M.H, base = M.J.Neck.p, lever = max(M.J.Head.p.x - base.x, 0.25 * M.H);
+	/** how high the root of the neck is carried */
+	const carried = (/** @type {number} */ t) => {
+		const p = fn((t + 2) % 1);
+		return p.shoulderY + ((base.x - M.shX) * (p.shoulderY - p.hip[1])) / span;
+	};
+	let mean = 0;
+	if (steady) for (let i = 0; i < 16; i++) mean += carried(i / 16) / 16;
 	/** how the trunk stands: its pitch, how high the hips are, which way they point */
 	const trunk = (/** @type {number} */ t) => {
 		const p = fn(loop ? (t + 2) % 1 : max(t, 0));
@@ -468,6 +477,11 @@ function followLate(M, T, loop, [neck, tail], fn) {
 		const p = fn(t), now = trunk(t), ago = (/** @type {number} */ s) => trunk(t - s / T).map((v, k) => v - now[k]);
 		const a = ago(0.05), b = ago(0.09);
 		p.Neck[1] += neck * a[0] - neck * 0.8 * a[1];
+		if (steady) {
+			const against = (steady * (mean - carried(t))) / lever;
+			p.Neck[1] += against;
+			p.Neck2[1] += against;
+		}
 		p.Neck2[1] += neck * 0.8 * b[0] - neck * 0.8 * b[1];
 		p.Head[1] += neck * 0.5 * b[0];
 		p.Neck[2] += neck * a[2];
@@ -696,7 +710,7 @@ function trot(M, part = 1) {
 		const p = blank(M), a = TAU * t;
 		for (const l of LEGS) {
 			const fr = l[0] === 'F', u = (t - TROT[l] + 2) % 1, sd = l[1];
-			p.feet[l] = step(fr, u, duty, stride * duty, H * (fr ? 0.17 : 0.13) * (0.4 + 0.6 * part), GAIT.trot[l[0]]);
+			p.feet[l] = step(fr, u, duty, stride * duty, H * (fr ? st.runLift : 0.13) * (0.4 + 0.6 * part), GAIT.trot[l[0]]);
 			p.feet[l].x += H * (fr ? st.runReach : -0.035 * (1 - loose));
 			p.feet[l].z = H * (st.track.pass * swing(u, duty) - st.track.run); // the feet run almost in one line
 			if (fr) (p.slide[sd] = clamp(p.feet[l].x * 0.16, -0.09 * H, 0.09 * H)), (p.rise[sd] = H * st.runBlade * (ramp(u, 0, 0.15) * (1 - ramp(u, duty - 0.1, duty + 0.1)) - 0.4));
@@ -705,12 +719,12 @@ function trot(M, part = 1) {
 		const bob = -cos(2 * (a - TAU * duty * 0.5)), sway = st.runSway;
 		p.hip = [M.hipX, M.hipY - H * (st.runLow + 0.005) + H * st.runBob * bob, H * mix(0.008, 0.01, loose) * sin(a)];
 		p.shoulderY = M.H - H * st.runLow + H * st.runBob * -cos(2 * (a - TAU * duty * 0.5) - 0.5 * loose);
-		p.Hips = [sway * mix(0.6, 0.8, loose) * sin(a), 0.02 + 0.012 * loose * bob, sway * cos(a)];
+		p.Hips = [st.runRoll * sway * mix(0.6, 0.8, loose) * sin(a), 0.02 + 0.012 * loose * bob, sway * cos(a)];
 		p.Spine = [0, 0, sway * 0.3 * cos(a)];
-		p.Chest = [-sway * mix(0.5, 0.7, loose) * sin(a - 0.4 * loose), 0, -sway * cos(a - 0.4 * loose)];
+		p.Chest = [-st.runRoll * sway * mix(0.5, 0.7, loose) * sin(a - 0.4 * loose), 0, -sway * cos(a - 0.4 * loose)];
 		p.Neck = [0, st.runNeck - 0.02 * bob, sway * 0.5 * cos(a)];
 		p.Neck2 = [0, st.runNeck * 0.8 - 0.012 * bob, 0];
-		p.Head = [0, -0.02 + 0.012 * bob, 0]; // the head hangs steady in front while the body works
+		p.Head = [0, -0.02, 0]; // the head hangs steady in front while the body works
 		p.breath = 0.5 + 0.5 * sin(a);
 		p.fold = st.runFold ?? 0;
 		p.jaw = 0.05;
@@ -718,8 +732,8 @@ function trot(M, part = 1) {
 		p.ear.L = [st.earBack * 0.25 + 0.05 * bob, 0];
 		p.ear.R = [st.earBack * 0.25 + 0.05 * bob, 0];
 		p.tail.forEach((/** @type {number[]} */ q, /** @type {number} */ i) => {
-			q[0] = (i === 0 ? st.tailTrot ?? -0.12 : 0) + (0.035 + 0.01 * loose * i) * sin(2 * a - 0.6 * loose - i * mix(0.8, 1.1, loose));
-			q[1] = st.tailWave * mix(0.08, 0.1, loose) * sin(a - 0.5 * loose - i * mix(0.8, 0.9, loose));
+			q[0] = (i === 0 ? st.tailTrot ?? -0.12 : 0) + (0.035 + 0.02 * i) * sin(2 * a - 0.6 * loose - i * mix(0.8, 1.1, loose));
+			q[1] = st.tailWave * mix(0.08, 0.1, loose) * (1 + 0.25 * i) * sin(a - 0.5 * loose - i * mix(0.8, 0.9, loose));
 		});
 		return p;
 	}), true, { speed: stride / st.runTime });
@@ -738,6 +752,8 @@ function gallop(M) {
 			const second = fr ? ph[l] >= max(ph.FL, ph.FR) : ph[l] >= max(ph.HL, ph.HR);
 			p.feet[l].x += H * ((fr ? 0.02 : 0.01 - st.sprintTrail) + (second ? st.sprintLead : -st.sprintLead));
 			p.feet[l].z = H * (st.track.pass * swing(u, d) - st.track.sprint + (fr ? 0 : st.sprintWide ?? 0)); // a cat's hind paws land outside its front paws
+			if (fr) (p.feet[l].foot *= p.feet[l].foot < 0 ? st.sprintCurl : 1), (p.feet[l].toe *= p.feet[l].toe < 0 ? st.sprintCurl : 1); // the wrists hang loose instead of begging
+			else p.feet[l].x += H * st.sprintUnder * bump(u, 0.86, 0.3);
 			if (fr) p.slide[l[1]] = clamp(p.feet[l].x * 0.19, -0.1 * H, 0.12 * H);
 		}
 		const g = cos(a - TAU * gather), rock = cos(a - TAU * mix(push, carry - 0.5, 0.5)); // rock 1 = hind legs push, -1 = front legs carry
@@ -752,7 +768,7 @@ function gallop(M) {
 		const late = cos(a - TAU * (mix(push, carry - 0.5, 0.5) + 0.07));
 		p.Neck = [0, st.sprintNeck + st.sprintNod * late, 0];
 		p.Neck2 = [0, st.sprintNeck * 0.8 + 0.05 * late, 0];
-		p.Head = [0, 0.03 - 0.07 * late, 0];
+		p.Head = [0, 0.03 - 0.035 * late, 0];
 		p.fold = 0.6;
 		p.breath = 0.5 + 0.5 * g;
 		p.jaw = 0.06 + 0.03 * g;
@@ -819,30 +835,30 @@ const smallStep = (s, a, b, high) => ({ x: ramp(s, a, b), y: high * sin(Math.PI 
 
 /** @param {any} M */
 function sitDown(M) {
-	const T = 1.9;
+	const T = 2.1;
 	/** a leg that is folded all the way cannot carry its paw: on such a body (a horse) the hips wait this long */
 	let wait = 0;
 	const down = followLate(M, T, false, M.style.follow.sit, (t) => {
 		const s = t * T;
-		const feet = { FL: smallStep(s, 0.06, 0.32, 0.06), FR: smallStep(s, 0.24, 0.5, 0.06), HR: smallStep(s, 0.4, 0.74, 0.034), HL: smallStep(s, 0.6, 0.96, 0.034) };
+		const feet = { FL: smallStep(s, 0.06, 0.32, 0.06), FR: smallStep(s, 0.24, 0.5, 0.06), HR: smallStep(s, 0.5, 0.84, 0.034), HL: smallStep(s, 0.72, 1.06, 0.034) };
 		// first the weight goes back and down, then the hind paws step under it; it sinks a little too deep and comes up again
-		const back = hold(s, 0.05, 0.62, 0.24, 0.4), deep = bump(s, 1.3, 0.3);
-		const k = curve([[0, 0], [0.3, 0.05], [0.62 + wait, 0.3], [0.94 + wait, 0.8], [1.22 + wait * 0.6, 1], [T, 1]])(s);
+		const back = hold(s, 0.02, 0.6, 0.4, 0.5), deep = bump(s, 1.6, 0.34);
+		const k = curve([[0, 0], [0.42, 0.05], [0.74 + wait, 0.3], [1.06 + wait, 0.78], [1.48 + wait * 0.6, 1], [T, 1]])(s);
 		const p = sitPose(M, k, feet), H = M.H;
-		p.hip[0] -= H * (0.065 * back + 0.02 * deep);
-		p.hip[1] -= H * (0.05 * back * (1 - k) + 0.018 * deep);
-		p.shoulderY -= H * (0.03 * bump(s, 0.72, 0.5) + 0.014 * bump(s, 1.42, 0.3)); // the chest settles after the rump
-		p.Neck[1] -= 0.22 * bump(s, 0.74, 0.55) + 0.06 * bump(s, 1.48, 0.3);
-		p.Head[1] -= 0.16 * bump(s, 0.78, 0.55) + 0.05 * bump(s, 1.55, 0.3);
-		p.hip[2] = H * 0.02 * (bump(s, 0.82, 0.3) - bump(s, 0.54, 0.3));
-		p.lid = blinks(s, [1.1]);
-		p.ear.L = [0.2 * bump(s, 0.95, 0.5), 0];
-		p.ear.R = [0.2 * bump(s, 1, 0.5), 0];
+		p.hip[0] -= H * (0.115 * back + 0.02 * deep);
+		p.hip[1] -= H * (0.075 * back * (1 - k) + 0.028 * deep);
+		p.shoulderY -= H * (0.03 * bump(s, 0.82, 0.5) + 0.02 * bump(s, 1.7, 0.3)); // the chest settles after the rump
+		p.Neck[1] -= 0.22 * bump(s, 0.84, 0.55) + 0.09 * bump(s, 1.75, 0.3);
+		p.Head[1] -= 0.12 * bump(s, 0.88, 0.55) + 0.1 * bump(s, 1.8, 0.28);
+		p.hip[2] = H * 0.02 * (bump(s, 0.92, 0.3) - bump(s, 0.66, 0.3));
+		p.lid = blinks(s, [1.3]);
+		p.ear.L = [0.2 * bump(s, 1.05, 0.5), 0];
+		p.ear.R = [0.2 * bump(s, 1.1, 0.5), 0];
 		const n = p.tail.length; // the tail lies down last, its tip after the rest
-		p.tail.forEach((/** @type {number[]} */ q, /** @type {number} */ i) => (q[1] -= 0.16 * (i / n) * bump(s, 1.5 + 0.04 * i, 0.32)));
+		p.tail.forEach((/** @type {number[]} */ q, /** @type {number} */ i) => (q[1] -= 0.16 * (i / n) * bump(s, 1.7 + 0.04 * i, 0.32)));
 		return p;
 	});
-	const drags = () => [0.68, 0.73, 0.78, 0.83, 0.88].some((s) => {
+	const drags = () => [0.78, 0.83, 0.88, 0.93, 0.98].some((s) => {
 		const { P, D } = solve(M, down(s / T)), toe = M.J.HToeL.p;
 		return P.HToeL.y + M.tip.HL.clone().sub(toe).applyQuaternion(D.HToeL).y < M.tip.HL.y + 0.012 * M.H;
 	});
@@ -904,15 +920,16 @@ function howl(M, seated) {
 	const st = M.style, T = st.howlTime;
 	return bake(M, seated ? 'SitHowl' : 'Howl', T, 30, (t) => {
 		const s = t * T, p = seated ? sitPose(M, 1, DOWN) : blank(M);
-		const dip = bump(s, 0.42, 0.42), up = curve([[0, 0], [0.45, 0.02], [1.15, 1.04], [1.5, 1], [T - st.howlEnd, 0.97], [T - st.howlEnd + 1, 0], [T, 0]])(s);
-		const note = hold(s, 0.95, T - st.howlEnd - 0.25, 0.35, 0.45), waver = note * sin(TAU * 5.2 * s) * ramp(s, 1.8, 2.8);
-		const swell = st.howlChest * curve([[0, 0], [0.3, 0.3], [0.8, 1.5], [1.1, 1.35], [T - st.howlEnd - 0.15, -0.9], [T - 0.7, 0.4], [T, 0]])(s);
+		const dip = bump(s, 0.42, 0.42), up = curve([[0, 0], [0.5, 0.02], [0.5 + st.howlRise, 1.03], [0.9 + st.howlRise, 1], [T - st.howlEnd, 0.97], [T - st.howlEnd + 1, 0], [T, 0]])(s);
+		const from = 0.25 + st.howlRise; // the voice starts while the head still rises, when the chest is full
+		const note = hold(s, from, T - st.howlEnd - 0.25, 0.35, 0.45), waver = note * sin(TAU * 5.2 * s) * ramp(s, 1.8, 2.8);
+		const swell = st.howlChest * curve([[0, 0], [0.2, 0.1], [from - 0.05, 1.7], [from + 0.3, 1.5], [T - st.howlEnd - 0.1, -1], [T - 0.55, 0.6], [T, 0]])(s);
 		// half way it takes a quick breath and calls again, a little higher
 		const gasp = bump(s, 0.3 + T * 0.52, 0.3) * note;
 		const sway = note * sin(TAU * s * 0.3), w = sin((TAU * s * 2) / T) * hold(s, 0.6, T - 0.9, 0.6);
 		p.breath = swell + 1.5 * gasp + 0.22 * note * sin(TAU * s * 0.9);
 		p.Neck[1] += -0.14 * dip + up * (seated ? st.howlNeck * 0.75 : st.howlNeck) - 0.06 * gasp + 0.03 * note * sin(TAU * s * 0.42 + 2);
-		p.Neck2[1] += -0.14 * dip + up * mix(st.howlNeck, st.howlPitch, 0.35);
+		p.Neck2[1] += -0.14 * dip + up * mix(st.howlNeck, st.howlPitch, st.howlBend ?? 0.35);
 		p.Head[1] += -0.16 * dip + up * (st.howlPitch + 0.03 * sin(TAU * s * 0.45)) + waver * 0.008 - 0.16 * gasp + 0.07 * ramp(s, T * 0.6, T * 0.7) * note;
 		p.hip[2] += M.H * (seated ? 0.012 : 0.035) * w;
 		p.Hips[0] += 0.04 * w;
@@ -921,12 +938,13 @@ function howl(M, seated) {
 		p.Head[2] += 0.12 * sway;
 		p.Head[0] += 0.05 * note * sin(TAU * s * 0.37 + 1);
 		p.Chest[1] += 0.05 * up;
-		if (!seated) (p.hip[1] -= M.H * 0.035 * up), (p.hip[0] -= M.H * 0.03 * up), (p.shoulderY = M.H * (1 - 0.02 * dip + 0.012 * up + (0.012 * swell * note) / st.howlChest));
+		if (!seated) (p.hip[1] -= M.H * 0.045 * up), (p.hip[0] -= M.H * st.howlBack * up), (p.shoulderY = M.H * (1 - 0.02 * dip + 0.004 * up + (0.013 * swell) / st.howlChest));
 		p.jaw = st.howlJaw * note * (0.84 + 0.16 * sin(TAU * s * 0.38 + 1)) * (1 - 0.55 * gasp) + waver * 0.012 + 0.06 * bump(s, 0.6, 0.3);
 		p.lid = max(0.72 * hold(s, 0.8, T - 1.2, 0.45, 0.5), blinks(s, [T - 0.42]));
 		for (const e of ['L', 'R']) p.ear[e] = [st.earBack * hold(s, 0.55, T - 1.1, 0.4, 0.5), 0];
 		p.ear.L[1] = (st.howlEar ?? 0) * (bump(s, 1.5, 0.16) - 0.6 * bump(s, 2.1, 0.2)); // one ear answers
-		if (!seated) p.tail.forEach((/** @type {number[]} */ q, /** @type {number} */ i) => ((q[0] = (i ? 0.02 : -0.1) * up), (q[1] = (0.05 + 0.02 * i) * sin(TAU * t * 3 - i * 0.6) * up)));
+		const tail = (/** @type {number} */ i) => hold(s, from + 0.1 + 0.08 * i, T - st.howlEnd + 0.1 + 0.08 * i, 0.6, 0.7); // the tail answers the voice, link by link
+		if (!seated) p.tail.forEach((/** @type {number[]} */ q, /** @type {number} */ i) => ((q[0] = (i ? -0.05 : -0.2) * tail(i) + (i ? 0.05 : 0.08) * gasp), (q[1] = (0.05 + 0.02 * i) * sin(TAU * t * 3 - i * 0.6) * tail(i))));
 		else p.tail.forEach((/** @type {number[]} */ q, /** @type {number} */ i) => (q[1] += 0.14 * (i / p.tail.length) ** 2 * sin(TAU * t * 3 - i * 0.6) * hold(s, 0.5, T - 0.8, 0.5)));
 		return p;
 	}, false);

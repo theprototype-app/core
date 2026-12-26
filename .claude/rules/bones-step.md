@@ -7,6 +7,8 @@ paths:
   - "src/lib/rig/bodyWeights.js"
   - "src/lib/rig/bendMend.js"
   - "src/lib/rig/headStiff.js"
+  - "src/lib/rig/jointRings.js"
+  - "src/lib/rig/shortBend.js"
   - "src/lib/rig/bodyShape.js"
   - "src/lib/rig/guessPoints.js"
   - "src/lib/rig/guessFor.js"

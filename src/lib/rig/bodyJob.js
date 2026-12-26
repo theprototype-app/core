@@ -4,6 +4,7 @@ import { bodyWeights } from './bodyWeights.js';
 import { cutMouth } from './mouthCut.js';
 import { laddersOf, thickHalves } from './halfBones.js';
 import { legsMissing } from './legCheck.js';
+import { jointRings } from './jointRings.js';
 
 /** the most one job takes: past this a phone runs out of memory before the time limit ends it */
 export const MAX_BODY_VERTICES = 300000;
@@ -26,6 +27,18 @@ export function bodyTooBig(vertices, triangles = 0) {
  *   a mouth's lining is the last part
  */
 export function bodyJob({ parts, bones, mouth = null, softness, halves }) {
+	const diag = sizeOf(parts), unfit = legsMissing(parts, bones);
+	if (unfit) throw new Error(unfit);
+	if (!halves?.length) return weigh({ parts, bones, mouth, softness, halves, diag });
+	// a coarse leg gets the points it needs to bend (jointRings.js), unless the body has no room for more
+	const more = jointRings(parts, bones, thickHalves(parts.map((p) => ({ positions: p.attributes.position.array })), bones, halves)).parts;
+	return weigh({ parts: tooBig(more) ? parts : more, bones, mouth, softness, halves, diag });
+}
+
+const tooBig = (/** @type {BodyPart[]} */ parts) => bodyTooBig(parts.map((p) => p.attributes.position.array.length / 3), parts.reduce((n, p) => n + (p.index?.length ?? p.attributes.position.array.length / 3) / 3, 0));
+
+/** the body from corner to corner @param {BodyPart[]} parts */
+function sizeOf(parts) {
 	const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
 	for (const p of parts) {
 		const a = p.attributes.position.array;
@@ -38,8 +51,11 @@ export function bodyJob({ parts, bones, mouth = null, softness, halves }) {
 	}
 	const diag = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
 	if (!(diag > 0)) throw new Error('this mesh has no size');
-	const unfit = legsMissing(parts, bones);
-	if (unfit) throw new Error(unfit);
+	return diag;
+}
+
+/** @param {{parts: BodyPart[], bones: any[], mouth: Mouth | null, softness?: number, halves?: number[], diag: number}} job diag = the body before it got more points */
+function weigh({ parts, bones, mouth, softness, halves, diag }) {
 	/** @type {BodyPart | null} */
 	let lining = null;
 	let cut = 0;
@@ -52,7 +68,7 @@ export function bodyJob({ parts, bones, mouth = null, softness, halves }) {
 		parts = r.parts;
 		if (r.lining) parts = [...parts, (lining = /** @type {any} */ ({ index: r.lining.index, lip: r.lining.lip, attributes: { position: { array: r.lining.positions, size: 3 }, color: { array: r.lining.colors, size: 3 } } }))];
 		// a cut can grow a mesh many times over, and its lining more: the size counts again
-		const big = bodyTooBig(parts.map((p) => p.attributes.position.array.length / 3), parts.reduce((n, p) => n + (p.index?.length ?? p.attributes.position.array.length / 3) / 3, 0));
+		const big = tooBig(parts);
 		if (big) throw new Error('the mouth cut goes through too much of this mesh. ' + big);
 	}
 	if (halves) halves = thickHalves(parts.map((p) => ({ positions: p.attributes.position.array })), bones, halves);

@@ -4,6 +4,8 @@
 // surface: points two parts share get one weight, loose bits (eyes, claws, hair cards) ride on the skin under them, a bone
 // may carry limits (planes it fades in behind), and a joint is as soft as the limb is thick.
 
+import { loosePiece } from './loosePiece.js';
+import { shortBend } from './shortBend.js';
 import { mendBends, testBends } from './bendMend.js';
 import { headOf, headStiff } from './headStiff.js';
 
@@ -294,6 +296,7 @@ export function bodyWeights(parts, bones, opts = {}) {
 		const e = Math.hypot(Q[v * 3] - Q[u * 3], Q[v * 3 + 1] - Q[u * 3 + 1], Q[v * 3 + 2] - Q[u * 3 + 2]) || EPS;
 		for (const j of jaws) { const h = bones[j].head, d = Math.abs(cur[v * B + j] - cur[u * B + j]) * Math.hypot(Q[v * 3] - h[0], Q[v * 3 + 1] - h[1], Q[v * 3 + 2] - h[2]) * 0.5 / e; if (1 + d > pull[v]) pull[v] = 1 + d; }
 	}
+	if (ladders.length) shortBend({ Q, cur, B, points: body, bones, ladders, dist, R });
 	cutToFour(ladders.length > 0);
 	const poses = testBends(bones, bones.map((b) => bones.findIndex((c) => c.name === b.parent)), opts.ladders ?? [], opts.halves ?? []);
 	const mend = (/** @type {number[]} */ points, /** @type {{tall: number[], foot: number[]}} */ t) => { const own = holds(); return mendBends({ Q, cur, B, points, near: nb, tris: t, poses, held: (v) => { rungs(v); return row; }, keep: keeper(own), own }); };
@@ -326,6 +329,7 @@ export function bodyWeights(parts, bones, opts = {}) {
 	// lying along the skin (a wing's finger) bends with it, and a solid thing held at one end (a horn, a fang, a claw, an eye)
 	// is hard: it follows ONE bone, the one that leads the skin at its thick end
 	// (the largest first: a scale beside an eye takes the skin as the eye left it)
+	const lay = loosePiece({ Q, B, cur, poses, held: (v) => { rungs(v); return row; } });
 	for (const g of loose.sort((x, y) => y.area - x.area)) {
 		const l = span(g), at = (/** @type {number} */ v) => [Q[v * 3], Q[v * 3 + 1], Q[v * 3 + 2]], to = (/** @type {number[]} */ p, /** @type {number[]} */ q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
 		const c = [0, 1, 2].map((k) => g.v.reduce((x, v) => x + Q[v * 3 + k], 0) / g.v.length), away = (/** @type {number[]} */ p) => { let m = -1, w = p; for (const v of g.v) { const q = at(v), d = to(q, p); if (d > m) { m = d; w = q; } } return w; };
@@ -339,6 +343,7 @@ export function bodyWeights(parts, bones, opts = {}) {
 		if (flat || (l < diag * 0.018 && wl > l * 0.3)) {
 			let u = -1, d = Infinity;
 			for (const v of g.v) { const h = nearest(Q[v * 3], Q[v * 3 + 1], Q[v * 3 + 2], d); if (h.v >= 0 && h.d < d) { d = h.d; u = h.v; } }
+			if (l > diag * 0.01 && lay(g.v, g.v.map((v) => nearest(Q[v * 3], Q[v * 3 + 1], Q[v * 3 + 2], l * 0.5).v))) continue;
 			for (const v of g.v) for (let j = 0; j < B; j++) cur[v * B + j] = cur[u * B + j];
 			continue;
 		}

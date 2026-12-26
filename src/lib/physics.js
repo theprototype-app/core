@@ -57,7 +57,7 @@ import { closingSpeed, IMPACT_MIN_DOWN_VY, IMPACT_MIN_SPEED } from './impactSpee
 // B7: spawned objects are swept when the run ends. transientObjects is a LEAF (the two
 // stores only), so this edge closes nothing — unlike objectActions, which the
 // out-of-bounds delete has to reach dynamically.
-import { removeTransientObjects } from './transientObjects';
+import { removeTransientObjects, transientUuids } from './transientObjects';
 import { burstObjectParticles } from './particleActions';
 import { hasImpactEmitter, applyBurst } from './particleRuntime';
 import { sessionNow } from './sessionClock';
@@ -1597,6 +1597,49 @@ export function physicsRemoveBody(uuid) {
 }
 
 /**
+ * A dynamic body back where the run began, at rest: beforeStates already holds that transform per uuid (for a
+ * spawned copy, the place it was dealt). @param {BodyEntry} entry
+ */
+function bodyToStart(entry) {
+	const before = beforeStates.find((b) => b.uuid === entry.object.uuid)?.before;
+	if (!before) return false;
+	entry.object.position.fromArray(before.pos);
+	entry.object.rotation.set(before.rot[0], before.rot[1], before.rot[2]);
+	const target = kinematicTargetOf(entry);
+	entry.body.setTranslation({ x: target.pos.x, y: target.pos.y, z: target.pos.z }, true);
+	entry.body.setRotation({ x: target.quat.x, y: target.quat.y, z: target.quat.z, w: target.quat.w }, true);
+	entry.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+	entry.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+	entry.lastWritten.pos.copy(entry.object.position);
+	entry.lastWritten.quat.copy(entry.object.quaternion);
+	entry.oob = false; // it is back in play
+	return true;
+}
+
+/**
+ * The Reset Physics node: the run goes on, its bodies start over. With a uuid only that body; without one every
+ * dynamic body, and spawned copies go (the Reset button's rule), so a Spawn on the same trigger deals fresh ones.
+ * Initiator-only, and a body somebody holds is left in their hand. The moves reach peers as any other motion.
+ * @param {string | null} [uuid]
+ */
+export function resetBodies(uuid = null) {
+	if (!world || !get(simulating)) return false;
+	if (!uuid) {
+		for (const copy of transientUuids()) physicsRemoveBody(copy);
+		removeTransientObjects();
+	}
+	let any = false;
+	for (const entry of bodies) {
+		if (entry.mode !== 'dynamic' || entry.hold || (uuid && entry.object.uuid !== uuid)) continue;
+		// "freeze" when out of bounds made it a fixed body
+		if (entry.oob) entry.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+		entry.restSince = null;
+		any = bodyToStart(entry) || any;
+	}
+	return any;
+}
+
+/**
  * B4: a dynamic body fell past the scene's out-of-bounds limit. ONE toast per
  * burst rather than per body: a collapsing stack drops several in the same
  * frame, and plain-string toasts dedupe but would still emit one per distinct
@@ -1619,23 +1662,7 @@ function handleOutOfBounds(entry, action) {
 			.then((m) => m.deleteObjectsByUuid([uuid]))
 			.catch(() => {});
 	} else {
-		// respawn: beforeStates already holds the sim-start transform per dynamic
-		// uuid, which is exactly the right answer for a pad-spawned crate
-		const before = beforeStates.find((b) => b.uuid === uuid)?.before;
-		if (!before) return;
-		entry.object.position.fromArray(before.pos);
-		entry.object.rotation.set(before.rot[0], before.rot[1], before.rot[2]);
-		const target = kinematicTargetOf(entry);
-		entry.body.setTranslation({ x: target.pos.x, y: target.pos.y, z: target.pos.z }, true);
-		entry.body.setRotation(
-			{ x: target.quat.x, y: target.quat.y, z: target.quat.z, w: target.quat.w },
-			true
-		);
-		entry.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-		entry.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-		entry.lastWritten.pos.copy(entry.object.position);
-		entry.lastWritten.quat.copy(entry.object.quaternion);
-		entry.oob = false; // it is back in play
+		if (!bodyToStart(entry)) return;
 	}
 	oobCount++;
 	oobAction = action;

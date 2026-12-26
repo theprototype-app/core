@@ -1087,7 +1087,8 @@ function updatePhysicsActions(pairs, ctx, time) {
 		// the pair list twice (an Object Selector edge AND an implicit owner), and a
 		// pair with no target that consumed the rising edge would leave the real one
 		// looking like a repeat — the trigger fires, the edge is spent, nothing moves.
-		if (!target) continue;
+		const fire = nodeFireOf(node.type); // NODE-01 part D: what the action does lives on its definition (families/physics.js)
+		if (!target && !fire?.whole?.(data)) continue; // `whole`: it acts on the scene, no object needed
 		const was = physicsActionEdge.get(ek) ?? false;
 		physicsActionEdge.set(ek, high);
 		const stamp = triggerStampFor(node.id, ctx);
@@ -1096,7 +1097,6 @@ function updatePhysicsActions(pairs, ctx, time) {
 		// a NEW stamp is a rising edge even when the pulse it made fell between two ticks; first sight
 		// (no last stamp) is not — that is a pulse from before this node, and staleTrigger has it
 		const freshStamp = typeof stamp === 'number' && lastStamp !== undefined && stamp !== lastStamp;
-		const fire = nodeFireOf(node.type); // NODE-01 part D: what the action does lives on its definition (families/physics.js)
 		const continuous = !!fire?.continuous?.(data);
 		if (!continuous && !((high && !was) || freshStamp)) continue;
 		if (continuous && !high) continue;
@@ -6596,7 +6596,7 @@ function runTick(now) {
 		const data = resolveInputs(node, nodes, edges, ownTime, ownCtx);
 		// an explicit `target` input is a valid owner too, so a scene-graph node
 		// needs no Object Selector edge at all
-		if (uuid || typeof data.target === 'string')
+		if (uuid || typeof data.target === 'string' || nodeFireOf(node.type)?.whole?.(data))
 			physicsPairs.push({ node: { ...node, data }, uuid: uuid ?? '' });
 	});
 	updatePhysicsActions(physicsPairs, ownCtx, ownTime);

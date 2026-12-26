@@ -49,7 +49,7 @@ const LOGS_MAX = 100;
 /** the eye above the floor while walking (m) */
 const EYE = 1.6;
 /** node types an action runs from only when their trigger fires (the rest also run with nothing wired) */
-const TRIGGERED_ACTIONS = new Set(['setgamestate', 'travel', 'spawn', 'impulse', 'setvelocity', 'hudscreen', 'hudset', 'setcamera', 'attachsocket', 'joint']);
+const TRIGGERED_ACTIONS = new Set(['setgamestate', 'travel', 'spawn', 'impulse', 'setvelocity', 'resetphysics', 'hudscreen', 'hudset', 'setcamera', 'attachsocket', 'joint']);
 
 /** the trigger clock: synced seconds of the day (flowRuntime's syncedNow) */
 const triggerNow = () => (sessionNow() % 86400000) / 1000;

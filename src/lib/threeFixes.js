@@ -9,6 +9,7 @@
 // The loader reads the JSON, so the loader is where Infinity comes back.
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
+import './rig/halfLive.js'; // helper bones turn with the bone they follow, wherever a model is loaded
 
 const KEY = '__tpFromJsonFixed';
 const proto = /** @type {any} */ (THREE.Material.prototype);

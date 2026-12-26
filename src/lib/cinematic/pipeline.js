@@ -321,8 +321,9 @@ export async function buildPipeline(o) {
 		/** the camera the passes were built for (another camera = the view rebuilds the pipeline) */
 		camera,
 		/** Makes the programs of what is in `object` as the scene pass will ask for them, beside the drawing: made for the screen, none of them fitted and the first picture made
-		 * them all again. @param {any} object @returns {Promise<any>} */
-		prepare(object) {
+		 * them all again. `lit` = the scene whose lights they are made for (light-add-freeze: the scene seen with one more light).
+		 * @param {any} object @param {any} [lit] @returns {Promise<any>} */
+		prepare(object, lit = scene) {
 			const p = /** @type {any} */ (scenePass);
 			const r = o.renderer;
 			const was = [r.getRenderTarget(), r.getMRT(), r.contextNode];
@@ -333,7 +334,7 @@ export async function buildPipeline(o) {
 			r.setMRT(p._mrt);
 			if (p.contextNode !== null) r.contextNode = p._getContextNode(r);
 			try {
-				return compileAsync(r, object, camera, scene);
+				return compileAsync(r, object, camera, lit);
 			} finally {
 				r.setRenderTarget(was[0]);
 				r.setMRT(was[1]);

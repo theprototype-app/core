@@ -968,6 +968,37 @@ function renderWith(g, built) {
 	}
 }
 
+/**
+ * light-add-freeze: the programs the scene asks for once the lights of `lit` are its own, made beside the drawing (render/lightArrival.js: `lit` is the scene
+ * seen with one more light). null = nothing is prepared here: the view is off, starting, being rebuilt, or prepares nothing.
+ * @param {any} lit @returns {{ lights: any[], done: Promise<any>, drop: () => void } | null}
+ */
+export function prepareLights(lit) {
+	const g = live;
+	if (!g?.built || g.failing || g.compiling || g.rebuilding || plain) return null;
+	/** @type {Promise<any>[]} */
+	const all = [];
+	try {
+		all.push(g.built.prepare(lit, lit));
+		const lines = g.lines?.prepareLights(g.built.camera, lit);
+		if (lines) all.push(lines);
+	} catch {
+		// what could not be started is made by the first picture, as before
+	}
+	const node = g.r.lighting?.getNode?.(lit);
+	const done = Promise.allSettled(all);
+	g.compiling = done; // leaving the view waits for it
+	void done.then(() => {
+		if (g.compiling === done) g.compiling = null;
+	});
+	return {
+		lights: node?.getLights?.() ?? [],
+		done,
+		// what was made for `lit` is held by its own list of lights: let go, the programs stay only with the pictures that use them
+		drop: () => void (live === g && node?.dispose?.())
+	};
+}
+
 /** is the view drawing right now */
 export function cinematicOn() {
 	return !!live?.built && !live.failing;

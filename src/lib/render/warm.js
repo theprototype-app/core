@@ -111,10 +111,11 @@ export function nextSceneTarget(scene, waitMs) {
  * @param {any} camera
  * @param {any} scene the scene it will be drawn in (lights, fog, environment; and its frames say
  *   which target the main pass draws into)
- * @param {{ timeoutMs?: number, variants?: Array<{ apply: () => void, undo: () => void }> }} [opts]
+ * @param {{ timeoutMs?: number, variants?: Array<{ apply: () => void, undo: () => void }>, around?: (compile: () => void) => void }} [opts]
  *   `timeoutMs`: the wall time the whole warm may take (default 1000). `variants`: other states the
  *   object is drawn in (a near avatar fades: transparent, a program of its own); each is applied,
- *   compiled and undone inside one task, so no frame ever sees it
+ *   compiled and undone inside one task, so no frame ever sees it. `around`: every compile runs
+ *   inside it, synchronously (light-add-freeze: a held light counts only there)
  * @returns {Promise<{ programs: number, ready: boolean, how: string, parts?: number, cut?: string, trace?: any }>}
  */
 export async function warmPrograms(renderer, object, camera, scene, opts = {}) {
@@ -160,8 +161,7 @@ export async function warmPrograms(renderer, object, camera, scene, opts = {}) {
 		if (renderer.getContext?.().isContextLost?.()) return { programs: 0, ready: false, how: 'lost' };
 		const prev = renderer.getRenderTarget();
 		if (target === undefined) target = prev;
-		try {
-			if (target !== prev) renderer.setRenderTarget(target);
+		const compile = () => {
 			// the part's own subtree; a child compiled twice is a cache hit the second time
 			renderer.compile(part, camera, scene);
 			for (const v of opts.variants ?? []) {
@@ -172,6 +172,11 @@ export async function warmPrograms(renderer, object, camera, scene, opts = {}) {
 					v.undo();
 				}
 			}
+		};
+		try {
+			if (target !== prev) renderer.setRenderTarget(target);
+			if (opts.around) opts.around(compile);
+			else compile();
 		} catch {
 			// a material three cannot build here draws (and reports) as it always did
 		} finally {

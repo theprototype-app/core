@@ -1,0 +1,240 @@
+// @ts-nocheck — plain fixtures; the code under test is typed
+// light-add-freeze: a light that is added is kept out of the DRAWING (its layers.test answers no)
+// until the programs for the scene with it are made beside the drawing; then it is let in for
+// good. Late, failed, removed, a scene opening or a frame-by-frame video: let in at once.
+import { describe, it, expect } from 'vitest';
+import * as THREE from 'three';
+import { readFileSync } from 'node:fs';
+import { lightArrives, ARRIVAL_MS, lightArrivalDebug } from '../../src/lib/render/lightArrival.js';
+import { warmPrograms, primeTarget } from '../../src/lib/render/warm.js';
+
+/** the hold as createLight puts it on (geometries.svelte.js holdLight) */
+function held(light) {
+	const gate = { open: false };
+	light.layers.test = function (l) {
+		return gate.open && THREE.Layers.prototype.test.call(this, l);
+	};
+	return gate;
+}
+const camera = new THREE.PerspectiveCamera();
+const seen = (light) => light.layers.test(camera.layers);
+
+function world() {
+	const scene = new THREE.Scene();
+	const light = new THREE.PointLight();
+	const group = new THREE.Group();
+	group.add(light);
+	scene.add(group, new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
+	return { scene, light, gate: held(light) };
+}
+/** a clock the test moves; `later` callbacks run when it passes them */
+function clock() {
+	let t = 0;
+	const waits = [];
+	return {
+		now: () => t,
+		later: (f, ms) => void waits.push({ at: t + ms, f }),
+		move(ms) {
+			t += ms;
+			for (const w of waits.splice(0)) (w.at <= t ? w.f : () => waits.push(w))();
+		},
+		waits
+	};
+}
+const base = (w, c, more = {}) => ({ scene: () => w.scene, camera: () => camera, renderer: () => null, mode: () => 'off', noHold: () => false, now: c.now, later: c.later, ...more });
+
+describe('the hold', () => {
+	it('keeps the light out of what both renderers ask, and leaves the saved mask alone', () => {
+		const { light, gate } = world();
+		expect(seen(light)).toBe(false);
+		expect(light.layers.mask).toBe(1);
+		expect(light.toJSON().object.layers).toBe(1);
+		expect(light.clone().layers.test(camera.layers)).toBe(true); // a copy is not held
+		gate.open = true;
+		expect(seen(light)).toBe(true);
+		light.layers.disableAll();
+		expect(seen(light)).toBe(false); // the light's own layers still count
+		delete light.layers.test;
+		light.layers.enable(0);
+		expect(seen(light)).toBe(true);
+	});
+	it('createLight holds every light it adds, not while a scene opens or a video is made, and always takes the hold off', () => {
+		const src = readFileSync('src/lib/geometries.svelte.js', 'utf8');
+		const fn = src.slice(src.indexOf('function holdLight'), src.indexOf('export function createLight'));
+		expect(fn).toMatch(/if \(loading\(\) \|\| get\(frameExact\)\) return;/);
+		expect(fn).toMatch(/import\('\$lib\/render\/lightArrival\.js'\)/); // lazy: nothing of it at the start
+		expect(fn).toMatch(/\.finally\(\(\) => delete light\.layers\.test\)/);
+		expect(src.slice(src.indexOf('export function createLight'))).toMatch(/holdLight\(light\);\s+sceneObjects\.add\(light\);/);
+	});
+});
+
+describe('Normal view', () => {
+	it('the light counts only inside each compile, and is let in when the warm is over', async () => {
+		const w = world();
+		const c = clock();
+		const during = [];
+		let between = null;
+		const W = {
+			async warmPrograms(r, object, cam, scene, opts) {
+				expect(object).toBe(w.scene);
+				expect(opts.timeoutMs).toBe(ARRIVAL_MS);
+				opts.around(() => during.push(seen(w.light)));
+				between = seen(w.light); // a frame drawn here
+				opts.around(() => during.push(seen(w.light)));
+				return { programs: 7, ready: true };
+			}
+		};
+		const res = await lightArrives(w.light, w.gate, base(w, c, { renderer: () => ({ isWebGLRenderer: true }), warm: async () => W }));
+		expect(during).toEqual([true, true]);
+		expect(between).toBe(false);
+		expect(res).toMatchObject({ how: 'normal', ready: true, programs: 7 });
+		expect(w.gate.open).toBe(true);
+		expect(lightArrivalDebug().at(-1)).toBe(res);
+	});
+	it('a compile that throws closes the gate again, and the light still comes', async () => {
+		const w = world();
+		const W = {
+			async warmPrograms(r, o, cam, s, opts) {
+				try {
+					opts.around(() => {
+						throw new Error('no');
+					});
+				} catch {}
+				expect(seen(w.light)).toBe(false);
+				throw new Error('warm failed');
+			}
+		};
+		const res = await lightArrives(w.light, w.gate, base(w, clock(), { renderer: () => ({ isWebGLRenderer: true }), warm: async () => W }));
+		expect(res.ready).toBe(false);
+		expect(w.gate.open).toBe(true);
+	});
+	it('warmPrograms runs every compile inside `around`', async () => {
+		const scene = new THREE.Scene();
+		const a = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+		scene.add(a, new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
+		let inside = false;
+		const saw = [];
+		const r = {
+			extensions: { get: () => null },
+			getContext: () => ({ isContextLost: () => false }),
+			getRenderTarget: () => null,
+			setRenderTarget() {},
+			properties: { get: () => ({}) },
+			compile: () => saw.push(inside)
+		};
+		primeTarget(scene, null);
+		await warmPrograms(r, scene, camera, scene, {
+			around(f) {
+				inside = true;
+				try {
+					f();
+				} finally {
+					inside = false;
+				}
+			}
+		});
+		expect(saw).toEqual([true, true]);
+	});
+	it('in a headset, or without a WebGL renderer, nothing is held', async () => {
+		const w = world();
+		const res = await lightArrives(w.light, w.gate, base(w, clock(), { renderer: () => ({ isWebGLRenderer: true, xr: { isPresenting: true } }), warm: async () => expect.unreachable() }));
+		expect(res.how).toBe('none');
+		expect(w.gate.open).toBe(true);
+	});
+});
+
+describe('Cinematic view', () => {
+	function view(w, o = {}) {
+		const v = {
+			dropped: 0,
+			lit: null,
+			finish: null,
+			prepareLights(lit) {
+				v.lit = lit;
+				v.own = { background: Object.prototype.hasOwnProperty.call(lit, 'background') ? lit.background : 'inherited', children: lit.children === w.scene.children };
+				if (o.nothing) return null;
+				return { lights: o.missed || !seen(w.light) ? [] : [w.light], done: new Promise((r) => (v.finish = r)), drop: () => v.dropped++ };
+			}
+		};
+		return v;
+	}
+	it('prepares a stand-in of the scene with the light in it, then lets the light in and lets the stand-in go later', async () => {
+		const w = world();
+		const c = clock();
+		const v = view(w);
+		const p = lightArrives(w.light, w.gate, base(w, c, { mode: () => 'on', cinematic: async () => v }));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(Object.getPrototypeOf(v.lit)).toBe(w.scene);
+		expect(v.lit.isScene).toBe(true);
+		expect(v.own).toEqual({ background: null, children: true });
+		expect(w.scene.background).not.toBe(undefined);
+		expect(seen(w.light)).toBe(false); // the pictures drawn meanwhile are without it
+		c.move(300);
+		v.finish();
+		const res = await p;
+		expect(res).toMatchObject({ how: 'cinematic', ready: true, ms: 300 });
+		expect(w.gate.open).toBe(true);
+		expect(v.dropped).toBe(0);
+		c.move(3000);
+		expect(v.dropped).toBe(1);
+	});
+	it('rule 1: preparing longer than the limit lets the light in anyway', async () => {
+		const w = world();
+		const c = clock();
+		const v = view(w);
+		const p = lightArrives(w.light, w.gate, base(w, c, { mode: () => 'on', cinematic: async () => v }));
+		await Promise.resolve();
+		await Promise.resolve();
+		c.move(ARRIVAL_MS);
+		const res = await p;
+		expect(res).toMatchObject({ how: 'cinematic', ready: false });
+		expect(w.gate.open).toBe(true);
+	});
+	it('the list was taken without the light, or the view prepares nothing: let in at once', async () => {
+		for (const o of [{ missed: true }, { nothing: true }]) {
+			const w = world();
+			const c = clock();
+			const v = view(w, o);
+			const res = await lightArrives(w.light, w.gate, base(w, c, { mode: () => 'on', cinematic: async () => v }));
+			expect(res).toMatchObject({ how: 'none', ready: false });
+			expect(w.gate.open).toBe(true);
+			c.move(3000);
+			expect(v.dropped).toBe(o.missed ? 1 : 0); // what was started for nothing is let go too
+		}
+	});
+	it('while the view starts or leaves nothing is held', async () => {
+		for (const mode of ['entering', 'leaving']) {
+			const w = world();
+			const res = await lightArrives(w.light, w.gate, base(w, clock(), { mode: () => mode, cinematic: async () => expect.unreachable() }));
+			expect(res.how).toBe('none');
+			expect(w.gate.open).toBe(true);
+		}
+	});
+});
+
+describe('rules 3 and 4', () => {
+	it('a light that was undone or deleted while it waited leaves nothing behind', async () => {
+		const w = world();
+		w.light.removeFromParent();
+		const res = await lightArrives(w.light, w.gate, base(w, clock(), { mode: () => 'on', cinematic: async () => expect.unreachable() }));
+		expect(res.how).toBe('skip');
+		expect(w.gate.open).toBe(true);
+	});
+	it('removed while the module loads: nothing is prepared', async () => {
+		const w = world();
+		const v = { prepareLights: () => expect.unreachable() };
+		const res = await lightArrives(w.light, w.gate, base(w, clock(), { mode: () => 'on', cinematic: async () => (w.light.removeFromParent(), v) }));
+		expect(res.how).toBe('none');
+		expect(w.gate.open).toBe(true);
+	});
+	it('a scene that opens, or a video made frame by frame: no hold', async () => {
+		const w = world();
+		const res = await lightArrives(w.light, w.gate, base(w, clock(), { noHold: () => true, warm: async () => expect.unreachable() }));
+		expect(res.how).toBe('skip');
+		expect(w.gate.open).toBe(true);
+	});
+	it('the start of Play carries none of it: the module is only ever imported lazily', () => {
+		for (const f of ['src/lib/geometries.svelte.js', 'src/lib/debugHooks.js']) expect(readFileSync(f, 'utf8')).not.toMatch(/^import .*lightArrival/m);
+	});
+});

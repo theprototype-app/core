@@ -400,18 +400,69 @@ export function cropFalls(x, z, luck) {
 export const NAPE_FIRST = 0.6;
 /** The order hairs are sent in, so that the last ones can be left out: by when each leaves with distance. The stubble is grown last but stays longer
  * than that. @param {number} count @param {(i: number) => boolean} isNape @returns {{ order: Uint32Array, nape: number }} nape = how many of them (hairShader.js hsRank) */
-export function sendOrder(count, isNape) {
+export function sendOrder(count, isNape, first = Array.from({ length: count }, (_, i) => i)) {
 	/** @type {number[]} */
 	const rest = [];
 	/** @type {number[]} */
 	const nape = [];
-	for (let i = 0; i < count; i++) (isNape(i) ? nape : rest).push(i);
+	for (const i of first) (isNape(i) ? nape : rest).push(i);
 	const order = new Uint32Array(count);
 	for (let o = 0, r = 0, s = 0; o < count; o++) order[o] = s < nape.length && (r >= rest.length || (NAPE_FIRST * (s + 0.5)) / nape.length <= r / count) ? nape[s++] : rest[r++];
 	return { order, nape: nape.length };
 }
 /** how many of them to send when a share `keep` stays @param {number} keep @param {number} count @param {number} nape */
 export const sentAt = (keep, count, nape) => Math.min(count, Math.ceil(keep * count + Math.min(1, keep / NAPE_FIRST) * nape));
+
+/** A phone grows twice the hairs it is sure to draw: the first part is a head as it always was, the rest makes it fine. @param {number} n long hairs @param {number} drawn how many of them are drawn dry
+ * @param {number} count with the short ones after them @param {number} part which share is the first @returns {{ first: number[], long: number }} long = long hairs in the first part */
+export function fineOrder(n, drawn, count, part) {
+	const long = Math.ceil(drawn * part), short = Array.from({ length: count - n }, (_, i) => n + i), early = (/** @type {number} */ i) => Math.floor((i - n + 1) * part) > Math.floor((i - n) * part);
+	const range = (/** @type {number} */ a, /** @type {number} */ b) => Array.from({ length: b - a }, (_, i) => a + i);
+	return { first: [...range(0, long), ...short.filter(early), ...range(long, drawn), ...short.filter((i) => !early(i)), ...range(drawn, n)], long };
+}
+
+/** When a phone may draw its closest head fine: only after its frames came on time for a while and the picture's resolution stood still, and back as soon as they do not. A try that failed is not
+ * made again soon, and each one later than the last: no flicker to and fro. */
+export function fineWatch() {
+	/** @type {{ ms: number, at: number }[]} */
+	let frames = [];
+	let [fine, since, pause, calm, sharp, sharpAt, ready] = [false, NaN, 8000, NaN, 0, NaN, NaN];
+	let usual = 1000 / 60;
+	return {
+		/** @param {number} ms @param {number} now */
+		frame(ms, now) {
+			if (!(ms > 0) || ms > 500) return void (frames = []); // it was not looked at
+			frames.push({ ms, at: now });
+			while (frames[0].at < now - 2000) frames.shift();
+		},
+		/** @param {number} now ms @param {number} pixels the picture's resolution @param {boolean} fills does the head fill the screen: then a change waits a while @returns {boolean} */
+		decide(now, pixels, fills) {
+			if (Number.isNaN(since)) since = now;
+			const fell = pixels < sharp - 0.01;
+			if (Math.abs(pixels - sharp) > 0.01) [sharp, sharpAt] = [pixels, now];
+			if (frames.length < 20 || now - frames[0].at < 1000) {
+				calm = NaN;
+				return fine;
+			}
+			const sorted = frames.map((f) => f.ms).sort((a, b) => a - b);
+			usual = Math.min(usual, Math.max(1000 / 144, sorted[sorted.length >> 1]));
+			const late = frames.filter((f) => f.ms > usual * 1.35).length / frames.length;
+			if (fine) {
+				if (!fell && late <= 0.1) return true;
+				[fine, since, calm, ready, frames] = [false, now, NaN, NaN, []];
+				pause = Math.min(600000, pause < 30000 ? 30000 : pause * 3);
+				return false;
+			}
+			if (late > 0.03) calm = ready = NaN;
+			else if (Number.isNaN(calm)) calm = now;
+			if (!(now - calm >= 6000) || now - sharpAt < 12000 || now - since < pause) return false;
+			if (Number.isNaN(ready)) ready = now;
+			if (fills && now - ready < 20000) return false;
+			[fine, since, frames] = [true, now, []];
+			return true;
+		}
+	};
+}
 
 /** from this wet on a phone's crop is drawn from its shorter list */
 export const SOAKED = 0.9;

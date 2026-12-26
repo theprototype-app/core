@@ -340,8 +340,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	/** @type {number[]} */
 	const near = [];
 	/** gathers the hairs into the locks of a cut @param {(typeof CUTS)[string]} cut @param {Float32Array[]} into place, lock, guides, blend and luck of each */
-	const gather = (cut, [aRoot, aLock, aGuide, aBlend, aRand]) => {
-		const locks = Math.max(8, Math.round(n / cut.lock));
+	const gather = (cut, [aRoot, aLock, aGuide, aBlend, aRand], share = 1) => {
+		const locks = Math.max(8, Math.round((n * share) / cut.lock));
 		const lockOf = locksOf(rootApart, Math.min(locks, n));
 		const reach = height * 0.7 * Math.sqrt((Math.PI * Math.min(1, hair.cover)) / locks); // of a lock: half as far as to the next, and a bit
 		const luck = randomOf(17); // (the same luck whatever the cut)
@@ -373,23 +373,27 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	/** how wet, in tenths: water draws curls into the wide locks of straight hair, or wet curls were thin and busy and looked dry */
 	let soakedIn = 0;
 	const lockedAt = (/** @type {import('./hairCore.js').Hair} */ h) => Math.round(curledAt(h) * (1 - soakedIn) * 50) / 50;
-	const lockSets = /** @type {{ straight: Float32Array[] | null, curly: Float32Array[] | null }} */ ({ straight: null, curly: null });
+	const lockSets = /** @type {{ straight: Float32Array[] | null, curly: Float32Array[] | null, wet: Float32Array[] | null }} */ ({ straight: null, curly: null, wet: null });
 	const grownIn = [aRoot, aLock, aGuide, aBlend, aRand];
 	let locked = -1;
+	/** a phone grows twice the hairs for its fine head, and has twice the locks by that. Soaked, waves and curls hang in as many as its other heads: half as wide they were thin and crossed each other */
+	const wideWet = tier === 'phone' && goesOver && hair.curl > 0.15 ? LEVEL.phone.sure / LEVEL.phone.strands : 0;
+	let lockedWet = 0;
 	/** @param {number} share of the hairs in the curls' locks */
 	const lockThem = (share) => {
 		locked = share;
-		if (!goesOver || share <= 0 || share >= 1) return gather(CUTS[share >= 1 ? 'curly' : straightCutOf(hair)], grownIn);
-		const setOf = (/** @type {string} */ cut) => {
+		lockedWet = wideWet ? soakedIn : 0;
+		if (!goesOver || (share <= 0 && !lockedWet) || share >= 1) return gather(CUTS[share >= 1 ? 'curly' : straightCutOf(hair)], grownIn);
+		const setOf = (/** @type {string} */ cut, part = 1) => {
 			const set = grownIn.map((a) => new Float32Array((n * a.length) / N));
-			gather(CUTS[cut], set);
+			gather(CUTS[cut], set, part);
 			return set;
 		};
-		const [a, b] = [(lockSets.straight ??= setOf(straightCutOf(hair))), (lockSets.curly ??= setOf('curly'))];
+		const [a, b] = [(lockSets.straight ??= setOf(straightCutOf(hair))), (lockSets.curly ??= setOf('curly'))], c = lockedWet ? (lockSets.wet ??= setOf(straightCutOf(hair), wideWet)) : a;
 		grownIn.forEach((into, q) => {
 			const size = into.length / N;
 			for (let i = 0; i < n; i++) {
-				const own = (i * 0.7548776662 + 0.37) % 1 < share ? b[q] : a[q];
+				const own = (i * 0.7548776662 + 0.37) % 1 < share ? b[q] : (i * 0.5698402911 + 0.61) % 1 < lockedWet ? c[q] : a[q];
 				for (let k = 0; k < size; k++) into[i * size + k] = own[i * size + k];
 			}
 		});
@@ -1551,7 +1555,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const tenths = Math.min(1, Math.round(seen * 12) / 10);
 		if (goesOver && tenths !== soakedIn) {
 			soakedIn = tenths;
-			if (Math.abs(lockedAt(now) - locked) > 1e-6) {
+			if (Math.abs(lockedAt(now) - locked) > 1e-6 || (wideWet && lockedWet !== soakedIn)) {
 				lockThem(lockedAt(now));
 				relock();
 			}
@@ -2005,8 +2009,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			}
 			drawn = inList(sentAt(keep * u.hsFine.value.x, N, napes));
 			const big = (u.hsTall.value * u.hsView.value.x) / v3.distanceTo(around.center);
-			// (soaked curls stay as they are: a lock is a few wide hairs with strands on them, narrow ones were a net with skin between)
-			if (parted) fineTo = !renderer.isWebGPURenderer && !target && !(hair.curl > 0.5 && u.hsWet.value > 0) && mayBeFine(u, last, renderer.getPixelRatio?.() ?? 1, big, big / tall) ? 1 : target ? fineTo : 0;
+			// (soaked waves and curls stay as they are: a lock is a few wide hairs with strands on them, narrow ones were a net with skin between)
+			if (parted) fineTo = !renderer.isWebGPURenderer && !target && !(wideWet && u.hsWet.value > 0) && mayBeFine(u, last, renderer.getPixelRatio?.() ?? 1, big, big / tall) ? 1 : target ? fineTo : 0;
 			drawnHeads.set(u, { share: big, at: last });
 		}
 		const edged = partsOf.get(kind)?.edge !== false;

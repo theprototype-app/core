@@ -112,7 +112,70 @@ it('a round everyone left is not a Restart', async () => {
 	await tick();
 	expect(lit()).toBe(true);
 });
-it('both "each round" and "each Play": without rounds, Play decides', () => {
+// A gem's Latch set to BOTH "each round" and "each Play", in a scene without rounds: the latch-lit lamp stands for
+// the collected gem, the game variable for its score. They go back together or not at all.
+const collected = () => latched.intensity > 1;
+const others = async (/** @type {Record<string, string>} */ modes) => {
+	const { peers, peerPlayModes } = await import('../../src/stores/appStore');
+	peers.update((p) => ({ ...p, openedPeers: new Set(Object.keys(modes)) }));
+	peerPlayModes.set(modes);
+	await tick();
+	await tick();
+};
+const myPlay = async (/** @type {boolean | null} */ on) => {
+	const { isLocked } = await import('../../src/stores/sceneStore');
+	isLocked.set(on);
+	await tick();
+	await tick();
+};
+const BOTH = { perPlay: true, perRound: true };
+it('a joiner who presses Play while another plays resets nothing', async () => {
+	await build(BOTH, {});
+	await others({ a: 'playing' });
+	await press();
+	state.setGameVar('score', 1);
+	await myPlay(true);
+	const kept = [collected(), get(state.gameState).vars.score];
+	await myPlay(null);
+	await others({});
+	expect(kept).toEqual([true, 1]);
+});
+it('everybody left, then a joiner Plays: a node set to both stays, with its score; Restart puts both back', async () => {
+	await build(BOTH, {});
+	// the scene's own wiring for the score: On Restart sets it to 0
+	store.flowGraphs.update((g) => ({
+		scene: {
+			nodes: [...g.scene.nodes, n('r', 'onrestart', { pulse: 0.3 }), n('z', 'setvariable', { name: 'score', value: 0, op: 'set', scope: 'shared' })],
+			edges: [...g.scene.edges, { id: 'e6', source: 'r', target: 'z', sourceHandle: null, targetHandle: 'trigger' }]
+		}
+	}));
+	await tick();
+	await others({ a: 'playing' });
+	await press();
+	state.setGameVar('score', 1);
+	await others({}); // A left Play: nobody plays
+	await myPlay(true); // a new session Play
+	const kept = [collected(), get(state.gameState).vars.score];
+	shell.restartGame();
+	await tick();
+	await tick();
+	const back = [collected(), get(state.gameState).vars.score];
+	await myPlay(null); // before the checks: a red row must not leave Play on for the next one
+	expect(kept).toEqual([true, 1]);
+	expect(back).toEqual([false, 0]);
+});
+it('"each Play" only: the same new Play does put it back', async () => {
+	await build({ perPlay: true }, {});
+	await others({ a: 'playing' });
+	await press();
+	expect(collected()).toBe(true);
+	await others({});
+	await myPlay(true);
+	const after = collected();
+	await myPlay(null);
+	expect(after).toBe(false);
+});
+it('both "each round" and "each Play": only a Restart without rounds puts it back', () => {
 	const both = { data: { perPlay: true, perRound: true } };
 	expect(flow.retiredByPlay(both, 100, 200, true)).toBe(true);
 	expect(flow.retiredByPlay(both, 100, 200, false)).toBe(false);

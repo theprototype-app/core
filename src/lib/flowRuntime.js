@@ -504,14 +504,17 @@ let playRunCutoff = null;
  * @param {any} node @param {number|null|undefined} stamp @returns {boolean} */
 function playRetired(node, stamp) {
 	const game = get(gameState);
-	// a game that never had a round has no "each round" to wait for: `perPlay` decides there
+	// a plain new Play leaves a node set to BOTH "each round" and "each Play" alone, rounds or not: what it
+	// collected goes back together with the score, and a new Play does not touch the score
+	if (retiredByPlay(node, stamp, playRunCutoff)) return true;
+	// Restart / a full reset puts everything back. In a game that never had a round there is no "each round"
+	// to do it for a node set to both, so the restart moment does
 	const noRounds = roundCutoff() === null;
-	if (retiredByPlay(node, stamp, playRunCutoff, noRounds)) return true;
 	return !!game.restartAt && synced && retiredByPlay(node, stamp, toSyncedStamp(game.restartAt), noRounds);
 }
 
 /** the pure half (exported for the units) @param {any} node @param {any} stamp @param {number|null} cutoff
- * @param {boolean} [noRounds] the game has no rounds, so a node set to both resets each Play */
+ * @param {boolean} [noRounds] the cutoff is a Restart in a game without rounds: it puts a node set to both back too */
 export function retiredByPlay(node, stamp, cutoff, noRounds = false) {
 	if (cutoff === null || typeof stamp !== 'number' || !node?.data?.perPlay || (node.data.perRound && !noRounds)) return false;
 	// the trigger clock wraps at midnight: a stamp more than twelve hours "older" is the far side

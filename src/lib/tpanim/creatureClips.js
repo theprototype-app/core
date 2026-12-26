@@ -183,7 +183,7 @@ export const ANIMALS = {
 	// heavy and slow, the head carried higher, the tail a long slow wave
 	dragon: { walkTime: 1.25, walkStride: 1.45, walkNeck: -0.3, runTime: 0.62, runStride: 2.0, runNeck: -0.15, sprintTime: 0.5, sprintNeck: -0.3, tailWave: 0.7, howlJaw: 0.5, howlNeck: 0.4,
 		// a large animal takes its time (sizeTime), turns its head less far, and lays its long tail in one wide bow when it sits
-		sizeTime: 1, lookAmount: 0.4, neckEven: 1, walkHeavy: 2.4, tailSitTotal: 1.1, tailSitUp: 0.3, tailThick: 0.2, sitHip: 0.48, sitBody: 0.76, sitHind: 0.35, tailWalk: -0.04, wingLift: 1.17, wingSweep: 0.4, sitHeel: 1.4, sitPad: 0.09, sitSplay: 0.45, sitSettle: 0.03, flapTime: 1.4 },
+		sizeTime: 1, lookAmount: 0.4, neckEven: 1, walkHeavy: 2.4, tailSitTotal: 1.1, tailSitUp: 0.3, tailThick: 0.2, sitHip: 0.48, sitBody: 0.76, sitHind: 0.35, tailWalk: -0.04, wingLift: 1.17, wingSweep: 0.4, sitHeel: 1.4, sitPad: 0.09, sitSplay: 0.45, sitSettle: 0.03, stepRoll: 0.45, flapTime: 1.4 },
 	cat: {
 		walkStride: 1.56, walkNeck: -0.55, walkTrail: 0.045, walkReach: 0.04, tailWalk: -0.95, tailWave: 1.3,
 		runTime: 0.4667, runStride: 2.1, runNeck: -0.48, runBob: 0.012, runLow: 0.16, runReach: 0.09, runBlade: 0.06, runSway: 0.08, runLoose: 1, tailTrot: -0.5, tailRun: -0.15,
@@ -498,7 +498,7 @@ function idle(M) {
 			const go = smallStep(s, a, a + 0.5, 0.075), back = smallStep(s, c, c + 0.5, 0.075), f = p.feet[l];
 			f.x += far * H * (go.x - back.x);
 			f.y = H * (go.y + back.y);
-			f.toe = go.toe + back.toe;
+			f.toe = (go.toe + back.toe) * (M.style.stepRoll ?? 1);
 			f.foot = f.toe * 0.8;
 		}
 		look(p, s, [[1.0, 0.75, 0.02, 3.3], [5.4, -0.6, 0.12, 7.6], [9.2, 0.18, -0.2, 10.6]]);
@@ -702,7 +702,7 @@ function sitPose(M, k, feet) {
 	p.Neck2[1] = st.sitNeck * 0.6 * k;
 	p.Head[1] = 0.03 * k;
 	for (const l of LEGS) {
-		const fr = l[0] === 'F', c = feet[l], f = p.feet[l];
+		const fr = l[0] === 'F', roll = (feet[l].toe ?? 0) * (st.stepRoll ?? 1), c = { ...feet[l], toe: roll }, f = p.feet[l]; // stepRoll = how much a foot rolls off in a small step (a heavy one sets it down flat)
 		if (!fr) f.x *= 1 - c.x; // the hind feet end side by side, so both knees fold alike
 		f.x += (fr ? st.sitFront : st.sitHind) * H * c.x;
 		f.y = c.y * H;
@@ -734,7 +734,8 @@ function sitDown(M) {
 	const st = M.style, T0 = 1.5, T = T0 * st.slow;
 	return bake(M, 'SitDown', T, 30, (t) => {
 		const s = t * T0;
-		const feet = { FL: smallStep(s, 0.02, 0.28, 0.06), HR: smallStep(s, 0.2, 0.58, 0.028), FR: smallStep(s, 0.18, 0.44, 0.06), HL: smallStep(s, 0.5, 0.88, 0.028) };
+		const more = st.stepRoll ? 0.12 : 0; // longer steps for a heavy one
+		const feet = { FL: smallStep(s, 0.02, 0.28 + more, 0.06), HR: smallStep(s, 0.2, 0.58, 0.028), FR: smallStep(s, 0.18 + more, 0.44 + 2 * more, 0.06), HL: smallStep(s, 0.5, 0.88, 0.028) };
 		const k = curve([[0, 0], [0.25, 0.08], [0.55, 0.36], [0.85, 0.8], [1.15, 1.01], [1.4, 1]])(s);
 		const p = sitPose(M, k, feet);
 		p.shoulderY += -M.H * (0.03 * bump(s, 0.6, 0.5) + (st.sitSettle ?? 0) * (bump(s, 1.1, 0.22) - 0.35 * bump(s, 1.32, 0.16))); // a heavy one sinks in and settles
@@ -765,8 +766,8 @@ function sit(M) {
 		for (const [l, a] of /** @type {[string, number][]} */ ([['FL', 3.0], ['FR', 5.6]])) {
 			const q = smallStep(s, a, a + 0.55, 0.09), f = p.feet[l];
 			f.y = q.y * M.H;
-			f.toe = q.toe;
-			f.foot += q.toe * 0.8;
+			f.toe = q.toe * (M.style.stepRoll ?? 1);
+			f.foot += f.toe * 0.8;
 		}
 		look(p, s, [[0.8, -0.7, 0.05, 2.9], [4.6, 0.55, -0.08, 6.5]]);
 		p.Head[0] += -0.14 * hold(s, 1.8, 2.7, 0.3) + 0.03 * sin(TAU * t * 2 + 1);

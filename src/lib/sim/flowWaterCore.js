@@ -62,9 +62,9 @@ export function waterRows(spec) {
 		// a high fall sends it further: 40 m of drop doubles the way, at most four times
 		if (fall > 0.3 && i) fell = (line[i - 1][1] > line[i][1] ? line[i - 1][1] - line[i][1] : 0) + (wasFall ? fell : 0);
 		wasFall = fall > 0.3;
-		churn *= Math.exp(-ds / ((spec.width * 1.5 + 2) * Math.min(4, 1 + fell / 40)));
+		churn *= Math.exp(-ds / Math.min((spec.width * 1.5 + 2) * Math.min(4, 1 + fell / 40), 110));
 		churn = Math.max(churn, smoothstep(0.04, FALL_FULL, -ty / len), Math.min(0.6, ds > 0 ? (turn / ds) * spec.width * 0.35 : 0));
-		rows.push({ p: line[i], side, s, time, speed: Math.sqrt(v2), fall, foam: churn, open: 1 - Math.exp(-down / (spec.width * 2.5 + 4)) });
+		rows.push({ p: line[i], side, s, time, speed: Math.sqrt(v2), fall, foam: churn, open: 1 - Math.exp(-down / (Math.min(spec.width, NARROW * 4) * 2.5 + 4)) });
 	}
 	return rows;
 }
@@ -106,6 +106,13 @@ export const TILE_TIME = { body: 2.4, foam: 3.2, falls: 1.1, veil: 1.83 };
 const ACROSS = [-1, -0.86, -0.55, 0, 0.55, 0.86, 1];
 /** a fall has more: its water comes down in a few thick chutes with thin places between them */
 const ACROSS_FALL = [-1, -0.88, -0.74, -0.58, -0.4, -0.2, 0, 0.2, 0.4, 0.58, 0.74, 0.88, 1];
+/** the columns of a fall this wide: a wide sheet gets more of them, else one thin place is ten metres broad @param {number} width */
+function acrossFall(width) {
+	const n = Math.min(48, Math.round(width / 2));
+	return n <= 12 ? ACROSS_FALL : Array.from({ length: n + 1 }, (_, i) => Math.sin(((i / n) * 2 - 1) * 1.2) / Math.sin(1.2));
+}
+/** the half width up to which a fall behaves like a narrow one: its spread and its chutes are metres, not shares of the width */
+const NARROW = 12;
 /** two slow waves that never line up, 0..1: where along a bank foam collects, where across a fall the water is thick @param {number} a @param {number} b */
 const patchy = (a, b) => 0.5 + 0.3 * Math.sin(a * 2.3 + b) + 0.2 * Math.sin(a * 5.9 - b * 1.7 + 1.3);
 
@@ -118,19 +125,19 @@ const patchy = (a, b) => 0.5 + 0.3 * Math.sin(a * 2.3 + b) + 0.2 * Math.sin(a * 
  * @param {WaterRow[]} rows @param {{width: number, foam: number, opacity: number}} spec @param {'body'|'foam'|'falls'|'veil'} layer
  */
 export function layerGrid(rows, spec, layer) {
-	const across = layer === 'falls' || layer === 'veil' ? ACROSS_FALL : ACROSS;
+	const across = layer === 'falls' || layer === 'veil' ? acrossFall(spec.width) : ACROSS;
 	const n = across.length;
 	const position = new Float32Array(rows.length * n * 3);
 	const uv = new Float32Array(rows.length * n * 2);
 	const color = new Float32Array(rows.length * n * 4).fill(1);
-	const half = spec.width / 2;
+	const half = spec.width / 2, spread = Math.min(half, NARROW);
 	// strands do not grow with a very wide fall: a sheet 80 m wide has more of them, not thicker ones
 	const tile = layer === 'veil' ? Math.min(28, Math.max(3, spec.width / 1.7)) : layer === 'falls' ? Math.min(16, Math.max(2, spec.width / 3)) : Math.max(1, spec.width / 2);
 	rows.forEach((r, i) => {
 		for (let c = 0; c < n; c++) {
 			const k = i * n + c, x = across[c];
 			// water in the air spreads, more and more on its way down
-			const off = x * half * (1 + (0.12 + 0.7 * r.open) * r.fall) * wander(r.s, spec.width, x < 0 ? -1 : 1);
+			const off = x * (half + spread * (0.12 + 0.7 * r.open) * r.fall) * wander(r.s, spec.width, x < 0 ? -1 : 1);
 			position[k * 3] = r.p[0] + r.side[0] * off;
 			position[k * 3 + 1] = r.p[1];
 			position[k * 3 + 2] = r.p[2] + r.side[2] * off;
@@ -157,7 +164,8 @@ function thick(layer, r, x, width) {
 	if (layer === 'body') return 1;
 	const s = r.s / Math.max(width, 0.5);
 	if (layer === 'foam') return r.foam + (1 - r.foam) * smoothstep(0.35, 0.75, patchy(s * 0.9, x < 0 ? 0 : 2.6));
-	const chute = smoothstep(0.22, 0.68, patchy(x * 2.2 + 0.25 * Math.sin(s * 0.8), layer === 'veil' ? 4 : 0.6));
+	const m = Math.max(1, width / 2 / NARROW); // a wide fall has more chutes, not broader ones
+	const chute = smoothstep(0.22, 0.68, patchy(x * m * 2.2 + 0.25 * Math.sin(s * m * 0.8), layer === 'veil' ? 4 : 0.6));
 	const torn = 1 - smoothstep(0.55, 1, Math.abs(x)) * smoothstep(0.3, 0.7, patchy(s * 1.6, x < 0 ? 1 : 3.4));
 	return (1 - 0.72 * r.open * (1 - chute)) * torn;
 }
@@ -280,7 +288,9 @@ export function foamPixels(kind, w, h) {
 			} else {
 				const sway = (fbm(x, y, 3, 2, 2, 71) - 0.5) * 0.06;
 				const strand = fbm(x + sway, y, 21, 2, 4, 83), clump = fbm(x + sway, y, 5, 1, 4, 97); // clumps one cell high: long chutes, not dashes
-				const body = strand * 0.5 + clump * 0.5;
+				// plumes: water comes down in lumps with a bright round front below and a thin tail above
+				const col = fbm(x + sway, 0.5, 13, 1, 2, 113), fall = (((y * 2 + col * 6) % 1) + 1) % 1;
+				const body = strand * 0.5 + clump * 0.42 + 0.16 * (1 - fall) * smoothstep(0, 0.12, fall) + 0.01;
 				a = smoothstep(0.4, 0.6, body);
 				shade = 0.5 + 0.5 * smoothstep(0.44, 0.66, body);
 			}

@@ -44,6 +44,7 @@ export const GAME_STATES = ['menu', 'playing', 'paused', 'over'];
  *   vars: Record<string, any>,
  *   varsAt?: Record<string, number>,
  *   varOps?: string[],
+ *   restartAt?: number,
  *   changedAt: number
  * }} GameState
  */
@@ -363,9 +364,11 @@ export function gameVar(name, fallback = 0) {
 }
 
 /** Back to the start, for a Restart button. Keeps the round count, which is what makes
- * "round 3" meaningful across a session. */
-export function resetGame() {
-	return commitGameState({ state: 'menu', startedAt: 0, outcome: '' });
+ * "round 3" meaningful across a session. `at` (session ms) = somebody STARTED OVER at that moment: it rides the
+ * replicated state as `restartAt`, so every peer puts its `perPlay` nodes back from the same number (flowRuntime:
+ * playRetired). Absent = the game only went back to its menu (a round everyone left). @param {number} [at] */
+export function resetGame(at) {
+	return commitGameState({ state: 'menu', startedAt: 0, outcome: '', ...(at === undefined ? {} : { restartAt: at }) });
 }
 
 // ---- persistence: null when DEFAULT, so a scene with no game saves unchanged ----

@@ -135,6 +135,7 @@ import { noteCheck, lastCheck, whyCardLine, whySentence, WHY_TYPES } from './tri
 import { applyPatrolOnPath, pathPreviewHeld } from './path/pathRuntime.js'; // 78 F4: a three leaf
 import { applyRotor, applyFlowFloat, turntableAsRotor } from './sim/motionNodes.js'; // 36-fb F25/F24 (a three leaf)
 // 85 N1/N2/N4: Oscillate, the tweens and the light nodes (three leaves over a pure core)
+import { onGameRestart } from './gameShell'; // a leaf
 import { stampOnEffectClock } from './motion/tweenCore.js';
 /** @typedef {import('./motion/tweenCore.js').PauseSpan} PauseSpan */
 import { applyOscillate, applyTween, tweenPosition, noteTweenRead, tickTweenNodes } from './motion/tweenNodes.js';
@@ -489,8 +490,9 @@ function roundRetired(node, stamp) {
 	return retiredByRound(node, stamp, cutoff);
 }
 
-// gaps-play-3: RESET EACH PLAY. A Latch / Once with `perPlay` (the default for new ones) and no
-// `perRound` reads a stamp from before the session's current Play began as never having happened,
+// gaps-play-3: RESET EACH PLAY. A Latch / Once / Light Switch with `perPlay` (the default for new ones) and no
+// `perRound` reads a stamp from before the session's current Play began, or from before the last Restart
+// (gameState's `restartAt`), as never having happened,
 // so a lamp switched on in the last Play starts the next one off. The cutoff is the moment THIS
 // peer saw the session's Play begin (anyone here went from editor to playing): peers connected at
 // the time see the same edge within their latency, and a late joiner arrives with an empty trigger
@@ -501,12 +503,20 @@ let playRunCutoff = null;
 /** Has the session's current Play retired this stamp for a `perPlay` node?
  * @param {any} node @param {number|null|undefined} stamp @returns {boolean} */
 function playRetired(node, stamp) {
-	return retiredByPlay(node, stamp, playRunCutoff);
+	const game = get(gameState);
+	// a plain new Play leaves a node set to BOTH "each round" and "each Play" alone, rounds or not: what it
+	// collected goes back together with the score, and a new Play does not touch the score
+	if (retiredByPlay(node, stamp, playRunCutoff)) return true;
+	// Restart / a full reset puts everything back. In a game that never had a round there is no "each round"
+	// to do it for a node set to both, so the restart moment does
+	const noRounds = roundCutoff() === null;
+	return !!game.restartAt && synced && retiredByPlay(node, stamp, toSyncedStamp(game.restartAt), noRounds);
 }
 
-/** the pure half (exported for the units) @param {any} node @param {any} stamp @param {number|null} cutoff */
-export function retiredByPlay(node, stamp, cutoff) {
-	if (cutoff === null || typeof stamp !== 'number' || !node?.data?.perPlay || node.data.perRound) return false;
+/** the pure half (exported for the units) @param {any} node @param {any} stamp @param {number|null} cutoff
+ * @param {boolean} [noRounds] the cutoff is a Restart in a game without rounds: it puts a node set to both back too */
+export function retiredByPlay(node, stamp, cutoff, noRounds = false) {
+	if (cutoff === null || typeof stamp !== 'number' || !node?.data?.perPlay || (node.data.perRound && !noRounds)) return false;
 	// the trigger clock wraps at midnight: a stamp more than twelve hours "older" is the far side
 	return stamp < cutoff && cutoff - stamp < 43200;
 }
@@ -2505,6 +2515,21 @@ function updatePlayEdgeNodes(_time, _ctx) {
 	}
 }
 
+/**
+ * The game was put back to its start: every On Restart node fires once. From a menu (screen, headset, Users panel) only
+ * the peer that restarted runs this (a refused one never gets here), so the stamp is SENT, the On Click rule. From Set
+ * Game State's full reset EVERY peer runs it with the event's own stamp: nothing to send, and an On Restart that led to
+ * that reset already carries the stamp, so the pair cannot go round in circles.
+ * @param {number} [stamp] the event's stamp, when every peer sees it
+ */
+export function fireRestart(stamp) {
+	const shared = typeof stamp === 'number';
+	for (const node of idx().ofType('onrestart')) {
+		if (node.type !== 'onrestart' || (shared && get(flowTriggers)[node.id]?.lastT === stamp)) continue;
+		applyNodeTrigger(node.id, shared ? stamp : syncedNow(), !shared);
+	}
+}
+
 // --- gaps-hud-play (G1): A FRESH RUN EACH PLAY -------------------------------------------------
 // Plain Play changed no game state, so a scene with no Start button or round node never reached
 // `playing`: a HUD screen shown while playing stayed hidden, and the kit's pickups and score kept what
@@ -3663,6 +3688,7 @@ export const valueTypes = [
 	// 21-D6 the game shell
 	'ongamestate', 'getvariable', 'gametime',
 	'onplaystart', 'onplaystop', // 78 F13: Play began / ended (session or me)
+	'onrestart', // the menu's Restart
 	'onarea', // gaps-logic-nodes: came within a radius (the Proximity reading, as an event)
 	'storedvalue', // 30 P4: what Store Value saved on this device
 	'onpageevent', // 102b-embed: the embedding page fired a public event (a handle map: __default pulse + value)
@@ -4275,7 +4301,7 @@ function nextTriggerLog(map, nodeId, t, walkId, walkHandle, touched) {
 			// here (a stamp cannot carry it), cleared by trigger / back, which re-base it
 			if (handle === 'toggle') {
 				const held = next[target.id];
-				next[target.id] = { count: (held?.count ?? 0) + 1, lastT: t };
+				next[target.id] = { count: (roundRetired(target, held?.lastT) ? 0 : (held?.count ?? 0)) + 1, lastT: t };
 			} else if (handle === 'trigger' || handle === 'back') next[target.id] = { count: 0, lastT: t };
 		} else if (nodeTriggerOf(target.type)?.push) {
 			// NODE-01: the push state lives on the target's definition (`trigger.push`: Random, Counter, Latch, Once);
@@ -5334,7 +5360,8 @@ function tweenStamps(node, ctx, restDir = 0) {
 	const wired = (/** @type {string} */ h) => into.some((/** @type {any} */ e) => e.targetHandle === h);
 	const trigger = freshStamp(node, handleStamp(node, 'trigger', ctx));
 	const back = freshStamp(node, handleStamp(node, 'back', ctx));
-	const flips = ctx?.triggers?.[node.id]?.count ?? 0;
+	const own = ctx?.triggers?.[node.id];
+	const flips = roundStale(node, own?.lastT) ? 0 : (own?.count ?? 0);
 	const toggleT = flips > 0 ? handleStamp(node, 'toggle', ctx) : null;
 	const baseDir = trigger === null && back === null ? restDir : trigger !== null && trigger >= (back ?? -Infinity) ? 1 : 0;
 	const toggleDir = flips % 2 === 1 ? 1 - baseDir : baseDir;
@@ -6897,6 +6924,7 @@ export function startFlowRuntime() {
 	// module scope, because a module-level call that a store subscriber could reach is the
 	// documented TDZ trap - and this is exactly where every other one-time wiring lives.
 	registerHudRowsReset(clearHudRows);
+	onGameRestart(() => fireRestart());
 	// H3: LOCAL key presses pulse matching Key Press nodes — applyNodeTrigger
 	// REPLICATES the stamp (button-module pattern), so every peer computes the
 	// same pulse from the shared timestamp. Text fields are already filtered by
@@ -7120,6 +7148,7 @@ const RT = {
 	applyCameraRig,
 	applyFollow2d,
 	blendLatticeTo,
+	fireRestart,
 	formOffsets,
 	formedInPlay,
 	localStamps,

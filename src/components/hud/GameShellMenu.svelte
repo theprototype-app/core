@@ -259,6 +259,7 @@
 							class:gs-quiet={item.id === 'editor'}
 							data-shell-item={item.id}
 							data-shell-focus={item.id === 'resume' ? '' : undefined}
+							title={item.id === 'restart' ? 'Start the game over: back to its menu, and you to your start point' : undefined}
 							onclick={() => runShellItem(item.id)}>{item.label}</button
 						>
 					{/each}

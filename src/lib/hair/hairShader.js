@@ -1023,7 +1023,9 @@ void hsStrand() {
 	// together that far up pushed hair out to a corner at one side
 	float held = hsWet * smoothstep(0.45, 0.8, reach / hsTall) * (1.0 - smoothstep(0.2 + 0.6 * aGuide.w * (1.0 - 0.7 * hsSplit), 0.5 + 0.75 * aGuide.w * (1.0 - 0.7 * hsSplit), t * reach / hsTall));
 	// (and a nape's or a hairline's few short hairs do not run together, they would look like fishbones)
-	float thinned = mix(smoothstep(0.25, 1.0, edge), 1.0, max(0.85 * fallen, swept * (1.0 - smoothstep(0.6, 1.0, aRoot.w))) * step(0.05, edge)), hsGather = (bed ? (hsThread > 2.5 ? 0.3 : max(aGuide.w, hsSplit)) : 1.0) * (1.0 - 0.9 * snug) * thinned;
+	// (the long ones at a temple do: apart from their lock they were wires over the cheek)
+	float joins = hsThread < 1.5 ? hsWet * (1.0 - hsGlint) * smoothstep(0.55, 0.85, reach / hsTall) : 0.0;
+	float thinned = mix(smoothstep(0.25, 1.0, edge), 1.0, max(joins, max(0.85 * fallen, swept * (1.0 - smoothstep(0.6, 1.0, aRoot.w))) * step(0.05, edge))), hsGather = (bed ? (hsThread > 2.5 ? 0.3 : max(aGuide.w, hsSplit)) : 1.0) * (1.0 - 0.9 * snug) * thinned;
 	// soaked, the hairs of one guide run together into a point, some guides more than others
 	float own = fract(hsGuide.x * 0.618 + 0.31), point = soak * mix(mix(0.5, 1.0, own), 1.0, max(fallen, 0.8 * hsSoaked)) * mix(0.2, 1.0, hsGather);
 	// (at a forehead sooner and all the way: hairs that stay beside their lock stand off it like ribs)

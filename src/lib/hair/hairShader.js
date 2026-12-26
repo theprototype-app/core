@@ -963,7 +963,7 @@ uniform vec2 hsMore; // a phone's long hair (hairStrands.js WAVY): this many hai
 uniform vec2 hsPiece; // corners in a piece, less one, and how many places apart
 uniform vec3 hsFine; // which share of its hairs a phone draws, how softly that ends, how fine they are
 // a phone's hairs have few corners. A guide has a place between every two of them, and every other hair takes that one: beside each other they never bend on one line
-float hsApart(float row) { return row > 0.5 && row < hsView.y - 0.5 && fract(aRand.y * 7.7 + aRand.w * 3.1) < 0.5 ? 1.0 : 0.0; }
+float hsApart(float row) { return row > 0.5 && row < hsView.y - 0.5 && fract(aRand.y * 7.7 + aRand.w * 3.1) < (hsForm.z > 0.0 && aBlend.z < 0.98 ? 0.5 * hsFine.z : 0.5) ? 1.0 : 0.0; } // (few and wide, the curls beside a face crossed like a net by it)
 #define HS_SECOND 4
 #else
 #define HS_SECOND 2
@@ -1090,9 +1090,17 @@ void hsStrand() {
 	float gone = t * reach;
 	off = mix(off, aside * dot(off, aside), 0.85 * smoothstep(0.0, 6.0 * length(off) + 0.15 * reach + 1e-5, gone));
 	vec3 toLock = mix(lock, aside * dot(lock, aside), 0.85 * smoothstep(0.0, 6.0 * length(lock) + 0.15 * reach + 1e-5, gone)); // and its lock's middle hangs there too
+#ifdef HS_APART
+	// a phone's few hairs beside a face stay one closed lock: each with a turn of its own, they were an open cage on bare skin
+	float shut = fine ? 0.0 : step(1e-6, hsForm.z) * max(1.0 - smoothstep(0.9, 1.0, edge), 0.85 * smoothstep(0.15, 0.5, dot(normalize(start - hsRound.xyz), hsFace))) * (1.0 - hsWet) * (1.0 - hsFine.z), luck1 = mix(aRand.y, 0.4 + 0.2 * fract(hsGuide.x * 0.618 + 0.31), shut); // (and next to each other they swing in step)
+#else
+#define shut 0.0
+#define luck1 aRand.y
+#endif
 	// hair draws together toward its tips; soaked, all of it at once
 	// (dry, the bed gathers little: it has to close the gaps between the locks, or skin shows there as a slit)
 	float pull = mix(hsView.w * smoothstep(0.0, mix(0.7, 1.0, firm), t) * aLock.w * (loose ? 0.15 : bed ? 0.12 : 1.0), (0.55 + 0.45 * t) * smoothstep(0.0, 0.3, t) * mix(0.35 * thinned, mix(0.4 + 0.6 * aLock.w, 1.0, max(0.7 * max(fallen, hsSoaked), hsCurls * smoothstep(0.15, 0.6, t))), hsGather), soak);
+	pull = mix(pull, (bed ? 0.45 : 0.75) * smoothstep(0.0, 0.35, t), shut);
 	// locks lie over and under each other
 	// (mostly the one that comes from further up lies on top, or a crown looks like scales)
 	float high = bed ? 0.05 : loose ? 0.5 + 0.7 * aRand.y : 0.12 + 0.6 * aRand.y + 0.3 * aRand.w, lift = bed || loose ? high : 0.4 + 0.35 * high;
@@ -1148,10 +1156,10 @@ void hsStrand() {
 		p += aside * reach * soak * (1.0 - 0.8 * fallen) * (0.07 * (turn - 0.5) * t * t + 0.02 * sin(turn * 40.0 + t * 7.0) * t);
 	}
 	// curls turn together within a lock, and hang out straighter when wet
-	float radius = fine ? 0.0 : hsForm.z * (1.0 - 0.55 * hsWet) * (0.7 + 0.6 * aRand.y) * (loose ? 0.6 + 0.4 * hsWet : 1.0);
+	float radius = fine ? 0.0 : hsForm.z * (1.0 - 0.55 * hsWet) * (0.7 + 0.6 * luck1) * (1.0 - 0.25 * shut) * (loose ? 0.6 + 0.4 * max(hsWet, shut) : 1.0);
 	// long hair hangs in broad locks that swing wider to their ends, no two alike
 	radius *= (1.0 + hsCut.w * smoothstep(0.1, 0.9, t) * (1.0 - 0.4 * hsWet)) * (1.0 - 3.5 * springs.w);
-	float turns = hsForm.w * (1.0 + min(hsCut.w, 1.0) * 0.5 * (fract(aRand.y * 7.13) - 0.6)) * hsOwnTurns(aRand.y);
+	float turns = hsForm.w * (1.0 + min(hsCut.w, 1.0) * 0.5 * (fract(luck1 * 7.13) - 0.6)) * hsOwnTurns(luck1);
 	if (fine) {
 		vec3 way = M * aLock.xyz;
 		way -= up * dot(way, up) * (aRoot.w > 0.0 ? 0.8 : 0.5) * hsWet; // wet, beside a parting they lie down, but not flat: that was dashes on the skin
@@ -1179,7 +1187,7 @@ void hsStrand() {
 	float grow = 0.0, open = 1.0;
 	if (radius > 0.0) {
 		vec3 a = normalize(aside - T * dot(aside, T) + vec3(1e-6)), b = cross(T, a);
-		float seed = aRand.y * (6.2832 - 3.8 * hsWet) + (loose ? aRand.x * 40.0 - 6.2832 * hsWet * (fract(aRand.x * 6.3662 + 0.5) - 0.5) : (aRand.x - 0.5) * (0.7 - 0.5 * hsWet)); // water draws a loose hair into step with its lock: out of step they were a net
+		float seed = luck1 * (6.2832 - 3.8 * hsWet) + (loose ? aRand.x * 40.0 * (1.0 - shut) - 6.2832 * hsWet * (fract(aRand.x * 6.3662 + 0.5) - 0.5) : (aRand.x - 0.5) * (0.7 - 0.5 * hsWet)); // water draws a loose hair into step with its lock: out of step they were a net
 		float late = max(0.0, 2.0 * t - 1.0), slow = 1.0 - 0.8 * hsWet * late; // wet, it turns ever slower toward the tip: an end in the middle of a bend was a hook
 		float turn = 6.2832 * turns * (t - 0.2 * hsWet * late * late) + seed;
 		grow = smoothstep(0.0, 0.3 + 0.15 * hsWet * hsCurls, t);
@@ -1229,6 +1237,11 @@ void hsStrand() {
 	// thinner than a pixel would shimmer: from there on fewer hairs, as wide as a pixel, each leaving by narrowing
 	float px = hsForm.x * scale / far;
 	float keep = clamp(px / 1.1, 0.06, 1.0);
+#ifdef HS_APART
+	float blade = smoothstep(2.0, 4.5, px) * (1.0 - hsFine.z) * (1.0 - hsWet); // from near the few hairs a phone draws at first are blades: the lowest are less wide there, and all have longer points (phoneFragment parts what is left of them)
+#else
+#define blade 0.0
+#endif
 	#ifdef HS_FRINGE
 	float rank = float(gl_InstanceID) / hsMany;
 #else
@@ -1278,7 +1291,7 @@ void hsStrand() {
 	// never under a pixel wide: a thinner ribbon is a row of dots and steps. What it lacks in width it gives up in colour
 	// where skin is under it (the hairline, a fine hair), and the number of hairs does the rest (keep)
 	float pixel = far / scale;
-	float width = fine ? hsForm.x * (0.5 + 0.4 * aRoot.w) * (1.0 + 0.9 * swept * min(1.0, 2.0 * aRoot.w)) : hsForm.x / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * (bed ? mix(HS_BED, 1.1, max(clipped, hsWet * (1.0 - smoothstep(0.3, 0.65, reach / hsTall)))) : 0.6 * mix(0.2, 1.0, edge) * (1.0 - 0.35 * stubble));
+	float width = fine ? hsForm.x * (0.5 + 0.4 * aRoot.w) * (1.0 + 0.9 * swept * min(1.0, 2.0 * aRoot.w)) : hsForm.x / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * (bed ? mix(mix(HS_BED, min(HS_BED, 2.0), blade), 1.1, max(clipped, hsWet * (1.0 - smoothstep(0.3, 0.65, reach / hsTall)))) : 0.6 * mix(0.2, 1.0, edge) * (1.0 - 0.35 * stubble));
 #ifdef HS_FEW
 	if (fine && aRoot.w > 0.0) width *= 0.55; // clipped hair is fine hair
 #endif
@@ -1313,7 +1326,7 @@ void hsStrand() {
 	if (fine && aRoot.w <= 0.0) hsF = max(hsF, 0.95 * hsWet * (1.0 - smoothstep(0.0, 0.4, t))); // soaked, it comes out of the skin in the skin's colour
 	width = (isOrthographic ? width : max(width, (fine ? 0.8 + 0.4 * aRoot.w : 0.8 + 0.4 * hsWet * hsCurls) * pixel)) * stay; // a whole pixel made straw of blond hair from afar
 	// tips narrow, but not under a pixel: there they would break into dots
-	float taper = 1.0 - smoothstep(ends * (1.0 - hsCut.x - mix(0.12, 0.35, max(fallen, swept * clipped)) * hsWet), ends, t) * 0.9;
+	float taper = 1.0 - smoothstep(ends * (1.0 - hsCut.x - 0.2 * blade - mix(0.12, 0.35, max(fallen, swept * clipped)) * hsWet), ends, t) * 0.9;
 	// nor does it start with a square end: it comes up thin and dark, one sooner than the other, or the roots stand in a row like a saw
 	taper *= mix(0.2, 1.0, rise);
 	// a soaked crop's shortest hairs are thin and a little in the skin's colour: solid and black, their stubs were specks at the edge of the long ones
@@ -1327,7 +1340,12 @@ void hsStrand() {
 	if (!fine) {
 		float own1 = pow(fract(aRand.x * 13.7 + aRand.z * 5.3), 2.5);
 		float until = max(mix(0.24, 0.7, own1), from1 + 0.03 + 0.2 * own1);
-		topped = 1.0 - back1 * smoothstep(until - 0.07, until, dot(hsBelow.xyz, p) + hsBelow.w);
+		float point1 = 0.07;
+#ifdef HS_APART
+		until -= 0.2 * (1.0 - hsFine.z) * fract(aRand.y * 23.3 + aRand.x * 5.1) * smoothstep(0.3, 0.5, until); // (few as they are at first, the last of them stood in one row of spikes)
+		point1 = mix(0.16, 0.07, hsFine.z);
+#endif
+		topped = 1.0 - back1 * smoothstep(until - point1, until, dot(hsBelow.xyz, p) + hsBelow.w);
 		width *= topped;
 	}
 #endif
@@ -1666,7 +1684,7 @@ export function phoneVertex(source, { wet = false, sleek = false, few = false, s
 export function phoneFragment(source, { wet = false } = {}) {
 	return (
 		(wet ? '#define HS_PHONE_WET\n' : '') +
-		'uniform vec4 hrB;\nuniform vec3 hrTint;\nuniform mat3 hsCountTurn;\nuniform vec4 hsLight[2];\nuniform float hsSunny;\n' +
+		'uniform vec4 hrB;\nuniform vec3 hsFine;\nuniform vec3 hrTint;\nuniform mat3 hsCountTurn;\nuniform vec4 hsLight[2];\nuniform float hsSunny;\n' +
 		PHONE_VARY +
 		source.replace('#include <lights_physical_pars_fragment>', () => PHONE_PARS).replace(
 			'#include <lights_fragment_begin>',
@@ -1680,6 +1698,12 @@ export function phoneFragment(source, { wet = false } = {}) {
 	#endif
 	material.diffuseContribution = material.diffuseColor;
 	material.roughness = clamp(sqrt(max(vPb.w, 1e-4)), 0.15, 1.0);
+	{
+		// from near a wide hair is three or six that lie side by side: as one it was a flat blade
+		float w1 = 2.0 / max(fwidth(vPd.x), 1e-3), much1 = smoothstep(4.0, 8.0, w1) * (1.0 - HR_WET) * (1.0 - hsFine.z), at1 = vPd.x * 3.1416, seed1 = vPc.w * 150.0;
+		hrPart = 1.0 + much1 * (0.26 * mix(cos(at1 * 1.5 + seed1), cos(at1 * 3.1 + seed1), smoothstep(10.0, 16.0, w1)) + 0.14 * cos(at1 * 2.3 - seed1) - 0.06);
+		material.diffuseColor *= hrPart;
+	}
 	hrLog = log2(material.diffuseColor);
 	hrHue = material.diffuseColor / max(max(material.diffuseColor.r, material.diffuseColor.g), material.diffuseColor.b);
 #include <lights_fragment_begin>
@@ -1691,6 +1715,7 @@ export function phoneFragment(source, { wet = false } = {}) {
 const PHONE_PARS = /* glsl */ `
 #include <lights_physical_pars_fragment>
 vec3 hrT, hrMain, hrLog, hrHue;
+float hrPart = 1.0;
 float hrLobe(float width, float x) {
 	return exp(-0.5 * x * x / (width * width)) / (2.5066 * width);
 }
@@ -1733,7 +1758,7 @@ void RE_Direct_Phone(const in IncidentLight directLight, const in vec3 geometryP
 		spec = hrHue * hrLobe(wide, s + 2.0 * shift) * 0.014 * clear * vPa.w;
 	}
 	reflectedLight.directDiffuse += directLight.color * material.diffuseColor * RECIPROCAL_PI * d * all;
-	reflectedLight.directSpecular += directLight.color * spec;
+	reflectedLight.directSpecular += directLight.color * spec * hrPart;
 }
 void RE_IndirectDiffuse_Phone(const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight) {
 	vec3 light = irradiance * RECIPROCAL_PI;

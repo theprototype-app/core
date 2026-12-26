@@ -110,16 +110,17 @@ export const STYLE = {
 	sprintRock: 0.1, // the shoulders rise while the hind legs push; the rump hardly ever stands above them
 	sprintNeck: -0.42, sprintLow: 0.045,
 	runLow: 0.045, runReach: 0.02, runBlade: 0.02, runLoose: 0, // trot: how low the body hangs, how far ahead the front paws land, how much the shoulder blades rise, how late shoulders and tail follow the hips (0 .. 1)
-	walkNeck: -0.74, walkFace: -0.4, walkTrail: 0.008, // how low the neck hangs, how far the face turns down; the hind leg stays down until it is stretched behind
+	walkNeck: -1, walkFace: -0.4, walkTrail: 0.008, // how low the neck hangs, how far the face turns down; the hind leg stays down until it is stretched behind
 	walkReach: 0.215, walkTrack: 0.085, // how far the front paws reach, how far each foot closes in on the middle line
 	// the front paw lands this share of a stride early, on the same print; the shoulder blade glides along, from walkGo before the landing until walkHold after it, then walkOver further back over the paw; how high it lifts; how much deeper the chest hangs and gives, and when
 	walkEarly: 0.065, walkSlide: 0.185, walkGo: -0.065, walkHold: 0.12, walkOver: 0.03, walkLate: 0.24, walkLift: 0.085, walkHeavy: 0.03, walkGive: 0.011, walkWhen: 0.94, walkBent: 0.005,
 	// a front leg lands as a strut: how far open the elbow is (degrees), from walkReady before the landing until walkStand after it; the elbow then gives walkYield; the paw is over its print walkOn before it comes down. The wrist opens in one flow, from 0.05 + walkOpen before the landing, until the DRAWN leg is walkLine straight (180 = a line; legSkin.js measures the model), stays so for walkFirm and lets go over walkSoft
 	walkElbow: 166, walkYield: 7, walkReady: 0.15, walkStand: 0.2, walkOn: 0.1, walkLine: 172.65, walkOpen: 0.05, walkFirm: 0.2, walkSoft: 0.28,
+	walkStay: 0.07, walkShove: 135, // the front paw stays down this much longer on the same print and pushes off behind the elbow, which is then this far open (degrees)
 	// the hind leg: how much longer it stays down behind, how high it lifts, how many degrees more the hock opens to push, folds right after and folds in the air; the paw is over its print walkPin before it comes down
 	walkLong: 0.035, walkHigh: 0.085, walkPush: 10, walkFold: 13, walkCurl: 8, walkPin: 0.01,
 	// how much the hips rock and when (lowest just after a hind paw lands), how much they tilt; how much the head bows and how long after the shoulder, how much the neck holds against the sway; how much the trunk bends, how much less of it the chest does; how far the tail swings and how late
-	walkRock: 0.0195, walkSit: 2.4, walkTilt: 1.5, walkNod: -0.0176, walkAfter: 5.74, walkCalm: 0.12, walkBend: 0.02, walkQuiet: 0, walkTail: 1, walkLag: 0,
+	walkRock: 0.0195, walkSit: 2.4, walkTilt: 1.5, walkNod: -0.04, walkAfter: 5.55, walkCalm: 0.12, walkBend: 0.02, walkQuiet: 0, walkTail: 1, walkLag: 0,
 	// the slow walk (its steps are half of walkStride here)
 	amble: {
 		walkTime: 1.0, walkStride: 1.76,
@@ -147,9 +148,9 @@ export const STYLE = {
 export const ANIMALS = {
 	wolf: {},
 	cat: {
-		walkTime: 0.8, walkStride: 1.75, walkNeck: -0.55, walkFace: 0, walkTrail: 0.005, walkReach: 0.14, walkSlide: 0.14, walkGo: -0.09, walkOver: 0.02, walkLate: 0.16,
+		walkTime: 0.8, walkStride: 1.75, walkNeck: -0.84, walkFace: 0, walkTrail: 0.005, walkReach: 0.14, walkSlide: 0.14, walkGo: -0.09, walkOver: 0.02, walkLate: 0.16,
 		walkEarly: 0.03, walkLift: 0.075, walkHeavy: 0.04, walkGive: 0.0155, walkBent: 0.03, walkRock: 0.015, walkSit: 2.6, walkNod: -0.055, walkAfter: 0.5, walkBend: 0.04, walkQuiet: 0.4, walkTail: 0.75, walkLag: 0.6,
-		walkElbow: 168, walkReady: 0.2, walkOn: 0.13, walkFirm: 0.22, walkSoft: 0.36, walkLine: 169.24, walkOpen: 0.075, walkLong: 0.03, walkHigh: 0.105, walkFold: 12, walkCurl: 18, walkPin: 0.02,
+		walkElbow: 168, walkStay: 0.075, walkShove: 130, walkReady: 0.2, walkOn: 0.13, walkFirm: 0.22, walkSoft: 0.36, walkLine: 169.24, walkOpen: 0.075, walkLong: 0.03, walkHigh: 0.105, walkFold: 12, walkCurl: 18, walkPin: 0.02,
 		amble: { walkTime: 0.8, walkHock: 9, walkBlade: 0.28, walkDuty: { F: 0.59, H: 0.57 }, walkStride: 1.7, walkNeck: -0.55, walkTrail: -0.03, walkReach: 0.1 },
 		tailLate: 0.95, tailWalk: -0.95, tailWave: 1.3,
 		runTime: 0.4667, runStride: 2.1, runNeck: -0.48, runBob: 0.012, runLow: 0.16, runReach: 0.09, runBlade: 0.06, runSway: 0.08, runLoose: 1, tailTrot: -0.5, tailRun: -0.15,
@@ -240,7 +241,7 @@ function strut(M, l, f, hip, tip, side, chest) {
 		// the wrist, as the pose will place it; how far along the trunk from there the shoulder has to be
 		const wrist = tip.clone().sub(M.tip[l].clone().sub(J[T].p).applyQuaternion(qz(f.toe))).add(J[F].p.clone().sub(J[T].p).applyQuaternion(qz(f.foot))), v = from.clone().sub(wrist);
 		const b = v.dot(along), c = v.lengthSq() - want;
-		by += (clamp(-b - Math.sqrt(max(b * b - c, 0)), -0.2 * M.H, 0.2 * M.H) - by) * 0.7;
+		by += (clamp(-b + (f.push ? 1 : -1) * Math.sqrt(max(b * b - c, 0)), -0.2 * M.H, 0.2 * M.H) - by) * 0.7;
 	}
 	f.foot = foot;
 	f.toe = toe;
@@ -534,8 +535,8 @@ export const WALK = { HL: 0, FL: 0.27, HR: 0.5, FR: 0.77 };
 const RUN_DUTY = 0.4;
 /** the front paws land this much of a stride earlier, so further ahead on the same print */
 const early = (/** @type {any} */ st, /** @type {string} */ l) => (l[0] === 'F' ? st.walkEarly : 0);
-/** the hind paws stay down this much of a stride longer, stretched further behind */
-const long = (/** @type {any} */ st, /** @type {string} */ l) => (l[0] === 'H' ? st.walkLong : 0);
+/** the paws stay down this much of a stride longer, stretched further behind */
+const long = (/** @type {any} */ st, /** @type {string} */ l) => (l[0] === 'H' ? st.walkLong : st.walkStay);
 /** when each leg lands in its stride and how long it stands, per gait: what the foot lock needs @param {any} M @param {string} l */
 export const footfalls = (M, l) => ({ walk: [WALK[l] - early(M.style, l), 0.6 + early(M.style, l) + long(M.style, l)], walkShort: [WALK[l], { ...M.style, ...M.style.amble }.walkDuty[l[0]]], run: [TROT[l], RUN_DUTY], sprint: [M.style.sprintPhase[l], M.style.sprintDuty[l[0]]] });
 
@@ -554,7 +555,7 @@ function walk(M) {
 			const fr = l[0] === 'F', first = early(st, l), duty = 0.6 + first + long(st, l), c = t - WALK[l] + first + 1, i = Math.floor(c), u = c - i, k = ramp(u, duty, 1); // k = on the way to the next landing
 			const sd = l[1];
 			p.feet[l] = step(fr, u, duty, stride * duty, H * (fr ? st.walkLift : st.walkHigh) * (1 + 0.16 * vary(l, i, 0)), fr ? { ...GAIT.walk.F, set: st.walkOn } : { ...GAIT.walk.H, set: st.walkPin }, first);
-			p.feet[l].x += fr ? (st.walkReach + first * st.walkStride * 0.5) * H : (0.03 - st.walkTrail - st.walkLong * st.walkStride * 0.5) * H;
+			p.feet[l].x += fr ? (st.walkReach + (first - st.walkStay) * st.walkStride * 0.5) * H : (0.03 - st.walkTrail - st.walkLong * st.walkStride * 0.5) * H;
 			if (!fr) p.feet[l].bend += st.walkPush * bump(u, duty - 0.01, 0.14) - st.walkCurl * bump((u - duty) / (1 - duty), 0.42, 0.42) - st.walkFold * bump((u - duty) / (1 - duty), 0.2, 0.2);
 			p.feet[l].z = H * (0.03 * swing(u, duty) - st.walkTrack + 0.01 * mix(vary(l, i, 1), vary(l, i + 1, 1), k)); // the feet close in on the middle line
 			if (fr) {
@@ -564,6 +565,8 @@ function walk(M) {
 				p.feet[l].firm = ramp(v, -0.05 - (M.wrist === null ? 0 : st.walkOpen), -0.005) * (1 - ramp(v, st.walkFirm, st.walkFirm + st.walkSoft));
 				p.feet[l].elbow = st.walkElbow - st.walkYield * bump(v, 0.13, 0.12);
 				p.feet[l].strut = ramp(v, -st.walkReady, -0.02) * (1 - ramp(v, st.walkStand, st.walkStand + 0.2));
+				const off = ramp(u, duty - 0.24, duty - 0.04) * (1 - ramp(u, duty - 0.01, duty + 0.12)); // pushing off: the paw stays behind and the shoulder goes on ahead of it
+				if (off > 0) (p.feet[l].elbow = st.walkShove), (p.feet[l].strut = off), (p.feet[l].push = 1);
 			}
 			if (fr) (p.slide[sd] = clamp(p.feet[l].x * 0.24, -0.09 * H, 0.1 * H) + st.walkSlide * H * (1 - ramp(u < duty ? u : u - 1, st.walkGo, st.walkHold)) * (u < duty ? 1 : ramp((u - duty) / (1 - duty), 0.25, 0.8)) - st.walkOver * H * ramp(u, 0, st.walkLate) * (1 - ramp(u, 0.24, 0.5))), (p.rise[sd] = H * 0.055 * (ramp(u - first, 0, 0.2) * (1 - ramp(u, duty - 0.12, duty + 0.1)) - 0.4));
 		}

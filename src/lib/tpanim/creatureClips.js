@@ -61,9 +61,40 @@ const legBones = (l) => ['Upper', 'Lower', 'Foot', 'Toe'].map((p) => l[0] + p + 
 const SPINE = ['Neck', 'Neck2', 'Head'];
 
 /**
+ * How one wing lies at rest, whatever way its maker spread it: the plane of the sheet, how far elbow and wrist are turned in
+ * it and which way they shut, where the hand and each finger point.
+ * @param {Record<string, any>} J @param {string} s @param {string[]} fingers @param {Record<string, number[]>} [tips]
+ */
+function wingRest(J, s, fingers, tips) {
+	const out = new Vector3(0, 0, s === 'L' ? -1 : 1), root = J['WingUpper' + s].p, wrist = J['WingHand' + s].p;
+	const upper = J['WingLower' + s].p.clone().sub(root), lower = wrist.clone().sub(J['WingLower' + s].p);
+	const reach = (/** @type {string} */ n, /** @type {number} */ k) => {
+		const v = tips?.[n] ? new Vector3().fromArray(tips[n]).sub(wrist) : null;
+		if (v && v.length() > 0.2 * lower.length()) return v;
+		const a = 0.5 + 0.4 * k; // unknown: a hand spread out and back
+		return out.clone().multiplyScalar(cos(a)).add(new Vector3(-sin(a), 0, 0)).multiplyScalar(lower.length() * 1.5);
+	};
+	const hand = reach('WingHand' + s, 0), F = fingers.map((n, i) => reach(n, i + 1));
+	// the sheet's plane: the area of its outline, shoulder, elbow, wrist and every tip
+	const edge = [upper, upper.clone().add(lower), ...[hand, ...F].map((v) => upper.clone().add(lower).add(v))];
+	const n = new Vector3();
+	for (let i = 0; i + 1 < edge.length; i++) n.add(new Vector3().crossVectors(edge[i], edge[i + 1]));
+	if (!(n.length() > 1e-9)) n.set(0, 1, 0);
+	n.normalize();
+	if (n.dot(new Vector3(0, 1, 0).addScaledVector(out, -0.8)) < 0) n.negate(); // its upper side: up on a wing held out, inwards on a raised one
+	const turn = (/** @type {Vector3} */ a, /** @type {Vector3} */ b) => atan2(new Vector3().crossVectors(a, b).dot(n), a.dot(b));
+	const elbow = turn(upper, lower), wristTurn = turn(lower, hand);
+	// an arm held straight has no side yet: the lower wing shuts forwards, the hand back
+	const elbowSign = abs(elbow) > 0.15 ? Math.sign(elbow) : Math.sign(new Vector3().crossVectors(upper, new Vector3(1, 0, 0)).dot(n)) || 1;
+	const up = (/** @type {Vector3} */ v) => new Vector3().crossVectors(v, n).normalize();
+	return { out, n, upper, lower, hand, elbow, wrist: wristTurn, elbowSign, wristSign: abs(wristTurn) > 0.15 ? Math.sign(wristTurn) : -elbowSign, fan: F.map((f) => turn(hand, f)), lowerUp: up(lower), handUp: up(hand) };
+}
+
+/**
  * Measure a rest skeleton.
  * @param {{name: string, parent: string | null, matrix: number[]}[]} joints rest WORLD matrices, parents before children
- * @param {{toeTip?: Record<string, number[]>, style?: any}} [opts] style = how this animal moves (see STYLE)
+ * @param {{toeTip?: Record<string, number[]>, wingTip?: Record<string, number[]>, style?: any}} [opts] style = how this animal moves (see STYLE);
+ *   wingTip = where the skin of WingHand and each WingFinger ends, by bone name (without it a spread hand is assumed)
  */
 export function measure(joints, opts = {}) {
 	/** @type {Record<string, any>} */
@@ -82,14 +113,20 @@ export function measure(joints, opts = {}) {
 		tip[l] = t ? new Vector3(t[0], t[1], toe.z) : new Vector3(toe.x + toe.y * 0.9, 0, toe.z);
 	}
 	const shoulder = J.FUpperL.p, hip = J.HUpperL.p;
+	const wings = !!(J.WingUpperL && J.WingUpperR && J.WingLowerL && J.WingLowerR && J.WingHandL && J.WingHandR);
+	const fingers = Object.fromEntries(['L', 'R'].map((s) => [s, order.filter((n) => new RegExp('^WingFinger\\d' + s + '$').test(n))]));
+	const wing = wings ? { L: wingRest(J, 'L', fingers.L, opts.wingTip), R: wingRest(J, 'R', fingers.R, opts.wingTip) } : null;
 	return {
 		J, order, tip,
 		H: shoulder.y, // everything is sized by the shoulder height
 		hipY: hip.y, hipX: hip.x, shX: shoulder.x,
 		body: shoulder.x - hip.x,
 		tail: order.filter((n) => /^Tail\d+$/.test(n)),
-		wings: !!(J.WingUpperL && J.WingUpperR && J.WingLowerL && J.WingLowerR && J.WingHandL && J.WingHandR),
-		fingers: Object.fromEntries(['L', 'R'].map((s) => [s, order.filter((n) => new RegExp('^WingFinger\\d' + s + '$').test(n))])),
+		wings,
+		fingers,
+		wing,
+		// how far under level a standing animal may bring its wings (radians): the tips stay off the ground
+		wingLow: wing ? min(0.35, Math.asin(min(1, (0.6 * J.WingUpperL.p.y) / (wing.L.upper.length() + wing.L.lower.length() + wing.L.hand.length() || 1)))) : 0,
 		style: { ...STYLE, ...opts.style }
 	};
 }
@@ -123,7 +160,8 @@ export const STYLE = {
 	howlPitch: 1.05, howlNeck: 0.55, howlJaw: 0.32, howlTime: 5.2,
 	tailCarry: 0, tailWalk: 0.05, tailWave: 1, tailSit: 0.38, tailSitBase: 0.25, // tail curl to the side when sitting: per link, and at the root
 	// wings carried over the back on the ground: raised, swept back, the lower wing folded forward, the hand back, the fingers closed like a fan
-	wingLift: 0.55, wingSweep: 0.5, wingElbow: 1.2, wingHand: 1.55, wingFan: 0.5, flapTime: 1.15,
+	wingLift: 1.35, wingSweep: 0.45, wingTwist: 0.3, wingElbow: 0.85, wingHand: 0.8, wingFan: 0.8, flapTime: 1.15,
+	wingElbowShut: 2.4, wingHandShut: 2.7, // the turn at elbow and wrist of a wing folded shut
 	earBack: 0.5, lidClose: 1.1, lidLower: 0.3, lidRest: 0.04, breath: 0.085, eyeIn: 0
 };
 
@@ -142,8 +180,9 @@ export const ANIMALS = {
 	}
 };
 
-/** a wing spread as at rest. lift = raised from the shoulder, sweep = turned back, twist = front edge up; elbow = the lower wing folded forward, bend = raised
- * at the elbow; hand = folded back at the wrist, tip = raised there; fan = the fingers closed towards the hand */
+/** a wing. lift = how high the line shoulder to wrist points (0 = level, out to the side), sweep = that line turned back in the wing's plane, twist = front
+ * edge up; elbow, hand = how far they are folded (0 = as the maker spread them, 1 = shut, below 0 = straighter); bend, tip = raised out of the plane there;
+ * fan = the fingers closed towards the first (0 .. 1) */
 const wing0 = () => ({ lift: 0, sweep: 0, twist: 0, elbow: 0, bend: 0, hand: 0, tip: 0, fan: 0 });
 
 /** a blank pose: standing as at rest @param {any} M @returns {Dict} */
@@ -287,13 +326,25 @@ export function solve(M, pose) {
 		if (J['Thigh' + s]) put('Thigh' + s), (D['Thigh' + s] = D['HUpper' + s].clone()), (S['Thigh' + s] = [1, 1, 1].map((v) => v + M.style.sitThigh * pose.thigh));
 	}
 	if (M.wings) for (const s of ['L', 'R']) {
-		// the left wing points to -Z: about X a turn raises it, about Y it sweeps it back
-		const sd = s === 'L' ? 1 : -1, w = pose.wing[s];
-		put('WingUpper' + s), (D['WingUpper' + s] = D.Chest.clone().multiply(qy(sd * w.sweep)).multiply(qx(sd * w.lift)).multiply(qz(w.twist)));
-		put('WingLower' + s), (D['WingLower' + s] = D['WingUpper' + s].clone().multiply(qy(-sd * w.elbow)).multiply(qx(sd * w.bend)));
-		put('WingHand' + s), (D['WingHand' + s] = D['WingLower' + s].clone().multiply(qy(sd * w.hand)).multiply(qx(sd * w.tip)));
-		const F = M.fingers[s];
-		F.forEach((/** @type {string} */ n, /** @type {number} */ i) => (put(n), (D[n] = D['WingHand' + s].clone().multiply(qy((-sd * w.fan * (i + 1)) / F.length)))));
+		// a wing folds like a fan, in its own plane: elbow and wrist turn about the plane's normal, the shoulder lays the whole wing where it must be
+		const w = pose.wing[s], R = M.wing[s], st = M.style;
+		const about = (/** @type {Vector3} */ axis, /** @type {number} */ a) => new Quaternion().setFromAxisAngle(axis, a);
+		// k = 0 as at rest, 1 = shut, below 0 = straighter than at rest
+		const shut = (/** @type {number} */ rest, /** @type {number} */ sign, /** @type {number} */ full, /** @type {number} */ k) => (k >= 0 ? mix(rest, sign * max(full, abs(rest)), k) : rest * (1 + max(k, -1))) - rest;
+		const qe = about(R.n, shut(R.elbow, R.elbowSign, st.wingElbowShut, w.elbow));
+		const qw = about(R.n, shut(R.wrist, R.wristSign, st.wingHandShut, w.hand));
+		// the arm line, shoulder to wrist, as the elbow now stands
+		const arm = R.upper.clone().add(R.lower.clone().applyQuaternion(qe));
+		// where it points: out to the side, raised by lift; sweep turns it back in the wing's own plane; twist raises the front edge
+		const out = R.out.clone().multiplyScalar(cos(w.lift)).add(new Vector3(0, sin(w.lift), 0));
+		const top = new Vector3(0, cos(w.lift), 0).addScaledVector(R.out, -sin(w.lift));
+		const to = out.clone().multiplyScalar(cos(w.sweep)).add(new Vector3(-sin(w.sweep), 0, 0));
+		const trail = new Vector3(-cos(w.sweep), 0, 0).addScaledVector(out, -sin(w.sweep));
+		const qs = frameTurn(arm, R.n, to, top.multiplyScalar(cos(w.twist)).addScaledVector(trail, sin(w.twist)));
+		put('WingUpper' + s), (D['WingUpper' + s] = D.Chest.clone().multiply(qs));
+		put('WingLower' + s), (D['WingLower' + s] = D['WingUpper' + s].clone().multiply(qe).multiply(about(R.lowerUp, w.bend)));
+		put('WingHand' + s), (D['WingHand' + s] = D['WingLower' + s].clone().multiply(qw).multiply(about(R.handUp, w.tip)));
+		M.fingers[s].forEach((/** @type {string} */ n, /** @type {number} */ i) => (put(n), (D[n] = D['WingHand' + s].clone().multiply(about(R.n, -R.fan[i] * w.fan)))));
 	}
 	if (J.Jaw) put('Jaw'), (D.Jaw = head.clone().multiply(qz(-pose.jaw)));
 	if (J.Ribs) put('Ribs'), (D.Ribs = D.Chest.clone()), (S.Ribs = [0.35, 1, 1].map((k) => 1 + k * M.style.breath * pose.breath)) // along the body the ribs grow less;
@@ -303,7 +354,7 @@ export function solve(M, pose) {
 /** wings held folded over the back, `k` = how far (0 spread .. 1), with a slow sway @param {any} M @param {any} pose @param {number} sway -1..1 */
 function carried(M, pose, sway = 0, k = 1) {
 	const st = M.style;
-	for (const s of ['L', 'R']) Object.assign(pose.wing[s], { lift: (st.wingLift + 0.035 * sway) * k, sweep: st.wingSweep * k, elbow: (st.wingElbow - 0.03 * sway) * k, hand: st.wingHand * k, fan: st.wingFan * k, twist: 0, bend: 0, tip: 0 });
+	for (const s of ['L', 'R']) Object.assign(pose.wing[s], { lift: (st.wingLift + 0.035 * sway) * k, sweep: st.wingSweep * k, elbow: (st.wingElbow - 0.03 * sway) * k, hand: st.wingHand * k, fan: st.wingFan * k, twist: st.wingTwist * k, bend: 0, tip: 0 });
 }
 
 /** local tracks for a clip: name -> {rot: Float32Array, pos?: Float32Array, scale?: Float32Array} @param {any} M @param {string} name @param {number} seconds @param {number} fps @param {(t: number) => Dict} fn @param {boolean} loop */
@@ -745,11 +796,13 @@ function wingStand(M, p, up) {
 	return p;
 }
 /** one wing beat at u = 0..1 of the beat, `amp` = how strong: down fast and spread, up slower and half folded, the hand follows the arm late */
-function beat(pose, u, amp) {
+function beat(M, pose, u, amp) {
 	const a = TAU * u, arm = sin(a), late = sin(a - 0.9), rising = max(0, cos(a)); // arm > 0 = up
+	// standing, the wings come down only as far as the ground lets their tips
+	const low = -M.wingLow, high = 0.9;
 	for (const s of ['L', 'R']) Object.assign(pose.wing[s], {
-		lift: amp * (0.12 + 0.62 * arm), sweep: amp * (0.1 + 0.14 * rising), twist: amp * (-0.2 * cos(a)),
-		elbow: amp * 0.42 * rising, bend: amp * 0.2 * late, hand: amp * 0.55 * rising, tip: amp * 0.42 * late, fan: amp * 0.18 * rising
+		lift: amp * ((high + low) / 2 + ((high - low) / 2) * arm), sweep: amp * (0.1 + 0.14 * rising), twist: amp * (-0.2 * cos(a)),
+		elbow: amp * 0.3 * rising, bend: amp * 0.2 * late, hand: amp * 0.25 * rising, tip: amp * 0.42 * late, fan: amp * 0.18 * rising
 	});
 }
 const BEATS = 4;
@@ -759,7 +812,7 @@ function flap(M) {
 	return bake(M, 'Flap', T, 30, (t) => {
 		const p = blank(M), u = (t * BEATS) % 1, a = TAU * u, strong = 0.9 + 0.1 * sin(TAU * t + 1);
 		p.wingsOwn = true;
-		beat(p, u, strong);
+		beat(M, p, u, strong);
 		// the wings push down while the arm falls: the body rises a moment later
 		const push = -cos(a - 0.5);
 		wingStand(M, p, 1);
@@ -782,7 +835,7 @@ function unfold(M, name, open) {
 		p.wingsOwn = true;
 		const shut = blank(M);
 		carried(M, shut);
-		beat(p, 0, 0.9); // a beat starts here
+		beat(M, p, 0, 0.9); // a beat starts here
 		for (const e of ['L', 'R']) for (const key of Object.keys(p.wing[e])) p.wing[e][key] = mix(shut.wing[e][key], p.wing[e][key], k);
 		// the hand opens after the arm
 		for (const e of ['L', 'R']) (p.wing[e].hand = mix(shut.wing[e].hand, p.wing[e].hand, ramp(s, 0.3, 1))), (p.wing[e].fan = mix(shut.wing[e].fan, p.wing[e].fan, ramp(s, 0.45, 1)));

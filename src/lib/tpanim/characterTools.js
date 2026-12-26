@@ -377,8 +377,8 @@ function creatureBlocker(root, names, reset, states = true) {
 export async function makeCreature(root, animal) {
 	const { creatureSkin, fitCreature, creatureClipsFor, restMatrices } = await import('./creatureFit.js');
 	const rows = restRowsOf(root.uuid);
-	const { head, ...toes } = creatureSkin(root, rows, restMatrices(rows));
-	const fit = fitCreature(rows, { toes, head, animal });
+	const { head, wing, ...toes } = creatureSkin(root, rows, restMatrices(rows));
+	const fit = fitCreature(rows, { toes, head, wing, animal });
 	if ('error' in fit) return { error: String(fit.error) };
 	const made = creatureClipsFor(fit, Math.max(Math.abs(root.getWorldScale(new Vector3()).y), 0.001));
 	const { AnimationClip, QuaternionKeyframeTrack, VectorKeyframeTrack } = await import('three');

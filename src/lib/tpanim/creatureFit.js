@@ -58,8 +58,11 @@ function animalOf(joints, head) {
  * @param {any} root @param {any[]} rows @param {Matrix4[]} rest each row's rest matrix in the model's space
  */
 export function creatureSkin(root, rows, rest) {
-	/** @type {Record<string, number[][]>} */
+	/** @type {{F: number[][], H: number[][], head: number[][]}} */
 	const out = { F: [], H: [], head: [] };
+	/** @type {Record<string, {far: number, p: number[]}>} where the skin of each wing hand and finger ends */
+	const wing = {};
+	const joint = new Vector3();
 	const at = new Map(rows.map((r, i) => [r.name, i]));
 	const p = new Vector3(), v = new Vector3(), sum = new Vector3();
 	root.traverse((/** @type {any} */ mesh) => {
@@ -74,24 +77,28 @@ export function creatureSkin(root, rows, rest) {
 		for (let i = 0; i < spot.count; i++) {
 			let best = 0;
 			for (let k = 1; k < 4; k++) if (weight.getComponent(i, k) > weight.getComponent(i, best)) best = k;
-			const name = names[index.getComponent(i, best)], to = /^(Head|Jaw)$/.test(name) ? 'head' : /^([FH])Toe[LR]$/.exec(name)?.[1];
-			if (!to) continue;
+			const name = names[index.getComponent(i, best)], to = /^(Head|Jaw)$/.test(name) ? 'head' : /^([FH])Toe[LR]$/.exec(name)?.[1], tip = /^Wing(Hand|Finger\d)[LR]$/.test(name);
+			if (!to && !tip) continue;
 			p.fromBufferAttribute(spot, i);
 			sum.set(0, 0, 0);
 			for (let k = 0; k < 4; k++) {
 				const w = weight.getComponent(i, k), m = w > 0 ? pull[index.getComponent(i, k)] : null;
 				if (m) sum.addScaledVector(v.copy(p).applyMatrix4(m), w);
 			}
-			out[to].push(sum.toArray());
+			if (to) out[to].push(sum.toArray());
+			else {
+				const far = sum.distanceToSquared(joint.setFromMatrixPosition(rest[/** @type {number} */ (at.get(name))]));
+				if (!(wing[name]?.far >= far)) wing[name] = { far, p: sum.toArray() };
+			}
 		}
 	});
-	return out;
+	return { ...out, wing: Object.fromEntries(Object.entries(wing).map(([k, v]) => [k, v.p])) };
 }
 
 /**
  * Measure an animal in the scene.
  * @param {RestRow[]} rows
- * @param {{toes?: Record<string, number[][]>, head?: number[][], animal?: string}} [opts] toes = skin points of each front / hind toe bone ({F, H}) in the model's
+ * @param {{toes?: Record<string, number[][]>, head?: number[][], wing?: Record<string, number[]>, animal?: string}} [opts] wing = where the skin of each wing hand and finger bone ends; toes = skin points of each front / hind toe bone ({F, H}) in the model's
  *   own space: the lowest is the ground, the foremost is where a paw ends. Without them the ground is the model's y = 0
  *   head = skin points of the head and jaw, the same way; animal = which one it moves like (ANIMALS), without it its body decides
  * @returns {{M: any, animal: string, rows: RestRow[], rest: Matrix4[], links: Map<string, {row: number, from: string | null}>} | {error: string}}
@@ -144,7 +151,8 @@ export function fitCreature(rows, opts = {}) {
 		toeTip[end] = [ahead(last), last[1] - ground];
 	}
 	const animal = opts.animal ?? animalOf(joints, (opts.head ?? []).map((p) => new Vector3().fromArray(p).applyMatrix4(frame)));
-	return { M: measure(joints, { toeTip, style: ANIMALS[animal] }), animal, rows, rest, links };
+	const wingTip = Object.fromEntries(Object.entries(opts.wing ?? {}).map(([k, p]) => [k, new Vector3().fromArray(p).applyMatrix4(frame).toArray()]));
+	return { M: measure(joints, { toeTip, wingTip, style: ANIMALS[animal] }), animal, rows, rest, links };
 }
 
 /**

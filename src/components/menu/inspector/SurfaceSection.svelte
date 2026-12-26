@@ -7,7 +7,7 @@
 	import InsToggle from './InsToggle.svelte';
 	import { sceneRevision, objectsGroup, selectedObjects } from '../../../stores/sceneStore';
 	import { scenePlay } from '$lib/scenePhysics';
-	import { SURFACE_TYPES, TUNES, VERSIONS, cleanTag, surfaceOf, tuningOf, versionOf } from '$lib/worldSound/surfaces.js';
+	import { SURFACE_TYPES, TUNES, cleanTag, surfaceOf, tuningOf, versionOf, versionsOf } from '$lib/worldSound/surfaces.js';
 	import { pickFromExplorer } from '$lib/explorerPick.js';
 	import { setSurface } from '$lib/worldSound/surfaceSet.js';
 
@@ -19,7 +19,7 @@
 	const items = $derived([{ value: 'auto', name: heard && !tag.type ? 'Auto (' + heard + ')' : 'Auto' }, ...SURFACE_TYPES.map((value) => ({ value, name: word(value) }))]);
 	/** what the thing plays when it has no version of its own */
 	const usual = $derived(versionOf(heard || 'stone', $sceneRevision >= 0 && object?.parent ? tuningOf(object.parent, $objectsGroup).version : '', $scenePlay.soundSet));
-	const versions = $derived([{ value: '', name: 'As the scene (' + usual + ')' }, ...VERSIONS.map((value) => ({ value, name: word(value) }))]);
+	const versions = $derived([{ value: '', name: 'As the scene (' + usual + ')' }, ...versionsOf(heard || 'stone').map((value) => ({ value, name: word(value) }))]);
 	/** it has bones or legs of its own, so it may walk */
 	const mayWalk = $derived.by(() => {
 		if ($sceneRevision < 0) return false;
@@ -46,16 +46,16 @@
 	const play = (/** @type {'walk' | 'hit'} */ kind) => void import('$lib/worldSound/runtime.js').then((m) => m.preview(object, kind));
 </script>
 
-<Section variant="panel" label="Surface" closed={!Object.keys(tag).length} aliases={['sound', 'footsteps', 'steps', 'hits', 'impact', 'loudness', 'pitch', 'softness', 'grass', 'gravel', 'wood', 'stone', 'metal', 'water', 'silent', 'mute']}>
+<Section variant="panel" label="Surface" closed={!Object.keys(tag).length} aliases={['sound', 'footsteps', 'steps', 'hits', 'impact', 'loudness', 'pitch', 'softness', 'grass', 'gravel', 'wood', 'stone', 'metal', 'water', 'sand', 'snow', 'dirt', 'glass', 'fabric', 'carpet', 'rubber', 'silent', 'mute']}>
 	<div class="ui-row items-center gap-2">
 		<span class="w-20 shrink-0 text-xs text-text-muted">Sounds like</span>
 		<ThemedSelect id="surface-type" {items} value={tag.type ?? 'auto'} onchange={(/** @type {string} */ v) => set({ type: v })} />
 	</div>
 	{#if heard !== 'silent'}
-		<div class="ui-row items-center gap-2">
+		{#if versions.length > 2}<div class="ui-row items-center gap-2">
 			<span class="w-20 shrink-0 text-xs text-text-muted">Version</span>
 			<ThemedSelect id="surface-version" items={versions} value={tag.version ?? ''} onchange={(/** @type {string} */ v) => set({ version: v || null })} />
-		</div>
+		</div>{/if}
 		{#each OWN as { key, label, title } (key)}
 			<div class="ui-row items-center gap-2">
 				<span class="w-20 shrink-0 text-xs text-text-muted">{label}</span>

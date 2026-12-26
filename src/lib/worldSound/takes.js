@@ -1,6 +1,7 @@
 // WORLD SOUNDS: the takes (sources and licences: SOURCES.md), in four files. `base` = recordings of grass, wood and stone, fetched
 // when a scene with sounds starts to play; `recorded` (gravel, metal, water), `wood` (generated wood, the best one) and `generated` (the other
 // five) only when a step or a hit asks for that version. Each is fetched and decoded once.
+import { versionsOf } from './surfaces.js';
 import base from './takes.mp3?url';
 import recorded from './takes-recorded.mp3?url';
 import wood from './takes-wood.mp3?url';
@@ -109,6 +110,7 @@ const CLICK_AT = 0.05;
 
 /** the file the takes of a surface are in, '' = it is made, not played @param {string} surface @param {string} version one of VERSIONS (surfaces.js) @returns {Pack | ''} */
 export function packOf(surface, version) {
+	if (versionsOf(surface).length < 2) return '';
 	if (version === 'generated') return surface === 'wood' ? 'wood' : 'generated';
 	if (surface in TAKES.base) return 'base';
 	return version === 'recorded' ? 'recorded' : '';

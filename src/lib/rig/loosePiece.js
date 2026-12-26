@@ -4,9 +4,9 @@
 // far as that does not pull it out of shape in the test poses (bendMend).
 
 /** how much of its own skin each point takes, the rest is the average: tried from the most */
-const BEND = [0.7, 0.5, 0.3, 0.15, 0];
-/** no two points of a piece may be pulled further apart than this many times */
-const MOST = 1.8;
+const BEND = [0.5, 0.35, 0.2, 0.1, 0];
+/** no two points of a piece may be pulled further apart than this many times, or pressed closer than this share: it crumples */
+const MOST = 1.8, LEAST = 0.5;
 /** skin that is this much alike under all of a piece can not pull it */
 const ALIKE = 0.02;
 
@@ -31,8 +31,8 @@ export function loosePiece({ Q, B, cur, poses, held }) {
 			for (let j = 0; j < row.length; j++) if (row[j] > 1e-4) for (let p = 0, b = j * 12; p < N; p++) { const M = poses[p], o = (i * N + p) * 3; for (let k = 0; k < 3; k++) X[o + k] += row[j] * (M[b + k] * x + M[b + 3 + k] * y + M[b + 6 + k] * z + M[b + 9 + k]); }
 		});
 		for (let a = 0; a < v.length; a++) for (let c = a + 1; c < v.length; c++) {
-			const s = v[a] * 3, t = v[c] * 3, most = ((Q[s] - Q[t]) ** 2 + (Q[s + 1] - Q[t + 1]) ** 2 + (Q[s + 2] - Q[t + 2]) ** 2) * MOST * MOST;
-			for (let p = 0; p < N; p++) { const o = (a * N + p) * 3, q = (c * N + p) * 3; if ((X[o] - X[q]) ** 2 + (X[o + 1] - X[q + 1]) ** 2 + (X[o + 2] - X[q + 2]) ** 2 > most) return true; }
+			const s = v[a] * 3, t = v[c] * 3, d = (Q[s] - Q[t]) ** 2 + (Q[s + 1] - Q[t + 1]) ** 2 + (Q[s + 2] - Q[t + 2]) ** 2;
+			for (let p = 0; p < N; p++) { const o = (a * N + p) * 3, q = (c * N + p) * 3; const e = (X[o] - X[q]) ** 2 + (X[o + 1] - X[q + 1]) ** 2 + (X[o + 2] - X[q + 2]) ** 2; if (e > d * MOST * MOST || e < d * LEAST * LEAST) return true; }
 		}
 		return false;
 	};

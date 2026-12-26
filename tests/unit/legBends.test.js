@@ -86,8 +86,11 @@ describe('a leg that bends', () => {
 			const cur = Float32Array.from([0, 0, 0, 0, 1, 0, 0, 1]), done = loosePiece({ Q, B: 2, cur, poses: [far(d)], held: (v) => cur.subarray(v * 2, v * 2 + 2) })([0, 1], under);
 			return { done, bend: cur[3] - cur[1] };
 		};
-		expect(lie(1, [2, 3]).bend).toBeCloseTo(0.7, 5);
-		expect(lie(2, [2, 3]).bend).toBeCloseTo(0.3, 5);
+		expect(lie(1, [2, 3]).bend).toBeCloseTo(0.5, 5);
+		expect(lie(3, [2, 3]).bend).toBeCloseTo(0.2, 5);
+		// pressed together is as bad as pulled apart
+		expect(lie(-0.8, [2, 3]).bend).toBeCloseTo(0.5, 5);
+		expect(lie(-2, [2, 3]).bend).toBeCloseTo(0.2, 5);
 		expect(lie(20, [2, 3]).bend).toBeCloseTo(0, 5);
 		expect(lie(1, [-1, -1])).toEqual({ done: false, bend: 0 });
 	});

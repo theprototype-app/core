@@ -1,4 +1,4 @@
-// @ts-nocheck — plain fixtures; the code under test is typed
+// @ts-nocheck: plain fixtures; the code under test is typed
 // light-add-freeze: a light that is added is kept out of the DRAWING (its layers.test answers no)
 // until the programs for the scene with it are made beside the drawing; then it is let in for
 // good. Late, failed, removed, a scene opening or a frame-by-frame video: let in at once.

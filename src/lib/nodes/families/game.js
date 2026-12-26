@@ -97,8 +97,10 @@ export default {
 							? { ...overlay.game, state: 'menu', startedAt: 0, outcome: '' }
 							: { ...overlay.game, state, outcome };
 					if (!rt.sandboxedWrite(stamp)) {
-						if (data.reset) rt.resetGame();
-						else rt.setGameState(state, { outcome });
+						if (data.reset) {
+							rt.resetGame();
+							rt.fireRestart(stamp);
+						} else rt.setGameState(state, { outcome });
 					}
 				}
 			}

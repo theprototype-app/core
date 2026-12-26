@@ -4,7 +4,8 @@
 // The race is made, not waited for: B's page (a slowed CPU, so the load is long) starts the hop back when the host's last
 // beat has a set age, just before the 5 s after which the host counts as silent: that judgement then falls into the load.
 //   A (host) runs a walled arena; B hops Hub -> Arena at several such moments; then B runs the Hub alone and
-//   hops on to a walled scene nobody is in (it must have its walls there), and C joins while the host plays.
+//   hops on to a walled scene nobody is in (it must have its walls there), C joins while the host
+//   plays; last, a host that goes for good while its guest loads the scene.
 //   APP_URL=https://localhost:5802/ node tests/e2e/guest-hop-takeover.test.cjs
 const h = require('./helpers.cjs');
 
@@ -16,24 +17,25 @@ const state = (/** @type {any} */ P) =>
 		return { steps: read(p.simulating) === true, watches: read(p.remoteSimulating) ?? null, solids: p.playerWorldRuntime({ ask: false })?.world.colliders.len() ?? 0 };
 	});
 const play = (/** @type {any} */ P) => P.page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.isLocked.set(true));
+const ARENA = () => {
+	const s = /** @type {any} */ (window).__tp.test.v1;
+	const make = (/** @type {string} */ c, /** @type {[number, number, number]} */ at) => {
+		s.commandsHandler.sceneCommand(c);
+		let g; s.objectsGroup.subscribe((/** @type {any} */ v) => (g = v))();
+		const o = g.children[g.children.length - 1];
+		o.position.set(...at);
+		o.userData.physics = { mode: 'static' };
+		o.updateMatrixWorld(true);
+	};
+	for (const [c, at] of [['12 1.5 0.3', [0, 0.75, -6]], ['12 1.5 0.3', [0, 0.75, 6]], ['0.3 1.5 12', [-6, 0.75, 0]], ['0.3 1.5 12', [6, 0.75, 0]]]) make('/create Box ' + c, /** @type {any} */ (at));
+	s.scenePhysics.setScenePhysics({ ground: { enabled: true, height: 0 }, play: { grounded: true, spawn: { position: [0, 0.1, 4], yaw: 0 } } });
+};
 const small = { context: { viewport: { width: 800, height: 520 } } };
 
 h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A', small);
-	await A.page.evaluate(() => {
-		const s = /** @type {any} */ (window).__tp.test.v1;
-		const make = (/** @type {string} */ c, /** @type {[number, number, number]} */ at) => {
-			s.commandsHandler.sceneCommand(c);
-			let g; s.objectsGroup.subscribe((/** @type {any} */ v) => (g = v))();
-			const o = g.children[g.children.length - 1];
-			o.position.set(...at);
-			o.userData.physics = { mode: 'static' };
-			o.updateMatrixWorld(true);
-		};
-		for (const [c, at] of [['12 1.5 0.3', [0, 0.75, -6]], ['12 1.5 0.3', [0, 0.75, 6]], ['0.3 1.5 12', [-6, 0.75, 0]], ['0.3 1.5 12', [6, 0.75, 0]]]) make('/create Box ' + c, /** @type {any} */ (at));
-		s.scenePhysics.setScenePhysics({ ground: { enabled: true, height: 0 }, play: { grounded: true, spawn: { position: [0, 0.1, 4], yaw: 0 } } });
-	});
+	await A.page.evaluate(ARENA);
 	await A.page.waitForTimeout(500);
 	const B = await h.setupPage(browser, 'B', small);
 	await h.connect(B, A);
@@ -99,5 +101,43 @@ h.run(async () => {
 	await h.eventually(() => state(C), (/** @type {any} */ s) => s.watches === A.id && s.solids >= 5, 'C, who joined while the host plays, follows the host and has the walls', 20000);
 	h.check((await state(A)).steps && !lost.length, 'and the host still runs it');
 	h.check([A, B, C].every((P) => h.pageErrors(P).length === 0), 'no page error');
+	for (const P of [A, B, C]) await P.page.close();
+
+	// the host is gone for good while the guest's scene loads. 'closed' says goodbye; 'crashed' says nothing, its link looks
+	// open for seconds. 'visited' = the guest ran the Hub itself first, so it no longer follows the host when it lands.
+	for (const [how, visited] of /** @type {const} */ ([['closed', false], ['crashed', false], ['closed', true], ['crashed', true]])) {
+		const what = `${how}, the guest ${visited ? 'ran the Hub first' : 'was only just away'}`;
+		const H = await h.setupPage(browser, 'H', small);
+		await H.page.evaluate(ARENA);
+		await H.page.waitForTimeout(500);
+		const G = await h.setupPage(browser, 'G', small);
+		await h.connect(G, H);
+		await play(H);
+		await h.eventually(() => state(H), (/** @type {any} */ s) => s.steps, `premise: the new host runs the arena (${what})`, 30000);
+		const [home, away] = await G.page.evaluate(async () => { const l = /** @type {any} */ (window).__tp.test.v1.levels; return [await l.saveSceneAsLevel('Arena'), await l.newLevel('Hub')]; });
+		const hop = (/** @type {any} */ to, /** @type {string} */ name) => G.page.evaluate(([hash, n]) => /** @type {any} */ (window).__tp.test.v1.levels.travelToLevel(hash, n), [to.hash, name]);
+		await hop(home, 'Arena');
+		await play(G);
+		await h.eventually(() => state(G), (/** @type {any} */ s) => s.watches === H.id, 'premise: the guest follows it', 15000);
+		await hop(away, 'Hub');
+		await play(G);
+		if (visited) await h.eventually(() => state(G), (/** @type {any} */ s) => s.steps, 'premise: the guest runs the Hub', 20000);
+		const slow = await G.page.context().newCDPSession(G.page);
+		await slow.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+		// the load says itself when it is under way; the host goes then
+		const under = G.page.evaluate(() => new Promise((r) => { const s = /** @type {any} */ (window).__tp.test.v1.sceneLoader.sceneLoad; let off = () => {}; off = s.subscribe((/** @type {any} */ v) => { if (v) { setTimeout(() => off()); r(true); } }); }));
+		const landed = hop(home, 'Arena');
+		await under;
+		if (how === 'closed') await H.page.close();
+		else void (await H.page.context().newCDPSession(H.page)).send('Page.crash').catch(() => {});
+		const during = await G.page.evaluate(() => { let v; /** @type {any} */ (window).__tp.test.v1.sceneLoader.sceneLoad.subscribe((/** @type {any} */ x) => (v = x))(); return !!v; });
+		console.log(`  the host was gone ${during ? 'while the guest still loaded' : 'just after the load'} (${what})`);
+		h.check((await landed) === true, `the guest lands in the arena (${what})`);
+		await slow.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+		await play(G);
+		await h.eventually(() => state(G), (/** @type {any} */ s) => s.steps && s.solids >= 5, `the host ${what}: the guest runs the arena and has its walls`, 30000);
+		h.check(h.pageErrors(G).length === 0, 'no page error at the guest');
+		await G.page.close();
+	}
 	await h.finish(browser);
 });

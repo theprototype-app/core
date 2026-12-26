@@ -2866,6 +2866,7 @@ export function applySimulate(data) {
 		noteRun(movable.map(([uuid]) => ({ object: root?.getObjectByProperty('uuid', uuid) })), data?.handoff === true || verdict === 'yield');
 	}
 	remoteSimulating.set(data?.running ? theirs : null);
+	arrivalWaits = false;
 	queryOwnerLeft = false; // mac-play-walls-guest: a run started or stopped — the query world follows it again
 	remoteSimPaused.set(!!(data?.running && data?.paused));
 	// a finished run must not leave an interpolation half-applied
@@ -3152,7 +3153,7 @@ export function physicsPeerDisconnected(peerId) {
 		remoteSimPaused.set(false);
 		import('./moveSmoothing').then((m) => m.clearMoveSmoothing()).catch(() => {});
 		armSuccession(peerId, false, false, paused); // mac-play-sim-successor: one remaining player takes the run over
-	}
+	} else if (arrivalWaits) void arriveInScene();
 	// B5: drop that peer's grab claim, or their crate stays theirs forever
 	bodies.forEach((entry) => {
 		if (entry.holdPeer === peerId) entry.holdPeer = null;
@@ -3338,6 +3339,8 @@ function decideSuccession() {
 
 /** counts the scenes this page replaced: a start that was on its way when one went away starts nothing */
 let sceneRuns = 0;
+/** a take-over is starting its run */
+let takingOver = false;
 /**
  * A scene is being replaced here: its run ends quietly (no settling moves, no undo step), and so does a run that is only on
  * its way. A guest alone in one scene takes the run over there; before, a hop back to the host's scene could overtake that
@@ -3345,9 +3348,28 @@ let sceneRuns = 0;
  */
 export function endRunForScene() {
 	sceneRuns++;
+	arrivalWaits = false;
 	if (succession) clearTimeout(succession.timer);
 	succession = null;
 	if (get(simulating)) stopSimulation({ yielded: true });
+}
+/** we came into a scene somebody here may run, and have not heard who does */
+let arrivalWaits = false;
+/**
+ * This peer travelled into a scene; the load ended the run of the one it left. With somebody here who may run this one,
+ * their word decides. Alone, nobody else will ever start it, and a player still in Play stood there with no walls and no
+ * ground: it starts as pressing Play here starts it. Asked again when somebody leaves before that word came (their link can
+ * look open for seconds after their page is gone).
+ */
+export async function arriveInScene() {
+	const scene = sceneRuns;
+	const [{ sameRoomOrUnknown }, { simOnArrival }] = await Promise.all([import('./peerScenes'), import('./playMode')]);
+	if (scene !== sceneRuns) return;
+	arrivalWaits = false;
+	if (get(simulating) || get(remoteSimulating) || succession || takingOver) return;
+	const conns = /** @type {any} */ (get(peers))?.connections ?? {};
+	arrivalWaits = Object.keys(conns).some((id) => conns[id]?.open && sameRoomOrUnknown(id));
+	if (!arrivalWaits) simOnArrival();
 }
 // a load that ended starts the watch on the stepper afresh: what was not heard in another scene, or while the page was busy
 // loading, says nothing about the one that runs this scene
@@ -3358,6 +3380,7 @@ sceneLoad.subscribe((job) => {
 /** we are the pick: the run carries on here from the state the stream left us @param {NonNullable<typeof succession>} s */
 function takeOver(s) {
 	const scene = sceneRuns;
+	takingOver = true;
 	const velocities = successionVelocities();
 	runPoses.clear();
 	takeOverCount++;
@@ -3383,7 +3406,8 @@ function takeOver(s) {
 					if (get(simulating) && peer?.peer?.id) peer.send({ type: 'simulate', running: true, paused: get(simPaused), epoch: myEpoch, handoff: true });
 				}, ms);
 		})
-		.catch((error) => console.warn('taking the game over failed', error));
+		.catch((error) => console.warn('taking the game over failed', error))
+		.finally(() => (takingOver = false));
 }
 
 /** a peer's run start was adopted here: if the peer we watched before is gone (or we knew the stepper left),

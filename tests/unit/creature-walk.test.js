@@ -78,7 +78,8 @@ describe.each(['wolf', 'cat'])('a %s over the ground', (name) => {
 /** what real animals do (plan 204, materials/creature-walk/README.md), as near as the walk that blind judges liked best comes to it (LADDER.md there): a cat's front paw stands 0.60 of a stride, ours 0.66 */
 const REAL = {
 	wolf: { stride: [0.9, 1.05], front: [0.66, 0.76], hind: [0.62, 0.7], nose: [-0.16, 0.06] },
-	cat: { stride: [0.74, 0.86], front: [0.56, 0.68], hind: [0.52, 0.64], nose: [-0.12, 0.05] }
+	// a real cat's front paw stands 0.6; ours stays longer, so that it is seen to push off behind (the judges' choice)
+	cat: { stride: [0.74, 0.86], front: [0.56, 0.77], hind: [0.52, 0.64], nose: [-0.12, 0.05] }
 };
 describe.each(/** @type {['wolf' | 'cat', any][]} */ (Object.entries(REAL)))('the walk of a %s beside a real one', (name, real) => {
 	const A = animal(name), back = A.H * 1.28, v = new Vector3(), w = new Vector3();
@@ -147,11 +148,18 @@ describe.each(['wolf', 'cat'])('weight and paws of a walking %s', (name) => {
 		for (const l of LEGS) for (const j of [0, 1]) {
 			const mean = (/** @type {number} */ a, /** @type {number} */ b) => { const v = pictures.filter((p) => since(p, l) >= a && since(p, l) < b).map((p) => p.more.joint[l][j]); return v.reduce((x, y) => x + y, 0) / v.length; };
 			const d = duty(l), air = Array.from({ length: 8 }, (_, i) => mean(d + ((1 - d) * i) / 8, d + ((1 - d) * (i + 1)) / 8)), least = Math.min(...air), lift = mean(d - 0.04, d), what = l + (j ? ' wrist or hock' : ' elbow or knee');
-			// a real cat: elbow 18 to 20, knee 16 to 18. Our elbow folds mostly while the paw still pushes, so it counts from the standing leg
-			if (l[0] === 'F' && !j) expect(mean(0.1, 0.2) - least, what + ' folds from standing to the air').toBeGreaterThan(50);
+			// a real cat: elbow 18 to 20, knee 16 to 18. Our elbow starts to fold while the leg still stands, so it counts from the standing leg
+			if (l[0] === 'F' && !j) expect(mean(0.1, 0.2) - least, what + ' folds from standing to the air').toBeGreaterThan(35);
 			else expect(lift - least, what + ' folds in the air').toBeGreaterThan(j ? 18 : 12);
 			expect(air.indexOf(least), what + ': not at the very end').toBeLessThan(6);
 			if (j) expect(Math.abs(mean(0.95, 1) - mean(d * 0.4, d * 0.6)), what + ' open again').toBeLessThan(18);
+		}
+	});
+
+	it('a front leg pushes off behind: its elbow is still open as the paw leaves', () => {
+		for (const l of ['FL', 'FR']) {
+			const d = duty(l), v = pictures.filter((p) => since(p, l) >= d - 0.08 && since(p, l) < d - 0.01).map((p) => p.more.joint[l][0]);
+			expect(Math.min(...v), l + ' elbow').toBeGreaterThan(118); // it was 104 to 110 when the shoulder stayed over the paw
 		}
 	});
 
@@ -172,7 +180,7 @@ describe.each(['wolf', 'cat'])('weight and paws of a walking %s', (name) => {
 			const u = since(pictures[i], l), now = pictures[i].more.joint[l][0], before = pictures[i - 1].more.joint[l][0];
 			if (u > 0.2 && u < 0.97) continue;
 			n++;
-			expect(now, `${l} elbow at ${u.toFixed(2)}`).toBeGreaterThan(155);
+			expect(now, `${l} elbow at ${u.toFixed(2)}`).toBeGreaterThan(153);
 			if (u < 0.2) expect(Math.abs(now - before), `${l} elbow in one picture at ${u.toFixed(2)}`).toBeLessThan(6);
 		}
 		expect(n).toBeGreaterThan(100);

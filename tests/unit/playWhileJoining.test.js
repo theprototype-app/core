@@ -49,6 +49,28 @@ it('a host that never answers does not hold the press for ever', () => {
 	vi.advanceTimersByTime(8200);
 	expect(get(isLocked)).toBe(true);
 });
+it('a scene that never finishes: a second press starts with what is here', () => {
+	loading.set(['a', 'b']);
+	requestPlay();
+	vi.advanceTimersByTime(20000);
+	expect(get(isLocked)).toBe(null);
+	requestPlay();
+	expect(get(isLocked)).toBe(true);
+	isLocked.set(null);
+	loading.set([]);
+	vi.advanceTimersByTime(1000);
+	expect(get(isLocked)).toBe(null); // the first press is spent
+});
+it('leaving the session drops the waiting press', () => {
+	loading.set(['a']);
+	requestPlay();
+	sessionHost.set(null);
+	loading.set([]);
+	vi.advanceTimersByTime(1000);
+	expect(get(isLocked)).toBe(null);
+	requestPlay();
+	expect(get(isLocked)).toBe(true);
+});
 it('the host itself does not wait for a guest it asked', () => {
 	sessionHost.set('me');
 	noteSnapshotAsked('guest');

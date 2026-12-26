@@ -436,7 +436,9 @@ function startPlay(opts) {
 
 /** how long a press waits for a host that has not begun to answer (one that withholds its scene never does) */
 const HOST_ANSWER_WAIT = 8000;
-/** the press that waits for the scene @type {ReturnType<typeof setInterval> | null} */
+/** a double click is one press; a later one means "start now" */
+const SECOND_PRESS_MS = 1000;
+/** the press that waits for the scene @type {{timer: ReturnType<typeof setInterval>, at: number} | null} */
 let sceneWait = null;
 
 /** the host was asked for its objects and has not begun to send them */
@@ -448,19 +450,30 @@ const sceneStillComing = () => get(loading).length > 0 || hostNotAnswered();
  * A guest's Play in the first moments of a join started the round on half a scene: On Play start fired and Spawn dealt
  * before their objects were here, so the round never ran. The press is kept and played once the scene is in. (Not the
  * XR press: a headset session is granted only inside its gesture.) A batch that stops coming closes itself.
+ * The way out of a scene that never finishes: a second press starts with what is here. Leaving the session (or losing
+ * its host) drops the press.
  * @param {{flat?: boolean, asIs?: boolean}} opts
  */
 function playWhenHere(opts) {
-	if (sceneWait) return;
-	const pressedAt = Date.now();
-	showToast('The scene is still arriving. Play starts when it is here.');
-	sceneWait = setInterval(() => {
-		const waiting = get(loading).length > 0 || (hostNotAnswered() && Date.now() - pressedAt < HOST_ANSWER_WAIT);
-		if (waiting && get(isLocked) === null) return;
-		clearInterval(/** @type {any} */ (sceneWait));
+	const endWait = () => {
+		clearInterval(sceneWait?.timer);
 		sceneWait = null;
-		if (get(isLocked) === null) startPlay(opts);
+	};
+	if (sceneWait) {
+		if (Date.now() - sceneWait.at < SECOND_PRESS_MS) return;
+		endWait();
+		return startPlay(opts);
+	}
+	const at = Date.now();
+	const host = get(sessionHost);
+	showToast('The scene is still arriving. Play starts when it is here. Press Play again to start now.');
+	const timer = setInterval(() => {
+		if (get(isLocked) !== null || (host && !get(sessionHost))) return endWait();
+		if (get(loading).length > 0 || (hostNotAnswered() && Date.now() - at < HOST_ANSWER_WAIT)) return;
+		endWait();
+		startPlay(opts);
 	}, 100);
+	sceneWait = { timer, at };
 }
 
 /**

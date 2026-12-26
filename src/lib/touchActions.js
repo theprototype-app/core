@@ -186,7 +186,7 @@ const FLY_ACTIONS = new Set(['up', 'down']);
  * @param {{declared?: TouchDeclaration[], walk?: boolean, fly?: boolean, canFly?: boolean, keyCodes?: string[]}} input
  * @returns {TouchControlsSpec}
  */
-export function resolveTouchControls({ declared = [], walk = false, fly = false, canFly = true, keyCodes = [] } = {}) {
+export function resolveTouchControls({ declared = [], walk = false, fly = false, canFly = true, keyCodes = [], walkStick = true } = {}) {
 	/** @type {TouchAction[]} */
 	const actions = [];
 	const add = (/** @type {TouchAction | null} */ a) => {
@@ -197,7 +197,8 @@ export function resolveTouchControls({ declared = [], walk = false, fly = false,
 	let preset = withPreset?.preset || (declared.length ? 'custom' : walk ? 'platformer' : fly && canFly ? 'fly' : 'explore');
 	if (preset === 'fly' && !canFly) preset = 'explore';
 	const frame = TOUCH_PRESETS[preset] ?? TOUCH_PRESETS.custom;
-	let stick = frame.stick;
+	// the scene's own switch; a module that asks for the stick by name still gets it (it reads it itself)
+	let stick = frame.stick && walkStick;
 	let look = frame.look;
 	for (const d of declared) {
 		if (typeof d.stick === 'boolean') stick = d.stick;

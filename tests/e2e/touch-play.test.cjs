@@ -314,5 +314,18 @@ h.run(async () => {
 	await A.page.locator('#play-exit').click();
 	await h.eventually(() => lockedState(A.page), (v) => v !== true, 'and the ✕ still exits');
 
+	// ---- 9. the scene switches the walk stick off: the left half looks too --------
+	await A.page.evaluate(() => window.__tp.test.v1.scenePhysics.setScenePhysics({ play: { walkStick: false } }));
+	await A.page.locator('#ps-play').click();
+	await h.eventually(() => lockedState(A.page), (v) => v === true, 'play re-enters with the scene\'s stick off');
+	const beforeOff = await rig(A.page);
+	await gesture(A.page, cdp, [[L, midY], [L + 30, midY], [L + 70, midY], [L + 110, midY]], { stepMs: 25, holdMs: 500 });
+	await A.page.waitForTimeout(250);
+	const afterOff = await rig(A.page);
+	h.check(dist(beforeOff, afterOff) < 0.05, `no stick: a left-half drag does not walk (${dist(beforeOff, afterOff).toFixed(4)} units)`);
+	h.check(turn(beforeOff, afterOff) > 0.05, `it looks around (${turn(beforeOff, afterOff).toFixed(4)} rad)`);
+	await A.page.locator('#play-exit').click();
+	await h.eventually(() => lockedState(A.page), (v) => v !== true, 'and leaves Play');
+
 	await h.finish(browser);
 });

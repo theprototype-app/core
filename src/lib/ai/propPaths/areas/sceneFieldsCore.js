@@ -52,6 +52,7 @@ export const SCENE_PLAY_FIELDS = Object.freeze([
 	{ path: 'play.flying', label: 'Flying (off = players walk, allowed, removed = even if a game module asks)', type: 'enum', options: ['off', 'allowed', 'removed'] },
 	{ path: 'play.simOnPlay', label: 'Start the simulation when play mode opens', type: 'bool' },
 	{ path: 'play.walker', label: 'Walk with gravity, jumps and steps with no Character Controller (the default walker; on for new scenes)', type: 'bool' },
+	{ path: 'play.walkStick', label: 'Walk stick on touch screens (off = the whole screen looks around and taps)', type: 'bool' },
 	{ path: 'play.worldSounds', label: 'Steps and hits make sounds (by the surface of each thing: surface.type; on for new scenes)', type: 'bool' },
 	...SOUND_FIELDS,
 	{ path: 'play.banner.mode', label: 'Playing banner (hint = "Playing · Press Esc to stop")', type: 'enum', options: ['hint', 'hide', 'custom'] },
@@ -277,6 +278,7 @@ export function playPartial(play, values) {
 		else if (path === 'play.banner.text') {
 			if (!values.has('play.banner.mode')) out.banner = { mode: 'custom', text: value };
 		} else if (path === 'play.walker') out.walker = value === true;
+		else if (path === 'play.walkStick') out.walkStick = value !== false;
 		else if (path === 'play.worldSounds') out.worldSounds = value === true;
 		else if (path.startsWith('play.soundSet.')) {
 			const [, , part, key] = path.split('.');

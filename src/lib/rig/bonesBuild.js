@@ -31,8 +31,11 @@ import { isViewer } from '../objectPermissions';
 import { whileAsking } from '../askWait.js';
 import { ownerOf } from '../agent/confirmCore.js';
 import { APP_VERSION } from '../version';
-import { boneListOf, normalizeBones, restLocals, bonesInBox, partWeights, builtBonesRow, clampBlend, mouthOf, toLocalBones, toLocalMouth, usesBody, looseParts, BLEND_DEFAULT } from './bonesCore.js';
+import { boneListOf, normalizeBones, builtBonesRow, clampBlend, mouthOf, toLocalBones, toLocalMouth, usesBody, looseParts, BLEND_DEFAULT } from './bonesCore.js';
 import { bodyTooBig } from './bodyJob.js';
+import { NO_FIT } from './legCheck.js';
+import { halvesOf } from './halfBones.js';
+import { buildRig, rigToGlb } from './bonesRig.js';
 import { copiesOf, shapesAsPoints, shapesFromPoints, sourcesOf, stampOf, withLookNow } from './bonesCopies.js';
 
 /** @typedef {import('./bonesCore.js').Bone} Bone */
@@ -127,7 +130,7 @@ export function tooBig(meshes) {
 /**
  * The copies as ONE body: the mouth cut, its lining added, `skin` weights on each. A mesh with several material slots
  * becomes one copy per slot (the cut gives triangles new places, a slot is a run of them).
- * @param {any[]} copies @param {Bone[]} bones @param {{mouth?: any, softness?: number, extra?: Record<string, any>}} opts
+ * @param {any[]} copies @param {Bone[]} bones @param {{mouth?: any, softness?: number, extra?: Record<string, any>, halves?: number[]}} opts
  */
 async function weighCopies(copies, bones, opts) {
 	const list = copies.map(shapesAsPoints).flatMap((c) => {
@@ -156,7 +159,7 @@ async function weighCopies(copies, bones, opts) {
 		attributes: Object.fromEntries(Object.entries(c.geo.attributes).map(([k, a]) => [k, { array: floatsOf(a), size: /** @type {any} */ (a).itemSize }]))
 	}));
 	const body = await weighBody(
-		{ parts, bones: bones.map((b) => ({ ...b, ...(opts.extra?.[b.name] ?? {}) })), mouth: opts.mouth ?? null, softness: opts.softness },
+		{ parts, bones: bones.map((b) => ({ ...b, ...(opts.extra?.[b.name] ?? {}) })), mouth: opts.mouth ?? null, softness: opts.softness, halves: opts.halves },
 		parts.flatMap((p) => [...Object.values(p.attributes).map((a) => a.array.buffer), ...(p.index ? [p.index.buffer] : [])])
 	);
 	const weighed = body.parts.map((p, i) => {
@@ -168,100 +171,13 @@ async function weighCopies(copies, bones, opts) {
 		geo.computeVertexNormals();
 		return { from: 'Mouth', lining: true, geo, skin, material: new THREE.MeshStandardMaterial({ name: 'Mouth', vertexColors: true, roughness: 0.45, side: THREE.DoubleSide }), castShadow: false, receiveShadow: true };
 	});
-	return { weighed, stray: body.stray.map((s) => ({ part: String(list[s.part]?.from ?? 'Mouth'), at: s.at })) };
+	return { weighed, halves: body.halves, stray: body.stray.map((s) => ({ part: String(list[s.part]?.from ?? 'Mouth'), at: s.at })) };
 }
 
 /** the clips of `uuid` when every track is a shape-key weight (a face clip moves no part: bones may join it) @param {string} uuid */
 function shapeClipsOf(uuid) {
 	const clips = hasAnimatedImport(uuid) ? modelFileClips(uuid) : [];
 	return clips.length && clips.every((/** @type {any} */ c) => c.tracks.length && c.tracks.every((/** @type {any} */ t) => /\.morphTargetInfluences(\[|$)/.test(t.name))) ? clips : [];
-}
-
-/**
- * Build the rigged copy (pure three: nothing in the scene changes).
- * @param {any[]} copies copiesOf(), some with `skin` weights already (weighCopies)
- * @param {Bone[]} bones normalized, in root-local space
- * @param {{blend?: number, parts?: Record<string, string[]>}} [opts] parts = mesh name -> the bones it may follow
- */
-export function buildRig(copies, bones, opts = {}) {
-	const index = new Map(bones.map((b, i) => [b.name, i]));
-	const locals = restLocals(bones);
-	const nodes = bones.map((b, i) => {
-		const bone = new THREE.Bone();
-		bone.name = b.name;
-		bone.position.fromArray(locals[i]);
-		return bone;
-	});
-	/** @type {any[]} */
-	const tops = [];
-	bones.forEach((b, i) => (b.parent >= 0 ? nodes[b.parent].add(nodes[i]) : tops.push(nodes[i])));
-	const holder = new THREE.Group();
-	tops.forEach((t) => holder.add(t));
-	holder.updateMatrixWorld(true);
-	const skeleton = new THREE.Skeleton(nodes);
-	/** @type {any[]} */
-	const parts = [];
-	/** @type {{part: string, vertices: number, bones: string[]}[]} */
-	const report = [];
-	const lead = bones.map(() => 0);
-	const usedNames = new Set();
-	for (const src of copies) {
-		const geo = src.geo;
-		const pos = geo.attributes.position;
-		const positions = pos.isInterleavedBufferAttribute || !(pos.array instanceof Float32Array) || pos.array.length !== pos.count * 3 ? Float32Array.from({ length: pos.count * 3 }, (_, i) => pos.getComponent(Math.floor(i / 3), i % 3)) : pos.array;
-		geo.computeBoundingBox();
-		const box = { min: geo.boundingBox.min.toArray(), max: geo.boundingBox.max.toArray() };
-		// a part may not share a bone's name ("head" the mesh and "head" the bone): the loader would
-		// rename one of them and a track, a constraint or api.bone('head') could land on the mesh
-		let name = src.from || 'part';
-		if (index.has(name)) name += 'Mesh';
-		while (usedNames.has(name) || index.has(name)) name += '_';
-		usedNames.add(name);
-		const pinned = opts.parts?.[src.from];
-		/** @type {number[] | null} */
-		let allowed = null;
-		if (src.skin) allowed = [...new Set(src.skin.skinIndex.filter((/** @type {number} */ _, /** @type {number} */ i) => src.skin.skinWeight[i] > 0))].sort((a, b) => a - b);
-		else if (Array.isArray(pinned)) allowed = /** @type {number[]} */ (pinned.map((n) => index.get(String(n))).filter((i) => i !== undefined));
-		else if (copies.length > 1) allowed = bonesInBox(box, bones);
-		if (allowed && !allowed.length) allowed = null;
-		const w = src.skin ? { ...src.skin, perBone: leadOf(src.skin, bones.length) } : partWeights({ positions, index: geo.index ? geo.index.array : null }, bones, { blend: opts.blend, allowed });
-		w.perBone.forEach((/** @type {number} */ n, /** @type {number} */ i) => (lead[i] += n));
-		geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(w.skinIndex, 4));
-		geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(w.skinWeight, 4));
-		const mesh = new THREE.SkinnedMesh(geo, src.material);
-		mesh.name = name;
-		mesh.castShadow = src.castShadow;
-		mesh.receiveShadow = src.receiveShadow;
-		mesh.bind(skeleton, new THREE.Matrix4());
-		if (src.shapes) {
-			mesh.morphTargetDictionary = { ...src.shapes.names };
-			mesh.morphTargetInfluences = [...src.shapes.weights];
-		}
-		parts.push(mesh);
-		report.push({ part: name, vertices: pos.count, bones: (allowed ?? bones.map((_, i) => i)).map((i) => bones[i].name) });
-	}
-	return { tops, parts, skeleton, report, lead: Object.fromEntries(bones.map((b, i) => [b.name, lead[i]])) };
-}
-
-/** how many points each bone leads @param {{skinIndex: Uint16Array, skinWeight: Float32Array}} skin @param {number} n */
-function leadOf(skin, n) {
-	const out = new Array(n).fill(0);
-	for (let v = 0; v < skin.skinWeight.length; v += 4) {
-		let b = 0;
-		for (let k = 1; k < 4; k++) if (skin.skinWeight[v + k] > skin.skinWeight[v + b]) b = k;
-		out[skin.skinIndex[v + b]]++;
-	}
-	return out;
-}
-
-/** the rig as .glb bytes @param {{tops: any[], parts: any[]}} rig @param {any[]} [animations] @returns {Promise<ArrayBuffer>} */
-export async function rigToGlb(rig, animations = []) {
-	const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
-	const scene = new THREE.Scene();
-	for (const t of rig.tops) scene.add(t);
-	for (const p of rig.parts) scene.add(p);
-	scene.updateMatrixWorld(true);
-	return /** @type {ArrayBuffer} */ (await new Promise((resolve, reject) => new GLTFExporter().parse(scene, (/** @type {any} */ b) => resolve(b), reject, { binary: true, onlyVisible: false, animations })));
 }
 
 /**
@@ -344,7 +260,7 @@ export async function createBones(args, opts = {}) {
 		if (!skin.length) return { error: 'parts pins every part: nothing is left to weigh as one body' };
 		try {
 			// what the person does while the worker runs is a step of their own, not a part of this call's
-			const { weighed, stray: loose } = await whileAsking(() => weighCopies(skin, bones, { mouth, extra: list.extra, softness: args.blend === undefined ? undefined : (0.9 * blend) / BLEND_DEFAULT }), ownerOf(opts.owner));
+			const { weighed, stray: loose, halves } = await whileAsking(() => weighCopies(skin, bones, { mouth, extra: list.extra, softness: args.blend === undefined ? undefined : (0.9 * blend) / BLEND_DEFAULT, halves: halvesOf(bones) }), ownerOf(opts.owner));
 			stray = loose;
 			if (mouth && !weighed.some((c) => c.lining)) return { error: 'mouth: no skin crosses the line from corner to lip, so nothing was cut. Check the two points, or give cut: false when the model has an open mouth.' };
 			// the look as AUTHORED: parked, or a shader graph's or an animation's look of this frame is baked in
@@ -355,9 +271,10 @@ export async function createBones(args, opts = {}) {
 			} finally {
 				unparkLook();
 			}
-			rig = buildRig(dressed, bones, { blend, parts });
+			rig = buildRig(dressed, bones, { blend, parts, halves });
 		} catch (error) {
-			return { error: 'Could not weigh the skin: ' + String(/** @type {any} */ (error)?.message ?? error) };
+			const said = String(/** @type {any} */ (error)?.message ?? error);
+			return { error: said.startsWith(NO_FIT) ? said : 'Could not weigh the skin: ' + said };
 		}
 	}
 	/** @type {ArrayBuffer} */

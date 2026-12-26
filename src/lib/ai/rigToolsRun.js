@@ -25,6 +25,7 @@ import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '../history
 import { lockSkip } from './lockNote.js';
 import { RIG_KINDS, RIG_MAX_PER_CALL } from './rigTools.js';
 import { planWalk } from '../rig/walkPreset.js';
+import { followsOf } from '../rig/halfMark.js';
 import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 
 /** tool kind → stored kind */
@@ -117,7 +118,7 @@ export function partsOf(o) {
 	const parts = [];
 	const seen = new Set();
 	o?.traverse?.((/** @type {any} */ n) => {
-		if (n === o || !n.name || seen.has(n.name) || isHelper(n)) return;
+		if (n === o || !n.name || seen.has(n.name) || isHelper(n) || followsOf(n)) return;
 		seen.add(n.name);
 		(n.isBone ? bones : parts).push(n.name);
 	});

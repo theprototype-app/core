@@ -174,9 +174,9 @@ function boneSegments(mesh) {
 		new THREE.Vector3().setFromMatrixPosition(inv.clone().invert())
 	);
 	return bones.map((/** @type {any} */ b, /** @type {number} */ i) => {
-		if (NOT_DEFORMING.test(b.name)) return null;
+		if (!b.isBone || NOT_DEFORMING.test(b.name)) return null; // a helper that turns half (halfLive.js) is no bone
 		const kids = bones
-			.map((/** @type {any} */ c, /** @type {number} */ j) => (c.parent === b ? j : -1))
+			.map((/** @type {any} */ c, /** @type {number} */ j) => (c.parent === b && c.isBone ? j : -1))
 			.filter((/** @type {number} */ j) => j >= 0);
 		const head = heads[i];
 		let tail;

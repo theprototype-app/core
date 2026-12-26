@@ -5,6 +5,8 @@ paths:
   - "src/lib/rig/bonesCore.js"
   - "src/lib/rig/bodyJob.js"
   - "src/lib/rig/bodyWeights.js"
+  - "src/lib/rig/bendMend.js"
+  - "src/lib/rig/headStiff.js"
   - "src/lib/rig/bodyShape.js"
   - "src/lib/rig/guessPoints.js"
   - "src/lib/rig/guessFor.js"

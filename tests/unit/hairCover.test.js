@@ -115,6 +115,26 @@ describe('long hair in the Cinematic view', () => {
 		expect(wgsl(bare, h.mesh.geometry).fragment).toContain('vHairT');
 		h.dispose();
 	});
+	// a short straight cut was a bare painted cap: 0 turns, 0 / 0, and no corner of any hair had a place
+	it('hair without waves is drawn: nothing is divided by its turns, which are 0', () => {
+		for (const lines of [false, true]) {
+			const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 8), new THREE.MeshStandardMaterial());
+			const h = growHair(m, m, hairOf({ length: 0.2, density: 0, curl: 0 }), 'quest', 1);
+			h.mesh.onBeforeRender({ getRenderTarget: () => null, getDrawingBufferSize: (v) => v.set(500, 500) }, null, new THREE.PerspectiveCamera());
+			expect(h.mesh.strandUniforms.hsForm.value.w).toBe(0); // the premise
+			const { wide, ...nodes } = strandNodes({ W, T }, h.mesh.strandUniforms, lines);
+			Object.assign(h.mesh.material, nodes);
+			const { vertex } = wgsl(h.mesh.material, h.mesh.geometry);
+			const at = vertex.split('\n').filter((l) => l.includes('12.5664'));
+			expect(at.length).toBeGreaterThan(0);
+			for (const l of at) {
+				const by = l.split(/\/\s*/).filter((x) => /^\(*[^/]*12\.5664/.test(x));
+				expect(by.length).toBeGreaterThan(0);
+				for (const x of by) expect(x.slice(0, x.indexOf('12.5664'))).toMatch(/max\s*\(/);
+			}
+			h.dispose();
+		}
+	});
 	it('every light passes the hairs in the way, as in the standard view', () => {
 		const h = grown();
 		Object.assign(h.mesh.material, strandNodes({ W, T }, h.mesh.strandUniforms));

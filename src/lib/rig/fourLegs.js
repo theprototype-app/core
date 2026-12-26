@@ -4,7 +4,7 @@
 // closed skin does not tear at the jaw, the ears and the tail. Works for any facing: forward is read from the points.
 
 /** @typedef {{at: number[], dir: number[], soft: number}} Limit   the bone fades in over `soft` behind the plane at `at`, facing `dir` */
-/** @typedef {{name: string, parent: string | null, head: number[], tail: number[], limits?: Limit[], wins?: number, tube?: number[], limb?: boolean, chain?: number, radius?: number}} BodyBone
+/** @typedef {{name: string, parent: string | null, head: number[], tail: number[], limits?: Limit[], wins?: number, ear?: boolean, tube?: number[], limb?: boolean, chain?: number, radius?: number}} BodyBone
  *   wins = takes its skin before the body's bones; tube = [full, none] in limb radiuses; limb = shares its root with the trunk by thickness */
 
 export const FOUR_LEG_POINTS = Object.freeze(['nose', 'skull', 'earBase', 'earTip', 'neckBase', 'shoulder', 'elbow', 'wrist', 'frontPaw', 'frontToe', 'hip', 'knee', 'hock', 'hindPaw', 'hindToe']);
@@ -28,6 +28,8 @@ export function fourLegBones(p) {
 	const missing = FOUR_LEG_POINTS.filter((k) => !ok3(p?.[k]));
 	if (missing.length) return { error: 'landmarks: ' + missing.join(', ') + ' = [x, y, z]' };
 	if (!Array.isArray(p.tail) || p.tail.length < 2 || p.tail.length > 9 || !p.tail.every(ok3)) return { error: 'landmarks: tail = 2 to 9 points, root to tip' };
+	const LEGS = [['shoulder', 'elbow', 'wrist', 'frontPaw', 'frontToe'], ['hip', 'knee', 'hock', 'hindPaw', 'hindToe']];
+	for (const L of LEGS) for (let i = 0; i < 4; i++) if (len(sub(p[L[i]], p[L[i + 1]])) < 1e-6 * (len(sub(p.nose, p.hip)) || 1)) return { error: 'landmarks: ' + L[i] + ' and ' + L[i + 1] + ' are the same point, move one of them' };
 	const up = [0, 1, 0];
 	let f = sub(p.nose, p.tail[0]);
 	f = norm([f[0], 0, f[2]]);
@@ -56,6 +58,8 @@ export function fourLegBones(p) {
 	for (let i = 0; i < nn; i++) B('Neck' + (i ? i + 1 : ''), i ? 'Neck' + (i > 1 ? i : '') : 'Chest', mix(nb, sk, i / nn), mix(nb, sk, (i + 1) / nn), i + 1 < nn ? {} : { limits: [{ at: add(sk, face, HL * 0.22), dir: mul(face, -1), soft: HL * 0.5 }] }); // the face is stiff: no neck in it
 	B('Head', 'Neck' + nn, sk, nose);
 	const muzzle = norm(sub(nose, sk));
+	// across the face, up: an ear that points to the side has the whole body beyond its own plane, so it also ends behind and below the head
+	const crown = norm(cross(s, face));
 	if (ok3(p.jawTip) && ok3(p.mouth)) {
 		const tip = flat(p.jawTip), corner = flat(p.mouth);
 		const hinge = ok3(p.jaw) ? flat(p.jaw) : mix(corner, sk, 0.45);
@@ -65,22 +69,26 @@ export function fourLegBones(p) {
 		const under = norm(add(cross(s, gape), [0, 0, 0])); // across the mouth line
 		const down = under[1] < 0 ? under : mul(under, -1);
 		const L = len(sub(tip, hinge));
-		B('Jaw', 'Head', hinge, tip, { wins: 1e4, limits: [{ at: corner, dir: down, soft: p.open ? size * 1e-6 : L * 0.03, fan: gape, lip: true }, { at: hinge, dir: muzzle, soft: L * 0.55 }] });
+		// and ends a little under the chin: a head can hang over the chest or the front legs
+		const lowest = dot(tip, down) > dot(hinge, down) ? tip : hinge;
+		B('Jaw', 'Head', hinge, tip, { wins: 1e4, limits: [{ at: corner, dir: down, soft: p.open ? size * 1e-6 : L * 0.03, fan: gape, lip: true }, { at: hinge, dir: muzzle, soft: L * 0.55 }, { at: add(lowest, down, L * 0.6), dir: mul(down, -1), soft: L * 0.3 }] });
 	}
 	for (const [S, sd] of [['L', -1], ['R', 1]]) {
 		const m = (q) => (sd === own ? q : mirror(q));
 		const plane = { at: add([0, 0, 0], s, mid), dir: mul(s, sd), soft: size * 0.022 };
 		const eb = m(p.earBase), et = m(p.earTip), el = len(sub(et, eb));
-		B('Ear' + S, 'Head', eb, et, { wins: 1e4, limits: [{ at: add(eb, norm(sub(et, eb)), -0.03 * el), dir: norm(sub(et, eb)), soft: el * 0.42 }, { at: plane.at, dir: plane.dir, soft: size * 0.01 }] });
+		B('Ear' + S, 'Head', eb, et, { wins: 1e4, ear: true, limits: [{ at: add(eb, norm(sub(et, eb)), -0.03 * el), dir: norm(sub(et, eb)), soft: el * 0.42 }, { at: plane.at, dir: plane.dir, soft: size * 0.01 }, ...[face, crown].map((d) => ({ at: add(dot(eb, d) < dot(et, d) ? eb : et, d, -0.75 * el), dir: d, soft: el * 0.25 }))] });
 		const leg = (tag, par, J) => {
 			const q = J.map(m), names = ['Upper', 'Lower', 'Foot', 'Toe'];
-			const reach = q[0][1] - q[1][1];
+			// how far a bone goes down; one that stands out to the side (a lizard's) is followed along itself instead
+			const run = (/** @type {number[]} */ a, /** @type {number[]} */ b) => { const l = len(sub(b, a)), fall = a[1] - b[1]; return fall > l * 0.4 ? { dir: [0, -1, 0], reach: fall } : { dir: norm(sub(b, a)), reach: l }; };
+			const first = run(q[0], q[1]), second = run(q[1], q[2]);
 			for (let i = 0; i < 4; i++) {
 				/** @type {any[]} */
 				const limits = [plane];
 				// the leg hands over to the body between its first joint and the next one
 				// (a belly can hang as low as the elbow: the foot's bones start under it, on the shin)
-				limits.push(i < 2 ? { at: add(q[0], up, reach * (i ? 0.12 : 0.35)), dir: [0, -1, 0], soft: reach * (i ? 0.75 : 0.85) } : { at: mix(q[1], q[2], 0.15), dir: [0, -1, 0], soft: (q[1][1] - q[2][1]) * 0.35 });
+				limits.push(i < 2 ? { at: add(q[0], first.dir, -first.reach * (i ? 0.12 : 0.35)), dir: first.dir, soft: first.reach * (i ? 0.75 : 0.85) } : { at: mix(q[1], q[2], 0.15), dir: second.dir, soft: second.reach * 0.35 });
 				B(tag + names[i] + S, i ? tag + names[i - 1] + S : par, q[i], q[i + 1], { wins: 30, limits, limb: true, ...(i < 2 ? { tube: [1.6, 3.4] } : {}) });
 			}
 		};

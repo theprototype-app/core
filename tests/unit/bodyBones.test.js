@@ -60,7 +60,7 @@ describe('bones step: hard parts are stiff on any body', () => {
 		expect(share(skin, 1).some((w) => w > 0.2 && w < 0.8)).toBe(true);
 	});
 	it('a long piece lying along the skin (a wing finger) bends with it', () => {
-		const bones = listed([{ name: 'neck', parent: null, head: [0, 0, 0], tail: [1, 0, 0] }, { name: 'head', parent: 'neck', head: [1, 0, 0], tail: [2, 0, 0] }]);
+		const bones = listed([{ name: 'arm', parent: null, head: [0, 0, 0], tail: [1, 0, 0] }, { name: 'hand', parent: 'arm', head: [1, 0, 0], tail: [2, 0, 0] }]);
 		// too wide for a strut (under six widths long), but it touches the skin from end to end, across the joint
 		const strut = tube(0.44, 0.1, 13, 8);
 		for (let i = 0; i < strut.positions.length; i += 3) { strut.positions[i] += 0.78; strut.positions[i + 1] = strut.positions[i + 1] * 0.2 + 0.19; }
@@ -240,13 +240,13 @@ describe('bones step: four legs from named points', () => {
 		if ('error' in n) throw new Error(n.error);
 		const names = n.bones.map((b) => b.name);
 		for (const w of ['Hips', 'Neck2', 'Head', 'Jaw', 'EarL', 'EarR', 'FUpperL', 'HToeR', 'Tail2', 'Tongue']) expect(names).toContain(w);
-		expect(n.bones.find((b) => b.name === 'Jaw')?.limits).toHaveLength(2);
+		expect(n.bones.find((b) => b.name === 'Jaw')?.limits).toHaveLength(3);
 		expect(r.mouth).toMatchObject({ bone: 'Jaw', corner: [0.39, 0.4735, 0], chin: [0.447, 0.466, 0] });
 		// the preset's jaw keeps its own area; a caller cannot pass for a preset
 		const own = mouthOf(r.mouth, n.bones), copy = mouthOf({ ...r.mouth }, n.bones);
 		if ('error' in own || 'error' in copy) throw new Error('no mouth');
-		expect(own.bones.find((b) => b.name === 'Jaw')?.limits).toHaveLength(2);
-		expect(copy.bones.find((b) => b.name === 'Jaw')?.limits).toHaveLength(4);
+		expect(own.bones.find((b) => b.name === 'Jaw')?.limits).toHaveLength(3);
+		expect(copy.bones.find((b) => b.name === 'Jaw')?.limits).toHaveLength(5);
 	});
 	it('names the points that are missing, and refuses what is not a point', () => {
 		const { elbow, ...rest } = P;

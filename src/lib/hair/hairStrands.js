@@ -1474,7 +1474,9 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		}
 		if (wetRows) geometry.setIndex(wet > 0.5 ? wetRows : dryRows);
 		const lead = now.soaked > 0 && hung && cutOf(now) === 'bob' ? hung : joined;
-		[u.hsGlint.value, u.hsBand.value, u.hsDamp.value] = GLOSS[goesOver ? straightCutOf(now) : cutOf(now)] ?? [1, 0.35, 0]; // the same with any curl: with a shine of their own wet curls were lighter and as busy as dry ones
+		const gloss = GLOSS[goesOver ? straightCutOf(now) : cutOf(now)] ?? [1, 0.35, 0], ropes = goesOver ? smooth(0.1, 0.3, now.curl) : 0;
+		// the same with any curl: with a shine of their own wet curls were lighter and as busy as dry ones. From a curl of 0.1 on each lock has one broad shine, not thin glints
+		[u.hsGlint.value, u.hsBand.value, u.hsDamp.value] = [gloss[0] * (1 - ropes), gloss[1] + (0.8 - gloss[1]) * ropes, gloss[2]];
 		u.hsSoaked.value = wet * soaks * asCurled(now, (cut) => soakedMost(now.soaked, cut));
 		if (lead !== told) for (let i = 0; i < count; i++) rows[(i * W + R) * 4 + 3] = lead[i];
 		told = lead;

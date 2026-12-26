@@ -753,18 +753,18 @@ void hsLock() {
 	float wide = vHsL.z / (vHsL.w > 1.0 && hsThread > 0.5 ? 2.0 : max(2.0, 1.2 * vHsK.w)), most = max(30.0, 1.4 * wide * wide), thin = min(800.0, most) * (1.0 - 0.7 * hsSoaked * (1.0 - 0.6 * hsGlint)), close = smoothstep(30.0, 500.0, thin);
 	float ends = smoothstep(0.02, 0.35, along) * (1.0 - smoothstep(0.55, 0.98, along)); // it runs out to a point at both ends: fading at its full width it ended square. At its thinnest it only gets fainter
 	// thin glints on many locks (hsGlint); a short cut has one to a lock.
-	float many = hsThread > 1.5 ? 0.0 : hsGlint;
+	float many = hsThread > 1.5 ? 0.0 : hsGlint, broad = hsThread > 1.5 ? 0.0 : 1.0 - hsGlint; // broad: one wide shine all along a lock
 	if (vHsL.w > 1.0) { // the hair that carries it, soft at its sides
 		// the sky lights it from above: strong round the crown, faint lower down, or strands beside a face are pale cords
 		// a narrow core in a faint soft sheen, no two locks alike in width, length and strength: all the same they were drawn wire
 		vec3 luck = fract(vHsR.y * vec3(7.13, 13.7, 29.3));
-		float y = clamp(vHsK.y, -1.0, 1.0), strip = hsThread > 0.5 ? max(2.0, vHsK.w) : clamp(0.36 * vHsL.z, 2.5, 7.0), core = y * strip / clamp(strip * mix(0.25, 0.5, luck.y) * (1.0 - 0.4 * hsGlint), 1.6 + 0.4 * (1.0 - hsGlint), 3.2), soft = 1.0 - y * y;
+		float y = clamp(vHsK.y, -1.0, 1.0), strip = hsThread > 0.5 ? max(2.0, vHsK.w) : clamp(0.36 * (1.0 + 1.2 * broad) * vHsL.z, 2.5, 7.0 + 9.0 * broad), core = y * strip / clamp(strip * mix(0.25, 0.5, luck.y) * (1.0 - 0.4 * hsGlint), 1.6 + 0.4 * (1.0 - hsGlint), 3.2 + 4.0 * broad), soft = 1.0 - y * y;
 		ends = smoothstep(0.02, mix(0.2, 0.5, luck.z), along) * (1.0 - smoothstep(mix(0.4, 0.75, luck.y), mix(0.8, 1.0, luck.z), along));
 		// a few short glints on each lock, each its own strength, pointed at both ends
 		float run = along * (13.0 + 11.0 * luck.z) * (hsThread > 0.5 && hsThread < 2.5 ? 1.8 : 1.0) + 6.2832 * luck.x, bump = 0.5 + 0.5 * sin(run + 1.2 * sin(run * 0.43 + 6.2832 * luck.y));
 		core /= hsThread > 2.5 ? mix(1.0, 0.35 + 0.65 * bump, hsGlint) : mix(1.0, 0.15 + 0.85 * bump, many);
-		ends = mix(ends, smoothstep(0.02, 0.15, along) * (1.0 - smoothstep(0.8, 1.0, along)), many); // down to the tips
-		hsShare = (1.0 + 0.4 * hsCurls) * hrWet * max(0.0, vHsL.y) * (vHsL.w - 1.0) * mix(mix(0.2, 1.0, luck.x * luck.x), hsThread > 2.5 ? (0.36 + 2.64 * luck.x * luck.x) * bump * bump * (0.6 + 0.4 * sin(run * 0.31 + 9.0 * luck.y)) : hsThread > 1.5 ? (0.168 + 3.36 * luck.x * luck.x) * exp(-pow((along - mix(0.15, 0.6, luck.y)) / mix(0.12, 0.38, luck.z), 2.0)) : (0.5 + 2.0 * luck.x * luck.x) * bump * bump * (0.6 + 0.4 * sin(run * 0.31 + 9.0 * luck.y)), hsGlint) * mix(0.1 + 0.3 * many, 0.75, close) * ends * mix(0.25 + (hsThread > 0.5 ? 1.1 : 0.7) * many, 1.2, smoothstep(-0.25, 0.55, dot(hsAway, viewMatrix[1].xyz))) * dot(hsThread > 0.5 ? vec2(mix(0.55, 1.0, close), mix(0.5, 0.2, close)) : vec2(1.0, 0.2 - 0.14 * hsGlint), vec2(exp(-2.0 * core * core), soft * soft)) * (1.0 - vHsF);
+		ends = mix(ends, smoothstep(0.02, 0.15, along) * (1.0 - smoothstep(0.8, 1.0, along)), max(many, broad)); // down to the tips
+		hsShare = (1.0 + 0.4 * hsCurls * many) * (1.0 - 0.5 * broad) * hrWet * max(0.0, vHsL.y) * (vHsL.w - 1.0) * mix(mix(0.2 + 0.4 * broad, 1.0, luck.x * luck.x), hsThread > 2.5 ? (0.36 + 2.64 * luck.x * luck.x) * bump * bump * (0.6 + 0.4 * sin(run * 0.31 + 9.0 * luck.y)) : hsThread > 1.5 ? (0.168 + 3.36 * luck.x * luck.x) * exp(-pow((along - mix(0.15, 0.6, luck.y)) / mix(0.12, 0.38, luck.z), 2.0)) : (0.5 + 2.0 * luck.x * luck.x) * bump * bump * (0.6 + 0.4 * sin(run * 0.31 + 9.0 * luck.y)), hsGlint) * mix(0.1 + 0.3 * many, 0.75, close) * ends * mix(0.25 + (hsThread > 0.5 ? 1.1 : 0.7) * many, 1.2, smoothstep(-0.25, 0.55, dot(hsAway, viewMatrix[1].xyz))) * dot(hsThread > 0.5 ? vec2(mix(0.55, 1.0, close), mix(0.5, 0.2, close)) : vec2(1.0, 0.2 - 0.14 * hsGlint), vec2(exp(-2.0 * core * core), soft * soft)) * (1.0 - vHsF);
 		hsNarrow = 12.0 - 7.0 * many;
 	} else {
 		// (every hair takes the rest alike, the wide ones of the bed too: left out, or each by its own share, they cut it into chips)
@@ -1321,7 +1321,8 @@ void hsStrand() {
 	// the line and its sheen are a sixth of their lock wide, 2.5 to 7 pixels, thinner to both ends. A short one is thinner: on a forehead it was a stub
 	float gain = 1.0;
 	if (carry > 0.0) {
-		float line = clamp(0.36 * hsLockWide * length(M[0]) * max(0.3, 1.0 - pull) * scale / far, 2.5, 7.0) * mix(0.4, 1.0, smoothstep(0.15, 0.5, reach / hsTall)) * (1.0 - 0.5 * curly), runs = smoothstep(0.02, 0.35, t) * (1.0 - smoothstep(0.4, 0.97, t / ends));
+		float broad = hsThread > 1.5 ? 0.0 : 1.0 - hsGlint; // (hsLock)
+		float line = clamp(0.36 * (1.0 + 1.2 * broad) * hsLockWide * length(M[0]) * max(0.3, 1.0 - pull) * scale / far, 2.5, 7.0 + 9.0 * broad) * mix(0.4, 1.0, smoothstep(0.15, 0.5, reach / hsTall)) * (1.0 - 0.5 * curly * (1.0 - broad)), runs = smoothstep(0.02, 0.35, t) * (1.0 - smoothstep(0.4, 0.97, t / ends));
 		if (hsThread > 0.5) { // never under two pixels where it shines, there it broke into dots: what it gains in width it gives up in light. Where its light has gone it may be thin: wide to the very tip, wet ends flickered
 			float least = mix(2.0, 0.4, smoothstep(0.55, 0.95, t / ends));
 			gain = min(1.0, line * runs / least) * mix(1.6, 0.75, smoothstep(0.25, 0.7, reach / hsTall)); // a crop and spikes were matte, strands beside a face wires

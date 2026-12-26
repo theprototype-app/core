@@ -1,0 +1,1 @@
+- **Finer hair on a phone.** The closest head gets twice the hairs, a round outline and a clean parting as soon as the phone keeps up, and goes back when it does not. On every head the back is no longer a dark sheet.

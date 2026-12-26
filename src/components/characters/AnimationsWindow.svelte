@@ -86,6 +86,8 @@
 	const pictures = new Map();
 	/** @type {Map<string, import('three').AnimationClip>} */
 	const clips = new Map();
+	/** the ones that are only good for a small picture */
+	const rough = new Set();
 
 	/** @param {string} key @param {HTMLCanvasElement} canvas @param {string} id @param {boolean} moving */
 	function picture(key, canvas, id, moving) {
@@ -112,12 +114,18 @@
 	}
 	/** @param {Move} move */
 	async function load(move) {
-		const mine = maker;
-		if (!mine || clips.has(move.id)) return show();
-		const got = await mine.get(move);
+		const mine = maker, whole = !!big && move.id === chosenId; // the large picture shows the whole clip
+		if (!mine || (clips.has(move.id) && !(whole && rough.has(move.id)))) return show();
+		const got = await (whole ? mine.get(move) : mine.small(move));
 		if (mine !== maker) return;
-		if ('error' in got) unfit = { ...unfit, [move.id]: got.error };
-		else clips.set(move.id, got.clip);
+		const small = 'small' in got && !!got.small;
+		if ('error' in got) {
+			// a small picture that is there already stays; the reason is said all the same
+			unfit = { ...unfit, [move.id]: got.error };
+		} else if (!small || !clips.has(move.id)) {
+			clips.set(move.id, got.clip);
+			small ? rough.add(move.id) : rough.delete(move.id);
+		}
 		show();
 	}
 	/** a row's canvas: its movement is made when it comes into view @param {HTMLCanvasElement} canvas @param {Move} move */
@@ -157,6 +165,7 @@
 		stage = null;
 		maker = null;
 		clips.clear();
+		rough.clear();
 		pictures.clear();
 		unfit = {};
 		const f = figure;

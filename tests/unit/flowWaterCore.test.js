@@ -3,7 +3,7 @@
 // it belongs, a spray cloud at the foot. All of it without a browser.
 import { describe, it, expect } from 'vitest';
 import { normalizeFlowPath, flowLine, flowLineOf, flowSolverLine, MAX_FLOW_WIDTH } from '../../src/lib/sim/flowPathCore.js';
-import { waterRows, layerGrid, sprayFeet, sprayPuff, foamPixels, ripplePixels, MAX_ROWS } from '../../src/lib/sim/flowWaterCore.js';
+import { waterRows, waterBreaks, layerGrid, sprayFeet, sprayPuff, foamPixels, ripplePixels, MAX_ROWS } from '../../src/lib/sim/flowWaterCore.js';
 
 const valley = (extra = {}) =>
 	normalizeFlowPath({ look: 'natural', smooth: true, width: 30, speed: 3, points: [[0, 300, 0], [200, 298, 60], [400, 295, 0], [404, 290, 0], [410, 90, 0], [430, 88, 0], [900, 80, 200]], ...extra });
@@ -92,9 +92,31 @@ describe('the water', () => {
 		const calm = rows.map((r, i) => ({ r, i })).filter(({ r }) => r.foam < 0.05 && r.fall === 0);
 		expect(calm.length).toBeGreaterThan(20);
 		const alpha = (c) => calm.map(({ i }) => g.color[(i * n + c) * 4 + 3]);
-		expect(Math.max(...alpha((n - 1) / 2))).toBeLessThan(0.05);
+		const middle = alpha((n - 1) / 2).sort((a, b) => a - b);
+		expect(middle[Math.floor(middle.length / 2)]).toBeLessThan(0.05);
 		expect(Math.max(...alpha(1))).toBeGreaterThan(0.25);
 		expect(Math.min(...alpha(1))).toBeLessThan(0.1);
+	});
+	it('breaks over stones: on calm water, inside the banks, the same every time, white behind them', () => {
+		const spec = valley({ foam: 0.5 }), breaks = waterBreaks(rows, spec.width);
+		expect(breaks.length).toBeGreaterThan(3);
+		expect(waterBreaks(waterRows(valley({ foam: 0.5 })), spec.width)).toEqual(breaks);
+		const g = layerGrid(rows, spec, 'foam'), n = g.color.length / 4 / rows.length;
+		for (const b of breaks) {
+			const i = rows.findIndex((r) => r.s === b.s);
+			expect(rows[i].fall).toBeLessThan(0.03);
+			expect(Math.abs(b.x)).toBeLessThan(0.9);
+			const row = Array.from({ length: n }, (_, c) => g.color[(i * n + c) * 4 + 3]);
+			expect(Math.max(...row)).toBeGreaterThan(0.2);
+		}
+		expect(waterBreaks(rows, 2)).toEqual([]);
+	});
+	it('shallow at the banks: the bed shows through there, the middle stays deep', () => {
+		const spec = valley(), g = layerGrid(rows, spec, 'body'), n = g.color.length / 4 / rows.length;
+		const calm = rows.map((r, i) => ({ r, i })).filter(({ r }) => r.foam < 0.05 && r.fall === 0);
+		const mean = (c) => calm.reduce((a, { i }) => a + g.color[(i * n + c) * 4 + 3], 0) / calm.length;
+		expect(mean(2)).toBeLessThan(mean((n - 1) / 2) * 0.8);
+		expect(mean((n - 1) / 2)).toBeGreaterThan(spec.opacity * 0.9);
 	});
 	it('foam 0 = no foam at all', () => {
 		expect(layerGrid(rows, valley({ foam: 0 }), 'foam').index.length).toBe(0);

@@ -41,6 +41,7 @@ export const NODE_DOCS = {
 	gamestart: "Start camera: the camera every player looks through when the game state becomes playing (a late joiner too). A setting, not an event - it never pulses; use On Play start or On Game State to react.",
 	onplaystart: "Fires once when Play begins - by default when the first player presses Play (every peer pulses), or with who: me when you press Play. The place to reset the score, spawn the gems and arm timers.",
 	onplaystop: "Fires once when Play ends - by default when the last player leaves Play (every peer pulses), or with who: me when you leave.",
+	onrestart: "Fires once, for everyone in the session, when the game is started over: Restart in the Play menu (screen or headset), a button or node that does a full reset (Set Game State), or Reset game in the Users panel. It is only the signal, it moves nothing itself: wire it to what should go back, like a counter's reset or a Spawn.",
 	travel: "Loads another saved scene by name when a pulse arrives - a door to the next level, replicated to everyone.",
 	allplayers: "A group gate: every player in Play answers its condition for themselves, and it fires once when all of them say yes - travel together, start when everyone is ready.",
 	setvariable: "Stores a named value in the replicated scene variables when a pulse arrives - shared state without an object.",

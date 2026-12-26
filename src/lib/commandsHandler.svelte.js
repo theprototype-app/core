@@ -338,7 +338,7 @@ export function clearSceneLocal(opts = {}) {
     if (doomed.length) {
         const keep = keepSet(sceneRoot(), doomed);
         for (const child of doomed) {
-            noteDeleted(child);
+            noteDeleted(child, true);
             disposeTree(child, { keep });
         }
     }

@@ -328,7 +328,7 @@ let draftsStale = true;
 let draftsBuiltAt = 0;
 let draftWatch = false;
 
-function draftsChanged() {
+export function draftsChanged() {
 	draftsStale = true;
 }
 

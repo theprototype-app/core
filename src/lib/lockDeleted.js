@@ -19,15 +19,17 @@ let timer = null;
 /** @param {string} uuid */
 const isHere = (uuid) => !!(/** @type {any} */ (get(objectsGroup))?.getObjectByProperty('uuid', uuid));
 
-/** `object` leaves the scene, with everything inside it. Call it BEFORE the removal. @param {any} object */
-export function noteDeleted(object) {
-	const at = Date.now() + GONE_GRACE_MS;
+/** `object` leaves the scene, with everything inside it. Call it BEFORE the removal. `wiped`: the whole scene goes and
+ * its lock table with it, so no row waits to be dropped (whoever comes back to this scene is told the locks again).
+ * @param {any} object @param {boolean} [wiped] */
+export function noteDeleted(object, wiped = false) {
+	const at = wiped ? 0 : Date.now() + GONE_GRACE_MS;
 	object?.traverse?.((/** @type {any} */ o) => {
 		gone.delete(o.uuid);
 		gone.set(o.uuid, at);
 	});
 	while (gone.size > GONE_MAX) gone.delete(/** @type {string} */ (gone.keys().next().value));
-	timer ??= setTimeout(sweep, GONE_GRACE_MS + 50);
+	if (!wiped) timer ??= setTimeout(sweep, GONE_GRACE_MS + 50);
 }
 
 /** Lock rows as a newcomer may get them: none of an object deleted here. One that is only not here YET stays.

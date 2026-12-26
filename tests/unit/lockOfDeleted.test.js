@@ -18,7 +18,7 @@ const acts = await import('../../src/lib/objectActions');
 const hist = await import('../../src/lib/history');
 const LH = await import('../../src/lib/lockHeld');
 const { rowsOfLiving, GONE_GRACE_MS, stillArriving } = await import('../../src/lib/lockDeleted');
-const { shareObject, moveToLocalObjects } = await import('../../src/lib/objectPermissions');
+const { shareObject, moveToLocalObjects, markLocalOnly, draftUuids } = await import('../../src/lib/objectPermissions');
 
 let group, sent;
 const box = (uuid) => { const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()); m.uuid = uuid; return m; };
@@ -76,6 +76,26 @@ it('Clear leaves none, a late claim included', async () => {
 	expect(table()).toEqual([]);
 	sc.lockedObjects.set([['p', U('kid'), 3]]);
 	expect(newcomer()).toEqual([]);
+});
+it('back in a scene that was left a moment ago: the lock told meanwhile stays', async () => {
+	const back = box(U('a'));
+	cmd.clearSceneLocal();
+	await vi.advanceTimersByTimeAsync(GONE_GRACE_MS - 500);
+	sc.lockedObjects.set([['p', U('a'), 9]]); // the holder tells it again, the scene is still being read
+	await later();
+	group.add(back);
+	expect(table()).toEqual([U('a')]);
+	expect(newcomer()).toEqual([U('a')]);
+});
+it('a copy of a draft is a draft at once: the gate knows it before its lock is sent', () => {
+	const draft = box(U('draft'));
+	group.add(draft);
+	markLocalOnly(draft);
+	draftUuids(); // the list is fresh when the copy is made
+	const seen = [];
+	app.peers.set({ peer: { id: 'me' }, connections: {}, send: (m) => seen.push([m.type, draftUuids().has(m.uuid), m.uuid === draft.uuid]) });
+	acts.duplicateObject(draft.uuid);
+	expect(seen.find((m) => m[0] === 'lock')).toEqual(['lock', true, false]);
 });
 it('a replace (the same id deleted and added) keeps the hold', async () => {
 	await cmd.deleteObject(U('a'));

@@ -46,7 +46,7 @@ import {
 	toggleExpand
 } from '../stores/appStore';
 import { UNGROUP_WORDS } from './partKeys.js';
-import { refusePart, withoutParts, canEditObject, warnViewerReadOnly, draftUuids, clearInboundDraftFlags } from './objectPermissions';
+import { refusePart, withoutParts, canEditObject, warnViewerReadOnly, draftUuids, draftsChanged, clearInboundDraftFlags } from './objectPermissions';
 import { lockMessage, dropMyLocks, heldByOther, heldOf, myLocks, lockedView as lockedViewStore, busyHooks } from './lockHeld'; // 80a K3 / K4 (busyHooks: plan 90 A2)
 import { noteDeleted } from './lockDeleted';
 import { lockOnEdit, editLocksToDrop } from './lockMode'; // 80a K15
@@ -907,6 +907,7 @@ export function duplicateObject(uuid, options = {}) {
 	}
 	if (options.transient) markTransient(clone, source.uuid);
 	source.parent.add(clone);
+	if (draftUuids().has(source.uuid)) draftsChanged(); // the copy is a draft too, before anything is said about it
 	importsModule?.copyAnimatedImports(twins);
 	pokeScene();
 

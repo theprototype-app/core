@@ -213,9 +213,10 @@ function sand(h) {
 	const { ctx, out, r, t0, g, s, kind, pitch } = h;
 	const hit = kind === 'hit';
 	const long = (hit ? mix(0.7, 1.3, s) : kind === 'run' ? 0.8 : kind === 'land' ? 1.3 : 1) * j(r, 0.15);
+	// (a highpass is turned over, here and below: beside a bandpass it would cut a hole where the two meet)
 	// it gives way, then thousands of grains slide, too small to be heard one by one; the harder, the more push and the less hiss
 	push(h, { hz: 520, dur: hit ? mix(0.09, 0.17, s) : 0.13, peak: hit ? mix(1, 3, s) : kind === 'walk' ? 1.1 : 2.2 });
-	grains(ctx, out, { t0, r, count: Math.round(850 * long), dur: 0.27 * long, thin: hit ? 1.6 : 1.15, fade: 0.08, ms: 0.6, wild: 0.4, rise: hit ? 0.004 : 0.035, peak: (hit ? mix(0.5, 0.2, s) : 0.42) * g, bands: [['bandpass', 850 * pitch * j(r, 0.15), 0.6, 1.3], ['bandpass', 2000 * pitch * j(r, 0.15), 0.6, 0.8], ['highpass', 5000 * pitch * j(r, 0.1), 0.5, hit ? mix(0.2, 0.08, s) : 0.2]] });
+	grains(ctx, out, { t0, r, count: Math.round(850 * long), dur: 0.27 * long, thin: hit ? 1.6 : 1.15, fade: 0.08, ms: 0.6, wild: 0.4, rise: hit ? 0.004 : 0.035, peak: (hit ? mix(0.5, 0.2, s) : 0.42) * g, bands: [['bandpass', 850 * pitch * j(r, 0.15), 0.6, 1.3], ['bandpass', 2000 * pitch * j(r, 0.15), 0.6, 0.8], ['highpass', 5000 * pitch * j(r, 0.1), 0.5, hit ? mix(-0.2, -0.08, s) : -0.2]] });
 }
 
 /** @param {Hit} h */
@@ -226,7 +227,7 @@ function snow(h) {
 	push(h, { hz: 480, dur: hit ? mix(0.07, 0.14, s) : 0.12, peak: hit ? mix(0.4, 1.8, s) : kind === 'run' ? 1.6 : 1, attack: 0.006 });
 	// it is pressed together: the crunch grows while the weight comes on, in little bursts, and ends when it is packed
 	for (let i = 0, at = 0; i < 4; i++, at += 0.05 * long * j(r, 0.4))
-		grains(ctx, out, { t0: t0 + at, r, count: Math.round(130 * j(r, 0.3)), dur: 0.09 * long, thin: 1, fade: 0.3, ms: 1.6, wild: 0.5, rise: hit ? 0.002 : 0.02, peak: [0.6, 0.75, 0.5, 0.3][i] * j(r, 0.25) * g, bands: [['bandpass', 620 * pitch * j(r, 0.15), 1.1, 0.8], ['bandpass', 1500 * pitch * j(r, 0.12), 1.8, 0.8], ['highpass', 5500 * pitch, 0.5, hit ? 0.1 : 0.28]] });
+		grains(ctx, out, { t0: t0 + at, r, count: Math.round(130 * j(r, 0.3)), dur: 0.09 * long, thin: 1, fade: 0.3, ms: 1.6, wild: 0.5, rise: hit ? 0.002 : 0.02, peak: [0.6, 0.75, 0.5, 0.3][i] * j(r, 0.25) * g, bands: [['bandpass', 620 * pitch * j(r, 0.15), 1.1, 0.8], ['bandpass', 1500 * pitch * j(r, 0.12), 1.8, 0.8], ['highpass', 5500 * pitch, 0.5, hit ? -0.1 : -0.28]] });
 }
 
 /** @param {Hit} h */
@@ -236,7 +237,7 @@ function dirt(h) {
 	// packed earth: a short thud with a little body, and a few crumbs that roll
 	push(h, { hz: 520, dur: 0.08 + 0.09 * force, peak: 1.2 + 1.4 * force, attack: 0.0015 });
 	noise(ctx, out, { t0, dur: 0.05 * len, peak: 0.55 * j(r, 0.4) * g, filter: 'bandpass', freq: 620 * pitch * j(r, 0.25), to: 380 * pitch, q: 0.7, attack: 0.001 });
-	grains(ctx, out, { t0: t0 + 0.008, r, count: Math.round(mix(30, 80, force) * j(r, 0.3)), dur: (kind === 'walk' ? 0.38 : mix(0.12, 0.3, force) * len) * j(r, 0.25), thin: 1.3, fade: 0.15, ms: 1.7, wild: 0.5, peak: (kind === 'walk' ? 0.5 : 0.34) * g, bands: [['bandpass', 750 * pitch * j(r, 0.2), 0.8, 1], ['bandpass', 1900 * pitch * j(r, 0.2), 0.8, 0.35], ['highpass', 4500 * pitch, 0.5, 0.1]] });
+	grains(ctx, out, { t0: t0 + 0.008, r, count: Math.round(mix(30, 80, force) * j(r, 0.3)), dur: (kind === 'walk' ? 0.38 : mix(0.12, 0.3, force) * len) * j(r, 0.25), thin: 1.3, fade: 0.15, ms: 1.7, wild: 0.5, peak: (kind === 'walk' ? 0.5 : 0.34) * g, bands: [['bandpass', 750 * pitch * j(r, 0.2), 0.8, 1], ['bandpass', 1900 * pitch * j(r, 0.2), 0.8, 0.35], ['highpass', 4500 * pitch, 0.5, -0.1]] });
 }
 
 /** @param {Hit} h */
@@ -289,12 +290,12 @@ export const EVEN = {
 	grass: { walk: 0.892, run: 1.15, land: 0.834, light: 0.387, hard: 1.81 },
 	wood: { walk: 0.434, run: 0.795, land: 0.744, light: 0.402, hard: 1.21 },
 	stone: { walk: 0.384, run: 1.24, land: 1.32, light: 0.753, hard: 0.831 },
-	sand: { walk: 0.953, run: 1.13, land: 1.27, light: 0.335, hard: 1.39 },
-	snow: { walk: 0.983, run: 1.4, land: 2.04, light: 0.506, hard: 2.52 },
+	sand: { walk: 0.846, run: 1.07, land: 1.21, light: 0.304, hard: 1.38 },
+	snow: { walk: 0.785, run: 1.14, land: 1.67, light: 0.45, hard: 2.35 },
 	glass: { walk: 3.79, run: 5.99, land: 6.29, light: 2.05, hard: 8.16 },
 	fabric: { walk: 1.45, run: 2.05, land: 1.56, light: 1.24, hard: 2.81 },
 	rubber: { walk: 3.53, run: 4.96, land: 6.34, light: 1.94, hard: 9.73 },
-	dirt: { walk: 0.988, run: 1.54, land: 1.27, light: 1.08, hard: 2 }
+	dirt: { walk: 0.963, run: 1.52, land: 1.26, light: 1.06, hard: 1.99 }
 };
 
 /** the same for the takes of the other two versions @type {Record<string, Record<string, Record<string, number>>>} */

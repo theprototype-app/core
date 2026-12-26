@@ -55,9 +55,9 @@ h.run(async () => {
 	await play(A, true);
 	await h.eventually(() => read(A), (r) => r.birds.length === 1 && r.birds[0].id === 'self-view' && r.birds[0].shown, '1. the flyer sees the bird', 20000);
 	await A.page.keyboard.down('KeyD');
-	await A.page.waitForTimeout(900);
+	// held until it leans: on a busy machine the flight starts later than the first picture
+	await h.eventually(() => read(A), (r) => r.birds[0]?.turn[2] < -0.4, '1. it leans into a right turn', 8000);
 	const a = await read(A);
-	h.check(a.birds[0].turn[2] < -0.4, `1. it leans into a right turn (${a.birds[0].turn[2].toFixed(2)} rad)`);
 	h.check(Math.hypot(...a.birds[0].at.map((/** @type {number} */ v, /** @type {number} */ i) => v - a.now.at[i])) < 4, '1. where the flight is');
 	h.check(!a.bodies.some((/** @type {string} */ n) => n.startsWith('self-view')), `1. no avatar of its own (${a.bodies.join()})`);
 

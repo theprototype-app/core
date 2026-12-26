@@ -43,6 +43,28 @@ describe('whole-body weights: how it bends', () => {
 		const w = bodyWeights([t, eye], skull()).parts[1];
 		for (let v = 0; v < 4; v++) expect(share(w, v, [1])).toBeCloseTo(1, 4);
 	});
+	it('a small spike where hips and tail share the skin stays on it as they bend; one on a leg still follows one bone', () => {
+		// a closed cone standing on the top of the tube, right at the joint
+		const P = [], I = [], foot = 10;
+		for (let k = 0; k < foot; k++) { const a = (k / foot) * Math.PI * 2; P.push(0.012 + 0.018 * Math.cos(a), 0.196, 0.018 * Math.sin(a)); }
+		P.push(0.012, 0.29, 0, 0.012, 0.196, 0);
+		for (let k = 0; k < foot; k++) { const l = (k + 1) % foot; I.push(k, foot, l, k, l, foot + 1); }
+		const spike = { positions: new Float32Array(P), index: new Uint32Array(I) };
+		const made = (/** @type {string[]} */ [a, b]) => bodyWeights([t, spike], [{ name: a, parent: null, head: [-1, 0, 0], tail: [0, 0, 0] }, { name: b, parent: a, head: [0, 0, 0], tail: [1, 0, 0] }]).parts;
+		const [skin, back] = made(['Hips', 'Tail1']);
+		// how far each point of its foot stands from the skin point under it, at rest and bent
+		const S = bent(t.positions, skin, 60), F = bent(spike.positions, back, 60);
+		const gap = (A, B, v, u) => Math.hypot(A[v * 3] - B[u * 3], A[v * 3 + 1] - B[u * 3 + 1], A[v * 3 + 2] - B[u * 3 + 2]);
+		for (let v = 0; v < foot; v++) {
+			let u = 0;
+			for (let k = 1; k < t.positions.length / 3; k++) if (gap(spike.positions, t.positions, v, k) < gap(spike.positions, t.positions, v, u)) u = k;
+			expect(gap(F, S, v, u) - gap(spike.positions, t.positions, v, u)).toBeLessThan(0.02);
+		}
+		// it keeps its shape: all of it holds one and the same mix
+		for (let v = 1; v < P.length / 3; v++) expect(share(back, v, [1])).toBeCloseTo(share(back, 0, [1]), 4);
+		const claw = made(['FUpperL', 'FLowerL'])[1];
+		for (let v = 0; v < P.length / 3; v++) expect(Math.max(share(claw, v, [0]), share(claw, v, [1]))).toBeCloseTo(1, 4);
+	});
 	it('a leg keeps its thickness: each shaft goes with its own bone, not with a mix along the leg', () => {
 		const index = bones.map((b, i) => ({ ...b, parent: i - 1 })), w = bodyWeights([t], bones, { halves: halvesOf(index), ladders: laddersOf(index) }).parts[0], P = bent(t.positions, w, 90);
 		let shaft = 1, thin = Infinity, wide = 0;

@@ -1526,12 +1526,14 @@ const asDry = (s, go) => {
 	const same = s.replace('void hsStrand() {', 'void hsStrand() {\n\tconst float hsWet = 0.0, hsSoaked = 0.0, hsSplit = 0.0;');
 	return !go ? same : same.replace('#ifdef HS_MORE\nuniform', '#ifndef HS_MORE\nuniform').replace('keep, rank);\n', 'keep, rank);\n\tstay *= 1.0 - clamp(hsMore.y * 6.0 - 5.0 * fract(aRand.x * 17.3 + aRand.z * 9.1), 0.0, 1.0);\n');
 };
+/** a curl that pulls up gets wider: not on a phone, where this alone was 5 % of a head's time. It pulls up all the same */
+const WIDER = ' * (1.0 - 3.5 * springs.w)';
 /** @param {string} source a physical vertex shader @param {{ wet?: boolean, sleek?: boolean, few?: boolean, same?: boolean }} [o] few: more hairs than it draws dry; same: its shape is not told of the water
  */
 export function phoneVertex(source, { wet = false, sleek = false, few = false, same = false } = {}) {
 	const own = COUNT_HEAD.replace(/centroid varying vec4 vHs(Up|Down);/g, '').replace(/\bhsFace\b/g, 'hsFaced'); // (the count's own part tells those two; no comment may be asked for here, a build drops them)
 	const body = STRAND_BODY.replace('#include <lights_fragment_begin>', '').replace(/\bnormal = /g, 'hsOut1 = ').replace(/\bvViewPosition\b/g, 'hsEye1');
-	const head = atCorner(COUNT_VERTEX, ('float hsLess;' + (same ? asDry(STRAND_VERTEX, wet) : STRAND_VERTEX)).replace(BENT, () => UNSEEN + FEWER + BENT).replace(' * pixel)) * stay;', ' * pixel)) * stay * hsLess;'), HEAD, STRAND_HEAD, own);
+	const head = atCorner(COUNT_VERTEX, ('float hsLess;' + (same ? asDry(STRAND_VERTEX, wet) : STRAND_VERTEX)).replace(WIDER, '').replace(BENT, () => UNSEEN + FEWER + BENT).replace(' * pixel)) * stay;', ' * pixel)) * stay * hsLess;'), HEAD, STRAND_HEAD, own);
 	return (
 		(sleek ? '#define HS_SLEEK\n#define HS_FEW\n' : (wet && !same) || few ? '#define HS_PLACE\n' : '') +
 		(wet && few ? '#define HS_MORE\n' : '') +

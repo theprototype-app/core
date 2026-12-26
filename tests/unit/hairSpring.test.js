@@ -1,6 +1,8 @@
 // @ts-nocheck: plain fixtures
 // Curls spring: by the head's motion and a change of the curl only, a little, the same at any rate, and never through the head.
 import { describe, it, expect } from 'vitest';
+import * as THREE from 'three';
+import { phoneVertex, strandVertex } from '../../src/lib/hair/hairShader.js';
 import { SPRING_MOST, restSprings, springsOf, springy, stepSprings, stretch } from '../../src/lib/hair/hairSpring.js';
 
 /** a head that goes `place(t)`; how much longer its hair is, picture by picture */
@@ -61,5 +63,10 @@ describe('curls spring', () => {
 		const p = Float32Array.from([0, 0, 0, 0, -1, 0, 0, -2, 0, 0, -3, 0]);
 		stretch(p, 0, 4, 0.1, (k) => (k < 2 ? 0 : 1));
 		[0, -1, -2.1, -3.2].forEach((y, i) => expect(p[i * 3 + 1]).toBeCloseTo(y, 5));
+	});
+	it('a curl that pulls up gets wider, but not on a phone, where that cost too much', () => {
+		const source = THREE.ShaderLib.physical.vertexShader;
+		expect(strandVertex(source, true)).toContain('3.5 * springs.w');
+		for (const how of [{ wet: true }, { wet: false }, { wet: true, few: true }, { wet: true, same: true }]) expect(phoneVertex(source, how)).not.toContain('springs.w');
 	});
 });

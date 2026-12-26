@@ -294,39 +294,50 @@ function glide(M) {
 	return { name: 'Glide', seconds: 4, fps: 30, loop: true, fn: (u) => soar(M, u * 4) };
 }
 
-/** crouch, spring and the first beats, climbing: ends where Fly begins, at flying height */
+/** crouch, spring and the first beats, climbing nose up: the first down stroke starts as the feet leave; ends where Fly begins */
+const LEAVE = 0.36;
 function takeOff(fit, time) {
-	const { M } = fit, seconds = 0.45 + time * 1.5;
+	const { M } = fit, seconds = LEAVE + time * 2;
 	return { name: 'TakeOff', seconds, fps: 60, loop: false, fn: (u) => {
-		const s = u * seconds, p = stand(M), down = bump(s, 0.2, 0.2), open = ramp(s, 0.12, 0.4);
+		const s = u * seconds, p = stand(M), down = bump(s, 0.17, 0.17), open = ramp(s, 0.1, LEAVE);
 		p.move.y = -0.3 * M.H * down;
-		p.root = qz(-0.3 * down);
-		head(p.loc, M, { pitch: 0.35 * down });
-		for (const sd of SIDE) wing(p.loc, sd, M, { fold: 1 - open, raise: 0.78 * open });
+		p.root = qz(-0.3 * down + 0.3 * ramp(s, 0.2, LEAVE));
+		head(p.loc, M, { pitch: 0.35 * down - 0.3 * ramp(s, 0.2, LEAVE) });
+		for (const sd of SIDE) wing(p.loc, sd, M, { fold: 1 - open, raise: 0.6 * open });
 		tail(p.loc, M, 0.3 * down);
-		// off the ground at 0.34 s: from there the beat takes over
-		const off = ramp(s, 0.3, 0.42), b = beat(M, (max(0, s - 0.45) / time) % 1);
-		b.move.y -= air(M) * (1 - ramp(s, 0.3, seconds));
+		// off the ground: from there the beat takes over, wider at first, the body 35 degrees nose up and levelling as it climbs
+		const off = ramp(s, LEAVE - 0.04, LEAVE + 0.1), level = ramp(s, LEAVE + time * 0.8, seconds), steep = 0.5 * (1 - level);
+		const b = beat(M, (max(0, s - LEAVE) / time) % 1, 1.25 - 0.25 * level);
+		b.root = b.root.multiply(qz(steep));
+		head(b.loc, M, { pitch: -0.1 - steep });
+		// the legs trail straight at first and are drawn up under the tail within the first beat
+		tuck(b.loc, ramp(s, LEAVE, LEAVE + max(0.25, time)));
+		b.move.y -= air(M) * (1 - ramp(s, LEAVE - 0.06, seconds));
 		return off > 0 ? mixed(resolve(fit, p), resolve(fit, b), off) : p;
 	} };
 }
 
-/** sinks from flying height, wings spread wide and tilted against the air, tail down, feet forward; then down and folded */
+/** comes down steadily from flying height, the body tipped nose up, three braking beats, tail down, legs let down; then lands and folds */
 function land(fit) {
-	const { M } = fit, seconds = 1.1;
+	const { M } = fit, seconds = 1.3, DOWN_AT = 0.8;
 	return { name: 'Land', seconds, fps: 60, loop: false, fn: (u) => {
-		const t = u * seconds, s = max(0, t - 0.3), loc = {}, flap = 0.25 * sin(TAU * s / 0.2) * (1 - ramp(s, 0.25, 0.5));
-		for (const sd of SIDE) wing(loc, sd, M, { raise: 0.55 + flap, raise3: 0.2, sweep: -0.3, twist: 0.45, twist3: 0.2 });
-		both(loc, 'LegUpper', qz(0.2)); both(loc, 'LegLower', qz(0.25)); both(loc, 'LegFoot', qz(0.3)); both(loc, 'LegToe', qz(0.3));
-		head(loc, M, { pitch: -0.45 });
-		tail(loc, M, -0.6);
-		const brake = { loc, root: qz(0.5), move: new Vector3(0, 0.1 * M.L + air(M) * (1 - ramp(t, 0, 0.5)), 0) };
-		const p = stand(M), give = bump(s, 0.5, 0.2);
+		const t = u * seconds, loc = {}, on = ramp(t, 0, 0.14) * (1 - ramp(t, 0.64, 0.8)), a = TAU * t / 0.22;
+		for (const sd of SIDE) wing(loc, sd, M, { raise: 0.1 + 0.2 * on + 0.48 * on * cos(a), raise2: 0.12 * on * cos(a - 0.75), raise3: 0.1 * on + 0.2 * on * cos(a - 1.4), raise4: 0.14 * on * cos(a - 1.9), sweep: -0.2 * on, twist: 0.2 * on, twist3: 0.12 * on });
+		// the legs come out from under the tail and reach for the ground
+		const legs = ramp(t, 0.08, 0.5);
+		tuck(loc, 1 - legs);
+		const nose = 0.1 + 0.7 * ramp(t, 0, 0.26);
+		head(loc, M, { pitch: -nose });
+		tail(loc, M, 0.05 + 0.3 * ramp(t, 0.05, 0.3));
+		// sinking evenly, a little slower at the very end
+		const k = clamp(t / DOWN_AT, 0, 1);
+		const brake = { loc, root: qz(nose), move: new Vector3(0, air(M) * (1 - k) ** 1.25, 0) };
+		const p = stand(M), give = bump(t, DOWN_AT + 0.1, 0.2);
 		p.move.y = -0.22 * M.H * give;
-		p.root = qz(-0.12 * give);
-		for (const sd of SIDE) wing(p.loc, sd, M, { fold: ramp(s, 0.42, 0.78), raise: 0.5 * (1 - ramp(s, 0.4, 0.7)) });
-		tail(p.loc, M, -0.3 * give);
-		return mixed(resolve(fit, brake), resolve(fit, p), ramp(s, 0.22, 0.46));
+		p.root = qz(-0.12 * give + 0.25 * (1 - ramp(t, DOWN_AT - 0.1, DOWN_AT + 0.12)));
+		for (const sd of SIDE) wing(p.loc, sd, M, { fold: ramp(t, DOWN_AT + 0.02, DOWN_AT + 0.42), raise: 0.5 * (1 - ramp(t, DOWN_AT, DOWN_AT + 0.3)) });
+		tail(p.loc, M, 0.2 * (1 - ramp(t, DOWN_AT, DOWN_AT + 0.3)) - 0.3 * give);
+		return mixed(resolve(fit, brake), resolve(fit, p), ramp(t, DOWN_AT - 0.14, DOWN_AT + 0.04));
 	} };
 }
 

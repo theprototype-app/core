@@ -295,7 +295,7 @@
 		busy = true;
 		try {
 			const made = /** @type {any} */ (await creatureCharacter({ object: figure.uuid, animal: animal || undefined, reset: true }));
-			showToast(made.error ?? figure.name + ' has ' + made.clips.length + ' movements like a ' + made.animal + ' and picks them by how fast it moves. Sit and howl are in Animation states.');
+			showToast(made.error ?? figure.name + ' has ' + made.clips.length + ' movements like a ' + made.animal + ' and picks them by how fast it moves. ' + (made.animal === 'bird' ? 'Fly, glide and peck' : 'Sit and howl') + ' are in Animation states.');
 			if (!made.error) await reread();
 		} finally {
 			busy = false;
@@ -456,7 +456,7 @@
 		<div class="aw-top">
 			{#if figure}
 				{@render pick()}
-				{#if figure.kind === 'four-legs'}{@render everything()}{/if}
+				{#if figure.kind === 'four-legs' || figure.kind === 'bird'}{@render everything()}{/if}
 				{#if layout.tap === 'try'}{@render useIt()}{/if}
 			{:else}
 				<p class="aw-none aw-figure">{ready ? 'No figure with a skeleton yet. Import a character or an animal with bones.' : 'Loading the movements…'}</p>

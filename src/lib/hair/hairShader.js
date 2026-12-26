@@ -1502,10 +1502,10 @@ const UNSEEN = /* glsl */ `	if (!fine && hsThread > 2.5 && hsWet > 0.0) {
 
 /** Soaked, hair lies in clumps and most of it is under other hair: a phone draws fewer of a bob's, a long cut's and of curls, a little wider ones, the more the
  * wetter. Each goes by narrowing, asked before it is bent. The hair that carries a lock's line stays, and more of the bed: it keeps the scalp shut.
- * Curls keep the whole bed and more of the rest: with 30 of 100, as the others, the neck showed through them */
+ * Waves keep the whole bed and more of the rest: with 30 of 100, as the others, the neck showed through them. Curls (hsView.y: they have the most corners) keep 30, wider ones */
 const FEWER = /* glsl */ `	hsLess = 1.0;
 	if (!fine && hsThread < 1.5 && hsWet > 0.0 && !(dot(aLock.xyz, aLock.xyz) < 1e-12 && hsWet > 0.3)) {
-		float much1 = smoothstep(0.4, 1.0, hsWet) * (hsForm.z > 0.0 ? (aRand.w < 0.3 ? 0.0 : 0.78) : aRand.w < 0.3 ? 0.45 : 0.79), mine1 = fract(aRand.x * 13.7 + aRand.z * 5.3 + aRand.y * 3.1);
+		float much1 = smoothstep(0.4, 1.0, hsWet) * (hsView.y > 40.0 ? (aRand.w < 0.3 ? 0.45 : 0.84) : hsForm.z > 0.0 ? (aRand.w < 0.3 ? 0.0 : 0.78) : aRand.w < 0.3 ? 0.45 : 0.79), mine1 = fract(aRand.x * 13.7 + aRand.z * 5.3 + aRand.y * 3.1);
 		hsLess = clamp((mine1 - much1 * 1.15) / 0.1 + 1.0 + 0.5 * much1, 0.0, 1.0);
 		if (hsLess <= 0.0) {
 			hsGone = true;
@@ -1514,7 +1514,7 @@ const FEWER = /* glsl */ `	hsLess = 1.0;
 			hsK = vec4(0.0);
 			return;
 		}
-		hsLess *= 1.0 + 0.45 * smoothstep(0.4, 1.0, hsWet);
+		hsLess *= 1.0 + (hsView.y > 40.0 ? 0.7 : 0.45) * smoothstep(0.4, 1.0, hsWet);
 	}
 `;
 

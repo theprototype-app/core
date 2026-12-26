@@ -978,10 +978,10 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const w = lists?.whole;
 		if (!lists || !w) return;
 		curled = u.hsForm.value.z > 0;
-		lists.places = seenClumped(N, w.aLock.array, w.aBlend.array, w.aRand.array, curled);
+		lists.places = seenClumped(N, w.aLock.array, w.aBlend.array, w.aRand.array, curled, R > 41);
 		lists.some = listOf(w, lists.places);
 	};
-	if (tier !== 'pc' && !crop && ['bob', 'long', 'swept'].includes(cutOf(hair))) {
+	if (tier !== 'pc' && !crop && ['bob', 'long', 'swept', 'curly'].includes(cutOf(hair))) {
 		const whole = wholeOf();
 		const bare = fewDry ? Array.from({ length: N }, (_, i) => i).filter((i) => i < fewDry || i >= n) : [];
 		lists = { whole, all: whole, some: whole, most: fewDry ? listOf(whole, bare) : whole, dry: [], places: [], bare };

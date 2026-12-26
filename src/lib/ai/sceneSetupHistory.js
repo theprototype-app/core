@@ -4,7 +4,8 @@
 // This file's BODY calls registerHistoryKind, so nothing in history's import subtree may reach it: only the
 // scene-setup tools load it, dynamically (the simOnLoadHistory / hudSync rule).
 import { get } from 'svelte/store';
-import { recordEntry, registerHistoryKind, registerHistoryMerge, registerPendingSeal, historyApplying, historyBatchOpen, onHistoryRecord, sameJson } from '../history';
+import { recordEntry, registerPendingSeal, historyApplying, historyBatchOpen, onHistoryRecord, sameJson } from '../history';
+import { registerHistoryKind, registerHistoryMerge } from '../historyKinds';
 import { environment, commitEnvironment, watchEnvironmentWrites } from '../environment';
 import { setScenePhysics, normalizeScenePhysics, scenePhysicsState_, watchScenePhysicsWrites } from '../scenePhysics';
 import { sessionNow } from '../sessionClock';

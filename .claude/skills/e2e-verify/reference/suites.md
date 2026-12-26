@@ -174,7 +174,8 @@ animation-relative-motion [exclude]: a movement plays from where the object IS
 animation-sync [optional]: authored animation REPLICATES, deterministically
 animation-window [optional]: a transform animator opened from the Flow "+" menu
 
-## animations (3)
+## animations (4)
+animations-pack-pictures [optional]: the Motion pack's small moving pictures
 animations-row [optional]: the Animations ROW under the figure (the start setting)...
 animations-row-phone [optional]: the Animations row on a phone, opened from Properties...
 animations-window [optional]: the Animations window on a person, with a second person...

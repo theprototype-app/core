@@ -9,6 +9,8 @@
 //      keeps the switches and the measured costs (localStorage)
 //   6. no double light (roadmap 106, 23 Nov): with a Pro look bake, Global light on vs off leaves the BAKED
 //      objects' pixels alone while the unbaked one changes; with the mask taken off (counterfactual) they change
+//   7. (runs after 3) bounced light follows the opacity: a box at opacity 0 and a sensor zone at 0.001 leave no mark on
+//      the picture (they showed as pink ghosts), one at 0.3 stays see-through, a solid one is the control
 //
 // GPU: wants a GPU slot (E2E_GPU=1, real WebGPU). On software GL `debugCinematicSoftware=1` lets it run on SwiftShader
 // (slow). No WebGPU at all = RED (FIXTURE MISSING, rc 2) with the reason.
@@ -282,6 +284,42 @@ h.run(async () => {
 	await openMenu(page);
 	const notes = await page.evaluate(() => ['reflections', 'globalLight'].map((k) => document.getElementById(`preview-light-${k}-note`)?.textContent ?? ''));
 	h.check(notes.every((n) => /costs (about \d+ ms|under 1 ms)/.test(n)), `   the menu shows each cost (${notes.join(' | ')}; stored ${JSON.stringify(costs)})`);
+
+	// ---- 7. bounced light follows the opacity -------------------------------------------------------------------
+	await pick(page, 'globalLight', 'on');
+	await pick(page, 'reflections', 'off');
+	await settled(page, '7. premise: Global light on, Reflections off', (x) => x.lighting.gi && !x.lighting.ssr);
+	await closeMenu(page);
+	const ghostAt = [-0.6, 0.4, 1.8];
+	await page.evaluate(async (at) => {
+		const s = window.__tp.test.v1;
+		const r = await s.aiTools.executeAiTool('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Ghost', params: [0.8, 0.8, 0.8], position: at }] });
+		let g;
+		s.objectsGroup.subscribe((x) => (g = x))();
+		const o = (window.__ghost = g.getObjectByProperty('uuid', r.created[0].uuid));
+		o.castShadow = false;
+		o.material.color.set(0xff00ff);
+		o.material.transparent = true;
+	}, ghostAt);
+	const ghost = (/** @type {any} */ set) => page.evaluate((set) => { const o = window.__ghost; o.visible = set.visible ?? true; o.material.transparent = set.transparent ?? true; o.material.opacity = set.opacity ?? 1; o.userData.physics = set.sensor ? { mode: 'static', sensor: true } : undefined; o.material.needsUpdate = true; }, set);
+	const gp = (await project(page, { ghost: [ghostAt[0], ghostAt[1], ghostAt[2] + 0.4] })).ghost;
+	h.check(!!gp, '   premise: the box is on screen');
+	/** @type {Record<string, number[]>} */
+	const seen = {};
+	for (const [k, set] of Object.entries({ gone: { visible: false }, zero: { opacity: 0 }, sensor: { opacity: 0.001, sensor: true }, third: { opacity: 0.3 }, solid: { transparent: false } })) {
+		await ghost(set);
+		await page.waitForTimeout(600);
+		seen[k] = await grab(page, 60);
+	}
+	const mark = (/** @type {string} */ k) => (gp ? patchDiff(seen[k], seen.gone, [gp])[0] : NaN);
+	h.check(mark('solid') > 15, `   the solid box is plainly there (${mark('solid')}) - the control`);
+	h.check(mark('zero') < 4, `   at opacity 0 the picture is the one without the box (${mark('zero')})`);
+	h.check(mark('sensor') < 4, `   a sensor zone at opacity 0.001 too (${mark('sensor')})`);
+	h.check(mark('third') > 4 && mark('third') < mark('solid') * 0.7, `   at 0.3 it is seen, and seen through (${mark('third')})`);
+	await page.evaluate(() => window.__tp.test.v1.aiTools.executeAiTool('delete_objects', { uuids: [window.__ghost.uuid] }));
+	await pick(page, 'globalLight', 'auto');
+	await pick(page, 'reflections', 'auto');
+	await closeMenu(page);
 
 	// ---- 4. the step-down: steps first, then a switch set to On -------------------------------------------------
 	await pick(page, 'reflections', 'on');

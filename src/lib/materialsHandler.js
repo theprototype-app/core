@@ -11,13 +11,13 @@ import { localTextureMaxSide, capTextureImage, TEXTURE_CAP_SMALL } from './textu
 import { checkMaterialParam } from './materialParamRules.js'; // 55: one check for every material parameter
 import {
 	recordEntry,
-	registerHistoryKind,
 	beginHistoryBatch,
 	endHistoryBatch,
 	historyBatchOpen,
 	historyApplying,
 	SNAPSHOT_LIMIT
 } from '$lib/history';
+import { registerHistoryKind } from '$lib/historyKinds';
 import {
 	TEXTURE_PARAMS,
 	copyTextureParams,

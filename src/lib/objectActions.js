@@ -8,7 +8,8 @@ import { motionMs } from './motion'; // 53 A5
 import { noteFrame } from './frameVisible'; // frame in the visible area (a no-op while the setting is off)
 import { dropToSurface } from './snapping';
 import { startMarkValue } from './startSettings';
-import { recordTransform, recordEntry, recordObjectPresence, registerHistoryKind, registerHistoryMerge, registerPresenceSelection, sameJson, beginHistoryBatch, endHistoryBatch, historyBatchOpen, undoEntry, undoStack } from './history';
+import { recordTransform, recordEntry, recordObjectPresence, sameJson, beginHistoryBatch, endHistoryBatch, historyBatchOpen, undoEntry, undoStack } from './history';
+import { registerHistoryKind, registerHistoryMerge, registerPresenceSelection } from './historyKinds';
 import { lightElement } from './lightParams';
 import { offerUndo } from './undoToast'; // 37 R25 (a leaf)
 import { cascadeJointDeletes, copyJointsWithin } from './joints';

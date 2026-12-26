@@ -11,7 +11,8 @@
 import { get } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
-import { registerHistoryKind, registerHistoryMerge, recordEntry, sameJson, beginHistoryBatch, endHistoryBatch } from './history';
+import { recordEntry, sameJson, beginHistoryBatch, endHistoryBatch } from './history';
+import { registerHistoryKind, registerHistoryMerge } from './historyKinds';
 import { withWireBatch } from './wireBatch';
 import { normalizeTags, normalizeTag, tagsOf } from './selectorCore.js';
 

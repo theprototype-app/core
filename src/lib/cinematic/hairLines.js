@@ -456,7 +456,46 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 		};
 		h.leave = leave; // (again when the preparation ends, should it take longer than the limit)
 		// (its programs are being made for its atlas: taken away under them they came out wrong, and the whole view started again)
-		if (!h.asked || h.ready || gone) leave();
+		if ((!h.asked || h.ready || gone) && !h.again) leave();
+	}
+
+	/** every light shines on the lines too */
+	function takeLights() {
+		scene.traverse((/** @type {any} */ o) => {
+			if (o.isLight && !lights.has(o)) {
+				o.layers.enable(LINES_LAYER);
+				lights.add(o);
+			}
+		});
+	}
+
+	/** light-add-freeze: each ready head's program once more, for the lights of `lit` (the scene seen with one more light: render/lightArrival.js), beside the
+	 * drawing. A new light is on the lines' layer at once, not 30 looks later: it is let into the pictures when this is done. @param {any} camera @param {any} lit
+	 * @returns {Promise<any> | null} null = nothing to make */
+	function prepareLights(camera, lit) {
+		if (failed || gone || !programs || !renderer.compileAsync || renderer.preparesNothing) return null;
+		takeLights();
+		/** @type {Promise<any>[]} */
+		const all = [];
+		for (const [coat, head] of heads) {
+			if (!head.ready || coat.parent !== scene) continue;
+			const done = () => {
+				if (!--head.again && !heads.has(coat)) head.leave?.(); // dropped meanwhile: it waited for this
+			};
+			head.again = (head.again ?? 0) + 1;
+			const back = forAtlas(camera);
+			try {
+				head.dots.visible = true;
+				renderer.setRenderTarget(head.atlas);
+				all.push(compileAsync(renderer, head.dots, camera, lit).then(done, done));
+			} catch {
+				done();
+			} finally {
+				head.dots.visible = false;
+				back();
+			}
+		}
+		return all.length ? Promise.all(all) : null;
 	}
 
 	/** which heads and lights there are, before each picture */
@@ -465,13 +504,7 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 		for (const coat of [...heads.keys()]) if (coat.parent !== scene) drop(coat);
 		let more = false;
 		for (const coat of [...scene.children]) if (coat.name === 'hair-strands' && coat.strandUniforms && coat.castShadow && !heads.has(coat) && add(coat)) more = true;
-		if (heads.size && looks++ % 30 === 0)
-			scene.traverse((/** @type {any} */ o) => {
-				if (o.isLight && !lights.has(o)) {
-					o.layers.enable(LINES_LAYER);
-					lights.add(o);
-				}
-			});
+		if (heads.size && looks++ % 30 === 0) takeLights();
 		return more;
 	}
 
@@ -645,7 +678,8 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 		texture: out.texture,
 		scan,
 		prepare,
-		preparing: () => [...heads.values()].some((h) => h.asked && !h.ready),
+		prepareLights,
+		preparing: () => [...heads.values()].some((h) => (h.asked && !h.ready) || h.again),
 		/** a picture without lines comes next (the Basic step) */
 		rest: () => void (device && !gone && rest()),
 		/** One picture's lines. What goes wrong here gives the ribbons back, not a bald head. @param {any} camera @param {any} depth */

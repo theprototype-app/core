@@ -17,6 +17,8 @@ import { stampPortal, stampCheckpoint } from '$lib/gameLevels/objects.js'; // 93
 // RectAreaLight renders black on Standard/Physical materials until the
 // uniforms lib initializes — once per session is enough (79; lightSnapshot.js)
 import { ensureRectAreaUniforms as initRectAreaUniforms } from '$lib/lightSnapshot';
+import { loading } from '$lib/sceneLoader';
+import { frameExact } from '$lib/recording/recordingStores.js';
 import { notifyExternalMove, noteObjectPose } from '$lib/flowRuntime';
 import { globalScene, objectsGroup, TControls, lockedObjects, selectedObject, selectedObjects, pokeScene } from '../stores/sceneStore.js';
 // 27-A: a transform off the wire is sanitised before it reaches the scene graph
@@ -246,6 +248,27 @@ export function createGeometry(command, uuid) {
     }
 }
 
+/**
+ * light-add-freeze: one more light asks every lit program again, and they were made in the frame
+ * that first drew it (a stop of 1 to 3 s with hair or fur). The light is in the scene at once
+ * (helper, selection, undo, save, other people); only the DRAWING leaves it out (both renderers ask
+ * `layers.test`) until render/lightArrival.js has made those programs beside the drawing, at most
+ * 4 s. Nothing of this is in the scene data: the mask is untouched.
+ * @param {any} light
+ */
+function holdLight(light) {
+    // a scene that opens brings its lights together; a video made frame by frame waits for every frame
+    if (loading() || get(frameExact)) return;
+    const gate = { open: false };
+    light.layers.test = function (/** @type {any} */ l) {
+        return gate.open && THREE.Layers.prototype.test.call(this, l);
+    };
+    import('$lib/render/lightArrival.js')
+        .then((m) => m.lightArrives(light, gate))
+        .catch(() => {})
+        .finally(() => delete light.layers.test);
+}
+
 export function createLight(command, uuid) {
     let lightType = command.split(' ')[1].toLowerCase();
     let light;
@@ -295,6 +318,7 @@ export function createLight(command, uuid) {
             }
         }
         if (uuid) light.uuid = uuid
+        holdLight(light);
         sceneObjects.add(light);
         //Trigger reactivity for UI list of objects
         pokeScene();

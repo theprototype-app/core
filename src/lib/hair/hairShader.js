@@ -1526,7 +1526,7 @@ const UNSEEN = /* glsl */ `	if (!fine && hsThread > 2.5 && hsWet > 0.0) {
  * wetter. Each goes by narrowing, asked before it is bent. The hair that carries a lock's line stays, and more of the bed: it keeps the scalp shut.
  * Waves keep the whole bed and more of the rest: with 30 of 100, as the others, the neck showed through them. Curls (hsView.y: they have the most corners) keep 30, wider ones */
 const FEWER = /* glsl */ `	hsLess = 1.0;
-	if (hsWet > 0.8 && hsCurls > 0.99 && (fine ? aRand.z > 0.1 : loose)) { // (strays of soaked curls: none is drawn, so none is bent)
+	if (hsWet > 0.8 && hsCurls > 0.99 && (fine ? aRand.z > 0.1 : aRand.x > 0.94 && dot(aLock.xyz, aLock.xyz) >= 1e-12)) { // (strays of soaked curls: none is drawn, so none is bent)
 		hsGone = true;
 		hsP = start;
 		hsT = hsN = up;

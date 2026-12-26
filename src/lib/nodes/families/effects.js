@@ -48,13 +48,14 @@ export default {
 		{
 			type: 'lightswitch',
 			label: 'Light Switch',
-			defaults: { on: true, fade: 0.3, glow: true },
+			defaults: { on: true, fade: 0.3, glow: true, perPlay: true },
 			inputs: ['trigger', 'back', 'toggle', 'on'],
 			inputLabels: { trigger: 'switch on', back: 'switch off', toggle: 'toggle: each pulse flips it', on: 'on: wire a boolean' },
 			params: [
 				{ key: 'on', kind: 'toggle', label: 'on at start' },
 				{ key: 'fade', kind: 'range', min: 0, max: 5, step: 0.05 },
-				{ key: 'glow', kind: 'toggle', label: 'dim glowing parts too' }
+				{ key: 'glow', kind: 'toggle', label: 'dim glowing parts too' },
+				{ key: 'perPlay', kind: 'toggle', label: 'reset each Play', doc: 'a new Play or a Restart puts it back to "on at start"; off = keep its state' }
 			],
 			sockets: { out: 'effect', in: { trigger: 'event', back: 'event', toggle: 'event', on: 'boolean', fade: 'number' } },
 			// 85 N4

@@ -29,6 +29,7 @@ import { peers, showToast, peerPlayModes } from '../stores/appStore';
 import { isLocked } from '../stores/sceneStore';
 import { rolesInfo } from './cloudHooks';
 import { sessionHost } from './connectionState';
+import { sessionNow } from './sessionClock';
 import { gameState, resetGame } from './gameState';
 // 30 P2: both leaves (hudDocs: svelte/store + gameState + hudKinds + safeStorage; playMode:
 // sceneStore + appStore), so Test play lives here beside the reset permission it obeys
@@ -343,7 +344,7 @@ export function requestResetGame() {
 			ok: false,
 			reason: get(rolesInfo) ? 'Only an admin can reset the game.' : 'Only the session host can reset the game.'
 		};
-	resetGame();
+	resetGame(sessionNow());
 	return { ok: true };
 }
 

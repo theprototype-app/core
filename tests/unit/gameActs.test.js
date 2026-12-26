@@ -52,14 +52,14 @@ describe('Game family: an action fires through its definition', () => {
 	});
 
 	it('setgamestate: a sandboxed write stays in the overlay; reset calls the full reset', () => {
-		const rt = { sharedOverlay: { game: { state: 'menu', startedAt: 9, round: 2 } }, sandboxedWrite: () => true, resetGame: vi.fn(), fireRestart: vi.fn(), setGameState: vi.fn() };
+		const rt = { sharedOverlay: { game: { state: 'menu', startedAt: 9, round: 2 } }, sandboxedWrite: () => true, resetGame: vi.fn(), fireRestart: vi.fn(), stampWall: (t) => t * 1000, setGameState: vi.fn() };
 		run('setgamestate', {}, { data: { state: 'over', outcome: 'won' }, stamp: 1 }, rt);
 		expect(rt.sharedOverlay.game).toEqual({ state: 'over', startedAt: 9, round: 2, outcome: 'won' });
 		expect(rt.setGameState).not.toHaveBeenCalled();
 		rt.sharedOverlay = null;
 		rt.sandboxedWrite = () => false;
 		run('setgamestate', {}, { data: { reset: true }, stamp: 2 }, rt);
-		expect(rt.resetGame).toHaveBeenCalledTimes(1);
+		expect(rt.resetGame.mock.calls).toEqual([[1999]]); // just before the event
 		expect(rt.fireRestart.mock.calls).toEqual([[2]]); // On Restart hears it, with the event's own stamp
 		run('setgamestate', {}, { data: {}, stamp: 3 }, rt);
 		expect(rt.setGameState).toHaveBeenCalledWith('playing', { outcome: '' });

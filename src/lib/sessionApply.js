@@ -10,7 +10,7 @@ import { sendPacer } from './peerRateLimit';
 import { acceptProposal, proposalStoppedByPeer, proposalLoadArrived, backupName, cleanName, newPid, closeProposal, closedName, stopMessage, askProposal, proposalAskStopped } from './proposalAccept.js'; // 141.186: a leaf (appStore only)
 import { upgradePayload } from './format/upgrades.js';
 import { get } from 'svelte/store';
-import { objectsGroup, globalScene, globalRenderer, pokeScene, beginSceneBatch, endSceneBatch } from '../stores/sceneStore';
+import { objectsGroup, isLocked, globalScene, globalRenderer, pokeScene, beginSceneBatch, endSceneBatch } from '../stores/sceneStore';
 import { restoreGraphs, SCENE_GRAPH, allNodes, withDataType } from '../stores/flowStore';
 import { restoreSessionSeed } from './sessionSeedSync.js';
 import { mergeNodeLibrary, preloadCodeNodesFor } from './nodes/library/libraryState.js'; // LIB-01
@@ -853,6 +853,9 @@ function settleProposal() {
 	if (!needed.every((id) => accepts.has(id) || (!links[id] && !here.has(id)))) return;
 	const proposal = pendingProposal;
 	pendingProposal = null;
+	// everybody left and nobody had said yes: whoever plays goes on playing. A play link's own opening of the scene is
+	// such an ask, and the host leaving would load it over the game this page has just taken over
+	if (!accepts.size && get(isLocked) === true) return;
 	void applyAcceptedProposal(proposal);
 }
 userdata.subscribe(() => settleProposal());

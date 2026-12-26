@@ -1,4 +1,5 @@
 import { embeddedOnlyManager, checkFbx, refusal } from './loadGuard.js';
+import { stillArriving } from './lockDeleted';
 import { canEditObject, clearInboundDraftFlags } from './objectPermissions';
 import * as THREE from 'three';
 import { writable, get } from 'svelte/store';
@@ -1594,6 +1595,7 @@ export function setAnimationState(uuid, next, replicate = true) {
 
 /** files being read, by object: a delete, a clear or a newer file takes the older one's place @type {Map<string, object>} */
 const arriving = new Map();
+stillArriving.add((uuid) => arriving.has(uuid));
 /** The object was deleted: a file still being read for it does not land. @param {string} uuid */
 export function forgetArriving(uuid) {
 	arriving.delete(uuid);

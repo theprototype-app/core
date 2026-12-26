@@ -16,7 +16,8 @@
 // never any level's: they never reach levelAnswer with one of these owners.
 
 import { writable, get } from 'svelte/store';
-import { safeStorage } from '../safeStorage';
+import { safeStorage, onOtherTab } from '../safeStorage';
+import { sayRevoked, onRevoked } from '../tabRevokes.js';
 import { agentRequested } from '../agent/agentMode.js';
 import { SELF_OWNER } from '../agent/confirmCore.js';
 import {
@@ -75,13 +76,15 @@ function rawOf(key) {
 		return null;
 	}
 }
+/** write only what is new: writing back what was just read could undo another tab's change @param {string} key @param {string} text */
+const keep = (key, text) => void (rawOf(key) === text || safeStorage.setItem(key, text));
 /** every stored app entry, cleaned: {level?, until?, off?} */
 const stored = () => readEntries(rawOf(TRUST_LEVELS_KEY), clock());
 
 /** @param {Record<string, {level?: string, until?: number, off?: string[]}>} all */
 function writeStored(all) {
 	try {
-		if (Object.keys(all).length) safeStorage.setItem(TRUST_LEVELS_KEY, JSON.stringify(all));
+		if (Object.keys(all).length) keep(TRUST_LEVELS_KEY, JSON.stringify(all));
 		else safeStorage.removeItem(TRUST_LEVELS_KEY);
 	} catch {}
 }
@@ -100,7 +103,7 @@ const storedAssistant = () => readAssistantEntry(rawOf(TRUST_ASSISTANT_KEY), clo
 /** @param {{level?: string, until?: number, off?: string[]} | null} e */
 function writeAssistant(e) {
 	try {
-		if (e && (e.level || e.off?.length)) safeStorage.setItem(TRUST_ASSISTANT_KEY, JSON.stringify(e));
+		if (e && (e.level || e.off?.length)) keep(TRUST_ASSISTANT_KEY, JSON.stringify(e));
 		else safeStorage.removeItem(TRUST_ASSISTANT_KEY);
 	} catch {}
 }
@@ -120,7 +123,7 @@ function writeGlobal(e) {
 	if (e.off?.length) out.off = e.off;
 	if (e.perApp === true) out.perApp = true;
 	try {
-		if (Object.keys(out).length) safeStorage.setItem(TRUST_GLOBAL_KEY, JSON.stringify(out));
+		if (Object.keys(out).length) keep(TRUST_GLOBAL_KEY, JSON.stringify(out));
 		else safeStorage.removeItem(TRUST_GLOBAL_KEY);
 	} catch {}
 }
@@ -219,6 +222,7 @@ export function trustSafetyOf(app) {
 export function setTrustLevel(app, level, duration, connection) {
 	if (!app || !isLevel(level) || !isDuration(duration)) return false;
 	const key = sessionKey(app, connection);
+	const before = trustLevelOf(app, connection);
 	sessionLevels.delete(key);
 	const all = stored();
 	// the level part goes; the app's Safety rows stay as the person set them
@@ -232,8 +236,43 @@ export function setTrustLevel(app, level, duration, connection) {
 	if (off?.length) all[app] = { ...(all[app] ?? {}), off };
 	writeStored(all);
 	bump();
+	sayLowered({ key }, level, before);
 	return true;
 }
+
+const RANK = /** @type {Record<string, number>} */ ({ ask: 0, all: 1, bypass: 2 });
+/** the person lowered a level here: no other tab keeps a higher one in its page memory
+ * @param {{key?: string, one?: 'global' | 'assistant'}} of @param {string} level @param {string} before */
+function sayLowered(of, level, before) {
+	if (level === 'ask' || RANK[level] < RANK[before]) sayRevoked('level', { ...of, level });
+}
+/** every level goes, stored or in page memory; Safety rows and the per-app switch stay as the person set them */
+function endLevels() {
+	globalSession = assistantSession = null;
+	sessionLevels.clear();
+	/** @type {Record<string, {off?: string[]}>} */
+	const rows = {};
+	for (const [app, e] of Object.entries(stored())) if (e.off?.length) rows[app] = { off: e.off };
+	writeStored(rows);
+	writeAssistant({ off: storedAssistant()?.off });
+	const { off, perApp } = storedGlobal();
+	writeGlobal({ off, perApp });
+	bump();
+}
+/** THE PERSON'S PRESS ONLY (Permissions): every AI is back at Ask, in every open tab of this browser */
+export function askInEveryTab() {
+	endLevels();
+	sayRevoked('level', { every: true });
+}
+onRevoked('level', (what) => {
+	if (what?.every === true) return endLevels();
+	const over = (/** @type {MemLevel | null | undefined} */ e) => !!e && RANK[e.level] > (RANK[what?.level] ?? 0);
+	if (what?.one === 'global' && over(globalSession)) globalSession = null;
+	if (what?.one === 'assistant' && over(assistantSession)) assistantSession = null;
+	if (typeof what?.key === 'string' && over(sessionLevels.get(what.key))) sessionLevels.delete(what.key);
+	bump();
+});
+onOtherTab([TRUST_LEVELS_KEY, TRUST_ASSISTANT_KEY, TRUST_GLOBAL_KEY], () => bump());
 
 /**
  * THE PERSON'S PRESS ONLY (Settings ▸ AI ▸ Safety). One Safety row of `app` on or off; `row` 'all' = the master switch
@@ -286,6 +325,7 @@ export const globalSafetyOf = () => readSafety(storedGlobal().off);
 export function setGlobalLevel(level, duration) {
 	if (!isLevel(level) || !isDuration(duration)) return false;
 	const e = storedGlobal();
+	const before = globalLevelOf();
 	globalSession = null;
 	/** @type {{level?: string, until?: number, off?: string[], perApp?: boolean}} */
 	const next = { off: e.off, perApp: e.perApp };
@@ -296,6 +336,7 @@ export function setGlobalLevel(level, duration) {
 	}
 	writeGlobal(next);
 	bump();
+	sayLowered({ one: 'global' }, level, before);
 	return true;
 }
 /** THE PERSON'S PRESS ONLY: one Safety row of the one level, or 'all' (the master) @param {string} row @param {boolean} asks */
@@ -320,6 +361,7 @@ export function setAssistantLevel(level, duration) {
 	if (!isLevel(level) || !isDuration(duration)) return false;
 	const e = storedAssistant() ?? {};
 	const off = e.off;
+	const before = assistantLevelOf();
 	assistantSession = null;
 	/** @type {{level?: string, until?: number, off?: string[]}} */
 	const next = off?.length ? { off } : {};
@@ -330,6 +372,7 @@ export function setAssistantLevel(level, duration) {
 	}
 	writeAssistant(next);
 	bump();
+	sayLowered({ one: 'assistant' }, level, before);
 	return true;
 }
 

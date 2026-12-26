@@ -8,7 +8,7 @@ import { describe, it, expect, vi } from 'vitest';
 import * as THREE from 'three';
 import { POINTS, randomOf, scatterRoots, pickGuides, nearestThree, fieldOf, skullOf, curledAt, asCurled, windOf, fieldAt, hairline, combAt, partingAt, fadeAt, cropFalls, laid, turnIn, locksOf, hairOfLock, cutOf, CUTS, crownAt, guidesOf, findNear, NEAR, combGuides, stepGuides, holdWhenWet, SOAKED_UNTIL, seenSoaked, seenClumped, SOAKED } from '../../src/lib/hair/strandsCore.js';
 import { strandFragment, strandVertex, phoneFragment, phoneVertex } from '../../src/lib/hair/hairShader.js';
-import { wetCurlsVertex, wetCurlsFragment } from '../../src/lib/hair/wetCurls.js';
+import { wetCurlsVertex, wetCurlsFragment, growWetCurls } from '../../src/lib/hair/wetCurls.js';
 import { another, strandKey, snapped, bringAlong, clumpLeaders, growHair, lockLeaders, WAVY, wetRow, KEPT, rowsKept } from '../../src/lib/hair/hairStrands.js';
 import { PACK, fringeOf } from '../../src/lib/hair/hairFringe.js';
 import { countAt } from '../../src/lib/hair/hairCount.js';
@@ -1306,6 +1306,34 @@ describe("a phone's soaked bob, long cut and curls send fewer hairs", () => {
 		expect(wetCurlsFragment(F)).toContain('RE_Direct');
 	});
 
+	it("a phone's wet curls have fewer points on a small head, and the same shape", () => {
+		const guides = 4, at = Float32Array.from({ length: guides * 3 }, (_, i) => [0.4, 0.3, 0][i % 3] * (i < 6 ? 1 : -1));
+		const own = Object.fromEntries(['hrA', 'hrB', 'hrTint', 'hsSkin', 'hsWet', 'hsDamp', 'hsTall', 'hsSkull', 'hsSkullAt', 'hsSkullTurn', 'hsUneven', 'hsCurls', 'hsSkullWide'].map((k) => [k, { value: 0 }]));
+		const names = { aRoot: 3, aOut: 3, aLock: 3, aGuide: 3, aBlend: 3, aRand: 4, uv: 2 };
+		const c = growWetCurls({ surface: ball(), wanted: 200, grows: all, inside: () => 1, aside: (l, n) => Float32Array.from(l).slice(0, n * 3), guideAt: at, guideApart: at, fine: Object.fromEntries(Object.entries(names).map(([k, n]) => [k, new Float32Array(n)])), fineCount: 1, own, material: new THREE.MeshStandardMaterial(), leads: [3, 2, 1, 0] });
+		const points = Float32Array.from({ length: guides * POINTS * 3 }, (_, i) => Math.sin(i * 0.7)), to = Float32Array.from({ length: guides * 16 }, (_, i) => i);
+		const { data, width } = c.u.hsTex.value.image, cell = (k, g) => [...data.slice((g * width + k) * 4, (g * width + k) * 4 + 4)];
+		const state = () => { const last = c.u.hsView.value.y; return { last, drawn: Math.min(c.mesh.geometry.index.count, c.mesh.geometry.drawRange.count) / 6, root: cell(0, 1).slice(0, 3), tip: cell(last, 1).slice(0, 3), turn: [1, 2, 3].map((k) => cell(last + k, 1).slice(0, 3)), lead: cell(last + 1, 1)[3] }; };
+		c.hang(points, to);
+		c.send(1, 900);
+		const near = state();
+		expect([near.last, near.drawn, near.lead]).toEqual([44, 44, 2]);
+		c.send(1, 290); // between the two it stays what it was
+		expect(state().last).toBe(44);
+		c.send(0.3, 200);
+		expect(state()).toEqual({ ...near, last: 33, drawn: 33 });
+		c.send(1, 290);
+		expect(state().last).toBe(33);
+		c.send(1, 330);
+		expect(state()).toEqual(near);
+		c.u.hsForm.value.w = 6; // more turns, more points; never over 67
+		c.send(1, 900);
+		expect(state()).toEqual({ ...near, last: 52, drawn: 52 });
+		c.u.hsForm.value.w = 12;
+		c.send(1, 900);
+		expect(state()).toEqual({ ...near, last: 66, drawn: 66 });
+	});
+
 	it('only their wet program asks for the place of a hair, and that of dry long hair, which has fewer', () => {
 		const at = (o) => phoneVertex(THREE.ShaderLib.physical.vertexShader, o).startsWith('#define HS_PLACE');
 		expect([at({ wet: true }), at({ wet: false }), at({ wet: true, sleek: true }), at({ wet: false, few: true }), at({ wet: true, same: true })]).toEqual([true, false, false, true, false]);
@@ -1401,5 +1429,51 @@ describe('the head as the shaders know it', () => {
 			expect(text.match(/uniform highp sampler3D hsSkull;/g)).toHaveLength(1);
 			expect(text).toContain('hsOver(skin, swing,');
 		}
+	});
+});
+
+describe('a head of curls that stops', () => {
+	it('draws its free curls up and lets them settle; at rest the slider changes nothing', () => {
+		let now = 5000;
+		const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+		const grown = (spring) => {
+			const m = new THREE.Mesh(new THREE.SphereGeometry(0.12, 32, 24), new THREE.MeshStandardMaterial());
+			m.updateMatrixWorld(true);
+			const h = growHair(m, m, hairOf({ ...HAIR_STYLES.find((s) => s.value === 'curly').hair, density: 0.05, spring }), 'phone', 1);
+			const cam = new THREE.PerspectiveCamera();
+			cam.position.z = 1;
+			cam.updateMatrixWorld(true);
+			const tex = h.mesh.strandUniforms.hsTex.value.image;
+			return (pictures, speed) => {
+				for (let i = 0; i < pictures; i++) {
+					now += 16;
+					m.position.x += speed * 0.016;
+					m.updateMatrixWorld(true);
+					h.mesh.onBeforeRender({ getRenderTarget: () => null, getDrawingBufferSize: (v) => v.set(400, 400) }, null, cam);
+				}
+				// the last number of a row is no place: how far that guide's curls are drawn out
+				const row = tex.width * 4, out = Array.from(tex.data, (v, i) => (i % row === row - 1 ? 0 : i % 4 === 0 ? v - m.position.x : v));
+				return Object.assign(out, { drawn: Array.from({ length: tex.height }, (_, i) => tex.data[(i + 1) * row - 1]) });
+			};
+		};
+		const run = (spring) => {
+			now = 5000;
+			const go = grown(spring), rest = go(120, 0);
+			go(40, 0.8);
+			return { rest, stopped: go(6, 0), later: go(150, 0) };
+		};
+		const far = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+		const [none, much] = [run(0), run(1)];
+		expect(none.rest.every(Number.isFinite)).toBe(true);
+		expect(far(none.rest, much.rest)).toBe(0);
+		expect(far(none.stopped, much.stopped)).toBeGreaterThan(0.001);
+		expect(far(none.stopped, much.stopped)).toBeLessThan(0.06);
+		expect(far(none.later, much.later)).toBeLessThan(0.0005);
+		// and the shader is told: pulled up as it stops, no two alike, nothing at rest
+		expect([none.rest, none.stopped, much.rest].every((x) => x.drawn.every((v) => v === 0))).toBe(true);
+		expect(Math.min(...much.stopped.drawn)).toBeLessThan(-0.03);
+		expect(new Set(much.stopped.drawn.filter(Boolean).map((v) => v.toFixed(4))).size).toBeGreaterThan(3);
+		expect(Math.max(...much.later.drawn.map(Math.abs))).toBeLessThan(0.002);
+		clock.mockRestore();
 	});
 });

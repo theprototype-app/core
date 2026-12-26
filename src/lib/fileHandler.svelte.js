@@ -26,6 +26,7 @@ import { recordObjectPresence, recordEntry, registerHistoryKind } from '$lib/his
 import { downscaleImage } from '$lib/materialsHandler';
 import { shaderDrivenCount, shaderDrivenSlotCount } from '$lib/shaderGraph';
 import { originOf, bakeOriginForExport } from '$lib/objectOrigin';
+import { cloneSkinned } from './skeletonShare.js'; // a copied character binds to its copied bones
 import { bakeAnimationsForExport } from '$lib/animationPreview';
 // boot-diet-196: the look-animation writer (72 LK4) loads at the start of the first glTF export, before anything is
 // parked; a load that fails exports without it (the scene's own animation still goes)
@@ -50,6 +51,7 @@ import { createGltfLoader, registerAnimatedImport, recordAnimatedImport, sendAni
 import { parseGltfSceneSafe, withTwins } from '$lib/ktx2Twins';
 import { environment } from './environment';
 import { parkAnimatedAtBase } from '$lib/flowRuntime';
+import { withHiddenNodes, withOwnMeshes, readHiddenNodes } from './gltfTruth.js';
 import { withParkedDrawings } from './parkHooks.js'; // a file export writes the letters of solid 3D text
 import { withConstraintsPosed } from '$lib/rig/constraintHub.js'; // 102 M7: GLTF "Bake constraints"
 import { stripEditOverlays } from '$lib/editOverlays';
@@ -229,9 +231,9 @@ const withVariants = (exporter) => (variantsChunk ? variantsChunk.withVariants(e
 
 /** Run the GLTFExporter over a root (or array of roots) and download it.
  * @param {string} format @param {any} input
- * @param {{filename?: string, onlyVisible?: boolean, shaderNote?: boolean, excludeLocal?: boolean, bakeLooks?: boolean, lookPatch?: Map<any, any> | null}=} opts (`excludeLocal`, fix-batch-2: a whole-scene export leaves local objects out)
+ * @param {{filename?: string, shaderNote?: boolean, excludeLocal?: boolean, bakeLooks?: boolean, lookPatch?: Map<any, any> | null}=} opts (`excludeLocal`, fix-batch-2: a whole-scene export leaves local objects out)
  *   21-H2 (all three default to the pre-existing behaviour, so every old call site is
- *   byte-identical): `filename` names the download, `onlyVisible` reaches GLTFExporter,
+ *   byte-identical): `filename` names the download,
  *   `shaderNote:false` suppresses the scene-wide shader warning for a tree that is not
  *   in the scene. */
 function exportGltf(format, input, opts = {}) {
@@ -252,6 +254,8 @@ export function lookPatchFor(roots) {
 	if (!o.bakeLooks) return Promise.resolve(new Map());
 	return import('./gltfLookBake.js').then((m) => m.runLookBake(roots, { size: o.bakeLookSize }));
 }
+/** how many objects are hidden (one inside a hidden one is not counted again) @param {any[]} list @returns {number} */
+const hiddenIn = (list) => list.reduce((n, o) => n + (o?.visible === false ? 1 : hiddenIn(o?.children ?? [])), 0);
 /** exportGltf once the look writer had its chance to load @param {string} format @param {any} input @param {any} [opts] */
 function exportGltfNow(format, input, opts = {}) {
 	const waitVariants = variantsChunkFor(); // 102b-embed row 16
@@ -285,19 +289,20 @@ function exportGltfNow(format, input, opts = {}) {
 			if (originOf(object)) carriesOrigin = true;
 		});
 	const payload = carriesOrigin
-		? roots.map((root) => bakeOriginForExport(root.clone(true)))
+		? roots.map((root) => bakeOriginForExport(cloneSkinned(root)))
 		: drafts ? (Array.isArray(input) ? roots : roots[0]) : input;
 	// 17-E A7: authored keyframes are OUR channels, which nothing downstream
 	// understands — sample them into real KeyframeTracks so the movement leaves
 	// with the model. Baked from the LIVE roots (the origin clones have the pivot
 	// folded into their geometry already, and the bake reads the same origin).
 	const animations = bakedForExporter(roots);
+	// counted while the scene is parked: a layer or an isolation hides on this screen only
+	const hidden = String(format).toLowerCase() === 'gltf' ? hiddenIn(roots) : 0;
 	/** @type {any} */
-	const parseOptions = {};
+	const parseOptions = { onlyVisible: false }; // the writer leaves hidden objects out unless told otherwise
 	if (animations) parseOptions.animations = animations;
-	if (opts.onlyVisible === false) parseOptions.onlyVisible = false;
 	// 72 LK4: look animation + camera markers (KHR_animation_pointer)
-	const exporter = withVariants(withLookAnimation(withoutScratchUserData(withParkedDrawings(withLeanFile(new GLTFExporter()))), roots, carriesOrigin ? /** @type {any[]} */ (payload) : roots)); // 102b-embed row 16: + KHR_materials_variants
+	const exporter = withVariants(withLookAnimation(withoutScratchUserData(withParkedDrawings(withLeanFile(withHiddenNodes(withOwnMeshes(new GLTFExporter()))))), roots, carriesOrigin ? /** @type {any[]} */ (payload) : roots)); // 102b-embed row 16: + KHR_materials_variants
 	exporter.parse(
 		payload,
 		function (result) {
@@ -316,6 +321,8 @@ function exportGltfNow(format, input, opts = {}) {
 				opts.filename || `${saveFileBase(sceneName)}.${String(format).toLowerCase()}`;
 			a.click();
 			window.URL.revokeObjectURL(url);
+			if (hidden)
+				showToast(hidden === 1 ? '1 hidden object is in the file too, marked as hidden. Some apps show it.' : hidden + ' hidden objects are in the file too, marked as hidden. Some apps show them.');
 			// glTF cannot express a node-graph shader: the file carries each object's
 			// BASE material instead. Saying nothing would make the export look complete.
 			if (shaderSlots > 0)
@@ -338,11 +345,8 @@ function exportGltfNow(format, input, opts = {}) {
 			console.log(error);
 		},
 		// THE TRAP: GLTFExporter takes its options as parse()'s FOURTH argument (the
-		// constructor takes none and silently discards them), and `onlyVisible` DEFAULTS
-		// TO TRUE — so anything hidden is missing from the file entirely.
-		// Stays `undefined` when nothing asked for an option, so the old call sites are
-		// byte-identical.
-		Object.keys(parseOptions).length ? parseOptions : undefined
+		// constructor takes none and silently discards them)
+		parseOptions
 	);
 }
 
@@ -387,7 +391,7 @@ function gltfBytesNow(roots, opts = {}) {
 		root?.traverse?.((/** @type {any} */ object) => {
 			if (originOf(object)) carriesOrigin = true;
 		});
-	const payload = carriesOrigin ? list.map((root) => bakeOriginForExport(root.clone(true))) : list;
+	const payload = carriesOrigin ? list.map((root) => bakeOriginForExport(cloneSkinned(root))) : list;
 	const animations = bakedForExporter(list);
 	/** @type {any} */
 	const parseOptions = { onlyVisible: false, binary: !!opts.binary };
@@ -395,7 +399,7 @@ function gltfBytesNow(roots, opts = {}) {
 	return new Promise((resolve) => {
 		try {
 			// 46: KTX2 twins ride along (KHR_texture_basisu beside the plain image)
-			const exporter = withVariants(withoutScratchUserData(withTwins(withParkedDrawings(withLeanFile(new GLTFExporter()))))); // 102b-embed row 16: + KHR_materials_variants
+			const exporter = withVariants(withoutScratchUserData(withTwins(withParkedDrawings(withLeanFile(withHiddenNodes(withOwnMeshes(new GLTFExporter()))))))); // 102b-embed row 16: + KHR_materials_variants
 			// 72 LK4: look animation + camera markers. The Quest preset's optimizer rewrites the file and
 			// cannot keep pointer channels, so it opts out and says so.
 			if (opts.lookAnimation !== false) withLookAnimation(exporter, list, /** @type {any[]} */ (payload));
@@ -480,7 +484,7 @@ export async function exportGltfQuest(roots, filename, excludeLocal = false) {
  * which is never in the scene. The seam exists so the prefab path reuses this module's
  * whole ritual (parkAnimatedAtBase, the `userData.origin` bake on CLONES, the animation
  * bake) instead of growing a second copy of it that would drift.
- * `onlyVisible: false` because a prefab captured with a hidden child still contains it —
+ * `{ onlyVisible: false }` in the options because a prefab captured with a hidden child still contains it:
  * dropping it silently is the documented GLTFExporter trap.
  * @param {any} roots one root or an array of them @param {string=} filename
  * @returns {boolean} false when there was nothing to export
@@ -488,7 +492,7 @@ export async function exportGltfQuest(roots, filename, excludeLocal = false) {
 export function exportObjectsAsGltf(roots, filename) {
 	const list = (Array.isArray(roots) ? roots : [roots]).filter(Boolean);
 	if (!list.length) return false;
-	exportGltf('gltf', list, { filename, onlyVisible: false, shaderNote: false, bakeLooks: false });
+	exportGltf('gltf', list, { filename, shaderNote: false, bakeLooks: false });
 	return true;
 }
 
@@ -1601,7 +1605,7 @@ try {
 	});
 	const json = JSON.parse(reader.result);
 	if (!checkGltf(json, 'file', 'model', { uris: false })) throw refusal('model');
-	const loader = new GLTFLoader(embeddedOnlyManager('file', 'model'));
+	const loader = readHiddenNodes(new GLTFLoader(embeddedOnlyManager('file', 'model')));
 	const result = await new Promise((resolve, reject) => {
 		loader.parse(
 			json,

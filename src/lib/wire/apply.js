@@ -106,7 +106,7 @@ import { receiveBehaviourMessage } from '$lib/behaviours/load.js';
 import { applyRemoteTriggers, sendTriggers } from '$lib/triggerSync';
 import { applySessionProposal, applySessionAnswer, deferUntilShareChoice, localSceneCount, noteSceneClearedBy } from '$lib/sessions';
 import { applyRemoteGeometry } from '$lib/geometryEdit';
-import { applyObjectFile, dropAnimatedImport, forgetArriving } from '$lib/animatedImports';
+import { applyObjectFile, dropAnimatedImport, forgetArriving, hangOnModel } from '$lib/animatedImports';
 import { applyRemoteBehavior } from '$lib/packBehavior';
 import { sendArchBehaviorStates } from '$lib/arch/archParts.js';
 import { objectsGroup, pokeScene, peerHands } from '../../stores/sceneStore';
@@ -292,6 +292,7 @@ export const APPLY = {
 		// `override` (R22 round 32) rides an ARRIVAL HEAL only — see sendObject
 		// protocol 2 (NET-10): a group arrives as its record (name, parent, pose), never as a command
 		createGroup(undefined, data.uuid, data.group, data.name, data.groupparent, data.pos, data.rot, data.scale, data.override);
+		if (data.group && data.uuid) hangOnModel(data.uuid); // an older version puts an object inside a model
 		// 23-C1 fix: the late-joiner group message may carry userData (a device's
 		// document rides there); merge it onto the group just made
 		// fix-late-joiners: a HIDDEN group (a prefab original parked out of sight) arrives hidden — additive,

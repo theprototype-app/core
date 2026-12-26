@@ -24,7 +24,8 @@
 
 import { get } from 'svelte/store';
 import { showToast } from '../stores/appStore';
-import { idbGet, idbPut, idbDelete, idbKeys } from './idb';
+import { idbPut, idbDelete, idbKeys } from './idb';
+import { readIdb, sayNotRead } from './storedRead.js';
 import { explorerFolders, explorerItems, itemById, itemBlob, addItemFromBytes, replaceItemBytes, createFolder, moveItem, renameItem, loadExplorer, hashBytes } from './explorer';
 import { sharerStamp } from './sharerStamp.js';
 import {
@@ -88,8 +89,14 @@ function hostKey(projectId) {
 	let held = hostKeys.get(projectId);
 	if (!held) {
 		const job = keyJob.then(async () => {
+			const stored = await readIdb(HOST_KEYS);
+			// a write now would take the keys of every OTHER project away; the next ask reads again
+			if (!stored.ok) {
+				sayNotRead('the sync keys of your projects');
+				throw new Error('stored keys not read');
+			}
 			/** @type {Record<string, {priv: CryptoKey, pub: string, at: number}>} */
-			const all = Object.assign(Object.create(null), (await idbGet(HOST_KEYS).catch(() => null)) ?? {});
+			const all = Object.assign(Object.create(null), stored.value ?? {});
 			const have = all[projectId];
 			if (have?.priv && validSyncPub(have.pub)) {
 				// kept by last use (a day's grain): the projects still worked in are the ones that stay
@@ -143,15 +150,14 @@ async function signedBy(pub, answer, vol) {
  * @param {string} projectId @param {string} pub */
 const recordKey = (projectId, pub) => KEY + projectId + ':' + pub;
 
-/** @param {string} projectId @param {string} pub @returns {Promise<SyncRecord | null>} */
-async function load(projectId, pub) {
-	try {
-		const rec = cleanSyncRecord(await idbGet(recordKey(projectId, pub)));
-		return rec && rec.project === projectId && rec.pub === pub ? rec : null;
-	} catch {
-		return null;
-	}
+/** @param {string} projectId @param {string} pub @returns {Promise<{ok: boolean, rec: SyncRecord | null}>} `ok` false = it could not be read */
+async function loadKnown(projectId, pub) {
+	const { ok, value } = await readIdb(recordKey(projectId, pub));
+	const rec = ok ? cleanSyncRecord(value) : null;
+	return { ok, rec: rec && rec.project === projectId && rec.pub === pub ? rec : null };
 }
+/** @param {string} projectId @param {string} pub @returns {Promise<SyncRecord | null>} */
+const load = async (projectId, pub) => (await loadKnown(projectId, pub)).rec;
 
 /** @param {SyncRecord} rec */
 async function save(rec) {
@@ -314,7 +320,13 @@ export function bindCopy(vol, folderId, copies) {
 			note('no binding: ' + (answer ? 'bad signature' : 'no answer'));
 			return false;
 		}
-		const old = await load(project.id, answer.pub);
+		const { ok, rec: old } = await loadKnown(project.id, answer.pub);
+		// a stored binding nobody could read is not replaced: its other files would count as "not taken" from then on
+		if (!ok) {
+			note('no binding: the stored one could not be read');
+			sayNotRead('what this project keeps in sync');
+			return false;
+		}
 		// a binding whose copy folder lives is never replaced: files copied elsewhere are a plain copy
 		if (old && old.folderId !== folderId && copyFolderLives(old)) {
 			note('no binding: this host already has a living copy in another folder');

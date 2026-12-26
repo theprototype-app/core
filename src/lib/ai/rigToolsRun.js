@@ -638,12 +638,14 @@ function remove(args, group) {
 	/** @type {any[]} */
 	const removed = [];
 	for (const { owner, list } of ownersUnder(node, group)) {
-		// ownersUnder already scoped `list` to this object and its parts, so `all` drops every entry in it
+		// `list` is what belongs to this object and its parts, so `all` drops every entry in it. A model keeps the
+		// entries of ALL its bones on its root: what is written back is the owner's whole list without the dropped ones
 		const drop = list.filter((c) => (ids.length ? ids.includes(c.id) : partNode ? nodeIn(owner, c.bone) === partNode : true));
 		if (!drop.length) continue;
 		const locked = lockSkip(owner.uuid, owner);
 		if (locked) return { error: 'nothing was removed: ' + locked };
-		work.set(owner.uuid, { owner, list: list.filter((c) => !drop.includes(c)) });
+		const gone = new Set(drop.map((c) => c.id));
+		work.set(owner.uuid, { owner, list: normalizeConstraints(owner.userData?.constraints).filter((c) => !gone.has(c.id)) });
 		for (const c of drop) removed.push({ ...objectWords(group, owner), id: c.id, kind: toolKind(c), ...(c.bone ? { part: c.bone } : {}) });
 	}
 	const missing = ids.filter((/** @type {string} */ id) => !removed.some((r) => r.id === id));

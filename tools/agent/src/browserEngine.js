@@ -304,13 +304,15 @@ export class BrowserEngine extends EventEmitter {
 			this.page = await ctx.newPage();
 			this.page.on('pageerror', (/** @type {any} */ e) => this.log('page error: ' + firstLine(e)));
 			if (this.verbose) this.page.on('console', (/** @type {any} */ m) => this.log('console.' + m.type() + ': ' + m.text().slice(0, 300)));
-			this.page.on('close', () => {
-				if (this.state !== 'closed') {
-					this.state = 'failed';
-					this.error = 'the agent page closed';
-					this.emit('closed');
-				}
-			});
+			const gone = (/** @type {string} */ why) => {
+				if (this.state === 'closed' || this.state === 'failed') return;
+				this.state = 'failed';
+				this.error = why + ': call connect again with the session link';
+				this.emit('closed');
+			};
+			this.page.on('close', () => gone('the agent page closed'));
+			// a crashed page stays open and never answers again: Playwright says 'crash', not 'close'
+			this.page.on('crash', () => gone('the agent page crashed'));
 			this.state = 'loading';
 			const url = pageUrl(this.link);
 			this.log('opening ' + redactLink(url));

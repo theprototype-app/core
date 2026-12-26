@@ -846,12 +846,15 @@ export function createInbox(deps) {
 		if (echo) via = 'cli';
 		if (!via && !live && !o.to && !o.replyTo) via = 'cli';
 		if (live?.via === 'cli') via = 'cli';
-		const replyTo = isId(o.replyTo) ? /** @type {string} */ (o.replyTo) : echo ? echo.id : via ? (live?.via === 'cli' ? live.id : null) : live?.id ?? null;
+		// a word to somebody else while a person's request is being answered: a message of its own, never a part (or the
+		// end) of that answer
+		const aside = typeof o.to === 'string' && !!o.to && !isId(o.replyTo) && !!live && live.via !== 'cli' && !via && o.to.toLowerCase() !== live.from;
+		const replyTo = aside ? null : isId(o.replyTo) ? /** @type {string} */ (o.replyTo) : echo ? echo.id : via ? (live?.via === 'cli' ? live.id : null) : live?.id ?? null;
 		const chatId = isId(o.chatId) ? /** @type {string} */ (o.chatId) : echo?.chatId ?? live?.chatId ?? lastChat ?? 'terminal';
-		if (live && live.cancelled && replyTo === live.id && !o.final) return { ok: false, cancelled: true, error: 'cancelled: the person pressed Stop: wait for the next message' };
+		if (live && live.cancelled && (aside || replyTo === live.id) && !o.final) return { ok: false, cancelled: true, error: 'cancelled: the person pressed Stop: wait for the next message' };
 		// a terminal turn is answered to everyone; an app request to its sender
 		const to = typeof o.to === 'string' && o.to ? o.to.toLowerCase() : live && live.via !== 'cli' && !via ? live.from : null;
-		const key = replyTo ?? 'cli:' + chatId;
+		const key = replyTo ?? (aside ? 'to:' + to + ':' : 'cli:') + chatId;
 		let s = streams.get(key);
 		if (!s) {
 			s = { id: makeId(), text: '', chatId, to, replyTo, via };

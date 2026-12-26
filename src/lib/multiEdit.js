@@ -4,6 +4,7 @@ import { peers, showToast } from '../stores/appStore';
 import { registerHistoryKind, registerHistoryMerge, recordEntry, sameJson } from './history';
 import { lightElement, setShadowMapSize } from './lightParams';
 import { setBaseVisible } from './flowRuntime';
+import { refusePart } from './objectPermissions';
 
 // 37 R1 — MULTI-SELECT v2: the Inspector writes that had NO undo before.
 //
@@ -37,6 +38,7 @@ function objectOf(uuid) {
  */
 export function setObjectFlag(object, parameter, value, opts = {}) {
 	if (!object || !OBJECT_FLAGS.includes(parameter)) return false;
+	if (parameter === 'visible' && refusePart(object)) return false;
 	const before = 'before' in opts ? opts.before : object[parameter];
 	const changed = object[parameter] !== value;
 	if (!changed && before === value) return false;

@@ -271,6 +271,7 @@ describe('boot', () => {
 		try {
 			vi.stubGlobal('indexedDB', {});
 			calls.stored = [{ ...manifest, files: evil, installedAt: 1, official: true, source: officialInstallUrl(ID) }];
+			userModules.set(calls.stored); // the list was read by the tests before this one
 			const fetched = serve(good);
 			await loadUserModules();
 			expect(fetched.some((u) => u.includes('/manifest.json'))).toBe(true);

@@ -13,6 +13,7 @@
 // postGraphs, uvEditor), so peers, Undo (one step per call: the caller's history batch), the viewer gate and the
 // A8 log behave as for the panels. Everything heavy loads on first use: this module sits in the assistant's static
 // graph and in the catalog generator's SSR load.
+import { isModelPart, PART_WORDS } from '../partKeys.js';
 import { get } from 'svelte/store';
 import { refProblem } from './objectRefScene.js';
 import * as THREE from 'three';
@@ -814,6 +815,11 @@ async function setMaterialTool(args) {
 		const locked = lockSkip(uuid, object);
 		if (locked) {
 			skipped.push({ uuid, reason: locked });
+			continue;
+		}
+		// first, so the reason is this one and not a later step's
+		if (isModelPart(object)) {
+			skipped.push({ uuid, reason: PART_WORDS });
 			continue;
 		}
 		if (!object.material) {
@@ -1730,6 +1736,7 @@ async function bakeMeshMapsTool(args) {
  */
 function writeRefusal(uuid, object, mesh, linked = []) {
 	if (isViewer()) return 'you can only look in this session now';
+	if (isModelPart(mesh)) return PART_WORDS;
 	const own = lockSkip(uuid, object) ?? (mesh === object ? null : lockSkip(mesh.uuid, mesh));
 	if (own) return own;
 	if (heldInTree(mesh)) return 'somebody is moving or editing the object it is part of';

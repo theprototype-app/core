@@ -62,4 +62,16 @@ describe('a leg that bends', () => {
 		expect(count(bodyJob({ parts: [leg(11)], bones }).parts[0])).toBe(count(leg(11)));
 		expect(MAX_BODY_VERTICES).toBe(300000);
 	});
+	it('a scale over a joint goes as one, with the middle of all the skin it covers', () => {
+		// a flat card on the front of the leg, rooted above the elbow and reaching down to it
+		const l = leg(61), z = R + 0.001, up = R + 0.006, card = { index: Uint32Array.from([0, 1, 2, 0, 2, 3]), attributes: { position: { array: Float32Array.from([-0.004, -0.91, z, 0.004, -0.91, z, 0.004, -0.99, up, -0.004, -0.99, up]), size: 3 } } };
+		const s = bodyJob({ parts: [l, card], bones, halves: JOINTS }).parts[1];
+		const held = (/** @type {number} */ v) => { const o = [0, 0, 0, 0, 0]; for (let e = v * 4; e < v * 4 + 4; e++) o[s.skinIndex[e]] += s.skinWeight[e]; return o; };
+		for (let v = 1; v < 4; v++) expect(held(v)).toEqual(held(0));
+		// the skin at its root is a tenth the forearm's, at its tip a half: the piece as a whole takes what lies between
+		const [arm, fore, , half] = held(0), at = fore + half / 2;
+		expect(arm + fore + half).toBeGreaterThan(0.95);
+		expect(at).toBeGreaterThan(0.2);
+		expect(at).toBeLessThan(0.4);
+	});
 });

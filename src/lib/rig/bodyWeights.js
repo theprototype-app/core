@@ -341,7 +341,11 @@ export function bodyWeights(parts, bones, opts = {}) {
 		if (flat || (l < diag * 0.018 && wl > l * 0.3)) {
 			let u = -1, d = Infinity;
 			for (const v of g.v) { const h = nearest(Q[v * 3], Q[v * 3 + 1], Q[v * 3 + 2], d); if (h.v >= 0 && h.d < d) { d = h.d; u = h.v; } }
-			for (const v of g.v) for (let j = 0; j < B; j++) cur[v * B + j] = cur[u * B + j];
+			// a scale or a card covers a stretch of skin: it goes as one with the middle of all of that, or in a fold it stands up like a spike
+			const sum = new Float64Array(B);
+			if (l > diag * 0.01) for (const v of g.v) { const h = nearest(Q[v * 3], Q[v * 3 + 1], Q[v * 3 + 2], l * 0.5); if (h.v >= 0) for (let j = 0; j < B; j++) sum[j] += cur[h.v * B + j]; }
+			const top = [...sum.keys()].sort((x, y) => sum[y] - sum[x]).slice(0, 4), all4 = top.reduce((x, j) => x + sum[j], 0);
+			for (const v of g.v) for (let j = 0; j < B; j++) cur[v * B + j] = all4 ? (top.includes(j) ? sum[j] / all4 : 0) : cur[u * B + j];
 			continue;
 		}
 		const hits = off.map((q) => ({ ...q, ...{ h: nearest(Q[q.v * 3], Q[q.v * 3 + 1], Q[q.v * 3 + 2]) } })), bins = [0, 1, 2, 3, 4].map((i) => hits.some((q) => Math.min(4, Math.floor(q.t * 5)) === i && q.h.d < Math.max(wl, l * 0.03)));

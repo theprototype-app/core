@@ -10,3 +10,4 @@ Rules for walk, servo and constraints are in `.claude/rules/animation.md`, for t
 - **A point takes a new bone only while it has room (four, a limb on two rungs).** A cut afterwards makes new steps, which tear when the leg bends. (`bodyWeights.js`: `cutToFour`, `fourHolder`; unit `bendMend`)
 - **A leg is straight between its joints.** Its bones share only the skin within 1.25 leg radii of a joint (`shortBend.js`); shared over the whole forearm it bends like a hose and gets thin at the wrist. A wider zone needs a new round of pictures.
 - **A coarse leg gets points before it is weighed (`jointRings.js`), decided by place, not by triangle.** Both sides of a seam must be cut alike or the skin opens. A fine leg comes back untouched. Guard: unit `legBends`.
+- **A loose scale or fur card moves as one piece, with the average of the skin under all of it.** With the weights of its root alone it stands up like a spike in a fold. Guard: unit `legBends`. (`bodyWeights.js`)

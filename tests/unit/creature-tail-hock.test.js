@@ -7,9 +7,9 @@ import { ANIMALS } from './helpers/creatureWalker.js';
 
 /** a ring of skin round every tail joint @param {any} M @param {number} r */
 const ring = (M, r) => M.tail.flatMap((/** @type {string} */ n) => [0, 1, 2, 3, 4, 5, 6, 7].map((k) => { const p = M.J[n].p; return [p.x, p.y + r * Math.cos((k * Math.PI) / 4), p.z + r * Math.sin((k * Math.PI) / 4)]; }));
-const fitOf = (/** @type {'wolf' | 'cat'} */ name, /** @type {any} */ more = {}) => { const a = ANIMALS[name], fit = /** @type {any} */ (fitCreature(a.rows, { toes: a.toes, animal: name, ...more })); expect(fit.error).toBeUndefined(); return fit; };
+const fitOf = (/** @type {'wolf' | 'cat' | 'horse'} */ name, /** @type {any} */ more = {}) => { const a = ANIMALS[name], fit = /** @type {any} */ (fitCreature(a.rows, { toes: a.toes, animal: name, ...more })); expect(fit.error).toBeUndefined(); return fit; };
 
-/** every joint in the maker's frame, picture by picture @param {any} M @param {string} name @param {(at: (n: string) => Vector3) => void} see */
+/** every joint in the maker's frame, picture by picture @param {any} M @param {string} name @param {(at: (n: string) => Vector3, turn: (n: string) => any) => void} see */
 function watch(M, name, see) {
 	const c = creatureClips(M).find((/** @type {any} */ k) => k.name === name);
 	if (!c) throw new Error(name);
@@ -23,7 +23,7 @@ function watch(M, name, see) {
 			D[j] = par ? D[par].clone().multiply(q) : q;
 			P[j] = par ? p.applyQuaternion(D[par]).add(P[par]) : p;
 		}
-		see((n) => P[n]);
+		see((n) => P[n], (n) => D[n]);
 	}
 }
 
@@ -46,5 +46,18 @@ describe('sitting', () => {
 			expect(up.angleTo(toe) * (180 / Math.PI), clip).toBeLessThan(156);
 			expect(up.x * toe.y - up.y * toe.x, clip + ' bends the right way').toBeLessThan(0);
 		});
+	});
+	it.each(/** @type {const} */ (['wolf', 'cat', 'horse']))('%s: no tail bone jumps, in any clip', (name) => {
+		const M = fitOf(name).M;
+		for (const c of creatureClips(M)) {
+			/** @type {any[] | null} */
+			let was = null;
+			const most = 30 * (c.times[1] / (1 / 30)); // degrees in a picture of 30 a second
+			watch(M, c.name, (_, turn) => {
+				const now = M.tail.map((/** @type {string} */ n) => turn(n).clone());
+				if (was) for (let i = 0; i < now.length; i++) expect(now[i].angleTo(was[i]) * (180 / Math.PI), c.name + ' ' + M.tail[i]).toBeLessThan(most);
+				was = now;
+			});
+		}
 	});
 });

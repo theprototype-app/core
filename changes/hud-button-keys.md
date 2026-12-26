@@ -1,0 +1,1 @@
+- **Walk on after pressing a game's button**: a button that stays on screen, such as Start again, no longer keeps W A S D and the arrows. Press it and the keys are the player's again, on a phone's move stick and a gamepad too. Tab, or the gamepad's d-pad, takes the button ring back; screens marked as a menu work as before.

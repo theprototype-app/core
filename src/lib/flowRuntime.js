@@ -29,6 +29,7 @@ import { runScript, runScriptValue, runPlayerScript, reportScriptProblems, clear
 import { builtinCodeActive, mergePlayerResult } from './builtinCode.js'; // 36-fb-code (F5): a leaf
 import { scriptInputs, scriptOutputs, isScriptValue, coerceInput, SCRIPT_API_VERSION, codeNode, codeNodeArgs, callNative, harvestOutputs, SCRIPT_HELPERS } from './scriptIO'; // 34 D3: a leaf
 import { updateSounds } from './soundRuntime';
+import { noteHudPress } from './play/hudKeys.js'; // a leaf
 import { colliderSpecOf } from './colliderSpec'; // B6: pure THREE leaf
 import { impactStrengthFor } from './impactSpeed'; // fix-batch-1 #14: a leaf
 import { surfaceOf } from './worldSound/surfaces.js'; // a leaf
@@ -5125,6 +5126,7 @@ export function fireHudButton(elementId) {
 	// 21-E7.6: the press POKES the element as well as pulsing its nodes, so a damage flash
 	// (or any future kind that reacts to an edge) works off a button with nothing wired.
 	pulseHudElement(elementId, syncedNow());
+	noteHudPress(elementId); // the walking keys go back to the player
 	const el = findHudElement(elementId);
 	// 102b-hud (row 14): the button's own click sound, for the one who pressed it (LOCAL: the
 	// press replicates, the feedback is the presser's). `none` / absent = silent, as before.

@@ -18,7 +18,7 @@
 //                 states graph that ties them together: clip files, one setClipRefs and one setAnimGraph in ONE batch.
 
 import { get } from 'svelte/store';
-import { Matrix4, Vector3 } from 'three';
+import { Vector3 } from 'three';
 import { refProblem } from '../ai/objectRefScene.js';
 import { objectsGroup, lockedObjects } from '../../stores/sceneStore';
 import {
@@ -342,59 +342,6 @@ export async function characterLocomotion(spec) {
 	};
 }
 
-/**
- * Skin points of the front and hind toe bones and of the head at rest, in the model's own space: where its paws end and touch
- * the ground, how long its face is, and how its front legs are drawn.
- * @param {any} root @param {any[]} rows @param {Matrix4[]} rest each row's rest matrix in the model's space
- */
-function creatureSkin(root, rows, rest) {
-	/** @type {Record<string, number[][]>} */
-	const out = { F: [], H: [], head: [] };
-	/** @type {Record<string, import('./legSkin.js').LegSkin>} */
-	const legs = { L: { points: [], weights: [], triangles: [] }, R: { points: [], weights: [], triangles: [] } };
-	const at = new Map(rows.map((r, i) => [r.name, i]));
-	const p = new Vector3(), v = new Vector3(), sum = new Vector3();
-	root.traverse((/** @type {any} */ mesh) => {
-		const index = mesh.isSkinnedMesh && mesh.geometry?.attributes?.skinIndex, weight = mesh.geometry?.attributes?.skinWeight, spot = mesh.geometry?.attributes?.position;
-		if (!index || !weight || !spot || !mesh.skeleton) return;
-		const names = mesh.skeleton.bones.map((/** @type {any} */ b) => b?.name ?? '');
-		const pull = mesh.skeleton.bones.map((/** @type {any} */ b, /** @type {number} */ i) => {
-			const row = at.get(b?.name);
-			return row === undefined ? null : new Matrix4().multiplyMatrices(rest[row], mesh.skeleton.boneInverses[i]).multiply(mesh.bindMatrix);
-		});
-		const place = (/** @type {number} */ i) => {
-			p.fromBufferAttribute(spot, i);
-			sum.set(0, 0, 0);
-			for (let k = 0; k < 4; k++) {
-				const w = weight.getComponent(i, k), m = w > 0 ? pull[index.getComponent(i, k)] : null;
-				if (m) sum.addScaledVector(v.copy(p).applyMatrix4(m), w);
-			}
-			return sum.toArray();
-		};
-		/** @type {Record<string, number[][]>} how much of a point hangs on each bone of a front leg, and where it went */
-		const share = { L: [], R: [] }, went = { L: [], R: [] };
-		const bone = names.map((n) => { const m = /^F(Upper|Lower|Foot|Toe)([LR])$/.exec(n); return m && { part: ['Upper', 'Lower', 'Foot', 'Toe'].indexOf(m[1]), side: m[2] }; });
-		for (let i = 0; i < spot.count; i++) {
-			for (let k = 0; k < 4; k++) {
-				const b = bone[index.getComponent(i, k)], w = weight.getComponent(i, k);
-				if (b && w > 0) (share[b.side][i] ??= [0, 0, 0, 0])[b.part] += w;
-			}
-			let best = 0;
-			for (let k = 1; k < 4; k++) if (weight.getComponent(i, k) > weight.getComponent(i, best)) best = k;
-			const name = names[index.getComponent(i, best)], to = /^(Head|Jaw)$/.test(name) ? 'head' : /^([FH])Toe[LR]$/.exec(name)?.[1];
-			if (!to) continue;
-			out[to].push(place(i));
-		}
-		const order = mesh.geometry.index, corners = order ? order.count : spot.count;
-		for (let t = 0; t + 2 < corners; t += 3) {
-			const three = [0, 1, 2].map((k) => (order ? order.getX(t + k) : t + k));
-			const side = three.every((i) => share.L[i]) ? 'L' : three.every((i) => share.R[i]) ? 'R' : '';
-			if (side) legs[side].triangles.push(three.map((i) => ((went[side][i] ??= [legs[side].points.push(place(i)) - 1, legs[side].weights.push(share[side][i])])[0])));
-		}
-	});
-	return { ...out, legs };
-}
-
 /** the model's own clips (from its file or applied) that go by one of these names and are not covered by a clip file @param {any} root @param {string[]} names */
 function ownClips(root, names) {
 	const refs = clipRefsOf(root).map((r) => r.name);
@@ -438,7 +385,7 @@ function creatureBlocker(root, names, reset, choice, states = true) {
  * @param {any} root @param {string} [animal] without it its body decides
  */
 export async function makeCreature(root, animal) {
-	const { fitCreature, creatureClipsFor, restMatrices } = await import('./creatureFit.js');
+	const { creatureSkin, fitCreature, creatureClipsFor, restMatrices } = await import('./creatureFit.js');
 	const rows = restRowsOf(root.uuid);
 	const { head, legs, F, H } = creatureSkin(root, rows, restMatrices(rows));
 	const fit = fitCreature(rows, { toes: { F, H }, head, legs, animal });

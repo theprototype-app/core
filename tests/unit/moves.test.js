@@ -146,3 +146,18 @@ describe('the pictures take turns', () => {
 		expect(nextPicture(0, 0)).toBe(-1);
 	});
 });
+
+describe('a bird in the list (205 C4)', () => {
+	const bones = ['Root', 'Hips', 'Chest', 'Head', 'WingUpperL', 'WingUpperR', 'LegUpperL', 'LegUpperR'];
+	it('is a bird by its bones, and a winged four-legged animal is not', () => {
+		expect(figureKind({ humanoid: false, bones })).toBe('bird');
+		expect(figureKind({ humanoid: false, bones: [...bones, 'FUpperL'] })).toBe('other');
+		expect(figureKind({ humanoid: false, bones: [...CREATURE_BONES, 'WingUpperL', 'WingUpperR'] })).toBe('four-legs');
+	});
+	it('is offered the movements made for its body, flight among the moving ones', () => {
+		const rows = listMoves({ uuid: 'b', name: 'Gull', kind: 'bird', nodes: bones }, { own: ['Idle'], files: [], motion: [], avatars: [], others: [] });
+		expect(rows.filter((r) => r.from === 'made').map((r) => r.label)).toEqual(['Walk', 'Run', 'Take off', 'Fly', 'Glide', 'Land', 'Peck']);
+		expect(rows.filter((r) => r.kind === 'move').map((r) => r.name)).toEqual(['Walk', 'Run', 'TakeOff', 'Fly', 'Glide', 'Land']);
+		expect(rows.some((r) => r.name === 'Sprint' || r.name === 'Howl')).toBe(false);
+	});
+});

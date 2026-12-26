@@ -2,7 +2,7 @@
 // take, what kind each is, and why one does not fit. Pure (the unit suite runs it in Node); movesRun.js reads the scene.
 import { missingCreatureBones } from './creatureFit.js';
 
-/** @typedef {'people' | 'four-legs' | 'other'} FigureKind */
+/** @typedef {'people' | 'four-legs' | 'bird' | 'other'} FigureKind */
 /** @typedef {{uuid: string, name: string, kind: FigureKind, nodes: string[]}} Figure */
 /** @typedef {'own' | 'made' | 'motion' | 'avatars' | 'other' | 'file'} MoveFrom */
 /**
@@ -11,7 +11,7 @@ import { missingCreatureBones } from './creatureFit.js';
  */
 
 /** what the window calls each kind of figure @type {Record<FigureKind, string>} */
-export const FIGURE_LABEL = { people: 'Person', 'four-legs': 'Four legs', other: 'Other figure' };
+export const FIGURE_LABEL = { people: 'Person', 'four-legs': 'Four legs', bird: 'Bird', other: 'Other figure' };
 
 /** the kinds of movement, in the order they are listed @type {[string, string][]} */
 export const MOVE_KINDS = [['move', 'Moving'], ['rest', 'Resting'], ['act', 'Actions'], ['fight', 'Fighting']];
@@ -23,10 +23,18 @@ export const MOVE_FROM = [['own', 'On this figure'], ['made', 'Made for its body
 const MADE_LABEL = { Idle: 'Idle', Walk: 'Walk', Run: 'Trot', Sprint: 'Gallop', SitDown: 'Sit down', Sit: 'Sit', StandUp: 'Stand up', Howl: 'Call', SitHowl: 'Call sitting' };
 /** the clips it makes, in the order it makes them */
 export const MADE_MOVES = Object.freeze(Object.keys(MADE_LABEL));
+/** the bird maker's clips (birdClips.js), in the order it makes them @type {Record<string, string>} */
+const BIRD_LABEL = { Idle: 'Idle', Walk: 'Walk', Run: 'Run', TakeOff: 'Take off', Fly: 'Fly', Glide: 'Glide', Land: 'Land', Peck: 'Peck' };
+export const BIRD_MOVES = Object.freeze(Object.keys(BIRD_LABEL));
+/** what the maker of each kind makes @type {Partial<Record<FigureKind, Record<string, string>>>} */
+const MADE = { 'four-legs': MADE_LABEL, bird: BIRD_LABEL };
+/** wings, two legs and no front legs: the bones the bird landmarks make (rig/bird.js) @param {string[]} bones */
+const birdBonesIn = (bones) => ['WingUpperL', 'WingUpperR', 'LegUpperL', 'LegUpperR'].every((n) => bones.includes(n)) && !bones.includes('FUpperL');
 
 /** @param {{humanoid: boolean, bones: string[]}} rig @returns {FigureKind} */
 export function figureKind({ humanoid, bones }) {
 	if (!missingCreatureBones(bones).length) return 'four-legs';
+	if (birdBonesIn(bones)) return 'bird';
 	return humanoid ? 'people' : 'other';
 }
 
@@ -34,7 +42,7 @@ export function figureKind({ humanoid, bones }) {
 const words = (name) => String(name).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[^A-Za-z0-9]+/g, ' ').trim();
 
 const FIGHT = /\b(sword|pistol|punch|melee|shield|spell|hit|death|die|kick|attack|shoot|block|bow|2h|1h)\b/i;
-const MOVE = /\b(walk|walking|jog|sprint|run|running|trot|gallop|crouch|jump|fall|roll|slide|swim|climb|fly|dodge|crawl|turn|strafe)\b/i;
+const MOVE = /\b(walk|walking|jog|sprint|run|running|trot|gallop|crouch|jump|fall|roll|slide|swim|climb|fly|glide|land|take off|dodge|crawl|turn|strafe)\b/i;
 const REST = /\b(idle|sit|sitting|lie|lying|sleep|stand|rest)\b/i;
 
 /** @param {string} name @returns {string} one of MOVE_KINDS */
@@ -80,11 +88,12 @@ export function listMoves(figure, s) {
 	const out = [];
 	const add = (/** @type {MoveFrom} */ from, /** @type {string} */ key, /** @type {string} */ name, /** @type {any} */ src, source = MOVE_FROM.find(([id]) => id === from)?.[1] ?? '') =>
 		out.push({ id: from + ':' + key, name, label: said(name), kind: moveKind(said(name)), from, source, src });
-	const said = (/** @type {string} */ name) => (figure.kind === 'four-legs' && Object.hasOwn(MADE_LABEL, name) ? MADE_LABEL[name] : moveLabel(name));
+	const made = MADE[figure.kind];
+	const said = (/** @type {string} */ name) => (made && Object.hasOwn(made, name) ? made[name] : moveLabel(name));
 	for (const n of s.own) add('own', n, n, null);
-	if (figure.kind === 'four-legs') {
+	if (made) {
 		const has = new Set(s.own.map((n) => n.toLowerCase()));
-		for (const n of MADE_MOVES) if (!has.has(n.toLowerCase())) add('made', n, n, null);
+		for (const n of Object.keys(made)) if (!has.has(n.toLowerCase())) add('made', n, n, null);
 	}
 	if (figure.kind === 'people') {
 		for (const c of s.motion) add('motion', c.name, c.name, { motion: c.name });

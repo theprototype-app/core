@@ -38,3 +38,15 @@ describe('Add skeleton: a dragged point', () => {
 		expect(dragTo('elbow', [0, 0, 0], { from: [0, 0, 5], dir: [0, 0, 1] }, [0, 0, -1], side)).toEqual([0, 0, 0]);
 	});
 });
+
+describe('a bird in Add skeleton (205 C4)', () => {
+	it('names the points of a bird as a bird has them, and joins the wing', async () => {
+		const { pointName, figureOf } = await import('../../src/lib/rig/addSkeletonCore.js');
+		expect(pointName('nose', true)).toBe('Tip of the beak');
+		expect(pointName('nose')).toBe('Nose');
+		expect(pointName('wingTip', true)).toBe('Wing tip');
+		expect(pointName('hock', true)).toBe('Heel');
+		const p = Object.fromEntries(['nose', 'skull', 'neckBase', 'wingShoulder', 'wingElbow', 'wingWrist', 'wingTip', 'tail0', 'hip'].map((n) => [n, { at: [0, 0, 0] }]));
+		expect(figureOf(p)).toEqual(expect.arrayContaining([['neckBase', 'wingShoulder'], ['wingWrist', 'wingTip'], ['tail0', 'hip']]));
+	});
+});

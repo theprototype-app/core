@@ -7,17 +7,28 @@ import { restRowsOf } from '../animatedImports';
 import { registerPosePark } from '../parkHooks';
 import { creatureClipsFor, creatureSkin, fitCreature, restMatrices } from '../tpanim/creatureFit.js';
 
-/** @param {string} uuid @returns {{names: string[], play: (name: string) => void, stop: () => void} | {error: string}} */
-export function tryMovements(uuid) {
+/** @param {string} uuid @returns {Promise<{names: string[], play: (name: string) => void, stop: () => void} | {error: string}>} */
+export async function tryMovements(uuid) {
 	const root = /** @type {any} */ (get(objectsGroup))?.getObjectByProperty('uuid', uuid);
 	if (!root) return { error: 'That object is no longer in the scene.' };
 	const rows = restRowsOf(uuid);
-	const { head, ...toes } = creatureSkin(root, rows, restMatrices(rows));
-	const fit = fitCreature(rows, { toes, head });
-	if ('error' in fit) return { error: 'This animal cannot move yet: ' + fit.error };
-	const made = creatureClipsFor(fit, Math.max(Math.abs(root.getWorldScale(new Vector3()).y), 0.001));
+	const size = Math.max(Math.abs(root.getWorldScale(new Vector3()).y), 0.001);
+	/** @type {any} */
+	let made;
+	if (rows.some((r) => r.name === 'WingUpperL') && !rows.some((r) => r.name === 'FUpperL')) {
+		// a bird has its own maker (birdClips.js), loaded when a bird asks
+		const { fitBird, birdClipsFor } = await import('../tpanim/birdClips.js');
+		const fit = fitBird(rows);
+		if ('error' in fit) return { error: 'This bird cannot move yet: ' + fit.error };
+		made = birdClipsFor(fit, size);
+	} else {
+		const { head, ...toes } = creatureSkin(root, rows, restMatrices(rows));
+		const fit = fitCreature(rows, { toes, head });
+		if ('error' in fit) return { error: 'This animal cannot move yet: ' + fit.error };
+		made = creatureClipsFor(fit, size);
+	}
 	const mixer = new AnimationMixer(root);
-	const clips = new Map(made.clips.map((c) => [c.name, new AnimationClip(c.name, c.seconds, c.tracks.map((t) => {
+	const clips = new Map(made.clips.map((/** @type {any} */ c) => [c.name, new AnimationClip(c.name, c.seconds, c.tracks.map((/** @type {any} */ t) => {
 		const node = rows[t.row].name;
 		return t.path === 'rotation' ? new QuaternionKeyframeTrack(node + '.quaternion', /** @type {any} */ (t.times), /** @type {any} */ (t.values)) : new VectorKeyframeTrack(node + (t.path === 'scale' ? '.scale' : '.position'), /** @type {any} */ (t.times), /** @type {any} */ (t.values));
 	}))]));

@@ -1,9 +1,10 @@
-// "Add skeleton", first step: guess the joints of a still model in the scene (guessPoints.js does it, in the weights worker).
+// "Add skeleton", first step: guess the joints of a still model in the scene (guessPoints.js and guessBird.js do it, in the weights worker).
 // Changes nothing. Loaded on demand by the window that asks.
 import { bonesBlocker, objectOf, tooBig } from './bonesBuild.js';
 import { copiesOf, sourcesOf } from './bonesCopies.js';
 import { parkAnimatedAtBase } from '../flowRuntime';
 export { UNSURE, POINT_ORDER, landmarksOf } from './guessPoints.js';
+export { BIRD_POINTS as BIRD_ORDER } from './bird.js';
 
 /** the longest one guess may take */
 const LONGEST = 30000;
@@ -12,8 +13,8 @@ let endOlder = null;
 
 /**
  * The points of `uuid` in its OWN space, each with how sure it is. A newer call ends an older one, which answers {stale: true}.
- * @param {string} uuid @param {{moved?: Record<string, number[]>, forward?: number[]}} [opts] what the person has placed stays where it is
- * @returns {Promise<ReturnType<typeof import('./guessPoints.js').guessPoints> | {ok: false, error: string, stale?: boolean}>}
+ * @param {string} uuid @param {{moved?: Record<string, number[]>, forward?: number[], kind?: 'four-legs' | 'bird'}} [opts] what the person has placed stays where it is; kind: without it the shape decides
+ * @returns {Promise<ReturnType<typeof import('./guessBird.js').guessBody> | {ok: false, error: string, stale?: boolean}>}
  */
 export async function guessFor(uuid, opts = {}) {
 	const root = objectOf(uuid);
@@ -46,6 +47,6 @@ export async function guessFor(uuid, opts = {}) {
 		endOlder = older;
 		w.onmessage = (e) => end(e.data?.guess ?? { ok: false, error: 'Could not read the shape: ' + String(e.data?.error ?? 'no answer') });
 		w.onerror = () => end({ ok: false, error: 'Could not read the shape: the worker stopped.' });
-		w.postMessage({ op: 'guess', id: 1, parts, moved: opts.moved, forward: opts.forward }, parts.flatMap((p) => [p.positions.buffer, ...(p.index ? [p.index.buffer] : [])]));
+		w.postMessage({ op: 'guess', id: 1, parts, moved: opts.moved, forward: opts.forward, kind: opts.kind }, parts.flatMap((p) => [p.positions.buffer, ...(p.index ? [p.index.buffer] : [])]));
 	});
 }

@@ -523,7 +523,7 @@ export default {
 					},
 					landmarks: {
 						type: 'object',
-						description: 'four legs, each [x, y, z], y up: nose, skull (where the neck meets it), earBase, earTip, neckBase, shoulder, elbow, wrist, frontPaw, frontToe, hip, knee, hock, hindPaw, hindToe; tail = 2 to 9 points, root to tip; for a mouth also mouth (its corner), jawTip, lip. Bones: Root Hips Spine Chest Neck Neck2 Head Jaw EarL FUpperL FLowerL FFootL FToeL HUpperL ... Tail1 ...',
+						description: 'four legs, each [x, y, z], y up: nose, skull (where the neck meets it), earBase, earTip, neckBase, shoulder, elbow, wrist, frontPaw, frontToe, hip, knee, hock, hindPaw, hindToe; tail = 2 to 9 points, root to tip; for a mouth also mouth (its corner), jawTip, lip. Bones: Root Hips Spine Chest Neck Neck2 Head Jaw EarL FUpperL FLowerL FFootL FToeL HUpperL ... Tail1 ... A BIRD (wings held out to the sides) instead: nose (the tip of the beak), skull, neckBase, wingShoulder, wingElbow, wingWrist, wingTip, optional wingHand, hip, knee, hock, hindPaw, hindToe, tail. Bones: ... Neck Neck2 Neck3 Head WingUpperL WingLowerL WingHandL WingTipL LegUpperL LegLowerL LegFootL LegToeL Tail1',
 						additionalProperties: { type: 'array' }
 					},
 					guess: { type: 'boolean', description: 'true = changes nothing: answers the four-leg landmarks of a still model and which are unsure' }

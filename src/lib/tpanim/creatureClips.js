@@ -117,7 +117,7 @@ export const STYLE = {
 	walkEarly: 0.065, walkSlide: 0.185, walkGo: -0.065, walkHold: 0.12, walkOver: 0.03, walkLate: 0.24, walkLift: 0.085, walkHeavy: 0.03, walkGive: 0.011, walkWhen: 0.94, walkBent: 0.005,
 	// a front leg lands as a strut: how far open the elbow is (degrees), from walkReady before the landing until walkStand after it; the elbow then gives walkYield; the paw is over its print walkOn before it comes down. The wrist opens in one flow, from 0.05 + walkOpen before the landing, until the DRAWN leg is walkLine straight (180 = a line; legSkin.js measures the model), stays so for walkFirm and lets go over walkSoft
 	walkElbow: 166, walkYield: 7, walkReady: 0.15, walkStand: 0.2, walkOn: 0.1, walkLine: 172.65, walkOpen: 0.05, walkFirm: 0.2, walkSoft: 0.28,
-	walkStay: 0.07, walkShove: 135, // the front paw stays down this much longer on the same print and pushes off behind the elbow, which is then this far open (degrees)
+	walkStay: 0.07, walkShove: 135, walkTuck: 0.4, walkTuckAt: 0.28, walkTuckWide: 0.27, // the front paw stays down this much longer on the same print and pushes off behind the elbow, which is then this far open (degrees); in the air the wrist folds this much more (radians), most at this share of the swing, over this share of it
 	// the hind leg: how much longer it stays down behind, how high it lifts, how many degrees more the hock opens to push, folds right after and folds in the air; the paw is over its print walkPin before it comes down
 	walkLong: 0.035, walkHigh: 0.085, walkPush: 10, walkFold: 13, walkCurl: 8, walkPin: 0.01,
 	// how much the hips rock and when (lowest just after a hind paw lands), how much they tilt; how much the head bows and how long after the shoulder, how much the neck holds against the sway; how much the trunk bends, how much less of it the chest does; how far the tail swings and how late
@@ -151,7 +151,7 @@ export const ANIMALS = {
 	cat: {
 		walkTime: 0.8, walkStride: 1.75, walkNeck: -0.84, walkFace: 0, walkTrail: 0.005, walkReach: 0.14, walkSlide: 0.14, walkGo: -0.09, walkOver: 0.02, walkLate: 0.16,
 		walkEarly: 0.03, walkLift: 0.075, walkHeavy: 0.04, walkGive: 0.0155, walkBent: 0.03, walkRock: 0.015, walkSit: 2.6, walkNod: -0.055, walkAfter: 0.5, walkBend: 0.04, walkQuiet: 0.4, walkTail: 0.75, walkLag: 0.6,
-		walkElbow: 168, walkStay: 0.075, walkShove: 130, walkReady: 0.2, walkOn: 0.13, walkFirm: 0.22, walkSoft: 0.36, walkLine: 169.24, walkOpen: 0.075, walkLong: 0.03, walkHigh: 0.105, walkFold: 12, walkCurl: 18, walkPin: 0.02,
+		walkElbow: 168, walkStay: 0.075, walkShove: 130, walkTuckAt: 0.38, walkTuckWide: 0.3, walkReady: 0.2, walkOn: 0.13, walkFirm: 0.22, walkSoft: 0.36, walkLine: 169.24, walkOpen: 0.075, walkLong: 0.03, walkHigh: 0.1375, walkFold: 19, walkCurl: 18, walkPin: 0.02,
 		amble: { walkTime: 0.8, walkHock: 9, walkBlade: 0.28, walkDuty: { F: 0.59, H: 0.57 }, walkStride: 1.7, walkNeck: -0.55, walkTrail: -0.03, walkReach: 0.1 },
 		tailLate: 0.95, tailWalk: -0.95, tailWave: 1.3,
 		runTime: 0.4667, runStride: 2.1, runNeck: -0.48, runBob: 0.045, runLow: 0.115, runReach: 0.09, runBlade: 0.06, runSway: 0.08, runLoose: 1, tailTrot: -0.5, tailRun: -0.15,
@@ -597,6 +597,7 @@ function walk(M) {
 				p.feet[l].strut = ramp(v, -st.walkReady, -0.02) * (1 - ramp(v, st.walkStand, st.walkStand + 0.2));
 				const off = ramp(u, duty - 0.24, duty - 0.04) * (1 - ramp(u, duty - 0.01, duty + 0.12)); // pushing off: the paw stays behind and the shoulder goes on ahead of it
 				if (off > 0) (p.feet[l].elbow = st.walkShove), (p.feet[l].strut = off), (p.feet[l].push = 1);
+				p.feet[l].foot -= st.walkTuck * bump((u - duty) / (1 - duty), st.walkTuckAt, st.walkTuckWide); // the wrist folds tight right after the paw has left
 			}
 			if (fr) (p.slide[sd] = clamp(p.feet[l].x * 0.24, -0.09 * H, 0.1 * H) + st.walkSlide * H * (1 - ramp(u < duty ? u : u - 1, st.walkGo, st.walkHold)) * (u < duty ? 1 : ramp((u - duty) / (1 - duty), 0.25, 0.8)) - st.walkOver * H * ramp(u, 0, st.walkLate) * (1 - ramp(u, 0.24, 0.5))), (p.rise[sd] = H * 0.055 * (ramp(u - first, 0, 0.2) * (1 - ramp(u, duty - 0.12, duty + 0.1)) - 0.4));
 		}

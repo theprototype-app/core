@@ -148,8 +148,8 @@ describe.each(['wolf', 'cat'])('weight and paws of a walking %s', (name) => {
 		for (const l of LEGS) for (const j of [0, 1]) {
 			const mean = (/** @type {number} */ a, /** @type {number} */ b) => { const v = pictures.filter((p) => since(p, l) >= a && since(p, l) < b).map((p) => p.more.joint[l][j]); return v.reduce((x, y) => x + y, 0) / v.length; };
 			const d = duty(l), air = Array.from({ length: 8 }, (_, i) => mean(d + ((1 - d) * i) / 8, d + ((1 - d) * (i + 1)) / 8)), least = Math.min(...air), lift = mean(d - 0.04, d), what = l + (j ? ' wrist or hock' : ' elbow or knee');
-			// a real cat: elbow 18 to 20, knee 16 to 18. Our elbow starts to fold while the leg still stands, so it counts from the standing leg
-			if (l[0] === 'F' && !j) expect(mean(0.1, 0.2) - least, what + ' folds from standing to the air').toBeGreaterThan(35);
+			// a real cat: elbow 18 to 20, knee 16 to 18. Our elbow starts to fold while the leg still stands, so it counts from the standing leg. The judged walks fold the wrist more at the same paw height, which leaves the elbow 23 (wolf) and 30 (cat)
+			if (l[0] === 'F' && !j) expect(mean(0.1, 0.2) - least, what + ' folds from standing to the air').toBeGreaterThan(20);
 			else expect(lift - least, what + ' folds in the air').toBeGreaterThan(j ? 18 : 12);
 			expect(air.indexOf(least), what + ': not at the very end').toBeLessThan(6);
 			if (j) expect(Math.abs(mean(0.95, 1) - mean(d * 0.4, d * 0.6)), what + ' open again').toBeLessThan(18);

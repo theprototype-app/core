@@ -5,13 +5,15 @@
 
 /** @typedef {{ shine: number, spread: number, shift: number, tint: string | null, strands: number, variation: number,
  *   soft: number, clump: number, along: 'down' | 'u' | 'v', length: number, density: number, curl: number, hold: number,
- *   volume: number, cover: number, color: string | null, comb: 'down' | 'back' | 'parted', collide: 'off' | 'body' | 'chosen', things: string[], sway: number, over: number, soaked: number }} Hair */
+ *   volume: number, cover: number, color: string | null, comb: 'down' | 'back' | 'parted', collide: 'off' | 'body' | 'chosen', things: string[], sway: number, over: number, soaked: number, map: string | null }} Hair */
 
 export const HAIR_ALONG = Object.freeze(['down', 'u', 'v']);
 export const HAIR_COMB = Object.freeze(['down', 'back', 'parted']);
 /** what long hair lies on besides its own head: nothing, the body under it, or that and the things chosen for it (their ids, so many at most) */
 export const HAIR_COLLIDE = Object.freeze(['off', 'body', 'chosen']);
 export const THINGS_MOST = 4;
+/** colours by hand, as text (hairMap.js reads it): so many letters at most */
+export const MAP_MOST = 30000;
 /** shine = strength of both highlights | spread = how wide they are | shift = how far apart | tint = the second one's
  * colour (null = the hair's own) | strands = how many across | variation = how different they are | soft = light coming
  * through and round | clump = how much water draws it into locks | along = which way it grows.
@@ -19,8 +21,8 @@ export const THINGS_MOST = 4;
  * stiffly it keeps its shape | volume | cover = how far down the object it grows |
  * color = the hair's (null = the object's own) | comb | collide = what it lies on, things = the ids of those chosen |
  * sway = how it moves in the wind: calm .. wild | over = how much of it the wind lays over the face and the head (windOf in strandsCore.js) |
- * soaked = when it is wet: tidy .. soaked through @type {Readonly<Hair>} */
-export const HAIR_DEFAULTS = Object.freeze({ shine: 0.5, spread: 0.35, shift: 0.5, tint: null, strands: 240, variation: 0.5, soft: 0.5, clump: 1, along: 'down', length: 0, density: 0.5, curl: 0, hold: 0.25, volume: 0.4, cover: 0.55, color: null, comb: 'down', collide: 'body', things: /** @type {string[]} */ ([]), sway: 0.5, over: 0.5, soaked: 0.5 });
+ * soaked = when it is wet: tidy .. soaked through | map = colours by hand, by place and root to tip (hairMap.js), null = none @type {Readonly<Hair>} */
+export const HAIR_DEFAULTS = Object.freeze({ shine: 0.5, spread: 0.35, shift: 0.5, tint: null, strands: 240, variation: 0.5, soft: 0.5, clump: 1, along: 'down', length: 0, density: 0.5, curl: 0, hold: 0.25, volume: 0.4, cover: 0.55, color: null, comb: 'down', collide: 'body', things: /** @type {string[]} */ ([]), sway: 0.5, over: 0.5, soaked: 0.5, map: null });
 const STRANDS = /** @type {const} */ (['length', 'density', 'curl', 'hold', 'volume', 'cover', 'comb']);
 
 /** strands on an object nobody gave a hair colour: skin and hair are rarely the same */
@@ -51,6 +53,9 @@ const num = (v, lo, hi, fallback) => (typeof v === 'number' && Number.isFinite(v
 /** @param {any} v @returns {string | null} */
 const hex = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
 
+/** @param {any} v @returns {string | null} */
+const mapText = (v) => (typeof v === 'string' && v.length <= MAP_MOST && /^h1\.[\w+/=]+$/.test(v) ? v : null);
+
 /** @param {any} v @returns {string[]} */
 const ids = (v) => (Array.isArray(v) ? [...new Set(v.slice(0, 32).filter((x) => typeof x === 'string' && /^[\w-]{1,64}$/.test(x)))].slice(0, THINGS_MOST) : []);
 
@@ -80,7 +85,8 @@ export function hairOf(v) {
 		things: ids(v.things),
 		sway: num(v.sway, 0, 1, d.sway),
 		over: num(v.over, 0, 1, d.over),
-		soaked: num(v.soaked, 0, 1, d.soaked)
+		soaked: num(v.soaked, 0, 1, d.soaked),
+		map: mapText(v.map)
 	};
 }
 
@@ -111,7 +117,7 @@ export function hairStyleWords(raw) {
 export function hairPresetOf(raw) {
 	const h = hairOf(raw);
 	if (!h) return 'none';
-	const same = (/** @type {any} */ p) => Object.keys(HAIR_DEFAULTS).every((k) => k === 'along' || k === 'color' || ['collide', 'things', 'sway', 'over', 'soaked'].includes(k) || STRANDS.includes(/** @type {any} */ (k)) || p[k] === /** @type {any} */ (h)[k]);
+	const same = (/** @type {any} */ p) => Object.keys(HAIR_DEFAULTS).every((k) => k === 'along' || k === 'color' || ['collide', 'things', 'sway', 'over', 'soaked', 'map'].includes(k) || STRANDS.includes(/** @type {any} */ (k)) || p[k] === /** @type {any} */ (h)[k]);
 	return HAIR_PRESETS.find((p) => same(p.hair))?.value ?? '';
 }
 

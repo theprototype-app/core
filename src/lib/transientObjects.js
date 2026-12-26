@@ -121,9 +121,25 @@ export function removeTransientObject(uuid, poke = true) {
 	/** @type {any} */
 	const peer = get(peers);
 	object.parent?.remove(object);
+	freeGeometry(object);
 	if (peer) peer.send({ type: 'delete', uuid, peerId: peer.peer.id });
 	if (poke) pokeScene();
 	return true;
+}
+
+/**
+ * Give a removed copy's geometry back to the GPU: every copy has its own (duplicateObject clones it), and a scene
+ * that deals its pieces again on each Reset otherwise keeps every old set. Geometry ONLY: the copy's textures are
+ * the template's, and freeing the last material of a kind drops its shader program, so the next copy would stutter.
+ * A geometry the scene still draws with elsewhere stays.
+ * @param {any} object already out of the scene
+ */
+function freeGeometry(object) {
+	const own = new Set();
+	object.traverse((/** @type {any} */ o) => o.geometry && own.add(o.geometry));
+	if (!own.size) return;
+	/** @type {any} */ (get(globalScene) ?? get(objectsGroup))?.traverse((/** @type {any} */ o) => own.delete(o.geometry));
+	for (const geometry of own) geometry.dispose?.();
 }
 
 /** test/debug view */

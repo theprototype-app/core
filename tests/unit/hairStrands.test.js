@@ -1431,3 +1431,49 @@ describe('the head as the shaders know it', () => {
 		}
 	});
 });
+
+describe('a head of curls that stops', () => {
+	it('draws its free curls up and lets them settle; at rest the slider changes nothing', () => {
+		let now = 5000;
+		const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+		const grown = (spring) => {
+			const m = new THREE.Mesh(new THREE.SphereGeometry(0.12, 32, 24), new THREE.MeshStandardMaterial());
+			m.updateMatrixWorld(true);
+			const h = growHair(m, m, hairOf({ ...HAIR_STYLES.find((s) => s.value === 'curly').hair, density: 0.05, spring }), 'phone', 1);
+			const cam = new THREE.PerspectiveCamera();
+			cam.position.z = 1;
+			cam.updateMatrixWorld(true);
+			const tex = h.mesh.strandUniforms.hsTex.value.image;
+			return (pictures, speed) => {
+				for (let i = 0; i < pictures; i++) {
+					now += 16;
+					m.position.x += speed * 0.016;
+					m.updateMatrixWorld(true);
+					h.mesh.onBeforeRender({ getRenderTarget: () => null, getDrawingBufferSize: (v) => v.set(400, 400) }, null, cam);
+				}
+				// the last number of a row is no place: how far that guide's curls are drawn out
+				const row = tex.width * 4, out = Array.from(tex.data, (v, i) => (i % row === row - 1 ? 0 : i % 4 === 0 ? v - m.position.x : v));
+				return Object.assign(out, { drawn: Array.from({ length: tex.height }, (_, i) => tex.data[(i + 1) * row - 1]) });
+			};
+		};
+		const run = (spring) => {
+			now = 5000;
+			const go = grown(spring), rest = go(120, 0);
+			go(40, 0.8);
+			return { rest, stopped: go(6, 0), later: go(150, 0) };
+		};
+		const far = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+		const [none, much] = [run(0), run(1)];
+		expect(none.rest.every(Number.isFinite)).toBe(true);
+		expect(far(none.rest, much.rest)).toBe(0);
+		expect(far(none.stopped, much.stopped)).toBeGreaterThan(0.001);
+		expect(far(none.stopped, much.stopped)).toBeLessThan(0.06);
+		expect(far(none.later, much.later)).toBeLessThan(0.0005);
+		// and the shader is told: pulled up as it stops, no two alike, nothing at rest
+		expect([none.rest, none.stopped, much.rest].every((x) => x.drawn.every((v) => v === 0))).toBe(true);
+		expect(Math.min(...much.stopped.drawn)).toBeLessThan(-0.03);
+		expect(new Set(much.stopped.drawn.filter(Boolean).map((v) => v.toFixed(4))).size).toBeGreaterThan(3);
+		expect(Math.max(...much.later.drawn.map(Math.abs))).toBeLessThan(0.002);
+		clock.mockRestore();
+	});
+});

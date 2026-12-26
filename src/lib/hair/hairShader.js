@@ -971,7 +971,8 @@ void hsStrand() {
 	float edge = fine ? 0.0 : min(1.0, aBlend.z), atLine = max(0.0, aBlend.z - 1.0); // over 1: how near a parting
 	float across = aRand.w < 0.3 && edge > 0.85 ? 1.6 : 1.0; // (the bed reaches further: over a neck it closes the gap where the hair divides)
 	hsB = fine ? vec2(0.0) : aBlend.xy * vec2(hsTogether(hsGuide.y, last, across), hsTogether(hsGuide.z, last, across));
-	mat3 M = mat3(texelFetch(hsTex, ivec2(last + 1, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 2, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 3, g0), 0).xyz);
+	vec4 springs = texelFetch(hsTex, ivec2(last + 3, g0), 0); // and how far its curls are drawn out (hairSpring.js)
+	mat3 M = mat3(texelFetch(hsTex, ivec2(last + 1, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 2, g0), 0).xyz, springs.xyz);
 	vec3 start = hsPoint(0);
 	vec3 off = texelFetch(hsTex, ivec2(0, g0), 0).xyz + M * aRoot.xyz - start;
 	vec3 lock = M * aLock.xyz;
@@ -1119,7 +1120,7 @@ void hsStrand() {
 	// curls turn together within a lock, and hang out straighter when wet
 	float radius = fine ? 0.0 : hsForm.z * (1.0 - 0.55 * hsWet) * (0.7 + 0.6 * aRand.y) * (loose ? 0.6 + 0.4 * hsWet : 1.0);
 	// long hair hangs in broad locks that swing wider to their ends, no two alike
-	radius *= 1.0 + hsCut.w * smoothstep(0.1, 0.9, t) * (1.0 - 0.4 * hsWet);
+	radius *= (1.0 + hsCut.w * smoothstep(0.1, 0.9, t) * (1.0 - 0.4 * hsWet)) * (1.0 - 3.5 * springs.w);
 	float turns = hsForm.w * (1.0 + min(hsCut.w, 1.0) * 0.5 * (fract(aRand.y * 7.13) - 0.6)) * hsOwnTurns(aRand.y);
 	if (fine) {
 		vec3 way = M * aLock.xyz;
@@ -1525,12 +1526,14 @@ const asDry = (s, go) => {
 	const same = s.replace('void hsStrand() {', 'void hsStrand() {\n\tconst float hsWet = 0.0, hsSoaked = 0.0, hsSplit = 0.0;');
 	return !go ? same : same.replace('#ifdef HS_MORE\nuniform', '#ifndef HS_MORE\nuniform').replace('keep, rank);\n', 'keep, rank);\n\tstay *= 1.0 - clamp(hsMore.y * 6.0 - 5.0 * fract(aRand.x * 17.3 + aRand.z * 9.1), 0.0, 1.0);\n');
 };
+/** a curl that pulls up gets wider: not on a phone, where this alone was 5 % of a head's time. It pulls up all the same */
+const WIDER = ' * (1.0 - 3.5 * springs.w)';
 /** @param {string} source a physical vertex shader @param {{ wet?: boolean, sleek?: boolean, few?: boolean, same?: boolean }} [o] few: more hairs than it draws dry; same: its shape is not told of the water
  */
 export function phoneVertex(source, { wet = false, sleek = false, few = false, same = false } = {}) {
 	const own = COUNT_HEAD.replace(/centroid varying vec4 vHs(Up|Down);/g, '').replace(/\bhsFace\b/g, 'hsFaced'); // (the count's own part tells those two; no comment may be asked for here, a build drops them)
 	const body = STRAND_BODY.replace('#include <lights_fragment_begin>', '').replace(/\bnormal = /g, 'hsOut1 = ').replace(/\bvViewPosition\b/g, 'hsEye1');
-	const head = atCorner(COUNT_VERTEX, ('float hsLess;' + (same ? asDry(STRAND_VERTEX, wet) : STRAND_VERTEX)).replace(BENT, () => UNSEEN + FEWER + BENT).replace(' * pixel)) * stay;', ' * pixel)) * stay * hsLess;'), HEAD, STRAND_HEAD, own);
+	const head = atCorner(COUNT_VERTEX, ('float hsLess;' + (same ? asDry(STRAND_VERTEX, wet) : STRAND_VERTEX)).replace(WIDER, '').replace(BENT, () => UNSEEN + FEWER + BENT).replace(' * pixel)) * stay;', ' * pixel)) * stay * hsLess;'), HEAD, STRAND_HEAD, own);
 	return (
 		(sleek ? '#define HS_SLEEK\n#define HS_FEW\n' : (wet && !same) || few ? '#define HS_PLACE\n' : '') +
 		(wet && few ? '#define HS_MORE\n' : '') +

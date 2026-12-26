@@ -3,7 +3,8 @@ import { derived, get, writable } from 'svelte/store';
 import { isLocked, isVRMode, vrOverride, vrPassthrough, globalScene } from '../stores/sceneStore';
 // appStore is a LEAF (svelte/store and nothing else — sceneStore already pulls in more
 // than it does), so this does not widen the cycle surface the note below is about.
-import { showToast } from '../stores/appStore';
+import { showToast, loading } from '../stores/appStore';
+import { sessionHost, snapshotAskedOf } from './connectionState'; // a leaf (stores + storage)
 // 30 P0: the back-button marker goes through SvelteKit's shallow-routing entry, not a raw
 // `history.pushState` — the router patches the raw call in dev with a "will conflict with
 // SvelteKit's router" warning, and it is right: its own popstate handler reads the index
@@ -415,6 +416,12 @@ export function requestPlay(/** @type {{flat?: boolean, asIs?: boolean}} */ opts
 		playQueued = true;
 		return;
 	}
+	if (get(isLocked) === null && sceneStillComing()) return playWhenHere(opts);
+	startPlay(opts);
+}
+
+/** the press itself, once nothing stands in its way @param {{flat?: boolean, asIs?: boolean}} opts */
+function startPlay(opts) {
 	// play-start-choice: an ordinary press in the editor may start a round from the view or a picked start instead (it
 	// comes back through here with `asIs`); published, play links, guests, VR and fly scenes say no inside
 	if (!opts.asIs && get(isLocked) === null && editorStart?.({ flat: opts.flat })) return;
@@ -425,6 +432,48 @@ export function requestPlay(/** @type {{flat?: boolean, asIs?: boolean}} */ opts
 	// the real fix is a JSDoc annotation on the store, which moves the baseline by a
 	// dozen and belongs in its own change.
 	if (get(isLocked) === null) isLocked.set(true);
+}
+
+/** how long a press waits for a host that has not begun to answer (one that withholds its scene never does) */
+const HOST_ANSWER_WAIT = 8000;
+/** a double click is one press; a later one means "start now" */
+const SECOND_PRESS_MS = 1000;
+/** the press that waits for the scene @type {{timer: ReturnType<typeof setInterval>, at: number} | null} */
+let sceneWait = null;
+
+/** the host was asked for its objects and has not begun to send them */
+const hostNotAnswered = () => snapshotAskedOf(get(sessionHost) ?? '');
+/** We joined somebody and their objects are asked for or on their way in. */
+const sceneStillComing = () => get(loading).length > 0 || hostNotAnswered();
+
+/**
+ * A guest's Play in the first moments of a join started the round on half a scene: On Play start fired and Spawn dealt
+ * before their objects were here, so the round never ran. The press is kept and played once the scene is in. (Not the
+ * XR press: a headset session is granted only inside its gesture.) A batch that stops coming closes itself.
+ * The way out of a scene that never finishes: a second press starts with what is here. Leaving the session (or losing
+ * its host) drops the press.
+ * @param {{flat?: boolean, asIs?: boolean}} opts
+ */
+function playWhenHere(opts) {
+	const endWait = () => {
+		clearInterval(sceneWait?.timer);
+		sceneWait = null;
+	};
+	if (sceneWait) {
+		if (Date.now() - sceneWait.at < SECOND_PRESS_MS) return;
+		endWait();
+		return startPlay(opts);
+	}
+	const at = Date.now();
+	const host = get(sessionHost);
+	showToast('The scene is still arriving. Play starts when it is here. Press Play again to start now.');
+	const timer = setInterval(() => {
+		if (get(isLocked) !== null || (host && !get(sessionHost))) return endWait();
+		if (get(loading).length > 0 || (hostNotAnswered() && Date.now() - at < HOST_ANSWER_WAIT)) return;
+		endWait();
+		startPlay(opts);
+	}, 100);
+	sceneWait = { timer, at };
 }
 
 /**

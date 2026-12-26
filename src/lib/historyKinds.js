@@ -23,12 +23,8 @@ export function registerHistoryMerge(kind, handler) {
 	mergeHandlers[kind] = handler;
 }
 
-/**
- * @type {{
- *   presenceSelection: ((uuid: string, on: boolean, held?: boolean) => 'held' | 'selected' | boolean | void) | null,
- *   restMover: ((uuid: string, write: () => void) => void) | null
- * }}
- */
+/** @typedef {(uuid: string, on: boolean, held?: boolean) => 'held' | 'selected' | boolean | void} PresenceSelection */
+/** @type {{presenceSelection: PresenceSelection | null, restMover: ((uuid: string, write: () => void) => void) | null}} */
 export const hooks = { presenceSelection: null, restMover: null };
 
 /**
@@ -38,7 +34,7 @@ export const hooks = { presenceSelection: null, restMover: null };
  * (objectActions imports history.js).
  * objectActions answers, for `on` false, whether the uuid WAS in the selection ('held' = with its lock); for `on` true,
  * `held` says whether to take the lock again.
- * @param {typeof hooks.presenceSelection} fn
+ * @param {PresenceSelection | null} fn
  */
 export function registerPresenceSelection(fn) {
 	hooks.presenceSelection = fn;

@@ -10,7 +10,8 @@ import {
 	isVRMode,
 	transformMode, pokeScene } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
-import { registerHistoryKind, recordEntry } from './history';
+import { recordEntry } from './history';
+import { registerHistoryKind } from './historyKinds';
 // 15-F: session-scoped undo — editSession imports ONLY history (an edge we
 // already have), so this closes no cycle
 import { noteEditEnter, noteEditExit, noteSelectionIds, sealEditHistorySession } from './editSession';

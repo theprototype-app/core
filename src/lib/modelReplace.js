@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup, pokeScene, selectedObject, selectedObjects, TControls, lockedObjects } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
-import { recordEntry, registerHistoryKind, undoEntry } from './history';
+import { recordEntry, undoEntry } from './history';
+import { registerHistoryKind } from './historyKinds';
 import {
 	hasAnimatedImport,
 	registerAnimatedImport,

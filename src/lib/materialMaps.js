@@ -11,7 +11,8 @@ import {
 	setMaterialParam
 } from './materialsHandler';
 import { refusePart } from './objectPermissions';
-import { recordEntry, registerHistoryKind, registerHistoryMerge, beginHistoryBatch, endHistoryBatch, historyBatchOpen, sameJson } from '$lib/history';
+import { recordEntry, beginHistoryBatch, endHistoryBatch, historyBatchOpen, sameJson } from '$lib/history';
+import { registerHistoryKind, registerHistoryMerge } from '$lib/historyKinds';
 import { isMapSlotKey, isMapSlotImage, normalizeTexTransform, normalizeRelief, MAP_SLOTS, NORMAL_STRENGTH_MAX } from './materialParamRules.js';
 import { applyMapSlotTo, applyTexTransform, applyNormalStrength, applyRelief, mapSlotFilled, mapSlotUrl, normalStrengthOf, texTransformOf } from './materialMapTextures.js';
 import { objectOf } from './materialMapReceive.js'; // the other half: what a peer's edit runs, and all of this Play boots with

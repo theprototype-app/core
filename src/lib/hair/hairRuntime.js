@@ -142,6 +142,7 @@ export function scanHair(root) {
 					hrTint: { value: new THREE.Color() },
 					hrSpan: { value: new THREE.Vector2(1, 1) },
 					hrCap: { value: new THREE.Vector4(1, 0, 1, 0) },
+					hrFine: { value: 0 },
 					hrOwn: { value: new THREE.Vector4() },
 					hrDown: { value: new THREE.Vector3(0, -1, 0) },
 					hrSide: { value: new THREE.Vector3(1, 0, 0) },

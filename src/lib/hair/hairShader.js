@@ -963,7 +963,7 @@ uniform vec2 hsMore; // a phone's long hair (hairStrands.js WAVY): this many hai
 uniform vec2 hsPiece; // corners in a piece, less one, and how many places apart
 uniform vec3 hsFine; // which share of its hairs a phone draws, how softly that ends, how fine they are
 // a phone's hairs have few corners. A guide has a place between every two of them, and every other hair takes that one: beside each other they never bend on one line
-float hsApart(float row) { return row > 0.5 && row < hsView.y - 0.5 && fract(aRand.y * 7.7 + aRand.w * 3.1) < (hsForm.z > 0.0 && aBlend.z < 0.98 ? 0.5 * hsFine.z : 0.5) ? 1.0 : 0.0; } // (few and wide, the curls beside a face crossed like a net by it)
+float hsApart(float row) { return row > 0.5 && row < hsView.y - 0.5 && fract(aRand.y * 7.7 + aRand.w * 3.1) < (hsForm.z > 0.03 * hsTall && aBlend.z < 0.98 ? 0.5 * hsFine.z : 0.5) ? 1.0 : 0.0; } // (few and wide, the curls beside a face crossed like a net by it)
 #define HS_SECOND 4
 #else
 #define HS_SECOND 2
@@ -1092,7 +1092,7 @@ void hsStrand() {
 	vec3 toLock = mix(lock, aside * dot(lock, aside), 0.85 * smoothstep(0.0, 6.0 * length(lock) + 0.15 * reach + 1e-5, gone)); // and its lock's middle hangs there too
 #ifdef HS_APART
 	// a phone's few hairs beside a face stay one closed lock: each with a turn of its own, they were an open cage on bare skin
-	float shut = fine ? 0.0 : step(1e-6, hsForm.z) * max(1.0 - smoothstep(0.9, 1.0, edge), 0.85 * smoothstep(0.15, 0.5, dot(normalize(start - hsRound.xyz), hsFace))) * (1.0 - hsWet) * (1.0 - hsFine.z), luck1 = mix(aRand.y, 0.4 + 0.2 * fract(hsGuide.x * 0.618 + 0.31), shut); // (and next to each other they swing in step)
+	float shut = fine ? 0.0 : smoothstep(0.03, 0.045, hsForm.z / hsTall) * max(1.0 - smoothstep(0.9, 1.0, edge), 0.85 * smoothstep(0.15, 0.5, dot(normalize(start - hsRound.xyz), hsFace))) * (1.0 - hsWet) * (1.0 - hsFine.z), luck1 = mix(aRand.y, 0.4 + 0.2 * fract(hsGuide.x * 0.618 + 0.31), shut); // (and next to each other they swing in step)
 #else
 #define shut 0.0
 #define luck1 aRand.y
@@ -1156,7 +1156,7 @@ void hsStrand() {
 		p += aside * reach * soak * (1.0 - 0.8 * fallen) * (0.07 * (turn - 0.5) * t * t + 0.02 * sin(turn * 40.0 + t * 7.0) * t);
 	}
 	// curls turn together within a lock, and hang out straighter when wet
-	float radius = fine ? 0.0 : hsForm.z * (1.0 - 0.55 * hsWet) * (0.7 + 0.6 * luck1) * (1.0 - 0.25 * shut) * (loose ? 0.6 + 0.4 * max(hsWet, shut) : 1.0);
+	float radius = fine ? 0.0 : hsForm.z * (1.0 - 0.55 * hsWet) * (0.7 + 0.6 * luck1) * (1.0 - 0.33 * shut) * (loose ? 0.6 + 0.4 * max(hsWet, shut) : 1.0);
 	// long hair hangs in broad locks that swing wider to their ends, no two alike
 	radius *= (1.0 + hsCut.w * smoothstep(0.1, 0.9, t) * (1.0 - 0.4 * hsWet)) * (1.0 - 3.5 * springs.w);
 	float turns = hsForm.w * (1.0 + min(hsCut.w, 1.0) * 0.5 * (fract(luck1 * 7.13) - 0.6)) * hsOwnTurns(luck1);

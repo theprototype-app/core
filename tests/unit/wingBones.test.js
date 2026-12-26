@@ -2,6 +2,7 @@
 // A dragon from points: four legs and two wings. A made-up body: one closed tube per part, a thin sheet per wing.
 import { describe, expect, it } from 'vitest';
 import { bodyJob } from '../../src/lib/rig/bodyJob.js';
+import { bodyWeights } from '../../src/lib/rig/bodyWeights.js';
 import { boneListOf, mouthOf, normalizeBones } from '../../src/lib/rig/bonesCore.js';
 import { WINGS_FOLDED } from '../../src/lib/rig/wings.js';
 
@@ -155,3 +156,31 @@ describe('a dragon from points: four legs and wings', () => {
 		expect(bad({ wingElbow: [0.0, 1.8, 0.3], wingWrist: [0.4, 1.7, 0.35], wingTip: [-1.0, 1.5, 0.4], wingFingers: undefined })).toBe(WINGS_FOLDED);
 	});
 });
+
+describe('both sides of a wing skin follow alike', () => {
+	// a thin sheet with a fine upper side and a coarse under side, 8 mm apart: the weights are spread along each side's own
+	// edges, so without care the two sides end up apart and the rim between them tears when the wing folds
+	const grid = (n, z) => {
+		const positions = new Float32Array((n + 1) * (n + 1) * 3), index = [];
+		for (let y = 0; y <= n; y++) for (let x = 0; x <= n; x++) positions.set([x / n, y / n, z], (y * (n + 1) + x) * 3);
+		for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const a = y * (n + 1) + x; index.push(a, a + 1, a + n + 2, a, a + n + 2, a + n + 1); }
+		return { positions, index: Uint32Array.from(index) };
+	};
+	const bones = [
+		{ name: 'Body', parent: null, head: [-1, 0.5, 0], tail: [-0.2, 0.5, 0] },
+		{ name: 'A', parent: 'Body', head: [0, 0.3, 0], tail: [1, 0.1, 0], wins: 30, sheet: 0.02 },
+		{ name: 'B', parent: 'Body', head: [0, 0.7, 0], tail: [1, 0.9, 0], wins: 30, sheet: 0.02 }
+	];
+	const apart = (opts) => {
+		const top = grid(24, 0.004), under = grid(8, -0.004), w = bodyWeights([top, under], bones, opts).parts;
+		const of = (k, v, j) => { let s = 0; for (let e = 0; e < 4; e++) if (w[k].skinIndex[v * 4 + e] === j) s += w[k].skinWeight[v * 4 + e]; return s; };
+		let worst = 0;
+		for (let y = 0; y <= 8; y++) for (let x = 0; x <= 8; x++) worst = Math.max(worst, Math.abs(of(0, y * 3 * 25 + x * 3, 1) - of(1, y * 9 + x, 1)));
+		return worst;
+	};
+	it('a point over another one holds the same bones as it', () => {
+		expect(apart({ sheet: 0 })).toBeGreaterThan(0.025); // the fault this guards, seen without the pass
+		expect(apart({})).toBeLessThan(0.008);
+	});
+});
+

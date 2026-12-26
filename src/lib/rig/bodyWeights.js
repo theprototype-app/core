@@ -70,7 +70,7 @@ function nearestIn(Q, set) {
 /**
  * @param {{positions: Float32Array, index: ArrayLike<number> | null}[]} parts all in the space of the bone heads
  * @param {any[]} bones {head, tail, limits?, wins?, radius?, still?}; still = never moves skin
- * @param {{softness?: number, small?: number, halves?: number[], ladders?: number[][]}} [opts] halves = bones whose joint has a helper that turns
+ * @param {{softness?: number, small?: number, sheet?: number, halves?: number[], ladders?: number[][]}} [opts] halves = bones whose joint has a helper that turns
  *   half as far (halfBones.js), helper k is bone `bones.length + k`; ladders = the limbs they stand in, each root to tip
  */
 export function bodyWeights(parts, bones, opts = {}) {
@@ -390,6 +390,25 @@ export function bodyWeights(parts, bones, opts = {}) {
 		let d = Infinity, u = -1;
 		for (const v of g.v) { const h = nearest(Q[v * 3], Q[v * 3 + 1], Q[v * 3 + 2], d); if (h.v >= 0 && h.d < d) { d = h.d; u = h.v; } }
 		if (u >= 0 && [...near[u]].reduce((m, v) => Math.max(m, pull[v]), pull[u]) > STRAY[1]) for (const v of g.v) stray[v] = 1;
+	}
+	// a sheet (the skin of a wing) has two sides a hair apart, and round its rim short edges join them. Both sides follow
+	// alike: each point of it takes the middle of all its points within `sheet` of it, or a folding wing tears along its rim
+	const flat = live.filter((j) => bones[j].sheet > 0);
+	if (flat.length && opts.sheet !== 0) {
+		const r = flat.reduce((m, j) => Math.max(m, bones[j].sheet), 0) * (opts.sheet ?? 1), cell = new Map(), key = (x, y, z) => x + ',' + y + ',' + z, at = (v, k) => Math.floor(Q[v * 3 + k] / r);
+		const on = body.filter((v) => { let s = 0; for (const j of flat) s += cur[v * B + j]; return s > 0.5; });
+		for (const v of on) { const k = key(at(v, 0), at(v, 1), at(v, 2)), c = cell.get(k); if (c) c.push(v); else cell.set(k, [v]); }
+		const out = new Float32Array(on.length * B);
+		on.forEach((v, i) => {
+			let m = 0;
+			for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) for (const u of cell.get(key(at(v, 0) + x, at(v, 1) + y, at(v, 2) + z)) ?? []) {
+				if ((Q[u * 3] - Q[v * 3]) ** 2 + (Q[u * 3 + 1] - Q[v * 3 + 1]) ** 2 + (Q[u * 3 + 2] - Q[v * 3 + 2]) ** 2 > r * r) continue;
+				for (let j = 0; j < B; j++) out[i * B + j] += cur[u * B + j];
+				m++;
+			}
+			for (let j = 0; j < B; j++) out[i * B + j] /= m;
+		});
+		on.forEach((v, i) => { for (let j = 0; j < B; j++) cur[v * B + j] = out[i * B + j]; });
 	}
 	// four a point
 	const J4 = new Uint16Array(n * 4), W4 = new Float32Array(n * 4);

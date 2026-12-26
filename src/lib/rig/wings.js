@@ -7,6 +7,8 @@
 export const WING_POINTS = Object.freeze(['wingRoot', 'wingElbow', 'wingWrist', 'wingTip']);
 /** at most this many more finger tips from the wrist (`wingFingers`) */
 export const MAX_FINGERS = 4;
+/** both sides of a wing's skin follow alike within this share of its reach (bodyWeights.js) */
+const SHEET = 0.012;
 
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const sub = (a, b) => add(a, b, -1);
@@ -65,7 +67,7 @@ export function wingBones(p, body) {
 			{ at: add(q[0], n, h + soft), dir: mul(n, -1), soft },
 			{ at: add(q[0], n, -(h + soft)), dir: n, soft }
 		];
-		const B = (name, par, head, tail) => out.push({ name: name + S, parent: par, head, tail, wins: 30, sheet: true, limits });
+		const B = (name, par, head, tail) => out.push({ name: name + S, parent: par, head, tail, wins: 30, sheet: reach * SHEET, limits });
 		B('WingUpper', parent, q[0], q[1]);
 		B('WingLower', 'WingUpper' + S, q[1], q[2]);
 		B('WingHand', 'WingLower' + S, q[2], q[3]);

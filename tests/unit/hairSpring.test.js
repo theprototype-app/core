@@ -26,6 +26,11 @@ describe('curls spring', () => {
 		expect(high).toBeLessThan(0.7 * -low);
 		expect(Math.max(...after.slice(90).map(Math.abs))).toBeLessThan(0.05 * -low);
 	});
+	it('a head that stood still from the start springs the first time it sets off', () => {
+		const x = film((t) => [Math.max(0, t - 0.5) * 1.2, 0, 0]);
+		expect(x.slice(0, 30).every((v) => v === 0)).toBe(true);
+		expect(Math.max(...x.slice(30).map(Math.abs))).toBeGreaterThan(0.003);
+	});
 	it('more curl pulls it up from where it hung, past its place and back', () => {
 		const x = film(still, { curl: (t) => (t < 0.5 ? 0.3 : 0.8) });
 		expect(Math.max(...x)).toBeGreaterThan(0.02);

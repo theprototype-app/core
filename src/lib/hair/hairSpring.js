@@ -48,21 +48,23 @@ export function springy(spring, curl, wet) {
 export function stepSprings({ state, curl: was }, { dt, much, curl, spring, reach, points, each, hangs }) {
 	if (!(dt > 0)) return state.some((v, i) => i % EACH === 0 && Math.abs(v) > 1e-4);
 	// it was as long as its last curl let it be: more curl pulls it up from there, less lets it down
-	const known = Number.isFinite(was[0]), pulled = known ? PULL * (curl - was[0]) * spring : 0;
+	const known = Number.isFinite(was[0]), pulled = known ? PULL * (Math.fround(curl) - was[0]) * spring : 0;
 	was[0] = curl;
 	const w = 2 * Math.PI * BEATS, sub = Math.max(1, Math.ceil(dt * 240)), h = dt / sub;
 	const way = [0, 0, 0];
 	let any = false;
 	for (let i = 0, o = 0; o < state.length; i++, o += EACH) {
+		const p = i * each;
+		const vx = known ? (points[p] - state[o + 5]) / dt : 0, vy = known ? (points[p + 1] - state[o + 6]) / dt : 0, vz = known ? (points[p + 2] - state[o + 7]) / dt : 0;
+		// hair at rest on a head that is still, which is most of the time: nothing to do
+		if (known && !pulled && !vx && !vy && !vz && !state[o] && !state[o + 1] && state[o + 2] === 0 && !state[o + 3] && !state[o + 4] && !state[o + LEFT]) continue;
 		hangs(i, way);
-		const v = [0, 1, 2].map((c) => (known ? (points[i * each + c] - state[o + 5 + c]) / dt : 0));
-		for (let c = 0; c < 3; c++) state[o + 5 + c] = points[i * each + c];
+		for (let c = 0; c < 3; c++) state[o + 5 + c] = points[p + c];
 		const seen = state[o + 2] === state[o + 2]; // (a head that is in motion when it is first seen gets no push for that)
-		const d = [0, 1, 2].map((c) => v[c] - state[o + 2 + c]);
-		const along = d[0] * way[0] + d[1] * way[1] + d[2] * way[2];
+		const along = (vx - state[o + 2]) * way[0] + (vy - state[o + 3]) * way[1] + (vz - state[o + 4]) * way[2];
 		// a head that speeds up draws its curls out, one that stops lets them go. Up and down counts less, or every step of a walk would pump them
-		const faster = Math.hypot(v[0], v[1], v[2]) - Math.hypot(state[o + 2], state[o + 3], state[o + 4]);
-		const [beats, takes, waits] = [1 + 0.3 * own(i, 0), 1 + 0.3 * own(i, 1), SOFT * (1 + 0.5 * own(i, 2))];
+		const faster = Math.sqrt(vx * vx + vy * vy + vz * vz) - Math.sqrt(state[o + 2] ** 2 + state[o + 3] ** 2 + state[o + 4] ** 2);
+		const beats = 1 + 0.3 * own(i, 0), takes = 1 + 0.3 * own(i, 1), waits = SOFT * (1 + 0.5 * own(i, 2));
 		const push = (PUSH * takes * much * (0.6 * faster - 0.3 * along)) / Math.max(reach, 1e-3);
 		let x = Math.min(SPRING_MOST, Math.max(-SPRING_MOST, state[o] + takes * pulled)), y = state[o + 1];
 		if (seen) state[o + LEFT] += HARDEST * Math.tanh(push / HARDEST);
@@ -77,7 +79,9 @@ export function stepSprings({ state, curl: was }, { dt, much, curl, spring, reac
 		if (Math.abs(x) < 1e-5 && Math.abs(y) + Math.abs(state[o + LEFT]) < 1e-4) x = y = state[o + LEFT] = 0;
 		state[o] = x;
 		state[o + 1] = y;
-		for (let c = 0; c < 3; c++) state[o + 2 + c] = known ? v[c] : NaN;
+		state[o + 2] = known ? vx : NaN;
+		state[o + 3] = known ? vy : NaN;
+		state[o + 4] = known ? vz : NaN;
 		any ||= Math.abs(x) > 1e-4;
 	}
 	return any;

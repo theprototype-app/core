@@ -130,8 +130,15 @@ export function measure(joints, opts = {}) {
 		wing,
 		// how far under level a standing animal may bring its wings (radians): the tips stay off the ground
 		wingLow: wing ? min(0.25, Math.asin(min(1, (0.35 * J.WingUpperL.p.y) / (wing.L.upper.length() + wing.L.lower.length() + wing.L.hand.length() || 1)))) : 0,
-		style: { ...STYLE, ...opts.style }
+		style: sized({ ...STYLE, ...opts.style }, shoulder.y * (opts.size ?? 1))
 	};
+}
+/** size gives the time: a leg swings like a pendulum, so the times grow with the root of the height (only for styles that ask: sizeTime).
+ * slow = that factor; 0.6 m at the shoulder is the size the times are written for @param {any} st @param {number} h shoulder height in metres */
+function sized(st, h) {
+	const slow = st.sizeTime ? clamp(Math.sqrt(h / 0.6), 0.7, 1.6) : 1;
+	if (slow !== 1) for (const k of ['walkTime', 'runTime', 'sprintTime', 'flapTime']) st[k] = +(st[k] * slow).toFixed(4);
+	return { ...st, slow };
 }
 
 /** how an animal moves; a second build overrides what differs */
@@ -172,7 +179,9 @@ export const STYLE = {
 export const ANIMALS = {
 	wolf: {},
 	// heavy and slow, the head carried higher, the tail a long slow wave
-	dragon: { walkTime: 1.25, walkStride: 1.45, walkNeck: -0.3, runTime: 0.62, runStride: 2.0, runNeck: -0.15, sprintTime: 0.5, sprintNeck: -0.3, tailWave: 0.7, howlJaw: 0.5, howlNeck: 0.4 },
+	dragon: { walkTime: 1.25, walkStride: 1.45, walkNeck: -0.3, runTime: 0.62, runStride: 2.0, runNeck: -0.15, sprintTime: 0.5, sprintNeck: -0.3, tailWave: 0.7, howlJaw: 0.5, howlNeck: 0.4,
+		// a large animal takes its time (sizeTime), turns its head less far, and lays its long tail in one wide bow when it sits
+		sizeTime: 1, lookAmount: 0.4, tailSitTotal: 1.1, tailSitUp: 0.3, sitHip: 0.3 },
 	cat: {
 		walkStride: 1.56, walkNeck: -0.55, walkTrail: 0.045, walkReach: 0.04, tailWalk: -0.95, tailWave: 1.3,
 		runTime: 0.4667, runStride: 2.1, runNeck: -0.48, runBob: 0.012, runLow: 0.16, runReach: 0.09, runBlade: 0.06, runSway: 0.08, runLoose: 1, tailTrot: -0.5, tailRun: -0.15,
@@ -197,6 +206,7 @@ const blank = (M) => ({
 	slide: { L: 0, R: 0 }, // shoulder blade slides along the ribs
 	rise: { L: 0, R: 0 }, // and is pushed up while its leg carries
 	tail: M.tail.map(() => [0, 0]), // pitch, yaw per link, relative to the link before
+	lookK: M.style.lookAmount ?? 1, // how far this animal turns its head for a look
 	tailGround: false,
 	ear: { L: [0, 0], R: [0, 0] }, // back, turn
 	wing: { L: wing0(), R: wing0() }, wingsOwn: false, // wingsOwn = the clip moves the wings itself; else they are carried folded
@@ -417,6 +427,7 @@ function bake(M, name, seconds, fps, fn, loop, extra = {}) {
 /** a look: eyes first, the head follows, the chest last. at = [[t, yaw, pitch, until]] in seconds @param {Dict} pose @param {number} s @param {number[][]} looks */
 function look(pose, s, looks, amount = 1) {
 	let ey = 0, ep = 0;
+	amount *= pose.lookK ?? 1;
 	for (const [t, yaw, pitch, until] of looks) {
 		const e = hold(s, t, until, 0.12, 0.12), h = hold(s, t + 0.09, until + 0.1, 0.55, 0.65), n = hold(s, t + 0.16, until + 0.2, 0.75, 0.8), c = hold(s, t + 0.25, until + 0.3, 0.95, 1);
 		pose.Head[2] += amount * yaw * h;
@@ -695,8 +706,9 @@ function sitPose(M, k, feet) {
 		} else f.foot = -0.04 * k + (c.toe ?? 0) * 0.8;
 	}
 	p.tail.forEach((/** @type {number[]} */ q, /** @type {number} */ i) => {
-		q[0] = i === 0 ? -(p.Hips[1] * 0.95 + 0.42 * k) : [0.05, 0.16, 0.14, 0.1][min(i - 1, 3)] * k;
-		q[1] = (i === 0 ? st.tailSitBase : st.tailSit) * k;
+		const n = p.tail.length, bow = st.tailSitTotal; // bow: one even bend over the whole tail, however many links it has (no hairpin)
+		q[0] = i === 0 ? -(p.Hips[1] * 0.95 + 0.42 * k) : (bow ? st.tailSitUp / max(1, n - 1) : [0.05, 0.16, 0.14, 0.1][min(i - 1, 3)]) * k;
+		q[1] = (bow ? bow / n : i === 0 ? st.tailSitBase : st.tailSit) * k;
 	});
 	p.tailGround = ramp(k, 0.3, 0.9);
 	return p;
@@ -707,9 +719,9 @@ const smallStep = (s, a, b, high) => ({ x: ramp(s, a, b), y: high * sin(Math.PI 
 
 /** @param {any} M */
 function sitDown(M) {
-	const T = 1.5;
+	const T0 = 1.5, T = T0 * M.style.slow;
 	return bake(M, 'SitDown', T, 30, (t) => {
-		const s = t * T;
+		const s = t * T0;
 		const feet = { FL: smallStep(s, 0.02, 0.28, 0.06), HR: smallStep(s, 0.2, 0.58, 0.028), FR: smallStep(s, 0.18, 0.44, 0.06), HL: smallStep(s, 0.5, 0.88, 0.028) };
 		const k = curve([[0, 0], [0.25, 0.08], [0.55, 0.36], [0.85, 0.8], [1.15, 1.01], [1.4, 1]])(s);
 		const p = sitPose(M, k, feet);
@@ -758,9 +770,9 @@ function sit(M) {
 }
 /** @param {any} M */
 function standUp(M) {
-	const T = 1.3;
+	const T0 = 1.3, T = T0 * M.style.slow;
 	return bake(M, 'StandUp', T, 30, (t) => {
-		const s = t * T;
+		const s = t * T0;
 		const back = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ h) => { const q = smallStep(s, a, b, h); return { ...q, x: 1 - q.x }; };
 		const feet = { FR: back(0.06, 0.36, 0.08), FL: back(0.74, 1.04, 0.07), HL: back(0.44, 0.76, 0.03), HR: back(0.64, 0.96, 0.035) };
 		const k = curve([[0, 1], [0.18, 0.97], [0.55, 0.42], [1.0, 0], [1.3, 0]])(s);

@@ -247,6 +247,93 @@ h.run(async () => {
 	await page.waitForTimeout(400);
 	h.check((await counter(page)) === beforeChrome, 'a press on page chrome is not taken as a world tap');
 
+	// ===================================================================== 5b. On Hover follows the free cursor, not the screen centre
+	// The Target stands exactly in the middle of the view, where a crosshair would be over it all the time
+	await page.evaluate((uuid) => {
+		const nodes = [
+			{ id: 'fcHover', type: 'onhover', position: { x: 0, y: 0 }, data: { type: 'onhover', on: 'enter', who: 'me', pulse: 0.3 }, class: 'w-[150px]' },
+			{ id: 'fcClick', type: 'onclick', position: { x: 0, y: 100 }, data: { type: 'onclick', pulse: 0.3 }, class: 'w-[150px]' },
+			{ id: 'fcSel', type: 'objectselector', position: { x: 300, y: 0 }, data: { type: 'objectselector', selected: uuid }, class: 'w-[150px]' },
+			{ id: 'fcCount', type: 'counter', position: { x: 0, y: 200 }, data: { type: 'counter', op: 'up', step: 1 }, class: 'w-[150px]' }
+		];
+		const edges = [
+			{ id: 'e-fcHover-fcSel', source: 'fcHover', target: 'fcSel' },
+			{ id: 'e-fcHover-fcCount', source: 'fcHover', target: 'fcCount' }
+		];
+		window.__tp.test.v1.flowTriggers.set({});
+		window.__tp.test.v1.flowGraphs.update((graphs) => ({ ...graphs, scene: { nodes, edges } }));
+		window.__tp.test.v1.flowNodes.set(nodes);
+		window.__tp.test.v1.flowEdges.set(edges);
+	}, ids.target);
+	await placeInView(page, ids.crate, 3, 40); // out of the way
+	await page.mouse.move(1000, 560);
+	const midAt = await placeInView(page, ids.target, 5, 0);
+	const over = () => page.evaluate(() => window.__tp.test.v1.hoverInput.hoverInputDebug());
+	await h.eventually(over, (v) => v.samples > 5, 'premise: the hover sampler runs', 5000);
+	await page.waitForTimeout(700);
+	const idle = await over();
+	h.check(idle.over.length === 0 && (await counter(page)) === 0, `the object in the middle of the screen is NOT hovered while the cursor is elsewhere (${JSON.stringify(idle.over)})`);
+	const mp = await h.projectPoint(page, midAt);
+	await page.mouse.move(mp.x, mp.y, { steps: 4 });
+	await h.eventually(over, (v) => v.over[0] === ids.target, 'the cursor over it: hovered', 3000);
+	await h.eventually(() => counter(page), (n) => n === 1, 'and On Hover (enter) fires once', 3000);
+	const sideAt = await placeInView(page, ids.target, 5, 1.6);
+	await h.eventually(over, (v) => v.over.length === 0, 'it moved from under the cursor: no longer hovered', 3000);
+	const spt = await h.projectPoint(page, sideAt);
+	await page.mouse.move(spt.x, spt.y, { steps: 4 });
+	await h.eventually(() => counter(page), (n) => n === 2, 'the cursor over it off the centre: On Hover fires again', 3000);
+
+	// ===================================================================== 5c. a RIGGED model measured right after it was placed takes the click
+	await placeInView(page, ids.target, 5, 40);
+	const rigged = await page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		const THREE = s.THREE;
+		let group = null;
+		let camera = null;
+		s.objectsGroup.subscribe((v) => (group = v))();
+		s.globalCamera.subscribe((v) => (camera = v))();
+		const root = new THREE.Group();
+		root.name = 'Rigged';
+		const geometry = new THREE.BoxGeometry(0.8, 0.8, 0.8);
+		const n = geometry.attributes.position.count;
+		const weight = new Float32Array(n * 4);
+		for (let i = 0; i < n; i++) weight[i * 4] = 1;
+		geometry.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint16Array(n * 4), 4));
+		geometry.setAttribute('skinWeight', new THREE.BufferAttribute(weight, 4));
+		const bone = new THREE.Bone();
+		const mesh = new THREE.SkinnedMesh(geometry, new THREE.MeshStandardMaterial({ color: '#d08040' }));
+		root.add(bone, mesh);
+		mesh.bind(new THREE.Skeleton([bone]), new THREE.Matrix4());
+		root.updateMatrixWorld(true);
+		const dir = camera.getWorldDirection(new THREE.Vector3());
+		const side = new THREE.Vector3().crossVectors(dir, camera.up).normalize();
+		root.position.copy(camera.getWorldPosition(new THREE.Vector3())).addScaledVector(dir, 5).addScaledVector(side, -1.6);
+		new THREE.Box3().setFromObject(root); // the measuring that used to keep a wrong box for good
+		group.add(root);
+		s.objectsGroup.update((v) => v);
+		const nodes = [
+			{ id: 'fcClick', type: 'onclick', position: { x: 0, y: 0 }, data: { type: 'onclick', pulse: 0.3 }, class: 'w-[150px]' },
+			{ id: 'fcSel', type: 'objectselector', position: { x: 300, y: 0 }, data: { type: 'objectselector', selected: root.uuid }, class: 'w-[150px]' },
+			{ id: 'fcCount', type: 'counter', position: { x: 0, y: 200 }, data: { type: 'counter', op: 'up', step: 1 }, class: 'w-[150px]' }
+		];
+		const edges = [
+			{ id: 'e-fcClick-fcSel', source: 'fcClick', target: 'fcSel' },
+			{ id: 'e-fcClick-fcCount', source: 'fcClick', target: 'fcCount' }
+		];
+		s.flowTriggers.set({});
+		s.flowGraphs.update((graphs) => ({ ...graphs, scene: { nodes, edges } }));
+		s.flowNodes.set(nodes);
+		s.flowEdges.set(edges);
+		return { uuid: root.uuid, at: root.position.toArray() };
+	});
+	await page.waitForTimeout(600);
+	const rp = await h.projectPoint(page, rigged.at);
+	await page.mouse.move(rp.x, rp.y, { steps: 4 });
+	await page.mouse.down();
+	await page.waitForTimeout(90);
+	await page.mouse.up();
+	await h.eventually(() => counter(page), (n) => n === 1, 'a click on a rigged model that was moved reaches its On Click', 3000);
+
 	// ===================================================================== 6. Escape leaves
 	await page.keyboard.press('Escape');
 	await h.eventually(() => status(page), (v) => v.locked !== true, 'Escape leaves a free-cursor game', 5000);

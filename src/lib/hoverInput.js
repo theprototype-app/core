@@ -1,8 +1,8 @@
 // 78 F2 — ON HOVER, the input half: what THIS peer's pointer is over, at <= 15 Hz, on the objects
 // some On Hover node watches (flowRuntime.hoverTargetUuids). Three pointers, one resolver
 // (flowRuntime.hoverTargetAlong — the nearest visible hit, so a wall in front hides the bell):
-//   · the MOUSE over the viewport in Interact, or Play's crosshair (the screen centre) while the
-//     pointer is locked — a Play menu frees the mouse again;
+//   · the MOUSE over the viewport in Interact and in a FREE-CURSOR game (`play.cursor: 'free'`), or
+//     Play's crosshair (the screen centre) while the pointer is locked (a Play menu frees the mouse again);
 //   · a phone TAP: a touch has no hover, so a tap on a watched object counts as hovering it for
 //     a moment (TAP_HOLD) — "phone tap = hover";
 //   · a VR controller's LASER, each hand.
@@ -18,6 +18,7 @@ import { get } from 'svelte/store';
 import { globalRenderer, globalCamera, isLocked, playPointerFree } from '../stores/sceneStore';
 import { gameFeelActive } from './gameFeel';
 import { hoverStep, OVER_RESTAMP } from './hoverCore.js';
+import { playCursorFree } from './playCursor';
 import { hoverTargetUuids, hoverTargetAlong, fireObjectHover } from './flowRuntime';
 import { controllerRayOf } from './vr/vrGameInput';
 import { setHover } from './hoverState.js'; // 78-int: 85's Highlight reads what this person points at
@@ -102,7 +103,9 @@ function sample() {
 				if (uuid) seen.add(uuid);
 			}
 		} else {
-			const locked = get(isLocked) === true && !get(playPointerFree);
+			// `isLocked` only says Play runs; with a free cursor there is no crosshair, the mouse aims
+			// (`mouse`, not playAimNdc: off the canvas or over a HUD button it is over nothing)
+			const locked = get(isLocked) === true && !get(playPointerFree) && !playCursorFree();
 			const at = locked ? { x: 0, y: 0 } : mouse;
 			const ray = at ? rayAt(at.x, at.y) : null;
 			const uuid = ray ? hoverTargetAlong(ray) : null;

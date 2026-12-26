@@ -9,7 +9,7 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 const norm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 
 /** the lining, as shares of half the mouth's width: as dark as the lip up to DARK from it, red from RED on */
-export const DARK = 0.35;
+export const DARK = 0.3;
 const RED = 0.6, LIP = [0.05, 0.03, 0.028], GUM = [0.3, 0.09, 0.09];
 
 /** how far a point is from the nearest of `lips`, at most `most` @param {number[][]} lips @param {number} most */
@@ -125,11 +125,11 @@ export function cutMouth(parts, m) {
 			// pressed up into a palate or down into a floor; flat at the corners and at the front
 			// the first ring is the lip itself: level and dark; the hollow starts behind it
 			const t = r < 2 ? r * 0.14 : 0.14 + ((r - 1) / (rows - 2)) * 0.86, x = inner(q.x), low = dip(x), here = q.p.map((v, j) => v + (m.corner[j] + along[j] * x + down[j] * low - v) * t), X = q.x + (x - q.x) * t;
-			const deep = Math.sin((Math.max(0, t - 0.14) / 0.86) * (Math.PI / 2)) * (s < 0 ? half * 0.4 : Math.min(half * 0.3, thick * 0.25)) * Math.max(0, Math.min(1, s < 0 ? X / (reach * 0.4) : (X / reach - 0.3) / 0.3, ((tip - X) / reach - (s < 0 ? 0 : 0.2)) / 0.3));
+			const deep = Math.sin((Math.max(0, t - 0.14) / 0.86) * (Math.PI / 2)) * (s < 0 ? half * 0.4 : Math.min(half * 0.3, thick * 0.25)) * Math.max(0, Math.min(1, s < 0 ? X / (reach * 0.4) : (X / reach - 0.08) / 0.5, ((tip - X) / reach - (s < 0 ? 0 : 0.2)) / 0.3));
 			const g = q.x > 0 ? gap : 0;
 			// dark by the real distance to the nearest lip, not by the row; dark too where the two sides lie flat on each other
 			// (the corners): there a look along the closed lips goes all the way through
-			const red = Math.max(0, Math.min(1, deep / (half * 0.04), deep > 0 ? (far(here) / half - DARK) / (RED - DARK) : 0));
+			const red = Math.max(0, Math.min(1, deep / (half * 0.06), deep > 0 ? (far(here) / half - DARK) / (RED - DARK) : 0));
 			for (let j = 0; j < 3; j++) { shade.push(LIP[j] + (GUM[j] - LIP[j]) * red); pos.push(here[j] + down[j] * s * deep + (q.turn ? -along[j] : down[j]) * s * g); }
 			belongs.push(q.x > 0 ? s : 0);
 		}

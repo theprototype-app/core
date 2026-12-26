@@ -378,9 +378,10 @@ export async function makeCreature(root, animal) {
 	const { creatureSkin, fitCreature, creatureClipsFor, restMatrices } = await import('./creatureFit.js');
 	const rows = restRowsOf(root.uuid);
 	const { head, wing, ...toes } = creatureSkin(root, rows, restMatrices(rows));
-	const fit = fitCreature(rows, { toes, head, wing, animal });
+	const size = Math.max(Math.abs(root.getWorldScale(new Vector3()).y), 0.001);
+	const fit = fitCreature(rows, { toes, head, wing, animal, size });
 	if ('error' in fit) return { error: String(fit.error) };
-	const made = creatureClipsFor(fit, Math.max(Math.abs(root.getWorldScale(new Vector3()).y), 0.001));
+	const made = creatureClipsFor(fit, size);
 	const { AnimationClip, QuaternionKeyframeTrack, VectorKeyframeTrack } = await import('three');
 	const clips = made.clips.map((c) => {
 		const tracks = c.tracks.map((t) => {

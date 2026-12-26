@@ -13,9 +13,10 @@ export function tryMovements(uuid) {
 	if (!root) return { error: 'That object is no longer in the scene.' };
 	const rows = restRowsOf(uuid);
 	const { head, wing, ...toes } = creatureSkin(root, rows, restMatrices(rows));
-	const fit = fitCreature(rows, { toes, head, wing });
+	const size = Math.max(Math.abs(root.getWorldScale(new Vector3()).y), 0.001);
+	const fit = fitCreature(rows, { toes, head, wing, size });
 	if ('error' in fit) return { error: 'This animal cannot move yet: ' + fit.error };
-	const made = creatureClipsFor(fit, Math.max(Math.abs(root.getWorldScale(new Vector3()).y), 0.001));
+	const made = creatureClipsFor(fit, size);
 	const mixer = new AnimationMixer(root);
 	const clips = new Map(made.clips.map((c) => [c.name, new AnimationClip(c.name, c.seconds, c.tracks.map((t) => {
 		const node = rows[t.row].name;

@@ -96,7 +96,7 @@ function wingRest(J, s, fingers, tips) {
 /**
  * Measure a rest skeleton.
  * @param {{name: string, parent: string | null, matrix: number[]}[]} joints rest WORLD matrices, parents before children
- * @param {{toeTip?: Record<string, number[]>, wingTip?: Record<string, number[]>, style?: any}} [opts] style = how this animal moves (see STYLE);
+ * @param {{toeTip?: Record<string, number[]>, wingTip?: Record<string, number[]>, size?: number, style?: any}} [opts] size = its scale in the scene; style = how this animal moves (see STYLE);
  *   wingTip = where the skin of WingHand and each WingFinger ends, by bone name (without it a spread hand is assumed)
  */
 export function measure(joints, opts = {}) {
@@ -882,7 +882,7 @@ function unfold(M, name, open) {
 		beat(M, p, 0, strong0); // a beat starts here
 		for (const e of ['L', 'R']) for (const key of Object.keys(p.wing[e])) p.wing[e][key] = mix(shut.wing[e][key], p.wing[e][key], k);
 		// the hand opens after the arm
-		for (const e of ['L', 'R']) (p.wing[e].hand = mix(shut.wing[e].hand, p.wing[e].hand, ramp(s, 0.3, 1))), (p.wing[e].fans = M.fingers[e].map((_, /** @type {number} */ i) => mix(shut.wing[e].fan, p.wing[e].fan, ramp(s, 0.25 + 0.1 * i, 0.8 + 0.1 * min(i, 2))))); // finger after finger
+		for (const e of ['L', 'R']) (p.wing[e].hand = mix(shut.wing[e].hand, p.wing[e].hand, ramp(s, 0.3, 1))), (p.wing[e].fans = M.fingers[e].map((/** @type {string} */ _, /** @type {number} */ i) => mix(shut.wing[e].fan, p.wing[e].fan, ramp(s, 0.25 + 0.1 * i, 0.8 + 0.1 * min(i, 2))))); // finger after finger
 		wingStand(M, p, k);
 		p.shoulderY = M.H * (1 - 0.045 * k * cos(-0.5) * strong0);
 		p.hip[1] += M.H * k * (-0.02 * cos(-0.5) * strong0 - 0.012);

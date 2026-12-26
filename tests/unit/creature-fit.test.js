@@ -216,6 +216,8 @@ describe('creature clips for an animal in the scene', () => {
 		const big = rows({ wings: true, points: DRAGON }), small = (/** @type {any} */ v) => (typeof v === 'number' ? v * 0.3 : Object.fromEntries(Object.entries(v).map(([k, p]) => [k, p.map((/** @type {any} */ q) => (Array.isArray(q) ? q.map((n) => n * 0.3) : q * 0.3))])));
 		const a = clipsOf(big), b = clipsOf(rows({ wings: true, points: small(DRAGON) }));
 		for (const name of ['Walk', 'Flap', 'SitDown', 'StandUp']) expect(a[name].seconds, name).toBeGreaterThan(b[name].seconds * 1.4);
+		// the same model made larger in the scene is a larger animal
+		expect(clipsOf(big, { size: 3 }).Walk.seconds).toBeGreaterThan(a.Walk.seconds * 1.1);
 		expect(clipsOf(rows({ points: small(POINTS) })).Walk.seconds).toBeCloseTo(clipsOf(rows()).Walk.seconds, 5);
 	});
 

@@ -1,7 +1,7 @@
 // @ts-check
 // A held object is still held for somebody who went to another scene and came back.
 // A holds a box in Arena. B goes to Yard for longer than a deleted object's lock is kept (lockDeleted.js, 10 s), comes
-// back, and sees the box held; then the same with a quick return, and a newcomer B is linked to sees it held too.
+// back, and sees the box held; then the same with a quick return, and a newcomer sees it held too.
 // Run: npm run e2e -- lock-after-hop
 const h = require('./helpers.cjs');
 
@@ -55,8 +55,8 @@ h.run(async () => {
 	h.check((await held(B, box)) === true, '... and still does 12 s later');
 
 	const C = await h.setupPage(browser, 'C');
-	await h.connect(C, B);
-	await h.eventually(() => has(C, box), (x) => x === true, 'a newcomer who joins through B has the box');
+	await h.connect(C, A); // the host lets people in; C is linked to B through the hosts list
+	await h.eventually(() => has(C, box), (x) => x === true, 'a newcomer has the box');
 	await h.eventually(() => held(C, box), (x) => x === true, '... and sees that A holds it');
 
 	await v1(A, 't.objectActions.deselectObject();');

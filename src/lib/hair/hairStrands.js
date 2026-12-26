@@ -590,19 +590,21 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	const smooth = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ x) => ((x) => x * x * (3 - 2 * x))(Math.min(1, Math.max(0, (x - a) / (b - a))));
 	const crop = cutOf(hair) === 'crop'; // its program alone lays its back down (hairShader.js HS_SLEEK)
 	let dryNow = parts;
+	/** curls on a phone, dry: their shape is not told of the water (hairShader.js asDry) */
+	const sameShape = (/** @type {boolean} */ dry) => soaks < 1 || (dry && !!wavy && cutOf(hair) === 'curly');
 	/** @param {any} m @param {() => boolean} isDry */
 	const program = (m, isDry) => {
 		m.onBeforeCompile = (/** @type {any} */ s) => {
 			Object.assign(s.uniforms, u);
 			if (parts) {
-				s.vertexShader = phoneVertex(s.vertexShader, { wet: !isDry(), sleek: crop, few: fewDry > 0, same: soaks < 1 });
+				s.vertexShader = phoneVertex(s.vertexShader, { wet: !isDry(), sleek: crop, few: fewDry > 0, same: sameShape(isDry()) });
 				s.fragmentShader = phoneFragment(s.fragmentShader, { wet: !isDry() });
 				return;
 			}
 			s.vertexShader = (two ? '#define HS_TWO\n' : '') + strandVertex(s.vertexShader, true, undefined, false, isDry(), crop);
 			s.fragmentShader = strandFragment(s.fragmentShader, { counted: true, dry: isDry(), plain: tier !== 'pc' });
 		};
-		m.customProgramCacheKey = () => 'hairstrands3' + (isDry() ? 'dry' : '') + (crop ? 'crop' : '') + (fewDry ? 'few' : soaks < 1 ? 'same' : '');
+		m.customProgramCacheKey = () => 'hairstrands3' + (isDry() ? 'dry' : '') + (crop ? 'crop' : '') + (fewDry ? 'few' : sameShape(isDry()) ? 'same' : '');
 	};
 	program(material, () => dryNow);
 	if (hair.map) Object.assign(material, { defines: { ...material.defines, HS_HAND: '' } });

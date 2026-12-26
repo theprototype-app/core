@@ -75,7 +75,7 @@ export function dropBoundsTree(geometry) {
 export function ensureBoundsTrees(root, skipUuids = [], liveUuids = []) {
 	if (!root) return;
 	root.traverse((/** @type {any} */ object) => {
-		if (!object?.isMesh || !object.geometry) return;
+		if (!object?.isMesh || !object.geometry || object.isSkinnedMesh) return; // rigged: its triangles move, skinnedPicking has its own way
 		const geometry = object.geometry;
 		if (skipUuids.includes(object.uuid)) {
 			dropBoundsTree(geometry); // a live session mutates it in place

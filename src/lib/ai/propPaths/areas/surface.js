@@ -22,7 +22,7 @@ registerArea({
 	notHere: () => 'a light or a camera has no surface',
 	fields: () => [
 		{ key: 'type', label: 'Sounds like', type: 'enum', options: ['auto', ...SURFACE_TYPES], note: 'steps on it and hits with it; auto = by its material and name; a group speaks for its parts; heard when the scene has play.worldSounds on', get: (o) => tag(o).type ?? 'auto' },
-		{ key: 'version', label: 'Version of the sound', type: 'enum', options: ['scene', ...VERSIONS], note: 'scene = what play.soundSet.versions says for its surface', get: (o) => tag(o).version ?? 'scene' },
+		{ key: 'version', label: 'Version of the sound', type: 'enum', options: ['scene', ...VERSIONS], note: 'scene = what play.soundSet.versions says for its surface; sand, snow, dirt, glass, fabric and rubber have no generated one', get: (o) => tag(o).version ?? 'scene' },
 		{ key: 'steps', label: 'Own sound for steps on it', type: 'string', note: FILE, get: (o) => tag(o).steps?.hash ?? '' },
 		{ key: 'hits', label: 'Own sound for hits with it', type: 'string', note: FILE, get: (o) => tag(o).hits?.hash ?? '' },
 		number('volume', 'Loudness', 0.05, '1 = as it is, 0 = not heard'),

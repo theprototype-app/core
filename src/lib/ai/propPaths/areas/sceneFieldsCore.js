@@ -4,7 +4,7 @@
 // {updates: [{uuid: target, set: {path: value}}]}` writes them. This file holds the RANGES (the Inspector's own,
 // read from its markup on v1.86.0: Configure Scene ▸ Play / Physics, Properties ▸ Camera, Physics ▸ Joints) and
 // the one value check, so an area never writes what the Inspector could not. Imports only a leaf of word lists: unit-tested.
-import { BEST, SOUNDING, VERSIONS, WALKER_KINDS } from '$lib/worldSound/surfaces.js'; // a leaf
+import { BEST, SOUNDING, WALKER_KINDS, versionsOf } from '$lib/worldSound/surfaces.js'; // a leaf
 
 /** @typedef {'number'|'bool'|'enum'|'string'|'object'} FieldType */
 /**
@@ -41,7 +41,7 @@ export const SCENE_PHYSICS_FIELDS = Object.freeze([
 const WALKERS = { self: 'Players hear their own steps', players: 'Steps of the other players are heard', creatures: 'Steps of characters and animals are heard (one of them: its surface.walks)' };
 /** world sounds: Configure Scene ▸ Play, under the switch @type {FieldSpec[]} */
 const SOUND_FIELDS = [
-	...SOUNDING.map((s) => /** @type {FieldSpec} */ ({ path: 'play.soundSet.versions.' + s, label: `Which version of its sound ${s} plays in this scene (best = ${BEST[s]}; a thing's own surface.version wins)`, type: 'enum', options: ['best', ...VERSIONS] })),
+	...SOUNDING.map((s) => /** @type {FieldSpec} */ ({ path: 'play.soundSet.versions.' + s, label: `Which version of its sound ${s} plays in this scene (best = ${BEST[s]}; a thing's own surface.version wins)`, type: 'enum', options: ['best', ...versionsOf(s)] })),
 	...WALKER_KINDS.map((k) => /** @type {FieldSpec} */ ({ path: 'play.soundSet.steps.' + k, label: WALKERS[k], type: 'bool' }))
 ];
 

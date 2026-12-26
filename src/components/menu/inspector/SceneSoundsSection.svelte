@@ -4,11 +4,11 @@
 	import ThemedSelect from '../../ui/ThemedSelect.svelte';
 	import InsToggle from './InsToggle.svelte';
 	import { scenePlay, setScenePhysics } from '$lib/scenePhysics';
-	import { BEST, SOUNDING, VERSIONS, cleanSoundSet } from '$lib/worldSound/surfaces.js';
+	import { BEST, SOUNDING, cleanSoundSet, versionsOf } from '$lib/worldSound/surfaces.js';
 
 	const set = $derived($scenePlay.soundSet ?? {});
 	const word = (/** @type {string} */ s) => s[0].toUpperCase() + s.slice(1);
-	const items = (/** @type {string} */ surface) => [{ value: '', name: 'Best (' + BEST[surface] + ')' }, ...VERSIONS.map((value) => ({ value, name: word(value) }))];
+	const items = (/** @type {string} */ surface) => [{ value: '', name: 'Best (' + BEST[surface] + ')' }, ...versionsOf(surface).map((value) => ({ value, name: word(value) }))];
 	const write = (/** @type {any} */ patch) => setScenePhysics({ play: { soundSet: cleanSoundSet({ ...set, ...patch }) } });
 	const WHO = [
 		{ key: 'self', label: 'Your own steps' },

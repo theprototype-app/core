@@ -2,8 +2,8 @@
 // volume, pitch, soft, walks}) always wins, on the thing itself or on a group around it. Without one, Auto guesses: the material preset, the words in its names, how metallic it is; a painted terrain by
 // the colour under the point. No store, no three.js import: a unit test and the Inspector ask the same functions.
 
-/** the six surfaces that have sounds */
-export const SOUNDING = Object.freeze(['grass', 'gravel', 'wood', 'stone', 'metal', 'water']);
+/** the surfaces that have sounds */
+export const SOUNDING = Object.freeze(['grass', 'gravel', 'wood', 'stone', 'metal', 'water', 'sand', 'snow', 'dirt', 'glass', 'fabric', 'rubber']);
 /** what a person can set; Auto is no tag at all */
 export const SURFACE_TYPES = Object.freeze([...SOUNDING, 'silent']);
 
@@ -15,8 +15,11 @@ export function tagOf(raw) {
 
 /** the three ways a surface is made (SOURCES.md): made parts and recordings mixed, recordings only, a sound model's output */
 export const VERSIONS = Object.freeze(['mixed', 'recorded', 'generated']);
+const TWO = Object.freeze(['mixed', 'recorded']);
+/** the versions a surface has: nobody generated the second six @param {string} surface @returns {readonly string[]} */
+export const versionsOf = (surface) => (SOUNDING.indexOf(surface) > 5 ? TWO : VERSIONS);
 /** what each surface plays when nobody chose: the best of the three by the listening tests (SOURCES.md) @type {Readonly<Record<string, string>>} */
-export const BEST = Object.freeze({ grass: 'mixed', gravel: 'mixed', wood: 'generated', stone: 'mixed', metal: 'mixed', water: 'mixed' });
+export const BEST = Object.freeze({ grass: 'mixed', gravel: 'mixed', wood: 'generated', stone: 'mixed', metal: 'mixed', water: 'mixed', sand: 'mixed', snow: 'mixed', dirt: 'mixed', glass: 'mixed', fabric: 'mixed', rubber: 'mixed' });
 
 /** the numbers of a tag: [lowest, highest, what no number means]. volume a factor, pitch in semitones, soft 0..1 @type {Readonly<Record<'volume' | 'pitch' | 'soft', readonly number[]>>} */
 export const TUNES = Object.freeze({ volume: [0, 2, 1], pitch: [-12, 12, 0], soft: [0, 1, 0] });
@@ -71,7 +74,7 @@ export function tuningOf(object, root = null) {
  * @param {any} raw @returns {{versions?: Record<string, string>, quiet?: string[]} | null} */
 export function cleanSoundSet(raw) {
 	if (!raw || typeof raw !== 'object') return null;
-	const versions = Object.fromEntries(SOUNDING.filter((s) => VERSIONS.includes(raw.versions?.[s])).map((s) => [s, raw.versions[s]]));
+	const versions = Object.fromEntries(SOUNDING.filter((s) => versionsOf(s).includes(raw.versions?.[s])).map((s) => [s, raw.versions[s]]));
 	const quiet = Array.isArray(raw.quiet) ? WALKER_KINDS.filter((k) => raw.quiet.includes(k)) : [];
 	const out = { ...(Object.keys(versions).length ? { versions } : {}), ...(quiet.length ? { quiet } : {}) };
 	return Object.keys(out).length ? out : null;
@@ -79,21 +82,29 @@ export function cleanSoundSet(raw) {
 /** who can be heard walking: this device's player, the other players, walking things of the scene */
 export const WALKER_KINDS = Object.freeze(['self', 'players', 'creatures']);
 
-/** the version a surface plays: the thing's own choice, then the scene's, then the best one @param {string} surface @param {string} own @param {any} [set] play.soundSet */
-export const versionOf = (surface, own, set) => own || set?.versions?.[surface] || BEST[surface] || 'mixed';
+/** the version a surface plays: the thing's own choice if the surface has it, then the scene's, then the best one @param {string} surface @param {string} own @param {any} [set] play.soundSet */
+export const versionOf = (surface, own, set) => (versionsOf(surface).includes(own) && own) || set?.versions?.[surface] || BEST[surface] || 'mixed';
 
 /** words in a name, in the order they are asked: what a thing is made of, then what is usually made of it ("Metal crate" is
  * metal, "Crate" is wood) @type {[string, RegExp][]} */
 const WORDS = [
 	['wood', /\b(wood|wooden|plank|planks|timber|oak|pine|birch|parquet|bamboo)\b/],
 	['metal', /\b(metal|metallic|steel|iron|copper|brass|bronze|alumin(?:i)?um|chrome|gold|silver|tin)\b/],
-	['stone', /\b(stone|rock|concrete|marble|granite|brick|bricks|asphalt|cobble|cobblestone|ceramic)\b/],
+	['glass', /\b(glass|crystal|mirror)\b/],
+	['rubber', /\b(rubber|tires?|tyres?|latex)\b/],
+	['fabric', /\b(fabric|cloth|carpet|rug|textile|cotton|wool|felt|velvet|leather|canvas|curtain|blanket|towel)\b/],
+	['snow', /\b(snow|snowy|snowball|snowman)\b/],
+	['stone', /\b(stone|sandstone|rock|concrete|marble|granite|brick|bricks|asphalt|cobble|cobblestone|ceramic)\b/],
 	['water', /\b(water|pool|pond|puddle|lake|river|sea|ocean)\b/],
-	['gravel', /\b(gravel|pebbles?|rubble|dirt|soil|mud|sand|path)\b/],
+	['gravel', /\b(gravel|pebbles?|rubble|path)\b/],
+	['sand', /\b(sand|sandy|beach|dunes?|desert)\b/],
+	['dirt', /\b(dirt|soil|mud|muddy)\b/],
 	['grass', /\b(grass|lawn|meadow|turf|moss|hay|leaves|terrain)\b/],
 	['wood', /\b(log|crate|door)\b/],
 	['metal', /\b(can|anvil|barrel|pipe)\b/],
-	['stone', /\b(tile|tiles|pavement)\b/]
+	['stone', /\b(tile|tiles|pavement)\b/],
+	['glass', /\b(window|bottle|jar|vase)\b/],
+	['fabric', /\b(pillow|cushion|sofa|couch|mattress)\b/]
 ];
 
 /** @param {any} name @returns {string} */
@@ -108,9 +119,10 @@ export function surfaceInWords(name) {
 export function surfaceOfColor(r, g, b) {
 	const max = Math.max(r, g, b);
 	const min = Math.min(r, g, b);
-	if (max - min < 0.12 * Math.max(max, 0.2)) return 'stone';
+	if (max - min < 0.12 * Math.max(max, 0.2)) return min > 0.86 ? 'snow' : 'stone';
 	if (g === max) return 'grass';
-	return b === max ? 'water' : 'gravel';
+	if (b === max) return 'water';
+	return r > 0.7 && g > 0.6 * r ? 'sand' : 'dirt'; // pale is sand, brown is earth
 }
 
 /** @param {any} object @returns {any} its first material */
@@ -123,7 +135,7 @@ function looksLike(object, touched) {
 		const said = surfaceInWords(m.userData?.materialPreset) || surfaceInWords(m.name);
 		if (said) return said;
 	}
-	return surfaceInWords(object?.name) || (m && m.metalness > 0.6 && !m.metalnessMap ? 'metal' : '');
+	return surfaceInWords(object?.name) || (m?.metalness > 0.6 && !m.metalnessMap ? 'metal' : m?.transmission > 0.6 ? 'glass' : '');
 }
 
 /** the kind of ground a painted terrain has at a world point: runtime.js hands this in, so nothing here loads the terrain

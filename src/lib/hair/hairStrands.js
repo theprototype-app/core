@@ -24,7 +24,7 @@ import { growFringe } from './hairFringe.js';
 import { countGrid, fitCount, isBed, goOver, keepCount, keptCount, layHairs, packLight, placeHairs, strongLights, sumCount, sunnyAt, sumLight } from './hairCount.js';
 import { LETTER, LIT, counterOf, headOf, letterFor } from './hairCounter.js';
 import { everyPicture, here, toWorker } from './hairWork.js';
-import { fineOrder, fineWatch, SOAKED, SOAKED_UNTIL, seenSoaked, seenClumped, soakedMost, windOf, POINTS, randomOf, smoothGuide, scatterRoots, pickGuides, nearestThree, fieldOf, skullOf, fieldAt, depthAt, partedAt, partingAt, PARTING, CUTS, cutOf, straightCutOf, curledAt, asCurled, fadeAt, cropFalls, turnIn, hairOfLock, levelCut, crownAt, locksOf, combAt, hairline, napeAt, guidesOf, findNear, combGuides, stepGuides, sidesOf, holdWhenWet, sendOrder, sentAt, roomOf, tuckIn, lieDown } from './strandsCore.js';
+import { hangsBeside, fineOrder, fineWatch, SOAKED, SOAKED_UNTIL, seenSoaked, seenClumped, soakedMost, windOf, POINTS, randomOf, smoothGuide, scatterRoots, pickGuides, nearestThree, fieldOf, skullOf, fieldAt, depthAt, partedAt, partingAt, PARTING, CUTS, cutOf, straightCutOf, curledAt, asCurled, fadeAt, cropFalls, turnIn, hairOfLock, levelCut, crownAt, locksOf, combAt, hairline, napeAt, guidesOf, findNear, combGuides, stepGuides, sidesOf, holdWhenWet, sendOrder, sentAt, roomOf, tuckIn, lieDown } from './strandsCore.js';
 
 /** the longest a head waits for its programs, ms: Windows takes 3 to 4 s where a Mac takes one */
 export const LONGEST = 8000;
@@ -139,6 +139,8 @@ const LIGHT_JUMPED = 0.9;
 const SHADOW_SHARE = 0.25;
 /** how far down the scalp under wet curls is dark, in head heights (a phone) */
 const DEEP = 0.85; // (deeper, a dark strip came out at the temple when wind lifts the hair)
+/** hair beside a face that leans this much shades the skin less, and this much not at all: 0 = it hangs straight down the head, 1 = across (calm hair 0.02 to 0.05, in the wind 0.11 to 0.75) */
+const LIFTED = [0.06, 0.1];
 /** a step longer than this (m) is a move, not a motion */
 const JUMP = 1.5;
 /** and a turn wider than this in one picture is a snap turn: the cosine of 40 degrees */
@@ -704,7 +706,29 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			inWater(q1.set(now.color), u.hsWet.value, isShort(), q1);
 			on.hrOwn.value.set(q1.r, q1.g, q1.b, 1);
 		}
-		if (on?.hrHangs) on.hrHangs.value.set(cinema ? 0 : nearShade, hair.curl > 0.5 ? 0.61 : 0.74);
+		if (on?.hrHangs) {
+			// (only while it hangs down: wind lifts it, and the shade left behind was a stain on the cheek)
+			const on1 = nearShade > 0 && !cinema, tall1 = u.hsBelow.value;
+			/** @param {number} o a place in the guides @param {any} out where it was combed to, in the world */
+			const combedTo = (o, out) => out.fromArray(guides.rest, o).applyMatrix4(m4.fromArray(to, Math.floor(o / 3 / POINTS) * 16));
+			if (on1 && !beside) {
+				const at = new Float32Array(guides.rest.length);
+				for (let o = 0; o < at.length; o += 3) combedTo(o, v3).toArray(at, o);
+				beside = hangsBeside(at, POINTS, q3.copy(topOf).applyMatrix4(m4.fromArray(to)), u.hsFace.value, tall1);
+			}
+			const moved = (beside ?? [[], []]).map((its) => {
+				let sum = 0;
+				for (const o of on1 ? its : []) {
+					// from there to its tip: 0 = straight down the head, 1 = across
+					q3.fromArray(shownAt, (Math.floor(o / 3 / POINTS) * POINTS + POINTS - 1) * 3).sub(v3.fromArray(shownAt, o));
+					const along = (q3.x * tall1.x + q3.y * tall1.y + q3.z * tall1.z) / Math.max(q3.length() * Math.hypot(tall1.x, tall1.y, tall1.z), 1e-9);
+					sum += Math.sqrt(Math.max(0, 1 - Math.max(0, along) ** 2)) / its.length;
+				}
+				return sum;
+			});
+			const [a, b] = moved.map((x) => nearShade * (1 - smooth(LIFTED[0], LIFTED[1], x)));
+			on.hrHangs.value.set(on1 ? a : 0, on1 ? b : 0, hair.curl > 0.5 ? 0.61 : 0.74);
+		}
 		if (!on || soaks === 1) return;
 		const cap = on.hrCap.value;
 		const face = now.cover * (now.comb === 'down' ? 1 : 0.4), dark = Math.max(curlsHere, nearShade), deep = now.cover + Math.max(0, DEEP - now.cover) * (cinema ? 0 : dark);
@@ -1004,6 +1028,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	let isNear = false;
 	/** and how far the skin behind what hangs beside its face is in the shade of it, 0 to 1 */
 	let nearShade = 0;
+	/** the places of its guides that hang furthest in front, on either side of the face @type {[number[], number[]] | null} */
+	let beside = null;
 	/** @param {any} at @param {number[]} which */
 	const listOf = (at, which) => {
 		/** @type {Record<string, any>} */
@@ -1277,6 +1303,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			guides.lay = flat.rest;
 		}
 		combed = combing();
+		beside = null;
 		for (let i = 0; i < count; i++) guides.cut[i] *= snipped(trim[i]);
 		// a crop hardly moves, but its weight has laid it down: that is found once, in fine steps (hair is stiffer in those: half as much weight again), and is the shape it keeps to from then on
 		guides.settled = false;

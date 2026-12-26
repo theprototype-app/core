@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { parseAst } from 'rolldown/parseAst';
 import { describe, it, expect, vi } from 'vitest';
 import * as THREE from 'three';
-import { fineOrder, fineWatch, POINTS, randomOf, scatterRoots, pickGuides, nearestThree, fieldOf, skullOf, curledAt, asCurled, windOf, fieldAt, hairline, combAt, partingAt, fadeAt, cropFalls, laid, turnIn, locksOf, hairOfLock, cutOf, CUTS, crownAt, guidesOf, findNear, NEAR, combGuides, stepGuides, holdWhenWet, SOAKED_UNTIL, seenSoaked, seenClumped, SOAKED } from '../../src/lib/hair/strandsCore.js';
+import { hangsBeside, fineOrder, fineWatch, POINTS, randomOf, scatterRoots, pickGuides, nearestThree, fieldOf, skullOf, curledAt, asCurled, windOf, fieldAt, hairline, combAt, partingAt, fadeAt, cropFalls, laid, turnIn, locksOf, hairOfLock, cutOf, CUTS, crownAt, guidesOf, findNear, NEAR, combGuides, stepGuides, holdWhenWet, SOAKED_UNTIL, seenSoaked, seenClumped, SOAKED } from '../../src/lib/hair/strandsCore.js';
 import { strandFragment, strandVertex, phoneFragment, phoneVertex } from '../../src/lib/hair/hairShader.js';
 import { wetCurlsVertex, wetCurlsFragment, growWetCurls } from '../../src/lib/hair/wetCurls.js';
 import { another, strandKey, snapped, bringAlong, clumpLeaders, growHair, lockLeaders, WAVY, wetRow, KEPT, rowsKept } from '../../src/lib/hair/hairStrands.js';
@@ -1588,4 +1588,17 @@ describe("a phone's fine head sends the hairs that make its outline in pieces", 
 		expect(which.length - seen.size, 'the budget').toBeGreaterThan(most * 0.9);
 		expect(which.length - seen.size, 'the budget').toBeLessThanOrEqual(most);
 	});
+});
+
+describe('the hair beside a face, whose shade lies on the skin (hangsBeside)', () => {
+	it('finds the places half way down that hang furthest in front, on either side, eight at most', () => {
+		// twelve guides a side, straight down, further and further back; one more behind the head
+		const at = [], per = 5, tall = 2;
+		for (const side of [-1, 1]) for (let g = 0; g < 12; g++) for (let k = 0; k < per; k++) at.push(side * Math.sin(0.5 + g * 0.08), 3 - (k * tall) / 4, Math.cos(0.5 + g * 0.08));
+		for (let k = 0; k < per; k++) at.push(0.1, 3 - (k * tall) / 4, -1);
+		const [one, other] = hangsBeside(at, per, { x: 0, y: 3, z: 0 }, { x: 0, y: 0, z: 1 }, { x: 0, y: -1 / tall, z: 0 });
+		const first = (from) => Array.from({ length: 8 }, (_, g) => ((from + g) * per + 2) * 3);
+		expect([one, other].sort((a, b) => a[0] - b[0])).toEqual([first(0), first(12)]);
+	});
+	it('says nothing where no hair reaches that far down', () => expect(hangsBeside([0.5, 3, 0.5, 0.5, 2.9, 0.5], 2, { x: 0, y: 3, z: 0 }, { x: 0, y: 0, z: 1 }, { x: 0, y: -0.5, z: 0 })).toEqual([[], []]));
 });

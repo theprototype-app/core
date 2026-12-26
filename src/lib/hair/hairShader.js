@@ -72,7 +72,7 @@ vec3 hrSoaked(vec3 colour) {
 `;
 const HEAD_LOOK_OWN = /* glsl */ `
 uniform vec2 hrSpan;
-uniform vec2 hrHangs; // a phone from near: how far the skin beside a face is in the shade of what hangs there, and from how far round (hairStrands.js nearShade)
+uniform vec3 hrHangs; // a phone from near: how far the skin on either side of a face is in the shade of what hangs there, and from how far round (hairStrands.js nearShade)
 uniform float hrFine; // a phone's short cut: how far its clipped sides are real hairs (hairStrands.js fineness)
 uniform vec4 hrCap; // with strands on it only the scalp is hair: how far down, is the face free, half the depth, on: 1, clipped at the nape 1.25 (a crop 1.35), parted 2 (under 0.5: skin all over in the shade of fur, twice this deep)
 uniform vec4 hrOwn; // the hair's own colour, on
@@ -414,9 +414,9 @@ if (!hrOn) {
 	// soaked, hair closes over most of a parting: thin and soft, no line of beads. The parting only, not the skin below the hairline
 	if (hrCap.w > 1.5) under = max(under, hrWet * hrB.z * smoothstep(-0.45, 0.11, hrRoom()) * smoothstep(0.031, 0.081, hrEdgeIs));
 	under *= under * (1.0 - 0.8 * hrPart.z);
-	if (hrHangs.x > 0.0) {
-		float down1 = (hrSpan.x - vHrAt.y) / hrSpan.y, from2 = hrHangs.y + 0.06 * (1.0 - smoothstep(0.2, 0.42, down1)) + 0.018 * sin(down1 * 26.0 + 1.0); // (no ruler line down a cheek)
-		under = max(under, hrHangs.x * smoothstep(from2, from2 + 0.17, abs(vHrAt.x) / max(length(vHrAt.xz), 1e-4)) * smoothstep(0.12, 0.25, down1) * (1.0 - smoothstep(0.5, 0.8, down1)));
+	if (hrHangs.x + hrHangs.y > 0.0) {
+		float down1 = (hrSpan.x - vHrAt.y) / hrSpan.y, from2 = hrHangs.z + 0.06 * (1.0 - smoothstep(0.2, 0.42, down1)) + 0.018 * sin(down1 * 26.0 + 1.0); // (no ruler line down a cheek)
+		under = max(under, (vHrAt.x > 0.0 ? hrHangs.y : hrHangs.x) * smoothstep(from2, from2 + 0.17, abs(vHrAt.x) / max(length(vHrAt.xz), 1e-4)) * smoothstep(0.12, 0.25, down1) * (1.0 - smoothstep(0.5, 0.8, down1)));
 	}
 	material.diffuseColor = mix(material.diffuseColor, 0.5 * mix(hrOwn.w > 0.5 ? hrOwn.rgb : material.diffuseColor, hrSoaked(hrOwn.w > 0.5 ? hrOwn.rgb : material.diffuseColor) * hrDeep, hrWet * hrB.z), 0.92 * under);
 	// and in its shade: a wet parting glittered like a row of beads

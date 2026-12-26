@@ -71,8 +71,8 @@
 	// It is wrong while AUTHORING, where floating windows sit at 40 and the docked
 	// editors at 35: a previewed HUD painted straight over the editor you were using to
 	// build it, and an interactive kind (`pointer-events: auto`) SWALLOWED the clicks
-	// meant for the window underneath. So the layer drops to 38 — under every window,
-	// still over the viewport.
+	// meant for the window underneath. So the layer drops under every window and under the
+	// app's own floating buttons (the toolbar with Play), still over the viewport.
 	//
 	// `isLocked` is THREE-state (null = editor, true = playing, false = just exited, which
 	// Controls turns back to null), so playing is `=== true` and everything else is
@@ -537,10 +537,11 @@
 		pointer-events: none;
 		overflow: hidden;
 	}
-	/* 21-E1.5: while authoring, BELOW every window (--z-window 40, docked 35) and still
-	   above the viewport. Not a new tier — the same band, one step down. */
+	/* 21-E1.5: while authoring, BELOW every window and docked editor, and below the app's own floating
+	   buttons: a scene's button in the toolbar's place took the press meant for the editor's Play. Still
+	   above the viewport. Not a new tier: the chrome band, one step down (3: note markers are at -2). */
 	.hud-authoring {
-		z-index: calc(var(--z-window) - 2);
+		z-index: calc(var(--z-chrome) - 3);
 	}
 	.hud-slot {
 		position: absolute;

@@ -1,6 +1,6 @@
 // @ts-nocheck: plain records
 // A reference image belongs to a scene by its name: the name given at the first save, and a rename, take it along.
-import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 
@@ -57,6 +57,9 @@ beforeEach(async () => {
 	U = await import('../../src/lib/underlays.js');
 	L = await import('../../src/lib/levels.js');
 }, 60000);
+
+// a change is saved 250 ms later: left pending, the save of one test lands on the rows of the next
+afterEach(() => U.saveUnderlaysNow());
 
 it('the first name of a scene takes its images along, on this device too', async () => {
 	stored.set('underlays:v1', [plan('a', ''), plan('other', 'Garden')]);

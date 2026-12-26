@@ -182,10 +182,10 @@ const tail = (loc, M, pitch, yaw = 0) => M.tail.forEach((b, i) => { loc[b] = qz(
 
 /** legs drawn up under the body: thigh forward, shin and foot trailing back, toes shut */
 function tuck(loc, k = 1) {
-	both(loc, 'LegUpper', qz(0.45 * k));
-	both(loc, 'LegLower', qz(-1.15 * k));
-	both(loc, 'LegFoot', qz(-0.9 * k));
-	both(loc, 'LegToe', qz(-0.5 * k));
+	both(loc, 'LegUpper', qz(0.9 * k));
+	both(loc, 'LegLower', qz(-1.9 * k));
+	both(loc, 'LegFoot', qz(-0.75 * k));
+	both(loc, 'LegToe', qz(-1.4 * k));
 }
 
 /** standing as at rest, wings laid along the body */
@@ -259,7 +259,7 @@ function beat(M, f, amount = 1) {
 	const up = f > DOWN ? sin((Math.PI * (f - DOWN)) / (1 - DOWN)) ** 2 : 0;
 	const loc = {};
 	for (const s of SIDE) wing(loc, s, M, {
-		raise: (0.1 + 0.68 * cos(a)) * amount, raise2: 0.24 * cos(a - 0.75) * amount, raise3: 0.34 * cos(a - 1.4) * amount, raise4: 0.26 * cos(a - 1.9) * amount,
+		raise: (0.1 + 0.5 * cos(a)) * amount, raise2: 0.14 * cos(a - 0.75) * amount, raise3: 0.22 * cos(a - 1.4) * amount, raise4: 0.18 * cos(a - 1.9) * amount,
 		// on the way up the wing is drawn in and its front edge turned up, so it slips through the air
 		sweep: 0.2 * up * amount, elbow: -0.5 * up * amount, wrist: 0.8 * up * amount,
 		twist: (-0.14 * sin(a) + 0.1 * up) * amount, twist3: (-0.2 * sin(a) + 0.15 * up) * amount

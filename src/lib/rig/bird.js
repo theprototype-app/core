@@ -95,9 +95,13 @@ export function birdBones(p) {
 		const q = LEG.map((k) => m(p[k])), leg = ['Upper', 'Lower', 'Foot', 'Toe'];
 		const run = (/** @type {number[]} */ a, /** @type {number[]} */ b) => { const l = len(sub(b, a)), fall = a[1] - b[1]; return fall > l * 0.4 ? { dir: [0, -1, 0], reach: fall } : { dir: norm(sub(b, a)), reach: l }; };
 		const first = run(q[0], q[1]), second = run(q[1], q[2]);
+		// the thigh turns about a joint that lies higher and deeper in the body than the point a person sees at the leg's root:
+		// a pivot at the surface makes the leg's root roll like a ball in a socket
+		const seen = q[0];
+		q[0] = add(add(q[0], up, size * 0.055), side, -Math.min(size * 0.03, Math.abs(dot(q[0], s) - mid) * 0.5));
 		for (let i = 0; i < 4; i++) {
 			// the thigh and the drumstick hand over to the body by thickness; the bare leg starts under the belly, on the shin
-			const limits = [plane, i < 2 ? { at: add(q[0], first.dir, -first.reach * (i ? 0.12 : 0.35)), dir: first.dir, soft: first.reach * (i ? 0.75 : 0.85) } : { at: mix(q[1], q[2], 0.15), dir: second.dir, soft: second.reach * 0.35 }];
+			const limits = [plane, i < 2 ? { at: add(seen, first.dir, -first.reach * (i ? 0.12 : 0.35)), dir: first.dir, soft: first.reach * (i ? 0.75 : 0.85) + (i ? 0 : size * 0.03) } : { at: mix(q[1], q[2], 0.15), dir: second.dir, soft: second.reach * 0.35 }];
 			B('Leg' + leg[i] + S, i ? 'Leg' + leg[i - 1] + S : 'Hips', q[i], q[i + 1], { wins: 30, limits, limb: true, ...(i < 2 ? { tube: [1.6, 3.4] } : {}) });
 		}
 	}

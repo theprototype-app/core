@@ -1581,6 +1581,7 @@ export function phoneVertex(source, { wet = false, sleek = false, few = false, s
 	hsShare = 0.0;
 	#ifndef HS_SAME
 	if (hrWet > 0.0) hsLock();
+	if (hsThread < 1.5) hsShare *= mix(0.45, 1.0, hsGlint); // (its few hairs are wide: at full strength the broad shine of a lock was a pale cord)
 	// one line to a place: the sun's, and the sky's where no sun is or the head turns away from it. Without that the back of a soaked brown head was black
 	vec3 main1 = mat3(viewMatrix) * (hsLight[0].xyz * hsCountTurn);
 	float turned = max(1.0 - hsSunny, 1.0 - smoothstep(-0.1, 0.4, dot(hsAway, main1))), sunLine = max(hsSunny - 1.0, 0.0) * hsShare * (vHsL.w > 1.0 ? 0.45 : 0.2) * hsGaps(vec3(0.45 * vHsUp.w)).x;

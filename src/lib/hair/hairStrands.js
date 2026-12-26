@@ -1035,11 +1035,9 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		if (halves) {
 			// beside a face a wet lock hangs alone and shows every corner: its hairs that are drawn, wide lowest ones too (they make its outline), are sent in two halves, with twice the corners
 			const [blend, rand, guide, root] = ['aBlend', 'aRand', 'aGuide', 'aRoot'].map((k) => w[k].array);
-			const drawnWet = seenClumped(N, w.aLock.array, blend, rand, curled, true, 1).filter((o) => blend[o * 3 + 2] > -0.5);
-			const beside = new Set(drawnWet.filter((o) => blend[o * 3 + 2] < 0.95).map((o) => rand[o * 4 + 1]));
-			const split = new Set(drawnWet.filter((o) => {
+			const split = new Set(seenClumped(N, w.aLock.array, blend, rand, curled, true, 1).filter((o) => {
 				const g = guide[o * 4];
-				return beside.has(rand[o * 4 + 1]) && (local(guideAt[g * 3] + root[o * 4], guideAt[g * 3 + 1] + root[o * 4 + 1], guideAt[g * 3 + 2] + root[o * 4 + 2]).z - mid.z) / size.z > 0.1;
+				return blend[o * 3 + 2] > -0.5 && (local(guideAt[g * 3] + root[o * 4], guideAt[g * 3 + 1] + root[o * 4 + 1], guideAt[g * 3 + 2] + root[o * 4 + 2]).z - mid.z) / size.z > 0.1;
 			}));
 			lists.places = lists.places.flatMap((o) => (split.has(o) ? [o + 0.25, o + 0.5] : [o]));
 		}

@@ -1,7 +1,8 @@
 import { get } from 'svelte/store';
 import { objectsGroup, pokeScene, noteVisibility } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
-import { registerHistoryKind, registerHistoryMerge, recordEntry, sameJson } from './history';
+import { recordEntry, sameJson } from './history';
+import { registerHistoryKind, registerHistoryMerge } from './historyKinds';
 import { lightElement, setShadowMapSize } from './lightParams';
 import { setBaseVisible } from './flowRuntime';
 import { refusePart } from './objectPermissions';

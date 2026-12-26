@@ -16,6 +16,10 @@ globalThis.localStorage = {
 	clear: () => ls.clear()
 };
 globalThis.window = new EventTarget();
+// the strict scene rule loads the app's session code ahead, in the background: not under test here, and it
+// outlives the test (this environment cannot compile it, so it ends as an unhandled error)
+vi.mock('../../src/lib/sessions', () => ({}));
+vi.mock('../../src/lib/sessionVolumes', () => ({}));
 const tellTabs = (key) => window.dispatchEvent(Object.assign(new Event('storage'), { key }));
 const told = () => new Promise((r) => setTimeout(r, 60));
 const twoTabs = async (path) => {

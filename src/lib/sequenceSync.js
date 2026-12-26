@@ -14,7 +14,8 @@
 // only a STRICTLY older one (an ordered DataConnection makes an equal stamp "later"). Undo
 // re-applies only what its own step changed (applyDelta), never a whole old document.
 
-import { registerHistoryKind, recordEntry } from './history';
+import { recordEntry } from './history';
+import { registerHistoryKind } from './historyKinds';
 import {
 	sequences,
 	sequenceOf,

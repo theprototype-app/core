@@ -183,7 +183,7 @@ export const ANIMALS = {
 	// heavy and slow, the head carried higher, the tail a long slow wave
 	dragon: { walkTime: 1.25, walkStride: 1.45, walkNeck: -0.3, runTime: 0.62, runStride: 2.0, runNeck: -0.15, sprintTime: 0.5, sprintNeck: -0.3, tailWave: 0.7, howlJaw: 0.5, howlNeck: 0.4,
 		// a large animal takes its time (sizeTime), turns its head less far, and lays its long tail in one wide bow when it sits
-		sizeTime: 1, lookAmount: 0.4, neckEven: 1, walkHeavy: 2.8, walkSink: 0.035, walkFall: 0.35, tailSitTotal: 0.7, tailSitRoot: 0.6, tailSitUp: 1.2, tailSitShare: [0.55, 0.3, 0.15], tailThick: 0.2, sitHip: 0.44, sitBody: 0.76, sitBack: [0.7, 1.1, 1.3], sitHind: 0.05, sitWide: 0.22, walkTrail: 0.07, sitWingUp: 0.6, sitLife: 1.8, sitTime: 1.65, standTime: 1.4, tailWalk: -0.04, wingLift: 1.17, wingSweep: 0.4, sitHeel: 0.2, sitPad: 0.01, sitSplay: 0, sitSettle: 0.03, stepRoll: 0.45, flapTime: 1.4 },
+		sizeTime: 1, lookAmount: 0.4, neckEven: 1, walkHeavy: 2.8, walkSink: 0.035, walkFall: 0.35, tailSitTotal: 0.7, tailSitRoot: 0.6, tailSitUp: 1.2, tailSitShare: [0.55, 0.3, 0.15], tailThick: 0.2, sitHip: 0.44, sitBody: 0.76, sitBack: [0.7, 1.1, 1.3], sitHind: 0.05, sitWide: 0.22, walkTrail: 0.07, sitWingUp: 0.6, sitLife: 1.8, sitTime: 1.65, standTime: 1.4, tailWalk: -0.04, wingLift: 1.17, wingSweep: 0.32, sitHeel: 0.2, sitPad: 0.01, sitSplay: 0, sitSettle: 0.03, stepRoll: 0.45, flapTime: 1.4 },
 	cat: {
 		walkStride: 1.56, walkNeck: -0.55, walkTrail: 0.045, walkReach: 0.04, tailWalk: -0.95, tailWave: 1.3,
 		runTime: 0.4667, runStride: 2.1, runNeck: -0.48, runBob: 0.012, runLow: 0.16, runReach: 0.09, runBlade: 0.06, runSway: 0.08, runLoose: 1, tailTrot: -0.5, tailRun: -0.15,

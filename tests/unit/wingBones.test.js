@@ -147,6 +147,16 @@ describe('a dragon from points: four legs and wings', () => {
 			expect(moved).toBeLessThan(0.12);
 		}
 	});
+	it('thick scales along the wing arm share its bones step by step, like the skin under them: no bare gap opens when it folds', () => {
+		// small solid cones in a row from the root of the wing to its elbow, standing on the sheet
+		const rows = Array.from({ length: 12 }, (_, i) => { const p = along(FRONT.slice(0, 2), i / 11); return tube(p, [p[0] - 0.02, p[1] + 0.08, p[2]], 0.01, 5, 6); });
+		const r = rig(DRAGON, [...body, ...rows]), held = rows.map((_, i) => share(r, body.length + i, /^Wing/, 0));
+		// each is as hard as before: all its points hold the same
+		rows.forEach((q, i) => { for (let v = 1; v < q.attributes.position.array.length / 3; v++) expect(share(r, body.length + i, /^Wing/, v)).toBeCloseTo(held[i], 2); });
+		expect(Math.max(...held.slice(1).map((w, i) => Math.abs(w - held[i])))).toBeLessThan(0.5);
+		expect(held.some((w) => w > 0.15 && w < 0.85)).toBe(true);
+	});
+
 	it('says plainly what is wrong with the points', () => {
 		const bad = (more) => boneListOf({ landmarks: { ...DRAGON, ...more } }).error;
 		expect(bad({ wingTip: undefined })).toBe('landmarks: wingTip = [x, y, z]');

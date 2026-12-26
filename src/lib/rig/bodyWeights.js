@@ -10,8 +10,8 @@ import { mendBends, testBends } from './bendMend.js';
 import { headOf, headStiff } from './headStiff.js';
 
 const EPS = 1e-9;
-/** the bones of the back, from neck to tail */
-const BACK = /^(Hips|Spine|Chest|Neck\d?|Tail\d+)$/;
+/** the bones that bend under small hard pieces: the back, the arm of a wing and the upper legs */
+const UNDER = /^(Hips|Spine|Chest|Neck\d?|Tail\d+|Wing(Upper|Lower)[LR]|[FH]Upper[LR]|FShoulder[LR])$/;
 /** how much wider a joint away from the trunk is smoothed */
 const KNEE = 2;
 /** how far round an eye's socket the skin stays with the eye, in socket widths */
@@ -366,9 +366,9 @@ export function bodyWeights(parts, bones, opts = {}) {
 			const h0 = bones[who.head], d1 = [0, 1, 2].map((k) => h0.tail[k] - h0.head[k]), d2 = [0, 1, 2].map((k) => J.tail[k] - J.head[k]), over = [d1[1] * d2[2] - d1[2] * d2[1], d1[2] * d2[0] - d1[0] * d2[2], d1[0] * d2[1] - d1[1] * d2[0]], ol = Math.hypot(...over), aside = ol ? Math.abs(over.reduce((x, y, k) => x + y * (c[k] - J.head[k]), 0)) / ol : Infinity;
 			if (aside < JL * 0.06 && l > JL * 0.3 && dist(g.v[0], who.jaw) < JL * 0.35 && side(who.jaw) < JL * 0.12 && side(who.head) < JL * 0.12) one = who.jaw;
 		}
-		// a small spike on the back or the tail, where two bones share the skin: all of it takes the mix at its foot, or it comes off as they bend
+		// a small spike or a thick scale on the back, the tail, a wing's arm or a thigh, where two bones share the skin: all of it takes the mix at its foot, or it comes off as they bend
 		const all = sum.reduce((x, y) => x + y, 0) || 1;
-		if (!skull && l < diag * 0.06 && sum[one] < all * 0.95 && live.reduce((x, j) => x + (BACK.test(bones[j].name) ? sum[j] : 0), 0) > all * 0.9) {
+		if (!skull && l < diag * 0.06 && sum[one] < all * 0.95 && live.reduce((x, j) => x + (UNDER.test(bones[j].name) ? sum[j] : 0), 0) > all * 0.9) {
 			const four = [...live].sort((x, y) => sum[y] - sum[x]).slice(0, 4), t = four.reduce((x, j) => x + sum[j], 0);
 			for (const v of g.v) { cur.fill(0, v * B, v * B + B); for (const j of four) cur[v * B + j] = sum[j] / t; }
 			continue;

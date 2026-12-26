@@ -2506,10 +2506,19 @@ function updatePlayEdgeNodes(_time, _ctx) {
 	}
 }
 
-/** The Play menu's Restart: every On Restart node fires once. Only the peer that restarted runs this (a refused
- * Restart never gets here), so the stamp is SENT, the On Click rule: each peer sees one pulse. */
-function fireRestart() {
-	for (const node of idx().ofType('onrestart')) if (node.type === 'onrestart') applyNodeTrigger(node.id, syncedNow());
+/**
+ * The game was put back to its start: every On Restart node fires once. From a menu (screen, headset, Users panel) only
+ * the peer that restarted runs this (a refused one never gets here), so the stamp is SENT, the On Click rule. From Set
+ * Game State's full reset EVERY peer runs it with the event's own stamp: nothing to send, and an On Restart that led to
+ * that reset already carries the stamp, so the pair cannot go round in circles.
+ * @param {number} [stamp] the event's stamp, when every peer sees it
+ */
+export function fireRestart(stamp) {
+	const shared = typeof stamp === 'number';
+	for (const node of idx().ofType('onrestart')) {
+		if (node.type !== 'onrestart' || (shared && get(flowTriggers)[node.id]?.lastT === stamp)) continue;
+		applyNodeTrigger(node.id, shared ? stamp : syncedNow(), !shared);
+	}
 }
 
 // --- gaps-hud-play (G1): A FRESH RUN EACH PLAY -------------------------------------------------
@@ -6905,7 +6914,7 @@ export function startFlowRuntime() {
 	// module scope, because a module-level call that a store subscriber could reach is the
 	// documented TDZ trap - and this is exactly where every other one-time wiring lives.
 	registerHudRowsReset(clearHudRows);
-	onGameRestart(fireRestart);
+	onGameRestart(() => fireRestart());
 	// H3: LOCAL key presses pulse matching Key Press nodes — applyNodeTrigger
 	// REPLICATES the stamp (button-module pattern), so every peer computes the
 	// same pulse from the shared timestamp. Text fields are already filtered by
@@ -7129,6 +7138,7 @@ const RT = {
 	applyCameraRig,
 	applyFollow2d,
 	blendLatticeTo,
+	fireRestart,
 	formOffsets,
 	formedInPlay,
 	localStamps,

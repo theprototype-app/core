@@ -129,7 +129,7 @@ const METAL = [
 ];
 
 /** walking on the soft ones: the second contact, [seconds later, level]; 0 = the foot sinks in once @type {Record<string, number[]>} */
-const TOE = { sand: [0.26, 0.45], snow: [0, 0], dirt: [0.11, 0.5], fabric: [0.1, 0.25] };
+const TOE = { sand: [0.26, 0.9], snow: [0, 0], dirt: [0.11, 0.5], fabric: [0.1, 0.13] };
 
 /** what a foot is made of: heel and toe, or both feet at once: [seconds later, level, length] @param {string} kind @param {Rnd} r @param {string} surface @returns {number[][]} */
 function contacts(kind, r, surface) {
@@ -206,7 +206,7 @@ function water({ ctx, out, r, t0, g, s, kind, pitch }) {
 }
 
 /** a floor of glass: a thick slab that thuds and rings low, with the thin high tones on top */
-const SLAB = [[118, 0.12, 1.6], [176, 0.1, 1], [540, 0.12, 0.7], [1130, 0.14, 0.5], [2240, 0.2, 0.45], [2310, 0.17, 0.3], [3680, 0.26, 0.6], [5170, 0.26, 0.55], [5230, 0.2, 0.3], [7060, 0.22, 0.55], [9400, 0.16, 0.42], [11800, 0.1, 0.25]];
+const SLAB = [[118, 0.12, 1.6], [176, 0.1, 1], [540, 0.12, 0.7], [1130, 0.13, 0.5], [2240, 0.14, 0.4], [2310, 0.13, 0.26], [3680, 0.125, 0.55], [5170, 0.12, 0.52], [5230, 0.11, 0.28], [7060, 0.12, 0.5], [9400, 0.1, 0.38], [11800, 0.08, 0.24]];
 /** a thing of glass that is hit: few tones, far from whole-number steps */
 const GLASS = [[212, 0.12, 0.8], [390, 0.11, 0.5], [1130, 0.2, 0.35], [2240, 0.36, 0.45], [2310, 0.3, 0.28], [3680, 0.6, 0.55], [5170, 0.62, 0.55], [5230, 0.5, 0.32], [7060, 0.52, 0.6], [9400, 0.36, 0.5], [11800, 0.2, 0.34]];
 
@@ -230,6 +230,7 @@ function sand(h) {
 	const top = (hit ? 0.095 : 0.17) * j(r, 0.45);
 	const low = pitch * j(r, 0.22);
 	grains(ctx, out, { t0, r, count: Math.round(1700 * long), dur: (hit ? 0.16 : 0.36) * long, thin: hit ? 1.3 : mix(1, 1.35, r()), fade: 0.012, ms: 0.4, wild: 0.2, rise: toe ? 0.05 : hit ? 0.012 : mix(0.02, 0.05, r()), peak: body, bands: [['bandpass', 950 * low, 0.7, hit ? 0.75 : 1.1], ['bandpass', 2500 * pitch * j(r, 0.2), 0.5, 0.85], ['highpass', 5200 * pitch * j(r, 0.1), 0.5, -top]] });
+	grains(ctx, out, { t0: t0 + 0.01, r, count: Math.round(mix(30, 60, r())), dur: 0.26 * long, thin: 1.2, fade: 0.1, ms: 0.5, wild: 0.8, rise: 0.02, peak: body * 1.3, bands: [['bandpass', mix(3000, 4600, r()) * pitch, 0.7, 1]] });
 	if (hit) grains(ctx, out, { t0: t0 + 0.05, r, count: Math.round(700 * long), dur: 0.32 * long, thin: 1.3, fade: 0.02, ms: 0.4, wild: 0.35, rise: 0.02, peak: body * 0.3, bands: [['bandpass', 1500 * low, 0.6, 1], ['bandpass', 3000 * pitch, 0.6, 0.45]] });
 }
 
@@ -273,21 +274,20 @@ function dirt(h) {
 	noise(ctx, out, { t0, dur: edge + (heavy ? 0.085 : 0.05) * len, peak: (heavy ? 1.5 : 0.5) * j(r, 0.3) * g, filter: 'bandpass', freq: (heavy ? 760 : 620) * pitch * j(r, 0.25), to: 380 * pitch, q: heavy ? 0.5 : 0.7, attack: edge });
 	const roll = hit && s < 0.5 ? [[0, 0.08, 0.9], [0.05 * j(r, 0.3), 0.09, 0.7]] : [[0, 0.09, 1], [0.05 * j(r, 0.4), 0.08, 0.6], [0.11 * j(r, 0.3), 0.13, 0.25]];
 	for (const [at, dur, lvl] of roll.slice(0, toe ? 1 : 3)) grains(ctx, out, { t0: t0 + 0.006 + at, r, count: Math.round(mix(14, 34, force) * j(r, 0.4)), dur: dur * j(r, 0.2), thin: 1.3, fade: 0.06, ms: 1.8, wild: 0.65, peak: 0.6 * lvl * j(r, 0.3) * g, bands: [['bandpass', 800 * pitch * j(r, 0.2), 0.8, 1], ['bandpass', 2100 * pitch * j(r, 0.2), 0.8, 0.4]] });
-	// thrown up and falling back: single crumbs that can be counted
-	if (heavy && !toe) for (let i = 0, n = Math.round(mix(5, 10, r())); i < n; i++) {
-		const x = (i + r()) / n;
-		noise(ctx, out, { t0: t0 + 0.08 + 0.22 * x, dur: mix(0.012, 0.028, r()), peak: mix(0.34, 0.1, x) * j(r, 0.6) * g, filter: 'bandpass', freq: 1000 * Math.pow(4, r()) * pitch, q: 1.6, attack: 0.001 });
-	}
+	// thrown up and falling back: single crumbs, never in a beat, soon still
+	if (heavy && !toe)
+		for (let at = 0.05 + 0.02 * r(); at < 0.17; at += 0.01 + 0.06 * r() * r())
+			noise(ctx, out, { t0: t0 + at, dur: mix(0.008, 0.02, r()), peak: mix(0.17, 0.05, at / 0.17) * j(r, 0.7) * g, filter: 'bandpass', freq: 1000 * Math.pow(4, r()) * pitch, q: 1.4, attack: 0.001 });
 }
 
 /** @param {Hit} h */
 function fabric(h) {
 	const { ctx, out, r, t0, g, len, s, kind, pitch, toe } = h;
 	const hit = kind === 'hit';
-	push(h, { hz: 300, dur: 0.1 + 0.1 * s, peak: 1.4 + s, attack: hit ? 0.009 : 0.012 });
+	push(h, { hz: 300, dur: 0.1 + 0.1 * s, peak: 1.4 + s, attack: hit ? 0.009 : toe ? 0.015 : 0.012 });
 	if (hit) noise(ctx, out, { t0, dur: 0.055, peak: 0.4 * j(r, 0.4) * g, filter: 'bandpass', freq: 480 * pitch * j(r, 0.25), to: 300 * pitch, q: 0.7, attack: 0.008 });
 	// the cloth brushes past: a breath, uneven, too fine to count
-	if (!toe || kind !== 'walk') grains(ctx, out, { t0: t0 + 0.006, r, count: Math.round(520 * j(r, 0.2)), dur: (hit ? mix(0.1, 0.16, s) : 0.17) * len * j(r, 0.25), thin: 1.15, fade: 0.03, ms: 0.7, wild: 0.3, rise: 0.022, peak: 0.13 * j(r, 0.35) * g, bands: [['bandpass', 1100 * pitch * j(r, 0.25), 0.5, 1], ['bandpass', 2600 * pitch * j(r, 0.2), 0.6, 0.6]] });
+	if (!toe || kind !== 'walk') grains(ctx, out, { t0: t0 + 0.006, r, count: Math.round(520 * j(r, 0.2)), dur: (hit ? mix(0.1, 0.16, s) : 0.17) * len * j(r, 0.25), thin: 1.15, fade: 0.03, ms: 0.7, wild: 0.3, rise: 0.022, peak: 0.13 * j(r, 0.35) * g, bands: [['bandpass', 900 * pitch * j(r, 0.25), 0.7, 1], ['bandpass', 1800 * pitch * j(r, 0.2), 1.2, 0.32]] });
 }
 
 /** @param {Hit} h */
@@ -302,12 +302,9 @@ function rubber(h) {
 	tone(ctx, out, { t0, freq: hz * 1.83, to: hz * 1.2, dur: dur * 0.55, peak: 0.03 * j(r, 0.5) * g, attack: 0.003 });
 	push(h, { hz: 480, dur: 0.06 + 0.05 * s, peak: 0.9, attack: 0.004 });
 	noise(ctx, out, { t0, dur: 0.035 * len, peak: 0.3 * j(r, 0.4) * g, filter: 'bandpass', freq: 1300 * pitch * j(r, 0.25), to: 700 * pitch, q: 0.7, attack: 0.002 });
-	// a hard one comes back once, much weaker; a sole squeaks now and then as it turns
+	// a hard one comes back once, much weaker
 	if (hit && s > 0.5) tone(ctx, out, { t0: t0 + 0.11 * j(r, 0.2), freq: hz * 1.05, to: hz * 0.7, dur: 0.08, peak: 0.065 * g, attack: 0.006 });
-	else if (!hit && toe && r() < 0.3) {
-		const up = mix(2100, 3300, r()) * pitch;
-		tone(ctx, out, { t0: t0 + 0.02, freq: up, to: up * mix(0.85, 1.2, r()), dur: 0.05 + 0.03 * r(), peak: 0.07 * g, attack: 0.01, type: 'triangle' });
-	}
+
 }
 
 /** @param {Hit} h */
@@ -315,9 +312,9 @@ function glass(h) {
 	const { ctx, out, r, t0, g, len, s, kind, pitch } = h;
 	if (kind !== 'hit') {
 		// the same floor has the same pitch at every step: only the balance of its tones changes
-		body(ctx, out, { t0, r, peak: g, hard: 0.85, tilt: 0.1, modes: SLAB.map(([f, d, l]) => [f, d * (0.8 + 0.2 * len), l]), pitch, drift: 0.005 });
+		body(ctx, out, { t0, r, peak: g, hard: 0.85, tilt: 0.1, modes: SLAB.map(([f, d, l]) => [f, d * (0.8 + 0.2 * len), l]), pitch, drift: 0.005, spread: 4 });
 		push(h, { hz: 240, dur: 0.07, peak: 0.6, attack: 0.002 });
-		noise(ctx, out, { t0, dur: 0.012, peak: 0.12 * g, filter: 'highpass', freq: 2500 * pitch, attack: 0.0008 });
+		noise(ctx, out, { t0, dur: 0.006, peak: 0.2 * g, filter: 'highpass', freq: 2500 * pitch, attack: 0.0006 });
 		return;
 	}
 	const knock = body(ctx, out, { t0, r, peak: g, hard: mix(0.8, 0.95, s), modes: GLASS.map(([f, d, l]) => [f, d * mix(0.5, 1.4, s), l / mix(0.8, 1.2, s)]), pitch, tilt: mix(0.1, 0.35, s), drift: 0.005 });
@@ -343,12 +340,12 @@ export const EVEN = {
 	grass: { walk: 0.892, run: 1.15, land: 0.834, light: 0.387, hard: 1.81 },
 	wood: { walk: 0.434, run: 0.795, land: 0.744, light: 0.402, hard: 1.21 },
 	stone: { walk: 0.384, run: 1.24, land: 1.32, light: 0.753, hard: 0.831 },
-	sand: { walk: 0.71, run: 1.16, land: 1.19, light: 0.596, hard: 1.28 },
+	sand: { walk: 0.704, run: 1.11, land: 1.16, light: 0.592, hard: 1.28 },
 	snow: { walk: 1.23, run: 1.93, land: 1.74, light: 0.728, hard: 2.76 },
-	glass: { walk: 3.43, run: 4.83, land: 5.36, light: 1.74, hard: 8.21 },
-	fabric: { walk: 1.58, run: 1.96, land: 1.57, light: 1.37, hard: 2.83 },
+	glass: { walk: 3.88, run: 5.33, land: 6, light: 1.74, hard: 8.21 },
+	fabric: { walk: 1.65, run: 2.06, land: 1.61, light: 1.41, hard: 2.91 },
 	rubber: { walk: 1.83, run: 2.72, land: 2.76, light: 1.42, hard: 3.7 },
-	dirt: { walk: 1.14, run: 1.91, land: 0.977, light: 1.07, hard: 1.88 }
+	dirt: { walk: 1.14, run: 1.91, land: 0.971, light: 1.07, hard: 1.88 }
 };
 
 /** the same for the takes of the other two versions @type {Record<string, Record<string, Record<string, number>>>} */

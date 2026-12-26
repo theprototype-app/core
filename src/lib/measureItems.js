@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup, selectedObject, pokeScene } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
-import { recordObjectPresence, recordEntry, registerHistoryKind, beginHistoryBatch, endHistoryBatch, historyBatchOpen } from './history';
+import { recordObjectPresence, recordEntry, beginHistoryBatch, endHistoryBatch, historyBatchOpen } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { normalizeMeasure, chainStats, formatLength } from './measureCore';
 
 // 48 B2 — MEASUREMENTS ARE SCENE ITEMS, the way strokes and splines are (the user's words: "kept

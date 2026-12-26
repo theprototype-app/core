@@ -16,7 +16,7 @@ hand, see its header); `gpu` `local` `software` `built` `built-also` `built-serv
 `lock.json`; `quarantine` has a check in `quarantine.json`; `host-skip:<platform>` and
 `host-only:<platform>` come from `battery-host-skip.json`. No tag: an ordinary battery suite.
 
-1614 suites.
+1615 suites.
 
 ## a11y (8)
 a11y-250: ACCESSIBILITY PASS over the UI new since v2.3.0, one...
@@ -173,7 +173,8 @@ animation-relative-motion [exclude]: a movement plays from where the object IS
 animation-sync [optional]: authored animation REPLICATES, deterministically
 animation-window [optional]: a transform animator opened from the Flow "+" menu
 
-## animations (3)
+## animations (4)
+animations-pack-pictures [optional]: the Motion pack's small moving pictures
 animations-row [optional]: the Animations ROW under the figure (the start setting)...
 animations-row-phone [optional]: the Animations row on a phone, opened from Properties...
 animations-window [optional]: the Animations window on a person, with a second person...

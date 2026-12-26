@@ -5,7 +5,8 @@
 import { describe, it, expect } from 'vitest';
 import * as T from 'three/tsl';
 import { getTextureIndex } from 'three/src/nodes/core/MRTNode.js';
-import { bakedMrt } from '../../src/lib/cinematic/pipeline.js';
+import * as THREE from 'three';
+import { bakedMrt, fades } from '../../src/lib/cinematic/pipeline.js';
 
 /** @param {string[]} names @returns {any} stand-ins for render-target textures (only .name is read) */
 const target = (names) => names.map((name) => ({ name }));
@@ -26,5 +27,20 @@ describe('bakedMrt', () => {
 	it('the colour keys are the plain output node, so merged into the scene MRT nothing changes', () => {
 		expect(node.outputNodes.output).toBe(T.output);
 		expect(node.outputNodes['']).toBe(T.output);
+	});
+});
+
+describe('see-through surfaces nobody can see are left out', () => {
+	const mat = (/** @type {any} */ x) => new THREE.MeshStandardMaterial(x);
+	it('asks the opacity only of a normally blended see-through material', () => {
+		expect(fades(mat({ transparent: true, opacity: 0 }))).toBe(true);
+		expect(fades(mat({ opacity: 0 }))).toBe(false); // opaque: drawn whatever its opacity says
+		expect(fades(mat({ alphaTest: 0.5 }))).toBe(false);
+		expect(fades(mat({ alphaHash: true, opacity: 0.5 }))).toBe(false);
+	});
+	it('leaves materials whose colour does not follow the opacity alone', () => {
+		expect(fades(mat({ transparent: true, blending: THREE.AdditiveBlending }))).toBe(false);
+		expect(fades(mat({ transparent: true, premultipliedAlpha: true }))).toBe(false);
+		expect(fades(Object.assign(mat({ transparent: true }), { fragmentNode: {} }))).toBe(false);
 	});
 });

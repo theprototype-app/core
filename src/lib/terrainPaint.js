@@ -1,7 +1,8 @@
 import { writable, get } from 'svelte/store';
 import { objectsGroup } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
-import { recordEntry, registerHistoryKind } from './history';
+import { recordEntry } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { canEditObject, warnViewerReadOnly } from './objectPermissions';
 import { createSplat, paintSplatAt, normalizeLayers, base64ToBytes, bytesToBase64, SPLAT_RES, SPLAT_RES_CHOICES, resampleSplat } from './terrainPaintCore';
 import {

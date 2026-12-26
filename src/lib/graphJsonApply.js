@@ -17,7 +17,8 @@
 import { get } from 'svelte/store';
 import { flowGraphs, updateGraph } from '../stores/flowStore';
 import { peers } from '../stores/appStore';
-import { registerHistoryKind, recordEntry } from './history';
+import { recordEntry } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { serializeNode, serializeEdge, pruneCustomControlEdges } from './nodesHandler';
 
 /** @typedef {{nodes: any[], edges: any[]}} Doc */

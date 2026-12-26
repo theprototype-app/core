@@ -22,7 +22,8 @@
 
 import { get } from 'svelte/store';
 import { peers } from '../stores/appStore';
-import { registerHistoryKind, recordEntry } from './history';
+import { recordEntry } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { retryUntilOpen } from './netBackoff.js';
 import { createDocSync } from './docSync.js';
 import {

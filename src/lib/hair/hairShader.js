@@ -72,6 +72,7 @@ vec3 hrSoaked(vec3 colour) {
 `;
 const HEAD_LOOK_OWN = /* glsl */ `
 uniform vec2 hrSpan;
+uniform vec2 hrHangs; // a phone from near: how far the skin beside a face is in the shade of what hangs there, and from how far round (hairStrands.js nearShade)
 uniform float hrFine; // a phone's short cut: how far its clipped sides are real hairs (hairStrands.js fineness)
 uniform vec4 hrCap; // with strands on it only the scalp is hair: how far down, is the face free, half the depth, on: 1, clipped at the nape 1.25 (a crop 1.35), parted 2 (under 0.5: skin all over in the shade of fur, twice this deep)
 uniform vec4 hrOwn; // the hair's own colour, on
@@ -413,6 +414,10 @@ if (!hrOn) {
 	// soaked, hair closes over most of a parting: thin and soft, no line of beads. The parting only, not the skin below the hairline
 	if (hrCap.w > 1.5) under = max(under, hrWet * hrB.z * smoothstep(-0.45, 0.11, hrRoom()) * smoothstep(0.031, 0.081, hrEdgeIs));
 	under *= under * (1.0 - 0.8 * hrPart.z);
+	if (hrHangs.x > 0.0) {
+		float down1 = (hrSpan.x - vHrAt.y) / hrSpan.y, from2 = hrHangs.y + 0.06 * (1.0 - smoothstep(0.2, 0.42, down1)) + 0.018 * sin(down1 * 26.0 + 1.0); // (no ruler line down a cheek)
+		under = max(under, hrHangs.x * smoothstep(from2, from2 + 0.17, abs(vHrAt.x) / max(length(vHrAt.xz), 1e-4)) * smoothstep(0.12, 0.25, down1) * (1.0 - smoothstep(0.5, 0.8, down1)));
+	}
 	material.diffuseColor = mix(material.diffuseColor, 0.5 * mix(hrOwn.w > 0.5 ? hrOwn.rgb : material.diffuseColor, hrSoaked(hrOwn.w > 0.5 ? hrOwn.rgb : material.diffuseColor) * hrDeep, hrWet * hrB.z), 0.92 * under);
 	// and in its shade: a wet parting glittered like a row of beads
 	material.specularColor *= 1.0 - under;
@@ -1031,6 +1036,20 @@ void hsStrand() {
 		return;
 	}
 #endif
+#if defined( HS_APART ) && !defined( HS_SLEEK )
+	// from near most hairs that grow on the far side of the head are never seen: asked before they are bent, they pay for the bends in front
+	if (!fine && !isOrthographic && hsView.x > 0.0 && hsFine.z + hsWet == 0.0) {
+		vec3 eye0 = cameraPosition - start;
+		float far0 = length(eye0);
+		if (fract(aRand.x * 29.3 + aRand.z * 11.9) < 0.75 * smoothstep(2.0, 3.0, hsForm.x * hsView.x / far0) * smoothstep(0.25, 0.5, -dot(normalize(start - hsRound.xyz), eye0 / far0))) {
+			hsGone = true;
+			hsP = start;
+			hsT = hsN = up;
+			hsK = vec4(0.0);
+			return;
+		}
+	}
+#endif
 	float reach = length(hsPoint(min(1, last)) - start) * pow(hsView.y, hsCut.z);
 	hsAxis = cross(normalize(hsOut(hsGuide.x) * (1.0 - hsB.x - hsB.y) + hsOut(hsGuide.y) * hsB.x + hsOut(hsGuide.z) * hsB.y), up);
 	hsNear = min(length(off), 0.175 * hsTall) + 1e-5; // not all the way down, or it swings out in an arc
@@ -1361,7 +1380,18 @@ void hsStrand() {
 	float handed = (whole1st ? min(hsTips, 1.0) : max(0.0, hsTips - 1.0)) * smoothstep(0.3, 0.7, soak);
 	// at a hairline its first piece is a point, from no width at all: the picture's own samples do the rest (half see-through roots cost a quarter of
 	// the whole head). Not at a parting: there it leaves a bald strip
+	float solid1 = width;
 	if (!fine) width *= mix(1.0, smoothstep(0.0, 0.7, rise), (1.0 - smoothstep(0.8, 1.0, edge)) * (1.0 - 0.7 * hsWet));
+#ifdef HS_APART
+	// from near, under a pixel wide it was a row of dashes: it stays a pixel wide there and goes over into the skin instead
+	float least1 = min(solid1, 0.95 * pixel) * step(1e-6, blade);
+	if (!fine && width < least1) {
+		float part1 = width / least1; // (the very root stays thin: all in the skin's colour, it was a light tick on the shade under the hair)
+		hsF = max(hsF, 0.6 * (1.0 - part1));
+		width = least1 * smoothstep(0.0, 0.4, part1);
+	}
+	if (fine && aRoot.w <= 0.0) hsF = max(hsF, 0.35 * blade); // and the short ones of a hairline are pale
+#endif
 #ifdef HS_FRINGE
 	// one ribbon stands for a few hairs: here they are, each as thin as a hair is, parting toward the end. Under a pixel wide it is
 	// drawn a pixel wide and covers that much less of it, so it is neither straw nor a row of dots

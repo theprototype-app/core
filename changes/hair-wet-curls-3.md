@@ -1,0 +1,1 @@
+- **Tight soaked curls up close**: on a phone, from a curl of about 0.5 on, the locks beside a face bend in smooth curves, no longer in straight pieces with corners, and no lone hair hangs over the cheek. From 0.75 on the dark ticks on the forehead are gone too. Soaked blond curls are a deep honey colour everywhere, no longer olive.

@@ -288,6 +288,18 @@ h.run(async () => {
 	h.check(floorOn.diff < 25, '3.5 ...within 25/255');
 
 	// ---------------------------------------------------------------- 6. Cancel
+	console.log('\n=== 5b. an autosave is writing ===');
+	// a save has the baked light off the objects while it writes: the export waits for it
+	await A.page.evaluate(() => {
+		const T = window.__tp.test.v1;
+		T.saveOptions.setSaveOptions({ bakeLooks: true });
+		const back = T.flowRuntime.parkAnimatedAtBase();
+		setTimeout(back, 1500);
+	});
+	const during = fileLooks(await exportFile());
+	h.check(during.out.Floor?.emissive != null && during.out.Crate?.emissive != null, '5b.1 baked light is in the file (' + short(during.out) + ')');
+	h.check(during.out.Ramp?.color != null && during.out.Ramp?.emissive != null, '5b.2 ...and the shader box has its colour and its light');
+
 	console.log('\n=== 6. Cancel ===');
 	await A.page.evaluate(() => window.__tp.test.v1.saveOptions.setSaveOptions({ bakeLooks: true }));
 	// press the progress row's own Cancel the moment the row appears

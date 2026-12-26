@@ -48,11 +48,18 @@
 		return R ? R.referenceGrants() : [];
 	});
 	/** Revoke all: the screen grants AND the picture answers */
+	let revoked = $state(false);
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
+	let revokedTimer;
+	$effect(() => () => clearTimeout(revokedTimer));
 	async function revokeAll() {
 		const [g, r] = await Promise.all([G ?? import('$lib/ai/showGrants.js'), R ?? import('$lib/ai/referenceAsk.js')]);
 		g.revokeAllGrants();
 		r.revokeReferenceGrants();
 		revokeLibraryGrant();
+		revoked = true; // the list here may have been empty already: the button says it was done
+		clearTimeout(revokedTimer);
+		revokedTimer = setTimeout(() => (revoked = false), 4000);
 		// settings-map-114: what the host let invited agents do without asking ends too (the trust book, host's tab)
 		import('$lib/agent/confirmGate').then((m) => m.trustRevokeAll()).catch(() => {});
 	}
@@ -168,12 +175,11 @@
 				<Button id={'library-grant-revoke-' + slug(l.app)} size="sm" variant="outline" onclick={() => revokeLibraryGrant(l.key)}>Revoke</Button>
 			</SettingRow>
 		{/each}
-		{#if anyGranted}
-			<SettingRow id="row-show-revoke-all" label="Take back everything" keywords="assistant claude permission revoke all">
-				{#snippet desc()}Every app asks again the next time it wants to change your screen or see a reference image.{/snippet}
-				<Button id="show-grant-revoke-all" size="sm" variant="outline" onclick={revokeAll}>Revoke all</Button>
-			</SettingRow>
-		{/if}
+		<!-- always here: an answer for this session is listed only in the tab where it was given -->
+		<SettingRow id="row-show-revoke-all" label="Take back everything" keywords="assistant claude permission revoke all">
+			{#snippet desc()}Every app asks again the next time it wants to change your screen or see a reference image, in every open tab of this browser. An answer for this session is listed only in the tab where you gave it.{/snippet}
+			<Button id="show-grant-revoke-all" size="sm" variant="outline" onclick={revokeAll}>{revoked ? 'All taken back' : 'Revoke all'}</Button>
+		</SettingRow>
 	</Section>
 </div>
 

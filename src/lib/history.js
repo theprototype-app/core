@@ -1,4 +1,5 @@
 import { parseCheckedObject } from './loadGuard.js';
+import { noteDeleted } from './lockDeleted';
 import { writable, derived, get } from 'svelte/store';
 import { objectsGroup, TControls, selectedObject, pokeScene } from '../stores/sceneStore';
 import { peers, showToast, closeSelectionInspector } from '../stores/appStore';
@@ -1076,6 +1077,7 @@ function applyPresence(entry, state) {
 		get(TControls)?.detach();
 		closeSelectionInspector();
 	}
+	noteDeleted(existing);
 	existing.parent?.remove(existing);
 	// 141.18: a removed object leaves the selection set too. 191-int: and the entry notes whether it was IN it, so the
 	// step back (redo of a create, undo of a redone delete) restores it as it went, selected or not

@@ -6,6 +6,67 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 2.9.1: Your work stays
+
+### Working together
+
+- **What others did stays when somebody reloads, drops out or joins.** The newest node values, notes and deletions are kept, and when the host reloads and restores, everybody's changes since then stay too.
+- **Stash & join** brings you into the room with its scene, and the backup holds your latest edits.
+- Joining with an empty scene no longer changes the host's sky or game.
+- An object somebody just added shows as theirs at once, so two people do not edit it at the same time.
+- A shared file download always ends: if it fails, it says so and can be started again.
+
+### Saving, opening and Undo
+
+- **A box, sphere or plane you reshaped keeps its shape** after save and open, delete and Undo, and in copies and prefabs. A file saved before this version does not hold the moved points.
+- **Restore brings back more**: hidden objects, draw order, painted copies of a prefab, and scenes with only a menu, notes or a panel.
+- **Export all keeps hidden objects**, marked as hidden. An object that cannot be read is named when the scene opens.
+- A save the browser could not store is no longer reported as saved. A project file keeps old scene versions, HUD pictures, decals and looks.
+- Undo stays inside the open scene, and an animated object that also falls is back at its place after Stop.
+- **The image editor keeps edits made while a save is running**, and opening another image during a save no longer mixes the two up.
+- An exported character prefab holds the model with its skeleton, clips and settings.
+- A model exported while an autosave runs keeps its baked light and its shader colours. Earlier versions could lose them without a word.
+- **Saving while physics runs** keeps the places you gave things, not where they fell to.
+- Undo puts a camera back that was flown from its preview.
+
+### Characters and rigged models
+
+- **A skeleton edit keeps what belongs to the model**: its group, physics, constraints and the objects standing in it. They follow a bone that is renamed or deleted, and Undo turns all of it back.
+- **Duplicate makes a real second character** with its own skeleton and clips. Undo after deleting a rigged model brings it back with its clips, for everyone.
+- An object dropped onto a character or one of its bones in the object list follows that part, and is saved and shared.
+- Ungroup on a rigged model, and changing only one part of it, now say why this cannot be kept yet and change nothing. The model as a whole can be renamed, moved, grouped and deleted as before.
+- The weight tools work on models with 8-bit weights, and adding bones to a compressed model keeps its shape.
+- Copies from a spawner whose template stands in a group are gone after Stop.
+
+### Play, animation and flow
+
+- **Reset and Undo after Play put things back where they were built**, also an object that swings and falls. A door saved open with Auto close keeps its pose.
+- **Undo of a movement you or the AI gave an object puts it back for good.** The next save used to move it again, for everybody in the session.
+- An object you move, turn or size by hand after its movement was stopped or paused keeps the change.
+- An object a Visibility node hides is no longer saved as hidden when somebody moves it. In scenes already saved that way, show it once with the eye.
+- Flow events and timers keep working after midnight UTC, and Timers wired in a ring no longer stop the flow.
+- For the connected AI: keying a movement again at another place really moves the object, opening another scene keeps the edits made meanwhile, and the agent package connects again after its page has died.
+
+### Two tabs at once
+
+- Two tabs no longer lose each other's prefabs, and a mounted project keeps what another window saved.
+- Reference images and installed modules added in one tab stay when another tab saves.
+- **Lists, themes, presets and screen layouts saved in one tab stay when another tab saves.** What you remove stays removed.
+- **The same assistant chat open in two tabs keeps every turn.** A deleted chat no longer comes back from another tab, and a chat that cannot be saved because storage is full says so.
+- Lists that could not be read are never written over.
+- Invites, AI permissions and who may join your room follow your last change in every open tab.
+
+### Hair, fur and the view
+
+- **Opening a scene no longer takes the fur off** on a slower computer, and fur that was taken away comes back once it is calm.
+- In the Cinematic view, fur that changed while the view was opening no longer goes missing.
+- **Long and curly hair stays out of the forehead.** Locks no longer swing into the forehead or a temple and come out lower with a cut-off end. A curl lies on the head where it touches it and opens as it leaves it.
+- **The Curl slider goes evenly from straight hair to curls.** At 0.5 the hair used to change its cut at once.
+- Close views of long and curly hair can take up to 6 % longer per frame for this.
+- At the strongest curl, neighbouring locks no longer wave in step and draw a grid.
+- The short haircut no longer has a band of dark specks where long hair meets short.
+- If the graphics card takes the 3D view away while the page starts, the page tries once more by itself.
+
 ## 2.9.0: Hair that looks and moves like hair
 
 ### Hair

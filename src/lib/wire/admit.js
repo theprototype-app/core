@@ -254,8 +254,13 @@ export function handleConnection(self, conn) {
 			// fix-agenttest 6: a guest that came back (its reload, or ours) and PROVED it on this link
 			// (the relink above) — re-admitted as the auto-approve below does, no new card, with the
 			// role an invite gave it
-			const proven = /** @type {any} */ (conn).__rjOk;
+			let proven = /** @type {any} */ (conn).__rjOk;
 			/** @type {any} */ (conn).__rjOk = undefined;
+			// the proof took its time: the invite it came by is asked again, at the moment it counts
+			if (proven?.inv && !inviteStillGood(proven.inv)) {
+				self.rj.forget(conn.peer);
+				proven = undefined;
+			}
 			if (proven && !roomIsFull(self) && !isHeldOut(conn.peer) && !get(requireApproval)) {
 				found = true;
 				self.cameBack.add(conn.peer);

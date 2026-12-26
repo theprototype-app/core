@@ -78,7 +78,7 @@ export const packRefsPending = writable(0);
  * @type {Map<string, Promise<{hash: string, scene: any}>>} */
 const templates = new Map();
 /** content hash -> the fingerprint of a pristine copy
- * @type {Map<string, {key: string, samples: (number[] | null)[]}>} */
+ * @type {Map<string, {key: string, samples: (number[] | null)[], origins?: (string | null)[]}>} */
 const fingerprints = new Map();
 /** image-bytes key -> the ONE texture every piece painted with those bytes uses
  * @type {Map<string, any>} */
@@ -709,10 +709,12 @@ const MORE_PARAMS = [...Object.keys(NUMBER_PARAMS), ...BOOL_PARAMS, ...COLOR_PAR
 
 /** what somebody set on a PART of the piece (physics, a note of its own): the root's data rides the stub, a part's does
  * not. Runtime marks (`__`) are no content, and a shadow switched off on the whole piece comes back with the root.
+ * A `name` that only repeats the part's own name says nothing (a trip through a file adds it; the name is in the line
+ * already), and `gltfPrimitive` is where the file had the part, which not every reader notes: sameFingerprint compares it.
  * @param {any} node @param {any} root */
 function partDataKey(node, root) {
 	const data = Object.entries(node.userData ?? {}).filter(
-		([key, value]) => !key.startsWith('__') && value !== undefined && !(key === 'shadow' && (value !== false || root.userData?.shadow === false))
+		([key, value]) => !key.startsWith('__') && value !== undefined && key !== 'gltfPrimitive' && !(key === 'name' && value === node.name) && !(key === 'shadow' && (value !== false || root.userData?.shadow === false))
 	);
 	if (!data.length) return '';
 	try {
@@ -757,15 +759,18 @@ function materialKey(material, sink) {
  * (compared with a tolerance, because an autosave round trip re-encodes the JPEGs). The
  * root itself is excluded — its transform, name and userData are the placement and ride
  * the stub.
- * @param {any} root @returns {{key: string, samples: (number[] | null)[]}}
+ * @param {any} root @returns {{key: string, samples: (number[] | null)[], origins?: (string | null)[]}}
  */
 export function fingerprintOf(root) {
 	/** @type {(number[] | null)[]} */
 	const sink = [];
 	/** @type {string[]} */
 	const lines = [];
+	/** @type {(string | null)[]} */
+	const origins = [];
 	root.traverse((/** @type {any} */ node) => {
 		if (node === root) return;
+		origins.push(node.userData?.gltfPrimitive === undefined ? null : JSON.stringify(node.userData.gltfPrimitive));
 		let line = node.type + ':' + node.name + ':' + (node.visible ? 1 : 0) + ':' + node.matrix.elements.map(num).join(',') + partDataKey(node, root);
 		if (node.isMesh || node.isLine || node.isPoints) {
 			line += '|' + geometryKey(node.geometry);
@@ -774,15 +779,17 @@ export function fingerprintOf(root) {
 		}
 		lines.push(line);
 	});
-	return { key: lines.join('\n'), samples: sink };
+	return { key: lines.join('\n'), samples: sink, origins };
 }
 
 /** Mean absolute difference per channel under which two samples are one image. */
 const SAMPLE_TOLERANCE = 10;
 
-/** @param {{key: string, samples: (number[] | null)[]}} a @param {{key: string, samples: (number[] | null)[]}} b */
+/** @param {{key: string, samples: (number[] | null)[], origins?: (string | null)[]}} a @param {{key: string, samples: (number[] | null)[], origins?: (string | null)[]}} b */
 export function sameFingerprint(a, b) {
 	if (!a || !b || a.key !== b.key || a.samples.length !== b.samples.length) return false;
+	// noted on one side only = another reader; noted on both and different = another part of the file
+	if (a.origins?.some((from, i) => from !== null && (b.origins?.[i] ?? null) !== null && from !== b.origins?.[i])) return false;
 	for (let i = 0; i < a.samples.length; i++) {
 		const x = a.samples[i];
 		const y = b.samples[i];

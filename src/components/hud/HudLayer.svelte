@@ -13,6 +13,7 @@
 	import { onMount } from 'svelte';
 	// 94 SP6: the top-anchored game HUD moves below the play chrome row when they would overlap
 	import { bottomFootprint, hudBottomLift, hudCenterFit, hudTopShift, playChromeRects, topFootprint } from '$lib/play/hudSafeArea.js';
+	import { hudHoldsKeys, hudScreensKey, pressReturnsKeys } from '$lib/play/hudKeys.js'; // the ring or the player
 	import HudElement from './HudElement.svelte';
 	import { hudDocs, hudRuntime, hudScreenOverride, hudPreviewInViewport, hudIsGame, visibleScreen, activeHudKeys, setHudValue, hudValueOf } from '$lib/hudDocs';
 	import { isVRMode, isLocked, playPointerFree, editorMode } from '../../stores/sceneStore';
@@ -81,6 +82,11 @@
 	/** a press: the page the button opens, or its event @param {string} id */
 	function pressButton(id) {
 		if (!openFromHud(elements.find((el) => el.id === id)?.opens)) fireHudButton(id);
+		if (!pressReturnsKeys({ playing, screens })) return;
+		keysReturned = screensKey;
+		// a clicked button keeps the browser's focus, and the player's next Space (jump) would press it again
+		const active = /** @type {any} */ (document.activeElement);
+		if (active?.closest?.('#hud-layer')) active.blur();
 	}
 	// 50 R1: an AR TABLE playing is the one XR session whose screen can show DOM — the WebXR
 	// dom-overlay. The game's screens draw there (moved into the overlay's #ar-hud-slot by
@@ -236,6 +242,15 @@
 	// that document-level onKeyDown. So Escape is never consumed here — it falls through,
 	// and both the native pointer-lock exit and the component's rescue path still work.
 	let focused = $state(0);
+	const screensKey = $derived(hudScreensKey(screens));
+	/** the screens a button press gave the keys back on (play/hudKeys.js) @type {string | null} */
+	let keysReturned = $state(null);
+	$effect(() => {
+		// another screen, or Play over: the next screen with a control takes the keys again
+		if (keysReturned !== null && (keysReturned !== screensKey || !playing)) keysReturned = null;
+	});
+	// 30 P1: an INERT preview has nothing to drive, so it must not pause editor flight
+	const holdsKeys = $derived(hudHoldsKeys({ visible: anyVisible, controls: focusables.length, inert: gameInEditor, playing, returned: keysReturned, screensKey }));
 	const NAV = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'NumpadEnter', 'Space', 'Tab']);
 
 	/** @param {KeyboardEvent} event */
@@ -272,6 +287,9 @@
 		// binding "hold Tab for the map" through keypress needs the key to reach it.
 		if (event.code === 'Tab' && !document.pointerLockElement) return;
 		if (!NAV.has(event.code)) return;
+		// after a press the arrows, Space and Enter are the player's; Tab alone takes the ring back
+		if (!holdsKeys && event.code !== 'Tab') return;
+		keysReturned = null;
 		event.preventDefault();
 		// capture phase + stopImmediatePropagation, so the gizmo/nav digits and the flow
 		// editor's own capture listeners do not also act on the same press
@@ -379,6 +397,9 @@
 		// element and no pointer, and this ring is precisely what a controller player has
 		// INSTEAD of a pointer, free or locked.
 		if (!anyVisible || focusables.length === 0 || !playing || $shellMenu.open) return;
+		// after a press A is the player's (jump); the d-pad takes the ring back
+		if (!holdsKeys && action === 'activate') return;
+		keysReturned = null;
 		ringAction(action);
 	}
 
@@ -394,9 +415,7 @@
 	// Claim only while a screen with focusables is actually up, and release the moment it
 	// is not — a claim left standing pauses editor fly for good.
 	$effect(() => {
-		// 30 P1: an INERT preview has nothing to drive, so it must not pause editor flight
-		const wants = anyVisible && focusables.length > 0 && !gameInEditor;
-		if (!wants) return;
+		if (!holdsKeys) return;
 		claimInput('keys');
 		return () => releaseInput('keys');
 	});
@@ -509,6 +528,7 @@
 				class:hud-hidden={$hudRuntime[el.id]?.hidden === true}
 				aria-hidden={$hudRuntime[el.id]?.hidden === true ? 'true' : undefined}
 				class:hud-focused={playing &&
+				holdsKeys &&
 				$activeInput.kind !== 'touch' &&
 				isInteractiveKind(el.kind) &&
 				focusables[focused % Math.max(1, focusables.length)]?.id === el.id}

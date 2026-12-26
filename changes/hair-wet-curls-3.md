@@ -1,0 +1,1 @@
+- **Soaked curls up close**: on a phone the locks beside a face bend in smooth curves, no longer in straight pieces with corners, and no lone hair or dark tick is left on the skin. Soaked blond curls are a deep honey colour everywhere, no longer olive.

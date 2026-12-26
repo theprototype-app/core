@@ -128,7 +128,7 @@ function makeSpray(feet, each, map) {
 	geometry.setAttribute('color', color);
 	geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 	geometry.setIndex(index);
-	const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map, color: '#f4f8fb', vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+	const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map, color: '#faf9f6', vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
 	mesh.name = 'Flow spray (visual)';
 	mesh.userData.__fluidVisual = true;
 	mesh.frustumCulled = false; // its corners are written every frame
@@ -158,7 +158,7 @@ function makeSpray(feet, each, map) {
 				mistLight(light, camera.getWorldDirection(right).toArray(), lit);
 				// drops are whiter and brighter than thin mist: in the plain light colour spray vanished before sunlit rock
 				const grey = lit[0] * 0.3 + lit[1] * 0.55 + lit[2] * 0.15;
-				for (let i = 0; i < 3; i++) lit[i] = Math.min(1.4, (lit[i] * 0.35 + grey * 0.65) * 1.6);
+				for (let i = 0; i < 3; i++) lit[i] = Math.min(1.4, (lit[i] * 0.7 + grey * 0.3) * 1.6); // most of the light's own colour: grey-white looked blue in a warm evening
 			}
 			right.set(1, 0, 0).applyQuaternion(turned);
 			up.set(0, 1, 0).applyQuaternion(turned);

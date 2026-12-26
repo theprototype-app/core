@@ -234,7 +234,8 @@ function thick(layer, r, x, width) {
  * @param {'body'|'foam'|'falls'|'veil'} layer @param {WaterRow} r @param {number} x 0 middle, 1 bank @param {{foam: number, opacity: number}} spec */
 function alphaOf(layer, r, x, spec) {
 	const soft = 1 - smoothstep(0.8, 1, x);
-	if (layer === 'body') return soft * spec.opacity * (1 - (0.35 + 0.35 * r.open) * r.fall); // the rock shows between the strands lower down
+	// the water thins out over its outer part on calm pieces: it ends on wet ground, not at a line
+	if (layer === 'body') return (soft + (1 - smoothstep(0.58, 1, x) - soft) * (1 - r.fall)) * spec.opacity * (1 - (0.35 + 0.35 * r.open) * r.fall); // the rock shows between the strands lower down
 	if (layer === 'falls') return Math.min(1, r.fall * (1 - smoothstep(0.7 - 0.3 * r.open, 1, x)) * (0.6 + 0.8 * spec.foam));
 	if (layer === 'veil') return Math.min(1, r.fall * (1 - smoothstep(0.6 - 0.2 * r.open, 1, x)) * (0.45 + 0.6 * spec.foam) * (1 - 0.25 * r.open));
 	// calm water in the middle is dark and clear: white only where it breaks (r.foam) and along the banks
@@ -340,8 +341,9 @@ export function foamPixels(kind, w, h) {
 			if (kind === 'foam') {
 				const wx = fbm(x, y, 4, 4, 3, 11) - 0.5, wy = fbm(x, y, 4, 4, 3, 23) - 0.5;
 				// drawn out along the river, broken up fine: a net of cells all over looked like marble
-				const big = smoothstep(0.42, 0.6, fbm(x + wx * 0.12, y + wy * 0.1, 13, 4, 5, 31));
-				const small = smoothstep(0.34, 0.62, fbm(x, y, 34, 17, 3, 47));
+				// nine cells down and soft sides: with four a fast river drew each one 12 m long, white scratches on the water
+				const big = smoothstep(0.38, 0.66, fbm(x + wx * 0.16, y + wy * 0.12, 11, 9, 5, 31));
+				const small = smoothstep(0.3, 0.66, fbm(x, y, 31, 37, 3, 47));
 				const island = smoothstep(0.28, 0.55, fbm(x, y, 3, 3, 4, 59));
 				a = island * big * (0.45 + 0.55 * small);
 				shade = 0.86 + 0.14 * big;

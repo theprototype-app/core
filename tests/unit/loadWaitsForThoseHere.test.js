@@ -93,3 +93,19 @@ it('a person whose link is only being dialled again still has a say', async () =
 	r.answer('c');
 	expect(await shown()).toEqual(['new']);
 });
+it('everybody leaves with no yes while this page plays: the game goes on, nothing is loaded', async () => {
+	const r = await ask(['b']);
+	S.isLocked.set(true);
+	r.drop('b');
+	r.offRoster('b');
+	expect(await shown()).toEqual([]);
+	S.isLocked.set(null);
+	app.userdata.update((l) => l);
+	expect(await shown()).toEqual([]); // the ask is over, not only waiting
+});
+it('the same while this page edits: it loads, nobody is left to ask', async () => {
+	const r = await ask(['b']);
+	r.drop('b');
+	r.offRoster('b');
+	expect(await shown()).toEqual(['new']);
+});

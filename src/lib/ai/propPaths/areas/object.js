@@ -25,7 +25,7 @@ function meshesOf(o) {
 }
 
 /** the hair look's own numbers: agent key -> record key */
-const HAIR_KEYS = /** @type {const} */ ({ hairShine: 'shine', hairSpread: 'spread', hairStrands: 'strands', hairVariation: 'variation', hairSoft: 'soft', hairClump: 'clump', hairAlong: 'along', hairTint: 'tint', hairLength: 'length', hairDensity: 'density', hairCurl: 'curl', hairHold: 'hold', hairVolume: 'volume', hairCover: 'cover', hairComb: 'comb', hairCollides: 'collide', hairSway: 'sway', hairOver: 'over', hairSoaked: 'soaked', hairColor: 'color' });
+const HAIR_KEYS = /** @type {const} */ ({ hairShine: 'shine', hairSpread: 'spread', hairStrands: 'strands', hairVariation: 'variation', hairSoft: 'soft', hairClump: 'clump', hairAlong: 'along', hairTint: 'tint', hairLength: 'length', hairDensity: 'density', hairCurl: 'curl', hairHold: 'hold', hairVolume: 'volume', hairCover: 'cover', hairComb: 'comb', hairCollides: 'collide', hairSway: 'sway', hairOver: 'over', hairSoaked: 'soaked', hairSpring: 'spring', hairColor: 'color' });
 
 /** the fur's own numbers: agent key -> record key */
 const FUR_KEYS = /** @type {const} */ ({ furLength: 'length', furDensity: 'density', furLie: 'lie', furClump: 'clump', furMessy: 'messy', furVariation: 'variation', furShine: 'shine', furSway: 'sway', furComb: 'comb', furColor: 'color', furTip: 'tip', furRule: 'rule' });
@@ -102,7 +102,8 @@ registerArea({
 				{ key: 'hairCollides', label: 'Hair collides with', type: 'enum', options: [...HAIR_COLLIDE], note: 'chosen = the body and what the person picked in the Inspector', get: (x) => hairOf(x.userData?.hair)?.collide },
 				{ key: 'hairSway', label: 'Moves in the wind', type: 'number', min: 0, max: 1, note: '0 calm, 0.5 as it comes, 1 swings out with every gust', get: (x) => hairOf(x.userData?.hair)?.sway },
 				{ key: 'hairOver', label: 'Hair over the face and head', type: 'number', min: 0, max: 1, note: 'in wind: 0 a clear face, 1 locks wrap over', get: (x) => hairOf(x.userData?.hair)?.over },
-				{ key: 'hairSoaked', label: 'Wet hair, tidy to soaked', type: 'number', min: 0, max: 1, note: 'only shows on wet hair', get: (x) => hairOf(x.userData?.hair)?.soaked }
+				{ key: 'hairSoaked', label: 'Wet hair, tidy to soaked', type: 'number', min: 0, max: 1, note: 'only shows on wet hair', get: (x) => hairOf(x.userData?.hair)?.soaked },
+				{ key: 'hairSpring', label: 'Spring of curls', type: 'number', min: 0, max: 1, note: 'only curls: how much they bounce when the head stops', get: (x) => hairOf(x.userData?.hair)?.spring }
 			);
 		if (!o.isLight)
 			f.push(

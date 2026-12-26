@@ -20,7 +20,8 @@ import { storeFaces, storeEdges } from './meshTopology';
 import { evaluate, computeNormals, refinerBytesEstimate } from './meshKernel/subdiv.js';
 import { frameTaps, keepingFullQuality, autoQuality } from './qualityGovernor';
 import { session as editSession } from './editSessionState';
-import { beginHistoryBatch, endHistoryBatch, historyBatchOpen, recordEntry, registerHistoryKind } from './history';
+import { beginHistoryBatch, endHistoryBatch, historyBatchOpen, recordEntry } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { peers } from '../stores/appStore';
 
 // Stage 2 (DESIGN 4.2 Edit Mesh, 8.2 step 2): LIVE CAGE EDITING. A change of the cage's POSITIONS only (a grab, a

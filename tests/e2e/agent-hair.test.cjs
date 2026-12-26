@@ -48,9 +48,9 @@ h.run(async () => {
 	h.check(!long.error, '2. and long hair: ' + short(long));
 	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.length === 2 && w.strands[0]?.strands > 1000 && w.strands[0].broken === 0, '2. strands grow on the host', 30000);
 	await h.eventually(() => onHost(A.page, head), (w) => w.strands[0]?.low < 1, '2. they hang below the head', 20000);
-	const tuned = await set({ hairCurl: 0.6, hairColor: '#aa3311', hairSway: 0 });
+	const tuned = await set({ hairCurl: 0.6, hairColor: '#aa3311', hairSway: 0, hairSpring: 0.8 });
 	h.check(!tuned.error, '2. the fields tune it: ' + short(tuned));
-	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.curl === 0.6 && w.hair?.color === '#aa3311' && w.hair?.sway === 0, '2. the host has the curl, the colour and no wind', 20000);
+	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.curl === 0.6 && w.hair?.color === '#aa3311' && w.hair?.sway === 0 && w.hair?.spring === 0.8, '2. the host has the curl, the colour, no wind and the spring', 20000);
 	const read = json(await call(B.client, 'list_scene', { describe: head, paths: ['object.hairStyle'] }));
 	h.check(JSON.stringify(read).includes('custom (long, tuned)'), '2. a tuned style is named after the one it came from: ' + short(read));
 	const bad = await set({ hairCurl: 40 });

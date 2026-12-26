@@ -1,0 +1,2 @@
+- **Wet curls look wet at any curl**: they keep the dark, calm shine of straighter wet hair, hang in fewer, thicker locks that end in a point, and lie flat on the crown. Bends are rounder from every side.
+- **On a phone** the crown of wet curls is no longer black, and long wet curls bend without corners up close.

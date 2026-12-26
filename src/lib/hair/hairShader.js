@@ -764,7 +764,7 @@ void hsLock() {
 		float run = along * (13.0 + 11.0 * luck.z) * (hsThread > 0.5 && hsThread < 2.5 ? 1.8 : 1.0) + 6.2832 * luck.x, bump = 0.5 + 0.5 * sin(run + 1.2 * sin(run * 0.43 + 6.2832 * luck.y));
 		core /= hsThread > 2.5 ? mix(1.0, 0.35 + 0.65 * bump, hsGlint) : mix(1.0, 0.15 + 0.85 * bump, many);
 		ends = mix(ends, smoothstep(0.02, 0.15, along) * (1.0 - smoothstep(0.8, 1.0, along)), many); // down to the tips
-		hsShare = (1.0 - 0.55 * hsCurls) * hrWet * max(0.0, vHsL.y) * (vHsL.w - 1.0) * mix(mix(0.2, 1.0, luck.x * luck.x), hsThread > 2.5 ? (0.36 + 2.64 * luck.x * luck.x) * bump * bump * (0.6 + 0.4 * sin(run * 0.31 + 9.0 * luck.y)) : hsThread > 1.5 ? (0.168 + 3.36 * luck.x * luck.x) * exp(-pow((along - mix(0.15, 0.6, luck.y)) / mix(0.12, 0.38, luck.z), 2.0)) : (0.5 + 2.0 * luck.x * luck.x) * bump * bump * (0.6 + 0.4 * sin(run * 0.31 + 9.0 * luck.y)), hsGlint) * mix(0.1 + 0.3 * many, 0.75, close) * ends * mix(0.25 + (hsThread > 0.5 ? 1.1 : 0.7) * many, 1.2, smoothstep(-0.25, 0.55, dot(hsAway, viewMatrix[1].xyz))) * dot(hsThread > 0.5 ? vec2(mix(0.55, 1.0, close), mix(0.5, 0.2, close)) : vec2(1.0, 0.2 - 0.14 * hsGlint), vec2(exp(-2.0 * core * core), soft * soft)) * (1.0 - vHsF);
+		hsShare = (1.0 + 0.4 * hsCurls) * hrWet * max(0.0, vHsL.y) * (vHsL.w - 1.0) * mix(mix(0.2, 1.0, luck.x * luck.x), hsThread > 2.5 ? (0.36 + 2.64 * luck.x * luck.x) * bump * bump * (0.6 + 0.4 * sin(run * 0.31 + 9.0 * luck.y)) : hsThread > 1.5 ? (0.168 + 3.36 * luck.x * luck.x) * exp(-pow((along - mix(0.15, 0.6, luck.y)) / mix(0.12, 0.38, luck.z), 2.0)) : (0.5 + 2.0 * luck.x * luck.x) * bump * bump * (0.6 + 0.4 * sin(run * 0.31 + 9.0 * luck.y)), hsGlint) * mix(0.1 + 0.3 * many, 0.75, close) * ends * mix(0.25 + (hsThread > 0.5 ? 1.1 : 0.7) * many, 1.2, smoothstep(-0.25, 0.55, dot(hsAway, viewMatrix[1].xyz))) * dot(hsThread > 0.5 ? vec2(mix(0.55, 1.0, close), mix(0.5, 0.2, close)) : vec2(1.0, 0.2 - 0.14 * hsGlint), vec2(exp(-2.0 * core * core), soft * soft)) * (1.0 - vHsF);
 		hsNarrow = 12.0 - 7.0 * many;
 	} else {
 		// (every hair takes the rest alike, the wide ones of the bed too: left out, or each by its own share, they cut it into chips)
@@ -971,7 +971,8 @@ void hsStrand() {
 	float edge = fine ? 0.0 : min(1.0, aBlend.z), atLine = max(0.0, aBlend.z - 1.0); // over 1: how near a parting
 	float across = aRand.w < 0.3 && edge > 0.85 ? 1.6 : 1.0; // (the bed reaches further: over a neck it closes the gap where the hair divides)
 	hsB = fine ? vec2(0.0) : aBlend.xy * vec2(hsTogether(hsGuide.y, last, across), hsTogether(hsGuide.z, last, across));
-	mat3 M = mat3(texelFetch(hsTex, ivec2(last + 1, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 2, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 3, g0), 0).xyz);
+	vec4 springs = texelFetch(hsTex, ivec2(last + 3, g0), 0); // and how far its curls are drawn out (hairSpring.js)
+	mat3 M = mat3(texelFetch(hsTex, ivec2(last + 1, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 2, g0), 0).xyz, springs.xyz);
 	vec3 start = hsPoint(0);
 	vec3 off = texelFetch(hsTex, ivec2(0, g0), 0).xyz + M * aRoot.xyz - start;
 	vec3 lock = M * aLock.xyz;
@@ -1061,7 +1062,7 @@ void hsStrand() {
 	vec3 toLock = mix(lock, aside * dot(lock, aside), 0.85 * smoothstep(0.0, 6.0 * length(lock) + 0.15 * reach + 1e-5, gone)); // and its lock's middle hangs there too
 	// hair draws together toward its tips; soaked, all of it at once
 	// (dry, the bed gathers little: it has to close the gaps between the locks, or skin shows there as a slit)
-	float pull = mix(hsView.w * smoothstep(0.0, mix(0.7, 1.0, firm), t) * aLock.w * (loose ? 0.15 : bed ? 0.12 : 1.0), (0.55 + 0.45 * t) * smoothstep(0.0, 0.3, t) * mix(0.35 * thinned, mix(0.4 + 0.6 * aLock.w, 1.0, 0.7 * max(fallen, hsSoaked)), hsGather), soak);
+	float pull = mix(hsView.w * smoothstep(0.0, mix(0.7, 1.0, firm), t) * aLock.w * (loose ? 0.15 : bed ? 0.12 : 1.0), (0.55 + 0.45 * t) * smoothstep(0.0, 0.3, t) * mix(0.35 * thinned, mix(0.4 + 0.6 * aLock.w, 1.0, max(0.7 * max(fallen, hsSoaked), hsCurls * smoothstep(0.15, 0.6, t))), hsGather), soak);
 	// locks lie over and under each other
 	// (mostly the one that comes from further up lies on top, or a crown looks like scales)
 	float high = bed ? 0.05 : loose ? 0.5 + 0.7 * aRand.y : 0.12 + 0.6 * aRand.y + 0.3 * aRand.w, lift = bed || loose ? high : 0.4 + 0.35 * high;
@@ -1119,7 +1120,7 @@ void hsStrand() {
 	// curls turn together within a lock, and hang out straighter when wet
 	float radius = fine ? 0.0 : hsForm.z * (1.0 - 0.55 * hsWet) * (0.7 + 0.6 * aRand.y) * (loose ? 0.6 + 0.4 * hsWet : 1.0);
 	// long hair hangs in broad locks that swing wider to their ends, no two alike
-	radius *= 1.0 + hsCut.w * smoothstep(0.1, 0.9, t) * (1.0 - 0.4 * hsWet);
+	radius *= (1.0 + hsCut.w * smoothstep(0.1, 0.9, t) * (1.0 - 0.4 * hsWet)) * (1.0 - 3.5 * springs.w);
 	float turns = hsForm.w * (1.0 + min(hsCut.w, 1.0) * 0.5 * (fract(aRand.y * 7.13) - 0.6)) * hsOwnTurns(aRand.y);
 	if (fine) {
 		vec3 way = M * aLock.xyz;
@@ -1147,16 +1148,21 @@ void hsStrand() {
 	float grow = 0.0, open = 1.0;
 	if (radius > 0.0) {
 		vec3 a = normalize(aside - T * dot(aside, T) + vec3(1e-6)), b = cross(T, a);
-		float seed = aRand.y * (6.2832 - 3.8 * hsWet) + (loose ? aRand.x * 40.0 - 6.2832 * hsWet * (fract(aRand.x * 6.3662 + 0.5) - 0.5) : (aRand.x - 0.5) * 0.7); // water draws a loose hair into step with its lock: out of step they were a net
+		float seed = aRand.y * (6.2832 - 3.8 * hsWet) + (loose ? aRand.x * 40.0 - 6.2832 * hsWet * (fract(aRand.x * 6.3662 + 0.5) - 0.5) : (aRand.x - 0.5) * (0.7 - 0.5 * hsWet)); // water draws a loose hair into step with its lock: out of step they were a net
 		float late = max(0.0, 2.0 * t - 1.0), slow = 1.0 - 0.8 * hsWet * late; // wet, it turns ever slower toward the tip: an end in the middle of a bend was a hook
 		float turn = 6.2832 * turns * (t - 0.2 * hsWet * late * late) + seed;
-		grow = smoothstep(0.0, 0.3, t);
+		grow = smoothstep(0.0, 0.3 + 0.15 * hsWet * hsCurls, t);
 		open = hsOpen(skin, radius, hsTall);
+		open *= 1.0 - 0.7 * hsWet * hsCurls * (1.0 - open); // water presses it flat on the head
 		swing = hsLies(skin, (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow, open, 1.0 + 0.6 * hsWet);
 		// wet, a wave lingers where it turns, as a river does: flat and steep, it was straight pieces with corners
-		float linger = 0.5 * hsWet * grow;
-		swing += T * reach * linger * sin(2.0 * turn) / (12.5664 * turns);
-		T = normalize(T * reach * (1.0 + linger * cos(2.0 * turn)) + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * turns * slow, open, 1.0 + 0.6 * hsWet));
+		float linger = 0.6 * hsWet * grow;
+		// (the turns the eye sees, from any side: lingering at the others made these sharper)
+		vec3 seen = cross(T, isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : cameraPosition - p);
+		vec2 to = vec2(dot(a, seen), dot(b, seen)) / max(length(seen), 1e-6);
+		float seenCos = cos(turn) * to.x + sin(turn) * to.y, seenSin = sin(turn) * to.x - cos(turn) * to.y;
+		swing += T * reach * linger * 2.0 * seenCos * seenSin / (12.5664 * turns);
+		T = normalize(T * reach * (1.0 + linger * (seenCos * seenCos - seenSin * seenSin)) + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * turns * slow, open, 1.0 + 0.6 * hsWet));
 	}
 	if (!fine && hsThread < 1.5 && hsSkullWide.w > 0.0 && skin.w < clearOf) {
 		// (short hair lies on the skin on purpose, hsThread over 1.5)
@@ -1258,7 +1264,7 @@ void hsStrand() {
 	if (fine && aRoot.w <= 0.0 && aRand.z > 0.1) stay *= 1.0 - swept; // soaked, a forehead's loose short hairs lie in the locks: left alone they are dashes
 	if (fine) hsF *= 1.0 - aRoot.w * mix(0.1, 0.85 * (1.0 - smoothstep(0.9, 1.5, px)), smoothstep(0.4, 0.8, px)); // half way they keep their colour: they are the fade; the few that stay from afar break up the scalp's shade, no crumbs on it
 	if (fine && aRoot.w <= 0.0) hsF = max(hsF, 0.95 * hsWet * (1.0 - smoothstep(0.0, 0.4, t))); // soaked, it comes out of the skin in the skin's colour
-	width = (isOrthographic ? width : max(width, (fine ? 0.8 + 0.4 * aRoot.w : 0.8) * pixel)) * stay; // a whole pixel made straw of blond hair from afar
+	width = (isOrthographic ? width : max(width, (fine ? 0.8 + 0.4 * aRoot.w : 0.8 + 0.4 * hsWet * hsCurls) * pixel)) * stay; // a whole pixel made straw of blond hair from afar
 	// tips narrow, but not under a pixel: there they would break into dots
 	float taper = 1.0 - smoothstep(ends * (1.0 - hsCut.x - mix(0.12, 0.35, max(fallen, swept * clipped)) * hsWet), ends, t) * 0.9;
 	// nor does it start with a square end: it comes up thin and dark, one sooner than the other, or the roots stand in a row like a saw
@@ -1267,7 +1273,7 @@ void hsStrand() {
 	float stubby = hsThread > 2.5 ? hsWet * clipped : 0.0;
 	width *= 1.0 - 0.45 * stubby;
 	if (!fine) hsF = max(hsF, 0.15 * stubby);
-	width *= max(taper, min(1.0, 0.9 * far / max(width * scale, 1e-6))) * (t > ends + 1e-3 ? 0.0 : 1.0);
+	width *= max(taper, min(1.0, (0.9 + (fine ? 0.0 : 0.2 * hsWet * hsCurls)) * far / max(width * scale, 1e-6))) * (t > ends + 1e-3 ? 0.0 : 1.0);
 #ifdef HS_SLEEK
 	// the long top runs into the clipped back and sides hair by hair, over a quarter of the head: ending together, it was a bowl's rim
 	float topped = 1.0;
@@ -1291,7 +1297,7 @@ void hsStrand() {
 	if (!fine && !copy) {
 		float turn = 6.2832 * hsHash(slot + 1.0);
 		vec3 s1 = normalize(cross(T, up + vec3(1e-4, 2e-4, 0.0))), s2 = cross(T, s1);
-		p += (s1 * cos(turn) + s2 * sin(turn)) * hsForm.x * (0.25 + 1.6 * t * t * (1.0 - 0.7 * hsWet)) * (0.4 + 0.6 * hsHash(slot + 5.0)) * (loose ? 4.0 : 1.0); // stray hairs fly one by one, not as a string
+		p += (s1 * cos(turn) + s2 * sin(turn)) * hsForm.x * (0.25 + 1.6 * t * t * (1.0 - 0.7 * hsWet)) * (0.4 + 0.6 * hsHash(slot + 5.0)) * (loose ? 4.0 - 3.0 * hsWet : 1.0); // stray hairs fly one by one, not as a string. Wet, none do
 		ends = loose ? 1.0 : min(1.0, ends * (mix(1.0, 0.94, max(0.0, hsSoft - 1.0)) + 0.14 * hsHash(slot + 9.0)));
 	}
 	float solid = width, shows = 1.0 - 0.9 * hsF;
@@ -1520,12 +1526,14 @@ const asDry = (s, go) => {
 	const same = s.replace('void hsStrand() {', 'void hsStrand() {\n\tconst float hsWet = 0.0, hsSoaked = 0.0, hsSplit = 0.0;');
 	return !go ? same : same.replace('#ifdef HS_MORE\nuniform', '#ifndef HS_MORE\nuniform').replace('keep, rank);\n', 'keep, rank);\n\tstay *= 1.0 - clamp(hsMore.y * 6.0 - 5.0 * fract(aRand.x * 17.3 + aRand.z * 9.1), 0.0, 1.0);\n');
 };
+/** a curl that pulls up gets wider: not on a phone, where this alone was 5 % of a head's time. It pulls up all the same */
+const WIDER = ' * (1.0 - 3.5 * springs.w)';
 /** @param {string} source a physical vertex shader @param {{ wet?: boolean, sleek?: boolean, few?: boolean, same?: boolean }} [o] few: more hairs than it draws dry; same: its shape is not told of the water
  */
 export function phoneVertex(source, { wet = false, sleek = false, few = false, same = false } = {}) {
 	const own = COUNT_HEAD.replace(/centroid varying vec4 vHs(Up|Down);/g, '').replace(/\bhsFace\b/g, 'hsFaced'); // (the count's own part tells those two; no comment may be asked for here, a build drops them)
 	const body = STRAND_BODY.replace('#include <lights_fragment_begin>', '').replace(/\bnormal = /g, 'hsOut1 = ').replace(/\bvViewPosition\b/g, 'hsEye1');
-	const head = atCorner(COUNT_VERTEX, ('float hsLess;' + (same ? asDry(STRAND_VERTEX, wet) : STRAND_VERTEX)).replace(BENT, () => UNSEEN + FEWER + BENT).replace(' * pixel)) * stay;', ' * pixel)) * stay * hsLess;'), HEAD, STRAND_HEAD, own);
+	const head = atCorner(COUNT_VERTEX, ('float hsLess;' + (same ? asDry(STRAND_VERTEX, wet) : STRAND_VERTEX)).replace(WIDER, '').replace(BENT, () => UNSEEN + FEWER + BENT).replace(' * pixel)) * stay;', ' * pixel)) * stay * hsLess;'), HEAD, STRAND_HEAD, own);
 	return (
 		(sleek ? '#define HS_SLEEK\n#define HS_FEW\n' : (wet && !same) || few ? '#define HS_PLACE\n' : '') +
 		(wet && few ? '#define HS_MORE\n' : '') +

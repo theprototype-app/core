@@ -1,0 +1,1 @@
+- **Bones for a dragon.** A model on four legs with its wings spread gets a skeleton with wing bones: the upper wing, the lower wing, the hand and up to four fingers a side. The wing skin follows them, the back and the legs stay with the body. A model with folded wings is told so in plain words. The AI gives the wing points to `edit_shape` bones in `landmarks`.

@@ -14,6 +14,7 @@
 
 import { heatWeights } from './weightsCore.js';
 import { fourLegBones } from './fourLegs.js';
+import { wantsWings, wingBones } from './wings.js';
 
 export const MAX_BONES = 64;
 export const MAX_CHAIN = 16;
@@ -202,6 +203,12 @@ export function boneListOf(args) {
 		if (args.mouth?.bone !== undefined || args.mouth?.corner !== undefined) return { error: 'mouth: the landmarks mouth and jawTip make it; give only {cut: false} beside them' };
 		const r = /** @type {any} */ (fourLegBones)({ ...p, middle: finite3(p.middle) ? p.middle : p.nose, open: cut });
 		if ('error' in r) return r;
+		// a dragon: the same four legs, and a wing chain on the chest
+		if (wantsWings(p)) {
+			const w = wingBones(p, { forward: r.forward, side: r.side, size: r.size, middle: finite3(p.middle) ? p.middle : p.nose });
+			if ('error' in w) return w;
+			r.bones.push(...w.bones);
+		}
 		list.unshift(...r.bones.map((/** @type {any} */ { name, parent, head, tail, limits, wins }) => ({ name, parent, head, tail, ...(limits ? { limits } : {}), ...(wins ? { first: true } : {}) })));
 		more.extra = Object.fromEntries(r.bones.map((/** @type {any} */ b) => [b.name, Object.fromEntries(Object.entries(b).filter(([k]) => !['name', 'parent', 'head', 'tail', 'limits'].includes(k)))]));
 		if (r.mouth) PRESET.add((more.mouth = { bone: 'Jaw', corner: r.mouth.corner, lip: r.mouth.lip, chin: r.mouth.chin, cut }));

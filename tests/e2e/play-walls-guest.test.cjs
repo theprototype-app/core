@@ -635,14 +635,32 @@ h.run(async () => {
 				30000
 			);
 			// B's walker: in a world (the query world) once one exists for it; before the fix it never does
-			await h
-				.eventually(
-					() => read(B.page),
-					(r) => r.source === 'rapier',
-					`${label}: B's walker stands in a world`,
-					20000
-				)
-				.catch(() => {});
+			// counted in frames B DREW, not in seconds: a loaded machine draws few frames a second, and a fixed 20 s
+			// was red there on every build (the world arrives within some 12 to 16 drawn frames). The time cap is wide
+			// and only ends a page that draws nothing at all.
+			{
+				const FRAMES = 90;
+				const CAP_MS = 120000;
+				await B.page.evaluate(() => {
+					const w = /** @type {any} */ (window);
+					w.__wgFrames = 0;
+					const tick = () => {
+						w.__wgFrames++;
+						requestAnimationFrame(tick);
+					};
+					requestAnimationFrame(tick);
+				});
+				const t0 = Date.now();
+				let frames = 0;
+				let stands = false;
+				while (!stands && frames <= FRAMES && Date.now() - t0 < CAP_MS) {
+					stands = (await read(B.page)).source === 'rapier';
+					frames = await B.page.evaluate(() => /** @type {any} */ (window).__wgFrames);
+					if (!stands) await h.sleep(100);
+				}
+				console.log(`  ${label}: B's walker after ${frames} drawn frames (limit ${FRAMES}), ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+				h.check(stands, `${label}: B's walker stands in a world`);
+			}
 			/** walk with W for `ms` from feet (x, y, z) facing yaw */
 			const walk = async (P, at, y, yaw, ms) => {
 				await P.page.evaluate(

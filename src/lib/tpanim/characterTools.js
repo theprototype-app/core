@@ -400,8 +400,8 @@ function creatureBlocker(root, names, reset, choice, states = true) {
 export async function makeCreature(root, animal) {
 	const { creatureSkin, fitCreature, creatureClipsFor, restMatrices } = await import('./creatureFit.js');
 	const rows = restRowsOf(root.uuid);
-	const { head, legs, F, H } = creatureSkin(root, rows, restMatrices(rows));
-	const fit = fitCreature(rows, { toes: { F, H }, head, legs, animal });
+	const { head, legs, tail, F, H } = creatureSkin(root, rows, restMatrices(rows));
+	const fit = fitCreature(rows, { toes: { F, H }, head, tail, legs, animal });
 	if ('error' in fit) return { error: String(fit.error) };
 	const made = creatureClipsFor(fit, Math.max(Math.abs(root.getWorldScale(new Vector3()).y), 0.001));
 	const { AnimationClip, QuaternionKeyframeTrack, VectorKeyframeTrack } = await import('three');

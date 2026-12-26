@@ -1700,9 +1700,12 @@ export function phoneFragment(source, { wet = false } = {}) {
 	material.roughness = clamp(sqrt(max(vPb.w, 1e-4)), 0.15, 1.0);
 	{
 		// from near a wide hair is three or six that lie side by side: as one it was a flat blade
-		float w1 = 2.0 / max(fwidth(vPd.x), 1e-3), much1 = smoothstep(4.0, 8.0, w1) * (1.0 - HR_WET) * (1.0 - hsFine.z), at1 = vPd.x * 3.1416, seed1 = vPc.w * 150.0;
-		hrPart = 1.0 + much1 * (0.26 * mix(cos(at1 * 1.5 + seed1), cos(at1 * 3.1 + seed1), smoothstep(10.0, 16.0, w1)) + 0.14 * cos(at1 * 2.3 - seed1) - 0.06);
-		material.diffuseColor *= hrPart;
+		float w1 = 2.0 / max(fwidth(vPd.x), 1e-3), much1 = smoothstep(4.0, 8.0, w1) * (1.0 - HR_WET) * (1.0 - hsFine.z);
+		if (much1 > 0.0) {
+			float at1 = vPd.x * 3.1416, seed1 = vPc.w * 150.0;
+			hrPart = 1.0 + much1 * (0.26 * mix(cos(at1 * 1.5 + seed1), cos(at1 * 3.1 + seed1), smoothstep(10.0, 16.0, w1)) + 0.14 * cos(at1 * 2.3 - seed1) - 0.06);
+			material.diffuseColor *= hrPart;
+		}
 	}
 	hrLog = log2(material.diffuseColor);
 	hrHue = material.diffuseColor / max(max(material.diffuseColor.r, material.diffuseColor.g), material.diffuseColor.b);

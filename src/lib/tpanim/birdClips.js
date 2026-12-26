@@ -157,13 +157,15 @@ const both = (loc, name, q) => { loc[name + 'L'] = q; loc[name + 'R'] = mirrored
  * One wing (the left as written, the right mirrored): fold = 0 spread as at rest .. 1 laid along the body; raise = up from
  * the shoulder; sweep = back; twist = front edge up; then the same for forearm, hand and tip.
  */
+const FOLD = { roll: 1.05, upper: 1.25, lower: 2.5, hand: 2.8 };
 function wing(loc, s, M, w) {
 	const k = w.fold ?? 0, side = s === 'L' ? (q) => q : mirrored;
-	loc['WingUpper' + s] = side(qy(1.0 * k + (w.sweep ?? 0)).multiply(qx(-0.2 * k + (w.raise ?? 0))).multiply(qz(w.twist ?? 0)));
-	loc['WingLower' + s] = side(qy(-1.9 * k + (w.elbow ?? 0)).multiply(qx(w.raise2 ?? 0)));
+	// folded: the whole wing is rolled down against the flank (FOLD.roll, about the body's length) and its three parts shut like a Z
+	loc['WingUpper' + s] = side(qx(FOLD.roll * k).multiply(qy(FOLD.upper * k + (w.sweep ?? 0))).multiply(qx(w.raise ?? 0)).multiply(qz(w.twist ?? 0)));
+	loc['WingLower' + s] = side(qy(-FOLD.lower * k + (w.elbow ?? 0)).multiply(qx(w.raise2 ?? 0)));
 	// with no bone for the fingers the hand carries their share too
 	const tip = M.tip ? 0 : 1;
-	loc['WingHand' + s] = side(qy(2.25 * k + (w.wrist ?? 0)).multiply(qx((w.raise3 ?? 0) + tip * (w.raise4 ?? 0))).multiply(qz(w.twist3 ?? 0)));
+	loc['WingHand' + s] = side(qy(FOLD.hand * k + (w.wrist ?? 0)).multiply(qx((w.raise3 ?? 0) + tip * (w.raise4 ?? 0))).multiply(qz(w.twist3 ?? 0)));
 	if (M.tip) loc['WingTip' + s] = side(qy(0.3 * k).multiply(qx(w.raise4 ?? 0)));
 }
 
@@ -271,7 +273,8 @@ function beat(M, f, amount = 1) {
 }
 
 /** a beat takes longer on a larger bird. span in metres */
-const beatTime = (span) => clamp(0.12 + 0.2 * sqrt(max(0, span)), 0.22, 0.8);
+// (span here is wrist to wrist when the model has no tip bone: a gull's 0.6 m gives 0.37 s, 2.7 beats a second)
+const beatTime = (span) => clamp(0.55 * max(0, span) ** 0.8, 0.12, 0.9);
 
 function fly(M, time) {
 	return { name: 'Fly', seconds: time, fps: 60, loop: true, fn: (u) => beat(M, u) };

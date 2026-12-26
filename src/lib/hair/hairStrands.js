@@ -611,6 +611,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	/** the program for wet hair, made beside the drawing when the first water comes; the hair is drawn dry for that long @type {any} */
 	let soaking = null;
 	let ready = false;
+	/** how far curls have gone over to it, 0..1 */
+	let comes = 1;
 	let begun = false;
 	/** @param {any} renderer @param {any} drawnIn @param {any} camera */
 	function programFor(renderer, drawnIn, camera) {
@@ -1471,8 +1473,12 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		if (first) rowsWas.set(rows);
 		texture.needsUpdate = textureWas.needsUpdate = true;
 		reshape(wet);
-		u.hsWet.value = wet;
-		const tenths = Math.min(1, Math.round(wet * 12) / 10);
+		// Dry curls on a phone have a program that knows no water. The one for wet hair can come late, when they are soaked already: they go over to it softly
+		if (!soaking || film || !sameShape(true)) comes = 1;
+		else comes = ready ? Math.min(1, comes + dt / 0.6) : 0;
+		const seen = comes < 1 ? Math.min(wet, Math.max(0.01, wet * comes * comes * (3 - 2 * comes))) : wet;
+		u.hsWet.value = seen;
+		const tenths = Math.min(1, Math.round(seen * 12) / 10);
 		if (goesOver && tenths !== soakedIn) {
 			soakedIn = tenths;
 			if (Math.abs(lockedAt(now) - locked) > 1e-6) {
@@ -1480,17 +1486,17 @@ export function growHair(mesh, holder, hair, tier, heads) {
 				relock();
 			}
 		}
-		if (wetRows) geometry.setIndex(wet > 0.5 ? (small && smallRows ? smallRows : wetRows) : dryRows);
+		if (wetRows) geometry.setIndex(seen > 0.5 ? (small && smallRows ? smallRows : wetRows) : dryRows);
 		const lead = now.soaked > 0 && hung && cutOf(now) === 'bob' ? hung : joined;
 		const gloss = GLOSS[goesOver ? straightCutOf(now) : cutOf(now)] ?? [1, 0.35, 0], ropes = goesOver ? smooth(0.1, 0.3, now.curl) : 0;
 		// the same with any curl: with a shine of their own wet curls were lighter and as busy as dry ones. From a curl of 0.1 on each lock has one broad shine, not thin glints
 		[u.hsGlint.value, u.hsBand.value, u.hsDamp.value] = [gloss[0] * (1 - ropes), gloss[1] + (0.8 - gloss[1]) * ropes, gloss[2]];
-		u.hsSoaked.value = wet * soaks * asCurled(now, (cut) => soakedMost(now.soaked, cut));
+		u.hsSoaked.value = seen * soaks * asCurled(now, (cut) => soakedMost(now.soaked, cut));
 		if (lead !== told) for (let i = 0; i < count; i++) rows[(i * W + R) * 4 + 3] = lead[i];
 		told = lead;
 		u.hsSplit.value = lead === hung ? u.hsSoaked.value : 0;
 		u.hsThread.value = ['bob', 'curly', 'long', 'swept'].includes(cutOf(now)) ? asCurled(now, (cut) => +(cut !== 'bob')) : cutOf(now) === 'crop' ? 3 : 2; // on a bob the thread drew pale blobs at the temple. Without it a wet curl's thin hairs broke into dots
-		u.hsUneven.value = Math.max(0.5 * smooth(0.75, 1, now.curl), 0.45 * wet * smooth(0.45, 0.75, now.curl)); // wet, locks stand apart: two in step drew a diamond beside a face
+		u.hsUneven.value = Math.max(0.5 * smooth(0.75, 1, now.curl), 0.45 * seen * smooth(0.45, 0.75, now.curl)); // wet, locks stand apart: two in step drew a diamond beside a face
 		const tall = height * scale;
 		u.hsTall.value = tall;
 		// wide enough that the coat covers: about ten hairs over every place
@@ -1501,7 +1507,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		else if (!begun || film) dryWaves = 1 - smooth(0.02, 0.8, wet);
 		else if (dryNow) dryWaves = 1; // (its program for wet hair is still being made)
 		else dryWaves += Math.max(-dt / 1.2, Math.min(dt / 1.2, 1 - smooth(0.02, 0.8, wet) - dryWaves)); // the program can come late, when it is soaked already
-		const flat = wavy && !fewDry ? 1 - 0.13 * wet : 1, is = (/** @type {number} */ x) => 1 + (x - 1) * dryWaves;
+		const flat = wavy && !fewDry ? 1 - 0.13 * seen : 1, is = (/** @type {number} */ x) => 1 + (x - 1) * dryWaves;
 		plain = width;
 		wider = wavy && fewDry ? is(1 / wavy.hairs) : 1;
 		u.hsMore.value.set(fewDry || 1e6, soaks === 1 ? 1 - dryWaves : Math.max(0, 2 * curlsHere - 1));

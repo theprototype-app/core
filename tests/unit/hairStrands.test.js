@@ -1273,7 +1273,7 @@ describe("a phone's soaked bob, long cut and curls send fewer hairs", () => {
 				expect(blend[i * 3 + 2] < -0.5 || i % 9 === 0, String(i)).toBe(false);
 				for (const wet of [SOAKED, 0.95, 1]) {
 					// hairShader.js FEWER
-					const much = smooth(0.4, 1, wet) * (curls ? (rand[i * 4 + 3] < 0.3 ? 0.45 : 0.84) : curled ? (rand[i * 4 + 3] < 0.3 ? 0 : 0.78) : rand[i * 4 + 3] < 0.3 ? 0.45 : 0.79), mine = (rand[i * 4] * 13.7 + rand[i * 4 + 2] * 5.3 + rand[i * 4 + 1] * 3.1) % 1;
+					const much = smooth(0.4, 1, wet) * (curls ? (rand[i * 4 + 3] < 0.3 && blend[i * 3 + 2] > 0.85 ? 0.45 : 0.84) : curled ? (rand[i * 4 + 3] < 0.3 ? 0 : 0.78) : rand[i * 4 + 3] < 0.3 ? 0.45 : 0.79), mine = (rand[i * 4] * 13.7 + rand[i * 4 + 2] * 5.3 + rand[i * 4 + 1] * 3.1) % 1;
 					expect((mine - much * 1.15) / 0.1 + 1 + 0.5 * much, String(i)).toBeLessThanOrEqual(0);
 				}
 			}

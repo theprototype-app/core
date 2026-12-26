@@ -643,6 +643,9 @@ const STRAND_BODY = /* glsl */ `
 	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.15 * hrWet)) * (1.0 - 0.52 * hrWet);
 	#endif
 	if (hrWet > 0.0) shade = mix(shade, vec3(dot(shade, vec3(0.3, 0.59, 0.11))), 0.45 * hsDamp * hrWet) * (1.0 - hsDamp * hrWet); // water takes light and colour
+	#if defined( TP_HAIR_COUNT ) && ! defined( HS_DRY )
+	if (hrWet > 0.0) shade *= mix(vec3(1.0), vec3(0.72, 0.6, 0.56), hrWet * hsCurls * smoothstep(0.12, 0.4, light)); // the grey in it made soaked blond curls olive, and as light as dry ones
+	#endif
 	shade = mix(shade, hsSkin * (1.0 - 0.22 * hrWet), vHsF); // wet skin is darker too
 #if defined( TP_HAIR_COUNT ) && ! defined( HS_PHONE_WET ) && ! defined( HS_DRY )
 	if (hrWet > 0.0) shade *= 1.0 + 0.42 * hrWet * hsGrain();
@@ -976,7 +979,7 @@ vec3 hsOut(float g) {
 uniform vec2 hsMore; // a phone's long hair (hairStrands.js WAVY): this many hairs are there dry, and how much of the others the water has brought
 #endif
 #ifdef HS_APART
-uniform vec2 hsPiece; // corners in a piece, less one, and how many places apart
+uniform vec2 hsPiece; // corners in a piece, less one, and how many places apart (under 0: all its corners, not only those a dry head keeps)
 uniform vec3 hsFine; // which share of its hairs a phone draws, how softly that ends, how fine they are
 // a phone's hairs have few corners. A guide has a place between every two of them, and every other hair takes that one: beside each other they never bend on one line
 float hsApart(float row) { return row > 0.5 && row < hsView.y - 0.5 && fract(aRand.y * 7.7 + aRand.w * 3.1) < 0.5 ? 1.0 : 0.0; }
@@ -989,13 +992,15 @@ void hsStrand() {
 	// soaked it has fewer corners: hair by hair some of them go onto the one before, and once all have, they are not sent
 	float hsRow = fract(aRand.x * 17.3 + aRand.z * 9.1) < hsMore.y * 1.01 ? position.z : position.y;
 	hsRow -= hsApart(hsRow);
+	float piece2 = fract(aPlace) * 4.0; // soaked curls beside a face are sent in two halves (hairStrands.js clumped)
+	if (piece2 > 0.5 && hsPiece.y < 0.0) hsRow = min(floor(piece2 - 0.5) * hsPiece.x + position.y * 0.5, hsView.y);
 #else
 #ifdef HS_APART
 	float hsRow = position.y - hsApart(position.y);
 	// a fine head's hairs that make its outline are sent in pieces, and bend at every place
 	float piece1 = fract(aPlace) * 4.0;
 	if (piece1 > 0.5) {
-		hsRow = floor(min((floor(piece1 - 0.5) * hsPiece.x + aCorner) * hsPiece.y, hsView.y) + 0.5);
+		hsRow = floor(min((floor(piece1 - 0.5) * hsPiece.x + (hsPiece.y < 0.0 ? position.y * 0.5 : aCorner)) * abs(hsPiece.y), hsView.y) + 0.5);
 		if (hsPiece.y > 1.5) hsRow -= hsApart(hsRow);
 	}
 #else
@@ -1576,7 +1581,7 @@ const UNSEEN = /* glsl */ `	if (!fine && hsThread > 2.5 && hsWet > 0.0) {
  * wetter. Each goes by narrowing, asked before it is bent. The hair that carries a lock's line stays, and more of the bed: it keeps the scalp shut.
  * Waves keep the whole bed and more of the rest: with 30 of 100, as the others, the neck showed through them. Curls (hsView.y: they have the most corners) keep 30, wider ones */
 const FEWER = /* glsl */ `	hsLess = 1.0;
-	if (hsWet > 0.8 && hsCurls > 0.99 && (fine ? aRand.z > 0.1 : aRand.x > 0.94 && dot(aLock.xyz, aLock.xyz) >= 1e-12)) { // (strays of soaked curls: none is drawn, so none is bent)
+	if (hsWet > 0.8 && hsCurls > 0.99 && (fine || aRand.x > 0.94 && dot(aLock.xyz, aLock.xyz) >= 1e-12)) { // (strays of soaked curls: none is drawn, so none is bent. Nor a short one: the last few were ticks on a forehead)
 		hsGone = true;
 		hsP = start;
 		hsT = hsN = up;
@@ -1584,7 +1589,7 @@ const FEWER = /* glsl */ `	hsLess = 1.0;
 		return;
 	}
 	if (!fine && hsThread < 1.5 && hsWet > 0.0 && !(dot(aLock.xyz, aLock.xyz) < 1e-12 && hsWet > 0.3)) {
-		float much1 = smoothstep(0.4, 1.0, hsWet) * (hsView.y > 80.0 ? (aRand.w < 0.3 ? 0.45 : 0.84) : hsForm.z > 0.0 ? (aRand.w < 0.3 ? 0.0 : 0.78) : aRand.w < 0.3 ? 0.45 : 0.79), mine1 = fract(aRand.x * 13.7 + aRand.z * 5.3 + aRand.y * 3.1);
+		float much1 = smoothstep(0.4, 1.0, hsWet) * (hsView.y > 80.0 ? (aRand.w < 0.3 && aBlend.z > 0.85 ? 0.45 : 0.84) : hsForm.z > 0.0 ? (aRand.w < 0.3 ? 0.0 : 0.78) : aRand.w < 0.3 ? 0.45 : 0.79), mine1 = fract(aRand.x * 13.7 + aRand.z * 5.3 + aRand.y * 3.1);
 		hsLess = clamp((mine1 - much1 * 1.15) / 0.1 + 1.0 + 0.5 * much1, 0.0, 1.0);
 		if (hsLess <= 0.0) {
 			hsGone = true;

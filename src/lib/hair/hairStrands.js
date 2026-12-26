@@ -1026,11 +1026,18 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	};
 	/** a soaked bob, long cut or curls: made when the first water comes @type {boolean | null} */
 	let curled = null;
+	const halves = tier === 'phone' && D > 41;
 	const clumped = () => {
 		const w = lists?.whole;
 		if (!lists || !w) return;
 		curled = u.hsForm.value.z > 0;
 		lists.places = seenClumped(N, w.aLock.array, w.aBlend.array, w.aRand.array, curled, D > 41);
+		if (halves) {
+			// beside a face a wet lock hangs alone and shows every corner: the hairs of those locks are sent in two halves, with twice the corners. Those of the edge first, then the upper ones
+			const [blend, rand] = [w.aBlend.array, w.aRand.array], edge = (/** @type {number} */ o) => blend[o * 3 + 2] < 0.95;
+			const beside = new Set(lists.places.filter((o) => edge(o) && blend[o * 3 + 2] > -0.5).map((o) => rand[o * 4 + 1]));
+			lists.places = lists.places.flatMap((o) => (blend[o * 3 + 2] > -0.5 && beside.has(rand[o * 4 + 1]) && (edge(o) || rand[o * 4 + 3] >= 0.3) ? [o + 0.25, o + 0.5] : [o]));
+		}
 		lists.some = listOf(w, lists.places);
 	};
 	if (tier !== 'pc' && !crop && ['bob', 'long', 'swept', 'curly'].includes(cutOf(hair))) {
@@ -2034,6 +2041,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		if (nextList) {
 			for (const name in nextList) geometry.setAttribute(name, nextList[name]);
 			delete /** @type {any} */ (geometry)._maxInstanceCount; // three keeps the first list's length as the most it draws: of a longer one the last part was missing
+			if (halves) isSoaked ? u.hsPiece.value.set(D - 1, -1) : u.hsPiece.value.set(bends.length - 1, apartBy);
 			if (fewRows) geometry.setIndex(isSoaked ? fewRows : manyRows);
 		}
 		nextList = null;

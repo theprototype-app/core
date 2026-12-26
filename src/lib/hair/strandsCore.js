@@ -498,7 +498,7 @@ export function seenClumped(count, lock, blend, rand, curled, curls = false) {
 	for (let i = 0; i < count; i++) {
 		const bed = rand[i * 4 + 3] < 0.3, line = lock[i * 4] ** 2 + lock[i * 4 + 1] ** 2 + lock[i * 4 + 2] ** 2 < 2e-12;
 		if (blend[i * 3 + 2] >= -0.5 && !line) {
-			const much = soaked * (curls ? (bed ? 0.45 : 0.84) : curled ? (bed ? 0 : 0.78) : bed ? 0.45 : 0.79), luck = (rand[i * 4] * 13.7 + rand[i * 4 + 2] * 5.3 + rand[i * 4 + 1] * 3.1) % 1;
+			const much = soaked * (curls ? (bed && blend[i * 3 + 2] > 0.85 ? 0.45 : 0.84) : curled ? (bed ? 0 : 0.78) : bed ? 0.45 : 0.79), luck = (rand[i * 4] * 13.7 + rand[i * 4 + 2] * 5.3 + rand[i * 4 + 1] * 3.1) % 1;
 			// (a little room, a phone counts less finely)
 			if (luck > 0.001 && luck < 0.999 && (luck - much * 1.15) / 0.1 + 1 + 0.5 * much < -0.02) continue;
 		}

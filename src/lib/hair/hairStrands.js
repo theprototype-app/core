@@ -1001,7 +1001,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	// A phone's crop has its nape's hairs painted on the skin, and soaked it leaves out many that lie under others (hairShader.js `none`, hsThread): sent all the same, each was worked out for nothing.
 	// So there are two shorter lists, dry and soaked, of those that may be drawn, each with its place in the long one: how it thins out with distance stays the same
 	// (a third for hair without any water: over the fade some of the long ones do not grow, hairShader.js back1)
-	/** @type {{ whole: Record<string, any>, all: Record<string, any>, some: Record<string, any>, most: Record<string, any>, fine?: Record<string, any>, pieces?: number[], dry: number[], places: number[], bare: number[] } | null} */
+	/** @type {{ whole: Record<string, any>, all: Record<string, any>, some: Record<string, any>, through?: Record<string, any>, drenched?: number[], most: Record<string, any>, fine?: Record<string, any>, pieces?: number[], dry: number[], places: number[], bare: number[] } | null} */
 	let lists = null;
 	/** the one of them to draw from the next picture on @type {Record<string, any> | null} */
 	let nextList = null;
@@ -1027,21 +1027,27 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	/** a soaked bob, long cut or curls: made when the first water comes @type {boolean | null} */
 	let curled = null;
 	const halves = tier === 'phone' && D > 41;
+	const DRENCHED = 0.98;
+	/** was that list made for full curls? Only of those the short hairs and the strays go (hairShader.js FEWER) */
+	let allCurls = false;
 	const clumped = () => {
 		const w = lists?.whole;
 		if (!lists || !w) return;
 		curled = u.hsForm.value.z > 0;
 		lists.places = seenClumped(N, w.aLock.array, w.aBlend.array, w.aRand.array, curled, D > 41);
-		if (halves) {
-			// beside a face a wet lock hangs alone and shows every corner: its hairs that are drawn, wide lowest ones too (they make its outline), are sent in two halves, with twice the corners
-			const [blend, rand, guide, root] = ['aBlend', 'aRand', 'aGuide', 'aRoot'].map((k) => w[k].array);
-			const split = new Set(seenClumped(N, w.aLock.array, blend, rand, curled, true, 1).filter((o) => {
-				const g = guide[o * 4];
-				return blend[o * 3 + 2] > -0.5 && (local(guideAt[g * 3] + root[o * 4], guideAt[g * 3 + 1] + root[o * 4 + 1], guideAt[g * 3 + 2] + root[o * 4 + 2]).z - mid.z) / size.z > 0.1;
-			}));
-			lists.places = lists.places.flatMap((o) => (split.has(o) ? [o + 0.25, o + 0.5] : [o]));
-		}
 		lists.some = listOf(w, lists.places);
+		if (!halves) return;
+		// Soaked through, curls have a list of just those that are drawn: no short ones, no strays. That pays for the hairs that grow at the front: beside a face a wet lock hangs
+		// alone and shows every corner, so they are sent in two halves, with twice the corners. The wide lowest ones too, they make its outline
+		const [blend, rand, guide, root, lock] = ['aBlend', 'aRand', 'aGuide', 'aRoot', 'aLock'].map((k) => w[k].array);
+		allCurls = u.hsCurls.value > 0.99;
+		lists.drenched = seenClumped(N, lock, blend, rand, curled, true, DRENCHED - 0.01).flatMap((o) => {
+			const short = blend[o * 3 + 2] < -0.5;
+			if (allCurls && (short || (rand[o * 4] > 0.9401 && lock[o * 4] ** 2 + lock[o * 4 + 1] ** 2 + lock[o * 4 + 2] ** 2 > 2e-12))) return [];
+			const g = guide[o * 4], z = local(guideAt[g * 3] + root[o * 4], guideAt[g * 3 + 1] + root[o * 4 + 1], guideAt[g * 3 + 2] + root[o * 4 + 2]).z;
+			return !short && (z - mid.z) / size.z > 0.1 ? [o + 0.25, o + 0.5] : [o];
+		});
+		lists.through = listOf(w, lists.drenched);
 	};
 	if (tier !== 'pc' && !crop && ['bob', 'long', 'swept', 'curly'].includes(cutOf(hair))) {
 		const whole = wholeOf();
@@ -1104,7 +1110,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			if (a.array !== from) for (let o = 0; o < N; o++) for (let k = 0; k < a.itemSize; k++) a.array[o * a.itemSize + k] = from[order[o] * a.itemSize + k];
 			a.needsUpdate = true;
 			if (lists)
-				for (const [list, which] of /** @type {[Record<string, any>, number[]][]} */ ([[lists.most, lists.bare], [lists.some, lists.places], [lists.fine ?? lists.whole, lists.pieces ?? []]]))
+				for (const [list, which] of /** @type {[Record<string, any>, number[]][]} */ ([[lists.most, lists.bare], [lists.some, lists.places], [lists.through ?? lists.whole, lists.drenched ?? []], [lists.fine ?? lists.whole, lists.pieces ?? []]]))
 					if (list !== lists.whole) {
 						which.forEach((o, i) => { for (let k = 0; k < a.itemSize; k++) list[name].array[i * a.itemSize + k] = a.array[Math.floor(o) * a.itemSize + k]; });
 						list[name].needsUpdate = true;
@@ -1115,7 +1121,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	};
 	/** @param {number} many of all hairs @returns {number} how many of the list in use that is */
 	const inList = (many) => {
-		const now1 = geometry.attributes.aPlace, list = !lists || now1 === lists.whole.aPlace ? null : now1 === lists.fine?.aPlace ? (lists.pieces ?? null) : now1 === lists.all.aPlace ? lists.dry : now1 === lists.most.aPlace ? lists.bare : lists.places;
+		const now1 = geometry.attributes.aPlace, list = !lists || now1 === lists.whole.aPlace ? null : now1 === lists.fine?.aPlace ? (lists.pieces ?? null) : now1 === lists.through?.aPlace ? (lists.drenched ?? null) : now1 === lists.all.aPlace ? lists.dry : now1 === lists.most.aPlace ? lists.bare : lists.places;
 		if (!list) return many;
 		let [a, b] = [0, list.length];
 		while (a < b) {
@@ -2015,7 +2021,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 				if (soaked && !crop && curled !== u.hsForm.value.z > 0 && geometry.attributes.aPlace === lists.whole.aPlace) clumped();
 				const list = renderer.isWebGPURenderer ? lists.whole : soaked && (crop || curled === u.hsForm.value.z > 0) ? lists.some : u.hsWet.value > 0 && (crop || !dryNow) ? lists.all : fineness > (pieces > 1 && !crop ? 0.5 : 0) && u.hsWet.value === 0 ? fineList() : lists.most;
 				isSoaked = list === lists.some && list !== lists.whole;
-				nextList = geometry.attributes.aPlace === list.aPlace ? null : list;
+				const sent = isSoaked && lists.through && u.hsCurls.value > 0.99 === allCurls && u.hsWet.value >= DRENCHED ? lists.through : list;
+				nextList = geometry.attributes.aPlace === sent.aPlace ? null : sent;
 			}
 			drawn = inList(sentAt(keep * u.hsFine.value.x, N, napes));
 			const big = (u.hsTall.value * u.hsView.value.x) / v3.distanceTo(around.center);
@@ -2044,7 +2051,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		if (nextList) {
 			for (const name in nextList) geometry.setAttribute(name, nextList[name]);
 			delete /** @type {any} */ (geometry)._maxInstanceCount; // three keeps the first list's length as the most it draws: of a longer one the last part was missing
-			if (halves) isSoaked ? u.hsPiece.value.set(D - 1, -1) : u.hsPiece.value.set(bends.length - 1, apartBy);
+			if (halves) nextList === lists?.through ? u.hsPiece.value.set(D - 1, -1) : u.hsPiece.value.set(bends.length - 1, apartBy);
 			if (fewRows) geometry.setIndex(isSoaked ? fewRows : manyRows);
 		}
 		nextList = null;

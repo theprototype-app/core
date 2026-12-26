@@ -19,7 +19,8 @@ import { get, writable } from 'svelte/store';
 import { scenePost } from '$lib/scenePost';
 import { objectsGroup, TControls, selectedObject, selectedObjects, pokeScene } from '../stores/sceneStore.js';
 import { sendObjects } from './commandsHandler.svelte';
-import { recordObjectPresence, recordEntry, registerHistoryKind } from '$lib/history';
+import { recordObjectPresence, recordEntry } from '$lib/history';
+import { registerHistoryKind } from '$lib/historyKinds';
 // 17-D2: the .mtl texture path reuses the app's own downscale-to-dataURL step.
 // STATIC on purpose — a lazy import of it from here never settled in dev, and
 // materialsHandler does not import fileHandler, so this closes no cycle.

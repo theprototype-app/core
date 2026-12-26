@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { writable, get } from 'svelte/store';
 import { globalScene, objectsGroup, selectedObject, pokeScene } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
-import { recordObjectPresence, recordEntry, registerHistoryKind } from './history';
+import { recordObjectPresence, recordEntry } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { drawMode, drawTool, drawColor, drawSize } from './drawMode';
 import {
 	SPLINE_DEFAULTS,

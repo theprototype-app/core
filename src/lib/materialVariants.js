@@ -5,7 +5,8 @@
 import { get } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
-import { registerHistoryKind, registerHistoryMerge, recordEntry, sameJson, beginHistoryBatch, endHistoryBatch, historyBatchOpen } from './history';
+import { recordEntry, sameJson, beginHistoryBatch, endHistoryBatch, historyBatchOpen } from './history';
+import { registerHistoryKind, registerHistoryMerge } from './historyKinds';
 import { withWireBatch } from './wireBatch';
 import { materialsPayload } from './materialsHandler';
 import { replaceMaterials } from './materialPresets';

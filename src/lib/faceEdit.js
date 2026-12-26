@@ -41,7 +41,6 @@ import {
 } from './triFrameEdit';
 import { peers, showToast } from '../stores/appStore';
 import {
-	registerHistoryKind,
 	recordEntry,
 	retractEntry,
 	recordObjectPresence,
@@ -50,6 +49,7 @@ import {
 	endHistoryBatch,
 	undoStack
 } from './history';
+import { registerHistoryKind } from './historyKinds';
 // STORED topology (phase 1). meshTopology imports nothing — no cycle to worry about.
 import {
 	readStoredFaces,

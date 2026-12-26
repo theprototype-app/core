@@ -3,7 +3,8 @@
 // registerHistoryKind, so nothing in history's import subtree may reach it — only the setting's
 // component (and the debug hook) import it, which is the rule CLAUDE.md states for flowGraphs/joints.
 import { get } from 'svelte/store';
-import { recordEntry, registerHistoryKind } from '../history';
+import { recordEntry } from '../history';
+import { registerHistoryKind } from '../historyKinds';
 import { setScenePhysics, scenePhysicsState_ } from '../scenePhysics';
 
 registerHistoryKind('simonload', (/** @type {any} */ entry, /** @type {any} */ state) => {

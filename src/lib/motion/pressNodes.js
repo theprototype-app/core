@@ -147,6 +147,10 @@ registerParkHook(() => {
 	if (!lifted.length) return null;
 	return () => {
 		for (const [m, c, i] of lifted) {
+			// a save holds this for many frames: what a tick wrote (or let go of) since is newer than the glow lifted
+			// then, and putting that back made it the authored glow, lit for good
+			const r = recs.get(m);
+			if (!r || r.written !== c || r.writtenIntensity !== i) continue;
 			m.emissive.setHex(c);
 			m.emissiveIntensity = i;
 		}

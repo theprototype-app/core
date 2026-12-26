@@ -1613,6 +1613,7 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 		try {
 			const m = await import('./peerScenes');
 			m.resyncRoomPeers();
+			await (await import('./physics')).arriveInScene();
 		} catch {}
 		return true;
 	} finally {

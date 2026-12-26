@@ -60,7 +60,14 @@ const sample = (page) =>
 			wasmMB: inst.map((/** @type {any} */ i) =>
 				i.mem ? Math.round((i.mem.buffer.byteLength / 1048576) * 10) / 10 : -1
 			),
-			q: q ? { colliders: q.worldColliders, bodies: q.bodies, steps: q.steps } : null,
+			// the scene's own colliders: the walker's capsule is one more in the same world, there from its first step on
+			q: q ? { colliders: q.colliders, bodies: q.bodies, steps: q.steps } : null,
+			// this page steps the scene itself: its player stands in that world, and there is no query world
+			own: (() => {
+				/** @type {any} */ let on;
+				s.physics.simulating.subscribe((/** @type {any} */ v) => (on = v))();
+				return on ? (s.physics.playerWorldRuntime({ ask: false })?.world.colliders.len() ?? 0) : null;
+			})(),
 			locked
 		};
 	});
@@ -127,7 +134,8 @@ h.run(async () => {
 	const rounds = [];
 	for (let i = 1; i <= 5; i++) {
 		await B.page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
-		await B.page.waitForTimeout(1500);
+		// the first Play loads rapier: walk once its world is there
+		await h.eventually(() => sample(B.page), (/** @type {any} */ s) => !!s.q, `Play ${i}: B has a query world`, 15000);
 		await B.page.keyboard.down('KeyW');
 		await B.page.waitForTimeout(1000);
 		await B.page.keyboard.up('KeyW');
@@ -186,7 +194,7 @@ h.run(async () => {
 		// a loaded slot lands the hop late: walk again until the query world is there (the wait is logged, 15 s at most)
 		let s = await sample(B.page);
 		const t0 = Date.now();
-		while (!s.q && Date.now() - t0 < 15000) {
+		while (!s.q && s.own === null && Date.now() - t0 < 15000) {
 			await B.page.keyboard.down('KeyW');
 			await B.page.waitForTimeout(500);
 			await B.page.keyboard.up('KeyW');
@@ -196,8 +204,8 @@ h.run(async () => {
 		hops.push(s);
 	}
 	h.check(
-		hops[0].q?.colliders === 2 && hops[1].q?.colliders === cols[0],
-		`a hop rebuilds the query world for the scene it lands in (Hub ${hops[0].q?.colliders} = the ground, Arena ${hops[1].q?.colliders} = ${cols[0]})`
+		(hops[0].q?.colliders === 1 || hops[0].own >= 1) && hops[1].own === null && hops[1].q?.colliders === cols[0],
+		`a hop gives the walls of the scene it lands in (Hub ${hops[0].q ? hops[0].q.colliders : 'run by B itself, ' + hops[0].own} = the ground, Arena ${hops[1].own === null ? hops[1].q?.colliders : 'run by B itself, ' + hops[1].own} = ${cols[0]}, followed)`
 	);
 	h.check(
 		hops.every((s) => s.rapier === 1),

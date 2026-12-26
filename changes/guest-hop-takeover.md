@@ -1,0 +1,1 @@
+- **A guest who visits another scene and comes back** no longer takes the game over from the host, and has floor and walls.

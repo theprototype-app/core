@@ -56,10 +56,10 @@ function animalOf(joints, head) {
  * Skin points of the front and hind toe bones and of the head at rest, in the model's own space: where its paws end and touch
  * the ground, how long its face is, and how its front legs are drawn.
  * @param {any} root @param {any[]} rows @param {Matrix4[]} rest each row's rest matrix in the model's space
- * @returns {{F: number[][], H: number[][], head: number[][], legs: Record<string, import('./legSkin.js').LegSkin>}}
+ * @returns {{F: number[][], H: number[][], head: number[][], tail: number[][], legs: Record<string, import('./legSkin.js').LegSkin>}}
  */
 export function creatureSkin(root, rows, rest) {
-	const out = { F: /** @type {number[][]} */ ([]), H: /** @type {number[][]} */ ([]), head: /** @type {number[][]} */ ([]) };
+	const out = { F: /** @type {number[][]} */ ([]), H: /** @type {number[][]} */ ([]), head: /** @type {number[][]} */ ([]), tail: /** @type {number[][]} */ ([]) };
 	/** @type {Record<string, import('./legSkin.js').LegSkin>} */
 	const legs = { L: { points: [], weights: [], triangles: [] }, R: { points: [], weights: [], triangles: [] } };
 	const at = new Map(rows.map((r, i) => [r.name, i]));
@@ -94,9 +94,9 @@ export function creatureSkin(root, rows, rest) {
 			}
 			let best = 0;
 			for (let k = 1; k < 4; k++) if (weight.getComponent(i, k) > weight.getComponent(i, best)) best = k;
-			const name = names[index.getComponent(i, best)], to = /^(Head|Jaw)$/.test(name) ? 'head' : /^([FH])Toe[LR]$/.exec(name)?.[1];
+			const name = names[index.getComponent(i, best)], to = /^(Head|Jaw)$/.test(name) ? 'head' : /^Tail\d/.test(name) ? 'tail' : /^([FH])Toe[LR]$/.exec(name)?.[1];
 			if (!to) continue;
-			out[/** @type {'F' | 'H' | 'head'} */ (to)].push(place(i));
+			out[/** @type {'F' | 'H' | 'head' | 'tail'} */ (to)].push(place(i));
 		}
 		const order = mesh.geometry.index, corners = order ? order.count : spot.count;
 		for (let t = 0; t + 2 < corners; t += 3) {
@@ -108,12 +108,31 @@ export function creatureSkin(root, rows, rest) {
 	return { ...out, legs };
 }
 
+/** how thick the tail is round the far end of each link: nearly the farthest skin, a stray point or two left out. @param {Vector3[]} joints @param {Vector3[]} skin @returns {number[]} */
+function tailThick(joints, skin) {
+	/** @type {number[][]} */
+	const far = joints.map(() => []);
+	const v = new Vector3(), w = new Vector3();
+	for (const p of skin) {
+		let best = Infinity, at = 0;
+		joints.forEach((a, i) => {
+			const b = joints[i + 1] ?? a, along = v.subVectors(b, a), t = Math.min(1, Math.max(0, w.subVectors(p, a).dot(along) / (along.lengthSq() || 1))), d = w.addScaledVector(along, -t).length();
+			if (d < best) (best = d), (at = Math.min(joints.length - 1, Math.round(i + t)));
+		});
+		// behind the last joint the tail goes on: how far out from its line, not how far away
+		if (at === joints.length - 1 && at) { const line = v.subVectors(joints[at], joints[at - 1]).normalize(); w.subVectors(p, joints[at]); best = w.addScaledVector(line, -w.dot(line)).length(); }
+		far[at].push(best);
+	}
+	const thick = far.map((q) => q.sort((a, b) => a - b)[Math.floor(q.length * 0.98)] ?? 0);
+	return joints.map((_, i) => Math.max(thick[i], thick[Math.min(i + 1, thick.length - 1)])); // a link lies as high as its thicker end
+}
+
 /**
  * Measure an animal in the scene.
  * @param {RestRow[]} rows
- * @param {{toes?: Record<string, number[][]>, head?: number[][], legs?: Record<string, import('./legSkin.js').LegSkin>, animal?: string}} [opts] toes = skin points of each front / hind toe bone ({F, H}) in the model's
+ * @param {{toes?: Record<string, number[][]>, head?: number[][], tail?: number[][], legs?: Record<string, import('./legSkin.js').LegSkin>, animal?: string}} [opts] toes = skin points of each front / hind toe bone ({F, H}) in the model's
  *   own space: the lowest is the ground, the foremost is where a paw ends. Without them the ground is the model's y = 0
- *   head = skin points of the head and jaw, the same way; legs = the skin of the front legs ({L, R}), points in the model's own space: how a straight leg is drawn; animal = which one it moves like (ANIMALS), without it its body decides
+ *   head = skin points of the head and jaw, the same way; tail = of the tail, so it lies on the ground and not in it; legs = the skin of the front legs ({L, R}), points in the model's own space: how a straight leg is drawn; animal = which one it moves like (ANIMALS), without it its body decides
  * @returns {{M: any, animal: string, rows: RestRow[], rest: Matrix4[], links: Map<string, {row: number, from: string | null}>, back: Matrix4} | {error: string}} back = the maker's frame into the model's own space
  */
 export function fitCreature(rows, opts = {}) {
@@ -170,6 +189,7 @@ export function fitCreature(rows, opts = {}) {
 		const skin = /** @type {Record<string, import('./legSkin.js').LegSkin>} */ (opts.legs)[s];
 		return { skin: { ...skin, points: skin.points.map((p) => flat(new Vector3().fromArray(p).applyMatrix4(frame))) }, joints: [...LEG.map((p) => flat(M.J['F' + p + s].p)), flat(M.tip['F' + s])] };
 	}), M.style.walkLine);
+	M.tailThick = tailThick(M.tail.map((/** @type {string} */ n) => M.J[n].p), (opts.tail ?? []).map((p) => new Vector3().fromArray(p).applyMatrix4(frame)));
 	return { M, animal, rows, rest, links, back: frame.clone().invert() };
 }
 

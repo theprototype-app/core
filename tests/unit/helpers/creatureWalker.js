@@ -34,12 +34,19 @@ export const ANIMALS = {
 		rows: rows([[0.15, 0.325, 0.04], [0.116, 0.226, 0.048], [0.135, 0.116, 0.044], [0.135, 0.045, 0.043]], [[-0.2, 0.325, 0.04], [-0.138, 0.23, 0.052], [-0.24, 0.132, 0.047], [-0.222, 0.045, 0.046]],
 			[['Root', null, -0.02, 0.36, 0], ['Hips', 'Root', -0.11, 0.375, 0], ['Spine', 'Root', -0.11, 0.375, 0], ['Chest', 'Spine', 0.02, 0.378, 0], ['Neck', 'Chest', 0.185, 0.372, 0], ['Neck2', 'Neck', 0.255, 0.432, 0], ['Head', 'Neck2', 0.318, 0.492, 0]],
 			[[-0.262, 0.372], [-0.33, 0.352], [-0.405, 0.3], [-0.48, 0.262], [-0.56, 0.262]])
+	},
+	// a horse's skeleton: short upper legs, long below, no hock to fold away. It moves like a wolf
+	horse: {
+		like: 'wolf', scale: 3.4, toes: paws([0.165, 0.012], [-0.141, 0.012], 0.04), nose: [0.42, 0.45],
+		rows: rows([[0.136, 0.33, 0.038], [0.118, 0.265, 0.043], [0.13, 0.141, 0.04], [0.13, 0.044, 0.04]], [[-0.162, 0.354, 0.035], [-0.118, 0.28, 0.044], [-0.192, 0.165, 0.04], [-0.177, 0.044, 0.04]],
+			[['Root', null, -0.013, 0.401, 0], ['Hips', 'Root', -0.091, 0.401, 0], ['Spine', 'Root', -0.091, 0.401, 0], ['Chest', 'Spine', 0.016, 0.401, 0], ['Neck', 'Chest', 0.141, 0.401, 0], ['Neck2', 'Neck', 0.188, 0.441, 0], ['Head', 'Neck2', 0.28, 0.522, 0]],
+			[[-0.224, 0.401], [-0.259, 0.38], [-0.28, 0.309], [-0.286, 0.23]])
 	}
 };
 
 /** @param {string} name @param {(graph: any) => any} [change] the graph as an older scene has it */
 export function animal(name, change = (g) => g) {
-	const a = ANIMALS[name], fit = /** @type {any} */ (fitCreature(a.rows, { toes: a.toes, animal: name }));
+	const a = ANIMALS[name], fit = /** @type {any} */ (fitCreature(a.rows, { toes: a.toes, animal: a.like ?? name }));
 	if (fit.error) throw new Error(fit.error);
 	const made = creatureClipsFor(fit, a.scale), root = new THREE.Object3D();
 	const nodes = a.rows.map((/** @type {any} */ r) => Object.assign(new THREE.Object3D(), { name: r.name }));

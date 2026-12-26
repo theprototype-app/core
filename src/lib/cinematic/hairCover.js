@@ -247,7 +247,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 		const grow = smoothstep(0, 0.3, t).mul(radius).toVar();
 		const linger = select(fine, 0, wet.mul(0.5).mul(smoothstep(0, 0.3, t))).toVar(); // (hairShader.js)
 		const lies = (/** @type {any} */ wave) => { const out1 = outWay.mul(dot(wave, outWay)).toVar(); return select(open.greaterThanEqual(1), wave, wave.sub(out1).mul(mix(wet.mul(0.6).add(1), 1, open)).add(out1.mul(open))); }; // (hairShader.js hsLies)
-		const swung = lies(s1.mul(cos(turn).sub(cos(seed))).add(s2.mul(sin(turn).sub(sin(seed)))).mul(grow).toVar()).add(T1.mul(reach).mul(linger).mul(sin(turn.mul(2))).div(turns.mul(12.5664))).toVar();
+		const swung = lies(s1.mul(cos(turn).sub(cos(seed))).add(s2.mul(sin(turn).sub(sin(seed)))).mul(grow).toVar()).add(T1.mul(reach).mul(linger).mul(select(turns.greaterThan(1e-3), sin(turn.mul(2)).div(max(turns, 1e-3).mul(12.5664)), 0))).toVar();
 		const into = clamp(offSkin, tall.mul(0.003), tall.mul(high.mul(0.014).add(0.006))).sub(offSkin).sub(dot(swung, outWay)).toVar();
 		const soft = min(grow.mul(open).mul(0.3), tall.mul(0.012)).toVar();
 		const slid = select(fine.or(thread.greaterThanEqual(1.5)).or(skullWide.w.lessThanEqual(0)), float(0), into.add(sqrt(into.mul(into).add(soft.mul(soft)))).mul(0.5).mul(skullWide.w).mul(smoothstep(0, 0.08, t))).toVar();

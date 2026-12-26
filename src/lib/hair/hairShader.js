@@ -1648,8 +1648,9 @@ export function phoneFragment(source, { wet = false } = {}) {
 	hrLog = log2(material.diffuseColor);
 	hrHue = material.diffuseColor / max(max(material.diffuseColor.r, material.diffuseColor.g), material.diffuseColor.b);
 	#ifdef HS_PHONE_WET
-	if (vPe.w < 0.0 && hsGlint < 1.0) { // (hsGrain) the wide hair that carries a wet curl is many hairs side by side
-		hrGrain = (1.0 - hsGlint) * (1.0 - smoothstep(0.18, 0.4, fwidth(vPd.x))) * (0.6 * sin((vPd.x + 0.16 * sin(4.0 * vPd.x)) * 13.0 + 1.0) + 0.4 * sin(vPd.x * 7.3 + 4.0));
+	if (hsGlint < 1.0) { // (hsGrain) a phone's wet curls are few and wide hairs: each is many side by side. Its tilt of shine is its own, and so are its strands
+		float own1 = 60.0 * vPc.w;
+		hrGrain = (1.0 - hsGlint) * (1.0 - smoothstep(0.18, 0.4, fwidth(vPd.x))) * (0.6 * sin((vPd.x + 0.16 * sin(4.0 * vPd.x + own1)) * 13.0 + 3.0 * own1) + 0.4 * sin(vPd.x * 7.3 + 5.0 * own1));
 		material.diffuseColor *= 1.0 + 0.42 * HR_WET * hrGrain;
 		material.diffuseContribution = material.diffuseColor;
 	}

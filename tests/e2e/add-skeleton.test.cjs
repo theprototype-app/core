@@ -10,6 +10,7 @@
 // Run: APP_URL='https://localhost:7460/' node tests/e2e/add-skeleton.test.cjs
 const h = require('./helpers.cjs');
 const { foxParts } = require('./lib/foxFixture.cjs');
+const { birdMesh } = require('./lib/birdFixture.cjs');
 const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
 
 const short = (v, n = 260) => JSON.stringify(v ?? null).slice(0, n);
@@ -24,7 +25,7 @@ const facts = (page, uuid) =>
 		if (!o) return null;
 		let bones = 0;
 		o.traverse((n) => n.isBone && bones++);
-		return { bones, clips: (o.userData.clips ?? o.userData.clipRefs ?? []).length, graph: !!o.userData.animGraph, leg: o.getObjectByName('FUpperL')?.quaternion.toArray().map((v) => +v.toFixed(3)).join() ?? '' };
+		return { bones, clips: (o.userData.clips ?? o.userData.clipRefs ?? []).length, graph: !!o.userData.animGraph, wing: !!o.getObjectByName('WingUpperL'), leg: o.getObjectByName('FUpperL')?.quaternion.toArray().map((v) => +v.toFixed(3)).join() ?? '' };
 	}, uuid);
 const steps = (page) => page.evaluate(() => { let s; window.__tp.test.v1.history.undoStack.subscribe((v) => (s = v))(); return s.map((e) => e.label ?? e.kind); });
 const camera = (page) => page.evaluate(() => { let c; window.__tp.test.v1.globalCamera.subscribe((v) => (c = v))(); return c.position.toArray().map((v) => +v.toFixed(3)).join(); });
@@ -40,6 +41,13 @@ h.run(async () => {
 		for (const p of parts) made.push((await run('create_mesh', { name: p.name, vertices: p.vertices, faces: p.faces, color: p.color }))?.created?.[0]?.uuid);
 		return (await run('set_pivot', { group: true, objects: made, at: [0, 0, 0], name: 'Pet' }))?.groupUuid ?? '';
 	}, foxParts());
+	// two birds with their wings out, beside the animal: one for the person (8), one for the AI (6)
+	const [gull, tern] = await page.evaluate(async (m) => {
+		const run = window.__tp.test.v1.aiTools.executeAiTool;
+		const out = [];
+		for (const [name, x] of [['Gull', 3], ['Tern', -3]]) out.push((await run('create_mesh', { name, vertices: m.vertices, faces: m.faces, color: '#d8d8d0', position: [x, 0, 0] }))?.created?.[0]?.uuid ?? '');
+		return out;
+	}, birdMesh());
 	await h.connect(B, A);
 	await h.eventually(() => facts(B.page, pet), (f) => !!f, '0. (setup) the second person has the animal', 60000);
 	await page.setViewportSize(PHONE.viewport); // the phone shell cannot dial: it is linked first, then made small
@@ -53,7 +61,7 @@ h.run(async () => {
 		await touch('touchEnd');
 		return seen;
 	};
-	const open = async () => {
+	const open = async (which = pet) => {
 		await page.evaluate(async (u) => {
 			const rows = [];
 			const walk = (list) => list.forEach((r) => (rows.push(r), r.children && walk(r.children)));
@@ -62,7 +70,7 @@ h.run(async () => {
 			if (!row) throw new Error('no row Add skeleton');
 			window.__addSkeletonRow = row; // section 7: a menu that was open when the bones came
 			await row.action();
-		}, pet);
+		}, which);
 		await page.locator('[data-point="hip"]').waitFor({ timeout: 30000 });
 		await page.waitForTimeout(700); // the camera flies to the animal
 	};
@@ -75,6 +83,7 @@ h.run(async () => {
 	h.check((await page.locator('[data-point]').count()) >= 17, '1. every joint of one side has a point');
 	h.check(unsure.includes('shoulder') && unsure.includes('hip'), '1. shoulder and hip are marked as not sure: ' + short(unsure));
 	h.check((await page.locator('.name').count()) === unsure.length, '1. only the unsure points have a name');
+	h.check((await page.locator('#add-skeleton').getByRole('radio', { name: 'Top', exact: true }).count()) === 0 && (await page.locator('[data-point="wingTip"]').count()) === 0, '1. four legs: no Top view and no wing points');
 
 	console.log('\n=== 2. one finger ===');
 	const at = await dot(page, 'hip'), to = [at[0] + 14, at[1] - 10];
@@ -148,6 +157,13 @@ h.run(async () => {
 		h.check(put?.ok === true && !('hip' in put.unsure), '6. a point it gives is no longer unsure: ' + short(put?.unsure));
 		const rig = await ai({ object: pet, landmarks: g.landmarks });
 		h.check(rig?.ok === true, '6. the points make the bones: ' + short(rig));
+		const bg = await ai({ object: tern, guess: true });
+		h.check(bg?.ok === true && bg.kind === 'bird' && Array.isArray(bg.landmarks?.wingTip) && !bg.landmarks.shoulder, '6. a bird: it gets the bird points: ' + short({ kind: bg?.kind, unsure: bg?.unsure, error: bg?.error }, 400));
+		const brig = await ai({ object: tern, landmarks: bg?.landmarks ?? {} });
+		h.check(brig?.ok === true, '6. a bird: the points make the bones: ' + short(brig, 200));
+		await h.eventually(() => facts(page, tern), (f) => f?.wing === true && f.bones > 20, '6. a bird: wing bones in the scene', 30000);
+		const moves = json(await call(agent.client, 'animate_parts', { action: 'creature', object: tern }));
+		h.check(moves?.ok === true && moves.animal === 'bird' && ['Fly', 'Glide', 'Peck'].every((n) => moves.clips?.includes(n)), '6. a bird: its movements by the agent package: ' + short({ animal: moves?.animal, clips: moves?.clips, speeds: moves?.speeds, error: moves?.error }, 300));
 	} finally {
 		await bounded(agent.client.close().catch(() => {}), 10000);
 		try {
@@ -160,6 +176,27 @@ h.run(async () => {
 	h.check(/already has a skeleton\. Open the Skeleton window/.test(said) && !/call/.test(said), '7. it says so in a person\'s words: ' + said);
 	await button('Open Skeleton').click();
 	await h.eventually(async () => [await page.locator('#add-skeleton').count(), await page.locator('#skeleton-window').count()].join(), (v) => v === '0,1', '7. and opens the Skeleton window', 15000);
+
+	console.log('\n=== 8. a bird ===');
+	const steps8 = await steps(page);
+	await open(gull);
+	const tab = (name) => page.locator('#add-skeleton').getByRole('radio', { name, exact: true });
+	h.check((await page.locator('[data-point="wingTip"]').count()) === 1 && (await page.locator('[data-point="wingWrist"]').count()) === 1 && (await page.locator('[data-point="shoulder"]').count()) === 0, '8. the app sees a bird: wing points, no front leg');
+	const side = await camera(page);
+	await tab('Top').click();
+	await h.eventually(() => camera(page), (c) => c !== side, '8. Top turns the view over the wings', 5000);
+	await button('Show the bones').click();
+	await h.eventually(() => page.locator('.bone').count(), (n) => n >= 20, '8. the bird bones are drawn', 5000);
+	await button('Try a movement').click();
+	await button('Keep').waitFor({ timeout: 60000 });
+	const chips8 = await page.locator('[aria-label="Movements"] .chip').evaluateAll((l) => l.map((e) => e.textContent.trim()));
+	h.check(chips8.length >= 6 && !chips8.some((c) => /trot|howl/i.test(c)), '8. the movements are a bird\'s: ' + short(chips8));
+	await button('Keep').click();
+	await page.locator('#add-skeleton').waitFor({ state: 'detached', timeout: 30000 });
+	const kept8 = await facts(page, gull);
+	h.check(kept8.wing === true && kept8.bones > 20 && kept8.graph && kept8.leg === '', '8. wing bones and movements stay: ' + short(kept8));
+	h.check(short(await steps(page)) === short([...steps8, 'Add skeleton']), '8. one step to undo');
+	await h.eventually(() => facts(B.page, gull), (f) => f?.bones === kept8.bones && f.graph && f.wing, '8. the second person has both', 60000);
 
 	await h.finish(browser);
 });

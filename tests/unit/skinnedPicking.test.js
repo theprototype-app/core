@@ -1,7 +1,7 @@
 // @ts-nocheck
 // A rigged model that was moved must still be hit by a ray (skinnedPicking.js). The trap: something
 // measures the model after it was placed and before its first frame, and three keeps that box for good.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import * as THREE from 'three';
 import { ensureBoundsTrees } from '../../src/lib/bvhPicking.js'; // the app's own door: it brings skinnedPicking along
 import { skinnedPickingDebug } from '../../src/lib/skinnedPicking.js';
@@ -14,7 +14,7 @@ function rigged() {
 	const index = new Uint16Array(n * 4);
 	const weight = new Float32Array(n * 4);
 	for (let i = 0; i < n; i++) {
-		const up = geometry.attributes.position.getY(i) / 0.4;
+		const up = Math.min(1, Math.max(0, geometry.attributes.position.getY(i) / 0.4)); // a weight under 0 gets the full test
 		index[i * 4 + 1] = 1;
 		weight[i * 4] = 1 - up;
 		weight[i * 4 + 1] = up;
@@ -36,6 +36,35 @@ function rigged() {
 const hitsAt = (root, at) =>
 	new THREE.Raycaster(new THREE.Vector3(at.x, at.y, at.z + 5), new THREE.Vector3(0, 0, -1)).intersectObject(root, true).length;
 const mid = (root) => root.localToWorld(new THREE.Vector3(0, 0.2, 0));
+
+describe('the fast ray test is a chunk of its own', () => {
+	/** the import is over, and what waited for it has run; asks for nothing itself */
+	const landed = async () => {
+		await vi.dynamicImportSettled();
+		await new Promise((done) => setTimeout(done, 20));
+	};
+
+	it('a ray before it is here is answered in full, and fetches it', async () => {
+		const { root } = rigged();
+		const before = skinnedPickingDebug();
+		const hits = hitsAt(root, mid(root));
+		expect(hits).toBeGreaterThan(0);
+		expect(skinnedPickingDebug().plain).toBe(before.plain + 1);
+		await landed();
+		expect(hitsAt(root, mid(root))).toBe(hits);
+		expect(skinnedPickingDebug()).toMatchObject({ rays: before.rays + 2, plain: before.plain + 1, built: before.built + 1 });
+	});
+
+	it('measuring a rigged model fetches it, so the first ray finds it here', async () => {
+		vi.resetModules();
+		const fresh = await import('../../src/lib/skinnedPicking.js');
+		const { root, mesh } = rigged();
+		mesh.computeBoundingSphere();
+		await landed();
+		expect(hitsAt(root, mid(root))).toBeGreaterThan(0);
+		expect(fresh.skinnedPickingDebug()).toMatchObject({ rays: 1, plain: 0, built: 1 });
+	});
+});
 
 describe('a rigged model that was moved', () => {
 	it('is hit after it was measured before its first frame', () => {
@@ -78,6 +107,12 @@ describe('a rigged model that was moved', () => {
 
 // The ray test skips most triangles, and must answer exactly what testing every one of them answers.
 describe('a ray at a rigged model', () => {
+	/** the copy the prototype uses now (the test above loaded a second one) @type {any} */
+	let picking;
+	beforeAll(async () => {
+		picking = await import('../../src/lib/skinnedPicking.js');
+		await picking.loadSkinnedPatches();
+	});
 	let seed = 7;
 	const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 	const between = (a, b) => a + (b - a) * rand();
@@ -183,14 +218,14 @@ describe('a ray at a rigged model', () => {
 		const made = animal({ around: 80, along: 280 });
 		const total = made.mesh.geometry.index.count / 3;
 		pose(made);
-		const before = skinnedPickingDebug();
+		const before = picking.skinnedPickingDebug();
 		let hits = 0;
 		for (let i = 0; i < 60; i++) {
 			const at = made.mesh.localToWorld(made.mesh.getVertexPosition(Math.floor(rand() * 20000), new THREE.Vector3()));
 			const eye = at.clone().add(new THREE.Vector3(between(-5, 5), between(-5, 5), between(-5, 5)));
 			hits += new THREE.Raycaster(eye, at.sub(eye).normalize()).intersectObject(made.root, true).length;
 		}
-		const after = skinnedPickingDebug();
+		const after = picking.skinnedPickingDebug();
 		expect(hits).toBeGreaterThan(50);
 		expect(after.built - before.built).toBe(1);
 		expect(after.plain).toBe(before.plain);

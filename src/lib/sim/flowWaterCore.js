@@ -141,8 +141,9 @@ export function layerGrid(rows, spec, layer) {
 			position[k * 3] = r.p[0] + r.side[0] * off;
 			position[k * 3 + 1] = r.p[1];
 			position[k * 3 + 2] = r.p[2] + r.side[2] * off;
-			// the strands lean a little one way, then the other: they do not stack up in columns
-			uv[k * 2] = off / tile + (layer === 'veil' ? 0.37 - 0.2 * Math.sin(r.s / (spec.width * 1.9)) : layer === 'falls' ? 0.16 * Math.sin(r.s / (spec.width * 1.3)) : 0);
+			// the strands lean a little one way, then the other: they do not stack up in columns. 0.55: the thin columns of the
+			// two pictures never meet (at 0.37 they did, and a dark line ran down every wide fall)
+			uv[k * 2] = off / tile + (layer === 'veil' ? 0.55 - 0.2 * Math.sin(r.s / (spec.width * 1.9)) : layer === 'falls' ? 0.16 * Math.sin(r.s / (spec.width * 1.3)) : 0);
 			uv[k * 2 + 1] = -r.time / TILE_TIME[layer];
 			color[k * 4 + 3] = alphaOf(layer, r, Math.abs(x), spec) * thick(layer, r, x, spec.width);
 		}

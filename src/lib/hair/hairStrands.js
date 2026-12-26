@@ -440,9 +440,9 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	}
 	geometry.setIndex(index);
 	// A phone draws a hair with corners only where it bends: the rows no triangle asks for are not worked out. Where the rest lie stays the same. A crop has others soaked than dry, and
-	// soaked curls have four in five of theirs: dry ones hide a corner among their hairs, a wet lock shows every one
+	// soaked curls have all of theirs near by: dry ones hide a corner among their hairs, a wet lock shows every one
 	const corners = tier === 'pc' ? undefined : rowsKept(cutOf(hair), R, hair.curl);
-	const wetRows = corners && ['crop', 'curly'].includes(cutOf(hair)) ? new THREE.Uint16BufferAttribute(cutOf(hair) === 'crop' ? corners : rowsOf(range(R).filter((k) => k % 5 !== 2)), 1) : null;
+	const wetRows = corners && ['crop', 'curly'].includes(cutOf(hair)) ? new THREE.Uint16BufferAttribute(cutOf(hair) === 'crop' ? corners : index, 1) : null;
 	/** and half of them where the head is small in the picture */
 	const smallRows = wetRows && cutOf(hair) === 'curly' ? new THREE.Uint16BufferAttribute(rowsOf(range(R).filter((k) => k % 2 === 0)), 1) : null;
 	let small = false;

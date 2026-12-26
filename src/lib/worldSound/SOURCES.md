@@ -122,7 +122,7 @@ then the version that needs no extra file is taken. Nobody has compared them by 
 | Metal | 17.2 | 14.5 | 13.0 | Mixed |
 | Water | 17.2 | 14.8 | 9.0 | Mixed |
 
-The second six (26 December 2026) play Mixed. The two hearing models named 38 % and 35 % of the made sounds right among all twelve
+The second six (26 December 2026) play Mixed. The two hearing models named 38 % and 38 % of the made sounds right among all twelve
 surfaces, and 30 % and 25 % of the recorded ones. They also fail on real recordings of sand, rubber and dirt, so for those the number says
 little: the recipes were set by where real recordings have their energy and how long they last. Nobody has compared them by ear yet.
 

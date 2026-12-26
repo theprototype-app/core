@@ -22,6 +22,16 @@ const mean = (/** @type {number[]} */ a) => a.reduce((x, y) => x + y, 0) / (a.le
 const CHAINS = [['wingShoulder', 'wingElbow', 'wingWrist', 'wingTip'], ['hip', 'knee', 'hock', 'hindPaw', 'hindToe'], ['neckBase', 'skull', 'nose']];
 
 /**
+ * The belly line without the feet. A bird's feet often stand under its middle (webbed ones reach it), just where the belly is
+ * read: there the line would drop to the ground, and the body would seem twice as deep as it is.
+ * @param {any} S @param {{a0: number, a1: number}[]} feet @returns {(a: number) => number}
+ */
+function bellyClear(S, feet) {
+	const c = S.cell, from = Math.min(...feet.map((f) => f.a0)) - c * 2, to = Math.max(...feet.map((f) => f.a1)) + c * 2, a = S.belly(from - c), b = S.belly(to + c);
+	return (x) => { const y = S.belly(x); if (x < from || x > to || !(y < Math.min(a, b) * 0.6)) return y; return a + ((b - a) * (x - from)) / (to - from); };
+}
+
+/**
  * @param {{positions: ArrayLike<number>, index?: ArrayLike<number> | null}[]} parts the skin, y up, all in one space
  * @param {{moved?: Record<string, number[]>, forward?: number[]}} [opts] what the person has placed, and where the bird looks
  * @returns {{ok: true, kind: 'bird', points: Record<string, Guess>, missing: string[], forward: number[], side: number[], sure: number} | {ok: false, error: string}}
@@ -44,6 +54,9 @@ export function guessBirdPoints(parts, opts = {}) {
 	if (sb < 0 || !(thick > 0) || span < long * 0.35 || span < W * 1.2) return { ok: false, error: NO_WINGS };
 	const feet = [1, -1].map((sign) => feetOf(S, sign).filter((f) => f.out < W + span * 0.25).sort((p, q) => q.n - p.n)[0]);
 	if (!feet[0] || !feet[1]) return { ok: false, error: NO_FEET };
+	const under = bellyClear(S, /** @type {any[]} */ (feet));
+	thick = 0;
+	for (let i = 0; i < n; i++) { const t = S.back(S.a0 + (i + 0.5) * c) - under(S.a0 + (i + 0.5) * c); if (t > thick) thick = t; }
 	// which end is the head: the toes point to it, it is the higher end, and the wings sit before the legs
 	const told = opts.forward && opts.forward[0] * S.along[0] + opts.forward[2] * S.along[2];
 	let dir = 1, endSure = 1;
@@ -56,7 +69,7 @@ export function guessBirdPoints(parts, opts = {}) {
 		dir = says >= 0 ? 1 : -1;
 		endSure = [toes, high, ahead].every((v) => v * dir >= 0) ? 1 : clamp(Math.abs(says) * 3, 0.3, 0.8);
 	}
-	const X = (/** @type {number} */ a) => a * dir, back = (/** @type {number} */ x) => S.back(x * dir), belly = (/** @type {number} */ x) => S.belly(x * dir);
+	const X = (/** @type {number} */ a) => a * dir, back = (/** @type {number} */ x) => S.back(x * dir), belly = (/** @type {number} */ x) => under(x * dir);
 	const B = S.B.map((b) => ({ x: b.a * dir, y: b.y, o: Math.abs(b.o) })), J = /** @type {Record<string, Spot>} */ ({});
 	/** @returns {Spot} */
 	const spot = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ o, /** @type {number} */ sure, /** @type {Spot['why']} */ why) => ({ x, y, o, sure, why });
@@ -71,6 +84,9 @@ export function guessBirdPoints(parts, opts = {}) {
 	// the wrist: where the front edge stands furthest before the straight line from shoulder to tip
 	let wr = null, most = c * 0.75;
 	for (const e of edge) { const t = (e.o - W) / span; if (t < 0.3 || t > 0.65) continue; const over = e.x - (first.x + (tip.x - first.x) * t); if (over > most) { most = over; wr = e; } }
+	// a spread wing mostly has its wrist as the foremost point of the front edge; a wing whose edge runs on forward to the hand has only the bend
+	const fore = edge.reduce((m, e) => (e.x > m.x ? e : m), edge[0]), ft = (fore.o - W) / span;
+	if (ft >= 0.25 && ft <= 0.65 && fore.x - (first.x + (tip.x - first.x) * ft) > c * 0.75) wr = fore;
 	const clear = !!wr, at = (/** @type {number} */ t) => edge.reduce((m, e) => (Math.abs((e.o - W) / span - t) < Math.abs((m.o - W) / span - t) ? e : m), edge[0]);
 	wr ??= at(0.5);
 	const wrist = { x: wr.x - chord * 0.08, y: wr.y, o: wr.o }, el = at(((wr.o - W) / span) * 0.4);
@@ -81,8 +97,8 @@ export function guessBirdPoints(parts, opts = {}) {
 
 	// ---- a leg: the bare part stands under the belly, the knee and the hip lie in the feathers
 	const legs = feet.map((foot, i) => {
-		const sign = i ? -1 : 1, mid = (foot.a0 + foot.a1) / 2, x0 = X(mid), under = S.belly(mid), top = S.back(mid), leg = legUp(S, foot, sign, under);
-		const row = (/** @type {number} */ y) => leg[clamp(Math.round(y / c - 0.5), 0, leg.length - 1)], fore = (/** @type {any} */ s) => (dir > 0 ? s.hi : -s.lo), L = under, thin = row(L * 0.3), w = Math.max(thin.hi - thin.lo, c);
+		const sign = i ? -1 : 1, mid = (foot.a0 + foot.a1) / 2, x0 = X(mid), L = under(mid), top = S.back(mid), leg = legUp(S, foot, sign, L);
+		const row = (/** @type {number} */ y) => leg[clamp(Math.round(y / c - 0.5), 0, leg.length - 1)], fore = (/** @type {any} */ s) => (dir > 0 ? s.hi : -s.lo), thin = row(L * 0.3), w = Math.max(thin.hi - thin.lo, c);
 		// where the bare leg ends: the slice is suddenly much longer (feathers, or the body itself)
 		let join = leg.findIndex((s, k) => k * c > L * 0.3 && s.hi - s.lo > w * 2.6);
 		if (join < 0) join = leg.length;
@@ -101,8 +117,8 @@ export function guessBirdPoints(parts, opts = {}) {
 			hindToe: spot(toe - (toe - x0) * 0.15, Math.min(L * 0.04, c * 1.5), foot.out, 0.95, 'found'),
 			hindPaw: spot(X(leg[a].mid), Math.max((a - 0.5) * c, c), leg[a].out, 0.85, 'found'),
 			hock: spot(hx, hockY, shin.out, bent ? 0.8 : short ? 0.45 : 0.6, bent ? 'found' : short ? 'hidden' : 'between'),
-			knee: spot(hx + L * 0.42, under + (top - under) * 0.06, shin.out, 0.45, 'hidden'),
-			hip: spot(hx + L * 0.07, under + (top - under) * 0.4, shin.out * 0.8, 0.45, 'hidden')
+			knee: spot(hx + L * 0.42, L + (top - L) * 0.06, shin.out, 0.45, 'hidden'),
+			hip: spot(hx + L * 0.07, L + (top - L) * 0.4, shin.out * 0.8, 0.45, 'hidden')
 		};
 	});
 	const size = S.tall;

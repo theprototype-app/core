@@ -23,9 +23,10 @@ function sheet(lead, trail, thick = 0.008) {
 const flip = (p) => [p[0], p[1], -p[2]];
 /** x forward, standing on 0 */
 const B = { nose: [0.32, 0.35, 0], skull: [0.2, 0.36, 0], neckBase: [0.1, 0.28, 0], wingShoulder: [0.06, 0.3, 0.06], wingWrist: [0.14, 0.3, 0.38], wingTip: [0, 0.3, 0.7], hip: [-0.03, 0.24, 0.04], knee: [0.02, 0.19, 0.04], hock: [-0.035, 0.11, 0.04], hindPaw: [0, 0.02, 0.04], hindToe: [0.06, 0.01, 0.04], tail0: [-0.15, 0.25, 0], tailEnd: [-0.38, 0.22, 0] };
-function bird({ wings = true } = {}) {
+function bird({ wings = true, web = false } = {}) {
 	const side = (m) => [
 		tube(m(B.hip), m(B.knee), 0.04, 0.03), tube(m(B.knee), m(B.hock), 0.028, 0.012), tube(m(B.hock), m(B.hindPaw), 0.011, 0.011), tube(m([-0.012, 0.012, 0.04]), m([0.065, 0.01, 0.04]), 0.011, 0.008),
+		...(web ? [sheet([[-0.012, 0.008, 0.002], [0.07, 0.008, 0.002]].map(m), [[-0.012, 0.008, 0.08], [0.07, 0.008, 0.08]].map(m), 0.006)] : []),
 		...(wings ? [sheet([[0.08, 0.3, 0.05], [0.11, 0.3, 0.2], B.wingWrist, [0.09, 0.3, 0.55], B.wingTip].map(m), [[-0.1, 0.3, 0.05], [-0.09, 0.3, 0.2], [-0.07, 0.3, 0.38], [-0.05, 0.3, 0.55], [-0.03, 0.3, 0.7]].map(m))] : [])
 	];
 	return [tube([-0.16, 0.25, 0], [0.13, 0.27, 0], 0.085), tube([0.09, 0.28, 0], [0.2, 0.36, 0], 0.035, 0.03), tube([0.17, 0.36, 0], [0.26, 0.36, 0], 0.05), tube([0.24, 0.36, 0], B.nose, 0.016, 0.005), sheet([[-0.14, 0.25, 0.03], B.tailEnd.map((v, i) => (i === 2 ? 0.06 : v))], [[-0.14, 0.25, -0.03], B.tailEnd.map((v, i) => (i === 2 ? -0.06 : v))]), ...side((p) => p), ...side(flip)];
@@ -43,6 +44,12 @@ describe('the joints of a bird with its wings spread, guessed', () => {
 		for (const k of BIRD_ORDER) expect(r.points[k], k).toBeTruthy();
 		for (const [k, far] of [['nose', 0.04], ['wingTip', 0.06], ['wingWrist', 0.1], ['wingShoulder', 0.1], ['hindToe', 0.05], ['hindPaw', 0.07], ['hock', 0.07], ['knee', 0.1], ['hip', 0.1], ['skull', 0.1], ['neckBase', 0.1], ['tail0', 0.1]]) expect(off(r.points[k].at, B[k]), k).toBeLessThan(far);
 		expect(off(r.points['tail' + (Object.keys(r.points).filter((k) => k.startsWith('tail')).length - 1)].at, B.tailEnd)).toBeLessThan(0.05);
+	});
+	it('is not misled by webbed feet that reach under the middle of the body', () => {
+		const w = guessBirdPoints(bird({ web: true }));
+		expect(w.ok && w.kind).toBe('bird');
+		// read with the feet as belly, the body seems twice as deep: the head lands on the chest and the knee on the ground
+		for (const [k, far] of [['skull', 0.1], ['neckBase', 0.1], ['hock', 0.07], ['knee', 0.1], ['hip', 0.1], ['tail0', 0.1], ['wingWrist', 0.1]]) expect(off(w.points[k].at, B[k]), k).toBeLessThan(far);
 	});
 	it('is sure of what shows and says so of what lies under feathers', () => {
 		for (const k of ['nose', 'wingTip', 'wingWrist', 'hindToe']) expect(r.points[k].sure, k).toBeGreaterThanOrEqual(UNSURE);

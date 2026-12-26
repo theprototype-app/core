@@ -2009,7 +2009,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			}
 			drawn = inList(sentAt(keep * u.hsFine.value.x, N, napes));
 			const big = (u.hsTall.value * u.hsView.value.x) / v3.distanceTo(around.center);
-			if (parted) fineTo = !renderer.isWebGPURenderer && !target && mayBeFine(u, last, renderer.getPixelRatio?.() ?? 1, big, big / tall) ? 1 : target ? fineTo : 0;
+			// (soaked curls stay as they are: a lock is a few wide hairs with strands on them, narrow ones were a net with skin between)
+			if (parted) fineTo = !renderer.isWebGPURenderer && !target && !(hair.curl > 0.5 && u.hsWet.value > 0) && mayBeFine(u, last, renderer.getPixelRatio?.() ?? 1, big, big / tall) ? 1 : target ? fineTo : 0;
 			drawnHeads.set(u, { share: big, at: last });
 		}
 		const edged = partsOf.get(kind)?.edge !== false;

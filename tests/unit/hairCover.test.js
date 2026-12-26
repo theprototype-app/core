@@ -84,7 +84,7 @@ describe('long hair in the Cinematic view', () => {
 			const values = vertex.match(/struct VaryingsStruct \{([\s\S]*?)\}/)[1].split('\n').filter((x) => x.includes('@location'));
 			expect(values.join()).toContain('positionPrevious');
 			expect(values.join()).toContain('v_positionView ');
-			expect(values.length).toBeLessThanOrEqual(12); // two or three to spare
+			expect(values.length).toBeLessThanOrEqual(13); // two or three to spare (vHairLine is one: the line of shine always took it, the paint does now)
 		}
 	});
 	it('so does the head under it, and no light takes a value', () => {

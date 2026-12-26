@@ -492,13 +492,13 @@ export function seenSoaked(count, root, guide, blend, rand, soaked = true) {
 }
 
 /** The same for a phone's soaked bob, long cut and curls: those that hairShader.js FEWER does not throw away at once. Sent all the same, half of them were only read and dropped.
- * @param {number} count @param {ArrayLike<number>} lock @param {ArrayLike<number>} blend @param {ArrayLike<number>} rand @param {boolean} curled @returns {number[]} */
-export function seenClumped(count, lock, blend, rand, curled) {
+ * @param {number} count @param {ArrayLike<number>} lock @param {ArrayLike<number>} blend @param {ArrayLike<number>} rand @param {boolean} curled @param {boolean} [curls] @returns {number[]} */
+export function seenClumped(count, lock, blend, rand, curled, curls = false) {
 	const x = (LISTED - 0.4) / 0.6, soaked = x * x * (3 - 2 * x), out = [];
 	for (let i = 0; i < count; i++) {
 		const bed = rand[i * 4 + 3] < 0.3, line = lock[i * 4] ** 2 + lock[i * 4 + 1] ** 2 + lock[i * 4 + 2] ** 2 < 2e-12;
 		if (blend[i * 3 + 2] >= -0.5 && !line) {
-			const much = soaked * (curled ? (bed ? 0 : 0.78) : bed ? 0.45 : 0.79), luck = (rand[i * 4] * 13.7 + rand[i * 4 + 2] * 5.3 + rand[i * 4 + 1] * 3.1) % 1;
+			const much = soaked * (curls ? (bed ? 0.45 : 0.84) : curled ? (bed ? 0 : 0.78) : bed ? 0.45 : 0.79), luck = (rand[i * 4] * 13.7 + rand[i * 4 + 2] * 5.3 + rand[i * 4 + 1] * 3.1) % 1;
 			// (a little room, a phone counts less finely)
 			if (luck > 0.001 && luck < 0.999 && (luck - much * 1.15) / 0.1 + 1 + 0.5 * much < -0.02) continue;
 		}

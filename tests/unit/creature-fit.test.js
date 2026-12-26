@@ -14,10 +14,18 @@ const POINTS = {
 };
 /** a wing on that animal, spread to its left */
 const WINGS = { wingRoot: [0.12, 0.4, -0.04], wingElbow: [0.08, 0.46, -0.2], wingWrist: [0.16, 0.48, -0.36], wingTip: [0.06, 0.46, -0.62], wingFingers: [[-0.1, 0.44, -0.5], [-0.16, 0.42, -0.33]] };
-/** rest rows of those bones, after `place`; `wings` adds the wing chain; `between` puts one more bone above the named one @param {{place?: THREE.Matrix4, holder?: any, between?: string, wings?: boolean}} [o] */
+/** a dragon as it was built in the app: metres, its right side at +z, the wings held UP and back, not out to the side */
+const DRAGON = {
+	nose: [1.55, 1.84, 0], skull: [1.17, 1.86, 0], earBase: [1.1, 1.9, 0.09], earTip: [0.95, 1.97, 0.16], neckBase: [0.68, 1.165, 0],
+	shoulder: [0.42, 1.02, 0.165], elbow: [0.215, 0.645, 0.285], wrist: [0.365, 0.33, 0.285], frontPaw: [0.395, 0.1, 0.285], frontToe: [0.52, 0.04, 0.285],
+	hip: [-0.5, 0.94, 0.15], knee: [-0.215, 0.605, 0.28], hock: [-0.62, 0.38, 0.285], hindPaw: [-0.565, 0.09, 0.285], hindToe: [-0.44, 0.04, 0.285],
+	tail: [[-0.8, 0.85, 0], [-1.4, 0.45, 0], [-2.2, 0.235, 0], [-2.74, 0.345, 0]],
+	wingRoot: [0.24, 1.14, 0.13], wingElbow: [-0.205, 1.575, 0.545], wingWrist: [0.345, 2.205, 0.825], wingTip: [-1.45, 2.9, 2.02], wingFingers: [[-1.92, 2.02, 1.74], [-1.72, 1.28, 1.27], [-1.14, 0.99, 0.74]]
+};
+/** rest rows of those bones, after `place`; `wings` adds the wing chain; `between` puts one more bone above the named one @param {{place?: THREE.Matrix4, holder?: any, between?: string, wings?: boolean, points?: any}} [o] `points` = another animal, wing points with it */
 function rows(o = {}) {
-	const made = /** @type {any} */ (fourLegBones(POINTS));
-	if (o.wings) made.bones.push(.../** @type {any} */ (wingBones(WINGS, made)).bones);
+	const made = /** @type {any} */ (fourLegBones(o.points ?? POINTS));
+	if (o.wings) made.bones.push(.../** @type {any} */ (wingBones(o.points ?? WINGS, made)).bones);
 	const place = o.place ?? new THREE.Matrix4();
 	/** @type {any[]} */
 	const out = o.holder ? [{ name: 'Armature', parent: -1, ...o.holder }] : [];
@@ -167,6 +175,42 @@ describe('creature clips for an animal in the scene', () => {
 		// a wing that hangs on the wrong bone is named
 		const loose = winged.map((r) => (r.name === 'WingHandL' ? { ...r, parent: winged.findIndex((q) => q.name === 'WingUpperL') } : r));
 		expect(/** @type {any} */ (fitCreature(loose)).error).toBe('WingHandL hangs on WingUpperL, not on WingLowerL');
+	});
+
+	it('wings held up at rest fold and beat like wings held out: they never cross over the back, and the beat stays off the ground', () => {
+		const made = /** @type {any} */ (fourLegBones(DRAGON)), wings = /** @type {any} */ (wingBones(DRAGON, made)).bones;
+		const real = rows({ wings: true, points: DRAGON });
+		// where the skin of the hand and of each finger ends: the bones' own far ends
+		const wing = Object.fromEntries(wings.filter((/** @type {any} */ b) => /Hand|Finger/.test(b.name)).map((/** @type {any} */ b) => [b.name, b.tail]));
+		const clips = clipsOf(real, { wing }), rest = posed(real, { tracks: [] }, 0), H = rest.WingUpperR.y;
+		const keys = (/** @type {any} */ c) => c.tracks[0].values.length / (c.tracks[0].path === 'rotation' ? 4 : 3);
+		for (const name of ['Idle', 'Walk', 'Sit']) for (const i of [0, 5, 11]) {
+			const now = posed(real, clips[name], i);
+			for (const [S, side] of [['R', 1], ['L', -1]]) for (const b of ['WingLower', 'WingHand']) {
+				// each wing stays on its own side of the back, and near it
+				expect((now[b + S].z - now.Chest.z) * side).toBeGreaterThan(0.05);
+				expect((now[b + S].z - now.Chest.z) * side).toBeLessThan(0.6);
+			}
+			// the wrist stands above the back, the elbow lies behind the shoulder
+			expect(now.WingHandR.y).toBeGreaterThan(now.WingUpperR.y + 0.3);
+			expect(now.WingLowerR.x).toBeLessThan(now.WingUpperR.x - 0.3);
+		}
+		let top = -Infinity, low = Infinity, wide = 0;
+		for (let i = 0; i < keys(clips.Flap); i++) {
+			const now = posed(real, clips.Flap, i);
+			top = Math.max(top, now.WingHandR.y);
+			low = Math.min(low, now.WingHandR.y);
+			wide = Math.max(wide, now.WingHandR.z - now.Chest.z);
+			expect(now.WingHandL.y).toBeCloseTo(now.WingHandR.y, 3);
+		}
+		// the beat is out to the sides, wider than the wings were made, up above the back and down under the shoulder, never to the ground
+		expect(wide).toBeGreaterThan(rest.WingHandR.z * 1.3);
+		expect(top).toBeGreaterThan(H + 0.7);
+		expect(low).toBeLessThan(H - 0.15);
+		expect(low).toBeGreaterThan(H * 0.5);
+		// without the skin's word a spread hand is assumed, and the wings still stay on their sides
+		const blind = posed(real, clipsOf(real).Idle, 0);
+		expect(blind.WingHandR.z - blind.Chest.z).toBeGreaterThan(0.05);
 	});
 
 	it('the speeds follow the size it has in the scene, and the graph is one the app keeps whole', () => {

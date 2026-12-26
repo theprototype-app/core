@@ -126,7 +126,7 @@ export function measure(joints, opts = {}) {
 		fingers,
 		wing,
 		// how far under level a standing animal may bring its wings (radians): the tips stay off the ground
-		wingLow: wing ? min(0.35, Math.asin(min(1, (0.6 * J.WingUpperL.p.y) / (wing.L.upper.length() + wing.L.lower.length() + wing.L.hand.length() || 1)))) : 0,
+		wingLow: wing ? min(0.25, Math.asin(min(1, (0.35 * J.WingUpperL.p.y) / (wing.L.upper.length() + wing.L.lower.length() + wing.L.hand.length() || 1)))) : 0,
 		style: { ...STYLE, ...opts.style }
 	};
 }
@@ -799,7 +799,7 @@ function wingStand(M, p, up) {
 function beat(M, pose, u, amp) {
 	const a = TAU * u, arm = sin(a), late = sin(a - 0.9), rising = max(0, cos(a)); // arm > 0 = up
 	// standing, the wings come down only as far as the ground lets their tips
-	const low = -M.wingLow, high = 0.9;
+	const low = -M.wingLow, high = 0.8;
 	for (const s of ['L', 'R']) Object.assign(pose.wing[s], {
 		lift: amp * ((high + low) / 2 + ((high - low) / 2) * arm), sweep: amp * (0.1 + 0.14 * rising), twist: amp * (-0.2 * cos(a)),
 		elbow: amp * 0.3 * rising, bend: amp * 0.2 * late, hand: amp * 0.25 * rising, tip: amp * 0.42 * late, fan: amp * 0.18 * rising

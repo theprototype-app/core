@@ -2377,7 +2377,8 @@ function queueSensorEvent(h1, h2, entered) {
 	const o1 = colliderOwner.get(h1);
 	const o2 = colliderOwner.get(h2);
 	if (!o1 || !o2) return; // ground / unknown
-	if (!o1.sensor && !o2.sensor) return;
+	// one side is a trigger zone and the other a BODY: two zones that overlap are not a visit
+	if (!!o1.sensor === !!o2.sensor) return;
 	const key = o1.uuid + '|' + o2.uuid + '|' + entered;
 	if (sensorEventSeen.has(key)) return;
 	sensorEventSeen.add(key);

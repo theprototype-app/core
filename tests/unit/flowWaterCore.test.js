@@ -37,6 +37,13 @@ describe('the line', () => {
 		expect(flowSolverLine(spec).length).toBeLessThanOrEqual(97);
 		expect(flowLineOf(spec)).toBe(flowLineOf(spec));
 	});
+	it('a high fall carries its white water further than a low one', () => {
+		const foamAfter = (/** @type {number} */ drop) => {
+			const rows = waterRows(normalizeFlowPath({ look: 'natural', smooth: true, width: 20, speed: 3, points: [[0, drop, 0], [100, drop - 1, 0], [110, 1, 0], [130, 0.6, 0], [500, 0, 0]] }));
+			return rows.reduce((best, r) => (Math.abs(r.p[0] - 200) < Math.abs(best.p[0] - 200) ? r : best)).foam;
+		};
+		expect(foamAfter(120)).toBeGreaterThan(foamAfter(15) * 1.5);
+	});
 	it('limits: wide valley rivers, foam and spray 0 to 1', () => {
 		const f = normalizeFlowPath({ width: 999, foam: 7, spray: -1, look: 'lava', points: [[0, 0, 0], [9999, 0, 0]] });
 		expect([f.width, f.foam, f.spray, f.look, f.points[1][0]]).toEqual([MAX_FLOW_WIDTH, 1, 0, 'simple', 5000]);

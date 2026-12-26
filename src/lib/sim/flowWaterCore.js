@@ -35,7 +35,7 @@ export function waterRows(spec) {
 	/** @type {WaterRow[]} */
 	const rows = [];
 	let side = firstSide(line);
-	let v2 = v0 * v0, time = 0, s = 0, churn = 0, down = 0;
+	let v2 = v0 * v0, time = 0, s = 0, churn = 0, down = 0, fell = 0, wasFall = false;
 	for (let i = 0; i < line.length; i++) {
 		const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)];
 		const tx = b[0] - a[0], ty = b[1] - a[1], tz = b[2] - a[2];
@@ -59,7 +59,10 @@ export function waterRows(spec) {
 		const fall = smoothstep(FALL_FROM, FALL_FULL, -ty / len);
 		down = fall > 0.3 ? down + ds : down * Math.exp(-ds / (spec.width * 0.5 + 1));
 		// white water: made by falling and by tight bends, carried on and lost over a few widths
-		churn *= Math.exp(-ds / (spec.width * 1.5 + 2));
+		// a high fall sends it further: 40 m of drop doubles the way, at most four times
+		if (fall > 0.3 && i) fell = (line[i - 1][1] > line[i][1] ? line[i - 1][1] - line[i][1] : 0) + (wasFall ? fell : 0);
+		wasFall = fall > 0.3;
+		churn *= Math.exp(-ds / ((spec.width * 1.5 + 2) * Math.min(4, 1 + fell / 40)));
 		churn = Math.max(churn, smoothstep(0.04, FALL_FULL, -ty / len), Math.min(0.6, ds > 0 ? (turn / ds) * spec.width * 0.35 : 0));
 		rows.push({ p: line[i], side, s, time, speed: Math.sqrt(v2), fall, foam: churn, open: 1 - Math.exp(-down / (spec.width * 2.5 + 4)) });
 	}

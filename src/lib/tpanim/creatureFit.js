@@ -5,7 +5,8 @@
 //
 // Pure: three's maths only (the unit suite runs it in Node). Loaded when a creature action is called, never before.
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import { measure, creatureClips, creatureGraph, ANIMALS } from './creatureClips.js';
+import { wristFor } from './legSkin.js';
+import { measure, creatureClips, creatureGraph, footfalls, ANIMALS } from './creatureClips.js';
 
 /** @typedef {{name: string, parent: number, t: number[], q: number[], s: number[]}} RestRow a node at rest, parents first (animatedImports.restRowsOf) */
 
@@ -53,12 +54,14 @@ function animalOf(joints, head) {
 
 /**
  * Skin points of the front and hind toe bones and of the head at rest, in the model's own space: where its paws end and touch
- * the ground, and how long its face is.
+ * the ground, how long its face is, and how its front legs are drawn.
  * @param {any} root @param {any[]} rows @param {Matrix4[]} rest each row's rest matrix in the model's space
+ * @returns {{F: number[][], H: number[][], head: number[][], legs: Record<string, import('./legSkin.js').LegSkin>}}
  */
 export function creatureSkin(root, rows, rest) {
-	/** @type {Record<string, number[][]>} */
-	const out = { F: [], H: [], head: [] };
+	const out = { F: /** @type {number[][]} */ ([]), H: /** @type {number[][]} */ ([]), head: /** @type {number[][]} */ ([]) };
+	/** @type {Record<string, import('./legSkin.js').LegSkin>} */
+	const legs = { L: { points: [], weights: [], triangles: [] }, R: { points: [], weights: [], triangles: [] } };
 	const at = new Map(rows.map((r, i) => [r.name, i]));
 	const p = new Vector3(), v = new Vector3(), sum = new Vector3();
 	root.traverse((/** @type {any} */ mesh) => {
@@ -70,30 +73,48 @@ export function creatureSkin(root, rows, rest) {
 			const row = at.get(names[i]);
 			return row === undefined ? null : new Matrix4().multiplyMatrices(rest[row], mesh.skeleton.boneInverses[i]).multiply(mesh.bindMatrix);
 		});
-		for (let i = 0; i < spot.count; i++) {
-			let best = 0;
-			for (let k = 1; k < 4; k++) if (weight.getComponent(i, k) > weight.getComponent(i, best)) best = k;
-			const name = names[index.getComponent(i, best)], to = /^(Head|Jaw)$/.test(name) ? 'head' : /^([FH])Toe[LR]$/.exec(name)?.[1];
-			if (!to) continue;
+		const place = (/** @type {number} */ i) => {
 			p.fromBufferAttribute(spot, i);
 			sum.set(0, 0, 0);
 			for (let k = 0; k < 4; k++) {
 				const w = weight.getComponent(i, k), m = w > 0 ? pull[index.getComponent(i, k)] : null;
 				if (m) sum.addScaledVector(v.copy(p).applyMatrix4(m), w);
 			}
-			out[to].push(sum.toArray());
+			return sum.toArray();
+		};
+		/** @type {Record<string, number[][]>} how much of a point hangs on each bone of a front leg */
+		const share = { L: [], R: [] };
+		/** @type {Record<string, number[][]>} and where it went */
+		const went = { L: [], R: [] };
+		const bone = names.map((/** @type {string} */ n) => { const m = /^F(Upper|Lower|Foot|Toe)([LR])$/.exec(n); return m && { part: ['Upper', 'Lower', 'Foot', 'Toe'].indexOf(m[1]), side: m[2] }; });
+		for (let i = 0; i < spot.count; i++) {
+			for (let k = 0; k < 4; k++) {
+				const b = bone[index.getComponent(i, k)], w = weight.getComponent(i, k);
+				if (b && w > 0) (share[b.side][i] ??= [0, 0, 0, 0])[b.part] += w;
+			}
+			let best = 0;
+			for (let k = 1; k < 4; k++) if (weight.getComponent(i, k) > weight.getComponent(i, best)) best = k;
+			const name = names[index.getComponent(i, best)], to = /^(Head|Jaw)$/.test(name) ? 'head' : /^([FH])Toe[LR]$/.exec(name)?.[1];
+			if (!to) continue;
+			out[/** @type {'F' | 'H' | 'head'} */ (to)].push(place(i));
+		}
+		const order = mesh.geometry.index, corners = order ? order.count : spot.count;
+		for (let t = 0; t + 2 < corners; t += 3) {
+			const three = [0, 1, 2].map((k) => (order ? order.getX(t + k) : t + k));
+			const side = three.every((i) => share.L[i]) ? 'L' : three.every((i) => share.R[i]) ? 'R' : '';
+			if (side) legs[side].triangles.push(three.map((i) => ((went[side][i] ??= [legs[side].points.push(place(i)) - 1, legs[side].weights.push(share[side][i])])[0])));
 		}
 	});
-	return out;
+	return { ...out, legs };
 }
 
 /**
  * Measure an animal in the scene.
  * @param {RestRow[]} rows
- * @param {{toes?: Record<string, number[][]>, head?: number[][], animal?: string}} [opts] toes = skin points of each front / hind toe bone ({F, H}) in the model's
+ * @param {{toes?: Record<string, number[][]>, head?: number[][], legs?: Record<string, import('./legSkin.js').LegSkin>, animal?: string}} [opts] toes = skin points of each front / hind toe bone ({F, H}) in the model's
  *   own space: the lowest is the ground, the foremost is where a paw ends. Without them the ground is the model's y = 0
- *   head = skin points of the head and jaw, the same way; animal = which one it moves like (ANIMALS), without it its body decides
- * @returns {{M: any, animal: string, rows: RestRow[], rest: Matrix4[], links: Map<string, {row: number, from: string | null}>} | {error: string}}
+ *   head = skin points of the head and jaw, the same way; legs = the skin of the front legs ({L, R}), points in the model's own space: how a straight leg is drawn; animal = which one it moves like (ANIMALS), without it its body decides
+ * @returns {{M: any, animal: string, rows: RestRow[], rest: Matrix4[], links: Map<string, {row: number, from: string | null}>, back: Matrix4} | {error: string}} back = the maker's frame into the model's own space
  */
 export function fitCreature(rows, opts = {}) {
 	const missing = missingCreatureBones(rows.map((r) => r.name));
@@ -143,7 +164,13 @@ export function fitCreature(rows, opts = {}) {
 		toeTip[end] = [ahead(last), last[1] - ground];
 	}
 	const animal = opts.animal ?? animalOf(joints, (opts.head ?? []).map((p) => new Vector3().fromArray(p).applyMatrix4(frame)));
-	return { M: measure(joints, { toeTip, style: ANIMALS[animal] }), animal, rows, rest, links };
+	const M = measure(joints, { toeTip, style: ANIMALS[animal] });
+	const flat = (/** @type {Vector3} */ v) => [v.x, v.y], sides = ['L', 'R'].filter((s) => opts.legs?.[s]);
+	M.wrist = wristFor(sides.map((s) => {
+		const skin = /** @type {Record<string, import('./legSkin.js').LegSkin>} */ (opts.legs)[s];
+		return { skin: { ...skin, points: skin.points.map((p) => flat(new Vector3().fromArray(p).applyMatrix4(frame))) }, joints: [...LEG.map((p) => flat(M.J['F' + p + s].p)), flat(M.tip['F' + s])] };
+	}), M.style.walkLine);
+	return { M, animal, rows, rest, links, back: frame.clone().invert() };
 }
 
 /**
@@ -189,5 +216,13 @@ export function creatureClipsFor(fit, scale = 1) {
 		}
 		return { name: c.name, seconds: c.seconds, fps: c.fps, loop: c.loop, tracks };
 	});
-	return { clips, graph: creatureGraph(M, scale), short: made.filter((c) => c.miss > M.H * 0.08).map((c) => c.name) };
+	const graph = creatureGraph(M, scale);
+	// where each paw ends, in its toe bone's own space, for the foot lock
+	const legs = ['FL', 'FR', 'HL', 'HR'].map((l) => {
+		const bones = LEG.map((p) => l[0] + p + l[1]), toe = rest[/** @type {{row: number}} */ (links.get(bones[3])).row];
+		const model = /** @type {Matrix4} */ (fit.back), at = M.tip[l].clone();
+		return { bones, tip: at.clone().applyMatrix4(toe.clone().invert()).toArray().map((/** @type {number} */ n) => +n.toFixed(6)), ground: +at.applyMatrix4(model).y.toFixed(6), ...footfalls(M, l) };
+	});
+	/** @type {any} */ (graph.states[0].blend).legs = legs;
+	return { clips, graph, short: made.filter((c) => c.miss > M.H * 0.08).map((c) => c.name) };
 }

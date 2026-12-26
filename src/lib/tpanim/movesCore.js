@@ -21,7 +21,9 @@ export const MOVE_FROM = [['own', 'On this figure'], ['made', 'Made for its body
 
 /** what the four-legged maker's clips (creatureClips.js) are to a person: its Run is a trot, its Sprint a gallop, its Howl a call (a cat does not howl) @type {Record<string, string>} */
 const MADE_LABEL = { Idle: 'Idle', Walk: 'Walk', Run: 'Trot', Sprint: 'Gallop', SitDown: 'Sit down', Sit: 'Sit', StandUp: 'Stand up', Howl: 'Call', SitHowl: 'Call sitting' };
-/** the clips it makes, in the order it makes them */
+/** short steps the walk and the trot mix in when slow: no movements of their own */
+const HELPERS = ['WalkShort', 'RunShort'];
+/** the movements it makes, in the order it makes them */
 export const MADE_MOVES = Object.freeze(Object.keys(MADE_LABEL));
 
 /** @param {{humanoid: boolean, bones: string[]}} rig @returns {FigureKind} */
@@ -81,7 +83,7 @@ export function listMoves(figure, s) {
 	const add = (/** @type {MoveFrom} */ from, /** @type {string} */ key, /** @type {string} */ name, /** @type {any} */ src, source = MOVE_FROM.find(([id]) => id === from)?.[1] ?? '') =>
 		out.push({ id: from + ':' + key, name, label: said(name), kind: moveKind(said(name)), from, source, src });
 	const said = (/** @type {string} */ name) => (figure.kind === 'four-legs' && Object.hasOwn(MADE_LABEL, name) ? MADE_LABEL[name] : moveLabel(name));
-	for (const n of s.own) add('own', n, n, null);
+	for (const n of s.own) if (figure.kind !== 'four-legs' || !HELPERS.includes(n)) add('own', n, n, null);
 	if (figure.kind === 'four-legs') {
 		const has = new Set(s.own.map((n) => n.toLowerCase()));
 		for (const n of MADE_MOVES) if (!has.has(n.toLowerCase())) add('made', n, n, null);

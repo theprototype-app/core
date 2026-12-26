@@ -15,9 +15,10 @@ import { peers } from '../../stores/appStore';
 import { setAnimGraphTick, setPoseDriver, clearPoseDriver, clipInfo, hasClipModel } from '../animatedImports';
 import { runtimeNow } from '../moduleSDK';
 import { normalizeAnimGraph, newRun, stepGraph, motionParams } from './animGraph.js';
+import { newFeet, plantFeet, releaseFeet } from './footLock.js';
 import { newTracker, trackPose } from '../avatars/locomotion.js';
 
-/** @type {Map<string, {graph: any, run: any, tracker: any, memo: {groundedFor: number}, last: number, params: Record<string, any>, root: any}>} */
+/** @type {Map<string, {graph: any, run: any, tracker: any, memo: {groundedFor: number}, last: number, params: Record<string, any>, root: any, feet: any}>} */
 const graphs = new Map();
 /** uuid -> name -> {v, at} @type {Map<string, Map<string, {v: any, at: number}>>} */
 const synced = new Map();
@@ -42,6 +43,7 @@ export function syncAnimGraph(uuid) {
 	if (!graph || !root) {
 		if (held) {
 			graphs.delete(uuid);
+			releaseFeet(held.feet);
 			clearPoseDriver(uuid);
 			animStates.update((m) => {
 				const next = { ...m };
@@ -51,10 +53,11 @@ export function syncAnimGraph(uuid) {
 		}
 		return;
 	}
+	releaseFeet(held?.feet);
 	const t = runtimeNow();
 	// an edit keeps the run where it is when its state still exists
 	const run = held && graph.states.some((/** @type {any} */ s) => s.id === held.run.state) ? held.run : newRun(graph, t);
-	graphs.set(uuid, { graph, run, tracker: held?.tracker ?? newTracker(), memo: held?.memo ?? { groundedFor: 1 }, last: held?.last ?? t, params: held?.params ?? {}, root });
+	graphs.set(uuid, { graph, run, tracker: held?.tracker ?? newTracker(), memo: held?.memo ?? { groundedFor: 1 }, last: held?.last ?? t, params: held?.params ?? {}, root, feet: null });
 	setAnimGraphTick(tick);
 }
 
@@ -119,7 +122,13 @@ function tick(time) {
 		const durations = {};
 		for (const c of info) durations[c.name] = c.duration;
 		const out = stepGraph(e.graph, e.run, params, time, Object.keys(durations), durations);
-		setPoseDriver(uuid, out.weights, out.rates, { times: out.times });
+		// a four-legged blend: the paws stand still in the world while it walks, stands and stops
+		const legs = e.graph.states.find((/** @type {any} */ s) => s.id === out.state)?.blend?.legs;
+		releaseFeet(e.feet);
+		if (!legs) e.feet = null;
+		else if (e.feet?.root !== root) e.feet = newFeet(root, legs);
+		const speed = Number(params.speed) || 0;
+		setPoseDriver(uuid, out.weights, out.rates, { times: out.times, after: e.feet ? () => plantFeet(e.feet, dt, speed, out.air) : null });
 		e.params = params;
 		if (out.entered) {
 			const st = e.graph.states.find((/** @type {any} */ s) => s.id === out.state);

@@ -437,10 +437,11 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		if (k) index.push(k * 2 - 2, k * 2 - 1, k * 2, k * 2, k * 2 - 1, k * 2 + 1);
 	}
 	geometry.setIndex(index);
-	// A phone draws a hair with corners only where it bends: the rows no triangle asks for are not worked out. Where the rest lie stays the same. A crop has others soaked than dry
+	// A phone draws a hair with corners only where it bends: the rows no triangle asks for are not worked out. Where the rest lie stays the same. A crop has others soaked than dry, and
+	// soaked curls have all of theirs: dry ones hide a corner among their hairs, a wet lock shows every one
 	const corners = tier === 'pc' ? undefined : rowsKept(cutOf(hair), R, hair.curl);
-	const wetRows = corners && cutOf(hair) === 'crop' ? new THREE.Uint16BufferAttribute(corners, 1) : null;
-	if (wetRows) geometry.setIndex(rowsKept('cropDry', R, hair.curl) ?? index);
+	const wetRows = corners && ['crop', 'curly'].includes(cutOf(hair)) ? new THREE.Uint16BufferAttribute(cutOf(hair) === 'crop' ? corners : index, 1) : null;
+	if (wetRows) geometry.setIndex(cutOf(hair) === 'crop' ? (rowsKept('cropDry', R, hair.curl) ?? index) : /** @type {number[]} */ (corners));
 	const dryRows = geometry.index;
 	if (corners && !wetRows) geometry.setIndex(corners);
 	const manyRows = geometry.index;

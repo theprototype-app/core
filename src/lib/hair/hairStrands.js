@@ -1033,10 +1033,15 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		curled = u.hsForm.value.z > 0;
 		lists.places = seenClumped(N, w.aLock.array, w.aBlend.array, w.aRand.array, curled, D > 41);
 		if (halves) {
-			// beside a face a wet lock hangs alone and shows every corner: the hairs of those locks are sent in two halves, with twice the corners. Those of the edge first, then the upper ones
-			const [blend, rand] = [w.aBlend.array, w.aRand.array], edge = (/** @type {number} */ o) => blend[o * 3 + 2] < 0.95;
-			const beside = new Set(lists.places.filter((o) => edge(o) && blend[o * 3 + 2] > -0.5).map((o) => rand[o * 4 + 1]));
-			lists.places = lists.places.flatMap((o) => (blend[o * 3 + 2] > -0.5 && beside.has(rand[o * 4 + 1]) && (edge(o) || rand[o * 4 + 3] >= 0.3) ? [o + 0.25, o + 0.5] : [o]));
+			// beside a face a wet lock hangs alone and shows every corner: its hairs that are drawn, wide lowest ones too (they make its outline), are sent in two halves, with twice the corners
+			const [blend, rand, guide, root] = ['aBlend', 'aRand', 'aGuide', 'aRoot'].map((k) => w[k].array);
+			const drawnWet = seenClumped(N, w.aLock.array, blend, rand, curled, true, 1).filter((o) => blend[o * 3 + 2] > -0.5);
+			const beside = new Set(drawnWet.filter((o) => blend[o * 3 + 2] < 0.95).map((o) => rand[o * 4 + 1]));
+			const split = new Set(drawnWet.filter((o) => {
+				const g = guide[o * 4];
+				return beside.has(rand[o * 4 + 1]) && (local(guideAt[g * 3] + root[o * 4], guideAt[g * 3 + 1] + root[o * 4 + 1], guideAt[g * 3 + 2] + root[o * 4 + 2]).z - mid.z) / size.z > 0.1;
+			}));
+			lists.places = lists.places.flatMap((o) => (split.has(o) ? [o + 0.25, o + 0.5] : [o]));
 		}
 		lists.some = listOf(w, lists.places);
 	};

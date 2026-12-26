@@ -79,3 +79,45 @@ describe('the joints of a four-legged model, guessed', () => {
 		expect(said[0].guess.points.nose).toEqual(r.points.nose);
 	});
 });
+
+/** one open wing as a thin sheet: a fan about the wrist, its edge dipping between the finger tips */
+const WING = { wingRoot: [0.2, 0.75, 0.1], wingWrist: [0.35, 1.3, 0.5], wingTip: [-0.6, 1.6, 1.3], f1: [-0.9, 1.1, 1.1], f2: [-0.75, 0.8, 0.7] };
+function wing(m) {
+	const W = WING, w = W.wingWrist, dip = (a, b) => a.map((v, k) => w[k] + ((v + b[k]) / 2 - w[k]) * 0.7), edge = [W.wingTip, dip(W.wingTip, W.f1), W.f1, dip(W.f1, W.f2), W.f2, dip(W.f2, W.wingRoot), W.wingRoot], P = [], N = 10;
+	for (let e = 0; e + 1 < edge.length; e++) for (let i = 0; i < N; i++) for (let j = 0; i + j < N; j++) for (const [u, v] of [[i, j], [i + 1, j], [i, j + 1]]) P.push(...m(w.map((x, k) => x + ((edge[e][k] - x) * u + (edge[e + 1][k] - x) * v) / N)));
+	return { positions: new Float32Array(P), index: null };
+}
+const winged = () => [...dog(), wing((p) => p), wing(flip)];
+
+describe('wings held open, guessed with the body', () => {
+	const r = guessPoints(winged()), plain = guessPoints(dog());
+	it('finds the tip, the wrist and the finger tips on the wing', () => {
+		expect(r.ok).toBe(true);
+		for (const [k, at] of [['wingTip', WING.wingTip], ['wingWrist', WING.wingWrist], ['wingFinger1', WING.f1], ['wingFinger2', WING.f2]]) expect(off(r.points[k].at, at), k).toBeLessThan(0.03);
+		expect(r.points.wingFinger3).toBeUndefined();
+		expect(off(r.points.wingRoot.at, WING.wingRoot)).toBeLessThan(0.2);
+		for (const k of ['wingRoot', 'wingElbow']) expect(r.points[k].sure, k).toBeLessThan(UNSURE);
+		expect(r.points.wingTip.sure).toBeGreaterThan(UNSURE);
+	});
+	it('reads the body as if it had no wings', () => {
+		for (const k of POINT_ORDER) expect(off(r.points[k].at, plain.points[k].at), k).toBeLessThan(0.03);
+		expect(Object.keys(r.points).filter((k) => k.startsWith('tail'))).toEqual(Object.keys(plain.points).filter((k) => k.startsWith('tail')));
+	});
+	it('makes bones as it is, wings and fingers too', () => {
+		const L = landmarksOf(r.points), made = boneListOf({ landmarks: L });
+		expect(L.wingFingers).toHaveLength(2);
+		expect(L.wingFinger1).toBeUndefined();
+		expect(made.error).toBeUndefined();
+		expect(made.bones.map((b) => b.name)).toEqual(expect.arrayContaining(['WingUpperL', 'WingHandR', 'WingFinger2L']));
+	});
+	it('keeps a wing point the person placed', () => {
+		const at = [0.1, 1.1, 0.3], again = guessPoints(winged(), { moved: { wingElbow: at } });
+		expect(again.points.wingElbow).toEqual({ at, sure: 1, why: 'moved' });
+	});
+	it('a model without wings gets no wing points, and horns are not wings', () => {
+		expect(Object.keys(plain.points).some((k) => k.startsWith('wing'))).toBe(false);
+		const horn = (m) => tube(m([0.68, 0.95, 0.05]), m([0.8, 1.3, 0.9]), 0.04, 0.015, 30, 14), horned = guessPoints([...dog(), horn((p) => p), horn(flip)]);
+		expect(horned.ok).toBe(true);
+		expect(Object.keys(horned.points).some((k) => k.startsWith('wing'))).toBe(false);
+	});
+});

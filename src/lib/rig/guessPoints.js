@@ -1,6 +1,7 @@
 // WHERE THE JOINTS OF A FOUR-LEGGED MODEL PROBABLY ARE, and how sure that is (a LEAF: no three; runs in the weights worker).
 // bodyShape.js reads the shape; feet, nose, ears, hock and tail show in it, the other joints are put where they usually lie
-// between those. The person always sees the points before any bones are made.
+// between those. Wings held open are found too: their skin is taken out, the body is read again without it, and the wing
+// points are put on that skin. The person always sees the points before any bones are made.
 
 import { shapeOf, feetOf, legUp } from './bodyShape.js';
 import { FOUR_LEG_POINTS } from './fourLegs.js';
@@ -8,6 +9,7 @@ import { FOUR_LEG_POINTS } from './fourLegs.js';
 /** @typedef {'found' | 'between' | 'hidden' | 'small' | 'uneven' | 'moved'} Why */
 /** @typedef {{ at: number[], sure: number, why: Why }} Guess */
 /** @typedef {{ x: number, y: number, o: number, sure: number, why: Why }} Spot forward, up from the ground, out from the middle */
+/** @typedef {{positions: ArrayLike<number>, index?: ArrayLike<number> | null}} Part */
 
 /** below this a point is unsure: shown in orange, with its name */
 export const UNSURE = 0.6;
@@ -117,14 +119,10 @@ function tailSpots(S, B, J, back) {
 }
 
 /** which points belong to one limb, in order: one that is moved takes its unsure neighbours along */
-const CHAINS = [['shoulder', 'elbow', 'wrist', 'frontPaw', 'frontToe'], ['hip', 'knee', 'hock', 'hindPaw', 'hindToe'], ['neckBase', 'skull', 'nose'], ['earBase', 'earTip'], ['neckBase', 'skull', 'earBase']];
+const CHAINS = [['shoulder', 'elbow', 'wrist', 'frontPaw', 'frontToe'], ['hip', 'knee', 'hock', 'hindPaw', 'hindToe'], ['neckBase', 'skull', 'nose'], ['earBase', 'earTip'], ['neckBase', 'skull', 'earBase'], ['wingRoot', 'wingElbow', 'wingWrist', 'wingTip']];
 
-/**
- * @param {{positions: ArrayLike<number>, index?: ArrayLike<number> | null}[]} parts the skin, y up, all in one space
- * @param {{moved?: Record<string, number[]>, forward?: number[]}} [opts] what the person has placed, and where the animal looks
- * @returns {{ok: true, points: Record<string, Guess>, missing: string[], forward: number[], side: number[], sure: number} | {ok: false, error: string}}
- */
-export function guessPoints(parts, opts = {}) {
+/** the four-legged body alone @param {Part[]} parts @param {{forward?: number[]}} opts @returns {any} */
+function bodyPoints(parts, opts) {
 	if (!parts.some((p) => p.positions.length >= 9)) return { ok: false, error: 'This object has no surface to read.' };
 	const S = shapeOf(parts), feet = [feetOf(S, 1), feetOf(S, -1)];
 	if (feet.some((f) => f.length < 2)) return { ok: false, error: NO_LEGS };
@@ -143,9 +141,116 @@ export function guessPoints(parts, opts = {}) {
 	const body = Math.min(1, 0.4 + S.same * 0.62) * (end.sure < 1 ? 0.6 + end.sure * 0.4 : 1), f = S.along.map((/** @type {number} */ v) => v * dir || 0), s = S.side;
 	const points = /** @type {Record<string, Guess>} */ ({});
 	for (const k of [...POINT_ORDER, ...Object.keys(J).filter((n) => n.startsWith('tail'))]) { const p = J[k]; if (p && [p.x, p.y, p.o].every(Number.isFinite)) points[k] = { at: [0, 1, 2].map((e) => f[e] * p.x + s[e] * (S.mid + p.o) + (e === 1 ? S.ground + p.y : 0)), sure: Math.round(clamp(p.sure * body, 0, 1) * 100) / 100, why: p.why }; }
+	return { ok: true, points, forward: f, side: s, mid: S.mid, ground: S.ground };
+}
+
+const dot = (/** @type {ArrayLike<number>} */ a, /** @type {ArrayLike<number>} */ b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const add = (/** @type {number[]} */ a, /** @type {number[]} */ b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+const sub = (/** @type {number[]} */ a, /** @type {number[]} */ b) => add(a, b, -1);
+const len = (/** @type {number[]} */ a) => Math.hypot(a[0], a[1], a[2]);
+const norm = (/** @type {number[]} */ a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const cross = (/** @type {number[]} */ a, /** @type {number[]} */ b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+/**
+ * The skin that stands out past the legs, and the skin without it. Toe claws are not wings: they are low and near the leg.
+ * @param {Part[]} parts @param {any} g a body guess
+ * @returns {{pts: number[][], rest: Part[], all: number, count: number, wide: number}} pts = that skin, all on the animal's right; count of all its corners
+ */
+function wingSkin(parts, g) {
+	const s = g.side, P = g.points, off = (/** @type {number[]} */ p) => dot(p, s) - g.mid;
+	const leg = Math.max(...['frontPaw', 'hindPaw', 'shoulder', 'hip'].map((k) => Math.abs(off(P[k].at)))), wide = leg * 1.45, step = wide * 0.05, low = g.ground + (P.shoulder.at[1] - g.ground) * 0.5;
+	const pts = /** @type {number[][]} */ ([]), rest = /** @type {Part[]} */ ([]);
+	let all = 0, count = 0;
+	for (const part of parts) {
+		const V = part.positions, n = Math.floor(V.length / 3), out = new Uint8Array(n);
+		let c = 0;
+		for (let i = 0; i < n; i++) {
+			const p = [V[i * 3], V[i * 3 + 1], V[i * 3 + 2]], d = off(p);
+			if (Math.abs(d) > wide && !(p[1] < low && Math.abs(d) < leg * 2)) { out[i] = 1; c++; pts.push(d < 0 ? add(p, s, -2 * d) : p); }
+		}
+		all += n;
+		count += c;
+		if (!c) { rest.push(part); continue; }
+		const I = part.index, m = I?.length ?? n;
+		// large triangles have few corners: points along their edges too, so that the outline of the sheet is all there
+		for (let t = 0; t + 2 < m; t += 3) {
+			const tri = [0, 1, 2].map((e) => (I ? I[t + e] : t + e));
+			if (!tri.every((v) => out[v])) continue;
+			for (let e = 0; e < 3; e++) {
+				const a = tri[e] * 3, b = tri[(e + 1) % 3] * 3, k = Math.min(200, Math.floor(Math.hypot(V[a] - V[b], V[a + 1] - V[b + 1], V[a + 2] - V[b + 2]) / step));
+				for (let j = 1; j <= k; j++) { const u = j / (k + 1), p = [V[a] + (V[b] - V[a]) * u, V[a + 1] + (V[b + 1] - V[a + 1]) * u, V[a + 2] + (V[b + 2] - V[a + 2]) * u], d = off(p); pts.push(d < 0 ? add(p, s, -2 * d) : p); }
+			}
+		}
+		if (c > n / 3) continue; // a part that is mostly wing is a wing
+		const map = new Int32Array(n).fill(-1), positions = /** @type {number[]} */ ([]), index = /** @type {number[]} */ ([]);
+		for (let t = 0; t + 2 < m; t += 3) {
+			const tri = [0, 1, 2].map((e) => (I ? I[t + e] : t + e));
+			if (tri.some((v) => out[v])) continue;
+			for (const v of tri) { if (map[v] < 0) { map[v] = positions.length / 3; positions.push(V[v * 3], V[v * 3 + 1], V[v * 3 + 2]); } index.push(map[v]); }
+		}
+		if (index.length) rest.push({ positions, index });
+	}
+	return { pts, rest, all, count, wide };
+}
+
+/**
+ * The points of one open wing, on its own skin: the tip is its farthest point, the wrist its leading corner, the fingers
+ * the far corners of its edge seen from the wrist. Where it leaves the back and the elbow are put between.
+ * @param {number[][]} pts @param {any} g a body guess @param {number} wide @returns {Record<string, Guess> | null}
+ */
+function wingSpots(pts, g, wide) {
+	const f = g.forward, s = g.side, P = g.points, off = (/** @type {number[]} */ p) => dot(p, s) - g.mid;
+	const sh = P.shoulder.at, body = dot(sub(sh, P.hip.at), f);
+	let far = 0, along = 0;
+	for (const p of pts) { far = Math.max(far, off(p)); along += dot(p, f); }
+	// antlers and horns stand out too: a wing reaches far, and lies behind the shoulder
+	if (far < wide * 2.2 || along / pts.length > dot(sh, f)) return null;
+	const root = add(add(add(sh, f, -0.17 * body), [0, 1, 0], 0.12 * body), s, -0.55 * off(sh));
+	const most = (/** @type {(p: number[]) => number} */ of) => { let top = pts[0], best = -Infinity; for (const p of pts) { const v = of(p); if (v > best) { best = v; top = p; } } return top; };
+	const tip = most((p) => len(sub(p, root))), rt = norm(sub(tip, root)), up = add(f, [0, 1, 0]), lead = norm(add(up, rt, -dot(up, rt)));
+	const wrist = most((p) => { const d = sub(p, root); return dot(add(d, rt, -dot(d, rt)), lead); });
+	const rw = sub(wrist, root), arm = norm(rw), t0 = sub(tip, root), trail = norm(add(t0, arm, -dot(t0, arm)));
+	if (len(rw) < wide * 0.5 || len(sub(tip, wrist)) < wide * 0.5) return null;
+	const out = /** @type {Record<string, Guess>} */ ({ wingRoot: { at: root, sure: 0.5, why: 'between' }, wingElbow: { at: add(add(root, rw, 0.5), trail, 0.38 * len(rw)), sure: 0.45, why: 'between' }, wingWrist: { at: wrist, sure: 0.65, why: 'found' }, wingTip: { at: tip, sure: 0.8, why: 'found' } });
+	// the edge of the sheet, by its angle about the wrist: a finger tip is where the edge is farther than on both sides of it
+	// (not where the sheet meets the flank: that corner is no finger)
+	const e1 = norm(sub(tip, wrist)), e2 = cross(norm(cross(e1, sub(root, wrist))), e1), reach = len(sub(tip, wrist)), STEP = 0.05, edge = /** @type {{r: number, p: number[], a: number}[]} */ ([]);
+	for (const p of pts) {
+		const d = sub(p, wrist), r = len(d), a = Math.atan2(dot(d, e2), dot(d, e1)), k = Math.floor(a / STEP);
+		if (r >= reach * 0.3 && a >= 0.12 && a <= 2.6 && off(p) > wide * 1.25 && !(edge[k]?.r >= r)) edge[k] = { r, p, a };
+	}
+	const R = (/** @type {number} */ k) => edge[k]?.r ?? 0, tops = [];
+	for (let k = 0; k < edge.length; k++) {
+		if (R(k) < reach * 0.35 || off(edge[k].p) < wide * 1.6) continue;
+		let top = true, a = R(k), b = R(k);
+		for (let j = 1; j <= 3; j++) if (R(k - j) > R(k) || R(k + j) >= R(k)) top = false;
+		// the edge must fall away on BOTH sides: where the sheet ends is no finger
+		for (let j = 1; j <= 5; j++) { if (R(k - j)) a = Math.min(a, R(k - j)); if (R(k + j)) b = Math.min(b, R(k + j)); }
+		if (top && R(k) > 1.06 * Math.max(a, b)) tops.push({ ...edge[k], rise: R(k) / Math.max(a, b, 1e-6) });
+	}
+	tops.sort((x, y) => y.rise - x.rise).slice(0, 4).sort((x, y) => x.a - y.a).forEach((t, i) => (out['wingFinger' + (i + 1)] = { at: t.p, sure: 0.62, why: 'found' }));
+	return out;
+}
+
+/**
+ * @param {{positions: ArrayLike<number>, index?: ArrayLike<number> | null}[]} parts the skin, y up, all in one space
+ * @param {{moved?: Record<string, number[]>, forward?: number[]}} [opts] what the person has placed, and where the animal looks
+ * @returns {{ok: true, points: Record<string, Guess>, missing: string[], forward: number[], side: number[], sure: number} | {ok: false, error: string}}
+ */
+export function guessPoints(parts, opts = {}) {
+	if (!parts.some((p) => p.positions.length >= 9)) return { ok: false, error: 'This object has no surface to read.' };
+	let g = bodyPoints(parts, opts);
+	if (!g.ok) return g;
+	const skin = wingSkin(parts, g);
+	if (skin.count >= skin.all * 0.01 && skin.rest.some((p) => p.positions.length >= 9)) {
+		// wings lead the first reading astray (a wing tip reads as an ear, a hanging edge as a foot): read the body without them
+		const bare = bodyPoints(skin.rest, opts), wings = wingSpots(skin.pts, bare.ok ? bare : g, skin.wide);
+		if (wings) { if (bare.ok) g = bare; Object.assign(g.points, wings); }
+	}
+	const { points, forward, side } = g;
 	place(points, opts.moved ?? {});
 	const missing = [...POINT_ORDER, 'tail0', 'tail1'].filter((k) => !points[k]);
-	return { ok: true, points, missing, forward: f, side: s, sure: Math.min(...Object.entries(points).filter(([k]) => k !== 'mouth' && k !== 'jawTip').map(([, p]) => p.sure)) };
+	return { ok: true, points, missing, forward, side, sure: Math.min(...Object.entries(points).filter(([k]) => k !== 'mouth' && k !== 'jawTip').map(([, p]) => p.sure)) };
 }
 
 /** what the person has placed stays; a neighbour goes along by as much as it is unsure @param {Record<string, Guess>} points @param {Record<string, number[]>} moved */
@@ -162,8 +267,10 @@ function place(points, moved) {
 /** the points as `createBones` takes them @param {Record<string, {at: number[]}>} points */
 export function landmarksOf(points) {
 	const out = /** @type {Record<string, any>} */ ({}), tail = Object.keys(points).filter((k) => /^tail\d$/.test(k)).sort();
-	for (const [k, p] of Object.entries(points)) if (!tail.includes(k)) out[k] = p.at;
+	const fingers = Object.keys(points).filter((k) => /^wingFinger\d$/.test(k)).sort();
+	for (const [k, p] of Object.entries(points)) if (!tail.includes(k) && !fingers.includes(k)) out[k] = p.at;
 	out.tail = tail.map((k) => points[k].at);
+	if (fingers.length) out.wingFingers = fingers.map((k) => points[k].at);
 	if (points.nose) out.middle = points.nose.at; // the animal may stand anywhere, not only over the zero of its space
 	return out;
 }

@@ -21,10 +21,11 @@
 	import { deselectObject, flyTo, selectObject } from '$lib/objectActions';
 	import { undoStack, undoEntry, retractEntry, recordEntry } from '$lib/history';
 	import { ADD_SKELETON as START, ADD_SKELETON_LAYOUT as LAYOUT } from '$lib/rig/addSkeletonDefaults.js';
-	import { dragTo, figureOf, pointName, takenBy, unsureOf, whyWords } from '$lib/rig/addSkeletonCore.js';
+	import { dragTo, figureOf, pointName, refusalWords, takenBy, unsureOf, whyWords } from '$lib/rig/addSkeletonCore.js';
 	import { guessFor, landmarksOf, POINT_ORDER, UNSURE } from '$lib/rig/guessFor.js';
 	import { tryMovements } from '$lib/rig/addSkeletonTry.js';
 	import { fourLegBones } from '$lib/rig/fourLegs.js';
+	import { wantsWings, wingBones } from '$lib/rig/wings.js';
 
 	/** @type {{uuid: string, onclose: () => void}} */
 	let { uuid, onclose } = $props();
@@ -86,7 +87,7 @@
 	function refuse(why) {
 		const root = rootNow();
 		root?.traverse((/** @type {any} */ o) => (rigged ||= !!(o.isBone || o.isSkinnedMesh)));
-		error = rigged ? `"${root.name || 'This model'}" already has a skeleton. Open the Skeleton window to change it.` : why;
+		error = rigged ? `"${root.name || 'This model'}" already has a skeleton. Open the Skeleton window to change it.` : refusalWords(why);
 	}
 	function openRig() {
 		onclose();
@@ -336,8 +337,13 @@
 
 	// ---- the steps -------------------------------------------------------------------------------
 	function showBones() {
-		const r = fourLegBones(landmarksOf($state.snapshot(points)));
+		const marks = landmarksOf($state.snapshot(points)), r = /** @type {any} */ (fourLegBones(marks));
 		if ('error' in r) return void (error = 'Some points sit on top of each other or are missing. Move them apart, then try again.');
+		if (wantsWings(marks)) {
+			const w = wingBones(marks, { forward: r.forward, side: r.side, size: r.size, middle: marks.middle });
+			if ('error' in w) return void (error = refusalWords(w.error));
+			r.bones.push(...w.bones);
+		}
 		error = '';
 		picked = '';
 		bones = r.bones.filter((b) => b.name !== 'Root').map((b) => ({ name: b.name, head: b.head, tail: b.tail, twin: /[LR]$/.test(b.name) && (b.head[0] - points.nose.at[0]) * side[0] + (b.head[2] - points.nose.at[2]) * side[2] < 0 }));

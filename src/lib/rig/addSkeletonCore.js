@@ -4,10 +4,11 @@
 const NAMES = {
 	nose: 'Nose', skull: 'Back of the head', earBase: 'Ear, where it starts', earTip: 'Ear tip', neckBase: 'Neck, where it starts',
 	shoulder: 'Shoulder', elbow: 'Elbow', wrist: 'Wrist', frontPaw: 'Front paw', frontToe: 'Front toes',
-	hip: 'Hip', knee: 'Knee', hock: 'Heel', hindPaw: 'Back paw', hindToe: 'Back toes', mouth: 'Corner of the mouth', jawTip: 'Chin'
+	hip: 'Hip', knee: 'Knee', hock: 'Heel', hindPaw: 'Back paw', hindToe: 'Back toes', mouth: 'Corner of the mouth', jawTip: 'Chin',
+	wingRoot: 'Wing, where it starts', wingElbow: 'Wing elbow', wingWrist: 'Wing wrist', wingTip: 'Wing tip'
 };
 /** @param {string} name */
-export const pointName = (name) => NAMES[name] ?? (name === 'tail0' ? 'Tail, where it starts' : /^tail\d$/.test(name) ? 'Tail ' + (Number(name.slice(4)) + 1) : name);
+export const pointName = (name) => NAMES[name] ?? (name === 'tail0' ? 'Tail, where it starts' : /^tail\d$/.test(name) ? 'Tail ' + (Number(name.slice(4)) + 1) : /^wingFinger\d$/.test(name) ? 'Wing finger ' + name.slice(10) : name);
 
 /** why the app is not sure, in the maker's words @type {Record<string, string>} */
 const WHY = {
@@ -18,6 +19,9 @@ const WHY = {
 };
 /** @param {string} why */
 export const whyWords = (why) => WHY[why] ?? 'The app is not sure of this place.';
+
+/** a refusal of the bone maker in the maker's words (the tool's own words are written for an AI caller) @param {string} why */
+export const refusalWords = (why) => (/wings are folded/.test(why) ? 'The wings are folded. A skeleton needs a model that holds its wings open to the sides.' : /^landmarks: wing/.test(why) ? 'Some wing points sit on top of each other or are missing. Move them apart, then try again.' : why);
 
 /** a point on the middle of the body (it has no twin on the other side) @param {string} name */
 export const onMiddle = (name) => /^(nose|skull|neckBase|mouth|jawTip|tail\d)$/.test(name);
@@ -31,7 +35,7 @@ export function unsureOf(points, order, limit) {
 /** the points joined as one figure, so a dot can be read as a leg or a tail @param {Record<string, any>} points @returns {[string, string][]} */
 export function figureOf(points) {
 	const tail = Object.keys(points).filter((n) => /^tail\d$/.test(n)).sort();
-	const runs = [['nose', 'skull', 'neckBase', ...tail], ['skull', 'earBase', 'earTip'], ['neckBase', 'shoulder', 'elbow', 'wrist', 'frontPaw', 'frontToe'], ['tail0', 'hip', 'knee', 'hock', 'hindPaw', 'hindToe'], ['mouth', 'jawTip']];
+	const runs = [['nose', 'skull', 'neckBase', ...tail], ['skull', 'earBase', 'earTip'], ['neckBase', 'shoulder', 'elbow', 'wrist', 'frontPaw', 'frontToe'], ['tail0', 'hip', 'knee', 'hock', 'hindPaw', 'hindToe'], ['mouth', 'jawTip'], ['wingRoot', 'wingElbow', 'wingWrist', 'wingTip'], ...[1, 2, 3, 4].map((i) => ['wingWrist', 'wingFinger' + i])];
 	return /** @type {[string, string][]} */ (runs.flatMap((run) => run.slice(1).map((n, i) => [run[i], n]))).filter(([a, b]) => points[a] && points[b]);
 }
 

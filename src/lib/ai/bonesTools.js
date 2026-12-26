@@ -27,7 +27,8 @@ export async function bonesTool(name, args, opts) {
 }
 
 /**
- * guess: true = a READ: where the four-leg landmarks of a still model are, and which of them are only a guess (what the
+ * guess: true = a READ: where the four-leg landmarks of a still model are (and the wing points, when it holds wings open),
+ * and which of them are only a guess (what the
  * person sees in Add skeleton). Landmarks given with it stay where they are, the rest is guessed round them.
  * @param {any} args
  */
@@ -38,6 +39,7 @@ async function guessedLandmarks(args) {
 	const moved = {};
 	for (const [name, at] of Object.entries(args.landmarks ?? {})) {
 		if (name === 'tail' && Array.isArray(at)) at.forEach((/** @type {any} */ p, /** @type {number} */ i) => (moved['tail' + i] = p));
+		else if (name === 'wingFingers' && Array.isArray(at)) at.forEach((/** @type {any} */ p, /** @type {number} */ i) => (moved['wingFinger' + (i + 1)] = p));
 		else moved[name] = /** @type {any} */ (at);
 	}
 	const bad = Object.keys(moved).find((n) => !Array.isArray(moved[n]) || moved[n].length !== 3 || !moved[n].every(Number.isFinite));

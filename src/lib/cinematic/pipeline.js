@@ -7,6 +7,7 @@
 //   · SSGI returns TWO things in r186: the AO texture (`getAONode()`, R8) and the bounced light
 //     (`getGINode()`). lit = colour x AO + diffuse x GI. (Spike 1 read the r180-era `gi.rgb` / `gi.a`:
 //     the "overexposed, black blotches" image was that, not a driver fault.)
+//     Both are noise as SSGI gives them; lightFilter.js adds them up over frames and smooths them before they are used.
 //   · SSR samples a TEXTURE (W4), and its alpha is the HIT DISTANCE, not an opacity: the reflection is
 //     ADDED, never blended (blending by a distance is what made negative colours).
 //   · then TRAA (needs the velocity target) and bloom; the renderer's tone mapping + output colour
@@ -34,6 +35,7 @@
 import * as THREE from 'three';
 import { compileAsync } from '../render/compile.js';
 import { QUALITY } from './cinematicCore.js';
+import { lightFilter } from './lightFilter.js';
 
 /** the lighting numbers per step (100-light presets "medium" / "high"; GI intensity as tuned there) */
 const LIGHT = { slices: 2, steps: 8, giIntensity: 10, aoIntensity: 1, radius: 12, thickness: 1, ssrMaxDistance: 6, ssrIntensity: 1, dielectric: 0.25 };
@@ -105,8 +107,11 @@ export async function buildPipeline(o) {
 		ssgi.radius.value = LIGHT.radius;
 		ssgi.thickness.value = LIGHT.thickness;
 		nodes.ssgi = ssgi;
-		const bounce = baked ? ssgi.getGINode().rgb.mul(baked.oneMinus()) : ssgi.getGINode().rgb;
-		lit = vec4(color.rgb.mul(aoOf(ssgi.getAONode().r)).add(diffuse.rgb.mul(bounce)), color.a);
+		const calm = lightFilter({ W, T, ssgi, depth, normal: sceneNormal, velocity: vel, projInv });
+		nodes.calm = calm.node;
+		const light = calm.light.toVar();
+		const bounce = baked ? light.rgb.mul(baked.oneMinus()) : light.rgb;
+		lit = vec4(color.rgb.mul(aoOf(light.a)).add(diffuse.rgb.mul(bounce)), color.a);
 	} else {
 		const gtao = ao(depth, sceneNormal, camera);
 		nodes.gtao = gtao;
@@ -149,7 +154,8 @@ export async function buildPipeline(o) {
 		shown = f.img;
 		drawn = drawn ? max(drawn, f.a) : f.a;
 	}
-	const glow = bloom(shown, 0.25, 0.4, 0.85);
+	// only light brighter than white paper glows: at 0.85 every lit white surface did, and its haze lay over the blacks as milk
+	const glow = bloom(shown, 0.25, 0.4, 1.5);
 	nodes.bloom = glow;
 	let final = shown.add(glow);
 	// the selection + lock outlines, last (the selected objects array is refreshed every frame)

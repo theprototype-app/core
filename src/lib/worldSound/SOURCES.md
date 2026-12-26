@@ -61,11 +61,13 @@ text prompts such as "footsteps on wood". Its code and weights are Apache-2.0 an
 
 ## The version "Mixed"
 
-Grass, wood and stone: the takes of `takes.mp3` with made grit around them. Gravel, metal and water have no recordings: `kit.js`
+Grass, wood and stone: the takes of `takes.mp3` with made grit around them. The other nine have no recordings: `kit.js`
 makes them from noise bursts, ringing bodies, grains and bubbles. The papers those parts follow are named at the top of that file.
 No output of another sound program is in here.
 
 ## Which version is the best one (`BEST` in surfaces.js)
+
+The first six:
 
 Two hearing models named the surface of every sound without knowing it, and two judges marked pictures of the sounds without
 knowing the version (25 December 2026). Score = the share named right / 10 + the mean mark; under half a point apart is a tie, and
@@ -79,6 +81,10 @@ then the version that needs no extra file is taken. Nobody has compared them by 
 | Stone | 9.4 | 9.4 | 7.2 | Mixed |
 | Metal | 17.2 | 14.5 | 13.0 | Mixed |
 | Water | 17.2 | 14.8 | 9.0 | Mixed |
+
+Sand, snow, dirt, glass, fabric and rubber (26 December 2026) are only made. Two judges who saw pictures and numbers without knowing the
+version preferred the made ones over takes from CC0 recordings for five of the six, snow was a tie, so the recordings are not in the app. The
+recipes were set by where real recordings have their energy and how long they last. Nobody has compared them by ear yet.
 
 The levels in `EVEN` and `EVEN_OF` (kit.js) bring every set to the same loudness for its kind of step or hit (loudest 50 ms, high-passed at
 100 Hz: walk -23, run -19, land -16, light -27, hard -14 dB). Measure them again when a recipe changes.

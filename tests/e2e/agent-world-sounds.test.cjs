@@ -61,7 +61,7 @@ h.run(async () => {
 		return A.page.evaluate((t0) => window.__tp.test.v1.worldSound.worldSoundsNow().worldSoundDebug().last.filter((x) => x.t >= t0).map((x) => x.surface), since);
 	};
 	await drop(); // loads it
-	for (const surface of ['metal', 'grass']) {
+	for (const surface of ['metal', 'snow', 'glass', 'grass']) {
 		const r = await set(slab, { 'surface.type': surface });
 		h.check(!r.error, `update_objects sets surface.type ${surface}: ${short(r)}`);
 		await h.eventually(() => tag(slab), (v) => v === surface, `the host has ${surface}`, 20000);

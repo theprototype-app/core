@@ -287,7 +287,7 @@ export function floorAt(feet, not) {
 /** @type {Map<string, number>} */
 const pairs = new Map();
 /** surfaces that swallow the other side of a hit */
-const SOFT = new Set(['grass', 'gravel', 'water']);
+const SOFT = new Set(['grass', 'gravel', 'water', 'sand', 'snow', 'dirt', 'fabric']);
 
 /** @param {any} object */
 const radiusOf = (object) => boxOf(object).getSize(_w).length() / 2;

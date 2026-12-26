@@ -10,7 +10,8 @@
 // shape rather than the scenePhysics singleton. A receiver applies and NEVER
 // re-broadcasts (golden rule 1); a late joiner pulls the whole map (golden rule 3).
 
-import { registerHistoryKind, registerHistoryMerge, recordEntry, sameJson, beginHistoryBatch, endHistoryBatch, historyBatchOpen } from './history';
+import { recordEntry, sameJson, beginHistoryBatch, endHistoryBatch, historyBatchOpen } from './history';
+import { registerHistoryKind, registerHistoryMerge } from './historyKinds';
 import { createDocSync } from './docSync.js';
 import {
 	shaderGraphs,

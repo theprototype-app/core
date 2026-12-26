@@ -12,13 +12,15 @@ import { PropertyBinding } from 'three';
 import { objectsGroup, lockedObjects } from '../../stores/sceneStore';
 import { animatedObjects, hasAnimatedImport, restRowsOf, clipInfo, clipRefsOf, threeClipOf, setAnimationState } from '../animatedImports';
 import { busyRefusal } from '../busyMarkers.js';
-import { beginHistoryBatch, endHistoryBatch, historyBatchOpen, onHistoryRecord, recordEntry, registerHistoryKind, retractEntry } from '../history';
+import { beginHistoryBatch, endHistoryBatch, historyBatchOpen, onHistoryRecord, recordEntry, retractEntry } from '../history';
+import { registerHistoryKind } from '../historyKinds';
 import { explorerItems } from '../explorer';
 import * as hr from '../humanoid/humanoidRig.js';
 import { creatureCharacter, makeCreature } from './characterTools.js';
 import { loadClip } from './clipAssets.js';
 import { decodeTpanim, tpToThreeClip } from './format.js';
-import { motionBytes, motionClips } from './motionKit.js';
+import { motionBytes, motionClips, motionPreviews } from './motionKit.js';
+import { previewClip } from './clipPreviews.js';
 import { FIGURE_LABEL, figureKind, fitOf, listMoves, madeByUse, searchMoves } from './movesCore.js';
 
 /** @typedef {import('./movesCore.js').Figure} Figure */
@@ -76,6 +78,8 @@ export function moveMaker(figure, animal) {
 	const done = new Map();
 	/** @type {Promise<any> | null} */
 	let creature = null;
+	/** the Motion pack's small pictures; without them (offline, an older pack) every picture is made from its whole clip @type {Promise<any> | null} */
+	let pack = null;
 
 	/** @param {Move} move @returns {Promise<{clip: import('three').AnimationClip} | {error: string}>} */
 	async function make(move) {
@@ -103,7 +107,7 @@ export function moveMaker(figure, animal) {
 		return clip ? { clip } : { error: 'It does not fit ' + figure.name + '.' };
 	}
 
-	return {
+	const maker = {
 		/** which animal the made movements move like @returns {Promise<string>} */
 		animal: async () => (creature ? ((await creature).animal ?? '') : ''),
 		/** @param {Move} move */
@@ -118,8 +122,21 @@ export function moveMaker(figure, animal) {
 				done.set(move.id, job);
 			}
 			return job;
+		},
+		/**
+		 * The movement for a small picture: a clip of the Motion pack comes from its one small file.
+		 * @param {Move} move @returns {Promise<{clip: import('three').AnimationClip, small?: boolean} | {error: string}>} small = not the whole clip
+		 */
+		async small(move) {
+			if (move.from === 'motion' && !done.has(move.id)) {
+				const tp = previewClip(await (pack ??= motionPreviews().catch(() => null)), move.name);
+				const clip = tp && hr.retargetTpClip(tp, figure.uuid, move.name);
+				if (clip) return { clip, small: true };
+			}
+			return maker.get(move);
 		}
 	};
+	return maker;
 }
 
 // ---- one use = one undo step ------------------------------------------------------------------------

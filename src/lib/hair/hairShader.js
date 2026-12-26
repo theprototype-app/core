@@ -1263,7 +1263,11 @@ void hsStrand() {
 		if (fract(aRand.x * 13.7 + aRand.z * 5.3) < (bed ? 0.6 : 0.55) * hsWet * (1.0 - behind * max(smoothstep(0.05, 0.35, aRoot.w), 0.6 * sin(3.14159 * aGuide.w)))) stay = 0.0;
 	}
 #endif
-	if (fine && aRoot.w <= 0.0 && aRand.z > 0.1) stay *= 1.0 - swept; // soaked, a forehead's loose short hairs lie in the locks: left alone they are dashes
+	float inLock = swept;
+#ifdef HS_PHONE_WET
+	if (hsThread < 1.5) inLock = max(inLock, hsWet * (1.0 - hsGlint)); // (a phone drew only bits of them: ticks on the forehead)
+#endif
+	if (fine && aRoot.w <= 0.0 && aRand.z > 0.1) stay *= 1.0 - inLock; // soaked, a forehead's loose short hairs lie in the locks: left alone they are dashes
 	if (fine) hsF *= 1.0 - aRoot.w * mix(0.1, 0.85 * (1.0 - smoothstep(0.9, 1.5, px)), smoothstep(0.4, 0.8, px)); // half way they keep their colour: they are the fade; the few that stay from afar break up the scalp's shade, no crumbs on it
 	if (fine && aRoot.w <= 0.0) hsF = max(hsF, 0.95 * hsWet * (1.0 - smoothstep(0.0, 0.4, t))); // soaked, it comes out of the skin in the skin's colour
 	width = (isOrthographic ? width : max(width, (fine ? 0.8 + 0.4 * aRoot.w : 0.8 + 0.4 * hsWet * hsCurls) * pixel)) * stay; // a whole pixel made straw of blond hair from afar

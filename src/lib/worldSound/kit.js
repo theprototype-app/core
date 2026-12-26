@@ -1,7 +1,7 @@
 // WORLD SOUNDS, the sound kit: what a step or a hit on a surface sounds like. Loaded the first time a scene plays one.
 //
-// Two or three versions of every surface (surfaces.js versionsOf). `mixed`: nine surfaces are MADE here from four parts (a noise burst, a ringing body, grains, bubbles). Grass, wood and stone
-// are short recorded takes (takes.mp3, all CC0: see SOURCES.md) with made grit around them. `recorded` (all) and `generated` (the first
+// One or three versions of every surface (surfaces.js versionsOf). `mixed`: nine surfaces are MADE here from four parts (a noise burst, a ringing body, grains, bubbles). Grass, wood and stone
+// are short recorded takes (takes.mp3, all CC0: see SOURCES.md) with made grit around them. `recorded` and `generated` (the first
 // six): takes, varied on every play. Two plays are never the same.
 //
 // The parts come from papers, not from any program's code:
@@ -304,14 +304,6 @@ export const EVEN_OF = {
 		gravel: { walk: 0.458, run: 0.828, land: 0.883, light: 0.315, hard: 1.12 },
 		metal: { walk: 0.472, run: 0.765, land: 0.797, light: 0.366, hard: 1.05 },
 		water: { walk: 1.11, run: 1.85, land: 1.45, light: 0.471, hard: 1.36 }
-	},
-	more: {
-		sand: { walk: 0.301, run: 0.627, land: 0.973, light: 0.215, hard: 0.508 },
-		snow: { walk: 0.373, run: 0.539, land: 0.819, light: 0.203, hard: 0.772 },
-		dirt: { walk: 0.596, run: 0.779, land: 0.814, light: 0.717, hard: 1.14 },
-		glass: { walk: 1.02, run: 0.959, land: 0.994, light: 0.324, hard: 1.26 },
-		fabric: { walk: 0.369, run: 0.758, land: 0.822, light: 0.315, hard: 1.41 },
-		rubber: { walk: 0.411, run: 1.35, land: 0.962, light: 0.225, hard: 1.68 }
 	},
 	wood: {
 		wood: { walk: 0.387, run: 0.78, land: 0.797, light: 0.267, hard: 1.72 }

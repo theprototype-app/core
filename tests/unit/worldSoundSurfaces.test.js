@@ -101,8 +101,9 @@ describe('the version that plays', () => {
 		expect(versionOf('wood', '', { versions: { wood: 'recorded' } })).toBe('recorded');
 		// a version the surface does not have is no choice
 		expect(versionOf('sand', 'generated', undefined)).toBe(BEST.sand);
-		expect(versionOf('sand', 'generated', { versions: { sand: 'recorded' } })).toBe('recorded');
-		expect(cleanSoundSet({ versions: { sand: 'generated', snow: 'recorded' } })).toEqual({ versions: { snow: 'recorded' } });
+		expect(versionOf('sand', 'generated', { versions: { sand: 'recorded' } })).toBe('recorded'); // only cleanSoundSet drops it
+		expect(packOf('sand', 'recorded')).toBe('');
+		expect(cleanSoundSet({ versions: { sand: 'generated', snow: 'recorded', wood: 'recorded' } })).toEqual({ versions: { wood: 'recorded' } });
 		expect(VERSIONS).toHaveLength(3);
 		expect(versionOf('wood', 'mixed', { versions: { wood: 'recorded' } })).toBe('mixed');
 	});

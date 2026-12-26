@@ -52,10 +52,10 @@
 		<ThemedSelect id="surface-type" {items} value={tag.type ?? 'auto'} onchange={(/** @type {string} */ v) => set({ type: v })} />
 	</div>
 	{#if heard !== 'silent'}
-		<div class="ui-row items-center gap-2">
+		{#if versions.length > 2}<div class="ui-row items-center gap-2">
 			<span class="w-20 shrink-0 text-xs text-text-muted">Version</span>
 			<ThemedSelect id="surface-version" items={versions} value={tag.version ?? ''} onchange={(/** @type {string} */ v) => set({ version: v || null })} />
-		</div>
+		</div>{/if}
 		{#each OWN as { key, label, title } (key)}
 			<div class="ui-row items-center gap-2">
 				<span class="w-20 shrink-0 text-xs text-text-muted">{label}</span>

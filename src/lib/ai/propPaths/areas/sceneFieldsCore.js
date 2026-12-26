@@ -41,7 +41,7 @@ export const SCENE_PHYSICS_FIELDS = Object.freeze([
 const WALKERS = { self: 'Players hear their own steps', players: 'Steps of the other players are heard', creatures: 'Steps of characters and animals are heard (one of them: its surface.walks)' };
 /** world sounds: Configure Scene ▸ Play, under the switch @type {FieldSpec[]} */
 const SOUND_FIELDS = [
-	...SOUNDING.map((s) => /** @type {FieldSpec} */ ({ path: 'play.soundSet.versions.' + s, label: `Which version of its sound ${s} plays in this scene (best = ${BEST[s]}; a thing's own surface.version wins)`, type: 'enum', options: ['best', ...versionsOf(s)] })),
+	...SOUNDING.filter((s) => versionsOf(s).length > 1).map((s) => /** @type {FieldSpec} */ ({ path: 'play.soundSet.versions.' + s, label: `Which version of its sound ${s} plays in this scene (best = ${BEST[s]}; a thing's own surface.version wins)`, type: 'enum', options: ['best', ...versionsOf(s)] })),
 	...WALKER_KINDS.map((k) => /** @type {FieldSpec} */ ({ path: 'play.soundSet.steps.' + k, label: WALKERS[k], type: 'bool' }))
 ];
 

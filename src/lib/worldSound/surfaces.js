@@ -15,9 +15,9 @@ export function tagOf(raw) {
 
 /** the three ways a surface is made (SOURCES.md): made parts and recordings mixed, recordings only, a sound model's output */
 export const VERSIONS = Object.freeze(['mixed', 'recorded', 'generated']);
-const TWO = Object.freeze(['mixed', 'recorded']);
-/** the versions a surface has: nobody generated the second six @param {string} surface @returns {readonly string[]} */
-export const versionsOf = (surface) => (SOUNDING.indexOf(surface) > 5 ? TWO : VERSIONS);
+const MADE_ONLY = Object.freeze(['mixed']);
+/** the versions a surface has: the second six are only made (their recordings lost against that, SOURCES.md) @param {string} surface @returns {readonly string[]} */
+export const versionsOf = (surface) => (SOUNDING.indexOf(surface) > 5 ? MADE_ONLY : VERSIONS);
 /** what each surface plays when nobody chose: the best of the three by the listening tests (SOURCES.md) @type {Readonly<Record<string, string>>} */
 export const BEST = Object.freeze({ grass: 'mixed', gravel: 'mixed', wood: 'generated', stone: 'mixed', metal: 'mixed', water: 'mixed', sand: 'mixed', snow: 'mixed', dirt: 'mixed', glass: 'mixed', fabric: 'mixed', rubber: 'mixed' });
 

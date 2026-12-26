@@ -183,7 +183,7 @@ const FLY_ACTIONS = new Set(['up', 'down']);
  * What the overlay draws for this scene, PURE (the unit layer drives it).
  * 37 R24: `canFly` false (the scene's play rules do not allow flying) hides the Up/Down buttons
  * whoever asked for them — a module's 'fly' preset falls back to 'explore'.
- * @param {{declared?: TouchDeclaration[], walk?: boolean, fly?: boolean, canFly?: boolean, keyCodes?: string[]}} input
+ * @param {{declared?: TouchDeclaration[], walk?: boolean, fly?: boolean, canFly?: boolean, keyCodes?: string[], walkStick?: boolean}} input
  * @returns {TouchControlsSpec}
  */
 export function resolveTouchControls({ declared = [], walk = false, fly = false, canFly = true, keyCodes = [], walkStick = true } = {}) {

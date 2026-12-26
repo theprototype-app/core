@@ -63,6 +63,23 @@ describe('Highlight', () => {
 		expect(m.material.emissive.getHex()).toBe(0x102030);
 		expect(m.material.emissiveIntensity).toBe(0.5);
 	});
+	it('adds to a glow that is already there, and never darkens it', () => {
+		const lit = mesh();
+		lit.material.emissive.setRGB(1, 0.8, 0.5);
+		lit.material.emissiveIntensity = 3;
+		const dark = mesh();
+		dark.material.emissive.setHex(0);
+		const glow = (/** @type {any} */ m, /** @type {string} */ c) => m.material.emissive[c] * m.material.emissiveIntensity;
+		for (const time of [0, 0.05, 0.1, 0.4]) {
+			applyHighlight(lit, { fade: 0.2 }, time, 'lit', true);
+			applyHighlight(dark, { fade: 0.2 }, time, 'dark', true);
+			expect(glow(lit, 'r')).toBeCloseTo(3 + glow(dark, 'r'), 5);
+			expect(glow(lit, 'b')).toBeGreaterThanOrEqual(1.5 - 0.02);
+		}
+		expect(glow(dark, 'r')).toBeGreaterThan(0.3);
+		applyHighlight(lit, { fade: 0.2 }, 1, 'lit', false);
+		expect(lit.material.emissiveIntensity).toBe(3);
+	});
 	it('a save sees the authored glow, a node that goes away restores it', () => {
 		const m = mesh();
 		const key = 'hl2|' + m.uuid;

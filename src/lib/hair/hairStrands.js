@@ -100,7 +100,8 @@ let heardFrames = false;
 let askedAt = -1e9;
 let fineNow = false;
 /** What a fine head may send, by its cut, against twice the hairs of any other head. pieces: how many corners for a hair in pieces; spare: which share of all hairs it leaves out, those that lie under first.
- * A phone keeps up with about 170 000 corners on its closest head: long hair and curls have so many each that few are left for pieces */
+ * A phone keeps up with about 170 000 corners on its closest head: long hair and curls have so many each that few are left for pieces
+ * @type {Record<string, { pieces: number, spare: number }>} a cut without a row is drawn as the fallback below */
 const FINE_COST = { crop: { pieces: 2, spare: 0 }, bob: { pieces: 1.3, spare: 0 }, long: { pieces: 1.1, spare: 0.2 }, curly: { pieces: 1.15, spare: 0.3 } };
 /** the one head a phone draws fine @type {object | null} */
 let fineHead = null;

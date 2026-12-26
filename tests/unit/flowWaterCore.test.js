@@ -144,3 +144,18 @@ describe('pictures', () => {
 		expect(n[2]).toBeGreaterThan(150);
 	});
 });
+
+describe('a wide fall', () => {
+	const at = (width) => ({ ...normalizeFlowPath({ look: 'natural', width, speed: 5, foam: 0.5, points: [[0, 100, 0], [0, 100, -40], [0, 0, -46], [0, 0, -120]] }) });
+	const span = (width) => {
+		const spec = at(width), rows = waterRows(spec), g = layerGrid(rows, spec, 'falls'), n = g.position.length / 3 / rows.length;
+		const wide = rows.map((r, i) => (r.fall > 0.9 ? Math.abs(g.position[i * n * 3] - g.position[(i * n + n - 1) * 3]) : 0));
+		return { n, extra: Math.max(...wide) - width };
+	};
+	it('spreads by metres, not by its own width, and has columns enough for its chutes', () => {
+		const small = span(10), wide = span(90);
+		expect(small.n).toBe(13);
+		expect(wide.n).toBeGreaterThan(40);
+		expect(wide.extra).toBeLessThan(35); // was over 60: a sheet of 90 m landed 150 m wide
+	});
+});

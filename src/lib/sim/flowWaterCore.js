@@ -287,7 +287,7 @@ export function foamPixels(kind, w, h) {
 				shade = 0.86 + 0.14 * big;
 			} else {
 				const sway = (fbm(x, y, 3, 2, 2, 71) - 0.5) * 0.06;
-				const strand = fbm(x + sway, y, 21, 2, 4, 83), clump = fbm(x + sway, y, 5, 1, 4, 97); // clumps one cell high: long chutes, not dashes
+				const strand = fbm(x + sway, y, 21, 2, 4, 83), clump = fbm(x + sway, y, 5, 2, 4, 97); // two cells high: long chutes, but with one cell a gap ran down the whole fall
 				// plumes: water comes down in lumps with a bright round front below and a thin tail above
 				const col = fbm(x + sway, 0.5, 13, 1, 2, 113), fall = (((y * 2 + col * 6) % 1) + 1) % 1;
 				const body = strand * 0.5 + clump * 0.42 + 0.16 * (1 - fall) * smoothstep(0, 0.12, fall) + 0.01;

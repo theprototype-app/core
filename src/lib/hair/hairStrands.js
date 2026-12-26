@@ -421,7 +421,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	const R = (POINTS - 1) * (level.fine + (tier === 'pc' ? 1 : 0) + (hair.curl > 0.15 ? 1 : 0) + (hair.curl > 0.5 ? 2 : 0)) + 1; // a strong PC draws bends without corners
 	// straight hair bends most where it leaves the head: its corners stand closer there
 	// (waves are widest at their ends: with few corners left there they would be drawn in straight pieces)
-	const crowd = hair.curl > 0.5 ? 1.25 : hair.curl > 0.15 ? 1.15 : 1.4;
+	const crowdDry = hair.curl > 0.5 ? 1.25 : hair.curl > 0.15 ? 1.15 : 1.4;
+	let crowd = crowdDry;
 	// how far a hair is from the middle of its lock, at most: hairs spread evenly over a disc are two thirds of the way out on average
 	const lockWideOf = () => {
 		let far = 0;
@@ -429,7 +430,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		return Math.max(1e-6, (1.5 * far) / Math.max(1, n));
 	};
 	/** how a bob's ends turn in, at each corner */
-	const turnsIn = Array.from({ length: R }, (_, k) => turnIn((k / (R - 1)) ** crowd));
+	const turnsOf = () => Array.from({ length: R }, (_, k) => turnIn((k / (R - 1)) ** crowd));
+	let turnsIn = turnsOf();
 	const ribbon = [];
 	const index = [];
 	const corners0 = tier === 'pc' ? undefined : rowsKept(cutOf(hair), R, hair.curl);
@@ -442,7 +444,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	// A phone draws a hair with corners only where it bends: the rows no triangle asks for are not worked out. Where the rest lie stays the same. A crop has others soaked than dry, and
 	// soaked curls have all of theirs near by: dry ones hide a corner among their hairs, a wet lock shows every one
 	const corners = tier === 'pc' ? undefined : rowsKept(cutOf(hair), R, hair.curl);
-	const wetRows = corners && ['crop', 'curly'].includes(cutOf(hair)) ? new THREE.Uint16BufferAttribute(cutOf(hair) === 'crop' ? corners : index, 1) : null;
+	const wetRows = corners && ['crop', 'curly'].includes(cutOf(hair)) ? new THREE.Uint16BufferAttribute(cutOf(hair) === 'crop' ? corners : rowsOf(range(R).filter((k) => k % 2 === 0 || k > 11)), 1) : null; // (curls: but for six at the root, where they lie on the head)
 	/** and half of them where the head is small in the picture */
 	const smallRows = wetRows && cutOf(hair) === 'curly' ? new THREE.Uint16BufferAttribute(rowsOf(range(R).filter((k) => k % 2 === 0)), 1) : null;
 	let small = false;
@@ -1445,6 +1447,12 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		for (let i = 0, by = dt > 0 ? 1 - Math.exp(-dt / 0.1) : 1; i < count; i++) sides[i] += (aims[i] - sides[i]) * by;
 		const first = !texture.version;
 		rowsWas.set(rows);
+		// a soaked curl hangs free and shows every corner, its root lies flat on the head: its corners go down to where it bends. In small steps, the line they lie on stays
+		const crowdNow = hair.curl > 0.5 ? crowdDry - 0.05 * Math.round((tier === 'pc' ? 9 : 7) * smooth(0.5, 0.95, wet)) : crowdDry;
+		if (crowdNow !== crowd) {
+			u.hsCut.value.z = crowd = crowdNow;
+			turnsIn = turnsOf();
+		}
 		const turned = straightCutOf(now) === 'bob' ? (1 - curledAt(now)) * (1 - 0.5 * wet) * height * scale : 0;
 		if (turned) v3.copy(down).transformDirection(mesh.matrixWorld);
 		for (let i = 0; i < count; i++) {

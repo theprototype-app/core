@@ -24,3 +24,12 @@ it('the AI sets it by path', () => {
 	expect(errors ?? {}).toEqual(Array.isArray(errors) ? [] : {});
 	expect(playPartial({}, values).walkStick).toBe(false);
 });
+it('the AI picks the free mouse cursor, and the locked one again', () => {
+	const set = (v) => {
+		const { values } = readPatch('play', SCENE_PLAY_FIELDS, { 'play.cursor': v });
+		setScenePhysics({ play: playPartial(get(scenePlay), values) });
+		return get(scenePlay).cursor;
+	};
+	expect(set('free')).toBe('free');
+	expect(set('locked')).toBe(undefined); // locked is the default, not saved
+});

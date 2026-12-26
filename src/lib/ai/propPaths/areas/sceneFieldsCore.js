@@ -48,6 +48,7 @@ const SOUND_FIELDS = [
 /** Configure Scene ▸ Play (target "scene", area `play`). @type {readonly FieldSpec[]} */
 export const SCENE_PLAY_FIELDS = Object.freeze([
 	{ path: 'play.interaction', label: 'Pointer (grab = grab and throw, click = click only, off = look only)', type: 'enum', options: ['grab', 'click', 'off'] },
+	{ path: 'play.cursor', label: 'Mouse in Play (locked = a centre dot aims and the mouse looks around, free = the visible cursor points and clicks)', type: 'enum', options: ['locked', 'free'] },
 	{ path: 'play.reach', label: 'Grab reach from the player (null = no limit)', type: 'number', min: 0.5, max: 5, step: 0.1, unit: 'm', nullable: true },
 	{ path: 'play.flying', label: 'Flying (off = players walk, allowed, removed = even if a game module asks)', type: 'enum', options: ['off', 'allowed', 'removed'] },
 	{ path: 'play.simOnPlay', label: 'Start the simulation when play mode opens', type: 'bool' },

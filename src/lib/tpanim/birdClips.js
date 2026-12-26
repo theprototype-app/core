@@ -209,9 +209,12 @@ function idle(M) {
 	const seconds = 8;
 	return { name: 'Idle', seconds, fps: 30, loop: true, fn: (u) => {
 		const s = u * seconds, p = stand(M), breath = sin(TAU * s / 2);
-		p.root = qz(0.012 * breath);
-		p.move.y = -0.012 * M.H * (1 + sin(TAU * s / 4));
-		head(p.loc, M, looks(s, [[0.6, 0.7, 0.05, 0], [1.9, 0.75, -0.1, 0.3], [3.0, -0.5, 0.1, 0], [3.5, -0.9, 0.05, -0.25], [5.2, 0.1, -0.25, 0], [6.4, 0, 0, 0]]));
+		// the weight goes from one foot to the other and back, the chest breathes
+		const lean = ramp(s, 2.2, 2.9) - ramp(s, 5.6, 6.3);
+		p.root = qz(0.02 * breath).multiply(qx(0.05 * lean));
+		p.move.y = -M.H * (0.015 + 0.012 * breath + 0.03 * bump(s, 2.55, 0.35) + 0.03 * bump(s, 5.95, 0.35));
+		p.move.z = 0.09 * M.H * (lean - 0.5);
+		head(p.loc, M, looks(s, [[0.5, 0.65, 0.05, 0], [1.3, 0.1, 0.12, 0], [1.9, 0.7, -0.1, 0.3], [3.0, -0.55, 0.1, 0], [3.6, -0.75, 0.05, -0.25], [4.6, -0.1, -0.3, 0], [5.3, 0.6, 0, 0.15], [6.6, -0.6, 0.08, 0], [7.4, 0, 0, 0]]));
 		// a flick of the tail, and one shuffle of the wings
 		tail(p.loc, M, 0.03 * breath + 0.35 * bump(s, 4.3, 0.16) - 0.12 * bump(s, 4.55, 0.2));
 		const shuffle = 0.12 * bump(s, 7.1, 0.22);
@@ -232,7 +235,7 @@ function step(u, duty, reach, lift) {
 	return { x: reach * (-0.5 + e), y: lift * sin(Math.PI * k) ** 1.5, tarsus: -0.175 + 0.35 * e - 0.5 * sin(Math.PI * k), toe: -0.7 * sin(Math.PI * min(1, k * 1.3)) };
 }
 
-function gait(M, name, { time, reach, lift, duty, lean, bob }) {
+function gait(M, name, { time, reach, lift, duty, lean, bob, sway }) {
 	return { name, seconds: time, fps: 30, loop: true, reach, duty, fn: (u) => {
 		const p = stand(M), two = TAU * 2 * u;
 		p.feet.L = step(u, duty, reach * M.H, lift * M.H);
@@ -240,8 +243,10 @@ function gait(M, name, { time, reach, lift, duty, lean, bob }) {
 		// lowest as the weight comes onto a foot, highest over it
 		p.move.y = -M.H * (0.03 + bob * (1 + cos(two - 0.6)) / 2);
 		p.root = qz(-lean + 0.02 * sin(two));
+		// over the foot that carries it
+		p.move.z = -sway * M.H * sin(TAU * (u - 0.05));
 		// the head holds still over the ground while the body travels, then thrusts forward: once a step
-		const k = (u * 2) % 1, thrust = k < 0.72 ? 0.5 - k / 0.72 : -0.5 + ease((k - 0.72) / 0.28);
+		const k = (u * 2) % 1, thrust = k < 0.64 ? 0.5 - k / 0.64 : -0.5 + ease((k - 0.64) / 0.36);
 		head(p.loc, M, { pitch: lean, reach: 0.34 * thrust * min(1, reach / 0.9) });
 		p.loc.Spine = qx(0.03 * sin(TAU * u));
 		tail(p.loc, M, lean * 0.5 + 0.03 * sin(two + 1), 0.07 * sin(TAU * u + 0.5));
@@ -280,10 +285,11 @@ function fly(M, time) {
 	return { name: 'Fly', seconds: time, fps: 60, loop: true, fn: (u) => beat(M, u) };
 }
 
+/** gliding as a gull does: the arm a little up, the hand level or slightly drooped (an eagle would lift the hand) */
 function soar(M, s) {
 	const loc = {};
 	const roll = 0.05 * sin(TAU * s / 4);
-	SIDE.forEach((sd, i) => { const lift = (i ? -1 : 1) * roll * 0.6; wing(loc, sd, M, { raise: 0.1 + lift, raise3: 0.07 + 0.03 * sin(TAU * s / 2 + i), raise4: 0.12, sweep: 0.06, twist3: 0.03 * sin(TAU * s / 2 + i * 2) }); });
+	SIDE.forEach((sd, i) => { const lift = (i ? -1 : 1) * roll * 0.6; wing(loc, sd, M, { raise: 0.16 + lift, raise2: -0.06, raise3: -0.16 + 0.02 * sin(TAU * s / 2 + i), raise4: -0.04, sweep: 0.06, twist3: 0.03 * sin(TAU * s / 2 + i * 2) }); });
 	tuck(loc);
 	head(loc, M, { yaw: 0.25 * sin(TAU * s / 4 + 1), roll: -roll });
 	tail(loc, M, 0.03 * sin(TAU * s / 2), -0.08 * sin(TAU * s / 4));
@@ -341,15 +347,18 @@ function land(fit) {
 	} };
 }
 
-/** two quick pecks at the ground, the body tipping over the hips */
+/** two quick pecks at the ground: the legs fold, the chest comes down, the beak strikes twice and never tips past straight down */
 function peck(M) {
-	const seconds = 1.5;
+	const seconds = 1.6;
 	return { name: 'Peck', seconds, fps: 30, loop: false, fn: (u) => {
-		const s = u * seconds, p = stand(M), down = ramp(s, 0.1, 0.4) * (1 - ramp(s, 1.05, 1.4)), hit = bump(s, 0.5, 0.09) + bump(s, 0.82, 0.09);
-		p.root = qz(-0.55 * down);
-		p.move.y = -0.1 * M.H * down;
-		head(p.loc, M, { pitch: -0.75 * down - 0.5 * hit });
-		tail(p.loc, M, 0.45 * down);
+		const s = u * seconds, p = stand(M), down = ramp(s, 0.08, 0.38) * (1 - ramp(s, 1.15, 1.5));
+		// each hit: down in two or three pictures, a short hold on the ground, back up more slowly
+		const hit = (c) => ramp(s, c - 0.08, c) * (1 - ramp(s, c + 0.05, c + 0.2)), strike = hit(0.52) + hit(0.95);
+		p.root = qz(-0.5 * down - 0.11 * strike);
+		p.move.y = -M.H * (0.3 * down + 0.06 * strike);
+		p.move.x = 0.1 * M.H * down;
+		head(p.loc, M, { pitch: -0.45 * down - 0.21 * strike });
+		tail(p.loc, M, 0.4 * down + 0.08 * strike);
 		return p;
 	} };
 }
@@ -359,8 +368,8 @@ function clipList(fit, scale) {
 	const { M } = fit, time = beatTime(M.span * scale);
 	return [
 		idle(M),
-		gait(M, 'Walk', { time: 0.72, reach: 0.9, lift: 0.3, duty: 0.62, lean: 0.03, bob: 0.03 }),
-		gait(M, 'Run', { time: 0.44, reach: 1.25, lift: 0.42, duty: 0.5, lean: 0.16, bob: 0.05 }),
+		gait(M, 'Walk', { time: 0.72, reach: 0.9, lift: 0.3, duty: 0.62, lean: 0.03, bob: 0.03, sway: 0.09 }),
+		gait(M, 'Run', { time: 0.44, reach: 1.15, lift: 0.42, duty: 0.4, lean: 0.22, bob: 0.07, sway: 0.03 }),
 		takeOff(fit, time), fly(M, time), glide(M), land(fit), peck(M)
 	];
 }

@@ -103,11 +103,11 @@ let fineNow = false;
  * A phone keeps up with about 170 000 corners on its closest head: long hair and curls have so many each that few are left for pieces */
 const FINE_COST = { crop: { pieces: 2, spare: 0 }, bob: { pieces: 1.3, spare: 0 }, long: { pieces: 1.1, spare: 0.2 }, curly: { pieces: 1.15, spare: 0.3 } };
 /** how many hairs beside the face a phone sends in pieces from near, before it is fine: what leaving out the far side of the head pays for (hairShader.js) */
-const NEAR_SPLIT = { curls: 650, other: 260 };
-/** and how many of a curly head's bend at every place */
-const NEAR_MOST = 260;
+const NEAR_SPLIT = { curls: 550, long: 180, other: 400 };
+/** and how many of them in four, which bend at every place and at the root between those as well */
+const NEAR_MOST = { curls: 230, long: 60, other: 240 };
 /** and which share of its lowest layer it leaves out from near: the skin under it is dark there (nearShade) */
-const NEAR_SPARE = 0.45;
+const NEAR_SPARE = 0.55;
 /** the one head a phone draws fine @type {object | null} */
 let fineHead = null;
 /** Is this the head to draw fine? The biggest in the picture, and another only once it is clearly bigger. @param {object} me @param {number} time ms @param {number} pixels @param {number} share its height in pixels @param {number} fills and of the picture's */
@@ -727,7 +727,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 				return sum;
 			});
 			const [a, b] = moved.map((x) => nearShade * (1 - smooth(LIFTED[0], LIFTED[1], x)));
-			on.hrHangs.value.set(on1 ? a : 0, on1 ? b : 0, hair.curl > 0.5 ? 0.61 : 0.74);
+			on.hrHangs.value.set(on1 ? a : 0, on1 ? b : 0, hair.curl > 0.5 ? 0.61 : 0.74); // (from further in front it was a stain on the cheek)
 		}
 		if (!on || soaks === 1) return;
 		const cap = on.hrCap.value;
@@ -1112,7 +1112,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	/** The list a dry head is sent from near, before it is fine: its outermost hairs beside the face in pieces, so they bend instead of breaking @returns {Record<string, any>} */
 	const nearList = () => {
 		if (!lists || lists.near) return lists?.near ?? {};
-		const w = lists.whole, [blend, guide, rand] = ['aBlend', 'aGuide', 'aRand'].map((k) => w[k].array), wavy1 = hair.curl > 0.5;
+		const w = lists.whole, [blend, guide, rand] = ['aBlend', 'aGuide', 'aRand'].map((k) => w[k].array), wavy1 = hair.curl > 0.5, kind1 = wavy1 ? 'curls' : cutOf(hair) === 'long' ? 'long' : 'other';
 		const every = (w === lists.most ? Array.from({ length: N }, (_, i) => i) : lists.bare).filter((o) => !wavy1 || rand[o * 4 + 3] >= 0.3 || blend[o * 3 + 2] < 0.98 || rand[o * 4] > 0.94 || (rand[o * 4] * 29.3 + rand[o * 4 + 2] * 11.9) % 1 >= NEAR_SPARE);
 		// those that hang furthest in front; of hair that is not curly only those of the hairline
 		const [face, mid1] = [u.hsFace.value, u.hsRound.value], hangs = Array.from({ length: guides.points.length / 3 / POINTS }, (_, g) => {
@@ -1126,8 +1126,10 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			const [b1, b2] = [blend[o * 3], blend[o * 3 + 1]];
 			ahead1.set(o, hangs[guide[o * 4]] * (1 - b1 - b2) + hangs[guide[o * 4 + 1]] * b1 + hangs[guide[o * 4 + 2]] * b2);
 		}
-		const first = [...ahead1.keys()].sort((a, b) => ahead1.get(b) - ahead1.get(a)).slice(0, wavy1 ? NEAR_SPLIT.curls : NEAR_SPLIT.other);
-		const split = new Set(first), most = new Set(wavy1 && 4 * (bends.length - 1) >= R - 1 ? first.slice(0, NEAR_MOST) : []);
+		// (of hair that is not curly those that grow at the very edge come first: on the bare skin there every corner shows)
+		const before1 = (/** @type {number} */ a, /** @type {number} */ b) => (wavy1 ? 0 : +(blend[b * 3 + 2] < 0.5) - +(blend[a * 3 + 2] < 0.5)) || ahead1.get(b) - ahead1.get(a);
+		const first = [...ahead1.keys()].sort(before1).slice(0, NEAR_SPLIT[kind1]);
+		const split = new Set(first), most = new Set(4 * (bends.length - 1) >= R - 1 ? first.filter((o) => wavy1 || blend[o * 3 + 2] < 0.5).slice(0, NEAR_MOST[kind1]) : []);
 		lists.nearPieces = every.flatMap((o) => (most.has(o) ? [4, 5, 6, 7].map((p) => o + p / 8) : split.has(o) ? Array.from({ length: pieces }, (_, p) => o + (p + 1) / 8) : [o]));
 		return (lists.near = listOf(w, lists.nearPieces));
 	};

@@ -1568,7 +1568,7 @@ describe("a phone's fine head sends the hairs that make its outline in pieces", 
 		expect(seen.size / whole).toBeCloseTo(1 - spare, 1);
 		expect(which.length / whole, 'the budget').toBeLessThanOrEqual((1 - spare) * cost + 0.01);
 	});
-	it.each([['bob', 520, 1], ['long', 260, 1], ['curly', 1170, 0.8]])('%s from near, before it is fine: every hair is there but some of a curly head\'s lowest, those in pieces reach the tip, and few are added', (name, most, least) => {
+	it.each([['bob', 1040, 1], ['long', 300, 1], ['curly', 1010, 0.75]])('%s from near, before it is fine: every hair is there but some of a curly head\'s lowest, those in pieces reach the tip, and few are added', (name, most, least) => {
 		const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 32, 24), new THREE.MeshStandardMaterial());
 		m.updateMatrixWorld(true);
 		const grown = growHair(m, m, style(name), 'phone', 1), { which, whole } = grown.nearForTest(), u = grown.mesh.strandUniforms, seen = new Map();

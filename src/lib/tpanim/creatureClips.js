@@ -110,7 +110,7 @@ export const STYLE = {
 	sprintRock: 0.1, // the shoulders rise while the hind legs push; the rump hardly ever stands above them
 	sprintNeck: -0.42, sprintNod: 0.14, sprintLow: 0.045,
 	follow: { run: [0.5, 0.5], sprint: [0.35, 0.5], sit: [0.5, 0.6] }, // how much neck and tail follow the trunk late (followLate)
-	runLow: 0.045, runReach: 0.02, runBlade: 0.02, runLoose: 0, // trot: how low the body hangs, how far ahead the front paws land, how much the shoulder blades rise, how late shoulders and tail follow the hips (0 .. 1)
+	runLow: 0.045, runReach: 0.055, runBlade: 0.02, runLoose: 0, // trot: how low the body hangs, how far ahead the front paws land, how much the shoulder blades rise, how late shoulders and tail follow the hips (0 .. 1)
 	walkNeck: -1, walkFace: -0.4, walkTrail: 0.008, // how low the neck hangs, how far the face turns down; the hind leg stays down until it is stretched behind
 	walkReach: 0.215, walkTrack: 0.085, // how far the front paws reach, how far each foot closes in on the middle line
 	// the front paw lands this share of a stride early, on the same print; the shoulder blade glides along, from walkGo before the landing until walkHold after it, then walkOver further back over the paw; how high it lifts; how much deeper the chest hangs and gives, and when
@@ -547,7 +547,7 @@ const GAIT = {
 			bend: curve([[0, 0], [0.08, -5], [0.25, -4], [0.37, 2], [0.5, 17], [0.55, 15], [0.67, -5], [0.79, -15], [0.9, -2]], true), droop: 0, hang: [0.05, 0.4], flat: [0.7, 1] }
 	},
 	trot: {
-		F: { match: 0.7, set: 0.08, arc: curve([[0, 0], [0.32, 1], [0.6, 0.76], [0.88, 0.32], [1, 0]]), foot: curve([[0, 0.28], [0.22, 0], [0.42, -0.42], [0.5, -0.8], [0.62, -1.25], [0.74, -0.7], [0.84, 0.05], [0.94, 0.3]], true), toe: curve([[0, 0.03], [0.05, 0], [0.32, 0], [0.5, -0.8], [0.62, -1.3], [0.74, -0.8], [0.86, -0.05], [0.95, 0.12]], true) },
+		F: { match: 0.7, set: 0.08, arc: curve([[0, 0], [0.1, 0.5], [0.3, 1], [0.6, 0.76], [0.88, 0.32], [1, 0]]), foot: curve([[0, 0.28], [0.22, 0], [0.42, -0.42], [0.5, -0.8], [0.62, -1.25], [0.74, -0.7], [0.84, 0.05], [0.94, 0.3]], true), toe: curve([[0, 0.03], [0.05, 0], [0.32, 0], [0.5, -0.8], [0.62, -1.3], [0.74, -0.8], [0.86, -0.05], [0.95, 0.12]], true) },
 		H: { match: 0.7, set: 0.08, arc: curve([[0, 0], [0.38, 1], [0.7, 0.66], [0.88, 0.36], [1, 0]]), foot: curve([[0, 0.28], [0.22, 0.02], [0.42, -0.42], [0.5, -0.8], [0.62, -0.95], [0.78, -0.3], [0.93, 0.28]], true), toe: curve([[0, 0.03], [0.05, 0], [0.32, 0], [0.5, -0.7], [0.62, -1.0], [0.78, -0.42], [0.95, 0.12]], true) }
 	},
 	gallop: {
@@ -688,7 +688,7 @@ function trot(M, part = 1) {
 		for (const l of LEGS) {
 			const fr = l[0] === 'F', u = (t - TROT[l] + 2) % 1, sd = l[1];
 			p.feet[l] = step(fr, u, duty, stride * duty, H * (fr ? 0.17 : 0.13) * (0.4 + 0.6 * part), GAIT.trot[l[0]]);
-			p.feet[l].x += H * (fr ? st.runReach : 0.02 * (1 - loose));
+			p.feet[l].x += H * (fr ? st.runReach : -0.035 * (1 - loose));
 			p.feet[l].z = H * (st.track.pass * swing(u, duty) - st.track.run); // the feet run almost in one line
 			if (fr) (p.slide[sd] = clamp(p.feet[l].x * 0.16, -0.09 * H, 0.09 * H)), (p.rise[sd] = H * st.runBlade * (ramp(u, 0, 0.15) * (1 - ramp(u, duty - 0.1, duty + 0.1)) - 0.4));
 		}

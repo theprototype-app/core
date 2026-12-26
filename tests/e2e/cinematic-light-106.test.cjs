@@ -11,6 +11,7 @@
 //      objects' pixels alone while the unbaked one changes; with the mask taken off (counterfactual) they change
 //   7. (runs after 3) bounced light follows the opacity: a box at opacity 0 and a sensor zone at 0.001 leave no mark on
 //      the picture (they showed as pink ghosts), one at 0.3 stays see-through, a solid one is the control
+//   8. (with 7) a bare wall under Global light has no grain
 //
 // GPU: wants a GPU slot (E2E_GPU=1, real WebGPU). On software GL `debugCinematicSoftware=1` lets it run on SwiftShader
 // (slow). No WebGPU at all = RED (FIXTURE MISSING, rc 2) with the reason.
@@ -317,6 +318,30 @@ h.run(async () => {
 	h.check(mark('sensor') < 4, `   a sensor zone at opacity 0.001 too (${mark('sensor')})`);
 	h.check(mark('third') > 4 && mark('third') < mark('solid') * 0.7, `   at 0.3 it is seen, and seen through (${mark('third')})`);
 	await page.evaluate(() => window.__tp.test.v1.aiTools.executeAiTool('delete_objects', { uuids: [window.__ghost.uuid] }));
+	// ---- 8. no grain: SSGI looks a few ways per pixel, lightFilter.js takes its noise out (without it 0.72 here, with it 0.27)
+	const bare = await project(page, { wall: [-2.4, 2.3, -3.88], side: [-3.88, 2.2, 0.5] });
+	const grainOf = (/** @type {{x:number,y:number}} */ at) => page.evaluate(async (at) => {
+		const v = await window.__tp.test.v1.cinematicState.cinematicView();
+		const img = new Image();
+		img.src = /** @type {string} */ (await v.grabCinematic());
+		await img.decode();
+		const c = document.createElement('canvas');
+		[c.width, c.height] = [img.width, img.height];
+		const x = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+		x.drawImage(img, 0, 0);
+		// the picture's own pixels (a smaller copy would average the grain away), the slow gradient taken off
+		const S = 24;
+		const d = x.getImageData(Math.round((at.x / 320) * img.width) - S / 2, Math.round((at.y / 180) * img.height) - S / 2, S, S).data;
+		const l = Array.from({ length: S * S }, (_, i) => 0.2126 * d[i * 4] + 0.7152 * d[i * 4 + 1] + 0.0722 * d[i * 4 + 2]);
+		let m = 0, a = 0, b = 0, q = 0;
+		l.forEach((p, i) => { const u = (i % S) - (S - 1) / 2, w = Math.floor(i / S) - (S - 1) / 2; m += p / l.length; a += p * u; b += p * w; q += u * u; });
+		return +Math.sqrt(l.reduce((t, p, i) => t + (p - m - (a / q) * ((i % S) - (S - 1) / 2) - (b / q) * (Math.floor(i / S) - (S - 1) / 2)) ** 2, 0) / l.length).toFixed(2);
+	}, at);
+	await page.waitForTimeout(2000);
+	h.check(!!bare.wall && !!bare.side, '8. premise: two bare walls are on screen');
+	const grain = [];
+	for (const at of [bare.wall, bare.side]) if (at) grain.push(await grainOf(at));
+	h.check(grain.length === 2 && Math.max(...grain) < 0.45, `   a bare wall under Global light has no grain (${grain.join(', ')} levels)`);
 	await pick(page, 'globalLight', 'auto');
 	await pick(page, 'reflections', 'auto');
 	await closeMenu(page);

@@ -1271,6 +1271,10 @@ async function startSimulation(opts = {}) {
 	// 48 B1: the scatter collider builders (dynamic: terrainSurface pulls three-heavy render code)
 	if (!scatterBuild) [scatterRuntime, scatterBuild] = await Promise.all([import('./terrainSurface'), import('./scatterColliders')]);
 
+	// Spawned copies live for ONE run. A host that reloaded gets the old run's back from its guests, and a new run would
+	// deal its own beside them. A run that only moves to this peer (`handoff`) keeps them, and so does another peer's.
+	if (!opts.handoff && !get(remoteSimulating)) removeTransientObjects();
+
 	const params = collectParams(group);
 	const locked = get(lockedObjects).map((l) => l[1]);
 	let dynamicUuids = Object.keys(params).filter(

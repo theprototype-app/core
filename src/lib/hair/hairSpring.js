@@ -10,6 +10,8 @@ export const SPRING_MOST = 0.24;
 /** what a push and a change of the curl do at a slider of 1 */
 const PUSH = 4.5;
 const PULL = 1.44;
+/** the hardest push there is: near it, more adds ever less */
+const HARDEST = 4;
 /** seconds a push takes to arrive: a lock that got all of it in one picture jumped */
 const SOFT = 0.05;
 /** a curl slider's change is gone over to in about as long */
@@ -58,12 +60,12 @@ export function stepSprings({ state, curl: was }, { dt, much, curl, spring, reac
 		const seen = state[o + 2] === state[o + 2]; // (a head that is in motion when it is first seen gets no push for that)
 		const d = [0, 1, 2].map((c) => v[c] - state[o + 2 + c]);
 		const along = d[0] * way[0] + d[1] * way[1] + d[2] * way[2];
-		// a head that speeds up draws its curls out, one that stops lets them go
+		// a head that speeds up draws its curls out, one that stops lets them go. Up and down counts less, or every step of a walk would pump them
 		const faster = Math.hypot(v[0], v[1], v[2]) - Math.hypot(state[o + 2], state[o + 3], state[o + 4]);
 		const [beats, takes, waits] = [1 + 0.3 * own(i, 0), 1 + 0.3 * own(i, 1), SOFT * (1 + 0.5 * own(i, 2))];
-		const push = (PUSH * takes * much * (0.45 * faster - 0.7 * along)) / Math.max(reach, 1e-3);
+		const push = (PUSH * takes * much * (0.6 * faster - 0.3 * along)) / Math.max(reach, 1e-3);
 		let x = Math.min(SPRING_MOST, Math.max(-SPRING_MOST, state[o] + takes * pulled)), y = state[o + 1];
-		if (seen) state[o + LEFT] += Math.min(2.4, Math.max(-2.4, push));
+		if (seen) state[o + LEFT] += HARDEST * Math.tanh(push / HARDEST);
 		const w1 = w * beats, give = 1 - Math.exp(-h / waits);
 		for (let k = 0; k < sub; k++) {
 			const got = state[o + LEFT] * give;

@@ -105,6 +105,18 @@ describe('how it moves', () => {
 		const local = (S, R, n) => S.P[R.findIndex((r) => r.name === n)].clone().sub(S.P[0]).applyQuaternion(S.Q[0].clone().invert());
 		expect(local(b, turned, 'WingTipL').distanceTo(local(a, rows, 'WingTipL'))).toBeLessThan(1e-5);
 	});
+	it('a flying bird is in the air: take off climbs to the height Fly and Glide keep, Land comes back down', () => {
+		const hips = row('Hips'), y = (n, i) => posed(rows, clip(n), i).P[hips].y, last = (n) => clip(n).tracks[0].times.length - 1;
+		const stands = y('Idle', 0), up = fit.M.L;
+		for (const n of ['Fly', 'Glide']) for (let i = 0; i <= last(n); i++) expect(y(n, i) - stands).toBeGreaterThan(up);
+		expect(y('TakeOff', 0)).toBeCloseTo(stands, 2);
+		expect(y('TakeOff', last('TakeOff')) - stands).toBeGreaterThan(up);
+		// it never jumps: no more than a tenth of the climb between two keys
+		for (let i = 1; i <= last('TakeOff'); i++) expect(Math.abs(y('TakeOff', i) - y('TakeOff', i - 1))).toBeLessThan(up * 0.12);
+		for (let i = 1; i <= last('Land'); i++) expect(Math.abs(y('Land', i) - y('Land', i - 1))).toBeLessThan(up * 0.12);
+		expect(y('Land', 0) - stands).toBeGreaterThan(up);
+		expect(Math.abs(y('Land', last('Land')) - stands)).toBeLessThan(up * 0.05);
+	});
 	it('a larger bird beats its wings more slowly', () => {
 		expect(birdClipsFor(fit, 4).clips.find((c) => c.name === 'Fly').seconds).toBeGreaterThan(clip('Fly').seconds * 1.3);
 	});

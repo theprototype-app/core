@@ -247,6 +247,9 @@ function gait(M, name, { time, reach, lift, duty, lean, bob }) {
 	} };
 }
 
+/** how high the body hangs over its standing place in flight: without it a flying bird beats its wings on the ground */
+const air = (M) => 1.2 * M.L;
+
 /** one beat of the wings, f 0..1 from the top: down for DOWN of it, up for the rest */
 const DOWN = 0.55;
 function beat(M, f, amount = 1) {
@@ -264,7 +267,7 @@ function beat(M, f, amount = 1) {
 	head(loc, M, { pitch: -pitch });
 	tail(loc, M, 0.05 - 0.09 * sin(a - 2.2));
 	// the body rises through the downstroke and sinks through the upstroke
-	return { loc, root: qz(pitch), move: new Vector3(0, 0.04 * M.L * sin(a - Math.PI / 2) * amount, 0) };
+	return { loc, root: qz(pitch), move: new Vector3(0, air(M) + 0.04 * M.L * sin(a - Math.PI / 2) * amount, 0) };
 }
 
 /** a beat takes longer on a larger bird. span in metres */
@@ -281,16 +284,16 @@ function soar(M, s) {
 	tuck(loc);
 	head(loc, M, { yaw: 0.25 * sin(TAU * s / 4 + 1), roll: -roll });
 	tail(loc, M, 0.03 * sin(TAU * s / 2), -0.08 * sin(TAU * s / 4));
-	return { loc, root: qx(roll), move: new Vector3(0, 0.01 * M.L * sin(TAU * s / 2), 0) };
+	return { loc, root: qx(roll), move: new Vector3(0, air(M) + 0.01 * M.L * sin(TAU * s / 2), 0) };
 }
 
 function glide(M) {
 	return { name: 'Glide', seconds: 4, fps: 30, loop: true, fn: (u) => soar(M, u * 4) };
 }
 
-/** crouch, spring and the first beat: ends where Fly begins */
+/** crouch, spring and the first beats, climbing: ends where Fly begins, at flying height */
 function takeOff(fit, time) {
-	const { M } = fit, seconds = 0.45 + time * 0.5;
+	const { M } = fit, seconds = 0.45 + time * 1.5;
 	return { name: 'TakeOff', seconds, fps: 60, loop: false, fn: (u) => {
 		const s = u * seconds, p = stand(M), down = bump(s, 0.2, 0.2), open = ramp(s, 0.12, 0.4);
 		p.move.y = -0.3 * M.H * down;
@@ -299,21 +302,22 @@ function takeOff(fit, time) {
 		for (const sd of SIDE) wing(p.loc, sd, M, { fold: 1 - open, raise: 0.78 * open });
 		tail(p.loc, M, 0.3 * down);
 		// off the ground at 0.34 s: from there the beat takes over
-		const air = ramp(s, 0.3, 0.42), f = max(0, (s - 0.45) / (time * 0.5)) * 0.5;
-		return air > 0 ? mixed(resolve(fit, p), resolve(fit, beat(M, f)), air) : p;
+		const off = ramp(s, 0.3, 0.42), b = beat(M, (max(0, s - 0.45) / time) % 1);
+		b.move.y -= air(M) * (1 - ramp(s, 0.3, seconds));
+		return off > 0 ? mixed(resolve(fit, p), resolve(fit, b), off) : p;
 	} };
 }
 
-/** wings spread wide and tilted against the air, tail down, feet forward; then down and folded */
+/** sinks from flying height, wings spread wide and tilted against the air, tail down, feet forward; then down and folded */
 function land(fit) {
-	const { M } = fit, seconds = 0.8;
+	const { M } = fit, seconds = 1.1;
 	return { name: 'Land', seconds, fps: 60, loop: false, fn: (u) => {
-		const s = u * seconds, loc = {}, flap = 0.25 * sin(TAU * s / 0.2) * (1 - ramp(s, 0.25, 0.5));
+		const t = u * seconds, s = max(0, t - 0.3), loc = {}, flap = 0.25 * sin(TAU * s / 0.2) * (1 - ramp(s, 0.25, 0.5));
 		for (const sd of SIDE) wing(loc, sd, M, { raise: 0.55 + flap, raise3: 0.2, sweep: -0.3, twist: 0.45, twist3: 0.2 });
 		both(loc, 'LegUpper', qz(0.2)); both(loc, 'LegLower', qz(0.25)); both(loc, 'LegFoot', qz(0.3)); both(loc, 'LegToe', qz(0.3));
 		head(loc, M, { pitch: -0.45 });
 		tail(loc, M, -0.6);
-		const brake = { loc, root: qz(0.5), move: new Vector3(0, 0.1 * M.L, 0) };
+		const brake = { loc, root: qz(0.5), move: new Vector3(0, 0.1 * M.L + air(M) * (1 - ramp(t, 0, 0.5)), 0) };
 		const p = stand(M), give = bump(s, 0.5, 0.2);
 		p.move.y = -0.22 * M.H * give;
 		p.root = qz(-0.12 * give);

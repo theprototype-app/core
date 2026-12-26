@@ -754,8 +754,10 @@ float hsNarrow = 1.0;
 float hsGrain() {
 	float broad = hsThread > 1.5 || vHsL.w <= 1.0 ? 0.0 : 1.0 - hsGlint;
 	if (broad <= 0.0) return 0.0;
-	float seed = 6.2832 * vHsR.y, y = clamp(vHsK.y, -1.0, 1.0) + 0.12 * sin(vHsK.x * 9.0 + 3.0 * seed);
-	return broad * smoothstep(5.0, 11.0, 0.8 * vHsL.z) * (0.6 * sin(y * 13.0 + 5.0 * seed) + 0.4 * sin(y * 7.3 + 11.0 * seed + 2.0 * vHsK.x));
+	float seed = 6.2832 * vHsR.y, y = clamp(vHsK.y, -1.0, 1.0);
+	y += 0.16 * sin(4.0 * y + 7.0 * seed) + 0.1 * sin(vHsK.x * 9.0 + 3.0 * seed); // no two as wide
+	// each comes up and goes under on its way
+	return broad * smoothstep(5.0, 11.0, 0.8 * vHsL.z) * (0.6 * sin(y * 13.0 + 5.0 * seed) * (0.65 + 0.35 * sin(vHsK.x * 17.0 + 5.0 * y + seed)) + 0.4 * sin(y * 7.3 + 11.0 * seed + 6.0 * vHsK.x));
 }
 void hsLock() {
 	float along = vHsK.x;
@@ -778,7 +780,7 @@ void hsLock() {
 		hsNarrow = 12.0 - 7.0 * many;
 #ifndef HS_PHONE_WET
 		float grain = hsGrain();
-		hsShare *= grain < 0.0 ? 1.0 + 0.85 * grain : 1.0 + 1.9 * grain * grain; // its shine is in streaks, on the strands
+		hsShare *= grain < 0.0 ? 1.0 + 0.85 * grain : 1.0 + 9.0 * grain * grain * grain; // its shine is in streaks, on the strands
 #endif
 	} else {
 		// (every hair takes the rest alike, the wide ones of the bed too: left out, or each by its own share, they cut it into chips)
@@ -1342,7 +1344,7 @@ void hsStrand() {
 	float gain = 1.0;
 	if (carry > 0.0) {
 		float broad = hsThread > 1.5 ? 0.0 : 1.0 - hsGlint; // (hsLock)
-		float line = clamp(0.36 * (1.0 + 1.2 * broad) * hsLockWide * length(M[0]) * max(0.3, 1.0 - pull) * scale / far, 2.5, 7.0 + 9.0 * broad) * mix(0.4, 1.0, smoothstep(0.15, 0.5, reach / hsTall)) * (1.0 - 0.5 * curly * (1.0 - broad)), runs = smoothstep(0.02, 0.35, t) * (1.0 - smoothstep(mix(0.4, 0.2, broad), 0.97, t / ends)); // (a wide one gets thin over most of its way: it ended square)
+		float line = clamp(0.36 * (1.0 + 1.2 * broad) * hsLockWide * length(M[0]) * max(0.3, 1.0 - pull) * scale / far, 2.5, 7.0 + 9.0 * broad) * mix(0.4, 1.0, smoothstep(0.15, 0.5, reach / hsTall)) * (1.0 - 0.5 * curly * (1.0 - broad)) * (1.0 - broad * (0.45 * fract(aRand.y * 23.7) + 0.15 * sin(t * 14.0 + 40.0 * aRand.y))), runs = smoothstep(0.02, 0.35, t) * (1.0 - smoothstep(mix(0.4, 0.2, broad), 0.97, t / ends)); // (a wide one gets thin over most of its way: it ended square)
 		if (hsThread > 0.5) { // never under two pixels where it shines, there it broke into dots: what it gains in width it gives up in light. Where its light has gone it may be thin: wide to the very tip, wet ends flickered
 			float least = mix(2.0, 0.4, smoothstep(0.55, 0.95, t / ends));
 			gain = min(1.0, line * runs / least) * mix(1.6, 0.75, smoothstep(0.25, 0.7, reach / hsTall)); // a crop and spikes were matte, strands beside a face wires
@@ -1647,7 +1649,7 @@ export function phoneFragment(source, { wet = false } = {}) {
 	hrHue = material.diffuseColor / max(max(material.diffuseColor.r, material.diffuseColor.g), material.diffuseColor.b);
 	#ifdef HS_PHONE_WET
 	if (vPe.w < 0.0 && hsGlint < 1.0) { // (hsGrain) the wide hair that carries a wet curl is many hairs side by side
-		hrGrain = (1.0 - hsGlint) * (1.0 - smoothstep(0.18, 0.4, fwidth(vPd.x))) * (0.6 * sin(vPd.x * 13.0 + 1.0) + 0.4 * sin(vPd.x * 7.3 + 4.0));
+		hrGrain = (1.0 - hsGlint) * (1.0 - smoothstep(0.18, 0.4, fwidth(vPd.x))) * (0.6 * sin((vPd.x + 0.16 * sin(4.0 * vPd.x)) * 13.0 + 1.0) + 0.4 * sin(vPd.x * 7.3 + 4.0));
 		material.diffuseColor *= 1.0 + 0.42 * HR_WET * hrGrain;
 		material.diffuseContribution = material.diffuseColor;
 	}
@@ -1676,7 +1678,7 @@ float hrFresnel(float c) {
 	vec3 hrLine(vec3 to, vec3 V, float much) {
 		vec3 h = normalize(to + V);
 		float s = dot(h, hrT), y = 1.0 - min(vPd.x * vPd.x, 1.0), faces = saturate(dot(normalize(vPe.xyz + 1e-5), normalize(h - hrT * s)));
-		return mix(vec3(1.0), hrHue, 0.5) * much * (vPe.w < 0.0 ? y * y : 1.0) * pow(max(faces, 1e-3), vPf.x) * exp(-1.2 * s * s) * (hrGrain < 0.0 ? 1.0 + 0.85 * hrGrain : 1.0 + 1.9 * hrGrain * hrGrain);
+		return mix(vec3(1.0), hrHue, 0.5) * much * (vPe.w < 0.0 ? y * y : 1.0) * pow(max(faces, 1e-3), vPf.x) * exp(-1.2 * s * s) * (hrGrain < 0.0 ? 1.0 + 0.85 * hrGrain : 1.0 + 5.0 * hrGrain * hrGrain * hrGrain);
 	}
 #else
 	#define HR_WET 0.0

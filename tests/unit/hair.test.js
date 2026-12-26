@@ -52,6 +52,12 @@ describe('the shader', () => {
 		expect(out.match(/#include <lights_fragment_begin>/g).length).toBe(1);
 		expect(hairFragment(FRAG, true)).toContain('#define TP_HAIR_LOW');
 	});
+	it("a crop's scalp is marked for the corner shadows as its hair is, on a phone nothing is", () => {
+		const src = FRAG + '\n#include <dithering_fragment>';
+		expect(hairFragment(src, false)).toMatch(/dithering_fragment>\n\tif \(hrMark < 1\.0 && hrCap\.w > 1\.3 && hrCap\.w < 1\.4\) gl_FragColor\.a \*=/);
+		expect(hairFragment(src, false)).toContain('uniform float hrMark;');
+		expect(hairFragment(src, true)).not.toContain('hrMark');
+	});
 	it('a head reads the shadow of its hair softly, on a phone nothing changes', () => {
 		const src = '#include <shadowmap_pars_fragment>\n' + FRAG;
 		const out = hairFragment(src, false);

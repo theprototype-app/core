@@ -11,7 +11,7 @@
 //
 // Nothing here knows about the scene: a context, a destination, a random source and four words go in, so a suite can render it
 // into an OfflineAudioContext and measure it.
-import { sfxNoise as noise } from '../gameSfx';
+import { sfxNoise as noise, sfxTone as tone } from '../gameSfx';
 import { packOf } from './takes.js';
 
 /** @typedef {() => number} Rnd */
@@ -42,18 +42,18 @@ const filterOf = (ctx, type, hz, q) => {
 /**
  * A ringing body: a short knock through one narrow filter per tone. Returns the knock's input, so more can shake the same body.
  * @param {BaseAudioContext} ctx @param {AudioNode} dest
- * @param {{t0: number, r: Rnd, modes: number[][], hard: number, peak: number, pitch?: number, tilt?: number}} o
- *   modes: [hz, seconds until quiet, level]; hard 0..1: a harder knock is shorter and brighter; tilt > 0 favours the high tones
+ * @param {{t0: number, r: Rnd, modes: number[][], hard: number, peak: number, pitch?: number, tilt?: number, drift?: number}} o
+ *   modes: [hz, seconds until quiet, level]; hard 0..1: a harder knock is shorter and brighter; tilt > 0 favours the high tones; drift: how far the pitch wanders from play to play
  */
-function body(ctx, dest, { t0, r, modes, hard, peak, pitch = 1, tilt = 0 }) {
+function body(ctx, dest, { t0, r, modes, hard, peak, pitch = 1, tilt = 0, drift = 0.04 }) {
 	const knock = gainOf(ctx, 1);
 	const soft = filterOf(ctx, 'lowpass', 500 * Math.pow(24, hard), 0.5); // a soft contact cannot wake the high tones
 	knock.connect(soft);
 	noise(ctx, knock, { t0, dur: 0.012 - 0.008 * hard, peak: 1, attack: 0.0005, filter: 'allpass', freq: 1000 });
-	const shift = pitch * j(r, 0.04);
+	const shift = pitch * j(r, drift);
 	for (const [hz, sec, level] of modes) {
 		const long = sec * j(r, 0.2);
-		const f = filterOf(ctx, 'bandpass', hz * shift * j(r, 0.012), 1);
+		const f = filterOf(ctx, 'bandpass', hz * shift * j(r, drift * 0.3), 1);
 		f.Q.value = Math.max(0.7, (Math.PI * hz * long) / 6.9);
 		// where it is hit decides which tones speak: a new mix every time
 		const g = gainOf(ctx, peak * level * j(r, 0.45) * long * 40 * Math.pow(hz / 900, tilt));
@@ -128,8 +128,14 @@ const METAL = [
 	[2095, 0.6, 0.6], [3240, 0.45, 0.52], [3715, 0.32, 0.3], [5420, 0.32, 0.36], [6150, 0.22, 0.2], [8700, 0.18, 0.2]
 ];
 
-/** what a foot is made of: heel and toe, or both feet at once: [seconds later, level, length] @param {string} kind @param {Rnd} r @returns {number[][]} */
-function contacts(kind, r) {
+/** walking on the soft ones: the second contact, [seconds later, level]; 0 = the foot sinks in once @type {Record<string, number[]>} */
+const TOE = { sand: [0.24, 0.5], snow: [0, 0], dirt: [0.11, 0.5], fabric: [0.1, 0.25] };
+
+/** what a foot is made of: heel and toe, or both feet at once: [seconds later, level, length] @param {string} kind @param {Rnd} r @param {string} surface @returns {number[][]} */
+function contacts(kind, r, surface) {
+	const toe = TOE[surface];
+	if (toe && kind === 'walk') return toe[1] ? [[0, 1, 1], [toe[0] * j(r, 0.18), toe[1] * j(r, 0.15), 0.8]] : [[0, 1, 1]];
+	if (toe && !toe[1] && kind === 'run') return [[0, 1, 0.8]];
 	if (kind === 'walk') return [[0, 1, 1], [0.09 * j(r, 0.25), 0.55, 0.8]];
 	if (kind === 'run') return [[0, 1, 0.8], [0.035 * j(r, 0.3), 0.6, 0.7]];
 	if (kind === 'land') return [[0, 1, 1.5], [0.03 * j(r, 0.5), 0.8, 1.3]];
@@ -138,7 +144,7 @@ function contacts(kind, r) {
 /** how strong a step of each kind is, 0..1 @type {Record<string, number>} */
 const STEP = { walk: 0.4, run: 0.65, land: 0.95 };
 
-/** @typedef {{ctx: BaseAudioContext, out: AudioNode, r: Rnd, t0: number, g: number, len: number, s: number, kind: string, pitch: number}} Hit */
+/** @typedef {{ctx: BaseAudioContext, out: AudioNode, r: Rnd, t0: number, g: number, len: number, s: number, kind: string, pitch: number, toe?: boolean}} Hit toe: the second contact of one step */
 
 /** @param {Hit} h */
 function gravel({ ctx, out, r, t0, g, len, s, kind, pitch }) {
@@ -199,88 +205,116 @@ function water({ ctx, out, r, t0, g, s, kind, pitch }) {
 	bubbles(ctx, out, { t0: t0 + 0.03, r, count: Math.round(count * 2.5 * spray) + 3, dur: dur * 1.1, min: 0.0005 / pitch, max: 0.0016 / pitch, small: 1.2, thin: 1.2, fade: 0.25, peak: 0.16 * g });
 }
 
-/** a pane: a low boom of the whole sheet, then few tones, high and far from whole-number steps */
-const GLASS = [[212, 0.12, 0.9], [390, 0.11, 0.6], [1130, 0.2, 0.35], [2240, 0.3, 0.5], [2310, 0.26, 0.3], [3680, 0.38, 0.6], [5170, 0.36, 0.6], [5230, 0.3, 0.35], [7060, 0.3, 0.7], [9400, 0.22, 0.6], [11800, 0.14, 0.4]];
+/** a floor of glass: a thick slab that thuds and rings low, with the thin high tones on top */
+const SLAB = [[118, 0.12, 1.6], [176, 0.1, 1], [540, 0.12, 0.7], [1130, 0.14, 0.5], [2240, 0.2, 0.45], [2310, 0.17, 0.3], [3680, 0.26, 0.6], [5170, 0.26, 0.55], [5230, 0.2, 0.3], [7060, 0.22, 0.55], [9400, 0.16, 0.42], [11800, 0.1, 0.25]];
+/** a thing of glass that is hit: few tones, far from whole-number steps */
+const GLASS = [[212, 0.12, 0.8], [390, 0.11, 0.5], [1130, 0.2, 0.35], [2240, 0.36, 0.45], [2310, 0.3, 0.28], [3680, 0.6, 0.55], [5170, 0.62, 0.55], [5230, 0.5, 0.32], [7060, 0.52, 0.6], [9400, 0.36, 0.5], [11800, 0.2, 0.34]];
+
 /** rubber: low, gone at once */
-const RUBBER = [[92, 0.13, 1], [168, 0.1, 0.8], [287, 0.07, 0.6], [455, 0.05, 0.4], [820, 0.035, 0.3], [1700, 0.02, 0.2]];
+const RUBBER = [[92, 0.13, 1], [168, 0.1, 0.8], [455, 0.05, 0.45], [820, 0.035, 0.4], [1700, 0.02, 0.3]];
 
 /** the dull push under a soft surface: no edge, all below a few hundred Hz @param {Hit} h @param {{hz: number, dur: number, peak: number, attack?: number}} o */
 const push = ({ ctx, out, r, t0, g, len, pitch }, { hz, dur, peak, attack = 0.004 }) =>
-	noise(ctx, out, { t0, dur: dur * len * j(r, 0.25), peak: peak * j(r, 0.2) * g, filter: 'lowpass', freq: hz * pitch * j(r, 0.2), to: hz * 0.35 * pitch, attack });
+	noise(ctx, out, { t0, dur: attack + dur * len * j(r, 0.25), peak: peak * j(r, 0.2) * g, filter: 'lowpass', freq: hz * pitch * j(r, 0.2), to: hz * 0.35 * pitch, attack: attack * j(r, 0.3) });
 
 /** @param {Hit} h */
 function sand(h) {
-	const { ctx, out, r, t0, g, s, kind, pitch } = h;
+	const { ctx, out, r, t0, g, s, kind, pitch, toe } = h;
 	const hit = kind === 'hit';
-	const long = (hit ? mix(0.7, 1.3, s) : kind === 'run' ? 0.8 : kind === 'land' ? 1.3 : 1) * j(r, 0.15);
+	const long = (hit ? mix(0.8, 1.3, s) : kind === 'run' ? 0.8 : kind === 'land' ? 1.3 : toe ? 0.7 : 1) * j(r, 0.15);
 	// (a highpass is turned over, here and below: beside a bandpass it would cut a hole where the two meet)
-	// it gives way, then thousands of grains slide, too small to be heard one by one; the harder, the more push and the less hiss
-	push(h, { hz: 520, dur: hit ? mix(0.09, 0.17, s) : 0.13, peak: hit ? mix(1, 3, s) : kind === 'walk' ? 1.1 : 2.2 });
-	grains(ctx, out, { t0, r, count: Math.round(850 * long), dur: 0.27 * long, thin: hit ? 1.6 : 1.15, fade: 0.08, ms: 0.6, wild: 0.4, rise: hit ? 0.004 : 0.035, peak: (hit ? mix(0.5, 0.2, s) : 0.42) * g, bands: [['bandpass', 850 * pitch * j(r, 0.15), 0.6, 1.3], ['bandpass', 2000 * pitch * j(r, 0.15), 0.6, 0.8], ['highpass', 5000 * pitch * j(r, 0.1), 0.5, hit ? mix(-0.2, -0.08, s) : -0.2]] });
+	// it gives way, then thousands of grains slide, too small to be heard one by one: one smooth hiss. Pushing off is only the hiss
+	if (!toe || kind !== 'walk') push(h, { hz: hit ? 260 : 360, dur: hit ? mix(0.09, 0.16, s) : 0.13, peak: hit ? mix(1.1, 3.4, s) : kind === 'walk' ? 1.2 : 2.3, attack: 0.013 });
+	const hiss = hit ? mix(0.5, 0.62, s) : 0.45;
+	grains(ctx, out, { t0, r, count: Math.round(1500 * long), dur: 0.36 * long, thin: hit ? 1.5 : 1.15, fade: 0.012, ms: 0.45, wild: 0.2, rise: toe ? 0.05 : hit ? 0.012 : 0.03, peak: hiss * g, bands: [['bandpass', 950 * pitch * j(r, 0.15), 0.7, hit ? 0.55 : 1.1], ['bandpass', 2600 * pitch * j(r, 0.12), 0.5, 0.85], ['highpass', 5200 * pitch * j(r, 0.1), 0.5, -0.17]] });
 }
 
 /** @param {Hit} h */
 function snow(h) {
 	const { ctx, out, r, t0, g, s, kind, pitch } = h;
 	const hit = kind === 'hit';
-	const long = (hit ? mix(0.5, 1, s) : kind === 'run' ? 0.75 : kind === 'land' ? 1.2 : 1) * j(r, 0.15);
-	push(h, { hz: 480, dur: hit ? mix(0.07, 0.14, s) : 0.12, peak: hit ? mix(0.4, 1.8, s) : kind === 'run' ? 1.6 : 1, attack: 0.006 });
-	// it is pressed together: the crunch grows while the weight comes on, in little bursts, and ends when it is packed
-	for (let i = 0, at = 0; i < 4; i++, at += 0.05 * long * j(r, 0.4))
-		grains(ctx, out, { t0: t0 + at, r, count: Math.round(130 * j(r, 0.3)), dur: 0.09 * long, thin: 1, fade: 0.3, ms: 1.6, wild: 0.5, rise: hit ? 0.002 : 0.02, peak: [0.6, 0.75, 0.5, 0.3][i] * j(r, 0.25) * g, bands: [['bandpass', 620 * pitch * j(r, 0.15), 1.1, 0.8], ['bandpass', 1500 * pitch * j(r, 0.12), 1.8, 0.8], ['highpass', 5500 * pitch, 0.5, hit ? -0.1 : -0.28]] });
+	const long = (hit ? mix(0.75, 1.1, s) : kind === 'run' ? 0.7 : kind === 'land' ? 1.15 : 1) * j(r, 0.15);
+	push(h, { hz: 330, dur: hit ? mix(0.08, 0.16, s) : 0.14, peak: hit ? mix(0.35, 1.8, s) : kind === 'walk' ? 0.6 : 0.95, attack: 0.03 });
+	// under it the snow gives, soft and dull
+	grains(ctx, out, { t0, r, count: Math.round(420 * long), dur: 0.34 * long, thin: 1.1, fade: 0.02, ms: 1.2, wild: 0.4, rise: hit ? 0.025 : 0.05, peak: 0.55 * g, bands: [['bandpass', 520 * pitch * j(r, 0.15), 0.8, 1], ['bandpass', 1400 * pitch * j(r, 0.12), 0.9, 0.45]] });
+	// it is pressed together in steps: each creak is a little squeeze of its own, unevenly spaced, strongest while the weight comes on
+	const creaks = Math.round((hit ? mix(8, 13, s) : kind === 'run' ? 10 : kind === 'land' ? 16 : 14) * j(r, 0.25));
+	for (let i = 0, at = 0.012; i < creaks; i++) {
+		const x = i / creaks;
+		const loud = Math.min(1, 0.2 + x * 3.5) * Math.pow(0.02, Math.max(0, x - 0.35)) * (0.35 + 0.9 * r());
+		grains(ctx, out, { t0: t0 + at * long, r, count: 34, dur: 0.022 * j(r, 0.4), thin: 1, fade: 0.2, ms: 0.9, wild: 0.4, rise: 0.005, peak: 1.5 * loud * g, bands: [['bandpass', mix(1000, 2300, r()) * pitch, 1.3, 1], ['highpass', 4800 * pitch, 0.5, -0.12]] });
+		at += 0.015 + 0.015 * r();
+	}
 }
 
 /** @param {Hit} h */
 function dirt(h) {
-	const { ctx, out, r, t0, g, len, s, kind, pitch } = h;
+	const { ctx, out, r, t0, g, len, s, kind, pitch, toe } = h;
 	const force = kind === 'hit' ? s : 0.3 + 0.5 * s;
-	// packed earth: a short thud with a little body, and a few crumbs that roll
-	push(h, { hz: 520, dur: 0.08 + 0.09 * force, peak: 1.2 + 1.4 * force, attack: 0.0015 });
-	noise(ctx, out, { t0, dur: 0.05 * len, peak: 0.55 * j(r, 0.4) * g, filter: 'bandpass', freq: 620 * pitch * j(r, 0.25), to: 380 * pitch, q: 0.7, attack: 0.001 });
-	grains(ctx, out, { t0: t0 + 0.008, r, count: Math.round(mix(30, 80, force) * j(r, 0.3)), dur: (kind === 'walk' ? 0.38 : mix(0.12, 0.3, force) * len) * j(r, 0.25), thin: 1.3, fade: 0.15, ms: 1.7, wild: 0.5, peak: (kind === 'walk' ? 0.5 : 0.34) * g, bands: [['bandpass', 750 * pitch * j(r, 0.2), 0.8, 1], ['bandpass', 1900 * pitch * j(r, 0.2), 0.8, 0.35], ['highpass', 4500 * pitch, 0.5, -0.1]] });
+	const heavy = kind === 'land' || (kind === 'hit' && s > 0.5);
+	const edge = 0.003 + 0.009 * r() * (toe ? 1 : 0.8);
+	// packed earth: a deep thud with a little body, and a few crumbs that roll and are soon still
+	if (heavy) push(h, { hz: 190, dur: 0.16, peak: 3.2, attack: edge });
+	push(h, { hz: 460, dur: 0.09 + 0.07 * force, peak: 1.2 + 1.1 * force, attack: edge });
+	noise(ctx, out, { t0, dur: edge + 0.05 * len, peak: 0.5 * j(r, 0.4) * g, filter: 'bandpass', freq: 620 * pitch * j(r, 0.25), to: 380 * pitch, q: 0.7, attack: edge });
+	const roll = [[0, 0.09, 1], [0.05 * j(r, 0.4), 0.08, 0.6], [0.11 * j(r, 0.3), 0.13, 0.25]];
+	for (const [at, dur, lvl] of roll.slice(0, toe ? 1 : 3)) grains(ctx, out, { t0: t0 + 0.006 + at, r, count: Math.round(mix(12, 34, force) * j(r, 0.4)), dur: dur * j(r, 0.2), thin: 1.3, fade: 0.06, ms: 1.8, wild: 0.65, peak: 0.6 * lvl * j(r, 0.3) * g, bands: [['bandpass', 800 * pitch * j(r, 0.2), 0.8, 1], ['bandpass', 2100 * pitch * j(r, 0.2), 0.8, 0.4]] });
 }
 
 /** @param {Hit} h */
 function fabric(h) {
-	const { ctx, out, r, t0, g, len, s, kind, pitch } = h;
+	const { ctx, out, r, t0, g, len, s, kind, pitch, toe } = h;
 	const hit = kind === 'hit';
-	push(h, { hz: 290, dur: 0.1 + 0.1 * s, peak: 1.4 + s, attack: 0.005 });
-	if (hit) noise(ctx, out, { t0, dur: 0.04, peak: 0.4 * j(r, 0.4) * g, filter: 'bandpass', freq: 480 * pitch * j(r, 0.25), to: 300 * pitch, q: 0.7, attack: 0.002 });
-	// the threads brush past: a breath, uneven, too fine to count
-	grains(ctx, out, { t0: t0 + 0.003, r, count: Math.round(420 * j(r, 0.2)), dur: (hit ? mix(0.08, 0.18, s) : 0.17) * len * j(r, 0.3), thin: hit ? 1.5 : 1.1, fade: 0.1, ms: 0.9, wild: 0.4, rise: hit ? 0.004 : 0.025, peak: 0.12 * j(r, 0.35) * g, bands: [['bandpass', 700 * pitch * j(r, 0.25), 0.6, 1], ['bandpass', 1900 * pitch * j(r, 0.25), 0.6, 0.35]] });
+	push(h, { hz: 300, dur: 0.1 + 0.1 * s, peak: 1.4 + s, attack: hit ? 0.009 : 0.012 });
+	if (hit) noise(ctx, out, { t0, dur: 0.055, peak: 0.4 * j(r, 0.4) * g, filter: 'bandpass', freq: 480 * pitch * j(r, 0.25), to: 300 * pitch, q: 0.7, attack: 0.008 });
+	// the cloth brushes past: a breath, uneven, too fine to count
+	if (!toe || kind !== 'walk') grains(ctx, out, { t0: t0 + 0.006, r, count: Math.round(520 * j(r, 0.2)), dur: (hit ? mix(0.1, 0.16, s) : 0.17) * len * j(r, 0.25), thin: 1.15, fade: 0.03, ms: 0.7, wild: 0.3, rise: 0.022, peak: 0.13 * j(r, 0.35) * g, bands: [['bandpass', 1100 * pitch * j(r, 0.25), 0.5, 1], ['bandpass', 2600 * pitch * j(r, 0.2), 0.6, 0.6]] });
 }
 
 /** @param {Hit} h */
 function rubber(h) {
-	const { ctx, out, r, t0, g, len, s, kind, pitch } = h;
+	const { ctx, out, r, t0, g, len, s, kind, pitch, toe } = h;
 	const hit = kind === 'hit';
-	body(ctx, out, { t0, r, peak: 3 * g, hard: hit ? mix(0.34, 0.5, s) : 0.42, modes: RUBBER.map(([f, d, l]) => [f * j(r, 0.14), d * j(r, 0.3) * (hit ? mix(1.4, 2.2, s) : 1.3) * (0.7 + 0.3 * len), l * j(r, 0.4)]), pitch, tilt: 0.2 });
-	push(h, { hz: 700, dur: 0.05, peak: 0.4, attack: 0.0015 });
-	// it gives and comes back: a second, lower push
-	if (hit) noise(ctx, out, { t0: t0 + 0.04 * j(r, 0.4), dur: 0.13 * j(r, 0.3), peak: (0.3 + 0.5 * s) * j(r, 0.6) * g, filter: 'lowpass', freq: 260 * pitch * j(r, 0.25), to: 90 * pitch, attack: 0.012 });
-	// a sole lets go again: a short dry rub
-	else noise(ctx, out, { t0: t0 + 0.03 * j(r, 0.4), dur: 0.08 * len * j(r, 0.4), peak: 0.16 * j(r, 0.6) * g, filter: 'bandpass', freq: 1300 * pitch * j(r, 0.3), to: 2100 * pitch, q: 2.5, attack: 0.012 });
+	// a blunt push and a body that hardly rings, with one damped tone in it that sags while it dies
+	const hz = mix(250, 320, r()) * pitch * (hit ? mix(1.1, 0.85, s) : toe ? 1.12 : 1);
+	const dur = (hit ? mix(0.1, 0.15, s) : 0.12) * j(r, 0.15);
+	body(ctx, out, { t0, r, peak: 2.4 * g, hard: hit ? mix(0.36, 0.5, s) : 0.42, modes: RUBBER.map(([f, d, l]) => [f * j(r, 0.16), d * (hit ? mix(1, 1.6, s) : 1.1) * j(r, 0.4), l * j(r, 0.65)]), pitch, tilt: 0.25 });
+	tone(ctx, out, { t0, freq: hz, to: hz * 0.6, dur, peak: 0.08 * j(r, 0.55) * g, attack: 0.004 });
+	tone(ctx, out, { t0, freq: hz * 1.83, to: hz * 1.2, dur: dur * 0.55, peak: 0.03 * j(r, 0.5) * g, attack: 0.003 });
+	push(h, { hz: 480, dur: 0.06 + 0.05 * s, peak: 0.9, attack: 0.004 });
+	noise(ctx, out, { t0, dur: 0.035 * len, peak: 0.3 * j(r, 0.4) * g, filter: 'bandpass', freq: 1300 * pitch * j(r, 0.25), to: 700 * pitch, q: 0.7, attack: 0.002 });
+	// a hard one comes back once, much weaker; a sole squeaks now and then as it turns
+	if (hit && s > 0.5) tone(ctx, out, { t0: t0 + 0.11 * j(r, 0.2), freq: hz * 1.05, to: hz * 0.7, dur: 0.08, peak: 0.065 * g, attack: 0.006 });
+	else if (!hit && toe && r() < 0.3) {
+		const up = mix(2100, 3300, r()) * pitch;
+		tone(ctx, out, { t0: t0 + 0.02, freq: up, to: up * mix(0.85, 1.2, r()), dur: 0.05 + 0.03 * r(), peak: 0.07 * g, attack: 0.01, type: 'triangle' });
+	}
 }
 
 /** @param {Hit} h */
 function glass(h) {
 	const { ctx, out, r, t0, g, len, s, kind, pitch } = h;
-	const hit = kind === 'hit';
-	const damp = hit ? mix(0.7, 1.3, s) : 0.42 * (0.8 + 0.2 * len);
-	const knock = body(ctx, out, { t0, r, peak: g, hard: hit ? mix(0.8, 1, s) : 0.85, modes: GLASS.map(([f, d, l]) => [f, d * damp, l]), pitch, tilt: hit ? mix(0.1, 0.35, s) : 0.2 });
-	push(h, { hz: 520, dur: 0.05, peak: hit ? 0.2 + 0.3 * s : 0.45, attack: 0.001 });
-	if (hit && s > 0.5) {
+	if (kind !== 'hit') {
+		// the same floor has the same pitch at every step: only the balance of its tones changes
+		body(ctx, out, { t0, r, peak: g, hard: 0.85, tilt: 0.1, modes: SLAB.map(([f, d, l]) => [f, d * (0.8 + 0.2 * len), l]), pitch, drift: 0.005 });
+		push(h, { hz: 240, dur: 0.07, peak: 0.6, attack: 0.002 });
+		noise(ctx, out, { t0, dur: 0.012, peak: 0.12 * g, filter: 'highpass', freq: 2500 * pitch, attack: 0.0008 });
+		return;
+	}
+	const knock = body(ctx, out, { t0, r, peak: g, hard: mix(0.8, 0.95, s), modes: GLASS.map(([f, d, l]) => [f, d * mix(0.5, 1.4, s), l / mix(0.8, 1.2, s)]), pitch, tilt: mix(0.1, 0.35, s), drift: 0.005 });
+	push(h, { hz: 520, dur: 0.05, peak: 0.2 + 0.3 * s, attack: 0.001 });
+	if (s > 0.5) {
 		// it chatters where it lies
-		const again = gainOf(ctx, 0.4 * (s - 0.3));
+		const again = gainOf(ctx, 0.3 * (s - 0.3));
 		again.connect(knock);
-		for (let i = 0, at = 0.07 * j(r, 0.3); i < 3; i++, at += 0.05 * Math.pow(0.7, i) * j(r, 0.25)) noise(ctx, again, { t0: t0 + at, dur: 0.005, peak: Math.pow(0.55, i), attack: 0.0004, filter: 'highpass', freq: 1500 });
+		for (let i = 0, at = 0.07 * j(r, 0.3); i < 3; i++, at += 0.05 * Math.pow(0.7, i) * j(r, 0.25)) noise(ctx, again, { t0: t0 + at, dur: 0.005, peak: Math.pow(0.5, i), attack: 0.0004, filter: 'highpass', freq: 1500 });
 	}
 }
 
 /** @type {Record<string, (h: Hit) => void>} */
 const MADE = { gravel, metal, water, sand, snow, dirt, fabric, rubber, glass };
 /** how long each may ring, seconds @type {Record<string, number>} */
-const LONG = { gravel: 0.95, metal: 1.3, water: 1.15, grass: 0.9, wood: 1.1, stone: 1.3, sand: 0.75, snow: 0.8, dirt: 0.8, fabric: 0.6, rubber: 0.6, glass: 1.1 };
+const LONG = { gravel: 0.95, metal: 1.3, water: 1.15, grass: 0.9, wood: 1.1, stone: 1.3, sand: 0.75, snow: 0.8, dirt: 0.8, fabric: 0.6, rubber: 0.6, glass: 1.4 };
 
 /** the level that brings each set to the same loudness (rendered and measured, tools: SOURCES.md) @type {Record<string, Record<string, number>>} */
 export const EVEN = {
@@ -290,12 +324,12 @@ export const EVEN = {
 	grass: { walk: 0.892, run: 1.15, land: 0.834, light: 0.387, hard: 1.81 },
 	wood: { walk: 0.434, run: 0.795, land: 0.744, light: 0.402, hard: 1.21 },
 	stone: { walk: 0.384, run: 1.24, land: 1.32, light: 0.753, hard: 0.831 },
-	sand: { walk: 0.846, run: 1.07, land: 1.21, light: 0.304, hard: 1.38 },
-	snow: { walk: 0.785, run: 1.14, land: 1.67, light: 0.45, hard: 2.35 },
-	glass: { walk: 3.79, run: 5.99, land: 6.29, light: 2.05, hard: 8.16 },
-	fabric: { walk: 1.45, run: 2.05, land: 1.56, light: 1.24, hard: 2.81 },
-	rubber: { walk: 3.53, run: 4.96, land: 6.34, light: 1.94, hard: 9.73 },
-	dirt: { walk: 0.963, run: 1.52, land: 1.26, light: 1.06, hard: 1.99 }
+	sand: { walk: 0.715, run: 1.07, land: 1.14, light: 0.389, hard: 1.12 },
+	snow: { walk: 1.23, run: 1.93, land: 2.12, light: 0.728, hard: 2.96 },
+	glass: { walk: 3.43, run: 4.83, land: 5.36, light: 1.74, hard: 8.21 },
+	fabric: { walk: 1.58, run: 1.96, land: 1.57, light: 1.37, hard: 2.83 },
+	rubber: { walk: 1.83, run: 2.72, land: 2.76, light: 1.42, hard: 3.7 },
+	dirt: { walk: 1.11, run: 1.93, land: 0.956, light: 0.954, hard: 1.67 }
 };
 
 /** the same for the takes of the other two versions @type {Record<string, Record<string, Record<string, number>>>} */
@@ -373,7 +407,7 @@ export function buildWorldSound(ctx, dest, { surface, kind, strength = 0.5, pitc
 	out.connect(soft > 0 ? softened(ctx, dest, soft) : dest);
 	/** @type {Hit} */
 	const h = { ctx, out, r, t0: t0 + 0.001, g: 1, len: 1, s, kind, pitch };
-	if (!pack) for (const [dt, lvl, len] of contacts(kind, r)) MADE[surface]({ ...h, t0: h.t0 + dt, g: lvl, len });
+	if (!pack) for (const [dt, lvl, len] of contacts(kind, r, surface)) MADE[surface]({ ...h, t0: h.t0 + dt, g: lvl, len, toe: dt > 0 });
 	else if (!recorded(h, surface, takes, pack, version === 'mixed')) return 0;
 	return LONG[surface] / Math.min(1, pitch);
 }

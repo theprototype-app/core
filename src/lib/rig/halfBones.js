@@ -4,14 +4,14 @@
 
 /** the joints of the four-leg preset that get one: elbow, wrist, knee and hock. Not the neck: it is thick for its
  * length, and a helper there makes rings and a step in the nape. Not the paw and the tail: nothing is lost there */
-const JOINT = /^[FH](?:Lower|Foot)[LR]$/;
+const JOINT = /^(?:[FH]|Leg)(?:Lower|Foot)[LR]$/;
 /** the limbs those joints stand in, each a line of bones from root to tip */
-const LADDERS = [/^(?:Chest|Neck\d?|Head)$/, /^F(?:Upper|Lower|Foot|Toe)L$/, /^F(?:Upper|Lower|Foot|Toe)R$/, /^H(?:Upper|Lower|Foot|Toe)L$/, /^H(?:Upper|Lower|Foot|Toe)R$/];
+const LADDERS = [/^(?:Chest|Neck\d?|Head)$/, /^F(?:Upper|Lower|Foot|Toe)L$/, /^F(?:Upper|Lower|Foot|Toe)R$/, /^H(?:Upper|Lower|Foot|Toe)L$/, /^H(?:Upper|Lower|Foot|Toe)R$/, /^Leg(?:Upper|Lower|Foot|Toe)L$/, /^Leg(?:Upper|Lower|Foot|Toe)R$/, /^Wing(?:Upper|Lower|Hand|Tip)L$/, /^Wing(?:Upper|Lower|Hand|Tip)R$/];
 /** a helper's name: the bone it follows plus this */
 export const HALF = '_half'; // how it finds that bone again: halfMark.js
 
-/** the bones have the names of the four-leg preset @param {{name: string}[]} bones */
-const preset = (bones) => ['FUpperL', 'FToeL', 'HUpperR', 'HToeR'].every((n) => bones.some((b) => b.name === n));
+/** the bones have the names of the four-leg preset or of the bird's (bird.js) @param {{name: string}[]} bones */
+const preset = (bones) => [['FUpperL', 'FToeL', 'HUpperR', 'HToeR'], ['WingUpperL', 'WingLowerR', 'LegUpperL', 'LegToeR']].some((set) => set.every((n) => bones.some((b) => b.name === n)));
 
 /**
  * The limbs of any other skeleton: bones that go on where the one above ends, one after the other. Where bones fork, the limb

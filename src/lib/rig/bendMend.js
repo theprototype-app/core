@@ -51,7 +51,7 @@ export function testBends(bones, up, ladders, halves) {
 		if (up[j] < 0 || b.still) return { u: side, a: 0 };
 		if (jaw) return { u: side, a: p % 2 ? JAW : 0 };
 		// an area somebody drew has a sharp edge on purpose
-		if (b.limits?.length && !b.limb && !b.tube && !b.ear && b.chain === undefined) return { u: side, a: 0 };
+		if (b.limits?.length && !b.limb && !b.tube && !b.ear && !b.wing && b.chain === undefined) return { u: side, a: 0 };
 		if (!at) return { u: p > 3 ? UP : side, a: (b.chain !== undefined ? BACK : LOOSE) * (p % 2 ? -1 : 1) };
 		const neck = bones[at.L[0]].chain !== undefined, a = LIMB[(p + at.k) % 4][Math.min(3, at.i)] * (neck ? NECK : 1);
 		if (neck) return p > 3 ? { u: UP, a: p === 4 ? ASIDE : -ASIDE } : { u: side, a };

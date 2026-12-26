@@ -2,7 +2,7 @@
 // some On Hover node watches (flowRuntime.hoverTargetUuids). Three pointers, one resolver
 // (flowRuntime.hoverTargetAlong — the nearest visible hit, so a wall in front hides the bell):
 //   · the MOUSE over the viewport in Interact and in a FREE-CURSOR game (`play.cursor: 'free'`), or
-//     Play's crosshair (the screen centre) while the pointer is locked — a Play menu frees the mouse again;
+//     Play's crosshair (the screen centre) while the pointer is locked (a Play menu frees the mouse again);
 //   · a phone TAP: a touch has no hover, so a tap on a watched object counts as hovering it for
 //     a moment (TAP_HOLD) — "phone tap = hover";
 //   · a VR controller's LASER, each hand.

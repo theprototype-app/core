@@ -121,3 +121,16 @@ describe('wings held open, guessed with the body', () => {
 		expect(Object.keys(horned.points).some((k) => k.startsWith('wing'))).toBe(false);
 	});
 });
+
+describe('horns swept back over a long neck', () => {
+	it('the head is measured from the nose, not from the foot of the horns; a short neck keeps its points', () => {
+		const D = DOG, up = [0.62, 0.9, 0], far = [1.15, 1.5, 0], nose = [1.55, 1.45, 0];
+		const body = dog({ ears: false }).filter((_, i) => i !== 1 && i !== 2), horn = (z) => tube([0.98, 1.4, z], [0.75, 1.85, z * 2], 0.035, 0.015);
+		const r = guessPoints([...body, tube([0.4, 0.66, 0], up, 0.13, 0.11), tube(up, far, 0.11, 0.09), tube(far, nose, 0.09, 0.05), horn(0.07), horn(-0.07)]);
+		expect(r.ok).toBe(true);
+		const { skull, nose: n, earBase, neckBase } = r.points;
+		expect(n.at[0] - skull.at[0]).toBeLessThan(D.shoulder[1] * 0.85);
+		expect(skull.at[0]).toBeGreaterThan(neckBase.at[0] + 0.3);
+		expect(earBase.at[0]).toBeLessThan(skull.at[0]);
+	});
+});

@@ -87,7 +87,15 @@ function headSpots(S, B, J, back) {
 		out.earTip = { x: t.x, y: t.y, o: t.o, sure: big ? 0.9 : 0.5, why: big ? 'found' : 'small' };
 		out.earBase = { x: base.length ? (t.x + mean(base.map((b) => b.x))) / 2 : t.x, y: y + r * 0.05, o: Math.min(t.o, base.length ? mean(base.map((b) => b.o)) : t.o), sure: big ? 0.75 : 0.45, why: big ? 'found' : 'small' };
 	}
-	const sx = tip ? out.earBase.x : nose.x - Math.min(reach * 0.45, H * 1.2), top = back(sx), sy = tip ? top - Math.min(H * 0.16, (top - nose.y) * 0.5 + H * 0.05) : (top + nose.y) / 2;
+	// horns swept back over a long neck: they grow behind the head, so the head is measured from the nose, and the neck starts further out
+	const horned = !!tip && rise(tip) > H * 0.4 && reach > H * 1.2 && nose.x - out.earBase.x > H * 0.68;
+	if (horned) {
+		const x = nose.x - H * 0.68, base = x - H * 0.07;
+		Object.assign(out.earBase, { x: base, y: Math.max(out.earBase.y, back(base) - H * 0.04), sure: 0.6 });
+		neck.x += H * 0.13;
+		neck.y -= H * 0.03;
+	}
+	const sx = horned ? nose.x - H * 0.68 : tip ? out.earBase.x : nose.x - Math.min(reach * 0.45, H * 1.2), top = back(sx), sy = tip ? top - Math.min(H * 0.16, (top - nose.y) * 0.5 + H * 0.05) : (top + nose.y) / 2;
 	out.skull = { x: sx, y: sy, o: 0, sure: tip && out.earTip.sure > 0.6 ? 0.7 : 0.4, why: 'between' };
 	if (!tip) {
 		// the bones want ears: an animal without them gets two small ones on the sides of its skull

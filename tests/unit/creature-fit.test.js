@@ -203,6 +203,34 @@ describe('creature clips for an animal in the scene', () => {
 		expect(lowest('Sit')).toBeLessThan(0.1 * H);
 		expect(lowest('Idle')).toBeGreaterThan(0.3 * H);
 	});
+	it('a sitting dragon lays its tail in one bow: no link turns far on the one before, the tip lies to the side and off the ground', () => {
+		const real = rows({ wings: true, points: DRAGON }), sat = posed(real, clipsOf(real).Sit, 0), H = posed(real, { tracks: [] }, 0).FUpperR.y;
+		const chain = real.map((r) => r.name).filter((n) => /^Tail\d+$/.test(n)).map((n) => sat[n]);
+		const along = chain.slice(1).map((v, i) => v.clone().sub(chain[i]).setY(0).normalize());
+		for (let i = 1; i < along.length; i++) expect(along[i].angleTo(along[i - 1])).toBeLessThan(0.6);
+		expect(Math.abs(chain[chain.length - 1].z)).toBeGreaterThan(0.2 * H);
+		for (const v of chain) expect(v.y).toBeGreaterThan(0);
+	});
+
+	it('a large dragon takes its time, a small one is quick; a dog keeps its times at any size', () => {
+		const big = rows({ wings: true, points: DRAGON }), small = (/** @type {any} */ v) => (typeof v === 'number' ? v * 0.3 : Object.fromEntries(Object.entries(v).map(([k, p]) => [k, p.map((/** @type {any} */ q) => (Array.isArray(q) ? q.map((n) => n * 0.3) : q * 0.3))])));
+		const a = clipsOf(big), b = clipsOf(rows({ wings: true, points: small(DRAGON) }));
+		for (const name of ['Walk', 'Flap', 'SitDown', 'StandUp']) expect(a[name].seconds, name).toBeGreaterThan(b[name].seconds * 1.4);
+		expect(clipsOf(rows({ points: small(POINTS) })).Walk.seconds).toBeCloseTo(clipsOf(rows()).Walk.seconds, 5);
+	});
+
+	it('a long neck shares its bend out over all its joints', () => {
+		const real = rows({ wings: true, points: DRAGON });
+		expect(real.map((r) => r.name)).toContain('Neck3');
+		const clips = clipsOf(real), names = ['Chest', 'Neck', 'Neck2', 'Neck3', 'Head', 'EarR'];
+		for (const name of ['Sit', 'Walk']) for (const i of [0, 40, 80]) {
+			const now = posed(real, clips[name], i), was = posed(real, { tracks: [] }, 0);
+			// how far each stretch of the neck has turned from rest: from one to the next never a sharp step
+			const turn = names.slice(1, -1).map((n, k) => { const next = names[k + 2]; const v = (/** @type {any} */ o) => o[next].clone().sub(o[n]); const x = v(now), y = v(was); return Math.atan2(x.y, Math.hypot(x.x, x.z)) - Math.atan2(y.y, Math.hypot(y.x, y.z)); });
+			for (let k = 1; k < 3; k++) expect(Math.abs(turn[k] - turn[k - 1]), name + i + names[k + 1]).toBeLessThan(0.3);
+		}
+	});
+
 	it('wings held up at rest fold and beat like wings held out: they never cross over the back, and the beat stays off the ground', () => {
 		const made = /** @type {any} */ (fourLegBones(DRAGON)), wings = /** @type {any} */ (wingBones(DRAGON, made)).bones;
 		const real = rows({ wings: true, points: DRAGON });
@@ -233,7 +261,11 @@ describe('creature clips for an animal in the scene', () => {
 		expect(wide).toBeGreaterThan(rest.WingHandR.z * 1.3);
 		expect(top).toBeGreaterThan(H + 0.7);
 		expect(low).toBeLessThan(H - 0.15);
-		expect(low).toBeGreaterThan(H * 0.5);
+		// (the wrist comes low, the hand then bends up: what must stay clear is the skin of the tips)
+		expect(low).toBeGreaterThan(H * 0.4);
+		let tips = Infinity;
+		for (let i = 0; i < keys(clips.Flap); i++) for (const v of Object.values(ridden(real, clips.Flap, i, wing))) tips = Math.min(tips, v.y);
+		expect(tips).toBeGreaterThan(0.2 * H);
 		// without the skin's word a spread hand is assumed, and the wings still stay on their sides
 		const blind = posed(real, clipsOf(real).Idle, 0);
 		expect(blind.WingHandR.z - blind.Chest.z).toBeGreaterThan(0.05);

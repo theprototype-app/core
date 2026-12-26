@@ -129,7 +129,8 @@ export function measure(joints, opts = {}) {
 		fingers,
 		wing,
 		// how far under level a standing animal may bring its wings (radians): the tips stay off the ground
-		wingLow: wing ? min(0.25, Math.asin(min(1, (0.35 * J.WingUpperL.p.y) / (wing.L.upper.length() + wing.L.lower.length() + wing.L.hand.length() || 1)))) : 0,
+		// (the arm goes down so far that the wrist stays well clear; the hand then bends up, see beat)
+		wingLow: wing ? min(0.65, Math.asin(min(1, (0.6 * J.WingUpperL.p.y) / (wing.L.upper.length() + wing.L.lower.length() || 1)))) : 0,
 		style: sized({ ...STYLE, ...opts.style }, shoulder.y * (opts.size ?? 1))
 	};
 }
@@ -158,7 +159,8 @@ export const STYLE = {
 	sprintNeck: -0.42, sprintLow: 0.045,
 	runLow: 0.045, runReach: 0.02, runBlade: 0.02, runLoose: 0, // trot: how low the body hangs, how far ahead the front paws land, how much the shoulder blades rise, how late shoulders and tail follow the hips (0 .. 1)
 	walkNeck: -0.52, walkTrail: 0.1, // the hind leg stays down until it is stretched behind
-	walkReach: 0.06, walkTrack: 0.085, walkNod: 0, // how far the front paws reach, how far each foot closes in on the middle line, how much the head nods (nearly nothing)
+	walkReach: 0.06, walkTrack: 0.085, walkNod: 0, walkHeavy: 1, // walkHeavy = how much the body falls and rolls onto each foot
+	// how far the front paws reach, how far each foot closes in on the middle line, how much the head nods (nearly nothing)
 	sitBody: 0.86, // pitch of the trunk when sitting
 	sitHip: 0.272, // hip joint height when sitting, in shoulder heights
 	sitFront: -0.2, sitHind: 0.47, // how far the feet step, in shoulder heights
@@ -181,7 +183,7 @@ export const ANIMALS = {
 	// heavy and slow, the head carried higher, the tail a long slow wave
 	dragon: { walkTime: 1.25, walkStride: 1.45, walkNeck: -0.3, runTime: 0.62, runStride: 2.0, runNeck: -0.15, sprintTime: 0.5, sprintNeck: -0.3, tailWave: 0.7, howlJaw: 0.5, howlNeck: 0.4,
 		// a large animal takes its time (sizeTime), turns its head less far, and lays its long tail in one wide bow when it sits
-		sizeTime: 1, lookAmount: 0.4, tailSitTotal: 1.1, tailSitUp: 0.3, sitHip: 0.3 },
+		sizeTime: 1, lookAmount: 0.4, neckEven: 1, walkHeavy: 2.4, tailSitTotal: 1.1, tailSitUp: 0.3, tailThick: 0.2, sitHip: 0.48, sitBody: 0.76, sitHind: 0.35, tailWalk: -0.04, wingLift: 1.17, wingSweep: 0.4, sitHeel: 1.4, sitPad: 0.09, sitSplay: 0.45, sitSettle: 0.03, flapTime: 1.4 },
 	cat: {
 		walkStride: 1.56, walkNeck: -0.55, walkTrail: 0.045, walkReach: 0.04, tailWalk: -0.95, tailWave: 1.3,
 		runTime: 0.4667, runStride: 2.1, runNeck: -0.48, runBob: 0.012, runLow: 0.16, runReach: 0.09, runBlade: 0.06, runSway: 0.08, runLoose: 1, tailTrot: -0.5, tailRun: -0.15,
@@ -259,7 +261,16 @@ export function solve(M, pose) {
 			else b = c;
 		}
 	}
-	for (const n of SPINE) (D[n] = eul(pose[n])), put(n);
+	for (const n of SPINE) D[n] = eul(pose[n]);
+	if (J.Neck3) {
+		// a long neck has one more joint. It follows Neck2; or (neckEven) the whole bend from chest to head is shared out over all four joints
+		D.Neck3 = D.Neck2.clone();
+		if (M.style.neckEven) {
+			const knots = [D.Chest, D.Neck, D.Neck2, D.Head];
+			['Neck', 'Neck2', 'Neck3'].forEach((n, i) => { const u = ((i + 1) * 3) / 4, k = min(2, Math.floor(u)); D[n] = knots[k].clone().slerp(knots[k + 1], u - k); });
+		}
+	}
+	for (const n of J.Neck3 ? ['Neck', 'Neck2', 'Neck3', 'Head'] : SPINE) put(n);
 	let miss = 0;
 	for (const l of LEGS) {
 		const [U, L, F, T] = legBones(l), par = J[U].parent, f = pose.feet[l], front = l[0] === 'F', side = l[1] === 'L' ? -1 : 1;
@@ -319,7 +330,7 @@ export function solve(M, pose) {
 		if (pose.tailGround) {
 			const next = M.tail[i + 1];
 			const v = next ? off(next, n) : off(n, par).multiplyScalar(0.9);
-			const floor = pose.tailGround * M.H * (0.085 - 0.008 * i);
+			const thick = M.style.tailThick, floor = pose.tailGround * M.H * (thick ? 0.03 + thick * (1 - (i + 1) / M.tail.length) : 0.085 - 0.008 * i); // tailThick = half its root's height
 			for (let k = 0; k < 40 && P[n].y + v.clone().applyQuaternion(D[n]).y < floor; k++) {
 				const w = v.clone().applyQuaternion(D[n]);
 				const ax = new Vector3().crossVectors(w, new Vector3(0, 1, 0)).normalize();
@@ -340,7 +351,7 @@ export function solve(M, pose) {
 	}
 	if (M.wings) for (const s of ['L', 'R']) {
 		// a wing folds like a fan, in its own plane: elbow and wrist turn about the plane's normal, the shoulder lays the whole wing where it must be
-		const w = pose.wing[s], R = M.wing[s], st = M.style;
+		const w = pose.wing[s], R = M.wing[s], st = M.style; // w.fans = each finger on its own
 		const about = (/** @type {Vector3} */ axis, /** @type {number} */ a) => new Quaternion().setFromAxisAngle(axis, a);
 		// k = 0 as at rest, 1 = shut, below 0 = straighter than at rest
 		const shut = (/** @type {number} */ rest, /** @type {number} */ sign, /** @type {number} */ full, /** @type {number} */ k) => (k >= 0 ? mix(rest, sign * max(full, abs(rest)), k) : rest * (1 + max(k, -1))) - rest;
@@ -361,7 +372,7 @@ export function solve(M, pose) {
 			put('WingHand' + s), (D['WingHand' + s] = D['WingLower' + s].clone().multiply(qw).multiply(about(R.handUp, w.tip)));
 			let low = P['WingHand' + s].y + R.hand.clone().applyQuaternion(D['WingHand' + s]).y;
 			M.fingers[s].forEach((/** @type {string} */ n, /** @type {number} */ i) => {
-				put(n), (D[n] = D['WingHand' + s].clone().multiply(about(R.n, -R.fan[i] * w.fan)));
+				put(n), (D[n] = D['WingHand' + s].clone().multiply(about(R.n, -R.fan[i] * (w.fans?.[i] ?? w.fan))));
 				low = min(low, P[n].y + R.fingers[i].clone().applyQuaternion(D[n]).y);
 			});
 			return low;
@@ -560,13 +571,13 @@ function walk(M) {
 		}
 		const a = TAU * t;
 		// each half falls as its foot takes the weight and rises over it
-		p.hip = [M.hipX, M.hipY - H * 0.02 + H * 0.012 * sin(2 * a - 0.9), -H * 0.016 * cos(a - TAU * 0.31)]; // over the leg that stands
-		p.shoulderY = M.H - H * 0.03 + H * 0.009 * sin(2 * a + 2.2);
+		p.hip = [M.hipX, M.hipY - H * 0.02 + H * 0.012 * st.walkHeavy * sin(2 * a - 0.9), -H * 0.016 * cos(a - TAU * 0.31)]; // over the leg that stands
+		p.shoulderY = M.H - H * 0.03 * mix(1, st.walkHeavy, 0.4) + H * 0.009 * st.walkHeavy * sin(2 * a + 2.2);
 		// hips and shoulders turn with their own legs: the side whose foot lands is ahead
 		const hy = -0.08 * cos(a), cy = -0.045 * cos(a - TAU * WALK.FL);
-		p.Hips = [0.06 * sin(a - 0.4), 0, hy];
+		p.Hips = [0.06 * mix(1, st.walkHeavy, 0.4) * sin(a - 0.4), 0, hy];
 		p.Spine = [0.015 * sin(a + 0.6), 0, (hy + cy) / 2];
-		p.Chest = [0, 0, cy];
+		p.Chest = [0.03 * (st.walkHeavy - 1) * sin(a - TAU * WALK.FL - 0.4), 0, cy];
 		// the head goes down as each front foot lands; it also wanders and looks about over the whole loop
 		const nod = st.walkNod * (1 + 0.25 * sin(slow + 1)) * sin(2 * a + 0.9), gaze = 0.16 * sin(slow) + 0.06 * sin(2 * slow + 1);
 		p.Neck = [0, st.walkNeck + nod + 0.03 * sin(slow + 2), 0.4 * cy + 0.3 * gaze];
@@ -698,8 +709,9 @@ function sitPose(M, k, feet) {
 		f.toe = c.toe ?? 0;
 		if (!fr) {
 			// the heel comes down to the ground, the knees go out past the belly
-			f.foot = 1.2 * ramp(k, 0.25, 1) + (c.toe ?? 0) * 0.6;
-			f.toe += 0.12 * ramp(k, 0.4, 1);
+			f.foot = (st.sitHeel ?? 1.2) * ramp(k, 0.25, 1) + (c.toe ?? 0) * 0.6;
+			f.toe += (st.sitPad ? -st.sitPad : 0.12) * ramp(k, 0.4, 1);
+			f.y += (st.sitPad ?? 0) * H * ramp(k, 0.4, 1); // a thick heel: the foot rests on its skin, not on its bone
 			f.splay = st.sitSplay * ramp(k, 0.3, 1);
 			f.yaw = 0.16 * ramp(k, 0.3, 1);
 			f.z = st.sitWide * H * c.x;
@@ -719,13 +731,13 @@ const smallStep = (s, a, b, high) => ({ x: ramp(s, a, b), y: high * sin(Math.PI 
 
 /** @param {any} M */
 function sitDown(M) {
-	const T0 = 1.5, T = T0 * M.style.slow;
+	const st = M.style, T0 = 1.5, T = T0 * st.slow;
 	return bake(M, 'SitDown', T, 30, (t) => {
 		const s = t * T0;
 		const feet = { FL: smallStep(s, 0.02, 0.28, 0.06), HR: smallStep(s, 0.2, 0.58, 0.028), FR: smallStep(s, 0.18, 0.44, 0.06), HL: smallStep(s, 0.5, 0.88, 0.028) };
 		const k = curve([[0, 0], [0.25, 0.08], [0.55, 0.36], [0.85, 0.8], [1.15, 1.01], [1.4, 1]])(s);
 		const p = sitPose(M, k, feet);
-		p.shoulderY += -M.H * 0.03 * bump(s, 0.6, 0.5);
+		p.shoulderY += -M.H * (0.03 * bump(s, 0.6, 0.5) + (st.sitSettle ?? 0) * (bump(s, 1.1, 0.22) - 0.35 * bump(s, 1.32, 0.16))); // a heavy one sinks in and settles
 		p.Neck[1] -= 0.22 * bump(s, 0.62, 0.55);
 		p.Head[1] -= 0.16 * bump(s, 0.66, 0.55);
 		p.hip[2] = M.H * 0.02 * (bump(s, 0.7, 0.3) - bump(s, 0.38, 0.3));
@@ -832,7 +844,9 @@ function beat(M, pose, u, amp) {
 	const low = -M.wingLow, high = 0.8;
 	for (const s of ['L', 'R']) Object.assign(pose.wing[s], {
 		lift: amp * ((high + low) / 2 + ((high - low) / 2) * arm), sweep: amp * (0.1 + 0.14 * rising), twist: amp * (-0.2 * cos(a)),
-		elbow: amp * 0.3 * rising, bend: amp * 0.2 * late, hand: amp * 0.25 * rising, tip: amp * 0.42 * late, fan: amp * 0.18 * rising
+		elbow: amp * 0.5 * rising, bend: amp * 0.2 * late, hand: amp * 0.42 * rising,
+		// the hand trails the arm; under level it bends up again, so a standing animal does not hit the ground with its tips
+		tip: amp * (0.42 * late + 1.1 * M.wingLow * max(0, -arm)), fan: amp * 0.35 * rising
 	});
 }
 const BEATS = 4;
@@ -840,18 +854,18 @@ const BEATS = 4;
 function flap(M) {
 	const st = M.style, T = st.flapTime * BEATS;
 	return bake(M, 'Flap', T, 30, (t) => {
-		const p = blank(M), u = (t * BEATS) % 1, a = TAU * u, strong = 0.9 + 0.1 * sin(TAU * t + 1);
+		const p = blank(M), u = (t * BEATS + 0.05 * sin(TAU * t)) % 1, a = TAU * u, strong = 0.88 + 0.12 * sin(TAU * t + 1); // no two beats alike
 		p.wingsOwn = true;
 		beat(M, p, u, strong);
 		// the wings push down while the arm falls: the body rises a moment later
 		const push = -cos(a - 0.5);
 		wingStand(M, p, 1);
-		p.shoulderY = M.H * (1.015 + 0.03 * push);
-		p.hip[1] += M.H * 0.008 * push;
+		p.shoulderY = M.H * (1.0 + 0.045 * push * strong);
+		p.hip[1] += M.H * (0.02 * push * strong - 0.012);
 		p.Chest[1] += 0.03 * push;
 		p.Neck[1] += 0.05 * sin(a - 1.4);
 		p.Head[1] -= 0.05 * sin(a - 1.9);
-		p.tail.forEach((/** @type {number[]} */ q, /** @type {number} */ i) => (q[0] += 0.03 * sin(a - 0.8 - i * 0.7)));
+		p.tail.forEach((/** @type {number[]} */ q, /** @type {number} */ i) => (q[0] += 0.05 * sin(a - 0.8 - i * 0.7)));
 		p.ear.L = p.ear.R = [st.earBack * 0.5, 0];
 		p.breath = 0.5;
 		return p;
@@ -859,18 +873,19 @@ function flap(M) {
 }
 /** from carried to spread and beating (`open`), or back (`!open`): the blend between the folded wings and the beat @param {any} M @param {string} name @param {boolean} open */
 function unfold(M, name, open) {
-	const T = 1.3;
+	const T = 1.4, strong0 = 0.88 + 0.12 * sin(1);
 	return bake(M, name, T, 30, (t) => {
 		const p = blank(M), s = open ? t : 1 - t, k = ramp(s, 0.05, 0.8);
 		p.wingsOwn = true;
 		const shut = blank(M);
 		carried(M, shut);
-		beat(M, p, 0, 0.9); // a beat starts here
+		beat(M, p, 0, strong0); // a beat starts here
 		for (const e of ['L', 'R']) for (const key of Object.keys(p.wing[e])) p.wing[e][key] = mix(shut.wing[e][key], p.wing[e][key], k);
 		// the hand opens after the arm
-		for (const e of ['L', 'R']) (p.wing[e].hand = mix(shut.wing[e].hand, p.wing[e].hand, ramp(s, 0.3, 1))), (p.wing[e].fan = mix(shut.wing[e].fan, p.wing[e].fan, ramp(s, 0.45, 1)));
+		for (const e of ['L', 'R']) (p.wing[e].hand = mix(shut.wing[e].hand, p.wing[e].hand, ramp(s, 0.3, 1))), (p.wing[e].fans = M.fingers[e].map((_, /** @type {number} */ i) => mix(shut.wing[e].fan, p.wing[e].fan, ramp(s, 0.25 + 0.1 * i, 0.8 + 0.1 * min(i, 2))))); // finger after finger
 		wingStand(M, p, k);
-		p.shoulderY = M.H * (1 + 0.015 * k - 0.03 * k * cos(-0.5));
+		p.shoulderY = M.H * (1 - 0.045 * k * cos(-0.5) * strong0);
+		p.hip[1] += M.H * k * (-0.02 * cos(-0.5) * strong0 - 0.012);
 		p.ear.L = p.ear.R = [M.style.earBack * 0.5 * k, 0];
 		p.breath = 0.5 * k;
 		return p;

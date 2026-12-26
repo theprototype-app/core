@@ -13,10 +13,10 @@ const LEG = ['Upper', 'Lower', 'Foot', 'Toe'];
 /** the bones a four-legged animal must have: the names the four-leg landmarks of create_bones make */
 export const CREATURE_BONES = Object.freeze(['Root', 'Hips', 'Spine', 'Chest', 'Neck', 'Neck2', 'Head', ...['F', 'H'].flatMap((e) => ['L', 'R'].flatMap((s) => LEG.map((p) => e + p + s)))]);
 /** and the ones it moves when they are there. Not eyelids: which way a lid shuts cannot be read off its bone */
-const MOVED = /^(Jaw|Ribs|Tail\d+|(Ear|Eye|Thigh)[LR]|Wing(Upper|Lower|Hand|Finger\d)[LR])$/;
+const MOVED = /^(Neck3|Jaw|Ribs|Tail\d+|(Ear|Eye|Thigh)[LR]|Wing(Upper|Lower|Hand|Finger\d)[LR])$/;
 /** the bone each one hangs on: the maker counts on this order */
 const HANGS = (/** @type {string} */ n) =>
-	({ Hips: 'Root', Spine: 'Root', Chest: 'Spine', Neck: 'Chest', Neck2: 'Neck', Head: 'Neck2' })[n] ??
+	({ Hips: 'Root', Spine: 'Root', Chest: 'Spine', Neck: 'Chest', Neck2: 'Neck', Neck3: 'Neck2', Head: 'Neck2' })[n] ??
 	(/^[FH](Lower|Foot|Toe)/.test(n) ? n[0] + LEG[LEG.indexOf(n.slice(1, -1)) - 1] + n.slice(-1) : /^FUpper/.test(n) ? 'Chest' : /^HUpper/.test(n) ? 'Hips' : /^WingUpper/.test(n) ? 'Chest' : /^WingLower/.test(n) ? 'WingUpper' + n.slice(-1) : /^Wing(Hand|Finger\d)/.test(n) ? 'WingLower' + n.slice(-1) : null);
 
 /** the bones missing for creature clips ([] = this is a four-legged animal it can move) @param {string[]} names */
@@ -136,7 +136,7 @@ export function fitCreature(rows, opts = {}) {
 		while (p >= 0 && !(links.has(rows[p].name) && links.get(rows[p].name)?.row === p)) p = rows[p].parent;
 		const from = p >= 0 ? rows[p].name : null;
 		const want = HANGS(r.name);
-		if (want && from !== want) return { error: r.name + ' hangs on ' + (from ?? 'no bone') + ', not on ' + want };
+		if (want && from !== want && !(r.name === 'Head' && from === 'Neck3')) return { error: r.name + ' hangs on ' + (from ?? 'no bone') + ', not on ' + want };
 		if (!from && r.name !== 'Root') return { error: r.name + ' hangs on no bone of the animal' };
 		links.set(r.name, { row: i, from });
 		joints.push({ name: r.name, parent: from, matrix: rest[i].toArray() });

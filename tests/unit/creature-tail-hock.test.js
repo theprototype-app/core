@@ -14,8 +14,7 @@ function watch(M, name, see) {
 	const c = creatureClips(M).find((/** @type {any} */ k) => k.name === name);
 	if (!c) throw new Error(name);
 	for (let i = 0; i < c.times.length; i++) {
-		/** @type {Record<string, any>} */
-		const D = {}, P = {};
+		const D = /** @type {Record<string, any>} */ ({}), P = /** @type {Record<string, any>} */ ({});
 		for (const j of M.order) {
 			const J = M.J[j], par = J.parent, q = J.q.clone(), p = J.p.clone();
 			if (c.rot[j]) q.fromArray(c.rot[j], i * 4); else if (par) q.premultiply(M.J[par].q.clone().invert());

@@ -86,6 +86,7 @@ export function measure(joints, opts = {}) {
 		J, order, tip,
 		/** degrees short of straight (below 0 = past it) at which a landing front leg is drawn straight: creatureFit.js measures it on the skin. null = no skin @type {number | null} */
 		wrist: null,
+		tailThick: /** @type {number[]} */ ([]), // how high each tail link lies on the ground, when its skin is known
 		H: shoulder.y, // everything is sized by the shoulder height
 		hipY: hip.y, hipX: hip.x, shX: shoulder.x,
 		body: shoulder.x - hip.x,

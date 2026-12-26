@@ -5,6 +5,7 @@
 //
 // Pure: three's maths only (the unit suite runs it in Node). Loaded when a creature action is called, never before.
 import { Matrix4, Quaternion, Vector3 } from 'three';
+import { wristFor } from './legSkin.js';
 import { measure, creatureClips, creatureGraph, footfalls, ANIMALS } from './creatureClips.js';
 
 /** @typedef {{name: string, parent: number, t: number[], q: number[], s: number[]}} RestRow a node at rest, parents first (animatedImports.restRowsOf) */
@@ -54,9 +55,9 @@ function animalOf(joints, head) {
 /**
  * Measure an animal in the scene.
  * @param {RestRow[]} rows
- * @param {{toes?: Record<string, number[][]>, head?: number[][], animal?: string}} [opts] toes = skin points of each front / hind toe bone ({F, H}) in the model's
+ * @param {{toes?: Record<string, number[][]>, head?: number[][], legs?: Record<string, import('./legSkin.js').LegSkin>, animal?: string}} [opts] toes = skin points of each front / hind toe bone ({F, H}) in the model's
  *   own space: the lowest is the ground, the foremost is where a paw ends. Without them the ground is the model's y = 0
- *   head = skin points of the head and jaw, the same way; animal = which one it moves like (ANIMALS), without it its body decides
+ *   head = skin points of the head and jaw, the same way; legs = the skin of the front legs ({L, R}), points in the model's own space: how a straight leg is drawn; animal = which one it moves like (ANIMALS), without it its body decides
  * @returns {{M: any, animal: string, rows: RestRow[], rest: Matrix4[], links: Map<string, {row: number, from: string | null}>, back: Matrix4} | {error: string}} back = the maker's frame into the model's own space
  */
 export function fitCreature(rows, opts = {}) {
@@ -107,7 +108,13 @@ export function fitCreature(rows, opts = {}) {
 		toeTip[end] = [ahead(last), last[1] - ground];
 	}
 	const animal = opts.animal ?? animalOf(joints, (opts.head ?? []).map((p) => new Vector3().fromArray(p).applyMatrix4(frame)));
-	return { M: measure(joints, { toeTip, style: ANIMALS[animal] }), animal, rows, rest, links, back: frame.clone().invert() };
+	const M = measure(joints, { toeTip, style: ANIMALS[animal] });
+	const flat = (/** @type {Vector3} */ v) => [v.x, v.y], sides = ['L', 'R'].filter((s) => opts.legs?.[s]);
+	M.wrist = wristFor(sides.map((s) => {
+		const skin = /** @type {Record<string, import('./legSkin.js').LegSkin>} */ (opts.legs)[s];
+		return { skin: { ...skin, points: skin.points.map((p) => flat(new Vector3().fromArray(p).applyMatrix4(frame))) }, joints: [...LEG.map((p) => flat(M.J['F' + p + s].p)), flat(M.tip['F' + s])] };
+	}), M.style.walkLine);
+	return { M, animal, rows, rest, links, back: frame.clone().invert() };
 }
 
 /**

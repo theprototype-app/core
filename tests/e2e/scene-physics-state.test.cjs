@@ -229,7 +229,7 @@ h.run(async () => {
 
 	const B = await h.setupPage(browser, 'B');
 	await sp(page, 'sp.setScenePhysics({ ground: { height: 7.5 }, play: { interaction: "click" } })');
-	await h.connect(A, B);
+	await h.connect(B, A); // B dials: whoever dials with an empty scene takes the room's settings, and A has no object
 
 	const bState = await sp(B.page, 'return sp.scenePhysicsDebug()');
 	h.check(bState.ground.height === 7.5, '6.1 the late joiner inherits the ground height (' + bState.ground.height + ')');

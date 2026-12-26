@@ -18,7 +18,6 @@
 
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { refProblem } from '../ai/objectRefScene.js';
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore';
 import { simulating } from '../physics';
@@ -39,7 +38,7 @@ import { copiesOf, shapesAsPoints, shapesFromPoints, sourcesOf, stampOf, withLoo
 /** @typedef {import('./bonesCore.js').Bone} Bone */
 
 /** @param {string} ref uuid, or the exact name of an object */
-function objectOf(ref) {
+export function objectOf(ref) {
 	/** @type {any} */
 	const group = get(objectsGroup);
 	if (!group || !ref) return null;
@@ -110,7 +109,7 @@ function weighBody(job, transfer) {
 }
 
 /** how much one job would get: a mesh with material slots counts what its slots draw @param {any[]} meshes {geo, material} */
-function tooBig(meshes) {
+export function tooBig(meshes) {
 	let vertices = 0,
 		triangles = 0;
 	for (const { geo, material } of meshes) {
@@ -277,7 +276,7 @@ export async function createBones(args, opts = {}) {
 	const viewer = isViewer();
 	const ref = String(args?.object ?? args?.uuid ?? '');
 	const root = objectOf(ref);
-	if (!root) return { error: refProblem(ref) };
+	if (!root) return { error: (await import('../ai/objectRefScene.js')).refProblem(ref) }; // it brings the whole tool catalog, which a person's window never needs
 	const uuid = root.uuid;
 	const why = bonesBlocker(root);
 	if (why) return { error: why };

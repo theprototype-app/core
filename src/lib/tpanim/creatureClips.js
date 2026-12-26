@@ -106,7 +106,7 @@ export const STYLE = {
 	sprintTime: 0.42, sprintStride: 3.7, sprintPhase: { HL: 0, HR: 0.12, FR: 0.42, FL: 0.57 }, sprintDuty: { H: 0.29, F: 0.25 },
 	sprintLift: { F: 0.21, H: 0.31 }, sprintCurl: 0.82, // how high a paw is carried in the air
 	sprintLead: 0.055, // the paw that lands second in its pair also lands further ahead (and the first one less far), in shoulder heights
-	sprintTrail: 0.1, sprintUnder: 0.08, // the hind legs push until they are stretched out far behind; how much further forward they swing under the rounded back
+	sprintTrail: 0.115, sprintUnder: 0.08, // the hind legs push until they are stretched out far behind; how much further forward they swing under the rounded back
 	sprintFlex: 0.46, // how much the back rounds and opens
 	sprintRock: 0.1, // the shoulders rise while the hind legs push; the rump hardly ever stands above them
 	sprintNeck: -0.42, sprintNod: 0.05, sprintLow: 0.045,
@@ -846,7 +846,7 @@ function sitDown(M) {
 		const k = curve([[0, 0], [0.42, 0.05], [0.74 + wait, 0.3], [1.06 + wait, 0.78], [1.48 + wait * 0.6, 1], [T, 1]])(s);
 		const p = sitPose(M, k, feet), H = M.H;
 		p.hip[0] -= H * (0.115 * back + 0.02 * deep);
-		p.hip[1] -= H * (0.075 * back * (1 - k) + 0.028 * deep);
+		p.hip[1] -= H * (0.075 * back * (1 - k) + 0.018 * deep);
 		p.shoulderY -= H * (0.03 * bump(s, 0.82, 0.5) + 0.02 * bump(s, 1.7, 0.3)); // the chest settles after the rump
 		p.Neck[1] -= 0.22 * bump(s, 0.84, 0.55) + 0.09 * bump(s, 1.75, 0.3);
 		p.Head[1] -= 0.12 * bump(s, 0.88, 0.55) + 0.1 * bump(s, 1.8, 0.28);

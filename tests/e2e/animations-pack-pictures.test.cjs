@@ -44,17 +44,18 @@ const whole = (asked) => asked.filter((r) => r.endsWith('.tpanim'));
 /** the pack's pictures in sight: how many are drawn, and how many changed a moment later */
 const pictures = (page) =>
 	page.evaluate(async () => {
-		const read = () => [...document.querySelectorAll('[data-move^="motion:"] canvas')].map((c) => {
+		const read = () => (read.inSight = 0, [...document.querySelectorAll('[data-move^="motion:"] canvas')].map((c) => {
 			const r = c.getBoundingClientRect();
+			if (r.bottom >= 0 && r.top <= innerHeight) read.inSight++;
 			if (!c.width || r.top > innerHeight || r.bottom < 0 || r.left > innerWidth || r.right < 0) return null;
 			const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
 			let ink = 0, sum = 0;
 			for (let i = 3; i < d.length; i += 4) if (d[i] > 40) ink++, (sum = (sum * 31 + i + d[i - 3]) % 1000000007);
 			return ink ? sum : null;
-		});
+		}));
 		const a = read(), changed = new Set();
 		for (let n = 0; n < 10; n++) { await new Promise((r) => setTimeout(r, 200)); read().forEach((s, i) => s !== null && a[i] !== null && s !== a[i] && changed.add(i)); }
-		return { drawn: a.filter((s) => s !== null).length, moving: changed.size };
+		return { inSight: read.inSight, drawn: a.filter((s) => s !== null).length, moving: changed.size };
 	});
 
 h.run(async () => {
@@ -78,7 +79,7 @@ h.run(async () => {
 		await P.page.locator(`[data-move="${first}"]`).scrollIntoViewIfNeeded();
 		if (small) {
 			console.log('\n=== 1. many small pictures, no whole clip ===');
-			await h.eventually(() => pictures(P.page), (p) => p.drawn >= 6 && p.moving >= 6, '1. the pack\'s pictures are drawn and move', 30000);
+			await h.eventually(() => pictures(P.page), (p) => p.drawn >= 6 && p.drawn === p.inSight && p.moving >= 6, '1. every picture of the pack in sight is drawn, and they move', 30000);
 			// the chosen one is another movement, or the first of the list: at most that one is whole
 			const chosen = await P.page.$$eval('[data-move][aria-pressed="true"], [data-move][aria-selected="true"]', (l) => l.map((e) => e.dataset.move));
 			h.check(whole(asked).every((r) => chosen.some((id) => r.endsWith('/' + id.split(':')[1] + '.tpanim'))), '1. no whole clip was fetched, but for the one shown large (chosen: ' + chosen.join() + '; asked: ' + asked.join(', ') + ')');

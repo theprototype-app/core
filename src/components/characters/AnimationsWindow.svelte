@@ -389,7 +389,7 @@
 		<Segmented
 			id="animations-animal"
 			label="Moves like"
-			options={[{ value: '', label: 'Its body says' }, { value: 'wolf', label: 'Wolf or dog' }, { value: 'cat', label: 'Cat' }]}
+			options={[{ value: '', label: 'Its body says' }, { value: 'wolf', label: 'Wolf or dog' }, { value: 'cat', label: 'Cat' }, { value: 'dragon', label: 'Dragon' }]}
 			value={animal}
 			onchange={(/** @type {string} */ v) => {
 				animal = v;

@@ -88,6 +88,8 @@ export function measure(joints, opts = {}) {
 		hipY: hip.y, hipX: hip.x, shX: shoulder.x,
 		body: shoulder.x - hip.x,
 		tail: order.filter((n) => /^Tail\d+$/.test(n)),
+		wings: !!(J.WingUpperL && J.WingUpperR && J.WingLowerL && J.WingLowerR && J.WingHandL && J.WingHandR),
+		fingers: Object.fromEntries(['L', 'R'].map((s) => [s, order.filter((n) => new RegExp('^WingFinger\\d' + s + '$').test(n))])),
 		style: { ...STYLE, ...opts.style }
 	};
 }
@@ -120,12 +122,16 @@ export const STYLE = {
 	stance: { FL: 0.05, FR: -0.04, HL: -0.07, HR: 0.05 }, // nobody stands with the feet exactly side by side
 	howlPitch: 1.05, howlNeck: 0.55, howlJaw: 0.32, howlTime: 5.2,
 	tailCarry: 0, tailWalk: 0.05, tailWave: 1, tailSit: 0.38, tailSitBase: 0.25, // tail curl to the side when sitting: per link, and at the root
+	// wings carried over the back on the ground: raised, swept back, the lower wing folded forward, the hand back, the fingers closed like a fan
+	wingLift: 0.55, wingSweep: 0.5, wingElbow: 1.2, wingHand: 1.55, wingFan: 0.5, flapTime: 1.15,
 	earBack: 0.5, lidClose: 1.1, lidLower: 0.3, lidRest: 0.04, breath: 0.085, eyeIn: 0
 };
 
 /** what each kind of animal does its own way, on top of STYLE. `wolf` = STYLE as it is, for dogs and foxes too @type {Record<string, any>} */
 export const ANIMALS = {
 	wolf: {},
+	// heavy and slow, the head carried higher, the tail a long slow wave
+	dragon: { walkTime: 1.25, walkStride: 1.45, walkNeck: -0.3, runTime: 0.62, runStride: 2.0, runNeck: -0.15, sprintTime: 0.5, sprintNeck: -0.3, tailWave: 0.7, howlJaw: 0.5, howlNeck: 0.4 },
 	cat: {
 		walkStride: 1.56, walkNeck: -0.55, walkTrail: 0.045, walkReach: 0.04, tailWalk: -0.95, tailWave: 1.3,
 		runTime: 0.4667, runStride: 2.1, runNeck: -0.48, runBob: 0.012, runLow: 0.16, runReach: 0.09, runBlade: 0.06, runSway: 0.08, runLoose: 1, tailTrot: -0.5, tailRun: -0.15,
@@ -135,6 +141,10 @@ export const ANIMALS = {
 		howlPitch: 0.5, howlNeck: 0.32, howlJaw: 0.42, howlTime: 3.4, earBack: 0.35
 	}
 };
+
+/** a wing spread as at rest. lift = raised from the shoulder, sweep = turned back, twist = front edge up; elbow = the lower wing folded forward, bend = raised
+ * at the elbow; hand = folded back at the wrist, tip = raised there; fan = the fingers closed towards the hand */
+const wing0 = () => ({ lift: 0, sweep: 0, twist: 0, elbow: 0, bend: 0, hand: 0, tip: 0, fan: 0 });
 
 /** a blank pose: standing as at rest @param {any} M @returns {Dict} */
 const blank = (M) => ({
@@ -147,6 +157,7 @@ const blank = (M) => ({
 	tail: M.tail.map(() => [0, 0]), // pitch, yaw per link, relative to the link before
 	tailGround: false,
 	ear: { L: [0, 0], R: [0, 0] }, // back, turn
+	wing: { L: wing0(), R: wing0() }, wingsOwn: false, // wingsOwn = the clip moves the wings itself; else they are carried folded
 	fold: 0, // the least a leg may fold (share of its length), 0 = no limit
 	jaw: 0, lid: 0, eye: [0, 0], breath: 0, thigh: 0
 });
@@ -275,9 +286,24 @@ export function solve(M, pose) {
 		if (J['LidD' + s]) put('LidD' + s), (D['LidD' + s] = head.clone().multiply(new Quaternion().setFromAxisAngle(M.lidAxis?.[s] ?? ax, st.lidLower * pose.lid)));
 		if (J['Thigh' + s]) put('Thigh' + s), (D['Thigh' + s] = D['HUpper' + s].clone()), (S['Thigh' + s] = [1, 1, 1].map((v) => v + M.style.sitThigh * pose.thigh));
 	}
+	if (M.wings) for (const s of ['L', 'R']) {
+		// the left wing points to -Z: about X a turn raises it, about Y it sweeps it back
+		const sd = s === 'L' ? 1 : -1, w = pose.wing[s];
+		put('WingUpper' + s), (D['WingUpper' + s] = D.Chest.clone().multiply(qy(sd * w.sweep)).multiply(qx(sd * w.lift)).multiply(qz(w.twist)));
+		put('WingLower' + s), (D['WingLower' + s] = D['WingUpper' + s].clone().multiply(qy(-sd * w.elbow)).multiply(qx(sd * w.bend)));
+		put('WingHand' + s), (D['WingHand' + s] = D['WingLower' + s].clone().multiply(qy(sd * w.hand)).multiply(qx(sd * w.tip)));
+		const F = M.fingers[s];
+		F.forEach((/** @type {string} */ n, /** @type {number} */ i) => (put(n), (D[n] = D['WingHand' + s].clone().multiply(qy((-sd * w.fan * (i + 1)) / F.length)))));
+	}
 	if (J.Jaw) put('Jaw'), (D.Jaw = head.clone().multiply(qz(-pose.jaw)));
 	if (J.Ribs) put('Ribs'), (D.Ribs = D.Chest.clone()), (S.Ribs = [0.35, 1, 1].map((k) => 1 + k * M.style.breath * pose.breath)) // along the body the ribs grow less;
 	return { D, P, S, miss };
+}
+
+/** wings held folded over the back, `k` = how far (0 spread .. 1), with a slow sway @param {any} M @param {any} pose @param {number} sway -1..1 */
+function carried(M, pose, sway = 0, k = 1) {
+	const st = M.style;
+	for (const s of ['L', 'R']) Object.assign(pose.wing[s], { lift: (st.wingLift + 0.035 * sway) * k, sweep: st.wingSweep * k, elbow: (st.wingElbow - 0.03 * sway) * k, hand: st.wingHand * k, fan: st.wingFan * k, twist: 0, bend: 0, tip: 0 });
 }
 
 /** local tracks for a clip: name -> {rot: Float32Array, pos?: Float32Array, scale?: Float32Array} @param {any} M @param {string} name @param {number} seconds @param {number} fps @param {(t: number) => Dict} fn @param {boolean} loop */
@@ -292,6 +318,7 @@ function bake(M, name, seconds, fps, fn, loop, extra = {}) {
 	for (let i = 0; i <= n; i++) {
 		times[i] = (i * seconds) / n; // exactly the clip's length, or the ground speed is a little off
 		const pose = fn(loop && i === n ? 0 : i / n);
+		if (M.wings && !pose.wingsOwn) carried(M, pose, loop ? sin((TAU * max(1, Math.round(seconds / 3.2)) * (i % n)) / n) : 0);
 		const r = solve(M, pose);
 		miss = max(miss, r.miss);
 		feet.push(Object.fromEntries(LEGS.map((l) => [l, r.P[legBones(l)[3]].toArray()])));
@@ -709,9 +736,69 @@ function howl(M, seated) {
 	}, false);
 }
 
+/** a standing pose for the wing clips: the chest up a little, the neck stretched */
+function wingStand(M, p, up) {
+	p.Chest[1] += 0.06 * up;
+	p.Neck[1] += 0.1 * up;
+	p.Head[1] -= 0.08 * up;
+	p.shoulderY = M.H * (1 + 0.015 * up);
+	return p;
+}
+/** one wing beat at u = 0..1 of the beat, `amp` = how strong: down fast and spread, up slower and half folded, the hand follows the arm late */
+function beat(pose, u, amp) {
+	const a = TAU * u, arm = sin(a), late = sin(a - 0.9), rising = max(0, cos(a)); // arm > 0 = up
+	for (const s of ['L', 'R']) Object.assign(pose.wing[s], {
+		lift: amp * (0.12 + 0.62 * arm), sweep: amp * (0.1 + 0.14 * rising), twist: amp * (-0.2 * cos(a)),
+		elbow: amp * 0.42 * rising, bend: amp * 0.2 * late, hand: amp * 0.55 * rising, tip: amp * 0.42 * late, fan: amp * 0.18 * rising
+	});
+}
+const BEATS = 4;
+/** the main movement of a winged animal: standing, it beats its wings, and each beat lifts the chest */
+function flap(M) {
+	const st = M.style, T = st.flapTime * BEATS;
+	return bake(M, 'Flap', T, 30, (t) => {
+		const p = blank(M), u = (t * BEATS) % 1, a = TAU * u, strong = 0.9 + 0.1 * sin(TAU * t + 1);
+		p.wingsOwn = true;
+		beat(p, u, strong);
+		// the wings push down while the arm falls: the body rises a moment later
+		const push = -cos(a - 0.5);
+		wingStand(M, p, 1);
+		p.shoulderY = M.H * (1.015 + 0.03 * push);
+		p.hip[1] += M.H * 0.008 * push;
+		p.Chest[1] += 0.03 * push;
+		p.Neck[1] += 0.05 * sin(a - 1.4);
+		p.Head[1] -= 0.05 * sin(a - 1.9);
+		p.tail.forEach((/** @type {number[]} */ q, /** @type {number} */ i) => (q[0] += 0.03 * sin(a - 0.8 - i * 0.7)));
+		p.ear.L = p.ear.R = [st.earBack * 0.5, 0];
+		p.breath = 0.5;
+		return p;
+	}, true);
+}
+/** from carried to spread and beating (`open`), or back (`!open`): the blend between the folded wings and the beat */
+function unfold(M, name, open) {
+	const T = 1.3;
+	return bake(M, name, T, 30, (t) => {
+		const p = blank(M), s = open ? t : 1 - t, k = ramp(s, 0.05, 0.8);
+		p.wingsOwn = true;
+		const shut = blank(M);
+		carried(M, shut);
+		beat(p, 0, 0.9); // a beat starts here
+		for (const e of ['L', 'R']) for (const key of Object.keys(p.wing[e])) p.wing[e][key] = mix(shut.wing[e][key], p.wing[e][key], k);
+		// the hand opens after the arm
+		for (const e of ['L', 'R']) (p.wing[e].hand = mix(shut.wing[e].hand, p.wing[e].hand, ramp(s, 0.3, 1))), (p.wing[e].fan = mix(shut.wing[e].fan, p.wing[e].fan, ramp(s, 0.45, 1)));
+		wingStand(M, p, k);
+		p.shoulderY = M.H * (1 + 0.015 * k - 0.03 * k * cos(-0.5));
+		p.ear.L = p.ear.R = [M.style.earBack * 0.5 * k, 0];
+		p.breath = 0.5 * k;
+		return p;
+	}, false);
+}
+const spread = (/** @type {any} */ M) => unfold(M, 'WingsOpen', true);
+const fold = (/** @type {any} */ M) => unfold(M, 'WingsClose', false);
+
 /** every clip for a measured animal @param {any} M */
 export function creatureClips(M) {
-	return [idle(M), walk(M), trot(M), gallop(M), sitDown(M), sit(M), standUp(M), howl(M, false), howl(M, true)];
+	return [idle(M), walk(M), trot(M), gallop(M), sitDown(M), sit(M), standUp(M), howl(M, false), howl(M, true), ...(M.wings ? [spread(M), flap(M), fold(M)] : [])];
 }
 
 /** the Animation states graph that ties the clips together; walk and run speeds for a model drawn at `scale` @param {any} M */
@@ -721,14 +808,15 @@ export function creatureGraph(M, scale = 1) {
 	const go = [{ param: 'speed', op: '>', value: 0.15 }];
 	return {
 		version: 1, entry: 'move', driver: 'motion',
-		params: [{ name: 'speed', type: 'float' }, { name: 'sit', type: 'bool', default: false }, { name: 'howl', type: 'trigger' }],
+		params: [{ name: 'speed', type: 'float' }, { name: 'sit', type: 'bool', default: false }, { name: 'howl', type: 'trigger' }, ...(M.wings ? [{ name: 'flap', type: 'bool', default: false }] : [])],
 		states: [
 			{ id: 'move', name: 'Move', blend: { param: 'speed', idle: 'Idle', walk: 'Walk', run: 'Run', sprint: 'Sprint', walkSpeed: v('walk'), runSpeed: v('run'), sprintSpeed: v('sprint'), strides: { walk: st.walkSteps, run: 1, sprint: 1 } } },
 			{ id: 'down', name: 'Sit down', clip: 'SitDown', loop: false },
 			{ id: 'sit', name: 'Sit', clip: 'Sit' },
 			{ id: 'up', name: 'Stand up', clip: 'StandUp', loop: false },
 			{ id: 'howl', name: 'Howl', clip: 'Howl', loop: false },
-			{ id: 'sithowl', name: 'Howl sitting', clip: 'SitHowl', loop: false }
+			{ id: 'sithowl', name: 'Howl sitting', clip: 'SitHowl', loop: false },
+			...(M.wings ? [{ id: 'open', name: 'Wings open', clip: 'WingsOpen', loop: false }, { id: 'flap', name: 'Flap', clip: 'Flap' }, { id: 'close', name: 'Wings close', clip: 'WingsClose', loop: false }] : [])
 		],
 		transitions: [
 			t('move', 'down', 0.3, [{ param: 'sit', op: 'true' }]),
@@ -739,7 +827,8 @@ export function creatureGraph(M, scale = 1) {
 			t('move', 'howl', 0.3, [{ param: 'howl', op: 'trigger' }, { param: 'speed', op: '<', value: 0.15 }]),
 			t('howl', 'move', 0.35, [], 0.97),
 			t('sit', 'sithowl', 0.3, [{ param: 'howl', op: 'trigger' }]),
-			t('sithowl', 'sit', 0.35, [], 0.97)
+			t('sithowl', 'sit', 0.35, [], 0.97),
+			...(M.wings ? [t('move', 'open', 0.25, [{ param: 'flap', op: 'true' }, { param: 'speed', op: '<', value: 0.15 }]), t('open', 'flap', 0.15, [], 0.97), t('flap', 'close', 0.2, [{ param: 'flap', op: 'false' }]), t('flap', 'close', 0.2, go), t('close', 'move', 0.25, [], 0.95)] : [])
 		]
 	};
 }

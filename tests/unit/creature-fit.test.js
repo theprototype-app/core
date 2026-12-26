@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { fitCreature, creatureClipsFor, restMatrices, missingCreatureBones, CREATURE_BONES } from '../../src/lib/tpanim/creatureFit.js';
 import { fourLegBones } from '../../src/lib/rig/fourLegs.js';
+import { wingBones } from '../../src/lib/rig/wings.js';
 import { normalizeAnimGraph } from '../../src/lib/tpanim/animGraph.js';
 
 /** a dog-like animal by landmarks: the same way create_bones makes one */
@@ -11,9 +12,12 @@ const POINTS = {
 	hip: [-0.18, 0.338, -0.04], knee: [-0.128, 0.246, -0.054], hock: [-0.226, 0.136, -0.05], hindPaw: [-0.2, 0.03, -0.048], hindToe: [-0.155, 0.012, -0.048],
 	tail: [[-0.24, 0.36, 0], [-0.32, 0.3, 0], [-0.36, 0.22, 0], [-0.38, 0.14, 0]]
 };
-/** rest rows of those bones, after `place`; `between` puts one more bone above the named one @param {{place?: THREE.Matrix4, holder?: any, between?: string}} [o] */
+/** a wing on that animal, spread to its left */
+const WINGS = { wingRoot: [0.12, 0.4, -0.04], wingElbow: [0.08, 0.46, -0.2], wingWrist: [0.16, 0.48, -0.36], wingTip: [0.06, 0.46, -0.62], wingFingers: [[-0.1, 0.44, -0.5], [-0.16, 0.42, -0.33]] };
+/** rest rows of those bones, after `place`; `wings` adds the wing chain; `between` puts one more bone above the named one @param {{place?: THREE.Matrix4, holder?: any, between?: string, wings?: boolean}} [o] */
 function rows(o = {}) {
 	const made = /** @type {any} */ (fourLegBones(POINTS));
+	if (o.wings) made.bones.push(.../** @type {any} */ (wingBones(WINGS, made)).bones);
 	const place = o.place ?? new THREE.Matrix4();
 	/** @type {any[]} */
 	const out = o.holder ? [{ name: 'Armature', parent: -1, ...o.holder }] : [];
@@ -126,6 +130,43 @@ describe('creature clips for an animal in the scene', () => {
 		expect(/** @type {any} */ (fitCreature(swap)).error).toMatch(/swapped/);
 		const loose = plain.map((r) => (r.name === 'FUpperL' ? { ...r, parent: plain.findIndex((q) => q.name === 'Hips') } : r));
 		expect(/** @type {any} */ (fitCreature(loose)).error).toBe('FUpperL hangs on Hips, not on Chest');
+	});
+
+	it('an animal with wing bones moves like a dragon: wings carried on the ground, and a beat of its own', () => {
+		const winged = rows({ wings: true }), fit = ok(fitCreature(winged)), made = creatureClipsFor(fit), clips = Object.fromEntries(made.clips.map((c) => [c.name, c]));
+		expect(fit.animal).toBe('dragon');
+		expect(made.short).toEqual([]);
+		expect(made.clips.map((c) => c.name)).toEqual([...Object.keys(base), 'WingsOpen', 'Flap', 'WingsClose']);
+		const rest = posed(winged, { tracks: [] }, 0);
+		// carried: the wrists are nearer the back than spread, in every clip on the ground
+		for (const name of ['Idle', 'Walk', 'Run', 'Sit']) for (const i of [0, 7]) {
+			const now = posed(winged, clips[name], i);
+			expect(Math.abs(now.WingHandL.z - now.Chest.z)).toBeLessThan(Math.abs(rest.WingHandL.z - rest.Chest.z) * 0.75);
+			expect(now.WingHandL.z).toBeCloseTo(2 * now.Chest.z - now.WingHandR.z, 1);
+		}
+		// the beat: the wrists go well above and below where they are at rest, both sides alike, the paws stay, and the loop closes
+		const n = clips.Flap.tracks[0].values.length / (clips.Flap.tracks[0].path === 'rotation' ? 4 : 3);
+		let top = -Infinity, low = Infinity;
+		for (let i = 0; i < n; i++) {
+			const now = posed(winged, clips.Flap, i);
+			top = Math.max(top, now.WingHandL.y - rest.WingHandL.y);
+			low = Math.min(low, now.WingHandL.y - rest.WingHandL.y);
+			expect(now.WingHandL.y).toBeCloseTo(now.WingHandR.y, 3);
+			expect(now.FToeL.distanceTo(rest.FToeL)).toBeLessThan(0.02);
+		}
+		expect(top).toBeGreaterThan(0.1);
+		expect(low).toBeLessThan(-0.02);
+		const first = posed(winged, clips.Flap, 0), last = posed(winged, clips.Flap, n - 1);
+		expect(first.WingHandL.distanceTo(last.WingHandL)).toBeLessThan(1e-4);
+		// opening ends where the beat starts
+		const opened = posed(winged, clips.WingsOpen, clips.WingsOpen.tracks[0].values.length / (clips.WingsOpen.tracks[0].path === 'rotation' ? 4 : 3) - 1);
+		expect(opened.WingHandL.distanceTo(first.WingHandL)).toBeLessThan(0.03);
+		const kept = normalizeAnimGraph(made.graph);
+		expect(kept?.states.map((/** @type {any} */ s) => s.id)).toEqual(['move', 'down', 'sit', 'up', 'howl', 'sithowl', 'open', 'flap', 'close']);
+		expect(kept?.params.map((/** @type {any} */ q) => q.name)).toContain('flap');
+		// a wing that hangs on the wrong bone is named
+		const loose = winged.map((r) => (r.name === 'WingHandL' ? { ...r, parent: winged.findIndex((q) => q.name === 'WingUpperL') } : r));
+		expect(/** @type {any} */ (fitCreature(loose)).error).toBe('WingHandL hangs on WingUpperL, not on WingLowerL');
 	});
 
 	it('the speeds follow the size it has in the scene, and the graph is one the app keeps whole', () => {

@@ -13,11 +13,11 @@ const LEG = ['Upper', 'Lower', 'Foot', 'Toe'];
 /** the bones a four-legged animal must have: the names the four-leg landmarks of create_bones make */
 export const CREATURE_BONES = Object.freeze(['Root', 'Hips', 'Spine', 'Chest', 'Neck', 'Neck2', 'Head', ...['F', 'H'].flatMap((e) => ['L', 'R'].flatMap((s) => LEG.map((p) => e + p + s)))]);
 /** and the ones it moves when they are there. Not eyelids: which way a lid shuts cannot be read off its bone */
-const MOVED = /^(Jaw|Ribs|Tail\d+|(Ear|Eye|Thigh)[LR])$/;
+const MOVED = /^(Jaw|Ribs|Tail\d+|(Ear|Eye|Thigh)[LR]|Wing(Upper|Lower|Hand|Finger\d)[LR])$/;
 /** the bone each one hangs on: the maker counts on this order */
 const HANGS = (/** @type {string} */ n) =>
 	({ Hips: 'Root', Spine: 'Root', Chest: 'Spine', Neck: 'Chest', Neck2: 'Neck', Head: 'Neck2' })[n] ??
-	(/^[FH](Lower|Foot|Toe)/.test(n) ? n[0] + LEG[LEG.indexOf(n.slice(1, -1)) - 1] + n.slice(-1) : /^FUpper/.test(n) ? 'Chest' : /^HUpper/.test(n) ? 'Hips' : null);
+	(/^[FH](Lower|Foot|Toe)/.test(n) ? n[0] + LEG[LEG.indexOf(n.slice(1, -1)) - 1] + n.slice(-1) : /^FUpper/.test(n) ? 'Chest' : /^HUpper/.test(n) ? 'Hips' : /^WingUpper/.test(n) ? 'Chest' : /^WingLower/.test(n) ? 'WingUpper' + n.slice(-1) : /^Wing(Hand|Finger\d)/.test(n) ? 'WingLower' + n.slice(-1) : null);
 
 /** the bones missing for creature clips ([] = this is a four-legged animal it can move) @param {string[]} names */
 export const missingCreatureBones = (names) => CREATURE_BONES.filter((n) => !names.includes(n));
@@ -40,6 +40,7 @@ export function restMatrices(rows) {
  * @param {{name: string, matrix: number[]}[]} joints @param {Vector3[]} head skin points, both in the maker's frame
  */
 function animalOf(joints, head) {
+	if (joints.some((j) => j.name === 'WingUpperL')) return 'dragon';
 	if (!head.length) return 'wolf';
 	const at = (/** @type {{matrix: number[]}} */ j) => new Vector3().fromArray(j.matrix, 12);
 	const named = (/** @type {string} */ n) => at(/** @type {any} */ (joints.find((j) => j.name === n)));

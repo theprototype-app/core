@@ -395,11 +395,11 @@ export async function makeCreature(root, animal) {
 /**
  * creature: idle, walk, trot, gallop, sit and howl for an animal on four legs, made from its own skeleton, with the
  * Animation states graph that ties them together. ONE undo step. Everything is made before anything is written.
- * @param {any} spec {object, animal?: 'wolf' | 'cat', reset?, clip?} without animal its body decides; clip = just that one, by its
+ * @param {any} spec {object, animal?: 'wolf' | 'cat' | 'dragon', reset?, clip?} without animal its body decides; clip = just that one, by its
  *   name, played at once and without the states (the Animations window's Use)
  */
 export async function creatureCharacter(spec) {
-	if (spec?.animal !== undefined && spec.animal !== 'wolf' && spec.animal !== 'cat') return { error: 'animal: "wolf" (dogs and foxes too) or "cat"; leave it out and its body decides' };
+	if (spec?.animal !== undefined && !['wolf', 'cat', 'dragon'].includes(spec.animal)) return { error: 'animal: "wolf" (dogs and foxes too), "cat" or "dragon"; leave it out and its body decides' };
 	const root = rootOf(spec?.object);
 	if (!root) return { error: refProblem(spec?.object) };
 	if (!hasAnimatedImport(root.uuid)) return { error: label(root) + ' has no skeleton yet. Give it one first: bones with four-leg landmarks (create_bones)' };
@@ -448,9 +448,9 @@ export async function creatureCharacter(spec) {
 		clips: names,
 		states: made.graph.states.map((/** @type {any} */ s) => s.name),
 		speeds: { walk: move.walkSpeed, run: move.runSpeed, sprint: move.sprintSpeed },
-		params: { sit: 'yes / no: sit down and stay, or stand up', howl: 'trigger: howl once, standing or sitting' },
+		params: { sit: 'yes / no: sit down and stay, or stand up', howl: 'trigger: howl once, standing or sitting', ...(names.includes('Flap') ? { flap: 'yes / no: open the wings and beat them while it stands, or fold them again' } : {}) },
 		...(made.short.length ? { warning: 'The feet do not reach every step in ' + made.short.join(', ') + ': look at them from the side' } : {}),
-		note: (spec.animal ? '' : 'It moves like a ' + made.animal + ', by its body: animal: "' + (made.animal === 'cat' ? 'wolf' : 'cat') + '" with reset: true if that is wrong. ') + 'It idles now, and walks, trots and gallops by how fast ' + label(root) + ' moves (m/s in speeds). Set sit and howl with a Set Animation Parameter node or in Animation states. After resizing the model call this again with reset: true: the speeds follow its size. One undo step.'
+		note: (spec.animal ? '' : 'It moves like a ' + made.animal + ', by its body: animal: "' + (made.animal === 'wolf' ? 'cat' : 'wolf') + '" with reset: true if that is wrong. ') + 'It idles now, and walks, trots and gallops by how fast ' + label(root) + ' moves (m/s in speeds). Set sit and howl with a Set Animation Parameter node or in Animation states. After resizing the model call this again with reset: true: the speeds follow its size. One undo step.'
 	};
 }
 

@@ -777,7 +777,9 @@ export function createFlowNodesTool(args, opts) {
 			errors.push(
 				PHYSICS_NODE_TYPES.includes(type)
 					? 'node "' + type + '" needs Physics tools enabled (Settings ▸ AI ▸ the chat provider)'
-					: 'node type "' + type + '" cannot be created by the assistant'
+					: type === 'sound'
+						? "a sound node needs a sound file: make it with effects {action: 'sound'}, then wire to the node it names"
+						: 'node type "' + type + '" cannot be created by the assistant'
 			);
 			continue;
 		}

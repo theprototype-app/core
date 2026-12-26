@@ -250,11 +250,13 @@ export function normalizeScenePhysics(raw) {
 				// 102b-play: the AUTHOR's touch-button layout, shipped with the scene — present only
 				// when one was saved (a player's own layout on their device still wins, item by item)
 				...optional('touch', normalizeSceneTouch(playRaw.touch)),
+				// no walk stick on a touch screen (a scene to look at and tap): present only when switched off
+				...(playRaw.walkStick === false ? { walkStick: false } : {}),
 				// 92 (GC1/GC2/GC5/GC8): the game's title screen, pause rule, save slots and auto-admit —
 				// present only when authored (gameMenusCore.js; a newer app's config is kept verbatim)
 				...optional('menus', normalizeGameMenus(playRaw.menus))
 			},
-			['interaction', 'grounded', 'simOnPlay', 'cursor', 'locomotion', 'spawn', 'bounds', 'reach', 'rayHits', 'banner', 'moments', 'worldSounds', 'soundSet', 'walker', 'feet', 'touch', 'menus', 'starts']
+			['interaction', 'grounded', 'simOnPlay', 'cursor', 'locomotion', 'spawn', 'bounds', 'reach', 'rayHits', 'banner', 'moments', 'worldSounds', 'soundSet', 'walker', 'feet', 'touch', 'walkStick', 'menus', 'starts']
 		),
 		// A1: the 20 ceiling is throwVelocity's MAX_LINVEL, restated rather than imported —
 		// this module is store-only and the response clamps through clampThrow anyway

@@ -1,7 +1,20 @@
 // Who has the walking keys while a HUD screen with a control is up in Play: the HUD's focus ring or the player.
-// Pure (HudLayer.svelte keeps the state). A screen that comes up takes the keys, so a keyboard menu works; a press of
+// HudLayer.svelte keeps the state; fireHudButton tells it about a press. A screen that comes up takes the keys, so a keyboard menu works; a press of
 // one of its buttons gives them back, although the button may stay on screen. A new screen takes them again, and so
 // does Tab (or the d-pad) on the old one. A screen marked input 'menu' stops the player anyway and keeps its ring.
+
+/** @type {Set<(id: string) => void>} */
+const pressed = new Set();
+/** hear every HUD press made on this device: a click, the ring, a pad, the AI's play tool
+ * @param {(id: string) => void} fn @returns {() => void} */
+export function onHudPress(fn) {
+	pressed.add(fn);
+	return () => void pressed.delete(fn);
+}
+/** @param {string} id */
+export function noteHudPress(id) {
+	pressed.forEach((fn) => fn(id));
+}
 
 /** what is on screen, as one string: a change means another screen came up
  * @param {{key: string, screen: any}[]} screens @returns {string} */

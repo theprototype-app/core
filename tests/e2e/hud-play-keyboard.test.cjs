@@ -209,6 +209,13 @@ h.run(async () => {
 	h.check(walked > 0.2, `after the press W walks the player (${walked.toFixed(2)} m)`);
 	h.check(still.shown, 'with the button still on screen');
 	h.check(!still.focusInHud, 'and it does not keep the focus, so Space jumps instead of pressing it again');
+	// the AI's play tool presses through fireHudButton, not through the layer: the same rule
+	await tabUnderLock();
+	const aiHeld = await walkW();
+	await page.evaluate(() => window.__tp.test.v1.flowRuntime.fireHudButton('b-options'));
+	await page.waitForTimeout(300);
+	const aiWalked = await walkW();
+	h.check(aiHeld < 1e-6 && aiWalked > 0.2, `the AI's press gives the keys back too (${aiHeld} -> ${aiWalked.toFixed(2)} m)`);
 	await tabUnderLock();
 
 	// ---- 4. the HUD does not steal keys from TEXT ENTRY ---------------------

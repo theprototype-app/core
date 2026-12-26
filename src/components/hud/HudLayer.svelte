@@ -13,7 +13,7 @@
 	import { onMount } from 'svelte';
 	// 94 SP6: the top-anchored game HUD moves below the play chrome row when they would overlap
 	import { bottomFootprint, hudBottomLift, hudCenterFit, hudTopShift, playChromeRects, topFootprint } from '$lib/play/hudSafeArea.js';
-	import { hudHoldsKeys, hudScreensKey, pressReturnsKeys } from '$lib/play/hudKeys.js'; // the ring or the player
+	import { hudHoldsKeys, hudScreensKey, onHudPress, pressReturnsKeys } from '$lib/play/hudKeys.js'; // the ring or the player
 	import HudElement from './HudElement.svelte';
 	import { hudDocs, hudRuntime, hudScreenOverride, hudPreviewInViewport, hudIsGame, visibleScreen, activeHudKeys, setHudValue, hudValueOf } from '$lib/hudDocs';
 	import { isVRMode, isLocked, playPointerFree, editorMode } from '../../stores/sceneStore';
@@ -81,7 +81,11 @@
 	const playing = $derived($isLocked === true);
 	/** a press: the page the button opens, or its event @param {string} id */
 	function pressButton(id) {
-		if (!openFromHud(elements.find((el) => el.id === id)?.opens)) fireHudButton(id);
+		if (openFromHud(elements.find((el) => el.id === id)?.opens)) returnKeys();
+		else fireHudButton(id); // tells onHudPress, as the AI's press does
+	}
+	/** a control on screen was pressed: the walking keys are the player's again */
+	function returnKeys() {
 		if (!pressReturnsKeys({ playing, screens })) return;
 		keysReturned = screensKey;
 		// a clicked button keeps the browser's focus, and the player's next Space (jump) would press it again
@@ -406,9 +410,14 @@
 	onMount(() => {
 		window.addEventListener('keydown', onKeyDown, true);
 		const stopPad = onInput(onPadInput);
+		// a module kind's sub-button presses as `<id>-<sub>`
+		const stopPress = onHudPress((id) => {
+			if (anyVisible && elements.some((el) => id === el.id || id.startsWith(el.id + '-'))) returnKeys();
+		});
 		return () => {
 			window.removeEventListener('keydown', onKeyDown, true);
 			stopPad();
+			stopPress();
 		};
 	});
 

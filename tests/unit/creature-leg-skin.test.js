@@ -39,17 +39,20 @@ describe('the wrist is measured on the skin', () => {
 		expect(bend).not.toBeNull();
 		if (bend) for (const w of [-20, -10, 0, 10, 20]) expect(Math.abs(bend(w) - (180 - w)), String(w)).toBeLessThan(4);
 	});
-	it('it never opens or folds without end, and each number does what it says', () => {
-		for (const ahead of [-0.02, -0.01, 0, 0.01]) for (const soft of [0, 0.5]) for (const want of [160, 170, 175]) {
-			const skin = flat(band(wolf.rows, 'L', { ahead, soft })), w = /** @type {number} */ (wristFor([{ skin, joints: J }], want)), bend = /** @type {(w: number) => number} */ (drawnLeg(skin, J));
-			expect(w).toBeGreaterThanOrEqual(-40);
-			expect(w).toBeLessThanOrEqual(20);
-			if (w > -40 && w < 20) expect(bend(w), `${ahead} ${soft} ${want}`).toBeGreaterThanOrEqual(want), expect(bend(w + 1), `${ahead} ${soft} ${want}`).toBeLessThan(want); // the first whole degree that reaches it
+	it('it opens to the wanted line or, where straight bones draw past it already, closes just enough not to bend backwards', () => {
+		let opened = 0, closed = 0;
+		for (const ahead of [-0.02, -0.01, 0, 0.01, 0.02]) for (const soft of [0, 0.5]) for (const want of [160, 170, 175]) {
+			const skin = flat(band(wolf.rows, 'L', { ahead, soft })), w = /** @type {number} */ (wristFor([{ skin, joints: J }], want)), bend = /** @type {(w: number) => number} */ (drawnLeg(skin, J)), what = `${ahead} ${soft} ${want}`;
+			expect(w, what).toBeGreaterThanOrEqual(-40);
+			expect(w, what).toBeLessThanOrEqual(20);
+			if (bend(0) > want) closed++, expect(w, what).toBeGreaterThanOrEqual(0), w && w < 20 && (expect(bend(w), what).toBeLessThanOrEqual(178), expect(bend(w - 1), what).toBeGreaterThan(178));
+			else opened++, expect(w, what).toBeLessThanOrEqual(0), w > -40 && w < 0 && (expect(bend(w), what).toBeGreaterThanOrEqual(want), expect(bend(w + 1), what).toBeLessThan(want));
 		}
+		expect(Math.min(opened, closed)).toBeGreaterThan(2);
 	});
 	it('skin that follows the wrist only half way: the bones open further', () => {
 		const own = fit(wolf.rows, { legs: both(wolf.rows) }).M.wrist ?? NaN, half = fit(wolf.rows, { legs: both(wolf.rows, { ahead: 0.012, soft: 0.5 }) }).M.wrist ?? NaN;
-		expect(own).toBeGreaterThan(0); // bones that draw straight are not pushed past straight
+		expect(own).toBeGreaterThanOrEqual(0); // bones that draw straight are not pushed past straight
 		expect(half).toBeLessThan(own - 5);
 	});
 	it('no skin, or too little of it: nothing is measured, and the clips are those of the bones alone', () => {

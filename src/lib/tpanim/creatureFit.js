@@ -56,10 +56,10 @@ function animalOf(joints, head) {
  * Skin points of the front and hind toe bones and of the head at rest, in the model's own space: where its paws end and touch
  * the ground, how long its face is, and how its front legs are drawn.
  * @param {any} root @param {any[]} rows @param {Matrix4[]} rest each row's rest matrix in the model's space
+ * @returns {{F: number[][], H: number[][], head: number[][], legs: Record<string, import('./legSkin.js').LegSkin>}}
  */
 export function creatureSkin(root, rows, rest) {
-	/** @type {Record<string, number[][]>} */
-	const out = { F: [], H: [], head: [] };
+	const out = { F: /** @type {number[][]} */ ([]), H: /** @type {number[][]} */ ([]), head: /** @type {number[][]} */ ([]) };
 	/** @type {Record<string, import('./legSkin.js').LegSkin>} */
 	const legs = { L: { points: [], weights: [], triangles: [] }, R: { points: [], weights: [], triangles: [] } };
 	const at = new Map(rows.map((r, i) => [r.name, i]));
@@ -82,9 +82,11 @@ export function creatureSkin(root, rows, rest) {
 			}
 			return sum.toArray();
 		};
-		/** @type {Record<string, number[][]>} how much of a point hangs on each bone of a front leg, and where it went */
-		const share = { L: [], R: [] }, went = { L: [], R: [] };
-		const bone = names.map((n) => { const m = /^F(Upper|Lower|Foot|Toe)([LR])$/.exec(n); return m && { part: ['Upper', 'Lower', 'Foot', 'Toe'].indexOf(m[1]), side: m[2] }; });
+		/** @type {Record<string, number[][]>} how much of a point hangs on each bone of a front leg */
+		const share = { L: [], R: [] };
+		/** @type {Record<string, number[][]>} and where it went */
+		const went = { L: [], R: [] };
+		const bone = names.map((/** @type {string} */ n) => { const m = /^F(Upper|Lower|Foot|Toe)([LR])$/.exec(n); return m && { part: ['Upper', 'Lower', 'Foot', 'Toe'].indexOf(m[1]), side: m[2] }; });
 		for (let i = 0; i < spot.count; i++) {
 			for (let k = 0; k < 4; k++) {
 				const b = bone[index.getComponent(i, k)], w = weight.getComponent(i, k);
@@ -94,7 +96,7 @@ export function creatureSkin(root, rows, rest) {
 			for (let k = 1; k < 4; k++) if (weight.getComponent(i, k) > weight.getComponent(i, best)) best = k;
 			const name = names[index.getComponent(i, best)], to = /^(Head|Jaw)$/.test(name) ? 'head' : /^([FH])Toe[LR]$/.exec(name)?.[1];
 			if (!to) continue;
-			out[to].push(place(i));
+			out[/** @type {'F' | 'H' | 'head'} */ (to)].push(place(i));
 		}
 		const order = mesh.geometry.index, corners = order ? order.count : spot.count;
 		for (let t = 0; t + 2 < corners; t += 3) {

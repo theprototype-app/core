@@ -8,6 +8,7 @@
 const { abs, atan2, ceil, cos, floor, hypot, max, min, PI, sin } = Math;
 const PARTS = 6; // stations per bone
 const LEAN = -64; // where the forearm points as the paw lands, degrees
+const BACKWARDS = 178; // a leg drawn further open than this may look bent backwards
 const LEAST = -40, MOST = 20; // the wrist opens this far past straight at most, and stays this far short of it at most
 
 /** the drawn leg's bend: 180 = straight, over 180 = bent backwards @param {number[][]} line */
@@ -77,7 +78,7 @@ export function drawnLeg(skin, J) {
 
 /**
  * How many degrees short of straight (below 0 = past it) the wrist bones have to be for the front legs to be drawn with this bend.
- * In whole degrees; null = no skin to measure.
+ * In whole degrees; null = no skin to measure. A leg whose straight bones already draw it straighter than that stays as straight as it can without bending backwards.
  * @param {{skin: LegSkin, joints: number[][]}[]} legs left and right @param {number} want 180 = straight
  */
 export function wristFor(legs, want) {
@@ -85,6 +86,10 @@ export function wristFor(legs, want) {
 	if (!bends.length) return null;
 	const drawn = (/** @type {number} */ w) => bends.reduce((s, b) => s + b(w), 0) / bends.length;
 	let w = MOST;
+	if (drawn(0) > want) { // straight bones draw a straight leg: they close only as far as keeps it from bending backwards
+		while (w > 0 && drawn(w - 1) <= BACKWARDS) w--;
+		return w;
+	}
 	while (w > LEAST && drawn(max(w - 8, LEAST)) < want) w = max(w - 8, LEAST);
 	while (w > LEAST && drawn(w) < want) w--;
 	return w;

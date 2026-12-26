@@ -424,9 +424,10 @@ export function fineOrder(n, drawn, count, part) {
 /** When a phone may draw its closest head fine: only after its frames came on time for a while and the picture's resolution stood still, and back as soon as they do not. A try that failed is not
  * made again soon, and each one later than the last: no flicker to and fro. */
 export function fineWatch() {
+	const START_FINE = 3500; // ms: a first try comes soon, from near too: there the few hairs are seen most. One that failed is not made again for 30 s
 	/** @type {{ ms: number, at: number }[]} */
 	let frames = [];
-	let [fine, since, pause, calm, sharp, sharpAt, ready] = [false, NaN, 8000, NaN, 0, NaN, NaN];
+	let [fine, since, pause, calm, sharp, sharpAt] = [false, NaN, START_FINE, NaN, 0, NaN];
 	let usual = 1000 / 60;
 	return {
 		/** @param {number} ms @param {number} now */
@@ -435,11 +436,11 @@ export function fineWatch() {
 			frames.push({ ms, at: now });
 			while (frames[0].at < now - 2000) frames.shift();
 		},
-		/** @param {number} now ms @param {number} pixels the picture's resolution @param {boolean} fills does the head fill the screen: then a change waits a while @returns {boolean} */
-		decide(now, pixels, fills) {
+		/** @param {number} now ms @param {number} pixels the picture's resolution @returns {boolean} */
+		decide(now, pixels) {
 			if (Number.isNaN(since)) since = now;
 			const fell = pixels < sharp - 0.01;
-			if (Math.abs(pixels - sharp) > 0.01) [sharp, sharpAt] = [pixels, now];
+			if (Math.abs(pixels - sharp) > 0.01) [sharp, sharpAt] = [pixels, sharp ? now + 12000 - START_FINE : now]; // (a resolution that moves is let settle for longer)
 			if (frames.length < 20 || now - frames[0].at < 1000) {
 				calm = NaN;
 				return fine;
@@ -449,15 +450,13 @@ export function fineWatch() {
 			const late = frames.filter((f) => f.ms > usual * 1.35).length / frames.length;
 			if (fine) {
 				if (!fell && late <= 0.1) return true;
-				[fine, since, calm, ready, frames] = [false, now, NaN, NaN, []];
+				[fine, since, calm, frames] = [false, now, NaN, []];
 				pause = Math.min(600000, pause < 30000 ? 30000 : pause * 3);
 				return false;
 			}
-			if (late > 0.03) calm = ready = NaN;
+			if (late > 0.03) calm = NaN;
 			else if (Number.isNaN(calm)) calm = now;
-			if (!(now - calm >= 6000) || now - sharpAt < 12000 || now - since < pause) return false;
-			if (Number.isNaN(ready)) ready = now;
-			if (fills && now - ready < 20000) return false;
+			if (!(now - calm >= (pause > START_FINE ? 6000 : 2000)) || now - sharpAt < START_FINE || now - since < pause) return false;
 			[fine, since, frames] = [true, now, []];
 			return true;
 		}

@@ -111,8 +111,8 @@ const NEAR_MOST = { curls: 230, long: 60, other: 240 };
 const NEAR_SPARE = 0.55;
 /** the one head a phone draws fine @type {object | null} */
 let fineHead = null;
-/** Is this the head to draw fine? The biggest in the picture, and another only once it is clearly bigger. @param {object} me @param {number} time ms @param {number} pixels @param {number} share its height in pixels @param {number} fills and of the picture's */
-const mayBeFine = (me, time, pixels, share, fills) => {
+/** Is this the head to draw fine? The biggest in the picture, and another only once it is clearly bigger. @param {object} me @param {number} time ms @param {number} pixels @param {number} share its height in pixels */
+const mayBeFine = (me, time, pixels, share) => {
 	if (ALWAYS_FINE === '0') return false;
 	if (!heardFrames) heardFrames = !!registerFrameObserver((ms) => TIMES.frame(ms, performance.now()));
 	const holds = fineHead ? drawnHeads.get(fineHead) : undefined;
@@ -120,7 +120,7 @@ const mayBeFine = (me, time, pixels, share, fills) => {
 	if (fineHead !== me) return false;
 	if (ALWAYS_FINE === '1') return true;
 	const now = performance.now();
-	if (now - askedAt > 250) [askedAt, fineNow] = [now, TIMES.decide(now, pixels, fills > 0.6)];
+	if (now - askedAt > 250) [askedAt, fineNow] = [now, TIMES.decide(now, pixels)];
 	return fineNow;
 };
 /** @param {object} me @param {number} time ms */
@@ -2053,7 +2053,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			}
 			drawn = inList(sentAt(keep * u.hsFine.value.x, N, napes));
 			const big = (u.hsTall.value * u.hsView.value.x) / v3.distanceTo(around.center);
-			if (parted) fineTo = !renderer.isWebGPURenderer && !target && mayBeFine(u, last, renderer.getPixelRatio?.() ?? 1, big, big / tall) ? 1 : target ? fineTo : 0;
+			if (parted) fineTo = !renderer.isWebGPURenderer && !target && mayBeFine(u, last, renderer.getPixelRatio?.() ?? 1, big) ? 1 : target ? fineTo : 0;
 			drawnHeads.set(u, { share: big, at: last });
 		}
 		const edged = partsOf.get(kind)?.edge !== false;

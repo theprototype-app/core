@@ -1497,21 +1497,21 @@ describe('a phone draws only its closest head fine, and only while it has the ti
 		expect(first.slice(38, 48).every((i) => i >= 100)).toBe(true);
 		expect(first.slice(-25).every((i) => i >= 75 && i < 100)).toBe(true);
 	});
-	/** @param {any} w @param {number} from s @param {number} to s @param {number} ms @param {number} [pixels] @param {boolean} [fills] */
-	const live = (w, from, to, ms, pixels = 1, fills = false) => {
+	/** @param {any} w @param {number} from s @param {number} to s @param {number} ms @param {number} [pixels] */
+	const live = (w, from, to, ms, pixels = 1) => {
 		let [changes, was, on] = [0, null, false];
 		for (let t = from * 1000; t < to * 1000; t += ms) {
 			w.frame(ms, t);
-			on = w.decide(t, pixels, fills);
+			on = w.decide(t, pixels);
 			if (was !== null && on !== was) changes++;
 			was = on;
 		}
 		return { on, changes };
 	};
-	it('waits for calm frames, then goes fine once', () => {
+	it('waits 3 to 4 s for calm frames, then goes fine once', () => {
 		const w = fineWatch();
-		expect(live(w, 0, 10, 16.7).on).toBe(false);
-		expect(live(w, 10, 60, 16.7)).toEqual({ on: true, changes: 1 });
+		expect(live(w, 0, 3, 16.7).on).toBe(false);
+		expect(live(w, 3, 60, 16.7)).toEqual({ on: true, changes: 1 });
 	});
 	it('never on a phone that is slow already', () => expect(live(fineWatch(), 0, 120, 25)).toEqual({ on: false, changes: 0 }));
 	it('goes back when frames come late, and does not flicker', () => {
@@ -1520,24 +1520,27 @@ describe('a phone draws only its closest head fine, and only while it has the ti
 		// fine costs this phone too much: 25 ms with it, 16.7 without
 		for (let t = 0, on = false; t < 600000; t += on ? 25 : 16.7) {
 			w.frame(on ? 25 : 16.7, t);
-			const now = w.decide(t, 1, false);
+			const now = w.decide(t, 1);
 			if (now !== on) changes++;
 			on = now;
 		}
 		expect(changes).toBeLessThanOrEqual(10);
 		expect(changes).toBeGreaterThanOrEqual(2);
 	});
-	it('goes back when the app lowers the resolution, and lets it rise first', () => {
+	it('goes back when the app lowers the resolution, and waits longer while that moves', () => {
 		const w = fineWatch();
 		expect(live(w, 0, 30, 16.7, 0.72).on).toBe(true);
 		expect(live(w, 30, 33, 16.7, 0.61).on).toBe(false);
 		const rising = fineWatch();
+		live(rising, 0, 3, 16.7, 0.4);
 		for (let i = 0; i < 6; i++) expect(live(rising, i * 10, i * 10 + 10, 16.7, 0.5 + i * 0.1).on).toBe(false);
 	});
-	it('waits longer while the head fills the screen', () => {
+	it('is fine within 4.5 s, and tries again only after 30 s', () => {
 		const w = fineWatch();
-		expect(live(w, 0, 25, 16.7, 1, true).on).toBe(false);
-		expect(live(w, 25, 45, 16.7, 1, true).on).toBe(true);
+		expect(live(w, 0, 4.5, 16.7).on).toBe(true);
+		expect(live(w, 4.5, 8, 25).on).toBe(false);
+		expect(live(w, 8, 33, 16.7).on).toBe(false);
+		expect(live(w, 33, 50, 16.7).on).toBe(true);
 	});
 });
 

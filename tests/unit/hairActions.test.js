@@ -9,7 +9,7 @@ import { setObjectHair } from '../../src/lib/hair/hairActions.js';
 
 describe('a look on hair that was set by hand', () => {
 	it('keeps every number that is not of the look', () => {
-		const mine = { length: 1.7, density: 0.4, curl: 0.6, hold: 0.2, volume: 0.7, cover: 0.6, comb: 'parted', collide: 'off', sway: 0.9, over: 0.1, soaked: 0.8, spring: 0.9, color: '#112233', along: 'down' };
+		const mine = { length: 1.7, density: 0.4, curl: 0.6, hold: 0.2, volume: 0.7, cover: 0.6, comb: 'parted', collide: 'off', sway: 0.9, over: 0.1, soaked: 0.8, spring: 0.9, map: 'h1.AAAA', color: '#112233', along: 'down' };
 		setObjectHair('x', mine);
 		setObjectHair('x', { preset: 'silky' });
 		expect(o.userData.hair).toMatchObject(mine);

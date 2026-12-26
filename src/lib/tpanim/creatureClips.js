@@ -183,7 +183,7 @@ export const ANIMALS = {
 	// heavy and slow, the head carried higher, the tail a long slow wave
 	dragon: { walkTime: 1.25, walkStride: 1.45, walkNeck: -0.3, runTime: 0.62, runStride: 2.0, runNeck: -0.15, sprintTime: 0.5, sprintNeck: -0.3, tailWave: 0.7, howlJaw: 0.5, howlNeck: 0.4,
 		// a large animal takes its time (sizeTime), turns its head less far, and lays its long tail in one wide bow when it sits
-		sizeTime: 1, lookAmount: 0.4, neckEven: 1, walkHeavy: 2.8, walkFall: 0.35, tailSitTotal: 0.7, tailSitRoot: 0.6, tailSitUp: 1.2, tailSitShare: [0.55, 0.3, 0.15], tailThick: 0.2, sitHip: 0.44, sitBody: 0.76, sitBack: [0.7, 1.1, 1.3], sitHind: 0.05, sitWide: 0.22, walkTrail: 0.07, sitWingUp: 0.6, sitLife: 1.8, sitTime: 1.65, standTime: 1.55, tailWalk: -0.04, wingLift: 1.17, wingSweep: 0.4, sitHeel: 0.2, sitPad: 0.01, sitSplay: 0, sitSettle: 0.03, stepRoll: 0.45, flapTime: 1.4 },
+		sizeTime: 1, lookAmount: 0.4, neckEven: 1, walkHeavy: 2.8, walkSink: 0.035, walkFall: 0.35, tailSitTotal: 0.7, tailSitRoot: 0.6, tailSitUp: 1.2, tailSitShare: [0.55, 0.3, 0.15], tailThick: 0.2, sitHip: 0.44, sitBody: 0.76, sitBack: [0.7, 1.1, 1.3], sitHind: 0.05, sitWide: 0.22, walkTrail: 0.07, sitWingUp: 0.6, sitLife: 1.8, sitTime: 1.65, standTime: 1.4, tailWalk: -0.04, wingLift: 1.17, wingSweep: 0.4, sitHeel: 0.2, sitPad: 0.01, sitSplay: 0, sitSettle: 0.03, stepRoll: 0.45, flapTime: 1.4 },
 	cat: {
 		walkStride: 1.56, walkNeck: -0.55, walkTrail: 0.045, walkReach: 0.04, tailWalk: -0.95, tailWave: 1.3,
 		runTime: 0.4667, runStride: 2.1, runNeck: -0.48, runBob: 0.012, runLow: 0.16, runReach: 0.09, runBlade: 0.06, runSway: 0.08, runLoose: 1, tailTrot: -0.5, tailRun: -0.15,
@@ -575,6 +575,7 @@ function walk(M) {
 		// each half falls as its foot takes the weight and rises over it
 		p.hip = [M.hipX, M.hipY - H * 0.02 + H * 0.012 * st.walkHeavy * sin(2 * a - 0.9), -H * 0.016 * cos(a - TAU * 0.31)]; // over the leg that stands
 		p.shoulderY = M.H - H * 0.03 * mix(1, st.walkHeavy, 0.4) + H * 0.009 * st.walkHeavy * sin(2 * a + (st.walkFall ?? 2.2));
+		if (st.walkSink) (p.hip[1] -= H * st.walkSink * (0.5 - 0.5 * sin(2 * a - 0.9))), (p.shoulderY -= H * st.walkSink * (0.5 - 0.5 * sin(2 * a + (st.walkFall ?? 2.2)))); // a heavy one gives in the knees under each step
 		// hips and shoulders turn with their own legs: the side whose foot lands is ahead
 		const hy = -0.08 * cos(a), cy = -0.045 * cos(a - TAU * WALK.FL);
 		p.Hips = [0.06 * mix(1, st.walkHeavy, 0.4) * sin(a - 0.4), 0, hy];
@@ -841,24 +842,24 @@ const beatAt = (u) => TAU * u - 0.33 * sin(TAU * u);
 /** what the body does with a beat: the chest rises while the wings go down and sinks while they come up, neck and tail follow later @param {any} M @param {any} p @param {number} u @param {number} strong */
 function beatBody(M, p, u, strong) {
 	const a = beatAt(u), push = -sin(a - 0.2) * strong;
-	p.shoulderY = M.H * (1 + 0.05 * push);
-	p.hip[1] += M.H * (0.02 * push - 0.012);
+	p.shoulderY = M.H * (1 + 0.055 * push - 0.01);
+	p.hip[1] += M.H * (0.036 * push - 0.024); // the legs give as the wings go up and push as they come down
 	p.Chest[1] += 0.06 + 0.05 * push;
 	p.Neck[1] += 0.1 - 0.075 * sin(a - 0.75) * strong;
 	p.Neck2[1] -= 0.05 * sin(a - 0.95) * strong;
 	p.Head[1] += -0.08 + 0.05 * sin(a - 0.95) * strong;
-	p.tail.forEach((/** @type {number[]} */ q, /** @type {number} */ i) => (q[0] += (i ? 0.045 : 0.07) * strong * sin(a - 0.6 - i * 0.45)));
+	p.tail.forEach((/** @type {number[]} */ q, /** @type {number} */ i) => (q[0] += -0.014 + (i ? 0.045 : 0.07) * strong * sin(a - 0.6 - i * 0.45)));
 }
 /** one wing beat at u = 0..1 of the beat, `amp` = how strong: down fast and spread, up slower and half folded, the hand follows the arm late @param {any} M @param {any} pose @param {number} u @param {number} amp */
 function beat(M, pose, u, amp) {
-	const a = beatAt(u), arm = sin(a), late = sin(a - 0.9), rising = max(0, cos(a)); // arm > 0 = up
+	const a = beatAt(u), arm = sin(a), late = sin(a - 1.15), rising = max(0, cos(a)); // arm > 0 = up
 	// standing, the wings come down only as far as the ground lets their tips
 	const low = -M.wingLow, high = 0.8;
 	for (const s of ['L', 'R']) Object.assign(pose.wing[s], {
 		lift: amp * ((high + low) / 2 + ((high - low) / 2) * arm), sweep: amp * (0.1 + 0.14 * rising), twist: amp * (-0.2 * cos(a)),
 		elbow: amp * 0.5 * rising, bend: amp * 0.2 * late, hand: amp * 0.42 * rising,
-		// the hand trails the arm; under level it bends up again, so a standing animal does not hit the ground with its tips
-		tip: amp * (0.42 * late + 1.1 * M.wingLow * max(0, -arm)), fan: amp * 0.35 * rising
+		// the hand trails the arm and hangs from the wrist on the way up; going down under level it bends up, so a standing animal does not hit the ground with its tips
+		tip: amp * (0.46 * late + 1.1 * M.wingLow * max(0, -arm) * (1 - 0.75 * rising)), fan: amp * 0.35 * rising
 	});
 }
 const BEATS = 4;
@@ -877,9 +878,9 @@ function flap(M) {
 }
 /** from carried to spread and beating (`open`), or back (`!open`): the blend between the folded wings and the beat @param {any} M @param {string} name @param {boolean} open */
 function unfold(M, name, open) {
-	const T = 1.4, strong0 = 0.88 + 0.12 * sin(1);
+	const T = open ? 1.15 : 1.4, strong0 = 0.88 + 0.12 * sin(1);
 	return bake(M, name, T, 30, (t) => {
-		const p = blank(M), s = open ? t : 1 - t, k = ramp(s, 0.05, 0.8);
+		const p = blank(M), s = open ? t : 1 - t, k = open ? ramp(s, 0.2, 0.88) : ramp(s, 0.05, 0.8), wind = open ? bump(s, 0.2, 0.2) : 0; // wind = it gathers itself first
 		p.wingsOwn = true;
 		const shut = blank(M);
 		carried(M, shut);
@@ -893,6 +894,11 @@ function unfold(M, name, open) {
 		p.hip[1] = mix(p.hip[1], q.hip[1], k);
 		for (const n of ['Chest', 'Neck', 'Neck2', 'Head']) p[n][1] = q[n][1] * k;
 		p.tail.forEach((/** @type {number[]} */ v, /** @type {number} */ i) => (v[0] = q.tail[i][0] * k));
+		if (wind) {
+			// wings pressed in, the legs give, the head low: then all of it opens
+			for (const e of ['L', 'R']) (p.wing[e].lift += 0.12 * wind), (p.wing[e].elbow += 0.1 * wind);
+			(p.shoulderY -= 0.05 * M.H * wind), (p.hip[1] -= 0.04 * M.H * wind), (p.Neck[1] -= 0.14 * wind), (p.Head[1] += 0.06 * wind);
+		}
 		p.ear.L = p.ear.R = [M.style.earBack * 0.5 * k, 0];
 		p.breath = 0.5 * k;
 		return p;

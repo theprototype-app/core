@@ -252,6 +252,20 @@ describe('creature clips for an animal in the scene', () => {
 		expect(chest[low] - chest[top]).toBeGreaterThan(0.05);
 	});
 
+	it('the hand hangs from the wrist while the wing goes up and bends up while it comes down; the legs give, and it gathers itself before it opens', () => {
+		const made = /** @type {any} */ (fourLegBones(DRAGON)), wings = /** @type {any} */ (wingBones(DRAGON, made)).bones, real = rows({ wings: true, points: DRAGON });
+		const wing = Object.fromEntries(wings.filter((/** @type {any} */ b) => /Hand|Finger/.test(b.name)).map((/** @type {any} */ b) => [b.name, b.tail]));
+		const clips = clipsOf(real, { wing }), c = clips.Flap, n = c.tracks[0].values.length / (c.tracks[0].path === 'rotation' ? 4 : 3), beat = Math.floor(n / 4);
+		const arm = [], hand = [], hips = [];
+		for (let i = 0; i < beat; i++) { const now = posed(real, c, i); arm.push(now.WingHandR.y - now.WingUpperR.y); hand.push(ridden(real, c, i, wing).WingHandR.y - now.WingHandR.y); hips.push(now.Hips.y); }
+		const level = (/** @type {boolean} */ up) => { let best = 1; for (let i = 1; i < beat - 1; i++) if ((arm[i + 1] > arm[i]) === up && Math.abs(arm[i]) < Math.abs(arm[best])) best = i; return hand[best]; };
+		expect(level(true)).toBeLessThan(level(false) - 0.1);
+		expect(Math.max(...hips) - Math.min(...hips)).toBeGreaterThan(0.05);
+		const open = clips.WingsOpen, m = Math.round(open.seconds * 30), y = Array.from({ length: m + 1 }, (_, i) => posed(real, open, i).Hips.y);
+		expect(Math.min(...y.slice(0, Math.ceil(m / 3)))).toBeLessThan(Math.min(y[0], y[m]) - 0.015);
+		expect(open.seconds).toBeLessThan(1.25);
+	});
+
 	it('a long neck shares its bend out over all its joints', () => {
 		const real = rows({ wings: true, points: DRAGON });
 		expect(real.map((r) => r.name)).toContain('Neck3');

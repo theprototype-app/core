@@ -334,6 +334,17 @@ export default {
 			card: 'AnimationNode',
 			eval: shared.evalPulseWindow
 		},
+		// The menu's Restart puts the game state back to `menu`, which a scene made of triggers and physics never
+		// leaves, so On Game State had nothing to tell it. Fired once, by the peer that restarted, and replicated.
+		{
+			type: 'onrestart',
+			label: 'On Restart',
+			defaults: { pulse: 0.3 },
+			aliases: ['restart'],
+			sockets: { out: 'event' },
+			card: 'AnimationNode',
+			eval: shared.evalPulseWindow
+		},
 		// 21-F4: SCENE TRAVEL. Acts on the trigger's STAMP EDGE like Set Game State;
 		// every peer loads the scene ITSELF (a peer missing the bytes pulls them
 		// first), the game state CARRIES across the hop, and the scene is picked by

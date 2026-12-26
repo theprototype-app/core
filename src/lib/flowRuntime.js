@@ -135,6 +135,7 @@ import { noteCheck, lastCheck, whyCardLine, whySentence, WHY_TYPES } from './tri
 import { applyPatrolOnPath, pathPreviewHeld } from './path/pathRuntime.js'; // 78 F4: a three leaf
 import { applyRotor, applyFlowFloat, turntableAsRotor } from './sim/motionNodes.js'; // 36-fb F25/F24 (a three leaf)
 // 85 N1/N2/N4: Oscillate, the tweens and the light nodes (three leaves over a pure core)
+import { onGameRestart } from './gameShell'; // a leaf
 import { stampOnEffectClock } from './motion/tweenCore.js';
 /** @typedef {import('./motion/tweenCore.js').PauseSpan} PauseSpan */
 import { applyOscillate, applyTween, tweenPosition, noteTweenRead, tickTweenNodes } from './motion/tweenNodes.js';
@@ -2505,6 +2506,12 @@ function updatePlayEdgeNodes(_time, _ctx) {
 	}
 }
 
+/** The Play menu's Restart: every On Restart node fires once. Only the peer that restarted runs this (a refused
+ * Restart never gets here), so the stamp is SENT, the On Click rule: each peer sees one pulse. */
+function fireRestart() {
+	for (const node of idx().ofType('onrestart')) if (node.type === 'onrestart') applyNodeTrigger(node.id, syncedNow());
+}
+
 // --- gaps-hud-play (G1): A FRESH RUN EACH PLAY -------------------------------------------------
 // Plain Play changed no game state, so a scene with no Start button or round node never reached
 // `playing`: a HUD screen shown while playing stayed hidden, and the kit's pickups and score kept what
@@ -3663,6 +3670,7 @@ export const valueTypes = [
 	// 21-D6 the game shell
 	'ongamestate', 'getvariable', 'gametime',
 	'onplaystart', 'onplaystop', // 78 F13: Play began / ended (session or me)
+	'onrestart', // the menu's Restart
 	'onarea', // gaps-logic-nodes: came within a radius (the Proximity reading, as an event)
 	'storedvalue', // 30 P4: what Store Value saved on this device
 	'onpageevent', // 102b-embed: the embedding page fired a public event (a handle map: __default pulse + value)
@@ -6897,6 +6905,7 @@ export function startFlowRuntime() {
 	// module scope, because a module-level call that a store subscriber could reach is the
 	// documented TDZ trap - and this is exactly where every other one-time wiring lives.
 	registerHudRowsReset(clearHudRows);
+	onGameRestart(fireRestart);
 	// H3: LOCAL key presses pulse matching Key Press nodes — applyNodeTrigger
 	// REPLICATES the stamp (button-module pattern), so every peer computes the
 	// same pulse from the shared timestamp. Text fields are already filtered by

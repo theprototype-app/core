@@ -275,7 +275,7 @@ export function foamPixels(kind, w, h) {
 				shade = 0.86 + 0.14 * big;
 			} else {
 				const sway = (fbm(x, y, 3, 2, 2, 71) - 0.5) * 0.06;
-				const strand = fbm(x + sway, y, 19, 2, 4, 83), clump = fbm(x + sway, y, 5, 2, 3, 97);
+				const strand = fbm(x + sway, y, 21, 2, 4, 83), clump = fbm(x + sway, y, 5, 1, 4, 97); // clumps one cell high: long chutes, not dashes
 				const body = strand * 0.5 + clump * 0.5;
 				a = smoothstep(0.4, 0.6, body);
 				shade = 0.5 + 0.5 * smoothstep(0.44, 0.66, body);

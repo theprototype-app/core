@@ -217,6 +217,22 @@ describe('creature clips for an animal in the scene', () => {
 		for (const v of chain) expect(v.y).toBeGreaterThan(0);
 	});
 
+	it('sitting down, sitting and standing up, the wing points stay well clear of the tail', () => {
+		const wings = /** @type {any} */ (wingBones(DRAGON, /** @type {any} */ (fourLegBones(DRAGON)))).bones, real = rows({ wings: true, points: DRAGON });
+		const wing = Object.fromEntries(wings.filter((/** @type {any} */ b) => /Hand|Finger/.test(b.name)).map((/** @type {any} */ b) => [b.name, b.tail]));
+		const clips = clipsOf(real, { wing }), H = posed(real, { tracks: [] }, 0).FUpperR.y, names = real.map((r) => r.name).filter((x) => /^Tail\d+$/.test(x));
+		const least = (/** @type {string} */ name) => {
+			const c = clips[name], n = c.tracks[0].values.length / (c.tracks[0].path === 'rotation' ? 4 : 3);
+			let gap = Infinity;
+			for (let i = 0; i < n; i += 4) {
+				const now = posed(real, c, i), tips = Object.values(ridden(real, c, i, wing));
+				for (let k = 0; k + 1 < names.length; k++) { const link = new THREE.Line3(now[names[k]], now[names[k + 1]]); for (const t of tips) gap = Math.min(gap, link.closestPointToPoint(t, true, new THREE.Vector3()).distanceTo(t)); }
+			}
+			return gap / H;
+		};
+		for (const [name, far] of /** @type {[string, number][]} */ ([['SitDown', 0.3], ['Sit', 0.42], ['StandUp', 0.22]])) expect(least(name), name).toBeGreaterThan(far); // in shoulder heights, to the middle of the tail
+	});
+
 	it('a large dragon takes its time, a small one is quick; a dog keeps its times at any size', () => {
 		const big = rows({ wings: true, points: DRAGON }), small = (/** @type {any} */ v) => (typeof v === 'number' ? v * 0.3 : Object.fromEntries(Object.entries(v).map(([k, p]) => [k, p.map((/** @type {any} */ q) => (Array.isArray(q) ? q.map((n) => n * 0.3) : q * 0.3))])));
 		const a = clipsOf(big), b = clipsOf(rows({ wings: true, points: small(DRAGON) }));

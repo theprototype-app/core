@@ -183,7 +183,7 @@ export const ANIMALS = {
 	// heavy and slow, the head carried higher, the tail a long slow wave
 	dragon: { walkTime: 1.25, walkStride: 1.45, walkNeck: -0.3, runTime: 0.62, runStride: 2.0, runNeck: -0.15, sprintTime: 0.5, sprintNeck: -0.3, tailWave: 0.7, howlJaw: 0.5, howlNeck: 0.4,
 		// a large animal takes its time (sizeTime), turns its head less far, and lays its long tail in one wide bow when it sits
-		sizeTime: 1, lookAmount: 0.4, neckEven: 1, walkHeavy: 2.8, walkFall: 0.35, tailSitTotal: 0.7, tailSitRoot: 0.45, tailSitUp: 0.3, tailSitShare: [0.55, 0.3, 0.15], tailThick: 0.2, sitHip: 0.5, sitBody: 0.76, sitBack: [0.85, 1.1, 0.9], sitHind: 0.05, sitWide: 0.22, walkTrail: 0.07, sitWingUp: 0.2, sitTime: 1.65, standTime: 1.55, tailWalk: -0.04, wingLift: 1.17, wingSweep: 0.4, sitHeel: 0.2, sitPad: 0.01, sitSplay: 0, sitSettle: 0.045, stepRoll: 0.45, flapTime: 1.4 },
+		sizeTime: 1, lookAmount: 0.4, neckEven: 1, walkHeavy: 2.8, walkFall: 0.35, tailSitTotal: 0.7, tailSitRoot: 0.6, tailSitUp: 1.2, tailSitShare: [0.55, 0.3, 0.15], tailThick: 0.2, sitHip: 0.44, sitBody: 0.76, sitBack: [0.7, 1.1, 1.3], sitHind: 0.05, sitWide: 0.22, walkTrail: 0.07, sitWingUp: 0.6, sitLife: 1.8, sitTime: 1.65, standTime: 1.55, tailWalk: -0.04, wingLift: 1.17, wingSweep: 0.4, sitHeel: 0.2, sitPad: 0.01, sitSplay: 0, sitSettle: 0.03, stepRoll: 0.45, flapTime: 1.4 },
 	cat: {
 		walkStride: 1.56, walkNeck: -0.55, walkTrail: 0.045, walkReach: 0.04, tailWalk: -0.95, tailWave: 1.3,
 		runTime: 0.4667, runStride: 2.1, runNeck: -0.48, runBob: 0.012, runLow: 0.16, runReach: 0.09, runBlade: 0.06, runSway: 0.08, runLoose: 1, tailTrot: -0.5, tailRun: -0.15,
@@ -726,7 +726,7 @@ function sitPose(M, k, feet, kt = k) {
 		q[0] = -back * (share[i] ?? 0) + (i === 0 ? 0 : (bow ? st.tailSitUp / max(1, n - 1) : [0.05, 0.16, 0.14, 0.1][min(i - 1, 3)]) * k);
 		q[1] = (bow ? (i === 0 ? (st.tailSitRoot ?? 0) : 0) + bow / n : i === 0 ? st.tailSitBase : st.tailSit) * kt;
 	});
-	p.wingUp = (st.sitWingUp ?? 0) * ramp(k, 0.1, 0.9);
+	p.wingUp = (st.sitWingUp ?? 0) * ramp(k, 0, 1.05); // the wings are out of the way before the tail swings under them
 	p.tailGround = st.tailThick ? ramp(k, 0.1, 0.6) : ramp(k, 0.3, 0.9);
 	return p;
 }
@@ -756,12 +756,12 @@ function sitDown(M) {
 }
 /** @param {any} M */
 function sit(M) {
-	const T = 8;
+	const T = 8, life = M.style.sitLife ?? 1; // life = how much a sitting animal stirs: a long body needs more to be seen
 	return bake(M, 'Sit', T, 30, (t) => {
 		const s = t * T, p = sitPose(M, 1, DOWN);
 		breathe(p, M, breathCurve((s / T) * 3));
 		p.hip[1] -= 0.0025 * M.H * p.breath; // it sits on the ground: only the chest rises
-		p.shoulderY += 0.016 * M.H * p.breath;
+		p.shoulderY += 0.016 * life * M.H * p.breath;
 		// the chest leans from one front foot to the other, and each is set down again once
 		const w = curve([[0, -0.4], [1.2, -0.8], [2.9, 1], [3.9, 0.7], [5.4, -1], [6.9, -0.6]].map(([a, v]) => [a / T, v]), true)(t);
 		p.hip[2] = 0.018 * M.H * w;
@@ -777,13 +777,13 @@ function sit(M) {
 		}
 		look(p, s, [[0.8, -0.7, 0.05, 2.9], [4.6, 0.55, -0.08, 6.5]]);
 		p.Head[0] += -0.14 * hold(s, 1.8, 2.7, 0.3) + 0.03 * sin(TAU * t * 2 + 1);
-		p.Head[2] += 0.05 * sin(TAU * t * 2); // it never holds quite still
-		p.Neck2[1] += 0.03 * sin(TAU * t * 3 + 2);
+		p.Head[2] += 0.05 * life * sin(TAU * t * 2); // it never holds quite still
+		p.Neck2[1] += 0.03 * life * sin(TAU * t * 3 + 2);
 		p.lid = max(blinks(s, [0.78, 3.0, 4.58, 7.2]), 0);
 		p.ear.L = [0, 0.5 * bump(s, 1.7, 0.13) - 0.3 * hold(s, 4.6, 6.3, 0.2)];
 		p.ear.R = [0, -0.35 * hold(s, 0.8, 2.7, 0.2) + 0.5 * bump(s, 5.5, 0.13) + 0.4 * bump(s, 5.8, 0.12)];
 		const n = p.tail.length;
-		p.tail.forEach((/** @type {number[]} */ q, /** @type {number} */ i) => (q[1] += (i / n) ** 2 * (0.32 * (hold(s, 3.3, 4.2, 0.35, 0.5) + hold(s, 6.6, 7.0, 0.3, 0.5)) + 0.12 * sin(TAU * t * 4 - i * 0.6))));
+		p.tail.forEach((/** @type {number[]} */ q, /** @type {number} */ i) => (q[1] += (i / n) ** 2 * (0.32 * (hold(s, 3.3, 4.2, 0.35, 0.5) + hold(s, 6.6, 7.0, 0.3, 0.5)) + 0.12 * life * sin(TAU * t * (life > 1 ? 2 : 4) - i * 0.6))));
 		return p;
 	}, true);
 }

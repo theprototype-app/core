@@ -1,0 +1,111 @@
+// @ts-nocheck
+// The bird's movements (tpanim/birdClips.js) on a bare skeleton: the bones the bird landmarks make, with no turn at rest.
+import { describe, expect, it } from 'vitest';
+import { Quaternion, Vector3 } from 'three';
+import { birdBones } from '../../src/lib/rig/bird.js';
+import { BIRD_BONES, birdClipsFor, fitBird, looksLikeBird, missingBirdBones } from '../../src/lib/tpanim/birdClips.js';
+import { normalizeAnimGraph } from '../../src/lib/tpanim/animGraph.js';
+
+const BIRD = {
+	nose: [0.262, 0.312, 0], skull: [0.165, 0.33, 0], neckBase: [0.075, 0.262, 0],
+	wingShoulder: [0.05, 0.265, 0.045], wingElbow: [0.015, 0.277, 0.155], wingWrist: [0.065, 0.292, 0.3], wingHand: [0.04, 0.306, 0.44], wingTip: [-0.02, 0.32, 0.575],
+	hip: [-0.04, 0.2, 0.028], knee: [0.012, 0.15, 0.036], hock: [-0.05, 0.085, 0.036], hindPaw: [-0.012, 0.02, 0.036], hindToe: [0.045, 0.011, 0.036],
+	tail: [[-0.17, 0.225, 0], [-0.33, 0.205, 0]]
+};
+/** rows as the app keeps a skeleton at rest; turn = the whole model stands turned about the upright axis */
+function rowsOf(p = BIRD, turn = 0) {
+	const bones = birdBones(p).bones, at = new Map(bones.map((b, i) => [b.name, i]));
+	const rows = bones.map((b) => { const up = b.parent ? bones[at.get(b.parent)].head : [0, 0, 0]; return { name: b.name, parent: b.parent ? at.get(b.parent) + 1 : 0, t: b.head.map((v, k) => v - up[k]), q: [0, 0, 0, 1], s: [1, 1, 1] }; });
+	return [{ name: 'Model', parent: -1, t: [3, 0, -2], q: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), turn).toArray(), s: [1, 1, 1] }, ...rows];
+}
+/** where every row is at key i of a clip, in the model's parent space */
+function posed(rows, clip, i) {
+	const q = rows.map((r) => new Quaternion().fromArray(r.q)), t = rows.map((r) => new Vector3().fromArray(r.t));
+	for (const k of clip.tracks) (k.path === 'rotation' ? q[k.row] : t[k.row]).fromArray(k.values, i * (k.path === 'rotation' ? 4 : 3));
+	const P = [], Q = [];
+	rows.forEach((r, j) => { if (r.parent < 0) { P[j] = t[j].clone(); Q[j] = q[j].clone(); } else { P[j] = t[j].clone().applyQuaternion(Q[r.parent]).add(P[r.parent]); Q[j] = Q[r.parent].clone().multiply(q[j]); } });
+	return { P, Q };
+}
+const rows = rowsOf(), fit = fitBird(rows), made = birdClipsFor(fit, 1);
+const clip = (n) => made.clips.find((c) => c.name === n), row = (n) => rows.findIndex((r) => r.name === n);
+
+describe('a bird that fits', () => {
+	it('needs the bones the bird landmarks make, and says which are missing', () => {
+		expect(fit.error).toBeUndefined();
+		expect(missingBirdBones(rows.map((r) => r.name))).toEqual([]);
+		expect(BIRD_BONES).toContain('WingHandR');
+		expect(looksLikeBird(rows.map((r) => r.name))).toBe(true);
+		expect(looksLikeBird(['FUpperL', 'WingUpperL', 'WingUpperR'])).toBe(false); // wings and front legs: not a bird
+		expect(fitBird(rows.filter((r) => r.name !== 'LegFootL').map((r) => ({ ...r }))).error).toMatch(/missing bones: LegFootL/);
+		const swapped = rows.map((r) => ({ ...r, name: r.name.replace(/^(Wing\w+)([LR])$/, (_, a, s) => a + (s === 'L' ? 'R' : 'L')) }));
+		expect(fitBird(swapped).error).toMatch(/left and right wings are swapped/);
+	});
+	it('makes eight clips and states that the app takes as they are', () => {
+		expect(made.clips.map((c) => c.name)).toEqual(['Idle', 'Walk', 'Run', 'TakeOff', 'Fly', 'Glide', 'Land', 'Peck']);
+		expect(made.short).toEqual([]);
+		const g = normalizeAnimGraph(made.graph);
+		expect(g.states.map((s) => s.id)).toEqual(['move', 'takeoff', 'fly', 'glide', 'land', 'peck']);
+		expect(g.transitions.length).toBe(made.graph.transitions.length);
+		expect(g.params.map((p) => p.name)).toEqual(['speed', 'fly', 'glide', 'peck']);
+		for (const c of made.clips) for (const k of c.tracks) for (const v of k.values) expect(Number.isFinite(v)).toBe(true);
+	});
+});
+
+describe('how it moves', () => {
+	it('a loop ends where it began', () => {
+		for (const n of ['Idle', 'Walk', 'Run', 'Fly', 'Glide']) {
+			const c = clip(n), last = c.tracks[0].times.length - 1, a = posed(rows, c, 0), b = posed(rows, c, last);
+			a.P.forEach((p, j) => expect(p.distanceTo(b.P[j])).toBeLessThan(1e-5));
+		}
+	});
+	it('a foot on the ground travels back evenly and stays on the ground: no slide', () => {
+		for (const n of ['Walk', 'Run']) {
+			const c = clip(n), keys = c.tracks[0].times.length - 1, toe = row('LegToeL'), P = Array.from({ length: keys }, (_, i) => posed(rows, c, i).P[toe]);
+			const low = Math.min(...P.map((p) => p.y)), down = P.map((p) => p.y < low + 1e-4);
+			expect(down.filter(Boolean).length).toBeGreaterThan(keys * 0.4);
+			const steps = [];
+			for (let i = 0; i < keys; i++) if (down[i] && down[(i + 1) % keys]) steps.push(P[(i + 1) % keys].x - P[i].x);
+			const mean = steps.reduce((a, b) => a + b, 0) / steps.length;
+			expect(mean).toBeLessThan(0);
+			for (const d of steps) expect(Math.abs(d - mean)).toBeLessThan(fit.M.H * 0.002);
+			// the speed the states are told is the speed of that foot
+			const speed = (-mean * keys) / c.seconds;
+			expect(made.graph.states[0].blend[n === 'Walk' ? 'walkSpeed' : 'runSpeed']).toBeCloseTo(speed, 2);
+			// and the other foot does the same half a step later
+			const other = Array.from({ length: keys }, (_, i) => posed(rows, c, i).P[row('LegToeR')]);
+			if (keys % 2 === 0) expect(other[keys / 2].x - P[0].x).toBeCloseTo(0, 5);
+		}
+	});
+	it('the wings beat together: left and right mirror each other in every key of Fly', () => {
+		const c = clip('Fly'), keys = c.tracks[0].times.length, L = row('WingTipL'), R = row('WingTipR'), root = row('Root');
+		let top = -Infinity, bottom = Infinity;
+		for (let i = 0; i < keys; i++) {
+			const { P } = posed(rows, c, i), l = P[L].clone().sub(P[root]), r = P[R].clone().sub(P[root]);
+			expect(l.x).toBeCloseTo(r.x, 5); expect(l.y).toBeCloseTo(r.y, 5); expect(l.z).toBeCloseTo(-r.z, 5);
+			top = Math.max(top, l.y); bottom = Math.min(bottom, l.y);
+		}
+		// the tips go well above and well below the back
+		expect(top).toBeGreaterThan(0.2); expect(bottom).toBeLessThan(-0.1);
+	});
+	it('on the way up the wing is drawn in: the tips are closer together than on the way down', () => {
+		const c = clip('Fly'), keys = c.tracks[0].times.length - 1, wide = (i) => { const { P } = posed(rows, c, i); return Math.hypot(P[row('WingTipL')].x - P[row('WingUpperL')].x, P[row('WingTipL')].y - P[row('WingUpperL')].y, P[row('WingTipL')].z - P[row('WingUpperL')].z); };
+		expect(wide(Math.round(keys * 0.78))).toBeLessThan(wide(Math.round(keys * 0.28)) * 0.93);
+	});
+	it('on the ground the wings lie along the body', () => {
+		const rest = posed(rows, { tracks: [] }, 0).P, c = clip('Walk'), { P } = posed(rows, c, 0);
+		const out = (Q, n) => Math.abs(Q[row(n)].z - Q[row('Root')].z);
+		expect(out(rest, 'WingTipR')).toBeGreaterThan(0.4);
+		expect(out(P, 'WingTipR')).toBeLessThan(0.16);
+		expect(P[row('WingTipR')].x).toBeLessThan(P[row('WingUpperR')].x); // and point back
+	});
+	it('a model that stands turned gets the same movement', () => {
+		const turned = rowsOf(BIRD, 1.1), f2 = fitBird(turned), m2 = birdClipsFor(f2, 1);
+		const a = posed(rows, clip('Fly'), 5), b = posed(turned, m2.clips.find((c) => c.name === 'Fly'), 5);
+		// seen from the model itself the tip is where it was
+		const local = (S, R, n) => S.P[R.findIndex((r) => r.name === n)].clone().sub(S.P[0]).applyQuaternion(S.Q[0].clone().invert());
+		expect(local(b, turned, 'WingTipL').distanceTo(local(a, rows, 'WingTipL'))).toBeLessThan(1e-5);
+	});
+	it('a larger bird beats its wings more slowly', () => {
+		expect(birdClipsFor(fit, 4).clips.find((c) => c.name === 'Fly').seconds).toBeGreaterThan(clip('Fly').seconds * 1.3);
+	});
+});

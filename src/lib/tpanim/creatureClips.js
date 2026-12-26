@@ -90,7 +90,7 @@ function wingRest(J, s, fingers, tips) {
 	// an arm held straight has no side yet: the lower wing shuts forwards, the hand back
 	const elbowSign = abs(elbow) > 0.15 ? Math.sign(elbow) : Math.sign(new Vector3().crossVectors(upper, new Vector3(1, 0, 0)).dot(n)) || 1;
 	const up = (/** @type {Vector3} */ v) => new Vector3().crossVectors(v, n).normalize();
-	return { out, n, upper, lower, hand, elbow, wrist: wristTurn, elbowSign, wristSign: abs(wristTurn) > 0.15 ? Math.sign(wristTurn) : -elbowSign, fan: F.map((f) => turn(hand, f)), fingers: F, lowerUp: up(lower), handUp: up(hand) };
+	return { out, n, upper, lower, hand, elbow, wrist: wristTurn, elbowSign, wristSign: abs(wristTurn) > 0.15 ? Math.sign(wristTurn) : -elbowSign, fan: F.map((f) => turn(hand, f)), fingers: F, fingerUp: F.map(up), lowerUp: up(lower), handUp: up(hand) };
 }
 
 /**
@@ -172,7 +172,7 @@ export const STYLE = {
 	howlPitch: 1.05, howlNeck: 0.55, howlJaw: 0.32, howlTime: 5.2,
 	tailCarry: 0, tailWalk: 0.05, tailWave: 1, tailSit: 0.38, tailSitBase: 0.25, // tail curl to the side when sitting: per link, and at the root
 	// wings carried over the back on the ground: raised, swept back, the lower wing folded forward, the hand back, the fingers closed like a fan
-	wingLift: 1.35, wingSweep: 0.45, wingTwist: 0.3, wingElbow: 0.85, wingHand: 0.8, wingFan: 0.8, flapTime: 1.15,
+	wingLift: 1.35, wingSweep: 0.45, wingTwist: 0.3, wingElbow: 0.85, wingHand: 0.8, wingFan: 0.8, wingPleat: 0, flapTime: 1.15,
 	wingElbowShut: 2.4, wingHandShut: 2.7, // the turn at elbow and wrist of a wing folded shut
 	earBack: 0.5, lidClose: 1.1, lidLower: 0.3, lidRest: 0.04, breath: 0.085, eyeIn: 0
 };
@@ -183,7 +183,7 @@ export const ANIMALS = {
 	// heavy and slow, the head carried higher, the tail a long slow wave
 	dragon: { walkTime: 1.25, walkStride: 1.45, walkNeck: -0.3, runTime: 0.62, runStride: 2.0, runNeck: -0.15, sprintTime: 0.5, sprintNeck: -0.3, tailWave: 0.7, howlJaw: 0.5, howlNeck: 0.4,
 		// a large animal takes its time (sizeTime), turns its head less far, and lays its long tail in one wide bow when it sits
-		sizeTime: 1, lookAmount: 0.4, neckEven: 1, walkHeavy: 2.8, walkSink: 0.035, walkFall: 0.35, tailSitTotal: 0.7, tailSitRoot: 0.6, tailSitUp: 1.2, tailSitShare: [0.55, 0.3, 0.15], tailThick: 0.2, sitHip: 0.44, sitBody: 0.76, sitBack: [0.7, 1.1, 1.3], sitHind: 0.05, sitWide: 0.22, walkTrail: 0.07, sitWingUp: 0.6, sitLife: 1.8, sitTime: 1.65, standTime: 1.4, tailWalk: -0.04, wingLift: 1.17, wingSweep: 0.32, sitHeel: 0.2, sitPad: 0.01, sitSplay: 0, sitSettle: 0.03, stepRoll: 0.45, flapTime: 1.4 },
+		sizeTime: 1, lookAmount: 0.4, neckEven: 1, walkHeavy: 2.8, walkSink: 0.035, walkFall: 0.35, tailSitTotal: 0.7, tailSitRoot: 0.6, tailSitUp: 1.2, tailSitShare: [0.55, 0.3, 0.15], tailThick: 0.2, sitHip: 0.44, sitBody: 0.76, sitBack: [0.7, 1.1, 1.3], sitHind: 0.05, sitWide: 0.22, walkTrail: 0.07, sitWingUp: 0.68, sitLife: 1.8, sitTime: 1.65, standTime: 1.4, tailWalk: -0.04, wingLift: 1.17, wingSweep: 0.32, wingFan: 0.68, wingPleat: -0.1, sitFan: 0.8, sitHeel: 0.2, sitPad: 0.01, sitSplay: 0, sitSettle: 0.03, stepRoll: 0.45, flapTime: 1.4 },
 	cat: {
 		walkStride: 1.56, walkNeck: -0.55, walkTrail: 0.045, walkReach: 0.04, tailWalk: -0.95, tailWave: 1.3,
 		runTime: 0.4667, runStride: 2.1, runNeck: -0.48, runBob: 0.012, runLow: 0.16, runReach: 0.09, runBlade: 0.06, runSway: 0.08, runLoose: 1, tailTrot: -0.5, tailRun: -0.15,
@@ -373,7 +373,7 @@ export function solve(M, pose) {
 			put('WingHand' + s), (D['WingHand' + s] = D['WingLower' + s].clone().multiply(qw).multiply(about(R.handUp, w.tip)));
 			let low = P['WingHand' + s].y + R.hand.clone().applyQuaternion(D['WingHand' + s]).y;
 			M.fingers[s].forEach((/** @type {string} */ n, /** @type {number} */ i) => {
-				put(n), (D[n] = D['WingHand' + s].clone().multiply(about(R.n, -R.fan[i] * (w.fans?.[i] ?? w.fan))));
+				put(n), (D[n] = D['WingHand' + s].clone().multiply(about(R.n, -R.fan[i] * (w.fans?.[i] ?? w.fan))).multiply(about(R.fingerUp[i], st.wingPleat * (i + 1) * max(0, (w.fans?.[i] ?? w.fan) - 0.35)))); // wingPleat: each finger lies a little out of the plane of the one before it, or the folded skin shows through itself
 				low = min(low, P[n].y + R.fingers[i].clone().applyQuaternion(D[n]).y);
 			});
 			return low;
@@ -395,7 +395,7 @@ export function solve(M, pose) {
 /** wings held folded over the back, `k` = how far (0 spread .. 1), with a slow sway @param {any} M @param {any} pose @param {number} sway -1..1 */
 function carried(M, pose, sway = 0, k = 1) {
 	const st = M.style;
-	for (const s of ['L', 'R']) Object.assign(pose.wing[s], { lift: (st.wingLift + 0.035 * sway) * k, sweep: st.wingSweep * k, elbow: (st.wingElbow - 0.03 * sway) * k, hand: st.wingHand * k, fan: st.wingFan * k, twist: st.wingTwist * k, bend: 0, tip: 0 });
+	for (const s of ['L', 'R']) Object.assign(pose.wing[s], { lift: (st.wingLift + 0.035 * sway) * k, sweep: st.wingSweep * k, elbow: (st.wingElbow - 0.03 * sway) * k, hand: st.wingHand * k, fan: mix(st.wingFan, st.sitFan ?? st.wingFan, clamp((pose.wingUp ?? 0) / (st.sitWingUp || 1), 0, 1)) * k, twist: st.wingTwist * k, bend: 0, tip: 0 });
 }
 
 /** local tracks for a clip: name -> {rot: Float32Array, pos?: Float32Array, scale?: Float32Array} @param {any} M @param {string} name @param {number} seconds @param {number} fps @param {(t: number) => Dict} fn @param {boolean} loop */

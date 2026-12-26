@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { fitCreature, creatureClipsFor, restMatrices, missingCreatureBones, CREATURE_BONES } from '../../src/lib/tpanim/creatureFit.js';
+import { ANIMALS } from '../../src/lib/tpanim/creatureClips.js';
 import { fourLegBones } from '../../src/lib/rig/fourLegs.js';
 import { wingBones } from '../../src/lib/rig/wings.js';
 import { normalizeAnimGraph } from '../../src/lib/tpanim/animGraph.js';
@@ -264,6 +265,19 @@ describe('creature clips for an animal in the scene', () => {
 		const open = clips.WingsOpen, m = Math.round(open.seconds * 30), y = Array.from({ length: m + 1 }, (_, i) => posed(real, open, i).Hips.y);
 		expect(Math.min(...y.slice(0, Math.ceil(m / 3)))).toBeLessThan(Math.min(y[0], y[m]) - 0.015);
 		expect(open.seconds).toBeLessThan(1.25);
+	});
+
+	it('the fingers of a folded wing do not lie in one plane: each is further out than the one before, so the skin does not show through itself', () => {
+		const made = /** @type {any} */ (fourLegBones(DRAGON)), wings = /** @type {any} */ (wingBones(DRAGON, made)).bones, real = rows({ wings: true, points: DRAGON });
+		const wing = Object.fromEntries(wings.filter((/** @type {any} */ b) => /Hand|Finger/.test(b.name)).map((/** @type {any} */ b) => [b.name, b.tail]));
+		// against the same fold with all fingers in the plane of the hand
+		const tips = () => ridden(real, clipsOf(real, { wing }).Idle, 0, wing), was = ANIMALS.dragon.wingPleat, out = tips();
+		ANIMALS.dragon.wingPleat = 0;
+		const flat = tips();
+		ANIMALS.dragon.wingPleat = was;
+		const off = Object.keys(wing).filter((n) => /Finger\dR$/.test(n)).sort().map((n) => out[n].distanceTo(flat[n]));
+		expect(off[0]).toBeGreaterThan(0.02);
+		for (let i = 1; i < off.length; i++) expect(off[i]).toBeGreaterThan(off[i - 1] + 0.01);
 	});
 
 	it('a long neck shares its bend out over all its joints', () => {

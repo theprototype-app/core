@@ -427,7 +427,8 @@ export function fineWatch() {
 	const START_FINE = 3500; // ms: a first try comes soon, from near too: there the few hairs are seen most. One that failed is not made again for 30 s
 	/** @type {{ ms: number, at: number }[]} */
 	let frames = [];
-	let [fine, since, pause, calm, sharp, sharpAt] = [false, NaN, START_FINE, NaN, 0, NaN];
+	const GIVE_WAY = 4000; // ms: so long late frames wait for a lower picture, before the hair gives way
+	let [fine, since, pause, calm, sharp, sharpAt, lateAt] = [false, NaN, START_FINE, NaN, 0, NaN, NaN];
 	let usual = 1000 / 60;
 	return {
 		/** @param {number} ms @param {number} now */
@@ -436,11 +437,16 @@ export function fineWatch() {
 			frames.push({ ms, at: now });
 			while (frames[0].at < now - 2000) frames.shift();
 		},
-		/** @param {number} now ms @param {number} pixels the picture's resolution @returns {boolean} */
-		decide(now, pixels) {
+		/** @param {number} now ms @param {number} pixels the picture's resolution
+		 * @param {{ canGive: boolean, gave: boolean }} [picture] (closeHair.js) can the picture still be lowered for this hair, and was it just now: then the hair stays fine @returns {boolean} */
+		decide(now, pixels, picture) {
 			if (Number.isNaN(since)) since = now;
 			const fell = pixels < sharp - 0.01;
 			if (Math.abs(pixels - sharp) > 0.01) [sharp, sharpAt] = [pixels, sharp ? now + 12000 - START_FINE : now]; // (a resolution that moves is let settle for longer)
+			if (fine && fell && picture?.gave) {
+				[frames, lateAt] = [[], NaN]; // the frames of the higher picture say nothing about this one
+				return true;
+			}
 			if (frames.length < 20 || now - frames[0].at < 1000) {
 				calm = NaN;
 				return fine;
@@ -449,8 +455,10 @@ export function fineWatch() {
 			usual = Math.min(usual, Math.max(1000 / 144, sorted[sorted.length >> 1]));
 			const late = frames.filter((f) => f.ms > usual * 1.35).length / frames.length;
 			if (fine) {
-				if (!fell && late <= 0.1) return true;
-				[fine, since, calm, frames] = [false, now, NaN, []];
+				if (late <= 0.1) lateAt = NaN;
+				else if (Number.isNaN(lateAt)) lateAt = now;
+				if (!fell && (late <= 0.1 || (picture?.canGive && now - lateAt < GIVE_WAY))) return true;
+				[fine, since, calm, lateAt, frames] = [false, now, NaN, NaN, []];
 				pause = Math.min(600000, pause < 30000 ? 30000 : pause * 3);
 				return false;
 			}

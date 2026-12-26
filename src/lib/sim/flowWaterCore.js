@@ -121,7 +121,8 @@ export function layerGrid(rows, spec, layer) {
 	const uv = new Float32Array(rows.length * n * 2);
 	const color = new Float32Array(rows.length * n * 4).fill(1);
 	const half = spec.width / 2;
-	const tile = layer === 'veil' ? Math.max(3, spec.width / 1.7) : layer === 'falls' ? Math.max(2, spec.width / 3) : Math.max(1, spec.width / 2);
+	// strands do not grow with a very wide fall: a sheet 80 m wide has more of them, not thicker ones
+	const tile = layer === 'veil' ? Math.min(28, Math.max(3, spec.width / 1.7)) : layer === 'falls' ? Math.min(16, Math.max(2, spec.width / 3)) : Math.max(1, spec.width / 2);
 	rows.forEach((r, i) => {
 		for (let c = 0; c < n; c++) {
 			const k = i * n + c, x = across[c];

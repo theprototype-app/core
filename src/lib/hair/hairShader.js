@@ -1582,11 +1582,13 @@ export function phoneVertex(source, { wet = false, sleek = false, few = false, s
 	vHsSky = hsSkyAt(hsP, normalize(hsT), normalize(hsN), hsK.x, aRand.y, abs(hsLong));
 	material.diffuseColor = hmOn(diffuse, hsHand(hsK.x, 1.0 - smoothstep(0.4, 0.75, abs(hsLong)), aBlend.z < -0.5 && aRoot.w <= 0.0));
 	${body}
-	// (soaked, a dark head was black here: a strong PC's picture lays a little light over all that is dark, a phone's does not)
-	vec3 paint = pow(max(material.diffuseColor, vec3(1e-3)), vec3(1.0 - 0.2 * hrWet));
 	// the strongest light has a count of its own; without one, as from above
 	float hits = hsOwn(mix(hsMix(hsCountTurn * vec3(0.0, 1.0, 0.0)), vHsUp.w, hsLight[0].w)) * mix(0.65 + 0.7 * vHsR.y, 1.0, hrWet);
 	float clear = hsGaps(vec3(hits)).x;
+	// (soaked, a dark head was black here: a strong PC's picture lays a little light over all that is dark, a phone's does not)
+	// (and wet curls that hang in the shade of the others beside a face were black flaps)
+	float shaded = hsThread < 1.5 ? 0.18 * (1.0 - hsGlint) * (1.0 - clear) : 0.0;
+	vec3 paint = pow(max(material.diffuseColor, vec3(1e-3)), vec3(1.0 - (0.2 + shaded) * hrWet));
 	vec3 all = clear + 0.7 * max(hsGaps(hits * (1.0 - hsPass)) - clear, 0.0);
 	// the sky's light, that goes from hair to hair as well: the outer ones are lighter than their paint
 	float around = hsHits(hsOut1), above = exp(-0.5 * around);

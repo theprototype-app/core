@@ -1508,10 +1508,12 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		else if (dryNow) dryWaves = 1; // (its program for wet hair is still being made)
 		else dryWaves += Math.max(-dt / 1.2, Math.min(dt / 1.2, 1 - smooth(0.02, 0.8, wet) - dryWaves)); // the program can come late, when it is soaked already
 		const flat = wavy && !fewDry ? 1 - 0.13 * seen : 1, is = (/** @type {number} */ x) => 1 + (x - 1) * dryWaves;
+		// heavy with water, tight curls are drawn out to longer waves: each bend has more points, or it had corners
+		const drawnOut = goesOver ? smooth(0.5, 0.8, now.curl) : 0;
 		plain = width;
 		wider = wavy && fewDry ? is(1 / wavy.hairs) : 1;
 		u.hsMore.value.set(fewDry || 1e6, soaks === 1 ? 1 - dryWaves : Math.max(0, 2 * curlsHere - 1));
-		u.hsForm.value.set(width * wider, now.volume * 0.16 * tall * Math.min(1, now.length * 2) * flat, curl * 0.07 * tall * is(wavy?.wide ?? 1) * flat, curl > 0 ? now.length * (1.2 + 2.6 * curl) * is(wavy?.waves ?? 1) : 0);
+		u.hsForm.value.set(width * wider, now.volume * 0.16 * tall * Math.min(1, now.length * 2) * flat, curl * 0.07 * tall * is(wavy?.wide ?? 1) * flat, curl > 0 ? now.length * (1.2 + 2.6 * curl) * is(wavy?.waves ?? 1) * (1 - 0.25 * seen * drawnOut) : 0);
 		u.hsView.value.w = Math.min(0.97, (0.45 + 0.38 * now.curl) * Math.min(1, 0.2 + now.length) + 0.75 * now.hold ** 6);
 		if (curls && curlsHere > 0) {
 			curls.hang(shownAt, to);

@@ -212,7 +212,7 @@ describe('creature clips for an animal in the scene', () => {
 		const keys = (/** @type {any} */ c) => c.tracks[0].values.length / (c.tracks[0].path === 'rotation' ? 4 : 3);
 		for (const name of ['Idle', 'Walk', 'Sit']) for (const i of [0, 5, 11]) {
 			const now = posed(real, clips[name], i);
-			for (const [S, side] of [['R', 1], ['L', -1]]) for (const b of ['WingLower', 'WingHand']) {
+			for (const [S, side] of /** @type {[string, number][]} */ ([['R', 1], ['L', -1]])) for (const b of ['WingLower', 'WingHand']) {
 				// each wing stays on its own side of the back, and near it
 				expect((now[b + S].z - now.Chest.z) * side).toBeGreaterThan(0.05);
 				expect((now[b + S].z - now.Chest.z) * side).toBeLessThan(0.6);

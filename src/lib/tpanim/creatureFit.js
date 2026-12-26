@@ -85,7 +85,7 @@ export function creatureSkin(root, rows, rest) {
 				const w = weight.getComponent(i, k), m = w > 0 ? pull[index.getComponent(i, k)] : null;
 				if (m) sum.addScaledVector(v.copy(p).applyMatrix4(m), w);
 			}
-			if (to) out[to].push(sum.toArray());
+			if (to) /** @type {any} */ (out)[to].push(sum.toArray());
 			else {
 				const far = sum.distanceToSquared(joint.setFromMatrixPosition(rest[/** @type {number} */ (at.get(name))]));
 				if (!(wing[name]?.far >= far)) wing[name] = { far, p: sum.toArray() };

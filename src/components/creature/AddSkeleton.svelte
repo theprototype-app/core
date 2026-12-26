@@ -346,7 +346,7 @@
 		}
 		error = '';
 		picked = '';
-		bones = r.bones.filter((b) => b.name !== 'Root').map((b) => ({ name: b.name, head: b.head, tail: b.tail, twin: /[LR]$/.test(b.name) && (b.head[0] - points.nose.at[0]) * side[0] + (b.head[2] - points.nose.at[2]) * side[2] < 0 }));
+		bones = r.bones.filter((/** @type {any} */ b) => b.name !== 'Root').map((/** @type {any} */ b) => ({ name: b.name, head: b.head, tail: b.tail, twin: /[LR]$/.test(b.name) && (b.head[0] - points.nose.at[0]) * side[0] + (b.head[2] - points.nose.at[2]) * side[2] < 0 }));
 		step = 'bones';
 		look(view);
 	}

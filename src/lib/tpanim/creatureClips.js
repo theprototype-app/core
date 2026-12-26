@@ -805,7 +805,7 @@ function howl(M, seated) {
 	}, false);
 }
 
-/** a standing pose for the wing clips: the chest up a little, the neck stretched */
+/** a standing pose for the wing clips: the chest up a little, the neck stretched @param {any} M @param {any} p @param {number} up */
 function wingStand(M, p, up) {
 	p.Chest[1] += 0.06 * up;
 	p.Neck[1] += 0.1 * up;
@@ -813,7 +813,7 @@ function wingStand(M, p, up) {
 	p.shoulderY = M.H * (1 + 0.015 * up);
 	return p;
 }
-/** one wing beat at u = 0..1 of the beat, `amp` = how strong: down fast and spread, up slower and half folded, the hand follows the arm late */
+/** one wing beat at u = 0..1 of the beat, `amp` = how strong: down fast and spread, up slower and half folded, the hand follows the arm late @param {any} M @param {any} pose @param {number} u @param {number} amp */
 function beat(M, pose, u, amp) {
 	const a = TAU * u, arm = sin(a), late = sin(a - 0.9), rising = max(0, cos(a)); // arm > 0 = up
 	// standing, the wings come down only as far as the ground lets their tips
@@ -824,7 +824,7 @@ function beat(M, pose, u, amp) {
 	});
 }
 const BEATS = 4;
-/** the main movement of a winged animal: standing, it beats its wings, and each beat lifts the chest */
+/** the main movement of a winged animal: standing, it beats its wings, and each beat lifts the chest @param {any} M */
 function flap(M) {
 	const st = M.style, T = st.flapTime * BEATS;
 	return bake(M, 'Flap', T, 30, (t) => {
@@ -845,7 +845,7 @@ function flap(M) {
 		return p;
 	}, true);
 }
-/** from carried to spread and beating (`open`), or back (`!open`): the blend between the folded wings and the beat */
+/** from carried to spread and beating (`open`), or back (`!open`): the blend between the folded wings and the beat @param {any} M @param {string} name @param {boolean} open */
 function unfold(M, name, open) {
 	const T = 1.3;
 	return bake(M, name, T, 30, (t) => {

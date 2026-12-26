@@ -1,4 +1,4 @@
-// 36-fb-water F14: fixes for three.js JSON round trips, installed once by side-effect import.
+// 36-fb-water F14: fixes for three.js (JSON round trips, the reach of a skinned part), installed once by side-effect import.
 //
 // THE JELLY ROOM WAS BLACK. A MeshPhysicalMaterial's `attenuationDistance` defaults to
 // Infinity, three's toJSON writes it as is, and JSON.stringify turns Infinity into `null` —
@@ -32,6 +32,25 @@ if (!proto[KEY]) {
 		const data = toJSON.call(this, meta);
 		if (data && 'attenuationDistance' in data && !Number.isFinite(data.attenuationDistance)) delete data.attenuationDistance;
 		return data;
+	};
+}
+
+// A SMALL PART OF AN ANIMAL VANISHED WHEN IT MOVED. three measures a skinned mesh once, where it stood at its first frame,
+// and never again: a mouth lining, an eye or a claw that its bones carry away is then judged by its old place and not
+// drawn (a howling wolf had no inside of the mouth). Its sphere holds the whole skeleton: as much room as the body has.
+const skinned = /** @type {any} */ (THREE.SkinnedMesh.prototype);
+if (!skinned[KEY]) {
+	skinned[KEY] = true;
+	const measure = skinned.computeBoundingSphere,
+		at = new THREE.Vector3();
+	/** @this {any} */
+	skinned.computeBoundingSphere = function () {
+		measure.call(this);
+		for (const bone of this.skeleton?.bones ?? []) {
+			if (!bone) continue;
+			at.setFromMatrixPosition(bone.matrixWorld).applyMatrix4(this.bindMatrixInverse);
+			if (Number.isFinite(at.x + at.y + at.z)) this.boundingSphere.expandByPoint(at);
+		}
 	};
 }
 

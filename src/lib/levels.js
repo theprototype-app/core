@@ -1613,6 +1613,10 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 		try {
 			const m = await import('./peerScenes');
 			m.resyncRoomPeers();
+			// the load ended the run of the scene we left. With somebody here who may run this one, their word decides; alone,
+			// nobody else will ever start it, and a player still in Play stood in a scene with no walls and no ground
+			const conns = /** @type {any} */ (get(peers))?.connections ?? {};
+			if (!Object.keys(conns).some((id) => conns[id]?.open && m.sameRoomOrUnknown(id))) (await import('./playMode')).simOnArrival();
 		} catch {}
 		return true;
 	} finally {

@@ -73,6 +73,7 @@ import { waterHoles, groundSlabs, holesKey, GROUND_THICK, setLiveGroundHoles } f
 // mac-play-walls-guest: the player's query world on a peer that does not step (a leaf: THREE + colliderDescs, both
 // already here — static, so it costs no chunk; the build's file ceiling is exact)
 import * as queryLib from './sim/queryWorld.js';
+import { sceneLoad, loading, loadSettled } from './sceneLoader';
 import { softNow } from './softbody/softProps.js'; // E6: ropes that carry a load
 import { playerSolidFilter, hiddenKey } from './sim/playerSolid.js'; // 197-walker-hidden: a leaf
 import { singleFlight } from './sim/singleFlight.js'; // mac-walls-load-hold: one rapier warmup at a time
@@ -1262,6 +1263,7 @@ export function simStartReport() {
  * velocities and the run's original start poses ride along).
  * @param {{play?: boolean, handoff?: {from: string, velocities: Record<string, number[]>, before: Record<string, any>, paused?: boolean}}} [opts] */
 async function startSimulation(opts = {}) {
+	const scene = sceneRuns;
 	startFallback = null;
 	const group = get(objectsGroup);
 	/** @type {any} */
@@ -1270,6 +1272,7 @@ async function startSimulation(opts = {}) {
 	await warmup();
 	// 48 B1: the scatter collider builders (dynamic: terrainSurface pulls three-heavy render code)
 	if (!scatterBuild) [scatterRuntime, scatterBuild] = await Promise.all([import('./terrainSurface'), import('./scatterColliders')]);
+	if (scene !== sceneRuns) return; // another scene was opened meanwhile: this run belonged to the one that is gone
 
 	const params = collectParams(group);
 	const locked = get(lockedObjects).map((l) => l[1]);
@@ -2930,7 +2933,7 @@ function paceRound() {
 		// paused-handoff-edges (2): `awaySince` = when the stepper's `linkaway` said hidden (0 = visible): a hidden paused
 		// page whose handler did not run keeps beating on its timers, so its beats alone never go quiet
 		const awaySince = Number(peer.awayPeers?.get?.(stepper)) || 0;
-		if (stepper && stepperSilent({ now: roundNow, heardAt: Math.max(stepperBeatAt, runMoveAt), beats: stepperBeats, linkOpen: !!peer.connections?.[stepper]?.open, selfHidden: hidden, roundLateMs, awaySince })) {
+		if (stepper && !loading() && stepperSilent({ now: roundNow, heardAt: Math.max(stepperBeatAt, runMoveAt), beats: stepperBeats, linkOpen: !!peer.connections?.[stepper]?.open, selfHidden: hidden, roundLateMs, awaySince })) {
 			deposeSilentStepper(stepper);
 			return;
 		}
@@ -3301,6 +3304,13 @@ function awaySuccessors(peer, me, open) {
 function decideSuccession() {
 	const s = succession;
 	if (!s) return;
+	// half a scene is no world to step: decide once the load is done
+	if (loading()) {
+		void loadSettled().then(() => {
+			if (succession === s) decideSuccession();
+		});
+		return;
+	}
 	const facts = successionFacts(s.from, s.skip);
 	const { pick, why, resumes } = pickSuccessor(facts);
 	const verdict = takeOverVerdict({ simulating: get(simulating) === true, remote: get(remoteSimulating), me: facts.me, pick, why });
@@ -3326,8 +3336,28 @@ function decideSuccession() {
 	takeOver(s);
 }
 
+/** counts the scenes this page replaced: a start that was on its way when one went away starts nothing */
+let sceneRuns = 0;
+/**
+ * A scene is being replaced here: its run ends quietly (no settling moves, no undo step), and so does a run that is only on
+ * its way. A guest alone in one scene takes the run over there; before, a hop back to the host's scene could overtake that
+ * start, and the guest then stepped the HOST's scene and took its run away.
+ */
+export function endRunForScene() {
+	sceneRuns++;
+	if (succession) clearTimeout(succession.timer);
+	succession = null;
+	if (get(simulating)) stopSimulation({ yielded: true });
+}
+// a load that ended starts the watch on the stepper afresh: what was not heard in another scene, or while the page was busy
+// loading, says nothing about the one that runs this scene
+sceneLoad.subscribe((job) => {
+	if (!job && get(remoteSimulating) && stepperBeatAt) stepperBeatAt = Date.now();
+});
+
 /** we are the pick: the run carries on here from the state the stream left us @param {NonNullable<typeof succession>} s */
 function takeOver(s) {
+	const scene = sceneRuns;
 	const velocities = successionVelocities();
 	runPoses.clear();
 	takeOverCount++;
@@ -3335,7 +3365,7 @@ function takeOver(s) {
 		.then((m) => m.clearMoveSmoothing())
 		.catch(() => {})
 		.then(async () => {
-			if (get(simulating) || get(remoteSimulating)) return false; // somebody got there first: adopt them
+			if (scene !== sceneRuns || get(simulating) || get(remoteSimulating)) return false; // another scene, or somebody got there first: adopt them
 			await startSimulation({ handoff: { from: s.from, velocities, before: {}, ...(s.paused ? { paused: true } : {}) } });
 			return get(simulating) === true;
 		})

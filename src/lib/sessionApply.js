@@ -298,7 +298,7 @@ async function applySessionNow(payload, opts, job) {
 	// undo entry for a layout that is being thrown away); the next Play builds a new world.
 	try {
 		const physics = await import('./physics');
-		if (get(physics.simulating)) physics.stopSimulation({ yielded: true });
+		physics.endRunForScene(); // a run still on its way here ends too
 	} catch {
 		/* physics failing to load must never block a scene load */
 	}

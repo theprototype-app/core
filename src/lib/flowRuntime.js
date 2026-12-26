@@ -31,6 +31,8 @@ import { scriptInputs, scriptOutputs, isScriptValue, coerceInput, SCRIPT_API_VER
 import { updateSounds } from './soundRuntime';
 import { colliderSpecOf } from './colliderSpec'; // B6: pure THREE leaf
 import { impactStrengthFor } from './impactSpeed'; // fix-batch-1 #14: a leaf
+import { surfaceOf } from './worldSound/surfaces.js'; // a leaf
+import { hearSteps } from './worldSound/door.js';
 import { updateParticles } from './particleRuntime';
 // 36-sim: jiggle's park (a leaf over three + flowStore; closes no cycle)
 import { startObjectFlowWatcher } from './objectFlow';
@@ -253,7 +255,7 @@ let triggerHistoryAt = 0;
  * replies (we dialled two peers) must not walk the epoch backwards.
  */
 export function markTriggerHistory() {
-	triggerHistoryAt = Math.max(triggerHistoryAt, syncedNow());
+	triggerHistoryAt = Math.max(triggerHistoryAt, cutoffOf(syncedNow()));
 }
 
 /**
@@ -263,24 +265,50 @@ export function markTriggerHistory() {
  * @param {number|null|undefined} stamp @returns {boolean}
  */
 function historicTrigger(stamp) {
-	return typeof stamp === 'number' && stamp < triggerHistoryAt;
+	return typeof stamp === 'number' && triggerHistoryAt > 0 && cutoffOf(stamp) < triggerHistoryAt;
 }
 
-/** test/debug view of the epoch. */
+/** test/debug view of the epoch, on the trigger clock (0 = none). */
 export function triggerHistoryEpoch() {
-	return triggerHistoryAt;
+	return triggerHistoryAt && stampOfCutoff(triggerHistoryAt);
+}
+
+/**
+ * THE TRIGGER CLOCK STARTS AT 0 AGAIN AT MIDNIGHT UTC, so a cutoff that is kept (the epoch, a node's first sight) is a
+ * session TIME in ms, never a stamp: compared as stamps, every pulse after midnight read as older than the node.
+ * @param {number} stamp @returns {number}
+ */
+function cutoffOf(stamp) {
+	return synced ? sessionMsOfStamp(stamp) : stamp * 1000;
+}
+/** @param {number} ms @returns {number} */
+function stampOfCutoff(ms) {
+	return synced ? toSyncedStamp(ms) : ms / 1000;
+}
+
+/** how far ahead of this peer's clock a real stamp may be (another peer's clock, a clock not corrected yet) */
+const STAMP_AHEAD_S = 120;
+/**
+ * Did stamp `a` happen after stamp `b`? Both are in the past, so one that lies ahead of now is from before midnight.
+ * @param {number} a @param {number} b @returns {boolean}
+ */
+function stampAfter(a, b) {
+	if (!synced) return a > b;
+	const ahead = logicNow() + STAMP_AHEAD_S;
+	const aYesterday = a > ahead,
+		bYesterday = b > ahead;
+	return aYesterday === bYesterday ? a > b : bYesterday;
 }
 
 // 25-E: THE CUTOFFS FOLLOW THE CLOCK. The epoch above and every `actionSeenAt` entry are
-// SESSION seconds recorded as local cutoffs, and a joiner records most of them during its
+// SESSION times recorded as local cutoffs, and a joiner records most of them during its
 // handshake — before its clock has been corrected onto the host's. A -90 s correction
 // would then leave every one of them 90 s in the future, so every live pulse would be
 // refused as older than the node acting on it. Shift them by the jump instead. A callback
 // registration, not a subscribe, so nothing here runs at module eval.
 onSessionClockJump((deltaMs) => {
-	const d = deltaMs / 1000;
-	if (triggerHistoryAt) triggerHistoryAt += d;
-	for (const [id, seen] of actionSeenAt) actionSeenAt.set(id, seen + d);
+	if (triggerHistoryAt) triggerHistoryAt += deltaMs;
+	for (const [id, seen] of actionSeenAt) actionSeenAt.set(id, seen + deltaMs);
 });
 
 /**
@@ -292,7 +320,7 @@ onSessionClockJump((deltaMs) => {
  * @param {any} node @param {number} time
  */
 function seeActionNode(node, time) {
-	if (!actionSeenAt.has(node.id)) actionSeenAt.set(node.id, time);
+	if (!actionSeenAt.has(node.id)) actionSeenAt.set(node.id, cutoffOf(time));
 }
 
 /**
@@ -308,7 +336,7 @@ function staleTrigger(node, stamp) {
 	// families one map instead of three.
 	if (historicTrigger(stamp)) return true;
 	const seenAt = actionSeenAt.get(node.id);
-	return seenAt !== undefined && stamp < seenAt;
+	return seenAt !== undefined && cutoffOf(stamp) < seenAt;
 }
 
 /**
@@ -600,6 +628,7 @@ function rebuildRuntimeGraph() {
 		({ nodes, edges } = runtimeGraph(live, allEdges().filter((e) => ids.has(e.source) && ids.has(e.target))));
 	}
 	addCopyInstances();
+	for (const id of contactHits.keys()) if (!nodeById(nodes, id)) contactHits.delete(id);
 	// 102b-flows: a graph with a tag / group / name selector fetches the resolver chunk now, not on first use
 	if (!selectorCoreNow() && nodes.some((n) => n.type === 'objectselector' && isManySelector(n.data))) void loadSelectorCore();
 	if (nodes.some((n) => n.type === 'setvariant')) withVariants(() => {}); // primes its lazy chunk
@@ -1138,6 +1167,9 @@ const triggerPoints = new Map();
  * other peer, so the node's `other` output agrees everywhere. @type {Map<string, string>}
  */
 const contactOthers = new Map();
+/** world sounds: the strength (m/s) and the surface of the newest hit or step of a node; its sender's word, like `other`
+ * @type {Map<string, {strength: number, surface: string}>} */
+const contactHits = new Map();
 
 /** test/debug view: the other body of a contact node's last pulse @param {string} nodeId */
 export function contactOtherOf(nodeId) {
@@ -1215,10 +1247,11 @@ function contactPassesEither(data, uuid, other) {
 }
 
 /** 36 X6: pulse a contact node and carry the other body with the stamp.
- * @param {any} node @param {string} other */
-function fireContact(node, other, uuid = '') {
+ * @param {any} node @param {string} other @param {string} [uuid] @param {{strength: number, surface: string} | null} [hit] */
+function fireContact(node, other, uuid = '', hit = null) {
 	const t = syncedNow();
 	contactOthers.set(node.id, other);
+	if (hit) contactHits.set(node.id, hit); // world sounds: how hard, and on what
 	const share = replicatesPulse(node);
 	noteFired(node, uuid); // 102b-flows: which watched object (a set member) the contact was on
 	const fresh = freshFired;
@@ -1227,7 +1260,7 @@ function fireContact(node, other, uuid = '') {
 	if (share) {
 		/** @type {any} */
 		const peer = get(peers);
-		if (peer) peer.send(obj ? { type: 'nodetrigger', id: node.id, t, other, obj } : { type: 'nodetrigger', id: node.id, t, other });
+		if (peer) peer.send({ type: 'nodetrigger', id: node.id, t, other, ...(obj ? { obj } : {}), ...(hit ? { hit: [hit.strength, hit.surface] } : {}) });
 	}
 }
 
@@ -2201,7 +2234,7 @@ function updateBehaviourInputs(time, ctx) {
 			}
 			if (staleTrigger(node, stamp)) {
 				behaviourInputStats.stale++;
-				behaviourInputStats.last = { key, stamp, seenAt: actionSeenAt.get(node.id), history: triggerHistoryAt, verdict: 'stale' };
+				behaviourInputStats.last = { key, stamp, seenAt: stampOfCutoff(actionSeenAt.get(node.id) ?? NaN), history: triggerHistoryEpoch(), verdict: 'stale' };
 				continue;
 			}
 			behaviourInputStats.offered++;
@@ -2209,7 +2242,7 @@ function updateBehaviourInputs(time, ctx) {
 			// results (a coin for the toucher, a score for the scorer) without guessing
 			const ok = behavioursRef.behaviourInput?.(node.id, handle, stamp, { by: stampOrigin(node.id, stamp, ctx, handle) });
 			if (!ok) behaviourInputStats.refused++;
-			behaviourInputStats.last = { key, stamp, seenAt: actionSeenAt.get(node.id), verdict: ok ? 'offered' : 'no such input' };
+			behaviourInputStats.last = { key, stamp, seenAt: stampOfCutoff(actionSeenAt.get(node.id) ?? NaN), verdict: ok ? 'offered' : 'no such input' };
 		}
 	}
 	for (const key of [...behaviourActed.keys()]) if (!live.has(key)) behaviourActed.delete(key);
@@ -2871,7 +2904,7 @@ function handleStamp(node, handle, ctx, seen = new Set()) {
 	for (const edge of edgesInto(edges, node.id)) {
 		if ((edge.targetHandle ?? null) !== handle) continue;
 		const stamp = stampOfSource(edge, ctx, seen);
-		if (typeof stamp === 'number' && (newest === null || stamp > newest)) newest = stamp;
+		if (typeof stamp === 'number' && (newest === null || stampAfter(stamp, newest))) newest = stamp;
 	}
 	return newest;
 }
@@ -3125,7 +3158,7 @@ function scriptEventMoment(node, key, time, ctx) {
 	let newest = null;
 	for (const edge of edgesInto(edges, node.id)) {
 		const stamp = stampOfSource(edge, ctx, new Set());
-		if (typeof stamp === 'number' && (newest === null || stamp > newest)) newest = stamp;
+		if (typeof stamp === 'number' && (newest === null || stampAfter(stamp, newest))) newest = stamp;
 	}
 	if (newest === null || newest > time || time - newest > SCRIPT_EVENT_ADOPT_S) return time;
 	const last = ctx.triggers[key]?.lastT;
@@ -3179,7 +3212,7 @@ function triggerStampFor(nodeId, ctx, alias = '') {
 		// derived - so reading the log directly here left those nodes unable to drive
 		// anything that acts on a trigger edge (hudscreen, setgamestate, playanim).
 		const stamp = stampOfSource(edge, ctx, new Set());
-		if (typeof stamp === 'number' && (newest === null || stamp > newest)) newest = stamp;
+		if (typeof stamp === 'number' && (newest === null || stampAfter(stamp, newest))) newest = stamp;
 	}
 	return newest;
 }
@@ -3457,12 +3490,7 @@ export function resumeAnimation(uuid) {
  * suspended are left alone.
  */
 export function parkAnimatedAtBase() {
-	const flow = sharedPosePark();
-	const clips = runPoseParks(); // the clips, the Timeline, constraints and swinging bones: they name what they hold (heldPoseNodes)
-	const poses = () => {
-		flow(); // first: it takes the object as it stands for the new base
-		clips();
-	};
+	const poses = parkPosesAtBase();
 	const rest = sharedPark();
 	return Object.assign(
 		() => {
@@ -3471,6 +3499,17 @@ export function parkAnimatedAtBase() {
 		},
 		{ poses }
 	);
+}
+
+/** The pose half alone, for a reader of ONE object that takes its look as it is (an undo step, a prefab): everything
+ * that moves by itself stands at its authored place until the returned function is called. */
+export function parkPosesAtBase() {
+	const flow = sharedPosePark();
+	const clips = runPoseParks(); // the clips, the Timeline, constraints and swinging bones: they name what they hold (heldPoseNodes)
+	return () => {
+		flow(); // first: it takes the object as it stands for the new base
+		clips();
+	};
 }
 
 /** the objects the pose park holds right now @type {string[]} */
@@ -3523,6 +3562,15 @@ const sharedPark = outermostPark(() => {
 	};
 });
 
+/** a step moved the object by hand: a stopped clip's stored pose goes with it (animationPreview.followHand) @param {string} uuid */
+export const noteHandMove = (uuid) => handFollower?.(uuid);
+/** @type {((uuid: string) => void) | null} */
+let handFollower = null;
+/** @param {(uuid: string) => void} fn */
+export function registerHandFollower(fn) {
+	handFollower = fn;
+}
+
 /**
  * An external move (remote peer, undo, align-to-ground) just wrote the intended
  * transform directly to the object — adopt it as the new animation base instead
@@ -3530,9 +3578,11 @@ const sharedPark = outermostPark(() => {
  * @param {string} uuid
  */
 export function notifyExternalMove(uuid) {
+	noteHandMove(uuid);
 	if (!baseState.has(uuid) || suspended.has(uuid)) return;
 	const object = sceneObjects?.getObjectByProperty('uuid', uuid);
-	if (object) baseState.set(uuid, captureBase(object));
+	// `visible` stays the base's: a node that hides the object now is no wish of whoever moved it (setBaseVisible is)
+	if (object) baseState.set(uuid, { ...captureBase(object), visible: baseState.get(uuid).visible });
 }
 
 /**
@@ -3622,6 +3672,7 @@ export const valueTypes = [
 	'gamepadbutton', // 21-E5: pad trigger — the keypress model verbatim
 	'gamepadaxis', // 21-E5: a stick, read LOCALLY (never streamed)
 	'onimpact', // PFX-C: physics impact trigger
+	'onstep', // world sounds: a foot came down
 	'ontear', // a cloth tore: a handle map, __default pulse + torn
 	'onbreak', // a thing broke: a handle map, __default pulse + broken, place
 	'ongrab', // 30b (core-games): a player picked it up
@@ -4841,9 +4892,15 @@ function applyToggleAnim(object, base, anim, data, time, ctx) {
 	if (!door) {
 		// FIRST SIGHT: the saved state, never a replay of old presses (the actionSeenAt rule)
 		const at = Math.max(0, poseIndexOf(poses, data.state));
-		door = { st: { from: null, fromPose: null, to: at, start: -Infinity, end: -Infinity }, seen: { ...stamps }, arrived: null, moving: false, adopted: String(data.state ?? '') };
+		// at rest since now: Auto close counts from this moment
+		door = { st: { from: null, fromPose: null, to: at, start: time, end: time }, seen: { ...stamps }, arrived: null, moving: false, adopted: String(data.state ?? '') };
 		doors.set(anim.id, door);
 		seeActionNode(anim, time);
+	}
+	// midnight passed under a door (the clock starts at 0 again): its last move is from yesterday
+	if (synced && door.st.end - time > 43200) {
+		if (door.arrived !== null && door.arrived === door.st.end) door.arrived -= 86400;
+		door.st = { ...door.st, start: door.st.start - 86400, end: door.st.end - 86400 };
 	}
 	/** @type {{kind: any, t: number, pose?: any}[]} */
 	const events = [];
@@ -4852,7 +4909,7 @@ function applyToggleAnim(object, base, anim, data, time, ctx) {
 			// a LATE JOINER's restored trigger log is history (the door already stands where the
 			// host saved it): it moves nothing and pulses nothing — the shared staleTrigger rule
 			const fresh = !staleTrigger(anim, t);
-			if (fresh && (door.seen[kind] === null || t > /** @type {number} */ (door.seen[kind]))) events.push({ kind, t, ...(kind === 'goto' ? { pose: data.pose } : {}) });
+			if (fresh && (door.seen[kind] === null || stampAfter(t, /** @type {number} */ (door.seen[kind])))) events.push({ kind, t, ...(kind === 'goto' ? { pose: data.pose } : {}) });
 			door.seen[kind] = t;
 		}
 	}
@@ -4863,7 +4920,7 @@ function applyToggleAnim(object, base, anim, data, time, ctx) {
 		door.adopted = savedState;
 		const at = poseIndexOf(poses, savedState);
 		if (at >= 0 && !events.length && !door.moving && at !== door.st.to)
-			door.st = { from: null, fromPose: null, to: at, start: -Infinity, end: -Infinity };
+			door.st = { from: null, fromPose: null, to: at, start: time, end: time };
 	}
 	const enabled = !(data.enabled === false || data.enabled === 0);
 	const autoClose = num(data.autoClose ?? 0);
@@ -4969,10 +5026,35 @@ export function fireObjectImpact(uuid, down, otherUuid = '', speed = down, conta
 		if (reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid) {
 			// 102 M3: where it touched, for a Stamp Decal behind this node (initiator-local)
 			if (contact) contactPlaces.set(node.id, { point: contact.point, normal: contact.normal, other: otherUuid });
-			fireContact(node, otherUuid, uuid);
+			const object = otherUuid ? sceneObjects?.getObjectByProperty('uuid', otherUuid) : null;
+			fireContact(node, otherUuid, uuid, { strength: Math.round(strength * 100) / 100, surface: surfaceOf(object, sceneObjects) || 'stone' });
 		}
 	});
 }
+
+/** the received half of a contact's `hit` (wireValidate checked its shape) @param {string} id @param {any} hit */
+export function noteContactHit(id, hit) {
+	if (Array.isArray(hit) && nodeById(nodes, id)) contactHits.set(id, { strength: hit[0], surface: hit[1] });
+}
+
+/** world sounds: somebody's foot came down. A player's step is told by that player's own device, a character's by the device that
+ * decides for the scene; everybody gets the stamp. @param {{surface: string, kind: string, speed: number, who: string}} s */
+function fireStep(s) {
+	const player = s.who === 'player';
+	if (!player && (s.who.startsWith('player:') || !stepsDecidedHere())) return;
+	const hit = { strength: Math.round(s.speed * 100) / 100, surface: s.surface };
+	for (const node of nodes) {
+		if (node.type !== 'onstep' || (node.data?.who === 'object') === player) continue;
+		if (!player && !reachesObjectSelector(node.id, s.who) && implicitOwnerOf(node) !== s.who) continue;
+		fireContact(node, player ? 'player' : '', player ? '' : s.who, hit);
+	}
+}
+function stepsDecidedHere() {
+	const me = /** @type {any} */ (get(peers))?.peer?.id;
+	const who = kitAuthorityId();
+	return !me || !who || who === me;
+}
+hearSteps(fireStep, () => nodes.some((/** @type {any} */ n) => n.type === 'onstep'));
 
 /**
  * 24-A A2: the last hit each On Hit node ACCEPTED — its value outputs. Runtime state
@@ -7146,6 +7228,7 @@ const RT = {
 	charControl,
 	colliderSpecOf,
 	contactOthers,
+	contactHits,
 	doors,
 	edgesInto,
 	evalNode,
@@ -7163,6 +7246,7 @@ const RT = {
 	gameSettingValue,
 	get,
 	handleStamp,
+	stampAfter,
 	hashString,
 	hitInfo,
 	firedObjectOf, // 102b-flows

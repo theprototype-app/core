@@ -1200,7 +1200,7 @@
 					>
 				{/if}
 				{#if ri && (self || !ri.amAdmin)}
-					<span class="role-badge" data-role={self ? ri.myRole : ri.roleOf(user[0])} title={self ? 'Your role' : 'Their role'}>{self ? ri.myRole : ri.roleOf(user[0])}</span>
+					<span class="role-badge" data-role={self ? ri.myRole : ri.roleOf(user[0])} title={self ? 'Your role in this session' : 'Their role in this session'}>{self ? ri.myRole : ri.roleOf(user[0])}</span>
 				{/if}
 				<!-- 21-F3: play-mode presence. `{@const}` may only be the IMMEDIATE
 					 child of a block, so the mode is resolved in the `{#if}` and
@@ -1231,7 +1231,7 @@
 		</div>
 		<div class="peer-actions">
 		{#if ri && ri.amAdmin && !self}
-			<button type="button" class="role-badge role-btn" data-role={ri.roleOf(user[0])} aria-haspopup="listbox" aria-expanded={roleMenuFor === user[0]} title="Change role" onclick={(e) => toggleRoleMenu(e, user[0])}>{ri.roleOf(user[0])}<Icon name="chevron-down" size={16} class="role-caret" aria-hidden="true" /></button>
+			<button type="button" class="role-badge role-btn" data-role={ri.roleOf(user[0])} aria-haspopup="listbox" aria-expanded={roleMenuFor === user[0]} title="Change role for this session" onclick={(e) => toggleRoleMenu(e, user[0])}>{ri.roleOf(user[0])}<Icon name="chevron-down" size={16} class="role-caret" aria-hidden="true" /></button>
 		{/if}
 		{#if !self && $cameraPreviews[user[0]] && !watchBlockedBy($peerScenes, $currentLevel?.name ?? '', user[0], $sessionHost)}
 			<!-- 16-P5: this peer is looking through a scene camera — you can join.

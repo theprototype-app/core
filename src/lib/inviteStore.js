@@ -12,7 +12,8 @@
 // Plus the agent flag: `&agent` in the boot hash, or `safeStorage.agentApi` (the 55-page
 // switch for tpAgent) — what makes this page say `kind: "agent"` on its dials and roster row.
 import { writable, get } from 'svelte/store';
-import { safeStorage } from './safeStorage.js';
+import { safeStorage, onOtherTab } from './safeStorage.js';
+import { localList } from './localList.js';
 import { userdata } from '../stores/appStore';
 import {
 	newToken,
@@ -23,6 +24,8 @@ import {
 	revokeRecord,
 	nameUse,
 	pruneRecords,
+	joinRecords,
+	KEEP_AFTER_MS,
 	inviteState,
 	dialInvite,
 	parseHashParams,
@@ -156,29 +159,18 @@ export const inviteSheet = writable(/** @type {null | 'agent' | 'person'} */ (nu
 /** "Let AI agents join as guests" — default OFF: an agent dial gets the approval card even
  * when the room admits guests automatically (owner, 2026-10-22). */
 export const agentsAsGuests = writable(safeStorage.getItem(AGENTS_AS_GUESTS_KEY) === 'true');
-agentsAsGuests.subscribe((v) => safeStorage.setItem(AGENTS_AS_GUESTS_KEY, v ? 'true' : 'false'));
+agentsAsGuests.subscribe((v) => {
+	const text = v ? 'true' : 'false';
+	if (safeStorage.getItem(AGENTS_AS_GUESTS_KEY) !== text) safeStorage.setItem(AGENTS_AS_GUESTS_KEY, text);
+});
+onOtherTab([AGENTS_AS_GUESTS_KEY], () => agentsAsGuests.set(safeStorage.getItem(AGENTS_AS_GUESTS_KEY) === 'true'));
 
 // ---------------------------------------------------------------- host: records
 
-/** @returns {InviteRecord[]} */
-function loadRecords() {
-	try {
-		const raw = safeStorage.getItem(STORE_KEY);
-		return raw ? pruneRecords(JSON.parse(raw)) : [];
-	} catch {
-		return [];
-	}
-}
-
-/** every invite this device minted that Users still lists @type {import('svelte/store').Writable<InviteRecord[]>} */
-export const invites = writable(loadRecords());
-invites.subscribe((list) => {
-	try {
-		safeStorage.setItem(STORE_KEY, JSON.stringify(list));
-	} catch {
-		/* safeStorage already degrades per key */
-	}
-});
+/** every invite this device minted that Users still lists. One list for every tab of this browser (localList.js): a
+ * revoke or a removal in one tab holds in all of them, and `sync()` looks at what is stored before a dial is judged
+ * @type {import('svelte/store').Writable<InviteRecord[]> & {sync: () => void}} */
+export const invites = localList({ key: STORE_KEY, join: joinRecords, clean: pruneRecords, keepGoneMs: 3 * KEEP_AFTER_MS, onRemote: () => notify() });
 
 /** tokens minted in THIS tab, so the sheet can copy a link again (never persisted) @type {Map<string, string>} */
 const tokens = new Map();
@@ -202,7 +194,7 @@ export function onInvitesChange(fn) {
 
 /** @param {(list: InviteRecord[]) => InviteRecord[]} fn */
 function updateRecords(fn) {
-	invites.update((list) => pruneRecords(fn(list)));
+	invites.update(fn);
 	notify();
 }
 
@@ -255,6 +247,7 @@ function writeMints(list) {
 
 /** 71 AS4: may this device mint one more invite now? (the sheet asks before it offers Create) @param {number} [now] */
 export function mayCreateInvite(now = Date.now()) {
+	invites.sync();
 	return mintVerdict(get(invites), readMints(), now);
 }
 
@@ -321,6 +314,7 @@ export const joinedVia = (peerId) => joinedHow.get(String(peerId || '').toLowerC
 export function verifyInviteDial(peerId, meta, hostId, who = {}) {
 	const id = String(peerId || '').toLowerCase();
 	if (who.kind === 'agent') dialKinds.set(id, 'agent');
+	invites.sync(); // the list as it is now, in every tab
 	const res = checkInvite(get(invites), meta, id, hostId);
 	// 71 AS4: a failed proof goes to the collapsed row (never a card). A bad proof for an invite this host
 	// holds is COUNTED: past the limit invite joins pause, and failed dials meanwhile hear 'paused'. A dial
@@ -370,6 +364,7 @@ export function grantFromReview(peerId, hostId) {
 	const id = String(peerId || '').toLowerCase();
 	const dial = failedDials.get(id);
 	if (!dial || !dial.inviteId) return null;
+	invites.sync();
 	const record = get(invites).find((r) => r.id === dial.inviteId);
 	const role = reviewInviteRole(record, dial.meta, id, hostId, dial.at);
 	if (!role || !record) return null;
@@ -510,6 +505,7 @@ export function noteAdmittedLeft(peerId) {
 /** Does this invite still stand for the people who came in by it: listed, not revoked, not expired (all uses spent
  * still stands). @param {string} id @param {number} [now] */
 export function inviteStillGood(id, now = Date.now()) {
+	invites.sync(); // a relink asks this: the list as it is now
 	const record = get(invites).find((r) => r.id === id);
 	if (!record) return false;
 	const state = inviteState(record, now);
@@ -524,20 +520,9 @@ export function inviteIdOf(peerId) {
 // fill "used by <name>" in when a joiner's profile name arrives
 userdata.subscribe((rows) => {
 	if (!Array.isArray(rows) || !get(invites).length) return;
-	let changed = false;
-	const next = get(invites).map((r) => {
-		let out = r;
-		for (const row of rows) {
-			if (!Array.isArray(row) || !row[1]) continue;
-			const named = nameUse(out, row[0], row[1]);
-			if (named !== out) {
-				out = named;
-				changed = true;
-			}
-		}
-		return out;
-	});
-	if (changed) invites.set(next);
+	const named = (/** @type {InviteRecord} */ r) => rows.reduce((out, row) => (Array.isArray(row) && row[1] ? nameUse(out, row[0], row[1]) : out), r);
+	// `update` looks at the stored list first and tells the listeners what it finds there
+	if (get(invites).some((r) => named(r) !== r)) invites.update((list) => list.map(named));
 });
 
 // ---------------------------------------------------------------- joiner

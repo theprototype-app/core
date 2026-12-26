@@ -13,12 +13,13 @@ import { shadowTier } from '../environment';
 import { arraysChanged } from '../arrayTick.js';
 import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
 import { hairOf, hairNumbers } from './hairCore.js';
+import { NO_MAP, handUniforms, waysOf } from './hairMapShader.js';
 import { HAIR_DECL, HAIR_VERTEX, hairFragment } from './hairShader.js';
 import { furOf, paintedCoat } from '../fur/furCore.js';
 import { bareParts } from '../fur/furParts.js';
 import { drawNape, napePicture } from './hairNape.js';
-import { LONGEST, growHair, strandKey, headFrame, HEADS } from './hairStrands.js';
-import { cutOf } from './strandsCore.js';
+import { LONGEST, growHair, another, strandKey, headFrame, HEADS } from './hairStrands.js';
+import { cutOf, POINTS } from './strandsCore.js';
 import { strandsLine } from './hairCore.js';
 
 const ID = 'hair';
@@ -29,6 +30,26 @@ const heads = new Map();
 
 /** fur grows by its own rules (fur/furRuntime.js); here it is the painted coat under it @type {any} */
 let fur;
+
+/** colours by hand (hairMapLook.js), there once a record has some @type {any} */
+let hands;
+/** @param {any} u @param {any} holder @param {import('./hairCore.js').Hair} h */
+function byHand(u, holder, h) {
+	if (h.map) hands ??= import('./hairMapLook.js').then((m) => ((hands = m), arraysChanged()), () => (hands = null));
+	const look = hands?.mapLook?.(holder, h.map);
+	u.hrMap.value = look?.texture ?? NO_MAP;
+	u.hrMapAt.value.set(look ? 1 : 0, look?.at ?? 0.5, u.hrMapAt.value.z);
+}
+/** a stroke is about to be drawn: its first dab waits for nothing */
+export const readyHands = async () => void (hands = await import('./hairMapLook.js'));
+
+/** What a brush over an object's hair looks at: of each of its meshes the world to the ways out from the middle of the head, the head's
+ * size in those, how far down hair grows, and its guides (so many points each) if it has strands here. @param {any} holder @param {number} at the map's own middle */
+export const hairToBrush = (holder, at) =>
+	[...meshes].filter(([, e]) => e.source === holder).map(([mesh, { u }]) => {
+		const e = heads.get(mesh), frame = headFrame(mesh, holder); // (it brings the holder's place up to date)
+		return { mesh, ways: waysOf(u, at).multiply(frame.premultiply(holder.matrixWorld).invert()), tall: u.hrSpan.value.y, cover: Math.max(u.hrCap.value.x, 0.05), guides: (e?.old ?? e?.grown)?.guides() ?? null, points: POINTS };
+	});
 
 /** @param {any} m */
 const canBeHair = (m) => m?.type === 'MeshStandardMaterial' || m?.type === 'MeshPhysicalMaterial';
@@ -126,9 +147,12 @@ export function scanHair(root) {
 					hrSide: { value: new THREE.Vector3(1, 0, 0) },
 					hrMid: { value: new THREE.Vector3() },
 					hrBare: { value: 0 },
+					...handUniforms(),
 					hrNapeMap: { value: napePicture() },
 					// how wet its strands are now: the Cinematic scalp has no other way to know
-					hrSoak: { get value() { return /** @type {any} */ (heads.get(o)?.grown?.mesh)?.strandUniforms.hsWet.value ?? 0; } }
+					hrSoak: { get value() { return /** @type {any} */ (heads.get(o)?.grown?.mesh)?.strandUniforms.hsWet.value ?? 0; } },
+					// its strands' mark for the corner shadows (hairShader.js hairFragment)
+					hrMark: { get value() { return fine.marks ? (/** @type {any} */ (heads.get(o)?.grown?.mesh)?.strandUniforms.hsMark.value ?? 1) : 1; } }
 				};
 				e = { u, low, geometry: o.geometry, source: holder };
 				measure(o, holder, u);
@@ -136,6 +160,7 @@ export function scanHair(root) {
 			}
 			const shade = e.u.hrCap.value.w; // its coat's own to say (furRuntime.js)
 			write(e.u, (!coat && drawnAs(heads.get(o), hair)) || hair);
+			byHand(e.u, holder, hair);
 			const on = heads.get(o);
 			(on?.old ?? on?.grown)?.shade(e.u); // the hair that is on the head now
 			if (coat && shade < 0.5) e.u.hrCap.value.w = shade;
@@ -324,8 +349,6 @@ export function strandsNote(root, uuid) {
 let growing = new Set();
 /** are strands drawn on it: its own, or those it had until the new ones can be drawn? @param {any} e */
 const covered = (e) => !!e?.grown && (e.grown.stands() || !!e.old);
-/** another cut, not a slider of the same one: hair of the one never takes the shape of the other @param {any} a @param {any} b */
-const another = (a, b) => cutOf(a) !== cutOf(b) && strandKey(a, 'pc', 1) !== strandKey(b, 'pc', 1);
 /** another cut that was picked: it brings more than one number, a slider that comes to another cut brings one @param {any} a @param {any} b */
 const tapped = (a, b) => another(a, b) && Object.keys(b).filter((k) => typeof b[k] === 'number' && a[k] !== b[k]).length > 1;
 /** the record of the hair that is on the head now, while that of another cut is still to be drawn @param {any} e @param {any} hair */

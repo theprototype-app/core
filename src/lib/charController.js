@@ -610,7 +610,7 @@ export function startLift(world, collider, centre, offset, flags, groups, solid)
 
 /** The scene's flat floor: the ground plane's height, or 0 when it is switched off. A
  * walker that can fall for ever is not a feature. @returns {number} */
-function floorHeight() {
+export function floorHeight() {
 	const ground = get(scenePhysicsGround);
 	return ground?.enabled ? Number(ground.height ?? 0) || 0 : 0;
 }

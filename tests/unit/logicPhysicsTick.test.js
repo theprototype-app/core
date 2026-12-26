@@ -144,7 +144,7 @@ describe('Physics family: what a node writes onto a body lives in the definition
 
 describe('Logic + Music: a derived (scheduled) stamp lives on the definition', () => {
 	const sched = (/** @type {string} */ t) => /** @type {any} */ (nodeScheduleOf(t));
-	const rt = { num: Number, handleStamp: vi.fn(() => null) };
+	const rt = { num: Number, stampAfter: (/** @type {number} */ a, /** @type {number} */ b) => a > b, handleStamp: vi.fn(() => null) };
 
 	it('Delay, Sequence, On Beat, Euclid and On Lightning are the scheduled types; the runtime keeps no compare of them', () => {
 		expect(coreScheduledTypes().sort()).toEqual(['delay', 'euclid', 'onbeat', 'onlightning', 'sequence']);

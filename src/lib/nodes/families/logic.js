@@ -341,7 +341,7 @@ export default {
 				const base =
 					setT === null && resetT === null
 						? !!d.initial
-						: (setT ?? -Infinity) >= (resetT ?? -Infinity); // a same-millisecond tie reads as SET
+						: setT !== null && (resetT === null || !rt.stampAfter(resetT, setT)); // a same-millisecond tie reads as SET
 				// toggle PARITY is the half a stamp cannot carry (a stamp is not a count), so it
 				// is counted in applyNodeTrigger - the counter precedent - and CLEARED there by
 				// any set/reset, which is what lets the two halves compose instead of fighting.
@@ -367,7 +367,7 @@ export default {
 			schedule: {
 				at(node, handle, inT, ctx, seen, rt) {
 					const cancelT = rt.handleStamp(node, 'cancel', ctx, seen);
-					if (cancelT !== null && cancelT >= inT) return null;
+					if (cancelT !== null && !rt.stampAfter(inT, cancelT)) return null;
 					return inT + Math.max(0, rt.num(node.data?.seconds ?? 1));
 				}
 			},
@@ -508,7 +508,7 @@ export default {
 			type: 'timer', label: 'Timer', defaults: { delay: 1, a: 0 },
 			sockets: { out: 'number', in: { a: 'number' } },
 			card: 'TimerNode',
-			eval(node, { d, allEdges, allNodes, time, ctx }, rt) {
+			eval(node, { d, allEdges, allNodes, time, ctx, seen }, rt) {
 				// delay line: re-evaluate the wired input at a clock-shifted time
 				const delay = rt.num(d.delay ?? 1);
 				const edge = rt.edgesInto(allEdges, node.id).find((e) => e.targetHandle === 'a');
@@ -518,7 +518,8 @@ export default {
 						allNodes,
 						allEdges,
 						time - delay,
-						new Set([node.id]),
+						// what feeds it is read at another time, so only the Timers passed on the way count as a loop
+						new Set([...seen].filter((id) => rt.nodeById(allNodes, id)?.type === 'timer')),
 						ctx
 					);
 					return v !== undefined ? v : rt.num(d.a ?? 0);

@@ -42,10 +42,13 @@ import {
 	closeSelectionInspector,
 	specatorMode,
 	showToast,
+	showInfoToast,
 	toggleExpand
 } from '../stores/appStore';
-import { canEditObject, warnViewerReadOnly, draftUuids, clearInboundDraftFlags } from './objectPermissions';
+import { UNGROUP_WORDS } from './partKeys.js';
+import { refusePart, withoutParts, canEditObject, warnViewerReadOnly, draftUuids, draftsChanged, clearInboundDraftFlags } from './objectPermissions';
 import { lockMessage, dropMyLocks, heldByOther, heldOf, myLocks, lockedView as lockedViewStore, busyHooks } from './lockHeld'; // 80a K3 / K4 (busyHooks: plan 90 A2)
+import { noteDeleted } from './lockDeleted';
 import { lockOnEdit, editLocksToDrop } from './lockMode'; // 80a K15
 import { isAgentPinned } from './agentLocks.js'; // 113-consent row 6
 import { stripEditOverlays, isEditOverlay } from './editOverlays';
@@ -82,6 +85,8 @@ import('./flowGraphs').then((m) => (graphModule = m));
 import('./shaderGraph').then((m) => (shaderModule = m));
 // 23-A4: the cables internal to a duplicated set ride onto the copies
 import('./audioPatch').then((m) => (patchModule = m));
+/** a copied rigged model gets its own file, clips and mixer @type {any} */ let importsModule = null;
+import('./animatedImports').then((m) => (importsModule = m));
 
 /**
  * 23-A4: old uuid -> new uuid for every node of a duplicated tree, so a cable
@@ -623,9 +628,24 @@ registerPresenceSelection((uuid, on, held) => {
 	return false;
 });
 
+/** the ids a delete may take: a part of a rigged model stays, or goes with its model @param {string[]} uuids */
+function deletable(uuids) {
+	const group = get(objectsGroup);
+	/** @type {Map<any, string>} */
+	const held = new Map();
+	for (const uuid of uuids) {
+		const object = group?.getObjectByProperty('uuid', uuid);
+		if (object) held.set(object, uuid);
+	}
+	const kept = new Set(withoutParts([...held.keys()]));
+	const out = new Set([...held].filter(([object]) => !kept.has(object)).map(([, uuid]) => uuid));
+	return out.size ? uuids.filter((uuid) => !out.has(uuid)) : uuids;
+}
+
 /** Delete the whole selection (context menu / Delete key) */
 /** Delete a specific set of objects by uuid (replicated + undoable). @param {string[]} uuids */
 export function deleteObjectsByUuid(uuids) {
+	uuids = deletable(uuids);
 	if (!uuids.length) return 0;
 	// 107 (scout): deleting SOME objects keeps the rest of the selection (it used to clear all of it). The gizmo
 	// lets go first (it may hold a doomed object); what is still in the scene afterwards is selected again.
@@ -646,6 +666,7 @@ export function deleteObjectsByUuid(uuids) {
 			const object = group?.getObjectByProperty('uuid', uuid);
 			if (!object) continue;
 			recordObjectPresence('delete', object, { selected: wasSelected.has(uuid), held: wasHeld.has(uuid) });
+			noteDeleted(object);
 			object.parent?.remove(object);
 			if (peer) peer.send({ type: 'delete', uuid, peerId: peer.peer.id });
 		}
@@ -669,6 +690,7 @@ export function deleteSelection() {
 
 /** the person's delete of these objects, with the Undo offer (see deleteSelection) @param {string[]} uuids */
 function deleteWithUndo(uuids) {
+	uuids = deletable(uuids);
 	if (!uuids.length) return 0;
 	const group = get(objectsGroup);
 	const first = group?.getObjectByProperty('uuid', uuids[0]);
@@ -697,7 +719,7 @@ function deleteWithUndo(uuids) {
  * Used by the viewport menu Delete + the Delete/Backspace shortcut.
  */
 export function requestDeleteSelection() {
-	const uuids = selectionUuids();
+	const uuids = deletable(selectionUuids()); // a part is refused before the question, not after it
 	if (!uuids.length) return;
 	const group = get(objectsGroup);
 	if (uuids.length === 1) {
@@ -714,7 +736,7 @@ export function requestDeleteSelection() {
 			return;
 		}
 	}
-	deleteSelection();
+	deleteWithUndo(uuids);
 }
 
 /**
@@ -744,6 +766,29 @@ function collectTree(object, list = []) {
 	list.push(object);
 	object.children.forEach((/** @type {any} */ child) => collectTree(child, list));
 	return list;
+}
+
+/**
+ * A copy of a tree, and which node is the copy of which. `clone(true)` leaves a skinned mesh on the ORIGINAL's bones, so
+ * a copied character was drawn where the first one stood: here each skeleton whose bones are in the tree is made again
+ * from the copied bones (pieces that shared one still do).
+ * @param {any} source @returns {{clone: any, twins: Map<any, any>}}
+ */
+function cloneTree(source) {
+	const clone = source.clone(true);
+	const from = collectTree(source);
+	const to = collectTree(clone);
+	/** @type {Map<any, any>} */
+	const twins = new Map(from.length === to.length ? from.map((node, i) => [node, to[i]]) : [[source, clone]]);
+	/** @type {Map<any, any>} */
+	const skeletons = new Map();
+	for (const [node, twin] of twins) {
+		const own = node.isSkinnedMesh ? node.skeleton : null;
+		if (!own?.bones?.some((/** @type {any} */ b) => twins.has(b))) continue; // a part copied without its bones keeps them
+		if (!skeletons.has(own)) skeletons.set(own, new THREE.Skeleton(own.bones.map((/** @type {any} */ b) => twins.get(b) ?? b), own.boneInverses.map((/** @type {any} */ m) => m.clone())));
+		twin.skeleton = skeletons.get(own);
+	}
+	return { clone, twins };
 }
 
 /**
@@ -834,7 +879,7 @@ export function duplicateObject(uuid, options = {}) {
 		showToast('Nothing selected to duplicate');
 		return null;
 	}
-	const clone = source.clone(true);
+	const { clone, twins } = cloneTree(source);
 	// `clone(true)` copies CHILDREN, and the mesh-edit wireframe is one of them —
 	// duplicating the object you are editing handed the copy a frozen wireframe
 	// that no session owns (they stack up: the reported file had two on one mesh).
@@ -862,6 +907,8 @@ export function duplicateObject(uuid, options = {}) {
 	}
 	if (options.transient) markTransient(clone, source.uuid);
 	source.parent.add(clone);
+	if (draftUuids().has(source.uuid)) draftsChanged(); // the copy is a draft too, before anything is said about it
+	importsModule?.copyAnimatedImports(twins);
 	pokeScene();
 
 	/** @type {any} */
@@ -967,7 +1014,7 @@ export function applyRemoteDuplicate(sourceUuid, uuids, name, pos, transient = f
 	if (!source) return;
 	// a draft is only on this device: a peer has no copy of it to duplicate
 	if (draftUuids().has(sourceUuid)) return;
-	const clone = source.clone(true);
+	const { clone, twins } = cloneTree(source);
 	stripEditOverlays(clone); // see duplicateObject: the index walk below counts nodes
 	// a draft inside the source stays ours: the copy is shared, so it is made without it (the sender's
 	// copy has no draft of ours either, so the uuids still line up node for node)
@@ -988,6 +1035,7 @@ export function applyRemoteDuplicate(sourceUuid, uuids, name, pos, transient = f
 	clone.position.fromArray(pos);
 	if (transient) markTransient(clone, sourceUuid);
 	source.parent.add(clone);
+	importsModule?.copyAnimatedImports(twins);
 	pokeScene();
 }
 
@@ -1022,7 +1070,7 @@ registerHistoryKind('props', (entry, state) => {
 	// blocks that are one userData key and ride a kind of the same name; whatever draws them re-reads on the poke below:
 	// a particle emitter (PFX-A), water, bubbles and a pour (36-water), an object's own wetness, a hair look, camera settings
 	// (16-P5), a section cut, a device's document (23-A3), click-through (30 P2), an LOD group (33)
-	for (const k of ['particles', 'water', 'bubbles', 'wet', 'pour', 'hair', 'fur', 'camera', 'sectionCut', 'device', 'pick', 'lod'])
+	for (const k of ['particles', 'water', 'bubbles', 'wet', 'pour', 'hair', 'fur', 'camera', 'sectionCut', 'device', 'pick', 'lod', 'surface'])
 		if (k in state) {
 			if (state[k]) object.userData[k] = state[k];
 			else delete object.userData[k];
@@ -1202,7 +1250,7 @@ export function setPickThrough(uuid, on) {
 export function toggleObjectVisibility(uuid) {
 	const group = get(objectsGroup);
 	const object = group?.getObjectByProperty('uuid', uuid);
-	if (!object) return;
+	if (!object || refusePart(object)) return;
 	recordEntry({
 		kind: 'props',
 		uuid: uuid,
@@ -1222,7 +1270,7 @@ export function toggleObjectVisibility(uuid) {
 export function renameObject(uuid, name) {
 	const group = get(objectsGroup);
 	const object = group?.getObjectByProperty('uuid', uuid);
-	if (!object || !name) return;
+	if (!object || !name || refusePart(object)) return;
 	if (object.name !== name)
 		recordEntry({ kind: 'props', uuid: uuid, before: { name: object.name }, after: { name: name } });
 	object.name = name;
@@ -1230,6 +1278,16 @@ export function renameObject(uuid, name) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (peer) peer.send({ type: 'name', uuid: uuid, name: name });
+}
+
+/**
+ * The rigged model `object` is, or is a part of: null for anything else. Such a model is saved and sent as its FILE, so an
+ * object put under it would be in no save and reach nobody who joins later.
+ * @param {any} object @returns {any}
+ */
+export function riggedModelOf(object) {
+	for (let o = object; o; o = o.parent) if (importsModule?.hasAnimatedImport(o.uuid)) return o;
+	return null;
 }
 
 /**
@@ -1242,12 +1300,14 @@ export function renameObject(uuid, name) {
 export function moveObjectToGroup(uuid, target, opts = /** @type {{anyParent?: boolean}} */ ({})) {
 	const group = get(objectsGroup);
 	const object = group?.getObjectByProperty('uuid', uuid);
-	if (!object) return;
+	if (!object || refusePart(object)) return;
 	/** @type {any} */
 	const peer = get(peers);
 	const fromParent = object.parent === group ? 'root' : object.parent?.uuid;
 
 	if (target === 'root') {
+		// out of everything: it lets go of the model it follows too
+		if (object.userData?.attachTo) importsModule?.attachToSocket(uuid, null, null);
 		while (object.parent && object.parent !== group) {
 			const destination = object.parent.parent;
 			if (peer) peer.send({ type: 'group', uuid: uuid, group: 'up' });
@@ -1269,6 +1329,16 @@ export function moveObjectToGroup(uuid, target, opts = /** @type {{anyParent?: b
 		while (ancestor) {
 			if (ancestor === object) return;
 			ancestor = ancestor.parent;
+		}
+		// onto a rigged model or one of its bones: it follows that part (Attach to Socket) and stays an object of its own,
+		// which is saved, sent and undone like any other
+		const model = riggedModelOf(destination);
+		if (model && riggedModelOf(object) !== model) {
+			let part = destination;
+			while (part !== model && !part.name) part = part.parent;
+			if (importsModule.attachToSocket(uuid, model.uuid, part === model ? '' : part.name))
+				showToast('"' + (object.name || 'The object') + '" follows "' + (part.name || 'the model') + '" now. Drag it to the top level of the list to let go.');
+			return;
 		}
 		toggleExpand.set(destination.uuid);
 		if (peer) peer.send({ type: 'group', uuid: uuid, group: destination.uuid });
@@ -1311,12 +1381,14 @@ export function moveObjectsToParent(uuids, target) {
 	const group = get(objectsGroup);
 	const destination = target === 'root' ? group : group?.getObjectByProperty('uuid', target);
 	if (!group || !destination) return 0;
-	const movable = uuids.filter((uuid) => {
+	let movable = uuids.filter((uuid) => {
 		const object = group.getObjectByProperty('uuid', uuid);
-		if (!object || object === destination || object.parent === destination) return false;
+		if (!object || object === destination || (object.parent === destination && !(target === 'root' && object.userData?.attachTo))) return false;
 		for (let up = destination; up; up = up.parent) if (up === object) return false; // into itself
 		return canEditObject(object);
 	});
+	const kept = new Set(withoutParts(movable.map((uuid) => group.getObjectByProperty('uuid', uuid))).map((o) => o.uuid));
+	movable = movable.filter((uuid) => kept.has(uuid));
 	if (!movable.length) return 0;
 	const many = movable.length > 1;
 	if (many) beginHistoryBatch();
@@ -1335,12 +1407,17 @@ export function moveObjectsToParent(uuids, target) {
  * Ungroup (216): move every child up to the group's parent (world transform kept
  * via moveObjectToGroup 'up', which replicates + records undo per child), then
  * delete the now-empty group. Peers apply the child moves BEFORE the delete, so
- * children survive. @param {string} groupUuid @returns {boolean}
+ * children survive. A rigged model is refused: its parts have other ids on every page, so the moves would name
+ * nothing there and the delete would take the whole figure. @param {string} groupUuid @returns {boolean}
  */
 export function ungroupObject(groupUuid) {
 	const root = get(objectsGroup);
 	const grp = root?.getObjectByProperty('uuid', groupUuid);
-	if (!grp || grp.type !== 'Group') return false;
+	if (!grp || grp.type !== 'Group' || refusePart(grp)) return false;
+	if (importsModule?.hasAnimatedImport(groupUuid)) {
+		showInfoToast('model-ungroup', UNGROUP_WORDS);
+		return false;
+	}
 	const children = [...grp.children]; // snapshot: attach() mutates .children
 	// 15-G: one undo step, not N+1 (a move per child plus the group delete)
 	beginHistoryBatch();
@@ -1360,13 +1437,12 @@ export function ungroupObject(groupUuid) {
  * in a single step. Returns the new group's uuid (or null if <2 selected).
  */
 export function groupSelection() {
-	const uuids = selectionUuids();
+	let uuids = selectionUuids();
 	if (uuids.length < 2) return null;
 	const group = get(objectsGroup);
-	const members = uuids
-		.map((uuid) => group?.getObjectByProperty('uuid', uuid))
-		.filter(Boolean);
+	const members = withoutParts(uuids.map((uuid) => group?.getObjectByProperty('uuid', uuid)).filter(Boolean));
 	if (members.length < 2) return null;
+	uuids = members.map((o) => o.uuid);
 
 	// centroid of members in world space → the group's pivot
 	const centroid = new THREE.Vector3();

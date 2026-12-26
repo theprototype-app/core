@@ -25,6 +25,7 @@ import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '../history
 import { lockSkip } from './lockNote.js';
 import { RIG_KINDS, RIG_MAX_PER_CALL } from './rigTools.js';
 import { planWalk } from '../rig/walkPreset.js';
+import { followsOf } from '../rig/halfMark.js';
 import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 
 /** tool kind → stored kind */
@@ -117,7 +118,7 @@ export function partsOf(o) {
 	const parts = [];
 	const seen = new Set();
 	o?.traverse?.((/** @type {any} */ n) => {
-		if (n === o || !n.name || seen.has(n.name) || isHelper(n)) return;
+		if (n === o || !n.name || seen.has(n.name) || isHelper(n) || followsOf(n)) return;
 		seen.add(n.name);
 		(n.isBone ? bones : parts).push(n.name);
 	});
@@ -637,12 +638,14 @@ function remove(args, group) {
 	/** @type {any[]} */
 	const removed = [];
 	for (const { owner, list } of ownersUnder(node, group)) {
-		// ownersUnder already scoped `list` to this object and its parts, so `all` drops every entry in it
+		// `list` is what belongs to this object and its parts, so `all` drops every entry in it. A model keeps the
+		// entries of ALL its bones on its root: what is written back is the owner's whole list without the dropped ones
 		const drop = list.filter((c) => (ids.length ? ids.includes(c.id) : partNode ? nodeIn(owner, c.bone) === partNode : true));
 		if (!drop.length) continue;
 		const locked = lockSkip(owner.uuid, owner);
 		if (locked) return { error: 'nothing was removed: ' + locked };
-		work.set(owner.uuid, { owner, list: list.filter((c) => !drop.includes(c)) });
+		const gone = new Set(drop.map((c) => c.id));
+		work.set(owner.uuid, { owner, list: normalizeConstraints(owner.userData?.constraints).filter((c) => !gone.has(c.id)) });
 		for (const c of drop) removed.push({ ...objectWords(group, owner), id: c.id, kind: toolKind(c), ...(c.bone ? { part: c.bone } : {}) });
 	}
 	const missing = ids.filter((/** @type {string} */ id) => !removed.some((r) => r.id === id));

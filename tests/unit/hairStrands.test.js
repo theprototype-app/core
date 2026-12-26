@@ -1,18 +1,20 @@
 // @ts-nocheck: plain fixtures
 // Long hair: where it grows, the guides' motion (length kept, off the head, wind, wet), and the strands' shader on three's own.
+import * as MAPS from '../../src/lib/hair/hairMapShader.js';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { parseAst } from 'rolldown/parseAst';
 import { describe, it, expect, vi } from 'vitest';
 import * as THREE from 'three';
-import { POINTS, randomOf, scatterRoots, pickGuides, nearestThree, fieldOf, fieldAt, hairline, combAt, partingAt, fadeAt, cropFalls, laid, turnIn, locksOf, hairOfLock, cutOf, CUTS, crownAt, guidesOf, findNear, NEAR, combGuides, stepGuides, holdWhenWet, SOAKED_UNTIL, seenSoaked, seenClumped, SOAKED } from '../../src/lib/hair/strandsCore.js';
+import { POINTS, randomOf, scatterRoots, pickGuides, nearestThree, fieldOf, skullOf, curledAt, asCurled, windOf, fieldAt, hairline, combAt, partingAt, fadeAt, cropFalls, laid, turnIn, locksOf, hairOfLock, cutOf, CUTS, crownAt, guidesOf, findNear, NEAR, combGuides, stepGuides, holdWhenWet, SOAKED_UNTIL, seenSoaked, seenClumped, SOAKED } from '../../src/lib/hair/strandsCore.js';
 import { strandFragment, strandVertex, phoneFragment, phoneVertex } from '../../src/lib/hair/hairShader.js';
 import { wetCurlsVertex, wetCurlsFragment } from '../../src/lib/hair/wetCurls.js';
-import { snapped, bringAlong, clumpLeaders, growHair, lockLeaders, WAVY, wetRow, KEPT, rowsKept } from '../../src/lib/hair/hairStrands.js';
+import { another, strandKey, snapped, bringAlong, clumpLeaders, growHair, lockLeaders, WAVY, wetRow, KEPT, rowsKept } from '../../src/lib/hair/hairStrands.js';
 import { PACK, fringeOf } from '../../src/lib/hair/hairFringe.js';
 import { countAt } from '../../src/lib/hair/hairCount.js';
 import { hairOf, hairStyleOf, hairPresetOf, HAIR_STYLES } from '../../src/lib/hair/hairCore.js';
 import { runFilmClock } from '../../src/lib/filmClock.js';
+import { fine as finePicture } from '../../src/lib/render/view.js';
 import { motionPref } from '../../src/lib/motion.js';
 import { needWind, setSceneWind } from '../../src/lib/wind/windField.js';
 
@@ -72,6 +74,27 @@ describe('a head scaled unevenly', () => {
 			return at(0).distanceTo(at(POINTS - 1)) / long;
 		});
 		expect(Math.min(...straight)).toBeGreaterThan(0.97);
+	});
+});
+
+describe('soft hairs over hair that is marked for the corner shadows', () => {
+	it("a crop's leave the mark in alpha as it is, a bob's blend as ever, and so does a crop without marks", () => {
+		const draw = (cut, marks) => {
+			const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 32, 24), new THREE.MeshStandardMaterial());
+			const grown = growHair(m, m, hairOf({ ...HAIR_STYLES.find((s) => s.value === cut)?.hair }), 'pc', 1);
+			const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+			camera.position.z = 3;
+			camera.updateMatrixWorld(true);
+			finePicture.marks = marks;
+			grown.mesh.onBeforeRender({ getRenderTarget: () => ({ height: 1000, samples: 4 }) }, new THREE.Scene(), camera);
+			finePicture.marks = false;
+			const { material } = grown.mesh.children.find((o) => o.name === 'hair-fringe');
+			return [material.blending, material.blendSrcAlpha, material.blendDstAlpha, material.blendSrc, material.blendDst];
+		};
+		const usual = [THREE.NormalBlending, null, null, THREE.SrcAlphaFactor, THREE.OneMinusSrcAlphaFactor];
+		expect(draw('short', true)).toEqual([THREE.CustomBlending, THREE.ZeroFactor, THREE.OneFactor, THREE.SrcAlphaFactor, THREE.OneMinusSrcAlphaFactor]);
+		expect(draw('short', false)).toEqual(usual);
+		expect(draw('bob', true)).toEqual(usual);
 	});
 });
 
@@ -848,7 +871,7 @@ describe('the strands', () => {
 		const bare = createRequire(import.meta.url)('../../scripts/glsl-comments.cjs').stripShaderComments(file, '/app/src/lib/hair/hairShader.js', (/** @type {string} */ text) => parseAst(text));
 		expect(bare.removed).toBeGreaterThan(1000);
 		const code = bare.code.replace(/^import .*$/gm, '').replace(/^export (const|function)/gm, '$1');
-		const built = new Function('ShaderChunk', code + '\nreturn { phoneVertex, phoneFragment };')(THREE.ShaderChunk);
+		const built = new Function('ShaderChunk', ...Object.keys(MAPS), code + '\nreturn { phoneVertex, phoneFragment };')(THREE.ShaderChunk, ...Object.values(MAPS));
 		for (const from of [{ phoneVertex, phoneFragment }, built])
 			for (const wet of [false, true])
 				for (const text of [from.phoneVertex(THREE.ShaderLib.physical.vertexShader, { wet, sleek: true }), from.phoneFragment(THREE.ShaderLib.physical.fragmentShader, { wet })]) {
@@ -1304,5 +1327,79 @@ describe('a head set round in one step', () => {
 		const before = local(points, from);
 		bringAlong(points, from, to);
 		local(points, to).forEach((v, k) => expect(v.distanceTo(before[k]), `${k}`).toBeLessThan(1e-5));
+	});
+});
+
+describe('the curl slider', () => {
+	const style = (name, more = {}) => hairOf({ ...HAIR_STYLES.find((s) => s.value === name).hair, color: '#402010', ...more });
+	const head = () => {
+		const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 32, 24), new THREE.MeshStandardMaterial());
+		m.updateMatrixWorld(true);
+		return m;
+	};
+	it('goes from the straight cut to curls without a jump, and every style is all the one or all the other', () => {
+		expect(['bob', 'long', 'curly', 'short', 'spiky'].map((s) => curledAt(style(s)))).toEqual([0, 0, 1, 0, 0]);
+		for (const name of ['bob', 'long'])
+			for (const of of [(c) => CUTS[c].wave, (c) => CUTS[c].taper, (c) => CUTS[c].short]) {
+				const all = Array.from({ length: 101 }, (_, i) => asCurled(style(name, { curl: i / 100 }), of));
+				const whole = Math.abs(all[100] - all[0]);
+				for (let i = 1; i <= 100; i++) expect(Math.abs(all[i] - all[i - 1])).toBeLessThanOrEqual(whole * 0.031 + 1e-9);
+			}
+	});
+	it('dragged past the middle it is no other cut; a style that is picked is', () => {
+		expect(another(style('long', { curl: 0.49 }), style('long', { curl: 0.51 }))).toBe(false);
+		expect(another(style('bob', { curl: 0.49 }), style('bob', { curl: 0.51 }))).toBe(false);
+		expect(another(style('long'), style('curly'))).toBe(true);
+		expect(another(style('bob'), style('curly'))).toBe(true);
+		expect(another(style('curly'), style('short'))).toBe(true);
+	});
+	it('a bob as it comes does not mind the head, so it stays the picture it was; more curl and long hair do', () => {
+		const minds = (h) => growHair(...[head()].flatMap((m) => [m, m]), h, 'phone', 1).mesh.strandUniforms.hsSkullWide.value.w;
+		expect(['bob', 'long', 'curly'].map((s) => minds(style(s, { density: 0.1 })))).toEqual([0, 1, 1]);
+		expect(minds(style('bob', { density: 0.1, curl: 0.1 }))).toBeCloseTo(0.5, 6);
+		expect(minds(style('bob', { density: 0.1, curl: 0.15 }))).toBe(1);
+	});
+	it('two locks curl unlike each other only from a curl of 0.75 on', () => {
+		const uneven = (curl) => growHair(...[head()].flatMap((m) => [m, m]), style('curly', { density: 0.1, curl }), 'phone', 1).mesh.strandUniforms.hsUneven.value;
+		expect([0.3, 0.75].map(uneven)).toEqual([0, 0]);
+		expect(uneven(0.9)).toBeGreaterThan(0.2);
+		expect(uneven(1)).toBeCloseTo(0.5, 6);
+	});
+	it.each(['pc', 'phone'])('hairs change their lock one by one, and it ends where hair grown there starts (%s)', (tier) => {
+		const [from, to] = [style('long', { density: 0.2, curl: 0.3 }), style('long', { density: 0.2, curl: 0.45 })];
+		expect(strandKey(from, tier, 1)).toBe(strandKey(to, tier, 1));
+		const [dragged, fresh] = [growHair(...[head()].flatMap((m) => [m, m]), from, tier, 1), growHair(...[head()].flatMap((m) => [m, m]), to, tier, 1)];
+		const lists = (h) => ['aRoot', 'aLock', 'aGuide', 'aBlend', 'aRand'].map((k) => h.mesh.geometry.attributes[k].array.slice());
+		const before = lists(dragged), wide = dragged.mesh.strandUniforms.hsLockWide.value;
+		dragged.write(to);
+		const [after, want] = [lists(dragged), lists(fresh)];
+		expect(after).toEqual(want);
+		expect(dragged.mesh.strandUniforms.hsLockWide.value).toBeCloseTo(fresh.mesh.strandUniforms.hsLockWide.value, 9);
+		expect(dragged.mesh.strandUniforms.hsLockWide.value).toBeLessThan(wide);
+		let went = 0;
+		const n = before[4].length / 4;
+		for (let i = 0; i < n; i++) went += +(before[4][i * 4 + 1] !== after[4][i * 4 + 1]);
+		expect(went / n).toBeGreaterThan(0.1);
+		expect(went / n).toBeLessThan(0.5);
+	});
+});
+
+describe('the head as the shaders know it', () => {
+	it('is the same field: the way out and how far off the skin', () => {
+		const f = fieldOf(scatterRoots(ball(), 700, 3, all), [-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]), map = skullOf(f), n = f.size;
+		const at = (i, j, k) => [0, 1, 2, 3].map((c) => THREE.DataUtils.fromHalfFloat(map[(i + n * (j + n * k)) * 4 + c]));
+		for (const [i, j, k] of [[0, 12, 12], [12, 23, 11], [4, 5, 18], [20, 12, 3]]) {
+			const p = [i, j, k].map((v, c) => f.min[c] + v * f.cell[c]), [x, y, z, d] = at(i, j, k), r = Math.hypot(...p);
+			expect(d).toBeCloseTo(r - 0.5, 1);
+			expect(Math.hypot(x, y, z)).toBeCloseTo(1, 2);
+			expect((x * p[0] + y * p[1] + z * p[2]) / r).toBeGreaterThan(0.9);
+		}
+	});
+	it('every program of hair keeps its waves out of it', () => {
+		const basic = THREE.ShaderLib.physical.vertexShader;
+		for (const text of [strandVertex(basic, true), strandVertex(THREE.ShaderLib.depth.vertexShader, false), phoneVertex(basic), phoneVertex(basic, { wet: true, few: true }), wetCurlsVertex(basic)]) {
+			expect(text.match(/uniform highp sampler3D hsSkull;/g)).toHaveLength(1);
+			expect(text).toContain('hsOver(skin, swing,');
+		}
 	});
 });

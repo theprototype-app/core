@@ -58,17 +58,23 @@ export async function motionRows(fresh = false) {
 	return { rows, categories };
 }
 
+/** one clip's bytes from the pack, nothing written (a preview) @param {string} name @returns {Promise<ArrayBuffer>} */
+export async function motionBytes(name) {
+	const clip = (await motionClips()).find((c) => c.name === name);
+	if (!clip) throw new Error(name + ' is not in the Motion pack');
+	const res = await fetch(base() + clip.file);
+	if (!res.ok) throw new Error(name + ' is unreachable (HTTP ' + res.status + ')');
+	return res.arrayBuffer();
+}
+
 /**
  * Fetch one clip of the pack into the Explorer (the same bytes = the item already there).
  * @param {string} name @returns {Promise<any>} the Explorer item
  */
 export async function addMotionClip(name) {
-	const clip = (await motionClips()).find((c) => c.name === name);
-	if (!clip) throw new Error(name + ' is not in the Motion pack');
-	const res = await fetch(base() + clip.file);
-	if (!res.ok) throw new Error(name + ' is unreachable (HTTP ' + res.status + ')');
+	const bytes = await motionBytes(name);
 	const { addItemFromBytes } = await import('../explorer');
-	return addItemFromBytes(await res.arrayBuffer(), clip.name + '.tpanim');
+	return addItemFromBytes(bytes, name + '.tpanim');
 }
 
 /** a locomotion slot's pack clip and how a model's own clip name says it already fills that slot */

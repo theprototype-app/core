@@ -224,7 +224,8 @@ const TYPED = /** @type {Record<number, any>} */ ({
 
 /**
  * An accessor's data as a fresh typed array (strided views de-interleaved; normalized ints are
- * returned as stored). @param {GlbDoc} doc @param {number} index
+ * returned as stored). A packed view is refused: its bytes here are not the numbers, and an edit made
+ * from them bent the model out of shape. @param {GlbDoc} doc @param {number} index
  */
 export function readAccessor(doc, index) {
 	const acc = doc.json.accessors[index];
@@ -233,6 +234,8 @@ export function readAccessor(doc, index) {
 	const out = new Typed(acc.count * n);
 	if (acc.bufferView === undefined) return out; // all zeros (sparse not supported here)
 	const view = doc.json.bufferViews[acc.bufferView];
+	if (view.extensions?.EXT_meshopt_compression || view.extensions?.KHR_meshopt_compression)
+		throw new Error('this file is packed (meshopt). Import an unpacked copy of the model to edit it');
 	const base = (view.byteOffset ?? 0) + (acc.byteOffset ?? 0);
 	const size = Typed.BYTES_PER_ELEMENT;
 	const stride = view.byteStride || n * size;

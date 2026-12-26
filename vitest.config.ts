@@ -13,7 +13,13 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
 	// 34 R6: `$lib` resolves as it does in the app, so a suite may import the module SDK and
 	// the registries its members write to (tests/unit/moduleLifecycle.test.js)
-	resolve: { alias: { $lib: fileURLToPath(new URL('./src/lib', import.meta.url)) } },
+	resolve: {
+		alias: {
+			$lib: fileURLToPath(new URL('./src/lib', import.meta.url)),
+			// no node build: the rule tests read the app's own menus, which reach it
+			'@threlte/xr': fileURLToPath(new URL('./tests/unit/rules/xrStub.js', import.meta.url))
+		}
+	},
 	test: {
 		include: ['tests/unit/**/*.test.js'],
 		// node, not jsdom: a test that needs a DOM belongs in tests/e2e

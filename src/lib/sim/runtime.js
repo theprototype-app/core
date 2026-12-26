@@ -11,6 +11,9 @@ import { tickFluidEmitters } from './fluidEmitterRuntime.js';
 import { tickFlowPaths } from './flowPaths.js';
 import { tickAirLazy } from '../air/airGate.js';
 import { tickSoftBodies } from '../softbody/softProps.js'; // cloth and ropes (the rest is lazy)
+import { tickWorldSounds } from '../worldSound/door.js'; // steps and hits (the rest is lazy)
+import { simulating, remoteSimulating } from '../physics';
+import { get } from 'svelte/store';
 import { tickPours } from '../water/pourDrops.js';
 // 36 S5: a scene load puts its primitives on screen before the fluid sims start (a leaf store)
 import { heavyWorkDeferred } from '../sceneLoader';
@@ -33,5 +36,6 @@ export function tickSim(root, camera, renderer, now) {
 		tickFlowPaths(root, now, camera); // 36-fb F24
 		tickAirLazy(root, camera); // mist banks and light beams
 		tickSoftBodies(root, camera, now);
+		tickWorldSounds(root, camera, now, get(simulating) || !!get(remoteSimulating));
 	}
 }

@@ -10,6 +10,7 @@
 // where it was while the joint itself moves (for a new bone, its parent's bind stands in).
 
 import * as THREE from 'three';
+import { HALF_OF } from './halfMark.js';
 import {
 	readGlb,
 	writeGlb,
@@ -104,6 +105,9 @@ function keepBind(doc, edit) {
 		);
 	});
 	const standIn = edit(json) ?? new Map();
+	// a helper bone stands where the bone it follows stands (halfLive.js), so it moves with it here too
+	const parents = parentsOf(json);
+	for (const h of helpersOf(json)) if (parents[h.node] >= 0 && parents[h.node] === parents[h.of]) setLocal(json.nodes[h.node], localMatrix(json.nodes[h.of]));
 	const newW = worldOf(json);
 	(json.skins ?? []).forEach((/** @type {any} */ s, /** @type {number} */ si) => {
 		const ibms = s.joints.map((/** @type {number} */ j) => {
@@ -111,6 +115,15 @@ function keepBind(doc, edit) {
 			return newW[j].clone().invert().multiply(bind);
 		});
 		writeIbms(doc, si, ibms);
+	});
+}
+
+/** the helper bones of a file and the bones they follow, as node indices @param {any} json @returns {{node: number, of: number}[]} */
+function helpersOf(json) {
+	const at = nodeIndexByName(json);
+	return json.nodes.flatMap((/** @type {any} */ n, /** @type {number} */ node) => {
+		const of = typeof n.extras?.[HALF_OF] === 'string' ? at.get(n.extras[HALF_OF]) : undefined;
+		return of === undefined ? [] : [{ node, of }];
 	});
 }
 
@@ -133,7 +146,10 @@ export function renameBone(bytes, bone, name) {
 	const clean = String(name).trim().slice(0, 120);
 	if (!clean) throw new Error('a bone needs a name');
 	return edit(bytes, (doc) => {
-		doc.json.nodes[nodeIndex(doc.json, bone)].name = clean;
+		const i = nodeIndex(doc.json, bone),
+			helpers = helpersOf(doc.json).filter((h) => h.of === i);
+		doc.json.nodes[i].name = clean;
+		for (const h of helpers) doc.json.nodes[h.node].extras[HALF_OF] = THREE.PropertyBinding.sanitizeNodeName(clean);
 	});
 }
 
@@ -177,54 +193,64 @@ export function addBone(bytes, parent, name, offset = [0, 0.1, 0]) {
  * Delete a bone: its children move up to its parent (keeping where they are), its weights go to
  * the parent, and it leaves the skeleton. (The node itself stays in the file, detached, so no other
  * index in the file — an animation, a VRM extension — has to change.)
+ * A helper that follows it goes first, its weights to the bone.
  * @param {ArrayBuffer | Uint8Array} bytes @param {string} bone
  */
 export function deleteBone(bytes, bone) {
 	return edit(bytes, (doc) => {
-		const json = doc.json;
-		const i = nodeIndex(json, bone);
-		const parent = parentsOf(json)[i];
-		if (parent < 0) throw new Error('the root bone cannot be deleted');
-		/** @type {{skin: number, gone: number, to: number}[]} */
-		const remaps = [];
-		keepBind(doc, (j) => {
-			const W = worldOf(j);
-			const pInv = W[parent].clone().invert();
-			for (const c of j.nodes[i].children ?? []) {
-				setLocal(j.nodes[c], pInv.clone().multiply(W[c]));
-				j.nodes[parent].children.push(c);
-			}
-			j.nodes[i].children = [];
-			j.nodes[parent].children = j.nodes[parent].children.filter(
-				(/** @type {number} */ c) => c !== i
-			);
-			(j.skins ?? []).forEach((/** @type {any} */ s, /** @type {number} */ si) => {
-				const k = s.joints.indexOf(i);
-				if (k < 0) return;
-				const to = s.joints.indexOf(parent);
-				remaps.push({ skin: si, gone: k, to: to < 0 ? 0 : to });
-			});
-		});
-		// drop the joint (its IBM row with it) and remap every primitive's JOINTS_0
-		for (const { skin, gone, to } of remaps) {
-			const s = json.skins[skin];
-			const ibm = readAccessor(doc, s.inverseBindMatrices);
-			const keep = new Float32Array(ibm.length - 16);
-			keep.set(ibm.subarray(0, gone * 16), 0);
-			keep.set(ibm.subarray((gone + 1) * 16), gone * 16);
-			s.joints.splice(gone, 1);
-			s.inverseBindMatrices = appendAccessor(doc, keep, 'MAT4');
-			if (s.skeleton === i) s.skeleton = parent;
-			for (const prim of primitivesOfSkin(json, skin)) {
-				const J = readAccessor(doc, prim.attributes.JOINTS_0);
-				const out = new Uint16Array(J.length);
-				const target = to > gone ? to - 1 : to;
-				for (let v = 0; v < J.length; v++)
-					out[v] = J[v] === gone ? target : J[v] > gone ? J[v] - 1 : J[v];
-				prim.attributes.JOINTS_0 = appendAccessor(doc, out, 'VEC4');
-			}
+		const i = nodeIndex(doc.json, bone);
+		for (const h of helpersOf(doc.json)) if (h.of === i) {
+			dropBone(doc, h.node, i);
+			delete doc.json.nodes[h.node].extras[HALF_OF];
 		}
+		dropBone(doc, i);
 	});
+}
+
+/** @param {GlbDoc} doc @param {number} i the node @param {number} [heir] who gets its weights (default its parent) */
+function dropBone(doc, i, heir) {
+	const json = doc.json;
+	const parent = parentsOf(json)[i];
+	if (parent < 0) throw new Error('the root bone cannot be deleted');
+	/** @type {{skin: number, gone: number, to: number}[]} */
+	const remaps = [];
+	keepBind(doc, (j) => {
+		const W = worldOf(j);
+		const pInv = W[parent].clone().invert();
+		for (const c of j.nodes[i].children ?? []) {
+			setLocal(j.nodes[c], pInv.clone().multiply(W[c]));
+			j.nodes[parent].children.push(c);
+		}
+		j.nodes[i].children = [];
+		j.nodes[parent].children = j.nodes[parent].children.filter(
+			(/** @type {number} */ c) => c !== i
+		);
+		(j.skins ?? []).forEach((/** @type {any} */ s, /** @type {number} */ si) => {
+			const k = s.joints.indexOf(i);
+			if (k < 0) return;
+			const to = s.joints.indexOf(heir ?? parent);
+			remaps.push({ skin: si, gone: k, to: to < 0 ? 0 : to });
+		});
+	});
+	// drop the joint (its IBM row with it) and remap every primitive's JOINTS_0
+	for (const { skin, gone, to } of remaps) {
+		const s = json.skins[skin];
+		const ibm = readAccessor(doc, s.inverseBindMatrices);
+		const keep = new Float32Array(ibm.length - 16);
+		keep.set(ibm.subarray(0, gone * 16), 0);
+		keep.set(ibm.subarray((gone + 1) * 16), gone * 16);
+		s.joints.splice(gone, 1);
+		s.inverseBindMatrices = appendAccessor(doc, keep, 'MAT4');
+		if (s.skeleton === i) s.skeleton = parent;
+		for (const prim of primitivesOfSkin(json, skin)) {
+			const J = readAccessor(doc, prim.attributes.JOINTS_0);
+			const out = new Uint16Array(J.length);
+			const target = to > gone ? to - 1 : to;
+			for (let v = 0; v < J.length; v++)
+				out[v] = J[v] === gone ? target : J[v] > gone ? J[v] - 1 : J[v];
+			prim.attributes.JOINTS_0 = appendAccessor(doc, out, 'VEC4');
+		}
+	}
 }
 
 /** the primitives skinned by a skin @param {any} json @param {number} skin @returns {any[]} */

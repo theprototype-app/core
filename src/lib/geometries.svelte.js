@@ -561,13 +561,12 @@ export function lockGeometry(uuid, peerId, uuids, ats) {
     /** @type {Map<string, any>} */
     const prev = new Map(locked.filter((/** @type {any} */ l) => l[0] == peerId).map((/** @type {any} */ l) => [l[1], l[2]]));
     const now = sessionNow();
-    /** @type {Set<string>} */
-    const inScene = new Set();
-    sceneObjects.traverse((/** @type {any} */ o) => { inScene.add(o.uuid); });
+    // an object that is not here YET counts too: a peer selects what it just added while our copy is still being read,
+    // and a handshake's locks come before its objects. Skipped, the peer's old lock stayed and the new one was unknown.
     /** @type {Set<string>} */
     const seen = new Set();
     const wanted = stampedRows(peerId, list, uuids && uuids.length ? ats : undefined)
-        .filter((/** @type {any} */ row) => typeof row[1] === 'string' && inScene.has(row[1]) && !seen.has(row[1]) && !!seen.add(row[1]))
+        .filter((/** @type {any} */ row) => typeof row[1] === 'string' && !!row[1] && !seen.has(row[1]) && !!seen.add(row[1]))
         .map((/** @type {any} */ row) => {
             const at = claimStamp({ claimed: row[2], prev: prev.get(row[1]), contested: !!holderOf(othersOf.get(row[1]) ?? [], row[1], myClaim(row[1])), now, floor: raceFloor(peerId, now) });
             return at === undefined ? [row[0], row[1]] : [row[0], row[1], at];

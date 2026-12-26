@@ -36,10 +36,8 @@
   import { installKeyboardInset } from '$lib/ui/keyboardInset.js'
   // phone-polish: small controls get an invisible 44 px tap area on touch screens (no new look)
   import { installHitSlop } from '$lib/ui/hitSlop.js'
-  import { Canvas } from '@threlte/core'
-  // 101 F3: the main renderer is made by the renderer seam (threlte's own defaults, in one
-  // place); MAIN_SHADOW_MAP is the 30 P0 PCF choice (PCFSoft is deprecated in three 0.185)
-  import { createMainRenderer, MAIN_SHADOW_MAP } from '$lib/render/mainRenderer.js'
+  // 101 F3: the main renderer is made by the renderer seam; a start that fails gets one more try
+  import MainCanvas from './components/MainCanvas.svelte'
   import Scene from './components/Scene.svelte'
   import Menu from './components/Menu.svelte'
   // 53 A3: the skip link, Esc out of the viewport, F6 between regions
@@ -61,7 +59,7 @@
   import ReplaceModelModal from './components/menu/dialogs/ReplaceModelModal.svelte'
   // 59 T2; 102-boot-diet-3: the Edit-in-Blender card loads when something opens it (the store stays in the boot)
   import { editInBlenderCard } from '$lib/editInBlenderState'
-  // 57: Apply clip… / Download… / the Skeleton view — a tiny host, the dialogs load on open
+  // 57: Animations / Download… / the Skeleton view — a tiny host, the dialogs load on open
   import CharacterDialogs from './components/characters/CharacterDialogs.svelte'
   import PlaceholderTooltip from './components/menu/PlaceholderTooltip.svelte'
   import Flow from './components/Flow.svelte'
@@ -769,9 +767,9 @@ import { startMusicToolbox } from './lib/musicToolbox'
      (keyboardNav.focusViewport lends it a tabindex), so a mouse press still focuses <body> -->
 <div id="viewport" role="region" aria-label="3D viewport" class="viewport" class:viewport-inset={$viewPrefs.dockPushesViewport && !$embedMode}>
   {#if webglOk}
-  <Canvas shadows={MAIN_SHADOW_MAP} createRenderer={createMainRenderer}>
+  <MainCanvas>
     <Scene />
-  </Canvas>
+  </MainCanvas>
   {/if}
 </div>
 {#if !webglOk}<NoWebGLScreen />{/if}

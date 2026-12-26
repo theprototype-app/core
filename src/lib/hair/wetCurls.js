@@ -1,7 +1,9 @@
 // THE WET CURLS OF A PHONE: the program and the hairs of 2.8.0, which people picked over three newer ways. They hang on the guides of the hair they come for
 // (hairStrands.js), which goes hair by hair once these are there. Light, bend and paint are one text, made for this alone: nothing else here changes with it.
 import * as THREE from 'three';
+import { HAND_BODY, HAND_VARY, handOut, MAP_READ, MAP_STRAND } from './hairMapShader.js';
 import { locksOf, nearestThree, scatterRoots, smoothGuide } from './strandsCore.js';
+import { SKULL } from './hairShader.js';
 
 const VARY =
 	'varying vec3 vHsT;\nvarying vec3 vHsN;\nvarying vec4 vHsK;\nvarying vec4 vHsR;\nvarying float vHsF;\nfloat hsF = 0.0;\n';
@@ -14,6 +16,7 @@ float hrWet = 0.0;
 
 #define TP_HAIR_STRANDS
 uniform float hsWet;
+uniform float hsDamp;
 varying vec3 vHsT;
 varying vec3 vHsN;
 varying vec4 vHsK; // along, across, depth under the coat, width in pixels
@@ -83,7 +86,7 @@ void RE_Direct_Hair(const in IncidentLight directLight, const in vec3 geometryPo
 	vec3 spec = mix(vec3(1.0), own, 0.55 + 0.2 * hrWet) * hrLobe(hrWide, s + 2.0 * hrShift) * HR_WHITE * cosHalf * f * lit;
 
 	f = hrFresnel(cosD * 0.5);
-	spec += HR_SHEEN * (1.0 - f) * (1.0 - f) * f * lit * pow(colour, vec3(0.6 / cosD)) * hrTint * HR_COLOURED;
+	spec += HR_SHEEN * (1.0 - f) * (1.0 - f) * f * lit * pow(colour, vec3(0.6 / cosD)) * hrTint * HR_COLOURED * (1.0 - 0.6 * hrWet); // (all of it made wet curls red)
 	#ifdef TP_HAIR_STRANDS
 		// water runs round each soaked lock and mirrors the light
 		spec += mix(vec3(1.0), own, 0.65) * hrWet * 0.17 * lit * pow(saturate(dot(geometryNormal, normalize(L + V))), 90.0);
@@ -155,6 +158,7 @@ const PAINT = /* glsl */ `
 	vec3 shade = material.diffuseColor * (1.0 + (0.5 * r + 0.6 * lockR) * vary) * mix(vec3(1.0), vec3(1.12, 0.98, 0.84), (vHsR.y - 0.35) * vary * 1.4 * apart);
 	shade *= mix(0.6, 1.0, smoothstep(0.0, 0.6, along)) * mix(0.92, 1.3, along); // dark at the roots, bleached at the tips
 	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.15 * hrWet)) * (1.0 - 0.52 * hrWet);
+	shade = mix(shade, vec3(dot(shade, vec3(0.3, 0.59, 0.11))), 0.45 * hsDamp * hrWet) * (1.0 - hsDamp * hrWet); // water takes light and colour, as from the straighter hair (hairShader.js)
 	shade = mix(shade, hsSkin * (1.0 - 0.4 * hrWet), vHsF); // wet skin is darker too
 	material.diffuseColor = shade;
 	material.diffuseContribution = shade;
@@ -175,7 +179,7 @@ const PAINT = /* glsl */ `
 #include <lights_fragment_begin>
 `;
 /** one hair: a ribbon turned to the eye along a blend of three guides */
-const BEND = /* glsl */ `
+const BEND = SKULL + /* glsl */ `
 attribute vec3 aRoot;
 attribute vec3 aOut;
 attribute vec3 aLock;
@@ -186,6 +190,7 @@ uniform sampler2D hsTex;
 uniform vec4 hsForm; // width, volume, curl radius, turns
 uniform vec4 hsView; // pixels per unit at 1 m (under 0: at every distance, for a shadow), links, strands, lock pull
 uniform float hsWet;
+uniform float hsTall; // the head, in metres
 uniform float hsHere; // how many of them have come, 0..1
 vec3 hsP, hsT, hsN;
 vec4 hsK;
@@ -254,12 +259,28 @@ void hsStrand() {
 		p = hsCell(0, aGuide.x) + M * aRoot + way * t + bend * t * t;
 		T = normalize(way + bend * 2.0 * t + up * 1e-6);
 	}
+	float clearOf = 0.1 * hsTall + 2.2 * radius;
+	vec4 skin = fine || hsSkullWide.w <= 0.0 ? vec4(up, 0.0) : hsOff(p, up, clearOf);
+	vec3 swing = vec3(0.0);
+	float grow = 0.0, open = 1.0, turns = hsForm.w * hsOwnTurns(aRand.y);
 	if (radius > 0.0) {
 		vec3 a = normalize(cross(T, up + vec3(1e-4, 2e-4, 0.0))), b = cross(T, a);
-		float seed = aRand.y * 6.2832 + (loose ? aRand.x * 40.0 : (aRand.x - 0.5) * 0.7);
-		float turn = 6.2832 * hsForm.w * t + seed, grow = smoothstep(0.0, 0.18, t);
-		p += (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow;
-		T = normalize(T * reach + (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * hsForm.w);
+		float seed = aRand.y * (6.2832 - 3.8 * hsWet) + (loose ? aRand.x * 40.0 - 6.2832 * hsWet * (fract(aRand.x * 6.3662 + 0.5) - 0.5) : (aRand.x - 0.5) * 0.7); // water draws a loose hair into step with its lock: out of step they were a net
+		float late = max(0.0, 2.0 * t - 1.0), slow = 1.0 - 0.8 * hsWet * late; // wet, it turns ever slower toward the tip: an end in the middle of a bend was a hook
+		float turn = 6.2832 * turns * (t - 0.2 * hsWet * late * late) + seed;
+		grow = smoothstep(0.0, 0.18, t);
+		open = hsOpen(skin, radius, hsTall);
+		swing = hsLies(skin, (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow, open, 1.0 + 0.6 * hsWet);
+		// wet, a wave lingers where it turns, as a river does: flat and steep, it was straight pieces with corners
+		float linger = 0.5 * hsWet * grow;
+		swing += T * reach * linger * sin(2.0 * turn) / (12.5664 * turns);
+		T = normalize(T * reach * (1.0 + linger * cos(2.0 * turn)) + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * turns * slow, open, 1.0 + 0.6 * hsWet));
+	}
+	p += swing;
+	if (!fine && skin.w < clearOf) { // it slides over the head (hairShader.js)
+		vec3 over = hsOver(skin, swing, radius * grow * open, high, hsTall) * smoothstep(0.0, 0.08, t);
+		p += over;
+		T = normalize(T - skin.xyz * min(0.0, dot(T, skin.xyz)) * smoothstep(0.0, 0.012 * hsTall, length(over)));
 	}
 	vec3 toEye = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : cameraPosition - p;
 	float far = isOrthographic || hsView.x < 0.0 ? 1.0 : max(length(toEye), 1e-3), scale = abs(hsView.x);
@@ -299,7 +320,7 @@ void hsStrand() {
 /** @param {string} source a physical vertex shader */
 export const wetCurlsVertex = (source) =>
 	source
-		.replace('#include <common>', () => '#include <common>\n' + VARY + BEND)
+		.replace('#include <common>', () => '#include <common>\n' + VARY + HAND_VARY + BEND + MAP_READ + MAP_STRAND)
 		.replace('#include <begin_vertex>', 'vec3 transformed = hsP;')
 		.replace(
 			'#include <beginnormal_vertex>',
@@ -307,7 +328,7 @@ export const wetCurlsVertex = (source) =>
 		)
 		.replace(
 			'#include <project_vertex>',
-			'#include <project_vertex>\nvHsT = (viewMatrix * vec4(hsT, 0.0)).xyz;\nvHsN = (viewMatrix * vec4(hsN, 0.0)).xyz;\nvHsK = hsK;\nvHsR = aRand;\nvHsF = hsF;'
+			'#include <project_vertex>\nvHsT = (viewMatrix * vec4(hsT, 0.0)).xyz;\nvHsN = (viewMatrix * vec4(hsN, 0.0)).xyz;\nvHsK = hsK;\nvHsR = aRand;\nvHsF = hsF;' + handOut('hsHand(hsK.x, 0.0, false)')
 		)
 		.replace(
 			'#include <worldpos_vertex>',
@@ -316,12 +337,13 @@ export const wetCurlsVertex = (source) =>
 /** @param {string} source a physical fragment shader */
 export const wetCurlsFragment = (source) =>
 	HEAD +
+	HAND_VARY +
 	source
 		.replace('#include <lights_physical_pars_fragment>', () => LIGHT)
-		.replace('#include <lights_fragment_begin>', () => PAINT);
+		.replace('#include <lights_fragment_begin>', () => HAND_BODY + PAINT);
 
 /** links of a hair, at even steps */
-const R = 34;
+const R = 45; // (with 34 a curl was straight pieces with corners)
 
 /** @param {{ surface: import('./strandsCore.js').Surface, wanted: number, grows: (x: number, y: number, z: number) => boolean, inside: (x: number, y: number, z: number) => number, aside: (list: ArrayLike<number>, many: number) => Float32Array,
  * guideAt: Float32Array, guideApart: Float32Array, fine: Record<string, Float32Array>, fineCount: number, own: Record<string, { value: any }>, material: any, leads: ArrayLike<number> }} from `fine` = the short hairs of a hairline, as the other hair has them */
@@ -419,7 +441,18 @@ export function growWetCurls({
 		hrTint: own.hrTint,
 		hsSkin: own.hsSkin,
 		hsWet: own.hsWet,
+		hsDamp: own.hsDamp,
+		hsMap: own.hsMap,
+		hsMapAt: own.hsMapAt,
+		hsMapOf: own.hsMapOf,
 		hsTex: { value: texture },
+		hsTall: own.hsTall,
+		hsSkull: own.hsSkull,
+		hsSkullAt: own.hsSkullAt,
+		hsSkullTurn: own.hsSkullTurn,
+		hsUneven: own.hsUneven,
+		hsCurls: own.hsCurls,
+		hsSkullWide: own.hsSkullWide,
 		hsForm: { value: new THREE.Vector4() },
 		hsView: { value: new THREE.Vector4(1000, R - 1, N, 0.45) },
 		hsHere: { value: 0 }
@@ -431,6 +464,7 @@ export function growWetCurls({
 		s.vertexShader = wetCurlsVertex(s.vertexShader);
 		s.fragmentShader = wetCurlsFragment(s.fragmentShader);
 	};
+	material.defines = { ...material.defines, ...like.defines }; // has it colours by hand?
 	material.customProgramCacheKey = () => 'hairwetcurls';
 	const mesh = new THREE.Mesh(geometry, material);
 	mesh.name = 'hair-strands-wet';

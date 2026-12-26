@@ -6,7 +6,8 @@
 import { weld } from './coatCore.js';
 import { AREAS, usual } from './furCore.js';
 
-/** @typedef {{ name: string, parent: number, at: number[] }} Bone at = its joint at rest, in the mesh's own space */
+/** @typedef {{ name: string, parent: number, at: number[], half?: number }} Bone at = its joint at rest, in the mesh's own space;
+ * half = a helper that turns with bone `half` (rig/halfLive.js): its skin counts as that bone's, and it is no bone of its own */
 /** @typedef {{ at: number[], radius: number }} Eye */
 /** bones of one leg or tail that count: every point is measured against each of them */
 const LINKS = 64;
@@ -69,12 +70,13 @@ export const COAT = Object.freeze({
  * @returns {Float32Array | null} four a point as `_fur`, or null: no four legs and a head to go by */
 export function coatByRule({ position, normal, index, skinIndex, skinWeight, bones, eyes = [], areas = null, parts = null }) {
 	const n = position.length / 3;
-	const role = bones.map((b) => roleOf(b.name));
+	const real = (/** @type {number} */ i) => bones[i]?.half ?? i;
+	const role = bones.map((b) => (b.half === undefined ? roleOf(b.name) : ''));
 	// what is named as nothing takes after what it hangs on, past the body
 	for (let i = 0; i < bones.length; i++) if (role[i] === 'body' && bones[i].parent >= 0 && bones[i].parent < i && ['head', 'ear', 'tail'].includes(role[bones[i].parent])) role[i] = role[bones[i].parent];
 	const first = (/** @type {string} */ r) => role.findIndex((x, i) => x === r && (bones[i].parent < 0 || role[bones[i].parent] !== r));
 	const head = first('head');
-	const kids = bones.map((_, i) => bones.flatMap((b, j) => (b.parent === i ? [j] : [])));
+	const kids = bones.map((_, i) => bones.flatMap((b, j) => (b.parent === i && b.half === undefined ? [j] : [])));
 	// a leg that names no toe ends in its last bone
 	const toes = role.flatMap((r, i) => (r === 'toe' || (r === 'leg' && !kids[i].some((k) => role[k] === 'leg' || role[k] === 'toe')) ? [i] : []));
 	if (head < 0 || !toes.length) return null;
@@ -102,7 +104,7 @@ export function coatByRule({ position, normal, index, skinIndex, skinWeight, bon
 	for (let i = 0; i < n; i++) {
 		let b = 0;
 		for (let k = 1; k < 4; k++) if (skinWeight[i * 4 + k] > skinWeight[i * 4 + b]) b = k;
-		heavy[i] = skinIndex[i * 4 + b];
+		heavy[i] = real(skinIndex[i * 4 + b]);
 	}
 	/** @param {number} b @param {number[]} way @param {(r: string) => boolean} [mine] */
 	const reach = (b, way, mine) => {
@@ -211,7 +213,7 @@ export function coatByRule({ position, normal, index, skinIndex, skinWeight, bon
 		for (let k = 0; k < 4; k++) {
 			const w = skinWeight[i * 4 + k];
 			if (!(w > 0)) continue;
-			const b = skinIndex[i * 4 + k];
+			const b = real(skinIndex[i * 4 + k]);
 			const r = role[b] ?? 'body';
 			let l = 0;
 			let d = [0, 0, 0];

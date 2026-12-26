@@ -96,22 +96,35 @@ export async function writeProjectTpenv(parts) {
 	return readProjectTpenv();
 }
 
+/** changes to the looks run one after another: each starts from what the one before it wrote @type {Promise<any>} */
+let looksTurn = Promise.resolve();
+/** @template T @param {() => Promise<T>} change @returns {Promise<T>} */
+function inTurn(change) {
+	const run = looksTurn.then(change);
+	looksTurn = run.catch(() => {});
+	return run;
+}
+
 /** Save the current look as a named project look (what "Save preset" did before) @param {string} name @param {any} payload */
 export async function saveProjectLook(name, payload) {
 	const n = lookNameOf(name);
 	const p = sanitizePayload(payload);
 	if (!n || !p) return null;
-	const looks = { ...get(projectLooks) };
-	if (!(n in looks) && Object.keys(looks).length >= MAX_LOOKS) throw new Error(`a look file holds at most ${MAX_LOOKS} looks`);
-	looks[n] = p;
-	return writeProjectTpenv({ looks });
+	return inTurn(async () => {
+		const looks = { ...get(projectLooks) };
+		if (!(n in looks) && Object.keys(looks).length >= MAX_LOOKS) throw new Error(`a look file holds at most ${MAX_LOOKS} looks`);
+		looks[n] = p;
+		return writeProjectTpenv({ looks });
+	});
 }
 
 /** @param {string} name */
 export async function deleteProjectLook(name) {
-	const looks = { ...get(projectLooks) };
-	delete looks[name];
-	return writeProjectTpenv({ looks });
+	return inTurn(async () => {
+		const looks = { ...get(projectLooks) };
+		delete looks[name];
+		return writeProjectTpenv({ looks });
+	});
 }
 
 const MIGRATE_TOLD_KEY = 'tp-envpreset-kept-told';

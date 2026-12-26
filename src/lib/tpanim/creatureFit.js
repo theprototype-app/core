@@ -52,6 +52,42 @@ function animalOf(joints, head) {
 }
 
 /**
+ * Skin points of the front and hind toe bones and of the head at rest, in the model's own space: where its paws end and touch
+ * the ground, and how long its face is.
+ * @param {any} root @param {any[]} rows @param {Matrix4[]} rest each row's rest matrix in the model's space
+ */
+export function creatureSkin(root, rows, rest) {
+	/** @type {Record<string, number[][]>} */
+	const out = { F: [], H: [], head: [] };
+	const at = new Map(rows.map((r, i) => [r.name, i]));
+	const p = new Vector3(), v = new Vector3(), sum = new Vector3();
+	root.traverse((/** @type {any} */ mesh) => {
+		const index = mesh.isSkinnedMesh && mesh.geometry?.attributes?.skinIndex, weight = mesh.geometry?.attributes?.skinWeight, spot = mesh.geometry?.attributes?.position;
+		if (!index || !weight || !spot || !mesh.skeleton) return;
+		// where a skin has helper bones (tpHalf names the bone each follows), a helper's skin counts as the skin of the bone it follows, and at rest it stands where that bone does
+		const names = mesh.skeleton.bones.map((/** @type {any} */ b) => (typeof b?.userData?.tpHalf === 'string' && b.userData.tpHalf) || (b?.name ?? ''));
+		const pull = mesh.skeleton.bones.map((/** @type {any} */ b, /** @type {number} */ i) => {
+			const row = at.get(names[i]);
+			return row === undefined ? null : new Matrix4().multiplyMatrices(rest[row], mesh.skeleton.boneInverses[i]).multiply(mesh.bindMatrix);
+		});
+		for (let i = 0; i < spot.count; i++) {
+			let best = 0;
+			for (let k = 1; k < 4; k++) if (weight.getComponent(i, k) > weight.getComponent(i, best)) best = k;
+			const name = names[index.getComponent(i, best)], to = /^(Head|Jaw)$/.test(name) ? 'head' : /^([FH])Toe[LR]$/.exec(name)?.[1];
+			if (!to) continue;
+			p.fromBufferAttribute(spot, i);
+			sum.set(0, 0, 0);
+			for (let k = 0; k < 4; k++) {
+				const w = weight.getComponent(i, k), m = w > 0 ? pull[index.getComponent(i, k)] : null;
+				if (m) sum.addScaledVector(v.copy(p).applyMatrix4(m), w);
+			}
+			out[to].push(sum.toArray());
+		}
+	});
+	return out;
+}
+
+/**
  * Measure an animal in the scene.
  * @param {RestRow[]} rows
  * @param {{toes?: Record<string, number[][]>, head?: number[][], animal?: string}} [opts] toes = skin points of each front / hind toe bone ({F, H}) in the model's

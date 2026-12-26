@@ -332,7 +332,8 @@ function land(fit) {
 		// the legs come out from under the tail and reach for the ground
 		const legs = ramp(t, 0.08, 0.5);
 		tuck(loc, 1 - legs);
-		const nose = 0.1 + 0.7 * ramp(t, 0, 0.26);
+		// nose up while it brakes, coming level again as the ground nears so the tail stays clear of it
+		const nose = 0.1 + 0.7 * ramp(t, 0, 0.26) * (1 - 0.8 * ramp(t, 0.4, DOWN_AT - 0.08));
 		head(loc, M, { pitch: -nose });
 		tail(loc, M, 0.05 + 0.3 * ramp(t, 0.05, 0.3));
 		// sinking evenly, a little slower at the very end

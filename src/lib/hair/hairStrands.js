@@ -62,7 +62,7 @@ export const KEPT = {
 /** What a phone does with a wavy cut: fewer hairs (each as much wider) that pay for its corners, and fewer and wider waves. With 3 or 4 corners to a wave they broke like bent wire.
  * `soaks` = how much of the water its guides are told of: long hair is as it always was once it is soaked, with all its hairs; curls stay the curls they are, a little flatter
  * @type {Record<string, { hairs: number, waves: number, wide: number, soaks: number }>} */
-export const WAVY = { long: { hairs: 0.75, waves: 0.75, wide: 1.15, soaks: 1 }, curly: { hairs: 0.75, waves: 0.8, wide: 1.15, soaks: 0.35 } };
+export const WAVY = { long: { hairs: 0.75, waves: 0.75, wide: 1.15, soaks: 1 }, curly: { hairs: 0.75, waves: 0.8, wide: 1.15, soaks: 1 } };
 /** the triangles between them, or nothing where all are needed @param {string} cut @param {number} R @param {number} curl @returns {number[] | undefined} */
 export function rowsKept(cut, R, curl, soaked = false) {
 	let rows = KEPT[cut];

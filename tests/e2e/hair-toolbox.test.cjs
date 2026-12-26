@@ -1,0 +1,208 @@
+// THE HAIR TOOLBOX (src/components/menu/inspector/HairToolbox.svelte, src/lib/hair/hairBrush.js): colouring hair by hand.
+//   1. the Inspector colours a part by name, takes all colours off, and opens the toolbox with its suggested settings
+//   2. a mouse stroke colours the hair under it and the other side, the view stays, one undo; beside the hair nothing happens
+//   3. two colours run from root to tip; Take off takes them away; Escape drops a stroke
+//   4. closed, the mouse turns the view again; hair taken away closes it
+//   5. a phone: one finger colours, a second one drops the stroke
+//   APP_URL=https://theprototype.app:7208/ e2e-slot --dev $PWD 7208 -- node tests/e2e/hair-toolbox.test.cjs   (SHOTS=<dir> keeps pictures; PARTS=5 only the phone)
+const h = require('./helpers.cjs');
+const only = process.env.PARTS?.split(',') ?? null;
+
+const head = (page) =>
+	page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		s.commandsHandler.sceneCommand('/create sphere');
+		let o;
+		s.selectedObject.subscribe((x) => (o = x))();
+		o.name = 'test-head';
+		window.__id = o.uuid;
+		o.geometry.computeBoundingBox();
+		o.scale.setScalar(1 / (o.geometry.boundingBox.max.y - o.geometry.boundingBox.min.y)); // a head a metre tall
+		o.position.set(0, 1.6, 0);
+		o.updateMatrixWorld(true);
+		s.hairActions.setObjectHair(o.uuid, { style: 'long' });
+		const read = (st) => {
+			let v;
+			st.subscribe((x) => (v = x))();
+			return v;
+		};
+		const c = read(s.globalCamera), orbit = s.orbitControls && read(s.orbitControls);
+		c.position.set(0, 1.5, innerWidth < innerHeight ? 5 : 4.6);
+		orbit?.target?.set(0, 0.9, 0);
+		c.lookAt(0, 0.9, 0);
+		orbit?.update?.();
+	});
+const map = (page) =>
+	page.evaluate(() => {
+		let g;
+		window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+		return g?.getObjectByProperty('uuid', window.__id)?.userData?.hair?.map ?? null;
+	});
+/** how much colour there is on each side of the head, near the roots and at the tips */
+const where = (page) =>
+	page.evaluate(async () => {
+		const m = (await window.__tp.test.v1.hairActions.hairColours()).mapOn(window.__id);
+		const out = { left: 0, right: 0, roots: 0, tips: 0 };
+		for (let s = 0; s < 8; s++)
+			for (let j = 0; j < 48; j++)
+				for (let i = 0; i < 48; i++) {
+					const a = m.rgba[((s * 48 + j) * 48 + i) * 4 + 3] / 255;
+					out[i < 24 ? 'right' : 'left'] += a;
+					if (s < 2) out.roots += a;
+					if (s > 5) out.tips += a;
+				}
+		return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, Math.round(v)]));
+	});
+const eye = (page) =>
+	page.evaluate(() => {
+		let c;
+		window.__tp.test.v1.globalCamera.subscribe((x) => (c = x))();
+		return c.position.toArray().map((v) => +v.toFixed(3)).join();
+	});
+const selected = (page) =>
+	page.evaluate(() => {
+		let list;
+		window.__tp.test.v1.selectedObjects.subscribe((x) => (list = x))();
+		return list.map((o) => o?.uuid ?? o).join();
+	});
+const undo = (page) => page.evaluate(() => window.__tp.test.v1.history.undo());
+const strands = (page) => page.evaluate(() => window.__tp.test.v1.hairRuntime?.strandsDebug?.().length ?? 0);
+const openTools = (page) => page.locator('#hair-by-hand').evaluate((b) => b.click());
+const shot = async (page, name) => process.env.SHOTS && (await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }));
+
+async function desktop(browser) {
+	const { page } = await h.setupPage(browser, 'A', { context: { viewport: { width: 1200, height: 800 } } });
+	await head(page);
+	await h.eventually(() => strands(page), (n) => n === 1, 'premise: the head has strands', 60000);
+	await page.evaluate(() => window.__tp.test.v1.inspectorClose.set(false));
+
+	// ---- 1
+	await page.locator('#hair-part-go').waitFor({ state: 'attached', timeout: 20000 });
+	await page.locator('#hair-part-go').evaluate((b) => b.click());
+	await h.eventually(() => where(page), (w) => w.tips > 200 && w.roots === 0, '1. the Inspector colours the tips', 10000);
+	await page.locator('#hair-colours-off').evaluate((b) => b.click());
+	await h.eventually(() => map(page), (m) => m === null, '1. and takes all colours off', 10000);
+	await openTools(page);
+	await page.locator('#hair-tools').waitFor({ timeout: 20000 });
+	const first = await page.evaluate(() => ({
+		tool: document.querySelector('#hair-tool [aria-checked="true"]')?.textContent?.trim(),
+		where: document.querySelector('#hair-where [aria-checked="true"]')?.textContent?.trim(),
+		mirror: document.getElementById('hair-mirror')?.getAttribute('aria-pressed')
+	}));
+	h.check(first.tool === 'Colour' && first.where === 'Only here' && first.mirror === 'true', `1. the toolbox opens with the suggested settings (${JSON.stringify(first)})`);
+	h.check((await selected(page)) === '', '1. nothing is selected while the brush is in hand: no gizmo over the hair');
+	await page.waitForTimeout(600);
+
+	// ---- 2
+	const at = await h.projectPoint(page, [0.45, 1.35, 0.1]);
+	const box = await page.locator('canvas[data-engine]').first().boundingBox();
+	const [x, y] = [at.x ?? at[0], at.y ?? at[1]];
+	const drag = async (x, y, lift = true) => {
+		await page.mouse.move(x, y);
+		await page.mouse.down();
+		for (let i = 1; i <= 8; i++) await page.mouse.move(x, y + i * 6);
+		if (lift) await page.mouse.up();
+	};
+	const still = await eye(page);
+	await drag(x, y);
+	await h.eventually(() => map(page), (m) => !!m, '2. a stroke colours the hair', 5000);
+	const w = await where(page);
+	h.check(w.left > 5 && Math.abs(w.left - w.right) <= 0.1 * w.left + 2, `2. on both sides alike (${JSON.stringify(w)})`);
+	h.check(w.roots === 0 && w.tips === 0, '2. only where the brush was: neither roots nor tips');
+	h.check((await eye(page)) === still, '2. the view stays where it was');
+	const ms = await page.evaluate(async () => {
+		const s = (await window.__tp.test.v1.hairActions.hairColours()).strokeHair(window.__id, { colour: '#2f6fe0', mirror: true, size: 0.4 });
+		const took = [];
+		for (let i = 0; i < 20; i++) {
+			const t = performance.now();
+			s.dabs(Array.from({ length: 10 }, (_, k) => [[0.5, 0.1 + k * 0.03, 0.4], 0.3 + i * 0.02]));
+			took.push(performance.now() - t);
+			await new Promise((f) => requestAnimationFrame(f));
+		}
+		s.cancel();
+		return took.sort((a, b) => a - b)[18];
+	});
+	h.check(ms < 25, `2. ten touches of the brush take ${ms.toFixed(1)} ms, half of the 50 an answer may take`);
+	await page.waitForTimeout(500);
+	await shot(page, 'stroke');
+	await undo(page);
+	h.check((await map(page)) === null, '2. one undo takes all of it back');
+	await drag(box.x + 30, box.y + box.height * 0.5);
+	h.check((await map(page)) === null && (await eye(page)) === still, '2. beside the hair nothing happens');
+
+	// ---- 3
+	await page.locator('#hair-many').getByText('2', { exact: true }).click();
+	await drag(x, y);
+	const two = await where(page);
+	h.check(two.roots > 5 && two.tips > 5, `3. two colours take the hair from root to tip (${JSON.stringify(two)})`);
+	const painted = await map(page);
+	await page.locator('#hair-tool').getByText('Take off', { exact: true }).click();
+	await page.locator('#hair-where').getByText('Whole hair', { exact: true }).click();
+	await drag(x, y);
+	await drag(x, y);
+	const less = await where(page);
+	h.check(less.left < 0.6 * two.left && less.right < 0.6 * two.right, `3. Take off takes them away (${JSON.stringify(less)})`);
+	const was = await map(page);
+	h.check(was !== painted, '3. as a step of its own');
+	await drag(x, y, false);
+	await page.keyboard.press('Escape');
+	await page.mouse.up();
+	h.check((await map(page)) === was, '3. Escape drops the stroke');
+	h.check(await page.locator('#hair-tools').isVisible(), '3. and the toolbox stays');
+	await page.locator('#hair-all-off').click();
+	h.check((await map(page)) === null, '3. all colours off, in one tap');
+
+	// ---- 4
+	await page.getByRole('button', { name: 'Close Hair colours' }).click();
+	await h.eventually(() => page.locator('#hair-tools, #hair-brush-ring').count(), (n) => n === 0, '4. closed, its ring is gone too', 5000);
+	h.check((await selected(page)) === (await page.evaluate(() => window.__id)), '4. the head is selected again');
+	await drag(box.x + box.width * 0.12, box.y + box.height * 0.3);
+	await h.eventually(() => eye(page), (e) => e !== still, '4. and the mouse turns the view again', 5000);
+	h.check((await map(page)) === null, '4. without colouring');
+	await page.evaluate(() => window.__tp.test.v1.objectActions.selectObject(window.__id));
+	await openTools(page);
+	await page.locator('#hair-tools').waitFor({ timeout: 10000 });
+	await page.evaluate(() => window.__tp.test.v1.hairActions.setObjectHair(window.__id, null));
+	await h.eventually(() => page.locator('#hair-tools').count(), (n) => n === 0, '4. hair taken away closes the toolbox', 5000);
+}
+
+async function phone(browser) {
+	const { page } = await h.setupPage(browser, 'phone', { context: { viewport: { width: 412, height: 860 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }, storage: { autoQuality: 'false' } });
+	await head(page);
+	await h.eventually(() => strands(page), (n) => n === 1, 'premise: the phone draws strands', 60000);
+	await page.evaluate(() => window.__tp.test.v1.inspectorClose.set(false));
+	await page.locator('#hair-by-hand').waitFor({ state: 'attached', timeout: 20000 });
+	await openTools(page);
+	await page.locator('#hair-tools').waitFor({ timeout: 20000 });
+	await page.waitForTimeout(800);
+	await shot(page, 'phone');
+	const at = await h.projectPoint(page, [0.47, 1.45, 0.05]);
+	const [x, y] = [at.x ?? at[0], at.y ?? at[1]];
+	const top = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName, [x, y]);
+	h.check(top === 'CANVAS', `5. the hair is free above the tools (${top})`);
+	const cdp = await page.context().newCDPSession(page);
+	const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+	const still = await eye(page);
+	await touch('touchStart', [[x, y]]);
+	for (let i = 1; i <= 8; i++) await touch('touchMove', [[x, y + i * 5]]);
+	await touch('touchEnd', []);
+	await h.eventually(() => map(page), (m) => !!m, '5. one finger colours the hair', 5000);
+	h.check((await eye(page)) === still, '5. and does not turn the view');
+	const was = await map(page);
+	await page.waitForTimeout(400);
+	await shot(page, 'phone-stroke');
+	await touch('touchStart', [[x - 10, y]]);
+	await touch('touchMove', [[x - 10, y + 20]]);
+	await touch('touchStart', [[x - 10, y + 20], [x + 60, y + 20]]);
+	for (let i = 1; i <= 6; i++) await touch('touchMove', [[x - 10 + i * 6, y + 20], [x + 60 + i * 6, y + 20]]);
+	await touch('touchEnd', []);
+	await h.eventually(() => map(page), (m) => m === was, '5. a second finger drops the stroke', 5000);
+	await h.eventually(() => eye(page), (e) => e !== still, '5. and both turn the view', 5000);
+}
+
+h.run(async () => {
+	const browser = await h.launch({ args: h.GPU_ARGS });
+	if (!only || only.some((p) => p !== '5')) await desktop(browser);
+	if (!only || only.includes('5')) await phone(browser);
+	await h.finish(browser);
+});

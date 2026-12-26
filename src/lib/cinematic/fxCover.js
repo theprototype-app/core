@@ -672,7 +672,7 @@ export function createFxCover(o) {
 		const node = (m.positionNode = deformNode(specs));
 		const hair = specs.find((s) => s.kind === 'hair');
 		if (hair) {
-			const look = scalpLook(T, bridgeAll(hair.uniforms), hair.uniforms.hrNapeMap.value); // the head under long hair, in its colour and shade
+			const look = scalpLook(T, bridgeAll(hair.uniforms), hair.uniforms.hrNapeMap.value, hair.uniforms.hrMap); // the head under long hair, in its colour and shade
 			const { hrCap, hrBare } = hair.uniforms;
 			// its own water is in there: rain that comes later must not paint over it (wetCover.js). Under fur, or without strands, it may
 			Object.assign(m, look, { scalpNodes: () => (hrCap.value.w >= 0.5 && hrBare.value < 0.5 ? look : null) });

@@ -415,6 +415,9 @@ function putRaw(key, value) {
  */
 export function idbUpdate(key, fn) {
 	if (memoryStore) {
+		// a key it reads from the real store starts from what is there
+		if (READ_THROUGH.has(String(key)) && !memoryStore.has(String(key)))
+			return idbGet(key).then((v) => (memoryStore.set(String(key), v), idbUpdate(key, fn)));
 		try {
 			const next = fn(memoryStore.get(String(key)));
 			if (next !== undefined) memoryStore.set(String(key), next);

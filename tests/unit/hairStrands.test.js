@@ -1,5 +1,6 @@
 // @ts-nocheck: plain fixtures
 // Long hair: where it grows, the guides' motion (length kept, off the head, wind, wet), and the strands' shader on three's own.
+import * as MAPS from '../../src/lib/hair/hairMapShader.js';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { parseAst } from 'rolldown/parseAst';
@@ -13,6 +14,7 @@ import { PACK, fringeOf } from '../../src/lib/hair/hairFringe.js';
 import { countAt } from '../../src/lib/hair/hairCount.js';
 import { hairOf, hairStyleOf, hairPresetOf, HAIR_STYLES } from '../../src/lib/hair/hairCore.js';
 import { runFilmClock } from '../../src/lib/filmClock.js';
+import { fine as finePicture } from '../../src/lib/render/view.js';
 import { motionPref } from '../../src/lib/motion.js';
 import { needWind, setSceneWind } from '../../src/lib/wind/windField.js';
 
@@ -72,6 +74,27 @@ describe('a head scaled unevenly', () => {
 			return at(0).distanceTo(at(POINTS - 1)) / long;
 		});
 		expect(Math.min(...straight)).toBeGreaterThan(0.97);
+	});
+});
+
+describe('soft hairs over hair that is marked for the corner shadows', () => {
+	it("a crop's leave the mark in alpha as it is, a bob's blend as ever, and so does a crop without marks", () => {
+		const draw = (cut, marks) => {
+			const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 32, 24), new THREE.MeshStandardMaterial());
+			const grown = growHair(m, m, hairOf({ ...HAIR_STYLES.find((s) => s.value === cut)?.hair }), 'pc', 1);
+			const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+			camera.position.z = 3;
+			camera.updateMatrixWorld(true);
+			finePicture.marks = marks;
+			grown.mesh.onBeforeRender({ getRenderTarget: () => ({ height: 1000, samples: 4 }) }, new THREE.Scene(), camera);
+			finePicture.marks = false;
+			const { material } = grown.mesh.children.find((o) => o.name === 'hair-fringe');
+			return [material.blending, material.blendSrcAlpha, material.blendDstAlpha, material.blendSrc, material.blendDst];
+		};
+		const usual = [THREE.NormalBlending, null, null, THREE.SrcAlphaFactor, THREE.OneMinusSrcAlphaFactor];
+		expect(draw('short', true)).toEqual([THREE.CustomBlending, THREE.ZeroFactor, THREE.OneFactor, THREE.SrcAlphaFactor, THREE.OneMinusSrcAlphaFactor]);
+		expect(draw('short', false)).toEqual(usual);
+		expect(draw('bob', true)).toEqual(usual);
 	});
 });
 
@@ -848,7 +871,7 @@ describe('the strands', () => {
 		const bare = createRequire(import.meta.url)('../../scripts/glsl-comments.cjs').stripShaderComments(file, '/app/src/lib/hair/hairShader.js', (/** @type {string} */ text) => parseAst(text));
 		expect(bare.removed).toBeGreaterThan(1000);
 		const code = bare.code.replace(/^import .*$/gm, '').replace(/^export (const|function)/gm, '$1');
-		const built = new Function('ShaderChunk', code + '\nreturn { phoneVertex, phoneFragment };')(THREE.ShaderChunk);
+		const built = new Function('ShaderChunk', ...Object.keys(MAPS), code + '\nreturn { phoneVertex, phoneFragment };')(THREE.ShaderChunk, ...Object.values(MAPS));
 		for (const from of [{ phoneVertex, phoneFragment }, built])
 			for (const wet of [false, true])
 				for (const text of [from.phoneVertex(THREE.ShaderLib.physical.vertexShader, { wet, sleek: true }), from.phoneFragment(THREE.ShaderLib.physical.fragmentShader, { wet })]) {

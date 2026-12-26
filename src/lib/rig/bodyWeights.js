@@ -4,6 +4,11 @@
 // surface: points two parts share get one weight, loose bits (eyes, claws, hair cards) ride on the skin under them, a bone
 // may carry limits (planes it fades in behind), and a joint is as soft as the limb is thick.
 
+import { loosePiece } from './loosePiece.js';
+import { shortBend } from './shortBend.js';
+import { mendBends, testBends } from './bendMend.js';
+import { headOf, headStiff } from './headStiff.js';
+
 const EPS = 1e-9;
 /** how much wider a joint away from the trunk is smoothed */
 const KNEE = 2;
@@ -65,7 +70,8 @@ function nearestIn(Q, set) {
 /**
  * @param {{positions: Float32Array, index: ArrayLike<number> | null}[]} parts all in the space of the bone heads
  * @param {any[]} bones {head, tail, limits?, wins?, radius?, still?}; still = never moves skin
- * @param {{softness?: number, small?: number}} [opts]
+ * @param {{softness?: number, small?: number, halves?: number[], ladders?: number[][]}} [opts] halves = bones whose joint has a helper that turns
+ *   half as far (halfBones.js), helper k is bone `bones.length + k`; ladders = the limbs they stand in, each root to tip
  */
 export function bodyWeights(parts, bones, opts = {}) {
 	const soft = opts.softness ?? 0.9;
@@ -107,7 +113,30 @@ export function bodyWeights(parts, bones, opts = {}) {
 	};
 	const whole = new Set(list.filter((g) => isSkin(g) && g.area < most * 0.25 && !hasBone(g)));
 	const skin = list.filter((g) => isSkin(g) && !whole.has(g)), loose = list.filter((g) => !isSkin(g) || whole.has(g));
-	const body = skin.flatMap((g) => g.v);
+	const body = skin.flatMap((g) => g.v), onBody = new Uint8Array(n);
+	for (const v of body) onBody[v] = 1;
+
+	/** each triangle as its long side a, b and the point over it; where under that point the side is met (0 to 1), and how high it stands */
+	const trisOf = (/** @type {Uint8Array} */ on) => {
+	const tall = /** @type {number[]} */ ([]), foot = /** @type {number[]} */ ([]);
+	parts.forEach((p, k) => {
+		const T = p.index, m = T ? T.length : p.positions.length / 3;
+		for (let t = 0; t < m; t += 3) {
+			const q = [0, 1, 2].map((e) => id[base[k] + (T ? T[t + e] : t + e)]);
+			if (!on[q[0]] || q[0] === q[1] || q[1] === q[2] || q[0] === q[2]) continue;
+			let best = 0, l = 0;
+			for (let e = 0; e < 3; e++) { const a = q[e] * 3, b = q[(e + 1) % 3] * 3, d = (Q[a] - Q[b]) ** 2 + (Q[a + 1] - Q[b + 1]) ** 2 + (Q[a + 2] - Q[b + 2]) ** 2; if (d > l) { l = d; best = e; } }
+			const a = q[best], b = q[(best + 1) % 3], c = q[(best + 2) % 3], d = [0, 1, 2].map((i) => Q[b * 3 + i] - Q[a * 3 + i]), g = [0, 1, 2].map((i) => Q[c * 3 + i] - Q[a * 3 + i]), at = (d[0] * g[0] + d[1] * g[1] + d[2] * g[2]) / l;
+			const h = Math.hypot(g[0] - d[0] * at, g[1] - d[1] * at, g[2] - d[2] * at);
+			// (one that is all but a line has no area to tear)
+			if (h > Math.sqrt(l) * 0.01) { tall.push(a, b, c); foot.push(at, h); }
+		}
+	});
+	return { tall, foot };
+	};
+	const tris = trisOf(onBody);
+
+	const holds = () => Uint8Array.from(cur, (w) => (w > 0 ? 1 : 0));
 
 	// how thick is the limb round each bone: the middle distance of the points nearest to it
 	const seg = bones.map((b) => { const d = [0, 1, 2].map((k) => b.tail[k] - b.head[k]); return { d, l2: d[0] ** 2 + d[1] ** 2 + d[2] ** 2 }; });
@@ -207,6 +236,7 @@ export function bodyWeights(parts, bones, opts = {}) {
 		}
 		if (part[k]) { const f = part[k] / whole1; for (const v of body) for (let j = 0, a = v * B; j < B; j++) cur[a + j] += now[a + j] * f; }
 	}
+	const stiff = headStiff({ Q, cur, B, bones, points: body, lip });
 	// beside a leg the trunk keeps two bones, or five of about the same weight meet at the groin and four slots cannot hold them.
 	// Which two: the place on the spine (hips 0, spine 1, chest 2 ...) that the weights point to, shared by the bones on either side of it
 	const spine = live.filter((j) => bones[j].chain !== undefined).sort((x, y) => bones[x].chain - bones[y].chain), legs = live.filter((j) => bones[j].limb);
@@ -226,6 +256,53 @@ export function bodyWeights(parts, bones, opts = {}) {
 		const was1 = spine.reduce((x, j) => x + cur[a + j], 0) || 1;
 		spine.forEach((j, i) => { cur[a + j] = (cur[a + j] / was1 * (1 - f) + Math.max(0, 1 - Math.abs(at - i)) * f) * all; });
 	}
+	/** the limbs with their helpers: helper k is bone B + k */
+	const ladders = (opts.halves ?? []).length ? (opts.ladders ?? []).map((/** @type {number[]} */ L) => L.map((j) => { const k = opts.halves.indexOf(j); return { j, h: k < 0 ? -1 : B + k }; })).filter((L) => L.some((r) => r.h >= 0)) : [], all = B + (opts.halves?.length ?? 0), row = new Float32Array(all);
+	/** what the bones and helpers hold of a point, a limb on two rungs beside each other at most, into `row` */
+	const rungs = (/** @type {number} */ v) => {
+		row.fill(0);
+		for (let j = 0; j < B; j++) row[j] = cur[v * B + j];
+		for (const L of ladders) {
+			let sum1 = 0, at = 0;
+			for (let i = 0; i < L.length; i++) { sum1 += row[L[i].j]; at += row[L[i].j] * i; row[L[i].j] = 0; }
+			if (sum1 < 1e-5) continue;
+			at /= sum1;
+			const i = Math.min(L.length - 2, Math.floor(at)), t = at - i, h = L[i + 1].h;
+			if (h < 0) { row[L[i].j] += sum1 * (1 - t); row[L[i + 1].j] += sum1 * t; }
+			else { const m = Math.min(t, 1 - t); row[L[i].j] += sum1 * (1 - t - m); row[L[i + 1].j] += sum1 * (t - m); row[h] += sum1 * 2 * m; }
+		}
+	};
+	const keeper = fourHolder(cur, B, ladders);
+	const above = new Map(ladders.flatMap((L) => L.flatMap((x, i) => (x.h >= 0 && i ? [[x.h, [L[i - 1].j, x.j]]] : []))));
+	/** cut to the four a point can hold, in the bones' own numbers again; `all1` = write back the points that hold fewer too, a limb on two rungs */
+	const cutToFour = (all1 = false) => {
+		for (const v of body) {
+			rungs(v);
+			const top = [-1, -1, -1, -1, -1];
+			for (let j = 0; j < all; j++) { if (row[j] <= 0) continue; let q = j; for (let k = 0; k < 5; k++) if (top[k] < 0 || row[q] > row[top[k]]) { const x = top[k]; top[k] = q; q = x; if (q < 0) break; } }
+			const fifth = top[4] < 0 ? 0 : row[top[4]];
+			if (fifth < 1e-4 && !all1) continue;
+			let sum = 0;
+			for (let k = 0; k < 4; k++) if (top[k] >= 0) sum += row[top[k]] - fifth;
+			if (sum < 0.05) continue;
+			for (let j = 0; j < B; j++) cur[v * B + j] = 0;
+			for (let k = 0; k < 4; k++) { if (top[k] < 0) break; const w = (row[top[k]] - fifth) / sum, two = above.get(top[k]); if (two) for (const j of two) cur[v * B + j] += w / 2; else cur[v * B + top[k]] += w; }
+		}
+	};
+	// where the jaw pulls the skin most, taken before the mending: a loose piece there has nothing to hold on to
+	const jaws = live.filter((j) => bones[j].limits?.some((/** @type {any} */ L) => L.fan || L.lip));
+	const pull = new Float32Array(n);
+	if (jaws.length) for (const g of skin) for (const v of g.v) for (const u of near[v]) {
+		const e = Math.hypot(Q[v * 3] - Q[u * 3], Q[v * 3 + 1] - Q[u * 3 + 1], Q[v * 3 + 2] - Q[u * 3 + 2]) || EPS;
+		for (const j of jaws) { const h = bones[j].head, d = Math.abs(cur[v * B + j] - cur[u * B + j]) * Math.hypot(Q[v * 3] - h[0], Q[v * 3 + 1] - h[1], Q[v * 3 + 2] - h[2]) * 0.5 / e; if (1 + d > pull[v]) pull[v] = 1 + d; }
+	}
+	if (ladders.length) shortBend({ Q, cur, B, points: body, bones, ladders, dist, R });
+	cutToFour(ladders.length > 0);
+	const poses = testBends(bones, bones.map((b) => bones.findIndex((c) => c.name === b.parent)), opts.ladders ?? [], opts.halves ?? []);
+	const mend = (/** @type {number[]} */ points, /** @type {{tall: number[], foot: number[]}} */ t) => { const own = holds(); return mendBends({ Q, cur, B, points, near: nb, tris: t, poses, held: (v) => { rungs(v); return row; }, keep: keeper(own), own }); };
+	mend(body.filter((v) => !stiff[v]), tris);
+	/** pieces that bend along with the skin under them */
+	const rides = /** @type {number[]} */ ([]);
 	// the holes in the skin: every closed run of open edges, the lips of a cut mouth left out
 	const openings = (() => {
 		const own = new Uint8Array(n), used = new Map(), to = new Map(), out = [];
@@ -252,6 +329,7 @@ export function bodyWeights(parts, bones, opts = {}) {
 	// lying along the skin (a wing's finger) bends with it, and a solid thing held at one end (a horn, a fang, a claw, an eye)
 	// is hard: it follows ONE bone, the one that leads the skin at its thick end
 	// (the largest first: a scale beside an eye takes the skin as the eye left it)
+	const lay = loosePiece({ Q, B, cur, poses, held: (v) => { rungs(v); return row; } });
 	for (const g of loose.sort((x, y) => y.area - x.area)) {
 		const l = span(g), at = (/** @type {number} */ v) => [Q[v * 3], Q[v * 3 + 1], Q[v * 3 + 2]], to = (/** @type {number[]} */ p, /** @type {number[]} */ q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
 		const c = [0, 1, 2].map((k) => g.v.reduce((x, v) => x + Q[v * 3 + k], 0) / g.v.length), away = (/** @type {number[]} */ p) => { let m = -1, w = p; for (const v of g.v) { const q = at(v), d = to(q, p); if (d > m) { m = d; w = q; } } return w; };
@@ -265,18 +343,27 @@ export function bodyWeights(parts, bones, opts = {}) {
 		if (flat || (l < diag * 0.018 && wl > l * 0.3)) {
 			let u = -1, d = Infinity;
 			for (const v of g.v) { const h = nearest(Q[v * 3], Q[v * 3 + 1], Q[v * 3 + 2], d); if (h.v >= 0 && h.d < d) { d = h.d; u = h.v; } }
+			if (l > diag * 0.01 && lay(g.v, g.v.map((v) => nearest(Q[v * 3], Q[v * 3 + 1], Q[v * 3 + 2], l * 0.5).v))) continue;
 			for (const v of g.v) for (let j = 0; j < B; j++) cur[v * B + j] = cur[u * B + j];
 			continue;
 		}
 		const hits = off.map((q) => ({ ...q, ...{ h: nearest(Q[q.v * 3], Q[q.v * 3 + 1], Q[q.v * 3 + 2]) } })), bins = [0, 1, 2, 3, 4].map((i) => hits.some((q) => Math.min(4, Math.floor(q.t * 5)) === i && q.h.d < Math.max(wl, l * 0.03)));
 		// a long piece that touches the skin from end to end (a wing's finger, a belly plate) is not held at one end: it bends along
-		const along = l > diag * 0.05 && bins.every(Boolean) && hits.every((q) => q.h.d < l * 0.12);
-		if (along || (l > wl * 6 && bins.filter(Boolean).length > 3)) { for (const q of hits) for (let j = 0; j < B; j++) cur[q.v * B + j] = cur[q.h.v * B + j]; continue; }
+		// what lies on the head or the jaw is as hard as they are
+		const who = headOf(bones), skull = who && hits.reduce((x, q) => { for (let j = 0; j < B; j++) if (who.on[j]) x += cur[q.h.v * B + j]; return x; }, 0) > hits.length * 0.97;
+		const along = !skull && l > diag * 0.05 && bins.every(Boolean) && hits.every((q) => q.h.d < l * 0.12);
+		if (along || (!skull && l > wl * 6 && bins.filter(Boolean).length > 3)) { for (const q of hits) for (let j = 0; j < B; j++) cur[q.v * B + j] = cur[q.h.v * B + j]; rides.push(...g.v); continue; }
 		const end = (/** @type {typeof hits} */ s) => { const m = [0, 1, 2].map((k) => s.reduce((x, q) => x + q.o[k], 0) / (s.length || 1)); return s.reduce((x, q) => Math.max(x, to(q.o, m)), 0); };
 		const A = hits.filter((q) => q.t < 0.2), Z = hits.filter((q) => q.t > 0.8), ra = end(A), rz = end(Z), foot = ra > rz * 1.4 ? A : rz > ra * 1.4 ? Z : hits, sum = new Float64Array(B);
 		for (const q of foot.sort((x, y) => x.h.d - y.h.d).slice(0, Math.max(3, foot.length >> 1))) for (let j = 0; j < B; j++) sum[j] += cur[q.h.v * B + j];
 		let one = live[0];
 		for (const j of live) if (sum[j] > sum[one]) one = j;
+		// a tongue lies in the lower jaw, whichever lip is nearer: a long piece in front of the corner of the mouth, between the two
+		if (skull && who.jaw >= 0 && one === who.head) {
+			const J = bones[who.jaw], JL = Math.hypot(...[0, 1, 2].map((k) => J.tail[k] - J.head[k])), side = (/** @type {number} */ j) => { let m = Infinity; for (const v of body) if (stiff[v] && cur[v * B + j] > 0.5) m = Math.min(m, to(at(v), c)); return m; };
+			const h0 = bones[who.head], d1 = [0, 1, 2].map((k) => h0.tail[k] - h0.head[k]), d2 = [0, 1, 2].map((k) => J.tail[k] - J.head[k]), over = [d1[1] * d2[2] - d1[2] * d2[1], d1[2] * d2[0] - d1[0] * d2[2], d1[0] * d2[1] - d1[1] * d2[0]], ol = Math.hypot(...over), aside = ol ? Math.abs(over.reduce((x, y, k) => x + y * (c[k] - J.head[k]), 0)) / ol : Infinity;
+			if (aside < JL * 0.06 && l > JL * 0.3 && dist(g.v[0], who.jaw) < JL * 0.35 && side(who.jaw) < JL * 0.12 && side(who.head) < JL * 0.12) one = who.jaw;
+		}
 		for (const v of g.v) for (let j = 0; j < B; j++) cur[v * B + j] = j === one ? 1 : 0;
 		// a hole in the skin that a hard piece covers (an eye in its socket) goes with that piece, or a slit opens under
 		// the eye when the cheek follows the jaw
@@ -288,7 +375,7 @@ export function bodyWeights(parts, bones, opts = {}) {
 			if (hole.every((v) => cur[v * B + one] > LOOSE)) continue;
 			for (const s of skin) for (const v of s.v) {
 				const q = at(v);
-				if (to(q, c) > l + wide) continue;
+				if (stiff[v] || to(q, c) > l + wide) continue;
 				let d = Infinity;
 				for (const p of P) d = Math.min(d, to(q, p));
 				const f = 1 - smooth(d / wide);
@@ -296,12 +383,9 @@ export function bodyWeights(parts, bones, opts = {}) {
 			}
 		}
 	}
-	const jaws = live.filter((j) => bones[j].limits?.some((/** @type {any} */ L) => L.fan || L.lip));
-	const pull = new Float32Array(n), stray = new Uint8Array(n);
-	if (jaws.length) for (const g of skin) for (const v of g.v) for (const u of near[v]) {
-		const e = Math.hypot(Q[v * 3] - Q[u * 3], Q[v * 3 + 1] - Q[u * 3 + 1], Q[v * 3 + 2] - Q[u * 3 + 2]) || EPS;
-		for (const j of jaws) { const h = bones[j].head, d = Math.abs(cur[v * B + j] - cur[u * B + j]) * Math.hypot(Q[v * 3] - h[0], Q[v * 3 + 1] - h[1], Q[v * 3 + 2] - h[2]) * 0.5 / e; if (1 + d > pull[v]) pull[v] = 1 + d; }
-	}
+	// (each of their points took the skin nearest to it, and two points beside each other can meet quite different skin)
+	if (rides.length) { const on = new Uint8Array(n); for (const v of rides) on[v] = 1; mend(rides, trisOf(on)); }
+	const stray = new Uint8Array(n);
 	if (jaws.length) for (const g of loose) if (span(g) < diag * STRAY[0]) {
 		let d = Infinity, u = -1;
 		for (const v of g.v) { const h = nearest(Q[v * 3], Q[v * 3 + 1], Q[v * 3 + 2], d); if (h.v >= 0 && h.d < d) { d = h.d; u = h.v; } }
@@ -311,12 +395,13 @@ export function bodyWeights(parts, bones, opts = {}) {
 	const J4 = new Uint16Array(n * 4), W4 = new Float32Array(n * 4);
 	for (let v = 0; v < n; v++) {
 		let sum = 0;
-		for (let k = 0; k < 4; k++) { let b = -1, bw = 1e-4; for (let j = 0; j < B; j++) if (cur[v * B + j] > bw) { bw = cur[v * B + j]; b = j; } if (b < 0) break; J4[v * 4 + k] = b; W4[v * 4 + k] = bw; sum += bw; cur[v * B + b] = 0; }
+		rungs(v);
+		for (let k = 0; k < 4; k++) { let b = -1, bw = 1e-4; for (let j = 0; j < all; j++) if (row[j] > bw) { bw = row[j]; b = j; } if (b < 0) break; J4[v * 4 + k] = b; W4[v * 4 + k] = bw; sum += bw; row[b] = 0; }
 		// what the fifth bone has comes off all four, so a bone fades out before it is dropped: cut off plainly, neighbours
 		// drop different bones and the skin steps
 		if (W4[v * 4 + 3] > 0) {
 			let fifth = 0;
-			for (let j = 0; j < B; j++) if (cur[v * B + j] > fifth) fifth = cur[v * B + j];
+			for (let j = 0; j < all; j++) if (row[j] > fifth) fifth = row[j];
 			if (sum - fifth * 4 > sum * 0.05) { sum = 0; for (let k = 0; k < 4; k++) sum += W4[v * 4 + k] -= fifth; }
 		}
 		for (let k = 0; k < 4; k++) W4[v * 4 + k] /= sum || 1;
@@ -327,5 +412,42 @@ export function bodyWeights(parts, bones, opts = {}) {
 		stray: parts.map((p, k) => Uint8Array.from({ length: p.positions.length / 3 }, (_, i) => stray[id[base[k] + i]])),
 		steps, pieces: skin.length, loose: loose.length, radius: R,
 		parts: parts.map((p, k) => { const m = p.positions.length / 3, a = new Uint16Array(m * 4), w = new Float32Array(m * 4); for (let i = 0; i < m; i++) for (let e = 0; e < 4; e++) { a[i * 4 + e] = J4[id[base[k] + i] * 4 + e]; w[i * 4 + e] = W4[id[base[k] + i] * 4 + e]; } return { skinIndex: a, skinWeight: w }; })
+	};
+}
+
+/**
+ * With `own`, the bones each point holds, a point stays within the four it can hold: a neighbour's bone is taken while there
+ * is room for it (on a limb only the rung beside the one it has), and what finds no room goes back to the others.
+ * Without that, a point is stuck with the bones it came with, and the skin steps where its neighbours have others.
+ * @param {Float32Array} cur the weights, B a point @param {number} B @param {{j: number}[][]} ladders the limbs from root to tip
+ * @returns {(own: Uint8Array | null) => (at: number) => void} at = where the point's weights begin
+ */
+export function fourHolder(cur, B, ladders) {
+	const ladderOf = Array.from({ length: B }, (_, j) => ladders.findIndex((L) => L.some((r) => r.j === j)));
+	return (own) => (a) => {
+		if (!own) return;
+		let fresh = false, sum = 0, was = 0;
+		for (let j = 0; j < B; j++) { if (cur[a + j] < 1e-5) own[a + j] = 0; else if (!own[a + j]) fresh = true; }
+		if (fresh) {
+			/** how many rungs of a limb the point holds */
+			const rungsOf = (/** @type {{j: number}[]} */ L) => L.reduce((c, r) => c + own[a + r.j], 0);
+			let used = ladders.reduce((c, L) => c + Math.min(2, rungsOf(L)), 0);
+			for (let j = 0; j < B; j++) if (own[a + j] && ladderOf[j] < 0) used++;
+			while (used < 4) {
+				let b = -1, bw = 1e-4;
+				for (let j = 0; j < B; j++) if (!own[a + j] && cur[a + j] > bw) {
+					if (ladderOf[j] >= 0) { const L = ladders[ladderOf[j]], i = L.findIndex((r) => r.j === j), c = rungsOf(L); if (c > 1 || (c === 1 && !(i > 0 && own[a + L[i - 1].j]) && !(i < L.length - 1 && own[a + L[i + 1].j]))) continue; }
+					bw = cur[a + j];
+					b = j;
+				}
+				if (b < 0) break;
+				own[a + b] = 1;
+				used++;
+			}
+		}
+		// what a limb's bone has to give up stays on that limb, at the nearest rung: shared out to all, it would hang a paw on the chest
+		for (const L of ladders) for (let i = 0; i < L.length; i++) { const x = a + L[i].j; if (own[x] || !cur[x]) continue; let to = -1; for (let k = 0; k < L.length; k++) if (own[a + L[k].j] && (to < 0 || Math.abs(k - i) < Math.abs(to - i))) to = k; if (to >= 0) { cur[a + L[to].j] += cur[x]; cur[x] = 0; } }
+		for (let j = 0; j < B; j++) { was += cur[a + j]; if (!own[a + j]) cur[a + j] = 0; else sum += cur[a + j]; }
+		if (sum > 1e-6) for (let j = 0; j < B; j++) cur[a + j] *= was / sum;
 	};
 }

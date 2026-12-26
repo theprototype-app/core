@@ -254,7 +254,9 @@ h.run(async () => {
 		h.check(m.rest.every((p, i) => samePose(p, ref.rest[i])), 'at rest every door stands where v1.88.1 stood it (C at its saved "ajar") | ' + JSON.stringify(m.rest));
 		const closedA = m.data.doorA?.poses?.[0];
 		h.check(!!closedA && same(m.rest[0].p, closedA.p) && same(m.rest[0].r, closedA.r), 'Door A (saved nudged away) stands on its captured ABSOLUTE "closed", the single-object rule | ' + JSON.stringify([m.rest[0], closedA]));
-		h.check(JSON.stringify(m.first) === JSON.stringify(ref.first), 'first-sight door states equal v1.88.1 | ' + JSON.stringify(m.first));
+		// a door at rest now knows since when it stands (Auto close counts from there); v1.88.1 said null. All else is equal
+		const atRest = (/** @type {any} */ doors) => JSON.stringify(Object.fromEntries(Object.entries(doors).map(([id, d]) => [id, d.moving ? d : { ...d, start: null, end: null }])));
+		h.check(atRest(m.first) === atRest(ref.first), 'first-sight door states equal v1.88.1 | ' + JSON.stringify(m.first));
 		for (const [key, label, span] of [
 			['aOpen', 'Door A opens (captured poses, smooth 0.6 s)', 0.6],
 			['aClose', 'Door A closes', 0.6],

@@ -13,6 +13,7 @@ import { drawnAsPrepared } from '../render/shadowBetween.js';
 import { hairNumbers } from './hairCore.js';
 import { boneOf, hairBody } from './hairBody.js';
 import { strandFragment, strandVertex, phoneFragment, phoneVertex } from './hairShader.js';
+import { NO_MAP, waysOf } from './hairMapShader.js';
 import { compileAsync } from '../render/compile.js';
 import { growWetCurls } from './wetCurls.js';
 import { inWater } from './wetColour.js';
@@ -537,6 +538,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hsNape: { value: 0 },
 		hsLockWide: { value: lockWideOf() },
 		hsSoft: { value: 0 },
+		hsCrop: { value: cutOf(hair) === 'crop' ? 1 : 0 }, // for the Cinematic view, asked when its program is built (cinematic/hairCover.js)
+		hsShine: { value: ['bob', 'long', 'swept'].includes(cutOf(hair)) ? 1 : 0 }, // the same: these shine along their hairs too, curls keep their own
 		hsMark: { value: 1 }, // half where corner shadows must know hair from skin (render/view.js fine)
 		hsTips: { value: 0 },
 		hsCount: { value: inWay },
@@ -555,7 +558,11 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hsSkullWide: { value: new THREE.Vector4(field.cell[0] * field.size, field.cell[1] * field.size, field.cell[2] * field.size, 1) },
 		hsLight: { value: [new THREE.Vector4(), new THREE.Vector4()] },
 		hsSunny: { value: 2 },
-		hsGrey: { value: 0 }
+		hsGrey: { value: 0 },
+		// colours by hand (hairMapShader.js): the same for the scalp, which is told them (shade)
+		hsMap: { value: NO_MAP },
+		hsMapAt: { value: new THREE.Vector3(0, 0, 1) },
+		hsMapOf: { value: new THREE.Matrix4() }
 	};
 	const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.5 });
 	material.userData.neverWet = true; // it is told how wet it is
@@ -587,6 +594,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		m.customProgramCacheKey = () => 'hairstrands3' + (isDry() ? 'dry' : '') + (crop ? 'crop' : '') + (fewDry ? 'few' : soaks < 1 ? 'same' : '');
 	};
 	program(material, () => dryNow);
+	if (hair.map) Object.assign(material, { defines: { ...material.defines, HS_HAND: '' } });
 	/** the program for wet hair, made beside the drawing when the first water comes; the hair is drawn dry for that long @type {any} */
 	let soaking = null;
 	let ready = false;
@@ -604,6 +612,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		} else if (!soaking) {
 			soaking = new THREE.Mesh(geometry, material.clone());
 			soaking.receiveShadow = strands.receiveShadow;
+			Object.assign(soaking.material.defines, material.defines);
 			program(soaking.material, () => false);
 			const done = () => (ready = true);
 			// after this picture, and for the same target: a program is made for one
@@ -626,9 +635,22 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	const isShort = () => ['crop', 'spiky'].includes(cutOf(now));
 	/** the painted scalp's numbers (hairShader.js `hrCap`, `hrOwn`) @type {any} */
 	let scalp = null;
+	const handsOf = new THREE.Matrix4();
+	const onHead = () => void u.hsMapOf.value.multiplyMatrices(handsOf, m4.fromArray(back));
 	/** Between wet curls the head shows: down to its hem behind the ears it is in the shade of its hair, and the face stays as free as it was. It has the wet colour of its hair. @param {any} [on] */
 	const shade = (on = scalp) => {
 		scalp = on;
+		if (on?.hrMap) {
+			// water darkens these as it does the hair's own colour
+			const light = (/** @type {any} */ c) => 0.3 * c.r + 0.59 * c.g + 0.11 * c.b;
+			q1.set(now.color ?? '#808080');
+			const dry1 = light(q1);
+			on.hrMapAt.value.z = dry1 > 1e-4 ? light(inWater(q1, u.hsWet.value, isShort(), q1)) / dry1 : 1;
+			u.hsMap.value = on.hrMap.value;
+			u.hsMapAt.value.copy(on.hrMapAt.value);
+			waysOf(on, on.hrMapAt.value.y, handsOf);
+			onHead();
+		}
 		if (on && now.color) {
 			inWater(q1.set(now.color), u.hsWet.value, isShort(), q1);
 			on.hrOwn.value.set(q1.r, q1.g, q1.b, 1);
@@ -664,6 +686,39 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			made.send(shown && !r1.isWebGPURenderer && curlsHere > 0 ? Math.min(1, keep * Math.max(1, made.u.hsForm.value.x / u.hsForm.value.x)) : 0);
 		};
 	}
+	/** The programs that read colours, made beside the drawing when this head gets its first: it is drawn without them for that long. It keeps them when the colours go. @type {any[] | null} */
+	let coloured = hair.map ? [] : null;
+	/** @param {any} renderer @param {any} drawnIn @param {any} camera */
+	function coloursFor(renderer, drawnIn, camera) {
+		if (coloured || renderer.isWebGPURenderer || !(u.hsMapAt.value.x > 0.5)) return;
+		const of = () => [material, ...(fringe?.materials ?? []), ...(curls ? [curls.mesh.material] : [])];
+		const done = () => {
+			if (gone1) return;
+			for (const m of of()) {
+				m.defines.HS_HAND = '';
+				m.needsUpdate = true;
+			}
+		};
+		coloured = [];
+		if (!renderer.compileAsync) return done();
+		const target = renderer.getRenderTarget();
+		setTimeout(() => {
+			if (gone1) return;
+			const twins = of().map((m) => {
+				const twin = Object.assign(m.clone(), { onBeforeCompile: m.onBeforeCompile, customProgramCacheKey: m.customProgramCacheKey });
+				twin.defines = { ...m.defines, HS_HAND: '' };
+				const o = new THREE.Mesh(geometry, twin);
+				o.receiveShadow = true;
+				return o;
+			});
+			coloured = twins.map((o) => o.material);
+			const was = renderer.getRenderTarget();
+			renderer.setRenderTarget(target);
+			const made = twins.map((o) => compileAsync(renderer, o, camera, drawnIn));
+			renderer.setRenderTarget(was);
+			Promise.allSettled(made).then(done);
+		});
+	}
 	const strands = new THREE.Mesh(geometry, material);
 	strands.name = 'hair-strands';
 	strands.userData.local = true;
@@ -676,7 +731,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	strands.castShadow = tier === 'pc';
 	strands.receiveShadow = true;
 	/** what programs it draws with: heads of one kind share them */
-	const kind = tier + (crop ? ' crop' : '');
+	const kind = tier + (crop ? ' crop' : '') + (hair.map ? ' hand' : '');
 	let stands = false;
 	let gone1 = false;
 	/** a picture had it: only then may go what was there before */
@@ -843,6 +898,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	/** What it has on the card. Once more when a preparation ends that began before it was gone: three puts there again whatever it still needs for it. */
 	const giveBack = () => {
 		soaking?.material.dispose();
+		coloured?.forEach((m) => m.dispose());
 		curls?.dispose();
 		geometry.dispose();
 		material.map = null;
@@ -1035,6 +1091,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			back.set(m4.invert().elements, i * 16);
 		}
 		scale = Math.cbrt(Math.abs(m4.fromArray(to).determinant())) || 1;
+		onHead();
 	}
 
 	const bodyGap = () => gap * scale * 1.6;
@@ -1786,6 +1843,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			curlsFor(renderer, scene, camera);
 			cinema = !!renderer.isWebGPURenderer;
 			shade();
+			coloursFor(renderer, scene, camera);
 		} catch (e) {
 			broken = true;
 			shown = false;
@@ -1825,6 +1883,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		/** @type {any} */ (strands).strandsShown = shown;
 		u.hsMark.value = finePicture.marks && shown && tier === 'pc' ? 0.5 : 1;
 		if (u.hsMark.value < 1) finePicture.hair = true;
+		if (crop) fringe?.keepMark(u.hsMark.value < 1);
 		geometry.instanceCount = shown && !(renderer.isWebGPURenderer && (/** @type {any} */ (strands).drawnAsLines || linesFirst())) && (curlsHere < 1 || renderer.isWebGPURenderer) ? drawn : 0; // cinematic/hairLines.js
 		// the Cinematic view draws whole tips by itself (cinematic/hairCover.js)
 		fringe?.draw(shown && !renderer.isWebGPURenderer ? keep * soft : 0, u.hsTips.value > 0 && u.hsWet.value > 0.3);
@@ -1907,6 +1966,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			way: new Float32Array(napeAre.flatMap((i) => [...napeWays.subarray(i * 3, i * 3 + 3)])),
 			wide: (0.3 * 0.9 * 10 * covered * Math.PI * height) / (n * Math.min(Math.max(hair.length, 0.12), 0.8)) / 1.6
 		},
+		/** where its guides are now, the world, POINTS a guide from root to tip: what a brush looks for (hairBrush.js) */
+		guides: () => guides.points,
 		counts: () => (two ? { grid: onPage?.grid, places: onPage?.places, some, now: () => { counted = -Infinity; }, gone } : { grid, places, some, step: recount }),
 		/** the lowest guide tip, in metres, and what is drawn (tests) */
 		debug: () => {

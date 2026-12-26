@@ -85,7 +85,7 @@ export const SECTIONS = [
 		label: 'Controls and input',
 		keys: [
 			'enableShiftAdd', 'helpersInPlay', 'noteDoubleClickToOpen', 'trackpadMode', 'trackpadPanEnabled', 'trackpadReversePan',
-			'trackpadPinchZoom', 'allowBrowserZoom', 'orbitPrefs', 'penOnlyDraws', 'brushPinchZoom', 'gamepadPrefs', 'flow:mouseBindings', 'flow:opens',
+			'trackpadPinchZoom', 'allowBrowserZoom', 'orbitPrefs', 'penOnlyDraws', 'brushPinchZoom', 'hairBrush', 'gamepadPrefs', 'flow:mouseBindings', 'flow:opens',
 			'flowEdgeStyle', 'flowPaletteSide', 'flow:animateInEditor', 'film:speed', 'film:zoomSpeed', 'film:smoothing',
 			'film:horizonLock', 'film:motion', 'film:walkScale', 'film:countdown', 'film:mask', 'film:overlays', 'film:help',
 			'film:passthrough'
@@ -202,6 +202,7 @@ export const NEVER_EXPORT = {
 	'tp:rejoin': 'rejoin ticket for a session (sign-in/session)',
 	'tp:hostrejoin': 'host rejoin ticket (session)',
 	'tp:invites': 'invite links',
+	'tp:invites:gone': 'invite links that were removed',
 	'tp:inviteMints': 'invite links',
 	'tp:access:last': 'player access grant (session)',
 	'session:shareScope': 'session state',
@@ -248,6 +249,7 @@ export const NEVER_EXPORT_PREFIXES = ['session:', 'tp:flag:', 'tp:export:', 'fla
 export const EXCLUDED = {
 	// data (scenes, libraries, history) — the project / library export carries it, not settings
 	'aichat:active': 'data: the open chat',
+	'aichat:gone': 'data: chats deleted on this device',
 	avatar: 'data: your character (exported with the character, not settings)',
 	avatarConfig: 'data: your character',
 	avatarReset: 'one-time state',
@@ -264,6 +266,11 @@ export const EXCLUDED = {
 	'matpreset:': 'data: saved material presets',
 	'water:userPresets': 'data: saved water presets',
 	musicPresets: 'data: saved music presets',
+	'musicPresets:gone': 'which rows were removed, for the other tabs',
+	'customThemes:gone': 'which rows were removed, for the other tabs',
+	'uiLayouts:gone': 'which rows were removed, for the other tabs',
+	'aiProviders:gone': 'which rows were removed, for the other tabs',
+	'meshProviders:gone': 'which rows were removed, for the other tabs',
 	installedPacks: 'data: installed packs (re-installed from the library)',
 	packTitles: 'cache',
 	packThumbCache: 'cache',
@@ -801,6 +808,20 @@ export function snapshotSettings(storage) {
 	return values;
 }
 
+/** the lists every tab merges (localList.js): a row the file brings back was put back on purpose, so an earlier removal
+ * does not take it away again */
+const MERGED_LISTS = ['customThemes', 'uiLayouts', 'aiProviders', 'meshProviders'];
+/** @param {{getItem: (k: string) => string|null, setItem: (k: string, v: string) => any}} storage @param {string} key @param {string} text @param {number} now */
+function putBack(storage, key, text, now) {
+	if (!MERGED_LISTS.includes(key)) return;
+	const gone = parseJson(storage.getItem(key + ':gone') || '');
+	const rows = parseJson(text);
+	if (!gone || typeof gone !== 'object' || !Array.isArray(rows)) return;
+	let news = false;
+	for (const r of rows) if (gone[r?.id] > 0) (gone[r.id] = -Math.max(now, gone[r.id] + 1)), (news = true);
+	if (news) storage.setItem(key + ':gone', JSON.stringify(gone));
+}
+
 /**
  * THE IMPORT. Writes the ticked sections; returns the backup (also stored under BACKUP_KEY) for Undo import.
  * merge: keys in the file are written, the rest stay. replace: a ticked section's keys not in the file are
@@ -838,7 +859,10 @@ export function applyImport(file, storage, { sections, mode = 'merge', secrets =
 	let fit = true;
 	for (const [k, v] of writes) {
 		if (v === null) storage.removeItem(k);
-		else if (storage.setItem(k, v) === false) fit = false;
+		else {
+			putBack(storage, k, v, now.getTime());
+			if (storage.setItem(k, v) === false) fit = false;
+		}
 	}
 	if (!fit) {
 		undoImport(storage, now);
@@ -877,9 +901,11 @@ export function undoImport(storage, now = new Date()) {
 		const managed = SECRET_FIELDS[k] === 'list' ? managedOf(storage.getItem(k)) : [];
 		if (managed.length) {
 			const own = v === null ? [] : parseJson(withoutManaged(v));
-			storage.setItem(k, JSON.stringify([...(Array.isArray(own) ? own : []), ...managed]));
-		} else if (v === null) storage.removeItem(k);
-		else storage.setItem(k, v);
+			v = JSON.stringify([...(Array.isArray(own) ? own : []), ...managed]);
+		}
+		if (v === null) return storage.removeItem(k);
+		putBack(storage, k, v, now.getTime());
+		storage.setItem(k, v);
 	};
 	for (const k of Object.keys(snapshotSettings(storage))) if (!has(k)) put(k, null);
 	for (const [k, v] of Object.entries(b.values)) if (typeof v === 'string' && sectionOfKey(k)) put(k, v);

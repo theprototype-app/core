@@ -26,6 +26,7 @@ import { acceptedLockRows, mergeLockRows, sortLockTable, stampRestoredRows } fro
 import { withObjectRevs, adoptObjectRevs, heldBeforeObject, dropMeshRev } from '$lib/meshGeoApply'; // Q10 part 2: mesh revision stamps ride `object`
 import { lockMessage, myClaim, raceFloor } from '$lib/lockHeld'
 import { sessionNow } from '$lib/sessionClock'
+import { noteDeleted, stillArriving } from '$lib/lockDeleted'
 import { environment, editEnvSky } from '$lib/environment'
 import { hasAnimatedImport, sendAnimatedImport, setAnimationState, setClipRefs, setAnimGraph, attachToSocket, dropAllAnimatedImports, setVrmExpression } from '$lib/animatedImports'
 import { dropAllAnimations } from '$lib/animationPreview'
@@ -46,8 +47,9 @@ import { applyTextPathTo, bumpTextTurn } from '$lib/textPathObject.js'; // 64 D2
 import { runSceneClearHandlers } from '$lib/moduleSDK'
 import { cleanTag } from '$lib/worldSound/surfaces.js'
 import { privateSceneCleared } from '$lib/privateHold.js' // a leaf
+import { readHiddenNodes } from '$lib/gltfTruth.js'
 import { clearNotes } from '$lib/annotationsHandler'
-import { isViewer, warnViewerReadOnly, clearInboundDraftFlags } from '$lib/objectPermissions'
+import { isViewer, refusePart, warnViewerReadOnly, clearInboundDraftFlags } from '$lib/objectPermissions'
 import { isHeldOut, peerLabel } from '$lib/peerModeration' // 55 A9
 import { get, writable } from 'svelte/store'
 import { addMessage, loading, loadingcount, showToast, fixLight, specatorMode } from '../stores/appStore';
@@ -204,10 +206,12 @@ export function sceneCommand(command) {
                 peer.send({type: 'clearscene', peerId: peer.peer.id});
             } else {
                 let object = sceneObjects.getObjectByProperty('uuid', command.split(' ')[1])
+                if (refusePart(object)) return;
                 if (object != null) {
                     // the undo entry is a toJSON SNAPSHOT (history.captureObjectSnapshot),
                     // not a live reference, so freeing the buffers here cannot strand it
                     recordObjectPresence('delete', object);
+                    noteDeleted(object);
                     const keep = keepSet(sceneRoot(), object);
                     // parent-aware so nested objects are removed too
                     (object.parent ?? sceneObjects).remove(object);
@@ -334,7 +338,10 @@ export function clearSceneLocal(opts = {}) {
     const doomed = sceneObjects ? [...sceneObjects.children] : [];
     if (doomed.length) {
         const keep = keepSet(sceneRoot(), doomed);
-        for (const child of doomed) disposeTree(child, { keep });
+        for (const child of doomed) {
+            noteDeleted(child, true);
+            disposeTree(child, { keep });
+        }
     }
     sceneObjects?.clear();
     privateSceneCleared(); // a private open that stopped half way: its objects are gone now
@@ -1103,6 +1110,7 @@ export async function objectParameters(data, from = 'peer') {
 export async function deleteObject(uuid) {
     let object = sceneObjects.getObjectByProperty('uuid', uuid)
     if (!object) return;
+    noteDeleted(object);
     object.traverse?.((/** @type {any} */ o) => dropMeshRev(o.uuid)); // Q10 part 2: a stamp ends with its mesh
     const keep = keepSet(sceneRoot(), object);
     object.parent?.remove(object);
@@ -1162,6 +1170,7 @@ const INGEST_SLICE_MS = 8;
 
 /** @type {{args: any[], resolve: (v?: any) => void, reject: (e: any) => void}[]} */
 let ingestQueue = [];
+stillArriving.add(() => ingestQueue.length > 0);
 let ingestDraining = false;
 /** Bumped by every clear (dropIngestQueue). An object whose glTF parse was already running when the scene
  * was cleared is off the queue, so dropping the queue cannot reach it: it compares this after each await and
@@ -1381,7 +1390,7 @@ const INGEST_LOOKAHEAD = 8;
 /** checked, then parsed by three's loader (embedded data only) @param {any} object @param {string} from */
 function parseIncomingGltf(object, from) {
     if (!checkGltf(object.element, from, 'object')) return Promise.reject(refusal('object'));
-    const loader = new GLTFLoader(embeddedOnlyManager(from, 'object'));
+    const loader = readHiddenNodes(new GLTFLoader(embeddedOnlyManager(from, 'object')));
     return new Promise((resolve, reject) => {
         loader.parse(object.element, '', (gltf) => resolve(gltf), (error) => reject(error));
     });

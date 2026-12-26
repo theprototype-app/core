@@ -1,0 +1,1 @@
+- **Image editor**: an edit made while a save is running is kept, and another image opened meanwhile keeps its own picture.

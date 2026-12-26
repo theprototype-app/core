@@ -2,6 +2,7 @@ import { parseCheckedMaterials, isLocalImageUrl, mapPreviewUrl } from './loadGua
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../stores/sceneStore';
+import { refusePart } from './objectPermissions';
 // D2: shared materials. A leaf (stores + THREE), so importing it here closes no cycle.
 import { fanTargets } from './materialSharing';
 import { peers, showToast } from '../stores/appStore';
@@ -316,7 +317,7 @@ export function setObjectMaterials(uuid, materials, groups) {
  */
 export function commitMaterialList(uuid, build) {
 	const object = objectOf(uuid);
-	if (!object) return false;
+	if (!object || refusePart(object)) return false;
 	const own = listOwnOf(object);
 	// A COPY: Material.toJSON hands out the live `userData` object by reference, so a build that writes a slot's
 	// userData (off, a removal's survivor) would rewrite the undo snapshot too (measured: undoing "on" stayed on)
@@ -621,6 +622,7 @@ export async function setObjectsTexture(uuids, file, slot = 0, opts = {}) {
 /** The write half: one decoded picture as the base colour map of many objects, all at once (nothing awaited).
  * @param {string[]} uuids @param {string} dataURL @param {number} [slot] @param {string | null} [source] @returns {number} */
 export function putTexture(uuids, dataURL, slot = 0, source = null) {
+	uuids = uuids.filter((uuid) => !refusePart(objectOf(uuid)));
 	let applied = 0;
 	let missingSlot = 0;
 	// 105-slots LINK: a linked slot's other holders take the same image, as ONE undo step with these
@@ -722,6 +724,7 @@ export function linkTextureSource(uuid, slot, hash) {
 
 /** @param {string} uuid @param {number} [slot] */
 export function removeObjectTexture(uuid, slot = 0) {
+	if (refusePart(objectOf(uuid))) return;
 	linkedEdit(
 		objectOf(uuid),
 		slot,
@@ -796,6 +799,7 @@ export function keepSlotIdentity(old, fresh) {
  */
 export function switchMaterialType(uuid, type, replicate = true, slot = 0) {
 	if (!replicate) return switchMaterialTypeOne(uuid, type, false, slot);
+	if (refusePart(objectOf(uuid))) return;
 	linkedEdit(
 		objectOf(uuid),
 		slot,
@@ -1007,6 +1011,7 @@ function restoreTypeSwitch(object, payload) {
  */
 export function setObjectColor(uuid, hex, replicate = true, slot = 0) {
 	const object = objectOf(uuid);
+	if (replicate && refusePart(object)) return;
 	if (isMultiMaterial(object)) {
 		setMaterialParam(uuid, 'color', hex, replicate, slot);
 		return;
@@ -1047,6 +1052,7 @@ function setObjectColorOne(uuid, hex, replicate) {
  */
 export function setMaterialParam(uuid, key, value, replicate = true, slot = 0) {
 	if (!replicate) return setMaterialParamOne(uuid, key, value, false, slot);
+	if (refusePart(objectOf(uuid))) return false;
 	return linkedEdit(
 		objectOf(uuid),
 		slot,

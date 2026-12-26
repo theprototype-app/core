@@ -48,7 +48,7 @@
 
 import { writable, get } from 'svelte/store';
 import { idbKeys, idbGet, idbDelete } from './idb';
-import { explorerItems, hiddenItems, deleteItem, storedValueBytes } from './explorer';
+import { explorerItems, hiddenItems, deleteItem, storedValueBytes, loadExplorer, libraryIndexAtRisk } from './explorer';
 import { sessions, loadSessions, deleteSession } from './sessions';
 import { projectManifest, keepableHashes } from './projectManifest';
 import { deletedLog, purgeDeletedItem } from './sharedLibrary';
@@ -219,6 +219,21 @@ export const CATEGORIES = [
 		note: 'Earlier states of images you edited in the Image editor (the original is always kept). Removing an image\'s versions keeps the image as it is now.'
 	},
 	{
+		key: 'chats',
+		label: 'Saved chats',
+		note: 'Chats with the AI and what people wrote in each scene, kept on this device. Removing one here is the same delete as in the chat History.'
+	},
+	{
+		key: 'plans',
+		label: 'Reference images',
+		note: 'Floor plans and reference pictures you placed in your scenes. Removing one here takes it out of its scene.'
+	},
+	{
+		key: 'recordings',
+		label: 'Performance recordings',
+		note: 'Recordings you saved in the Profiler.'
+	},
+	{
 		key: 'other',
 		label: 'Other',
 		note: 'Keys no part of this build claims, left over from an older version, or from a module that is gone. These are the one thing here deleted directly, because there is nothing left to keep consistent with them.'
@@ -238,6 +253,50 @@ const KEY_SLEEVE = 'vrsleeve-slots-v1';
 const KEY_AUTOSAVE = 'latest';
 const KEY_AUTOSAVE_EARLIER = 'latest-previous';
 const KEY_PACKDIMS = 'pack:dims-v1'; // 39 P4
+
+/** a row nobody may remove here, and why @param {string} label @param {string} reason @param {string} [category] */
+const fixedRow = (label, reason, category = 'structure') => ({ category, label, removable: false, reason, kind: 'none' });
+
+/**
+ * Keys whose OWNER is another window (chats, reference images, opened projects, recordings): each names its rows and is
+ * deleted through that owner. A key of a known prefix never reaches "Other", where a delete is direct. First match wins.
+ * @type {{key?: string, prefix?: string, rows: (key: string, value: any) => any[]}[]}
+ */
+const OWNED = [
+	{ key: 'aichat:index', rows: () => [fixedRow('List of AI chats', 'The chat History reads this list. Remove chats instead and it shrinks with them.')] },
+	{ key: 'chatlog:index', rows: () => [fixedRow('List of scene chats', 'The chat History reads this list. Remove chats instead and it shrinks with them.')] },
+	{ prefix: 'aichat:img:', rows: () => [fixedRow('Picture in an AI chat', 'It goes when the last chat that shows it is removed.', 'chats')] },
+	{
+		prefix: 'aichat:',
+		rows: (key, v) => [{ category: 'chats', label: v?.title || 'AI chat', sub: 'AI chat' + (v?.updatedAt ? ' · ' + fmtWhen(v.updatedAt) : ''), removable: true, kind: 'aichat', ref: key.slice(7) }]
+	},
+	{
+		prefix: 'chatlog:',
+		rows: (key, v) => [{ category: 'chats', label: v?.title || key.slice(8), sub: 'scene chat · ' + (v?.lines?.length ?? 0) + (v?.lines?.length === 1 ? ' line' : ' lines'), removable: true, kind: 'chatlog', ref: key.slice(8) }]
+	},
+	{
+		key: 'underlays:v1',
+		rows: (key, v) =>
+			(Array.isArray(v) ? v : [])
+				.filter((u) => u?.id)
+				.map((u) => ({ id: key + '#' + u.id, category: 'plans', label: u.name || 'Reference', sub: u.scene || '', bytes: valueBytes(u), removable: true, kind: 'underlay', ref: u.id }))
+	},
+	{
+		key: 'explorer:mounts',
+		rows: () => [fixedRow('Projects opened in the Explorer', 'This holds the projects you opened beside your library, with edits not saved back yet. Close one in the Explorer instead.')]
+	},
+	{ key: 'explorer:index-detached', rows: () => [fixedRow('Library of the project before', 'The files of a library that was set aside while another project opened. The app puts it back or clears it by itself.')] },
+	{ key: 'session:synckeys', rows: () => [fixedRow('Keys of shared projects', 'People who copied your project get its updates through these keys.')] },
+	{ prefix: 'session:sync:', rows: () => [fixedRow('Record of a copied project', 'It tells which files of a copied project came from whom. It goes with that copy.')] },
+	{ key: 'prefab-folders-v1', rows: () => [fixedRow('Prefab folders', 'The folders your prefabs are sorted in.')] },
+	{ prefix: 'prefab-revs-v1:', rows: () => [fixedRow('Earlier states of a prefab', 'They go when the prefab is removed.')] },
+	{ key: 'perf:index', rows: () => [fixedRow('List of recordings', 'The Profiler reads this list. Remove recordings instead and it shrinks with them.')] },
+	{
+		prefix: 'perf:rec:',
+		rows: (key, v) => [{ category: 'recordings', label: v?.meta?.name || 'Recording', sub: '', removable: true, kind: 'recording', ref: key.slice(9) }]
+	},
+	{ prefix: 'cc0:', rows: (key) => [{ category: 'packcache', label: 'List from a free asset site', sub: 'downloaded again when needed', removable: true, kind: 'raw', ref: key }] }
+];
 
 /** how long one idb read may take before the scan gives up on measuring it */
 const READ_TIMEOUT_MS = 5000;
@@ -377,6 +436,11 @@ export async function scanStorage() {
 			keys = await idbKeys();
 		} catch {}
 
+		// a file with no record is garbage only while the library list is whole: not when its last read or write
+		// failed, and not while an Open project (in any tab) holds the library aside
+		await loadExplorer();
+		const listWhole = !libraryIndexAtRisk() && !keys.map(String).includes('explorer:index-detached');
+
 		/** @type {Map<string, StorageRow[]>} */
 		const buckets = new Map();
 		for (const c of CATEGORIES) buckets.set(c.key, []);
@@ -460,14 +524,23 @@ export async function scanStorage() {
 					push({
 						id: key,
 						category: 'other',
-						label: 'Orphaned file bytes',
-						sub: id.slice(0, 12) + (measured ? ': no library record' : ': size could not be read'),
+						label: listWhole ? 'Orphaned file bytes' : 'Library file',
+						sub: id.slice(0, 12) + (measured ? (listWhole ? ': no library record' : '') : ': size could not be read'),
 						bytes,
-						removable: true,
+						removable: listWhole,
+						reason: listWhole ? undefined : 'The library list is not complete right now, so this may be one of your files. Reload the page and look again.',
 						kind: 'item',
 						ref: id
 					});
 				}
+				continue;
+			}
+
+			// ---- what belongs to a window that keeps its own list ------------------------
+			const owned = OWNED.find((o) => (o.key ? key === o.key : key.startsWith(String(o.prefix))));
+			if (owned) {
+				const value = (await safeGet(key)).value;
+				for (const row of owned.rows(key, value)) push({ id: key, bytes: valueBytes(value), ...row });
 				continue;
 			}
 
@@ -866,6 +939,22 @@ export async function reclaimRow(row) {
 				return row.bytes;
 			case 'imgver':
 				await forgetImageVersions(String(row.ref));
+				return row.bytes;
+			case 'aichat':
+				await (await import('./chat/chatSaves.js')).deleteAiChat(String(row.ref));
+				return row.bytes;
+			case 'chatlog':
+				await (await import('./chat/chatSaves.js')).deleteLog(String(row.ref));
+				return row.bytes;
+			case 'underlay': {
+				const u = await import('./underlays.js');
+				await u.loadUnderlays();
+				u.removeUnderlay(String(row.ref));
+				await u.saveUnderlaysNow();
+				return row.bytes;
+			}
+			case 'recording':
+				await (await import('./perf/perfStore.js')).deleteRecording(String(row.ref));
 				return row.bytes;
 			case 'raw':
 				// THE ONE DIRECT DELETE. Nothing in this build reads this key, so there is

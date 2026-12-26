@@ -7,7 +7,8 @@
 // this rig and added to its mixer as a RUNTIME clip. The model's bytes never change.
 //
 // A clip's `src` is one of:
-//   {uuid, clip}       a clip another model in the scene plays (embedded, or itself applied)
+//   {uuid, clip}       a clip another model in the scene plays (embedded, or itself applied). The row's `file`
+//                      is the hash of a clip file holding the same motion: it plays when that model is gone
 //   {lib: 'avatars', clip}  the 36 avatars' shared KayKit motions (CC0), on the KayKit rig
 //   {asset, clip?}     a `.tpanim` clip asset (57 M1; resolved through `clipAssetResolver`). The Apply
 //                      dialog hands a clip FILE to 57 M1's clip refs instead (assignClipAsset), whose
@@ -25,6 +26,7 @@ import { peers, showToast } from '../../stores/appStore';
 import { registerHistoryKind, recordEntry, beginHistoryBatch, endHistoryBatch } from '../history';
 import {
 	restRowsOf,
+	restPoseOf,
 	clipOf,
 	setRuntimeClips,
 	onAnimatedRegistered,
@@ -42,13 +44,14 @@ import {
 } from './humanoidMap.js';
 export { rigLabel, boneLabel } from './humanoidMap.js';
 import { makeSnapshot, retargetClip, tpSnapshot } from './retarget.js';
-import { tpToThreeClip } from '../tpanim/format.js';
+import { tpToThreeClip, tpFromThreeClip, toHumanoid } from '../tpanim/format.js';
 import { setHumanoidDetector } from '../tpanim/humanoidMap.js';
 import { licenceOf, normalizeLicence } from '../provenance.js';
+import { registerSceneAssetSource } from '../sceneAssets';
 
 /** @typedef {import('./humanoidMap.js').HumanoidMap} HumanoidMap */
 /** @typedef {{uuid: string, clip: string} | {lib: 'avatars', clip: string} | {asset: string, clip?: string} | {motion: string}} ClipSource */
-/** @typedef {{name: string, src: ClipSource, licence?: any, from?: string}} AppliedClip */
+/** @typedef {{name: string, src: ClipSource, file?: string, licence?: any, from?: string}} AppliedClip */
 /** @typedef {{map?: Record<string, string>, clips?: AppliedClip[]}} HumanoidConfig */
 
 const MAX_CLIPS = 64;
@@ -209,6 +212,7 @@ export function normalizeHumanoidConfig(raw) {
 			if (!src || typeof c.name !== 'string' || !c.name || c.name.length > 120) continue;
 			/** @type {AppliedClip} */
 			const row = { name: c.name, src };
+			if ('uuid' in src && typeof c.file === 'string' && /^[0-9a-f]{16,128}$/i.test(c.file)) row.file = c.file;
 			const lic = normalizeLicence(c.licence);
 			if (lic) row.licence = lic;
 			if (typeof c.from === 'string') row.from = c.from.slice(0, 120);
@@ -354,6 +358,93 @@ export async function fittedClip(src, uuid) {
 }
 
 /**
+ * A row's motion: from the model it was applied from while that is here, else from the row's own clip file.
+ * `waits` = the model may still arrive (a scene that is loading): look again when it does.
+ * @param {AppliedClip} row @param {string} uuid the target @returns {Promise<{source: any, waits: boolean}>}
+ */
+async function resolveRow(row, uuid) {
+	const live = await resolveSource(row.src);
+	if (!row.file) return { source: live, waits: !live };
+	if (live) {
+		// every peer holds the file before it is needed: whoever has it may have left by then
+		void import('../assetShare').then((m) => m.requestAsset(/** @type {string} */ (row.file)));
+		return { source: live, waits: false };
+	}
+	const { loadClip } = await import('../tpanim/clipAssets.js');
+	const tp = await loadClip(row.file, uuid);
+	return { source: tp?.humanoid ? { clip: tpToThreeClip(tp), snapshot: tpSnapshot(tp) } : null, waits: true };
+}
+
+/**
+ * Write a clip of a model as a humanoid clip file (one per motion: the same bytes are one file).
+ * @param {any} root the model, in the scene or just deleted @param {string} name its clip
+ * @returns {Promise<string | null>} the file's hash, null = not written
+ */
+async function writeClipFile(root, name) {
+	try {
+		const clip = clipOf(root.uuid, name);
+		const h = humanoidOf(root.uuid);
+		if (!clip || !h) return null;
+		// a deleted model is not found by its id any more: the user's map fixes are read from the tree itself
+		const map = applyMapOverrides(h.map, normalizeHumanoidConfig(root.userData?.character).map ?? {});
+		const licence = licenceOf(root.userData)?.id;
+		const tp = tpFromThreeClip(root, clip, {
+			fps: RETARGET_FPS,
+			loop: true,
+			name,
+			provenance: { source: root.name || 'Model', ...(licence ? { licence } : {}) },
+			rest: restPoseOf(root.uuid)
+		});
+		const { saveClip } = await import('../tpanim/clipEdit.js');
+		const label = ((root.name || 'Model') + ' - ' + name).replace(/[\\/]/g, '-');
+		return (await saveClip(toHumanoid(tp, map), label))?.hash ?? null;
+	} catch (error) {
+		console.log('applied clip not kept as a file', error);
+		return null;
+	}
+}
+
+/**
+ * These models are being deleted here: a clip applied from one of them by a version that stored only its id
+ * gets its clip file now, while the motion is still at hand. No undo step: nothing changes to the eye.
+ * @param {any[]} roots
+ */
+export async function keepAppliedClips(roots) {
+	for (const root of roots) {
+		/** @type {Map<string, string | null>} */
+		const files = new Map();
+		const wants = (/** @type {AppliedClip} */ c) => 'uuid' in c.src && c.src.uuid === root.uuid && !c.file;
+		/** @type {string[]} */
+		const users = [];
+		/** @type {any} */ (get(objectsGroup))?.traverse((/** @type {any} */ o) => o.userData?.character && configOf(o.uuid).clips?.some(wants) && users.push(o.uuid));
+		for (const uuid of users) {
+			for (const c of configOf(uuid).clips ?? []) {
+				const clip = /** @type {any} */ (c.src).clip;
+				if (wants(c) && !files.has(clip)) files.set(clip, await writeClipFile(root, clip));
+			}
+			const cfg = configOf(uuid); // read again: it may have changed while the file was written
+			const clips = (cfg.clips ?? []).map((c) => {
+				const file = wants(c) ? files.get(/** @type {any} */ (c.src).clip) : null;
+				return file ? { ...c, file } : c;
+			});
+			if (clips.some((c, i) => c !== cfg.clips?.[i])) applyHumanoidConfig(uuid, { ...cfg, clips }, { history: false });
+		}
+	}
+}
+
+// the files applied clips play from are part of the scene (a scene file carries them)
+registerSceneAssetSource(() => {
+	/** @type {{hash: string, name: string, kind: string}[]} */
+	const out = [];
+	/** @type {any} */ (get(objectsGroup))?.traverse?.((/** @type {any} */ o) => {
+		if (!o.userData?.character) return;
+		for (const c of normalizeHumanoidConfig(o.userData.character).clips ?? [])
+			if (c.file) out.push({ hash: c.file, name: c.name + '.tpanim', kind: 'anim' });
+	});
+	return out;
+});
+
+/**
  * Rebuild a target's runtime clips from its config (every peer runs this for itself).
  * @param {string} uuid @returns {Promise<number>} how many clips were built
  */
@@ -370,15 +461,15 @@ export async function rebuildHumanoidClips(uuid) {
 		/** @type {any} */
 		let source = null;
 		try {
-			source = await resolveSource(row.src);
+			const found = await resolveRow(row, uuid);
+			source = found.source;
+			if (found.waits) missing++;
 		} catch (error) {
 			console.log('clip source failed', error);
+			missing++;
 		}
 		if (generation.get(uuid) !== gen) return 0; // a newer config superseded this one
-		if (!source) {
-			missing++;
-			continue;
-		}
+		if (!source) continue;
 		built.push(
 			retargetClip(source.clip, source.snapshot, target, { fps: RETARGET_FPS, name: row.name })
 		);
@@ -465,6 +556,13 @@ export async function applyClipTo(targets, src, opts = {}) {
 			: 'lib' in src
 				? 'Avatar motions'
 				: 'a clip file';
+	// the motion as a file of its own: the clip stays when the character it comes from is deleted
+	/** @type {string | null} */
+	let file = null;
+	if ('uuid' in src && targets.some((t) => t !== src.uuid && humanoidOf(t)?.ok)) {
+		file = await writeClipFile(rootOf(src.uuid), src.clip);
+		if (!file) showToast('The clip could not be kept as a file. It is lost if "' + srcName + '" is deleted.');
+	}
 	const many = targets.length > 1;
 	if (many) beginHistoryBatch();
 	try {
@@ -489,6 +587,7 @@ export async function applyClipTo(targets, src, opts = {}) {
 			);
 			/** @type {AppliedClip} */
 			const row = { name, src, from: srcName };
+			if (file) row.file = file;
 			if (source.licence) row.licence = source.licence;
 			applyHumanoidConfig(uuid, { ...cfg, clips: [...(cfg.clips ?? []), row] });
 			applied.push(uuid);

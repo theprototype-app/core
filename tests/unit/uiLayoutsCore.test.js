@@ -4,7 +4,7 @@ import {
 	pickLayoutStorage,
 	layoutWrites,
 	normalizeLayout,
-	parseLayouts,
+	cleanLayouts,
 	upsertLayout,
 	removeLayout,
 	renameLayout,
@@ -58,9 +58,8 @@ describe('the saved list', () => {
 	});
 
 	it('parses defensively and drops duplicate ids', () => {
-		expect(parseLayouts('not json')).toEqual([]);
-		expect(parseLayouts('{"a":1}')).toEqual([]);
-		expect(parseLayouts(JSON.stringify([rec('a', 'One'), rec('a', 'Two'), rec('b', 'Three')])).map((l) => l.name)).toEqual(['One', 'Three']);
+		expect(cleanLayouts([null, 'x', { a: 1 }])).toEqual([]);
+		expect(cleanLayouts([rec('a', 'One'), rec('a', 'Two'), rec('b', 'Three')]).map((l) => l.name)).toEqual(['One', 'Three']);
 	});
 
 	it('saving under an existing name (any case) UPDATES it in place and keeps its id', () => {
@@ -117,7 +116,7 @@ describe('42 I8: chrome profiles', () => {
 		const old = normalizeLayout({ v: 1, id: 'a', name: 'Old', open: {}, storage: { 'win:a': 'x' } });
 		expect(old?.v).toBe(LAYOUT_VERSION);
 		expect(old?.chrome).toEqual({});
-		expect(parseLayouts(JSON.stringify([{ v: 1, id: 'a', name: 'Old' }]))[0].chrome).toEqual({});
+		expect(cleanLayouts([{ v: 1, id: 'a', name: 'Old' }])[0].chrome).toEqual({});
 	});
 
 	it('picks a profile\'s keys only — the toolbar record and its prefs, or the phone bar', () => {

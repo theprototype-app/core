@@ -66,7 +66,8 @@ h.run(async () => {
 	await page.waitForTimeout(500);
 	const off = await grab(page);
 	await show(true);
-	const diff = await page.evaluate(
+	/** how many pixels two pictures differ in, how many of those are red @param {string[]} two */
+	const differs = (two) => page.evaluate(
 		async (urls) => {
 			const [a, b] = await Promise.all(
 				urls.map(async (url) => {
@@ -89,8 +90,9 @@ h.run(async () => {
 			}
 			return { n, red, share: n / (a.length / 4) };
 		},
-		[on, off]
+		two
 	);
+	const diff = await differs([on, off]);
 	h.check(diff.share > 0.02, `1. the strands are in the picture (${(diff.share * 100).toFixed(1)} % of it)`);
 	h.check(diff.red > diff.n * 0.4, `1. in their own colour (${diff.red} of ${diff.n})`);
 	const d = await page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug());
@@ -207,6 +209,23 @@ h.run(async () => {
 	await h.eventually(() => strands(page), (x) => x.length === 1 && x[0].strands >= 200, '4. the new haircut has strands', 30000);
 	const cut = await page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug());
 	h.check((await mode(page)) === 'on' && cut.errors.length === 0, `4. a haircut in the view gives no error (${JSON.stringify(cut.errors).slice(0, 400)})`);
+
+	// a short straight cut has no waves, and was a painted cap without one hair
+	await page.evaluate(() => {
+		let scene;
+		const s = window.__tp.test.v1;
+		s.globalScene.subscribe((x) => (scene = x))();
+		let o;
+		scene.traverse((x) => x.userData?.hair && (o = x));
+		s.hairActions.setObjectHair(o.uuid, { style: 'short' });
+	});
+	await page.waitForTimeout(2500);
+	const shortOn = await grab(page);
+	await show(false);
+	await page.waitForTimeout(500);
+	const short = await differs([shortOn, await grab(page)]);
+	await show(true);
+	h.check(short.share > 0.004, `4. a short cut has strands in the picture (${(short.share * 100).toFixed(2)} % of it)`);
 
 	// 5. each cut: what is prepared is what the drawing asks for, and the first hair of a scene puts the picture together with its mask
 	const five = await page.evaluate(async () => {

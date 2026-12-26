@@ -69,6 +69,13 @@ async function current() {
 	return { name: at?.name || null, hash: at?.hash || null, unsaved: sceneAtRisk(), ...(at?.private ? { private: true } : {}), ...(at?.unsaved ? { looseFile: true } : {}) };
 }
 
+/**
+ * How the scene on screen is left once the person answered. Read NOW, not when they were asked: people here go on editing
+ * while the question stands, and what is unsaved without a "save" goes into Sessions first (doSwitch).
+ * @param {string} value the button @returns {Promise<'save' | 'discard' | 'none'>}
+ */
+const leaving = async (value) => (value === 'save' ? 'save' : (await current()).unsaved ? 'discard' : 'none');
+
 /** the refusals every switch shares @returns {string | null} */
 function switchRefusal() {
 	if (isViewer()) return 'View only: the host gave the person view access, so the scene cannot be changed from here';
@@ -279,8 +286,7 @@ async function guardedOpen(args, by, target, label, owner) {
 		apply: async (value) => {
 			const t = await target();
 			if ('error' in t) return fail(t.error);
-			const how = now.unsaved ? /** @type {'save' | 'discard'} */ (value === 'save' ? 'save' : 'discard') : 'none';
-			return doSwitch(t, how, by);
+			return doSwitch(t, await leaving(value), by);
 		}
 	});
 }
@@ -649,7 +655,7 @@ async function makeAndOpen(a, by, owner, q) {
 			apply: async (value) => {
 				const t = await q.target();
 				if ('error' in t) return fail(t.error);
-				return answer(await doSwitch(t, now.unsaved ? (value === 'save' ? 'save' : 'discard') : 'none', by), t);
+				return answer(await doSwitch(t, await leaving(value), by), t);
 			}
 		});
 	const wait = switches.check();

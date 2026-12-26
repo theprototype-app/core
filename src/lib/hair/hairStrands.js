@@ -670,10 +670,12 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			inWater(q1.set(now.color), u.hsWet.value, isShort(), q1);
 			on.hrOwn.value.set(q1.r, q1.g, q1.b, 1);
 		}
-		if (!on || soaks === 1) return;
+		// (and wet curls draw together into locks: at a temple the bare skin showed between them)
+		const open1 = goesOver && soaks === 1 ? u.hsWet.value * smooth(0.5, 0.8, now.curl) : curlsHere;
+		if (!on || (soaks === 1 && !goesOver)) return;
 		const cap = on.hrCap.value;
-		const face = now.cover * (now.comb === 'down' ? 1 : 0.4), deep = now.cover + Math.max(0, DEEP - now.cover) * (cinema ? 0 : curlsHere);
-		[cap.x, cap.y] = curlsHere > 0 && !cinema ? [deep, (1 - face / deep) / 0.6] : [now.cover, now.comb === 'down' ? 0 : 1];
+		const face = now.cover * (now.comb === 'down' ? 1 : 0.4), deep = now.cover + Math.max(0, DEEP - now.cover) * (cinema && soaks < 1 ? 0 : open1);
+		[cap.x, cap.y] = open1 > 0 && !(cinema && soaks < 1) ? [deep, (1 - face / deep) / 0.6] : [now.cover, now.comb === 'down' ? 0 : 1];
 	};
 	let cinema = false;
 	/** @param {any} renderer @param {any} drawnIn @param {any} camera */

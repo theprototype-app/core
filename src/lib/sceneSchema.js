@@ -28,6 +28,7 @@
 // a wrong kind must not reach its reader. See OPEN-CORE.md "Object schema".
 
 import { dropStaleEdgesJson } from './meshTopology.js';
+import { fitsVisitorBlock } from './playVisitors.js';
 import { cleanDefinitionV } from './nodes/nodeVersions.js';
 import { guardObjectJson, guardMaterialSet, guardGltfElement, gltfJsonOf, measureObjectJson, isStandardMaterial, fallbackMaterial, STANDARD_MATERIAL_TYPES, isEmbeddedUrl, MAX_NODES, MAX_NUMBERS, MAX_GENERATED_VERTICES } from './loadGuardCore.js';
 
@@ -268,7 +269,7 @@ export const USERDATA_KINDS = /** @type {Record<'object'|'material'|'geometry'|'
 		bubbles: 'object', camera: 'object', checkpoint: 'object', device: 'object', drumPad: 'number', drumStep: 'number', flowPath: 'object',
 		fluid: 'object', fluidEmitter: 'object', fluidInteraction: 'string', geometryParams: 'object', lod: 'object', midi: 'number',
 		packRef: 'object', packStub: 'boolean', particles: 'object', physics: 'object', pick: 'string', portal: 'object', samplerPad: 'number',
-		shadow: 'boolean', shadowMapSize: 'number', splat: 'object', spline: 'object', terrain: 'boolean', textPath: 'object', transport: 'string', water: 'object', wet: 'object', hair: 'object', fur: 'object',
+		shadow: 'boolean', shadowMapSize: 'number', splat: 'object', spline: 'object', terrain: 'boolean', textPath: 'object', transport: 'string', water: 'object', wet: 'object', hair: 'object', fur: 'object', visitorClick: 'object',
 		origin: 'array', measure: 'object', character: 'object', attachTo: 'object', clipRefs: 'array', animGraph: 'object', __uuid: 'string', __localOnly: 'boolean'
 	},
 	material: { mapDataUrl: 'string', mapSource: 'string', fbLit: 'boolean', fbTeam: 'string', tpEdited: 'boolean', wvCore: 'number', __jiggleClone: 'boolean' },
@@ -354,6 +355,11 @@ function checkUserData(holder, scope, at, r) {
 		if (!isPlainJson(v, 0)) {
 			delete ud[key];
 			r.add(path, 'userData');
+			continue;
+		}
+		if (key === 'visitorClick' && v !== null && !fitsVisitorBlock(v)) {
+			delete ud[key]; // the message's own test: what a peer could not send, a file does not bring
+			r.add(path, 'userData size');
 			continue;
 		}
 		const chars = jsonChars(v);

@@ -339,15 +339,62 @@ h.run(async () => {
 		moved.drift < 1e-6,
 		`and STOPS when the stick centres — nothing moves in the second half-second (${moved.drift})`
 	);
-	// the poll rides flowRuntime's rAF and the movement threlte's task loop, so one frame
-	// can act on the previous snapshot: at most ONE frame's step (92-correct row 4: per second, so
-	// moveSpeed 0.1 x 60 x the longest frame, capped at 1 s). Bounded, and what "continuous input
-	// read once per frame" means.
+	// the poll rides flowRuntime's rAF and the movement threlte's task loop, so one movement run can act on the previous
+	// snapshot: after a release AT MOST ONE run still moves the player. Counted as RUNS, not as a distance: a run steps
+	// 6 units/s x the performance.now gap since the run before it, so a callback the machine called late makes a longer
+	// step with no run more. (The old limit came from requestAnimationFrame stamps, which do not show that lateness.)
+	const RELEASES = 8;
+	const tail = await page.evaluate(async (/** @type {number} */ releases) => {
+		const w = /** @type {any} */ (window);
+		let cam;
+		window.__tp.test.v1.playerCam.subscribe((v) => (cam = v))();
+		// one translateZ per movement run (the pad mapping); the clock value read last before it is the one its step used
+		/** @type {{d: number, now: number}[]} */
+		const runs = [];
+		let clock = 0;
+		const realNow = performance.now;
+		performance.now = function () {
+			return (clock = realNow.call(performance));
+		};
+		const rigs = [cam, cam.parent].filter(Boolean);
+		for (const rig of rigs)
+			rig.translateZ = function (/** @type {number} */ d) {
+				if (d) runs.push({ d: Math.abs(d), now: clock });
+				return Object.getPrototypeOf(this).translateZ.call(this, d);
+			};
+		const at = () => [cam.position.x, cam.position.z];
+		/** @type {{after: number, off: number, coast: number, held: number}[]} */
+		const out = [];
+		for (let i = 0; i < releases; i++) {
+			runs.length = 0;
+			w.__padAxes([0, i % 2 ? 1 : -1, 0, 0]);
+			await new Promise((r) => setTimeout(r, 300 + ((i * 7) % 17)));
+			const from = at();
+			const held = runs.length;
+			w.__padIdle();
+			await new Promise((r) => setTimeout(r, 250));
+			const to = at();
+			// every step against 6 units/s x its own gap (the first has no run before it)
+			let off = 0;
+			for (let k = 1; k < runs.length; k++) off = Math.max(off, Math.abs(runs[k].d - (6 * (runs[k].now - runs[k - 1].now)) / 1000));
+			out.push({ after: runs.length - held, off, coast: Math.hypot(to[0] - from[0], to[1] - from[1]), held });
+		}
+		for (const rig of rigs) delete rig.translateZ;
+		delete (/** @type {any} */ (performance).now);
+		return out;
+	}, RELEASES);
+	const most = Math.max(...tail.map((r) => r.after));
 	const oneFrame = 0.1 * 60 * Math.min(1, moved.longest) * 1.1 + 0.01;
-	h.check(
-		moved.coast <= oneFrame,
-		`releasing costs at most ONE frame of latency, not a slide (${moved.coast.toFixed(3)} <= ${oneFrame.toFixed(3)}, longest frame ${(moved.longest * 1000).toFixed(0)} ms)`
+	console.log(
+		`release measure over ${RELEASES}: runs after release ${tail.map((r) => r.after).join(' ')} | old measure (distance > ${oneFrame.toFixed(3)}): ${tail.filter((r) => r.coast > oneFrame).length} over, ${tail.map((r) => r.coast.toFixed(3)).join(' ')}`
 	);
+	h.check(
+		tail.every((r) => r.held > 3),
+		`premise: the runs are counted while the stick is held (${tail.map((r) => r.held).join(' ')})`
+	);
+	h.check(most <= 1, `after a release at most ONE movement run still moves the player (most ${most} of ${RELEASES} releases)`);
+	const stepOff = Math.max(...tail.map((r) => r.off));
+	h.check(stepOff < 0.006, `and every step is 6 units/s x its own time since the run before (off by at most ${stepOff.toFixed(4)})`);
 
 	// the LOOK stick turns the view, and invertY flips the pitch
 	const looked = await page.evaluate(async () => {

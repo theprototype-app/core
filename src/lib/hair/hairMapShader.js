@@ -74,7 +74,7 @@ vec4 hsHand(float t, float brief, bool forehead) {
 	// each hair has its own depth of colour; on short hair, whose locks end all over the head, much more so: whole locks in the tips' colour were spots
 	t = clamp(t + (fract(aRand.z * 5.3 + aRand.y * 2.9) - 0.5) * (0.6 * t * (1.0 - t) + 0.5 * brief * t), 0.0, 1.0);
 	int g0 = int(mod(aGuide.x, 512.0) + 0.5), last = int(hsView.y + 0.5);
-	vec3 root = texelFetch(hsTex, ivec2(0, g0), 0).xyz + mat3(texelFetch(hsTex, ivec2(last + 1, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 2, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 3, g0), 0).xyz) * aRoot.xyz;
+	vec3 root = texelFetch(hsTex, ivec2(0, g0), 0).xyz + mat3(texelFetch(hsTex, ivec2(last + 1, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 2, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 3, g0), 0).xyz) * (aRoot.xyz + (aBlend.z < -0.5 ? vec3(0.0) : aLock.xyz)); // (a lock is one colour: where two meet, hair by hair was a mix of both)
 	// a forehead's few short hairs are not the tips of anything: in the tips' colour they were specks
 	vec4 c = hmLit(hmRead(hsMap, (hsMapOf * vec4(root, 1.0)).xyz, forehead ? 0.3 * t : t), hsMapAt.z);
 	// where it is thin some hairs take more of it than others: all alike, teal over brown was one grey

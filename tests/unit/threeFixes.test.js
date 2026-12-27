@@ -39,4 +39,28 @@ describe('threeFixes', () => {
 		m.attenuationDistance = 2.5;
 		expect(m.toJSON().attenuationDistance).toBe(2.5);
 	});
+	it('a small skinned part is still in view after its bones carried it away', async () => {
+		await import('../../src/lib/threeFixes.js');
+		const root = new THREE.Bone(), head = new THREE.Bone(), body = new THREE.Group();
+		head.position.set(1, 0, 0);
+		root.add(head);
+		const geo = new THREE.BoxGeometry(0.02, 0.02, 0.02).translate(1.2, 0, 0), n = geo.attributes.position.count;
+		geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(Array.from({ length: n }, () => [1, 0, 0, 0]).flat(), 4));
+		geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [1, 0, 0, 0]).flat(), 4));
+		const part = new THREE.SkinnedMesh(geo, new THREE.MeshBasicMaterial());
+		body.add(root, part);
+		body.position.set(0, 0, -5); // the sphere is in the part's own space
+		body.updateMatrixWorld(true);
+		part.bind(new THREE.Skeleton([root, head]));
+		const cam = new THREE.PerspectiveCamera(10, 1, 0.1, 50), seen = (/** @type {number[]} */ at) => {
+			cam.position.set(at[0], at[1], 0);
+			cam.updateMatrixWorld(true);
+			return new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).intersectsObject(part);
+		};
+		expect(seen([1.2, 0])).toBe(true);
+		root.rotation.z = Math.PI / 4; // the head goes up: the part is now at (0.85, 0.85)
+		body.updateMatrixWorld(true);
+		expect(seen([0.85, 0.85])).toBe(true);
+		expect(seen([4, 4])).toBe(false); // out of reach of every bone: still left out
+	});
 });

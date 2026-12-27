@@ -671,7 +671,11 @@ const STRAND_BODY = /* glsl */ `
 	#endif
 	if (hrWet > 0.0) shade *= mix(vec3(1.0), mix(vec3(0.63, 0.53, 0.49), toHoney, honey), hrWet * hsCurls * smoothstep(0.12, 0.4, dot(material.diffuseColor, vec3(0.3, 0.59, 0.11)))); // the grey in it made soaked blond curls olive, and as light as dry ones
 	#endif
-	shade = mix(shade, hsSkin * (1.0 - 0.22 * hrWet), vHsF); // wet skin is darker too
+	// wet skin is darker too. Dry, on dark hair, that skin is in the shade of the hair round it: in its own colour the thin ones were light threads on dark roots
+	vec3 under1 = hsSkin * (1.0 - 0.22 * hrWet);
+	const vec3 lum1 = vec3(0.3, 0.59, 0.11);
+	under1 = mix(under1, material.diffuseColor, 0.85 * (1.0 - hrWet) * (1.0 - smoothstep(0.15, 0.5, dot(material.diffuseColor, lum1) / max(dot(hsSkin, lum1), 1e-3))));
+	shade = mix(shade, under1, vHsF);
 #if defined( TP_HAIR_COUNT ) && ! defined( HS_PHONE_WET ) && ! defined( HS_DRY )
 	if (hrWet > 0.0) shade *= 1.0 + 0.42 * hrWet * hsGrain();
 #endif

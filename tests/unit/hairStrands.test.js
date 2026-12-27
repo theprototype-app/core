@@ -1265,7 +1265,7 @@ describe("a phone's soaked bob, long cut and curls send fewer hairs", () => {
 		for (let i = 0; i < n; i += 9) lock.fill(0, i * 4, i * 4 + 3);
 		const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 		// (the last: curls soaked through have a shorter list of their own)
-		for (const [curled, curls, from] of [[true, false], [false, false], [true, true], [true, true, 0.97]]) {
+		for (const [curled, curls, from] of [[true, 0], [false, 0], [true, 0.4], [true, 1], [true, 1.12, 0.97], [true, 1, 0.97], [true, 0.4, 0.97]]) {
 			const seen = seenClumped(n, lock, blend, rand, curled, curls, from), sent = new Set(seen);
 			if (from) expect(seen.length).toBeLessThan(seenClumped(n, lock, blend, rand, curled, curls).length);
 			expect(seen.length).toBeLessThan(0.67 * n);
@@ -1275,7 +1275,7 @@ describe("a phone's soaked bob, long cut and curls send fewer hairs", () => {
 				expect(blend[i * 3 + 2] < -0.5 || i % 9 === 0, String(i)).toBe(false);
 				for (const wet of from ? [0.98, 1] : [SOAKED, 0.95, 1]) {
 					// hairShader.js FEWER
-					const much = smooth(0.4, 1, wet) * (curls ? (rand[i * 4 + 3] < 0.3 && blend[i * 3 + 2] > 0.85 ? 0.45 : 0.84) : curled ? (rand[i * 4 + 3] < 0.3 ? 0 : 0.78) : rand[i * 4 + 3] < 0.3 ? 0.45 : 0.79), mine = (rand[i * 4] * 13.7 + rand[i * 4 + 2] * 5.3 + rand[i * 4 + 1] * 3.1) % 1;
+					const much = smooth(0.4, 1, wet) * (curled ? (rand[i * 4 + 3] < 0.3 ? (blend[i * 3 + 2] > 0.85 ? 0.45 : 0.84) * curls : 0.78 + 0.06 * curls) : rand[i * 4 + 3] < 0.3 ? 0.45 : 0.79), mine = (rand[i * 4] * 13.7 + rand[i * 4 + 2] * 5.3 + rand[i * 4 + 1] * 3.1) % 1;
 					expect((mine - much * 1.15) / 0.1 + 1 + 0.5 * much, String(i)).toBeLessThanOrEqual(0);
 				}
 			}

@@ -37,7 +37,8 @@ const COUNT_PROGRAMS = () => {
 
 /**
  * Watch for the next light that enters the scene of `page` (start BEFORE it is added): was it held when it came, when
- * was it let in, and how many programs were made while it was held and in the `afterMs` from the let-in on.
+ * was it let in, and how many programs were made while it was held (counted from the start of the watch: the first
+ * compile can run before the next frame sees the light) and in the `afterMs` from the let-in on.
  * @param {any} page @param {number} afterMs
  */
 const watchLight = (page, afterMs) =>
@@ -46,7 +47,7 @@ const watchLight = (page, afterMs) =>
 			new Promise((done) => {
 				const s = window.__tp.test.v1, read = (st) => { let v; st.subscribe((x) => (v = x))(); return v; };
 				const lights = () => { const l = []; read(s.globalScene).traverse((x) => x.isLight && l.push(x)); return l; };
-				const had = new Set(lights()), arrivals0 = s.lightArrival?.lightArrivalDebug?.().length ?? 0, t00 = performance.now();
+				const had = new Set(lights()), arrivals0 = s.lightArrival?.lightArrivalDebug?.().length ?? 0, t00 = performance.now(), made0 = window.__made.length;
 				/** @type {any} */ let light = null, t0 = 0, tIn = 0, held = false, last = t00, gap = 0, gapAfter = 0;
 				const frame = () => {
 					const t = performance.now();
@@ -67,7 +68,7 @@ const watchLight = (page, afterMs) =>
 						return done({
 							held,
 							arriveMs: Math.round(tIn - t0),
-							whileHeld: m.filter((x) => x >= t0 - 50 && x < tIn - 1).length,
+							whileHeld: m.slice(made0).filter((x) => x < tIn - 1).length,
 							after: m.filter((x) => x >= tIn - 1).length,
 							arrival: all.length > arrivals0 ? all[all.length - 1] : null,
 							ownTest: Object.hasOwn(light.layers, 'test'),

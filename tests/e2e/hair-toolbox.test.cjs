@@ -332,6 +332,13 @@ async function phone(browser) {
 	h.check(fits.low <= fits.room && fits.sideways && fits.rows === 1, `5. the looks are one row on the phone, whole, and scroll sideways once they are too many (${JSON.stringify(fits)})`);
 	await page.locator('#hair-tool').getByText('Colour', { exact: true }).click();
 	await page.waitForTimeout(400);
+	// (the settings are more than the sheet is tall: it scrolls to them)
+	const lay = page.locator('#hair-through'), first = await lay.getAttribute('aria-pressed');
+	await lay.scrollIntoViewIfNeeded();
+	await lay.tap();
+	h.check((await lay.getAttribute('aria-pressed')) !== first, '5. Paint through all layers can be reached and tapped');
+	await shot(page, 'phone-through');
+	await lay.tap();
 	await touch('touchStart', [[x - 10, y]]);
 	await touch('touchMove', [[x - 10, y + 20]]);
 	await touch('touchStart', [[x - 10, y + 20], [x + 60, y + 20]]);

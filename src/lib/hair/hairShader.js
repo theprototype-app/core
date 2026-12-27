@@ -1232,8 +1232,9 @@ void hsStrand() {
 	off = mix(off, loose1, veil);
 	vec3 p = start + way0 + off + toLock * pull + up * puff * (1.0 - exp(-5.0 * t)) * (1.0 - 0.35 * t);
 #ifndef HS_APART
+	// (not soaked curls: theirs lie over dark hair, and gone pale there they were light stripes)
 	// a dry hairline is no rake: each hair leaves the skin at an angle of its own and swings back into its lock, so some cross
-	float own2 = fine ? 0.0 : (1.0 - smoothstep(0.6, 1.0, edge)) * (1.0 - 0.6 * hsWet) * (1.0 - smoothstep(0.8, 1.6, aRoot.w)), luck2 = fract(aRand.x * 41.3 + aRand.z * 7.1) * 2.0 - 1.0;
+	float own2 = fine ? 0.0 : (1.0 - smoothstep(0.6, 1.0, edge)) * (1.0 - 0.6 * hsWet) * (1.0 - hsCurls * smoothstep(0.0, 0.3, hsWet)) * (1.0 - smoothstep(0.8, 1.6, aRoot.w)), luck2 = fract(aRand.x * 41.3 + aRand.z * 7.1) * 2.0 - 1.0;
 	if (own2 > 0.0) {
 		vec3 beside2 = normalize(cross(up, T) + vec3(1e-6));
 		float back2 = gone / (0.16 * hsTall), turn2 = 0.36 * own2 * luck2 * exp(-back2); // (slowly: within 0.07 of a head it was a kink)
@@ -1518,8 +1519,9 @@ void hsStrand() {
 	if (own2 > 0.0) {
 		// and shows from a place of its own on, no clear line on the forehead, and only little by little: thin and pale where it leaves the skin, or it is a bristle
 		float seen2 = smoothstep(0.0, 0.08 + 0.1 * fract(aRand.y * 5.3 + aRand.x * 31.7), gone / hsTall - 0.1 * fract(aRand.y * 17.9 + aRand.z * 3.3));
-		width *= mix(1.0, seen2, own2);
-		hsF = max(hsF, 0.75 * own2 * (1.0 - seen2));
+		float fades2 = own2 / (1.0 - 0.6 * hsWet); // (soaked it turns less, but fades as much: dark dashes stood on the skin. By its colour alone: thinned, wet curls were pepper there)
+		width *= mix(1.0, seen2, own2 * (1.0 - hsWet));
+		hsF = max(hsF, mix(0.75, 0.88, hsWet) * fades2 * (1.0 - seen2));
 	}
 #endif
 #ifdef HS_APART

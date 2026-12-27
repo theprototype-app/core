@@ -104,9 +104,9 @@ export function birdBones(p) {
 		for (let i = 0; i < 4; i++) {
 			// the thigh and the drumstick hand over to the body by thickness; the bare leg starts under the belly, on the shin
 			const limits = [plane, i < 2 ? { at: add(seen, first.dir, first.reach * (i ? 0.2 : 0.45)), dir: first.dir, soft: first.reach * (i ? 0.9 : 3.2) + (i ? 0 : size * 0.03) } : { at: mix(q[1], q[2], 0.15), dir: second.dir, soft: second.reach * 0.35 }];
-			// the leg that comes out of the belly is the leg's alone, right up to the feathers: the body lets go above the exit, in the feather trouser.
-			// The thigh lies inside the body and holds little skin: what it gives up there goes to the drumstick, or the body would hold the leg's root back
-			B('Leg' + leg[i] + S, i ? 'Leg' + leg[i - 1] + S : 'Hips', q[i], q[i + 1], { wins: 30, limits, limb: i === 1 ? [0.4, 0.9] : true, ...(i < 2 ? { tube: [2.2, 5.5] } : {}), ...(i ? {} : { yields: true }) });
+			// the drumstick's plane opens above the exit, in the feather trouser, so the body lets go of the leg's root there.
+			// The belly in front stays the body's by thickness: a drumstick that owned it alone pulled a dent into it when the bird crouches
+			B('Leg' + leg[i] + S, i ? 'Leg' + leg[i - 1] + S : 'Hips', q[i], q[i + 1], { wins: 30, limits, limb: true, ...(i < 2 ? { tube: [2.2, 5.5] } : {}) });
 		}
 	}
 	// the tail is a fan of feathers: flat, so no tube; it starts behind the hips

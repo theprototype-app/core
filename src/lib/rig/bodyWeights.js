@@ -26,7 +26,7 @@ const COVER = 0.4;
 /** the most rounds of averaging: a finer mesh than this allows for bends a little sharper */
 const MOST = 700;
 /** trunk distance over limb distance, both in own thicknesses: under the first it is trunk, over the second limb */
-const LIMB = [0.85, 1.8]; // a bone may bring its own pair (`limb: [a, b]`)
+const LIMB = [0.85, 1.8];
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 /** weld points of all parts closer than `tol`, looking into the neighbour cells @param {Float32Array} P @param {number} tol */
@@ -178,12 +178,10 @@ export function bodyWeights(parts, bones, opts = {}) {
 			// a bone that wins takes its share of the point outright; what its limits leave goes to the others
 			if (bones[j].wins) {
 				// a limb and the trunk each claim the skin that lies about one thickness away: the thigh is the leg's, the belly beside it the body's
-				const lim = bones[j].limb === true ? LIMB : bones[j].limb;
-				const near1 = dist(v, j) / Math.max(EPS, thick(v, j)), t = (bones[j].tube ? 1 - smooth((near1 - bones[j].tube[0]) / (bones[j].tube[1] - bones[j].tube[0])) : 1) * (lim ? smooth((trunk(v) / Math.max(EPS, near1) - lim[0]) / (lim[1] - lim[0])) : 1);
+				const near1 = dist(v, j) / Math.max(EPS, thick(v, j)), t = (bones[j].tube ? 1 - smooth((near1 - bones[j].tube[0]) / (bones[j].tube[1] - bones[j].tube[0])) : 1) * (bones[j].limb ? smooth((trunk(v) / Math.max(EPS, near1) - LIMB[0]) / (LIMB[1] - LIMB[0])) : 1);
 				if (!t) continue;
 				W[v * B + j] = w * g * t;
-				// a bone that lies inside the body (a bird's thigh) leaves what it gives up to the bones beside it, not to the trunk
-				wins += bones[j].yields ? w * g * t : w;
+				wins += w;
 			} else W[v * B + j] = w * g;
 			sum += w * g;
 		}

@@ -233,6 +233,7 @@ describe('how it moves', () => {
 		for (let i = 0; i < c.tracks[0].times.length; i++) {
 			const { P } = posed(rows, c, i), [k, h, t] = ['LegLowerL', 'LegFootL', 'LegToeL'].map((n) => P[row(n)]);
 			expect((h.x - k.x) * (t.y - k.y) - (h.y - k.y) * (t.x - k.x), 'picture ' + i).toBeGreaterThan(-1e-6); // the heel lies behind the line from knee to toes
+			expect(Math.atan2(k.y - h.y, Math.hypot(k.x - h.x, k.z - h.z)), 'slope in picture ' + i).toBeGreaterThan(0.5); // and the part above it slopes down, never level
 		}
 	});
 	it('a larger bird beats its wings more slowly', () => {

@@ -298,7 +298,7 @@ const DRAWN = new Vector3(0.02, 0.2, 0);
 function tuck(loc, k = 1) {
 	both(loc, 'LegUpper', qz(-0.75 * k));
 	both(loc, 'LegLower', qz(-0.22 * k));
-	both(loc, 'LegFoot', qz(-0.8 * k));
+	both(loc, 'LegFoot', qz(-0.93 * k));
 	both(loc, 'LegToe', qz(-1.4 * k));
 }
 
@@ -307,7 +307,7 @@ function trail(loc, k) {
 	const at = (a, b) => qz(a + (b - a) * k);
 	both(loc, 'LegUpper', at(-0.8, -0.75));
 	both(loc, 'LegLower', at(0.2, -0.22));
-	both(loc, 'LegFoot', at(-0.6, -0.8));
+	both(loc, 'LegFoot', at(-0.6, -0.93));
 	both(loc, 'LegToe', qz(-1.4));
 }
 
@@ -562,7 +562,7 @@ function clipList(fit, scale) {
 	const { M } = fit, time = beatTime(M.span * scale);
 	return [
 		idle(M),
-		gait(M, 'Walk', { hold: 1, up: 0.75, time: 0.8, reach: 0.68, lift: 0.3, fold: 0.6, duty: 0.62, lean: 0.03, bob: 0.03, sway: 0.045, roll: 0.04, swing: 0.5, rest: -0.2, behind: 0.08 }),
+		gait(M, 'Walk', { hold: 1, up: 0.75, time: 0.8, reach: 0.68, lift: 0.24, fold: 0.6, duty: 0.62, lean: 0.03, bob: 0.03, sway: 0.045, roll: 0.04, swing: 0.7, rest: 0, behind: 0.08 }),
 		gait(M, 'Run', { time: 0.36, hold: 0.15, reach: 0.9, lift: 0.32, quick: 0.8, off: 0.55, duty: 0.34, lean: 0.2, bob: 0.12, up: 0.9, fold: 0.75, low: 2.14, sway: 0.035, roll: 0.06, swing: 0.45, rest: -0.15, behind: 0.2, high: 0.08 }),
 		takeOff(fit, time), fly(M, time), glide(M), land(fit), peck(M)
 	];

@@ -45,8 +45,8 @@ vec4 hmAll(sampler2D map, vec3 q, float t, float wet, float more, float luck, fl
 		vec3 three = exp2((floor(deep * 3.0) - 1.0) * vec3(0.24, 0.32, 0.42)); // (the deeper ones are warmer)
 		// a light hair no wider than a pixel among dark ones was a row of dashes: now one, now the other lies in front. So far off its colour is that of
 		// the hairs it hangs with, so many groups light as the share asks for, and a group lies in front of the next one as a whole
-		float some = clamp(1.3 * lights.a, 0.2, 1.0), few = smoothstep(1.0 - some, 1.18 - some, group.x), fill = min(0.85, lights.a / max(some - 0.09, 0.05));
-		float much = more > 3.5 ? max(taken * mix(woven, 0.35 + 0.4 * smoothstep(0.2, 0.5, deep), 0.9 * group.y), 0.25 * lights.a * group.y) : more > 2.5 ? mix(taken, lights.a, 0.4 * group.y) : mix(taken, max(few * fill, 0.4 * lights.a * lights.a), 0.8 * group.y);
+		float some = clamp(1.3 * lights.a - 0.09 * (1.0 - smoothstep(0.2, 0.5, lights.a)), 0.13, 1.0), few = smoothstep(1.0 - some, 1.18 - some, group.x), fill = min(mix(0.66, 0.85, smoothstep(0.2, 0.5, lights.a)), lights.a / max(some - 0.09, 0.05));
+		float much = more > 3.5 ? max(taken * mix(woven, 0.35 + 0.4 * smoothstep(0.2, 0.5, deep), 0.9 * group.y), 0.25 * lights.a * group.y) : more > 2.5 ? mix(taken, lights.a, 0.4 * group.y) : mix(taken, max(few * fill, 0.4 * lights.a * lights.a), 0.95 * group.y);
 		c = hmOver(c, vec4(lights.rgb * mix(tone, 1.0, 0.6 * group.y) * (0.5 + 0.5 * smoothstep(0.0, 0.2, t)) * three, lights.a), much);
 		// whole locks, so near to the press that there is always one and seldom two: a phone has fewer and wider ones
 		float pick = clamp(1.0 - smoothstep(0.0, 0.22, 0.95 * lock), 0.15, 0.75), single = smoothstep(pick - 0.04, pick + 0.04, one.a) * smoothstep(0.0, 0.05, t - 0.06 * hair.x) * mix(1.0, step(0.12, fract(hair.x * 5.7)), 0.8); // (each hair begins at its own height, a few keep their colour)

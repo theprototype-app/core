@@ -678,8 +678,8 @@ function handLayers(T, map, q, t, wet, more, luck, under, hair = T.vec2(0.5), to
 		// (behind a neck it is near black here, bright in the normal view: lifted)
 		over(vec4(inner.xyz.mul(T.mix(tone, float(1), 0.5)).mul(T.smoothstep(0.3, 0.72, along).mul(0.75).add(0.75)), inner.w), inner.w.mul(under).toVar());
 		const taken = clamp(lights.w.mul(T.select(more.greaterThan(3.5), float(1.16).sub(T.smoothstep(0.5, 0.95, way.y.div(max(T.length(way), 1e-6))).mul(0.45)), float(1.16))).sub(luck).div(0.16), 0, 1).toVar(), pick = clamp(float(1).sub(T.smoothstep(0, 0.22, lock.mul(0.95))), 0.15, 0.75).toVar(), single = T.smoothstep(pick.sub(0.04), pick.add(0.04), one.w).mul(T.smoothstep(0, 0.05, along.sub(hair.x.mul(0.06)))).mul(T.mix(float(1), T.step(0.12, T.fract(hair.x.mul(5.7))), 0.8)).toVar();
-		const deep = T.fract(group.mul(7.3)), three = T.exp2(T.floor(deep.mul(3)).sub(1).mul(T.vec3(0.24, 0.32, 0.42))), some = clamp(lights.w.mul(1.3), 0.2, 1).toVar(), few = T.smoothstep(float(1).sub(some), float(1.18).sub(some), group);
-		const much = T.select(more.greaterThan(3.5), taken.mul(T.mix(woven, T.smoothstep(0.2, 0.5, deep).mul(0.4).add(0.35), 0.35)), T.select(more.greaterThan(2.5), taken, T.mix(taken, few.mul(T.min(0.85, lights.w.div(max(some.sub(0.09), 0.05)))), 0.5))).toVar();
+		const deep = T.fract(group.mul(7.3)), three = T.exp2(T.floor(deep.mul(3)).sub(1).mul(T.vec3(0.24, 0.32, 0.42))), much3 = T.smoothstep(0.2, 0.5, lights.w).toVar(), some = clamp(lights.w.mul(1.3).sub(float(1).sub(much3).mul(0.09)), 0.13, 1).toVar(), few = T.smoothstep(float(1).sub(some), float(1.18).sub(some), group);
+		const much = T.select(more.greaterThan(3.5), taken.mul(T.mix(woven, T.smoothstep(0.2, 0.5, deep).mul(0.4).add(0.35), 0.35)), T.select(more.greaterThan(2.5), taken, T.mix(taken, few.mul(T.min(much3.mul(0.19).add(0.66), lights.w.div(max(some.sub(0.09), 0.05)))), 0.5))).toVar();
 		over(vec4(lights.xyz.mul(T.mix(tone, float(1), 0.3)).mul(three), lights.w), much);
 		over(vec4(one.xyz.mul(tone), one.w), single);
 		top.assign(max(max(single, inner.w.mul(under).mul(0.25)), T.select(more.greaterThan(3.5), T.smoothstep(0, 0.3, taken).mul(0.4), 0)));

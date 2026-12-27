@@ -167,6 +167,11 @@ describe('a region by name', () => {
 		expect(much(0.25, 0.85, 'hand', 0.6)).toBeGreaterThan(180); // (what hangs down from it does not)
 		expect(much(0.42, 0.2, 'lights')).toBeGreaterThan(140);
 		expect(much(0.05, 0.2, 'lights')).toBe(0);
+		// the lock that grows at the forehead and lies back over the crown is not light from its root: it was a bright loop there
+		expect(much(0.5, 0.85, 'lights', 0)).toBe(0);
+		expect(much(0.5, 0.85, 'hand', 0)).toBeLessThan(60);
+		expect(much(0.5, 0.85, 'lights', 0.6)).toBeGreaterThan(100);
+		expect(much(0.6, 0.2, 'lights', 0)).toBeGreaterThan(140); // (beside the face it is)
 	});
 	it('stays well inside its room, all of them together', () => {
 		const m = emptyMap();

@@ -194,6 +194,8 @@ export function startStroke(m, o) {
 /** @param {string} where @param {number} s a step @param {number} t where the brush is @param {number} long */
 const partOf = (where, s, t, long) => (where === 'whole' ? 1 : where === 'roots' ? 1 - smooth(0.2, 0.55, s) : where === 'tips' ? smooth(0.45, 0.8, s) : where === 'lengths' ? REGION.lengths([], s) : 1 - smooth(0.35, 1, Math.abs(s - clamp(t)) / long));
 
+/** what grows on top of the head, from above the temples on (from higher up, one lock at the temple was a bright streak) @param {number[]} w */
+const CROWN = (w) => smooth(0.4, 0.75, w[1]);
 /** @type {Record<string, (way: number[], t: number) => number>} */
 const REGION = {
 	all: () => 1,
@@ -207,9 +209,10 @@ const REGION = {
 	left: (w) => smooth(-0.03, 0.03, w[0]),
 	right: (w) => smooth(-0.03, 0.03, -w[0]),
 	front: (w) => smooth(0.38, 0.66, w[2]),
-	/** the locks beside the face. Less near the roots over the top, or from the front it was a blonde with a brown back; further down that hair hangs among
-	 * them, and brown there it cut them in two in wind. (Not even: half a colour in linear light looks like nearly all of it, the edge had no dark tones) */
-	face: (w, t) => smooth(-0.22, 0.36, w[2] - 0.26 * smooth(0.4, 0.88, w[1]) * (1 - smooth(0, 0.7, t))) ** 1.4,
+	/** the locks beside the face. Over the top they start as the hair's own colour and take this one bit by bit further down: one lock grows at the forehead and
+	 * lies back over the crown, light from its root it was a bright loop there with a straight edge against the brown behind it. (Not even: half a colour in linear
+	 * light looks like nearly all of it, the edge had no dark tones) */
+	face: (w, t) => smooth(-0.22, 0.36, w[2]) ** 1.4 * (1 - 0.88 * CROWN(w) * (1 - clamp(t / 0.6))),
 	back: (w) => smooth(0.05, 0.35, -w[2]),
 	/** painted by hand onto the lengths: few tresses near the root, more and more of them to the tips, so each starts at a height of its own */
 	lengths: (_, t) => clamp((t - 0.12) / 0.8) ** 0.7
@@ -232,8 +235,8 @@ export function colourRegion(m, region, paint, also = 'all') {
 		const low = LOW * (1 - smooth(-0.2, 0.55, way[1]));
 		for (let s = 0; s < STEPS; s++) {
 			const t = s / (STEPS - 1), part = REGION[region](way, t) * REGION[also](way, t);
-			// highlights beside the face stay off its soft edge: a light strand alone in the brown behind it was a stray string
-			const much = strength * (also === 'face' && paint.layer === 'lights' ? smooth(0.65, 1, part) : part);
+			// highlights beside the face stay off its soft edge: a light strand alone in the brown behind it was a stray string. And off the roots on top, see `face`
+			const much = strength * (also === 'face' && paint.layer === 'lights' ? smooth(0.65, 1, part) * (1 - CROWN(way) * (1 - smooth(0.12, 0.5, t))) : part);
 			if (much > 0) for (const l of on) lay(m.rgba, m.rgba, (l * LAYER + s * PLACES * PLACES + i) * 4, between(colours, t + (1 - t) * low), much, !!paint.erase, l === 1);
 		}
 	}

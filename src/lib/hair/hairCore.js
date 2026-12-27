@@ -28,6 +28,9 @@ const STRANDS = /** @type {const} */ (['length', 'density', 'curl', 'hold', 'vol
 /** strands on an object nobody gave a hair colour: skin and hair are rarely the same */
 export const HAIR_BROWN = '#4a2c17';
 
+/** hair shorter than this has no locks beside the face: coloured there it is a light cap, so that part is not offered */
+export const FACE_LOCKS = 0.6;
+
 /** @type {ReadonlyArray<{ value: string, label: string, hair: Partial<Hair> }>} */
 export const HAIR_STYLES = Object.freeze([
 	{ value: 'none', label: 'None', hair: { length: 0 } },

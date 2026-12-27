@@ -92,6 +92,20 @@ async function desktop(browser) {
 	await h.eventually(() => where(page), (w) => w.tips > 200 && w.roots === 0, '1. the Inspector colours the tips', 10000);
 	await page.locator('#hair-colours-off').evaluate((b) => b.click());
 	await h.eventually(() => map(page), (m) => m === null, '1. and takes all colours off', 10000);
+	const offered = async () => {
+		await page.locator('#hair-part').evaluate((b) => b.click());
+		await page.locator('[role="option"]').first().waitFor({ state: 'attached', timeout: 10000 });
+		const names = await page.locator('[role="option"]').allTextContents();
+		await page.locator('#hair-part').press('Escape');
+		await page.locator('[role="option"]').first().waitFor({ state: 'detached', timeout: 10000 });
+		return names.map((x) => x.trim());
+	};
+	h.check((await offered()).includes('Beside the face'), '1. long hair can be coloured beside the face');
+	await page.evaluate(() => window.__tp.test.v1.hairActions.setObjectHair(window.__id, { style: 'short' }));
+	const few = await offered();
+	h.check(few.includes('Front') && !few.includes('Beside the face'), '1. short hair is not offered that part: ' + few.length);
+	await page.evaluate(() => window.__tp.test.v1.hairActions.setObjectHair(window.__id, { style: 'long' }));
+	await h.eventually(() => strands(page), (n) => n === 1, '1. and long again', 20000);
 	await openTools(page);
 	await page.locator('#hair-tools').waitFor({ timeout: 20000 });
 	const first = await page.evaluate(() => ({

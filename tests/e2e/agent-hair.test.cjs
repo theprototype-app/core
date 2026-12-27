@@ -77,6 +77,13 @@ h.run(async () => {
 		h.check(!back.error, '2. undo: ' + what + ' ' + short(back));
 	}
 	await h.eventually(() => onHost(A.page, head), (w) => w.hair && !w.hair.map && w.hair.curl === 0.6, '2. four steps back is before the colours', 20000);
+	const tall = (await onHost(A.page, head)).hair.length;
+	await set({ hairLength: 0.25 });
+	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.length === 0.25, '2. the hair is short now', 20000);
+	const beside = await set({ hairColours: 'highlights face #f0dcae 40%' });
+	h.check(/use front/.test(JSON.stringify(beside)) && !(await onHost(A.page, head)).hair.map, '2. short hair has no locks beside the face, and it is told so: ' + short(beside));
+	h.check(!json(await call(B.client, 'history', { action: 'undo' })).error, '2. the length is taken back');
+	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.length === tall, '2. and long again', 20000);
 
 	const undo = json(await call(B.client, 'history', { action: 'undo' }));
 	h.check(!undo.error, '3. the agent takes one step back: ' + short(undo));

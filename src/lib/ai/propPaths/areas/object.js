@@ -9,7 +9,7 @@ import { wetOf } from '$lib/weather/rainCore.js';
 import { setObjectFur } from '$lib/fur/furActions.js';
 import { furOf, furPresetOf, FUR_COMB, FUR_PRESETS } from '$lib/fur/furCore.js';
 import { hairColours, setObjectHair } from '$lib/hair/hairActions.js';
-import { hairOf, hairPresetOf, hairStyleOf, hairStyleWords, HAIR_PRESETS, HAIR_STYLES, HAIR_ALONG, HAIR_COMB, HAIR_COLLIDE } from '$lib/hair/hairCore.js';
+import { FACE_LOCKS, hairOf, hairPresetOf, hairStyleOf, hairStyleWords, HAIR_PRESETS, HAIR_STYLES, HAIR_ALONG, HAIR_COMB, HAIR_COLLIDE } from '$lib/hair/hairCore.js';
 import { applyShadowFlags } from '../../shadowFlags.js';
 import { isModelPart, PART_WORDS } from '../../../partKeys.js';
 import { get } from 'svelte/store';
@@ -153,7 +153,8 @@ registerArea({
 			if (look) wrong = await (await import('$lib/hair/hairLooks.js')).wearNamed(o.uuid, look[1]);
 			else {
 				const m = await hairColours(), { parts, error } = m.partsOf(text);
-				wrong = error ?? (m.colourHair(o.uuid, parts) ? '' : 'it has no hair; set hair or hairStyle first');
+				const beside = parts?.some((p) => p.region === 'face' || p.also === 'face') && (hairOf(o.userData?.hair)?.length ?? 9) < FACE_LOCKS;
+				wrong = error ?? (beside ? 'hair this short has no locks beside the face; use front instead' : m.colourHair(o.uuid, parts) ? '' : 'it has no hair; set hair or hairStyle first');
 			}
 			if (wrong) errors.push('object.hairColours: ' + wrong);
 		}

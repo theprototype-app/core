@@ -30,7 +30,8 @@ float hmTop = 0.0; // of a strand picked by itself, and less of a wide tress: it
 // all layers of it (hairMap.js LAYERS): luck = this tress's number, 0..1: where so many of ten take the other colour, those under it do, each from
 // its own height on; under = how much it lies beneath other hair; more = has the head those layers; hair = this hair's own numbers: is it woven into a wide tress, its tone; lock = half a lock, as an angle; group = the number of the few hairs it hangs with, and how much thinner than a few pixels it is
 vec4 hmAll(sampler2D map, vec3 q, float t, float wet, float more, float luck, float under, vec2 hair, float lock, vec2 group) {
-	vec4 c = hmLit(hmRead(map, q, t, 0.0), wet);
+	// (among fine highlights the edge of the colour under them is woven too, each few hairs in a tone of their own: it was a line)
+	vec4 c = hmLit(hmRead(map, more > 1.5 && more < 2.5 ? q + vec3(0.0, 0.0, 0.3 * length(q) * (fract(group.x * 8.9) - 0.5)) : q, t, 0.0), wet);
 	if (more > 1.5) {
 		// (a middling tress: each few hairs begin at a height of their own)
 		float from1 = more > 2.5 && more < 3.5 ? clamp(t + 0.4 * (group.x - 0.5) * smoothstep(0.0, 0.3, t) * (1.0 - smoothstep(0.7, 1.0, t)), 0.0, 1.0) : t;

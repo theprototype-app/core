@@ -151,14 +151,19 @@ describe('a region by name', () => {
 		expect(colourRegion(emptyMap(), 'toes', { colour: RED })).toBe(false);
 		expect(REGIONS).toContain('tips');
 	});
-	it('face takes the locks beside the face, thins out behind them and leaves the back', () => {
+	it('face takes the locks beside the face, less over the top, and its highlights stay off the soft edge', () => {
 		const m = emptyMap();
 		colourRegion(m, 'face', { colour: RED });
-		const much = (/** @type {number} */ z) => colourAt(m, [Math.sqrt(1 - z * z - 0.04), 0.2, z], 0.5)[3];
-		expect(much(0.4)).toBe(255);
+		colourRegion(m, 'all', { colour: RED, layer: 'lights', strength: 0.6 }, 'face');
+		const much = (/** @type {number} */ z, y = 0.2, layer = 'hand', t = 0.5) => colourAt(m, [Math.sqrt(1 - z * z - y * y), y, z], t, layer)[3];
+		expect(much(0.42)).toBe(255);
 		expect(much(0)).toBeGreaterThan(30);
-		expect(much(0)).toBeLessThan(110);
-		expect(much(-0.4)).toBe(0);
+		expect(much(0)).toBeLessThan(130);
+		expect(much(-0.3)).toBe(0);
+		expect(much(0.25, 0.85, 'hand', 0)).toBeLessThan(40); // (the crown stays nearly as it was)
+		expect(much(0.25, 0.85, 'hand', 0.6)).toBeGreaterThan(180); // (what hangs down from it does not)
+		expect(much(0.42, 0.2, 'lights')).toBeGreaterThan(140);
+		expect(much(0.05, 0.2, 'lights')).toBe(0);
 	});
 	it('stays well inside its room, all of them together', () => {
 		const m = emptyMap();

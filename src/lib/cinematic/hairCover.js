@@ -669,7 +669,7 @@ function handNodes(T, map, q, t, wet, layer = 0) {
 /** hmAll in hairMapShader.js: all layers of it @param {any} T three/tsl @param {{ value: any }} map @param {any} q @param {any} t @param {any} wet @param {any} more @param {any} luck this tress's number @param {any} under @param {any} [hair] this hair's own two numbers @param {any} [top] is told whether it is a strand picked by itself @param {any} [lock] half a lock, as an angle @param {any} [group] the number of the few hairs it hangs with */
 function handLayers(T, map, q, t, wet, more, luck, under, hair = T.vec2(0.5), top = T.float(0).toVar(), lock = T.float(0.08), group = T.float(0.5)) {
 	const { vec4, float, max, clamp } = T, way = q.toVar(), along = t.toVar();
-	const c = handNodes(T, map, way, along, wet).toVar();
+	const c = handNodes(T, map, T.select(more.greaterThan(1.5).and(more.lessThan(2.5)), way.add(T.vec3(0, 0, T.length(way).mul(0.3).mul(T.fract(group.mul(8.9)).sub(0.5)))), way).toVar(), along, wet).toVar();
 	const over = (/** @type {any} */ on, /** @type {any} */ much) => c.assign(vec4(c.xyz.mul(float(1).sub(much)).add(on.xyz.div(max(on.w, 1e-4)).mul(much)), float(1).sub(float(1).sub(c.w).mul(float(1).sub(much)))));
 	T.If(more.greaterThan(1.5), () => {
 		const from1 = T.select(more.greaterThan(2.5).and(more.lessThan(3.5)), clamp(along.add(group.sub(0.5).mul(0.4).mul(T.smoothstep(0, 0.3, along)).mul(float(1).sub(T.smoothstep(0.7, 1, along)))), 0, 1), along).toVar();

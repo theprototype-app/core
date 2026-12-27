@@ -1455,8 +1455,11 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
         // replace IN PLACE, under the same parent. The gizmo has to let go first or it
         // keeps steering an object that is no longer in the scene (deleteObject's rule).
         if (controls?.object?.uuid === existing.uuid) controls.detach();
-        parent = existing.parent ?? sceneObjects;
-        parent.remove(existing);
+        // guest-gap: ...or under the parent the sender names, when we hold that one (it was grouped while we were
+        // joining). An id we do not hold may be the sender's top level or a group we lack: it stays where it is.
+        const named = groupuuid ? sceneObjects.getObjectByProperty('uuid', groupuuid) : null;
+        parent = named && named !== sceneObjects && !existing.getObjectByProperty('uuid', named.uuid) ? named : (existing.parent ?? sceneObjects);
+        existing.parent?.remove(existing);
         parent.add(mesh)
         // AFTER the replacement is in the scene: anything the two share is then in the
         // keep set and survives, which a dispose before the add would have freed.

@@ -249,4 +249,14 @@ describe('an envelope from a peer', () => {
 		noteEditMessage({ type: 'batch', items: [move('own')] }, 300);
 		expect(editedAt('own')).toBe(300);
 	});
+
+	it('an object put into a group is a change of that object by who did it; a group that arrives again is not', () => {
+		const holds = () => true;
+		noteEditMessage({ type: 'group', uuid: 'kid', group: 'grp' }, 700, { from: 'maker', holds });
+		expect(editedAt('kid')).toBe(700);
+		noteEditMessage({ type: 'group', uuid: 'grp', name: 'Group', groupparent: null }, 800, { from: 'maker', holds });
+		expect(editedAt('grp')).toBe(undefined);
+		noteEditMessage({ type: 'group', uuid: 'far', group: 'up' }, 900, { from: 'maker', holds: () => false });
+		expect(editedAt('far')).toBe(undefined);
+	});
 });

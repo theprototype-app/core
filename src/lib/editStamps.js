@@ -90,6 +90,12 @@ export function noteEditMessage(data, at, opts = {}) {
 		put(gone, data.uuid, at, from);
 		return;
 	}
+	// an object put into a group, or taken out of one (`group`: the group, or 'up'): a change of that object, not a making
+	if (data.type === 'group' && typeof data.group === 'string' && data.group) {
+		const id = data.uuid;
+		if (typeof id === 'string' && id && !gone.has(id) && (!holds || holds(id))) put(edits, id, at, from);
+		return;
+	}
 	const made = namedUuids(data);
 	if (made.length) {
 		const replaces = data.override === true || data.replace === true;

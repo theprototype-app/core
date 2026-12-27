@@ -8,6 +8,10 @@
 // The same gap for what G ALREADY holds: B moves one object, colours one and removes one, and makes a model of more parts
 // than the first version sent (400). G gets each from the host (replaced in place), and the host's next edit still lands. Counterfactual (a3a7d0123): the move and the colour never show,
 // the big model is not sent (over 400 parts).
+// PUT INTO A GROUP in the gap: the guest has it in that group too (counterfactual: it stays at the top level).
+// THE GUEST TAKES HOLD of an object before the answer lands (its lock is held back here, so the host cannot know): the
+// answer is dropped there WITHOUT the guest's older copy going back to the host (counterfactual: the host loses the
+// maker's move), and the guest asks again when it lets go.
 //   APP_URL=https://theprototype.app:7231/ e2e-slot --dev $PWD 7231 -- node tests/e2e/guest-late-parts.test.cjs
 const h = require('./helpers.cjs');
 
@@ -73,6 +77,8 @@ const create = (p, shape) => inPage(p, "S.commandsHandler.sceneCommand('/create 
 /** "x colour" of an object on a page, null when the page does not hold it */
 const state = (p, uuid) => inPage(p, "const o = g?.getObjectByProperty('uuid', arg); return o ? Math.round(o.position.x * 100) / 100 + ' ' + o.material?.color?.getHexString() : null;", uuid);
 /** a move as the gizmo's release sends it: applied here, then sent */
+/** the id of the object's parent, 'top' at the top level */
+const under = (p, uuid) => inPage(p, "const o = g?.getObjectByProperty('uuid', arg); return o ? (o.parent === g ? 'top' : o.parent.uuid) : null;", uuid);
 const move = (p, uuid, x) =>
 	inPage(p, "const o = g.getObjectByProperty('uuid', arg[0]); o.position.x = arg[1]; o.updateMatrix(); pc.send({ type: 'move', uuid: o.uuid, pos: o.position.toArray(), rot: o.rotation.toArray(), scale: o.scale.toArray() });", [uuid, x]);
 
@@ -85,7 +91,10 @@ h.run(async () => {
 	const box = await create(A, 'box');
 	const ball = await create(A, 'sphere');
 	const cone = await create(A, 'cone');
-	await h.eventually(() => state(B, cone), (v) => v !== null, 'premise: the maker holds the host\'s three objects', 15000);
+	const hold = await create(A, 'box');
+	const kid = await create(A, 'box');
+	const grp = await inPage(A, "S.commandsHandler.sceneCommand('/group Shelf'); const id = g.children[g.children.length - 1].uuid; S.objectActions.deselectObject(); return id;");
+	await h.eventually(async () => [await state(B, cone), await under(B, grp)], (v) => v[0] !== null && v[1] === 'top', 'premise: the maker holds the host\'s objects', 15000);
 	const model = await addModel(B.page, 'Model', 2);
 	await h.eventually(() => look(A.page, model), (v) => v === '1 object, 0 meshes', 'premise: the host has the model, still empty', 15000);
 	await G.page.evaluate((id) => (window.__near = id), A.id);
@@ -97,6 +106,9 @@ h.run(async () => {
 	await move(B, box, 3);
 	await inPage(B, "S.materialsHandler.setObjectColor(arg, '#ff00aa');", ball);
 	await inPage(B, "S.commandsHandler.sceneCommand('/clear ' + arg);", cone);
+	await move(B, hold, 7);
+	await inPage(B, "S.objectActions.moveObjectToGroup(arg[0], arg[1]);", [kid, grp]);
+	await h.eventually(async () => [await state(A, hold), await under(A, kid)], (v) => /^7 /.test(v[0] ?? '') && v[1] === grp, 'premise: a second move and the grouping reached the host', 15000);
 	const big = await addModel(B.page, 'Big', 700, true);
 	await h.eventually(async () => [await state(A, box), await state(A, ball), await state(A, cone), await look(A.page, big)], (v) => /^3 /.test(v[0]) && / ff00aa$/.test(v[1]) && v[2] === null && v[3] === '1 object, 700 meshes', 'premise: the move, the colour, the removal and the big model reached the host', 60000);
 	const second = await addModel(B.page, 'Second', 1);
@@ -108,6 +120,9 @@ h.run(async () => {
 	const gap = [await state(G, box), await state(G, ball), await state(G, cone), await look(G.page, big)];
 	h.check(gap[0] === before[0] && gap[1] === before[1] && gap[2] === before[2] && gap[3] === '0 object, 0 meshes', `premise: nor the move, the colour, the removal or the big model (${JSON.stringify(gap)})`);
 
+	h.check((await under(G, kid)) === 'top' && /^0 /.test((await state(G, hold)) ?? ''), 'premise: nor the grouping or the second move');
+	// the guest takes hold of one of them, and the host does not hear of it yet
+	await inPage(G, "const send = pc.send.bind(pc), held = []; let open = false; pc.send = (d, o) => (!open && (d?.type === 'lock' || d?.type === 'unlock') ? held.push([d, o]) : send(d, o)); window.__locks = () => { open = true; held.splice(0).forEach(([d, o]) => send(d, o)); return held.length; }; S.objectActions.selectObject(arg);", hold);
 	const n = await G.page.evaluate(() => window.__link());
 	h.check(n > 0, `premise: the guest's link to the maker was waiting (${n} lines)`);
 	await h.eventually(() => look(G.page, model), (v) => v === '1 object, 2 meshes', 'the guest has the meshes once they are linked', 15000);
@@ -116,13 +131,20 @@ h.run(async () => {
 	await h.eventually(() => state(G, ball), (v) => / ff00aa$/.test(v ?? ''), 'the object coloured while it joined has the colour', 15000);
 	await h.eventually(() => state(G, cone), (v) => v === null, 'the object removed while it joined is gone', 15000);
 	await h.eventually(() => look(G.page, big), (v) => v === '1 object, 700 meshes', 'a model of 700 parts made while it joined is whole', 60000);
+	await h.eventually(() => under(G, kid), (v) => v === grp, 'the object put into a group while it joined is in that group', 15000);
+	// past the second ask (4 s): the answer about the held object was dropped at the guest, and nothing went back
+	await G.page.waitForTimeout(6000);
+	const mid = [await state(G, hold), await state(A, hold), await state(B, hold)];
+	h.check(/^0 /.test(mid[0] ?? '') && /^7 /.test(mid[1] ?? '') && /^7 /.test(mid[2] ?? ''), `held by the guest when the answer came: its copy stays, and the host and the maker keep the move (${JSON.stringify(mid)})`);
+	await inPage(G, "window.__locks(); S.objectActions.deselectObject();");
+	await h.eventually(() => state(G, hold), (v) => /^7 /.test(v ?? ''), 'and once the guest lets go it gets the move', 15000);
 	await move(A, box, 5);
 	await h.eventually(() => state(G, box), (v) => /^5 /.test(v ?? ''), 'and the host\'s next edit still lands', 15000);
 	const third = await addModel(B.page, 'Third', 1);
 	await h.eventually(() => look(G.page, third), (v) => v === '1 object, 1 meshes', 'what comes after that arrives by itself', 15000);
 	await G.page.waitForTimeout(5000);
 	h.check((await look(G.page, model)) === '1 object, 2 meshes' && (await look(A.page, model)) === '1 object, 2 meshes', 'nothing is doubled after the later asks');
-	const end = [await state(G, box), await state(A, box), await state(B, box), await look(G.page, big)];
-	h.check(end[0] === end[1] && end[1] === end[2] && /^5 /.test(end[0] ?? '') && end[3] === '1 object, 700 meshes', `and the three pages agree after them (${JSON.stringify(end)})`);
+	const end = [await state(G, box), await state(A, box), await state(B, box), await look(G.page, big), await state(A, hold), await under(A, kid)];
+	h.check(end[0] === end[1] && end[1] === end[2] && /^5 /.test(end[0] ?? '') && end[3] === '1 object, 700 meshes' && /^7 /.test(end[4] ?? '') && end[5] === grp, `and the three pages agree after them (${JSON.stringify(end)})`);
 	await h.finish(browser);
 });

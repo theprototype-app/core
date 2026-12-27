@@ -18,8 +18,8 @@ import { HAIR_DECL, HAIR_VERTEX, hairFragment } from './hairShader.js';
 import { furOf, paintedCoat } from '../fur/furCore.js';
 import { bareParts } from '../fur/furParts.js';
 import { drawNape, napePicture } from './hairNape.js';
-import { LONGEST, growHair, another, strandKey, headFrame, HEADS } from './hairStrands.js';
-import { cutOf, POINTS } from './strandsCore.js';
+import { LONGEST, growHair, another, strandKey, headFrame, HEADS, paleness } from './hairStrands.js';
+import { curledAt, cutOf, POINTS } from './strandsCore.js';
 import { strandsLine } from './hairCore.js';
 
 const ID = 'hair';
@@ -101,7 +101,7 @@ function write(u, h) {
 	const cap = u.hrCap.value;
 	[cap.x, cap.y, cap.w] = [h.cover, h.comb === 'down' ? 0 : 1, h.length > 0 ? (h.comb === 'parted' ? 2 : h.comb === 'back' ? (cutOf(h) === 'crop' ? 1.35 : 1.25) : 1) : 0];
 	own.set(h.color ?? '#ffffff');
-	u.hrOwn.value.set(own.r, own.g, own.b, h.color ? 1 : 0);
+	u.hrOwn.value.set(own.r, own.g, own.b, h.color ? 1 + curledAt(h) * paleness(h.color) : 0); // (over 1: how far its scalp is that of wet blond curls, hairShader.js hrHoney)
 }
 
 /** A cloth or a rope: what hangs in the picture is a surface of its own (softbody/), so what grows on the mesh would stand where it hung at first.

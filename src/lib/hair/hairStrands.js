@@ -2123,7 +2123,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			const far = Math.max(0.05, camera.isOrthographicCamera ? 1 : v3.setFromMatrixPosition(camera.matrixWorld).distanceTo(around.center));
 			soft = Math.min(1, Math.max(0, ((u.hsTall.value * u.hsView.value.x) / far - SOFT_FROM) / (SOFT_ALL - SOFT_FROM)));
 			u.hsSoft.value = soft > 0 ? SOFT : 0;
-			u.hsTips.value = renderer.isWebGPURenderer ? 0 : hands * Math.max(0, soft * 10 - 9);
+			u.hsTips.value = renderer.isWebGPURenderer ? 0 : (hands === 1 ? -1 : hands) * Math.max(0, soft * 10 - 9); // (under 0: a hairline's hairs are soft dry too, bob and long)
 		}
 		/** @type {any} */ (strands).strandsShown = shown;
 		u.hsMark.value = finePicture.marks && shown && tier === 'pc' ? 0.5 : 1;
@@ -2131,7 +2131,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		if (crop) fringe?.keepMark(u.hsMark.value < 1);
 		geometry.instanceCount = shown && !(renderer.isWebGPURenderer && (/** @type {any} */ (strands).drawnAsLines || linesFirst())) && (curlsHere < 1 || renderer.isWebGPURenderer) ? drawn : 0; // cinematic/hairLines.js
 		// the Cinematic view draws whole tips by itself (cinematic/hairCover.js)
-		fringe?.draw(shown && !renderer.isWebGPURenderer ? keep * soft : 0, u.hsTips.value > 0 && u.hsWet.value > 0.3);
+		fringe?.draw(shown && !renderer.isWebGPURenderer ? keep * soft : 0, u.hsTips.value < 0 || (u.hsTips.value > 0 && u.hsWet.value > 0.3));
 	};
 	strands.onAfterRender = () => {
 		// after the picture, never in it: its buffers are uploaded before onBeforeRender, and a list three has none for yet is left out, and stays out: a bald head

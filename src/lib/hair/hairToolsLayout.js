@@ -4,6 +4,9 @@
 /** 'under' = below the head, at the bottom of the view; 'side' = a column at the right */
 export const PLACE = /** @type {'under' | 'side'} */ ('under');
 
+/** the ready looks (hairLooks.js), before the brushes */
+export const LOOKS = { value: 'looks', label: 'Looks', hint: 'Ready colours, one tap each' };
+
 /** size = half the brush's width, in pixels of the screen */
 export const TOOLS = [
 	{ value: 'colour', label: 'Colour', size: 46, hint: 'Stroke the hair to colour it' },

@@ -1521,8 +1521,8 @@ void hsStrand() {
 	bool whole1st = edge < 0.98; // skin is all round it
 	float handed = (whole1st ? min(abs(hsTips), 1.0) : max(0.0, abs(hsTips) - 1.0)) * smoothstep(0.3, 0.7, soak);
 #ifndef HS_APART
-	bool near1 = whole1st && aRand.w >= 0.3 && hsTips < 0.0 && hsWet <= 0.3; // (dry only where it comes up: all along it cost a millisecond)
-	if (near1) handed = min(-hsTips, 1.0); // (under 0) a bob's and long hair's hairline is soft dry too: solid, a hair thinner than a pixel is a row of dots
+	bool ours1 = whole1st && aRand.w >= 0.3 && hsTips < 0.0, near1 = ours1 && hsWet <= 0.3; // (dry only where it comes up: all along it cost a millisecond)
+	if (ours1) handed = min(-hsTips, 1.0); // (under 0) a bob's and long hair's hairline is soft dry too: solid, a hair thinner than a pixel is a row of dots
 #else
 	const bool near1 = false;
 #endif

@@ -94,6 +94,8 @@ export function fitBird(rows) {
 		legs,
 		/** hip joint above the foot joint */
 		H: hipY - pawY,
+		/** foot joint to the tip of the middle toe: no bone marks the tip, a gull's is about this long */
+		toe: 0.4 * (hipY - pawY),
 		/** hips to head */
 		L: J.Head.p.distanceTo(J.Hips.p),
 		/** wing tip bone to wing tip bone: a little short of the real span */
@@ -329,31 +331,33 @@ function idle(M) {
 		head(p.loc, M, { ...look, pitch: look.pitch - BREAST });
 		// a flick of the tail, and one shuffle of the wings
 		tail(p.loc, M, 0.03 * breath + 0.14 * bump(s, 4.3, 0.2) - 0.05 * bump(s, 4.6, 0.22));
-		const shuffle = 0.045 * bump(s, 7.0, 0.35);
-		for (const sd of SIDE) wing(p.loc, sd, M, { fold: 1 - shuffle, raise: 0.25 * shuffle });
+		// it lifts its wings a little and lays them down again, arm and hand together, one side just after the other
+		SIDE.forEach((sd, i) => { const up = bump(s, 7 + 0.07 * i, 0.36); wing(p.loc, sd, M, { fold: 1 - 0.05 * up, sweep: 0.05 * up }); });
 		return p;
 	} };
 }
 
 /** where a foot is in its step. u 0..1 from landing; duty = the share of it on the ground */
-function step(u, duty, reach, lift, fold) {
+function step(u, duty, reach, lift, fold, quick = 1.5, off = 0, toe = 0) {
+	// off: how far the foot rolls up over its toes as it leaves the ground (running); the tips of the toes stay where they are
+	const rolled = (a) => ({ x: toe * (1 - cos(a)), y: toe * sin(a), toe: -a });
 	if (u < duty) {
-		const k = u / duty;
-		// on the ground: the body passes over it, the toes stay flat
-		return { x: reach * (0.5 - k), y: 0, tarsus: 0.35 * (0.5 - k), toe: 0 };
+		const k = u / duty, o = rolled(off * ramp(k, 0.6, 1));
+		// on the ground: the body passes over it, the toes stay flat (they come down last, just after the foot)
+		return { x: reach * (0.5 - k) + o.x, y: o.y, tarsus: 0.35 * (0.5 - k), toe: o.toe + 0.45 * off * (1 - ramp(k, 0, 0.3)) };
 	}
-	const k = (u - duty) / (1 - duty), e = ease(k);
+	const k = (u - duty) / (1 - duty), e = ease(k), o = rolled(off * (1 - ramp(k, 0, 0.35)));
 	// in the air: drawn up and folded, toes shut, then reached forward and opened
-	return { x: reach * (-0.5 + e), y: lift * sin(Math.PI * k) ** 1.5, tarsus: -0.175 + 0.35 * e - fold * sin(Math.PI * k), toe: -0.7 * sin(Math.PI * min(1, k * 1.3)) };
+	return { x: reach * (-0.5 + e) + o.x, y: lift * sin(Math.PI * k) ** quick + o.y, tarsus: -0.175 + 0.35 * e - fold * sin(Math.PI * k), toe: -0.7 * sin(Math.PI * min(1, k * 1.3)) + o.toe + 0.45 * off * ramp(k, 0.75, 1) };
 }
 
 /** the share of a step in which a walking bird's head stands still over the ground */
 const HOLD = 0.6;
-function gait(M, name, { time, reach, lift, duty, lean, bob, low = 0.6, fold = 0.5, sway, up = 0, hold = 0, roll = 0 }) {
+function gait(M, name, { time, reach, lift, duty, lean, bob, low = 0.6, fold = 0.5, quick, off = 0, sway, up = 0, hold = 0, roll = 0 }) {
 	return { name, seconds: time, fps: 60, loop: true, reach, duty, fn: (u) => {
 		const p = stand(M), two = TAU * 2 * u;
-		p.feet.L = step(u, duty, reach * M.H, lift * M.H, fold);
-		p.feet.R = step((u + 0.5) % 1, duty, reach * M.H, lift * M.H, fold);
+		p.feet.L = step(u, duty, reach * M.H, lift * M.H, fold, quick, off, M.toe);
+		p.feet.R = step((u + 0.5) % 1, duty, reach * M.H, lift * M.H, fold, quick, off, M.toe);
 		// walking: lowest as the weight comes onto a foot, highest over it. Running: lowest over the foot, highest with both off the ground
 		p.move.y = -M.H * (0.03 + bob * (1 + cos(two - low)) / 2);
 		p.root = qz(-lean + 0.02 * sin(two)).multiply(qx(roll * sin(TAU * (u - 0.05))));
@@ -514,7 +518,7 @@ function clipList(fit, scale) {
 	return [
 		idle(M),
 		gait(M, 'Walk', { hold: 1, up: 0.75, time: 0.47, reach: 0.5, lift: 0.24, fold: 0.8, duty: 0.62, lean: 0.03, bob: 0.03, sway: 0.09 }),
-		gait(M, 'Run', { time: 0.36, hold: 0.15, reach: 0.95, lift: 0.42, duty: 0.34, lean: 0.22, bob: 0.08, low: 2.1, sway: 0.03, roll: 0.075 }),
+		gait(M, 'Run', { time: 0.36, hold: 0.15, reach: 0.76, lift: 0.38, quick: 0.6, off: 0.55, duty: 0.27, lean: 0.22, bob: 0.12, up: 0.75, fold: 0.7, low: 1.7, sway: 0.03, roll: 0.075 }),
 		takeOff(fit, time), fly(M, time), glide(M), land(fit), peck(M)
 	];
 }

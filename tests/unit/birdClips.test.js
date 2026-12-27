@@ -155,7 +155,7 @@ describe('how it moves', () => {
 		for (const n of ['Walk', 'Run']) {
 			const c = clip(n), keys = c.tracks[0].times.length - 1, toe = row('LegToeL'), P = Array.from({ length: keys }, (_, i) => posed(rows, c, i).P[toe]);
 			const low = Math.min(...P.map((p) => p.y)), down = P.map((p) => p.y < low + 1e-4);
-			expect(down.filter(Boolean).length).toBeGreaterThan(keys * (n === 'Run' ? 0.33 : 0.4)); // the run has both feet off the ground for a moment
+			expect(down.filter(Boolean).length).toBeGreaterThan(keys * (n === 'Run' ? 0.12 : 0.4)); // flat on the ground: a running foot soon rolls up over its toes, and both are in the air for a moment
 			const steps = [];
 			for (let i = 0; i < keys; i++) if (down[i] && down[(i + 1) % keys]) steps.push(P[(i + 1) % keys].x - P[i].x);
 			const mean = steps.reduce((a, b) => a + b, 0) / steps.length;

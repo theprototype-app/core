@@ -97,6 +97,7 @@ export const NODE_VERDICTS = /** @type {Record<string, 'enter' | 'exit' | 'deny'
 	onarea: 'deny', // gaps-logic-nodes: a distance reading on the sender's own device, not a contact this peer saw
 	onpageevent: 'deny', // 102b-embed: only this tab's own page fires it, never a peer
 	onplaystop: 'deny',
+	onrestart: 'deny',
 	allplayers: 'deny',
 	onclap: 'deny',
 	hudbutton: 'deny',

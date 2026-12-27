@@ -356,5 +356,35 @@ h.run(async () => {
 	}
 	await A.page.evaluate(() => window.__tp.test.v1.meshEdit.exitEditMode());
 
+	// an autosave takes the edit wire off for as long as it writes and puts it back: a wire rebuilt or closed meanwhile
+	// came back too, with the marks of before, and stayed on the object. The save is held open here, so no load is needed.
+	const wires = (/** @type {'mark' | 'face' | 'vertex'} */ what) =>
+		A.page.evaluate(([u, what]) => {
+			const s = window.__tp.test.v1;
+			let g;
+			s.objectsGroup.subscribe((v) => (g = v))();
+			const o = g.getObjectByProperty('uuid', u);
+			const count = () => o.children.filter((c) => /^edit-overlay/.test(c.name)).length;
+			if (what === 'vertex') s.meshEdit.enterEditMode(u);
+			else if (what === 'face') s.faceEdit.enterFaceEdit(u);
+			const before = count();
+			const saved = s.flowRuntime.parkAnimatedAtBase();
+			const during = count();
+			if (what === 'mark') s.faceEdit.markSelectedEdges({ crease: 0.5 });
+			else if (what === 'face') s.faceEdit.exitFaceEdit();
+			else s.meshEdit.exitEditMode();
+			saved();
+			return { before, during, after: count() };
+		}, [box2, what]);
+	await A.page.evaluate((u) => window.__tp.test.v1.faceEdit.enterFaceEdit(u), box2);
+	h.check((await pickTopLoop(A.page, 0.9)) > 0, 'premise: top edges are picked for a mark during a save');
+	const mark = await wires('mark');
+	h.check(mark.before === 1 && mark.during === 0 && mark.after === 1, `edges marked during a save: one edit wire, not the old one beside it (${JSON.stringify(mark)})`);
+	await A.page.evaluate(() => window.__tp.test.v1.faceEdit.exitFaceEdit());
+	for (const what of /** @type {const} */ (['face', 'vertex'])) {
+		const r = await wires(what);
+		h.check(r.before >= 1 && r.during === 0 && r.after === 0, `${what} editing left during a save: no edit wire stays on the object (${JSON.stringify(r)})`);
+	}
+
 	await h.finish(browser);
 });

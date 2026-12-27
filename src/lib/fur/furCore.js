@@ -61,6 +61,15 @@ export function furAway(pixels, l) {
 }
 /** shorter than this the few hairs left are specks */
 const SPARSE = 0.25;
+/** How many layers an undercoat needs that is so many pixels high: two that are under half a pixel apart are one. Near it has all of them, where one less
+ * would show as a step. It stays with what it had until that is clearly not right any more, or a breathing animal would go to and fro.
+ * @param {number} pixels @param {number} most @param {number} had */
+export function layersAt(pixels, most, had) {
+	const want = Math.min(most, Math.max(LEAST_LAYERS, pixels / 0.4));
+	if (!(want < most)) return most;
+	return had <= most && Math.abs(want - had) < 0.75 ? had : Math.round(want);
+}
+const LEAST_LAYERS = 3;
 /** WHERE EACH DEVICE STARTS. pc: mid, timed on a fast desktop card with one animal (1.2 to 1.6 ms a frame, 0.8 without fur)
  * and with eight (5.8, 3.4 without). A weaker one is not timed: furGovernor steps it down. */
 export const FUR_START = Object.freeze({ pc: 'mid', phone: 'low', phoneSimple: 'simple', quest: 'off' });

@@ -6,6 +6,7 @@ import { MeshoptSimplifier } from 'meshoptimizer/simplifier';
 import { globalScene, objectsGroup } from '../../src/stores/sceneStore';
 import { simplifySkin } from '../../src/lib/decimateCore.js';
 import { SKIN_PIXELS, SKIN_RATIOS, pickSkinLevel } from '../../src/lib/lodCore.js';
+import { layersAt } from '../../src/lib/fur/furCore.js';
 import { lodEnabled, lodForTest, lodStats, scanForLod, skinLevelOf, skinListsOf } from '../../src/lib/lod.js';
 
 beforeAll(() => MeshoptSimplifier.ready);
@@ -43,6 +44,27 @@ describe('the level of a rigged mesh', () => {
 		for (const near of [0, -1, NaN]) expect(pick(near)).toBe(0);
 		expect(pick(50, { pixels: 0 })).toBe(0);
 		expect(pick(50, { scale: NaN })).toBe(0);
+	});
+});
+
+describe('the layers of an undercoat', () => {
+	it('all of them near, fewer where they are under half a pixel apart, never under three, none more than there are', () => {
+		expect(layersAt(20, 13, 13)).toBe(13);
+		expect(layersAt(5.3, 13, 9)).toBe(13);
+		expect(layersAt(2, 13, 13)).toBe(5);
+		expect(layersAt(0.5, 13, 13)).toBe(3);
+		expect(layersAt(0.5, 3, 3)).toBe(3);
+		let had = 13;
+		for (let px = 6; px > 0.5; px *= 0.99) {
+			const now = layersAt(px, 13, had);
+			expect(had - now).toBeGreaterThanOrEqual(0);
+			expect(had - now).toBeLessThanOrEqual(1);
+			had = now;
+		}
+	});
+	it('one that breathes at an edge keeps its layers', () => {
+		expect(layersAt(2.19, 13, 5)).toBe(5);
+		expect(layersAt(1.85, 13, 5)).toBe(5);
 	});
 });
 

@@ -21,7 +21,7 @@ import { hairNumbers, HAIR_DEFAULTS } from '../hair/hairCore.js';
 import { reducedMotion } from '../motion.js';
 import { headFrame } from '../hair/hairStrands.js';
 import { REDUCED_LAYER } from '../overloadGuard.js';
-import { FUR_LEVELS, furAway, furGovernor, furPaint, furStart } from './furCore.js';
+import { FUR_LEVELS, furAway, furGovernor, furPaint, furStart, layersAt } from './furCore.js';
 import { cornersOf } from './furParts.js';
 import { areaOf, facing, groundMap } from './coatCore.js';
 import { basisOf, buffersIn, growShared } from './furGrow.js';
@@ -592,9 +592,9 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 					if (under && !field && long <= 0) under.w = 0;
 					if (seen && under && !field) under.w = (shells ? 0.5 * deep : long * 0.08 /* no undercoat: there it would be dark spots */) * Math.min(1, Math.max(0, (u.fuForm.value.x * u.hsView.value.x) / far / 12 - 0.15));
 				} else {
-					// all layers or none: a layer less changes how high each one stands, which would show as a step
 					const high = camera.isOrthographicCamera ? 99 : (u.fuForm.value.x * u.hsView.value.x) / far;
-					m.geometry.instanceCount = seen && high > 1.5 ? shells : 0;
+					u.fuTime.value.w = layersAt(high, shells, u.fuTime.value.w);
+					m.geometry.instanceCount = seen && high > 1.5 ? u.fuTime.value.w : 0;
 					const range = ranges[skinLevelOf(mesh)] ?? ranges[0];
 					if (range) m.geometry.setDrawRange(range.start, range.count);
 				}
@@ -608,11 +608,12 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		drawnAsPrepared(parts, (camera) => {
 			const meshes = soft ? [...parts, soft.mesh] : parts;
 			const counts = meshes.map((m) => m.geometry.instanceCount);
-			const was = [u.hsView.value.x, u.hsView.value.w, u.hsForm.value.w, u.fuForm.value.x, u.fuSoft.value, drawn, u.fuDeep.value, under?.w];
+			const was = [u.hsView.value.x, u.hsView.value.w, u.hsForm.value.w, u.fuForm.value.x, u.fuSoft.value, drawn, u.fuDeep.value, under?.w, u.fuTime.value.w];
 			return () => {
 				meshes.forEach((m, i) => (m.geometry.instanceCount = counts[i]));
 				[u.hsView.value.x, u.hsView.value.w, u.hsForm.value.w, u.fuForm.value.x, u.fuSoft.value, drawn, u.fuDeep.value] = was;
 				if (under) under.w = was[7];
+				u.fuTime.value.w = was[8];
 				field?.look(q3.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(m4.copy(whole).invert()));
 			};
 		});

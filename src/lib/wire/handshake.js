@@ -50,7 +50,7 @@ import { behaviourPayloads } from '$lib/behaviours/load.js';
 import { localSceneCount, connectDecisionApplies, noteHandshakeDeferred, registerWorldStatePush } from '$lib/sessions';
 import { isVRMode, lockedObjects, objectsGroup } from '../../stores/sceneStore';
 import { knownForAsk, stampsClearedAt } from '$lib/editStamps'; // reconnect keeps the newest copy
-import { userdata, waitingForApproval, peers } from '../../stores/appStore';
+import { userdata, waitingForApproval, peers, loading } from '../../stores/appStore';
 import { get } from 'svelte/store';
 import { STATE_PULLS } from './registry.js';
 import { sendToPeer } from './send.js';
@@ -169,23 +169,34 @@ export function requestFullState(self, conn, opts = {}) {
 
 /** when a guest asks what it missed (ms after a link works): at once, and for parts that were still on their way to the host */
 const MISSED_ASKS = [0, 4000, 20000];
+/** how far back an ask says what this page holds newer (the host answers no further back: sessionHandshake.js MISSED_MS) */
+const MISSED_KNOWN_MS = 180000;
 /** links it was asked for already @type {WeakSet<any>} */
 const missedAsked = new WeakSet();
 
 /**
- * Our link to a third person works (their first `modules`): ask our host what they made before it did (sendMissed).
- * @param {any} self @param {any} conn the link to that person
+ * Our link to a third person works (their first `modules`): ask the page that gave us the scene, our host, what they
+ * made or changed before it did (sendMissed). Each ask says what we hold newer (`known`: our own changes and what we
+ * heard from others; an older host does not read it). An ask waits while our own scene is still landing, and they go
+ * on when the host role moves to somebody else in between: the page that answered us is the one that knows since when.
+ * No host known yet: looked at again for a while.
+ * @param {any} self @param {any} conn the link to that person @param {number} [tries]
  */
-export function askMissed(self, conn) {
+export function askMissed(self, conn, tries = 0) {
+	if (missedAsked.has(conn)) return;
 	const host = get(sessionHost);
+	if (!host) return void (tries < 20 && setTimeout(() => conn.open !== false && askMissed(self, conn, tries + 1), 1000));
 	// a host from before 2.10.1 does not know the ask (it would count it as a failing message): not asked
-	if (!host || host === conn.peer || missedAsked.has(conn) || !peerHas(host, 'getmissed')) return;
+	if (host === conn.peer || !peerHas(host, 'getmissed')) return;
 	missedAsked.add(conn);
-	for (const ms of MISSED_ASKS)
-		setTimeout(() => {
-			const link = self.connections[host];
-			if (get(sessionHost) === host && conn.open !== false && link?.open) sendToPeer(link, { type: 'getmissed', from: conn.peer });
-		}, ms);
+	const ask = (/** @type {number} */ waited) => {
+		const link = self.connections[host];
+		if (conn.open === false || !link?.open) return;
+		if (/** @type {any[]} */ (get(loading) ?? []).length && waited < 30) return void setTimeout(() => ask(waited + 1), 1000);
+		const e = knownForAsk(host, holdsObject)?.e?.filter(([, at]) => at > sessionNow() - MISSED_KNOWN_MS);
+		sendToPeer(link, { type: 'getmissed', from: conn.peer, ...(e?.length ? { known: { e } } : {}) });
+	};
+	for (const ms of MISSED_ASKS) setTimeout(() => ask(0), ms);
 }
 
 // Send the initial handshake (locks, known hosts, whitelist, object/node sync requests).

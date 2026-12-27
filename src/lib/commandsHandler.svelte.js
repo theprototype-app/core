@@ -1720,16 +1720,25 @@ export function primitiveSyncable(element) {
 /**
  * 80a K3: one object, as it is here, to one peer as an arrival heal (`override`: the receiver
  * replaces its copy in place). The answer to an edit the lock gate refused. Its subtree goes too.
- * @param {any} conn @param {string} uuid @param {boolean} [override] false: only what the receiver does not hold lands
- * @returns {boolean} sent
+ * @param {any} conn @param {string} uuid @returns {boolean} sent
  */
-export function healObjectTo(conn, uuid, override = true) {
-    const target = sceneObjects?.getObjectByProperty('uuid', uuid);
-    if (!target || !conn?.open) return false;
+export const healObjectTo = (conn, uuid) => healObjectsTo(conn, [uuid]);
+
+/**
+ * Several objects (at any depth), as they are here, to one peer as arrival heals. More than `quiet` parts are
+ * announced first (a `loading` line, as sendObjects does): the receiver then expects them and does not count
+ * them as our edits (peerRateLimit.js); its bar closes by itself for what it already holds.
+ * @param {any} conn @param {string[]} uuids @param {number} [quiet] @returns {boolean} sent
+ */
+export function healObjectsTo(conn, uuids, quiet = Infinity) {
+    const targets = uuids.map((uuid) => sceneObjects?.getObjectByProperty('uuid', uuid)).filter(Boolean);
+    if (!targets.length || !conn?.open) return false;
+    const list = /** @type {string[]} */ ([]);
+    if (countObjects({ children: targets }, list) > quiet) sendToPeer(conn, { type: 'loading', count: list.length, uuids: list });
     // the same ritual as every serializer: animated objects at their base pose while we read them
     const restore = parkAnimatedAtBase();
     try {
-        sendObject(conn, { children: [target] }, target.parent && target.parent !== sceneObjects ? target.parent.uuid : undefined, { override });
+        for (const target of targets) sendObject(conn, { children: [target] }, target.parent && target.parent !== sceneObjects ? target.parent.uuid : undefined, { override: true });
     } finally {
         restore();
     }

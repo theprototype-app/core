@@ -47,19 +47,34 @@ describe('editStamps', () => {
 		expect(editedAt('cam')).toBeUndefined();
 	});
 
-	it('what a new guest may have missed of one person: what they made or changed since, and again only when more of it came', () => {
+	it('what a new guest may have missed of one person: the highest objects they changed since, whoever changed them after', () => {
 		const make = (/** @type {string} */ uuid, /** @type {number} */ at, from = 'maker') => noteEditMessage({ type: 'object', element: {}, uuids: [uuid] }, at, { from, holds: () => false });
+		const moved = (/** @type {string} */ uuid, /** @type {number} */ at, from = 'maker') => noteEditMessage(move(uuid), at, { from, holds: () => true });
+		const node = (/** @type {string} */ uuid, /** @type {any[]} */ children = []) => ({ uuid, children });
+		const ids = (/** @type {any[]} */ list) => list.map((n) => n.uuid);
 		noteEditMessage({ type: 'group', uuid: 'model' }, 100, { from: 'maker', holds: () => false }); // before the guest was answered
 		make('old', 100);
-		const roots = () => [root('model', ['m1', 'm2']), root('old'), root('other')], sent = new Map();
-		expect(changedByPeer('maker', roots(), 200, sent)).toEqual([]);
-		make('m1', 210); // its first mesh comes after the answer
+		const roots = () => [node('model', [node('m1'), node('sub', [node('m2')])]), node('old'), node('other')];
+		expect(changedByPeer('maker', roots(), 200)).toEqual([]);
+		make('m1', 210); // its first mesh comes after the answer: the mesh alone, the guest holds the model
 		make('other', 215, 'somebody');
-		expect(changedByPeer('maker', roots(), 200, sent)).toEqual(['model']);
-		expect(changedByPeer('maker', roots(), 200, sent)).toEqual([]);
-		make('m2', 220);
-		expect(changedByPeer('maker', roots(), 200, sent)).toEqual(['model']);
-		expect(changedByPeer('maker', [root('old')], 200, sent)).toEqual([]); // no longer in the scene: not sent
+		expect(changedByPeer('maker', roots(), 200)).toEqual([{ uuid: 'm1', ids: ['m1'], at: 210 }]);
+		moved('m2', 220);
+		expect(ids(changedByPeer('maker', roots(), 200))).toEqual(['m1', 'm2']);
+		// a third person made the part it sits in since: that part goes whole, the guest may not hold it
+		noteEditMessage({ type: 'group', uuid: 'sub' }, 230, { from: 'somebody', holds: () => false });
+		expect(changedByPeer('maker', roots(), 200)[1]).toEqual({ uuid: 'sub', ids: ['sub', 'm2'], at: 220 });
+		// the host, the guest or anybody else changed it last: it is still that person's work since
+		moved('m1', 240, '');
+		moved('m2', 241, 'guest');
+		moved('old', 250);
+		moved('old', 260, 'somebody');
+		expect(ids(changedByPeer('maker', roots(), 200, 'guest'))).toEqual(['m1', 'sub', 'old']);
+		expect(ids(changedByPeer('somebody', roots(), 200, 'guest'))).toEqual(['sub', 'old', 'other']);
+		// the guest's own change above a part is no reason to send what is above
+		moved('model', 270, 'guest');
+		expect(ids(changedByPeer('maker', roots(), 200, 'guest'))).toEqual(['m1', 'sub', 'old']);
+		expect(changedByPeer('maker', [node('gone')], 200)).toEqual([]); // no longer in the scene: not sent
 	});
 
 	it('an inbound plain create of an object the page holds is no news; a replacing one is', () => {

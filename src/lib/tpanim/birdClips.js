@@ -100,7 +100,7 @@ export function fitBird(rows) {
 		span: tips[0].p.distanceTo(tips[1].p),
 		hip: J.LegUpperL.p.clone().add(J.LegUpperR.p).multiplyScalar(0.5).setZ(0),
 		tip: !!J.WingTipL && !!J.WingTipR,
-		shut: shut(J),
+		shut: shut(J, order.filter((n) => /^Tail\d+$/.test(n)), hipY - pawY),
 		carry: neckOf(J, ['Neck', 'Neck2', 'Neck3', 'Neck4'].filter((n) => J[n])),
 		neck: ['Neck', 'Neck2', 'Neck3', 'Neck4'].filter((n) => J[n]),
 		tail: order.filter((n) => /^Tail\d+$/.test(n))
@@ -110,22 +110,33 @@ export function fitBird(rows) {
 
 /**
  * The shut wing: for each part the way it points and the way its TOP side looks, left wing, x forward, y up, z to the bird's
- * right. The inner wing lies on the flank, top side out, back edge low; the hand lies flat over the rump, back edge inward,
- * so the tips cross above the tail (as on a real gull).
+ * right. The elbow is high at the back and the wrist low at the breast, so the feathers of the inner wing sweep BACK along the
+ * flank (an elbow lower than the wrist hangs them over the thighs like a skirt); the hand lies along their lower edge, flat, leaning in over
+ * the rump, its tip above the tail.
  */
 export const SHUT = {
-	WingUpper: { to: [-0.82, -0.56, -0.1], top: [0, 0.02, -1] },
-	WingLower: { to: [0.69, 0.72, 0.03], top: [0, 0.16, -0.99] },
-	WingHand: { to: [-0.93, -0.33, 0.17], top: [0, 1, -0.12] }
+	WingUpper: { to: [-0.98, -0.18, -0.04], top: [0, 0.12, -0.99] },
+	WingLower: { to: [0.84, -0.54, 0.02], top: [0, 0.16, -0.99] },
+	WingHand: { to: [-0.97, 0.16, 0.2], top: [0, 0.95, -0.3] }
 };
 /** each part's turn against the one before it that lays the wing shut, from the way this wing was made (the mean of both sides) */
-function shut(J) {
+function shut(J, tail, H) {
 	const tip = J.WingTipL && J.WingTipR ? 'WingTip' : null, out = {}, basis = new Matrix4(), v = new Vector3();
 	const turned = (to, top) => { const y = v.clone().fromArray(top).addScaledVector(to, -to.dot(v)).normalize(); return new Quaternion().setFromRotationMatrix(basis.makeBasis(to, y, new Vector3().crossVectors(to, y))); };
 	const way = (a, b) => { const l = J[b + 'L'].p.clone().sub(J[a + 'L'].p), q = J[b + 'R'].p.clone().sub(J[a + 'R'].p); return l.add(q.setZ(-q.z)).normalize(); };
+	const far = (a, b) => (J[a + 'L'].p.distanceTo(J[b + 'L'].p) + J[a + 'R'].p.distanceTo(J[b + 'R'].p)) / 2;
+	const at = J.WingUpperL.p.clone().add(J.WingUpperR.p.clone().setZ(-J.WingUpperR.p.z)).multiplyScalar(0.5);
 	let up = new Quaternion();
 	for (const [a, b] of [['WingUpper', 'WingLower'], ['WingLower', 'WingHand'], ['WingHand', tip]]) {
-		const made = b ? way(a, b) : way('WingUpper', 'WingHand'), lies = turned(new Vector3().fromArray(SHUT[a].to).normalize(), SHUT[a].top).multiply(turned(made, [0, 1, 0]).invert());
+		const made = b ? way(a, b) : way('WingUpper', 'WingHand'), to = new Vector3().fromArray(SHUT[a].to), l = b ? far(a, b) : far('WingLower', 'WingHand');
+		// the hand aims: however long this bird's wing is, its tip comes to lie level with the root of this bird's own tail
+		if (a === 'WingHand' && tail.length) {
+			const x = at.x - l, T = tail.map((n) => J[n].p), i = max(1, T.findIndex((q, j) => j && q.x <= x)), p = T[i - 1], q = T[i] ?? p, k = p.x - q.x > 1e-9 ? clamp((p.x - x) / (p.x - q.x), 0, 1) : 0;
+			const rise = clamp((p.y + (q.y - p.y) * k + 0.05 * H - at.y) / l, -0.6, 0.7);
+			to.setY(0).setLength(Math.sqrt(1 - rise * rise)).setY(rise);
+		}
+		at.addScaledVector(to.normalize(), l);
+		const lies = turned(to, SHUT[a].top).multiply(turned(made, [0, 1, 0]).invert());
 		// the turn within the wing's own plane apart from the tilt: the wing shuts like a Z (arm back, forearm forward, hand back),
 		// never the short way round, which leads the hand through the belly
 		const q = up.clone().invert().multiply(lies), sign = a === 'WingLower' ? -1 : 1;
@@ -154,8 +165,8 @@ function neckOf(J, neck) {
 	};
 }
 
-/** one part k of the way shut: the plane shuts evenly, the tilt comes with its second half */
-const part = (p, k) => qy(p.turn * k).multiply(new Quaternion().slerp(p.tilt, ease(clamp(k * 1.6 - 0.6, 0, 1))));
+/** one part k of the way shut: the plane shuts evenly, the tilt comes later, from `late` on (the arm last: rolled down early it dips the hand under the belly) */
+const part = (p, k, late = 0.55) => qy(p.turn * k).multiply(new Quaternion().slerp(p.tilt, ease(clamp((k - late) / (1 - late), 0, 1))));
 
 // ---- a pose: {root: turn of the whole body, pivot: 'hips' keeps the hip joints where they are, move: Vector3,
 //      loc: {bone: turn against its parent}, feet: {L, R: {x, y, tarsus, toe}} = where each foot joint is from its rest place}
@@ -211,11 +222,11 @@ const both = (loc, name, q) => { loc[name + 'L'] = q; loc[name + 'R'] = mirrored
 function wing(loc, s, M, w) {
 	const k = w.fold ?? 0, side = s === 'L' ? (q) => q : mirrored;
 	// folded: each part goes its share of the way to where it lies shut (SHUT)
-	loc['WingUpper' + s] = side(part(M.shut.WingUpper, k).multiply(qy(w.sweep ?? 0)).multiply(qx(w.raise ?? 0)).multiply(qz(w.twist ?? 0)));
+	loc['WingUpper' + s] = side(part(M.shut.WingUpper, k, 0.7).multiply(qy(w.sweep ?? 0)).multiply(qx(w.raise ?? 0)).multiply(qz(w.twist ?? 0)));
 	loc['WingLower' + s] = side(part(M.shut.WingLower, k).multiply(qy(w.elbow ?? 0)).multiply(qx(w.raise2 ?? 0)));
 	// with no bone for the fingers the hand carries their share too
 	const tip = M.tip ? 0 : 1;
-	loc['WingHand' + s] = side(part(M.shut.WingHand, k).multiply(qy(w.wrist ?? 0)).multiply(qx((w.raise3 ?? 0) + tip * (w.raise4 ?? 0))).multiply(qz(w.twist3 ?? 0)));
+	loc['WingHand' + s] = side(part(M.shut.WingHand, k, 0.4).multiply(qy(w.wrist ?? 0)).multiply(qx((w.raise3 ?? 0) + tip * (w.raise4 ?? 0))).multiply(qz(w.twist3 ?? 0)));
 	if (M.tip) loc['WingTip' + s] = side(qx(w.raise4 ?? 0));
 }
 
@@ -239,10 +250,10 @@ function carried(loc, M, x) {
 /** the tail, shared along its bones */
 const tail = (loc, M, pitch, yaw = 0) => M.tail.forEach((b, i) => { loc[b] = qz(i ? pitch * 0.3 : pitch).multiply(qy(yaw / M.tail.length)); });
 
-/** legs drawn up under the body: thigh forward, shin and foot trailing back, toes shut */
+/** legs in flight: they trail back along the belly, the feet shut under the tail (a knee drawn up pokes out of the belly) */
 function tuck(loc, k = 1) {
-	both(loc, 'LegUpper', qz(0.9 * k));
-	both(loc, 'LegLower', qz(-1.9 * k));
+	both(loc, 'LegUpper', qz(-0.3 * k));
+	both(loc, 'LegLower', qz(-0.78 * k));
 	both(loc, 'LegFoot', qz(-0.75 * k));
 	both(loc, 'LegToe', qz(-1.4 * k));
 }

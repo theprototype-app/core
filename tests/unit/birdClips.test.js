@@ -60,13 +60,21 @@ describe('the folded wing', () => {
 			const { P, Q } = posed(rows, clip(n), 0);
 			for (const [s, out] of [['L', -Math.sign(P[row('WingUpperR')].z - P[row('Hips')].z)], ['R', Math.sign(P[row('WingUpperR')].z - P[row('Hips')].z)]]) {
 				expect(side(Q, 'WingLower' + s).z * out).toBeGreaterThan(0.6);
-				expect(back(Q, 'WingLower' + s).y).toBeLessThan(-0.6);
+				// its feathers sweep back along the flank and low, not straight down over the thighs
+				expect(back(Q, 'WingLower' + s).x).toBeLessThan(-0.6);
+				expect(back(Q, 'WingLower' + s).y).toBeLessThan(-0.3);
+				expect(at(P, 'WingLower' + s).y).toBeGreaterThan(at(P, 'WingHand' + s).y);
 				// the wrist in front of the elbow, the hand (or its tip) behind the wrist and not under the tail
 				expect(at(P, 'WingHand' + s).x).toBeGreaterThan(at(P, 'WingLower' + s).x + 0.05);
 				expect(at(P, 'WingTip' + s).x).toBeLessThan(at(P, 'WingHand' + s).x - 0.1);
-				expect(at(P, 'WingTip' + s).y).toBeGreaterThan(at(P, 'Tail1').y);
-				// the hand lies flat over the rump, its own top side up: on edge it stands above the back like a sail
-				expect(side(Q, 'WingHand' + s).y).toBeGreaterThan(0.8);
+				// level with the tail's root joint (that one lies deep in the rump, so the tip shows above the tail), never up over the back
+				// (measured in the body's own frame: a run leans it forward)
+				const up = (a, b) => at(P, a).clone().sub(at(P, b)).applyQuaternion(Q[row('Hips')].clone().invert()).y;
+				expect(Math.abs(up('WingTip' + s, 'Tail1'))).toBeLessThan(0.02);
+				expect(up('WingTip' + s, 'WingUpper' + s)).toBeLessThan(0);
+				// the hand's top side looks up and a little out: on edge it stands above the back like a ruff
+				expect(side(Q, 'WingHand' + s).y).toBeGreaterThan(0.7);
+				expect(side(Q, 'WingHand' + s).z * out).toBeGreaterThan(0.1);
 			}
 			expect(Math.abs(at(P, 'WingHandL').y - at(P, 'WingHandR').y)).toBeLessThan(0.03 * H + (n === 'Idle' || n === 'Peck' ? 0 : 0.05 * H));
 		}

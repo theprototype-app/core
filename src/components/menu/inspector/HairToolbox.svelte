@@ -14,7 +14,7 @@
 	import { colourHair } from '$lib/hair/hairMapActions.js';
 	import { hairLooks, SHEET, wearLook } from '$lib/hair/hairLooks.js';
 	import { reducedMotion } from '$lib/motion.js';
-	import { DOTS, LOOKS, SIZES, START, TOOLS, WHERE } from '$lib/hair/hairToolsLayout.js';
+	import { DOTS, GLITTER_DOTS, LOOKS, SIZES, START, TOOLS, WHERE } from '$lib/hair/hairToolsLayout.js';
 
 	/** @type {{ uuid: string, looks?: boolean, onclose: () => void }} */
 	let { uuid, looks = false, onclose } = $props();
@@ -46,11 +46,13 @@
 	const tool = $derived(TOOLS.find((t) => t.value === $hairBrush.tool) ?? TOOLS[0]);
 	/** which of the two or three colours a tap on the palette changes */
 	let well = $state(0);
+	/** the colour in hand */
+	const inHand = $derived(tool.value === 'glitter' ? $hairBrush.glitter : $hairBrush.colours[Math.min(well, $hairBrush.many - 1)]);
 	const now = $derived(Math.min(well, $hairBrush.many - 1));
 	/** @param {Partial<import('$lib/hair/hairPick.js').HairBrush>} patch */
 	const set = (patch) => hairBrush.update((b) => ({ ...b, ...patch }));
 	/** @param {string} c */
-	const colour = (c) => set({ colours: $hairBrush.colours.map((x, i) => (i === now ? c : x)) });
+	const colour = (c) => set(tool.value === 'glitter' ? { glitter: c, wipe: false } : { colours: $hairBrush.colours.map((x, i) => (i === now ? c : x)) });
 	const sliders = $derived([
 		{ id: 'hair-brush-size', label: 'Size', ...SIZES, at: $hairBrush.sizes[tool.value], first: tool.size, on: (/** @type {number} */ v) => set({ sizes: { ...$hairBrush.sizes, [tool.value]: v } }) },
 		{ id: 'hair-brush-strength', label: 'Strength', min: 10, max: 100, at: $hairBrush.strength, first: START.strength, on: (/** @type {number} */ v) => set({ strength: v }) }
@@ -77,7 +79,12 @@
 			{#each $hairBrush.many > 1 ? $hairBrush.colours.slice(0, $hairBrush.many) : [] as c, i (i)}
 				<button type="button" class={'h-7 w-7 rounded-sm border-2 ' + (i === now ? 'border-accent' : 'border-border-strong')} style:background={c} aria-pressed={i === now} aria-label={`Colour ${i + 1} from the root, ${c}`} onclick={() => (well = i)}></button>
 			{/each}
-			<input type="color" id="hair-any" class="h-7 w-9 cursor-pointer rounded-sm border border-border-strong bg-transparent" aria-label="Any colour" title="Any colour" value={$hairBrush.colours[now]} oninput={(e) => colour(e.currentTarget.value)} />
+		{/if}
+		{#if !ready && tool.value === 'glitter'}
+			<Segmented id="hair-glitter-way" label="Glitter on or off" options={[{ value: 'on', label: 'Lay on' }, { value: 'off', label: 'Take off' }]} value={$hairBrush.wipe ? 'off' : 'on'} onchange={(/** @type {string} */ v) => set({ wipe: v === 'off' })} />
+		{/if}
+		{#if !ready && tool.value !== 'off'}
+			<input type="color" id="hair-any" class="h-7 w-9 cursor-pointer rounded-sm border border-border-strong bg-transparent" aria-label="Any colour" title="Any colour" value={inHand} oninput={(e) => colour(e.currentTarget.value)} />
 		{/if}
 	</div>
 	{#if ready}
@@ -91,10 +98,10 @@
 			{/each}
 		</div>
 		{#if list && !list.length}<p class="text-xs text-text-muted">The looks could not be loaded. Close this and try again.</p>{/if}
-	{:else if tool.value === 'colour'}
+	{:else if tool.value !== 'off'}
 		<div id="hair-dots" class="flex flex-wrap gap-1.5" role="group" aria-label="Palette">
-			{#each DOTS as c (c)}
-				<button type="button" class={'h-6 w-6 rounded-full border-2 ' + (c === $hairBrush.colours[now] ? 'border-accent' : 'border-border-strong')} style:background={c} aria-label={'Colour ' + c} aria-pressed={c === $hairBrush.colours[now]} onclick={() => colour(c)}></button>
+			{#each tool.value === 'glitter' ? GLITTER_DOTS : DOTS as c (c)}
+				<button type="button" class={'h-6 w-6 rounded-full border-2 ' + (c === inHand ? 'border-accent' : 'border-border-strong')} style:background={c} aria-label={'Colour ' + c} aria-pressed={c === inHand} onclick={() => colour(c)}></button>
 			{/each}
 		</div>
 	{/if}
@@ -118,5 +125,6 @@
 		<span class="flex items-center gap-2"><Toggle id="hair-pinch-zoom" label="Two-finger zoom" checked={$brushPinchZoom} onchange={(/** @type {boolean} */ v) => brushPinchZoom.set(v)} />Two-finger zoom</span>
 		{/if}
 		{#if hair?.map}<Button id="hair-all-off" size="sm" onclick={() => colourHair(uuid, null)}>Take all off</Button>{/if}
+		{#if hair?.glitter}<Button id="hair-glitter-off" size="sm" onclick={() => colourHair(uuid, null, { field: 'glitter' })}>Take all glitter off</Button>{/if}
 	</div>
 </div>

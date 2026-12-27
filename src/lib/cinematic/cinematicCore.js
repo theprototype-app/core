@@ -208,7 +208,7 @@ export const DEFORM_COVERED = Object.freeze(['jiggle', 'bodywave', 'windsway', '
  *   fur            fur and grass (fur/furRuntime.js): the same (furCover.js)
  * null for everything else (a stand-in or the renderer's own conversion, as before).
  * @param {any} o @param {any} m @param {(o: any) => string[]} [deformKinds] the deformer kinds on a mesh
- * @returns {'particles' | 'particleStrip' | 'burst' | 'bubbles' | 'drops' | 'rain' | 'deform' | 'strands' | 'fringe' | 'fur' | null}
+ * @returns {'particles' | 'particleStrip' | 'burst' | 'bubbles' | 'drops' | 'rain' | 'deform' | 'strands' | 'glitter' | 'fringe' | 'fur' | null}
  */
 export function fxCoverKind(o, m, deformKinds) {
 	if (!o || !m || m.isNodeMaterial || Array.isArray(o.material)) return null;
@@ -223,6 +223,7 @@ export function fxCoverKind(o, m, deformKinds) {
 	if (o.isPoints && m.isShaderMaterial && /^(pour|spill)-drops$/.test(name) && m.uniforms?.uSize && m.uniforms?.uScale && o.geometry?.getAttribute?.('aFade')) return 'drops';
 	if (o.isMesh && m.isShaderMaterial && /^rain-(streaks|splashes)$/.test(name) && m.uniforms?.uLight && o.geometry?.getAttribute?.('seed')) return 'rain';
 	if (o.isMesh && name === 'hair-strands' && o.strandUniforms) return 'strands';
+	if (o.isMesh && name === 'hair-glitter' && o.strandUniforms) return 'glitter';
 	if (o.isMesh && name === 'hair-fringe') return 'fringe';
 	if (o.isMesh && (name === 'fur-coat' || name === 'fur-shells') && o.furUniforms) return 'fur';
 	if (o.isMesh && deformKinds) {

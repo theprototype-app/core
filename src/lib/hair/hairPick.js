@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { SIZES, START, TOOLS, WHERE } from './hairToolsLayout.js';
 
 const HEX = /^#[0-9a-f]{6}$/;
-/** @typedef {{ tool: string, where: string, many: number, strength: number, mirror: boolean, colours: string[], sizes: Record<string, number> }} HairBrush */
+/** @typedef {{ tool: string, where: string, many: number, strength: number, mirror: boolean, wipe: boolean, glitter: string, colours: string[], sizes: Record<string, number> }} HairBrush */
 /** What was kept, field by field: another version may have written it. @param {any} raw @returns {HairBrush} */
 export function brushOf(raw) {
 	const has = (/** @type {{ value: string }[]} */ list, /** @type {any} */ v, /** @type {string} */ or) => (list.some((x) => x.value === v) ? v : or);
@@ -15,19 +15,23 @@ export function brushOf(raw) {
 		many: Math.round(num(raw?.many, 1, 3, START.many)),
 		strength: num(raw?.strength, 10, 100, START.strength),
 		mirror: typeof raw?.mirror === 'boolean' ? raw.mirror : START.mirror,
+		wipe: raw?.wipe === true,
+		glitter: HEX.test(raw?.glitter) ? raw.glitter : START.glitter,
 		colours: START.colours.map((c, i) => (HEX.test(raw?.colours?.[i]) ? raw.colours[i] : c)),
 		sizes: Object.fromEntries(TOOLS.map((t) => [t.value, num(raw?.sizes?.[t.value], SIZES.min, SIZES.max, t.size)]))
 	};
 }
 /** the brush as a stroke takes it @param {HairBrush} b */
 export const strokeOf = (b) => ({
-	...(b.many > 1 ? { colours: b.colours.slice(0, b.many) } : { colour: b.colours[0] }),
+	...(b.tool === 'glitter' ? { colour: b.glitter } : b.many > 1 ? { colours: b.colours.slice(0, b.many) } : { colour: b.colours[0] }),
 	// two or three colours run from root to tip: they need the whole hair to do it
 	where: /** @type {any} */ (b.many > 1 && b.tool === 'colour' ? 'whole' : b.where),
 	strength: b.strength / 100,
 	mirror: b.mirror,
-	erase: b.tool === 'off'
+	erase: b.tool === 'off' || (b.tool === 'glitter' && b.wipe)
 });
+/** which of the hair's two maps the brush works on @param {HairBrush} b @returns {import('./hairMapLook.js').Field} */
+export const fieldOf = (b) => (b.tool === 'glitter' ? 'glitter' : 'map');
 
 /** a guide stands for the hair this far round it, radians: under that a stroke would leave gaps between two of them */
 const GUIDE = 0.2;

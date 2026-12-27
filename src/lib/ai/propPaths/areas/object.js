@@ -93,6 +93,7 @@ registerArea({
 				{ key: 'hairLength', label: 'Hair length', type: 'number', min: 0, max: 4, note: 'in heights of the object; 0 = no strands', get: (x) => hairOf(x.userData?.hair)?.length },
 				{ key: 'hairColor', label: 'Hair colour', type: 'color', note: 'long hair starts brown; without one hair has the material colour', get: (x) => hairOf(x.userData?.hair)?.color },
 				{ key: 'hairColours', label: 'Colours by hand', type: 'string', maxLength: 900, note: 'colour parts, over what is there: "tips #e6397c; inside #2f6fe0 60%; all #3a2417 #c49a55" = a part (all, roots, regrowth, tips, inside, left, right, front), 1 to 3 colours root to tip, strength; "look mermaid" = a ready look instead (a wrong name lists them); "none" takes all off. Reads coloured or none', get: (x) => (hairOf(x.userData?.hair)?.map ? 'coloured' : 'none') },
+				{ key: 'hairGlitter', label: 'Glitter on the hair', type: 'string', maxLength: 900, note: 'words as hairColours: "tips #dfe4ee; roots #ffc94a 40%", the strength is how thick; "none" takes it off. Shows on strands only. Reads on or none', get: (x) => (hairOf(x.userData?.hair)?.glitter ? 'on' : 'none') },
 				{ key: 'hairDensity', label: 'Hair thickness', type: 'number', min: 0, max: 1, get: (x) => hairOf(x.userData?.hair)?.density },
 				{ key: 'hairCurl', label: 'Curl', type: 'number', min: 0, max: 1, get: (x) => hairOf(x.userData?.hair)?.curl },
 				{ key: 'hairHold', label: 'Hold', type: 'number', min: 0, max: 1, note: '0 limp, 1 stands up', get: (x) => hairOf(x.userData?.hair)?.hold },
@@ -156,6 +157,11 @@ registerArea({
 				wrong = error ?? (m.colourHair(o.uuid, parts) ? '' : 'it has no hair; set hair or hairStyle first');
 			}
 			if (wrong) errors.push('object.hairColours: ' + wrong);
+		}
+		if (patch.hairGlitter !== undefined && patch.hairGlitter !== 'on') {
+			const m = await hairColours(), { parts, error } = m.partsOf(String(patch.hairGlitter));
+			const wrong = error ?? (m.colourHair(o.uuid, parts, { field: 'glitter' }) ? '' : 'it has no hair; set hair or hairStyle first');
+			if (wrong) errors.push('object.hairGlitter: ' + wrong);
 		}
 		if (patch.fur === 'none') setObjectFur(o.uuid, null);
 		else {

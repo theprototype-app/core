@@ -11,37 +11,37 @@ import { endLive, showLive } from './hairMapLook.js';
 /** others get a stroke so often while it is drawn: a peer takes 600 messages in two minutes, and brushing is not the only thing it is sent */
 export const TELL_MS = 350;
 
-/** the map on an object, or a new one: the middle of the head as the hair on it has it now @param {string} uuid */
-export function mapOn(uuid) {
+/** the map on an object, or a new one: the middle of the head as the hair on it has it now @param {string} uuid @param {import('./hairMapLook.js').Field} [field] */
+export function mapOn(uuid, field = 'map') {
 	const hair = hairOf(objectOf(uuid)?.userData?.hair);
-	return hair ? (readMap(hair.map) ?? emptyMap(Math.min(0.5, hair.cover))) : null;
+	return hair ? (readMap(hair[field]) ?? emptyMap(Math.min(0.5, hair.cover))) : null;
 }
 
 /** Colour parts of the head by name; null = take all colours off. @param {string} uuid @param {{ region: string, colour?: string, colours?: string[], strength?: number, erase?: boolean }[] | null} parts
- * @param {{ fresh?: boolean }} [o] fresh = instead of what is there, not over it
+ * @param {{ fresh?: boolean, field?: import('./hairMapLook.js').Field }} [o] fresh = instead of what is there, not over it; field = 'glitter' lays that, its strength is how thick
  * @returns {boolean} false: no hair there, or a part it does not know */
-export function colourHair(uuid, parts, { fresh = false } = {}) {
-	const on = mapOn(uuid), map = on && fresh ? emptyMap(on.at) : on;
+export function colourHair(uuid, parts, { fresh = false, field = 'map' } = {}) {
+	const on = mapOn(uuid, field), map = on && fresh ? emptyMap(on.at) : on;
 	if (!map) return false;
 	for (const { region, ...paint } of parts ?? []) if (!colourRegion(map, region, paint)) return false;
-	return setObjectHair(uuid, { map: parts ? writeMap(map) : null });
+	return setObjectHair(uuid, { [field]: parts ? writeMap(map) : null });
 }
 
 /** @typedef {NonNullable<ReturnType<typeof strokeHair>>} HairStroke */
-/** A stroke by hand. @param {string} uuid @param {Parameters<typeof startStroke>[1]} brush */
-export function strokeHair(uuid, brush) {
-	const object = objectOf(uuid), map = mapOn(uuid);
+/** A stroke by hand. @param {string} uuid @param {Parameters<typeof startStroke>[1]} brush @param {import('./hairMapLook.js').Field} [field] */
+export function strokeHair(uuid, brush, field = 'map') {
+	const object = objectOf(uuid), map = mapOn(uuid, field);
 	if (!object || !map) return null;
-	const was = hairOf(object.userData.hair)?.map ?? null;
+	const was = hairOf(object.userData.hair)?.[field] ?? null;
 	const stroke = startStroke(map, brush);
 	let told = performance.now(), sent = false, over = false;
 	const show = () => {
-		if (showLive(object, map)) arraysChanged();
+		if (showLive(object, map, field)) arraysChanged();
 		pokeScene();
 	};
 	const end = () => {
 		over = true;
-		endLive(object);
+		endLive(object, field);
 		arraysChanged();
 	};
 	return {
@@ -55,7 +55,7 @@ export function strokeHair(uuid, brush) {
 			if (now - told < TELL_MS) return;
 			told = now;
 			sent = true;
-			setObjectHair(uuid, { map: writeMap(map) }, { open: true });
+			setObjectHair(uuid, { [field]: writeMap(map) }, { open: true });
 		},
 		/** @param {number[]} way @param {number} t */
 		dab(way, t) {
@@ -65,13 +65,13 @@ export function strokeHair(uuid, brush) {
 		done() {
 			if (over) return;
 			end();
-			setObjectHair(uuid, { map: writeMap(map) });
+			setObjectHair(uuid, { [field]: writeMap(map) });
 		},
 		cancel() {
 			if (over) return;
 			stroke.cancel();
 			end();
-			if (sent) setObjectHair(uuid, { map: was });
+			if (sent) setObjectHair(uuid, { [field]: was });
 		}
 	};
 }

@@ -5,6 +5,7 @@
 //   4. closed, the mouse turns the view again; hair taken away closes it
 //   5. a phone: one finger colours, a second one drops the stroke
 //   6. the ready looks: moving pictures, one tap and one undo each, no brush in hand, still with Reduced motion
+//   7. glitter: its own brush, its own Take off, its own map beside the colours
 //   APP_URL=https://theprototype.app:7208/ e2e-slot --dev $PWD 7208 -- node tests/e2e/hair-toolbox.test.cjs   (SHOTS=<dir> keeps pictures; PARTS=5 only the phone)
 const h = require('./helpers.cjs');
 const only = process.env.PARTS?.split(',') ?? null;
@@ -130,6 +131,34 @@ async function desktop(browser) {
 	h.check((await map(page)) === null, '2. one undo takes all of it back');
 	await drag(box.x + 30, box.y + box.height * 0.5);
 	h.check((await map(page)) === null && (await eye(page)) === still, '2. beside the hair nothing happens');
+
+	// ---- 7: glitter is a map of its own
+	const glit = () => page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		let g, flakes = 0;
+		s.objectsGroup.subscribe((x) => (g = x))();
+		const o = g.getObjectByProperty('uuid', window.__id);
+		let scene;
+		s.globalScene.subscribe((x) => (scene = x))();
+		scene.traverse((x) => x.name === 'hair-glitter' && x.visible && (flakes += x.geometry.instanceCount));
+		return { on: !!o.userData.hair.glitter, map: !!o.userData.hair.map, flakes };
+	});
+	await page.locator('#hair-tool').getByText('Glitter', { exact: true }).click();
+	await drag(x, y);
+	await h.eventually(glit, (g) => g.on && !g.map && g.flakes > 1000, '7. a stroke with Glitter lays flakes on the hair and leaves its colours', 20000);
+	await shot(page, 'glitter');
+	await page.locator('#hair-glitter-way').getByText('Take off', { exact: true }).click();
+	for (let i = 0; i < 6; i++) await drag(x, y - 24 + i * 8);
+	const after = await glit();
+	h.check(!after.map, `7. its Take off leaves the colours alone too (${JSON.stringify(after)})`);
+	await page.locator('#hair-glitter-way').getByText('Lay on', { exact: true }).click();
+	await drag(x, y);
+	await page.locator('#hair-glitter-off').click();
+	await h.eventually(glit, (g) => !g.on && !g.flakes, '7. Take all glitter off', 10000);
+	await undo(page);
+	await h.eventually(glit, (g) => g.on, '7. and one undo brings it back', 10000);
+	await page.locator('#hair-glitter-off').click();
+	await page.locator('#hair-tool').getByText('Colour', { exact: true }).click();
 
 	// ---- 3
 	await page.locator('#hair-many').getByText('2', { exact: true }).click();

@@ -40,6 +40,18 @@ function byHand(u, holder, h) {
 	u.hrMap.value = look?.texture ?? NO_MAP;
 	u.hrMapAt.value.set(look ? 1 : 0, look?.at ?? 0.5, u.hrMapAt.value.z);
 }
+/** glitter on it (hairGlitter.js), there once a record has some @type {any} */
+let flakes;
+/** @param {any} grown the hair on the head @param {any} u @param {any} holder @param {import('./hairCore.js').Hair} h */
+function glitter(grown, u, holder, h) {
+	if (h.glitter) {
+		hands ??= import('./hairMapLook.js').then((m) => ((hands = m), arraysChanged()), () => (hands = null));
+		flakes ??= import('./hairGlitter.js').then((m) => ((flakes = m), arraysChanged()), () => (flakes = null));
+	}
+	const look = hands?.mapLook?.(holder, h.glitter, 'glitter') ?? null;
+	if (look && !grown.glitter() && flakes?.growGlitter) grown.setGlitter(flakes.growGlitter(grown.mesh, grown, shadowTier(get(globalRenderer))));
+	grown.glitter()?.wear(look, ((look?.at ?? 0) - u.hrMapAt.value.y) * u.hrSpan.value.y);
+}
 /** a stroke is about to be drawn: its first dab waits for nothing */
 export const readyHands = async () => void (hands = await import('./hairMapLook.js'));
 
@@ -165,6 +177,7 @@ export function scanHair(root) {
 			byHand(e.u, holder, hair);
 			const on = heads.get(o);
 			(on?.old ?? on?.grown)?.shade(e.u); // the hair that is on the head now
+			for (const g of [on?.old, on?.grown]) if (g && (hair.glitter || g.glitter())) glitter(g, e.u, holder, hair);
 			if (coat && shade < 0.5) e.u.hrCap.value.w = shade;
 			next.set(o, e);
 			if (hair.length > 0 && !hangs(o)) long.push([o, hair, holder]);

@@ -82,7 +82,8 @@
 	const parts = [['all', 'All of it'], ['roots', 'Roots'], ['regrowth', 'Grown-out roots'], ['tips', 'Tips'], ['inside', 'Inside'], ['left', 'Left side'], ['right', 'Right side'], ['front', 'Front']].map(([value, name]) => ({ value, name }));
 	let region = $state('tips');
 	let paint = $state('#e6397c'); // tokens-ok: a hair colour default (data, not UI)
-	const colourPart = async () => void (await hairColours()).colourHair(uuid, [{ region, colour: paint }]);
+	const colourPart = async (/** @type {'map' | 'glitter'} */ field) => void (await hairColours()).colourHair(uuid, [{ region, colour: paint }], { field });
+	const allOff = async (/** @type {'map' | 'glitter'} */ field) => void (await hairColours()).colourHair(uuid, null, { field });
 	/** @param {boolean} looks at the ready looks, else with a brush in hand */
 	const tools = async (looks) => (await import('$lib/hair/hairToolbox.js')).openHairToolbox(uuid, looks);
 	const BROWN = '#4a2c17'; // tokens-ok: a hair colour default (data, not UI)
@@ -133,13 +134,15 @@
 		{#snippet control()}
 		<ThemedSelect id="hair-part" items={parts} value={region} clip={false} title="Which part of the hair" onchange={(/** @type {string} */ v) => (region = v)} />
 		<input type="color" id="hair-part-color" class="h-6 w-8 cursor-pointer rounded-sm border border-border-strong bg-transparent" aria-label="Colour for that part" bind:value={paint} />
-		<Button id="hair-part-go" size="sm" onclick={colourPart}>Colour</Button>
+		<Button id="hair-part-go" size="sm" onclick={() => colourPart('map')}>Colour</Button>
+		<Button id="hair-part-glitter" size="sm" title="Lay glitter in that colour on that part" onclick={() => colourPart('glitter')}>Glitter</Button>
 		{/snippet}
 	</PropRow>
 	<div class="flex flex-wrap gap-1 px-1 pb-1">
 		<Button id="hair-looks-open" size="sm" onclick={() => tools(true)}>Colour looks</Button>
 		<Button id="hair-by-hand" size="sm" onclick={() => tools(false)}>Colour by hand</Button>
-		{#if hair.map}<Button id="hair-colours-off" size="sm" onclick={async () => void (await hairColours()).colourHair(uuid, null)}>Take all colours off</Button>{/if}
+		{#if hair.map}<Button id="hair-colours-off" size="sm" onclick={() => allOff('map')}>Take all colours off</Button>{/if}
+		{#if hair.glitter}<Button id="hair-glitter-all-off" size="sm" onclick={() => allOff('glitter')}>Take all glitter off</Button>{/if}
 	</div>
 	{#each sliders as [key, label] (key)}
 		<SliderRow id={'hair-' + key} {label} resetValue={num(HAIR_DEFAULTS, key)} value={num(hair, key)} onchange={(v) => setObjectHair(uuid, { [key]: v }, { gesture: true })} />

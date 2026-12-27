@@ -4,11 +4,13 @@
 import * as THREE from 'three';
 import { emptyMap, readMap, PLACES, STEPS } from './hairMap.js';
 
-/** the object with the record -> its picture @type {WeakMap<any, { text: string | null, at: number, texture: any, live: boolean }>} */
-const looks = new WeakMap();
+/** @typedef {'map' | 'glitter'} Field which of a record's maps */
+/** the object with the record -> its picture, the colours' and the glitter's @type {Record<Field, WeakMap<any, { text: string | null, at: number, texture: any, live: boolean }>>} */
+const all = { map: new WeakMap(), glitter: new WeakMap() };
 
-/** @param {any} holder */
-function lookOf(holder) {
+/** @param {any} holder @param {Field} field */
+function lookOf(holder, field) {
+	const looks = all[field];
 	let e = looks.get(holder);
 	if (!e) {
 		const texture = new THREE.DataTexture(new Uint8Array(PLACES * PLACES * STEPS * 4), PLACES, PLACES * STEPS);
@@ -32,12 +34,12 @@ function draw(e, map) {
 	e.texture.needsUpdate = true;
 }
 
-/** The picture of a record's map, read only when it is another one; null = no colours, or no map @param {any} holder @param {string | null} text */
-export function mapLook(holder, text) {
-	const e = looks.get(holder);
+/** The picture of a record's map, read only when it is another one; null = no colours, or no map @param {any} holder @param {string | null} text @param {Field} [field] */
+export function mapLook(holder, text, field = 'map') {
+	const e = all[field].get(holder);
 	if (e?.live) return e;
 	if (!text) return null;
-	const own = lookOf(holder);
+	const own = lookOf(holder, field);
 	if (own.text !== text) {
 		own.text = text;
 		draw(own, readMap(text) ?? emptyMap());
@@ -45,16 +47,16 @@ export function mapLook(holder, text) {
 	return own;
 }
 
-/** A stroke that is being drawn on this screen: its map is shown as it is, whatever the record says meanwhile @param {any} holder @param {import('./hairMap.js').HairMap} map */
-export function showLive(holder, map) {
-	const e = lookOf(holder);
+/** A stroke that is being drawn on this screen: its map is shown as it is, whatever the record says meanwhile @param {any} holder @param {import('./hairMap.js').HairMap} map @param {Field} [field] */
+export function showLive(holder, map, field = 'map') {
+	const e = lookOf(holder, field);
 	const first = !e.live;
 	e.live = true;
 	draw(e, map);
 	return first;
 }
-/** @param {any} holder */
-export function endLive(holder) {
-	const e = looks.get(holder);
+/** @param {any} holder @param {Field} [field] */
+export function endLive(holder, field = 'map') {
+	const e = all[field].get(holder);
 	if (e) [e.live, e.text] = [false, null];
 }

@@ -75,6 +75,15 @@ h.run(async () => {
 	}
 	await h.eventually(() => onHost(A.page, head), (w) => w.hair && !w.hair.map && w.hair.curl === 0.6, '2. three steps back is before the colours', 20000);
 
+	const glitter = await set({ hairGlitter: 'tips #dfe4ee; roots #ffc94a 40%' });
+	h.check(!glitter.error, '2. glitter in the same words: ' + short(glitter));
+	await h.eventually(() => onHost(A.page, head), (w) => typeof w.hair?.glitter === 'string' && !w.hair.map && w.hair.curl === 0.6, '2. the host has it, beside the colours', 20000);
+	const noPart = await set({ hairGlitter: 'elbows #dfe4ee' });
+	h.check(/hairGlitter: no part/.test(JSON.stringify(noPart)), '2. a part there is not is refused for glitter too: ' + short(noPart));
+	const unglitter = json(await call(B.client, 'history', { action: 'undo' }));
+	h.check(!unglitter.error, '2. undo takes the glitter off ' + short(unglitter));
+	await h.eventually(() => onHost(A.page, head), (w) => w.hair && !w.hair.glitter && w.hair.curl === 0.6, '2. it is gone on the host', 20000);
+
 	const undo = json(await call(B.client, 'history', { action: 'undo' }));
 	h.check(!undo.error, '3. the agent takes one step back: ' + short(undo));
 	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.length === 2 && w.hair?.curl === 0.22, '3. the curl is as it was', 20000);

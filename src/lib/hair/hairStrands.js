@@ -1003,6 +1003,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		texture.dispose();
 		textureWas.dispose();
 		fringe?.dispose();
+		glitter?.dispose();
 		inWay.dispose();
 		skull.dispose();
 		inWayB?.dispose();
@@ -1187,8 +1188,11 @@ export function growHair(mesh, holder, hair, tier, heads) {
 					}
 		});
 		fringe?.relock();
+		glitter?.relock();
 		u.hsLockWide.value = lockWideOf();
 	};
+	/** flakes on it (hairGlitter.js) @type {any} */
+	let glitter = null;
 	/** @param {number} many of all hairs @returns {number} how many of the list in use that is */
 	const inList = (many) => {
 		const now1 = geometry.attributes.aPlace, list = !lists || now1 === lists.whole.aPlace ? null : now1 === lists.fine?.aPlace ? (lists.pieces ?? null) : now1 === lists.near?.aPlace ? (lists.nearPieces ?? null) : now1 === lists.through?.aPlace ? (lists.drenched ?? null) : now1 === lists.all.aPlace ? lists.dry : now1 === lists.most.aPlace ? lists.bare : lists.places;
@@ -2194,6 +2198,12 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		prepare: (renderer, drawnIn, camera, target) => begin?.(renderer, drawnIn, camera, target, null),
 		/** a crop has programs of its own */
 		crop,
+		/** what a flake needs of its hair; `long` in the world */
+		flakes: () => ({ u, hairs: n, links: R - 1, crowd, crop, from: () => lists?.whole ?? geometry.attributes }),
+		long: () => Math.max(0.01, now.length) * height,
+		glitter: () => glitter,
+		/** @param {any} made */
+		setGlitter: (made) => void (gone1 ? made?.dispose() : (glitter = made)),
 		/** is it drawn yet? */
 		stands: () => seen1,
 		/** what is near it, after each look at the tree @param {any} root */

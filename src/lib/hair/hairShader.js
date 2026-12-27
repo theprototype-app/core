@@ -905,7 +905,7 @@ vec3 hsOver(vec4 skin, vec3 swing, float most, float high, float tall) {
 }
 `;
 
-const STRAND_VERTEX = SKULL + /* glsl */ `
+export const STRAND_VERTEX = SKULL + /* glsl */ `
 // what a crop alone has (strandVertex's sleek): left out of the text of every other cut, one more factor of 1 already changed how that is rounded
 #ifdef HS_SLEEK
 #define HS_S(x) x

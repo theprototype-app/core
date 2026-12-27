@@ -10,7 +10,7 @@ import { brushFingers, holdBrushTouch } from '../brushTouch.js';
 import { notePointer, mayDraw } from '../penInput';
 import { objectOf } from '../water/waterActions.js';
 import { mapOn, strokeHair } from './hairMapActions.js';
-import { brushOf, hairUnder, strokeOf } from './hairPick.js';
+import { brushOf, fieldOf, hairUnder, strokeOf } from './hairPick.js';
 import { SIZES } from './hairToolsLayout.js';
 
 const KEY = 'hairBrush';
@@ -47,7 +47,7 @@ export function attachHairBrush(uuid) {
 	};
 	/** @param {number} x @param {number} y client */
 	const under = (x, y) => {
-		const object = objectOf(uuid), camera = /** @type {any} */ (get(globalCamera)), at = stroke?.at ?? mapOn(uuid)?.at;
+		const object = objectOf(uuid), camera = /** @type {any} */ (get(globalCamera)), at = stroke?.at ?? mapOn(uuid, fieldOf(get(hairBrush)))?.at;
 		if (!object || !camera || !at || !drawn) return null;
 		const view = canvas().getBoundingClientRect();
 		ray.setFromCamera(new THREE.Vector2(((x - view.left) / view.width) * 2 - 1, 1 - ((y - view.top) / view.height) * 2), camera);
@@ -76,7 +76,7 @@ export function attachHairBrush(uuid) {
 		const spot = under(e.clientX, e.clientY);
 		if (!spot) return;
 		e.preventDefault();
-		stroke = strokeHair(uuid, { ...strokeOf(get(hairBrush)), size: spot.size, long: spot.long });
+		stroke = strokeHair(uuid, { ...strokeOf(get(hairBrush)), size: spot.size, long: spot.long }, fieldOf(get(hairBrush)));
 		if (!stroke) return;
 		fingers.own(e);
 		stroke.dabs(spot.places);

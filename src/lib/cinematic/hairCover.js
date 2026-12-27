@@ -11,7 +11,7 @@ import { THIN } from './hairLines.js';
 const CURL_DEPTH = 1;
 
 /** @param {{ W: any, T: any }} o three/webgpu, three/tsl @param {Record<string, { value: any }>} u hairStrands.js uniforms
- * @param {boolean} [lines] for hairLines.js: the middle of each hair and its true width, not a ribbon a pixel wide
+ * @param {boolean | 'flake'} [lines] for hairLines.js: the middle of each hair and its true width, not a ribbon a pixel wide; 'flake' = for flakeNodes: that middle, and is there hair at all
  * @returns {{ positionNode: any, normalNode: any, colorNode: any, roughnessNode: any, metalnessNode: any, aoNode: any, receivedShadowPositionNode: any, setupLightingModel: () => any, wide?: any }} */
 export function strandNodes({ W, T }, u, lines = false) {
 	const {
@@ -390,6 +390,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 		p.addAssign(up.mul(width).mul(0.55).mul(float(1).sub(smoothstep(0.1, 0.4, t).mul(float(1).sub(stubble))))); // not half under the skin
 		p.addAssign(normalize(p.sub(round.xyz).add(up.mul(1e-4))).mul(tall).mul(0.007).mul(crops).mul(smoothstep(0, select(fine, 0.5, 0.15), t))); // hairShader.js: on the skin, not half in it
 		p.addAssign(up.mul(atLine).mul(tall).mul(0.003).mul(float(1).sub(smoothstep(0.05, 0.3, t))));
+		if (lines === 'flake') return vec4(p, select(t.lessThan(ends.mul(0.88)).and(width.greaterThan(0)), 1, 0)); // hairGlitter.js HELD
 		if (both) return p;
 		p.addAssign(side.mul(across).mul(width));
 		// where this corner was in the last picture: as far back as its first guide moved. Without it the view takes the bare ribbon
@@ -646,7 +647,7 @@ export function softShadows(W, T) {
 
 /** hmRead and hmLit in hairMapShader.js: the colour by hand at a place of the scalp and that far along a hair, times how much of it there is
  * @param {any} T three/tsl @param {{ value: any }} map @param {any} q the way out from the middle of the head @param {any} t @param {any} wet */
-function handNodes(T, map, q, t, wet) {
+export function handNodes(T, map, q, t, wet) {
 	const { vec2, vec3, vec4, float, atan, length, min, max, clamp, floor, mix, pow, step, select } = T;
 	const from = q.toVar(), flat = length(from.xz).toVar(), r = min(1, atan(flat, from.y).div(2.51327412)).mul(0.5);
 	const at = clamp(from.xz.mul(r).div(max(flat, 1e-6)).add(0.5).mul(48), 0.5, 47.5).toVar(), s = clamp(t, 0, 1).mul(7).toVar(), a = min(floor(s), 6).toVar();

@@ -1,7 +1,7 @@
 // The brush that colours hair in the viewport: what of the hair is under it, and what it keeps of a person's settings.
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { brushOf, hairUnder, strokeOf } from '../../src/lib/hair/hairPick.js';
+import { brushOf, fieldOf, hairUnder, strokeOf } from '../../src/lib/hair/hairPick.js';
 import { START, TOOLS } from '../../src/lib/hair/hairToolsLayout.js';
 import { POINTS } from '../../src/lib/hair/strandsCore.js';
 
@@ -84,5 +84,12 @@ describe('the brush settings', () => {
 		expect(strokeOf({ ...brushOf(null), many: 2 })).toMatchObject({ where: 'whole', colours: START.colours.slice(0, 2) });
 		expect(strokeOf(brushOf(null))).toMatchObject({ where: 'here', colour: START.colours[0], strength: 0.7, erase: false });
 		expect(strokeOf({ ...brushOf(null), many: 2, tool: 'off', where: 'tips' })).toMatchObject({ where: 'tips', erase: true });
+	});
+	it('glitter has a colour, a map and a Take off of its own', () => {
+		const b = { ...brushOf(null), many: 2, tool: 'glitter', where: 'tips' };
+		expect(strokeOf(b)).toMatchObject({ where: 'tips', colour: START.glitter, erase: false });
+		expect(strokeOf({ ...b, wipe: true }).erase).toBe(true);
+		expect(strokeOf({ ...b, tool: 'colour', wipe: true }).erase).toBe(false);
+		expect([fieldOf(b), fieldOf(brushOf(null))]).toEqual(['glitter', 'map']);
 	});
 });

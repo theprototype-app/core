@@ -33,6 +33,7 @@
 import { fxCoverKind, DEFORM_COVERED } from './cinematicCore.js';
 import { deformSpecsOf } from '../vertexDeform.js';
 import { strandNodes, scalpLook, softShadows } from './hairCover.js';
+import { flakeNodes } from './glitterCover.js';
 import { furNodes } from './furCover.js';
 /** windCore.js GUST_RATES (rad/s), as the GLSL carries them: an import here would fetch the wind with every Cinematic view */
 const GUST_RATES = [1.9477874, 0.84823];
@@ -65,7 +66,7 @@ export function createFxCover(o) {
 
 	/** @type {Map<any, any>} source object -> its twin record */
 	const twins = new Map();
-	/** @type {Map<any, { mesh: any, sig: string, key: () => string }>} deformer clone material -> its record */
+	/** @type {Map<any, { mesh: any, sig: string, key: () => string, laid?: any }>} deformer clone material -> its record */
 	const deforms = new Map();
 	/** @type {Set<any>} source materials hidden while the view is on */
 	const hidden = new Set();
@@ -688,13 +689,17 @@ export function createFxCover(o) {
 	function undoDeform(m) {
 		const rec = deforms.get(m);
 		if (rec) m.customProgramCacheKey = rec.key;
-		for (const k of ['positionNode', 'normalNode', 'colorNode', 'roughnessNode', 'metalnessNode', 'maskNode', 'aoNode', 'receivedShadowPositionNode', 'setupLightingModel', 'softShadow', 'scalpNodes']) delete m[k];
+		if (rec?.sig === 'glitter') (rec.mesh.layers.set(0), delete m.lightsNode, Object.assign(m, rec.laid));
+		for (const k of ['positionNode', 'normalNode', 'outputNode', 'colorNode', 'roughnessNode', 'metalnessNode', 'maskNode', 'aoNode', 'receivedShadowPositionNode', 'setupLightingModel', 'softShadow', 'scalpNodes']) delete m[k];
 		m.needsUpdate = true;
 		deforms.delete(m);
 	}
 
 	/** the deformer kinds on a mesh (the cover rule reads them) @param {any} mesh */
 	const deformKinds = (mesh) => deformSpecsOf(mesh).map((s) => s.kind);
+
+	/** the materials of glitter in the picture, and the lights they are lit by @type {any[]} */
+	let flakes = [], /** @type {any[]} */ lamps = [], /** @type {any} */ lampsNode = null;
 
 	function scan() {
 		const t0 = performance.now();
@@ -703,6 +708,7 @@ export function createFxCover(o) {
 		if (b) viewPx.value.set(b.width, b.height);
 		/** @type {Set<any>} */
 		const liveDeform = new Set();
+		flakes = [];
 		scene.traverse((/** @type {any} */ obj) => {
 			if (obj.userData?.cinematicFx) return;
 			const rec = twins.get(obj);
@@ -729,17 +735,20 @@ export function createFxCover(o) {
 				return;
 			}
 			try {
-				if (kind === 'strands' || kind === 'fur') {
+				if (kind === 'strands' || kind === 'fur' || kind === 'glitter') {
 					if (!deforms.has(m)) {
 						const key = m.customProgramCacheKey;
 						const d = m.defines ?? {};
-						const nodes = kind === 'fur' ? furNodes({ T }, obj.furUniforms, obj.name === 'fur-shells', 'FUR_SKIN' in d, 'FUR_FIELD' in d, 'FUR_FACE' in d) : strandNodes({ W, T }, obj.strandUniforms);
+						const nodes = kind === 'fur' ? furNodes({ T }, obj.furUniforms, obj.name === 'fur-shells', 'FUR_SKIN' in d, 'FUR_FIELD' in d, 'FUR_FACE' in d) : kind === 'glitter' ? flakeNodes({ W, T }, obj.strandUniforms, sceneDepth) : strandNodes({ W, T }, obj.strandUniforms);
 						Object.assign(m, nodes);
+						const laid = { transparent: m.transparent, blending: m.blending, depthWrite: m.depthWrite };
+						if (kind === 'glitter') (obj.layers.set(FX_LAYER), Object.assign(m, { transparent: false, blending: 1, depthWrite: true })); // glitterCover.js says why (1 = NormalBlending)
 						m.customProgramCacheKey = () => key.call(m) + '|node' + nodes.positionNode.id; // as in coverDeform: each head its own guides, each animal its own coat
 						m.needsUpdate = true;
-						deforms.set(m, { mesh: obj, sig: kind, key });
+						deforms.set(m, { mesh: obj, sig: kind, key, laid });
 					}
 					liveDeform.add(m);
+					if (kind === 'glitter') flakes.push(m);
 					return;
 				}
 				cover(obj, m, kind);
@@ -751,6 +760,14 @@ export function createFxCover(o) {
 		});
 		for (const r of [...twins.values()]) if (r.seen !== frame) dropTwin(r);
 		for (const m of [...deforms.keys()]) if (!liveDeform.has(m)) undoDeform(m);
+		if (flakes.length) {
+			// a pass sees only the lights on its own layer: glitter brings the scene's with it (their shadows are drawn once all the same)
+			/** @type {any[]} */
+			const now = [];
+			scene.traverseVisible((/** @type {any} */ o) => o.isLight && now.push(o));
+			if (now.length !== lamps.length || now.some((l, i) => l !== lamps[i])) (lamps = now), (lampsNode = T.lights(now));
+			for (const m of flakes) if (m.lightsNode !== lampsNode) (m.lightsNode = lampsNode), (m.needsUpdate = true);
+		}
 		stats.particles = stats.bursts = stats.bubbles = stats.drops = stats.rain = 0;
 		for (const r of twins.values()) {
 			if (r.kind === 'particles') stats.particles++;
@@ -773,7 +790,7 @@ export function createFxCover(o) {
 		layer: FX_LAYER,
 		/** how many twins exist (the fx pass skips its render while there are none) */
 		get count() {
-			return twins.size;
+			return twins.size + flakes.length;
 		},
 		/** the pipeline's scene-pass depth texture (each rebuild hands over its own) @param {any} tex */
 		setSceneDepth(tex) {

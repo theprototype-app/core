@@ -245,8 +245,13 @@ async function phone(browser) {
 	await page.locator('#hair-looks button').first().waitFor({ timeout: 10000 });
 	await page.waitForTimeout(400);
 	await shot(page, 'phone-looks');
-	const fits = await page.evaluate(() => ({ low: document.getElementById('hair-looks').getBoundingClientRect().bottom, wide: document.getElementById('hair-looks').scrollWidth <= document.getElementById('hair-looks').clientWidth, high: innerHeight }));
-	h.check(fits.low <= fits.high && fits.wide, `5. the looks fit on the phone (${JSON.stringify(fits)})`);
+	const fits = await page.evaluate(() => {
+		const row = document.getElementById('hair-looks'), one = row.firstElementChild.getBoundingClientRect();
+		let box = row.parentElement;
+		while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+		return { low: Math.round(one.bottom), room: Math.round((box ?? document.body).getBoundingClientRect().bottom), sideways: row.scrollWidth > row.clientWidth, rows: new Set([...row.children].map((x) => Math.round(x.getBoundingClientRect().top))).size };
+	});
+	h.check(fits.low <= fits.room && fits.sideways && fits.rows === 1, `5. the looks are one row on the phone, whole, and scroll sideways (${JSON.stringify(fits)})`);
 	await page.locator('#hair-tool').getByText('Colour', { exact: true }).click();
 	await page.waitForTimeout(400);
 	await touch('touchStart', [[x - 10, y]]);

@@ -79,9 +79,10 @@
 		{/if}
 	</div>
 	{#if ready}
-		<div id="hair-looks" class="grid gap-1.5" style="grid-template-columns:repeat(auto-fill,minmax(72px,1fr))" role="group" aria-label="Colour looks">
+		<!-- a phone has room for one row: it scrolls sideways, and the head stays in sight above it -->
+		<div id="hair-looks" class="grid gap-1.5 max-sm:flex max-sm:overflow-x-auto max-sm:pb-1" style="grid-template-columns:repeat(auto-fill,minmax(72px,1fr))" role="group" aria-label="Colour looks">
 			{#each list ?? [] as look (look.id)}
-				<button type="button" data-look={look.id} class={'flex flex-col items-center gap-0.5 rounded-sm border-2 p-0.5 text-center text-xs text-text-2 ' + (worn?.id === look.id && worn.map === hair?.map ? 'border-accent' : 'border-border-strong')} aria-pressed={worn?.id === look.id && worn.map === hair?.map} onclick={() => wear(look)}>
+				<button type="button" data-look={look.id} class={'flex flex-col items-center gap-0.5 max-sm:w-20 max-sm:shrink-0 rounded-sm border-2 p-0.5 text-center text-xs text-text-2 ' + (worn?.id === look.id && worn.map === hair?.map ? 'border-accent' : 'border-border-strong')} aria-pressed={worn?.id === look.id && worn.map === hair?.map} onclick={() => wear(look)}>
 					<span use:turning={$reducedMotion} class="block aspect-square w-full rounded-sm" aria-hidden="true" style:background-image={`url(${SHEET.url})`} style:background-size={`${SHEET.turns * 100}% auto`} style:background-position={`${$reducedMotion ? 50 : 0}% ${(100 * look.row) / Math.max(1, (list?.length ?? 1) - 1)}%`}></span>
 					{look.label}
 				</button>

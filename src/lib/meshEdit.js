@@ -18,6 +18,7 @@ import { noteEditEnter, noteEditExit, noteSelectionIds, sealEditHistorySession }
 import { lookupEditable, meshEditWireframe, registerVertexSessionRefresher, registerVertexSelectionHistory, registerVertexWireRebuild, meshGizmoEnabled, faceGizmoSpace, registerGizmoPrefListener, editCapFromStored } from './faceEditState';
 import { readTriangles, trisToPositions } from './meshSoup';
 import { faceEditNow, loadFaceEdit } from './faceEditLazy';
+import { retireEditOverlay } from './editOverlays';
 
 /** 102-boot-diet-2: faceEdit (a lazy chunk) records selection undo steps; with it not loaded there is no edit
  * session to record into, so the pick runs bare -- exactly what it did with nobody recording
@@ -601,7 +602,7 @@ export function exitEditMode() {
 		VS.handleMesh.material.dispose();
 	}
 	if (VS.overlay) {
-		VS.object.remove(VS.overlay);
+		retireEditOverlay(VS.overlay);
 		VS.overlay.geometry.dispose();
 		VS.overlay.material.dispose();
 	}

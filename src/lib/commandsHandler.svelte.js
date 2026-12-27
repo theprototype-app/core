@@ -1749,7 +1749,7 @@ export function healObjectsTo(conn, uuids, opts = {}) {
 
 /**
  * @param {any} conn @param {any} element @param {string|undefined} groupuuid
- * @param {{override?: boolean, onlyUuids?: Set<string>, track?: ReturnType<typeof createSendTrack>}} [opts] see `sendObjects` — threaded through EVERY
+ * @param {{override?: boolean, missed?: boolean, onlyUuids?: Set<string>, track?: ReturnType<typeof createSendTrack>}} [opts] see `sendObjects` — threaded through EVERY
  *   recursive call, because a subtree of an arrival heal is still an arrival heal. `onlyUuids`: send only the
  *   top-level children named (what a handshake reply announced); absent = every child.
  */

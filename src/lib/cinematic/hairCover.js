@@ -356,11 +356,11 @@ export function strandNodes({ W, T }, u, lines = false) {
 		fade.assign(select(fine, fade, max(fade, float(1).sub(rise).mul(0.4).mul(float(1).sub(smoothstep(0.7, 1, edge))).mul(float(1).sub(wet.mul(0.6)))).mul(rim.mul(-0.7).add(1)))); // in the skin's own colour at a hairline
 		fade.assign(select(fine, fade.mul(float(1).sub(less.mul(mix(0.1, float(1).sub(smoothstep(0.9, 1.5, px)).mul(0.85), smoothstep(0.4, 0.8, px))))), max(fade, min(1, speck.mul(2)).mul(0.22))));
 		tangent.assign(normalize(T1.sub(up.mul(dot(T1, up)).mul(float(1).sub(smoothstep(0.1, 0.5, t))).mul(float(1).sub(smoothstep(0.6, 0.9, dot(T1, up)))))));
-		// hairShader.js hsEased: dry, the shine goes by the way over a longer stretch, each lock a little further up or down than the next, or it stops in one ragged line where the hair bends down
-		const lastBut1 = last.sub(1), here1 = min(max(k, int(1)), lastBut1).toVar(), mid1 = min(max(k.add(int(rand.y.mul(3))).sub(1), int(1)), lastBut1).toVar();
-		const span1 = (/** @type {any} */ from, /** @type {any} */ to) => normalize(cell(to, row(guide.x)).sub(cell(from, row(guide.x))).add(vec3(1e-6)));
-		const eased1 = span1(max(mid1.sub(5), int(0)), min(mid1.add(5), last)).sub(span1(here1.sub(1), here1.add(1))).mul(float(1).sub(wet));
-		tangent.assign(select(fine, tangent, normalize(tangent.add(eased1))));
+		// hairShader.js hsEased: dry, the shine goes by the way over a longer stretch, or it stops in one ragged line where the hair bends down. Shorter than there and
+		// not lock by lock: this shine is narrow and bright, and it came apart into a second, spotty ring
+		const here1 = min(max(k, int(1)), last.sub(1)).toVar();
+		const span1 = (/** @type {any} */ by) => normalize(at(min(here1.add(by), last)).sub(at(max(here1.sub(by), int(0)))).add(vec3(1e-6)));
+		tangent.assign(select(fine, tangent, normalize(tangent.add(span1(3).sub(span1(1)).mul(float(1).sub(wet))))));
 		const broad = select(thread.greaterThan(1.5), 0, float(1).sub(glint)).toVar();
 		const line1 = clamp(half1.mul(0.36).mul(broad.mul(1.2).add(1)).mul(scale).div(far), 2.5, broad.mul(9).add(7)).mul(mix(0.4, 1, smoothstep(0.15, 0.5, float(reach).div(tall)))).mul(float(1).sub(curly.mul(0.5).mul(float(1).sub(broad)))).mul(float(1).sub(broad.mul(fract(rand.y.mul(23.7)).mul(0.45).add(sin(t.mul(14).add(rand.y.mul(40))).mul(0.15))))).toVar();
 		const runs = smoothstep(0.02, 0.35, t).mul(float(1).sub(smoothstep(mix(0.4, 0.2, broad), 0.97, t.div(ends)))).toVar();

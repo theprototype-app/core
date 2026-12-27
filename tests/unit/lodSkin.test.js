@@ -56,7 +56,8 @@ describe('the layers of an undercoat', () => {
 		for (const [most, top] of [[13, 7], [18, 9], [3, 1]])
 			for (let px = 60; px > 0.1; px *= 0.9) {
 				const all = heights(layersSeen(2, px, most, most));
-				expect(Math.max(...all)).toBeCloseTo(top / most, 9);
+				expect(all.at(-1)).toBeCloseTo(top / most, 9); // and is drawn last
+				expect(Math.max(...all)).toBe(all.at(-1));
 				expect(Math.min(...all)).toBeGreaterThan(0);
 				expect(all.length).toBeLessThanOrEqual(top);
 			}

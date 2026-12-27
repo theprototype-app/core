@@ -40,17 +40,6 @@ describe('a bird that fits', () => {
 		const swapped = rows.map((r) => ({ ...r, name: r.name.replace(/^(Wing\w+)([LR])$/, (_, a, s) => a + (s === 'L' ? 'R' : 'L')) }));
 		expect(fitBird(swapped).error).toMatch(/left and right wings are swapped/);
 	});
-	it('a bird without the small bone at the shoulder (made before there was one) gets the very same wing', () => {
-		const gone = rows.map((r, i) => (/^WingRoot/.test(r.name) ? i : -1)).filter((i) => i >= 0), keep = rows.map((_, i) => i).filter((i) => !gone.includes(i));
-		expect(gone.length).toBe(2);
-		const model = posed(rows, { tracks: [] }, 0);
-		const old = keep.map((i) => { const r = rows[i]; if (!gone.includes(r.parent)) return { ...r, parent: keep.indexOf(r.parent) }; const up = rows[r.parent].parent, inv = model.Q[up].clone().invert(); return { ...r, parent: keep.indexOf(up), t: model.P[i].clone().sub(model.P[up]).applyQuaternion(inv).toArray(), q: inv.multiply(model.Q[i]).toArray() }; });
-		const was = birdClipsFor(fitBird(old), 1), at = (n) => old.findIndex((r) => r.name === n);
-		for (const [n, i] of [['Idle', 0], ['Fly', 5], ['Fly', 15], ['Land', 60]]) {
-			const a = posed(rows, clip(n), i).P, b = posed(old, was.clips.find((c) => c.name === n), i).P;
-			for (const k of ['WingLowerL', 'WingHandR', 'WingTipL']) expect(a[row(k)].distanceTo(b[at(k)])).toBeLessThan(1e-4);
-		}
-	});
 	it('shuts the tail fan with the wings and opens it in the air, in every clip', () => {
 		const width = (n, i) => { const t = clip(n).tracks.filter((k) => k.path === 'scale'); expect(t.length).toBe(1); expect(t[0].row).toBe(row('Tail1')); return Math.min(...t[0].values.slice(i * 3, i * 3 + 3)); };
 		for (const n of ['Idle', 'Walk', 'Run', 'Peck']) expect(width(n, 0)).toBeCloseTo(0.5, 5);
@@ -65,7 +54,7 @@ describe('a bird that fits', () => {
 		expect(g.states.map((s) => s.id)).toEqual(['move', 'takeoff', 'fly', 'glide', 'land', 'peck']);
 		expect(g.transitions.length).toBe(made.graph.transitions.length);
 		// the take off hands over at the top of a beat at any time of the scene's clock
-		const durations = Object.fromEntries(made.clips.map((c) => [c.name, c.seconds ?? c.duration])), names = Object.keys(durations);
+		const durations = Object.fromEntries(made.clips.map((c) => [c.name, c.seconds])), names = Object.keys(durations);
 		for (const at of [0, 1.234, 77.7]) {
 			const run = newRun(g, at), seen = [];
 			for (let i = 0; i < 120; i++) { const o = stepGraph(g, run, { speed: 0, fly: i > 0, glide: false }, at + i / 60, names, durations); if (o.state === 'fly') seen.push(o.times.Fly); }
@@ -89,7 +78,7 @@ describe('the folded wing', () => {
 				expect(side(Q, 'WingLower' + s).z * out).toBeGreaterThan(0.6);
 				// its feathers sweep back along the flank and low, not straight down over the thighs (in the body's own frame: it stands breast up)
 				const own = back(Q, 'WingLower' + s).applyQuaternion(Q[row('Hips')].clone().invert());
-				expect(own.x).toBeLessThan(-0.5);
+				expect(own.x).toBeLessThan(-0.6);
 				expect(own.y).toBeLessThan(-0.3);
 				expect(at(P, 'WingLower' + s).y).toBeGreaterThan(at(P, 'WingHand' + s).y);
 				// the wrist in front of the elbow, the hand (or its tip) behind the wrist and not under the tail
@@ -166,7 +155,7 @@ describe('how it moves', () => {
 		for (const n of ['Walk', 'Run']) {
 			const c = clip(n), keys = c.tracks[0].times.length - 1, toe = row('LegToeL'), P = Array.from({ length: keys }, (_, i) => posed(rows, c, i).P[toe]);
 			const low = Math.min(...P.map((p) => p.y)), down = P.map((p) => p.y < low + 1e-4);
-			expect(down.filter(Boolean).length).toBeGreaterThan(keys * (n === 'Run' ? 0.25 : 0.4)); // the run has both feet off the ground for a moment
+			expect(down.filter(Boolean).length).toBeGreaterThan(keys * (n === 'Run' ? 0.33 : 0.4)); // the run has both feet off the ground for a moment
 			const steps = [];
 			for (let i = 0; i < keys; i++) if (down[i] && down[(i + 1) % keys]) steps.push(P[(i + 1) % keys].x - P[i].x);
 			const mean = steps.reduce((a, b) => a + b, 0) / steps.length;

@@ -44,7 +44,7 @@ describe('export-manifest budget', () => {
 		expect(nearCeiling(901)).toBeNull();
 	});
 	it('still leaves the hosted-only files out of the list', () => {
-		for (const rel of ['sw.js', 'version.json', '404.html', '_headers', 'llms.txt', 'export-manifest.json', 'hdri/x.hdr']) expect(excluded(rel)).toBe(true);
+		for (const rel of ['sw.js', 'version.json', '404.html', '_headers', 'llms.txt', 'export-manifest.json', 'hdri/x.hdr', 'library/hair-looks/looks.webp']) expect(excluded(rel)).toBe(true);
 		expect(excluded('index.html')).toBe(false);
 	});
 });

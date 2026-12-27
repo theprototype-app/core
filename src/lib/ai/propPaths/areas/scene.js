@@ -12,6 +12,7 @@ import { PHYSICS_MATERIALS } from '$lib/physics';
 import { DEFAULT_FLUID_BUDGET } from '$lib/sim/fluidEmitterCore.js';
 import { writeScenePhysics } from './scenePhysicsHistory.js';
 import { embedSettings, pendingOrigins, setEmbedSettings, prepareOrigins, EMBED_NAMES_MAX, EMBED_NAME_MAX } from '$lib/embedSettings.js'; // 107b-int-1: static, inside the lazy propPaths chunk
+import { unreadableVisitors, visitorsOf } from '$lib/playVisitors.js';
 import { SCENE_PHYSICS_FIELDS, SCENE_PLAY_FIELDS, readPatch, fieldDefs, flyChoiceOf, materialPresetOf, physicsPartial, playPartial } from './sceneFieldsCore.js';
 
 /** @param {any} obj @param {string} path */
@@ -41,6 +42,7 @@ function playValue(path) {
 	if (path.startsWith('play.soundSet.steps.')) return !play?.soundSet?.quiet?.includes(path.split('.')[3]);
 	if (path === 'play.reach') return play?.reach ?? null;
 	if (path === 'play.spawn') return play?.spawn ?? null;
+	if (path.startsWith('play.visitors.')) return at(visitorsOf(play), path.slice('play.visitors.'.length));
 	return at(play, path.slice('play.'.length));
 }
 
@@ -73,6 +75,12 @@ registerArea({
 	fields: () => fieldDefs(SCENE_PLAY_FIELDS, 'play', playValue),
 	async write(_o, patch) {
 		const { values, errors } = readPatch('play', SCENE_PLAY_FIELDS, patch);
+		// a rule this version cannot read is not written over; `touch` alone closes the game and takes it away
+		const own = [...values.keys()].filter((path) => path.startsWith('play.visitors.'));
+		if (own.length && unreadableVisitors(state().play?.visitors) && values.get('play.visitors.mode') !== 'touch') {
+			errors.push('play.visitors: this scene has a rule for visitors that this version cannot read, so visitors may only touch; set play.visitors.mode touch first to replace it');
+			for (const path of own) values.delete(path);
+		}
 		const partial = playPartial(state().play, values);
 		if (Object.keys(partial).length) await write({ play: partial });
 		return { errors };

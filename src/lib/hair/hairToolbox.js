@@ -6,8 +6,8 @@ import { PLACE } from './hairToolsLayout.js';
 
 export const HAIR_TOOLBOX_ID = 'mod-core-hair';
 
-/** @param {string} uuid the object whose hair it brushes */
-export function openHairToolbox(uuid) {
+/** @param {string} uuid the object whose hair it brushes @param {boolean} [looks] open at the ready looks */
+export function openHairToolbox(uuid, looks = false) {
 	unregisterModuleToolbox(HAIR_TOOLBOX_ID); // another head: a fresh one
 	const under = PLACE === 'under', width = under ? Math.min(520, innerWidth - 24) : 264;
 	registerModuleToolbox({
@@ -23,7 +23,7 @@ export function openHairToolbox(uuid) {
 		// it is gone from the menus with its window, unless another head opened it again meanwhile
 		onClose: () => queueMicrotask(() => isToolboxOpen(HAIR_TOOLBOX_ID) || unregisterModuleToolbox(HAIR_TOOLBOX_ID)),
 		mount(el) {
-			const app = mount(HairToolbox, { target: el, props: { uuid, onclose: () => closeModuleToolbox(HAIR_TOOLBOX_ID) } });
+			const app = mount(HairToolbox, { target: el, props: { uuid, looks, onclose: () => closeModuleToolbox(HAIR_TOOLBOX_ID) } });
 			return () => void unmount(app);
 		}
 	});

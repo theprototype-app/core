@@ -1,0 +1,13 @@
+{
+	"about": "One-tap hair colours. colours = as in the AI's hairColours field: a part, then 1 to 3 colours from root to tip, then a strength. looks.webp = a row a look, in this order, made by scripts/hair-looks-pictures.cjs.",
+	"looks": [
+		{ "id": "honey-balayage", "label": "Honey balayage", "colours": "all #603c24 #a56a3b #dcae78; front #f3c78c 42%; regrowth #3a261a" },
+		{ "id": "copper-melt", "label": "Copper melt", "colours": "all #6a2a16 #ac5026 #f3a274; regrowth #26130c" },
+		{ "id": "rose-gold", "label": "Rose gold", "colours": "all #b27a70 #f0b8a6 #f8bcae; regrowth #684540" },
+		{ "id": "pink-dip", "label": "Pink dip", "colours": "all #b8906c #ecd2b4; tips #d4507f" },
+		{ "id": "mermaid", "label": "Mermaid", "colours": "all #1f4e79 #19a7a0 #7fd8b0; regrowth #0c1a33" },
+		{ "id": "sunset", "label": "Sunset", "colours": "all #a31c34 #f0642f #f7c948; regrowth #5a1024" },
+		{ "id": "galaxy", "label": "Galaxy", "colours": "all #1a1440 #3c1f74 #d65db1; inside #2f6fe0 70%; regrowth #0b0a1e" },
+		{ "id": "black-cherry", "label": "Black cherry", "colours": "all #1a0c10 #2e0c14 #701326" }
+	]
+}

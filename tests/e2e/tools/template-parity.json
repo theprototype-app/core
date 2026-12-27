@@ -8,6 +8,10 @@
 	"runTimeoutS": 5400,
 	"storage": {},
 	"scenes": {
+		"examples-harbour": {
+			"editMax": 0.0075,
+			"why": "cloth noise (sail, flags, awning): two runs of one build were 0.492 % apart, two others 0.280 %; 0.75 % is 1.5 x the larger"
+		},
 		"examples-fluid-tank-toy": {
 			"editMax": 0.12,
 			"playMax": 0.06,

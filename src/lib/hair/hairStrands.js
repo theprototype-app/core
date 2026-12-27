@@ -112,8 +112,8 @@ const NEAR_MOST = { curls: 230, long: 60, other: 240 };
 const NEAR_SPARE = 0.55;
 /** the one head a phone draws fine @type {object | null} */
 let fineHead = null;
-/** Is this the head to draw fine? The biggest in the picture, and another only once it is clearly bigger. @param {object} me @param {number} time ms @param {number} pixels @param {number} share its height in pixels @param {number} fills and of the picture's @param {boolean} costly long hair or curls: the picture gives way to them (closeHair.js) */
-const mayBeFine = (me, time, pixels, share, fills, costly) => {
+/** Is this the head to draw fine? The biggest in the picture, and another only once it is clearly bigger. @param {object} me @param {number} time ms @param {number} pixels @param {number} share its height in pixels @param {boolean} costly long hair or curls: the picture gives way to them (closeHair.js) */
+const mayBeFine = (me, time, pixels, share, costly) => {
 	if (ALWAYS_FINE === '0') return false;
 	if (!heardFrames) heardFrames = !!registerFrameObserver((ms) => TIMES.frame(ms, performance.now()));
 	const holds = fineHead ? drawnHeads.get(fineHead) : undefined;
@@ -122,7 +122,6 @@ const mayBeFine = (me, time, pixels, share, fills, costly) => {
 	if (ALWAYS_FINE === '1') return true;
 	const now = performance.now();
 	if (now - askedAt > 250) [askedAt, fineNow] = [now, TIMES.decide(now, pixels, costly ? closeHair.picture(now) : undefined)];
-	if (costly) closeHair.seen(now, fills, fineNow);
 	return fineNow;
 };
 /** @param {object} me @param {number} time ms */
@@ -2055,7 +2054,12 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			}
 			drawn = inList(sentAt(keep * u.hsFine.value.x, N, napes));
 			const big = (u.hsTall.value * u.hsView.value.x) / v3.distanceTo(around.center);
-			if (parted) fineTo = !renderer.isWebGPURenderer && !target && mayBeFine(u, last, renderer.getPixelRatio?.() ?? 1, big, big / tall, cost.spare > 0) ? 1 : target ? fineTo : 0;
+			// the view itself, on its way through the scene's effects or the outline of what is selected: nothing gets fine there, but what is fine is still watched
+			if (parted && renderer.isWebGPURenderer) fineTo = 0;
+			else if (parted && (!target || (renderer.getDrawingBufferSize?.(px).x === target.width && px.y === target.height))) {
+				fineTo = (!target || fineTo) && mayBeFine(u, last, renderer.getPixelRatio?.() ?? 1, big, cost.spare > 0) ? 1 : 0;
+				if (cost.spare > 0 && (!fineHead || fineHead === u)) closeHair.seen(performance.now(), big / tall, fineTo === 1);
+			}
 			drawnHeads.set(u, { share: big, at: last });
 		}
 		const edged = partsOf.get(kind)?.edge !== false;

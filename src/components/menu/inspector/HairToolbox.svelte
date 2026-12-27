@@ -29,13 +29,15 @@
 	});
 	/** @param {import('$lib/hair/hairLooks.js').HairLook} look */
 	const wear = (look) => wearLook(uuid, look) && (worn = { id: look.id, map: /** @type {any} */ (get(objectsGroup))?.getObjectByProperty('uuid', uuid)?.userData?.hair?.map });
+	// from the face to one side, back and to the other, slower towards each end: at an even speed the head snapped round there
+	const SWING = Array.from({ length: 121 }, (_, i) => ({ backgroundPositionX: `${(Math.round(((SHEET.turns - 1) / 2) * (1 + Math.sin((i * Math.PI) / 60))) / (SHEET.turns - 1)) * 100}%`, easing: 'steps(1, end)' }));
 	/** the small picture: its row of the sheet, the head turning there and back; still where motion is unwanted @param {HTMLElement} el @param {boolean} still */
 	const turning = (el, still) => {
 		/** @type {Animation | null} */
 		let run = null;
 		const update = (/** @type {boolean} */ still) => {
 			run?.cancel();
-			run = still ? null : el.animate({ backgroundPositionX: ['0%', '100%'] }, { duration: 2400, easing: `steps(${SHEET.turns}, jump-none)`, iterations: Infinity, direction: 'alternate' });
+			run = still ? null : el.animate(SWING, { duration: 5600, iterations: Infinity });
 		};
 		update(still);
 		return { update, destroy: () => run?.cancel() };

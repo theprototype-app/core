@@ -161,11 +161,9 @@ const partOf = (where, s, t, long) => (where === 'whole' ? 1 : where === 'roots'
 const REGION = {
 	all: () => 1,
 	roots: (_, t) => partOf('roots', t, 0, 1),
-	/** what has grown since it was coloured: about the first sixth, longer on some locks and shorter on others, or its end was a level line round the head */
-	regrowth: (w, t) => {
-		const on = 0.07 * (Math.sin(17 * w[0] + 5 * w[1]) + Math.sin(23 * w[2] - 11 * w[0] + 1));
-		return 1 - smooth(on, 0.34 + on, t);
-	},
+	/** what has grown since it was coloured: gone by a third of the way. One end for all places: moved from place to place here, whole wide locks stayed dark, like
+	 * paint that ran (each hair has its own depth in the shaders). Less of it where the hair starts low: its roots hang free under the crown's hair, a dark band across the back */
+	regrowth: (w, t) => (1 - smooth(0.04, 0.33, t)) * (0.3 + 0.7 * smooth(-0.1, 0.6, w[1])),
 	tips: (_, t) => partOf('tips', t, 0, 1),
 	/** what the top hair hangs over. Its upper edge is soft both ways, down the head and along each hair: a level line showed across the back */
 	inside: (w, t) => (1 - smooth(-0.2, 0.42, w[1])) * (1 - 0.75 * smooth(-0.35, 0, w[1]) * (1 - smooth(0, 0.65, t))),

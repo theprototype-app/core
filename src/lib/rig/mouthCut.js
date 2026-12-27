@@ -9,8 +9,8 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 const norm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 
 /** the lining, as shares of half the mouth's width: as dark as the lip up to DARK from it, red from RED on */
-export const DARK = 0.3;
-const RED = 0.5, LIP = [0.05, 0.03, 0.028], GUM = [0.3, 0.09, 0.09];
+export const DARK = 0.17;
+const RED = 0.3, LIP = [0.05, 0.03, 0.028], GUM = [0.3, 0.09, 0.09];
 
 /** how far a point is from the nearest of `lips`, at most `most` @param {number[][]} lips @param {number} most */
 function lipDistance(lips, most) {

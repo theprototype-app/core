@@ -1507,10 +1507,11 @@ void hsStrand() {
 		else if (float(k) > mix(1.01, 0.7, handed) * hsView.y) width = 0.0;
 	}
 	// whatever made it thinner than a pixel (a root, a hairline): with four samples that is a row of dots. It stays a pixel wide and goes over into the skin
-	// (only dry and where skin is under it: on wet hair and over the hair itself the same rule was pale wires and stray hairs. Its last bit still ends in a point)
+	// (only dry and where skin is under it: on wet hair and over the hair itself the same rule was pale wires and stray hairs. Its very last bit still ends in a point;
+	// only a loose hair thins out sooner, or the flyaways over a head are wires. A hairline strand is 0.13 pixel wide all along: thinned from 0.3 on it stayed dots)
 	float line1 = (1.0 - smoothstep(0.8, 1.0, edge)) * (1.0 - smoothstep(0.0, 0.3, hsWet));
 	if (!isOrthographic && hsView.x > 0.0 && line1 > 0.0 && width > 0.0 && width < 0.95 * pixel) {
-		float least2 = mix(width, 0.95 * pixel * smoothstep(0.0, 0.3, width / pixel), line1);
+		float least2 = mix(width, 0.95 * pixel * smoothstep(0.0, loose ? 0.3 : 0.05, width / pixel), line1);
 		hsF = max(hsF, 0.9 * (1.0 - width / max(least2, 1e-6)));
 		width = max(width, least2);
 	}

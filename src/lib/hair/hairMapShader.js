@@ -112,7 +112,7 @@ void hrPaint(vec3 own) {
 export const MAP_STRAND = /* glsl */ `
 #ifdef HS_HAND
 uniform sampler2D hsMap;
-uniform vec3 hsMapAt; // is there one (1; with more layers 2 to 4: how wide its tresses are), half a lock seen from the middle of the head, how much darker water makes it
+uniform vec4 hsMapAt; // is there one (1; with more layers 2 to 4: how wide its tresses are), half a lock seen from the middle of the head, how much darker water makes it, is it blown about
 uniform mat4 hsMapOf; // the world to the ways out from the middle of the head
 // (what is short or grows on a forehead its caller says: a soaked curl's root has no fourth number)
 vec4 hsHand(float t, float brief, bool forehead) {
@@ -130,10 +130,10 @@ vec4 hsHand(float t, float brief, bool forehead) {
 	// the neck) all of it is the under layer. (Short hair covers nothing: there it is the nape, as on the clipped skin)
 	vec3 eye1 = (hsMapOf * vec4(cameraPosition, 1.0)).xyz;
 	float toward1 = dot(way.xz, eye1.xz) / max(length(way.xz) * length(eye1.xz), 1e-6);
-	// (and where it hangs now: a lock of this side that wind blows past the neck shows its inner side there, and was a black hole)
+	// (and in wind where it hangs now: a lock of this side that wind blows past the neck shows its inner side there, and was a black hole. Hanging still it would change its colour as the head turns)
 	vec3 now1 = (hsMapOf * vec4(hsP, 1.0)).xyz;
 	float past1 = dot(now1.xz, eye1.xz) / max(length(now1.xz) * length(eye1.xz), 1e-6);
-	float inside1 = max((1.0 - smoothstep(-0.2, 0.25, toward1)) * smoothstep(0.3, 0.5, t), (1.0 - smoothstep(-0.35, 0.05, past1)) * smoothstep(0.25, 0.4, t)) * (1.0 - brief);
+	float inside1 = max((1.0 - smoothstep(-0.2, 0.25, toward1)) * smoothstep(0.3, 0.5, t), hsMapAt.w * (1.0 - smoothstep(-0.35, 0.05, past1)) * smoothstep(0.25, 0.4, t)) * (1.0 - brief);
 	float later = 0.3 * fract(aRand.y * 7.9 + 0.17) * (1.0 - brief); // each lock begins at its own height
 	// (whole locks: hair by hair between black ones it was teal dots that crept)
 	float low1 = hmLow(way, fract(aRand.y * 3.71 + 0.3) < 0.17 ? 1.0 - brief : 0.0, t - later + 0.08);

@@ -800,8 +800,13 @@ void hsLock() {
 		ends = mix(ends, smoothstep(0.02, 0.15, along) * (1.0 - smoothstep(0.8, 1.0, along)), max(many, broad)); // down to the tips
 		hsShare = (1.0 + 0.4 * hsCurls * many) * (1.0 - broad * (0.7 - 0.12 * sin(run * 0.23 + 6.2832 * luck.z))) * hrWet * max(0.0, vHsL.y) * (vHsL.w - 1.0) * mix(mix(0.2 + 0.4 * broad, 1.0, luck.x * luck.x), hsThread > 2.5 ? (0.36 + 2.64 * luck.x * luck.x) * bump * bump * (0.6 + 0.4 * sin(run * 0.31 + 9.0 * luck.y)) : hsThread > 1.5 ? (0.168 + 3.36 * luck.x * luck.x) * exp(-pow((along - mix(0.15, 0.6, luck.y)) / mix(0.12, 0.38, luck.z), 2.0)) : (0.5 + 2.0 * luck.x * luck.x) * bump * bump * (0.6 + 0.4 * sin(run * 0.31 + 9.0 * luck.y)), hsGlint) * mix(0.1 + 0.3 * many, 0.75, close) * ends * mix(0.25 + (hsThread > 0.5 ? 1.1 : 0.7) * many, 1.2, smoothstep(-0.25, 0.55, dot(hsAway, viewMatrix[1].xyz))) * dot(hsThread > 0.5 ? vec2(mix(0.55, 1.0, close), mix(0.5, 0.2, close)) : vec2(1.0, 0.2 - 0.14 * hsGlint), vec2(exp(-2.0 * core * core), soft * soft)) * (1.0 - vHsF);
 		// soaked blond hair was matt: one lock in four has narrow bright streaks, broken on their way
-		float bright = fract(vHsR.y * 17.9) > 0.72 ? hsPale : 0.0;
-		hsShare *= 1.0 + 9.0 * bright * bump * bump;
+		// (not on a hair thinner than 3 pixels, which was a white wire, and it comes and goes slowly at both ends)
+		float bright = fract(vHsR.y * 17.9) > 0.72 ? hsPale * smoothstep(3.0, 6.0, vHsK.w) * smoothstep(0.02, 0.25, along) * (1.0 - smoothstep(0.6, 0.95, along)) : 0.0;
+#ifdef HS_PHONE_WET
+		hsShare *= 1.0 + 9.0 * bright * bump * bump; // (worked out at the corners only, it needs more)
+#else
+		hsShare *= 1.0 + 5.0 * bright * bump * bump;
+#endif
 		hsNarrow = 12.0 - 7.0 * many + 4.0 * bright; // (much narrower, it was lost)
 #ifndef HS_PHONE_WET
 		float grain = hsGrain();

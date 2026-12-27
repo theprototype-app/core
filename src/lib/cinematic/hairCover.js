@@ -476,7 +476,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 			.mul(pow(clamp(dot(rope(T2), normalize(h.sub(T2.mul(s)))), 0, 1), min(most, thin.div(max(ends.mul(ends), 0.04))))).mul(sqrt(thin.div(150))).mul(exp(s.mul(s).mul(-1.2)));
 		const y = clamp(edgeOf, -1, 1);
 		const luck = fract(kind.y.mul(vec3(7.13, 13.7, 29.3))).toVar();
-		const bright = select(fract(kind.y.mul(17.9)).greaterThan(0.72), light1, 0).toVar(); // hairShader.js
+		const bright = select(fract(kind.y.mul(17.9)).greaterThan(0.72), light1.mul(smoothstep(3, 6, wide)).mul(smoothstep(0.02, 0.25, along)).mul(float(1).sub(smoothstep(0.6, 0.95, along))), 0).toVar(); // hairShader.js: not on a thin hair
 		const strip = select(thread.greaterThan(0.5), max(2, wide), clamp(lockPx.mul(0.36).mul(broad.mul(1.2).add(1)), 2.5, broad.mul(9).add(7))).toVar();
 		const run = along.mul(luck.z.mul(11).add(13)).mul(select(thread.greaterThan(0.5).and(thread.lessThan(2.5)), 1.8, 1)).add(luck.x.mul(6.2832)).toVar(), bump = sin(run.add(sin(run.mul(0.43).add(luck.y.mul(6.2832))).mul(1.2))).mul(0.5).add(0.5).toVar(); // hairShader.js
 		const core = y.mul(strip).div(clamp(strip.mul(mix(0.25, 0.5, luck.y)).mul(float(1).sub(glint.mul(0.4))), float(2).sub(glint.mul(0.4)), broad.mul(4).add(3.2))).div(select(thread.greaterThan(2.5), mix(1, bump.mul(0.65).add(0.35), glint), mix(1, bump.mul(0.85).add(0.15), many))).toVar();
@@ -485,7 +485,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 		const one = select(thread.greaterThan(1.5), 1, curls.mul(0.4).mul(many).add(1).mul(float(1).sub(broad.mul(float(0.84).sub(sin(run.mul(0.23).add(luck.z.mul(6.2832))).mul(0.12)))))).mul(own).mul(max(0, long)).mul(carries.sub(1)).mul(mix(mix(broad.mul(0.4).add(0.2), 1, luck.x.mul(luck.x)), select(thread.greaterThan(2.5), luck.x.mul(luck.x).mul(1.8).add(0.24).mul(bump.mul(bump)).mul(sin(run.mul(0.31).add(luck.y.mul(9))).mul(0.4).add(0.6)), select(thread.greaterThan(1.5), luck.x.mul(luck.x).mul(3.36).add(0.168).mul(exp(along.sub(mix(0.15, 0.6, luck.y)).div(mix(0.12, 0.38, luck.z)).toVar().pow(2).negate())), luck.x.mul(luck.x).mul(select(thread.greaterThan(0.5), 1.6, 0.95)).add(0.2).mul(bump.mul(bump)).mul(sin(run.mul(0.31).add(luck.y.mul(9))).mul(0.4).add(0.6)).mul(among))), glint)).mul(mix(many.mul(0.3).add(0.1), 0.75, close)).mul(ends1).mul(mix(many.mul(select(thread.greaterThan(0.5), 1.1, 0.6)).add(0.25), 1.2, smoothstep(-0.25, 0.55, normalize(place.sub(round.xyz)).y))).mul(select(thread.greaterThan(0.5), mix(0.55, 1, close), 1).mul(exp(core.mul(core).mul(-2))).add(soft.mul(soft).mul(select(thread.greaterThan(0.5), mix(0.5, 0.2, close), float(0.2).sub(glint.mul(0.14)))))).mul(float(1).sub(fade))
 			.mul(pow(clamp(dot(rope(T2), normalize(h.sub(T2.mul(s)))), 0, 1), float(12).sub(many.mul(7)).add(bright.mul(4)))).mul(exp(s.mul(s).mul(-1.2)));
 		const streak = grain().toVar();
-		return select(carries.greaterThan(1), one.mul(bright.mul(bump).mul(bump).mul(9).add(1)).mul(select(streak.lessThan(0), streak.mul(0.85).add(1), streak.mul(streak).mul(streak).mul(5).add(1))), spread.mul(carries));
+		return select(carries.greaterThan(1), one.mul(bright.mul(bump).mul(bump).mul(5).add(1)).mul(select(streak.lessThan(0), streak.mul(0.85).add(1), streak.mul(streak).mul(streak).mul(5).add(1))), spread.mul(carries));
 	};
 	// how thick the hair is on the way out. Lines: outward as for the hairs beside it. By each one's own cross-way normal
 	// one spike was lit and the next one black

@@ -103,7 +103,7 @@ export function birdBones(p) {
 		q[0] = add(add(q[0], up, size * 0.055), side, -Math.min(size * 0.03, Math.abs(dot(q[0], s) - mid) * 0.5));
 		for (let i = 0; i < 4; i++) {
 			// the thigh and the drumstick hand over to the body by thickness; the bare leg starts under the belly, on the shin
-			const limits = [plane, i < 2 ? { at: add(seen, first.dir, first.reach * (i ? 0.65 : 0.5)), dir: first.dir, soft: first.reach * (i ? 1.1 : 1.5) + (i ? 0 : size * 0.03) } : { at: mix(q[1], q[2], 0.15), dir: second.dir, soft: second.reach * 0.35 }];
+			const limits = [plane, i < 2 ? { at: add(seen, first.dir, first.reach * (i ? 0.65 : 0.3)), dir: first.dir, soft: first.reach * (i ? 1.1 : 2.2) + (i ? 0 : size * 0.03) } : { at: mix(q[1], q[2], 0.15), dir: second.dir, soft: second.reach * 0.35 }];
 			B('Leg' + leg[i] + S, i ? 'Leg' + leg[i - 1] + S : 'Hips', q[i], q[i + 1], { wins: 30, limits, limb: true, ...(i < 2 ? { tube: [1.6, 3.4] } : {}) });
 		}
 	}

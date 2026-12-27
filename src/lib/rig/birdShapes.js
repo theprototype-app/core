@@ -40,6 +40,8 @@ const INNER = {
 /** and how low its lower edge may hang, the same way: joints a little off lay the arm inside the body, where the angles run away */
 const LOWEST = [[0, 60], [0.3, 78], [0.5, 92], [0.65, 98], [0.9, 103], [1, 102]];
 /** over how many cm the light on the body's skin is evened out, and from which share of a leg to which its own bones have it again */
+/** a shut wing's outline: how many cm in from it count, how far under the skin it goes, how often it is evened out */
+const EDGE = { wide: 2.4, under: 0.7, even: 30 };
 const SOFT = 2.2,
 	LEG_LIGHT = [0.6, 0.95];
 /** what a bone's points belong to */
@@ -141,6 +143,29 @@ function relax(V, times, on, near) {
  *   held = where a point would be if the wing's bones did not hold it (a point with no others: X), share = weight per kind of bone, side = -1 on the left wing's bones .. 1 on the right one's, up > 0 = the top side at rest
  */
 
+/** 1 at the outline of forearm and upper arm (where its top meets its under side), 0 from EDGE.wide on, on the hand and by the shoulder @param {Body} b @param {Float32Array} wing @param {(i: number) => number} along 0 at the wing's rear end .. 1 at its front */
+function rimOf(b, wing, along) {
+	const { X, count: n, near, up, cm, share } = b,
+		far = new Float32Array(n).fill(9);
+	let line = [];
+	for (let i = 0; i < n; i++) {
+		if (!(wing[i] > 0.5)) continue;
+		for (let k = near.start[i]; k < near.start[i + 1]; k++) if (up[i] > 0 !== up[near.list[k]] > 0) far[i] = 0;
+		if (!far[i]) line.push(i);
+	}
+	while (line.length) {
+		const next = [];
+		for (const i of line)
+			for (let k = near.start[i]; k < near.start[i + 1]; k++) {
+				const j = near.list[k],
+					d = far[i] + Math.hypot(X[i * 3] - X[j * 3], X[i * 3 + 1] - X[j * 3 + 1], X[i * 3 + 2] - X[j * 3 + 2]) / cm;
+				if (wing[j] > 0.5 && d < EDGE.wide && d < far[j] - 1e-4) (far[j] = d), next.push(j);
+			}
+		line = next;
+	}
+	return far.map((d, i) => (1 - ramp(d, 0, EDGE.wide)) * ramp((share.F[i] + share.U[i] * (1 - ramp(along(i), 0.45, 0.6))) / max(wing[i], 1e-6), 0.5, 0.9));
+}
+
 /** the points of a shut wing laid on the body @param {Body} b */
 function layWings(b) {
 	const { X, count: n, near, share, side, up, cm } = b;
@@ -203,7 +228,8 @@ function layWings(b) {
 	// (counted from the wing's own side, or the smoothing would average 99 and -261 degrees)
 	const T = angle.map((v, i) => (wing[i] > 0 && side[i] ? Math.sign(side[i]) * fromBack(Math.sign(side[i]), i) : v) + turn[i]),
 		X2 = x.slice(),
-		h = new Float32Array(n);
+		h = new Float32Array(n),
+		rim = rimOf(b, wing, along);
 	for (let i = 0; i < n; i++) {
 		const w = wing[i];
 		if (!(w > 0)) continue;
@@ -214,12 +240,15 @@ function layWings(b) {
 		h[i] -= 3 * smooth(H[i] / 0.7) * ramp(u, 0.38, 0.5) * (1 - ramp(u, 0.74, 0.88)); // nor the part of the hand under the forearm, up to the wrist, or it comes through as the wing folds
 		h[i] -= 1.9 * ramp(x[i], x1 - 6 * cm, x1 - 0.3 * cm) * smooth((F[i] + H[i]) / 0.5); // the wing goes in under the feathers of the breast
 		if (up[i] > 0) h[i] += (LAYER.tips + (side[i] < 0 ? LAYER.tips : 0)) * smooth(H[i] / 0.7) * (1 - ramp(u, 0.3, 0.45)); // the tips cross over the tail, one on the other
+		h[i] -= max(0, h[i] + EDGE.under) * rim[i]; // the ragged ends of its feathers go in just under the body's skin
+		if (up[i] > 0) h[i] *= 1 - 0.5 * shoulder; // nearly flush where the wing grows out of the breast
 		h[i] *= cm;
 		X2[i] -= 3 * cm * smooth(H[i] / 0.8) * (1 - ramp(u, 0, 0.42)); // the tips reach further along the tail
 	}
 	relax(T, 24, wing, near);
 	relax(X2, 14, wing, near);
 	relax(h, 6, wing, near);
+	for (const V of [T, X2, h]) relax(V, EDGE.even, rim, near);
 	const to = X.slice(),
 		from = X.slice();
 	for (let i = 0; i < n; i++) {

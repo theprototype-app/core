@@ -58,6 +58,23 @@ describe('the hold', () => {
 		light.layers.enable(0);
 		expect(seen(light)).toBe(true);
 	});
+	it('a held light is saved, sent and copied exactly as one that is not held', () => {
+		const { light } = world();
+		expect(Object.hasOwn(light.layers, 'test')).toBe(true); // premise: it IS held
+		// what a save, the message to other people and an undo entry are made of: the same with and without the hold
+		const held = JSON.stringify(light.toJSON());
+		expect(Object.hasOwn(light.clone().layers, 'test')).toBe(false);
+		delete light.layers.test;
+		expect(held).toBe(JSON.stringify(light.toJSON()));
+		expect(held).not.toMatch(/gate|"test"/);
+	});
+	it('a light somebody else in the session just made is held too, a scene that arrives is not', () => {
+		const src = readFileSync('src/lib/commandsHandler.svelte.js', 'utf8');
+		const fn = src.slice(src.indexOf('async function applyCreateObject'));
+		// only a `made` message (a fresh light), only where the object is new here, before it enters the scene
+		expect(fn).toMatch(/if \(object\.made === true && mesh\.isLight\) holdLight\(mesh\);\s+if \(group\) group\.add\(mesh\)\s+else sceneObjects\.add\(mesh\);/);
+		expect(fn.match(/holdLight\(/g)?.length).toBe(1);
+	});
 	it('createLight holds every light it adds, not while a scene opens or a video is made, and always takes the hold off', () => {
 		const src = readFileSync('src/lib/geometries.svelte.js', 'utf8');
 		const fn = src.slice(src.indexOf('function holdLight'), src.indexOf('export function createLight'));

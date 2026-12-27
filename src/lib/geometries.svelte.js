@@ -254,9 +254,10 @@ export function createGeometry(command, uuid) {
  * (helper, selection, undo, save, other people); only the DRAWING leaves it out (both renderers ask
  * `layers.test`) until render/lightArrival.js has made those programs beside the drawing, at most
  * 4 s. Nothing of this is in the scene data: the mask is untouched.
+ * Also for a light somebody else in the session just made (commandsHandler: applyCreateObject, a `made` message).
  * @param {any} light
  */
-function holdLight(light) {
+export function holdLight(light) {
     // a scene that opens brings its lights together; a video made frame by frame waits for every frame
     if (loading() || get(frameExact)) return;
     const gate = { open: false };

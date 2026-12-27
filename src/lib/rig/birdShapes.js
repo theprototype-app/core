@@ -270,7 +270,8 @@ function layWings(b) {
 		const pull = Math.hypot(b.held[i * 3] - X[i * 3], b.held[i * 3 + 1] - X[i * 3 + 1], b.held[i * 3 + 2] - X[i * 3 + 2]) * (1 - ramp(w, 0.15, 0.4)),
 			far = max(ramp(pull, 2.5 * cm, 5 * cm), (1 - ramp(Math.abs(angle[i]), 60 * DEG, 85 * DEG)) * (1 - ramp(along(i), 0.6, 0.92))); // (always on the rump: the wing lifts it)
 		for (let e = i * 3; e < i * 3 + 3; e++) from[e] = mix(X[e], b.held[e], far * free);
-		put(to, i, X2[i], T[i], surface(X2[i], T[i]) + h[i], ramp(w, 0.15, 0.4) * smooth((2 * Math.abs(side[i])) / w) * free, from);
+		const deep = surface(X2[i], T[i]); // (never deeper than the body is thick there: at the root of the tail the arm's end came out on the far side)
+		put(to, i, X2[i], T[i], deep + max(h[i], -mix(0.1, 1, ramp(along(i), 0.45, 0.6)) * deep), ramp(w, 0.15, 0.4) * smooth((2 * Math.abs(side[i])) / w) * free, from);
 	}
 	return { to, on: wing };
 }

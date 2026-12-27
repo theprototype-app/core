@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { pressDepthAt } from '../../src/lib/motion/tweenCore.js';
 import { applyPress, applyHighlight, prunePressNodes, pressNodesDebug } from '../../src/lib/motion/pressNodes.js';
 import { setHover, isHovered, hoverDebug, clearHovers } from '../../src/lib/hoverState.js';
+import { applyLightIntensity, pruneLightNodes } from '../../src/lib/motion/lightNodes.js';
 import { runParkHooks } from '../../src/lib/parkHooks.js';
 
 describe('pressDepthAt', () => {
@@ -76,6 +77,50 @@ describe('Highlight', () => {
 		expect(m.material.emissive.getHex()).toBe(0x102030);
 		expect(m.material.emissiveIntensity).toBe(0.5);
 		expect(pressNodesDebug()[key]).toBeUndefined();
+	});
+	// an autosave holds the park for many frames, and the flow ticks on
+	it('switched off while a save writes, it stays off', () => {
+		const m = mesh();
+		const key = 'hl3|' + m.uuid;
+		applyHighlight(m, { fade: 0 }, 1, key, true);
+		const un = runParkHooks();
+		applyHighlight(m, { fade: 0 }, 1.1, key, false);
+		un?.();
+		applyHighlight(m, { fade: 0 }, 1.2, key, false);
+		expect(m.material.emissive.getHex()).toBe(0x102030);
+		expect(m.material.emissiveIntensity).toBe(0.5);
+	});
+	it('a fade that runs on while a save writes does not become the authored glow', () => {
+		const m = mesh();
+		const key = 'hl4|' + m.uuid;
+		applyHighlight(m, { fade: 0.4 }, 1, key, true);
+		applyHighlight(m, { fade: 0.4 }, 1.1, key, true);
+		const un = runParkHooks();
+		applyHighlight(m, { fade: 0.4 }, 1.3, key, true);
+		un?.();
+		applyHighlight(m, { fade: 0.4 }, 1.4, key, true);
+		applyHighlight(m, { fade: 0 }, 1.5, key, false);
+		expect(m.material.emissive.getHex()).toBe(0x102030);
+	});
+	it('a node removed while a save writes leaves the authored glow', () => {
+		const m = mesh();
+		applyHighlight(m, { fade: 0 }, 1, 'hl5|' + m.uuid, true);
+		const un = runParkHooks();
+		prunePressNodes(new Set());
+		un?.();
+		expect(m.material.emissive.getHex()).toBe(0x102030);
+	});
+	it('a light dimmed by a node while a save writes keeps its own brightness', () => {
+		const light = new THREE.PointLight(0xffffff, 2);
+		const key = 'li|' + light.uuid;
+		applyLightIntensity(light, { level: 0.25, fade: 0 }, 1, key);
+		expect(light.intensity).toBe(0.5);
+		const un = runParkHooks();
+		applyLightIntensity(light, { level: 0, fade: 0 }, 1.1, key);
+		un?.();
+		applyLightIntensity(light, { level: 1, fade: 0 }, 1.2, key);
+		expect(light.intensity).toBe(2);
+		pruneLightNodes(new Set());
 	});
 });
 

@@ -24,7 +24,7 @@ import { growFringe } from './hairFringe.js';
 import { countGrid, fitCount, isBed, goOver, keepCount, keptCount, layHairs, packLight, placeHairs, strongLights, sumCount, sunnyAt, sumLight } from './hairCount.js';
 import { LETTER, LIT, counterOf, headOf, letterFor } from './hairCounter.js';
 import { everyPicture, here, toWorker } from './hairWork.js';
-import { fineOrder, fineWatch, SOAKED, SOAKED_UNTIL, seenSoaked, seenClumped, soakedMost, windOf, POINTS, randomOf, smoothGuide, scatterRoots, pickGuides, nearestThree, fieldOf, skullOf, fieldAt, depthAt, partedAt, partingAt, PARTING, CUTS, cutOf, straightCutOf, curledAt, asCurled, fadeAt, cropFalls, turnIn, hairOfLock, levelCut, crownAt, locksOf, combAt, hairline, napeAt, guidesOf, findNear, combGuides, stepGuides, sidesOf, holdWhenWet, sendOrder, sentAt, roomOf, tuckIn, lieDown } from './strandsCore.js';
+import { hangsBeside, fineOrder, fineWatch, SOAKED, SOAKED_UNTIL, seenSoaked, seenClumped, soakedMost, windOf, POINTS, randomOf, smoothGuide, scatterRoots, pickGuides, nearestThree, fieldOf, skullOf, fieldAt, depthAt, partedAt, partingAt, PARTING, CUTS, cutOf, straightCutOf, curledAt, asCurled, fadeAt, cropFalls, turnIn, hairOfLock, levelCut, crownAt, locksOf, combAt, hairline, napeAt, guidesOf, findNear, combGuides, stepGuides, sidesOf, holdWhenWet, sendOrder, sentAt, roomOf, tuckIn, lieDown } from './strandsCore.js';
 
 /** the longest a head waits for its programs, ms: Windows takes 3 to 4 s where a Mac takes one */
 export const LONGEST = 8000;
@@ -103,6 +103,12 @@ let fineNow = false;
  * A phone keeps up with about 170 000 corners on its closest head: long hair and curls have so many each that few are left for pieces
  * @type {Record<string, { pieces: number, spare: number }>} a cut without a row is drawn as the fallback below */
 const FINE_COST = { crop: { pieces: 2, spare: 0 }, bob: { pieces: 1.3, spare: 0 }, long: { pieces: 1.1, spare: 0.2 }, curly: { pieces: 1.15, spare: 0.3 } };
+/** how many hairs beside the face a phone sends in pieces from near, before it is fine: what leaving out the far side of the head pays for (hairShader.js) */
+const NEAR_SPLIT = { curls: 550, long: 180, other: 400 };
+/** and how many of them in four, which bend at every place and at the root between those as well */
+const NEAR_MOST = { curls: 230, long: 60, other: 240 };
+/** and which share of its lowest layer it leaves out from near: the skin under it is dark there (nearShade) */
+const NEAR_SPARE = 0.55;
 /** the one head a phone draws fine @type {object | null} */
 let fineHead = null;
 /** Is this the head to draw fine? The biggest in the picture, and another only once it is clearly bigger. @param {object} me @param {number} time ms @param {number} pixels @param {number} share its height in pixels @param {number} fills and of the picture's */
@@ -134,6 +140,8 @@ const LIGHT_JUMPED = 0.9;
 const SHADOW_SHARE = 0.25;
 /** how far down the scalp under wet curls is dark, in head heights (a phone) */
 const DEEP = 0.85; // (deeper, a dark strip came out at the temple when wind lifts the hair)
+/** hair beside a face that leans this much shades the skin less, and this much not at all: 0 = it hangs straight down the head, 1 = across (calm hair 0.02 to 0.05, in the wind 0.11 to 0.75) */
+const LIFTED = [0.06, 0.1];
 /** a step longer than this (m) is a move, not a motion */
 const JUMP = 1.5;
 /** and a turn wider than this in one picture is a snap turn: the cosine of 40 degrees */
@@ -699,10 +707,33 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			inWater(q1.set(now.color), u.hsWet.value, isShort(), q1);
 			on.hrOwn.value.set(q1.r, q1.g, q1.b, 1);
 		}
+		if (on?.hrHangs) {
+			// (only while it hangs down: wind lifts it, and the shade left behind was a stain on the cheek)
+			const on1 = nearShade > 0 && !cinema, tall1 = u.hsBelow.value;
+			/** @param {number} o a place in the guides @param {any} out where it was combed to, in the world */
+			const combedTo = (o, out) => out.fromArray(guides.rest, o).applyMatrix4(m4.fromArray(to, Math.floor(o / 3 / POINTS) * 16));
+			if (on1 && !beside) {
+				const at = new Float32Array(guides.rest.length);
+				for (let o = 0; o < at.length; o += 3) combedTo(o, v3).toArray(at, o);
+				beside = hangsBeside(at, POINTS, q3.copy(topOf).applyMatrix4(m4.fromArray(to)), u.hsFace.value, tall1);
+			}
+			const moved = (beside ?? [[], []]).map((its) => {
+				let sum = 0;
+				for (const o of on1 ? its : []) {
+					// from there to its tip: 0 = straight down the head, 1 = across
+					q3.fromArray(shownAt, (Math.floor(o / 3 / POINTS) * POINTS + POINTS - 1) * 3).sub(v3.fromArray(shownAt, o));
+					const along = (q3.x * tall1.x + q3.y * tall1.y + q3.z * tall1.z) / Math.max(q3.length() * Math.hypot(tall1.x, tall1.y, tall1.z), 1e-9);
+					sum += Math.sqrt(Math.max(0, 1 - Math.max(0, along) ** 2)) / its.length;
+				}
+				return sum;
+			});
+			const [a, b] = moved.map((x) => nearShade * (1 - smooth(LIFTED[0], LIFTED[1], x)));
+			on.hrHangs.value.set(on1 ? a : 0, on1 ? b : 0, hair.curl > 0.5 ? 0.61 : 0.74); // (from further in front it was a stain on the cheek)
+		}
 		if (!on || soaks === 1) return;
 		const cap = on.hrCap.value;
-		const face = now.cover * (now.comb === 'down' ? 1 : 0.4), deep = now.cover + Math.max(0, DEEP - now.cover) * (cinema ? 0 : curlsHere);
-		[cap.x, cap.y] = curlsHere > 0 && !cinema ? [deep, (1 - face / deep) / 0.6] : [now.cover, now.comb === 'down' ? 0 : 1];
+		const face = now.cover * (now.comb === 'down' ? 1 : 0.4), dark = Math.max(curlsHere, nearShade), deep = now.cover + Math.max(0, DEEP - now.cover) * (cinema ? 0 : dark);
+		[cap.x, cap.y] = dark > 0 && !cinema ? [deep, (1 - face / deep) / 0.6] : [now.cover, now.comb === 'down' ? 0 : 1];
 	};
 	let cinema = false;
 	/** @param {any} renderer @param {any} drawnIn @param {any} camera */
@@ -988,12 +1019,18 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	// A phone's crop has its nape's hairs painted on the skin, and soaked it leaves out many that lie under others (hairShader.js `none`, hsThread): sent all the same, each was worked out for nothing.
 	// So there are two shorter lists, dry and soaked, of those that may be drawn, each with its place in the long one: how it thins out with distance stays the same
 	// (a third for hair without any water: over the fade some of the long ones do not grow, hairShader.js back1)
-	/** @type {{ whole: Record<string, any>, all: Record<string, any>, some: Record<string, any>, most: Record<string, any>, fine?: Record<string, any>, pieces?: number[], dry: number[], places: number[], bare: number[] } | null} */
+	/** @type {{ whole: Record<string, any>, all: Record<string, any>, some: Record<string, any>, most: Record<string, any>, fine?: Record<string, any>, pieces?: number[], near?: Record<string, any>, nearPieces?: number[], dry: number[], places: number[], bare: number[] } | null} */
 	let lists = null;
 	/** the one of them to draw from the next picture on @type {Record<string, any> | null} */
 	let nextList = null;
 	/** is it soaked by the last picture? */
 	let isSoaked = false;
+	/** is it so near that its hairs show their corners? */
+	let isNear = false;
+	/** and how far the skin behind what hangs beside its face is in the shade of it, 0 to 1 */
+	let nearShade = 0;
+	/** the places of its guides that hang furthest in front, on either side of the face @type {[number[], number[]] | null} */
+	let beside = null;
 	/** @param {any} at @param {number[]} which */
 	const listOf = (at, which) => {
 		/** @type {Record<string, any>} */
@@ -1070,8 +1107,32 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		// no more of them than the corners' budget allows: the highest first (hairShader.js `high`), those beside a parting before them, and of curls those beside the face
 		const luck = (/** @type {number} */ o) => (pieces < 2 ? 0 : -(rand[o * 4] > 0.94 ? 0.5 + 0.7 * rand[o * 4 + 1] : 0.12 + 0.6 * rand[o * 4 + 1] + 0.3 * rand[o * 4 + 3]) - ((hair.curl > 0.5 ? blend[o * 3 + 2] < 0.9 : blend[o * 3 + 2] > 1) ? 2 : 0));
 		const split = new Set(which.filter(seenMost).sort((a, b) => luck(a) - luck(b)).slice(0, pieces < 2 ? 0 : Math.floor((which.length * (cost.pieces - 1)) / (pieces - 1))));
-		lists.pieces = which.flatMap((o) => (split.has(o) ? Array.from({ length: pieces }, (_, p) => o + (p + 1) / 4) : [o]));
+		lists.pieces = which.flatMap((o) => (split.has(o) ? Array.from({ length: pieces }, (_, p) => o + (p + 1) / 8) : [o]));
 		return (lists.fine = listOf(w, lists.pieces));
+	};
+	/** The list a dry head is sent from near, before it is fine: its outermost hairs beside the face in pieces, so they bend instead of breaking @returns {Record<string, any>} */
+	const nearList = () => {
+		if (!lists || lists.near) return lists?.near ?? {};
+		const w = lists.whole, [blend, guide, rand] = ['aBlend', 'aGuide', 'aRand'].map((k) => w[k].array), wavy1 = hair.curl > 0.5, kind1 = wavy1 ? 'curls' : cutOf(hair) === 'long' ? 'long' : 'other';
+		const every = (w === lists.most ? Array.from({ length: N }, (_, i) => i) : lists.bare).filter((o) => !wavy1 || rand[o * 4 + 3] >= 0.3 || blend[o * 3 + 2] < 0.98 || rand[o * 4] > 0.94 || (rand[o * 4] * 29.3 + rand[o * 4 + 2] * 11.9) % 1 >= NEAR_SPARE);
+		// those that hang furthest in front; of hair that is not curly only those of the hairline
+		const [face, mid1] = [u.hsFace.value, u.hsRound.value], hangs = Array.from({ length: guides.points.length / 3 / POINTS }, (_, g) => {
+			let far = 0;
+			for (let k = POINTS >> 2; k < POINTS; k++) far += (shownAt[(g * POINTS + k) * 3] - mid1.x) * face.x + (shownAt[(g * POINTS + k) * 3 + 1] - mid1.y) * face.y + (shownAt[(g * POINTS + k) * 3 + 2] - mid1.z) * face.z;
+			return far;
+		});
+		const ahead1 = new Map();
+		for (const o of every) {
+			if (order[o] >= (parted?.long ?? 0) || blend[o * 3 + 2] < -0.5 || (!wavy1 && blend[o * 3 + 2] >= 1)) continue;
+			const [b1, b2] = [blend[o * 3], blend[o * 3 + 1]];
+			ahead1.set(o, hangs[guide[o * 4]] * (1 - b1 - b2) + hangs[guide[o * 4 + 1]] * b1 + hangs[guide[o * 4 + 2]] * b2);
+		}
+		// (of hair that is not curly those that grow at the very edge come first: on the bare skin there every corner shows)
+		const before1 = (/** @type {number} */ a, /** @type {number} */ b) => (wavy1 ? 0 : +(blend[b * 3 + 2] < 0.5) - +(blend[a * 3 + 2] < 0.5)) || ahead1.get(b) - ahead1.get(a);
+		const first = [...ahead1.keys()].sort(before1).slice(0, NEAR_SPLIT[kind1]);
+		const split = new Set(first), most = new Set(4 * (bends.length - 1) >= R - 1 ? first.filter((o) => wavy1 || blend[o * 3 + 2] < 0.5).slice(0, NEAR_MOST[kind1]) : []);
+		lists.nearPieces = every.flatMap((o) => (most.has(o) ? [4, 5, 6, 7].map((p) => o + p / 8) : split.has(o) ? Array.from({ length: pieces }, (_, p) => o + (p + 1) / 8) : [o]));
+		return (lists.near = listOf(w, lists.nearPieces));
 	};
 	/** The hairs that changed their lock are told so wherever they are drawn. (How much hair is in the way is counted from the locks it grew in: hardly another number) */
 	const relock = () => {
@@ -1081,7 +1142,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			if (a.array !== from) for (let o = 0; o < N; o++) for (let k = 0; k < a.itemSize; k++) a.array[o * a.itemSize + k] = from[order[o] * a.itemSize + k];
 			a.needsUpdate = true;
 			if (lists)
-				for (const [list, which] of /** @type {[Record<string, any>, number[]][]} */ ([[lists.most, lists.bare], [lists.some, lists.places], [lists.fine ?? lists.whole, lists.pieces ?? []]]))
+				for (const [list, which] of /** @type {[Record<string, any>, number[]][]} */ ([[lists.most, lists.bare], [lists.some, lists.places], [lists.fine ?? lists.whole, lists.pieces ?? []], [lists.near ?? lists.whole, lists.nearPieces ?? []]]))
 					if (list !== lists.whole) {
 						which.forEach((o, i) => { for (let k = 0; k < a.itemSize; k++) list[name].array[i * a.itemSize + k] = a.array[Math.floor(o) * a.itemSize + k]; });
 						list[name].needsUpdate = true;
@@ -1092,7 +1153,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	};
 	/** @param {number} many of all hairs @returns {number} how many of the list in use that is */
 	const inList = (many) => {
-		const now1 = geometry.attributes.aPlace, list = !lists || now1 === lists.whole.aPlace ? null : now1 === lists.fine?.aPlace ? (lists.pieces ?? null) : now1 === lists.all.aPlace ? lists.dry : now1 === lists.most.aPlace ? lists.bare : lists.places;
+		const now1 = geometry.attributes.aPlace, list = !lists || now1 === lists.whole.aPlace ? null : now1 === lists.fine?.aPlace ? (lists.pieces ?? null) : now1 === lists.near?.aPlace ? (lists.nearPieces ?? null) : now1 === lists.all.aPlace ? lists.dry : now1 === lists.most.aPlace ? lists.bare : lists.places;
 		if (!list) return many;
 		let [a, b] = [0, list.length];
 		while (a < b) {
@@ -1245,6 +1306,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			guides.lay = flat.rest;
 		}
 		combed = combing();
+		beside = null;
 		for (let i = 0; i < count; i++) guides.cut[i] *= snipped(trim[i]);
 		// a crop hardly moves, but its weight has laid it down: that is found once, in fine steps (hair is stiffer in those: half as much weight again), and is the shape it keeps to from then on
 		guides.settled = false;
@@ -1937,7 +1999,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	strands.onBeforeShadow = (/** @type {any} */ _renderer, /** @type {any} */ _object, /** @type {any} */ _camera, /** @type {any} */ shadowCamera) => {
 		light = shadowCamera;
 		picture ??= [geometry.instanceCount, u.hsView.value.x, u.hsSoft.value, u.hsTips.value];
-		geometry.instanceCount = seen() && !broken ? (geometry.attributes.aPlace === lists?.fine?.aPlace ? inList : (/** @type {number} */ x) => x)(sentAt(SHADOW_SHARE * u.hsFine.value.x, N, napes)) : 0;
+		geometry.instanceCount = seen() && !broken ? ([lists?.fine?.aPlace, lists?.near?.aPlace].includes(geometry.attributes.aPlace) ? inList : (/** @type {number} */ x) => x)(sentAt(SHADOW_SHARE * u.hsFine.value.x, N, napes)) : 0;
 		u.hsView.value.x = (-1.1 * SHADOW_SHARE) / Math.max(u.hsForm.value.x, 1e-6); // under 0: at every distance (hairShader.js)
 		u.hsSoft.value = u.hsTips.value = 0; // no hair is thinned for a soft edge there
 	};
@@ -1982,7 +2044,10 @@ export function growHair(mesh, holder, hair, tier, heads) {
 				// (other cuts than a crop: only their wet program knows a hair's place, so not before that one draws)
 				const soaked = u.hsWet.value >= (isSoaked ? SOAKED_UNTIL : SOAKED) && (crop || !dryNow) && (!fewDry || dryWaves === 0);
 				if (soaked && !crop && cutOf(hair) !== 'curly' && curled !== u.hsForm.value.z > 0 && geometry.attributes.aPlace === lists.whole.aPlace) clumped();
-				const list = renderer.isWebGPURenderer ? lists.whole : soaked && (crop || curled === u.hsForm.value.z > 0) ? lists.some : u.hsWet.value > 0 && (crop || !dryNow) ? lists.all : fineness > (pieces > 1 && !crop ? 0.5 : 0) && u.hsWet.value === 0 ? fineList() : lists.most;
+				const wide1 = (u.hsForm.value.x * u.hsView.value.x) / far;
+				isNear = pieces > 1 && !crop && !camera.isOrthographicCamera && wide1 > (isNear ? 2.2 : 2.6);
+				nearShade = isNear && u.hsWet.value === 0 && !renderer.isWebGPURenderer ? smooth(2.2, 3.2, wide1) * (1 - fineness) : 0;
+				const list = renderer.isWebGPURenderer ? lists.whole : soaked && (crop || curled === u.hsForm.value.z > 0) ? lists.some : u.hsWet.value > 0 && (crop || !dryNow) ? lists.all : fineness > (pieces > 1 && !crop ? 0.5 : 0) && u.hsWet.value === 0 ? fineList() : isNear && u.hsWet.value === 0 ? nearList() : lists.most;
 				isSoaked = list === lists.some && list !== lists.whole;
 				nextList = geometry.attributes.aPlace === list.aPlace ? null : list;
 			}
@@ -2065,6 +2130,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		/** (tests) hair of one cut told the shape of another */
 		mixed: () => another(hair, now),
 		/** (tests) the hairs of a fine head as they are sent, a part after the point = a piece */
+		nearForTest: () => (nearList(), { which: lists?.nearPieces ?? [], whole: lists?.most === lists?.whole ? N : (lists?.bare.length ?? 0) }),
 		piecesForTest: () => (fineList(), { all: N, which: lists?.pieces ?? [], whole: crop || lists?.most === lists?.whole ? N : (lists?.bare.length ?? 0) }),
 		write,
 		later,

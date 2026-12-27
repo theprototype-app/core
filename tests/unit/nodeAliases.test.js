@@ -12,6 +12,7 @@ const PINNED = {
 	thunder: 'lightning',
 	strike: 'lightning',
 	storm: 'setstorm',
+	restart: 'onrestart',
 	onthunder: 'onlightning',
 	onstrike: 'onlightning',
 	rotate: 'spin',

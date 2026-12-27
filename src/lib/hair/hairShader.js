@@ -1518,10 +1518,10 @@ void hsStrand() {
 #ifndef HS_APART
 	if (own2 > 0.0) {
 		// and shows from a place of its own on, no clear line on the forehead, and only little by little: thin and pale where it leaves the skin, or it is a bristle
-		float seen2 = smoothstep(0.0, 0.08 + 0.1 * fract(aRand.y * 5.3 + aRand.x * 31.7), gone / hsTall - 0.1 * fract(aRand.y * 17.9 + aRand.z * 3.3));
+		float seen2 = smoothstep(0.0, (1.0 - 0.5 * hsWet) * (0.08 + 0.1 * fract(aRand.y * 5.3 + aRand.x * 31.7)), gone / hsTall - 0.1 * fract(aRand.y * 17.9 + aRand.z * 3.3));
 		float fades2 = own2 / (1.0 - 0.6 * hsWet); // (soaked it turns less, but fades as much: dark dashes stood on the skin. By its colour alone: thinned, wet curls were pepper there)
 		width *= mix(1.0, seen2, own2 * (1.0 - hsWet));
-		hsF = max(hsF, mix(0.75, 0.88, hsWet) * fades2 * (1.0 - seen2));
+		hsF = max(hsF, mix(0.75, 0.88, hsWet) * fades2 * (1.0 - seen2) * smoothstep(0.12, 0.4, dot(up, toEye / far))); // (only with skin behind it: past the edge of the head it was a pale stub)
 	}
 #endif
 #ifdef HS_APART

@@ -973,20 +973,22 @@ function renderWith(g, built) {
  * seen with one more light). null = nothing is prepared here: the view is off, starting, being rebuilt, or prepares nothing.
  * @param {any} lit @returns {{ lights: any[], done: Promise<any>, drop: () => void } | null}
  */
-export function prepareLights(lit) {
+export function prepareLights(lit, around = (/** @type {() => any} */ f) => f()) {
 	const g = live;
 	if (!g?.built || g.failing || g.compiling || g.rebuilding || plain) return null;
 	/** @type {Promise<any>[]} */
 	const all = [];
 	try {
-		all.push(g.built.prepare(lit, lit));
-		const lines = g.lines?.prepareLights(g.built.camera, lit);
+		const first = g.built.prepare(lit, lit);
+		all.push(first);
+		// the lines' programs after the scene's, never beside them (see hairLines.prepareLights)
+		const lines = g.lines?.prepareLights(g.built.camera, lit, around, first);
 		if (lines) all.push(lines);
 	} catch {
 		// what could not be started is made by the first picture, as before
 	}
 	const node = g.r.lighting?.getNode?.(lit);
-	const done = Promise.allSettled(all);
+	const done = Promise.allSettled(all).then((res) => ({ failed: res.filter((x) => x.status === 'rejected').length }));
 	g.compiling = done; // leaving the view waits for it
 	void done.then(() => {
 		if (g.compiling === done) g.compiling = null;

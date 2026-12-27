@@ -470,32 +470,45 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 	}
 
 	/** light-add-freeze: each ready head's program once more, for the lights of `lit` (the scene seen with one more light: render/lightArrival.js), beside the
-	 * drawing. A new light is on the lines' layer at once, not 30 looks later: it is let into the pictures when this is done. @param {any} camera @param {any} lit
+	 * drawing. A new light is on the lines' layer at once, not 30 looks later: it is let into the pictures when this is done.
+	 * ONE AFTER THE OTHER, and after `after`: three keeps one state for what it prepares per renderer, so two preparations at once took each other's
+	 * (TypeError in _finishPreCompile, nothing was made, and every program was made in the first picture with the light: a stop of 0.4 to 1.2 s a
+	 * moment later). `around` = the caller's "the light counts in here" for each start.
+	 * @param {any} camera @param {any} lit @param {<T>(f: () => T) => T} [around] @param {Promise<any>} [after]
 	 * @returns {Promise<any> | null} null = nothing to make */
-	function prepareLights(camera, lit) {
+	function prepareLights(camera, lit, around = (f) => f(), after = Promise.resolve()) {
 		if (failed || gone || !programs || !renderer.compileAsync || renderer.preparesNothing) return null;
 		takeLights();
-		/** @type {Promise<any>[]} */
-		const all = [];
+		let chain = after.catch(() => {});
+		let any = false;
 		for (const [coat, head] of heads) {
 			if (!head.ready || coat.parent !== scene) continue;
+			any = true;
 			const done = () => {
 				if (!--head.again && !heads.has(coat)) head.leave?.(); // dropped meanwhile: it waited for this
 			};
 			head.again = (head.again ?? 0) + 1;
-			const back = forAtlas(camera);
-			try {
-				head.dots.visible = true;
-				renderer.setRenderTarget(head.atlas);
-				all.push(compileAsync(renderer, head.dots, camera, lit).then(done, done));
-			} catch {
-				done();
-			} finally {
-				head.dots.visible = false;
-				back();
-			}
+			chain = chain
+				.then(() => {
+					if (failed || gone || !heads.has(coat)) return null;
+					return around(() => {
+						const back = forAtlas(camera);
+						try {
+							head.dots.visible = true;
+							renderer.setRenderTarget(head.atlas);
+							return compileAsync(renderer, head.dots, camera, lit);
+						} finally {
+							head.dots.visible = false;
+							back();
+						}
+					});
+				})
+				.then(done, (/** @type {any} */ e) => {
+					done();
+					throw e;
+				});
 		}
-		return all.length ? Promise.all(all) : null;
+		return any ? chain : null;
 	}
 
 	/** which heads and lights there are, before each picture */

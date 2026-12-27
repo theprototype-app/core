@@ -28,7 +28,8 @@ export const ARRIVAL_MS = 4000;
 /** how long what was made for the stand-in is held after the light is in: the pictures have taken the programs over by then */
 const HOLD_AFTER_MS = 3000;
 
-/** @typedef {{ how: 'none' | 'skip' | 'normal' | 'cinematic', ready: boolean, ms: number, programs: number }} Arrival */
+/** @typedef {{ how: 'none' | 'skip' | 'normal' | 'cinematic', ready: boolean, ms: number, programs: number, failed: number }} Arrival
+ * `failed`: preparations that ended in an error (their programs are made by the first picture with the light, as before the hold) */
 
 /** e2e / debug: every arrival of this page, the newest last @type {Arrival[]} */
 const arrivals = [];
@@ -68,11 +69,13 @@ export async function lightArrives(light, gate, over = {}) {
 	const t0 = d.now();
 	const left = () => ARRIVAL_MS - (d.now() - t0);
 	/** @type {Arrival} */
-	const out = { how: 'none', ready: false, ms: 0, programs: 0 };
+	const out = { how: 'none', ready: false, ms: 0, programs: 0, failed: 0 };
+	let ended = false;
 	/** @type {(() => void) | null} */
 	let drop = null;
 	/** the light counts only inside `f` (synchronous) @template T @param {() => T} f @returns {T} */
 	const letIn = (f) => {
+		if (ended) return f(); // the light is in for good
 		gate.open = true;
 		try {
 			return f();
@@ -89,12 +92,15 @@ export async function lightArrives(light, gate, over = {}) {
 			if (inScene(light, scene) && !d.noHold()) {
 				const lit = Object.create(scene); // the same scene, read live; only what three keeps PER SCENE OBJECT is its own: the list of lights
 				lit.background = null; // (no backdrop of its own is made for it)
-				const made = letIn(() => view.prepareLights(lit));
+				const made = letIn(() => view.prepareLights(lit, letIn));
 				drop = made?.drop ?? null;
 				// taken with the light in it? else nothing useful is being made: let it in now
 				if (made?.lights.includes(light)) {
 					out.how = 'cinematic';
-					out.ready = await Promise.race([made.done.then(() => true), new Promise((r) => d.later(() => r(false), Math.max(0, left())))]);
+					out.ready = await Promise.race([
+						made.done.then((/** @type {any} */ res) => ((out.failed = res?.failed ?? 0), true)),
+						new Promise((r) => d.later(() => r(false), Math.max(0, left())))
+					]);
 				}
 			}
 		} else if (mode === 'off') {
@@ -113,6 +119,7 @@ export async function lightArrives(light, gate, over = {}) {
 	} catch {
 		// made by the first picture, as before
 	} finally {
+		ended = true;
 		gate.open = true;
 		out.ms = Math.round(d.now() - t0);
 		arrivals.push(out);

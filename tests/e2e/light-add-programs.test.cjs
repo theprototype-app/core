@@ -92,6 +92,7 @@ function rows(label, r, how) {
 	h.check(r.whileHeld > 0, `${label}: programs with the light are made while it is held (${r.whileHeld})`);
 	h.check(r.after === 0, `${label}: no program is made from the moment the light is let in (${r.after})`);
 	h.check(r.arrival?.how === how && r.arrival?.ready === true, `${label}: the arrival was a ${how} one and was ready in time: ${short(r.arrival)}`);
+	h.check((r.arrival?.failed ?? -1) === 0, `${label}: no preparation ended in an error (${r.arrival?.failed})`);
 	h.check(r.ownTest === false && r.drawnWith === true, `${label}: the hold is off the light again and the pictures take it`);
 	console.log(`   (${label}: let in after ${r.arriveMs} ms, longest stop ${r.longestStopMs} ms, after the let-in ${r.longestStopAfterMs} ms)`);
 }

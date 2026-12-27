@@ -1461,7 +1461,7 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
         let group = sceneObjects.getObjectByProperty('uuid', groupuuid)
         // light-add-freeze: a light another person or their AI just made (a `made` message, not a scene that arrives) is held
         // out of the drawing here too until its programs exist
-        if (object.made === true && mesh.isLight) holdLight(mesh);
+        if (object.made === true && /** @type {any} */ (mesh).isLight) holdLight(mesh);
         if (group) group.add(mesh)
         else sceneObjects.add(mesh);
     }

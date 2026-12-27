@@ -72,7 +72,7 @@ describe('the hold', () => {
 		const src = readFileSync('src/lib/commandsHandler.svelte.js', 'utf8');
 		const fn = src.slice(src.indexOf('async function applyCreateObject'));
 		// only a `made` message (a fresh light), only where the object is new here, before it enters the scene
-		expect(fn).toMatch(/if \(object\.made === true && mesh\.isLight\) holdLight\(mesh\);\s+if \(group\) group\.add\(mesh\)\s+else sceneObjects\.add\(mesh\);/);
+		expect(fn).toMatch(/if \(object\.made === true && \/\*\* @type \{any\} \*\/ \(mesh\)\.isLight\) holdLight\(mesh\);\s+if \(group\) group\.add\(mesh\)\s+else sceneObjects\.add\(mesh\);/);
 		expect(fn.match(/holdLight\(/g)?.length).toBe(1);
 	});
 	it('createLight holds every light it adds, not while a scene opens or a video is made, and always takes the hold off', () => {
@@ -166,8 +166,9 @@ describe('Cinematic view', () => {
 			dropped: 0,
 			lit: null,
 			finish: null,
-			prepareLights(lit) {
+			prepareLights(lit, around) {
 				v.lit = lit;
+				v.around = around;
 				v.own = { background: Object.prototype.hasOwnProperty.call(lit, 'background') ? lit.background : 'inherited', children: lit.children === w.scene.children };
 				if (o.nothing) return null;
 				return { lights: o.missed || !seen(w.light) ? [] : [w.light], done: new Promise((r) => (v.finish = r)), drop: () => v.dropped++ };
@@ -195,6 +196,22 @@ describe('Cinematic view', () => {
 		expect(v.dropped).toBe(0);
 		c.move(3000);
 		expect(v.dropped).toBe(1);
+	});
+	it('a later start of the preparation counts the light in too, and only for that start; after the end the light stays in', async () => {
+		const w = world();
+		const c = clock();
+		const v = view(w);
+		const p = lightArrives(w.light, w.gate, base(w, c, { mode: () => 'on', cinematic: async () => v }));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(seen(w.light)).toBe(false);
+		expect(v.around(() => seen(w.light))).toBe(true); // the hair lines' programs are started after the scene's
+		expect(seen(w.light)).toBe(false);
+		v.finish({ failed: 1 });
+		const res = await p;
+		expect(res).toMatchObject({ how: 'cinematic', ready: true, failed: 1 }); // a preparation that broke is said
+		expect(v.around(() => seen(w.light))).toBe(true);
+		expect(w.gate.open).toBe(true); // a late start does not take the light out again
 	});
 	it('rule 1: preparing longer than the limit lets the light in anyway', async () => {
 		const w = world();

@@ -244,7 +244,7 @@ function resolve(fit, pose) {
 		const t = M.tail[0], wag = T[t].clone().multiply(T[J[t].from].clone().invert()), some = new Quaternion().slerp(wag, M.shut.follow * shutBy);
 		for (const s of SIDE) T['WingTip' + s].premultiply(some);
 	}
-	return { T, move, miss, fan: pose.fan ?? 1 };
+	return { T, move, miss, fan: pose.fan ?? 1, drawn: pose.drawn ?? 0 };
 }
 
 /** between two resolved poses */
@@ -253,7 +253,7 @@ function mixed(a, b, k) {
 	if (k >= 1) return b;
 	const T = {};
 	for (const n in a.T) T[n] = a.T[n].clone().slerp(b.T[n], k);
-	return { T, move: a.move.clone().lerp(b.move, k), miss: max(a.miss, b.miss), fan: a.fan + (b.fan - a.fan) * k };
+	return { T, move: a.move.clone().lerp(b.move, k), miss: max(a.miss, b.miss), fan: a.fan + (b.fan - a.fan) * k, drawn: a.drawn + (b.drawn - a.drawn) * k };
 }
 
 /** both sides: the left turn as given, the right one mirrored */
@@ -292,20 +292,22 @@ function carried(loc, M, x) {
 /** the tail, shared along its bones */
 const tail = (loc, M, pitch, yaw = 0) => M.tail.forEach((b, i) => { loc[b] = qz(i ? pitch * 0.3 : pitch).multiply(qy(yaw / M.tail.length)); });
 
+/** in the air the legs are drawn up into the feathers of the belly, in leg heights (`drawn` of a pose, 0 .. 1): else each thigh hangs out under it like a ball */
+const DRAWN = new Vector3(0.02, 0.2, 0);
 /** legs in flight: they trail back along the belly, the feet shut under the tail (a knee drawn up pokes out of the belly) */
 function tuck(loc, k = 1) {
-	both(loc, 'LegUpper', qz(-0.5 * k));
-	both(loc, 'LegLower', qz(-0.9 * k));
-	both(loc, 'LegFoot', qz(-0.5 * k));
+	both(loc, 'LegUpper', qz(-0.75 * k));
+	both(loc, 'LegLower', qz(-0.22 * k));
+	both(loc, 'LegFoot', qz(-0.8 * k));
 	both(loc, 'LegToe', qz(-1.4 * k));
 }
 
 /** the legs hang back, nearly straight, as they left the ground (k = 0), and are drawn up under the tail (k = 1) */
 function trail(loc, k) {
 	const at = (a, b) => qz(a + (b - a) * k);
-	both(loc, 'LegUpper', at(-0.35, -0.5));
-	both(loc, 'LegLower', at(-0.25, -0.9));
-	both(loc, 'LegFoot', at(-0.6, -0.5));
+	both(loc, 'LegUpper', at(-0.8, -0.75));
+	both(loc, 'LegLower', at(0.2, -0.22));
+	both(loc, 'LegFoot', at(-0.6, -0.8));
 	both(loc, 'LegToe', qz(-1.4));
 }
 
@@ -431,7 +433,7 @@ function beat(M, f, amount = 1) {
 	head(loc, M, { pitch: -pitch, reach: 0.17 * sin(a - Math.PI / 2) * amount });
 	tail(loc, M, 0.05 - 0.09 * sin(a - 2.2));
 	// the body rises through the downstroke and sinks through the upstroke
-	return { loc, root: qz(pitch), move: new Vector3(0, air(M) + 0.055 * M.L * sin(a - Math.PI / 2) * amount, 0) };
+	return { loc, drawn: 1, root: qz(pitch), move: new Vector3(0, air(M) + 0.055 * M.L * sin(a - Math.PI / 2) * amount, 0) };
 }
 
 /** a beat takes longer on a larger bird. span in metres */
@@ -452,7 +454,7 @@ function soar(M, s) {
 	head(loc, M, { yaw: 0.25 * sin(TAU * s / 4 + 1), roll: -roll });
 	tail(loc, M, 0.03 * sin(TAU * s / 2), -0.14 * sin(TAU * s / 4 - 0.5));
 	loc[M.tail[0]]?.multiply(qx(-1.6 * roll)); // the tail twists into it
-	return { loc, root: qx(roll), move: new Vector3(0, air(M) + 0.01 * M.L * sin(TAU * s / 2), 0) };
+	return { loc, drawn: 1, root: qx(roll), move: new Vector3(0, air(M) + 0.01 * M.L * sin(TAU * s / 2), 0) };
 }
 
 function glide(M) {
@@ -509,7 +511,7 @@ function land(fit) {
 		tail(loc, M, 0.05 + 0.3 * ramp(t, 0.05, 0.3));
 		// sinking evenly, a little slower at the very end
 		const k = clamp(t / DOWN_AT, 0, 1);
-		const brake = { loc, root: qz(nose), move: new Vector3(0, air(M) * (1 - k) ** 1.25, 0) };
+		const brake = { loc, drawn: 1 - legs, root: qz(nose), move: new Vector3(0, air(M) * (1 - k) ** 1.25, 0) };
 		const p = stand(M), give = bump(t, DOWN_AT + 0.1, 0.2);
 		p.move.y = -0.22 * M.H * give;
 		tall(p, M, ramp(t, DOWN_AT + 0.15, seconds));
@@ -558,7 +560,7 @@ function clipList(fit, scale) {
 	const { M } = fit, time = beatTime(M.span * scale);
 	return [
 		idle(M),
-		gait(M, 'Walk', { hold: 1, up: 0.75, time: 0.8, reach: 0.52, lift: 0.22, fold: 0.7, duty: 0.62, lean: 0.03, bob: 0.03, sway: 0.045, roll: 0.04 }),
+		gait(M, 'Walk', { hold: 1, up: 0.75, time: 0.8, reach: 0.68, lift: 0.3, fold: 0.6, duty: 0.62, lean: 0.03, bob: 0.03, sway: 0.045, roll: 0.04, swing: 0.5, rest: -0.2, behind: 0.08 }),
 		gait(M, 'Run', { time: 0.36, hold: 0.15, reach: 0.9, lift: 0.32, quick: 0.8, off: 0.55, duty: 0.34, lean: 0.2, bob: 0.12, up: 0.9, fold: 0.75, low: 2.14, sway: 0.035, roll: 0.06, swing: 0.45, rest: -0.15, behind: 0.2, high: 0.08 }),
 		takeOff(fit, time), fly(M, time), glide(M), land(fit), peck(M)
 	];
@@ -577,14 +579,14 @@ export function birdClipsFor(fit, scale = 1, only) {
 	// from the frame back to each bone's own parent: local = (parent at rest)^-1 * (the maker's parent's turn)^-1 * turn * rest
 	const upQ = {};
 	for (const n of order) { upQ[n] = new Quaternion(); J[n].up.decompose(new Vector3(), upQ[n], new Vector3()); upQ[n].invert(); }
-	const rootUp = J.Root.up.clone().invert();
+	const rootUp = J.Root.up.clone().invert(), hipUp = SIDE.map((sd) => J['LegUpper' + sd].up.clone().invert());
 	const q = new Quaternion(), v = new Vector3();
 	const short = [];
 	const across = M.tail.length ? acrossOf(fit) : null;
 	const clips = made.map((c) => {
 		const frames = Math.round(c.seconds * c.fps), n = frames + 1;
 		const times = Float32Array.from({ length: n }, (_, i) => (i / frames) * c.seconds);
-		const rot = Object.fromEntries(order.map((b) => [b, new Float32Array(n * 4)])), pos = new Float32Array(n * 3), fan = new Float32Array(n), closed = new Float32Array(n);
+		const rot = Object.fromEntries(order.map((b) => [b, new Float32Array(n * 4)])), pos = new Float32Array(n * 3), fan = new Float32Array(n), leg = SIDE.map(() => new Float32Array(n * 3)), closed = new Float32Array(n);
 		let miss = 0;
 		for (let i = 0; i < n; i++) {
 			// a loop ends on its first key
@@ -600,11 +602,14 @@ export function birdClipsFor(fit, scale = 1, only) {
 				q.toArray(rot[b], i * 4);
 			}
 			v.copy(J.Root.p).add(r.move).applyMatrix4(rootUp).toArray(pos, i * 3);
+			SIDE.forEach((sd, e) => { const b = 'LegUpper' + sd; v.copy(J[b].p).addScaledVector(DRAWN, M.H * (r.drawn ?? 0)).applyMatrix4(hipUp[e]).toArray(leg[e], i * 3); });
 		}
 		if (miss > M.H * 0.08) short.push(c.name);
 		/** @type {any[]} */
 		const tracks = order.map((b) => ({ row: J[b].row, path: 'rotation', times, values: rot[b] }));
 		tracks.push({ row: J.Root.row, path: 'translation', times, values: pos });
+		// (always a track, as the fan below)
+		SIDE.forEach((sd, e) => tracks.push({ row: J['LegUpper' + sd].row, path: 'translation', times, values: leg[e] }));
 		// the tail's fan: its first bone gets narrower across the bird (always a track, or a blend would keep the last width)
 		if (across) tracks.push({ row: J[M.tail[0]].row, path: 'scale', times, values: Float32Array.from({ length: n * 3 }, (_, i) => across.s[i % 3] * (i % 3 === across.axis ? fan[Math.floor(i / 3)] : 1)) });
 		return { name: c.name, seconds: c.seconds, fps: c.fps, loop: c.loop, tracks, shapes: [{ name: SHUT_SHAPE, times, values: closed }] };

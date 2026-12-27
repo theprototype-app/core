@@ -222,6 +222,19 @@ describe('how it moves', () => {
 		expect(y('Land', 0) - stands).toBeGreaterThan(up);
 		expect(Math.abs(y('Land', last('Land')) - stands)).toBeLessThan(up * 0.05);
 	});
+	it('draws the legs up into the belly in the air, and has them back in place on the ground', () => {
+		const up = (n, i) => { const c = clip(n), t = c.tracks.find((q) => q.path === 'translation' && q.row === row('LegUpperL')).values, r = rows[row('LegUpperL')].t; return Math.hypot(t[i * 3] - r[0], t[i * 3 + 1] - r[1], t[i * 3 + 2] - r[2]) / fit.M.H; };
+		const last = (n) => clip(n).tracks[0].times.length - 1;
+		for (const [n, i] of [['Idle', 0], ['Walk', 9], ['Run', 9], ['Peck', 20], ['TakeOff', 0], ['Land', last('Land')]]) expect(up(n, i), n).toBeLessThan(1e-5);
+		for (const [n, i] of [['Fly', 5], ['Glide', 5], ['TakeOff', last('TakeOff')], ['Land', 0]]) expect(up(n, i), n).toBeGreaterThan(0.15);
+	});
+	it('in the walk the heel of the swinging leg bends backward, never forward', () => {
+		const c = clip('Walk');
+		for (let i = 0; i < c.tracks[0].times.length; i++) {
+			const { P } = posed(rows, c, i), [k, h, t] = ['LegLowerL', 'LegFootL', 'LegToeL'].map((n) => P[row(n)]);
+			expect((h.x - k.x) * (t.y - k.y) - (h.y - k.y) * (t.x - k.x), 'picture ' + i).toBeGreaterThan(-1e-6); // the heel lies behind the line from knee to toes
+		}
+	});
 	it('a larger bird beats its wings more slowly', () => {
 		expect(birdClipsFor(fit, 4).clips.find((c) => c.name === 'Fly').seconds).toBeGreaterThan(clip('Fly').seconds * 1.3);
 	});

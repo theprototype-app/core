@@ -464,7 +464,7 @@ function glide(M) {
 /** crouch, spring and the first beats, climbing nose up: the first down stroke starts as the feet leave; ends where Fly begins */
 const LEAVE = 0.36;
 /** the first beat down starts that long before the feet leave the ground: it lifts the bird */
-const EARLY = 0.09;
+const EARLY = 0.115;
 /** take off goes over into Fly within that time: both start a beat from the top there, so the wings never go back */
 const INTO = 0.08;
 function takeOff(fit, time) {
@@ -473,11 +473,11 @@ function takeOff(fit, time) {
 		const s = u * seconds, p = stand(M), down = bump(s, 0.17, 0.17), open = ramp(s, 0.1, LEAVE);
 		// up and off, feet and all, before the legs trail back: or the feet slide
 		const rise = 6 * M.H * max(0, s - LEAVE + 0.03);
-		p.move.y = -0.42 * M.H * down + rise;
+		p.move.y = -0.56 * M.H * down + rise;
 		p.feet.L = p.feet.R = { y: rise + 0.35 * M.H * ramp(s, LEAVE, LEAVE + 0.1), x: -0.7 * M.H * ramp(s, LEAVE + 0.02, LEAVE + 0.14), tarsus: 0.3 * down - 0.5 * ramp(s, LEAVE, LEAVE + 0.12), toe: -0.9 * ramp(s, LEAVE + 0.01, LEAVE + 0.09) }; // the ankle folds too
 		tall(p, M, 1, ramp(s, LEAVE - 0.14, LEAVE - 0.02));
-		p.root = qz(BREAST - 0.3 * down + (0.3 - BREAST) * ramp(s, 0.2, LEAVE));
-		head(p.loc, M, { pitch: -BREAST + 0.35 * down - (0.3 - BREAST) * ramp(s, 0.2, LEAVE) });
+		p.root = qz(BREAST - 0.5 * down + (0.3 - BREAST) * ramp(s, 0.2, LEAVE));
+		head(p.loc, M, { pitch: -BREAST + 0.55 * down - (0.3 - BREAST) * ramp(s, 0.2, LEAVE) });
 		for (const sd of SIDE) wing(p.loc, sd, M, { fold: 1 - open, raise: 0.6 * open });
 		p.fan = FAN + (1 - FAN) * open;
 		tail(p.loc, M, 0.3 * down);

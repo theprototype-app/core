@@ -1513,6 +1513,7 @@ void hsStrand() {
 	}
 #endif
 	hsGone = stay <= 0.0;
+	float hsFaint = 0.0;
 	bool whole1st = edge < 0.98; // skin is all round it
 	float handed = (whole1st ? min(abs(hsTips), 1.0) : max(0.0, abs(hsTips) - 1.0)) * smoothstep(0.3, 0.7, soak);
 #ifndef HS_APART
@@ -1593,6 +1594,14 @@ void hsStrand() {
 		hsF = max(hsF, 0.9 * (1.0 - width / max(least2, 1e-6)));
 		width = max(width, least2);
 	}
+#if ! defined( HS_APART ) && defined( HS_SEEN )
+	// the same over the crown, where hair is under it: a pixel wide, it goes over into the dark of what lies there
+	if (!fine && !loose && !isOrthographic && hsView.x > 0.0 && width > 0.0 && width < 0.95 * pixel) {
+		float over1 = aGuide.w * smoothstep(0.98, 1.0, edge) * (1.0 - firm) * (1.0 - smoothstep(0.0, 0.3, hsWet)), least3 = mix(width, 0.95 * pixel * smoothstep(0.0, 0.3, width / pixel), over1);
+		hsFaint = over1 * (1.0 - width / max(least3, 1e-6));
+		width = max(width, least3);
+	}
+#endif
 	if (near1) hsF *= 1.0 - smoothstep(0.15, 0.28, float(k) / hsView.y); // further on there is hair behind it: in the skin's colour it was a grey streak through coloured hair
 #endif
 	// the line and its sheen are a sixth of their lock wide, 2.5 to 7 pixels, thinner to both ends. A short one is thinner: on a forehead it was a stub
@@ -1652,9 +1661,13 @@ void hsStrand() {
 	// on the crown of dry short hair every root lies between the ends of others: dark, they cut the hair into shingles
 	float among = 0.95 * crown;
 	if (!fine) under = min(clamp(mix(under, 0.7, among) * hsShapeShade(t, firm), 0.0, 1.0), mix(mix(0.36, 0.7, among), 1.0, rise)); // 0.36: as dark as the scalp it comes from
+#if ! defined( HS_APART ) && defined( HS_SEEN )
+	if (bed) under = max(under, 0.55 * aGuide.w * (1.0 - hsWet) * (1.0 - firm) * smoothstep(0.02, 0.15, t)); // dry, the lowest hair of the crown is dark brown: black, it was a net of stitches between the locks
+#endif
 	under = max(under, 0.7 * veil); // the curtain behind soaked locks is dark hair, not a black slit
 	if (!fine) under = max(under, (1.0 - hsWet) * (1.0 - firm) * smoothstep(0.35, 0.9, aRoot.w)); // short hair at a nape has nothing over it that shades it: it was a dark belt
 	HS_S(if (!fine) under *= 1.0 - 0.32 * back1 * smoothstep(0.34, 0.54, dot(hsBelow.xyz, p) + hsBelow.w);) // as light as the short ones where it ends among them
+	under *= 1.0 - 0.6 * hsFaint;
 	hsK = vec4(shown, position.x * 2.0, under, mix(px / sqrt(keep), width / pixel, hsThread > 0.5 ? carry : 0.0));
 #ifdef HS_FEW
 	if (fine && aRoot.w > 0.0) hsK.z *= mix(0.62, 1.0, smoothstep(0.05, 0.5, aGuide.w)); // right under the long ends they are in their shade: lit in full they were bright flecks

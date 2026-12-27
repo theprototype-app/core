@@ -10,6 +10,7 @@ import {
 	pickLevel,
 	pickSkinLevel,
 	SKIN_RATIOS,
+	SKIN_MIN_TRIANGLES,
 	geometrySignature
 } from './lodCore';
 
@@ -527,7 +528,7 @@ function requestLevels(entry) {
  */
 function registerMesh(mesh, opts, explicit, owner) {
 	if (whyNot(mesh, explicit)) return false;
-	const o = normalizeLodOptions({ ...(explicit ? { minTriangles: EXPLICIT_MIN_TRIANGLES } : {}), ...opts });
+	const o = normalizeLodOptions({ ...(explicit ? { minTriangles: EXPLICIT_MIN_TRIANGLES } : mesh.isSkinnedMesh ? { minTriangles: SKIN_MIN_TRIANGLES } : {}), ...opts });
 	if (trianglesOf(mesh.geometry) < o.minTriangles || !o.ratios.length) return false;
 	const existing = entries.get(mesh);
 	if (existing) {

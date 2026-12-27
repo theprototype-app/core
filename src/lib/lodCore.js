@@ -118,6 +118,8 @@ export function pickLevel(distance, radius, edges, bias, current, hysteresis) {
 
 /** the share of its triangles each coarser skin keeps */
 export const SKIN_RATIOS = Object.freeze([0.5, 0.25, 0.12, 0.06]);
+/** a rigged mesh gets levels from this many triangles on: eyes, lids, claws and whiskers are a mesh each */
+export const SKIN_MIN_TRIANGLES = 600;
 /** how many pixels a coarser skin may be off. Less than half: a bent joint is up to twice as far off as the pose it was made in */
 export const SKIN_PIXELS = 0.4;
 

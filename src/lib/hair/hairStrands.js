@@ -722,6 +722,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			on.hrMapAt.value.z = dry1 > 1e-4 ? light(inWater(q1, u.hsWet.value, isShort(), q1)) / dry1 : 1;
 			u.hsMap.value = on.hrMap.value;
 			u.hsMapAt.value.copy(on.hrMapAt.value);
+			u.hsMapAt.value.y = u.hsLockWide.value / Math.max(1e-6, on.hrMapAt.value.y * on.hrSpan.value.y); // half a lock, seen from the middle of the head
 			waysOf(on, on.hrMapAt.value.y, handsOf);
 			onHead();
 		}

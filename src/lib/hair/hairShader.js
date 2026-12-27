@@ -15,7 +15,7 @@
 
 // @ts-ignore - no bundled three type declarations (project-wide)
 import { ShaderChunk } from 'three';
-import { HAND_BODY, HAND_VARY, handOut, MAP_READ, MAP_SCALP, MAP_STRAND } from './hairMapShader.js';
+import { HAND_BODY, HAND_TOP, HAND_VARY, handOut, MAP_READ, MAP_SCALP, MAP_STRAND } from './hairMapShader.js';
 
 export const HAIR_DECL = /* glsl */ `
 uniform vec3 hrDown;
@@ -1762,6 +1762,9 @@ export function phoneVertex(source, { wet = false, sleek = false, few = false, s
 	hsCounted(hsP, hsN);
 	vHsSky = hsSkyAt(hsP, normalize(hsT), normalize(hsN), hsK.x, aRand.y, abs(hsLong));
 	material.diffuseColor = hmOn(diffuse, hsHand(hsK.x, 1.0 - smoothstep(0.4, 0.75, abs(hsLong)), aBlend.z < -0.5 && aRoot.w <= 0.0));
+	#ifdef HS_HAND
+	${HAND_TOP}
+	#endif
 	${body}
 	// the strongest light has a count of its own; without one, as from above
 	float hits = hsOwn(mix(hsMix(hsCountTurn * vec3(0.0, 1.0, 0.0)), vHsUp.w, hsLight[0].w)) * mix(0.65 + 0.7 * vHsR.y, 1.0, hrWet);

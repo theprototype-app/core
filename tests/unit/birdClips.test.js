@@ -21,7 +21,7 @@ function rowsOf(p = BIRD, turn = 0) {
 /** where every row is at key i of a clip, in the model's parent space */
 function posed(rows, clip, i) {
 	const q = rows.map((r) => new Quaternion().fromArray(r.q)), t = rows.map((r) => new Vector3().fromArray(r.t));
-	for (const k of clip.tracks) (k.path === 'rotation' ? q[k.row] : t[k.row]).fromArray(k.values, i * (k.path === 'rotation' ? 4 : 3));
+	for (const k of clip.tracks) if (k.path !== 'scale') (k.path === 'rotation' ? q[k.row] : t[k.row]).fromArray(k.values, i * (k.path === 'rotation' ? 4 : 3));
 	const P = [], Q = [];
 	rows.forEach((r, j) => { if (r.parent < 0) { P[j] = t[j].clone(); Q[j] = q[j].clone(); } else { P[j] = t[j].clone().applyQuaternion(Q[r.parent]).add(P[r.parent]); Q[j] = Q[r.parent].clone().multiply(q[j]); } });
 	return { P, Q };
@@ -39,6 +39,13 @@ describe('a bird that fits', () => {
 		expect(fitBird(rows.filter((r) => r.name !== 'LegFootL').map((r) => ({ ...r }))).error).toMatch(/missing bones: LegFootL/);
 		const swapped = rows.map((r) => ({ ...r, name: r.name.replace(/^(Wing\w+)([LR])$/, (_, a, s) => a + (s === 'L' ? 'R' : 'L')) }));
 		expect(fitBird(swapped).error).toMatch(/left and right wings are swapped/);
+	});
+	it('shuts the tail fan with the wings and opens it in the air, in every clip', () => {
+		const width = (n, i) => { const t = clip(n).tracks.filter((k) => k.path === 'scale'); expect(t.length).toBe(1); expect(t[0].row).toBe(row('Tail1')); return Math.min(...t[0].values.slice(i * 3, i * 3 + 3)); };
+		for (const n of ['Idle', 'Walk', 'Run', 'Peck']) expect(width(n, 0)).toBeCloseTo(0.5, 5);
+		for (const n of ['Fly', 'Glide']) expect(width(n, 0)).toBeCloseTo(1, 5);
+		const last = (n) => clip(n).tracks[0].times.length - 1;
+		expect([width('TakeOff', 0), width('TakeOff', last('TakeOff')), width('Land', 0), width('Land', last('Land'))].map((v) => Math.round(v * 100))).toEqual([50, 100, 100, 50]);
 	});
 	it('makes eight clips and states that the app takes as they are', () => {
 		expect(made.clips.map((c) => c.name)).toEqual(['Idle', 'Walk', 'Run', 'TakeOff', 'Fly', 'Glide', 'Land', 'Peck']);
@@ -68,14 +75,16 @@ describe('the folded wing', () => {
 				// the wrist in front of the elbow, the hand (or its tip) behind the wrist and not under the tail
 				expect(at(P, 'WingHand' + s).x).toBeGreaterThan(at(P, 'WingLower' + s).x + 0.05);
 				expect(at(P, 'WingTip' + s).x).toBeLessThan(at(P, 'WingHand' + s).x - 0.1);
-				// a little under the tail's root joint, so that its feathers, which stand up from it, end level with the back
-				// (measured in the body's own frame: a run leans it forward)
-				const up = (a, b) => at(P, a).clone().sub(at(P, b)).applyQuaternion(Q[row('Hips')].clone().invert()).y;
-				expect(up('WingTip' + s, 'Tail1')).toBeLessThan(0);
-				expect(up('WingTip' + s, 'Tail1')).toBeGreaterThan(-0.3 * H);
-				expect(up('WingTip' + s, 'WingHand' + s)).toBeGreaterThan(-0.02);
-				// the hand lies along the flank too, its top side out (laid flat its feathers reach into the rump)
-				expect(side(Q, 'WingHand' + s).z * out).toBeGreaterThan(0.6);
+				// the wrist beside the breast, well over the belly; the hand flat over the rump, the tips over the tail and crossed
+				// (in the body's own frame: a run leans it forward)
+				const turn = Q[row('Hips')].clone().invert(), from = (a, b) => at(P, a).clone().sub(at(P, b)).applyQuaternion(turn);
+				expect(from('WingHand' + s, 'Hips').y).toBeGreaterThan(-0.35 * H);
+				expect(side(Q, 'WingHand' + s).clone().applyQuaternion(turn).y).toBeGreaterThan(0.6);
+				const hand = from('WingTip' + s, 'WingHand' + s).multiplyScalar(1 / 0.42).add(from('WingHand' + s, 'Tail1')); // the end of the wing
+				expect(hand.y).toBeGreaterThan(-0.1 * H);
+				expect(hand.y).toBeLessThan(0.45 * H);
+				expect(hand.z * out).toBeLessThan(0.02);
+				expect(hand.z * out).toBeGreaterThan(-0.05);
 			}
 			expect(Math.abs(at(P, 'WingHandL').y - at(P, 'WingHandR').y)).toBeLessThan(0.03 * H + (n === 'Idle' || n === 'Peck' ? 0 : 0.05 * H));
 		}
@@ -137,7 +146,7 @@ describe('how it moves', () => {
 		for (const n of ['Walk', 'Run']) {
 			const c = clip(n), keys = c.tracks[0].times.length - 1, toe = row('LegToeL'), P = Array.from({ length: keys }, (_, i) => posed(rows, c, i).P[toe]);
 			const low = Math.min(...P.map((p) => p.y)), down = P.map((p) => p.y < low + 1e-4);
-			expect(down.filter(Boolean).length).toBeGreaterThan(keys * 0.4);
+			expect(down.filter(Boolean).length).toBeGreaterThan(keys * (n === 'Run' ? 0.33 : 0.4)); // the run has both feet off the ground for a moment
 			const steps = [];
 			for (let i = 0; i < keys; i++) if (down[i] && down[(i + 1) % keys]) steps.push(P[(i + 1) % keys].x - P[i].x);
 			const mean = steps.reduce((a, b) => a + b, 0) / steps.length;

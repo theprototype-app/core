@@ -2,6 +2,7 @@
 // the worker gets, what it gives back, and what is refused before it starts. No three, no scene.
 import { describe, expect, it } from 'vitest';
 import { areaOf, boneListOf, looseParts, mouthOf, normalizeBones, toLocalBones, usesBody, MAX_LIMITS } from '../../src/lib/rig/bonesCore.js';
+import { DARK } from '../../src/lib/rig/mouthCut.js';
 import { bodyJob, bodyTooBig, MAX_BODY_VERTICES } from '../../src/lib/rig/bodyJob.js';
 
 /** a closed tube along +x from 0 to `long`, radius r: one skin, no slit @param {number} long @param {number} r */
@@ -136,6 +137,22 @@ describe('bones step: the mouth cut', () => {
 		expect(lips.filter((q) => q.y < 0).every((q) => q.w > 0.9)).toBe(true);
 		expect(lips.filter((q) => q.y > 0).every((q) => q.w < 0.1)).toBe(true);
 		expect(lips.length).toBeGreaterThan(3);
+	});
+	it('nothing red lies near the lips, and in front the lining turns back into the head', () => {
+		// a snout with a round front: there the way from the lip to the middle line is next to nothing
+		const round = () => { const t = tube(2, 0.2, 81, 48), P = t.positions; for (let i = 0; i < P.length; i += 3) { const k = Math.sqrt(Math.max(0, 1 - Math.max(0, (P[i] - 1.7) / 0.3) ** 2)); P[i + 1] *= k; P[i + 2] *= k; } return t; };
+		for (const chin of [undefined, [1.9, -0.1, 0]]) {
+			const m = mouthOf({ ...mouth, chin }, listed([HEAD, JAW]));
+			if ('error' in m) throw new Error(m.error);
+			const L = /** @type {any} */ (bodyJob({ parts: [part(round())], bones: m.bones, mouth: m.mouth }).lining), P = L.attributes.position.array, C = L.attributes.color.array, rows = 7, n = P.length / 3;
+			const at = (/** @type {number} */ i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], lips = Array.from({ length: n / rows }, (_, i) => at(i * rows)), half = Math.max(...lips.map((q) => Math.abs(q[2])));
+			let red = 0, near = Infinity;
+			for (let i = 0; i < n; i++) if (C[i * 3] > 0.06) { red++; const p = at(i); for (const q of lips) near = Math.min(near, Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])); }
+			expect(red).toBeGreaterThan(50); // an open mouth is still red inside
+			expect(near).toBeGreaterThan(half * DARK * 0.95);
+			// every row ends well inside, also those that start at the very front
+			for (let i = 0; i < n; i += rows) if (P[i * 3] > 1.4) { const a = at(i), b = at(i + rows - 1); expect(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])).toBeGreaterThan(half * 0.5); }
+		}
 	});
 	it('point data that rides along (a shape key) is given to every point the cut makes', () => {
 		const m = mouthOf(mouth, listed([HEAD, JAW]));

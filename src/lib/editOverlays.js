@@ -165,6 +165,21 @@ export function stripEditOverlays(root) {
 	return doomed.length;
 }
 
+/** overlays their mesh edit is done with: a park must not put one back @type {WeakSet<object>} */
+const retired = new WeakSet();
+
+/**
+ * Take a live overlay off for good (the wire was rebuilt, or the edit session ended). Always through here: during a
+ * save the overlay is parked, so it has no parent to be removed from, and the end of the save would put the old wire
+ * back beside the new one, where nothing owns it any more.
+ * @param {any} node
+ */
+export function retireEditOverlay(node) {
+	if (!node) return;
+	retired.add(node);
+	node.parent?.remove(node);
+}
+
 /**
  * Detach the LIVE overlays for the duration of a serialize and return an
  * idempotent restore — the `parkAnimatedAtBase` contract, and called from it.
@@ -195,7 +210,7 @@ export function parkEditOverlays(root) {
 		if (restored) return;
 		restored = true;
 		parkedDepth = Math.max(0, parkedDepth - 1);
-		for (const entry of parked) entry.parent.add(entry.node);
+		for (const entry of parked) if (!retired.has(entry.node)) entry.parent.add(entry.node);
 		for (const { node, mask } of masks) {
 			node.layers.mask = mask;
 			for (const [layer, members] of outlineMembers) if (!members.has(node)) node.layers.disable(layer);

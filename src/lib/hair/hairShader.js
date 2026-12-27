@@ -1224,6 +1224,16 @@ void hsStrand() {
 	off *= mix(drawn, max(pull + (1.0 - pull) * (1.0 - smoothstep(0.0, 1.0, t)), 1.0 - bent * reach / max(length(off), 1e-5)), bundle);
 	off = mix(off, loose1, veil);
 	vec3 p = start + way0 + off + toLock * pull + up * puff * (1.0 - exp(-5.0 * t)) * (1.0 - 0.35 * t);
+#ifndef HS_APART
+	// a dry hairline is no rake: each hair leaves the skin at an angle of its own and swings back into its lock, so some cross
+	float own2 = fine ? 0.0 : (1.0 - smoothstep(0.6, 1.0, edge)) * (1.0 - smoothstep(0.0, 0.3, hsWet)) * (1.0 - smoothstep(0.8, 1.6, aRoot.w)), luck2 = fract(aRand.x * 41.3 + aRand.z * 7.1) * 2.0 - 1.0;
+	if (own2 > 0.0) {
+		vec3 beside2 = normalize(cross(up, T) + vec3(1e-6));
+		float back2 = gone / (0.07 * hsTall), turn2 = 0.45 * own2 * luck2 * exp(-back2);
+		p += beside2 * turn2 * gone;
+		T = normalize(T + beside2 * turn2 * (1.0 - back2));
+	}
+#endif
 	// no two spikes stand alike
 	p += (M * vec3(sin(aRand.y * 91.0), 0.4 * sin(aRand.y * 57.0), cos(aRand.y * 91.0))) / max(length(M[0]), 1e-5) * reach * 0.36 * t * (0.55 + 0.6 * t) * firm;
 	// and each is a few smaller ones that part toward their points, not one flat blade
@@ -1484,6 +1494,9 @@ void hsStrand() {
 	// the whole head). Not at a parting: there it leaves a bald strip
 	float solid1 = width;
 	if (!fine) width *= mix(1.0, smoothstep(0.0, 0.7, rise), (1.0 - smoothstep(0.8, 1.0, edge)) * (1.0 - 0.7 * hsWet));
+#ifndef HS_APART
+	if (own2 > 0.0) width *= mix(1.0, smoothstep(0.0, 0.05, gone / hsTall - 0.09 * fract(aRand.y * 17.9 + aRand.z * 3.3)), own2); // and shows from a place of its own on: no clear line on the forehead
+#endif
 #ifdef HS_APART
 	// from near, under a pixel wide it was a row of dashes: it stays a pixel wide there and goes over into the skin instead
 	float dark1 = smoothstep(0.29, 0.36, dot(hsBelow.xyz, start) + hsBelow.w), bare1 = (1.0 - smoothstep(0.3, 0.8, edge)) * (1.0 - dark1), least1 = mix(min(solid1, 0.95 * pixel), 0.95 * pixel, bare1 * step(1e-6, solid1)) * step(1e-6, blade); // (on bare skin it leaves by its colour alone: narrower it was dots)

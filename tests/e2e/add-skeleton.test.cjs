@@ -201,8 +201,8 @@ h.run(async () => {
 	h.check(kept8.wing === true && kept8.bones > 20 && kept8.graph && kept8.leg === '', '8. wing bones and movements stay: ' + short(kept8));
 	h.check(short(await steps(page)) === short([...steps8, 'Add skeleton']), '8. one step to undo');
 	await h.eventually(() => facts(B.page, gull), (f) => f?.bones === kept8.bones && f.graph && f.wing, '8. the second person has both', 60000);
-	// the shut wings and the thighs have shapes of their own on the skin: on while it stands, for both
-	const stands = (f) => f?.shapes?.WingsShut === 1 && f.shapes.ThighForwardL === 0 && f.shapes.ThighForwardR === 0;
+	// the shut wings have a shape of their own on the skin: on while it stands, for both
+	const stands = (f) => f?.shapes?.WingsShut === 1;
 	for (const [p, who] of [[page, 'this person'], [B.page, 'the second person']]) await h.eventually(() => facts(p, gull), stands, '8. the wings lie shut for ' + who, 20000);
 	await page.evaluate(() => window.__tp.test.v1.history.undo());
 	for (const [p, who] of [[page, 'this person'], [B.page, 'the second person']]) await h.eventually(() => facts(p, gull), (f) => f?.bones === 0 && !f.shapes, '8. undo takes bones and shapes away for ' + who, 30000);

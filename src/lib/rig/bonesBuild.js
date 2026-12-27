@@ -285,7 +285,7 @@ export async function createBones(args, opts = {}) {
 	/** @type {any} */
 	let parsed;
 	try {
-		// a bird's shut wings and swung thighs need shapes of their own on the skin (worked out only for a bird)
+		// a bird's shut wings need a shape of their own on the skin (worked out only for a bird)
 		const { birdShapes, withShapes } = isBirdRig(bones) ? await import('./birdShapes.js') : /** @type {any} */ ({});
 		const shapes = birdShapes?.(rig);
 		bytes = await rigToGlb(rig, shapeClipsOf(uuid));

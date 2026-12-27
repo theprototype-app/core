@@ -1,14 +1,16 @@
-// A BIRD'S CORRECTED SHAPES (LAZY: only when a bird gets its bones). Three stiff plates turned by bones cannot lie on a
+// A BIRD'S CORRECTED SHAPE (LAZY: only when a bird gets its bones). Three stiff plates turned by bones cannot lie on a
 // round body: they stand off it, cross and tear. So the skin gets a shape for the wing as it lies shut, an ordinary shape key
-// (morph target) stored at rest, and one per leg for the thigh swung forward. The bird's clips carry their strength as tracks, so the file, the
-// mixer, a save and a second person treat them like any other shape: nothing new runs per picture.
+// (morph target) stored at rest. The bird's clips carry its strength as a track, so the file, the
+// mixer, a save and a second person treat it like any other shape: nothing new runs per picture.
 //
-// How they are worked out: the body is unrolled about its long axis, a point = (x along it, angle from the back, radius). The wing
+// It leaves the legs alone: a shape for the thigh swung forward was tried too, and tore the skin at the hip whenever the leg bent.
+//
+// How it is worked out: the body is unrolled about its long axis, a point = (x along it, angle from the back, radius). The wing
 // keeps x and angle and gets its HEIGHT from the body's own smooth surface, in thin layers: hand, forearm, upper arm.
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
 import { HALF_OF } from './halfMark.js';
-import { fitBird, birdClipsFor, HIP_SHAPES, SHUT_SHAPE } from '../tpanim/birdClips.js';
+import { fitBird, birdClipsFor, SHUT_SHAPE } from '../tpanim/birdClips.js';
 
 const { PI, atan2, cos, sin, hypot, min, max, floor, round } = Math;
 const clamp = (/** @type {number} */ x, /** @type {number} */ a, /** @type {number} */ b) => min(b, max(a, x));
@@ -76,7 +78,7 @@ function unroll({ X, held, count: n, axis, middle, cm }, skip, rounds) {
 		full = new Uint8Array(NX * NA);
 	for (let i = 0; i < n; i++) {
 		if (skip(i)) continue;
-		const [px, t, R] = flat(held, i), // (stray weight of a wing or a leg pulls no dent into it)
+		const [px, t, R] = flat(held, i), // (stray weight of a wing pulls no dent into it)
 			k = round(clamp(gx(px), 0, NX - 1)) * NA + (round(ga(t)) % NA);
 		f[k] = full[k] ? max(f[k], R) : R;
 		full[k] = 1;
@@ -133,46 +135,13 @@ function relax(V, times, on, near) {
 /**
  * A bird in one pose, points at the same place counted once: x forward, y up, z to its right.
  * @typedef {{X: Float32Array, held: Float32Array, count: number, near: ReturnType<typeof neighbours>, share: Record<string, Float32Array>, side: Float32Array, up: Float32Array, axis: number[][], middle: number, cm: number}} Body
- *   held = where a point would be if only the body's bones held it (a point with none of them: X), share = weight per kind of bone, side = -1 on the left wing's bones .. 1 on the right one's, up > 0 = the top side at rest
+ *   held = where a point would be if the wing's bones did not hold it (a point with no others: X), share = weight per kind of bone, side = -1 on the left wing's bones .. 1 on the right one's, up > 0 = the top side at rest
  */
-
-/** the thigh swung forward: the flank lies smooth over it and the bare knee stays under the feathers, as in a real bird @param {Body} b @param {number} s -1 left, 1 right */
-function layHip(b, s) {
-	const { count: n, share: { T, L }, cm } = b;
-	const { x, angle, r, surface, put } = unroll(b, (i) => T[i] + L[i] + b.share.U[i] + b.share.F[i] + b.share.H[i] > 0.1 || b.share.N[i] > 0.6, 200);
-	const on = new Float32Array(n), R = r.slice(), px = x.slice(), t = angle.slice(), to = b.X.slice();
-	const skin = (/** @type {number} */ i) => surface(x[i], angle[i]);
-	// where the skin turns inward along the thigh there is a pit: its rim is drawn together at its middle, so it shuts
-	const rim = (/** @type {number} */ i) => ramp(T[i] + L[i], 0.1, 0.38) * (1 - ramp(r[i] - skin(i), 1.5 * cm, 3.5 * cm));
-	let mx = 0, mt = 0, m = 0;
-	for (let i = 0; i < n; i++) {
-		if (!(T[i] + L[i] > 0.01) || s * angle[i] < 0.2) continue;
-		on[i] = 1;
-		if (T[i] + L[i] > 0.75) continue;
-		const w = rim(i);
-		mx += w * x[i];
-		mt += w * angle[i];
-		m += w;
-	}
-	if (!(m > 0)) return { to, on };
-	for (let i = 0; i < n; i++) {
-		if (!on[i]) continue;
-		const leg = T[i] + L[i], body = skin(i), free = ramp(r[i] - body, 1.5 * cm, 3.5 * cm), bare = ramp(leg, 0.2, 0.4), pull = 0.97 * rim(i) * (1 - ramp(leg, 0.8, 0.95));
-		px[i] = mix(x[i], mx / m, pull);
-		t[i] = mix(angle[i], mt / m, pull);
-		// skin of the flank comes up to the surface, a little under it where the wing lies; the leg itself goes under it, up to where it leaves the body
-		const flank = surface(px[i], t[i]) - 1.1 * cm * (1 - ramp(s * t[i], 104 * DEG, 126 * DEG));
-		R[i] = mix(max(min(r[i], flank + 0.2 * cm), flank), mix(min(r[i], flank - 1.2 * cm), r[i], free), bare);
-	}
-	for (const V of [R, px, t]) relax(V, 4, on, b.near);
-	for (let i = 0; i < n; i++) if (on[i]) put(to, i, px[i], t[i], R[i], ramp(T[i] + L[i], 0.01, 0.2), b.X);
-	return { to, on };
-}
 
 /** the points of a shut wing laid on the body @param {Body} b */
 function layWings(b) {
 	const { X, count: n, near, share, side, up, cm } = b;
-	const { U, F, H, L, N } = share;
+	const { U, F, H, L, N, T: thigh } = share;
 	const wing = U.map((u, i) => u + F[i] + H[i]);
 	const { x, angle, gx, surface, put } = unroll(b, (i) => wing[i] + L[i] > 0.3 || N[i] > 0.6, 400);
 	const xs = x.filter((_, i) => wing[i] > 0.8).sort();
@@ -246,9 +215,17 @@ function layWings(b) {
 	relax(T, 24, wing, near);
 	relax(X2, 14, wing, near);
 	relax(h, 6, wing, near);
-	const to = X.slice();
+	const to = X.slice(),
+		from = X.slice();
 	for (let i = 0; i < n; i++) {
-		if (wing[i] > 0.01) put(to, i, X2[i], T[i], surface(X2[i], T[i]) + h[i], ramp(wing[i], 0.15, 0.4) * smooth((2 * Math.abs(side[i])) / wing[i]), b.held); // (what is more body than wing goes where the body alone holds it)
+		const w = wing[i],
+			free = 1 - ramp(L[i] + thigh[i], 0.02, 0.2); // (skin of a leg is never moved: it would tear as the leg bends)
+		if (!(w > 0.01) || !free) continue;
+		// skin of flank and breast that is more body than wing stays where the bones put it; only where the wing pulls it far out of form it goes back to where the other bones hold it
+		const pull = Math.hypot(b.held[i * 3] - X[i * 3], b.held[i * 3 + 1] - X[i * 3 + 1], b.held[i * 3 + 2] - X[i * 3 + 2]) * (1 - ramp(w, 0.15, 0.4)),
+			far = max(ramp(pull, 2.5 * cm, 5 * cm), (1 - ramp(Math.abs(angle[i]), 60 * DEG, 85 * DEG)) * (1 - ramp(along(i), 0.5, 0.75))); // (always on the rump: the wing lifts it)
+		for (let e = i * 3; e < i * 3 + 3; e++) from[e] = mix(X[e], b.held[e], far * free);
+		put(to, i, X2[i], T[i], surface(X2[i], T[i]) + h[i], ramp(w, 0.15, 0.4) * smooth((2 * Math.abs(side[i])) / w) * free, from);
 	}
 	return { to, on: wing };
 }
@@ -286,7 +263,7 @@ function looks(P, tris) {
 
 /**
  * The shapes for a built rig (bonesRig.js buildRig): what to add to the skin AT REST so that the bones lay it right: the shut
- * wings, and each thigh swung forward. null = not a bird, or a body they do not fit. The rig stands at rest again afterwards.
+ * wings. null = not a bird, or a body they do not fit. The rig stands at rest again afterwards.
  * @param {{parts: any[], skeleton: any}} rig @returns {Shape[] | null}
  */
 export function birdShapes(rig) {
@@ -295,7 +272,7 @@ export function birdShapes(rig) {
 	const rows = bones.map((/** @type {any} */ b) => ({ name: b.name, parent: bones.indexOf(b.parent), t: b.position.toArray(), q: b.quaternion.toArray(), s: b.scale.toArray() }));
 	const fit = fitBird(rows);
 	if ('error' in fit || rig.parts.some((p) => p.morphTargetInfluences?.length)) return null; // (a model's own shapes keep their places)
-	const [idle, run] = birdClipsFor(fit, 1, ['Idle', 'Run']).clips;
+	const [idle] = birdClipsFor(fit, 1, ['Idle']).clips;
 	const names = all.map((/** @type {any} */ b) => b.userData[HALF_OF] ?? b.name),
 		kinds = names.map(kindOf);
 
@@ -375,7 +352,7 @@ export function birdShapes(rig) {
 			for (let e = j * 4; e < j * 4 + 4; e++) {
 				const much = skinWeight[e];
 				if (!(much > 0)) continue;
-				const m = turned[skinIndex[e]].elements, body = !'UFHTL'.includes(kinds[skinIndex[e]]);
+				const m = turned[skinIndex[e]].elements, body = !'UFH'.includes(kinds[skinIndex[e]]);
 				if (body) bodily += much;
 				for (let c = 0; c < 3; c++) {
 					const q = much * (m[c] * x + m[c + 4] * y + m[c + 8] * z + m[c + 12]);
@@ -431,12 +408,6 @@ export function birdShapes(rig) {
 	const shut = pose(idle, 0);
 	/** @type {Shape[]} */
 	const out = [{ name: SHUT_SHAPE, parts: atRest(shut, layWings(shut.body)) }];
-	HIP_SHAPES.forEach((name, k) => {
-		const most = /** @type {any} */ (run.shapes.find((/** @type {any} */ s) => s.name === name)).values, i = most.findIndex((/** @type {number} */ v) => v > 0.99); // where the thigh has just come far enough
-		if (i < 0) return;
-		const posed = pose(run, i);
-		out.push({ name, parts: atRest(posed, layHip(posed.body, k ? 1 : -1)) });
-	});
 	const fine = out.filter((s) => s.parts.some((p) => p.moved.length) && s.parts.every((p) => p.position.every((q) => Math.abs(q) < fit.M.span / 2))); // (also false for NaN)
 	return fine.length ? fine : null;
 }

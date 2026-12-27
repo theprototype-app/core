@@ -34,7 +34,7 @@ What must stay a lazy chunk, what the boot may not import, and how first-use UI 
 - **The build has a file ceiling.** `scripts/export-manifest.cjs` (postbuild) fails above `MAX_BUILD_FILES`, because exported games copy the build and stores cap a zip's file count. A new chunk file is a cost: check the count before adding an `import()` or a second importer of a lazy module.
 - **A lazy group holds only modules nothing imports statically.** In `vite.config.ts` a `codeSplitting` group with `priority: 50` is lazy; one static import of any member loads the whole group early. `node scripts/check-lazy-groups.cjs` fails a group in a boot set, or a static importer that is not in its `ALLOWED` doors, and names the file.
 - **An `import()` of a boot module from a lazy module that /play can also reach gives the boot module a chunk of its own.** So does a static back-edge from a lazy module to its boot loader. Publish through `registerDebugHook` in the leaf `debugHookRegistry.js`, not through `debugHooks.js`.
-- **`useKtx2`'s phantom edge is cut in two places.** Keep vite `treeshake.moduleSideEffects` and `PHANTOM_EDGES` in `scripts/boot-chunk-groups.cjs` in step.
+- **An unused `@threlte/extras` part boots its loader.** List it in `PHANTOM_EDGES` (`scripts/boot-chunk-groups.cjs`); vite's `moduleSideEffects` reads it.
 
 ## Never import these statically from boot code
 - **`faceEdit.js`.** Reach it through `faceEditLazy.js`: `withFaceEdit(fn)` (synchronous once loaded) for entries and commits, `faceEditNow()?.` for code that only matters inside a session. (suite `face-edit-on-demand`, unit `faceEditLazy`)

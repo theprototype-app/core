@@ -2682,6 +2682,13 @@
 					Walk with gravity, jumps and steps (no Character Controller needed)
 				</InsToggle>
 				<InsToggle
+					id="physics-play-walk-stick"
+					checked={$scenePlay.walkStick !== false}
+					onchange={(e) => setScenePhysics({ play: { walkStick: e.currentTarget.checked } })}
+				>
+					Walk stick on touch screens
+				</InsToggle>
+				<InsToggle
 					id="physics-play-world-sounds"
 					checked={$scenePlay.worldSounds === true}
 					onchange={(e) => setScenePhysics({ play: { worldSounds: e.currentTarget.checked } })}

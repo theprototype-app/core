@@ -136,7 +136,18 @@ function kitOwned(id) {
  * import resolves: if the importer were used after all, the target falls back to rolldown's default split.
  * Keep this list to measured cases (pairs of [importer, target] path tests).
  */
-const PHANTOM_EDGES = [[/[\\/]@threlte[\\/]extras[\\/]dist[\\/]hooks[\\/]useKtx2\.js$/, /[\\/]three[\\/]examples[\\/]jsm[\\/]loaders[\\/]KTX2Loader\.js$/]];
+const PHANTOM_EDGES = [
+	[/[\\/]@threlte[\\/]extras[\\/]dist[\\/]hooks[\\/]useKtx2\.js$/, /[\\/]three[\\/]examples[\\/]jsm[\\/]loaders[\\/]KTX2Loader\.js$/],
+	// boot-diet-2 (2.10.0): the same barrel's <Environment> and <TransformControls>, neither rendered by the app. The sky
+	// code imports EXRLoader / HDRLoader on demand, and only the editor's own gizmo uses three's TransformControls, yet
+	// /play's boot carried all of them plus three's own fflate copy (57 KB raw).
+	[/[\\/]@threlte[\\/]extras[\\/]dist[\\/]components[\\/]environment[\\/]Environment[\\/]Environment\.svelte$/, /[\\/]three[\\/]examples[\\/]jsm[\\/]loaders[\\/](?:EXR|RGBE|HDR)Loader\.js$/],
+	[/[\\/]@threlte[\\/]extras[\\/]dist[\\/]components[\\/]controls[\\/]TransformControls[\\/]TransformControls\.svelte$/, /[\\/]three[\\/]examples[\\/]jsm[\\/]controls[\\/]TransformControls\.js$/]
+];
+
+/** is this one of the importers above? vite.config.ts marks them side-effect free too: with only one of the two cuts
+ * the target stays on the boot @param {string} id @returns {boolean} */
+const phantomImporter = (id) => PHANTOM_EDGES.some(([from]) => from.test(id));
 
 /** the graph without the phantom edges (records copied only where an edge is dropped) @param {Map<string, any>} modules */
 function withoutPhantomEdges(modules) {
@@ -696,4 +707,4 @@ function lazyLeafGroup({ priority = 40 } = {}) {
 	};
 }
 
-module.exports = { bootChunkGroups, classifyLazyLeaves, lazyLeafGroup, classifyBootModules, kitOwned, PLAYER_PRIME_MODULES, PLAYER_PRIME_CHUNKS, PLAYER_PRIMES, AFTER_BOOT_CHUNK, runtimePrimesPattern };
+module.exports = { phantomImporter, bootChunkGroups, classifyLazyLeaves, lazyLeafGroup, classifyBootModules, kitOwned, PLAYER_PRIME_MODULES, PLAYER_PRIME_CHUNKS, PLAYER_PRIMES, AFTER_BOOT_CHUNK, runtimePrimesPattern };

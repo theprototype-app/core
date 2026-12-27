@@ -47,6 +47,7 @@
 	import { globalScene, globalCamera, camSave, peerHands, isLocked, objectsGroup, sceneRevision } from '../../stores/sceneStore.js';
 	// 21-F3: who is in play mode, and who may end the round
 	import { peerPlayModes, resetAllowed, requestResetGame } from '$lib/gamePresence';
+	import { fireRestart } from '$lib/flowRuntime';
 	// P2b: WHICH SCENE each peer is standing in. Reported as "if a peer opens another
 	// scene, peers would not see where he is" — the roster said present and nothing
 	// said where. Our own row reads `currentLevel` directly; peers read the map.
@@ -727,6 +728,7 @@
 	const canReset = $derived(resetAllowed(ri, $sessionHost, $peers));
 	function doResetGame() {
 		const result = requestResetGame();
+		if (result.ok) fireRestart();
 		if (!result.ok && result.reason) showToast(result.reason);
 		peersPanelOpen.set(false);
 	}

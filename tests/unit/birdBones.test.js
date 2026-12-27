@@ -62,10 +62,12 @@ describe('a bird from landmarks', () => {
 		expect(r.error).toBeUndefined();
 		const names = r.bones.map((b) => b.name);
 		expect(names).toEqual(['Root', 'Hips', 'Spine', 'Chest', 'Neck', 'Neck2', 'Neck3', 'Head',
-			'WingUpperL', 'WingLowerL', 'WingHandL', 'WingTipL', 'LegUpperL', 'LegLowerL', 'LegFootL', 'LegToeL',
-			'WingUpperR', 'WingLowerR', 'WingHandR', 'WingTipR', 'LegUpperR', 'LegLowerR', 'LegFootR', 'LegToeR', 'Tail1']);
+			'WingRootL', 'WingUpperL', 'WingLowerL', 'WingHandL', 'WingTipL', 'LegUpperL', 'LegLowerL', 'LegFootL', 'LegToeL',
+			'WingRootR', 'WingUpperR', 'WingLowerR', 'WingHandR', 'WingTipR', 'LegUpperR', 'LegLowerR', 'LegFootR', 'LegToeR', 'Tail1']);
 		const by = Object.fromEntries(r.bones.map((b) => [b.name, b]));
-		expect(by.WingUpperR.parent).toBe('Chest');
+		expect(by.WingRootR.parent).toBe('Chest');
+		expect(by.WingUpperR.parent).toBe('WingRootR');
+		expect(by.WingRootR.head).toEqual(by.WingUpperR.head); // both turn about the shoulder
 		expect(by.LegUpperL.parent).toBe('Hips');
 		expect(by.WingUpperR.head).toEqual(BIRD.wingShoulder);
 		// the other side is the mirror: the bird's left is -z here
@@ -77,7 +79,7 @@ describe('a bird from landmarks', () => {
 		const { wingHand, ...rest } = BIRD;
 		const r = birdBones({ ...rest, mouth: [0.2162, 0.3114, 0], jawTip: [0.248, 0.303, 0] });
 		const names = r.bones.map((b) => b.name);
-		expect(names.filter((n) => /^Wing.*R$/.test(n))).toEqual(['WingUpperR', 'WingLowerR', 'WingHandR', 'WingTipR']);
+		expect(names.filter((n) => /^Wing.*R$/.test(n))).toEqual(['WingRootR', 'WingUpperR', 'WingLowerR', 'WingHandR', 'WingTipR']);
 		expect(names).toContain('Jaw');
 		expect(r.mouth.corner).toEqual([0.2162, 0.3114, 0]);
 	});

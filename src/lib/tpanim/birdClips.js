@@ -31,7 +31,7 @@ const WING = ['Upper', 'Lower', 'Hand'], LEG = ['Upper', 'Lower', 'Foot', 'Toe']
 /** the bones a bird must have */
 export const BIRD_BONES = Object.freeze(['Root', 'Hips', 'Spine', 'Chest', 'Neck', 'Neck2', 'Neck3', 'Head', ...SIDE.flatMap((s) => [...WING.map((p) => 'Wing' + p + s), ...LEG.map((p) => 'Leg' + p + s)])]);
 /** and the ones it moves when they are there */
-const MOVED = /^(Neck4|Jaw|Tail\d+|WingTip[LR])$/;
+const MOVED = /^(Neck4|Jaw|Tail\d+|Wing(Root|Tip)[LR])$/;
 
 /** the bones missing for the bird's clips ([] = a bird it can move) @param {string[]} names */
 export const missingBirdBones = (names) => BIRD_BONES.filter((n) => !names.includes(n));
@@ -100,6 +100,7 @@ export function fitBird(rows) {
 		span: tips[0].p.distanceTo(tips[1].p),
 		hip: J.LegUpperL.p.clone().add(J.LegUpperR.p).multiplyScalar(0.5).setZ(0),
 		tip: !!J.WingTipL && !!J.WingTipR,
+		root: !!J.WingRootL && !!J.WingRootR,
 		shut: shut(J, order.filter((n) => /^Tail\d+$/.test(n)), hipY - pawY),
 		carry: neckOf(J, ['Neck', 'Neck2', 'Neck3', 'Neck4'].filter((n) => J[n])),
 		neck: ['Neck', 'Neck2', 'Neck3', 'Neck4'].filter((n) => J[n]),
@@ -118,7 +119,7 @@ export function fitBird(rows) {
  */
 export const SHUT = {
 	WingUpper: { to: [-0.98, -0.05, -0.05], top: [0, 0.3, -0.95] },
-	WingLower: { to: [0.92, -0.4, 0.05], top: [0, 0.3, -0.95] },
+	WingLower: { to: [0.92, -0.27, 0], top: [0, 0.3, -0.95] },
 	WingHand: { to: [-1, 0, 0], top: [0, 1, -0.4] } // (where it points: TIPS)
 };
 /** where the ends of the hands lie, in leg heights: over the tail, and how far short of its middle. The feathers hang on the
@@ -240,7 +241,13 @@ const both = (loc, name, q) => { loc[name + 'L'] = q; loc[name + 'R'] = mirrored
 function wing(loc, s, M, w) {
 	const k = w.fold ?? 0, side = s === 'L' ? (q) => q : mirrored;
 	// folded: each part goes its share of the way to where it lies shut (SHUT)
-	loc['WingUpper' + s] = side(part(M.shut.WingUpper, k, 0.7).multiply(qy(w.sweep ?? 0)).multiply(qx(w.raise ?? 0)).multiply(qz(w.twist ?? 0)));
+	const upper = (shut1, h) => side(part(shut1, k, 0.7).multiply(qy((w.sweep ?? 0) * h)).multiply(qx((w.raise ?? 0) * h)).multiply(qz((w.twist ?? 0) * h)));
+	loc['WingUpper' + s] = upper(M.shut.WingUpper, 1);
+	if (M.root) { // the small bone at the shoulder goes half the way, the arm the rest
+		const { turn, tilt } = M.shut.WingUpper, half = upper({ turn: turn / 2, tilt: new Quaternion().slerp(tilt, 0.5) }, 0.5);
+		loc['WingRoot' + s] = half;
+		loc['WingUpper' + s].premultiply(half.clone().invert());
+	}
 	loc['WingLower' + s] = side(part(M.shut.WingLower, k).multiply(qy(w.elbow ?? 0)).multiply(qx(w.raise2 ?? 0)));
 	// with no bone for the fingers the hand carries their share too
 	const tip = M.tip ? 0 : 1;
@@ -280,6 +287,8 @@ const BREAST = 0.25;
 
 /** the tail's width while the wings are shut: its feathers lie over each other */
 const FAN = 0.5;
+/** the tail lifted into one line with the back while the wings are shut, so that their tips lie on it */
+const LIE = -0.15;
 /**
  * How a bird stands on its legs: nearly straight, the shin bone upright, however crouched the model was built. up = how much higher
  * than built (its legs at 95 % of their length, at most 0.3 leg heights), more = what is left for the push of a take off, turn = of the shin.
@@ -321,22 +330,22 @@ function idle(M) {
 		const s = u * seconds, p = stand(M), breath = sin(TAU * s / 2);
 		// the weight goes from one foot to the other and back, the chest breathes
 		const lean = ramp(s, 2.2, 2.9) - ramp(s, 5.6, 6.3);
-		p.root = qz(BREAST + 0.02 * breath).multiply(qx(0.05 * lean));
+		p.root = qz(BREAST + 0.02 * breath + 0.035 * bump(s, 7.03, 0.4)).multiply(qx(0.05 * lean));
 		p.move.y = -M.H * (0.015 + 0.012 * breath + 0.03 * bump(s, 2.55, 0.35) + 0.03 * bump(s, 5.95, 0.35));
 		p.move.z = 0.09 * M.H * (lean - 0.5);
 		tall(p, M, 1);
 		const look = looks(s, [[0.5, 0.65, 0.05, 0], [1.3, 0.1, 0.12, 0], [1.9, 0.7, -0.1, 0.3], [3.0, -0.55, 0.1, 0], [3.6, -0.75, 0.05, -0.25], [4.6, -0.1, -0.3, 0], [5.3, 0.6, 0, 0.15], [6.6, -0.6, 0.08, 0], [7.4, 0, 0, 0]]);
 		head(p.loc, M, { ...look, pitch: look.pitch - BREAST });
 		// a flick of the tail, and one shuffle of the wings
-		tail(p.loc, M, 0.03 * breath + 0.14 * bump(s, 4.3, 0.2) - 0.05 * bump(s, 4.6, 0.22));
-		const shuffle = 0.045 * bump(s, 7.0, 0.35);
-		for (const sd of SIDE) wing(p.loc, sd, M, { fold: 1 - shuffle, raise: 0.25 * shuffle });
+		tail(p.loc, M, LIE + 0.03 * breath + 0.14 * bump(s, 4.3, 0.2) - 0.05 * bump(s, 4.6, 0.22));
+		// it lifts its wings a little and lays them down again, one just after the other
+		SIDE.forEach((sd, i) => { const up = bump(s, 7 + 0.07 * i, 0.36); wing(p.loc, sd, M, { fold: 1 - 0.07 * up, raise: 0.2 * up }); });
 		return p;
 	} };
 }
 
 /** where a foot is in its step. u 0..1 from landing; duty = the share of it on the ground */
-function step(u, duty, reach, lift, fold) {
+function step(u, duty, reach, lift, fold, quick) {
 	if (u < duty) {
 		const k = u / duty;
 		// on the ground: the body passes over it, the toes stay flat
@@ -344,16 +353,16 @@ function step(u, duty, reach, lift, fold) {
 	}
 	const k = (u - duty) / (1 - duty), e = ease(k);
 	// in the air: drawn up and folded, toes shut, then reached forward and opened
-	return { x: reach * (-0.5 + e), y: lift * sin(Math.PI * k) ** 1.5, tarsus: -0.175 + 0.35 * e - fold * sin(Math.PI * k), toe: -0.7 * sin(Math.PI * min(1, k * 1.3)) };
+	return { x: reach * (-0.5 + e), y: lift * sin(Math.PI * k) ** quick, tarsus: -0.175 + 0.35 * e - fold * sin(Math.PI * k), toe: -0.7 * sin(Math.PI * min(1, k * 1.3)) };
 }
 
 /** the share of a step in which a walking bird's head stands still over the ground */
 const HOLD = 0.6;
-function gait(M, name, { time, reach, lift, duty, lean, bob, low = 0.6, fold = 0.5, sway, up = 0, hold = 0, roll = 0 }) {
+function gait(M, name, { time, reach, lift, duty, lean, bob, low = 0.6, fold = 0.5, quick = 1.5, sway, up = 0, hold = 0, roll = 0 }) {
 	return { name, seconds: time, fps: 60, loop: true, reach, duty, fn: (u) => {
 		const p = stand(M), two = TAU * 2 * u;
-		p.feet.L = step(u, duty, reach * M.H, lift * M.H, fold);
-		p.feet.R = step((u + 0.5) % 1, duty, reach * M.H, lift * M.H, fold);
+		p.feet.L = step(u, duty, reach * M.H, lift * M.H, fold, quick);
+		p.feet.R = step((u + 0.5) % 1, duty, reach * M.H, lift * M.H, fold, quick);
 		// walking: lowest as the weight comes onto a foot, highest over it. Running: lowest over the foot, highest with both off the ground
 		p.move.y = -M.H * (0.03 + bob * (1 + cos(two - low)) / 2);
 		p.root = qz(-lean + 0.02 * sin(two)).multiply(qx(roll * sin(TAU * (u - 0.05))));
@@ -367,7 +376,7 @@ function gait(M, name, { time, reach, lift, duty, lean, bob, low = 0.6, fold = 0
 		head(p.loc, M, { pitch: lean, roll: -roll * sin(TAU * (u - 0.05)) });
 		carried(p.loc, M, (thrust - 0.5) * back);
 		p.loc.Spine = qx(0.03 * sin(TAU * u));
-		tail(p.loc, M, lean * 0.5 + 0.03 * sin(two + 1), 0.07 * sin(TAU * u + 0.5));
+		tail(p.loc, M, LIE + lean * 0.5 + 0.03 * sin(two + 1), 0.07 * sin(TAU * u + 0.5));
 		return p;
 	} };
 }
@@ -377,7 +386,7 @@ const air = (M) => 1.2 * M.L + M.tall.up;
 
 /** one beat of the wings, f 0..1 from the top: down for DOWN of it, up for the rest */
 const DOWN = 0.55;
-function beat(M, f, amount = 1) {
+function beat(M, f, amount = 1, drawn = 1) {
 	const g = f < DOWN ? (0.5 * f) / DOWN : 0.5 + (0.5 * (f - DOWN)) / (1 - DOWN), a = TAU * g;
 	const up = f > DOWN ? sin((Math.PI * (f - DOWN)) / (1 - DOWN)) ** 2 : 0;
 	// the wrist stays a little bent at the top: a wing is never a straight stick
@@ -385,7 +394,7 @@ function beat(M, f, amount = 1) {
 	for (const s of SIDE) wing(loc, s, M, {
 		raise: (-0.02 + 0.61 * cos(a)) * amount, raise2: 0.14 * cos(a - 0.75) * amount, raise3: 0.22 * cos(a - 1.4) * amount, raise4: 0.18 * cos(a - 1.9) * amount,
 		// on the way up the wing is drawn in and its front edge turned up, so it slips through the air
-		sweep: 0.3 * up * amount, elbow: (-1.1 * up - 0.16 * bent) * amount, wrist: (1.7 * up + 0.32 * bent) * amount,
+		sweep: 0.3 * up * amount, elbow: (-1.1 * up * drawn - 0.16 * bent) * amount, wrist: (1.7 * up * drawn + 0.32 * bent) * amount,
 		twist: (-0.14 * sin(a) + 0.1 * up) * amount, twist3: (-0.2 * sin(a) + 0.15 * up) * amount
 	});
 	tuck(loc);
@@ -409,12 +418,12 @@ function fly(M, time) {
 function soar(M, s) {
 	const loc = {};
 	// it leans into a turn, holds it for a while, then goes over to the other side
-	const w = sin(TAU * s / 4), roll = 0.09 * sin((Math.PI / 2) * sin((Math.PI / 2) * w));
+	const w = sin(TAU * s / 4), roll = 0.1 * sin((Math.PI / 2) * sin((Math.PI / 2) * w));
 	SIDE.forEach((sd, i) => { const lift = (i ? -1 : 1) * roll * 0.6; wing(loc, sd, M, { raise: 0.16 + lift, raise2: -0.06, raise3: -0.16 + 0.02 * sin(TAU * s / 2 + i), raise4: -0.04, sweep: 0.06, twist3: 0.03 * sin(TAU * s / 2 + i * 2) }); });
 	tuck(loc);
 	head(loc, M, { yaw: 0.25 * sin(TAU * s / 4 + 1), roll: -roll });
 	tail(loc, M, 0.03 * sin(TAU * s / 2), -0.14 * sin(TAU * s / 4 - 0.5));
-	loc[M.tail[0]]?.multiply(qx(-1.6 * roll)); // the tail twists into it
+	loc[M.tail[0]]?.multiply(qx(0.35 * roll)); // the tail leans with it, a little further
 	return { loc, root: qx(roll), move: new Vector3(0, air(M) + 0.01 * M.L * sin(TAU * s / 2), 0) };
 }
 
@@ -441,10 +450,10 @@ function takeOff(fit, time) {
 		head(p.loc, M, { pitch: -BREAST + 0.35 * down - (0.3 - BREAST) * ramp(s, 0.2, LEAVE) });
 		for (const sd of SIDE) wing(p.loc, sd, M, { fold: 1 - open, raise: 0.6 * open });
 		p.fan = FAN + (1 - FAN) * open;
-		tail(p.loc, M, 0.3 * down);
+		tail(p.loc, M, LIE * (1 - open) + 0.3 * down);
 		// off the ground: from there the beat takes over, wider at first, the body 35 degrees nose up and levelling as it climbs
 		const off = ramp(s, LEAVE - 0.0, LEAVE + 0.16), level = ramp(s, LEAVE + time * 0.8, top), steep = 0.5 * (1 - level);
-		const b = beat(M, (max(0, s - LEAVE + EARLY) / time) % 1, 1.25 - 0.25 * level);
+		const b = beat(M, (max(0, s - LEAVE + EARLY) / time) % 1, 1.25 - 0.25 * level, 0.55 + 0.45 * level); // (taking off it pulls hard: the wings stay half open on the way up)
 		b.root = b.root.multiply(qz(steep));
 		head(b.loc, M, { pitch: -0.1 - steep });
 		// the legs trail straight at first and are drawn up under the tail within the first beat
@@ -475,12 +484,13 @@ function land(fit) {
 		const brake = { loc, root: qz(nose), move: new Vector3(0, air(M) * (1 - k) ** 1.25, 0) };
 		const p = stand(M), give = bump(t, DOWN_AT + 0.1, 0.2);
 		p.move.y = -0.22 * M.H * give;
+		p.feet.R = { y: 0.16 * M.H * (1 - ramp(t, DOWN_AT - 0.03, DOWN_AT + 0.06)) }; // one foot comes down just before the other
 		tall(p, M, ramp(t, DOWN_AT + 0.15, seconds));
 		p.root = qz(BREAST - 0.12 * give + (0.25 - BREAST) * (1 - ramp(t, DOWN_AT - 0.1, DOWN_AT + 0.12)));
 		head(p.loc, M, { pitch: -BREAST });
-		for (const sd of SIDE) wing(p.loc, sd, M, { fold: ramp(t, DOWN_AT + 0.02, DOWN_AT + 0.56), raise: 0.5 * (1 - ramp(t, DOWN_AT, DOWN_AT + 0.55)) });
+		for (const sd of SIDE) wing(p.loc, sd, M, { fold: ramp(t, DOWN_AT + 0.02, DOWN_AT + 0.56), raise: 0.5 * (1 - ramp(t, DOWN_AT, DOWN_AT + 0.55)), sweep: 0.22 * bump(t, DOWN_AT + 0.26, 0.24) }); // (swept back, so the hand passes clear of the head)
 		p.fan = 1 - (1 - FAN) * ramp(t, DOWN_AT + 0.12, DOWN_AT + 0.5);
-		tail(p.loc, M, 0.2 * (1 - ramp(t, DOWN_AT, DOWN_AT + 0.3)) - 0.3 * give);
+		tail(p.loc, M, 0.2 * (1 - ramp(t, DOWN_AT, DOWN_AT + 0.3)) - 0.3 * give + LIE * ramp(t, DOWN_AT + 0.12, DOWN_AT + 0.5));
 		return mixed(resolve(fit, brake), resolve(fit, p), ramp(t, DOWN_AT - 0.14, DOWN_AT + 0.04));
 	} };
 }
@@ -497,7 +507,7 @@ function peck(M) {
 		tall(p, M, 1 - down);
 		p.move.x = 0.1 * M.H * down;
 		head(p.loc, M, { pitch: -BREAST * (1 - down) - 0.45 * down - 0.21 * strike, yaw: 0.16 * second });
-		tail(p.loc, M, 0.1 * down); // it pitches with the body, or the tips of the wings lift off it
+		tail(p.loc, M, LIE + 0.1 * down); // it pitches with the body, or the tips of the wings lift off it
 		return p;
 	} };
 }
@@ -514,7 +524,7 @@ function clipList(fit, scale) {
 	return [
 		idle(M),
 		gait(M, 'Walk', { hold: 1, up: 0.75, time: 0.47, reach: 0.5, lift: 0.24, fold: 0.8, duty: 0.62, lean: 0.03, bob: 0.03, sway: 0.09 }),
-		gait(M, 'Run', { time: 0.36, hold: 0.15, reach: 0.95, lift: 0.42, duty: 0.34, lean: 0.22, bob: 0.08, low: 2.1, sway: 0.03, roll: 0.075 }),
+		gait(M, 'Run', { time: 0.36, hold: 0.15, reach: 0.76, lift: 0.46, quick: 0.9, duty: 0.27, lean: 0.22, bob: 0.13, low: 1.7, sway: 0.03, roll: 0.075 }),
 		takeOff(fit, time), fly(M, time), glide(M), land(fit), peck(M)
 	];
 }

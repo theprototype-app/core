@@ -93,7 +93,10 @@ export function birdBones(p) {
 		const along = norm(sub(w[w.length - 1], w[0])), above = norm(add(up, along, -dot(up, along)));
 		const under = { at: add(w[0], above, -0.75 * arm), dir: above, soft: arm * 0.55 };
 		const names = ['Upper', 'Lower', 'Hand', 'Tip'];
-		for (let i = 0; i + 1 < w.length; i++) B('Wing' + names[i] + S, i ? 'Wing' + names[i - 1] + S : 'Chest', w[i], w[i + 1], { wins: 30, wing: true, limits: [root, under] });
+		// a shut wing folds right back at the shoulder: a small bone there takes half of that turn, or the skin falls in and leaves a dark hole
+		B('WingRoot' + S, 'Chest', w[0], add(w[0], side, -0.35 * arm), { wins: 30, wing: true, limits: [root, under] });
+		const outer = { ...root, at: add(w[0], side, -0.1 * arm), soft: arm * 0.5 };
+		for (let i = 0; i + 1 < w.length; i++) B('Wing' + names[i] + S, 'Wing' + (i ? names[i - 1] : 'Root') + S, w[i], w[i + 1], { wins: 30, wing: true, limits: [i ? root : outer, under] });
 		const q = LEG.map((k) => m(p[k])), leg = ['Upper', 'Lower', 'Foot', 'Toe'];
 		const run = (/** @type {number[]} */ a, /** @type {number[]} */ b) => { const l = len(sub(b, a)), fall = a[1] - b[1]; return fall > l * 0.4 ? { dir: [0, -1, 0], reach: fall } : { dir: norm(sub(b, a)), reach: l }; };
 		const first = run(q[0], q[1]), second = run(q[1], q[2]);

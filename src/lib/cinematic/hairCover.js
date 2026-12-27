@@ -10,7 +10,7 @@ import { THIN } from './hairLines.js';
 /** how deep the gaps between dry curls are: 1 as they are, 1.5 clearly darker */
 const CURL_DEPTH = 1;
 /** how much light from hair to hair a hair gets that no lamp reaches */
-const SHADE_FILL = 1.2;
+const SHADE_FILL = 2.5;
 
 /** @param {{ W: any, T: any }} o three/webgpu, three/tsl @param {Record<string, { value: any }>} u hairStrands.js uniforms
  * @param {boolean} [lines] for hairLines.js: the middle of each hair and its true width, not a ribbon a pixel wide
@@ -564,7 +564,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 			if (lines) reflectedLight.indirectDiffuse.addAssign(paint.mul(tintOf()).mul(irradiance).mul(1 / Math.PI).mul(max(0, float(0.35).sub(dim()))));
 			// In the head's own shadow, behind a neck, no lamp comes and the count above does not know it as deep: it was a black hole.
 			// There, and only there, light from hair to hair in the hair's plain colour. For lines and strips alike.
-			if (got) reflectedLight.indirectDiffuse.addAssign(paint.mul(irradiance).mul(SHADE_FILL / Math.PI).mul(float(1).sub(smoothstep(0.02, 0.35, dot(got, vec3(0.3, 0.59, 0.11)).div(max(dot(irradiance, vec3(0.3, 0.59, 0.11)), 1e-4))))));
+			if (got) reflectedLight.indirectDiffuse.addAssign(paint.mul(irradiance).mul(SHADE_FILL / Math.PI).mul(float(1).sub(smoothstep(0.1, 1, dot(got, vec3(0.3, 0.59, 0.11)).div(max(dot(irradiance, vec3(0.3, 0.59, 0.11)), 1e-4))))));
 			// light from all round that went through spikes on its way comes out golden brown: with the bare hair colour, only darker, blond shade is olive.
 			// For lines and strips alike, or a head changes colour as it comes near. Less taken from the blue, or it is amber.
 			const lost = float(1).sub(dim()).toVar();

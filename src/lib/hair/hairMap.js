@@ -159,7 +159,7 @@ export function startStroke(m, o) {
 	const before = m.rgba.slice(), size = clamp(o.size ?? 0.3, 0.06, Math.PI), strength = clamp(o.strength ?? 0.7), soft = clamp(o.soft ?? 0.6, 0.05, 1);
 	const reach = Math.max(size, 2.2 / PLACES * RIM), long = Math.max(0.12, o.long ?? size * 0.4), where = o.where ?? 'here', colours = steps(o);
 	const depth = new Float32Array(m.rgba.length / 4), on = layersOf(o);
-	const one = (/** @type {number[]} */ way, /** @type {number} */ t) => {
+	const one = (/** @type {number[]} */ way, /** @type {number} */ t, /** @type {boolean} */ hidden) => {
 		const l = Math.hypot(way[0], way[1], way[2]);
 		if (!(l > 1e-9)) return;
 		const along = Array.from({ length: STEPS }, (_, s) => partOf(where, s / (STEPS - 1), t, long));
@@ -170,6 +170,7 @@ export function startStroke(m, o) {
 			for (let s = 0; s < STEPS; s++) {
 				const much = near * along[s] * strength;
 				for (const l of on) {
+					if (hidden && l !== 2) continue;
 					const q = l * LAYER + s * PLACES * PLACES + i;
 					if (much <= depth[q]) continue;
 					depth[q] = much;
@@ -179,10 +180,10 @@ export function startStroke(m, o) {
 		}
 	};
 	return {
-		/** @param {number[]} way out from the middle of the head @param {number} t where along the hair */
-		dab(way, t) {
-			one(way, t);
-			if (o.mirror) one([-way[0], way[1], way[2]], t);
+		/** @param {number[]} way out from the middle of the head @param {number} t where along the hair @param {boolean} [hidden] that hair is under the rest: only the colour inside is meant */
+		dab(way, t, hidden = false) {
+			one(way, t, hidden);
+			if (o.mirror) one([-way[0], way[1], way[2]], t, hidden);
 		},
 		cancel: () => m.rgba.set(before)
 	};

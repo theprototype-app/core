@@ -60,10 +60,10 @@ export function strokeHair(uuid, brush) {
 	};
 	return {
 		at: map.at,
-		/** one touch of the brush: @param {[way: number[], t: number][]} places ways out from the middle of the head, and where along the hair, root 0 .. tip 1 */
+		/** one touch of the brush: @param {[way: number[], t: number, hidden?: boolean][]} places ways out from the middle of the head, where along the hair, root 0 .. tip 1, and is it under the rest */
 		dabs(places) {
 			if (over || !places.length) return;
-			for (const [way, t] of places) stroke.dab(way, t);
+			for (const [way, t, hidden] of places) stroke.dab(way, t, hidden);
 			show();
 			const now = performance.now();
 			if (now - told < TELL_MS) return;

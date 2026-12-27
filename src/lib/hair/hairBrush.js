@@ -56,7 +56,7 @@ export function attachHairBrush(uuid) {
 		const heads = drawn.hairToBrush(object, at).map((/** @type {any} */ h) => ({ ...h, hit: ray.intersectObject(h.mesh, false)[0]?.point ?? null }));
 		const { tool } = get(hairBrush), one = tool === 'strand';
 		// (a small ring shows where the one strand is; it is looked for between the hairs round it)
-		return hairUnder(heads, camera, view, x - view.left, y - view.top, one ? Math.max(24, size()) : size(), at, one ? 'one' : tool === 'inner' ? 'through' : 'front');
+		return hairUnder(heads, camera, view, x - view.left, y - view.top, one ? Math.max(24, size()) : size(), at, one ? 'one' : tool === 'inner' || tool === 'off' ? 'through' : 'front');
 	};
 	function drop() {
 		stroke?.cancel();
@@ -82,7 +82,7 @@ export function attachHairBrush(uuid) {
 		e.preventDefault();
 		const brush = get(hairBrush);
 		single = brush.tool === 'strand';
-		stroke = strokeHair(uuid, { ...strokeOf(brush), size: spot.size, long: spot.long, ...(single ? STRAND : {}) });
+		stroke = strokeHair(uuid, { ...strokeOf(brush), size: spot.size, long: spot.long, ...(single ? { ...STRAND, size: (STRAND.size * Math.max(14, size())) / 14 } : {}) });
 		if (!stroke) return;
 		fingers.own(e);
 		stroke.dabs(spot.places);
@@ -99,7 +99,7 @@ export function attachHairBrush(uuid) {
 		if (single) return;
 		// a quick finger leaves no gaps: a touch every third of the brush, in one picture
 		const far = Math.hypot(e.clientX - last[0], e.clientY - last[1]), n = Math.min(12, Math.ceil(far / (size() / 3)));
-		/** @type {[number[], number][]} */
+		/** @type {[number[], number, boolean?][]} */
 		const places = [];
 		for (let i = 1; i <= n; i++) places.push(...(under(last[0] + ((e.clientX - last[0]) * i) / n, last[1] + ((e.clientY - last[1]) * i) / n)?.places ?? []));
 		last = [e.clientX, e.clientY];

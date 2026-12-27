@@ -42,8 +42,8 @@ const GUIDE = 0.2;
  * The hair under a round spot on the screen.
  * @param {{ ways: any, tall: number, cover: number, guides: Float32Array | null, points: number, hit: any }[]} heads what hairToBrush says, and where the pointer's ray meets the mesh (world), or null
  * @param {any} camera @param {{ width: number, height: number }} view @param {number} x @param {number} y @param {number} r pixels, from the view's left top @param {number} at the map's middle
- * @param {'front' | 'one' | 'through'} [how] front = the hair one sees; one = a single place, between the nearest hairs; through = what hangs under it too, down to the head
- * @returns {{ places: [number[], number][], size: number, long: number } | null}
+ * @param {'front' | 'one' | 'through'} [how] front = the hair one sees; one = a single place, between the nearest hairs; through = what hangs under it too, down to the head (each place says whether it does)
+ * @returns {{ places: [number[], number, boolean?][], size: number, long: number } | null}
  */
 export function hairUnder(heads, camera, view, x, y, r, at, how = 'front') {
 	const see = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements, P = camera.projectionMatrix.elements;
@@ -77,24 +77,25 @@ export function hairUnder(heads, camera, view, x, y, r, at, how = 'front') {
 	const first = Math.min(front, ...under.map((f) => f.d));
 	/** the head's own size, metres */
 	const scale = (/** @type {any} */ head) => 1 / Math.hypot(head.ways.elements[0], head.ways.elements[1], head.ways.elements[2]);
-	const seen = under.filter((f) => f.d <= first + (how === 'through' ? 0.9 : 0.35) * at * f.head.tall * scale(f.head) && f.d <= front + 1e-3);
+	const deep = (/** @type {any} */ f) => f.d > first + 0.35 * at * f.head.tall * scale(f.head);
+	const seen = under.filter((f) => (how === 'through' ? f.d <= first + 0.9 * at * f.head.tall * scale(f.head) : !deep(f)) && f.d <= front + 1e-3);
 	const v = new THREE.Vector3();
 	if (seen.length) {
 		const one = seen.reduce((a, b) => (b.off < a.off ? b : a)), g = one.head.guides, POINTS = one.head.points, wide = r * pixel(one.d);
 		let length = 0;
 		for (let k = 1; k < POINTS; k++) length += Math.hypot(...[0, 1, 2].map((a) => g[one.q + k * 3 + a] - g[one.q + k * 3 - 3 + a]));
-		const wayOf = (/** @type {any} */ f) => v.fromArray(f.head.guides, f.q).applyMatrix4(f.head.ways).normalize().toArray();
+		const wayOf = (/** @type {any} */ f) => v.fromArray(f.head.guides, f.q).applyMatrix4(f.head.ways).toArray();
 		if (how === 'one') {
 			// guides are far apart: the strand is between those round the pointer, each counts the more the nearer it is, and only hair that grows beside the nearest
 			const mid = wayOf(one), sum = [0, 0, 0];
 			for (const f of seen) {
-				const w = wayOf(f), beside = w[0] * mid[0] + w[1] * mid[1] + w[2] * mid[2];
+				const w = wayOf(f), beside = (w[0] * mid[0] + w[1] * mid[1] + w[2] * mid[2]) / Math.max(1e-9, Math.hypot(...w) * Math.hypot(...mid));
 				if (f.head === one.head && beside > 0.9) for (let k = 0; k < 3; k++) sum[k] += w[k] / (f.off + 1) ** 2;
 			}
 			return { places: [[sum, one.t]], size: 0, long: 1 };
 		}
 		return {
-			places: seen.map((f) => [v.fromArray(f.head.guides, f.q).applyMatrix4(f.head.ways).toArray(), f.t]),
+			places: seen.map((f) => (deep(f) ? [wayOf(f), f.t, true] : [wayOf(f), f.t])),
 			size: Math.max(GUIDE, (0.6 * wide) / (at * one.head.tall * scale(one.head))),
 			long: wide / Math.max(length, 1e-4)
 		};

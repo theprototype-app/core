@@ -79,7 +79,8 @@
 
 <div id="hair-tools" class="flex flex-col gap-2">
 	<div class="flex flex-wrap items-center gap-2">
-		<Segmented id="hair-tool" label="Hair tool" options={[LOOKS, ...TOOLS].map(({ value, label, hint }) => ({ value, label, title: hint }))} value={ready ? LOOKS.value : tool.value} onchange={(/** @type {string} */ v) => ((ready = v === LOOKS.value), ready || set({ tool: v }))} />
+		<!-- one row, also on a phone: it slides sideways, a second row pushed the looks out of sight -->
+		<div class="tp-noscrollbar max-w-full overflow-x-auto"><Segmented id="hair-tool" style="flex-wrap:nowrap;max-width:none" label="Hair tool" options={[LOOKS, ...TOOLS].map(({ value, label, hint }) => ({ value, label, title: hint }))} value={ready ? LOOKS.value : tool.value} onchange={(/** @type {string} */ v) => ((ready = v === LOOKS.value), ready || set({ tool: v }))} /></div>
 		{#if !ready && colours(tool.value)}
 			<Segmented id="hair-many" label="Colours from root to tip" options={['1', '2', '3'].map((v) => ({ value: v, label: v }))} value={String($hairBrush.many)} onchange={(/** @type {string} */ v) => set({ many: +v })} />
 			{#each $hairBrush.many > 1 ? $hairBrush.colours.slice(0, $hairBrush.many) : [] as c, i (i)}

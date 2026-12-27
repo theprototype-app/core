@@ -2,6 +2,7 @@
 //   1. the Inspector colours a part by name, takes all colours off, and opens the toolbox with its suggested settings
 //   2. a mouse stroke colours the hair under it and the other side, the view stays, one undo; beside the hair nothing happens
 //   3. two colours run from root to tip; Take off takes them away; Escape drops a stroke
+//   7. highlights, one strand a press, only the hair inside: each on a layer of its own, one undo each; their width is the head's; Take off takes all of them
 //   4. closed, the mouse turns the view again; hair taken away closes it
 //   5. a phone: one finger colours, a second one drops the stroke
 //   6. the ready looks: moving pictures, one tap and one undo each, no brush in hand, still with Reduced motion
@@ -53,6 +54,13 @@ const where = (page) =>
 					if (s > 5) out.tips += a;
 				}
 		return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, Math.round(v)]));
+	});
+/** ... and on each layer of the map */
+const layers = (page) =>
+	page.evaluate(async () => {
+		const m = (await window.__tp.test.v1.hairActions.hairColours()).mapOn(window.__id), n = 48 * 48 * 8, sum = [0, 0, 0];
+		for (let i = 0; i < n * 3; i++) sum[Math.floor(i / n)] += m.rgba[i * 4 + 3] / 255;
+		return { hand: Math.round(sum[0]), lights: Math.round(sum[1]), inner: Math.round(sum[2]), wide: m.wide };
 	});
 const eye = (page) =>
 	page.evaluate(() => {
@@ -152,6 +160,39 @@ async function desktop(browser) {
 	h.check(await page.locator('#hair-tools').isVisible(), '3. and the toolbox stays');
 	await page.locator('#hair-all-off').click();
 	h.check((await map(page)) === null, '3. all colours off, in one tap');
+
+	// ---- 7
+	const tool = (name) => page.locator('#hair-tool').getByText(name, { exact: true }).click();
+	await tool('Highlights');
+	await page.locator('#hair-many').getByText('1', { exact: true }).click();
+	await drag(x, y);
+	const lit = await layers(page);
+	h.check(lit.lights > 5 && lit.hand === 0 && lit.inner === 0, `7. highlights go on their own layer (${JSON.stringify(lit)})`);
+	await page.locator('#hair-lights-width').getByText('Wide', { exact: true }).click();
+	h.check((await layers(page)).wide === 2, '7. how wide they are is kept with the head');
+	await undo(page);
+	h.check((await layers(page)).wide === 1, '7. one undo for the width');
+	await undo(page);
+	h.check((await map(page)) === null, '7. and one for the stroke');
+	await tool('One strand');
+	h.check((await page.locator('#hair-brush-strength, #hair-brush-share').count()) === 0, '7. one strand has no strength to set');
+	await drag(x, y);
+	const one = await layers(page);
+	h.check(one.lights > 2 && one.lights < 0.7 * lit.lights * 4 && one.hand === 0, `7. a press colours one strand, a drag no more of them (${JSON.stringify(one)})`);
+	await page.mouse.click(x - 60, y + 20);
+	const both = await layers(page);
+	h.check(both.lights > one.lights, `7. a second press a second one (${JSON.stringify(both)})`);
+	await shot(page, 'strand');
+	await tool('Inside');
+	await drag(x, y);
+	const inner = await layers(page);
+	h.check(inner.inner > 5 && inner.lights === both.lights && inner.hand === 0, `7. inside leaves the rest as it is (${JSON.stringify(inner)})`);
+	await tool('Take off');
+	for (let i = 0; i < 3; i++) await drag(x, y);
+	const taken = await layers(page);
+	h.check(taken.lights < both.lights && taken.inner < 0.6 * inner.inner, `7. Take off takes them all (${JSON.stringify(taken)})`);
+	await page.locator('#hair-all-off').click();
+	await tool('Colour');
 
 	// ---- 4
 	await page.getByRole('button', { name: 'Close Hair colours' }).click();

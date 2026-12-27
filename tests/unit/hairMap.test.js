@@ -248,3 +248,14 @@ describe('highlights, one strand and the colour inside', () => {
 		expect(readMap(wrong(4, 0))).toBe(null);
 	});
 });
+
+describe('a stroke over hair that lies under the rest', () => {
+	it('takes only the colour inside away there', () => {
+		const m = emptyMap(), way = [0, 0, -1];
+		colourRegion(m, 'all', { colour: RED });
+		colourRegion(m, 'all', { colour: BLUE, layer: 'inner' });
+		startStroke(m, { erase: true, where: 'whole', size: 0.6, strength: 1 }).dab(way, 0.5, true);
+		expect(colourAt(m, way, 0.5, 'hand')[3]).toBeGreaterThan(200);
+		expect(colourAt(m, way, 0.5, 'inner')[3]).toBe(0);
+	});
+});

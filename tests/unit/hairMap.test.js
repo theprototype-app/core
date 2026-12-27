@@ -244,7 +244,7 @@ describe('highlights, one strand and the colour inside', () => {
 		const wrong = (k, v) => ((raw[k] = v), 'h2.' + Buffer.from(deflateSync(raw)).toString('base64'));
 		expect(readMap(wrong(5, WIDTHS.length))).toBe(null);
 		raw[5] = 1;
-		expect(readMap(wrong(4, 12))).toBe(null);
+		expect(readMap(wrong(4, 20))).toBe(null);
 		expect(readMap(wrong(4, 0))).toBe(null);
 	});
 });

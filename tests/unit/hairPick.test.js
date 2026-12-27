@@ -106,7 +106,7 @@ describe('the finer tools', () => {
 		const b = brushOf({ strength: 60, share: 30, from: 'lengths', where: 'tips' });
 		const as = (/** @type {string} */ tool) => strokeOf({ ...b, tool });
 		expect(as('lights')).toMatchObject({ layer: 'lights', where: 'lengths', strength: 0.3, erase: false });
-		expect(as('strand')).toMatchObject({ layer: 'lights', where: 'whole', strength: 1 });
+		expect(as('strand')).toMatchObject({ layer: 'strand', where: 'whole', strength: 1 });
 		expect(as('inner')).toMatchObject({ layer: 'inner', where: 'whole', strength: 0.6 });
 		expect(as('colour')).toMatchObject({ layer: 'hand', where: 'tips', strength: 0.6 });
 		expect(brushOf({ from: 'nowhere', turn: 900 })).toMatchObject({ from: START.from, turn: 85 });

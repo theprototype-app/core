@@ -58,9 +58,9 @@ const where = (page) =>
 /** ... and on each layer of the map */
 const layers = (page) =>
 	page.evaluate(async () => {
-		const m = (await window.__tp.test.v1.hairActions.hairColours()).mapOn(window.__id), n = 48 * 48 * 8, sum = [0, 0, 0];
-		for (let i = 0; i < n * 3; i++) sum[Math.floor(i / n)] += m.rgba[i * 4 + 3] / 255;
-		return { hand: Math.round(sum[0]), lights: Math.round(sum[1]), inner: Math.round(sum[2]), wide: m.wide };
+		const m = (await window.__tp.test.v1.hairActions.hairColours()).mapOn(window.__id), n = 48 * 48 * 8, sum = [0, 0, 0, 0];
+		for (let i = 0; i < n * 4; i++) sum[Math.floor(i / n)] += m.rgba[i * 4 + 3] / 255;
+		return { hand: Math.round(sum[0]), lights: Math.round(sum[1]), inner: Math.round(sum[2]), strand: Math.round(sum[3]), wide: m.wide };
 	});
 const eye = (page) =>
 	page.evaluate(() => {
@@ -178,19 +178,19 @@ async function desktop(browser) {
 	h.check((await page.locator('#hair-brush-strength, #hair-brush-share').count()) === 0, '7. one strand has no strength to set');
 	await drag(x, y);
 	const one = await layers(page);
-	h.check(one.lights > 2 && one.lights < 0.7 * lit.lights * 4 && one.hand === 0, `7. a press colours one strand, a drag no more of them (${JSON.stringify(one)})`);
+	h.check(one.strand > 2 && one.strand < 200 && one.lights === 0 && one.hand === 0, `7. a press colours one strand, a drag no more of them (${JSON.stringify(one)})`);
 	await page.mouse.click(x - 60, y + 20);
 	const both = await layers(page);
-	h.check(both.lights > one.lights, `7. a second press a second one (${JSON.stringify(both)})`);
+	h.check(both.strand > one.strand, `7. a second press a second one (${JSON.stringify(both)})`);
 	await shot(page, 'strand');
 	await tool('Inside');
 	await drag(x, y);
 	const inner = await layers(page);
-	h.check(inner.inner > 5 && inner.lights === both.lights && inner.hand === 0, `7. inside leaves the rest as it is (${JSON.stringify(inner)})`);
+	h.check(inner.inner > 5 && inner.strand === both.strand && inner.hand === 0, `7. inside leaves the rest as it is (${JSON.stringify(inner)})`);
 	await tool('Take off');
 	for (let i = 0; i < 3; i++) await drag(x, y);
 	const taken = await layers(page);
-	h.check(taken.lights < both.lights && taken.inner < 0.6 * inner.inner, `7. Take off takes them all (${JSON.stringify(taken)})`);
+	h.check(taken.strand < both.strand && taken.inner < 0.6 * inner.inner, `7. Take off takes them all (${JSON.stringify(taken)})`);
 	await page.locator('#hair-all-off').click();
 	await tool('Colour');
 

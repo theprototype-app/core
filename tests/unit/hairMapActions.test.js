@@ -126,7 +126,7 @@ describe('highlights, one strand and under, in words', () => {
 		expect(colourHair(head.uuid, parts)).toBe(true);
 		const m = readMap(map());
 		expect(colourAt(m, [0, 0.2, -1], 0.5, 'lights')[3]).toBeGreaterThan(0);
-		const at = colourAt(m, parts[3].way, 0.5, 'lights');
+		const at = colourAt(m, parts[3].way, 0.5, 'strand');
 		expect(at[2]).toBeGreaterThan(at[0]);
 		expect(steps.length).toBe(1);
 		expect(sent.length).toBe(1);

@@ -29,7 +29,7 @@ function draw(e, map) {
 		to[i + 3] = a;
 	}
 	e.at = map.at;
-	e.more = anyIn(map, 1) || anyIn(map, 2) ? 1 + map.wide : 0;
+	e.more = LAYERS.some((_, l) => l && anyIn(map, l)) ? 1 + map.wide : 0;
 	e.texture.needsUpdate = true;
 }
 

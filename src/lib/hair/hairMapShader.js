@@ -13,7 +13,7 @@ vec4 hmRead(sampler2D map, vec3 q, float t, float layer) {
 	float flat1 = length(q.xz), r = 0.5 * min(1.0, atan(flat1, q.y) / 2.51327412);
 	vec2 at = clamp((0.5 + r * q.xz / max(flat1, 1e-6)) * 48.0, 0.5, 47.5);
 	float s = clamp(t, 0.0, 1.0) * 7.0, a = min(floor(s), 6.0);
-	const vec2 size = vec2(48.0, 1152.0);
+	const vec2 size = vec2(48.0, 1536.0);
 	at.y += layer * 384.0 + a * 48.0;
 	return mix(texture2D(map, at / size), texture2D(map, (at + vec2(0.0, 48.0)) / size), s - a);
 }
@@ -26,21 +26,30 @@ vec4 hmLit(vec4 c, float wet) {
 vec4 hmOver(vec4 c, vec4 on, float much) {
 	return vec4(c.rgb * (1.0 - much) + on.rgb / max(on.a, 1e-4) * much, 1.0 - (1.0 - c.a) * (1.0 - much));
 }
+float hmTop = 0.0; // of a strand picked by itself, and less of a wide tress: it lies over the hair beside it, or it came and went
 // all layers of it (hairMap.js LAYERS): luck = this tress's number, 0..1: where so many of ten take the other colour, those under it do, each from
-// its own height on; under = how much it lies beneath other hair; more = has the head those layers
-vec4 hmAll(sampler2D map, vec3 q, float t, float wet, float more, float luck, float under) {
+// its own height on; under = how much it lies beneath other hair; more = has the head those layers; hair = this hair's own numbers: is it woven into a wide tress, its tone
+vec4 hmAll(sampler2D map, vec3 q, float t, float wet, float more, float luck, float under, vec2 hair) {
 	vec4 c = hmLit(hmRead(map, q, t, 0.0), wet);
 	if (more > 1.5) {
-		vec4 lights = hmLit(hmRead(map, q, t, 1.0), wet), inner = hmLit(hmRead(map, q, t, 2.0), wet);
-		c = hmOver(c, inner, inner.a * under);
-		c = hmOver(c, lights, clamp((lights.a * 1.16 - luck) / 0.16, 0.0, 1.0));
+		vec4 lights = hmLit(hmRead(map, q, t, 1.0), wet), inner = hmLit(hmRead(map, q, t, 2.0), wet), one = hmLit(hmRead(map, q, t, 3.0), wet);
+		// (a little darker where it has just grown, and no two hairs quite alike: in one tone they were painted on)
+		float tone = exp2(0.9 * (hair.y - 0.5)), grown = 0.65 + 0.35 * smoothstep(0.0, 0.12, t);
+		c = hmOver(c, vec4(inner.rgb * tone, inner.a), inner.a * under);
+		// a wide tress keeps four of ten hairs of its own, more of them at the crown: solid, it was a block
+		float woven = more > 3.5 ? max(step(hair.x, 0.3 + 0.3 * smoothstep(0.05, 0.4, t)), smoothstep(0.7, 1.0, lights.a)) : 1.0;
+		float taken = clamp((lights.a * 1.16 - luck) / 0.16, 0.0, 1.0);
+		c = hmOver(c, vec4(lights.rgb * tone * grown, lights.a), woven * taken);
+		float single = smoothstep(0.45, 0.55, one.a);
+		c = hmOver(c, vec4(one.rgb * tone * grown, one.a), single);
+		hmTop = max(single, more > 3.5 ? 0.4 * taken : 0.0);
 	}
 	return c;
 }
 // how much it hangs under other hair: what grows low on the head; of a lock's bed (which lies on the head) what grows a little higher too, and all of it further
 // down, where the rest hangs over it: at the crown the bed is seen
 float hmLow(vec3 q, float bed, float t) {
-	return max(1.0 - smoothstep(-0.4, -0.05, q.y / max(length(q), 1e-6) - 0.3 * bed), bed * smoothstep(0.35, 0.65, t));
+	return max(1.0 - smoothstep(-0.4, -0.05, q.y / max(length(q), 1e-6) - 0.3 * bed), bed * smoothstep(0.5, 0.75, t));
 }
 vec3 hmOn(vec3 own, vec4 c) {
 	return own * (1.0 - c.a) + c.rgb;
@@ -67,7 +76,7 @@ void hrPaint(vec3 own) {
 	vec3 way = vec3(vHrAt.x, vHrAt.y - hrSpan.x + hrMapAt.y * hrSpan.y, vHrAt.z);
 	// (its tresses are lines down the head, as wide as the head has them; under strands they are their roots, too thin to tell apart)
 	float line = round1 * (hrMapAt.x > 3.5 ? 5.0 : hrMapAt.x > 2.5 ? 9.0 : 16.0) + 0.35 * sin(down * 9.0 + round1 * 3.0), tress = fract(sin(floor(line) * 12.9898) * 43758.5453);
-	vec4 c = hmAll(hrMap, way, hrBare > 0.5 ? down / max(hrCap.x, 0.05) : far1, hrMapAt.z, hrMapAt.x, hrBare > 0.5 || clipped ? tress : 0.5, hmLow(way, 0.0, 0.0));
+	vec4 c = hmAll(hrMap, way, hrBare > 0.5 ? down / max(hrCap.x, 0.05) : far1, hrMapAt.z, hrMapAt.x, hrBare > 0.5 || clipped ? tress : 0.5, hmLow(way, 0.0, 0.0), vec2(0.5));
 	// in one bright colour it was a flat print. Its tone goes up and down, and where the colour is thin it comes in streaks
 	if (clipped) {
 		hrHand = c.a;
@@ -76,7 +85,7 @@ void hrPaint(vec3 own) {
 	}
 	// what light there is on the skin behind long hair came through that hair. In a gap it was a black hole, seen the more the brighter the colour. (The Cinematic view has light enough there)
 	if (hrBare < 0.5 && hrCap.w > 1.5) {
-		vec4 over = hmAll(hrMap, way, 0.3, hrMapAt.z, hrMapAt.x, 0.5, 1.0);
+		vec4 over = hmAll(hrMap, way, 0.3, hrMapAt.z, hrMapAt.x, 0.5, 1.0, vec2(0.5));
 		hrVeil = vec4(over.rgb / max(over.a, 1e-3), over.a * (1.0 - smoothstep(-0.1, 0.25, vHrAt.z / hrCap.z)) * smoothstep(0.35, 0.6, down));
 		hrUnder = smoothstep(0.6, 0.95, down);
 	}
@@ -104,7 +113,15 @@ vec4 hsHand(float t, float brief, bool forehead) {
 	// a tress: a whole lock, a quarter of one (the side of its middle it grows on), or a few hairs
 	vec3 side1 = step(vec3(0.0), aLock.xyz);
 	float luck = fract(aRand.y * 5.37 + (hsMapAt.x > 3.5 ? 0.0 : dot(side1, vec3(0.31, 0.47, 0.23)) + (hsMapAt.x > 2.5 ? 0.0 : 3.7 * aRand.x)));
-	vec4 c = hmAll(hsMap, way, forehead ? 0.3 * t : t, hsMapAt.z, hsMapAt.x, luck, hmLow(way, aRand.w < 0.42 && aBlend.z > 0.6 ? 1.0 - brief : 0.0, t)); // (short hair covers nothing: there it is the nape, as on the clipped skin)
+	// seen from outside, the lower hair shows only between the locks over it, and not above the jaw; from the inside (the far side of the head, past
+	// the neck) all of it is the under layer. (Short hair covers nothing: there it is the nape, as on the clipped skin)
+	vec3 eye1 = (hsMapOf * vec4(cameraPosition, 1.0)).xyz;
+	float toward1 = dot(way.xz, eye1.xz) / max(length(way.xz) * length(eye1.xz), 1e-6);
+	float inside1 = (1.0 - smoothstep(-0.35, 0.15, toward1)) * smoothstep(0.3, 0.5, t) * (1.0 - brief);
+	float low1 = hmLow(way, aRand.w < 0.42 && aBlend.z > 0.6 ? 1.0 - brief : 0.0, t);
+	float under = max(inside1, low1 * mix(step(fract(aRand.y * 3.71 + 0.3), 0.55) * smoothstep(0.2, 0.45, t), 1.0, brief));
+	vec4 c = hmAll(hsMap, way, forehead ? 0.3 * t : t, hsMapAt.z, hsMapAt.x, luck, under, vec2(fract(aRand.x * 11.3 + aRand.w * 5.9), fract(aRand.z * 9.7 + aRand.x * 3.3)));
+	hmTop *= smoothstep(-0.1, 0.3, toward1); // (only on the side one looks at: from behind it would show through)
 	// where it is thin some hairs take more of it than others: all alike, teal over brown was one grey
 	c *= 1.0 + 1.4 * (1.0 - c.a) * (fract(aRand.x * 7.7 + aRand.z * 3.1) - 0.5) * min(1.0, 4.0 * c.a);
 	// blue, teal and green differ less from hair to hair by their pigment than brown does (hsPigment), and were one flat sheet: some hairs and locks are deeper
@@ -130,7 +147,8 @@ const faceOf = new THREE.Vector3();
 export const HAND_VARY = '#ifdef HS_HAND\ncentroid varying vec4 vHsHand;\n#endif\n';
 export const HAND_BODY = '\n#ifdef HS_HAND\nmaterial.diffuseColor = material.diffuseColor * (1.0 - vHsHand.a) + vHsHand.rgb;\n#endif\n';
 /** @param {string} call */
-export const handOut = (call) => `\n#ifdef HS_HAND\nvHsHand = ${call};\n#endif\n`;
+// (hmTop: along the line of sight, so at the same place in the picture, but in front of the locks that lay over it)
+export const handOut = (call) => `\n#ifdef HS_HAND\nvHsHand = ${call};\nif (hmTop > 0.0 && !hsGone && !isOrthographic) gl_Position = projectionMatrix * vec4(mvPosition.xyz * (1.0 - hmTop * min(0.3, 0.2 * hsTall / length(mvPosition.xyz))), 1.0);\n#endif\n`;
 
 /** nothing by hand; every head without colours shares it */
 export const NO_MAP = new THREE.DataTexture(new Uint8Array(4), 1, 1);

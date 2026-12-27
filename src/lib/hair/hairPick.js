@@ -30,7 +30,7 @@ export const strokeOf = (b) => ({
 	// two or three colours run from root to tip: they need the whole hair to do it
 	where: /** @type {any} */ (b.tool === 'lights' ? b.from : b.tool === 'strand' || b.tool === 'inner' || (b.many > 1 && b.tool === 'colour') ? 'whole' : b.where),
 	strength: b.tool === 'lights' ? b.share / 100 : b.tool === 'strand' ? 1 : b.strength / 100,
-	layer: b.tool === 'inner' ? 'inner' : b.tool === 'lights' || b.tool === 'strand' ? 'lights' : 'hand',
+	layer: ['lights', 'inner', 'strand'].includes(b.tool) ? b.tool : 'hand',
 	mirror: b.mirror,
 	erase: b.tool === 'off'
 });

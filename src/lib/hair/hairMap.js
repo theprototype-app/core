@@ -13,8 +13,8 @@ export const PLACES = 48;
 export const STEPS = 8;
 /** how far down the square's rim is, from straight up */
 export const RIM = 0.8 * Math.PI;
-/** the colour itself (all hair of a place), the thin tresses that take another one, and only what lies under the rest */
-export const LAYERS = Object.freeze(['hand', 'lights', 'inner']);
+/** the colour itself (all hair of a place), the thin tresses that take another one, only what lies under the rest, and whole locks picked one by one */
+export const LAYERS = Object.freeze(['hand', 'lights', 'inner', 'strand']);
 /** how wide a tress of `lights` is, one for the whole head */
 export const WIDTHS = Object.freeze(['fine', 'medium', 'wide']);
 const LAYER = PLACES * PLACES * STEPS;
@@ -206,7 +206,7 @@ const REGION = {
 	front: (w) => smooth(0.38, 0.66, w[2]),
 	back: (w) => smooth(0.05, 0.35, -w[2]),
 	/** painted by hand onto the lengths: few tresses near the root, more and more of them to the tips, so each starts at a height of its own */
-	lengths: (_, t) => 0.12 + 0.88 * smooth(0.12, 0.7, t)
+	lengths: (_, t) => clamp((t - 0.12) / 0.8) ** 0.7
 };
 /** how far on in a blend the lowest hair starts */
 const LOW = 0.5;

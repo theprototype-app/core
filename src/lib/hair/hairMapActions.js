@@ -19,7 +19,7 @@ export function mapOn(uuid) {
 
 /** @typedef {import('./hairMap.js').Paint & { region: string, also?: string, way?: number[] }} Part also = only where it is this part too; way = one strand, there */
 /** one strand is as narrow as the map can hold: its own place, hardly the next */
-export const STRAND = Object.freeze({ layer: 'lights', where: /** @type {const} */ ('whole'), size: 0.115, soft: 0.35 });
+export const STRAND = Object.freeze({ layer: 'strand', where: /** @type {const} */ ('whole'), size: 0.115, soft: 0.35 });
 
 /** Colour parts of the head by name; null = take all colours off. @param {string} uuid @param {Part[] | null} parts
  * @param {{ fresh?: boolean }} [o] fresh = instead of what is there, not over it
@@ -92,12 +92,12 @@ export function strokeHair(uuid, brush) {
 
 /** parts that are a layer of their own: what goes on it, on which part, and how much if no strength is said */
 const LAYER_PARTS = /** @type {Record<string, { layer: string, region: string, strength: number }>} */ ({
-	highlights: { layer: 'lights', region: 'all', strength: 0.25 },
+	highlights: { layer: 'lights', region: 'all', strength: 0.18 },
 	balayage: { layer: 'lights', region: 'lengths', strength: 0.75 },
 	under: { layer: 'inner', region: 'all', strength: 1 }
 });
-/** where one strand may be, in words: added up */
-const SPOTS = /** @type {Record<string, number[]>} */ ({ top: [0, 1, 0], front: [0, 0.35, 0.8], back: [0, 0.2, -1], left: [0.8, 0.2, 0], right: [-0.8, 0.2, 0] });
+/** where one strand may be, in words: added up. High on the head: what starts lower lies under what starts there */
+const SPOTS = /** @type {Record<string, number[]>} */ ({ top: [0, 1, 0], front: [0, 0.4, 0.6], back: [0, 0.7, -0.6], left: [0.7, 0.5, 0], right: [-0.7, 0.5, 0] });
 const PART_NAMES = [...REGIONS.filter((x) => x !== 'lengths'), ...Object.keys(LAYER_PARTS), 'strand'];
 
 /** Colours in words, as an AI writes them: "tips #e6397c; inside #2f6fe0 60%; all #3a2417 #c49a55 change 65%; highlights front #f0dcae 40%; strand left #19b5b0", or none.

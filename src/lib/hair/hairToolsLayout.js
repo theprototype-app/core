@@ -38,7 +38,7 @@ export const WIDE = [
 export const TURN = { min: 15, max: 85 };
 
 /** strength in percent; share = how many of a hundred strands become highlights; turn = of TURN; colours = how many from root to tip (two or three always take the whole hair). Two-finger zoom is off for every brush (brushTouch.js) */
-export const START = Object.freeze({ tool: 'colour', where: 'here', many: 1, strength: 70, share: 25, from: 'whole', turn: 50, mirror: true, colours: ['#e6397c', '#ff7a3d', '#f4c542'] }); // tokens-ok: hair colours (data, not UI)
+export const START = Object.freeze({ tool: 'colour', where: 'here', many: 1, strength: 70, share: 18, from: 'whole', turn: 50, mirror: true, colours: ['#e6397c', '#ff7a3d', '#f4c542'] }); // tokens-ok: hair colours (data, not UI)
 
 /** one tap each; any other through the colour field */
 export const DOTS = ['#e6397c', '#ff7a3d', '#f4c542', '#4fae5a', '#19b5b0', '#2f6fe0', '#6a45d1', '#b23fc4', '#e9dcc0', '#b98a4e', '#8a3a1c', '#5b3a24', '#15161a', '#c9ced6']; // tokens-ok: hair colours (data, not UI)

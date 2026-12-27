@@ -6,7 +6,7 @@ import { colourHair, partsOf } from './hairMapActions.js';
 const HOME = '/library/hair-looks/';
 /** a row a look, so many turns of the head in it */
 export const SHEET = Object.freeze({ url: HOME + 'looks.webp', turns: 30 });
-/** @typedef {{ id: string, label: string, colours: string, row: number }} HairLook */
+/** @typedef {{ id: string, label: string, colours: string, width?: string, row: number }} HairLook width = of its highlights, medium if not said */
 
 /** @type {Promise<HairLook[]> | null} */
 let asked = null;
@@ -22,7 +22,7 @@ export function hairLooks() {
 export const looksIn = (file) => (Array.isArray(file?.looks) ? file.looks : []).map((/** @type {any} */ l, /** @type {number} */ row) => ({ ...l, row })).filter((/** @type {any} */ l) => typeof l?.id === 'string' && typeof l.label === 'string' && typeof l.colours === 'string' && !!partsOf(l.colours).parts && !partsOf(l.colours).error);
 
 /** Put a look on a head, instead of all colours by hand it has: one undo step. @param {string} uuid @param {HairLook} look */
-export const wearLook = (uuid, look) => colourHair(uuid, partsOf(look.colours).parts, { fresh: true });
+export const wearLook = (uuid, look) => colourHair(uuid, partsOf(look.colours).parts, { fresh: true, width: look.width });
 
 /** ... by its name, as an AI says it ("look mermaid") @param {string} uuid @param {string} name @returns {Promise<string>} what is wrong, '' = done */
 export async function wearNamed(uuid, name) {

@@ -173,6 +173,20 @@ describe('a region by name', () => {
 		expect(much(0.5, 0.85, 'lights', 0.6)).toBeGreaterThan(100);
 		expect(much(0.6, 0.2, 'lights', 0)).toBeGreaterThan(140); // (beside the face it is)
 	});
+	it('highlights all over leave out what hangs low at the back, and most of what is right beside the face', () => {
+		const m = emptyMap();
+		colourRegion(m, 'all', { colour: RED, layer: 'lights', strength: 0.5 });
+		const much = (/** @type {number[]} */ way) => colourAt(m, way, 0.5, 'lights')[3];
+		expect(much([0.8, 0.6, 0])).toBeGreaterThan(110);
+		expect(much([0, 0.6, -0.8])).toBeGreaterThan(110);
+		expect(much([0, -0.6, -0.8])).toBe(0);
+		expect(much([0.6, 0.1, 0.79])).toBeLessThan(60);
+		expect(much([0.6, 0.1, 0.79])).toBeGreaterThan(20);
+		// a named part gets what was asked for
+		const back = emptyMap();
+		colourRegion(back, 'all', { colour: RED, layer: 'lights', strength: 0.5 }, 'inside');
+		expect(colourAt(back, [0, -0.6, -0.8], 0.5, 'lights')[3]).toBeGreaterThan(60);
+	});
 	it('stays well inside its room, all of them together', () => {
 		const m = emptyMap();
 		REGIONS.forEach((r, i) => colourRegion(m, r, { colour: [RED, GOLD, BLUE][i % 3], strength: 0.6 }));

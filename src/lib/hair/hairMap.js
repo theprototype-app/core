@@ -194,6 +194,9 @@ export function startStroke(m, o) {
 /** @param {string} where @param {number} s a step @param {number} t where the brush is @param {number} long */
 const partOf = (where, s, t, long) => (where === 'whole' ? 1 : where === 'roots' ? 1 - smooth(0.2, 0.55, s) : where === 'tips' ? smooth(0.45, 0.8, s) : where === 'lengths' ? REGION.lengths([], s) : 1 - smooth(0.35, 1, Math.abs(s - clamp(t)) / long));
 
+/** Highlights all over the head leave out what grows low at the back (light strips under the chin from the front), and most of what hangs right beside the face
+ * (one light lock there was a flat tape) @param {number[]} w */
+const SEEN = (w) => (1 - (1 - smooth(-0.3, 0.15, w[1])) * smooth(0, 0.3, -w[2])) * (1 - 0.65 * smooth(0.45, 0.7, w[2]));
 /** what grows on top of the head, from above the temples on (from higher up, one lock at the temple was a bright streak) @param {number[]} w */
 const CROWN = (w) => smooth(0.4, 0.75, w[1]);
 /** @type {Record<string, (way: number[], t: number) => number>} */
@@ -235,8 +238,9 @@ export function colourRegion(m, region, paint, also = 'all') {
 		const low = LOW * (1 - smooth(-0.2, 0.55, way[1]));
 		for (let s = 0; s < STEPS; s++) {
 			const t = s / (STEPS - 1), part = REGION[region](way, t) * REGION[also](way, t);
+			const lights = paint.layer === 'lights';
 			// highlights beside the face stay off its soft edge: a light strand alone in the brown behind it was a stray string. And off the roots on top, see `face`
-			const much = strength * (also === 'face' && paint.layer === 'lights' ? smooth(0.65, 1, part) * (1 - CROWN(way) * (1 - smooth(0.12, 0.5, t))) : part);
+			const much = strength * (lights && also === 'face' ? smooth(0.65, 1, part) * (1 - CROWN(way) * (1 - smooth(0.12, 0.5, t))) : lights && region === 'all' && also === 'all' ? SEEN(way) : part);
 			if (much > 0) for (const l of on) lay(m.rgba, m.rgba, (l * LAYER + s * PLACES * PLACES + i) * 4, between(colours, t + (1 - t) * low), much, !!paint.erase, l === 1);
 		}
 	}

@@ -22,11 +22,12 @@ export function mapOn(uuid) {
 export const STRAND = Object.freeze({ layer: 'strand', where: /** @type {const} */ ('whole'), size: 0.22, soft: 1 });
 
 /** Colour parts of the head by name; null = take all colours off. @param {string} uuid @param {Part[] | null} parts
- * @param {{ fresh?: boolean }} [o] fresh = instead of what is there, not over it
+ * @param {{ fresh?: boolean, width?: string }} [o] fresh = instead of what is there, not over it; width = of its highlights, of WIDTHS
  * @returns {boolean} false: no hair there, or a part it does not know */
-export function colourHair(uuid, parts, { fresh = false } = {}) {
+export function colourHair(uuid, parts, { fresh = false, width = '' } = {}) {
 	const on = mapOn(uuid), map = on && fresh ? emptyMap(on.at) : on;
 	if (!map) return false;
+	if (WIDTHS.includes(width)) map.wide = WIDTHS.indexOf(width);
 	for (const { region, also, way, ...paint } of parts ?? [])
 		if (way) startStroke(map, { ...paint, ...STRAND }).dab(way, 0.5);
 		else if (!colourRegion(map, region, paint, also)) return false;

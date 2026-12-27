@@ -3,4 +3,5 @@
 - **Choose where colours change.** With two or three colours from root to tip, a slider sets how far down the hair they change.
 - **Colours come out as picked.** A pale blond painted on hair turned a little green; now it is the same colour as hair that has it by itself.
 - Highlights, Balayage, Under layer and Beside the face are also in Properties, under Colour a part. A connected AI can do all of it in words.
-- **Ombre** is a new ready look: dark at the root, light at the tips.
+- **Ombre** is a new ready look: dark at the root, light at the tips. So is **Balayage**: light strands that grow toward the tips, more of them at the front.
+- Highlights over the whole head leave out the hair low at the back and most of the strands right beside the face, so no light strips show under the chin.

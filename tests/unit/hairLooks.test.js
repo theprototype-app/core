@@ -60,6 +60,14 @@ describe('a look', () => {
 		expect(map()).toBe(clean);
 		expect(steps.length).toBe(1);
 	});
+	it('has highlights as wide as it says, medium if it does not', () => {
+		const colours = 'all #4a3222; highlights #bd8a60 26%';
+		looks.wearLook(head.uuid, { id: 'a', label: 'A', colours, width: 'wide', row: 0 });
+		expect(readMap(map()).wide).toBe(2);
+		expect(steps.length).toBe(1);
+		looks.wearLook(head.uuid, { id: 'b', label: 'B', colours, row: 0 });
+		expect(readMap(map()).wide).toBe(1);
+	});
 	it('by a name there is not tells the names; without hair it says so', async () => {
 		expect(await looks.wearNamed(head.uuid, 'beige')).toMatch(/no look "beige": one of .*mermaid/);
 		expect(await looks.wearNamed(head.uuid, 'black cherry')).toBe('');

@@ -68,16 +68,16 @@ h.run(async () => {
 	}, { cut: CUT, cine: CINE, sheet: SHEET });
 	const looks = JSON.parse(fs.readFileSync(path.join(HOME, 'looks.json'), 'utf8')).looks;
 	for (const id of list) {
-		const text = looks.find((l) => l.id === id)?.colours ?? 'none';
-		await page.evaluate(async ({ text, turn }) => {
+		const { colours: text = 'none', width } = looks.find((l) => l.id === id) ?? {};
+		await page.evaluate(async ({ text, turn, width }) => {
 			const m = await window.__tp.test.v1.hairActions.hairColours();
 			window.__head.rotation.y = (turn * Math.PI) / 180;
 			m.colourHair(window.__head.uuid, null);
-			m.colourHair(window.__head.uuid, m.partsOf(text).parts);
+			m.colourHair(window.__head.uuid, m.partsOf(text).parts, { width });
 			await window.__step(90);
 			await new Promise((f) => setTimeout(f, 400));
 			await window.__step(20);
-		}, { text, turn: TURNS[0] });
+		}, { text, turn: TURNS[0], width });
 		for (const [i, turn] of TURNS.entries()) {
 			await page.evaluate(async (turn) => {
 				const o = window.__head, from = o.rotation.y, to = (turn * Math.PI) / 180;

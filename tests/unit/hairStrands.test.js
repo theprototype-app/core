@@ -10,6 +10,7 @@ import { hangsBeside, fineOrder, fineWatch, POINTS, randomOf, scatterRoots, pick
 import { strandFragment, strandVertex, phoneFragment, phoneVertex } from '../../src/lib/hair/hairShader.js';
 import { wetCurlsVertex, wetCurlsFragment, growWetCurls } from '../../src/lib/hair/wetCurls.js';
 import { another, strandKey, snapped, bringAlong, clumpLeaders, growHair, lockLeaders, WAVY, wetRow, KEPT, rowsKept } from '../../src/lib/hair/hairStrands.js';
+import { colourRegion, emptyMap, writeMap } from '../../src/lib/hair/hairMap.js';
 import { PACK, fringeOf } from '../../src/lib/hair/hairFringe.js';
 import { countAt } from '../../src/lib/hair/hairCount.js';
 import { hairOf, hairStyleOf, hairPresetOf, HAIR_STYLES } from '../../src/lib/hair/hairCore.js';
@@ -1400,6 +1401,16 @@ describe('the curl slider', () => {
 		expect(['bob', 'long', 'curly'].map((s) => minds(style(s, { density: 0.1 })))).toEqual([0, 1, 1]);
 		expect(minds(style('bob', { density: 0.1, curl: 0.1 }))).toBeCloseTo(0.5, 6);
 		expect(minds(style('bob', { density: 0.1, curl: 0.15 }))).toBe(1);
+	});
+	it.each(['pc', 'phone'])('colour changes no hair and no lock: a coloured head moves as the plain one (%s)', (tier) => {
+		const m = emptyMap();
+		colourRegion(m, 'all', { colour: '#bd8a60', layer: 'lights', strength: 0.3 });
+		const map = writeMap(m), [plain, coloured] = [style('long', { density: 0.2 }), style('long', { density: 0.2, map })];
+		expect(coloured.map).toBe(map);
+		expect(strandKey(coloured, tier, 1)).toBe(strandKey(plain, tier, 1));
+		const lists = (h) => ['aRoot', 'aLock', 'aGuide', 'aBlend', 'aRand'].map((k) => h.mesh.geometry.attributes[k].array.slice());
+		const [a, b] = [plain, coloured].map((h) => lists(growHair(...[head()].flatMap((o) => [o, o]), h, tier, 1)));
+		expect(b).toEqual(a);
 	});
 	it('two locks curl unlike each other only from a curl of 0.75 on', () => {
 		const uneven = (curl) => growHair(...[head()].flatMap((m) => [m, m]), style('curly', { density: 0.1, curl }), 'phone', 1).mesh.strandUniforms.hsUneven.value;

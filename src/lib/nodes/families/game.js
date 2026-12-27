@@ -98,7 +98,7 @@ export default {
 							: { ...overlay.game, state, outcome };
 					if (!rt.sandboxedWrite(stamp)) {
 						if (data.reset) {
-							rt.resetGame();
+							rt.resetGame(rt.stampWall(stamp) - 1); // just before the event: what else it drives stands
 							rt.fireRestart(stamp);
 						} else rt.setGameState(state, { outcome });
 					}

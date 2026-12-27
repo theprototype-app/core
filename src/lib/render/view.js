@@ -34,8 +34,8 @@ export const fine = {
 
 /** how long after its last large picture head hair still asks for samples: a passing head must not switch them to and fro */
 const HEAD_LINGER = 2000;
-/** the samples this picture is drawn with: fur's, or head hair's @param {number} [now] */
-export const samplesNow = (now = performance.now()) => Math.max(fine.samples, now - fine.headAt < HEAD_LINGER ? 4 : 0);
+/** the samples this picture is drawn with: fur's, or head hair's. A machine the quality governor has already taken resolution from (`slow`) draws head hair without them @param {number} [now] @param {boolean} [slow] */
+export const samplesNow = (now = performance.now(), slow = false) => Math.max(fine.samples, !slow && now - fine.headAt < HEAD_LINGER ? 4 : 0);
 
 /** is another renderer drawing the main view right now? */
 export function viewOwnsFrame() {

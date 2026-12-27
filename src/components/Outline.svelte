@@ -631,7 +631,7 @@
 					// 106 S2b: the contact cost meter times this frame's GPU work (lazy; null until loaded)
 					const probe = contactFrameProbe.on;
 					probe?.begin(renderer);
-					const samples = samplesNow();
+					const samples = samplesNow(undefined, $qualityOverrides.dprScale < 1);
 					if (composer.multisampling !== samples) composer.multisampling = samples;
 					// head hair gets less of the corner shadows, and says where it is (n8aoHalfRes.js spareHair)
 					fine.hair = false;

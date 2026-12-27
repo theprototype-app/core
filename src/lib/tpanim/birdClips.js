@@ -259,6 +259,9 @@ function tuck(loc, k = 1) {
 }
 
 /** standing as at rest, wings laid along the body */
+/** a bird stands with its breast up and its tail low; the head stays level */
+const BREAST = 0.25;
+
 function stand(M) {
 	const loc = {};
 	for (const s of SIDE) wing(loc, s, M, { fold: 1 });
@@ -281,10 +284,11 @@ function idle(M) {
 		const s = u * seconds, p = stand(M), breath = sin(TAU * s / 2);
 		// the weight goes from one foot to the other and back, the chest breathes
 		const lean = ramp(s, 2.2, 2.9) - ramp(s, 5.6, 6.3);
-		p.root = qz(0.02 * breath).multiply(qx(0.05 * lean));
+		p.root = qz(BREAST + 0.02 * breath).multiply(qx(0.05 * lean));
 		p.move.y = -M.H * (0.015 + 0.012 * breath + 0.03 * bump(s, 2.55, 0.35) + 0.03 * bump(s, 5.95, 0.35));
 		p.move.z = 0.09 * M.H * (lean - 0.5);
-		head(p.loc, M, looks(s, [[0.5, 0.65, 0.05, 0], [1.3, 0.1, 0.12, 0], [1.9, 0.7, -0.1, 0.3], [3.0, -0.55, 0.1, 0], [3.6, -0.75, 0.05, -0.25], [4.6, -0.1, -0.3, 0], [5.3, 0.6, 0, 0.15], [6.6, -0.6, 0.08, 0], [7.4, 0, 0, 0]]));
+		const look = looks(s, [[0.5, 0.65, 0.05, 0], [1.3, 0.1, 0.12, 0], [1.9, 0.7, -0.1, 0.3], [3.0, -0.55, 0.1, 0], [3.6, -0.75, 0.05, -0.25], [4.6, -0.1, -0.3, 0], [5.3, 0.6, 0, 0.15], [6.6, -0.6, 0.08, 0], [7.4, 0, 0, 0]]);
+		head(p.loc, M, { ...look, pitch: look.pitch - BREAST });
 		// a flick of the tail, and one shuffle of the wings
 		tail(p.loc, M, 0.03 * breath + 0.35 * bump(s, 4.3, 0.16) - 0.12 * bump(s, 4.55, 0.2));
 		const shuffle = 0.12 * bump(s, 7.1, 0.22);
@@ -386,8 +390,8 @@ function takeOff(fit, time) {
 		const rise = 6 * M.H * max(0, s - LEAVE + 0.03);
 		p.move.y = -0.3 * M.H * down + rise;
 		p.feet.L = p.feet.R = { y: rise };
-		p.root = qz(-0.3 * down + 0.3 * ramp(s, 0.2, LEAVE));
-		head(p.loc, M, { pitch: 0.35 * down - 0.3 * ramp(s, 0.2, LEAVE) });
+		p.root = qz(BREAST - 0.3 * down + (0.3 - BREAST) * ramp(s, 0.2, LEAVE));
+		head(p.loc, M, { pitch: -BREAST + 0.35 * down - (0.3 - BREAST) * ramp(s, 0.2, LEAVE) });
 		for (const sd of SIDE) wing(p.loc, sd, M, { fold: 1 - open, raise: 0.6 * open });
 		tail(p.loc, M, 0.3 * down);
 		// off the ground: from there the beat takes over, wider at first, the body 35 degrees nose up and levelling as it climbs
@@ -421,7 +425,8 @@ function land(fit) {
 		const brake = { loc, root: qz(nose), move: new Vector3(0, air(M) * (1 - k) ** 1.25, 0) };
 		const p = stand(M), give = bump(t, DOWN_AT + 0.1, 0.2);
 		p.move.y = -0.22 * M.H * give;
-		p.root = qz(-0.12 * give + 0.25 * (1 - ramp(t, DOWN_AT - 0.1, DOWN_AT + 0.12)));
+		p.root = qz(BREAST - 0.12 * give + (0.25 - BREAST) * (1 - ramp(t, DOWN_AT - 0.1, DOWN_AT + 0.12)));
+		head(p.loc, M, { pitch: -BREAST });
 		for (const sd of SIDE) wing(p.loc, sd, M, { fold: ramp(t, DOWN_AT + 0.02, DOWN_AT + 0.42), raise: 0.5 * (1 - ramp(t, DOWN_AT, DOWN_AT + 0.3)) });
 		tail(p.loc, M, 0.2 * (1 - ramp(t, DOWN_AT, DOWN_AT + 0.3)) - 0.3 * give);
 		return mixed(resolve(fit, brake), resolve(fit, p), ramp(t, DOWN_AT - 0.14, DOWN_AT + 0.04));
@@ -435,10 +440,10 @@ function peck(M) {
 		const s = u * seconds, p = stand(M), down = ramp(s, 0.08, 0.38) * (1 - ramp(s, 1.15, 1.5));
 		// each hit: down in two or three pictures, a short hold on the ground, back up more slowly
 		const hit = (c) => ramp(s, c - 0.08, c) * (1 - ramp(s, c + 0.05, c + 0.2)), strike = hit(0.52) + hit(0.95);
-		p.root = qz(-0.5 * down - 0.11 * strike);
+		p.root = qz(BREAST * (1 - down) - 0.5 * down - 0.11 * strike);
 		p.move.y = -M.H * (0.3 * down + 0.06 * strike);
 		p.move.x = 0.1 * M.H * down;
-		head(p.loc, M, { pitch: -0.45 * down - 0.21 * strike });
+		head(p.loc, M, { pitch: -BREAST * (1 - down) - 0.45 * down - 0.21 * strike });
 		tail(p.loc, M, 0.4 * down + 0.08 * strike);
 		return p;
 	} };

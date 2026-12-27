@@ -72,11 +72,11 @@ describe('a bird from landmarks', () => {
 		expect(by.LegFootL.head).toEqual([-0.05, 0.085, -0.036]);
 		expect(r.forward).toEqual([1, 0, 0]);
 	});
-	it('three wing bones when the hand is not given, and a lower beak when the mouth is', () => {
+	it('the hand still gets its two bones when the knuckle is not given, and a lower beak when the mouth is', () => {
 		const { wingHand, ...rest } = BIRD;
 		const r = birdBones({ ...rest, mouth: [0.2162, 0.3114, 0], jawTip: [0.248, 0.303, 0] });
 		const names = r.bones.map((b) => b.name);
-		expect(names.filter((n) => /^Wing.*R$/.test(n))).toEqual(['WingUpperR', 'WingLowerR', 'WingHandR']);
+		expect(names.filter((n) => /^Wing.*R$/.test(n))).toEqual(['WingUpperR', 'WingLowerR', 'WingHandR', 'WingTipR']);
 		expect(names).toContain('Jaw');
 		expect(r.mouth.corner).toEqual([0.2162, 0.3114, 0]);
 	});

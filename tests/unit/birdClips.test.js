@@ -60,9 +60,10 @@ describe('the folded wing', () => {
 			const { P, Q } = posed(rows, clip(n), 0);
 			for (const [s, out] of [['L', -Math.sign(P[row('WingUpperR')].z - P[row('Hips')].z)], ['R', Math.sign(P[row('WingUpperR')].z - P[row('Hips')].z)]]) {
 				expect(side(Q, 'WingLower' + s).z * out).toBeGreaterThan(0.6);
-				// its feathers sweep back along the flank and low, not straight down over the thighs
-				expect(back(Q, 'WingLower' + s).x).toBeLessThan(-0.6);
-				expect(back(Q, 'WingLower' + s).y).toBeLessThan(-0.3);
+				// its feathers sweep back along the flank and low, not straight down over the thighs (in the body's own frame: it stands breast up)
+				const own = back(Q, 'WingLower' + s).applyQuaternion(Q[row('Hips')].clone().invert());
+				expect(own.x).toBeLessThan(-0.6);
+				expect(own.y).toBeLessThan(-0.3);
 				expect(at(P, 'WingLower' + s).y).toBeGreaterThan(at(P, 'WingHand' + s).y);
 				// the wrist in front of the elbow, the hand (or its tip) behind the wrist and not under the tail
 				expect(at(P, 'WingHand' + s).x).toBeGreaterThan(at(P, 'WingLower' + s).x + 0.05);
@@ -81,12 +82,12 @@ describe('the folded wing', () => {
 	});
 	it('shuts like a Z on the way: the hand passes behind the wrist, never round the front of the breast or under the belly', () => {
 		for (const n of ['TakeOff', 'Land']) { const c = clip(n); for (let i = 0; i < c.tracks[0].times.length; i++) {
-			const { P } = posed(rows, c, i), belly = at(P, 'Hips').y - 0.4 * H; // the gull's belly skin is at 0.5 H under the hips
+			const { P, Q } = posed(rows, c, i), belly = -0.4 * H, up = (n) => at(P, n).clone().sub(at(P, 'Hips')).applyQuaternion(Q[row('Hips')].clone().invert()).y; // the gull's belly skin is at 0.5 H under the hips
 			for (const s of ['L', 'R']) {
 				const out = Math.abs(at(P, 'WingTip' + s).z - at(P, 'Hips').z), near = out < 0.45 * Math.abs(rest('WingTip' + s) - rest('Hips'));
 				if (!near) continue; // spread or half spread: free to go where the beat takes it
 				expect(at(P, 'WingTip' + s).x, n + ' ' + i + s).toBeLessThan(at(P, 'Chest').x + 0.03);
-				expect(at(P, 'WingTip' + s).y, n + ' ' + i + s).toBeGreaterThan(belly);
+				expect(up('WingTip' + s), n + ' ' + i + s).toBeGreaterThan(belly);
 			}
 		} }
 	});

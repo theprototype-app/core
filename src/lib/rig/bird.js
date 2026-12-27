@@ -46,11 +46,13 @@ export function birdBones(p) {
 	const mirror = (q) => add(q, s, -2 * off(q));
 	const own = Math.sign(off(p.wingShoulder)) || 1;
 	const size = len(sub(flat(p.nose), flat(p.tail[0])));
-	const WING = ['wingShoulder', 'wingElbow', 'wingWrist', ...(ok3(p.wingHand) ? ['wingHand'] : []), 'wingTip'], LEG = ['hip', 'knee', 'hock', 'hindPaw', 'hindToe'];
+	let WING = ['wingShoulder', 'wingElbow', 'wingWrist', ...(ok3(p.wingHand) ? ['wingHand'] : []), 'wingTip'], LEG = ['hip', 'knee', 'hock', 'hindPaw', 'hindToe'];
 	for (const L of [WING, LEG]) for (let i = 0; i + 1 < L.length; i++) if (len(sub(p[L[i]], p[L[i + 1]])) < 1e-6 * (size || 1)) return { error: 'landmarks: ' + L[i] + ' and ' + L[i + 1] + ' are the same point, move one of them' };
 	// how far the wing stands out from the shoulder, against how long it is
 	const span = WING.slice(1).reduce((sum, k, i) => sum + len(sub(p[k], p[WING[i]])), 0);
 	if ((off(p.wingTip) - off(p.wingShoulder)) * own < span * 0.45) return { error: 'landmarks: ' + WINGS_SHUT };
+	// nobody marked the knuckle: the hand still gets its two bones. The tip bends and trails with them, and a clip can read which way the hand points
+	if (!ok3(p.wingHand)) { p = { ...p, wingHand: mix(p.wingWrist, p.wingTip, 0.42) }; WING = ['wingShoulder', 'wingElbow', 'wingWrist', 'wingHand', 'wingTip']; }
 	/** @type {BodyBone[]} */
 	const out = [];
 	const B = (name, parent, head, tail, more = {}) => out.push({ name, parent, head, tail, ...more });

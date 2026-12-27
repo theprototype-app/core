@@ -185,6 +185,10 @@ function neckOf(J, neck) {
  *  before that the hand is still folding, and a wing half shut would crease */
 export const SHUT_SHAPE = 'WingsShut';
 const SHAPED_FROM = 0.55;
+/** and one for each thigh swung forward (radians from rest where it comes in and where it is whole) */
+export const HIP_SHAPES = ['ThighForwardL', 'ThighForwardR'];
+const HIP_FROM = 0.3,
+	HIP_WHOLE = 0.85;
 
 /** one part k of the way shut: the plane shuts evenly, the tilt comes later, from `late` on (the arm last: rolled down early it dips the hand under the belly) */
 const part = (p, k, late = 0.55, first = 1) => qy(p.turn * min(1, k * first)).multiply(new Quaternion().slerp(p.tilt, ease(clamp((k - late) / (1 - late), 0, 1))));
@@ -523,6 +527,14 @@ function closedBy({ J, M }, T) {
 	const gone = SIDE.map((s) => angleOf(T[J['WingUpper' + s].from].clone().invert().multiply(T['WingUpper' + s])));
 	return ease(clamp((min(...gone) / full - SHAPED_FROM) / (1 - SHAPED_FROM), 0, 1));
 }
+/** and how much of a thigh's: by how far it has swung forward against the hips @param {any} fit @param {Record<string, Quaternion>} T @param {string} s */
+function thighBy({ J }, T, s) {
+	const q = T[J['LegUpper' + s].from].clone().invert().multiply(T['LegUpper' + s]);
+	let turn = 2 * atan2(q.z, q.w);
+	if (turn > Math.PI) turn -= TAU;
+	if (turn < -Math.PI) turn += TAU;
+	return ease(clamp((turn - HIP_FROM) / (HIP_WHOLE - HIP_FROM), 0, 1));
+}
 const angleOf = (/** @type {Quaternion} */ q) => 2 * Math.acos(min(1, Math.abs(q.w)));
 
 /** @param {Exclude<ReturnType<typeof fitBird>, {error: string}>} fit @param {number} scale how large the model stands in the scene */
@@ -556,7 +568,7 @@ export function birdClipsFor(fit, scale = 1, only) {
 	const clips = made.map((c) => {
 		const frames = Math.round(c.seconds * c.fps), n = frames + 1;
 		const times = Float32Array.from({ length: n }, (_, i) => (i / frames) * c.seconds);
-		const rot = Object.fromEntries(order.map((b) => [b, new Float32Array(n * 4)])), pos = new Float32Array(n * 3), fan = new Float32Array(n), closed = new Float32Array(n);
+		const rot = Object.fromEntries(order.map((b) => [b, new Float32Array(n * 4)])), pos = new Float32Array(n * 3), fan = new Float32Array(n), closed = new Float32Array(n), hips = SIDE.map(() => new Float32Array(n));
 		let miss = 0;
 		for (let i = 0; i < n; i++) {
 			// a loop ends on its first key
@@ -564,6 +576,7 @@ export function birdClipsFor(fit, scale = 1, only) {
 			miss = max(miss, r.miss);
 			fan[i] = r.fan ?? 1;
 			closed[i] = closedBy(fit, r.T);
+			SIDE.forEach((s, k) => (hips[k][i] = thighBy(fit, r.T, s)));
 			for (const b of order) {
 				q.copy(upQ[b]);
 				if (J[b].from) q.multiply(r.T[J[b].from].clone().invert());
@@ -579,7 +592,7 @@ export function birdClipsFor(fit, scale = 1, only) {
 		tracks.push({ row: J.Root.row, path: 'translation', times, values: pos });
 		// the tail's fan: its first bone gets narrower across the bird (always a track, or a blend would keep the last width)
 		if (across) tracks.push({ row: J[M.tail[0]].row, path: 'scale', times, values: Float32Array.from({ length: n * 3 }, (_, i) => across.s[i % 3] * (i % 3 === across.axis ? fan[Math.floor(i / 3)] : 1)) });
-		return { name: c.name, seconds: c.seconds, fps: c.fps, loop: c.loop, tracks, shapes: [{ name: SHUT_SHAPE, times, values: closed }] };
+		return { name: c.name, seconds: c.seconds, fps: c.fps, loop: c.loop, tracks, shapes: [{ name: SHUT_SHAPE, times, values: closed }, ...HIP_SHAPES.map((name, k) => ({ name, times, values: hips[k] }))] };
 	});
 	return { clips, graph: only ? null : birdGraph(M, made, scale), short };
 }

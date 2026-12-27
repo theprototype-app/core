@@ -7,8 +7,8 @@ import { boneListOf, normalizeBones } from '../../src/lib/rig/bonesCore.js';
 import { bodyJob } from '../../src/lib/rig/bodyJob.js';
 import { halvesOf } from '../../src/lib/rig/halfBones.js';
 import { buildRig, rigToGlb } from '../../src/lib/rig/bonesRig.js';
-import { shutWingShape, withShape } from '../../src/lib/rig/birdShapes.js';
-import { birdClipsFor, fitBird, shapeTracks, SHUT_SHAPE } from '../../src/lib/tpanim/birdClips.js';
+import { birdShapes, withShapes } from '../../src/lib/rig/birdShapes.js';
+import { birdClipsFor, fitBird, HIP_SHAPES, shapeTracks, SHUT_SHAPE } from '../../src/lib/tpanim/birdClips.js';
 import fixture from '../e2e/lib/birdFixture.cjs';
 
 globalThis.FileReader ??= class { readAsArrayBuffer(b) { b.arrayBuffer().then((r) => { this.result = r; this.onloadend?.(); }); } };
@@ -48,12 +48,13 @@ function posed(root, clip, share, key = 0) {
 const rowsOf = (root) => { const nodes = []; root.traverse((o) => o.isBone && nodes.push(o)); return nodes.map((b) => ({ name: b.name, parent: nodes.indexOf(b.parent), t: b.position.toArray(), q: b.quaternion.toArray(), s: b.scale.toArray() })); };
 
 describe('the shape of a shut wing', () => {
-	let rig, shape, plain, glb, back, made;
+	let rig, shapes, shape, plain, glb, back, made;
 	beforeAll(async () => {
 		({ rig } = birdRig());
-		shape = shutWingShape(rig);
+		shapes = birdShapes(rig);
+		shape = shapes[0].parts;
 		plain = await rigToGlb(rig);
-		glb = withShape(plain, rig.parts, shape);
+		glb = withShapes(plain, rig.parts, shapes);
 		back = (await read(glb)).scene;
 		made = birdClipsFor(fitBird(rowsOf(back)), 1);
 	});
@@ -66,13 +67,13 @@ describe('the shape of a shut wing', () => {
 	});
 	it('comes back from the file under its name, off, and small', () => {
 		const m = meshOf(back);
-		expect(m.morphTargetDictionary).toEqual({ [SHUT_SHAPE]: 0 });
-		expect(m.morphTargetInfluences).toEqual([0]);
+		expect(m.morphTargetDictionary).toEqual({ [SHUT_SHAPE]: 0, [HIP_SHAPES[0]]: 1, [HIP_SHAPES[1]]: 2 });
+		expect(m.morphTargetInfluences).toEqual([0, 0, 0]);
 		const p = m.geometry.morphAttributes.position[0], v = new THREE.Vector3();
 		shape[0].moved.forEach((i, k) => { v.fromBufferAttribute(p, i); for (let c = 0; c < 3; c++) expect(v.getComponent(c)).toBeCloseTo(shape[0].position[k * 3 + c], 4); });
 		const still = [...Array(p.count).keys()].filter((i) => !shape[0].moved.includes(i));
 		expect(still.every((i) => v.fromBufferAttribute(p, i).length() === 0)).toBe(true);
-		expect(glb.byteLength - plain.byteLength).toBeLessThan(shape[0].moved.length * 11 + 1400);
+		expect(glb.byteLength - plain.byteLength).toBeLessThan(shapes.reduce((n, s) => n + s.parts[0].moved.length, 0) * 11 + 3600);
 	});
 	it('lays the wings closer to the body than the bones can', () => {
 		const idle = made.clips.find((c) => c.name === 'Idle'), wide = (P) => Math.max(...P.map((p) => Math.abs(p[2])));
@@ -86,17 +87,30 @@ describe('the shape of a shut wing', () => {
 		for (const n of ['Fly', 'Glide']) expect(Math.max(...share(n))).toBe(0);
 		expect([share('TakeOff')[0], share('TakeOff').at(-1), share('Land')[0], share('Land').at(-1)].map((v) => +v.toFixed(2))).toEqual([1, 0, 0, 1]);
 		for (const c of made.clips) c.shapes[0].values.forEach((v, i, all) => i && expect(Math.abs(v - all[i - 1])).toBeLessThan(0.65)); // (a take off opens them within three pictures)
-		expect(shapeTracks(back, made.clips[0], THREE.NumberKeyframeTrack).map((t) => t.name)).toEqual([meshOf(back).name + '.morphTargetInfluences[' + SHUT_SHAPE + ']']);
+		expect(shapeTracks(back, made.clips[0], THREE.NumberKeyframeTrack).map((t) => t.name)).toEqual([SHUT_SHAPE, ...HIP_SHAPES].map((n) => meshOf(back).name + '.morphTargetInfluences[' + n + ']'));
+	});
+	it('covers each thigh as that leg swings forward, one after the other, and not in the air', () => {
+		const of = (n, k) => made.clips.find((c) => c.name === n).shapes[1 + k].values;
+		for (const k of [0, 1]) {
+			expect(Math.max(...of('Run', k))).toBeGreaterThan(0.99);
+			expect(Math.min(...of('Run', k))).toBeLessThan(0.05);
+			for (const n of ['Idle', 'Fly', 'Glide']) expect(Math.max(...of(n, k))).toBe(0);
+		}
+		const half = Math.round((of('Run', 0).length - 1) / 2);
+		expect(of('Run', 1)[2]).toBeCloseTo(of('Run', 0)[2 + half], 1);
+		const legs = ['L', 'R'].map((s) => rig.skeleton.bones.map((b, i) => (new RegExp('^Leg.*' + s).test(b.userData.halfOf ?? b.name) ? i : -1)).filter((i) => i >= 0));
+		const g = rig.parts[0].geometry.attributes;
+		shapes.slice(1).forEach((s, k) => s.parts[0].moved.forEach((i) => { let own = 0; for (let e = 0; e < 4; e++) if (legs[k].includes(g.skinIndex.array[i * 4 + e])) own += g.skinWeight.array[i * 4 + e]; expect(own).toBeGreaterThan(0); }));
 	});
 	it('gives a bird without the shape no track, and an animal on four legs no shape', async () => {
 		expect(shapeTracks((await read(plain)).scene, made.clips[0], THREE.NumberKeyframeTrack)).toEqual([]);
 		const { rig: other } = birdRig();
 		other.skeleton.bones.forEach((b) => (b.name = b.name.replace('Wing', 'Arm')));
-		expect(shutWingShape(other)).toBe(null);
+		expect(birdShapes(other)).toBe(null);
 	});
 	it('keeps plain numbers for a bird so large that whole ones would not do', async () => {
-		const { rig: huge } = birdRig(40), s = shutWingShape(huge);
-		const m = meshOf((await read(withShape(await rigToGlb(huge), huge.parts, s))).scene), p = m.geometry.morphAttributes.position[0];
+		const { rig: huge } = birdRig(40), all = birdShapes(huge), s = all[0].parts;
+		const m = meshOf((await read(withShapes(await rigToGlb(huge), huge.parts, all))).scene), p = m.geometry.morphAttributes.position[0];
 		expect(p.array).toBeInstanceOf(Float32Array);
 		expect(new THREE.Vector3().fromBufferAttribute(p, s[0].moved[0]).x).toBeCloseTo(s[0].position[0], 4);
 	});

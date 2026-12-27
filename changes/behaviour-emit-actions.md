@@ -1,0 +1,1 @@
+- **A behaviour's own event starts an animation**: `this.emit('open')` wired into a Play Animation node plays it. Before, only sound nodes heard such an event, and nothing said so. The same goes for every node that waits for its trigger to go up, such as Impulse and Set Expression.

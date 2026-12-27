@@ -1,2 +1,4 @@
 - **Wet curls look wet at any curl**: they keep the dark, calm shine of straighter wet hair, hang in fewer, thicker locks that end in a point, and lie flat on the crown. Bends are rounder from every side.
 - **On a phone** the crown of wet curls is no longer black, and long wet curls bend without corners up close.
+- **Wet locks shine as a whole**: each lock of wet waves and curls has one broad, soft shine in the hair's own colour, no longer thin white threads. In the Cinematic view they are no black mass, and the colour you picked stays. On a phone wet curls bend rounder, the long hairs at the temple hang in their locks, and the forehead has fewer stray ticks.
+- **Wet locks are made of strands**: up close a wet curl shows its single strands with narrow streaks of shine, no two locks are as wide, and they thin out to their ends. Tight curls hang in longer, rounder waves when they are heavy with water. On a phone the locks beside the face are no longer black.

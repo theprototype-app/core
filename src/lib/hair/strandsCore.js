@@ -492,13 +492,13 @@ export function seenSoaked(count, root, guide, blend, rand, soaked = true) {
 }
 
 /** The same for a phone's soaked bob, long cut and curls: those that hairShader.js FEWER does not throw away at once. Sent all the same, half of them were only read and dropped.
- * @param {number} count @param {ArrayLike<number>} lock @param {ArrayLike<number>} blend @param {ArrayLike<number>} rand @param {boolean} curled @returns {number[]} */
-export function seenClumped(count, lock, blend, rand, curled) {
-	const x = (LISTED - 0.4) / 0.6, soaked = x * x * (3 - 2 * x), out = [];
+ * @param {number} count @param {ArrayLike<number>} lock @param {ArrayLike<number>} blend @param {ArrayLike<number>} rand @param {boolean} curled @param {boolean} [curls] @param {number} [wet] from how wet on they are to be right @returns {number[]} */
+export function seenClumped(count, lock, blend, rand, curled, curls = false, wet = LISTED) {
+	const x = (wet - 0.4) / 0.6, soaked = x * x * (3 - 2 * x), out = [];
 	for (let i = 0; i < count; i++) {
 		const bed = rand[i * 4 + 3] < 0.3, line = lock[i * 4] ** 2 + lock[i * 4 + 1] ** 2 + lock[i * 4 + 2] ** 2 < 2e-12;
 		if (blend[i * 3 + 2] >= -0.5 && !line) {
-			const much = soaked * (curled ? (bed ? 0 : 0.78) : bed ? 0.45 : 0.79), luck = (rand[i * 4] * 13.7 + rand[i * 4 + 2] * 5.3 + rand[i * 4 + 1] * 3.1) % 1;
+			const much = soaked * (curls ? (bed && blend[i * 3 + 2] > 0.85 ? 0.45 : 0.84) : curled ? (bed ? 0 : 0.78) : bed ? 0.45 : 0.79), luck = (rand[i * 4] * 13.7 + rand[i * 4 + 2] * 5.3 + rand[i * 4 + 1] * 3.1) % 1;
 			// (a little room, a phone counts less finely)
 			if (luck > 0.001 && luck < 0.999 && (luck - much * 1.15) / 0.1 + 1 + 0.5 * much < -0.02) continue;
 		}
@@ -1160,4 +1160,26 @@ export function combGuides(g, roots, ids, to, back, field, p, worldStep) {
 	}
 	roomOf(g, g.rest, g.room);
 	g.ready = true;
+}
+
+/** The places half way down the head that hang furthest in front, up to eight on either side of a face: where they stand in `at`.
+ * @param {ArrayLike<number>} at guides in the world, `per` places each @param {number} per @param {{ x: number, y: number, z: number }} top of the head @param {{ x: number, y: number, z: number }} face
+ * @param {{ x: number, y: number, z: number }} down through the head, divided by its height @returns {[number[], number[]]} */
+export function hangsBeside(at, per, top, face, down) {
+	const tall = 1 / Math.hypot(down.x, down.y, down.z);
+	const side = [(face.y * down.z - face.z * down.y) * tall, (face.z * down.x - face.x * down.z) * tall, (face.x * down.y - face.y * down.x) * tall];
+	/** @type {[number, number][][]} */
+	const found = [[], []];
+	for (let g = 0; g < at.length / 3 / per; g++) {
+		let [near, most, i] = [0.12, 0, -1];
+		for (let k = 1; k < per; k++) {
+			const o = (g * per + k) * 3, off = Math.abs((at[o] - top.x) * down.x + (at[o + 1] - top.y) * down.y + (at[o + 2] - top.z) * down.z - 0.5);
+			if (off < near) [near, i] = [off, o];
+		}
+		if (i < 0) continue;
+		const [x, y, z] = [at[i] - top.x, at[i + 1] - top.y, at[i + 2] - top.z], across = x * side[0] + y * side[1] + z * side[2];
+		most = (x * face.x + y * face.y + z * face.z) / Math.max(Math.abs(across), 1e-6);
+		if (most > 0) found[across > 0 ? 1 : 0].push([most, i]);
+	}
+	return /** @type {[number[], number[]]} */ (found.map((f) => f.sort((a, b) => b[0] - a[0]).slice(0, 8).map((x) => x[1])));
 }

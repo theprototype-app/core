@@ -5,7 +5,7 @@ import { colourHair, partsOf } from './hairMapActions.js';
 
 const HOME = '/library/hair-looks/';
 /** a row a look, so many turns of the head in it */
-export const SHEET = Object.freeze({ url: HOME + 'looks.webp', turns: 12 });
+export const SHEET = Object.freeze({ url: HOME + 'looks.webp', turns: 30 });
 /** @typedef {{ id: string, label: string, colours: string, row: number }} HairLook */
 
 /** @type {Promise<HairLook[]> | null} */

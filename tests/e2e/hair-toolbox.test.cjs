@@ -178,9 +178,9 @@ async function looks(page, box) {
 		const all = [...document.querySelectorAll('#hair-looks button span')], url = /url\("?([^")]+)/.exec(all[0].style.backgroundImage)?.[1], im = new Image();
 		im.src = url;
 		await im.decode();
-		return { wide: im.naturalWidth / 12, tall: im.naturalHeight / all.length, moving: all.filter((x) => x.getAnimations().some((a) => a.playState === 'running')).length, all: all.length };
+		return { wide: im.naturalWidth / 30, tall: im.naturalHeight / all.length, moving: all.filter((x) => x.getAnimations().some((a) => a.playState === 'running')).length, all: all.length };
 	});
-	h.check(small.wide === small.tall && small.wide > 100, `6. the sheet has a row a look, twelve turns each (${JSON.stringify(small)})`);
+	h.check(small.wide === small.tall && small.wide > 100, `6. the sheet has a row a look, thirty turns each (${JSON.stringify(small)})`);
 	h.check(small.moving === small.all, '6. every small picture moves');
 	await shot(page, 'looks');
 	const ring = () => page.locator('#hair-brush-ring').count();

@@ -79,7 +79,7 @@
 	});
 	const free = $derived(objects.filter((o) => !hair?.things.includes(o.value)).slice(0, 500));
 	/** colours by hand: a part by its name here, a brush in the toolbox (both load when they are asked for) */
-	const parts = [['all', 'All of it'], ['roots', 'Roots'], ['tips', 'Tips'], ['inside', 'Inside'], ['left', 'Left side'], ['right', 'Right side'], ['front', 'Front']].map(([value, name]) => ({ value, name }));
+	const parts = [['all', 'All of it'], ['roots', 'Roots'], ['regrowth', 'Grown-out roots'], ['tips', 'Tips'], ['inside', 'Inside'], ['left', 'Left side'], ['right', 'Right side'], ['front', 'Front']].map(([value, name]) => ({ value, name }));
 	let region = $state('tips');
 	let paint = $state('#e6397c'); // tokens-ok: a hair colour default (data, not UI)
 	const colourPart = async () => void (await hairColours()).colourHair(uuid, [{ region, colour: paint }]);

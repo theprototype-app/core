@@ -8,8 +8,9 @@
 const fs = require('fs'), path = require('path');
 const h = require('../tests/e2e/helpers.cjs');
 const HOME = path.join(__dirname, '../static/library/hair-looks'), OUT = path.resolve(process.argv[2] ?? 'hair-looks'), E = process.env;
-const TURNS = E.TURNS ? E.TURNS.split(',').map(Number) : Array.from({ length: 12 }, (_, i) => 15 + (i * 145) / 11);
-const SIZE = +(E.SIZE ?? 160), CINE = E.VIEW === 'cinematic', CUT = E.CUT ?? 'long';
+// (from one side over the face to the other: a look that has two sides shows both)
+const TURNS = E.TURNS ? E.TURNS.split(',').map(Number) : Array.from({ length: 30 }, (_, i) => -100 + (i * 200) / 29);
+const SIZE = +(E.SIZE ?? 120), SHEET = process.argv.includes('--sheet'), CINE = E.VIEW === 'cinematic', CUT = E.CUT ?? 'long';
 const all = JSON.parse(fs.readFileSync(path.join(HOME, 'looks.json'), 'utf8')).looks.map((l) => l.id);
 const list = E.LOOKS ? E.LOOKS.split(',') : all;
 
@@ -19,7 +20,7 @@ h.run(async () => {
 	const { page } = await h.setupPage(browser, 'A', { context: { viewport: { width: 1000, height: 1000 }, ...(E.TIER === 'phone' ? { isMobile: true, hasTouch: true } : {}) }, storage: { autoQuality: 'false', showGrid: 'false' } });
 	page.on('console', (m) => /Shader Error|VALIDATE_STATUS|GPUValidationError/i.test(m.text()) && console.log('FAIL shader: ' + m.text().slice(0, 300)));
 	await page.addStyleTag({ content: 'body * { visibility: hidden !important; } canvas { visibility: visible !important; }' });
-	await page.evaluate(async ({ cut, cine }) => {
+	await page.evaluate(async ({ cut, cine, sheet }) => {
 		const s = window.__tp.test.v1, read = (st) => { let v; st.subscribe((x) => (v = x))(); return v; };
 		s.qualityGovernor.setAutoQuality(false);
 		const real = performance.now.bind(performance), held = [], day = 1766620800000;
@@ -58,11 +59,13 @@ h.run(async () => {
 		const c = read(s.globalCamera), orbit = read(s.orbitControls);
 		c.fov = 32;
 		c.updateProjectionMatrix();
-		c.position.set(0, 1.6, 4.5);
-		orbit?.target?.set(0, 1.22, 0);
-		c.lookAt(0, 1.22, 0);
+		// (the small ones show the hair down to its tips)
+		const [far, mid] = sheet ? [5.6, 1.13] : [4.5, 1.22];
+		c.position.set(0, 1.6, far);
+		orbit?.target?.set(0, mid, 0);
+		c.lookAt(0, mid, 0);
 		await step(300);
-	}, { cut: CUT, cine: CINE });
+	}, { cut: CUT, cine: CINE, sheet: SHEET });
 	const looks = JSON.parse(fs.readFileSync(path.join(HOME, 'looks.json'), 'utf8')).looks;
 	for (const id of list) {
 		const text = looks.find((l) => l.id === id)?.colours ?? 'none';
@@ -85,7 +88,7 @@ h.run(async () => {
 		}
 		console.log('PASS drawn ' + id);
 	}
-	if (process.argv.includes('--sheet')) {
+	if (SHEET) {
 		// one picture after the other: all of them at once is a message of 60 MB
 		await page.evaluate(({ size, w, n }) => {
 			const c = (window.__sheet = document.createElement('canvas'));
@@ -98,7 +101,7 @@ h.run(async () => {
 					const im = await createImageBitmap(new Blob([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))]));
 					window.__sheet.getContext('2d').drawImage(im, x * size, y * size, size, size);
 				}, { png: fs.readFileSync(path.join(OUT, `${id}-${String(x).padStart(2, '0')}.png`)).toString('base64'), x, y, size: SIZE });
-		const url = await page.evaluate(() => window.__sheet.toDataURL('image/webp', 0.78));
+		const url = await page.evaluate(() => window.__sheet.toDataURL('image/webp', 0.7));
 		if (!url.startsWith('data:image/webp')) throw new Error('this browser writes no webp');
 		fs.writeFileSync(path.join(HOME, 'looks.webp'), Buffer.from(url.split(',')[1], 'base64'));
 		console.log('PASS sheet ' + fs.statSync(path.join(HOME, 'looks.webp')).size + ' bytes');

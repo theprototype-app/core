@@ -182,7 +182,7 @@ function neckOf(J, neck) {
 }
 
 /** one part k of the way shut: the plane shuts evenly, the tilt comes later, from `late` on (the arm last: rolled down early it dips the hand under the belly) */
-const part = (p, k, late = 0.55) => qy(p.turn * k).multiply(new Quaternion().slerp(p.tilt, ease(clamp((k - late) / (1 - late), 0, 1))));
+const part = (p, k, late = 0.55, first = 1) => qy(p.turn * min(1, k * first)).multiply(new Quaternion().slerp(p.tilt, ease(clamp((k - late) / (1 - late), 0, 1))));
 
 // ---- a pose: {root: turn of the whole body, pivot: 'hips' keeps the hip joints where they are, move: Vector3,
 //      loc: {bone: turn against its parent}, feet: {L, R: {x, y, tarsus, toe}} = where each foot joint is from its rest place}
@@ -243,10 +243,10 @@ function wing(loc, s, M, w) {
 	const k = w.fold ?? 0, side = s === 'L' ? (q) => q : mirrored;
 	// folded: each part goes its share of the way to where it lies shut (SHUT)
 	loc['WingUpper' + s] = side(part(M.shut.WingUpper, k, 0.7).multiply(qy(w.sweep ?? 0)).multiply(qx(w.raise ?? 0)).multiply(qz(w.twist ?? 0)));
-	loc['WingLower' + s] = side(part(M.shut.WingLower, k).multiply(qy(w.elbow ?? 0)).multiply(qx(w.raise2 ?? 0)));
+	loc['WingLower' + s] = side(part(M.shut.WingLower, k, 0.7).multiply(qy(w.elbow ?? 0)).multiply(qx(w.raise2 ?? 0)));
 	// with no bone for the fingers the hand carries their share too
 	const tip = M.tip ? 0 : 1;
-	loc['WingHand' + s] = side(part(M.shut.WingHand, k, 0.4).multiply(qy(w.wrist ?? 0)).multiply(qx((w.raise3 ?? 0) + tip * (w.raise4 ?? 0) + (s === 'L' ? 1 : -1) * TIPS.left * k)).multiply(qz(w.twist3 ?? 0)));
+	loc['WingHand' + s] = side(part(M.shut.WingHand, k, 0.7, 1.3).multiply(qy(w.wrist ?? 0)).multiply(qx((w.raise3 ?? 0) + tip * (w.raise4 ?? 0) + (s === 'L' ? 1 : -1) * TIPS.left * k)).multiply(qz(w.twist3 ?? 0)));
 	if (M.tip) loc['WingTip' + s] = side(qx(w.raise4 ?? 0));
 }
 

@@ -1426,8 +1426,15 @@ describe('the curl slider', () => {
 		let went = 0;
 		const n = before[4].length / 4;
 		for (let i = 0; i < n; i++) went += +(before[4][i * 4 + 1] !== after[4][i * 4 + 1]);
-		expect(went / n).toBeGreaterThan(0.1);
+		expect(went / n).toBeGreaterThan(tier === 'pc' ? 0 : 0.1); // (a computer's straight locks are nearly as fine as the curls': few have to go)
 		expect(went / n).toBeLessThan(0.5);
+	});
+	it.each(['bob', 'long'])('a computer hangs dry straight hair in locks of about 75 hairs (%s)', (cut) => {
+		const at = growHair(...[head()].flatMap((m) => [m, m]), style(cut, { density: 0.2, curl: 0 }), 'pc', 1).mesh.geometry.attributes, long = new Set();
+		let n = 0;
+		for (let i = 0; i < at.aRand.count; i++) if (at.aBlend.array[i * 3 + 2] >= 0) n++, long.add(at.aRand.array[i * 4 + 1]);
+		expect(n / long.size).toBeGreaterThan(65);
+		expect(n / long.size).toBeLessThan(90);
 	});
 });
 

@@ -384,7 +384,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 			const luck = fract(rand.y.mul(5.37).add(select(handAt.x.greaterThan(3.5), 0, quarter))).toVar();
 			const eye1 = handOf.mul(vec4(cameraPosition, 1)).xyz.toVar(), toward1 = dot(way.xz, eye1.xz).div(max(length(way.xz).mul(length(eye1.xz)), 1e-6)).toVar(), inside1 = float(1).sub(smoothstep(-0.35, 0.15, toward1)).mul(smoothstep(0.3, 0.5, alongIt)).mul(float(1).sub(brief)).toVar();
 			const low1 = lowOf(T, way, select(rand.w.lessThan(0.42).and(blend.z.greaterThan(0.6)), float(1).sub(brief), float(0)), alongIt);
-			const under1 = max(inside1, low1.mul(mix(step(fract(rand.y.mul(3.71).add(0.3)), 0.55).mul(smoothstep(0.2, 0.45, alongIt)), 1, brief)));
+			const under1 = max(inside1, low1.mul(mix(step(fract(rand.y.mul(3.71).add(0.3)), 0.55).mul(smoothstep(0.32, 0.5, alongIt)), 1, brief)));
 			byHand.assign(handLayers(T, u.hsMap, way, select(fine.and(root4.w.lessThanEqual(0)), alongIt.mul(0.3), alongIt), handAt.z, handAt.x, luck, under1, vec2(fract(rand.x.mul(11.3).add(rand.w.mul(5.9))), fract(rand.z.mul(9.7).add(rand.x.mul(3.3)))), top, handAt.y));
 			top.mulAssign(smoothstep(-0.1, 0.3, toward1));
 			// hairMapShader.js hsHand: where it is thin some hairs take more of it, and cool colours differ more from hair to hair
@@ -675,7 +675,7 @@ function handLayers(T, map, q, t, wet, more, luck, under, hair = T.vec2(0.5), to
 		const tone = T.exp2(hair.y.sub(0.5).mul(0.9)).mul(T.smoothstep(0, 0.12, along).mul(0.35).add(0.65)).toVar();
 		const woven = T.select(more.greaterThan(3.5), max(T.step(hair.x, T.smoothstep(0.05, 0.4, along).mul(0.3).add(0.3)), T.smoothstep(0.7, 1, lights.w)), 1);
 		// (behind a neck it is near black here, bright in the normal view: lifted)
-		over(vec4(inner.xyz.mul(tone).mul(1.5), inner.w), inner.w.mul(under).toVar());
+		over(vec4(inner.xyz.mul(tone).mul(T.smoothstep(0.35, 0.95, along).mul(0.57).add(0.93)), inner.w), inner.w.mul(under).toVar());
 		const taken = clamp(lights.w.mul(1.16).sub(luck).div(0.16), 0, 1).toVar(), pick = clamp(float(1).sub(T.smoothstep(0, 0.22, lock.mul(1.05))), 0.15, 0.75).toVar(), single = T.smoothstep(pick.sub(0.04), pick.add(0.04), one.w).toVar();
 		over(vec4(lights.xyz.mul(tone), lights.w), taken.mul(woven).toVar());
 		over(vec4(one.xyz.mul(tone), one.w), single);

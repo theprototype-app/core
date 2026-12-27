@@ -28,22 +28,25 @@ vec4 hmOver(vec4 c, vec4 on, float much) {
 }
 float hmTop = 0.0; // of a strand picked by itself, and less of a wide tress: it lies over the hair beside it, or it came and went
 // all layers of it (hairMap.js LAYERS): luck = this tress's number, 0..1: where so many of ten take the other colour, those under it do, each from
-// its own height on; under = how much it lies beneath other hair; more = has the head those layers; hair = this hair's own numbers: is it woven into a wide tress, its tone; lock = half a lock, as an angle
-vec4 hmAll(sampler2D map, vec3 q, float t, float wet, float more, float luck, float under, vec2 hair, float lock) {
+// its own height on; under = how much it lies beneath other hair; more = has the head those layers; hair = this hair's own numbers: is it woven into a wide tress, its tone; lock = half a lock, as an angle; group = the number of the few hairs it hangs with, and how much thinner than a few pixels it is
+vec4 hmAll(sampler2D map, vec3 q, float t, float wet, float more, float luck, float under, vec2 hair, float lock, vec2 group) {
 	vec4 c = hmLit(hmRead(map, q, t, 0.0), wet);
 	if (more > 1.5) {
 		vec4 lights = hmLit(hmRead(map, q, t, 1.0), wet), inner = hmLit(hmRead(map, q, t, 2.0), wet), one = hmLit(hmRead(map, q, t, 3.0), wet);
 		// (a little darker where it has just grown, and no two hairs quite alike: in one tone they were painted on)
 		float tone = exp2(0.9 * (hair.y - 0.5)), grown = 0.65 + 0.35 * smoothstep(0.0, 0.12, t);
-		c = hmOver(c, vec4(inner.rgb * tone, inner.a), inner.a * under);
+		c = hmOver(c, vec4(inner.rgb * tone * mix(0.62, 1.0, smoothstep(0.35, 0.95, t)), inner.a), inner.a * under); // (darker up under the head)
 		// a wide tress keeps four of ten hairs of its own, more of them at the crown: solid, it was a block
 		float woven = more > 3.5 ? max(step(hair.x, 0.3 + 0.3 * smoothstep(0.05, 0.4, t)), smoothstep(0.7, 1.0, lights.a)) : 1.0;
-		float taken = clamp((lights.a * 1.16 - luck) / 0.16, 0.0, 1.0);
-		c = hmOver(c, vec4(lights.rgb * tone * grown, lights.a), woven * taken);
+		float taken = clamp((lights.a * 1.16 - luck) / 0.16, 0.0, 1.0), few = smoothstep(0.6, 0.9, group.x);
+		// a light hair no wider than a pixel among dark ones was a row of dashes: now one, now the other lies in front. So far off its colour is that of
+		// the hairs it hangs with, some groups lighter than others, and a group lies in front of the next one as a whole
+		float much = more > 3.5 ? taken * mix(woven, 0.6, 0.7 * group.y) : more > 2.5 ? mix(taken, lights.a, 0.4 * group.y) : mix(taken, min(1.0, 3.2 * lights.a * few), 0.8 * group.y);
+		c = hmOver(c, vec4(lights.rgb * mix(tone, 1.0, 0.6 * group.y) * grown, lights.a), much);
 		// whole locks, so near to the press that there is always one and seldom two: a phone has fewer and wider ones
 		float pick = clamp(1.0 - smoothstep(0.0, 0.22, 1.05 * lock), 0.15, 0.75), single = smoothstep(pick - 0.04, pick + 0.04, one.a);
 		c = hmOver(c, vec4(one.rgb * tone * grown, one.a), single);
-		hmTop = max(single, more > 3.5 ? 0.4 * taken : 0.0);
+		hmTop = max(single, more > 3.5 ? 0.55 * taken : more > 2.5 ? 0.2 * taken : 0.3 * few * min(1.0, 6.0 * lights.a));
 	}
 	return c;
 }
@@ -77,7 +80,7 @@ void hrPaint(vec3 own) {
 	vec3 way = vec3(vHrAt.x, vHrAt.y - hrSpan.x + hrMapAt.y * hrSpan.y, vHrAt.z);
 	// (its tresses are lines down the head, as wide as the head has them; under strands they are their roots, too thin to tell apart)
 	float line = round1 * (hrMapAt.x > 3.5 ? 5.0 : hrMapAt.x > 2.5 ? 9.0 : 16.0) + 0.35 * sin(down * 9.0 + round1 * 3.0), tress = fract(sin(floor(line) * 12.9898) * 43758.5453);
-	vec4 c = hmAll(hrMap, way, hrBare > 0.5 ? down / max(hrCap.x, 0.05) : far1, hrMapAt.z, hrMapAt.x, hrBare > 0.5 || clipped ? tress : 0.5, hmLow(way, 0.0, 0.0), vec2(0.5), 0.08);
+	vec4 c = hmAll(hrMap, way, hrBare > 0.5 ? down / max(hrCap.x, 0.05) : far1, hrMapAt.z, hrMapAt.x, hrBare > 0.5 || clipped ? tress : 0.5, hmLow(way, 0.0, 0.0), vec2(0.5), 0.08, vec2(0.5, 0.0));
 	// in one bright colour it was a flat print. Its tone goes up and down, and where the colour is thin it comes in streaks
 	if (clipped) {
 		hrHand = c.a;
@@ -86,7 +89,7 @@ void hrPaint(vec3 own) {
 	}
 	// what light there is on the skin behind long hair came through that hair. In a gap it was a black hole, seen the more the brighter the colour. (The Cinematic view has light enough there)
 	if (hrBare < 0.5 && hrCap.w > 1.5) {
-		vec4 over = hmAll(hrMap, way, 0.3, hrMapAt.z, hrMapAt.x, 0.5, 1.0, vec2(0.5), 0.08);
+		vec4 over = hmAll(hrMap, way, 0.3, hrMapAt.z, hrMapAt.x, 0.5, 1.0, vec2(0.5), 0.08, vec2(0.5, 0.0));
 		hrVeil = vec4(over.rgb / max(over.a, 1e-3), over.a * (1.0 - smoothstep(-0.1, 0.25, vHrAt.z / hrCap.z)) * smoothstep(0.35, 0.6, down));
 		hrUnder = smoothstep(0.6, 0.95, down);
 	}
@@ -120,8 +123,8 @@ vec4 hsHand(float t, float brief, bool forehead) {
 	float toward1 = dot(way.xz, eye1.xz) / max(length(way.xz) * length(eye1.xz), 1e-6);
 	float inside1 = (1.0 - smoothstep(-0.35, 0.15, toward1)) * smoothstep(0.3, 0.5, t) * (1.0 - brief);
 	float low1 = hmLow(way, aRand.w < 0.42 && aBlend.z > 0.6 ? 1.0 - brief : 0.0, t);
-	float under = max(inside1, low1 * mix(step(fract(aRand.y * 3.71 + 0.3), 0.55) * smoothstep(0.2, 0.45, t), 1.0, brief));
-	vec4 c = hmAll(hsMap, way, forehead ? 0.3 * t : t, hsMapAt.z, hsMapAt.x, luck, under, vec2(fract(aRand.x * 11.3 + aRand.w * 5.9), fract(aRand.z * 9.7 + aRand.x * 3.3)), hsMapAt.y);
+	float under = max(inside1, low1 * mix(step(fract(aRand.y * 3.71 + 0.3), 0.55) * smoothstep(0.32, 0.5, t), 1.0, brief));
+	vec4 c = hmAll(hsMap, way, forehead ? 0.3 * t : t, hsMapAt.z, hsMapAt.x, luck, under, vec2(fract(aRand.x * 11.3 + aRand.w * 5.9), fract(aRand.z * 9.7 + aRand.x * 3.3)), hsMapAt.y, vec2(fract(aRand.y * 5.37 + dot(side1, vec3(0.31, 0.47, 0.23))), 1.0 - smoothstep(1.0, 3.0, hsForm.x * hsView.x / max(distance(cameraPosition, root), 1e-3))));
 	hmTop *= smoothstep(-0.1, 0.3, toward1); // (only on the side one looks at: from behind it would show through)
 	// where it is thin some hairs take more of it than others: all alike, teal over brown was one grey
 	c *= 1.0 + 1.4 * (1.0 - c.a) * (fract(aRand.x * 7.7 + aRand.z * 3.1) - 0.5) * min(1.0, 4.0 * c.a);

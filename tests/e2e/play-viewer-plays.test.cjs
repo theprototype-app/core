@@ -14,6 +14,8 @@
 //   9  host out of Play: dropped (the 1.89.1 behaviour)
 //  10  still a viewer in Play: move / transformset / create / delete / nodedata / clearscene / gamevarop / peervars
 //  11  pose jump then touch: admitted (ruling Q4)
+//  12  what visitors may click (plan 208 A1): a viewer's rule for the game, its mark on a thing and its click of a marked thing
+//      change nothing on the host; made an editor, the same person sets both
 //  Q2  host + viewer + a third EDITOR C, all in Play: the three agree
 // Raw sends go through B's OWN link to A (`peers.connections[A]`). ROWS=2,5,Q2 runs only those (premise + setup
 // always run).
@@ -691,6 +693,62 @@ h.run(async () => {
 		row('Q2 host + viewer + editor in Play agree', roleC === 'editor' && agree,
 			`C is ${roleC} (B on C: ${roleBonC}, C-B link ${cb}); gemQ by B on A ${v1.A.taken.gemQ === B.id} B ${v1.B.taken.gemQ === B.id} C ${v1.C.taken.gemQ === B.id}; counter +${d('A')}/+${d('B')}/+${d('C')}; score ${v1.A.score}/${v1.B.score}/${v1.C.score}; gates admitted A +${sa1.g.admitted - sa0.g.admitted} C +${sc1.g.admitted - sc0.g.admitted}, refused A ${why(sa0, sa1)} C ${why(sc0, sc1)}`);
 		h.check(h.pageErrors(C).length === 0, 'no page error on C');
+	}
+
+	// 12. what visitors may click: only an editor says it (last: B becomes an editor here)
+	if (want('12')) {
+		const rules = () =>
+			A.page.evaluate(([plain, marked]) => {
+				const s = window.__tp.test.v1;
+				/** @type {any} */ let g, t;
+				s.objectsGroup.subscribe((v) => (g = v))();
+				s.flowTriggers.subscribe((v) => (t = v))();
+				const of = (/** @type {string} */ u) => g.getObjectByProperty('uuid', u)?.userData.visitorClick ?? null;
+				return { game: s.scenePhysics.scenePhysicsState().play?.visitors ?? null, mark: of(plain), marked: of(marked), click: t?.click1?.lastT ?? null };
+			}, [ids.dummy, ids.gemO]);
+		// neither thing may be held by the host: an edit of a thing it has selected is refused for that reason, and a refused
+		// viewer would prove nothing (the last box made stays selected)
+		const held = await A.page.evaluate(() => {
+			/** @type {any} */ let v;
+			window.__tp.test.v1.selectedObjects.subscribe((/** @type {any} */ x) => (v = x))();
+			return [...(v ?? [])].map((o) => o?.uuid ?? o);
+		});
+		console.log(`   REPORT the host has selected: ${JSON.stringify(held)} (Dummy2 = ${ids.dummy2})`);
+		h.check(!held.includes(ids.dummy) && !held.includes(ids.gemO), 'premise: the host holds neither of the two things of row 12');
+		// one thing the maker marked, so the viewer's click is tried on a marked thing and its `null` has a mark to take away
+		await A.page.evaluate((u) => {
+			const s = window.__tp.test.v1;
+			/** @type {any} */ let g;
+			s.objectsGroup.subscribe((v) => (g = v))();
+			g.getObjectByProperty('uuid', u).userData.visitorClick = { once: true };
+		}, ids.gemO);
+		const said = async () => {
+			const rule = await A.page.evaluate(() => {
+				const s = window.__tp.test.v1, state = JSON.parse(JSON.stringify(s.scenePhysics.scenePhysicsState()));
+				return { ...state, type: 'scenephysics', play: { ...state.play, visitors: { mode: 'marked', reach: 20, wait: 0.2 } }, changedAt: s.sessionClock.sessionNow() + 1 };
+			});
+			await sendRaw(B, A.id, [
+				rule,
+				{ type: 'objectparams', parameter: 'visitorClick', uuid: ids.dummy, visitorClick: {} },
+				{ type: 'objectparams', parameter: 'visitorClick', uuid: ids.gemO, visitorClick: null }
+			]);
+			await A.page.waitForTimeout(2000);
+		};
+		const r0 = await rules();
+		await said();
+		await sendRaw(B, A.id, [{ type: 'nodetrigger', id: 'click1', t: 'NOW', other: 'player', obj: ids.gemO }]);
+		await A.page.waitForTimeout(1000);
+		const r1 = await rules();
+		row('12 a viewer sets no rule for clicks and cannot click', r0.game === null && r0.marked?.once === true && JSON.stringify(r1) === JSON.stringify(r0), `host before ${JSON.stringify(r0)}, after ${JSON.stringify(r1)}`);
+		await A.page.evaluate((id) => {
+			/** @type {any} */ let ri;
+			window.__tp.test.v1.cloudHooks.rolesInfo.subscribe((v) => (ri = v))();
+			ri.setRole(id, 'editor');
+		}, B.id);
+		await until(() => roleOf(A, B.id), (v) => v === 'editor', 10000);
+		await said();
+		const r2 = await rules();
+		row('12b the same person as an editor sets both', r2.game?.mode === 'marked' && JSON.stringify(r2.mark) === '{}' && r2.marked === null, `role ${await roleOf(A, B.id)}, host ${JSON.stringify(r2)}`);
 	}
 
 	for (const P of [A, B]) h.check(h.pageErrors(P).length === 0, `no page error on ${P.id}`);

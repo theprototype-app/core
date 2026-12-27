@@ -748,6 +748,7 @@ export function clipInfo(uuid) {
 	return Object.keys(record.actions).filter((name) => !record.embeddedOff || record.assets?.[name]).map((name) => ({
 		name,
 		duration: record.durations[name] ?? 0,
+		...(record.clipSpeed?.[name] ? { speed: record.clipSpeed[name] } : {}),
 		// 57 M1: a clip that came from a `.tpanim` asset names its hash
 		...(record.assets?.[name] ? { asset: record.assets[name] } : {})
 	}));

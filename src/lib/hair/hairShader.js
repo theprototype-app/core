@@ -1506,6 +1506,11 @@ void hsStrand() {
 		if (whole1st) hsGone = hsGone || handed > 0.5;
 		else if (float(k) > mix(1.01, 0.7, handed) * hsView.y) width = 0.0;
 	}
+	// whatever made it thinner than a pixel (a root, a hairline): with four samples that is a row of dots. It stays a pixel wide and goes over into the skin
+	if (!isOrthographic && hsView.x > 0.0 && width > 0.0 && width < 0.95 * pixel) {
+		hsF = max(hsF, 0.9 * (1.0 - width / (0.95 * pixel)));
+		width = 0.95 * pixel;
+	}
 #endif
 	// the line and its sheen are a sixth of their lock wide, 2.5 to 7 pixels, thinner to both ends. A short one is thinner: on a forehead it was a stub
 	float gain = 1.0;

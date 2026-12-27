@@ -1622,7 +1622,8 @@ void hsStrand() {
 #if ! defined( HS_APART ) && defined( HS_SEEN )
 	// (in the picture, not in its shadow) dry, the wide lowest hairs only fill the gaps: a little further from the eye, on the very same spot of the picture, the fine ones win
 	// from the root on. Level with them they came through where the hair bends down, as blunt dashes
-	if (bed) hsP -= toEye / far * 0.06 * hsTall * (1.0 - firm) * (1.0 - clipped) * (1.0 - hsWet) * smoothstep(0.02, 0.1, t);
+	// (on the head itself only a little: further back it went into the head, and the dark scalp stood in slits between the locks)
+	if (bed) hsP -= toEye / far * mix(0.012, 0.06, smoothstep(0.3, 0.55, t * reach / hsTall)) * hsTall * (1.0 - firm) * (1.0 - clipped) * (1.0 - hsWet) * smoothstep(0.02, 0.1, t);
 #endif
 #ifdef HS_APART
 	// two flat ones side by side go through each other straight across, and the one that comes out had a square end: each turned a little its own way, it comes out as a long point

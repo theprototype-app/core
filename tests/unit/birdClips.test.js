@@ -95,6 +95,13 @@ describe('the folded wing', () => {
 });
 
 describe('how it moves', () => {
+	it('taking off, the feet stay where they stand and then go up before they go back', () => {
+		const c = clip('TakeOff'), a = posed(rows, c, 0).P[row('LegToeL')];
+		for (let i = 0; i < c.tracks[0].times.length; i++) {
+			const p = posed(rows, c, i).P[row('LegToeL')];
+			if (p.y - a.y < 0.05 * fit.M.H) expect(Math.hypot(p.x - a.x, p.z - a.z), 'picture ' + i).toBeLessThan(0.05 * fit.M.H);
+		}
+	});
 	it('walking, the head stands still over the ground for more than half of a step, at one height, then moves on', () => {
 		const c = clip('Walk'), n = c.tracks[0].times.length - 1, p = Array.from({ length: n + 1 }, (_, i) => posed(rows, c, i).P), x = (i, b) => p[i][row(b)].x;
 		// the ground goes by as fast as a foot that is down goes back

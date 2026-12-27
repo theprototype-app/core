@@ -328,17 +328,18 @@ function beat(M, f, amount = 1) {
 	const up = f > DOWN ? sin((Math.PI * (f - DOWN)) / (1 - DOWN)) ** 2 : 0;
 	const loc = {};
 	for (const s of SIDE) wing(loc, s, M, {
-		raise: (0.1 + 0.5 * cos(a)) * amount, raise2: 0.14 * cos(a - 0.75) * amount, raise3: 0.22 * cos(a - 1.4) * amount, raise4: 0.18 * cos(a - 1.9) * amount,
+		raise: (0.035 + 0.555 * cos(a)) * amount, raise2: 0.14 * cos(a - 0.75) * amount, raise3: 0.22 * cos(a - 1.4) * amount, raise4: 0.18 * cos(a - 1.9) * amount,
 		// on the way up the wing is drawn in and its front edge turned up, so it slips through the air
-		sweep: 0.2 * up * amount, elbow: -0.5 * up * amount, wrist: 0.8 * up * amount,
+		sweep: 0.3 * up * amount, elbow: -0.85 * up * amount, wrist: 1.3 * up * amount,
 		twist: (-0.14 * sin(a) + 0.1 * up) * amount, twist3: (-0.2 * sin(a) + 0.15 * up) * amount
 	});
 	tuck(loc);
 	const pitch = 0.1 + 0.04 * sin(a - 0.6);
-	head(loc, M, { pitch: -pitch });
+	// the neck takes most of it up: the head goes level through the air
+	head(loc, M, { pitch: -pitch, reach: 0.17 * sin(a - Math.PI / 2) * amount });
 	tail(loc, M, 0.05 - 0.09 * sin(a - 2.2));
 	// the body rises through the downstroke and sinks through the upstroke
-	return { loc, root: qz(pitch), move: new Vector3(0, air(M) + 0.04 * M.L * sin(a - Math.PI / 2) * amount, 0) };
+	return { loc, root: qz(pitch), move: new Vector3(0, air(M) + 0.055 * M.L * sin(a - Math.PI / 2) * amount, 0) };
 }
 
 /** a beat takes longer on a larger bird. span in metres */
@@ -352,11 +353,11 @@ function fly(M, time) {
 /** gliding as a gull does: the arm a little up, the hand level or slightly drooped (an eagle would lift the hand) */
 function soar(M, s) {
 	const loc = {};
-	const roll = 0.05 * sin(TAU * s / 4);
+	const roll = 0.075 * sin(TAU * s / 4);
 	SIDE.forEach((sd, i) => { const lift = (i ? -1 : 1) * roll * 0.6; wing(loc, sd, M, { raise: 0.16 + lift, raise2: -0.06, raise3: -0.16 + 0.02 * sin(TAU * s / 2 + i), raise4: -0.04, sweep: 0.06, twist3: 0.03 * sin(TAU * s / 2 + i * 2) }); });
 	tuck(loc);
 	head(loc, M, { yaw: 0.25 * sin(TAU * s / 4 + 1), roll: -roll });
-	tail(loc, M, 0.03 * sin(TAU * s / 2), -0.08 * sin(TAU * s / 4));
+	tail(loc, M, 0.03 * sin(TAU * s / 2), -0.12 * sin(TAU * s / 4 - 0.5));
 	return { loc, root: qx(roll), move: new Vector3(0, air(M) + 0.01 * M.L * sin(TAU * s / 2), 0) };
 }
 
@@ -370,19 +371,23 @@ function takeOff(fit, time) {
 	const { M } = fit, seconds = LEAVE + time * 2;
 	return { name: 'TakeOff', seconds, fps: 60, loop: false, fn: (u) => {
 		const s = u * seconds, p = stand(M), down = bump(s, 0.17, 0.17), open = ramp(s, 0.1, LEAVE);
-		p.move.y = -0.3 * M.H * down;
+		// up and off, feet and all, before the legs trail back: or the feet slide
+		const rise = 6 * M.H * max(0, s - LEAVE + 0.03);
+		p.move.y = -0.3 * M.H * down + rise;
+		p.feet.L = p.feet.R = { y: rise };
 		p.root = qz(-0.3 * down + 0.3 * ramp(s, 0.2, LEAVE));
 		head(p.loc, M, { pitch: 0.35 * down - 0.3 * ramp(s, 0.2, LEAVE) });
 		for (const sd of SIDE) wing(p.loc, sd, M, { fold: 1 - open, raise: 0.6 * open });
 		tail(p.loc, M, 0.3 * down);
 		// off the ground: from there the beat takes over, wider at first, the body 35 degrees nose up and levelling as it climbs
-		const off = ramp(s, LEAVE - 0.04, LEAVE + 0.1), level = ramp(s, LEAVE + time * 0.8, seconds), steep = 0.5 * (1 - level);
+		const off = ramp(s, LEAVE - 0.0, LEAVE + 0.16), level = ramp(s, LEAVE + time * 0.8, seconds), steep = 0.5 * (1 - level);
 		const b = beat(M, (max(0, s - LEAVE) / time) % 1, 1.25 - 0.25 * level);
 		b.root = b.root.multiply(qz(steep));
 		head(b.loc, M, { pitch: -0.1 - steep });
 		// the legs trail straight at first and are drawn up under the tail within the first beat
 		tuck(b.loc, ramp(s, LEAVE, LEAVE + max(0.25, time)));
-		b.move.y -= air(M) * (1 - ramp(s, LEAVE - 0.06, seconds));
+		// (it springs up at once: a slow start would drag the feet along the ground)
+		b.move.y -= air(M) * (1 - clamp((s - LEAVE + 0.05) / (seconds - LEAVE + 0.05), 0, 1)) ** 2;
 		return off > 0 ? mixed(resolve(fit, p), resolve(fit, b), off) : p;
 	} };
 }

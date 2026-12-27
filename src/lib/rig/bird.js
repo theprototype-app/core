@@ -86,9 +86,9 @@ export function birdBones(p) {
 		const m = (q) => (sd === own ? q : mirror(q));
 		const side = mul(s, sd);
 		const plane = { at: add([0, 0, 0], s, mid), dir: side, soft: size * 0.022 };
-		// the wing: everything beyond the body's side, where the shoulder is. Between its bones the nearest one holds the feather
+		// the wing: everything beyond the body's side, where the shoulder is, handed over in a wide band: a shut wing folds right back there and a narrow one leaves a dent. Between its bones the nearest one holds the feather
 		const w = WING.map((k) => m(p[k])), arm = len(sub(w[1], w[0]));
-		const root = { at: add(w[0], side, -0.12 * arm), dir: side, soft: arm * 0.5 };
+		const root = { at: add(w[0], side, -0.3 * arm), dir: side, soft: arm * 0.9 };
 		// and not the flank under it: the sheet lies along the line from shoulder to tip, whichever way that line tilts
 		const along = norm(sub(w[w.length - 1], w[0])), above = norm(add(up, along, -dot(up, along)));
 		const under = { at: add(w[0], above, -0.75 * arm), dir: above, soft: arm * 0.55 };

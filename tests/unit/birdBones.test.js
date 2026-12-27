@@ -111,7 +111,7 @@ describe("a bird's skin", () => {
 		expect(r.error).toBeUndefined();
 		const P = r.parts[WING_R].attributes.position.array, own = shares(r, WING_R, /^Wing\w+R$/), other = shares(r, WING_R, /^(Wing|Leg)\w+L$/);
 		for (let v = 0; v < own.length; v++) {
-			if (P[v * 3 + 2] > 0.12) expect(own[v]).toBeGreaterThan(0.97);
+			if (P[v * 3 + 2] > 0.12) expect(own[v]).toBeGreaterThan(0.95); // (the shoulder hands over in a wide band)
 			expect(other[v]).toBeLessThan(0.02);
 		}
 		// along the wing the hand takes over from the arm

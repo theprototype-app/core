@@ -64,10 +64,11 @@ describe('the layers of an undercoat', () => {
 	});
 	it('fewer under it the smaller it is, and none to and fro at an edge', () => {
 		expect(layersSeen(2, 40, 13, 13).count).toBe(7);
-		expect(layersSeen(2, 6, 13, 13).count).toBe(3);
-		expect(layersSeen(2, 0.5, 13, 3).count).toBe(2);
-		expect(layersSeen(2, 6.6, 13, 3).count).toBe(3);
-		expect(layersSeen(2, 6.6, 13, 4).count).toBe(4);
+		expect(layersSeen(2, 5, 13, 13).count).toBe(5);
+		expect(layersSeen(2, 0.5, 13, 5).count).toBe(4);
+		expect(layersSeen(2, 0.5, 3, 3).count).toBe(1);
+		expect(layersSeen(2, 5.1, 13, 5).count).toBe(5);
+		expect(layersSeen(2, 5.1, 13, 6).count).toBe(6);
 	});
 });
 

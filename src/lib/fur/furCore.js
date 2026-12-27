@@ -68,7 +68,7 @@ const covers = (h) => (h <= 0.55 ? 1 : 0) * (0.95 - 0.83 * h);
 const FINE = 1.2;
 /** Which layers of an undercoat one can see: `count` of them, the first at height `first`, the next ones `step` further. Near, all of them. Where the dots are finer
  * than a pixel, only the highest that covers more than half is seen: those above draw nothing, those below lie under it. It stays at ITS height, or the coat would get
- * darker and lighter as one walks away: how light it is goes by the height. Of those below there is one a pixel, for the edges.
+ * darker and lighter as one walks away: how light it is goes by the height. Of those below there are two a pixel and never under four in all: with fewer a small animal gets darker at its edges.
  * The highest is drawn last: far away short fur lies closer than the depth of the picture can tell, and the last one wins.
  * @param {number} dots cells of the pattern a pixel, at least @param {number} pixels how high the undercoat is @param {number} most @param {number} had the count before
  * @returns {{ count: number, first: number, step: number }} */
@@ -76,8 +76,9 @@ export function layersSeen(dots, pixels, most, had) {
 	let top = most;
 	while (top > 1 && !(covers(top / most) > 0.5)) top--;
 	if (!(dots >= FINE)) return { count: most, first: 1 / most, step: 1 / most };
-	const want = Math.min(top, Math.max(2, (pixels * top) / most));
-	const count = had <= top && had >= Math.min(2, top) && Math.abs(want - had) < 0.75 ? had : Math.round(want);
+	const least = Math.min(4, top);
+	const want = Math.min(top, Math.max(least, (2 * pixels * top) / most));
+	const count = had <= top && had >= least && Math.abs(want - had) < 0.75 ? had : Math.round(want);
 	return { count, first: top / most / count, step: top / most / count };
 }
 /** WHERE EACH DEVICE STARTS. pc: mid, timed on a fast desktop card with one animal (1.2 to 1.6 ms a frame, 0.8 without fur)

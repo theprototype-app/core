@@ -355,7 +355,7 @@ function step(u, duty, reach, lift, fold, quick = 1.5, off = 0, toe = 0) {
 	// off: how far the foot rolls up over its toes as it leaves the ground (running); the tips of the toes stay where they are
 	const rolled = (a) => ({ x: toe * (1 - cos(a)), y: toe * sin(a), toe: -a });
 	if (u < duty) {
-		const k = u / duty, o = rolled(off * ramp(k, 0.6, 1));
+		const k = u / duty, o = rolled(off * ramp(k, 0.7, 1));
 		// on the ground: the body passes over it, the toes stay flat (they come down last, just after the foot)
 		return { x: reach * (0.5 - k) + o.x, y: o.y, tarsus: 0.35 * (0.5 - k), toe: o.toe + 0.45 * off * (1 - ramp(k, 0, 0.3)) };
 	}
@@ -510,10 +510,10 @@ function peck(M) {
 		// each hit: down in two or three pictures, a short hold on the ground, back up more slowly
 		const hit = (c) => ramp(s, c - 0.1, c) * (1 - ramp(s, c + 0.05, c + 0.2)), second = hit(0.97), strike = hit(0.52) + 0.75 * second; // the second one is shorter and a little to the side
 		p.root = qz(BREAST * (1 - down) - 0.5 * down - 0.11 * strike);
-		p.move.y = -M.H * (0.3 * down + 0.06 * strike);
+		p.move.y = -M.H * (0.14 * down + 0.04 * strike);
 		tall(p, M, 1 - down);
 		p.move.x = 0.1 * M.H * down;
-		head(p.loc, M, { pitch: -BREAST * (1 - down) - 0.45 * down - 0.21 * strike, yaw: 0.16 * second });
+		head(p.loc, M, { pitch: -BREAST * (1 - down) - 0.45 * down - 0.21 * strike, yaw: 0.16 * second, reach: 0.22 * down + 0.1 * second }); // the neck does the reaching, the breast stays off the feet
 		tail(p.loc, M, 0.1 * down); // it pitches with the body, or the tips of the wings lift off it
 		return p;
 	} };
@@ -539,7 +539,7 @@ function clipList(fit, scale) {
 	return [
 		idle(M),
 		gait(M, 'Walk', { hold: 1, up: 0.75, time: 0.47, reach: 0.5, lift: 0.24, fold: 0.8, duty: 0.62, lean: 0.03, bob: 0.03, sway: 0.09 }),
-		gait(M, 'Run', { time: 0.36, hold: 0.15, reach: 0.76, lift: 0.38, quick: 0.6, off: 0.55, duty: 0.27, lean: 0.22, bob: 0.12, up: 0.75, fold: 0.7, low: 1.7, sway: 0.03, roll: 0.075 }),
+		gait(M, 'Run', { time: 0.36, hold: 0.15, reach: 0.92, lift: 0.38, quick: 0.6, off: 0.55, duty: 0.44, lean: 0.22, bob: 0.12, up: 0.75, fold: 0.7, low: 2.76, sway: 0.05, roll: 0.075 }),
 		takeOff(fit, time), fly(M, time), glide(M), land(fit), peck(M)
 	];
 }

@@ -70,7 +70,7 @@ export function birdBones(p) {
 	// a bird's neck is an S of many small bones: three even on a short one, four on a long one (a heron, a swan)
 	const nn = len(sub(sk, nb)) > size * 0.45 ? 4 : 3;
 	for (let i = 0; i < nn; i++) B('Neck' + (i ? i + 1 : ''), i ? 'Neck' + (i > 1 ? i : '') : 'Chest', mix(nb, sk, i / nn), mix(nb, sk, (i + 1) / nn), i + 1 < nn ? {} : { limits: [{ at: add(sk, face, HL * 0.22), dir: mul(face, -1), soft: HL * 0.5 }] }); // the face is stiff: no neck in it
-	B('Head', 'Neck' + nn, sk, nose);
+	B('Head', 'Neck' + nn, sk, nose, { ball: true });
 	if (ok3(p.jawTip) && ok3(p.mouth)) {
 		const tip = flat(p.jawTip), corner = flat(p.mouth);
 		const hinge = ok3(p.jaw) ? flat(p.jaw) : mix(corner, sk, 0.45);

@@ -1,6 +1,7 @@
 // @ts-nocheck
 // A bird's landmarks (rig/bird.js): the bones they make, the refusals, and who holds the skin of a made-up bird: closed
 // tubes for body, neck, head and legs, a thin flat sheet for each wing and for the tail.
+import { headStiff } from '../../src/lib/rig/headStiff.js';
 import { describe, expect, it } from 'vitest';
 import { bodyJob } from '../../src/lib/rig/bodyJob.js';
 import { BIRD_POINTS, birdBones, isBird } from '../../src/lib/rig/bird.js';
@@ -135,5 +136,24 @@ describe("a bird's skin", () => {
 		expect(ladders).toContainEqual(['WingUpperR', 'WingLowerR', 'WingHandR', 'WingTipR']);
 		expect(ladders).toContainEqual(['LegUpperL', 'LegLowerL', 'LegFootL', 'LegToeL']);
 		expect(name(halvesOf(bones)).sort()).toEqual(['LegFootL', 'LegFootR', 'LegLowerL', 'LegLowerR']);
+	});
+});
+
+describe('a skull without ears (bone.ball)', () => {
+	it('is held by the head all round, the neck takes over softly behind it, chest and wings keep their skin', () => {
+		const bones = [{ name: 'Chest', head: [-1, -1, 0], tail: [-0.5, -0.6, 0] }, { name: 'Neck', parent: 'Chest', head: [-0.5, -0.6, 0], tail: [0, 0, 0] }, { name: 'Head', parent: 'Neck', head: [0, 0, 0], tail: [1, 0, 0], ball: true }];
+		// crown (it gives the size: 0.5), back of the skull, a bit down the neck, far down the neck, chest skin at the same distance as the third
+		const Q = Float32Array.from([0, 0.5, 0, -0.38, 0, 0, -0.55, -0.45, 0, -0.9, -0.8, 0, -0.71, 0, 0]), B = 3, cur = new Float32Array(15);
+		for (const v of [0, 1, 2, 3]) cur[v * B + 1] = 1;
+		cur[4 * B] = 1;
+		const share = (list) => { const c = Float32Array.from(cur); headStiff({ Q, cur: c, B, bones: list, points: [0, 1, 2, 3, 4], lip: new Int8Array(5) }); for (let v = 0; v < 5; v++) expect(c[v * B] + c[v * B + 1] + c[v * B + 2]).toBeCloseTo(1, 5); return [0, 1, 2, 3, 4].map((v) => c[v * B + 2]); };
+		const [crown, back, nape, low, chest] = share(bones);
+		expect(crown).toBeGreaterThan(0.9);
+		expect(back).toBeGreaterThan(0.95);
+		expect(nape).toBeGreaterThan(0.2); expect(nape).toBeLessThan(0.9);
+		expect(low).toBe(0);
+		expect(chest).toBeLessThan(0.1);
+		// with ears to go by nothing changes: without the mark the head takes nothing it did not hold
+		expect(share(bones.map(({ ball, ...b }) => b))).toEqual([0, 0, 0, 0, 0]);
 	});
 });

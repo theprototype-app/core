@@ -148,6 +148,27 @@ describe('long hair in the Cinematic view', () => {
 		expect(wgsl(plain, h.mesh.geometry, [new W.DirectionalLight('#ffffff', 1)]).fragment).not.toMatch(/vHairUp/);
 		h.dispose();
 	});
+	// behind a neck, in the head's shadow, it was a black hole
+	it('hair no lamp reaches gets light from the hair around it, by all lamps together', () => {
+		const built = (many, lines) => {
+			const h = grown();
+			const { wide, ...nodes } = strandNodes({ W, T }, h.mesh.strandUniforms, lines);
+			Object.assign(h.mesh.material, nodes);
+			const { fragment } = wgsl(h.mesh.material, h.mesh.geometry, Array.from({ length: many }, () => new W.DirectionalLight('#ffffff', 1)), { renderer: { lighting: { enabled: true } } });
+			h.dispose();
+			return fragment;
+		};
+		for (const lines of [false, true]) {
+			const gate = /smoothstep\( 0\.1, 1\.0, \( dot\( (\w+)/;
+			expect(built(0, lines)).not.toMatch(gate); // no lamp at all: the light from all round is as it was
+			for (const many of [1, 3]) {
+				const text = built(many, lines), got = text.match(gate)?.[1];
+				expect(got).toBeTruthy();
+				expect(text.match(new RegExp(`\\b${got} = `, 'g')).length).toBe(many); // one line a lamp
+				expect(text).toMatch(/clamp\( \( 0\.14 \/ .{1,160}0\.0, 1\.4 \)/); // light hair gets less: it keeps its shade under a chin
+			}
+		}
+	});
 	it('the shadow is asked toward the strongest light that throws one', () => {
 		const scene = new W.Scene();
 		const add = (x, much, casts) => {

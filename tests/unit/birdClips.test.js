@@ -189,6 +189,17 @@ describe('how it moves', () => {
 		const local = (S, R, n) => S.P[R.findIndex((r) => r.name === n)].clone().sub(S.P[0]).applyQuaternion(S.Q[0].clone().invert());
 		expect(local(b, turned, 'WingTipL').distanceTo(local(a, rows, 'WingTipL'))).toBeLessThan(1e-5);
 	});
+	it('stands on nearly straight legs with its feet on the ground, whatever the legs have to spare', () => {
+		const foot = (n, i, s) => posed(rows, clip(n), i).P[row('LegToe' + s)], rest = posed(rows, { tracks: [] }, 0).P;
+		for (const s of ['L', 'R']) {
+			for (const [n, i] of [['Idle', 0], ['Peck', 0], ['TakeOff', 0], ['Land', clip('Land').tracks[0].times.length - 1]]) expect(foot(n, i, s).distanceTo(rest[row('LegToe' + s)])).toBeLessThan(fit.M.H * 0.01);
+			// nor does it slide sideways as the weight goes over (Idle) or the body sways (Walk)
+			for (const n of ['Idle', 'Walk']) for (let i = 0; i < clip(n).tracks[0].times.length; i++) expect(Math.abs(foot(n, i, s).z - rest[row('LegToe' + s)].z)).toBeLessThan(fit.M.H * 0.01);
+			const knee = (P) => P[row('LegUpper' + s)].distanceTo(P[row('LegFoot' + s)]), full = fit.M.legs[s].seg[0].l + fit.M.legs[s].seg[1].l;
+			expect(knee(posed(rows, clip('Idle'), 0).P)).toBeGreaterThan(knee(rest));
+			expect(knee(posed(rows, clip('Idle'), 0).P)).toBeLessThan(full * 1.01);
+		}
+	});
 	it('a flying bird is in the air: take off climbs to the height Fly and Glide keep, Land comes back down', () => {
 		const hips = row('Hips'), y = (n, i) => posed(rows, clip(n), i).P[hips].y, last = (n) => clip(n).tracks[0].times.length - 1;
 		const stands = y('Idle', 0), up = fit.M.L;

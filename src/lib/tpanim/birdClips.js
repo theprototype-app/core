@@ -103,8 +103,10 @@ export function fitBird(rows) {
 		shut: shut(J, order.filter((n) => /^Tail\d+$/.test(n)), hipY - pawY),
 		carry: neckOf(J, ['Neck', 'Neck2', 'Neck3', 'Neck4'].filter((n) => J[n])),
 		neck: ['Neck', 'Neck2', 'Neck3', 'Neck4'].filter((n) => J[n]),
-		tail: order.filter((n) => /^Tail\d+$/.test(n))
+		tail: order.filter((n) => /^Tail\d+$/.test(n)),
+		tall: { up: 0, more: 0, turn: 0 }
 	};
+	M.tall = tallOf(J, M);
 	return { rows, J, order, M };
 }
 
@@ -120,7 +122,7 @@ export const SHUT = {
 	WingHand: { to: [-1, 0, 0], top: [0, 1, -0.5] } // (where it points: TIPS)
 };
 /** where the tips lie: over the tail's middle line, and past it; in leg heights */
-const TIPS = { over: 0.2, cross: 0.06 };
+const TIPS = { over: 0.12, cross: 0.06 };
 /** each part's turn against the one before it that lays the wing shut, from the way this wing was made (the mean of both sides) */
 function shut(J, tail, H) {
 	const tip = J.WingTipL && J.WingTipR ? 'WingTip' : null, out = {}, basis = new Matrix4();
@@ -196,7 +198,11 @@ function resolve(fit, pose) {
 		if (!f) continue;
 		const { seg, paw } = M.legs[s];
 		const h = J['LegUpper' + s].p.clone().applyQuaternion(root).add(move);
-		const a3 = seg[2].a + (f.tarsus ?? 0), fx = paw.x + (f.x ?? 0), fy = paw.y + (f.y ?? 0);
+		const a3 = seg[2].a + (f.tarsus ?? 0), fx = paw.x + (f.x ?? 0), drop = h.y - paw.y - (f.y ?? 0);
+		// the hips swing over the feet, the legs lean the other way: a foot never slides sideways
+		// (seen from the front: from the hip the foot is `wide` out at rest and has to be `to` out now, at the same height)
+		const wide = paw.z - J['LegUpper' + s].p.z, to = clamp(paw.z - h.z, -0.6 * M.H, 0.6 * M.H), long = Math.sqrt(max(1e-12, drop * drop + to * to - wide * wide));
+		const leanTo = qx(atan2(wide, long) - atan2(to, drop)), fy = h.y - long;
 		const hx = fx - seg[2].l * cos(a3) - h.x, hy = fy - seg[2].l * sin(a3) - h.y;
 		const far = hypot(hx, hy), d = clamp(far, abs(seg[0].l - seg[1].l) * 1.02 + 1e-9, (seg[0].l + seg[1].l) * 0.999);
 		miss = max(miss, abs(far - d));
@@ -204,9 +210,9 @@ function resolve(fit, pose) {
 		// the knee points forward
 		const a1 = cos(base + bend) > cos(base - bend) ? base + bend : base - bend;
 		const a2 = atan2(d * sin(base) - seg[0].l * sin(a1), d * cos(base) - seg[0].l * cos(a1));
-		world['LegUpper' + s] = qz(a1 - seg[0].a);
-		world['LegLower' + s] = qz(a2 - seg[1].a);
-		world['LegFoot' + s] = qz(a3 - seg[2].a);
+		world['LegUpper' + s] = leanTo.clone().multiply(qz(a1 - seg[0].a));
+		world['LegLower' + s] = leanTo.clone().multiply(qz(a2 - seg[1].a));
+		world['LegFoot' + s] = leanTo.clone().multiply(qz(a3 - seg[2].a));
 		world['LegToe' + s] = qz(f.toe ?? 0);
 	}
 	for (const n of order) T[n] = world[n] ?? (J[n].from ? T[J[n].from].clone().multiply(pose.loc?.[n] ?? new Quaternion()) : root.clone());
@@ -261,9 +267,9 @@ const tail = (loc, M, pitch, yaw = 0) => M.tail.forEach((b, i) => { loc[b] = qz(
 
 /** legs in flight: they trail back along the belly, the feet shut under the tail (a knee drawn up pokes out of the belly) */
 function tuck(loc, k = 1) {
-	both(loc, 'LegUpper', qz(-0.3 * k));
-	both(loc, 'LegLower', qz(-0.78 * k));
-	both(loc, 'LegFoot', qz(-0.75 * k));
+	both(loc, 'LegUpper', qz(-0.5 * k));
+	both(loc, 'LegLower', qz(-0.9 * k));
+	both(loc, 'LegFoot', qz(-0.5 * k));
 	both(loc, 'LegToe', qz(-1.4 * k));
 }
 
@@ -273,8 +279,25 @@ const BREAST = 0.25;
 
 /** the tail's width while the wings are shut: its feathers lie over each other */
 const FAN = 0.5;
-/** how much straighter than it was built it stands on its legs, in leg heights */
-const TALL = 0.07;
+/**
+ * How a bird stands on its legs: nearly straight, the shin bone upright, however crouched the model was built. up = how much higher
+ * than built (its legs at 95 % of their length, at most 0.3 leg heights), more = what is left for the push of a take off, turn = of the shin.
+ */
+function tallOf(J, M) {
+	const each = SIDE.map((s) => {
+		const { seg, paw } = M.legs[s], turn = clamp((-Math.PI / 2 - seg[2].a) * 0.7, -0.6, 0.6), a = seg[2].a + turn;
+		const h = J['LegUpper' + s].p.clone().sub(M.hip).applyQuaternion(qz(BREAST)).add(M.hip), x = paw.x - seg[2].l * cos(a) - h.x, y = paw.y - seg[2].l * sin(a) - h.y;
+		const room = (k) => y + Math.sqrt(max(0, ((seg[0].l + seg[1].l) * k) ** 2 - x * x));
+		return { turn, up: clamp(room(0.95), 0, 0.3 * M.H), top: max(0, room(0.99)) };
+	});
+	const up = min(each[0].up, each[1].up);
+	return { up, more: clamp(min(each[0].top, each[1].top) - up, 0, 0.12 * M.H), turn: (each[0].turn + each[1].turn) / 2 };
+}
+/** k of the way up from the crouch it was built in; push = the last bit as well */
+function tall(p, M, k, push = 0) {
+	p.move.y += M.tall.up * k + M.tall.more * push;
+	for (const s of SIDE) p.feet[s] = { ...p.feet[s], tarsus: (p.feet[s].tarsus ?? 0) + M.tall.turn * k };
+}
 function stand(M) {
 	const loc = {};
 	for (const s of SIDE) wing(loc, s, M, { fold: 1 });
@@ -298,8 +321,9 @@ function idle(M) {
 		// the weight goes from one foot to the other and back, the chest breathes
 		const lean = ramp(s, 2.2, 2.9) - ramp(s, 5.6, 6.3);
 		p.root = qz(BREAST + 0.02 * breath).multiply(qx(0.05 * lean));
-		p.move.y = M.H * TALL - M.H * (0.015 + 0.012 * breath + 0.03 * bump(s, 2.55, 0.35) + 0.03 * bump(s, 5.95, 0.35));
+		p.move.y = -M.H * (0.015 + 0.012 * breath + 0.03 * bump(s, 2.55, 0.35) + 0.03 * bump(s, 5.95, 0.35));
 		p.move.z = 0.09 * M.H * (lean - 0.5);
+		tall(p, M, 1);
 		const look = looks(s, [[0.5, 0.65, 0.05, 0], [1.3, 0.1, 0.12, 0], [1.9, 0.7, -0.1, 0.3], [3.0, -0.55, 0.1, 0], [3.6, -0.75, 0.05, -0.25], [4.6, -0.1, -0.3, 0], [5.3, 0.6, 0, 0.15], [6.6, -0.6, 0.08, 0], [7.4, 0, 0, 0]]);
 		head(p.loc, M, { ...look, pitch: look.pitch - BREAST });
 		// a flick of the tail, and one shuffle of the wings
@@ -324,7 +348,7 @@ function step(u, duty, reach, lift) {
 
 /** the share of a step in which a walking bird's head stands still over the ground */
 const HOLD = 0.6;
-function gait(M, name, { time, reach, lift, duty, lean, bob, sway, hold = 0, roll = 0 }) {
+function gait(M, name, { time, reach, lift, duty, lean, bob, sway, up = 0, hold = 0, roll = 0 }) {
 	return { name, seconds: time, fps: 30, loop: true, reach, duty, fn: (u) => {
 		const p = stand(M), two = TAU * 2 * u;
 		p.feet.L = step(u, duty, reach * M.H, lift * M.H);
@@ -332,6 +356,7 @@ function gait(M, name, { time, reach, lift, duty, lean, bob, sway, hold = 0, rol
 		// lowest as the weight comes onto a foot, highest over it
 		p.move.y = -M.H * (0.03 + bob * (1 + cos(two - 0.6)) / 2);
 		p.root = qz(-lean + 0.02 * sin(two)).multiply(qx(roll * sin(TAU * (u - 0.05))));
+		tall(p, M, up);
 		// over the foot that carries it
 		p.move.z = -sway * M.H * sin(TAU * (u - 0.05));
 		// the head holds still over the ground while the body travels, then thrusts forward: once a step
@@ -347,7 +372,7 @@ function gait(M, name, { time, reach, lift, duty, lean, bob, sway, hold = 0, rol
 }
 
 /** how high the body hangs over its standing place in flight: without it a flying bird beats its wings on the ground */
-const air = (M) => 1.2 * M.L;
+const air = (M) => 1.2 * M.L + M.tall.up;
 
 /** one beat of the wings, f 0..1 from the top: down for DOWN of it, up for the rest */
 const DOWN = 0.55;
@@ -403,8 +428,9 @@ function takeOff(fit, time) {
 		const s = u * seconds, p = stand(M), down = bump(s, 0.17, 0.17), open = ramp(s, 0.1, LEAVE);
 		// up and off, feet and all, before the legs trail back: or the feet slide
 		const rise = 6 * M.H * max(0, s - LEAVE + 0.03);
-		p.move.y = M.H * (TALL - 0.3 * down + 0.1 * ramp(s, LEAVE - 0.14, LEAVE - 0.02)) + rise;
+		p.move.y = -0.3 * M.H * down + rise;
 		p.feet.L = p.feet.R = { y: rise };
+		tall(p, M, 1, ramp(s, LEAVE - 0.14, LEAVE - 0.02));
 		p.root = qz(BREAST - 0.3 * down + (0.3 - BREAST) * ramp(s, 0.2, LEAVE));
 		head(p.loc, M, { pitch: -BREAST + 0.35 * down - (0.3 - BREAST) * ramp(s, 0.2, LEAVE) });
 		for (const sd of SIDE) wing(p.loc, sd, M, { fold: 1 - open, raise: 0.6 * open });
@@ -442,7 +468,8 @@ function land(fit) {
 		const k = clamp(t / DOWN_AT, 0, 1);
 		const brake = { loc, root: qz(nose), move: new Vector3(0, air(M) * (1 - k) ** 1.25, 0) };
 		const p = stand(M), give = bump(t, DOWN_AT + 0.1, 0.2);
-		p.move.y = M.H * (TALL * ramp(t, DOWN_AT + 0.15, seconds) - 0.22 * give);
+		p.move.y = -0.22 * M.H * give;
+		tall(p, M, ramp(t, DOWN_AT + 0.15, seconds));
 		p.root = qz(BREAST - 0.12 * give + (0.25 - BREAST) * (1 - ramp(t, DOWN_AT - 0.1, DOWN_AT + 0.12)));
 		head(p.loc, M, { pitch: -BREAST });
 		for (const sd of SIDE) wing(p.loc, sd, M, { fold: ramp(t, DOWN_AT + 0.12, DOWN_AT + 0.44), lag: 0.2, raise: 0.5 * (1 - ramp(t, DOWN_AT, DOWN_AT + 0.34)) });
@@ -460,7 +487,8 @@ function peck(M) {
 		// each hit: down in two or three pictures, a short hold on the ground, back up more slowly
 		const hit = (c) => ramp(s, c - 0.08, c) * (1 - ramp(s, c + 0.05, c + 0.2)), strike = hit(0.52) + hit(0.95);
 		p.root = qz(BREAST * (1 - down) - 0.5 * down - 0.11 * strike);
-		p.move.y = -M.H * (0.3 * down + 0.06 * strike - TALL * (1 - down));
+		p.move.y = -M.H * (0.3 * down + 0.06 * strike);
+		tall(p, M, 1 - down);
 		p.move.x = 0.1 * M.H * down;
 		head(p.loc, M, { pitch: -BREAST * (1 - down) - 0.45 * down - 0.21 * strike });
 		tail(p.loc, M, 0.1 * down); // it pitches with the body, or the tips of the wings lift off it
@@ -479,7 +507,7 @@ function clipList(fit, scale) {
 	const { M } = fit, time = beatTime(M.span * scale);
 	return [
 		idle(M),
-		gait(M, 'Walk', { hold: 1, time: 0.47, reach: 0.5, lift: 0.24, duty: 0.62, lean: 0.03, bob: 0.03, sway: 0.09 }),
+		gait(M, 'Walk', { hold: 1, up: 0.75, time: 0.47, reach: 0.5, lift: 0.24, duty: 0.62, lean: 0.03, bob: 0.03, sway: 0.09 }),
 		gait(M, 'Run', { time: 0.44, hold: 0.15, reach: 1.15, lift: 0.42, duty: 0.36, lean: 0.22, bob: 0.05, sway: 0.03, roll: 0.075 }),
 		takeOff(fit, time), fly(M, time), glide(M), land(fit), peck(M)
 	];

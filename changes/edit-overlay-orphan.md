@@ -1,0 +1,1 @@
+- **Fixed:** when a scene saved itself while you were editing a mesh, an old outline could stay on the object after you marked a face or left mesh editing.

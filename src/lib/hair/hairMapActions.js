@@ -18,9 +18,10 @@ export function mapOn(uuid) {
 }
 
 /** Colour parts of the head by name; null = take all colours off. @param {string} uuid @param {{ region: string, colour?: string, colours?: string[], strength?: number, erase?: boolean }[] | null} parts
+ * @param {{ fresh?: boolean }} [o] fresh = instead of what is there, not over it
  * @returns {boolean} false: no hair there, or a part it does not know */
-export function colourHair(uuid, parts) {
-	const map = mapOn(uuid);
+export function colourHair(uuid, parts, { fresh = false } = {}) {
+	const on = mapOn(uuid), map = on && fresh ? emptyMap(on.at) : on;
 	if (!map) return false;
 	for (const { region, ...paint } of parts ?? []) if (!colourRegion(map, region, paint)) return false;
 	return setObjectHair(uuid, { map: parts ? writeMap(map) : null });

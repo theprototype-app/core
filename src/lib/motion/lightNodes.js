@@ -224,6 +224,10 @@ registerParkHook(() => {
 	if (!lifted.length) return null;
 	return () => {
 		for (const [t, v, c] of lifted) {
+			// a save holds this for many frames: what a tick wrote (or let go of) since is newer (see pressNodes.js);
+			// handed back while the save held it (its node stopped): the authored values stay, the driven ones are not put back
+			const r = recs.get(t);
+			if (!r || r.written !== v || r.writtenColor !== c) continue;
 			if (t.isLight) {
 				t.intensity = v;
 				t.color.setHex(c);
@@ -231,6 +235,10 @@ registerParkHook(() => {
 				t.emissiveIntensity = v;
 				t.emissive.setHex(c);
 			}
+			// what is put back IS what we wrote: a frame that ran while the save held the target moved `written` on, and recOf then
+			// took the driven value for the maker's own (a lamp that was off became 0 in the scene with the next save)
+			r.written = v;
+			r.writtenColor = c;
 		}
 	};
 });

@@ -1,0 +1,1 @@
+- **A click is answered at once in a scene with a very large node graph.** On Click, On Grab, On Hover, On Enter, On Exit, On Hit and On Impact no longer search every wire each time.

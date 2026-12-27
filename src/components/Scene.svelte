@@ -6,7 +6,7 @@
 	import { onMount, onDestroy } from 'svelte';
 	import { qualityOverrides } from '$lib/qualityGovernor';
 	import { T, useTask, useThrelte } from '@threlte/core';
-	import { Environment, interactivity, OrbitControls } from '@threlte/extras';
+	import { interactivity, OrbitControls } from '@threlte/extras';
 	// the transform gizmo: the editor hands it over at boot (App.svelte); /play loads it on first need (boot-diet-190)
 	import { gizmoComponent, loadGizmoComponent } from '$lib/gizmo/gizmoComponent.js';
 	import { XR, Controller, Hand, useHand } from '@threlte/xr'

@@ -347,9 +347,19 @@ if (fuTime.z > 0.5) {
 	diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.38, 0.29, 0.12), 0.65 * smoothstep(0.88, 0.94, vHsR.w) * smoothstep(0.1, 0.5, vHsK.x));
 }`;
 
+const DARK = 'shade *= mix(0.6, 1.0, smoothstep(0.0, 0.6, along)) * mix(0.92, 1.3, along);';
+const OPEN = 'hrOpen = mix(mix(0.13, 1.0, pow(clamp(vHsK.z, 0.0, 1.0), 1.6)), 1.0, vHsF);';
+/** few hairs shade nothing: the less closed a coat is, the more each is the colour and in the light of the skin it stands on @param {string} s */
+const open = (s) =>
+	s
+		.replace('#include <common>', '#include <common>\nuniform float fuDeep;')
+		.replace('float vary = hrB.x', 'float vary = hrB.x * mix(0.3, 1.0, fuDeep)')
+		.replace(DARK, 'shade *= mix(1.0, mix(0.6, 1.0, smoothstep(0.0, 0.6, along)) * mix(0.92, 1.3, along), fuDeep);')
+		.replace(OPEN, OPEN + '\n\thrOpen = mix(1.0, hrOpen, fuDeep);');
+
 /** root to tip: the record's second colour @param {string} s */
 const tipped = (s) =>
-	s
+	open(s)
 		.replace('#include <common>', '#include <common>\nuniform vec4 fuTip;\nuniform vec4 fuTime;')
 		.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb += vec3(0.022, 0.017, 0.014) * (max(0.0, vHsK.z - 1.0) + (fuTime.z > 0.5 ? 0.0 : 0.55 * vHsR.x)); // black hair is never black\ndiffuseColor.rgb = mix(diffuseColor.rgb, fuTip.rgb, fuTip.a * smoothstep(0.25, 1.0, vHsK.x) * mix(0.6, 1.0, smoothstep(1.0, 4.0, vHsK.w)));' + BLADE);
 

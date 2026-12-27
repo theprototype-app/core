@@ -1,0 +1,1 @@
+- **Colour looks for hair.** In Properties, under Hair colour, press Colour looks: twelve ready colours, from Honey balayage and Copper melt to Mermaid and Two halves, each with a small moving picture. One tap puts a look on the head in place of the colours it had, one undo takes it off, and a brush can go on from there. A connected AI can use a look by its name too.

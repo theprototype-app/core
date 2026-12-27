@@ -61,14 +61,19 @@ h.run(async () => {
 	await h.eventually(() => onHost(A.page, head), (w) => typeof w.hair?.map === 'string' && w.hair.curl === 0.6, '2. the host has them, the rest of the hair as it was', 20000);
 	const wrong = await set({ hairColours: 'elbows #e6397c' });
 	h.check(/no part/.test(JSON.stringify(wrong)), '2. a part there is not is refused, with the parts there are: ' + short(wrong));
+	const byHand = (await onHost(A.page, head)).hair.map, look = await set({ hairColours: 'look sunset' });
+	h.check(!look.error, '2. a ready look by its name: ' + short(look));
+	await h.eventually(() => onHost(A.page, head), (w) => typeof w.hair?.map === 'string' && w.hair.map !== byHand, '2. the host wears it', 20000);
+	const noLook = await set({ hairColours: 'look beige' });
+	h.check(/no look/.test(JSON.stringify(noLook)) && /mermaid/.test(JSON.stringify(noLook)), '2. a look there is not is refused, with the looks there are: ' + short(noLook));
 	const off = await set({ hairColours: 'none' });
 	h.check(!off.error, '2. none takes all colours off: ' + short(off));
 	await h.eventually(() => onHost(A.page, head), (w) => w.hair && !w.hair.map, '2. they are gone on the host', 20000);
-	for (const what of ['the colours are back', 'and gone with one more']) {
+	for (const what of ['the look is back', 'the colours before it are back', 'and gone with one more']) {
 		const back = json(await call(B.client, 'history', { action: 'undo' }));
 		h.check(!back.error, '2. undo: ' + what + ' ' + short(back));
 	}
-	await h.eventually(() => onHost(A.page, head), (w) => w.hair && !w.hair.map && w.hair.curl === 0.6, '2. two steps back is before the colours', 20000);
+	await h.eventually(() => onHost(A.page, head), (w) => w.hair && !w.hair.map && w.hair.curl === 0.6, '2. three steps back is before the colours', 20000);
 
 	const undo = json(await call(B.client, 'history', { action: 'undo' }));
 	h.check(!undo.error, '3. the agent takes one step back: ' + short(undo));

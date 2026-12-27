@@ -4,6 +4,7 @@
 //   3. two colours run from root to tip; Take off takes them away; Escape drops a stroke
 //   4. closed, the mouse turns the view again; hair taken away closes it
 //   5. a phone: one finger colours, a second one drops the stroke
+//   6. the ready looks: moving pictures, one tap and one undo each, no brush in hand, still with Reduced motion
 //   APP_URL=https://theprototype.app:7208/ e2e-slot --dev $PWD 7208 -- node tests/e2e/hair-toolbox.test.cjs   (SHOTS=<dir> keeps pictures; PARTS=5 only the phone)
 const h = require('./helpers.cjs');
 const only = process.env.PARTS?.split(',') ?? null;
@@ -162,8 +163,57 @@ async function desktop(browser) {
 	await page.evaluate(() => window.__tp.test.v1.objectActions.selectObject(window.__id));
 	await openTools(page);
 	await page.locator('#hair-tools').waitFor({ timeout: 10000 });
+	await looks(page, box);
 	await page.evaluate(() => window.__tp.test.v1.hairActions.setObjectHair(window.__id, null));
 	await h.eventually(() => page.locator('#hair-tools').count(), (n) => n === 0, '4. hair taken away closes the toolbox', 5000);
+}
+
+/** 6: the ready looks, in the toolbox and from the Inspector */
+async function looks(page, box) {
+	await page.evaluate(async () => (await window.__tp.test.v1.hairActions.hairColours()).colourHair(window.__id, [{ region: 'left', colour: '#4fae5a' }]));
+	const green = await map(page);
+	await page.locator('#hair-tool').getByText('Looks', { exact: true }).click();
+	await h.eventually(() => page.locator('#hair-looks button').count(), (n) => n >= 10, '6. the looks are there', 10000);
+	const small = await page.evaluate(async () => {
+		const all = [...document.querySelectorAll('#hair-looks button span')], url = /url\("?([^")]+)/.exec(all[0].style.backgroundImage)?.[1], im = new Image();
+		im.src = url;
+		await im.decode();
+		return { wide: im.naturalWidth / 12, tall: im.naturalHeight / all.length, moving: all.filter((x) => x.getAnimations().some((a) => a.playState === 'running')).length, all: all.length };
+	});
+	h.check(small.wide === small.tall && small.wide > 100, `6. the sheet has a row a look, twelve turns each (${JSON.stringify(small)})`);
+	h.check(small.moving === small.all, '6. every small picture moves');
+	await shot(page, 'looks');
+	const ring = () => page.locator('#hair-brush-ring').count();
+	h.check((await ring()) === 0, '6. no brush is in hand');
+	await page.locator('[data-look="mermaid"]').click();
+	await h.eventually(() => where(page), (w) => w.roots > 100 && w.tips > 200, '6. one tap colours the head from root to tip', 5000);
+	const mermaid = await map(page);
+	h.check((await page.locator('[data-look="mermaid"]').getAttribute('aria-pressed')) === 'true', '6. and that look is marked');
+	await page.waitForTimeout(500);
+	await shot(page, 'look-worn');
+	await page.locator('[data-look="two-halves"]').click();
+	await h.eventually(() => map(page), (m) => !!m && m !== mermaid, '6. another look takes its place', 5000);
+	h.check((await page.locator('#hair-looks [aria-pressed="true"]').count()) === 1, '6. only one is marked');
+	await page.locator('[data-look="mermaid"]').click();
+	h.check((await map(page)) === mermaid, '6. nothing of the look before is left in it');
+	for (let i = 0; i < 3; i++) await undo(page);
+	h.check((await map(page)) === green, '6. an undo a tap, back to the colours by hand');
+	h.check((await page.locator('#hair-looks [aria-pressed="true"]').count()) === 0, '6. then no look is marked');
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await h.eventually(() => page.evaluate(() => document.querySelectorAll('#hair-looks span').values().filter((x) => x.getAnimations().length).toArray().length), (n) => n === 0, '6. with Reduced motion they stand still', 5000);
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	const still = await eye(page);
+	await page.mouse.move(box.x + box.width * 0.12, box.y + box.height * 0.3);
+	await page.mouse.down();
+	for (let i = 1; i <= 8; i++) await page.mouse.move(box.x + box.width * 0.12 + i * 8, box.y + box.height * 0.3);
+	await page.mouse.up();
+	await h.eventually(() => eye(page), (e) => e !== still, '6. a drag turns the view, to see it all round', 5000);
+	h.check((await map(page)) === green, '6. and colours nothing');
+	await page.locator('#hair-tool').getByText('Colour', { exact: true }).click();
+	await h.eventually(ring, (n) => n === 1, '6. the brush comes back with its tool', 5000);
+	await page.getByRole('button', { name: 'Close Hair colours' }).click();
+	await page.locator('#hair-looks-open').evaluate((b) => b.click());
+	await h.eventually(() => page.locator('#hair-looks button').count(), (n) => n >= 10, '6. the Inspector opens the toolbox at the looks', 10000);
 }
 
 async function phone(browser) {
@@ -191,6 +241,14 @@ async function phone(browser) {
 	const was = await map(page);
 	await page.waitForTimeout(400);
 	await shot(page, 'phone-stroke');
+	await page.locator('#hair-tool').getByText('Looks', { exact: true }).click();
+	await page.locator('#hair-looks button').first().waitFor({ timeout: 10000 });
+	await page.waitForTimeout(400);
+	await shot(page, 'phone-looks');
+	const fits = await page.evaluate(() => ({ low: document.getElementById('hair-looks').getBoundingClientRect().bottom, wide: document.getElementById('hair-looks').scrollWidth <= document.getElementById('hair-looks').clientWidth, high: innerHeight }));
+	h.check(fits.low <= fits.high && fits.wide, `5. the looks fit on the phone (${JSON.stringify(fits)})`);
+	await page.locator('#hair-tool').getByText('Colour', { exact: true }).click();
+	await page.waitForTimeout(400);
 	await touch('touchStart', [[x - 10, y]]);
 	await touch('touchMove', [[x - 10, y + 20]]);
 	await touch('touchStart', [[x - 10, y + 20], [x + 60, y + 20]]);

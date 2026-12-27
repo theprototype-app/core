@@ -229,6 +229,25 @@ h.run(async () => {
 		`playInteract saw the tap as its own (lastUp=${tap.lastUp})`
 	);
 
+	// ---- 4b. the same tap on the WALKING half, off the drawn stick ---------------
+	const highY = Math.round(size.h * 0.3);
+	const leftTap = await gesture(A.page, cdp, [[L, highY], [L + 2, highY + 1]], { stepMs: 10 });
+	h.check(
+		!leftTap.prevented && leftTap.lastUp !== 'touch-gesture',
+		`a still tap on the left half reaches the scene too (prevented=${leftTap.prevented}, lastUp=${leftTap.lastUp})`
+	);
+	const rested = await gesture(A.page, cdp, [[L, highY], [L + 2, highY + 1]], { stepMs: 10, holdMs: 700 });
+	h.check(rested.prevented, 'a thumb that rested there before it lifted is not a tap');
+	const onStick = await A.page.evaluate(() => {
+		const r = document.querySelector('.touch-stick-rest')?.getBoundingClientRect();
+		return r ? [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)] : null;
+	});
+	h.check(!!onStick, 'premise: the resting stick is drawn');
+	if (onStick) {
+		const stickTap = await gesture(A.page, cdp, [onStick, [onStick[0] + 1, onStick[1]]], { stepMs: 10 });
+		h.check(stickTap.prevented, 'a tap on the drawn stick is the stick\'s');
+	}
+
 	// ---- 5. the menu substate owns the pointer -----------------------------------
 	await A.page.evaluate(() => window.__tp.test.v1.playPointerFree.set(true));
 	await A.page.waitForTimeout(200);
@@ -313,6 +332,19 @@ h.run(async () => {
 	);
 	await A.page.locator('#play-exit').click();
 	await h.eventually(() => lockedState(A.page), (v) => v !== true, 'and the ✕ still exits');
+
+	// ---- 9. the scene switches the walk stick off: the left half looks too --------
+	await A.page.evaluate(() => window.__tp.test.v1.scenePhysics.setScenePhysics({ play: { walkStick: false } }));
+	await A.page.locator('#ps-play').click();
+	await h.eventually(() => lockedState(A.page), (v) => v === true, 'play re-enters with the scene\'s stick off');
+	const beforeOff = await rig(A.page);
+	await gesture(A.page, cdp, [[L, midY], [L + 30, midY], [L + 70, midY], [L + 110, midY]], { stepMs: 25, holdMs: 500 });
+	await A.page.waitForTimeout(250);
+	const afterOff = await rig(A.page);
+	h.check(dist(beforeOff, afterOff) < 0.05, `no stick: a left-half drag does not walk (${dist(beforeOff, afterOff).toFixed(4)} units)`);
+	h.check(turn(beforeOff, afterOff) > 0.05, `it looks around (${turn(beforeOff, afterOff).toFixed(4)} rad)`);
+	await A.page.locator('#play-exit').click();
+	await h.eventually(() => lockedState(A.page), (v) => v !== true, 'and leaves Play');
 
 	await h.finish(browser);
 });

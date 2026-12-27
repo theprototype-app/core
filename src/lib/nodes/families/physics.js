@@ -265,6 +265,23 @@ export default {
 			// B6
 			card: 'AnimationNode'
 		},
+		// Bodies back to where the run began, at rest, without stopping Play: until now only the editor's Reset did it
+		{
+			type: 'resetphysics',
+			label: 'Reset Physics',
+			defaults: { what: 'everything' },
+			inputs: ['trigger', 'target'],
+			inputLabels: { target: 'target object (what: target)' },
+			params: [{ key: 'what', kind: 'select', options: ['everything', 'target'], doc: 'everything = every body goes back to its start and spawned copies go; target = only that object' }],
+			sockets: { out: 'effect', in: { trigger: 'event', target: 'object' } },
+			aliases: ['resetbodies'],
+			fire: {
+				gate: 'physics',
+				whole: (data) => data.what !== 'target',
+				run: (node, { data, target }, rt) => void rt.physicsRef?.resetBodies?.(data.what === 'target' ? target : null)
+			},
+			card: 'AnimationNode'
+		},
 		// B6: joints were scene data with no node. Reuses joints.createJoint, so
 		// the undo entry and the jointcreate message are the existing ones.
 		{

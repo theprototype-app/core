@@ -39,7 +39,7 @@ describe('field tables', () => {
 		// scout inventory C 2.1: Physics 19 writable rows (+ the fluid budget), Play 8 (one read-out, one action)
 		expect(SCENE_PHYSICS_FIELDS.length).toBe(20);
 		// + what visitors may do (mode, reach, wait): its Inspector rows come with plan 208 A2
-		expect(SCENE_PLAY_FIELDS.length).toBe(22); // + world sounds: the switch, 6 versions, 3 walkers
+		expect(SCENE_PLAY_FIELDS.length).toBe(24); // + mouse cursor + walk stick + world sounds: the switch, 6 versions, 3 walkers
 	});
 	it("every scene number range is inside what normalizeScenePhysics keeps (a value we accept is never clamped)", () => {
 		for (const f of SCENE_PHYSICS_FIELDS.filter((x) => x.type === 'number' && !x.path.includes('fluidBudget'))) {

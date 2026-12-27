@@ -109,7 +109,7 @@ export function fitBird(rows) {
 		tall: { up: 0, more: 0, turn: 0 }
 	};
 	M.tall = tallOf(J, M);
-	return { rows, J, order, M };
+	return { rows, J, order, M, frame };
 }
 
 /**
@@ -180,6 +180,11 @@ function neckOf(J, neck) {
 		return links.map((_, i) => low - share(i) * lo);
 	};
 }
+
+/** the skin's own shape for the shut wing (rig/birdShapes.js makes it), and the share of the upper arm's way shut from which it comes in:
+ *  before that the hand is still folding, and a wing half shut would crease */
+export const SHUT_SHAPE = 'WingsShut';
+const SHAPED_FROM = 0.55;
 
 /** one part k of the way shut: the plane shuts evenly, the tilt comes later, from `late` on (the arm last: rolled down early it dips the hand under the belly) */
 const part = (p, k, late = 0.55, first = 1) => qy(p.turn * min(1, k * first)).multiply(new Quaternion().slerp(p.tilt, ease(clamp((k - late) / (1 - late), 0, 1))));
@@ -512,6 +517,14 @@ function acrossOf({ rows, J, M }) {
 	return axis < 0 ? null : { axis, s: rows[b.row].s ?? [1, 1, 1] };
 }
 
+/** how much of the shut wing's shape a pose takes: by how far the upper arms have gone from rest @param {any} fit @param {Record<string, Quaternion>} T */
+function closedBy({ J, M }, T) {
+	const q = M.shut.WingUpper, full = angleOf(qy(q.turn).multiply(q.tilt));
+	const gone = SIDE.map((s) => angleOf(T[J['WingUpper' + s].from].clone().invert().multiply(T['WingUpper' + s])));
+	return ease(clamp((min(...gone) / full - SHAPED_FROM) / (1 - SHAPED_FROM), 0, 1));
+}
+const angleOf = (/** @type {Quaternion} */ q) => 2 * Math.acos(min(1, Math.abs(q.w)));
+
 /** @param {Exclude<ReturnType<typeof fitBird>, {error: string}>} fit @param {number} scale how large the model stands in the scene */
 function clipList(fit, scale) {
 	const { M } = fit, time = beatTime(M.span * scale);
@@ -526,12 +539,13 @@ function clipList(fit, scale) {
 /**
  * Every clip as the bones' own local keys, and the Animation states graph that ties them together.
  * @param {Exclude<ReturnType<typeof fitBird>, {error: string}>} fit @param {number} [scale]
- * @returns {{clips: {name: string, seconds: number, fps: number, loop: boolean, tracks: {row: number, path: 'translation' | 'rotation' | 'scale', times: Float32Array, values: Float32Array}[]}[], graph: any, short: string[]}}
+ * @param {string[]} [only] just these clips, by name (then no graph)
+ * @returns {{clips: {name: string, seconds: number, fps: number, loop: boolean, shapes: {name: string, times: Float32Array, values: Float32Array}[], tracks: {row: number, path: 'translation' | 'rotation' | 'scale', times: Float32Array, values: Float32Array}[]}[], graph: any, short: string[]}}
  *   short = the clips in which a foot stays short of its place by more than a person would miss
  */
-export function birdClipsFor(fit, scale = 1) {
+export function birdClipsFor(fit, scale = 1, only) {
 	const { J, order, M } = fit;
-	const made = clipList(fit, scale);
+	const all = clipList(fit, scale), made = only ? all.filter((c) => only.includes(c.name)) : all;
 	// from the frame back to each bone's own parent: local = (parent at rest)^-1 * (the maker's parent's turn)^-1 * turn * rest
 	const upQ = {};
 	for (const n of order) { upQ[n] = new Quaternion(); J[n].up.decompose(new Vector3(), upQ[n], new Vector3()); upQ[n].invert(); }
@@ -542,13 +556,14 @@ export function birdClipsFor(fit, scale = 1) {
 	const clips = made.map((c) => {
 		const frames = Math.round(c.seconds * c.fps), n = frames + 1;
 		const times = Float32Array.from({ length: n }, (_, i) => (i / frames) * c.seconds);
-		const rot = Object.fromEntries(order.map((b) => [b, new Float32Array(n * 4)])), pos = new Float32Array(n * 3), fan = new Float32Array(n);
+		const rot = Object.fromEntries(order.map((b) => [b, new Float32Array(n * 4)])), pos = new Float32Array(n * 3), fan = new Float32Array(n), closed = new Float32Array(n);
 		let miss = 0;
 		for (let i = 0; i < n; i++) {
 			// a loop ends on its first key
 			const p = c.fn(c.loop && i === frames ? 0 : i / frames), r = p.T ? p : resolve(fit, p);
 			miss = max(miss, r.miss);
 			fan[i] = r.fan ?? 1;
+			closed[i] = closedBy(fit, r.T);
 			for (const b of order) {
 				q.copy(upQ[b]);
 				if (J[b].from) q.multiply(r.T[J[b].from].clone().invert());
@@ -564,9 +579,9 @@ export function birdClipsFor(fit, scale = 1) {
 		tracks.push({ row: J.Root.row, path: 'translation', times, values: pos });
 		// the tail's fan: its first bone gets narrower across the bird (always a track, or a blend would keep the last width)
 		if (across) tracks.push({ row: J[M.tail[0]].row, path: 'scale', times, values: Float32Array.from({ length: n * 3 }, (_, i) => across.s[i % 3] * (i % 3 === across.axis ? fan[Math.floor(i / 3)] : 1)) });
-		return { name: c.name, seconds: c.seconds, fps: c.fps, loop: c.loop, tracks };
+		return { name: c.name, seconds: c.seconds, fps: c.fps, loop: c.loop, tracks, shapes: [{ name: SHUT_SHAPE, times, values: closed }] };
 	});
-	return { clips, graph: birdGraph(M, made, scale), short };
+	return { clips, graph: only ? null : birdGraph(M, made, scale), short };
 }
 
 /** The Animation states of a bird: on the ground it idles, walks and runs by its speed; `fly` takes it off and lands it,
@@ -599,4 +614,14 @@ export function birdGraph(M, made, scale = 1) {
 			t('peck', 'move', 0.3, [], 0.97)
 		]
 	};
+}
+
+/** a clip's shape tracks for the meshes under `root` that have the shape (a bird given its bones before there was one has none) @param {any} root @param {any} clip @param {any} Track three's NumberKeyframeTrack */
+export function shapeTracks(root, clip, Track) {
+	/** @type {any[]} */
+	const out = [];
+	root.traverse((/** @type {any} */ o) => {
+		for (const s of clip.shapes ?? []) if (o.morphTargetDictionary?.[s.name] !== undefined) out.push(new Track(o.name + '.morphTargetInfluences[' + s.name + ']', s.times, s.values));
+	});
+	return out;
 }

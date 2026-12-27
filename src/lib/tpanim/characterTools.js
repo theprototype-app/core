@@ -378,13 +378,14 @@ export async function makeCreature(root, animal) {
 	const rows = restRowsOf(root.uuid);
 	const size = Math.max(Math.abs(root.getWorldScale(new Vector3()).y), 0.001);
 	/** @type {any} */
-	let fit, made;
+	let fit, made, shaped;
 	// a skeleton with wings and no front legs is a bird (rig/bird.js): it has its own maker
 	if (animal === 'bird' || (animal === undefined && rows.some((r) => r.name === 'WingUpperL') && !rows.some((r) => r.name === 'FUpperL'))) {
-		const { fitBird, birdClipsFor } = await import('./birdClips.js');
+		const { fitBird, birdClipsFor, shapeTracks } = await import('./birdClips.js');
 		fit = fitBird(rows);
 		if ('error' in fit) return { error: String(fit.error), bird: true };
 		made = birdClipsFor(fit, size);
+		shaped = shapeTracks;
 		fit.animal = 'bird';
 	} else {
 		const { creatureSkin, fitCreature, creatureClipsFor, restMatrices } = await import('./creatureFit.js');
@@ -393,12 +394,13 @@ export async function makeCreature(root, animal) {
 		if ('error' in fit) return { error: String(fit.error) };
 		made = creatureClipsFor(fit, size);
 	}
-	const { AnimationClip, QuaternionKeyframeTrack, VectorKeyframeTrack } = await import('three');
+	const { AnimationClip, NumberKeyframeTrack, QuaternionKeyframeTrack, VectorKeyframeTrack } = await import('three');
 	const clips = made.clips.map((/** @type {any} */ c) => {
 		const tracks = c.tracks.map((/** @type {any} */ t) => {
 			const node = rows[t.row].name;
 			return t.path === 'rotation' ? new QuaternionKeyframeTrack(node + '.quaternion', t.times, t.values) : new VectorKeyframeTrack(node + (t.path === 'scale' ? '.scale' : '.position'), t.times, t.values);
 		});
+		if (shaped) tracks.push(...shaped(root, c, NumberKeyframeTrack));
 		return { name: c.name, fps: c.fps, loop: c.loop, clip: new AnimationClip(c.name, c.seconds, tracks) };
 	});
 	return { animal: fit.animal, clips, graph: made.graph, short: made.short };

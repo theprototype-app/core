@@ -1,6 +1,6 @@
 // ADD SKELETON: TRY A MOVEMENT. The clips the animal would get, played on this screen only: nothing is written or sent.
 // The bones go back to rest when it stops, and while anything saves the scene.
-import { AnimationClip, AnimationMixer, QuaternionKeyframeTrack, Vector3, VectorKeyframeTrack } from 'three';
+import { AnimationClip, AnimationMixer, NumberKeyframeTrack, QuaternionKeyframeTrack, Vector3, VectorKeyframeTrack } from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../../stores/sceneStore';
 import { restRowsOf } from '../animatedImports';
@@ -14,13 +14,14 @@ export async function tryMovements(uuid) {
 	const rows = restRowsOf(uuid);
 	const size = Math.max(Math.abs(root.getWorldScale(new Vector3()).y), 0.001);
 	/** @type {any} */
-	let made;
+	let made, shaped;
 	if (rows.some((r) => r.name === 'WingUpperL') && !rows.some((r) => r.name === 'FUpperL')) {
 		// a bird has its own maker (birdClips.js), loaded when a bird asks
-		const { fitBird, birdClipsFor } = await import('../tpanim/birdClips.js');
+		const { fitBird, birdClipsFor, shapeTracks } = await import('../tpanim/birdClips.js');
 		const fit = fitBird(rows);
 		if ('error' in fit) return { error: 'This bird cannot move yet: ' + fit.error };
 		made = birdClipsFor(fit, size);
+		shaped = shapeTracks;
 	} else {
 		const { head, ...toes } = creatureSkin(root, rows, restMatrices(rows));
 		const fit = fitCreature(rows, { toes, head });
@@ -28,14 +29,20 @@ export async function tryMovements(uuid) {
 		made = creatureClipsFor(fit, size);
 	}
 	const mixer = new AnimationMixer(root);
-	const clips = new Map(made.clips.map((/** @type {any} */ c) => [c.name, new AnimationClip(c.name, c.seconds, c.tracks.map((/** @type {any} */ t) => {
+	const clips = new Map(made.clips.map((/** @type {any} */ c) => [c.name, new AnimationClip(c.name, c.seconds, [...(shaped ? shaped(root, c, NumberKeyframeTrack) : []), ...c.tracks.map((/** @type {any} */ t) => {
 		const node = rows[t.row].name;
 		return t.path === 'rotation' ? new QuaternionKeyframeTrack(node + '.quaternion', /** @type {any} */ (t.times), /** @type {any} */ (t.values)) : new VectorKeyframeTrack(node + (t.path === 'scale' ? '.scale' : '.position'), /** @type {any} */ (t.times), /** @type {any} */ (t.values));
-	}))]));
+	})])]));
 	/** @type {[any, any, any, any][]} */
 	const rest = [];
 	root.traverse((/** @type {any} */ b) => b.isBone && rest.push([b, b.position.clone(), b.quaternion.clone(), b.scale.clone()]));
-	const toRest = () => rest.forEach(([b, p, q, s]) => (b.position.copy(p), b.quaternion.copy(q), b.scale.copy(s)));
+	/** @type {[any, number[]][]} */
+	const shapes = [];
+	root.traverse((/** @type {any} */ o) => o.morphTargetInfluences?.length && shapes.push([o, [...o.morphTargetInfluences]]));
+	const toRest = () => {
+		rest.forEach(([b, p, q, s]) => (b.position.copy(p), b.quaternion.copy(q), b.scale.copy(s)));
+		shapes.forEach(([o, w]) => w.forEach((v, i) => (o.morphTargetInfluences[i] = v)));
+	};
 	const unpark = registerPosePark(() => {
 		toRest();
 		return () => mixer.update(0);

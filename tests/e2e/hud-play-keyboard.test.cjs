@@ -86,6 +86,18 @@ h.run(async () => {
 	const focusedLabel = () =>
 		page.evaluate(() => document.querySelector('#hud-layer .hud-focused .hud-el')?.textContent ?? null);
 
+	/** Tab under a held lock (stubbed: headless never holds one) */
+	const tabUnderLock = async () => {
+		await page.evaluate(() => {
+			const canvases = [...document.querySelectorAll('canvas')];
+			const target = canvases[canvases.length - 1]; // threlte's, not DungeonMinimap's hidden one
+			Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => target });
+		});
+		await page.keyboard.press('Tab');
+		await page.waitForTimeout(200);
+		await page.evaluate(() => Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => null }));
+	};
+
 	const first = await focusedLabel();
 	h.check(first === 'Start', `the ring starts on the first button (${first})`);
 	await page.keyboard.press('ArrowDown');
@@ -102,6 +114,16 @@ h.run(async () => {
 	const wrapped = await focusedLabel();
 	h.check(wrapped === 'Quit', `and it wraps rather than sticking (${wrapped})`);
 
+	// 21-E3: Tab drives the ring ONLY UNDER A HELD LOCK - pointer-free (the menu substate)
+	// native DOM tabbing over the opted-in controls takes over, and a game binding
+	// "hold Tab for the map" needs the key to reach keypress. Headless never holds a lock,
+	// so both halves are pinned: bare Tab does NOT cycle; with pointerLockElement stubbed
+	// to the renderer canvas it does.
+	await page.keyboard.press('Tab');
+	await page.waitForTimeout(200);
+	const tabUnlocked = await focusedLabel();
+	h.check(tabUnlocked === 'Quit', `without a held lock Tab leaves the ring alone (${tabUnlocked})`);
+
 	const before = await counts();
 	await page.keyboard.press('Enter');
 	await page.waitForTimeout(700);
@@ -115,26 +137,15 @@ h.run(async () => {
 		`and only that one (start stayed ${afterEnter.start})`
 	);
 
-	// 21-E3: Tab drives the ring ONLY UNDER A HELD LOCK - pointer-free (the menu substate)
-	// native DOM tabbing over the opted-in controls takes over, and a game binding
-	// "hold Tab for the map" needs the key to reach keypress. Headless never holds a lock,
-	// so both halves are pinned: bare Tab does NOT cycle; with pointerLockElement stubbed
-	// to the renderer canvas it does.
-	await page.keyboard.press('Tab');
-	await page.waitForTimeout(200);
-	const tabUnlocked = await focusedLabel();
-	h.check(tabUnlocked === 'Quit', `without a held lock Tab leaves the ring alone (${tabUnlocked})`);
-	await page.evaluate(() => {
-		const canvases = [...document.querySelectorAll('canvas')];
-		const target = canvases[canvases.length - 1]; // threlte's, not DungeonMinimap's hidden one
-		Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => target });
-	});
-	await page.keyboard.press('Tab');
-	await page.waitForTimeout(200);
+	// hud-keys: that press gave the keys back to the player although the buttons are still up; Tab takes the ring again
+	const handedBack = await page.evaluate(() => ({
+		claims: window.__tp.test.v1.inputRuntime.isClaimed('keys'),
+		buttons: document.querySelectorAll('#hud-layer button').length
+	}));
+	h.check(!handedBack.claims && handedBack.buttons === 3, `a press hands the keys back, the buttons stay (${JSON.stringify(handedBack)})`);
+	h.check((await focusedLabel()) === null, 'and the focus ring is not drawn while the player has the keys');
+	await tabUnderLock();
 	const afterTab = await focusedLabel();
-	await page.evaluate(() => {
-		Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => null });
-	});
 	h.check(afterTab === 'Start', `under a held lock Tab cycles (${afterTab})`);
 	await page.keyboard.press('Space');
 	await page.waitForTimeout(700);
@@ -167,6 +178,46 @@ h.run(async () => {
 		`a button with no bound node pulses nothing (${JSON.stringify(afterMouse)})`
 	);
 
+	// ---- 3b. hud-keys: PRESS A BUTTON, THEN WALK, the button still on screen ---
+	/** hold W for 700 ms and read how far the player went */
+	const walkW = async () => {
+		const at = () =>
+			page.evaluate(() => {
+				let cam;
+				window.__tp.test.v1.playerCam.subscribe((v) => (cam = v))();
+				cam.updateWorldMatrix(true, false);
+				return cam.matrixWorld.elements.slice(12, 15);
+			});
+		const from = await at();
+		await page.keyboard.down('KeyW');
+		await page.waitForTimeout(700);
+		await page.keyboard.up('KeyW');
+		await page.waitForTimeout(150);
+		const to = await at();
+		return Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+	};
+	await tabUnderLock(); // the ring has the keys again
+	const held = await walkW();
+	h.check(held < 1e-6, `premise: with the ring up W does not move the player (${held})`);
+	await page.mouse.click(mouse.x, mouse.y);
+	await page.waitForTimeout(300);
+	const walked = await walkW();
+	const still = await page.evaluate(() => {
+		const r = [...document.querySelectorAll('#hud-layer button')].find((b) => b.textContent === 'Options')?.getBoundingClientRect();
+		return { shown: !!r && r.width > 0 && r.height > 0, focusInHud: !!document.activeElement?.closest?.('#hud-layer') };
+	});
+	h.check(walked > 0.2, `after the press W walks the player (${walked.toFixed(2)} m)`);
+	h.check(still.shown, 'with the button still on screen');
+	h.check(!still.focusInHud, 'and it does not keep the focus, so Space jumps instead of pressing it again');
+	// the AI's play tool presses through fireHudButton, not through the layer: the same rule
+	await tabUnderLock();
+	const aiHeld = await walkW();
+	await page.evaluate(() => window.__tp.test.v1.flowRuntime.fireHudButton('b-options'));
+	await page.waitForTimeout(300);
+	const aiWalked = await walkW();
+	h.check(aiHeld < 1e-6 && aiWalked > 0.2, `the AI's press gives the keys back too (${aiHeld} -> ${aiWalked.toFixed(2)} m)`);
+	await tabUnderLock();
+
 	// ---- 4. the HUD does not steal keys from TEXT ENTRY ---------------------
 	const typing = await page.evaluate(async () => {
 		const input = document.createElement('input');
@@ -178,6 +229,7 @@ h.run(async () => {
 	});
 	h.check(typing === 'hud-typing-probe', 'premise: a text field has focus');
 	const ringBefore = await focusedLabel();
+	h.check(ringBefore !== null, `premise: the ring is up (${ringBefore})`);
 	await page.keyboard.press('ArrowDown');
 	await page.waitForTimeout(250);
 	const ringAfter = await focusedLabel();

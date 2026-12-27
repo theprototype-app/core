@@ -42,6 +42,16 @@ describe('the string', () => {
 		const s = writeMap(m);
 		expect(writeMap(readMap(s))).toBe(s);
 	});
+	it('keeps a colour as it was picked, one step off at most on a head full of scribble', () => {
+		const m = emptyMap();
+		colourRegion(m, 'front', { colour: '#e9dcc0' });
+		expect(colourAt(readMap(writeMap(m)), [0, 0.3, 1], 0.5)).toEqual([0xe9, 0xdc, 0xc0, 255]);
+		colourRegion(m, 'all', { colours: ['#3a2417', '#c49a55', '#e9dcc0'], strength: 0.9 });
+		for (let i = 0; i < 40; i++) startStroke(m, { colour: ['#19b5b0', '#e6397c', '#f4c542'][i % 3], size: 0.25 }).dab([Math.sin(i * 7), Math.cos(i * 3), Math.sin(i * 5)], (i % 9) / 8);
+		const text = writeMap(m), back = readMap(text);
+		expect(text.length).toBeGreaterThan(12000);
+		for (let p = 0; p < m.rgba.length; p += 4) if (back.rgba[p + 3]) for (let k = 0; k < 3; k++) expect(Math.abs(back.rgba[p + k] - m.rgba[p + k])).toBeLessThanOrEqual(1);
+	});
 	it('is null for a map with nothing on it', () => expect(writeMap(emptyMap())).toBe(null));
 	it('never outgrows its room, even for a head of noise', () => {
 		const m = emptyMap();
@@ -141,10 +151,19 @@ describe('a region by name', () => {
 		expect(colourRegion(emptyMap(), 'toes', { colour: RED })).toBe(false);
 		expect(REGIONS).toContain('tips');
 	});
+	it('face takes the locks beside the face, thins out behind them and leaves the back', () => {
+		const m = emptyMap();
+		colourRegion(m, 'face', { colour: RED });
+		const much = (/** @type {number} */ z) => colourAt(m, [Math.sqrt(1 - z * z - 0.04), 0.2, z], 0.5)[3];
+		expect(much(0.4)).toBe(255);
+		expect(much(0)).toBeGreaterThan(30);
+		expect(much(0)).toBeLessThan(110);
+		expect(much(-0.4)).toBe(0);
+	});
 	it('stays well inside its room, all of them together', () => {
 		const m = emptyMap();
 		REGIONS.forEach((r, i) => colourRegion(m, r, { colour: [RED, GOLD, BLUE][i % 3], strength: 0.6 }));
-		expect(writeMap(m).length).toBeLessThan(12000);
+		expect(writeMap(m).length).toBeLessThan(0.6 * MAP_MOST);
 	});
 });
 

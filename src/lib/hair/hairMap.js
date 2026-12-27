@@ -20,8 +20,11 @@ export const WIDTHS = Object.freeze(['fine', 'medium', 'wide']);
 const LAYER = PLACES * PLACES * STEPS;
 /** 'h1.' = the first layer alone, as it was before there were more; 'h2.' says which ones it has */
 const [HEAD, HEAD2] = ['h1.', 'h2.'];
-/** bits of a colour and of how much of it there is: a head of fine scribble gets fewer, or it had no room */
-const DEPTHS = [[5, 4], [4, 3], [3, 2], [2, 1]];
+/** bits of a colour and of how much of it there is: 8 keep it as it was picked (with 5 a pale blond came out greenish khaki, 7 degrees off), 7 are one step of 255 off.
+ * A head of fine scribble gets fewer, or it had no room */
+const DEPTHS = [[8, 4], [7, 4], [6, 4], [5, 4], [4, 3], [3, 2], [2, 1]];
+/** letters a map in full colour may have: it is sent again and again while somebody paints */
+const FULL = 12000;
 /** ... and scribble on every layer fewer places too: null here would be a head without its colours */
 const ROOM = [...DEPTHS.map((d) => [...d, 1]), [3, 2, 2], [2, 1, 2], [2, 1, 3]];
 
@@ -84,7 +87,7 @@ export function writeMap(m) {
 		let text = '';
 		for (let i = 0; i < packed.length; i += 8192) text += String.fromCharCode(...packed.subarray(i, i + 8192));
 		const made = (plain ? HEAD : HEAD2) + btoa(text);
-		if (made.length <= MAP_MOST) return made;
+		if (made.length <= (bits > 7 ? FULL : MAP_MOST)) return made;
 	}
 	return null;
 }
@@ -204,6 +207,9 @@ const REGION = {
 	left: (w) => smooth(-0.03, 0.03, w[0]),
 	right: (w) => smooth(-0.03, 0.03, -w[0]),
 	front: (w) => smooth(0.38, 0.66, w[2]),
+	/** the locks beside the face, as wide as wind needs them: narrower, the hair that hangs behind them came through and cut them in two. Then a quarter of it for two
+	 * to three centimetres more (of a head's size), where they mix with the rest: the edge was a line */
+	face: (w) => Math.max(smooth(0, 0.3, w[2]), 0.26 * smooth(-0.24, -0.04, w[2])),
 	back: (w) => smooth(0.05, 0.35, -w[2]),
 	/** painted by hand onto the lengths: few tresses near the root, more and more of them to the tips, so each starts at a height of its own */
 	lengths: (_, t) => clamp((t - 0.12) / 0.8) ** 0.7

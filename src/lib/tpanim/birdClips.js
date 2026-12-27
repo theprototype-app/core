@@ -339,7 +339,7 @@ function idle(M) {
 		// a flick of the tail, and one shuffle of the wings
 		tail(p.loc, M, LIE + 0.03 * breath + 0.14 * bump(s, 4.3, 0.2) - 0.05 * bump(s, 4.6, 0.22));
 		// it lifts its wings a little and lays them down again, one just after the other
-		SIDE.forEach((sd, i) => { const up = bump(s, 7 + 0.07 * i, 0.36); wing(p.loc, sd, M, { fold: 1 - 0.07 * up, raise: 0.2 * up }); });
+		SIDE.forEach((sd, i) => { const up = bump(s, 7 + 0.07 * i, 0.36); wing(p.loc, sd, M, { fold: 1 - 0.1 * up, sweep: 0.1 * up }); });
 		return p;
 	} };
 }
@@ -453,7 +453,7 @@ function takeOff(fit, time) {
 		tail(p.loc, M, LIE * (1 - open) + 0.3 * down);
 		// off the ground: from there the beat takes over, wider at first, the body 35 degrees nose up and levelling as it climbs
 		const off = ramp(s, LEAVE - 0.0, LEAVE + 0.16), level = ramp(s, LEAVE + time * 0.8, top), steep = 0.5 * (1 - level);
-		const b = beat(M, (max(0, s - LEAVE + EARLY) / time) % 1, 1.25 - 0.25 * level, 0.55 + 0.45 * level); // (taking off it pulls hard: the wings stay half open on the way up)
+		const b = beat(M, (max(0, s - LEAVE + EARLY) / time) % 1, 1.25 - 0.25 * level, 0.35 + 0.65 * level); // (taking off it pulls hard: the wings stay half open on the way up)
 		b.root = b.root.multiply(qz(steep));
 		head(b.loc, M, { pitch: -0.1 - steep });
 		// the legs trail straight at first and are drawn up under the tail within the first beat
@@ -524,7 +524,7 @@ function clipList(fit, scale) {
 	return [
 		idle(M),
 		gait(M, 'Walk', { hold: 1, up: 0.75, time: 0.47, reach: 0.5, lift: 0.24, fold: 0.8, duty: 0.62, lean: 0.03, bob: 0.03, sway: 0.09 }),
-		gait(M, 'Run', { time: 0.36, hold: 0.15, reach: 0.76, lift: 0.46, quick: 0.9, duty: 0.27, lean: 0.22, bob: 0.13, low: 1.7, sway: 0.03, roll: 0.075 }),
+		gait(M, 'Run', { time: 0.36, hold: 0.15, reach: 0.76, lift: 0.38, quick: 0.6, duty: 0.27, lean: 0.22, bob: 0.12, up: 0.75, fold: 0.7, low: 1.7, sway: 0.03, roll: 0.075 }),
 		takeOff(fit, time), fly(M, time), glide(M), land(fit), peck(M)
 	];
 }

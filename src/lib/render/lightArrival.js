@@ -18,6 +18,7 @@ import { cinematicState } from '../cinematic/cinematicStore.js';
 import { frameExact } from '../recording/recordingStores.js';
 import { loading } from '../sceneLoader';
 import { shadowCasters } from './shadowPrograms.js';
+import { lightNote } from './lightNote.js';
 
 /** stands in for a shadow map: a program is made for what kind of target it draws into @type {any} */
 let mapLike = null;
@@ -66,17 +67,22 @@ export function lightsChange(change, over) {
 /** @param {Partial<typeof appDeps>} [over] */
 async function work(over) {
 	busy = true;
-	await new Promise((r) => setTimeout(r)); // what one click deletes comes together
-	while (waiting.length) {
-		const set = waiting;
-		waiting = [];
-		await prepareSet(set.map((w) => w.change), over);
-		for (const w of set) {
-			w.change.end(); // all in the same picture
-			w.done();
+	const shown = lightNote();
+	try {
+		await new Promise((r) => setTimeout(r)); // what one click deletes comes together
+		while (waiting.length) {
+			const set = waiting;
+			waiting = [];
+			await prepareSet(set.map((w) => w.change), over);
+			for (const w of set) {
+				w.change.end(); // all in the same picture
+				w.done();
+			}
 		}
+	} finally {
+		busy = false;
+		shown();
 	}
-	busy = false;
 }
 
 /**

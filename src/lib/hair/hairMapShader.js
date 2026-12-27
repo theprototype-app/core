@@ -26,6 +26,7 @@ vec4 hmLit(vec4 c, float wet) {
 vec4 hmOver(vec4 c, vec4 on, float much) {
 	return vec4(c.rgb * (1.0 - much) + on.rgb / max(on.a, 1e-4) * much, 1.0 - (1.0 - c.a) * (1.0 - much));
 }
+float hmSide = 1.0; // is this side of the head the one that is looked at: a strand picked by itself on the far side was ragged bits behind the neck
 float hmTop = 0.0; // of a strand picked by itself, and less of a wide tress: it lies over the hair beside it, or it came and went
 // all layers of it (hairMap.js LAYERS): luck = this tress's number, 0..1: where so many of ten take the other colour, those under it do, each from
 // its own height on; under = how much it lies beneath other hair; more = has the head those layers; hair = this hair's own numbers: is it woven into a wide tress, its tone; lock = half a lock, as an angle; group = the number of the few hairs it hangs with, and how much thinner than a few pixels it is
@@ -54,7 +55,7 @@ vec4 hmAll(sampler2D map, vec3 q, float t, float wet, float more, float luck, fl
 		if (more < 2.5) c = hmOver(c, vec4(lights.rgb * vec3(0.46, 0.36, 0.27), lights.a), 0.8 * smoothstep(0.3, 0.55, lights.a));
 		c = hmOver(c, vec4(lights.rgb * mix(tone, 1.0, 0.6 * group.y) * (0.5 + 0.5 * smoothstep(0.0, 0.2, t)) * three, lights.a), much);
 		// whole locks, so near to the press that there is always one and seldom two: a phone has fewer and wider ones
-		float pick = clamp(1.0 - smoothstep(0.0, 0.22, 0.95 * lock), 0.15, 0.75), single = smoothstep(pick - 0.04, pick + 0.04, one.a) * smoothstep(0.0, 0.05, t - 0.06 * hair.x) * mix(1.0, step(0.12, fract(hair.x * 5.7)), 0.8); // (each hair begins at its own height, a few keep their colour)
+		float pick = clamp(1.0 - smoothstep(0.0, 0.22, 0.95 * lock), 0.15, 0.75), single = smoothstep(pick - 0.04, pick + 0.04, one.a) * smoothstep(0.0, 0.05, t - 0.06 * hair.x) * mix(1.0, step(0.12, fract(hair.x * 5.7)), 0.8) * hmSide; // (each hair begins at its own height, a few keep their colour)
 		c = hmOver(c, vec4(one.rgb * tone * grown, one.a), single);
 		hmTop = max(max(single, 0.25 * inner.a * under), more > 3.5 ? 0.55 * smoothstep(0.0, 0.3, taken) : more > 2.5 ? 0.2 * taken : 0.3 * few * min(1.0, 6.0 * lights.a));
 	}
@@ -134,7 +135,10 @@ vec4 hsHand(float t, float brief, bool forehead) {
 	// (and in wind where it hangs now: a lock of this side that wind blows past the neck shows its inner side there, and was a black hole. Hanging still it would change its colour as the head turns)
 	vec3 now1 = (hsMapOf * vec4(hsP, 1.0)).xyz;
 	float past1 = dot(now1.xz, eye1.xz) / max(length(now1.xz) * length(eye1.xz), 1e-6);
-	float inside1 = max((1.0 - smoothstep(-0.2, 0.25, toward1)) * smoothstep(0.3, 0.5, t), hsMapAt.w * (1.0 - smoothstep(-0.35, 0.05, past1)) * smoothstep(0.25, 0.4, t)) * (1.0 - brief);
+	// (of a lock beside the face the inner side is seen sooner, past the chin: it was a black patch beside the neck)
+	float turned1 = 0.35 * smoothstep(0.15, 0.55, way.z / max(length(way.xz), 1e-6));
+	hmSide = smoothstep(-0.45, -0.1, toward1);
+	float inside1 = max((1.0 - smoothstep(-0.2 + turned1, 0.25 + turned1, toward1)) * smoothstep(0.3, 0.5, t), hsMapAt.w * (1.0 - smoothstep(-0.35 + turned1, 0.05 + turned1, past1)) * smoothstep(0.25, 0.4, t)) * (1.0 - brief);
 	float later = 0.3 * fract(aRand.y * 7.9 + 0.17) * (1.0 - brief); // each lock begins at its own height
 	// (whole locks: hair by hair between black ones it was teal dots that crept)
 	float low1 = hmLow(way, fract(aRand.y * 3.71 + 0.3) < 0.17 ? 1.0 - brief : 0.0, t - later + 0.08);

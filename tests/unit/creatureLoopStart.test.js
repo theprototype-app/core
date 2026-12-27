@@ -1,3 +1,4 @@
+// @ts-nocheck -- a small graph built inline
 // A four-legged animal comes back to Idle and Sit at the clip's beginning, whatever the scene's clock says.
 import { describe, expect, it } from 'vitest';
 import { STYLE, creatureGraph } from '../../src/lib/tpanim/creatureClips.js';

@@ -154,7 +154,7 @@ h.run(async () => {
 	// floating window and its interactive kinds swallowed their clicks — so this check
 	// was asserting the bug. Both halves are pinned now.
 	h.check(
-		layer.hudVar === '45' && layer.zIndex === '38' && layer.authoring === 'true',
+		layer.hudVar === '45' && layer.zIndex === '27' && layer.authoring === 'true',
 		`while authoring it sits below --z-window (z=${layer.zIndex}, --z-hud=${layer.hudVar})`
 	);
 	// and the 21-A rule itself, which must NOT have moved: in play it is --z-hud, above

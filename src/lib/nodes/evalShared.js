@@ -9,7 +9,7 @@ export function evalHudTimer(node, { d, input, time, ctx }, rt) {
 	return rt.hudTimerRemaining(node, { ...d, duration: input('duration', d.duration) }, time, ctx);
 }
 
-/** hudbutton · onplaystart · onplaystop · ongamestate · onclick · animfinished · animmarker · onanimstate · ongrab */
+/** hudbutton · onplaystart · onplaystop · onrestart · ongamestate · onclick · animfinished · animmarker · onanimstate · ongrab */
 // 2.0-n3c: animfinished / animmarker / onanimstate / ongrab read this window again. They shared
 // onclick's case until 36 phase 2 (a271e333, v1.23.0) put the hudtimer case between them, so from
 // then on they fell through to hudTimerRemaining with no duration and read 0 for ever: a wire from

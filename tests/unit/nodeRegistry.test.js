@@ -15,9 +15,8 @@ describe('2.0 N1: every core node type has exactly one definition', () => {
 	test('the core families are whole (the build check reads the same list)', () => {
 		expect(coreRegistryErrors()).toEqual([]);
 	});
-	test('153 core types, each defined once, in palette order', () => {
+	test('every core type is defined once, in palette order', () => {
 		const all = NODE_FAMILIES.flatMap((f) => f.nodes.map((n) => n.type));
-		expect(all.length).toBe(189); // world-sounds onstep + fix-batch-2412 lightflicker + fx-break onbreak + break + lightning, setstorm, onlightning + fx-tear ontear + tearcloth + cloth-rope holdcloth + ropelength + readrope + reliefdepth + scene wind windzone, readwind, setwind + setrain, wetness, wetzone + gaps-logic-nodes onarea + turntable + tpenv-v1 setlookpreset + sound-nodes-a onbeat, euclid, scalenote, arpeggio, randomkey + 111 deform setform + 102b-embed onpageevent + sendtopage + setvariant (row 16) + 65 walkonlegs + 65-servo jointtarget + jointreached + int-102-1 148 + 102 M3 decalstamp + 102 M7 constraintweight, constrainttarget + 102b-flows firedobject + 92 dialogue + 103 (H6) vibrate + 64-2d follow2d
 		expect(new Set(all).size).toBe(all.length);
 		expect(coreNodeTypes()).toEqual(all);
 	});

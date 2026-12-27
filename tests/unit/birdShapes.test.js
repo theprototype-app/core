@@ -128,11 +128,36 @@ describe('the shape of a shut wing', () => {
 		for (const c of made.clips) c.shapes[0].values.forEach((v, i, all) => i && expect(Math.abs(v - all[i - 1])).toBeLessThan(0.65)); // (a take off opens them within three pictures)
 		expect(shapeTracks(back, made.clips[0], THREE.NumberKeyframeTrack).map((t) => t.name)).toEqual([meshOf(back).name + '.morphTargetInfluences[' + SHUT_SHAPE + ']']);
 	});
+	it('lights the shut wing the way it lies, not the way its bones turned it', () => {
+		posed(back, made.clips.find((c) => c.name === 'Idle'), 1);
+		const m = meshOf(back), g = m.geometry, n = g.attributes.position.count, M = m.skeleton.bones.map((b, k) => new THREE.Matrix4().multiplyMatrices(b.matrixWorld, m.skeleton.boneInverses[k]).elements);
+		const wing = m.skeleton.bones.map((b) => /^Wing/.test(b.userData.tpHalf ?? b.name)), v = new THREE.Vector3(), P = [], N = [], id = [], key = new Map(), own = [];
+		for (let i = 0; i < n; i++) {
+			P.push(m.getVertexPosition(i, new THREE.Vector3()));
+			const at = [0, 1, 2].map((c) => Math.round(g.attributes.position.getComponent(i, c) * 1e5)).join();
+			if (!key.has(at)) key.set(at, key.size);
+			id.push(key.get(at));
+			const r = new THREE.Vector3();
+			let w = 0;
+			for (let e = 0; e < 4; e++) {
+				const k = g.attributes.skinIndex.getComponent(i, e), much = g.attributes.skinWeight.getComponent(i, e), t = M[k];
+				v.fromBufferAttribute(g.attributes.normal, i).addScaledVector(new THREE.Vector3().fromBufferAttribute(g.morphAttributes.normal[0], i), 1);
+				r.x += much * (t[0] * v.x + t[4] * v.y + t[8] * v.z), r.y += much * (t[1] * v.x + t[5] * v.y + t[9] * v.z), r.z += much * (t[2] * v.x + t[6] * v.y + t[10] * v.z);
+				if (wing[k]) w += much;
+			}
+			N.push(r.normalize()), own.push(w);
+		}
+		const Q = Array.from(key, () => new THREE.Vector3()), I = g.index.array;
+		for (let t = 0; t < I.length; t += 3) { const [a, b, c] = [P[I[t]], P[I[t + 1]], P[I[t + 2]]], f = b.clone().sub(a).cross(c.clone().sub(a)); for (let e = 0; e < 3; e++) Q[id[I[t + e]]].add(f); }
+		const off = N.map((q, i) => (q.angleTo(Q[id[i]]) * 180) / Math.PI).filter((_, i) => own[i] > 0.9).sort((x, y) => x - y);
+		expect(off[Math.floor(off.length / 2)]).toBeLessThan(30); // (15 on this coarse bird; over 100 when the bones' own turn is kept)
+	});
 	it('never moves the skin of a leg (it would tear at the hip as the leg bends)', () => {
 		const { rig: fine } = birdRig(1, 2), g = fine.parts[0].geometry.attributes, leg = fine.skeleton.bones.map((b) => /^Leg/.test(b.userData.tpHalf ?? b.name));
 		const share = (i) => [0, 1, 2, 3].reduce((sum, e) => sum + (leg[g.skinIndex.getComponent(i, e)] ? g.skinWeight.getComponent(i, e) : 0), 0);
 		expect([...Array(g.position.count).keys()].filter((i) => share(i) > 0.2).length).toBeGreaterThan(50);
-		expect([...birdShapes(fine)[0].parts[0].moved].filter((i) => share(i) > 0.2)).toEqual([]);
+		const { moved, position } = birdShapes(fine)[0].parts[0]; // (points with a new light only are in it too)
+		expect([...moved].filter((i, k) => share(i) > 0.2 && Math.hypot(...position.subarray(k * 3, k * 3 + 3)) > 0)).toEqual([]);
 	});
 	it('plays on a model that is called like the mesh in it (many imported ones are)', async () => {
 		const root = (await read(glb)).scene, m = meshOf(root);

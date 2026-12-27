@@ -39,6 +39,9 @@ const INNER = {
 };
 /** and how low its lower edge may hang, the same way: joints a little off lay the arm inside the body, where the angles run away */
 const LOWEST = [[0, 60], [0.3, 78], [0.5, 92], [0.65, 98], [0.9, 103], [1, 102]];
+/** over how many cm the light on the body's skin is evened out, and from which share of a leg to which its own bones have it again */
+const SOFT = 2.2,
+	LEG_LIGHT = [0.6, 0.95];
 /** what a bone's points belong to */
 const kindOf = (/** @type {string} */ n) => (/^WingUpper/.test(n) ? 'U' : /^WingLower/.test(n) ? 'F' : /^Wing(Hand|Tip)/.test(n) ? 'H' : /^LegUpper/.test(n) ? 'T' : /^Leg/.test(n) ? 'L' : /^(Neck|Head|Jaw)/.test(n) ? 'N' : 'B');
 
@@ -206,9 +209,10 @@ function layWings(b) {
 		if (!(w > 0)) continue;
 		const u = along(i);
 		const over = (LAYER.base + (LAYER.step * (F[i] + 2 * U[i])) / w + (side[i] < 0 ? LAYER.left : 0)) * smooth(w / 0.7);
-		h[i] = up[i] > 0 ? over : LAYER.under * smooth(w / 0.2); // the under side is never seen on a shut wing: below the skin
+		const shoulder = (U[i] / w) * ramp(u, 0.68, 0.84);
+		h[i] = up[i] > 0 ? over : LAYER.under * smooth(w / 0.2) * (1 - shoulder); // the under side is never seen on a shut wing: below the skin, but for the shoulder, where nothing lies over it
 		h[i] -= 3 * smooth(H[i] / 0.7) * ramp(u, 0.38, 0.5) * (1 - ramp(u, 0.74, 0.88)); // nor the part of the hand under the forearm, up to the wrist, or it comes through as the wing folds
-		h[i] -= 0.7 * ramp(x[i], x1 - 2 * cm, x1 - 0.4 * cm) * smooth(w / 0.5); // the breast lies a little over the front edge
+		h[i] -= 1.9 * ramp(x[i], x1 - 6 * cm, x1 - 0.3 * cm) * smooth((F[i] + H[i]) / 0.5); // the wing goes in under the feathers of the breast
 		if (up[i] > 0) h[i] += (LAYER.tips + (side[i] < 0 ? LAYER.tips : 0)) * smooth(H[i] / 0.7) * (1 - ramp(u, 0.3, 0.45)); // the tips cross over the tail, one on the other
 		h[i] *= cm;
 		X2[i] -= 3 * cm * smooth(H[i] / 0.8) * (1 - ramp(u, 0, 0.42)); // the tips reach further along the tail
@@ -258,6 +262,29 @@ function looks(P, tris) {
 		for (const i of [a, b, c]) (out[i] += x), (out[i + 1] += y), (out[i + 2] += z);
 	}
 	return out;
+}
+
+/** how the light sees it: a wing as it lies, the body's skin without the small creases its bones leave in it @param {Float32Array} look @param {Float32Array} on share of the wing @param {ReturnType<typeof neighbours>} near @param {Float32Array} P @param {number} cm */
+function soft(look, on, near, P, cm) {
+	const n = on.length,
+		one = new Float32Array(n);
+	let long = 0,
+		many = 0;
+	for (let i = 0; i < n; i++) {
+		const l = hypot(look[i * 3], look[i * 3 + 1], look[i * 3 + 2]) || 1;
+		for (let c = 0; c < 3; c++) look[i * 3 + c] /= l;
+		one[i] = on[i] < 0.3 ? 1 : 0;
+		const j = near.list[near.start[i]];
+		if (one[i] && near.start[i + 1] > near.start[i]) (long += hypot(P[i * 3] - P[j * 3], P[i * 3 + 1] - P[j * 3 + 1], P[i * 3 + 2] - P[j * 3 + 2])), many++;
+	}
+	const edge = long / max(1, many),
+		times = round(clamp(1.5 * ((SOFT * cm) / max(1e-9, edge)) ** 2, 0, 120)); // as wide on a fine mesh as on a coarse one
+	for (let c = 0; c < 3; c++) {
+		const V = Float32Array.from({ length: n }, (_, i) => look[i * 3 + c]);
+		relax(V, times, one, near);
+		for (let i = 0; i < n; i++) look[i * 3 + c] = V[i];
+	}
+	return look;
 }
 
 /** @typedef {{name: string, parts: {moved: Uint32Array, position: Float32Array, normal: Float32Array}[]}} Shape moved = the points it moves, three numbers each */
@@ -372,7 +399,7 @@ export function birdShapes(rig) {
 
 	/** what to add at rest so that the bones bring each point to `to` @param {{body: Body, bend: Float32Array}} posed @param {{to: Float32Array, on: Float32Array}} laid */
 	const atRest = ({ body: { X }, bend }, { to, on }) => {
-		const before = looks(X, tris), after = looks(to, tris);
+		const before = looks(rest, tris), after = soft(looks(to, tris), on, near, to, cm);
 		const bendM = new THREE.Matrix3(), back = new THREE.Matrix3(), turn = new THREE.Quaternion(), a = new THREE.Vector3(), b = new THREE.Vector3(), own = new THREE.Vector3();
 		let first = 0;
 		return rig.parts.map((p, part) => {
@@ -382,17 +409,25 @@ export function birdShapes(rig) {
 			for (let k = 0; k < sizes[part]; k++) {
 				const j = first + k, w = id[j] * 3;
 				v.set(to[w] - X[w], to[w + 1] - X[w + 1], to[w + 2] - X[w + 2]);
-				if (!(on[id[j]] > 0) || v.length() < 0.05 * cm) continue;
+				const still = !(on[id[j]] > 0) || v.length() < 0.05 * cm;
+				if (still && !look) continue;
+				if (still) v.set(0, 0, 0);
 				bendM.set(.../** @type {[number, number, number, number, number, number, number, number, number]} */ (/** @type {unknown} */ (bend.subarray(j * 9, j * 9 + 9))));
 				if (Math.abs(bendM.determinant()) < 0.02) continue; // folded flat by its bones: nothing at rest lifts it there
 				back.copy(bendM).invert();
 				v.applyMatrix3(back);
 				own.set(0, 0, 0);
 				if (look) {
-					// its look turns as the skin around it does; short where it turns right over, so each number stays within -1 .. 1
+					// its look turns from the skin's at rest to the skin's as it lies now: bones that bend it do not get that right by themselves,
+					// and light shows it as dents. Short where it turns right over, so each number stays within -1 .. 1
 					own.fromBufferAttribute(look, k);
 					turn.setFromUnitVectors(a.fromArray(before, w).normalize(), b.fromArray(after, w).normalize());
-					a.copy(own).applyMatrix3(bendM).applyQuaternion(turn).applyMatrix3(back).normalize();
+					a.copy(own).transformDirection(fit.frame).applyQuaternion(turn);
+					// (a leg swings: what is right as it stands is wrong a moment later, so the further down the leg the more the bones have it)
+					b.copy(own).applyMatrix3(bendM).normalize();
+					a.lerp(b, ramp(share.L[id[j]] + share.T[id[j]], LEG_LIGHT[0], LEG_LIGHT[1]));
+					if (still && a.angleTo(b) < 4 * DEG) continue;
+					a.applyMatrix3(back).normalize();
 					let s = 1;
 					for (const c of /** @type {const} */ (['x', 'y', 'z'])) if (a[c] * own[c] < 0) s = min(s, (1 - Math.abs(own[c])) / max(1e-6, Math.abs(a[c])));
 					own.subVectors(a.multiplyScalar(max(0.15, s)), own);

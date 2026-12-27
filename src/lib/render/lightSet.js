@@ -52,7 +52,7 @@ function prepare(change) {
  * @param {any} light
  */
 export function holdLight(light) {
-	if (noHold()) return;
+	if (noHold() || leaving.has(light)) return; // (one that is still drawn as it leaves: the pictures have its programs)
 	let open = false;
 	light.layers.test = function (/** @type {any} */ l) {
 		return open && Layers.prototype.test.call(this, l);
@@ -64,6 +64,14 @@ export function holdLight(light) {
 		end: () => void delete light.layers.test
 	});
 }
+
+/** The lights in `root`, before an undo or redo puts it back. @param {any} root */
+export function lightsReturn(root) {
+	root?.traverseVisible?.((/** @type {any} */ o) => void (o.isLight && holdLight(o)));
+}
+
+/** lights that left and are still drawn, dark @type {WeakSet<any>} */
+const leaving = new WeakSet();
 
 /**
  * The lights in `root`, which is about to be removed for good. Call it after its undo step was taken and before it
@@ -84,6 +92,7 @@ export function lightsLeave(root) {
 	stand.children = lights;
 	stand.updateMatrixWorld = stand.updateWorldMatrix = () => {}; // where they were
 	const strength = lights.map((l) => l.intensity);
+	lights.forEach((l) => leaving.add(l));
 	lights.forEach((l, i) =>
 		// whatever still writes it (a light node that hands the maker's value back) is kept for later, the light stays dark
 		Object.defineProperty(l, 'intensity', { configurable: true, enumerable: true, get: () => 0, set: (v) => void (strength[i] = v) })
@@ -97,6 +106,7 @@ export function lightsLeave(root) {
 		root.removeEventListener('added', again);
 		scene.remove(stand);
 		lights.forEach((l, i) => {
+			leaving.delete(l);
 			delete l.intensity;
 			l.intensity = strength[i];
 			if (back || !l.shadow?.map) return;

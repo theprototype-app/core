@@ -374,7 +374,7 @@ function gait(M, name, { time, reach, lift, duty, lean, bob, low = 0.6, fold = 0
 		// walking: lowest as the weight comes onto a foot, highest over it. Running: lowest over the foot, highest with both off the ground
 		p.move.y = -M.H * (0.03 + bob * (1 + cos(two - low)) / 2);
 		p.root = qz(-lean + 0.02 * sin(two)).multiply(qx(roll * sin(TAU * (u - 0.05))));
-		tall(p, M, up);
+		tall(p, M, up); // the body rolls as one: a twist in the spine would open a gap beside the shut wings
 		// over the foot that carries it
 		p.move.z = -sway * M.H * sin(TAU * (u - 0.05));
 		// the head holds still over the ground while the body travels, then thrusts forward: once a step
@@ -383,7 +383,6 @@ function gait(M, name, { time, reach, lift, duty, lean, bob, low = 0.6, fold = 0
 		const back = hold * HOLD * reach * M.H / (2 * duty);
 		head(p.loc, M, { pitch: lean, roll: -roll * sin(TAU * (u - 0.05)) });
 		carried(p.loc, M, (thrust - 0.5) * back);
-		p.loc.Spine = qx(0.03 * sin(TAU * u));
 		tail(p.loc, M, lean * 0.5 + 0.03 * sin(two + 1), 0.07 * sin(TAU * u + 0.5));
 		return p;
 	} };
@@ -538,7 +537,7 @@ function clipList(fit, scale) {
 	const { M } = fit, time = beatTime(M.span * scale);
 	return [
 		idle(M),
-		gait(M, 'Walk', { hold: 1, up: 0.75, time: 0.47, reach: 0.5, lift: 0.24, fold: 0.8, duty: 0.62, lean: 0.03, bob: 0.03, sway: 0.09 }),
+		gait(M, 'Walk', { hold: 1, up: 0.75, time: 0.47, reach: 0.5, lift: 0.24, fold: 0.8, duty: 0.62, lean: 0.03, bob: 0.03, sway: 0.09, roll: 0.06 }),
 		gait(M, 'Run', { time: 0.36, hold: 0.15, reach: 0.84, lift: 0.22, quick: 0.8, off: 0.55, duty: 0.44, lean: 0.2, bob: 0.1, up: 0.9, fold: 0.9, low: 2.76, sway: 0.05, roll: 0.075 }),
 		takeOff(fit, time), fly(M, time), glide(M), land(fit), peck(M)
 	];

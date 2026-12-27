@@ -825,14 +825,15 @@ describe('the strands', () => {
 			expect(d.fringe).toBeLessThan(d.fine + d.strands * (curl ? 1.6 : 1));
 			expect(h.mesh.strandUniforms.hsSoft.value).toBe(curl ? 2 : 1); // 2 = the coat leaves the last of its tips to it
 			const last = h.mesh.strandUniforms.hsView.value.y;
-			const { list: thin, copies, rows, step } = fringeOf(coat.attributes, d.strands, d.fine, last, curl > 0.15, undefined, curl ? 0 : 1);
+			const { list: thin, copies, roots, rows, step } = fringeOf(coat.attributes, d.strands, d.fine, last, curl > 0.15, undefined, curl ? 0 : 1);
 			let before = 0;
 			/** @type {Map<number, number[]>} */
 			const whole = new Map();
 			const fines = new Set();
-			expect(d.fringe).toBe((thin.length + copies.length) / 3);
+			expect(d.fringe).toBe((thin.length + copies.length + roots.length) / 3);
 			const draws = h.mesh.children.filter((x) => x.name === 'hair-fringe').map((x) => x.geometry);
-			expect(draws.length).toBe(copies.length ? 2 : 1);
+			expect(draws.length).toBe(copies.length ? 3 : 1);
+			expect(roots.length > 0).toBe(!curl); // a dry hairline's own
 			for (const [at, list] of [thin, copies].entries()) for (let i = 0; i < list.length / 3; i++) {
 				const g = draws[at];
 				if (!i) before = 0;
@@ -895,22 +896,25 @@ describe('the strands', () => {
 		cam.position.set(0, 0, 4);
 		cam.updateMatrixWorld(true);
 		const look = (more) => h.mesh.onBeforeRender({ getRenderTarget: () => null, getDrawingBufferSize: (v) => v.set(1920, 1080), ...more }, null, cam);
-		const tips = () => h.mesh.strandUniforms.hsTips.value; // over 0 the coat leaves hairs out: only while the soft pass draws them
+		const tips = () => h.mesh.strandUniforms.hsTips.value + 0; // (+ 0: no -0) not 0: the coat leaves hairs out: only while the soft pass draws them
 		expect(soft.instanceCount).toBe(0);
 		look({});
 		expect(soft.instanceCount).toBeGreaterThan(0);
-		expect(tips()).toBe(1);
+		expect(tips()).toBe(-1); // (under 0: a dry hairline too)
 		const very = h.mesh.children[1].geometry; // the hairs that stand in for soaked ones: a draw of its own
 		const [all, most] = [very, soft].map((x) => x.attributes.aRoot.count);
 		const own = soft.instanceCount;
 		const alike = () => expect(Math.abs(very.instanceCount / all - soft.instanceCount / most)).toBeLessThan(0.002);
 		expect(very.instanceCount).toBe(0); // dry they are not sent
+		const roots = h.mesh.children[2].geometry; // a dry hairline's
+		expect(roots.instanceCount).toBeGreaterThan(0);
 		water.all = true;
 		vi.advanceTimersByTime(100);
 		look({});
 		expect(h.debug().wet).toBe(1);
 		expect(soft.instanceCount).toBe(own);
 		expect(very.instanceCount).toBeGreaterThan(0);
+		expect(roots.instanceCount).toBe(0); // never both: the hairline would be drawn twice
 		alike();
 		const near = very.instanceCount;
 		cam.position.set(0, 0, 12); // farther off both lists get shorter: sent whole, three soaked heads cost 1.8 ms more
@@ -931,7 +935,7 @@ describe('the strands', () => {
 		h.mesh.onBeforeShadow(null, null, null, cam);
 		expect(tips()).toBe(0);
 		h.mesh.onAfterShadow();
-		expect(tips()).toBe(1);
+		expect(tips()).toBe(-1); // (under 0: a dry hairline too)
 		expect(h.mesh.geometry.instanceCount).toBeGreaterThan(0);
 		cam.position.set(0, 0, 90); // too far to see it: the coat draws everything itself again
 		cam.updateMatrixWorld(true);
@@ -951,7 +955,7 @@ describe('the strands', () => {
 		const m = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshStandardMaterial());
 		for (const [tier, soft] of [['quest', 0], ['phone', 0], ['pc', 1]]) {
 			const h = growHair(m, m, hairOf({ length: 1, density: 0.5 }), tier, 1);
-			expect(h.mesh.children.length).toBe(soft && 2); // thin hairs, and the ones for soaked hair
+			expect(h.mesh.children.length).toBe(soft && 3); // thin hairs, the ones for soaked hair, a dry hairline's
 			expect(h.mesh.strandUniforms.hsSoft.value).toBe(soft);
 			expect(h.debug().fringe > 0).toBe(!!soft);
 			h.write(hairOf({ length: 1, density: 0.5, color: '#102030' }));

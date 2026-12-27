@@ -661,7 +661,7 @@ const STRAND_BODY = /* glsl */ `
 		shade *= 1.0 - 0.85 * hsSoaked * (1.0 - smoothstep(0.2, 0.65, clamp(vHsK.z, 0.0, 1.0))) * (1.0 - vHsF);
 	#else
 		// (a computer: not quite, they were black lines drawn on a brown sheet. There each hair has a tone of its own)
-		shade *= (1.0 - 0.68 * hsSoaked * (1.0 - smoothstep(0.15, 0.7, clamp(vHsK.z, 0.0, 1.0))) * (1.0 - vHsF)) * mix(1.0, 0.6 + 1.1 * fract(vHsR.x * 37.7 + vHsR.z * 11.3), 0.9 * max(hsSoaked, smoothstep(0.5, 1.0, hrWet)));
+		shade *= (1.0 - mix(0.68, 0.85, hsCurls) * hsSoaked * (1.0 - smoothstep(0.15 + 0.05 * hsCurls, 0.7 - 0.05 * hsCurls, clamp(vHsK.z, 0.0, 1.0))) * (1.0 - vHsF)) * mix(1.0, 0.6 + 1.1 * fract(vHsR.x * 37.7 + vHsR.z * 11.3), 0.9 * (1.0 - hsCurls) * max(hsSoaked, smoothstep(0.5, 1.0, hrWet)));
 	#endif
 	#else
 	vec3 shade = material.diffuseColor * (1.0 + (0.5 * r + 0.6 * lockR) * vary) * mix(vec3(1.0), vec3(1.12, 0.98, 0.84), (vHsR.y - 0.35) * vary * 1.4 * apart);
@@ -702,7 +702,7 @@ const STRAND_BODY = /* glsl */ `
 	hrGloss *= mix(1.0, smoothstep(0.0, 0.3, along), 0.7 * hrWet); // no glitter where soaked locks set in
 #if defined( TP_HAIR_COUNT ) && ! defined( HS_PLAIN ) && ! defined( HS_APART )
 	hrGloss *= 1.0 + 0.75 * (1.0 - hrWet); // measured: a third more contrast
-	hrGloss *= mix(mix(0.3, 0.7, hrWet), 1.0, smoothstep(0.3, 0.6, vHsK.z)); // the wide lowest hairs, come to light, were pale patches
+	hrGloss *= mix(mix(0.3, mix(0.7, 1.0, hsCurls), hrWet), 1.0, smoothstep(0.3, 0.6, vHsK.z)); // the wide lowest hairs, come to light, were pale patches
 #endif
 	// soaked, thin glints on single hairs, not a white sheet
 	#ifdef TP_HAIR_COUNT
@@ -1598,6 +1598,7 @@ void hsStrand() {
 		hsF = max(hsF, 0.9 * (1.0 - width / max(least2, 1e-6)));
 		width = max(width, least2);
 	}
+	if (near1) hsF *= 1.0 - smoothstep(0.15, 0.28, float(k) / hsView.y); // further on there is hair behind it: in the skin's colour it was a grey streak through teal
 #endif
 	// the line and its sheen are a sixth of their lock wide, 2.5 to 7 pixels, thinner to both ends. A short one is thinner: on a forehead it was a stub
 	float gain = 1.0;
@@ -1616,7 +1617,7 @@ void hsStrand() {
 	hsP = p + side * position.x * width + up * width * 0.55 * (1.0 - smoothstep(0.1, 0.4, t) * (1.0 - stubble));
 #if ! defined( HS_APART ) && defined( HS_SEEN )
 	// (in the picture, not in its shadow) the wide lowest hairs only fill the gaps: a little further from the eye, on the very same spot of the picture, the fine ones always win. Level with them they lay on top as flat pale patches
-	if (bed) hsP -= toEye / far * 0.06 * hsTall * (1.0 - firm) * (1.0 - clipped) * smoothstep(0.15, 0.4, t);
+	if (bed) hsP -= toEye / far * 0.06 * hsTall * (1.0 - firm) * (1.0 - clipped) * (1.0 - hsCurls * smoothstep(0.0, 0.3, hsWet)) * smoothstep(0.15, 0.4, t); // (not soaked curls: they lost their glints)
 #endif
 #ifdef HS_APART
 	// two flat ones side by side go through each other straight across, and the one that comes out had a square end: each turned a little its own way, it comes out as a long point
@@ -1656,7 +1657,7 @@ void hsStrand() {
 	float among = 0.95 * crown;
 	if (!fine) under = min(clamp(mix(under, 0.7, among) * hsShapeShade(t, firm), 0.0, 1.0), mix(mix(0.36, 0.7, among), 1.0, rise)); // 0.36: as dark as the scalp it comes from
 #ifndef HS_APART
-	if (!fine) under = max(under, 0.42 * soak * hsWet * smoothstep(0.3, 0.65, reach / hsTall)); // soaked long hair: the darkest were black lines drawn on a brown sheet
+	if (!fine) under = max(under, 0.42 * soak * hsWet * (1.0 - hsCurls) * smoothstep(0.3, 0.65, reach / hsTall)); // soaked long hair: the darkest were black lines drawn on a brown sheet
 	if (bed) under = min(under, mix(mix(1.0, 0.2, 1.0 - firm), 1.0, max(hsWet, clipped))); // at a hairline too: wide and lit in full it was a pale patch
 #endif
 	under = max(under, (0.5 + 0.4 * fract(aRand.y * 29.3 + aRand.x * 13.1)) * veil); // the curtain behind soaked locks is dark hair, not a black slit

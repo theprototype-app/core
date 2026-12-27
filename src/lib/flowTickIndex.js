@@ -31,6 +31,8 @@ export function createFlowTickIndex(nodeById, sceneGraph) {
 	/** @type {Map<string, any[]>} */ let edgeLists = new Map();
 	/** @type {Set<string> | null} */ let wired = null;
 	/** @type {{ is: boolean[], edges: any[], nodes: any[] } | null} */ let effects = null;
+	/** every wire by the node it leaves @type {Map<string, any[]> | null} */ let out = null;
+	/** start node -> the Object Selectors past it, asked for so far @type {Map<string, any[]>} */ let reached = new Map();
 	let builds = 0;
 
 	function build() {
@@ -48,6 +50,8 @@ export function createFlowTickIndex(nodeById, sceneGraph) {
 		edgeLists = new Map();
 		wired = null;
 		effects = null;
+		out = null;
+		reached = new Map();
 	}
 
 	const typeAt = (/** @type {string} */ id) => nodeById(nodes, id)?.type;
@@ -98,6 +102,42 @@ export function createFlowTickIndex(nodeById, sceneGraph) {
 		/** the types in the graph @returns {string[]} */
 		types: () => [...byType.keys()],
 		wiredToSelector,
+		/** the wires that leave one node, in graph order @param {string} id @returns {any[]} */
+		wiresOut(id) {
+			if (!out) {
+				out = new Map();
+				for (const e of edges) {
+					if (!e) continue;
+					const list = out.get(e.source);
+					if (list) list.push(e);
+					else out.set(e.source, [e]);
+				}
+			}
+			return out.get(id) ?? NONE;
+		},
+		/**
+		 * The Object Selectors a node reaches: along its wires, through every node on the way (On Click -> Particles ->
+		 * Object Selector). A selector ends the walk. Walked once per start node and graph; WHICH object a selector
+		 * names is its data, so the caller asks the selector each time. @param {string} startId @returns {any[]}
+		 */
+		selectorsPast(startId) {
+			let list = reached.get(startId);
+			if (list) return list;
+			list = [];
+			const seen = new Set([startId]);
+			const stack = [startId];
+			while (stack.length) {
+				for (const edge of index.wiresOut(/** @type {string} */ (stack.pop()))) {
+					if (seen.has(edge.target)) continue;
+					seen.add(edge.target);
+					const target = nodeById(nodes, edge.target);
+					if (target?.type === SELECTOR) list.push(target);
+					else stack.push(edge.target);
+				}
+			}
+			reached.set(startId, list);
+			return list;
+		},
 		/**
 		 * Where an effect can come from: `edges` = the wires from a node of an effect type into an Object Selector,
 		 * `nodes` = the nodes of an effect type that may act with no such wire (a type that can name its own target,

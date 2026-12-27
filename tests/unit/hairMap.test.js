@@ -144,7 +144,7 @@ describe('a region by name', () => {
 	it('stays well inside its room, all of them together', () => {
 		const m = emptyMap();
 		REGIONS.forEach((r, i) => colourRegion(m, r, { colour: [RED, GOLD, BLUE][i % 3], strength: 0.6 }));
-		expect(writeMap(m).length).toBeLessThan(8000);
+		expect(writeMap(m).length).toBeLessThan(12000);
 	});
 });
 

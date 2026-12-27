@@ -2,10 +2,11 @@
 // fix-export-files: the chunk-group rule (scripts/boot-chunk-groups.cjs) over small synthetic kit
 // graphs — what groups, what does not, the dependency order rolldown is told, and the merge rules.
 import { describe, it, expect } from 'vitest';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { classifyBootModules, classifyLazyLeaves, kitOwned } = require('../../scripts/boot-chunk-groups.cjs');
+const { phantomImporter, classifyBootModules, classifyLazyLeaves, kitOwned } = require('../../scripts/boot-chunk-groups.cjs');
 
 const N = (n) => `/r/.svelte-kit/generated/build/client-optimized/nodes/${n}.js`;
 const START = '/r/node_modules/@sveltejs/kit/src/runtime/client/entry.js';
@@ -73,6 +74,46 @@ describe('classifyBootModules', () => {
 		const other = { ...spec, '/r/src/scene.js': [['/r/src/ktxUser.js'], ['/r/src/gltfLoader.js']], '/r/src/ktxUser.js': [[KTX]] };
 		delete other[HOOK];
 		expect(classifyBootModules(graph(other)).names.has(KTX)).toBe(true);
+	});
+
+	it('boot-diet-2: the unused threlte <Environment> and <TransformControls> do not put their loaders on a boot', () => {
+		const jsm = '/r/node_modules/three/examples/jsm/';
+		const lib = '/r/node_modules/@threlte/extras/dist/components/';
+		const ENV = lib + 'environment/Environment/Environment.svelte';
+		const TC = lib + 'controls/TransformControls/TransformControls.svelte';
+		const [EXR, HDR, RGBE, FFLATE, GIZMO] = ['loaders/EXRLoader.js', 'loaders/HDRLoader.js', 'loaders/RGBELoader.js', 'libs/fflate.module.js', 'controls/TransformControls.js'].map((f) => jsm + f);
+		const spec = {
+			[N(2)]: [['/r/src/scene.js', '/r/src/gizmo.js']],
+			[N(3)]: [['/r/src/scene.js']],
+			'/r/src/scene.js': [[ENV, TC], ['/r/src/sky.js']],
+			'/r/src/gizmo.js': [[GIZMO]],
+			'/r/src/sky.js': [[], [EXR, HDR]],
+			[ENV]: [[EXR, RGBE]],
+			[TC]: [[GIZMO]],
+			[EXR]: [[FFLATE]],
+			[RGBE]: [[HDR]],
+			[HDR]: [],
+			[FFLATE]: [],
+			[GIZMO]: []
+		};
+		const { names, sigs } = classifyBootModules(graph(spec, [0, 1, 2, 3]));
+		for (const id of [EXR, HDR, FFLATE]) expect(names.has(id), id).toBe(false);
+		// vite.config.ts drops the same importers when they are unused, and nothing else of the barrel
+		expect([ENV, TC, GIZMO, lib + 'controls/OrbitControls/OrbitControls.svelte'].map(phantomImporter)).toEqual([true, true, false, false]);
+		// the editor's own gizmo still boots with the editor, and only there
+		expect(sigs.get(GIZMO)).toBe('b2');
+	});
+
+	it('boot-diet-2: src uses none of the threlte parts whose loader edges are treated as phantom', () => {
+		const files = readdirSync('src', { recursive: true }).map(String).filter((f) => /\.(svelte|js|ts)$/.test(f));
+		expect(files.length).toBeGreaterThan(500);
+		const used = [];
+		for (const f of files) {
+			const text = readFileSync('src/' + f, 'utf8');
+			for (const m of text.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"]@threlte\/extras['"]/g)) for (const n of m[1].split(',')) if (/^\s*(Environment|TransformControls|useKtx2)\b/.test(n)) used.push(f + ': ' + n.trim());
+		}
+		// a red here: the part is really used now, so take its row out of PHANTOM_EDGES (scripts/boot-chunk-groups.cjs)
+		expect(used).toEqual([]);
 	});
 
 	it('splits boot code by the lazy entries that fetch it on the OTHER pages (the exact signature)', () => {

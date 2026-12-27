@@ -97,8 +97,10 @@ export default {
 							? { ...overlay.game, state: 'menu', startedAt: 0, outcome: '' }
 							: { ...overlay.game, state, outcome };
 					if (!rt.sandboxedWrite(stamp)) {
-						if (data.reset) rt.resetGame();
-						else rt.setGameState(state, { outcome });
+						if (data.reset) {
+							rt.resetGame(rt.stampWall(stamp) - 1); // just before the event: what else it drives stands
+							rt.fireRestart(stamp);
+						} else rt.setGameState(state, { outcome });
 					}
 				}
 			}
@@ -330,6 +332,17 @@ export default {
 			label: 'On Play stop',
 			defaults: { who: 'session', pulse: 0.3 },
 			params: [{ key: 'who', kind: 'select', options: ['session', 'me'], doc: 'session = when the last player leaves Play (every peer); me = when you leave Play' }],
+			sockets: { out: 'event' },
+			card: 'AnimationNode',
+			eval: shared.evalPulseWindow
+		},
+		// The menu's Restart puts the game state back to `menu`, which a scene made of triggers and physics never
+		// leaves, so On Game State had nothing to tell it. Fired once, by the peer that restarted, and replicated.
+		{
+			type: 'onrestart',
+			label: 'On Restart',
+			defaults: { pulse: 0.3 },
+			aliases: ['restart'],
 			sockets: { out: 'event' },
 			card: 'AnimationNode',
 			eval: shared.evalPulseWindow

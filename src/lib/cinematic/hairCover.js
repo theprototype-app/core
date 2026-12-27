@@ -382,9 +382,10 @@ export function strandNodes({ W, T }, u, lines = false) {
 			const way = handOf.mul(vec4(cell(int(0), row(guide.x)).add(M.mul(root.add(select(fine, vec3(0), lock)))), 1)).xyz.toVar();
 			const quarter = dot(step(vec3(0), lock), vec3(0.31, 0.47, 0.23)).add(select(handAt.x.greaterThan(2.5), 0, rand.x.mul(3.7)));
 			const luck = fract(rand.y.mul(5.37).add(select(handAt.x.greaterThan(3.5), 0, quarter))).toVar();
-			const eye1 = handOf.mul(vec4(cameraPosition, 1)).xyz.toVar(), toward1 = dot(way.xz, eye1.xz).div(max(length(way.xz).mul(length(eye1.xz)), 1e-6)).toVar(), inside1 = float(1).sub(smoothstep(-0.2, 0.25, toward1)).mul(smoothstep(0.3, 0.5, alongIt)).mul(float(1).sub(brief)).toVar();
-			const low1 = lowOf(T, way, select(fract(rand.y.mul(3.71).add(0.3)).lessThan(0.24), float(1).sub(brief), float(0)), alongIt);
-			const under1 = max(inside1, low1.mul(mix(step(fract(rand.y.mul(3.71).add(0.3)), 0.55).mul(smoothstep(0.42, 0.56, alongIt)), 1, brief)));
+			const eye1 = handOf.mul(vec4(cameraPosition, 1)).xyz.toVar(), toward1 = dot(way.xz, eye1.xz).div(max(length(way.xz).mul(length(eye1.xz)), 1e-6)).toVar(), now1 = handOf.mul(vec4(p, 1)).xyz.toVar(), past1 = dot(now1.xz, eye1.xz).div(max(length(now1.xz).mul(length(eye1.xz)), 1e-6)), inside1 = max(float(1).sub(smoothstep(-0.2, 0.25, toward1)).mul(smoothstep(0.3, 0.5, alongIt)), float(1).sub(smoothstep(-0.35, 0.05, past1)).mul(smoothstep(0.25, 0.4, alongIt))).mul(float(1).sub(brief)).toVar();
+			const later = fract(rand.y.mul(7.9).add(0.17)).mul(0.3).mul(float(1).sub(brief)).toVar();
+			const low1 = lowOf(T, way, select(fract(rand.y.mul(3.71).add(0.3)).lessThan(0.17), float(1).sub(brief), float(0)), alongIt.sub(later).add(0.08));
+			const under1 = max(inside1, low1.mul(mix(step(fract(rand.y.mul(3.71).add(0.3)), 0.37).mul(smoothstep(0.36, 0.56, alongIt.sub(later))), 1, brief)));
 			byHand.assign(handLayers(T, u.hsMap, way, select(fine.and(root4.w.lessThanEqual(0)), alongIt.mul(0.3), alongIt), handAt.z, handAt.x, luck, under1, vec2(fract(rand.x.mul(11.3).add(rand.w.mul(5.9))), fract(rand.z.mul(9.7).add(rand.x.mul(3.3)))), top, handAt.y, fract(rand.y.mul(5.37).add(dot(step(vec3(0), lock), vec3(0.31, 0.47, 0.23))))));
 			top.mulAssign(smoothstep(-0.1, 0.3, toward1));
 			// hairMapShader.js hsHand: where it is thin some hairs take more of it, and cool colours differ more from hair to hair
@@ -672,7 +673,8 @@ function handLayers(T, map, q, t, wet, more, luck, under, hair = T.vec2(0.5), to
 	const over = (/** @type {any} */ on, /** @type {any} */ much) => c.assign(vec4(c.xyz.mul(float(1).sub(much)).add(on.xyz.div(max(on.w, 1e-4)).mul(much)), float(1).sub(float(1).sub(c.w).mul(float(1).sub(much)))));
 	T.If(more.greaterThan(1.5), () => {
 		const from1 = T.select(more.greaterThan(2.5).and(more.lessThan(3.5)), clamp(along.add(group.sub(0.5).mul(0.4).mul(T.smoothstep(0, 0.3, along)).mul(float(1).sub(T.smoothstep(0.7, 1, along)))), 0, 1), along).toVar();
-		const lights = handNodes(T, map, way, from1, wet, 1).toVar(), inner = handNodes(T, map, way, along, wet, 2).toVar(), one = handNodes(T, map, way, along, wet, 3).toVar();
+		const to1 = T.select(more.lessThan(2.5), way.add(T.vec3(0, 0, T.length(way).mul(0.34).mul(T.fract(group.mul(5.3)).sub(0.5)))), way).toVar();
+		const lights = handNodes(T, map, to1, from1, wet, 1).toVar(), inner = handNodes(T, map, way, along, wet, 2).toVar(), one = handNodes(T, map, way, along, wet, 3).toVar();
 		const tone = T.exp2(hair.y.sub(0.5).mul(0.9)).mul(T.smoothstep(0, 0.12, along).mul(0.35).add(0.65)).toVar();
 		const woven = T.select(more.greaterThan(3.5), max(T.step(hair.x, T.smoothstep(0.05, 0.4, along).mul(0.3).add(0.3)), T.smoothstep(0.7, 1, lights.w)), float(1));
 		// (behind a neck it is near black here, bright in the normal view: lifted)
@@ -680,6 +682,7 @@ function handLayers(T, map, q, t, wet, more, luck, under, hair = T.vec2(0.5), to
 		const taken = clamp(lights.w.mul(T.select(more.greaterThan(3.5), float(1.16).sub(T.smoothstep(0.5, 0.95, way.y.div(max(T.length(way), 1e-6))).mul(0.45)), float(1.16))).sub(luck).div(0.16), 0, 1).toVar(), pick = clamp(float(1).sub(T.smoothstep(0, 0.22, lock.mul(0.95))), 0.15, 0.75).toVar(), single = T.smoothstep(pick.sub(0.04), pick.add(0.04), one.w).mul(T.smoothstep(0, 0.05, along.sub(hair.x.mul(0.06)))).mul(T.mix(float(1), T.step(0.12, T.fract(hair.x.mul(5.7))), 0.8)).toVar();
 		const deep = T.fract(group.mul(7.3)), three = T.exp2(T.floor(deep.mul(3)).sub(1).mul(T.vec3(0.24, 0.32, 0.42))), much3 = T.smoothstep(0.2, 0.5, lights.w).toVar(), some = clamp(lights.w.mul(1.3).sub(float(1).sub(much3).mul(0.09)), 0.13, 1).toVar(), few = T.smoothstep(float(1).sub(some), float(1.18).sub(some), group);
 		const much = T.select(more.greaterThan(3.5), taken.mul(T.mix(woven, T.smoothstep(0.2, 0.5, deep).mul(0.4).add(0.35), 0.35)), T.select(more.greaterThan(2.5), taken, T.mix(taken, few.mul(T.min(much3.mul(0.19).add(0.66), lights.w.div(max(some.sub(0.09), 0.05)))), 0.5))).toVar();
+		over(vec4(lights.xyz.mul(T.vec3(0.46, 0.36, 0.27)), lights.w), T.select(more.lessThan(2.5), T.smoothstep(0.3, 0.55, lights.w).mul(0.8), 0).toVar());
 		over(vec4(lights.xyz.mul(T.mix(tone, float(1), 0.3)).mul(three), lights.w), much);
 		over(vec4(one.xyz.mul(tone), one.w), single);
 		top.assign(max(max(single, inner.w.mul(under).mul(0.25)), T.select(more.greaterThan(3.5), T.smoothstep(0, 0.3, taken).mul(0.4), 0)));

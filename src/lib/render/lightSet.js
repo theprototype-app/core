@@ -114,8 +114,15 @@ export function lightsLeave(root) {
 	return lights.map((l) => l.shadow).filter(Boolean);
 }
 
-/** lights whose shadow is being switched: their value for the pictures and everybody else's @type {WeakMap<any, boolean>} */
+/** lights whose shadow is being switched, and what waits for the end of it @type {WeakMap<any, Map<any, () => void>>} */
 const switching = new WeakMap();
+
+/** Is the light's shadow being switched right now? Then `then` runs once when the pictures have the new value (`key` = whose it is).
+ * @param {any} light @param {any} key @param {() => void} then */
+export function whileSwitched(light, key, then) {
+	switching.get(light)?.set(key, then);
+	return switching.has(light);
+}
 
 /** A light's shadow on or off. @param {any} light @param {boolean} on */
 export function switchShadow(light, on) {
@@ -128,16 +135,19 @@ export function switchShadow(light, on) {
 	const was = light.castShadow;
 	let is = on;
 	let open = false;
-	switching.set(light, true);
+	switching.set(light, new Map());
 	Object.defineProperty(light, 'castShadow', { configurable: true, enumerable: true, get: () => (picture.drawing && !open ? was : is), set: (v) => void (is = v) });
 	prepare({
 		open: (o) => void (open = o),
 		here: (s) => inScene(light, s),
 		taken: () => true,
 		end: () => {
-			if (!switching.delete(light)) return;
+			const after = switching.get(light);
+			if (!after) return;
+			switching.delete(light);
 			delete light.castShadow;
 			light.castShadow = is;
+			after.forEach((f) => f());
 		}
 	});
 }

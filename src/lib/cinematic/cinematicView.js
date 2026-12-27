@@ -24,6 +24,7 @@ import { releaseMainContext, rememberArrays, restoreMainContext, stopCompile } f
 import { keepTrue } from './keepTrue.js';
 import { glGenerationEnding, glGenerationStarting, gpuGenerationStarting, gpuGenerationEnded, generationStats } from '../render/generations.js';
 import { compileAsync, compilesEnd } from '../render/compile.js';
+import { keepSwitchedShadows } from './shadowKeep.js';
 import { holdShadowUpdates, renderHeldShadows } from '../render/shadowUpdates.js';
 import { captureEnvironment, useCopies, restoreEnvironment } from './envHandover.js';
 import { buildPipeline, bakedMrt } from './pipeline.js';
@@ -427,6 +428,7 @@ async function enterSteps() {
 		return null;
 	}
 	t.imported = now();
+	keepSwitchedShadows(W);
 	if (!wanted) return patchState({ mode: 'off' }), null;
 	// 1. what lives only on the WebGL context, copied out while it is alive
 	const env = captureEnvironment(gl, scene);

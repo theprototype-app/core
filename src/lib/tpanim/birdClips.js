@@ -587,8 +587,9 @@ export function birdGraph(M, made, scale = 1) {
 		states: [
 			{ id: 'move', name: 'Move', blend: { param: 'speed', idle: 'Idle', walk: 'Walk', run: 'Run', walkSpeed: speed('Walk'), runSpeed: speed('Run') } },
 			{ id: 'takeoff', name: 'Take off', clip: 'TakeOff', loop: false },
-			{ id: 'fly', name: 'Fly', clip: 'Fly' },
-			{ id: 'glide', name: 'Glide', clip: 'Glide' },
+			// (from the top of a beat: the take off ends there, whatever the scene's clock says)
+			{ id: 'fly', name: 'Fly', clip: 'Fly', fromStart: true },
+			{ id: 'glide', name: 'Glide', clip: 'Glide', fromStart: true },
 			{ id: 'land', name: 'Land', clip: 'Land', loop: false },
 			{ id: 'peck', name: 'Peck', clip: 'Peck', loop: false }
 		],

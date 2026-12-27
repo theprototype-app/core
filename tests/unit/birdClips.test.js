@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { Quaternion, Vector3 } from 'three';
 import { birdBones } from '../../src/lib/rig/bird.js';
 import { BIRD_BONES, birdClipsFor, fitBird, looksLikeBird, missingBirdBones } from '../../src/lib/tpanim/birdClips.js';
-import { normalizeAnimGraph } from '../../src/lib/tpanim/animGraph.js';
+import { newRun, normalizeAnimGraph, stepGraph } from '../../src/lib/tpanim/animGraph.js';
 
 const BIRD = {
 	nose: [0.262, 0.312, 0], skull: [0.165, 0.33, 0], neckBase: [0.075, 0.262, 0],
@@ -64,6 +64,15 @@ describe('a bird that fits', () => {
 		const g = normalizeAnimGraph(made.graph);
 		expect(g.states.map((s) => s.id)).toEqual(['move', 'takeoff', 'fly', 'glide', 'land', 'peck']);
 		expect(g.transitions.length).toBe(made.graph.transitions.length);
+		// the take off hands over at the top of a beat at any time of the scene's clock
+		const durations = Object.fromEntries(made.clips.map((c) => [c.name, c.seconds ?? c.duration])), names = Object.keys(durations);
+		for (const at of [0, 1.234, 77.7]) {
+			const run = newRun(g, at), seen = [];
+			for (let i = 0; i < 120; i++) { const o = stepGraph(g, run, { speed: 0, fly: i > 0, glide: false }, at + i / 60, names, durations); if (o.state === 'fly') seen.push(o.times.Fly); }
+			expect(seen[0]).toBeCloseTo(0, 6);
+			expect(seen[5]).toBeCloseTo(5 / 60, 5);
+			expect(Math.max(...seen)).toBeLessThan(durations.Fly);
+		}
 		expect(g.params.map((p) => p.name)).toEqual(['speed', 'fly', 'glide', 'peck']);
 		for (const c of made.clips) for (const k of c.tracks) for (const v of k.values) expect(Number.isFinite(v)).toBe(true);
 	});

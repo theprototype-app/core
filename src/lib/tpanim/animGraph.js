@@ -9,8 +9,9 @@
 // Shape (version 1):
 //   {version: 1, entry: stateId, driver: 'motion' | 'none',
 //    params: [{name, type: 'float'|'bool'|'trigger', default?}],
-//    states: [{id, name, clip?, blend?: {param, idle, walk, run, walkSpeed, runSpeed}, speed?, loop?}],
+//    states: [{id, name, clip?, blend?: {param, idle, walk, run, walkSpeed, runSpeed}, speed?, loop?, fromStart?}],
 //    transitions: [{from: stateId | '*', to: stateId, fade, when: [{param, op, value?}], exitTime?}]}
+// `fromStart`: a looping clip begins at its beginning when the state is entered (without it a loop runs on the scene's clock).
 // ops: '>' '<' '>=' '<=' '==' '!=' (numbers), 'true' / 'false' (bools), 'trigger' (fired since the
 // state was entered and not yet used). `driver: 'motion'` fills speed / vy / grounded from how the
 // object moves (the character controller, an NPC's logic, a peer's replicated moves alike).
@@ -66,6 +67,7 @@ export function normalizeAnimGraph(raw) {
 		else st.clip = str(s.clip, 80);
 		if (num(s.speed, 1) !== 1) st.speed = Math.min(8, Math.max(0.05, num(s.speed, 1)));
 		if (s.loop === false) st.loop = false;
+		else if (s.fromStart === true && st.clip) st.fromStart = true;
 		if (Number.isFinite(s.x)) st.x = num(s.x);
 		if (Number.isFinite(s.y)) st.y = num(s.y);
 		states.push(st);
@@ -179,6 +181,7 @@ export function stateWeights(st, params, clips, durations, sinceEntered, stride 
 		weights[st.clip] = 1;
 		rates[st.clip] = k;
 		if (st.loop === false) times[st.clip] = Math.min(Math.max(sinceEntered * k, 0), Math.max((durations[st.clip] ?? 1) - 1e-4, 0));
+		else if (st.fromStart) times[st.clip] = (Math.max(sinceEntered, 0) * k) % (durations[st.clip] || 1);
 	}
 	return { weights, rates, times };
 }

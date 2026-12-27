@@ -39,9 +39,9 @@ const INNER = {
 };
 /** and how low its lower edge may hang, the same way: joints a little off lay the arm inside the body, where the angles run away */
 const LOWEST = [[0, 60], [0.3, 78], [0.5, 92], [0.65, 98], [0.9, 103], [1, 102]];
-/** over how many cm the light on the body's skin is evened out, and from which share of a leg to which its own bones have it again */
 /** a shut wing's outline: how many cm in from it count, how far under the skin it goes, how often it is evened out */
 const EDGE = { wide: 2.4, under: 0.7, even: 30 };
+/** over how many cm the light on the body's skin is evened out, and from which share of a leg to which its own bones have it again */
 const SOFT = 2.2,
 	LEG_LIGHT = [0.6, 0.95];
 /** what a bone's points belong to */
@@ -147,6 +147,7 @@ function relax(V, times, on, near) {
 function rimOf(b, wing, along) {
 	const { X, count: n, near, up, cm, share } = b,
 		far = new Float32Array(n).fill(9);
+	/** @type {number[]} */
 	let line = [];
 	for (let i = 0; i < n; i++) {
 		if (!(wing[i] > 0.5)) continue;
@@ -154,6 +155,7 @@ function rimOf(b, wing, along) {
 		if (!far[i]) line.push(i);
 	}
 	while (line.length) {
+		/** @type {number[]} */
 		const next = [];
 		for (const i of line)
 			for (let k = near.start[i]; k < near.start[i + 1]; k++) {

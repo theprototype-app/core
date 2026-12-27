@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-12-23T18:19:51.359Z",
+	"recordedAt": "2026-12-27T06:03:38.327Z",
 	"settings": {
 		"Theme": {
 			"rows": [
@@ -2774,6 +2774,7 @@
 				"Show the environment in the object list",
 				"Show tours automatically",
 				"Show viewport sidebar handles",
+				"Steps and hits",
 				"Theme",
 				"Toolbar always on top",
 				"Touch tools",
@@ -2790,7 +2791,8 @@
 		},
 		"sfx": {
 			"rows": [
-				"Game sounds"
+				"Game sounds",
+				"Steps and hits"
 			],
 			"sections": [
 				"Interface"
@@ -2802,7 +2804,8 @@
 				"Music",
 				"Ping sounds",
 				"Show captions",
-				"Spatial voice"
+				"Spatial voice",
+				"Steps and hits"
 			],
 			"sections": [
 				"Interface",
@@ -2814,7 +2817,8 @@
 		"volume": {
 			"rows": [
 				"Game sounds",
-				"Music"
+				"Music",
+				"Steps and hits"
 			],
 			"sections": [
 				"Interface",
@@ -3576,6 +3580,7 @@
 				"Show the environment in the object list",
 				"Show tours automatically",
 				"Show viewport sidebar handles",
+				"Steps and hits",
 				"Theme",
 				"Toolbar always on top",
 				"Touch tools",
@@ -3649,6 +3654,7 @@
 				"Show the environment in the object list",
 				"Show tours automatically",
 				"Show viewport sidebar handles",
+				"Steps and hits",
 				"Theme",
 				"Toolbar always on top",
 				"Touch tools",
@@ -5438,6 +5444,7 @@
 				"Scatter",
 				"Shadow",
 				"Subdivision",
+				"Surface",
 				"Tags",
 				"Texture",
 				"Tidy",
@@ -5547,6 +5554,15 @@
 			],
 			"breakable": [
 				"Breakable"
+			],
+			"surface": [
+				"Emission",
+				"Maps",
+				"Material",
+				"Scatter",
+				"Shadow",
+				"Surface",
+				"Texture"
 			],
 			"physics": [
 				"Physics",
@@ -5934,6 +5950,7 @@
 			],
 			"intensity": [],
 			"water": [
+				"Play",
 				"Selection outline",
 				"Selection passes through"
 			],

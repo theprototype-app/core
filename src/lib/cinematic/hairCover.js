@@ -398,8 +398,8 @@ export function strandNodes({ W, T }, u, lines = false) {
 				return [dot(g.mul(g), mix(downAt.xyz, upAt.xyz, step(0, g))), upAt.w];
 			};
 			const [over, lamp] = hits(0.6), [behind] = hits(-0.6);
-			const there = t.lessThan(ends.mul(0.88)).and(width.greaterThan(0)).and(over.lessThan(seen.x.mul(own1.mul(2.4).add(0.8)))).and(behind.greaterThan(seen.y)).and(loose.not()).and(float(1).sub(smoothstep(0.2, 0.9, edge)).mul(float(1).sub(smoothstep(0.35, 0.7, t))).lessThanEqual(seen.z));
-			return vec4(p, select(there, goes ? T.exp(lamp.mul(-0.1)).max(0.3) : 1, 0));
+			const there = t.lessThan(ends.mul(0.88)).and(width.greaterThan(0)).and(over.lessThan(seen.x.mul(own1.mul(2.4).add(0.8)))).and(behind.greaterThan(0.6)).and(loose.not()).and(float(1).sub(smoothstep(0.2, 0.9, edge)).mul(float(1).sub(smoothstep(0.35, 0.7, t))).lessThanEqual(seen.z));
+			return vec4(p, select(there, goes ? T.exp(lamp.mul(-0.12)).max(0.06) : 1, 0));
 		}
 		if (both) return p;
 		p.addAssign(side.mul(across).mul(width));

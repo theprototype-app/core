@@ -2199,7 +2199,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		/** a crop has programs of its own */
 		crop,
 		/** what a flake needs of its hair; `long` in the world */
-		flakes: () => ({ u, hairs: n, links: R - 1, crowd, crop, from: () => lists?.whole ?? geometry.attributes }),
+		flakes: () => ({ u, when: () => last, hairs: n, links: R - 1, crowd, crop, from: () => lists?.whole ?? geometry.attributes }),
 		long: () => Math.max(0.01, now.length) * height,
 		glitter: () => glitter,
 		/** @param {any} made */

@@ -119,7 +119,7 @@ export function fitBird(rows) {
  */
 export const SHUT = {
 	WingUpper: { to: [-0.98, -0.05, -0.05], top: [0, 0.3, -0.95] },
-	WingLower: { to: [0.92, -0.27, 0], top: [0, 0.3, -0.95] },
+	WingLower: { to: [0.92, -0.24, 0.04], top: [0, 0.3, -0.95] },
 	WingHand: { to: [-1, 0, 0], top: [0, 1, -0.4] } // (where it points: TIPS)
 };
 /** where the ends of the hands lie, in leg heights: over the tail, and how far short of its middle. The feathers hang on the

@@ -341,7 +341,7 @@ function beat(M, f, amount = 1) {
 	for (const s of SIDE) wing(loc, s, M, {
 		raise: (0.035 + 0.555 * cos(a)) * amount, raise2: 0.14 * cos(a - 0.75) * amount, raise3: 0.22 * cos(a - 1.4) * amount, raise4: 0.18 * cos(a - 1.9) * amount,
 		// on the way up the wing is drawn in and its front edge turned up, so it slips through the air
-		sweep: 0.3 * up * amount, elbow: -0.85 * up * amount, wrist: 1.3 * up * amount,
+		sweep: 0.3 * up * amount, elbow: -1.1 * up * amount, wrist: 1.7 * up * amount,
 		twist: (-0.14 * sin(a) + 0.1 * up) * amount, twist3: (-0.2 * sin(a) + 0.15 * up) * amount
 	});
 	tuck(loc);

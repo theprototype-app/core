@@ -614,8 +614,7 @@ async function shootScene(h, browser, scene, bytesOf, out, o, track = {}) {
 			([n, dt]) => /** @type {any} */ (window).__parityClock.step(n, dt),
 			[Number(cfg.editFrames ?? EDIT_FRAMES), STEP_MS]
 		);
-		await page.screenshot({ path: path.join(out, scene.name + '-edit.png') });
-		row.shots.push(scene.name + '-edit');
+		await takeShot(page, out, scene.name + '-edit', row);
 		if (!o.noPlay && cfg.play !== false) {
 			await at('play', 'play');
 			await page.evaluate(() => {
@@ -650,8 +649,7 @@ async function shootScene(h, browser, scene, bytesOf, out, o, track = {}) {
 				return v === true;
 			});
 			await page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.toastStore?.set?.([]));
-			await page.screenshot({ path: path.join(out, scene.name + '-play.png') });
-			row.shots.push(scene.name + '-play');
+			await takeShot(page, out, scene.name + '-play', row);
 		}
 		track.stage = 'done';
 		row.clock = await page.evaluate(() => /** @type {any} */ (window).__parityClock.state());
@@ -677,6 +675,44 @@ async function shootScene(h, browser, scene, bytesOf, out, o, track = {}) {
 	}
 	if (!track.timedOut) await capped(peer.ctx.close(), 15000).catch(() => {});
 	return row;
+}
+
+// A PICTURE OF NOTHING proves nothing: an empty picture equals an empty picture (harbour's Play was one flat green
+// for a whole baseline, the player was under water). At least FLAT_SHARE of the pixels within FLAT_CHANNEL of the
+// picture's median colour = refused by name. The emptiest real shot (motion-starter play) is at 0.988.
+const FLAT_CHANNEL = 16;
+const FLAT_SHARE = 0.995;
+/** the share of a picture that is its one main colour, 0..1 @param {Buffer} png */
+function flatShare(png) {
+	const { w, h, data } = decodePng(png);
+	const median = [0, 1, 2].map((ch) => {
+		const count = new Uint32Array(256);
+		for (let i = ch; i < data.length; i += 4) count[data[i]]++;
+		let sum = 0;
+		let v = 0;
+		while ((sum += count[v]) < (w * h) / 2) v++;
+		return v;
+	});
+	let same = 0;
+	for (let i = 0; i < data.length; i += 4)
+		if (median.every((m, ch) => Math.abs(data[i + ch] - m) <= FLAT_CHANNEL)) same++;
+	return same / (w * h);
+}
+/** why this picture is refused, or null @param {string} name @param {Buffer} png */
+function refusedFlat(name, png) {
+	const share = flatShare(png);
+	return share >= FLAT_SHARE
+		? `${name} REFUSED: ${(share * 100).toFixed(1)} % of the picture is one colour (an empty view: does the scene need a start point?)`
+		: null;
+}
+/** one picture into the set; a nearly one-coloured one is kept beside it as <name>.refused.png and fails the scene
+ * @param {any} page @param {string} out @param {string} name @param {{shots: string[], errors: string[]}} row */
+async function takeShot(page, out, name, row) {
+	const png = await page.screenshot();
+	const why = refusedFlat(name, png);
+	fs.writeFileSync(path.join(out, name + (why ? '.refused.png' : '.png')), png);
+	if (why) row.errors.push('SHOOT FAILED: ' + why);
+	else row.shots.push(name);
 }
 
 const TIMED_OUT = Symbol('timed out');
@@ -1054,6 +1090,8 @@ module.exports = {
 	comparePng,
 	decodePng,
 	encodePng,
+	flatShare,
+	refusedFlat,
 	limits,
 	CONFIG,
 	CLOCK_SOURCE,

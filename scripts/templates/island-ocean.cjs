@@ -128,5 +128,6 @@ module.exports = {
 	],
 	view: { pos: [22, 7, 24], target: [0, 1, 0] },
 	// 36-fb-water F15: the boat rides the swell as soon as the island opens
-	physics: { simOnLoad: true }
+	// Play starts on the beach, looking at the hut and the palms
+	physics: { simOnLoad: true, play: { spawn: { position: [3.5, 0.65, 5.5], yaw: 0.64 } } }
 };

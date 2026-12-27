@@ -13,8 +13,8 @@ describe('missedFor', () => {
 
 	it('an object goes once', () => {
 		make('a');
-		const sentTo = [], row = missedRow(100);
-		const over = { roots: [root('a')], heal: (id) => (sentTo.push(id), true), tell: () => {} };
+		const sentTo = /** @type {string[]} */ ([]), row = missedRow(100);
+		const over = { roots: [root('a')], heal: (/** @type {string} */ id) => (sentTo.push(id), true), tell: () => {} };
 		expect(ask(row, over)).toBe(1);
 		expect(ask(row, over)).toBe(0);
 		expect(sentTo).toEqual(['a']);
@@ -35,8 +35,8 @@ describe('missedFor', () => {
 		make('big');
 		make('small');
 		make('huge');
-		const sentTo = [];
-		const over = { roots: [root('big', MISSED_PARTS - 10), root('huge', 50), root('small', 10)], heal: (id) => (sentTo.push(id), true), tell: () => {} };
+		const sentTo = /** @type {string[]} */ ([]);
+		const over = { roots: [root('big', MISSED_PARTS - 10), root('huge', 50), root('small', 10)], heal: (/** @type {string} */ id) => (sentTo.push(id), true), tell: () => {} };
 		expect(ask(row, over)).toBe(2);
 		expect(sentTo).toEqual(['big', 'small']); // `huge` would pass the limit
 		for (let i = 0; i < MISSED_ASKS_MAX; i++) ask(row, over);
@@ -48,8 +48,8 @@ describe('missedFor', () => {
 		const row = missedRow(100);
 		noteEditMessage({ type: 'delete', uuid: 'x' }, 500, { from: 'maker', holds: () => true });
 		noteEditMessage({ type: 'delete', uuid: 'other' }, 500, { from: 'somebody', holds: () => true });
-		const told = [];
-		const over = { roots: [], heal: () => true, tell: (id) => told.push(id) };
+		const told = /** @type {string[]} */ ([]);
+		const over = { roots: [], heal: () => true, tell: (/** @type {string} */ id) => told.push(id) };
 		ask(row, over);
 		ask(row, over);
 		expect(told).toEqual(['x']);

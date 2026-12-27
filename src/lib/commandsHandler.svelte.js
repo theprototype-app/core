@@ -9,7 +9,8 @@ import { receiveMapSlot, receiveTexTransform, receiveRelief, receiveNormalStreng
 import { unlinkMaterial } from '$lib/materialSharing';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createGeometry, createLight, createGroup, sendCreated, holdLight } from '$lib/geometries.svelte'
+import { createGeometry, createLight, createGroup, sendCreated } from '$lib/geometries.svelte'
+import { holdLight, lightsLeave, switchShadow } from '$lib/render/lightSet.js'
 import { loadSoft, softNow } from '$lib/softbody/softProps.js'
 import { applyMap, switchMaterialType, setMaterialParam, applyMaterials, isMultiMaterial, serializeMeshWithGroups } from '$lib/materialsHandler'
 import { recordObjectPresence } from '$lib/history'
@@ -214,6 +215,7 @@ export function sceneCommand(command) {
                     recordObjectPresence('delete', object);
                     noteDeleted(object);
                     const keep = keepSet(sceneRoot(), object);
+                    for (const shadow of lightsLeave(object)) keep.add(shadow); // drawn dark until the programs without them are there
                     // parent-aware so nested objects are removed too
                     (object.parent ?? sceneObjects).remove(object);
                     disposeTree(object, { keep });
@@ -756,7 +758,8 @@ const PARAM_APPLY = {
     },
     castShadow(data) {
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
-        if (mesh) mesh.castShadow = data.castShadow;
+        if (mesh?.isLight) switchShadow(mesh, data.castShadow);
+        else if (mesh) mesh.castShadow = data.castShadow;
     },
     receiveShadow(data) {
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
@@ -1118,6 +1121,7 @@ export async function deleteObject(uuid) {
     noteDeleted(object);
     object.traverse?.((/** @type {any} */ o) => dropMeshRev(o.uuid)); // Q10 part 2: a stamp ends with its mesh
     const keep = keepSet(sceneRoot(), object);
+    for (const shadow of lightsLeave(object)) keep.add(shadow);
     object.parent?.remove(object);
     if(selected?.uuid == uuid) controls.detach();
     sceneObjects.remove(sceneObjects.getObjectByProperty('uuid', uuid));

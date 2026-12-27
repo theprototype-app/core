@@ -1,7 +1,7 @@
 // The brush that colours hair in the viewport: what of the hair is under it, and what it keeps of a person's settings.
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { brushOf, hairUnder, strokeOf } from '../../src/lib/hair/hairPick.js';
+import { brushOf, goesThrough, hairUnder, strokeOf } from '../../src/lib/hair/hairPick.js';
 import { START, TOOLS } from '../../src/lib/hair/hairToolsLayout.js';
 import { POINTS } from '../../src/lib/hair/strandsCore.js';
 
@@ -101,6 +101,23 @@ describe('the finer tools', () => {
 		expect(hairUnder([head({ guides })], camera, view, ...at, 40, 0.5)?.places.every((p) => !p[2])).toBe(true);
 		const all = hairUnder([head({ guides })], camera, view, ...at, 40, 0.5, 'through')?.places ?? [];
 		expect(all.map((p) => !!p[2]).sort()).toEqual([false, false, true]);
+	});
+	it('all takes what hangs under a lock and grows beside it, not the hair of the nape', () => {
+		const lots = [head({ guides: hang([[0.25, 0.4, 0.5], [0.25, 0.4, 0.25], [0.2, 0.05, -0.35]]), ways: new THREE.Matrix4() })], at = on(0.25, -0.1, 0.5);
+		const zs = (/** @type {any} */ how) => (hairUnder(lots, camera, view, ...at, 60, 1, how)?.places ?? []).map((p) => +p[0][2].toFixed(2)).sort();
+		expect(zs('through')).toEqual([-0.35, 0.25, 0.5]);
+		expect(zs('all')).toEqual([0.25, 0.5]);
+		expect(hairUnder(lots, camera, view, ...at, 60, 1, 'all')?.places.every((p) => !p[2])).toBe(true);
+	});
+	it('a colour lighter than the hair goes through by itself, until somebody chooses', () => {
+		const b = brushOf({ colours: ['#e9dcc0', '#15161a', '#15161a'] });
+		expect(goesThrough(b, '#4a3020')).toBe(true);
+		expect(goesThrough(b, '#e6d6b8')).toBe(false);
+		expect(goesThrough({ ...b, colours: ['#15161a', '#e9dcc0', '#fff000'] }, '#4a3020')).toBe(false); // (the second is not in use)
+		expect(goesThrough({ ...b, through: false }, '#4a3020')).toBe(false);
+		expect(goesThrough({ ...b, through: true }, '#e6d6b8')).toBe(true);
+		expect(goesThrough({ ...b, tool: 'strand', through: true }, '#4a3020')).toBe(false);
+		expect(brushOf({ through: 'x' }).through).toBe(null);
 	});
 	it('each tool puts its colour on its own layer', () => {
 		const b = brushOf({ strength: 60, share: 30, from: 'lengths', where: 'tips' });

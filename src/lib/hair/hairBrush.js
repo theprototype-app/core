@@ -9,8 +9,9 @@ import { safeStorage } from '../safeStorage';
 import { brushFingers, holdBrushTouch } from '../brushTouch.js';
 import { notePointer, mayDraw } from '../penInput';
 import { objectOf } from '../water/waterActions.js';
+import { hairOf } from './hairCore.js';
 import { mapOn, STRAND, strokeHair } from './hairMapActions.js';
-import { brushOf, hairUnder, strokeOf } from './hairPick.js';
+import { brushOf, goesThrough, hairUnder, strokeOf } from './hairPick.js';
 import { SIZES } from './hairToolsLayout.js';
 
 const KEY = 'hairBrush';
@@ -24,6 +25,12 @@ const kept = () => {
 /** how THIS person brushes: a fact about this device, never sent */
 export const hairBrush = writable(brushOf(kept()));
 hairBrush.subscribe((v) => safeStorage.setItem(KEY, JSON.stringify(v)));
+
+/** the hair's colour before anything by hand; without one of its own it is the object's @param {any} object @returns {string} */
+export function hairColour(object) {
+	const own = hairOf(object?.userData?.hair)?.color, m = [object?.material].flat()[0];
+	return own ?? (m?.color?.isColor ? '#' + m.color.getHexString() : '#000000');
+}
 
 /** Brush this object's hair until the returned function runs. @param {string} uuid */
 export function attachHairBrush(uuid) {
@@ -54,9 +61,9 @@ export function attachHairBrush(uuid) {
 		const view = canvas().getBoundingClientRect();
 		ray.setFromCamera(new THREE.Vector2(((x - view.left) / view.width) * 2 - 1, 1 - ((y - view.top) / view.height) * 2), camera);
 		const heads = drawn.hairToBrush(object, at).map((/** @type {any} */ h) => ({ ...h, hit: ray.intersectObject(h.mesh, false)[0]?.point ?? null }));
-		const { tool } = get(hairBrush), one = tool === 'strand';
+		const brush = get(hairBrush), { tool } = brush, one = tool === 'strand';
 		// (a small ring shows where the one strand is; it is looked for between the hairs round it)
-		return hairUnder(heads, camera, view, x - view.left, y - view.top, one ? Math.max(24, size()) : size(), at, one ? 'one' : tool === 'inner' || tool === 'off' ? 'through' : 'front');
+		return hairUnder(heads, camera, view, x - view.left, y - view.top, one ? Math.max(24, size()) : size(), at, one ? 'one' : tool === 'inner' || tool === 'off' ? 'through' : goesThrough(brush, hairColour(object)) ? 'all' : 'front');
 	};
 	function drop() {
 		stroke?.cancel();

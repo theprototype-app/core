@@ -1,3 +1,4 @@
 - **Highlights, one strand, and a colour inside.** The hair colour brush has three new tools. Highlights colours thin strands among the rest: set how many, how wide, and whether they start at the root or grow toward the tips (Balayage). One strand colours a single strand with each press. Inside colours only the hair that lies under the rest, so it shows when the hair moves.
+- **Paint through all layers.** This switch of the hair colour brush also colours the hair that hangs under what you see, so a light lock stays whole when the wind blows. It is on by itself for a colour lighter than the hair; you can switch it off.
 - **Choose where colours change.** With two or three colours from root to tip, a slider sets how far down the hair they change.
 - Highlights, Balayage and Under layer are also in Properties, under Colour a part. A connected AI can do all of it in words.

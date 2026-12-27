@@ -10,12 +10,12 @@
 	import { objectsGroup, selectedObjects } from '../../../stores/sceneStore';
 	import { deselectObject, selectObject } from '$lib/objectActions';
 	import { brushPinchZoom } from '$lib/brushTouch.js';
-	import { attachHairBrush, hairBrush } from '$lib/hair/hairBrush.js';
+	import { attachHairBrush, hairBrush, hairColour } from '$lib/hair/hairBrush.js';
 	import { colourHair, highlightWidth, mapOn } from '$lib/hair/hairMapActions.js';
 	import { hairLooks, SHEET, wearLook } from '$lib/hair/hairLooks.js';
 	import { reducedMotion } from '$lib/motion.js';
 	import { WIDTHS } from '$lib/hair/hairMap.js';
-	import { colours } from '$lib/hair/hairPick.js';
+	import { colours, goesThrough } from '$lib/hair/hairPick.js';
 	import { DOTS, LIGHTS, LOOKS, SIZES, START, TOOLS, TURN, WHERE, WIDE } from '$lib/hair/hairToolsLayout.js';
 
 	/** @type {{ uuid: string, looks?: boolean, onclose: () => void }} */
@@ -54,6 +54,8 @@
 	/** @param {string} c */
 	const colour = (c) => set({ colours: $hairBrush.colours.map((x, i) => (i === now ? c : x)) });
 	const blends = $derived(colours(tool.value) && $hairBrush.many > 1);
+	const own = $derived(hair ? hairColour(/** @type {any} */ ($objectsGroup)?.getObjectByProperty('uuid', uuid)) : '#000000');
+	const through = $derived(goesThrough($hairBrush, own));
 	/** the highlights' width is the head's, not the brush's */
 	const width = $derived(hair?.map && tool.value === 'lights' ? WIDTHS[mapOn(uuid)?.wide ?? 1] : 'medium');
 	const sliders = $derived([
@@ -133,6 +135,10 @@
 	<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-2">
 		{#if !ready}
 		<span class="flex items-center gap-2"><Toggle id="hair-mirror" label="Both sides" checked={$hairBrush.mirror} onchange={(/** @type {boolean} */ v) => set({ mirror: v })} />Both sides</span>
+		{#if tool.value === 'colour' || tool.value === 'lights'}
+			<!-- what is suggested for the colour in hand stays a suggestion: only the other choice is kept -->
+			<span class="flex items-center gap-2" title="Also colours the hair that hangs under what you see. On by itself for a colour lighter than the hair."><Toggle id="hair-through" label="Paint through all layers" checked={through} onchange={(/** @type {boolean} */ v) => set({ through: v === goesThrough($hairBrush, own, null) ? null : v })} />Paint through all layers</span>
+		{/if}
 		<span class="flex items-center gap-2"><Toggle id="hair-pinch-zoom" label="Two-finger zoom" checked={$brushPinchZoom} onchange={(/** @type {boolean} */ v) => brushPinchZoom.set(v)} />Two-finger zoom</span>
 		{/if}
 		{#if hair?.map}<Button id="hair-all-off" size="sm" onclick={() => colourHair(uuid, null)}>Take all off</Button>{/if}

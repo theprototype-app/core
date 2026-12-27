@@ -3,6 +3,7 @@
 //   2. a mouse stroke colours the hair under it and the other side, the view stays, one undo; beside the hair nothing happens
 //   3. two colours run from root to tip; Take off takes them away; Escape drops a stroke
 //   7. highlights, one strand a press, only the hair inside: each on a layer of its own, one undo each; their width is the head's; Take off takes all of them
+//   8. Paint through all layers: on by itself for a colour lighter than the hair, takes the hair under a front lock too and not the nape's, one undo; only another choice than the suggested one is kept
 //   4. closed, the mouse turns the view again; hair taken away closes it
 //   5. a phone: one finger colours, a second one drops the stroke
 //   6. the ready looks: moving pictures, one tap and one undo each, no brush in hand, still with Reduced motion
@@ -193,6 +194,42 @@ async function desktop(browser) {
 	h.check(taken.strand < both.strand && taken.inner < 0.6 * inner.inner, `7. Take off takes them all (${JSON.stringify(taken)})`);
 	await page.locator('#hair-all-off').click();
 	await tool('Colour');
+
+	// ---- 8
+	const pick = (c) => page.locator('#hair-any').evaluate((el, c) => ((el.value = c), el.dispatchEvent(new Event('input', { bubbles: true }))), c);
+	const through = () => page.locator('#hair-through').getAttribute('aria-pressed');
+	await page.evaluate(() => window.__tp.test.v1.hairActions.setObjectHair(window.__id, { color: '#4a3020' }));
+	await pick('#15161a');
+	h.check((await through()) === 'false', '8. a dark colour stays on the hair one sees');
+	await pick('#e9dcc0');
+	h.check((await through()) === 'true', '8. a light one goes through all layers by itself');
+	await page.locator('#hair-where').getByText('Whole hair', { exact: true }).click();
+	const lockAt = await h.projectPoint(page, [0.36, 1.3, 0.35]);
+	const [lx, ly] = [lockAt.x ?? lockAt[0], lockAt.y ?? lockAt[1]];
+	/** how many places have colour half way down, and how many of those are the nape's */
+	const places = () =>
+		page.evaluate(async () => {
+			const m = (await window.__tp.test.v1.hairActions.hairColours()).mapOn(window.__id), out = { all: 0, nape: 0 };
+			for (let j = 0; j < 48; j++) for (let i = 0; i < 48; i++) if (m.rgba[((4 * 48 + j) * 48 + i) * 4 + 3] > 60) out.all++, j < 16 && out.nape++;
+			return out;
+		});
+	await drag(lx, ly);
+	const deep = await places();
+	await undo(page);
+	h.check((await map(page)) === null, '8. one undo');
+	await page.locator('#hair-through').click();
+	h.check((await through()) === 'false', '8. it can be switched off');
+	await drag(lx, ly);
+	const flat = await places();
+	h.check(flat.all > 5 && deep.all > 1.2 * flat.all && deep.nape === 0, `8. it reaches the hair under a front lock, not the nape's (${JSON.stringify({ deep, flat })})`);
+	await undo(page);
+	await page.locator('#hair-through').click();
+	await pick('#15161a');
+	h.check((await through()) === 'false', '8. switched back, it follows the colour again');
+	await tool('One strand');
+	h.check((await page.locator('#hair-through').count()) === 0, '8. a tool that has no use for it does not show it');
+	await tool('Colour');
+	await page.evaluate(() => window.__tp.test.v1.hairActions.setObjectHair(window.__id, { color: null }));
 
 	// ---- 4
 	await page.getByRole('button', { name: 'Close Hair colours' }).click();

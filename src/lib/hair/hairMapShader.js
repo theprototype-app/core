@@ -32,21 +32,26 @@ float hmTop = 0.0; // of a strand picked by itself, and less of a wide tress: it
 vec4 hmAll(sampler2D map, vec3 q, float t, float wet, float more, float luck, float under, vec2 hair, float lock, vec2 group) {
 	vec4 c = hmLit(hmRead(map, q, t, 0.0), wet);
 	if (more > 1.5) {
-		vec4 lights = hmLit(hmRead(map, q, t, 1.0), wet), inner = hmLit(hmRead(map, q, t, 2.0), wet), one = hmLit(hmRead(map, q, t, 3.0), wet);
+		// (a middling tress: each few hairs begin at a height of their own)
+		float from1 = more > 2.5 && more < 3.5 ? clamp(t + 0.4 * (group.x - 0.5) * smoothstep(0.0, 0.3, t) * (1.0 - smoothstep(0.7, 1.0, t)), 0.0, 1.0) : t;
+		vec4 lights = hmLit(hmRead(map, q, from1, 1.0), wet), inner = hmLit(hmRead(map, q, t, 2.0), wet), one = hmLit(hmRead(map, q, t, 3.0), wet);
 		// (a little darker where it has just grown, and no two hairs quite alike: in one tone they were painted on)
 		float tone = exp2(0.9 * (hair.y - 0.5)), grown = 0.65 + 0.35 * smoothstep(0.0, 0.12, t);
-		c = hmOver(c, vec4(inner.rgb * tone * mix(0.62, 1.0, smoothstep(0.35, 0.95, t)), inner.a), inner.a * under); // (darker up under the head)
-		// a wide tress keeps four of ten hairs of its own, more of them at the crown: solid, it was a block
+		c = hmOver(c, vec4(inner.rgb * mix(tone, 1.0, 0.5) * mix(0.5, 1.0, smoothstep(0.3, 0.72, t)), inner.a), inner.a * under); // (darker up under the head)
+		// a wide tress keeps four of ten hairs of its own, more of them at the crown, and the few hairs that hang together are of three depths: solid, it was a block
 		float woven = more > 3.5 ? max(step(hair.x, 0.3 + 0.3 * smoothstep(0.05, 0.4, t)), smoothstep(0.7, 1.0, lights.a)) : 1.0;
-		float taken = clamp((lights.a * 1.16 - luck) / 0.16, 0.0, 1.0), few = smoothstep(0.6, 0.9, group.x);
+		// (on top of the head all of them lie side by side: as many there were a light patch with an edge)
+		float taken = clamp((lights.a * (more > 3.5 ? 1.16 - 0.45 * smoothstep(0.5, 0.95, q.y / max(length(q), 1e-6)) : 1.16) - luck) / 0.16, 0.0, 1.0), deep = fract(group.x * 7.3);
+		vec3 three = exp2((floor(deep * 3.0) - 1.0) * vec3(0.24, 0.32, 0.42)); // (the deeper ones are warmer)
 		// a light hair no wider than a pixel among dark ones was a row of dashes: now one, now the other lies in front. So far off its colour is that of
-		// the hairs it hangs with, some groups lighter than others, and a group lies in front of the next one as a whole
-		float much = more > 3.5 ? taken * mix(woven, 0.6, 0.7 * group.y) : more > 2.5 ? mix(taken, lights.a, 0.4 * group.y) : mix(taken, min(1.0, 3.2 * lights.a * few), 0.8 * group.y);
-		c = hmOver(c, vec4(lights.rgb * mix(tone, 1.0, 0.6 * group.y) * grown, lights.a), much);
+		// the hairs it hangs with, so many groups light as the share asks for, and a group lies in front of the next one as a whole
+		float some = clamp(1.3 * lights.a, 0.2, 1.0), few = smoothstep(1.0 - some, 1.18 - some, group.x), fill = min(0.85, lights.a / max(some - 0.09, 0.05));
+		float much = more > 3.5 ? max(taken * mix(woven, 0.35 + 0.4 * smoothstep(0.2, 0.5, deep), 0.9 * group.y), 0.25 * lights.a * group.y) : more > 2.5 ? mix(taken, lights.a, 0.4 * group.y) : mix(taken, max(few * fill, 0.4 * lights.a * lights.a), 0.8 * group.y);
+		c = hmOver(c, vec4(lights.rgb * mix(tone, 1.0, 0.6 * group.y) * (0.5 + 0.5 * smoothstep(0.0, 0.2, t)) * three, lights.a), much);
 		// whole locks, so near to the press that there is always one and seldom two: a phone has fewer and wider ones
-		float pick = clamp(1.0 - smoothstep(0.0, 0.22, 1.05 * lock), 0.15, 0.75), single = smoothstep(pick - 0.04, pick + 0.04, one.a);
+		float pick = clamp(1.0 - smoothstep(0.0, 0.22, 0.95 * lock), 0.15, 0.75), single = smoothstep(pick - 0.04, pick + 0.04, one.a) * smoothstep(0.0, 0.05, t - 0.06 * hair.x) * mix(1.0, step(0.12, fract(hair.x * 5.7)), 0.8); // (each hair begins at its own height, a few keep their colour)
 		c = hmOver(c, vec4(one.rgb * tone * grown, one.a), single);
-		hmTop = max(single, more > 3.5 ? 0.55 * taken : more > 2.5 ? 0.2 * taken : 0.3 * few * min(1.0, 6.0 * lights.a));
+		hmTop = max(max(single, 0.25 * inner.a * under), more > 3.5 ? 0.55 * smoothstep(0.0, 0.3, taken) : more > 2.5 ? 0.2 * taken : 0.3 * few * min(1.0, 6.0 * lights.a));
 	}
 	return c;
 }
@@ -121,9 +126,10 @@ vec4 hsHand(float t, float brief, bool forehead) {
 	// the neck) all of it is the under layer. (Short hair covers nothing: there it is the nape, as on the clipped skin)
 	vec3 eye1 = (hsMapOf * vec4(cameraPosition, 1.0)).xyz;
 	float toward1 = dot(way.xz, eye1.xz) / max(length(way.xz) * length(eye1.xz), 1e-6);
-	float inside1 = (1.0 - smoothstep(-0.35, 0.15, toward1)) * smoothstep(0.3, 0.5, t) * (1.0 - brief);
-	float low1 = hmLow(way, aRand.w < 0.42 && aBlend.z > 0.6 ? 1.0 - brief : 0.0, t);
-	float under = max(inside1, low1 * mix(step(fract(aRand.y * 3.71 + 0.3), 0.55) * smoothstep(0.32, 0.5, t), 1.0, brief));
+	float inside1 = (1.0 - smoothstep(-0.2, 0.25, toward1)) * smoothstep(0.3, 0.5, t) * (1.0 - brief);
+	// (whole locks: hair by hair between black ones it was teal dots that crept)
+	float low1 = hmLow(way, fract(aRand.y * 3.71 + 0.3) < 0.24 ? 1.0 - brief : 0.0, t);
+	float under = max(inside1, low1 * mix(step(fract(aRand.y * 3.71 + 0.3), 0.55) * smoothstep(0.42, 0.56, t), 1.0, brief));
 	vec4 c = hmAll(hsMap, way, forehead ? 0.3 * t : t, hsMapAt.z, hsMapAt.x, luck, under, vec2(fract(aRand.x * 11.3 + aRand.w * 5.9), fract(aRand.z * 9.7 + aRand.x * 3.3)), hsMapAt.y, vec2(fract(aRand.y * 5.37 + dot(side1, vec3(0.31, 0.47, 0.23))), 1.0 - smoothstep(1.0, 3.0, hsForm.x * hsView.x / max(distance(cameraPosition, root), 1e-3))));
 	hmTop *= smoothstep(-0.1, 0.3, toward1); // (only on the side one looks at: from behind it would show through)
 	// where it is thin some hairs take more of it than others: all alike, teal over brown was one grey
@@ -150,8 +156,8 @@ const faceOf = new THREE.Vector3();
 /** what a corner hands on, and what a pixel does with it before anything asks for the hair's colour */
 export const HAND_VARY = '#ifdef HS_HAND\ncentroid varying vec4 vHsHand;\n#endif\n';
 export const HAND_BODY = '\n#ifdef HS_HAND\nmaterial.diffuseColor = material.diffuseColor * (1.0 - vHsHand.a) + vHsHand.rgb;\n#endif\n';
-/** hmTop: a corner goes along the line of sight, so it stays at the same place in the picture, but in front of the locks that lay over it */
-export const HAND_TOP = 'if (hmTop > 0.0 && !hsGone && !isOrthographic) gl_Position = projectionMatrix * vec4(mvPosition.xyz * (1.0 - hmTop * min(0.3, 0.2 * hsTall / length(mvPosition.xyz))), 1.0);';
+/** hmTop: a corner goes along the line of sight, so it stays at the same place in the picture, but in front of the locks that lay over it. One edge more than the other: flat, it came through the next lock in a straight line across, a square end */
+export const HAND_TOP = 'if (hmTop > 0.0 && !hsGone && !isOrthographic) gl_Position = projectionMatrix * vec4(mvPosition.xyz * (1.0 - hmTop * (1.0 + 0.4 * hsK.y) * min(0.3, 0.2 * hsTall / length(mvPosition.xyz))), 1.0);';
 /** @param {string} call */
 export const handOut = (call) => `\n#ifdef HS_HAND\nvHsHand = ${call};\n${HAND_TOP}\n#endif\n`;
 

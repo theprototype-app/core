@@ -34,6 +34,8 @@ function playValue(path) {
 	if (path === 'play.banner.text') return play?.banner?.mode === 'custom' ? play.banner.text : '';
 	if (path === 'play.moments') return play?.moments === true;
 	if (path === 'play.walker') return play?.walker === true;
+	if (path === 'play.cursor') return play?.cursor ?? 'locked';
+	if (path === 'play.walkStick') return play?.walkStick !== false;
 	if (path === 'play.worldSounds') return play?.worldSounds === true;
 	if (path.startsWith('play.soundSet.versions.')) return play?.soundSet?.versions?.[path.split('.')[3]] ?? 'best';
 	if (path.startsWith('play.soundSet.steps.')) return !play?.soundSet?.quiet?.includes(path.split('.')[3]);

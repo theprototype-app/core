@@ -1,0 +1,2 @@
+- **Pointing at a detailed animal is cheap**: with the mouse or the crosshair near a rigged model, Play worked out every one of its triangles for every look, and a detailed cat could slow the whole scene down. The test now takes well under a millisecond and answers exactly the same, for hovers, clicks and brushes alike.
+- **A leg or a tail that moves is hit where you see it**: before, a part that had swung out of the model's first pose could be missed.

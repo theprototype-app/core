@@ -1,0 +1,2 @@
+- **Tap anywhere on a phone**: in Play a short tap on the left half of the screen now reaches the scene, also while the walking stick is on. Dragging there still walks, and the drawn stick stays the stick's.
+- **Highlight keeps a glow that is already there**: a lit lamp shade gets brighter while you point at it instead of darker.

@@ -1430,16 +1430,28 @@ describe('the curl slider', () => {
 		let went = 0;
 		const n = before[4].length / 4;
 		for (let i = 0; i < n; i++) went += +(before[4][i * 4 + 1] !== after[4][i * 4 + 1]);
-		expect(went / n).toBeGreaterThan(tier === 'pc' ? 0 : 0.1); // (a computer's straight locks are nearly as fine as the curls': few have to go)
+		expect(went / n).toBeGreaterThan(0.1);
 		expect(went / n).toBeLessThan(0.5);
 	});
-	it.each(['bob', 'long'])('a computer hangs dry straight hair in locks of about 75 hairs (%s)', (cut) => {
-		const at = growHair(...[head()].flatMap((m) => [m, m]), style(cut, { density: 0.2, curl: 0 }), 'pc', 1).mesh.geometry.attributes, long = new Set();
-		let n = 0;
-		for (let i = 0; i < at.aRand.count; i++) if (at.aBlend.array[i * 3 + 2] >= 0) n++, long.add(at.aRand.array[i * 4 + 1]);
-		expect(n / long.size).toBeGreaterThan(65);
-		expect(n / long.size).toBeLessThan(90);
+	it.each(['bob', 'long'])('a computer hangs the widest locks of dry straight hair in two halves of one way (%s)', (cut) => {
+		const at = growHair(...[head()].flatMap((m) => [m, m]), style(cut, { density: 0.2, curl: 0 }), 'pc', 1).mesh.geometry.attributes;
+		/** @type {Map<number, { middles: Set<number>, n: number }>} */
+		const locks = new Map();
+		const [L, B] = [at.aLock, at.aBlend].map((a) => a.array);
+		for (let i = 0; i < at.aRand.count; i++) {
+			if (B[i * 3 + 2] < 0) continue;
+			const luck = at.aRand.array[i * 4 + 1], l = locks.get(luck) ?? { middles: new Set(), n: 0 };
+			// (a hair in the middle has no way to go)
+			if (Math.hypot(L[i * 4], L[i * 4 + 1], L[i * 4 + 2]) < 1e-6) l.middles.add(i);
+			l.n++, locks.set(luck, l);
+		}
+		const all = [...locks.values()], two = all.filter((l) => l.middles.size === 2).length / all.length, n = all.reduce((sum, l) => sum + l.n, 0);
+		expect(all.every((l) => l.middles.size <= 2)).toBe(true);
+		expect(two).toBeGreaterThan(0.4);
+		expect(two).toBeLessThan(0.55);
+		expect(n / all.length).toBeGreaterThan(130); // as many whole locks as ever, each with one luck: one wave
 	});
+
 });
 
 describe('the head as the shaders know it', () => {

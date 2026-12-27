@@ -11,7 +11,7 @@ const PLACE = /* glsl */ `
 uniform mat4 fuMat;
 uniform vec4 fuForm; // length in the world, lie, messy, clump
 uniform vec4 fuPush; // wind and motion at the coat, how much it sways
-uniform vec4 fuTime; // seconds, size of the object, 1 = grass, layers
+uniform vec4 fuTime; // seconds, size of the object, 1 = grass
 uniform vec3 fuFall;
 #ifdef FUR_SKIN
 uniform highp sampler2D fuBones;
@@ -235,6 +235,7 @@ void hsStrand() {
 const SHELL_VERTEX = PLACE + /* glsl */ `
 attribute vec3 aOut;
 attribute vec4 aLay; // the way it lies, length
+uniform vec4 fuHigh; // of the first layer, and of the next one more
 uniform vec4 hsForm;
 uniform vec4 hsView;
 uniform float hsWet;
@@ -247,7 +248,7 @@ bool hsGone;
 void hsStrand() {
 	mat4 M = fuPlace();
 	mat3 R = mat3(M);
-	float h = (float(gl_InstanceID) + 1.0) / fuTime.w;
+	float h = fuHigh.x + fuHigh.y * float(gl_InstanceID);
 	vec3 stand = position;
 #ifdef FUR_FACE
 	stand += fuMove(gl_VertexID);

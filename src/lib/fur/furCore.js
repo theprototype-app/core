@@ -61,6 +61,26 @@ export function furAway(pixels, l) {
 }
 /** shorter than this the few hairs left are specks */
 const SPARSE = 0.25;
+/** What a layer of the undercoat covers on average, by its height 0..1: where its dots are finer than a pixel it is there whole or not at all
+ * (furShader.js SHELL_DOT, cinematic/furCover.js) @param {number} h */
+const covers = (h) => (h <= 0.55 ? 1 : 0) * (0.95 - 0.83 * h);
+/** From how many dots a pixel on that is so in every pixel. It begins at 0.8; a stretched skin has fewer than one thinks */
+const FINE = 1.2;
+/** Which layers of an undercoat one can see: `count` of them, the first at height `first`, the next ones `step` further. Near, all of them. Where the dots are finer
+ * than a pixel, only the highest that covers more than half is seen: those above draw nothing, those below lie under it. It stays at ITS height, or the coat would get
+ * darker and lighter as one walks away: how light it is goes by the height. Of those below there are two a pixel and never under four in all: with fewer a small animal gets darker at its edges.
+ * The highest is drawn last: far away short fur lies closer than the depth of the picture can tell, and the last one wins.
+ * @param {number} dots cells of the pattern a pixel, at least @param {number} pixels how high the undercoat is @param {number} most @param {number} had the count before
+ * @returns {{ count: number, first: number, step: number }} */
+export function layersSeen(dots, pixels, most, had) {
+	let top = most;
+	while (top > 1 && !(covers(top / most) > 0.5)) top--;
+	if (!(dots >= FINE)) return { count: most, first: 1 / most, step: 1 / most };
+	const least = Math.min(4, top);
+	const want = Math.min(top, Math.max(least, (2 * pixels * top) / most));
+	const count = had <= top && had >= least && Math.abs(want - had) < 0.75 ? had : Math.round(want);
+	return { count, first: top / most / count, step: top / most / count };
+}
 /** WHERE EACH DEVICE STARTS. pc: mid, timed on a fast desktop card with one animal (1.2 to 1.6 ms a frame, 0.8 without fur)
  * and with eight (5.8, 3.4 without). A weaker one is not timed: furGovernor steps it down. */
 export const FUR_START = Object.freeze({ pc: 'mid', phone: 'low', phoneSimple: 'simple', quest: 'off' });

@@ -38,7 +38,8 @@ describe('field tables', () => {
 	it('covers every Inspector row of Configure Scene ▸ Physics and ▸ Play', () => {
 		// scout inventory C 2.1: Physics 19 writable rows (+ the fluid budget), Play 8 (one read-out, one action)
 		expect(SCENE_PHYSICS_FIELDS.length).toBe(20);
-		expect(SCENE_PLAY_FIELDS.length).toBe(21); // + mouse cursor + walk stick + world sounds: the switch, 6 versions, 3 walkers
+		// + what visitors may do (mode, reach, wait): its Inspector rows come with plan 208 A2
+		expect(SCENE_PLAY_FIELDS.length).toBe(24); // + mouse cursor + walk stick + world sounds: the switch, 6 versions, 3 walkers
 	});
 	it("every scene number range is inside what normalizeScenePhysics keeps (a value we accept is never clamped)", () => {
 		for (const f of SCENE_PHYSICS_FIELDS.filter((x) => x.type === 'number' && !x.path.includes('fluidBudget'))) {
@@ -146,6 +147,14 @@ describe('play partial', () => {
 		expect(playPartial({}, vals({ 'play.banner.mode': 'hint' }))).toEqual({ banner: null });
 		expect(playPartial({}, vals({ 'play.banner.text': 'Find the keys' }))).toEqual({ banner: { mode: 'custom', text: 'Find the keys' } });
 		expect(playPartial({ banner: { mode: 'custom', text: 'old' } }, vals({ 'play.banner.mode': 'custom', 'play.banner.text': 'new' }))).toEqual({ banner: { mode: 'custom', text: 'new' } });
+	});
+	it('what visitors may do and the world sounds in one write: each keeps its own part, and both are kept', () => {
+		const before = normalizeScenePhysics({ play: { visitors: { v: 1, mode: 'marked', reach: 5 }, soundSet: { quiet: ['players'] } } }).play;
+		const partial = playPartial(before, vals({ 'play.visitors.wait': 3, 'play.worldSounds': true, 'play.soundSet.steps.self': false }));
+		const play = normalizeScenePhysics({ play: { ...before, ...partial } }).play;
+		expect(play.visitors).toMatchObject({ mode: 'marked', reach: 5, wait: 3 });
+		expect(play.worldSounds).toBe(true);
+		expect([...play.soundSet.quiet].sort()).toEqual(['players', 'self']);
 	});
 	it('every play partial survives the boundary normalizer', () => {
 		const play = normalizeScenePhysics({ play: { ...playPartial({}, vals({ 'play.reach': 2, 'play.interaction': 'click', 'play.simOnPlay': true, 'play.banner.mode': 'hide' })) } }).play;

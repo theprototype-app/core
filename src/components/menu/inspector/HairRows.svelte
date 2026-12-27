@@ -79,10 +79,12 @@
 	});
 	const free = $derived(objects.filter((o) => !hair?.things.includes(o.value)).slice(0, 500));
 	/** colours by hand: a part by its name here, a brush in the toolbox (both load when they are asked for) */
-	const parts = [['all', 'All of it'], ['roots', 'Roots'], ['tips', 'Tips'], ['inside', 'Inside'], ['left', 'Left side'], ['right', 'Right side'], ['front', 'Front']].map(([value, name]) => ({ value, name }));
+	const parts = [['all', 'All of it'], ['roots', 'Roots'], ['regrowth', 'Grown-out roots'], ['tips', 'Tips'], ['inside', 'Inside'], ['left', 'Left side'], ['right', 'Right side'], ['front', 'Front']].map(([value, name]) => ({ value, name }));
 	let region = $state('tips');
 	let paint = $state('#e6397c'); // tokens-ok: a hair colour default (data, not UI)
 	const colourPart = async () => void (await hairColours()).colourHair(uuid, [{ region, colour: paint }]);
+	/** @param {boolean} looks at the ready looks, else with a brush in hand */
+	const tools = async (looks) => (await import('$lib/hair/hairToolbox.js')).openHairToolbox(uuid, looks);
 	const BROWN = '#4a2c17'; // tokens-ok: a hair colour default (data, not UI)
 	const WHITE = '#ffffff'; // tokens-ok: a highlight colour default (data, not UI)
 </script>
@@ -135,7 +137,8 @@
 		{/snippet}
 	</PropRow>
 	<div class="flex flex-wrap gap-1 px-1 pb-1">
-		<Button id="hair-by-hand" size="sm" onclick={async () => (await import('$lib/hair/hairToolbox.js')).openHairToolbox(uuid)}>Colour by hand</Button>
+		<Button id="hair-looks-open" size="sm" onclick={() => tools(true)}>Colour looks</Button>
+		<Button id="hair-by-hand" size="sm" onclick={() => tools(false)}>Colour by hand</Button>
 		{#if hair.map}<Button id="hair-colours-off" size="sm" onclick={async () => void (await hairColours()).colourHair(uuid, null)}>Take all colours off</Button>{/if}
 	</div>
 	{#each sliders as [key, label] (key)}

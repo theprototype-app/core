@@ -82,6 +82,58 @@ describe('the index alone', () => {
 		}
 		expect(checked).toBeGreaterThan(300);
 	});
+
+	it('the selectors past a node: the same as walking every wire, on random graphs with loops and loose ends', () => {
+		let seed = 11;
+		// the high bits: the low ones of this generator repeat every few draws
+		const rnd = (k) => ((seed = (seed * 48271) % 2147483647) >> 8) % k;
+		const ix = make();
+		const walk = (nodes, edges, start) => {
+			const found = new Set();
+			const seen = new Set([start]);
+			const stack = [start];
+			while (stack.length) {
+				const cur = stack.pop();
+				for (const w of edges) {
+					if (w.source !== cur || seen.has(w.target)) continue;
+					seen.add(w.target);
+					if (byId(nodes, w.target)?.type === 'objectselector') found.add(w.target);
+					else stack.push(w.target);
+				}
+			}
+			return [...found].sort();
+		};
+		let found = 0;
+		for (let round = 0; round < 60; round++) {
+			const nodes = Array.from({ length: 30 }, (_, i) => n('n' + i, ['onclick', 'math', 'objectselector', 'sound'][rnd(4)]));
+			const edges = Array.from({ length: 45 }, () => e('n' + rnd(32), 'n' + rnd(32)));
+			ix.at(nodes, edges);
+			for (let i = 0; i < 32; i++) {
+				const got = ix.selectorsPast('n' + i).map((x) => x.id);
+				expect(new Set(got).size, 'each selector once').toBe(got.length);
+				expect([...got].sort()).toEqual(walk(nodes, edges, 'n' + i));
+				expect(ix.wiresOut('n' + i)).toEqual(edges.filter((w) => w.source === 'n' + i));
+				found += got.length;
+			}
+		}
+		expect(found).toBeGreaterThan(300);
+	});
+
+	it('the selectors past a node are walked once per graph, and again after a wire changed', () => {
+		const ix = make();
+		const nodes = [n('c', 'onclick'), n('p', 'particles'), n('s', 'objectselector'), n('s2', 'objectselector')];
+		const edges = [e('c', 'p'), e('p', 's')];
+		const past = () => ix.selectorsPast('c').map((x) => x.id);
+		ix.at(nodes, edges);
+		expect(past()).toEqual(['s']);
+		expect(ix.selectorsPast('c')).toBe(ix.selectorsPast('c'));
+		ix.at(nodes, [...edges, e('c', 's2')]);
+		expect(past().sort()).toEqual(['s', 's2']);
+		ix.at(nodes, edges);
+		edges[1].target = 's2';
+		ix.verify();
+		expect(past()).toEqual(['s2']);
+	});
 });
 
 describe('the running tick', () => {
@@ -124,6 +176,32 @@ describe('the running tick', () => {
 		store.mutedFlowObjects.set([]);
 		store.flowGraphs.set({ scene: { nodes: [], edges: [] } });
 		tick();
+	});
+
+	it('a click right after a graph change goes by the new wires, with no tick between', () => {
+		const stamp = () => get(store.flowTriggers).clk?.lastT;
+		const nodes = [n('clk', 'onclick'), n('p', 'particles'), pick(box)];
+		graph(nodes, [e('clk', 'p'), e('p', 's')]);
+		expect(flow.fireObjectClick(box.uuid), 'through the effect node').toBe(1);
+		expect(typeof stamp()).toBe('number');
+		expect(flow.fireObjectClick(ball.uuid)).toBe(0);
+		expect(flow.objectHasOnClick(box.uuid)).toBe(true);
+		graph(nodes, [e('clk', 'p')]);
+		expect(flow.fireObjectClick(box.uuid), 'unwired').toBe(0);
+		expect(flow.objectHasOnClick(box.uuid)).toBe(false);
+		graph([n('clk', 'onclick'), n('p', 'particles'), pick(ball)], [e('clk', 'p'), e('p', 's')]);
+		expect(flow.fireObjectClick(box.uuid)).toBe(0);
+		expect(flow.fireObjectClick(ball.uuid), 'the selector names another object').toBe(1);
+		graph([n('clk', 'onclick', { muted: true }), n('p', 'particles'), pick(ball)], [e('clk', 'p'), e('p', 's')]);
+		expect(flow.fireObjectClick(ball.uuid), 'a muted trigger').toBe(0);
+	});
+
+	it('a click counts once per wire into a Counter', () => {
+		graph([n('clk', 'onclick'), n('clkCount', 'counter'), pick(box)], [e('clk', 's'), e('clk', 'clkCount', 'trigger')]);
+		const count = () => get(store.flowTriggers).clkCount?.count ?? 0;
+		const before = count();
+		flow.fireObjectClick(box.uuid);
+		expect(count()).toBe(before + 1);
 	});
 
 	it('a node or a wire that comes, goes, or is muted changes the next tick', () => {

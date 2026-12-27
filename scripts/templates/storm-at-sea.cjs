@@ -111,5 +111,6 @@ module.exports = {
 	],
 	graphs: { Bell: g.done(), 'Lantern light': gutter.done() },
 	view: { pos: [3.2, 3.1, 9.6], target: [-0.6, 3.6, -6] },
-	physics: { simOnLoad: true }
+	// Play starts on the deck, looking at the bow; the deck rides between 0.2 and 1.95 m here, so the feet start near its top
+	physics: { simOnLoad: true, play: { spawn: { position: [0.4, 1.7, 2.3], yaw: 0 } } }
 };

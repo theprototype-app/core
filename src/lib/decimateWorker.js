@@ -3,12 +3,12 @@
 // and on the main thread that is seconds of a window that cannot repaint or take input.
 //
 // The protocol is one message each way, keyed by `id`:
-//   in:  {id, meshes: MeshIn[]}                 (typed arrays TRANSFERRED, never copied twice)
+//   in:  {id, meshes: MeshIn[]} | {id, skin: SkinIn}                 (typed arrays TRANSFERRED, never copied twice)
 //   out: {id, results: MeshOut[]} | {id, error}  (result arrays transferred back)
 // and the arithmetic is decimateCore's, so what runs here is exactly what the unit suite
 // runs in node.
 import { MeshoptSimplifier } from 'meshoptimizer/simplifier';
-import { simplifyMesh } from './decimateCore';
+import { simplifyMesh, simplifySkin } from './decimateCore';
 
 /** @param {any} result */
 function transferables(result) {
@@ -24,9 +24,15 @@ function transferables(result) {
 }
 
 self.onmessage = async (/** @type {MessageEvent} */ event) => {
-	const { id, meshes } = event.data ?? {};
+	const { id, meshes, skin } = event.data ?? {};
 	try {
 		await MeshoptSimplifier.ready;
+		// a rigged mesh: coarser lists over the same points (lod.js)
+		if (skin) {
+			const result = simplifySkin(MeshoptSimplifier, skin);
+			/** @type {any} */ (self).postMessage({ id, results: [result] }, result.lists.map((l) => l.index.buffer));
+			return;
+		}
 		const started = performance.now();
 		/** @type {any[]} */
 		const results = [];

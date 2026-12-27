@@ -356,11 +356,6 @@ export function strandNodes({ W, T }, u, lines = false) {
 		fade.assign(select(fine, fade, max(fade, float(1).sub(rise).mul(0.4).mul(float(1).sub(smoothstep(0.7, 1, edge))).mul(float(1).sub(wet.mul(0.6)))).mul(rim.mul(-0.7).add(1)))); // in the skin's own colour at a hairline
 		fade.assign(select(fine, fade.mul(float(1).sub(less.mul(mix(0.1, float(1).sub(smoothstep(0.9, 1.5, px)).mul(0.85), smoothstep(0.4, 0.8, px))))), max(fade, min(1, speck.mul(2)).mul(0.22))));
 		tangent.assign(normalize(T1.sub(up.mul(dot(T1, up)).mul(float(1).sub(smoothstep(0.1, 0.5, t))).mul(float(1).sub(smoothstep(0.6, 0.9, dot(T1, up)))))));
-		// hairShader.js hsEased: dry, the shine goes by the way over a longer stretch, or it stops in one ragged line where the hair bends down. Shorter than there and
-		// not lock by lock: this shine is narrow and bright, and it came apart into a second, spotty ring
-		const here1 = min(max(k, int(1)), last.sub(1)).toVar();
-		const span1 = (/** @type {any} */ by) => normalize(at(min(here1.add(by), last)).sub(at(max(here1.sub(by), int(0)))).add(vec3(1e-6)));
-		tangent.assign(select(fine, tangent, normalize(tangent.add(span1(3).sub(span1(1)).mul(float(1).sub(wet))))));
 		const broad = select(thread.greaterThan(1.5), 0, float(1).sub(glint)).toVar();
 		const line1 = clamp(half1.mul(0.36).mul(broad.mul(1.2).add(1)).mul(scale).div(far), 2.5, broad.mul(9).add(7)).mul(mix(0.4, 1, smoothstep(0.15, 0.5, float(reach).div(tall)))).mul(float(1).sub(curly.mul(0.5).mul(float(1).sub(broad)))).mul(float(1).sub(broad.mul(fract(rand.y.mul(23.7)).mul(0.45).add(sin(t.mul(14).add(rand.y.mul(40))).mul(0.15))))).toVar();
 		const runs = smoothstep(0.02, 0.35, t).mul(float(1).sub(smoothstep(mix(0.4, 0.2, broad), 0.97, t.div(ends)))).toVar();
@@ -541,12 +536,12 @@ export function strandNodes({ W, T }, u, lines = false) {
 				const luck = fract(kind.x.mul(vec3(7.13, 13.7, 29.3)).add(kind.y.mul(3.7))).toVar();
 				// on black the band was a hard white hoop: half as bright, its edges spread from hair to hair
 				const black = float(1).sub(smoothstep(0.008, 0.03, dot(shade, vec3(0.3, 0.59, 0.11)))).toVar();
-				const at = dot(T2, light.lightDirection.add(T.positionViewDirection)).add(luck.x.sub(0.5).mul(mix(0.22, 0.45, black))).add(fract(kind.y.mul(5.3)).sub(0.5).mul(0.45)).toVar(); // (each lock at its own height, and wide: it was one white band with a ragged edge)
+				const at = dot(T2, light.lightDirection.add(T.positionViewDirection)).add(luck.x.sub(0.5).mul(mix(0.22, 0.45, black))).add(fract(kind.y.mul(5.3)).sub(0.5).mul(0.12)).toVar();
 				const broken = smoothstep(0, 0.9, fract(along.mul(luck.z.add(1)).add(luck.y)).sub(0.5).abs().mul(2));
 				const some = luck.y.mul(luck.y).mul(luck.y).mul(1.6).add(0.15).mul(broken.mul(0.75).add(0.25)).toVar();
 				const lobe = (/** @type {number} */ wide1, /** @type {number} */ off) => exp(at.add(off).div(wide1).pow(2).mul(-0.5));
-				const shines = lobe(0.24, 0.08).mul(mix(vec3(1), tintOf(), 0.45)).add(lobe(0.28, -0.12).mul(tintOf()).mul(0.5)); // off its skin, and through it in its own colour
-				const streaks = lit.mul(shines).mul(some).mul(smoothstep(-0.1, 0.5, dot(normalView, light.lightDirection))).mul(mix(0.11, 0.06, black));
+				const shines = lobe(0.09, 0.08).mul(mix(vec3(1), tintOf(), 0.45)).add(lobe(0.2, -0.12).mul(tintOf()).mul(0.5)); // off its skin, and through it in its own colour
+				const streaks = lit.mul(shines).mul(some).mul(smoothstep(-0.1, 0.5, dot(normalView, light.lightDirection))).mul(mix(0.17, 0.085, black));
 				glare.assign(mix(glare.mul(some.mul(0.15)).mul(mix(vec3(1), tintOf(), 0.5)).add(streaks), glare, wet));
 			});
 			shone.assign(before.add(glare.mul(float(1).sub(own)).mul(mix(vec3(1), mix(tintOf().mul(kind.y.mul(0.5).add(0.15)), pow(tintOf(), vec3(0.4)).mul(vec3(1, 0.9, 0.7)).mul(0.8), smoothstep(0.88, 0.92, fract(kind.y.mul(5.7))).mul(float(1).sub(smoothstep(0.85, 0.95, kind.x))).mul(smoothstep(0.3, 0.55, along))), rich))));

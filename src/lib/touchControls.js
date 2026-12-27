@@ -43,6 +43,18 @@ export const TOUCH_STICK_RADIUS = 64;
  */
 export const TOUCH_TAP_SLOP = 8;
 
+/** How long a finger may stay on the LEFT half and still be a tap, ms (playInteract's own window).
+ * The right half needs no such test, the left does: a thumb waits there, still, before it walks. */
+export const TOUCH_LEFT_TAP_MS = 400;
+
+/**
+ * Was a finger on the walking half only a tap on the scene? Off the drawn stick, still, and short.
+ * @param {{base: boolean, travel: number, t: number}} touch @param {number} now the release's timeStamp
+ */
+export function leftTap(touch, now) {
+	return !touch.base && touch.travel <= TOUCH_TAP_SLOP && now - touch.t <= TOUCH_LEFT_TAP_MS;
+}
+
 /**
  * Radians of yaw per pixel of drag, before `touchLookSpeed`. Twice the mouse's own
  * 0.002, because a thumb crosses a phone in ~350 px where a mouse crosses a desk in

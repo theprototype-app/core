@@ -239,9 +239,9 @@ describe('Physics: the actions (Impulse, Set Velocity, Joint) fire through their
 	};
 
 	it('the three are the physics-gate fires; flowRuntime keeps no compare of them', () => {
-		expect(coreFireTypes('physics')).toEqual(['impulse', 'setvelocity', 'joint']);
+		expect(coreFireTypes('physics')).toEqual(['impulse', 'setvelocity', 'resetphysics', 'joint']);
 		const src = readFileSync(new URL('../../src/lib/flowRuntime.js', import.meta.url), 'utf8');
-		for (const t of ['impulse', 'setvelocity', 'joint']) expect(src.match(new RegExp(`type [!=]== '${t}'|'${t}'[,\\]]`, 'g')) ?? [], t).toEqual([]);
+		for (const t of ['impulse', 'setvelocity', 'resetphysics', 'joint']) expect(src.match(new RegExp(`type [!=]== '${t}'|'${t}'[,\\]]`, 'g')) ?? [], t).toEqual([]);
 		expect(registryErrors([{ group: 'T', nodes: [{ type: 'tx', label: 'Tx', defaults: {}, sockets: { out: 'effect' }, card: 'AnimationNode', fire: { gate: 'seen', continuous: () => true, run() {} } }] }]).join()).toMatch(/physics action only/);
 	});
 

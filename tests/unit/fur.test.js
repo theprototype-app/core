@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { bareParts } from '../../src/lib/fur/furParts.js';
-import { furPaint, furOf, furPresetOf, furStart, furGovernor, FUR_PRESETS, FUR_DEFAULTS, FUR_LEVELS, FUR_OPENING_MS, FUR_CALM_MS } from '../../src/lib/fur/furCore.js';
+import { furPaint, furOf, furPresetOf, furStart, furAway, furGovernor, FUR_PRESETS, FUR_DEFAULTS, FUR_LEVELS, FUR_OPENING_MS, FUR_CALM_MS } from '../../src/lib/fur/furCore.js';
 import { facing, groundMap, growCoat, nearestTuft, weldNormals, layOn, share } from '../../src/lib/fur/coatCore.js';
 import { coatVertex, coatFragment, shellVertex, shellFragment } from '../../src/lib/fur/furShader.js';
 
@@ -55,6 +55,22 @@ describe('levels', () => {
 		expect(furStart('phone', 'Adreno (TM) 750')).toBe('simple');
 		expect(furStart('phone', '')).toBe('simple');
 		expect(FUR_LEVELS.off.coats).toBe(0);
+	});
+	it('a small device: hairs lose their dark roots before they get few, and there are never a few short ones', () => {
+		for (const l of [FUR_LEVELS.simple, FUR_LEVELS.low]) {
+			let last = furAway(l.least * 1.6, l);
+			expect(last).toEqual({ long: 1, many: 1, deep: l.deep });
+			for (let px = l.least * 1.5; px > l.least; px -= l.least / 40) {
+				const now = furAway(px, l);
+				expect(now.deep).toBeLessThanOrEqual(last.deep);
+				if (now.long) expect(now.many).toBeGreaterThanOrEqual(0.5);
+				else expect([now.many, last.deep < 0.05]).toEqual([0, true]);
+				last = now;
+			}
+			expect(furAway(l.least, l).long).toBe(0);
+		}
+		expect(furAway(1, FUR_LEVELS.mid)).toEqual({ long: 1, many: 1, deep: 1 });
+		expect(furAway(Infinity, FUR_LEVELS.low).long).toBe(1);
 	});
 	it('drops while frames stay slow, not for one hitch, and stops at off', () => {
 		const g = furGovernor('low');

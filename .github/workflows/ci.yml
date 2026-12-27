@@ -318,6 +318,11 @@ jobs:
             sleep 1
           done
           curl -sk -o /dev/null -w 'dev server: %{http_code}\n' https://localhost:5173/
+      # the first load of a cold dev server takes longer than a suite's boot cap on a slow runner
+      - name: warm the dev server
+        env:
+          APP_URL: https://localhost:5173/
+        run: node scripts/ci/warm-dev.cjs
       - name: axe gate + screen-reader basics
         env:
           APP_URL: https://localhost:5173/

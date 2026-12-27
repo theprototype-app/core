@@ -3,12 +3,15 @@ import * as THREE from 'three';
 import { coatFragment, coatVertex, fringeFragment, shellFragment, shellVertex } from '../../src/lib/fur/furShader.js';
 
 /** The fur shaders are three's own and long hair's, with pieces put in by their text. Text that is no longer there puts nothing in, and says nothing. */
+/** a coat of few hairs has no dark roots */
+const OPEN = ['uniform float fuDeep;', 'mix(0.3, 1.0, fuDeep)', 'mix(0.92, 1.3, along), fuDeep)', 'hrOpen = mix(1.0, hrOpen, fuDeep);'];
+
 describe('every piece of the fur shaders lands', () => {
 	const { vertexShader, fragmentShader } = THREE.ShaderLib.standard;
 	it('the coat', () => {
 		expect(coatVertex(vertexShader, true)).toContain('only other things throw a shadow');
 		const s = coatFragment(fragmentShader);
-		for (const piece of ['fuTip.rgb', 'a mane is coarse']) expect(s).toContain(piece);
+		for (const piece of ['fuTip.rgb', 'a mane is coarse', ...OPEN]) expect(s).toContain(piece);
 	});
 	it('a face that moves takes its hairs and its undercoat along', () => {
 		expect(coatVertex(vertexShader, true)).toContain('stand += fuMove(int(aCorner + 0.5));');
@@ -20,7 +23,7 @@ describe('every piece of the fur shaders lands', () => {
 	it('the undercoat, matt, with numbers of its own', () => {
 		expect(shellVertex(vertexShader)).toContain('vFuAt = vec4(position');
 		const s = shellFragment(fragmentShader);
-		for (const piece of ['the undercoat is matt', 'float along = fuK.x;', 'float fuDot(', 'if (fuCover <= 0.5) discard']) expect(s).toContain(piece);
+		for (const piece of ['the undercoat is matt', 'float along = fuK.x;', 'float fuDot(', 'if (fuCover <= 0.5) discard', ...OPEN]) expect(s).toContain(piece);
 		expect(s).not.toMatch(/varying vec4 fuR|vHsR/);
 	});
 });

@@ -31,7 +31,7 @@ const NX = 140,
 /** the span of the gull the lengths below were tuned on, in cm: another bird's are as long for its size */
 const SPAN = 150;
 /** cm over the body's surface */
-const LAYER = { base: 0.35, step: 0.22, left: 0.18, under: -1.3, tips: 0.5 };
+const LAYER = { base: 0.35, step: 0.22, left: 0.18, under: -1.3, tips: 0.9 };
 /** how far up the inner edge of each part goes under the back's feathers: [share of the shut wing from its tip, degrees from the back] */
 const INNER = {
 	F: [[0, 90], [0.3, 30], [0.6, 20], [0.8, 14], [0.9, 24], [0.99, 60]],

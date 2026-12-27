@@ -229,6 +229,25 @@ h.run(async () => {
 		`playInteract saw the tap as its own (lastUp=${tap.lastUp})`
 	);
 
+	// ---- 4b. the same tap on the WALKING half, off the drawn stick ---------------
+	const highY = Math.round(size.h * 0.3);
+	const leftTap = await gesture(A.page, cdp, [[L, highY], [L + 2, highY + 1]], { stepMs: 10 });
+	h.check(
+		!leftTap.prevented && leftTap.lastUp !== 'touch-gesture',
+		`a still tap on the left half reaches the scene too (prevented=${leftTap.prevented}, lastUp=${leftTap.lastUp})`
+	);
+	const rested = await gesture(A.page, cdp, [[L, highY], [L + 2, highY + 1]], { stepMs: 10, holdMs: 700 });
+	h.check(rested.prevented, 'a thumb that rested there before it lifted is not a tap');
+	const onStick = await A.page.evaluate(() => {
+		const r = document.querySelector('.touch-stick-rest')?.getBoundingClientRect();
+		return r ? [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)] : null;
+	});
+	h.check(!!onStick, 'premise: the resting stick is drawn');
+	if (onStick) {
+		const stickTap = await gesture(A.page, cdp, [onStick, [onStick[0] + 1, onStick[1]]], { stepMs: 10 });
+		h.check(stickTap.prevented, 'a tap on the drawn stick is the stick\'s');
+	}
+
 	// ---- 5. the menu substate owns the pointer -----------------------------------
 	await A.page.evaluate(() => window.__tp.test.v1.playPointerFree.set(true));
 	await A.page.waitForTimeout(200);

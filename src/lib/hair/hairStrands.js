@@ -439,10 +439,12 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const lies = hair.hold > 0.8 ? 0 : clipped; // under spikes it stands, under combed hair it lies
 		const long = height * (0.02 + 0.07 * fineRand() ** 2) * (tier === 'pc' ? 1 + 1.5 * wedgeAt(x, y, z) : 1) * (1 - (hair.hold > 0.8 ? 0.89 : 0.6) * clipped * (1 - Math.min(1, Math.max(0, (inside(x, y, z) + 0.08) / 0.4)) ** 1.6)); // a clipped nape fades by length, in its own colour: mixed with skin it was orange
 		const way = [0, 1, 2].map((k) => c.getComponent(k) * 0.75 + fine.normal[i * 3 + k] * (0.45 - 0.25 * clipped - 0.05 * lies) + (fineRand() - 0.5) * (0.7 - 0.4 * lies));
-		if (tier !== 'pc' && ['long', 'curly'].includes(cutOf(hair)) && fromParting(x, y, z) < 5) {
+		// (a computer: away from the hairline, where they are thicker and more now. Up the parting they stood over the top of the head as a tuft against the sky)
+		const lain = fromParting(x, y, z) >= 5 ? 0 : tier !== 'pc' ? +['long', 'curly'].includes(cutOf(hair)) : Math.min(1, Math.max(0, (inside(x, y, z) - 0.07) / 0.13));
+		if (lain > 0) {
 			// at a parting they lie on the head: a phone draws few and wide ones, and those that stood up were a pale tuft
 			const stands = way[0] * fine.normal[i * 3] + way[1] * fine.normal[i * 3 + 1] + way[2] * fine.normal[i * 3 + 2];
-			for (let k = 0; k < 3; k++) way[k] -= fine.normal[i * 3 + k] * (stands - 0.03);
+			for (let k = 0; k < 3; k++) way[k] -= fine.normal[i * 3 + k] * (stands - 0.03) * lain;
 		}
 		const l = Math.hypot(way[0], way[1], way[2]) || 1;
 		// (w, a crop: how low on the nape, 0 under the long hair .. 1 at the very end. Dry, it fades out by that)

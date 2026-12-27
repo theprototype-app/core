@@ -1725,16 +1725,13 @@ export function primitiveSyncable(element) {
 export const healObjectTo = (conn, uuid) => healObjectsTo(conn, [uuid]);
 
 /**
- * Several objects (at any depth), as they are here, to one peer as arrival heals. More than `quiet` parts are
- * announced first (a `loading` line, as sendObjects does): the receiver then expects them and does not count
- * them as our edits (peerRateLimit.js); its bar closes by itself for what it already holds.
- * @param {any} conn @param {string[]} uuids @param {number} [quiet] @returns {boolean} sent
+ * Several objects (at any depth), as they are here, to one peer as arrival heals. Never announced (no `loading`
+ * line): the receiver holds most of them, and its size question and its bar count what is announced as new.
+ * @param {any} conn @param {string[]} uuids @returns {boolean} sent
  */
-export function healObjectsTo(conn, uuids, quiet = Infinity) {
+export function healObjectsTo(conn, uuids) {
     const targets = uuids.map((uuid) => sceneObjects?.getObjectByProperty('uuid', uuid)).filter(Boolean);
     if (!targets.length || !conn?.open) return false;
-    const list = /** @type {string[]} */ ([]);
-    if (countObjects({ children: targets }, list) > quiet) sendToPeer(conn, { type: 'loading', count: list.length, uuids: list });
     // the same ritual as every serializer: animated objects at their base pose while we read them
     const restore = parkAnimatedAtBase();
     try {

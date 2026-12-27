@@ -18,7 +18,7 @@ import { mergeOnConnect, pendingConnectDecision, sessionHost } from './connectio
 import { waitForSceneName, modalClosed } from './peerApproval';
 import { embedRestore } from './embedHook.js';
 import { sendObjects, healObjectsTo } from './commandsHandler.svelte';
-import { healVerdict, ownChangedSince, missedFor, missedRow } from './editStamps';
+import { healVerdict, ownChangedSince, missedFor, missedRow, MISSED_PARTS, MISSED_PARTS_GUEST } from './editStamps';
 import { sessionNow } from './sessionClock';
 import { sendToPeer } from './wire/send.js';
 import { nameOf } from './lockControl';
@@ -114,9 +114,6 @@ const answered = new Map();
 /** @param {string} [peerId] nobody: we left the session */
 export const forgetAnswered = (peerId) => void (peerId === undefined ? answered.clear() : answered.delete(peerId));
 
-/** an answer of more parts than this is announced (a `loading` line); a small one is not, so no bar comes up for a moved object */
-const MISSED_QUIET = 32;
-
 /**
  * WHAT A NEW GUEST MISSED OF A THIRD PERSON'S WORK (`getmissed`). It gets the scene from us alone, and its links to the
  * others open a little later: what one of them (a person, or an agent, which answers no full-state ask at all) sent in
@@ -139,7 +136,9 @@ export function sendMissed(conn, from, known) {
 		asker: conn.peer,
 		known,
 		ok: (ids) => !ids.some((id) => held.has(id)),
-		send: (uuids) => healObjectsTo(conn, uuids, MISSED_QUIET),
+		// a guest takes any number of new objects from its host; from a page that is no longer the host only so many
+		max: get(sessionHost) && get(sessionHost) !== me ? MISSED_PARTS_GUEST : MISSED_PARTS,
+		send: (uuids) => healObjectsTo(conn, uuids),
 		tell: (uuid) => void sendToPeer(conn, { type: 'delete', uuid, peerId: me })
 	});
 }

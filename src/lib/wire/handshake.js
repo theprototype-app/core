@@ -171,8 +171,9 @@ export function requestFullState(self, conn, opts = {}) {
 const MISSED_ASKS = [0, 4000, 20000];
 /** how far back an ask says what this page holds newer (the host answers no further back: sessionHandshake.js MISSED_MS) */
 const MISSED_KNOWN_MS = 180000;
-/** links it was asked for already @type {WeakSet<any>} */
-const missedAsked = new WeakSet();
+/** who it was asked about already, "host person". Once per person, not per link: a link that comes back heals by itself
+ * (requestFullState), and the host would count everything that heal brought it as that person's work @type {Set<string>} */
+const missedAsked = new Set();
 
 /**
  * Our link to a third person works (their first `modules`): ask the page that gave us the scene, our host, what they
@@ -183,12 +184,13 @@ const missedAsked = new WeakSet();
  * @param {any} self @param {any} conn the link to that person @param {number} [tries]
  */
 export function askMissed(self, conn, tries = 0) {
-	if (missedAsked.has(conn)) return;
 	const host = get(sessionHost);
+	if (missedAsked.has(host + ' ' + conn.peer)) return;
 	if (!host) return void (tries < 20 && setTimeout(() => conn.open !== false && askMissed(self, conn, tries + 1), 1000));
 	// a host from before 2.10.1 does not know the ask (it would count it as a failing message): not asked
 	if (host === conn.peer || !peerHas(host, 'getmissed')) return;
-	missedAsked.add(conn);
+	if (missedAsked.size >= 512) missedAsked.clear();
+	missedAsked.add(host + ' ' + conn.peer);
 	const ask = (/** @type {number} */ waited) => {
 		const link = self.connections[host];
 		if (conn.open === false || !link?.open) return;

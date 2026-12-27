@@ -289,9 +289,11 @@ export function removedByPeer(from, since, max = 256) {
 
 /** how many people a guest is answered about */
 export const MISSED_PEOPLE = 64;
-/** how many parts (objects with everything in them) one guest is sent again in all. They are announced (a `loading` line), so
- * they do not count against its limit for a host's edits; this bounds the host's own work for one guest */
+/** how many parts (objects with everything in them) one guest is sent again in all: a guest does not count its host's
+ * edits (peerRateGate.js), so this bounds the host's own work for one guest */
 export const MISSED_PARTS = 20000;
+/** ...and by a page that is not the host (any more): there each part counts as an edit of ours (600 in two minutes) */
+export const MISSED_PARTS_GUEST = 400;
 /** how many removals one guest is told in all: each one counts as an edit of the host there (600 in two minutes) */
 export const MISSED_TOLD = 256;
 /** how many asks one guest is answered: three for each of those people, and a few */
@@ -311,7 +313,7 @@ export const missedRow = (since) => ({ since, sent: new Map(), told: new Set(), 
  * later ask (not counted as sent): one the guest holds a newer copy of (`known`: a change that has not reached this
  * page yet), one `ok` refuses (somebody holds it), one that would pass the limit, and all of them when nothing left.
  * @param {MissedRow} row @param {string} from @param {TreeNode[]} roots @param {number} since
- * @param {{asker?: string, known?: {e?: [string, number][]} | null, ok?: (ids: string[]) => boolean, send: (uuids: string[]) => boolean, tell: (uuid: string) => void}} o
+ * @param {{asker?: string, known?: {e?: [string, number][]} | null, ok?: (ids: string[]) => boolean, max?: number, send: (uuids: string[]) => boolean, tell: (uuid: string) => void}} o
  *   `send`: all of them in one go, true when they left; `tell` says one removal
  * @returns {number} how many objects were sent
  */
@@ -330,7 +332,7 @@ export function missedFor(row, from, roots, since, o) {
 	const go = changedByPeer(from, roots, since, o.asker).filter((n) => {
 		if (n.at <= (sent.get(n.uuid) ?? -Infinity)) return false;
 		if (theirs.size && newest(n.ids, (id) => theirs.get(id)) > newest(n.ids, editedAt) + MISSED_SLACK_MS) return false;
-		if (parts + n.ids.length > MISSED_PARTS || (o.ok && !o.ok(n.ids))) return false;
+		if (parts + n.ids.length > (o.max ?? MISSED_PARTS) || (o.ok && !o.ok(n.ids))) return false;
 		parts += n.ids.length;
 		return true;
 	});

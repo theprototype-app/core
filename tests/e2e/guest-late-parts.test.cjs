@@ -6,8 +6,7 @@
 //   sure: the root reaches A, G joins and gets it empty, the meshes and one whole new object reach A, then G and B link.
 // Counterfactual: without the ask G keeps 0 meshes and never gets the second object.
 // The same gap for what G ALREADY holds: B moves one object, colours one and removes one, and makes a model of more parts
-// than a guest takes as its host's edits in two minutes (600). G gets each from the host (replaced in place, the big one
-// announced), and the host's next edit still lands. Counterfactual (a3a7d0123): the move and the colour never show,
+// than the first version sent (400). G gets each from the host (replaced in place), and the host's next edit still lands. Counterfactual (a3a7d0123): the move and the colour never show,
 // the big model is not sent (over 400 parts).
 //   APP_URL=https://theprototype.app:7231/ e2e-slot --dev $PWD 7231 -- node tests/e2e/guest-late-parts.test.cjs
 const h = require('./helpers.cjs');
@@ -118,7 +117,7 @@ h.run(async () => {
 	await h.eventually(() => state(G, cone), (v) => v === null, 'the object removed while it joined is gone', 15000);
 	await h.eventually(() => look(G.page, big), (v) => v === '1 object, 700 meshes', 'a model of 700 parts made while it joined is whole', 60000);
 	await move(A, box, 5);
-	await h.eventually(() => state(G, box), (v) => /^5 /.test(v ?? ''), 'and the host\'s next edit still lands (the big answer did not use up its limit)', 15000);
+	await h.eventually(() => state(G, box), (v) => /^5 /.test(v ?? ''), 'and the host\'s next edit still lands', 15000);
 	const third = await addModel(B.page, 'Third', 1);
 	await h.eventually(() => look(G.page, third), (v) => v === '1 object, 1 meshes', 'what comes after that arrives by itself', 15000);
 	await G.page.waitForTimeout(5000);

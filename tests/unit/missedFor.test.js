@@ -67,6 +67,7 @@ describe('missedFor', () => {
 		const o = { roots: [root('big', MISSED_PARTS - 10), root('huge', 50), root('small', 10)], sent: [] };
 		expect(ask(row, o)).toBe(2);
 		expect(o.sent).toEqual(['big', 'small']); // `huge` would pass the limit
+		expect(ask(missedRow(100), { ...o, max: 60, sent: [] })).toBe(2); // a page that is not the host sends less: `huge` and `small`
 		for (let i = 0; i < MISSED_ASKS_MAX; i++) ask(row, o);
 		moved('late');
 		expect(ask(row, { ...o, roots: [root('late')] })).toBe(0);

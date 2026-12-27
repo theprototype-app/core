@@ -1457,8 +1457,9 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
         if (controls?.object?.uuid === existing.uuid) controls.detach();
         // guest-gap: ...or under the parent the sender names, when we hold that one (it was grouped while we were
         // joining). An id we do not hold may be the sender's top level or a group we lack: it stays where it is.
-        const named = groupuuid ? sceneObjects.getObjectByProperty('uuid', groupuuid) : null;
-        parent = named && named !== sceneObjects && !existing.getObjectByProperty('uuid', named.uuid) ? named : (existing.parent ?? sceneObjects);
+        // The sender's top level is said in a word (`top`).
+        const named = object.top === true ? sceneObjects : groupuuid ? sceneObjects.getObjectByProperty('uuid', groupuuid) : null;
+        parent = named && (named === sceneObjects ? object.top === true : !existing.getObjectByProperty('uuid', named.uuid)) ? named : (existing.parent ?? sceneObjects);
         existing.parent?.remove(existing);
         parent.add(mesh)
         // AFTER the replacement is in the scene: anything the two share is then in the
@@ -1730,15 +1731,16 @@ export const healObjectTo = (conn, uuid) => healObjectsTo(conn, [uuid]);
 /**
  * Several objects (at any depth), as they are here, to one peer as arrival heals. Never announced (no `loading`
  * line): the receiver holds most of them, and its size question and its bar count what is announced as new.
- * @param {any} conn @param {string[]} uuids @returns {boolean} sent
+ * @param {any} conn @param {string[]} uuids @param {{missed?: boolean}} [opts] `missed`: marked as the answer to the receiver's ask
+ * @returns {boolean} sent
  */
-export function healObjectsTo(conn, uuids) {
+export function healObjectsTo(conn, uuids, opts = {}) {
     const targets = uuids.map((uuid) => sceneObjects?.getObjectByProperty('uuid', uuid)).filter(Boolean);
     if (!targets.length || !conn?.open) return false;
     // the same ritual as every serializer: animated objects at their base pose while we read them
     const restore = parkAnimatedAtBase();
     try {
-        for (const target of targets) sendObject(conn, { children: [target] }, target.parent && target.parent !== sceneObjects ? target.parent.uuid : undefined, { override: true });
+        for (const target of targets) sendObject(conn, { children: [target] }, target.parent && target.parent !== sceneObjects ? target.parent.uuid : undefined, { override: true, ...opts });
     } finally {
         restore();
     }
@@ -1754,7 +1756,10 @@ export function healObjectsTo(conn, uuids) {
 export function sendObject(conn, element, groupuuid, opts = {}) {
     // spread into every outgoing message: present only for an arrival heal, so an
     // ordinary handshake reply stays byte-identical (the `labels`-when-empty precedent)
-    const heal = opts.override ? { override: true } : {};
+    // `missed`: the answer to a guest's ask for what it missed (sessionHandshake.js sendMissed), which its lock gate may drop
+    const heal = opts.override ? { override: true, ...(opts.missed ? { missed: true } : {}) } : {};
+    // a replace of an object at the top level says so (`top`): the id of our objects group means nothing to the receiver
+    const topOf = (/** @type {any} */ el) => (opts.override && el.parent === sceneObjects ? { top: true } : {});
     // `onlyUuids` picks among the TOP-LEVEL children only: the walk recurses into a mesh's children, which
     // countObjects never lists, so a filter below the top would drop them
     const below = opts.onlyUuids ? { ...opts, onlyUuids: undefined } : opts;
@@ -1780,7 +1785,8 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 type: 'object',
                 element: stubElementOf(element),
                 groupuuid: element.parent?.uuid,
-                ...heal
+                ...heal,
+                ...topOf(element)
             }));
             return;
         }
@@ -1828,7 +1834,8 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 pos: test.toArray(),
                 rot: element.rotation.toArray(),
                 scale: element.scale.toArray(),
-                ...heal
+                ...heal,
+                ...topOf(element)
             }));
         } else if (element.children.length > 0) {
             //send only this object without children
@@ -1846,7 +1853,8 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 pos: test.toArray(),
                 rot: element.rotation.toArray(),
                 scale: element.scale.toArray(),
-                ...heal
+                ...heal,
+                ...topOf(element)
             }));
             sendObject(conn, element, element.uuid, below);
         } else if (element.userData?.textPath || element.userData?.decal || element.userData?.splat) {
@@ -1862,7 +1870,8 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 pos: element.position.toArray(),
                 rot: element.rotation.toArray(),
                 scale: element.scale.toArray(),
-                ...heal
+                ...heal,
+                ...topOf(element)
             }));
         } else if ((vectorElement = vectorWireElement(element))) {
             // 64-vector: a vector shape is its RECORD — toJSON, without its triangles when they are
@@ -1874,7 +1883,8 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 pos: element.position.toArray(),
                 rot: element.rotation.toArray(),
                 scale: element.scale.toArray(),
-                ...heal
+                ...heal,
+                ...topOf(element)
             }));
         } else if (multiMaterialSyncable(element)) {
             // A MATERIAL ARRAY cannot survive the GLTF round trip: the exporter
@@ -1892,7 +1902,8 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 pos: element.position.toArray(),
                 rot: element.rotation.toArray(),
                 scale: element.scale.toArray(),
-                ...heal
+                ...heal,
+                ...topOf(element)
             }));
         } else if (primitiveSyncable(element)) {
             // fix-late-joiners row 1: a pristine primitive as its recipe (see primitiveSyncable); the
@@ -1904,7 +1915,8 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 pos: element.position.toArray(),
                 rot: element.rotation.toArray(),
                 scale: element.scale.toArray(),
-                ...heal
+                ...heal,
+                ...topOf(element)
             }));
         } else {
             // capture the transform NOW (synchronously, while animated objects

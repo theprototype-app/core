@@ -419,10 +419,10 @@ export function gateLockedEdit(from, data, { runtime, replay, heal, conn: via, a
 	const verdicts = uuids.map((uuid) => lockGateVerdict({ data, from, selfId: peer?.peer?.id, table, mine: myClaim(uuid), runtime, uuid }));
 	const held = verdicts.filter((v) => v !== 'apply').length;
 	if (!held) return true;
-	// A replace we ASKED for (what we missed while joining) is no edit of the sender's: no `lockreject` (it made no
+	// A replace we ASKED for (what we missed while joining, marked `missed` by the page we asked) is no edit of the sender's: no `lockreject` (it made no
 	// change of its own) and no copy of ours back (ours is the OLDER one, and the sender would take it). The asker
 	// asks for it again once the object is free.
-	if (data.override === true && answer?.(uuids.filter((_, i) => verdicts[i] === 'reject' || verdicts[i] === 'drop'))) return false;
+	if (data.override === true && data.missed === true && answer?.(uuids.filter((_, i) => verdicts[i] === 'reject' || verdicts[i] === 'drop'))) return false;
 	for (let i = 0; i < uuids.length; i++) {
 	const uuid = uuids[i];
 	const verdict = verdicts[i];

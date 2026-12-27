@@ -23,7 +23,7 @@ import { noteWire } from '$lib/sceneBudget';
 import { peerPlayModes } from '$lib/gamePresence';
 import { canApplyByRoom, ROOM_SCOPED, sameRoomOrUnknown } from '$lib/peerScenes';
 import { gateLockedEdit } from '$lib/lockControl';
-import { missedRefused } from './handshake.js';
+import { missedRefused, missedStale } from './handshake.js';
 import { noteHeard, noteLinkOpened, heardBeforeHeal } from '$lib/lockHeld';
 import { addressedUuids, gatedUuids, namedUuids } from '$lib/lockTrust';
 import { viewerHeldWorld, VIEWER_WORLD_TEXT } from '$lib/viewerHeldWorld';
@@ -168,6 +168,8 @@ export function createReceiver(self, conn) {
 			noteWireError(conn.peer, 'refused:' + data.type, 'names the objects group');
 			return;
 		}
+		// the answer to our ask about an object we changed or removed ourselves since we asked: ours is the newer one
+		if (data?.missed === true && data.override === true && missedStale(self, conn.peer, namedUuids(data))) return;
 		// A message that REPLACES objects (`override`) is an edit of every object it names (gatedUuids).
 		if (data && gatedUuids(data).length && !gateLockedEdit(conn.peer, data, {
 			runtime: get(simulating) || !!get(remoteSimulating) || !!(/** @type {any} */ (get(peerPlayModes)))[conn.peer],

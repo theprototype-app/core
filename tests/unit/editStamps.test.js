@@ -1,7 +1,7 @@
 // reconnect keeps the newest copy: the stamps a page keeps of each object's last change and removal, what a heal's
 // ask says, and the answering side's verdict (which objects are left out of the reply, which are removed here).
 import { describe, it, expect, beforeEach } from 'vitest';
-import { noteEditMessage, editedAt, goneAt, knownForAsk, healVerdict, clearEditStamps, changedByPeer, removedByPeer, markHealRemoval, isHealRemoval, STAMPS_KEPT, KNOWN_SENT } from '../../src/lib/editStamps';
+import { noteEditMessage, ownChangeAt, editedAt, goneAt, knownForAsk, healVerdict, clearEditStamps, changedByPeer, removedByPeer, markHealRemoval, isHealRemoval, STAMPS_KEPT, KNOWN_SENT } from '../../src/lib/editStamps';
 import { validateWireMessage } from '../../src/lib/wireValidate';
 import { emptyHostRefusal } from '../../src/lib/hostSave';
 
@@ -258,5 +258,15 @@ describe('an envelope from a peer', () => {
 		expect(editedAt('grp')).toBe(undefined);
 		noteEditMessage({ type: 'group', uuid: 'far', group: 'up' }, 900, { from: 'maker', holds: () => false });
 		expect(editedAt('far')).toBe(undefined);
+	});
+
+	it('ownChangeAt: what this page changed or removed itself, also under a later change of somebody else', () => {
+		noteEditMessage({ type: 'move', uuid: 'o', pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1] }, 300);
+		expect(ownChangeAt('o')).toBe(300);
+		noteEditMessage({ type: 'move', uuid: 'o', pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1] }, 400, { from: 'maker', holds: () => true });
+		expect(ownChangeAt('o')).toBe(300);
+		expect(ownChangeAt('never')).toBe(-Infinity);
+		noteEditMessage({ type: 'delete', uuid: 'o' }, 500);
+		expect(ownChangeAt('o')).toBe(500);
 	});
 });

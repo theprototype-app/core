@@ -49,7 +49,7 @@ import { kitEntityPayloads } from '$lib/kit/entityApp.js'; // 34 R2 (kit-entitie
 import { behaviourPayloads } from '$lib/behaviours/load.js';
 import { localSceneCount, connectDecisionApplies, noteHandshakeDeferred, registerWorldStatePush } from '$lib/sessions';
 import { isVRMode, lockedObjects, objectsGroup } from '../../stores/sceneStore';
-import { knownForAsk, stampsClearedAt } from '$lib/editStamps'; // reconnect keeps the newest copy
+import { knownForAsk, stampsClearedAt, ownChangeAt } from '$lib/editStamps'; // reconnect keeps the newest copy
 import { userdata, waitingForApproval, peers, loading } from '../../stores/appStore';
 import { get } from 'svelte/store';
 import { STATE_PULLS } from './registry.js';
@@ -196,7 +196,7 @@ export function askMissed(self, conn, tries = 0) {
 		if (conn.open === false || !link?.open) return;
 		if (/** @type {any[]} */ (get(loading) ?? []).length && waited < 30) return void setTimeout(() => ask(waited + 1), 1000);
 		const e = knownForAsk(host, holdsObject)?.e?.filter(([, at]) => at > sessionNow() - MISSED_KNOWN_MS);
-		missedAsk = { host, person: conn.peer, at: Date.now() };
+		noteMissedAsk(host, conn.peer);
 		sendToPeer(link, { type: 'getmissed', from: conn.peer, ...(e?.length ? { known: { e } } : {}) });
 	};
 	for (const ms of MISSED_ASKS) setTimeout(() => ask(0), ms);
@@ -207,16 +207,26 @@ export const MISSED_ANSWER_MS = 20000;
 /** how long a refused answer waits for its objects to be let go, and how many objects one ask names again */
 export const MISSED_AGAIN_WAIT_MS = 120000;
 export const MISSED_AGAIN_IDS = 64;
-/** the last ask @type {{host: string, person: string, at: number} | null} */
+/** how many refused objects are remembered (they go in asks of MISSED_AGAIN_IDS, a little apart) */
+export const MISSED_AGAIN_KEPT = 512;
+/** the last ask, and the session time of the oldest ask an answer may still belong to
+ * @type {{host: string, person: string, at: number, since: number} | null} */
 let missedAsk = null;
-/** refused answers that wait to be asked for again @type {{host: string, person: string, ids: Set<string>, since: number, timer: any} | null} */
+/** @param {string} host @param {string} person @param {boolean} [fresh] an ask for refused objects: its answer is read from now on @param {number} [now] */
+function noteMissedAsk(host, person, fresh = false, now = Date.now()) {
+	const open = !fresh && missedAsk && missedAsk.host === host && now - missedAsk.at <= MISSED_ANSWER_MS;
+	missedAsk = { host, person, at: now, since: open && missedAsk ? missedAsk.since : sessionNow() };
+}
+/** @typedef {{host: string, person: string, ids: Set<string>, since: number, timer: any}} MissedAgain */
+/** refused answers that wait to be asked for again @type {MissedAgain | null} */
 let missedAgain = null;
 
 /**
  * The lock gate refused a replace (wire/receive.js): somebody, we or a third person, took hold of an object between
  * our ask and the answer. When it is the answer to an ask of ours (from the page we asked, shortly after), the gate
  * drops it without a `lockreject` and without sending our older copy back, and we ask for these objects once more
- * (`again`) when nobody holds them any longer: the host counted them as sent.
+ * (`again`) when nobody holds them any longer: the host counted them as sent. Only a replace the host marked as its
+ * answer comes here (`missed`): an edit of its own is refused aloud as ever.
  * @param {any} self @param {string} from who sent the replace @param {string[]} uuids the held objects in it
  * @param {{now?: number, held?: (uuid: string) => boolean}} [o] for tests
  * @returns {boolean} true = it was an answer
@@ -226,14 +236,16 @@ export function missedRefused(self, from, uuids, o = {}) {
 	if (!uuids.length || !missedAsk || missedAsk.host !== from || now - missedAsk.at > MISSED_ANSWER_MS) return false;
 	if (missedAgain?.host !== from) {
 		clearInterval(missedAgain?.timer);
-		const mine = (missedAgain = { host: from, person: missedAsk.person, ids: new Set(), since: now, timer: null });
+		/** @type {MissedAgain} */
+		const mine = { host: from, person: missedAsk.person, ids: new Set(), since: now, timer: null };
+		missedAgain = mine;
 		mine.timer = setInterval(() => missedAgainTick(self, mine, o), 1000);
 	}
-	for (const id of uuids) if (missedAgain.ids.size < MISSED_AGAIN_IDS) missedAgain.ids.add(id);
+	for (const id of uuids) if (missedAgain.ids.size < MISSED_AGAIN_KEPT) missedAgain.ids.add(id);
 	return true;
 }
 
-/** @param {any} self @param {NonNullable<typeof missedAgain>} a @param {{now?: number, held?: (uuid: string) => boolean}} o */
+/** @param {any} self @param {MissedAgain} a @param {{now?: number, held?: (uuid: string) => boolean}} o */
 function missedAgainTick(self, a, o) {
 	const link = self.connections?.[a.host];
 	const late = Date.now() - a.since > MISSED_AGAIN_WAIT_MS;
@@ -242,9 +254,33 @@ function missedAgainTick(self, a, o) {
 	clearInterval(a.timer);
 	if (missedAgain === a) missedAgain = null;
 	if (late || !link?.open) return;
-	const e = knownForAsk(a.host, holdsObject)?.e?.filter(([, at]) => at > sessionNow() - MISSED_KNOWN_MS);
-	missedAsk = { host: a.host, person: a.person, at: Date.now() };
-	sendToPeer(link, { type: 'getmissed', from: a.person, again: [...a.ids], ...(e?.length ? { known: { e } } : {}) });
+	const ids = [...a.ids];
+	const ask = (/** @type {number} */ i) => {
+		const to = self.connections?.[a.host];
+		if (!to?.open) return;
+		const e = knownForAsk(a.host, holdsObject)?.e?.filter(([, at]) => at > sessionNow() - MISSED_KNOWN_MS);
+		noteMissedAsk(a.host, a.person, true);
+		sendToPeer(to, { type: 'getmissed', from: a.person, again: ids.slice(i, i + MISSED_AGAIN_IDS), ...(e?.length ? { known: { e } } : {}) });
+	};
+	ask(0);
+	// the host answers one such ask a second
+	for (let i = MISSED_AGAIN_IDS; i < ids.length; i += MISSED_AGAIN_IDS) setTimeout(() => ask(i), (i / MISSED_AGAIN_IDS) * 1100);
+}
+
+/**
+ * An answer (`missed`) about an object WE changed or removed since we asked: the host's copy was read before that
+ * reached it, so ours is the newer one and the answer is dropped (wire/receive.js). Asked for again, which brings the
+ * host's copy with our change in it.
+ * @param {any} self @param {string} from @param {string[]} uuids the objects the answer names
+ * @param {{now?: number, changedAt?: (uuid: string) => number}} [o] for tests
+ * @returns {boolean} true = drop it
+ */
+export function missedStale(self, from, uuids, o = {}) {
+	const now = o.now ?? Date.now();
+	const ask = missedAsk;
+	if (!ask || ask.host !== from || now - ask.at > MISSED_ANSWER_MS) return false;
+	const stale = uuids.filter((id) => (o.changedAt ?? ownChangeAt)(id) >= ask.since);
+	return stale.length > 0 && missedRefused(self, from, stale, { now });
 }
 
 /** tests: forget the asks */

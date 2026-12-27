@@ -1,7 +1,7 @@
 // WHAT A NEW GUEST MISSED (editStamps.missedFor, behind sessionHandshake.sendMissed): what goes and what waits for a later ask, the
 // limits of one guest's asks, and the removals that are told with it.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { noteEditMessage, clearEditStamps, missedFor, missedRow, MISSED_PARTS, MISSED_ASKS_MAX, MISSED_TOLD, MISSED_SLACK_MS } from '../../src/lib/editStamps';
+import { noteEditMessage, clearEditStamps, missedFor, missedRow, MISSED_PARTS, MISSED_ASKS_MAX, MISSED_TOLD, MISSED_SLACK_MS, MISSED_AGAIN_PARTS } from '../../src/lib/editStamps';
 
 const root = (/** @type {string} */ uuid, n = 1) => ({ uuid, children: Array.from({ length: n - 1 }, (_, i) => ({ uuid: uuid + i })) });
 const moved = (/** @type {string} */ uuid, at = 500, from = 'maker') => noteEditMessage({ type: 'move', uuid, pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1] }, at, { from, holds: () => true });
@@ -72,6 +72,9 @@ describe('missedFor', () => {
 		expect(row.asks).toBe(asks); // not counted as an ask
 		expect(ask(row, { ...o, again: new Set(['nobody']) })).toBe(0);
 		expect(row.parts).toBe(5); // ...but in what one guest is sent in all
+		// and never past what `again` may bring in all
+		row.againParts = MISSED_AGAIN_PARTS - 1;
+		expect(ask(row, { ...o, again: new Set(['a0']) })).toBe(0);
 	});
 
 	it('one guest gets no more parts than MISSED_PARTS, and no more answers than MISSED_ASKS_MAX', () => {

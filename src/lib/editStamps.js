@@ -124,6 +124,11 @@ export function noteEditMessage(data, at, opts = {}) {
 
 /** @param {string} id @returns {number | undefined} */
 export const editedAt = (id) => edits.get(id)?.at;
+/** when THIS page last changed or removed `id` itself (not what it heard from others), -Infinity when never @param {string} id @returns {number} */
+export function ownChangeAt(id) {
+	const own = (/** @type {Stamp | undefined} */ s) => (!s ? -Infinity : s.from === '' ? s.at : (s.by?.[''] ?? -Infinity));
+	return Math.max(own(edits.get(id)), own(gone.get(id)));
+}
 /** @param {string} id @returns {number | undefined} */
 export const goneAt = (id) => gone.get(id)?.at;
 
@@ -306,14 +311,17 @@ export const MISSED_TOLD = 256;
 export const MISSED_ASKS_MAX = 200;
 /** how many times one guest may ask for refused objects again */
 export const MISSED_AGAIN_MAX = 16;
+/** ...how far apart, and how many parts they may bring in all (sent a second time) */
+export const MISSED_AGAIN_GAP_MS = 900;
+export const MISSED_AGAIN_PARTS = 4000;
 /** two pages stamp the same change of a third person a little apart: the guest's copy counts as the newer one only past this */
 export const MISSED_SLACK_MS = 500;
 
-/** @typedef {{since: number, sent: Map<string, Map<string, number>>, told: Set<string>, asks: number, parts: number, again: number}} MissedRow one guest we
+/** @typedef {{since: number, sent: Map<string, Map<string, number>>, told: Set<string>, asks: number, parts: number, again: number, againAt: number, againParts: number}} MissedRow one guest we
  * answered: from when on it may have missed something, what was sent again since (peer -> object -> that peer's newest change in it
  * then), the removals it was told */
 /** @param {number} since @returns {MissedRow} */
-export const missedRow = (since) => ({ since, sent: new Map(), told: new Set(), asks: 0, parts: 0, again: 0 });
+export const missedRow = (since) => ({ since, sent: new Map(), told: new Set(), asks: 0, parts: 0, again: 0, againAt: -Infinity, againParts: 0 });
 
 /**
  * One ask of a guest about `from`'s work (sessionHandshake.js sendMissed): the removals are told, the objects sent to
@@ -338,15 +346,18 @@ export function missedFor(row, from, roots, since, o) {
 	const theirs = new Map(o.known?.e ?? []);
 	const newest = (/** @type {string[]} */ ids, /** @type {(id: string) => number | undefined} */ at) => ids.reduce((m, id) => Math.max(m, at(id) ?? -Infinity), -Infinity);
 	let parts = row.parts;
+	let againParts = row.againParts;
 	const go = changedByPeer(from, roots, since, o.asker).filter((n) => {
 		if (n.at <= (sent.get(n.uuid) ?? -Infinity) && !(o.again && n.ids.some((id) => o.again?.has(id)))) return false;
 		if (theirs.size && newest(n.ids, (id) => theirs.get(id)) > newest(n.ids, editedAt) + MISSED_SLACK_MS) return false;
 		if (parts + n.ids.length > (o.max ?? MISSED_PARTS) || (o.ok && !o.ok(n.ids))) return false;
+		if (o.again && (againParts += n.ids.length) > MISSED_AGAIN_PARTS) return false;
 		parts += n.ids.length;
 		return true;
 	});
 	if (!go.length || !o.send(go.map((n) => n.uuid))) return 0;
 	row.parts = parts;
+	if (o.again) row.againParts = Math.min(againParts, MISSED_AGAIN_PARTS);
 	row.sent.set(from, sent);
 	for (const n of go) sent.set(n.uuid, n.at);
 	return go.length;

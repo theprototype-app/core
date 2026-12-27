@@ -5,7 +5,7 @@
 import { it, expect, vi, beforeEach, afterEach } from 'vitest';
 vi.mock('$app/navigation', () => ({ goto() {}, pushState() {}, replaceState() {}, beforeNavigate() {}, afterNavigate() {}, onNavigate() {} }));
 vi.hoisted(() => { const s = (v) => v; s.raw = (v) => v; s.snapshot = (v) => v; globalThis.$state = s; const e = () => {}; e.root = () => () => {}; globalThis.$effect = e; globalThis.$derived = Object.assign((v) => v, { by: (f) => f() }); });
-const { askMissed, missedRefused, resetMissedAsks, MISSED_ANSWER_MS, MISSED_AGAIN_WAIT_MS, MISSED_AGAIN_IDS } = await import('../../src/lib/wire/handshake.js');
+const { askMissed, missedRefused, missedStale, resetMissedAsks, MISSED_ANSWER_MS, MISSED_AGAIN_WAIT_MS, MISSED_AGAIN_IDS } = await import('../../src/lib/wire/handshake.js');
 const { sessionHost } = await import('../../src/lib/connectionState');
 const { setPeerFeatures, dropPeerFeatures } = await import('../../src/lib/wireProto');
 
@@ -69,4 +69,16 @@ it('held for too long: given up, and no more than MISSED_AGAIN_IDS objects are n
 	expect(missedRefused(self, 'host', ids, o())).toBe(true);
 	vi.advanceTimersByTime(1000);
 	expect(asks().find((m) => m.again).again.length).toBe(MISSED_AGAIN_IDS);
+});
+
+it('an answer about an object we changed or removed since we asked is dropped, and asked for again', () => {
+	const changed = { mine: Infinity, theirs: -Infinity };
+	const o2 = { changedAt: (id) => changed[id] ?? -Infinity };
+	expect(missedStale(self, 'host', ['mine'], o2)).toBe(false); // never asked
+	join();
+	expect(missedStale(self, 'host', ['theirs'], o2)).toBe(false);
+	expect(missedStale(self, 'maker', ['mine'], o2)).toBe(false);
+	expect(missedStale(self, 'host', ['theirs', 'mine'], o2)).toBe(true);
+	vi.advanceTimersByTime(1000);
+	expect(asks().filter((m) => m.again)[0].again).toEqual(['mine']);
 });

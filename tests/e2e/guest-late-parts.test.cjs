@@ -11,7 +11,8 @@
 // PUT INTO A GROUP in the gap: the guest has it in that group too (counterfactual: it stays at the top level).
 // THE GUEST TAKES HOLD of an object before the answer lands (its lock is held back here, so the host cannot know): the
 // answer is dropped there WITHOUT the guest's older copy going back to the host (counterfactual: the host loses the
-// maker's move), and the guest asks again when it lets go.
+// maker's move), and the guest asks again when it lets go. A replace that is NOT such an answer is refused aloud as ever.
+// TAKEN OUT of a group in the gap: at the top level on the guest too.
 //   APP_URL=https://theprototype.app:7231/ e2e-slot --dev $PWD 7231 -- node tests/e2e/guest-late-parts.test.cjs
 const h = require('./helpers.cjs');
 
@@ -93,8 +94,11 @@ h.run(async () => {
 	const cone = await create(A, 'cone');
 	const hold = await create(A, 'box');
 	const kid = await create(A, 'box');
+	const hold2 = await create(A, 'box');
+	const kid2 = await create(A, 'box');
 	const grp = await inPage(A, "S.commandsHandler.sceneCommand('/group Shelf'); const id = g.children[g.children.length - 1].uuid; S.objectActions.deselectObject(); return id;");
-	await h.eventually(async () => [await state(B, cone), await under(B, grp)], (v) => v[0] !== null && v[1] === 'top', 'premise: the maker holds the host\'s objects', 15000);
+	await inPage(A, "S.objectActions.moveObjectToGroup(arg[0], arg[1]);", [kid2, grp]);
+	await h.eventually(async () => [await state(B, cone), await under(B, grp), await under(B, kid2)], (v) => v[0] !== null && v[1] === 'top' && v[2] === grp, 'premise: the maker holds the host\'s objects', 15000);
 	const model = await addModel(B.page, 'Model', 2);
 	await h.eventually(() => look(A.page, model), (v) => v === '1 object, 0 meshes', 'premise: the host has the model, still empty', 15000);
 	await G.page.evaluate((id) => (window.__near = id), A.id);
@@ -107,8 +111,8 @@ h.run(async () => {
 	await inPage(B, "S.materialsHandler.setObjectColor(arg, '#ff00aa');", ball);
 	await inPage(B, "S.commandsHandler.sceneCommand('/clear ' + arg);", cone);
 	await move(B, hold, 7);
-	await inPage(B, "S.objectActions.moveObjectToGroup(arg[0], arg[1]);", [kid, grp]);
-	await h.eventually(async () => [await state(A, hold), await under(A, kid)], (v) => /^7 /.test(v[0] ?? '') && v[1] === grp, 'premise: a second move and the grouping reached the host', 15000);
+	await inPage(B, "S.objectActions.moveObjectToGroup(arg[0], arg[1]); S.objectActions.moveObjectToGroup(arg[2], 'root');", [kid, grp, kid2]);
+	await h.eventually(async () => [await state(A, hold), await under(A, kid), await under(A, kid2)], (v) => /^7 /.test(v[0] ?? '') && v[1] === grp && v[2] === 'top', 'premise: a second move and the grouping reached the host', 15000);
 	const big = await addModel(B.page, 'Big', 700, true);
 	await h.eventually(async () => [await state(A, box), await state(A, ball), await state(A, cone), await look(A.page, big)], (v) => /^3 /.test(v[0]) && / ff00aa$/.test(v[1]) && v[2] === null && v[3] === '1 object, 700 meshes', 'premise: the move, the colour, the removal and the big model reached the host', 60000);
 	const second = await addModel(B.page, 'Second', 1);
@@ -120,9 +124,9 @@ h.run(async () => {
 	const gap = [await state(G, box), await state(G, ball), await state(G, cone), await look(G.page, big)];
 	h.check(gap[0] === before[0] && gap[1] === before[1] && gap[2] === before[2] && gap[3] === '0 object, 0 meshes', `premise: nor the move, the colour, the removal or the big model (${JSON.stringify(gap)})`);
 
-	h.check((await under(G, kid)) === 'top' && /^0 /.test((await state(G, hold)) ?? ''), 'premise: nor the grouping or the second move');
+	h.check((await under(G, kid)) === 'top' && (await under(G, kid2)) === grp && /^0 /.test((await state(G, hold)) ?? ''), 'premise: nor the two groupings or the second move');
 	// the guest takes hold of one of them, and the host does not hear of it yet
-	await inPage(G, "const send = pc.send.bind(pc), held = []; let open = false; pc.send = (d, o) => (!open && (d?.type === 'lock' || d?.type === 'unlock') ? held.push([d, o]) : send(d, o)); window.__locks = () => { open = true; held.splice(0).forEach(([d, o]) => send(d, o)); return held.length; }; S.objectActions.selectObject(arg);", hold);
+	await inPage(G, "const send = pc.send.bind(pc), held = []; let open = false; pc.send = (d, o) => (!open && (d?.type === 'lock' || d?.type === 'unlock') ? held.push([d, o]) : send(d, o)); window.__locks = () => { open = true; held.splice(0).forEach(([d, o]) => send(d, o)); return held.length; }; S.objectActions.selectObject(arg[0]); S.objectActions.selectObject(arg[1], false, true);", [hold, hold2]);
 	const n = await G.page.evaluate(() => window.__link());
 	h.check(n > 0, `premise: the guest's link to the maker was waiting (${n} lines)`);
 	await h.eventually(() => look(G.page, model), (v) => v === '1 object, 2 meshes', 'the guest has the meshes once they are linked', 15000);
@@ -132,10 +136,14 @@ h.run(async () => {
 	await h.eventually(() => state(G, cone), (v) => v === null, 'the object removed while it joined is gone', 15000);
 	await h.eventually(() => look(G.page, big), (v) => v === '1 object, 700 meshes', 'a model of 700 parts made while it joined is whole', 60000);
 	await h.eventually(() => under(G, kid), (v) => v === grp, 'the object put into a group while it joined is in that group', 15000);
+	await h.eventually(() => under(G, kid2), (v) => v === 'top', 'the object taken out of a group while it joined is at the top level', 15000);
 	// past the second ask (4 s): the answer about the held object was dropped at the guest, and nothing went back
 	await G.page.waitForTimeout(6000);
 	const mid = [await state(G, hold), await state(A, hold), await state(B, hold)];
 	h.check(/^0 /.test(mid[0] ?? '') && /^7 /.test(mid[1] ?? '') && /^7 /.test(mid[2] ?? ''), `held by the guest when the answer came: its copy stays, and the host and the maker keep the move (${JSON.stringify(mid)})`);
+	// a replace that is no answer to the guest's ask (the host's own, unmarked): refused aloud, the holder's copy goes back
+	await inPage(A, "const o = g.getObjectByProperty('uuid', arg[0]); o.position.x = 9; o.updateMatrix(); S.commandsHandler.healObjectTo(pc.connections[arg[1]], arg[0]);", [hold2, G.id]);
+	await h.eventually(() => state(A, hold2), (v) => /^0 /.test(v ?? ''), 'a replace that is not an answer is still refused aloud: the host gets the holder\'s copy back', 15000);
 	await inPage(G, "window.__locks(); S.objectActions.deselectObject();");
 	await h.eventually(() => state(G, hold), (v) => /^7 /.test(v ?? ''), 'and once the guest lets go it gets the move', 15000);
 	await move(A, box, 5);

@@ -694,7 +694,7 @@ const STRAND_BODY = /* glsl */ `
 	hrGloss *= mix(1.0, smoothstep(0.0, 0.3, along), 0.7 * hrWet); // no glitter where soaked locks set in
 #if defined( TP_HAIR_COUNT ) && ! defined( HS_PLAIN ) && ! defined( HS_APART )
 	hrWide *= 1.0 + 0.5 * (1.0 - hrWet); // dry, the band is wider and runs out softly (hsEased)
-	hrGloss *= 1.0 + 0.95 * (1.0 - hrWet); // measured: a third more contrast (0.75 while the band was narrow)
+	hrGloss *= 1.0 + 1.5 * (1.0 - hrWet); // (0.75 while the band was narrow: at 0.95 the wide one was dull)
 #endif
 	// soaked, thin glints on single hairs, not a white sheet
 	#ifdef TP_HAIR_COUNT

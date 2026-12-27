@@ -1,0 +1,1 @@
+- **A guest gets what others were just making.** Someone who joined while another person or their assistant was still adding a model could keep an empty object, or miss it, until the next reload. Now it arrives as soon as they are linked to each other.

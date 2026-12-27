@@ -224,6 +224,26 @@ export function ownChangedSince(want, roots, since) {
 	return roots.filter((root) => asked.has(root.uuid)).map((root) => root.uuid);
 }
 
+/**
+ * What a peer who joined at `since` may have missed of `from`'s work: the top-level objects with something in their
+ * tree that `from` made or changed since. An object that was already named (`sent`) comes again only when more of it did.
+ * @param {string} from @param {{uuid: string, ids: string[]}[]} roots @param {number} since @param {Map<string, number>} sent id -> parts, kept by the caller
+ * @returns {string[]}
+ */
+export function changedByPeer(from, roots, since, sent) {
+	return roots
+		.filter(({ uuid, ids }) => {
+			const n = ids.filter((id) => {
+				const s = edits.get(id);
+				return !!s && s.from === from && s.at >= since;
+			}).length;
+			if (n <= (sent.get(uuid) ?? 0)) return false;
+			sent.set(uuid, n);
+			return true;
+		})
+		.map((root) => root.uuid);
+}
+
 /** @returns {number} session time the scene on screen was put there (the last clear), -Infinity before any */
 export const stampsClearedAt = () => clearedAt;
 

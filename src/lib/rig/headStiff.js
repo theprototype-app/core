@@ -51,6 +51,10 @@ export function headStiff({ Q, cur, B, bones, points, lip }) {
 	const plane = jb?.limits?.find((/** @type {any} */ l) => l.fan || l.lip), corner = plane ? plane.at : jb ? jb.head.map((/** @type {number} */ x, /** @type {number} */ i) => x + gape[i] * JL * 0.3) : h;
 	const neck = bones.map((b) => /^neck/i.test(b.name));
 	const apart = points.some((v) => lip[v]);
+	// the nape of a round head: over the neck's back the trunk (the bones of the spine, not a wing) lets go over a long way too. The head is drawn back over it in a walk, and
+	// skin that changes hands within less than that way folds over itself: a notch behind the skull
+	const first = neck.indexOf(true), ax = ball && first >= 0 ? sub(h, bones[first].head) : null, al = ax ? Math.hypot(...ax) || 1 : 1;
+	const lean = ax ? dot(face, ax) / al : 0, dn = ax ? face.map((x, i) => (ax[i] / al) * lean - x) : null, dl = dn ? Math.hypot(...dn) : 0;
 	for (const v of points) {
 		const a = v * B, p = [Q[v * 3], Q[v * 3 + 1], Q[v * 3 + 2]];
 		let own = 0;
@@ -58,8 +62,9 @@ export function headStiff({ Q, cur, B, bones, points, lip }) {
 		// (the neck lets go over a long way, or a neck drawn in shows a step at the nape; chest and wings only right at the skull)
 		const far = ball ? Math.hypot(p[0] - h[0], p[1] - h[1], p[2] - h[2]) / ball : 9, round = smooth((2.2 - far) / 1.4), near = smooth((1.5 - far) / 0.5);
 		if (own < 1e-4 && !round) continue;
+		const over = dl > 0.2 ? smooth(dot(sub(p, h), dn) / (dl * ball)) : 0, wide = over ? Math.max(near, over * smooth((3 - far) / 2.2)) : near;
 		const f = smooth(1 + (dot(sub(p, h), face) - back) / (L * NAPE)) * smooth(own / HEAD);
-		for (let j = 0; j < B; j++) if (!on[j]) { const w = cur[a + j] * Math.max(f, neck[j] ? round : near); cur[a + j] -= w; cur[a + head] += w; }
+		for (let j = 0; j < B; j++) if (!on[j]) { const w = cur[a + j] * Math.max(f, neck[j] ? round : bones[j].chain !== undefined ? wide : near); cur[a + j] -= w; cur[a + head] += w; }
 		// (lips that are still one skin are left as they are: a hard edge there would pull a sheet of skin across the open mouth)
 		if (jaw >= 0 && apart) {
 			const u = smooth(dot(sub(p, corner), gape) / (JL * CORNER)), both = cur[a + jaw] + cur[a + head];

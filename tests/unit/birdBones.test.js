@@ -153,6 +153,10 @@ describe('a skull without ears (bone.ball)', () => {
 		expect(nape).toBeGreaterThan(0.2); expect(nape).toBeLessThan(0.9);
 		expect(low).toBe(0);
 		expect(chest).toBeLessThan(0.1);
+		// over the neck's back a bone of the spine lets go over a long way: a head drawn back over a short hand-over folds the nape (a notch)
+		const spine = share(bones.map((b, i) => ({ ...b, chain: i })));
+		expect(spine[4]).toBeGreaterThan(0.5); expect(spine[4]).toBeLessThan(0.95);
+		expect(spine.slice(0, 4)).toEqual([crown, back, nape, low]);
 		// with ears to go by nothing changes: without the mark the head takes nothing it did not hold
 		expect(share(bones.map(({ ball, ...b }) => b))).toEqual([0, 0, 0, 0, 0]);
 	});

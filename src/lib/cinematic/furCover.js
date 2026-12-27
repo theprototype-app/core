@@ -166,7 +166,8 @@ export function furNodes({ T }, u, shells, skinned, field, face = false) {
 		const lay4 = attribute('aLay', 'vec4');
 		const M = place().toVar();
 		const R = (/** @type {any} */ v) => M.mul(vec4(v, 0)).xyz;
-		const h = float(instanceIndex).add(1).div(time.w).toVar();
+		const high = live('fuHigh');
+		const h = high.x.add(high.y.mul(float(instanceIndex))).toVar();
 		const root = M.mul(vec4(stand(positionGeometry, () => vertexIndex), 1)).xyz.toVar();
 		const up = normalize(R(attribute('aOut', 'vec3'))).toVar();
 		const lay = normalize(R(lay4.xyz).add(up.mul(1e-5))).toVar();

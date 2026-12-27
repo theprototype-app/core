@@ -12,6 +12,7 @@ import { drawnAsPrepared } from '../render/shadowBetween.js';
 import { arraysChanged } from '../arrayTick.js';
 import { fine, frameCount } from '../render/view.js';
 import { loading } from '../sceneLoader';
+import { skinLevelOf, skinListsOf } from '../lod.js';
 import { cinematicState } from '../cinematic/cinematicStore.js';
 import { filmMs, filming } from '../filmClock.js';
 import { hasWind, windRt } from '../wind/windField.js';
@@ -20,7 +21,7 @@ import { hairNumbers, HAIR_DEFAULTS } from '../hair/hairCore.js';
 import { reducedMotion } from '../motion.js';
 import { headFrame } from '../hair/hairStrands.js';
 import { REDUCED_LAYER } from '../overloadGuard.js';
-import { FUR_LEVELS, furAway, furGovernor, furPaint, furStart } from './furCore.js';
+import { FUR_LEVELS, furAway, furGovernor, furPaint, furStart, layersSeen } from './furCore.js';
 import { cornersOf } from './furParts.js';
 import { areaOf, facing, groundMap } from './coatCore.js';
 import { basisOf, buffersIn, growShared } from './furGrow.js';
@@ -301,10 +302,11 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			fuSpan: { value: grown?.tuft ?? 1 },
 			fuBy: { value: grown?.by ?? 1 },
 			fuPush: { value: new THREE.Vector4() },
-			fuTime: { value: new THREE.Vector4(0, 1, grass ? 1 : 0, Math.max(1, shells)) },
+			fuTime: { value: new THREE.Vector4(0, 1, grass ? 1 : 0, 0) },
 			fuFall: { value: new THREE.Vector3(0, -1, 0) },
 			fuTip: { value: new THREE.Vector4() },
 			fuCell: { value: 1 },
+			fuHigh: { value: new THREE.Vector4(1, 1, 0, 0) }, // of the undercoat: how high its first layer stands, how much further the next
 			...(field ? { fuMap: { value: field.map }, fuArea: { value: field.where }, fuEye: { value: field.eye }, fuBase: { value: field.base } } : {}),
 			...(moved ? { fuMoved: { value: moved.texture } } : {}),
 			fuBones: { value: skinned ? mesh.skeleton.boneTexture : null },
@@ -399,6 +401,28 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 				soft = { mesh, many };
 			}
 		}
+		/** the undercoat, and the triangles it draws at each level of its skin (lod.js) @type {any} */
+		let layered = null;
+		/** @type {any[] | null} */
+		let lists = null;
+		/** @type {{ start: number, count: number }[]} */
+		let ranges = [];
+		/** All lists of the skin in one, its own first: which part is drawn can then follow the skin within a picture */
+		function lighter() {
+			const now = skinned && layered && g.index ? skinListsOf(mesh, g) : null;
+			if (!now || now === lists) return; // while they are made anew the old ones are still right: another skin has another coat
+			lists = now;
+			const all = [g.index, ...now.map((x) => x.index)];
+			const joined = new g.index.array.constructor(all.reduce((n, x) => n + x.count, 0));
+			let at = 0;
+			ranges = all.map((x) => {
+				joined.set(x.array.subarray(0, x.count), at);
+				at += x.count;
+				return { start: at - x.count, count: x.count };
+			});
+			layered.geometry.setIndex(new THREE.BufferAttribute(joined, 1));
+			layered.geometry.setDrawRange(0, g.index.count);
+		}
 		if (shells && grown?.under) {
 			const geometry = new THREE.InstancedBufferGeometry();
 			geometry.setIndex(g.index);
@@ -412,7 +436,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 				geometry.setAttribute('fuWeight', g.attributes.skinWeight);
 			}
 			geometry.instanceCount = shells;
-			part(geometry, shellVertex, shellFragment, 'fur-shells', false);
+			layered = part(geometry, shellVertex, shellFragment, 'fur-shells', false);
 		}
 		if (!parts.length) return null;
 
@@ -421,6 +445,8 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		/** as it was before the film picture it draws now */
 		const start = { dt: 0, lag: new THREE.Vector3(), was: new THREE.Vector3() };
 		let shown = true;
+		/** metres of one unit of the coat's own space, and how many layers its undercoat drew last */
+		let [unit, seenLayers] = [1, shells];
 		const was = new THREE.Vector3();
 		const at = new THREE.Vector3();
 		/** the coat trails a body that moves: a soft spring on one push for all of it */
@@ -437,6 +463,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		 * for that moment (kitInstancing.js), and every copy would lose its coat. Is it BACK is asked while drawing too (tick), or its
 		 * first picture would be bald. */
 		function see() {
+			lighter();
 			if (cast === 'due') {
 				cast = 'yes';
 				markShadowsDirty('fur');
@@ -489,7 +516,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 				u.fuBones.value = mesh.skeleton.boneTexture;
 			}
 			moved?.follow(mesh.morphTargetInfluences);
-			const scale = pose();
+			const scale = (unit = pose());
 			at.copy(mid).applyMatrix4(whole);
 			if (!Number.isFinite(at.x + at.y + at.z) || !(scale > 1e-9)) return void (shown = false);
 			if (dt > 0 && dt < 0.25) {
@@ -568,9 +595,15 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 					if (under && !field && long <= 0) under.w = 0;
 					if (seen && under && !field) under.w = (shells ? 0.5 * deep : long * 0.08 /* no undercoat: there it would be dark spots */) * Math.min(1, Math.max(0, (u.fuForm.value.x * u.hsView.value.x) / far / 12 - 0.15));
 				} else {
-					// all layers or none: a layer less changes how high each one stands, which would show as a step
 					const high = camera.isOrthographicCamera ? 99 : (u.fuForm.value.x * u.hsView.value.x) / far;
-					m.geometry.instanceCount = seen && high > 1.5 ? shells : 0;
+					// pixels are counted by how deep it is in the picture, not how far: at the edge of the view that is less
+					const ahead = camera.isOrthographicCamera ? 1 : -q3.copy(ball.center).applyMatrix4(camera.matrixWorldInverse).z - ball.radius;
+					const layers = layersSeen((u.fuCell.value * ahead) / (unit * u.hsView.value.x), high * u.hsForm.value.z, shells, seenLayers);
+					seenLayers = layers.count;
+					u.fuHigh.value.set(layers.first, layers.step, 0, 0);
+					m.geometry.instanceCount = seen && high > 1.5 ? layers.count : 0;
+					const range = ranges[skinLevelOf(mesh)] ?? ranges[0];
+					if (range) m.geometry.setDrawRange(range.start, range.count);
 				}
 			};
 		for (const m of parts) if (m.castShadow) m.onAfterRender = () => {
@@ -582,11 +615,12 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		drawnAsPrepared(parts, (camera) => {
 			const meshes = soft ? [...parts, soft.mesh] : parts;
 			const counts = meshes.map((m) => m.geometry.instanceCount);
-			const was = [u.hsView.value.x, u.hsView.value.w, u.hsForm.value.w, u.fuForm.value.x, u.fuSoft.value, drawn, u.fuDeep.value, under?.w];
+			const was = [u.hsView.value.x, u.hsView.value.w, u.hsForm.value.w, u.fuForm.value.x, u.fuSoft.value, drawn, u.fuDeep.value, under?.w, u.fuHigh.value.x, u.fuHigh.value.y];
 			return () => {
 				meshes.forEach((m, i) => (m.geometry.instanceCount = counts[i]));
 				[u.hsView.value.x, u.hsView.value.w, u.hsForm.value.w, u.fuForm.value.x, u.fuSoft.value, drawn, u.fuDeep.value] = was;
 				if (under) under.w = was[7];
+				u.fuHigh.value.set(was[8], was[9], 0, 0);
 				field?.look(q3.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(m4.copy(whole).invert()));
 			};
 		});
@@ -621,7 +655,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			see,
 			write,
 			wear: (/** @type {any} */ skin) => void (under = grass ? null : skin),
-			debug: () => ({ strands: n, reach: long(now, pose()) * pose(), field: !!field, fringe: soft?.many ?? 0, drawn, shells, wet: u.hsWet.value, push: u.fuPush.value.toArray(), length: u.fuForm.value.x, width: u.hsForm.value.x, shown, skinned: !!skinned }),
+			debug: () => ({ strands: n, reach: long(now, pose()) * pose(), field: !!field, fringe: soft?.many ?? 0, drawn, shells, wet: u.hsWet.value, push: u.fuPush.value.toArray(), undercoat: layered ? (Math.min(layered.geometry.drawRange.count, layered.geometry.index?.count ?? 0) / 3) : 0, length: u.fuForm.value.x, width: u.hsForm.value.x, shown, skinned: !!skinned }),
 			dispose() {
 				for (const m of parts) {
 					m.removeFromParent();

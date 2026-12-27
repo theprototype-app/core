@@ -12,6 +12,8 @@
 //   6 one asset, one set of levels: a second mesh sharing the content reuses the cache
 //   7 the quality bias: a governor step pulls the switch distance in
 //   8 api.quality's shape (level, max, onChange -> off)
+//   9 an ANIMAL (a rigged mesh with fur): far away its skin and its undercoat draw a coarser list over the same points; near, between
+//     renders and with levels off it is whole, and nothing of it is in what is saved
 
 // Run: APP_URL=https://theprototype.app:5263/ npm run e2e -- lod
 const h = require('./helpers.cjs');
@@ -196,6 +198,47 @@ h.run(async () => {
 	h.check(mod.q.level === 0 && mod.q.max >= 9 && mod.q.hasOnChange && mod.off === 'function', '8.3 api.quality: level 0 (best), max ' + mod.q.max + ', onChange returns off()');
 	h.check(JSON.stringify(mod.changes) === '[2,0]', '8.4 api.quality.onChange heard the level move 2 then back to 0: ' + JSON.stringify(mod.changes));
 
+
+	// ---- 9 an animal far away ------------------------------------------------------------------
+	const full = await page.evaluate(() => {
+		const s = window.__tp.test.v1, { THREE } = s;
+		const g = new THREE.SphereGeometry(0.5, 96, 60), n = g.attributes.position.count;
+		g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(n * 4), 4));
+		g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Float32Array.from({ length: n * 4 }, (_, i) => (i % 4 ? 0 : 1)), 4));
+		const animal = new THREE.SkinnedMesh(g, new THREE.MeshStandardMaterial({ color: '#aa7744' })), bone = new THREE.Bone();
+		animal.add(bone);
+		animal.bind(new THREE.Skeleton([bone]));
+		bone.position.x = 40; // it is drawn where its bone is, not where the mesh is
+		animal.name = 'LOD animal';
+		animal.userData.fur = { length: 0.05 };
+		window.__lodt.read(s.objectsGroup).add(animal);
+		animal.updateMatrixWorld(true);
+		s.objectsGroup.update((x) => x);
+		s.lod.scanForLod();
+		return g.index.count / 3;
+	});
+	await h.eventually(() => lodOf('LOD animal'), (m) => !!m?.skin && m.levels?.length >= 3, '9.1 a rigged mesh gets levels', 20000);
+	const coat = () => page.evaluate(() => (window.__tp.test.v1.furRuntime?.furDebug?.().coats ?? []).find((c) => c.uuid === window.__lodt.mesh('LOD animal').uuid) ?? null);
+	await h.eventually(coat, (c) => c?.shells > 0 && c.undercoat > 0, '9.2 (premise) it has fur with an undercoat', 30000);
+	const see = (dist) =>
+		page.evaluate((dist) => {
+			const animal = window.__lodt.mesh('LOD animal'), own = animal.geometry, s = window.__tp.test.v1;
+			let drawn = null;
+			animal.onBeforeRender = (r, scene, cam, g) => (drawn ??= { tris: g.index.count / 3, same: g.attributes === own.attributes });
+			window.__lodt.renderFrom(dist, [40, 0, 0]);
+			animal.onBeforeRender = () => {};
+			const c = s.furRuntime.furDebug().coats.find((x) => x.uuid === animal.uuid);
+			return { ...drawn, undercoat: c.undercoat, whole: animal.geometry === own, level: s.lod.skinLevelOf(animal) };
+		}, dist);
+	const [close, distant] = [await see(0.9), await see(12)];
+	h.check(distant.tris < full * 0.3 && distant.same && distant.level > 0, '9.3 far away the skin draws a coarser list over its own points (' + distant.tris + ' of ' + full + ')');
+	h.check(distant.undercoat === distant.tris, '9.4 and its undercoat the same one (' + distant.undercoat + ')');
+	h.check(close.tris > distant.tris && close.undercoat === close.tris, '9.5 near it draws more (' + close.tris + ', undercoat ' + close.undercoat + ')');
+	h.check(close.whole && distant.whole, '9.6 between renders it is whole');
+	await page.evaluate(() => window.__tp.test.v1.lod.lodEnabled.set(false));
+	const flat = await see(12);
+	await page.evaluate(() => window.__tp.test.v1.lod.lodEnabled.set(true));
+	h.check(flat.tris === full && flat.undercoat === full, '9.7 COUNTERFACTUAL: levels off, both draw all of it (' + flat.tris + ', ' + flat.undercoat + ')');
 
 	h.check(h.pageErrors(A).length === 0, 'no page errors (' + JSON.stringify(h.pageErrors(A)) + ')');
 

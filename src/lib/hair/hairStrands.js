@@ -294,8 +294,10 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	// the short fine hairs that every hairline and parting has: most on the line itself, fewer to both sides of it
 	const growsFine = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => {
 		const i = inside(x, y, z);
-		if (i < -0.03 || i > 0.07) return i > 0.07 && fromParting(x, y, z) < 1.8 * chance(x, y, z, 2.3);
-		return chance(x, y, z, 2.3) < (i < 0 ? (1 + i / 0.03) ** 2 : 1 - i / 0.07);
+		// (where the hairline meets the parting the long hair falls away to both sides: more of them there, or it is a bare wedge)
+		const wedge = i > -0.02 && i < 0.22 ? Math.max(0, 1 - fromParting(x, y, z) / 7) * (1 - Math.max(0, i) / 0.22) : 0;
+		if (i < -0.03 || i > 0.07) return i > 0.07 && (fromParting(x, y, z) < 1.8 * chance(x, y, z, 2.3) || chance(x, y, z, 3.7) < wedge);
+		return chance(x, y, z, 2.3) < Math.max(i < 0 ? (1 + i / 0.03) ** 2 : 1 - i / 0.07, wedge);
 	};
 	const wanted = Math.max(200, Math.round((level.strands * (0.15 + 0.85 * hair.density) * (tier !== 'pc' && cutOf(hair) === 'curly' ? WAVY.curly.hairs : 1)) / share));
 	const roots = scatterRoots(surface, wanted, 7, grows);
@@ -327,7 +329,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 
 	// ---- what each strand is
 	const n = roots.count;
-	let fine = scatterRoots(surface, Math.round(wanted * 0.07), 11, growsFine);
+	let fine = scatterRoots(surface, Math.round(wanted * (tier === 'pc' ? 0.14 : 0.07)), 11, growsFine); // (a computer draws them soft and thin: twice as many)
 	// real short roots right up to a parting's middle, and a clipped nape's stubble, dense and ever shorter: each has its own try, both are small places
 	if (hair.comb === 'parted') fine = joinRoots(fine, scatterRoots(surface, Math.round(wanted * 0.02), 17, (x, y, z) => inside(x, y, z) > 0.03 && PARTING.short(fromParting(x, y, z), (k) => chance(x, y, z, k)), 250));
 	if (hair.comb === 'back')

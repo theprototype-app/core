@@ -224,9 +224,10 @@ registerParkHook(() => {
 	if (!lifted.length) return null;
 	return () => {
 		for (const [t, v, c] of lifted) {
-			const r = recs.get(t);
+			// a save holds this for many frames: what a tick wrote (or let go of) since is newer (see pressNodes.js);
 			// handed back while the save held it (its node stopped): the authored values stay, the driven ones are not put back
-			if (!r) continue;
+			const r = recs.get(t);
+			if (!r || r.written !== v || r.writtenColor !== c) continue;
 			if (t.isLight) {
 				t.intensity = v;
 				t.color.setHex(c);

@@ -47,6 +47,7 @@
 	import {
 		TOUCH_STICK_RADIUS,
 		TOUCH_TAP_SLOP,
+		leftTap,
 		touchMove,
 		touchSticks,
 		pushTouchLook,
@@ -169,7 +170,7 @@
 	const stickItem = $derived(layout.items.stick);
 	const stickRadius = $derived((stickItem?.size ?? TOUCH_STICK_RADIUS * 2) / 2);
 
-	/** @type {{id: number, ox: number, oy: number} | null} */
+	/** @type {{id: number, ox: number, oy: number, x: number, y: number, t: number, travel: number, base: boolean} | null} */
 	let moveTouch = null;
 	/** @type {{id: number, x: number, y: number, t: number, travel: number} | null} */
 	let lookTouch = null;
@@ -296,7 +297,7 @@
 			// else in the half the stick floats to the thumb (W4's behaviour)
 			const ox = nearBase ? stickItem.x * viewW : event.clientX;
 			const oy = nearBase ? stickItem.y * viewH : event.clientY;
-			moveTouch = { id: event.pointerId, ox, oy };
+			moveTouch = { id: event.pointerId, ox, oy, x: event.clientX, y: event.clientY, t: event.timeStamp, travel: 0, base: !!nearBase };
 			if (nearBase) touchMove.set(stickAxes(event.clientX - ox, event.clientY - oy, stickRadius));
 			touchSticks.update((s) => ({ ...s, move: { ox, oy, x: event.clientX, y: event.clientY } }));
 		} else if (lookLive) {
@@ -311,6 +312,9 @@
 		if (moveTouch && event.pointerId === moveTouch.id) {
 			const axes = stickAxes(event.clientX - moveTouch.ox, event.clientY - moveTouch.oy, stickRadius);
 			touchMove.set(axes);
+			moveTouch.travel += Math.hypot(event.clientX - moveTouch.x, event.clientY - moveTouch.y);
+			moveTouch.x = event.clientX;
+			moveTouch.y = event.clientY;
 			const { ox, oy } = moveTouch;
 			touchSticks.update((s) => ({ ...s, move: { ox, oy, x: event.clientX, y: event.clientY } }));
 			return;
@@ -336,10 +340,10 @@
 	 * twin-Escape lesson), and it is exactly what playInteract itself does to
 	 * PointerLockControls over the wheel.
 	 *
-	 * What is claimed: every left-half gesture (the movement pad is not a trigger), and a
-	 * right-half gesture that TRAVELLED. What is not: a still tap on the right, which
+	 * What is claimed: a gesture that TRAVELLED, on either half, everything on the drawn stick,
+	 * and a thumb that rested on the left (leftTap). What is not: a still tap, which
 	 * falls through to playInteract and fires the object click — tap to interact, drag to
-	 * look, which is the convention a player already has in their thumbs. A button's
+	 * walk or look, which is the convention a player already has in their thumbs. A button's
 	 * release is the button's alone (stopped, like its press).
 	 * @param {PointerEvent} event
 	 */
@@ -357,10 +361,11 @@
 			return;
 		}
 		if (moveTouch && event.pointerId === moveTouch.id) {
+			const tapped = leftTap(moveTouch, event.timeStamp);
 			moveTouch = null;
 			touchMove.set({ x: 0, y: 0 });
 			touchSticks.update((s) => ({ ...s, move: null }));
-			event.preventDefault();
+			if (!tapped) event.preventDefault();
 			return;
 		}
 		if (lookTouch && event.pointerId === lookTouch.id) {

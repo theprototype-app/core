@@ -20,7 +20,7 @@ import { resolveTouchControls, touchDeclarations } from './touchActions';
 
 export const touchSpec = derived(
 	[touchDeclarations, leftBehindModules, charControl, flowGraphs, scenePlay],
-	([$declared, $left, $control, $graphs]) => {
+	([$declared, $left, $control, $graphs, $play]) => {
 		/** @type {string[]} */
 		const keyCodes = [];
 		for (const graph of Object.values($graphs ?? {}))
@@ -34,7 +34,8 @@ export const touchSpec = derived(
 			fly: !control || control.mode === 'fly',
 			// 37 R24: flying is opt-in per game — the Up/Down buttons only when the rules allow it
 			canFly: resolvePlaySettings(get(globalScene)).locomotion.fly === true,
-			keyCodes
+			keyCodes,
+			walkStick: $play.walkStick !== false
 		});
 	}
 );

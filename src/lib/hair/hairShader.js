@@ -1206,6 +1206,13 @@ void hsStrand() {
 	float bent = 0.3 + 0.25 * t * t + fallen * (0.2 + 0.45 * t); // a fallen spike is long enough
 	pull *= 1.0 - 0.7 * stubble;
 	pull *= 1.0 - 0.4 * (1.0 - hsWet) * (1.0 - firm) * (1.0 - smoothstep(0.3, 0.65, reach / hsTall)); // dry short hair hardly gathers: its tufts lay on a crown like shingles
+#ifdef HS_APART
+#define veil 0.0
+#else
+	// soaked and long, the bed hangs as a curtain behind the locks: drawn into them with the rest, one saw through between two of them. Its tips go with their lock, or wet ends are a brush
+	float veil = bed ? soak * smoothstep(0.3, 0.65, reach / hsTall) * (1.0 - 0.7 * smoothstep(0.55, 1.0, t)) : 0.0;
+	pull *= 1.0 - 0.9 * veil;
+#endif
 	pull *= mix(1.0, min(1.0, bent * reach / max(length(lock), 1e-5)), soak);
 	pull *= 1.0 - 0.45 * smoothstep(0.7, 1.0, t) * (1.0 - hsWet) * (1.0 - firm); // dry, a lock opens again at its end
 	// thick where they leave the head, one point at the end, and none of them hangs quite straight
@@ -1213,7 +1220,9 @@ void hsStrand() {
 	// Short soaked hair: toLock already takes it to the middle of its lock. Drawn in twice it met halfway and came out on the other side, a
 	// fan with a waist. What is left of its own place shrinks to nothing at the tip, once: one narrow bundle, one point
 	float bundle = max(fallen, soak * (1.0 - smoothstep(0.3, 0.7, reach / hsTall))) * thinned;
+	vec3 loose1 = off;
 	off *= mix(drawn, max(pull + (1.0 - pull) * (1.0 - smoothstep(0.0, 1.0, t)), 1.0 - bent * reach / max(length(off), 1e-5)), bundle);
+	off = mix(off, loose1, veil);
 	vec3 p = start + way0 + off + toLock * pull + up * puff * (1.0 - exp(-5.0 * t)) * (1.0 - 0.35 * t);
 	// no two spikes stand alike
 	p += (M * vec3(sin(aRand.y * 91.0), 0.4 * sin(aRand.y * 57.0), cos(aRand.y * 91.0))) / max(length(M[0]), 1e-5) * reach * 0.36 * t * (0.55 + 0.6 * t) * firm;
@@ -1232,6 +1241,7 @@ void hsStrand() {
 		float round1 = hsTurnTo(mine, theirs) * hsSplit, bend1 = (round1 + 0.9 * hsSplit * hsTurnTo(p.xz - hsRound.xz, hsCell(k, hsGuide.x).xz - hsRound.xz)) * join, // (and to the middle of its own lock)
 			 c1 = cos(bend1), s1 = sin(bend1);
 		over *= 1.0 - hsSplit;
+		join *= 1.0 - veil;
 		join *= min(1.0, (hsThread > 2.5 ? mix(0.3, 0.15, hsWet) : mix(0.3, 0.6, fallen) + 0.3 * swept) * reach / max(length(over), 1e-5)); // short hair does not reach (a crop's bent sideways into a shelf on the forehead)
 		p += over * join + up * length(over) * 0.3 * join * (1.0 - 0.9 * smoothstep(0.45, 0.8, t)); // round the head, not through it
 		vec2 at1 = p.xz - hsRound.xz;

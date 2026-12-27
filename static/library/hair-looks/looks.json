@@ -6,7 +6,7 @@
 		{ "id": "rose-gold", "label": "Rose gold", "colours": "all #8f5e50 #dba592 #f7d3c2" },
 		{ "id": "smoky-silver", "label": "Smoky silver", "colours": "all #2b2c30 #8f9296 #e8e8e6" },
 		{ "id": "bright-front", "label": "Bright front", "colours": "all #4a2e1d #5b3a24; front #e6c996 90%" },
-		{ "id": "peekaboo", "label": "Peekaboo teal", "colours": "all #1b1412 #241a18; inside #19b5b0" },
+		{ "id": "peekaboo", "label": "Peekaboo teal", "colours": "all #14161b #1a1d23; inside #19b5b0" },
 		{ "id": "two-halves", "label": "Two halves", "colours": "all #e9dcc0; left #17161a" },
 		{ "id": "pink-dip", "label": "Pink dip", "colours": "all #b58d58 #e0c592; tips #e6397c" },
 		{ "id": "mermaid", "label": "Mermaid", "colours": "all #1f4e79 #19a7a0 #7fd8b0" },

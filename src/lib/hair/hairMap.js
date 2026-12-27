@@ -209,7 +209,7 @@ const REGION = {
 	front: (w) => smooth(0.38, 0.66, w[2]),
 	/** the locks beside the face. Less near the roots over the top, or from the front it was a blonde with a brown back; further down that hair hangs among
 	 * them, and brown there it cut them in two in wind. (Not even: half a colour in linear light looks like nearly all of it, the edge had no dark tones) */
-	face: (w, t) => smooth(-0.22, 0.36, w[2] - 0.38 * smooth(0.4, 0.88, w[1]) * (1 - smooth(0.12, 0.42, t))) ** 1.4,
+	face: (w, t) => smooth(-0.22, 0.36, w[2] - 0.26 * smooth(0.4, 0.88, w[1]) * (1 - smooth(0, 0.7, t))) ** 1.4,
 	back: (w) => smooth(0.05, 0.35, -w[2]),
 	/** painted by hand onto the lengths: few tresses near the root, more and more of them to the tips, so each starts at a height of its own */
 	lengths: (_, t) => clamp((t - 0.12) / 0.8) ** 0.7

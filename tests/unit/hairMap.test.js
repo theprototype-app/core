@@ -160,7 +160,10 @@ describe('a region by name', () => {
 		expect(much(0)).toBeGreaterThan(30);
 		expect(much(0)).toBeLessThan(130);
 		expect(much(-0.3)).toBe(0);
-		expect(much(0.25, 0.85, 'hand', 0)).toBeLessThan(40); // (the crown stays nearly as it was)
+		expect(much(0.25, 0.85, 'hand', 0)).toBeLessThan(110); // (the crown keeps most of its own colour)
+		// it lets go of the crown bit by bit down the hair: all at one height it was a dark block over the light lock
+		const down = [0, 0.15, 0.3, 0.45, 0.6, 0.75].map((t) => much(0.25, 0.85, 'hand', t));
+		down.slice(1).forEach((v, i) => (expect(v).toBeGreaterThanOrEqual(down[i]), expect(v - down[i]).toBeLessThan(60)));
 		expect(much(0.25, 0.85, 'hand', 0.6)).toBeGreaterThan(180); // (what hangs down from it does not)
 		expect(much(0.42, 0.2, 'lights')).toBeGreaterThan(140);
 		expect(much(0.05, 0.2, 'lights')).toBe(0);

@@ -539,7 +539,7 @@ function clipList(fit, scale) {
 	return [
 		idle(M),
 		gait(M, 'Walk', { hold: 1, up: 0.75, time: 0.47, reach: 0.5, lift: 0.24, fold: 0.8, duty: 0.62, lean: 0.03, bob: 0.03, sway: 0.09 }),
-		gait(M, 'Run', { time: 0.36, hold: 0.15, reach: 0.92, lift: 0.38, quick: 0.6, off: 0.55, duty: 0.44, lean: 0.22, bob: 0.12, up: 0.75, fold: 0.7, low: 2.76, sway: 0.05, roll: 0.075 }),
+		gait(M, 'Run', { time: 0.36, hold: 0.15, reach: 0.84, lift: 0.22, quick: 0.8, off: 0.55, duty: 0.44, lean: 0.2, bob: 0.1, up: 0.9, fold: 0.9, low: 2.76, sway: 0.05, roll: 0.075 }),
 		takeOff(fit, time), fly(M, time), glide(M), land(fit), peck(M)
 	];
 }

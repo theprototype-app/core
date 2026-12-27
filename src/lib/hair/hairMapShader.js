@@ -104,7 +104,7 @@ vec4 hsHand(float t, float brief, bool forehead) {
 	// a tress: a whole lock, a quarter of one (the side of its middle it grows on), or a few hairs
 	vec3 side1 = step(vec3(0.0), aLock.xyz);
 	float luck = fract(aRand.y * 5.37 + (hsMapAt.x > 3.5 ? 0.0 : dot(side1, vec3(0.31, 0.47, 0.23)) + (hsMapAt.x > 2.5 ? 0.0 : 3.7 * aRand.x)));
-	vec4 c = hmAll(hsMap, way, forehead ? 0.3 * t : t, hsMapAt.z, hsMapAt.x, luck, hmLow(way, aRand.w < 0.42 && aBlend.z > 0.6 ? 1.0 : 0.0, t));
+	vec4 c = hmAll(hsMap, way, forehead ? 0.3 * t : t, hsMapAt.z, hsMapAt.x, luck, hmLow(way, aRand.w < 0.42 && aBlend.z > 0.6 ? 1.0 - brief : 0.0, t)); // (short hair covers nothing: there it is the nape, as on the clipped skin)
 	// where it is thin some hairs take more of it than others: all alike, teal over brown was one grey
 	c *= 1.0 + 1.4 * (1.0 - c.a) * (fract(aRand.x * 7.7 + aRand.z * 3.1) - 0.5) * min(1.0, 4.0 * c.a);
 	// blue, teal and green differ less from hair to hair by their pigment than brown does (hsPigment), and were one flat sheet: some hairs and locks are deeper

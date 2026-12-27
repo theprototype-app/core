@@ -963,7 +963,7 @@ float hsHash(float x) {
 #else
 #define hsGuide aGuide
 #endif
-uniform float hsTips; // soaked, 1 = the fringe draws all of a hairline's hairs, 2 = and the ends of the others (short hair); the coat leaves them out
+uniform float hsTips; // (under 0: dry too) soaked, 1 = the fringe draws all of a hairline's hairs, 2 = and the ends of the others (short hair); the coat leaves them out
 uniform float hsSoft; // 1 = the fringe draws the loose and the fine hairs, 2 = and the last of every tip (spikes, curls)
 uniform sampler2D hsTex;
 uniform vec4 hsForm; // width, volume, curl radius, turns
@@ -987,6 +987,7 @@ uniform vec4 hsCut; // how much of a hair's end thins out, the shortest of a loc
 uniform float hsWet;
 uniform float hsThread; // 1 = a soaked lock's shine is a smooth thread (crop, spikes, long), 0 = as a bob and curls have it
 vec3 hsP, hsT, hsN;
+#define HS_OUTER 0.6 // hairFringe.js OUTER
 int hsAtRow; // which of its guide's places this corner is at
 float hsLong; // how much of the line a hair takes: on a short lock the line is a dash
 float hsX; // where a hair lies across its lock
@@ -1513,7 +1514,13 @@ void hsStrand() {
 #endif
 	hsGone = stay <= 0.0;
 	bool whole1st = edge < 0.98; // skin is all round it
-	float handed = (whole1st ? min(hsTips, 1.0) : max(0.0, hsTips - 1.0)) * smoothstep(0.3, 0.7, soak);
+	float handed = (whole1st ? min(abs(hsTips), 1.0) : max(0.0, abs(hsTips) - 1.0)) * smoothstep(0.3, 0.7, soak);
+#ifndef HS_APART
+	bool ours1 = whole1st && edge < HS_OUTER && aRand.w >= 0.3 && hsTips < 0.0, near1 = ours1 && hsWet <= 0.3; // (dry the outer rows only, and only where they come up: all of it cost a millisecond)
+	if (ours1) handed = max(handed, min(-hsTips, 1.0)); // (under 0) a bob's and long hair's hairline is soft dry too: solid, a hair thinner than a pixel is a row of dots
+#else
+	const bool near1 = false;
+#endif
 	// at a hairline its first piece is a point, from no width at all: the picture's own samples do the rest (half see-through roots cost a quarter of
 	// the whole head). Not at a parting: there it leaves a bald strip
 	float solid1 = width;
@@ -1549,20 +1556,28 @@ void hsStrand() {
 		ends = loose ? 1.0 : min(1.0, ends * (mix(1.0, 0.94, max(0.0, hsSoft - 1.0)) + 0.14 * hsHash(slot + 9.0)));
 	}
 	float solid = width, shows = 1.0 - 0.9 * hsF;
+	if (near1) { // dry, see-through is enough: thinned and paled as the solid ones are too, the forehead was bare
+		float dry1 = 1.0 - smoothstep(0.0, 0.3, hsWet);
+		solid = mix(solid, 1.6 * mix(solid, solid1 * smoothstep(0.0, 0.14, gone / hsTall), 0.65), dry1);
+		shows = mix(shows, 1.0 - 0.4 * hsF, dry1);
+	}
 	float thick = hsForm.x * (fine ? 0.6 HS_S(+ sleek * (0.3 - 0.22 * aGuide.w)) : 0.34) * mix(1.0, 0.45, smoothstep(ends * 0.7, ends, t));
 	width = 2.0 * max(thick, pixel); // it fades out to both sides, so this wide it covers as much as before
 	hsC = clamp(2.0 * thick / width, 0.0, 1.0) * (fine ? smoothstep(0.0, 0.3, t) : 1.0) * stay * (1.0 - smoothstep(ends * 0.96, ends, t)) HS_S(* topped); // short: a long faint end takes the colour of what is behind it
 	if (!fine && !loose && !(copy && whole1st)) hsC *= smoothstep(piece, piece + 0.15 * hsView.y, float(k)); // it comes out of the coat
 	if (copy) {
 		width = 2.0 * max(solid, pixel);
-		hsC = 2.0 * solid / width * shows * handed * (whole1st ? 1.0 : smoothstep(piece, piece + 0.15 * hsView.y, float(k)));
+		if (near1) handed *= 1.0 - smoothstep(0.2, 0.32, float(k) / hsView.y);
+		if (near1 && float(k) > 0.36 * hsView.y) width = 0.0;
+		hsC = 2.0 * solid / max(width, 1e-6) * shows * handed * (whole1st ? 1.0 : smoothstep(piece, piece + 0.15 * hsView.y, float(k)));
 		if (first || handed <= 0.0) hsGone = true;
 	}
 	hsF = 0.0; // the skin shows through by itself
 #else
 	if (hsSoft > 0.5 && (fine || loose)) hsGone = true;
 	if (!first && handed > 0.0) {
-		if (whole1st) hsGone = hsGone || handed > 0.5;
+		if (near1) width *= handed > 0.5 ? smoothstep(0.18, 0.28, float(k) / hsView.y) : 1.0;
+		else if (whole1st) hsGone = hsGone || handed > 0.5;
 		else if (float(k) > mix(1.01, 0.7, handed) * hsView.y) width = 0.0;
 	}
 	// whatever made it thinner than a pixel (a root, a hairline): with four samples that is a row of dots. It stays a pixel and a half wide (at one pixel a flat-lying hair was still a
@@ -1578,6 +1593,7 @@ void hsStrand() {
 		hsF = max(hsF, 0.9 * (1.0 - width / max(least2, 1e-6)));
 		width = max(width, least2);
 	}
+	if (near1) hsF *= 1.0 - smoothstep(0.15, 0.28, float(k) / hsView.y); // further on there is hair behind it: in the skin's colour it was a grey streak through coloured hair
 #endif
 	// the line and its sheen are a sixth of their lock wide, 2.5 to 7 pixels, thinner to both ends. A short one is thinner: on a forehead it was a stub
 	float gain = 1.0;

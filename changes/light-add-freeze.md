@@ -1,0 +1,1 @@
+- **Adding a light no longer stops the picture:** in a scene with hair or fur a new light froze the view for a second or more. The light is now prepared beside the drawing and appears a moment later; its marker, selection and settings are there at once.

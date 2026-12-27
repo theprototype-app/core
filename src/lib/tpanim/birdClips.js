@@ -212,18 +212,29 @@ function resolve(fit, pose) {
 		const a3 = seg[2].a + (f.tarsus ?? 0), fx = paw.x + (f.x ?? 0), drop = h.y - paw.y - (f.y ?? 0);
 		// the hips swing over the feet, the legs lean the other way: a foot never slides sideways
 		// (seen from the front: from the hip the foot is `wide` out at rest and has to be `to` out now, at the same height)
-		const wide = paw.z - J['LegUpper' + s].p.z, to = clamp(paw.z - h.z, -0.6 * M.H, 0.6 * M.H), long = Math.sqrt(max(1e-12, drop * drop + to * to - wide * wide));
+		const wide = paw.z - J['LegUpper' + s].p.z, own = clamp(paw.z - h.z, -0.6 * M.H, 0.6 * M.H), to = own + (0.6 * wide - own) * (f.hang ?? 0), long = Math.sqrt(max(1e-12, drop * drop + to * to - wide * wide));
 		const leanTo = qx(atan2(wide, long) - atan2(to, drop)), fy = h.y - long;
 		const hx = fx - seg[2].l * cos(a3) - h.x, hy = fy - seg[2].l * sin(a3) - h.y;
 		const far = hypot(hx, hy), d = clamp(far, abs(seg[0].l - seg[1].l) * 1.02 + 1e-9, (seg[0].l + seg[1].l) * 0.999);
 		miss = max(miss, abs(far - d));
 		const base = atan2(hy, hx), bend = acos(clamp((seg[0].l ** 2 + d * d - seg[1].l ** 2) / (2 * seg[0].l * d), -1, 1));
 		// the knee points forward
-		const a1 = cos(base + bend) > cos(base - bend) ? base + bend : base - bend;
-		const a2 = atan2(d * sin(base) - seg[0].l * sin(a1), d * cos(base) - seg[0].l * cos(a1));
+		let a1 = cos(base + bend) > cos(base - bend) ? base + bend : base - bend, a2 = atan2(d * sin(base) - seg[0].l * sin(a1), d * cos(base) - seg[0].l * cos(a1)), a4 = a3;
+		// a bird's thigh lies in its feathers and hardly swings: from `rest` it goes only `swing` of the way, shank and foot make up for it (the toes come out at the same place)
+		if ((f.swing ?? 1) < 1) {
+			const rest = seg[0].a + (f.rest ?? 0), tx = fx - h.x, ty = -long, to3 = (/** @type {number} */ k) => { const t = rest + (a1 - rest) * k; return [tx - seg[0].l * cos(t), ty - seg[0].l * sin(t), t]; };
+			let lo = f.swing, hi = 1;
+			const most = (seg[1].l + seg[2].l) * 0.985, ok = (/** @type {number} */ k) => { const [x, y] = to3(k); return hypot(x, y) <= most; };
+			if (ok(lo)) hi = lo;
+			else for (let i = 0; i < 20; i++) { const m = (lo + hi) / 2; if (ok(m)) hi = m; else lo = m; }
+			const [x, y, t] = to3(hi), e = max(hypot(x, y), abs(seg[1].l - seg[2].l) * 1.02 + 1e-9), way = atan2(y, x), open = acos(clamp((seg[1].l ** 2 + e * e - seg[2].l ** 2) / (2 * seg[1].l * e), -1, 1));
+			a1 = t;
+			a2 = way - open; // the ankle points backward
+			a4 = atan2(y - seg[1].l * sin(a2), x - seg[1].l * cos(a2));
+		}
 		world['LegUpper' + s] = leanTo.clone().multiply(qz(a1 - seg[0].a));
 		world['LegLower' + s] = leanTo.clone().multiply(qz(a2 - seg[1].a));
-		world['LegFoot' + s] = leanTo.clone().multiply(qz(a3 - seg[2].a));
+		world['LegFoot' + s] = leanTo.clone().multiply(qz(a4 - seg[2].a));
 		world['LegToe' + s] = qz(f.toe ?? 0);
 	}
 	for (const n of order) T[n] = world[n] ?? (J[n].from ? T[J[n].from].clone().multiply(pose.loc?.[n] ?? new Quaternion()) : root.clone());
@@ -287,6 +298,15 @@ function tuck(loc, k = 1) {
 	both(loc, 'LegLower', qz(-0.9 * k));
 	both(loc, 'LegFoot', qz(-0.5 * k));
 	both(loc, 'LegToe', qz(-1.4 * k));
+}
+
+/** the legs hang back, nearly straight, as they left the ground (k = 0), and are drawn up under the tail (k = 1) */
+function trail(loc, k) {
+	const at = (a, b) => qz(a + (b - a) * k);
+	both(loc, 'LegUpper', at(-0.35, -0.5));
+	both(loc, 'LegLower', at(-0.25, -0.9));
+	both(loc, 'LegFoot', at(-0.6, -0.5));
+	both(loc, 'LegToe', qz(-1.4));
 }
 
 /** standing as at rest, wings laid along the body */
@@ -361,18 +381,19 @@ function step(u, duty, reach, lift, fold, quick = 1.5, off = 0, toe = 0) {
 	}
 	const k = (u - duty) / (1 - duty), e = ease(k), o = rolled(off * (1 - ramp(k, 0, 0.35)));
 	// in the air: drawn up and folded, toes shut, then reached forward and opened
-	return { x: reach * (-0.5 + e) + o.x, y: lift * sin(Math.PI * k) ** quick + o.y, tarsus: -0.175 + 0.35 * e - fold * sin(Math.PI * k), toe: -0.7 * sin(Math.PI * min(1, k * 1.3)) + o.toe + 0.45 * off * ramp(k, 0.75, 1) };
+	return { x: reach * (-0.5 + e) + o.x, y: lift * sin(Math.PI * k) ** quick + o.y, tarsus: -0.175 + 0.35 * e - fold * sin(Math.PI * k), hang: sin(Math.PI * k) ** 2, toe: -0.75 * sin(Math.PI * min(1, k * 1.15)) ** 0.7 + o.toe + 0.45 * off * ramp(k, 0.75, 1) };
 }
 
 /** the share of a step in which a walking bird's head stands still over the ground */
 const HOLD = 0.6;
-function gait(M, name, { time, reach, lift, duty, lean, bob, low = 0.6, fold = 0.5, quick, off = 0, sway, up = 0, hold = 0, roll = 0 }) {
+function gait(M, name, { time, reach, lift, duty, lean, bob, low = 0.6, fold = 0.5, quick, off = 0, sway, up = 0, hold = 0, roll = 0, swing = 1, rest = 0, behind = 0, high = 0 }) {
 	return { name, seconds: time, fps: 60, loop: true, reach, duty, fn: (u) => {
 		const p = stand(M), two = TAU * 2 * u;
 		p.feet.L = step(u, duty, reach * M.H, lift * M.H, fold, quick, off, M.toe);
 		p.feet.R = step((u + 0.5) % 1, duty, reach * M.H, lift * M.H, fold, quick, off, M.toe);
+		for (const s of SIDE) Object.assign(p.feet[s], { swing, rest, x: p.feet[s].x - behind * M.H });
 		// walking: lowest as the weight comes onto a foot, highest over it. Running: lowest over the foot, highest with both off the ground
-		p.move.y = -M.H * (0.03 + bob * (1 + cos(two - low)) / 2);
+		p.move.y = -M.H * (0.03 - high + bob * (1 + cos(two - low)) / 2);
 		p.root = qz(-lean + 0.02 * sin(two)).multiply(qx(roll * sin(TAU * (u - 0.05))));
 		tall(p, M, up); // the body rolls as one: a twist in the spine would open a gap beside the shut wings
 		// over the foot that carries it
@@ -451,7 +472,7 @@ function takeOff(fit, time) {
 		// up and off, feet and all, before the legs trail back: or the feet slide
 		const rise = 6 * M.H * max(0, s - LEAVE + 0.03);
 		p.move.y = -0.42 * M.H * down + rise;
-		p.feet.L = p.feet.R = { y: rise, tarsus: 0.3 * down }; // the ankle folds too
+		p.feet.L = p.feet.R = { y: rise + 0.35 * M.H * ramp(s, LEAVE, LEAVE + 0.1), x: -0.7 * M.H * ramp(s, LEAVE + 0.02, LEAVE + 0.14), tarsus: 0.3 * down - 0.5 * ramp(s, LEAVE, LEAVE + 0.12), toe: -0.9 * ramp(s, LEAVE + 0.01, LEAVE + 0.09) }; // the ankle folds too
 		tall(p, M, 1, ramp(s, LEAVE - 0.14, LEAVE - 0.02));
 		p.root = qz(BREAST - 0.3 * down + (0.3 - BREAST) * ramp(s, 0.2, LEAVE));
 		head(p.loc, M, { pitch: -BREAST + 0.35 * down - (0.3 - BREAST) * ramp(s, 0.2, LEAVE) });
@@ -459,12 +480,12 @@ function takeOff(fit, time) {
 		p.fan = FAN + (1 - FAN) * open;
 		tail(p.loc, M, 0.3 * down);
 		// off the ground: from there the beat takes over, wider at first, the body 35 degrees nose up and levelling as it climbs
-		const off = ramp(s, LEAVE - 0.0, LEAVE + 0.16), level = ramp(s, LEAVE + time * 0.8, top), steep = 0.5 * (1 - level);
+		const off = ramp(s, LEAVE - 0.0, LEAVE + 0.16), level = ramp(s, LEAVE + time * 0.8, top), steep = 0.3 * (1 - level);
 		const b = beat(M, (max(0, s - LEAVE + EARLY) / time) % 1, 1.25 - 0.25 * level);
 		b.root = b.root.multiply(qz(steep));
 		head(b.loc, M, { pitch: -0.1 - steep });
 		// the legs trail straight at first and are drawn up under the tail within the first beat
-		tuck(b.loc, ramp(s, LEAVE, LEAVE + 0.19));
+		trail(b.loc, ramp(s, LEAVE + 0.16, LEAVE + 0.16 + time));
 		// (it springs up at once: a slow start would drag the feet along the ground)
 		b.move.y -= air(M) * (1 - clamp((s - LEAVE + 0.05) / (top - LEAVE + 0.05), 0, 1)) ** 2;
 		const beats = ramp(s, LEAVE - EARLY - 0.03, LEAVE - EARLY + 0.05);
@@ -537,8 +558,8 @@ function clipList(fit, scale) {
 	const { M } = fit, time = beatTime(M.span * scale);
 	return [
 		idle(M),
-		gait(M, 'Walk', { hold: 1, up: 0.75, time: 0.47, reach: 0.5, lift: 0.24, fold: 0.8, duty: 0.62, lean: 0.03, bob: 0.03, sway: 0.09, roll: 0.06 }),
-		gait(M, 'Run', { time: 0.36, hold: 0.15, reach: 0.84, lift: 0.22, quick: 0.8, off: 0.55, duty: 0.44, lean: 0.2, bob: 0.1, up: 0.9, fold: 0.9, low: 2.76, sway: 0.05, roll: 0.075 }),
+		gait(M, 'Walk', { hold: 1, up: 0.75, time: 0.8, reach: 0.52, lift: 0.22, fold: 0.7, duty: 0.62, lean: 0.03, bob: 0.03, sway: 0.045, roll: 0.04 }),
+		gait(M, 'Run', { time: 0.36, hold: 0.15, reach: 0.9, lift: 0.32, quick: 0.8, off: 0.55, duty: 0.34, lean: 0.2, bob: 0.12, up: 0.9, fold: 0.75, low: 2.14, sway: 0.035, roll: 0.06, swing: 0.45, rest: -0.15, behind: 0.2, high: 0.08 }),
 		takeOff(fit, time), fly(M, time), glide(M), land(fit), peck(M)
 	];
 }

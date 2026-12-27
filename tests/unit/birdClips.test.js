@@ -203,7 +203,8 @@ describe('how it moves', () => {
 		for (const s of ['L', 'R']) {
 			for (const [n, i] of [['Idle', 0], ['Peck', 0], ['TakeOff', 0], ['Land', clip('Land').tracks[0].times.length - 1]]) expect(foot(n, i, s).distanceTo(rest[row('LegToe' + s)])).toBeLessThan(fit.M.H * 0.01);
 			// nor does it slide sideways as the weight goes over (Idle) or the body sways (Walk)
-			for (const n of ['Idle', 'Walk']) for (let i = 0; i < clip(n).tracks[0].times.length; i++) expect(Math.abs(foot(n, i, s).z - rest[row('LegToe' + s)].z)).toBeLessThan(fit.M.H * 0.01);
+			// (a foot in the air swings in under the body)
+			for (const n of ['Idle', 'Walk']) for (let i = 0; i < clip(n).tracks[0].times.length; i++) if (foot(n, i, s).y < rest[row('LegToe' + s)].y + fit.M.H * 0.002) expect(Math.abs(foot(n, i, s).z - rest[row('LegToe' + s)].z)).toBeLessThan(fit.M.H * 0.01);
 			const knee = (P) => P[row('LegUpper' + s)].distanceTo(P[row('LegFoot' + s)]), full = fit.M.legs[s].seg[0].l + fit.M.legs[s].seg[1].l;
 			expect(knee(posed(rows, clip('Idle'), 0).P)).toBeGreaterThan(knee(rest));
 			expect(knee(posed(rows, clip('Idle'), 0).P)).toBeLessThan(full * 1.01);

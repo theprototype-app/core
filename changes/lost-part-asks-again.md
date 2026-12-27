@@ -1,0 +1,1 @@
+- **A short network drop is no longer taken for a new version.** A style file lost on the way is now asked for a second time, as a code file already was, so the part of the app you just opened still shows. The card "A new version is ready" no longer appears, and the page no longer reloads by itself, only because the network is off.

@@ -12,6 +12,7 @@
 // the install path, whose own card the person answers every time.
 import { get } from 'svelte/store';
 import { whileAsking } from '../askWait.js';
+import { onRevoked } from '../tabRevokes.js';
 import { noteOthersText } from '../sandbox/madeHere.js';
 import { libraryProvider, getKitProposer } from '../cloudHooks.js';
 import { connectorState, libraryQuestion, libraryGrantRows, setLibraryRevoker } from '../connector/connectorStore.js';
@@ -313,10 +314,12 @@ function publishRows() {
 }
 
 // the person's Revoke (one row, or every row): that app asks again
-setLibraryRevoker((key) => {
+const takeBack = (/** @type {string | undefined} */ key) => {
 	consent.revoke(key);
 	publishRows();
-});
+};
+setLibraryRevoker(takeBack);
+onRevoked('library', (what) => takeBack(what?.key));
 
 /** tests: forget every answer, budget and open question */
 export function libraryAiResetForTest() {

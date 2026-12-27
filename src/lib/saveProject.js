@@ -123,7 +123,7 @@ let pendingOwn = null;
  * A Save project press (the burger, format Project) or Ctrl+S. `saveOwn` is what the press does for
  * MY Library — byte-identical to before this existed whenever only one library is open.
  * @param {'burger' | 'ctrls'} trigger @param {() => any} saveOwn
- * @returns {Promise<{dialog: boolean, saved: string[], scene?: 'scene' | 'without' | 'cancel' | 'none'}>} `scene`:
+ * @returns {Promise<{dialog: boolean, saved: string[], scene?: 'scene' | 'without' | 'cancel' | 'none', failed?: boolean}>} `failed`: my Library's file was not written; `scene`:
  *   the burger's dirty-scene answer (1.64: the burger's Save stays armed after a Cancel or "without these changes")
  */
 export async function saveProjectPressed(trigger, saveOwn) {
@@ -148,8 +148,8 @@ export async function saveProjectPressed(trigger, saveOwn) {
 		if (scene === 'cancel') return { dialog: false, saved: [], scene };
 		sceneFirst = scene === 'scene';
 	}
-	await saveLibraries(verdict.save, saveOwn, { sceneFirst });
-	return { dialog: false, saved: verdict.save, scene };
+	const ok = await saveLibraries(verdict.save, saveOwn, { sceneFirst });
+	return { dialog: false, saved: ok ? verdict.save : verdict.save.filter((id) => id !== 'library'), scene, ...(ok ? {} : { failed: true }) };
 }
 
 /**
@@ -157,20 +157,30 @@ export async function saveProjectPressed(trigger, saveOwn) {
  * @param {string[]} ids @param {(() => any) | null} saveOwn
  * @param {{sceneFirst?: boolean}} opts `sceneFirst`: save the open (dirty) scene into my Library
  *   before my Library's save (the dirty-scene line, burger route)
+ * @returns {Promise<boolean>} false = my Library's own file was not written
  */
 export async function saveLibraries(ids, saveOwn, opts) {
+	let ok = true;
 	for (const id of ids) {
 		if (id === 'library') {
 			if (opts.sceneFirst) {
 				/** @type {any} */
 				const at = get(currentLevel);
 				const { saveSceneAsLevel } = await import('./levels');
-				if (at?.name) await saveSceneAsLevel(at.name, null);
+				const { itemByHash } = await import('./explorer');
+				// beside the version it replaces; and a scene that could not be saved is never left out without a word
+				if (at?.name && !(await saveSceneAsLevel(at.name, itemByHash(at.hash)?.folderId ?? null))) {
+					ok = false;
+					const { showToast } = await import('../stores/appStore');
+					showToast('Project not saved: "' + at.name + '" could not be saved first');
+					continue;
+				}
 			}
-			await saveOwn?.();
+			if ((await saveOwn?.()) === false) ok = false;
 		} else if (isSessionVolumeId(id)) await saveOnHost(id);
 		else await saveVolume(id);
 	}
+	return ok;
 }
 
 /**

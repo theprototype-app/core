@@ -465,6 +465,8 @@ function checkGeometryData(data, at, r) {
 	}
 	if (data.index !== undefined && data.index !== null) {
 		const ix = data.index;
+		// a model file may count its corners in 8 bits; the app draws and edits 16 or 32
+		if (ix && ix.type === 'Uint8Array') ix.type = 'Uint16Array';
 		const ok = ix && typeof ix === 'object' && (ix.type === 'Uint16Array' || ix.type === 'Uint32Array') && Array.isArray(ix.array) && allFinite(ix.array);
 		if (!ok) {
 			delete data.index;

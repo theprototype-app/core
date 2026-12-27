@@ -5,6 +5,7 @@
 //   4. wet: darker, and nothing breaks where both shaders meet; a skinned mesh compiles too
 //   5. long hair: strands on both screens, drawn far from the origin, gone again with None
 //   6. a head left out of the picture (scene too full, or broken in Play) takes its hair along and gets it back
+//   9. a phone draws dry hair with a program that knows no water; the first water brings the other one, and it is kept
 //   7. the shadow of long hair is drawn again while the hair moves, and not while it rests
 //   APP_URL=https://theprototype.app:7208/ e2e-slot --remote-only --dev $PWD 7208 -- node tests/e2e/hair-look.test.cjs
 const h = require('./helpers.cjs');
@@ -242,31 +243,6 @@ h.run(async () => {
 	await h.eventually(() => strands(B.page), (x) => x.length === 0, '5. None takes them off everywhere', 10000);
 	h.check(shaderErrors.length === 0, `no shader error (${shaderErrors[0] ?? 'none'})`);
 
-	// ---- 7: a shadow map is drawn only when something it shows changed, and hair moves in its shader. One head alone on a new page: nothing else moves there
-	const C = await h.setupPage(browser, 'C');
-	await C.page.evaluate(() => {
-		const s = window.__tp.test.v1;
-		s.commandsHandler.sceneCommand('/create sphere');
-		let o;
-		s.selectedObject.subscribe((x) => (o = x))();
-		window.__longId = o.uuid;
-		s.selectedObjects?.set?.([]);
-		s.hairActions.setObjectHair(o.uuid, { style: 'long' });
-	});
-	await h.eventually(() => strands(C.page), (x) => x.length === 1 && x[0].strands >= 200, '7. long hair on a new page', 20000);
-	const maps = () => C.page.evaluate(() => window.__tp.test.v1.shadowUpdates.shadowUpdateStats().drawn);
-	const drawnIn = async (ms) => {
-		const from = await maps();
-		await C.page.waitForTimeout(ms);
-		return (await maps()) - from;
-	};
-	await h.eventually(() => drawnIn(1000), (n) => n === 0, '7. hair at rest asks for no new shadow', 30000);
-	await C.page.evaluate(() => window.__tp.test.v1.wetActions.setObjectWet(window.__longId, { amount: 1 }));
-	await C.page.waitForTimeout(400); // the wet look itself may draw it once
-	const sinking = await drawnIn(2500);
-	h.check(sinking >= 3, `7. while wet hair sinks its shadow comes along (${sinking} times)`);
-	await h.eventually(() => drawnIn(1000), (n) => n === 0, '7. and once it hangs still, no more', 30000);
-
 	// ---- 8: the same picture with a new shadow, after a view from close by and after one from afar: the shadow does not depend on it
 	const D = await h.setupPage(browser, 'D');
 	await D.page.evaluate(() => {
@@ -329,5 +305,59 @@ h.run(async () => {
 	});
 	h.check(seen.same < 20, `8. premise: the same picture twice is the same (${seen.same} pixels differ)`);
 	h.check(seen.afar <= seen.same + 20, `8. and after a view from afar too: its shadow has its own hairs (${seen.afar} pixels differ)`);
+
+	// 9. a phone: two programs, each made once
+	const P = await h.setupPage(browser, 'P', { context: { viewport: { width: 412, height: 800 }, hasTouch: true, isMobile: true }, storage: { autoQuality: 'false' } });
+	const faults = [];
+	P.page.on('console', (m) => /Shader Error|long hair stopped/.test(m.text()) && faults.push(m.text().slice(0, 300)));
+	await P.page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		s.commandsHandler.sceneCommand('/create sphere');
+		s.selectedObject.subscribe((o) => (window.__phoneHead ??= o?.uuid))();
+		s.hairActions.setObjectHair(window.__phoneHead, { style: 'bob' });
+	});
+	await P.page.waitForFunction(() => window.__tp.test.v1.hairRuntime?.strandsDebug?.().length === 1, null, { timeout: 60000 });
+	const programs = () => P.page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		let r, scene, hair;
+		s.globalRenderer.subscribe((x) => (r = x))();
+		s.globalScene.subscribe((x) => (scene = x))();
+		scene.traverse((o) => o.name === 'hair-strands' && (hair = o));
+		const name = (p) => (/hairstrands3dry/.test(p?.cacheKey) ? 'dry' : 'wet');
+		return name(r.properties.get(hair.material).currentProgram) + ' of ' + r.info.programs.filter((p) => /hairstrands3/.test(p.cacheKey)).map(name).sort().join('+');
+	});
+	const pour = (amount) => P.page.evaluate((amount) => window.__tp.test.v1.wetActions.setObjectWet(window.__phoneHead, { amount }), amount);
+	await h.eventually(programs, (p) => p === 'dry of dry', '9. dry hair on a phone: the dry program and no other', 20000);
+	await pour(1);
+	await h.eventually(programs, (p) => p === 'wet of dry+wet', '9. water comes: the wet one', 20000);
+	await pour(0);
+	await h.eventually(programs, (p) => p === 'dry of dry+wet', '9. dry again: the dry one, nothing made anew', 40000);
+	h.check(!faults.length, `9. every program was made ${faults.join(' ')}`);
+
+	// ---- 7: a shadow map is drawn only when something it shows changed, and hair moves in its shader. One head alone on a new page: nothing else moves there
+	const C = await h.setupPage(browser, 'C');
+	await C.page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		s.commandsHandler.sceneCommand('/create sphere');
+		let o;
+		s.selectedObject.subscribe((x) => (o = x))();
+		window.__longId = o.uuid;
+		s.selectedObjects?.set?.([]);
+		s.hairActions.setObjectHair(o.uuid, { style: 'long' });
+	});
+	await h.eventually(() => strands(C.page), (x) => x.length === 1 && x[0].strands >= 200, '7. long hair on a new page', 20000);
+	const maps = () => C.page.evaluate(() => window.__tp.test.v1.shadowUpdates.shadowUpdateStats().drawn);
+	const drawnIn = async (ms) => {
+		const from = await maps();
+		await C.page.waitForTimeout(ms);
+		return (await maps()) - from;
+	};
+	await h.eventually(() => drawnIn(1000), (n) => n === 0, '7. hair at rest asks for no new shadow', 30000);
+	await C.page.evaluate(() => window.__tp.test.v1.wetActions.setObjectWet(window.__longId, { amount: 1 }));
+	await C.page.waitForTimeout(400); // the wet look itself may draw it once
+	const sinking = await drawnIn(2500);
+	h.check(sinking >= 3, `7. while wet hair sinks its shadow comes along (${sinking} times)`);
+	await h.eventually(() => drawnIn(1000), (n) => n === 0, '7. and once it hangs still, no more', 30000);
+
 	await h.finish(browser);
 });

@@ -85,14 +85,17 @@ export function createWetCover({ W, T, renderer }) {
 		cam.matrixWorld.copy(camera.matrixWorld);
 		cam.matrixWorldInverse.copy(camera.matrixWorldInverse);
 		const was = renderer.getRenderTarget();
+		const outputs = renderer.getMRT();
 		const colour = renderer.getClearColor(new W.Color());
 		const alpha = renderer.getClearAlpha();
 		try {
 			renderer.setRenderTarget(target);
+			renderer.setMRT(null); // while the view is being prepared its outputs are set: none of them is in this picture, and a program without one switched the view off
 			renderer.setClearColor(0x000000, 0);
 			renderer.render(heights, cam);
 		} finally {
 			renderer.setRenderTarget(was);
+			renderer.setMRT(outputs);
 			renderer.setClearColor(colour, alpha);
 		}
 		map.value = target.texture;
@@ -141,7 +144,7 @@ export function createWetCover({ W, T, renderer }) {
 
 	/**
 	 * How much water stands on this point: x = film, y = pool, and the slope of its top (world xz) in z and w.
-	 * @param {any} own uniform vec2 (always this wet, rain reaches it) or null
+	 * @param {any} own uniform vec3 (always this wet, rain reaches it, it is skin) or null
 	 * @param {((pool: any) => any) | null} [held] a surface with low spots of its own says where the pool lies (reliefCover.js) */
 	const waterOn = (own, held = null) =>
 		Fn(() => {
@@ -224,7 +227,7 @@ export function createWetCover({ W, T, renderer }) {
 		const dark = film.mul(porous);
 		const base = vec4(color);
 		const tint = pow(max(base.rgb, vec3(1e-4)), vec3(dark.mul(0.5).add(1))).mul(float(1).sub(dark.mul(0.42))).mul(float(1).sub(pool.mul(0.5)));
-		m.colorNode = vec4(tint, base.a);
+		m.colorNode = vec4(own ? mix(tint, base.rgb.mul(float(1).sub(film.mul(0.22))), own.z) : tint, base.a); // z: skin beside a head with hair (weather/wetSkin.js)
 		// deep relief: water runs off the steep sides of a stone, as a mirror there they would flash white in the sun
 		const gloss = held ? film.mul(smoothstep(0.6, 0.95, dot(normal, negateOnBackSide(normalViewGeometry)))) : film;
 		m.roughnessNode = mix(mix(roughness, roughness.mul(0.3).add(0.1), gloss), float(0.06), pool);
@@ -243,6 +246,7 @@ export function createWetCover({ W, T, renderer }) {
 	/** @param {any} m */
 	function undress(m) {
 		for (const k of ['colorNode', 'roughnessNode', 'normalNode', 'sheenNode']) delete m[k];
+		Object.assign(m, m.scalpNodes?.());
 		m.needsUpdate = true;
 		dressed.delete(m);
 	}
@@ -318,8 +322,11 @@ export function createWetCover({ W, T, renderer }) {
 					onRelief.set(m, value);
 					continue;
 				}
-				if (dressed.has(m) && dressed.get(m) === value) continue;
+				// a head under long hair knows its own water (hairCover.js scalpLook): its colour stays, or its parting and its skin turn orange
+				const scalp = m.scalpNodes?.() ?? null;
+				if (dressed.has(m) && dressed.get(m) === value && (!scalp || m.colorNode === scalp.colorNode)) continue;
 				dress(m, value && uniform(value));
+				if (scalp) Object.assign(m, scalp);
 				dressed.set(m, value);
 			}
 		},

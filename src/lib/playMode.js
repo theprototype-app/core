@@ -278,6 +278,11 @@ export function simOnPlay() {
 	maybeSimOnPlay();
 }
 
+/** a scene was travelled into: whoever is still playing gets its world, as pressing Play there gives it */
+export function simOnArrival() {
+	if (get(isLocked) === true || (get(isVRMode) && !arTableActive())) maybeSimOnPlay();
+}
+
 /* ------------------------------------------------------------- sim on play ---- */
 
 /** 78 F11: the "walls will not stop you" notice, once per page */

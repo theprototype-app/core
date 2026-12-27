@@ -37,6 +37,7 @@ import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compar
 import { peers } from '../stores/appStore';
 import { lockedObjects } from '../stores/sceneStore';
 import { myLockRows } from './lockHeld'; // 80a K3
+import { rowsOfLiving } from './lockDeleted';
 import { currentLevel } from './levels';
 import { setPrivateSceneProbe, privateOpenInFlight } from './privateHold.js';
 // R22 round 36 (rooms): WHOSE world the unnamed room IS. A store-only leaf (the
@@ -231,7 +232,7 @@ function pushMyLocksTo(peerId) {
 		// 80a K3 (L5): every object we hold, with its stamp (lockHeld), not the primary selection
 		rows.push(...myLockRows());
 		if (!rows.length) return false;
-		sendToPeer(conn, { type: 'locked', lockeditems: rows });
+		sendToPeer(conn, { type: 'locked', lockeditems: rowsOfLiving(rows) });
 		return true;
 	} catch {
 		return false;

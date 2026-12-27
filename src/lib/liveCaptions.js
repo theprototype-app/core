@@ -21,7 +21,7 @@
 // a viewer's consent is presence about the viewer, and gating it would silently never caption them.
 import { writable, derived, get } from 'svelte/store';
 import { peers } from '../stores/appStore';
-import { safeStorage } from './safeStorage';
+import { safeStorage, readStored, onOtherTab } from './safeStorage';
 import { captionEngines } from './captionEngines';
 import { lowestId } from './elect.js';
 
@@ -38,6 +38,8 @@ export const liveCaptionsShown = writable(safeStorage.getItem(SHOW_KEY) !== 'fal
 /** 'auto' | 'on' | 'off' @type {import('svelte/store').Writable<string>} */
 export const liveTranscribe = writable(safeStorage.getItem(TRANSCRIBE_KEY) || 'auto');
 liveCaptionConsent.subscribe((v) => (v ? safeStorage.setItem(CONSENT_KEY, 'true') : safeStorage.removeItem(CONSENT_KEY)));
+// one answer for every tab
+onOtherTab([CONSENT_KEY], () => liveCaptionConsent.set(readStored(CONSENT_KEY).value === 'true'));
 liveCaptionsShown.subscribe((v) => (v ? safeStorage.removeItem(SHOW_KEY) : safeStorage.setItem(SHOW_KEY, 'false')));
 liveTranscribe.subscribe((v) => (v && v !== 'auto' ? safeStorage.setItem(TRANSCRIBE_KEY, v) : safeStorage.removeItem(TRANSCRIBE_KEY)));
 

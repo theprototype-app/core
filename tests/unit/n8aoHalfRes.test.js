@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 // @ts-ignore - n8ao ships no bundled type declarations
 import { N8AOPostPass } from 'n8ao';
-import { fixHalfResTargets } from '../../src/lib/n8aoHalfRes.js';
+import { fixHalfResTargets, spareHair } from '../../src/lib/n8aoHalfRes.js';
 
 describe('n8ao half-res target on r187', () => {
 	it('has a mipmaps list however the target was made', () => {
@@ -14,5 +14,27 @@ describe('n8ao half-res target on r187', () => {
 			if (!halfRes) expect(pass.depthDownsampleTarget).toBe(null);
 			else expect(pass.depthDownsampleTarget.texture.mipmaps).toEqual([]);
 		}
+	});
+});
+
+describe('head hair gets a quarter of the corner shadows', () => {
+	it('every last shader n8ao makes knows the hair, and only while some was drawn', () => {
+		const fine = { hair: false };
+		const pass = spareHair(new N8AOPostPass(new THREE.Scene(), new THREE.PerspectiveCamera(), 64, 64), fine);
+		const knows = (/** @type {any} */ m) => {
+			expect(m.fragmentShader).toContain('uniform float tpHair;');
+			expect(m.fragmentShader).toContain('intensity * (1.0 - 0.75 * hair1)');
+			expect(m.fragmentShader).not.toContain('pow(texel.r, intensity)');
+		};
+		knows(pass.standardCompositerMaterial);
+		expect(pass.effectCompositerQuad.material).toBe(pass.standardCompositerMaterial);
+		const before = pass.standardCompositerMaterial;
+		pass.configuration.halfRes = true; // makes them anew
+		expect(pass.standardCompositerMaterial).not.toBe(before);
+		knows(pass.standardCompositerMaterial);
+		knows(pass.neuralCompositerMaterial);
+		expect(pass.standardCompositerMaterial.uniforms.tpHair.value).toBe(0);
+		fine.hair = true;
+		expect(pass.standardCompositerMaterial.uniforms.tpHair.value).toBe(1);
 	});
 });

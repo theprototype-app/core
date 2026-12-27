@@ -25,12 +25,12 @@
 
 import { get } from 'svelte/store';
 import { showToast } from '../stores/appStore';
-import { objectsGroup } from '../stores/sceneStore';
 import { currentLevel, publishCurrentIfChanged, restoreSceneVersion, saveSceneAsLevel, travelToLevel, travelToScene } from './levels';
 import { recomputeSceneDirty } from './sceneIdentity';
 import { showChoice } from './confirmDialog';
 import { activeFolder } from './explorer';
 import { peerScenes } from './peerScenes';
+import { sceneHasWork } from './sessionFormat.js';
 
 /**
  * Is there work on screen that replacing the scene would destroy? The PREDICATE half of
@@ -45,7 +45,7 @@ import { peerScenes } from './peerScenes';
 export function sceneAtRisk() {
 	const at = get(currentLevel);
 	const identified = !!at?.name && typeof at?.signature === 'string';
-	return identified ? recomputeSceneDirty() : (get(objectsGroup)?.children?.length ?? 0) > 0;
+	return identified ? recomputeSceneDirty() : sceneHasWork();
 }
 
 /**

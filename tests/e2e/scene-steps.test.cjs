@@ -46,6 +46,8 @@ const openPayload = (page, payload) =>
 	}, payload);
 /** the scene as this build saves it */
 const save = (page, name) => page.evaluate((n) => JSON.parse(JSON.stringify(window.__tp.test.v1.sessions.buildSessionPayload(n))), name);
+/** the format minor the app under test writes; a missing constant fails the rows that compare with it */
+const formatMinor = (page) => page.evaluate(() => window.__tp.test.v1.formatUpgrades.SESSION_FORMAT_MINOR);
 const count = (page) =>
 	page.evaluate(() => {
 		let g;
@@ -176,7 +178,8 @@ h.run(async () => {
 	ls = await lights(p);
 	h.check(aimsOk(ls), '1.6 a second of frames later every spot still aims there (nothing re-aims it)');
 	saved.spot = await save(p, 'spot');
-	h.check(saved.spot.formatMinor === 8, `1.7 the save is stamped formatMinor 8 (${saved.spot.formatMinor})`);
+	const minor = await formatMinor(p);
+	h.check(Number.isInteger(minor) && saved.spot.formatMinor === minor, `1.7 the save is stamped with the app's formatMinor ${minor} (${saved.spot.formatMinor})`);
 	h.check((JSON.stringify(saved.spot).match(/"spotTarget"/g) ?? []).length === 1, '1.8 and holds the key only on the point light');
 	h.check((await openPayload(p, saved.spot)) === null && aimsOk(await lights(p)), '1.9 save, open again: the same aim');
 
@@ -231,7 +234,7 @@ h.run(async () => {
 	const eyeNew = await playEye(p);
 	h.check(eyeNew.from !== 'default', `3.3 Play: the default walker does not drive the player (${eyeNew.from})`);
 	saved.walkOff = await save(p, 'walk-off');
-	h.check(saved.walkOff.physics?.play?.walker === false && saved.walkOff.formatMinor === 8, '3.4 the save says walker: false, stamped formatMinor 8');
+	h.check(Number.isInteger(minor) && saved.walkOff.physics?.play?.walker === false && saved.walkOff.formatMinor === minor, `3.4 the save says walker: false, stamped formatMinor ${minor} (${saved.walkOff.formatMinor})`);
 	h.check((await openPayload(p, saved.walkOff)) === null && (await play(p))?.walker === false, '3.5 save, open again: still off');
 	// the person turns it on, then off: a boolean both ways
 	await p.evaluate(() => window.__tp.test.v1.scenePhysics.setScenePhysics({ play: { walker: true } }));

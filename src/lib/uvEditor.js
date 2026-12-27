@@ -12,6 +12,7 @@ import { applyMap, materialAt, recordMaterialChange, copyTextureParams, onMapApp
 import { unwrap } from './uvUnwrap';
 import { activeMaterialSlot } from './slotDraw.js'; // 105-slots
 import { MAX_SNAPSHOT } from './meshBudget';
+import { refusePart } from './objectPermissions';
 import { safeStorage } from './safeStorage';
 // UV1: read-only reuse of the mesh snapshot pipeline. faceEdit owns the triangle
 // <-> geometry conversion AND the 'meshgeo' history kind (which already accepts a
@@ -1412,17 +1413,28 @@ function strokeSegment(entry, from, to, color, size, pmode = 'size') {
 	uvPaintTick.update((n) => n + 1);
 }
 
+/** a stroke whose canvas is still loading: what the pointer did meanwhile, played when it is ready
+ * @type {{moves: any[][], end: [string, number] | null, gone?: boolean} | null} */
+let opening = null;
+
 /**
- * Open a paint stroke on one material slot. AWAIT this before the first
- * paintMove — the canvas has to carry the existing texture first, or the stroke
- * commits a blank image over it.
- * @param {string} uuid @param {number} slot @returns {Promise<boolean>}
+ * Open a paint stroke on one material slot. The canvas has to carry the existing texture first (or the stroke
+ * commits a blank image over it), so this takes a moment: moves and the lift of a pointer that was faster are
+ * kept and played once it is ready. `first` = the arguments of the first dab (paintMove's).
+ * @param {string} uuid @param {number} slot @param {[number, number, string, number, number?] | null} [first]
+ * @returns {Promise<boolean>}
  */
-export async function beginPaintStroke(uuid, slot = 0) {
+export async function beginPaintStroke(uuid, slot = 0, first = null) {
 	const object = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
 	const material = materialAt(object, slot);
-	if (!material || !('map' in material)) return false;
-	if (!(await paintSurface(uuid, slot))) return false;
+	if (!material || !('map' in material) || refusePart(object)) return false;
+	/** @type {{moves: any[][], end: [string, number] | null, gone?: boolean}} */
+	const mine = (opening = { moves: first ? [first] : [], end: null });
+	const ready = await paintSurface(uuid, slot);
+	const current = opening === mine;
+	if (current) opening = null;
+	// given up meanwhile, or another press took over while this pointer was still down
+	if (!ready || mine.gone || (!current && !mine.end) || paintStroke) return false;
 	strokeSeq++;
 	paintStroke = {
 		id: (get(peers)?.peer?.id ?? 'local') + ':' + strokeSeq,
@@ -1433,6 +1445,8 @@ export async function beginPaintStroke(uuid, slot = 0) {
 		points: [],
 		pmode: get(uvPenPressure) // 24-F1: fixed for the stroke, so its segments agree
 	};
+	for (const move of mine.moves) paintMove(.../** @type {[number, number, string, number, number?]} */ (move));
+	if (mine.end) endPaintStroke(...mine.end);
 	return true;
 }
 
@@ -1468,7 +1482,10 @@ let lastPaintSend = 0;
  *   a plain `[u, v]` — the wire stays byte-identical for a mouse
  */
 export function paintMove(u, v, color, size, w) {
-	if (!paintStroke) return false;
+	if (!paintStroke) {
+		if (opening && !opening.end) opening.moves.push([u, v, color, size, w]);
+		return false;
+	}
 	const entry = paintCanvases.get(paintKey(paintStroke.uuid, paintStroke.slot));
 	if (!entry) return false;
 	const previous = paintStroke.points[paintStroke.points.length - 1];
@@ -1515,7 +1532,10 @@ function flushStroke(color, size) {
  */
 export function endPaintStroke(color, size) {
 	const stroke = paintStroke;
-	if (!stroke) return false;
+	if (!stroke) {
+		if (opening) opening.end ??= [color, size];
+		return false;
+	}
 	flushStroke(color, size);
 	/** @type {any} */
 	const peer = get(peers);
@@ -1525,6 +1545,8 @@ export function endPaintStroke(color, size) {
 	const entry = paintCanvases.get(paintKey(stroke.uuid, stroke.slot));
 	const object = get(objectsGroup)?.getObjectByProperty('uuid', stroke.uuid);
 	if (!entry || !object) return false;
+	// a tap has no line to draw: it is one round dot (at the lift, so a stroke's start is not drawn twice)
+	if (stroke.points.length === 1) strokeSegment(entry, stroke.points[0], stroke.points[0], color, size, stroke.pmode);
 	const dataURL = canvasToDataUrl(entry.canvas);
 	recordMaterialChange(stroke.uuid, 'map', null, stroke.before, dataURL, stroke.slot);
 	applyMap(object, dataURL, stroke.slot);
@@ -1550,6 +1572,7 @@ export function endPaintStroke(color, size) {
  * state) on the material with nothing ever committed.
  */
 export function cancelPaintStroke() {
+	if (opening) opening.gone = true;
 	const stroke = paintStroke;
 	paintStroke = null;
 	if (!stroke) return;

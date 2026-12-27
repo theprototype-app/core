@@ -482,8 +482,9 @@ describe('a way back ends with what gave it', () => {
 		const back = admit.slice(admit.indexOf('if (!conn.__rjDone) {'), admit.indexOf('// Update approval status on expected connections'));
 		expect(back).toMatch(/!get\(requireApproval\)[^;]*\n?[^;]*self\.rj\.takeReturning\(conn\.peer\)/);
 		expect(back).toMatch(/back\.inv && !inviteStillGood\(back\.inv\)/);
-		const proven = admit.slice(admit.indexOf('const proven = '), admit.indexOf('const testBot = '));
+		const proven = admit.slice(admit.indexOf('let proven = '), admit.indexOf('const testBot = '));
 		expect(proven).toMatch(/!get\(requireApproval\)/);
+		expect(proven).toMatch(/proven\?\.inv && !inviteStillGood\(proven\.inv\)/);
 		const handler = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
 		const fin = handler.slice(handler.indexOf('\tfinalizeDisconnect(peerId, relay) {'));
 		expect(fin.slice(0, 4000)).toMatch(/this\.rj\.lapsed\(peerId\)/);

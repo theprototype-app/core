@@ -23,7 +23,7 @@ import { nameOf } from './lockControl';
 import { showChoice } from './confirmDialog';
 // 36-community (C4): the scene's permanent game id rides session.json; a load takes it from the file
 import { noteSceneLeft } from './gameIdentity.js';
-import { buildSessionPayload, persistSession } from './sessionFormat.js';
+import { buildSessionPayload, persistSession, sceneHasWork } from './sessionFormat.js';
 
 // ---- share-or-stash on connect (50.4) --------------------------------------
 // The first time another peer requests our state while we own local objects,
@@ -68,7 +68,7 @@ const shareVerdicts = new Map();
  * `roomLabel` instead.
  */
 export const UNNAMED_ROOM_TOKEN = ' unnamed';
-/** @type {{senders: {objects: Set<string>, nodes: Set<string>}, payload: any, uuids: string[], room: string, theirHash: string, done: boolean} | null} */
+/** @type {{senders: {objects: Set<string>, nodes: Set<string>}, backupName: string, uuids: string[], room: string, theirHash: string, done: boolean, reask?: () => void} | null} */
 let gate = null;
 
 // sendObjects' second param only matters for the null-peerId group path —
@@ -204,6 +204,9 @@ function healOpts(sender, context, override) {
 	if (skip.size) out.skipUuids = skip;
 	return out;
 }
+
+/** hosts whose first request found no objects here: what came later is theirs, not something made before joining */
+const keptBefore = new Set();
 
 /** How many objects we own — rides on the handshake getobjects request so the
  * other side only asks share-or-stash when BOTH scenes are non-empty. */
@@ -343,17 +346,46 @@ function sweepGateWork() {
 	clearGraphs(); // H1: a cleared scene empties every graph document
 }
 
-/** @param {{refetch?: boolean}} [opts] forwarded to `resolveGate` — see there */
-async function stashAndJoin(opts = {}) {
-	if (!gate || gate.done) return;
-	const { payload } = gate;
-	// 141.2: no backup, no sweep — the sweep below is only safe because the stash holds the work
-	if (!(await persistSession(payload))) return void showToast('Your scene was kept: it could not be stashed, so nothing was cleared.');
-	// drop OUR pre-connect objects locally WITHOUT broadcasting deletes —
-	// anything that already arrived from the peer stays untouched
-	sweepGateWork();
-	showToast('Stashed to Sessions: ' + payload.name);
-	resolveGate(opts);
+/**
+ * Write the backup of the scene as it is NOW: the question can stay open for minutes while the person goes on
+ * working, and the sweep takes that work too. Null when it could not be saved (too big, storage full).
+ * @param {string} name @returns {Promise<any>}
+ */
+async function saveBackup(name) {
+	try {
+		return await persistSession(buildSessionPayload(name));
+	} catch (error) {
+		console.log('The backup could not be saved: ' + error);
+		return null;
+	}
+}
+
+/**
+ * Stash: the backup FIRST, and only then the sweep, the answer and (`travel`) the other room. Our gate stays closed
+ * while the backup is written, so nothing leaves or arrives half way, and the arrival ask goes out with it open.
+ * @param {(after: () => void) => Promise<void>} [travel] `joinRoom` for this gate's room: it asks for the room's state itself
+ */
+async function stashAndJoin(travel) {
+	const mine = gate;
+	if (!mine || mine.done) return;
+	const payload = await saveBackup(mine.backupName);
+	if (gate !== mine || mine.done) return; // answered or gone while it was being written
+	if (!payload) {
+		// 141.2: no backup, no sweep — and the question comes back, or this peer would be held with nothing to answer
+		showToast('Your scene was kept: it could not be stashed, so nothing was cleared.');
+		mine.reask?.();
+		return;
+	}
+	shareVerdicts.set(mine.room, 'stashed');
+	const finish = (/** @type {{refetch?: boolean}} */ opts) => {
+		// drop OUR pre-connect objects locally WITHOUT broadcasting deletes —
+		// anything that already arrived from the peer stays untouched
+		sweepGateWork();
+		showToast('Stashed to Sessions: ' + payload.name);
+		resolveGate(opts);
+	};
+	if (travel) await travel(() => finish({ refetch: false }));
+	else finish({});
 }
 
 /**
@@ -470,6 +502,14 @@ export function deferUntilShareChoice(kind, sender, opts = {}) {
 		// unnamed room's private token would name this joiner's world after it, gate it
 		// away from the very host it just joined, and put the token on screen. Measured
 		// exactly that way before the split: the joiner took nothing.
+		// no objects is not nothing: a menu, a graph or notes made before joining go into Sessions, since the host's
+		// scene lands on them (built now, before anything of theirs can arrive)
+		if (fromHost && kind === 'objects' && !keptBefore.has(sender) && sceneHasWork())
+			void persistSession(buildSessionPayload('Before joining ' + nameOf(sender) + ' ' + new Date().toLocaleTimeString()), { listOnly: true }).then(
+				(saved) => saved && showToast('What you made before joining is in Sessions: ' + saved.name),
+				() => showToast('What you made before joining could not be kept in Sessions')
+			);
+		if (fromHost && kind === 'objects') keptBefore.add(sender); // from here on it is the session's scene
 		// published-link-scene: an empty joiner takes the host's scene, so the link we last
 		// published (another scene's) is no longer this one's
 		if (fromHost) noteSceneLeft();
@@ -576,12 +616,12 @@ export function deferUntilShareChoice(kind, sender, opts = {}) {
 		: ' Nothing of yours leaves this screen, and nothing of theirs arrives, until you answer.';
 	// R22 round 33: the BACKUP'S NAME is the caller's, because the two questions bank it
 	// for different reasons — a Stash is work you meant to keep separate, a Dismiss is work
-	// you said goodbye to and may still want back. The payload is built HERE either way,
-	// when the question opens, so it holds what you brought and nothing that arrives after.
+	// you said goodbye to and may still want back. The payload itself is built when the
+	// person answers (`saveBackup`), so an edit made while the question is open is in it.
 	const openGate = (/** @type {string} */ backupName) => {
 		gate = {
 			senders: { objects: new Set(), nodes: new Set() },
-			payload: buildSessionPayload(backupName + ' ' + nameOf(sender) + ' ' + new Date().toLocaleTimeString()),
+			backupName: backupName + ' ' + nameOf(sender) + ' ' + new Date().toLocaleTimeString(),
 			uuids: (group?.children ?? []).map((/** @type {any} */ child) => child.uuid),
 			room,
 			theirHash,
@@ -598,8 +638,11 @@ export function deferUntilShareChoice(kind, sender, opts = {}) {
 	// Play never saw the toast (Play hides #editor-chrome). #717's Play notice option mirrors the same sticky card,
 	// the same words and buttons, no close, into PlayNotices; a press there answers it here too. The `any` keeps this
 	// line typed on a base without #717 (there showInfoToast takes five arguments and the option is not read).
-	const ask = (/** @type {string} */ text, /** @type {any[]} */ actions) =>
-		showInfoToast('share-or-stash', text, actions, undefined, true, { play: 'hand', offer: 'scene-share' });
+	const ask = (/** @type {string} */ text, /** @type {any[]} */ actions) => {
+		const show = () => showInfoToast('share-or-stash', text, actions, undefined, true, { play: 'hand', offer: 'scene-share' });
+		if (gate) gate.reask = show;
+		show();
+	};
 	const bring = {
 		label: 'Bring into ' + roomLabel,
 		action: () => {
@@ -620,15 +663,10 @@ export function deferUntilShareChoice(kind, sender, opts = {}) {
 	const stash = {
 		label: 'Stash & join ' + roomLabel,
 		action: () => {
-			shareVerdicts.set(room, 'stashed');
 			dismissToastById('share-or-stash');
-			// adopt (and re-sync) BEFORE the stash, not after: `gate.uuids` was captured
-			// when the prompt opened, so the objects arriving from the room we are joining
-			// are not in it and survive the sweep — the stash still takes exactly the work
-			// we brought with us.
-			// `refetch: false` for the same reason Bring passes it — joinRoom's own
-			// `resyncRoomPeers` is the arrival ask, and it is the better one.
-			void joinRoom(roomName, theirHash, () => void stashAndJoin({ refetch: false }));
+			// joinRoom's own `resyncRoomPeers` is the arrival ask, asked once: the stash is written
+			// and our gate is open by then, or the reply would be dropped by our own gate.
+			void stashAndJoin((after) => joinRoom(roomName, theirHash, after));
 		}
 	};
 
@@ -725,7 +763,7 @@ export function deferUntilShareChoice(kind, sender, opts = {}) {
 			{
 				label: 'Stash',
 				action: () => {
-					shareVerdicts.set(room, 'stashed');
+					dismissToastById('share-or-stash');
 					void stashAndJoin();
 				}
 			}
@@ -803,9 +841,11 @@ async function askConnectDecision(sender, room, theirHash, count) {
  */
 async function dismissAndJoin(sender, room, theirHash) {
 	if (!gate || gate.done) return finishDecision();
-	const payload = gate.payload;
+	const mine = gate;
+	const payload = await saveBackup(mine.backupName);
+	if (gate !== mine || mine.done) return finishDecision();
 	// 141.2: no backup, no sweep — fall back to the dialog's own Disconnect, which leaves the scene as it is
-	if (!(await persistSession(payload))) return disconnectFromDecision(sender);
+	if (!payload) return disconnectFromDecision(sender);
 	const done = () => {
 		sweepGateWork();
 		showToast('Your changes were dismissed. A backup is in Sessions: ' + payload.name);

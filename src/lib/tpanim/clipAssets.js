@@ -281,7 +281,12 @@ explorerItems.subscribe((items) => {
 	for (const hash of landed) {
 		const uuids = awaiting.get(hash) ?? new Set();
 		awaiting.delete(hash);
-		for (const uuid of uuids) void attachClipAssets(uuid);
+		for (const uuid of uuids) {
+			void attachClipAssets(uuid);
+			// a clip applied from a character that is gone plays from its file too
+			if (rootOf(uuid)?.userData?.character?.clips?.some((/** @type {any} */ c) => c?.file === hash))
+				void import('../humanoid/humanoidRig.js').then((m) => m.rebuildHumanoidClips(uuid));
+		}
 	}
 });
 

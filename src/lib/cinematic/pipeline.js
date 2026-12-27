@@ -1,12 +1,13 @@
 // 100 C1 — THE CINEMATIC VIEW'S LIGHTING (lazy chunk, three/webgpu + three/tsl).
 //
 // Wired the way the 100-light spike (C0b) proved it on real Chrome, on three r186's node interface:
-//   · ONE scene pass with MRT: output, normal (rgb) + roughness (a), velocity, and for the GI steps the
-//     diffuse colour (rgb) + metalness (a). Packed on purpose: WebGPU's default colour-attachment budget
+//   · ONE scene pass with MRT: output, normal (rgb) + roughness (a), velocity (xy) + baked flag (z) + metalness (w),
+//     and for the GI steps the diffuse colour (rgb) BLENDED by its opacity (a). Packed on purpose: WebGPU's default colour-attachment budget
 //     is 32 bytes per sample (16F + 16F + 8 + 8 = 24 fits; a fifth target fails every pipeline, W3).
 //   · SSGI returns TWO things in r186: the AO texture (`getAONode()`, R8) and the bounced light
 //     (`getGINode()`). lit = colour x AO + diffuse x GI. (Spike 1 read the r180-era `gi.rgb` / `gi.a`:
 //     the "overexposed, black blotches" image was that, not a driver fault.)
+//     Both are noise as SSGI gives them; lightFilter.js adds them up over frames and smooths them before they are used.
 //   · SSR samples a TEXTURE (W4), and its alpha is the HIT DISTANCE, not an opacity: the reflection is
 //     ADDED, never blended (blending by a distance is what made negative colours).
 //   · then TRAA (needs the velocity target) and bloom; the renderer's tone mapping + output colour
@@ -26,22 +27,28 @@
 //   · C2-3: water (waterCover.js twins, layer WATER_LAYER) in a pass of its own BEFORE the fx pass, for the same reason;
 //     its twins read the scene pass's colour + depth as the standard view's refraction pre-pass. Under water, the fog,
 //     tint and caustics go over the finished image in display space (the runtime's fog swap and full-screen overlay).
+//   · see-through surfaces: the bounced light is diffuse x GI, so the diffuse target is blended by opacity (unblended,
+//     a trigger box at opacity 0.001 got the full bounce of its colour and showed as a pink ghost); a surface nobody
+//     can see (`unseen`) is not drawn at all, so it leaves no depth or normal for the AO and the GI either.
 //   · the selection outline (W14) is TSL's OutlineNode over the objects Outline.svelte outlines,
 //     composited LAST, after the bloom (an editor helper, never graded).
+import * as THREE from 'three';
+import { compileAsync } from '../render/compile.js';
 import { QUALITY } from './cinematicCore.js';
+import { lightFilter } from './lightFilter.js';
 
 /** the lighting numbers per step (100-light presets "medium" / "high"; GI intensity as tuned there) */
 const LIGHT = { slices: 2, steps: 8, giIntensity: 10, aoIntensity: 1, radius: 12, thickness: 1, ssrMaxDistance: 6, ssrIntensity: 1, dielectric: 0.25 };
 
 /**
- * @param {{ W: any, T: any, renderer: any, scene: any, camera: any, quality: import('./cinematicCore.js').Quality, lighting?: { gi: boolean, ssr: boolean, scale: number }, baked?: boolean, outline?: () => { selected: any[], locked: any[], colors?: { selected?: any, locked?: any } }, fx?: { layer: number, count: number, setSceneDepth: (tex: any) => void } | null, water?: { layer: number, count: number, under: Record<string, any>, setSceneTextures: (color: any, depth: any) => void } | null }} o
+ * @param {{ W: any, T: any, renderer: any, scene: any, camera: any, quality: import('./cinematicCore.js').Quality, lighting?: { gi: boolean, ssr: boolean, scale: number }, baked?: boolean, outline?: () => { selected: any[], locked: any[], colors?: { selected?: any, locked?: any } }, fx?: { layer: number, count: number, setSceneDepth: (tex: any) => void } | null, water?: { layer: number, count: number, under: Record<string, any>, setSceneTextures: (color: any, depth: any) => void } | null, lines?: { texture: any, render: (camera: any, depth: any) => void } | null }} o
  */
 export async function buildPipeline(o) {
 	const { W, T, renderer, scene, camera } = o;
 	const step = QUALITY[o.quality] ?? QUALITY.standard;
 	/** what draws: the plan's passes, else the step's (the pre-106 rule) */
 	const q = o.lighting ?? { gi: step.gi, ssr: step.ssr, scale: step.scale };
-	const { pass, mrt, output, normalView, velocity, diffuseColor, packNormalToRGB, unpackRGBToNormal, sample, vec3, vec4, max, metalness, roughness, convertToTexture, uniform } = T;
+	const { pass, mrt, output, normalView, diffuseColor, packNormalToRGB, unpackRGBToNormal, sample, vec3, vec4, max, roughness, convertToTexture, uniform } = T;
 	const [{ ao }, { traa }, { bloom }, { outline }] = await Promise.all([
 		import('three/examples/jsm/tsl/display/GTAONode.js'),
 		import('three/examples/jsm/tsl/display/TRAANode.js'),
@@ -52,9 +59,11 @@ export async function buildPipeline(o) {
 	const scenePass = pass(scene, camera);
 	const gi = q.gi || q.ssr;
 	/** @type {Record<string, any>} */
-	const outs = { output, normal: vec4(packNormalToRGB(normalView), roughness), velocity };
-	if (gi) outs.diffuseColor = vec4(diffuseColor.rgb, metalness);
-	scenePass.setMRT(mrt(outs));
+	const outs = { output, normal: unseen(T, vec4(packNormalToRGB(normalView), roughness)), velocity: velocityOut(T, 0) };
+	if (gi) outs.diffuseColor = vec4(diffuseColor.rgb, coverage(T));
+	const targets = mrt(outs);
+	if (gi) targets.setBlendMode('diffuseColor', new W.BlendMode(W.NormalBlending));
+	scenePass.setMRT(targets);
 	scenePass.getTexture('normal').type = W.UnsignedByteType;
 	if (gi) scenePass.getTexture('diffuseColor').type = W.UnsignedByteType;
 	const color = scenePass.getTextureNode('output');
@@ -98,22 +107,24 @@ export async function buildPipeline(o) {
 		ssgi.radius.value = LIGHT.radius;
 		ssgi.thickness.value = LIGHT.thickness;
 		nodes.ssgi = ssgi;
-		const bounce = baked ? ssgi.getGINode().rgb.mul(baked.oneMinus()) : ssgi.getGINode().rgb;
-		lit = vec4(color.rgb.mul(aoOf(ssgi.getAONode().r)).add(diffuse.rgb.mul(bounce)), color.a);
+		const calm = lightFilter({ W, T, ssgi, depth, normal: sceneNormal, velocity: vel, projInv });
+		nodes.calm = calm.node;
+		const light = calm.light.toVar();
+		const bounce = baked ? light.rgb.mul(baked.oneMinus()) : light.rgb;
+		lit = vec4(color.rgb.mul(aoOf(light.a)).add(diffuse.rgb.mul(bounce)), color.a);
 	} else {
 		const gtao = ao(depth, sceneNormal, camera);
 		nodes.gtao = gtao;
 		lit = vec4(color.rgb.mul(aoOf(gtao.getTextureNode().r)), color.a);
 	}
 	if (q.ssr) {
-		const diffuse = scenePass.getTextureNode('diffuseColor');
 		const scale = q.scale;
 		const { ssr } = await import('three/examples/jsm/tsl/display/SSRNode.js');
 		const litTex = convertToTexture(lit);
 		nodes.litTex = litTex;
 		const rough = normalTex.a;
 		// the node weights a hit by "metalness": a smooth non-metal (a polished floor) gets a share too
-		const reflectivity = max(diffuse.a, rough.oneMinus().mul(rough.oneMinus()).mul(LIGHT.dielectric));
+		const reflectivity = max(vel.w, rough.oneMinus().mul(rough.oneMinus()).mul(LIGHT.dielectric));
 		/** @type {any} */
 		const refl = ssr(litTex, depth, sceneNormal, { metalnessNode: reflectivity, roughnessNode: rough, camera, reflectNonMetals: true });
 		refl.resolutionScale = scale;
@@ -129,6 +140,10 @@ export async function buildPipeline(o) {
 	let shown = aa;
 	/** @type {any} where the water / fx passes drew (their alpha): not the scene's pixels */
 	let drawn = null;
+	if (o.lines) {
+		const hair = linesOver(W, T, o.lines, camera, scenePass.getTexture('depth'));
+		shown = vec4(shown.rgb.mul(hair.a.oneMinus()).add(hair.rgb), shown.a);
+	}
 	if (o.water) {
 		const w = waterOver(o.water, shown);
 		shown = w.img;
@@ -139,7 +154,8 @@ export async function buildPipeline(o) {
 		shown = f.img;
 		drawn = drawn ? max(drawn, f.a) : f.a;
 	}
-	const glow = bloom(shown, 0.25, 0.4, 0.85);
+	// only light brighter than white paper glows: at 0.85 every lit white surface did, and its haze lay over the blacks as milk
+	const glow = bloom(shown, 0.25, 0.4, 1.5);
 	nodes.bloom = glow;
 	let final = shown.add(glow);
 	// the selection + lock outlines, last (the selected objects array is refreshed every frame)
@@ -272,6 +288,29 @@ export async function buildPipeline(o) {
 		return vec4(rgb, out.a);
 	}
 
+	/** The pictures three puts between two steps by itself (convertToTexture): nobody gives them back, and each pipeline that was replaced left two of the window's size on the card */
+	function between() {
+		/** @type {Set<any>} */
+		const seen = new Set();
+		/** @type {{ dispose: () => void }[]} */
+		const out = [];
+		const todo = [/** @type {any} */ (pipeline).outputNode];
+		while (todo.length) {
+			const n = todo.pop();
+			if (!n?.isNode || seen.has(n)) continue;
+			seen.add(n);
+			if (n.isRTTNode)
+				out.push({
+					dispose() {
+						n.renderTarget?.dispose();
+						n._quadMesh?.material?.dispose();
+					}
+				});
+			for (const c of n.getChildren()) todo.push(c);
+		}
+		return out;
+	}
+
 	return {
 		pipeline,
 		nodes,
@@ -281,6 +320,26 @@ export async function buildPipeline(o) {
 		baked: !!o.baked,
 		/** the camera the passes were built for (another camera = the view rebuilds the pipeline) */
 		camera,
+		/** Makes the programs of what is in `object` as the scene pass will ask for them, beside the drawing: made for the screen, none of them fitted and the first picture made
+		 * them all again. @param {any} object @returns {Promise<any>} */
+		prepare(object) {
+			const p = /** @type {any} */ (scenePass);
+			const r = o.renderer;
+			const was = [r.getRenderTarget(), r.getMRT(), r.contextNode];
+			const size = r.getDrawingBufferSize(new W.Vector2());
+			p.renderTarget.samples = p.options.samples ?? r.samples;
+			p.setSize(size.x, size.y);
+			r.setRenderTarget(p.renderTarget);
+			r.setMRT(p._mrt);
+			if (p.contextNode !== null) r.contextNode = p._getContextNode(r);
+			try {
+				return compileAsync(r, object, camera, scene);
+			} finally {
+				r.setRenderTarget(was[0]);
+				r.setMRT(was[1]);
+				r.contextNode = was[2];
+			}
+		},
 		/** one frame of the view */
 		render() {
 			if (o.outline && sel) {
@@ -298,7 +357,7 @@ export async function buildPipeline(o) {
 			} catch {
 				/* best effort */
 			}
-			for (const n of Object.values(nodes)) {
+			for (const n of [...Object.values(nodes), ...between()]) {
 				try {
 					n?.dispose?.();
 				} catch {
@@ -307,6 +366,32 @@ export async function buildPipeline(o) {
 			}
 		}
 	};
+}
+
+/** Long hair as lines (hairLines.js): drawn after the scene pass, whose depth it reads, and laid over the anti-aliased picture.
+ * @param {any} W @param {any} T @param {{ texture: any, render: (camera: any, depth: any) => void }} lines @param {any} camera @param {any} depth */
+export function linesOver(W, T, lines, camera, depth) {
+	class HairLinesNode extends W.Node {
+		constructor() {
+			super('vec4');
+			this.updateBeforeType = W.NodeUpdateType.FRAME;
+		}
+		updateBefore() {
+			// the picture is drawn with a camera that trembles for the smoothing over frames; this is not part of that
+			const v = camera.view;
+			const jitter = v?.enabled ? [v.fullWidth, v.fullHeight, v.offsetX, v.offsetY, v.width, v.height] : null;
+			if (jitter) camera.clearViewOffset();
+			try {
+				lines.render(camera, depth);
+			} finally {
+				if (jitter) camera.setViewOffset(...jitter);
+			}
+		}
+		setup() {
+			return T.texture(lines.texture, T.screenUV);
+		}
+	}
+	return T.nodeObject(new HairLinesNode());
 }
 
 /**
@@ -321,5 +406,22 @@ export async function buildPipeline(o) {
  * @param {any} T three/tsl
  */
 export function bakedMrt(T) {
-	return T.mrt({ output: T.output, '': T.output, velocity: T.vec4(T.velocity, T.float(1), T.float(1)) });
+	return T.mrt({ output: T.output, '': T.output, velocity: velocityOut(T, 1) });
 }
+
+/** the velocity target: motion (xy), 1 on baked light (z), metalness (w) @param {any} T @param {0 | 1} baked */
+const velocityOut = (T, baked) => T.vec4(T.velocity.xy, T.float(baked), T.metalness);
+
+/** how much of the pixel a surface covers: its opacity, 1 for every opaque material @param {any} T */
+const coverage = (T) => T.Fn((/** @type {any} */ b) => (b.isOpaque() ? T.float(1) : T.diffuseColor.a))();
+
+/** below this opacity a normally blended surface moves no 8-bit pixel by one level */
+export const UNSEEN = 1 / 512;
+/** @param {any} m a material whose opacity alone decides whether it is seen @returns {boolean} */
+export const fades = (m) => m.transparent === true && m.blending === THREE.NormalBlending && !m.premultipliedAlpha && !m.fragmentNode;
+/** `node`, with the pixels of a see-through material nobody can see thrown away (opaque programs stay as they were) @param {any} T @param {any} node */
+const unseen = (T, node) =>
+	T.Fn((/** @type {any} */ b) => {
+		if (fades(b.material)) T.diffuseColor.a.lessThan(UNSEEN).discard();
+		return node;
+	})();

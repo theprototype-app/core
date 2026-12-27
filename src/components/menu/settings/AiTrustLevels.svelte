@@ -10,6 +10,7 @@
 	import SettingRow from '../../ui/SettingRow.svelte';
 	import Segmented from '../../ui/Segmented.svelte';
 	import Toggle from '../../ui/Toggle.svelte';
+	import Button from '../../ui/Button.svelte';
 	import { connectorState } from '$lib/connector/connectorStore.js';
 	import {
 		trustLevels,
@@ -26,7 +27,8 @@
 		trustSafetyFold,
 		setGlobalLevel,
 		setGlobalSafety,
-		setPerApp
+		setPerApp,
+		askInEveryTab
 	} from '$lib/ai/trustLevel.js';
 	import { TRUST_WORDS, SAFETY_ROWS, ASSISTANT_SAFETY_ROWS, secondsLeft } from '$lib/ai/trustLevelCore.js';
 
@@ -43,6 +45,18 @@
 	let now = $state(Date.now());
 	const tick = setInterval(() => (now = Date.now()), 15000);
 	onDestroy(() => clearInterval(tick));
+
+	/** "Ask in every tab" was pressed a moment ago: the button says so (this tab may have been at Ask already) */
+	let asked = $state(false);
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
+	let askedTimer;
+	onDestroy(() => clearTimeout(askedTimer));
+	function askEverywhere() {
+		askInEveryTab();
+		asked = true;
+		clearTimeout(askedTimer);
+		askedTimer = setTimeout(() => (asked = false), 4000);
+	}
 
 	/** the duration a row shows when it holds no level: what the person picked last, else this session @type {Record<string, string>} */
 	let picked = $state({});
@@ -166,6 +180,9 @@
 		{#if $globalTrust.perApp && !apps.length}
 			<p class="ai-card-desc" id="ai-trust-none">Connect an AI app to choose how much it may do without asking.</p>
 		{/if}
+		<SettingRow id="row-ai-trust-ask-all" label="Back to Ask everywhere" description="Every AI asks again, in every open tab of this browser. A level for this session or 1 hour shows only in the tab where you chose it. Safety stays as it is.">
+			<Button id="ai-trust-ask-all" size="sm" variant="outline" onclick={askEverywhere}>{asked ? 'Every tab asks' : 'Ask in every tab'}</Button>
+		</SettingRow>
 		<SettingRow id="row-ai-trust-always" label="Never at any level" description="Sign-in, account, settings, consent and payment stay out of reach at every level." />
 		<SettingRow id="row-ai-trust-badge" label={TRUST_WORDS.badgeSwitch} description="A badge on the bar names each AI on Bypass. Click it to come back here.">
 			<Toggle id="ai-trust-badge" label={TRUST_WORDS.badgeSwitch} checked={$trustBadgeShown} onchange={(on) => setTrustBadgeShown(on)} />

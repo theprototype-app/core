@@ -150,20 +150,31 @@ h.run(async () => {
 		/** @type {string[]} */
 		const bars = [];
 		let last = null;
+		// every job state, recorded IN the page: on a fast machine the whole count runs between two 120 ms samples
+		await page.evaluate(() => {
+			const w = /** @type {any} */ (window);
+			w.__loadJobsOff?.();
+			w.__loadJobs = [];
+			w.__loadJobsOff = window.__tp.test.v1.sceneLoader.sceneLoad.subscribe((/** @type {any} */ v) => v && w.__loadJobs.push({ phase: v.phase, done: v.done, total: v.total }));
+		});
 		const t0 = Date.now();
 		while (Date.now() - t0 < timeout) {
 			const r = await page.evaluate(() => {
-				/** @type {any} */ let job;
-				window.__tp.test.v1.sceneLoader.sceneLoad.subscribe((v) => (job = v))();
 				const el = document.querySelector('#scene-load-bar');
-				return { job, bar: el ? el.textContent?.replace(/\s+/g, ' ').trim() : '' };
+				return { jobs: /** @type {any} */ (window).__loadJobs.splice(0), bar: el ? el.textContent?.replace(/\s+/g, ' ').trim() : '' };
 			});
-			if (r.job) jobs.push(r.job);
+			jobs.push(...r.jobs);
 			if (r.bar) bars.push(r.bar);
 			last = await sceneState(page, until.marker);
 			if (until.done(last)) break;
 			await page.waitForTimeout(120);
 		}
+		jobs.push(...(await page.evaluate(() => {
+			const w = /** @type {any} */ (window);
+			w.__loadJobsOff();
+			w.__loadJobsOff = null;
+			return w.__loadJobs.splice(0);
+		})));
 		h.check(!!last && until.done(last), label);
 		if (!(last && until.done(last))) console.log('  last: ' + JSON.stringify(last));
 		return { jobs, bars, last };
@@ -179,7 +190,7 @@ h.run(async () => {
 	let probe = await disarm(page);
 	const pieces = one.last?.top ?? 0;
 	h.check(pieces > 150, '1.1 (premise) the castle is a big scene (' + pieces + ' top-level objects)');
-	h.check(one.bars.some((t) => /^Loading .+— \d+ \/ \d+ objects/.test(t)), '1.2 the load bar says what loads and how far it is ("' + (one.bars.find((t) => /objects/.test(t)) ?? one.bars[0] ?? 'never shown') + '")');
+	h.check(one.bars.some((t) => /^Loading .+ \d+ \/ \d+ objects/.test(t)), '1.2 the load bar says what loads and how far it is ("' + (one.bars.find((t) => /objects/.test(t)) ?? one.bars[0] ?? 'never shown') + '")');
 	// 36 F20/F21: the job exists from the CLICK — its first samples are the download ('fetching',
 	// nothing to count yet); the count starts once the file is in
 	// (and the unzip right after it reads 'preparing' with no total yet — count from the first
@@ -265,12 +276,12 @@ h.run(async () => {
 	);
 	await page.evaluate(() => window.__tp.test.v1.sceneLoader.cancelLoad());
 	await throttle(1);
+	// read as it shows: the toast lives 5 s, and after a slow stop the 3.5 s wait of 4.3 outlasted it
+	await h.eventually(() => page.evaluate(() => [...document.querySelectorAll('.tp-toast')].map((t) => t.textContent ?? '').join(' | ')), (t) => /Stopped loading/.test(t), '4.4 a toast says the load was stopped', 20000);
 	await h.eventually(() => sceneState(page, null), (s) => !s.job && s.top === 0, '4.2 Cancel stops the load and takes back what it had added', 20000);
 	await page.waitForTimeout(3500);
 	const after4 = await sceneState(page, null);
 	h.check(after4.top === 0, '4.3 nothing trickles in after the cancel (' + after4.top + ' objects 3.5 s later)');
-	const toast = await page.evaluate(() => [...document.querySelectorAll('.tp-toast')].map((t) => t.textContent ?? '').join(' | '));
-	h.check(/Stopped loading/.test(toast), '4.4 a toast says the load was stopped (toasts: ' + (toast.slice(0, 160) || 'none') + ')');
 
 	// ---- 5. AUTOSAVE writes pristine pieces as stubs --------------------------------------
 	await open(castleUrl);

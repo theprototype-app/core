@@ -48,7 +48,7 @@
 	// a rigged model showed "no movements yet" and its own animations were
 	// reachable only from the Inspector.
 	import { animatedObjects, setAnimationState, clipInfo, behaviorOf, restRowsOf } from '$lib/animatedImports';
-	import { openApplyClip } from '$lib/characterUi.js';
+	import { openAnimations } from '$lib/characterUi.js';
 	import { parseNodeChannel } from '$lib/nodeChannel.js'; // 108 clip-keys
 	import ClipToolsPanel from './ClipToolsPanel.svelte'; // 57 M3/M8
 	import Icon from '../ui/Icon.svelte';
@@ -2055,7 +2055,7 @@
 									id="clip-apply-to"
 									class="ui-button-quiet ml-auto mr-2 text-[10px] text-accent-text"
 									title="Play the selected clip on other characters (fitted to each skeleton)"
-									onclick={() => target && openApplyClip({ src: { uuid: target.uuid, clip: clipState?.clip ?? clips[0]?.name } })}
+									onclick={() => target && openAnimations({ src: { uuid: target.uuid, clip: clipState?.clip ?? clips[0]?.name } })}
 								>Apply to…</button>
 							{/if}
 							<span class="text-[10px] text-text-faint">{clips.length}</span>

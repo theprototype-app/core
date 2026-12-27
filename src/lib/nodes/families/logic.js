@@ -102,10 +102,20 @@ export default {
 			// 34 R3
 			flags: ['ownCode'],
 			card: 'BehaviourNode',
-			eval(node, _x, rt) {
+			eval(node, { ctx, time, allEdges }, rt) {
 				// 36 (U10): a behaviour's VALUE outputs are its replicated state fields (the `bhv`
 				// document every peer holds), read by handle like objectflow's
-				return { __handles: rt.behavioursRef?.behaviourState?.(node.id) ?? {} };
+				const state = rt.behavioursRef?.behaviourState?.(node.id) ?? {};
+				// A wired EVENT (`this.emit(name)`, its own log entry `<node>#<name>`) reads as On Click's pulse: the
+				// stamp readers (Play Sound) heard it, the readers of a rising VALUE (Play Animation, Impulse) never did
+				/** @type {Record<string, any> | null} */
+				let events = null;
+				for (const e of ctx?.triggers ? allEdges : []) {
+					if (e.source !== node.id || !e.sourceHandle || e.sourceHandle in state) continue;
+					const at = ctx.triggers[node.id + '#' + e.sourceHandle]?.lastT;
+					if (typeof at === 'number') (events ??= {})[e.sourceHandle] = rt.pulseAt(at, time, 0.3);
+				}
+				return { __handles: events ? { ...state, ...events } : state };
 			}
 		},
 		// 36 (G1): a CODE LINK — names a module (or kit) file whose logic runs this game, so the
@@ -341,7 +351,7 @@ export default {
 				const base =
 					setT === null && resetT === null
 						? !!d.initial
-						: (setT ?? -Infinity) >= (resetT ?? -Infinity); // a same-millisecond tie reads as SET
+						: setT !== null && (resetT === null || !rt.stampAfter(resetT, setT)); // a same-millisecond tie reads as SET
 				// toggle PARITY is the half a stamp cannot carry (a stamp is not a count), so it
 				// is counted in applyNodeTrigger - the counter precedent - and CLEARED there by
 				// any set/reset, which is what lets the two halves compose instead of fighting.
@@ -367,7 +377,7 @@ export default {
 			schedule: {
 				at(node, handle, inT, ctx, seen, rt) {
 					const cancelT = rt.handleStamp(node, 'cancel', ctx, seen);
-					if (cancelT !== null && cancelT >= inT) return null;
+					if (cancelT !== null && !rt.stampAfter(inT, cancelT)) return null;
 					return inT + Math.max(0, rt.num(node.data?.seconds ?? 1));
 				}
 			},
@@ -508,7 +518,7 @@ export default {
 			type: 'timer', label: 'Timer', defaults: { delay: 1, a: 0 },
 			sockets: { out: 'number', in: { a: 'number' } },
 			card: 'TimerNode',
-			eval(node, { d, allEdges, allNodes, time, ctx }, rt) {
+			eval(node, { d, allEdges, allNodes, time, ctx, seen }, rt) {
 				// delay line: re-evaluate the wired input at a clock-shifted time
 				const delay = rt.num(d.delay ?? 1);
 				const edge = rt.edgesInto(allEdges, node.id).find((e) => e.targetHandle === 'a');
@@ -518,7 +528,8 @@ export default {
 						allNodes,
 						allEdges,
 						time - delay,
-						new Set([node.id]),
+						// what feeds it is read at another time, so only the Timers passed on the way count as a loop
+						new Set([...seen].filter((id) => rt.nodeById(allNodes, id)?.type === 'timer')),
 						ctx
 					);
 					return v !== undefined ? v : rt.num(d.a ?? 0);

@@ -558,7 +558,11 @@ async function keyObject(a) {
 	if (ownBatch) H.beginHistoryBatch();
 	let clipId;
 	try {
-		if (to) (await import('./tools.js')).applyAiTransform(o, { position: to });
+		if (to) {
+			const { applyAiTransform } = await import('./tools.js');
+			// a clip that holds it now would put the old place back: the movement plays from the new one
+			ap.movingRest(o.uuid, () => applyAiTransform(o, { position: to }, { rest: true }));
+		}
 		clipId = writeClip(ap, o.uuid, id, built.clip);
 	} finally {
 		if (ownBatch) H.endHistoryBatch('Animate');

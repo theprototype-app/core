@@ -3,8 +3,9 @@
 // {path, label, type, value, min?, max?, step?, unit?, options?, nullable?, readOnly?}, and `update_objects
 // {updates: [{uuid: target, set: {path: value}}]}` writes them. This file holds the RANGES (the Inspector's own,
 // read from its markup on v1.86.0: Configure Scene ▸ Play / Physics, Properties ▸ Camera, Physics ▸ Joints) and
-// the one value check, so an area never writes what the Inspector could not. Imports only a leaf: unit-tested.
+// the one value check, so an area never writes what the Inspector could not. Imports only leaves: unit-tested.
 import { VISITOR_COUNTS, VISITOR_MODES, VISITOR_REACH, VISITOR_WAIT, visitorsOf } from '$lib/playVisitors.js'; // a leaf
+import { BEST, SOUNDING, WALKER_KINDS, versionsOf } from '$lib/worldSound/surfaces.js'; // a leaf
 
 /** @typedef {'number'|'bool'|'enum'|'string'|'object'} FieldType */
 /**
@@ -39,6 +40,13 @@ export const SCENE_PHYSICS_FIELDS = Object.freeze([
 
 /** the rule is saved and shared, but the check of a visitor's click is not built: the AI must not promise it */
 const NOT_YET = 'Saved with the scene, but this version does not let visitors click yet: say so';
+/** who can be heard walking, in words @type {Record<string, string>} */
+const WALKERS = { self: 'Players hear their own steps', players: 'Steps of the other players are heard', creatures: 'Steps of characters and animals are heard (one of them: its surface.walks)' };
+/** world sounds: Configure Scene ▸ Play, under the switch @type {FieldSpec[]} */
+const SOUND_FIELDS = [
+	...SOUNDING.filter((s) => versionsOf(s).length > 1).map((s) => /** @type {FieldSpec} */ ({ path: 'play.soundSet.versions.' + s, label: `Which version of its sound ${s} plays in this scene (best = ${BEST[s]}; a thing's own surface.version wins)`, type: 'enum', options: ['best', ...versionsOf(s)] })),
+	...WALKER_KINDS.map((k) => /** @type {FieldSpec} */ ({ path: 'play.soundSet.steps.' + k, label: WALKERS[k], type: 'bool' }))
+];
 
 /** Configure Scene ▸ Play (target "scene", area `play`). @type {readonly FieldSpec[]} */
 export const SCENE_PLAY_FIELDS = Object.freeze([
@@ -47,6 +55,8 @@ export const SCENE_PLAY_FIELDS = Object.freeze([
 	{ path: 'play.flying', label: 'Flying (off = players walk, allowed, removed = even if a game module asks)', type: 'enum', options: ['off', 'allowed', 'removed'] },
 	{ path: 'play.simOnPlay', label: 'Start the simulation when play mode opens', type: 'bool' },
 	{ path: 'play.walker', label: 'Walk with gravity, jumps and steps with no Character Controller (the default walker; on for new scenes)', type: 'bool' },
+	{ path: 'play.worldSounds', label: 'Steps and hits make sounds (by the surface of each thing: surface.type; on for new scenes)', type: 'bool' },
+	...SOUND_FIELDS,
 	{ path: 'play.banner.mode', label: 'Playing banner (hint = "Playing · Press Esc to stop")', type: 'enum', options: ['hint', 'hide', 'custom'] },
 	{ path: 'play.banner.text', label: 'Banner text (sets the banner to custom)', type: 'string', maxLength: 80 },
 	{ path: 'play.visitors.mode', label: 'What people who join with view only may do (touch = walk, collect and set off zones, marked = also click things with visitorClick.on)', type: 'enum', options: [...VISITOR_MODES], note: NOT_YET },
@@ -283,7 +293,13 @@ export function playPartial(play, values) {
 			if (!values.has('play.banner.mode')) out.banner = { mode: 'custom', text: value };
 		} else if (path === 'play.walker') out.walker = value === true;
 		else if (path.startsWith('play.visitors.')) (out.visitors ??= visitorsOf(play))[path.slice('play.visitors.'.length)] = value;
-		else out[path.slice('play.'.length)] = value;
+		else if (path === 'play.worldSounds') out.worldSounds = value === true;
+		else if (path.startsWith('play.soundSet.')) {
+			const [, , part, key] = path.split('.');
+			const set = (out.soundSet ??= { versions: { ...play?.soundSet?.versions }, quiet: [...(play?.soundSet?.quiet ?? [])] });
+			if (part === 'versions') set.versions[key] = value;
+			else set.quiet = value ? set.quiet.filter((/** @type {string} */ k) => k !== key) : [...set.quiet, key];
+		} else out[path.slice('play.'.length)] = value;
 	}
 	return out;
 }

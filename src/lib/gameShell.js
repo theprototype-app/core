@@ -440,7 +440,12 @@ export function registerShellSeams(fns) {
  * goes back to the spawn, and this peer's screen overrides clear. @returns {{ok: boolean, reason?: string}} */
 export function restartGame() {
 	const verdict = seams.reset ? seams.reset() : { ok: true };
-	if (!verdict.ok) seams.toast?.((verdict.reason ?? 'The game cannot be restarted.') + ' Carrying on with the game as it is.');
+	if (!verdict.ok) {
+		// refused = nothing restarts: a module's hook may write what everybody shares
+		seams.toast?.((verdict.reason ?? 'The game cannot be restarted.') + ' Carrying on with the game as it is.');
+		closeShellMenu();
+		return verdict;
+	}
 	for (const [fn, owner] of restartHooks) {
 		if (!ownerInScope(owner)) continue;
 		try {

@@ -1,10 +1,13 @@
+import { hooks, kindHandlers, mergeHandlers, registerHistoryKind, registerHistoryMerge, registerPresenceSelection, registerRestMover } from './historyKinds.js';
 import { parseCheckedObject } from './loadGuard.js';
+import { noteDeleted } from './lockDeleted';
 import { writable, derived, get } from 'svelte/store';
 import { objectsGroup, TControls, selectedObject, pokeScene } from '../stores/sceneStore';
 import { peers, showToast, closeSelectionInspector } from '../stores/appStore';
-import { notifyExternalMove } from '$lib/flowRuntime';
+import { notifyExternalMove, noteHandMove, parkPosesAtBase } from '$lib/flowRuntime';
 import { parkEditOverlays, stripEditOverlays } from '$lib/editOverlays';
 import { fitHistory, stepActor, registerPayloadBytes, forgetPayloadBytes } from '$lib/meshBudget';
+import { heldPoseNodes } from './parkHooks.js'; // a leaf
 import { withWireBatch } from '$lib/wireBatch';
 import { registerAskWait } from './askWait.js';
 import { vectorWireElement, rebuildVectorFromRecord } from '$lib/vector/vectorGate.js'; // 64-vector (a boot leaf); 108 M3: the heavy record shapes' undo
@@ -25,13 +28,8 @@ import { onPrivateLeft } from './privateHold.js'; // a leaf
 const LIMIT = 50;
 export const SNAPSHOT_LIMIT = 5_000_000; // ~5 MB of serialized object per entry (also the material type entry's copy)
 
-/** @type {Record<string, (entry: any, state: any) => boolean>} */
-const kindHandlers = {};
-
-/** @param {string} kind @param {(entry: any, state: any) => boolean} apply */
-export function registerHistoryKind(kind, apply) {
-	kindHandlers[kind] = apply;
-}
+// the registries are a leaf, so a module can register while this one is still loading
+export { registerHistoryKind, registerHistoryMerge, registerPresenceSelection, registerRestMover };
 
 // --- 37 R26: one gesture = ONE undo step -------------------------------------
 // An entry recorded while a gesture is current (historyGesture.js — DragRow opens one per
@@ -43,19 +41,6 @@ export function registerHistoryKind(kind, apply) {
 
 /** @type {WeakMap<object, object>} entry -> the gesture it was recorded in */
 const gestureOf = new WeakMap();
-
-/**
- * @typedef {{merge: (top: any, next: any) => boolean, noop?: (entry: any) => boolean}} HistoryMerge
- * `merge` mutates `top` to span both and returns true, or returns false to keep them
- * apart; `noop` says when a merged entry changes nothing.
- */
-/** @type {Record<string, HistoryMerge>} */
-const mergeHandlers = {};
-
-/** @param {string} kind @param {HistoryMerge} handler */
-export function registerHistoryMerge(kind, handler) {
-	mergeHandlers[kind] = handler;
-}
 
 /** @param {string} key @param {any} value */
 const dropStamps = (key, value) => (key === 'changedAt' ? undefined : value);
@@ -161,7 +146,7 @@ registerHistoryMerge('aibatch', {
 /** @type {import('svelte/store').Writable<any[]>} exported READ-ONLY (tests/debug) */
 export const undoStack = writable([]);
 /** @type {import('svelte/store').Writable<any[]>} */
-const redoStack = writable([]);
+export const redoStack = writable([]);
 
 export const canUndo = derived(undoStack, (stack) => stack.length > 0);
 export const canRedo = derived(redoStack, (stack) => stack.length > 0);
@@ -751,8 +736,9 @@ export function retractEntry(entry) {
 let sessionBase = -1; // undoStack length at session start; -1 = no session
 let sessionRedoBase = 0; // redoStack length at session start (protected below)
 
-/** A private scene was left: an undo or redo of one of its steps would put its objects into the session. */
-onPrivateLeft(() => {
+/** Forget every step: the scene they belong to is not on screen any more (another one was loaded, a private one was
+ * left), so an undo would put its objects and documents into this one. Steps of a call that is still running go too. */
+export function forgetHistory() {
 	for (const list of idleLanes()) list.length = 0;
 	for (const lane of lanes.values()) if (lane.outer) lane.outer.length = 0;
 	if (batch) batch.length = 0;
@@ -760,7 +746,20 @@ onPrivateLeft(() => {
 	sessionRedoBase = 0;
 	undoStack.set([]);
 	redoStack.set([]);
-});
+}
+onPrivateLeft(forgetHistory);
+
+/** The steps as they are now, for an Undo that puts a whole scene back (Clear scene): the returned function brings them
+ * back with it. @returns {() => void} */
+export function holdHistory() {
+	const steps = get(undoStack);
+	const undone = get(redoStack);
+	return () => {
+		forgetHistory();
+		undoStack.set(steps);
+		redoStack.set(undone);
+	};
+}
 
 /** Open the barrier: undo/redo stop at the CURRENT stack tops. */
 export function beginHistorySession() {
@@ -861,12 +860,14 @@ function recordSealed(entry) {
 
 /** @param {any} entry */
 export function recordTransform(entry) {
+	noteHandMove(entry.uuid);
 	recordEntry(entry);
 }
 
 /** Batch transform entry, applied item-by-item @param {{uuid: string, before: any, after: any}[]} items */
 export function recordTransformSet(items) {
 	if (items.length === 0) return;
+	for (const item of items) noteHandMove(item.uuid);
 	recordEntry({ kind: 'transformSet', items, before: 'before', after: 'after' });
 }
 
@@ -892,7 +893,7 @@ export function registerReferenceSnapshot(fn) {
 
 /** heldModels.js (the editor's; a player's page keeps the plain limit): what an object would cost held as itself, and
  * how it reaches the peers again. Registered, never imported: this module is in the play page's first load.
- * @typedef {{cost: (root: any) => {bytes: number, heavy: boolean} | null, limit: number, send: (object: any, parentUuid: string | null) => void}} HeldModels */
+ * @typedef {{cost: (root: any) => {bytes: number, heavy: boolean} | null, limit: number, back?: (object: any) => void, send: (object: any, parentUuid: string | null) => void}} HeldModels */
 /** @type {HeldModels | null} */
 let heldModels = null;
 /** @param {HeldModels} fns */
@@ -913,6 +914,9 @@ export function captureObjectSnapshot(object, quiet = false) {
 	// the entry, or undo brings back a permanently wireframed object and the
 	// re-broadcast hands one to every peer (editOverlays.js)
 	const unpark = parkEditOverlays(object);
+	// and never the frame a playing clip or motion happens to show: undo would bring the object back there for good
+	const unpose = parkPosesAtBase();
+	object.updateWorldMatrix?.(true, true); // the serializer reads the composed matrices
 	try {
 		const reference = referenceSnapshot ? referenceSnapshot(object) : null;
 		// 108 M3: a HEAVY vector shape or loft is kept as its record (no triangles; undo rebuilds them, as a peer
@@ -921,7 +925,7 @@ export function captureObjectSnapshot(object, quiet = false) {
 		const cost = reference || wire ? null : heldModels?.cost(object);
 		// past the limit as JSON: the object itself is kept while it is not too big for that either
 		const held = () => {
-			if (cost && heldModels && cost.bytes <= heldModels.limit) return { live: object, parentUuid: parentUuidOf(object), chars: cost.bytes };
+			if (cost && heldModels && cost.bytes <= heldModels.limit) return { live: object, rest: restOf(object), parentUuid: parentUuidOf(object), chars: cost.bytes };
 			if (!quiet) showToast('Object is too large for undo history. This step will not be undoable');
 			return null;
 		};
@@ -935,28 +939,24 @@ export function captureObjectSnapshot(object, quiet = false) {
 		console.log('captureObjectSnapshot failed', error);
 		return null;
 	} finally {
+		unpose();
+		object.updateWorldMatrix?.(true, true);
 		unpark();
 	}
 }
 
+/** The authored pose of an object kept as it is (called while the poses are parked): it goes on showing a motion after
+ * this, so undo has to set it. @param {any} object @returns {[any, any, any, any][]} */
+function restOf(object) {
+	const inside = heldPoseNodes().filter((node) => {
+		for (let n = node?.parent; n; n = n.parent) if (n === object) return true;
+		return false;
+	});
+	return [object, ...inside].map((node) => [node, node.position?.clone(), node.quaternion?.clone(), node.scale?.clone()]);
+}
+
 /** @param {any} object */
 const parentUuidOf = (object) => (object.parent && object.parent !== get(objectsGroup) ? object.parent.uuid : null);
-
-/** @type {((uuid: string, on: boolean, held?: boolean) => 'held' | 'selected' | boolean | void) | null} */
-let presenceSelection = null;
-
-/**
- * 141.18: the selection half of a presence restore. A delete deselects first (the snapshot must not carry the outline
- * layer), so an object deleted while SELECTED came back unselected and the picture moved (~9-10 %, its outline).
- * objectActions registers how to put a uuid into the selection (`on`) or take it out; registered, never imported
- * (objectActions imports this module).
- * objectActions answers, for `on` false, whether the uuid WAS in the selection ('held' = with its lock); for `on` true,
- * `held` says whether to take the lock again.
- * @param {((uuid: string, on: boolean, held?: boolean) => 'held' | 'selected' | boolean | void) | null} fn
- */
-export function registerPresenceSelection(fn) {
-	presenceSelection = fn;
-}
 
 /**
  * Record a creation or deletion. Call with the object still in the scene
@@ -993,6 +993,13 @@ function applyPresence(entry, state) {
 		let object;
 		try {
 			object = entry.snapshot.live ?? parseCheckedObject(entry.snapshot.element, 'device', 'history');
+			for (const [node, pos, quat, scale] of entry.snapshot.rest ?? []) {
+				if (!pos) continue;
+				node.position.copy(pos);
+				node.quaternion.copy(quat);
+				node.scale.copy(scale);
+				node.updateMatrix();
+			}
 			stripEditOverlays(object); // an entry an older build recorded mid-session
 			rebuildVectorFromRecord(object); // 108 M3: a heavy record shape was kept without its triangles
 		} catch (error) {
@@ -1004,6 +1011,7 @@ function applyPresence(entry, state) {
 			? group.getObjectByProperty('uuid', entry.snapshot.parentUuid)
 			: null;
 		(parent ?? group).add(object);
+		if (entry.snapshot.live) heldModels?.back?.(object);
 		markLatticesDirty(); // 111 deform: a restored object is bent on the first frame it is drawn
 		pokeScene();
 		// receivers take the same ObjectLoader path as light/parent sync
@@ -1011,7 +1019,7 @@ function applyPresence(entry, state) {
 		const record = peer && !entry.snapshot.live ? vectorWireElement(object) : null;
 		if (peer && entry.snapshot.live) heldModels?.send(object, parent ? parent.uuid : null);
 		else if (peer) peer.send({ type: 'object', element: record ?? entry.snapshot.element, groupuuid: entry.snapshot.parentUuid ?? undefined });
-		if (entry.selected) presenceSelection?.(entry.uuid, true, entry.held === true); // 141.18: back as it went, selected
+		if (entry.selected) hooks.presenceSelection?.(entry.uuid, true, entry.held === true); // 141.18: back as it went, selected
 		return true;
 	}
 
@@ -1036,10 +1044,11 @@ function applyPresence(entry, state) {
 		get(TControls)?.detach();
 		closeSelectionInspector();
 	}
+	noteDeleted(existing);
 	existing.parent?.remove(existing);
 	// 141.18: a removed object leaves the selection set too. 191-int: and the entry notes whether it was IN it, so the
 	// step back (redo of a create, undo of a redone delete) restores it as it went, selected or not
-	const was = presenceSelection?.(entry.uuid, false);
+	const was = hooks.presenceSelection?.(entry.uuid, false);
 	if (was) entry.selected = true;
 	else delete entry.selected;
 	if (was === 'held') entry.held = true;
@@ -1091,14 +1100,18 @@ function applyState(entry, state) {
 		showToast('Cannot undo/redo: the object no longer exists');
 		return false;
 	}
-	object.position.fromArray(state.pos);
-	object.rotation.set(state.rot[0], state.rot[1], state.rot[2]);
-	object.scale.fromArray(state.scale);
-	notifyExternalMove(entry.uuid); // undoing an animated object rewrites its base
-	pokeScene();
-	/** @type {any} */
-	const peer = get(peers);
-	if (peer) peer.send({ type: 'move', uuid: entry.uuid, pos: state.pos, rot: state.rot, scale: state.scale });
+	const write = () => {
+		object.position.fromArray(state.pos);
+		object.rotation.set(state.rot[0], state.rot[1], state.rot[2]);
+		object.scale.fromArray(state.scale);
+		notifyExternalMove(entry.uuid); // undoing an animated object rewrites its base
+		pokeScene();
+		/** @type {any} */
+		const peer = get(peers);
+		if (peer) peer.send({ type: 'move', uuid: entry.uuid, pos: state.pos, rot: state.rot, scale: state.scale });
+	};
+	if (entry.rest && hooks.restMover) hooks.restMover(entry.uuid, write);
+	else write();
 	return true;
 }
 

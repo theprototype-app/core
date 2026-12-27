@@ -15,7 +15,8 @@ import { softNow } from './softbody/softProps.js'; // cloth and ropes draw a sur
 import { get, writable } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
-import { registerHistoryKind, recordEntry } from './history';
+import { recordEntry } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { safeStorage } from './safeStorage';
 
 export const SUBDIV_MAX_LEVELS = 3;

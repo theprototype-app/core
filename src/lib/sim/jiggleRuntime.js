@@ -166,7 +166,7 @@ function pickBones(object, spec) {
 	object.traverse((/** @type {any} */ o) => {
 		if (!o.isSkinnedMesh || !o.skeleton) return;
 		for (const bone of o.skeleton.bones) {
-			if (!bone.parent?.isBone) continue; // a root never swings
+			if (!bone.isBone || !bone.parent?.isBone) continue; // a root never swings, a helper follows its bone
 			if (match) {
 				if (match(bone.name)) bones.add(bone);
 				continue;

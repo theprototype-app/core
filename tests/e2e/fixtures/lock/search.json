@@ -926,6 +926,7 @@
 				"See the controls in my open panels",
 				"Simplify mesh… (fewer triangles, one undo step)",
 				"Start and stop Play for me",
+				"Take back everything",
 				"Touch tools",
 				"Undo",
 				"Undock button"
@@ -958,6 +959,7 @@
 				"Redo (alternative)",
 				"See the controls in my open panels",
 				"Start and stop Play for me",
+				"Take back everything",
 				"Touch tools"
 			],
 			"sections": [
@@ -2650,6 +2652,7 @@
 				"Simplify distant models",
 				"Sky image quality",
 				"Start and stop Play for me",
+				"Take back everything",
 				"Theme",
 				"Touch feedback"
 			],
@@ -3389,6 +3392,7 @@
 				"Ask before an AI sees my reference pictures",
 				"Ask before removing or replacing work",
 				"Ask before spending my AI credits",
+				"Back to Ask everywhere",
 				"Blender and other 3D tools",
 				"Bypass everything",
 				"Camera moves",
@@ -3431,6 +3435,7 @@
 				"Press my Undo and Redo",
 				"See the controls in my open panels",
 				"Start and stop Play for me",
+				"Take back everything",
 				"Voice typing"
 			],
 			"sections": [
@@ -3454,6 +3459,7 @@
 				"Ask before an AI sees my reference pictures",
 				"Ask before removing or replacing work",
 				"Ask before spending my AI credits",
+				"Back to Ask everywhere",
 				"Blender and other 3D tools",
 				"Bypass everything",
 				"Camera moves",
@@ -4106,6 +4112,7 @@
 				"Ask before an AI sees my reference pictures",
 				"Ask before removing or replacing work",
 				"Ask before spending my AI credits",
+				"Back to Ask everywhere",
 				"Bake the lighting",
 				"Blender and other 3D tools",
 				"Bypass everything",
@@ -4134,6 +4141,7 @@
 				"Set per connected app",
 				"Show a badge while Bypass is on",
 				"Start and stop Play for me",
+				"Take back everything",
 				"Unwrap new meshes",
 				"Voice typing",
 				"Your own GPU box"
@@ -4250,6 +4258,7 @@
 			"rows": [
 				"Apply a look preset",
 				"Apply changes",
+				"Back to Ask everywhere",
 				"Bake the lighting",
 				"Change the post effects",
 				"Change the scene lights",
@@ -4281,6 +4290,7 @@
 				"Show where AI agents look",
 				"Signaling server",
 				"Start and stop Play for me",
+				"Take back everything",
 				"Transcribe for the session",
 				"When several libraries are open",
 				"When you add files during a session",
@@ -4862,6 +4872,7 @@
 				"Recording the last 10 s",
 				"See the controls in my open panels",
 				"Start and stop Play for me",
+				"Take back everything",
 				"Usage counts"
 			],
 			"sections": [
@@ -5148,6 +5159,7 @@
 				"Spatial voice",
 				"Spoken language",
 				"Start and stop Play for me",
+				"Take back everything",
 				"Timeline: show / bring to front / hide",
 				"Toggle AI prompt bar",
 				"Toggle chat",
@@ -5303,6 +5315,7 @@
 				"Ask before an AI sees my reference pictures",
 				"Ask before removing or replacing work",
 				"Ask before spending my AI credits",
+				"Back to Ask everywhere",
 				"Bake the lighting",
 				"Blender and other 3D tools",
 				"Both grips scale the world",
@@ -5372,6 +5385,7 @@
 				"Start and stop Play for me",
 				"Storage breakdown",
 				"Storage used",
+				"Take back everything",
 				"Teleport",
 				"Texture threshold",
 				"Toggle AI prompt bar",

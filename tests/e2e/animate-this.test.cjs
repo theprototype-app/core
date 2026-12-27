@@ -113,6 +113,8 @@ h.run(async () => {
 	let tr = await tracksOf(P, box);
 	h.check(JSON.stringify(Object.keys(tr)) === '["rot.y"]', '1.1 only Y is keyed: ' + JSON.stringify(tr));
 	h.check(JSON.stringify(tr['rot.y']) === '[[0,0.6]]', '1.2 ONE key at the playhead (0 s) holding the value now: ' + JSON.stringify(tr['rot.y']));
+	// the window's code is fetched by the click: wait for it, do not time it
+	await P.waitForFunction(() => { let c; window.__tp.test.v1.animationClose.subscribe((v) => (c = v))(); return c === false; }, null, { timeout: 15000 }).catch(() => {});
 	const open = await P.evaluate(() => {
 		/** @type {any} */ let c, f;
 		window.__tp.test.v1.animationClose.subscribe((v) => (c = v))();

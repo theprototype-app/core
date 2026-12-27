@@ -64,6 +64,13 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: boot first frame and real downloads
         run: node scripts/boot-frame.cjs --check
+      # the build changes shader text (it drops comments), so a dev server can be green while the shipped page
+      # draws bald heads: every haircut, phone and computer, on the BUILT app, no shader message. Dry only: drawn in
+      # software one picture of wet curls takes over 40 s; the wet rows run on a graphics card (battery.json desk.gpu)
+      - name: long hair draws on the built app
+        run: |
+          node scripts/serve-build.cjs --port 5323 --http & S=$!; sleep 2
+          HAIR_ROWS=dry APP_URL=http://localhost:5323/ node tests/e2e/hair-built.test.cjs; rc=$?; kill $S; exit $rc
 
   check:
     runs-on: ubuntu-latest
@@ -311,6 +318,11 @@ jobs:
             sleep 1
           done
           curl -sk -o /dev/null -w 'dev server: %{http_code}\n' https://localhost:5173/
+      # the first load of a cold dev server takes longer than a suite's boot cap on a slow runner
+      - name: warm the dev server
+        env:
+          APP_URL: https://localhost:5173/
+        run: node scripts/ci/warm-dev.cjs
       - name: axe gate + screen-reader basics
         env:
           APP_URL: https://localhost:5173/

@@ -7,8 +7,11 @@ import { environment } from '../environment';
 import { rainOf, wetOf } from './rainCore.js';
 import { rainPatched } from './rainMath.js';
 
-/** a node that stops ticking lets go after this (ms) */
+/** A node that stops ticking lets go after this (ms), and this many pictures: nothing ticks during one long picture, and its objects went dry, and all their programs were
+ * made again twice */
 const HOLD_MS = 400;
+const HOLD_PICTURES = 4;
+let pictures = 0;
 /** the shader has four zone slots; the runtime takes the nearest to the camera */
 const MAX_ZONES = 64;
 
@@ -17,9 +20,9 @@ let sceneRain = null;
 environment.subscribe((state) => (sceneRain = rainOf(state.rain)));
 /** Play's layer over it (the Set Rain node), gone when Play ends @type {any} */
 let playRain = null;
-/** object uuid -> what a Wetness node sets @type {Map<string, { object: any, amount: number, rain: boolean, at: number }>} */
+/** object uuid -> what a Wetness node sets @type {Map<string, { object: any, amount: number, rain: boolean, at: number, picture: number }>} */
 export const driven = new Map();
-/** node + object -> a Wet Zone @type {Map<string, { object: any, radius: number, strength: number, at: number }>} */
+/** node + object -> a Wet Zone @type {Map<string, { object: any, radius: number, strength: number, at: number, picture: number }>} */
 export const zones = new Map();
 /** objects with a wetness of their own (userData.wet), from the last look at the tree @type {Set<any>} */
 export const owned = new Set();
@@ -43,7 +46,7 @@ export function runPlayRain(level, seconds, at = sessionNow()) {
 /** a Wetness node's word for an object, renewed every tick @param {any} object @param {any} amount @param {any} rain */
 export function noteWet(object, amount, rain) {
 	const w = wetOf({ amount: Number(amount), rain: rain !== false });
-	driven.set(object.uuid, { object, amount: w?.amount ?? 0, rain: rain !== false, at: performance.now() });
+	driven.set(object.uuid, { object, amount: w?.amount ?? 0, rain: rain !== false, at: performance.now(), picture: pictures });
 }
 
 /** a Wet Zone node round an object, renewed every tick. stored strength above 0 wets, below 0 dries
@@ -53,7 +56,7 @@ export function noteWetZone(key, object, radius, strength, wets) {
 	const r = Number(radius);
 	const n = Number(strength);
 	const s = (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 1) * (wets ? 1 : -1);
-	zones.set(key, { object, radius: Number.isFinite(r) ? Math.min(200, Math.max(0.1, r)) : 3, strength: s, at: performance.now() });
+	zones.set(key, { object, radius: Number.isFinite(r) ? Math.min(200, Math.max(0.1, r)) : 3, strength: s, at: performance.now(), picture: pictures });
 }
 
 let wanted = true;
@@ -70,5 +73,6 @@ export function lookForWet(root, now) {
 			if (o.userData?.wet && wetOf(o.userData.wet)) owned.add(o);
 		});
 	}
-	for (const m of [driven, zones]) for (const [k, v] of m) if (now - v.at > HOLD_MS) m.delete(k);
+	pictures++;
+	for (const m of [driven, zones]) for (const [k, v] of m) if (now - v.at > HOLD_MS && pictures - v.picture > HOLD_PICTURES) m.delete(k);
 }

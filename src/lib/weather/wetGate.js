@@ -1,6 +1,7 @@
 // Rain and wet surfaces: all the BOOT carries. The rest is one lazy chunk (wetRuntime.js), asked for the first time a
 // scene has rain, an object has a wetness of its own (arrayTick.js looks) or a wet node ticks.
 import { isLocked } from '../../stores/sceneStore.js';
+import { fine } from '../render/view.js';
 
 /** @type {any} */
 let m;
@@ -11,7 +12,8 @@ let restUntil = 0;
 const waiting = new Map();
 
 function load() {
-	if (busy || performance.now() < retryAt) return;
+	// a loaded scene's hair first: what is wet makes long programs of its own, and beside them the hair came late (it is asked again every frame)
+	if (busy || performance.now() < retryAt || fine.making > 0) return;
 	busy = true;
 	import('./wetRuntime.js')
 		.then((/** @type {any} */ x) => {

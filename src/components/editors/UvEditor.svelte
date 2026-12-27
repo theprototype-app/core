@@ -1008,12 +1008,9 @@
 			const uuid = target.uuid;
 			const at = { u: toU(x), v: toV(y) };
 			const w = pressureOf(e);
-			beginPaintStroke(uuid, slot).then((ok) => {
-				if (!ok) {
-					if (gesture === 'paint') gesture = 'idle';
-					return;
-				}
-				paintMove(at.u, at.v, $uvBrushColor, brushUv(), w);
+			// the canvas may need a moment: a tap that is over before it is ready is painted all the same
+			beginPaintStroke(uuid, slot, [at.u, at.v, $uvBrushColor, brushUv(), w]).then((ok) => {
+				if (!ok && gesture === 'paint') gesture = 'idle';
 			});
 			return;
 		}

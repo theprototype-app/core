@@ -19,6 +19,7 @@ import { coarsePointer } from '$lib/inputDevice'; // phone-polish item 5: the pa
     // is throttled by design (recomputing costs a whole-scene serialization), which is
     // right for a title bar and wrong for a prompt that is deciding what to say.
     import { sceneDirty, recomputeSceneDirty } from '$lib/sceneIdentity'
+    import { sceneHasWork } from '$lib/sessionFormat'
     // open the Explorer BEFORE arming: the save card is drawn by the Explorer's own effect,
     // so arming a panel that is not mounted arms nothing
     import { armExplorerSceneSave, explorerClose } from '../../stores/appStore'
@@ -369,7 +370,8 @@ $effect(() => {
     // in the library there is no offer to make at all, which is the other half of the
     // report ("do not prompt").
     void $currentLevel;
-    const worldEmpty = !(($objectsGroup?.children?.length ?? 0) > 0);
+    void $objectsGroup;
+    const worldEmpty = !sceneHasWork();
     // `libraryPromptDone` FIRST, and `$sceneDirty` before the recompute: the synchronous
     // verdict costs a whole-scene serialization, and this effect re-runs on every manifest
     // change — which during active sharing is often. Once the user has answered the card

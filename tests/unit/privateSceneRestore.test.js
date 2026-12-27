@@ -8,6 +8,7 @@ import { get } from 'svelte/store';
 
 const disk = vi.hoisted(() => new Map());
 vi.mock('../../src/lib/geometries.svelte.js', () => ({}));
+vi.mock('../../src/components/menu/AgentPanels.svelte', () => ({ default: {} })); // the scene panels' core loads it
 // a rune file: its clear, as the real one ends an open that stopped (privateSceneCleared)
 vi.mock('../../src/lib/commandsHandler.svelte', async () => {
 	const { objectsGroup } = await import('../../src/stores/sceneStore');
@@ -255,6 +256,68 @@ describe('a scene open privately', () => {
 	it('is not what a file says it is', () => {
 		const file = JSON.stringify({ ...sessions.emptySessionPayload('F'), keptPrivate: 'Main' });
 		expect(parseSessionJson(file).keptPrivate).toBe(undefined);
+	});
+});
+
+/** A scene with something of every kind that a load tells the others about @param {string} name */
+const fullScene = (name) => {
+	const [a, b] = [box(), box()];
+	const at = Date.now() + 5000;
+	return {
+		...sessions.emptySessionPayload(name),
+		count: 2,
+		objects: [a, b].map((o) => ((o.name = 'Secret'), o.toJSON())),
+		animations: { [a.uuid]: { clips: { c1: { name: 'Secret', duration: 1, tracks: [] } }, changedAt: at } },
+		graphs: { scene: { nodes: [{ id: 'n1', type: 'spin', position: { x: 0, y: 0 }, data: { type: 'spin' } }], edges: [] } },
+		shaderGraphs: { s1: { id: 's1', name: 'Secret', nodes: [], edges: [], changedAt: at } },
+		annotations: [{ id: 'a1', text: 'Secret', position: [0, 0, 0] }],
+		joints: [{ id: 'j1', type: 'fixed', a: a.uuid, b: b.uuid }],
+		chat: [{ id: 'c1', name: 'me', text: 'Secret', at }],
+		environment: { preset: 'night', changedAt: at },
+		post: { scene: { enabled: true, effects: [{ type: 'bloom' }], changedAt: at } },
+		physics: { ...gravity },
+		music: { url: 'https://example.test/secret.mp3', playing: true, changedAt: at },
+		transport: { bpm: 90, playing: true, changedAt: at },
+		patch: { cables: [{ id: 'p1', from: { uuid: a.uuid, port: 'out' }, to: { uuid: b.uuid, port: 'in' } }], changedAt: at },
+		hud: { scene: { screens: [{ id: 'main', name: 'Secret' }], changedAt: at } },
+		sequences: { q1: { id: 'q1', name: 'Secret', tracks: [], duration: 1, changedAt: at } },
+		scenePanels: [{ id: 'w1', spec: { title: 'Secret', controls: [{ type: 'button', id: 'b', label: 'Go' }] } }],
+		chats: [{ id: 'chat-secret-1', title: 'Secret', messages: [] }],
+		game: { state: 'playing', vars: { secret: 1 }, changedAt: at },
+		seed: 12345
+	};
+};
+/** a session with somebody in it that writes down EVERY call, also what the holding back behind it would stop */
+const watched = async () => {
+	for (const [file, start] of [['hudSync', 'startHudSync'], ['gameSync', 'startGameSync'], ['shaderSync', 'startShaderSync'], ['sequenceSync', 'startSequenceSync']]) (await import('../../src/lib/' + file + '.js'))[start]();
+	/** @type {string[]} */
+	const calls = [];
+	const down = { open: true, send: (/** @type {any} */ m) => void calls.push('direct:' + m?.type) };
+	const real = guest();
+	const peer = new Proxy({ ...real, connections: { guest: down } }, {
+		get: (o, k) => (k in o && k !== 'send' ? o[k] : typeof k === 'string' && /^(send|broadcast|request|stream)/.test(k) ? (/** @type {any} */ m) => void ((m?.type === 'atscene' && !JSON.stringify(m).includes('Vault') && !JSON.stringify(m).includes('Secret')) || calls.push(typeof m?.type === 'string' ? m.type : k)) : o[k])
+	});
+	peers.set(/** @type {any} */ (peer));
+	return calls;
+};
+
+describe('a whole private scene opened with people here', () => {
+	const later = () => new Promise((r) => setTimeout(r, 400));
+	it('the control: the same scene, not private, does tell them', async () => {
+		const calls = await watched();
+		await sessions.applySession(fullScene('Hall'), { backup: false, quiet: true });
+		await later();
+		const kinds = 'clearscene environment scenepost object animations seed nodes scenephysics music soundedits transport patch hud seq scenepanels tpchat game jointcreate'.split(' ');
+		expect(kinds.filter((k) => !calls.includes(k))).toEqual([]);
+	});
+	it('nothing of it is even handed to the session, and it is on screen here', async () => {
+		const calls = await watched();
+		const applied = await sessions.requestLoadPayload({ ...fullScene('Backup'), keptPrivate: 'Vault' }, { backup: false, quiet: true });
+		await later();
+		expect(applied).toBe(true);
+		expect(get(objectsGroup).children.length).toBe(2);
+		expect(get(currentLevel)).toMatchObject({ name: 'Vault', private: true });
+		expect(calls).toEqual([]);
 	});
 });
 

@@ -107,7 +107,7 @@ h.run(async () => {
 	h.check((await uuids(pa)).length === 0, '1.2 and A is empty');
 	await h.eventually(() => undoCard().isVisible(), (v) => v, '1.3 a toast offers Undo');
 	const text = await undoCard().textContent();
-	h.check(/3 objects cleared/.test(text) && /Still here:.*sky/.test(text), `1.4 it says what went and what stayed (${text?.replace(/\s+/g, ' ').trim()})`);
+	h.check(/3 objects and 1 note cleared/.test(text) && /Still here:.*sky/.test(text), `1.4 it says what went and what stayed (${text?.replace(/\s+/g, ' ').trim()})`);
 	// what is at the Undo button's centre (a modal still open, an inert ancestor, a cover)
 	const probe = await pa.evaluate(() => {
 		const btns = [...document.querySelectorAll('.tp-toast--undo:not([inert]) .tp-toast-action')].filter((b) => b.textContent.trim() === 'Undo');
@@ -241,7 +241,7 @@ h.run(async () => {
 	const hist = await pa.evaluate(() => {
 		let v;
 		window.__tp.test.v1.notifications.subscribe((x) => (v = x))();
-		return v.filter((n) => /objects cleared/.test(n.text)).map((n) => n.kind);
+		return v.filter((n) => /objects (and 1 note )?cleared/.test(n.text)).map((n) => n.kind);
 	});
 	h.check(hist.length >= 1 && !hist.includes('action'), `6.5 the notification history keeps the text, not a stale Undo (${hist.join(',')})`);
 

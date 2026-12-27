@@ -18,4 +18,5 @@ import './sectionCut.js'; // section-cut: a section cut's on / flip / visitors
 import './soft.js'; // cloth and ropes
 import './breakable.js';
 import './visitorClick.js'; // what visitors of the game may click
+import './surface.js'; // world sounds: what it sounds like
 import './joint.js';

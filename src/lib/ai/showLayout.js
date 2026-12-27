@@ -277,7 +277,7 @@ export async function layoutDelete(args, ctx) {
 	const wasActive = get(L.activeLayoutId) === record.id;
 	L.deleteLayout(record.id);
 	ctx.push('deleted the layout "' + record.name + '"', () => {
-		L.restoreLayout(record, index);
+		L.restoreLayout(record);
 		if (wasActive) L.activeLayoutId.set(record.id);
 		return 'put the layout "' + record.name + '" back';
 	});

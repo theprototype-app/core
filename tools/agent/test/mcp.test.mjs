@@ -648,5 +648,59 @@ await tick(100);
 check('a new backlog after it drained → another notice', notes.length === 2 && /1 message /.test(notes[1].data));
 await pb.shutdown();
 
+// --- a page that died: status says "call connect again", and connect then gets a new one ---
+{
+	const LINK = 'https://theprototype.app/#F0FD3';
+	/** @param {(n: number) => FakeEngine} make */
+	const open = async (make) => {
+		/** @type {FakeEngine[]} */
+		const es = [];
+		const b = createBridgeServer({ spool: null, pollMs: 1000, deadPageMs: 20, createEngine: () => (es.push(make(es.length)), es[es.length - 1]) });
+		const [x, y] = InMemoryTransport.createLinkedPair();
+		const c = new Client({ name: 't', version: '1' });
+		await b.server.connect(y);
+		await c.connect(x);
+		return { b, es, call: async (/** @type {string} */ name, args = {}) => JSON.parse((await c.callTool({ name, arguments: args })).content[0].text) };
+	};
+	/** @type {{fails: number}} how many more times the first page does not answer */
+	const first = { fails: 0 };
+	class Page extends FakeEngine {
+		/** @param {number} n */
+		constructor(n) {
+			super(LINK);
+			this.n = n;
+		}
+		async status() {
+			if (this.n === 0 && first.fails-- > 0) throw new Error('page.evaluate: Target crashed');
+			return super.status();
+		}
+	}
+	const a = await open((n) => new Page(n));
+	await a.call('connect', { link: LINK });
+	first.fails = Infinity;
+	const lost = await a.call('status');
+	const back = await a.call('connect', { link: LINK });
+	check('connect replaces a page that does not answer any more', lost.agentState === 'stalled' && a.es.length === 2 && a.es[0].closed === true && back.agentState === undefined && !/already connected/.test(back.note));
+	await a.b.shutdown();
+
+	const s = await open((n) => new Page(n));
+	first.fails = 0;
+	await s.call('connect', { link: LINK });
+	first.fails = 1; // it is only loading itself again
+	const same = await s.call('connect', { link: LINK });
+	check('a page that answers a moment later is kept', s.es.length === 1 && /already connected/.test(same.note));
+	await s.b.shutdown();
+
+	const page = Object.assign(new EventEmitter(), { goto: async () => {}, waitForFunction: async () => {}, isClosed: () => false, evaluate: async () => [] });
+	const engine = new BrowserEngine({ link: LINK, toolsLoadMs: 10, launch: async () => ({ newContext: async () => ({ addInitScript: async () => {}, newPage: async () => page }), close: async () => {} }) });
+	let gone = 0;
+	engine.on('closed', () => gone++);
+	await engine.start();
+	const up = engine.state;
+	page.emit('crash');
+	page.emit('close');
+	check('a crashed page is a failed engine, once, and says what to do', up === 'ready' && engine.state === 'failed' && gone === 1 && /crashed: call connect again/.test(engine.error ?? ''));
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -601,6 +601,7 @@
 				stackPasses.length === 0 &&
 				outlineEffectSelected?.selection.size === 0 &&
 				outlineEffectLocked?.selection.size === 0;
+			if (!renderer.xr.isPresenting && fine.wait?.(renderer, scene, camera.current, nothingToCompose ? null : (composer as any).inputBuffer)) return;
 			// the warm-up counts FRAMES, not composer frames. Counting only composed
 			// ones deadlocks the moment the direct path exists: nothing to compose ->
 			// no composer frame -> postWarm never flips -> effectivePostStack stays
@@ -631,7 +632,11 @@
 					const probe = contactFrameProbe.on;
 					probe?.begin(renderer);
 					if (composer.multisampling !== fine.samples) composer.multisampling = fine.samples;
+					// head hair gets less of the corner shadows, and says where it is (n8aoHalfRes.js spareHair)
+					fine.hair = false;
+					fine.marks = !fine.samples && stackInstances.some((instance: any) => instance.kind === 'ao' && instance.object?.enabled !== false);
 					composer.render(delta);
+					fine.marks = false;
 					probe?.end(contactInStack);
 				}
 				// 77: the cut's clips / titles / transitions, over the finished frame

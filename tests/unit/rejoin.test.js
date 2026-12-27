@@ -85,7 +85,7 @@ describe('the wiring', () => {
 		// the secret is taken only by a dial that says it returns, and never for a removed peer
 		expect(peer).toMatch(/conn\?\.metadata\?\.rj === 1 && !get\(sessionHost\) && myKind\(\) !== 'agent' && !self\.removedPeers\.has\(conn\.peer\)/);
 		const removed = peer.indexOf('if (self.removedPeers.has(conn.peer)) {');
-		const readmit = peer.indexOf('const proven = /** @type {any} */ (conn).__rjOk;');
+		const readmit = peer.indexOf('let proven = /** @type {any} */ (conn).__rjOk;');
 		expect(removed).toBeGreaterThan(0);
 		expect(readmit).toBeGreaterThan(removed);
 		expect(peer).not.toMatch(/(?:this|self)\.unloadedPeers\.get\(/);

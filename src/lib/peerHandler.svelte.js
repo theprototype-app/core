@@ -58,7 +58,7 @@ import { noteWireError, noteWireDrop } from '$lib/wireErrors';
 setFrameRefusalHandler((peerId, reason) => noteWireError(peerId, 'frame', reason));
 import { composeAdmitNotice, shortPeer } from '$lib/admitNotice';
 import { ICE_DROP_GRACE_MS, LINK_POLL_MS, strikesNeeded, quietPeerError, unavailablePeerId, consentCounters, linkSilence, keepPeerId, silenceCloseAllowed, signalingHold, SIGNALING_RECHECK_MS } from '$lib/peerDrop';
-import { takeRejoin, rememberRejoin, settleRejoin, takeHostRejoin, rememberHostRejoin, REJOIN_WINDOW_MS, REJOIN_DIAL_MS } from '$lib/rejoin'; // fix-agenttest 6
+import { takeRejoin, forgetRejoinRecords, rememberRejoin, settleRejoin, takeHostRejoin, rememberHostRejoin, REJOIN_WINDOW_MS, REJOIN_DIAL_MS } from '$lib/rejoin'; // fix-agenttest 6
 import { createRelinks, RELINK_MS } from '$lib/rejoinLinks'; // a returning link proves itself
 import { PROOF_TYPES } from '$lib/rejoinProof';
 import { createDialBackQueue } from '$lib/dialBackQueue'; // scatter-sync: room edits held for an opening approval dial-back
@@ -949,9 +949,9 @@ export class PeerConnection {
 				// `unload` tells the host this goodbye may come back on the same id
 				const host = get(sessionHost);
 				const joined = host && this.openedPeers.has(host) ? host : null;
-				rememberRejoin(this.peer?.id, joined, Date.now(), joined ? this.rj.hostSecret(joined) : null);
+				rememberRejoin(this.peer?.id ?? this.myId, joined, Date.now(), joined ? this.rj.hostSecret(joined) : null);
 				// hosting: our id and the secret of every guest still linked, so they can come back to us
-				rememberHostRejoin(this.peer?.id, host ? {} : this.rj.hostRecord(this.openedPeers));
+				rememberHostRejoin(this.peer?.id ?? this.myId, host ? {} : this.rj.hostRecord(this.openedPeers));
 				try { this.broadcast({ type: 'disconnected', peerId: this.peer.id, unload: true }); } catch (e) { /* going down anyway */ }
 			});
 			// 27-F: the two events that mean "there is a point in trying NOW" — a wifi hop
@@ -1843,6 +1843,7 @@ export class PeerConnection {
 		// here as a fresh approval request
 		this.broadcast({ type: 'disconnected', peerId: this.peer.id });
 		this.lastLeaveAt = Date.now(); // F-3: the closes below make peer-level noise
+		forgetRejoinRecords(); // left on purpose, also while a reload was still dialling: no way back is kept
 		this.unavailableStrikes.clear();
 		this.silentDrops.clear();
 		this.awayPeers.clear();

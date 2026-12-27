@@ -36,7 +36,7 @@
 
 import { runningForeign } from './sandbox/engine.js';
 import { STORAGE_BYTES } from './sandbox/capabilities.js';
-import { safeStorage } from './safeStorage';
+import { safeStorage, onDisk } from './safeStorage';
 
 /** bytes (UTF-16 code units, i.e. JSON text length) one module may keep */
 export const MODULE_STORAGE_CAP = 256 * 1024;
@@ -99,15 +99,22 @@ export function adoptLegacySceneValues(sceneName, id, opts = {}) {
 	const keys = fullKeysUnder(from);
 	if (!keys.length) return 0;
 	const to = sceneIdPrefix(id);
+	let left = 0;
 	for (const full of keys) {
 		const target = to + full.slice(from.length);
 		const text = safeStorage.getItem(full);
 		if (text !== null && safeStorage.getItem(target) === null) {
-			safeStorage.setItem(target, text);
+			const landed = safeStorage.setItem(target, text) || !onDisk(full);
 			cache.delete(target);
+			// a full storage keeps the copy for this tab only: the original stays, and the next visit moves it
+			if (!landed) {
+				left++;
+				continue;
+			}
 		}
 		removeStored(full);
 	}
+	if (left) return keys.length - left;
 	safeStorage.setItem(marker, JSON.stringify(id));
 	(opts.log ?? console.info)(
 		'[stored values] moved ' + keys.length + ' value(s) saved under the scene name "' + name + '" to the open scene (id ' + id + '); another scene with that name starts with none'
@@ -159,9 +166,10 @@ export function copySceneValues(fromId, toId, opts = {}) {
 		const target = to + full.slice(from.length);
 		const text = safeStorage.getItem(full);
 		if (text !== null && safeStorage.getItem(target) === null) {
-			safeStorage.setItem(target, text);
+			const landed = safeStorage.setItem(target, text) || !onDisk(full);
 			cache.delete(target);
 			n++;
+			if (!landed) continue; // kept for this tab only: the original stays on disk
 		}
 		if (opts.move) removeStored(full);
 	}

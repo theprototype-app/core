@@ -384,7 +384,12 @@ export async function applyAssetFile(data, from) {
 		});
 	activateTransfer(tx, buffer.byteLength);
 	// 56 C13: a session-volume pull hands the bytes to its opener and never lands them here
-	if (!deliverToVolume(data.hash, buffer)) await landBytes(data.hash, data.name ?? 'shared-asset', buffer, from, data.kind === 'video' ? 'video' : undefined);
+	try {
+		if (!deliverToVolume(data.hash, buffer)) await landBytes(data.hash, data.name ?? 'shared-asset', buffer, from, data.kind === 'video' ? 'video' : undefined);
+	} catch (error) {
+		console.log('A received file could not be stored: ' + error);
+		return failPull(data.hash, tx, NOT_STORED);
+	}
 	finishTransfer(tx);
 	settlePull(data.hash);
 }
@@ -408,7 +413,11 @@ export async function answerAssetRequest(peerId, data, opts = {}) {
 	// one send per file per peer: a repeat of a request already being served adds nothing
 	if (runningSends.has(peerId + ' ' + wanted) || sendQueue.some((j) => j.peerId === peerId && j.item?.hash === wanted)) return;
 	if (sendQueue.filter((j) => j.peerId === peerId).length >= QUEUED_PER_PEER) {
-		sendToPeer(conn, { type: 'assetmissing', hash: wanted });
+		// a big shared folder asks for everything at once. "Missing" is final for the asker, so what does not fit
+		// waits as its hash alone (no file is read for it) and is answered as places come free
+		if (waitingAsks.some((w) => w.peerId === peerId && w.hash === wanted)) return;
+		if (waitingAsks.filter((w) => w.peerId === peerId).length >= WAITING_PER_PEER) sendToPeer(conn, { type: 'assetmissing', hash: wanted });
+		else waitingAsks.push({ peerId, hash: wanted, allow: opts.allow });
 		return;
 	}
 	const item = itemByHash(data?.hash);
@@ -714,6 +723,10 @@ const pullsInFlight = new Map();
 let sendQueue = [];
 /** requests one peer may have waiting, and sends it may have running, so one peer cannot take every slot */
 const QUEUED_PER_PEER = 16;
+/** asks past that wait here, oldest first @type {{peerId: string, hash: string, allow?: () => boolean}[]} */
+let waitingAsks = [];
+/** ...at most this many per person; past it the answer is "missing" */
+const WAITING_PER_PEER = 1000;
 const RUNNING_PER_PEER = 2;
 /** '<peerId> <hash>' of the running sends @type {Set<string>} */
 const runningSends = new Set();
@@ -850,6 +863,14 @@ export function recheckSends() {
 		n++;
 		return false;
 	});
+	waitingAsks = waitingAsks.filter((w) => {
+		if (!w.allow || w.allow()) return true;
+		/** @type {any} */
+		const conn = get(peers)?.connections?.[w.peerId];
+		if (conn?.open) tellStopped(conn, w.hash);
+		n++;
+		return false;
+	});
 	for (const [key, r] of runningChecks) {
 		if (!r.allow || revokedSends.has(key) || r.allow()) continue;
 		revokedSends.add(key);
@@ -875,9 +896,11 @@ export function stopSendingTo(peerId, hash) {
 	const h = String(hash ?? '');
 	const before = sendQueue.length;
 	sendQueue = sendQueue.filter((j) => !(j.peerId === peerId && j.item?.hash === h));
+	const asks = waitingAsks.length;
+	waitingAsks = waitingAsks.filter((w) => !(w.peerId === peerId && w.hash === h));
 	const running = get(transfers).some((t) => t.dir === 'out' && t.hash === h && t.peer === peerId && (t.state === 'active' || t.state === 'queued'));
 	if (running) stoppedSends.add(peerId + ' ' + h);
-	return running || sendQueue.length !== before;
+	return running || sendQueue.length !== before || waitingAsks.length !== asks;
 }
 
 /** Receive an announcement: open the reassembly buffer and the ledger row. @param {any} data @param {string} [from] */
@@ -943,8 +966,7 @@ export async function applyAssetChunk(data) {
 	// a transfer never carries more than it announced
 	if (view.byteLength > 4 * CHUNK_BYTES || state.bytes + view.byteLength > state.size) {
 		incoming.delete(hash);
-		failTransfer(state.tx, 'more bytes than announced');
-		settlePull(hash);
+		failPull(hash, state.tx, 'more bytes than announced');
 		return;
 	}
 	state.parts[seq] = view;
@@ -958,7 +980,7 @@ export async function applyAssetChunk(data) {
 	const whole = new Uint8Array(state.bytes);
 	let at = 0;
 	for (const part of state.parts) {
-		if (!part) return failTransfer(state.tx, 'a slice was missing');
+		if (!part) return failPull(hash, state.tx, 'a slice was missing');
 		whole.set(part, at);
 		at += part.byteLength;
 	}
@@ -969,7 +991,7 @@ export async function applyAssetChunk(data) {
 	// 54i: cancelled while the last slice was being checked — the row already says so
 	if (pullCancelled(hash)) return;
 	if (digest !== hash) {
-		failTransfer(state.tx, 'content hash did not match');
+		failPull(hash, state.tx, 'content hash did not match');
 		return;
 	}
 	pendingRequests.delete(hash);
@@ -980,8 +1002,23 @@ export async function applyAssetChunk(data) {
 		next.delete(hash);
 		return next;
 	});
-	if (!deliverToVolume(hash, whole.buffer)) await landBytes(hash, state.name, whole.buffer, state.from, state.kind);
+	try {
+		if (!deliverToVolume(hash, whole.buffer)) await landBytes(hash, state.name, whole.buffer, state.from, state.kind);
+	} catch (error) {
+		console.log('A received file could not be stored: ' + error);
+		return failPull(hash, state.tx, NOT_STORED);
+	}
 	finishTransfer(state.tx);
+	settlePull(hash);
+}
+
+/** what the transfer row says when this device could not keep the file */
+const NOT_STORED = 'could not be saved on this device';
+/** A download ended without its file: the row says why, whoever waits for it is told, and it can be asked for again.
+ * @param {string} hash @param {string} tx @param {string} why */
+function failPull(hash, tx, why) {
+	failTransfer(tx, why);
+	pendingRequests.delete(hash);
 	settlePull(hash);
 }
 
@@ -1171,7 +1208,32 @@ function pumpSendQueue() {
 		void sendSliced(job.conn, job.item, job.blob, job.peerId, job.allow).finally(() => {
 			sending--;
 			pumpSendQueue();
+			admitWaitingAsks();
 		});
+	}
+}
+
+/** Answer the asks that waited for a place, as far as there are places now (answerAssetRequest judges each afresh). */
+function admitWaitingAsks() {
+	if (!waitingAsks.length) return;
+	/** @type {any} */
+	const open = get(peers)?.connections ?? {};
+	/** @type {Map<string, number>} */
+	const free = new Map();
+	/** @type {typeof waitingAsks} */
+	const now = [];
+	waitingAsks = waitingAsks.filter((w) => {
+		if (!open[w.peerId]?.open) return false; // gone: a new link asks again
+		if (!free.has(w.peerId)) free.set(w.peerId, QUEUED_PER_PEER - sendQueue.filter((j) => j.peerId === w.peerId).length);
+		const left = /** @type {number} */ (free.get(w.peerId));
+		if (left <= 0) return true;
+		free.set(w.peerId, left - 1);
+		now.push(w);
+		return false;
+	});
+	for (const w of now) {
+		if (w.allow && !w.allow()) tellStopped(open[w.peerId], w.hash);
+		else void answerAssetRequest(w.peerId, { hash: w.hash }, { allow: w.allow });
 	}
 }
 

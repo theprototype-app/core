@@ -67,7 +67,7 @@ h.run(async () => {
 		const payload = JSON.parse(JSON.stringify(s.sessions.buildSessionPayload('shape', { thumbnail: false })));
 		const same = F.sceneFieldKeys('autosave');
 		// changedAt: the last change the snapshot covers (autosave's change stamp, read by Restore previous session)
-		const own = ['ts', 'changedAt', 'objects', 'scene', 'multiMaterial', 'groups', 'lights', 'camera'];
+		const own = ['ts', 'changedAt', 'objects', 'scene', 'multiMaterial', 'groups', 'lights', 'camera', 'hidden'];
 		const plain = (/** @type {any} */ v) => JSON.stringify(v === undefined ? '<absent>' : v);
 		const differ = same.filter((k) => plain(snap[k]) !== plain(payload[k]));
 		return {

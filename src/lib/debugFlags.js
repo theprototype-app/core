@@ -15,6 +15,7 @@ export const DEBUG_FLAGS = Object.freeze([
 	{ key: 'debugNoGenPrune', what: "'1' stops render generations from being pruned" },
 	{ key: 'debugCinematicSoftware', what: "'1' pretends the adapter is software" },
 	{ key: 'debugCinematicNoWater', what: "'1' turns the cinematic water off" },
+	{ key: 'debugCinematicNoHairLines', what: "'1' draws long hair as strips in the Cinematic view, not as thin lines" },
 	{ key: 'funnelUnderTest', what: "'true' lets the onboarding funnel report under debugStores" },
 	{ key: 'playStatsUnderTest', what: "'true' lets play stats report under debugStores" },
 	{ key: 'toursUnderTest', what: "'true' lets tours and the first-win quest start by themselves under debugStores" },

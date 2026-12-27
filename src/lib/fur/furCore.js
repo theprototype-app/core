@@ -36,20 +36,31 @@ export const FUR_PRESETS = Object.freeze([
 	{ value: 'meadow', label: 'Tall grass', fur: { ...FUR_DEFAULTS, kind: 'grass', length: 0.4, density: 0.7, lie: 0.35, clump: 0.4, messy: 0.8, shine: 0.2, sway: 0.9, comb: 'up', color: '#46562a', tip: '#a89d5e' } }
 ]);
 
-/** @typedef {{ strands: number, blades: number, links: number, shells: number, coats: number, parts: number, full: number, layered: number, shadow: boolean, fringe: number, fine: number, least: number }} Level */
+/** @typedef {{ strands: number, blades: number, links: number, shells: number, coats: number, parts: number, full: number, layered: number, shadow: boolean, fringe: number, fine: number, least: number, deep: number }} Level */
 /** WHAT EACH LEVEL DRAWS. blades = of grass, on one ground | strands, links = ribbons on one coat and corners along each | shells = undercoat layers |
  * coats = how many animals grow one (the rest are painted) | parts = how many meshes in all | full = how many of them get all their strands; more share | layered = triangles the undercoat of all of them may draw; one past it has hairs alone | fringe = up to how many animals each have a soft edge (furFringe.js) | fine = so many times as many hairs, each that much thinner, for as few animals with a coat by body part. `off` = the painted coat alone. Measured in the fur study.
  * least = pixels a hair has to be long, or the coat is not drawn and the painted one does; from one and a half times that on it gets shorter and
- * thinner. A strong phone pays 8 to 14 ms of a frame for nine undercoat layers and the hairs, and still 8 to 10 for 16,000 hairs without
+ * thinner | deep = how dark it gets down in the coat, 1 = as in a closed one: few hairs shade nothing, and with dark roots each is a splinter on the skin. A strong phone pays 8 to 14 ms of a frame for nine undercoat layers and the hairs, and still 8 to 10 for 16,000 hairs without
  * layers. Three layers still look like nine; with none the skin shows.
  * @type {Readonly<Record<'off' | 'simple' | 'low' | 'mid' | 'high', Level>>} */
 export const FUR_LEVELS = Object.freeze({
-	off: { strands: 0, blades: 0, links: 0, shells: 0, coats: 0, parts: 0, full: 1, layered: 0, shadow: false, fringe: 0, fine: 1, least: 0 },
-	simple: { strands: 10000, blades: 20000, links: 2, shells: 0, coats: 1, parts: 8, full: 1, layered: 0, shadow: false, fringe: 0, fine: 1, least: 30 },
-	low: { strands: 20000, blades: 60000, links: 2, shells: 3, coats: 2, parts: 16, full: 1, layered: 1.5e6, shadow: false, fringe: 0, fine: 1, least: 16 },
-	mid: { strands: 80000, blades: 300000, links: 3, shells: 13, coats: 8, parts: 64, full: 8, layered: 6e6, shadow: true, fringe: 2, fine: 2.5, least: 0 },
-	high: { strands: 160000, blades: 500000, links: 4, shells: 18, coats: 8, parts: 64, full: 4, layered: 9e6, shadow: true, fringe: 2, fine: 2.5, least: 0 }
+	off: { strands: 0, blades: 0, links: 0, shells: 0, coats: 0, parts: 0, full: 1, layered: 0, shadow: false, fringe: 0, fine: 1, least: 0, deep: 1 },
+	simple: { strands: 10000, blades: 20000, links: 2, shells: 0, coats: 1, parts: 8, full: 1, layered: 0, shadow: false, fringe: 0, fine: 1, least: 30, deep: 0.3 },
+	low: { strands: 20000, blades: 60000, links: 2, shells: 3, coats: 2, parts: 16, full: 1, layered: 1.5e6, shadow: false, fringe: 0, fine: 1, least: 16, deep: 0.45 },
+	mid: { strands: 80000, blades: 300000, links: 3, shells: 13, coats: 8, parts: 64, full: 8, layered: 6e6, shadow: true, fringe: 2, fine: 2.5, least: 0, deep: 1 },
+	high: { strands: 160000, blades: 500000, links: 4, shells: 18, coats: 8, parts: 64, full: 4, layered: 9e6, shadow: true, fringe: 2, fine: 2.5, least: 0, deep: 1 }
 });
+/** A coat on its way to the painted one, on a small device: how long its hairs still are, how many of them, how dark it gets between them. All
+ * nothing = the painted coat alone. The hairs take the colour of the skin before they get few, so neither they nor the step to none shows.
+ * @param {number} pixels a whole hair is long @param {Pick<Level, 'least' | 'deep'>} l @returns {{ long: number, many: number, deep: number }} */
+export function furAway(pixels, l) {
+	if (!l.least) return { long: 1, many: 1, deep: l.deep };
+	const long = Math.min(1, (pixels / l.least - 1) * 2);
+	if (!(long >= SPARSE)) return { long: 0, many: 0, deep: 0 };
+	return { long, many: Math.sqrt(long), deep: l.deep * ((long - SPARSE) / (1 - SPARSE)) };
+}
+/** shorter than this the few hairs left are specks */
+const SPARSE = 0.25;
 /** WHERE EACH DEVICE STARTS. pc: mid, timed on a fast desktop card with one animal (1.2 to 1.6 ms a frame, 0.8 without fur)
  * and with eight (5.8, 3.4 without). A weaker one is not timed: furGovernor steps it down. */
 export const FUR_START = Object.freeze({ pc: 'mid', phone: 'low', phoneSimple: 'simple', quest: 'off' });
@@ -64,29 +75,60 @@ export function furStart(tier, gpu) {
 	return /** @type {any} */ (strong ? FUR_START.phone : FUR_START.phoneSimple);
 }
 
-/** Drops a level when frames stay slow, never comes back up by itself (a coat that comes and goes is worse than a plain one).
+/** a scene or the Cinematic view that opens, and programs that are made, say nothing of how it runs: nor do the pictures for this long after */
+export const FUR_OPENING_MS = 3000;
+/** what never ends, or starts again and again, is no opening */
+const OPENING_MOST_MS = 30000;
+/** and this long of drawn pictures well under the limit gives the last level back */
+export const FUR_CALM_MS = 20000;
+
+/** Drops a level when frames stay slow. After a calm while it gives one back, once, and from none at all it tries the simplest, once: a coat that comes and goes is worse than a plain one.
  * @param {keyof typeof FUR_LEVELS} start @param {number} [slow] ms */
 export function furGovernor(start, slow = start === 'mid' || start === 'high' ? 24 : 30) {
 	let level = start;
 	let mean = 0;
 	let bad = 0;
 	let stuck = 0;
+	let calm = 0;
+	let closed = FUR_OPENING_MS;
+	let opened = 0;
+	let returned = false;
+	let tried = false;
+	/** @param {-1 | 1} by */
+	const step = (by) => {
+		level = ORDER[ORDER.indexOf(level) + by];
+		mean = bad = calm = 0;
+		return true;
+	};
 	return {
 		get level() {
 			return level;
 		},
-		/** @param {number} ms since the frame before @returns {boolean} it dropped */
-		frame(ms) {
+		/** nothing is drawn now, and it may still try once */
+		get waits() {
+			return level === 'off' && start !== 'off' && !tried;
+		},
+		/** @param {number} ms since the frame before @param {boolean} [opening] something is opened or made @param {boolean} [drawn] false = nothing was drawn: says nothing good @returns {boolean} it changed */
+		frame(ms, opening = false, drawn = true) {
+			if (!(ms > 0)) return false;
+			closed = opening ? 0 : closed + ms;
+			opened = closed < FUR_OPENING_MS ? opened + ms : 0;
+			if (opened && opened < OPENING_MOST_MS) return (mean = bad = stuck = calm = 0), false;
 			// one long frame is a hidden tab or a loading hitch and says nothing about fur; several in a row do
 			stuck = ms > 250 ? stuck + 1 : 0;
-			if (!(ms > 0) || (ms > 250 && stuck < 4)) return false;
+			if (ms > 250 && stuck < 4) return false;
 			ms = Math.min(ms, 1250); // a second a frame: down a level every two or three, not every ten
 			mean = mean ? mean + (ms - mean) * 0.05 : ms;
 			bad = mean > slow ? bad + ms : 0;
-			if (bad < 2500 || level === 'off') return false;
-			level = ORDER[ORDER.indexOf(level) - 1];
-			mean = bad = 0;
-			return true;
+			if (bad >= 2500 && level !== 'off') return step(-1);
+			const none = level === 'off';
+			if (level === start || (none ? tried : returned)) return false;
+			if (mean > slow * 0.75) calm = 0;
+			else if (drawn) calm += ms;
+			if (calm < FUR_CALM_MS) return false;
+			if (none) tried = true;
+			else returned = true;
+			return step(1);
 		}
 	};
 }

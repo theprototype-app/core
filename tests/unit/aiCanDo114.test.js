@@ -72,7 +72,7 @@ describe('114 docs page: one source', () => {
 
 	it('the places the page sends a person to exist in the app', () => {
 		expect(read('src/components/menu/settings/AssistantViewSettings.svelte')).toContain('label="Assistant on your screen"');
-		expect(read('src/components/menu/settings/AssistantViewSettings.svelte')).toContain('>Revoke all<');
+		expect(read('src/components/menu/settings/AssistantViewSettings.svelte')).toContain("'Revoke all'}</Button>");
 		expect(read('src/components/menu/settings/AiSettings.svelte')).toContain('label="Pace"');
 		expect(read('src/components/menu/settings/AiSettings.svelte')).toContain('label="Camera moves"');
 	});

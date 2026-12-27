@@ -148,14 +148,12 @@ h.run(async () => {
 		const put = IDBObjectStore.prototype.put;
 		IDBObjectStore.prototype.put = function (value, key) {
 			const request = put.call(this, value, key);
-			if (key === 'latest') {
-				IDBObjectStore.prototype.put = put;
-				this.transaction.abort();
-			}
+			// every one until this page is gone: a write already running, or the hidden page's second try, took the only
+			// break before, and the changes were saved after all
+			if (key === 'latest') this.transaction.abort();
 			return request;
 		};
 		await t.autosave.saveNow();
-		IDBObjectStore.prototype.put = put;
 		let st;
 		t.autosave.autosaveStatus.subscribe((v) => (st = v))();
 		return { before, error: st.lastError };

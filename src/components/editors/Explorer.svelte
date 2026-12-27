@@ -344,7 +344,7 @@
 		restorePrefabBytes,
 		savePrefabSelection,
 		addPrefabRecord,
-		exportPrefab, duplicatePrefab } from '$lib/prefabs';
+		exportPrefabFile, duplicatePrefab } from '$lib/prefabs';
 	// 37 R4: an edited prefab offers to update its instances (replicated, one undo)
 	import { offerInstanceUpdate, updateInstances, selectInstances, prefabInstanceCounts } from '$lib/prefabLinks';
 	// 37 R4: the prefab tab's folders + tags (local organisation of a local library)
@@ -3286,7 +3286,7 @@
 	 */
 	$effect(() => {
 		const list = $sessions;
-		if (!$mountedVolumes.length) return;
+		void $mountedVolumes.length; // none here may also mean "not read yet": revalidateVolumes tries that again
 		untrack(() => void revalidateVolumes());
 		void list;
 	});
@@ -4440,8 +4440,8 @@
 	const fileStem = (name: string) => String(name || 'prefab').replace(/[^\w-]+/g, '_');
 
 	/** Export ▸ prefab (.json): the same bytes `importPrefab` reads back */
-	function downloadPrefabJson(prefab: any) {
-		const blob = new Blob([exportPrefab(prefab)], { type: 'application/json' });
+	async function downloadPrefabJson(prefab: any) {
+		const blob = new Blob([await exportPrefabFile(prefab)], { type: 'application/json' });
 		const a = document.createElement('a');
 		document.body.appendChild(a);
 		a.style.display = 'none';
@@ -4590,6 +4590,7 @@
 					tooltip: 'Make a folder where you are standing and move this into it',
 					action: async () => {
 						const path = await createPrefabFolder($prefabFolder);
+						if (!path) return;
 						await movePrefabsTo(ids, path);
 						startRenamePrefabFolder(path);
 					}
@@ -4719,7 +4720,7 @@
 						{
 							label: 'prefab (.json)',
 							tooltip: 'This prefab as a file. Import it back on any machine',
-							action: () => downloadPrefabJson(prefab)
+							action: () => void downloadPrefabJson(prefab)
 						},
 						{
 							// 21-I3: the third format, and the only one this app itself can OPEN —
@@ -6949,7 +6950,12 @@
 	 *  is, and the mount goes dirty until Save writes it back. */
 	async function saveVolumeText(item: any, code: string) {
 		const buffer = new TextEncoder().encode(code).buffer;
-		volumeUpdateBytes(item.volumeId, item.id, { buffer, hash: await hashBytes(buffer) });
+		const hash = await hashBytes(buffer);
+		if (volumeUpdateBytes(item.volumeId, item.id, { buffer, hash })) return;
+		// the file went away while its window was open (a Refresh, a delete): the text comes back as a file
+		const row = volumeAddBytes(item.volumeId, { name: item.name, kind: item.kind, hash, buffer });
+		if (row) item = Object.assign(item, { id: row.id });
+		showToast(row ? '"' + item.name + '" was gone from the project. Your text was added to it again' : 'Not saved: this project is not mounted any more. Copy your text before you close it');
 	}
 
 	async function openItem(item: any) {

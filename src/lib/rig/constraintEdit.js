@@ -70,6 +70,67 @@ export function setConstraintsFor(uuid, list, opts = {}) {
 	return next;
 }
 
+/**
+ * Every place in one constraint that names a bone of the model `uuid`. @param {Constraint} c @param {string} uuid
+ * @param {boolean} own the constraint is the model's own @returns {{at: string, o: any, k: string}[]}
+ */
+function boneNames(c, uuid, own) {
+	const out = [];
+	if (own) {
+		out.push({ at: 'bone', o: c, k: 'bone' });
+		if (c.kind === 'walk') {
+			out.push({ at: 'hull', o: c, k: 'hull' });
+			c.legs.forEach((/** @type {any} */ leg, /** @type {number} */ i) => out.push({ at: 'leg' + i, o: leg, k: 'foot' }));
+		}
+	}
+	for (const at of ['target', 'pole', 'end']) if (c[at]?.uuid === uuid) out.push({ at, o: c[at], k: 'bone' });
+	return out;
+}
+
+/**
+ * A bone of a model was renamed or deleted: the constraints follow. No undo entry and no message for the model's own list:
+ * the rig edit that calls this holds both (its file carries the list); another object's list is sent as any edit of it.
+ *   {rename: [from, to]}  every constraint, here and on other objects, that names it; `only` = just these places
+ *   {drop: bone}          the model's constraints that move it go. One that aims at it stays, and works again after an undo
+ *   {add: [{i, c}]}       they come back in their places
+ * @param {string} uuid the model @param {any} step @returns {any} the step that takes it back
+ */
+export function followBone(uuid, step) {
+	const mine = constraintsOf(uuid);
+	const store = (/** @type {string} */ id, /** @type {Constraint[]} */ list) => setConstraintsFor(id, list, { record: false, replicate: id !== uuid, stamp: false });
+	if (step.drop) {
+		const add = mine.map((c, i) => ({ i, c })).filter(({ c }) => c.bone === step.drop);
+		if (add.length) store(uuid, mine.filter((c) => c.bone !== step.drop));
+		return { add };
+	}
+	if (step.add) {
+		const list = [...mine];
+		for (const { i, c } of step.add) if (!list.some((x) => x.id === c.id)) list.splice(i, 0, c);
+		if (step.add.length) store(uuid, list);
+		return null;
+	}
+	const [from, to] = step.rename;
+	/** @type {string[]} */
+	const only = [];
+	/** @type {any[]} */
+	const owners = [];
+	/** @type {any} */ (get(objectsGroup))?.traverse((/** @type {any} */ o) => o.userData?.constraints && owners.push(o));
+	for (const o of owners) {
+		const list = structuredClone(constraintsOf(o.uuid));
+		let changed = false;
+		for (const c of list)
+			for (const name of boneNames(c, uuid, o.uuid === uuid)) {
+				const key = o.uuid + '|' + c.id + '|' + name.at;
+				if (name.o[name.k] !== from || (step.only && !step.only.includes(key))) continue;
+				name.o[name.k] = to;
+				only.push(key);
+				changed = true;
+			}
+		if (changed) store(o.uuid, list);
+	}
+	return { rename: [to, from], only };
+}
+
 /** Open a scrub (a weight slider drag): edits inside it are ONE undo entry. @param {string} uuid */
 export function beginConstraintGesture(uuid) {
 	if (!gestures.has(uuid)) gestures.set(uuid, constraintsOf(uuid));

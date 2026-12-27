@@ -107,7 +107,7 @@ h.run(async () => {
 		const t = window.__tp.test.v1;
 		t.tpchats.saveChat({ id: chatId, title: 'Agent talk', target: { kind: 'agent', id: 'peer-robo', label: 'Robo' }, messages: [{ id: 'a1', from: 'me', role: 'user', text: 'hello agent', at: Date.now() - 120000 }] });
 		await t.idb.idbPut('chatlog:scene:Castle', { key: 'scene:Castle', title: 'Castle', lines: [{ id: 'old-1', text: 'we met in the castle', sender: 'p-old', at: Date.now() - 86400000, name: 'Sam' }] });
-		t.chatSaves.sessionLogs.update((l) => [...l, { key: 'scene:Castle', title: 'Castle', updatedAt: Date.now() - 86400000, count: 1, people: ['Sam'] }]);
+		t.chatSaves.sessionLogs.update((l) => [...l, { id: 'scene:Castle', key: 'scene:Castle', title: 'Castle', updatedAt: Date.now() - 86400000, count: 1, people: ['Sam'] }]);
 	}, AGENT_CHAT);
 
 	// ---- 1. the menu of a provider chat -----------------------------------------------------------------------

@@ -77,6 +77,7 @@
 	import ChromeButtonsSettings from './ChromeButtonsSettings.svelte'; // panel-gestures item 5
 	import PhoneBarSettings from './PhoneBarSettings.svelte'; // 42 I5
 	import { gameSoundVolume } from '$lib/gameSfx';
+	import { worldSoundVolume } from '$lib/worldSound/volume.js';
 	import { gameMusicVolume } from '$lib/gameMusic';
 	import { showWelcomeOnStart, showWhatsNewNotice, openWelcome } from '$lib/whatsNew';
 	import { tours, tourRecords } from '$lib/tours/index.js';
@@ -199,6 +200,9 @@
 	<Section variant="card" label="Sound" badge="This device">
 		<SettingRow id="row-game-sounds" label="Game sounds" description="Coins, goals, hits and clicks." keywords="sfx audio volume">
 			<Slider id="setting-game-sound-volume" label="Game sounds volume" min={0} max={1} step={0.05} value={$gameSoundVolume} format={pct} onchange={(v) => gameSoundVolume.set(v)} />
+		</SettingRow>
+		<SettingRow id="row-world-sounds" label="Steps and hits" description="Footsteps and things that bump, in scenes that have them on." keywords="sfx audio volume footsteps impact surface">
+			<Slider id="setting-world-sound-volume" label="Steps and hits volume" min={0} max={1} step={0.05} value={$worldSoundVolume} format={pct} onchange={(v) => worldSoundVolume.set(v)} />
 		</SettingRow>
 		<SettingRow id="row-music" label="Music" description="Plays in Interact and Play, stops when you edit." keywords="audio volume">
 			<Slider id="setting-game-music-volume" label="Game music volume" min={0} max={1} step={0.05} value={$gameMusicVolume} format={pct} onchange={(v) => gameMusicVolume.set(v)} />

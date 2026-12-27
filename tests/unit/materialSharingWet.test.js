@@ -7,7 +7,7 @@ import { objectsGroup } from '../../src/stores/sceneStore.js';
 import { reconcileSharedMaterials, setMaterialId } from '../../src/lib/materialSharing.js';
 import { addDeformer, removeDeformer } from '../../src/lib/vertexDeform.js';
 
-const wet = () => ({ kind: 'wet', prefix: 'wo', key: 'wetown1', decl: '', vertex: '#include <begin_vertex>', fragment: 'uniform vec2 woOwn;\n', uniforms: { woOwn: { value: new THREE.Vector2(1, 1) } } });
+const wet = () => ({ kind: 'wet', prefix: 'wo', key: 'wetown2', decl: '', vertex: '#include <begin_vertex>', fragment: 'uniform vec3 woOwn;\n', uniforms: { woOwn: { value: new THREE.Vector2(1, 1) } } });
 
 describe('material sharing and deformer clones', () => {
 	it('an edit to linked wet objects survives the reconcile and the end of the wetness', () => {

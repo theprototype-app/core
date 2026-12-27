@@ -16,7 +16,7 @@
 // 8 feature unused = zero change: no Vibrate node, no buzz, the output layer is not even loaded in Edit.
 const h = require('./helpers.cjs');
 
-const NOW = () => (Date.now() % 86400000) / 1000;
+// a pulse is stamped in the page: the browser may run on another machine whose clock is seconds off
 
 /** the fake pad + phone motor, recorders on window @param {any} page @param {{pad?: boolean, triggers?: boolean, vibrate?: boolean}} opts */
 const installMotors = (page, opts = {}) =>
@@ -75,7 +75,7 @@ const build = (page, more = []) =>
 	}, more);
 
 const pulse = (page, replicate = false) =>
-	page.evaluate(({ t, replicate }) => window.__tp.test.v1.flowRuntime.applyNodeTrigger('vKey', t, replicate), { t: NOW(), replicate });
+	page.evaluate((replicate) => window.__tp.test.v1.flowRuntime.applyNodeTrigger('vKey', (Date.now() % 86400000) / 1000, replicate), replicate);
 
 const mode = (page, m) => page.evaluate((m) => window.__tp.test.v1.objectActions.setEditorMode(m), m);
 

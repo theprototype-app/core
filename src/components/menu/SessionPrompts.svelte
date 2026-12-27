@@ -42,7 +42,7 @@
 	<ModalDialog bind:open={restoreOpen} modal frame={false} width="sm" title="Restore previous session?" id="restore-session-modal">
 		<div class="sp">
 			<p class="sp-msg">
-				{$restoreAvailable.objects} object{$restoreAvailable.objects === 1 ? '' : 's'}, saved {when}.
+				{$restoreAvailable.objects ? $restoreAvailable.objects + ' object' + ($restoreAvailable.objects === 1 ? '' : 's') : 'A scene with no objects yet'}, saved {when}.
 			</p>
 			<!-- 26-G: how the snapshot compares with this device's budget, BEFORE restoring it -->
 			{#if restoreOverBudget($restoreAvailable.objects)}

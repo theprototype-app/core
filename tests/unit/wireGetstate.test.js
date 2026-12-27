@@ -72,9 +72,9 @@ describe('the getstate feature', () => {
 		for (const call of ['environmentState()', 'musicState()', 'scenePhysicsState()', 'transportState()', 'patchState()', 'scenePostStates()', 'gameStatePayload()', 'kitPayload()', 'kitEntityPayloads()', 'behaviourPayloads()'])
 			expect(handler.split(call).length - 1, call).toBe(1);
 		const shake = body('sendHandshake');
-		const early = shake.indexOf('if (!holdContent) pushWorldRows(conn, (row) => !row.late)');
+		const early = shake.indexOf('if (!holdContent && !joining) pushWorldRows(conn, (row) => !row.late)');
 		const asks = shake.indexOf('self.requestFullState(conn');
-		const late = shake.indexOf('if (!holdContent) pushWorldRows(conn, (row) => !!row.late)');
+		const late = shake.indexOf('if (!holdContent && !joining) pushWorldRows(conn, (row) => !!row.late)');
 		expect(early).toBeGreaterThan(0);
 		expect(asks).toBeGreaterThan(early);
 		expect(late).toBeGreaterThan(asks);

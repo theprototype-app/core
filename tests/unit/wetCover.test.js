@@ -41,8 +41,7 @@ const renderer = () => ({
 });
 
 /** the fragment + vertex WGSL three writes for a material */
-function wgsl(material, geometry = new W.BoxGeometry(1, 1, 1)) {
-	const r = renderer();
+function wgsl(material, geometry = new W.BoxGeometry(1, 1, 1), r = renderer()) {
 	const b = new WGSLNodeBuilder(new W.Mesh(geometry, material), r);
 	b.material = r.library.fromMaterial(material);
 	b.camera = new W.PerspectiveCamera();
@@ -67,6 +66,29 @@ beforeEach(() => {
 });
 
 describe('createWetCover', () => {
+	it('rain leaves a head under long hair its own look, when it starts and when it ends', () => {
+		const { vec3, float } = T;
+		const look = { colorNode: vec3(0.5), roughnessNode: float(0.7) };
+		let grown = true;
+		const m = new W.MeshStandardMaterial({ color: '#c99a78' });
+		Object.assign(m, look, { scalpNodes: () => (grown ? look : null) });
+		const cover = createWetCover({ W, T });
+		marks.materials.set(m, []);
+		cover.scan();
+		expect(m.colorNode).toBe(look.colorNode);
+		expect(m.roughnessNode).toBe(look.roughnessNode);
+		expect(m.normalNode).toBeTruthy(); // the water's own shine and slope stay
+		marks.materials = new Map();
+		cover.scan();
+		expect(m.colorNode).toBe(look.colorNode);
+		expect(m.normalNode).toBeUndefined();
+		// no strands on it: a surface like any other
+		grown = false;
+		marks.materials.set(m, []);
+		cover.scan();
+		expect(m.colorNode).not.toBe(look.colorNode);
+		cover.undo();
+	});
 	it('dresses the marked materials, builds, and leaves them as they were', () => {
 		const m = new W.MeshStandardMaterial({ color: '#884422', roughness: 0.9 });
 		const plain = wgsl(m).fragment;
@@ -112,7 +134,7 @@ describe('createWetCover', () => {
 
 	it('the shelter map is drawn by the view while it is on, by nobody while it leaves, then by the standard view', () => {
 		const drawn = [];
-		const r = { ...renderer(), setRenderTarget() {}, setClearColor() {}, render: (s) => drawn.push(s.children.length) };
+		const r = { ...renderer(), setMRT() {}, setRenderTarget() {}, setClearColor() {}, render: (s) => drawn.push(s.children.length) };
 		const cover = createWetCover({ W, T, renderer: r });
 		const roof = new W.Mesh(new W.BoxGeometry());
 		const job = { list: [roof], camera: new W.OrthographicCamera(), min: 0, height: 3, px: 64 };
@@ -162,5 +184,29 @@ describe('rain on deep relief', () => {
 		marks.materials = new Map();
 		both();
 		expect(Object.keys(m).filter((k) => /Node$/.test(k) && m[k])).toEqual([]);
+	});
+	it('the heights of the roofs are drawn while the view is being prepared, whatever outputs that has set: a program with none switched the view off', () => {
+		const outputs = T.mrt({ output: T.output, velocity: T.velocity });
+		const pass = new W.RenderTarget(4, 4, { count: 2 });
+		[pass.textures[0].name, pass.textures[1].name] = ['output', 'velocity'];
+		const now = { mrt: outputs, target: pass };
+		const drawn = [];
+		const r = Object.assign(renderer(), {
+			getMRT: () => now.mrt,
+			setMRT: (x) => (now.mrt = x),
+			getRenderTarget: () => now.target,
+			setRenderTarget: (x) => (now.target = x),
+			setClearColor() {},
+			render: (scene) => void drawn.push(wgsl(scene.children[0].material, undefined, r).fragment)
+		});
+		const cover = createWetCover({ W, T, renderer: r });
+		const roof = new W.Mesh(new W.BoxGeometry(), new W.MeshStandardMaterial());
+		expect(drawer.fn({ list: [roof], camera: new W.OrthographicCamera(), min: 0, height: 3, px: 8 })).toBeTruthy();
+		expect(drawn.length).toBe(1);
+		expect(drawn[0]).toContain('positionWorld');
+		expect(drawn[0]).not.toMatch(/struct OutputType \{\s*\}/);
+		expect(now.mrt).toBe(outputs); // the preparation goes on with its own
+		expect(now.target).toBe(pass);
+		cover.undo();
 	});
 });

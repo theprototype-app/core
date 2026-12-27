@@ -6,6 +6,126 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 2.9.1: Your work stays
+
+### Working together
+
+- **What others did stays when somebody reloads, drops out or joins.** The newest node values, notes and deletions are kept, and when the host reloads and restores, everybody's changes since then stay too.
+- **Stash & join** brings you into the room with its scene, and the backup holds your latest edits.
+- Joining with an empty scene no longer changes the host's sky or game.
+- An object somebody just added shows as theirs at once, so two people do not edit it at the same time.
+- A shared file download always ends: if it fails, it says so and can be started again.
+
+### Saving, opening and Undo
+
+- **A box, sphere or plane you reshaped keeps its shape** after save and open, delete and Undo, and in copies and prefabs. A file saved before this version does not hold the moved points.
+- **Restore brings back more**: hidden objects, draw order, painted copies of a prefab, and scenes with only a menu, notes or a panel.
+- **Export all keeps hidden objects**, marked as hidden. An object that cannot be read is named when the scene opens.
+- A save the browser could not store is no longer reported as saved. A project file keeps old scene versions, HUD pictures, decals and looks.
+- Undo stays inside the open scene, and an animated object that also falls is back at its place after Stop.
+- **The image editor keeps edits made while a save is running**, and opening another image during a save no longer mixes the two up.
+- An exported character prefab holds the model with its skeleton, clips and settings.
+- A model exported while an autosave runs keeps its baked light and its shader colours. Earlier versions could lose them without a word.
+- **Saving while physics runs** keeps the places you gave things, not where they fell to.
+- Undo puts a camera back that was flown from its preview.
+
+### Characters and rigged models
+
+- **A skeleton edit keeps what belongs to the model**: its group, physics, constraints and the objects standing in it. They follow a bone that is renamed or deleted, and Undo turns all of it back.
+- **Duplicate makes a real second character** with its own skeleton and clips. Undo after deleting a rigged model brings it back with its clips, for everyone.
+- An object dropped onto a character or one of its bones in the object list follows that part, and is saved and shared.
+- Ungroup on a rigged model, and changing only one part of it, now say why this cannot be kept yet and change nothing. The model as a whole can be renamed, moved, grouped and deleted as before.
+- The weight tools work on models with 8-bit weights, and adding bones to a compressed model keeps its shape.
+- Copies from a spawner whose template stands in a group are gone after Stop.
+
+### Play, animation and flow
+
+- **Reset and Undo after Play put things back where they were built**, also an object that swings and falls. A door saved open with Auto close keeps its pose.
+- **Undo of a movement you or the AI gave an object puts it back for good.** The next save used to move it again, for everybody in the session.
+- An object you move, turn or size by hand after its movement was stopped or paused keeps the change.
+- An object a Visibility node hides is no longer saved as hidden when somebody moves it. In scenes already saved that way, show it once with the eye.
+- Flow events and timers keep working after midnight UTC, and Timers wired in a ring no longer stop the flow.
+- For the connected AI: keying a movement again at another place really moves the object, opening another scene keeps the edits made meanwhile, and the agent package connects again after its page has died.
+
+### Two tabs at once
+
+- Two tabs no longer lose each other's prefabs, and a mounted project keeps what another window saved.
+- Reference images and installed modules added in one tab stay when another tab saves.
+- **Lists, themes, presets and screen layouts saved in one tab stay when another tab saves.** What you remove stays removed.
+- **The same assistant chat open in two tabs keeps every turn.** A deleted chat no longer comes back from another tab, and a chat that cannot be saved because storage is full says so.
+- Lists that could not be read are never written over.
+- Invites, AI permissions and who may join your room follow your last change in every open tab.
+
+### Hair, fur and the view
+
+- **Opening a scene no longer takes the fur off** on a slower computer, and fur that was taken away comes back once it is calm.
+- In the Cinematic view, fur that changed while the view was opening no longer goes missing.
+- **Long and curly hair stays out of the forehead.** Locks no longer swing into the forehead or a temple and come out lower with a cut-off end. A curl lies on the head where it touches it and opens as it leaves it.
+- **The Curl slider goes evenly from straight hair to curls.** At 0.5 the hair used to change its cut at once.
+- Close views of long and curly hair can take up to 6 % longer per frame for this.
+- At the strongest curl, neighbouring locks no longer wave in step and draw a grid.
+- The short haircut no longer has a band of dark specks where long hair meets short.
+- If the graphics card takes the 3D view away while the page starts, the page tries once more by itself.
+
+## 2.9.0: Hair that looks and moves like hair
+
+### Hair
+
+- **Long hair is drawn anew.** Every cut ends in fine single hairs, with loose hairs, a softer hairline and shade between the locks. Spiky hair is tufts of single hairs. The short cut has a fine neckline.
+- **Wet hair looks wet.** It joins into clumps, gets darker and shines in the light. A wet bob covers the neck and a wet short cut ends in points.
+- **Moves in the wind now goes from calm to wild.** At 0 the hair is calm. It is no longer fully still, as it was in 2.8.0. With reduced motion switched on, hair stays still.
+- **New row: Hair over the face and head.** At 0 the wind leaves the face clear, at 1 locks wrap over it.
+- **New row: Wet hair, tidy to soaked.** It shows when the hair is wet.
+- **New choice: Hair collides with.** Off, Body only (as it comes), or Body + chosen: pick up to four objects the hair lies on, such as a chair or a bag.
+- **Soaked spiky hair lies down.**
+- Long straight hair falls down at the temples.
+- **Hair turns with the head at once** when a character turns round in one step.
+- Hair throws a soft shadow on the face it frames, not dark spots with square steps.
+
+### Rain
+
+- **Rain wets hair and fur on big heads, on animals and on figures made in one piece.** With Shelter on, they used to stay dry. A hat no longer counts as a roof. Under a real roof they stay dry, and out from under it they get wet over a few seconds.
+- **Wet skin keeps a natural colour.** Heads, necks and faces no longer turn dark orange in the rain.
+
+### Cinematic view
+
+- The two nearest heads have hair drawn as thin single hairs, with warm shade between them. Curls have depth again.
+- A head with long hair keeps the colour of its skin and its parting in the rain.
+- Hair shows the colour you set more truly, so browns can look darker than before, and the same colour can look different in the two looks. In the normal look hair is a little brighter and warmer. Pick a lighter colour if you liked the old one.
+- While the view starts, the last picture stands still instead of a dark area. Switching it on and off quickly ends as you last asked.
+- When you pick another haircut, the old one stays whole until the new one is drawn. Picked quickly one after the other, the last one stays, and the head is never without hair.
+
+### Games
+
+- **Games remember your best.** The finish screen shows your time and score with your best on this device, and says New best! when you beat it. It works in any game and in exported games. A time counts when you win the round. The switch "time and best" on a finish screen turns it off.
+- The Game Kit's own best score and best race time are now kept for each game. Games without a level set used to share one, so such an old best starts again.
+
+### Speed
+
+- **On phones, a scene that drops to 30 pictures a second now steps quality down** to run smoothly again.
+
+### Smaller fixes
+
+- A face a module shows on your screen only stays out of exports, saves and Add bones.
+- Text and node editors use newer libraries: damaged fonts are handled better, and Shift no longer stays stuck in the node editor after a screenshot on a Mac.
+
+### For the connected AI
+
+- The AI can set the new hair rows too: `hairOver`, `hairSoaked` and `hairCollides`. `hairSway` at 0 is calm now, not still. The person picks the chosen objects in the Inspector.
+- `showBest` on a finish screen turns the time and best lines on or off, and the AI can read the finished round's time, score and best in your own tab.
+- When it groups an animal that walks, it is told to put the pivot on the ground first.
+
+### Known limits
+
+- A new haircut appears after about 0.5 to 2 seconds; the old one stays whole until the new one is drawn. In 2.8.0 it changed at once.
+- Switching to the Cinematic view: the first time ever the picture stands still for about 2.8 seconds (2.8.0: about 2.5 seconds dark), later for about 1.4 seconds (2.8.0: about 1.0 seconds dark). It is a little slower than 2.8.0, but never dark. Right after it the hair first shows as simpler ribbons and gets finer.
+- When you add a light or switch its shadow on while hair is in view, the picture can stand still for about one and a half to two seconds. This happens in the editor, not in Play.
+- Opening a scene with hair: the first picture comes about 0.6 to 0.8 seconds later than in 2.8.0, all hair is finished about 0.6 to 0.7 seconds sooner. Until then every head has painted hair.
+- On older graphics cards the Cinematic view may go back to the normal view at Standard quality.
+- A scene with several heads of long hair that opens in the Cinematic view shows its hair about 1 to 2 seconds later than in 2.8.0. There 2.8.0 lowers its picture quality by itself.
+- On a phone, the first visit shows dry hair after about 2.3 seconds (2.8.0: about 1.8 seconds).
+- The first time rain falls on a scene with hair, the picture stands still for about 0.8 seconds with five heads (2.8.0: about 0.4 seconds).
+
 ## 2.8.0: Animals that move, steady films
 
 ### Animals

@@ -7,7 +7,7 @@
 //          it was in the scene before the guests came, we shared it, or the person said Send when asked.
 // Meant for hosting people you do not know (a class, a public session). Never set by a peer or by the AI.
 import { writable, derived, get } from 'svelte/store';
-import { safeStorage } from './safeStorage';
+import { safeStorage, onOtherTab } from './safeStorage';
 
 /** @typedef {'any' | 'mine'} SceneRefs */
 export const SCENE_REFS_KEY = 'session:sceneRefs';
@@ -46,6 +46,11 @@ export function setSceneRefs(v) {
 		else safeStorage.removeItem(SCENE_REFS_KEY);
 	} catch {}
 }
+
+onOtherTab([SCENE_REFS_KEY], () => {
+	sceneRefs.set(saved());
+	if (saved() === 'mine') loadAhead();
+});
 
 /** does a file of ours count as the scene's only when we vouch for it? */
 export const sceneRefsStrict = () => get(sceneRefs) === 'mine';

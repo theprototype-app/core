@@ -486,8 +486,11 @@ export async function loadProjectManifest() {
 	loaded = true;
 	try {
 		const stored = await idbGet(IDB_KEY);
-		if (stored) {
-			projectManifest.set(normalizeManifest(stored));
+		// a project opened meanwhile replaces the stored one; anything else recorded meanwhile (a scene saved
+		// while this read was under way) is kept beside it
+		if (stored && !replacing) {
+			const before = normalizeManifest(stored);
+			projectManifest.set(manifestInUse() ? mergeManifests(get(projectManifest), before).doc : before);
 			// our own index from last session: the Explorer records carry their own flags,
 			// so this is a no-op reconcile — but a peer's rows we had adopted need re-adopting
 			notifySharedIndex();
@@ -522,8 +525,12 @@ export function projectWritten() {
 	return persistQueue;
 }
 
+/** > 0 while an opened project waits to REPLACE the stored one (cleared once that write landed) */
+let replacing = 0;
+
 async function persistNow() {
-	if (!manifestInUse()) return true;
+	const replace = replacing;
+	if (!replace && !manifestInUse()) return true;
 	/** @type {any} */
 	let mine = null;
 	/** @type {any} */
@@ -531,13 +538,15 @@ async function persistNow() {
 	try {
 		await idbUpdate(IDB_KEY, (stored) => {
 			mine = get(projectManifest);
-			if (stored === undefined || stored === null) return mine;
+			// opening a project is a replace: merged, the project before it would be back at the next start
+			if (replace || stored === undefined || stored === null) return mine;
 			if (typeof stored !== 'object') throw new Error('stored project unreadable');
 			merged = mergeManifests(mine, stored).doc;
 			return sameContent(merged, mine) ? mine : merged;
 		});
 		// the merged document goes to DISK only: this tab's store keeps its own, as before. A scene
 		// another tab keeps private (a per-tab mark) must not reach this tab's room; a reload reads it
+		if (replacing === replace) replacing = 0;
 		return true;
 	} catch (error) {
 		log('warn', 'project', 'project write failed', String(error));
@@ -1688,6 +1697,7 @@ export function manifestRestore(doc, replicate = false) {
 		for (const name of Object.keys(next.scenes)) noteSceneOpened(name);
 		renamedThisSession = true;
 	}
+	replacing++;
 	commitManifest(next, { replicate });
 	// a .tp open installs somebody else's document, so its index needs adopting too
 	notifySharedIndex();

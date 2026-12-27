@@ -23,7 +23,8 @@ import { jointsSnapshot } from './joints';
 import { scenePostSnapshot } from './scenePost';
 import { sceneBakeSnapshot } from './sceneBake';
 import { environmentSnapshot } from './environment';
-import { scenePhysicsSnapshot, scenePhysicsState_ } from './scenePhysics';
+import { scenePhysicsSnapshot, scenePhysicsState_, scenePhysicsSetUp } from './scenePhysics';
+import { workKeysOf } from './format/sceneFields.js';
 import { embedSnapshot } from './embedHook.js';
 import { musicSnapshot } from './sceneMusic';
 import { soundEditsSnapshot } from './soundEdits';
@@ -121,3 +122,10 @@ export function captureSceneFields(target, group, opts = {}) {
 		flowViews: flowViewsSnapshot((id) => id === SCENE_GRAPH || has(id))
 	};
 }
+
+/** the work in a payload or a snapshot, by field (the play settings every new scene has are none) @param {any} values @returns {string[]} */
+const workIn = (values) => workKeysOf(values).filter((key) => key !== 'physics' || scenePhysicsSetUp(values.physics));
+
+/** Does a scene payload or an autosave snapshot hold anything somebody made? (What is on screen: `sceneHasWork` in
+ * sessionFormat.js.) @param {any} values */
+export const holdsAnyWork = (values) => workIn(values).length > 0;

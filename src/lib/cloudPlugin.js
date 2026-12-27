@@ -261,6 +261,7 @@ const aiPresets = {
  * @returns {string}
  */
 function seedOne(tag, cfg, mayActivate, s) {
+	s.list.sync(); // another tab may have seeded it already
 	const existing = get(s.list).find((/** @type {any} */ p) => p.managedBy === tag) || null;
 	if (!cfg || typeof cfg !== 'object') {
 		if (existing) s.remove(existing.id);

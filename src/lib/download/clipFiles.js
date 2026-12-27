@@ -10,6 +10,7 @@
 
 import * as THREE from 'three';
 import { readGlb, writeGlb, appendAnimations } from './glbEdit.js';
+import { helpersOfJson, withHalfTracks } from '../rig/halfTracks.js';
 import { frameTimes, skeletonSignature } from './rigSample.js';
 
 /** @typedef {import('./rigSample.js').RestRow} RestRow */
@@ -144,9 +145,10 @@ export function glbWithClips(bytes, clips, keepEmbedded, opts = {}) {
 		if (next.length) doc.json.animations = next;
 		else delete doc.json.animations;
 	}
+	const helpers = helpersOfJson(doc.json); // other apps do not turn a helper bone by themselves
 	const res = appendAnimations(
 		doc,
-		clips.map((c) => plainClip(c, opts))
+		clips.map((c) => plainClip(withHalfTracks(c, helpers), opts))
 	);
 	return { bytes: writeGlb(doc), ...res };
 }

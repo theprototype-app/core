@@ -20,6 +20,7 @@ import { objectsGroup, pokeScene } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
 import { idbGet, idbPut, idbDelete, idbKeys } from './idb';
 import { recordEntry } from './history';
+import { refusePart } from './objectPermissions';
 import { applyMaterials, materialsPayload, materialAt, isMultiMaterial } from './materialsHandler';
 import { slotIdOf } from './slotDraw.js'; // 105-slots
 import { linkedEdit } from './slotDraw.js'; // 105-slots LINK: a preset on a linked slot reaches every holder (boot gate)
@@ -200,6 +201,7 @@ export function presetWirePayload(preset, current) {
  * @returns {boolean}
  */
 export function applyMaterialPreset(uuid, preset, slot = 0) {
+	if (refusePart(objectOf(uuid))) return false;
 	return linkedEdit(
 		objectOf(uuid),
 		slot,
@@ -250,7 +252,7 @@ function applyMaterialPresetOne(uuid, preset, slot) {
  */
 export function replaceMaterials(uuid, build) {
 	const object = objectOf(uuid);
-	if (!object?.material) return false;
+	if (!object?.material || refusePart(object)) return false;
 	const before = materialsPayload(object);
 	// a tinted member's material carries the selection highlight in `emissive`: the undo
 	// snapshot must hold the author's emissive, or undo restores the highlight as the look

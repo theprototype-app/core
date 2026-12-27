@@ -368,6 +368,7 @@ export function summarizeToolCall(tool, args, result, nameOf = () => '') {
 			if (String(args?.action ?? '') === 'replace') return 'replaced the model of ' + (result?.replaced || nameOf(String(args?.object ?? '')) || 'an object') + (result?.with ? ' with ' + result.with : '');
 			return 'files ' + String(args?.action ?? '');
 		case 'create_bones':
+			if (args?.guess === true) return null; // a read (no line)
 			// 96 R1: "gave Fox 21 bones"
 			return 'gave ' + (nameOf(String(result.uuid ?? '')) || 'an object') + ' ' + count(arr(result.bones).length, 'bone');
 		default:

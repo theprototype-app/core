@@ -2,10 +2,11 @@ import { get } from 'svelte/store';
 import * as THREE from 'three';
 import { objectsGroup, selectedObjects, pokeScene } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
-import { recordEntry, recordTransformSet, beginHistoryBatch, endHistoryBatch, historyBatchOpen, registerHistoryKind } from './history';
+import { recordEntry, recordTransformSet, beginHistoryBatch, endHistoryBatch, historyBatchOpen } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { withWireBatch } from './wireBatch';
 import { applySelectionSet, renameObject } from './objectActions';
-import { canEditObject } from './objectPermissions';
+import { canEditObject, withoutParts } from './objectPermissions';
 import { scenePhysicsState_, setScenePhysics } from './scenePhysics';
 import { normalizeLayers, LAYER_COLORS, LAYERS_MAX } from './layersCore.js';
 import { similarKey, matchesSimilar, renamePlan, randomisePlan, spreadPlan } from './tidyCore.js';
@@ -192,7 +193,7 @@ export function selectSimilar(by, uuid) {
 /** rename a set by pattern ({n} counter, {name} old name) in selection order, ONE undo
  * @param {string[]} uuids @param {string} pattern @param {number} [start] @param {number} [pad] */
 export function renameMany(uuids, pattern, start = 1, pad = 0) {
-	const objects = uuids.map(objectOf).filter((o) => o && canEditObject(o));
+	const objects = withoutParts(uuids.map(objectOf).filter((o) => o && canEditObject(o)));
 	if (!objects.length) return 0;
 	const names = renamePlan(
 		objects.map((o) => o.name || o.type),

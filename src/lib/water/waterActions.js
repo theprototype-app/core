@@ -54,7 +54,7 @@ const gestures = new Map();
 /**
  * Write userData[key] now; replicate + record one undo entry, coalescing a burst of edits.
  * @param {string} uuid @param {'water'|'bubbles'|'pour'|'wet'|'hair'|'fur'} key @param {any} value null = remove
- * @param {{immediate?: boolean}} [opts]
+ * @param {{immediate?: boolean, open?: boolean}} [opts] open: a stroke that may rest, only an immediate write ends it
  */
 export function writeObjectKey(uuid, key, value, opts = {}) {
 	const object = objectOf(uuid);
@@ -103,7 +103,7 @@ export function writeObjectKey(uuid, key, value, opts = {}) {
 		}, STREAM_MS);
 	}
 	clearTimeout(g.settleTimer);
-	g.settleTimer = setTimeout(commit, SETTLE_MS);
+	if (!opts.open) g.settleTimer = setTimeout(commit, SETTLE_MS);
 	return true;
 }
 

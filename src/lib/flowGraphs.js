@@ -9,7 +9,8 @@ import {
 	removeGraphDocument
 } from '../stores/flowStore';
 import { peers } from '../stores/appStore';
-import { registerHistoryKind, recordEntry, beginHistoryBatch, endHistoryBatch, historyBatchOpen } from './history';
+import { recordEntry, beginHistoryBatch, endHistoryBatch, historyBatchOpen } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { removeEmbedsOf, addObjectFlowToScene } from './objectFlow';
 import {
 	createFlowNode,

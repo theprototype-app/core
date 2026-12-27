@@ -137,8 +137,8 @@ h.run(async () => {
 	await page.locator('#music-preset-name').fill('bright');
 	await page.locator('#music-preset-save').click();
 	await page.waitForTimeout(200);
-	const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('musicPresets') || '{}'));
-	h.check(stored['tb-osc']?.some((p) => p.name === 'bright' && p.params.freq === 640), "5.1 Save stores a named {kind, params} snapshot in localStorage under the device's kind");
+	const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('musicPresets') || '[]'));
+	h.check(stored.some((p) => p.kind === 'tb-osc' && p.name === 'bright' && p.params.freq === 640), "5.1 Save stores a named {kind, params} snapshot in localStorage under the device's kind");
 	await inPage(page, "ad.setDeviceFor(arg, { params: { freq: 200 } })", ids.osc);
 	await page.waitForTimeout(200);
 	const before5 = await undoLen(page);

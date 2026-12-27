@@ -4,7 +4,7 @@
 //   3. moved at the walk speed the answer gave, it walks: the paws lift, on both screens;
 //   4. ONE undo takes clips and states away for both; Redo brings them back;
 //   5. a pose of the same name made by somebody else is not replaced unasked;
-//   6. the object menu's Character row does the same; a model without these bones has no such row and is refused in words;
+//   6. the Animations window and action list: what fits it, one movement alone, all as a cat; a crate has no such row;
 //   7. a person who joins late has the clips and the states.
 // Counterfactual: before this branch `creature` is an unknown action and the menu has no such row.
 // Run: APP_URL='https://localhost:7341/' node tests/e2e/connector-creature-clips.test.cjs
@@ -141,22 +141,47 @@ h.run(async () => {
 	h.check(/already plays clips with these names \(Walk\)/.test(said(held)), '5. is not replaced unasked: ' + said(held).slice(0, 180));
 	h.check((await facts(A.page, uuid))?.refs === 1, '5. and nothing changed');
 
-	console.log('\n=== 6. the object menu ===');
+	console.log('\n=== 6. the Animations window ===');
 	const menu = (id) => A.page.evaluate((u) => {
 		const m = window.__tp.test.v1.objectMenu;
-		return m.flattenMenuItems(m.buildObjectMenuItems(u)).filter((i) => i.path.at(-1) === 'Make four-legged clips').map((i) => [...i.path, i.label].join(' > '));
+		return m.flattenMenuItems(m.buildObjectMenuItems(u)).filter((i) => i.label === 'Animations…').map((i) => [...i.path, i.label].join(' > '));
 	}, id);
-	const row = 'Character > Make four-legged clips > ';
-	h.check((await menu(uuid)).join() === [row + 'Pick by its body', row + 'Moves like a wolf or dog', row + 'Moves like a cat'].join(), '6. ' + row + 'by its body, wolf, cat');
+	h.check((await menu(uuid)).join() === 'Character > Animations…', '6. the menu row');
 	const box = (await ex('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Crate', position: [3, 0.5, 0] }] }))?.created?.[0]?.uuid;
 	h.check(!!box && (await menu(box)).length === 0, '6. a crate has no such row');
-	await A.page.evaluate((u) => {
-		const m = window.__tp.test.v1.objectMenu;
-		return m.findMenuItem(m.buildObjectMenuItems(u), 'Moves like a cat').action();
-	}, uuid);
-	for (const [p, who] of both) await h.eventually(() => facts(p, uuid), all, '6. ' + who + ': the row makes them, in place of the old Walk', 30000);
-
-	h.check(await h.toastShown(A.page, /moving like a cat/), '6. and says which animal it moves like');
+	const list = await ex('animate_parts', { action: 'list', object: uuid });
+	h.check(list?.figure === 'Four legs' && list.moves.some((m) => m.clip === 'Run' && m.label === 'Trot' && m.use?.action === 'creature') && list.moves.some((m) => m.clip === 'Walk' && m.onIt), '6. action list: ' + short(list, 300));
+	h.check(!list?.moves?.some((m) => /pack|Avatar/.test(m.source)), '6. and no human movements for an animal');
+	const found = await ex('animate_parts', { action: 'list', object: uuid, clip: 'trot' });
+	h.check(found?.moves?.length === 1, '6. clip = words to look for');
+	const one = await ex('animate_parts', { action: 'creature', object: uuid, clip: 'Run' });
+	h.check(one?.ok === true && one.clip === 'Run', '6. one movement by the tool: ' + short(one, 160));
+	for (const [p, who] of both) await h.eventually(() => facts(p, uuid), (f) => f?.refs === 2 && f.clips.includes('Run') && f.states.length === 0, '6. ' + who + ': just that one, no states', 20000);
+	await A.page.evaluate(() => localStorage.setItem('animations:layout', '{"place":"page"}')); // the big page; the row has its own suite (animations-row)
+	await A.page.evaluate((u) => window.__tp.test.v1.characterUi.openAnimations({ targets: [u] }), uuid);
+	await A.page.locator('#animations-animal').getByText('Cat', { exact: true }).click();
+	await A.page.waitForSelector('[data-move="made:Sprint"]', { timeout: 20000 });
+	await A.page.click('[data-move="made:Sprint"]');
+	const ink = () => A.page.evaluate(() => { const c = document.querySelector('#animations-stage'); if (!c?.width) return 0; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i] > 40; return n / (d.length / 4); });
+	await h.eventually(ink, (n) => n > 0.01, '6. the gallop is shown on this animal before it has it', 20000);
+	if (process.env.SHOTS) await A.page.screenshot({ path: process.env.SHOTS + '/animal.png' });
+	h.check((await facts(A.page, uuid)).refs === 2, '6. and looking wrote nothing');
+	await A.page.click('#animations-all');
+	for (const [p, who] of both) await h.eventually(() => facts(p, uuid), all, '6. ' + who + ': Use all makes them, in place of the old Walk', 30000);
+	h.check(await h.toastShown(A.page, /like a cat/), '6. and says which animal it moves like');
+	await A.page.evaluate(() => window.__tp.test.v1.characterUi.animationsRequest.set(null));
+	// the row, on a phone's width: Use all is in reach, Moves like is under View
+	const view = A.page.viewportSize();
+	await A.page.setViewportSize({ width: 393, height: 852 });
+	await A.page.evaluate((u) => { localStorage.removeItem('animations:layout'); window.__tp.test.v1.characterUi.openAnimations({ targets: [u] }); }, uuid);
+	await A.page.waitForSelector('[data-move="own:Walk"]', { state: 'attached', timeout: 20000 });
+	const edge = await A.page.evaluate(() => [...document.querySelectorAll('#animations-window .aw-top button, #animations-find')].map((e) => Math.round(e.getBoundingClientRect().right)));
+	h.check((await A.page.locator('#animations-all').count()) === 1 && edge.every((x) => x > 0 && x <= 393), '6. the row holds Use all and every control on a phone: ' + edge.join(', '));
+	if (process.env.SHOTS) await A.page.screenshot({ path: process.env.SHOTS + '/row-animal-phone.png' });
+	await A.page.click('#animations-view');
+	h.check((await A.page.locator('#animations-view-options #animations-animal').count()) === 1, '6. and Moves like is under View');
+	await A.page.evaluate(() => window.__tp.test.v1.characterUi.animationsRequest.set(null));
+	await A.page.setViewportSize(view);
 	const odd = await ex('animate_parts', { action: 'creature', object: uuid, animal: 'horse', reset: true });
 	h.check(!odd?.ok && /wolf/.test(said(odd)), '6. an animal it does not know is refused: ' + said(odd).slice(0, 160));
 	const again = await ex('animate_parts', { action: 'creature', object: uuid });

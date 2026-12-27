@@ -1,6 +1,6 @@
 import { writable, get } from 'svelte/store';
 import { unzipSync, strFromU8 } from 'fflate';
-import { idbGet, idbPut } from './idb';
+import { storedList } from './storedList.js';
 import { showToast, apiToast } from '../stores/appStore';
 import { showConfirm } from './confirmDialog';
 import { offerUndo } from './undoToast'; // 37 R25 (a leaf)
@@ -112,9 +112,12 @@ function networkHint(url, error) {
 	return message + ', tried ' + url;
 }
 
+// every tab writes this list, so a write is a merge: what another tab installed or removed stands
+const library = storedList({ key: KEY, store: userModules, channel: 'tp-user-modules' });
+
 async function persist() {
 	try {
-		await idbPut(KEY, get(userModules));
+		await library.save();
 	} catch (error) {
 		console.log('user modules persist failed', error);
 	}
@@ -681,8 +684,8 @@ export function loadUserModules() {
 async function restoreUserModules() {
 	if (typeof indexedDB === 'undefined') return;
 	try {
-		const stored = (await idbGet(KEY)) ?? [];
-		userModules.set(stored);
+		await library.load();
+		const stored = get(userModules);
 		const disabled = get(disabledModules);
 		for (const record of stored) {
 			if (disabled.includes(record.id)) continue;
@@ -693,7 +696,9 @@ async function restoreUserModules() {
 			if (officialPath && officialEntry(record?.id) && !isCoreModuleId(record.id) && (await officialStatus(record).catch(() => 'mismatch')) !== 'official') {
 				await installOfficial(record.id, { onStatus: () => {} }).catch(() => false);
 				// replaced in the store: the fresh copy was started (or said why not) by the install
-				if (get(userModules).find((m) => m.id === record.id) !== record) continue;
+				// (by its date: another tab's write makes a new row object of the same copy)
+				const now = get(userModules).find((m) => m.id === record.id);
+				if (!now || now.installedAt !== record.installedAt) continue;
 			}
 			await activateUserModule(record);
 		}

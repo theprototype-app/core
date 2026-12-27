@@ -35,8 +35,8 @@ export default {
 			// PFX-C
 			// 36 X6: contacts take an OBJECT filter — fire only when the other body is that one
 			// 36 X6: the OTHER body of the contact, as an object (wire it into lookat/distance)
-			sockets: { out: 'event', in: { filter: 'object' }, outHandles: { other: 'object' } },
-			// 36 X6: filter input + other output
+			sockets: { out: 'event', in: { filter: 'object' }, outHandles: { other: 'object', strength: 'number', surface: 'any' } },
+			// 36 X6: filter input + other output; world sounds: how hard (m/s) and what it hit sounds like
 			flags: ['needsPhysics'],
 			card: 'ContactNode',
 			eval(node, { ctx, time, d }, rt) {
@@ -46,8 +46,24 @@ export default {
 				const dt = trig ? time - trig.lastT : Infinity;
 				return {
 					__default: dt >= 0 && dt < rt.num(d.pulse ?? 0.3) ? 1 : 0,
-					__handles: { other: rt.contactOthers.get(node.id) ?? '' }
+					__handles: { other: rt.contactOthers.get(node.id) ?? '', strength: rt.contactHits.get(node.id)?.strength ?? 0, surface: rt.contactHits.get(node.id)?.surface ?? '' }
 				};
+			}
+		},
+		// world sounds: a foot came down (worldSound/runtime.js hears it, on the walker's own device for a player, on the device
+		// that decides for a character; the stamp is replicated like a contact's)
+		{
+			type: 'onstep',
+			label: 'On Step',
+			defaults: { pulse: 0.2, who: 'player' },
+			params: [{ key: 'who', kind: 'select', options: ['player', 'object'], doc: 'player = any player walking in Play; object = the connected character' }],
+			sockets: { out: 'event', outHandles: { speed: 'number', surface: 'any' } },
+			card: 'ContactNode',
+			eval(node, { ctx, time, d }, rt) {
+				const trig = ctx && ctx.triggers ? ctx.triggers[node.id] : null;
+				const dt = trig ? time - trig.lastT : Infinity;
+				const hit = rt.contactHits.get(node.id);
+				return { __default: dt >= 0 && dt < rt.num(d.pulse ?? 0.2) ? 1 : 0, __handles: { speed: hit?.strength ?? 0, surface: hit?.surface ?? '' } };
 			}
 		},
 		// CL-C C2: sensor overlap edges (initiator-detected, replicated stamps)

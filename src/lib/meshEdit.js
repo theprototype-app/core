@@ -10,13 +10,15 @@ import {
 	isVRMode,
 	transformMode, pokeScene } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
-import { registerHistoryKind, recordEntry } from './history';
+import { recordEntry } from './history';
+import { registerHistoryKind } from './historyKinds';
 // 15-F: session-scoped undo — editSession imports ONLY history (an edge we
 // already have), so this closes no cycle
 import { noteEditEnter, noteEditExit, noteSelectionIds, sealEditHistorySession } from './editSession';
 import { lookupEditable, meshEditWireframe, registerVertexSessionRefresher, registerVertexSelectionHistory, registerVertexWireRebuild, meshGizmoEnabled, faceGizmoSpace, registerGizmoPrefListener, editCapFromStored } from './faceEditState';
 import { readTriangles, trisToPositions } from './meshSoup';
 import { faceEditNow, loadFaceEdit } from './faceEditLazy';
+import { retireEditOverlay } from './editOverlays';
 
 /** 102-boot-diet-2: faceEdit (a lazy chunk) records selection undo steps; with it not loaded there is no edit
  * session to record into, so the pick runs bare -- exactly what it did with nobody recording
@@ -70,7 +72,7 @@ import {
 import { viewportHasKeys } from './keyScope'; // 36 U11
 import { frameFromNormal, objectAxesWorld, normalToWorld, vertexSetNormal } from './gizmo/gizmoFrames.js';
 import { session as editSession } from './editSessionState';
-import { meshNormals, smoothShaded } from './meshGeoApply';
+import { meshNormals, smoothShaded, peerMeshEdits, staleMeshStepWords } from './meshGeoApply';
 /** 99 K3: the vertex part of the one edit session (declared before every module-eval reader) */
 const VS = editSession.vertex;
 
@@ -600,7 +602,7 @@ export function exitEditMode() {
 		VS.handleMesh.material.dispose();
 	}
 	if (VS.overlay) {
-		VS.object.remove(VS.overlay);
+		retireEditOverlay(VS.overlay);
 		VS.overlay.geometry.dispose();
 		VS.overlay.material.dispose();
 	}
@@ -1270,6 +1272,7 @@ function writeHandle(index, local) {
 function refreshGeometryAfterWrite() {
 	if (!VS.object) return;
 	VS.object.geometry.attributes.position.needsUpdate = true;
+	VS.object.userData.vertexEdited = true; // as on the other pages (applyVerts): a new size warns first
 	meshNormals(VS.object.geometry, smoothShaded(VS.object)); // K10 (BUG-S3): a smooth mesh stays smooth, as on peers
 	VS.object.geometry.computeBoundingSphere();
 	if (VS.overlay) {
@@ -1923,7 +1926,8 @@ export function onProxyDragChanged(dragging) {
 				uuid: VS.object.uuid,
 				indices: [...VS.handles[VS.selectedHandle].indices],
 				before: dragStartLocal,
-				after: after
+				after: after,
+				peerRev: peerMeshEdits(VS.object.uuid)
 			});
 		}
 		falloffStart = null;
@@ -2065,7 +2069,8 @@ export function vrEndHandleDrag() {
 				uuid: VS.object.uuid,
 				indices: [...VS.handles[VS.selectedHandle].indices],
 				before: dragStartLocal,
-				after: after
+				after: after,
+				peerRev: peerMeshEdits(VS.object.uuid)
 			});
 	}
 	dragStartLocal = null;
@@ -2073,11 +2078,35 @@ export function vrEndHandleDrag() {
 	if (VS.handleMesh) refreshHandleColors();
 }
 
+/**
+ * The vertex numbers a step moves: its own, while they are where the step left them. A mesh this person rebuilt since
+ * (and took back) may number them anew: then the ones at that very place. null = the vertex is not there any more.
+ * @param {any} entry @param {number[]} from @returns {number[] | null}
+ */
+function vertsAt(entry, from) {
+	const position = lookupEditable(entry.uuid)?.geometry?.attributes?.position;
+	if (!position) return entry.indices; // nothing to move, nothing to spoil
+	const at = (/** @type {number} */ i) =>
+		i < position.count && Math.abs(position.getX(i) - from[0]) < 1e-4 && Math.abs(position.getY(i) - from[1]) < 1e-4 && Math.abs(position.getZ(i) - from[2]) < 1e-4;
+	if (entry.indices.every(at)) return entry.indices;
+	if (entry.peerRev !== undefined && peerMeshEdits(entry.uuid) !== entry.peerRev) return null;
+	const found = [];
+	for (let i = 0; i < position.count; i++) if (at(i)) found.push(i);
+	return found.length ? found : null;
+}
+
 // undo/redo replays vertex entries through the same apply + broadcast path
 registerHistoryKind('verts', (entry, state) => {
-	applyVerts(entry.uuid, entry.indices, state);
+	const indices = vertsAt(entry, state === entry.before ? entry.after : entry.before);
+	if (!indices) {
+		// someone else rebuilt the mesh: those numbers are other vertices now (the rule of a `meshgeo` step)
+		entry.refused = staleMeshStepWords(state === entry.before);
+		showToast(entry.refused);
+		return false;
+	}
+	applyVerts(entry.uuid, indices, state);
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer) peer.send({ type: 'verts', uuid: entry.uuid, indices: entry.indices, position: state });
+	if (peer) peer.send({ type: 'verts', uuid: entry.uuid, indices, position: state });
 	return true;
 });

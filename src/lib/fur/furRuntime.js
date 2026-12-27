@@ -20,7 +20,7 @@ import { hairNumbers, HAIR_DEFAULTS } from '../hair/hairCore.js';
 import { reducedMotion } from '../motion.js';
 import { headFrame } from '../hair/hairStrands.js';
 import { REDUCED_LAYER } from '../overloadGuard.js';
-import { FUR_LEVELS, furGovernor, furPaint, furStart } from './furCore.js';
+import { FUR_LEVELS, furAway, furGovernor, furPaint, furStart } from './furCore.js';
 import { cornersOf } from './furParts.js';
 import { areaOf, facing, groundMap } from './coatCore.js';
 import { basisOf, buffersIn, growShared } from './furGrow.js';
@@ -38,6 +38,8 @@ const BONES = 512;
 const EYES = 8;
 /** without workers only a small one grows: it stops the page */
 const small = (/** @type {import('./furGrow.js').Job} */ job) => job.position.length <= 180000 && (job.index?.length ?? 0) <= 360000 && job.bones <= 128;
+/** every hair, in a closed coat */
+const WHOLE = Object.freeze({ long: 1, many: 1, deep: 1 });
 /** what makes the hairs themselves; the rest is only numbers for the shader */
 const SHAPE = /** @type {const} */ (['kind', 'density', 'comb', 'clump']);
 const QUIET = 300;
@@ -295,6 +297,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			fuMat: { value: new THREE.Matrix4() },
 			fuForm: { value: new THREE.Vector4() },
 			fuSoft: { value: 0 },
+			fuDeep: { value: 1 },
 			fuSpan: { value: grown?.tuft ?? 1 },
 			fuBy: { value: grown?.by ?? 1 },
 			fuPush: { value: new THREE.Vector4() },
@@ -547,11 +550,12 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 				const far = Math.max(0.05, ball.distanceToPoint(q3.setFromMatrixPosition(camera.matrixWorld)));
 				const wide = camera.isOrthographicCamera ? 1 : (u.hsForm.value.x * u.hsView.value.x) / far;
 				// a small device: far away the painted coat does. The hairs get shorter and fewer on the way there, or the animal would turn thin in one step
-				const long = l.least && !grass && !camera.isOrthographicCamera ? Math.min(1, ((full * u.hsView.value.x) / far / l.least - 1) * 2) : 1;
+				const { long, many, deep } = grass ? WHOLE : furAway(camera.isOrthographicCamera ? Infinity : (full * u.hsView.value.x) / far, l);
 				if (long <= 0) seen = false;
 				u.fuForm.value.x = full * Math.max(0.01, long);
+				u.fuDeep.value = deep;
 				if (m.name === 'fur-coat') {
-					drawn = field ? n : Math.ceil(n * Math.min(1, Math.max(0.05, wide / u.hsForm.value.w)) * Math.max(0.05, long));
+					drawn = field ? n : Math.ceil(n * Math.min(1, Math.max(0.05, wide / u.hsForm.value.w)) * Math.max(0.05, many));
 					if (field) field.look(q3.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(m4.copy(whole).invert()));
 					m.geometry.instanceCount = seen ? drawn : 0;
 					// drawn after its coat. Not in the Cinematic view: that has no shader of it, and its ribbons keep their whole tips
@@ -562,7 +566,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 					}
 					// what shows between the hairs is dark, or the skin looks bald; far away it is most of what one sees, and is the coat's own colour
 					if (under && !field && long <= 0) under.w = 0;
-					if (seen && under && !field) under.w = long * (shells ? 0.5 : 0.08 /* no undercoat: there it would be dark spots */) * Math.min(1, Math.max(0, (u.fuForm.value.x * u.hsView.value.x) / far / 12 - 0.15));
+					if (seen && under && !field) under.w = (shells ? 0.5 * deep : long * 0.08 /* no undercoat: there it would be dark spots */) * Math.min(1, Math.max(0, (u.fuForm.value.x * u.hsView.value.x) / far / 12 - 0.15));
 				} else {
 					// all layers or none: a layer less changes how high each one stands, which would show as a step
 					const high = camera.isOrthographicCamera ? 99 : (u.fuForm.value.x * u.hsView.value.x) / far;
@@ -578,11 +582,11 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		drawnAsPrepared(parts, (camera) => {
 			const meshes = soft ? [...parts, soft.mesh] : parts;
 			const counts = meshes.map((m) => m.geometry.instanceCount);
-			const was = [u.hsView.value.x, u.hsView.value.w, u.hsForm.value.w, u.fuForm.value.x, u.fuSoft.value, drawn, under?.w];
+			const was = [u.hsView.value.x, u.hsView.value.w, u.hsForm.value.w, u.fuForm.value.x, u.fuSoft.value, drawn, u.fuDeep.value, under?.w];
 			return () => {
 				meshes.forEach((m, i) => (m.geometry.instanceCount = counts[i]));
-				[u.hsView.value.x, u.hsView.value.w, u.hsForm.value.w, u.fuForm.value.x, u.fuSoft.value, drawn] = was;
-				if (under) under.w = was[6];
+				[u.hsView.value.x, u.hsView.value.w, u.hsForm.value.w, u.fuForm.value.x, u.fuSoft.value, drawn, u.fuDeep.value] = was;
+				if (under) under.w = was[7];
 				field?.look(q3.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(m4.copy(whole).invert()));
 			};
 		});

@@ -9,7 +9,7 @@ import { receiveMapSlot, receiveTexTransform, receiveRelief, receiveNormalStreng
 import { unlinkMaterial } from '$lib/materialSharing';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createGeometry, createLight, createGroup, sendCreated } from '$lib/geometries.svelte'
+import { createGeometry, createLight, createGroup, sendCreated, holdLight } from '$lib/geometries.svelte'
 import { loadSoft, softNow } from '$lib/softbody/softProps.js'
 import { applyMap, switchMaterialType, setMaterialParam, applyMaterials, isMultiMaterial, serializeMeshWithGroups } from '$lib/materialsHandler'
 import { recordObjectPresence } from '$lib/history'
@@ -1459,6 +1459,9 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
         // …and an override for something we never had falls through to here. It used to
         // read `overrideObject.parent` unconditionally and THROW on null.
         let group = sceneObjects.getObjectByProperty('uuid', groupuuid)
+        // light-add-freeze: a light another person or their AI just made (a `made` message, not a scene that arrives) is held
+        // out of the drawing here too until its programs exist
+        if (object.made === true && /** @type {any} */ (mesh).isLight) holdLight(mesh);
         if (group) group.add(mesh)
         else sceneObjects.add(mesh);
     }

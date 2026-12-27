@@ -1,0 +1,1 @@
+- **A shared game starts with less to download**: file readers for sky pictures and the editor's move tool were sent to every visitor, although a game does not use them at the start. They now load only when something needs them.

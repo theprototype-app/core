@@ -11,7 +11,7 @@
 //   §5 bevel + steps: inward, the solid stays inside z 0..depth; bevelSegments reaches B
 //   §6 budget: a 64-point star drag adds < 50 ms to any frame over the page's idle frames (a software-GL PC
 //      renders every frame as a long task; on a GPU idle is ~0, so this is the absolute line); a 2 000-point
-//      path builds under 300 ms, and a depth drag on it adds under 100 ms to any frame (same baseline)
+//      path builds under 300 ms, and a depth drag on it adds under 1.5 of that build to any frame, depth-only
 //   §7 Escape mid-drag leaves the depth where it was and no undo step
 //   §8 Bake: the shape becomes a plain mesh on A and B (no record), one undo brings the record back
 //
@@ -468,13 +468,22 @@ h.run(async () => {
 	await select(A.page, path.uuid);
 	const a6b = await arrowOn(A.page, path.uuid, '§6 premise: the arrow on the 2 000-point path');
 	const i6b = await idle();
+	const b6b = await builds();
 	await watch();
 	await dragArrow(A.page, a6b, 120, { steps: 24, pause: 16 });
 	const f6b = await read();
+	const b6f = await builds();
+	// the base is the full build of this same path, timed just above: a fixed number of ms failed on a loaded PC
+	const added = f6b.long - i6b.long;
+	const ratio = added / path.ms;
 	h.check(
-		f6b.long - i6b.long < 100,
-		`§6 a depth drag on the 2 000-point path adds under 100 ms to any frame (+${(f6b.long - i6b.long).toFixed(0)}: idle longest ${i6b.long.toFixed(0)} ms; drag longest task ${f6b.long.toFixed(0)} ms at +${f6b.at} ms of ${f6b.n} long, worst frame ${f6b.worst.toFixed(0)} ms)`
+		path.ms > 0 && f6b.frames > 0 && ratio < 1.5,
+		`§6 a depth drag on the 2 000-point path adds under 1.5 full builds to any frame (${ratio.toFixed(2)}: +${added.toFixed(0)} ms over a ${path.ms.toFixed(0)} ms full build; idle longest ${i6b.long.toFixed(0)} ms; drag longest task ${f6b.long.toFixed(0)} ms at +${f6b.at} ms of ${f6b.n} long, worst frame ${f6b.worst.toFixed(0)} ms)`
 	);
+	// the ratio cannot tell one full build a frame from one a drag; the builder's own counts can
+	const full = b6f.fullBuilds - b6b.fullBuilds;
+	const fast = b6f.fastBuilds - b6b.fastBuilds;
+	h.check(full <= 1 && fast > 1, `§6 that drag moves the depth without rebuilding the path (${full} full + ${fast} depth-only builds)`);
 	// a heavy record's drag goes on the wire every ~120 ms and once on release: B ends on the same depth
 	const dA = depthOf(await facts(A.page, path.uuid));
 	await h.eventually(

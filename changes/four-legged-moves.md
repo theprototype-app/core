@@ -1,0 +1,1 @@
+- **Four-legged animals trot, sit and call with more life.** The body leads, and neck and tail follow a moment later. A trot rises and falls, an animal shifts its weight back before it sits, and a bushy tail lies on the ground instead of in it. The cat also gets a rounder gallop, and calls open the mouth wider. On an older animal, press Use all again to get it.

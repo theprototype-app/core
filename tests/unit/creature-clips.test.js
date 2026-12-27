@@ -35,7 +35,7 @@ describe.each(Object.entries(BUILDS))('creature clips on a %s back', (_, joints)
 		}
 	});
 
-	it('while idle, sitting and calling a foot moves only when lifted, one foot at a time, and it does move', () => {
+	it('while idle, sitting and calling a foot moves only when lifted, one foot at a time; it does move while idle, never while sitting', () => {
 		for (const name of ['Idle', 'Sit', 'Howl', 'SitHowl']) {
 			let steps = 0;
 			const feet = clips[name].feet, down = (/** @type {any} */ f, /** @type {string} */ leg) => f[leg][1] < feet[0][leg][1] + 0.0005;
@@ -48,7 +48,8 @@ describe.each(Object.entries(BUILDS))('creature clips on a %s back', (_, joints)
 					expect(Math.hypot(feet[i][leg][0] - feet[i - 1][leg][0], feet[i][leg][2] - feet[i - 1][leg][2]), name + ' ' + leg + ' ' + i).toBeLessThan(M.H * 0.004);
 				}
 			}
-			if (name === 'Idle' || name === 'Sit') expect(steps, name).toBeGreaterThan(10);
+			if (name === 'Idle') expect(steps, name).toBeGreaterThan(10);
+			if (name === 'Sit') expect(steps, name).toBe(0); // standing up can start at any moment: no paw may hang in the air then
 		}
 	});
 
@@ -101,9 +102,14 @@ describe.each(Object.entries(BUILDS))('creature clips on a %s back', (_, joints)
 	it('running feet land almost on one line, and left and right never swap sides or touch', () => {
 		for (const name of ['Run', 'Sprint']) {
 			const down = downAt(name), f = clips[name].feet;
-			down.forEach((v, i) => v.forEach((l) => expect(Math.abs(f[i][l][2]), name + ' ' + l).toBeLessThan(M.H * 0.08)));
+			down.forEach((v, i) => v.forEach((l) => expect(Math.abs(f[i][l][2]), name + ' ' + l).toBeLessThan(M.H * (name === 'Sprint' && l[0] === 'H' ? 0.14 : 0.08))));
 			for (const q of f) for (const e of ['F', 'H']) expect(q[e + 'R'][2] - q[e + 'L'][2], name + ' ' + e).toBeGreaterThan(M.H * 0.075);
 		}
+	});
+
+	it('in a sprint front and hind paws pass each other apart, never through each other', () => {
+		for (const q of clips.Sprint.feet) for (const f of ['FL', 'FR']) for (const h of ['HL', 'HR'])
+			expect(Math.hypot(q[f][0] - q[h][0], q[f][1] - q[h][1], q[f][2] - q[h][2]), f + ' ' + h).toBeGreaterThan(M.H * 0.09);
 	});
 
 	it('in a sprint no paw drags: each is carried high, and the hind legs push far behind the hips', () => {

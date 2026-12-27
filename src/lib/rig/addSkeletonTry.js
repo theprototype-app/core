@@ -12,8 +12,8 @@ export function tryMovements(uuid) {
 	const root = /** @type {any} */ (get(objectsGroup))?.getObjectByProperty('uuid', uuid);
 	if (!root) return { error: 'That object is no longer in the scene.' };
 	const rows = restRowsOf(uuid);
-	const { head, legs, F, H } = creatureSkin(root, rows, restMatrices(rows));
-	const fit = fitCreature(rows, { toes: { F, H }, head, legs });
+	const { head, legs, tail, F, H } = creatureSkin(root, rows, restMatrices(rows));
+	const fit = fitCreature(rows, { toes: { F, H }, head, tail, legs });
 	if ('error' in fit) return { error: 'This animal cannot move yet: ' + fit.error };
 	const made = creatureClipsFor(fit, Math.max(Math.abs(root.getWorldScale(new Vector3()).y), 0.001));
 	const mixer = new AnimationMixer(root);

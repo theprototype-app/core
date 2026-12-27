@@ -399,19 +399,21 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	const grownIn = [aRoot, aLock, aGuide, aBlend, aRand];
 	let locked = -1;
 	/** a phone grows twice the hairs for its fine head, and has twice the locks by that. Soaked, waves and curls hang in as many as its other heads: half as wide they were thin and crossed each other */
-	const wideWet = tier === 'phone' && goesOver && hair.curl > 0.15 ? LEVEL.phone.sure / LEVEL.phone.strands : 0;
+	/** a computer: dry straight hair hangs in twice as many locks, half as wide (more were one flat curtain). Soaked it draws together into the wide ones */
+	const finer = tier === 'pc' && goesOver ? 2 : 1;
+	const wideWet = tier === 'phone' && goesOver && hair.curl > 0.15 ? LEVEL.phone.sure / LEVEL.phone.strands : finer > 1 ? 1 : 0;
 	let lockedWet = 0;
 	/** @param {number} share of the hairs in the curls' locks */
 	const lockThem = (share) => {
 		locked = share;
 		lockedWet = wideWet ? soakedIn : 0;
-		if (!goesOver || (share <= 0 && !lockedWet) || share >= 1) return gather(CUTS[share >= 1 ? 'curly' : straightCutOf(hair)], grownIn);
+		if (!goesOver || (share <= 0 && !lockedWet) || share >= 1) return gather(CUTS[share >= 1 ? 'curly' : straightCutOf(hair)], grownIn, share >= 1 ? 1 : finer);
 		const setOf = (/** @type {string} */ cut, part = 1) => {
 			const set = grownIn.map((a) => new Float32Array((n * a.length) / N));
 			gather(CUTS[cut], set, part);
 			return set;
 		};
-		const [a, b] = [(lockSets.straight ??= setOf(straightCutOf(hair))), (lockSets.curly ??= setOf('curly'))], c = lockedWet ? (lockSets.wet ??= setOf(straightCutOf(hair), wideWet)) : a;
+		const [a, b] = [(lockSets.straight ??= setOf(straightCutOf(hair), finer)), (lockSets.curly ??= setOf('curly'))], c = lockedWet ? (lockSets.wet ??= setOf(straightCutOf(hair), wideWet)) : a;
 		grownIn.forEach((into, q) => {
 			const size = into.length / N;
 			for (let i = 0; i < n; i++) {

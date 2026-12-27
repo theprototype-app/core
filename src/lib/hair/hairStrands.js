@@ -291,11 +291,13 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const d = fromParting(x, y, z);
 		return inside(x, y, z) > chance(x, y, z, 1) ** (2 - nape(x, y, z)) * (0.085 + (hair.hold > 0.8 ? 0.16 : 0.26) * nape(x, y, z)) && PARTING.grows(d, (k) => chance(x, y, z, k));
 	};
+	/** how much of the wedge between hairline and parting a place is @param {number} x @param {number} y @param {number} z @param {number} i */
+	const wedgeAt = (x, y, z, i = inside(x, y, z)) => (i > -0.02 && i < 0.22 ? Math.max(0, 1 - fromParting(x, y, z) / 7) * (1 - Math.max(0, i) / 0.22) : 0);
 	// the short fine hairs that every hairline and parting has: most on the line itself, fewer to both sides of it
 	const growsFine = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => {
 		const i = inside(x, y, z);
 		// (where the hairline meets the parting the long hair falls away to both sides: more of them there, or it is a bare wedge)
-		const wedge = i > -0.02 && i < 0.22 ? Math.max(0, 1 - fromParting(x, y, z) / 7) * (1 - Math.max(0, i) / 0.22) : 0;
+		const wedge = wedgeAt(x, y, z, i);
 		if (i < -0.03 || i > 0.07) return i > 0.07 && (fromParting(x, y, z) < 1.8 * chance(x, y, z, 2.3) || chance(x, y, z, 3.7) < wedge);
 		return chance(x, y, z, 2.3) < Math.max(i < 0 ? (1 + i / 0.03) ** 2 : 1 - i / 0.07, wedge);
 	};
@@ -332,6 +334,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	let fine = scatterRoots(surface, Math.round(wanted * (tier === 'pc' ? 0.14 : 0.07)), 11, growsFine); // (a computer draws them soft and thin: twice as many)
 	// real short roots right up to a parting's middle, and a clipped nape's stubble, dense and ever shorter: each has its own try, both are small places
 	if (hair.comb === 'parted') fine = joinRoots(fine, scatterRoots(surface, Math.round(wanted * 0.02), 17, (x, y, z) => inside(x, y, z) > 0.03 && PARTING.short(fromParting(x, y, z), (k) => chance(x, y, z, k)), 250));
+	if (hair.comb === 'parted' && tier === 'pc') fine = joinRoots(fine, scatterRoots(surface, Math.round(wanted * 0.03), 19, (x, y, z) => chance(x, y, z, 5.3) < wedgeAt(x, y, z) ** 0.6, 250)); // and the wedge has its own try: it is a small place too
 	if (hair.comb === 'back')
 		fine = joinRoots(fine, scatterRoots(surface, Math.round(wanted * 0.6), 19, (x, y, z) => {
 			const i = inside(x, y, z);
@@ -434,7 +437,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const c = q3.set(...combAt(hair.comb, p.x / size.x, p.z / size.z)).applyMatrix3(new THREE.Matrix3().setFromMatrix4(frame.clone().invert())).normalize();
 		const clipped = nape(x, y, z);
 		const lies = hair.hold > 0.8 ? 0 : clipped; // under spikes it stands, under combed hair it lies
-		const long = height * (0.02 + 0.07 * fineRand() ** 2) * (1 - (hair.hold > 0.8 ? 0.89 : 0.6) * clipped * (1 - Math.min(1, Math.max(0, (inside(x, y, z) + 0.08) / 0.4)) ** 1.6)); // a clipped nape fades by length, in its own colour: mixed with skin it was orange
+		const long = height * (0.02 + 0.07 * fineRand() ** 2) * (tier === 'pc' ? 1 + 1.5 * wedgeAt(x, y, z) : 1) * (1 - (hair.hold > 0.8 ? 0.89 : 0.6) * clipped * (1 - Math.min(1, Math.max(0, (inside(x, y, z) + 0.08) / 0.4)) ** 1.6)); // a clipped nape fades by length, in its own colour: mixed with skin it was orange
 		const way = [0, 1, 2].map((k) => c.getComponent(k) * 0.75 + fine.normal[i * 3 + k] * (0.45 - 0.25 * clipped - 0.05 * lies) + (fineRand() - 0.5) * (0.7 - 0.4 * lies));
 		if (tier !== 'pc' && ['long', 'curly'].includes(cutOf(hair)) && fromParting(x, y, z) < 5) {
 			// at a parting they lie on the head: a phone draws few and wide ones, and those that stood up were a pale tuft

@@ -55,6 +55,13 @@ const appDeps = {
 let waiting = [];
 let busy = false;
 
+/** Until every change so far is in the pictures, at most `ms`: a still taken meanwhile would be one without it (photo/photoMode.js).
+ * @param {number} [ms] @returns {Promise<void>} */
+export async function lightsSettled(ms = ARRIVAL_MS) {
+	const until = performance.now() + ms;
+	while ((busy || waiting.length) && performance.now() < until) await new Promise((r) => setTimeout(r, 30));
+}
+
 /** The pictures get this change as soon as its programs are there. Resolves then; never rejects.
  * @param {LightChange} change @param {Partial<typeof appDeps>} [over] tests @returns {Promise<void>} */
 export function lightsChange(change, over) {

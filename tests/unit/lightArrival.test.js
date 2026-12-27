@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
-import { prepareSet, lightsChange, ARRIVAL_MS, lightArrivalDebug } from '../../src/lib/render/lightArrival.js';
+import { prepareSet, lightsChange, lightsSettled, ARRIVAL_MS, lightArrivalDebug } from '../../src/lib/render/lightArrival.js';
 import { warmPrograms, primeTarget } from '../../src/lib/render/warm.js';
 
 /** one light more, as lightSet.js holdLight asks for it */
@@ -284,6 +284,24 @@ describe('one set after the other', () => {
 		finish();
 		await last;
 		expect(runs).toBe(3);
+	});
+	it('a still waits until the change is in the pictures, and no longer than it is told', async () => {
+		const w = world();
+		const log = [];
+		let finish = null;
+		const W = { warmPrograms: async () => (await new Promise((r2) => (finish = r2)), { programs: 1, ready: true }) };
+		const over = base(w, clock(), { renderer: () => ({ isWebGLRenderer: true }), warm: async () => W });
+		await lightsSettled(); // nothing is prepared: at once
+		const a = lightsChange(change('a', log), over);
+		let waited = false;
+		const still = lightsSettled().then(() => (waited = true));
+		await lightsSettled(60); // the longest wait ends by itself
+		expect(waited).toBe(false);
+		expect(log).not.toContain('a in');
+		finish();
+		await still;
+		expect(log).toContain('a in');
+		await a;
 	});
 	it('Cinematic: what is being prepared there ends first, and a set whose list misses one change is let in at once', async () => {
 		const w = world();

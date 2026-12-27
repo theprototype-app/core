@@ -100,10 +100,19 @@ export function fitBird(rows) {
 		span: tips[0].p.distanceTo(tips[1].p),
 		hip: J.LegUpperL.p.clone().add(J.LegUpperR.p).multiplyScalar(0.5).setZ(0),
 		tip: !!J.WingTipL && !!J.WingTipR,
+		shut: shut(J),
 		neck: ['Neck', 'Neck2', 'Neck3', 'Neck4'].filter((n) => J[n]),
 		tail: order.filter((n) => /^Tail\d+$/.test(n))
 	};
 	return { rows, J, order, M };
+}
+
+/** how far each part of the wing turns against the one before it to lie shut; the mean of both sides */
+function shut(J) {
+	const way = (a, b) => SIDE.reduce((sum, s) => { const d = J[b + s].p.clone().sub(J[a + s].p); return sum + atan2(-d.x, abs(d.z)) / 2; }, 0);
+	const arm = FOLD.arm - way('WingUpper', 'WingLower'), fore = FOLD.fore - way('WingLower', 'WingHand');
+	const hand = FOLD.hand - (J.WingTipL && J.WingTipR ? way('WingHand', 'WingTip') : way('WingUpper', 'WingHand'));
+	return { arm, fore: fore - arm, hand: hand - fore };
 }
 
 // ---- a pose: {root: turn of the whole body, pivot: 'hips' keeps the hip joints where they are, move: Vector3,
@@ -157,15 +166,18 @@ const both = (loc, name, q) => { loc[name + 'L'] = q; loc[name + 'R'] = mirrored
  * One wing (the left as written, the right mirrored): fold = 0 spread as at rest .. 1 laid along the body; raise = up from
  * the shoulder; sweep = back; twist = front edge up; then the same for forearm, hand and tip.
  */
-const FOLD = { roll: 1.05, upper: 1.25, lower: 2.5, hand: 2.8 };
+// arm, fore and hand = where each part points in the wing's own plane once shut, whatever way it was made: 0 = straight out,
+// a quarter turn = straight back, minus = forward; then the plane is turned down (roll), so the TOP side looks out and the
+// back edge of the inner wing lies low along the flank (as on a real gull)
+const FOLD = { roll: 1.1, arm: 1.4, fore: -1.36, hand: 1.72 };
 function wing(loc, s, M, w) {
 	const k = w.fold ?? 0, side = s === 'L' ? (q) => q : mirrored;
 	// folded: the whole wing is rolled down against the flank (FOLD.roll, about the body's length) and its three parts shut like a Z
-	loc['WingUpper' + s] = side(qx(FOLD.roll * k).multiply(qy(FOLD.upper * k + (w.sweep ?? 0))).multiply(qx(w.raise ?? 0)).multiply(qz(w.twist ?? 0)));
-	loc['WingLower' + s] = side(qy(-FOLD.lower * k + (w.elbow ?? 0)).multiply(qx(w.raise2 ?? 0)));
+	loc['WingUpper' + s] = side(qx(-FOLD.roll * k).multiply(qy(M.shut.arm * k + (w.sweep ?? 0))).multiply(qx(w.raise ?? 0)).multiply(qz(w.twist ?? 0)));
+	loc['WingLower' + s] = side(qy(M.shut.fore * k + (w.elbow ?? 0)).multiply(qx(w.raise2 ?? 0)));
 	// with no bone for the fingers the hand carries their share too
 	const tip = M.tip ? 0 : 1;
-	loc['WingHand' + s] = side(qy(FOLD.hand * k + (w.wrist ?? 0)).multiply(qx((w.raise3 ?? 0) + tip * (w.raise4 ?? 0))).multiply(qz(w.twist3 ?? 0)));
+	loc['WingHand' + s] = side(qy(M.shut.hand * k + (w.wrist ?? 0)).multiply(qx((w.raise3 ?? 0) + tip * (w.raise4 ?? 0))).multiply(qz(w.twist3 ?? 0)));
 	if (M.tip) loc['WingTip' + s] = side(qy(0.3 * k).multiply(qx(w.raise4 ?? 0)));
 }
 

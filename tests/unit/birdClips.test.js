@@ -51,6 +51,35 @@ describe('a bird that fits', () => {
 	});
 });
 
+describe('the folded wing', () => {
+	const at = (P, n) => P[row(n)], H = made.clips && fit.M.H;
+	const side = (Q, n) => new Vector3(0, 1, 0).applyQuaternion(Q[row(n)]), back = (Q, n) => new Vector3(-1, 0, 0).applyQuaternion(Q[row(n)]);
+	it('lies with its top side out and its back edge low, wrist at the breast, the hand back over the tail, both sides alike', () => {
+		for (const n of ['Idle', 'Walk', 'Run', 'Peck']) {
+			const { P, Q } = posed(rows, clip(n), 0);
+			for (const [s, out] of [['L', -Math.sign(P[row('WingUpperR')].z - P[row('Hips')].z)], ['R', Math.sign(P[row('WingUpperR')].z - P[row('Hips')].z)]]) {
+				expect(side(Q, 'WingLower' + s).z * out).toBeGreaterThan(0.6);
+				expect(back(Q, 'WingLower' + s).y).toBeLessThan(-0.6);
+				// the wrist in front of the elbow, the hand (or its tip) behind the wrist and not under the tail
+				expect(at(P, 'WingHand' + s).x).toBeGreaterThan(at(P, 'WingLower' + s).x + 0.05);
+				expect(at(P, 'WingTip' + s).x).toBeLessThan(at(P, 'WingHand' + s).x - 0.1);
+				expect(at(P, 'WingTip' + s).y).toBeGreaterThan(at(P, 'Tail1').y);
+			}
+			expect(Math.abs(at(P, 'WingHandL').y - at(P, 'WingHandR').y)).toBeLessThan(0.03 * H + (n === 'Idle' || n === 'Peck' ? 0 : 0.05 * H));
+		}
+	});
+	it('no part of it goes through the body, in any picture of a clip on the ground or on the way to it', () => {
+		// the trunk as a thick line from the hips to the neck's base: the joints of the wing past the shoulder stay outside of it
+		for (const c of made.clips) for (let i = 0; i < c.tracks[0].times.length; i++) {
+			const { P } = posed(rows, c, i), a = at(P, 'Hips'), b = at(P, 'Neck').clone().sub(a);
+			for (const s of ['L', 'R']) for (const j of ['WingLower', 'WingHand', 'WingTip']) {
+				const v = at(P, j + s).clone().sub(a), t = Math.max(0, Math.min(1, v.dot(b) / b.lengthSq()));
+				expect(v.sub(b.clone().multiplyScalar(t)).length(), c.name + ' ' + i + ' ' + j + s).toBeGreaterThan(0.035);
+			}
+		}
+	});
+});
+
 describe('how it moves', () => {
 	it('a loop ends where it began', () => {
 		for (const n of ['Idle', 'Walk', 'Run', 'Fly', 'Glide']) {

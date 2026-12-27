@@ -662,7 +662,14 @@ const STRAND_BODY = /* glsl */ `
 	#endif
 	if (hrWet > 0.0) shade = mix(shade, vec3(dot(shade, vec3(0.3, 0.59, 0.11))), 0.45 * hsDamp * hrWet) * (1.0 - hsDamp * hrWet); // water takes light and colour
 	#if defined( TP_HAIR_COUNT ) && ! defined( HS_DRY )
-	if (hrWet > 0.0) shade *= mix(vec3(1.0), vec3(0.63, 0.53, 0.49), hrWet * hsCurls * smoothstep(0.12, 0.4, dot(material.diffuseColor, vec3(0.3, 0.59, 0.11)))); // the grey in it made soaked blond curls olive, and as light as dry ones
+	// (yellow blond goes further, to honey: it was khaki. Not copper, which is redder, nor grey and white)
+	float yellow = material.diffuseColor.g / max(material.diffuseColor.r, 1e-3), honey = smoothstep(0.42, 0.6, yellow) * (1.0 - smoothstep(0.85, 1.05, yellow)) * (1.0 - smoothstep(0.5, 0.8, material.diffuseColor.b / max(material.diffuseColor.g, 1e-3)));
+	#ifdef HS_PHONE_WET
+	const vec3 toHoney = vec3(0.69, 0.486, 0.519); // (its olive was the strongest)
+	#else
+	const vec3 toHoney = vec3(0.67, 0.5, 0.509);
+	#endif
+	if (hrWet > 0.0) shade *= mix(vec3(1.0), mix(vec3(0.63, 0.53, 0.49), toHoney, honey), hrWet * hsCurls * smoothstep(0.12, 0.4, dot(material.diffuseColor, vec3(0.3, 0.59, 0.11)))); // the grey in it made soaked blond curls olive, and as light as dry ones
 	#endif
 	shade = mix(shade, hsSkin * (1.0 - 0.22 * hrWet), vHsF); // wet skin is darker too
 #if defined( TP_HAIR_COUNT ) && ! defined( HS_PHONE_WET ) && ! defined( HS_DRY )

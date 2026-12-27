@@ -430,9 +430,10 @@ export function strandNodes({ W, T }, u, lines = false) {
 		// a soaked lock is darker toward its sides (hairShader.js aslant)
 		const T2 = normalize(cameraViewMatrix.mul(vec4(tangent, 0)).xyz).toVar();
 		const aslant = dot(rope(T2), normalize(cross(T2, T.positionViewDirection).add(vec3(1e-6)))).toVar();
+		const yellow = c.g.div(max(c.r, 1e-3)).toVar();
 		const body = c.mul(mix(pow(c, vec3(more)), vec3(pow(dot(c, vec3(0.3, 0.59, 0.11)), more)), 0.65)).mul(float(1).sub(own.mul(mix(mix(0.35, 0.7, smoothstep(0.6, 2.5, wide)), 0.9, drenched.mul(0.6))).mul(aslant).mul(aslant)))
 			.mul(float(1).sub(drenched.mul(mix(0.85, 0.45, curls)).mul(float(1).sub(smoothstep(0.2, 0.65, clamp(under, 0, 1)))).mul(float(1).sub(fade)))); // hairShader.js: between the clumps it is next to black (curls less: beside a face that was a black flap)
-		return mix(body, vec3(dot(body, vec3(0.3, 0.59, 0.11))), damp.mul(own).mul(0.45)).mul(float(1).sub(damp.mul(own).mul(1.2))).mul(grain().mul(own).mul(0.42).add(1)).mul(mix(vec3(1), vec3(0.63, 0.53, 0.49), own.mul(curls).mul(smoothstep(0.12, 0.4, light)))); // hairShader.js hsDamp
+		return mix(body, vec3(dot(body, vec3(0.3, 0.59, 0.11))), damp.mul(own).mul(0.45)).mul(float(1).sub(damp.mul(own).mul(1.2))).mul(grain().mul(own).mul(0.42).add(1)).mul(mix(vec3(1), mix(vec3(0.63, 0.53, 0.49), vec3(0.656, 0.513, 0.503), smoothstep(0.42, 0.6, yellow).mul(float(1).sub(smoothstep(0.85, 1.05, yellow))).mul(float(1).sub(smoothstep(0.5, 0.8, c.b.div(max(c.g, 1e-3)))))), own.mul(curls).mul(smoothstep(0.12, 0.4, light)))); // hairShader.js hsDamp
 	})();
 	const tintOf = () => ownColor.rgb.div(max(max(max(ownColor.r, ownColor.g), ownColor.b), 1e-3));
 	// the metal part takes its share of the colour away: give it back, or a soft head is a darker head. 1.4: no light comes through a strand here

@@ -1,0 +1,1 @@
+- **Wet blond curls are honey**: soaked blond curls turn to a honey colour. They were khaki. Dry hair and all other hair colours stay as they are.

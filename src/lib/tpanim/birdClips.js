@@ -111,13 +111,13 @@ export function fitBird(rows) {
 /**
  * The shut wing: for each part the way it points and the way its TOP side looks, left wing, x forward, y up, z to the bird's
  * right. The elbow is high at the back and the wrist low at the breast, so the feathers of the inner wing sweep BACK along the
- * flank (an elbow lower than the wrist hangs them over the thighs like a skirt); the hand lies along their lower edge, flat, leaning in over
- * the rump, its tip above the tail.
+ * flank (an elbow lower than the wrist hangs them over the thighs like a skirt); the hand lies along the flank under them, its
+ * feathers up, its tip beside the root of the tail (laid flat they reach into the rump).
  */
 export const SHUT = {
 	WingUpper: { to: [-0.98, -0.18, -0.04], top: [0, 0.12, -0.99] },
 	WingLower: { to: [0.84, -0.54, 0.02], top: [0, 0.16, -0.99] },
-	WingHand: { to: [-0.97, 0.16, 0.2], top: [0, 0.95, -0.3] }
+	WingHand: { to: [-0.97, 0.16, 0.35], top: [0, 0.3, -1] }
 };
 /** each part's turn against the one before it that lays the wing shut, from the way this wing was made (the mean of both sides) */
 function shut(J, tail, H) {
@@ -129,10 +129,10 @@ function shut(J, tail, H) {
 	let up = new Quaternion();
 	for (const [a, b] of [['WingUpper', 'WingLower'], ['WingLower', 'WingHand'], ['WingHand', tip]]) {
 		const made = b ? way(a, b) : way('WingUpper', 'WingHand'), to = new Vector3().fromArray(SHUT[a].to), l = b ? far(a, b) : far('WingLower', 'WingHand');
-		// the hand aims: however long this bird's wing is, its tip comes to lie level with the root of this bird's own tail
+		// the hand aims: however long this bird's wing is, its tip comes to lie beside the root of this bird's own tail
 		if (a === 'WingHand' && tail.length) {
 			const x = at.x - l, T = tail.map((n) => J[n].p), i = max(1, T.findIndex((q, j) => j && q.x <= x)), p = T[i - 1], q = T[i] ?? p, k = p.x - q.x > 1e-9 ? clamp((p.x - x) / (p.x - q.x), 0, 1) : 0;
-			const rise = clamp((p.y + (q.y - p.y) * k + 0.05 * H - at.y) / l, -0.6, 0.7);
+			const rise = clamp((p.y + (q.y - p.y) * k + -0.35 * H - at.y) / l, -0.6, 0.7);
 			to.setY(0).setLength(Math.sqrt(1 - rise * rise)).setY(rise);
 		}
 		at.addScaledVector(to.normalize(), l);

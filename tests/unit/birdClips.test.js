@@ -67,21 +67,21 @@ describe('the folded wing', () => {
 				// the wrist in front of the elbow, the hand (or its tip) behind the wrist and not under the tail
 				expect(at(P, 'WingHand' + s).x).toBeGreaterThan(at(P, 'WingLower' + s).x + 0.05);
 				expect(at(P, 'WingTip' + s).x).toBeLessThan(at(P, 'WingHand' + s).x - 0.1);
-				// level with the tail's root joint (that one lies deep in the rump, so the tip shows above the tail), never up over the back
+				// a little under the tail's root joint, so that its feathers, which stand up from it, end level with the back
 				// (measured in the body's own frame: a run leans it forward)
 				const up = (a, b) => at(P, a).clone().sub(at(P, b)).applyQuaternion(Q[row('Hips')].clone().invert()).y;
-				expect(Math.abs(up('WingTip' + s, 'Tail1'))).toBeLessThan(0.02);
-				expect(up('WingTip' + s, 'WingUpper' + s)).toBeLessThan(0);
-				// the hand's top side looks up and a little out: on edge it stands above the back like a ruff
-				expect(side(Q, 'WingHand' + s).y).toBeGreaterThan(0.7);
-				expect(side(Q, 'WingHand' + s).z * out).toBeGreaterThan(0.1);
+				expect(up('WingTip' + s, 'Tail1')).toBeLessThan(0);
+				expect(up('WingTip' + s, 'Tail1')).toBeGreaterThan(-0.3 * H);
+				expect(up('WingTip' + s, 'WingHand' + s)).toBeGreaterThan(-0.02);
+				// the hand lies along the flank too, its top side out (laid flat its feathers reach into the rump)
+				expect(side(Q, 'WingHand' + s).z * out).toBeGreaterThan(0.6);
 			}
 			expect(Math.abs(at(P, 'WingHandL').y - at(P, 'WingHandR').y)).toBeLessThan(0.03 * H + (n === 'Idle' || n === 'Peck' ? 0 : 0.05 * H));
 		}
 	});
 	it('shuts like a Z on the way: the hand passes behind the wrist, never round the front of the breast or under the belly', () => {
 		for (const n of ['TakeOff', 'Land']) { const c = clip(n); for (let i = 0; i < c.tracks[0].times.length; i++) {
-			const { P } = posed(rows, c, i), belly = at(P, 'Hips').y - 0.3 * H;
+			const { P } = posed(rows, c, i), belly = at(P, 'Hips').y - 0.4 * H; // the gull's belly skin is at 0.5 H under the hips
 			for (const s of ['L', 'R']) {
 				const out = Math.abs(at(P, 'WingTip' + s).z - at(P, 'Hips').z), near = out < 0.45 * Math.abs(rest('WingTip' + s) - rest('Hips'));
 				if (!near) continue; // spread or half spread: free to go where the beat takes it

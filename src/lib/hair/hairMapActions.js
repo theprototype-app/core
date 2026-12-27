@@ -5,7 +5,7 @@ import { pokeScene } from '../../stores/sceneStore';
 import { objectOf } from '../water/waterActions.js';
 import { hairOf } from './hairCore.js';
 import { setObjectHair } from './hairActions.js';
-import { REGIONS, colourRegion, emptyMap, readMap, startStroke, writeMap } from './hairMap.js';
+import { REGIONS, WIDTHS, colourRegion, emptyMap, readMap, startStroke, writeMap } from './hairMap.js';
 import { endLive, showLive } from './hairMapLook.js';
 
 /** others get a stroke so often while it is drawn: a peer takes 600 messages in two minutes, and brushing is not the only thing it is sent */
@@ -17,14 +17,28 @@ export function mapOn(uuid) {
 	return hair ? (readMap(hair.map) ?? emptyMap(Math.min(0.5, hair.cover))) : null;
 }
 
-/** Colour parts of the head by name; null = take all colours off. @param {string} uuid @param {{ region: string, colour?: string, colours?: string[], strength?: number, erase?: boolean }[] | null} parts
+/** @typedef {import('./hairMap.js').Paint & { region: string, also?: string, way?: number[] }} Part also = only where it is this part too; way = one strand, there */
+/** one strand is as narrow as the map can hold: its own place, hardly the next */
+export const STRAND = Object.freeze({ layer: 'lights', where: /** @type {const} */ ('whole'), size: 0.115, soft: 0.35 });
+
+/** Colour parts of the head by name; null = take all colours off. @param {string} uuid @param {Part[] | null} parts
  * @param {{ fresh?: boolean }} [o] fresh = instead of what is there, not over it
  * @returns {boolean} false: no hair there, or a part it does not know */
 export function colourHair(uuid, parts, { fresh = false } = {}) {
 	const on = mapOn(uuid), map = on && fresh ? emptyMap(on.at) : on;
 	if (!map) return false;
-	for (const { region, ...paint } of parts ?? []) if (!colourRegion(map, region, paint)) return false;
+	for (const { region, also, way, ...paint } of parts ?? [])
+		if (way) startStroke(map, { ...paint, ...STRAND }).dab(way, 0.5);
+		else if (!colourRegion(map, region, paint, also)) return false;
 	return setObjectHair(uuid, { map: parts ? writeMap(map) : null });
+}
+
+/** How wide the tresses of this head's highlights are: of WIDTHS @param {string} uuid @param {string} width @returns {boolean} */
+export function highlightWidth(uuid, width) {
+	const map = mapOn(uuid), to = WIDTHS.indexOf(width);
+	if (!map || to < 0) return false;
+	map.wide = to;
+	return setObjectHair(uuid, { map: writeMap(map) });
 }
 
 /** @typedef {NonNullable<ReturnType<typeof strokeHair>>} HairStroke */
@@ -76,17 +90,44 @@ export function strokeHair(uuid, brush) {
 	};
 }
 
-/** Colours in words, as an AI writes them: "tips #e6397c; inside #2f6fe0 60%; all #3a2417 #c49a55", or none.
+/** parts that are a layer of their own: what goes on it, on which part, and how much if no strength is said */
+const LAYER_PARTS = /** @type {Record<string, { layer: string, region: string, strength: number }>} */ ({
+	highlights: { layer: 'lights', region: 'all', strength: 0.35 },
+	balayage: { layer: 'lights', region: 'lengths', strength: 0.75 },
+	under: { layer: 'inner', region: 'all', strength: 1 }
+});
+/** where one strand may be, in words: added up */
+const SPOTS = /** @type {Record<string, number[]>} */ ({ top: [0, 1, 0], front: [0, 0.35, 0.8], back: [0, 0.2, -1], left: [0.8, 0.2, 0], right: [-0.8, 0.2, 0] });
+const PART_NAMES = [...REGIONS.filter((x) => x !== 'lengths'), ...Object.keys(LAYER_PARTS), 'strand'];
+
+/** Colours in words, as an AI writes them: "tips #e6397c; inside #2f6fe0 60%; all #3a2417 #c49a55 change 65%; highlights front #f0dcae 40%; strand left #19b5b0", or none.
  * @param {string} text @returns {{ parts: Parameters<typeof colourHair>[1], error?: string }} */
 export function partsOf(text) {
 	if (/^\s*(none)?\s*$/i.test(text)) return { parts: null };
-	/** @type {NonNullable<Parameters<typeof colourHair>[1]>} */
+	/** @type {Part[]} */
 	const parts = [];
 	for (const one of text.split(/[;\n]/).map((x) => x.trim().toLowerCase()).filter(Boolean)) {
-		const [region, ...rest] = one.split(/[\s,:]+/), colours = rest.filter((x) => /^#[0-9a-f]{6}$/.test(x)), share = rest.find((x) => /^\d{1,3}%$/.test(x));
-		if (!REGIONS.includes(region)) return { parts, error: `no part "${region.slice(0, 20)}": one of ${REGIONS.join(', ')}` };
+		let [region, ...rest] = one.split(/[\s,:]+/);
+		if (!PART_NAMES.includes(region)) return { parts, error: `no part "${region.slice(0, 20)}": one of ${PART_NAMES.join(', ')}` };
+		const own = Object.hasOwn(LAYER_PARTS, region) ? LAYER_PARTS[region] : null;
+		/** @type {Partial<Part>} */
+		const more = {};
+		if (region === 'strand') {
+			const spots = [];
+			while (Object.hasOwn(SPOTS, rest[0] ?? '')) spots.push(SPOTS[/** @type {string} */ (rest.shift())]);
+			if (!spots.length || spots.length > 3) return { parts, error: `"${one.slice(0, 40)}": strand, where it is (${Object.keys(SPOTS).join(', ')}, or two of them), then its colour` };
+			more.way = [0, 1, 2].map((k) => spots.reduce((sum, w) => sum + w[k], 0));
+		} else if (own && REGIONS.includes(rest[0])) more.also = rest.shift();
+		const turn = rest.indexOf('change');
+		if (turn >= 0) {
+			const at = /^(\d{1,2})%$/.exec(rest[turn + 1] ?? '');
+			if (!at) return { parts, error: `"${one.slice(0, 40)}": change, then how far down the colours change, like change 60%` };
+			more.turn = +at[1] / 100;
+			rest.splice(turn, 2);
+		}
+		const colours = rest.filter((x) => /^#[0-9a-f]{6}$/.test(x)), share = rest.find((x) => /^\d{1,3}%$/.test(x));
 		if (!colours.length || colours.length > 3 || colours.length + (share ? 1 : 0) !== rest.length) return { parts, error: `"${one.slice(0, 40)}": a part, then 1 to 3 colours like #e6397c from root to tip, then a strength like 60% if not full` };
-		parts.push({ region, colours, strength: share ? Math.min(100, parseInt(share, 10)) / 100 : 1 });
+		parts.push({ region: own?.region ?? region, ...(own ? { layer: own.layer } : {}), ...more, colours, strength: share ? Math.min(100, parseInt(share, 10)) / 100 : (own?.strength ?? 1) });
 	}
 	return parts.length > 24 ? { parts, error: '24 parts at most' } : { parts };
 }

@@ -54,7 +54,7 @@ const num = (v, lo, hi, fallback) => (typeof v === 'number' && Number.isFinite(v
 const hex = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
 
 /** @param {any} v @returns {string | null} */
-const mapText = (v) => (typeof v === 'string' && v.length <= MAP_MOST && /^h1\.[\w+/=]+$/.test(v) ? v : null);
+const mapText = (v) => (typeof v === 'string' && v.length <= MAP_MOST && /^h[12]\.[\w+/=]+$/.test(v) ? v : null);
 
 /** @param {any} v @returns {string[]} */
 const ids = (v) => (Array.isArray(v) ? [...new Set(v.slice(0, 32).filter((x) => typeof x === 'string' && /^[\w-]{1,64}$/.test(x)))].slice(0, THINGS_MOST) : []);

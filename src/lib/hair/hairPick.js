@@ -1,10 +1,10 @@
 // What of the hair is under a round brush on the screen, and a person's brush settings: the pure half of hairBrush.js.
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { SIZES, START, TOOLS, WHERE } from './hairToolsLayout.js';
+import { LIGHTS, SIZES, START, TOOLS, TURN, WHERE } from './hairToolsLayout.js';
 
 const HEX = /^#[0-9a-f]{6}$/;
-/** @typedef {{ tool: string, where: string, many: number, strength: number, mirror: boolean, colours: string[], sizes: Record<string, number> }} HairBrush */
+/** @typedef {{ tool: string, where: string, many: number, strength: number, share: number, from: string, turn: number, mirror: boolean, colours: string[], sizes: Record<string, number> }} HairBrush */
 /** What was kept, field by field: another version may have written it. @param {any} raw @returns {HairBrush} */
 export function brushOf(raw) {
 	const has = (/** @type {{ value: string }[]} */ list, /** @type {any} */ v, /** @type {string} */ or) => (list.some((x) => x.value === v) ? v : or);
@@ -14,17 +14,23 @@ export function brushOf(raw) {
 		where: has(WHERE, raw?.where, START.where),
 		many: Math.round(num(raw?.many, 1, 3, START.many)),
 		strength: num(raw?.strength, 10, 100, START.strength),
+		share: num(raw?.share, 5, 100, START.share),
+		from: has(LIGHTS, raw?.from, START.from),
+		turn: num(raw?.turn, TURN.min, TURN.max, START.turn),
 		mirror: typeof raw?.mirror === 'boolean' ? raw.mirror : START.mirror,
 		colours: START.colours.map((c, i) => (HEX.test(raw?.colours?.[i]) ? raw.colours[i] : c)),
 		sizes: Object.fromEntries(TOOLS.map((t) => [t.value, num(raw?.sizes?.[t.value], SIZES.min, SIZES.max, t.size)]))
 	};
 }
+/** the tools that put colour on, all but Take off */
+export const colours = (/** @type {string} */ tool) => tool !== 'off';
 /** the brush as a stroke takes it @param {HairBrush} b */
 export const strokeOf = (b) => ({
-	...(b.many > 1 ? { colours: b.colours.slice(0, b.many) } : { colour: b.colours[0] }),
+	...(b.many > 1 ? { colours: b.colours.slice(0, b.many), turn: b.turn / 100 } : { colour: b.colours[0] }),
 	// two or three colours run from root to tip: they need the whole hair to do it
-	where: /** @type {any} */ (b.many > 1 && b.tool === 'colour' ? 'whole' : b.where),
-	strength: b.strength / 100,
+	where: /** @type {any} */ (b.tool === 'lights' ? b.from : b.tool === 'strand' || b.tool === 'inner' || (b.many > 1 && b.tool === 'colour') ? 'whole' : b.where),
+	strength: b.tool === 'lights' ? b.share / 100 : b.tool === 'strand' ? 1 : b.strength / 100,
+	layer: b.tool === 'inner' ? 'inner' : b.tool === 'lights' || b.tool === 'strand' ? 'lights' : 'hand',
 	mirror: b.mirror,
 	erase: b.tool === 'off'
 });
@@ -36,9 +42,10 @@ const GUIDE = 0.2;
  * The hair under a round spot on the screen.
  * @param {{ ways: any, tall: number, cover: number, guides: Float32Array | null, points: number, hit: any }[]} heads what hairToBrush says, and where the pointer's ray meets the mesh (world), or null
  * @param {any} camera @param {{ width: number, height: number }} view @param {number} x @param {number} y @param {number} r pixels, from the view's left top @param {number} at the map's middle
+ * @param {'front' | 'one' | 'through'} [how] front = the hair one sees; one = a single place, between the nearest hairs; through = what hangs under it too, down to the head
  * @returns {{ places: [number[], number][], size: number, long: number } | null}
  */
-export function hairUnder(heads, camera, view, x, y, r, at) {
+export function hairUnder(heads, camera, view, x, y, r, at, how = 'front') {
 	const see = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements, P = camera.projectionMatrix.elements;
 	/** how far in front of the camera, metres; and a pixel's size there */
 	const depth = (/** @type {number[]} */ p, /** @type {any} */ e) => -(e[2] * p[0] + e[6] * p[1] + e[10] * p[2] + e[14]);
@@ -70,12 +77,22 @@ export function hairUnder(heads, camera, view, x, y, r, at) {
 	const first = Math.min(front, ...under.map((f) => f.d));
 	/** the head's own size, metres */
 	const scale = (/** @type {any} */ head) => 1 / Math.hypot(head.ways.elements[0], head.ways.elements[1], head.ways.elements[2]);
-	const seen = under.filter((f) => f.d <= first + 0.35 * at * f.head.tall * scale(f.head) && f.d <= front + 1e-3);
+	const seen = under.filter((f) => f.d <= first + (how === 'through' ? 0.9 : 0.35) * at * f.head.tall * scale(f.head) && f.d <= front + 1e-3);
 	const v = new THREE.Vector3();
 	if (seen.length) {
 		const one = seen.reduce((a, b) => (b.off < a.off ? b : a)), g = one.head.guides, POINTS = one.head.points, wide = r * pixel(one.d);
 		let length = 0;
 		for (let k = 1; k < POINTS; k++) length += Math.hypot(...[0, 1, 2].map((a) => g[one.q + k * 3 + a] - g[one.q + k * 3 - 3 + a]));
+		const wayOf = (/** @type {any} */ f) => v.fromArray(f.head.guides, f.q).applyMatrix4(f.head.ways).normalize().toArray();
+		if (how === 'one') {
+			// guides are far apart: the strand is between those round the pointer, each counts the more the nearer it is, and only hair that grows beside the nearest
+			const mid = wayOf(one), sum = [0, 0, 0];
+			for (const f of seen) {
+				const w = wayOf(f), beside = w[0] * mid[0] + w[1] * mid[1] + w[2] * mid[2];
+				if (f.head === one.head && beside > 0.9) for (let k = 0; k < 3; k++) sum[k] += w[k] / (f.off + 1) ** 2;
+			}
+			return { places: [[sum, one.t]], size: 0, long: 1 };
+		}
 		return {
 			places: seen.map((f) => [v.fromArray(f.head.guides, f.q).applyMatrix4(f.head.ways).toArray(), f.t]),
 			size: Math.max(GUIDE, (0.6 * wide) / (at * one.head.tall * scale(one.head))),

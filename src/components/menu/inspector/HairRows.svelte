@@ -79,10 +79,13 @@
 	});
 	const free = $derived(objects.filter((o) => !hair?.things.includes(o.value)).slice(0, 500));
 	/** colours by hand: a part by its name here, a brush in the toolbox (both load when they are asked for) */
-	const parts = [['all', 'All of it'], ['roots', 'Roots'], ['regrowth', 'Grown-out roots'], ['tips', 'Tips'], ['inside', 'Inside'], ['left', 'Left side'], ['right', 'Right side'], ['front', 'Front']].map(([value, name]) => ({ value, name }));
+	const parts = [['all', 'All of it'], ['roots', 'Roots'], ['regrowth', 'Grown-out roots'], ['tips', 'Tips'], ['inside', 'Inside'], ['left', 'Left side'], ['right', 'Right side'], ['front', 'Front'], ['back', 'Back'], ['highlights', 'Highlights'], ['balayage', 'Balayage'], ['under', 'Under layer']].map(([value, name]) => ({ value, name }));
 	let region = $state('tips');
 	let paint = $state('#e6397c'); // tokens-ok: a hair colour default (data, not UI)
-	const colourPart = async () => void (await hairColours()).colourHair(uuid, [{ region, colour: paint }]);
+	const colourPart = async () => {
+		const m = await hairColours();
+		m.colourHair(uuid, m.partsOf(`${region} ${paint}`).parts);
+	};
 	/** @param {boolean} looks at the ready looks, else with a brush in hand */
 	const tools = async (looks) => (await import('$lib/hair/hairToolbox.js')).openHairToolbox(uuid, looks);
 	const BROWN = '#4a2c17'; // tokens-ok: a hair colour default (data, not UI)

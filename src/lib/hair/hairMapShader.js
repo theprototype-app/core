@@ -9,17 +9,37 @@ export const [ACROSS, ALONG] = [48, 8];
 /** hmRead: how much of which colour is at a place (q = the way out from the middle of the head: the figure's left, up, its face) and that far
  * along the hair, times how much of it there is; hmOn: over the hair's own */
 export const MAP_READ = /* glsl */ `
-vec4 hmRead(sampler2D map, vec3 q, float t) {
+vec4 hmRead(sampler2D map, vec3 q, float t, float layer) {
 	float flat1 = length(q.xz), r = 0.5 * min(1.0, atan(flat1, q.y) / 2.51327412);
 	vec2 at = clamp((0.5 + r * q.xz / max(flat1, 1e-6)) * 48.0, 0.5, 47.5);
 	float s = clamp(t, 0.0, 1.0) * 7.0, a = min(floor(s), 6.0);
-	const vec2 size = vec2(48.0, 384.0);
-	return mix(texture2D(map, (at + vec2(0.0, a * 48.0)) / size), texture2D(map, (at + vec2(0.0, a * 48.0 + 48.0)) / size), s - a);
+	const vec2 size = vec2(48.0, 1152.0);
+	at.y += layer * 384.0 + a * 48.0;
+	return mix(texture2D(map, at / size), texture2D(map, (at + vec2(0.0, 48.0)) / size), s - a);
 }
 vec4 hmLit(vec4 c, float wet) {
 	if (c.a < 0.004) return vec4(0.0);
 	vec3 k = c.rgb / c.a;
 	return vec4(mix(k / 12.92, pow((k + 0.055) / 1.055, vec3(2.4)), step(0.04045, k)) * wet * c.a, c.a);
+}
+// a colour (times its much) over what is there, so much of it
+vec4 hmOver(vec4 c, vec4 on, float much) {
+	return vec4(c.rgb * (1.0 - much) + on.rgb / max(on.a, 1e-4) * much, 1.0 - (1.0 - c.a) * (1.0 - much));
+}
+// all layers of it (hairMap.js LAYERS): luck = this tress's number, 0..1: where so many of ten take the other colour, those under it do, each from
+// its own height on; under = how much it lies beneath other hair; more = has the head those layers
+vec4 hmAll(sampler2D map, vec3 q, float t, float wet, float more, float luck, float under) {
+	vec4 c = hmLit(hmRead(map, q, t, 0.0), wet);
+	if (more > 1.5) {
+		vec4 lights = hmLit(hmRead(map, q, t, 1.0), wet), inner = hmLit(hmRead(map, q, t, 2.0), wet);
+		c = hmOver(c, inner, inner.a * under);
+		c = hmOver(c, lights, clamp((lights.a * 1.16 - luck) / 0.16, 0.0, 1.0));
+	}
+	return c;
+}
+// how low on the head it grows: such hair hangs under the crown's
+float hmLow(vec3 q) {
+	return 1.0 - smoothstep(-0.2, 0.42, q.y / max(length(q), 1e-6));
 }
 vec3 hmOn(vec3 own, vec4 c) {
 	return own * (1.0 - c.a) + c.rgb;
@@ -29,7 +49,7 @@ vec3 hmOn(vec3 own, vec4 c) {
 /** the scalp's: `hrOwn` is the hair's colour at this place from here on (hrPaint, first of all) */
 export const MAP_SCALP = /* glsl */ `
 uniform sampler2D hrMap;
-uniform vec3 hrMapAt; // is there one, how far down the middle of the head is, how much darker water makes it
+uniform vec3 hrMapAt; // is there one (1; with more layers 2 to 4: how wide its tresses are), how far down the middle of the head is, how much darker water makes it
 vec4 hrOwnHere = vec4(0.0);
 float hrHand = 0.0; // how much of it is by hand, where the hair is clipped
 vec4 hrVeil = vec4(0.0); // the colour of the long hair that hangs over this skin, how much of it there is
@@ -43,7 +63,10 @@ void hrPaint(vec3 own) {
 	bool clipped = hrBare < 0.5 && hrCap.w > 1.1 && hrCap.w < 1.5;
 	float far1 = clipped ? clamp(1.3 - 1.4 * vHrAt.z / hrCap.z, 0.0, 1.0) * clamp(0.45 + 0.9 * (down - 0.4) + 0.08 * streak, 0.0, 0.9) : 0.0;
 	// with strands on it the scalp is their roots; without, a hair is as long as the hair goes down
-	vec4 c = hmLit(hmRead(hrMap, vec3(vHrAt.x, vHrAt.y - hrSpan.x + hrMapAt.y * hrSpan.y, vHrAt.z), hrBare > 0.5 ? down / max(hrCap.x, 0.05) : far1), hrMapAt.z);
+	vec3 way = vec3(vHrAt.x, vHrAt.y - hrSpan.x + hrMapAt.y * hrSpan.y, vHrAt.z);
+	// (its tresses are lines down the head, as wide as the head has them; under strands they are their roots, too thin to tell apart)
+	float line = round1 * (hrMapAt.x > 3.5 ? 5.0 : hrMapAt.x > 2.5 ? 9.0 : 16.0) + 0.35 * sin(down * 9.0 + round1 * 3.0), tress = fract(sin(floor(line) * 12.9898) * 43758.5453);
+	vec4 c = hmAll(hrMap, way, hrBare > 0.5 ? down / max(hrCap.x, 0.05) : far1, hrMapAt.z, hrMapAt.x, hrBare > 0.5 || clipped ? tress : 0.5, hmLow(way));
 	// in one bright colour it was a flat print. Its tone goes up and down, and where the colour is thin it comes in streaks
 	if (clipped) {
 		hrHand = c.a;
@@ -52,7 +75,7 @@ void hrPaint(vec3 own) {
 	}
 	// what light there is on the skin behind long hair came through that hair. In a gap it was a black hole, seen the more the brighter the colour. (The Cinematic view has light enough there)
 	if (hrBare < 0.5 && hrCap.w > 1.5) {
-		vec4 over = hmLit(hmRead(hrMap, vec3(vHrAt.x, vHrAt.y - hrSpan.x + hrMapAt.y * hrSpan.y, vHrAt.z), 0.3), hrMapAt.z);
+		vec4 over = hmAll(hrMap, way, 0.3, hrMapAt.z, hrMapAt.x, 0.5, 1.0);
 		hrVeil = vec4(over.rgb / max(over.a, 1e-3), over.a * (1.0 - smoothstep(-0.1, 0.25, vHrAt.z / hrCap.z)) * smoothstep(0.35, 0.6, down));
 		hrUnder = smoothstep(0.6, 0.95, down);
 	}
@@ -66,7 +89,7 @@ void hrPaint(vec3 own) {
 export const MAP_STRAND = /* glsl */ `
 #ifdef HS_HAND
 uniform sampler2D hsMap;
-uniform vec3 hsMapAt; // is there one, unused, how much darker water makes it
+uniform vec3 hsMapAt; // is there one (1; with more layers 2 to 4: how wide its tresses are), unused, how much darker water makes it
 uniform mat4 hsMapOf; // the world to the ways out from the middle of the head
 // (what is short or grows on a forehead its caller says: a soaked curl's root has no fourth number)
 vec4 hsHand(float t, float brief, bool forehead) {
@@ -76,7 +99,12 @@ vec4 hsHand(float t, float brief, bool forehead) {
 	int g0 = int(mod(aGuide.x, 512.0) + 0.5), last = int(hsView.y + 0.5);
 	vec3 root = texelFetch(hsTex, ivec2(0, g0), 0).xyz + mat3(texelFetch(hsTex, ivec2(last + 1, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 2, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 3, g0), 0).xyz) * (aRoot.xyz + (aBlend.z < -0.5 ? vec3(0.0) : aLock.xyz)); // (a lock is one colour: where two meet, hair by hair was a mix of both)
 	// a forehead's few short hairs are not the tips of anything: in the tips' colour they were specks
-	vec4 c = hmLit(hmRead(hsMap, (hsMapOf * vec4(root, 1.0)).xyz, forehead ? 0.3 * t : t), hsMapAt.z);
+	vec3 way = (hsMapOf * vec4(root, 1.0)).xyz;
+	// a tress: a whole lock, a quarter of one (the side of its middle it grows on), or a few hairs
+	vec3 side1 = step(vec3(0.0), aLock.xyz);
+	float luck = fract(aRand.y * 5.37 + (hsMapAt.x > 3.5 ? 0.0 : dot(side1, vec3(0.31, 0.47, 0.23)) + (hsMapAt.x > 2.5 ? 0.0 : 3.7 * aRand.x)));
+	bool under = aRand.w < 0.42 && aBlend.z > 0.6;
+	vec4 c = hmAll(hsMap, way, forehead ? 0.3 * t : t, hsMapAt.z, hsMapAt.x, luck, under ? 1.0 : hmLow(way));
 	// where it is thin some hairs take more of it than others: all alike, teal over brown was one grey
 	c *= 1.0 + 1.4 * (1.0 - c.a) * (fract(aRand.x * 7.7 + aRand.z * 3.1) - 0.5) * min(1.0, 4.0 * c.a);
 	// blue, teal and green differ less from hair to hair by their pigment than brown does (hsPigment), and were one flat sheet: some hairs and locks are deeper

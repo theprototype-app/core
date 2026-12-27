@@ -38,7 +38,7 @@ function byHand(u, holder, h) {
 	if (h.map) hands ??= import('./hairMapLook.js').then((m) => ((hands = m), arraysChanged()), () => (hands = null));
 	const look = hands?.mapLook?.(holder, h.map);
 	u.hrMap.value = look?.texture ?? NO_MAP;
-	u.hrMapAt.value.set(look ? 1 : 0, look?.at ?? 0.5, u.hrMapAt.value.z);
+	u.hrMapAt.value.set(look ? 1 + look.more : 0, look?.at ?? 0.5, u.hrMapAt.value.z);
 }
 /** a stroke is about to be drawn: its first dab waits for nothing */
 export const readyHands = async () => void (hands = await import('./hairMapLook.js'));

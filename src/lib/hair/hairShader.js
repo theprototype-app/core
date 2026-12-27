@@ -701,7 +701,10 @@ const STRAND_BODY = /* glsl */ `
 	hrGloss = 1.5 * hrA.x * (1.0 + 0.4 * vary * (vHsR.z * 2.0 - 1.0)) * (1.0 + 0.45 * hrWet) + 0.2 * hrWet;
 	hrGloss *= mix(1.0, smoothstep(0.0, 0.3, along), 0.7 * hrWet); // no glitter where soaked locks set in
 #if defined( TP_HAIR_COUNT ) && ! defined( HS_PLAIN ) && ! defined( HS_APART )
-	hrGloss *= 1.0 + 0.75 * (1.0 - hrWet); // measured: a third more contrast
+	// dry, the band of shine is wide and ends at another height on every hair: narrow and in step it stopped in a hard ragged line across the back of the crown
+	hrWide *= 1.0 + 0.7 * (1.0 - hrWet);
+	hrShift += 0.2 * (fract(vHsR.x * 53.1 + vHsR.y * 17.3) * 2.0 - 1.0) * (1.0 - hrWet);
+	hrGloss *= 1.0 + 1.1 * (1.0 - hrWet); // measured: a third more contrast (at 0.75 while the band was narrow)
 	hrGloss *= mix(mix(0.3, mix(0.7, 1.0, hsCurls), hrWet), 1.0, smoothstep(0.3, 0.6, vHsK.z)); // the wide lowest hairs, come to light, were pale patches
 #endif
 	// soaked, thin glints on single hairs, not a white sheet

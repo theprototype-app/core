@@ -264,13 +264,13 @@ const both = (loc, name, q) => { loc[name + 'L'] = q; loc[name + 'R'] = mirrored
  * the shoulder; sweep = back; twist = front edge up; then the same for forearm, hand and tip.
  */
 function wing(loc, s, M, w) {
-	const k = w.fold ?? 0, h = w.foldHand ?? k, side = s === 'L' ? (q) => q : mirrored;
+	const k = w.fold ?? 0, side = s === 'L' ? (q) => q : mirrored;
 	// folded: each part goes its share of the way to where it lies shut (SHUT)
 	loc['WingUpper' + s] = side(part(M.shut.WingUpper, k, 0.7).multiply(qy(w.sweep ?? 0)).multiply(qx(w.raise ?? 0)).multiply(qz(w.twist ?? 0)));
 	loc['WingLower' + s] = side(part(M.shut.WingLower, k, 0.7).multiply(qy(w.elbow ?? 0)).multiply(qx(w.raise2 ?? 0)));
 	// with no bone for the fingers the hand carries their share too
 	const tip = M.tip ? 0 : 1;
-	loc['WingHand' + s] = side(part(M.shut.WingHand, h, 0.7, 1.3).multiply(qy(w.wrist ?? 0)).multiply(qx((w.raise3 ?? 0) + tip * (w.raise4 ?? 0) + (s === 'L' ? 1 : -1) * TIPS.left * h)).multiply(qz(w.twist3 ?? 0)));
+	loc['WingHand' + s] = side(part(M.shut.WingHand, k, 0.7, 1.3).multiply(qy(w.wrist ?? 0)).multiply(qx((w.raise3 ?? 0) + tip * (w.raise4 ?? 0) + (s === 'L' ? 1 : -1) * TIPS.left * k)).multiply(qz(w.twist3 ?? 0)));
 	if (M.tip) loc['WingTip' + s] = side(qx(w.raise4 ?? 0));
 }
 
@@ -448,8 +448,8 @@ function fly(M, time) {
 function soar(M, s) {
 	const loc = {};
 	// it leans into a turn, holds it for a while, then goes over to the other side
-	const w = sin(TAU * s / 4), roll = 0.2 * sin((Math.PI / 2) * sin((Math.PI / 2) * w));
-	SIDE.forEach((sd, i) => { const lift = (i ? -1 : 1) * roll * 0.25; wing(loc, sd, M, { raise: 0.16 + lift, raise2: -0.06, raise3: -0.16 + 0.02 * sin(TAU * s / 2 + i), raise4: -0.04, sweep: 0.06, twist3: 0.03 * sin(TAU * s / 2 + i * 2) }); });
+	const w = sin(TAU * s / 4), roll = 0.09 * sin((Math.PI / 2) * sin((Math.PI / 2) * w));
+	SIDE.forEach((sd, i) => { const lift = (i ? -1 : 1) * roll * 0.6; wing(loc, sd, M, { raise: 0.16 + lift, raise2: -0.06, raise3: -0.16 + 0.02 * sin(TAU * s / 2 + i), raise4: -0.04, sweep: 0.06, twist3: 0.03 * sin(TAU * s / 2 + i * 2) }); });
 	tuck(loc);
 	head(loc, M, { yaw: 0.25 * sin(TAU * s / 4 + 1), roll: -roll });
 	tail(loc, M, 0.03 * sin(TAU * s / 2), -0.14 * sin(TAU * s / 4 - 0.5));
@@ -473,11 +473,11 @@ function takeOff(fit, time) {
 		const s = u * seconds, p = stand(M), down = bump(s, 0.17, 0.17), open = ramp(s, 0.1, LEAVE);
 		// up and off, feet and all, before the legs trail back: or the feet slide
 		const rise = 6 * M.H * max(0, s - LEAVE + 0.03);
-		p.move.y = -0.56 * M.H * down + rise;
+		p.move.y = -0.42 * M.H * down + rise;
 		p.feet.L = p.feet.R = { y: rise + 0.35 * M.H * ramp(s, LEAVE, LEAVE + 0.1), x: -0.7 * M.H * ramp(s, LEAVE + 0.02, LEAVE + 0.14), tarsus: 0.3 * down - 0.5 * ramp(s, LEAVE, LEAVE + 0.12), toe: -0.9 * ramp(s, LEAVE + 0.01, LEAVE + 0.09) }; // the ankle folds too
 		tall(p, M, 1, ramp(s, LEAVE - 0.14, LEAVE - 0.02));
-		p.root = qz(BREAST - 0.5 * down + (0.3 - BREAST) * ramp(s, 0.2, LEAVE));
-		head(p.loc, M, { pitch: -BREAST + 0.55 * down - (0.3 - BREAST) * ramp(s, 0.2, LEAVE) });
+		p.root = qz(BREAST - 0.3 * down + (0.3 - BREAST) * ramp(s, 0.2, LEAVE));
+		head(p.loc, M, { pitch: -BREAST + 0.35 * down - (0.3 - BREAST) * ramp(s, 0.2, LEAVE) });
 		for (const sd of SIDE) wing(p.loc, sd, M, { fold: 1 - open, raise: 0.6 * open });
 		p.fan = FAN + (1 - FAN) * open;
 		tail(p.loc, M, 0.3 * down);
@@ -498,7 +498,7 @@ function takeOff(fit, time) {
 
 /** comes down steadily from flying height, the body tipped nose up, three braking beats, tail down, legs let down; then lands and folds */
 function land(fit) {
-	const { M } = fit, seconds = 1.6, DOWN_AT = 0.8;
+	const { M } = fit, seconds = 1.45, DOWN_AT = 0.8;
 	return { name: 'Land', seconds, fps: 60, loop: false, fn: (u) => {
 		const t = u * seconds, loc = {}, on = ramp(t, 0, 0.14) * (1 - ramp(t, 0.64, 0.8)), a = TAU * t / 0.22;
 		for (const sd of SIDE) wing(loc, sd, M, { raise: 0.1 + 0.2 * on + 0.48 * on * cos(a), raise2: 0.12 * on * cos(a - 0.75), raise3: 0.1 * on + 0.2 * on * cos(a - 1.4), raise4: 0.14 * on * cos(a - 1.9), sweep: -0.2 * on, twist: 0.2 * on, twist3: 0.12 * on });
@@ -506,9 +506,7 @@ function land(fit) {
 		const legs = ramp(t, 0.08, 0.5);
 		tuck(loc, 1 - legs);
 		// nose up while it brakes, coming level again as the ground nears so the tail stays clear of it
-		const nose = 0.1 + 0.5 * ramp(t, 0, 0.26) * (1 - 0.8 * ramp(t, 0.4, DOWN_AT - 0.08));
-		// the legs hang straight down however far the body is tipped: the feet come down under the breast, not before the bill
-		for (const sd of SIDE) loc['LegUpper' + sd].premultiply(qz(-0.8 * nose * legs));
+		const nose = 0.1 + 0.7 * ramp(t, 0, 0.26) * (1 - 0.8 * ramp(t, 0.4, DOWN_AT - 0.08));
 		head(loc, M, { pitch: -nose });
 		tail(loc, M, 0.05 + 0.3 * ramp(t, 0.05, 0.3));
 		// sinking evenly, a little slower at the very end
@@ -519,7 +517,7 @@ function land(fit) {
 		tall(p, M, ramp(t, DOWN_AT + 0.15, seconds));
 		p.root = qz(BREAST - 0.12 * give + (0.25 - BREAST) * (1 - ramp(t, DOWN_AT - 0.1, DOWN_AT + 0.12)));
 		head(p.loc, M, { pitch: -BREAST });
-		for (const sd of SIDE) wing(p.loc, sd, M, { foldHand: ramp(t, DOWN_AT, DOWN_AT + 0.61), fold: ramp(t, DOWN_AT + 0.02, DOWN_AT + 0.63), raise: 0.5 * (1 - ramp(t, DOWN_AT, DOWN_AT + 0.65)) }); // the wrist first, then the arm
+		for (const sd of SIDE) wing(p.loc, sd, M, { fold: ramp(t, DOWN_AT + 0.02, DOWN_AT + 0.56), raise: 0.5 * (1 - ramp(t, DOWN_AT, DOWN_AT + 0.55)) });
 		p.fan = 1 - (1 - FAN) * ramp(t, DOWN_AT + 0.12, DOWN_AT + 0.5);
 		tail(p.loc, M, 0.2 * (1 - ramp(t, DOWN_AT, DOWN_AT + 0.3)) - 0.3 * give);
 		return mixed(resolve(fit, brake), resolve(fit, p), ramp(t, DOWN_AT - 0.14, DOWN_AT + 0.04));

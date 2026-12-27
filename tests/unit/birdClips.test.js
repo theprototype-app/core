@@ -104,6 +104,12 @@ describe('the folded wing', () => {
 });
 
 describe('how it moves', () => {
+	it('every rotation has length 1: anything else is bent by the renderer into another pose', () => {
+		for (const c of made.clips) for (const t of c.tracks) if (t.path === 'rotation') for (let i = 0; i < t.values.length; i += 4) {
+			const n = Math.hypot(t.values[i], t.values[i + 1], t.values[i + 2], t.values[i + 3]);
+			if (Math.abs(n - 1) > 1e-4) expect(n, c.name + ' ' + rows[t.row].name + ' ' + i / 4).toBeCloseTo(1, 4);
+		}
+	});
 	it('taking off, the feet stay where they stand and then go up before they go back', () => {
 		const c = clip('TakeOff'), a = posed(rows, c, 0).P[row('LegToeL')];
 		for (let i = 0; i < c.tracks[0].times.length; i++) {

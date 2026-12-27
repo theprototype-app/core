@@ -117,12 +117,12 @@ export function fitBird(rows) {
 export const SHUT = {
 	WingUpper: { to: [-0.98, -0.18, -0.04], top: [0, 0.12, -0.99] },
 	WingLower: { to: [0.84, -0.54, 0.02], top: [0, 0.16, -0.99] },
-	WingHand: { to: [-0.97, 0.16, 0.35], top: [0, 0.3, -1] }
+	WingHand: { to: [-0.97, 0.16, -0.1], top: [0, 0.3, -1] }
 };
 /** each part's turn against the one before it that lays the wing shut, from the way this wing was made (the mean of both sides) */
 function shut(J, tail, H) {
-	const tip = J.WingTipL && J.WingTipR ? 'WingTip' : null, out = {}, basis = new Matrix4(), v = new Vector3();
-	const turned = (to, top) => { const y = v.clone().fromArray(top).addScaledVector(to, -to.dot(v)).normalize(); return new Quaternion().setFromRotationMatrix(basis.makeBasis(to, y, new Vector3().crossVectors(to, y))); };
+	const tip = J.WingTipL && J.WingTipR ? 'WingTip' : null, out = {}, basis = new Matrix4();
+	const turned = (to, top) => { const y = new Vector3().fromArray(top); y.addScaledVector(to, -to.dot(y)).normalize(); return new Quaternion().setFromRotationMatrix(basis.makeBasis(to, y, new Vector3().crossVectors(to, y))); };
 	const way = (a, b) => { const l = J[b + 'L'].p.clone().sub(J[a + 'L'].p), q = J[b + 'R'].p.clone().sub(J[a + 'R'].p); return l.add(q.setZ(-q.z)).normalize(); };
 	const far = (a, b) => (J[a + 'L'].p.distanceTo(J[b + 'L'].p) + J[a + 'R'].p.distanceTo(J[b + 'R'].p)) / 2;
 	const at = J.WingUpperL.p.clone().add(J.WingUpperR.p.clone().setZ(-J.WingUpperR.p.z)).multiplyScalar(0.5);
@@ -132,7 +132,7 @@ function shut(J, tail, H) {
 		// the hand aims: however long this bird's wing is, its tip comes to lie beside the root of this bird's own tail
 		if (a === 'WingHand' && tail.length) {
 			const x = at.x - l, T = tail.map((n) => J[n].p), i = max(1, T.findIndex((q, j) => j && q.x <= x)), p = T[i - 1], q = T[i] ?? p, k = p.x - q.x > 1e-9 ? clamp((p.x - x) / (p.x - q.x), 0, 1) : 0;
-			const rise = clamp((p.y + (q.y - p.y) * k + -0.35 * H - at.y) / l, -0.6, 0.7);
+			const rise = clamp((p.y + (q.y - p.y) * k - 0.15 * H - at.y) / l, -0.6, 0.7);
 			to.setY(0).setLength(Math.sqrt(1 - rise * rise)).setY(rise);
 		}
 		at.addScaledVector(to.normalize(), l);

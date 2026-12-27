@@ -92,7 +92,7 @@ describe('the folded wing', () => {
 				const hand = from('WingTip' + s, 'WingHand' + s).multiplyScalar(1 / 0.42).add(from('WingHand' + s, 'Tail1')); // the end of the wing
 				expect(hand.y).toBeGreaterThan(-0.1 * H);
 				expect(hand.y).toBeLessThan(0.45 * H);
-				expect(hand.z * out).toBeLessThan(0.2 * H); // (the feathers on its inner side reach over the middle)
+				expect(hand.z * out).toBeLessThan(0.26 * H); // (the tips cross over the tail)
 				expect(hand.z * out).toBeGreaterThan(-0.05);
 			}
 			expect(Math.abs(at(P, 'WingHandL').y - at(P, 'WingHandR').y)).toBeLessThan(0.03 * H + (n === 'Idle' || n === 'Peck' ? 0 : 0.05 * H));

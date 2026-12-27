@@ -126,7 +126,7 @@ export const SHUT = {
 /** where the ends of the hands lie, in leg heights: over the tail, and how far short of its middle. The feathers hang on the
  *  inner side of the hand, so they cover the rump and cross; a hand that aims further in opens a gap in front of the crossing.
  *  left = that much more of a tilt up for the left hand (radians), down for the right one: one lies over the other */
-const TIPS = { over: 0.2, cross: -0.14, left: 0.035 };
+const TIPS = { over: 0.2, cross: -0.2, left: 0.055 };
 /** each part's turn against the one before it that lays the wing shut, from the way this wing was made (the mean of both sides) */
 function shut(J, tail, H) {
 	const tip = J.WingTipL && J.WingTipR ? 'WingTip' : null, out = {}, basis = new Matrix4();

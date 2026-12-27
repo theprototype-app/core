@@ -31,7 +31,9 @@ const NX = 140,
 /** the span of the gull the lengths below were tuned on, in cm: another bird's are as long for its size */
 const SPAN = 150;
 /** cm over the body's surface */
-const LAYER = { base: 0.35, step: 0.22, left: 0.18, under: -1.3, tips: 0.9 };
+const LAYER = { base: 0.35, step: 0.22, left: 0.18, under: -1.3, tips: 1.3 };
+/** in cm along the body: how far the hand's base goes forward under the forearm, the forearm's rear end back over it, the tips on over the tail */
+const ALONG = { base: 2.5, over: 5.5, tips: 5 };
 /** how far up the inner edge of each part goes under the back's feathers: [share of the shut wing from its tip, degrees from the back] */
 const INNER = {
 	F: [[0, 90], [0.3, 30], [0.6, 20], [0.8, 14], [0.9, 24], [0.99, 60]],
@@ -42,8 +44,8 @@ const LOWEST = [[0, 60], [0.3, 78], [0.5, 92], [0.65, 98], [0.9, 103], [1, 102]]
 /** a shut wing's outline: how many cm in from it count, how far under the skin it goes, how often it is evened out */
 const EDGE = { wide: 2.4, under: 0.7, even: 30 };
 /** over how many cm the light on the body's skin is evened out, and from which share of a leg to which its own bones have it again */
-const SOFT = 2.2,
-	LEG_LIGHT = [0.6, 0.95];
+const SOFT = 3.8,
+	LEG_LIGHT = [0.85, 1];
 /** what a bone's points belong to */
 const kindOf = (/** @type {string} */ n) => (/^WingUpper/.test(n) ? 'U' : /^WingLower/.test(n) ? 'F' : /^Wing(Hand|Tip)/.test(n) ? 'H' : /^LegUpper/.test(n) ? 'T' : /^Leg/.test(n) ? 'L' : /^(Neck|Head|Jaw)/.test(n) ? 'N' : 'B');
 
@@ -241,11 +243,13 @@ function layWings(b) {
 		h[i] = up[i] > 0 ? over : LAYER.under * smooth(w / 0.2) * (1 - shoulder); // the under side is never seen on a shut wing: below the skin, but for the shoulder, where nothing lies over it
 		h[i] -= 3 * smooth(H[i] / 0.7) * ramp(u, 0.38, 0.5) * (1 - ramp(u, 0.74, 0.88)); // nor the part of the hand under the forearm, up to the wrist, or it comes through as the wing folds
 		h[i] -= 1.9 * ramp(x[i], x1 - 6 * cm, x1 - 0.3 * cm) * smooth((F[i] + H[i]) / 0.5); // the wing goes in under the feathers of the breast
-		if (up[i] > 0) h[i] += (LAYER.tips + (side[i] < 0 ? LAYER.tips : 0)) * smooth(H[i] / 0.7) * (1 - ramp(u, 0.3, 0.45)); // the tips cross over the tail, one on the other
+		if (up[i] > 0) h[i] += (LAYER.tips + (side[i] < 0 ? LAYER.tips : 0)) * smooth(H[i] / 0.7) * (1 - ramp(u, 0.2, 0.45)); // the tips cross over the tail, one on the other
 		h[i] -= max(0, h[i] + EDGE.under) * rim[i]; // the ragged ends of its feathers go in just under the body's skin
 		if (up[i] > 0) h[i] *= 1 - 0.5 * shoulder; // nearly flush where the wing grows out of the breast
+		h[i] -= 3.5 * smooth(U[i] / w / 0.5) * (1 - ramp(u, 0.35, 0.6)); // the upper arm ends under the forearm's feathers: at the rear corner it would show its white side
 		h[i] *= cm;
-		X2[i] -= 3 * cm * smooth(H[i] / 0.8) * (1 - ramp(u, 0, 0.42)); // the tips reach further along the tail
+		X2[i] += cm * smooth(H[i] / 0.8) * (ALONG.base * ramp(u, 0.1, 0.35) * (1 - ramp(u, 0.45, 0.65)) - ALONG.tips * (1 - ramp(u, 0, 0.42)));
+		X2[i] -= cm * smooth(F[i] / 0.8) * ALONG.over * (1 - ramp(u, 0.35, 0.6));
 	}
 	relax(T, 24, wing, near);
 	relax(X2, 14, wing, near);

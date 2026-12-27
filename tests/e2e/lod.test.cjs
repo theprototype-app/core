@@ -238,7 +238,7 @@ h.run(async () => {
 	await page.evaluate(() => window.__tp.test.v1.lod.lodEnabled.set(false));
 	const flat = await see(12);
 	await page.evaluate(() => window.__tp.test.v1.lod.lodEnabled.set(true));
-	h.check(off.tris === full && off.undercoat === full, '9.7 COUNTERFACTUAL: levels off, both draw all of it (' + off.tris + ', ' + off.undercoat + ')');
+	h.check(flat.tris === full && flat.undercoat === full, '9.7 COUNTERFACTUAL: levels off, both draw all of it (' + flat.tris + ', ' + flat.undercoat + ')');
 
 	h.check(h.pageErrors(A).length === 0, 'no page errors (' + JSON.stringify(h.pageErrors(A)) + ')');
 

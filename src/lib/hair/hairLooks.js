@@ -24,7 +24,7 @@ export const looksIn = (file) => (Array.isArray(file?.looks) ? file.looks : []).
 /** Put a look on a head, instead of all colours by hand it has: one undo step. @param {string} uuid @param {HairLook} look */
 export const wearLook = (uuid, look) => colourHair(uuid, partsOf(look.colours).parts, { fresh: true });
 
-/** ... by its name, as an AI says it ("look sunset") @param {string} uuid @param {string} name @returns {Promise<string>} what is wrong, '' = done */
+/** ... by its name, as an AI says it ("look mermaid") @param {string} uuid @param {string} name @returns {Promise<string>} what is wrong, '' = done */
 export async function wearNamed(uuid, name) {
 	const plain = (/** @type {string} */ s) => s.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, ''), want = plain(name), looks = await hairLooks();
 	const look = looks.find((l) => l.id === want || plain(l.label) === want);

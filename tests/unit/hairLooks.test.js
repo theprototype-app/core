@@ -34,7 +34,7 @@ describe('the library', () => {
 	it('has looks that can all be worn, under names of their own', () => {
 		const list = looks.looksIn(file);
 		expect(list.length).toBe(file.looks.length);
-		expect(list.length).toBeGreaterThanOrEqual(10);
+		expect(list.length).toBeGreaterThanOrEqual(4);
 		expect(new Set(list.map((l) => l.id)).size).toBe(list.length);
 		for (const l of list) {
 			expect(looks.wearLook(head.uuid, l), l.id).toBe(true);
@@ -52,23 +52,23 @@ describe('the library', () => {
 
 describe('a look', () => {
 	it('takes the place of the colours before it, in one undo step', async () => {
-		expect(await looks.wearNamed(head.uuid, 'sunset')).toBe('');
+		expect(await looks.wearNamed(head.uuid, 'galaxy')).toBe('');
 		const clean = map();
 		colourHair(head.uuid, [{ region: 'left', colour: '#00ff00' }]);
 		steps.length = 0;
-		expect(await looks.wearNamed(head.uuid, ' Sunset ')).toBe('');
+		expect(await looks.wearNamed(head.uuid, ' Galaxy ')).toBe('');
 		expect(map()).toBe(clean);
 		expect(steps.length).toBe(1);
 	});
 	it('by a name there is not tells the names; without hair it says so', async () => {
 		expect(await looks.wearNamed(head.uuid, 'beige')).toMatch(/no look "beige": one of .*mermaid/);
-		expect(await looks.wearNamed(head.uuid, 'two halves')).toBe('');
+		expect(await looks.wearNamed(head.uuid, 'black cherry')).toBe('');
 		setObjectHair(head.uuid, null);
-		expect(await looks.wearNamed(head.uuid, 'sunset')).toMatch(/no hair/);
+		expect(await looks.wearNamed(head.uuid, 'galaxy')).toMatch(/no hair/);
 	});
 	it('asks for the list again after it could not be had', async () => {
 		answers.push({ ok: false, status: 503 });
-		expect(await looks.wearNamed(head.uuid, 'sunset')).toMatch(/cannot be loaded/);
-		expect(await looks.wearNamed(head.uuid, 'sunset')).toBe('');
+		expect(await looks.wearNamed(head.uuid, 'galaxy')).toMatch(/cannot be loaded/);
+		expect(await looks.wearNamed(head.uuid, 'galaxy')).toBe('');
 	});
 });

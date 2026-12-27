@@ -173,7 +173,7 @@ async function looks(page, box) {
 	await page.evaluate(async () => (await window.__tp.test.v1.hairActions.hairColours()).colourHair(window.__id, [{ region: 'left', colour: '#4fae5a' }]));
 	const green = await map(page);
 	await page.locator('#hair-tool').getByText('Looks', { exact: true }).click();
-	await h.eventually(() => page.locator('#hair-looks button').count(), (n) => n >= 10, '6. the looks are there', 10000);
+	await h.eventually(() => page.locator('#hair-looks button').count(), (n) => n >= 4, '6. the looks are there', 10000);
 	const small = await page.evaluate(async () => {
 		const all = [...document.querySelectorAll('#hair-looks button span')], url = /url\("?([^")]+)/.exec(all[0].style.backgroundImage)?.[1], im = new Image();
 		im.src = url;
@@ -191,7 +191,7 @@ async function looks(page, box) {
 	h.check((await page.locator('[data-look="mermaid"]').getAttribute('aria-pressed')) === 'true', '6. and that look is marked');
 	await page.waitForTimeout(500);
 	await shot(page, 'look-worn');
-	await page.locator('[data-look="two-halves"]').click();
+	await page.locator('[data-look="black-cherry"]').click();
 	await h.eventually(() => map(page), (m) => !!m && m !== mermaid, '6. another look takes its place', 5000);
 	h.check((await page.locator('#hair-looks [aria-pressed="true"]').count()) === 1, '6. only one is marked');
 	await page.locator('[data-look="mermaid"]').click();
@@ -213,7 +213,7 @@ async function looks(page, box) {
 	await h.eventually(ring, (n) => n === 1, '6. the brush comes back with its tool', 5000);
 	await page.getByRole('button', { name: 'Close Hair colours' }).click();
 	await page.locator('#hair-looks-open').evaluate((b) => b.click());
-	await h.eventually(() => page.locator('#hair-looks button').count(), (n) => n >= 10, '6. the Inspector opens the toolbox at the looks', 10000);
+	await h.eventually(() => page.locator('#hair-looks button').count(), (n) => n >= 4, '6. the Inspector opens the toolbox at the looks', 10000);
 }
 
 async function phone(browser) {
@@ -249,9 +249,9 @@ async function phone(browser) {
 		const row = document.getElementById('hair-looks'), one = row.firstElementChild.getBoundingClientRect();
 		let box = row.parentElement;
 		while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
-		return { low: Math.round(one.bottom), room: Math.round((box ?? document.body).getBoundingClientRect().bottom), sideways: row.scrollWidth > row.clientWidth, rows: new Set([...row.children].map((x) => Math.round(x.getBoundingClientRect().top))).size };
+		return { low: Math.round(one.bottom), room: Math.round((box ?? document.body).getBoundingClientRect().bottom), sideways: row.scrollWidth <= row.clientWidth || ['auto', 'scroll'].includes(getComputedStyle(row).overflowX), rows: new Set([...row.children].map((x) => Math.round(x.getBoundingClientRect().top))).size };
 	});
-	h.check(fits.low <= fits.room && fits.sideways && fits.rows === 1, `5. the looks are one row on the phone, whole, and scroll sideways (${JSON.stringify(fits)})`);
+	h.check(fits.low <= fits.room && fits.sideways && fits.rows === 1, `5. the looks are one row on the phone, whole, and scroll sideways once they are too many (${JSON.stringify(fits)})`);
 	await page.locator('#hair-tool').getByText('Colour', { exact: true }).click();
 	await page.waitForTimeout(400);
 	await touch('touchStart', [[x - 10, y]]);

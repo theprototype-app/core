@@ -61,7 +61,7 @@ h.run(async () => {
 	await h.eventually(() => onHost(A.page, head), (w) => typeof w.hair?.map === 'string' && w.hair.curl === 0.6, '2. the host has them, the rest of the hair as it was', 20000);
 	const wrong = await set({ hairColours: 'elbows #e6397c' });
 	h.check(/no part/.test(JSON.stringify(wrong)), '2. a part there is not is refused, with the parts there are: ' + short(wrong));
-	const byHand = (await onHost(A.page, head)).hair.map, worn = await set({ hairColours: 'look sunset' });
+	const byHand = (await onHost(A.page, head)).hair.map, worn = await set({ hairColours: 'look galaxy' });
 	h.check(!worn.error, '2. a ready look by its name: ' + short(worn));
 	await h.eventually(() => onHost(A.page, head), (w) => typeof w.hair?.map === 'string' && w.hair.map !== byHand, '2. the host wears it', 20000);
 	const noLook = await set({ hairColours: 'look beige' });

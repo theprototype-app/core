@@ -298,27 +298,30 @@ export const MISSED_PARTS_GUEST = 400;
 export const MISSED_TOLD = 256;
 /** how many asks one guest is answered: three for each of those people, and a few */
 export const MISSED_ASKS_MAX = 200;
+/** how many times one guest may ask for refused objects again */
+export const MISSED_AGAIN_MAX = 16;
 /** two pages stamp the same change of a third person a little apart: the guest's copy counts as the newer one only past this */
 export const MISSED_SLACK_MS = 500;
 
-/** @typedef {{since: number, sent: Map<string, Map<string, number>>, told: Set<string>, asks: number, parts: number}} MissedRow one guest we
+/** @typedef {{since: number, sent: Map<string, Map<string, number>>, told: Set<string>, asks: number, parts: number, again: number}} MissedRow one guest we
  * answered: from when on it may have missed something, what was sent again since (peer -> object -> that peer's newest change in it
  * then), the removals it was told */
 /** @param {number} since @returns {MissedRow} */
-export const missedRow = (since) => ({ since, sent: new Map(), told: new Set(), asks: 0, parts: 0 });
+export const missedRow = (since) => ({ since, sent: new Map(), told: new Set(), asks: 0, parts: 0, again: 0 });
 
 /**
  * One ask of a guest about `from`'s work (sessionHandshake.js sendMissed): the removals are told, the objects sent to
  * REPLACE the guest's copies. An object goes again only when `from` changed more of it since it went. Left for a
+ * (or the guest could not take it: `again`, which is not counted as an ask). Left for a
  * later ask (not counted as sent): one the guest holds a newer copy of (`known`: a change that has not reached this
  * page yet), one `ok` refuses (somebody holds it), one that would pass the limit, and all of them when nothing left.
  * @param {MissedRow} row @param {string} from @param {TreeNode[]} roots @param {number} since
- * @param {{asker?: string, known?: {e?: [string, number][]} | null, ok?: (ids: string[]) => boolean, max?: number, send: (uuids: string[]) => boolean, tell: (uuid: string) => void}} o
+ * @param {{asker?: string, known?: {e?: [string, number][]} | null, again?: Set<string>, ok?: (ids: string[]) => boolean, max?: number, send: (uuids: string[]) => boolean, tell: (uuid: string) => void}} o
  *   `send`: all of them in one go, true when they left; `tell` says one removal
  * @returns {number} how many objects were sent
  */
 export function missedFor(row, from, roots, since, o) {
-	if (++row.asks > MISSED_ASKS_MAX) return 0;
+	if (!o.again && ++row.asks > MISSED_ASKS_MAX) return 0;
 	for (const uuid of removedByPeer(from, since)) {
 		if (row.told.has(uuid) || row.told.size >= MISSED_TOLD) continue;
 		row.told.add(uuid);
@@ -330,7 +333,7 @@ export function missedFor(row, from, roots, since, o) {
 	const newest = (/** @type {string[]} */ ids, /** @type {(id: string) => number | undefined} */ at) => ids.reduce((m, id) => Math.max(m, at(id) ?? -Infinity), -Infinity);
 	let parts = row.parts;
 	const go = changedByPeer(from, roots, since, o.asker).filter((n) => {
-		if (n.at <= (sent.get(n.uuid) ?? -Infinity)) return false;
+		if (n.at <= (sent.get(n.uuid) ?? -Infinity) && !(o.again && n.ids.some((id) => o.again?.has(id)))) return false;
 		if (theirs.size && newest(n.ids, (id) => theirs.get(id)) > newest(n.ids, editedAt) + MISSED_SLACK_MS) return false;
 		if (parts + n.ids.length > (o.max ?? MISSED_PARTS) || (o.ok && !o.ok(n.ids))) return false;
 		parts += n.ids.length;

@@ -59,6 +59,21 @@ describe('missedFor', () => {
 		expect(o.sent).toEqual(['b', 'a']);
 	});
 
+	it('what the guest could not take goes again when it asks for it (`again`), and only that', () => {
+		const row = missedRow(100);
+		moved('a');
+		moved('b');
+		const o = { roots: [root('a', 2), root('b')], sent: [] };
+		expect(ask(row, o)).toBe(2);
+		expect(ask(row, o)).toBe(0); // counted as sent
+		const asks = row.asks;
+		expect(ask(row, { ...o, again: new Set(['a0']) })).toBe(1); // a part of `a` was held there
+		expect(o.sent).toEqual(['a', 'b', 'a']);
+		expect(row.asks).toBe(asks); // not counted as an ask
+		expect(ask(row, { ...o, again: new Set(['nobody']) })).toBe(0);
+		expect(row.parts).toBe(5); // ...but in what one guest is sent in all
+	});
+
 	it('one guest gets no more parts than MISSED_PARTS, and no more answers than MISSED_ASKS_MAX', () => {
 		const row = missedRow(100);
 		moved('big');

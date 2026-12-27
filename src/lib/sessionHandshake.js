@@ -18,7 +18,7 @@ import { mergeOnConnect, pendingConnectDecision, sessionHost } from './connectio
 import { waitForSceneName, modalClosed } from './peerApproval';
 import { embedRestore } from './embedHook.js';
 import { sendObjects, healObjectsTo } from './commandsHandler.svelte';
-import { healVerdict, ownChangedSince, missedFor, missedRow, MISSED_PARTS, MISSED_PARTS_GUEST } from './editStamps';
+import { healVerdict, ownChangedSince, missedFor, missedRow, MISSED_PARTS, MISSED_PARTS_GUEST, MISSED_AGAIN_MAX } from './editStamps';
 import { sessionNow } from './sessionClock';
 import { sendToPeer } from './wire/send.js';
 import { nameOf } from './lockControl';
@@ -124,23 +124,31 @@ export const forgetAnswered = (peerId) => void (peerId === undefined ? answered.
  * the guest says it holds newer (`known`). What that person REMOVED since is told as well: the removal may have
  * reached the guest before our copy did. Only a guest we gave our objects to is answered (`answered`), and nobody
  * while our question about them is open; how much one guest gets: editStamps.js missedFor.
+ * `again`: objects whose replace the guest could not take (held there when it landed, wire/handshake.js missedRefused):
+ * they go once more, whoever of the people we answered about changed them; so many times per guest.
  * @param {any} conn the guest's link @param {string} from whose work @param {{e?: [string, number][]} | null} [known] the ask's field (shape-checked)
+ * @param {string[]} [again] the ask's field (shape-checked)
  * @returns {number} how many objects were sent
  */
-export function sendMissed(conn, from, known) {
+export function sendMissed(conn, from, known, again) {
 	const row = answered.get(conn.peer);
 	if (!row || from === conn.peer || gateHolds(conn.peer)) return 0;
 	const me = String(/** @type {any} */ (get(peers))?.peer?.id ?? '');
 	const held = new Set(/** @type {any[]} */ (get(lockedObjects) ?? []).map((l) => l[1]));
-	return missedFor(row, from, get(objectsGroup)?.children ?? [], Math.max(row.since, sessionNow() - MISSED_MS), {
+	if (again?.length && ++row.again > MISSED_AGAIN_MAX) return 0;
+	const once = again?.length ? new Set(again) : undefined;
+	let n = 0;
+	for (const who of once ? [...row.sent.keys()] : [from]) n += missedFor(row, who, get(objectsGroup)?.children ?? [], Math.max(row.since, sessionNow() - MISSED_MS), {
 		asker: conn.peer,
 		known,
+		again: once,
 		ok: (ids) => !ids.some((id) => held.has(id)),
 		// a guest takes any number of new objects from its host; from a page that is no longer the host only so many
 		max: get(sessionHost) && get(sessionHost) !== me ? MISSED_PARTS_GUEST : MISSED_PARTS,
 		send: (uuids) => healObjectsTo(conn, uuids),
 		tell: (uuid) => void sendToPeer(conn, { type: 'delete', uuid, peerId: me })
 	});
+	return n;
 }
 
 /**

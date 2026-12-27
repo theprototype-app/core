@@ -23,6 +23,7 @@ import { noteWire } from '$lib/sceneBudget';
 import { peerPlayModes } from '$lib/gamePresence';
 import { canApplyByRoom, ROOM_SCOPED, sameRoomOrUnknown } from '$lib/peerScenes';
 import { gateLockedEdit } from '$lib/lockControl';
+import { missedRefused } from './handshake.js';
 import { noteHeard, noteLinkOpened, heardBeforeHeal } from '$lib/lockHeld';
 import { addressedUuids, gatedUuids, namedUuids } from '$lib/lockTrust';
 import { viewerHeldWorld, VIEWER_WORLD_TEXT } from '$lib/viewerHeldWorld';
@@ -179,7 +180,8 @@ export function createReceiver(self, conn) {
 				}
 			},
 			heal: (peerId, uuid, flow) => self.healLockedEdit(peerId, uuid, flow, conn),
-			conn
+			conn,
+			answer: (uuids) => missedRefused(self, conn.peer, uuids)
 		})) return;
 		// a page back from a reload restores its older copy and sends what it does not hold: an object removed
 		// here since then is not taken back, and its removal is said again (staleRecreate)

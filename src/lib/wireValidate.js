@@ -943,7 +943,7 @@ export const VALIDATORS = {
 	getmodulestate: isPull,
 	getannotations: isPull,
 	getobjects: (d) => isPull(d) && optNum(d.count) && isKnown(d.known) && optWant(d.want),
-	getmissed: (d) => isPull(d) && typeof d.from === 'string' && d.from.length > 0 && d.from.length <= 128 && isKnown(d.known),
+	getmissed: (d) => isPull(d) && typeof d.from === 'string' && d.from.length > 0 && d.from.length <= 128 && isKnown(d.known) && (d.again === undefined || (Array.isArray(d.again) && d.again.length <= 64 && d.again.every(isUuid))),
 	getnodes: (d) => isPull(d) && (d.ask === undefined || d.ask === null || typeof d.ask === 'string' || typeof d.ask === 'number'),
 	// the `getstate` feature: `ask` is the id its `getnodes` part echoes
 	getstate: (d) => isPull(d) && (d.ask === undefined || d.ask === null || typeof d.ask === 'string' || typeof d.ask === 'number'),

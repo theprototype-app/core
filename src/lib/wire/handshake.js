@@ -26,7 +26,7 @@ import { APP_VERSION, COMMIT_SHA } from '$lib/version.js';
 import { healLinkLocks } from '$lib/lockControl';
 import { lockModeMessage } from '$lib/lockMode';
 import { sceneFilesScopeMessage } from '$lib/sceneFilesScope';
-import { myLockRows, busyHooks, heardBeforeHeal } from '$lib/lockHeld'; // busyHooks: plan 90 A2
+import { myLockRows, busyHooks, heardBeforeHeal, holderNow } from '$lib/lockHeld'; // busyHooks: plan 90 A2
 import { rowsOfLiving } from '$lib/lockDeleted';
 import { yieldOrphanedRun, simulating, simPaused, simEpoch } from '$lib/physics';
 import { handModelState } from '$lib/handModels';
@@ -196,9 +196,62 @@ export function askMissed(self, conn, tries = 0) {
 		if (conn.open === false || !link?.open) return;
 		if (/** @type {any[]} */ (get(loading) ?? []).length && waited < 30) return void setTimeout(() => ask(waited + 1), 1000);
 		const e = knownForAsk(host, holdsObject)?.e?.filter(([, at]) => at > sessionNow() - MISSED_KNOWN_MS);
+		missedAsk = { host, person: conn.peer, at: Date.now() };
 		sendToPeer(link, { type: 'getmissed', from: conn.peer, ...(e?.length ? { known: { e } } : {}) });
 	};
 	for (const ms of MISSED_ASKS) setTimeout(() => ask(0), ms);
+}
+
+/** how long after an ask a replace from the asked page is taken for its answer (a big model takes a while to leave) */
+export const MISSED_ANSWER_MS = 20000;
+/** how long a refused answer waits for its objects to be let go, and how many objects one ask names again */
+export const MISSED_AGAIN_WAIT_MS = 120000;
+export const MISSED_AGAIN_IDS = 64;
+/** the last ask @type {{host: string, person: string, at: number} | null} */
+let missedAsk = null;
+/** refused answers that wait to be asked for again @type {{host: string, person: string, ids: Set<string>, since: number, timer: any} | null} */
+let missedAgain = null;
+
+/**
+ * The lock gate refused a replace (wire/receive.js): somebody, we or a third person, took hold of an object between
+ * our ask and the answer. When it is the answer to an ask of ours (from the page we asked, shortly after), the gate
+ * drops it without a `lockreject` and without sending our older copy back, and we ask for these objects once more
+ * (`again`) when nobody holds them any longer: the host counted them as sent.
+ * @param {any} self @param {string} from who sent the replace @param {string[]} uuids the held objects in it
+ * @param {{now?: number, held?: (uuid: string) => boolean}} [o] for tests
+ * @returns {boolean} true = it was an answer
+ */
+export function missedRefused(self, from, uuids, o = {}) {
+	const now = o.now ?? Date.now();
+	if (!uuids.length || !missedAsk || missedAsk.host !== from || now - missedAsk.at > MISSED_ANSWER_MS) return false;
+	if (missedAgain?.host !== from) {
+		clearInterval(missedAgain?.timer);
+		const mine = (missedAgain = { host: from, person: missedAsk.person, ids: new Set(), since: now, timer: null });
+		mine.timer = setInterval(() => missedAgainTick(self, mine, o), 1000);
+	}
+	for (const id of uuids) if (missedAgain.ids.size < MISSED_AGAIN_IDS) missedAgain.ids.add(id);
+	return true;
+}
+
+/** @param {any} self @param {NonNullable<typeof missedAgain>} a @param {{now?: number, held?: (uuid: string) => boolean}} o */
+function missedAgainTick(self, a, o) {
+	const link = self.connections?.[a.host];
+	const late = Date.now() - a.since > MISSED_AGAIN_WAIT_MS;
+	const held = o.held ?? ((/** @type {string} */ id) => !!holderNow(id));
+	if (!late && link?.open && [...a.ids].some(held)) return;
+	clearInterval(a.timer);
+	if (missedAgain === a) missedAgain = null;
+	if (late || !link?.open) return;
+	const e = knownForAsk(a.host, holdsObject)?.e?.filter(([, at]) => at > sessionNow() - MISSED_KNOWN_MS);
+	missedAsk = { host: a.host, person: a.person, at: Date.now() };
+	sendToPeer(link, { type: 'getmissed', from: a.person, again: [...a.ids], ...(e?.length ? { known: { e } } : {}) });
+}
+
+/** tests: forget the asks */
+export function resetMissedAsks() {
+	clearInterval(missedAgain?.timer);
+	missedAgain = missedAsk = null;
+	missedAsked.clear();
 }
 
 // Send the initial handshake (locks, known hosts, whitelist, object/node sync requests).

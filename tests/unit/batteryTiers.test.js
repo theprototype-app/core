@@ -176,6 +176,8 @@ describe('battery-tiers: the next release gate', () => {
 // Unmapped at v1.99.1: 55 of 994 (5.5 %): the suites a dev battery does not run (export, built, compat, safari), 19 that
 // hand in no app files (map build names them), shader-compile (writes no record) and the two that end with the browser
 // closed under JS coverage (dock-on-demand, test-players-devices).
+// Merged at 2.10.0 (map build --merge, only the unmapped suites): 44 of 1168 (3.8 %) left, the same kinds and
+// four a Mac does not run to the end (play-replay, play-stats, quality-phone, water-migration).
 const UNMAPPED_MAX = 0.1;
 describe('battery-tiers: the committed coverage map knows the battery (TEST-11)', () => {
 	const map = require('../../tests/e2e/coverage-map.json');

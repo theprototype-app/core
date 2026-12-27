@@ -20,8 +20,16 @@ const POINTS = {
 	hip: [-0.03, 0.24, 0.04], knee: [0.02, 0.19, 0.04], hock: [-0.035, 0.11, 0.04], hindPaw: [0, 0.02, 0.04], hindToe: [0.065, 0.01, 0.04],
 	tail: [[-0.14, 0.25, 0], [-0.38, 0.22, 0]]
 };
-function birdRig(big = 1) {
-	const m = fixture.birdMesh(), list = boneListOf({ landmarks: Object.fromEntries(Object.entries(POINTS).map(([k, v]) => [k, k === 'tail' ? v.map((p) => p.map((x) => x * big)) : v.map((x) => x * big)])) });
+/** every triangle into four */
+function finer({ vertices, faces }) {
+	const V = vertices.slice(), mids = new Map();
+	const mid = (a, b) => { const k = Math.min(a, b) + '_' + Math.max(a, b); if (!mids.has(k)) mids.set(k, V.push(V[a].map((v, e) => (v + V[b][e]) / 2)) - 1); return mids.get(k); };
+	return { faces: faces.flatMap(([a, b, c]) => { const x = mid(a, b), y = mid(b, c), z = mid(c, a); return [[a, x, z], [x, b, y], [z, y, c], [x, y, z]]; }), vertices: V };
+}
+function birdRig(big = 1, cuts = 0) {
+	let m = fixture.birdMesh();
+	for (let i = 0; i < cuts; i++) m = finer(m);
+	const list = boneListOf({ landmarks: Object.fromEntries(Object.entries(POINTS).map(([k, v]) => [k, k === 'tail' ? v.map((p) => p.map((x) => x * big)) : v.map((x) => x * big)])) });
 	const bones = normalizeBones(list.bones).bones;
 	const r = bodyJob({ parts: [{ index: Uint32Array.from(m.faces.flat()), attributes: { position: { array: Float32Array.from(m.vertices.flat(), (v) => v * big), size: 3 } } }], bones: bones.map((b) => ({ ...b, ...(list.extra?.[b.name] ?? {}) })), mouth: null, halves: halvesOf(bones) });
 	const copies = r.parts.map((q) => {
@@ -61,8 +69,6 @@ describe('the shape of a shut wing', () => {
 	});
 	it('is made for a bird, moves only the wings and leaves the rig at rest', () => {
 		expect(shape[0].moved.length).toBeGreaterThan(20);
-		const at = rig.parts[0].geometry.attributes.position;
-		expect([...shape[0].moved].every((i, k) => Math.abs(at.getZ(i)) > 0.01 || Math.hypot(...shape[0].position.slice(k * 3, k * 3 + 3)) < 0.01)).toBe(true); // (the middle of the body stays)
 		expect(shape[0].position.every(Number.isFinite) && shape[0].normal.every(Number.isFinite)).toBe(true);
 		rig.skeleton.bones.forEach((b, i) => expect(new THREE.Matrix4().multiplyMatrices(b.matrixWorld, rig.skeleton.boneInverses[i]).elements.every((v, k) => Math.abs(v - (k % 5 ? 0 : 1)) < 1e-5)).toBe(true));
 	});
@@ -81,6 +87,38 @@ describe('the shape of a shut wing', () => {
 		const bare = wide(posed(back, idle, 0)), laid = wide(posed(back, idle, 1));
 		expect(laid).toBeLessThan(bare * 0.95);
 		expect(laid).toBeGreaterThan(0.07); // over the body (0.085 wide), not inside it
+	});
+	it('leaves the body its own form, whatever stray wing weight its skin has, and lays both wings alike', async () => {
+		const { rig: fine } = birdRig(1, 2), back = (await read(withShapes(await rigToGlb(fine), fine.parts, birdShapes(fine)))).scene;
+		const idle = birdClipsFor(fitBird(rowsOf(back)), 1).clips[0], bare = posed(back, idle, 0), laid = posed(back, idle, 1), m = meshOf(back), g = m.geometry.attributes, v = new THREE.Vector3();
+		const wingBone = m.skeleton.bones.map((b) => /^Wing/.test(b.userData.tpHalf ?? b.name)), M = m.skeleton.bones.map((b, i) => new THREE.Matrix4().multiplyMatrices(b.matrixWorld, m.skeleton.boneInverses[i]));
+		let off = 0, offBare = 0, body = 0;
+		const twins = new Map(); // a wing point and the one across the body from it
+		for (let i = 0; i < g.position.count; i++) {
+			let w = 0, leg = 0;
+			const held = new THREE.Vector3();
+			for (let e = 0; e < 4; e++) {
+				const b = g.skinIndex.getComponent(i, e), much = g.skinWeight.getComponent(i, e);
+				if (wingBone[b]) w += much;
+				else if (/^Leg/.test(m.skeleton.bones[b].userData.tpHalf ?? m.skeleton.bones[b].name)) leg += much;
+				else held.addScaledVector(v.fromBufferAttribute(g.position, i).applyMatrix4(M[b]), much);
+			}
+			const at = [g.position.getX(i), g.position.getY(i), Math.abs(g.position.getZ(i))].map((q) => q.toFixed(3)).join();
+			if (w > 0.8) (twins.get(at) ?? twins.set(at, []).get(at)).push(laid[i][2]);
+			if (w > 0.12 || w === 0 || leg > 0) continue;
+			held.divideScalar(1 - w);
+			body++;
+			off = Math.max(off, held.distanceTo(v.fromArray(laid[i])));
+			offBare = Math.max(offBare, held.distanceTo(v.fromArray(bare[i])));
+		}
+		expect(body).toBeGreaterThan(50);
+		expect(off).toBeLessThan(0.003);
+		expect(offBare).toBeGreaterThan(0.01); // (the bones alone pull it out of form)
+		const mid = (/** @type {number[]} */ v) => v.sort((a, b) => a - b)[v.length >> 1];
+		const sums = [...twins.values()].filter((t) => t.length === 2).map(([a, b]) => a + b), centre = mid(sums); // (the bird stands a little to one side)
+		const apart = sums.map((v) => Math.abs(v - centre));
+		expect(apart.length).toBeGreaterThan(5);
+		expect(mid(apart)).toBeLessThan(0.004); // (one half of this bird has its faces turned inside out)
 	});
 	it('is on while the wings are shut and off in the air, and never jumps', () => {
 		const share = (n) => made.clips.find((c) => c.name === n).shapes[0].values;

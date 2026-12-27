@@ -44,7 +44,7 @@ const kindOf = (/** @type {string} */ n) => (/^WingUpper/.test(n) ? 'U' : /^Wing
  * The body unrolled about its long axis: every point as (x, angle, r), and the body's own smooth surface = its radius at any (x, angle).
  * @param {Body} b @param {(i: number) => boolean} skip points that are not the body's skin @param {number} rounds how far holes are filled from around
  */
-function unroll({ X, count: n, axis, middle, cm }, skip, rounds) {
+function unroll({ X, held, count: n, axis, middle, cm }, skip, rounds) {
 	const [[bx, by], [cx, cy]] = axis;
 	const long = hypot(cx - bx, cy - by),
 		ax = (cx - bx) / long,
@@ -57,14 +57,15 @@ function unroll({ X, count: n, axis, middle, cm }, skip, rounds) {
 		r = new Float32Array(n);
 	let lo = Infinity,
 		hi = -Infinity;
-	for (let i = 0; i < n; i++) {
-		const dx = X[i * 3] - ox,
-			dy = X[i * 3 + 1] - oy,
-			z = X[i * 3 + 2] - middle,
+	const flat = (/** @type {Float32Array} */ P, /** @type {number} */ i) => {
+		const dx = P[i * 3] - ox,
+			dy = P[i * 3 + 1] - oy,
+			z = P[i * 3 + 2] - middle,
 			y = dy * ax - dx * ay;
-		x[i] = dx * ax + dy * ay;
-		angle[i] = atan2(z, y);
-		r[i] = hypot(z, y);
+		return [dx * ax + dy * ay, atan2(z, y), hypot(z, y)];
+	};
+	for (let i = 0; i < n; i++) {
+		[x[i], angle[i], r[i]] = flat(X, i);
 		lo = min(lo, x[i]);
 		hi = max(hi, x[i]);
 	}
@@ -75,8 +76,9 @@ function unroll({ X, count: n, axis, middle, cm }, skip, rounds) {
 		full = new Uint8Array(NX * NA);
 	for (let i = 0; i < n; i++) {
 		if (skip(i)) continue;
-		const k = round(gx(x[i])) * NA + (round(ga(angle[i])) % NA);
-		f[k] = full[k] ? max(f[k], r[i]) : r[i];
+		const [px, t, R] = flat(held, i), // (stray weight of a wing or a leg pulls no dent into it)
+			k = round(clamp(gx(px), 0, NX - 1)) * NA + (round(ga(t)) % NA);
+		f[k] = full[k] ? max(f[k], R) : R;
 		full[k] = 1;
 	}
 	const pass = (/** @type {boolean} */ fill) => {
@@ -102,12 +104,12 @@ function unroll({ X, count: n, axis, middle, cm }, skip, rounds) {
 			q = (j + 1) % NA;
 		return mix(mix(f[i * NA + j], f[i * NA + q], w - j), mix(f[i * NA + NA + j], f[i * NA + NA + q], w - j), u - i);
 	};
-	/** point i goes k of the way to (x, angle, r) @param {Float32Array} to @param {number} i @param {number} px @param {number} t @param {number} R @param {number} k */
-	const put = (to, i, px, t, R, k) => {
+	/** point i goes to (x, angle, r) as far as it is wing or leg (k), and stays at `from` for the rest @param {Float32Array} to @param {number} i @param {number} px @param {number} t @param {number} R @param {number} k @param {Float32Array} from */
+	const put = (to, i, px, t, R, k, from) => {
 		const y = R * cos(t);
-		to[i * 3] = mix(X[i * 3], ox + px * ax - y * ay, k);
-		to[i * 3 + 1] = mix(X[i * 3 + 1], oy + px * ay + y * ax, k);
-		to[i * 3 + 2] = mix(X[i * 3 + 2], middle + R * sin(t), k);
+		to[i * 3] = mix(from[i * 3], ox + px * ax - y * ay, k);
+		to[i * 3 + 1] = mix(from[i * 3 + 1], oy + px * ay + y * ax, k);
+		to[i * 3 + 2] = mix(from[i * 3 + 2], middle + R * sin(t), k);
 	};
 	return { x, angle, r, gx, surface, put };
 }
@@ -130,18 +132,18 @@ function relax(V, times, on, near) {
 
 /**
  * A bird in one pose, points at the same place counted once: x forward, y up, z to its right.
- * @typedef {{X: Float32Array, count: number, near: ReturnType<typeof neighbours>, share: Record<string, Float32Array>, side: Float32Array, up: Float32Array, axis: number[][], middle: number, cm: number}} Body
- *   share = weight per kind of bone, side = -1 on the left wing's bones .. 1 on the right one's, up > 0 = the top side at rest
+ * @typedef {{X: Float32Array, held: Float32Array, count: number, near: ReturnType<typeof neighbours>, share: Record<string, Float32Array>, side: Float32Array, up: Float32Array, axis: number[][], middle: number, cm: number}} Body
+ *   held = where a point would be if only the body's bones held it (a point with none of them: X), share = weight per kind of bone, side = -1 on the left wing's bones .. 1 on the right one's, up > 0 = the top side at rest
  */
 
 /** the thigh swung forward: the flank lies smooth over it and the bare knee stays under the feathers, as in a real bird @param {Body} b @param {number} s -1 left, 1 right */
 function layHip(b, s) {
 	const { count: n, share: { T, L }, cm } = b;
-	const { x, angle, r, surface, put } = unroll(b, (i) => T[i] + L[i] > 0.1 || b.share.U[i] + b.share.F[i] + b.share.H[i] > 0.03 || b.share.N[i] > 0.6, 200);
+	const { x, angle, r, surface, put } = unroll(b, (i) => T[i] + L[i] + b.share.U[i] + b.share.F[i] + b.share.H[i] > 0.1 || b.share.N[i] > 0.6, 200);
 	const on = new Float32Array(n), R = r.slice(), px = x.slice(), t = angle.slice(), to = b.X.slice();
 	const skin = (/** @type {number} */ i) => surface(x[i], angle[i]);
 	// where the skin turns inward along the thigh there is a pit: its rim is drawn together at its middle, so it shuts
-	const rim = (/** @type {number} */ i) => ramp(T[i] + L[i], 0.08, 0.36) * (1 - ramp(r[i] - skin(i), 1.5 * cm, 3.5 * cm));
+	const rim = (/** @type {number} */ i) => ramp(T[i] + L[i], 0.1, 0.38) * (1 - ramp(r[i] - skin(i), 1.5 * cm, 3.5 * cm));
 	let mx = 0, mt = 0, m = 0;
 	for (let i = 0; i < n; i++) {
 		if (!(T[i] + L[i] > 0.01) || s * angle[i] < 0.2) continue;
@@ -163,7 +165,7 @@ function layHip(b, s) {
 		R[i] = mix(max(min(r[i], flank + 0.2 * cm), flank), mix(min(r[i], flank - 1.2 * cm), r[i], free), bare);
 	}
 	for (const V of [R, px, t]) relax(V, 4, on, b.near);
-	for (let i = 0; i < n; i++) if (on[i]) put(to, i, px[i], t[i], R[i], ramp(T[i] + L[i], 0.01, 0.2)); // (no step where the leg begins)
+	for (let i = 0; i < n; i++) if (on[i]) put(to, i, px[i], t[i], R[i], ramp(T[i] + L[i], 0.01, 0.2), b.X);
 	return { to, on };
 }
 
@@ -172,7 +174,7 @@ function layWings(b) {
 	const { X, count: n, near, share, side, up, cm } = b;
 	const { U, F, H, L, N } = share;
 	const wing = U.map((u, i) => u + F[i] + H[i]);
-	const { x, angle, gx, surface, put } = unroll(b, (i) => wing[i] > 0.03 || L[i] > 0.3 || N[i] > 0.6, 400);
+	const { x, angle, gx, surface, put } = unroll(b, (i) => wing[i] + L[i] > 0.3 || N[i] > 0.6, 400);
 	const xs = x.filter((_, i) => wing[i] > 0.8).sort();
 	if (xs.length < 12) return { to: X.slice(), on: wing };
 	const x0 = xs[0],
@@ -211,7 +213,7 @@ function layWings(b) {
 					I = mix(top[a], top[a + 1], u - a),
 					O = mix(low[a], low[a + 1], u - a),
 					want = (I < 0.05 ? max : min)(I, line(inner, along(i)) * DEG),
-				lies = min(O, line(LOWEST, along(i)) * DEG);
+					lies = min(O, line(LOWEST, along(i)) * DEG);
 				if (O - I < 0.1) continue;
 				const v = own(i),
 					to = v < O ? lies - (O - v) * clamp((lies - want) / (O - I), 0.4, 2.6) : lies + (v - O) * (lies < O ? 0.2 : 1);
@@ -246,10 +248,7 @@ function layWings(b) {
 	relax(h, 6, wing, near);
 	const to = X.slice();
 	for (let i = 0; i < n; i++) {
-		// (skin near the middle of the body, or hanging on both wings alike, is the body's unless it is clearly wing)
-		const apart = max(ramp(wing[i], 0.3, 0.6), ramp(Math.abs(X[i * 3 + 2] - b.middle), cm, 3.5 * cm));
-		const k = smooth(wing[i] / 0.06) * apart * smooth((2 * Math.abs(side[i])) / max(wing[i], 1e-6));
-		if (k) put(to, i, X2[i], T[i], surface(X2[i], T[i]) + h[i], k);
+		if (wing[i] > 0.01) put(to, i, X2[i], T[i], surface(X2[i], T[i]) + h[i], ramp(wing[i], 0.15, 0.4) * smooth((2 * Math.abs(side[i])) / wing[i]), b.held); // (what is more body than wing goes where the body alone holds it)
 	}
 	return { to, on: wing };
 }
@@ -348,6 +347,15 @@ export function birdShapes(rig) {
 	const cm = (right - left) / SPAN, // (from the skin: the last bones end well short of the feathers)
 		near = neighbours(tris, n),
 		up = looks(rest, tris).filter((_, i) => i % 3 === 1);
+	// which side of a wing is its top: faces turned inside out (a mirrored half often is) make its volume come out below zero, and
+	// a wing of loose sheets that all face one way has no under side at all
+	for (const s of [-1, 1]) {
+		const mine = [...side.keys()].filter((i) => side[i] * s > 0.5),
+			mean = mine.reduce((sum, i) => sum + rest[i * 3 + 1], 0) / mine.length,
+			facing = mine.reduce((sum, i) => sum + up[i], 0) / mine.reduce((sum, i) => sum + Math.abs(up[i]), 1e-12),
+			turned = mine.reduce((sum, i) => sum + up[i] * (rest[i * 3 + 1] - mean), 0) < 0;
+		for (const i of up.keys()) if (side[i] * s > 0) up[i] = Math.abs(facing) > 0.7 ? Math.abs(up[i]) : turned ? -up[i] : up[i];
+	}
 
 	/** the body as the bones leave it at key i of a clip, and how each point's surroundings are bent there @param {any} clip @param {number} i */
 	const pose = (clip, i) => {
@@ -359,22 +367,28 @@ export function birdShapes(rig) {
 		rows.forEach((/** @type {any} */ r, /** @type {number} */ k) => (bones[k].position.fromArray(r.t), bones[k].quaternion.fromArray(r.q), bones[k].scale.fromArray(r.s)));
 		top.updateMatrixWorld(true);
 		const X = new Float32Array(n * 3),
+			held = new Float32Array(n * 3),
 			bend = new Float32Array(total * 9);
 		for (let j = 0; j < total; j++) {
-			const p = [0, 0, 0], [x, y, z] = at.subarray(j * 3, j * 3 + 3);
+			const p = [0, 0, 0], own = [0, 0, 0], [x, y, z] = at.subarray(j * 3, j * 3 + 3);
+			let bodily = 0;
 			for (let e = j * 4; e < j * 4 + 4; e++) {
 				const much = skinWeight[e];
 				if (!(much > 0)) continue;
-				const m = turned[skinIndex[e]].elements;
+				const m = turned[skinIndex[e]].elements, body = !'UFHTL'.includes(kinds[skinIndex[e]]);
+				if (body) bodily += much;
 				for (let c = 0; c < 3; c++) {
-					p[c] += much * (m[c] * x + m[c + 4] * y + m[c + 8] * z + m[c + 12]);
+					const q = much * (m[c] * x + m[c + 4] * y + m[c + 8] * z + m[c + 12]);
+					p[c] += q;
+					if (body) own[c] += q;
 					for (let d = 0; d < 3; d++) bend[j * 9 + c * 3 + d] += much * m[c + d * 4];
 				}
 			}
 			X.set(p, id[j] * 3);
+			held.set(bodily > 0.02 ? own.map((v) => v / bodily) : p, id[j] * 3);
 		}
 		/** @type {Body} */
-		const body = { X, count: n, near, share, side, up, cm, axis: [heads.Tail1 ?? heads.Hips, heads.Chest].map((h) => [h.x, h.y]), middle: (heads.WingUpperL.z + heads.WingUpperR.z) / 2 };
+		const body = { X, held, count: n, near, share, side, up, cm, axis: [heads.Tail1 ?? heads.Hips, heads.Chest].map((h) => [h.x, h.y]), middle: (heads.WingUpperL.z + heads.WingUpperR.z) / 2 };
 		return { body, bend };
 	};
 

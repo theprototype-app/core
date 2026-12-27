@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A small bird for the skeleton suites: the same shape the guess is measured on in tests/unit/guessBird.test.js.
 /** a bird with its wings held out, one mesh of closed tubes and thin sheets (x forward, standing on 0) */
 function birdMesh() {

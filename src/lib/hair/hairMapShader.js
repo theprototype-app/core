@@ -147,9 +147,9 @@ const faceOf = new THREE.Vector3();
 /** what a corner hands on, and what a pixel does with it before anything asks for the hair's colour */
 export const HAND_VARY = '#ifdef HS_HAND\ncentroid varying vec4 vHsHand;\n#endif\n';
 export const HAND_BODY = '\n#ifdef HS_HAND\nmaterial.diffuseColor = material.diffuseColor * (1.0 - vHsHand.a) + vHsHand.rgb;\n#endif\n';
-/** @param {string} call */
 /** hmTop: a corner goes along the line of sight, so it stays at the same place in the picture, but in front of the locks that lay over it */
 export const HAND_TOP = 'if (hmTop > 0.0 && !hsGone && !isOrthographic) gl_Position = projectionMatrix * vec4(mvPosition.xyz * (1.0 - hmTop * min(0.3, 0.2 * hsTall / length(mvPosition.xyz))), 1.0);';
+/** @param {string} call */
 export const handOut = (call) => `\n#ifdef HS_HAND\nvHsHand = ${call};\n${HAND_TOP}\n#endif\n`;
 
 /** nothing by hand; every head without colours shares it */

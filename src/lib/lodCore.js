@@ -116,8 +116,8 @@ export function pickLevel(distance, radius, edges, bias, current, hysteresis) {
 // A RIGGED MESH (an animal) is judged by what one sees: its levels say how far their surface is from the full one, and one is
 // drawn from where that is a fraction of a pixel. So nothing pops, whatever the lens, the screen or the size of the animal.
 
-/** the share of its triangles each coarser skin keeps */
-export const SKIN_RATIOS = Object.freeze([0.5, 0.25, 0.12, 0.06]);
+/** the share of its triangles each coarser skin keeps. Not fewer: at half of the last one the light on a small animal changes by a step */
+export const SKIN_RATIOS = Object.freeze([0.5, 0.25, 0.12]);
 /** a rigged mesh gets levels from this many triangles on: eyes, lids, claws and whiskers are a mesh each */
 export const SKIN_MIN_TRIANGLES = 600;
 /** how many pixels a coarser skin may be off. Less than half: a bent joint is up to twice as far off as the pose it was made in */

@@ -10,7 +10,7 @@ import { THIN } from './hairLines.js';
 /** how deep the gaps between dry curls are: 1 as they are, 1.5 clearly darker */
 const CURL_DEPTH = 1;
 /** how much light from hair to hair a hair gets that no lamp reaches */
-const SHADE_FILL = 2.5;
+const SHADE_FILL = 1.8;
 
 /** @param {{ W: any, T: any }} o three/webgpu, three/tsl @param {Record<string, { value: any }>} u hairStrands.js uniforms
  * @param {boolean} [lines] for hairLines.js: the middle of each hair and its true width, not a ribbon a pixel wide

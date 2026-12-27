@@ -11,6 +11,8 @@ import { THIN } from './hairLines.js';
 const CURL_DEPTH = 1;
 /** how much light from hair to hair a hair gets that no lamp reaches */
 const SHADE_FILL = 1.8;
+/** ... and no more than this once it is multiplied by how bright the hair is: with 1.8 light hair had no shade left under a chin */
+const SHADE_MOST = 0.18;
 
 /** @param {{ W: any, T: any }} o three/webgpu, three/tsl @param {Record<string, { value: any }>} u hairStrands.js uniforms
  * @param {boolean} [lines] for hairLines.js: the middle of each hair and its true width, not a ribbon a pixel wide
@@ -180,10 +182,15 @@ export function strandNodes({ W, T }, u, lines = false) {
 		pull.mulAssign(float(1).sub(stubble.mul(0.7)));
 		pull.mulAssign(float(1).sub(float(1).sub(wet).mul(float(1).sub(firm)).mul(float(1).sub(smoothstep(0.3, 0.65, reach.div(tall)))).mul(0.4)));
 		pull.mulAssign(float(1).sub(smoothstep(0.7, 1, t).mul(0.45).mul(float(1).sub(wet)).mul(float(1).sub(firm)))); // dry, a lock opens again at its end
+		const long1 = smoothstep(0.3, 0.65, reach.div(tall)).toVar();
+		const veil = select(bed, soak.mul(long1).mul(float(1).sub(smoothstep(0.55, 1, t).mul(0.7))), 0).toVar(); // hairShader.js: soaked and long, the bed is a curtain behind the locks
+		pull.mulAssign(float(1).sub(veil.mul(0.9)));
 		const drawn = float(1).sub(soak.mul(drenched.mul(0.3).add(0.3)).mul(float(1).sub(snug)).mul(smoothstep(0.05, 0.4, t)).add(point.mul(mix(0.68, 0.95, fallen)).mul(t).mul(t)).mul(min(1, reach.mul(bent).div(max(length(off), 1e-5)))));
 		// short soaked hair is drawn in once, or it comes out on the other side of its lock (hairShader.js `bundle`)
 		const bundle = max(fallen, soak.mul(float(1).sub(smoothstep(0.3, 0.7, reach.div(tall))))).mul(thinned);
+		const apart = off.toVar();
 		off.mulAssign(mix(drawn, max(pull.add(float(1).sub(pull).mul(float(1).sub(smoothstep(0, 1, t)))), float(1).sub(reach.mul(bent).div(max(length(off), 1e-5)))), bundle));
+		off.assign(mix(off, apart, veil));
 		const p = start.add(way0).add(off).add(toLock.mul(pull)).add(up.mul(puff).mul(float(1).sub(exp(t.mul(-5)))).mul(float(1).sub(t.mul(0.35)))).toVar();
 		// no two spikes stand alike
 		p.addAssign(M.mul(vec3(sin(rand.y.mul(91)), sin(rand.y.mul(57)).mul(0.4), cos(rand.y.mul(91)))).div(max(length(cell(last.add(1), row(guide.x))), 1e-5)).mul(reach).mul(0.36).mul(t).mul(t.mul(0.6).add(0.55)).mul(firm));
@@ -206,6 +213,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 		const bend1 = round1.add(own1.mul(split).mul(0.9)).mul(join).toVar();
 		const [cosTurn, sinTurn] = [cos(bend1).toVar(), sin(bend1).toVar()];
 		over.mulAssign(float(1).sub(split));
+		join.mulAssign(float(1).sub(veil));
 		join.mulAssign(min(1, reach.mul(select(thread.greaterThan(2.5), mix(0.3, 0.15, wet), mix(0.3, 0.6, fallen).add(swept.mul(0.3)))).div(max(length(over), 1e-5))));
 		p.addAssign(over.mul(join).add(up.mul(length(over)).mul(0.3).mul(join).mul(float(1).sub(smoothstep(0.45, 0.8, t).mul(0.9)))));
 		const at0 = p.xz.sub(round.xz).toVar();
@@ -318,7 +326,8 @@ export function strandNodes({ W, T }, u, lines = false) {
 		const unlost = float(1).sub(smoothstep(rand.z.mul(0.7), rand.z.mul(0.7).add(0.3), speck)).mul(float(1).sub(smoothstep(rand.z.mul(0.75), rand.z.mul(0.75).add(0.25), tone)))
 			.mul(select(fine, select(less.lessThanEqual(0).and(rand.z.greaterThan(0.1)), float(1).sub(swept), 1), select(fract(rand.z.mul(7).add(rand.x)).lessThan(hem.mul(0.45)).or(fine.not().and(fract(rand.x.mul(13.7).add(rand.z.mul(5.3))).lessThan(crops.mul(select(bed, 0.6, 0.55)).mul(float(1).sub(behind.mul(max(smoothstep(0.05, 0.35, less), sin(guide4.w.mul(3.14159)).mul(0.6)))))))), 0, 1))).toVar(); // (fewer hairs at a soaked forehead, hairShader.js)
 		width.assign(max(width, pixel.mul(select(fine, less.mul(0.4).add(0.8), wet.mul(curls).mul(0.4).add(0.8)))).mul(stay).mul(unlost).mul(select(select(fine, rand.z.greaterThan(glint.mul(0.1)), loose), float(1).sub(smoothstep(0.3, 0.8, wet).mul(select(fine.and(less.lessThanEqual(0)), max(curls, float(1).sub(glint)), curls))), 1))); // (hairShader.js: strays of soaked curls)
-		const taper = float(1).sub(smoothstep(ends.mul(float(1).sub(cut.x).sub(wet.mul(mix(0.12, 0.35, max(fallen, swept.mul(clipped)))))), ends, t).mul(0.9));
+		const early = select(fine, 0, float(1).sub(firm).mul(float(1).sub(wet)).mul(long1).mul(0.25)); // hairShader.js: dry and long they narrow sooner
+		const taper = float(1).sub(smoothstep(ends.mul(float(1).sub(cut.x).sub(early).sub(wet.mul(mix(0.12, 0.35, max(fallen, swept.mul(clipped)))))), ends, t).mul(0.9));
 		const rise = smoothstep(0, min(rand.y.mul(0.12).add(0.03), reach.div(tall).mul(0.35)).mul(float(1).sub(max(atLine, clipped).mul(0.75))), t.mul(reach).div(tall)).toVar(); // it comes up thin and dark
 		const out1st = smoothstep(0.4, 0.75, dot(normalize(p.sub(round.xyz)), normalize(toEye)).abs()).toVar();
 		const slim = float(1).sub(stray.mul(max(out1st, smoothstep(0.55, 1, t).mul(0.55)).mul(smoothstep(0.25, 0.5, t)))).toVar();
@@ -564,7 +573,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 			if (lines) reflectedLight.indirectDiffuse.addAssign(paint.mul(tintOf()).mul(irradiance).mul(1 / Math.PI).mul(max(0, float(0.35).sub(dim()))));
 			// In the head's own shadow, behind a neck, no lamp comes and the count above does not know it as deep: it was a black hole.
 			// There, and only there, light from hair to hair in the hair's plain colour. For lines and strips alike.
-			if (got) reflectedLight.indirectDiffuse.addAssign(paint.mul(irradiance).mul(SHADE_FILL / Math.PI).mul(float(1).sub(smoothstep(0.1, 1, dot(got, vec3(0.3, 0.59, 0.11)).div(max(dot(irradiance, vec3(0.3, 0.59, 0.11)), 1e-4))))));
+			if (got) reflectedLight.indirectDiffuse.addAssign(paint.mul(irradiance).mul(clamp(float(SHADE_MOST).div(dot(paint, vec3(0.3, 0.59, 0.11)).add(1e-3)), 0, SHADE_FILL)).mul(1 / Math.PI).mul(float(1).sub(smoothstep(0.1, 1, dot(got, vec3(0.3, 0.59, 0.11)).div(max(dot(irradiance, vec3(0.3, 0.59, 0.11)), 1e-4))))));
 			// light from all round that went through spikes on its way comes out golden brown: with the bare hair colour, only darker, blond shade is olive.
 			// For lines and strips alike, or a head changes colour as it comes near. Less taken from the blue, or it is amber.
 			const lost = float(1).sub(dim()).toVar();

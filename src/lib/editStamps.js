@@ -244,6 +244,55 @@ export function changedByPeer(from, roots, since, sent) {
 		.map((root) => root.uuid);
 }
 
+/** What `from` removed since (at most `max`): told to a peer that may have been given it again after the removal passed it by.
+ * @param {string} from @param {number} since @param {number} [max] @returns {string[]} */
+export function removedByPeer(from, since, max = 256) {
+	const out = [];
+	for (const [id, s] of gone) if (s.from === from && s.at >= since && out.push(id) >= max) break;
+	return out;
+}
+
+/** how many people a guest is answered about */
+export const MISSED_PEOPLE = 64;
+/** how many parts (objects with everything in them) one guest is sent again in all: its limit for a host's edits is 600 in two minutes */
+export const MISSED_PARTS = 400;
+/** how many asks one guest is answered: three for each of those people, and a few */
+export const MISSED_ASKS_MAX = 200;
+
+/** @typedef {{since: number, sent: Map<string, Map<string, number>>, told: Set<string>, asks: number, parts: number}} MissedRow one guest we
+ * answered: from when on it may have missed something, what was sent again since (peer -> object -> parts), the removals it was told */
+/** @param {number} since @returns {MissedRow} */
+export const missedRow = (since) => ({ since, sent: new Map(), told: new Set(), asks: 0, parts: 0 });
+
+/**
+ * One ask of a guest about `from`'s work (sessionHandshake.js sendMissed): the removals are told, the objects sent.
+ * An object that would pass the guest's limit, or that did not leave, is not counted as sent: a later ask may bring it.
+ * @param {MissedRow} row @param {string} from @param {{uuid: string, ids: string[]}[]} roots @param {number} since
+ * @param {(uuid: string) => boolean} heal sends one object, true when it left @param {(uuid: string) => void} tell says one removal
+ * @returns {number} how many objects were sent
+ */
+export function missedFor(row, from, roots, since, heal, tell) {
+	if (++row.asks > MISSED_ASKS_MAX) return 0;
+	const sent = row.sent.get(from) ?? new Map();
+	const again = changedByPeer(from, roots, since, sent);
+	if (again.length && !row.sent.has(from)) {
+		if (row.sent.size >= MISSED_PEOPLE) return 0;
+		row.sent.set(from, sent);
+	}
+	for (const uuid of removedByPeer(from, since)) {
+		if (row.told.has(uuid) || row.told.size >= 4 * MISSED_PARTS) continue;
+		row.told.add(uuid);
+		tell(uuid);
+	}
+	return again.filter((uuid) => {
+		const parts = roots.find((r) => r.uuid === uuid)?.ids.length ?? 1;
+		const ok = row.parts + parts <= MISSED_PARTS && heal(uuid);
+		if (ok) row.parts += parts;
+		else sent.delete(uuid);
+		return ok;
+	}).length;
+}
+
 /** @returns {number} session time the scene on screen was put there (the last clear), -Infinity before any */
 export const stampsClearedAt = () => clearedAt;
 

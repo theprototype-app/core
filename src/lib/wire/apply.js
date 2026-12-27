@@ -815,7 +815,7 @@ export const APPLY = {
 		});
 	},
 	getmissed(self, conn, data, dispatch) {
-		if (!privacySplit(conn.peer) && sameRoomOrUnknown(conn.peer)) sendMissed(conn, data.from);
+		if (!privacySplit(conn.peer) && sameRoomOrUnknown(conn.peer)) sendMissed(self.connections[conn.peer] ?? conn, data.from); // (the link we keep for them, not the one it came in on)
 	},
 	objectfile(self, conn, data, dispatch) {
 		applyObjectFile(data, { inbound: true });

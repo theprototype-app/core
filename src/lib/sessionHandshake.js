@@ -18,8 +18,9 @@ import { mergeOnConnect, pendingConnectDecision, sessionHost } from './connectio
 import { waitForSceneName, modalClosed } from './peerApproval';
 import { embedRestore } from './embedHook.js';
 import { sendObjects, healObjectTo } from './commandsHandler.svelte';
-import { healVerdict, ownChangedSince, changedByPeer } from './editStamps';
+import { healVerdict, ownChangedSince, missedFor, missedRow } from './editStamps';
 import { sessionNow } from './sessionClock';
+import { sendToPeer } from './wire/send.js';
 import { nameOf } from './lockControl';
 import { showChoice } from './confirmDialog';
 // 36-community (C4): the scene's permanent game id rides session.json; a load takes it from the file
@@ -108,31 +109,32 @@ export function registerWorldStatePush(fn) {
 const LANDING_MS = 5000;
 /** no ask reaches further back: a link between two guests that comes back after an hour is not a join */
 const MISSED_MS = 180000;
-/** how many people a guest is answered about */
-const MISSED_PEOPLE = 64;
-/** who got our objects: from when on they may have missed something, and what was sent again since (peer -> object -> parts)
- * @type {Map<string, {since: number, sent: Map<string, Map<string, number>>}>} */
+/** who got our objects: what each may have missed, from when on (editStamps.js missedRow) @type {Map<string, import('./editStamps').MissedRow>} */
 const answered = new Map();
-/** @param {string} peerId */
-export const forgetAnswered = (peerId) => void answered.delete(peerId);
+/** @param {string} [peerId] nobody: we left the session */
+export const forgetAnswered = (peerId) => void (peerId === undefined ? answered.clear() : answered.delete(peerId));
 
 /**
  * WHAT A NEW GUEST MISSED OF A THIRD PERSON'S WORK (`getmissed`). It gets the scene from us alone, and its links to the
  * others open a little later: what one of them (a person, or an agent, which answers no full-state ask at all) sent in
  * between reached us and not the guest, for good: an agent's model whose meshes leave after its root stayed an empty
  * object there. So the guest asks us once that link works. Plain creates, never `override`: what it holds is left alone.
+ * What that person REMOVED since is told as well: the removal may have reached the guest before our copy did.
+ * Nobody is answered while our question about them is open; how much one guest gets: editStamps.js missedFor.
  * @param {any} conn the guest's link @param {string} from whose work @returns {number} how many objects were sent
  */
 export function sendMissed(conn, from) {
 	const row = answered.get(conn.peer);
-	if (!row || from === conn.peer) return 0;
-	const sent = row.sent.get(from) ?? new Map();
-	const again = changedByPeer(from, rootsWithIds(get(objectsGroup)), Math.max(row.since, sessionNow() - MISSED_MS), sent);
-	if (again.length && !row.sent.has(from)) {
-		if (row.sent.size >= MISSED_PEOPLE) return 0;
-		row.sent.set(from, sent);
-	}
-	return again.filter((uuid) => healObjectTo(conn, uuid, false)).length;
+	if (!row || from === conn.peer || gateHolds(conn.peer)) return 0;
+	const me = String(/** @type {any} */ (get(peers))?.peer?.id ?? '');
+	return missedFor(
+		row,
+		from,
+		rootsWithIds(get(objectsGroup)),
+		Math.max(row.since, sessionNow() - MISSED_MS),
+		(uuid) => healObjectTo(conn, uuid, false),
+		(uuid) => void sendToPeer(conn, { type: 'delete', uuid, peerId: me })
+	);
 }
 
 /**
@@ -151,7 +153,7 @@ function replyTo(kind, sender, opts = {}) {
 		} catch {
 			/* a look that failed to send must never cost the objects */
 		}
-		answered.set(sender, { since: sessionNow() - LANDING_MS, sent: new Map() });
+		answered.set(sender, missedRow(sessionNow() - LANDING_MS));
 		sendObjectsTo(sender, undefined, opts);
 	} else replyNodes(sender);
 }

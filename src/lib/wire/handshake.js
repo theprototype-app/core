@@ -178,7 +178,8 @@ const missedAsked = new WeakSet();
  */
 export function askMissed(self, conn) {
 	const host = get(sessionHost);
-	if (!host || host === conn.peer || missedAsked.has(conn)) return;
+	// a host from before 2.10.1 does not know the ask (it would count it as a failing message): not asked
+	if (!host || host === conn.peer || missedAsked.has(conn) || !peerHas(host, 'getmissed')) return;
 	missedAsked.add(conn);
 	for (const ms of MISSED_ASKS)
 		setTimeout(() => {

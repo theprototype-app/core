@@ -1,7 +1,7 @@
 // reconnect keeps the newest copy: the stamps a page keeps of each object's last change and removal, what a heal's
 // ask says, and the answering side's verdict (which objects are left out of the reply, which are removed here).
 import { describe, it, expect, beforeEach } from 'vitest';
-import { noteEditMessage, editedAt, goneAt, knownForAsk, healVerdict, clearEditStamps, changedByPeer, markHealRemoval, isHealRemoval, STAMPS_KEPT, KNOWN_SENT } from '../../src/lib/editStamps';
+import { noteEditMessage, editedAt, goneAt, knownForAsk, healVerdict, clearEditStamps, changedByPeer, removedByPeer, markHealRemoval, isHealRemoval, STAMPS_KEPT, KNOWN_SENT } from '../../src/lib/editStamps';
 import { validateWireMessage } from '../../src/lib/wireValidate';
 import { emptyHostRefusal } from '../../src/lib/hostSave';
 
@@ -10,6 +10,17 @@ const root = (/** @type {string} */ uuid, /** @type {string[]} */ parts = []) =>
 
 describe('editStamps', () => {
 	beforeEach(() => clearEditStamps());
+
+	it('removedByPeer: what one person removed since, never more than asked for', () => {
+		const holds = () => true;
+		noteEditMessage({ type: 'delete', uuid: 'early' }, 100, { from: 'maker', holds });
+		noteEditMessage({ type: 'delete', uuid: 'x' }, 210, { from: 'maker', holds });
+		noteEditMessage({ type: 'delete', uuid: 'y' }, 220, { from: 'maker', holds });
+		noteEditMessage({ type: 'delete', uuid: 'z' }, 230, { from: 'somebody', holds });
+		expect(removedByPeer('maker', 200)).toEqual(['x', 'y']);
+		expect(removedByPeer('maker', 200, 1)).toEqual(['x']);
+		expect(removedByPeer('nobody', 0)).toEqual([]);
+	});
 
 	it('stamps an edit, a removal and a create, and a later stamp never goes back', () => {
 		noteEditMessage(move('a'), 100);

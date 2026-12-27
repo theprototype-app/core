@@ -1281,6 +1281,12 @@ void hsStrand() {
 		vec3 way = M * aLock.xyz;
 		way -= up * dot(way, up) * (aRoot.w > 0.0 ? 0.8 : 0.5) * hsWet; // wet, beside a parting they lie down, but not flat: that was dashes on the skin
 		way = mix(way, normalize(hsCell(min(HS_SECOND, last), hsGuide.x) - hsCell(0, hsGuide.x) + up * 1e-6) * length(way), (hsThread > 2.5 ? 0.85 : 0.55) * swept * min(1.0, 2.0 * aRoot.w)); // (the way the hair over them runs)
+#ifndef HS_APART
+		// a computer has more of them, and thicker: standing they were bristles in the air from the side. They lie along the hair over them, each at a small angle of its own
+		vec3 with1 = hsCell(min(HS_SECOND, last), hsGuide.x) - hsCell(0, hsGuide.x);
+		with1 = normalize(with1 - up * dot(with1, up) + T * 1e-4);
+		way = mix(way, normalize(with1 + normalize(cross(up, with1) + vec3(1e-6)) * (fract(aRand.x * 23.1 + aRand.y * 5.7) - 0.5) * 0.9 + up * 0.12) * length(way), (1.0 - firm) * (1.0 - min(1.0, 2.0 * aRoot.w)));
+#endif
 #ifdef HS_SLEEK
 		vec3 run = M * -hsUpward; // combed down the head, all one way: by their guides' ways they crossed
 		run = normalize(run - up * dot(run, up) + T * 1e-6);
@@ -1290,6 +1296,9 @@ void hsStrand() {
 		way *= 1.0 + swept * min(1.0, 2.0 * aRoot.w) * mix(1.1, 4.0, fallen); // soaked, a nape's short hairs lie down, and all of their length is seen
 		float size = length(way);
 		vec3 bend = (normalize(hsCell(min(HS_SECOND, last), hsGuide.x) - hsCell(0, hsGuide.x) + up * 1e-6) * 0.6 - up * 0.3) * size;
+#ifndef HS_APART
+		bend -= up * max(0.0, dot(bend, up)) * (1.0 - firm) * (1.0 - min(1.0, 2.0 * aRoot.w)); // (its guide leaves the skin outward: bent that way it was a bristle in the air)
+#endif
 		HS_S(bend = mix(bend, (run * 0.25 - up * 0.12) * size, sleek);)
 		p = hsCell(0, hsGuide.x) + M * aRoot.xyz HS_S(+ run * hsTall * sleek * (0.13 * aGuide.w * aRand.z * aRand.x - 0.07 * (1.0 - smoothstep(0.0, 0.35, aGuide.w)) * aRand.y)) + way * t + bend * t * t;
 		vec3 near = M * aRoot.xyz;

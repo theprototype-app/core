@@ -766,11 +766,14 @@ describe('the strands', () => {
 		const blend = g.attributes.aBlend.array;
 		const way = g.attributes.aLock.array;
 		for (let i = p.strands; i < p.strands + p.fine; i++) {
-			expect(blend[i * 3 + 2]).toBe(-1); // what the shader knows them by
+			expect([-1, -2]).toContain(blend[i * 3 + 2]); // what the shader knows them by; -2: only in a computer's normal view
 			const long = Math.hypot(way[i * 4], way[i * 4 + 1], way[i * 4 + 2]);
 			expect(long).toBeGreaterThan(0.03);
 			expect(long).toBeLessThan(0.46); // a few per cent of a head 2 high, up to two and a half times that in the wedge between hairline and parting
 		}
+		const more = Array.from({ length: p.fine }, (_, i) => blend[(p.strands + i) * 3 + 2]).filter((z) => z === -2).length;
+		expect(more / p.fine).toBeGreaterThan(0.4); // the Cinematic view draws about as many as before
+		expect(more / p.fine).toBeLessThan(0.8);
 		for (let i = 0; i < p.strands; i++) expect(blend[i * 3 + 2]).toBeGreaterThanOrEqual(0);
 		// some stand on bare skin and some in under the hair: only the first give up colour to the skin
 		const fineAt = [...blend.subarray(p.strands * 3, (p.strands + p.fine) * 3)];

@@ -165,7 +165,7 @@ describe('long hair in the Cinematic view', () => {
 				const text = built(many, lines), got = text.match(gate)?.[1];
 				expect(got).toBeTruthy();
 				expect(text.match(new RegExp(`\\b${got} = `, 'g')).length).toBe(many); // one line a lamp
-				expect(text).toMatch(/clamp\( \( 0\.18 \/ .{1,160}0\.0, 1\.8 \)/); // light hair gets less: it keeps its shade under a chin
+				expect(text).toMatch(/clamp\( \( 0\.14 \/ .{1,160}0\.0, 1\.4 \)/); // light hair gets less: it keeps its shade under a chin
 			}
 		}
 	});

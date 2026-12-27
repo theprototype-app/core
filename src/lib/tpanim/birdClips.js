@@ -448,8 +448,8 @@ function fly(M, time) {
 function soar(M, s) {
 	const loc = {};
 	// it leans into a turn, holds it for a while, then goes over to the other side
-	const w = sin(TAU * s / 4), roll = 0.09 * sin((Math.PI / 2) * sin((Math.PI / 2) * w));
-	SIDE.forEach((sd, i) => { const lift = (i ? -1 : 1) * roll * 0.6; wing(loc, sd, M, { raise: 0.16 + lift, raise2: -0.06, raise3: -0.16 + 0.02 * sin(TAU * s / 2 + i), raise4: -0.04, sweep: 0.06, twist3: 0.03 * sin(TAU * s / 2 + i * 2) }); });
+	const w = sin(TAU * s / 4), roll = 0.2 * sin((Math.PI / 2) * sin((Math.PI / 2) * w));
+	SIDE.forEach((sd, i) => { const lift = (i ? -1 : 1) * roll * 0.25; wing(loc, sd, M, { raise: 0.16 + lift, raise2: -0.06, raise3: -0.16 + 0.02 * sin(TAU * s / 2 + i), raise4: -0.04, sweep: 0.06, twist3: 0.03 * sin(TAU * s / 2 + i * 2) }); });
 	tuck(loc);
 	head(loc, M, { yaw: 0.25 * sin(TAU * s / 4 + 1), roll: -roll });
 	tail(loc, M, 0.03 * sin(TAU * s / 2), -0.14 * sin(TAU * s / 4 - 0.5));

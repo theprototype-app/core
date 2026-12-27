@@ -693,7 +693,8 @@ const STRAND_BODY = /* glsl */ `
 	hrGloss = 1.5 * hrA.x * (1.0 + 0.4 * vary * (vHsR.z * 2.0 - 1.0)) * (1.0 + 0.45 * hrWet) + 0.2 * hrWet;
 	hrGloss *= mix(1.0, smoothstep(0.0, 0.3, along), 0.7 * hrWet); // no glitter where soaked locks set in
 #if defined( TP_HAIR_COUNT ) && ! defined( HS_PLAIN ) && ! defined( HS_APART )
-	hrGloss *= 1.0 + 0.75 * (1.0 - hrWet); // measured: a third more contrast
+	hrWide *= 1.0 + 0.5 * (1.0 - hrWet); // dry, the band is wider and runs out softly (hsEased)
+	hrGloss *= 1.0 + 0.95 * (1.0 - hrWet); // measured: a third more contrast (0.75 while the band was narrow)
 #endif
 	// soaked, thin glints on single hairs, not a white sheet
 	#ifdef TP_HAIR_COUNT
@@ -1593,6 +1594,11 @@ void hsStrand() {
 	}
 	// near its root a hair lies flatter than it is drawn wide: half of it would be under the skin, and dashes left of it
 	hsP = p + side * position.x * width + up * width * 0.55 * (1.0 - smoothstep(0.1, 0.4, t) * (1.0 - stubble));
+#if ! defined( HS_APART ) && defined( HS_SEEN )
+	// (in the picture, not in its shadow) dry, the wide lowest hairs only fill the gaps: a little further from the eye, on the very same spot of the picture, the fine ones win
+	// from the root on. Level with them they came through where the hair bends down, as blunt dashes
+	if (bed) hsP -= toEye / far * 0.06 * hsTall * (1.0 - firm) * (1.0 - clipped) * (1.0 - hsWet) * smoothstep(0.02, 0.1, t);
+#endif
 #ifdef HS_APART
 	// two flat ones side by side go through each other straight across, and the one that comes out had a square end: each turned a little its own way, it comes out as a long point
 	if (!fine) hsP += toEye / far * position.x * width * blade * 2.4 * (fract(aRand.y * 37.1 + aRand.z * 13.3) - 0.5);
@@ -1717,10 +1723,10 @@ const pastTheHair = () => {
  * height, and the narrow shine stopped there in one ragged line. Dry, the shine goes by the way over a longer stretch, and each lock looks a little
  * further up or down than the next: the band runs out softly, at another height lock by lock. The waves of the hair stay */
 const EASED = /* glsl */ `
-#define HS_EASE_ROWS 3
+#define HS_EASE_ROWS 5
 vec3 hsEased(vec3 T) {
 	if (hsGone || aBlend.z < -0.5 || hsWet > 0.99) return T;
-	int last = int(hsView.y + 0.5), k = clamp(hsAtRow, 1, last - 1), c = clamp(k + int(floor(aRand.y * 5.0)) - 2, 1, last - 1);
+	int last = int(hsView.y + 0.5), k = clamp(hsAtRow, 1, last - 1), c = clamp(k + int(floor(aRand.y * 3.0)) - 1, 1, last - 1);
 	vec3 here = hsCell(k + 1, hsGuide.x) - hsCell(k - 1, hsGuide.x), wide = hsCell(min(c + HS_EASE_ROWS, last), hsGuide.x) - hsCell(max(c - HS_EASE_ROWS, 0), hsGuide.x);
 	return normalize(T + (normalize(wide + vec3(1e-6)) - normalize(here + vec3(1e-6))) * (1.0 - hsWet));
 }
@@ -1735,7 +1741,7 @@ vec3 hsEased(vec3 T) {
 export function strandVertex(source, lit, body = STRAND_VERTEX, fringe = false, dry = false, sleek = false, few = false) {
 	const counted = lit && body === STRAND_VERTEX, eased = counted && !few && !dry;
 	// hsF (how much of a hair is the skin under it) stays 0 for a body that does not set it (fur)
-	const vary = (sleek ? '#define HS_SLEEK\n' + (few ? '#define HS_FEW\n' : '') : '') + (few ? '#define HS_APART\n' : '') + (dry ? DRY_VARY + 'centroid varying vec4 vHsK;\n#define HS_ROUND\n' : (lit ? 'centroid varying vec3 vHsT;\ncentroid varying vec3 vHsN;\ncentroid varying vec4 vHsK;\ncentroid varying vec4 vHsR;\ncentroid varying float vHsF;\n' : '') + (counted ? '#define HS_ROUND\ncentroid varying vec4 vHsL;\ncentroid varying float vHsSky;\n' : '')) + 'float hsF = 0.0;\n' + (fringe ? '#define HS_FRINGE\ncentroid varying float vHsC;\n' : '');
+	const vary = (lit ? '#define HS_SEEN\n' : '') + (sleek ? '#define HS_SLEEK\n' + (few ? '#define HS_FEW\n' : '') : '') + (few ? '#define HS_APART\n' : '') + (dry ? DRY_VARY + 'centroid varying vec4 vHsK;\n#define HS_ROUND\n' : (lit ? 'centroid varying vec3 vHsT;\ncentroid varying vec3 vHsN;\ncentroid varying vec4 vHsK;\ncentroid varying vec4 vHsR;\ncentroid varying float vHsF;\n' : '') + (counted ? '#define HS_ROUND\ncentroid varying vec4 vHsL;\ncentroid varying float vHsSky;\n' : '')) + 'float hsF = 0.0;\n' + (fringe ? '#define HS_FRINGE\ncentroid varying float vHsC;\n' : '');
 	let s = source.replace('#include <common>', () => '#include <common>\n' + vary + (counted ? HAND_VARY + COUNT_VERTEX : '') + body + (eased ? EASED : '') + (counted ? MAP_READ + MAP_STRAND : '')).replace('#include <begin_vertex>', 'vec3 transformed = hsP;');
 	if (lit)
 		s = s

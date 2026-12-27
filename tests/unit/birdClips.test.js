@@ -53,6 +53,7 @@ describe('a bird that fits', () => {
 
 describe('the folded wing', () => {
 	const at = (P, n) => P[row(n)], H = made.clips && fit.M.H;
+	const still = posed(rows, { tracks: [] }, 0).P, rest = (n) => still[row(n)].z;
 	const side = (Q, n) => new Vector3(0, 1, 0).applyQuaternion(Q[row(n)]), back = (Q, n) => new Vector3(-1, 0, 0).applyQuaternion(Q[row(n)]);
 	it('lies with its top side out and its back edge low, wrist at the breast, the hand back over the tail, both sides alike', () => {
 		for (const n of ['Idle', 'Walk', 'Run', 'Peck']) {
@@ -64,9 +65,22 @@ describe('the folded wing', () => {
 				expect(at(P, 'WingHand' + s).x).toBeGreaterThan(at(P, 'WingLower' + s).x + 0.05);
 				expect(at(P, 'WingTip' + s).x).toBeLessThan(at(P, 'WingHand' + s).x - 0.1);
 				expect(at(P, 'WingTip' + s).y).toBeGreaterThan(at(P, 'Tail1').y);
+				// the hand lies flat over the rump, its own top side up: on edge it stands above the back like a sail
+				expect(side(Q, 'WingHand' + s).y).toBeGreaterThan(0.8);
 			}
 			expect(Math.abs(at(P, 'WingHandL').y - at(P, 'WingHandR').y)).toBeLessThan(0.03 * H + (n === 'Idle' || n === 'Peck' ? 0 : 0.05 * H));
 		}
+	});
+	it('shuts like a Z on the way: the hand passes behind the wrist, never round the front of the breast or under the belly', () => {
+		for (const n of ['TakeOff', 'Land']) { const c = clip(n); for (let i = 0; i < c.tracks[0].times.length; i++) {
+			const { P } = posed(rows, c, i), belly = at(P, 'Hips').y - 0.3 * H;
+			for (const s of ['L', 'R']) {
+				const out = Math.abs(at(P, 'WingTip' + s).z - at(P, 'Hips').z), near = out < 0.45 * Math.abs(rest('WingTip' + s) - rest('Hips'));
+				if (!near) continue; // spread or half spread: free to go where the beat takes it
+				expect(at(P, 'WingTip' + s).x, n + ' ' + i + s).toBeLessThan(at(P, 'Chest').x + 0.03);
+				expect(at(P, 'WingTip' + s).y, n + ' ' + i + s).toBeGreaterThan(belly);
+			}
+		} }
 	});
 	it('no part of it goes through the body, in any picture of a clip on the ground or on the way to it', () => {
 		// the trunk as a thick line from the hips to the neck's base: the joints of the wing past the shoulder stay outside of it
@@ -81,6 +95,16 @@ describe('the folded wing', () => {
 });
 
 describe('how it moves', () => {
+	it('walking, the head stands still over the ground for more than half of a step, at one height, then moves on', () => {
+		const c = clip('Walk'), n = c.tracks[0].times.length - 1, p = Array.from({ length: n + 1 }, (_, i) => posed(rows, c, i).P), x = (i, b) => p[i][row(b)].x;
+		// the ground goes by as fast as a foot that is down goes back
+		let ground = 0;
+		for (let i = 0; i < n; i++) ground = Math.max(ground, x(i, 'LegToeL') - x(i + 1, 'LegToeL'));
+		const over = Array.from({ length: n }, (_, i) => x(i + 1, 'Head') - x(i, 'Head') + ground), y = p.map((q) => q[row('Head')].y);
+		expect(over.filter((d) => Math.abs(d) < 0.25 * ground).length / n).toBeGreaterThan(0.5);
+		expect(Math.max(...over)).toBeGreaterThan(2 * ground);
+		expect(Math.max(...y) - Math.min(...y)).toBeLessThan(0.1 * fit.M.H);
+	});
 	it('a loop ends where it began', () => {
 		for (const n of ['Idle', 'Walk', 'Run', 'Fly', 'Glide']) {
 			const c = clip(n), last = c.tracks[0].times.length - 1, a = posed(rows, c, 0), b = posed(rows, c, last);

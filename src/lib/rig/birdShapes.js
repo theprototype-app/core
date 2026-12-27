@@ -31,11 +31,11 @@ const NX = 140,
 /** the span of the gull the lengths below were tuned on, in cm: another bird's are as long for its size */
 const SPAN = 150;
 /** cm over the body's surface */
-const LAYER = { base: 0.35, step: 0.22, left: 0.18, under: -1.3 };
+const LAYER = { base: 0.35, step: 0.22, left: 0.18, under: -1.3, tips: 0.5 };
 /** how far up the inner edge of each part goes under the back's feathers: [share of the shut wing from its tip, degrees from the back] */
 const INNER = {
 	F: [[0, 90], [0.3, 30], [0.6, 20], [0.8, 14], [0.9, 24], [0.99, 60]],
-	H: [[0, 2], [0.1, -8], [0.5, -8], [0.7, 30], [0.9, 60]]
+	H: [[0, -30], [0.1, -40], [0.35, -30], [0.5, -8], [0.7, 30], [0.9, 60]]
 };
 /** and how low its lower edge may hang, the same way: joints a little off lay the arm inside the body, where the angles run away */
 const LOWEST = [[0, 60], [0.3, 78], [0.5, 92], [0.65, 98], [0.9, 103], [1, 102]];
@@ -207,8 +207,9 @@ function layWings(b) {
 		const u = along(i);
 		const over = (LAYER.base + (LAYER.step * (F[i] + 2 * U[i])) / w + (side[i] < 0 ? LAYER.left : 0)) * smooth(w / 0.7);
 		h[i] = up[i] > 0 ? over : LAYER.under * smooth(w / 0.2); // the under side is never seen on a shut wing: below the skin
-		h[i] -= 3 * smooth(H[i] / 0.7) * ramp(u, 0.38, 0.5) * (1 - ramp(u, 0.66, 0.8)); // nor the part of the hand under the forearm
+		h[i] -= 3 * smooth(H[i] / 0.7) * ramp(u, 0.38, 0.5) * (1 - ramp(u, 0.74, 0.88)); // nor the part of the hand under the forearm, up to the wrist, or it comes through as the wing folds
 		h[i] -= 0.7 * ramp(x[i], x1 - 2 * cm, x1 - 0.4 * cm) * smooth(w / 0.5); // the breast lies a little over the front edge
+		if (up[i] > 0) h[i] += (LAYER.tips + (side[i] < 0 ? LAYER.tips : 0)) * smooth(H[i] / 0.7) * (1 - ramp(u, 0.3, 0.45)); // the tips cross over the tail, one on the other
 		h[i] *= cm;
 		X2[i] -= 3 * cm * smooth(H[i] / 0.8) * (1 - ramp(u, 0, 0.42)); // the tips reach further along the tail
 	}

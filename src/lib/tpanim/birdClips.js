@@ -156,6 +156,8 @@ function shut(J, tail, H) {
 		out[a] = { turn, tilt: qy(-turn).multiply(q) };
 		up = lies;
 	}
+	// the tail turns about its root, the tips about their knuckles, which lie further forward: at the same angle they would go through it
+	if (tip && tail.length) { const l = (far('WingHand', tip) * 0.58) / 0.42; out.follow = clamp((J[tail[0]].p.x - at.x + l) / l, 0.3, 1); }
 	return out;
 }
 /**
@@ -225,6 +227,12 @@ function resolve(fit, pose) {
 		world['LegToe' + s] = qz(f.toe ?? 0);
 	}
 	for (const n of order) T[n] = world[n] ?? (J[n].from ? T[J[n].from].clone().multiply(pose.loc?.[n] ?? new Quaternion()) : root.clone());
+	// the tips of shut wings go with the tail they lie on, or it comes up through them
+	const shutBy = M.tip && M.tail.length ? closedBy(fit, T) : 0;
+	if (shutBy > 0) {
+		const t = M.tail[0], wag = T[t].clone().multiply(T[J[t].from].clone().invert()), some = new Quaternion().slerp(wag, M.shut.follow * shutBy);
+		for (const s of SIDE) T['WingTip' + s].premultiply(some);
+	}
 	return { T, move, miss, fan: pose.fan ?? 1 };
 }
 

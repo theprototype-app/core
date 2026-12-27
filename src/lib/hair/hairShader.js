@@ -986,6 +986,7 @@ uniform vec4 hsCut; // how much of a hair's end thins out, the shortest of a loc
 uniform float hsWet;
 uniform float hsThread; // 1 = a soaked lock's shine is a smooth thread (crop, spikes, long), 0 = as a bob and curls have it
 vec3 hsP, hsT, hsN;
+int hsAtRow; // which of its guide's places this corner is at
 float hsLong; // how much of the line a hair takes: on a short lock the line is a dash
 float hsX; // where a hair lies across its lock
 float hsLockPx; // half its lock, in pixels
@@ -1076,6 +1077,7 @@ void hsStrand() {
 		t = pow(float(k) / hsView.y, hsCut.z);
 	}
 #endif
+	hsAtRow = k;
 	// the short fine hairs of a hairline and a parting: stiff, their own way in aLock, no guide to follow
 	bool fine = aBlend.z < -0.5;
 	float edge = fine ? 0.0 : min(1.0, aBlend.z), atLine = max(0.0, aBlend.z - 1.0); // over 1: how near a parting
@@ -1711,6 +1713,19 @@ const pastTheHair = () => {
 	return s;
 };
 
+/** The way of a hair that its shine goes by, on a computer. At the back of the crown the hair bends down within a few pixels, on every hair at the same
+ * height, and the narrow shine stopped there in one ragged line. Dry, the shine goes by the way over a longer stretch, and each lock looks a little
+ * further up or down than the next: the band runs out softly, at another height lock by lock. The waves of the hair stay */
+const EASED = /* glsl */ `
+#define HS_EASE_ROWS 3
+vec3 hsEased(vec3 T) {
+	if (hsGone || aBlend.z < -0.5 || hsWet > 0.99) return T;
+	int last = int(hsView.y + 0.5), k = clamp(hsAtRow, 1, last - 1), c = clamp(k + int(floor(aRand.y * 5.0)) - 2, 1, last - 1);
+	vec3 here = hsCell(k + 1, hsGuide.x) - hsCell(k - 1, hsGuide.x), wide = hsCell(min(c + HS_EASE_ROWS, last), hsGuide.x) - hsCell(max(c - HS_EASE_ROWS, 0), hsGuide.x);
+	return normalize(T + (normalize(wide + vec3(1e-6)) - normalize(here + vec3(1e-6))) * (1.0 - hsWet));
+}
+`;
+
 /** @param {string} source a physical (or depth) vertex shader @param {boolean} lit
  * @param {string} [body] how one hair bends (its own attributes and hsStrand()); fur has another one (fur/furShader.js)
  * @param {boolean} [fringe] the soft hairs drawn over the coat (hairFringe.js)
@@ -1718,14 +1733,14 @@ const pastTheHair = () => {
  * @param {boolean} [sleek] a crop: dry, its back lies down and fades into the nape
  * @param {boolean} [few] a phone's: soaked, a crop's nape is painted on the skin and its short hairs go */
 export function strandVertex(source, lit, body = STRAND_VERTEX, fringe = false, dry = false, sleek = false, few = false) {
-	const counted = lit && body === STRAND_VERTEX;
+	const counted = lit && body === STRAND_VERTEX, eased = counted && !few && !dry;
 	// hsF (how much of a hair is the skin under it) stays 0 for a body that does not set it (fur)
 	const vary = (sleek ? '#define HS_SLEEK\n' + (few ? '#define HS_FEW\n' : '') : '') + (few ? '#define HS_APART\n' : '') + (dry ? DRY_VARY + 'centroid varying vec4 vHsK;\n#define HS_ROUND\n' : (lit ? 'centroid varying vec3 vHsT;\ncentroid varying vec3 vHsN;\ncentroid varying vec4 vHsK;\ncentroid varying vec4 vHsR;\ncentroid varying float vHsF;\n' : '') + (counted ? '#define HS_ROUND\ncentroid varying vec4 vHsL;\ncentroid varying float vHsSky;\n' : '')) + 'float hsF = 0.0;\n' + (fringe ? '#define HS_FRINGE\ncentroid varying float vHsC;\n' : '');
-	let s = source.replace('#include <common>', () => '#include <common>\n' + vary + (counted ? HAND_VARY + COUNT_VERTEX : '') + body + (counted ? MAP_READ + MAP_STRAND : '')).replace('#include <begin_vertex>', 'vec3 transformed = hsP;');
+	let s = source.replace('#include <common>', () => '#include <common>\n' + vary + (counted ? HAND_VARY + COUNT_VERTEX : '') + body + (eased ? EASED : '') + (counted ? MAP_READ + MAP_STRAND : '')).replace('#include <begin_vertex>', 'vec3 transformed = hsP;');
 	if (lit)
 		s = s
 			.replace('#include <beginnormal_vertex>', 'hsStrand();\nvec3 objectNormal = hsN;')
-			.replace('#include <project_vertex>', '#include <project_vertex>\nif (hsGone) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);\nvHsT = (viewMatrix * vec4(hsT, 0.0)).xyz;\nvHsN = (viewMatrix * vec4(hsN, 0.0)).xyz;\nvHsK = hsK;\n' + (dry ? 'vHsP = vec4(aRand.xyz, hsLong);' : 'vHsR = aRand;') + '\nvHsF = hsF;' + (counted ? (dry ? '' : '\nvHsL = vec4(hsX, hsLong, hsLockPx, hsCarry);') + '\nhsCounted(hsP, hsN);\nvHsSky = hsSkyAt(hsP, normalize(hsT), normalize(hsN), hsK.x, aRand.y, abs(hsLong));' + handOut('hsHand(hsK.x, 1.0 - smoothstep(0.4, 0.75, abs(hsLong)), aBlend.z < -0.5 && aRoot.w <= 0.0)') : '') + (fringe ? '\nvHsC = hsC;' : ''))
+			.replace('#include <project_vertex>', '#include <project_vertex>\nif (hsGone) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);\nvHsT = (viewMatrix * vec4(' + (eased ? 'hsEased(hsT)' : 'hsT') + ', 0.0)).xyz;\nvHsN = (viewMatrix * vec4(hsN, 0.0)).xyz;\nvHsK = hsK;\n' + (dry ? 'vHsP = vec4(aRand.xyz, hsLong);' : 'vHsR = aRand;') + '\nvHsF = hsF;' + (counted ? (dry ? '' : '\nvHsL = vec4(hsX, hsLong, hsLockPx, hsCarry);') + '\nhsCounted(hsP, hsN);\nvHsSky = hsSkyAt(hsP, normalize(hsT), normalize(hsN), hsK.x, aRand.y, abs(hsLong));' + handOut('hsHand(hsK.x, 1.0 - smoothstep(0.4, 0.75, abs(hsLong)), aBlend.z < -0.5 && aRoot.w <= 0.0)') : '') + (fringe ? '\nvHsC = hsC;' : ''))
 			// a shadow is looked up a little off the head: hair would speckle itself, its own depth is hsK.z
 			.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n#if defined( USE_SHADOWMAP ) || NUM_SPOT_LIGHT_COORDS > 0\n\tworldPosition.xyz += normalize(hsN) * (hsForm.y + hsForm.x * 20.0);' + (body === STRAND_VERTEX ? ' // soaked, locks lie on each other: twice that\n\tworldPosition.xyz += normalize(hsN) * (hsForm.y + hsForm.x * 20.0) * hsWet;' : '') + '\n#endif');
 	else s = s.replace('void main() {', 'void main() {\n\thsStrand();').replace('#include <project_vertex>', '#include <project_vertex>\nif (hsGone) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);');

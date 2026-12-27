@@ -21,7 +21,7 @@ import { hairNumbers, HAIR_DEFAULTS } from '../hair/hairCore.js';
 import { reducedMotion } from '../motion.js';
 import { headFrame } from '../hair/hairStrands.js';
 import { REDUCED_LAYER } from '../overloadGuard.js';
-import { FUR_LEVELS, furAway, furGovernor, furPaint, furStart, layersAt } from './furCore.js';
+import { FUR_LEVELS, furAway, furGovernor, furPaint, furStart, layersSeen } from './furCore.js';
 import { cornersOf } from './furParts.js';
 import { areaOf, facing, groundMap } from './coatCore.js';
 import { basisOf, buffersIn, growShared } from './furGrow.js';
@@ -302,10 +302,11 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			fuSpan: { value: grown?.tuft ?? 1 },
 			fuBy: { value: grown?.by ?? 1 },
 			fuPush: { value: new THREE.Vector4() },
-			fuTime: { value: new THREE.Vector4(0, 1, grass ? 1 : 0, Math.max(1, shells)) },
+			fuTime: { value: new THREE.Vector4(0, 1, grass ? 1 : 0, 0) },
 			fuFall: { value: new THREE.Vector3(0, -1, 0) },
 			fuTip: { value: new THREE.Vector4() },
 			fuCell: { value: 1 },
+			fuHigh: { value: new THREE.Vector4(1, 1, 0, 0) }, // of the undercoat: how high its first layer stands, how much further the next
 			...(field ? { fuMap: { value: field.map }, fuArea: { value: field.where }, fuEye: { value: field.eye }, fuBase: { value: field.base } } : {}),
 			...(moved ? { fuMoved: { value: moved.texture } } : {}),
 			fuBones: { value: skinned ? mesh.skeleton.boneTexture : null },
@@ -444,6 +445,8 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		/** as it was before the film picture it draws now */
 		const start = { dt: 0, lag: new THREE.Vector3(), was: new THREE.Vector3() };
 		let shown = true;
+		/** metres of one unit of the coat's own space, and how many layers its undercoat drew last */
+		let [unit, seenLayers] = [1, shells];
 		const was = new THREE.Vector3();
 		const at = new THREE.Vector3();
 		/** the coat trails a body that moves: a soft spring on one push for all of it */
@@ -513,7 +516,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 				u.fuBones.value = mesh.skeleton.boneTexture;
 			}
 			moved?.follow(mesh.morphTargetInfluences);
-			const scale = pose();
+			const scale = (unit = pose());
 			at.copy(mid).applyMatrix4(whole);
 			if (!Number.isFinite(at.x + at.y + at.z) || !(scale > 1e-9)) return void (shown = false);
 			if (dt > 0 && dt < 0.25) {
@@ -593,8 +596,12 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 					if (seen && under && !field) under.w = (shells ? 0.5 * deep : long * 0.08 /* no undercoat: there it would be dark spots */) * Math.min(1, Math.max(0, (u.fuForm.value.x * u.hsView.value.x) / far / 12 - 0.15));
 				} else {
 					const high = camera.isOrthographicCamera ? 99 : (u.fuForm.value.x * u.hsView.value.x) / far;
-					u.fuTime.value.w = layersAt(high, shells, u.fuTime.value.w);
-					m.geometry.instanceCount = seen && high > 1.5 ? u.fuTime.value.w : 0;
+					// pixels are counted by how deep it is in the picture, not how far: at the edge of the view that is less
+					const ahead = camera.isOrthographicCamera ? 1 : -q3.copy(ball.center).applyMatrix4(camera.matrixWorldInverse).z - ball.radius;
+					const layers = layersSeen((u.fuCell.value * ahead) / (unit * u.hsView.value.x), high * u.hsForm.value.z, shells, seenLayers);
+					seenLayers = layers.count;
+					u.fuHigh.value.set(layers.first, layers.step, 0, 0);
+					m.geometry.instanceCount = seen && high > 1.5 ? layers.count : 0;
 					const range = ranges[skinLevelOf(mesh)] ?? ranges[0];
 					if (range) m.geometry.setDrawRange(range.start, range.count);
 				}
@@ -608,12 +615,12 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		drawnAsPrepared(parts, (camera) => {
 			const meshes = soft ? [...parts, soft.mesh] : parts;
 			const counts = meshes.map((m) => m.geometry.instanceCount);
-			const was = [u.hsView.value.x, u.hsView.value.w, u.hsForm.value.w, u.fuForm.value.x, u.fuSoft.value, drawn, u.fuDeep.value, under?.w, u.fuTime.value.w];
+			const was = [u.hsView.value.x, u.hsView.value.w, u.hsForm.value.w, u.fuForm.value.x, u.fuSoft.value, drawn, u.fuDeep.value, under?.w, u.fuHigh.value.x, u.fuHigh.value.y];
 			return () => {
 				meshes.forEach((m, i) => (m.geometry.instanceCount = counts[i]));
 				[u.hsView.value.x, u.hsView.value.w, u.hsForm.value.w, u.fuForm.value.x, u.fuSoft.value, drawn, u.fuDeep.value] = was;
 				if (under) under.w = was[7];
-				u.fuTime.value.w = was[8];
+				u.fuHigh.value.set(was[8], was[9], 0, 0);
 				field?.look(q3.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(m4.copy(whole).invert()));
 			};
 		});

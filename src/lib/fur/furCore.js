@@ -61,15 +61,24 @@ export function furAway(pixels, l) {
 }
 /** shorter than this the few hairs left are specks */
 const SPARSE = 0.25;
-/** How many layers an undercoat needs that is so many pixels high: two that are under half a pixel apart are one. Near it has all of them, where one less
- * would show as a step. It stays with what it had until that is clearly not right any more, or a breathing animal would go to and fro.
- * @param {number} pixels @param {number} most @param {number} had */
-export function layersAt(pixels, most, had) {
-	const want = Math.min(most, Math.max(LEAST_LAYERS, pixels / 0.4));
-	if (!(want < most)) return most;
-	return had <= most && Math.abs(want - had) < 0.75 ? had : Math.round(want);
+/** What a layer of the undercoat covers on average, by its height 0..1: where its dots are finer than a pixel it is there whole or not at all
+ * (furShader.js SHELL_DOT, cinematic/furCover.js) @param {number} h */
+const covers = (h) => (h <= 0.55 ? 1 : 0) * (0.95 - 0.83 * h);
+/** From how many dots a pixel on that is so in every pixel. It begins at 0.8; a stretched skin has fewer than one thinks */
+const FINE = 1.2;
+/** Which layers of an undercoat one can see: `count` of them, the first at height `first`, the next ones `step` further. Near, all of them. Where the dots are finer
+ * than a pixel, only the highest that covers more than half is seen: those above draw nothing, those below lie under it. It stays at ITS height, or the coat would get
+ * darker and lighter as one walks away: how light it is goes by the height. Of those below there is one a pixel, for the edges.
+ * @param {number} dots cells of the pattern a pixel, at least @param {number} pixels how high the undercoat is @param {number} most @param {number} had the count before
+ * @returns {{ count: number, first: number, step: number }} */
+export function layersSeen(dots, pixels, most, had) {
+	let top = most;
+	while (top > 1 && !(covers(top / most) > 0.5)) top--;
+	if (!(dots >= FINE)) return { count: most, first: 1 / most, step: 1 / most };
+	const want = Math.min(top, Math.max(2, (pixels * top) / most));
+	const count = had <= top && had >= Math.min(2, top) && Math.abs(want - had) < 0.75 ? had : Math.round(want);
+	return { count, first: top / most, step: -top / most / count };
 }
-const LEAST_LAYERS = 3;
 /** WHERE EACH DEVICE STARTS. pc: mid, timed on a fast desktop card with one animal (1.2 to 1.6 ms a frame, 0.8 without fur)
  * and with eight (5.8, 3.4 without). A weaker one is not timed: furGovernor steps it down. */
 export const FUR_START = Object.freeze({ pc: 'mid', phone: 'low', phoneSimple: 'simple', quest: 'off' });

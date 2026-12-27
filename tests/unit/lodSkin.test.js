@@ -6,7 +6,7 @@ import { MeshoptSimplifier } from 'meshoptimizer/simplifier';
 import { globalScene, objectsGroup } from '../../src/stores/sceneStore';
 import { simplifySkin } from '../../src/lib/decimateCore.js';
 import { SKIN_PIXELS, SKIN_RATIOS, pickSkinLevel } from '../../src/lib/lodCore.js';
-import { layersAt } from '../../src/lib/fur/furCore.js';
+import { layersSeen } from '../../src/lib/fur/furCore.js';
 import { lodEnabled, lodForTest, lodStats, scanForLod, skinLevelOf, skinListsOf } from '../../src/lib/lod.js';
 
 beforeAll(() => MeshoptSimplifier.ready);
@@ -48,23 +48,25 @@ describe('the level of a rigged mesh', () => {
 });
 
 describe('the layers of an undercoat', () => {
-	it('all of them near, fewer where they are under half a pixel apart, never under three, none more than there are', () => {
-		expect(layersAt(20, 13, 13)).toBe(13);
-		expect(layersAt(5.3, 13, 9)).toBe(13);
-		expect(layersAt(2, 13, 13)).toBe(5);
-		expect(layersAt(0.5, 13, 13)).toBe(3);
-		expect(layersAt(0.5, 3, 3)).toBe(3);
-		let had = 13;
-		for (let px = 6; px > 0.5; px *= 0.99) {
-			const now = layersAt(px, 13, had);
-			expect(had - now).toBeGreaterThanOrEqual(0);
-			expect(had - now).toBeLessThanOrEqual(1);
-			had = now;
-		}
+	const heights = ({ count, first, step }) => Array.from({ length: count }, (_, i) => first + step * i);
+	it('near: all of them, each at its height', () => {
+		expect(heights(layersSeen(0.5, 40, 13, 13)).map((h) => +(h * 13).toFixed(6))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
 	});
-	it('one that breathes at an edge keeps its layers', () => {
-		expect(layersAt(2.19, 13, 5)).toBe(5);
-		expect(layersAt(1.85, 13, 5)).toBe(5);
+	it('further away the one that is seen stays at its height, however few are under it: the coat keeps its brightness', () => {
+		for (const [most, top] of [[13, 7], [18, 9], [3, 1]])
+			for (let px = 60; px > 0.1; px *= 0.9) {
+				const all = heights(layersSeen(2, px, most, most));
+				expect(Math.max(...all)).toBeCloseTo(top / most, 9);
+				expect(Math.min(...all)).toBeGreaterThan(0);
+				expect(all.length).toBeLessThanOrEqual(top);
+			}
+	});
+	it('fewer under it the smaller it is, and none to and fro at an edge', () => {
+		expect(layersSeen(2, 40, 13, 13).count).toBe(7);
+		expect(layersSeen(2, 6, 13, 13).count).toBe(3);
+		expect(layersSeen(2, 0.5, 13, 3).count).toBe(2);
+		expect(layersSeen(2, 6.6, 13, 3).count).toBe(3);
+		expect(layersSeen(2, 6.6, 13, 4).count).toBe(4);
 	});
 });
 

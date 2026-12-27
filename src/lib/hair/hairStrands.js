@@ -2038,8 +2038,6 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	/** how much of the soft edge is drawn: nobody sees it on a head this many pixels tall or less */
 	let soft = 1;
 	const [SOFT_FROM, SOFT_ALL] = [200, 280];
-	/** a head at least this many pixels high is drawn with samples */
-	const SMOOTH_FROM = 90;
 	/** what the picture was prepared with, while the shadow is drawn (both renderers; the Cinematic view calls onBeforeRender for it too) @type {number[] | null} */
 	let picture = null;
 	/** the camera of that shadow @type {any} */
@@ -2106,7 +2104,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			if (parted) fineTo = !renderer.isWebGPURenderer && !target && !(wideWet && u.hsWet.value > 0) && mayBeFine(u, last, renderer.getPixelRatio?.() ?? 1, big, big / tall) ? 1 : target ? fineTo : 0;
 			drawnHeads.set(u, { share: big, at: last });
 			// strands about a pixel wide are dots and stairs without samples (render/view.js samplesNow)
-			if (tier === 'pc' && !renderer.isWebGPURenderer && big > SMOOTH_FROM) finePicture.headAt = performance.now();
+			if (tier === 'pc' && !renderer.isWebGPURenderer) finePicture.headAt = performance.now(); // at any size: a limit (90 px, and 30 / 20 px too) showed as a step in sharpness when the camera moved away
 		}
 		const edged = partsOf.get(kind)?.edge !== false;
 		if (!edged) u.hsSoft.value = u.hsTips.value = 0; // whole tips till then

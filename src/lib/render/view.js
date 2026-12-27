@@ -19,7 +19,7 @@ const owner = { draw: null, canvas: null, frames: 0, released: false, selection:
 /** what in the scene is too fine to draw without samples: fur says how many the composer takes while a coat is out */
 export const fine = {
 	samples: 0,
-	/** when head hair was last drawn large enough to need samples too (performance.now(); hair/hairStrands.js). Its corner shadows stay as they are */
+	/** when head hair was last drawn on a computer, at any size: it needs samples too (performance.now(); hair/hairStrands.js). Its corner shadows stay as they are */
 	headAt: -1e9,
 	/** this picture's corner shadows ask head hair to mark its pixels: half in alpha, whole again after them (n8aoHalfRes.js spareHair) */
 	marks: false,
@@ -32,7 +32,7 @@ export const fine = {
 	making: 0
 };
 
-/** how long after its last large picture head hair still asks for samples: a passing head must not switch them to and fro */
+/** how long after its last picture head hair still asks for samples: a passing head must not switch them to and fro */
 const HEAD_LINGER = 2000;
 /** the samples this picture is drawn with: fur's, or head hair's. A machine the quality governor has already taken resolution from (`slow`) draws head hair without them @param {number} [now] @param {boolean} [slow] */
 export const samplesNow = (now = performance.now(), slow = false) => Math.max(fine.samples, !slow && now - fine.headAt < HEAD_LINGER ? 4 : 0);

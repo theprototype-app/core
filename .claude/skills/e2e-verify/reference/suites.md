@@ -16,7 +16,7 @@ hand, see its header); `gpu` `local` `software` `built` `built-also` `built-serv
 `lock.json`; `quarantine` has a check in `quarantine.json`; `host-skip:<platform>` and
 `host-only:<platform>` come from `battery-host-skip.json`. No tag: an ordinary battery suite.
 
-1619 suites.
+1620 suites.
 
 ## a11y (8)
 a11y-250: ACCESSIBILITY PASS over the UI new since v2.3.0, one...
@@ -680,12 +680,13 @@ library-bytes-safari: EVERY LIBRARY FILE IS KEPT IN SAFARI PRIVATE BROWSING
 library-sharing-hardening: Library sharing hardening: a file an app brings into the...
 library-two-tabs: THE LIBRARY INDEX WITH TWO TABS, AND AFTER A FAILED READ
 
-## light (5)
+## light (6)
 light-add-programs [gpu optional]: ADDING A LIGHT MAKES NO PROGRAM IN A PICTURE
 light-aim [exclude gpu]: ROTATION DRIVES DIRECTION for directional + spot lights
 light-catalog [exclude]: light catalog, spot + rect area addable, all params...
 light-in-group: A LIGHT INSIDE A GROUP is picked like any mesh of the...
 light-pixels [gpu local]: LIGHTING READ IN PIXELS, on a fixed scene, in the...
+light-switch-cinematic [gpu optional]: A LIGHT THAT CHANGES IN THE CINEMATIC VIEW NEVER LEAVES...
 
 ## load (3)
 load-check [optional]: OBJECTS AND MATERIALS FROM OTHER PEOPLE AND FROM FILES...

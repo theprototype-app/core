@@ -1611,3 +1611,15 @@ describe('the hair beside a face, whose shade lies on the skin (hangsBeside)', (
 	});
 	it('says nothing where no hair reaches that far down', () => expect(hangsBeside([0.5, 3, 0.5, 0.5, 2.9, 0.5], 2, { x: 0, y: 3, z: 0 }, { x: 0, y: 0, z: 1 }, { x: 0, y: -0.5, z: 0 })).toEqual([[], []]));
 });
+
+describe('the soft hairs of a dry hairline', () => {
+	// four hairs: at the hairline, there but one of the wide lowest ones, there but loose, inside the hair
+	const a = { aRand: { array: [0.5, 0, 0, 0.5, 0.5, 0, 0, 0.1, 0.97, 0, 0, 0.5, 0.5, 0, 0, 0.5] }, aBlend: { array: [0, 0, 0.4, 0, 0, 0.4, 0, 0, 0.4, 0, 0, 1] } };
+	it('are where the hairs come up, without the wide lowest and the loose ones', () => {
+		expect(fringeOf(a, 4, 0, 24, false, false, 1).roots).toEqual([0, 0, 2]);
+	});
+	it('a crop, spikes and curls have none', () => {
+		expect(fringeOf(a, 4, 0, 24, false, false, 2).roots).toEqual([]);
+		expect(fringeOf(a, 4, 0, 24, true, true, 0).roots).toEqual([]);
+	});
+});

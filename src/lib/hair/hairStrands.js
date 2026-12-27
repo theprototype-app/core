@@ -2131,7 +2131,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		if (crop) fringe?.keepMark(u.hsMark.value < 1);
 		geometry.instanceCount = shown && !(renderer.isWebGPURenderer && (/** @type {any} */ (strands).drawnAsLines || linesFirst())) && (curlsHere < 1 || renderer.isWebGPURenderer) ? drawn : 0; // cinematic/hairLines.js
 		// the Cinematic view draws whole tips by itself (cinematic/hairCover.js)
-		fringe?.draw(shown && !renderer.isWebGPURenderer ? keep * soft : 0, u.hsTips.value < 0 || (u.hsTips.value > 0 && u.hsWet.value > 0.3));
+		fringe?.draw(shown && !renderer.isWebGPURenderer ? keep * soft : 0, u.hsTips.value !== 0 && u.hsWet.value > 0.3, u.hsTips.value < 0);
 	};
 	strands.onAfterRender = () => {
 		// after the picture, never in it: its buffers are uploaded before onBeforeRender, and a list three has none for yet is left out, and stays out: a bald head

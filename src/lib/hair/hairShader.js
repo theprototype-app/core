@@ -1521,7 +1521,10 @@ void hsStrand() {
 	bool whole1st = edge < 0.98; // skin is all round it
 	float handed = (whole1st ? min(abs(hsTips), 1.0) : max(0.0, abs(hsTips) - 1.0)) * smoothstep(0.3, 0.7, soak);
 #ifndef HS_APART
-	if (whole1st && !bed && hsTips < 0.0) handed = min(-hsTips, 1.0); // (under 0) a bob's and long hair's hairline is soft dry too: solid, a hair thinner than a pixel is a row of dots
+	bool near1 = whole1st && aRand.w >= 0.3 && hsTips < 0.0 && hsWet <= 0.3; // (dry only where it comes up: all along it cost a millisecond)
+	if (near1) handed = min(-hsTips, 1.0); // (under 0) a bob's and long hair's hairline is soft dry too: solid, a hair thinner than a pixel is a row of dots
+#else
+	const bool near1 = false;
 #endif
 	// at a hairline its first piece is a point, from no width at all: the picture's own samples do the rest (half see-through roots cost a quarter of
 	// the whole head). Not at a parting: there it leaves a bald strip
@@ -1569,14 +1572,17 @@ void hsStrand() {
 	if (!fine && !loose && !(copy && whole1st)) hsC *= smoothstep(piece, piece + 0.15 * hsView.y, float(k)); // it comes out of the coat
 	if (copy) {
 		width = 2.0 * max(solid, pixel);
-		hsC = 2.0 * solid / width * shows * handed * (whole1st ? 1.0 : smoothstep(piece, piece + 0.15 * hsView.y, float(k)));
+		if (near1) handed *= 1.0 - smoothstep(0.2, 0.32, float(k) / hsView.y);
+		if (near1 && float(k) > 0.36 * hsView.y) width = 0.0;
+		hsC = 2.0 * solid / max(width, 1e-6) * shows * handed * (whole1st ? 1.0 : smoothstep(piece, piece + 0.15 * hsView.y, float(k)));
 		if (first || handed <= 0.0) hsGone = true;
 	}
 	hsF = 0.0; // the skin shows through by itself
 #else
 	if (hsSoft > 0.5 && (fine || loose)) hsGone = true;
 	if (!first && handed > 0.0) {
-		if (whole1st) hsGone = hsGone || handed > 0.5;
+		if (near1) width *= handed > 0.5 ? smoothstep(0.18, 0.28, float(k) / hsView.y) : 1.0;
+		else if (whole1st) hsGone = hsGone || handed > 0.5;
 		else if (float(k) > mix(1.01, 0.7, handed) * hsView.y) width = 0.0;
 	}
 	// whatever made it thinner than a pixel (a root, a hairline): with four samples that is a row of dots. It stays a pixel and a half wide (at one pixel a flat-lying hair was still a

@@ -11,11 +11,16 @@
 // the next. Two sets made side by side were both wrong: neither had the other's light in it.
 // Whatever goes wrong or takes longer than ARRIVAL_MS lets the change in as before: late is a stop,
 // never a light that stays dark. Loaded with the first change.
+import { Object3D, WebGLRenderTarget } from 'three';
 import { get } from 'svelte/store';
 import { globalRenderer, globalCamera, globalScene } from '../../stores/sceneStore';
 import { cinematicState } from '../cinematic/cinematicStore.js';
 import { frameExact } from '../recording/recordingStores.js';
 import { loading } from '../sceneLoader';
+import { shadowCasters } from './shadowPrograms.js';
+
+/** stands in for a shadow map: a program is made for what kind of target it draws into @type {any} */
+let mapLike = null;
 
 /** the longest one set is kept out of the pictures (wall time); a change that comes while another set is made waits for that one first */
 export const ARRIVAL_MS = 4000;
@@ -90,6 +95,8 @@ export async function prepareSet(changes, over = {}) {
 	let ended = false;
 	/** @type {(() => void) | null} */
 	let drop = null;
+	/** the Normal view: right after the pictures got the set @type {(() => void) | null} */
+	let settle = null;
 	const open = (/** @type {boolean} */ on) => changes.forEach((c) => c.open(on));
 	const wanted = (/** @type {any} */ scene) => changes.some((c) => c.here(scene)) && !d.noHold();
 	/** the new set counts only inside `f` (synchronous) @template T @param {() => T} f @returns {T} */
@@ -132,6 +139,18 @@ export async function prepareSet(changes, over = {}) {
 					out.how = 'normal';
 					out.ready = res.ready;
 					out.programs = res.programs;
+					// a shadow pass draws before the picture counts its lights: with the numbers of the picture before. Counted
+					// here once, its programs are those of the new set from the first picture on
+					settle = () => renderer.compile?.(new Object3D(), camera, scene);
+					const casters = renderer.shadowMap?.enabled && left() > 0 && wanted(scene) ? letIn(() => shadowCasters(scene)) : null;
+					if (casters) {
+						mapLike ??= new WebGLRenderTarget(1, 1);
+						const more = await W.warmPrograms(renderer, casters.object, camera, casters.scene, { timeoutMs: Math.max(0, left()), around: letIn, target: mapLike });
+						out.ready &&= more.ready;
+						out.programs += more.programs;
+						const count = settle;
+						settle = () => (count(), casters.hold());
+					}
 				}
 			}
 		}
@@ -141,6 +160,11 @@ export async function prepareSet(changes, over = {}) {
 	} finally {
 		ended = true;
 		open(true);
+		try {
+			settle?.();
+		} catch {
+			// counted by the next picture
+		}
 		out.ms = Math.round(d.now() - t0);
 		arrivals.push(out);
 		if (drop) d.later(drop, HOLD_AFTER_MS);

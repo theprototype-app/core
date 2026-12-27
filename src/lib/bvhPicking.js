@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
+import './skinnedPicking'; // a rigged model is measured with current matrices, or no ray ever meets it
 
 // 17-D3: BVH-accelerated viewport picking.
 //

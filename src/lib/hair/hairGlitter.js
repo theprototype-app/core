@@ -10,15 +10,15 @@ import { STRAND_VERTEX } from './hairShader.js';
 import { MAP_READ, NO_MAP } from './hairMapShader.js';
 
 /** flakes a head, where it is thick everywhere */
-export const FLAKES = { pc: 20000, phone: 3500, quest: 2500 };
+export const FLAKES = { pc: 20000, phone: 9000, quest: 2500 };
 /** the hair's own numbers a flake takes over */
 const NAMES = ['aRoot', 'aOut', 'aLock', 'aGuide', 'aBlend', 'aRand'];
 
 /** The hairs' own lines, with one thing more: a flake has no place where its hair has thinned out or is cut off. There they hung in the air under the tips */
 const ENDS = 'hsGone = stay <= 0.0;';
-export const HELD = STRAND_VERTEX.replace(ENDS, 'hsGone = stay <= 0.0 || t > 0.88 * ends || width <= 0.0;');
+export const HELD = 'float hgEdge;\n' + STRAND_VERTEX.replace(ENDS, 'hgEdge = loose ? 1.0 : (1.0 - smoothstep(0.2, 0.9, edge)) * (1.0 - smoothstep(0.35, 0.7, t));\n\thsGone = stay <= 0.0 || t > 0.88 * ends || width <= 0.0;');
 
-/** how it is laid over the hair; the Cinematic view draws it solid (fxCover.js) */
+/** how it is laid over the hair; the Cinematic view lays it over as it is, not added (fxCover.js) */
 const LAID = { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false };
 
 const FLAKE = /* glsl */ `
@@ -29,6 +29,30 @@ uniform sampler2D hgMap;
 uniform vec4 hgAt; // is there any, how far its middle is from the colours' one, how sharp it flashes in a lamp, and in a room
 uniform mat4 hsMapOf;
 uniform vec4 hgLook; // how big, how far out of the hair, how unevenly they lie, how bright a flash is
+// The hair's own count of what is in the way (hairCount.js) says for a WHOLE flake whether hair lies over it: asked at each of its pixels, single hairs cut it to slivers
+uniform highp sampler3D hsCount;
+uniform mat4 hsCountAt;
+uniform mat3 hsCountTurn;
+#ifdef HS_TWO
+uniform highp sampler3D hsCountB;
+uniform mat4 hsCountAtB;
+uniform float hsGoes;
+#endif
+uniform vec4 hgSeen; // how many hairs may lie over it, how many must be behind it (or it glows on bare skin), from how near a hairline there is none (and none on single loose hairs), how far it is drawn in front of its hair
+float hgIn(highp sampler3D grid, mat4 box, vec3 p, vec3 g) {
+	float edge = 0.5 / float(textureSize(grid, 0).z);
+	vec3 q = (box * vec4(p, 1.0)).xyz;
+	q.z = clamp(q.z * 0.5, edge, 0.5 - edge);
+	return dot(g * g, mix(textureLod(grid, q + vec3(0.0, 0.0, 0.5), 0.0).xyz, textureLod(grid, q, 0.0).xyz, step(0.0, g)));
+}
+float hgHits(vec3 p, vec3 way) {
+	vec3 g = hsCountTurn * way;
+	float n = hgIn(hsCount, hsCountAt, p, g);
+#ifdef HS_TWO
+	n = mix(hgIn(hsCountB, hsCountAtB, p, g), n, hsGoes);
+#endif
+	return n;
+}
 varying vec3 vFlake;
 varying vec4 vFlakeAt; // where in its square; how strongly it flashes: is it in the way of one of a room's many small lights; how much wider than the flake its square is, for the glow
 vec3 hgP, hgN;
@@ -39,11 +63,20 @@ void hgFlake() {
 	vec4 c = hmRead(hgMap, (hsMapOf * vec4(root, 1.0)).xyz + vec3(0.0, hgAt.y, 0.0), hsK.x);
 	if (hgAt.x < 0.5 || c.a <= aTilt.w || c.a < 0.004) hsGone = true;
 	vFlake = hmLit(c, 1.0).rgb / max(c.a, 0.004);
+	// silver without a tint of its own is dandruff: some are cool, some warm. A coloured one keeps its colour
+	float most = max(vFlake.r, max(vFlake.g, vFlake.b)), grey = 1.0 - smoothstep(0.1, 0.4, (most - min(vFlake.r, min(vFlake.g, vFlake.b))) / max(most, 1e-3));
+	vFlake *= mix(vec3(1.0), fract(aTilt.w * 31.0) < 0.6 ? vec3(0.5, 0.74, 1.0) : vec3(1.0, 0.76, 0.46), grey);
 	vec3 eye = cameraPosition - hsP;
 	float far = max(length(eye), 1e-4);
 	eye /= far;
 	// it lies on its hair, more or less
 	hgN = normalize(normalize(hsN) + aTilt.xyz * hgLook.z);
+	float cell = 2.24 * hsRound.w / float(textureSize(hsCount, 0).x), own1 = fract(aRand.w * 7.3 + position.y * 0.37);
+	if (hgHits(hsP + eye * 0.6 * cell, eye) > hgSeen.x * (0.4 + 1.2 * own1) || hgHits(hsP - eye * 0.6 * cell, eye) < hgSeen.y || hgEdge > hgSeen.z) hsGone = true;
+#ifdef HS_APART
+	// a phone's hairs are straight between few corners: a flake on the true line hung beside the head
+	if (dot(normalize(hsP - hsRound.xyz), eye) < 0.33) hsGone = true;
+#endif
 	float faces = dot(hgN, eye);
 	if (faces < 0.0) hgN = -hgN; // both its sides shine
 	// one lamp lights next to none of them, a room is full of small bright things: about every 10 degrees one, others for each flake. Lit for 3 degrees, one in twelve
@@ -55,9 +88,9 @@ void hgFlake() {
 	float turn = aTilt.x * 9.0;
 	vec2 at = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * aFlake;
 	float glow = lit * aSits.y * aSits.y * aSits.y; // (a few are much brighter than the rest: all alike they were beads)
-	vFlakeAt = vec4(aFlake, glow, 1.0 + 3.0 * min(glow, 1.0));
-	// (a flash lies further out: hairs cut its glow in half)
-	hgP = hsP + normalize(hsT) * aSits.x + eye * (hgLook.y * hsTall * (1.0 + 9.0 * min(glow * 2.0, 1.0))) + (right * at.x + over * at.y) * wide * vFlakeAt.w;
+	vFlakeAt = vec4(aFlake, glow, 1.0 + HG_WIDE * min(glow, 1.0));
+	if (glow < 0.05) hsGone = true; // at rest it is not seen: drawn, it was a grey disc
+	hgP = hsP + normalize(hsT) * aSits.x + eye * (hgSeen.w * hsTall) + (right * at.x + over * at.y) * wide * vFlakeAt.w;
 }
 `;
 
@@ -73,12 +106,14 @@ export function growGlitter(strands, grown, tier) {
 	geometry.setAttribute('aFlake', new THREE.Float32BufferAttribute([-1, -1, 1, -1, -1, 1, 1, 1], 2));
 	const on = new Uint32Array(many), own1 = new Float32Array(many * 11); // (its own numbers in one: WebGPU takes eight lists, the hair has six)
 	const step = grown.long() / links;
+	/** short hair has less room; a phone has few as it is */
+	const room = crop ? 0.5 : tier === 'pc' ? Math.min(1, 0.3 + 0.35 * (grown.long() / Math.max(1e-3, u.hsTall.value))) : 1;
 	for (let i = 0; i < many; i++) {
 		on[i] = Math.floor(rand() * hairs);
 		const row = Math.min(links, Math.max(1, Math.round(links * rand() ** (1 / crowd))));
 		const [z, a] = [rand() * 2 - 1, rand() * Math.PI * 2], r = Math.sqrt(1 - z * z);
 		// the middle of the hair at that link; its tilt; where between two links, how big; its hair
-		own1.set([0, row, row, r * Math.cos(a), r * Math.sin(a), z, rand(), (rand() - 0.5) * step, 0.7 + 0.8 * rand() ** 2, on[i], 0], i * 11);
+		own1.set([0, row, row, r * Math.cos(a), r * Math.sin(a), z, rand(), (rand() - 0.5) * step, 0.7 + 1.0 * rand() ** 3, on[i], 0], i * 11);
 	}
 	const packed = new THREE.InstancedInterleavedBuffer(own1, 11);
 	for (const [name, size, at] of /** @type {[string, number, number][]} */ ([['position', 3, 0], ['aTilt', 4, 3], ['aSits', 2, 7], ['aPlace', 1, 9], ['aCorner', 1, 10]]))
@@ -96,12 +131,13 @@ export function growGlitter(strands, grown, tier) {
 	geometry.boundingSphere = strands.geometry.boundingSphere;
 	geometry.instanceCount = 0;
 
-	const own = { ...u, hgMap: { value: NO_MAP }, hgAt: { value: new THREE.Vector4(0, 0, 0.18, 0.42) }, hgLook: { value: new THREE.Vector4(0.004, 0.005, 0.8, 36) } };
+	const own = { ...u, hgMap: { value: NO_MAP }, hgAt: { value: new THREE.Vector4(0, 0, 0.18, 0.42) }, hgLook: { value: new THREE.Vector4(0.0036, 0.005, 0.8, 36) }, hgSeen: { value: new THREE.Vector4(10, 0.6, 0.5, 0.1) } };
 	const material = new THREE.MeshStandardMaterial({ metalness: 0.35, roughness: 0.3, ...LAID });
 	material.userData.neverWet = true;
 	material.onBeforeCompile = (/** @type {any} */ s) => {
 		Object.assign(s.uniforms, own);
-		s.vertexShader = (crop ? '#define HS_SLEEK\n' : '') + (tier !== 'pc' ? '#define HS_APART\n' + (crop ? '#define HS_FEW\n' : '') : '') + s.vertexShader
+		// (a phone draws straight to the screen: the same glow is thinner there)
+		s.vertexShader = `#define HG_WIDE ${tier === 'pc' ? '3.0' : '4.0'}\n` + ('hsGoes' in u ? '#define HS_TWO\n' : '') + (crop ? '#define HS_SLEEK\n' : '') + (tier !== 'pc' ? '#define HS_APART\n' + (crop ? '#define HS_FEW\n' : '') : '') + s.vertexShader
 			.replace('#include <common>', () => '#include <common>\nfloat hsF = 0.0;\n' + HELD + MAP_READ + FLAKE)
 			.replace('#include <beginnormal_vertex>', 'hgFlake();\nif (hsGone) {\n\tgl_Position = vec4(2.0, 2.0, 2.0, 1.0);\n\treturn;\n}\nvec3 objectNormal = hgN;')
 			.replace('#include <begin_vertex>', 'vec3 transformed = hgP;')
@@ -112,15 +148,15 @@ export function growGlitter(strands, grown, tier) {
 			// a mirror gives the light's colour first and its own second. Where it sends none it is dark: pale, the many that rest were dandruff
 			.replace('#include <color_fragment>', 'float hgR = length(vFlakeAt.xy);\nif (hgR > 1.0) discard;\n' +
 				// it is light laid over the hair: its flake, and round a flash a soft glow
-				'float hgGlow = min(1.0, vFlakeAt.z);\nfloat hgCore = 1.0 - smoothstep(0.7, 1.15, hgR * vFlakeAt.w);\ndiffuseColor.a = hgCore * (0.2 + 0.8 * hgGlow) + 0.5 * hgGlow * pow(1.0 - hgR, 3.0);\ndiffuseColor.rgb = 0.3 * mix(vFlake, vec3(1.0), 0.25);')
+				'float hgGlow = min(1.0, vFlakeAt.z);\nfloat hgCore = 1.0 - smoothstep(0.65, 1.05, hgR * vFlakeAt.w);\ndiffuseColor.a = hgCore * hgGlow + ' + (tier === 'pc' ? '0.6 * hgGlow * pow(1.0 - hgR, 3.0)' : '0.75 * hgGlow * pow(1.0 - hgR, 2.0)') + ';\ndiffuseColor.rgb = 0.3 * mix(vFlake, vec3(1.0), 0.1);')
 			// over-bright in its middle: a flake is one flat mirror, not the many small ones this light model means
 			.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= 120.0;\nreflectedLight.directSpecular += vFlakeAt.z * hgLook.w * (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse);')
 			// the glow has the flake's colour, its middle is too bright for one
-			.replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight / max(1.0, max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b))), outgoingLight, hgCore);\n#include <opaque_fragment>')
+			.replace('#include <opaque_fragment>', 'outgoingLight = mix(vFlake / max(1e-3, max(vFlake.r, max(vFlake.g, vFlake.b))) * min(1.0, max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b))), outgoingLight, hgCore);\n#include <opaque_fragment>')
 			// light that is added: the mist takes some of it and adds none of its own
 			.replace('#include <fog_fragment>', '#include <fog_fragment>\n#ifdef USE_FOG\n\tgl_FragColor.rgb -= fogColor * fogFactor;\n#endif');
 	};
-	material.customProgramCacheKey = () => 'hairglitter2' + tier + (crop ? 'crop' : '');
+	material.customProgramCacheKey = () => 'hairglitter3' + tier + (crop ? 'crop' : '');
 	const mesh = new THREE.Mesh(geometry, material);
 	mesh.name = 'hair-glitter';
 	mesh.userData.local = true;
@@ -135,8 +171,11 @@ export function growGlitter(strands, grown, tier) {
 	mesh.onBeforeRender = (/** @type {any} */ _r, /** @type {any} */ _s, /** @type {any} */ camera) => {
 		const round = u.hsRound.value, far = Math.max(0.05, at.setFromMatrixPosition(camera.matrixWorld).distanceTo(round));
 		const high = camera.isOrthographicCamera ? 1e6 : (u.hsTall.value * u.hsView.value.x) / far;
-		// from afar a flake is a pixel at least: fewer of them, or the head turns white. A short cut has less room for them
-		geometry.instanceCount = strands.strandsShown && own.hgAt.value.x > 0.5 ? Math.ceil(many * (crop ? 0.55 : 1) * Math.min(1, high / 260) ** 1.5) : 0;
+		// from afar a flake is a pixel at least: fewer of them, or the head turns white. Short hair has less room for them
+		geometry.instanceCount = strands.strandsShown && own.hgAt.value.x > 0.5 ? Math.ceil(many * room * Math.min(1, high / 260) ** 1.5) : 0;
+		// hair marks its pixels for the corner shadows, in alpha (hsMark). A flash deepens that mark, and gets none (n8aoHalfRes.js): added as usual it wiped it off, and was full of dark dots
+		const marks = u.hsMark.value < 1;
+		Object.assign(material, marks ? { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor } : { blending: THREE.AdditiveBlending });
 		// softer and wider, never a quick on and off, where flashes are unwanted
 		const calm = get(reducedFlash);
 		material.roughness = calm ? 0.6 : own.hgAt.value.z;

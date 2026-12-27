@@ -23,7 +23,7 @@ export function fixHalfResTargets(pass) {
 
 /**
  * Corner shadows read one depth a pixel, so hairs a pixel wide come out as dark dots. Head hair marks its pixels (half in alpha,
- * `fine.marks` in render/view.js) and gets a quarter of them, as a coat of fur does; all else keeps its own.
+ * `fine.marks` in render/view.js) and gets a quarter of them, as a coat of fur does; all else keeps its own. Under a half it is glitter on hair (hair/hairGlitter.js): light, with none.
  * @param {any} pass an N8AOPostPass; it makes its last materials anew whenever halfRes or the camera flips @param {{ hair: boolean }} fine
  */
 export function spareHair(pass, fine) {
@@ -32,7 +32,7 @@ export function spareHair(pass, fine) {
 		m.uniforms.tpHair = { get value() { return fine.hair ? 1 : 0; } };
 		m.fragmentShader = m.fragmentShader.replace('uniform sampler2D sceneDiffuse;', 'uniform sampler2D sceneDiffuse;\nuniform float tpHair;').replace(
 			'float finalAo = pow(texel.r, intensity);',
-			`float hair1 = tpHair > 0.5 && !isBackgroundDepth(depth) ? clamp(2.0 - 2.0 * sceneTexel.a, 0.0, 1.0) : 0.0;
+			`float hair1 = tpHair > 0.5 && !isBackgroundDepth(depth) ? clamp(2.0 - 2.0 * sceneTexel.a, 0.0, 1.0) + clamp(1.0 - 2.0 * sceneTexel.a, 0.0, 1.0) / 3.0 : 0.0;
         if (hair1 > 0.0) sceneTexel.a = 1.0;
         float finalAo = pow(texel.r, intensity * (1.0 - 0.75 * hair1));`
 		);

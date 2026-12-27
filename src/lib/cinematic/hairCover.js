@@ -390,7 +390,17 @@ export function strandNodes({ W, T }, u, lines = false) {
 		p.addAssign(up.mul(width).mul(0.55).mul(float(1).sub(smoothstep(0.1, 0.4, t).mul(float(1).sub(stubble))))); // not half under the skin
 		p.addAssign(normalize(p.sub(round.xyz).add(up.mul(1e-4))).mul(tall).mul(0.007).mul(crops).mul(smoothstep(0, select(fine, 0.5, 0.15), t))); // hairShader.js: on the skin, not half in it
 		p.addAssign(up.mul(atLine).mul(tall).mul(0.003).mul(float(1).sub(smoothstep(0.05, 0.3, t))));
-		if (lines === 'flake') return vec4(p, select(t.lessThan(ends.mul(0.88)).and(width.greaterThan(0)), 1, 0)); // hairGlitter.js HELD
+		if (lines === 'flake') {
+			// hairGlitter.js HELD and hgFlake: little hair over it (twice as much as there: here none cuts a flake), some behind it, not at a hairline. And how much of the strongest light gets to it
+			const eye = normalize(cameraPosition.sub(p)).toVar(), cell1 = round.w.mul(2.24 / u.hsCount.value.image.width), own1 = fract(rand.w.mul(7.3).add(positionGeometry.y.mul(0.37))), seen = uniform(u.hgSeen.value);
+			const hits = (/** @type {number} */ far) => {
+				const g = countTurn.mul(eye).toVar(), [upAt, downAt] = readCount(vec4(p.add(eye.mul(cell1).mul(far)), 1).toVar());
+				return [dot(g.mul(g), mix(downAt.xyz, upAt.xyz, step(0, g))), upAt.w];
+			};
+			const [over, lamp] = hits(0.6), [behind] = hits(-0.6);
+			const there = t.lessThan(ends.mul(0.88)).and(width.greaterThan(0)).and(over.lessThan(seen.x.mul(own1.mul(2.4).add(0.8)))).and(behind.greaterThan(seen.y)).and(loose.not()).and(float(1).sub(smoothstep(0.2, 0.9, edge)).mul(float(1).sub(smoothstep(0.35, 0.7, t))).lessThanEqual(seen.z));
+			return vec4(p, select(there, goes ? T.exp(lamp.mul(-0.1)).max(0.3) : 1, 0));
+		}
 		if (both) return p;
 		p.addAssign(side.mul(across).mul(width));
 		// where this corner was in the last picture: as far back as its first guide moved. Without it the view takes the bare ribbon

@@ -6,7 +6,7 @@ import { handNodes, keyLight, strandNodes } from './hairCover.js';
 
 /** @param {{ W: any, T: any }} o three/webgpu, three/tsl @param {Record<string, { value: any }>} u hairGlitter.js: the strands' uniforms and its own @param {any} sceneDepth the scene pass's: this pass has none */
 export function flakeNodes({ W, T }, u, sceneDepth) {
-	const { Fn, attribute, uniform, varying, vec2, vec3, vec4, mat3, float, int, ivec2, textureLoad, positionGeometry, cameraPosition, cameraViewMatrix, cameraProjectionMatrix, screenUV, normalize, cross, dot, length, max, abs, sqrt, mix, pow, select, smoothstep, cos, sin, reflect } = T;
+	const { Fn, attribute, uniform, varying, vec2, vec3, vec4, mat3, float, int, ivec2, textureLoad, positionGeometry, cameraPosition, cameraViewMatrix, cameraProjectionMatrix, screenUV, normalize, cross, dot, length, max, abs, sqrt, min, fract, step, mix, pow, select, smoothstep, cos, sin, reflect } = T;
 	const [corner, tilt, sits, guide, root] = [['aFlake', 'vec2'], ['aTilt', 'vec4'], ['aSits', 'vec2'], ['aGuide', 'vec4'], ['aRoot', 'vec4']].map(([n, t]) => attribute(n, t));
 	const [at, look, view, cut, round, mapOf] = [u.hgAt, u.hgLook, u.hsView, u.hsCut, u.hsRound, u.hsMapOf].map((x) => uniform(x.value));
 	const tall = uniform(1).onRenderUpdate(() => u.hsTall.value);
@@ -17,18 +17,23 @@ export function flakeNodes({ W, T }, u, sceneDepth) {
 		const from = hair.toVar(), p = from.xyz.toVar(), row = int(guide.x.add(0.5)), k = int(positionGeometry.y.add(0.5)), last = int(view.y.add(0.5));
 		const start = cell(int(0), row).add(mat3(cell(last.add(1), row), cell(last.add(2), row), cell(last.add(3), row)).mul(root.xyz));
 		const c = handNodes(T, u.hgMap, mapOf.mul(vec4(start, 1)).xyz.add(vec3(0, at.y, 0)), pow(positionGeometry.y.div(view.y), cut.z), float(1)).toVar();
-		const there = select(at.x.greaterThan(0.5).and(c.w.mul(0.55).greaterThan(tilt.w)).and(c.w.greaterThan(0.004)), from.w, 0);
+		const there = select(at.x.greaterThan(0.5).and(c.w.mul(0.8).greaterThan(tilt.w)).and(c.w.greaterThan(0.004)), from.w, 0).toVar();
 		const eye = cameraPosition.sub(p).toVar(), far = max(length(eye), 1e-4).toVar();
 		eye.divAssign(far);
 		const n = normalize(normalize(p.sub(round.xyz)).add(tilt.xyz.mul(look.z))).toVar(), faces = dot(n, eye).toVar();
 		n.assign(select(faces.lessThan(0), n.negate(), n));
 		const back = reflect(eye.negate(), n).toVar(), one = normalize(tilt.xyz).toVar(), two = normalize(cross(one, vec3(0.31, 0.89, 0.23)));
+		// at the head's outer edge they lie one behind the other: half as many there
+		there.mulAssign(select(dot(normalize(p.sub(round.xyz)), eye).lessThan(0.45).and(fract(tilt.w.mul(57)).lessThan(0.5)), 0, 1));
 		const room = smoothstep(vec2(at.w), vec2(1), cos(vec2(dot(back, one), dot(back, two)).mul(34).add(tilt.yx.mul(40)))).toVar(), lit = room.x.mul(room.y).toVar();
-		const pixel = far.div(max(abs(view.x), 1e-4)), wide = max(look.x.mul(0.67).mul(tall).mul(sits.y).mul(abs(faces).mul(0.45).add(0.55)), pixel.mul(0.7)).mul(lit.mul(0.7).add(1)).mul(smoothstep(0.5, 0.95, lit)).mul(there); // (only the strong part of a flash is drawn, smaller and less bright than in the normal view, and about half the flakes: nothing here smooths it, bright points glow, and the fine lines of hair hide none)
+		const pixel = far.div(max(abs(view.x), 1e-4)), wide = max(look.x.mul(1.1).mul(tall).mul(sits.y).mul(abs(faces).mul(0.45).add(0.55)), pixel.mul(0.7)).mul(lit.mul(0.7).add(1)).mul(smoothstep(mix(0.15, 0.5, smoothstep(0.65, 0.9, sits.y)), 0.95, lit)).mul(step(1e-3, there)); // (only the strong part of a flash is drawn, smaller and less bright than in the normal view, and four of five flakes: nothing here smooths it, and bright points glow)
 		const right = normalize(cross(vec3(cameraViewMatrix.element(0).y, cameraViewMatrix.element(1).y, cameraViewMatrix.element(2).y), eye)).toVar(), turn = tilt.x.mul(9).toVar();
 		const [x, y] = [corner.x.mul(cos(turn)).sub(corner.y.mul(sin(turn))), corner.x.mul(sin(turn)).add(corner.y.mul(cos(turn)))];
 		colour.assign(c.xyz.div(max(c.w, 0.004)));
-		square.assign(vec3(corner, lit.mul(lit).mul(sits.y.mul(sits.y).mul(sits.y))));
+		// hairGlitter.js: silver has a tint
+		const most = max(colour.x, max(colour.y, colour.z)).toVar(), grey = float(1).sub(smoothstep(0.1, 0.4, most.sub(min(colour.x, min(colour.y, colour.z))).div(max(most, 1e-3))));
+		colour.mulAssign(mix(vec3(1), select(fract(tilt.w.mul(31)).lessThan(0.6), vec3(0.5, 0.74, 1), vec3(1, 0.76, 0.46)), grey));
+		square.assign(vec3(corner, lit.mul(lit).mul(sits.y.mul(sits.y).mul(sits.y)).mul(there)));
 		// how much light comes to its place, not to its own face: a flash whose face lay away from the lamp was a black dot
 		faceTo.assign(cameraViewMatrix.mul(vec4(normalize(p.sub(round.xyz)).add(eye.mul(0.4)), 0)).xyz);
 		p.addAssign(normalize(cell(k, row).sub(cell(k.sub(1), row)).add(vec3(0, 1e-6, 0))).mul(sits.x));
@@ -48,10 +53,12 @@ export function flakeNodes({ W, T }, u, sceneDepth) {
 		positionNode,
 		receivedShadowPositionNode,
 		normalNode: normalize(faceTo),
-		maskNode: dot(square.xy, square.xy).lessThan(1.3).and(deep.z.div(deep.w).lessThan(sceneDepth.sample(screenUV).x.add(1e-5))),
-		colorNode: mix(colour, vec3(1), 0.25).mul(0.3),
+		maskNode: dot(square.xy, square.xy).lessThan(1.25).and(deep.z.div(deep.w).lessThan(sceneDepth.sample(screenUV).x.add(1e-5))),
+		colorNode: mix(colour, vec3(1), 0.1).mul(0.3),
+		opacityNode: float(1).sub(smoothstep(0.35, 1.2, dot(square.xy, square.xy))),
 		roughnessNode: float(1), // (its flash is its shine: with a gloss of the material too, all flakes on one spot of the head burnt out together)
 		metalnessNode: float(0),
-		outputNode: vec4(T.output.rgb.mul(square.z.mul(look.w).mul(0.45).add(1)), T.output.a)
+		// white-hot in its middle, its own colour at its rim
+		outputNode: vec4(T.output.rgb.mul(square.z.mul(look.w).mul(0.6).mul(mix(1, 0.12, smoothstep(0.12, 0.6, dot(square.xy, square.xy)))).add(1)), T.output.a)
 	};
 }

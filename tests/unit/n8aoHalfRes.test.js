@@ -24,6 +24,7 @@ describe('head hair gets a quarter of the corner shadows', () => {
 		const knows = (/** @type {any} */ m) => {
 			expect(m.fragmentShader).toContain('uniform float tpHair;');
 			expect(m.fragmentShader).toContain('intensity * (1.0 - 0.75 * hair1)');
+			expect(m.fragmentShader).toContain('+ clamp(1.0 - 2.0 * sceneTexel.a, 0.0, 1.0) / 3.0'); // glitter on hair: none at all
 			expect(m.fragmentShader).not.toContain('pow(texel.r, intensity)');
 		};
 		knows(pass.standardCompositerMaterial);

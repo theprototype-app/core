@@ -690,7 +690,7 @@ export function createFxCover(o) {
 		const rec = deforms.get(m);
 		if (rec) m.customProgramCacheKey = rec.key;
 		if (rec?.sig === 'glitter') (rec.mesh.layers.set(0), delete m.lightsNode, Object.assign(m, rec.laid));
-		for (const k of ['positionNode', 'normalNode', 'outputNode', 'colorNode', 'roughnessNode', 'metalnessNode', 'maskNode', 'aoNode', 'receivedShadowPositionNode', 'setupLightingModel', 'softShadow', 'scalpNodes']) delete m[k];
+		for (const k of ['positionNode', 'normalNode', 'outputNode', 'colorNode', 'opacityNode', 'roughnessNode', 'metalnessNode', 'maskNode', 'aoNode', 'receivedShadowPositionNode', 'setupLightingModel', 'softShadow', 'scalpNodes']) delete m[k];
 		m.needsUpdate = true;
 		deforms.delete(m);
 	}
@@ -742,7 +742,7 @@ export function createFxCover(o) {
 						const nodes = kind === 'fur' ? furNodes({ T }, obj.furUniforms, obj.name === 'fur-shells', 'FUR_SKIN' in d, 'FUR_FIELD' in d, 'FUR_FACE' in d) : kind === 'glitter' ? flakeNodes({ W, T }, obj.strandUniforms, sceneDepth) : strandNodes({ W, T }, obj.strandUniforms);
 						Object.assign(m, nodes);
 						const laid = { transparent: m.transparent, blending: m.blending, depthWrite: m.depthWrite };
-						if (kind === 'glitter') (obj.layers.set(FX_LAYER), Object.assign(m, { transparent: false, blending: 1, depthWrite: true })); // glitterCover.js says why (1 = NormalBlending)
+						if (kind === 'glitter') (obj.layers.set(FX_LAYER), Object.assign(m, { transparent: true, blending: 1, depthWrite: false })); // glitterCover.js says why (1 = NormalBlending)
 						m.customProgramCacheKey = () => key.call(m) + '|node' + nodes.positionNode.id; // as in coverDeform: each head its own guides, each animal its own coat
 						m.needsUpdate = true;
 						deforms.set(m, { mesh: obj, sig: kind, key, laid });

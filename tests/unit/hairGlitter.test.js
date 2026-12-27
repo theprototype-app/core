@@ -6,5 +6,6 @@ describe('hair glitter', () => {
 	it('drops a flake where its hair ends: the line it changes is still in the hair\'s own shader, once', () => {
 		expect(HELD).not.toBe(STRAND_VERTEX);
 		expect(HELD.split('t > 0.88 * ends').length).toBe(2);
+		expect(HELD.split('hgEdge = loose').length).toBe(2); // none at a bare hairline
 	});
 });

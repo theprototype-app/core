@@ -14,7 +14,9 @@ export async function tryMovements(uuid) {
 	const rows = restRowsOf(uuid);
 	const size = Math.max(Math.abs(root.getWorldScale(new Vector3()).y), 0.001);
 	/** @type {any} */
-	let made, shaped;
+	let made;
+	/** @type {typeof import('../tpanim/birdClips.js').shapeTracks | undefined} */
+	let shaped;
 	if (rows.some((r) => r.name === 'WingUpperL') && !rows.some((r) => r.name === 'FUpperL')) {
 		// a bird has its own maker (birdClips.js), loaded when a bird asks
 		const { fitBird, birdClipsFor, shapeTracks } = await import('../tpanim/birdClips.js');
@@ -29,7 +31,7 @@ export async function tryMovements(uuid) {
 		made = creatureClipsFor(fit, size);
 	}
 	const mixer = new AnimationMixer(root);
-	const clips = new Map(made.clips.map((/** @type {any} */ c) => [c.name, new AnimationClip(c.name, c.seconds, [...(shaped ? shaped(root, c, NumberKeyframeTrack) : []), ...c.tracks.map((/** @type {any} */ t) => {
+	const clips = new Map(made.clips.map((/** @type {any} */ c) => [c.name, new AnimationClip(c.name, c.seconds, [...(shaped ? shaped(root, c, NumberKeyframeTrack, true) : []), ...c.tracks.map((/** @type {any} */ t) => {
 		const node = rows[t.row].name;
 		return t.path === 'rotation' ? new QuaternionKeyframeTrack(node + '.quaternion', /** @type {any} */ (t.times), /** @type {any} */ (t.values)) : new VectorKeyframeTrack(node + (t.path === 'scale' ? '.scale' : '.position'), /** @type {any} */ (t.times), /** @type {any} */ (t.values));
 	})])]));

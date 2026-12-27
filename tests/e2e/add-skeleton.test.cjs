@@ -23,9 +23,13 @@ const facts = (page, uuid) =>
 		window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
 		const o = g?.getObjectByProperty('uuid', uuid);
 		if (!o) return null;
-		let bones = 0;
-		o.traverse((n) => n.isBone && bones++);
-		return { bones, clips: (o.userData.clips ?? o.userData.clipRefs ?? []).length, graph: !!o.userData.animGraph, wing: !!o.getObjectByName('WingUpperL'), leg: o.getObjectByName('FUpperL')?.quaternion.toArray().map((v) => +v.toFixed(3)).join() ?? '' };
+		let bones = 0,
+			shapes = null;
+		o.traverse((n) => {
+			if (n.isBone) bones++;
+			if (n.morphTargetDictionary?.WingsShut !== undefined) shapes = Object.fromEntries(Object.entries(n.morphTargetDictionary).map(([k, i]) => [k, +n.morphTargetInfluences[i].toFixed(2)]));
+		});
+		return { bones, shapes, clips: (o.userData.clips ?? o.userData.clipRefs ?? []).length, graph: !!o.userData.animGraph, wing: !!o.getObjectByName('WingUpperL'), leg: o.getObjectByName('FUpperL')?.quaternion.toArray().map((v) => +v.toFixed(3)).join() ?? '' };
 	}, uuid);
 const steps = (page) => page.evaluate(() => { let s; window.__tp.test.v1.history.undoStack.subscribe((v) => (s = v))(); return s.map((e) => e.label ?? e.kind); });
 const camera = (page) => page.evaluate(() => { let c; window.__tp.test.v1.globalCamera.subscribe((v) => (c = v))(); return c.position.toArray().map((v) => +v.toFixed(3)).join(); });
@@ -197,6 +201,17 @@ h.run(async () => {
 	h.check(kept8.wing === true && kept8.bones > 20 && kept8.graph && kept8.leg === '', '8. wing bones and movements stay: ' + short(kept8));
 	h.check(short(await steps(page)) === short([...steps8, 'Add skeleton']), '8. one step to undo');
 	await h.eventually(() => facts(B.page, gull), (f) => f?.bones === kept8.bones && f.graph && f.wing, '8. the second person has both', 60000);
+	// the shut wings and the thighs have shapes of their own on the skin: on while it stands, for both
+	const stands = (f) => f?.shapes?.WingsShut === 1 && f.shapes.ThighForwardL === 0 && f.shapes.ThighForwardR === 0;
+	for (const [p, who] of [[page, 'this person'], [B.page, 'the second person']]) await h.eventually(() => facts(p, gull), stands, '8. the wings lie shut for ' + who, 20000);
+	await page.evaluate(() => window.__tp.test.v1.history.undo());
+	for (const [p, who] of [[page, 'this person'], [B.page, 'the second person']]) await h.eventually(() => facts(p, gull), (f) => f?.bones === 0 && !f.shapes, '8. undo takes bones and shapes away for ' + who, 30000);
+	await page.evaluate(() => window.__tp.test.v1.history.redo());
+	for (const [p, who] of [[page, 'this person'], [B.page, 'the second person']]) await h.eventually(() => facts(p, gull), (f) => f?.bones === kept8.bones && stands(f), '8. redo brings them back for ' + who, 60000);
+	await page.evaluate(() => window.__tp.test.v1.autosave.saveNow());
+	await h.freshReload(A);
+	await h.answerRestore(A, 'restore', 20000);
+	await h.eventually(() => facts(page, gull), (f) => f?.bones === kept8.bones && f.graph && stands(f), '8. saved and loaded again it still stands with its wings shut', 60000);
 
 	await h.finish(browser);
 });

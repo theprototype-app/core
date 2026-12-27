@@ -8,6 +8,7 @@ import { bodyJob } from '../../src/lib/rig/bodyJob.js';
 import { halvesOf } from '../../src/lib/rig/halfBones.js';
 import { buildRig, rigToGlb } from '../../src/lib/rig/bonesRig.js';
 import { birdShapes, withShapes } from '../../src/lib/rig/birdShapes.js';
+import { tpFromThreeClip, tpToThreeClip } from '../../src/lib/tpanim/format.js';
 import { birdClipsFor, fitBird, HIP_SHAPES, shapeTracks, SHUT_SHAPE } from '../../src/lib/tpanim/birdClips.js';
 import fixture from '../e2e/lib/birdFixture.cjs';
 
@@ -101,6 +102,19 @@ describe('the shape of a shut wing', () => {
 		const legs = ['L', 'R'].map((s) => rig.skeleton.bones.map((b, i) => (new RegExp('^Leg.*' + s).test(b.userData.halfOf ?? b.name) ? i : -1)).filter((i) => i >= 0));
 		const g = rig.parts[0].geometry.attributes;
 		shapes.slice(1).forEach((s, k) => s.parts[0].moved.forEach((i) => { let own = 0; for (let e = 0; e < 4; e++) if (legs[k].includes(g.skinIndex.array[i * 4 + e])) own += g.skinWeight.array[i * 4 + e]; expect(own).toBeGreaterThan(0); }));
+	});
+	it('plays on a model that is called like the mesh in it (many imported ones are)', async () => {
+		const root = (await read(glb)).scene, m = meshOf(root);
+		root.name = m.name;
+		const own = shapeTracks(root, made.clips[0], THREE.NumberKeyframeTrack), tp = tpFromThreeClip(root, new THREE.AnimationClip('Idle', 8, own), { fps: 30 });
+		for (const clip of [tpToThreeClip(tp, root), new THREE.AnimationClip('Try', 8, shapeTracks(root, made.clips[0], THREE.NumberKeyframeTrack, true))]) {
+			m.morphTargetInfluences.fill(0);
+			const mixer = new THREE.AnimationMixer(root);
+			mixer.clipAction(clip).play();
+			mixer.update(0.5);
+			expect(m.morphTargetInfluences[0]).toBeCloseTo(1, 5);
+			mixer.stopAllAction();
+		}
 	});
 	it('gives a bird without the shape no track, and an animal on four legs no shape', async () => {
 		expect(shapeTracks((await read(plain)).scene, made.clips[0], THREE.NumberKeyframeTrack)).toEqual([]);

@@ -41,7 +41,7 @@ export const looksLikeBird = (names) => names.includes('WingUpperL') && names.in
 /**
  * A skeleton at rest, seen in the bird's frame.
  * @param {{name: string, parent: number, t: number[], q: number[], s: number[]}[]} rows the model's nodes at rest, parents first
- * @returns {{rows: any[], J: Record<string, {row: number, from: string | null, p: Vector3, q: Quaternion, up: Matrix4}>, order: string[], M: any} | {error: string}}
+ * @returns {{rows: any[], J: Record<string, {row: number, from: string | null, p: Vector3, q: Quaternion, up: Matrix4}>, order: string[], M: any, frame: Matrix4} | {error: string}}
  */
 export function fitBird(rows) {
 	const missing = missingBirdBones(rows.map((r) => r.name));
@@ -629,12 +629,12 @@ export function birdGraph(M, made, scale = 1) {
 	};
 }
 
-/** a clip's shape tracks for the meshes under `root` that have the shape (a bird given its bones before there was one has none) @param {any} root @param {any} clip @param {any} Track three's NumberKeyframeTrack */
-export function shapeTracks(root, clip, Track) {
+/** a clip's shape tracks for the meshes under `root` that have the shape (a bird given its bones before there was one has none) @param {any} root @param {any} clip @param {any} Track three's NumberKeyframeTrack @param {boolean} [live] for a mixer on `root`: a mesh named like it is found by its id */
+export function shapeTracks(root, clip, Track, live = false) {
 	/** @type {any[]} */
 	const out = [];
 	root.traverse((/** @type {any} */ o) => {
-		for (const s of clip.shapes ?? []) if (o.morphTargetDictionary?.[s.name] !== undefined) out.push(new Track(o.name + '.morphTargetInfluences[' + s.name + ']', s.times, s.values));
+		for (const s of clip.shapes ?? []) if (o.morphTargetDictionary?.[s.name] !== undefined) out.push(new Track((live && o.name === root.name ? o.uuid : o.name) + '.morphTargetInfluences[' + s.name + ']', s.times, s.values));
 	});
 	return out;
 }

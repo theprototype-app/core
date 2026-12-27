@@ -418,7 +418,7 @@ export function birdShapes(rig) {
 	/** @type {Shape[]} */
 	const out = [{ name: SHUT_SHAPE, parts: atRest(shut, layWings(shut.body)) }];
 	HIP_SHAPES.forEach((name, k) => {
-		const most = run.shapes.find((/** @type {any} */ s) => s.name === name).values, i = most.findIndex((/** @type {number} */ v) => v > 0.99); // where the thigh has just come far enough
+		const most = /** @type {any} */ (run.shapes.find((/** @type {any} */ s) => s.name === name)).values, i = most.findIndex((/** @type {number} */ v) => v > 0.99); // where the thigh has just come far enough
 		if (i < 0) return;
 		const posed = pose(run, i);
 		out.push({ name, parts: atRest(posed, layHip(posed.body, k ? 1 : -1)) });

@@ -494,9 +494,15 @@ export function tpToThreeClip(tp, root) {
 	const tracks = tp.tracks.map((tr) => makeTrack(bindName(tp.nodes[tr.node].name) + '.' + PROPS[tr.path], tr));
 	for (const r of tp.shapes ?? []) {
 		// only a shape THIS model has: three throws on a mesh without a dictionary
-		const mesh = /** @type {any} */ (root?.getObjectByName(bindName(r.node)));
-		if (!mesh?.morphTargetDictionary || !Object.hasOwn(mesh.morphTargetDictionary, r.shape)) continue;
-		tracks.push(new THREE.NumberKeyframeTrack(mesh.name + '.morphTargetInfluences[' + r.shape + ']', r.times, r.values));
+		const name = bindName(r.node);
+		/** @type {any} */
+		let mesh = null;
+		root?.traverse((/** @type {any} */ o) => {
+			if (!mesh && o.name === name && o.morphTargetDictionary && Object.hasOwn(o.morphTargetDictionary, r.shape)) mesh = o;
+		});
+		if (!mesh) continue;
+		// a model called like the mesh in it: three looks at the model first, so the mesh goes by its id
+		tracks.push(new THREE.NumberKeyframeTrack((mesh !== root && root?.name === mesh.name ? mesh.uuid : mesh.name) + '.morphTargetInfluences[' + r.shape + ']', r.times, r.values));
 	}
 	return new THREE.AnimationClip(tp.name, tp.duration, tracks);
 }

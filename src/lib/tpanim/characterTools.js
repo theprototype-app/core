@@ -378,7 +378,9 @@ export async function makeCreature(root, animal) {
 	const rows = restRowsOf(root.uuid);
 	const size = Math.max(Math.abs(root.getWorldScale(new Vector3()).y), 0.001);
 	/** @type {any} */
-	let fit, made, shaped;
+	let fit, made;
+	/** @type {typeof import('./birdClips.js').shapeTracks | undefined} */
+	let shaped;
 	// a skeleton with wings and no front legs is a bird (rig/bird.js): it has its own maker
 	if (animal === 'bird' || (animal === undefined && rows.some((r) => r.name === 'WingUpperL') && !rows.some((r) => r.name === 'FUpperL'))) {
 		const { fitBird, birdClipsFor, shapeTracks } = await import('./birdClips.js');

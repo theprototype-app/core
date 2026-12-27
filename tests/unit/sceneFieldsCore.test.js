@@ -149,7 +149,7 @@ describe('play partial', () => {
 		expect(playPartial({ banner: { mode: 'custom', text: 'old' } }, vals({ 'play.banner.mode': 'custom', 'play.banner.text': 'new' }))).toEqual({ banner: { mode: 'custom', text: 'new' } });
 	});
 	it('what visitors may do and the world sounds in one write: each keeps its own part, and both are kept', () => {
-		const before = normalizeScenePhysics({ play: { visitors: { mode: 'marked', reach: 5 }, soundSet: { quiet: ['players'] } } }).play;
+		const before = normalizeScenePhysics({ play: { visitors: { v: 1, mode: 'marked', reach: 5 }, soundSet: { quiet: ['players'] } } }).play;
 		const partial = playPartial(before, vals({ 'play.visitors.wait': 3, 'play.worldSounds': true, 'play.soundSet.steps.self': false }));
 		const play = normalizeScenePhysics({ play: { ...before, ...partial } }).play;
 		expect(play.visitors).toMatchObject({ mode: 'marked', reach: 5, wait: 3 });

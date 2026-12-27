@@ -77,8 +77,8 @@ const click = () => ({ type: 'nodetrigger', id: 'click', t: now(), other: 'playe
 /** the trigger log, and what a click runs: the Counter wired to it */
 const log = () => get(flowStore.flowTriggers);
 const counted = () => log().tally?.count ?? 0;
-const mark = (visitorClick = {}) => ({ type: 'objectparams', parameter: 'visitorClick', uuid: box.uuid, visitorClick });
-const rule = () => ({ type: 'scenephysics', ...physics.scenePhysicsState(), play: { ...physics.scenePhysicsState().play, visitors: { mode: 'marked', reach: 20, wait: 0.2 } }, changedAt: Date.now() + 1 });
+const mark = (visitorClick = { v: 1 }) => ({ type: 'objectparams', parameter: 'visitorClick', uuid: box.uuid, visitorClick });
+const rule = () => ({ type: 'scenephysics', ...physics.scenePhysicsState(), play: { ...physics.scenePhysicsState().play, visitors: { v: 1, mode: 'marked', reach: 20, wait: 0.2 } }, changedAt: Date.now() + 1 });
 const gameRule = () => get(physics.scenePhysicsState_).play.visitors ?? null;
 /** nothing went out: to the sender, or to anybody */
 const silent = () => links.every((c) => !c.send.mock.calls.length) && !get(app.peers).send.mock.calls.length;
@@ -120,7 +120,7 @@ describe('a scene with no rule', () => {
 		const asked = guest.playGuestStats().asked;
 		const charged = rate.rateGateStats();
 		const find = vi.spyOn(group, 'getObjectByProperty');
-		for (const said of [mark(), mark({ reach: 20, count: 'all' }), mark(null), { ...mark(), uuid: 'nobody' }]) v.say(said);
+		for (const said of [mark(), mark({ v: 1, reach: 20, count: 'all' }), mark(null), { ...mark(), uuid: 'nobody' }]) v.say(said);
 		expect(find, 'the scene was not searched').not.toHaveBeenCalled();
 		expect(looks.n).toBe(0);
 		expect(guest.playGuestStats().asked, 'not one of the messages a guest may send').toBe(asked);
@@ -129,13 +129,13 @@ describe('a scene with no rule', () => {
 		expect(silent(), 'a thing that is there and one that is not get the same silence').toBe(true);
 		find.mockRestore();
 		link('editor').say(mark());
-		expect(box.userData.visitorClick, 'the same message from an editor').toEqual({});
+		expect(box.userData.visitorClick, 'the same message from an editor').toEqual({ v: 1 });
 	});
 	it("a visitor's click runs nothing and is not answered, with the thing marked or not", () => {
 		const v = link('viewer');
 		const refusals = () => guest.playGuestStats().refusals['node-type'] ?? 0;
 		for (const marked of [false, true]) {
-			if (marked) box.userData.visitorClick = {};
+			if (marked) box.userData.visitorClick = { v: 1 };
 			const before = refusals();
 			v.say(click());
 			expect(refusals() - before, 'the gate read the node and said no').toBe(1);
@@ -178,17 +178,17 @@ describe('only an editor sets a rule', () => {
 		expect('visitorClick' in box.userData).toBe(false);
 		expect(silent()).toBe(true);
 		link('editor').say({ type: 'batch', items: [rule(), mark()] });
-		expect(gameRule()).toEqual({ mode: 'marked', reach: 20, wait: 0.2 });
-		expect(box.userData.visitorClick).toEqual({});
+		expect(gameRule()).toEqual({ v: 1, mode: 'marked', reach: 20, wait: 0.2 });
+		expect(box.userData.visitorClick).toEqual({ v: 1 });
 	});
 	it('a viewer cannot take a rule away either', () => {
 		link('editor').say(rule());
-		box.userData.visitorClick = { once: true };
+		box.userData.visitorClick = { v: 1, once: true };
 		const v = link('viewer');
 		v.say(mark(null));
 		v.say({ ...rule(), play: {}, changedAt: Date.now() + 1000 });
 		expect(gameRule()?.mode).toBe('marked');
-		expect(box.userData.visitorClick).toEqual({ once: true });
+		expect(box.userData.visitorClick).toEqual({ v: 1, once: true });
 		const e = link('editor');
 		e.say(mark(null));
 		e.say({ ...rule(), play: {}, changedAt: Date.now() + 1000 });

@@ -720,16 +720,16 @@ h.run(async () => {
 			const s = window.__tp.test.v1;
 			/** @type {any} */ let g;
 			s.objectsGroup.subscribe((v) => (g = v))();
-			g.getObjectByProperty('uuid', u).userData.visitorClick = { once: true };
+			g.getObjectByProperty('uuid', u).userData.visitorClick = { v: 1, once: true };
 		}, ids.gemO);
 		const said = async () => {
 			const rule = await A.page.evaluate(() => {
 				const s = window.__tp.test.v1, state = JSON.parse(JSON.stringify(s.scenePhysics.scenePhysicsState()));
-				return { ...state, type: 'scenephysics', play: { ...state.play, visitors: { mode: 'marked', reach: 20, wait: 0.2 } }, changedAt: s.sessionClock.sessionNow() + 1 };
+				return { ...state, type: 'scenephysics', play: { ...state.play, visitors: { v: 1, mode: 'marked', reach: 20, wait: 0.2 } }, changedAt: s.sessionClock.sessionNow() + 1 };
 			});
 			await sendRaw(B, A.id, [
 				rule,
-				{ type: 'objectparams', parameter: 'visitorClick', uuid: ids.dummy, visitorClick: {} },
+				{ type: 'objectparams', parameter: 'visitorClick', uuid: ids.dummy, visitorClick: { v: 1 } },
 				{ type: 'objectparams', parameter: 'visitorClick', uuid: ids.gemO, visitorClick: null }
 			]);
 			await A.page.waitForTimeout(2000);
@@ -748,7 +748,7 @@ h.run(async () => {
 		await until(() => roleOf(A, B.id), (v) => v === 'editor', 10000);
 		await said();
 		const r2 = await rules();
-		row('12b the same person as an editor sets both', r2.game?.mode === 'marked' && JSON.stringify(r2.mark) === '{}' && r2.marked === null, `role ${await roleOf(A, B.id)}, host ${JSON.stringify(r2)}`);
+		row('12b the same person as an editor sets both', r2.game?.mode === 'marked' && JSON.stringify(r2.mark) === '{"v":1}' && r2.marked === null, `role ${await roleOf(A, B.id)}, host ${JSON.stringify(r2)}`);
 	}
 
 	for (const P of [A, B]) h.check(h.pageErrors(P).length === 0, `no page error on ${P.id}`);

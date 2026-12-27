@@ -5,13 +5,14 @@ import { objectsGroup, pokeScene } from '../stores/sceneStore';
 import { peers } from '../stores/appStore';
 import { recordEntry } from './history';
 import { canEditObject, warnViewerReadOnly } from './objectPermissions';
-import { cleanVisitorClick } from './playVisitors.js';
+import { cleanVisitorClick, storedVisitorBlock, unreadableVisitorClick, VISITOR_RULE_V } from './playVisitors.js';
 
 /**
  * Mark a thing, change its own values, or take the mark off.
  * @param {string} uuid
  * @param {{reach?: number | null, wait?: number | null, count?: string, once?: boolean} | null} patch over what it has
  *   (null in it = as the game says); null = no mark
+ * A mark this version cannot read is not written over (its own limits would be lost): take it off first.
  * @returns {boolean} whether the thing now has what was asked for
  */
 export function setVisitorClick(uuid, patch) {
@@ -21,8 +22,11 @@ export function setVisitorClick(uuid, patch) {
 		warnViewerReadOnly();
 		return false;
 	}
-	const before = object.userData.visitorClick ?? null;
-	const next = patch === null ? null : cleanVisitorClick({ ...cleanVisitorClick(before), ...patch });
+	const before = storedVisitorBlock(object.userData.visitorClick);
+	if (patch && unreadableVisitorClick(before)) return false;
+	const asked = Object.entries({ ...cleanVisitorClick(before), ...patch, v: VISITOR_RULE_V }).filter(([, value]) => value != null);
+	const next = patch === null ? null : cleanVisitorClick(Object.fromEntries(asked));
+	if (patch && !next) return false; // a value out of its range
 	if (JSON.stringify(before) === JSON.stringify(next)) return true;
 	if (next) object.userData.visitorClick = next;
 	else delete object.userData.visitorClick;

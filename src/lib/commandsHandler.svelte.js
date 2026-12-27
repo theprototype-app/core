@@ -45,7 +45,7 @@ import { applyFlowPathTo } from '$lib/sim/flowPathObject.js'; // 36-fb F24
 import { normalizePortal, normalizeCheckpoint } from '$lib/gameLevels/objects.js'; // 93 LP1 / LP3
 import { applyTextPathTo, bumpTextTurn } from '$lib/textPathObject.js'; // 64 D2
 import { runSceneClearHandlers } from '$lib/moduleSDK'
-import { cleanVisitorClick } from '$lib/playVisitors.js'
+import { storedVisitorBlock } from '$lib/playVisitors.js'
 import { cleanTag } from '$lib/worldSound/surfaces.js'
 import { privateSceneCleared } from '$lib/privateHold.js' // a leaf
 import { readHiddenNodes } from '$lib/gltfTruth.js'
@@ -849,9 +849,9 @@ const PARAM_APPLY = {
     cloth: (data, from) => PARAM_APPLY.sprite(data, from),
     rope: (data, from) => PARAM_APPLY.sprite(data, from),
     breakable: (data, from) => PARAM_APPLY.sprite(data, from),
-    // what visitors may click: only what this version knows of the mark is kept
+    // what visitors may click: kept as it was said (a newer app's too), judged where it is read
     visitorClick(data, from) {
-        PARAM_APPLY.sprite({ ...data, visitorClick: cleanVisitorClick(data.visitorClick) }, from);
+        PARAM_APPLY.sprite({ ...data, visitorClick: storedVisitorBlock(data.visitorClick) }, from);
     },
     // world sounds: only what this version knows of the tag is kept
     surface(data, from) {

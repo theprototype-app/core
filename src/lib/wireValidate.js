@@ -36,6 +36,8 @@ import { validMeshPaint } from './meshPaintWire.js';
 // NET-02: which types the dispatcher applies (the registry imports nothing)
 import { dispatchedTypes, objectParamFields } from './wire/registry.js';
 import { isSectionCutRecord } from './sectionCutCore.js';
+import { smallBlock } from './smallBlock.js';
+import { fitsVisitorBlock } from './playVisitors.js';
 
 /** @param {unknown} v */
 export function isUuid(v) {
@@ -280,12 +282,6 @@ export function cleanListing(l) {
 // entry") now gets the shallow one every kind already had in common: `uuid` is an id string. A kind this
 // build does not know (a newer peer's) is still allowed.
 const hasUuid = (/** @type {any} */ d) => isUuid(d.uuid);
-/** a setting's value: a number, a flag, a short text, or a few of those @param {any} v @param {number} deep @returns {boolean} */
-const smallValue = (v, deep) =>
-	v == null || typeof v === 'number' || typeof v === 'boolean' || (typeof v === 'string' && v.length <= 128) ||
-	(deep > 0 && typeof v === 'object' && (isArray(v) ? v.length <= 64 && v.every((x) => smallValue(x, deep - 1)) : Object.keys(v).length <= 24 && Object.values(v).every((x) => smallValue(x, deep - 1))));
-/** null, or a plain object of a few settings (its reader clamps every field) @param {any} v */
-const smallBlock = (v) => v === null || (!!v && typeof v === 'object' && !isArray(v) && smallValue(v, 4) && JSON.stringify(v).length <= 12288);
 /** @type {Record<string, (d: any) => boolean>} */
 const PARAM_SHAPES = {
 	visible: hasUuid,
@@ -383,8 +379,8 @@ const PARAM_SHAPES = {
 	cloth: (d) => isUuid(d.uuid) && smallBlock(d.cloth),
 	rope: (d) => isUuid(d.uuid) && smallBlock(d.rope),
 	breakable: (d) => isUuid(d.uuid) && smallBlock(d.breakable),
-	// "Visitors can click this" (playVisitors.js), or null = no mark: a part this version does not know is dropped when stored
-	visitorClick: (d) => isUuid(d.uuid) && smallBlock(d.visitorClick),
+	// "Visitors can click this" (playVisitors.js), or null = no mark; kept as it was said, judged where it is read
+	visitorClick: (d) => isUuid(d.uuid) && (d.visitorClick === null || fitsVisitorBlock(d.visitorClick)),
 	// what a thing sounds like (worldSound/surfaces.js cleanTag), or null = Auto; an unknown word reads as Auto
 	surface: (d) => isUuid(d.uuid) && (d.surface === null || (smallBlock(d.surface) && Object.keys(d.surface).length > 0 && Object.entries(d.surface).every(([k, v]) => {
 		if (k === 'type' || k === 'version') return typeof v === 'string' && v.length <= 24;

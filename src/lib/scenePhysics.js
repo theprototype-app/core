@@ -10,7 +10,7 @@ import { startsValue } from './startSettings'; // roadmap 112 (a leaf)
 import { normalizePassThrough, PASS_DEFAULTS } from './selectThrough'; // 36 F22 (a leaf)
 import { normalizeLevelsTable } from './gameLevels/table.js'; // 93 LP0 (a leaf)
 import { coerceTouchLayout } from './touchActions'; // 102b-play: the author's touch layout (a leaf)
-import { cleanVisitors } from './playVisitors.js'; // what visitors may click (a leaf)
+import { storedVisitors } from './playVisitors.js'; // what visitors may click (a leaf)
 import { cleanSoundSet } from './worldSound/surfaces.js'; // world sounds (a leaf)
 import { normalizeGameMenus } from './gameMenusCore.js'; // 92: title / pause / saves / auto-admit (pure)
 
@@ -254,8 +254,8 @@ export function normalizeScenePhysics(raw) {
 				// 92 (GC1/GC2/GC5/GC8): the game's title screen, pause rule, save slots and auto-admit —
 				// present only when authored (gameMenusCore.js; a newer app's config is kept verbatim)
 				...optional('menus', normalizeGameMenus(playRaw.menus)),
-				// what visitors may do besides touching things: present only when set (absent = touch only)
-				...optional('visitors', cleanVisitors(playRaw.visitors))
+				// what visitors may do besides touching things: present only when set (absent = touch only; a rule this version cannot read is kept, and is touch only)
+				...optional('visitors', storedVisitors(playRaw.visitors))
 			},
 			['interaction', 'grounded', 'simOnPlay', 'cursor', 'locomotion', 'spawn', 'bounds', 'reach', 'rayHits', 'banner', 'moments', 'worldSounds', 'soundSet', 'walker', 'feet', 'touch', 'menus', 'starts', 'visitors']
 		),

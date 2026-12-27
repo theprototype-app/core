@@ -205,6 +205,24 @@ describe('template parity: compare', () => {
 	});
 });
 
+describe('template parity: a picture of nothing is refused', () => {
+	const frame = (/** @type {number} */ n, /** @type {number} */ wobble = 0) =>
+		parity.encodePng(
+			100,
+			100,
+			image(100, 100, (x, y) => (y * 100 + x < n ? [200, 40, 40] : [22 + (wobble ? x % wobble : 0), 53, 42]))
+		);
+	it('one flat colour, a faint gradient and a few stray pixels are refused by name', () => {
+		expect(parity.refusedFlat('examples-harbour-play', frame(0))).toMatch(/^examples-harbour-play REFUSED: 100\.0 %/);
+		expect(parity.refusedFlat('a', frame(0, 15))).toMatch(/REFUSED/);
+		expect(parity.refusedFlat('a', frame(40))).toMatch(/REFUSED/);
+	});
+	it('a small object on an empty background passes', () => {
+		expect(parity.flatShare(frame(120))).toBeCloseTo(0.988, 5);
+		expect(parity.refusedFlat('a', frame(120))).toBe(null);
+	});
+});
+
 describe('template parity: budgets', () => {
 	it('capped() gives the value in time, TIMED_OUT past the budget, and passes a rejection on', async () => {
 		expect(await parity.capped(Promise.resolve(7), 200)).toBe(7);

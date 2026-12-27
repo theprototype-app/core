@@ -33,7 +33,7 @@ const SPAN = 150;
 /** cm over the body's surface */
 const LAYER = { base: 0.35, step: 0.22, left: 0.18, under: -1.3, tips: 1.3 };
 /** in cm along the body: how far the hand's base goes forward under the forearm, the forearm's rear end back over it, the tips on over the tail */
-const ALONG = { base: 2.5, over: 5.5, tips: 5 };
+const ALONG = { base: 2.5, over: [8, 3], tips: 5 };
 /** how far up the inner edge of each part goes under the back's feathers: [share of the shut wing from its tip, degrees from the back] */
 const INNER = {
 	F: [[0, 90], [0.3, 30], [0.6, 20], [0.8, 14], [0.9, 24], [0.99, 60]],
@@ -41,6 +41,8 @@ const INNER = {
 };
 /** and how low its lower edge may hang, the same way: joints a little off lay the arm inside the body, where the angles run away */
 const LOWEST = [[0, 60], [0.3, 78], [0.5, 92], [0.65, 98], [0.9, 103], [1, 102]];
+/** the hand's own: its front end stays above the forearm's edge, so grey and black have one lower edge that runs from shoulder to tip */
+const HAND_LOWEST = [[0, 56], [0.12, 51], [0.25, 43], [0.4, 56], [0.55, 74], [0.65, 98], [1, 102]];
 /** a shut wing's outline: how many cm in from it count, how far under the skin it goes, how often it is evened out */
 const EDGE = { wide: 2.4, under: 0.7, even: 30 };
 /** over how many cm the light on the body's skin is evened out, and from which share of a leg to which its own bones have it again */
@@ -185,6 +187,8 @@ function layWings(b) {
 	const turn = new Float32Array(n);
 	/** the angle from the back towards side s: inner feathers cross the middle of the back (a little under 0), and a wing inside the body its underside (over 180) @param {number} s @param {number} i */
 	const fromBack = (s, i) => (s * angle[i] < -2 ? s * angle[i] + 2 * PI : s * angle[i]);
+	/** @param {number} i @param {number} hand its share of the hand */
+	const lowest = (i, hand) => mix(line(LOWEST, along(i)), min(line(LOWEST, along(i)), line(HAND_LOWEST, along(i))), hand) * DEG;
 	for (const s of [-1, 1])
 		for (const [part, inner] of /** @type {[Float32Array, number[][]][]} */ ([[F, INNER.F], [H, INNER.H]])) {
 			const own = (/** @type {number} */ i) => fromBack(s, i);
@@ -214,7 +218,7 @@ function layWings(b) {
 					I = mix(top[a], top[a + 1], u - a),
 					O = mix(low[a], low[a + 1], u - a),
 					want = (I < 0.05 ? max : min)(I, line(inner, along(i)) * DEG),
-					lies = min(O, line(LOWEST, along(i)) * DEG);
+					lies = min(O, lowest(i, part === H ? 1 : 0));
 				if (O - I < 0.1) continue;
 				const v = own(i),
 					to = v < O ? lies - (O - v) * clamp((lies - want) / (O - I), 0.4, 2.6) : lies + (v - O) * (lies < O ? 0.2 : 1);
@@ -226,7 +230,7 @@ function layWings(b) {
 		if (!(wing[i] > 0) || !side[i]) continue;
 		const s = Math.sign(side[i]),
 			v = fromBack(s, i) + s * turn[i],
-			over = v - line(LOWEST, along(i)) * DEG;
+			over = v - lowest(i, H[i] / wing[i]);
 		if (over > 0) turn[i] -= s * over * 0.9 * smooth(wing[i] / 0.5);
 	}
 	// (counted from the wing's own side, or the smoothing would average 99 and -261 degrees)
@@ -240,7 +244,8 @@ function layWings(b) {
 		const u = along(i);
 		const over = (LAYER.base + (LAYER.step * (F[i] + 2 * U[i])) / w + (side[i] < 0 ? LAYER.left : 0)) * smooth(w / 0.7);
 		const shoulder = (U[i] / w) * ramp(u, 0.68, 0.84);
-		h[i] = up[i] > 0 ? over : LAYER.under * smooth(w / 0.2) * (1 - shoulder); // the under side is never seen on a shut wing: below the skin, but for the shoulder, where nothing lies over it
+		const thin = smooth(H[i] / w / 0.7) * (1 - ramp(u, 0.4, 0.5)); // behind the body, where the tail begins, the hand's under side lies close below its top: deeper it comes out on the far side
+		h[i] = up[i] > 0 ? over : mix(LAYER.under, -0.3, thin) * smooth(w / 0.2) * (1 - shoulder); // the under side is never seen on a shut wing: below the skin, but for the shoulder, where nothing lies over it
 		h[i] -= 3 * smooth(H[i] / 0.7) * ramp(u, 0.38, 0.5) * (1 - ramp(u, 0.74, 0.88)); // nor the part of the hand under the forearm, up to the wrist, or it comes through as the wing folds
 		h[i] -= 1.9 * ramp(x[i], x1 - 6 * cm, x1 - 0.3 * cm) * smooth((F[i] + H[i]) / 0.5); // the wing goes in under the feathers of the breast
 		if (up[i] > 0) h[i] += (LAYER.tips + (side[i] < 0 ? LAYER.tips : 0)) * smooth(H[i] / 0.7) * (1 - ramp(u, 0.2, 0.45)); // the tips cross over the tail, one on the other
@@ -249,7 +254,7 @@ function layWings(b) {
 		h[i] -= 3.5 * smooth(U[i] / w / 0.5) * (1 - ramp(u, 0.35, 0.6)); // the upper arm ends under the forearm's feathers: at the rear corner it would show its white side
 		h[i] *= cm;
 		X2[i] += cm * smooth(H[i] / 0.8) * (ALONG.base * ramp(u, 0.1, 0.35) * (1 - ramp(u, 0.45, 0.65)) - ALONG.tips * (1 - ramp(u, 0, 0.42)));
-		X2[i] -= cm * smooth(F[i] / 0.8) * ALONG.over * (1 - ramp(u, 0.35, 0.6));
+		X2[i] -= cm * smooth(F[i] / 0.8) * mix(ALONG.over[0], ALONG.over[1], ramp(Math.abs(T[i]) / DEG, 25, 85)) * (1 - ramp(u, 0.35, 0.6)); // its end runs down and forward over the hand
 	}
 	relax(T, 24, wing, near);
 	relax(X2, 14, wing, near);

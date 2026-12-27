@@ -92,7 +92,7 @@ export function strokeHair(uuid, brush) {
 
 /** parts that are a layer of their own: what goes on it, on which part, and how much if no strength is said */
 const LAYER_PARTS = /** @type {Record<string, { layer: string, region: string, strength: number }>} */ ({
-	highlights: { layer: 'lights', region: 'all', strength: 0.35 },
+	highlights: { layer: 'lights', region: 'all', strength: 0.25 },
 	balayage: { layer: 'lights', region: 'lengths', strength: 0.75 },
 	under: { layer: 'inner', region: 'all', strength: 1 }
 });
@@ -113,6 +113,7 @@ export function partsOf(text) {
 		/** @type {Partial<Part>} */
 		const more = {};
 		if (region === 'strand') {
+			/** @type {number[][]} */
 			const spots = [];
 			while (Object.hasOwn(SPOTS, rest[0] ?? '')) spots.push(SPOTS[/** @type {string} */ (rest.shift())]);
 			if (!spots.length || spots.length > 3) return { parts, error: `"${one.slice(0, 40)}": strand, where it is (${Object.keys(SPOTS).join(', ')}, or two of them), then its colour` };

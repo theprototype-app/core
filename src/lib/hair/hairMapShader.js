@@ -37,9 +37,10 @@ vec4 hmAll(sampler2D map, vec3 q, float t, float wet, float more, float luck, fl
 	}
 	return c;
 }
-// how low on the head it grows: such hair hangs under the crown's
-float hmLow(vec3 q) {
-	return 1.0 - smoothstep(-0.2, 0.42, q.y / max(length(q), 1e-6));
+// how much it hangs under other hair: what grows low on the head; of a lock's bed (which lies on the head) what grows a little higher too, and all of it further
+// down, where the rest hangs over it: at the crown the bed is seen
+float hmLow(vec3 q, float bed, float t) {
+	return max(1.0 - smoothstep(-0.4, -0.05, q.y / max(length(q), 1e-6) - 0.3 * bed), bed * smoothstep(0.35, 0.65, t));
 }
 vec3 hmOn(vec3 own, vec4 c) {
 	return own * (1.0 - c.a) + c.rgb;
@@ -66,7 +67,7 @@ void hrPaint(vec3 own) {
 	vec3 way = vec3(vHrAt.x, vHrAt.y - hrSpan.x + hrMapAt.y * hrSpan.y, vHrAt.z);
 	// (its tresses are lines down the head, as wide as the head has them; under strands they are their roots, too thin to tell apart)
 	float line = round1 * (hrMapAt.x > 3.5 ? 5.0 : hrMapAt.x > 2.5 ? 9.0 : 16.0) + 0.35 * sin(down * 9.0 + round1 * 3.0), tress = fract(sin(floor(line) * 12.9898) * 43758.5453);
-	vec4 c = hmAll(hrMap, way, hrBare > 0.5 ? down / max(hrCap.x, 0.05) : far1, hrMapAt.z, hrMapAt.x, hrBare > 0.5 || clipped ? tress : 0.5, hmLow(way));
+	vec4 c = hmAll(hrMap, way, hrBare > 0.5 ? down / max(hrCap.x, 0.05) : far1, hrMapAt.z, hrMapAt.x, hrBare > 0.5 || clipped ? tress : 0.5, hmLow(way, 0.0, 0.0));
 	// in one bright colour it was a flat print. Its tone goes up and down, and where the colour is thin it comes in streaks
 	if (clipped) {
 		hrHand = c.a;
@@ -103,8 +104,7 @@ vec4 hsHand(float t, float brief, bool forehead) {
 	// a tress: a whole lock, a quarter of one (the side of its middle it grows on), or a few hairs
 	vec3 side1 = step(vec3(0.0), aLock.xyz);
 	float luck = fract(aRand.y * 5.37 + (hsMapAt.x > 3.5 ? 0.0 : dot(side1, vec3(0.31, 0.47, 0.23)) + (hsMapAt.x > 2.5 ? 0.0 : 3.7 * aRand.x)));
-	bool under = aRand.w < 0.42 && aBlend.z > 0.6;
-	vec4 c = hmAll(hsMap, way, forehead ? 0.3 * t : t, hsMapAt.z, hsMapAt.x, luck, under ? 1.0 : hmLow(way));
+	vec4 c = hmAll(hsMap, way, forehead ? 0.3 * t : t, hsMapAt.z, hsMapAt.x, luck, hmLow(way, aRand.w < 0.42 && aBlend.z > 0.6 ? 1.0 : 0.0, t));
 	// where it is thin some hairs take more of it than others: all alike, teal over brown was one grey
 	c *= 1.0 + 1.4 * (1.0 - c.a) * (fract(aRand.x * 7.7 + aRand.z * 3.1) - 0.5) * min(1.0, 4.0 * c.a);
 	// blue, teal and green differ less from hair to hair by their pigment than brown does (hsPigment), and were one flat sheet: some hairs and locks are deeper

@@ -382,7 +382,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 			const way = handOf.mul(vec4(cell(int(0), row(guide.x)).add(M.mul(root.add(select(fine, vec3(0), lock)))), 1)).xyz.toVar();
 			const quarter = dot(step(vec3(0), lock), vec3(0.31, 0.47, 0.23)).add(select(handAt.x.greaterThan(2.5), 0, rand.x.mul(3.7)));
 			const luck = fract(rand.y.mul(5.37).add(select(handAt.x.greaterThan(3.5), 0, quarter))).toVar();
-			byHand.assign(handLayers(T, u.hsMap, way, select(fine.and(root4.w.lessThanEqual(0)), alongIt.mul(0.3), alongIt), handAt.z, handAt.x, luck, select(rand.w.lessThan(0.42).and(blend.z.greaterThan(0.6)), 1, lowOf(T, way))));
+			byHand.assign(handLayers(T, u.hsMap, way, select(fine.and(root4.w.lessThanEqual(0)), alongIt.mul(0.3), alongIt), handAt.z, handAt.x, luck, lowOf(T, way, select(rand.w.lessThan(0.42).and(blend.z.greaterThan(0.6)), float(1), float(0)), alongIt)));
 			// hairMapShader.js hsHand: where it is thin some hairs take more of it, and cool colours differ more from hair to hair
 			byHand.mulAssign(float(1).sub(byHand.w).mul(fract(rand.x.mul(7.7).add(rand.z.mul(3.1))).sub(0.5)).mul(min(1, byHand.w.mul(4))).mul(1.4).add(1));
 			const most = max(byHand.y, byHand.z).toVar(), cool = clamp(most.sub(byHand.x).div(max(most, 1e-4)), 0, 1);
@@ -670,8 +670,8 @@ function handLayers(T, map, q, t, wet, more, luck, under) {
 	});
 	return c;
 }
-/** hmLow there: how low on the head it grows @param {any} T three/tsl @param {any} q */
-const lowOf = (T, q) => T.float(1).sub(T.smoothstep(-0.2, 0.42, q.y.div(T.max(T.length(q), 1e-6))));
+/** hmLow there: how much it hangs under the crown's hair @param {any} T three/tsl @param {any} q @param {any} [bed] @param {any} [t] */
+const lowOf = (T, q, bed = T.float(0), t = T.float(0)) => T.max(T.float(1).sub(T.smoothstep(-0.4, -0.05, q.y.div(T.max(T.length(q), 1e-6)).sub(bed.mul(0.3)))), bed.mul(T.smoothstep(0.35, 0.65, t)));
 
 /** The head under long hair (hairShader.js `hrRoom` and BODY): the scalp is in the hair's colour and in its shade, and at the
  * hairline and the parting the skin comes through. Without strands the material keeps its own colour.

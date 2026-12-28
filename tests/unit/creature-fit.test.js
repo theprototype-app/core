@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { fitCreature, creatureClipsFor, restMatrices, missingCreatureBones, CREATURE_BONES } from '../../src/lib/tpanim/creatureFit.js';
 import { fourLegBones } from '../../src/lib/rig/fourLegs.js';
+import { STYLE, walkSwingFits } from '../../src/lib/tpanim/creatureClips.js';
 import { normalizeAnimGraph } from '../../src/lib/tpanim/animGraph.js';
 
 /** a dog-like animal by landmarks: the same way create_bones makes one */
@@ -118,6 +119,21 @@ describe('creature clips for an animal in the scene', () => {
 		const at = plain.findIndex((r) => r.name === 'HLowerL');
 		const stub = plain.map((r, i) => (/^H(Lower|Foot)/.test(r.name) && i >= at ? { ...r, t: r.t.map((/** @type {number} */ v) => v * 0.6) } : r));
 		expect(creatureClipsFor(ok(fitCreature(stub))).short.length).toBeGreaterThan(0);
+	});
+
+	it('the wolf front swing is used only on a body whose Walk passes with it', () => {
+		const fit = ok(fitCreature(plain)), M = fit.M;
+		// this dog passes: it has the swing, and the check says so again on its own
+		expect(M.style.walkSwing).toBe(STYLE.walkSwing);
+		expect(walkSwingFits(M)).toBe(true);
+		expect(ok(fitCreature(plain)).M.style.walkSwing).toBe(STYLE.walkSwing); // remembered per body: the same answer
+		// a body whose feet do not reach keeps the plain swing, and so does a cat
+		const at = plain.findIndex((r) => r.name === 'FLowerL');
+		const stub = plain.map((r, i) => (/^F(Lower|Foot)/.test(r.name) && i >= at ? { ...r, t: r.t.map((/** @type {number} */ v) => v * 0.6) } : r));
+		const short = ok(fitCreature(stub)).M;
+		expect(short.style.walkSwing).toBe(null);
+		expect(walkSwingFits({ ...short, style: { ...short.style, walkSwing: STYLE.walkSwing } })).toBe(false);
+		expect(ok(fitCreature(plain, { animal: 'cat' })).M.style.walkSwing).toBe(null);
 	});
 
 	it('says what is wrong with a skeleton it cannot move', () => {

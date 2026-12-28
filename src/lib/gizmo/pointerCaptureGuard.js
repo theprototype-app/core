@@ -29,7 +29,8 @@ export function guardSetCapture(el) {
 		try {
 			return Element.prototype.setPointerCapture.call(this, pointerId);
 		} catch (/** @type {any} */ e) {
-			if (e?.name !== 'InvalidStateError') throw e;
+			// NotFoundError: the pointer is already gone when the capture is asked (error mail 4415cc68)
+			if (e?.name !== 'InvalidStateError' && e?.name !== 'NotFoundError') throw e;
 		}
 	};
 	return () => {

@@ -173,6 +173,9 @@ function blowsOn(h) {
 /** what makes the strands themselves; the rest is only numbers for the shader and the simulation */
 const SHAPE = /** @type {const} */ (['density', 'cover', 'comb']);
 
+/** soaked long hair hangs in about two thirds of so many clumps, all round the head (clumpLeaders makes them uneven) */
+const CLUMPS = 28;
+
 /** a guide further from a hair's root than this, in head heights, is not its guide */
 const FAR = 0.11;
 /** a dry crop's back: how near the skull it comes (in gaps), from how far under the top, all of it how much further down (head heights) */
@@ -621,6 +624,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hsCut: { value: new THREE.Vector4(0, 1, crowd, 0) },
 		hsSkin: { value: new THREE.Color() },
 		hsWet: { value: 0 },
+		hsClump: { value: 0 }, // how far soaked long hair hangs in its few heavy clumps (a computer)
 		hsSplit: { value: 0 }, // the same, on a bob alone: it opens into clumps from half way down (clumpLeaders)
 		hsMore: { value: new THREE.Vector2(1e6, 1) }, // long hair on a phone: how many hairs it has dry, and how much of the others is there
 		hsPiece: { value: new THREE.Vector2(bends.length - 1, apartBy) },
@@ -1416,7 +1420,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			v3.fromArray(guides.points, (i * POINTS + POINTS - 1) * 3).applyMatrix4(m4).sub(mid);
 			ends.push(v3.x, v3.z);
 		}
-		hung = clumpLeaders(ends, count);
+		hung = clumpLeaders(ends, count, cutOf(now) === 'long' ? CLUMPS : undefined);
 	}
 
 	const snipped = (/** @type {number} */ by) => 1 + (by - 1) * (1 - curledAt(now));
@@ -1685,14 +1689,16 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			}
 		}
 		if (wetRows) geometry.setIndex(seen > 0.5 ? (small && smallRows ? smallRows : wetRows) : dryRows);
-		const lead = now.soaked > 0 && hung && cutOf(now) === 'bob' ? hung : joined;
+		const clumped = tier === 'pc' && cutOf(now) === 'long';
+		const lead = hung && (clumped || (now.soaked > 0 && cutOf(now) === 'bob')) ? hung : joined;
 		const gloss = GLOSS[goesOver ? straightCutOf(now) : cutOf(now)] ?? [1, 0.35, 0], ropes = goesOver ? smooth(0.1, 0.3, now.curl) : 0;
 		// the same with any curl: with a shine of their own wet curls were lighter and as busy as dry ones. From a curl of 0.1 on each lock has one broad shine, not thin glints
 		[u.hsGlint.value, u.hsBand.value, u.hsDamp.value] = [gloss[0] * (1 - ropes), gloss[1] + (0.8 - gloss[1]) * ropes, gloss[2]];
 		u.hsSoaked.value = seen * soaks * asCurled(now, (cut) => soakedMost(now.soaked, cut));
 		if (lead !== told) for (let i = 0; i < count; i++) rows[(i * W + R) * 4 + 3] = lead[i];
 		told = lead;
-		u.hsSplit.value = lead === hung ? u.hsSoaked.value : 0;
+		u.hsClump.value = lead === hung && clumped ? seen * (1 - smooth(0.3, 0.5, now.curl)) : 0;
+		u.hsSplit.value = lead === hung ? (clumped ? u.hsClump.value : u.hsSoaked.value) : 0;
 		u.hsThread.value = ['bob', 'curly', 'long', 'swept'].includes(cutOf(now)) ? asCurled(now, (cut) => +(cut !== 'bob')) : cutOf(now) === 'crop' ? 3 : 2; // on a bob the thread drew pale blobs at the temple. Without it a wet curl's thin hairs broke into dots
 		u.hsUneven.value = Math.max(0.5 * smooth(0.75, 1, now.curl), 0.45 * seen * smooth(0.4, 0.85, now.curl)); // wet, locks stand apart: two in step drew a diamond beside a face
 		const tall = height * scale;

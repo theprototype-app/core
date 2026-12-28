@@ -469,7 +469,11 @@ describe('long hair as lines', () => {
 		expect(twin).not.toBe(dots);
 		expect(dots.visible).toBe(false);
 		expect(dots.material.customProgramCacheKey()).toBe(plain);
+		// a build makes the outputs anew (three's MRTNode.setup): the program keeps its name, or it is made once more in the picture
+		const name = twin.material.customProgramCacheKey();
+		twin.material.mrtNode.setup({ renderer: { getMRT: () => null, getRenderTarget: () => ({ textures: [{ name: 'output' }, { name: 'place' }] }) }, getOutputType: () => 'half4', getNodeProperties: () => ({}) });
 		job.put();
+		expect(dots.material.customProgramCacheKey()).toBe(name);
 		expect(dots.material.customProgramCacheKey()).not.toBe(plain);
 		expect(dots.material.handColours && twin.material.handColours).toBe(true);
 		expect(dots.material.customProgramCacheKey()).toBe(twin.material.customProgramCacheKey());

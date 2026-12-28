@@ -390,8 +390,9 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 		const cell = T.int(T.instanceIndex).mul(points).add(T.int(T.positionGeometry.y.add(0.5)));
 		mat.vertexNode = T.vec4(T.float(cell.mod(ATLAS)).add(0.5).div(ATLAS / 2).sub(1), T.float(1).sub(T.float(cell.div(ATLAS)).add(0.5).div(tall / 2)), 0, 1);
 		mat.mrtNode = T.mrt({ output: T.output, place: T.vec4(T.positionWorld, wide) });
-		const key = mat.customProgramCacheKey.bind(mat);
-		const named = (mat.customProgramCacheKey = () => key() + '|lines' + nodes.positionNode.id); // each head reads its own guides
+		// each head reads its own guides. Named once: three makes the outputs (mrtNode) anew at each build, and their name with them: what was made for them beside the drawing was not found
+		const name = mat.customProgramCacheKey() + '|lines' + nodes.positionNode.id;
+		const named = (mat.customProgramCacheKey = () => name);
 		const over = (/** @type {any} */ m) => void withHand(m, named);
 		const hand = wantsHand(coat.strandUniforms.hsMapAt);
 		if (hand) over(mat);

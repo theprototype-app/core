@@ -26,7 +26,7 @@ const SCAN_FLOOR_MS = 100;
 /** marks stay this long after the last wet frame (ms): a source that flickers must not re-mark the scene each time */
 const LINGER_MS = 5000;
 /** an object that is made wet or dry comes to it over this long (s): in one picture, its light switched on and off */
-const FADE_S = 0.6;
+const FADE_S = 0.9;
 /** the shelter map covers at most this much (m); a bigger scene gets the part round its middle */
 const SHELTER_MAX = 160;
 const SHELTER_PX = { pc: 1024, phone: 512, quest: 512 };

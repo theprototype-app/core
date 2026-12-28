@@ -16,7 +16,7 @@ import { get } from 'svelte/store';
 import { phaseBegin, phaseEnd, PHASE_INPUT, PHASE_FLOW, PHASE_MODULES, PHASE_PHYSICS } from './perf/perfMarks.js'; // 34 PF: an import-free leaf
 import { flowGraphs, mutedFlowObjects, syncedAnimations, flowValues, flowValuesWanted, onFlowValuesRead, scriptErrors, flowTriggers, SCENE_GRAPH, startGraphMirror, allNodes, allEdges, flowPaused, runtimeGraph, orphanGraphIds } from '../stores/flowStore';
 // 21-F2: `isLocked` is the LOCAL play substate the recipe gate reads — see gamePlayActive
-import { objectsGroup, isLocked, sceneRevision, globalScene, noteVisibility } from '../stores/sceneStore';
+import { objectsGroup, isLocked, sceneRevision, globalScene, noteVisibility, isVRMode } from '../stores/sceneStore';
 import { peers, showToast, showInfoToast, dismissToastById} from '../stores/appStore';
 import { animationTypes, findNodeSpec } from './nodeCatalog';
 import { num, bool } from './nodes/coerce.js'; // NODE-13: the built-ins' value rules, one copy
@@ -89,6 +89,7 @@ import {
 	localPlayerBody
 } from './charController';
 import { playViewSettings } from './playViewSettings.js'; // 92-input GC4 (a leaf)
+import { screenShape, setScreenVR } from './screenShape'; // 2.11: a leaf
 import { gameFeelActive } from './gameFeel'; // 78 F10: a leaf (sceneStore + svelte/store)
 import { scenePhysicsState_ } from './scenePhysics'; // gaps-hud-play: the title screen rule (already in boot)
 // 78 F2/F3/F8: the pure halves of On Hover, Hover Animate and Toggle Animation (a leaf)
@@ -1861,6 +1862,8 @@ const gameActed = new Map();
 /** 21-F4: each allplayers gate's last derived answer, for the rising edge.
  * @type {Map<string, boolean>} */
 const allplayersWas = new Map();
+/** 2.11: the screen shape last seen (screenShape.js holds one object per shape) @type {any} */
+let lastScreenShape = null;
 /** the game state we last SAW, so `ongamestate` can detect a transition @type {string} */
 let lastGameState = '';
 /** the camera a `gamestart`/`setcamera` node last pointed us at, so we do not re-enter it
@@ -2425,6 +2428,13 @@ function updateGameNodes(time, ctx) {
 		presenceRef.sweepPlayConditions(liveGates);
 		for (const id of [...allplayersWas.keys()]) if (!liveGates.has(id)) allplayersWas.delete(id);
 	}
+
+	// 1c. 2.11 On Screen Shape: this player's own screen changed. LOCAL (replicate false); the first look is not a change
+	setScreenVR(get(isVRMode) === true);
+	const shaped = screenShape();
+	if (lastScreenShape && shaped !== lastScreenShape)
+		for (const node of idx().ofType('onscreenshape')) if (node.type === 'onscreenshape') applyNodeTrigger(node.id, logicNow(), false);
+	lastScreenShape = shaped;
 
 	// 2. the TRANSITION: pulse On Game State, and let Game Start pick the camera. Both
 	// are LOCAL reactions to REPLICATED state, which is why neither sends anything.
@@ -3657,6 +3667,7 @@ export const valueTypes = [
 	'hudinput', // 21-D4: the HUD as a SOURCE - what the player set on a slider/toggle/etc
 	// 21-D6 the game shell
 	'ongamestate', 'getvariable', 'gametime',
+	'screenshape', 'onscreenshape', // 2.11: this player's own screen
 	'onplaystart', 'onplaystop', // 78 F13: Play began / ended (session or me)
 	'onrestart', // the menu's Restart
 	'onarea', // gaps-logic-nodes: came within a radius (the Proximity reading, as an event)

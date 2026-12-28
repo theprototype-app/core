@@ -20,6 +20,8 @@ export const DEFAULT_CAMERA = {
 	kind: 'perspective',
 	/** vertical FOV in degrees (perspective) */
 	fov: 50,
+	/** 2.11: vertical FOV while a player holds a phone upright in Play (0 = the same) */
+	uprightFov: 0,
 	/** half-height in world units (orthographic) */
 	orthoSize: 5,
 	near: 0.1,

@@ -26,6 +26,8 @@
 //        and under its line, and F8 opens the clip with the picture
 //    12. a buffer that did switch itself off: F8 says so in words
 //   F, the fault on, a live recording as the first thing: 13. its first picture is the scene, not black
+//    14. a gpu that never answers (window.__gpuHang): Cancel works while the first picture is waited
+//        for, and the film starts by itself after about 3 s
 // Evidence: FILM_NET_SHOTS=<dir> writes screenshots there.
 const h = require('./helpers.cjs');
 const fs = require('fs');
@@ -63,6 +65,13 @@ function fault(on) {
 				w.__gpuCopies = (w.__gpuCopies || 0) + 1;
 			}
 			return copy.call(this, from, ...rest);
+		};
+	}
+	if (G.GPUBuffer) {
+		// a gpu that never answers a reading while window.__gpuHang is set
+		const map = G.GPUBuffer.prototype.mapAsync;
+		G.GPUBuffer.prototype.mapAsync = function (/** @type {any[]} */ ...args) {
+			return w.__gpuHang ? new Promise(() => {}) : map.apply(this, args);
 		};
 	}
 	const gpu = new WeakSet();
@@ -783,5 +792,42 @@ h.run(async () => {
 	const l13b = await film(pf, 'live', { duration: 2 });
 	const again13 = l13b.status === 'done' ? holds(/** @type {number[]} */ (await pictureOf(pf, 'live@0'))) : null;
 	h.check(l13b.status === 'done' && !!again13 && again13.spread > 20 && again13.blue > 5, `13. the second one too (${JSON.stringify({ status: l13b.status, first: again13 })})`);
+	// ---------- 14. a gpu that never answers ----------
+	const startLive = () =>
+		pf.evaluate(async () => {
+			const S = /** @type {any} */ (window).__tp.test.v1;
+			S.recording.resetRecording();
+			/** @type {any} */ (window).__gpuHang = true;
+			const t0 = performance.now();
+			await S.recording.startRecording({ mode: 'turntable', resolution: 'square480', fps: 24, duration: 2, sound: false });
+			return t0;
+		});
+	const had14 = await kept(pf);
+	await startLive();
+	await pf.waitForTimeout(1200);
+	const waiting = await recState(pf);
+	await pf.evaluate(() => /** @type {any} */ (window).__tp.test.v1.recording.cancelRecording());
+	await pf.waitForTimeout(400);
+	const cancelled = await recState(pf);
+	h.check(waiting.status !== 'recording' && waiting.status !== 'done' && waiting.status !== 'error' && cancelled.status === 'idle' && !cancelled.error && (await kept(pf)) === had14, `14. a gpu that never answers: the film waits for its first picture and Cancel works meanwhile (${waiting.status} -> ${cancelled.status}, ${cancelled.error || 'no words'})`);
+	const t14 = await startLive();
+	const began = await pf
+		.waitForFunction(
+			() => {
+				let s = /** @type {any} */ (null);
+				/** @type {any} */ (window).__tp.test.v1.recordingStores.recordingState.subscribe((/** @type {any} */ v) => (s = v))();
+				return s.status === 'recording' || s.status === 'done' || s.status === 'error' ? performance.now() : 0;
+			},
+			null,
+			{ timeout: 15000 }
+		)
+		.then((v) => v.jsonValue(), () => 0);
+	const after14 = Math.round(began - t14);
+	const then14 = await recState(pf);
+	h.check(began > 0 && after14 > 2500 && after14 < 6000 && then14.status !== 'error', `14. and the film starts by itself after about 3 s (${after14} ms, ${then14.status} ${then14.error || ''})`);
+	await pf.evaluate(() => {
+		/** @type {any} */ (window).__gpuHang = false;
+		/** @type {any} */ (window).__tp.test.v1.recording.cancelRecording();
+	});
 	await h.finish(browser);
 });

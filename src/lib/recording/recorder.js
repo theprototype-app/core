@@ -497,8 +497,11 @@ const FIRST_WAIT = 3000;
  */
 function firstPicture(s) {
 	const renderer = /** @type {any} */ (get(globalRenderer));
-	if (!renderer || s.priming) return;
+	if (!renderer) return;
+	// the wait is over, also while a gpu picture is still on its way (a gpu that never answers): the film
+	// starts on what is there; begin() is safe for a late answer
 	if (performance.now() - s.primeAt > FIRST_WAIT) return begin(s);
+	if (s.priming) return;
 	const dom = frameCanvas(renderer);
 	const drawn = frameRenderer(renderer);
 	const crop = coverRect(dom.width, dom.height, s.out.w, s.out.h);

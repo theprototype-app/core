@@ -582,6 +582,9 @@ export function hairFragment(source, low) {
 
 /** dry, water's numbers are nought: said beforehand, all that is times them drops out of the program @param {string} s */
 const waterless = (s) => s.replace(/uniform float (hsWet|hsSoaked|hsSplit);/g, 'const float $1 = 0.0;');
+/** the same for a phone's corners, where the colour is worked out too: told of the water inside hsStrand only, a dry curl carried all of its colours through every corner
+ * @param {string} s */
+const dryCorner = (s) => waterless(s).replace(/^float hrWet = 0\.0;/m, 'const float hrWet = 0.0;').replace(/^\s*hrWet = hsWet \* hrB\.z;$/m, '');
 
 /** what a corner hands on for dry hair, packed: way + skin, out + sky, the hair's own numbers + its share of the line (the same all over a hair, so read
  * without centroid) */
@@ -1738,7 +1741,7 @@ export function phoneVertex(source, { wet = false, sleek = false, few = false, s
 	const own = COUNT_HEAD.replace(/centroid varying vec4 vHs(Up|Down);/g, '').replace(/\bhsFace\b/g, 'hsFaced'); // (the count's own part tells those two; no comment may be asked for here, a build drops them)
 	const body = STRAND_BODY.replace('#include <lights_fragment_begin>', '').replace(/\bnormal = /g, 'hsOut1 = ').replace(/\bvViewPosition\b/g, 'hsEye1');
 	const head = atCorner(COUNT_VERTEX, ('float hsLess;' + (same ? asDry(STRAND_VERTEX, wet) : STRAND_VERTEX)).replace(WIDER, '').replace(BENT, () => UNSEEN + FEWER + BENT).replace(' * pixel)) * stay;', ' * pixel)) * stay * hsLess;'), HEAD, STRAND_HEAD, own);
-	return (
+	const corner =
 		(sleek ? '#define HS_SLEEK\n#define HS_FEW\n' : '') +
 		(wet && few ? '#define HS_MORE\n' : '') +
 		(wet && same ? '#define HS_SAME\n' : '') +
@@ -1815,8 +1818,8 @@ export function phoneVertex(source, { wet = false, sleek = false, few = false, s
 }`
 			)
 			.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n#if defined( USE_SHADOWMAP ) || NUM_SPOT_LIGHT_COORDS > 0\n\tworldPosition.xyz += normalize(hsN) * (hsForm.y + hsForm.x * 20.0) * (1.0 + hsWet);\n#endif')
-			.replace('#include <shadowmap_vertex>', pastTheHair)
-	);
+			.replace('#include <shadowmap_vertex>', pastTheHair);
+	return same && !wet ? dryCorner(corner) : corner;
 }
 
 /** @param {string} source a physical fragment shader @param {{ wet?: boolean }} [o] */

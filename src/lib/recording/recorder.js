@@ -66,6 +66,7 @@ export { recordingDriver, setFrameHooks, setMomentTap, registerRecordingDriver, 
  *   watch: ReturnType<typeof wayWatch>, reader?: ReturnType<typeof filmReaderFor>, readerOf?: any, gpuOff?: any, shot: number, shown: number,
  *   puts: Promise<void>, stopped?: boolean,
  *   restore: () => void, onStop: Promise<void>, prepFrames: number, primeAt: number, priming: boolean,
+ *   open: () => {stream: MediaStream, track: any, manual: boolean, recorder: MediaRecorder},
  *   sound: {dispose: () => void} | null, soundNote: string
  * }}
  */
@@ -295,34 +296,47 @@ export async function startRecording(override) {
 	const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d', { alpha: false }));
 	ctx.fillStyle = '#000';
 	ctx.fillRect(0, 0, out.w, out.h);
-	let stream = canvas.captureStream(0);
-	let track = /** @type {any} */ (stream.getVideoTracks()[0]);
-	const manual = typeof track?.requestFrame === 'function';
-	if (!manual) {
-		stream.getTracks().forEach((t) => t.stop());
-		stream = canvas.captureStream(prefs.fps);
-		track = stream.getVideoTracks()[0];
-	}
-	if (sound.audio) stream.addTrack(sound.audio.track);
 	/** @type {Blob[]} */
 	const chunks = [];
-	let recorder;
+	/** @type {(v?: any) => void} */
+	let stopped = () => {};
+	const onStop = /** @type {Promise<void>} */ (new Promise((resolve) => (stopped = resolve)));
+	// the stream of the film's canvas and its recorder. Made here to hear a refusal before anything is
+	// taken over, and made AGAIN when the first picture is in the canvas (begin): a stream begins with
+	// the canvas as it was when the stream was made, which here is still black
+	const open = () => {
+		let stream = canvas.captureStream(0);
+		let track = /** @type {any} */ (stream.getVideoTracks()[0]);
+		const manual = typeof track?.requestFrame === 'function';
+		if (!manual) {
+			stream.getTracks().forEach((t) => t.stop());
+			stream = canvas.captureStream(prefs.fps);
+			track = stream.getVideoTracks()[0];
+		}
+		if (sound.audio) stream.addTrack(sound.audio.track);
+		try {
+			const recorder = new MediaRecorder(stream, { mimeType: picked.mime, videoBitsPerSecond: bitrateFor(out, prefs.fps, prefs.quality) });
+			recorder.ondataavailable = (e) => {
+				if (e.data && e.data.size) chunks.push(e.data);
+			};
+			recorder.onstop = () => stopped();
+			return { stream, track, manual, recorder };
+		} catch (e) {
+			stream.getVideoTracks().forEach((t) => t.stop());
+			throw e;
+		}
+	};
+	let made;
 	try {
-		recorder = new MediaRecorder(stream, { mimeType: picked.mime, videoBitsPerSecond: bitrateFor(out, prefs.fps, prefs.quality) });
+		made = open();
 	} catch (e) {
-		stream.getTracks().forEach((t) => t.stop());
 		sound.audio?.dispose();
 		canvas.remove();
 		restoreScene();
 		recordingState.set({ ...IDLE_RECORDING, status: 'error', error: 'The video encoder refused these settings: ' + (e instanceof Error ? e.message : String(e)) });
 		return false;
 	}
-	recorder.ondataavailable = (e) => {
-		if (e.data && e.data.size) chunks.push(e.data);
-	};
-	const onStop = new Promise((resolve) => {
-		recorder.onstop = () => resolve(undefined);
-	});
+	const { stream, track, manual, recorder } = made;
 
 	session = {
 		prefs,
@@ -357,6 +371,7 @@ export async function startRecording(override) {
 		prepFrames: 0,
 		primeAt: 0,
 		priming: false,
+		open,
 		sound: sound.audio,
 		soundNote: sound.note
 	};
@@ -450,6 +465,14 @@ function sessionBeforeRender() {
 /** the recorder starts: the film's canvas holds the first picture @param {NonNullable<typeof session>} s */
 function begin(s) {
 	if (session !== s || s.phase !== 'preparing') return;
+	// a new stream of the canvas now that it holds the first picture (see `open`)
+	try {
+		const next = s.open();
+		s.stream.getVideoTracks().forEach((t) => t.stop());
+		Object.assign(s, next);
+	} catch (e) {
+		return abort('The video encoder refused these settings: ' + (e instanceof Error ? e.message : String(e)));
+	}
 	s.phase = 'recording';
 	s.recorder.start(500);
 	if (s.manual) s.track.requestFrame();

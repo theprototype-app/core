@@ -472,9 +472,14 @@ h.run(async () => {
 	h.check(ref.count === e1.frames && ref.w === 480 && ref.h === 480 && refHolds.every((p) => p.spread > 20 && p.red === 0 && p.blue > 5), `1. it holds ${ref.count} pictures of the blue ball (red would be swapped colours) (${JSON.stringify(refHolds)})`);
 	const l1 = await film(page, 'live');
 	h.check(l1.status === 'done' && !l1.error && l1.result?.bytes > 2000, `1. the live recording is made (${JSON.stringify(l1)})`);
+	const starts1 = [];
+	for (const t of [0, 0.04, 0.09, 0.2]) starts1.push(holds(/** @type {number[]} */ (await pictureOf(page, 'live@' + t))).spread);
+	console.log(`NOTE start of a live film, fast way (spread at 0, 0.04, 0.09, 0.2 s): ${starts1}`);
 	h.check((await kept(page)) === before + 2, `1. both are in the Explorer (${before} -> ${await kept(page)})`);
 	const m1 = await moment(page);
 	h.check(!m1.words && m1.frames > 5, `1. the moment clip opens its preview, no words (${m1.frames} pictures)`);
+	const b1 = await page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.momentBuffer.state());
+	console.log(`NOTE buffer cost, fast way (ms a frame): ${JSON.stringify({ cost: b1.cost, capture: b1.captureCost, looks: b1.looks })}`);
 	await closeMoment(page);
 	h.check((await gpuCopies(page)) === 0, `1. nothing was read on the gpu: the fast way as before (${await gpuCopies(page)})`);
 	// the references of 9: the other shapes of a film, read the fast way
@@ -749,6 +754,7 @@ h.run(async () => {
 	const b11 = await buffer();
 	const mp11 = holds(m11.picture || []);
 	h.check((await packs()) === packs0 && b11.looks?.n >= 1, `11. Play first: the buffer looked at the canvas and packed nothing (${(await packs()) - packs0} packed, ${JSON.stringify(b11.looks)})`);
+	console.log(`NOTE buffer cost, gpu way (ms a frame): ${JSON.stringify({ cost: b11.cost, capture: b11.captureCost, looks: b11.looks })}`);
 	h.check(!b11.slow && b11.cost.samples > 100 && b11.cost.mean < 2.5, `11. it stays on, under its line of 2.5 ms a picture (${JSON.stringify({ slow: b11.slow, cost: b11.cost, capture: b11.captureCost })})`);
 	h.check(!m11.words && m11.frames > 5 && mp11.spread > 20 && mp11.red === 0 && mp11.blue > 5 && (await gpuCopies(pe)) > 5, `11. F8 opens the clip with the picture, read on the gpu (${m11.frames} pictures, ${JSON.stringify(mp11)}, ${await gpuCopies(pe)} gpu reads${m11.words})`);
 	await closeMoment(pe);
@@ -771,6 +777,9 @@ h.run(async () => {
 	const first13 = l13.status === 'done' ? holds(/** @type {number[]} */ (await pictureOf(pf, 'live@0'))) : null;
 	const mid13 = l13.status === 'done' ? holds(/** @type {number[]} */ (await pictureOf(pf, 'live@1'))) : null;
 	h.check(l13.status === 'done' && !l13.error && !!first13 && first13.spread > 20 && first13.blue > 5 && !!mid13 && mid13.blue > 5, `13. the first live recording of a page begins with the scene, not with black (${JSON.stringify({ status: l13.status, error: l13.error, frames: l13.frames, first: first13, middle: mid13 })})`);
+	const starts13 = [];
+	if (l13.status === 'done') for (const t of [0, 0.04, 0.09, 0.2]) starts13.push(holds(/** @type {number[]} */ (await pictureOf(pf, 'live@' + t))).spread);
+	console.log(`NOTE start of the first live film, gpu way (spread at 0, 0.04, 0.09, 0.2 s): ${starts13}`);
 	const l13b = await film(pf, 'live', { duration: 2 });
 	const again13 = l13b.status === 'done' ? holds(/** @type {number[]} */ (await pictureOf(pf, 'live@0'))) : null;
 	h.check(l13b.status === 'done' && !!again13 && again13.spread > 20 && again13.blue > 5, `13. the second one too (${JSON.stringify({ status: l13b.status, first: again13 })})`);

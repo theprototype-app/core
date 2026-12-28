@@ -18,8 +18,9 @@
 //
 // Loaded LAZILY on the first Play (MomentHost.svelte), so none of it is in the boot graph.
 import { get } from 'svelte/store';
-import { frameCanvas, frameCount } from '../render/view.js'; // 100 C1: the Cinematic view's canvas when it draws
-import { firstPicture } from '../render/filmCheck.js';
+import { frameCanvas, frameCount, frameRenderer } from '../render/view.js'; // 100 C1: the Cinematic view's canvas when it draws
+import { wayWatch, CANNOT_FILM } from '../render/filmCheck.js';
+import { createFilmReader } from '../render/gpuFilm.js';
 import { globalRenderer, isLocked, isVRMode } from '../../stores/sceneStore';
 import { embedMode } from '../playMode';
 import { scenePlay } from '../scenePhysics';
@@ -187,7 +188,6 @@ function ensureWorker() {
 
 /** the capture stage tap: right after a render, before the drawing buffer is cleared */
 function tap() {
-	if (lookAsked) look();
 	if (!armed) return;
 	const t0 = performance.now();
 	const renderer = /** @type {any} */ (get(globalRenderer));
@@ -202,7 +202,7 @@ function tap() {
 		if (inFlight >= MAX_IN_FLIGHT) skipped++;
 		else {
 			captured = true;
-			capture(dom, t);
+			capture(dom, t, frameRenderer(renderer));
 		}
 	}
 	const cost = performance.now() - t0;
@@ -214,52 +214,67 @@ function tap() {
 	} else guard(); // the person asked for a take: the idle-cost guard is about the always-on buffer
 }
 
-/** the preview asked whether this browser reads the view empty; answered at the next drawn picture */
-/** @type {null | ((empty: boolean) => void)} */
-let lookAsked = null;
+/** which way the view's canvas can be filmed (filmCheck.js): looked at when the buffer starts on a canvas */
+const watch = wayWatch();
+/** the gpu way's reader and the renderer it reads @type {ReturnType<typeof createFilmReader>} */
+let reader = null;
+/** @type {any} */
+let readerOf = null;
+/** times of pictures that could not be read in any way (the preview judges the KEPT pictures by them) */
+/** @type {number[]} */
+const lost = [];
 
-function look() {
-	const answer = lookAsked;
-	const renderer = /** @type {any} */ (get(globalRenderer));
-	const dom = frameCanvas(renderer);
-	if (!answer || !dom || frameCount(renderer) === lastRenderFrame) return; // wait for a NEW drawing
-	lookAsked = null;
-	if (!armed) setMomentTap(null);
-	const empty = firstPicture(dom);
-	if (empty) void empty.then(answer);
-	else answer(false);
+/** @param {number} t */
+function lose(t) {
+	lost.push(t);
+	if (lost.length > 4096) lost.shift();
 }
 
-/**
- * The person asked for a clip: would it be empty though the view is not (filmCheck.js)? Looked at ONCE
- * per ask, at the next drawn picture, never while the buffer only runs in the background.
- * @returns {Promise<boolean>}
- */
-export function momentReadsEmpty() {
-	return new Promise((resolve) => {
-		lookAsked?.(false);
-		lookAsked = resolve;
-		if (!armed) setMomentTap(tap);
-	});
-}
-
-/** @param {HTMLCanvasElement} dom @param {number} t */
-function capture(dom, t) {
+/** @param {HTMLCanvasElement} dom @param {number} t @param {any} renderer */
+function capture(dom, t, renderer) {
 	const want = momentFrameSize(dom.width, dom.height, plan.side);
 	if (want.w !== size.w || want.h !== size.h) {
 		size = want;
 		ring.clear(); // a resize mid-take: frames of two sizes cannot share one file
 	}
+	const { w: sw, h: sh } = size;
+	const way = watch.at(dom, renderer, t * 1000);
+	if (way === 'pending') return void skipped++; // a look is being answered: a picture or two
+	if (way === 'none') return lose(t);
+	if (way !== 'slow') return encode(dom, t, sw, sh);
+	try {
+		if (readerOf !== renderer) {
+			reader?.dispose();
+			reader = createFilmReader(renderer);
+			readerOf = renderer;
+		}
+		const failed = reader?.stats().failed ?? 0;
+		const read = reader?.read({ sx: 0, sy: 0, sw: dom.width, sh: dom.height }, sw, sh);
+		if (!read) return void (reader && reader.stats().failed === failed ? skipped++ : lose(t)); // a full ring only skips
+		read.then(
+			(px) => void (size.w === sw && size.h === sh && encode(new ImageData(px, sw, sh), t, sw, sh)),
+			() => lose(t)
+		);
+	} catch {
+		lose(t);
+	}
+}
+
+/**
+ * One picture into the ring, packed off the frame.
+ * @param {HTMLCanvasElement | ImageData} src the view's canvas (copied now) or a picture already read
+ * @param {number} t @param {number} sw @param {number} sh
+ */
+function encode(src, t, sw, sh) {
 	try {
 		if (path === 'worker') {
 			ensureWorker();
 			if (path === 'worker' && worker) {
 				const id = nextId++;
 				const w = worker;
-				const { w: sw, h: sh } = size;
 				inFlight++;
 				pendingTimes.set(id, t);
-				createImageBitmap(dom, { resizeWidth: sw, resizeHeight: sh, resizeQuality: 'low' }).then(
+				createImageBitmap(src, { resizeWidth: sw, resizeHeight: sh, resizeQuality: 'low' }).then(
 					(bitmap) => {
 						if (worker !== w) {
 							bitmap.close();
@@ -281,13 +296,14 @@ function capture(dom, t) {
 		}
 		// the 2D fallback: copy (scaled) now, encode asynchronously
 		if (!small) small = document.createElement('canvas');
-		if (small.width !== size.w || small.height !== size.h) {
-			small.width = size.w;
-			small.height = size.h;
+		if (small.width !== sw || small.height !== sh) {
+			small.width = sw;
+			small.height = sh;
 		}
 		const ctx = small.getContext('2d', { alpha: false });
 		if (!ctx) throw new Error('no 2D context');
-		ctx.drawImage(dom, 0, 0, size.w, size.h);
+		if (src instanceof ImageData) ctx.putImageData(src, 0, 0);
+		else ctx.drawImage(src, 0, 0, sw, sh);
 		inFlight++;
 		small.toBlob(
 			(blob) => {
@@ -321,6 +337,7 @@ function guard() {
 /** a ring for what begins now: the current preset's plan */
 function resetRing() {
 	ring.clear();
+	lost.length = 0;
 	plan = momentCapturePlan(get(momentQuality), phone);
 	planStale = false;
 	ring = rollRing();
@@ -383,7 +400,7 @@ function update() {
 		setMomentTap(tap);
 	} else if (!want && armed) {
 		armed = false;
-		setMomentTap(lookAsked ? tap : null);
+		setMomentTap(null);
 		// standing down for any reason but the preview (which took the frames) forgets them
 		if (!frozen) {
 			ring.clear();
@@ -467,13 +484,19 @@ export function startMomentBuffer() {
  * scene made no sound in that span.
  * moment-capture-controls: `take` = these are a Start / Stop take (not the last seconds): `why` it ended,
  * `maxSeconds` its limit; a take is NOT given back on close (returnMoment drops it).
- * @returns {{frames: {t: number, bytes: number, data: Blob}[], size: {w: number, h: number}, fps: number,
+ * `cannot` = the words when this browser could not film the view (then no frames).
+ * @returns {{cannot: string, frames: {t: number, bytes: number, data: Blob}[], size: {w: number, h: number}, fps: number,
  *   audio: {sampleRate: number, channels: Float32Array[]} | null, take: boolean, why: string, seconds: number, maxSeconds: number}}
  */
 export function takeMoment() {
-	const frames = ring.take();
+	const kept = ring.take();
 	const fps = plan.fps;
-	const out = { frames, size: { ...size }, fps, audio: momentAudio(frames, fps), take: heldTake, why: heldTake ? takeEnd.why : '', seconds: heldTake ? takeEnd.seconds : 0, maxSeconds: heldTake ? limits.seconds : MOMENT_SECONDS };
+	// the KEPT pictures are judged: as many lost as read (or none read) = no clip, the words instead
+	const from = heldTake ? takeStart : performance.now() / 1000 - MOMENT_SECONDS;
+	const gone = lost.filter((t) => t >= from).length;
+	const cannot = gone > 0 && gone >= kept.length ? CANNOT_FILM : '';
+	const frames = cannot ? [] : kept;
+	const out = { cannot, frames, size: { ...size }, fps, audio: momentAudio(frames, fps), take: heldTake, why: heldTake ? takeEnd.why : '', seconds: heldTake ? takeEnd.seconds : 0, maxSeconds: heldTake ? limits.seconds : MOMENT_SECONDS };
 	if (heldTake) {
 		heldTake = false;
 		resetRing(); // the last-seconds buffer starts again when the preview closes

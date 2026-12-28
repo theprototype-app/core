@@ -557,7 +557,7 @@ async function enterSteps() {
 	t.compiled = now();
 	// 4. threlte's render task hands its frames to this renderer
 	const first = new Promise((resolve) => (live.onFirst = resolve));
-	setViewOwner({ draw, canvas });
+	setViewOwner({ draw, canvas, renderer: r });
 	await Promise.race([first, new Promise((resolve) => setTimeout(resolve, 15000))]);
 	if (!live || live.failing) return null;
 	await r.backend?.device?.queue?.onSubmittedWorkDone?.();

@@ -1,15 +1,18 @@
 /**
- * The film safety net: some browsers copy the Cinematic view's canvas as one flat colour
+ * Which way a film reads the view: some browsers copy the Cinematic view's canvas as one flat colour
  * (drawImage / createImageBitmap of a WebGPU canvas), with no error. A film made that way would be an
- * empty file. So the FIRST picture of every film is looked at once:
+ * empty file. So the FIRST picture of the first film on a canvas is looked at:
  *
  *   1. a 32 x 32 copy the fast way. It has more than one colour: the fast way works, nothing more happens.
- *   2. it is one colour: the same drawing is read the fast way in full AND packed by the canvas itself
- *      (toBlob / toDataURL, which read right). Only when the fast one is flat and the packed one is not,
- *      the film cannot be made here. A truly black (or one-colour) scene reads equal both ways and passes.
+ *   2. it is one colour: the same drawing is read the fast way in full, read on the gpu (gpuFilm.js) AND
+ *      packed by the canvas itself (toBlob / toDataURL, which read right). Fast flat and packed not = the
+ *      film is read on the gpu from then on; when that is empty too, the film stops with words.
+ *      A truly black (or one-colour) scene reads equal both ways: nothing is decided, the fast way goes on.
  *
  * Call it in the task of the drawing (the capture stage), like the film's own copy. No browser names.
  */
+
+import { createFilmReader } from './gpuFilm.js';
 
 /** the words a person gets instead of an empty film */
 export const CANNOT_FILM = 'This browser cannot film the Cinematic view. Switch to the normal view and record again.';
@@ -86,33 +89,117 @@ function packed(dom) {
 	});
 }
 
+/** the gpu reading of the look: longest side, enough to see what the packed picture shows */
+const GPU_SIDE = 1024;
+/** flat both ways = undecided (a fade from black, shaders still coming): look again this often, this many times */
+const LOOK_EVERY = 1000;
+const LOOKS = 6;
+
+/** what is known per canvas: the fast way works, or the gpu way is needed @type {WeakMap<object, 'fast' | 'slow'>} */
+const ways = new WeakMap();
+
+/** @typedef {'fast' | 'slow' | 'none' | 'undecided'} Way */
+
 /**
- * Look at a film's first picture. Null = the fast way reads a real picture (the usual case, nothing
- * was packed). Else a promise: true = the film would be empty though the view is not.
- * @param {any} dom the view's canvas, in the task of its drawing
+ * Which way can this canvas be filmed? Looked at in the task of a drawing:
+ *   'fast'       the browser's copy holds a real picture (as today; remembered for the canvas)
+ *   'slow'       the copy is empty while the view is not, and the gpu reading (gpuFilm.js) holds the
+ *                picture (remembered for the canvas)
+ *   'none'       the copy is empty and the gpu reading is too, or there is none: the words
+ *   'undecided'  flat both ways: nothing can be told from this drawing
+ * A string = known at once (the usual case: nothing was packed). Else a promise.
+ * @param {any} dom the view's canvas @param {any} renderer its renderer
  * @param {{alpha?: boolean}} [opts]
- * @returns {Promise<boolean> | null}
+ * @returns {Way | Promise<Way>}
  */
-export function firstPicture(dom, opts = {}) {
+export function lookWay(dom, renderer, opts = {}) {
 	try {
-		if (!dom?.width || !dom?.height || typeof document === 'undefined') return null;
+		if (!dom?.width || !dom?.height || typeof document === 'undefined') return 'undecided';
+		const known = ways.get(dom);
+		if (known) return known;
+		const keep = (/** @type {'fast' | 'slow'} */ way) => (ways.set(dom, way), way);
 		const small = pixelsOf(dom, SMALL, SMALL);
-		if (!small || !flatPicture(small)) return null;
+		if (!small) return 'undecided';
+		if (!flatPicture(small)) return keep('fast');
 		const w = dom.width;
 		const h = dom.height;
 		const fast = pixelsOf(dom, w, h);
-		if (!fast || !flatPicture(fast)) return null;
-		const blob = packed(dom);
-		return blob
-			.then(async (b) => {
-				if (!b) return false;
+		if (!fast) return 'undecided';
+		if (!flatPicture(fast)) return keep('fast');
+		// one colour: the same drawing read on the gpu and packed by the canvas itself
+		const reader = createFilmReader(renderer);
+		const k = Math.min(1, GPU_SIDE / Math.max(w, h));
+		const read = reader?.read({ sx: 0, sy: 0, sw: w, sh: h }, Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))) ?? null;
+		const gpu = read ? read.catch(() => null) : Promise.resolve(null);
+		return Promise.all([packed(dom), gpu])
+			.then(async ([b, g]) => {
+				reader?.dispose();
+				if (!b) return 'undecided';
 				const bitmap = await createImageBitmap(b);
 				const slow = pixelsOf(bitmap, w, h);
 				bitmap.close?.();
-				return !!slow && emptyRead(fast, slow, opts.alpha === true);
+				if (!slow || !emptyRead(fast, slow, opts.alpha === true)) return 'undecided';
+				if (!g) return 'none';
+				if (!flatPicture(g)) return keep('slow');
+				// one colour on the gpu too: right only when the view IS that one colour
+				const same = flatPicture(slow) && [0, 1, 2].every((c) => Math.abs(g[c] - (slow[c] * slow[3]) / 255) <= NEAR);
+				return same ? keep('slow') : 'none';
 			})
-			.catch(() => false);
+			.catch(() => /** @type {Way} */ ('undecided'));
 	} catch {
-		return null;
+		return 'undecided';
 	}
+}
+
+/**
+ * One film's (or the moment buffer's) view of the way: ask at every picture that is filmed. Known ways
+ * cost a map look-up. 'pending' = a look is being answered. Undecided looks are repeated about once a
+ * second, a few times; a switch to another canvas starts again.
+ * @param {{alpha?: boolean}} [opts]
+ */
+export function wayWatch(opts = {}) {
+	/** @type {any} */
+	let seen = null;
+	/** @type {'' | 'none'} */
+	let held = '';
+	/** @type {Promise<Way> | null} */
+	let pending = null;
+	let tries = 0;
+	let next = 0;
+	return {
+		/**
+		 * @param {any} dom @param {any} renderer @param {number} [now]
+		 * @returns {Way | 'pending'}
+		 */
+		at(dom, renderer, now = performance.now()) {
+			if (dom !== seen) {
+				seen = dom;
+				held = '';
+				pending = null;
+				tries = 0;
+				next = 0;
+			}
+			const known = ways.get(dom) || held;
+			if (known) return known;
+			if (pending) return 'pending';
+			if (tries >= LOOKS || now < next) return 'undecided';
+			tries++;
+			next = now + LOOK_EVERY;
+			const r = lookWay(dom, renderer, opts);
+			if (typeof r === 'string') {
+				if (r === 'none') held = r;
+				return r;
+			}
+			const mine = (pending = r.then((way) => {
+				if (pending === mine) {
+					pending = null;
+					if (way === 'none') held = way;
+				}
+				return way;
+			}));
+			return 'pending';
+		},
+		/** the look that is being answered, if any @returns {Promise<Way> | null} */
+		answer: () => pending
+	};
 }

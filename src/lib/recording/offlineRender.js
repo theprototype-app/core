@@ -21,8 +21,9 @@
 // Loaded LAZILY (the dialog's Start): the encoders never reach the boot graph. Everything is LOCAL:
 // the camera, the scrub and the file are this viewer's; nothing is sent, nothing is undone.
 import { get } from 'svelte/store';
-import { frameCanvas, frameCount } from '../render/view.js'; // 100 C1: the Cinematic view's canvas when it draws
-import { firstPicture, CANNOT_FILM } from '../render/filmCheck.js';
+import { frameCanvas, frameCount, frameRenderer } from '../render/view.js'; // 100 C1: the Cinematic view's canvas when it draws
+import { wayWatch, CANNOT_FILM } from '../render/filmCheck.js';
+import { createFilmReader } from '../render/gpuFilm.js';
 import { globalRenderer, globalScene, isVRMode, isLocked } from '../../stores/sceneStore';
 import { isPhoneDevice, qualityState } from '../qualityGovernor';
 import { cinematicState, cinematicView } from '../cinematic/cinematicState.js';
@@ -66,7 +67,7 @@ const SETTLE_FRAMES = 15;
  *   sink: import('./exportSinks.js').Sink, canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D,
  *   seq: any, ranges?: number[][] | null, pose: ((t: number) => any) | null, loop: boolean, phase: 'preparing'|'rendering'|'finishing',
  *   prep: number, i: number, posed: number, settle: number, poseRender: number, thumbnail: string | null,
- *   cut: any, held: number, check?: Promise<void> | null,
+ *   cut: any, held: number, watch: ReturnType<typeof wayWatch>, reader?: ReturnType<typeof createFilmReader>, reading?: boolean,
  *   restore: () => void, shotsWere: boolean, lastPublish: number, startedAt: number, soundNote: string
  * }}
  */
@@ -195,6 +196,7 @@ export async function startExport(override) {
 		// a whole number of turns comes back to its first frame: never draw it twice
 		loop: prefs.mode === 'turntable' && Number.isInteger(prefs.revolutions),
 		phase: 'preparing',
+		watch: wayWatch({ alpha: !!plan.alpha }),
 		prep: 0,
 		i: 0,
 		posed: -1,
@@ -275,16 +277,40 @@ function after() {
 	const err = s.sink.error();
 	if (err) return fail('The encoder failed: ' + err.message);
 	if (!sinkHasRoom(s.sink.pending(), s.sink.limit)) return;
-	const dom = /** @type {any} */ (frameCanvas(get(globalRenderer)));
+	if (s.reading) return; // the slow way: picture i is on its way back from the gpu
+	const main = /** @type {any} */ (get(globalRenderer));
+	const dom = /** @type {any} */ (frameCanvas(main));
+	const renderer = frameRenderer(main);
 	const { w, h } = s.plan.size;
 	const crop = coverRect(dom.width, dom.height, w, h);
-	// the first picture is looked at once: read empty while the view is not = stop with words
-	if (s.i === 0 && !s.check) {
-		const empty = firstPicture(dom, { alpha: !!s.plan.alpha });
-		if (empty) s.check = empty.then((yes) => void (yes && session === s && fail(CANNOT_FILM)));
+	// which way this canvas can be filmed (filmCheck.js); picture i is held while a look is answered
+	const way = s.watch.at(dom, renderer);
+	if (way === 'pending') return;
+	if (way === 'none') return fail(CANNOT_FILM);
+	if (way === 'slow') {
+		s.reader ||= createFilmReader(renderer);
+		const read = s.reader?.read(crop, w, h, { unpremultiply: !!s.plan.alpha });
+		if (!read) return fail(CANNOT_FILM);
+		s.reading = true;
+		read.then(
+			(/** @type {Uint8ClampedArray<ArrayBuffer>} */ px) => {
+				if (session !== s) return;
+				s.reading = false;
+				s.ctx.putImageData(new ImageData(px, w, h), 0, 0);
+				keep(s);
+			},
+			() => void (session === s && fail(CANNOT_FILM))
+		);
+		return;
 	}
 	if (s.plan.alpha) s.ctx.clearRect(0, 0, w, h);
 	s.ctx.drawImage(dom, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, w, h);
+	keep(s);
+}
+
+/** picture i is in s.canvas: captions, into the file, on to the next @param {NonNullable<typeof session>} s */
+function keep(s) {
+	const { w, h } = s.plan.size;
 	if (s.prefs.captions && s.seq) burnCaptionsAt?.(s.ctx, w, h, s.seq, s.ranges ? rangeTime(s.i, s.plan.fps, s.ranges) : timelineTime(s.i, s.plan.fps, s.seq));
 	try {
 		s.sink.add(s.canvas, s.i);
@@ -322,6 +348,7 @@ function teardown() {
 	}
 	s.restore();
 	s.canvas.remove();
+	s.reader?.dispose();
 }
 
 /**
@@ -345,10 +372,6 @@ async function finish() {
 	if (!s || s.phase !== 'rendering') return;
 	s.phase = 'finishing';
 	recordingState.update((st) => ({ ...st, status: 'finishing', progress: 1 }));
-	if (s.check) {
-		await s.check; // a film shorter than the look at its first picture: never saved empty
-		if (session !== s) return;
-	}
 	teardown();
 	try {
 		const out = await s.sink.finish();

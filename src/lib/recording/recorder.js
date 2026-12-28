@@ -17,8 +17,9 @@
 // Everything here is LOCAL: the camera is this viewer's, nothing is sent, nothing is undone. The
 // Explorer item is a local library file like any other (private until shared).
 import * as THREE from 'three';
-import { frameCanvas, frameCount } from '../render/view.js'; // 100 C1: the Cinematic view's canvas when it draws
-import { firstPicture, CANNOT_FILM } from '../render/filmCheck.js';
+import { frameCanvas, frameCount, frameRenderer } from '../render/view.js'; // 100 C1: the Cinematic view's canvas when it draws
+import { wayWatch, CANNOT_FILM } from '../render/filmCheck.js';
+import { createFilmReader } from '../render/gpuFilm.js';
 import { get } from 'svelte/store';
 import { globalCamera, globalRenderer, globalScene, objectsGroup, orbitControls, selectedObjects, isVRMode, isLocked, TControls, cameraClaim } from '../../stores/sceneStore';
 import { recordingState, recordingPrefs, IDLE_RECORDING, recordingDriver, setFrameHooks, setMomentTap, registerRecordingDriver, frameHooksNow, momentTapNow, setLiveTake, exportOwnsFrames } from './recordingStores.js';
@@ -62,7 +63,7 @@ export { recordingDriver, setFrameHooks, setMomentTap, registerRecordingDriver, 
  *   stream: MediaStream, track: any, manual: boolean, recorder: MediaRecorder, chunks: Blob[], mime: string, ext: string,
  *   phase: 'preparing' | 'recording' | 'finishing', t0: number, lastCapture: number, lastRenderFrame: number,
  *   frames: number, thumbnail: string | null, lastPublish: number, cancelled: boolean, stopAt: number,
- *   check?: Promise<void> | null,
+ *   watch: ReturnType<typeof wayWatch>, reader?: ReturnType<typeof createFilmReader>, puts: Promise<void>, stopped?: boolean,
  *   restore: () => void, onStop: Promise<void>, prepFrames: number,
  *   sound: {dispose: () => void} | null, soundNote: string
  * }}
@@ -341,6 +342,8 @@ export async function startRecording(override) {
 		t0: 0,
 		lastCapture: -Infinity,
 		lastRenderFrame: -1,
+		watch: wayWatch(),
+		puts: Promise.resolve(),
 		frames: 0,
 		thumbnail: null,
 		lastPublish: 0,
@@ -463,18 +466,43 @@ function sessionAfterRender() {
 	// capture at the requested rate; a 60 Hz display recording 30 fps takes every other frame
 	if (rendered && (now - s.lastCapture >= s.frameMs * 0.92 || last)) {
 		const dom = frameCanvas(renderer);
-		// the first picture is looked at once: read empty while the view is not = stop with words
-		if (!s.frames && !s.check) {
-			const empty = firstPicture(dom);
-			if (empty) s.check = empty.then((yes) => void (yes && session === s && abort(CANNOT_FILM)));
-		}
+		const drawn = frameRenderer(renderer);
 		const crop = coverRect(dom.width, dom.height, s.out.w, s.out.h);
-		s.ctx.drawImage(dom, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, s.out.w, s.out.h);
-		if (s.prefs.captions) burnLiveCaptions?.(s.ctx, s.out.w, s.out.h);
-		if (s.manual) s.track.requestFrame();
-		s.lastCapture = now;
-		s.frames++;
-		if (!s.thumbnail && elapsed >= s.durationMs * 0.4) s.thumbnail = thumbnailOf(s.canvas);
+		// which way this canvas can be filmed (filmCheck.js); while a look is answered the gpu way is
+		// taken where there is one: it holds the picture in every browser
+		const way = s.watch.at(dom, drawn);
+		if (way === 'none') return abort(CANNOT_FILM);
+		const wantThumb = !s.thumbnail && elapsed >= s.durationMs * 0.4;
+		if (way === 'slow' || way === 'pending') s.reader ||= createFilmReader(drawn);
+		if (way === 'slow' && !s.reader) return abort(CANNOT_FILM);
+		if (s.reader && way !== 'fast' && way !== 'undecided') {
+			// 1 to 3 pictures behind, put into the film in order; a full ring skips this picture, never a stop
+			const read = s.reader.read(crop, s.out.w, s.out.h);
+			if (read) {
+				const { w, h } = s.out;
+				s.puts = s.puts
+					.then(() => read)
+					.then(
+						(/** @type {Uint8ClampedArray<ArrayBuffer>} */ px) => {
+							if (session !== s || s.stopped) return;
+							s.ctx.putImageData(new ImageData(px, w, h), 0, 0);
+							if (s.prefs.captions) burnLiveCaptions?.(s.ctx, w, h);
+							if (s.manual) s.track.requestFrame();
+							if (wantThumb && !s.thumbnail) s.thumbnail = thumbnailOf(s.canvas);
+						},
+						() => void (session === s && way === 'slow' && abort(CANNOT_FILM))
+					);
+				s.frames++;
+			} else if (way === 'slow' && s.reader.stats().failed) return abort(CANNOT_FILM);
+			s.lastCapture = now;
+		} else {
+			s.ctx.drawImage(dom, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, s.out.w, s.out.h);
+			if (s.prefs.captions) burnLiveCaptions?.(s.ctx, s.out.w, s.out.h);
+			if (s.manual) s.track.requestFrame();
+			s.lastCapture = now;
+			s.frames++;
+			if (wantThumb) s.thumbnail = thumbnailOf(s.canvas);
+		}
 	}
 	if (now - s.lastPublish > 100 || last) {
 		s.lastPublish = now;
@@ -510,6 +538,7 @@ function teardown() {
 	s.stream.getTracks().forEach((t) => t.stop());
 	s.sound?.dispose();
 	s.canvas.remove();
+	s.reader?.dispose();
 	s.restore();
 	session = null;
 }
@@ -520,13 +549,19 @@ async function finish() {
 	s.phase = 'finishing';
 	s.stopAt = performance.now();
 	recordingState.update((st) => ({ ...st, status: 'finishing', progress: 1 }));
+	await s.puts.catch(() => {}); // the slow way's last pictures land before the file closes
+	s.stopped = true;
 	try {
 		s.recorder.stop();
 	} catch {
 		/* already inactive */
 	}
 	await s.onStop;
-	if (s.check) await s.check; // a film shorter than the look at its first picture: never saved empty
+	// a film shorter than the look at its first picture: never saved empty
+	if ((await s.watch.answer()) === 'none' && !s.cancelled) {
+		s.cancelled = true;
+		recordingState.set({ ...IDLE_RECORDING, status: 'error', error: CANNOT_FILM });
+	}
 	teardown();
 	if (s.cancelled) return;
 	try {

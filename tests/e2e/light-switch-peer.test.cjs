@@ -10,6 +10,7 @@
 //   8. a large model (its own file) with a light beside it, deleted and brought back
 // PARTS=1-4 or PARTS=5-8 runs a half (two runs side by side); none = all.
 // Counterfactual, run on a99d87667 (parts 1 to 3): no preparation on B in 1 (all three) and in both undos of 2, a new object in 3. No picture was black there either.
+// Parts 5 to 8 on b5ca345b2: ten rows red (no preparation for hide, show, the undos, the inner light; new light objects after a prefab update). Never black there either.
 //   APP_URL=https://theprototype.app:7233/ e2e-slot --dev $PWD 7233 -- env E2E_GPU=1 node tests/e2e/light-switch-peer.test.cjs
 const h = require('./helpers.cjs');
 const [FIRST, LAST] = (process.env.PARTS ?? '1-8').split('-').map(Number);

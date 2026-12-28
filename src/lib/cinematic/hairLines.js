@@ -659,12 +659,14 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 
 	/** the renderer as the atlases are drawn with, and the way back @param {any} camera */
 	function forAtlas(camera) {
-		const was = { target: renderer.getRenderTarget(), mrt: renderer.getMRT(), clear: renderer.autoClear, bg: scene.background, layers: camera.layers.mask };
+		const was = { target: renderer.getRenderTarget(), mrt: renderer.getMRT(), clear: renderer.autoClear, bg: scene.background, layers: camera.layers.mask, depth: renderer.depth };
 		camera.layers.set(LINES_LAYER);
 		scene.background = null;
 		renderer.setMRT(null);
 		renderer.autoClear = true;
+		renderer.depth = false; // an atlas has none: three asks its target when it draws, but this when it prepares, and every program was made a second time, in a picture
 		return () => {
+			renderer.depth = was.depth;
 			camera.layers.mask = was.layers;
 			scene.background = was.bg;
 			renderer.setRenderTarget(was.target);

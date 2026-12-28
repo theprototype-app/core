@@ -712,10 +712,10 @@ function colourHeads(g) {
 		g.handTries = 0;
 		for (const j of jobs) {
 			// its shadow is the same with colours: three made it once more for every new version of a material
+			g.r._getShadowNodes?.(j.material);
 			const shadow = g.r._cacheShadowNodes?.get(j.material);
-			const same = shadow?.version === j.material.version;
 			j.put();
-			if (same) shadow.version = j.material.version;
+			if (shadow) shadow.version = j.material.version;
 		}
 		log.hands.push({ at: Math.round(now()), jobs: jobs.length });
 	};

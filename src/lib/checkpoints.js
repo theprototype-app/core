@@ -216,7 +216,7 @@ export async function saveCheckpoint(opts = {}) {
 			if (same) return same;
 		} else if (auto && rows[0]?.sig === sig && !!rows[0].private === secret) return null; // nothing changed since the newest row
 		markKeptPrivate(payload); // after the signature: it is no part of the content
-		await addPicture(payload);
+		await addPicture(payload, { small: auto });
 		const kept = sharePictures(payload); // a repeated picture is stored, and counted, once (sharedPictures.js)
 		const bytes = JSON.stringify(kept).length;
 		const capBytes = capOverride ?? get(checkpointCapMb) * 1024 * 1024;
@@ -413,8 +413,21 @@ async function largeSkip() {
 	return true;
 }
 
+/** an automatic row is waiting for a quiet moment */
+let autoWaiting = false;
+
 async function maybeAuto() {
 	idleHandle = null;
+	if (autoWaiting || !autoDue()) return;
+	// the row and its picture are cut while the person's hands are still (at most a few seconds later): the short stop
+	// never falls into a drag or an orbit
+	autoWaiting = true;
+	try {
+		await (await import('./render/cover.js')).whenQuiet();
+	} catch {
+	} finally {
+		autoWaiting = false;
+	}
 	if (!autoDue()) return;
 	try {
 		const physics = await import('./physics');
@@ -458,6 +471,8 @@ export const checkpointsDebug = {
 	resetAutoClock: (/** @type {number} */ at = 0) => (lastAutoAt = at),
 	capBytes: (/** @type {number | null} */ bytes) => (capOverride = bytes),
 	maybeAuto,
+	/** how the last wait for a quiet moment went (quietMoment.js) */
+	quiet: async () => ({ ...(await import('./render/cover.js')).quietDebug }),
 	resetLargeNotice: () => (largeNoticeShown = false),
 	planEviction,
 	reload: loadCheckpoints

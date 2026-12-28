@@ -10,6 +10,7 @@ import { withCleanView, hideMarks } from '../cleanView';
 import { holdCapture } from '../captureHold.js';
 import { frameCanvas, mainContextReleased } from './view.js';
 import { lightsSettled } from './lightArrival.js';
+export { whenQuiet, quietDebug } from './quietMoment.js';
 
 /** a small picture is drawn larger and made smaller, up to this width: thin things stay whole */
 const DRAWN_W = 960;
@@ -66,12 +67,12 @@ export async function cinematicPicture({ camera, width, height, people = true, s
 /**
  * The person's view as a canvas: at most `maxW` wide, or cut to fill `width` x `height`.
  * @param {{ maxW?: number, width?: number, height?: number, lights?: boolean, clean?: boolean, asSeen?: boolean, around?: (draw: () => void) => void,
- *   still?: () => boolean }} o `clean`: without the editor and the people in it (cleanView.js). `around` hides something else from the
+ *   still?: () => boolean, small?: boolean }} o `small`: the Cinematic picture is not drawn larger first. `clean`: without the editor and the people in it (cleanView.js). `around` hides something else from the
  *   normal renderer's picture. `asSeen`: the frame on screen, helpers and all, and
  *   black when the view is black. `still` false when it is drawn, by either renderer = no picture
  * @returns {Promise<HTMLCanvasElement | null>} null = no view (VR, before the start), or it came out empty. Throws like cinematicPicture
  */
-export async function viewPicture({ maxW = Infinity, width = 0, height = 0, lights = false, clean = false, asSeen = false, around = (draw) => draw(), still }) {
+export async function viewPicture({ maxW = Infinity, width = 0, height = 0, lights = false, clean = false, asSeen = false, around = (draw) => draw(), still, small = false }) {
 	if (lights) await lightsSettled();
 	/** @type {any} */
 	const renderer = get(globalRenderer);
@@ -95,7 +96,8 @@ export async function viewPicture({ maxW = Infinity, width = 0, height = 0, ligh
 	if (mainContextReleased()) {
 		const src = frameCanvas(renderer);
 		const [w, h] = sizeOf(src);
-		const more = Math.max(1, Math.min(2, Math.min(DRAWN_W, src.width) / w));
+		// `small` (an automatic checkpoint): drawn at its own size, a quarter of the pixels to draw and to read
+		const more = small ? 1 : Math.max(1, Math.min(2, Math.min(DRAWN_W, src.width) / w));
 		const frame = asSeen ? await (await import('../cinematic/cinematicView.js')).viewFrame() : null;
 		const shot = frame ?? (await cinematicPicture({ camera, width: Math.round(w * more), height: Math.round(h * more), people: !clean, still, black: asSeen }));
 		if (shot) return cut(shot, w, h);
@@ -114,7 +116,8 @@ export async function viewPicture({ maxW = Infinity, width = 0, height = 0, ligh
 	return out && (asSeen || !blank(out)) ? out : null;
 }
 
-/** The view without the editor in it, as a data URL @param {number} maxW @param {() => boolean} [still] @returns {Promise<string | null>} */
-export async function viewThumb(maxW = 256, still) {
-	return (await viewPicture({ maxW, clean: true, still }))?.toDataURL('image/webp', 0.7) ?? null;
+/** The view without the editor in it, as a data URL @param {number} maxW @param {() => boolean} [still]
+ * @param {boolean} [small] not drawn larger first (the automatic checkpoint's picture) @returns {Promise<string | null>} */
+export async function viewThumb(maxW = 256, still, small = false) {
+	return (await viewPicture({ maxW, clean: true, still, small }))?.toDataURL('image/webp', 0.7) ?? null;
 }

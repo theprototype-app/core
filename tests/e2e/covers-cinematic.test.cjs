@@ -568,5 +568,57 @@ h.run(async () => {
 		}
 		await cinematic(false);
 	}
+
+	{
+		console.log('\n=== the automatic checkpoint: in a quiet moment, a small picture ===');
+		await cinematic(true);
+		const rowsNow = () => page.evaluate(() => new Promise((r) => window.__tp.test.v1.checkpoints.checkpoints.subscribe((v) => r(v.map((x) => ({ id: x.id, auto: !!x.auto, picture: x.thumbnail ?? null }))))()));
+		const auto = () =>
+			page.evaluate(() => {
+				const c = window.__tp.test.v1.checkpoints.checkpointsDebug;
+				window.__tp.test.v1.commandsHandler.sceneCommand('/create box'); // a changed scene: an automatic row is owed
+				window.__tp.test.v1.objectActions.deselectObject();
+				c.resetAutoClock(0);
+				window.__autoDone = 0;
+				const t0 = performance.now();
+				void c.maybeAuto().then(() => (window.__autoDone = performance.now() - t0));
+			});
+		const done = () => page.evaluate(() => window.__autoDone || 0);
+		const quiet = () => page.evaluate(() => window.__tp.test.v1.checkpoints.checkpointsDebug.quiet());
+		const box = await page.locator('canvas').first().boundingBox();
+		// 1. the person holds a button in the view (an orbit): nothing is cut
+		const had = (await rowsNow()).length;
+		await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+		await page.mouse.down({ button: 'right' });
+		await auto();
+		await rest(1500);
+		const during = (await rowsNow()).length;
+		const early = await done();
+		await page.mouse.up({ button: 'right' });
+		await h.eventually(done, (ms) => ms > 0, 'the automatic checkpoint ends after the button is up', 20000);
+		const after = await rowsNow();
+		const q1 = await quiet();
+		h.check(during === had && !early, `a held button: no automatic row is cut meanwhile (${had} -> ${during}, done ${early})`);
+		h.check(after.length === had + 1 && q1.found >= 1 && q1.waitedMs >= 1500 + 350, `it is cut once the hands are still for 0.4 s (${had} -> ${after.length}, ${JSON.stringify(q1)}, ${Math.round(await done())} ms)`);
+		const pic = after.find((r) => r.auto)?.picture ?? after[0]?.picture;
+		keep('auto small', pic);
+		const f = pic ? await facts(pic) : null;
+		h.check(!!f && f.spread >= 40, `its small picture holds the scene (${JSON.stringify(f)})`);
+		// 2. hands still from the start: no wait worth the name
+		await rest(600);
+		await auto();
+		await h.eventually(done, (ms) => ms > 0, 'the next automatic checkpoint ends', 20000);
+		const q2 = await quiet();
+		h.check(q2.found === q1.found + 1 && q2.gaveUp === q1.gaveUp && q2.waitedMs < 450, `hands still: it does not wait (${JSON.stringify(q2)})`);
+		// 3. a button held for longer than the wait: the row is cut anyway, after about 4 s
+		await page.mouse.down({ button: 'right' });
+		await auto();
+		await h.eventually(done, (ms) => ms > 0, 'the automatic checkpoint ends while the button is held', 20000);
+		const q3 = await quiet();
+		const held = await done();
+		await page.mouse.up({ button: 'right' });
+		h.check(q3.gaveUp === q2.gaveUp + 1 && held >= 3900 && held < 9000 && (await rowsNow()).length === after.length + 2, `held for good: cut anyway after the 4 s wait (${Math.round(held)} ms, ${JSON.stringify(q3)})`);
+		await cinematic(false);
+	}
 	await h.finish(browser);
 });

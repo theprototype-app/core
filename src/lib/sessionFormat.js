@@ -154,8 +154,9 @@ const COVER_MS = 1500;
  * The picture of a save built while the Cinematic view was on. Called where a payload is written. A save never waits long for
  * its picture (the file that makes it included), and never fails on it: without one by then it is written without one.
  * @param {any} payload
+ * @param {{ small?: boolean }} [o] `small`: an automatic checkpoint's picture, drawn at its own size (a shorter stop)
  */
-export async function addPicture(payload) {
+export async function addPicture(payload, { small = false } = {}) {
 	const objects = payload && owed.get(payload);
 	if (!objects) return;
 	owed.delete(payload);
@@ -173,7 +174,7 @@ export async function addPicture(payload) {
 		// (vite:preloadError), and the page reloaded itself
 		const picture = (async () => {
 			const { viewThumb } = await import('./render/cover.js');
-			return viewThumb(256, still);
+			return viewThumb(256, still, small);
 		})();
 		payload.thumbnail = await Promise.race([picture, late]);
 	} catch (error) {

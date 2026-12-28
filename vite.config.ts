@@ -39,6 +39,8 @@ function commitSha(): string {
 // fix-export-files: TP_BOOT_CHUNKS=0 builds the old split (an A/B lever, not a mode anyone ships)
 // @ts-ignore -- same node-types caveat
 const bootChunks = process.env.TP_BOOT_CHUNKS === '0' ? null : createRequire(import.meta.url)('./scripts/boot-chunk-groups.cjs').bootChunkGroups;
+/** 102-boot-diet-2, boot-diet-2: the @threlte/extras parts the app never uses (PHANTOM_EDGES) */
+const phantomImporter: (id: string) => boolean = createRequire(import.meta.url)('./scripts/boot-chunk-groups.cjs').phantomImporter;
 const lazyLeafGroup = process.env.TP_BOOT_CHUNKS === '0' || process.env.TP_LAZY_LEAVES === '0' ? null : createRequire(import.meta.url)('./scripts/boot-chunk-groups.cjs').lazyLeafGroup;
 
 // The guardThrelteXr transform plugin (Cardboard/gaze `stores[handedness]` crash in
@@ -414,10 +416,11 @@ export default defineConfig({
 		rolldownOptions: {
 			// 102-boot-diet-2: @threlte/extras declares no `sideEffects`, so its barrel kept the UNUSED `useKtx2` hook
 			// and, through it, KTX2Loader + zstddec (~21 KB gz) on the boot of both pages. The app never calls useKtx2;
-			// gltfLoader.js imports KTX2Loader on demand. Only this module is marked side-effect free: `undefined`
+			// gltfLoader.js imports KTX2Loader on demand. The same holds for the unused <Environment> (EXRLoader, HDRLoader)
+			// and <TransformControls>. Only the PHANTOM_EDGES importers are marked side-effect free: `undefined`
 			// leaves every other module to the default (package.json) rule.
 			treeshake: {
-				moduleSideEffects: (id: string) => (/[\\/]@threlte[\\/]extras[\\/]dist[\\/]hooks[\\/]useKtx2\.js$/.test(id) ? false : undefined)
+				moduleSideEffects: (id: string) => (phantomImporter(id) ? false : undefined)
 			},
 			output: {
 				codeSplitting: {
@@ -493,6 +496,8 @@ export default defineConfig({
 						{ name: 'scene-effects', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](fogShader|storm[\\/](stormRuntime|thunder)|weather[\\/](wetRuntime|wetMirror|wetShader|wetSources|rainFall)|hair[\\/](hairRuntime|hairStrands|hairShader|strandsCore)|fur[\\/](furRuntime|furShader|coatCore)|relief[\\/](reliefRuntime|reliefShader))\.js$/ },
 						// boot-diet (files: group, never add): 20 tiny editor-only modules of 0.3-3 KB, one lazy file (scripts/editor-bits.cjs has the rules)
 						{ name: 'editor-bits', priority: 50, includeDependenciesRecursively: true, test: createRequire(import.meta.url)('./scripts/editor-bits.cjs').EDITOR_BITS_TEST },
+						// build-files-room (files: group, never add): small lazy modules of one feature ride one file (scripts/lazy-bits.cjs has the rules)
+						...createRequire(import.meta.url)('./scripts/lazy-bits.cjs').lazyBitsGroups(),
 						{ name: 'sandbox-engine', priority: 50, includeDependenciesRecursively: true, test: /([\\/]node_modules[\\/]quickjs-emscripten-core[\\/]|[\\/]src[\\/]lib[\\/]sandbox[\\/]guest(Sources|Math|Rig)\.js$)/ }
 					]
 				}

@@ -143,7 +143,7 @@
 					{#each plans as p (p.uuid)}
 						{#if plans.length > 1}<span class="dl-obj">{p.name}</span>{/if}
 						{#if !p.clips.length}<span class="dl-none"
-								>No clips. Apply some with Character ▸ Apply clip…</span
+								>No clips. Put some on with Character ▸ Animations…</span
 							>{/if}
 						{#each p.clips as c (c.name)}
 							<label class="dl-row" data-clip={c.name}>

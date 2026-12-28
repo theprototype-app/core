@@ -9,7 +9,7 @@ import { receiveMapSlot, receiveTexTransform, receiveRelief, receiveNormalStreng
 import { unlinkMaterial } from '$lib/materialSharing';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createGeometry, createLight, createGroup, sendCreated } from '$lib/geometries.svelte'
+import { createGeometry, createLight, createGroup, sendCreated, holdLight } from '$lib/geometries.svelte'
 import { loadSoft, softNow } from '$lib/softbody/softProps.js'
 import { applyMap, switchMaterialType, setMaterialParam, applyMaterials, isMultiMaterial, serializeMeshWithGroups } from '$lib/materialsHandler'
 import { recordObjectPresence } from '$lib/history'
@@ -45,6 +45,8 @@ import { applyFlowPathTo } from '$lib/sim/flowPathObject.js'; // 36-fb F24
 import { normalizePortal, normalizeCheckpoint } from '$lib/gameLevels/objects.js'; // 93 LP1 / LP3
 import { applyTextPathTo, bumpTextTurn } from '$lib/textPathObject.js'; // 64 D2
 import { runSceneClearHandlers } from '$lib/moduleSDK'
+import { storedVisitorBlock } from '$lib/playVisitors.js'
+import { cleanTag } from '$lib/worldSound/surfaces.js'
 import { privateSceneCleared } from '$lib/privateHold.js' // a leaf
 import { readHiddenNodes } from '$lib/gltfTruth.js'
 import { clearNotes } from '$lib/annotationsHandler'
@@ -847,6 +849,14 @@ const PARAM_APPLY = {
     cloth: (data, from) => PARAM_APPLY.sprite(data, from),
     rope: (data, from) => PARAM_APPLY.sprite(data, from),
     breakable: (data, from) => PARAM_APPLY.sprite(data, from),
+    // what visitors may click: kept as it was said (a newer app's too), judged where it is read
+    visitorClick(data, from) {
+        PARAM_APPLY.sprite({ ...data, visitorClick: storedVisitorBlock(data.visitorClick) }, from);
+    },
+    // world sounds: only what this version knows of the tag is kept
+    surface(data, from) {
+        PARAM_APPLY.sprite({ ...data, surface: cleanTag(data.surface) }, from);
+    },
     fluidEmitter(data) {
         // 36-fb F23: a Fluid emitter's settings, normalized at the boundary (the particles stay local)
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
@@ -1454,6 +1464,9 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
         // …and an override for something we never had falls through to here. It used to
         // read `overrideObject.parent` unconditionally and THROW on null.
         let group = sceneObjects.getObjectByProperty('uuid', groupuuid)
+        // light-add-freeze: a light another person or their AI just made (a `made` message, not a scene that arrives) is held
+        // out of the drawing here too until its programs exist
+        if (object.made === true && /** @type {any} */ (mesh).isLight) holdLight(mesh);
         if (group) group.add(mesh)
         else sceneObjects.add(mesh);
     }

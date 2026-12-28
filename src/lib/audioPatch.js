@@ -5,7 +5,8 @@ import { globalScene, objectsGroup } from '../stores/sceneStore';
 import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08
 // The 'patch' history kind. A static import for the same reason scenePost's and
 // musicClock's are: history's own subtree never reaches this module.
-import { registerHistoryKind, recordEntry } from './history';
+import { recordEntry } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { ensureAudioContext } from './audioEngine';
 import { deviceHandle, deviceSpec, isDeviceObject } from './audioDevices';
 import { wireframeActive } from './viewMode';

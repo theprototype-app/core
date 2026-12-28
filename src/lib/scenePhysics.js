@@ -10,6 +10,8 @@ import { startsValue } from './startSettings'; // roadmap 112 (a leaf)
 import { normalizePassThrough, PASS_DEFAULTS } from './selectThrough'; // 36 F22 (a leaf)
 import { normalizeLevelsTable } from './gameLevels/table.js'; // 93 LP0 (a leaf)
 import { coerceTouchLayout } from './touchActions'; // 102b-play: the author's touch layout (a leaf)
+import { storedVisitors } from './playVisitors.js'; // what visitors may click (a leaf)
+import { cleanSoundSet } from './worldSound/surfaces.js'; // world sounds (a leaf)
 import { normalizeGameMenus } from './gameMenusCore.js'; // 92: title / pause / saves / auto-admit (pure)
 
 // CL-A A6 / 21-B B1: scene-wide physics settings. ONE shared object for the
@@ -230,6 +232,11 @@ export function normalizeScenePhysics(raw) {
 				// 95 SM3: a published game's players may share moments (the last 10 s) — present only
 				// when the author allowed it (absent = off, every scene before it)
 				...(playRaw.moments === true ? { moments: true } : {}),
+				// world sounds: steps and hits are heard (worldSound/door.js). Present only when on: a new scene has it
+				// (NEW_SCENE_PHYSICS), a scene saved before 2.10 does not say and stays silent
+				...(playRaw.worldSounds === true ? { worldSounds: true } : {}),
+				// which version each surface plays and who is not heard walking (worldSound/surfaces.js); kept when the switch is off
+				...optional('soundSet', cleanSoundSet(playRaw.soundSet)),
 				// walker-feet-above-ground: walking with no Character Controller node is the DEFAULT WALKER (gravity, a
 				// jump, standing on boxes, climbing steps). ALWAYS a boolean (2.0): a block that does not say is ON, the one
 				// default; false = the eye-height pin. A file from before formatMinor 6 that did not say meant the pin, and
@@ -244,11 +251,15 @@ export function normalizeScenePhysics(raw) {
 				// 102b-play: the AUTHOR's touch-button layout, shipped with the scene — present only
 				// when one was saved (a player's own layout on their device still wins, item by item)
 				...optional('touch', normalizeSceneTouch(playRaw.touch)),
+				// no walk stick on a touch screen (a scene to look at and tap): present only when switched off
+				...(playRaw.walkStick === false ? { walkStick: false } : {}),
 				// 92 (GC1/GC2/GC5/GC8): the game's title screen, pause rule, save slots and auto-admit —
 				// present only when authored (gameMenusCore.js; a newer app's config is kept verbatim)
-				...optional('menus', normalizeGameMenus(playRaw.menus))
+				...optional('menus', normalizeGameMenus(playRaw.menus)),
+				// what visitors may do besides touching things: present only when set (absent = touch only; a rule this version cannot read is kept, and is touch only)
+				...optional('visitors', storedVisitors(playRaw.visitors))
 			},
-			['interaction', 'grounded', 'simOnPlay', 'cursor', 'locomotion', 'spawn', 'bounds', 'reach', 'rayHits', 'banner', 'moments', 'walker', 'feet', 'touch', 'menus', 'starts']
+			['interaction', 'grounded', 'simOnPlay', 'cursor', 'locomotion', 'spawn', 'bounds', 'reach', 'rayHits', 'banner', 'moments', 'worldSounds', 'soundSet', 'walker', 'feet', 'touch', 'walkStick', 'menus', 'starts', 'visitors']
 		),
 		// A1: the 20 ceiling is throwVelocity's MAX_LINVEL, restated rather than imported —
 		// this module is store-only and the response clamps through clampThrow anyway
@@ -315,7 +326,7 @@ export function normalizeScenePhysics(raw) {
 /** the shared scene state (B1: the whole object, not just gravity) */
 /** walker-feet-above-ground: what a NEW scene starts with (the app's first scene, New scene, Clear everything): the
  * default walker on, its feet on the ground. */
-export const NEW_SCENE_PHYSICS = Object.freeze({ play: Object.freeze({ walker: true, feet: 'ground' }) });
+export const NEW_SCENE_PHYSICS = Object.freeze({ play: Object.freeze({ walker: true, feet: 'ground', worldSounds: true }) });
 export const scenePhysicsState_ = writable(normalizeScenePhysics(NEW_SCENE_PHYSICS));
 
 /** convenience view: just the gravity number (physics + UI read this) */

@@ -238,3 +238,77 @@ export function simplifyMesh(simplifier, mesh) {
 
 // the planners live in decimatePlan.js (kept importable from here: one public face for the suites)
 export { planTargets, planTextureCap } from './decimatePlan';
+
+/** the share of its surface a coarser skin has to keep */
+export const SKIN_KEPT = 0.97;
+
+/** @param {Float32Array} p @param {Uint32Array} index */
+function areaOfList(p, index) {
+	let sum = 0;
+	for (let i = 0; i + 2 < index.length; i += 3) {
+		const [a, b, c] = [index[i] * 3, index[i + 1] * 3, index[i + 2] * 3];
+		const [ux, uy, uz] = [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]];
+		const [vx, vy, vz] = [p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]];
+		sum += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+	}
+	return sum / 2;
+}
+
+/** @typedef {{key: string, positions: Float32Array, index: Uint32Array, ratios: number[], attributes: {array: Float32Array, size: number, weight: number}[], groups?: {start: number, count: number, materialIndex?: number}[]}} SkinIn */
+
+/**
+ * Coarser INDEX lists over a rigged mesh's own points: no point is moved or dropped, so every one keeps its weights, its
+ * colour and its paint, and the list is all a level costs. Each comes with how far its surface is from the full one, in the
+ * mesh's own units. A list that is not clearly shorter than the one before is left out, and so is one that lost skin: loose
+ * cards (feathers, painted hairs) go away whole and the simplifier calls that a small error.
+ * @param {any} simplifier @param {SkinIn} mesh
+ * @returns {{key: string, lists: {index: Uint32Array, groups: {start: number, count: number, materialIndex?: number}[], error: number}[]}}
+ */
+export function simplifySkin(simplifier, mesh) {
+	const { positions, index } = mesh;
+	const count = positions.length / 3;
+	const all = mesh.attributes.filter((a) => a.array.length === count * a.size);
+	const { data, stride } = interleave(count, all.map((a) => a.array), all.map((a) => a.size));
+	const weights = all.flatMap((a) => Array(a.size).fill(a.weight));
+	const groups = mesh.groups?.length ? mesh.groups : [{ start: 0, count: index.length }];
+	const flags = groups.length > 1 ? ['LockBorder'] : [];
+	const scale = simplifier.getScale(positions, 3);
+	/** @type {ReturnType<typeof simplifySkin>['lists']} */
+	const lists = [];
+	const full = areaOfList(positions, index);
+	let previous = index.length;
+	let worst = 0;
+	for (const ratio of mesh.ratios) {
+		/** @type {Uint32Array[]} */
+		const pieces = [];
+		/** @type {{start: number, count: number, materialIndex?: number}[]} */
+		const kept = [];
+		let at = 0;
+		let error = 0;
+		for (const g of groups) {
+			const end = Math.min(index.length, g.start + g.count);
+			const slice = index.slice(g.start, end - ((end - g.start) % 3));
+			if (!slice.length) continue;
+			const target = Math.max(3, Math.floor((slice.length / 3) * ratio) * 3);
+			const [out, err] = data
+				? simplifier.simplifyWithAttributes(slice, positions, 3, data, stride, weights, null, target, 1, flags)
+				: simplifier.simplify(slice, positions, 3, target, 1, flags);
+			pieces.push(out);
+			kept.push({ start: at, count: out.length, ...(g.materialIndex !== undefined ? { materialIndex: g.materialIndex } : {}) });
+			at += out.length;
+			error = Math.max(error, err * scale);
+		}
+		if (!at || at > previous * 0.8) continue;
+		const joined = new Uint32Array(at);
+		let o = 0;
+		for (const p of pieces) {
+			joined.set(p, o);
+			o += p.length;
+		}
+		if (!(areaOfList(positions, joined) >= full * SKIN_KEPT)) break; // the coarser ones lose more
+		previous = at;
+		worst = Math.max(worst, error);
+		lists.push({ index: joined, groups: mesh.groups?.length ? kept : [], error: worst });
+	}
+	return { key: mesh.key, lists };
+}

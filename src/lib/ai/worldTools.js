@@ -17,7 +17,8 @@ import { refProblem } from './objectRefScene.js';
 import * as THREE from 'three';
 import { objectsGroup, pokeScene } from '../../stores/sceneStore.js';
 import { peers, showToast } from '../../stores/appStore.js';
-import { recordEntry, registerHistoryKind } from '$lib/history';
+import { recordEntry } from '$lib/history';
+import { registerHistoryKind } from '$lib/historyKinds';
 import { lockSkip } from './lockNote.js';
 import { sessionNow } from '$lib/sessionClock';
 import {

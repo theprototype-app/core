@@ -3,7 +3,8 @@
 import { get } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../stores/sceneStore';
 import { peers } from '../stores/appStore';
-import { recordEntry, registerHistoryKind } from './history';
+import { recordEntry } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { buildGeometry, cleanFor, defaultGeometryParams } from './geometryEdit';
 import { roundedBoxOffer } from './roundedBoxGate.js';
 import { bakedRoundedBox } from './roundedBox.js';

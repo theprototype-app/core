@@ -7,7 +7,8 @@ import { createGltfLoader } from './gltfLoader';
 import { parseGltfSceneSafe } from './ktx2Twins';
 import { lockedObjects, objectsGroup, pokeScene, selectedObject, TControls } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
-import { registerHistoryKind, recordEntry } from './history';
+import { recordEntry } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { runtimeNow } from './moduleSDK';
 import { normalizeBehavior } from './behaviorCore';
 import { normalizeLayerFields, layersOf, poseLayers, stopLayers } from './tpanim/clipLayers.js';
@@ -137,8 +138,9 @@ export function setRuntimeClips(uuid, clips) {
 		const list = Object.keys(record.actions);
 		// 108 C1: a clip ASSET the transport names whose bytes have not bound yet (a restore rebuilds the applied
 		// clips first) keeps the transport — it used to fall to list[0], and a posed character came back playing that
+		// 206: so does a playing clip this device never had: two quick uses, and the second one's state came before its clip
 		const root = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
-		const waiting = !!entry.clip && !record.actions[entry.clip] && clipRefsOf(root).some((r) => r.name === entry.clip);
+		const waiting = !!entry.clip && !record.actions[entry.clip] && ((entry.playing && !old.has(entry.clip)) || clipRefsOf(root).some((r) => r.name === entry.clip));
 		const clip = entry.clip && (record.actions[entry.clip] || waiting) ? entry.clip : list[0];
 		animatedObjects.update((map) => ({ ...map, [uuid]: { ...entry, clips: list, clip } }));
 		// a late clip the transport already names (a joiner's state arrived before the retarget)
@@ -1374,15 +1376,15 @@ function loadGraphRuntime(root) {
 
 /**
  * Set (or clear, with null) a model's Animation states graph — ONE message, ONE undo step.
- * @param {string} uuid @param {any} graph @param {{replicate?: boolean, record?: boolean}} [opts]
+ * @param {string} uuid @param {any} graph @param {{replicate?: boolean, record?: boolean, ready?: boolean}} [opts]
+ *   ready: `graph` is a normalized one, or null: written at once, nothing is waited for
  */
 export async function setAnimGraph(uuid, graph, opts = {}) {
 	const root = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
 	if (!root && opts.replicate === false) return parkEarly(uuid, { graph: graph ?? null });
 	if (!root || !ensureClipModel(root)) return false;
-	const { normalizeAnimGraph } = await import('./tpanim/animGraph.js');
+	const after = graph && !opts.ready ? (await import('./tpanim/animGraph.js')).normalizeAnimGraph(graph) : (graph ?? null);
 	const before = root.userData.animGraph ?? null;
-	const after = graph ? normalizeAnimGraph(graph) : null;
 	if (JSON.stringify(before) === JSON.stringify(after)) return false;
 	if (after) root.userData.animGraph = after;
 	else delete root.userData.animGraph;
@@ -1402,7 +1404,8 @@ registerHistoryKind('animGraph', (entry, state) => {
 		showToast('Cannot undo/redo: the object no longer exists');
 		return false;
 	}
-	void setAnimGraph(entry.uuid, state, { record: false });
+	// ready = at once: the next part of the same step may swap the model, which carries the graph over
+	void setAnimGraph(entry.uuid, state, { record: false, ready: true });
 	return true;
 });
 /** @type {Map<string, {weights: Record<string, number>, rates: Record<string, number>, phase: Record<string, number>, stamp: number, last: number, hold?: boolean, times?: Record<string, number> | null}>} */

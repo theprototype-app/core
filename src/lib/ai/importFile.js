@@ -29,7 +29,8 @@ import { sniffFont } from '$lib/text3dCore.js';
 import { objectsGroup, pokeScene } from '../../stores/sceneStore.js';
 import { peers, userdata } from '../../stores/appStore.js';
 import { rolesInfo } from '$lib/cloudHooks';
-import { beginHistoryBatch, endHistoryBatch, historyBatchOpen, recordEntry, recordObjectPresence, registerHistoryKind } from '$lib/history';
+import { beginHistoryBatch, endHistoryBatch, historyBatchOpen, recordEntry, recordObjectPresence } from '$lib/history';
+import { registerHistoryKind } from '$lib/historyKinds';
 import { APP_VERSION } from '$lib/version.js';
 import { toBase64 } from '../chat/attachCore.js';
 import {

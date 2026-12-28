@@ -8,7 +8,8 @@ import { motionMs } from './motion'; // 53 A5
 import { noteFrame } from './frameVisible'; // frame in the visible area (a no-op while the setting is off)
 import { dropToSurface } from './snapping';
 import { startMarkValue } from './startSettings';
-import { recordTransform, recordEntry, recordObjectPresence, registerHistoryKind, registerHistoryMerge, registerPresenceSelection, sameJson, beginHistoryBatch, endHistoryBatch, historyBatchOpen, undoEntry, undoStack } from './history';
+import { recordTransform, recordEntry, recordObjectPresence, sameJson, beginHistoryBatch, endHistoryBatch, historyBatchOpen, undoEntry, undoStack } from './history';
+import { registerHistoryKind, registerHistoryMerge, registerPresenceSelection } from './historyKinds';
 import { lightElement } from './lightParams';
 import { offerUndo } from './undoToast'; // 37 R25 (a leaf)
 import { cascadeJointDeletes, copyJointsWithin } from './joints';
@@ -1070,7 +1071,7 @@ registerHistoryKind('props', (entry, state) => {
 	// blocks that are one userData key and ride a kind of the same name; whatever draws them re-reads on the poke below:
 	// a particle emitter (PFX-A), water, bubbles and a pour (36-water), an object's own wetness, a hair look, camera settings
 	// (16-P5), a section cut, a device's document (23-A3), click-through (30 P2), an LOD group (33)
-	for (const k of ['particles', 'water', 'bubbles', 'wet', 'pour', 'hair', 'fur', 'camera', 'sectionCut', 'device', 'pick', 'lod'])
+	for (const k of ['particles', 'water', 'bubbles', 'wet', 'pour', 'hair', 'fur', 'camera', 'sectionCut', 'device', 'pick', 'lod', 'surface'])
 		if (k in state) {
 			if (state[k]) object.userData[k] = state[k];
 			else delete object.userData[k];
@@ -1096,7 +1097,7 @@ registerHistoryKind('props', (entry, state) => {
 		else delete object.userData.fluid;
 		if (peer) peer.send({ type: 'objectparams', parameter: 'fluid', uuid: entry.uuid, fluid: state.fluid ?? null });
 	}
-	for (const key of ['sprite', 'layer2d', 'cloth', 'rope', 'breakable']) {
+	for (const key of ['sprite', 'layer2d', 'cloth', 'rope', 'breakable', 'visitorClick']) {
 		// 64-2d: a sprite's settings / a group's 2D layer block (sprite2d/spriteActions is the write path); cloth and
 		// ropes (softbody/softProps.js is)
 		if (!(key in state)) continue;

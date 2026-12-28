@@ -65,7 +65,7 @@ export const SECTIONS = [
 		label: 'Interface',
 		keys: [
 			'theme', 'customThemes', 'ui:density', 'allowTextSelection', 'avatars:peersClassic', 'avatars:knockedAfter',
-			'game:soundVolume', 'game:musicVolume', 'showWelcomeOnStart', 'showWhatsNewNotice', 'toastsInDrawerOnly',
+			'game:soundVolume', 'game:worldSoundVolume', 'game:musicVolume', 'showWelcomeOnStart', 'showWhatsNewNotice', 'toastsInDrawerOnly',
 			'toursAutoStart', 'xrOfferSession', 'hudStackLift', 'toolbarOnTop', 'floatingToolbar', 'touchTools',
 			'mobileUndockAllowed', 'advancedMode', 'showEnvInList', 'showLocalObjects', 'objectSearchEnabled',
 			'perfStats:show', 'viewPrefs', 'showRoomsButton', 'notifyPrefs', 'ui:projectActions', 'chromeButtons',
@@ -85,7 +85,7 @@ export const SECTIONS = [
 		label: 'Controls and input',
 		keys: [
 			'enableShiftAdd', 'helpersInPlay', 'noteDoubleClickToOpen', 'trackpadMode', 'trackpadPanEnabled', 'trackpadReversePan',
-			'trackpadPinchZoom', 'allowBrowserZoom', 'orbitPrefs', 'penOnlyDraws', 'brushPinchZoom', 'gamepadPrefs', 'flow:mouseBindings', 'flow:opens',
+			'trackpadPinchZoom', 'allowBrowserZoom', 'orbitPrefs', 'penOnlyDraws', 'brushPinchZoom', 'hairBrush', 'gamepadPrefs', 'flow:mouseBindings', 'flow:opens',
 			'flowEdgeStyle', 'flowPaletteSide', 'flow:animateInEditor', 'film:speed', 'film:zoomSpeed', 'film:smoothing',
 			'film:horizonLock', 'film:motion', 'film:walkScale', 'film:countdown', 'film:mask', 'film:overlays', 'film:help',
 			'film:passthrough'
@@ -176,7 +176,7 @@ export const SECTIONS = [
 		label: 'Window places and sizes (this device)',
 		device: true,
 		keys: [
-			'dockedWindows', 'dockUndockMode', 'windows:layouts', 'windows:sceneLayouts', 'windows:alwaysStrip', 'windowTabGroups',
+			'animations:layout', 'dockedWindows', 'dockUndockMode', 'windows:layouts', 'windows:sceneLayouts', 'windows:alwaysStrip', 'windowTabGroups',
 			'vrWindowPoses', 'objectListRect', 'inspectorSheetH', 'notesSheetH', 'phoneSheetDetents', 'connectDrawerPinned',
 			'explorerDocked', 'explorerExpanded', 'explorerHeight', 'explorerRootsH', 'explorerPacksExpanded', 'explorerSceneExpanded',
 			'explorerWinW', 'explorerWinH', 'flowDocked', 'flowWinW', 'flowWinH', 'animationDocked', 'animationWinW', 'animationWinH',

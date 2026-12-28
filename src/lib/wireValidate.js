@@ -36,6 +36,8 @@ import { validMeshPaint } from './meshPaintWire.js';
 // NET-02: which types the dispatcher applies (the registry imports nothing)
 import { dispatchedTypes, objectParamFields } from './wire/registry.js';
 import { isSectionCutRecord } from './sectionCutCore.js';
+import { smallBlock } from './smallBlock.js';
+import { fitsVisitorBlock } from './playVisitors.js';
 
 /** @param {unknown} v */
 export function isUuid(v) {
@@ -280,12 +282,6 @@ export function cleanListing(l) {
 // entry") now gets the shallow one every kind already had in common: `uuid` is an id string. A kind this
 // build does not know (a newer peer's) is still allowed.
 const hasUuid = (/** @type {any} */ d) => isUuid(d.uuid);
-/** a setting's value: a number, a flag, a short text, or a few of those @param {any} v @param {number} deep @returns {boolean} */
-const smallValue = (v, deep) =>
-	v == null || typeof v === 'number' || typeof v === 'boolean' || (typeof v === 'string' && v.length <= 128) ||
-	(deep > 0 && typeof v === 'object' && (isArray(v) ? v.length <= 64 && v.every((x) => smallValue(x, deep - 1)) : Object.keys(v).length <= 24 && Object.values(v).every((x) => smallValue(x, deep - 1))));
-/** null, or a plain object of a few settings (its reader clamps every field) @param {any} v */
-const smallBlock = (v) => v === null || (!!v && typeof v === 'object' && !isArray(v) && smallValue(v, 4) && JSON.stringify(v).length <= 12288);
 /** @type {Record<string, (d: any) => boolean>} */
 const PARAM_SHAPES = {
 	visible: hasUuid,
@@ -383,6 +379,15 @@ const PARAM_SHAPES = {
 	cloth: (d) => isUuid(d.uuid) && smallBlock(d.cloth),
 	rope: (d) => isUuid(d.uuid) && smallBlock(d.rope),
 	breakable: (d) => isUuid(d.uuid) && smallBlock(d.breakable),
+	// "Visitors can click this" (playVisitors.js), or null = no mark; kept as it was said, judged where it is read
+	visitorClick: (d) => isUuid(d.uuid) && (d.visitorClick === null || fitsVisitorBlock(d.visitorClick)),
+	// what a thing sounds like (worldSound/surfaces.js cleanTag), or null = Auto; an unknown word reads as Auto
+	surface: (d) => isUuid(d.uuid) && (d.surface === null || (smallBlock(d.surface) && Object.keys(d.surface).length > 0 && Object.entries(d.surface).every(([k, v]) => {
+		if (k === 'type' || k === 'version') return typeof v === 'string' && v.length <= 24;
+		if (k === 'steps' || k === 'hits') return typeof v?.hash === 'string' && v.hash.length <= 128 && (v.name === undefined || (typeof v.name === 'string' && v.name.length <= 120));
+		if (k === 'volume' || k === 'pitch' || k === 'soft') return Number.isFinite(v) && Math.abs(v) <= 100;
+		return k === 'walks' ? typeof v === 'boolean' : true; // a part of a newer version: dropped when it is stored
+	}))),
 	fluidEmitter: hasUuid,
 	flowPath: hasUuid,
 	portal: hasUuid,
@@ -636,7 +641,9 @@ export const VALIDATORS = {
 		// 2.0-int: a held-key re-stamp is marked; older peers ignore the field
 		(d.held === undefined || d.held === 1) &&
 		// 102b-flows: WHICH watched object fired (a many-target selector's member); older peers ignore it
-		(d.obj === undefined || d.obj === null || isUuid(d.obj)),
+		(d.obj === undefined || d.obj === null || isUuid(d.obj)) &&
+		// world sounds: [how hard in m/s, the surface's word]; older peers ignore it
+		(d.hit === undefined || (isArray(d.hit) && d.hit.length === 2 && Number.isFinite(d.hit[0]) && Math.abs(d.hit[0]) <= 1000 && typeof d.hit[1] === 'string' && /^[a-z]{0,12}$/.test(d.hit[1]))),
 	// one vertex move: whole non-negative indices and a finite position (the applier writes it to each index)
 	verts: (d) => isUuid(d.uuid) && isArray(d.indices) && d.indices.every((/** @type {any} */ i) => Number.isInteger(i) && i >= 0) && isVec3(d.position),
 	// a whole mesh: whole, finite triangles (a ragged or non-finite soup breaks the bounds and the spatial queries)

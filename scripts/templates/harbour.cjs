@@ -60,7 +60,8 @@ module.exports = {
 		hemi: { sky: '#cfe4ff', ground: '#5a5148', intensity: 0.9 }
 	},
 	view: { pos: [0.6, 3.4, 12.4], target: [0.6, 2.1, 0] },
-	physics: { simOnLoad: true },
+	// Play starts on the quay's sunny end, looking along it (without a spawn the editor's Play starts at `view`, over the water)
+	physics: { simOnLoad: true, play: { spawn: { position: [-9, 1, -3.2], yaw: -1.95 } } },
 	objects: [
 		{ type: 'box', name: 'Sea', color: 0x2a6f8f, size: [220, 6, 220], pos: [0, -3, 0], water: { preset: 'lake', shape: 'plane', waves: { amplitude: 0.1, wavelength: 7 } } },
 		{ type: 'box', name: 'Quay', color: 0xa39a8c, size: [24, 3, 8], pos: [0, -0.5, -4], roughness: 0.95, physics: { mode: 'static' } },

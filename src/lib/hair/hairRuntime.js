@@ -13,12 +13,13 @@ import { shadowTier } from '../environment';
 import { arraysChanged } from '../arrayTick.js';
 import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
 import { hairOf, hairNumbers } from './hairCore.js';
+import { NO_MAP, handUniforms, waysOf } from './hairMapShader.js';
 import { HAIR_DECL, HAIR_VERTEX, hairFragment } from './hairShader.js';
 import { furOf, paintedCoat } from '../fur/furCore.js';
 import { bareParts } from '../fur/furParts.js';
 import { drawNape, napePicture } from './hairNape.js';
-import { LONGEST, growHair, another, strandKey, headFrame, HEADS } from './hairStrands.js';
-import { cutOf } from './strandsCore.js';
+import { LONGEST, growHair, another, strandKey, headFrame, HEADS, paleness } from './hairStrands.js';
+import { curledAt, cutOf, POINTS } from './strandsCore.js';
 import { strandsLine } from './hairCore.js';
 
 const ID = 'hair';
@@ -29,6 +30,27 @@ const heads = new Map();
 
 /** fur grows by its own rules (fur/furRuntime.js); here it is the painted coat under it @type {any} */
 let fur;
+
+/** colours by hand (hairMapLook.js), there once a record has some @type {any} */
+let hands;
+/** @param {any} u @param {any} holder @param {import('./hairCore.js').Hair} h */
+function byHand(u, holder, h) {
+	if (h.map) hands ??= import('./hairMapLook.js').then((m) => ((hands = m), arraysChanged()), () => (hands = null));
+	const look = hands?.mapLook?.(holder, h.map);
+	u.hrMap.value = look?.texture ?? NO_MAP;
+	u.hrMapAt.has = !!h.map; // (hairMapShader.js wantsHand)
+	u.hrMapAt.value.set(look ? 1 : 0, look?.at ?? 0.5, u.hrMapAt.value.z);
+}
+/** a stroke is about to be drawn: its first dab waits for nothing */
+export const readyHands = async () => void (hands = await import('./hairMapLook.js'));
+
+/** What a brush over an object's hair looks at: of each of its meshes the world to the ways out from the middle of the head, the head's
+ * size in those, how far down hair grows, and its guides (so many points each) if it has strands here. @param {any} holder @param {number} at the map's own middle */
+export const hairToBrush = (holder, at) =>
+	[...meshes].filter(([, e]) => e.source === holder).map(([mesh, { u }]) => {
+		const e = heads.get(mesh), frame = headFrame(mesh, holder); // (it brings the holder's place up to date)
+		return { mesh, ways: waysOf(u, at).multiply(frame.premultiply(holder.matrixWorld).invert()), tall: u.hrSpan.value.y, cover: Math.max(u.hrCap.value.x, 0.05), guides: (e?.old ?? e?.grown)?.guides() ?? null, points: POINTS };
+	});
 
 /** @param {any} m */
 const canBeHair = (m) => m?.type === 'MeshStandardMaterial' || m?.type === 'MeshPhysicalMaterial';
@@ -80,7 +102,7 @@ function write(u, h) {
 	const cap = u.hrCap.value;
 	[cap.x, cap.y, cap.w] = [h.cover, h.comb === 'down' ? 0 : 1, h.length > 0 ? (h.comb === 'parted' ? 2 : h.comb === 'back' ? (cutOf(h) === 'crop' ? 1.35 : 1.25) : 1) : 0];
 	own.set(h.color ?? '#ffffff');
-	u.hrOwn.value.set(own.r, own.g, own.b, h.color ? 1 : 0);
+	u.hrOwn.value.set(own.r, own.g, own.b, h.color ? 1 + curledAt(h) * paleness(h.color) : 0); // (over 1: how far its scalp is that of wet blond curls, hairShader.js hrHoney)
 }
 
 /** A cloth or a rope: what hangs in the picture is a surface of its own (softbody/), so what grows on the mesh would stand where it hung at first.
@@ -121,11 +143,14 @@ export function scanHair(root) {
 					hrTint: { value: new THREE.Color() },
 					hrSpan: { value: new THREE.Vector2(1, 1) },
 					hrCap: { value: new THREE.Vector4(1, 0, 1, 0) },
+					hrFine: { value: 0 },
+					hrHangs: { value: new THREE.Vector3(0, 0, 0.6) },
 					hrOwn: { value: new THREE.Vector4() },
 					hrDown: { value: new THREE.Vector3(0, -1, 0) },
 					hrSide: { value: new THREE.Vector3(1, 0, 0) },
 					hrMid: { value: new THREE.Vector3() },
 					hrBare: { value: 0 },
+					...handUniforms(),
 					hrNapeMap: { value: napePicture() },
 					// how wet its strands are now: the Cinematic scalp has no other way to know
 					hrSoak: { get value() { return /** @type {any} */ (heads.get(o)?.grown?.mesh)?.strandUniforms.hsWet.value ?? 0; } },
@@ -138,6 +163,7 @@ export function scanHair(root) {
 			}
 			const shade = e.u.hrCap.value.w; // its coat's own to say (furRuntime.js)
 			write(e.u, (!coat && drawnAs(heads.get(o), hair)) || hair);
+			byHand(e.u, holder, hair);
 			const on = heads.get(o);
 			(on?.old ?? on?.grown)?.shade(e.u); // the hair that is on the head now
 			if (coat && shade < 0.5) e.u.hrCap.value.w = shade;

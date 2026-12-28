@@ -41,7 +41,6 @@ import {
 } from './triFrameEdit';
 import { peers, showToast } from '../stores/appStore';
 import {
-	registerHistoryKind,
 	recordEntry,
 	retractEntry,
 	recordObjectPresence,
@@ -50,6 +49,7 @@ import {
 	endHistoryBatch,
 	undoStack
 } from './history';
+import { registerHistoryKind } from './historyKinds';
 // STORED topology (phase 1). meshTopology imports nothing — no cycle to worry about.
 import {
 	readStoredFaces,
@@ -78,7 +78,7 @@ import { canvasRect } from './canvasRect';
 import { MAX_SNAPSHOT, previewReplicable, tooLargeMessage } from './meshBudget';
 // 99 K2: the one commit shape + the one meshgeo sender (pure half of commitMesh)
 import { compactMeshState, sendMeshGeo, shareIds, stateFaceFields } from './meshCommit';
-import { editOverlaysParked } from './editOverlays';
+import { editOverlaysParked, retireEditOverlay } from './editOverlays';
 // 19-A P3: the desktop pane's extrude/inset extras, read at BEGIN so a click-
 // extrude matches the toolbox's Apply. meshToolParams is a svelte/store-only
 // leaf, so this cannot close a cycle into history.
@@ -1013,7 +1013,7 @@ function updateFaceWireframe() {
 
 function refreshFaceWireframe() {
 	if (wire) {
-		wire.parent?.remove(wire);
+		retireEditOverlay(wire);
 		disposeWire(wire);
 		wire = null;
 	}
@@ -5737,7 +5737,7 @@ export function exitFaceEdit() {
 	}
 	FS.overlay = null;
 	if (wire) {
-		wire.parent?.remove(wire);
+		retireEditOverlay(wire);
 		disposeWire(wire);
 		wire = null;
 	}

@@ -34,6 +34,16 @@ const ALLOWED = {
 	},
 	// tiny modules that only declare and import only boot code: loading one early changes nothing (scripts/editor-bits.cjs)
 	'editor-bits': '*',
+	// build-files-room: one feature's small modules (scripts/lazy-bits.cjs). Like editor-bits they only declare and import only
+	// boot code, so arriving with any importer runs nothing extra: the cost is a few KB (2 to 9 KB gzip a file, measured)
+	'export-run': '*',
+	'game-shell-bits': '*',
+	'game-level-bits': '*',
+	'ai-bits': '*',
+	'model-edit-bits': '*',
+	'rig-bits': '*',
+	'shadow-bits': '*',
+	'vector-in-bits': '*',
 	'vr-game-input': {
 		vrControls: 'the VR controls: Scene starts VR game input when they load (one fetch)',
 		pointer: 'the VR pointer reads the game surface rows',
@@ -105,7 +115,10 @@ function fail2(msg) {
 
 function lazyGroups() {
 	const src = fs.readFileSync(path.join(ROOT, 'vite.config.ts'), 'utf8');
-	return [...src.matchAll(/\{\s*name:\s*'([^']+)',\s*priority:\s*50\b/g)].map((m) => m[1]);
+	const written = [...src.matchAll(/\{\s*name:\s*'([^']+)',\s*priority:\s*50\b/g)].map((m) => m[1]);
+	// build-files-room: the groups spread in from scripts/lazy-bits.cjs are not written out in vite.config.ts
+	const listed = src.includes('lazy-bits.cjs') ? Object.keys(require('./lazy-bits.cjs').LAZY_BITS) : [];
+	return [...written, ...listed];
 }
 
 function run() {

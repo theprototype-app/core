@@ -7,7 +7,7 @@
 	import ThemedSelect from '../../ui/ThemedSelect.svelte';
 	import Button from '../../ui/Button.svelte';
 	import { objectsGroup } from '../../../stores/sceneStore';
-	import { setObjectHair } from '$lib/hair/hairActions.js';
+	import { hairColours, setObjectHair } from '$lib/hair/hairActions.js';
 	import { hairOf, hairPresetOf, HAIR_DEFAULTS, HAIR_PRESETS, HAIR_STYLES, hairStyleOf, strandsLine, THINGS_MOST } from '$lib/hair/hairCore.js';
 
 	/** @type {{ uuid: string }} */
@@ -61,7 +61,8 @@
 	const blows = [
 		['sway', 'Moves in the wind'],
 		['over', 'Hair over the face and head'],
-		['soaked', 'Wet hair, tidy to soaked']
+		['soaked', 'Wet hair, tidy to soaked'],
+		['spring', 'Spring of curls']
 	];
 	const collides = [
 		{ value: 'off', label: 'Off' },
@@ -77,6 +78,13 @@
 		return out.sort((a, b) => a.name.localeCompare(b.name));
 	});
 	const free = $derived(objects.filter((o) => !hair?.things.includes(o.value)).slice(0, 500));
+	/** colours by hand: a part by its name here, a brush in the toolbox (both load when they are asked for) */
+	const parts = [['all', 'All of it'], ['roots', 'Roots'], ['regrowth', 'Grown-out roots'], ['tips', 'Tips'], ['inside', 'Inside'], ['left', 'Left side'], ['right', 'Right side'], ['front', 'Front']].map(([value, name]) => ({ value, name }));
+	let region = $state('tips');
+	let paint = $state('#e6397c'); // tokens-ok: a hair colour default (data, not UI)
+	const colourPart = async () => void (await hairColours()).colourHair(uuid, [{ region, colour: paint }]);
+	/** @param {boolean} looks at the ready looks, else with a brush in hand */
+	const tools = async (looks) => (await import('$lib/hair/hairToolbox.js')).openHairToolbox(uuid, looks);
 	const BROWN = '#4a2c17'; // tokens-ok: a hair colour default (data, not UI)
 	const WHITE = '#ffffff'; // tokens-ok: a highlight colour default (data, not UI)
 </script>
@@ -121,6 +129,18 @@
 		<input type="color" id="hair-color" class="h-6 w-8 cursor-pointer rounded-sm border border-border-strong bg-transparent" aria-label="Hair colour" value={hair.color ?? BROWN} oninput={(e) => setObjectHair(uuid, { color: e.currentTarget.value }, { gesture: true })} />
 		{/snippet}
 	</PropRow>
+	<PropRow label="Colour a part">
+		{#snippet control()}
+		<ThemedSelect id="hair-part" items={parts} value={region} clip={false} title="Which part of the hair" onchange={(/** @type {string} */ v) => (region = v)} />
+		<input type="color" id="hair-part-color" class="h-6 w-8 cursor-pointer rounded-sm border border-border-strong bg-transparent" aria-label="Colour for that part" bind:value={paint} />
+		<Button id="hair-part-go" size="sm" onclick={colourPart}>Colour</Button>
+		{/snippet}
+	</PropRow>
+	<div class="flex flex-wrap gap-1 px-1 pb-1">
+		<Button id="hair-looks-open" size="sm" onclick={() => tools(true)}>Colour looks</Button>
+		<Button id="hair-by-hand" size="sm" onclick={() => tools(false)}>Colour by hand</Button>
+		{#if hair.map}<Button id="hair-colours-off" size="sm" onclick={async () => void (await hairColours()).colourHair(uuid, null)}>Take all colours off</Button>{/if}
+	</div>
 	{#each sliders as [key, label] (key)}
 		<SliderRow id={'hair-' + key} {label} resetValue={num(HAIR_DEFAULTS, key)} value={num(hair, key)} onchange={(v) => setObjectHair(uuid, { [key]: v }, { gesture: true })} />
 	{/each}

@@ -206,7 +206,7 @@ describe('96 create_bones: the tool as it is listed', () => {
 		expect(FAMILY_ACTIONS.edit_shape.bones).toBe('create_bones');
 		const fn = BONES_AI_TOOLS[0].function;
 		expect(fn.parameters.required).toEqual(['object']);
-		expect(Object.keys(fn.parameters.properties)).toEqual(['object', 'bones', 'chains', 'space', 'blend', 'parts', 'skin', 'mouth', 'landmarks']);
+		expect(Object.keys(fn.parameters.properties)).toEqual(['object', 'bones', 'chains', 'space', 'blend', 'parts', 'skin', 'mouth', 'landmarks', 'guess']);
 	});
 
 	it('the agent log says what it did and which object it touched', () => {
@@ -214,6 +214,7 @@ describe('96 create_bones: the tool as it is listed', () => {
 		expect(summarizeToolCall('create_bones', { object: 'Fox' }, result, () => 'Fox')).toBe('gave Fox 3 bones');
 		expect(summarizeToolCall('create_bones', {}, { ok: true, uuid: 'gone', bones: ['a'] }, () => '')).toBe('gave an object 1 bone');
 		expect(touchedUuids('create_bones', { object: 'Fox' }, result)).toEqual(['fox-1']);
+		expect(summarizeToolCall('create_bones', { object: 'Fox', guess: true }, { ok: true, landmarks: {} }, () => 'Fox')).toBeNull();
 	});
 
 	it('refuses before loading anything when the call names no object or no bones', async () => {

@@ -21,6 +21,7 @@ import { globalCamera } from '../../stores/sceneStore';
 import { filmMs, filmWall } from '../filmClock.js';
 import { normalizeConstraint, chainAbove } from './constraintCore.js';
 import { groupsFor, chooseSteps, landingPoint, bodyFit, liftCurve, easeStep, reachLift, slopeStride, stanceLift, swingClear, heelRise, SWAY, CROUCH } from './gaitCore.js';
+import { gaitPlants } from './gaitPlants.js';
 import { probeGround, rebuildGround, beginGroundFrame, markGroundDirty, groundStats, resetGroundForTest } from './walkGround.js';
 import { chooseLanding } from './walkLanding.js';
 
@@ -440,6 +441,8 @@ function stepBody(b, dt, clockSec, now, setOverride, live, opts) {
 		if (s.t >= 1) {
 			leg.swing = null;
 			plant(leg, s.to, s.on, s.nTo);
+			gaitPlants.seen.set(root.uuid, now);
+			if (!resting) gaitPlants.hear?.(root, leg.planted, s.on, leg.vel.length(), legs.length); // world sounds
 		}
 	}
 	// 4. the hull on its feet (body frame), kept within every leg's reach

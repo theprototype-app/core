@@ -84,6 +84,20 @@ describe('long hair as lines', () => {
 		expect(ribbons > 0 && lines === 0).toBe(true);
 		s.hair.dispose();
 	});
+	it('its programs are prepared as they are drawn: an atlas has no depth', async () => {
+		const s = setup();
+		s.renderer.depth = true;
+		const deep = [];
+		s.renderer.compileAsync = async () => void deep.push(s.renderer.depth);
+		s.lines.scan();
+		s.picture();
+		await tick();
+		await tick();
+		expect(deep).toEqual([false]);
+		expect(s.renderer.depth).toBe(true); // the view itself has one
+		s.lines.dispose();
+		s.hair.dispose();
+	});
 	it('the standard view keeps its ribbons whatever the lines say, and so does the shadow', async () => {
 		const s = setup();
 		s.lines.scan();
@@ -429,5 +443,43 @@ describe('long hair as lines', () => {
 		const n = strandNodes({ W, T }, h.mesh.strandUniforms, true);
 		for (const k of ['positionNode', 'colorNode', 'normalNode', 'roughnessNode', 'metalnessNode', 'wide']) expect(n[k]).toBeTruthy();
 		h.dispose();
+	});
+	it('the first colour by hand: the lines get their program beside the drawing, and only then', async () => {
+		const s = setup();
+		s.lines.scan();
+		s.picture();
+		await tick();
+		await tick();
+		s.picture();
+		expect(s.picture()[1]).toBe(1);
+		const dots = s.scene.children.find((o) => o.name === 'hair-points');
+		const plain = dots.material.customProgramCacheKey();
+		expect(s.lines.handJobs(s.camera, s.scene)).toHaveLength(0);
+		s.hair.mesh.strandUniforms.hsMapAt.value.x = 1;
+		s.renderer.depth = true;
+		const deep = [];
+		s.renderer.compileAsync = vi.fn(async () => void deep.push(s.renderer.depth));
+		const [job] = s.lines.handJobs(s.camera, s.scene);
+		const made = job.prepare();
+		expect(s.lines.preparing()).toBeTruthy(); // its atlas stays
+		await made;
+		expect(s.lines.preparing()).toBeFalsy();
+		expect([deep, s.renderer.depth]).toEqual([[false], true]); // as its atlas is, or it is made once more in the picture
+		const twin = s.renderer.compileAsync.mock.calls[0][0];
+		expect(twin).not.toBe(dots);
+		expect(dots.visible).toBe(false);
+		expect(dots.material.customProgramCacheKey()).toBe(plain);
+		// a build makes the outputs anew (three's MRTNode.setup): the program keeps its name, or it is made once more in the picture
+		const name = twin.material.customProgramCacheKey();
+		twin.material.mrtNode.setup({ renderer: { getMRT: () => null, getRenderTarget: () => ({ textures: [{ name: 'output' }, { name: 'place' }] }) }, getOutputType: () => 'half4', getNodeProperties: () => ({}) });
+		job.put();
+		expect(dots.material.customProgramCacheKey()).toBe(name);
+		expect(dots.material.customProgramCacheKey()).not.toBe(plain);
+		expect(dots.material.handColours && twin.material.handColours).toBe(true);
+		expect(dots.material.customProgramCacheKey()).toBe(twin.material.customProgramCacheKey());
+		expect(s.lines.handJobs(s.camera, s.scene)).toHaveLength(0);
+		job.drop();
+		s.lines.dispose();
+		s.hair.dispose();
 	});
 });

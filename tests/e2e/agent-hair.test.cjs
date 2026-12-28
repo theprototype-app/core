@@ -48,13 +48,32 @@ h.run(async () => {
 	h.check(!long.error, '2. and long hair: ' + short(long));
 	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.length === 2 && w.strands[0]?.strands > 1000 && w.strands[0].broken === 0, '2. strands grow on the host', 30000);
 	await h.eventually(() => onHost(A.page, head), (w) => w.strands[0]?.low < 1, '2. they hang below the head', 20000);
-	const tuned = await set({ hairCurl: 0.6, hairColor: '#aa3311', hairSway: 0 });
+	const tuned = await set({ hairCurl: 0.6, hairColor: '#aa3311', hairSway: 0, hairSpring: 0.8 });
 	h.check(!tuned.error, '2. the fields tune it: ' + short(tuned));
-	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.curl === 0.6 && w.hair?.color === '#aa3311' && w.hair?.sway === 0, '2. the host has the curl, the colour and no wind', 20000);
+	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.curl === 0.6 && w.hair?.color === '#aa3311' && w.hair?.sway === 0 && w.hair?.spring === 0.8, '2. the host has the curl, the colour, no wind and the spring', 20000);
 	const read = json(await call(B.client, 'list_scene', { describe: head, paths: ['object.hairStyle'] }));
 	h.check(JSON.stringify(read).includes('custom (long, tuned)'), '2. a tuned style is named after the one it came from: ' + short(read));
 	const bad = await set({ hairCurl: 40 });
 	h.check((await onHost(A.page, head)).hair?.curl === 0.6, '2. a value out of range changes nothing: ' + short(bad));
+
+	const colours = await set({ hairColours: 'tips #e6397c; inside #2f6fe0 60%' });
+	h.check(!colours.error, '2. parts of the hair take colours in words: ' + short(colours));
+	await h.eventually(() => onHost(A.page, head), (w) => typeof w.hair?.map === 'string' && w.hair.curl === 0.6, '2. the host has them, the rest of the hair as it was', 20000);
+	const wrong = await set({ hairColours: 'elbows #e6397c' });
+	h.check(/no part/.test(JSON.stringify(wrong)), '2. a part there is not is refused, with the parts there are: ' + short(wrong));
+	const byHand = (await onHost(A.page, head)).hair.map, worn = await set({ hairColours: 'look galaxy' });
+	h.check(!worn.error, '2. a ready look by its name: ' + short(worn));
+	await h.eventually(() => onHost(A.page, head), (w) => typeof w.hair?.map === 'string' && w.hair.map !== byHand, '2. the host wears it', 20000);
+	const noLook = await set({ hairColours: 'look beige' });
+	h.check(/no look/.test(JSON.stringify(noLook)) && /mermaid/.test(JSON.stringify(noLook)), '2. a look there is not is refused, with the looks there are: ' + short(noLook));
+	const off = await set({ hairColours: 'none' });
+	h.check(!off.error, '2. none takes all colours off: ' + short(off));
+	await h.eventually(() => onHost(A.page, head), (w) => w.hair && !w.hair.map, '2. they are gone on the host', 20000);
+	for (const what of ['the look is back', 'the colours before it are back', 'and gone with one more']) {
+		const back = json(await call(B.client, 'history', { action: 'undo' }));
+		h.check(!back.error, '2. undo: ' + what + ' ' + short(back));
+	}
+	await h.eventually(() => onHost(A.page, head), (w) => w.hair && !w.hair.map && w.hair.curl === 0.6, '2. three steps back is before the colours', 20000);
 
 	const undo = json(await call(B.client, 'history', { action: 'undo' }));
 	h.check(!undo.error, '3. the agent takes one step back: ' + short(undo));

@@ -73,6 +73,7 @@ older app opens keeps the keys the older app does not know.
 | `chat` | when set |  | The session chat, in a scene stored on the device only. Never in a file. | no: written when a session is stored, not by the builder |
 | `library` | when set |  | The Explorer library, in a save that asks for it. | no: written by the save that includes the library, not by the builder |
 | `sharedGeometries` | when set | minor 4 | Meshes that repeat in the file, saved once. They are put back where they were used when the file is opened. | no: written by the file writer; a payload in memory never has it |
+| `sharedPictures` | when set | minor 9 | Pictures that repeat in the file, saved once. They are put back where they were used when the file is opened. | no: written by the file writer and the stored sessions; a payload in memory never has it |
 <!-- END scene-fields -->
 
 ## Inside the fields

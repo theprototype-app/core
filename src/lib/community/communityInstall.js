@@ -24,6 +24,8 @@ import { libraryProvider, setKitProposer, rolesInfo } from '../cloudHooks';
 import { peers, showToast, userdata, communityArrivals, kitInstallWanted } from '../../stores/appStore';
 import { objectsGroup, orbitControls, isLocked, pokeScene } from '../../stores/sceneStore';
 import { APP_VERSION } from '../version.js';
+import { inflateSharedGeometries } from '../sharedGeometry.js';
+import { inflateSharedPictures } from '../sharedPictures.js';
 
 /**
  * The open card, or null. One at a time: a request while one is open (or being prepared) answers 'busy'.
@@ -254,7 +256,14 @@ async function write(kit) {
 		}
 		// the part: ONE group carrying the display-only tag, at the view's centre
 		if (kit.files.has('part.json')) {
-			const part = JSON.parse(dec.decode(kit.files.get('part.json')));
+			let part = JSON.parse(dec.decode(kit.files.get('part.json')));
+			try {
+				// repeated meshes and pictures come back where they were used, as in a scene file (format/open.js)
+				part = inflateSharedPictures(inflateSharedGeometries(part));
+			} catch {
+				missed.push('objects that take too much room when they are opened');
+				part = { ...part, objects: [] };
+			}
 			const root = get(objectsGroup);
 			if (root) {
 				const group = new THREE.Group();

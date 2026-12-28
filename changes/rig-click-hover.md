@@ -1,0 +1,2 @@
+- **Clicks reach a rigged model again**: an animal or a person with bones that was moved could let every click, tap and hover through to whatever stood behind it. Now it takes them wherever it stands.
+- **On Hover follows a free mouse cursor**: in a game that plays with a free cursor, On Hover reacts to what the mouse points at. Before, it always took the thing in the middle of the screen.

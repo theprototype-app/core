@@ -12,7 +12,8 @@ import { get } from 'svelte/store';
 import { objectsGroup, globalCamera, pokeScene } from '../../stores/sceneStore';
 import { peers, showToast } from '../../stores/appStore';
 import { heldByOther } from '../lockHeld'; // 80a
-import { recordObjectPresence, recordEntry, registerHistoryKind } from '../history';
+import { recordObjectPresence, recordEntry } from '../history';
+import { registerHistoryKind } from '../historyKinds';
 import { showConfirm } from '../confirmDialog.js';
 import { applyGeometry } from '../geometryEdit';
 import { selectObject } from '../objectActions';

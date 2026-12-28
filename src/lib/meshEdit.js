@@ -10,13 +10,15 @@ import {
 	isVRMode,
 	transformMode, pokeScene } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
-import { registerHistoryKind, recordEntry } from './history';
+import { recordEntry } from './history';
+import { registerHistoryKind } from './historyKinds';
 // 15-F: session-scoped undo — editSession imports ONLY history (an edge we
 // already have), so this closes no cycle
 import { noteEditEnter, noteEditExit, noteSelectionIds, sealEditHistorySession } from './editSession';
 import { lookupEditable, meshEditWireframe, registerVertexSessionRefresher, registerVertexSelectionHistory, registerVertexWireRebuild, meshGizmoEnabled, faceGizmoSpace, registerGizmoPrefListener, editCapFromStored } from './faceEditState';
 import { readTriangles, trisToPositions } from './meshSoup';
 import { faceEditNow, loadFaceEdit } from './faceEditLazy';
+import { retireEditOverlay } from './editOverlays';
 
 /** 102-boot-diet-2: faceEdit (a lazy chunk) records selection undo steps; with it not loaded there is no edit
  * session to record into, so the pick runs bare -- exactly what it did with nobody recording
@@ -600,7 +602,7 @@ export function exitEditMode() {
 		VS.handleMesh.material.dispose();
 	}
 	if (VS.overlay) {
-		VS.object.remove(VS.overlay);
+		retireEditOverlay(VS.overlay);
 		VS.overlay.geometry.dispose();
 		VS.overlay.material.dispose();
 	}

@@ -400,18 +400,69 @@ export function cropFalls(x, z, luck) {
 export const NAPE_FIRST = 0.6;
 /** The order hairs are sent in, so that the last ones can be left out: by when each leaves with distance. The stubble is grown last but stays longer
  * than that. @param {number} count @param {(i: number) => boolean} isNape @returns {{ order: Uint32Array, nape: number }} nape = how many of them (hairShader.js hsRank) */
-export function sendOrder(count, isNape) {
+export function sendOrder(count, isNape, first = Array.from({ length: count }, (_, i) => i)) {
 	/** @type {number[]} */
 	const rest = [];
 	/** @type {number[]} */
 	const nape = [];
-	for (let i = 0; i < count; i++) (isNape(i) ? nape : rest).push(i);
+	for (const i of first) (isNape(i) ? nape : rest).push(i);
 	const order = new Uint32Array(count);
 	for (let o = 0, r = 0, s = 0; o < count; o++) order[o] = s < nape.length && (r >= rest.length || (NAPE_FIRST * (s + 0.5)) / nape.length <= r / count) ? nape[s++] : rest[r++];
 	return { order, nape: nape.length };
 }
 /** how many of them to send when a share `keep` stays @param {number} keep @param {number} count @param {number} nape */
 export const sentAt = (keep, count, nape) => Math.min(count, Math.ceil(keep * count + Math.min(1, keep / NAPE_FIRST) * nape));
+
+/** A phone grows twice the hairs it is sure to draw: the first part is a head as it always was, the rest makes it fine. @param {number} n long hairs @param {number} drawn how many of them are drawn dry
+ * @param {number} count with the short ones after them @param {number} part which share is the first @returns {{ first: number[], long: number }} long = long hairs in the first part */
+export function fineOrder(n, drawn, count, part) {
+	const long = Math.ceil(drawn * part), short = Array.from({ length: count - n }, (_, i) => n + i), early = (/** @type {number} */ i) => Math.floor((i - n + 1) * part) > Math.floor((i - n) * part);
+	const range = (/** @type {number} */ a, /** @type {number} */ b) => Array.from({ length: b - a }, (_, i) => a + i);
+	return { first: [...range(0, long), ...short.filter(early), ...range(long, drawn), ...short.filter((i) => !early(i)), ...range(drawn, n)], long };
+}
+
+/** When a phone may draw its closest head fine: only after its frames came on time for a while and the picture's resolution stood still, and back as soon as they do not. A try that failed is not
+ * made again soon, and each one later than the last: no flicker to and fro. */
+export function fineWatch() {
+	/** @type {{ ms: number, at: number }[]} */
+	let frames = [];
+	let [fine, since, pause, calm, sharp, sharpAt, ready] = [false, NaN, 8000, NaN, 0, NaN, NaN];
+	let usual = 1000 / 60;
+	return {
+		/** @param {number} ms @param {number} now */
+		frame(ms, now) {
+			if (!(ms > 0) || ms > 500) return void (frames = []); // it was not looked at
+			frames.push({ ms, at: now });
+			while (frames[0].at < now - 2000) frames.shift();
+		},
+		/** @param {number} now ms @param {number} pixels the picture's resolution @param {boolean} fills does the head fill the screen: then a change waits a while @returns {boolean} */
+		decide(now, pixels, fills) {
+			if (Number.isNaN(since)) since = now;
+			const fell = pixels < sharp - 0.01;
+			if (Math.abs(pixels - sharp) > 0.01) [sharp, sharpAt] = [pixels, now];
+			if (frames.length < 20 || now - frames[0].at < 1000) {
+				calm = NaN;
+				return fine;
+			}
+			const sorted = frames.map((f) => f.ms).sort((a, b) => a - b);
+			usual = Math.min(usual, Math.max(1000 / 144, sorted[sorted.length >> 1]));
+			const late = frames.filter((f) => f.ms > usual * 1.35).length / frames.length;
+			if (fine) {
+				if (!fell && late <= 0.1) return true;
+				[fine, since, calm, ready, frames] = [false, now, NaN, NaN, []];
+				pause = Math.min(600000, pause < 30000 ? 30000 : pause * 3);
+				return false;
+			}
+			if (late > 0.03) calm = ready = NaN;
+			else if (Number.isNaN(calm)) calm = now;
+			if (!(now - calm >= 6000) || now - sharpAt < 12000 || now - since < pause) return false;
+			if (Number.isNaN(ready)) ready = now;
+			if (fills && now - ready < 20000) return false;
+			[fine, since, frames] = [true, now, []];
+			return true;
+		}
+	};
+}
 
 /** from this wet on a phone's crop is drawn from its shorter list */
 export const SOAKED = 0.9;
@@ -441,13 +492,13 @@ export function seenSoaked(count, root, guide, blend, rand, soaked = true) {
 }
 
 /** The same for a phone's soaked bob, long cut and curls: those that hairShader.js FEWER does not throw away at once. Sent all the same, half of them were only read and dropped.
- * @param {number} count @param {ArrayLike<number>} lock @param {ArrayLike<number>} blend @param {ArrayLike<number>} rand @param {boolean} curled @returns {number[]} */
-export function seenClumped(count, lock, blend, rand, curled) {
-	const x = (LISTED - 0.4) / 0.6, soaked = x * x * (3 - 2 * x), out = [];
+ * @param {number} count @param {ArrayLike<number>} lock @param {ArrayLike<number>} blend @param {ArrayLike<number>} rand @param {boolean} curled @param {number} [curls] how far they are thinned out as tight curls are (hairShader.js hsTight) @param {number} [wet] from how wet on they are to be right @returns {number[]} */
+export function seenClumped(count, lock, blend, rand, curled, curls = 0, wet = LISTED) {
+	const x = (wet - 0.4) / 0.6, soaked = x * x * (3 - 2 * x), out = [];
 	for (let i = 0; i < count; i++) {
 		const bed = rand[i * 4 + 3] < 0.3, line = lock[i * 4] ** 2 + lock[i * 4 + 1] ** 2 + lock[i * 4 + 2] ** 2 < 2e-12;
 		if (blend[i * 3 + 2] >= -0.5 && !line) {
-			const much = soaked * (curled ? (bed ? 0 : 0.78) : bed ? 0.45 : 0.79), luck = (rand[i * 4] * 13.7 + rand[i * 4 + 2] * 5.3 + rand[i * 4 + 1] * 3.1) % 1;
+			const much = soaked * (curled ? (bed ? (blend[i * 3 + 2] > 0.85 ? 0.45 : 0.84) * curls : 0.78 + 0.06 * curls) : bed ? 0.45 : 0.79), luck = (rand[i * 4] * 13.7 + rand[i * 4 + 2] * 5.3 + rand[i * 4 + 1] * 3.1) % 1;
 			// (a little room, a phone counts less finely)
 			if (luck > 0.001 && luck < 0.999 && (luck - much * 1.15) / 0.1 + 1 + 0.5 * much < -0.02) continue;
 		}
@@ -1109,4 +1160,26 @@ export function combGuides(g, roots, ids, to, back, field, p, worldStep) {
 	}
 	roomOf(g, g.rest, g.room);
 	g.ready = true;
+}
+
+/** The places half way down the head that hang furthest in front, up to eight on either side of a face: where they stand in `at`.
+ * @param {ArrayLike<number>} at guides in the world, `per` places each @param {number} per @param {{ x: number, y: number, z: number }} top of the head @param {{ x: number, y: number, z: number }} face
+ * @param {{ x: number, y: number, z: number }} down through the head, divided by its height @returns {[number[], number[]]} */
+export function hangsBeside(at, per, top, face, down) {
+	const tall = 1 / Math.hypot(down.x, down.y, down.z);
+	const side = [(face.y * down.z - face.z * down.y) * tall, (face.z * down.x - face.x * down.z) * tall, (face.x * down.y - face.y * down.x) * tall];
+	/** @type {[number, number][][]} */
+	const found = [[], []];
+	for (let g = 0; g < at.length / 3 / per; g++) {
+		let [near, most, i] = [0.12, 0, -1];
+		for (let k = 1; k < per; k++) {
+			const o = (g * per + k) * 3, off = Math.abs((at[o] - top.x) * down.x + (at[o + 1] - top.y) * down.y + (at[o + 2] - top.z) * down.z - 0.5);
+			if (off < near) [near, i] = [off, o];
+		}
+		if (i < 0) continue;
+		const [x, y, z] = [at[i] - top.x, at[i + 1] - top.y, at[i + 2] - top.z], across = x * side[0] + y * side[1] + z * side[2];
+		most = (x * face.x + y * face.y + z * face.z) / Math.max(Math.abs(across), 1e-6);
+		if (most > 0) found[across > 0 ? 1 : 0].push([most, i]);
+	}
+	return /** @type {[number[], number[]]} */ (found.map((f) => f.sort((a, b) => b[0] - a[0]).slice(0, 8).map((x) => x[1])));
 }

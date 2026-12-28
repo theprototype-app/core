@@ -19,7 +19,8 @@ import { get, writable } from 'svelte/store';
 import { scenePost } from '$lib/scenePost';
 import { objectsGroup, TControls, selectedObject, selectedObjects, pokeScene } from '../stores/sceneStore.js';
 import { sendObjects } from './commandsHandler.svelte';
-import { recordObjectPresence, recordEntry, registerHistoryKind } from '$lib/history';
+import { recordObjectPresence, recordEntry } from '$lib/history';
+import { registerHistoryKind } from '$lib/historyKinds';
 // 17-D2: the .mtl texture path reuses the app's own downscale-to-dataURL step.
 // STATIC on purpose — a lazy import of it from here never settled in dev, and
 // materialsHandler does not import fileHandler, so this closes no cycle.
@@ -32,10 +33,12 @@ import { bakeAnimationsForExport } from '$lib/animationPreview';
 // parked; a load that fails exports without it (the scene's own animation still goes)
 /** @type {typeof import('$lib/gltfLookExport') | null} */
 let lookExport = null;
+/** keys for helper bones, which only this app turns by itself @type {typeof import('$lib/rig/halfTracks.js') | null} */
+let halfTracks = null;
 function loadLookExport() {
 	if (lookExport) return Promise.resolve(lookExport);
-	return import('$lib/gltfLookExport').then(
-		(m) => (lookExport = m),
+	return Promise.all([import('$lib/gltfLookExport'), import('$lib/rig/halfTracks.js')]).then(
+		([m, h]) => ((halfTracks = h), (lookExport = m)),
 		() => null
 	);
 }
@@ -188,7 +191,12 @@ function selectedRoots() {
  * @param {any[]} roots @returns {any[] | null}
  */
 function bakedForExporter(roots) {
-	const perRoot = roots.map((root) => bakeAnimationsForExport(root));
+	const perRoot = roots.map((root) => {
+		const clips = bakeAnimationsForExport(root),
+			more = clips.length ? halfTracks : null,
+			helpers = more?.helpersIn([root]) ?? [];
+		return more && helpers.length ? clips.map((/** @type {any} */ c) => more.withHalfTracks(c, helpers)) : clips;
+	});
 	if (!perRoot.some((clips) => clips.length)) return null;
 	return roots.length === 1 ? perRoot[0] : perRoot;
 }
@@ -625,7 +633,7 @@ function addAnimatedImport(result, buffer, name, kind, position) {
 			? 'Placed "' + root.name + '". It opens with a click in Interact or Play'
 			: result.animations.length
 				? 'Animated model: ' + result.animations.length + ' clip(s): play them from the Animation panel'
-				: 'Rigged character: Inspector ▸ Character ▸ Apply clip…, or drop an animation clip (.tpanim) on it'
+				: 'Rigged character: Inspector ▸ Character ▸ Animations…, or drop an animation clip (.tpanim) on it'
 	);
 }
 

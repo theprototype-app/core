@@ -1,3 +1,4 @@
+import { hooks, kindHandlers, mergeHandlers, registerHistoryKind, registerHistoryMerge, registerPresenceSelection, registerRestMover } from './historyKinds.js';
 import { parseCheckedObject } from './loadGuard.js';
 import { noteDeleted } from './lockDeleted';
 import { writable, derived, get } from 'svelte/store';
@@ -27,13 +28,8 @@ import { onPrivateLeft } from './privateHold.js'; // a leaf
 const LIMIT = 50;
 export const SNAPSHOT_LIMIT = 5_000_000; // ~5 MB of serialized object per entry (also the material type entry's copy)
 
-/** @type {Record<string, (entry: any, state: any) => boolean>} */
-const kindHandlers = {};
-
-/** @param {string} kind @param {(entry: any, state: any) => boolean} apply */
-export function registerHistoryKind(kind, apply) {
-	kindHandlers[kind] = apply;
-}
+// the registries are a leaf, so a module can register while this one is still loading
+export { registerHistoryKind, registerHistoryMerge, registerPresenceSelection, registerRestMover };
 
 // --- 37 R26: one gesture = ONE undo step -------------------------------------
 // An entry recorded while a gesture is current (historyGesture.js — DragRow opens one per
@@ -45,19 +41,6 @@ export function registerHistoryKind(kind, apply) {
 
 /** @type {WeakMap<object, object>} entry -> the gesture it was recorded in */
 const gestureOf = new WeakMap();
-
-/**
- * @typedef {{merge: (top: any, next: any) => boolean, noop?: (entry: any) => boolean}} HistoryMerge
- * `merge` mutates `top` to span both and returns true, or returns false to keep them
- * apart; `noop` says when a merged entry changes nothing.
- */
-/** @type {Record<string, HistoryMerge>} */
-const mergeHandlers = {};
-
-/** @param {string} kind @param {HistoryMerge} handler */
-export function registerHistoryMerge(kind, handler) {
-	mergeHandlers[kind] = handler;
-}
 
 /** @param {string} key @param {any} value */
 const dropStamps = (key, value) => (key === 'changedAt' ? undefined : value);
@@ -975,22 +958,6 @@ function restOf(object) {
 /** @param {any} object */
 const parentUuidOf = (object) => (object.parent && object.parent !== get(objectsGroup) ? object.parent.uuid : null);
 
-/** @type {((uuid: string, on: boolean, held?: boolean) => 'held' | 'selected' | boolean | void) | null} */
-let presenceSelection = null;
-
-/**
- * 141.18: the selection half of a presence restore. A delete deselects first (the snapshot must not carry the outline
- * layer), so an object deleted while SELECTED came back unselected and the picture moved (~9-10 %, its outline).
- * objectActions registers how to put a uuid into the selection (`on`) or take it out; registered, never imported
- * (objectActions imports this module).
- * objectActions answers, for `on` false, whether the uuid WAS in the selection ('held' = with its lock); for `on` true,
- * `held` says whether to take the lock again.
- * @param {((uuid: string, on: boolean, held?: boolean) => 'held' | 'selected' | boolean | void) | null} fn
- */
-export function registerPresenceSelection(fn) {
-	presenceSelection = fn;
-}
-
 /**
  * Record a creation or deletion. Call with the object still in the scene
  * (deletions capture the snapshot before removal).
@@ -1052,7 +1019,7 @@ function applyPresence(entry, state) {
 		const record = peer && !entry.snapshot.live ? vectorWireElement(object) : null;
 		if (peer && entry.snapshot.live) heldModels?.send(object, parent ? parent.uuid : null);
 		else if (peer) peer.send({ type: 'object', element: record ?? entry.snapshot.element, groupuuid: entry.snapshot.parentUuid ?? undefined });
-		if (entry.selected) presenceSelection?.(entry.uuid, true, entry.held === true); // 141.18: back as it went, selected
+		if (entry.selected) hooks.presenceSelection?.(entry.uuid, true, entry.held === true); // 141.18: back as it went, selected
 		return true;
 	}
 
@@ -1081,7 +1048,7 @@ function applyPresence(entry, state) {
 	existing.parent?.remove(existing);
 	// 141.18: a removed object leaves the selection set too. 191-int: and the entry notes whether it was IN it, so the
 	// step back (redo of a create, undo of a redone delete) restores it as it went, selected or not
-	const was = presenceSelection?.(entry.uuid, false);
+	const was = hooks.presenceSelection?.(entry.uuid, false);
 	if (was) entry.selected = true;
 	else delete entry.selected;
 	if (was === 'held') entry.held = true;
@@ -1123,13 +1090,6 @@ registerHistoryKind('transformSet', (entry, state) => {
 	return any;
 });
 
-/** @type {((uuid: string, write: () => void) => void) | null} */
-let restMover = null;
-/** how an entry marked `rest` is written: it moves the place a clip plays from (animationPreview.movingRest) @param {(uuid: string, write: () => void) => void} fn */
-export function registerRestMover(fn) {
-	restMover = fn;
-}
-
 /** @param {any} entry @param {any} state */
 function applyState(entry, state) {
 	if (entry.kind && kindHandlers[entry.kind]) return kindHandlers[entry.kind](entry, state);
@@ -1150,7 +1110,7 @@ function applyState(entry, state) {
 		const peer = get(peers);
 		if (peer) peer.send({ type: 'move', uuid: entry.uuid, pos: state.pos, rot: state.rot, scale: state.scale });
 	};
-	if (entry.rest && restMover) restMover(entry.uuid, write);
+	if (entry.rest && hooks.restMover) hooks.restMover(entry.uuid, write);
 	else write();
 	return true;
 }

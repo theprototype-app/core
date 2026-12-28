@@ -20,7 +20,8 @@ import { peers, showToast } from '../stores/appStore';
 import { graphOf, graphExists, updateGraph, SCENE_GRAPH } from '../stores/flowStore';
 import { deleteObjectGraph } from './flowGraphs';
 import { serializeNode, serializeEdge } from './nodesHandler';
-import { registerHistoryKind, recordEntry, beginHistoryBatch, endHistoryBatch } from './history';
+import { recordEntry, beginHistoryBatch, endHistoryBatch } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { withWireBatch } from './wireBatch';
 import { showConfirm } from './confirmDialog.js';
 

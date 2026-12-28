@@ -3,7 +3,8 @@
 // the agent tool), so it sits outside history's import tree and off the boot graph; soundEdits.js is
 // the leaf every player reads.
 import { get } from 'svelte/store';
-import { registerHistoryKind, recordEntry } from './history';
+import { recordEntry } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { soundEdits, setSoundEdit, normalizeSoundEdit } from './soundEdits';
 import { applySoundEdit } from './soundEditDsp.js';
 

@@ -1,6 +1,7 @@
 // THE WET CURLS OF A PHONE: the program and the hairs of 2.8.0, which people picked over three newer ways. They hang on the guides of the hair they come for
 // (hairStrands.js), which goes hair by hair once these are there. Light, bend and paint are one text, made for this alone: nothing else here changes with it.
 import * as THREE from 'three';
+import { HAND_BODY, HAND_VARY, handOut, MAP_READ, MAP_STRAND } from './hairMapShader.js';
 import { locksOf, nearestThree, scatterRoots, smoothGuide } from './strandsCore.js';
 import { SKULL } from './hairShader.js';
 
@@ -15,6 +16,7 @@ float hrWet = 0.0;
 
 #define TP_HAIR_STRANDS
 uniform float hsWet;
+uniform float hsDamp;
 varying vec3 vHsT;
 varying vec3 vHsN;
 varying vec4 vHsK; // along, across, depth under the coat, width in pixels
@@ -84,7 +86,7 @@ void RE_Direct_Hair(const in IncidentLight directLight, const in vec3 geometryPo
 	vec3 spec = mix(vec3(1.0), own, 0.55 + 0.2 * hrWet) * hrLobe(hrWide, s + 2.0 * hrShift) * HR_WHITE * cosHalf * f * lit;
 
 	f = hrFresnel(cosD * 0.5);
-	spec += HR_SHEEN * (1.0 - f) * (1.0 - f) * f * lit * pow(colour, vec3(0.6 / cosD)) * hrTint * HR_COLOURED;
+	spec += HR_SHEEN * (1.0 - f) * (1.0 - f) * f * lit * pow(colour, vec3(0.6 / cosD)) * hrTint * HR_COLOURED * (1.0 - 0.6 * hrWet); // (all of it made wet curls red)
 	#ifdef TP_HAIR_STRANDS
 		// water runs round each soaked lock and mirrors the light
 		spec += mix(vec3(1.0), own, 0.65) * hrWet * 0.17 * lit * pow(saturate(dot(geometryNormal, normalize(L + V))), 90.0);
@@ -111,7 +113,7 @@ void RE_Direct_Hair(const in IncidentLight directLight, const in vec3 geometryPo
 	float wrap = 0.5 * hrB.y * (1.0 - 0.6 * hrWet);
 	float d = saturate((dot(mix(geometryNormal, hrFacing(V, geometryNormal), 0.3), L) + wrap) / ((1.0 + wrap) * (1.0 + wrap)));
 	reflectedLight.directDiffuse += directLight.color * colour * RECIPROCAL_PI * d * hrOpen;
-	reflectedLight.directSpecular += directLight.color * spec * hrOpen;
+	reflectedLight.directSpecular += directLight.color * spec * hrOpen * (1.0 - 0.65 * hrWet); // (soaked, a third: in full its curls were bright patches on black, and the slider jumped where they come in)
 }
 void RE_IndirectSpecular_Hair(const in vec3 radiance, const in vec3 irradiance, const in vec3 clearcoatRadiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight) {
 	if (!hrOn) {
@@ -119,6 +121,9 @@ void RE_IndirectSpecular_Hair(const in vec3 radiance, const in vec3 irradiance, 
 		return;
 	}
 	reflectedLight.indirectDiffuse += material.diffuseColor * irradiance * RECIPROCAL_PI * hrOpen;
+	// the sky on a wet coat, as on the straighter hair (hairShader.js): without it a crown was black
+	vec3 hue = material.diffuseColor / max(max(max(material.diffuseColor.r, material.diffuseColor.g), material.diffuseColor.b), 1e-3);
+	reflectedLight.indirectSpecular += mix(vec3(1.0), hue, 0.7 * (1.0 - hrWet * hrWet * hrWet * hrWet)) * irradiance * RECIPROCAL_PI * hrWet * min(0.3, hrFresnel(abs(dot(geometryNormal, geometryViewDir)))) * clamp(hrGloss, 0.5, 2.0) * hrOpen;
 	#ifdef USE_ENVMAP
 		vec3 N = hrFacing(geometryViewDir, geometryNormal);
 		float rough = clamp(sqrt(hrWide), 0.15, 1.0);
@@ -154,8 +159,9 @@ const PAINT = /* glsl */ `
 	float apart = smoothstep(0.03, 0.4, along) * (1.0 - 0.6 * hrWet); // locks tell apart further down, not where they come up
 	float lockR = (vHsR.y * 2.0 - 1.0) * apart; // shared by a lock
 	vec3 shade = material.diffuseColor * (1.0 + (0.5 * r + 0.6 * lockR) * vary) * mix(vec3(1.0), vec3(1.12, 0.98, 0.84), (vHsR.y - 0.35) * vary * 1.4 * apart);
-	shade *= mix(0.6, 1.0, smoothstep(0.0, 0.6, along)) * mix(0.92, 1.3, along); // dark at the roots, bleached at the tips
+	shade *= mix(0.6 + 0.25 * hrWet, 1.0, smoothstep(0.0, 0.6, along)) * mix(0.92, 1.3, along); // dark at the roots, bleached at the tips
 	shade = pow(max(shade, vec3(1e-4)), vec3(1.0 + 0.15 * hrWet)) * (1.0 - 0.52 * hrWet);
+	shade = mix(shade, vec3(dot(shade, vec3(0.3, 0.59, 0.11))), 0.45 * hsDamp * hrWet) * (1.0 - hsDamp * hrWet); // water takes light and colour, as from the straighter hair (hairShader.js)
 	shade = mix(shade, hsSkin * (1.0 - 0.4 * hrWet), vHsF); // wet skin is darker too
 	material.diffuseColor = shade;
 	material.diffuseContribution = shade;
@@ -168,7 +174,7 @@ const PAINT = /* glsl */ `
 	// the shine breaks up lock by lock
 	hrGloss *= 0.75 + 0.3 * sin(lockR * 37.0 + along * 3.0 * (1.0 - hrWet)) * (1.0 - 0.5 * hrWet);
 	// how much of the light gets down to it, past the hair above
-	hrOpen = mix(mix(0.13, 1.0, pow(clamp(vHsK.z, 0.0, 1.0), 1.6)), 1.0, vHsF);
+	hrOpen = mix(mix(0.13 + 0.3 * hrWet, 1.0, pow(clamp(vHsK.z, 0.0, 1.0), 1.6)), 1.0, vHsF);
 	// soaked, a hair that stands for the skin under it has no shine of its own: it showed as pale streaks at the hairline
 	hrGloss *= mix((1.0 - vHsF) * (1.0 - vHsF), 1.0 - smoothstep(0.0, 0.25, vHsF), hrWet);
 	material.roughness = clamp(sqrt(hrWide), 0.15, 1.0);
@@ -262,12 +268,21 @@ void hsStrand() {
 	float grow = 0.0, open = 1.0, turns = hsForm.w * hsOwnTurns(aRand.y);
 	if (radius > 0.0) {
 		vec3 a = normalize(cross(T, up + vec3(1e-4, 2e-4, 0.0))), b = cross(T, a);
-		float seed = aRand.y * 6.2832 + (loose ? aRand.x * 40.0 : (aRand.x - 0.5) * 0.7);
-		float turn = 6.2832 * turns * t + seed;
-		grow = smoothstep(0.0, 0.18, t);
+		float seed = aRand.y * (6.2832 - 3.8 * hsWet) + (loose ? aRand.x * 40.0 - 6.2832 * hsWet * (fract(aRand.x * 6.3662 + 0.5) - 0.5) : (aRand.x - 0.5) * (0.7 - 0.5 * hsWet)); // water draws a loose hair into step with its lock: out of step they were a net
+		float late = max(0.0, 2.0 * t - 1.0), slow = 1.0 - 0.8 * hsWet * late; // wet, it turns ever slower toward the tip: an end in the middle of a bend was a hook
+		float turn = 6.2832 * turns * (t - 0.2 * hsWet * late * late) + seed;
+		grow = smoothstep(0.0, 0.18 + 0.2 * hsWet, t);
 		open = hsOpen(skin, radius, hsTall);
+		open *= 1.0 - 0.7 * hsWet * (1.0 - open); // water presses it flat on the head
 		swing = hsLies(skin, (a * (cos(turn) - cos(seed)) + b * (sin(turn) - sin(seed))) * radius * grow, open, 1.0 + 0.6 * hsWet);
-		T = normalize(T * reach + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * turns, open, 1.0 + 0.6 * hsWet));
+		// wet, a wave lingers where it turns, as a river does: flat and steep, it was straight pieces with corners
+		float linger = 0.6 * hsWet * grow;
+		// (the turns the eye sees, from any side: lingering at the others made these sharper)
+		vec3 seen = cross(T, isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : cameraPosition - p);
+		vec2 to = vec2(dot(a, seen), dot(b, seen)) / max(length(seen), 1e-6);
+		float seenCos = cos(turn) * to.x + sin(turn) * to.y, seenSin = sin(turn) * to.x - cos(turn) * to.y;
+		swing += T * reach * linger * 2.0 * seenCos * seenSin / (12.5664 * turns);
+		T = normalize(T * reach * (1.0 + linger * (seenCos * seenCos - seenSin * seenSin)) + hsLies(skin, (b * cos(turn) - a * sin(turn)) * radius * grow * 6.2832 * turns * slow, open, 1.0 + 0.6 * hsWet));
 	}
 	p += swing;
 	if (!fine && skin.w < clearOf) { // it slides over the head (hairShader.js)
@@ -293,10 +308,10 @@ void hsStrand() {
 	float width = fine ? hsForm.x * 0.5 : hsForm.x / sqrt(keep) * max(1.0, 1.1 / max(px / sqrt(keep), 1e-3)) * (bed ? 3.0 : 0.6 * mix(0.2, 1.0, edge));
 	float thin = isOrthographic ? 1.0 : clamp(width / pixel, 0.0, 1.0);
 	hsF = fine ? clamp(1.0 - thin * (1.0 - 0.6 * t), 0.25 + 0.6 * t, 0.95) * (1.0 - smoothstep(0.0, 0.03, aBlend.x + aBlend.y * t)) * (0.75 - 0.6 * hsWet) : (1.0 - edge) * (1.0 - smoothstep(0.02, 0.12, t)) * max(0.55, 1.0 - thin) * (1.0 - 0.4 * hsWet);
-	width = (isOrthographic ? width : max(width, 0.8 * pixel)) * stay; // a whole pixel made straw of blond hair from afar
+	width = (isOrthographic ? width : max(width, (fine ? 0.8 : 0.8 + 0.4 * hsWet) * pixel)) * stay; // a whole pixel made straw of blond hair from afar
 	// tips narrow, but not under a pixel: there they would break into dots
 	float taper = 1.0 - smoothstep(ends * mix(0.86, 0.7, hsWet), ends, t) * 0.9;
-	width *= max(taper, min(1.0, 0.9 * far / max(width * scale, 1e-6))) * (t > ends + 1e-3 ? 0.0 : 1.0);
+	width *= max(taper, min(1.0, (0.9 + (fine ? 0.0 : 0.2 * hsWet)) * far / max(width * scale, 1e-6))) * (t > ends + 1e-3 ? 0.0 : 1.0);
 	hsGone = stay <= 0.0;
 	hsP = p + side * position.x * width;
 	// where it comes up it leans out of the head: lit like that, every root glints by itself
@@ -313,7 +328,7 @@ void hsStrand() {
 /** @param {string} source a physical vertex shader */
 export const wetCurlsVertex = (source) =>
 	source
-		.replace('#include <common>', () => '#include <common>\n' + VARY + BEND)
+		.replace('#include <common>', () => '#include <common>\n' + VARY + HAND_VARY + BEND + MAP_READ + MAP_STRAND)
 		.replace('#include <begin_vertex>', 'vec3 transformed = hsP;')
 		.replace(
 			'#include <beginnormal_vertex>',
@@ -321,7 +336,7 @@ export const wetCurlsVertex = (source) =>
 		)
 		.replace(
 			'#include <project_vertex>',
-			'#include <project_vertex>\nvHsT = (viewMatrix * vec4(hsT, 0.0)).xyz;\nvHsN = (viewMatrix * vec4(hsN, 0.0)).xyz;\nvHsK = hsK;\nvHsR = aRand;\nvHsF = hsF;'
+			'#include <project_vertex>\nvHsT = (viewMatrix * vec4(hsT, 0.0)).xyz;\nvHsN = (viewMatrix * vec4(hsN, 0.0)).xyz;\nvHsK = hsK;\nvHsR = aRand;\nvHsF = hsF;' + handOut('hsHand(hsK.x, 0.0, false)')
 		)
 		.replace(
 			'#include <worldpos_vertex>',
@@ -330,12 +345,15 @@ export const wetCurlsVertex = (source) =>
 /** @param {string} source a physical fragment shader */
 export const wetCurlsFragment = (source) =>
 	HEAD +
+	HAND_VARY +
 	source
 		.replace('#include <lights_physical_pars_fragment>', () => LIGHT)
-		.replace('#include <lights_fragment_begin>', () => PAINT);
+		.replace('#include <lights_fragment_begin>', () => HAND_BODY + PAINT);
 
 /** links of a hair, at even steps */
-const R = 34;
+const R = 45; // points a hair at least. With 34 a curl was straight pieces with corners
+const MOST = 67; // and at most: about nine to a turn, long hair has many
+const FAR = 34; // but on a small head nobody sees them
 
 /** @param {{ surface: import('./strandsCore.js').Surface, wanted: number, grows: (x: number, y: number, z: number) => boolean, inside: (x: number, y: number, z: number) => number, aside: (list: ArrayLike<number>, many: number) => Float32Array,
  * guideAt: Float32Array, guideApart: Float32Array, fine: Record<string, Float32Array>, fineCount: number, own: Record<string, { value: any }>, material: any, leads: ArrayLike<number> }} from `fine` = the short hairs of a hairline, as the other hair has them */
@@ -358,7 +376,7 @@ export function growWetCurls({
 	const n = roots.count;
 	const N = n + fineCount;
 	const apart = aside(roots.at, n);
-	const lockOf = locksOf(apart, Math.min(Math.max(8, Math.round(n / 70)), n));
+	const lockOf = locksOf(apart, Math.min(Math.max(8, Math.round(n / 150)), n));
 	/** @type {Record<string, [Float32Array, number]>} */
 	const all = {
 		aRoot: [new Float32Array(N * 3), 3],
@@ -413,7 +431,7 @@ export function growWetCurls({
 	const geometry = new THREE.InstancedBufferGeometry();
 	const ribbon = [],
 		index = [];
-	for (let k = 0; k < R; k++) {
+	for (let k = 0; k < MOST; k++) {
 		ribbon.push(-0.5, k, 0, 0.5, k, 0);
 		if (k) index.push(k * 2 - 2, k * 2 - 1, k * 2, k * 2, k * 2 - 1, k * 2 + 1);
 	}
@@ -422,10 +440,13 @@ export function growWetCurls({
 	for (const [name, [array, items]] of Object.entries(all))
 		geometry.setAttribute(name, new THREE.InstancedBufferAttribute(array, items));
 	geometry.instanceCount = 0;
-	const W = R + 3;
+	geometry.setDrawRange(0, (R - 1) * 6);
+	const W = MOST + 3;
 	const rows = new Float32Array(W * guides * 4);
 
-	for (let i = 0; i < guides; i++) rows[(i * W + R) * 4 + 3] = leads[i];
+	let many = R;
+	/** @type {[ArrayLike<number>, Float32Array, number] | null} */
+	let hung = null;
 	const texture = new THREE.DataTexture(rows, W, guides, THREE.RGBAFormat, THREE.FloatType);
 	const u = {
 		hrA: own.hrA,
@@ -433,12 +454,17 @@ export function growWetCurls({
 		hrTint: own.hrTint,
 		hsSkin: own.hsSkin,
 		hsWet: own.hsWet,
+		hsDamp: own.hsDamp,
+		hsMap: own.hsMap,
+		hsMapAt: own.hsMapAt,
+		hsMapOf: own.hsMapOf,
 		hsTex: { value: texture },
 		hsTall: own.hsTall,
 		hsSkull: own.hsSkull,
 		hsSkullAt: own.hsSkullAt,
 		hsSkullTurn: own.hsSkullTurn,
 		hsUneven: own.hsUneven,
+		hsCurls: own.hsCurls,
 		hsSkullWide: own.hsSkullWide,
 		hsForm: { value: new THREE.Vector4() },
 		hsView: { value: new THREE.Vector4(1000, R - 1, N, 0.45) },
@@ -451,6 +477,7 @@ export function growWetCurls({
 		s.vertexShader = wetCurlsVertex(s.vertexShader);
 		s.fragmentShader = wetCurlsFragment(s.fragmentShader);
 	};
+	material.defines = { ...material.defines, ...like.defines }; // has it colours by hand?
 	material.customProgramCacheKey = () => 'hairwetcurls';
 	const mesh = new THREE.Mesh(geometry, material);
 	mesh.name = 'hair-strands-wet';
@@ -475,16 +502,27 @@ export function growWetCurls({
 		paint,
 		/** @param {ArrayLike<number>} points the guides' @param {Float32Array} to where each guide's root stands */
 		hang(points, to, each = points.length / guides) {
+			hung = [points, to, each];
 			for (let i = 0; i < guides; i++) {
 				const o = i * W * 4;
-				smoothGuide(points, i * each, rows, o, R);
+				smoothGuide(points, i * each, rows, o, many);
+				rows[o + many * 4 + 3] = leads[i];
 				for (let c = 0; c < 3; c++)
-					for (let k = 0; k < 3; k++) rows[o + (R + c) * 4 + k] = to[i * 16 + c * 4 + k];
+					for (let k = 0; k < 3; k++) rows[o + (many + c) * 4 + k] = to[i * 16 + c * 4 + k];
 			}
 			texture.needsUpdate = true;
 		},
-		/** @param {number} share of them, 0 = none in this picture */
-		send(share) {
+		/** @param {number} share of them, 0 = none in this picture @param {number} [high] how many pixels high the head is */
+		send(share, high = 1e6) {
+			// between the two it stays as it is, or a head at that distance would go to and fro
+			const near = Math.min(MOST, Math.max(R, Math.ceil(8.8 * u.hsForm.value.w)));
+			const now = high < 260 ? FAR : high > 320 || many > FAR ? near : many;
+			if (share > 0 && now !== many && hung) {
+				many = now;
+				u.hsView.value.y = many - 1;
+				geometry.setDrawRange(0, (many - 1) * 6);
+				this.hang(...hung);
+			}
 			geometry.instanceCount = Math.ceil(N * share);
 		},
 		dispose() {

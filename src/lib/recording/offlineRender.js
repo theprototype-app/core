@@ -22,6 +22,7 @@
 // the camera, the scrub and the file are this viewer's; nothing is sent, nothing is undone.
 import { get } from 'svelte/store';
 import { frameCanvas, frameCount } from '../render/view.js'; // 100 C1: the Cinematic view's canvas when it draws
+import { firstPicture, CANNOT_FILM } from '../render/filmCheck.js';
 import { globalRenderer, globalScene, isVRMode, isLocked } from '../../stores/sceneStore';
 import { isPhoneDevice, qualityState } from '../qualityGovernor';
 import { cinematicState, cinematicView } from '../cinematic/cinematicState.js';
@@ -65,7 +66,7 @@ const SETTLE_FRAMES = 15;
  *   sink: import('./exportSinks.js').Sink, canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D,
  *   seq: any, ranges?: number[][] | null, pose: ((t: number) => any) | null, loop: boolean, phase: 'preparing'|'rendering'|'finishing',
  *   prep: number, i: number, posed: number, settle: number, poseRender: number, thumbnail: string | null,
- *   cut: any, held: number,
+ *   cut: any, held: number, check?: Promise<void> | null,
  *   restore: () => void, shotsWere: boolean, lastPublish: number, startedAt: number, soundNote: string
  * }}
  */
@@ -277,6 +278,11 @@ function after() {
 	const dom = /** @type {any} */ (frameCanvas(get(globalRenderer)));
 	const { w, h } = s.plan.size;
 	const crop = coverRect(dom.width, dom.height, w, h);
+	// the first picture is looked at once: read empty while the view is not = stop with words
+	if (s.i === 0 && !s.check) {
+		const empty = firstPicture(dom, { alpha: !!s.plan.alpha });
+		if (empty) s.check = empty.then((yes) => void (yes && session === s && fail(CANNOT_FILM)));
+	}
 	if (s.plan.alpha) s.ctx.clearRect(0, 0, w, h);
 	s.ctx.drawImage(dom, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, w, h);
 	if (s.prefs.captions && s.seq) burnCaptionsAt?.(s.ctx, w, h, s.seq, s.ranges ? rangeTime(s.i, s.plan.fps, s.ranges) : timelineTime(s.i, s.plan.fps, s.seq));
@@ -339,6 +345,10 @@ async function finish() {
 	if (!s || s.phase !== 'rendering') return;
 	s.phase = 'finishing';
 	recordingState.update((st) => ({ ...st, status: 'finishing', progress: 1 }));
+	if (s.check) {
+		await s.check; // a film shorter than the look at its first picture: never saved empty
+		if (session !== s) return;
+	}
 	teardown();
 	try {
 		const out = await s.sink.finish();

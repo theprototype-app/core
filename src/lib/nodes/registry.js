@@ -52,10 +52,11 @@
  * `gate` says which runtime loop takes the stamp edge: `seen` = the game shell's (updateGameNodes: actionSeenAt,
  * so a fresh node never adopts an old stamp), `historic` = a HUD loop's own acted map + the history epoch,
  * `physics` = updatePhysicsActions (a rising trigger or a fresh stamp, refused while nothing simulates; `target` = the
- * resolved body; `continuous(data)` = it runs every tick the trigger is high instead, Set Velocity's mode).
+ * resolved body; `continuous(data)` = it runs every tick the trigger is high instead, Set Velocity's mode;
+ * `whole(data)` = it acts on the scene, so it runs with no `target` too).
  * The gate, its acted map and the loop order stay in the runtime; `run` is only what the node does.
  * @typedef {{ data: any, stamp: number, time: number, ctx: any, target?: string }} FireLocals
- * @typedef {{ gate: 'seen' | 'historic' | 'physics', continuous?: (data: any) => boolean, run: (node: any, x: FireLocals, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => void }} NodeFire
+ * @typedef {{ gate: 'seen' | 'historic' | 'physics', continuous?: (data: any) => boolean, whole?: (data: any) => boolean, run: (node: any, x: FireLocals, rt: import('../flowRuntime.js').FlowRuntimeHelpers) => void }} NodeFire
  */
 
 /**
@@ -340,6 +341,7 @@ export function registryErrors(families) {
 			if ((def.tick || def.tickPairs) && def.sockets?.out !== 'effect') errors.push(`${where}: only an effect output has a tick`);
 			if (def.fire !== undefined && (typeof def.fire?.run !== 'function' || !['seen', 'historic', 'physics'].includes(def.fire.gate)))
 				errors.push(`${where}: fire needs run (a function) and gate ('seen', 'historic' or 'physics')`);
+			if (def.fire?.whole !== undefined && (typeof def.fire.whole !== 'function' || def.fire.gate !== 'physics')) errors.push(`${where}: fire.whole is a function, for the physics gate only`);
 			if (def.fire?.continuous !== undefined && (typeof def.fire.continuous !== 'function' || def.fire.gate !== 'physics'))
 				errors.push(`${where}: fire.continuous is a function, on a physics action only`);
 			if (def.hudState !== undefined && typeof def.hudState !== 'function') errors.push(`${where}: hudState is not a function`);

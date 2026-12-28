@@ -23,7 +23,8 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../../stores/sceneStore';
 import { peers, showToast } from '../../stores/appStore';
-import { registerHistoryKind, recordEntry, beginHistoryBatch, endHistoryBatch } from '../history';
+import { recordEntry, beginHistoryBatch, endHistoryBatch } from '../history';
+import { registerHistoryKind } from '../historyKinds';
 import {
 	restRowsOf,
 	restPoseOf,
@@ -348,6 +349,16 @@ async function resolveSource(src) {
 }
 
 /**
+ * A source's clip fitted to one character, for a picture of it: nothing is written and nothing is sent.
+ * @param {ClipSource} src @param {string} uuid @returns {Promise<THREE.AnimationClip | null>}
+ */
+export async function fittedClip(src, uuid) {
+	const target = restSnapshotOf(uuid);
+	const source = target?.map.hips ? await resolveSource(src) : null;
+	return target && source ? retargetClip(source.clip, source.snapshot, target, { fps: RETARGET_FPS, name: source.clip.name }) : null;
+}
+
+/**
  * A row's motion: from the model it was applied from while that is here, else from the row's own clip file.
  * `waits` = the model may still arrive (a scene that is loading): look again when it does.
  * @param {AppliedClip} row @param {string} uuid the target @returns {Promise<{source: any, waits: boolean}>}
@@ -484,7 +495,7 @@ onAnimatedRegistered((uuid) => {
 // ---- Apply to… -------------------------------------------------------------------------------
 
 /**
- * Every model in the scene with a humanoid map, for the Apply dialog's target list.
+ * Every model in the scene with a humanoid map, for a list of characters.
  * @returns {{uuid: string, name: string, rig: string, ok: boolean, missing: string[]}[]}
  */
 export function humanoidsInScene() {
@@ -501,44 +512,6 @@ export function humanoidsInScene() {
 			ok: h.ok,
 			missing: h.missing
 		});
-	}
-	return out;
-}
-
-/**
- * Every clip a user can apply: models in the scene that play clips on a humanoid rig, and the
- * built-in avatar motions.
- * @returns {Promise<{label: string, src: ClipSource, group: string}[]>}
- */
-export async function clipSourcesInScene() {
-	/** @type {{label: string, src: ClipSource, group: string}[]} */
-	const out = [];
-	const states = get(animatedObjects);
-	for (const child of /** @type {any} */ (get(objectsGroup))?.children ?? []) {
-		const state = states[child.uuid];
-		if (!state?.clips?.length) continue;
-		const h = humanoidOf(child.uuid);
-		if (!h?.ok) continue;
-		for (const clip of state.clips)
-			out.push({ label: clip, src: { uuid: child.uuid, clip }, group: child.name || 'Model' });
-	}
-	for (const clip of await avatarClipNames())
-		out.push({ label: clip, src: { lib: 'avatars', clip }, group: 'Avatar motions (KayKit, CC0)' });
-	// 57 M1: the clip files in the Explorer (a `.tpanim`; a non-humanoid one is refused per target)
-	const { explorerItems } = await import('../explorer');
-	for (const item of /** @type {any[]} */ (get(explorerItems)))
-		if (item?.kind === 'anim' && item.hash && !item.hidden)
-			out.push({
-				label: String(item.name ?? 'Clip').replace(/\.tpanim$/i, ''),
-				src: { asset: item.hash },
-				group: 'Clip files'
-			});
-	// 57 M5: the Motion pack's clips (fetched into the Explorer when applied); offline = not listed
-	try {
-		const { motionClips } = await import('../tpanim/motionKit.js');
-		for (const c of await motionClips()) out.push({ label: c.name, src: { motion: c.name }, group: 'Motion pack (Quaternius, CC0)' });
-	} catch {
-		/* the list is unreachable: the other sources still work */
 	}
 	return out;
 }

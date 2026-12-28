@@ -102,10 +102,20 @@ export default {
 			// 34 R3
 			flags: ['ownCode'],
 			card: 'BehaviourNode',
-			eval(node, _x, rt) {
+			eval(node, { ctx, time, allEdges }, rt) {
 				// 36 (U10): a behaviour's VALUE outputs are its replicated state fields (the `bhv`
 				// document every peer holds), read by handle like objectflow's
-				return { __handles: rt.behavioursRef?.behaviourState?.(node.id) ?? {} };
+				const state = rt.behavioursRef?.behaviourState?.(node.id) ?? {};
+				// A wired EVENT (`this.emit(name)`, its own log entry `<node>#<name>`) reads as On Click's pulse: the
+				// stamp readers (Play Sound) heard it, the readers of a rising VALUE (Play Animation, Impulse) never did
+				/** @type {Record<string, any> | null} */
+				let events = null;
+				for (const e of ctx?.triggers ? allEdges : []) {
+					if (e.source !== node.id || !e.sourceHandle || e.sourceHandle in state) continue;
+					const at = ctx.triggers[node.id + '#' + e.sourceHandle]?.lastT;
+					if (typeof at === 'number') (events ??= {})[e.sourceHandle] = rt.pulseAt(at, time, 0.3);
+				}
+				return { __handles: events ? { ...state, ...events } : state };
 			}
 		},
 		// 36 (G1): a CODE LINK — names a module (or kit) file whose logic runs this game, so the

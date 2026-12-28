@@ -92,6 +92,8 @@ export const DEBUG_HOOKS = [
 	// 67 S2: the scene's own panels (store: boot leaf); the runner rides agentPanels.js (scenePanelsDebug)
 	['scenePanels', () => import('./scenePanels.js')],
 	// 36-share (B13): the recorder + its stores
+	// light-add-freeze: how each added light was let into the pictures (lightArrivalDebug)
+	['lightArrival', () => import('./render/lightArrival.js')],
 	['recording', () => import('./recording/recorder.js')],
 	['recordingStores', () => import('./recording/recordingStores.js')],
 	['webmDuration', () => import('./recording/webmDuration.js')],
@@ -363,6 +365,8 @@ export const DEBUG_HOOKS = [
 	['explorerPick', () => import('./explorerPick.js')],
 	['assetShare', () => import('./assetShare')],
 	['soundRuntime', () => import('./soundRuntime')],
+	// world sounds: the eager door (worldSoundsNow() is the loaded half) + the surface write
+	['worldSound', () => import('./worldSound/door.js')],
 	// 102b-sound: a scene's sound trims / fades (soundEdits, setSoundEdit, editedBuffer)
 	['soundEdits', () => import('./soundEdits')],
 	['dungeonPlay', () => import('./dungeonPlay')],

@@ -25,7 +25,7 @@ describe('edge handles', () => {
 	});
 	it('gaps-logic-nodes: .out / .event name the MAIN output of a node that also has named outputs', () => {
 		for (const type of ['onenter', 'onexit', 'onimpact']) {
-			expect(knownMapOutputs(node(type)), type).toEqual(['other']);
+			expect(knownMapOutputs(node(type)), type).toEqual(type === 'onimpact' ? ['other', 'strength', 'surface'] : ['other']);
 			for (const alias of ['out', 'event', 'main']) {
 				expect(isMainOutputAlias(node(type), alias), type + '.' + alias).toBe(true);
 				expect(edgeHandleProblems(node(type), node('once'), alias, 'trigger')).toEqual([]);

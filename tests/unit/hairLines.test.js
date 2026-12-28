@@ -4,7 +4,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as W from 'three/src/Three.WebGPU.js';
 import * as T from 'three/src/Three.TSL.js';
-import { createHairLines, firstOf, kidsFor, rectOf, LINES_LAYER } from '../../src/lib/cinematic/hairLines.js';
+import { createHairLines, firstOf, kidsFor, rectOf, ribbonsUnder, LINES_LAYER } from '../../src/lib/cinematic/hairLines.js';
 import { strandNodes } from '../../src/lib/cinematic/hairCover.js';
 import { growHair } from '../../src/lib/hair/hairStrands.js';
 import { hairOf } from '../../src/lib/hair/hairCore.js';
@@ -82,6 +82,53 @@ describe('long hair as lines', () => {
 		s.picture(flat);
 		[ribbons, lines] = s.picture(flat);
 		expect(ribbons > 0 && lines === 0).toBe(true);
+		s.hair.dispose();
+	});
+	/** ribbons for `n` pictures while the program is made, then its lines */
+	async function late(n) {
+		const s = setup();
+		s.lines.scan();
+		await tick();
+		await tick();
+		s.renderer.compileAsync = () => new Promise((r) => (s.made = r));
+		s.picture();
+		await tick();
+		for (let i = 1; i < n; i++) expect(s.picture()[1]).toBe(0);
+		s.made();
+		await tick();
+		s.all = s.picture()[0]; // ready: from the next picture on
+		s.come = () => new Float32Array(s.device.queue.writeBuffer.mock.lastCall[2])[39];
+		return s;
+	}
+	it('lines that come late come in over the ribbons, which leave only under them', async () => {
+		const s = await late(10);
+		expect(s.lines.state.coming).toBe(true);
+		const seen = Array.from({ length: 24 }, () => [...s.picture(), s.come()]);
+		expect(seen.every((x) => x[1] === 1)).toBe(true);
+		const [ribbons, come] = [seen.map((x) => x[0]), seen.map((x) => x[2])];
+		for (let i = 1; i < 24; i++) {
+			expect(ribbons[i]).toBeLessThanOrEqual(ribbons[i - 1]);
+			expect(come[i] - come[i - 1]).toBeLessThan(0.06); // no step
+		}
+		expect(seen.filter((x) => x[2] < 0.45).every((x) => x[0] === s.all)).toBe(true); // all of them, till the lines cover them
+		expect(ribbons[10]).toBeGreaterThan(0);
+		expect(ribbons.filter((n) => n > 0).pop()).toBeLessThan(s.all * 0.02); // the last to go are few
+		expect(seen.slice(21).every((x) => x[0] === 0 && x[2] === 1)).toBe(true);
+		expect(ribbonsUnder(0)).toBe(1);
+		expect(ribbonsUnder(1)).toBe(0);
+		expect(s.lines.state.coming).toBe(false);
+		s.hair.dispose();
+	});
+	it('a head that comes back into the picture has its lines at once, and no ribbons under them', async () => {
+		const s = await late(10);
+		for (let i = 0; i < 24; i++) s.picture();
+		const away = s.camera.clone();
+		away.position.x = 60;
+		away.updateMatrixWorld(true);
+		for (let i = 0; i < 10; i++) expect(s.picture(away)).toEqual([0, 0]);
+		await new Promise((r) => setTimeout(r, 5)); // (pictures under 2 ms apart are one to the hair)
+		expect(s.picture()[0]).toBeGreaterThan(0); // its ribbons for one picture, as ever
+		expect([...s.picture(), s.come()]).toEqual([0, 1, 1]);
 		s.hair.dispose();
 	});
 	it('the standard view keeps its ribbons whatever the lines say, and so does the shadow', async () => {

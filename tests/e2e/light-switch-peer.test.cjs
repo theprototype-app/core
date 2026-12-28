@@ -36,7 +36,7 @@ const look = (page) =>
 			return +(sum / (d.length / 4)).toFixed(1);
 		};
 		const canvas = document.getElementById('cinematic-canvas');
-		const out = { all: [], floor: [], note: 0, n0: s.lightArrival?.lightArrivalDebug?.().length ?? 0, on: true };
+		const out = { all: [], floor: [], note: 0, seen: s.lightArrival?.lightArrivalDebug?.().at(-1),  on: true };
 		window.__look = out;
 		(async () => {
 			while (out.on) {
@@ -50,7 +50,8 @@ const look = (page) =>
 			}
 		})();
 	});
-const arrivals = (page) => page.evaluate(() => (window.__tp.test.v1.lightArrival?.lightArrivalDebug?.() ?? []).slice(window.__look.n0).map((a) => ({ how: a.how, ready: a.ready, failed: a.failed })));
+// (the app keeps the last 20: counted from the last one seen, not by number)
+const arrivals = (page) => page.evaluate(() => (window.__tp.test.v1.lightArrival?.lightArrivalDebug?.() ?? []).filter((a, i, l) => i > l.indexOf(window.__look.seen)).map((a) => ({ how: a.how, ready: a.ready, failed: a.failed })));
 const least = (/** @type {number[]} */ l) => Math.min(...l);
 const end = (/** @type {number[]} */ l) => l[l.length - 1];
 
@@ -202,9 +203,7 @@ h.run(async () => {
 			const under = async (parent, x) => {
 				s.commandsHandler.sceneCommand('/light point');
 				const l = last();
-				l.position.set(x, 1, 0);
-				l.castShadow = true;
-				await tool('update_objects', { updates: [{ uuid: l.uuid, parentUuid: parent }] });
+				await tool('update_objects', { updates: [{ uuid: l.uuid, parentUuid: parent, position: [x, 1, 0], castShadow: true }] });
 				return l;
 			};
 			s.commandsHandler.sceneCommand('/create box');
@@ -256,7 +255,7 @@ h.run(async () => {
 			const entry = await s.prefabs.savePrefab(l.uuid, 'Bulb lamp');
 			const copy = s.prefabs.instantiatePrefab(entry, { x: 3, y: 3, z: 0 });
 			s.commandsHandler.sceneCommand('/create sphere');
-			await tool({ uuid: last().uuid, parentUuid: l.uuid });
+			l.add(last()); // (the AI's tool takes no light as a parent; the object list does)
 			await tool({ uuid: l.uuid, castShadow: !l.castShadow });
 			await s.prefabs.updatePrefab(entry.id, [l.uuid], { toast: false });
 			await s.prefabLinks.updateInstances(entry.id, { uuids: [copy.uuid], quiet: true });
@@ -277,13 +276,12 @@ h.run(async () => {
 			const outer = window.__lights()[0];
 			// what the light panel sends: the whole light
 			const send = async () => read(s.peers).send({ type: 'object', element: (await s.lightParams).lightElement(outer), override: true });
-			const make = () => {
-				s.commandsHandler.sceneCommand('/light point');
-				const l = read(s.objectsGroup).children.at(-1);
-				l.castShadow = true;
-				return s.aiTools.executeAiTool('update_objects', { updates: [{ uuid: l.uuid, parentUuid: outer.uuid }] }, { physics: true, person: true }).then?.(() => l) ?? l;
-			};
-			window.__inner = (await make()).uuid;
+			const inner = outer.clone();
+			inner.uuid = crypto.randomUUID();
+			inner.position.set(0.5, 0.5, 0);
+			outer.add(inner);
+			await send();
+			window.__inner = inner.uuid;
 			Object.assign(window.__do, {
 				outerDim: () => { outer.intensity *= 0.9; return send(); },
 				innerGone: () => { outer.remove(outer.getObjectByProperty('uuid', window.__inner)); return send(); }
@@ -299,7 +297,7 @@ h.run(async () => {
 		const alone = await step('7. the inner light taken away', 'innerGone', 'true,true', nested);
 
 		// ---- 8. a large model with a light beside it
-		const model = await A.page.evaluate(async () => {
+		const rig = await A.page.evaluate(async () => {
 			const s = window.__tp.test.v1, read = (st) => { let v; st.subscribe((x) => (v = x))(); return v; };
 			const buf = async (u) => (await fetch(u)).arrayBuffer();
 			const parse = (b) => new Promise((ok, no) => s.animatedImports.createGltfLoader().parse(b, '', ok, no));
@@ -307,16 +305,19 @@ h.run(async () => {
 			const [lib, k] = [await parse(await buf('/avatars/clips.glb')), await parse(knight)];
 			const index = s.modelClips.nodeIndexOf(k.scene, k.parser);
 			const bytes = s.glbEdit.appendAnimations(knight, lib.animations.filter((x) => x.name === 'Idle').map((x) => s.modelClips.clipToGlbAnimation(x, index).animation));
-			const rig = await s.fileHandler.importFile(new File([new Uint8Array(bytes)], 'knight.glb'), 'Knight');
+			return s.fileHandler.importFile(new File([new Uint8Array(bytes)], 'knight.glb'), 'Knight');
+		});
+		await h.eventually(() => B.page.evaluate((id) => { let g; window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))(); return !!g.getObjectByProperty('uuid', id); }, rig), (v) => v, '8. premise: B has the model', 30000);
+		const model = await A.page.evaluate(async (rig) => {
+			const s = window.__tp.test.v1, read = (st) => { let v; st.subscribe((x) => (v = x))(); return v; };
 			s.commandsHandler.sceneCommand('/light point');
 			const l = read(s.objectsGroup).children.at(-1);
-			l.position.set(0, 2, 3);
-			l.castShadow = true;
+			await s.aiTools.executeAiTool('update_objects', { updates: [{ uuid: l.uuid, position: [0, 2, 3], castShadow: true }] }, { physics: true, person: true });
 			const g = await s.aiTools.executeAiTool('group_objects', { name: 'big', memberUuids: [rig, l.uuid] }, { physics: true, person: true });
 			const root = read(s.objectsGroup).children.find((o) => o.getObjectByProperty('uuid', rig));
 			Object.assign(window.__do, { modelGone: () => s.commandsHandler.sceneCommand('/clear ' + root.uuid) });
 			return { rig, group: root.uuid, said: JSON.stringify(g).slice(0, 200), inside: !!root.getObjectByProperty('uuid', l.uuid) };
-		});
+		}, rig);
 		h.check(model.inside && model.group !== model.rig, `8. premise: model and light are one group (${model.said})`);
 		const whole = () => B.page.evaluate((m) => { let g; window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))(); return !!g.getObjectByProperty('uuid', m.group)?.getObjectByProperty('uuid', m.rig); }, model);
 		await h.eventually(whole, (v) => v, '8. premise: B has the group with the model', 30000);

@@ -111,8 +111,8 @@ h.run(async () => {
 			own.position.set(0, 1.2, 10.5);
 			await s.sprite2dActions.setSpriteImage(crowd.map((o) => o.uuid), await mk(colsA));
 			await s.sprite2dActions.setSpriteImage([own.uuid], await mk(colsB));
-			crowd.forEach((o, i) => s.sprite2dActions.setSpriteFor(o.uuid, { sheet: { cols: 4, rows: 2 }, frame: i, flipX: i === 2 }));
-			s.sprite2dActions.setSpriteFor(own.uuid, { sheet: { cols: 4, rows: 2 }, frame: 3 });
+			crowd.forEach((o, i) => s.sprite2dActions.setSpriteFor(o.uuid, { sheet: { cols: 4, rows: 2, count: 8 }, frame: i, flipX: i === 2 }));
+			s.sprite2dActions.setSpriteFor(own.uuid, { sheet: { cols: 4, rows: 2, count: 8 }, frame: 3 });
 			crowd[4].material.color.set('#80ff80'); // a tint (local; the batch reads it per instance)
 			s.objectActions?.deselectObject?.();
 			return { crowd: crowd.map((o) => o.uuid), own: own.uuid };
@@ -134,6 +134,10 @@ h.run(async () => {
 	const on = await shot(A.page, true);
 	const cmp = compare(off, on);
 	h.check(on.stats.batches === 1 && on.stats.members === 6, '1.1 the six sprites on one sheet draw as ONE batch; the seventh draws as itself (' + JSON.stringify(on.stats) + ')');
+	// a sheet given without its count keeps the old count of 1, and then every sprite shows frame 0
+	const hues = new Set();
+	for (let i = 0; i < on.px.length; i += 4) if (Math.max(on.px[i], on.px[i + 1], on.px[i + 2]) - Math.min(on.px[i], on.px[i + 1], on.px[i + 2]) > 100) hues.add([0, 1, 2].map((k) => (on.px[i + k] > 100 ? 1 : 0)).join(''));
+	h.check(hues.size >= 4, '1.2a (premise) the sprites show different frames (' + hues.size + ' colours)');
 	h.check(cmp.drawn > 2000, '1.2 (premise) the sprites fill the picture (' + cmp.drawn + ' px drawn)');
 	h.check(cmp.differ < 40, '1.3 the batched picture equals the old one: frames, the flip and the tint per sprite (' + cmp.differ + ' px differ)');
 

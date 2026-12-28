@@ -231,7 +231,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 		const far1 = p.sub(round.xyz).toVar(); // hairShader.js
 		p.subAssign(far1.sub(T1.mul(dot(far1, T1))).mul(split.mul(0.12)).mul(smoothstep(0.45, 0.9, t)));
 		const depth1 = normalize(vec3(far1.x, 0, far1.z).add(vec3(1e-6))).mul(tall).mul(heavy).toVar(); // hairShader.js: one clump lies over the next, the lowest hairs behind them
-		p.addAssign(depth1.mul(fract(lead.mul(0.7549).add(0.17)).sub(0.5).mul(0.1).mul(joined).mul(smoothstep(0.35, 0.8, t)).sub(veil.mul(0.07).mul(smoothstep(0.3, 0.6, t)))));
+		p.addAssign(depth1.mul(fract(lead.mul(0.7549).add(0.17)).sub(0.5).mul(0.1).mul(joined).mul(smoothstep(0.35, 0.8, t)).sub(veil.mul(0.03).mul(smoothstep(0.3, 0.6, t)))));
 		const sideways = dot(p.sub(cell(k, row(lead))), aside).toVar(); // hairShader.js `beside`
 		const between = length(over).add(abs(round1).mul(length(at1))).mul(float(1).sub(join)).toVar();
 		p.addAssign(aside.mul(reach).mul(soak).mul(float(1).sub(fallen.mul(0.8))).mul(swing.sub(0.5).mul(0.07).mul(t).mul(t).add(sin(swing.mul(40).add(t.mul(7))).mul(0.02).mul(t))));

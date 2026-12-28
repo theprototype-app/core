@@ -9,7 +9,7 @@ import { strandFragment, strandVertex } from './hairShader.js';
 /** guide numbers stay under this; the piece and the slot ride above it, since WebGPU binds eight vertex buffers and the coat has eight */
 export const PACK = 512;
 /** how far in from the edge a dry hairline is drawn soft (hairShader.js HS_OUTER): the outer rows, those one sees on skin */
-export const OUTER = 0.6;
+export const OUTER = 0.62;
 /** thin hairs for each ribbon */
 const SLOTS = 2;
 
@@ -36,7 +36,7 @@ export function fringeOf(a, n, fine, links, curly, tufts = curly, hands = 0) {
 			const rim = blend[i * 3 + 2] < 0.98;
 			if (rim || hands > 1) copies.push(i, Math.max(0, tip), 2);
 			if (rim) copies.push(i, 0, 2);
-			if (hands === 1 && blend[i * 3 + 2] < OUTER && !(rand[i * 4 + 3] < 0.3)) roots.push(i, 0, 2);
+			if (hands === 1 && blend[i * 3 + 2] < OUTER && !(rand[i * 4 + 3] < 0.3 && blend[i * 3 + 2] > 0.5)) roots.push(i, 0, 2);
 		}
 		if (rand[i * 4] > 0.94) for (let s = 0; s < SLOTS; s++) list.push(i, 0, s, i, tip, s);
 		else if (tufts ? i % 2 === 0 || i % 4 === 1 : i % 4 === 0 && !(rand[i * 4 + 3] < 0.3 && blend[i * 3 + 2] > 0.85)) for (let s = 0; s < (i % 2 ? 1 : SLOTS); s++) list.push(i, Math.max(0, tip), s);
@@ -104,7 +104,7 @@ export function growFringe(coat, u, n, fine, links, curly, tufts, hands = 0, cro
 	// the thin hairs, and the coat's very hairs for soaked hair: apart, so each list leaves with distance from its own end
 	const [thin, very] = [drawOf(list), copies.length ? drawOf(copies) : null];
 	const dry = roots.length ? drawOf(roots) : null;
-	dry?.geometry.setDrawRange(0, 6 * Math.min(rows, Math.ceil((0.36 * links) / step) + 1)); // (further on it has no width)
+	dry?.geometry.setDrawRange(0, 6 * Math.min(rows, Math.ceil((0.5 * links) / step) + 1)); // (further on it has no width)
 	const both = [thin, very, dry].filter((b) => b !== null);
 	return {
 		mesh: thin.mesh,

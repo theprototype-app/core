@@ -1,6 +1,6 @@
 // World sounds: steps and hits read out of movement (worldSound/motion.js).
 import { describe, it, expect } from 'vitest';
-import { footfall, kinks, paces, strengthOf, pitchOf, strideAt } from '../../src/lib/worldSound/motion.js';
+import { arrival, footfall, kinks, paces, strengthOf, pitchOf, strideAt } from '../../src/lib/worldSound/motion.js';
 
 const DT = 1 / 60;
 /** walk for `seconds` at `speed`, count what is heard @param {ReturnType<typeof paces>} pace @param {number} speed @param {number} seconds @param {number} [dt] */
@@ -100,6 +100,33 @@ describe('a hit read from a stream of positions', () => {
 			expect(hits[0].push.y).toBeGreaterThan(0.95);
 			expect(Math.max(...hits.map((h) => h.speed))).toBe(hits[0].speed);
 		}
+	});
+	it('heard from the ~10 Hz stream, eased between two poses, it is as strong as for who steps it, wherever the bounce falls', () => {
+		const g = -9.81;
+		for (const h of [1, 1.75, 4])
+			for (let shift = 0; shift < 100; shift += 10) {
+				const real = Math.sqrt(-2 * g * h);
+				const down = real / -g; // when it lands, s
+				/** @param {number} t s */
+				const y = (t) => (t < 0 ? h : t < down ? h + (g * t * t) / 2 : Math.max(0, 0.3 * real * (t - down) + (g * (t - down) ** 2) / 2));
+				const read = kinks();
+				let hit = null;
+				for (let ms = 0; ms < 2000 && !hit; ms += 1000 / 60) {
+					const i = Math.floor(ms / 100), f = ms / 100 - i;
+					const [a, b] = [y((i * 100 - shift) / 1000), y(((i + 1) * 100 - shift) / 1000)];
+					hit = read({ x: 0, y: a + (b - a) * f, z: 0 }, ms);
+				}
+				expect(hit?.push.y).toBeGreaterThan(0.95);
+				expect(Math.abs(strengthOf(arrival(/** @type {any} */ (hit), g)) - strengthOf(real))).toBeLessThan(0.1);
+			}
+	});
+	it('gravity adds to a fall, takes from a throw at the ceiling, and leaves a wall and a carried thing alone', () => {
+		/** @param {number} x @param {number} y */
+		const at = (x, y) => ({ speed: 4, push: { x, y, z: 0 } });
+		expect(arrival(at(0, 1), -10)).toBeCloseTo(5);
+		expect(arrival(at(0, -1), -10)).toBeCloseTo(3);
+		expect(arrival(at(1, 0), -10)).toBeCloseTo(4);
+		expect(arrival(at(0, 1), 0)).toBeCloseTo(4);
 	});
 	it('a thing at rest, one that is carried smoothly and one that is put somewhere else hit nothing', () => {
 		const rest = kinks(), carried = kinks(), put = kinks();

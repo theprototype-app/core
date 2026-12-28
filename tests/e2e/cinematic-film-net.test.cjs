@@ -11,16 +11,26 @@
 //     2. the export has the reference's picture count and its pictures (first, middle, last: same way up,
 //        same colours), the live recording and the moment clip hold the picture, the thumbnail too;
 //        a black scene and a scene of one other colour are filmed as they are
+//     9. the other shapes of a film, each against page A's reference: cropped to 9:16 and to 16:9, a
+//        transparent PNG sequence, captions burnt in (live and a timeline export), the page resized
+//        during a take and an export, the tab hidden during a live take (the usual words, and the next
+//        film is made), and a scene of one colour as the FIRST film on a canvas
 //     5. then the gpu copy breaks as well: all three stop with the ruled words, nothing is saved
 //   C, both faults from the start: the words at the first picture, also for a very short film
 //   D, the fault on, each film on a canvas nobody has looked at yet:
 //     7. a scene that is black for 8 s and then shows a picture: the picture is in the moment clip, the
 //        live recording and the export (one colour both ways tells nothing: such pictures are read on the gpu)
 //     8. a live take over Cinematic > Normal > Cinematic: the film goes on and shows the scene in all three parts
+//   E, the fault on, Play as the FIRST thing on the page (no film before):
+//    11. the background buffer looks at the canvas without packing it (no toBlob / toDataURL), stays on
+//        and under its line, and F8 opens the clip with the picture
+//    12. a buffer that did switch itself off: F8 says so in words
+//   F, the fault on, a live recording as the first thing: 13. its first picture is the scene, not black
 // Evidence: FILM_NET_SHOTS=<dir> writes screenshots there.
 const h = require('./helpers.cjs');
 const fs = require('fs');
 const path = require('path');
+const { unzipSync } = require('fflate');
 
 const SHOTS = process.env.FILM_NET_SHOTS || '';
 const WORDS = 'This browser cannot film the Cinematic view. Switch to the normal view and record again.';
@@ -65,6 +75,14 @@ function fault(on) {
 		}
 	);
 	w.__gpuCanvas = (/** @type {any} */ c) => gpu.has(c);
+	// how often a gpu canvas was packed (toBlob / toDataURL): a stop of some 0.4 s in a real browser
+	for (const name of ['toBlob', 'toDataURL']) {
+		const was = /** @type {any} */ (HTMLCanvasElement.prototype)[name];
+		/** @type {any} */ (HTMLCanvasElement.prototype)[name] = function (/** @type {any[]} */ ...args) {
+			if (gpu.has(this)) w.__packs = (w.__packs || 0) + 1;
+			return was.apply(this, args);
+		};
+	}
 	const drawImage = CanvasRenderingContext2D.prototype.drawImage;
 	CanvasRenderingContext2D.prototype.drawImage = /** @type {any} */ (
 		function (/** @type {any} */ src, /** @type {any} */ ...rest) {
@@ -339,6 +357,106 @@ async function closeMoment(page) {
 	await page.waitForTimeout(500);
 }
 
+/** a short export in another shape, with its pictures @param {any} page @param {any} more */
+async function shaped(page, more) {
+	const e = await film(page, 'export', { fps: 12, ...more });
+	return { e, p: e.status === 'done' ? await exportPictures(page) : null };
+}
+/** the last export as a PNG sequence: how many, the first one's width, and it as 48 x 48 RGBA @param {any} page */
+async function firstPng(page) {
+	const b64 = await page.evaluate(async () => {
+		let s = /** @type {any} */ (null);
+		/** @type {any} */ (window).__tp.test.v1.recordingStores.recordingState.subscribe((/** @type {any} */ v) => (s = v))();
+		const u = new Uint8Array(await s.result.blob.arrayBuffer());
+		let bin = '';
+		for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode(...u.subarray(i, i + 0x8000));
+		return btoa(bin);
+	});
+	const zip = unzipSync(new Uint8Array(Buffer.from(b64, 'base64')));
+	const names = Object.keys(zip).filter((n) => n.endsWith('.png')).sort();
+	if (!names.length) return { count: 0, w: 0, px: /** @type {number[]} */ ([]) };
+	const one = await page.evaluate(async (b64) => {
+		const bin = atob(b64);
+		const u = new Uint8Array(bin.length);
+		for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+		const bmp = await createImageBitmap(new Blob([u], { type: 'image/png' }));
+		const c = document.createElement('canvas');
+		c.width = c.height = 48;
+		const ctx = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+		ctx.drawImage(bmp, 0, 0, 48, 48);
+		return { w: bmp.width, px: Array.from(ctx.getImageData(0, 0, 48, 48).data) };
+	}, Buffer.from(zip[names[0]]).toString('base64'));
+	return { count: names.length, ...one };
+}
+/** the see-through part of a 48 x 48 picture: the corner's alpha, the share of solid pixels @param {number[]} d */
+function alphaOf(d) {
+	let solid = 0;
+	for (let i = 3; i < d.length; i += 4) if (d[i] > 250) solid++;
+	return { corner: d[3], solid: Math.round((solid / (d.length / 4)) * 100) };
+}
+/** mean alpha step between two 48 x 48 pictures @param {number[]} a @param {number[]} b */
+function alphaApart(a, b) {
+	let sum = 0;
+	for (let i = 3; i < a.length; i += 4) sum += Math.abs(a[i] - b[i]);
+	return sum / (a.length / 4);
+}
+/** a caption in a picture: near-white pixels (the text) in the lower third against the upper two, at full size.
+ * `what` = 'live@<seconds>' of the last live recording, or 'export' = the middle picture of the last export
+ * @param {any} page @param {string} what */
+const captionIn = (page, what) =>
+	page.evaluate(async (what) => {
+		let s = /** @type {any} */ (null);
+		/** @type {any} */ (window).__tp.test.v1.recordingStores.recordingState.subscribe((/** @type {any} */ v) => (s = v))();
+		/** @type {any} */
+		let src = null;
+		let w = 0;
+		let hh = 0;
+		if (what === 'export') {
+			const dec = new /** @type {any} */ (window).ImageDecoder({ data: await s.result.blob.arrayBuffer(), type: s.result.blob.type });
+			await dec.tracks.ready;
+			await dec.completed;
+			src = (await dec.decode({ frameIndex: Math.floor(dec.tracks.selectedTrack.frameCount / 2) })).image;
+			w = src.displayWidth;
+			hh = src.displayHeight;
+		} else {
+			const v = document.createElement('video');
+			v.muted = true;
+			v.src = s.result.url;
+			await new Promise((ok, no) => ((v.onloadeddata = ok), (v.onerror = no)));
+			const seeked = new Promise((ok) => (v.onseeked = ok));
+			v.currentTime = Number(what.split('@')[1]);
+			await seeked;
+			src = v;
+			w = v.videoWidth;
+			hh = v.videoHeight;
+		}
+		const c = document.createElement('canvas');
+		c.width = w;
+		c.height = hh;
+		const ctx = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+		ctx.drawImage(src, 0, 0);
+		const d = ctx.getImageData(0, 0, w, hh).data;
+		let text = 0;
+		let above = 0;
+		let blue = 0;
+		for (let y = 0; y < hh; y++)
+			for (let x = 0; x < w; x++) {
+				const i = (y * w + x) * 4;
+				if (d[i] > 225 && d[i + 1] > 225 && d[i + 2] > 225) y > (hh * 2) / 3 ? text++ : above++;
+				if (d[i + 2] > d[i] + 50 && d[i + 2] > d[i + 1] + 30) blue++;
+			}
+		return { text, above, blue, w, h: hh };
+	}, what);
+/** the tab hidden for a moment, as the page sees it @param {any} page */
+const hideTab = (page) =>
+	page.evaluate(() => {
+		Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+		document.dispatchEvent(new Event('visibilitychange'));
+		delete (/** @type {any} */ (document).visibilityState);
+		document.dispatchEvent(new Event('visibilitychange'));
+	});
+const HIDDEN = 'Recording stopped: the tab was hidden, and a hidden tab draws no frames.';
+
 h.run(async () => {
 	const browser = await h.launch({ args: h.GPU_ARGS });
 
@@ -359,6 +477,13 @@ h.run(async () => {
 	h.check(!m1.words && m1.frames > 5, `1. the moment clip opens its preview, no words (${m1.frames} pictures)`);
 	await closeMoment(page);
 	h.check((await gpuCopies(page)) === 0, `1. nothing was read on the gpu: the fast way as before (${await gpuCopies(page)})`);
+	// the references of 9: the other shapes of a film, read the fast way
+	const refV = await shaped(page, { resolution: 'vertical' });
+	const refW = await shaped(page, { resolution: '720p' });
+	const eT = await film(page, 'export', { format: 'png', fps: 12, transparent: true });
+	const refT = eT.status === 'done' ? await firstPng(page) : { count: 0, w: 0, px: [] };
+	h.check(refV.p?.w === 1080 && refV.p?.h === 1920 && refW.p?.w === 1280 && refW.p?.h === 720 && refT.count === 12, `1. the references of 9 are made: 9:16, 16:9, a transparent PNG sequence (${refV.p?.w} x ${refV.p?.h}, ${refW.p?.w} x ${refW.p?.h}, ${refT.count} PNGs, ${JSON.stringify(alphaOf(refT.px))})`);
+	h.check((await gpuCopies(page)) === 0, `1. still nothing read on the gpu (${await gpuCopies(page)})`);
 
 	// ---------- 3. a scene of one colour ----------
 	await oneColour(page, 0x000000);
@@ -416,10 +541,107 @@ h.run(async () => {
 	const e2c = await film(pb, 'export');
 	const blue = e2c.status === 'done' ? holds((await exportPictures(pb)).shots[1]) : null;
 	h.check(v2c.packed <= 2 && !!blue && blue.spread <= 6 && blue.mid[2] > blue.mid[0] + 20, `2. a scene of one other colour is filmed in that colour (${v2c.colour}, ${e2c.status}, ${JSON.stringify(blue)})`);
+	await pb.evaluate(() => /** @type {any} */ (window).__showAgain());
 	await oneColour(pb, 0x000000);
 	await pb.waitForTimeout(1500);
 	const e2d = await film(pb, 'export');
 	h.check(e2d.status === 'done' && !e2d.error, `2. a black scene is made (${JSON.stringify(e2d)})`);
+	// ---------- 9. the other shapes of a film, on the gpu way ----------
+	await pb.evaluate(() => /** @type {any} */ (window).__showAgain());
+	await pb.waitForTimeout(1500);
+	for (const [name, more, ref] of /** @type {[string, any, any][]} */ ([['9:16', { resolution: 'vertical' }, refV], ['16:9', { resolution: '720p' }, refW]])) {
+		const before = await gpuCopies(pb);
+		const g = await shaped(pb, more);
+		const read = (await gpuCopies(pb)) - before;
+		const near = g.p && ref.p ? [0, 1, 2].map((i) => apart(g.p.shots[i], ref.p.shots[i])) : [];
+		const flipped = g.p && ref.p ? [0, 1, 2].map((i) => apart(g.p.shots[i], ref.p.shots[i], true)) : [];
+		const p = g.p ? holds(g.p.shots[1]) : null;
+		h.check(g.e.status === 'done' && !!g.p && g.p.w === ref.p?.w && g.p.h === ref.p?.h && g.p.count === ref.p?.count && read >= g.e.frames, `9. cropped to ${name}: the reference's size and count, read on the gpu (${g.e.status} ${g.e.error || ''}, ${g.p?.w} x ${g.p?.h}, ${g.p?.count} of ${ref.p?.count}, ${read} gpu reads)`);
+		h.check(near.length === 3 && near.every((n, i) => n < 10 && flipped[i] > n * 2) && !!p && p.red === 0 && p.blue > 5, `9. cropped to ${name}: the reference's pictures, same cut, same way up (apart ${near.map((n) => n.toFixed(1))}, upside down ${flipped.map((n) => n.toFixed(1))}, ${JSON.stringify(p)})`);
+	}
+	// transparent: a PNG sequence, the sky see-through
+	const copiesT = await gpuCopies(pb);
+	const gT = await film(pb, 'export', { format: 'png', fps: 12, transparent: true });
+	const pT = gT.status === 'done' ? await firstPng(pb) : { count: 0, w: 0, px: [] };
+	const aT = alphaOf(pT.px);
+	const rT = alphaOf(refT.px);
+	const hT = holds(pT.px);
+	h.check(gT.status === 'done' && pT.count === 12 && pT.w === 480 && (await gpuCopies(pb)) - copiesT >= 12, `9. transparent: 12 PNGs of 480, read on the gpu (${gT.status} ${gT.error || ''}, ${pT.count}, ${pT.w}, ${(await gpuCopies(pb)) - copiesT} gpu reads)`);
+	// the Cinematic view draws its sky into every picture, also the fast way (the reference): what is
+	// checked here is that the gpu way gives the SAME see-through part, not that there is one
+	console.log(`   note: a transparent export in the Cinematic view, read the fast way: ${JSON.stringify(rT)} (corner alpha 0 = see-through)`);
+	h.check(aT.corner === rT.corner && Math.abs(aT.solid - rT.solid) <= 3 && alphaApart(pT.px, refT.px) < 6, `9. transparent: the same see-through part as the reference (${JSON.stringify(aT)} v ${JSON.stringify(rT)}, alpha apart ${pT.px.length ? alphaApart(pT.px, refT.px).toFixed(1) : '-'})`);
+	h.check(pT.px.length > 0 && apart(pT.px, refT.px) < 10 && apart(pT.px, refT.px, true) > apart(pT.px, refT.px) * 2 && hT.red === 0 && hT.blue > 5, `9. transparent: the reference's colours, not darkened, same way up (apart ${pT.px.length ? apart(pT.px, refT.px).toFixed(1) : '-'}, ${JSON.stringify(hT)})`);
+	const skyBack = await views(pb);
+	h.check(skyBack.packed > 20, `9. transparent: the sky is back in the view after it (${JSON.stringify(skyBack)})`);
+	// captions burnt in: a live take with a line on screen, with and without the switch
+	await pb.evaluate(() => /** @type {any} */ (window).__tp.test.v1.captions.setSubtitles('film-net', [{ id: 'c1', text: 'A line burnt into the film', speaker: 'Ana' }]));
+	const lc = await film(pb, 'live', { resolution: '720p', duration: 2, captions: true });
+	const cOn = lc.status === 'done' ? await captionIn(pb, 'live@1') : null;
+	const lo = await film(pb, 'live', { resolution: '720p', duration: 2, captions: false });
+	const cOff = lo.status === 'done' ? await captionIn(pb, 'live@1') : null;
+	await pb.evaluate(() => /** @type {any} */ (window).__tp.test.v1.captions.setSubtitles('film-net', []));
+	h.check(lc.status === 'done' && lo.status === 'done' && !!cOn && !!cOff && cOn.text > cOff.text + 300 && cOn.blue > 200 && Math.abs(cOn.above - cOff.above) < 300, `9. captions: a live take holds the line over the scene, only with the switch on (${JSON.stringify({ on: cOn, off: cOff, error: lc.error || lo.error })})`);
+	// and a timeline export with a cue
+	const seqId = await pb.evaluate(() => {
+		const Q = /** @type {any} */ (window).__tp.test.v1.sequences;
+		const id = Q.createSequence('Film net');
+		Q.updateSequence(id, { duration: 1 });
+		Q.addItem(id, Q.addTrack(id, 'caption'), { t: 0, dur: 1, text: 'A cue burnt into the export', speaker: 'Ana' });
+		return id;
+	});
+	const copiesC = await gpuCopies(pb);
+	const ec = await film(pb, 'export', { mode: 'timeline', sequence: seqId, resolution: '720p', fps: 12, captions: true });
+	const xOn = ec.status === 'done' ? await captionIn(pb, 'export') : null;
+	const readC = (await gpuCopies(pb)) - copiesC;
+	const eo = await film(pb, 'export', { mode: 'timeline', sequence: seqId, resolution: '720p', fps: 12, captions: false });
+	const xOff = eo.status === 'done' ? await captionIn(pb, 'export') : null;
+	h.check(ec.status === 'done' && eo.status === 'done' && !!xOn && !!xOff && xOn.text > xOff.text + 300 && xOn.blue > 200 && readC >= ec.frames, `9. captions: a timeline export holds its cue over the scene, read on the gpu (${JSON.stringify({ on: xOn, off: xOff, readC, error: ec.error || eo.error })})`);
+	// the page resized during a live take, and during an export
+	setTimeout(() => void pb.setViewportSize({ width: 700, height: 520 }).catch(() => {}), 1500);
+	const lr = await film(pb, 'live', { duration: 4 });
+	const lrParts = [];
+	if (lr.status === 'done') for (const t of [0.7, 3.5]) lrParts.push(holds(/** @type {number[]} */ (await pictureOf(pb, 'live@' + t))));
+	const sizeR = await pb.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
+	h.check(lr.status === 'done' && !lr.error && sizeR.w === 700 && lrParts.length === 2 && lrParts.every((p) => p.spread > 20 && p.red === 0 && p.blue > 5), `9. the page resized during a live take: the film goes on with the scene before and after (${JSON.stringify({ lr, sizeR, lrParts })})`);
+	await pb.evaluate(() => {
+		const w = /** @type {any} */ (window);
+		let fresh = false;
+		let done = false;
+		w.__tp.test.v1.recordingStores.recordingState.subscribe((/** @type {any} */ s) => {
+			if (!s.frames) fresh = true;
+			if (fresh && !done && s.frames >= 12) (done = true), (w.__resizeNow = true);
+		});
+	});
+	const back = pb.waitForFunction(() => /** @type {any} */ (window).__resizeNow === true, null, { timeout: 120000 }).then(() => pb.setViewportSize({ width: 900, height: 640 }));
+	const er = await film(pb, 'export', { duration: 2 });
+	await back.catch(() => {});
+	const pr = er.status === 'done' ? await exportPictures(pb) : null;
+	const erParts = pr ? pr.shots.map(holds) : [];
+	h.check(er.status === 'done' && !!pr && pr.count === er.frames && pr.w === 480 && pr.h === 480 && erParts.every((p) => p.spread > 20 && p.red === 0 && p.blue > 5), `9. the page resized during an export: every picture is there, the scene in the first, middle and last (${JSON.stringify({ status: er.status, error: er.error, count: pr?.count, frames: er.frames, erParts })})`);
+	await pb.waitForTimeout(1000);
+	// the tab hidden during a live take: the usual words, nothing saved, and the next film is made
+	const hadH = await kept(pb);
+	setTimeout(() => void hideTab(pb).catch(() => {}), 1200);
+	const lh = await film(pb, 'live', { duration: 3 });
+	h.check(lh.status === 'error' && lh.error === HIDDEN && !lh.result && (await kept(pb)) === hadH, `9. the tab hidden during a live take: it stops with the usual words, nothing saved (${JSON.stringify(lh)})`);
+	const la = await film(pb, 'live');
+	const lap = la.status === 'done' ? holds(/** @type {number[]} */ (await pictureOf(pb, 'live'))) : null;
+	h.check(la.status === 'done' && !la.error && !!lap && lap.spread > 20 && lap.red === 0 && lap.blue > 5, `9. the next live take is made and holds the scene (${JSON.stringify({ la, lap })})`);
+	// a scene of one colour as the FIRST film on a canvas
+	for (const kind of /** @type {('export' | 'live')[]} */ (['export', 'live'])) {
+		await freshCanvas(pb, '9 first ' + kind);
+		await oneColour(pb, 0x3a6ea5);
+		await pb.waitForTimeout(1500);
+		const before = await gpuCopies(pb);
+		const f = await film(pb, kind);
+		const read = (await gpuCopies(pb)) - before;
+		const px = f.status !== 'done' ? null : kind === 'export' ? (await exportPictures(pb)).shots[1] : await pictureOf(pb, 'live');
+		const c = px ? holds(px) : null;
+		h.check(f.status === 'done' && !f.error && !!c && c.spread <= 6 && c.mid[2] > c.mid[0] + 20 && read >= Math.min(f.frames, 6), `9. a scene of one colour as the first film (${kind}): made in that colour, read on the gpu (${f.status} ${f.error || ''}, ${JSON.stringify(c)}, ${read} gpu reads of ${f.frames})`);
+		await pb.evaluate(() => /** @type {any} */ (window).__showAgain());
+	}
+	await pb.waitForTimeout(1500);
 
 	// ---------- 5. the gpu copy breaks as well ----------
 	await pb.evaluate(() => void (/** @type {any} */ (window).__gpuBreak = true));
@@ -516,5 +738,41 @@ h.run(async () => {
 	const v8 = await views(pd);
 	h.check(l8.status === 'done' && !l8.error && parts8.length === 3 && parts8.every((p) => p.spread > 20 && p.blue > 5), `8. a take over Cinematic > Normal > Cinematic goes on and shows the scene in all three parts (${JSON.stringify({ l8, parts8 })})`);
 	h.check(v8.gpu, `8. the Cinematic view is on again at the end (${JSON.stringify(v8)})`);
+
+	// =============== E: the fault on, Play first ===============
+	const pe = await open(browser, 'E', { empty: true });
+	const buffer = () => pe.evaluate(() => /** @type {any} */ (window).__tp.test.v1.momentBuffer.state());
+	const packs = () => pe.evaluate(() => /** @type {any} */ (window).__packs || 0);
+	// ---------- 11. the buffer's look packs nothing ----------
+	const packs0 = await packs();
+	const m11 = await moment(pe, () => pe.waitForTimeout(4000));
+	const b11 = await buffer();
+	const mp11 = holds(m11.picture || []);
+	h.check((await packs()) === packs0 && b11.looks?.n >= 1, `11. Play first: the buffer looked at the canvas and packed nothing (${(await packs()) - packs0} packed, ${JSON.stringify(b11.looks)})`);
+	h.check(!b11.slow && b11.cost.samples > 100 && b11.cost.mean < 2.5, `11. it stays on, under its line of 2.5 ms a picture (${JSON.stringify({ slow: b11.slow, cost: b11.cost, capture: b11.captureCost })})`);
+	h.check(!m11.words && m11.frames > 5 && mp11.spread > 20 && mp11.red === 0 && mp11.blue > 5 && (await gpuCopies(pe)) > 5, `11. F8 opens the clip with the picture, read on the gpu (${m11.frames} pictures, ${JSON.stringify(mp11)}, ${await gpuCopies(pe)} gpu reads${m11.words})`);
+	await closeMoment(pe);
+	// ---------- 12. a buffer that switched itself off says so ----------
+	const SLOW = 'Off on this device: keeping the last 10 s slowed the game down. The record button still starts and stops a clip.';
+	await setPlaying(pe, true);
+	await armed(pe);
+	await pe.evaluate(() => /** @type {any} */ (window).__tp.test.v1.momentBuffer.tripGuard());
+	await pe.keyboard.press('F8');
+	const said = await pe.waitForFunction((words) => document.body.innerText.includes(words), SLOW, { timeout: 8000 }).then(() => true, () => false);
+	const b12 = await buffer();
+	await shot(pe, '12-slow-words.png');
+	h.check(said && b12.saidSlow === 1 && b12.reason === 'slow' && !(await pe.$('#moment-dialog')), `12. the buffer off as too slow: F8 says so in words, no window (${JSON.stringify({ said, saidSlow: b12.saidSlow, reason: b12.reason })})`);
+	await pe.evaluate(() => /** @type {any} */ (window).__tp.test.v1.momentBuffer.resetGuard());
+	await setPlaying(pe, false);
+
+	// =============== F: the fault on, a live recording first ===============
+	const pf = await open(browser, 'F', { empty: true });
+	const l13 = await film(pf, 'live', { duration: 2 });
+	const first13 = l13.status === 'done' ? holds(/** @type {number[]} */ (await pictureOf(pf, 'live@0'))) : null;
+	const mid13 = l13.status === 'done' ? holds(/** @type {number[]} */ (await pictureOf(pf, 'live@1'))) : null;
+	h.check(l13.status === 'done' && !l13.error && !!first13 && first13.spread > 20 && first13.blue > 5 && !!mid13 && mid13.blue > 5, `13. the first live recording of a page begins with the scene, not with black (${JSON.stringify({ status: l13.status, error: l13.error, frames: l13.frames, first: first13, middle: mid13 })})`);
+	const l13b = await film(pf, 'live', { duration: 2 });
+	const again13 = l13b.status === 'done' ? holds(/** @type {number[]} */ (await pictureOf(pf, 'live@0'))) : null;
+	h.check(l13b.status === 'done' && !!again13 && again13.spread > 20 && again13.blue > 5, `13. the second one too (${JSON.stringify({ status: l13b.status, first: again13 })})`);
 	await h.finish(browser);
 });

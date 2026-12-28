@@ -151,6 +151,63 @@ describe('the way a canvas is filmed', () => {
 		delete (/** @type {any} */ (globalThis).document);
 	});
 
+	/** a gpu reader for the quick look: answers `px`, or fails as a broken gpu copy does */
+	const readerOf = (/** @type {{px?: Uint8ClampedArray, fails?: boolean, reads: number}} */ r) => () =>
+		/** @type {any} */ ({
+			stats: () => ({ failed: r.fails ? r.reads : 0 }),
+			read: () => (r.reads++, r.fails ? null : Promise.resolve(r.px))
+		});
+	const picture = () => {
+		const px = new Uint8ClampedArray(32 * 32 * 4).fill(0);
+		for (let i = 0; i < 40; i++) px.set([200, 120, 40, 255], i * 4);
+		return px;
+	};
+
+	it('the quick look: a flat copy and a picture on the gpu = the gpu way, nothing packed, no full copy', async () => {
+		const made = page({ flat: true });
+		let packed = 0;
+		const dom = { width: 8, height: 8, toBlob: () => void packed++, toDataURL: () => (packed++, '') };
+		const r = { px: picture(), reads: 0 };
+		const watch = wayWatch({ quick: true, reader: readerOf(r) });
+		expect(watch.at(dom, GPU, 0)).toBe('pending');
+		expect(await watch.answer()).toBe('slow');
+		expect(watch.at(dom, GPU, 1)).toBe('slow');
+		expect([packed, made.n, r.reads]).toEqual([0, 1, 1]); // one small copy, one small gpu reading
+		delete (/** @type {any} */ (globalThis).document);
+	});
+
+	it('the quick look: one colour on the gpu too is undecided, and stays quick at every look', async () => {
+		const made = page({ flat: true });
+		let packed = 0;
+		const dom = { width: 8, height: 8, toBlob: () => void packed++ };
+		const r = { px: new Uint8ClampedArray(32 * 32 * 4), reads: 0 };
+		const watch = wayWatch({ quick: true, reader: readerOf(r) });
+		for (let i = 0; i < 9; i++) {
+			expect(watch.at(dom, GPU, i * 1000)).toBe('pending');
+			expect(await watch.answer()).toBe('undecided');
+		}
+		expect([packed, made.n, r.reads]).toEqual([0, 9, 9]);
+		expect(watch.looked()).toBeGreaterThanOrEqual(0);
+		expect(watch.at(dom, GPU, 8100)).toBe('undecided'); // too early: no look
+		expect(watch.looked()).toBe(0);
+		delete (/** @type {any} */ (globalThis).document);
+	});
+
+	it('the quick look: no gpu reading = the full look (packed), there and from then on', async () => {
+		page({ flat: true });
+		let packed = 0;
+		const dom = { width: 8, height: 8, toBlob: (/** @type {any} */ cb) => (packed++, cb(null)) };
+		const r = { fails: true, reads: 0 };
+		const watch = wayWatch({ quick: true, reader: readerOf(r) });
+		expect(watch.at(dom, GPU, 0)).toBe('pending');
+		expect(await watch.answer()).toBe('undecided');
+		expect([packed, r.reads]).toEqual([1, 1]);
+		expect(watch.at(dom, GPU, 1000)).toBe('pending');
+		await watch.answer();
+		expect([packed, r.reads]).toEqual([2, 1]); // the gpu is not asked again
+		delete (/** @type {any} */ (globalThis).document);
+	});
+
 	it('another canvas starts again', async () => {
 		const state = { flat: true };
 		page(state);

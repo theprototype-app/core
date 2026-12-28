@@ -65,7 +65,7 @@ export { recordingDriver, setFrameHooks, setMomentTap, registerRecordingDriver, 
  *   frames: number, thumbnail: string | null, lastPublish: number, cancelled: boolean, stopAt: number,
  *   watch: ReturnType<typeof wayWatch>, reader?: ReturnType<typeof filmReaderFor>, readerOf?: any, gpuOff?: any, shot: number, shown: number,
  *   puts: Promise<void>, stopped?: boolean,
- *   restore: () => void, onStop: Promise<void>, prepFrames: number,
+ *   restore: () => void, onStop: Promise<void>, prepFrames: number, primeAt: number, priming: boolean,
  *   sound: {dispose: () => void} | null, soundNote: string
  * }}
  */
@@ -355,6 +355,8 @@ export async function startRecording(override) {
 		restore: restoreScene,
 		onStop,
 		prepFrames: 0,
+		primeAt: 0,
+		priming: false,
 		sound: sound.audio,
 		soundNote: sound.note
 	};
@@ -435,18 +437,9 @@ function sessionBeforeRender() {
 	if (s.prefs.hideHelpers) setGizmoHidden(true);
 	if (s.phase === 'preparing') {
 		if (s.pose) applyPose(s.pose(0));
-		// a few frames for a pixel-ratio change to reach the canvas and the composer's targets
-		if (++s.prepFrames >= 4) {
-			s.phase = 'recording';
-			s.recorder.start(500);
-			s.t0 = performance.now();
-			// 65: a timeline take (the fallback where WebCodecs is missing) plays it live, as a preview
-			if (s.prefs.mode === 'timeline') {
-				const id = s.prefs.sequence;
-				void import('../sequencePlayer').then((m) => m.playSequence(id, { mode: 'preview' }));
-			}
-			recordingState.update((st) => ({ ...st, status: 'recording' }));
-		}
+		// a few frames for a pixel-ratio change to reach the canvas and the composer's targets; then the
+		// first picture is put into the film's canvas (firstPicture) and the recorder starts on it
+		if (++s.prepFrames >= 4 && !s.primeAt) s.primeAt = performance.now();
 		return;
 	}
 	if (s.phase !== 'recording') return;
@@ -454,9 +447,78 @@ function sessionBeforeRender() {
 	if (s.pose) applyPose(s.pose(t));
 }
 
+/** the recorder starts: the film's canvas holds the first picture @param {NonNullable<typeof session>} s */
+function begin(s) {
+	if (session !== s || s.phase !== 'preparing') return;
+	s.phase = 'recording';
+	s.recorder.start(500);
+	if (s.manual) s.track.requestFrame();
+	s.t0 = performance.now();
+	// 65: a timeline take (the fallback where WebCodecs is missing) plays it live, as a preview
+	if (s.prefs.mode === 'timeline') {
+		const id = s.prefs.sequence;
+		void import('../sequencePlayer').then((m) => m.playSequence(id, { mode: 'preview' }));
+	}
+	recordingState.update((st) => ({ ...st, status: 'recording' }));
+}
+
+/** longest wait for the first picture (a look being answered, a gpu that never answers): then the film
+ * starts on what is there */
+const FIRST_WAIT = 3000;
+
+/**
+ * Before the recorder starts, the view's picture is put into the film's canvas: the film never begins
+ * with the canvas's own black while the first look is answered or the first gpu picture is on its way.
+ * Called in the capture stage of the frames after the preparing ones. @param {NonNullable<typeof session>} s
+ */
+function firstPicture(s) {
+	const renderer = /** @type {any} */ (get(globalRenderer));
+	if (!renderer || s.priming) return;
+	if (performance.now() - s.primeAt > FIRST_WAIT) return begin(s);
+	const dom = frameCanvas(renderer);
+	const drawn = frameRenderer(renderer);
+	const crop = coverRect(dom.width, dom.height, s.out.w, s.out.h);
+	const way = s.watch.at(dom, drawn);
+	if (way === 'pending') return;
+	if (way === 'none') return abort(CANNOT_FILM);
+	const fast = () => {
+		s.ctx.drawImage(dom, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, s.out.w, s.out.h);
+		if (s.prefs.captions) burnLiveCaptions?.(s.ctx, s.out.w, s.out.h);
+		begin(s);
+	};
+	const reader = way === 'fast' || s.gpuOff === drawn ? null : filmReaderFor(s, drawn);
+	if (!reader) return way === 'slow' ? abort(CANNOT_FILM) : fast();
+	const failedBefore = reader.stats().failed;
+	const read = reader.read(crop, s.out.w, s.out.h);
+	if (!read) {
+		if (reader.stats().failed === failedBefore) return; // a full ring: the next frame
+		if (way === 'slow') return abort(CANNOT_FILM);
+		s.gpuOff = drawn;
+		return fast();
+	}
+	s.priming = true;
+	read.then(
+		(/** @type {Uint8ClampedArray<ArrayBuffer>} */ px) => {
+			if (session !== s || s.phase !== 'preparing') return;
+			s.priming = false;
+			s.ctx.putImageData(new ImageData(px, s.out.w, s.out.h), 0, 0);
+			if (s.prefs.captions) burnLiveCaptions?.(s.ctx, s.out.w, s.out.h);
+			begin(s);
+		},
+		() => {
+			if (session !== s || s.phase !== 'preparing') return;
+			s.priming = false; // the next frame asks again: the view may have changed, or the way is known now
+			if (frameRenderer(get(globalRenderer)) !== drawn) return;
+			if (way === 'slow') abort(CANNOT_FILM);
+			else s.gpuOff = drawn;
+		}
+	);
+}
+
 /** the driver's capture stage: right after the render, while the drawing buffer still holds it */
 function sessionAfterRender() {
 	const s = session;
+	if (s && s.phase === 'preparing' && s.primeAt) return firstPicture(s);
 	if (!s || s.phase !== 'recording') return momentTapNow()?.();
 	const renderer = /** @type {any} */ (get(globalRenderer));
 	if (!renderer) return;

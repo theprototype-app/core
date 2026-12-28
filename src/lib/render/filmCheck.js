@@ -12,6 +12,11 @@
  *
  * A canvas with no gpu behind its renderer (the normal view) never has the fault: 'fast' at once, no look.
  *
+ * The buffer that runs in the background of Play (momentBuffer.js) never stops the game for a look: its
+ * looks are `quick`. A flat small copy is compared with the same drawing read small on the gpu, at once:
+ * a picture there = the gpu way. No full copy, nothing packed. Only where the gpu reading itself fails
+ * is the full look taken, since nothing else can tell an empty film from a dark scene.
+ *
  * Call it in the task of the drawing (the capture stage), like the film's own copy. No browser names.
  */
 
@@ -103,6 +108,8 @@ const FULL_EVERY = 10;
 
 /** what is known per canvas: the fast way works, or the gpu way is needed @type {WeakMap<object, 'fast' | 'slow'>} */
 const ways = new WeakMap();
+/** canvases whose quick look could not be read on the gpu: the full look there @type {WeakSet<object>} */
+const noQuick = new WeakSet();
 
 /** @typedef {'fast' | 'slow' | 'none' | 'undecided'} Way */
 
@@ -115,7 +122,8 @@ const ways = new WeakMap();
  *   'undecided'  flat both ways: nothing can be told from this drawing (film it on the gpu: right everywhere)
  * A string = known at once (the usual case: nothing was packed). Else a promise.
  * @param {any} dom the view's canvas @param {any} renderer its renderer
- * @param {{alpha?: boolean, light?: boolean}} [opts] light: only the small copy is looked at
+ * @param {{alpha?: boolean, light?: boolean, quick?: boolean, reader?: (renderer: any) => ReturnType<typeof createFilmReader>}} [opts]
+ *   light: only the small copy is looked at; quick: the background's look (see above), read with `reader`
  * @returns {Way | Promise<Way>}
  */
 export function lookWay(dom, renderer, opts = {}) {
@@ -130,6 +138,21 @@ export function lookWay(dom, renderer, opts = {}) {
 		if (!small) return 'undecided';
 		if (!flatPicture(small)) return keep('fast');
 		if (opts.light) return 'undecided';
+		if (opts.quick && !noQuick.has(dom)) {
+			const own = opts.reader?.(renderer) ?? null;
+			const failed = own?.stats().failed ?? 0;
+			const at = own?.read({ sx: 0, sy: 0, sw: dom.width, sh: dom.height }, SMALL, SMALL) ?? null;
+			if (at) {
+				return at.then(
+					// a picture on the gpu while the copy is one colour: the copy is the empty one
+					(g) => (emptyRead(small, g) ? keep('slow') : 'undecided'),
+					() => (noQuick.add(dom), /** @type {Way} */ ('undecided'))
+				);
+			}
+			// a full ring only waits for the next look; no gpu reading at all = the full look, here and from now on
+			if (own && own.stats().failed === failed) return 'undecided';
+			noQuick.add(dom);
+		}
 		const w = dom.width;
 		const h = dom.height;
 		const fast = pixelsOf(dom, w, h);
@@ -164,9 +187,11 @@ export function lookWay(dom, renderer, opts = {}) {
  * One film's (or the moment buffer's) view of the way: ask at every picture that is filmed. Known ways
  * cost a map look-up. 'pending' = a look is being answered. Undecided looks are repeated about once a
  * second: a few full ones, then mostly the small copy; a switch to another canvas starts again.
- * @param {{alpha?: boolean}} [opts]
+ * @param {{alpha?: boolean, quick?: boolean, reader?: (renderer: any) => ReturnType<typeof createFilmReader>}} [opts]
  */
 export function wayWatch(opts = {}) {
+	/** what the last at() spent looking, ms (0 = the way was known, or it was too early for a look) */
+	let spent = 0;
 	/** @type {any} */
 	let seen = null;
 	/** @type {'' | 'none'} */
@@ -181,6 +206,7 @@ export function wayWatch(opts = {}) {
 		 * @returns {Way | 'pending'}
 		 */
 		at(dom, renderer, now = performance.now()) {
+			spent = 0;
 			if (dom !== seen) {
 				seen = dom;
 				held = '';
@@ -195,7 +221,9 @@ export function wayWatch(opts = {}) {
 			next = now + LOOK_EVERY;
 			const full = tries < LOOKS || tries % FULL_EVERY === 0;
 			tries++;
-			const r = lookWay(dom, renderer, full ? opts : { ...opts, light: true });
+			const t0 = performance.now();
+			const r = lookWay(dom, renderer, full || opts.quick ? opts : { ...opts, light: true });
+			spent = performance.now() - t0;
 			if (typeof r === 'string') {
 				if (r === 'none') held = r;
 				return r;
@@ -210,6 +238,8 @@ export function wayWatch(opts = {}) {
 			return 'pending';
 		},
 		/** the look that is being answered, if any @returns {Promise<Way> | null} */
-		answer: () => pending
+		answer: () => pending,
+		/** the time the last at() spent on a look, ms: a look is no running cost of a picture */
+		looked: () => spent
 	};
 }

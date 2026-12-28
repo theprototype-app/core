@@ -28,6 +28,8 @@ import { isPhoneDevice } from '../qualityGovernor';
 import { onInput } from '../inputRuntime';
 import { setMomentTap } from '../recording/recordingStores.js'; // boot-diet-191: the leaf, not the recorder
 import { registerDebugHook } from '../debugHookRegistry.js';
+import { showToast } from '../../stores/appStore';
+import { momentBlockerText } from './momentText.js';
 import { momentRecording, momentStatus, momentOpen, openMoment, momentQuality, setMomentTakeHandler, MOMENT_KEY, MOMENT_PAD_BUTTON } from './momentStores.js';
 import {
 	createMomentRing,
@@ -205,7 +207,9 @@ function tap() {
 			capture(dom, t, frameRenderer(renderer));
 		}
 	}
-	const cost = performance.now() - t0;
+	// a look at the canvas (filmCheck.js) is no running cost of a picture: it never counts in the guard
+	const cost = Math.max(0, performance.now() - t0 - lookMs);
+	lookMs = 0;
 	meter.add(cost);
 	if (captured) captureMeter.add(cost);
 	if (taking) {
@@ -214,10 +218,13 @@ function tap() {
 	} else guard(); // the person asked for a take: the idle-cost guard is about the always-on buffer
 }
 
-/** which way the view's canvas can be filmed (filmCheck.js): looked at when the buffer starts on a canvas */
-const watch = wayWatch();
 /** the gpu way's reader and the renderer it reads @type {{reader?: ReturnType<typeof filmReaderFor>, readerOf?: any}} */
 const gpu = {};
+/** which way the view's canvas can be filmed (filmCheck.js): looked at when the buffer starts on a canvas.
+ * In the background of Play the look is the quick one: the game is never stopped for it */
+const watch = wayWatch({ quick: true, reader: (renderer) => filmReaderFor(gpu, renderer) });
+/** what the look of this picture took, ms (kept out of the cost meter) */
+let lookMs = 0;
 /** the renderer whose gpu reading failed while it was not known to be needed: the fast copy there @type {any} */
 let gpuOff = null;
 /** times of pictures that could not be read in any way (the preview judges the KEPT pictures by them) */
@@ -239,6 +246,12 @@ function capture(dom, t, renderer) {
 	}
 	const { w: sw, h: sh } = size;
 	const way = watch.at(dom, renderer, t * 1000);
+	lookMs = watch.looked();
+	if (lookMs > 0) {
+		debug.looks++;
+		debug.lookMs += lookMs;
+		debug.lookWorst = Math.max(debug.lookWorst, lookMs);
+	}
 	if (way === 'pending') return void skipped++; // a look is being answered: a picture or two
 	if (way === 'none') return lose(t);
 	// only a canvas known to copy right is copied the fast way; while nothing can be told (one colour
@@ -442,11 +455,23 @@ function onKey(/** @type {KeyboardEvent} */ e) {
 	if (e.code !== MOMENT_KEY || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
 	if (get(isLocked) !== true || get(momentOpen)) return;
 	// Shift+F8 = Start / Stop a take; F8 = the last seconds
-	if (e.shiftKey ? toggleTake() : openMoment()) {
+	if (e.shiftKey ? toggleTake() : openLast()) {
 		e.preventDefault();
 		e.stopPropagation();
 	}
 }
+
+/** the last seconds, asked for by the key or the pad: the preview, or the words when the buffer switched
+ * itself off on this device (never nothing) @returns {boolean} was the press answered */
+function openLast() {
+	if (openMoment()) return true;
+	if (!slow || taking) return false;
+	showToast(momentBlockerText('slow') + ' The record button still starts and stops a clip.', undefined, { play: true });
+	debug.saidSlow++;
+	return true;
+}
+/** suite facts */
+const debug = { saidSlow: 0, looks: 0, lookMs: 0, lookWorst: 0 };
 
 /** Start following Play (idempotent). */
 export function startMomentBuffer() {
@@ -466,7 +491,7 @@ export function startMomentBuffer() {
 	setMomentTakeHandler(toggleTake);
 	window.addEventListener('keydown', onKey, true);
 	onInput((kind, code) => {
-		if (kind === 'down' && code === MOMENT_PAD_BUTTON && get(isLocked) === true && !get(momentOpen)) openMoment();
+		if (kind === 'down' && code === MOMENT_PAD_BUTTON && get(isLocked) === true && !get(momentOpen)) openLast();
 	});
 	// age the window in a quiet stretch and keep the status line current
 	setInterval(() => {
@@ -571,7 +596,10 @@ export const momentDebugApi = {
 		lastError,
 		cost: { mean: meter.mean(), p95: meter.p95(), max: meter.max(), samples: meter.samples() },
 		captureCost: { mean: captureMeter.mean(), p95: captureMeter.p95(), max: captureMeter.max(), samples: captureMeter.samples() },
-		audio: audioRing ? audioRing.debug() : null
+		audio: audioRing ? audioRing.debug() : null,
+		// the looks at the canvas (kept out of `cost`) and how often the key was answered with the words
+		looks: { n: debug.looks, ms: debug.lookMs, worst: debug.lookWorst },
+		saidSlow: debug.saidSlow
 	}),
 	/** force a capture path for a measurement ('worker' | 'canvas') @param {'worker'|'canvas'} p */
 	setPath(p) {
@@ -579,6 +607,11 @@ export const momentDebugApi = {
 		ring.clear();
 		meter.reset();
 		captureMeter.reset();
+	},
+	/** trip the guard as a slow device would (a suite) */
+	tripGuard() {
+		slow = true;
+		update();
 	},
 	/** clear the guard latch (a measurement run) */
 	resetGuard() {

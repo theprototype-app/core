@@ -36,7 +36,8 @@ setTimeout(() => {
 /** a promise that gives up after `ms` @param {Promise<any>} p @param {number} ms */
 
 h.run(async () => {
-	const browser = await h.launch();
+	// part 7: the Cinematic view needs WebGPU on the host page (the arguments cinematic-film-net launches with)
+	const browser = await h.launch({ args: h.GPU_ARGS });
 	// debugCinematicSoftware: the slot's software adapter may start Cinematic (part 7); it changes nothing before that
 	const A = await h.setupPage(browser, 'host', { storage: { debugCinematicSoftware: '1' } });
 	let changed = 0;

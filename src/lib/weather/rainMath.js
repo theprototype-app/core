@@ -16,6 +16,9 @@ export function approach(a, b, dt, seconds) {
 	return b + ((a - b) * (Math.exp((-3 * dt) / seconds) - end)) / (1 - end);
 }
 
+/** One step from `now` to `goal`, never past it. @param {number} now @param {number} goal @param {number} step */
+export const toward = (now, goal, step) => (goal > now ? Math.min(goal, now + step) : Math.max(goal, now - step));
+
 /** How wet the open ground is at `now` (session ms): the surface film and the standing water, each 0..1.
  * @param {Rain | null | undefined} rain @param {number} now @returns {[number, number]} */
 export function wetAt(rain, now) {

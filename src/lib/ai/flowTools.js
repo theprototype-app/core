@@ -1666,7 +1666,7 @@ export async function controlSimulationTool(args, ctx) {
 		const warnings = [...(unbuilt.length ? ['these joints are not in the simulation, because a side has no physics body: ' + unbuilt.join(', ')] : []), ...(inGroups ? [inGroups] : [])];
 		// an object someone else holds gets no body, so it stands still while the rest falls: name it
 		if (gaps.lockedOut.length)
-			warnings.push(heldNames + (gaps.lockedOut.length > 1 ? ' stay still: they are' : ' stays still: it is') + ' selected or being edited by someone else, so this run gives ' + (gaps.lockedOut.length > 1 ? 'them no bodies' : 'it no body') + '. Start again once they let go.');
+			warnings.push(heldNames + (gaps.lockedOut.length > 1 ? ' stay still: they are' : ' stays still: it is') + ' selected or being edited by someone else, so ' + (gaps.lockedOut.length > 1 ? 'they start' : 'it starts') + ' to move once they let go.');
 		// 107: say what starting did on its own — a person only gets a toast for the fallback, and nothing at all for
 		// a Spin that physics now overrides
 		const report = simStartReport();

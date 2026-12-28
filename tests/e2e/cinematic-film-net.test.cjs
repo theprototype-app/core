@@ -140,7 +140,8 @@ const armed = (/** @type {any} */ page) => page.waitForFunction(() => /** @type 
 
 h.run(async () => {
 	const browser = await h.launch({ args: h.GPU_ARGS });
-	const { page } = await h.setupPage(browser, 'A', { context: { viewport: { width: 900, height: 640 } }, storage: { debugCinematicSoftware: '1', 'moment:lastSeconds': '1' }, init: fault });
+	// reflections and global light off unless E2E_CINEMATIC_FULL_LIGHT=1: slot Chromium (PC d3d11) cannot build them and turns Cinematic off with its plain reason (as cinematic-shadows); the installed-Chrome Cinematic pass runs with full light
+	const { page } = await h.setupPage(browser, 'A', { context: { viewport: { width: 900, height: 640 } }, storage: { debugCinematicSoftware: '1', 'moment:lastSeconds': '1', ...(process.env.E2E_CINEMATIC_FULL_LIGHT ? {} : { cinematicView: JSON.stringify({ reflections: 'off', globalLight: 'off' }) }) }, init: fault });
 	const debug = () => page.evaluate(async () => (await /** @type {any} */ (window).__tp.test.v1.cinematicState.cinematicView()).cinematicDebug());
 	await page.evaluate(async () => {
 		const S = /** @type {any} */ (window).__tp.test.v1;

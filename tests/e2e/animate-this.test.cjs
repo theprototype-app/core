@@ -108,7 +108,13 @@ h.run(async () => {
 	// ---------- 1  one axis of Rotation ----------
 	const rotRow = P.locator('.pr', { has: P.locator('#inspector-rotation') });
 	await rclick(rotRow.locator('.dn-wrap').nth(1));
-	h.check(await menuItem(P, 'Animate this').isVisible().catch(() => false), '1.0 the Rotation Y box menu offers "Animate this"');
+	// the menu is asked for right after the click: on a loaded machine it opens some frames later (1.1 then picks the
+	// very item, so an instant look was red while the item was there), so the row waits for it
+	const offered = await menuItem(P, 'Animate this')
+		.waitFor({ state: 'visible', timeout: 5000 })
+		.then(() => true)
+		.catch(() => false);
+	h.check(offered, '1.0 the Rotation Y box menu offers "Animate this"');
 	await pick(P, 'Animate this');
 	let tr = await tracksOf(P, box);
 	h.check(JSON.stringify(Object.keys(tr)) === '["rot.y"]', '1.1 only Y is keyed: ' + JSON.stringify(tr));
@@ -168,7 +174,11 @@ h.run(async () => {
 	await P.evaluate((ids) => window.__tp.test.v1.objectActions.applySelectionSet(ids, true), [box, other]);
 	await P.waitForTimeout(600);
 	await rclick(P.locator('.pr', { has: P.locator('#inspector-position') }).locator('.pr-label'));
-	h.check(await menuItem(P, 'Copy vector').isVisible().catch(() => false), '4.0 premise: the field menu opened on the set');
+	const opened = await menuItem(P, 'Copy vector')
+		.waitFor({ state: 'visible', timeout: 5000 })
+		.then(() => true)
+		.catch(() => false);
+	h.check(opened, '4.0 premise: the field menu opened on the set');
 	h.check(!(await menuItem(P, 'Animate this').isVisible().catch(() => false)), '4.1 two selected: no "Animate this"');
 	await closeMenu(P);
 	await select(P, box);

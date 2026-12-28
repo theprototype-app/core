@@ -15,7 +15,8 @@
 // the difference: a reply the target lacks becomes a tombstone now, a reply the target has
 // that is currently gone comes back now — newer than anything a peer holds, so it wins.
 import { get } from 'svelte/store';
-import { registerHistoryKind, recordEntry } from './history';
+import { recordEntry } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { annotations, setAnnotation, deleteAnnotation } from './annotationsHandler';
 import { restampReplies, changedReplyIds } from './noteReplies';
 

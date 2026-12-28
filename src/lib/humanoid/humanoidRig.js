@@ -23,7 +23,8 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../../stores/sceneStore';
 import { peers, showToast } from '../../stores/appStore';
-import { registerHistoryKind, recordEntry, beginHistoryBatch, endHistoryBatch } from '../history';
+import { recordEntry, beginHistoryBatch, endHistoryBatch } from '../history';
+import { registerHistoryKind } from '../historyKinds';
 import {
 	restRowsOf,
 	restPoseOf,

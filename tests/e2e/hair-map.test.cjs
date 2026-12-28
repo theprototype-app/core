@@ -13,6 +13,8 @@ const PARTS = process.env.PARTS?.split(',') ?? null;
 const part = (n) => !PARTS || PARTS.includes(String(n));
 const PINK = '#ff2090';
 const BLUE = '#1060ff';
+/** a new object's colour comes from its random id, and hair with no colour of its own takes after it: a steel blue head read as blue hair, one run in eight. */
+const SKIN = process.env.SKIN ?? '#f2cc8f';
 
 /** the record's map on this screen */
 const mapOf = (page) =>
@@ -83,18 +85,19 @@ h.run(async () => {
 	const shaderErrors = [];
 	const listen = (p) => p.page.on('console', (m) => /Shader Error|VALIDATE_STATUS|ERROR: 0:/i.test(m.text()) && shaderErrors.push(m.text().slice(0, 600)));
 	[A, B].forEach(listen);
-	await A.page.evaluate(() => {
+	await A.page.evaluate((skin) => {
 		const s = window.__tp.test.v1;
 		s.commandsHandler.sceneCommand('/create sphere');
 		let o;
 		s.selectedObject.subscribe((x) => (o = x))();
 		o.name = 'test-head';
+		o.material.color.set(skin);
 		window.__id = o.uuid;
 		s.selectedObjects?.set?.([]);
 		o.position.set(0, 1.6, 0);
 		o.updateMatrixWorld(true);
 		s.hairActions.setObjectHair(o.uuid, { style: 'long' });
-	});
+	}, SKIN);
 	await h.connect(A, B, 1000);
 	for (const p of [A, B]) await h.eventually(() => seen(p.page), (x) => x.strands, `premise: ${p === A ? 'A' : 'B'} draws the strands`, 60000);
 	const plain = await seen(A.page);

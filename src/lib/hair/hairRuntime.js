@@ -18,8 +18,8 @@ import { HAIR_DECL, HAIR_VERTEX, hairFragment } from './hairShader.js';
 import { furOf, paintedCoat } from '../fur/furCore.js';
 import { bareParts } from '../fur/furParts.js';
 import { drawNape, napePicture } from './hairNape.js';
-import { LONGEST, growHair, another, strandKey, headFrame, HEADS } from './hairStrands.js';
-import { cutOf, POINTS } from './strandsCore.js';
+import { LONGEST, growHair, another, strandKey, headFrame, HEADS, paleness } from './hairStrands.js';
+import { curledAt, cutOf, POINTS } from './strandsCore.js';
 import { strandsLine } from './hairCore.js';
 
 const ID = 'hair';
@@ -38,6 +38,7 @@ function byHand(u, holder, h) {
 	if (h.map) hands ??= import('./hairMapLook.js').then((m) => ((hands = m), arraysChanged()), () => (hands = null));
 	const look = hands?.mapLook?.(holder, h.map);
 	u.hrMap.value = look?.texture ?? NO_MAP;
+	u.hrMapAt.has = !!h.map; // (hairMapShader.js wantsHand)
 	u.hrMapAt.value.set(look ? 1 : 0, look?.at ?? 0.5, u.hrMapAt.value.z);
 }
 /** a stroke is about to be drawn: its first dab waits for nothing */
@@ -101,7 +102,7 @@ function write(u, h) {
 	const cap = u.hrCap.value;
 	[cap.x, cap.y, cap.w] = [h.cover, h.comb === 'down' ? 0 : 1, h.length > 0 ? (h.comb === 'parted' ? 2 : h.comb === 'back' ? (cutOf(h) === 'crop' ? 1.35 : 1.25) : 1) : 0];
 	own.set(h.color ?? '#ffffff');
-	u.hrOwn.value.set(own.r, own.g, own.b, h.color ? 1 : 0);
+	u.hrOwn.value.set(own.r, own.g, own.b, h.color ? 1 + curledAt(h) * paleness(h.color) : 0); // (over 1: how far its scalp is that of wet blond curls, hairShader.js hrHoney)
 }
 
 /** A cloth or a rope: what hangs in the picture is a surface of its own (softbody/), so what grows on the mesh would stand where it hung at first.
@@ -142,6 +143,8 @@ export function scanHair(root) {
 					hrTint: { value: new THREE.Color() },
 					hrSpan: { value: new THREE.Vector2(1, 1) },
 					hrCap: { value: new THREE.Vector4(1, 0, 1, 0) },
+					hrFine: { value: 0 },
+					hrHangs: { value: new THREE.Vector3(0, 0, 0.6) },
 					hrOwn: { value: new THREE.Vector4() },
 					hrDown: { value: new THREE.Vector3(0, -1, 0) },
 					hrSide: { value: new THREE.Vector3(1, 0, 0) },

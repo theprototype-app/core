@@ -13,7 +13,8 @@ import {
 	fireAnimFinished as notifyClipFinished,
 	fireAnimMarker as notifyMarker
 } from './flowRuntime';
-import { recordEntry, registerRestMover, registerHistoryKind, registerHistoryMerge, sameJson } from './history';
+import { recordEntry, sameJson } from './history';
+import { registerHistoryKind, registerRestMover, registerHistoryMerge } from './historyKinds';
 import { retryUntilOpen } from './netBackoff.js';
 import { registerPosePark } from './parkHooks.js';
 import { setLatticeChannel, clearLatticeChannels, latticeChannelApplies, latticeChannelValue } from './lattice/latticeRuntime.js'; // 111 deform

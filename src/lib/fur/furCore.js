@@ -36,20 +36,51 @@ export const FUR_PRESETS = Object.freeze([
 	{ value: 'meadow', label: 'Tall grass', fur: { ...FUR_DEFAULTS, kind: 'grass', length: 0.4, density: 0.7, lie: 0.35, clump: 0.4, messy: 0.8, shine: 0.2, sway: 0.9, comb: 'up', color: '#46562a', tip: '#a89d5e' } }
 ]);
 
-/** @typedef {{ strands: number, blades: number, links: number, shells: number, coats: number, parts: number, full: number, layered: number, shadow: boolean, fringe: number, fine: number, least: number }} Level */
+/** @typedef {{ strands: number, blades: number, links: number, shells: number, coats: number, parts: number, full: number, layered: number, shadow: boolean, fringe: number, fine: number, least: number, deep: number }} Level */
 /** WHAT EACH LEVEL DRAWS. blades = of grass, on one ground | strands, links = ribbons on one coat and corners along each | shells = undercoat layers |
  * coats = how many animals grow one (the rest are painted) | parts = how many meshes in all | full = how many of them get all their strands; more share | layered = triangles the undercoat of all of them may draw; one past it has hairs alone | fringe = up to how many animals each have a soft edge (furFringe.js) | fine = so many times as many hairs, each that much thinner, for as few animals with a coat by body part. `off` = the painted coat alone. Measured in the fur study.
  * least = pixels a hair has to be long, or the coat is not drawn and the painted one does; from one and a half times that on it gets shorter and
- * thinner. A strong phone pays 8 to 14 ms of a frame for nine undercoat layers and the hairs, and still 8 to 10 for 16,000 hairs without
+ * thinner | deep = how dark it gets down in the coat, 1 = as in a closed one: few hairs shade nothing, and with dark roots each is a splinter on the skin. A strong phone pays 8 to 14 ms of a frame for nine undercoat layers and the hairs, and still 8 to 10 for 16,000 hairs without
  * layers. Three layers still look like nine; with none the skin shows.
  * @type {Readonly<Record<'off' | 'simple' | 'low' | 'mid' | 'high', Level>>} */
 export const FUR_LEVELS = Object.freeze({
-	off: { strands: 0, blades: 0, links: 0, shells: 0, coats: 0, parts: 0, full: 1, layered: 0, shadow: false, fringe: 0, fine: 1, least: 0 },
-	simple: { strands: 10000, blades: 20000, links: 2, shells: 0, coats: 1, parts: 8, full: 1, layered: 0, shadow: false, fringe: 0, fine: 1, least: 30 },
-	low: { strands: 20000, blades: 60000, links: 2, shells: 3, coats: 2, parts: 16, full: 1, layered: 1.5e6, shadow: false, fringe: 0, fine: 1, least: 16 },
-	mid: { strands: 80000, blades: 300000, links: 3, shells: 13, coats: 8, parts: 64, full: 8, layered: 6e6, shadow: true, fringe: 2, fine: 2.5, least: 0 },
-	high: { strands: 160000, blades: 500000, links: 4, shells: 18, coats: 8, parts: 64, full: 4, layered: 9e6, shadow: true, fringe: 2, fine: 2.5, least: 0 }
+	off: { strands: 0, blades: 0, links: 0, shells: 0, coats: 0, parts: 0, full: 1, layered: 0, shadow: false, fringe: 0, fine: 1, least: 0, deep: 1 },
+	simple: { strands: 10000, blades: 20000, links: 2, shells: 0, coats: 1, parts: 8, full: 1, layered: 0, shadow: false, fringe: 0, fine: 1, least: 30, deep: 0.3 },
+	low: { strands: 20000, blades: 60000, links: 2, shells: 3, coats: 2, parts: 16, full: 1, layered: 1.5e6, shadow: false, fringe: 0, fine: 1, least: 16, deep: 0.45 },
+	mid: { strands: 80000, blades: 300000, links: 3, shells: 13, coats: 8, parts: 64, full: 8, layered: 6e6, shadow: true, fringe: 2, fine: 2.5, least: 0, deep: 1 },
+	high: { strands: 160000, blades: 500000, links: 4, shells: 18, coats: 8, parts: 64, full: 4, layered: 9e6, shadow: true, fringe: 2, fine: 2.5, least: 0, deep: 1 }
 });
+/** A coat on its way to the painted one, on a small device: how long its hairs still are, how many of them, how dark it gets between them. All
+ * nothing = the painted coat alone. The hairs take the colour of the skin before they get few, so neither they nor the step to none shows.
+ * @param {number} pixels a whole hair is long @param {Pick<Level, 'least' | 'deep'>} l @returns {{ long: number, many: number, deep: number }} */
+export function furAway(pixels, l) {
+	if (!l.least) return { long: 1, many: 1, deep: l.deep };
+	const long = Math.min(1, (pixels / l.least - 1) * 2);
+	if (!(long >= SPARSE)) return { long: 0, many: 0, deep: 0 };
+	return { long, many: Math.sqrt(long), deep: l.deep * ((long - SPARSE) / (1 - SPARSE)) };
+}
+/** shorter than this the few hairs left are specks */
+const SPARSE = 0.25;
+/** What a layer of the undercoat covers on average, by its height 0..1: where its dots are finer than a pixel it is there whole or not at all
+ * (furShader.js SHELL_DOT, cinematic/furCover.js) @param {number} h */
+const covers = (h) => (h <= 0.55 ? 1 : 0) * (0.95 - 0.83 * h);
+/** From how many dots a pixel on that is so in every pixel. It begins at 0.8; a stretched skin has fewer than one thinks */
+const FINE = 1.2;
+/** Which layers of an undercoat one can see: `count` of them, the first at height `first`, the next ones `step` further. Near, all of them. Where the dots are finer
+ * than a pixel, only the highest that covers more than half is seen: those above draw nothing, those below lie under it. It stays at ITS height, or the coat would get
+ * darker and lighter as one walks away: how light it is goes by the height. Of those below there are two a pixel and never under four in all: with fewer a small animal gets darker at its edges.
+ * The highest is drawn last: far away short fur lies closer than the depth of the picture can tell, and the last one wins.
+ * @param {number} dots cells of the pattern a pixel, at least @param {number} pixels how high the undercoat is @param {number} most @param {number} had the count before
+ * @returns {{ count: number, first: number, step: number }} */
+export function layersSeen(dots, pixels, most, had) {
+	let top = most;
+	while (top > 1 && !(covers(top / most) > 0.5)) top--;
+	if (!(dots >= FINE)) return { count: most, first: 1 / most, step: 1 / most };
+	const least = Math.min(4, top);
+	const want = Math.min(top, Math.max(least, (2 * pixels * top) / most));
+	const count = had <= top && had >= least && Math.abs(want - had) < 0.75 ? had : Math.round(want);
+	return { count, first: top / most / count, step: top / most / count };
+}
 /** WHERE EACH DEVICE STARTS. pc: mid, timed on a fast desktop card with one animal (1.2 to 1.6 ms a frame, 0.8 without fur)
  * and with eight (5.8, 3.4 without). A weaker one is not timed: furGovernor steps it down. */
 export const FUR_START = Object.freeze({ pc: 'mid', phone: 'low', phoneSimple: 'simple', quest: 'off' });

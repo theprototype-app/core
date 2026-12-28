@@ -25,7 +25,7 @@ function meshesOf(o) {
 }
 
 /** the hair look's own numbers: agent key -> record key */
-const HAIR_KEYS = /** @type {const} */ ({ hairShine: 'shine', hairSpread: 'spread', hairStrands: 'strands', hairVariation: 'variation', hairSoft: 'soft', hairClump: 'clump', hairAlong: 'along', hairTint: 'tint', hairLength: 'length', hairDensity: 'density', hairCurl: 'curl', hairHold: 'hold', hairVolume: 'volume', hairCover: 'cover', hairComb: 'comb', hairCollides: 'collide', hairSway: 'sway', hairOver: 'over', hairSoaked: 'soaked', hairColor: 'color' });
+const HAIR_KEYS = /** @type {const} */ ({ hairShine: 'shine', hairSpread: 'spread', hairStrands: 'strands', hairVariation: 'variation', hairSoft: 'soft', hairClump: 'clump', hairAlong: 'along', hairTint: 'tint', hairLength: 'length', hairDensity: 'density', hairCurl: 'curl', hairHold: 'hold', hairVolume: 'volume', hairCover: 'cover', hairComb: 'comb', hairCollides: 'collide', hairSway: 'sway', hairOver: 'over', hairSoaked: 'soaked', hairSpring: 'spring', hairColor: 'color' });
 
 /** the fur's own numbers: agent key -> record key */
 const FUR_KEYS = /** @type {const} */ ({ furLength: 'length', furDensity: 'density', furLie: 'lie', furClump: 'clump', furMessy: 'messy', furVariation: 'variation', furShine: 'shine', furSway: 'sway', furComb: 'comb', furColor: 'color', furTip: 'tip', furRule: 'rule' });
@@ -92,7 +92,7 @@ registerArea({
 				{ key: 'hairTint', label: 'Second highlight colour', type: 'color', get: (x) => hairOf(x.userData?.hair)?.tint ?? '#ffffff' },
 				{ key: 'hairLength', label: 'Hair length', type: 'number', min: 0, max: 4, note: 'in heights of the object; 0 = no strands', get: (x) => hairOf(x.userData?.hair)?.length },
 				{ key: 'hairColor', label: 'Hair colour', type: 'color', note: 'long hair starts brown; without one hair has the material colour', get: (x) => hairOf(x.userData?.hair)?.color },
-				{ key: 'hairColours', label: 'Colours by hand', type: 'string', maxLength: 900, note: 'colour parts, over what is there: "tips #e6397c; inside #2f6fe0 60%; all #3a2417 #c49a55" = a part (all, roots, tips, inside, left, right, front), 1 to 3 colours root to tip, strength; "none" takes all off. Reads coloured or none', get: (x) => (hairOf(x.userData?.hair)?.map ? 'coloured' : 'none') },
+				{ key: 'hairColours', label: 'Colours by hand', type: 'string', maxLength: 900, note: 'colour parts, over what is there: "tips #e6397c; inside #2f6fe0 60%; all #3a2417 #c49a55" = a part (all, roots, regrowth, tips, inside, left, right, front), 1 to 3 colours root to tip, strength; "look mermaid" = a ready look instead (a wrong name lists them); "none" takes all off. Reads coloured or none', get: (x) => (hairOf(x.userData?.hair)?.map ? 'coloured' : 'none') },
 				{ key: 'hairDensity', label: 'Hair thickness', type: 'number', min: 0, max: 1, get: (x) => hairOf(x.userData?.hair)?.density },
 				{ key: 'hairCurl', label: 'Curl', type: 'number', min: 0, max: 1, get: (x) => hairOf(x.userData?.hair)?.curl },
 				{ key: 'hairHold', label: 'Hold', type: 'number', min: 0, max: 1, note: '0 limp, 1 stands up', get: (x) => hairOf(x.userData?.hair)?.hold },
@@ -102,7 +102,8 @@ registerArea({
 				{ key: 'hairCollides', label: 'Hair collides with', type: 'enum', options: [...HAIR_COLLIDE], note: 'chosen = the body and what the person picked in the Inspector', get: (x) => hairOf(x.userData?.hair)?.collide },
 				{ key: 'hairSway', label: 'Moves in the wind', type: 'number', min: 0, max: 1, note: '0 calm, 0.5 as it comes, 1 swings out with every gust', get: (x) => hairOf(x.userData?.hair)?.sway },
 				{ key: 'hairOver', label: 'Hair over the face and head', type: 'number', min: 0, max: 1, note: 'in wind: 0 a clear face, 1 locks wrap over', get: (x) => hairOf(x.userData?.hair)?.over },
-				{ key: 'hairSoaked', label: 'Wet hair, tidy to soaked', type: 'number', min: 0, max: 1, note: 'only shows on wet hair', get: (x) => hairOf(x.userData?.hair)?.soaked }
+				{ key: 'hairSoaked', label: 'Wet hair, tidy to soaked', type: 'number', min: 0, max: 1, note: 'only shows on wet hair', get: (x) => hairOf(x.userData?.hair)?.soaked },
+				{ key: 'hairSpring', label: 'Spring of curls', type: 'number', min: 0, max: 1, note: 'only curls: how much they bounce when the head stops', get: (x) => hairOf(x.userData?.hair)?.spring }
 			);
 		if (!o.isLight)
 			f.push(
@@ -147,9 +148,14 @@ registerArea({
 			}
 		}
 		if (patch.hairColours !== undefined && patch.hairColours !== 'coloured') {
-			const m = await hairColours(), { parts, error } = m.partsOf(String(patch.hairColours));
-			if (error) errors.push('object.hairColours: ' + error);
-			else if (!m.colourHair(o.uuid, parts)) errors.push('object.hairColours: it has no hair; set hair or hairStyle first');
+			const text = String(patch.hairColours), look = /^\s*look\b[\s:]*(.*)$/i.exec(text);
+			let wrong;
+			if (look) wrong = await (await import('$lib/hair/hairLooks.js')).wearNamed(o.uuid, look[1]);
+			else {
+				const m = await hairColours(), { parts, error } = m.partsOf(text);
+				wrong = error ?? (m.colourHair(o.uuid, parts) ? '' : 'it has no hair; set hair or hairStyle first');
+			}
+			if (wrong) errors.push('object.hairColours: ' + wrong);
 		}
 		if (patch.fur === 'none') setObjectFur(o.uuid, null);
 		else {

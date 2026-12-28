@@ -1,7 +1,7 @@
 // World sounds: what a thing sounds like (worldSound/surfaces.js), and the shapes that travel.
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { BEST, SURFACE_TYPES, SOUNDING, VERSIONS, cleanSoundSet, surfaceInWords, surfaceOf, surfaceOfColor, tagOf, versionOf } from '../../src/lib/worldSound/surfaces.js';
+import { BEST, SURFACE_TYPES, SOUNDING, VERSIONS, cleanSoundSet, surfaceInWords, surfaceOf, surfaceOfColor, tagOf, versionOf, versionsOf } from '../../src/lib/worldSound/surfaces.js';
 import { EVEN, EVEN_OF, buildWorldSound } from '../../src/lib/worldSound/kit.js';
 import { TAKES, packOf } from '../../src/lib/worldSound/takes.js';
 import { PLAIN, stepHeard, tuned } from '../../src/lib/worldSound/tuned.js';
@@ -37,10 +37,12 @@ describe('Auto', () => {
 		expect(surfaceInWords('OakCrate_02')).toBe('wood');
 		expect(surfaceInWords('stone-floor')).toBe('stone');
 		expect(surfaceInWords('Swimming pool')).toBe('water');
-		for (const no of ['Cube.001', 'Candle', 'Pineapple', 'Rocket', 'Tiny thing', 'Tina', '', null, 7]) expect(surfaceInWords(no)).toBe('');
+		for (const [name, want] of [['Beach sand', 'sand'], ['Desert terrain', 'sand'], ['Sandstone wall', 'stone'], ['Snow_ground', 'snow'], ['Muddy field', 'dirt'], ['Glass door', 'glass'], ['Metal window', 'metal'],
+			['Persian rug', 'fabric'], ['Sofa', 'fabric'], ['TractorTire_L', 'rubber'], ['Pebble path', 'gravel']]) expect(surfaceInWords(name), name).toBe(want);
+		for (const no of ['Glasses', 'Entire', 'Sandwich', 'Drug', 'Cube.001', 'Candle', 'Pineapple', 'Rocket', 'Tiny thing', 'Tina', '', null, 7]) expect(surfaceInWords(no)).toBe('');
 	});
 	it('reads the material preset before the name', () => {
-		for (const [label, want] of [['Wood', 'wood'], ['Metal', 'metal'], ['Stone', 'stone'], ['Water', 'water']]) {
+		for (const [label, want] of [['Wood', 'wood'], ['Metal', 'metal'], ['Stone', 'stone'], ['Water', 'water'], ['Glass', 'glass'], ['Rubber', 'rubber']]) {
 			expect(STARTER_PRESETS.some((p) => p.label === label)).toBe(true);
 			const o = box('Grass');
 			o.material.userData.materialPreset = label;
@@ -61,8 +63,12 @@ describe('Auto', () => {
 	});
 	it('a painted ground by its colour', () => {
 		expect(surfaceOfColor(0.3, 0.55, 0.2)).toBe('grass');
-		expect(surfaceOfColor(0.54, 0.42, 0.29)).toBe('gravel');
+		// the layers a new terrain has: earth, rock, sand
+		expect(surfaceOfColor(0.54, 0.42, 0.27)).toBe('dirt');
 		expect(surfaceOfColor(0.5, 0.5, 0.5)).toBe('stone');
+		expect(surfaceOfColor(0.85, 0.78, 0.56)).toBe('sand');
+		expect(surfaceOfColor(0.95, 0.96, 1)).toBe('snow');
+		expect(surfaceOfColor(0.9, 0.1, 0.1)).toBe('dirt');
 		const t = box('Terrain');
 		t.userData.terrain = {};
 		expect(surfaceOf(t, null, { point: { x: 0, y: 0, z: 0 }, groundAt: () => 'gravel' })).toBe('gravel');
@@ -70,11 +76,11 @@ describe('Auto', () => {
 	});
 });
 
-it('every surface has a level for every step and hit in all three versions, and a take where it needs one', () => {
+it('every surface has a level for every step and hit in each of its versions, and a take where it needs one', () => {
 	const kinds = ['walk', 'run', 'land', 'light', 'hard'];
 	expect(Object.keys(EVEN).sort()).toEqual([...SOUNDING].sort());
 	for (const s of SOUNDING)
-		for (const v of VERSIONS) {
+		for (const v of versionsOf(s)) {
 			const pack = packOf(s, v);
 			for (const k of kinds) expect(((pack && EVEN_OF[pack]?.[s]) || EVEN[s])[k]).toBeGreaterThan(0);
 			if (pack) for (const k of kinds) for (const n of [1, 2]) expect(TAKES[pack][s][k + '-' + n][1], `${pack} ${s} ${k}`).toBeGreaterThan(0.03);
@@ -90,16 +96,22 @@ it('every surface has a level for every step and hit in all three versions, and 
 
 describe('the version that plays', () => {
 	it('is the choice of the thing, then of the scene, then the best one', () => {
-		for (const s of SOUNDING) expect(VERSIONS).toContain(BEST[s]);
+		for (const s of SOUNDING) expect(versionsOf(s)).toContain(BEST[s]);
 		expect(versionOf('wood', '', undefined)).toBe(BEST.wood);
 		expect(versionOf('wood', '', { versions: { wood: 'recorded' } })).toBe('recorded');
+		// a version the surface does not have is no choice
+		expect(versionOf('sand', 'generated', undefined)).toBe(BEST.sand);
+		expect(versionOf('sand', 'generated', { versions: { sand: 'recorded' } })).toBe('recorded'); // only cleanSoundSet drops it
+		expect(packOf('sand', 'recorded')).toBe('');
+		expect(cleanSoundSet({ versions: { sand: 'generated', snow: 'recorded', wood: 'recorded' } })).toEqual({ versions: { wood: 'recorded' } });
+		expect(VERSIONS).toHaveLength(3);
 		expect(versionOf('wood', 'mixed', { versions: { wood: 'recorded' } })).toBe('mixed');
 	});
 	/** as much of Web Audio as the kit uses; every number set on a node is kept */
 	function studio() {
 		/** @type {any[]} */
 		const nodes = [];
-		const param = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} });
+		const param = () => ({ value: 0, setValueAtTime(/** @type {number} */ v) { this.value = v; }, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} });
 		const node = (/** @type {string} */ kind) => {
 			const n = { kind, gain: param(), frequency: param(), Q: param(), playbackRate: param(), detune: param(), connect: (/** @type {any} */ to) => to, start() {}, stop() {}, disconnect() {} };
 			nodes.push(n);

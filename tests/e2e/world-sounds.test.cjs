@@ -12,6 +12,7 @@
 const h = require('./helpers.cjs');
 const tp = (p, fn, arg) => p.page.evaluate(fn, arg);
 const FLOORS = ['grass', 'gravel', 'wood', 'stone', 'metal', 'water'];
+const EVERY = [...FLOORS, 'sand', 'snow', 'dirt', 'glass', 'fabric', 'rubber'];
 
 const init = () => {
 	const S = window.__tp.test.v1;
@@ -106,13 +107,13 @@ h.run(async () => {
 		for (const surface of floorsOf)
 			for (const [kind, strength] of [['walk'], ['run'], ['land'], ['hit', 0.1], ['hit', 1]]) for (let i = 0; i < 2; i++) out.push({ surface, kind, strength, ...(await m.renderWorldSound({ surface, kind, strength })) });
 		return out;
-	}, FLOORS);
+	}, EVERY);
 	const bad = rendered.filter((r) => !(r.rms > 0.0005) || !(r.onset < 0.02) || r.peak > 1);
-	h.check(rendered.length === 60 && !bad.length, `2.1 all six surfaces make every step and hit, within 20 ms, not clipped (${JSON.stringify(bad.slice(0, 4))})`);
+	h.check(rendered.length === 120 && !bad.length, `2.1 all twelve surfaces make every step and hit, within 20 ms, not clipped (${JSON.stringify(bad.slice(0, 4))})`);
 	const loud = (s, k, st) => Math.max(...rendered.filter((r) => r.surface === s && r.kind === k && r.strength === st).map((r) => r.rms));
-	h.check(FLOORS.every((s) => loud(s, 'hit', 1) > loud(s, 'hit', 0.1)), '2.2 a hard hit is louder than a light one on every surface');
+	h.check(EVERY.every((s) => loud(s, 'hit', 1) > loud(s, 'hit', 0.1)), '2.2 a hard hit is louder than a light one on every surface');
 	const ms = rendered.map((r) => r.ms).sort((a, b) => a - b);
-	console.log(`MEASURE build of one sound: median ${ms[30].toFixed(2)} ms, worst ${ms[59].toFixed(2)} ms (this machine)`);
+	console.log(`MEASURE build of one sound: median ${ms[60].toFixed(2)} ms, worst ${ms[119].toFixed(2)} ms (this machine)`);
 	h.check(takes.length === 1, `2.3 the takes were fetched once (${takes.length})`);
 
 	const t = await Promise.all([clock(A), clock(B)]);

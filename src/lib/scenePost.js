@@ -5,7 +5,8 @@ import { viewportOverrides } from './viewportOverrides';
 // L2: the 'look' history kind. Safe as a static import — history's own subtree is
 // three/stores/flowRuntime/editOverlays/meshBudget, and nothing in it reaches this
 // module, so the registerHistoryKind-in-the-body rule is not violated.
-import { registerHistoryKind, recordEntry } from './history';
+import { recordEntry } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08
 import { flashGuard } from './storm/flashGuard.js';
 import { reducedFlash } from './motion';

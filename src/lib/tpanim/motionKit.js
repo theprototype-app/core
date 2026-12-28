@@ -58,6 +58,22 @@ export async function motionRows(fresh = false) {
 	return { rows, categories };
 }
 
+/** @type {Promise<any> | null} */
+let small = null;
+/** every clip in one small file, for moving pictures (clipPreviews.js); a failed fetch is not remembered @returns {Promise<any>} */
+export function motionPreviews() {
+	small ??= fetchIndex(base() + 'previews.json')
+		.then((res) => {
+			if (!res.ok) throw new Error('the Motion pack pictures are unreachable (HTTP ' + res.status + ')');
+			return res.json();
+		})
+		.catch((err) => {
+			small = null;
+			throw err;
+		});
+	return small;
+}
+
 /** one clip's bytes from the pack, nothing written (a preview) @param {string} name @returns {Promise<ArrayBuffer>} */
 export async function motionBytes(name) {
 	const clip = (await motionClips()).find((c) => c.name === name);

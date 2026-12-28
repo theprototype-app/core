@@ -15,7 +15,8 @@
 // through the scene-assets manifest (registered below).
 
 import { writable, get } from 'svelte/store';
-import { registerHistoryKind, recordEntry } from './history';
+import { recordEntry } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { normalizeBakeRecord } from './bake/bakeRecord.js'; // boot-diet-196: the boot half
 import { registerSceneEntrySource } from './sceneAssets';
 import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08

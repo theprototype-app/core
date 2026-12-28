@@ -9,7 +9,8 @@ import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08
 // transport VALUE NODES, flowRuntime must reach the clock through a registered seam
 // or a primed dynamic import, never a static edge, or the SSR prerender TDZ-crashes
 // on the registerHistoryKind call below (the TDZ cycle family, three times now).
-import { registerHistoryKind, recordEntry } from './history';
+import { recordEntry } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { audioTimeFor, sampleAudioClock, primeAudioClock } from './audioEngine';
 // 23-B3: the Transport value node (moduleNodeIO and flowStore are both leaves)
 import { registerModuleValueNode } from './moduleNodeIO';

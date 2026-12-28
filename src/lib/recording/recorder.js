@@ -18,6 +18,7 @@
 // Explorer item is a local library file like any other (private until shared).
 import * as THREE from 'three';
 import { frameCanvas, frameCount } from '../render/view.js'; // 100 C1: the Cinematic view's canvas when it draws
+import { firstPicture, CANNOT_FILM } from '../render/filmCheck.js';
 import { get } from 'svelte/store';
 import { globalCamera, globalRenderer, globalScene, objectsGroup, orbitControls, selectedObjects, isVRMode, isLocked, TControls, cameraClaim } from '../../stores/sceneStore';
 import { recordingState, recordingPrefs, IDLE_RECORDING, recordingDriver, setFrameHooks, setMomentTap, registerRecordingDriver, frameHooksNow, momentTapNow, setLiveTake, exportOwnsFrames } from './recordingStores.js';
@@ -61,6 +62,7 @@ export { recordingDriver, setFrameHooks, setMomentTap, registerRecordingDriver, 
  *   stream: MediaStream, track: any, manual: boolean, recorder: MediaRecorder, chunks: Blob[], mime: string, ext: string,
  *   phase: 'preparing' | 'recording' | 'finishing', t0: number, lastCapture: number, lastRenderFrame: number,
  *   frames: number, thumbnail: string | null, lastPublish: number, cancelled: boolean, stopAt: number,
+ *   check?: Promise<void> | null,
  *   restore: () => void, onStop: Promise<void>, prepFrames: number,
  *   sound: {dispose: () => void} | null, soundNote: string
  * }}
@@ -461,6 +463,11 @@ function sessionAfterRender() {
 	// capture at the requested rate; a 60 Hz display recording 30 fps takes every other frame
 	if (rendered && (now - s.lastCapture >= s.frameMs * 0.92 || last)) {
 		const dom = frameCanvas(renderer);
+		// the first picture is looked at once: read empty while the view is not = stop with words
+		if (!s.frames && !s.check) {
+			const empty = firstPicture(dom);
+			if (empty) s.check = empty.then((yes) => void (yes && session === s && abort(CANNOT_FILM)));
+		}
 		const crop = coverRect(dom.width, dom.height, s.out.w, s.out.h);
 		s.ctx.drawImage(dom, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, s.out.w, s.out.h);
 		if (s.prefs.captions) burnLiveCaptions?.(s.ctx, s.out.w, s.out.h);
@@ -519,6 +526,7 @@ async function finish() {
 		/* already inactive */
 	}
 	await s.onStop;
+	if (s.check) await s.check; // a film shorter than the look at its first picture: never saved empty
 	teardown();
 	if (s.cancelled) return;
 	try {

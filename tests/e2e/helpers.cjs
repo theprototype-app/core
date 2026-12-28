@@ -73,7 +73,9 @@ async function collectCoverage(page) {
 
 /** wrap `owner.close` so a context / browser closed by the suite itself still hands its pages' coverage in @param {any} owner @param {() => any[]} pages */
 function collectBeforeClose(owner, pages) {
-	if (owner.__coverageWrapped) return;
+	// a stand-in browser (play-replay's clocked(): only newContext) has no close to wrap; its pages hand their
+	// coverage in when their own context closes
+	if (owner.__coverageWrapped || typeof owner.close !== 'function') return;
 	owner.__coverageWrapped = true;
 	const close = owner.close.bind(owner);
 	owner.close = async (/** @type {any[]} */ ...args) => {

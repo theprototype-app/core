@@ -105,6 +105,10 @@ describe('the registry list', () => {
 });
 
 describe('formatMinor has a job', () => {
+	// by hand on purpose: every other test reads the constant, so this line is what makes a new save format a decision
+	test('this build writes formatMinor 9', () => {
+		expect(SESSION_FORMAT_MINOR).toBe(9);
+	});
 	test('payloadMinor: absent, junk and negative read as 0', () => {
 		expect(payloadMinor({})).toBe(0);
 		expect(payloadMinor({ formatMinor: 'x' })).toBe(0);

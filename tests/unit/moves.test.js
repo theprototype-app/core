@@ -39,7 +39,8 @@ describe('moveKind and moveLabel', () => {
 		expect(moveKind('Situp')).toBe('act');
 	});
 	it('makes a file name readable', () => {
-		expect(moveLabel('Jog_Fwd_Loop')).toBe('Jog fwd');
+		expect(moveLabel('Jog_Fwd_Loop')).toBe('Jog forward');
+		expect(moveLabel('Roll_RM')).toBe('Roll and travel');
 		expect(moveLabel('Walking_A')).toBe('Walking A');
 		expect(moveLabel('idle')).toBe('Idle');
 		expect(moveLabel('Loop')).toBe('Loop');

@@ -161,3 +161,35 @@ export function switchShadow(light, on) {
 		}
 	});
 }
+
+/**
+ * A light that is here already comes again from another person (their light panel, a shadow, an undo of either sends the
+ * whole light). It is written into the light that is here: a new object in its place would be another set of lights for
+ * the Cinematic view, and a shadow switched there would be a new light here instead of a switch.
+ * `next` gives its children away. The children `light` had are returned, out of the scene: whoever calls frees them.
+ * @param {any} light @param {any} next @returns {any[] | null} null: not the same kind of light, nothing was written
+ */
+export function takeLight(light, next) {
+	if (!light?.isLight || !next?.isLight || light.type !== next.type) return null;
+	const had = light.children.slice();
+	const come = next.children.slice();
+	next.remove(...come); // (some lights' copy() clones the children under new ids)
+	const { shadow, target } = light;
+	const on = next.castShadow;
+	next.castShadow = light.castShadow;
+	light.copy(next, false);
+	if (target) light.target = target;
+	if (shadow) {
+		light.shadow = shadow; // its map and what the pictures keep for it
+		for (const k of ['intensity', 'bias', 'normalBias', 'radius', 'blurSamples']) shadow[k] = next.shadow[k];
+		// a directional light's reach is its own (a point's and a spot's follow the light)
+		if (shadow.camera.isOrthographicCamera && next.shadow.camera.isOrthographicCamera) {
+			for (const k of ['left', 'right', 'top', 'bottom', 'near', 'far', 'zoom']) shadow.camera[k] = next.shadow.camera[k];
+			shadow.camera.updateProjectionMatrix();
+		}
+	}
+	switchShadow(light, on);
+	light.remove(...had);
+	if (come.length) light.add(...come);
+	return had;
+}

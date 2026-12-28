@@ -76,12 +76,11 @@ describe('the hold', () => {
 		expect(held).toBe(JSON.stringify(light.toJSON()));
 		expect(held).not.toMatch(/gate|"test"/);
 	});
-	it('a light somebody else in the session just made is held too, a scene that arrives is not', () => {
+	it('a light somebody else just made or brought back is held too, an announced scene is not', () => {
 		const src = readFileSync('src/lib/commandsHandler.svelte.js', 'utf8');
 		const fn = src.slice(src.indexOf('async function applyCreateObject'));
-		// only a `made` message (a fresh light), only where the object is new here, before it enters the scene
-		expect(fn).toMatch(/if \(object\.made === true && \/\*\* @type \{any\} \*\/ \(mesh\)\.isLight\) holdLight\(mesh\);\s+if \(group\) group\.add\(mesh\)\s+else sceneObjects\.add\(mesh\);/);
-		expect(fn.match(/holdLight\(/g)?.length).toBe(1);
+		// only where the object is new here, before it enters the scene
+		expect(fn).toMatch(/if \(object\.made === true \|\| !get\(loading\)\.length\) lightsReturn\(mesh\);\s+if \(group\) group\.add\(mesh\)\s+else sceneObjects\.add\(mesh\);/);
 	});
 	it('createLight holds every light it adds, before it enters the scene', () => {
 		const src = readFileSync('src/lib/geometries.svelte.js', 'utf8');

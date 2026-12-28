@@ -10,7 +10,7 @@ import { unlinkMaterial } from '$lib/materialSharing';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createGeometry, createLight, createGroup, sendCreated } from '$lib/geometries.svelte'
-import { holdLight, lightsLeave, switchShadow } from '$lib/render/lightSet.js'
+import { lightsLeave, lightsReturn, switchShadow, takeLight } from '$lib/render/lightSet.js'
 import { loadSoft, softNow } from '$lib/softbody/softProps.js'
 import { applyMap, switchMaterialType, setMaterialParam, applyMaterials, isMultiMaterial, serializeMeshWithGroups } from '$lib/materialsHandler'
 import { recordObjectPresence } from '$lib/history'
@@ -62,6 +62,7 @@ import { mergeRowMeta } from '$lib/peoplePresence' // uir-people: the optional s
 // 27-G (audit H6): removing an object frees NOTHING on the GPU. These free what only
 // the departing object was using, and never what the rest of the scene still holds.
 import { disposeTree, keepSet } from '$lib/disposeTree';
+import { cappedShadowSize } from '$lib/lightParams';
 import { safeStorage } from './safeStorage';
 // 26-A: the backlog is a reading the Statistics panel wants and sceneBudget cannot
 // reach — it REGISTERS rather than importing us, the registerDiagnosticsSection shape.
@@ -1454,7 +1455,17 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
     if (mesh.uuid === sceneObjects.uuid) throw refusedObject(from, 'names the objects group');
     markLatticesDirty(); // 111 deform: an arriving object may carry a lattice, bent on the first frame it is drawn
     let existing = override ? sceneObjects.getObjectByProperty('uuid', mesh.uuid) : null;
-    if (existing) {
+    const hadChildren = existing && takeLight(existing, mesh);
+    if (hadChildren) {
+        // a light that changed on the other side: written into the one that is here, no new set of lights
+        const size = cappedShadowSize(existing.userData.shadowMapSize ?? /** @type {any} */ (mesh).shadow?.mapSize.x);
+        if (existing.shadow && existing.shadow.mapSize.x !== size) {
+            existing.shadow.mapSize.set(size, size);
+            existing.shadow.map?.dispose();
+            existing.shadow.map = null;
+        }
+        for (const child of hadChildren) disposeTree(child, { keep: keepSet(sceneRoot(), child) });
+    } else if (existing) {
         // replace IN PLACE, under the same parent. The gizmo has to let go first or it
         // keeps steering an object that is no longer in the scene (deleteObject's rule).
         if (controls?.object?.uuid === existing.uuid) controls.detach();
@@ -1468,9 +1479,9 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
         // …and an override for something we never had falls through to here. It used to
         // read `overrideObject.parent` unconditionally and THROW on null.
         let group = sceneObjects.getObjectByProperty('uuid', groupuuid)
-        // light-add-freeze: a light another person or their AI just made (a `made` message, not a scene that arrives) is held
-        // out of the drawing here too until its programs exist
-        if (object.made === true && /** @type {any} */ (mesh).isLight) holdLight(mesh);
+        // light-add-freeze: a light another person or their AI just made, or brought back with an undo or redo (alone or in
+        // an object), is held out of the drawing here too until its programs exist. Not one of an announced scene
+        if (object.made === true || !get(loading).length) lightsReturn(mesh);
         if (group) group.add(mesh)
         else sceneObjects.add(mesh);
     }
@@ -1525,6 +1536,7 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
               existing.parent?.remove(existing);
               disposeTree(existing, { keep: keepExisting });
           }
+          if (!existing && !get(loading).length) lightsReturn(mesh);
           sceneObjects.add(mesh)
           markLatticesDirty(); // 111 deform
             if (groupuuid){

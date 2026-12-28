@@ -20,8 +20,14 @@ import { cappedShadowSize, contactShadowsWanted, contactShadowsMode, contactShad
 import { registerContactShadows } from './contactShadows.js';
 import { levelParams, cascadeReach, contactShadowsOn, contactResFor, cinematicShadowLevel, kernelRadiusFor } from './shadowLevelParams.js';
 
-/** shadow -> its authored radius, while a level overrides it */
+/** shadow -> its authored radius (`own`), while a level overrides it with `wrote`. Another number in it is a new authored
+ * one (the Inspector, an undo, another person's change written into the same light) @type {WeakMap<any, { own: number, wrote: number }>} */
 const radiusBack = new WeakMap();
+/** @param {any} shadow @returns {number} */
+const authoredRadius = (shadow) => {
+	const back = radiusBack.get(shadow);
+	return back && shadow.radius === back.wrote ? back.own : shadow.radius;
+};
 /** the rig sun -> its own DirectionalLightShadow, while Far gives it cascades */
 const cascadeBack = new WeakMap();
 /** the own shadow -> its mapSize as it was. WebGLLights caches shadow uniforms PER LIGHT: the directional branch
@@ -81,7 +87,7 @@ function guardToJSON() {
 	proto.toJSON = function () {
 		if (!radiusBack.has(this)) return original.call(this);
 		const live = this.radius;
-		this.radius = radiusBack.get(this);
+		this.radius = authoredRadius(this);
 		try {
 			return original.call(this);
 		} finally {
@@ -93,14 +99,14 @@ function guardToJSON() {
 /** @param {any} shadow @param {number} radius */
 function setRadius(shadow, radius) {
 	if (!shadow) return;
-	if (!radiusBack.has(shadow)) radiusBack.set(shadow, shadow.radius);
+	radiusBack.set(shadow, { own: authoredRadius(shadow), wrote: radius });
 	shadow.radius = radius;
 }
 
 /** @param {any} shadow */
 function restoreRadius(shadow) {
 	if (!shadow || !radiusBack.has(shadow)) return;
-	shadow.radius = radiusBack.get(shadow);
+	shadow.radius = authoredRadius(shadow);
 	radiusBack.delete(shadow);
 }
 

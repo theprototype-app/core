@@ -96,3 +96,27 @@ describe('106 Soft kernel in metres', () => {
 		expect(kernelRadiusFor(null, 3)).toBe(3);
 	});
 });
+
+describe('106 a softness set while a level draws a wider one', () => {
+	it('is what the light says from then on, also when the level ends', async () => {
+		const { applyShadowLevel } = await import('../../src/lib/shadows/shadowLevels.js');
+		const { objectsGroup } = await import('../../src/stores/sceneStore');
+		const THREE = await import('three');
+		const light = new THREE.PointLight();
+		light.castShadow = true;
+		light.shadow.radius = 1;
+		objectsGroup.set(new THREE.Group().add(light));
+		const level = (drawn) => applyShadowLevel({ sun: null, drawn, tier: 'phone', radius: 10 });
+		const said = () => light.toJSON().object.shadow?.radius ?? 1;
+		level('soft');
+		expect(light.shadow.radius).not.toBe(1); // premise
+		expect(said()).toBe(1);
+		light.shadow.radius = 7; // the Inspector, or another person's change
+		expect(said()).toBe(7);
+		level('soft'); // the level draws its own again
+		expect(light.shadow.radius).not.toBe(7);
+		expect(said()).toBe(7);
+		level('basic');
+		expect(light.shadow.radius).toBe(7);
+	});
+});

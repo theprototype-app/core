@@ -439,7 +439,7 @@ describe('long hair as lines', () => {
 		s.picture();
 		expect(s.picture()[1]).toBe(1);
 		const dots = s.scene.children.find((o) => o.name === 'hair-points');
-		const plain = dots.material.colorNode;
+		const plain = dots.material.customProgramCacheKey();
 		expect(s.lines.handJobs(s.camera, s.scene)).toHaveLength(0);
 		s.hair.mesh.strandUniforms.hsMapAt.value.x = 1;
 		s.renderer.depth = true;
@@ -454,10 +454,10 @@ describe('long hair as lines', () => {
 		const twin = s.renderer.compileAsync.mock.calls[0][0];
 		expect(twin).not.toBe(dots);
 		expect(dots.visible).toBe(false);
-		expect(dots.material.colorNode).toBe(plain);
+		expect(dots.material.customProgramCacheKey()).toBe(plain);
 		job.put();
-		expect(dots.material.colorNode).not.toBe(plain);
-		expect(dots.material.colorNode).toBe(twin.material.colorNode);
+		expect(dots.material.customProgramCacheKey()).not.toBe(plain);
+		expect(dots.material.handColours && twin.material.handColours).toBe(true);
 		expect(dots.material.customProgramCacheKey()).toBe(twin.material.customProgramCacheKey());
 		expect(s.lines.handJobs(s.camera, s.scene)).toHaveLength(0);
 		job.drop();

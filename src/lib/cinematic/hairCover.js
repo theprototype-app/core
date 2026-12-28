@@ -12,9 +12,8 @@ const CURL_DEPTH = 1;
 
 /** @param {{ W: any, T: any }} o three/webgpu, three/tsl @param {Record<string, { value: any }>} u hairStrands.js uniforms
  * @param {boolean} [lines] for hairLines.js: the middle of each hair and its true width, not a ribbon a pixel wide
- * @param {boolean} [colours] the program that reads colours by hand (hairMapShader.js wantsHand)
  * @returns {{ positionNode: any, normalNode: any, colorNode: any, roughnessNode: any, metalnessNode: any, aoNode: any, receivedShadowPositionNode: any, setupLightingModel: () => any, wide?: any }} */
-export function strandNodes({ W, T }, u, lines = false, colours = false) {
+export function strandNodes({ W, T }, u, lines = false) {
 	const {
 		Fn, uniform, attribute, textureLoad, varying, select, int, ivec2, float, vec2, vec3, mat3, mix, clamp, pow, exp, sin, cos, sqrt, abs, atan, dot, max, min,
 		smoothstep, step, log, floor, vec4, texture3D, normalView, fract, cross, length, normalize, positionGeometry, cameraPosition, cameraViewMatrix, instanceIndex, materialColor
@@ -92,10 +91,10 @@ export function strandNodes({ W, T }, u, lines = false, colours = false) {
 	const lights = u.hsLight.value.map((/** @type {any} */ v) => uniform(v));
 	const place4 = varying(vec4(0), 'vHairP'), place = place4.xyz;
 	// colours by hand (hairMapShader.js): worked out where a hair's root is, a corner at a time
-	// Only in the programs of heads that have some (`colours`): asked by a number, every head paid for it
-	const hand = colours ? vec4(tangent4.w, outward4.w, sizes.w, place4.w) : null;
+	// Only in the programs of heads that have some (byHand below): asked by a number, every head paid for it
+	const hand = vec4(tangent4.w, outward4.w, sizes.w, place4.w);
 	const [handAt, handOf] = [u.hsMapAt, u.hsMapOf].map((x) => uniform(x.value));
-	const ownColor = vec4(hand ? materialColor.rgb.mul(float(1).sub(hand.w)).add(hand.xyz) : materialColor.rgb, 1);
+	const ownColor = Fn((/** @type {any} */ builder) => vec4(byHand(builder) ? materialColor.rgb.mul(float(1).sub(hand.w)).add(hand.xyz) : materialColor.rgb, 1))();
 	/** hairs from here toward a direction in the eye's space @param {any} d */
 	const turned = (d) => countTurn.mul(vec4(d, 0).mul(cameraViewMatrix).xyz).toVar();
 	/** @param {any} g */
@@ -118,7 +117,7 @@ export function strandNodes({ W, T }, u, lines = false, colours = false) {
 	const first = fine.not().and(dot(lock, lock).lessThan(1e-12)).and(wet.greaterThan(0.3)); // the hair in the middle of its lock (hairShader.js `carry`)
 	const loose = rand.x.greaterThan(0.94).and(first.not());
 	const bed = rand.w.lessThan(0.3).and(edge.greaterThan(0.85)).and(first.not());
-	const positionNode = Fn(() => {
+	const positionNode = Fn((/** @type {any} */ builder) => {
 		const bedWay = select(rand.w.lessThan(0.3).and(blend.z.greaterThan(0.85)), 1.6, 1).toVar(); // the bed reaches further
 		const share = select(fine, vec2(0), blend.xy.mul(vec2(together(row(guide.y), bedWay), together(row(guide.z), bedWay)))).toVar();
 		const at = (/** @type {any} */ i) => cell(i, row(guide.x)).mul(float(1).sub(share.x).sub(share.y)).add(cell(i, row(guide.y)).mul(share.x)).add(cell(i, row(guide.z)).mul(share.y));
@@ -376,19 +375,19 @@ export function strandNodes({ W, T }, u, lines = false, colours = false) {
 		const over1 = dot(way1.mul(way1), mix(waysDown.xyz, waysUp.xyz, step(0, way1)));
 		under.mulAssign(float(1).sub(min(deep, 1).mul(smoothstep(mix(0.42, 0.3, dark), mix(0.9, 0.75, dark), inward)).mul(smoothstep(0.3, 3, over1).mul(0.55).add(0.35))).max(0.05));
 		under.assign(max(under, stray.mul(smoothstep(0.3, 0.7, t)).mul(0.75)));
-		if (colours) {
-			const byHand = vec4(0).toVar();
+		if (byHand(builder)) {
+			const own1 = vec4(0).toVar();
 			T.If(handAt.x.greaterThan(0.5), () => {
 				// hsHand: each hair has its own depth of colour, on short hair much more so
 				const brief = float(1).sub(smoothstep(0.4, 0.75, long.abs()));
 				const alongIt = clamp(shown.add(fract(rand.z.mul(5.3).add(rand.y.mul(2.9))).sub(0.5).mul(shown.mul(float(1).sub(shown)).mul(0.6).add(brief.mul(shown).mul(0.5)))), 0, 1).toVar();
-				byHand.assign(handNodes(T, u.hsMap, handOf.mul(vec4(cell(int(0), row(guide.x)).add(M.mul(root.add(select(fine, vec3(0), lock)))), 1)).xyz, select(fine.and(root4.w.lessThanEqual(0)), alongIt.mul(0.3), alongIt), handAt.z));
+				own1.assign(handNodes(T, u.hsMap, handOf.mul(vec4(cell(int(0), row(guide.x)).add(M.mul(root.add(select(fine, vec3(0), lock)))), 1)).xyz, select(fine.and(root4.w.lessThanEqual(0)), alongIt.mul(0.3), alongIt), handAt.z));
 				// hairMapShader.js hsHand: where it is thin some hairs take more of it, and cool colours differ more from hair to hair
-				byHand.mulAssign(float(1).sub(byHand.w).mul(fract(rand.x.mul(7.7).add(rand.z.mul(3.1))).sub(0.5)).mul(min(1, byHand.w.mul(4))).mul(1.4).add(1));
-				const most = max(byHand.y, byHand.z).toVar(), cool = clamp(most.sub(byHand.x).div(max(most, 1e-4)), 0, 1);
-				byHand.assign(vec4(byHand.xyz.mul(mix(float(1), T.exp2(rand.x.sub(0.5).mul(1.1).add(rand.y.sub(0.5).mul(0.9)).sub(0.35)), cool)), byHand.w));
+				own1.mulAssign(float(1).sub(own1.w).mul(fract(rand.x.mul(7.7).add(rand.z.mul(3.1))).sub(0.5)).mul(min(1, own1.w.mul(4))).mul(1.4).add(1));
+				const most = max(own1.y, own1.z).toVar(), cool = clamp(most.sub(own1.x).div(max(most, 1e-4)), 0, 1);
+				own1.assign(vec4(own1.xyz.mul(mix(float(1), T.exp2(rand.x.sub(0.5).mul(1.1).add(rand.y.sub(0.5).mul(0.9)).sub(0.35)), cool)), own1.w));
 			});
-			for (const [to, k] of [[tangent4, 'x'], [outward4, 'y'], [sizes, 'z'], [place4, 'w']]) to.w.assign(byHand[k]);
+			for (const [to, k] of [[tangent4, 'x'], [outward4, 'y'], [sizes, 'z'], [place4, 'w']]) to.w.assign(own1[k]);
 		}
 		place.assign(p);
 		p.addAssign(up.mul(width).mul(0.55).mul(float(1).sub(smoothstep(0.1, 0.4, t).mul(float(1).sub(stubble))))); // not half under the skin
@@ -648,9 +647,15 @@ export function softShadows(W, T) {
 	proto.softHair = true;
 }
 
+/** Does this program read colours by hand? Its material says so. What draws a head with another material (its shadow, the outline of what is selected) never does
+ * @param {any} builder */
+const byHand = (builder) => builder.material?.handColours === true;
+/** what makes a material read them @param {any} m @param {() => string} key its program's name without */
+export const withHand = (m, key) => Object.assign(m, { handColours: true, customProgramCacheKey: () => key() + '|hand' });
+
 /** A head's first colour by hand: its programs that read colours are made beside the drawing (cinematicView.js), and it is drawn without
- * them for that long. They are made for a stand-in: the same object with the same material but for what `over` says, so three finds them under the same key
- * when the head itself takes that over. @param {any} object @param {any} m its material @param {() => Record<string, any>} over
+ * them for that long. They are made for a stand-in: the same object with the same material but for that, so three finds them under the same key
+ * when the head itself changes over. @param {any} object @param {any} m its material @param {(m: any) => void} over what changes a material over
  * @param {{ here: () => boolean, put: () => void, make: (o: any) => Promise<any> }} o is it still the same head; it has them now; how they are made */
 export function handJob(object, m, over, { here, put, make }) {
 	/** @type {any} */
@@ -661,8 +666,9 @@ export function handJob(object, m, over, { here, put, make }) {
 		prepare() {
 			if (!here()) return Promise.resolve();
 			version = m.version;
-			twin = Object.assign(new m.constructor(), m, over());
+			twin = Object.assign(new m.constructor(), m);
 			delete twin._listeners; // (its own: it is thrown away alone)
+			over(twin);
 			const o = Object.create(object);
 			// no hair for hairInOnePiece (cinematicView.js): nobody waits for it, so it is made between the pictures, a little at a time
 			Object.assign(o, { material: twin, children: [], frustumCulled: false, visible: true, strandUniforms: null, onBeforeRender() {}, onAfterRender() {} });
@@ -672,7 +678,7 @@ export function handJob(object, m, over, { here, put, make }) {
 		stale: () => here() && version >= 0 && version !== m.version,
 		put() {
 			if (!here()) return;
-			Object.assign(m, over());
+			over(m);
 			m.needsUpdate = true;
 			put();
 		},
@@ -712,7 +718,7 @@ export function scalpLook(T, u, napeMap, handMap = null) {
 		const [cap, span] = [u.hrCap, u.hrSpan];
 		// the hair's own colour, or that by hand here (hairMapShader.js hrPaint)
 		const own4 = u.hrOwn.toVar(), hand = float(0).toVar();
-		if (handMap)
+		if (handMap && byHand(builder))
 			T.If(u.hrMapAt.x.greaterThan(0.5), () => {
 				const under = span.x.sub(at.y), down1 = under.div(span.y).toVar();
 				const round1 = atan(at.x, at.z.negate()).toVar(), streak = sin(round1.mul(113).add(sin(round1.mul(13)).mul(5))).mul(sin(down1.mul(38).add(sin(round1.mul(71)).mul(4)).add(sin(round1.mul(29)).mul(3)))).toVar();
@@ -784,9 +790,9 @@ export function scalpLook(T, u, napeMap, handMap = null) {
 		const tone = mean.mul(seen);
 		const stroke = clamp(thick(nearBy(0.6)).sub(mean).mul(mix(mix(1.7, 2.8, pallor), 1, wet)), mean.negate(), mean.mul(1.1)).mul(seen);
 		const toned = mix(dry.mul(pow(max(dot(own4.xyz, vec3(0.3, 0.59, 0.11)), 0.004), -0.35).mul(1.4)), hair.mul(2), wet);
-		const byHand = hand.mul(float(1).sub(wet)).mul(smoothstep(0.04, 0.2, dot(own4.xyz, vec3(0.3, 0.59, 0.11)))).toVar(); // hairShader.js: dark strokes in a bright colour by hand
-		const deepToned = mix(toned, min(toned, dry.mul(1.6)), close.mul(0.8)).mul(float(1).sub(byHand.mul(0.3)));
-		const under = max(mix(near, deepToned, tone).add(stroke.mul(mix(mix(dry.mul(mix(0.5, 1.9, pallor)), hair, wet), dry.mul(0.35), byHand).sub(near))), vec3(0));
+		const painted = hand.mul(float(1).sub(wet)).mul(smoothstep(0.04, 0.2, dot(own4.xyz, vec3(0.3, 0.59, 0.11)))).toVar(); // hairShader.js: dark strokes in a bright colour by hand
+		const deepToned = mix(toned, min(toned, dry.mul(1.6)), close.mul(0.8)).mul(float(1).sub(painted.mul(0.3)));
+		const under = max(mix(near, deepToned, tone).add(stroke.mul(mix(mix(dry.mul(mix(0.5, 1.9, pallor)), hair, wet), dry.mul(0.35), painted).sub(near))), vec3(0));
 		const way = at.z.div(span.y).toVar();
 		const bare = float(1).sub(smoothstep(0, sin(way.mul(53).add(sin(way.mul(21)).mul(2))).mul(0.045).add(0.135), far)).mul(clamp(at.z.div(cap.z).mul(1.5).add(0.75), 0, 1)).mul(smoothstep(0.11, 0.17, hairline)).mul(dryLine).mul(sin(way.mul(37)).mul(sin(way.mul(83).add(1))).mul(0.2).add(0.62));
 		const passes = pow(max(select(own4.w.greaterThan(0.5), own4.xyz, materialColor.rgb), vec3(0)), vec3(0.5)).toVar();

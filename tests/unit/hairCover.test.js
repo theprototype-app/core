@@ -78,8 +78,8 @@ describe('long hair in the Cinematic view', () => {
 		const kinds = [W.DirectionalLight, W.SpotLight, W.PointLight];
 		for (const lines of [false, true]) for (const colours of [false, true]) for (const many of [1, 8]) {
 			const h = grown();
-			const { wide, ...nodes } = strandNodes({ W, T }, h.mesh.strandUniforms, lines, colours);
-			Object.assign(h.mesh.material, nodes);
+			const { wide, ...nodes } = strandNodes({ W, T }, h.mesh.strandUniforms, lines);
+			Object.assign(h.mesh.material, nodes, { handColours: colours });
 			const lights = Array.from({ length: many }, (_, i) => new kinds[i % 3]());
 			const { vertex } = wgsl(h.mesh.material, h.mesh.geometry, lights, { fog: T.fog(T.color(0xffffff), T.rangeFogFactor(1, 9)), renderer: { getMRT: () => mrt, getRenderTarget: () => target } });
 			const values = vertex.match(/struct VaryingsStruct \{([\s\S]*?)\}/)[1].split('\n').filter((x) => x.includes('@location'));
@@ -243,12 +243,16 @@ describe('long hair in the Cinematic view', () => {
 		};
 		it('hair without any does not read them, hair with some does', () => {
 			const h = grown();
-			const text = (colours, lines) => {
-				const { wide, ...nodes } = strandNodes({ W, T }, h.mesh.strandUniforms, lines, colours);
-				return wgsl(Object.assign(new THREE.MeshStandardMaterial(), nodes), h.mesh.geometry);
-			};
 			for (const lines of [false, true]) {
-				const [plain, hand] = [text(false, lines), text(true, lines)];
+				const { wide, ...nodes } = strandNodes({ W, T }, h.mesh.strandUniforms, lines);
+				const text = (handColours) => wgsl(Object.assign(new THREE.MeshStandardMaterial(), nodes, { handColours }), h.mesh.geometry);
+				const [plain, hand, again] = [text(false), text(true), text(false)];
+				expect(again.vertex).toBe(plain.vertex); // one set of nodes, and neither program leaves anything in the other
+				expect(again.fragment).toBe(plain.fragment);
+				// its shadow and the outline of what is selected draw it with a material of their own: the same program before and after
+				const other = new W.MeshBasicNodeMaterial();
+				other.positionNode = nodes.positionNode;
+				expect(wgsl(other, h.mesh.geometry).vertex).not.toContain('2.51327');
 				expect(maps(hand.vertex)).toBe(maps(plain.vertex) + 1);
 				expect(plain.vertex).not.toContain('2.51327');
 				expect(hand.vertex).toContain('2.51327');
@@ -276,7 +280,7 @@ describe('long hair in the Cinematic view', () => {
 			scene.add(h.mesh, s.head);
 			const fx = view(scene);
 			fx.scan();
-			const before = [h.mesh, s.head].map((o) => ({ colour: o.material.colorNode, place: o.material.positionNode, version: o.material.version }));
+			const before = [h.mesh, s.head].map((o) => ({ key: o.material.customProgramCacheKey(), colour: o.material.colorNode, place: o.material.positionNode, version: o.material.version }));
 			h.mesh.strandUniforms.hsMapAt.value.x = s.raw.hrMapAt.value.x = 1;
 			fx.scan();
 			const made = [];
@@ -284,7 +288,7 @@ describe('long hair in the Cinematic view', () => {
 			expect(jobs).toHaveLength(2);
 			for (const j of jobs) await j.prepare();
 			[h.mesh, s.head].forEach((o, i) => {
-				expect(o.material.colorNode).toBe(before[i].colour);
+				expect(o.material.customProgramCacheKey()).toBe(before[i].key);
 				expect(o.material.version).toBe(before[i].version);
 			});
 			for (const j of jobs) j.put();
@@ -295,9 +299,11 @@ describe('long hair in the Cinematic view', () => {
 				expect(twin.material).not.toBe(o.material);
 				expect(key(twin.material)).toBe(key(o.material));
 			}
-			expect(h.mesh.material.castShadowPositionNode).toBe(before[0].place); // its shadow stays the one it has
-			expect(s.head.material.positionNode).toBe(before[1].place);
-			expect(s.head.material.scalpNodes().colorNode).toBe(s.head.material.colorNode);
+			[h.mesh, s.head].forEach((o, i) => {
+				expect(o.material.customProgramCacheKey()).not.toBe(before[i].key);
+				expect(o.material.positionNode).toBe(before[i].place); // its shadow and its outline keep the program they have
+				expect(o.material.colorNode).toBe(before[i].colour); // and what the rain laid over it stays
+			});
 			expect(wgsl(h.mesh.material, h.mesh.geometry).vertex).toContain('2.51327');
 			expect(wgsl(s.head.material, s.head.geometry).fragment).toContain('2.51327');
 			h.mesh.strandUniforms.hsMapAt.value.x = s.raw.hrMapAt.value.x = 0;
@@ -308,7 +314,7 @@ describe('long hair in the Cinematic view', () => {
 			for (const j of jobs) j.drop();
 			// and the standard view gets its material back
 			fx.undo();
-			for (const k of ['castShadowPositionNode', 'colorNode', 'positionNode']) expect(h.mesh.material[k]).toBeUndefined();
+			for (const k of ['handColours', 'colorNode', 'positionNode']) expect(h.mesh.material[k]).toBeUndefined();
 			h.dispose();
 		});
 		it('a head that goes, or gets wet, while they are made', async () => {

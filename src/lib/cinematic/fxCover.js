@@ -32,7 +32,7 @@
 // `scan()` runs every frame (a burst fires and lives for half a second; a once-a-second pass would miss it whole).
 import { fxCoverKind, DEFORM_COVERED } from './cinematicCore.js';
 import { deformSpecsOf } from '../vertexDeform.js';
-import { strandNodes, scalpLook, softShadows, handJob } from './hairCover.js';
+import { strandNodes, scalpLook, softShadows, handJob, withHand } from './hairCover.js';
 import { wantsHand } from '../hair/hairMapShader.js';
 import { furNodes } from './furCover.js';
 /** windCore.js GUST_RATES (rad/s), as the GLSL carries them: an import here would fetch the wind with every Cinematic view */
@@ -66,7 +66,7 @@ export function createFxCover(o) {
 
 	/** @type {Map<any, any>} source object -> its twin record */
 	const twins = new Map();
-	/** @type {Map<any, { mesh: any, sig: string, key: () => string, hand?: boolean, at?: any, colour?: any }>} deformer clone material -> its record (hand: its program reads colours by hand, colour: how it gets that one) */
+	/** @type {Map<any, { mesh: any, sig: string, key: () => string, hands?: any }>} deformer clone material -> its record (hands: colours by hand, handsOf) */
 	const deforms = new Map();
 	/** @type {Set<any>} source materials hidden while the view is on */
 	const hidden = new Set();
@@ -658,6 +658,15 @@ export function createFxCover(o) {
 		return null;
 	}
 
+	/** A head's colours by hand: does its program read them yet (one that has some from the start, one that had them keeps it), and how it comes to
+	 * @param {any} m @param {() => string} key its program's name without @param {any} at hrMapAt or hsMapAt @param {boolean} [had] */
+	function handsOf(m, key, at, had = false) {
+		const over = (/** @type {any} */ to) => void withHand(to, key);
+		const hands = { at, over, has: had || wantsHand(at), waits: () => !hands.has && wantsHand(at) };
+		if (hands.has) over(m);
+		return hands;
+	}
+
 	/** @param {any} mesh @param {any} m */
 	function coverDeform(mesh, m) {
 		const specs = deformSpecsOf(mesh);
@@ -672,49 +681,27 @@ export function createFxCover(o) {
 		const key = m.customProgramCacheKey;
 		const node = (m.positionNode = deformNode(specs));
 		const hair = specs.find((s) => s.kind === 'hair');
-		let hand = false;
-		/** @type {any} */
-		let colour = null;
-		const at = hair?.uniforms.hrMapAt;
-		if (hair) {
-			const { hrCap, hrBare, hrMap, hrMapAt, hrNapeMap } = hair.uniforms;
-			hand = !!hrMap && (!!rec?.hand || wantsHand(hrMapAt));
-			/** the head under long hair, in its colour and shade @param {boolean} colours */
-			const lookOf = (colours) => {
-				const nodes = scalpLook(T, bridgeAll(hair.uniforms), hrNapeMap.value, colours ? hrMap : null);
-				// its own water is in there: rain that comes later must not paint over it (wetCover.js). Under fur, or without strands, it may
-				return { nodes, scalpNodes: () => (hrCap.value.w >= 0.5 && hrBare.value < 0.5 ? nodes : null) };
-			};
-			const own = lookOf(hand);
-			Object.assign(m, own.nodes, { scalpNodes: own.scalpNodes });
-			if (hrMap && !hand) {
-				/** @type {any} */
-				let next = null;
-				colour = {
-					wants: () => wantsHand(hrMapAt),
-					over() {
-						next ??= lookOf(true);
-						/** @type {Record<string, any>} */
-						const o = { scalpNodes: next.scalpNodes, customProgramCacheKey: handKey };
-						for (const [k, v] of Object.entries(own.nodes)) if (m[k] === v) o[k] = next.nodes[k]; // (what the rain laid over it stays: wetCover.js)
-						return o;
-					}
-				};
-			}
-		}
-		const handKey = () => key.call(m) + '|node' + node.id + '|hand';
 		// a deformer's program key says only its kind, and the renderer shares a build (with the FIRST material's uniform
 		// nodes) between equal keys: two swaying objects were both drawn with the settings of one
-		m.customProgramCacheKey = hand ? handKey : () => key.call(m) + '|node' + node.id;
+		const named = (m.customProgramCacheKey = () => key.call(m) + '|node' + node.id);
+		/** @type {any} */
+		let hands = null;
+		if (hair) {
+			const look = scalpLook(T, bridgeAll(hair.uniforms), hair.uniforms.hrNapeMap.value, hair.uniforms.hrMap); // the head under long hair, in its colour and shade
+			const { hrCap, hrBare, hrMap, hrMapAt } = hair.uniforms;
+			// its own water is in there: rain that comes later must not paint over it (wetCover.js). Under fur, or without strands, it may
+			Object.assign(m, look, { scalpNodes: () => (hrCap.value.w >= 0.5 && hrBare.value < 0.5 ? look : null) });
+			if (hrMap) hands = handsOf(m, named, hrMapAt, rec?.hands?.has);
+		}
 		m.needsUpdate = true;
-		deforms.set(m, { mesh, sig, key, hand, at, colour });
+		deforms.set(m, { mesh, sig, key, hands });
 	}
 
 	/** @param {any} m */
 	function undoDeform(m) {
 		const rec = deforms.get(m);
 		if (rec) m.customProgramCacheKey = rec.key;
-		for (const k of ['positionNode', 'normalNode', 'colorNode', 'roughnessNode', 'metalnessNode', 'maskNode', 'aoNode', 'receivedShadowPositionNode', 'castShadowPositionNode', 'setupLightingModel', 'softShadow', 'scalpNodes']) delete m[k];
+		for (const k of ['positionNode', 'normalNode', 'colorNode', 'roughnessNode', 'metalnessNode', 'maskNode', 'aoNode', 'receivedShadowPositionNode', 'handColours', 'setupLightingModel', 'softShadow', 'scalpNodes']) delete m[k];
 		m.needsUpdate = true;
 		deforms.delete(m);
 	}
@@ -759,24 +746,11 @@ export function createFxCover(o) {
 					if (!deforms.has(m)) {
 						const key = m.customProgramCacheKey;
 						const d = m.defines ?? {};
-						const hand = kind === 'strands' && wantsHand(obj.strandUniforms.hsMapAt);
-						const nodes = kind === 'fur' ? furNodes({ T }, obj.furUniforms, obj.name === 'fur-shells', 'FUR_SKIN' in d, 'FUR_FIELD' in d, 'FUR_FACE' in d) : strandNodes({ W, T }, obj.strandUniforms, false, hand);
+						const nodes = kind === 'fur' ? furNodes({ T }, obj.furUniforms, obj.name === 'fur-shells', 'FUR_SKIN' in d, 'FUR_FIELD' in d, 'FUR_FACE' in d) : strandNodes({ W, T }, obj.strandUniforms);
 						Object.assign(m, nodes);
 						m.customProgramCacheKey = () => key.call(m) + '|node' + nodes.positionNode.id; // as in coverDeform: each head its own guides, each animal its own coat
 						m.needsUpdate = true;
-						/** @type {any} */
-						let next = null;
-						const colour = kind === 'fur' || hand ? null : {
-							wants: () => wantsHand(obj.strandUniforms.hsMapAt),
-							over() {
-								if (!next) {
-									const own = strandNodes({ W, T }, obj.strandUniforms, false, true);
-									next = { ...own, castShadowPositionNode: nodes.positionNode, customProgramCacheKey: () => key.call(m) + '|node' + own.positionNode.id }; // its shadow has no colour: it keeps the program it has
-								}
-								return next;
-							}
-						};
-						deforms.set(m, { mesh: obj, sig: kind, key, hand, colour });
+						deforms.set(m, { mesh: obj, sig: kind, key, hands: kind === 'fur' ? null : handsOf(m, m.customProgramCacheKey, obj.strandUniforms.hsMapAt) });
 					}
 					liveDeform.add(m);
 					return;
@@ -810,9 +784,10 @@ export function createFxCover(o) {
 	return {
 		scan,
 		/** the heads whose first colour came: what makes their programs (hairCover.js handJob) @param {(o: any) => Promise<any>} make */
-		handJobs: (make) => [...deforms].filter(([, rec]) => rec.colour?.wants()).map(([m, rec]) => handJob(rec.mesh, m, rec.colour.over, { here: () => deforms.get(m) === rec && !rec.hand, put: () => void ((rec.hand = true), (rec.colour = null)), make })),
+		handJobs: (make) =>
+			[...deforms].filter(([, rec]) => rec.hands?.waits()).map(([m, rec]) => handJob(rec.mesh, m, rec.hands.over, { here: () => deforms.get(m) === rec && !rec.hands.has, put: () => void (rec.hands.has = true), make })),
 		/** a head waits for its programs, or its record has colours whose picture is not there yet (hairRuntime.js byHand loads what reads them) */
-		handsComing: () => [...deforms.values()].some((rec) => rec.colour?.wants() || (rec.at?.has && rec.at.value.x < 0.5)),
+		handsComing: () => [...deforms.values()].some((rec) => rec.hands && (rec.hands.waits() || (rec.hands.at.has && rec.hands.at.value.x < 0.5))),
 		layer: FX_LAYER,
 		/** how many twins exist (the fx pass skips its render while there are none) */
 		get count() {

@@ -606,8 +606,7 @@ h.run(async () => {
 		// the first colour: plain until its programs are there, then all of it at once; no picture asks for one
 		made.length = 0;
 		const lateBefore = out.lateOnes.length;
-		const [ribbons, scalp] = [strands().material.colorNode, head.material.colorNode];
-		const node = () => [strands().material.colorNode !== ribbons, head.material.colorNode !== scalp];
+		const node = () => [!!strands().material.handColours, !!head.material.handColours];
 		await (await s.hairActions.hairColours()).colourHair(head.uuid, [{ region: 'all', colour: '#ff2f9e' }]);
 		const seen = [];
 		for (let i = 0; i < 500 && logged() === out.plain.swaps; i++) {
@@ -619,10 +618,9 @@ h.run(async () => {
 		out.first = { hand: count('hand'), late: count('late'), swaps: logged() - out.plain.swaps, pictures: seen.length, half: seen.filter((x) => x === 'true,false' || x === 'false,true').length, after: node().join() };
 		// they go: it keeps its programs
 		made.length = 0;
-		const kept = strands().material.colorNode;
 		await (await s.hairActions.hairColours()).colourHair(head.uuid, null);
 		await wait(1500);
-		out.gone = { made: made.length, kept: strands().material.colorNode === kept };
+		out.gone = { made: made.length, kept: !!strands().material.handColours };
 		// a scene that is loaded with colours has them from its first picture on
 		await (await s.hairActions.hairColours()).colourHair(head.uuid, [{ region: 'all', colour: '#ff2f9e' }]);
 		await wait(500);

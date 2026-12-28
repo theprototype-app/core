@@ -8,7 +8,7 @@
 // The ribbons stay for the shadow, for heads past MOST_HEADS, and wherever this cannot run.
 
 import { compileAsync } from '../render/compile.js';
-import { handJob } from './hairCover.js';
+import { handJob, withHand } from './hairCover.js';
 import { wantsHand } from '../hair/hairMapShader.js';
 import { sentAt } from '../hair/strandsCore.js';
 /** the points of the hairs are on a layer no camera of the app draws */
@@ -321,7 +321,7 @@ export function rectOf(at, radius, p, w, h) {
 	return x1 > x0 && y1 > y0 ? [x0, y0, x1 - x0, y1 - y0] : null;
 }
 
-/** @param {{ W: any, T: any, renderer: any, scene: any, strandNodes: (o: any, u: any, lines?: any, colours?: boolean) => any }} o */
+/** @param {{ W: any, T: any, renderer: any, scene: any, strandNodes: (o: any, u: any, lines?: any) => any }} o */
 export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 	const device = renderer.backend?.isWebGPUBackend ? renderer.backend.device : null;
 	/** coat -> what draws its points @type {Map<any, any>} */
@@ -384,17 +384,17 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 		for (const [name, a] of Object.entries(from.attributes)) if (name !== 'position') g.setAttribute(name, a);
 		g.boundingSphere = from.boundingSphere;
 		const mat = new W.MeshStandardNodeMaterial({ depthTest: false, depthWrite: false });
-		const key = mat.customProgramCacheKey.bind(mat);
-		/** what its material reads, without colours by hand or with @param {boolean} colours */
-		const lookOf = (colours) => {
-			const { wide, ...nodes } = strandNodes({ W, T }, coat.strandUniforms, true, colours);
-			return { ...nodes, mrtNode: T.mrt({ output: T.output, place: T.vec4(T.positionWorld, wide) }), customProgramCacheKey: () => key() + '|lines' + nodes.positionNode.id }; // each head reads its own guides
-		};
-		const hand = wantsHand(coat.strandUniforms.hsMapAt);
-		Object.assign(mat, lookOf(hand));
+		const { wide, ...nodes } = strandNodes({ W, T }, coat.strandUniforms, true);
+		Object.assign(mat, nodes);
 		const tall = Math.ceil((points * strands) / ATLAS);
 		const cell = T.int(T.instanceIndex).mul(points).add(T.int(T.positionGeometry.y.add(0.5)));
 		mat.vertexNode = T.vec4(T.float(cell.mod(ATLAS)).add(0.5).div(ATLAS / 2).sub(1), T.float(1).sub(T.float(cell.div(ATLAS)).add(0.5).div(tall / 2)), 0, 1);
+		mat.mrtNode = T.mrt({ output: T.output, place: T.vec4(T.positionWorld, wide) });
+		const key = mat.customProgramCacheKey.bind(mat);
+		const named = (mat.customProgramCacheKey = () => key() + '|lines' + nodes.positionNode.id); // each head reads its own guides
+		const over = (/** @type {any} */ m) => void withHand(m, named);
+		const hand = wantsHand(coat.strandUniforms.hsMapAt);
+		if (hand) over(mat);
 		const dots = new W.Points(g, mat);
 		dots.name = 'hair-points';
 		dots.userData.local = dots.userData.localOnly = true;
@@ -408,9 +408,7 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 		[atlas.textures[0].type, atlas.textures[1].type] = [W.HalfFloatType, W.FloatType];
 		scene.add(dots);
 		coat.linesComing = true; // (hairStrands.js: hair that takes another's place waits for them)
-		/** @type {any} */
-		let next = null;
-		heads.set(coat, { hand, colour: () => (next ??= lookOf(true)), ready: false, dots, mat, atlas, points, strands, numbers: device.createBuffer({ size: WORDS * 4, usage: 0x40 | 0x8 }) }); // UNIFORM | COPY_DST
+		heads.set(coat, { hand, over, ready: false, dots, mat, atlas, points, strands, numbers: device.createBuffer({ size: WORDS * 4, usage: 0x40 | 0x8 }) }); // UNIFORM | COPY_DST
 		return true;
 	}
 
@@ -523,7 +521,7 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 	function handJobs(camera, lit) {
 		if (failed || gone || !programs) return [];
 		return [...heads].filter(([coat, h]) => h.ready && wantsColour(coat, h)).map(([coat, head]) =>
-			handJob(head.dots, head.mat, head.colour, {
+			handJob(head.dots, head.mat, head.over, {
 				here: () => heads.get(coat) === head && !head.hand,
 				put: () => void (head.hand = true),
 				make(o) {

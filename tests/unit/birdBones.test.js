@@ -123,13 +123,6 @@ describe("a bird's skin", () => {
 		}
 		expect(Math.max(...shares(r, WING_L, /^Wing\w+L$/))).toBeGreaterThan(0.97);
 	});
-	it('the belly does not follow the leg: the drumstick comes out of the body as a tube', () => {
-		const lower = birdBones(BIRD).bones.filter((b) => b.ring);
-		expect(lower.map((b) => b.name)).toEqual(['LegLowerL', 'LegLowerR']);
-		// the body's own skin stays the body's (here the legs are pieces of their own; on one closed skin the ring does the same round the leg)
-		const leg = shares(r, 0, /^Leg/);
-		expect(Math.max(...leg)).toBeLessThan(0.02);
-	});
 	it('the body keeps its own skin: no wing bone on the belly, the tail fan follows the tail', () => {
 		const P = r.parts[0].attributes.position.array, wing = shares(r, 0, /^Wing/);
 		for (let v = 0; v < wing.length; v++) if (P[v * 3 + 1] < 0.2) expect(wing[v]).toBeLessThan(0.15); // the flank under the wing gives a little, the belly none

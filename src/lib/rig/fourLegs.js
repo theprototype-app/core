@@ -4,9 +4,8 @@
 // closed skin does not tear at the jaw, the ears and the tail. Works for any facing: forward is read from the points.
 
 /** @typedef {{at: number[], dir: number[], soft: number}} Limit   the bone fades in over `soft` behind the plane at `at`, facing `dir` */
-/** @typedef {{name: string, parent: string | null, head: number[], tail: number[], limits?: Limit[], wins?: number, ear?: boolean, tube?: number[], limb?: boolean, chain?: number, radius?: number, ring?: number[]}} BodyBone
- *   wins = takes its skin before the body's bones; tube = [full, none] in limb radiuses; limb = shares its root with the trunk by thickness;
- *   ring = [leg's, body's, length] in limb radiuses: the limb comes out of the body as a tube, the skin round that place stays the body's */
+/** @typedef {{name: string, parent: string | null, head: number[], tail: number[], limits?: Limit[], wins?: number, ear?: boolean, tube?: number[], limb?: boolean, chain?: number, radius?: number}} BodyBone
+ *   wins = takes its skin before the body's bones; tube = [full, none] in limb radiuses; limb = shares its root with the trunk by thickness */
 
 export const FOUR_LEG_POINTS = Object.freeze(['nose', 'skull', 'earBase', 'earTip', 'neckBase', 'shoulder', 'elbow', 'wrist', 'frontPaw', 'frontToe', 'hip', 'knee', 'hock', 'hindPaw', 'hindToe']);
 

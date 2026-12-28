@@ -238,41 +238,6 @@ export function bodyWeights(parts, bones, opts = {}) {
 		}
 		if (part[k]) { const f = part[k] / whole1; for (const v of body) for (let j = 0, a = v * B; j < B; j++) cur[a + j] += now[a + j] * f; }
 	}
-	// a leg with a `ring` comes out of the body as a tube (a bird's: its thigh lies inside the body). Round the place where it comes out the
-	// spreading leaves a wide band of belly that half follows the leg, a tent at every step. So there the share is set outright: within
-	// ring[0] of the bone (in the leg's own thicknesses) the skin is the leg's, beyond ring[1] the body's, and along the bone the leg takes
-	// over within ring[2] thicknesses below the place where the tube starts. The belly keeps its own shape; further down the leg nothing changes
-	for (const j of live) {
-		const rg = bones[j].limb ? bones[j].ring : null;
-		if (!rg) continue;
-		const own = [j];
-		for (let c = j; ;) { const p = bones.findIndex((b) => b.name === bones[c].parent); if (p < 0 || !bones[p].limb) break; own.push(p); c = p; }
-		for (let c = j; ;) { const k = bones.findIndex((b) => b.parent === bones[c].name && b.limb); if (k < 0) break; own.push(k); c = k; }
-		// where the tube starts: the highest place along the bone that has skin close round it
-		const ts = [];
-		for (const v of body) if (gate(v, j) > 0.5 && dist(v, j) / Math.max(EPS, thick(v, j)) < rg[0]) ts.push(along(v, j));
-		if (!ts.length) continue;
-		ts.sort((x, y) => x - y);
-		const t0 = ts[Math.floor(ts.length * 0.03)], long = Math.sqrt(seg[j].l2);
-		for (const v of body) {
-			const a = v * B, g = gate(v, j);
-			let L = 0, top = 0, all = 0;
-			for (const k of own) { L += cur[a + k]; top = Math.max(top, cur[a + k]); }
-			// not where another bone of the leg leads (the foot below the hock), and not above the leg's own limits
-			if (!g || (L > 1e-6 && cur[a + j] < top)) continue;
-			for (const k of live) all += cur[a + k];
-			if (!(all > 1e-6)) continue;
-			const th = Math.max(EPS, thick(v, j)), down = (along(v, j) - t0) * long / th, was = L / all;
-			const tube = Math.min(1, g * 1.5) * (1 - smooth((dist(v, j) / th - rg[0]) / (rg[1] - rg[0]))) * smooth(down / rg[2]);
-			// only where the leg leaves the body: 2.5 to 4 thicknesses further down it is as the spreading left it
-			const T = was + (tube - was) * (1 - smooth((down - 2.5) / 1.5));
-			if (L < 1e-6 && T < 1e-6) continue;
-			const rest = all - L;
-			if (L > 1e-6) for (const k of own) cur[a + k] *= T * all / L; else cur[a + j] = T * all;
-			if (rest > 1e-6) { for (const k of live) if (!own.includes(k)) cur[a + k] *= (1 - T) * all / rest; }
-			else if (T < 1) { let b = core[0], bd = Infinity; for (const k of core) { const d = dist(v, k) / Math.max(EPS, R[k]); if (d < bd) { bd = d; b = k; } } cur[a + b] += (1 - T) * all; }
-		}
-	}
 	const stiff = headStiff({ Q, cur, B, bones, points: body, lip });
 	// beside a leg the trunk keeps two bones, or five of about the same weight meet at the groin and four slots cannot hold them.
 	// Which two: the place on the spine (hips 0, spine 1, chest 2 ...) that the weights point to, shared by the bones on either side of it

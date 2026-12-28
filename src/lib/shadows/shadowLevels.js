@@ -20,8 +20,6 @@ import { cappedShadowSize, contactShadowsWanted, contactShadowsMode, contactShad
 import { registerContactShadows } from './contactShadows.js';
 import { levelParams, cascadeReach, contactShadowsOn, contactResFor, cinematicShadowLevel, kernelRadiusFor } from './shadowLevelParams.js';
 
-/** shadow -> its authored radius, while a level overrides it */
-const radiusBack = new WeakMap();
 /** the rig sun -> its own DirectionalLightShadow, while Far gives it cascades */
 const cascadeBack = new WeakMap();
 /** the own shadow -> its mapSize as it was. WebGLLights caches shadow uniforms PER LIGHT: the directional branch
@@ -71,37 +69,56 @@ function wire(reapply) {
 }
 
 let guarded = false;
-/** LightShadow.toJSON writes the AUTHORED radius while a level overrides it (the guard costs one WeakMap read). */
-function guardToJSON() {
+/**
+ * `shadow.authoredRadius` = the person's own softness, there only while a level draws another one. Whatever leaves the
+ * light takes the own value: toJSON writes it, and a copy starts from it (three's copy takes the drawn radius, so a
+ * duplicate, a prefab or an autosave would keep Soft's as its own).
+ */
+function guardShadow() {
 	if (guarded) return;
 	guarded = true;
 	// LightShadow is a real three export that @types/three leaves out
 	const proto = /** @type {any} */ (THREE).LightShadow.prototype;
-	const original = proto.toJSON;
+	const { toJSON, copy } = proto;
 	proto.toJSON = function () {
-		if (!radiusBack.has(this)) return original.call(this);
-		const live = this.radius;
-		this.radius = radiusBack.get(this);
-		try {
-			return original.call(this);
-		} finally {
-			this.radius = live;
-		}
+		const json = toJSON.call(this);
+		json.radius = this.authoredRadius ?? json.radius;
+		return json;
 	};
+	proto.copy = /** @this {any} @param {any} source */ function (source) {
+		copy.call(this, source);
+		delete this.authoredRadius;
+		if (source.authoredRadius !== undefined) {
+			this.radius = source.authoredRadius;
+			sweepSoon();
+		}
+		return this;
+	};
+}
+
+let sweepQueued = false;
+/** A copy put into the scene draws the level from its first frame, not from the next sweep a second later. */
+function sweepSoon() {
+	if (sweepQueued) return;
+	sweepQueued = true;
+	queueMicrotask(() => {
+		sweepQueued = false;
+		if (state.sweep) sweepAuthored();
+	});
 }
 
 /** @param {any} shadow @param {number} radius */
 function setRadius(shadow, radius) {
 	if (!shadow) return;
-	if (!radiusBack.has(shadow)) radiusBack.set(shadow, shadow.radius);
+	shadow.authoredRadius ??= shadow.radius;
 	shadow.radius = radius;
 }
 
 /** @param {any} shadow */
 function restoreRadius(shadow) {
-	if (!shadow || !radiusBack.has(shadow)) return;
-	shadow.radius = radiusBack.get(shadow);
-	radiusBack.delete(shadow);
+	if (shadow?.authoredRadius === undefined) return;
+	shadow.radius = shadow.authoredRadius;
+	delete shadow.authoredRadius;
 }
 
 /** mac-sun-creep: the cascades' depth moves in steps of this (m) */
@@ -281,7 +298,7 @@ export function applyShadowLevel({ sun, drawn: tierDrawn, tier, radius, asked, r
 		state.sun = null;
 		return;
 	}
-	guardToJSON();
+	guardShadow();
 	const p = levelParams(drawn);
 	if (sun) {
 		if (p.cascades) {

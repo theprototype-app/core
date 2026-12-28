@@ -4782,7 +4782,7 @@
 							onchange={(v) => setLights((light) => (light.shadow.bias = v), (light) => !!light.shadow)} />
 						<SliderRow label="Softness" min={0} max={10} step={0.1} decimals={1}
 							value={$selectedObject.shadow.radius}
-							mixed={lightMixed((l) => l.shadow?.radius)}
+							mixed={lightMixed((l) => l.shadow?.authoredRadius ?? l.shadow?.radius)}
 							onchange={(v) => setLights((light) => (light.shadow.radius = v), (light) => !!light.shadow)} />
 					{/if}
 					<InsToggle

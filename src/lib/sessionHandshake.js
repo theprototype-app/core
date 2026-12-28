@@ -18,7 +18,7 @@ import { mergeOnConnect, pendingConnectDecision, sessionHost } from './connectio
 import { waitForSceneName, modalClosed } from './peerApproval';
 import { embedRestore } from './embedHook.js';
 import { sendObjects, healObjectsTo } from './commandsHandler.svelte';
-import { healVerdict, ownChangedSince, missedFor, missedRow, missedWait, missedNext, missedWaiting, walkTree, MISSED_PARTS, MISSED_PARTS_GUEST } from './editStamps';
+import { healVerdict, ownChangedSince, missedFor, missedRow, missedWait, missedNext, missedWaiting, walkTree, noteGuestTold, missedStandInRow, MISSED_PARTS, MISSED_PARTS_GUEST, MISSED_LANDING_MS } from './editStamps';
 import { sessionNow } from './sessionClock';
 import { sendToPeer } from './wire/send.js';
 import { nameOf } from './lockControl';
@@ -105,8 +105,6 @@ export function registerWorldStatePush(fn) {
 	worldStatePush = fn;
 }
 
-/** what came in this long before our answer may still have been landing, so it was not in the answer */
-const LANDING_MS = 5000;
 /** no ask reaches further back: a link between two guests that comes back after an hour is not a join */
 const MISSED_MS = 180000;
 /** who got our objects: what each may have missed, from when on (editStamps.js missedRow) @type {Map<string, import('./editStamps').MissedRow>} */
@@ -114,9 +112,14 @@ const answered = new Map();
 /** @param {string} [peerId] nobody: we left the session */
 export const forgetAnswered = (peerId) => {
 	for (const [id, row] of answered) if (peerId === undefined || id === peerId) clearTimeout(row.timer);
-	if (peerId === undefined) answered.clear();
-	else answered.delete(peerId);
+	if (peerId === undefined) (answered.clear(), guestsTold.clear());
+	else (answered.delete(peerId), guestsTold.delete(peerId));
 };
+/** guests our host named before they were linked to us, and when (session time): one of them may ask us what it missed
+ * when the host has left (editStamps.js missedStandInRow) @type {Map<string, number>} */
+const guestsTold = new Map();
+/** @param {string} peerId our host's list of people names this guest, and it is not linked to us yet */
+export const noteGuestToldByHost = (peerId) => noteGuestTold(guestsTold, peerId, sessionNow());
 
 /**
  * WHAT A NEW GUEST MISSED OF A THIRD PERSON'S WORK (`getmissed`). It gets the scene from us alone, and its links to the
@@ -128,6 +131,10 @@ export const forgetAnswered = (peerId) => {
  * the guest says it holds newer (`known`). What that person REMOVED since is told as well: the removal may have
  * reached the guest before our copy did. Only a guest we gave our objects to is answered (`answered`), and nobody
  * while our question about them is open; how much one guest gets: editStamps.js missedFor.
+ * THE HOST LEFT IN THAT GAP: the guest asks one person who is still there. We answer a guest we gave nothing to only
+ * when our own host named it to us shortly before (guestsTold), from that time on, as a page that is not its host
+ * (fewer parts: each counts as an edit of ours there). Asked about OUR work (the guest heard nothing of it before its
+ * link to us worked), we send what we changed ourselves.
  * `again`: objects whose replace the guest could not take (held there when it landed, wire/handshake.js missedRefused):
  * they go once more, whoever of the people we answered about changed them; so many times per guest. Answers are
  * marked `missed`, so the guest's lock gate tells them from an edit of ours.
@@ -136,7 +143,11 @@ export const forgetAnswered = (peerId) => {
  * @returns {number} how many objects were sent
  */
 export function sendMissed(conn, from, known, again) {
-	const row = answered.get(conn.peer);
+	let row = answered.get(conn.peer);
+	if (!row) {
+		row = missedStandInRow(guestsTold, conn.peer, sessionNow()) ?? undefined;
+		if (row) answered.set(conn.peer, row);
+	}
 	if (!row || from === conn.peer || gateHolds(conn.peer)) return 0;
 	row.conn = conn;
 	missedWait(row, from, known, again, performance.now());
@@ -178,13 +189,14 @@ function missedAnswer(conn, row, from, known, again) {
 	// the scene is read once, for everybody this ask is about
 	const tree = walkTree(get(objectsGroup)?.children ?? []);
 	let n = 0;
-	for (const who of once ? [...row.sent.keys()] : [from]) n += missedFor(row, who, tree, Math.max(row.since, sessionNow() - MISSED_MS), {
+	// (in the host's place, asked about ourselves: our own changes carry no name)
+	for (const who of once ? [...row.sent.keys()] : [row.standIn && from === me ? '' : from]) n += missedFor(row, who, tree, Math.max(row.since, sessionNow() - MISSED_MS), {
 		asker: conn.peer,
 		known,
 		again: once,
 		ok: (ids) => !ids.some((id) => held.has(id)),
 		// a guest takes any number of new objects from its host; from a page that is no longer the host only so many
-		max: get(sessionHost) && get(sessionHost) !== me ? MISSED_PARTS_GUEST : MISSED_PARTS,
+		max: row.standIn || (get(sessionHost) && get(sessionHost) !== me) ? MISSED_PARTS_GUEST : MISSED_PARTS,
 		send: (uuids) => healObjectsTo(conn, uuids, { missed: true }),
 		tell: (uuid) => void sendToPeer(conn, { type: 'delete', uuid, peerId: me })
 	});
@@ -208,7 +220,7 @@ function replyTo(kind, sender, opts = {}) {
 			/* a look that failed to send must never cost the objects */
 		}
 		clearTimeout(answered.get(sender)?.timer);
-		answered.set(sender, missedRow(sessionNow() - LANDING_MS));
+		answered.set(sender, missedRow(sessionNow() - MISSED_LANDING_MS));
 		sendObjectsTo(sender, undefined, opts);
 	} else replyNodes(sender);
 }

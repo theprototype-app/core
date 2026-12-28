@@ -104,7 +104,7 @@ import { applyRemoteTpchat, applyRemoteTpchatDelete, applyRemoteTpchats, applyRe
 import { receiveKitMessage } from '$lib/kit/runtime.js';
 import { receiveBehaviourMessage } from '$lib/behaviours/load.js';
 import { applyRemoteTriggers, sendTriggers } from '$lib/triggerSync';
-import { applySessionProposal, applySessionAnswer, deferUntilShareChoice, localSceneCount, noteSceneClearedBy, sendMissed } from '$lib/sessions';
+import { applySessionProposal, applySessionAnswer, deferUntilShareChoice, localSceneCount, noteSceneClearedBy, sendMissed, noteGuestToldByHost } from '$lib/sessions';
 import { applyRemoteGeometry } from '$lib/geometryEdit';
 import { applyObjectFile, dropAnimatedImport, forgetArriving, hangOnModel } from '$lib/animatedImports';
 import { applyRemoteBehavior } from '$lib/packBehavior';
@@ -701,6 +701,9 @@ export const APPLY = {
 		});
 		const before = new Set(/** @type {any[]} */ (get(userdata)).map((u) => u[0]));
 		const taken = self.removedPeers.size ? rows.filter((/** @type {any} */ e) => !self.removedPeers.has(e?.[0])) : rows;
+		// our host names a guest who is not linked to us yet: if the host leaves while that guest is still joining, it
+		// asks us what it missed (sessionHandshake.js sendMissed)
+		if (get(sessionHost) === conn.peer) for (const e of taken) if (typeof e?.[0] === 'string' && e[0] !== self.peer.id && !self.openedPeers.has(e[0])) noteGuestToldByHost(e[0]);
 		// agentchat-via-host: was this peer listed as an agent before its own row said so?
 		// (the kind this page holds for the peer: the same record its roster rows are stamped with)
 		const kindBefore = isAgentPeer(conn.peer);

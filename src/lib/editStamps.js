@@ -283,7 +283,7 @@ export function walkTree(roots) {
  * `from` changed since, each standing for everything in it. So a moved part goes alone, and a model made since goes whole.
  * An object above such a one that a third person (not this page, not the asker) changed since goes in its place:
  * the asker may not hold that one either, and a part cannot land without the object it sits in.
- * @param {string} from @param {TreeNode[] | TreeWalk} roots the top-level objects, or the scene already read (walkTree)
+ * @param {string} from '' = this page itself @param {TreeNode[] | TreeWalk} roots the top-level objects, or the scene already read (walkTree)
  * @param {number} since @param {string} [asker]
  * @returns {{uuid: string, ids: string[], at: number}[]} each with every id in it and when `from` last changed something in it
  */
@@ -292,7 +292,8 @@ export function changedByPeer(from, roots, since, asker = '') {
 	const out = [];
 	const others = (/** @type {string} */ id) => {
 		const s = edits.get(id);
-		const fresh = (/** @type {string} */ who, /** @type {number} */ at) => who !== '' && who !== asker && at >= since;
+		// (`from` '': this page's own work, asked of a page that answers in the host's place)
+		const fresh = (/** @type {string} */ who, /** @type {number} */ at) => (who === from || (who !== '' && who !== asker)) && at >= since;
 		return !!s && (fresh(s.from, s.at) || Object.entries(s.by ?? {}).some(([who, at]) => fresh(who, at)));
 	};
 	const pick = (/** @type {Walked} */ n) => {
@@ -338,14 +339,43 @@ export const MISSED_AGAIN_WAIT = 512;
 export const MISSED_WAIT_MAX_MS = 16000;
 /** ...and the ids of `again` asks so long: the guest gives them up after that time too */
 export const MISSED_AGAIN_WAIT_MS = 120000;
+/** what came in this long before a host's answer may still have been landing, so it was not in the answer */
+export const MISSED_LANDING_MS = 5000;
+/** a page remembers so many guests its host told it about, each so long (no ask reaches further back) */
+export const MISSED_TOLD_GUESTS = 64;
+export const MISSED_TOLD_MS = 180000;
 /** two pages stamp the same change of a third person a little apart: the guest's copy counts as the newer one only past this */
 export const MISSED_SLACK_MS = 500;
 
-/** @typedef {{since: number, sent: Map<string, Map<string, number>>, told: Set<string>, asks: number, parts: number, again: number, againAt: number, againParts: number, askAt: number, wait: Map<string, {known?: {e?: [string, number][]} | null, at: number}>, waitAgain: Set<string>, waitAgainAt: number, waitKnown?: {e?: [string, number][]} | null, timer?: any, due?: number, conn?: any}} MissedRow one guest we
+/** @typedef {{since: number, sent: Map<string, Map<string, number>>, told: Set<string>, asks: number, parts: number, again: number, againAt: number, againParts: number, askAt: number, wait: Map<string, {known?: {e?: [string, number][]} | null, at: number}>, waitAgain: Set<string>, waitAgainAt: number, waitKnown?: {e?: [string, number][]} | null, timer?: any, due?: number, conn?: any, standIn?: boolean}} MissedRow one guest we
  * answered: from when on it may have missed something, what was sent again since (peer -> object -> that peer's newest change in it
  * then), the removals it was told */
 /** @param {number} since @returns {MissedRow} */
 export const missedRow = (since) => ({ since, sent: new Map(), told: new Set(), asks: 0, parts: 0, again: 0, againAt: -Infinity, againParts: 0, askAt: -Infinity, wait: new Map(), waitAgain: new Set(), waitAgainAt: 0 });
+
+/**
+ * Our host named a guest we are not linked to yet (its list of people): remembered with the time, the newest word last.
+ * @param {Map<string, number>} told guest -> when (session time) @param {string} guest @param {number} now
+ */
+export function noteGuestTold(told, guest, now) {
+	told.delete(guest);
+	told.set(guest, now);
+	if (told.size > MISSED_TOLD_GUESTS) told.delete(/** @type {string} */ (told.keys().next().value));
+}
+
+/**
+ * THE HOST LEFT WHILE A GUEST WAS STILL JOINING, and the guest asks this page in its place (wire/handshake.js
+ * missedStandIn). Answered only when our own host told us about that guest a short while ago: from a little before
+ * that word on (the host said it before it built the guest's scene), once (the row then counts what the guest gets).
+ * @param {Map<string, number>} told @param {string} guest @param {number} now session time @returns {MissedRow | null}
+ */
+export function missedStandInRow(told, guest, now) {
+	const at = told.get(guest);
+	if (at === undefined) return null;
+	told.delete(guest);
+	if (now - at > MISSED_TOLD_MS) return null;
+	return { ...missedRow(at - MISSED_LANDING_MS), standIn: true };
+}
 
 /**
  * One ask of a guest about `from`'s work (sessionHandshake.js sendMissed): the removals are told, the objects sent to

@@ -695,6 +695,14 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 		preparing: () => [...heads.values()].some((h) => (h.asked && !h.ready) || h.again),
 		/** a picture without lines comes next (the Basic step) */
 		rest: () => void (device && !gone && rest()),
+		/** the ribbons draw all hair for one picture beside the view (viewShot); the answer puts the lines back, so the view's next picture has them @returns {() => void} */
+		aside() {
+			const was = [...heads.keys()].map((coat) => [coat, coat.drawnAsLines, coat.linesComing]);
+			for (const [coat] of was) coat.drawnAsLines = coat.linesComing = false;
+			return () => {
+				for (const [coat, drawn, coming] of was) if (heads.has(coat)) (coat.drawnAsLines = drawn), (coat.linesComing = coming);
+			};
+		},
 		/** One picture's lines. What goes wrong here gives the ribbons back, not a bald head. @param {any} camera @param {any} depth */
 		render(camera, depth) {
 			if (!device || gone) return;

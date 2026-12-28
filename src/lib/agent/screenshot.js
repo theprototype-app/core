@@ -31,6 +31,7 @@ import { createRenderTarget, readPixelsSync } from '../render/renderTargets.js';
 import { addRigOverlay } from './screenshotRig.js'; // 96 R4: bones / weights, drawn into this one shot
 import { studioLight } from './studioShot.js'; // shading "studio"
 import { holdCapture } from '../captureHold.js'; // 1.92 int (#820 L3)
+import { mainContextReleased } from '../render/view.js';
 
 /** supersampling factor (the target is not multisampled: an MSAA target reads back as zeros) */
 const SUPERSAMPLE = 2;
@@ -299,6 +300,12 @@ function refuse(why) {
 	throw new Error(why);
 }
 
+/** is every pixel the same? (stops at the first that differs) @param {CanvasRenderingContext2D} ctx @param {number} w @param {number} h */
+function oneColour(ctx, w, h) {
+	const d = new Uint32Array(ctx.getImageData(0, 0, w, h).data.buffer);
+	return d.every((p) => p === d[0]);
+}
+
 /** @param {any} renderer */
 function toneMappingName(renderer) {
 	const tm = renderer?.toneMapping;
@@ -356,7 +363,8 @@ export function hideHelpers(scene, renderer, keepGrid = false, more = {}) {
 		}
 	scene.traverse((/** @type {any} */ n) => {
 		if (!n.visible || n === scene) return;
-		if (keepGrid && n.name === 'editor-grid') return;
+		const grid = n.name === 'editor-grid' || n.name === 'cinematic-grid'; // the second: what the Cinematic view draws in its place
+		if (keepGrid && grid) return;
 		// people live outside the scene's objects; an object a user NAMED like a peer id is still scene
 		if (more.people && isPerson(n, self) && !isInside(n, objects)) {
 			n.visible = false;
@@ -364,7 +372,7 @@ export function hideHelpers(scene, renderer, keepGrid = false, more = {}) {
 			return;
 		}
 		if (more.keep?.(n)) return;
-		if (isEditorHelper(n) || n.isTransformControlsRoot || n.isTransformControlsGizmo || n.isTransformControlsPlane) {
+		if (grid || isEditorHelper(n) || n.isTransformControlsRoot || n.isTransformControlsGizmo || n.isTransformControlsPlane) {
 			n.visible = false;
 			hidden.push(n);
 		}
@@ -805,8 +813,15 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	// mcp-diorama2 (item 7): through the post stack this tab draws, when asked and when it draws one
 	/** @type {{postEffects: 'applied' | 'unavailable', reason?: string, detail?: string, how?: string | null} | null} */
 	let post = null;
+	/** the picture, drawn by the Cinematic view: it has the graphics card, this renderer's context is given away @type {{ canvas: HTMLCanvasElement, notShown: string } | null} */
+	let cinematic = null;
 	try {
-		const wanted = /** @type {any} */ (opts).postEffects === true && !wire && !studio ? postState() : null;
+		if (mainContextReleased()) {
+			const { viewShot } = await import('$lib/cinematic/cinematicView.js');
+			cinematic = await viewShot({ camera: eye, width: w, height: h, hide, plain: wire || !!studio, ...(studio ? { exposure: 1 } : {}) });
+		}
+		if (cinematic && /** @type {any} */ (opts).postEffects === true) post = { postEffects: 'unavailable', reason: 'cinematic view', detail: 'the Cinematic view is on in this tab and draws its own light and glow instead', how: null };
+		const wanted = cinematic ? null : /** @type {any} */ (opts).postEffects === true && !wire && !studio ? postState() : null;
 		if (wanted && !wanted.live) post = { postEffects: 'unavailable', reason: /** @type {string} */ (wanted.reason), detail: wanted.detail ?? undefined, how: wanted.how };
 		if (wanted?.live) {
 			const shot = await renderWithPost(renderer, scene, eye, rw, rh, wanted.entries, hide);
@@ -817,7 +832,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 				post = { postEffects: 'applied', detail: wanted.entries.map((/** @type {any} */ e) => e.kind).join(', ') };
 			}
 		}
-		if (post?.postEffects !== 'applied') {
+		if (!cinematic && post?.postEffects !== 'applied') {
 			const restore = hide();
 			try {
 				renderer.autoClear = true;
@@ -835,15 +850,20 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		target.dispose();
 		studio?.dispose();
 	}
-	const rgba = linearFrameToSrgb(pixels, rw, rh, {
-		toneMapping: /** @type {any} */ (toneMappingName(renderer)),
-		exposure: studio ? 1 : Number(renderer.toneMappingExposure) || 1,
-		bytes
-	});
-	const big = document.createElement('canvas');
-	big.width = rw;
-	big.height = rh;
-	big.getContext('2d')?.putImageData(new ImageData(/** @type {Uint8ClampedArray<ArrayBuffer>} */ (rgba), rw, rh), 0, 0);
+	/** @type {HTMLCanvasElement} */
+	let big;
+	if (cinematic) big = cinematic.canvas;
+	else {
+		const rgba = linearFrameToSrgb(pixels, rw, rh, {
+			toneMapping: /** @type {any} */ (toneMappingName(renderer)),
+			exposure: studio ? 1 : Number(renderer.toneMappingExposure) || 1,
+			bytes
+		});
+		big = document.createElement('canvas');
+		big.width = rw;
+		big.height = rh;
+		big.getContext('2d')?.putImageData(new ImageData(/** @type {Uint8ClampedArray<ArrayBuffer>} */ (rgba), rw, rh), 0, 0);
+	}
 	const out = document.createElement('canvas');
 	out.width = w;
 	out.height = h;
@@ -852,6 +872,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	ctx.imageSmoothingEnabled = true;
 	ctx.imageSmoothingQuality = 'high';
 	ctx.drawImage(big, 0, 0, w, h);
+	const flat = oneColour(ctx, w, h);
 	// mcp-diorama2 (26): the game HUD this tab shows, on top (DOM never reaches a readback)
 	/** @type {any} */
 	let hud = null;
@@ -930,6 +951,9 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	} catch {
 		frame = null;
 	}
+	// a picture of one colour with things in the frame is a fault (or a wall right before the eye): said, never handed out silently
+	const seen = flat && !deps.cell && group ? sharesInView(group, eye, through) : [];
+	const warning = seen.length ? 'the whole picture is one colour although ' + seen[0].name + ' is in the frame: do not take it for what the person sees' : null;
 	// 110 (110-data-eyes-2): words = the frame as rows (the caller sends no picture); compare = what was drawn
 	/** @type {any} */
 	let words = null;
@@ -953,6 +977,8 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		...(post ?? {}),
 		...(lit ? {} : { lights: 'a light that was just added is still being prepared and is not in this picture: take it again, do not add another' }),
 		avatars: !people,
+		...(cinematic ? { drawnIn: 'the Cinematic view, which is on in this tab' + (cinematic.notShown ? '. ' + cinematic.notShown : '') } : {}),
+		...(warning ? { warning } : {}),
 		...(wire || studio ? { shading: extras.shading } : {}),
 		...(extras.ortho ? { projection: 'ortho', orthoHeight: Math.round(orthoHeight * 1000) / 1000 } : {}),
 		...(extras.only ? { only: extras.only } : {}),

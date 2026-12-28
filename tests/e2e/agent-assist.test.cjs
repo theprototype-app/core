@@ -96,7 +96,15 @@ h.run(async () => {
 		h.check((await waitJoined(B.client)).joined === true, 'premise: the agent joined');
 		const sceneList = json(await call(B.client, 'scene', { action: 'list' }));
 		h.check(/own tab/.test(sceneList.error ?? '') && !sceneList.scenes, '1. scene {action: "list"} is refused on an agent page: ' + short(sceneList));
-		const sceneSave = json(await call(B.client, 'scene', { action: 'save' }));
+		// the host sends its offer to save on it a moment after the join; until then the save is refused in
+		// those words, and the refused try starts the few seconds between two saves
+		let sceneSave = json(await call(B.client, 'scene', { action: 'save' }));
+		const asked = Date.now();
+		while (/does not offer saving on it yet|a save just ran/.test(sceneSave.error ?? '') && Date.now() - asked < 30000) {
+			await new Promise((r) => setTimeout(r, 1000));
+			sceneSave = json(await call(B.client, 'scene', { action: 'save' }));
+		}
+		console.log('     the host took the save ' + (Date.now() - asked) + ' ms after the first ask');
 		h.check(sceneSave.saved === true && sceneSave.onHost === true, '1. scene {action: "save"} saves on the host: ' + short(sceneSave));
 
 		console.log('\n=== 2. set_pivot: a head nods at the neck ===');

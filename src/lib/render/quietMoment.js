@@ -57,13 +57,20 @@ function pageTracker() {
 	window.addEventListener('pointerdown', (e) => t.down(e.pointerId, performance.now()), o);
 	for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, (e) => t.up(/** @type {PointerEvent} */ (e).pointerId, performance.now()), o);
 	// a move with nothing held is a hover: no work for the view
-	window.addEventListener('pointermove', (e) => void (e.buttons && t.moved(performance.now())), o);
+	// a drag that began before this watch did is held too (its pointerdown was never seen)
+	window.addEventListener('pointermove', (e) => void (e.buttons && t.down(e.pointerId, performance.now())), o);
 	for (const type of ['wheel', 'keydown', 'touchmove']) window.addEventListener(type, () => t.moved(performance.now()), o);
 	window.addEventListener('blur', () => t.reset());
 	return t;
 }
 
 /** counted for the suites */
+/** start watching the person's hands now: a button already down when the first automatic checkpoint asks must be known
+ * (checkpoints.js calls it when the editor starts) */
+export function watchQuiet() {
+	pageTracker();
+}
+
 export const quietDebug = { asked: 0, waitedMs: 0, found: 0, gaveUp: 0 };
 
 /**

@@ -447,6 +447,8 @@ export function startCheckpoints() {
 	started = true;
 	lastAutoAt = Date.now(); // the first automatic row is one interval into the session
 	void loadCheckpoints();
+	// the watch on the person's hands starts now, not at the first automatic row: a button held at that moment is known
+	whenIdle(() => void import('./render/cover.js').then((m) => m.watchQuiet(), () => {}));
 	// Ctrl+Shift+S — "Save" with a name; rebindable in Settings ▸ Shortcuts. A dynamic import:
 	// shortcuts sits in history's import family, and this module is a consumer of it, not a member
 	void import('./shortcuts').then(({ registerShortcut }) =>

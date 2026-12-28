@@ -585,7 +585,9 @@ h.run(async () => {
 			});
 		const done = () => page.evaluate(() => window.__autoDone || 0);
 		const quiet = () => page.evaluate(() => window.__tp.test.v1.checkpoints.checkpointsDebug.quiet());
-		const box = await page.locator('canvas').first().boundingBox();
+		// in Cinematic the first canvas is hidden (the view draws on its own): the middle of the page is the view
+		const size = page.viewportSize() ?? { width: 1280, height: 720 };
+		const box = { x: 0, y: 0, width: size.width, height: size.height };
 		// 1. the person holds a button in the view (an orbit): nothing is cut
 		const had = (await rowsNow()).length;
 		await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);

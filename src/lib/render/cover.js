@@ -10,7 +10,7 @@ import { withCleanView, hideMarks } from '../cleanView';
 import { holdCapture } from '../captureHold.js';
 import { frameCanvas, mainContextReleased } from './view.js';
 import { lightsSettled } from './lightArrival.js';
-export { whenQuiet, quietDebug } from './quietMoment.js';
+export { whenQuiet, watchQuiet, quietDebug } from './quietMoment.js';
 
 /** a small picture is drawn larger and made smaller, up to this width: thin things stay whole */
 const DRAWN_W = 960;

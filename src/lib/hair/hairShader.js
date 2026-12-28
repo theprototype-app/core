@@ -836,7 +836,7 @@ void hsLock() {
 		if (hsClump > 0.0) {
 			float tip = fract(vHsR.y * 41.3), low = tip > 0.55 ? 1.0 : 0.0, stop1 = mix(0.42, 0.8, tip / 0.55), slow = 0.5 + 0.5 * sin(along * (5.0 + 5.0 * luck.z) + 6.2832 * luck.x);
 			float way = smoothstep(0.02, 0.2, along) * mix(1.0 - smoothstep(stop1 - 0.2, stop1 + 0.06, along), mix(1.0, 1.3, smoothstep(0.4, 0.7, along)) * (1.0 - smoothstep(0.86, 1.0, along)), low);
-			float fine1 = y * vHsK.w / 1.6, ribbon = 0.75 * soft * soft + (luck.x > 0.66 ? 2.2 * slow * exp(-2.0 * fine1 * fine1) : 0.0);
+			float fine1 = y * vHsK.w / 2.4, ribbon = 0.75 * soft * soft + (luck.x > 0.66 ? 0.7 * slow * exp(-2.0 * fine1 * fine1) : 0.0);
 			hsShare = mix(hsShare, 0.5 * hrWet * max(0.0, vHsL.y) * (vHsL.w - 1.0) * way * (0.45 + 0.55 * slow) * (0.4 + 0.6 * luck.y) * smoothstep(1.0, 2.2, vHsK.w) * ribbon * (1.0 - vHsF), hsClump);
 		} // a heavy clump has one bright broken line
 		hsNarrow = 12.0 - 7.0 * many + 4.0 * bright; // (much narrower, it was lost)
@@ -1646,6 +1646,7 @@ void hsStrand() {
 		} else line *= max(0.08, runs);
 		width = mix(width, line * pixel * (t > ends + 1e-3 ? 0.0 : 1.0), carry);
 	}
+	if (hsClump > 0.0 && !fine && !bed && abs(texelFetch(hsTex, ivec2(last + 1, g0), 0).w - hsGuide.x) > 0.5) width *= 1.0 - (first ? 0.8 : 0.6) * hsClump * (1.0 - joined) * smoothstep(0.3, 0.6, t); // a lock that joined no clump runs out thin: alone it hung there like a cable
 	// near its root a hair lies flatter than it is drawn wide: half of it would be under the skin, and dashes left of it
 	hsP = p + side * position.x * width + up * width * 0.55 * (1.0 - smoothstep(0.1, 0.4, t) * (1.0 - stubble));
 #if ! defined( HS_APART ) && defined( HS_SEEN )
@@ -1658,6 +1659,8 @@ void hsStrand() {
 	// two flat ones side by side go through each other straight across, and the one that comes out had a square end: each turned a little its own way, it comes out as a long point
 	if (!fine) hsP += toEye / far * position.x * width * blade * 2.4 * (fract(aRand.y * 37.1 + aRand.z * 13.3) - 0.5);
 #endif
+	// the locks of the crown lie over the next layer, each by its own amount: all under it, they ended at one height like a cut
+	if (!fine && !bed && !first) hsP += toEye / far * hsFalls * mix(0.1, 0.15, hsWet) * step(0.001, hsNearer) * hsTall * smoothstep(0.1, 0.6, up.y) * smoothstep(0.0, 0.4, dot(normalize(p - hsRound.xyz + vec3(1e-6)), toEye / far)) * smoothstep(0.08, 0.3, t) * (0.25 + 0.75 * fract(aRand.y * 61.7));
 	if (first) hsP += toEye / far * hsClump * ((mix(0.034, 0.018, smoothstep(-0.15, 0.25, dot(normalize(p - hsRound.xyz + vec3(1e-6)), normalize(M * hsAhead)))) + hsNearer * smoothstep(0.0, 0.4, dot(normalize(p - hsRound.xyz + vec3(1e-6)), toEye / far)) * smoothstep(0.08, 0.3, t) * (0.25 + 0.75 * fract(aRand.y * 61.7))) * hsTall * smoothstep(0.02, 0.2, t) + position.x * width * 5.0 * (fract(aRand.y * 17.3) > 0.5 ? 1.0 : -1.0) * (0.5 + 0.5 * fract(aRand.y * 9.7))); // the bright line of a clump, on the same spot of the picture but before its neighbours: where one crossed it, it was cut off square
 	if (hsThread > 2.5) hsP += normalize(p - hsRound.xyz + up * 1e-4) * hsTall * 0.007 * hsWet * smoothstep(0.0, fine ? 0.5 : 0.15, t); // a soaked crop lies on the skin, not half in it: that was broken black pieces
 	hsP += up * atLine * 0.003 * hsTall * (1.0 - smoothstep(0.05, 0.3, t)); // at a parting it comes right out of the skin: lying in it, soaked, it was dashes
@@ -1687,7 +1690,7 @@ void hsStrand() {
 	hsLong = mix(hsLong, 1.0, 0.7 * carry * smoothstep(5.0, 16.0, hsLockPx)); // short locks have a line too, spikes and a crop were matte. Not from afar: there it sparkles
 	// hsLong under 0: the short fine hairs of a parting are in no lock and take no line, it made pale flecks on the skin
 	hsN = normalize(up * 1.15 - T * dot(up, T) * 0.6 - normalize(lock + up * 1e-5) * max(0.7 * hsWet * smoothstep(0.1, 0.5, t), 0.8 * firm * smoothstep(0.1, 0.5, t)) * min(1.0, 0.3 * reach / max(length(lock), 1e-5)));
-	if (!fine) hsN = normalize(hsN + vec3(0.0, 1.0, 0.0) * hsFalls * smoothstep(0.1, 0.35, t) * (1.2 * (aRand.y - 0.5)));
+	if (!fine) hsN = normalize(hsN + vec3(0.0, 1.0, 0.0) * hsFalls * smoothstep(0.1, 0.35, t) * (1.0 - smoothstep(0.4, 0.7, t)) * (0.8 * (aRand.y - 0.5) + 0.3));
 	// new hair at a crown comes up among the old: it is told apart only further down
 	float under = fine ? 0.75 + 0.15 * aRoot.w - 0.45 * hsWet HS_S(+ 0.25 * sleek * (1.0 - smoothstep(0.1, 0.8, aGuide.w))) : mix(mix(0.75, 0.34 + 0.36 * aRand.w, edge), bed ? mix(0.3, 0.7, clipped) : clamp(high * 0.85 + 0.2 * shown, 0.0, 1.0), smoothstep(0.05, 0.45, shown));
 	// on the crown of dry short hair every root lies between the ends of others: dark, they cut the hair into shingles

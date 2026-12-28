@@ -1,0 +1,1 @@
+- **A connected AI sees your scene again while the Cinematic view is on.** Its pictures were black. The picture under water and the bone weights picture are right in Cinematic too.

@@ -1,6 +1,7 @@
 // WHAT A NEW GUEST MISSED (editStamps.missedFor, behind sessionHandshake.sendMissed): what goes and what waits for a later ask, the
 // limits of one guest's asks, and the removals that are told with it.
 import { describe, it, expect, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 import {
 	noteEditMessage,
 	clearEditStamps,
@@ -9,6 +10,7 @@ import {
 	missedWait,
 	missedNext,
 	missedWaiting,
+	missedStill,
 	MISSED_WAIT_MAX_MS,
 	MISSED_AGAIN_WAIT_MS,
 	walkTree,
@@ -265,5 +267,96 @@ describe('asks take turns (missedWait, missedNext)', () => {
 		const other = missedRow(100);
 		missedWait(other, '', null, Array.from({ length: MISSED_AGAIN_WAIT + 50 }, (_, i) => 'j' + i), 0);
 		expect(other.waitAgain.size).toBe(MISSED_AGAIN_WAIT);
+	});
+});
+
+describe('an ask that waited is checked again at every turn (missedStill)', () => {
+	/** the turns as sessionHandshake.js missedTurns takes them: the check first, then whose turn it is, then the scene is read
+	 * @param {any} row @param {number} now @param {{sent: string[], gone: string[]}} o */
+	const turns = (row, now, o) => {
+		for (;;) {
+			if (!missedStill(row)) return;
+			const next = missedNext(row, now);
+			if (!next || 'wait' in next) return;
+			missedFor(row, next.from, [root('a'), root('b')], 100, { asker: 'guest', tell: (/** @type {string} */ id) => o.gone.push(id), send: (/** @type {string[]} */ ids) => (o.sent.push(...ids), true) });
+		}
+	};
+	/** a row that answered `first` at 1000 and has an ask about `maker` waiting for its turn @param {() => boolean} ok */
+	const waiting = (ok) => {
+		const row = missedRow(100);
+		row.ok = ok;
+		const o = { sent: /** @type {string[]} */ ([]), gone: /** @type {string[]} */ ([]) };
+		missedWait(row, 'first', null, undefined, 1000);
+		turns(row, 1000, o);
+		moved('a');
+		noteEditMessage({ type: 'delete', uuid: 'z' }, 500, { from: 'maker', holds: () => true });
+		missedWait(row, 'maker', null, undefined, 1005);
+		turns(row, 1010, o);
+		expect(row.wait.size).toBe(1);
+		expect(o).toEqual({ sent: [], gone: [] });
+		return { row, o };
+	};
+	beforeEach(() => clearEditStamps());
+
+	it('still true at its turn: the ask is answered as before', () => {
+		const { row, o } = waiting(() => true);
+		turns(row, 1000 + MISSED_ASK_GAP_MS, o);
+		expect(o).toEqual({ sent: ['a'], gone: ['z'] });
+	});
+
+	it('not true any more at its turn: the line is dropped, nothing is sent, no removal is told', () => {
+		let ok = true;
+		const { row, o } = waiting(() => ok);
+		ok = false;
+		turns(row, 1000 + MISSED_ASK_GAP_MS, o);
+		expect(o).toEqual({ sent: [], gone: [] });
+		expect(missedWaiting(row, 1000 + MISSED_ASK_GAP_MS)).toBe(false);
+	});
+
+	it('true again later: the old line does not wake; a new ask is answered', () => {
+		let ok = true;
+		const { row, o } = waiting(() => ok);
+		ok = false;
+		turns(row, 1000 + MISSED_ASK_GAP_MS, o);
+		ok = true;
+		turns(row, 1000 + 4 * MISSED_ASK_GAP_MS, o);
+		expect(o).toEqual({ sent: [], gone: [] });
+		missedWait(row, 'maker', null, undefined, 3000);
+		turns(row, 3000, o);
+		expect(o).toEqual({ sent: ['a'], gone: ['z'] });
+	});
+
+	it('ids that wait to go once more are dropped with the line', () => {
+		let ok = true;
+		const row = missedRow(100);
+		row.ok = () => ok;
+		missedWait(row, '', { e: [['a', 1]] }, ['a'], 1000);
+		ok = false;
+		expect(missedStill(row)).toBe(false);
+		expect(row.waitAgain.size).toBe(0);
+		expect(row.waitKnown).toBe(undefined);
+		ok = true;
+		expect(missedNext(row, 9000)).toBe(null);
+	});
+
+	it('a row nobody gave a check stays as it was', () => {
+		const row = missedRow(100);
+		missedWait(row, 'maker', null, undefined, 1000);
+		expect(missedStill(row)).toBe(true);
+		expect(row.wait.size).toBe(1);
+	});
+
+	it('the page asks it at every turn before the scene is read, and the ask hands the check in', () => {
+		const hs = readFileSync(new URL('../../src/lib/sessionHandshake.js', import.meta.url), 'utf8');
+		const body = hs.slice(hs.indexOf('function missedTurns('), hs.indexOf('function missedAnswer('));
+		const loop = body.slice(body.indexOf('for (;;)'));
+		expect(loop.indexOf('missedStill(row)')).toBeGreaterThan(-1);
+		expect(loop.indexOf('missedStill(row)')).toBeLessThan(loop.indexOf('missedNext('));
+		expect(loop.indexOf('missedStill(row)')).toBeLessThan(loop.indexOf('missedAnswer('));
+		expect(/export function sendMissed\(conn, from, known, again, ok\)[\s\S]{0,600}row\.ok = ok;/.test(hs)).toBe(true);
+		const ap = readFileSync(new URL('../../src/lib/wire/apply.js', import.meta.url), 'utf8');
+		const ask = ap.slice(ap.indexOf('\tgetmissed(self, conn, data, dispatch) {')).split('\n\t},')[0];
+		expect(/const ok = \(\) => !privacySplit\(conn\.peer\) && sameRoomOrUnknown\(conn\.peer\);/.test(ask)).toBe(true);
+		expect(/if \(ok\(\)\) sendMissed\([^;]*, ok\);/.test(ask)).toBe(true);
 	});
 });

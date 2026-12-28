@@ -7,6 +7,8 @@
 //      B moves a box and makes a new object (they reach A and C, never G); A leaves the session; then G links to B and C.
 //      G gets both from C, C's next edit lands there, and the three pages agree.
 //   2. A host, B maker, G guest, and A's tab simply closes: only the maker is left, and it is asked about its own work.
+//   3. As 2, then an ask of the guest WAITS in the maker's line (two asks at once: the second has its turn a little later)
+//      and the maker's scene is private before that turn: nothing of it is sent, the guest does not get what was made there.
 // Counterfactual (c9f94d334, the same rows): G keeps the box where it was and never gets the new object, in both parts.
 //   APP_URL=https://theprototype.app:7231/ e2e-slot --dev $PWD 7231 -- node tests/e2e/guest-gap-host-left.test.cjs
 const h = require('./helpers.cjs');
@@ -39,8 +41,34 @@ const move = (p, uuid, x) =>
 	inPage(p, "const o = g.getObjectByProperty('uuid', arg[0]); o.position.x = arg[1]; o.updateMatrix(); pc.send({ type: 'move', uuid: o.uuid, pos: o.position.toArray(), rot: o.rotation.toArray(), scale: o.scale.toArray() });", [uuid, x]);
 const linked = (p, id) => inPage(p, 'return pc.openedPeers.has(arg) && !!pc.connections[arg]?.open;', id);
 
-/** @param {any} browser @param {string} tag @param {boolean} other with a fourth page @param {(A: any) => Promise<void>} leave */
-async function part(browser, tag, other, leave) {
+/** An ask waits in B's line, B's scene is private before its turn. @param {any} B the page asked @param {any} G the guest @param {string} tag */
+async function waitedAsk(B, G, tag) {
+	// B: counts what it sends G from the moment it is private; on the second ask of the pair it marks its scene private
+	// (as asset-ask-scope does) a little later, well before that ask's turn, and makes an object there
+	await inPage(B, `const c = pc.connections[arg[0]], send = c.send.bind(c);
+		window.__out = []; window.__saw = 0; window.__made = null;
+		c.send = (m, ...r) => { if (window.__private) window.__out.push([String(m?.type), m?.missed === true]); return send(m, ...r); };
+		c.on('data', (d) => {
+			if (d?.type !== 'getmissed' || (d.from !== 'nobody-' + arg[1] && d.from !== arg[1])) return;
+			if (++window.__saw !== 2) return;
+			setTimeout(() => {
+				S.levels.currentLevel.update((l) => ({ ...l, private: true }));
+				window.__private = true;
+				S.commandsHandler.sceneCommand('/create box');
+				window.__made = g.children[g.children.length - 1].uuid;
+				S.objectActions.deselectObject();
+			}, 60);
+		});`, [G.id, B.id]);
+	await inPage(G, "const c = pc.connections[arg]; c.send({ type: 'getmissed', from: 'nobody-' + arg }); c.send({ type: 'getmissed', from: arg });", B.id);
+	await B.page.waitForTimeout(2500);
+	const b = await inPage(B, 'let l; S.levels.currentLevel.subscribe((v) => (l = v))(); return { saw: window.__saw, made: window.__made, private: l?.private === true, out: window.__out, n: g.children.length };');
+	h.check(b.saw === 2 && b.private && !!b.made && b.n === 3, `${tag}premise: both asks came, then the page asked went private and made an object there (${JSON.stringify({ ...b, out: undefined })})`);
+	h.check(!b.out.some((m) => m[1] || m[0] === 'delete'), `${tag}the ask that waited is not answered from the private scene (${JSON.stringify(b.out)})`);
+	h.check((await xOf(G, b.made)) === null && (await inPage(G, 'return g.children.length;')) === 2, `${tag}and the guest holds nothing of it`);
+}
+
+/** @param {any} browser @param {string} tag @param {boolean} other with a fourth page @param {(A: any) => Promise<void>} leave @param {(B: any, G: any, tag: string) => Promise<void>} [then] */
+async function part(browser, tag, other, leave, then) {
 	const A = await h.setupPage(browser, 'host' + tag);
 	const B = await h.setupPage(browser, 'maker' + tag);
 	const C = other ? await h.setupPage(browser, 'other' + tag) : null;
@@ -77,6 +105,7 @@ async function part(browser, tag, other, leave) {
 	await G.page.waitForTimeout(6000);
 	const end = await Promise.all([G, ...stay].map(async (p) => [await xOf(p, box), await xOf(p, made), await inPage(p, 'return g.children.length;')]));
 	h.check(end.every((v) => JSON.stringify(v) === JSON.stringify(end[0])) && end[0][0] === 5 && end[0][2] === 2, `${tag}and the pages that stayed agree, nothing doubled (${JSON.stringify(end)})`);
+	if (then) await then(B, G, tag);
 	for (const p of [G, ...stay]) await p.page.close().catch(() => {});
 }
 
@@ -84,5 +113,6 @@ h.run(async () => {
 	const browser = await h.launch();
 	await part(browser, '1 ', true, (A) => inPage(A, 'pc.leaveSession();'));
 	await part(browser, '2 ', false, (A) => A.page.close());
+	await part(browser, '3 ', false, (A) => A.page.close(), waitedAsk);
 	await h.finish(browser);
 });

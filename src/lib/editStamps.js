@@ -347,7 +347,7 @@ export const MISSED_TOLD_MS = 180000;
 /** two pages stamp the same change of a third person a little apart: the guest's copy counts as the newer one only past this */
 export const MISSED_SLACK_MS = 500;
 
-/** @typedef {{since: number, sent: Map<string, Map<string, number>>, told: Set<string>, asks: number, parts: number, again: number, againAt: number, againParts: number, askAt: number, wait: Map<string, {known?: {e?: [string, number][]} | null, at: number}>, waitAgain: Set<string>, waitAgainAt: number, waitKnown?: {e?: [string, number][]} | null, timer?: any, due?: number, conn?: any, standIn?: boolean}} MissedRow one guest we
+/** @typedef {{since: number, sent: Map<string, Map<string, number>>, told: Set<string>, asks: number, parts: number, again: number, againAt: number, againParts: number, askAt: number, wait: Map<string, {known?: {e?: [string, number][]} | null, at: number}>, waitAgain: Set<string>, waitAgainAt: number, waitKnown?: {e?: [string, number][]} | null, timer?: any, due?: number, conn?: any, standIn?: boolean, ok?: () => boolean}} MissedRow one guest we
  * answered: from when on it may have missed something, what was sent again since (peer -> object -> that peer's newest change in it
  * then), the removals it was told */
 /** @param {number} since @returns {MissedRow} */
@@ -435,6 +435,20 @@ export function missedWait(row, from, known, again, now) {
 		for (const id of again) if (row.waitAgain.size < MISSED_AGAIN_WAIT) row.waitAgain.add(id);
 		row.waitKnown = known;
 	} else if (row.wait.has(from) || row.wait.size < MISSED_PEOPLE) row.wait.set(from, { known, at: now });
+}
+
+/**
+ * AN ASK THAT WAITED IS CHECKED AGAIN. The check the ask passed when it came (`row.ok`, handed in with the ask) is
+ * asked once more at every turn, before the scene is read: not true any more = the whole line is dropped, so a
+ * later turn finds nothing of it. A row without a check stays as it is.
+ * @param {MissedRow} row @returns {boolean} may this turn be answered
+ */
+export function missedStill(row) {
+	if (!row.ok || row.ok()) return true;
+	row.wait.clear();
+	row.waitAgain.clear();
+	row.waitKnown = undefined;
+	return false;
 }
 
 /** Asks that waited too long leave the line. @param {MissedRow} row @param {number} now @returns {boolean} does anybody still wait */

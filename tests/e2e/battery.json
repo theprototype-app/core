@@ -721,7 +721,7 @@
 		"agent-busy-markers": 200,
 		"agent-busy-rejoin": 200,
 		"guest-late-parts": 60,
-		"guest-gap-host-left": 120,
+		"guest-gap-host-left": 200,
 		"agent-relay-answer": 240,
 		"agent-origin-role": 90,
 		"agent-relay-refuse": 118,

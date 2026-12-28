@@ -18,7 +18,7 @@ import { mergeOnConnect, pendingConnectDecision, sessionHost } from './connectio
 import { waitForSceneName, modalClosed } from './peerApproval';
 import { embedRestore } from './embedHook.js';
 import { sendObjects, healObjectsTo } from './commandsHandler.svelte';
-import { healVerdict, ownChangedSince, missedFor, missedRow, missedWait, missedNext, missedWaiting, walkTree, noteGuestTold, missedStandInRow, MISSED_PARTS, MISSED_PARTS_GUEST, MISSED_LANDING_MS } from './editStamps';
+import { healVerdict, ownChangedSince, missedFor, missedRow, missedWait, missedNext, missedWaiting, missedStill, walkTree, noteGuestTold, missedStandInRow, MISSED_PARTS, MISSED_PARTS_GUEST, MISSED_LANDING_MS } from './editStamps';
 import { sessionNow } from './sessionClock';
 import { sendToPeer } from './wire/send.js';
 import { nameOf } from './lockControl';
@@ -140,9 +140,10 @@ export const noteGuestToldByHost = (peerId) => noteGuestTold(guestsTold, peerId,
  * marked `missed`, so the guest's lock gate tells them from an edit of ours.
  * @param {any} conn the guest's link @param {string} from whose work @param {{e?: [string, number][]} | null} [known] the ask's field (shape-checked)
  * @param {string[]} [again] the ask's field (shape-checked)
+ * @param {() => boolean} [ok] the check this ask passed when it came; asked again at every turn of the line (editStamps.js missedStill)
  * @returns {number} how many objects were sent
  */
-export function sendMissed(conn, from, known, again) {
+export function sendMissed(conn, from, known, again, ok) {
 	let row = answered.get(conn.peer);
 	if (!row) {
 		row = missedStandInRow(guestsTold, conn.peer, sessionNow()) ?? undefined;
@@ -150,6 +151,7 @@ export function sendMissed(conn, from, known, again) {
 	}
 	if (!row || from === conn.peer || gateHolds(conn.peer)) return 0;
 	row.conn = conn;
+	row.ok = ok;
 	missedWait(row, from, known, again, performance.now());
 	return missedTurns(conn.peer, row);
 }
@@ -171,6 +173,8 @@ function missedTurns(peer, row) {
 	};
 	let n = 0;
 	for (;;) {
+		// (what the ask passed when it came must still be true now: the scene is read below)
+		if (!missedStill(row)) return n;
 		const stands = gateHolds(peer) || row.conn?.open === false;
 		// (an ask that has waited too long leaves the line there, so this ends)
 		if (stands) return (missedWaiting(row, performance.now()) && later(1000), n);

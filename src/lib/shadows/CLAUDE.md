@@ -10,7 +10,7 @@ Scene shadow levels (Off, Basic, Soft, Far), contact shadows, and when shadow ma
 
 ## Soft and Far
 - **Cap Soft's kernel on an ortho map to a fixed world blur.** `kernelRadiusFor` does it; a perspective map keeps the radius. The rig sun's map spans the fitted scene, where a fixed texel radius washes a small box's shadow out. (`shadowLevelParams.js`)
-- **Never serialize a level's shadow values.** An authored shadow's radius is saved, so `LightShadow.toJSON` and `LightShadow.copy` are guarded to give the authored radius (`shadow.authoredRadius`), not Soft's. Read `authoredRadius ?? radius` wherever the person's own value is meant. (`shadowLevels.js`)
+- **Never serialize a level's shadow values.** An authored shadow's radius is saved, so `LightShadow.toJSON` and `LightShadow.copy` are guarded to give the authored radius (`shadow.authoredRadius`), not Soft's. Read and write the person's own value with `ownSoftness` / `setOwnSoftness` (`lightParams.js`), never `shadow.radius`. (`shadowLevels.js`)
 - **Far swaps only the rig sun to a `SunLightShadow`; authored lights draw Soft's kernel.** Swapping an authored shadow would put a SunLightShadow on the wire.
 - **Set Far's reach beyond the wanted distance.** three draws no sun shadow past the last cascade and fades its last 10 percent.
 - **Keep Far's bias fixed in world units with `keepWorldBias`.** three's bias is in depth units and a cascade's depth span changes with the fit; Basic's bias times the fitted sun depth lifts a small box's shadow off its base. (`shadowLevels.js`)

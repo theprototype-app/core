@@ -70,7 +70,7 @@ function wire(reapply) {
 
 let guarded = false;
 /**
- * `shadow.authoredRadius` = the person's own softness, there only while a level draws another one. Whatever leaves the
+ * `shadow.authoredRadius` = the person's own softness, there only while Soft or Far is drawn (read and written through lightParams' ownSoftness / setOwnSoftness). Whatever leaves the
  * light takes the own value: toJSON writes it, and a copy starts from it (three's copy takes the drawn radius, so a
  * duplicate, a prefab or an autosave would keep Soft's as its own).
  */
@@ -260,7 +260,8 @@ function sweepAuthored() {
 	const radius = levelParams('soft').radius;
 	eachAuthoredLight((l) => {
 		const r = kernelRadiusFor(l.shadow, radius);
-		if (l.shadow.radius !== r) setRadius(l.shadow, r);
+		// also when both are the same number: a later change of the own value must not show
+		if (l.shadow.radius !== r || l.shadow.authoredRadius === undefined) setRadius(l.shadow, r);
 	});
 }
 

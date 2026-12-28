@@ -40,6 +40,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 	const band = uniform(0).onRenderUpdate(() => u.hsBand.value);
 	const thread = uniform(0).onRenderUpdate(() => u.hsThread.value);
 	const tall = uniform(1).onRenderUpdate(() => u.hsTall.value);
+	const leaving = uniform(1).onRenderUpdate(() => u.hsLeaving.value); // how wide the ribbons still are under lines that come in (hairLines.js ribbonsUnder)
 	const hangs = uniform(0).onRenderUpdate(() => u.hsFalls?.value ?? 0); // hairShader.js hsFalls
 	const [root4, out, lock4, guide4, blend, rand] = [['aRoot', 'vec4'], ['aOut', 'vec3'], ['aLock', 'vec4'], ['aGuide', 'vec4'], ['aBlend', 'vec3'], ['aRand', 'vec4']].map(([n, t]) => attribute(n, t));
 	const [root, less, lock, follows, guide] = [root4.xyz, root4.w, lock4.xyz, lock4.w, guide4.xyz]; // place, how far it falls short of its lock's length, way to its middle, how well it follows
@@ -422,7 +423,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 		// hairShader.js: the locks of the crown lie over the next layer, each hair by its own amount (a whole lock at once threw a hard shade on the next)
 		p.addAssign(normalize(toEye).mul(select(fine.or(bed).or(first).or(view.x.lessThan(0)), 0, 1)).mul(hangs).mul(0.05).mul(tall).mul(smoothstep(0.1, 0.6, up.y)).mul(smoothstep(0, 0.4, dot(away1, eye1))).mul(smoothstep(0.08, 0.3, t)).mul(fract(rand.y.mul(61.7).add(rand.x)).mul(0.75).add(0.25)));
 		if (both) return p;
-		p.addAssign(side.mul(across).mul(width));
+		p.addAssign(side.mul(across).mul(width).mul(select(view.x.lessThan(0), 1, leaving))); // (under 0: its shadow, that one stays)
 		// where this corner was in the last picture: as far back as its first guide moved. Without it the view takes the bare ribbon
 		// for its last place, and nothing of the hair is smoothed over frames (fxCover.js deformNode has the same rule)
 		T.positionPrevious.assign(u.hsWas ? p.sub(cell(k, row(guide.x)).sub(textureLoad(u.hsWas.value, ivec2(k, row(guide.x))).xyz)) : p);

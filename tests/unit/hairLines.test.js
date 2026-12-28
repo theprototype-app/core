@@ -103,17 +103,24 @@ describe('long hair as lines', () => {
 	it('lines that come late come in over the ribbons, which leave only under them', async () => {
 		const s = await late(10);
 		expect(s.lines.state.coming).toBe(true);
-		const seen = Array.from({ length: 24 }, () => [...s.picture(), s.come()]);
+		const width = () => s.hair.mesh.strandUniforms.hsLeaving.value;
+		expect(width()).toBe(1);
+		const seen = Array.from({ length: 64 }, () => [...s.picture(), s.come(), width()]);
 		expect(seen.every((x) => x[1] === 1)).toBe(true);
 		const [ribbons, come] = [seen.map((x) => x[0]), seen.map((x) => x[2])];
-		for (let i = 1; i < 24; i++) {
+		for (let i = 1; i < 64; i++) {
+			expect(seen[i][3]).toBeLessThanOrEqual(seen[i - 1][3]);
+			expect(seen[i - 1][3] - seen[i][3]).toBeLessThan(0.06); // narrower bit by bit
 			expect(ribbons[i]).toBeLessThanOrEqual(ribbons[i - 1]);
-			expect(come[i] - come[i - 1]).toBeLessThan(0.06); // no step
+			expect(come[i] - come[i - 1]).toBeLessThan(0.02); // no step
 		}
-		expect(seen.filter((x) => x[2] < 0.45).every((x) => x[0] === s.all)).toBe(true); // all of them, till the lines cover them
-		expect(ribbons[10]).toBeGreaterThan(0);
+		expect(seen.filter((x) => x[2] < 0.2).every((x) => x[0] === s.all)).toBe(true); // all of them at first
+		expect(ribbons[30]).toBeGreaterThan(0);
 		expect(ribbons.filter((n) => n > 0).pop()).toBeLessThan(s.all * 0.02); // the last to go are few
-		expect(seen.slice(21).every((x) => x[0] === 0 && x[2] === 1)).toBe(true);
+		expect(seen.slice(61).every((x) => x[0] === 0 && x[2] === 1)).toBe(true);
+		s.lines.rest(); // the Basic step: ribbons again, as wide as ever
+		s.hair.mesh.onBeforeRender(s.renderer, s.scene, s.camera);
+		expect([s.hair.mesh.geometry.instanceCount, width()]).toEqual([s.all, 1]);
 		expect(ribbonsUnder(0)).toBe(1);
 		expect(ribbonsUnder(1)).toBe(0);
 		expect(s.lines.state.coming).toBe(false);
@@ -121,7 +128,7 @@ describe('long hair as lines', () => {
 	});
 	it('a head that comes back into the picture has its lines at once, and no ribbons under them', async () => {
 		const s = await late(10);
-		for (let i = 0; i < 24; i++) s.picture();
+		for (let i = 0; i < 64; i++) s.picture();
 		const away = s.camera.clone();
 		away.position.x = 60;
 		away.updateMatrixWorld(true);

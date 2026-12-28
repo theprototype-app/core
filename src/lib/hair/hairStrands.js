@@ -174,7 +174,7 @@ function blowsOn(h) {
 const SHAPE = /** @type {const} */ (['density', 'cover', 'comb']);
 
 /** soaked long hair hangs in about two thirds of so many clumps, all round the head (clumpLeaders makes them uneven) */
-const CLUMPS = 28;
+const CLUMPS = 18;
 
 /** a guide further from a hair's root than this, in head heights, is not its guide */
 const FAR = 0.11;
@@ -624,6 +624,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hsCut: { value: new THREE.Vector4(0, 1, crowd, 0) },
 		hsSkin: { value: new THREE.Color() },
 		hsWet: { value: 0 },
+		hsFalls: { value: 0 }, // 1 = long hair on a computer (hairShader.js)
 		hsClump: { value: 0 }, // how far soaked long hair hangs in its few heavy clumps (a computer)
 		hsSplit: { value: 0 }, // the same, on a bob alone: it opens into clumps from half way down (clumpLeaders)
 		hsMore: { value: new THREE.Vector2(1e6, 1) }, // long hair on a phone: how many hairs it has dry, and how much of the others is there
@@ -1697,6 +1698,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		u.hsSoaked.value = seen * soaks * asCurled(now, (cut) => soakedMost(now.soaked, cut));
 		if (lead !== told) for (let i = 0; i < count; i++) rows[(i * W + R) * 4 + 3] = lead[i];
 		told = lead;
+		u.hsFalls.value = clumped ? 1 : 0;
 		u.hsClump.value = lead === hung && clumped ? seen * smooth(0, 0.5, now.soaked) * (1 - smooth(0.3, 0.5, now.curl)) : 0;
 		u.hsSplit.value = lead === hung ? (clumped ? u.hsClump.value : u.hsSoaked.value) : 0;
 		u.hsThread.value = ['bob', 'curly', 'long', 'swept'].includes(cutOf(now)) ? asCurled(now, (cut) => +(cut !== 'bob')) : cutOf(now) === 'crop' ? 3 : 2; // on a bob the thread drew pale blobs at the temple. Without it a wet curl's thin hairs broke into dots

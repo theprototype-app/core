@@ -518,10 +518,11 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 		return any ? chain : null;
 	}
 
+	const wantsColour = (/** @type {any} */ coat, /** @type {any} */ h) => !h.hand && coat.parent === scene && wantsHand(coat.strandUniforms.hsMapAt);
 	/** the heads whose first colour by hand came (hairCover.js handJob) @param {any} camera @param {any} lit the scene */
 	function handJobs(camera, lit) {
 		if (failed || gone || !programs) return [];
-		return [...heads].filter(([coat, h]) => h.ready && !h.hand && coat.parent === scene && wantsHand(coat.strandUniforms.hsMapAt)).map(([coat, head]) =>
+		return [...heads].filter(([coat, h]) => h.ready && wantsColour(coat, h)).map(([coat, head]) =>
 			handJob(head.dots, head.mat, head.colour, {
 				here: () => heads.get(coat) === head && !head.hand,
 				put: () => void (head.hand = true),
@@ -729,6 +730,8 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 		prepare,
 		prepareLights,
 		handJobs,
+		/** such a head is not drawn with its colours yet */
+		handsWait: () => !failed && !gone && !!programs && [...heads].some(([coat, h]) => h.asked && wantsColour(coat, h)),
 		preparing: () => [...heads.values()].some((h) => (h.asked && !h.ready) || h.again),
 		/** a picture without lines comes next (the Basic step) */
 		rest: () => void (device && !gone && rest()),

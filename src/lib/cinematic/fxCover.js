@@ -811,8 +811,8 @@ export function createFxCover(o) {
 		scan,
 		/** the heads whose first colour came: what makes their programs (hairCover.js handJob) @param {(o: any) => Promise<any>} make */
 		handJobs: (make) => [...deforms].filter(([, rec]) => rec.colour?.wants()).map(([m, rec]) => handJob(rec.mesh, m, rec.colour.over, { here: () => deforms.get(m) === rec && !rec.hand, put: () => void ((rec.hand = true), (rec.colour = null)), make })),
-		/** a record has colours whose picture is not there yet (hairRuntime.js byHand loads what reads them) */
-		handsComing: () => [...deforms.values()].some((rec) => rec.at?.has && rec.at.value.x < 0.5),
+		/** a head waits for its programs, or its record has colours whose picture is not there yet (hairRuntime.js byHand loads what reads them) */
+		handsComing: () => [...deforms.values()].some((rec) => rec.colour?.wants() || (rec.at?.has && rec.at.value.x < 0.5)),
 		layer: FX_LAYER,
 		/** how many twins exist (the fx pass skips its render while there are none) */
 		get count() {

@@ -675,17 +675,20 @@ const HANDS_MS = 8000;
 
 /** For a picture that is taken at once: a colour by hand from a moment ago is in it. In a tab nobody looks at no picture is drawn, so nothing had even begun:
  * one look at the tree and one picture tell the hair of its colours. Longer than HANDS_MS nobody waits: the picture then makes what is missing.
- * Call it before anything else is prepared. @param {any} g */
+ * Call it before anything else is prepared. Two looks in a row find nothing left: the strands hear of a colour in the picture after the head's. @param {any} g */
 export async function handsReady(g = live) {
 	const end = now() + HANDS_MS;
+	let still = 0;
 	const soon = (/** @type {Promise<any>} */ p) => Promise.race([p.catch(() => {}), new Promise((r) => setTimeout(r, Math.max(0, end - now())))]);
 	while (g?.built && live === g && !g.failing) {
 		tickArraysLazy(get(objectsGroup), now());
 		g.last = 0; // no picture of the view's own pace
 		draw(0); // (colourHeads)
-		if (g.compiling || g.rebuilding) await soon(g.compiling ?? new Promise((r) => setTimeout(r, 50)));
-		else if (g.fx?.handsComing()) await soon(new Promise((r) => setTimeout(r, 50)));
-		else return;
+		if (g.compiling) await soon(g.compiling);
+		else if (g.rebuilding || g.fx?.handsComing() || g.lines?.handsWait()) await soon(new Promise((r) => setTimeout(r, 50)));
+		else if (++still > 1) return;
+		else continue;
+		still = 0;
 		if (now() >= end) return g.handPut?.(true);
 	}
 }
@@ -1029,6 +1032,9 @@ export async function viewStill(plan) {
  * One frame outside the frame loop (a still, an e2e grab): the water placeholders are hidden for it as in draw().
  * @param {any} g @param {any} built */
 function renderWith(g, built) {
+	// as in draw(): what is being prepared leaves its own set, and a photo's picture asked for programs that do not fit
+	g.r.setRenderTarget(null);
+	g.r.setMRT(null);
 	g.water?.beforeRender();
 	if (!built.withLines) g.lines?.rest();
 	try {

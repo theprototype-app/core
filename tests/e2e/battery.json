@@ -2069,7 +2069,6 @@
 		"connector-plan-102b": true,
 		"connector-play-107b": true,
 		"connector-play-check": true,
-		"screen-shape": true,
 		"connector-reset-physics": true,
 		"connector-prefs-110": true,
 		"connector-prop-paths": true,

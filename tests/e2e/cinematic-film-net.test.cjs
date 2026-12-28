@@ -13,6 +13,10 @@
 //        a black scene and a scene of one other colour are filmed as they are
 //     5. then the gpu copy breaks as well: all three stop with the ruled words, nothing is saved
 //   C, both faults from the start: the words at the first picture, also for a very short film
+//   D, the fault on, each film on a canvas nobody has looked at yet:
+//     7. a scene that is black for 8 s and then shows a picture: the picture is in the moment clip, the
+//        live recording and the export (one colour both ways tells nothing: such pictures are read on the gpu)
+//     8. a live take over Cinematic > Normal > Cinematic: the film goes on and shows the scene in all three parts
 // Evidence: FILM_NET_SHOTS=<dir> writes screenshots there.
 const h = require('./helpers.cjs');
 const fs = require('fs');
@@ -253,7 +257,8 @@ const pictureOf = (page, what) =>
 		const S = /** @type {any} */ (window).__tp.test.v1;
 		/** @type {any} */
 		let src = null;
-		if (what === 'live') {
+		const live = /^live(?:@([\d.]+))?$/.exec(what);
+		if (live) {
 			let s = /** @type {any} */ (null);
 			S.recordingStores.recordingState.subscribe((/** @type {any} */ v) => (s = v))();
 			const v = document.createElement('video');
@@ -261,7 +266,7 @@ const pictureOf = (page, what) =>
 			v.src = s.result.url;
 			await new Promise((ok, no) => ((v.onloadeddata = ok), (v.onerror = no)));
 			const seeked = new Promise((ok) => (v.onseeked = ok));
-			v.currentTime = 0.5;
+			v.currentTime = Number(live[1] || 0.5);
 			await seeked;
 			src = v;
 		} else if (what === 'thumb') {
@@ -292,15 +297,30 @@ const oneColour = (page, hex) =>
 		S.globalScene.subscribe((/** @type {any} */ v) => (scene = v))();
 		let Color = /** @type {any} */ (null);
 		scene.traverse((/** @type {any} */ o) => void (Color ||= o.color?.isColor ? o.color.constructor : o.material?.color?.isColor ? o.material.color.constructor : null));
+		const was = { background: scene.background, fog: scene.fog, hidden: /** @type {any[]} */ ([]) };
 		scene.background = new Color(hex);
 		scene.fog = null;
-		for (const c of scene.children) if (c.visible && !c.isCamera) c.visible = false;
+		for (const c of scene.children) if (c.visible && !c.isCamera) (c.visible = false), was.hidden.push(c);
+		/** @type {any} */ (window).__showAgain = () => {
+			scene.background = was.background;
+			scene.fog = was.fog;
+			for (const c of was.hidden) c.visible = true;
+		};
 	}, hex);
-/** the moment clip, asked for after a while of Play: the words, or what the preview shows @param {any} page */
-async function moment(page) {
+/** the Cinematic view left and entered again: a canvas nobody has looked at @param {any} page @param {string} name */
+async function freshCanvas(page, name) {
+	await page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.cinematicState.setCinematic(false));
+	await page.waitForTimeout(1000);
+	const n = (await debugOf(page)())?.frames?.n ?? 0;
+	await page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.cinematicState.setCinematic(true));
+	await h.eventually(debugOf(page), (d) => !!d && (d.frames?.n > n + 3 || (d.frames?.n > 3 && d.frames.n < n)), `${name}: the Cinematic view draws on a new canvas`, 90000);
+}
+/** the moment clip, asked for after a while of Play: the words, or what the preview shows
+ * @param {any} page @param {() => Promise<any>} [during] what happens in that while */
+async function moment(page, during = () => page.waitForTimeout(2500)) {
 	await setPlaying(page, true);
 	await armed(page);
-	await page.waitForTimeout(2500);
+	await during();
 	await page.keyboard.press('F8');
 	await page.waitForSelector('#moment-dialog', { timeout: 20000 });
 	await page.waitForSelector('#moment-cannot, #moment-dialog[data-phase="trim"] #moment-preview', { timeout: 20000 });
@@ -437,5 +457,64 @@ h.run(async () => {
 	await pc.waitForTimeout(1500);
 	const e6c = await film(pc, 'export');
 	h.check(e6c.status === 'done' && !e6c.error, `6. a black scene is still made (${JSON.stringify(e6c)})`);
+	await pc.close();
+
+	// =============== D: the fault on, canvases nobody has looked at ===============
+	const pd = await open(browser, 'D', { empty: true });
+	const showAgain = () => pd.evaluate(() => /** @type {any} */ (window).__showAgain());
+	// ---------- 7. black for 8 s, then a picture ----------
+	await oneColour(pd, 0x000000);
+	await pd.waitForTimeout(1000);
+	const m7 = await moment(pd, async () => {
+		await pd.waitForTimeout(8000);
+		await showAgain();
+		await pd.waitForTimeout(11500); // the clip is the last 10 s: all of it after the black
+	});
+	const mp7 = m7.picture ? holds(m7.picture) : null;
+	h.check(!m7.words && m7.frames > 5 && !!mp7 && mp7.spread > 20 && mp7.blue > 5, `7. after 8 s of black the moment clip holds the picture (${m7.frames} pictures, ${JSON.stringify(mp7)})`);
+	await shot(pd, '07-moment-after-black.png');
+	await closeMoment(pd);
+	await freshCanvas(pd, '7 live');
+	await oneColour(pd, 0x000000);
+	await pd.waitForTimeout(1000);
+	await pd.evaluate(() => void setTimeout(() => /** @type {any} */ (window).__showAgain(), 8500));
+	const l7 = await film(pd, 'live', { duration: 11 });
+	const l7a = l7.status === 'done' ? holds(/** @type {number[]} */ (await pictureOf(pd, 'live@1'))) : null;
+	const l7b = l7.status === 'done' ? holds(/** @type {number[]} */ (await pictureOf(pd, 'live@10.5'))) : null;
+	h.check(l7.status === 'done' && !l7.error && !!l7a && l7a.spread <= 6 && !!l7b && l7b.spread > 20 && l7b.blue > 5, `7. the live recording: black first, the picture after 8 s of black (${JSON.stringify({ l7, first: l7a, last: l7b })})`);
+	await freshCanvas(pd, '7 export');
+	await oneColour(pd, 0x000000);
+	await pd.waitForTimeout(8000);
+	const copies7 = await gpuCopies(pd);
+	await pd.evaluate(() => {
+		const w = /** @type {any} */ (window);
+		let fresh = false; // the store still holds the film before: wait for this one's start
+		let done = false;
+		w.__tp.test.v1.recordingStores.recordingState.subscribe((/** @type {any} */ s) => {
+			if (!s.frames) fresh = true;
+			if (fresh && !done && s.frames >= 24) (done = true), w.__showAgain();
+		});
+	});
+	const e7 = await film(pd, 'export', { duration: 2 });
+	const p7 = e7.status === 'done' ? await exportPictures(pd) : null;
+	const e7a = p7 ? holds(p7.shots[0]) : null;
+	const e7b = p7 ? holds(p7.shots[2]) : null;
+	const read7 = (await gpuCopies(pd)) - copies7;
+	h.check(e7.status === 'done' && !!e7a && e7a.spread <= 6 && !!e7b && e7b.spread > 20 && e7b.blue > 5, `7. the export: black first, the picture at the end (${JSON.stringify({ status: e7.status, error: e7.error, first: e7a, last: e7b })})`);
+	h.check(read7 >= e7.frames, `7. every one of its pictures was read on the gpu, the black ones too (${read7} gpu reads, ${e7.frames} pictures)`);
+
+	// ---------- 8. a live take over Cinematic > Normal > Cinematic ----------
+	await freshCanvas(pd, '8');
+	await pd.evaluate(() => {
+		const C = /** @type {any} */ (window).__tp.test.v1.cinematicState;
+		setTimeout(() => void C.setCinematic(false), 3000);
+		setTimeout(() => void C.setCinematic(true), 6000);
+	});
+	const l8 = await film(pd, 'live', { duration: 14 });
+	const parts8 = [];
+	if (l8.status === 'done') for (const t of [1.5, 4.8, 13.5]) parts8.push(holds(/** @type {number[]} */ (await pictureOf(pd, 'live@' + t))));
+	const v8 = await views(pd);
+	h.check(l8.status === 'done' && !l8.error && parts8.length === 3 && parts8.every((p) => p.spread > 20 && p.blue > 5), `8. a take over Cinematic > Normal > Cinematic goes on and shows the scene in all three parts (${JSON.stringify({ l8, parts8 })})`);
+	h.check(v8.gpu, `8. the Cinematic view is on again at the end (${JSON.stringify(v8)})`);
 	await h.finish(browser);
 });

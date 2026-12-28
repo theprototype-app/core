@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { paddedRow, unpadRows, gpuOf, createFilmReader } from '../../src/lib/render/gpuFilm.js';
+import { paddedRow, unpadRows, gpuOf, createFilmReader, filmReaderFor } from '../../src/lib/render/gpuFilm.js';
 
 describe('gpuFilm: rows of a texture copy', () => {
 	it('pads a row to 256 bytes', () => {
@@ -53,3 +53,22 @@ describe('gpuFilm: rows of a texture copy', () => {
 		expect(gpuOf({ backend: { device: { createCommandEncoder() {} }, context: { getCurrentTexture() {} } } })).not.toBe(null);
 	});
 });
+
+describe('the reader of the renderer that draws now', () => {
+	it('is made once per renderer; another renderer lets the old one go', () => {
+		const gpu = () => ({ backend: { device: { createCommandEncoder() {} }, context: { getCurrentTexture() {} } } });
+		const a = gpu();
+		const b = gpu();
+		/** @type {any} */
+		const holder = {};
+		const ra = filmReaderFor(holder, a);
+		expect(ra).not.toBe(null);
+		expect(filmReaderFor(holder, a)).toBe(ra);
+		const rb = filmReaderFor(holder, b);
+		expect(rb).not.toBe(ra);
+		expect(ra?.read({ sx: 0, sy: 0, sw: 1, sh: 1 }, 1, 1)).toBe(null); // let go: reads nothing more
+		expect(filmReaderFor(holder, null)).toBe(null); // the normal view: no reader
+		expect(filmReaderFor(holder, a)).not.toBe(ra);
+	});
+});
+

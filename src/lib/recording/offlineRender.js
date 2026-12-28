@@ -23,7 +23,7 @@
 import { get } from 'svelte/store';
 import { frameCanvas, frameCount, frameRenderer } from '../render/view.js'; // 100 C1: the Cinematic view's canvas when it draws
 import { wayWatch, CANNOT_FILM } from '../render/filmCheck.js';
-import { createFilmReader } from '../render/gpuFilm.js';
+import { filmReaderFor } from '../render/gpuFilm.js';
 import { globalRenderer, globalScene, isVRMode, isLocked } from '../../stores/sceneStore';
 import { isPhoneDevice, qualityState } from '../qualityGovernor';
 import { cinematicState, cinematicView } from '../cinematic/cinematicState.js';
@@ -62,15 +62,16 @@ const PREP_FRAMES = 4;
 const SETTLE_FRAMES = 15;
 
 /**
- * @type {null | {
+ * @typedef {{
  *   prefs: import('./recordingCore.js').RecordingPrefs, named: string, plan: ReturnType<typeof exportPlan>,
  *   sink: import('./exportSinks.js').Sink, canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D,
  *   seq: any, ranges?: number[][] | null, pose: ((t: number) => any) | null, loop: boolean, phase: 'preparing'|'rendering'|'finishing',
  *   prep: number, i: number, posed: number, settle: number, poseRender: number, thumbnail: string | null,
- *   cut: any, held: number, watch: ReturnType<typeof wayWatch>, reader?: ReturnType<typeof createFilmReader>, reading?: boolean,
+ *   cut: any, held: number, watch: ReturnType<typeof wayWatch>, reader?: ReturnType<typeof filmReaderFor>, readerOf?: any, reading: number, readNo: number, sure: boolean, gpuOff?: any,
  *   restore: () => void, shotsWere: boolean, lastPublish: number, startedAt: number, soundNote: string
- * }}
+ * }} ExportSession
  */
+/** @type {ExportSession | null} */
 let session = null;
 
 /** what this browser can do (the dialog reads it too). 68 V9: + `phone` (the length + size cap) and
@@ -197,6 +198,9 @@ export async function startExport(override) {
 		loop: prefs.mode === 'turntable' && Number.isInteger(prefs.revolutions),
 		phase: 'preparing',
 		watch: wayWatch({ alpha: !!plan.alpha }),
+		reading: 0,
+		readNo: 0,
+		sure: false,
 		prep: 0,
 		i: 0,
 		posed: -1,
@@ -277,7 +281,11 @@ function after() {
 	const err = s.sink.error();
 	if (err) return fail('The encoder failed: ' + err.message);
 	if (!sinkHasRoom(s.sink.pending(), s.sink.limit)) return;
-	if (s.reading) return; // the slow way: picture i is on its way back from the gpu
+	if (s.reading) {
+		// picture i is on its way back from the gpu; a device that never answers is not waited for
+		if (performance.now() - s.reading > READ_WAIT) readLost(s);
+		return;
+	}
 	const main = /** @type {any} */ (get(globalRenderer));
 	const dom = /** @type {any} */ (frameCanvas(main));
 	const renderer = frameRenderer(main);
@@ -287,28 +295,49 @@ function after() {
 	const way = s.watch.at(dom, renderer);
 	if (way === 'pending') return;
 	if (way === 'none') return fail(CANNOT_FILM);
-	if (way === 'slow') {
-		s.reader ||= createFilmReader(renderer);
-		const read = s.reader?.read(crop, w, h, { unpremultiply: !!s.plan.alpha });
-		if (!read) return fail(CANNOT_FILM);
-		s.reading = true;
-		read.then(
-			(/** @type {Uint8ClampedArray<ArrayBuffer>} */ px) => {
-				if (session !== s) return;
-				s.reading = false;
-				s.ctx.putImageData(new ImageData(px, w, h), 0, 0);
-				keep(s);
-			},
-			() => void (session === s && fail(CANNOT_FILM))
-		);
-		return;
+	// 'slow' is read on the gpu. So is 'undecided' (one colour both ways, e.g. a long black start), where
+	// there is a gpu: that reading is right in every browser, the fast copy may be the empty one
+	if (way === 'slow' || (way === 'undecided' && s.gpuOff !== renderer)) {
+		s.sure = way === 'slow';
+		// the reader of the renderer that draws now (the view may have changed since the last picture)
+		const read = filmReaderFor(s, renderer)?.read(crop, w, h, { unpremultiply: !!s.plan.alpha }) ?? null;
+		if (read) {
+			const no = ++s.readNo;
+			s.reading = performance.now();
+			read.then(
+				(/** @type {Uint8ClampedArray<ArrayBuffer>} */ px) => {
+					if (session !== s || no !== s.readNo) return;
+					s.reading = 0;
+					s.ctx.putImageData(new ImageData(px, w, h), 0, 0);
+					keep(s);
+				},
+				() => void (session === s && no === s.readNo && readLost(s))
+			);
+			return;
+		}
+		if (s.sure) return fail(CANNOT_FILM);
+		s.gpuOff = renderer; // undecided and no gpu reading: the fast copy, as before
 	}
 	if (s.plan.alpha) s.ctx.clearRect(0, 0, w, h);
 	s.ctx.drawImage(dom, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, w, h);
 	keep(s);
 }
 
-/** picture i is in s.canvas: captions, into the file, on to the next @param {NonNullable<typeof session>} s */
+/** longest wait for one picture from the gpu (a lost device, a browser that never answers) */
+const READ_WAIT = 3000;
+
+/** picture i did not come back from the gpu: the words where only the gpu holds the picture, else the
+ * same picture is drawn again and copied the fast way @param {ExportSession} s */
+function readLost(s) {
+	s.reading = 0;
+	s.readNo++;
+	// the view was left since (its device went with it): the picture is drawn again on the view of now
+	if (frameRenderer(get(globalRenderer)) !== s.readerOf) return;
+	if (s.sure) return fail(CANNOT_FILM);
+	s.gpuOff = s.readerOf;
+}
+
+/** picture i is in s.canvas: captions, into the file, on to the next @param {ExportSession} s */
 function keep(s) {
 	const { w, h } = s.plan.size;
 	if (s.prefs.captions && s.seq) burnCaptionsAt?.(s.ctx, w, h, s.seq, s.ranges ? rangeTime(s.i, s.plan.fps, s.ranges) : timelineTime(s.i, s.plan.fps, s.seq));
@@ -354,7 +383,7 @@ function teardown() {
 /**
  * 77 K6: the sequence's captions as a .vtt on the FILE's clock (Film's chosen shots back to back, a loop
  * repeated), named like the video; kept beside it in the Explorer. Null when the take has no cues.
- * @param {NonNullable<typeof session>} s @param {string} videoName
+ * @param {ExportSession} s @param {string} videoName
  */
 async function captionsFile(s, videoName) {
 	const [sf, mix, ac] = await Promise.all([import('../subtitleFormat.js'), import('../cut/mixCore.js'), import('./exportAudioCore.js')]);

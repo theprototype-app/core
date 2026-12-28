@@ -14,6 +14,8 @@
  */
 
 const RING = 3;
+/** the gpu's own constants (no types for them here) */
+const G = /** @type {any} */ (globalThis);
 const BLIT = `
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var smp: sampler;
@@ -64,6 +66,21 @@ export function gpuOf(renderer) {
 }
 
 /**
+ * A film's reader for the renderer that draws NOW: the view can change during a film (Cinematic left and
+ * entered again = another renderer and canvas), the reader of the old one is let go.
+ * @param {{reader?: ReturnType<typeof createFilmReader>, readerOf?: any}} holder @param {any} renderer
+ * @returns {ReturnType<typeof createFilmReader>}
+ */
+export function filmReaderFor(holder, renderer) {
+	if (holder.readerOf !== renderer || holder.reader === undefined) {
+		holder.reader?.dispose();
+		holder.reader = createFilmReader(renderer);
+		holder.readerOf = renderer;
+	}
+	return holder.reader ?? null;
+}
+
+/**
  * @param {any} renderer the view's WebGPU renderer
  * @returns {null | {
  *   read: (crop: {sx: number, sy: number, sw: number, sh: number}, w: number, h: number, opts?: {unpremultiply?: boolean}) => Promise<Uint8ClampedArray<ArrayBuffer>> | null,
@@ -96,8 +113,8 @@ export function createFilmReader(renderer) {
 			pipeline = device.createRenderPipeline({ layout: 'auto', vertex: { module }, fragment: { module, targets: [{ format: 'rgba8unorm' }] } });
 			sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
 		}
-		const copy = device.createTexture({ size: [sw, sh], format, usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING });
-		const film = device.createTexture({ size: [w, h], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+		const copy = device.createTexture({ size: [sw, sh], format, usage: G.GPUTextureUsage.COPY_DST | G.GPUTextureUsage.TEXTURE_BINDING });
+		const film = device.createTexture({ size: [w, h], format: 'rgba8unorm', usage: G.GPUTextureUsage.RENDER_ATTACHMENT | G.GPUTextureUsage.COPY_SRC });
 		const bind = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: copy.createView() }, { binding: 1, resource: sampler }] });
 		set = { key, copy, film, bind };
 		return set;
@@ -110,7 +127,7 @@ export function createFilmReader(renderer) {
 			const stale = ring.findIndex((b) => b.free);
 			if (stale >= 0) ring.splice(stale, 1)[0].buffer.destroy();
 			if (ring.length >= RING) return null;
-			slot = { buffer: device.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), size, free: true };
+			slot = { buffer: device.createBuffer({ size, usage: G.GPUBufferUsage.COPY_DST | G.GPUBufferUsage.MAP_READ }), size, free: true };
 			ring.push(slot);
 		}
 		return slot;
@@ -143,7 +160,7 @@ export function createFilmReader(renderer) {
 				device.queue.submit([enc.finish()]);
 				slot.free = false;
 				stat.reads++;
-				return slot.buffer.mapAsync(GPUMapMode.READ).then(
+				return slot.buffer.mapAsync(G.GPUMapMode.READ).then(
 					() => {
 						const out = unpadRows(new Uint8Array(slot.buffer.getMappedRange()), w, h, opts.unpremultiply === true);
 						slot.buffer.unmap();

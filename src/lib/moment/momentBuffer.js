@@ -20,7 +20,7 @@
 import { get } from 'svelte/store';
 import { frameCanvas, frameCount, frameRenderer } from '../render/view.js'; // 100 C1: the Cinematic view's canvas when it draws
 import { wayWatch, CANNOT_FILM } from '../render/filmCheck.js';
-import { createFilmReader } from '../render/gpuFilm.js';
+import { filmReaderFor } from '../render/gpuFilm.js';
 import { globalRenderer, isLocked, isVRMode } from '../../stores/sceneStore';
 import { embedMode } from '../playMode';
 import { scenePlay } from '../scenePhysics';
@@ -216,10 +216,10 @@ function tap() {
 
 /** which way the view's canvas can be filmed (filmCheck.js): looked at when the buffer starts on a canvas */
 const watch = wayWatch();
-/** the gpu way's reader and the renderer it reads @type {ReturnType<typeof createFilmReader>} */
-let reader = null;
-/** @type {any} */
-let readerOf = null;
+/** the gpu way's reader and the renderer it reads @type {{reader?: ReturnType<typeof filmReaderFor>, readerOf?: any}} */
+const gpu = {};
+/** the renderer whose gpu reading failed while it was not known to be needed: the fast copy there @type {any} */
+let gpuOff = null;
 /** times of pictures that could not be read in any way (the preview judges the KEPT pictures by them) */
 /** @type {number[]} */
 const lost = [];
@@ -241,19 +241,23 @@ function capture(dom, t, renderer) {
 	const way = watch.at(dom, renderer, t * 1000);
 	if (way === 'pending') return void skipped++; // a look is being answered: a picture or two
 	if (way === 'none') return lose(t);
-	if (way !== 'slow') return encode(dom, t, sw, sh);
+	// only a canvas known to copy right is copied the fast way; while nothing can be told (one colour
+	// both ways, e.g. a long black start) the gpu way is taken where there is one: right in every browser
+	if (way === 'fast' || (way !== 'slow' && gpuOff === renderer)) return encode(dom, t, sw, sh);
+	const sure = way === 'slow';
+	const fallBack = () => (sure ? lose(t) : void (gpuOff = renderer));
 	try {
-		if (readerOf !== renderer) {
-			reader?.dispose();
-			reader = createFilmReader(renderer);
-			readerOf = renderer;
+		const reader = filmReaderFor(gpu, renderer);
+		if (!reader) return sure ? lose(t) : (fallBack(), encode(dom, t, sw, sh));
+		const failed = reader.stats().failed;
+		const read = reader.read({ sx: 0, sy: 0, sw: dom.width, sh: dom.height }, sw, sh);
+		if (!read) {
+			if (reader.stats().failed === failed) return void skipped++; // a full ring only skips
+			return sure ? lose(t) : (fallBack(), encode(dom, t, sw, sh));
 		}
-		const failed = reader?.stats().failed ?? 0;
-		const read = reader?.read({ sx: 0, sy: 0, sw: dom.width, sh: dom.height }, sw, sh);
-		if (!read) return void (reader && reader.stats().failed === failed ? skipped++ : lose(t)); // a full ring only skips
 		read.then(
 			(px) => void (size.w === sw && size.h === sh && encode(new ImageData(px, sw, sh), t, sw, sh)),
-			() => lose(t)
+			fallBack
 		);
 	} catch {
 		lose(t);

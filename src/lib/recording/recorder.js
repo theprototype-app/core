@@ -19,7 +19,7 @@
 import * as THREE from 'three';
 import { frameCanvas, frameCount, frameRenderer } from '../render/view.js'; // 100 C1: the Cinematic view's canvas when it draws
 import { wayWatch, CANNOT_FILM } from '../render/filmCheck.js';
-import { createFilmReader } from '../render/gpuFilm.js';
+import { filmReaderFor } from '../render/gpuFilm.js';
 import { get } from 'svelte/store';
 import { globalCamera, globalRenderer, globalScene, objectsGroup, orbitControls, selectedObjects, isVRMode, isLocked, TControls, cameraClaim } from '../../stores/sceneStore';
 import { recordingState, recordingPrefs, IDLE_RECORDING, recordingDriver, setFrameHooks, setMomentTap, registerRecordingDriver, frameHooksNow, momentTapNow, setLiveTake, exportOwnsFrames } from './recordingStores.js';
@@ -63,7 +63,8 @@ export { recordingDriver, setFrameHooks, setMomentTap, registerRecordingDriver, 
  *   stream: MediaStream, track: any, manual: boolean, recorder: MediaRecorder, chunks: Blob[], mime: string, ext: string,
  *   phase: 'preparing' | 'recording' | 'finishing', t0: number, lastCapture: number, lastRenderFrame: number,
  *   frames: number, thumbnail: string | null, lastPublish: number, cancelled: boolean, stopAt: number,
- *   watch: ReturnType<typeof wayWatch>, reader?: ReturnType<typeof createFilmReader>, puts: Promise<void>, stopped?: boolean,
+ *   watch: ReturnType<typeof wayWatch>, reader?: ReturnType<typeof filmReaderFor>, readerOf?: any, gpuOff?: any, shot: number, shown: number,
+ *   puts: Promise<void>, stopped?: boolean,
  *   restore: () => void, onStop: Promise<void>, prepFrames: number,
  *   sound: {dispose: () => void} | null, soundNote: string
  * }}
@@ -344,6 +345,8 @@ export async function startRecording(override) {
 		lastRenderFrame: -1,
 		watch: wayWatch(),
 		puts: Promise.resolve(),
+		shot: 0,
+		shown: 0,
 		frames: 0,
 		thumbnail: null,
 		lastPublish: 0,
@@ -468,34 +471,51 @@ function sessionAfterRender() {
 		const dom = frameCanvas(renderer);
 		const drawn = frameRenderer(renderer);
 		const crop = coverRect(dom.width, dom.height, s.out.w, s.out.h);
-		// which way this canvas can be filmed (filmCheck.js); while a look is answered the gpu way is
-		// taken where there is one: it holds the picture in every browser
+		// which way this canvas can be filmed (filmCheck.js). Only a canvas known to copy right is copied
+		// the fast way: while a look is answered, and while nothing can be told (one colour both ways, e.g.
+		// a long black start), the gpu way is taken where there is one. It holds the picture in every browser.
 		const way = s.watch.at(dom, drawn);
 		if (way === 'none') return abort(CANNOT_FILM);
 		const wantThumb = !s.thumbnail && elapsed >= s.durationMs * 0.4;
-		if (way === 'slow' || way === 'pending') s.reader ||= createFilmReader(drawn);
-		if (way === 'slow' && !s.reader) return abort(CANNOT_FILM);
-		if (s.reader && way !== 'fast' && way !== 'undecided') {
-			// 1 to 3 pictures behind, put into the film in order; a full ring skips this picture, never a stop
-			const read = s.reader.read(crop, s.out.w, s.out.h);
-			if (read) {
-				const { w, h } = s.out;
-				s.puts = s.puts
-					.then(() => read)
-					.then(
-						(/** @type {Uint8ClampedArray<ArrayBuffer>} */ px) => {
-							if (session !== s || s.stopped) return;
-							s.ctx.putImageData(new ImageData(px, w, h), 0, 0);
-							if (s.prefs.captions) burnLiveCaptions?.(s.ctx, w, h);
-							if (s.manual) s.track.requestFrame();
-							if (wantThumb && !s.thumbnail) s.thumbnail = thumbnailOf(s.canvas);
-						},
-						() => void (session === s && way === 'slow' && abort(CANNOT_FILM))
-					);
-				s.frames++;
-			} else if (way === 'slow' && s.reader.stats().failed) return abort(CANNOT_FILM);
+		const sure = way === 'slow';
+		const no = ++s.shot;
+		// the reader of the renderer that draws now (the view may have changed since the last picture)
+		const reader = way === 'fast' || s.gpuOff === drawn ? null : filmReaderFor(s, drawn);
+		if (sure && !reader) return abort(CANNOT_FILM);
+		const failedBefore = reader?.stats().failed ?? 0;
+		const read = reader?.read(crop, s.out.w, s.out.h) ?? null;
+		const broke = !!reader && !read && reader.stats().failed !== failedBefore;
+		if (broke) {
+			if (sure) return abort(CANNOT_FILM);
+			s.gpuOff = drawn; // not known to be needed and not working: the fast copy, as before
+		}
+		if (read) {
+			// 1 to 3 pictures behind, put into the film in order
+			const { w, h } = s.out;
+			s.puts = s.puts
+				.then(() => read)
+				.then(
+					(/** @type {Uint8ClampedArray<ArrayBuffer>} */ px) => {
+						if (session !== s || s.stopped || no < s.shown) return; // never over a newer picture
+						s.shown = no;
+						s.ctx.putImageData(new ImageData(px, w, h), 0, 0);
+						if (s.prefs.captions) burnLiveCaptions?.(s.ctx, w, h);
+						if (s.manual) s.track.requestFrame();
+						if (wantThumb && !s.thumbnail) s.thumbnail = thumbnailOf(s.canvas);
+					},
+					() => {
+						// a picture of a view that was left since (its device went with it) is only lost; the film goes on
+						if (session !== s || s.readerOf !== drawn || frameRenderer(renderer) !== drawn) return;
+						if (sure) abort(CANNOT_FILM);
+						else s.gpuOff = drawn;
+					}
+				);
+			s.frames++;
 			s.lastCapture = now;
+		} else if (reader && !broke) {
+			s.lastCapture = now; // a full ring skips this picture, never a stop
 		} else {
+			s.shown = no;
 			s.ctx.drawImage(dom, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, s.out.w, s.out.h);
 			if (s.prefs.captions) burnLiveCaptions?.(s.ctx, s.out.w, s.out.h);
 			if (s.manual) s.track.requestFrame();
@@ -543,13 +563,18 @@ function teardown() {
 	session = null;
 }
 
+/** longest wait at the end of a film for pictures still on their way back from the gpu */
+const PUTS_WAIT = 3000;
+
 async function finish() {
 	const s = session;
 	if (!s || s.phase !== 'recording') return;
 	s.phase = 'finishing';
 	s.stopAt = performance.now();
 	recordingState.update((st) => ({ ...st, status: 'finishing', progress: 1 }));
-	await s.puts.catch(() => {}); // the slow way's last pictures land before the file closes
+	// the gpu way's last pictures land before the file closes; a lost device or a browser that never
+	// answers is not waited for: the file closes with what is there
+	await Promise.race([s.puts.catch(() => {}), new Promise((r) => setTimeout(r, PUTS_WAIT))]);
 	s.stopped = true;
 	try {
 		s.recorder.stop();

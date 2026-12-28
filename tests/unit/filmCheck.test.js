@@ -91,41 +91,63 @@ describe('the way a canvas is filmed', () => {
 		return made;
 	}
 	const view = () => ({ width: 8, height: 8, toBlob: (/** @type {any} */ cb) => cb(null) });
+	/** a renderer with a gpu device behind it (the Cinematic view's) */
+	const GPU = { backend: { device: { createCommandEncoder() {} }, context: { getCurrentTexture() {} } } };
+
+	it('a canvas with no gpu behind it (the normal view) is fast at once: nothing is looked at', () => {
+		const made = page({ flat: true });
+		const dom = view();
+		expect(lookWay(dom, null)).toBe('fast');
+		expect(lookWay(view(), { domElement: {} })).toBe('fast');
+		expect(wayWatch().at(dom, null, 0)).toBe('fast');
+		expect(made.n).toBe(0);
+		delete (/** @type {any} */ (globalThis).document);
+	});
 
 	it('a copy with a picture in it = the fast way, remembered for the canvas', () => {
 		const state = { flat: false };
 		const made = page(state);
 		const dom = view();
 		const watch = wayWatch();
-		expect(watch.at(dom, null, 0)).toBe('fast');
+		expect(watch.at(dom, GPU, 0)).toBe('fast');
 		const looks = made.n;
 		state.flat = true;
-		expect(watch.at(dom, null, 1)).toBe('fast');
-		expect(wayWatch().at(dom, null, 2)).toBe('fast');
+		expect(watch.at(dom, GPU, 1)).toBe('fast');
+		expect(wayWatch().at(dom, GPU, 2)).toBe('fast');
 		expect(made.n).toBe(looks);
 		delete (/** @type {any} */ (globalThis).document);
 	});
 
-	it('flat both ways is undecided: looked at again once a second, six times at most', async () => {
+	it('flat both ways is undecided: six full looks, a second apart, then small ones', async () => {
 		const state = { flat: true };
 		const made = page(state);
 		const dom = view();
 		const watch = wayWatch();
-		expect(watch.at(dom, null, 0)).toBe('pending');
+		expect(watch.at(dom, GPU, 0)).toBe('pending');
 		expect(await watch.answer()).toBe('undecided');
 		const perLook = made.n;
-		expect(watch.at(dom, null, 500)).toBe('undecided'); // too early: no look
+		expect(watch.at(dom, GPU, 500)).toBe('undecided'); // too early: no look
 		expect(made.n).toBe(perLook);
 		for (let i = 1; i < 6; i++) {
-			expect(watch.at(dom, null, i * 1000)).toBe('pending');
+			expect(watch.at(dom, GPU, i * 1000)).toBe('pending');
 			expect(await watch.answer()).toBe('undecided');
 		}
 		expect(made.n).toBe(perLook * 6);
-		expect(watch.at(dom, null, 60000)).toBe('undecided');
-		expect(made.n).toBe(perLook * 6);
-		// a picture arrives in a later look of another film: decided then
+		// after that only the small copy is looked at, once a second: one small canvas, nothing packed
+		expect(watch.at(dom, GPU, 60000)).toBe('undecided');
+		expect(made.n).toBe(perLook * 6 + 1);
+		expect(watch.at(dom, GPU, 60500)).toBe('undecided');
+		expect(made.n).toBe(perLook * 6 + 1);
+		// and in full again at every tenth look (under the fault only a full look can tell)
+		for (let i = 7; i < 10; i++) expect(watch.at(dom, GPU, 60000 + i * 1000)).toBe('undecided');
+		expect(made.n).toBe(perLook * 6 + 4);
+		expect(watch.at(dom, GPU, 75000)).toBe('pending');
+		expect(await watch.answer()).toBe('undecided');
+		expect(made.n).toBe(perLook * 7 + 4);
+		// a picture arrives: the fast way from then on
 		state.flat = false;
-		expect(wayWatch().at(dom, null, 61000)).toBe('fast');
+		expect(watch.at(dom, GPU, 80000)).toBe('fast');
+		expect(wayWatch().at(dom, GPU, 80001)).toBe('fast');
 		delete (/** @type {any} */ (globalThis).document);
 	});
 
@@ -134,9 +156,9 @@ describe('the way a canvas is filmed', () => {
 		page(state);
 		const watch = wayWatch();
 		const a = view();
-		expect(watch.at(a, null, 0)).toBe('pending');
+		expect(watch.at(a, GPU, 0)).toBe('pending');
 		const b = view();
-		expect(watch.at(b, null, 1)).toBe('pending');
+		expect(watch.at(b, GPU, 1)).toBe('pending');
 		expect(await watch.answer()).toBe('undecided');
 		delete (/** @type {any} */ (globalThis).document);
 	});

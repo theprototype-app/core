@@ -169,7 +169,13 @@ export async function addPicture(payload) {
 	let timer;
 	const late = new Promise((r) => (timer = setTimeout(() => r(null), COVER_MS)));
 	try {
-		payload.thumbnail = await Promise.race([import('./render/cover.js').then((m) => m.viewThumb(256, still)), late]);
+		// the file first, the picture after: a picture that fails inside the import's own chain reads as a lost code file
+		// (vite:preloadError), and the page reloaded itself
+		const picture = (async () => {
+			const { viewThumb } = await import('./render/cover.js');
+			return viewThumb(256, still);
+		})();
+		payload.thumbnail = await Promise.race([picture, late]);
 	} catch (error) {
 		console.log('saved without a picture:', error);
 	} finally {

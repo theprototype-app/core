@@ -15,7 +15,7 @@
 //        transparent PNG sequence, captions burnt in (live and a timeline export), the page resized
 //        during a take and an export, the tab hidden during a live take (the usual words, and the next
 //        film is made), and a scene of one colour as the FIRST film on a canvas
-//    15. AI can use it too: the in-app assistant's screenshot {mode: "photo", video: {sequence}} asks the person
+//    15. AI can use it too: a connected app's (person's tab) screenshot {mode: "photo", video: {sequence}} asks the person
 //        ('This time' is pressed), films on the gpu way and the pictures hold the scene
 //     5. then the gpu copy breaks as well: all three stop with the ruled words, nothing is saved
 //        (and the assistant's tool then answers 'video: ' + the words)
@@ -33,6 +33,10 @@
 //        for, and the film starts by itself after about 3 s
 // Evidence: FILM_NET_SHOTS=<dir> writes screenshots there.
 const h = require('./helpers.cjs');
+const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
+/** 15: the fake relay of page B, made at the first film @type {any} */
+let aiRelay = null;
+let aiSeq = 0;
 const fs = require('fs');
 const path = require('path');
 const { unzipSync } = require('fflate');
@@ -460,29 +464,37 @@ const captionIn = (page, what) =>
 		return { text, above, blue, w, h: hh };
 	}, what);
 /** the tab hidden for a moment, as the page sees it @param {any} page */
-/** 15. the in-app assistant films a sequence: screenshot {mode: "photo", video} in the person's tab; the question is answered by a real press
+/** 15. a connected app films a sequence in the person's tab: screenshot {mode: "photo", video} through a real connector
+ * tab (the fake relay). The in-app chat has no screenshot tool; the connector's tab and an agent page share the one path.
+ * The first call answers needsConfirm, the question is answered by a real press, the second call (confirmId) films.
  * @param {any} page @param {any} video @returns {Promise<{r: any, asked: string}>} */
 async function aiFilm(page, video) {
-	await page.evaluate((video) => {
-		const S = /** @type {any} */ (window).__tp.test.v1;
-		S.recording.resetRecording();
-		/** @type {any} */ (window).__aiFilm = null;
-		S.aiTools.executeAiTool('screenshot', { mode: 'photo', video }, { person: true }).then(
-			(/** @type {any} */ r) => void (/** @type {any} */ (window).__aiFilm = { r }),
-			(/** @type {any} */ e) => void (/** @type {any} */ (window).__aiFilm = { r: { error: 'threw: ' + String(e?.message || e) } })
-		);
-	}, video);
-	let asked = 'none';
-	const button = page.getByRole('button', { name: 'This time', exact: true }).first();
-	for (let i = 0; i < 40 && asked === 'none'; i++) {
-		if (await page.evaluate(() => !!(/** @type {any} */ (window).__aiFilm))) break;
-		if (await button.isVisible().catch(() => false)) {
-			await button.click({ timeout: 5000 }).then(() => (asked = 'press'), () => {});
-		} else await page.waitForTimeout(250);
+	await page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.recording.resetRecording());
+	if (!aiRelay) {
+		await page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.aiAssistantHidden.set(''));
+		aiRelay = await fakeRelay(page);
+		await installProvider(page);
+		// the Recording dialog of the films before may still lie over the switch: the press goes to the switch itself
+		await page.locator('#connect-claude-switch').dispatchEvent('click');
+		await h.eventually(() => connectorPhase({ page }), (/** @type {any} */ p) => p === 'connected', '15. the connector is connected', 15000);
 	}
-	await page.waitForFunction(() => !!(/** @type {any} */ (window).__aiFilm), null, { timeout: 150000 }).catch(() => {});
-	const out = await page.evaluate(() => /** @type {any} */ (window).__aiFilm);
-	const r = out?.r ?? { error: 'no answer' };
+	const call = async (/** @type {any} */ args) => {
+		const id = 'f' + ++aiSeq;
+		aiRelay.call(id, 'screenshot', args, 'edit');
+		const f = await aiRelay.answer(id, 150000);
+		if (!f) return { error: 'no answer' };
+		return f.type === 'error' || f.error ? { error: String(f.error?.message ?? f.error ?? 'error') } : (f.result ?? {});
+	};
+	const args = { mode: 'photo', video };
+	let r = await call(args);
+	let asked = 'none';
+	if (r.needsConfirm) {
+		// the toast's button is armed (it waits a moment before it takes a press): the helper presses it for real
+		if (await h.pressArmedLabel(page, 'This time', { timeout: 15000 })) asked = 'press';
+		if (asked === 'none' && (await page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.personAsk.answerNewestAsk('This time')))) asked = 'hook';
+		r = await call({ ...args, confirmId: r.confirmId, wait: 100 });
+	}
+	for (let i = 0; i < 4 && r.filming; i++) r = await call(args);
 	if (r.image_url) r.image_url = '...';
 	return { r, asked };
 }
@@ -687,7 +699,7 @@ h.run(async () => {
 	}
 	await pb.waitForTimeout(1500);
 
-	// ---------- 15. the assistant films the sequence: the same gpu way ----------
+	// ---------- 15. a connected app films the sequence: the same gpu way ----------
 	const AI_VIDEO = { sequence: 'Film net', format: 'webp', resolution: 'square480', fps: 12, captions: 'none' };
 	const had15 = await kept(pb);
 	const copies15 = await gpuCopies(pb);
@@ -695,7 +707,7 @@ h.run(async () => {
 	const read15 = (await gpuCopies(pb)) - copies15;
 	await shot(pb, '15-ai-film.png');
 	h.check(a15.asked === 'press', `15. the person is asked first and presses 'This time' (${a15.asked})`);
-	h.check(!a15.r.error && a15.r.video?.frames === 12 && a15.r.video.written === 12 && a15.r.video.width === 480 && a15.r.library?.folder === 'Recordings', `15. screenshot {video} by the assistant: the film is made, 12 pictures of 480 (${JSON.stringify(a15.r).slice(0, 400)})`);
+	h.check(!a15.r.error && a15.r.video?.frames === 12 && a15.r.video.written === 12 && a15.r.video.width === 480 && a15.r.library?.folder === 'Recordings', `15. screenshot {video} by a connected app: the film is made, 12 pictures of 480 (${JSON.stringify(a15.r).slice(0, 400)})`);
 	const p15 = a15.r.error ? null : await exportPictures(pb);
 	const parts15 = p15 ? p15.shots.map(holds) : [];
 	h.check(read15 >= 12 && parts15.length === 3 && parts15.every((p) => p.spread > 20 && p.red === 0 && p.blue > 5), `15. its pictures were read on the gpu and hold the scene (${read15} gpu reads, ${JSON.stringify(parts15)})`);
@@ -714,7 +726,7 @@ h.run(async () => {
 	h.check((await kept(pb)) === had5, `5. nothing was saved (${had5} -> ${await kept(pb)})`);
 	const still = await debugOf(pb)();
 	h.check(!!still && still.frames?.n > 0, '5. the view goes on drawing after the stop');
-	// 15. with both faults the assistant's tool answers the ruled words, and nothing is saved
+	// 15. with both faults the tool answers the ruled words, and nothing is saved
 	const had15b = await kept(pb);
 	const b15 = await aiFilm(pb, AI_VIDEO);
 	h.check(b15.r.error === 'video: ' + WORDS && !b15.r.video && (await kept(pb)) === had15b, `15. both faults: the tool answers 'video: ' and the words, nothing saved, not asked again (${JSON.stringify(b15.r).slice(0, 300)}, asked ${b15.asked})`);

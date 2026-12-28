@@ -156,6 +156,55 @@ describe('while the Cinematic view is on', () => {
 		expect(JSON.parse(disk.get(key))).toMatchObject({ at: 4 });
 	});
 
+	it('a save slot never gets the picture of another level, nor one it no longer needs', async () => {
+		const key = slots.slotKey(3);
+		const record = (at) => ({ v: 1, level: 'a', at, kept: {} });
+		const saved = group.children[0];
+		/** the view draws when `go` is called: null = it was told not to */
+		const start = async (at) => {
+			cinematic();
+			let go;
+			const drawn = new Promise((done) => {
+				cine.answer = (o) =>
+					new Promise((r, no) => {
+						go = () => {
+							try {
+								o.hide()();
+								done(true);
+								r({ canvas: fakeCanvas(RED), notShown: '' });
+							} catch (e) {
+								done(false);
+								no(e);
+							}
+						};
+					});
+			});
+			await slots.writeSlot(3, { record: record(at) });
+			await vi.waitFor(() => expect(go).toBeTruthy());
+			return { go, drawn };
+		};
+		// another level is open when it is drawn
+		const a = await start(1);
+		group.clear();
+		group.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
+		a.go();
+		expect(await a.drawn).toBe(false);
+		await later(20);
+		expect(JSON.parse(disk.get(key))).toMatchObject({ at: 1 });
+		expect(JSON.parse(disk.get(key)).slot.thumb).toBeUndefined();
+		// the slot was written again: nothing is drawn for the old one
+		const b = await start(2);
+		await slots.writeSlot(3, { record: record(3), thumb: '' });
+		b.go();
+		expect(await b.drawn).toBe(false);
+		// the same level, something added: it comes
+		const c = await start(4);
+		group.add(saved);
+		c.go();
+		expect(await c.drawn).toBe(true);
+		await vi.waitFor(() => expect(JSON.parse(disk.get(key)).slot.thumb).toBe(urlOf('image/jpeg', RED)));
+	});
+
 	it('a save gets its picture before it is written, but does not wait for one for long, nor fail on it', async () => {
 		cinematic();
 		const { buildSessionPayload, addPicture } = await import('../../src/lib/sessionFormat.js');

@@ -27,9 +27,10 @@ const SHEET_FN = `(async (cols) => {
 const COLS_A = ['#ff0000', '#00ff00', '#0000ff', '#ffff00', '#ff00ff', '#00ffff', '#ffffff', '#ff8800'];
 const COLS_B = ['#884400', '#004488', '#448800', '#880044', '#008844', '#440088', '#888888', '#444444'];
 
-/** render the scene through a fixed ortho camera into a target; pixels + calls + batch stats */
-const shot = (page, batched) =>
-	page.evaluate(async (batched) => {
+/** render the scene through a fixed ortho camera into a target; pixels + calls + batch stats. With `watch` (a
+ * sprite's uuid) also `alone`: did that sprite draw itself in this very render (a member is hidden while it runs) */
+const shot = (page, batched, watch = null) =>
+	page.evaluate(async ({ batched, watch }) => {
 		const s = window.__tp.test.v1;
 		const THREE = s.THREE;
 		const rt = s.sprite2d;
@@ -45,6 +46,16 @@ const shot = (page, batched) =>
 		const cam = new THREE.OrthographicCamera(-4, 4, 2, -2, 0.1, 15);
 		cam.position.set(0, 0, 20);
 		cam.updateMatrixWorld();
+		// read from a mesh of our own: a hook on the sprite itself would take it out of the batch
+		let alone = null;
+		let witness = null;
+		if (watch) {
+			const sprite = scene.getObjectByProperty('uuid', watch);
+			witness = new THREE.Mesh(new THREE.PlaneGeometry(0.01, 0.01), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+			witness.frustumCulled = false;
+			witness.onBeforeRender = () => (alone = sprite.visible);
+			scene.add(witness);
+		}
 		const prev = r.getRenderTarget();
 		const autoReset = r.info.autoReset;
 		r.info.autoReset = false;
@@ -54,12 +65,17 @@ const shot = (page, batched) =>
 		const calls = r.info.render.calls;
 		r.info.autoReset = autoReset;
 		r.setRenderTarget(prev);
+		if (witness) {
+			scene.remove(witness);
+			witness.geometry.dispose();
+			witness.material.dispose();
+		}
 		const px = new Uint8Array(W * H * 4);
 		r.readRenderTargetPixels(target, 0, 0, W, H, px);
 		target.dispose();
 		const stats = rt.spriteBatchStats();
-		return { px: Array.from(px), calls, stats };
-	}, batched);
+		return { px: Array.from(px), calls, stats, alone };
+	}, { batched, watch });
 
 /** pixels whose channels differ by more than 24 / those of `a` unlike its corner (the background) */
 const compare = (a, b) => {
@@ -95,8 +111,8 @@ h.run(async () => {
 			own.position.set(0, 1.2, 10.5);
 			await s.sprite2dActions.setSpriteImage(crowd.map((o) => o.uuid), await mk(colsA));
 			await s.sprite2dActions.setSpriteImage([own.uuid], await mk(colsB));
-			crowd.forEach((o, i) => s.sprite2dActions.setSpriteFor(o.uuid, { sheet: { cols: 4, rows: 2 }, frame: i, flipX: i === 2 }));
-			s.sprite2dActions.setSpriteFor(own.uuid, { sheet: { cols: 4, rows: 2 }, frame: 3 });
+			crowd.forEach((o, i) => s.sprite2dActions.setSpriteFor(o.uuid, { sheet: { cols: 4, rows: 2, count: 8 }, frame: i, flipX: i === 2 }));
+			s.sprite2dActions.setSpriteFor(own.uuid, { sheet: { cols: 4, rows: 2, count: 8 }, frame: 3 });
 			crowd[4].material.color.set('#80ff80'); // a tint (local; the batch reads it per instance)
 			s.objectActions?.deselectObject?.();
 			return { crowd: crowd.map((o) => o.uuid), own: own.uuid };
@@ -118,6 +134,10 @@ h.run(async () => {
 	const on = await shot(A.page, true);
 	const cmp = compare(off, on);
 	h.check(on.stats.batches === 1 && on.stats.members === 6, '1.1 the six sprites on one sheet draw as ONE batch; the seventh draws as itself (' + JSON.stringify(on.stats) + ')');
+	// a sheet given without its count keeps the old count of 1, and then every sprite shows frame 0
+	const hues = new Set();
+	for (let i = 0; i < on.px.length; i += 4) if (Math.max(on.px[i], on.px[i + 1], on.px[i + 2]) - Math.min(on.px[i], on.px[i + 1], on.px[i + 2]) > 100) hues.add([0, 1, 2].map((k) => (on.px[i + k] > 100 ? 1 : 0)).join(''));
+	h.check(hues.size >= 4, '1.2a (premise) the sprites show different frames (' + hues.size + ' colours)');
 	h.check(cmp.drawn > 2000, '1.2 (premise) the sprites fill the picture (' + cmp.drawn + ' px drawn)');
 	h.check(cmp.differ < 40, '1.3 the batched picture equals the old one: frames, the flip and the tint per sprite (' + cmp.differ + ' px differ)');
 
@@ -147,12 +167,18 @@ h.run(async () => {
 	h.check(pick.visible && pick.holders.every((v) => v === false), '3.2 between renders the members are visible meshes and the batch is hidden (' + JSON.stringify(pick) + ')');
 
 	// ---- 4 selection ----------------------------------------------------------------------------------------
+	// spriteBatchStats() keeps the heaviest render of the last 250 ms: read sooner after the select, it still says six
+	const STATS_HOLD = 300;
+	const before = await shot(A.page, true, ids.crowd[0]);
+	h.check(before.alone === false, '4.0 (premise) not selected, the sprite is drawn by the batch (alone ' + before.alone + ')');
 	await A.page.evaluate((u) => window.__tp.test.v1.objectActions.selectObject(u), ids.crowd[0]);
-	const sel = await shot(A.page, true);
-	h.check(sel.stats.members === 5 && sel.stats.fallback >= 2, '4.1 the selected sprite leaves the batch (' + JSON.stringify(sel.stats) + ')');
+	await A.page.waitForTimeout(STATS_HOLD);
+	const sel = await shot(A.page, true, ids.crowd[0]);
+	h.check(sel.alone === true && sel.stats.members === 5 && sel.stats.fallback >= 2, '4.1 the selected sprite leaves the batch and draws itself (alone ' + sel.alone + ', ' + JSON.stringify(sel.stats) + ')');
 	await A.page.evaluate(() => window.__tp.test.v1.objectActions.deselectObject());
-	const desel = await shot(A.page, true);
-	h.check(desel.stats.members === 6, '4.2 deselected, it joins again (' + JSON.stringify(desel.stats) + ')');
+	await A.page.waitForTimeout(STATS_HOLD);
+	const desel = await shot(A.page, true, ids.crowd[0]);
+	h.check(desel.alone === false && desel.stats.members === 6, '4.2 deselected, it joins again (alone ' + desel.alone + ', ' + JSON.stringify(desel.stats) + ')');
 
 	// ---- 5 an edit + its undo -------------------------------------------------------------------------------
 	await A.page.evaluate((u) => window.__tp.test.v1.sprite2dActions.setSpriteFor(u, { flipX: true, frame: 6 }), ids.crowd[3]);

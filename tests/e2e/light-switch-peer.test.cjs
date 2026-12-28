@@ -4,7 +4,7 @@
 //   2. a light deleted, the undo, the redo
 //   3. only the brightness: nothing to prepare, the light on B stays the same object
 //   4. programs slowed on B: "Preparing light" stands on B, not on A, and goes
-// Counterfactual: a99d87667 = no preparation on B in 1 (all three) and in the undo of 2; a new object in 3.
+// Counterfactual, run on a99d87667 (parts 1 to 3): no preparation on B in 1 (all three) and in both undos of 2, a new object in 3. No picture was black there either.
 //   APP_URL=https://theprototype.app:7233/ e2e-slot --dev $PWD 7233 -- env E2E_GPU=1 node tests/e2e/light-switch-peer.test.cjs
 const h = require('./helpers.cjs');
 const ARGS = [...(process.env.E2E_GPU === '1' ? h.GPU_ARGS : []), ...h.WEBGPU_ARGS];
@@ -51,7 +51,20 @@ h.run(async () => {
 	const browser = await h.launch({ args: ARGS });
 	const view = { viewport: { width: 960, height: 600 } };
 	const A = await h.setupPage(browser, 'A', { context: view });
-	const B = await h.setupPage(browser, 'B', { context: view, storage: { debugCinematicSoftware: '1', autoQuality: 'false' } });
+	const B = await h.setupPage(browser, 'B', {
+		context: view,
+		storage: { debugCinematicSoftware: '1', autoQuality: 'false' },
+		// part 4: the answer comes late, the call is the same (before the app starts: it keeps the function it finds)
+		init: () => {
+			const proto = window.GPUDevice?.prototype, make = proto?.createRenderPipelineAsync;
+			if (!make) return;
+			proto.createRenderPipelineAsync = async function (d) {
+				const p = make.call(this, d);
+				if (window.__late) await new Promise((r) => setTimeout(r, window.__late));
+				return p;
+			};
+		}
+	});
 	const offered = await B.page.evaluate(() => !!navigator.gpu && window.__tp.test.v1.cinematicState.probeCinematic());
 	if (!offered) h.fixtureMissing('the Cinematic view in this browser: a desk.gpu suite, run it on a slot with a real GPU');
 	await h.webgpuPremise(B.page);
@@ -143,14 +156,7 @@ h.run(async () => {
 	h.check(Math.abs(now.i - was.i / 2) < 1e-6 && now.same, `3. B's light has the new brightness and is the same light (${was.i} > ${now.i}, same ${now.same})`);
 
 	// ---- 4. the line
-	await B.page.evaluate(() => {
-		const proto = window.GPUDevice.prototype, make = proto.createRenderPipelineAsync;
-		proto.createRenderPipelineAsync = async function (...a) {
-			const p = await make.apply(this, a); // the answer comes late, the call is the same
-			await new Promise((r) => setTimeout(r, 2500));
-			return p;
-		};
-	});
+	await B.page.evaluate(() => void (window.__late = 2500));
 	await look(B.page);
 	await A.page.evaluate(() => window.__do.bothOff()); // (a set of lights B has not had yet: one it had is made already)
 	const note = (/** @type {any} */ p) => p.page.evaluate(() => document.getElementById('light-note')?.textContent ?? '');

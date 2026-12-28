@@ -333,8 +333,9 @@ export const MISSED_AGAIN_PARTS = 4000;
 export const MISSED_ASK_GAP_MS = 250;
 /** how many ids of `again` asks wait for their turn at most */
 export const MISSED_AGAIN_WAIT = 512;
-/** an ask that waited longer is left out: its answer would land outside the guest's answer window, and the guest asks again */
-export const MISSED_WAIT_MAX_MS = 10000;
+/** an ask that waited longer is left out: its answer would land outside the guest's answer window, and the guest asks again
+ * (a full line, MISSED_PEOPLE asks a MISSED_ASK_GAP_MS apart, just fits) */
+export const MISSED_WAIT_MAX_MS = 16000;
 /** ...and the ids of `again` asks so long: the guest gives them up after that time too */
 export const MISSED_AGAIN_WAIT_MS = 120000;
 /** two pages stamp the same change of a third person a little apart: the guest's copy counts as the newer one only past this */

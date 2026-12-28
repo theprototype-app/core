@@ -4,10 +4,18 @@
 //   2. Cinematic on: current, iso, focus, a look sheet, studio, postEffects: none is one flat colour, the red box is in it
 //   3. the person's view: its canvas keeps its size and still draws after the pictures
 //   4. Cinematic off again: the picture is right
-//   APP_URL=https://localhost:7291/ e2e-slot ... -- env E2E_GPU=1 node tests/e2e/connector-shot-cinematic.test.cjs   (SHOTS=<dir> keeps the pictures)
+//   5. the same shots with the view off, then on: a rigged model's weights (red where the bone pulls, blue where it does not) and
+//      bones; a selected box (no outline, no gizmo); another person (out by default, avatars: true has them); through a camera
+//      object; under water and over it, wherever the person is
+//   6. a light added right before the picture is in it
+//   APP_URL=https://localhost:7291/ e2e-slot ... -- env E2E_GPU=1 node tests/e2e/connector-shot-cinematic.test.cjs   (SHOTS=<dir> keeps the pictures,
+//   ROWS=shots,rig,people,water,light = only those parts, each stands on its own: one browser each, side by side)
 const h = require('./helpers.cjs');
 const fs = require('fs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
+const { mixamoGlb } = require('./characterFixtures.cjs');
+/** which parts run @param {string} part */
+const has = (part) => !process.env.ROWS || process.env.ROWS.split(',').includes(part);
 const ARGS = [...(process.env.E2E_GPU === '1' ? h.GPU_ARGS : []), ...h.WEBGPU_ARGS];
 
 /** the first picture anywhere in an answer @param {any} v @returns {string | null} */
@@ -104,29 +112,175 @@ h.run(async () => {
 		await h.eventually(() => page.evaluate(() => { let s; window.__tp.test.v1.cinematicState.cinematicState.subscribe((v) => (s = v))(); return s.mode; }), (m) => m === (on ? 'on' : 'off'), `premise: Cinematic ${on ? 'on' : 'off'}`, 90000);
 	};
 
-	console.log('\n=== 1. before ===');
-	await shot('before-current', { view: 'current' });
+	if (has('shots')) {
+		console.log('\n=== 1. before ===');
+		await shot('before-current', { view: 'current' });
 
-	console.log('\n=== 2. Cinematic on ===');
-	await cinematic(true);
-	const size0 = await page.evaluate(() => { const c = document.getElementById('cinematic-canvas'); return [c.width, c.height]; });
-	const clean = await shot('on-current', { view: 'current' });
-	h.check(!!clean && clean.f.top < 25, `the editor grid is not in it (the top differs by ${clean?.f.top})`);
-	await shot('on-iso', { view: 'iso' });
-	await shot('on-focus', { view: 'focus', uuid });
-	await shot('on-studio', { view: 'focus', uuid, shading: 'studio' });
-	await shot('on-wire', { view: 'focus', uuid, shading: 'wireframe' }, false);
-	await shot('on-post', { view: 'iso', postEffects: true });
-	await shot('on-look', { look: true, uuid });
+		console.log('\n=== 2. Cinematic on ===');
+		await cinematic(true);
+		const size0 = await page.evaluate(() => { const c = document.getElementById('cinematic-canvas'); return [c.width, c.height]; });
+		const clean = await shot('on-current', { view: 'current' });
+		h.check(!!clean && clean.f.top < 25, `the editor grid is not in it (the top differs by ${clean?.f.top})`);
+		await shot('on-iso', { view: 'iso' });
+		await shot('on-focus', { view: 'focus', uuid });
+		await shot('on-studio', { view: 'focus', uuid, shading: 'studio' });
+		await shot('on-wire', { view: 'focus', uuid, shading: 'wireframe' }, false);
+		await shot('on-post', { view: 'iso', postEffects: true });
+		await shot('on-look', { look: true, uuid });
 
-	console.log('\n=== 3. the person\'s view ===');
-	const size1 = await page.evaluate(() => { const c = document.getElementById('cinematic-canvas'); return [c.width, c.height]; });
-	h.check(size0.join() === size1.join(), `its canvas keeps its size (${size0} -> ${size1})`);
-	const own = await page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).grabCinematic());
-	h.check(!!own && (await facts(own)).red > 0.002, 'it still draws the box');
+		console.log('\n=== 3. the person\'s view ===');
+		const size1 = await page.evaluate(() => { const c = document.getElementById('cinematic-canvas'); return [c.width, c.height]; });
+		h.check(size0.join() === size1.join(), `its canvas keeps its size (${size0} -> ${size1})`);
+		const own = await page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).grabCinematic());
+		h.check(!!own && (await facts(own)).red > 0.002, 'it still draws the box');
 
-	console.log('\n=== 4. Cinematic off again ===');
-	await cinematic(false);
-	await shot('after-current', { view: 'current' });
+		console.log('\n=== 4. Cinematic off again ===');
+		await cinematic(false);
+		await shot('after-current', { view: 'current' });
+	}
+
+	/** two pictures: diff = share of pixels that differ clearly, mean = the mean difference; and a's shares of red and blue */
+	const versus = (a, b) =>
+		page.evaluate(async (urls) => {
+			const [p, q] = await Promise.all(urls.map(async (src) => {
+				const i = new Image();
+				i.src = src;
+				await i.decode();
+				const c = document.createElement('canvas');
+				[c.width, c.height] = [i.width, i.height];
+				const x = c.getContext('2d');
+				x.drawImage(i, 0, 0);
+				return x.getImageData(0, 0, c.width, c.height).data;
+			}));
+			let [n, sum, red, blue] = [0, 0, 0, 0];
+			for (let k = 0; k < p.length; k += 4) {
+				const d = Math.abs(p[k] - q[k]) + Math.abs(p[k + 1] - q[k + 1]) + Math.abs(p[k + 2] - q[k + 2]);
+				if (d > 36) n++;
+				sum += d / 3;
+				if (p[k] > p[k + 1] + 60 && p[k] > p[k + 2] + 60) red++;
+				if (p[k + 2] > p[k] + 60 && p[k + 2] > p[k + 1] + 60) blue++;
+			}
+			const all = p.length / 4;
+			return { diff: (n / all) * 100, mean: sum / all, red: (red / all) * 100, blue: (blue / all) * 100 };
+		}, [a, b]);
+	const pic = async (tag, args) => {
+		const a = await call('screenshot', { width: 480, height: 360, ...args });
+		const url = pictureIn(a?.result);
+		if (!url) throw new Error(`${tag}: no picture (${JSON.stringify(a).slice(0, 300)})`);
+		if (process.env.SHOTS) fs.mkdirSync(process.env.SHOTS, { recursive: true }), fs.writeFileSync(`${process.env.SHOTS}/${tag}.${/jpeg/.test(url.slice(0, 20)) ? 'jpg' : 'png'}`, Buffer.from(url.split(',')[1], 'base64'));
+		return { url, said: JSON.stringify(a.result, (k, v) => (typeof v === 'string' && v.length > 600 ? '' : v)) };
+	};
+	const at = (/** @type {number[]} */ pos, /** @type {number[]} */ look) =>
+		page.evaluate(([p, l]) => {
+			let cam;
+			window.__tp.test.v1.globalCamera.subscribe((x) => (cam = x))();
+			cam.position.set(...p);
+			cam.lookAt(...l);
+			cam.updateMatrixWorld(true);
+		}, [pos, look]);
+	const select = (/** @type {string[]} */ ids) => page.evaluate((u) => window.__tp.test.v1.objectActions.applySelectionSet(u), ids);
+	const free = (/** @type {number[][]} */ [position, target]) => ({ camera: { position, target } });
+	const n = (/** @type {number} */ x) => x.toFixed(2);
+	const rest = (/** @type {number} */ ms) => new Promise((f) => setTimeout(f, ms));
+	/** the part with the view off, then on, and no graphics error @param {(m: string) => Promise<void>} f */
+	const bothWays = async (f) => {
+		await f('view off');
+		await cinematic(true);
+		await f('view on');
+		const errors = await page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug().errors);
+		h.check(errors.length === 0, `no graphics error (${JSON.stringify(errors).slice(0, 300)})`);
+		await cinematic(false);
+	};
+
+	if (has('rig')) {
+		console.log('\n=== 5a. weights and bones of a rigged model; through a camera object ===');
+		const glb = await mixamoGlb(page);
+		await page.evaluate(async (bytes) => window.__tp.test.v1.fileHandler.importFile(new File([new Uint8Array(bytes)], 'rig.glb'), 'Rigged', undefined, [14, 0, 0]), glb);
+		const ridNow = () => page.evaluate(() => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); return g.children.find((c) => c.name === 'Rigged')?.uuid ?? null; });
+		await h.eventually(ridNow, (u) => !!u, 'premise: a rigged model', 30000);
+		const front = { view: 'focus', uuid: await ridNow(), from: 'front' };
+		const made = await call('create_objects', { objects: [{ kind: 'camera', name: 'Eye', position: [0, 1.5, 4] }] });
+		const eye = made?.result?.created?.[0]?.uuid ?? null;
+		h.check(!!eye, 'premise: a camera object');
+		await select([]);
+		await bothWays(async (m) => {
+			const t = m.replace(' ', '-');
+			const plain = await pic(`${t}-rig`, front), weights = await pic(`${t}-weights`, { ...front, weights: 'LeftUpLeg' }), bones = await pic(`${t}-bones`, { ...front, bones: true }), after = await pic(`${t}-rig-again`, front);
+			const p = await versus(plain.url, plain.url), w = await versus(weights.url, plain.url), b = await versus(bones.url, plain.url), back = await versus(after.url, plain.url);
+			h.check(w.red > p.red + 0.5 && w.blue > p.blue + 0.5, `${m}: weights: red where the bone pulls (${n(w.red)} %), blue where it does not (${n(w.blue)} %; plain ${n(p.red)} / ${n(p.blue)})`);
+			h.check(/red = all the way/.test(weights.said), `${m}: and the answer explains those colours`);
+			h.check(b.diff > 0.5, `${m}: bones: the sticks are in it (${n(b.diff)} % differ)`);
+			h.check(back.diff < 0.3, `${m}: the next picture is the plain one again (${n(back.diff)} %)`);
+			const through = await pic(`${t}-camera`, { view: 'camera', uuid: eye });
+			const c = await versus(through.url, through.url);
+			h.check(c.red > 1, `${m}: through the camera object: the red box is in it (${n(c.red)} %)`);
+		});
+	}
+
+	if (has('people')) {
+		console.log('\n=== 5b. a selected object, another person ===');
+		const B = await h.setupPage(browser, 'B', { context: { viewport: { width: 1000, height: 700 } } });
+		await h.connect(B, A);
+		await B.page.evaluate(() => { let cam; window.__tp.test.v1.globalCamera.subscribe((x) => (cam = x))(); cam.position.set(1.6, 1.2, 1); cam.lookAt(0, 1, 0); cam.updateMatrixWorld(true); });
+		const PEER = free([[1, 3, 6], [0.8, 1, 0]]);
+		await at([3, 3, 5], [0, 1, 0]);
+		await select([]);
+		await rest(2500); // the other person's place arrives
+		await bothWays(async (m) => {
+			const t = m.replace(' ', '-');
+			const alone = await pic(`${t}-alone`, PEER), again = await pic(`${t}-again`, PEER), people = await pic(`${t}-people`, { ...PEER, avatars: true }), current = await pic(`${t}-current`, { view: 'current', avatars: false });
+			await select([uuid]);
+			await rest(800);
+			const selected = await pic(`${t}-selected`, PEER), selectedCurrent = await pic(`${t}-selected-current`, { view: 'current', avatars: false });
+			const gizmo = await page.evaluate(() => { let c; window.__tp.test.v1.TControls.subscribe((x) => (c = x))(); return !!c?.object; });
+			await select([]);
+			await rest(300);
+			const calm = await versus(again.url, alone.url), there = await versus(people.url, alone.url), sel = await versus(selected.url, alone.url), selC = await versus(selectedCurrent.url, current.url);
+			h.check(calm.diff < 0.3, `${m}: premise: the same picture twice is the same (${n(calm.diff)} %)`);
+			h.check(there.diff > 0.5, `${m}: the other person is out by default: avatars: true changes it (${n(there.diff)} %)`);
+			h.check(gizmo, `${m}: premise: the selected box has the gizmo`);
+			h.check(sel.diff < 0.3 && selC.diff < 0.3, `${m}: a selected box brings no outline and no gizmo (${n(sel.diff)} %, current ${n(selC.diff)} %)`);
+		});
+	}
+
+	if (has('water')) {
+		console.log('\n=== 5c. under water and over it, wherever the person is ===');
+		await page.evaluate(() => {
+			const s = window.__tp.test.v1;
+			s.waterActions.makeWater(s.addObjects.spawnAtPoint('/create Box 6 3 6', [-14, 1.5, 0]), 'tank');
+		});
+		await select([]);
+		const UNDER = [[-12.2, 1.2, 1.5], [-15, 1, -1]], OVER = [[-8, 5, 7], [-14, 1, 0]];
+		await bothWays(async (m) => {
+			const t = m.replace(' ', '-');
+			await at(OVER[0], OVER[1]);
+			await rest(2500); // the water's programs
+			const underA = await pic(`${t}-under-person-over`, free(UNDER)), overA = await pic(`${t}-over-person-over`, free(OVER));
+			await at(UNDER[0], UNDER[1]);
+			await rest(1000);
+			const underU = await pic(`${t}-under-person-under`, free(UNDER)), overU = await pic(`${t}-over-person-under`, free(OVER));
+			const under = await versus(underA.url, underU.url), over = await versus(overU.url, overA.url), apart = await versus(underU.url, overA.url);
+			h.check(apart.mean > 12, `${m}: premise: under and over water are two pictures (mean difference ${n(apart.mean)})`);
+			h.check(under.mean < 4, `${m}: a camera under water sees the same with the person over it (${n(under.mean)})`);
+			h.check(over.mean < 4, `${m}: a camera over water sees the same with the person under it (${n(over.mean)})`);
+			await at([3, 3, 5], [0, 1, 0]);
+		});
+	}
+
+	if (has('light')) {
+		console.log('\n=== 6. a light added right before the picture ===');
+		await cinematic(true);
+		const LAMP = free([[2, 3, 4], [0, 0.8, 0]]);
+		for (let i = 0; i < 3; i++) {
+			const before = await pic(`lamp-${i}-before`, LAMP);
+			const add = await call('create_objects', { objects: [{ kind: 'light', light: 'point', name: 'lamp ' + i, position: [[1.2, 1.2, 1.2], [-1.2, 1.6, 1], [0.2, 2.4, 0.6]][i], intensity: 6 }] });
+			const once = await pic(`lamp-${i}-once`, LAMP);
+			await rest(4500);
+			const later = await pic(`lamp-${i}-later`, LAMP);
+			const [lamp, missing] = [(await versus(before.url, later.url)).diff, (await versus(once.url, later.url)).diff];
+			h.check(!!add?.result && lamp > 2, `lamp ${i + 1}: premise: it changes the picture (${lamp.toFixed(1)} %)`);
+			h.check(missing < lamp * 0.1, `lamp ${i + 1}: the picture taken at once has it (${missing.toFixed(1)} % differ from the later one)`);
+		}
+	}
 	await h.finish(browser);
 });

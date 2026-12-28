@@ -190,8 +190,11 @@ const BODY = /* glsl */ `
 	vec3 wetTop = normalize(mix(nonPerturbedNormal, normal, 0.4 * (1.0 - wetPool)) + (viewMatrix * vec4(wetSlope, 0.0)).xyz);
 	#ifdef USE_CLEARCOAT
 		float wetCoat = max(wetFilm * 0.65, wetPool);
-		material.clearcoatF0 = mix(material.clearcoatF0, vec3(0.02), wetCoat * (1.0 - material.clearcoat));
-		material.clearcoatRoughness = mix(material.clearcoatRoughness, mix(0.26, 0.045, max(wetPool, wetFilm * 0.5 * smoothstep(0.6, 0.95, wetUp))), wetCoat);
+		// How far the coat has water's own shine. A dry surface has no coat, and three's empty one is mirror-sharp: mixed in by the coat's own strength,
+		// the first trace of water was a needle of light brighter than the soaked surface. So it is as soft as soaked from the first drop, and only its strength grows
+		float wetShine = material.clearcoat > 0.0 ? wetCoat : max(0.65, wetPool);
+		material.clearcoatF0 = mix(material.clearcoatF0, vec3(0.02), wetShine * (1.0 - material.clearcoat));
+		material.clearcoatRoughness = mix(material.clearcoatRoughness, mix(0.26, 0.045, max(wetPool, wetFilm * 0.5 * smoothstep(0.6, 0.95, wetUp))), wetShine);
 		material.clearcoat = max(material.clearcoat, wetCoat);
 		clearcoatNormal = wetTop;
 		material.roughness = mix(material.roughness, material.roughness * 0.75, wetFilm);

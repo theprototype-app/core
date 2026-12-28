@@ -90,6 +90,34 @@ describe('wetShader', () => {
 		expect(added.endsWith('#endif')).toBe(true);
 		expect(added.match(/float wetOpen/g)).toHaveLength(1);
 	});
+
+	it('the light on a wetting surface grows with the water, and never outshines the soaked one', () => {
+		installWetShader();
+		const code = /** @type {any} */ (THREE.ShaderChunk).lights_physical_fragment;
+		// the coat's own lines, run as JavaScript (F0 as one number)
+		const lines = code.slice(code.indexOf('float wetCoat'), code.indexOf('clearcoatNormal = wetTop'));
+		const js = lines.replace(/\/\/.*$/gm, '').replace(/float (wet\w+) =/g, 'const $1 =').replace(/vec3\(([\d.]+)\)/g, '$1');
+		const run = new Function('material', 'wetFilm', 'wetPool', 'wetUp', 'mix', 'max', 'smoothstep', js + '; return material;');
+		const { lerp, smoothstep } = THREE.MathUtils;
+		const step = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ x) => smoothstep(x, a, b);
+		const coat = (/** @type {number} */ film, pool = 0, own = 0, rough = 0.045) => run({ clearcoat: own, clearcoatF0: 0.04, clearcoatRoughness: rough }, film, pool, 0.2, lerp, Math.max, step);
+		// a sun's spot at its brightest: the coat's strength times GGX's peak
+		const spot = (/** @type {any} */ m) => (m.clearcoat * m.clearcoatF0) / m.clearcoatRoughness ** 4;
+		let last = 0;
+		for (let i = 0; i <= 100; i++) {
+			const now = spot(coat(i / 100));
+			expect(now).toBeGreaterThanOrEqual(last);
+			expect(now - last).toBeLessThan(spot(coat(1)) * 0.02);
+			last = now;
+		}
+		// soaked, and under standing water, as it always was
+		expect(coat(1).clearcoatRoughness).toBeCloseTo(lerp(0.045, 0.26, 0.65), 6);
+		expect(coat(1).clearcoatF0).toBeCloseTo(lerp(0.04, 0.02, 0.65), 6);
+		expect(coat(1, 1).clearcoatRoughness).toBeCloseTo(0.045, 6);
+		// a varnish of its own keeps its shine until water covers it
+		expect(coat(0, 0, 1, 0.1).clearcoatRoughness).toBeCloseTo(0.1, 6);
+		expect(coat(0.01, 0, 1, 0.1).clearcoatRoughness).toBeLessThan(0.102);
+	});
 });
 
 describe('an object of its own, and the nodes', () => {

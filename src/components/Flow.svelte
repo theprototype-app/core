@@ -24,7 +24,7 @@
 	import { safeStorage } from '$lib/safeStorage';
 	import { readPanelOpen } from '$lib/ui/handheldPanels.js';
 	import { registerDebugHook } from '$lib/debugHookRegistry.js';
-	import { quietly } from '$lib/chunkReload.js';
+	import { loadPart, quietly } from '$lib/chunkReload.js';
 
 	// nodes-panel-lazy: the canvas (Nodes.svelte + @xyflow + d3, editors/FlowCanvas.svelte) loads the first time the
 	// panel shows -- at once when a scene starts with it open -- and then stays loaded. This host (dock place, window
@@ -52,7 +52,7 @@
 	$effect(() => {
 		if (FlowCanvas || $flowGraphClose) return;
 		canvasFailed = false;
-		loadFlowCanvas().catch(() => {
+		loadPart(loadFlowCanvas).catch(() => {
 			if (!FlowCanvas) canvasFailed = true;
 		});
 	});

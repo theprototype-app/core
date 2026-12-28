@@ -1,0 +1,1 @@
+- **Open a part of the app while offline and it waits for you.** A window, panel or editor you open for the first time without a network now says so in one short note, and opens by itself when the network is back. Before, it did not open, reported an error, and you had to open it again.

@@ -1,3 +1,4 @@
+import { loadPart } from './chunkReload.js';
 import { mount, unmount } from 'svelte';
 import { derived, writable, get } from 'svelte/store';
 import MusicToolbox from '../components/menu/MusicToolbox.svelte';
@@ -78,7 +79,7 @@ export function startMusicToolbox() {
 					/** @type {any} */
 					let app = null;
 					let gone = false;
-					import('../components/menu/PianoRollEditor.svelte').then((m) => {
+					loadPart(() => import('../components/menu/PianoRollEditor.svelte')).then((m) => {
 						if (!gone) app = mount(m.default, { target: el });
 					});
 					return () => {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { loadPart } from '$lib/chunkReload.js';
 	import { ownMenu } from '$lib/ui/ownMenu.js';
 	import { untrack, tick, onMount } from 'svelte';
 	import { escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path-2: Escape in a field leaves it without committing
@@ -93,7 +94,7 @@
 	import { CARD_KEYS } from '$lib/nodes/registry.js';
 	// 2.0 N2: the read-only Code tab (a lazy chunk, off the editor's boot path)
 	let codePaneLoad: Promise<typeof import('./FlowCodePane.svelte')> | null = null;
-	const codePane = () => (codePaneLoad ??= import('./FlowCodePane.svelte'));
+	const codePane = () => (codePaneLoad ??= loadPart(() => import('./FlowCodePane.svelte')));
 	type CardKey = (typeof CARD_KEYS)[number];
 	import { flowNodes as flowNodesStore, flowEdges as flowEdgesStore, customNodeDefs, nodeDesignerOpen, flowGraphs, activeGraphId, SCENE_GRAPH, setActiveGraph, updateGraph } from '../../stores/flowStore';
 	import { createObjectGraph, requestDeleteObjectGraph, recordFlowNodesEntry } from '$lib/flowGraphs';

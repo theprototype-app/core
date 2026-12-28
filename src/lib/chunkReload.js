@@ -11,7 +11,7 @@
 // `vite:preloadError` / an unhandled rejection — ONE sticky "A new version is ready – Reload"
 // toast. Never an automatic reload, so there is no reload loop; error reports file every chunk
 // failure under one signature (errorReportCore CHUNK_LOAD_RE).
-import { showInfoToast, dismissToastById, pushNotification } from '../stores/appStore.js';
+import { showInfoToast, showToastById, dismissToastById, pushNotification } from '../stores/appStore.js';
 import { CHUNK_LOAD_RE } from './errorReportCore.js';
 
 /** how long to wait before the one retry (a dropped fetch on a phone usually recovers this fast) */
@@ -111,7 +111,8 @@ export function tryAutoReload(reload = () => location.reload()) {
 export function noteStaleCode() {
 	if (noticed || quiet) return;
 	// no network: a missing file says nothing about a new version, and a reload now would lose the page
-	if (globalThis.navigator?.onLine === false) return;
+	if (offline()) return noteOffline();
+	if (comingBack) return;
 	if (tryAutoReload()) {
 		noticed = true;
 		return;
@@ -130,6 +131,79 @@ export function noteStaleCode() {
 
 let installed = false;
 
+// offline-parts (2.11.0): A PART FIRST OPENED WHILE THE NETWORK IS OFF. Its file cannot come now, which is no fault and no
+// new version: one short note, and the part loads by itself when the network is back. Only for parts a person SEES
+// (loadPart: Lazy.svelte and the few hand-made loaders). Any other import() still fails at once, so a caller with its own
+// way out (a save, an export without one extra) never waits for a network; a failure nobody catches is said, not thrown.
+export const OFFLINE_TOAST_ID = 'offline-part';
+export const OFFLINE_OPENS_LATER = 'You are offline. This opens by itself when the network is back.';
+export const OFFLINE_TRY_AGAIN = 'You are offline, so this could not load. Try again when the network is back.';
+/** a network that just came back may not carry yet: the pauses before the next tries */
+const BACK_MS = [1000, 3000, 6000];
+
+const offline = () => globalThis.navigator?.onLine === false;
+/** has this time offline been said already? (a background job that asks every minute must not nag) */
+let said = false;
+/** parts asking again after a time offline: their misses are not a new version yet */
+let comingBack = 0;
+
+/** @param {string} text */
+function sayOffline(text) {
+	said = true;
+	showToastById(OFFLINE_TOAST_ID, text, undefined, { play: 'wifi-off' });
+}
+
+/** the general note, a moment later: a part that waits says its own words instead */
+function noteOffline() {
+	setTimeout(() => {
+		if (!said && offline()) sayOffline(OFFLINE_TRY_AGAIN);
+	}, 50);
+}
+
+/**
+ * Load a part of the app that shows on screen. While offline a lost file is waited for: resolves once the network is back.
+ * Online, or when the part itself throws, the failure is the caller's as before.
+ * @template T @param {() => Promise<T>} load
+ * @param {{silent?: boolean, onwait?: () => void}} [opts] `silent`: nobody asked for it, no note; `onwait`: it waits now
+ * @returns {Promise<T>}
+ */
+export async function loadPart(load, { silent = false, onwait } = {}) {
+	const ask = () => (silent ? quietly(load) : load());
+	try {
+		return await ask();
+	} catch (err) {
+		if (!isChunkLoadError(err) || !offline()) throw err;
+	}
+	onwait?.();
+	if (!silent) sayOffline(OFFLINE_OPENS_LATER);
+	comingBack++;
+	let gone = false;
+	try {
+		for (let tries = 0; ; ) {
+			if (offline()) {
+				await new Promise((r) => window.addEventListener('online', r, { once: true }));
+				tries = 0;
+			}
+			try {
+				const part = await ask();
+				if (!silent) dismissToastById(OFFLINE_TOAST_ID);
+				return part;
+			} catch (err) {
+				if (!isChunkLoadError(err)) throw err;
+				if (offline()) continue;
+				if (tries >= BACK_MS.length) {
+					gone = !silent;
+					throw err;
+				}
+				await new Promise((r) => setTimeout(r, BACK_MS[tries++]));
+			}
+		}
+	} finally {
+		comingBack--;
+		if (gone) noteStaleCode();
+	}
+}
+
 /** Install the retry seam + the two listeners. Idempotent; App.svelte calls it first thing. */
 export function installChunkReload() {
 	if (installed || typeof window === 'undefined') return;
@@ -145,8 +219,11 @@ export function installChunkReload() {
 	}
 	// after the retry failed (or a CSS preload failed): vite still throws to the caller
 	window.addEventListener('vite:preloadError', () => noteStaleCode());
+	window.addEventListener('online', () => (said = false));
 	// an import vite did not wrap, or a caller that let it go unhandled
 	window.addEventListener('unhandledrejection', (event) => {
-		if (isChunkLoadError(/** @type {any} */ (event).reason)) noteStaleCode();
+		if (!isChunkLoadError(/** @type {any} */ (event).reason)) return;
+		if (offline()) event.preventDefault(); // no page error (errorReports skips it too)
+		noteStaleCode();
 	});
 }

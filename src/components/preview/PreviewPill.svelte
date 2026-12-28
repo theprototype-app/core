@@ -18,6 +18,7 @@
 	//
 	// Kept from 100 C1 untouched: the switch's states (entering / leaving = busy; a fallback = disabled with
 	// the reason on a press), the first-use hint, the "Not shown in Cinematic view" and step-down chips.
+	import { loadPart } from '$lib/chunkReload.js';
 	import { onMount } from 'svelte';
 	import Icon from '../ui/Icon.svelte';
 	import Badge from '../ui/Badge.svelte';
@@ -187,7 +188,7 @@
 			if (menuLoading) return;
 			menuLoading = true;
 			try {
-				MenuView = (await import('./PreviewMenu.svelte')).default;
+				MenuView = (await loadPart(() => import('./PreviewMenu.svelte'))).default;
 			} finally {
 				menuLoading = false;
 			}

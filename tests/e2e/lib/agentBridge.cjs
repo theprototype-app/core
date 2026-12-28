@@ -44,6 +44,26 @@ const call = (client, name, args = {}) => client.callTool({ name, arguments: arg
 /** a tool answer's text part, parsed @param {any} r */
 const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 
+/**
+ * Wait until the agent is in the session and has its scene. The tools are listed a moment before the host lets the
+ * agent page in, and a scene tool called in between answers "not in the session yet": wait here before the first one.
+ * Throws when the agent is not in after `ms`, so a suite stops at the cause and not at its first edit.
+ * @param {any} client @param {number} [ms] @returns {Promise<any>} the status answer
+ */
+async function waitJoined(client, ms = 90000) {
+	const until = Date.now() + ms;
+	for (;;) {
+		const answer = await call(client, 'status');
+		let st = null;
+		try {
+			st = json(answer);
+		} catch {}
+		if (st?.joined === true && !st.loading) return st;
+		if (Date.now() > until) throw new Error('the agent is not in the session after ' + Math.round(ms / 1000) + ' s: ' + JSON.stringify(st ?? answer).slice(0, 260));
+		await new Promise((r) => setTimeout(r, 250));
+	}
+}
+
 /** `p`, or undefined after `ms` (the timer does not hold the process open) @param {Promise<any>} p @param {number} ms */
 const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
 
@@ -95,4 +115,4 @@ async function schemaFault(client, listed, host) {
 	return less(listed.inputSchema, host, listed.name);
 }
 
-module.exports = { agentDir, sdk, startBridge, call, json, bounded, schemaFault };
+module.exports = { agentDir, sdk, startBridge, call, json, waitJoined, bounded, schemaFault };

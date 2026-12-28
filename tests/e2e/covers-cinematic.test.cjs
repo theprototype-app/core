@@ -10,7 +10,7 @@
 //   marks    a note, a ping and a measure line are not in one
 //   menu     Screenshot in the viewport menu: a view that really is black is a black picture, and no picture at all says so
 //   APP_URL=https://localhost:7291/ e2e-slot ... -- env E2E_GPU=1 node tests/e2e/covers-cinematic.test.cjs   (SHOTS=<dir> keeps the
-//   pictures; ROWS=callers,switch,light,clean,game,marks,menu = only those parts, each stands on its own: one browser each, side by side)
+//   pictures; ROWS=callers,switch,light,clean,game,marks,menu = only those parts, GAME=rain,cloth = only those of `game`, each stands on its own: one browser each, side by side)
 const h = require('./helpers.cjs');
 const fs = require('fs');
 const { unzipSync } = require('fflate');
@@ -376,8 +376,7 @@ h.run(async () => {
 			rain: () =>
 				page.evaluate(async () => {
 					const { s, read, until, wait } = window.__cv;
-					const env = s.environment;
-					env.environment.set({ ...read(env.environment), rain: { level: 1, puddles: 0, dry: 5 } });
+					s.wetActions.setSceneRain({ level: 1, puddles: 0 }, 0);
 					await until(() => read(s.globalScene).getObjectByName('rain-fall'), 'rain');
 					await wait(2500);
 				}),
@@ -417,7 +416,7 @@ h.run(async () => {
 				}),
 			'a broken wall': () =>
 				page.evaluate(async () => {
-					const { s, make, until, wait } = window.__cv;
+					const { s, read, make, until, wait } = window.__cv;
 					const o = await make('Box', [0, 1, 0]);
 					o.scale.set(3, 2, 0.2);
 					o.userData.physics = { mode: 'static' };
@@ -425,9 +424,9 @@ h.run(async () => {
 					const lib = await (await s.softProps.loadSoft()).loadBreaking();
 					lib.setBreakable(o.uuid, { pattern: 'brick', pieces: 60, debris: 1, dust: 0, sound: 0 });
 					window.__cv.none();
-					s.physics.toggleSimulation();
-					window.__cv.playing = true;
-					await until(() => lib.breakDebug(o.uuid)?.ready, 'cut ahead');
+					await wait(1500); // the shape is known before the run
+					if (!read(s.physics.simulating)) await s.physics.toggleSimulation();
+					await until(() => lib.breakDebug(o.uuid)?.ready, 'cut ahead').catch((e) => { throw new Error(e.message + ' ' + JSON.stringify([read(s.physics.simulating), lib.breakDebug(o.uuid)])); });
 					lib.askBreak(o.uuid, 'place', [0, 1, 0], 0.4);
 					await until(() => { const i = lib.breakDebug(o.uuid); return i.drawn && i.gone.length > 2 && i.flying === 0; }, 'the wall with its hole');
 					await wait(500);
@@ -446,6 +445,11 @@ h.run(async () => {
 			console.log(`\n=== what a game draws beside its objects is in a cover, ${mode} ===`);
 			await cinematic(on);
 			for (const [name, come] of Object.entries(DRAWN)) {
+				if (on && name === 'splat') {
+					console.log('  splat: the Cinematic view draws none (cinematicCore.js), so its cover has none');
+					continue;
+				}
+				if (process.env.GAME && !process.env.GAME.split(',').includes(name)) continue;
 				const bare = await both();
 				try {
 					await come();
@@ -454,10 +458,12 @@ h.run(async () => {
 				}
 				const full = await both();
 				await page.evaluate(async () => {
-					const { s, read, all, none } = window.__cv;
-					if (window.__cv.playing) s.physics.toggleSimulation();
-					window.__cv.playing = false;
-					s.environment.environment.set({ ...read(s.environment.environment), rain: null });
+					const { s, read, all, none, wait } = window.__cv;
+					if (read(s.physics.simulating)) {
+						await s.physics.toggleSimulation();
+						await wait(500);
+					}
+					s.wetActions.setSceneRain(null, 0);
 					for (const o of [...all()]) await s.commandsHandler.deleteObject(o.uuid);
 					none();
 				});
@@ -469,7 +475,7 @@ h.run(async () => {
 				}
 				const [screen, cover] = [(await facts(full.screen, bare.screen)).diff, (await facts(full.cover, bare.cover)).diff];
 				h.check(screen > 0.5, `${mode}: ${name}: premise: it is on the screen (${screen.toFixed(2)} %)`);
-				h.check(screen > 0.5 && cover > screen * 0.6, `${mode}: ${name}: it is in the cover (${cover.toFixed(2)} % of it)`);
+				h.check(screen > 0.5 && cover > screen * 0.6, `${mode}: ${name}: it is in the cover (${cover.toFixed(2)} % of the picture)`);
 			}
 		}
 		await cinematic(false);
@@ -488,7 +494,8 @@ h.run(async () => {
 						const a = s.annotationsHandler;
 						a.addAnnotation(u, [0, 0.7, 0.5]);
 						const draft = read(a.activeAnnotation)?.draft;
-						if (draft) a.setAnnotation({ ...draft, text: 'not for the public' });
+						// its drawing: the number of a note is no part of the 3D picture on a computer
+						if (draft) a.setAnnotation({ ...draft, text: 'not for the public', marks: [{ kind: 'arrow', points: [[-1, 0.2, 0.5], [1, 0.2, 0.5]] }] });
 						a.activeAnnotation.set(null);
 						return read(a.annotations).length;
 					}, ground),

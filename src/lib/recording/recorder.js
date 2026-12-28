@@ -56,7 +56,7 @@ export { recordingDriver, setFrameHooks, setMomentTap, registerRecordingDriver, 
 
 /**
  * The live recording. One at a time.
- * @type {null | {
+ * @typedef {{
  *   prefs: import('./recordingCore.js').RecordingPrefs, durationMs: number, frameMs: number,
  *   pose: ((t: number) => {position: number[], target: number[], fov?: number | null}) | null,
  *   out: {w: number, h: number}, canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D,
@@ -68,8 +68,9 @@ export { recordingDriver, setFrameHooks, setMomentTap, registerRecordingDriver, 
  *   restore: () => void, onStop: Promise<void>, prepFrames: number, primeAt: number, priming: boolean,
  *   open: () => {stream: MediaStream, track: any, manual: boolean, recorder: MediaRecorder},
  *   sound: {dispose: () => void} | null, soundNote: string
- * }}
+ * }} LiveSession
  */
+/** @type {LiveSession | null} */
 let session = null;
 
 /** @returns {boolean} */
@@ -462,7 +463,7 @@ function sessionBeforeRender() {
 	if (s.pose) applyPose(s.pose(t));
 }
 
-/** the recorder starts: the film's canvas holds the first picture @param {NonNullable<typeof session>} s */
+/** the recorder starts: the film's canvas holds the first picture @param {LiveSession} s */
 function begin(s) {
 	if (session !== s || s.phase !== 'preparing') return;
 	// a new stream of the canvas now that it holds the first picture (see `open`)
@@ -492,7 +493,7 @@ const FIRST_WAIT = 3000;
 /**
  * Before the recorder starts, the view's picture is put into the film's canvas: the film never begins
  * with the canvas's own black while the first look is answered or the first gpu picture is on its way.
- * Called in the capture stage of the frames after the preparing ones. @param {NonNullable<typeof session>} s
+ * Called in the capture stage of the frames after the preparing ones. @param {LiveSession} s
  */
 function firstPicture(s) {
 	const renderer = /** @type {any} */ (get(globalRenderer));

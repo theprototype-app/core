@@ -627,6 +627,32 @@ h.run(async () => {
 		await wait(5000);
 		const u = strands().strandUniforms;
 		out.loaded = { swaps: logged() - n, colours: u.hsMapAt.value.x === 1 && u.hsMapAt.has };
+		// a photo straight after the first colour has it in, also in a tab nobody looks at (no picture is drawn there)
+		const pink = async () => {
+			const im = await createImageBitmap(await view.viewStill({ width: 600, height: 400 }));
+			const c = new OffscreenCanvas(600, 400).getContext('2d');
+			c.drawImage(im, 0, 0);
+			const px = c.getImageData(0, 0, 600, 400).data;
+			let n = 0;
+			for (let i = 0; i < px.length; i += 4) if (px[i] > 60 && px[i] > px[i + 1] * 1.8 && px[i + 2] > px[i + 1] * 1.3) n++;
+			return n;
+		};
+		const raf = window.requestAnimationFrame, held = [];
+		out.photo = {};
+		for (const tab of ['visible', 'hidden']) {
+			const o = read(s.objectsGroup).getObjectByName('opened-head');
+			(await s.hairActions.hairColours()).colourHair(o.uuid, null);
+			await wait(1000);
+			await again();
+			const before = await pink();
+			if (tab === 'hidden') window.requestAnimationFrame = (f) => held.push(f);
+			await wait(200);
+			(await s.hairActions.hairColours()).colourHair(o.uuid, [{ region: 'all', colour: '#ff2f9e' }]);
+			const t = performance.now();
+			out.photo[tab] = { before, after: await pink(), ms: Math.round(performance.now() - t) };
+			window.requestAnimationFrame = raf;
+			for (const f of held.splice(0)) raf(f);
+		}
 		[GPUDevice.prototype.createShaderModule, GPUDevice.prototype.createRenderPipeline] = [was, wasSync];
 		out.errors = view.cinematicDebug().errors.slice(errors);
 		return out;
@@ -637,6 +663,7 @@ h.run(async () => {
 	h.check(hands.first.late === 0 && hands.first.half === 0, `11. beside the drawing, and hair and scalp in one picture (${JSON.stringify(hands.first)})`);
 	h.check(hands.gone.made === 0 && hands.gone.kept, `11. it keeps them when the colours go (${JSON.stringify(hands.gone)})`);
 	h.check(hands.loaded.swaps === 0 && hands.loaded.colours, `11. a head loaded with colours has them from the start (${JSON.stringify(hands.loaded)})`);
+	for (const [tab, x] of Object.entries(hands.photo)) h.check(x.after > 300 && x.after > x.before * 5 && x.ms < 12000, `11. a photo straight after the first colour has it, tab ${tab} (${JSON.stringify(x)})`);
 	h.check(hands.errors.length === 0, `11. no error (${JSON.stringify(hands.errors).slice(0, 400)})`);
 
 	await h.finish(browser);

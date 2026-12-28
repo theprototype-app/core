@@ -66,7 +66,7 @@ export function createFxCover(o) {
 
 	/** @type {Map<any, any>} source object -> its twin record */
 	const twins = new Map();
-	/** @type {Map<any, { mesh: any, sig: string, key: () => string, hand?: boolean, look?: any, colour?: any }>} deformer clone material -> its record (hand: its program reads colours by hand, colour: how it gets that one) */
+	/** @type {Map<any, { mesh: any, sig: string, key: () => string, hand?: boolean, at?: any, colour?: any }>} deformer clone material -> its record (hand: its program reads colours by hand, colour: how it gets that one) */
 	const deforms = new Map();
 	/** @type {Set<any>} source materials hidden while the view is on */
 	const hidden = new Set();
@@ -675,6 +675,7 @@ export function createFxCover(o) {
 		let hand = false;
 		/** @type {any} */
 		let colour = null;
+		const at = hair?.uniforms.hrMapAt;
 		if (hair) {
 			const { hrCap, hrBare, hrMap, hrMapAt, hrNapeMap } = hair.uniforms;
 			hand = !!hrMap && (!!rec?.hand || wantsHand(hrMapAt));
@@ -706,7 +707,7 @@ export function createFxCover(o) {
 		// nodes) between equal keys: two swaying objects were both drawn with the settings of one
 		m.customProgramCacheKey = hand ? handKey : () => key.call(m) + '|node' + node.id;
 		m.needsUpdate = true;
-		deforms.set(m, { mesh, sig, key, hand, colour });
+		deforms.set(m, { mesh, sig, key, hand, at, colour });
 	}
 
 	/** @param {any} m */
@@ -810,6 +811,8 @@ export function createFxCover(o) {
 		scan,
 		/** the heads whose first colour came: what makes their programs (hairCover.js handJob) @param {(o: any) => Promise<any>} make */
 		handJobs: (make) => [...deforms].filter(([, rec]) => rec.colour?.wants()).map(([m, rec]) => handJob(rec.mesh, m, rec.colour.over, { here: () => deforms.get(m) === rec && !rec.hand, put: () => void ((rec.hand = true), (rec.colour = null)), make })),
+		/** a record has colours whose picture is not there yet (hairRuntime.js byHand loads what reads them) */
+		handsComing: () => [...deforms.values()].some((rec) => rec.at?.has && rec.at.value.x < 0.5),
 		layer: FX_LAYER,
 		/** how many twins exist (the fx pass skips its render while there are none) */
 		get count() {

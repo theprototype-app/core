@@ -33,6 +33,8 @@ import { keepLastPicture, dropLastPicture, lastPicture } from './lastPicture.js'
 import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, OPENING_MS, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError } from './cinematicCore.js';
 import { HEIGHT_FOG } from '../fogModes.js';
 import { filming } from '../filmClock.js';
+import { tickArraysLazy } from '../arrayTick.js';
+import { objectsGroup } from '../../stores/sceneStore';
 
 /** 102b-papercuts: what the chip names — the stand-ins, plus a height fog (WebGL-only shader chunk) @param {any} swap */
 const shownKinds = (swap) => (HEIGHT_FOG[2] > 0.5 ? [...swap.kinds, 'heightfog'] : swap.kinds);
@@ -668,6 +670,26 @@ function retire(g, old) {
 	look();
 }
 
+/** the longest anything waits for them */
+const HANDS_MS = 8000;
+
+/** For a picture that is taken at once: a colour by hand from a moment ago is in it. In a tab nobody looks at no picture is drawn, so nothing had even begun:
+ * one look at the tree and one picture tell the hair of its colours. Longer than HANDS_MS nobody waits: the picture then makes what is missing.
+ * Call it before anything else is prepared. @param {any} g */
+export async function handsReady(g = live) {
+	const end = now() + HANDS_MS;
+	const soon = (/** @type {Promise<any>} */ p) => Promise.race([p.catch(() => {}), new Promise((r) => setTimeout(r, Math.max(0, end - now())))]);
+	while (g?.built && live === g && !g.failing) {
+		tickArraysLazy(get(objectsGroup), now());
+		g.last = 0; // no picture of the view's own pace
+		draw(0); // (colourHeads)
+		if (g.compiling || g.rebuilding) await soon(g.compiling ?? new Promise((r) => setTimeout(r, 50)));
+		else if (g.fx?.handsComing()) await soon(new Promise((r) => setTimeout(r, 50)));
+		else return;
+		if (now() >= end) return g.handPut?.(true);
+	}
+}
+
 /** Heads that got their first colour by hand (hairCover.js handJob): the programs of the head, its ribbons and its lines are made beside the
  * drawing, one after the other, and all are taken over between two pictures. A head keeps them when its colours go. @param {any} g */
 function colourHeads(g) {
@@ -678,11 +700,11 @@ function colourHeads(g) {
 	const jobs = [...(g.fx?.handJobs((/** @type {any} */ o) => built.prepare(o, g.scene)) ?? []), ...(g.lines?.handJobs(built.camera, g.scene) ?? [])];
 	if (!jobs.length) return;
 	let over = false;
-	const put = () => {
+	const put = (force = false) => {
 		if (over || live !== g) return;
 		over = true;
 		// made for a picture that is no more, or water came: once more, but nobody waits for ever
-		if (!now1 && (g.built !== built || g.rebuilding || jobs.some((j) => j.stale())) && (g.handTries = (g.handTries ?? 0) + 1) < 3) return;
+		if (!now1 && !force && (g.built !== built || g.rebuilding || jobs.some((j) => j.stale())) && (g.handTries = (g.handTries ?? 0) + 1) < 3) return;
 		g.handTries = 0;
 		for (const j of jobs) {
 			// its shadow is the same with colours: three made it once more for every new version of a material
@@ -694,7 +716,8 @@ function colourHeads(g) {
 		log.hands.push({ at: Math.round(now()), jobs: jobs.length });
 	};
 	if (now1) return put();
-	const limit = setTimeout(put, 8000);
+	g.handPut = put;
+	const limit = setTimeout(put, HANDS_MS);
 	const made = (async () => {
 		for (const j of jobs) {
 			await new Promise((r) => setTimeout(r)); // never in a picture
@@ -971,11 +994,7 @@ export async function viewStill(plan) {
 	const g = live;
 	if (!g?.built) return null;
 	// a colour by hand from a moment ago belongs in it
-	for (let i = 0; i < 3 && live === g; i++) {
-		colourHeads(g);
-		if (!g.compiling) break;
-		await g.compiling;
-	}
+	await handsReady(g);
 	if (live !== g) return null;
 	const { r, glCanvas } = g;
 	const pr = r.getPixelRatio();

@@ -3,9 +3,10 @@ import { objectsGroup, pokeScene, noteVisibility } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
 import { recordEntry, sameJson } from './history';
 import { registerHistoryKind, registerHistoryMerge } from './historyKinds';
-import { lightElement, ownSoftness, setOwnSoftness, setShadowMapSize } from './lightParams';
+import { lightElement, setShadowMapSize } from './lightParams';
 import { setBaseVisible } from './flowRuntime';
 import { refusePart } from './objectPermissions';
+import { ownSoftness, setOwnSoftness } from './lightParams';
 
 // 37 R1 — MULTI-SELECT v2: the Inspector writes that had NO undo before.
 //

@@ -6,12 +6,15 @@
 //   switch   saves started while the view is being switched on and off: every one is stored, and none has an empty picture
 //   light    a cover (export, cloud, camera) taken the moment a light is added has it
 //   clean    the export and the cloud cover show no editor (grid, helpers of the chosen object), as the other covers do
+//   game     what a game draws beside its objects is in a cover: rain, batched sprites, a splat, cloth, a broken wall, a subdivided box
+//   marks    a note, a ping and a measure line are not in one
 //   menu     Screenshot in the viewport menu: a view that really is black is a black picture, and no picture at all says so
 //   APP_URL=https://localhost:7291/ e2e-slot ... -- env E2E_GPU=1 node tests/e2e/covers-cinematic.test.cjs   (SHOTS=<dir> keeps the
-//   pictures; ROWS=callers,switch,light,clean,menu = only those parts, each stands on its own: one browser each, side by side)
+//   pictures; ROWS=callers,switch,light,clean,game,marks,menu = only those parts, each stands on its own: one browser each, side by side)
 const h = require('./helpers.cjs');
 const fs = require('fs');
 const { unzipSync } = require('fflate');
+const { splatFile, pick } = require('./splatFixtures.cjs');
 /** which parts run @param {string} part */
 const has = (part) => !process.env.ROWS || process.env.ROWS.split(',').includes(part);
 const ARGS = [...(process.env.E2E_GPU === '1' ? h.GPU_ARGS : []), ...h.WEBGPU_ARGS];
@@ -326,6 +329,196 @@ h.run(async () => {
 				const [screen, diff] = [(await facts(seen, bare)).diff, (await facts(cover, wanted)).diff];
 				h.check(screen > 1, `${mode}: ${name}: premise: the editor is on the screen (${screen.toFixed(2)} %)`);
 				h.check(diff < 0.1, `${mode}: ${name}: the cover is the scene without the editor (${diff.toFixed(2)} % differ)`);
+			}
+		}
+		await cinematic(false);
+	}
+
+	if (has('game') || has('marks')) {
+		await page.evaluate(() => {
+			const s = window.__tp.test.v1;
+			const read = (st) => { let x; st.subscribe((y) => (x = y))(); return x; };
+			const all = () => read(s.objectsGroup).children;
+			const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+			const until = async (f, what) => {
+				for (const end = performance.now() + 40000; !(await f()); await wait(100)) if (performance.now() > end) throw new Error('not there: ' + what);
+			};
+			const none = () => { s.selectedObjects?.set?.([]); s.selectedObject?.set?.(null); };
+			/** a new object at `at` @param {string} what @param {number[]} at */
+			const make = async (what, at) => {
+				const had = new Set(all());
+				s.commandsHandler.sceneCommand('/create ' + what);
+				await until(() => all().some((o) => !had.has(o)), what);
+				const o = all().find((x) => !had.has(x));
+				o.position.set(...at);
+				o.updateMatrix();
+				o.updateMatrixWorld(true);
+				none();
+				return o;
+			};
+			window.__cv = { s, read, all, wait, until, none, make };
+		});
+		// the box, the camera, the grid: away
+		await page.evaluate(async () => {
+			const { s, all, none } = window.__cv;
+			for (const o of [...all()]) await s.commandsHandler.deleteObject(o.uuid);
+			none();
+			s.showGrid?.set?.(false);
+		});
+		await rest(500);
+	}
+	/** the menu's picture of the view and a cover of it */
+	const both = async () => ({ screen: await fromMenu(), cover: await fromCloud() });
+
+	if (has('game')) {
+		/** each comes, and goes again with what it answers @type {Record<string, () => Promise<any>>} */
+		const DRAWN = {
+			rain: () =>
+				page.evaluate(async () => {
+					const { s, read, until, wait } = window.__cv;
+					const env = s.environment;
+					env.environment.set({ ...read(env.environment), rain: { level: 1, puddles: 0, dry: 5 } });
+					await until(() => read(s.globalScene).getObjectByName('rain-fall'), 'rain');
+					await wait(2500);
+				}),
+			sprites: () =>
+				page.evaluate(async () => {
+					const { s, make, until, none, wait } = window.__cv;
+					const c = document.createElement('canvas');
+					c.width = c.height = 32;
+					const g = c.getContext('2d');
+					g.fillStyle = '#ff00ff';
+					g.fillRect(0, 0, 32, 32);
+					const file = await new Promise((r) => c.toBlob(r, 'image/png'));
+					const made = [await make('Sprite', [-0.8, 1, 0]), await make('Sprite', [0.8, 1, 0])];
+					await s.sprite2dActions.setSpriteImage(made.map((o) => o.uuid), file);
+					none();
+					await until(() => s.sprite2d.spriteBatchStats().members === 2, 'one batch of two sprites: ' + JSON.stringify(s.sprite2d.spriteBatchStats()));
+					await wait(500);
+				}),
+			splat: async () => {
+				await pick(page, 'shell.splat', splatFile(3000));
+				await page.evaluate(async () => {
+					const { read, s, all, until, none, wait } = window.__cv;
+					await until(() => read(s.globalScene).getObjectByName('splat-visual')?.visible, 'the splat');
+					const o = all().find((x) => x.userData?.splat);
+					o.position.set(0, 0.5, 0);
+					o.updateMatrixWorld(true);
+					none();
+					await wait(1000);
+				});
+			},
+			cloth: () =>
+				page.evaluate(async () => {
+					const { s, make, until, wait } = window.__cv;
+					await make('Cloth curtain', [0, 1.5, 0]);
+					await until(async () => (await s.softProps.loadSoft()).softState().items.some((i) => i.drawn), 'the cloth, drawn by its own surface');
+					await wait(2500); // it hangs still
+				}),
+			'a broken wall': () =>
+				page.evaluate(async () => {
+					const { s, make, until, wait } = window.__cv;
+					const o = await make('Box', [0, 1, 0]);
+					o.scale.set(3, 2, 0.2);
+					o.userData.physics = { mode: 'static' };
+					o.updateMatrix();
+					const lib = await (await s.softProps.loadSoft()).loadBreaking();
+					lib.setBreakable(o.uuid, { pattern: 'brick', pieces: 60, debris: 1, dust: 0, sound: 0 });
+					window.__cv.none();
+					s.physics.toggleSimulation();
+					window.__cv.playing = true;
+					await until(() => lib.breakDebug(o.uuid)?.ready, 'cut ahead');
+					lib.askBreak(o.uuid, 'place', [0, 1, 0], 0.4);
+					await until(() => { const i = lib.breakDebug(o.uuid); return i.drawn && i.gone.length > 2 && i.flying === 0; }, 'the wall with its hole');
+					await wait(500);
+				}),
+			'a subdivided box': () =>
+				page.evaluate(async () => {
+					const { s, read, make, until, wait } = window.__cv;
+					const o = await make('Box 1 1 1', [0, 1, 0]);
+					s.subdivProp.setSubdivision(o.uuid, { levels: 2 });
+					await until(() => read(s.globalScene).getObjectByName('subdiv-surface'), 'the round surface');
+					await wait(700);
+				})
+		};
+		for (const on of [false, true]) {
+			const mode = on ? 'view on' : 'view off';
+			console.log(`\n=== what a game draws beside its objects is in a cover, ${mode} ===`);
+			await cinematic(on);
+			for (const [name, come] of Object.entries(DRAWN)) {
+				const bare = await both();
+				try {
+					await come();
+				} catch (e) {
+					h.check(false, `${mode}: ${name}: premise: it is made (${String(e?.message ?? e).split('\n')[0].slice(0, 200)})`);
+				}
+				const full = await both();
+				await page.evaluate(async () => {
+					const { s, read, all, none } = window.__cv;
+					if (window.__cv.playing) s.physics.toggleSimulation();
+					window.__cv.playing = false;
+					s.environment.environment.set({ ...read(s.environment.environment), rain: null });
+					for (const o of [...all()]) await s.commandsHandler.deleteObject(o.uuid);
+					none();
+				});
+				await rest(1200);
+				for (const k of ['screen', 'cover']) keep(`${mode} game ${name} ${k}`, full[k]);
+				if (![bare.screen, bare.cover, full.screen, full.cover].every(Boolean)) {
+					h.check(false, `${mode}: ${name}: four pictures came`);
+					continue;
+				}
+				const [screen, cover] = [(await facts(full.screen, bare.screen)).diff, (await facts(full.cover, bare.cover)).diff];
+				h.check(screen > 0.5, `${mode}: ${name}: premise: it is on the screen (${screen.toFixed(2)} %)`);
+				h.check(screen > 0.5 && cover > screen * 0.6, `${mode}: ${name}: it is in the cover (${cover.toFixed(2)} % of it)`);
+			}
+		}
+		await cinematic(false);
+	}
+
+	if (has('marks')) {
+		const ground = await page.evaluate(async () => (await window.__cv.make('Box 3 0.2 3', [0, 0.5, 0])).uuid);
+		for (const on of [false, true]) {
+			const mode = on ? 'view on' : 'view off';
+			console.log(`\n=== notes, pings and measure lines are not in a cover, ${mode} ===`);
+			await cinematic(on);
+			const MARKS = {
+				'a note': () =>
+					page.evaluate((u) => {
+						const { s, read } = window.__cv;
+						const a = s.annotationsHandler;
+						a.addAnnotation(u, [0, 0.7, 0.5]);
+						const draft = read(a.activeAnnotation)?.draft;
+						if (draft) a.setAnnotation({ ...draft, text: 'not for the public' });
+						a.activeAnnotation.set(null);
+						return read(a.annotations).length;
+					}, ground),
+				'a ping': () => page.evaluate(() => { const { s, read } = window.__cv; s.ping.sendPing([0.3, 0.6, 0.3]); return read(s.ping.pings).length; }),
+				'a measure line': () => page.evaluate(() => { const { s, none } = window.__cv; s.measureItems.createMeasurement([[-1.2, 0.9, 1], [1.2, 0.9, 1]]); none(); return s.measureItems.measurementItems().length; })
+			};
+			const bare = await both();
+			for (const [name, come] of Object.entries(MARKS)) {
+				const n = await come();
+				h.check(n > 0, `${mode}: ${name}: premise: it is made (${n})`);
+				await rest(name === 'a ping' ? 250 : 800);
+				const cover = await fromCloud(); // the cover first: a ping goes by itself
+				const screen = await fromMenu();
+				keep(`${mode} marks ${name} screen`, screen);
+				keep(`${mode} marks ${name} cover`, cover);
+				await page.evaluate(async () => {
+					const { s, none } = window.__cv;
+					s.annotationsHandler.annotations.set([]);
+					s.ping.pings.set([]);
+					for (const o of s.measureItems.measurementItems()) await s.commandsHandler.deleteObject(o.uuid);
+					none();
+				});
+				await rest(600);
+				if (!cover || !screen || !bare.cover || !bare.screen) {
+					h.check(false, `${mode}: ${name}: the pictures came`);
+					continue;
+				}
+				const [seen, left] = [(await facts(screen, bare.screen)).diff, (await facts(cover, bare.cover)).diff];
+				h.check(seen > 0.05, `${mode}: ${name}: premise: it is on the screen (${seen.toFixed(2)} %)`);
+				h.check(left < 0.02, `${mode}: ${name}: it is not in the cover (${left.toFixed(2)} %)`);
 			}
 		}
 		await cinematic(false);

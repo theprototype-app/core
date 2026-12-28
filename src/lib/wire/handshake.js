@@ -20,7 +20,7 @@ import { sessionHost } from '$lib/connectionState';
 import { shareableRosterRows } from '$lib/rosterOrigin';
 import { fastChannelEnabled } from '$lib/fastChannel';
 import { meshHosts } from '$lib/peerDrop';
-import { mySceneWire, holdsPrivate, HELD_WHILE_PRIVATE, myScene } from '$lib/peerScenes';
+import { mySceneWire, holdsPrivate, HELD_WHILE_PRIVATE, myScene, privacySplit, sameRoomOrUnknown } from '$lib/peerScenes';
 import { moduleVersions } from '$lib/moduleSDK';
 import { APP_VERSION, COMMIT_SHA } from '$lib/version.js';
 import { healLinkLocks } from '$lib/lockControl';
@@ -192,7 +192,9 @@ export function askMissed(self, conn, tries = 0) {
 	if (!host) return void (tries < 20 && setTimeout(() => conn.open !== false && askMissed(self, conn, tries + 1), 1000));
 	// a host from before 2.10.1 does not know the ask (it would count it as a failing message): not asked
 	// (our host's own work reaches us over its link; a page asked in the host's place may be the one we ask about)
-	if ((led && host === conn.peer) || !peerHas(host, 'getmissed')) return;
+	// (an assistant's page names the next host itself: when that is the person asked about and the first host is gone, they are asked)
+	const first = !sceneGiver || sceneGiver.id === host || !!self.connections?.[sceneGiver.id]?.open;
+	if ((led && host === conn.peer && first) || !peerHas(host, 'getmissed')) return;
 	if (missedAsked.size >= 512) missedAsked.clear();
 	missedAsked.add(host + ' ' + conn.peer);
 	const ask = (/** @type {number} */ waited) => {
@@ -220,16 +222,18 @@ export function noteSceneGiver(peerId, now = Date.now()) {
  * place: a person (an assistant's page answers no ask) whose page knows the ask, the lowest id, and the person we ask
  * about only when nobody else is there (then about their own work). That page answers only a guest its host told it
  * about (sessionHandshake.js sendMissed), so nobody is asked long after our join, and nobody when we joined nobody.
- * @param {any} self @param {string} person whose work we ask about @param {{agent?: (id: string) => boolean}} [o] for tests
+ * Nobody who stands in another scene or keeps theirs private: that page would not answer.
+ * @param {any} self @param {string} person whose work we ask about @param {{agent?: (id: string) => boolean, here?: (id: string) => boolean}} [o] for tests
  * @returns {string} '' = nobody
  */
 export function missedStandIn(self, person, o = {}) {
 	const giver = sceneGiver;
 	if (!giver || self.connections?.[giver.id]?.open || Date.now() - giver.at > MISSED_TOLD_MS) return '';
 	const agent = o.agent ?? isAgentPeer;
+	const here = o.here ?? ((/** @type {string} */ id) => !privacySplit(id) && sameRoomOrUnknown(id));
 	const me = String(self.peer?.id ?? '');
 	const ids = Object.keys(self.connections ?? {})
-		.filter((id) => id !== me && id !== giver.id && self.connections[id]?.open && !agent(id) && peerHas(id, 'getmissed'))
+		.filter((id) => id !== me && id !== giver.id && self.connections[id]?.open && !agent(id) && peerHas(id, 'getmissed') && here(id))
 		.sort();
 	return ids.find((id) => id !== person) ?? ids[0] ?? '';
 }

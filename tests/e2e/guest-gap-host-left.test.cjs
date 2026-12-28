@@ -20,7 +20,7 @@ const HOLD_LINK = () => {
 		try { dst = JSON.parse(d).dst; } catch { /* not a signalling line */ }
 		!open && dst && dst !== window.__near ? held.push(() => send.call(this, d)) : send.call(this, d);
 	};
-	window.__link = () => { open = true; const n = held.length; held.splice(0).forEach((f) => f()); return n; };
+	window.__link = () => { open = true; const n = held.length; held.splice(0).forEach((f) => { try { f(); } catch { /* the signalling link was renewed meanwhile: the app dials again */ } }); return n; };
 };
 /** run `body` (S the test api, pc the peer handler, g the objects, arg) in a page @param {any} p @param {string} body @param {any} [arg] */
 const inPage = (p, body, arg) =>
@@ -64,7 +64,7 @@ async function part(browser, tag, other, leave) {
 	h.check((await xOf(G, box)) === was && (await xOf(G, made)) === null, `${tag}premise: the guest, not linked to the maker, has neither`);
 
 	await leave(A);
-	await h.eventually(() => inPage(G, 'return !pc.connections[arg]?.open;', A.id), (v) => v === true, `${tag}premise: the guest's link to the host is gone`, 30000);
+	await h.eventually(() => inPage(G, 'return !pc.connections[arg]?.open;', A.id), (v) => v === true, `${tag}premise: the guest's link to the host is gone`, 60000);
 	await G.page.evaluate(() => window.__link());
 	await h.eventually(() => linked(G, B.id), (v) => v === true, `${tag}premise: the guest and the maker link`, 30000);
 

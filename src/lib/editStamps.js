@@ -354,12 +354,15 @@ export const MISSED_SLACK_MS = 500;
 export const missedRow = (since) => ({ since, sent: new Map(), told: new Set(), asks: 0, parts: 0, again: 0, againAt: -Infinity, againParts: 0, askAt: -Infinity, wait: new Map(), waitAgain: new Set(), waitAgainAt: 0 });
 
 /**
- * Our host named a guest we are not linked to yet (its list of people): remembered with the time, the newest word last.
+ * Our host named a guest we are not linked to yet (its list of people): remembered with the time of the FIRST word
+ * (the host sends its list again for every newcomer and every new name; a later time would cut off the start of
+ * the gap), the newest word last. A word from long ago does not count: the time starts anew.
  * @param {Map<string, number>} told guest -> when (session time) @param {string} guest @param {number} now
  */
 export function noteGuestTold(told, guest, now) {
+	const first = told.get(guest);
 	told.delete(guest);
-	told.set(guest, now);
+	told.set(guest, first !== undefined && now - first <= MISSED_TOLD_MS ? Math.min(first, now) : now);
 	if (told.size > MISSED_TOLD_GUESTS) told.delete(/** @type {string} */ (told.keys().next().value));
 }
 

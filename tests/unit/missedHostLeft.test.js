@@ -79,6 +79,7 @@ describe('the guest: whom it asks when its host has left', () => {
 		self.connections.alice = link('alice');
 		setPeerFeatures('alice', ['getmissed']);
 		expect(missedStandIn(self, 'maker', agent)).toBe('alice');
+		expect(missedStandIn(self, 'maker', { ...agent, here: (id) => id !== 'alice' })).toBe('other'); // alice stands in another scene
 		delete self.connections.alice;
 		dropPeerFeatures('alice');
 		expect(missedStandIn(self, 'maker', agent)).toBe('other');
@@ -100,6 +101,25 @@ describe('the guest: whom it asks when its host has left', () => {
 		askMissed(self, self.connections.maker);
 		vi.advanceTimersByTime(60000);
 		expect(asks().length).toBe(0);
+	});
+
+	it('an assistant whose next host is the person it asks about: asked about their own work (our first host never is)', () => {
+		sessionHost.set('maker');
+		askMissed(self, self.connections.maker);
+		vi.advanceTimersByTime(1);
+		expect(asks().length).toBe(0); // the page that gave us the scene is linked, and it is not the maker
+		resetMissedAsks();
+		noteSceneGiver('maker');
+		askMissed(self, self.connections.maker);
+		vi.advanceTimersByTime(1);
+		expect(asks().length).toBe(0); // our host's own work reaches us over its link
+		resetMissedAsks();
+		noteSceneGiver('host');
+		hostLeaves();
+		sessionHost.set('maker');
+		askMissed(self, self.connections.maker);
+		vi.advanceTimersByTime(1);
+		expect(asks('maker').length).toBe(1);
 	});
 
 	it('the third person is all that is left: it is asked about its own work', () => {
@@ -127,13 +147,18 @@ describe('the page that answers in the host\'s place', () => {
 		expect(missedStandInRow(told, 'guest', 50000)).toBe(null);
 	});
 
-	it('a later word of the host about the same guest moves the time; one from long ago is no reason to answer', () => {
+	it('the host says its list again (another newcomer, a new name): the first time stays; one from long ago is no reason to answer', () => {
 		const told = new Map();
 		noteGuestTold(told, 'guest', 1000);
+		noteGuestTold(told, 'other', 2000);
 		noteGuestTold(told, 'guest', 9000);
-		expect(told.get('guest')).toBe(9000);
-		expect(missedStandInRow(told, 'guest', 9000 + MISSED_TOLD_MS + 1)).toBe(null);
-		expect(told.size).toBe(0);
+		expect(told.get('guest')).toBe(1000);
+		expect([...told.keys()]).toEqual(['other', 'guest']);
+		expect(missedStandInRow(told, 'guest', 1000 + MISSED_TOLD_MS + 1)).toBe(null);
+		expect(told.has('guest')).toBe(false);
+		noteGuestTold(told, 'late', 1000);
+		noteGuestTold(told, 'late', 2000 + MISSED_TOLD_MS);
+		expect(told.get('late')).toBe(2000 + MISSED_TOLD_MS);
 	});
 
 	it('keeps so many guests, the oldest leave first', () => {

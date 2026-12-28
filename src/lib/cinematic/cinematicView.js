@@ -33,7 +33,7 @@ import { keepLastPicture, dropLastPicture, lastPicture } from './lastPicture.js'
 import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, OPENING_MS, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError } from './cinematicCore.js';
 import { HEIGHT_FOG } from '../fogModes.js';
 import { filming } from '../filmClock.js';
-import { tickArraysLazy } from '../arrayTick.js';
+import { arraysChanged, tickArraysLazy } from '../arrayTick.js';
 import { objectsGroup } from '../../stores/sceneStore';
 
 /** 102b-papercuts: what the chip names — the stand-ins, plus a height fog (WebGL-only shader chunk) @param {any} swap */
@@ -681,6 +681,7 @@ export async function handsReady(g = live) {
 	let still = 0;
 	const soon = (/** @type {Promise<any>} */ p) => Promise.race([p.catch(() => {}), new Promise((r) => setTimeout(r, Math.max(0, end - now())))]);
 	while (g?.built && live === g && !g.failing) {
+		arraysChanged(); // a record tells of its change a moment later
 		tickArraysLazy(get(objectsGroup), now());
 		g.last = 0; // no picture of the view's own pace
 		draw(0); // (colourHeads)

@@ -641,7 +641,7 @@ h.run(async () => {
 			c.drawImage(im, 0, 0);
 			const px = c.getImageData(0, 0, 600, 400).data;
 			let n = 0;
-			for (let i = 0; i < px.length; i += 4) if (px[i] > 60 && px[i] > px[i + 1] * 1.8 && px[i + 2] > px[i + 1] * 1.3) n++;
+			for (let i = 0; i < px.length; i += 4) if (px[i] > 60 && px[i] > px[i + 1] * 1.8 && px[i + 2] > px[i + 1] * 1.3 && px[i + 2] > px[i] * 0.35) n++;
 			return n;
 		};
 		const raf = window.requestAnimationFrame, held = [];

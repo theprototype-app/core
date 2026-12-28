@@ -448,6 +448,14 @@ describe('dispatcher', () => {
 		expect(x.sent[0].result.camera.lights).toBe('still being prepared');
 	});
 
+	it('a picture drawn by the Cinematic view, or one of a single colour, says so', async () => {
+		const x = dispatch({ lastShot: () => ({ position: [0, 0, 5], target: [0, 0, 0], fov: 50, zoom: 1, view: 'iso', subject: 'content', drawnIn: 'the Cinematic view', warning: 'one colour', at: Date.now() }) });
+		x.d.handle(/** @type {any} */ (call('s', 'screenshot', { view: 'iso' }, 'read')));
+		await flush();
+		await flush();
+		expect(x.sent[0].result.camera).toMatchObject({ drawnIn: 'the Cinematic view', warning: 'one colour' });
+	});
+
 	it('2.0 AGEN-15: screenshot mode photo keeps take_photo\'s tier: a look-only connection is refused per mode', async () => {
 		/** @type {any[]} */
 		const shots = [];

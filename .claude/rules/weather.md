@@ -21,28 +21,29 @@ paths:
 ---
 # Weather: rules
 
-Rain, wet surfaces and puddles; wind; storm. Other weather effects add their bullets here. Water volumes and the Cinematic view have their own code.
+Rain, wet surfaces and puddles; wind; storm. Other effects add bullets here. Water volumes and the Cinematic view have their own code.
 
 ## Data and sync
-- **Never send how wet the ground is.** It is a closed form of the rain record and the session clock, so every screen and every late joiner computes the same value. (`rainMath.js` `wetAt`)
+- **Never send how wet the ground is.** It follows from the rain record and the session clock, so every screen and late joiner gets the same value. (`rainMath.js` `wetAt`)
 - **Pass every received record through `rainOf`, every object amount through `wetOf`.** They clamp each number, and nothing after them checks again. (`rainCore.js`)
 - **Start a change from how wet it is now.** `rainPatched` writes `from` and `at`; a record without them jumps on every screen. (`rainMath.js`, `setSceneRain`)
 - **Node values stay local.** Set Rain, Wetness and Wet Zone fill maps that expire when a node stops ticking, and never write the scene. (`wetSources.js`)
 
 ## Loading
 - **The boot holds only `rainCore.js` and `wetGate.js`.** Drawing is the lazy `scene-effects` chunk; what a panel or AI tool imports is the small `coat-record`. A new effect adds its plain-JS files to those groups. (`vite.config.ts`, `scripts/check-lazy-groups.cjs`)
-- **Call the runtime through `wetGate.js`.** `wet(name, ...)` keeps the newest call while the chunk loads; `tickWetLazy` catches an error, stops the effect and rests, because a throw in a frame task stops the whole picture.
+- **Call the runtime through `wetGate.js`.** `wet(name, ...)` keeps the newest call while the chunk loads; `tickWetLazy` catches an error, stops the effect and rests: a throw in a frame task stops the whole picture.
 
 ## Materials and shaders
-- **Mark materials with defines, never clone or patch them.** The code sits in three's own shader chunks, so it composes with `onBeforeCompile` users and kit batches stay batches. (`wetShader.js`, `mark`)
-- **Count texture slots before adding a sampler.** A program over the limit does not link and its object vanishes. (`wetFits`, `mirrorFits`, `texturesOf`)
+- **Move what is drawn every frame, not at the scan.** That is twice a second: light jumped. (`fadeOwn`)
+- **Mark materials with defines, never clone or patch them.** The code sits in three's shader chunks, so it composes with `onBeforeCompile` users and kit batches stay batches. (`wetShader.js`, `mark`)
+- **Count texture slots before adding a sampler.** A program over the limit does not link: its object vanishes. (`wetFits`, `mirrorFits`, `texturesOf`)
 - **Keep shader text constant.** Scene data reaches uniforms only, and only as finite, clamped numbers: a NaN pixel spreads through bloom. (`lightRain`, `writeZones`)
 - **Leave the scene as it was.** `stop` removes the defines and clones and frees the targets; a new resource is freed there too. (`wetRuntime.js`)
-- **Repeat patterns over 1000 s.** The shader clock wraps there, so a rate that does not divide it evenly makes the rain jump. (`WET[2]`, `rainFall.js`)
+- **Repeat patterns over 1000 s.** The shader clock wraps there; a rate that does not divide it makes the rain jump. (`WET[2]`, `rainFall.js`)
 
 ## Shelter map and puddle mirror
-- **Free an instanced proxy only after swapping its `instanceMatrix`.** Its dispose also deletes the buffer it points at, which is the live mesh's. (`drawHeights`)
-- **Keep broken and far-off matrices out of the map.** One stray object would move it away from everybody. (`sane`, `roofs`)
+- **Free an instanced proxy only after swapping its `instanceMatrix`.** Its dispose also deletes that buffer, which is the live mesh's. (`drawHeights`)
+- **Keep broken and far-off matrices out of the map.** One stray object would move it away. (`sane`, `roofs`)
 - **Restore renderer state in `finally`, and never draw a mirror inside a mirror.** (`wetMirror.js` `draw`)
 - **The mirror answers one camera pose.** The shader compares the eye before it reads the picture; other cameras get the sky reflection.
 
@@ -54,9 +55,9 @@ Rain, wet surfaces and puddles; wind; storm. Other weather effects add their bul
 - **Computers get the full effect; phones and headsets the light one.** There: no mirror, rings, streaks, thrown drops or drips. (`TP_WET_LOW`, `COUNT`)
 
 ## Wind
-- **The wind is a pure function of the shared clock, `environment.wind`, and the Wind Zone / Set Wind node data; never send a gust.** Two peers and a late joiner then stand in the same air with no message. A device's own clock, `Math.random` or a remembered press breaks that. (`wind/windCore.js`: `windVector`; `wind/windRuntime.js`: `tickWind`)
-- **Read every wind that comes in through `windOf`, and every zone through `zoneOf`.** Wire, file, undo and AI tool share the one normalizer, so a bad number never reaches a shader; a zone at no finite place is dropped, not clamped. (`wind/windOf.js`, `wind/windCore.js`)
-- **A missing wind field means the thing does not follow the wind.** Old scenes stay as they were. What a NEW object gets goes in the node definition's `fresh`, or in `plantWind` for a scattered set, never in `defaults`: defaults also fill in saved nodes. (`nodes/registry.js`: `freshData`; `wind/windPresets.js`: `plantWind`)
+- **The wind is a pure function of the shared clock, `environment.wind`, and the Wind Zone / Set Wind node data; never send a gust.** Peers and late joiners then stand in the same air with no message. A device's own clock, `Math.random` or a remembered press breaks that. (`wind/windCore.js`: `windVector`; `wind/windRuntime.js`: `tickWind`)
+- **Read every wind that comes in through `windOf`, and every zone through `zoneOf`.** Wire, file, undo and AI tool share it, so no bad number reaches a shader; a zone at no finite place is dropped, not clamped. (`wind/windOf.js`, `wind/windCore.js`)
+- **A missing wind field means the thing does not follow the wind.** Old scenes stay the same. What a NEW object gets goes in the node definition's `fresh`, or in `plantWind` for a scattered set, never in `defaults`: defaults also fill in saved nodes. (`nodes/registry.js`: `freshData`; `wind/windPresets.js`: `plantWind`)
 - **A Set Wind node drives over the authored wind and never writes into it.** Written in, it would be saved and sent as if a person had set it. (`wind/windField.js`: `driveWind`)
 - **Import `windField.js`, never `windRuntime.js`.** `windField` is the leaf every page holds; the runtime is lazy, so call it through `windRt?.` and ask for it with `needWind()`. A static import puts the wind into the Play boot. New wind code goes into the same lazy group. (`vite.config.ts`: `first-use`; `npm run check:lazy-groups`)
 - **Keep a gust's frequency at whole cycles per day.** The shared clock wraps at UTC midnight, and any other rate jumps there. (`wind/windCore.js`: `GUST_RATES`)

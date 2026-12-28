@@ -6,7 +6,7 @@
 // Pure: three's maths only (the unit suite runs it in Node). Loaded when a creature action is called, never before.
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { wristFor } from './legSkin.js';
-import { measure, creatureClips, creatureGraph, footfalls, ANIMALS } from './creatureClips.js';
+import { measure, creatureClips, creatureGraph, footfalls, walkSwingFits, ANIMALS } from './creatureClips.js';
 
 /** @typedef {{name: string, parent: number, t: number[], q: number[], s: number[]}} RestRow a node at rest, parents first (animatedImports.restRowsOf) */
 
@@ -32,6 +32,30 @@ export function restMatrices(rows) {
 		out.push(r.parent >= 0 ? m.premultiply(out[r.parent]) : m);
 	}
 	return out;
+}
+
+/**
+ * A horse's front leg: a short upper arm over a long part below the wrist (that part / upper arm: horse 1.45; wolf, fox and cat 0.7 to 0.9).
+ * Such a leg keeps the plain swing of a walk: the wolf's own (STYLE.walkSwing) is read off a paw.
+ * @param {{name: string, matrix: number[]}[]} joints in the maker's frame
+ */
+function longShank(joints) {
+	const at = (/** @type {string} */ n) => new Vector3().fromArray(/** @type {any} */ (joints.find((j) => j.name === n)).matrix, 12);
+	return at('FFootL').distanceTo(at('FToeL')) > at('FUpperL').distanceTo(at('FLowerL')) * 1.15;
+}
+
+/** bodies already checked (the check solves a whole Walk: 5 ms on a desktop, more on a phone): key = the body as measured @type {Map<string, boolean>} */
+const fitted = new Map();
+/** the wolf's front swing fits this body (walkSwingFits), remembered per body @param {any} M @param {{name: string, matrix: number[]}[]} joints @param {Record<string, number[]>} toeTip */
+function swingFits(M, joints, toeTip) {
+	const r = (/** @type {number} */ v) => Math.round(v * 1e5);
+	const key = JSON.stringify([joints.map((j) => [j.name, j.matrix.map(r)]), toeTip, M.wrist, M.style.walkSwing, M.style.walkTime, M.style.walkStride]);
+	let ok = fitted.get(key);
+	if (ok === undefined) {
+		if (fitted.size >= 64) fitted.delete(fitted.keys().next().value ?? '');
+		fitted.set(key, (ok = walkSwingFits(M)));
+	}
+	return ok;
 }
 
 /**
@@ -164,12 +188,13 @@ export function fitCreature(rows, opts = {}) {
 		toeTip[end] = [ahead(last), last[1] - ground];
 	}
 	const animal = opts.animal ?? animalOf(joints, (opts.head ?? []).map((p) => new Vector3().fromArray(p).applyMatrix4(frame)));
-	const M = measure(joints, { toeTip, style: ANIMALS[animal] });
+	const M = measure(joints, { toeTip, style: longShank(joints) ? { ...ANIMALS[animal], walkSwing: null } : ANIMALS[animal] });
 	const flat = (/** @type {Vector3} */ v) => [v.x, v.y], sides = ['L', 'R'].filter((s) => opts.legs?.[s]);
 	M.wrist = wristFor(sides.map((s) => {
 		const skin = /** @type {Record<string, import('./legSkin.js').LegSkin>} */ (opts.legs)[s];
 		return { skin: { ...skin, points: skin.points.map((p) => flat(new Vector3().fromArray(p).applyMatrix4(frame))) }, joints: [...LEG.map((p) => flat(M.J['F' + p + s].p)), flat(M.tip['F' + s])] };
 	}), M.style.walkLine);
+	if (M.style.walkSwing && !swingFits(M, joints, toeTip)) M.style.walkSwing = null; // the wolf's swing only where its Walk passes on this body
 	return { M, animal, rows, rest, links, back: frame.clone().invert() };
 }
 

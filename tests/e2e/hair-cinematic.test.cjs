@@ -571,7 +571,11 @@ h.run(async () => {
 		};
 		const view = await s.cinematicState.cinematicView();
 		const scene = read(s.globalScene), head = scene.getObjectByName('opened-head');
-		const strands = () => scene.children.find((o) => o.name === 'hair-strands');
+		// (other heads of the parts before are there still)
+		const strands = () => {
+			const mine = read(s.objectsGroup).getObjectByName('opened-head');
+			return scene.children.find((o) => o.name === 'hair-strands' && o.userData.coatOf === mine.uuid);
+		};
 		const logged = () => view.cinematicDebug().hands.length;
 		// what the card is asked for: of the hair or its scalp, reading colours or not, and by a picture (late) or beside the drawing
 		const made = [];
@@ -584,11 +588,12 @@ h.run(async () => {
 			return m;
 		};
 		GPUDevice.prototype.createRenderPipeline = function (d) {
-			if (/aRoot|vHairAt/.test(codes.get(d.vertex.module) ?? '')) made.push('late');
+			const code = codes.get(d.vertex.module) ?? '';
+			if (/aRoot|vHairAt/.test(code)) made.push('late'), out.lateOnes.push([/positionPrevious/.test(code), /vHairAt/.test(code), code.length]);
 			return wasSync.call(this, d);
 		};
 		const count = (what) => made.filter((x) => x === what).length;
-		const out = {};
+		const out = { lateOnes: [] };
 		const again = async () => {
 			await s.cinematicState.setCinematic(false);
 			made.length = 0;
@@ -600,6 +605,7 @@ h.run(async () => {
 		out.plain = { hand: count('hand'), swaps: logged() };
 		// the first colour: plain until its programs are there, then all of it at once; no picture asks for one
 		made.length = 0;
+		const lateBefore = out.lateOnes.length;
 		const [ribbons, scalp] = [strands().material.colorNode, head.material.colorNode];
 		const node = () => [strands().material.colorNode !== ribbons, head.material.colorNode !== scalp];
 		await (await s.hairActions.hairColours()).colourHair(head.uuid, [{ region: 'all', colour: '#ff2f9e' }]);
@@ -609,6 +615,7 @@ h.run(async () => {
 			seen.push(node().join());
 		}
 		await wait(2000);
+		out.lateFirst = out.lateOnes.slice(lateBefore);
 		out.first = { hand: count('hand'), late: count('late'), swaps: logged() - out.plain.swaps, pictures: seen.length, half: seen.filter((x) => x === 'true,false' || x === 'false,true').length, after: node().join() };
 		// they go: it keeps its programs
 		made.length = 0;

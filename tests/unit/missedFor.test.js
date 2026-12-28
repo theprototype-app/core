@@ -226,7 +226,7 @@ describe('asks take turns (missedWait, missedNext)', () => {
 		expect(row.wait.size).toBe(3);
 		const rest = turns(row, 5000).out;
 		expect(rest.length).toBe(1); // one a turn, however late
-		expect(rest[0].known.e[0][1]).toBeGreaterThanOrEqual(985); // the newest ask about that person
+		expect(/** @type {any} */ (rest[0]).known.e[0][1]).toBeGreaterThanOrEqual(985); // the newest ask about that person
 		// more people than are ever answered about do not make the line longer
 		for (let i = 0; i < MISSED_PEOPLE + 10; i++) missedWait(row, 'q' + i, null, undefined, 5000);
 		expect(row.wait.size).toBe(MISSED_PEOPLE);

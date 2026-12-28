@@ -62,7 +62,7 @@ export function headStiff({ Q, cur, B, bones, points, lip }) {
 		// (the neck lets go over a long way, or a neck drawn in shows a step at the nape; chest and wings only right at the skull)
 		const far = ball ? Math.hypot(p[0] - h[0], p[1] - h[1], p[2] - h[2]) / ball : 9, round = smooth((2.2 - far) / 1.4), near = smooth((1.5 - far) / 0.5);
 		if (own < 1e-4 && !round) continue;
-		const over = dl > 0.2 ? smooth(dot(sub(p, h), dn) / (dl * ball)) : 0, wide = over ? Math.max(near, over * smooth((3 - far) / 2.2)) : near;
+		const over = dn && dl > 0.2 ? smooth(dot(sub(p, h), dn) / (dl * ball)) : 0, wide = over ? Math.max(near, over * smooth((3 - far) / 2.2)) : near;
 		const f = smooth(1 + (dot(sub(p, h), face) - back) / (L * NAPE)) * smooth(own / HEAD);
 		for (let j = 0; j < B; j++) if (!on[j]) { const w = cur[a + j] * Math.max(f, neck[j] ? round : bones[j].chain !== undefined ? wide : near); cur[a + j] -= w; cur[a + head] += w; }
 		// (lips that are still one skin are left as they are: a hard edge there would pull a sheet of skin across the open mouth)

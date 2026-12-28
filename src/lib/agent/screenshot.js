@@ -37,6 +37,29 @@ const SUPERSAMPLE = 2;
 /** the target's largest side, whatever the request */
 const TARGET_CAP = 4096;
 
+/** the longest a picture waits for a light that was just added: the hold itself ends by then (render/lightArrival.js ARRIVAL_MS) */
+const LIGHT_WAIT_MS = 4000;
+
+/**
+ * A new light is kept out of every drawing until its programs are made (holdLight): a mask test of its own on the light,
+ * there from the moment it is added. A picture asked for meanwhile would be one without it, so it waits until each
+ * light is in, at most `ms`. None on its way = no wait, and nothing is loaded.
+ * @param {any} scene @param {number} [ms] @returns {Promise<boolean>} false = one is still held, the picture lacks it
+ */
+export async function lightsShown(scene, ms = LIGHT_WAIT_MS) {
+	const held = () => {
+		let any = false;
+		scene.traverse((/** @type {any} */ o) => void (any ||= !!o.isLight && Object.hasOwn(o.layers, 'test')));
+		return any;
+	};
+	const until = Date.now() + ms;
+	while (held()) {
+		if (Date.now() >= until) return false;
+		await new Promise((r) => setTimeout(r, 30));
+	}
+	return true;
+}
+
 /** what the last screenshot used, or why it could not be taken @type {any} */
 export let lastShot = null;
 
@@ -524,6 +547,9 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		return null;
 	}
 	if (!renderer || !scene || renderer.xr?.isPresenting) return null;
+	// before anything is read or hidden: the wait is the only pause a new light costs
+	const lit = await lightsShown(scene);
+	if (renderer.xr?.isPresenting) return null; // VR began meanwhile
 	const canvas = renderer.domElement;
 	const canvasAspect = canvas?.width && canvas?.height ? canvas.width / canvas.height : 16 / 9;
 	// mcp-diorama2 (26): view 'camera' looks through a scene camera — its framing aspect unless one is asked for
@@ -925,6 +951,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		view,
 		subject,
 		...(post ?? {}),
+		...(lit ? {} : { lights: 'a light that was just added is still being prepared and is not in this picture: take it again, do not add another' }),
 		avatars: !people,
 		...(wire || studio ? { shading: extras.shading } : {}),
 		...(extras.ortho ? { projection: 'ortho', orthoHeight: Math.round(orthoHeight * 1000) / 1000 } : {}),

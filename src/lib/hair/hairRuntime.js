@@ -170,6 +170,7 @@ export function scanHair(root) {
 			if (coat && shade < 0.5) e.u.hrCap.value.w = shade;
 			next.set(o, e);
 			if (hair.length > 0 && !hangs(o)) long.push([o, hair, holder]);
+			else plain.add(o);
 		}
 		for (const c of o.children) walk(c, hair, holder, coat, bare);
 	};
@@ -360,6 +361,8 @@ const drawnAs = (e, hair) => (!e?.grown || !(hair.length > 0) ? null : e.old ? e
 /** "Preparing hair" on the screen, for a mesh whose new cut was picked: growing holds the thread and its programs can take seconds, so the line is
  * drawn BEFORE that begins. `drawn`: it was in a picture @type {Map<any, { drawn: boolean, since: number, off: () => void }>} */
 const signs = new Map();
+/** meshes that were drawn with a hair look and no strands: their first strands are a change that someone made, not a scene that comes @type {WeakSet<any>} */
+const plain = new WeakSet();
 /** the line stands at least this long (ms), or it is a flash */
 const SIGN_MS = 300;
 /** Is the line for this mesh in a picture? Puts it there and looks at the tree again once it is. @param {any} mesh */
@@ -449,9 +452,10 @@ function grow(long, tier) {
 			lookAgain(ready - start + 5);
 			continue;
 		}
-		const picked = !eager && (e && !other ? tapped(e.hair, hair) : hairAsked(holder.uuid));
+		const picked = !eager && (e && !other ? tapped(e.hair, hair) : plain.has(mesh) || hairAsked(holder.uuid));
 		if (picked && !signDrawn(mesh)) continue;
 		hairAnswered(holder.uuid);
+		plain.delete(mesh);
 		grew = true;
 		// what is on the head stays until the new hair can be drawn
 		let old = e ? (e.old ?? (e.grown?.stands() ? e.grown : null)) : null;

@@ -88,6 +88,14 @@ describe('Preparing hair', () => {
 		pass(100);
 		expect(hairs().length).toBe(1);
 	});
+	it('for the first strands on a head that had only a look, whoever changed it', () => {
+		wear(of('none'));
+		expect(said()).toEqual([]);
+		wear(of('bob'));
+		expect([said(), hairs().length]).toEqual([['Preparing hair'], 0]);
+		pass(100);
+		expect(hairs().length).toBe(1);
+	});
 	it('a slider shows none, nor does Play, where the hair grows at once', () => {
 		wear(of('bob'));
 		pass(9000);

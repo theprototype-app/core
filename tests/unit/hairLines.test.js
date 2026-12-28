@@ -84,6 +84,20 @@ describe('long hair as lines', () => {
 		expect(ribbons > 0 && lines === 0).toBe(true);
 		s.hair.dispose();
 	});
+	it('its programs are prepared as they are drawn: an atlas has no depth', async () => {
+		const s = setup();
+		s.renderer.depth = true;
+		const deep = [];
+		s.renderer.compileAsync = async () => void deep.push(s.renderer.depth);
+		s.lines.scan();
+		s.picture();
+		await tick();
+		await tick();
+		expect(deep).toEqual([false]);
+		expect(s.renderer.depth).toBe(true); // the view itself has one
+		s.lines.dispose();
+		s.hair.dispose();
+	});
 	it('the standard view keeps its ribbons whatever the lines say, and so does the shadow', async () => {
 		const s = setup();
 		s.lines.scan();

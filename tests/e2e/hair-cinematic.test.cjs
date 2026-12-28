@@ -249,6 +249,23 @@ h.run(async () => {
 			if (/aRoot/.test(d.code)) made.push({ code: d.code, shown: scene.children.some((c) => c.name === 'hair-strands' && c.visible) });
 			return was.call(this, d);
 		};
+		// the lines' points: made ready beside the drawing, or by a picture that waits for them
+		const [codes, points] = [new WeakMap(), { beside: 0, late: 0 }];
+		const [pipe, pipeAsync, module] = [GPUDevice.prototype.createRenderPipeline, GPUDevice.prototype.createRenderPipelineAsync, GPUDevice.prototype.createShaderModule];
+		GPUDevice.prototype.createShaderModule = function (d) {
+			const m = module.call(this, d);
+			codes.set(m, d.code);
+			return m;
+		};
+		const ofPoints = (d) => d.primitive?.topology === 'point-list' && /aRoot/.test(codes.get(d.vertex.module) ?? '');
+		GPUDevice.prototype.createRenderPipeline = function (d) {
+			if (ofPoints(d)) points.late++;
+			return pipe.call(this, d);
+		};
+		GPUDevice.prototype.createRenderPipelineAsync = function (d) {
+			if (ofPoints(d)) points.beside++;
+			return pipeAsync.call(this, d);
+		};
 		const out = {};
 		let masked = null;
 		for (const style of ['bob', 'long', 'curly', 'short', 'spiky']) {
@@ -273,14 +290,15 @@ h.run(async () => {
 		s.hairActions.setObjectHair(heads[0].uuid, { style: 'spiky', color: '#c02010' });
 		await wait(3000);
 		const back = made.length;
-		GPUDevice.prototype.createShaderModule = was;
+		[GPUDevice.prototype.createRenderPipeline, GPUDevice.prototype.createRenderPipelineAsync, GPUDevice.prototype.createShaderModule] = [pipe, pipeAsync, was];
 		s.hairActions.setObjectHair(heads[0].uuid, { style: 'long', color: '#c02010' });
 		await wait(3000);
-		return { bare, masked, back, out, errors: view.cinematicDebug().errors };
+		return { bare, masked, back, out, points, errors: view.cinematicDebug().errors };
 	});
 	console.log('5.', JSON.stringify(five));
 	h.check(five.bare === true && five.masked === true, `5. hair is left out of the screen's shade from the start: the first one makes nothing anew (${five.bare}, ${five.masked})`);
 	for (const [cut, n] of Object.entries(five.out)) h.check(n.prepared > 0 && n.late === 0, `5. ${cut}: the drawing asks for no program but the ${n.prepared} that were prepared (${n.late} others)`);
+	h.check(five.points.beside > 0 && five.points.late === 0, `5. no picture makes a program for the lines, they are all made beside it (${JSON.stringify(five.points)})`);
 	h.check(five.back === 0, `5. back to a haircut makes no program (${five.back})`);
 	h.check(five.errors.length === 0, `5. no error (${JSON.stringify(five.errors).slice(0, 400)})`);
 

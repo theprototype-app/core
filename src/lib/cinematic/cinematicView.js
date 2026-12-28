@@ -1034,11 +1034,8 @@ async function shotOf(o) {
 		if (!ctx) throw new Error('No picture: this browser gave no canvas for it.');
 		const restore = o.hide();
 		const linesBack = g.lines?.aside();
-		const under = water?.under?.on;
-		const wet = under?.value;
-		// the look under water is worked out for the person's own eyes
-		if (under && o.camera.position.distanceTo(g.camera.getWorldPosition(new THREE.Vector3())) > 0.01) under.value = 0;
 		try {
+			water?.scan(o.camera); // under water or over it: the shot's camera, wherever the person is
 			readFrom(built);
 			onOwnCanvas(() => {
 				if (o.exposure !== undefined) r.toneMappingExposure = o.exposure;
@@ -1051,10 +1048,10 @@ async function shotOf(o) {
 			});
 			ctx.drawImage(canvas, 0, 0); // in the same task: a WebGPU canvas is blank once it was presented
 		} finally {
-			if (under) under.value = wet;
 			linesBack?.();
 			readFrom(g.built);
 			restore();
+			water?.scan();
 		}
 		return { canvas: out, notShown: get(cinematicState).notShown ?? '' };
 	} finally {

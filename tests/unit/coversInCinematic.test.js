@@ -264,6 +264,38 @@ describe('the screenshot of the viewport menu', () => {
 	});
 });
 
+describe('the export and the cloud cover', () => {
+	/** what was visible while the picture was drawn */
+	const drawn = () => {
+		const seen = [];
+		const grid = Object.assign(new THREE.Object3D(), { name: 'editor-grid' });
+		const helper = Object.assign(new THREE.Object3D(), { name: 'some-editor-helper' });
+		scene.add(grid, helper);
+		const draw = renderer.render.bind(renderer);
+		renderer.render = (...a) => {
+			seen.push([grid.visible, helper.visible, group.visible]);
+			draw(...a);
+		};
+		return { seen, now: () => [grid.visible, helper.visible, group.visible] };
+	};
+	it('cloud: without the editor, which is back right after', async () => {
+		const { makeCloudApi } = await import('../../src/lib/cloudPlugin.js');
+		const { seen, now } = drawn();
+		expect(await (await makeCloudApi().captureThumbnail(480))?.text()).toBe(BLUE.join());
+		expect(seen).toEqual([[false, false, true]]);
+		expect(now()).toEqual([true, true, true]);
+	});
+	it('the same way for the export', async () => {
+		const { viewPicture } = await cover();
+		const { seen, now } = drawn();
+		expect((await viewPicture({ width: 630, height: 500, lights: true, clean: true }))?.colour).toEqual(BLUE);
+		expect(seen).toEqual([[false, false, true]]);
+		expect(now()).toEqual([true, true, true]);
+		const { readFileSync } = await import('node:fs');
+		expect(readFileSync(new URL('../../src/lib/export/exportBuilder.js', import.meta.url), 'utf8')).toMatch(/viewPicture\(\{[^}]*clean: true/);
+	});
+});
+
 describe('a cover right after a light was added', () => {
 	const held = async (take) => {
 		let letIn;

@@ -153,7 +153,7 @@ export function newExportId() {
 async function captureCover() {
 	try {
 		const { viewPicture } = await import('../render/cover.js');
-		const cover = await viewPicture({ width: 630, height: 500, lights: true });
+		const cover = await viewPicture({ width: 630, height: 500, lights: true, clean: true });
 		const blob = cover && (await new Promise((res) => cover.toBlob(res, 'image/png')));
 		return blob ? new Uint8Array(await /** @type {Blob} */ (blob).arrayBuffer()) : null;
 	} catch (error) {

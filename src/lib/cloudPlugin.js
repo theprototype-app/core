@@ -1,7 +1,6 @@
 import { get } from 'svelte/store';
-import { HELPER_LAYER } from './helperLayer'; // 60 Q5
 import { showToast, apiToast, appNotice, peers, cloudIdentity, userdata, waitingForApproval } from '../stores/appStore';
-import { globalScene, globalCamera, globalRenderer, orbitControls, cameraClaim, isLocked, isVRMode } from '../stores/sceneStore';
+import { globalCamera, orbitControls, cameraClaim, isLocked, isVRMode } from '../stores/sceneStore';
 import { requestConnect } from './peerApproval';
 import { removePeer } from './peerModeration'; // 71 TR7
 import { sessionHost } from './connectionState';
@@ -50,7 +49,6 @@ import { playEntry } from './play/playEntry.js';
 import { publishSlot, publishedLink, openPublishExport, publishDraft } from './export/exportStores.js';
 // CL-5 (37-continuity): a zero-import leaf — the scene-change feed over autosave's dirtyPulse
 import { sceneChangeFeed } from './sceneChangeFeed.js';
-import { holdCapture } from './captureHold.js'; // 1.92 int: room thumbnails draw the saved shape mid-play
 
 // 28-A (roadmap #28, publish · play · remix): the seams below reach cycle-sensitive
 // modules — sessions is history-family, cameraBookmarks imports objectActions, playMode is
@@ -429,31 +427,12 @@ export function makeCloudApi() {
 		/** the display roster `[[peerId, name], …]` (self first, the userdata shape) —
 		 *  what a room's heartbeat publishes as its members' names */
 		peerRoster: () => (/** @type {any[]} */ (get(userdata)) ?? []).map((u) => [u[0], u[1] || '']),
-		/** capture a downscaled JPEG Blob of the current viewport (room thumbnails) —
-		 *  renders a fresh frame then reads the canvas synchronously so it works without
-		 *  preserveDrawingBuffer. Returns null in VR / before the renderer exists. v2.2 */
+		/** capture a downscaled JPEG Blob of the current viewport (room and publish pictures): the
+		 *  scene as saved, without the editor or people in it. Null in VR / before the renderer exists. v2.2 */
 		captureThumbnail: async (/** @type {number} */ maxW = 480) => {
-			const r = /** @type {any} */ (get(globalRenderer));
-			const scene = get(globalScene);
-			const cam = get(globalCamera);
-			if (!r || !scene || !cam || r.xr?.isPresenting) return null;
-			const around = (/** @type {() => void} */ draw) => {
-				// 60 Q5: no editor scaffolding (light helpers, reference images) in a room/publish picture
-				const mask = /** @type {any} */ (cam).layers?.mask;
-				// 1.92 int (device-lab-192 r1920-01 r2): a room/publish picture taken mid-play draws the saved shape, not the tween
-				const releaseCapture = holdCapture();
-				try {
-					/** @type {any} */ (cam).layers?.disable(HELPER_LAYER);
-					draw();
-				} finally {
-					// fix-autosave-stamp-2: before any await, so no frame drawn meanwhile loses the helpers
-					releaseCapture();
-					if (/** @type {any} */ (cam).layers && mask != null) /** @type {any} */ (cam).layers.mask = mask;
-				}
-			};
 			try {
 				const { viewPicture } = await import('./render/cover.js');
-				const c = await viewPicture({ maxW, lights: true, around });
+				const c = await viewPicture({ maxW, lights: true, clean: true });
 				return c && (await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.6)));
 			} catch (e) {
 				console.warn('thumbnail capture failed', e);

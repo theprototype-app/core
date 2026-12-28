@@ -5,9 +5,10 @@
 //            viewport menu, the chat's viewport picture, compare's picture of now
 //   switch   saves started while the view is being switched on and off: every one is stored, and none has an empty picture
 //   light    a cover (export, cloud, camera) taken the moment a light is added has it
+//   clean    the export and the cloud cover show no editor (grid, helpers of the chosen object), as the other covers do
 //   menu     Screenshot in the viewport menu: a view that really is black is a black picture, and no picture at all says so
 //   APP_URL=https://localhost:7291/ e2e-slot ... -- env E2E_GPU=1 node tests/e2e/covers-cinematic.test.cjs   (SHOTS=<dir> keeps the
-//   pictures; ROWS=callers,switch,light,menu = only those parts, each stands on its own: one browser each, side by side)
+//   pictures; ROWS=callers,switch,light,clean,menu = only those parts, each stands on its own: one browser each, side by side)
 const h = require('./helpers.cjs');
 const fs = require('fs');
 const { unzipSync } = require('fflate');
@@ -284,6 +285,47 @@ h.run(async () => {
 					h.check(missing < changes * 0.1, `${mode}: ${name}: the cover taken at once has it (${missing.toFixed(1)} % differ from the later one)`);
 				}
 				await page.evaluate((u) => { const s = window.__tp.test.v1; s.selectedObjects?.set?.([]); return s.commandsHandler.deleteObject(u); }, lamp.uuid);
+			}
+		}
+		await cinematic(false);
+	}
+
+	if (has('clean')) {
+		for (const on of [false, true]) {
+			const mode = on ? 'view on' : 'view off';
+			console.log(`\n=== the editor is not in a cover, ${mode} ===`);
+			await cinematic(on);
+			/** the editor's own things in the view, or not @param {boolean} show */
+			const editor = async (show) => {
+				await page.evaluate(([v, u]) => {
+					const s = window.__tp.test.v1;
+					const read = (st) => { let x; st.subscribe((y) => (x = y))(); return x; };
+					const o = v ? read(s.objectsGroup).getObjectByProperty('uuid', u) : null;
+					s.selectedObjects?.set?.(o ? [u] : []);
+					s.selectedObject?.set?.(o);
+					read(s.globalScene).traverse((n) => { if (n.name === 'editor-grid' || n.name === 'cinematic-grid') n.visible = v; });
+					read(s.globalCamera).layers[v ? 'enable' : 'disable'](30); // the helpers' layer: a camera's lines show themselves again
+				}, [show, eye]);
+				await rest(600);
+			};
+			for (const [name, take] of Object.entries({ export: fromExport, cloud: fromCloud })) {
+				await editor(true);
+				const seen = await fromMenu();
+				const cover = await take();
+				await editor(false);
+				const bare = await fromMenu();
+				const wanted = await take();
+				await editor(true);
+				keep(`${mode} clean ${name}`, cover);
+				keep(`${mode} clean ${name} wanted`, wanted);
+				keep(`${mode} clean ${name} screen`, seen);
+				if (!cover || !wanted) {
+					h.check(false, `${mode}: ${name}: two covers came`);
+					continue;
+				}
+				const [screen, diff] = [(await facts(seen, bare)).diff, (await facts(cover, wanted)).diff];
+				h.check(screen > 1, `${mode}: ${name}: premise: the editor is on the screen (${screen.toFixed(2)} %)`);
+				h.check(diff < 0.1, `${mode}: ${name}: the cover is the scene without the editor (${diff.toFixed(2)} % differ)`);
 			}
 		}
 		await cinematic(false);

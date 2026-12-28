@@ -33,7 +33,8 @@ function pictureIn(v) {
 
 h.run(async () => {
 	const browser = await h.launch({ args: ARGS });
-	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1000, height: 700 } }, storage: { debugCinematicSoftware: '1', autoQuality: 'false' } });
+	// reflections and global light off unless E2E_CINEMATIC_FULL_LIGHT=1: slot Chromium (PC d3d11) cannot build them and turns Cinematic off with its plain reason (as cinematic-shadows); the installed-Chrome Cinematic pass runs with full light
+	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1000, height: 700 } }, storage: { debugCinematicSoftware: '1', autoQuality: 'false', ...(process.env.E2E_CINEMATIC_FULL_LIGHT ? {} : { cinematicView: JSON.stringify({ reflections: 'off', globalLight: 'off' }) }) } });
 	const { page } = A;
 	const offered = await page.evaluate(() => !!navigator.gpu && window.__tp.test.v1.cinematicState.probeCinematic());
 	if (!offered) h.fixtureMissing('the Cinematic view in this browser: a desk.gpu suite, run it on a slot with a real GPU');

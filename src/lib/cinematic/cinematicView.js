@@ -23,7 +23,8 @@ import { loading } from '../sceneLoader';
 import { releaseMainContext, rememberArrays, restoreMainContext, stopCompile } from './mainContext.js';
 import { keepTrue } from './keepTrue.js';
 import { glGenerationEnding, glGenerationStarting, gpuGenerationStarting, gpuGenerationEnded, generationStats } from '../render/generations.js';
-import { compileAsync } from '../render/compile.js';
+import { compileAsync, compilesEnd } from '../render/compile.js';
+import { keepSwitchedShadows } from './shadowKeep.js';
 import { holdShadowUpdates, renderHeldShadows } from '../render/shadowUpdates.js';
 import { captureEnvironment, useCopies, restoreEnvironment } from './envHandover.js';
 import { buildPipeline, bakedMrt } from './pipeline.js';
@@ -427,6 +428,7 @@ async function enterSteps() {
 		return null;
 	}
 	t.imported = now();
+	keepSwitchedShadows(W);
 	if (!wanted) return patchState({ mode: 'off' }), null;
 	// 1. what lives only on the WebGL context, copied out while it is alive
 	const env = captureEnvironment(gl, scene);
@@ -1073,6 +1075,13 @@ function renderWith(g, built) {
 	}
 }
 
+/** Until nothing is being prepared here: what is started then starts at once (render/lightArrival.js), at most `ms` */
+export async function preparedAll(/** @type {number} */ ms) {
+	const end = now() + ms;
+	for (let busy; now() < end && (busy = live && (live.compiling ?? compilesEnd(live.r))); )
+		await Promise.race([busy.catch(() => {}), new Promise((r) => setTimeout(r, Math.max(0, end - now())))]);
+}
+
 /**
  * light-add-freeze: the programs the scene asks for once the lights of `lit` are its own, made beside the drawing (render/lightArrival.js: `lit` is the scene
  * seen with one more light). null = nothing is prepared here: the view is off, starting, being rebuilt, or prepares nothing.
@@ -1084,10 +1093,9 @@ export function prepareLights(lit, around = (/** @type {() => any} */ f) => f())
 	/** @type {Promise<any>[]} */
 	const all = [];
 	try {
-		const first = g.built.prepare(lit, lit);
-		all.push(first);
-		// the lines' programs after the scene's, never beside them (see hairLines.prepareLights)
-		const lines = g.lines?.prepareLights(g.built.camera, lit, around, first);
+		all.push(g.built.prepare(lit, lit, around));
+		// (the lines' programs come after the scene's: render/compile.js)
+		const lines = g.lines?.prepareLights(g.built.camera, lit, around);
 		if (lines) all.push(lines);
 	} catch {
 		// what could not be started is made by the first picture, as before

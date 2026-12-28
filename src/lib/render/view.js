@@ -30,6 +30,18 @@ export const fine = {
 	making: 0
 };
 
+/** is a picture of the main view being drawn right now (Outline.svelte's render task runs inside `asPicture`): lightSet.js answers that one with the lights it has programs for */
+export const picture = { drawing: false };
+/** @template {any[]} A @param {(...a: A) => void} f @returns {(...a: A) => void} */
+export const asPicture = (f) => (...a) => {
+	picture.drawing = true;
+	try {
+		f(...a);
+	} finally {
+		picture.drawing = false;
+	}
+};
+
 /** is another renderer drawing the main view right now? */
 export function viewOwnsFrame() {
 	return owner.draw !== null;

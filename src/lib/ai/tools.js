@@ -37,6 +37,7 @@ import {
 import { setObjectColor, switchMaterialType, setMaterialParam } from '$lib/materialsHandler';
 import { checkMaterialParam, toHexColor, isMapSlotKey } from '$lib/materialParamRules.js';
 import { lightStateOf, recordLightChange, sendLight } from '$lib/multiEdit';
+import { switchShadow } from '$lib/render/lightSet.js';
 import { aimLight, setShadowMapSize } from '$lib/lightParams';
 import { itemByHash, itemBlob } from '$lib/explorer';
 import { animatedBaseOf, writingBasePose } from '$lib/flowRuntime';
@@ -581,7 +582,7 @@ function applyAiLight(light, spec) {
 			if (!light.shadow) errors.push('castShadow: a ' + light.type + ' casts no shadow');
 			else if (typeof value !== 'boolean') errors.push('castShadow: takes true or false');
 			else {
-				light.castShadow = value;
+				switchShadow(light, value);
 				touched = true;
 			}
 		} else if (key === 'shadowQuality') {
@@ -589,7 +590,7 @@ function applyAiLight(light, spec) {
 			const size = SHADOW_QUALITY[word];
 			if (!light.shadow) errors.push('shadowQuality: a ' + light.type + ' casts no shadow');
 			else if (word === 'off') {
-				light.castShadow = false;
+				switchShadow(light, false);
 				touched = true;
 			}
 			else if (!size) errors.push('shadowQuality: low, medium or high');

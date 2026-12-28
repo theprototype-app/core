@@ -673,24 +673,20 @@ function retire(g, old) {
 /** the longest anything waits for them */
 const HANDS_MS = 8000;
 
-/** For a picture that is taken at once: a colour by hand from a moment ago is in it. In a tab nobody looks at no picture is drawn, so nothing had even begun:
- * one look at the tree and one picture tell the hair of its colours. Longer than HANDS_MS nobody waits: the picture then makes what is missing.
- * Call it before anything else is prepared. Two looks in a row find nothing left: the strands hear of a colour in the picture after the head's. @param {any} g */
+/** For a picture that is taken at once: a colour by hand from a moment ago is in it, also in a tab nobody looks at, where nothing had even begun.
+ * It looks at the tree (that tells scalp and strands of their colours) and draws nothing: no head that waits = it returns at once. A film has the colours
+ * after that one look (colourHeads). Longer than HANDS_MS nobody waits: the picture then makes what is missing. Call it before anything else is prepared. @param {any} g */
 export async function handsReady(g = live) {
 	const end = now() + HANDS_MS;
-	let still = 0;
-	const soon = (/** @type {Promise<any>} */ p) => Promise.race([p.catch(() => {}), new Promise((r) => setTimeout(r, Math.max(0, end - now())))]);
 	while (g?.built && live === g && !g.failing) {
 		arraysChanged(); // a record tells of its change a moment later
 		tickArraysLazy(get(objectsGroup), now());
-		g.last = 0; // no picture of the view's own pace
-		draw(0); // (colourHeads)
-		if (g.compiling) await soon(g.compiling);
-		else if (g.rebuilding || g.fx?.handsComing() || g.lines?.handsWait()) await soon(new Promise((r) => setTimeout(r, 50)));
-		else if (++still > 1) return;
-		else continue;
-		still = 0;
+		const waits = () => g.fx?.handsComing() || g.lines?.handsWait();
+		if (!waits()) return;
+		colourHeads(g);
+		if (!waits()) return;
 		if (now() >= end) return g.handPut?.(true);
+		await Promise.race([g.compiling?.catch(() => {}), new Promise((r) => setTimeout(r, g.compiling ? end - now() : 50))].filter(Boolean));
 	}
 }
 
@@ -1099,6 +1095,8 @@ export function cinematicDebug(reset = false) {
 		frames: { n: f.length, median: quantile(f, 0.5), p95: quantile(f, 0.95) },
 		switches: log.switches.slice(-40),
 		errors: log.errors.slice(-60),
+		/** the pictures the view drew of its own (a photo's are not among them) */
+		pictures: live?.frames ?? 0,
 		/** when heads took over their programs that read colours by hand */
 		hands: log.hands.slice(-20),
 		memory: live ? { ...live.r.info.memory } : null,

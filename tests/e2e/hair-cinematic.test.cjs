@@ -661,18 +661,27 @@ h.run(async () => {
 			return n;
 		};
 		const raf = window.requestAnimationFrame, held = [];
+		const drawn = () => view.cinematicDebug().pictures;
 		out.photo = {};
 		for (const tab of ['visible', 'hidden']) {
 			const o = read(s.objectsGroup).getObjectByName('opened-head');
 			(await s.hairActions.hairColours()).colourHair(o.uuid, null);
 			await wait(1000);
 			await again();
-			const before = await pink();
 			if (tab === 'hidden') window.requestAnimationFrame = (f) => held.push(f);
 			await wait(200);
+			// (in the hidden one nothing else draws: what is counted there are pictures the wait makes, none, ever)
+			const extra = [];
+			const photo = async () => {
+				const n = drawn(), t = performance.now(), pinks = await pink();
+				extra.push(drawn() - n);
+				return [pinks, Math.round(performance.now() - t)];
+			};
+			const [before] = await photo();
 			(await s.hairActions.hairColours()).colourHair(o.uuid, [{ region: 'all', colour: '#ff2f9e' }]);
-			const t = performance.now();
-			out.photo[tab] = { before, after: await pink(), ms: Math.round(performance.now() - t) };
+			const [after, ms] = await photo();
+			const [still] = await photo();
+			out.photo[tab] = { before, after, still, ms, extra };
 			window.requestAnimationFrame = raf;
 			for (const f of held.splice(0)) raf(f);
 		}
@@ -686,7 +695,8 @@ h.run(async () => {
 	h.check(hands.first.late === 0 && hands.first.half === 0, `11. beside the drawing, and hair and scalp in one picture (${JSON.stringify(hands.first)})`);
 	h.check(hands.gone.made === 0 && hands.gone.kept, `11. it keeps them when the colours go (${JSON.stringify(hands.gone)})`);
 	h.check(hands.loaded.swaps === 0 && hands.loaded.colours, `11. a head loaded with colours has them from the start (${JSON.stringify(hands.loaded)})`);
-	for (const [tab, x] of Object.entries(hands.photo)) h.check(x.after > 300 && x.after > x.before * 5 && x.ms < 12000, `11. a photo straight after the first colour has it, tab ${tab} (${JSON.stringify(x)})`);
+	for (const [tab, x] of Object.entries(hands.photo)) h.check(x.after > 300 && x.after > x.before * 5 && x.ms < 9000 && x.still > 300, `11. a photo straight after the first colour has it, tab ${tab} (${JSON.stringify(x)})`);
+	h.check(hands.photo.hidden.extra.join() === '0,0,0', `11. a photo costs no extra picture of the view: without colours, with a fresh one, with one that is in (${hands.photo.hidden.extra})`);
 	h.check(hands.errors.length === 0, `11. no error (${JSON.stringify(hands.errors).slice(0, 400)})`);
 
 	await h.finish(browser);

@@ -578,5 +578,126 @@ h.run(async () => {
 	h.check(!taps.storm.bald && !taps.storm.wrong && !taps.storm.plain && taps.storm.last, `10. a storm of 40 haircuts, the view off and on in the middle: never without hair, no program comes out wrong (${JSON.stringify(taps.storm)})`);
 	h.check(taps.two && taps.out.every((x) => !x.bald && x.last), `10. haircuts tapped fast: never without hair, the last one stays (${JSON.stringify(taps)})`);
 
+	// ---- 11: colours by hand in the view: only a head that has some gets the programs that read them
+	const hands = await fresh.evaluate(async () => {
+		const s = window.__tp.test.v1;
+		const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+		const read = (st) => {
+			let v;
+			st.subscribe((x) => (v = x))();
+			return v;
+		};
+		const view = await s.cinematicState.cinematicView();
+		const scene = read(s.globalScene), head = scene.getObjectByName('opened-head');
+		// (other heads of the parts before are there still)
+		const strands = () => {
+			const mine = read(s.objectsGroup).getObjectByName('opened-head');
+			return scene.children.find((o) => o.name === 'hair-strands' && o.userData.coatOf === mine.uuid);
+		};
+		const logged = () => view.cinematicDebug().hands.length;
+		// what the card is asked for: of the hair or its scalp, reading colours or not, and by a picture (late) or beside the drawing
+		const made = [];
+		const [was, wasSync] = [GPUDevice.prototype.createShaderModule, GPUDevice.prototype.createRenderPipeline];
+		const codes = new WeakMap();
+		GPUDevice.prototype.createShaderModule = function (d) {
+			const m = was.call(this, d);
+			codes.set(m, d.code);
+			if (/2\.51327/.test(d.code)) made.push('hand');
+			return m;
+		};
+		GPUDevice.prototype.createRenderPipeline = function (d) {
+			const code = codes.get(d.vertex.module) ?? '';
+			if (/aRoot|vHairAt/.test(code)) made.push('late'), out.lateOnes.push([/positionPrevious/.test(code), /vHairAt/.test(code), code.length]);
+			return wasSync.call(this, d);
+		};
+		const count = (what) => made.filter((x) => x === what).length;
+		const out = { lateOnes: [] };
+		const again = async () => {
+			await s.cinematicState.setCinematic(false);
+			made.length = 0;
+			await s.cinematicState.setCinematic(true);
+			await wait(3000);
+		};
+		const errors = view.cinematicDebug().errors.length;
+		await again();
+		out.plain = { hand: count('hand'), swaps: logged() };
+		// the first colour: plain until its programs are there, then all of it at once; no picture asks for one
+		made.length = 0;
+		const lateBefore = out.lateOnes.length;
+		const node = () => [!!strands().material.handColours, !!head.material.handColours];
+		await (await s.hairActions.hairColours()).colourHair(head.uuid, [{ region: 'all', colour: '#ff2f9e' }]);
+		const seen = [];
+		for (let i = 0; i < 500 && logged() === out.plain.swaps; i++) {
+			await new Promise((r) => requestAnimationFrame(r));
+			seen.push(node().join());
+		}
+		await wait(2000);
+		out.lateFirst = out.lateOnes.slice(lateBefore);
+		out.first = { hand: count('hand'), late: count('late'), swaps: logged() - out.plain.swaps, pictures: seen.length, half: seen.filter((x) => x === 'true,false' || x === 'false,true').length, after: node().join() };
+		// they go: it keeps its programs
+		made.length = 0;
+		await (await s.hairActions.hairColours()).colourHair(head.uuid, null);
+		await wait(1500);
+		out.gone = { made: made.length, kept: !!strands().material.handColours };
+		// a scene that is loaded with colours has them from its first picture on
+		await (await s.hairActions.hairColours()).colourHair(head.uuid, [{ region: 'all', colour: '#ff2f9e' }]);
+		await wait(500);
+		const saved = JSON.stringify(await s.sessions.buildSessionPayload());
+		s.hairActions.setObjectHair(head.uuid, { style: 'none' });
+		await wait(1000);
+		const n = logged();
+		void s.sessions.applySession(JSON.parse(saved), { backup: false });
+		await wait(5000);
+		const u = strands().strandUniforms;
+		out.loaded = { swaps: logged() - n, colours: u.hsMapAt.value.x === 1 && u.hsMapAt.has };
+		// a photo straight after the first colour has it in, also in a tab nobody looks at (no picture is drawn there)
+		const pink = async () => {
+			const im = await createImageBitmap(await view.viewStill({ width: 600, height: 400 }));
+			const c = new OffscreenCanvas(600, 400).getContext('2d');
+			c.drawImage(im, 0, 0);
+			const px = c.getImageData(0, 0, 600, 400).data;
+			let n = 0;
+			for (let i = 0; i < px.length; i += 4) if (px[i] > 60 && px[i] > px[i + 1] * 1.8 && px[i + 2] > px[i + 1] * 1.3 && px[i + 2] > px[i] * 0.35) n++;
+			return n;
+		};
+		const raf = window.requestAnimationFrame, held = [];
+		const drawn = () => view.cinematicDebug().pictures;
+		out.photo = {};
+		for (const tab of ['visible', 'hidden']) {
+			const o = read(s.objectsGroup).getObjectByName('opened-head');
+			(await s.hairActions.hairColours()).colourHair(o.uuid, null);
+			await wait(1000);
+			await again();
+			if (tab === 'hidden') window.requestAnimationFrame = (f) => held.push(f);
+			await wait(200);
+			// (in the hidden one nothing else draws: what is counted there are pictures the wait makes, none, ever)
+			const extra = [];
+			const photo = async () => {
+				const n = drawn(), t = performance.now(), pinks = await pink();
+				extra.push(drawn() - n);
+				return [pinks, Math.round(performance.now() - t)];
+			};
+			const [before] = await photo();
+			(await s.hairActions.hairColours()).colourHair(o.uuid, [{ region: 'all', colour: '#ff2f9e' }]);
+			const [after, ms] = await photo();
+			const [still] = await photo();
+			out.photo[tab] = { before, after, still, ms, extra };
+			window.requestAnimationFrame = raf;
+			for (const f of held.splice(0)) raf(f);
+		}
+		[GPUDevice.prototype.createShaderModule, GPUDevice.prototype.createRenderPipeline] = [was, wasSync];
+		out.errors = view.cinematicDebug().errors.slice(errors);
+		return out;
+	});
+	console.log('11.', JSON.stringify(hands));
+	h.check(hands.plain.hand === 0 && hands.plain.swaps === 0, `11. a scene without colours makes no program that reads them (${JSON.stringify(hands.plain)})`);
+	h.check(hands.first.hand > 0 && hands.first.swaps === 1 && hands.first.after === 'true,true', `11. the first colour gets them (${JSON.stringify(hands.first)})`);
+	h.check(hands.first.late === 0 && hands.first.half === 0, `11. beside the drawing, and hair and scalp in one picture (${JSON.stringify(hands.first)})`);
+	h.check(hands.gone.made === 0 && hands.gone.kept, `11. it keeps them when the colours go (${JSON.stringify(hands.gone)})`);
+	h.check(hands.loaded.swaps === 0 && hands.loaded.colours, `11. a head loaded with colours has them from the start (${JSON.stringify(hands.loaded)})`);
+	for (const [tab, x] of Object.entries(hands.photo)) h.check(x.after > 300 && x.after > x.before * 5 && x.ms < 9000 && x.still > 300, `11. a photo straight after the first colour has it, tab ${tab} (${JSON.stringify(x)})`);
+	h.check(hands.photo.hidden.extra.join() === '0,0,0', `11. a photo costs no extra picture of the view: without colours, with a fresh one, with one that is in (${hands.photo.hidden.extra})`);
+	h.check(hands.errors.length === 0, `11. no error (${JSON.stringify(hands.errors).slice(0, 400)})`);
+
 	await h.finish(browser);
 });

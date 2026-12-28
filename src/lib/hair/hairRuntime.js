@@ -38,6 +38,7 @@ function byHand(u, holder, h) {
 	if (h.map) hands ??= import('./hairMapLook.js').then((m) => ((hands = m), arraysChanged()), () => (hands = null));
 	const look = hands?.mapLook?.(holder, h.map);
 	u.hrMap.value = look?.texture ?? NO_MAP;
+	u.hrMapAt.has = !!h.map; // (hairMapShader.js wantsHand)
 	u.hrMapAt.value.set(look ? 1 : 0, look?.at ?? 0.5, u.hrMapAt.value.z);
 }
 /** a stroke is about to be drawn: its first dab waits for nothing */

@@ -5,6 +5,7 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import { compileAsync } from '../render/compile.js';
 import { viewOwnsFrame, fine } from '../render/view.js';
+import { waitNote } from '../render/lightNote.js';
 import { filming } from '../filmClock.js';
 import * as THREE from 'three';
 import { get, writable } from 'svelte/store';
@@ -21,6 +22,7 @@ import { drawNape, napePicture } from './hairNape.js';
 import { LONGEST, growHair, another, strandKey, headFrame, HEADS, paleness } from './hairStrands.js';
 import { curledAt, cutOf, POINTS } from './strandsCore.js';
 import { strandsLine } from './hairCore.js';
+import { hairAsked, hairAnswered } from './hairAsked.js';
 
 const ID = 'hair';
 /** mesh -> what it draws with @type {Map<any, { u: any, low: boolean, geometry: any, source: any }>} */
@@ -355,6 +357,36 @@ const covered = (e) => !!e?.grown && (e.grown.stands() || !!e.old);
 const tapped = (a, b) => another(a, b) && Object.keys(b).filter((k) => typeof b[k] === 'number' && a[k] !== b[k]).length > 1;
 /** the record of the hair that is on the head now, while that of another cut is still to be drawn @param {any} e @param {any} hair */
 const drawnAs = (e, hair) => (!e?.grown || !(hair.length > 0) ? null : e.old ? e.before : e.grown.stands() && another(e.hair, hair) ? e.hair : null);
+/** "Preparing hair" on the screen, for a mesh whose new cut was picked: growing holds the thread and its programs can take seconds, so the line is
+ * drawn BEFORE that begins. `drawn`: it was in a picture @type {Map<any, { drawn: boolean, since: number, off: () => void }>} */
+const signs = new Map();
+/** the line stands at least this long (ms), or it is a flash */
+const SIGN_MS = 300;
+/** Is the line for this mesh in a picture? Puts it there and looks at the tree again once it is. @param {any} mesh */
+function signDrawn(mesh) {
+	const on = signs.get(mesh);
+	if (on) return on.drawn;
+	if (typeof document === 'undefined' || playing() || filming()) return true; // no line there
+	const sign = { drawn: false, since: performance.now(), off: waitNote('hair', 0) };
+	signs.set(mesh, sign);
+	const go = () => {
+		if (sign.drawn) return;
+		sign.drawn = true;
+		arraysChanged();
+	};
+	requestAnimationFrame(() => setTimeout(go));
+	setTimeout(go, 100); // (no pictures: a hidden tab, a headset)
+	return false;
+}
+/** the new hair is on the head, or none comes any more @param {any} mesh */
+function signOff(mesh) {
+	const on = signs.get(mesh);
+	if (!on) return;
+	signs.delete(mesh);
+	const left = SIGN_MS - (performance.now() - on.since);
+	if (left > 0) setTimeout(on.off, left);
+	else on.off();
+}
 /** @param {any} e */
 const takeOff = (e) => {
 	e.old?.dispose();
@@ -382,6 +414,7 @@ function grow(long, tier) {
 			if (e.u) drawNape(e.u.hrNapeMap.value, null, e.u);
 			heads.delete(mesh);
 		}
+	for (const mesh of signs.keys()) if (!wanted.has(mesh)) signOff(mesh);
 	let grew = false;
 	if (eager) long = [...long].sort((a, b) => +(cutOf(a[1]) === 'crop') - +(cutOf(b[1]) === 'crop'));
 	for (const [mesh, hair, holder] of scene ? long : []) {
@@ -395,6 +428,7 @@ function grow(long, tier) {
 			if (!cut) e.grown?.write((e.hair = hair));
 			if (e.key === key) {
 				e.next = '';
+				if (!e.old) signOff(mesh); // back to the cut it has
 				continue;
 			}
 			const now = performance.now();
@@ -415,6 +449,9 @@ function grow(long, tier) {
 			lookAgain(ready - start + 5);
 			continue;
 		}
+		const picked = !eager && (e && !other ? tapped(e.hair, hair) : hairAsked(holder.uuid));
+		if (picked && !signDrawn(mesh)) continue;
+		hairAnswered(holder.uuid);
 		grew = true;
 		// what is on the head stays until the new hair can be drawn
 		let old = e ? (e.old ?? (e.grown?.stands() ? e.grown : null)) : null;
@@ -437,6 +474,7 @@ function grow(long, tier) {
 		const entry = { key, hair, before: old ? (e?.old ? e.before : e?.hair) : null, next: '', since: 0, flat, geometry: mesh.geometry, holder, grown, old, u };
 		heads.set(mesh, entry);
 		const swap = () => {
+			signOff(mesh);
 			if (entry.old) {
 				// the head under it goes with it
 				entry.old.dispose();

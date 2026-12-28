@@ -15,7 +15,10 @@
 //        transparent PNG sequence, captions burnt in (live and a timeline export), the page resized
 //        during a take and an export, the tab hidden during a live take (the usual words, and the next
 //        film is made), and a scene of one colour as the FIRST film on a canvas
+//    15. AI can use it too: the in-app assistant's screenshot {mode: "photo", video: {sequence}} asks the person
+//        ('This time' is pressed), films on the gpu way and the pictures hold the scene
 //     5. then the gpu copy breaks as well: all three stop with the ruled words, nothing is saved
+//        (and the assistant's tool then answers 'video: ' + the words)
 //   C, both faults from the start: the words at the first picture, also for a very short film
 //   D, the fault on, each film on a canvas nobody has looked at yet:
 //     7. a scene that is black for 8 s and then shows a picture: the picture is in the moment clip, the
@@ -457,6 +460,33 @@ const captionIn = (page, what) =>
 		return { text, above, blue, w, h: hh };
 	}, what);
 /** the tab hidden for a moment, as the page sees it @param {any} page */
+/** 15. the in-app assistant films a sequence: screenshot {mode: "photo", video} in the person's tab; the question is answered by a real press
+ * @param {any} page @param {any} video @returns {Promise<{r: any, asked: string}>} */
+async function aiFilm(page, video) {
+	await page.evaluate((video) => {
+		const S = /** @type {any} */ (window).__tp.test.v1;
+		S.recording.resetRecording();
+		/** @type {any} */ (window).__aiFilm = null;
+		S.aiTools.executeAiTool('screenshot', { mode: 'photo', video }, { person: true }).then(
+			(/** @type {any} */ r) => void (/** @type {any} */ (window).__aiFilm = { r }),
+			(/** @type {any} */ e) => void (/** @type {any} */ (window).__aiFilm = { r: { error: 'threw: ' + String(e?.message || e) } })
+		);
+	}, video);
+	let asked = 'none';
+	const button = page.getByRole('button', { name: 'This time', exact: true }).first();
+	for (let i = 0; i < 40 && asked === 'none'; i++) {
+		if (await page.evaluate(() => !!(/** @type {any} */ (window).__aiFilm))) break;
+		if (await button.isVisible().catch(() => false)) {
+			await button.click({ timeout: 5000 }).then(() => (asked = 'press'), () => {});
+		} else await page.waitForTimeout(250);
+	}
+	await page.waitForFunction(() => !!(/** @type {any} */ (window).__aiFilm), null, { timeout: 150000 }).catch(() => {});
+	const out = await page.evaluate(() => /** @type {any} */ (window).__aiFilm);
+	const r = out?.r ?? { error: 'no answer' };
+	if (r.image_url) r.image_url = '...';
+	return { r, asked };
+}
+
 const hideTab = (page) =>
 	page.evaluate(() => {
 		Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
@@ -657,6 +687,20 @@ h.run(async () => {
 	}
 	await pb.waitForTimeout(1500);
 
+	// ---------- 15. the assistant films the sequence: the same gpu way ----------
+	const AI_VIDEO = { sequence: 'Film net', format: 'webp', resolution: 'square480', fps: 12, captions: 'none' };
+	const had15 = await kept(pb);
+	const copies15 = await gpuCopies(pb);
+	const a15 = await aiFilm(pb, AI_VIDEO);
+	const read15 = (await gpuCopies(pb)) - copies15;
+	await shot(pb, '15-ai-film.png');
+	h.check(a15.asked === 'press', `15. the person is asked first and presses 'This time' (${a15.asked})`);
+	h.check(!a15.r.error && a15.r.video?.frames === 12 && a15.r.video.written === 12 && a15.r.video.width === 480 && a15.r.library?.folder === 'Recordings', `15. screenshot {video} by the assistant: the film is made, 12 pictures of 480 (${JSON.stringify(a15.r).slice(0, 400)})`);
+	const p15 = a15.r.error ? null : await exportPictures(pb);
+	const parts15 = p15 ? p15.shots.map(holds) : [];
+	h.check(read15 >= 12 && parts15.length === 3 && parts15.every((p) => p.spread > 20 && p.red === 0 && p.blue > 5), `15. its pictures were read on the gpu and hold the scene (${read15} gpu reads, ${JSON.stringify(parts15)})`);
+	h.check((await kept(pb)) === had15 + 1, `15. it is in the Explorer (${had15} -> ${await kept(pb)})`);
+
 	// ---------- 5. the gpu copy breaks as well ----------
 	await pb.evaluate(() => void (/** @type {any} */ (window).__gpuBreak = true));
 	const had5 = await kept(pb);
@@ -670,6 +714,10 @@ h.run(async () => {
 	h.check((await kept(pb)) === had5, `5. nothing was saved (${had5} -> ${await kept(pb)})`);
 	const still = await debugOf(pb)();
 	h.check(!!still && still.frames?.n > 0, '5. the view goes on drawing after the stop');
+	// 15. with both faults the assistant's tool answers the ruled words, and nothing is saved
+	const had15b = await kept(pb);
+	const b15 = await aiFilm(pb, AI_VIDEO);
+	h.check(b15.r.error === 'video: ' + WORDS && !b15.r.video && (await kept(pb)) === had15b, `15. both faults: the tool answers 'video: ' and the words, nothing saved, not asked again (${JSON.stringify(b15.r).slice(0, 300)}, asked ${b15.asked})`);
 	await pb.close();
 
 	// =============== C: both faults from the start ===============

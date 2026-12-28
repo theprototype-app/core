@@ -246,6 +246,31 @@ h.run(async () => {
 		await step('6. undo of that', 'undo', 'true,true,true', two);
 		const two2 = await step('6. the copy deleted', 'prefabGone', 'true,true', two);
 
+		// a prefab that is a light itself, with a bulb below it: both people end up with the same
+		const root = await A.page.evaluate(async () => {
+			const s = window.__tp.test.v1, read = (st) => { let v; st.subscribe((x) => (v = x))(); return v; };
+			const last = () => read(s.objectsGroup).children.at(-1);
+			const tool = (row) => s.aiTools.executeAiTool('update_objects', { updates: [row] }, { physics: true, person: true });
+			s.commandsHandler.sceneCommand('/light point');
+			const l = last();
+			const entry = await s.prefabs.savePrefab(l.uuid, 'Bulb lamp');
+			const copy = s.prefabs.instantiatePrefab(entry, { x: 3, y: 3, z: 0 });
+			s.commandsHandler.sceneCommand('/create sphere');
+			await tool({ uuid: last().uuid, parentUuid: l.uuid });
+			await tool({ uuid: l.uuid, castShadow: !l.castShadow });
+			await s.prefabs.updatePrefab(entry.id, [l.uuid], { toast: false });
+			await s.prefabLinks.updateInstances(entry.id, { uuids: [copy.uuid], quiet: true });
+			s.commandsHandler.sceneCommand('/clear ' + l.uuid);
+			return { copy: copy.uuid, shadow: l.castShadow };
+		});
+		const bulb = (/** @type {any} */ p) => p.page.evaluate((id) => { let g; window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))(); const o = g.getObjectByProperty('uuid', id); return o ? [o.castShadow, o.children.filter((c) => c.isMesh).length].join() : 'none'; }, root.copy);
+		const want = root.shadow + ',1';
+		await h.eventually(() => bulb(A), (v) => v === want, `6. a light as prefab: A has its new shadow and bulb (${want})`, 8000);
+		await h.eventually(() => bulb(B), (v) => v === want, '6. a light as prefab: B has the same', 15000);
+		await A.page.evaluate((id) => window.__tp.test.v1.commandsHandler.sceneCommand('/clear ' + id), root.copy);
+		await h.eventually(() => lamps(B), (v) => v === 'true,true', '6. and it is gone again at B', 15000);
+		await B.page.waitForTimeout(4000);
+
 		// ---- 7. a light inside a light
 		await A.page.evaluate(async () => {
 			const s = window.__tp.test.v1, read = (st) => { let v; st.subscribe((x) => (v = x))(); return v; };

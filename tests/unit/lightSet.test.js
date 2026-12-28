@@ -479,3 +479,60 @@ describe('objects another person announced', () => {
 		announced.set([]);
 	});
 });
+
+describe('lights with something below them', () => {
+	const drawnMeshes = () => {
+		const out = [];
+		asPicture(() => scene.traverseVisible((o) => o.isMesh && out.push(o)))();
+		return out;
+	};
+	for (const how of ['hidden', 'deleted'])
+		it(`a group with a light in a light and a mesh below is ${how}: each light once, no mesh`, async () => {
+			const [model, outer, inner] = [new THREE.Group(), lamp('outer'), lamp('inner')];
+			const bulb = new THREE.Mesh();
+			outer.add(inner, bulb);
+			model.add(outer);
+			group.add(model);
+			const before = inPicture(scene);
+			if (how === 'hidden') switchVisible(model, false);
+			else (lightsLeave(model), group.remove(model));
+			expect(inPicture(scene)).toEqual(before);
+			expect(drawnMeshes()).toEqual([]);
+			expect(outer.children).toEqual([inner, bulb]);
+			await allArrive();
+			expect(inPicture(scene)).toEqual([]);
+			expect(outer.children).toEqual([inner, bulb]);
+			expect(Object.getOwnPropertyDescriptor(outer, 'children').get).toBeUndefined();
+		});
+
+	it('an effect shows the hidden group again meanwhile: the light is drawn once', () => {
+		const model = new THREE.Group();
+		model.add(lamp('a'));
+		group.add(model);
+		switchVisible(model, false);
+		model.visible = true;
+		expect(inPicture(scene)).toEqual(['a']);
+	});
+
+	it('the object that replaces another stays whole when it is a light itself', () => {
+		const old = lamp('a');
+		group.add(old);
+		const next = Object.assign(lamp('a', true), { uuid: old.uuid });
+		const bulb = new THREE.Mesh();
+		next.add(bulb);
+		lightsReplace(old, next);
+		expect([next.children, next.castShadow]).toEqual([[bulb], true]);
+	});
+
+	it('a light that moved into a new group below the same light is not given back as gone', () => {
+		const [outer, inner] = [lamp('outer'), lamp('inner')];
+		outer.add(inner);
+		group.add(outer);
+		const next = Object.assign(lamp('outer'), { uuid: outer.uuid });
+		const box = new THREE.Group();
+		box.add(Object.assign(lamp('inner'), { uuid: inner.uuid }));
+		next.add(box);
+		expect(takeLight(outer, next)).toEqual([]);
+		expect(inner.parent).toBe(box);
+	});
+});

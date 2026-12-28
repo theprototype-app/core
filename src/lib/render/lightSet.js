@@ -132,6 +132,11 @@ export function lightsLeave(root) {
 		// whatever still writes it (a light node that hands the maker's value back) is kept for later, the light stays dark
 		Object.defineProperty(l, 'intensity', { configurable: true, enumerable: true, get: () => 0, set: (v) => void (strength[i] = v) })
 	);
+	// only the lights: what is below one is gone at once, a light below one stands here itself
+	const below = lights.map((l) => l.children);
+	lights.forEach((l, i) =>
+		Object.defineProperty(l, 'children', { configurable: true, enumerable: true, get: () => (picture.drawing ? NONE : below[i]), set: (v) => void (below[i] = v) })
+	);
 	scene.add(stand);
 	let back = false;
 	let over = false;
@@ -144,6 +149,8 @@ export function lightsLeave(root) {
 			leaving.delete(l);
 			delete l.intensity;
 			l.intensity = strength[i];
+			delete l.children;
+			l.children = below[i];
 			if (back || !l.shadow?.map) return;
 			l.shadow.dispose();
 			l.shadow.map = null;
@@ -169,7 +176,7 @@ function fadeHidden(light, scene, self) {
 	let over = false;
 	const kept = () => picture.drawing && !open;
 	/** @type {Record<string, any>} what the pictures read instead */
-	const dark = self ? { intensity: 0, visible: true, children: NONE } : { intensity: 0 };
+	const dark = self ? { intensity: 0, visible: true, children: NONE } : { intensity: 0, children: NONE };
 	/** @type {Record<string, any>} */
 	const own = {};
 	for (const key of Object.keys(dark)) {
@@ -178,7 +185,7 @@ function fadeHidden(light, scene, self) {
 	}
 	const stand = self ? null : standFor([light]);
 	if (stand) {
-		Object.defineProperty(stand, 'visible', { get: kept });
+		Object.defineProperty(stand, 'visible', { get: () => kept() && !shown(light, scene) }); // (shown again by an effect: drawn in its own place, once)
 		scene.add(stand);
 	}
 	const end = () => {
@@ -260,13 +267,14 @@ function under(o, top) {
  * `next` comes in the place of `had` (both lists of objects): a light that is in both, by its id, stays the light it is
  * and takes the new values; the others leave and arrive with their programs. Call it before `had` leaves the scene.
  * @param {any[]} had @param {any[]} next its lights are exchanged in place, in the list itself too
+ * @param {any} [root] stays what it is: whoever calls puts this very object into the scene
  */
-function exchangeLights(had, next) {
+function exchangeLights(had, next, root) {
 	/** @type {Map<string, { light: any, top: any }>} */
 	const here = new Map();
 	for (const top of had) top.traverse((/** @type {any} */ o) => void (o.isLight && here.set(o.uuid, { light: o, top })));
 	const walk = (/** @type {any} */ o, /** @type {any} */ top) => {
-		const old = o.isLight ? here.get(o.uuid) : null;
+		const old = o.isLight && o !== root ? here.get(o.uuid) : null;
 		if (old && old.light.type === o.type && !leaving.has(old.light) && under(old.light, old.top) === under(o, top)) {
 			const { light } = old;
 			const into = o.parent;
@@ -290,12 +298,12 @@ function exchangeLights(had, next) {
 
 /**
  * An object comes in the place of the one that is here (a prefab update, an object sent again): its lights stay, leave or
- * arrive. Call it before the old one leaves the scene.
+ * arrive. Call it before the old one leaves the scene. (An object that is a light itself: takeLight first.)
  * @param {any} had @param {any} next @returns {any[]} shadows of `had` that are still drawn with (disposeTree `keep`)
  */
 export function lightsReplace(had, next) {
 	const old = [had];
-	exchangeLights(old, [next]);
+	exchangeLights(old, [next], next);
 	const keep = old.flatMap((o) => lightsLeave(o));
 	had.children.push(...old.slice(1)); // (freed with it; add() would tell them they are back)
 	return keep;
@@ -339,7 +347,7 @@ export function takeLight(light, next) {
 	}
 	switchShadow(light, on);
 	exchangeLights(had, come);
-	const gone = had.filter((/** @type {any} */ o) => !come.includes(o));
+	const gone = had.filter((/** @type {any} */ o) => !come.some((/** @type {any} */ c) => inScene(o, c))); // (it may be deeper in what came)
 	gone.forEach(lightsLeave);
 	light.remove(...gone);
 	if (come.length) light.add(...come);

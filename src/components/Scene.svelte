@@ -109,7 +109,6 @@
 	import { meshPivotPicking, meshPivotClick, tickMeshPivotMarker } from '$lib/meshPivot';
 	import { tickGizmoOrientation, registerStandInHooks } from '$lib/multiTransform'; // gizmo orientation
 	import { gizmoFacePicking, gizmoHold } from '$lib/gizmo/gizmoOrientation.js';
-	import { guardSetCapture } from '$lib/gizmo/pointerCaptureGuard.js';
 	// the orientation's actions (face click, Escape) load with the first selection, not at boot (boot-diet-190)
 	import { orientationNow, warmOrientation } from '$lib/gizmo/orientationLazy.js';
 	import { editingObject, enterEditMode, exitEditMode, raycastHandles, clearVertexSelection, onProxyMoved, onProxyDragChanged, tickMeshEdit, selectVerticesInRect } from '$lib/meshEdit';
@@ -196,8 +195,27 @@
 	// the capture itself is guarded on the element they listen on — the smaller of the two
 	// ways to reach it (a subclass would mean replacing threlte's <OrbitControls> with a
 	// hand-built <T is>), and it covers the camera preview's OrbitControls too, which
-	// listens on the same element (`guardSetCapture`, lib/gizmo/pointerCaptureGuard.js).
-	onDestroy(guardSetCapture(dom));
+	// listens on the same element. It calls the PROTOTYPE method at call time rather than
+	// a captured copy, so nothing else on the element is shadowed for good.
+	const pointerCaptureGuard = (el: any) => {
+		if (!el || typeof el.setPointerCapture !== 'function' || el.__captureGuarded) return () => {};
+		el.__captureGuarded = true;
+		el.setPointerCapture = function (this: any, pointerId: number) {
+			if (this.ownerDocument?.pointerLockElement) return; // the lock already owns the pointer
+			// 63 PG1: a framed export's first click requests the lock and presses in the same moment;
+			// the lock is not granted yet and Chromium still refuses the capture (a page error there)
+			try {
+				return Element.prototype.setPointerCapture.call(this, pointerId);
+			} catch (e: any) {
+				if (e?.name !== 'InvalidStateError') throw e;
+			}
+		};
+		return () => {
+			delete el.setPointerCapture;
+			delete el.__captureGuarded;
+		};
+	};
+	onDestroy(pointerCaptureGuard(dom));
 	// the first half: while playing, every OrbitControls that drives the view stands
 	// down. Per FRAME rather than on the isLocked edge, because <TransformControls>
 	// unmounts in play and its auto-pause CLEANUP writes `enabled = true`

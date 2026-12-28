@@ -41,6 +41,7 @@
 		(window as any).__cameraPreviewDebug = () => ({
 			preview: $cameraPreview,
 			hasObject: !!object,
+			fov: cameraRef?.fov ?? null,
 			hasSpec: !!spec,
 			cameraMounted: !!cameraRef,
 			controlsMounted: !!controlsRef,

@@ -6,7 +6,7 @@
 import { get } from 'svelte/store';
 import { globalRenderer, globalScene, globalCamera } from '../../stores/sceneStore';
 import { HELPER_LAYER, markersAway } from '../helperLayer';
-import { withCleanView } from '../cleanView';
+import { withCleanView, hideMarks } from '../cleanView';
 import { holdCapture } from '../captureHold.js';
 import { frameCanvas, mainContextReleased } from './view.js';
 import { lightsSettled } from './lightArrival.js';
@@ -32,7 +32,7 @@ function canvasOf(width, height) {
 /**
  * The picture through `camera`, drawn by the Cinematic view, without the editor's helpers.
  * @param {{ camera: any, width: number, height: number, people?: boolean, still?: () => boolean, black?: boolean }} o `people: false` leaves the
- *   other people out. `black`: a black picture is one too. `still` is asked when it is drawn: false = no picture (another scene has come)
+ *   other people out, and the maker's notes, pings and measure lines. `black`: a black picture is one too. `still` is asked when it is drawn: false = no picture (another scene has come)
  * @returns {Promise<HTMLCanvasElement | null>} null = the view is off: the normal renderer can draw. Throws when no picture could be made
  */
 export async function cinematicPicture({ camera, width, height, people = true, still = () => true, black = false }) {
@@ -49,9 +49,11 @@ export async function cinematicPicture({ camera, width, height, people = true, s
 		if (!still()) throw new Error('No picture: another scene is on screen now.');
 		const release = holdCapture(); // the saved shape, not a play's tween
 		const show = hideHelpers(get(globalScene), get(globalRenderer), false, { people: !people });
+		const marks = people ? null : hideMarks(get(globalScene));
 		const markers = markersAway(); // or a camera's own body stands before its lens
 		return () => {
 			markers();
+			marks?.();
 			show();
 			release();
 		};

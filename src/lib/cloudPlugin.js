@@ -437,35 +437,27 @@ export function makeCloudApi() {
 			const scene = get(globalScene);
 			const cam = get(globalCamera);
 			if (!r || !scene || !cam || r.xr?.isPresenting) return null;
-			// 60 Q5: no editor scaffolding (light helpers, reference images) in a room/publish picture
-			const mask = /** @type {any} */ (cam).layers?.mask;
-			// 1.92 int (device-lab-192 r1920-01 r2): a room/publish picture taken mid-play draws the saved shape, not the tween
-			const releaseCapture = holdCapture();
+			const around = (/** @type {() => void} */ draw) => {
+				// 60 Q5: no editor scaffolding (light helpers, reference images) in a room/publish picture
+				const mask = /** @type {any} */ (cam).layers?.mask;
+				// 1.92 int (device-lab-192 r1920-01 r2): a room/publish picture taken mid-play draws the saved shape, not the tween
+				const releaseCapture = holdCapture();
+				try {
+					/** @type {any} */ (cam).layers?.disable(HELPER_LAYER);
+					draw();
+				} finally {
+					// fix-autosave-stamp-2: before any await, so no frame drawn meanwhile loses the helpers
+					releaseCapture();
+					if (/** @type {any} */ (cam).layers && mask != null) /** @type {any} */ (cam).layers.mask = mask;
+				}
+			};
 			try {
-				/** @type {any} */ (cam).layers?.disable(HELPER_LAYER);
-				r.render(scene, cam);
-				const src = r.domElement;
-				const sw = src.width || maxW;
-				const scale = Math.min(1, maxW / sw);
-				const w = Math.max(1, Math.round(sw * scale));
-				const h = Math.max(1, Math.round((src.height || maxW) * scale));
-				const c = document.createElement('canvas');
-				c.width = w;
-				c.height = h;
-				const ctx = c.getContext('2d');
-				if (!ctx) return null;
-				ctx.drawImage(src, 0, 0, w, h);
-				releaseCapture();
-				// fix-autosave-stamp-2: the editor camera gets its helper layer back BEFORE the encode
-				// await (the picture is already in `c`), so no frame drawn meanwhile loses the helpers
-				if (/** @type {any} */ (cam).layers && mask != null) /** @type {any} */ (cam).layers.mask = mask;
-				return await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.6));
+				const { viewPicture } = await import('./render/cover.js');
+				const c = await viewPicture({ maxW, lights: true, around });
+				return c && (await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.6)));
 			} catch (e) {
 				console.warn('thumbnail capture failed', e);
 				return null;
-			} finally {
-				releaseCapture();
-				if (/** @type {any} */ (cam).layers && mask != null) /** @type {any} */ (cam).layers.mask = mask;
 			}
 		},
 

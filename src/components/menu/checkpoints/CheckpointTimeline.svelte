@@ -27,7 +27,6 @@
 		formatBytes
 	} from '$lib/checkpoints';
 	import { currentLevel } from '$lib/levels';
-	import { viewportThumbnail } from '$lib/sessions';
 	import { showConfirm } from '$lib/confirmDialog';
 
 	// like Sessions: side panels hide while the timeline is open, come back after
@@ -90,7 +89,12 @@
 		comparing = !comparing;
 		picked = [];
 		split = 50;
-		if (comparing) nowThumb = viewportThumbnail(256);
+		nowThumb = null;
+		if (comparing)
+			void import('$lib/render/cover.js')
+				.then((m) => m.viewThumb(256))
+				.then((url) => (nowThumb = url))
+				.catch((error) => console.warn('the picture of now:', error));
 	}
 
 	function togglePick(id: string) {

@@ -21,7 +21,7 @@
 // Runs in the EDITOR (a browser). A dev server has no build, so there is no manifest there:
 // the exporter says "needs the built app" instead of producing half a game.
 import { get } from 'svelte/store';
-import { objectsGroup, globalRenderer, globalScene, globalCamera } from '../../stores/sceneStore';
+import { objectsGroup } from '../../stores/sceneStore';
 import { pageUrl } from './exportBoot.js';
 import { validateExport, ITCH_LIMITS } from './exportValidate.js';
 import { packLodsOf } from '../lodGroupCore.js';
@@ -151,25 +151,13 @@ export function newExportId() {
 
 /** A 630×500 still of the current view (itch.io's cover size), or null in VR / before a renderer. */
 async function captureCover() {
-	const r = /** @type {any} */ (get(globalRenderer));
-	const scene = get(globalScene);
-	const cam = get(globalCamera);
-	if (!r || !scene || !cam || r.xr?.isPresenting) return null;
 	try {
-		r.render(scene, cam);
-		const src = r.domElement;
-		const c = document.createElement('canvas');
-		c.width = 630;
-		c.height = 500;
-		const ctx = c.getContext('2d');
-		if (!ctx) return null;
-		const scale = Math.max(630 / src.width, 500 / src.height);
-		const w = src.width * scale;
-		const h = src.height * scale;
-		ctx.drawImage(src, (630 - w) / 2, (500 - h) / 2, w, h);
-		const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
+		const { viewPicture } = await import('../render/cover.js');
+		const cover = await viewPicture({ width: 630, height: 500, lights: true });
+		const blob = cover && (await new Promise((res) => cover.toBlob(res, 'image/png')));
 		return blob ? new Uint8Array(await /** @type {Blob} */ (blob).arrayBuffer()) : null;
-	} catch {
+	} catch (error) {
+		console.warn('export cover:', error);
 		return null;
 	}
 }

@@ -1150,6 +1150,20 @@ export function cinematicDebug(reset = false) {
 	return out;
 }
 
+/** The frame on screen, as a canvas of its own (the viewport menu's screenshot) @returns {Promise<HTMLCanvasElement | null>} null = the view is not drawing right now */
+export async function viewFrame() {
+	if (!cinematicOn() || !live.shown) return null;
+	await nextFrame();
+	if (!cinematicOn()) return null;
+	const out = document.createElement('canvas');
+	out.width = live.canvas.width;
+	out.height = live.canvas.height;
+	// drawn and read in the same task: a WebGPU canvas is blank once its frame was presented
+	renderWith(live, live.built);
+	out.getContext('2d')?.drawImage(live.canvas, 0, 0);
+	return out;
+}
+
 /** e2e: the view's canvas as a PNG data URL (the next frame) */
 export async function grabCinematic() {
 	if (!live?.built) return null;

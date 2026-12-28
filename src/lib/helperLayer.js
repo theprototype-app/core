@@ -141,15 +141,21 @@ registerParkHook(() => {
 	};
 });
 
+/** The markers hidden until the returned function puts them back the way they were @returns {() => void} */
+export function markersAway() {
+	const before = markersHidden;
+	setMarkersHidden(true);
+	return () => setMarkersHidden(before);
+}
+
 /** Run one render with the markers hidden (captureThroughCamera), then put them back
  * the way they were. @template T @param {() => T} fn @returns {T} */
 export function withMarkersHidden(fn) {
-	const before = markersHidden;
-	setMarkersHidden(true);
+	const back = markersAway();
 	try {
 		return fn();
 	} finally {
-		setMarkersHidden(before);
+		back();
 	}
 }
 

@@ -158,8 +158,13 @@ export async function asJpeg(image) {
 /** C8 "Viewport screenshot": what you are looking at, at the chat's size */
 /** @param {{maxBytes?: number, maxEdge?: number, type?: string}} [opts] */
 export async function viewportPicture(opts) {
-	const { viewportThumbnail } = await import('../sessions');
-	const url = viewportThumbnail(2048);
+	/** @type {string | null} */
+	let url;
+	try {
+		url = await (await import('../render/cover.js')).viewThumb(2048);
+	} catch (error) {
+		return { error: String(/** @type {any} */ (error)?.message ?? error) };
+	}
 	if (!url) return { error: 'No viewport to capture (in VR, take the headset off first)' };
 	return prepareImage(await dataUrlBlob(url), 'viewport', opts);
 }

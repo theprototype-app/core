@@ -11,7 +11,7 @@
 	import { measureMode, toggleMeasure } from '$lib/measure';
 	import { measurementItems, deleteAllMeasurements } from '$lib/measureItems'; // 48 B2
 	import { bookmarks, saveBookmark, recallBookmark, clearBookmarks, SHORTCUT_SLOTS } from '$lib/cameraBookmarks';
-	import { showGrid, globalScene, globalCamera, globalRenderer, selectedObject, selectedObjects, lockedObjects, sceneRevision } from '../../stores/sceneStore';
+	import { showGrid, selectedObject, selectedObjects, lockedObjects, sceneRevision } from '../../stores/sceneStore';
 	import { viewportMenu, objectSearch, objectSearchEnabled, openSceneSection } from '../../stores/appStore';
 	import { buildAddChildren } from '$lib/addObjects';
 	import { loadObjectMenu, objectMenuNow, objectMenuReady } from '$lib/objectMenuLazy.js'; // 102-boot-diet-4 (a lazy chunk)
@@ -31,6 +31,7 @@
 	import { openRecording } from '$lib/recording/recordingStores.js';
 	import { underlayWindowOpen, underlays } from '$lib/underlays'; // 60 Q5
 	import { playHere } from '$lib/playHere'; // 60 Q1
+	import { showToast } from '../../stores/appStore';
 
 	// Scene.svelte routes right-TAPS here (77): empty viewport → this menu with
 	// the clicked ground point; an object under the cursor → its own context
@@ -38,22 +39,22 @@
 	$: menu = $viewportMenu;
 	const close = () => viewportMenu.set(null);
 
-	function screenshot() {
-		const renderer = get(globalRenderer) as any;
-		const scene = get(globalScene) as any;
-		const camera = get(globalCamera) as any;
-		if (!renderer || !scene || !camera) return;
-		// explicit render right before capture — the drawing buffer is not preserved
-		renderer.render(scene, camera);
-		renderer.domElement.toBlob((blob: Blob | null) => {
+	async function screenshot() {
+		try {
+			const { viewPicture } = await import('$lib/render/cover.js');
+			const picture = await viewPicture({ asSeen: true });
+			const blob = picture && (await new Promise<Blob | null>((done) => picture.toBlob(done)));
 			if (!blob) return;
 			const a = document.createElement('a');
 			a.href = URL.createObjectURL(blob);
 			a.download = `ThePrototype-${new Date().toISOString().replace(/[T:.Z]/g, '-')}.png`;
 			a.click();
 			URL.revokeObjectURL(a.href);
-		});
+		} catch (error) {
+			showToast(String((error as any)?.message ?? error));
+		}
 	}
+
 
 	// 16-P3: the active choice is `checked` (bold + accent) instead of a '● ' label
 	// prefix, which shifted the label sideways as it appeared and read as a glitch.

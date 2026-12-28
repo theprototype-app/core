@@ -1,7 +1,7 @@
 // screenshot {look} and {strip}: what may be asked for, where the pictures go, what the answer says (sheetCore.js).
 import { describe, it, expect } from 'vitest';
 import { PerspectiveCamera, Vector3 } from 'three';
-import { planSheet, isSheet, sheetGrid, stripColumns, fitBox, shuffled, changedShare, stripNotes, headingOf, dirOf, LOOK_MAX_CELLS, LIST_MAX_SIZE } from '../../src/lib/agent/sheetCore.js';
+import { planSheet, isSheet, sheetGrid, stripColumns, fitBox, shuffled, changedShare, stripNotes, flatWarning, headingOf, dirOf, LOOK_MAX_CELLS, LIST_MAX_SIZE } from '../../src/lib/agent/sheetCore.js';
 import { SCREENSHOT_MAX_SIZE } from '../../src/lib/agent/contract.js';
 import { screenshotRequest, screenshotContent } from '../../tools/agent/src/mcpTools.js';
 
@@ -116,5 +116,15 @@ describe('the agent package', () => {
 		expect(one).toEqual([{ type: 'image', data: 'A', mimeType: 'image/jpeg' }, { type: 'text', text: '{"look":{"views":["front"]}}' }]);
 		const list = screenshotContent({ data: 'A', images: [{ data: 'A' }, { data: 'B' }], camera: { strip: { times: [0, 1] } } }, false);
 		expect(list.filter((c) => c.type === 'image').map((c) => c.data)).toEqual(['A', 'B']);
+	});
+});
+
+describe('a sheet with pictures of one colour', () => {
+	it('says which, and what should be in them; a blind look never names it', () => {
+		expect(flatWarning([], 8)).toBe(null);
+		const flat = [{ label: 'front', seen: 'Barn' }, { label: 'front, grey', seen: 'Barn' }];
+		expect(flatWarning(flat, 8)).toBe('2 of 8 pictures are one colour (front; front, grey) although Barn is in the frame: do not take it for what the person sees');
+		expect(flatWarning(flat, 2)).toContain('every picture is one colour although Barn');
+		expect(flatWarning(flat, 8, true)).not.toContain('Barn');
 	});
 });

@@ -21,37 +21,38 @@ export async function captureGalleryThumb() {
 	const scene = get(globalScene);
 	const cam = get(globalCamera);
 	if (!r || !scene || !cam || get(isVRMode)) return null;
-	const c = document.createElement('canvas');
-	c.width = THUMB_SIZE.w;
-	c.height = THUMB_SIZE.h;
-	const ctx = c.getContext('2d');
-	if (!ctx) return null;
 	// a gallery card is a viewer's picture: no grid, no gizmo, no helper layer, no camera markers
-	// for this one render (put back straight after; render and read in the same task — the
-	// drawing buffer is not preserved)
-	const tc = /** @type {any} */ (get(TControls));
-	const hide = [tc?.getHelper?.() ?? tc, /** @type {any} */ (scene).getObjectByName?.('editor-grid')].filter((n) => n?.visible);
-	for (const n of hide) n.visible = false;
-	const cameraAny = /** @type {any} */ (cam);
-	const mask = cameraAny.layers?.mask;
-	cameraAny.layers?.disable(HELPER_LAYER);
+	// for this one render (put back straight after)
+	const around = (/** @type {() => void} */ draw) => {
+		const tc = /** @type {any} */ (get(TControls));
+		const hide = [tc?.getHelper?.() ?? tc, /** @type {any} */ (scene).getObjectByName?.('editor-grid')].filter((n) => n?.visible);
+		for (const n of hide) n.visible = false;
+		const cameraAny = /** @type {any} */ (cam);
+		const mask = cameraAny.layers?.mask;
+		cameraAny.layers?.disable(HELPER_LAYER);
+		try {
+			withMarkersHidden(draw);
+		} finally {
+			for (const n of hide) n.visible = true;
+			if (cameraAny.layers && mask !== undefined) cameraAny.layers.mask = mask;
+		}
+	};
+	/** @type {HTMLCanvasElement | null} */
+	let c = null;
 	try {
-		withMarkersHidden(() => r.render(scene, cam));
-		const src = r.domElement;
-		const scale = Math.max(THUMB_SIZE.w / src.width, THUMB_SIZE.h / src.height);
-		const w = src.width * scale;
-		const h = src.height * scale;
-		ctx.drawImage(src, (THUMB_SIZE.w - w) / 2, (THUMB_SIZE.h - h) / 2, w, h);
-	} finally {
-		for (const n of hide) n.visible = true;
-		if (cameraAny.layers && mask !== undefined) cameraAny.layers.mask = mask;
+		const { viewPicture } = await import('../render/cover.js');
+		c = await viewPicture({ width: THUMB_SIZE.w, height: THUMB_SIZE.h, lights: true, around });
+	} catch (error) {
+		console.warn('gallery picture:', error);
 	}
+	if (!c) return null;
+	const pic = c;
 	for (const q of [0.85, 0.7, 0.5]) {
-		const webp = /** @type {Blob | null} */ (await new Promise((res) => c.toBlob(res, 'image/webp', q)));
+		const webp = /** @type {Blob | null} */ (await new Promise((res) => pic.toBlob(res, 'image/webp', q)));
 		if (webp && webp.type === 'image/webp' && webp.size <= THUMB_CAP) return { blob: webp, name: 'thumb.webp' };
 		if (webp && webp.type !== 'image/webp') break;
 	}
-	const png = /** @type {Blob | null} */ (await new Promise((res) => c.toBlob(res, 'image/png')));
+	const png = /** @type {Blob | null} */ (await new Promise((res) => pic.toBlob(res, 'image/png')));
 	return png ? { blob: png, name: 'thumb.png' } : null;
 }
 

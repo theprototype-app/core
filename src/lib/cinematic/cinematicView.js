@@ -1231,13 +1231,11 @@ export async function viewFrame() {
 	if (!cinematicOn() || !live.shown) return null;
 	await nextFrame();
 	if (!cinematicOn()) return null;
-	const out = document.createElement('canvas');
-	out.width = live.canvas.width;
-	out.height = live.canvas.height;
-	// drawn and read in the same task: a WebGPU canvas is blank once its frame was presented
-	renderWith(live, live.built);
-	out.getContext('2d')?.drawImage(live.canvas, 0, 0);
-	return out;
+	const g = live;
+	return drawnPicture(g.canvas, () => {
+		if (live !== g || !g.built) throw new Error('No picture: the Cinematic view was switched while it was drawn. Try again.');
+		renderWith(g, g.built);
+	});
 }
 
 /** e2e: the view's canvas as a PNG data URL (the next frame) */

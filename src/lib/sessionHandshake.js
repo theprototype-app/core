@@ -18,7 +18,7 @@ import { mergeOnConnect, pendingConnectDecision, sessionHost } from './connectio
 import { waitForSceneName, modalClosed } from './peerApproval';
 import { embedRestore } from './embedHook.js';
 import { sendObjects, healObjectsTo } from './commandsHandler.svelte';
-import { healVerdict, ownChangedSince, missedFor, missedRow, MISSED_PARTS, MISSED_PARTS_GUEST, MISSED_AGAIN_MAX, MISSED_AGAIN_GAP_MS } from './editStamps';
+import { healVerdict, ownChangedSince, missedFor, missedRow, missedWait, missedNext, walkTree, MISSED_PARTS, MISSED_PARTS_GUEST } from './editStamps';
 import { sessionNow } from './sessionClock';
 import { sendToPeer } from './wire/send.js';
 import { nameOf } from './lockControl';
@@ -112,7 +112,11 @@ const MISSED_MS = 180000;
 /** who got our objects: what each may have missed, from when on (editStamps.js missedRow) @type {Map<string, import('./editStamps').MissedRow>} */
 const answered = new Map();
 /** @param {string} [peerId] nobody: we left the session */
-export const forgetAnswered = (peerId) => void (peerId === undefined ? answered.clear() : answered.delete(peerId));
+export const forgetAnswered = (peerId) => {
+	for (const [id, row] of answered) if (peerId === undefined || id === peerId) clearTimeout(row.timer);
+	if (peerId === undefined) answered.clear();
+	else answered.delete(peerId);
+};
 
 /**
  * WHAT A NEW GUEST MISSED OF A THIRD PERSON'S WORK (`getmissed`). It gets the scene from us alone, and its links to the
@@ -134,18 +138,44 @@ export const forgetAnswered = (peerId) => void (peerId === undefined ? answered.
 export function sendMissed(conn, from, known, again) {
 	const row = answered.get(conn.peer);
 	if (!row || from === conn.peer || gateHolds(conn.peer)) return 0;
+	missedWait(row, from, known, again);
+	return missedTurns(conn, row);
+}
+
+/** Answers the asks of one guest whose turn it is, and comes back for the ones that wait (editStamps.js missedNext).
+ * @param {any} conn @param {import('./editStamps').MissedRow} row @returns {number} how many objects were sent now */
+function missedTurns(conn, row) {
+	if (answered.get(conn.peer) !== row) return 0;
+	if (gateHolds(conn.peer)) {
+		row.wait.clear();
+		row.waitAgain.clear();
+		return 0;
+	}
+	let n = 0;
+	for (;;) {
+		const next = missedNext(row, performance.now());
+		if (!next) return n;
+		if ('wait' in next) {
+			if (row.timer === undefined)
+				row.timer = setTimeout(() => {
+					row.timer = undefined;
+					missedTurns(conn, row);
+				}, Math.max(1, Math.ceil(next.wait)));
+			return n;
+		}
+		n += missedAnswer(conn, row, next.from, next.known, next.again);
+	}
+}
+
+/** @param {any} conn @param {import('./editStamps').MissedRow} row @param {string} from @param {{e?: [string, number][]} | null} [known] @param {string[]} [again] */
+function missedAnswer(conn, row, from, known, again) {
 	const me = String(/** @type {any} */ (get(peers))?.peer?.id ?? '');
 	const held = new Set(/** @type {any[]} */ (get(lockedObjects) ?? []).map((l) => l[1]));
-	if (again?.length) {
-		// so many times per guest, and not faster than one a second: each one walks the scene for every person answered about
-		const now = Date.now();
-		if (row.again >= MISSED_AGAIN_MAX || now - row.againAt < MISSED_AGAIN_GAP_MS) return 0;
-		row.again++;
-		row.againAt = now;
-	}
 	const once = again?.length ? new Set(again) : undefined;
+	// the scene is read once, for everybody this ask is about
+	const tree = walkTree(get(objectsGroup)?.children ?? []);
 	let n = 0;
-	for (const who of once ? [...row.sent.keys()] : [from]) n += missedFor(row, who, get(objectsGroup)?.children ?? [], Math.max(row.since, sessionNow() - MISSED_MS), {
+	for (const who of once ? [...row.sent.keys()] : [from]) n += missedFor(row, who, tree, Math.max(row.since, sessionNow() - MISSED_MS), {
 		asker: conn.peer,
 		known,
 		again: once,

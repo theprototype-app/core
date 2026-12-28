@@ -1,7 +1,26 @@
 // WHAT A NEW GUEST MISSED (editStamps.missedFor, behind sessionHandshake.sendMissed): what goes and what waits for a later ask, the
 // limits of one guest's asks, and the removals that are told with it.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { noteEditMessage, clearEditStamps, missedFor, missedRow, MISSED_PARTS, MISSED_ASKS_MAX, MISSED_TOLD, MISSED_SLACK_MS, MISSED_AGAIN_PARTS } from '../../src/lib/editStamps';
+import {
+	noteEditMessage,
+	clearEditStamps,
+	missedFor,
+	missedRow,
+	missedWait,
+	missedNext,
+	walkTree,
+	changedByPeer,
+	MISSED_PARTS,
+	MISSED_ASKS_MAX,
+	MISSED_TOLD,
+	MISSED_SLACK_MS,
+	MISSED_AGAIN_PARTS,
+	MISSED_AGAIN_MAX,
+	MISSED_AGAIN_GAP_MS,
+	MISSED_AGAIN_WAIT,
+	MISSED_ASK_GAP_MS,
+	MISSED_PEOPLE
+} from '../../src/lib/editStamps';
 
 const root = (/** @type {string} */ uuid, n = 1) => ({ uuid, children: Array.from({ length: n - 1 }, (_, i) => ({ uuid: uuid + i })) });
 const moved = (/** @type {string} */ uuid, at = 500, from = 'maker') => noteEditMessage({ type: 'move', uuid, pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1] }, at, { from, holds: () => true });
@@ -105,5 +124,137 @@ describe('missedFor', () => {
 		ask(row, o);
 		ask(row, o);
 		expect(told.length).toBe(MISSED_TOLD);
+	});
+
+	it('a big object past what `again` may bring uses up nothing: the smaller ones still go', () => {
+		const row = missedRow(100);
+		moved('big');
+		moved('s1');
+		moved('s2');
+		const o = { roots: [root('big', MISSED_AGAIN_PARTS + 1), root('s1', 3), root('s2', 3)], sent: [] };
+		expect(ask(row, o)).toBe(3);
+		o.sent.length = 0;
+		expect(ask(row, { ...o, again: new Set(['big0', 's10']) })).toBe(1);
+		expect(o.sent).toEqual(['s1']);
+		expect(row.againParts).toBe(3); // only what really left
+		expect(ask(row, { ...o, again: new Set(['big0', 's20']) })).toBe(1);
+		expect(row.againParts).toBe(6);
+		// nothing left: nothing counted
+		expect(ask(row, { ...o, again: new Set(['s20']), send: () => false })).toBe(0);
+		expect(row.againParts).toBe(6);
+	});
+});
+
+describe('the scene is read once for an ask about many people', () => {
+	beforeEach(() => clearEditStamps());
+	/** a tree that counts how often each object's children are read @param {string} uuid @param {any[]} kids @param {{n: number}} reads */
+	const counted = (uuid, kids, reads) => ({
+		uuid,
+		get children() {
+			reads.n++;
+			return kids;
+		}
+	});
+
+	it('64 people: one walk, and each gets what a walk of their own gives', () => {
+		const reads = { n: 0 };
+		const people = Array.from({ length: MISSED_PEOPLE }, (_, i) => 'p' + i);
+		const plain = [];
+		const roots = [];
+		for (let r = 0; r < 8; r++) {
+			const kids = Array.from({ length: 8 }, (_, k) => ({ uuid: `r${r}k${k}`, children: [{ uuid: `r${r}k${k}x` }] }));
+			roots.push(counted('r' + r, kids, reads));
+			plain.push({ uuid: 'r' + r, children: kids });
+		}
+		// everybody moved a part of their own; a few changed a root, two people the same part, one a part under a changed part
+		people.forEach((who, i) => moved(`r${i % 8}k${(i >> 3) % 8}${i % 3 ? '' : 'x'}`, 500 + i, who));
+		moved('r1', 700, 'p5');
+		moved('r2', 90, 'p6'); // before the guest came
+		moved('r3k3', 800, 'p7');
+		moved('r3k3', 810, 'p8');
+		moved('r3k3x', 820, 'p9');
+		const tree = walkTree(roots);
+		expect(reads.n).toBe(8);
+		const row = missedRow(100);
+		const sent = /** @type {Record<string, string[]>} */ ({});
+		for (const who of people) missedFor(row, who, tree, 100, { asker: 'guest', tell: () => {}, send: (ids) => ((sent[who] = ids), true) });
+		expect(reads.n).toBe(8); // not read again, for any of them
+		for (const who of people) {
+			const alone = changedByPeer(who, plain, 100, 'guest');
+			expect(changedByPeer(who, tree, 100, 'guest')).toEqual(alone);
+			expect(sent[who] ?? []).toEqual(alone.map((n) => n.uuid));
+			expect(alone.length).toBeGreaterThan(0);
+		}
+	});
+});
+
+describe('asks take turns (missedWait, missedNext)', () => {
+	/** answers everything whose turn it is at `now` @param {any} row @param {number} now */
+	const turns = (row, now) => {
+		const out = [];
+		for (;;) {
+			const next = missedNext(row, now);
+			if (!next || 'wait' in next) return { out, wait: next?.wait };
+			out.push(next);
+		}
+	};
+
+	it('the first ask is answered at once; one that comes too early waits and is never dropped', () => {
+		const row = missedRow(100);
+		missedWait(row, 'a', null);
+		expect(turns(row, 1000)).toEqual({ out: [{ from: 'a', known: null }], wait: undefined });
+		missedWait(row, 'b', null);
+		missedWait(row, 'c', null);
+		expect(turns(row, 1010)).toEqual({ out: [], wait: MISSED_ASK_GAP_MS - 10 });
+		expect(turns(row, 1000 + MISSED_ASK_GAP_MS).out).toEqual([{ from: 'b', known: null }]);
+		expect(turns(row, 1000 + MISSED_ASK_GAP_MS + 1)).toEqual({ out: [], wait: MISSED_ASK_GAP_MS - 1 });
+		expect(turns(row, 1000 + 2 * MISSED_ASK_GAP_MS).out).toEqual([{ from: 'c', known: null }]);
+		expect(missedNext(row, 5000)).toBe(null);
+	});
+
+	it('a flood of asks: about four answers a second, each person once, with the newest `known`', () => {
+		const row = missedRow(100);
+		const got = [];
+		for (let t = 0; t < 1000; t += 5) {
+			missedWait(row, 'p' + (t % 3), { e: [['x', t]] });
+			got.push(...turns(row, t).out);
+		}
+		expect(got.length).toBe(1000 / MISSED_ASK_GAP_MS);
+		expect(row.wait.size).toBe(3);
+		const rest = turns(row, 10000).out;
+		expect(rest.length).toBe(1); // one a turn, however late
+		expect(rest[0].known.e[0][1]).toBeGreaterThanOrEqual(985); // the newest ask about that person
+		// more people than are ever answered about do not make the line longer
+		for (let i = 0; i < MISSED_PEOPLE + 10; i++) missedWait(row, 'q' + i, null);
+		expect(row.wait.size).toBe(MISSED_PEOPLE);
+	});
+
+	it('an `again` ask that comes too early is held until its time, its ids kept', () => {
+		const row = missedRow(100);
+		missedWait(row, '', null, ['a', 'b']);
+		expect(turns(row, 1000).out).toEqual([{ from: '', again: ['a', 'b'] }]);
+		missedWait(row, '', null, ['c']);
+		missedWait(row, '', null, ['d', 'c']);
+		expect(turns(row, 1000 + MISSED_AGAIN_GAP_MS - 200)).toEqual({ out: [], wait: 200 });
+		// an ordinary ask does not wait for it
+		missedWait(row, 'p', null);
+		expect(turns(row, 1000 + MISSED_AGAIN_GAP_MS - 200).out).toEqual([{ from: 'p', known: null }]);
+		const late = turns(row, 1000 + MISSED_AGAIN_GAP_MS + MISSED_ASK_GAP_MS);
+		expect(late.out).toEqual([{ from: '', again: ['c', 'd'] }]);
+		expect(row.again).toBe(2);
+	});
+
+	it('`again` is answered MISSED_AGAIN_MAX times, and so many ids wait at most', () => {
+		const row = missedRow(100);
+		let n = 0;
+		for (let t = 0; t < 40; t++) {
+			missedWait(row, '', null, ['i' + t]);
+			n += turns(row, t * 1000).out.length;
+		}
+		expect(n).toBe(MISSED_AGAIN_MAX);
+		expect(row.waitAgain.size).toBe(0);
+		const other = missedRow(100);
+		missedWait(other, '', null, Array.from({ length: MISSED_AGAIN_WAIT + 50 }, (_, i) => 'j' + i));
+		expect(other.waitAgain.size).toBe(MISSED_AGAIN_WAIT);
 	});
 });

@@ -127,7 +127,7 @@ describe('a sheet with pictures of one colour', () => {
 		expect(flatWarning(flat, 2)).toContain('every picture is one colour although Barn');
 		expect(flatWarning(flat, 8, true)).not.toContain('Barn');
 		// an agent is sent the look's own facts only
-		const sent = screenshotContent({ data: '', camera: { look: { views: [], warning: 'one colour' } } });
+		const sent = screenshotContent(/** @type {any} */ ({ data: '', camera: { look: { views: [], warning: 'one colour' } } }), false);
 		expect(sent[1].text).toContain('one colour');
 	});
 });

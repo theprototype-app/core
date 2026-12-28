@@ -4,15 +4,13 @@
 //   a new light : it is kept out of the pictures until its programs are made (lightArrival.js). `lights: true` waits for it.
 // An empty picture is never handed out: null, and who asked keeps what it had. Loaded with the first picture.
 import { get } from 'svelte/store';
-import { globalRenderer, globalScene, globalCamera, objectsGroup } from '../../stores/sceneStore';
+import { globalRenderer, globalScene, globalCamera } from '../../stores/sceneStore';
 import { HELPER_LAYER, markersAway } from '../helperLayer';
 import { withCleanView } from '../cleanView';
 import { holdCapture } from '../captureHold.js';
 import { frameCanvas, mainContextReleased } from './view.js';
 import { lightsSettled } from './lightArrival.js';
 
-/** the longest a save waits for its picture: without one by then it is saved without, and the next save has one */
-export const COVER_MS = 1500;
 /** a small picture is drawn larger and made smaller, up to this width: thin things stay whole */
 const DRAWN_W = 960;
 
@@ -33,11 +31,11 @@ function canvasOf(width, height) {
 
 /**
  * The picture through `camera`, drawn by the Cinematic view, without the editor's helpers.
- * @param {{ camera: any, width: number, height: number, people?: boolean, still?: () => boolean }} o `people: false` leaves the
- *   other people out. `still` is asked when it is drawn: false = no picture (another scene has come)
+ * @param {{ camera: any, width: number, height: number, people?: boolean, still?: () => boolean, black?: boolean }} o `people: false` leaves the
+ *   other people out. `black`: a black picture is one too. `still` is asked when it is drawn: false = no picture (another scene has come)
  * @returns {Promise<HTMLCanvasElement | null>} null = the view is off: the normal renderer can draw. Throws when no picture could be made
  */
-export async function cinematicPicture({ camera, width, height, people = true, still = () => true }) {
+export async function cinematicPicture({ camera, width, height, people = true, still = () => true, black = false }) {
 	if (!mainContextReleased()) return null;
 	// the camera as it is now: the person goes on moving while the picture waits
 	camera.updateWorldMatrix?.(true, false);
@@ -59,14 +57,15 @@ export async function cinematicPicture({ camera, width, height, people = true, s
 		};
 	};
 	const shot = await viewShot({ camera: eye, width, height, hide });
-	if (shot && blank(shot.canvas)) throw new Error('No picture: it came out empty. Try again.');
+	if (shot && !black && blank(shot.canvas)) throw new Error('No picture: it came out empty. Try again.');
 	return shot?.canvas ?? null;
 }
 
 /**
  * The person's view as a canvas: at most `maxW` wide, or cut to fill `width` x `height`.
  * @param {{ maxW?: number, width?: number, height?: number, lights?: boolean, people?: boolean, asSeen?: boolean, around?: (draw: () => void) => void,
- *   still?: () => boolean }} o `around` hides what the normal renderer's picture leaves out. `asSeen`: the frame on screen, helpers and all
+ *   still?: () => boolean }} o `around` hides what the normal renderer's picture leaves out. `asSeen`: the frame on screen, helpers and all, and
+ *   black when the view is black. `still` false when it is drawn, by either renderer = no picture
  * @returns {Promise<HTMLCanvasElement | null>} null = no view (VR, before the start), or it came out empty. Throws like cinematicPicture
  */
 export async function viewPicture({ maxW = Infinity, width = 0, height = 0, lights = false, people = true, asSeen = false, around = (draw) => draw(), still }) {
@@ -95,10 +94,12 @@ export async function viewPicture({ maxW = Infinity, width = 0, height = 0, ligh
 		const [w, h] = sizeOf(src);
 		const more = Math.max(1, Math.min(2, Math.min(DRAWN_W, src.width) / w));
 		const frame = asSeen ? await (await import('../cinematic/cinematicView.js')).viewFrame() : null;
-		const shot = frame ?? (await cinematicPicture({ camera, width: Math.round(w * more), height: Math.round(h * more), people, still }));
+		const shot = frame ?? (await cinematicPicture({ camera, width: Math.round(w * more), height: Math.round(h * more), people, still, black: asSeen }));
 		if (shot) return cut(shot, w, h);
 		// the view went off while the picture waited: the normal renderer draws again
 	}
+	if (still && !still()) return null;
+	if (asSeen && renderer.getContext?.().isContextLost?.()) return null;
 	/** @type {HTMLCanvasElement | null} */
 	let out = null;
 	// drawn and read in one task: the drawing buffer is not kept
@@ -106,35 +107,11 @@ export async function viewPicture({ maxW = Infinity, width = 0, height = 0, ligh
 		renderer.render(scene, camera);
 		out = cut(renderer.domElement, ...sizeOf(renderer.domElement));
 	});
-	return out && !blank(out) ? out : null;
+	return out && (asSeen || !blank(out)) ? out : null;
 }
 
 /** The view without the editor in it, as a data URL @param {number} maxW @param {() => boolean} [still] @returns {Promise<string | null>} */
 export async function viewThumb(maxW = 256, still) {
 	const around = (/** @type {() => void} */ draw) => withCleanView(get(globalScene), get(globalCamera), draw);
 	return (await viewPicture({ maxW, people: false, around, still }))?.toDataURL('image/webp', 0.7) ?? null;
-}
-
-/**
- * The picture of a save, or null when it does not come in time: a save never waits long for its picture, and never fails on it.
- * @param {any[]} objects the scene's top objects when it was saved: none of them left = another scene, no picture
- * @param {number} [ms] @returns {Promise<string | null>}
- */
-export async function coverInTime(objects, ms = COVER_MS) {
-	const still = () => {
-		const now = get(objectsGroup)?.children ?? [];
-		return objects.some((o) => now.includes(o));
-	};
-	/** @type {any} */
-	let timer;
-	const late = new Promise((r) => (timer = setTimeout(() => r(null), ms)));
-	try {
-		return await Promise.race([viewThumb(256, () => still() && !!timer), late]);
-	} catch (error) {
-		console.log('saved without a picture:', error);
-		return null;
-	} finally {
-		clearTimeout(timer);
-		timer = null; // one that comes too late is not drawn
-	}
 }

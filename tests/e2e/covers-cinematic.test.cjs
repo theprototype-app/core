@@ -5,8 +5,9 @@
 //            viewport menu, the chat's viewport picture, compare's picture of now
 //   switch   saves started while the view is being switched on and off: every one is stored, and none has an empty picture
 //   light    a cover (export, cloud, camera) taken the moment a light is added has it
+//   menu     Screenshot in the viewport menu: a view that really is black is a black picture, and no picture at all says so
 //   APP_URL=https://localhost:7291/ e2e-slot ... -- env E2E_GPU=1 node tests/e2e/covers-cinematic.test.cjs   (SHOTS=<dir> keeps the
-//   pictures; ROWS=callers,switch,light = only those parts, each stands on its own: one browser each, side by side)
+//   pictures; ROWS=callers,switch,light,menu = only those parts, each stands on its own: one browser each, side by side)
 const h = require('./helpers.cjs');
 const fs = require('fs');
 const { unzipSync } = require('fflate');
@@ -100,6 +101,19 @@ h.run(async () => {
 		return file ? png(file) : null;
 	};
 
+	/** the menu's Screenshot, open and not pressed yet */
+	const menuItem = async () => {
+		await page.evaluate(() => window.__tp.test.v1.viewportMenu.set({ x: 200, y: 100, point: [0, 0, 0] }));
+		await page.getByText('View', { exact: true }).last().hover();
+		const item = page.getByText('Screenshot', { exact: true }).last();
+		await item.waitFor({ timeout: 5000 });
+		return item;
+	};
+	const fromMenu = async () => {
+		const item = await menuItem();
+		return png(await download(() => item.click()));
+	};
+
 	/** where a picture is taken: each answers a data URL, or null @type {Record<string, (tag: string) => Promise<string | null>>} */
 	const CALLERS = {
 		session: (tag) => page.evaluate(async (n) => (await window.__tp.test.v1.sessions.saveSession(n))?.thumbnail ?? null, tag),
@@ -152,13 +166,7 @@ h.run(async () => {
 		},
 		cloud: fromCloud,
 		'camera object': fromCamera,
-		'viewport menu': async () => {
-			await page.evaluate(() => window.__tp.test.v1.viewportMenu.set({ x: 200, y: 100, point: [0, 0, 0] }));
-			await page.getByText('View', { exact: true }).last().hover();
-			const item = page.getByText('Screenshot', { exact: true }).last();
-			await item.waitFor({ timeout: 5000 });
-			return png(await download(() => item.click()));
-		},
+		'viewport menu': fromMenu,
 		'chat viewport': () => page.evaluate(async () => { const r = await window.__tp.test.v1.chatAttach.viewportPicture(); return r.data ? `data:${r.mimeType};base64,${r.data}` : null; }),
 		'compare now': async () => {
 			await page.evaluate(() => window.__tp.test.v1.checkpointsOpen.set(true));
@@ -277,6 +285,44 @@ h.run(async () => {
 				}
 				await page.evaluate((u) => { const s = window.__tp.test.v1; s.selectedObjects?.set?.([]); return s.commandsHandler.deleteObject(u); }, lamp.uuid);
 			}
+		}
+		await cinematic(false);
+	}
+
+	if (has('menu')) {
+		for (const on of [false, true]) {
+			const mode = on ? 'view on' : 'view off';
+			console.log(`\n=== Screenshot in the viewport menu, ${mode} ===`);
+			await cinematic(on);
+			const item = await menuItem();
+			// the picture is refused, as in a headset
+			await page.evaluate(() => { let r; window.__tp.test.v1.globalRenderer.subscribe((x) => (r = x))(); Object.defineProperty(r.xr, 'isPresenting', { value: true, writable: true, configurable: true }); });
+			await item.click();
+			await h.eventually(() => page.evaluate(() => document.body.innerText.includes('No screenshot')), (v) => v, `${mode}: no picture says so`, 5000);
+			await page.evaluate(() => { let r; window.__tp.test.v1.globalRenderer.subscribe((x) => (r = x))(); r.xr.isPresenting = false; });
+			await rest(300);
+			if (on) continue; // the frame of the Cinematic view was handed out as it is before too
+			// nothing is drawn, on black
+			const put = await page.evaluateHandle(() => {
+				const read = (st) => { let x; st.subscribe((y) => (x = y))(); return x; };
+				const s = window.__tp.test.v1;
+				const [scene, cam, r] = [read(s.globalScene), read(s.globalCamera), read(s.globalRenderer)];
+				const was = { background: scene.background, mask: cam.layers.mask, alpha: r.getClearAlpha() };
+				scene.background = null;
+				cam.layers.mask = 0;
+				r.setClearColor(0x000000, 1);
+				return { was, scene, cam, r };
+			});
+			let url = null;
+			try {
+				url = await fromMenu();
+			} catch (e) {
+				console.log('no download:', String(e?.message ?? e).split('\n')[0]);
+			}
+			keep(`${mode} menu black`, url);
+			const f = url ? await facts(url) : null;
+			h.check(!!f && f.spread < 5, `${mode}: a view that is black gives a black picture (${JSON.stringify(f)})`);
+			await page.evaluate((p) => { p.scene.background = p.was.background; p.cam.layers.mask = p.was.mask; p.r.setClearColor(0x000000, p.was.alpha); }, put);
 		}
 		await cinematic(false);
 	}

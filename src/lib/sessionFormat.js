@@ -147,19 +147,34 @@ function renderSceneThumbnail(group) {
 
 /** saves built while the Cinematic view was on, with the objects they hold: their picture takes a moment @type {WeakMap<any, any[]>} */
 const owed = new WeakMap();
+/** the longest a save waits for its picture */
+const COVER_MS = 1500;
 
 /**
- * The picture of a save built while the Cinematic view was on. Called where a payload is written; at most COVER_MS, and
- * without a picture by then it is written without one. @param {any} payload
+ * The picture of a save built while the Cinematic view was on. Called where a payload is written. A save never waits long for
+ * its picture (the file that makes it included), and never fails on it: without one by then it is written without one.
+ * @param {any} payload
  */
 export async function addPicture(payload) {
 	const objects = payload && owed.get(payload);
 	if (!objects) return;
 	owed.delete(payload);
+	let open = true;
+	// asked when it is drawn: one that comes too late, or none of the saved objects left (another scene) = no picture
+	const still = () => {
+		const now = get(objectsGroup)?.children ?? [];
+		return open && objects.some((/** @type {any} */ o) => now.includes(o));
+	};
+	/** @type {any} */
+	let timer;
+	const late = new Promise((r) => (timer = setTimeout(() => r(null), COVER_MS)));
 	try {
-		payload.thumbnail = await (await import('./render/cover.js')).coverInTime(objects);
+		payload.thumbnail = await Promise.race([import('./render/cover.js').then((m) => m.viewThumb(256, still)), late]);
 	} catch (error) {
 		console.log('saved without a picture:', error);
+	} finally {
+		open = false;
+		clearTimeout(timer);
 	}
 }
 

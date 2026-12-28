@@ -48,7 +48,7 @@ beforeAll(async () => {
 	view = await import('../../src/lib/render/view.js');
 	slots = await import('../../src/lib/saveSlots.js');
 	// before there is a document: what loads with these reads the page's styles when there is one
-	for (const m of ['sessionFormat', 'cameraObjects', 'film/filmThumb', 'export/gallerySubmit', 'render/cover', 'agent/screenshot']) await import('../../src/lib/' + m + '.js');
+	for (const m of ['sessionFormat', 'cameraObjects', 'film/filmThumb', 'export/gallerySubmit', 'render/cover', 'agent/screenshot', 'cloudPlugin']) await import('../../src/lib/' + m + '.js');
 	URL.createObjectURL ??= () => 'blob:x';
 }, 120000);
 afterAll(() => delete globalThis.localStorage);
@@ -159,7 +159,6 @@ describe('while the Cinematic view is on', () => {
 	it('a save gets its picture before it is written, but does not wait for one for long, nor fail on it', async () => {
 		cinematic();
 		const { buildSessionPayload, addPicture } = await import('../../src/lib/sessionFormat.js');
-		const { COVER_MS } = await cover();
 		const save = buildSessionPayload('a');
 		expect(save.thumbnail ?? null).toBe(null);
 		await addPicture(save);
@@ -181,7 +180,23 @@ describe('while the Cinematic view is on', () => {
 		const t0 = Date.now();
 		await addPicture(slow);
 		expect(slow.thumbnail ?? null).toBe(null);
-		expect(Date.now() - t0).toBeLessThan(COVER_MS + 500);
+		expect(Date.now() - t0).toBeLessThan(2000);
+	});
+
+	it('the view goes off and another scene is opened while a save waits: the normal renderer does not draw that one', async () => {
+		cinematic();
+		const { buildSessionPayload, addPicture } = await import('../../src/lib/sessionFormat.js');
+		const save = buildSessionPayload('a');
+		cine.answer = async () => {
+			released = false;
+			view.setMainReleased(false);
+			group.clear();
+			group.add(new THREE.Mesh());
+			return null;
+		};
+		await addPicture(save);
+		expect(save.thumbnail ?? null).toBe(null);
+		expect(renderer.draws).toBe(0);
 	});
 
 	it('a save never gets the picture of the scene that came after it', async () => {
@@ -224,6 +239,28 @@ describe('with the view off', () => {
 		released = true;
 		const { viewPicture } = await cover();
 		expect(await viewPicture({ maxW: 256 })).toBe(null);
+	});
+});
+
+describe('the screenshot of the viewport menu', () => {
+	const BLACK = [0, 0, 0, 255];
+	it('a view that really is black is a black picture', async () => {
+		renderer.render = () => (renderer.domElement.colour = BLACK);
+		const { viewPicture } = await cover();
+		expect((await viewPicture({ asSeen: true }))?.colour).toEqual(BLACK);
+		expect(await viewPicture({ maxW: 256 })).toBe(null); // a cover still takes none
+	});
+	it('so it is with the Cinematic view on', async () => {
+		cinematic();
+		cine.answer = async () => ({ canvas: fakeCanvas(BLACK), notShown: '' });
+		const { viewPicture } = await cover();
+		expect((await viewPicture({ asSeen: true }))?.colour).toEqual(BLACK);
+	});
+	it('a graphics context the browser took is no picture', async () => {
+		released = true;
+		renderer.getContext = () => ({ isContextLost: () => true });
+		const { viewPicture } = await cover();
+		expect(await viewPicture({ asSeen: true })).toBe(null);
 	});
 });
 

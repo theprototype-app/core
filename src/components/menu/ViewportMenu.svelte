@@ -44,7 +44,7 @@
 			const { viewPicture } = await import('$lib/render/cover.js');
 			const picture = await viewPicture({ asSeen: true });
 			const blob = picture && (await new Promise<Blob | null>((done) => picture.toBlob(done)));
-			if (!blob) return;
+			if (!blob) return showToast('No screenshot: the view has no picture right now.');
 			const a = document.createElement('a');
 			a.href = URL.createObjectURL(blob);
 			a.download = `ThePrototype-${new Date().toISOString().replace(/[T:.Z]/g, '-')}.png`;

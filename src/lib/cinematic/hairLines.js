@@ -23,8 +23,8 @@ export const THIN = 0.35;
 /** a line's number has 22 bits in the buffer, the nearness 10 */
 const MOST_LINES = 2 ** 22 - 1;
 const WORDS = 44;
-/** The lines come late, their program is a big one: over so many pictures they come in over the ribbons that stood in for them, a third of a second */
-const COMES = 20;
+/** The lines come late, their program is a big one: over so many pictures they come in over the ribbons that stood in for them, a second */
+const COMES = 60;
 /** ribbons seen for fewer pictures than this were no look of their own (a head that comes back into the picture has them for one): no fade */
 const STOOD = 3;
 
@@ -46,8 +46,8 @@ struct U {
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var place: texture_2d<f32>;
 struct End { at: vec2f, z: f32, w: f32, wide: f32 };
-// while they come in their own ribbons are in the depth too, at the same place: that near behind one is not hidden
-fn slack() -> f32 { return select(0.0, u.reach * 3.0, u.come < 1.0); }
+// while they come in their own ribbons are in the depth too, at the same place: that near behind one is not hidden. Less and less, as the ribbons go: skin is no ribbon, and hair behind the far edge of a forehead came through it as black dots
+fn slack() -> f32 { return u.reach * 3.0 * (1.0 - smoothstep(0.3, 1.0, u.come)); }
 fn point(i: u32) -> vec4f { return textureLoad(place, vec2u(i % ${ATLAS}u, i / ${ATLAS}u), 0); }
 fn hash(x: f32) -> f32 { return fract(sin(x) * 43758.5453); }
 fn kidsOf(strand: u32) -> u32 { return select(u.kids, 1u, strand >= u.hairs); }
@@ -294,7 +294,7 @@ fn seen(at: vec2f, cell: u32) -> Seen {
 	let x = min(sum, 2.0);
 	let all = x - 0.25 * x * x;
 	let hair = pigment(rgb / max(got, 1e-4), 1.0 + ${HOLLOW.toFixed(1)} * hollow);
-	let come = smoothstep(0.0, 0.7, u.come);
+	let come = smoothstep(0.0, 0.5, u.come);
 	if (closed <= all || over == 0xffffffffu) { return vec4f(hair * all, all) * come; }
 	let n = ((over & 0x3fffffu) / u.kids / links) * u.points + ((over & 0x3fffffu) / u.kids) % links;
 	let under = pigment(max(textureLoad(colour, vec2u(n % ${ATLAS}u, n / ${ATLAS}u), 0).rgb, vec3f(0.0)), ${UNDER.toFixed(1)});
@@ -307,9 +307,10 @@ fn seen(at: vec2f, cell: u32) -> Seen {
 export const CROWDED = 60;
 /** How many hairs are drawn before that: a part of them, or all in one go. @param {number} strands @param {number} kids @param {number} tall the head in pixels */
 export const firstOf = (strands, kids, tall) => ((strands * kids) / Math.max(1, tall) < CROWDED ? strands : Math.floor(strands / EARLY));
-/** What is left of the ribbons under lines that have come in this far: all, till the lines cover them; then fewer and fewer,
- * or what sticks out would go at once. They lie many deep (a tenth of them still hides the head): only the last few are seen to go, so those get the most time. @param {number} come 0 to 1 */
-export const ribbonsUnder = (come) => Math.min(1, Math.max(0, (1 - come) / 0.5)) ** 4;
+/** What is left of the ribbons under lines that have come in this far: this share of them, each this share as wide (hairCover.js leaving).
+ * They lie many deep (a tenth of them still hides the head): only the last few are seen to go, so those get the most time. Narrow as well, or
+ * the last strokes on a forehead went at once, and with them the corner shadow they throw on the face. @param {number} come 0 to 1 */
+export const ribbonsUnder = (come) => Math.min(1, Math.max(0, (1 - come) / 0.75)) ** 2;
 /** how many lines stand for one ribbon that is this many pixels wide @param {number} px @param {number} links of all hairs together */
 export const kidsFor = (px, links) => Math.max(1, Math.min(KIDS, Math.round(px * 1.5), Math.floor(MOST_LINES / links)));
 

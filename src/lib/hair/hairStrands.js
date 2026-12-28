@@ -643,6 +643,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hsSoft: { value: 0 },
 		hsCrop: { value: cutOf(hair) === 'crop' ? 1 : 0 }, // for the Cinematic view, asked when its program is built (cinematic/hairCover.js)
 		hsShine: { value: ['bob', 'long', 'swept'].includes(cutOf(hair)) ? 1 : 0 }, // the same: these shine along their hairs too, curls keep their own
+		hsLeaving: { value: 1 }, // Cinematic only: how wide the ribbons are while its lines come in over them
 		hsMark: { value: 1 }, // half where corner shadows must know hair from skin (render/view.js fine)
 		hsTips: { value: 0 },
 		hsCount: { value: inWay },
@@ -2157,7 +2158,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		if (crop) fringe?.keepMark(u.hsMark.value < 1);
 		geometry.instanceCount = shown && !(renderer.isWebGPURenderer && linesFirst()) && (curlsHere < 1 || renderer.isWebGPURenderer) ? drawn : 0;
 		// its lines draw it (cinematic/hairLines.js), or come in over it: the last ones in the list leave first, each part of it is spread over the head
-		if (renderer.isWebGPURenderer && /** @type {any} */ (strands).drawnAsLines) geometry.instanceCount = Math.floor(geometry.instanceCount * (/** @type {any} */ (strands).ribbonsLeft ?? 0));
+		u.hsLeaving.value = renderer.isWebGPURenderer && /** @type {any} */ (strands).drawnAsLines ? (/** @type {any} */ (strands).ribbonsLeft ?? 0) : 1; // and each gets narrower
+		if (u.hsLeaving.value < 1) geometry.instanceCount = Math.floor(geometry.instanceCount * u.hsLeaving.value);
 		// the Cinematic view draws whole tips by itself (cinematic/hairCover.js)
 		fringe?.draw(shown && !renderer.isWebGPURenderer ? keep * soft : 0, u.hsTips.value !== 0 && u.hsWet.value > 0.3, u.hsTips.value < 0);
 	};

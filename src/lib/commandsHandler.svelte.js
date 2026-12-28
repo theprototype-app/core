@@ -10,7 +10,7 @@ import { unlinkMaterial } from '$lib/materialSharing';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createGeometry, createLight, createGroup, sendCreated } from '$lib/geometries.svelte'
-import { lightsLeave, lightsReturn, switchShadow, takeLight } from '$lib/render/lightSet.js'
+import { lightsAnnounced, lightsArrive, lightsLeave, lightsReplace, shadowsInUse, switchShadow, switchVisible, takeLight } from '$lib/render/lightSet.js'
 import { loadSoft, softNow } from '$lib/softbody/softProps.js'
 import { applyMap, switchMaterialType, setMaterialParam, applyMaterials, isMultiMaterial, serializeMeshWithGroups } from '$lib/materialsHandler'
 import { recordObjectPresence } from '$lib/history'
@@ -62,7 +62,6 @@ import { mergeRowMeta } from '$lib/peoplePresence' // uir-people: the optional s
 // 27-G (audit H6): removing an object frees NOTHING on the GPU. These free what only
 // the departing object was using, and never what the rest of the scene still holds.
 import { disposeTree, keepSet } from '$lib/disposeTree';
-import { cappedShadowSize } from '$lib/lightParams';
 import { safeStorage } from './safeStorage';
 // 26-A: the backlog is a reading the Statistics panel wants and sceneBudget cannot
 // reach — it REGISTERS rather than importing us, the registerDiagnosticsSection shape.
@@ -632,6 +631,7 @@ export async function createLoader(count, uuids, senderId) {
     if (senderId) noteSnapshotAnswered(senderId);
     // console.log("create loader for " + count + " objects: " + uuids);
     loading.set(Array.isArray(uuids) ? uuids : []);
+    lightsAnnounced(Number(count) || 0, sceneObjects);
     loadingcount.set(count);
     loadingSender = senderId ?? null;
     // an empty announcement opens nothing to finish, so it starts no clock
@@ -682,7 +682,7 @@ export async function colorObject(uuid, color, near, far) {
 const PARAM_APPLY = {
     visible(data) {
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
-        if (mesh) mesh.visible = data.visible;
+        if (mesh) switchVisible(mesh, data.visible);
         setBaseVisible(data.uuid, data.visible); // 107b-props: a flow-driven object keeps it (the effect restores its base each tick)
         noteVisibility(); // mac-ui-leads-1: the object list's hidden marker (no poke on this path)
     },
@@ -1458,30 +1458,31 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
     const hadChildren = existing && takeLight(existing, mesh);
     if (hadChildren) {
         // a light that changed on the other side: written into the one that is here, no new set of lights
-        const size = cappedShadowSize(existing.userData.shadowMapSize ?? /** @type {any} */ (mesh).shadow?.mapSize.x);
-        if (existing.shadow && existing.shadow.mapSize.x !== size) {
-            existing.shadow.mapSize.set(size, size);
-            existing.shadow.map?.dispose();
-            existing.shadow.map = null;
+        for (const child of hadChildren) {
+            const keep = keepSet(sceneRoot(), child);
+            for (const shadow of shadowsInUse(child)) keep.add(shadow);
+            disposeTree(child, { keep });
         }
-        for (const child of hadChildren) disposeTree(child, { keep: keepSet(sceneRoot(), child) });
     } else if (existing) {
         // replace IN PLACE, under the same parent. The gizmo has to let go first or it
         // keeps steering an object that is no longer in the scene (deleteObject's rule).
         if (controls?.object?.uuid === existing.uuid) controls.detach();
         parent = existing.parent ?? sceneObjects;
+        const shadows = lightsReplace(existing, mesh); // a prefab update: its lights stay the lights they are
         parent.remove(existing);
         parent.add(mesh)
         // AFTER the replacement is in the scene: anything the two share is then in the
         // keep set and survives, which a dispose before the add would have freed.
-        disposeTree(existing, { keep: keepSet(sceneRoot(), existing) });
+        const keep = keepSet(sceneRoot(), existing);
+        for (const shadow of shadows) keep.add(shadow);
+        disposeTree(existing, { keep });
     } else if (sceneObjects.getObjectByProperty('uuid', mesh.uuid) == null) {
         // …and an override for something we never had falls through to here. It used to
         // read `overrideObject.parent` unconditionally and THROW on null.
         let group = sceneObjects.getObjectByProperty('uuid', groupuuid)
         // light-add-freeze: a light another person or their AI just made, or brought back with an undo or redo (alone or in
         // an object), is held out of the drawing here too until its programs exist. Not one of an announced scene
-        if (object.made === true || !get(loading).length) lightsReturn(mesh);
+        lightsArrive(mesh, object.made === true);
         if (group) group.add(mesh)
         else sceneObjects.add(mesh);
     }
@@ -1532,11 +1533,13 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
               // one, and even a plain re-send attached a duplicate into the group.
               if (!override) return;
               if (controls?.object?.uuid === existing.uuid) controls.detach();
+              const shadows = lightsReplace(existing, mesh);
               const keepExisting = keepSet(sceneRoot(), existing);
+              for (const shadow of shadows) keepExisting.add(shadow);
               existing.parent?.remove(existing);
               disposeTree(existing, { keep: keepExisting });
           }
-          if (!existing && !get(loading).length) lightsReturn(mesh);
+          if (!existing) lightsArrive(mesh);
           sceneObjects.add(mesh)
           markLatticesDirty(); // 111 deform
             if (groupuuid){

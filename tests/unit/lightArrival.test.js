@@ -80,7 +80,7 @@ describe('the hold', () => {
 		const src = readFileSync('src/lib/commandsHandler.svelte.js', 'utf8');
 		const fn = src.slice(src.indexOf('async function applyCreateObject'));
 		// only where the object is new here, before it enters the scene
-		expect(fn).toMatch(/if \(object\.made === true \|\| !get\(loading\)\.length\) lightsReturn\(mesh\);\s+if \(group\) group\.add\(mesh\)\s+else sceneObjects\.add\(mesh\);/);
+		expect(fn).toMatch(/lightsArrive\(mesh, object\.made === true\);\s+if \(group\) group\.add\(mesh\)\s+else sceneObjects\.add\(mesh\);/);
 	});
 	it('createLight holds every light it adds, before it enters the scene', () => {
 		const src = readFileSync('src/lib/geometries.svelte.js', 'utf8');

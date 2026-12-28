@@ -7,8 +7,9 @@ import { readFileSync } from 'node:fs';
 const asked = vi.hoisted(() => []);
 vi.mock('../../src/lib/render/lightArrival.js', () => ({ lightsChange: (change) => new Promise((done) => asked.push({ change, done })) }));
 import { globalScene } from '../../src/stores/sceneStore';
-import { holdLight, lightsLeave, lightsReturn, switchShadow, takeLight } from '../../src/lib/render/lightSet.js';
+import { holdLight, lightsAnnounced, lightsArrive, lightsLeave, lightsReplace, lightsReturn, shadowsInUse, switchShadow, switchVisible, takeLight } from '../../src/lib/render/lightSet.js';
 import { asPicture, picture } from '../../src/lib/render/view.js';
+import { loading as announced } from '../../src/stores/appStore';
 import { objectsGroup } from '../../src/stores/sceneStore';
 import { undo, redo, recordObjectPresence, undoStack, redoStack } from '../../src/lib/history.js';
 import { disposeTree } from '../../src/lib/disposeTree.js';
@@ -273,5 +274,208 @@ describe('a light that comes again from another person', () => {
 		expect(child.uuid).toBe(old.uuid);
 		expect(takeLight(a, lamp('p'))).toBe(null);
 		expect(takeLight(new THREE.Mesh(), a)).toBe(null);
+	});
+});
+
+/** every change that waits gets its programs */
+async function allArrive() {
+	await turn();
+	for (const { change } of asked) (change.open(true), change.end());
+	asked.splice(0).forEach(({ done }) => done());
+	await turn();
+}
+
+describe('a light, or an object with lights in it, is hidden or shown', () => {
+	it('a light: hidden for everybody but the pictures, where it is dark until the programs are there', async () => {
+		const [a, child] = [lamp('a', true), new THREE.Mesh()];
+		a.add(child);
+		group.add(a, lamp('b'));
+		const before = inPicture(scene);
+		switchVisible(a, false);
+		expect([a.visible, a.intensity, a.children.length]).toEqual([false, 3, 1]); // what a save and the light panel read
+		expect(inPicture(scene)).toEqual(before);
+		let seen;
+		asPicture(() => (seen = [a.intensity, a.children.length]))();
+		expect(seen).toEqual([0, 0]); // dark, and nothing below it is drawn
+		a.intensity = 5; // set meanwhile
+		await turn();
+		const { change } = asked[0];
+		change.open(true);
+		expect(inPicture(scene)).toEqual(['b']);
+		change.open(false);
+		await allArrive();
+		expect(inPicture(scene)).toEqual(['b']);
+		expect([a.visible, a.intensity, a.children]).toEqual([false, 5, [child]]);
+		for (const key of ['visible', 'intensity', 'children']) expect(Object.getOwnPropertyDescriptor(a, key).get).toBeUndefined();
+		switchVisible(a, true);
+		expect(a.visible).toBe(true);
+		expect(inPicture(scene)).toEqual(['b']);
+		await allArrive();
+		expect(inPicture(scene)).toEqual(before);
+	});
+
+	it('a group: its meshes go at once, its lights go dark; one that was hidden before stays out', async () => {
+		const model = new THREE.Group();
+		const [a, off] = [lamp('a'), lamp('off')];
+		off.visible = false;
+		model.add(a, off, Object.assign(new THREE.Mesh(), { name: 'm' }));
+		group.add(model);
+		switchVisible(model, false);
+		const meshes = [];
+		asPicture(() => scene.traverseVisible((o) => o.isMesh && meshes.push(o)))();
+		expect(meshes).toEqual([]);
+		expect(inPicture(scene)).toEqual(['a']);
+		expect(set(scene)).toEqual([]);
+		expect(asked).toHaveLength(0);
+		await allArrive();
+		expect(inPicture(scene)).toEqual([]);
+		expect(scene.children).toEqual([group]);
+	});
+
+	it('shown again meanwhile it shines at once, once in the scene, and nothing new is made', async () => {
+		const model = new THREE.Group();
+		const a = lamp('a');
+		model.add(a);
+		group.add(model);
+		switchVisible(model, false);
+		switchVisible(model, true);
+		expect(inPicture(scene)).toEqual(['a']);
+		let i;
+		asPicture(() => (i = a.intensity))();
+		expect(i).toBe(3);
+		await turn();
+		expect(asked.map(({ change }) => change.here(scene))).toEqual([false]);
+	});
+
+	it('deleted meanwhile: its shadow is kept while it is drawn and freed after', async () => {
+		const model = new THREE.Group();
+		const a = lamp('a', true);
+		model.add(a);
+		group.add(model);
+		a.shadow.map = new THREE.WebGLRenderTarget(4, 4);
+		switchVisible(model, false);
+		expect(lightsLeave(model)).toEqual([a.shadow]);
+		group.remove(model);
+		expect(inPicture(scene)).toEqual(['a shadow']);
+		await allArrive();
+		expect(a.shadow.map).toBe(null);
+		expect(scene.children).toEqual([group]);
+	});
+
+	it('hidden by another person in their light panel (the whole light is sent)', async () => {
+		const a = lamp('a');
+		group.add(a);
+		const next = lamp('a');
+		next.visible = false;
+		takeLight(a, next);
+		expect(a.visible).toBe(false);
+		expect(inPicture(scene)).toEqual(['a']);
+		await allArrive();
+		expect(inPicture(scene)).toEqual([]);
+	});
+
+	it('every way to hide or show asks for it', () => {
+		const src = (f) => readFileSync('src/' + f, 'utf8');
+		expect(src('components/menu/Inspector.svelte')).toMatch(/setLights\(\(light\) => switchVisible\(light, on\)/);
+		expect(src('lib/multiEdit.js')).not.toMatch(/light\.visible = /);
+		expect(src('lib/objectActions.js')).not.toMatch(/object\.visible = (state|!)/);
+		expect(src('lib/commandsHandler.svelte.js')).toMatch(/if \(mesh\) switchVisible\(mesh, data\.visible\)/);
+	});
+});
+
+describe('an object with lights comes in the place of the one that is here', () => {
+	const model = (...lights) => {
+		const m = new THREE.Group();
+		m.add(new THREE.Mesh(), ...lights);
+		return m;
+	};
+	const twin = (light, props = {}) => Object.assign(lamp(light.name, light.castShadow), { uuid: light.uuid }, props);
+	const swap = (old, next) => {
+		const keep = new Set(lightsReplace(old, next));
+		group.remove(old);
+		group.add(next);
+		disposeTree(old, { keep });
+	};
+
+	it('a light in both stays the light it is, in its place, with the new values: nothing to prepare', async () => {
+		const a = lamp('a', true);
+		const old = model(a);
+		group.add(old);
+		const next = model(twin(a, { intensity: 7 }), new THREE.Mesh());
+		swap(old, next);
+		expect(next.children[1]).toBe(a);
+		expect(a.parent).toBe(next);
+		expect(next.children).toHaveLength(3);
+		expect(a.intensity).toBe(7);
+		await turn();
+		expect(asked).toHaveLength(0);
+		expect(inPicture(scene)).toEqual(['a shadow']);
+	});
+
+	it('one more and one less: the pictures keep their set until the programs are there', async () => {
+		const [a, b, c] = [lamp('a'), lamp('b', true), lamp('c')];
+		const old = model(a, b);
+		group.add(old);
+		b.shadow.map = new THREE.WebGLRenderTarget(4, 4);
+		const map = b.shadow.map;
+		let freed = 0;
+		map.addEventListener('dispose', () => freed++);
+		swap(old, model(twin(a), c));
+		expect(freed).toBe(0);
+		expect(inPicture(scene)).toEqual(['a', 'b shadow']);
+		await allArrive();
+		expect(inPicture(scene)).toEqual(['a', 'c']);
+		expect(freed).toBe(1);
+	});
+
+	it('a light in a light: sent again it stays, taken away it leaves, a new one waits', async () => {
+		const [outer, inner, more] = [lamp('outer'), lamp('inner'), lamp('more')];
+		outer.add(inner);
+		group.add(outer);
+		const again = twin(outer);
+		again.add(twin(inner, { intensity: 9 }));
+		expect(takeLight(outer, again)).toEqual([]);
+		expect(outer.children).toEqual([inner]);
+		expect(inner.intensity).toBe(9);
+		await turn();
+		expect(asked).toHaveLength(0);
+		const third = twin(outer);
+		third.add(more);
+		expect(takeLight(outer, third)).toEqual([inner]);
+		expect(outer.children).toEqual([more]);
+		expect(inPicture(scene)).toEqual(['inner', 'outer']);
+		await allArrive();
+		expect(inPicture(scene)).toEqual(['more', 'outer']);
+	});
+
+	it('what was under a light that stays and did not come again is freed with the old object', () => {
+		const a = lamp('a');
+		const gone = new THREE.Mesh();
+		a.add(gone);
+		const old = model(a);
+		group.add(old);
+		let freed = 0;
+		gone.geometry.addEventListener('dispose', () => freed++);
+		swap(old, model(twin(a)));
+		expect(freed).toBe(1);
+		expect(a.children).toEqual([]);
+	});
+});
+
+describe('objects another person announced', () => {
+	it('a few for a scene that is here wait for their programs; the lights of a whole scene come together', async () => {
+		group.add(new THREE.Mesh(), new THREE.Mesh(), new THREE.Mesh());
+		announced.set(['x', 'y']);
+		lightsAnnounced(2, group);
+		const a = lamp('a');
+		lightsArrive(a);
+		group.add(a);
+		expect(inPicture(scene)).toEqual([]);
+		lightsAnnounced(500, group);
+		const b = lamp('b');
+		lightsArrive(b);
+		group.add(b);
+		expect(inPicture(scene)).toEqual(['b']);
+		announced.set([]);
 	});
 });

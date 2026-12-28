@@ -18,6 +18,7 @@ import { setReparsedRootTest, setModelPartTest, partRootLanded } from './partKey
 import { registerParkHook, registerPosePark } from './parkHooks.js'; // gaps-play-4: a playing parts clip is parked at rest for every send/save
 import { inTransient } from './transientObjects'; // a leaf
 import { sendToPeer } from './wire/send.js';
+import { lightsArrive, lightsReplace, switchVisible } from './render/lightSet.js';
 
 // Animated imports (GLTF/GLB and, since 17-D2, FBX). Rigs cannot survive the
 // per-node GLTF sync (bones are children and the exporter round-trip is lossy),
@@ -1757,7 +1758,7 @@ export async function applyObjectFile(data, opts = {}) {
 		markConstraintsDirty();
 		if (data.lod && typeof data.lod === 'object') held.userData.lod = data.lod;
 		else delete held.userData.lod;
-		held.visible = data.visible !== false;
+		switchVisible(held, data.visible !== false);
 		applyRootData(held, data);
 		const nextFace = faceRow(data.vrmExpressions);
 		for (const name of Object.keys({ ...face, ...nextFace })) if ((face[name] ?? 0) !== (nextFace[name] ?? 0)) setVrmExpression(data.uuid, name, nextFace[name] ?? 0, false);
@@ -1824,6 +1825,8 @@ export async function applyObjectFile(data, opts = {}) {
 		const parent = typeof data.parent === 'string' ? group.getObjectByProperty('uuid', data.parent) : null;
 		const at = old?.parent;
 		const seat = old ? takeGuests(old) : null; // the objects put inside it go over
+		if (old) lightsReplace(old, root);
+		else if (opts.inbound) lightsArrive(root); // (a model too large for a step's JSON comes back with an undo this way)
 		if (old) {
 			at.remove(old);
 			dropAnimatedImport(data.uuid);

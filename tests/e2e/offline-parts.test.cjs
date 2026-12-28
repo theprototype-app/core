@@ -26,11 +26,12 @@ h.run(async () => {
 		'the Sessions window': '#session-save, #session-total',
 		'the Timeline': '#timeline-dock, #timeline-window',
 		'the Node editor': '.svelte-flow',
-		'the command palette': '#command-palette, [data-command-palette]',
-		'the orientation chip': '#gizmo-orient-chip, #gizmo-chip-pill'
+		'the command palette': '#command-palette'
 	};
 	const shown = () => page.evaluate((p) => Object.entries(p).filter(([, sel]) => document.querySelector(sel)).map(([k]) => k), PARTS);
 	const text = (/** @type {string} */ t) => page.getByText(t).count();
+	const CHIP = '#gizmo-orient-chip, #gizmo-chip-pill';
+	const notes = () => page.locator('[data-toast-id="offline-part"]', { hasText: 'This opens by itself when the network is back' }).count();
 	const errors = () => h.pageErrors(A).map((e) => String(e).slice(0, 160));
 
 	await page.evaluate(async () => {
@@ -47,7 +48,7 @@ h.run(async () => {
 	const lost = [];
 	page.on('requestfailed', (r) => r.url().includes('/_app/immutable/') && lost.push(r.url().split('/').pop() ?? ''));
 	await set('sessionsOpen', true);
-	await h.eventually(() => text('This opens by itself when the network is back'), (n) => n === 1, '1.1 one note: it opens by itself when the network is back', 8000);
+	await h.eventually(notes, (n) => n === 1, '1.1 one note: it opens by itself when the network is back', 8000);
 	await set('timelineClose', false);
 	await set('flowGraphClose', false);
 	await page.evaluate(() => {
@@ -61,7 +62,7 @@ h.run(async () => {
 	await page.waitForTimeout(3000);
 	h.check(lost.length >= 4, `1.2 premise: their files were asked for and lost (${lost.length})`);
 	h.check((await shown()).length === 0, `1.3 no part shows (${await shown()})`);
-	h.check((await text('This opens by itself when the network is back')) === 1, '1.4 still one note, not one a part');
+	h.check((await notes()) === 1, '1.4 still one note, not one a part');
 	h.check((await text('A new version is ready')) === 0, '1.5 no "A new version is ready" card');
 
 	console.log('\n=== 2. the page goes on ===');
@@ -82,9 +83,13 @@ h.run(async () => {
 	await page.context().setOffline(false);
 	await h.eventually(shown, (v) => v.length === Object.keys(PARTS).length, '3.1 every part shows by itself', 30000);
 	console.log('shown:', JSON.stringify(await shown()));
-	await h.eventually(() => text('This opens by itself when the network is back'), (n) => n === 0, '3.2 the note is gone', 8000);
-	h.check(await page.evaluate(() => /** @type {any} */ (window).__samepage === true), '3.3 the page was not reloaded');
-	h.check((await text('A new version is ready')) === 0, '3.4 no "A new version is ready" card');
-	h.check(errors().length === before, '3.5 no page error: ' + JSON.stringify(errors().slice(before, before + 4)));
+	await h.eventually(notes, (n) => n === 0, '3.2 the note is gone', 8000);
+	// the chip needs a free side of the gizmo: put the windows away first
+	for (const [k, v] of /** @type {[string, any][]} */ ([['commandPaletteOpen', false], ['sessionsOpen', false], ['timelineClose', true], ['flowGraphClose', true]])) await set(k, v);
+	await h.eventually(() => page.locator(CHIP).count(), (n) => n > 0, "3.3 the gizmo's orientation chip came too, without a new selection", 10000);
+	await page.waitForTimeout(12000); // longer than the last retry: nothing gives up late
+	h.check(await page.evaluate(() => /** @type {any} */ (window).__samepage === true), '3.4 the page was not reloaded');
+	h.check((await text('A new version is ready')) === 0, '3.5 no "A new version is ready" card');
+	h.check(errors().length === before, '3.6 no page error: ' + JSON.stringify(errors().slice(before, before + 4)));
 	await h.finish(browser);
 });

@@ -37,7 +37,10 @@
 	let canvasPending: Promise<any> | null = null;
 	function loadFlowCanvas(): Promise<any> {
 		if (FlowCanvas) return Promise.resolve(FlowCanvas);
-		canvasPending ??= import('./editors/FlowCanvas.svelte').then(
+		// `ask` apart from its .then: written as import().then(ok, failed), the build moves both into vite's preload step,
+		// and a lost STYLE file never reaches `failed` (the panel kept the first failure for good)
+		const ask = () => import('./editors/FlowCanvas.svelte');
+		canvasPending ??= ask().then(
 			(m) => (FlowCanvas = m.default),
 			(err) => {
 				canvasPending = null;

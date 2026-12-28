@@ -174,4 +174,9 @@ describe('the parts go through it', () => {
 		'lib/explorerPick.js',
 		'lib/testPlayers/testPlayers.js'
 	])('%s', (f) => expect(src(f)).toMatch(/loadPart\(/));
+
+	it('no part keeps a lost style file for good: a part loader never resets inside import().then(ok, failed)', () => {
+		// the build moves that .then into vite's preload step, which a lost style file never reaches
+		expect(src('components/Flow.svelte')).not.toMatch(/import\('[^']+\.svelte'\)\.then\(/);
+	});
 });

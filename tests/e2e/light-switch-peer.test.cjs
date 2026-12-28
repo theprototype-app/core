@@ -83,6 +83,7 @@ h.run(async () => {
 		window.__do = {
 			nothing: () => {},
 			shadowOff: () => set({ castShadow: false }),
+			bothOff: () => s.aiTools.executeAiTool('update_objects', { updates: [{ uuid: second, castShadow: false }] }, { physics: true, person: true }),
 			dim: () => set({ intensity: window.__lights()[0].intensity * 0.5 }),
 			remove: () => s.commandsHandler.sceneCommand('/clear ' + second),
 			undo: () => s.history.undo(),
@@ -151,8 +152,7 @@ h.run(async () => {
 		};
 	});
 	await look(B.page);
-	await A.page.evaluate(() => window.__do.undo()); // (the brightness)
-	await A.page.evaluate(() => window.__do.remove());
+	await A.page.evaluate(() => window.__do.bothOff()); // (a set of lights B has not had yet: one it had is made already)
 	const note = (/** @type {any} */ p) => p.page.evaluate(() => document.getElementById('light-note')?.textContent ?? '');
 	await h.eventually(() => note(B), (v) => v === 'Preparing light', '4. slow programs: "Preparing light" stands at B', 6000);
 	h.check((await note(A)) === '', '4. not at A');

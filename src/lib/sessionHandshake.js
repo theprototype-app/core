@@ -18,7 +18,7 @@ import { mergeOnConnect, pendingConnectDecision, sessionHost } from './connectio
 import { waitForSceneName, modalClosed } from './peerApproval';
 import { embedRestore } from './embedHook.js';
 import { sendObjects, healObjectsTo } from './commandsHandler.svelte';
-import { healVerdict, ownChangedSince, missedFor, missedRow, missedWait, missedNext, walkTree, MISSED_PARTS, MISSED_PARTS_GUEST } from './editStamps';
+import { healVerdict, ownChangedSince, missedFor, missedRow, missedWait, missedNext, missedWaiting, walkTree, MISSED_PARTS, MISSED_PARTS_GUEST } from './editStamps';
 import { sessionNow } from './sessionClock';
 import { sendToPeer } from './wire/send.js';
 import { nameOf } from './lockControl';
@@ -138,32 +138,35 @@ export const forgetAnswered = (peerId) => {
 export function sendMissed(conn, from, known, again) {
 	const row = answered.get(conn.peer);
 	if (!row || from === conn.peer || gateHolds(conn.peer)) return 0;
-	missedWait(row, from, known, again);
-	return missedTurns(conn, row);
+	row.conn = conn;
+	missedWait(row, from, known, again, performance.now());
+	return missedTurns(conn.peer, row);
 }
 
 /** Answers the asks of one guest whose turn it is, and comes back for the ones that wait (editStamps.js missedNext).
- * @param {any} conn @param {import('./editStamps').MissedRow} row @returns {number} how many objects were sent now */
-function missedTurns(conn, row) {
-	if (answered.get(conn.peer) !== row) return 0;
-	if (gateHolds(conn.peer)) {
-		row.wait.clear();
-		row.waitAgain.clear();
-		return 0;
-	}
+ * While our question about the guest is open, or its link is down, the line stands and is looked at a second later.
+ * @param {string} peer @param {import('./editStamps').MissedRow} row @returns {number} how many objects were sent now */
+function missedTurns(peer, row) {
+	if (answered.get(peer) !== row) return 0;
+	const later = (/** @type {number} */ ms) => {
+		const due = performance.now() + ms;
+		if (row.timer !== undefined && /** @type {number} */ (row.due) <= due) return;
+		clearTimeout(row.timer);
+		row.due = due;
+		row.timer = setTimeout(() => {
+			row.timer = undefined;
+			missedTurns(peer, row);
+		}, Math.max(1, Math.ceil(ms)));
+	};
 	let n = 0;
 	for (;;) {
+		const stands = gateHolds(peer) || row.conn?.open === false;
+		// (an ask that has waited too long leaves the line there, so this ends)
+		if (stands) return (missedWaiting(row, performance.now()) && later(1000), n);
 		const next = missedNext(row, performance.now());
 		if (!next) return n;
-		if ('wait' in next) {
-			if (row.timer === undefined)
-				row.timer = setTimeout(() => {
-					row.timer = undefined;
-					missedTurns(conn, row);
-				}, Math.max(1, Math.ceil(next.wait)));
-			return n;
-		}
-		n += missedAnswer(conn, row, next.from, next.known, next.again);
+		if ('wait' in next) return (later(next.wait), n);
+		n += missedAnswer(row.conn, row, next.from, next.known, next.again);
 	}
 }
 
@@ -204,6 +207,7 @@ function replyTo(kind, sender, opts = {}) {
 		} catch {
 			/* a look that failed to send must never cost the objects */
 		}
+		clearTimeout(answered.get(sender)?.timer);
 		answered.set(sender, missedRow(sessionNow() - LANDING_MS));
 		sendObjectsTo(sender, undefined, opts);
 	} else replyNodes(sender);

@@ -333,14 +333,18 @@ export const MISSED_AGAIN_PARTS = 4000;
 export const MISSED_ASK_GAP_MS = 250;
 /** how many ids of `again` asks wait for their turn at most */
 export const MISSED_AGAIN_WAIT = 512;
+/** an ask that waited longer is left out: its answer would land outside the guest's answer window, and the guest asks again */
+export const MISSED_WAIT_MAX_MS = 10000;
+/** ...and the ids of `again` asks so long: the guest gives them up after that time too */
+export const MISSED_AGAIN_WAIT_MS = 120000;
 /** two pages stamp the same change of a third person a little apart: the guest's copy counts as the newer one only past this */
 export const MISSED_SLACK_MS = 500;
 
-/** @typedef {{since: number, sent: Map<string, Map<string, number>>, told: Set<string>, asks: number, parts: number, again: number, againAt: number, againParts: number, askAt: number, wait: Map<string, {e?: [string, number][]} | null | undefined>, waitAgain: Set<string>, timer?: any}} MissedRow one guest we
+/** @typedef {{since: number, sent: Map<string, Map<string, number>>, told: Set<string>, asks: number, parts: number, again: number, againAt: number, againParts: number, askAt: number, wait: Map<string, {known?: {e?: [string, number][]} | null, at: number}>, waitAgain: Set<string>, waitAgainAt: number, waitKnown?: {e?: [string, number][]} | null, timer?: any, due?: number, conn?: any}} MissedRow one guest we
  * answered: from when on it may have missed something, what was sent again since (peer -> object -> that peer's newest change in it
  * then), the removals it was told */
 /** @param {number} since @returns {MissedRow} */
-export const missedRow = (since) => ({ since, sent: new Map(), told: new Set(), asks: 0, parts: 0, again: 0, againAt: -Infinity, againParts: 0, askAt: -Infinity, wait: new Map(), waitAgain: new Set() });
+export const missedRow = (since) => ({ since, sent: new Map(), told: new Set(), asks: 0, parts: 0, again: 0, againAt: -Infinity, againParts: 0, askAt: -Infinity, wait: new Map(), waitAgain: new Set(), waitAgainAt: 0 });
 
 /**
  * One ask of a guest about `from`'s work (sessionHandshake.js sendMissed): the removals are told, the objects sent to
@@ -385,40 +389,53 @@ export function missedFor(row, from, roots, since, o) {
 
 /**
  * An ask of a guest takes its place in the line: one per person asked about (a newer ask about the same person takes
- * the older one's place, with its newer `known`), and the ids of `again` asks together. Nothing is answered here.
- * @param {MissedRow} row @param {string} from @param {{e?: [string, number][]} | null} [known] @param {string[]} [again]
+ * the older one's place, with its newer `known`), and the ids of `again` asks together, with the newest `known` of
+ * those. Nothing is answered here.
+ * @param {MissedRow} row @param {string} from @param {{e?: [string, number][]} | null | undefined} known
+ * @param {string[] | undefined} again @param {number} now the clock of missedNext
  */
-export function missedWait(row, from, known, again) {
+export function missedWait(row, from, known, again, now) {
 	if (again?.length) {
 		if (row.again >= MISSED_AGAIN_MAX) return;
+		if (!row.waitAgain.size) row.waitAgainAt = now;
 		for (const id of again) if (row.waitAgain.size < MISSED_AGAIN_WAIT) row.waitAgain.add(id);
-	} else if (row.wait.has(from) || row.wait.size < MISSED_PEOPLE) row.wait.set(from, known);
+		row.waitKnown = known;
+	} else if (row.wait.has(from) || row.wait.size < MISSED_PEOPLE) row.wait.set(from, { known, at: now });
+}
+
+/** Asks that waited too long leave the line. @param {MissedRow} row @param {number} now @returns {boolean} does anybody still wait */
+export function missedWaiting(row, now) {
+	if (row.again >= MISSED_AGAIN_MAX || now - row.waitAgainAt > MISSED_AGAIN_WAIT_MS) row.waitAgain.clear();
+	for (const [from, ask] of row.wait) if (now - ask.at > MISSED_WAIT_MAX_MS) row.wait.delete(from);
+	return row.wait.size > 0 || row.waitAgain.size > 0;
 }
 
 /**
  * Whose turn it is at `now` (any steady clock, ms): one ask each MISSED_ASK_GAP_MS, an `again` ask only each
  * MISSED_AGAIN_GAP_MS (it goes first when it is due). The ask returned has left the line and counts as answered now.
+ * An ask that waited too long (MISSED_WAIT_MAX_MS) leaves the line unanswered.
  * @param {MissedRow} row @param {number} now
  * @returns {{from: string, known?: {e?: [string, number][]} | null, again?: string[]} | {wait: number} | null} null: nobody waits
  */
 export function missedNext(row, now) {
-	if (row.again >= MISSED_AGAIN_MAX) row.waitAgain.clear();
-	if (!row.wait.size && !row.waitAgain.size) return null;
+	if (!missedWaiting(row, now)) return null;
 	const turn = row.askAt + MISSED_ASK_GAP_MS;
 	const againTurn = Math.max(turn, row.againAt + MISSED_AGAIN_GAP_MS);
 	if (row.waitAgain.size && now >= againTurn) {
 		const again = [...row.waitAgain];
+		const known = row.waitKnown;
 		row.waitAgain.clear();
+		row.waitKnown = undefined;
 		row.again++;
 		row.askAt = row.againAt = now;
-		return { from: '', again };
+		return { from: '', known, again };
 	}
 	if (!row.wait.size) return { wait: againTurn - now };
 	if (now < turn) return { wait: turn - now };
-	const [from, known] = /** @type {[string, any]} */ (row.wait.entries().next().value);
+	const [from, ask] = /** @type {[string, {known?: any}]} */ (row.wait.entries().next().value);
 	row.wait.delete(from);
 	row.askAt = now;
-	return { from, known };
+	return { from, known: ask.known };
 }
 
 /** @returns {number} session time the scene on screen was put there (the last clear), -Infinity before any */

@@ -8,6 +8,9 @@ import {
 	missedRow,
 	missedWait,
 	missedNext,
+	missedWaiting,
+	MISSED_WAIT_MAX_MS,
+	MISSED_AGAIN_WAIT_MS,
 	walkTree,
 	changedByPeer,
 	MISSED_PARTS,
@@ -201,10 +204,10 @@ describe('asks take turns (missedWait, missedNext)', () => {
 
 	it('the first ask is answered at once; one that comes too early waits and is never dropped', () => {
 		const row = missedRow(100);
-		missedWait(row, 'a', null);
+		missedWait(row, 'a', null, undefined, 1000);
 		expect(turns(row, 1000)).toEqual({ out: [{ from: 'a', known: null }], wait: undefined });
-		missedWait(row, 'b', null);
-		missedWait(row, 'c', null);
+		missedWait(row, 'b', null, undefined, 1005);
+		missedWait(row, 'c', null, undefined, 1005);
 		expect(turns(row, 1010)).toEqual({ out: [], wait: MISSED_ASK_GAP_MS - 10 });
 		expect(turns(row, 1000 + MISSED_ASK_GAP_MS).out).toEqual([{ from: 'b', known: null }]);
 		expect(turns(row, 1000 + MISSED_ASK_GAP_MS + 1)).toEqual({ out: [], wait: MISSED_ASK_GAP_MS - 1 });
@@ -216,45 +219,51 @@ describe('asks take turns (missedWait, missedNext)', () => {
 		const row = missedRow(100);
 		const got = [];
 		for (let t = 0; t < 1000; t += 5) {
-			missedWait(row, 'p' + (t % 3), { e: [['x', t]] });
+			missedWait(row, 'p' + (t % 3), { e: [['x', t]] }, undefined, t);
 			got.push(...turns(row, t).out);
 		}
 		expect(got.length).toBe(1000 / MISSED_ASK_GAP_MS);
 		expect(row.wait.size).toBe(3);
-		const rest = turns(row, 10000).out;
+		const rest = turns(row, 5000).out;
 		expect(rest.length).toBe(1); // one a turn, however late
 		expect(rest[0].known.e[0][1]).toBeGreaterThanOrEqual(985); // the newest ask about that person
 		// more people than are ever answered about do not make the line longer
-		for (let i = 0; i < MISSED_PEOPLE + 10; i++) missedWait(row, 'q' + i, null);
+		for (let i = 0; i < MISSED_PEOPLE + 10; i++) missedWait(row, 'q' + i, null, undefined, 5000);
 		expect(row.wait.size).toBe(MISSED_PEOPLE);
+		// one that waited too long is left out (the guest asks again): its answer would come outside the guest's window
+		expect(turns(row, 5000 + MISSED_WAIT_MAX_MS + 1)).toEqual({ out: [], wait: undefined });
 	});
 
 	it('an `again` ask that comes too early is held until its time, its ids kept', () => {
 		const row = missedRow(100);
-		missedWait(row, '', null, ['a', 'b']);
-		expect(turns(row, 1000).out).toEqual([{ from: '', again: ['a', 'b'] }]);
-		missedWait(row, '', null, ['c']);
-		missedWait(row, '', null, ['d', 'c']);
+		missedWait(row, '', { e: [['a', 1]] }, ['a', 'b'], 1000);
+		expect(turns(row, 1000).out).toEqual([{ from: '', known: { e: [['a', 1]] }, again: ['a', 'b'] }]);
+		missedWait(row, '', { e: [['c', 2]] }, ['c'], 1100);
+		missedWait(row, '', { e: [['c', 3]] }, ['d', 'c'], 1200);
 		expect(turns(row, 1000 + MISSED_AGAIN_GAP_MS - 200)).toEqual({ out: [], wait: 200 });
 		// an ordinary ask does not wait for it
-		missedWait(row, 'p', null);
+		missedWait(row, 'p', null, undefined, 1700);
 		expect(turns(row, 1000 + MISSED_AGAIN_GAP_MS - 200).out).toEqual([{ from: 'p', known: null }]);
 		const late = turns(row, 1000 + MISSED_AGAIN_GAP_MS + MISSED_ASK_GAP_MS);
-		expect(late.out).toEqual([{ from: '', again: ['c', 'd'] }]);
+		expect(late.out).toEqual([{ from: '', known: { e: [['c', 3]] }, again: ['c', 'd'] }]); // with what the guest said it holds
 		expect(row.again).toBe(2);
+		expect(row.waitKnown).toBe(undefined);
+		// ids that waited as long as the guest keeps them are given up
+		missedWait(row, '', null, ['e'], 5000);
+		expect(missedWaiting(row, 5000 + MISSED_AGAIN_WAIT_MS + 1)).toBe(false);
 	});
 
 	it('`again` is answered MISSED_AGAIN_MAX times, and so many ids wait at most', () => {
 		const row = missedRow(100);
 		let n = 0;
 		for (let t = 0; t < 40; t++) {
-			missedWait(row, '', null, ['i' + t]);
+			missedWait(row, '', null, ['i' + t], t * 1000);
 			n += turns(row, t * 1000).out.length;
 		}
 		expect(n).toBe(MISSED_AGAIN_MAX);
 		expect(row.waitAgain.size).toBe(0);
 		const other = missedRow(100);
-		missedWait(other, '', null, Array.from({ length: MISSED_AGAIN_WAIT + 50 }, (_, i) => 'j' + i));
+		missedWait(other, '', null, Array.from({ length: MISSED_AGAIN_WAIT + 50 }, (_, i) => 'j' + i), 0);
 		expect(other.waitAgain.size).toBe(MISSED_AGAIN_WAIT);
 	});
 });

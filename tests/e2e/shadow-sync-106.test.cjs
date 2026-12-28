@@ -196,7 +196,7 @@ h.run(async () => {
 	const lamps = await A.page.evaluate(async () => {
 		const w = window.__tp.test.v1;
 		localStorage.setItem('inspector:sec:Light', 'open');
-		for (let i = 0; i < 2; i++) w.commandsHandler.sceneCommand('/create spotlight');
+		for (let i = 0; i < 2; i++) w.commandsHandler.sceneCommand('/light spot');
 		await new Promise((r) => setTimeout(r, 600));
 		const group = await new Promise((r) => w.objectsGroup.subscribe(r)());
 		const two = group.children.filter((o) => o.isSpotLight).slice(-2);

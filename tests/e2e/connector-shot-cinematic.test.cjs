@@ -8,8 +8,9 @@
 //      bones; a selected box (no outline, no gizmo); another person (out by default, avatars: true has them); through a camera
 //      object; under water and over it, wherever the person is
 //   6. a light added right before the picture is in it
+//   7. first colour, screenshot straight after: a head's first colour by hand is in it, in a visible and in a hidden tab
 //   APP_URL=https://localhost:7291/ e2e-slot ... -- env E2E_GPU=1 node tests/e2e/connector-shot-cinematic.test.cjs   (SHOTS=<dir> keeps the pictures,
-//   ROWS=shots,rig,people,water,light = only those parts, each stands on its own: one browser each, side by side)
+//   ROWS=shots,rig,people,water,light,colour = only those parts, each stands on its own: one browser each, side by side)
 const h = require('./helpers.cjs');
 const fs = require('fs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
@@ -281,6 +282,59 @@ h.run(async () => {
 			h.check(!!add?.result && lamp > 2, `lamp ${i + 1}: premise: it changes the picture (${lamp.toFixed(1)} %)`);
 			h.check(missing < lamp * 0.1, `lamp ${i + 1}: the picture taken at once has it (${missing.toFixed(1)} % differ from the later one)`);
 		}
+	}
+
+	if (has('colour')) {
+		console.log('\n=== 7. first colour, screenshot straight after ===');
+		const HEAD = free([[12, 6, 5], [12, 5, 0]]);
+		for (const tab of ['visible', 'hidden']) {
+			await cinematic(false);
+			// a new head each time: its first colour is what asks for new programs
+			const head = await page.evaluate(() => {
+				const s = window.__tp.test.v1;
+				const read = (st) => {
+					let v;
+					st.subscribe((x) => (v = x))();
+					return v;
+				};
+				read(s.objectsGroup).getObjectByName('coloured-head')?.position.set(60, 5, 0);
+				s.commandsHandler.sceneCommand('/create sphere');
+				const o = read(s.selectedObject);
+				o.name = 'coloured-head';
+				o.position.set(12, 5, 0);
+				o.material.color.set('#c99a78');
+				o.updateMatrixWorld(true);
+				s.hairActions.setObjectHair(o.uuid, { style: 'long', color: '#301808' });
+				s.objectActions.applySelectionSet([]);
+				return o.uuid;
+			});
+			await at([12, 6, 5], [12, 5, 0]);
+			await cinematic(true);
+			await rest(3000);
+			const pictures = () => page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug().pictures);
+			// a tab nobody looks at has no frames: the view draws nothing there, so nothing has begun to make the programs
+			if (tab === 'hidden') await page.evaluate(() => ((window.__raf = window.requestAnimationFrame), (window.__held = []), (window.requestAnimationFrame = (f) => window.__held.push(f))));
+			await rest(200);
+			const drawn = await pictures();
+			const before = await pic(`colour-${tab}-before`, HEAD);
+			await page.evaluate(async (u) => void (await window.__tp.test.v1.hairActions.hairColours()).colourHair(u, [{ region: 'all', colour: '#2050ff' }]), head);
+			const once = await pic(`colour-${tab}-once`, HEAD);
+			const idle = (await pictures()) - drawn;
+			await page.evaluate(() => {
+				if (!window.__raf) return;
+				window.requestAnimationFrame = window.__raf;
+				for (const f of window.__held.splice(0)) window.__raf.call(window, f);
+				delete window.__raf;
+			});
+			await rest(3000);
+			const later = await pic(`colour-${tab}-later`, HEAD);
+			const [b, o, l] = [await versus(before.url, before.url), await versus(once.url, later.url), await versus(later.url, later.url)];
+			h.check(l.blue > b.blue + 1, `${tab} tab: premise: the colour changes the picture (blue ${n(b.blue)} % -> ${n(l.blue)} %)`);
+			if (tab === 'hidden') h.check(idle === 0, `hidden tab: premise: the view itself draws nothing meanwhile (${idle})`);
+			h.check(o.blue > l.blue * 0.9, `${tab} tab: first colour, screenshot straight after: it is in it (blue ${n(o.blue)} %, later ${n(l.blue)} %)`);
+		}
+		const errors = await page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug().errors);
+		h.check(errors.length === 0, `no graphics error (${JSON.stringify(errors).slice(0, 300)})`);
 	}
 	await h.finish(browser);
 });

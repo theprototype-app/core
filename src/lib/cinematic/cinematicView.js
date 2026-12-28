@@ -29,6 +29,7 @@ import { captureEnvironment, useCopies, restoreEnvironment } from './envHandover
 import { buildPipeline, bakedMrt } from './pipeline.js';
 import { createHairLines } from './hairLines.js';
 import { strandNodes } from './hairCover.js';
+import { drawnPicture } from '../render/readCanvas.js';
 import { keepLastPicture, dropLastPicture, lastPicture } from './lastPicture.js';
 import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, OPENING_MS, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError } from './cinematicCore.js';
 import { HEIGHT_FOG } from '../fogModes.js';
@@ -1049,6 +1050,7 @@ export function viewShot(o) {
 
 /** @param {Parameters<typeof viewShot>[0]} o */
 async function shotOf(o) {
+	await handsReady(); // a colour by hand from a moment ago belongs in it
 	const until = now() + SHOT_PATIENCE_MS;
 	// being switched on or off, or something is being prepared: two preparations at once take each other's target
 	while (mainContextReleased() && (!cinematicOn() || !live.shown || live.compiling)) {
@@ -1096,33 +1098,30 @@ async function shotOf(o) {
 			await made;
 			if (g.compiling === made) g.compiling = null;
 		}
-		if (live !== g || g.failing || !g.built) throw new Error('No picture: the Cinematic view was switched while it was drawn. Try again.');
-		const out = document.createElement('canvas');
-		out.width = o.width;
-		out.height = o.height;
-		const ctx = out.getContext('2d');
-		if (!ctx) throw new Error('No picture: this browser gave no canvas for it.');
-		const restore = o.hide();
-		const linesBack = g.lines?.aside();
-		try {
-			water?.scan(o.camera); // under water or over it: the shot's camera, wherever the person is
-			readFrom(built);
-			onOwnCanvas(() => {
-				if (o.exposure !== undefined) r.toneMappingExposure = o.exposure;
-				g.water?.beforeRender();
-				try {
-					for (let i = 0; i < SHOT_FRAMES; i++) renderHeldShadows(g.scene, o.camera, () => built.render());
-				} finally {
-					g.water?.afterRender();
-				}
-			});
-			ctx.drawImage(canvas, 0, 0); // in the same task: a WebGPU canvas is blank once it was presented
-		} finally {
-			linesBack?.();
-			readFrom(g.built);
-			restore();
-			water?.scan();
-		}
+		const draw = () => {
+			if (live !== g || g.failing || !g.built) throw new Error('No picture: the Cinematic view was switched while it was drawn. Try again.');
+			const restore = o.hide();
+			const linesBack = g.lines?.aside();
+			try {
+				water?.scan(o.camera); // under water or over it: the shot's camera, wherever the person is
+				readFrom(built);
+				onOwnCanvas(() => {
+					if (o.exposure !== undefined) r.toneMappingExposure = o.exposure;
+					g.water?.beforeRender();
+					try {
+						for (let i = 0; i < SHOT_FRAMES; i++) renderHeldShadows(g.scene, o.camera, () => built.render());
+					} finally {
+						g.water?.afterRender();
+					}
+				});
+			} finally {
+				linesBack?.();
+				readFrom(g.built);
+				restore();
+				water?.scan();
+			}
+		};
+		const out = await drawnPicture(canvas, draw);
 		return { canvas: out, notShown: get(cinematicState).notShown ?? '' };
 	} finally {
 		built?.dispose();

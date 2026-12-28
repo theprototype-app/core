@@ -14,3 +14,26 @@ export function guardReleaseCapture(el) {
 	const release = el.releasePointerCapture.bind(el);
 	el.releasePointerCapture = (/** @type {number} */ id) => void (el.hasPointerCapture(id) && release(id));
 }
+
+// The other half: OrbitControls captures on pointerdown with no guard of its own (the note at the mount in
+// Scene.svelte). It calls the PROTOTYPE method at call time rather than a captured copy, so nothing else on the
+// element is shadowed for good.
+/** @param {any} el the element OrbitControls listens on @returns {() => void} removes the guard */
+export function guardSetCapture(el) {
+	if (!el || typeof el.setPointerCapture !== 'function' || el.__captureGuarded) return () => {};
+	el.__captureGuarded = true;
+	el.setPointerCapture = function (/** @type {number} */ pointerId) {
+		if (this.ownerDocument?.pointerLockElement) return; // the lock already owns the pointer
+		// 63 PG1: a framed export's first click requests the lock and presses in the same moment;
+		// the lock is not granted yet and Chromium still refuses the capture (a page error there)
+		try {
+			return Element.prototype.setPointerCapture.call(this, pointerId);
+		} catch (/** @type {any} */ e) {
+			if (e?.name !== 'InvalidStateError') throw e;
+		}
+	};
+	return () => {
+		delete el.setPointerCapture;
+		delete el.__captureGuarded;
+	};
+}

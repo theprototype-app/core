@@ -57,7 +57,7 @@ const STAND_IN_COLOR = { water: 0x2f6f8f, fluid: 0x3a7fa8, particles: 0xd8dde6, 
 let live = null;
 /** @type {Promise<any> | null} */
 let busy = null;
-const log = { switches: /** @type {any[]} */ ([]), errors: /** @type {any[]} */ ([]), frames: /** @type {number[]} */ ([]) };
+const log = { switches: /** @type {any[]} */ ([]), errors: /** @type {any[]} */ ([]), frames: /** @type {number[]} */ ([]), hands: /** @type {any[]} */ ([]) };
 
 const now = () => performance.now();
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
@@ -661,11 +661,54 @@ function retire(g, old) {
 	g.old.add(old);
 	const look = () => {
 		if (!g.old.has(old)) return;
-		if (live === g && now() < until && (fine.making > 0 || g.lines?.preparing())) return void setTimeout(look, 200);
+		if (live === g && now() < until && (fine.making > 0 || g.compiling || g.lines?.preparing())) return void setTimeout(look, 200);
 		g.old.delete(old);
 		old.dispose();
 	};
 	look();
+}
+
+/** Heads that got their first colour by hand (hairCover.js handJob): the programs of the head, its ribbons and its lines are made beside the
+ * drawing, one after the other, and all are taken over between two pictures. A head keeps them when its colours go. @param {any} g */
+function colourHeads(g) {
+	const busy = g.compiling || g.rebuilding || fine.making > 0 || g.lines?.preparing();
+	const now1 = plain || filming(); // a film shows every picture: none without the colour
+	if ((busy && !now1) || g.failing || g.redo) return;
+	const { built } = g;
+	const jobs = [...(g.fx?.handJobs((/** @type {any} */ o) => built.prepare(o, g.scene)) ?? []), ...(g.lines?.handJobs(built.camera, g.scene) ?? [])];
+	if (!jobs.length) return;
+	let over = false;
+	const put = () => {
+		if (over || live !== g) return;
+		over = true;
+		// made for a picture that is no more, or water came: once more, but nobody waits for ever
+		if (!now1 && (g.built !== built || g.rebuilding || jobs.some((j) => j.stale())) && (g.handTries = (g.handTries ?? 0) + 1) < 3) return;
+		g.handTries = 0;
+		for (const j of jobs) {
+			// its shadow is the same with colours: three made it once more for every new version of a material
+			const shadow = g.r._cacheShadowNodes?.get(j.material);
+			const same = shadow?.version === j.material.version;
+			j.put();
+			if (same) shadow.version = j.material.version;
+		}
+		log.hands.push({ at: Math.round(now()), jobs: jobs.length });
+	};
+	if (now1) return put();
+	const limit = setTimeout(put, 8000);
+	const made = (async () => {
+		for (const j of jobs) {
+			await new Promise((r) => setTimeout(r)); // never in a picture
+			if (live !== g) return;
+			await j.prepare().catch((/** @type {any} */ e) => void log.errors.push({ at: Math.round(now()), hand: String(e?.message ?? e).slice(0, 300) })); // the next picture makes it
+		}
+	})().then(() => {
+		clearTimeout(limit);
+		if (g.compiling === made) g.compiling = null;
+		put();
+		if (live !== g) for (const j of jobs) j.drop();
+		else setTimeout(() => jobs.forEach((j) => j.drop()), 3000); // the pictures have taken them over by then
+	});
+	g.compiling = made; // leaving the view waits for it, a new light and a new pipeline's old one too
 }
 
 /** a new pipeline beside the old one (the old keeps drawing until the new one is ready) */
@@ -720,6 +763,7 @@ function draw(_delta) {
 	// the first hair (or baked light) came, or the last went: the picture is put together with its mask, or without. Left out, the screen's shade lay on the hair's own: spikes were pale and flat
 	if (g.built.baked !== bakedNow() && !g.rebuilding) void rebuild();
 	g.relief?.scan();
+	colourHeads(g);
 	try {
 		g.water?.scan();
 		// water added to (or the last of it removed from) the scene: the pipeline with (or without) the water pass
@@ -926,6 +970,13 @@ export function requalify() {
 export async function viewStill(plan) {
 	const g = live;
 	if (!g?.built) return null;
+	// a colour by hand from a moment ago belongs in it
+	for (let i = 0; i < 3 && live === g; i++) {
+		colourHeads(g);
+		if (!g.compiling) break;
+		await g.compiling;
+	}
+	if (live !== g) return null;
 	const { r, glCanvas } = g;
 	const pr = r.getPixelRatio();
 	const b = glCanvas.getBoundingClientRect();
@@ -1022,6 +1073,8 @@ export function cinematicDebug(reset = false) {
 		frames: { n: f.length, median: quantile(f, 0.5), p95: quantile(f, 0.95) },
 		switches: log.switches.slice(-40),
 		errors: log.errors.slice(-60),
+		/** when heads took over their programs that read colours by hand */
+		hands: log.hands.slice(-20),
 		memory: live ? { ...live.r.info.memory } : null,
 		labels: live?.labels ? live.labels.stats() : null,
 		fx: live?.fx ? live.fx.stats() : null,

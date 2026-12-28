@@ -12,8 +12,9 @@ const CURL_DEPTH = 1;
 
 /** @param {{ W: any, T: any }} o three/webgpu, three/tsl @param {Record<string, { value: any }>} u hairStrands.js uniforms
  * @param {boolean} [lines] for hairLines.js: the middle of each hair and its true width, not a ribbon a pixel wide
+ * @param {boolean} [colours] the program that reads colours by hand (hairMapShader.js wantsHand)
  * @returns {{ positionNode: any, normalNode: any, colorNode: any, roughnessNode: any, metalnessNode: any, aoNode: any, receivedShadowPositionNode: any, setupLightingModel: () => any, wide?: any }} */
-export function strandNodes({ W, T }, u, lines = false) {
+export function strandNodes({ W, T }, u, lines = false, colours = false) {
 	const {
 		Fn, uniform, attribute, textureLoad, varying, select, int, ivec2, float, vec2, vec3, mat3, mix, clamp, pow, exp, sin, cos, sqrt, abs, atan, dot, max, min,
 		smoothstep, step, log, floor, vec4, texture3D, normalView, fract, cross, length, normalize, positionGeometry, cameraPosition, cameraViewMatrix, instanceIndex, materialColor
@@ -91,9 +92,10 @@ export function strandNodes({ W, T }, u, lines = false) {
 	const lights = u.hsLight.value.map((/** @type {any} */ v) => uniform(v));
 	const place4 = varying(vec4(0), 'vHairP'), place = place4.xyz;
 	// colours by hand (hairMapShader.js): worked out where a hair's root is, a corner at a time
-	const hand = vec4(tangent4.w, outward4.w, sizes.w, place4.w);
+	// Only in the programs of heads that have some (`colours`): asked by a number, every head paid for it
+	const hand = colours ? vec4(tangent4.w, outward4.w, sizes.w, place4.w) : null;
 	const [handAt, handOf] = [u.hsMapAt, u.hsMapOf].map((x) => uniform(x.value));
-	const ownColor = vec4(materialColor.rgb.mul(float(1).sub(hand.w)).add(hand.xyz), 1);
+	const ownColor = vec4(hand ? materialColor.rgb.mul(float(1).sub(hand.w)).add(hand.xyz) : materialColor.rgb, 1);
 	/** hairs from here toward a direction in the eye's space @param {any} d */
 	const turned = (d) => countTurn.mul(vec4(d, 0).mul(cameraViewMatrix).xyz).toVar();
 	/** @param {any} g */
@@ -374,18 +376,20 @@ export function strandNodes({ W, T }, u, lines = false) {
 		const over1 = dot(way1.mul(way1), mix(waysDown.xyz, waysUp.xyz, step(0, way1)));
 		under.mulAssign(float(1).sub(min(deep, 1).mul(smoothstep(mix(0.42, 0.3, dark), mix(0.9, 0.75, dark), inward)).mul(smoothstep(0.3, 3, over1).mul(0.55).add(0.35))).max(0.05));
 		under.assign(max(under, stray.mul(smoothstep(0.3, 0.7, t)).mul(0.75)));
-		const byHand = vec4(0).toVar();
-		T.If(handAt.x.greaterThan(0.5), () => {
-			// hsHand: each hair has its own depth of colour, on short hair much more so
-			const brief = float(1).sub(smoothstep(0.4, 0.75, long.abs()));
-			const alongIt = clamp(shown.add(fract(rand.z.mul(5.3).add(rand.y.mul(2.9))).sub(0.5).mul(shown.mul(float(1).sub(shown)).mul(0.6).add(brief.mul(shown).mul(0.5)))), 0, 1).toVar();
-			byHand.assign(handNodes(T, u.hsMap, handOf.mul(vec4(cell(int(0), row(guide.x)).add(M.mul(root.add(select(fine, vec3(0), lock)))), 1)).xyz, select(fine.and(root4.w.lessThanEqual(0)), alongIt.mul(0.3), alongIt), handAt.z));
-			// hairMapShader.js hsHand: where it is thin some hairs take more of it, and cool colours differ more from hair to hair
-			byHand.mulAssign(float(1).sub(byHand.w).mul(fract(rand.x.mul(7.7).add(rand.z.mul(3.1))).sub(0.5)).mul(min(1, byHand.w.mul(4))).mul(1.4).add(1));
-			const most = max(byHand.y, byHand.z).toVar(), cool = clamp(most.sub(byHand.x).div(max(most, 1e-4)), 0, 1);
-			byHand.assign(vec4(byHand.xyz.mul(mix(float(1), T.exp2(rand.x.sub(0.5).mul(1.1).add(rand.y.sub(0.5).mul(0.9)).sub(0.35)), cool)), byHand.w));
-		});
-		for (const [to, k] of [[tangent4, 'x'], [outward4, 'y'], [sizes, 'z'], [place4, 'w']]) to.w.assign(byHand[k]);
+		if (colours) {
+			const byHand = vec4(0).toVar();
+			T.If(handAt.x.greaterThan(0.5), () => {
+				// hsHand: each hair has its own depth of colour, on short hair much more so
+				const brief = float(1).sub(smoothstep(0.4, 0.75, long.abs()));
+				const alongIt = clamp(shown.add(fract(rand.z.mul(5.3).add(rand.y.mul(2.9))).sub(0.5).mul(shown.mul(float(1).sub(shown)).mul(0.6).add(brief.mul(shown).mul(0.5)))), 0, 1).toVar();
+				byHand.assign(handNodes(T, u.hsMap, handOf.mul(vec4(cell(int(0), row(guide.x)).add(M.mul(root.add(select(fine, vec3(0), lock)))), 1)).xyz, select(fine.and(root4.w.lessThanEqual(0)), alongIt.mul(0.3), alongIt), handAt.z));
+				// hairMapShader.js hsHand: where it is thin some hairs take more of it, and cool colours differ more from hair to hair
+				byHand.mulAssign(float(1).sub(byHand.w).mul(fract(rand.x.mul(7.7).add(rand.z.mul(3.1))).sub(0.5)).mul(min(1, byHand.w.mul(4))).mul(1.4).add(1));
+				const most = max(byHand.y, byHand.z).toVar(), cool = clamp(most.sub(byHand.x).div(max(most, 1e-4)), 0, 1);
+				byHand.assign(vec4(byHand.xyz.mul(mix(float(1), T.exp2(rand.x.sub(0.5).mul(1.1).add(rand.y.sub(0.5).mul(0.9)).sub(0.35)), cool)), byHand.w));
+			});
+			for (const [to, k] of [[tangent4, 'x'], [outward4, 'y'], [sizes, 'z'], [place4, 'w']]) to.w.assign(byHand[k]);
+		}
 		place.assign(p);
 		p.addAssign(up.mul(width).mul(0.55).mul(float(1).sub(smoothstep(0.1, 0.4, t).mul(float(1).sub(stubble))))); // not half under the skin
 		p.addAssign(normalize(p.sub(round.xyz).add(up.mul(1e-4))).mul(tall).mul(0.007).mul(crops).mul(smoothstep(0, select(fine, 0.5, 0.15), t))); // hairShader.js: on the skin, not half in it
@@ -644,6 +648,42 @@ export function softShadows(W, T) {
 	proto.softHair = true;
 }
 
+/** A head's first colour by hand: its programs that read colours are made beside the drawing (cinematicView.js), and it is drawn without
+ * them for that long. They are made for a stand-in: the same object with the same material but for what `over` says, so three finds them under the same key
+ * when the head itself takes that over. @param {any} object @param {any} m its material @param {() => Record<string, any>} over
+ * @param {{ here: () => boolean, put: () => void, make: (o: any) => Promise<any> }} o is it still the same head; it has them now; how they are made */
+export function handJob(object, m, over, { here, put, make }) {
+	/** @type {any} */
+	let twin = null;
+	let version = -1;
+	return {
+		material: m,
+		prepare() {
+			if (!here()) return Promise.resolve();
+			version = m.version;
+			twin = Object.assign(new m.constructor(), m, over());
+			delete twin._listeners; // (its own: it is thrown away alone)
+			const o = Object.create(object);
+			// no hair for hairInOnePiece (cinematicView.js): nobody waits for it, so it is made between the pictures, a little at a time
+			Object.assign(o, { material: twin, children: [], frustumCulled: false, visible: true, strandUniforms: null, onBeforeRender() {}, onAfterRender() {} });
+			return make(o);
+		},
+		/** what was made does not fit any more: water came meanwhile */
+		stale: () => here() && version >= 0 && version !== m.version,
+		put() {
+			if (!here()) return;
+			Object.assign(m, over());
+			m.needsUpdate = true;
+			put();
+		},
+		/** once a picture has taken the programs over */
+		drop() {
+			twin?.dispose();
+			object.giveBack?.(); // gone meanwhile (hairStrands.js): what this put on the card for it since
+		}
+	};
+}
+
 /** hmRead and hmLit in hairMapShader.js: the colour by hand at a place of the scalp and that far along a hair, times how much of it there is
  * @param {any} T three/tsl @param {{ value: any }} map @param {any} q the way out from the middle of the head @param {any} t @param {any} wet */
 function handNodes(T, map, q, t, wet) {
@@ -685,7 +725,7 @@ export function scalpLook(T, u, napeMap, handMap = null) {
 					c.mulAssign(float(1).sub(c.w).mul(min(1, c.w.mul(4))).mul(streak).add(1));
 					c.assign(vec4(c.xyz.mul(T.exp2(streak.mul(0.35).sub(0.15))), c.w));
 				});
-				T.If(c.w.greaterThan(0), () => own4.assign(vec4(select(own4.w.greaterThan(0.5), own4.xyz, materialColor.rgb).mul(float(1).sub(c.w)).add(c.xyz), 1)));
+				T.If(c.w.greaterThan(0), () => void own4.assign(vec4(select(own4.w.greaterThan(0.5), own4.xyz, materialColor.rgb).mul(float(1).sub(c.w)).add(c.xyz), 1)));
 			});
 		const front = clamp(at.z.div(cap.z).mul(1.4), 0, 1);
 		const round = atan(at.x, at.z);

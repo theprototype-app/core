@@ -157,7 +157,7 @@ async function look(opts, plan, group, shared) {
 	const warned = warning ? { warning } : {};
 	const facts = { views: plan.views.map((/** @type {any} */ v) => v.name), rows: plan.shadings, width: grid.width, height: grid.height };
 	if (!plan.blind) {
-		shotSheet({ look: { ...facts, of: plan.uuids.length ? plan.uuids.map((/** @type {string} */ u) => String(group.getObjectByProperty('uuid', u)?.name ?? '')) : 'the scene', hold }, ...warned });
+		shotSheet({ look: { ...facts, of: plan.uuids.length ? plan.uuids.map((/** @type {string} */ u) => String(group.getObjectByProperty('uuid', u)?.name ?? '')) : 'the scene', hold, ...warned } });
 		return url;
 	}
 	const code = Array.from({ length: 6 }, () => 'abcdefghjkmnpqrstuvwxyz23456789'[Math.floor(random() * 31)]).join('');
@@ -166,7 +166,7 @@ async function look(opts, plan, group, shared) {
 		blocks.map(([uuid], n) => ({ label: String.fromCharCode(65 + n), uuid, name: String(group.getObjectByProperty('uuid', uuid)?.name ?? '') }))
 	);
 	for (const old of blinds.keys()) if (blinds.size > BLINDS) blinds.delete(old);
-	shotSheet({ look: { ...facts, blind: blocks.map((_, n) => String.fromCharCode(65 + n)), code, next: 'judge first, then screenshot {look: {reveal: "' + code + '"}} says which is which' }, ...warned });
+	shotSheet({ look: { ...facts, blind: blocks.map((_, n) => String.fromCharCode(65 + n)), code, next: 'judge first, then screenshot {look: {reveal: "' + code + '"}} says which is which', ...warned } });
 	return url;
 }
 
@@ -231,6 +231,6 @@ async function strip(opts, plan, group, shared) {
 	if (!urls.length) throw new Error('the strip is too heavy to send: fewer frames, or a smaller size');
 	const notes = stripNotes(changed, times, plan);
 	const warning = flatWarning(flat, pictures.length);
-	shotSheet({ strip: { times, changed, ...(camera ? { camera, fov: SHEET_FOV } : {}), ...(notes.length ? { note: notes.join('; ') } : {}) }, ...(warning ? { warning } : {}) }, plan.list ? urls : null);
+	shotSheet({ strip: { times, changed, ...(camera ? { camera, fov: SHEET_FOV } : {}), ...(notes.length ? { note: notes.join('; ') } : {}), ...(warning ? { warning } : {}) } }, plan.list ? urls : null);
 	return urls[0];
 }

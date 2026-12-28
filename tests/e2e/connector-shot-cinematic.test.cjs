@@ -137,6 +137,34 @@ h.run(async () => {
 		console.log('\n=== 4. Cinematic off again ===');
 		await cinematic(false);
 		await shot('after-current', { view: 'current' });
+
+		console.log('\n=== 4b. a sheet of one colour says so ===');
+		await page.evaluate((u) => {
+			const s = window.__tp.test.v1;
+			const read = (st) => { let v; st.subscribe((x) => (v = x))(); return v; };
+			const [scene, o] = [read(s.globalScene), read(s.objectsGroup).getObjectByProperty('uuid', u)];
+			const c = o.material.color.clone();
+			window.__flat = [scene.background, c];
+			scene.background = c.clone().setRGB(0, 0, 0);
+			o.material.color.setRGB(0, 0, 0);
+			o.material.roughness = 1;
+			o.visible = true;
+			scene.traverse((n) => n.isLight && ((n.__was = n.intensity), (n.intensity = 0)));
+		}, uuid);
+		const said = async (args) => JSON.stringify((await call('screenshot', args))?.result, (k, v) => (typeof v === 'string' && v.length > 600 ? '' : v));
+		for (const [name, args] of Object.entries({ look: { look: { grey: false }, uuid }, strip: { strip: { frames: 2, seconds: 0.2 }, uuid } })) {
+			const text = String(await said(args));
+			h.check(/one colour although/.test(text), `${name}: the answer warns (${text.slice(0, 400)})`);
+		}
+		await page.evaluate((u) => {
+			const s = window.__tp.test.v1;
+			const read = (st) => { let v; st.subscribe((x) => (v = x))(); return v; };
+			const scene = read(s.globalScene);
+			read(s.objectsGroup).getObjectByProperty('uuid', u).material.color.copy(window.__flat[1]);
+			scene.background = window.__flat[0];
+			scene.traverse((n) => n.isLight && (n.intensity = n.__was));
+		}, uuid);
+		h.check(!/one colour although/.test(String(await said({ look: { grey: false }, uuid }))), 'a look with colours does not');
 	}
 
 	/** two pictures: diff = share of pixels that differ clearly, mean = the mean difference; and a's shares of red and blue */

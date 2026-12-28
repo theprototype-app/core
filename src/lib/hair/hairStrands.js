@@ -627,7 +627,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hsGrey: { value: 0 },
 		// colours by hand (hairMapShader.js): the same for the scalp, which is told them (shade)
 		hsMap: { value: NO_MAP },
-		hsMapAt: { value: new THREE.Vector3(0, 0, 1) },
+		hsMapAt: { value: new THREE.Vector3(0, 0, 1), has: !!hair.map },
 		hsMapOf: { value: new THREE.Matrix4() }
 	};
 	const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.5 });
@@ -722,6 +722,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			on.hrMapAt.value.z = dry1 > 1e-4 ? light(inWater(q1, u.hsWet.value, isShort(), q1)) / dry1 : 1;
 			u.hsMap.value = on.hrMap.value;
 			u.hsMapAt.value.copy(on.hrMapAt.value);
+			u.hsMapAt.has = !!on.hrMapAt.has;
 			waysOf(on, on.hrMapAt.value.y, handsOf);
 			onHead();
 		}

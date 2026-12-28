@@ -8,6 +8,8 @@
 // The ribbons stay for the shadow, for heads past MOST_HEADS, and wherever this cannot run.
 
 import { compileAsync } from '../render/compile.js';
+import { handJob, withHand } from './hairCover.js';
+import { wantsHand } from '../hair/hairMapShader.js';
 import { sentAt } from '../hair/strandsCore.js';
 /** the points of the hairs are on a layer no camera of the app draws */
 export const LINES_LAYER = 25;
@@ -388,8 +390,12 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 		const cell = T.int(T.instanceIndex).mul(points).add(T.int(T.positionGeometry.y.add(0.5)));
 		mat.vertexNode = T.vec4(T.float(cell.mod(ATLAS)).add(0.5).div(ATLAS / 2).sub(1), T.float(1).sub(T.float(cell.div(ATLAS)).add(0.5).div(tall / 2)), 0, 1);
 		mat.mrtNode = T.mrt({ output: T.output, place: T.vec4(T.positionWorld, wide) });
-		const key = mat.customProgramCacheKey.bind(mat);
-		mat.customProgramCacheKey = () => key() + '|lines' + nodes.positionNode.id; // each head reads its own guides
+		// each head reads its own guides. Named once: three makes the outputs (mrtNode) anew at each build, and their name with them: what was made for them beside the drawing was not found
+		const name = mat.customProgramCacheKey() + '|lines' + nodes.positionNode.id;
+		const named = (mat.customProgramCacheKey = () => name);
+		const over = (/** @type {any} */ m) => void withHand(m, named);
+		const hand = wantsHand(coat.strandUniforms.hsMapAt);
+		if (hand) over(mat);
 		const dots = new W.Points(g, mat);
 		dots.name = 'hair-points';
 		dots.userData.local = dots.userData.localOnly = true;
@@ -403,7 +409,7 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 		[atlas.textures[0].type, atlas.textures[1].type] = [W.HalfFloatType, W.FloatType];
 		scene.add(dots);
 		coat.linesComing = true; // (hairStrands.js: hair that takes another's place waits for them)
-		heads.set(coat, { ready: false, dots, mat, atlas, points, strands, numbers: device.createBuffer({ size: WORDS * 4, usage: 0x40 | 0x8 }) }); // UNIFORM | COPY_DST
+		heads.set(coat, { hand, over, ready: false, dots, mat, atlas, points, strands, numbers: device.createBuffer({ size: WORDS * 4, usage: 0x40 | 0x8 }) }); // UNIFORM | COPY_DST
 		return true;
 	}
 
@@ -498,6 +504,36 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 			all.push(compileAsync(renderer, head.dots, camera, lit, start).finally(done));
 		}
 		return all.length ? Promise.all(all) : null;
+	}
+
+	const wantsColour = (/** @type {any} */ coat, /** @type {any} */ h) => !h.hand && coat.parent === scene && wantsHand(coat.strandUniforms.hsMapAt);
+	/** the heads whose first colour by hand came (hairCover.js handJob) @param {any} camera @param {any} lit the scene */
+	function handJobs(camera, lit) {
+		if (failed || gone || !programs) return [];
+		return [...heads].filter(([coat, h]) => h.ready && wantsColour(coat, h)).map(([coat, head]) =>
+			handJob(head.dots, head.mat, head.over, {
+				here: () => heads.get(coat) === head && !head.hand,
+				put: () => void (head.hand = true),
+				make(o) {
+					const back = forAtlas(camera);
+					head.again = (head.again ?? 0) + 1; // (its atlas stays for that long)
+					const done = () => {
+						if (!--head.again && !heads.has(coat)) head.leave?.();
+					};
+					/** @type {Promise<any>} */
+					let made;
+					try {
+						renderer.setRenderTarget(head.atlas);
+						made = compileAsync(renderer, o, camera, lit);
+					} catch (e) {
+						made = Promise.reject(e);
+					} finally {
+						back();
+					}
+					return made.finally(done);
+				}
+			})
+		);
 	}
 
 	/** which heads and lights there are, before each picture */
@@ -611,12 +647,14 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 
 	/** the renderer as the atlases are drawn with, and the way back @param {any} camera */
 	function forAtlas(camera) {
-		const was = { target: renderer.getRenderTarget(), mrt: renderer.getMRT(), clear: renderer.autoClear, bg: scene.background, layers: camera.layers.mask };
+		const was = { target: renderer.getRenderTarget(), mrt: renderer.getMRT(), clear: renderer.autoClear, bg: scene.background, layers: camera.layers.mask, depth: renderer.depth };
 		camera.layers.set(LINES_LAYER);
 		scene.background = null;
 		renderer.setMRT(null);
 		renderer.autoClear = true;
+		renderer.depth = false; // an atlas has none: three asks its target when it draws, but this when it prepares, and every program was made a second time, in a picture
 		return () => {
+			renderer.depth = was.depth;
 			camera.layers.mask = was.layers;
 			scene.background = was.bg;
 			renderer.setRenderTarget(was.target);
@@ -681,6 +719,9 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 		scan,
 		prepare,
 		prepareLights,
+		handJobs,
+		/** such a head is not drawn with its colours yet */
+		handsWait: () => !failed && !gone && !!programs && [...heads].some(([coat, h]) => h.asked && wantsColour(coat, h)),
 		preparing: () => [...heads.values()].some((h) => (h.asked && !h.ready) || h.again),
 		/** a picture without lines comes next (the Basic step) */
 		rest: () => void (device && !gone && rest()),

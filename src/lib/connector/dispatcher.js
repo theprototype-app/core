@@ -457,7 +457,7 @@ export function createDispatcher(deps) {
 		if (!url) return fail('failed', fresh?.error ?? 'No frame: the person is in VR, or the 3D view is not ready.');
 		// hidden while it rendered: nothing leaves the tab
 		if (!deps.visible()) return fail('hidden', 'Your theprototype tab went to the background.');
-		const camOf = (/** @type {any} */ f) => ({ position: f.position, target: f.target, fov: f.fov, zoom: f.zoom, view: f.view, subject: f.subject, ...(f.projection ? { projection: f.projection, orthoHeight: f.orthoHeight } : {}), ...(f.shading ? { shading: f.shading } : {}), ...(f.only ? { only: f.only } : {}), ...(f.lights ? { lights: f.lights } : {}) });
+		const camOf = (/** @type {any} */ f) => ({ position: f.position, target: f.target, fov: f.fov, zoom: f.zoom, view: f.view, subject: f.subject, ...(f.projection ? { projection: f.projection, orthoHeight: f.orthoHeight } : {}), ...(f.shading ? { shading: f.shading } : {}), ...(f.only ? { only: f.only } : {}), ...(f.drawnIn ? { drawnIn: f.drawnIn } : {}), ...(f.warning ? { warning: f.warning } : {}), ...(f.lights ? { lights: f.lights } : {}) });
 		// 110 (110-data-eyes-2): words = the frame as rows, no picture leaves the tab
 		if (fresh?.words) return { result: { words: fresh.words, camera: camOf(fresh), ...(fresh.frame ? { frame: fresh.frame } : {}), ...(fresh.compare ? { compare: fresh.compare } : {}), ...(fresh.dims ? { dims: fresh.dims } : {}), ...(fresh.selection ? { selection: fresh.selection } : {}) } };
 		const shot = await deps.encodeShot(url);

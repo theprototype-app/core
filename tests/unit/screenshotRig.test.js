@@ -66,6 +66,36 @@ describe('96 R4 screenshot rig overlay', () => {
 		expect(mesh.material).toBe(own);
 	});
 
+	it('weights: painted without shader text, on a copy of the shape; the shape itself and its buffers stay', () => {
+		const { root, mesh, own } = skinned();
+		const shape = mesh.geometry;
+		const uv = new THREE.Float32BufferAttribute(new Float32Array(10), 2);
+		shape.setAttribute('uv', uv);
+		let freed = 0;
+		shape.addEventListener('dispose', () => freed++);
+		const scene = new THREE.Scene();
+		scene.add(root);
+		const r = /** @type {any} */ (addRigOverlay(scene, [root], { weights: 'LeftFoot' }));
+		const heat = /** @type {any} */ (mesh.material);
+		const painted = mesh.geometry;
+		expect(Object.hasOwn(heat, 'onBeforeCompile')).toBe(false); // the Cinematic view's renderer never runs it
+		expect(painted).not.toBe(shape);
+		for (const k of ['position', 'skinIndex', 'skinWeight']) {
+			expect(painted.attributes[k]).not.toBe(shape.attributes[k]); // disposing it would free the mesh's own buffer
+			expect([...painted.attributes[k].array]).toEqual([...shape.attributes[k].array]);
+		}
+		/** @param {number} v */
+		const colour = (v) => [...heat.map.image.data.slice(Math.floor(painted.attributes.uv.getX(v) * 256) * 4).slice(0, 3)];
+		expect(colour(0)).toEqual([0, 0, 128]); // blue: not at all
+		expect(colour(2)).toEqual([128, 0, 0]); // red: all the way
+		expect(colour(4)[1]).toBe(255); // green: half
+		let gone = 0;
+		painted.addEventListener('dispose', () => gone++);
+		heat.map.addEventListener('dispose', () => gone++);
+		r.restore();
+		expect([mesh.material, mesh.geometry, shape.attributes.uv, gone, freed]).toEqual([own, shape, uv, 2, 0]);
+	});
+
 	it('an unknown bone refuses and changes nothing', () => {
 		const { root, mesh, own } = skinned();
 		const scene = new THREE.Scene();

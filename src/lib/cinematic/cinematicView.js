@@ -18,7 +18,7 @@
 // and the switch is disabled for the rest of the session with the reason.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { fine, setViewOwner, flushHeldDisposals, viewSelection } from '../render/view.js';
+import { fine, setViewOwner, flushHeldDisposals, viewSelection, mainContextReleased } from '../render/view.js';
 import { loading } from '../sceneLoader';
 import { releaseMainContext, rememberArrays, restoreMainContext, stopCompile } from './mainContext.js';
 import { keepTrue } from './keepTrue.js';
@@ -29,6 +29,7 @@ import { captureEnvironment, useCopies, restoreEnvironment } from './envHandover
 import { buildPipeline, bakedMrt } from './pipeline.js';
 import { createHairLines } from './hairLines.js';
 import { strandNodes } from './hairCover.js';
+import { drawnPicture } from '../render/readCanvas.js';
 import { keepLastPicture, dropLastPicture, lastPicture } from './lastPicture.js';
 import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, OPENING_MS, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError } from './cinematicCore.js';
 import { HEIGHT_FOG } from '../fogModes.js';
@@ -1022,6 +1023,109 @@ export async function viewStill(plan) {
 			g.camera.aspect = b.width / Math.max(1, b.height);
 			g.camera.updateProjectionMatrix();
 		}
+	}
+}
+
+/** pictures the smoothing over frames needs before edges are clean */
+const SHOT_FRAMES = 8;
+/** how long a screenshot waits for the view to finish switching on or off */
+const SHOT_PATIENCE_MS = 30000;
+/** @type {Promise<any>} one screenshot at a time */
+let shots = Promise.resolve();
+
+/**
+ * A screenshot (agent/screenshot.js) while this view is on. The WebGL context is given away then, so nothing the standard
+ * renderer draws can be read: every pixel came back 0. The picture is drawn by THIS renderer from the shot's own camera, onto a
+ * canvas of its own through a pipeline of its own (the lightest quality), so the person's canvas, size and picture stay.
+ * @param {{ camera: any, width: number, height: number, exposure?: number, plain?: boolean, hide: () => () => void }} o
+ *   `hide` sets the scene up for the picture: called around the synchronous drawing only. `plain` = the shot brings its own
+ *   light or material, so nothing is prepared for the scene's
+ * @returns {Promise<{ canvas: HTMLCanvasElement, notShown: string } | null>} `notShown` = the chip's words: what this view draws as a plain stand-in. null = the view went off meanwhile and the standard renderer draws again
+ */
+export function viewShot(o) {
+	const mine = shots.then(() => shotOf(o));
+	shots = mine.catch(() => {});
+	return mine;
+}
+
+/** @param {Parameters<typeof viewShot>[0]} o */
+async function shotOf(o) {
+	await handsReady(); // a colour by hand from a moment ago belongs in it
+	const until = now() + SHOT_PATIENCE_MS;
+	// being switched on or off, or something is being prepared: two preparations at once take each other's target
+	while (mainContextReleased() && (!cinematicOn() || !live.shown || live.compiling)) {
+		if (now() > until) throw new Error('No picture: the Cinematic view is still being switched on or off in this tab. Try again in a moment.');
+		await new Promise((r) => setTimeout(r, 50));
+	}
+	if (!mainContextReleased()) return null;
+	const g = live;
+	const { W, T, r } = g;
+	const quality = 'basic';
+	const water = g.water && g.water.count > 0 ? g.water : null;
+	/** the water and the particles read the scene picture of the pipeline that draws them @param {any} b */
+	const readFrom = (b) => {
+		const p = b?.nodes?.scenePass;
+		if (!p) return;
+		if (b.withWater || b.nodes.waterPass) g.water?.setSceneTextures(p.getTexture('output'), p.getTexture('depth'));
+		g.fx?.setSceneDepth(p.getTexture('depth'));
+	};
+	const canvas = document.createElement('canvas');
+	const target = new W.CanvasTarget(canvas);
+	target.setSize(o.width, o.height, false);
+	/** draw onto the shot's canvas, then hand the renderer back as it was @template X @param {() => X} f @returns {X} */
+	const onOwnCanvas = (f) => {
+		const was = { canvas: r.getCanvasTarget(), target: r.getRenderTarget(), mrt: r.getMRT(), exposure: r.toneMappingExposure };
+		r.setCanvasTarget(target);
+		r.setRenderTarget(null);
+		r.setMRT(null);
+		try {
+			return f();
+		} finally {
+			r.setCanvasTarget(was.canvas);
+			r.setRenderTarget(was.target);
+			r.setMRT(was.mrt);
+			r.toneMappingExposure = was.exposure;
+		}
+	};
+	/** @type {any} */
+	let built = null;
+	try {
+		built = await buildPipeline({ W, T, renderer: r, scene: g.scene, camera: o.camera, quality, baked: bakedNow(), fx: g.fx, water });
+		readFrom(g.built); // before the view's next picture
+		if (!o.plain && live === g && !g.compiling) {
+			const made = onOwnCanvas(() => built.prepare(g.scene)).catch(() => {}); // what could not be prepared is made by the picture
+			g.compiling = made; // leaving the view waits for it
+			await made;
+			if (g.compiling === made) g.compiling = null;
+		}
+		const draw = () => {
+			if (live !== g || g.failing || !g.built) throw new Error('No picture: the Cinematic view was switched while it was drawn. Try again.');
+			const restore = o.hide();
+			const linesBack = g.lines?.aside();
+			try {
+				water?.scan(o.camera); // under water or over it: the shot's camera, wherever the person is
+				readFrom(built);
+				onOwnCanvas(() => {
+					if (o.exposure !== undefined) r.toneMappingExposure = o.exposure;
+					g.water?.beforeRender();
+					try {
+						for (let i = 0; i < SHOT_FRAMES; i++) renderHeldShadows(g.scene, o.camera, () => built.render());
+					} finally {
+						g.water?.afterRender();
+					}
+				});
+			} finally {
+				linesBack?.();
+				readFrom(g.built);
+				restore();
+				water?.scan();
+			}
+		};
+		const out = await drawnPicture(canvas, draw);
+		return { canvas: out, notShown: get(cinematicState).notShown ?? '' };
+	} finally {
+		built?.dispose();
+		target.dispose();
 	}
 }
 

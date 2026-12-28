@@ -1,0 +1,284 @@
+// COVERS AND CAMERA PICTURES, THE CINEMATIC VIEW OFF AND ON, on a real WebGPU adapter. The view gives the WebGL context away while it
+// draws, and every picture the normal renderer made then was empty: saved, sent and shown without an error.
+//   callers  every place that takes a picture of the scene, view off and view on: not one colour, the red box is in it; the person's
+//            canvas keeps its size. Session, checkpoint, .tpscene, save slot, film shot, export, gallery, cloud, camera object, the
+//            viewport menu, the chat's viewport picture, compare's picture of now
+//   switch   saves started while the view is being switched on and off: every one is stored, and none has an empty picture
+//   light    a cover (export, cloud, camera) taken the moment a light is added has it
+//   APP_URL=https://localhost:7291/ e2e-slot ... -- env E2E_GPU=1 node tests/e2e/covers-cinematic.test.cjs   (SHOTS=<dir> keeps the
+//   pictures; ROWS=callers,switch,light = only those parts, each stands on its own: one browser each, side by side)
+const h = require('./helpers.cjs');
+const fs = require('fs');
+const { unzipSync } = require('fflate');
+/** which parts run @param {string} part */
+const has = (part) => !process.env.ROWS || process.env.ROWS.split(',').includes(part);
+const ARGS = [...(process.env.E2E_GPU === '1' ? h.GPU_ARGS : []), ...h.WEBGPU_ARGS];
+
+h.run(async () => {
+	const browser = await h.launch({ args: ARGS });
+	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1000, height: 700 }, acceptDownloads: true }, storage: { debugCinematicSoftware: '1', autoQuality: 'false' } });
+	const { page } = A;
+	const offered = await page.evaluate(() => !!navigator.gpu && window.__tp.test.v1.cinematicState.probeCinematic());
+	if (!offered) h.fixtureMissing('the Cinematic view in this browser: a desk.gpu suite, run it on a slot with a real GPU');
+	await h.webgpuPremise(page);
+	const rest = (ms) => page.waitForTimeout(ms);
+	const eye = await page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		const read = (st) => { let v; st.subscribe((x) => (v = x))(); return v; };
+		s.commandsHandler.sceneCommand('/create box');
+		const o = read(s.selectedObject);
+		o.position.set(0, 1, 0);
+		o.material.color.set('#e01010');
+		o.updateMatrixWorld(true);
+		s.commandsHandler.sceneCommand('/create camera');
+		const c = read(s.selectedObject);
+		c.position.set(0, 1, 4);
+		c.rotation.set(0, 0, 0);
+		c.updateMatrixWorld(true);
+		s.selectedObjects?.set?.([]);
+		s.selectedObject?.set?.(null);
+		const cam = read(s.globalCamera);
+		cam.position.set(3, 3, 5);
+		cam.lookAt(0, 1, 0);
+		cam.updateMatrixWorld(true);
+		return c.uuid;
+	});
+	/** @param {string} url @param {string} [other] how far apart two pictures are (share of pixels) */
+	const facts = (url, other) =>
+		page.evaluate(async ([src, second]) => {
+			const pixels = async (u) => {
+				const i = new Image();
+				i.src = u;
+				await i.decode();
+				const c = document.createElement('canvas');
+				[c.width, c.height] = [i.width, i.height];
+				const x = c.getContext('2d');
+				x.drawImage(i, 0, 0);
+				return { w: i.width, h: i.height, d: x.getImageData(0, 0, i.width, i.height).data };
+			};
+			const { w, h, d } = await pixels(src);
+			const e = second ? (await pixels(second)).d : null;
+			let [lo, hi, red, diff] = [765, 0, 0, 0];
+			for (let k = 0; k < d.length; k += 4) {
+				const s = d[k] + d[k + 1] + d[k + 2];
+				lo = Math.min(lo, s);
+				hi = Math.max(hi, s);
+				if (d[k] > 60 && d[k] > 2 * d[k + 1] && d[k] > 2 * d[k + 2]) red++;
+				if (e && Math.abs(d[k] - e[k]) + Math.abs(d[k + 1] - e[k + 1]) + Math.abs(d[k + 2] - e[k + 2]) > 24) diff++;
+			}
+			return { w, h, spread: hi - lo, red: (400 * red) / d.length, diff: (400 * diff) / d.length };
+		}, [url, other]);
+	/** @param {string} tag @param {string | null | undefined} url */
+	const keep = (tag, url) => {
+		if (!process.env.SHOTS || !url) return;
+		fs.mkdirSync(process.env.SHOTS, { recursive: true });
+		fs.writeFileSync(`${process.env.SHOTS}/${tag.replace(/\W+/g, '-')}.${/^data:image\/(\w+)/.exec(url)?.[1] ?? 'bin'}`, Buffer.from(url.split(',')[1], 'base64'));
+	};
+	const cinematic = async (on) => {
+		await page.evaluate((v) => void window.__tp.test.v1.cinematicState.setCinematic(v), on);
+		await h.eventually(() => page.evaluate(() => { let s; window.__tp.test.v1.cinematicState.cinematicState.subscribe((v) => (s = v))(); return s.mode; }), (m) => m === (on ? 'on' : 'off'), `premise: Cinematic ${on ? 'on' : 'off'}`, 90000);
+		await rest(500);
+	};
+	const png = (buf) => 'data:image/png;base64,' + Buffer.from(buf).toString('base64');
+	/** the file a click or a call downloads @param {() => Promise<any>} act */
+	const download = async (act) => {
+		const [d] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), act()]);
+		return fs.readFileSync(await d.path());
+	};
+	const fromCamera = () => download(() => page.evaluate((u) => void window.__tp.test.v1.cameraObjects.captureThroughCamera(u, 540), eye)).then(png);
+	const fromCloud = () =>
+		page.evaluate(async () => {
+			const blob = await window.__tp.test.v1.cloudPlugin.makeCloudApi().captureThumbnail(480);
+			return blob && new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
+		});
+	const fromExport = async () => {
+		const b64 = await page.evaluate(async () => {
+			const out = await window.__tp.test.v1.exportBuilder.buildExport({ preset: 'static', title: 'Cover', thumbnail: true, startFullscreen: false, showFps: false, quality: 'auto', vrButton: false, useCdnForPacks: false });
+			return new Promise((r) => { const f = new FileReader(); f.onload = () => r(String(f.result).split(',')[1]); f.readAsDataURL(out.blob); });
+		});
+		const file = unzipSync(Buffer.from(b64, 'base64'), { filter: (f) => f.name === 'thumbnail.png' })['thumbnail.png'];
+		return file ? png(file) : null;
+	};
+
+	/** where a picture is taken: each answers a data URL, or null @type {Record<string, (tag: string) => Promise<string | null>>} */
+	const CALLERS = {
+		session: (tag) => page.evaluate(async (n) => (await window.__tp.test.v1.sessions.saveSession(n))?.thumbnail ?? null, tag),
+		checkpoint: (tag) => page.evaluate(async (n) => (await window.__tp.test.v1.checkpoints.saveCheckpoint({ name: n, quiet: true }))?.thumbnail ?? null, tag),
+		'scene file': () =>
+			page.evaluate(async () => {
+				const s = window.__tp.test.v1.sessions;
+				const payload = s.buildSessionPayload('file');
+				await s.exportSessionZip(payload, { assets: false, packs: false, flow: true });
+				return payload.thumbnail ?? null;
+			}),
+		'save slot': async () => {
+			await page.evaluate(async () => {
+				for (const k of Object.keys(localStorage)) if (/:s1$/.test(k)) localStorage.removeItem(k);
+				const s = window.__tp.test.v1;
+				s.gameMenusKit.gameMenus.activeSlot.set(1);
+				const res = await s.levelsCheckpoints.saveProgress();
+				s.gameMenusKit.gameMenus.activeSlot.set(null);
+				if (!res.ok) throw new Error('the slot was not written: ' + JSON.stringify(res));
+			});
+			const read = () => page.evaluate(() => { const k = Object.keys(localStorage).find((x) => /:s1$/.test(x)); return k ? (JSON.parse(localStorage.getItem(k)).slot?.thumb ?? null) : null; });
+			for (let i = 0; i < 40 && !(await read()); i++) await rest(100);
+			return read();
+		},
+		'film shot': async () => {
+			await page.evaluate((u) => window.__tp.test.v1.filmState.openFilm(u), eye);
+			await page.locator('#film-record').click();
+			await rest(1200);
+			await page.locator('#film-record').click();
+			await rest(600);
+			if (await page.locator('#film-done').count()) await page.locator('#film-done').click();
+			await page.locator('#film-shots').click();
+			const img = page.locator('img.film-shot-thumb').last();
+			await img.waitFor({ timeout: 10000 }).catch(() => {});
+			const url = (await img.count()) ? await img.evaluate(async (i) => { const b = await (await fetch(i.src)).blob(); return new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); }); }) : null;
+			await page.evaluate(() => window.__tp.test.v1.filmState.closeFilm());
+			await rest(500);
+			return url;
+		},
+		export: fromExport,
+		gallery: async () => {
+			await page.evaluate(() => window.__tp.test.v1.exportStores.openPublishExport('export'));
+			await page.locator('#publish-export-tab-gallery').click();
+			const img = page.locator('#gallery-thumb');
+			await img.waitFor({ timeout: 10000 }).catch(() => {});
+			const url = (await img.count()) ? await img.evaluate(async (i) => { const b = await (await fetch(i.src)).blob(); return new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); }); }) : null;
+			await page.keyboard.press('Escape');
+			await rest(300);
+			return url;
+		},
+		cloud: fromCloud,
+		'camera object': fromCamera,
+		'viewport menu': async () => {
+			await page.evaluate(() => window.__tp.test.v1.viewportMenu.set({ x: 200, y: 100, point: [0, 0, 0] }));
+			await page.getByText('View', { exact: true }).last().hover();
+			const item = page.getByText('Screenshot', { exact: true }).last();
+			await item.waitFor({ timeout: 5000 });
+			return png(await download(() => item.click()));
+		},
+		'chat viewport': () => page.evaluate(async () => { const r = await window.__tp.test.v1.chatAttach.viewportPicture(); return r.data ? `data:${r.mimeType};base64,${r.data}` : null; }),
+		'compare now': async () => {
+			await page.evaluate(() => window.__tp.test.v1.checkpointsOpen.set(true));
+			await page.locator('#checkpoint-compare').click();
+			await page.locator('.cp-row input[type=checkbox], .cp-row [role=checkbox]').first().click({ timeout: 5000 }).catch(() => {});
+			const img = page.locator('.cp-img-top');
+			await img.waitFor({ timeout: 8000 }).catch(() => {});
+			const url = (await img.count()) ? await img.getAttribute('src') : null;
+			await page.evaluate(() => window.__tp.test.v1.checkpointsOpen.set(false));
+			return url;
+		}
+	};
+
+	if (has('callers')) {
+		for (const on of [false, true]) {
+			const mode = on ? 'view on' : 'view off';
+			console.log(`\n=== every caller, ${mode} ===`);
+			await cinematic(on);
+			const size = () => page.evaluate(() => ['cinematic-canvas'].map((id) => { const c = document.getElementById(id); return c ? c.width + 'x' + c.height : ''; }).join());
+			const before = await size();
+			for (const [name, take] of Object.entries(CALLERS)) {
+				// a changed scene, or a checkpoint has nothing to save
+				await page.evaluate((n) => { const s = window.__tp.test.v1; let g; s.objectsGroup.subscribe((x) => (g = x))(); g.children[0].userData.note = n; }, mode + name);
+				const t0 = Date.now();
+				/** @type {string | null} */ let url = null;
+				let why = 'no picture';
+				try {
+					url = await take(`${mode} ${name}`);
+				} catch (e) {
+					why = String(e?.message ?? e).split('\n')[0].slice(0, 200);
+				}
+				if (!url) {
+					h.check(false, `${mode}: ${name}: a picture came (${why})`);
+					continue;
+				}
+				keep(`${mode} ${name}`, url);
+				const f = await facts(url);
+				h.check(f.spread > 40 && f.red > 0.2, `${mode}: ${name}: the red box is in it (spread ${f.spread}, red ${f.red.toFixed(2)} %, ${f.w}x${f.h}, ${Date.now() - t0} ms)`);
+			}
+			h.check(before === (await size()), `${mode}: the person's canvas keeps its size (${before})`);
+			if (on) {
+				const d = await page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug());
+				h.check(d.on && d.errors.length === 0, `view on: it still draws, no graphics error (${JSON.stringify(d.errors).slice(0, 300)})`);
+			}
+		}
+		await cinematic(false);
+	}
+
+	if (has('switch')) {
+		console.log('\n=== saves while the view is switched on and off ===');
+		for (const on of [true, false, true, false]) {
+			const saves = await page.evaluate(async (v) => {
+				const s = window.__tp.test.v1;
+				const mode = () => { let x; s.cinematicState.cinematicState.subscribe((y) => (x = y))(); return x.mode; };
+				void s.cinematicState.setCinematic(v);
+				const out = [];
+				const end = performance.now() + 60000;
+				for (let i = 0; performance.now() < end; i++) {
+					const at = mode();
+					const t0 = performance.now();
+					const saved = await s.sessions.saveSession('switch ' + v + i).catch((e) => ({ error: String(e) }));
+					const stored = saved?.id ? await s.sessions.getSession(saved.id) : null;
+					out.push({ at, ms: Math.round(performance.now() - t0), stored: !!stored?.objects?.length, picture: stored?.thumbnail ?? null, error: saved?.error });
+					if (at === (v ? 'on' : 'off') && i > 2) break;
+					await new Promise((r) => setTimeout(r, 60));
+				}
+				return out;
+			}, on);
+			const empty = [];
+			for (const s of saves) if (s.picture && (await facts(s.picture)).spread < 40) empty.push(s.at);
+			const slow = Math.max(...saves.map((s) => s.ms));
+			h.check(saves.every((s) => s.stored), `switching ${on ? 'on' : 'off'}: all ${saves.length} saves are stored (${[...new Set(saves.map((s) => s.at))].join(', ')}; ${saves.filter((s) => s.picture).length} with a picture)`);
+			h.check(empty.length === 0, `switching ${on ? 'on' : 'off'}: none has an empty picture (${empty.join()})`);
+			h.check(slow < 6000, `switching ${on ? 'on' : 'off'}: none waits long for its picture (${slow} ms at most)`);
+			h.check(!!saves[saves.length - 1].picture, `switching ${on ? 'on' : 'off'}: the last one has its picture`);
+			await cinematic(on);
+		}
+	}
+
+	if (has('light')) {
+		for (const on of [false, true]) {
+			const mode = on ? 'view on' : 'view off';
+			console.log(`\n=== a light added right before the picture, ${mode} ===`);
+			await cinematic(on);
+			for (const [name, take] of Object.entries({ 'camera object': fromCamera, cloud: fromCloud, export: fromExport })) {
+				await rest(1500);
+				const before = await take();
+				const lamp = await page.evaluate(async () => {
+					const s = window.__tp.test.v1;
+					let g;
+					s.objectsGroup.subscribe((x) => (g = x))();
+					const had = new Set(g.children);
+					s.commandsHandler.sceneCommand('/light point');
+					let o;
+					for (const end = performance.now() + 5000; !(o = g.children.find((x) => !had.has(x))); await new Promise((r) => setTimeout(r))) if (performance.now() > end) throw new Error('no light was made');
+					const l = o.isLight ? o : o.getObjectByProperty('isLight', true);
+					o.position.set(0.8, 1.6, 1.6);
+					l.intensity = 40;
+					l.color.set('#30ff30');
+					o.updateMatrixWorld(true);
+					s.selectedObjects?.set?.([]);
+					s.selectedObject?.set?.(null);
+					return { uuid: o.uuid, kind: l.type };
+				});
+				const once = await take();
+				await rest(4500);
+				const later = await take();
+				keep(`${mode} light ${name} before`, before);
+				keep(`${mode} light ${name} once`, once);
+				keep(`${mode} light ${name} later`, later);
+				if (!before || !once || !later) h.check(false, `${mode}: ${name}: three pictures came`);
+				else {
+					const [changes, missing] = [(await facts(before, later)).diff, (await facts(once, later)).diff];
+					h.check(changes > 2, `${mode}: ${name}: premise: the ${lamp.kind} changes the picture (${changes.toFixed(1)} %)`);
+					h.check(missing < changes * 0.1, `${mode}: ${name}: the cover taken at once has it (${missing.toFixed(1)} % differ from the later one)`);
+				}
+				await page.evaluate((u) => { const s = window.__tp.test.v1; s.selectedObjects?.set?.([]); return s.commandsHandler.deleteObject(u); }, lamp.uuid);
+			}
+		}
+		await cinematic(false);
+	}
+	await h.finish(browser);
+});

@@ -281,6 +281,39 @@ h.run(async () => {
 			h.check(!!add?.result && lamp > 2, `lamp ${i + 1}: premise: it changes the picture (${lamp.toFixed(1)} %)`);
 			h.check(missing < lamp * 0.1, `lamp ${i + 1}: the picture taken at once has it (${missing.toFixed(1)} % differ from the later one)`);
 		}
+		console.log('\n=== 6b. a light deleted, undone, its shadow switched right before the picture ===');
+		await page.evaluate(() => {
+			const s = window.__tp.test.v1;
+			const floor = s.addObjects.spawnAtPoint('/create Box 6 0.2 6', [0, 0.1, 0]);
+			floor.name = 'floor';
+		});
+		await select([]);
+		await cinematic(false);
+		await bothWays(async (m) => {
+			const t = m.replace(' ', '-');
+			const lamp = await page.evaluate(() => {
+				let g;
+				window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+				return g.children.find((o) => o.name === 'lamp 0')?.uuid;
+			});
+			const castNow = () => page.evaluate((u) => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); return !!g.getObjectByProperty('uuid', u).castShadow; }, lamp);
+			const CHANGES = {
+				deleted: () => page.evaluate((u) => void window.__tp.test.v1.objectActions.deleteObjectsByUuid([u]), lamp),
+				undone: () => page.evaluate(() => void window.__tp.test.v1.history.undo()),
+				'shadow switched': async () => call('update_objects', { updates: [{ uuid: lamp, castShadow: !(await castNow()) }] })
+			};
+			for (const [name, change] of Object.entries(CHANGES)) {
+				await rest(1500);
+				const before = await pic(`${t}-${name}-before`, LAMP);
+				await change();
+				const once = await pic(`${t}-${name}-once`, LAMP);
+				await rest(4500);
+				const later = await pic(`${t}-${name}-later`, LAMP);
+				const [changes, missing] = [(await versus(before.url, later.url)).diff, (await versus(once.url, later.url)).diff];
+				h.check(changes > 0.5, `${m}: ${name}: premise: it changes the picture (${changes.toFixed(1)} %)`);
+				h.check(missing < Math.max(0.3, changes * 0.1), `${m}: ${name}: the picture taken at once has it (${missing.toFixed(1)} % differ from the later one)`);
+			}
+		});
 	}
 	await h.finish(browser);
 });

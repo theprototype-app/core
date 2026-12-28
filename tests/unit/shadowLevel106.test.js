@@ -116,6 +116,24 @@ describe('106 a softness set while a level draws a wider one', () => {
 		level('soft'); // the level draws its own again
 		expect(light.shadow.radius).not.toBe(7);
 		expect(said()).toBe(7);
+		// an undo, and another person's change that happens to be the number the level draws
+		const { lightStateOf, applyLightState } = await import('../../src/lib/multiEdit.js');
+		const { takeLight } = await import('../../src/lib/render/lightSet.js');
+		const drawn = light.shadow.radius;
+		const before = lightStateOf(light);
+		expect(before.shadow.radius).toBe(7);
+		applyLightState(light, { ...before, shadow: { ...before.shadow, radius: 2 } });
+		level('soft');
+		applyLightState(light, before);
+		expect(said()).toBe(7);
+		const theirs = light.clone();
+		theirs.shadow.radius = drawn;
+		takeLight(light, theirs);
+		level('soft');
+		expect(light.shadow.radius).toBe(drawn);
+		expect(said()).toBe(drawn);
+		light.shadow.radius = 7;
+		level('soft');
 		level('basic');
 		expect(light.shadow.radius).toBe(7);
 	});

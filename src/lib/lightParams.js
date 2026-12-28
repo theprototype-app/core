@@ -138,6 +138,21 @@ export function applyShadowQualityCap() {
 	import('./environment').then((m) => m.applyEnvironment());
 }
 
+/** shadow -> its authored softness (`own`) while a shadow level (shadows/shadowLevels.js) draws it with `wrote`. Another
+ * number in it is a new authored one. @type {WeakMap<any, { own: number, wrote: number }>} */
+export const radiusBack = new WeakMap();
+/** the softness the maker set, whatever a level draws @param {any} shadow @returns {number} */
+export function authoredRadius(shadow) {
+	const back = radiusBack.get(shadow);
+	return back && shadow.radius === back.wrote ? back.own : shadow.radius;
+}
+/** Set it (the panel, an undo, another person's change); a level goes on drawing its own. @param {any} shadow @param {number} radius */
+export function setAuthoredRadius(shadow, radius) {
+	const back = radiusBack.get(shadow);
+	if (back) back.own = radius;
+	shadow.radius = back ? back.wrote : radius;
+}
+
 /** set a light's WANTED shadow map size (the cap may reduce it locally)
  * @param {any} light @param {number} size */
 export function setShadowMapSize(light, size) {

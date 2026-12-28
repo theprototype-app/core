@@ -149,7 +149,7 @@
 	import { roundedBoxOffer } from '$lib/roundedBoxGate.js'; // 102b-papercuts
 	import { nameOf } from '$lib/lockControl';
 	import { geometrySpec } from '$lib/geometryParams';
-	import { LIGHT_PARAMS, SHADOW_TYPES, SHADOW_SIZES, setShadowMapSize, cappedShadowSize } from '$lib/lightParams';
+	import { LIGHT_PARAMS, SHADOW_TYPES, SHADOW_SIZES, setShadowMapSize, authoredRadius, setAuthoredRadius, cappedShadowSize } from '$lib/lightParams';
 	import { animatedObjects, setAnimationState, restRowsOf, vrmExpressionNames } from '$lib/animatedImports';
 	import CharacterSection from './inspector/CharacterSection.svelte';
 	import { captureAutoKey, playheadOf, keyChannelsNow } from '$lib/animationPreview';
@@ -4782,9 +4782,9 @@
 							mixed={lightMixed((l) => l.shadow?.bias)}
 							onchange={(v) => setLights((light) => (light.shadow.bias = v), (light) => !!light.shadow)} />
 						<SliderRow label="Softness" min={0} max={10} step={0.1} decimals={1}
-							value={$selectedObject.shadow.radius}
+							value={authoredRadius($selectedObject.shadow)}
 							mixed={lightMixed((l) => l.shadow?.radius)}
-							onchange={(v) => setLights((light) => (light.shadow.radius = v), (light) => !!light.shadow)} />
+							onchange={(v) => setLights((light) => setAuthoredRadius(light.shadow, v), (light) => !!light.shadow)} />
 					{/if}
 					<InsToggle
 						id="light-visible"

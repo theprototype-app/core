@@ -16,18 +16,10 @@ import { SunLightShadow } from 'three/addons/lights/SunLightShadow.js';
 import { get } from 'svelte/store';
 import { objectsGroup, globalRenderer } from '../../stores/sceneStore';
 import { cinematicState } from '../cinematic/cinematicStore.js';
-import { cappedShadowSize, contactShadowsWanted, contactShadowsMode, contactShadowsRes } from '../lightParams';
+import { radiusBack, authoredRadius, cappedShadowSize, contactShadowsWanted, contactShadowsMode, contactShadowsRes } from '../lightParams';
 import { registerContactShadows } from './contactShadows.js';
 import { levelParams, cascadeReach, contactShadowsOn, contactResFor, cinematicShadowLevel, kernelRadiusFor } from './shadowLevelParams.js';
 
-/** shadow -> its authored radius (`own`), while a level overrides it with `wrote`. Another number in it is a new authored
- * one (the Inspector, an undo, another person's change written into the same light) @type {WeakMap<any, { own: number, wrote: number }>} */
-const radiusBack = new WeakMap();
-/** @param {any} shadow @returns {number} */
-const authoredRadius = (shadow) => {
-	const back = radiusBack.get(shadow);
-	return back && shadow.radius === back.wrote ? back.own : shadow.radius;
-};
 /** the rig sun -> its own DirectionalLightShadow, while Far gives it cascades */
 const cascadeBack = new WeakMap();
 /** the own shadow -> its mapSize as it was. WebGLLights caches shadow uniforms PER LIGHT: the directional branch

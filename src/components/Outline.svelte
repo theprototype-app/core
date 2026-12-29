@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { mainViewStands } from '$lib/render/startAgain.js';
 	import { createRenderTarget } from '$lib/render/renderTargets.js'; // 101 F3: the one factory
 	import { objectsGroup, selectedObjects, lockedObjects, viewMode, isLocked, editorMode } from '../stores/sceneStore.js';
 	import { drawProgramOverlay } from '$lib/programOverlay'; // 77: the cut's overlay
@@ -146,6 +147,7 @@
 	const outlinePassSelected = new EffectPass(camera.current, outlineEffectSelected);
 	composer.addPass(outlinePassLocked);
 	composer.addPass(outlinePassSelected);
+	mainViewStands(); // the start counts as up from here (a context lost before it gets the second chance)
 	// R22 — THE OUTLINE'S RENDER LAYER IS NOT SCENE DATA, and it used to be saved.
 	// postprocessing marks a selected object by enabling a layer on it, THREE's
 	// toJSON writes the layer mask, and ObjectLoader restores it — so a scene saved

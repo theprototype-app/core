@@ -30,6 +30,7 @@ import { buildPipeline, bakedMrt } from './pipeline.js';
 import { createHairLines } from './hairLines.js';
 import { strandNodes } from './hairCover.js';
 import { drawnPicture } from '../render/readCanvas.js';
+import { mainViewFailed } from '../render/startAgain.js';
 import { keepLastPicture, dropLastPicture, lastPicture } from './lastPicture.js';
 import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, OPENING_MS, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError, FIRST_PICTURE_MS, NO_PICTURE, BAD_PICTURES, refusedPicture } from './cinematicCore.js';
 import { HEIGHT_FOG } from '../fogModes.js';
@@ -394,6 +395,8 @@ export function enterCinematic(ctx) {
 	// a second ask (the boot's own, a press) that waited for a start that failed: off is off for the session, and that
 	// start is still giving the standard view back
 	if (cinematicDisabled.reason) return Promise.resolve(null);
+	// never over the card "This page did not load", nor while the main view starts again: there is nothing to show
+	if (mainViewFailed()) return Promise.resolve(null);
 	wanted = true;
 	if (live && !busy) return Promise.resolve(true);
 	return inTurn(() => (cinematicDisabled.reason || !wanted ? null : live ? true : enter()));

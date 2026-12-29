@@ -1,0 +1,1 @@
+- **Fixed:** The first time something gets wet the picture no longer stands still for up to a second.

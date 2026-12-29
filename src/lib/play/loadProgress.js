@@ -72,6 +72,7 @@ export function createLoadProgress(startedAt = 0) {
 	let down = 0;
 	let objs = 0;
 	let bytes = 0;
+	let size = 0;
 	let done = 0;
 	let total = 0;
 	/** @type {LoadStep} */
@@ -88,7 +89,8 @@ export function createLoadProgress(startedAt = 0) {
 			let sized = false;
 			if (step === 'download') {
 				bytes = Math.max(bytes, input.bytes ?? 0);
-				const size = Math.max(input.bytesTotal ?? 0, 0);
+				// the size once known stays known (the file is unpacked after its last byte: no new number then)
+				size = Math.max(size, input.bytesTotal ?? 0);
 				sized = size >= bytes && size > 0;
 				line = 'Downloading ' + megabytes(bytes, sized ? size : 0);
 				if (sized) down = Math.max(down, Math.min(1, bytes / size));

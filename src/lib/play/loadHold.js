@@ -48,10 +48,11 @@ export function releaseLoad() {
 }
 
 /** Resolves at the start (at once where nothing is held): what an automatic Play waits for.
+ * @param {boolean} [play] false = not a Play (the screen's own wait)
  * @returns {Promise<void>} */
-export function whenLoadReleased() {
+export function whenLoadReleased(play = true) {
 	if (!hold) return Promise.resolve();
-	autoWaits = true;
+	if (play) autoWaits = true;
 	return new Promise((r) => waiters.push(r));
 }
 

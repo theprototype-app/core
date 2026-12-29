@@ -158,3 +158,13 @@ describe('the end and the spoken line', () => {
 		expect(spokenLine(p.update({ step: 'done', failed: ['a', 'b'] }, 5))).toBe('2 objects did not load');
 	});
 });
+
+describe('after the last byte', () => {
+	it('the download line keeps its size while the file is unpacked', () => {
+		const p = createLoadProgress(0);
+		p.update({ step: 'download', bytes: 30 * 1048576, bytesTotal: 43 * 1048576 }, 1);
+		const v = p.update({ step: 'boot' }, 2);
+		expect(v.line).toBe('Downloading 30 of 43 MB');
+		expect(v.parts[0]).toBeCloseTo(30 / 43);
+	});
+});

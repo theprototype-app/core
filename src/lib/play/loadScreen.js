@@ -4,7 +4,7 @@
 // link pays for it.
 import { get } from 'svelte/store';
 import { sceneLoad } from '../sceneLoader';
-import { loadView, releaseLoad, playWaits } from './loadHold.js';
+import { loadView, releaseLoad, playWaits, isHeld } from './loadHold.js';
 import { startLoadGate, markLoadSeen } from './loadGate.js';
 import { levelLoading } from '../gameLevels/loading.js';
 import { failedRows, spokenLine } from './loadProgress.js';
@@ -40,7 +40,8 @@ export function startLoadScreen() {
 	levelLoading.subscribe((v) => root.classList.toggle('under', !!v.active));
 	let was = '';
 	loadView.subscribe((view) => {
-		if (!view) {
+		// after the start the screen never comes back (what still loads far away loads quietly)
+		if (!view || !isHeld()) {
 			root.hidden = true;
 			return;
 		}

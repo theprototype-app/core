@@ -37,7 +37,10 @@
 				? ($sceneLoad.verb ?? 'Loading') + ' ' + $sceneLoad.name
 				: view.step === 'done'
 					? view.line + ': ' + failedRows(view.failed).join(', ')
-					: view.line || 'Loading'
+					: view.step === 'objects' && $sceneLoad?.verb && $sceneLoad.verb !== 'Loading'
+						? // a restore says what it is: "Restoring your last session 34 of 120"
+							$sceneLoad.verb + ' ' + $sceneLoad.name + ' ' + view.done + ' of ' + view.total
+						: view.line || 'Loading'
 	);
 </script>
 

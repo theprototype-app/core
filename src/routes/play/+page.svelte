@@ -37,6 +37,8 @@
 	}
 	@media (prefers-reduced-motion: reduce) { #tp-load .bar i { transition: none; } #tp-load .bar b.moving i { animation: none; width: 100%; opacity: 0.45; } }
 	@keyframes tp-load-in { from { visibility: hidden; } to { visibility: visible; } }
+	/* the wait is not motion: the app's reduced-motion rule must not cancel it */
+	#tp-load { animation-delay: 0.3s !important; }
 	#tp-load[hidden], #tp-load.under, #tp-load [hidden] { display: none; }
 	#tp-load .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 	/* tokens-ok-end */

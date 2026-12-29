@@ -4,7 +4,7 @@ import { objectsGroup } from '../stores/sceneStore';
 import { isViewer, warnViewerReadOnly } from './objectPermissions';
 import { contentBase, fetchIndex, onContentStale } from './contentBase';
 // 36 F20: a template's load is claimed at the click (a leaf: svelte/store only)
-import { claimLoad, isLive, endLoad, updateLoad } from './sceneLoader';
+import { claimLoad, isLive, endLoad, updateLoad, readWithProgress, noteLoadBytes } from './sceneLoader';
 // 28-A6: the Community source a cloud plugin may install (store-only, no cycle — the
 // objectPermissions import above already reaches cloudHooks' family)
 import { communityProvider, notifyTemplateOpen } from './cloudHooks';

@@ -12,6 +12,7 @@ import { loading, loadingcount } from '../../stores/appStore';
 import { globalRenderer, globalCamera } from '../../stores/sceneStore';
 import { hdriStatus } from '../hdri/skyEnv.js';
 import { placeholderStubObjects, stubLoadInfo } from '../packRefs';
+import { placeholderBoxOf } from '../placeholders';
 import { currentSpawn } from '../playSpawn';
 import { loadView, loadHeld, isHeld, whenLoadReleased } from './loadHold.js';
 import { createLoadProgress, loadInput, holdsStart } from './loadProgress.js';
@@ -58,8 +59,13 @@ function pieces() {
 		missing++;
 		if (info.load?.phase === 'failed') failed.push(stub.name || info.item);
 		else {
-			box.setFromObject(stub);
-			if (box.isEmpty() || holdsStart([...box.min.toArray(), ...box.max.toArray()], start)) near++;
+			// the box its placeholder covers (a hollow piece has no shape of its own yet)
+			const b = placeholderBoxOf(stub);
+			box.min.set(b[0], b[1], b[2]);
+			box.max.set(b[3], b[4], b[5]);
+			stub.updateWorldMatrix(true, false);
+			box.applyMatrix4(stub.matrixWorld);
+			if (holdsStart([...box.min.toArray(), ...box.max.toArray()], start)) near++;
 		}
 	}
 	return { missing, near, failed };
@@ -117,7 +123,8 @@ function wake() {
 	if (timer) return;
 	if (endTimer) rest();
 	timer = setInterval(tick, TICK_MS);
-	tick();
+	// after the caller's own writes (a guest's list is set a line before its count)
+	queueMicrotask(tick);
 }
 
 /** after the start: what still loads far away goes on as a line, where a line is drawn */
@@ -140,7 +147,7 @@ export function startLoadGate(opts = {}) {
 	started = true;
 	if (opts.hold && isHeld()) {
 		wake();
-		void whenLoadReleased().then(released);
+		void whenLoadReleased(false).then(released);
 	}
 	sceneLoad.subscribe((job) => job && wake());
 	loading.subscribe((/** @type {any[]} */ list) => list.length && wake());

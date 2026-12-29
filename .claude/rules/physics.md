@@ -40,6 +40,7 @@ The rapier step, who steps the world, the walker's queries, knocks and throws. S
 
 ## Who steps the world
 - **Two simulators are settled on receive, in `applySimulate`: the lower peer id keeps the world.** `maybeSimOnPlay`'s guard stays false on both peers until the other `simulate` lands. Two authorities read each other's `move` as external writes: bodies snap back. (`simulateVerdict`; unit `simAuthority`)
+- **A start that hears another peer's start while the engine loads gives way.** Begun late it takes the run back, also after a stop. (`startSimulation`: `startsHeard`)
 - **Keep that tie-break equal to the kit and module authority fallback.** Core's winner and a module's authority must be one peer. (`kit/authority.js`: `pickAuthority`)
 - **Yield with `stopSimulation({yielded: true})`.** It withholds the settling `move` per body (it would pin the winner's copies) and the undo entry (a layout nobody saw).
 - **`ignore` must not blank `remoteSimulating`.** That store arms knock probes and the play-mode grab.

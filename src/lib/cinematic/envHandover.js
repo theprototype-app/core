@@ -75,6 +75,7 @@ export function unrollToEquirect(gl, tex) {
 		eq.generateMipmaps = false;
 		eq.flipY = false;
 		eq.name = 'cinematic-equirect';
+		/** @type {any} */ (eq).standsFor = tex; // hdriRuntime.js takes it off the scene as it would the original
 		eq.needsUpdate = true;
 		return eq;
 	} catch {

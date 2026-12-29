@@ -2,8 +2,9 @@
 // never shares or exports a model has no use for). A LEAF: it imports nothing of the app.
 //
 // The writer reads the scene AS IT STANDS when parse() is called, and every caller parks moving objects first. So a
-// caller waits for the load BEFORE it parks and reads, never between the two. It is fetched ahead of its use: with the
-// first change (autosave) and when a connection opens (peerHandler), so the write a closing page makes starts at once.
+// caller waits for the load BEFORE it parks and reads, never between the two. It is fetched ahead of its use: by the
+// editor in a quiet moment after its first picture (panelPrefetch.js, never /play), else with the first change
+// (autosave) and when a connection opens (peerHandler), so the write a closing page makes starts at once.
 
 /** @typedef {typeof import('three/addons/exporters/GLTFExporter.js').GLTFExporter} Writer */
 /** @type {Writer | null} */

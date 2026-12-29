@@ -39,7 +39,7 @@ export function startLoadScreen() {
 	});
 	levelLoading.subscribe((v) => root.classList.toggle('under', !!v.active));
 	let was = '';
-	loadView.subscribe((view) => {
+	const draw = (/** @type {import('./loadProgress.js').LoadView | null} */ view) => {
 		// after the start the screen never comes back (what still loads far away loads quietly)
 		if (!view || !isHeld()) {
 			root.hidden = true;
@@ -63,5 +63,13 @@ export function startLoadScreen() {
 		button.hidden = !(ended || view.startAnyway);
 		button.textContent = ended ? 'Start' : 'Start anyway';
 		button.classList.toggle('main', ended);
+	};
+	// a fault while drawing ends the hold: no full screen stays over a game that cannot draw it
+	loadView.subscribe((view) => {
+		try {
+			draw(view);
+		} catch {
+			releaseLoad();
+		}
 	});
 }

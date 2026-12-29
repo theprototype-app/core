@@ -91,8 +91,8 @@ export function startPlayEntry() {
 		holdLoad();
 		registerAutoPlayWait(whenLoadReleased);
 		screen = import('./loadScreen.js');
-		// a screen that cannot come must not hold the game for ever
-		screen.then((m) => m.startLoadScreen(), releaseLoad);
+		// a screen that cannot come, or that fails while it starts, must not hold the game for ever
+		screen.then((m) => m.startLoadScreen()).catch(releaseLoad);
 	}
 
 	// FIRST FRAME: three counts rendered frames; the first one past 0 is what a player first sees

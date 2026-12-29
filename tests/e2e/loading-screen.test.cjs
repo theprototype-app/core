@@ -21,6 +21,9 @@
 //   9. a guest: the line counts what the host sends.
 //  10. the connected AI: `status` (through the agent package) carries the same line while the scene
 //      arrives, and no such field when nothing loads.
+//  11. the drawn screen's own file cannot load (an old tab after a deploy): nothing stays in the
+//      way, Play works, and on a built app the Reload notice is seen.
+//  12. the drawn screen fails while it starts (a page whose markup is not what it expects): the same.
 //
 // The fixture is built here (no scenes or packs checkout): a ground, boxes, the bundled Duck as a
 // pack piece NEAR the start and the bundled logo model FAR from it, saved as a scene file with a
@@ -181,7 +184,7 @@ h.run(async () => {
 	/**
 	 * a play page on one of the fixture's files.
 	 * @param {string} name
-	 * @param {{file?: keyof typeof FILES | null, context?: any, dripMs?: number, cpu?: number, model?: (url: string) => number | 'missing' | 'never'}} o
+	 * @param {{file?: keyof typeof FILES | null, context?: any, dripMs?: number, cpu?: number, model?: (url: string) => number | 'missing' | 'never', noScreenFile?: boolean, brokenMarkup?: boolean}} o
 	 */
 	async function playPage(name, o = {}) {
 		const ctx = await browser.newContext({ ignoreHTTPSErrors: true, ...(o.context ?? {}) });
@@ -199,6 +202,28 @@ h.run(async () => {
 			if (how) await new Promise((r) => setTimeout(r, how));
 			return route.continue().catch(() => {});
 		});
+		// the drawn screen's own file is refused: by its name on a dev server, by its words in a built chunk
+		const refused = { n: 0 };
+		if (o.noScreenFile)
+			await ctx.route(/\.js(\?|$)/, async (route) => {
+				const url = route.request().url();
+				let hit = /\/loadScreen\.js(\?|$)/.test(url);
+				if (!hit && /\/_app\/immutable\//.test(url)) {
+					const res = await route.fetch().catch(() => null);
+					if (!res) return route.abort().catch(() => {});
+					hit = /Start anyway/.test(await res.text());
+					if (!hit) return route.fulfill({ response: res }).catch(() => {});
+				}
+				if (!hit) return route.continue().catch(() => {});
+				refused.n++;
+				return route.abort().catch(() => {});
+			});
+		// the page's markup lacks the bar: the drawn screen throws while it starts
+		if (o.brokenMarkup)
+			await ctx.addInitScript(() => {
+				const cut = () => document.querySelector('#tp-load .bar')?.remove();
+				new MutationObserver(cut).observe(document, { childList: true, subtree: true });
+			});
 		const page = await ctx.newPage();
 		/** @type {string[]} */
 		const errors = [];
@@ -219,7 +244,7 @@ h.run(async () => {
 		const shot = async (/** @type {string} */ file) => {
 			if (SHOTS) await page.screenshot({ path: path.join(SHOTS, file) }).catch(() => {});
 		};
-		return { ctx, page, cdp, errors, samples, gone, close, shot };
+		return { ctx, page, cdp, errors, samples, gone, close, shot, refused };
 	}
 	const hollow = (/** @type {any} */ page) =>
 		page.evaluate(() => {
@@ -516,6 +541,43 @@ h.run(async () => {
 				if (J.transport.pid) process.kill(J.transport.pid);
 			} catch {}
 		}
+	}
+
+	// ------------------------------------------------ 11. the drawn screen's own file cannot load
+	/** nothing of the screen is in the way: hidden, and the start card is what a press reaches */
+	const wayFree = async (/** @type {any} */ P, /** @type {string} */ n) => {
+		const ok = await h.eventually(() => P.page.evaluate(() => !!(/** @type {any} */ (window).__tp?.test) && document.getElementById('tp-load')?.hidden === true), (v) => v === true, `${n}.1 the full screen is gone though nothing drew it`, 60000);
+		if (!ok) await P.shot(`${n}-stuck.png`);
+		const now = await heldNow(P.page);
+		check(now?.held === false && now.paused?.paused === false && !now.covered, `${n}.2 the hold and our pause are lifted and the start card is free (${JSON.stringify(now)})`);
+		await P.page.click('#embed-play', { timeout: 10000 }).catch(() => {});
+		await playing(P.page, `${n}.3 Play on the start card plays`);
+	};
+	if (only('11')) {
+		const P = await playPage('11', { context: UPRIGHT, file: 'small', noScreenFile: true });
+		await h.eventually(() => Promise.resolve(P.refused.n), (v) => v > 0, '11.0 (premise) the page asked for the drawn screen\'s file and was refused', 120000);
+		const html = await P.page.content();
+		const built = /_app\/immutable\//.test(html) && !/@vite\/client/.test(html);
+		if (built) {
+			const card = P.page.getByText('A new version is ready').first();
+			await h.eventually(() => card.count(), (v) => v > 0, '11.4 the Reload notice is there', 20000);
+			const top = await card.evaluate((/** @type {HTMLElement} */ el) => {
+				const b = el.getBoundingClientRect();
+				const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+				return { seen: !!at && (el === at || el.contains(at) || at.contains(el)), under: !!at?.closest('#tp-load') };
+			}).catch(() => null);
+			check(top?.seen === true && top.under === false, `11.5 the Reload notice is seen, nothing lies over it (${JSON.stringify(top)})`);
+		} else console.log('  SECTION NOT RUN 11.4-11.5: the Reload notice comes from a built app\'s chunk retry (npm run build, then scripts/serve-build.cjs)');
+		await wayFree(P, '11');
+		await P.close();
+	}
+
+	// ------------------------------------------------ 12. the drawn screen fails while it starts
+	if (only('12')) {
+		const P = await playPage('12', { context: UPRIGHT, file: 'small', brokenMarkup: true });
+		await h.eventually(() => P.page.evaluate(() => !!document.getElementById('tp-load') && !document.querySelector('#tp-load .bar')), (v) => v === true, '12.0 (premise) the page\'s screen has no bar', 60000);
+		await wayFree(P, '12');
+		await P.close();
 	}
 
 	await h.finish(browser);

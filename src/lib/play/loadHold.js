@@ -37,10 +37,14 @@ export function holdLoad() {
 }
 
 /** The start: the screen leaves and the game may speak. Also "Start anyway". Only OUR pause of
- * the logic is lifted (safe mode's and a fault's stay). */
+ * the logic is lifted (safe mode's and a fault's stay). The page's screen is hidden HERE, not only
+ * by what draws it: a start without the drawn screen (its file did not come, or it failed) must
+ * not leave the full screen on top. */
 export function releaseLoad() {
 	if (!hold) return;
 	hold = false;
+	const el = typeof document !== 'undefined' && document.getElementById('tp-load');
+	if (el) el.hidden = true;
 	loadHeld.set(false);
 	setLoadQuiet(false);
 	if (get(flowPaused).reason === PAUSE) flowPaused.set({ paused: false, reason: '' });

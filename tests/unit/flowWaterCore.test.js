@@ -3,7 +3,7 @@
 // it belongs, a spray cloud at the foot. All of it without a browser.
 import { describe, it, expect } from 'vitest';
 import { normalizeFlowPath, flowLine, flowLineOf, flowSolverLine, MAX_FLOW_WIDTH } from '../../src/lib/sim/flowPathCore.js';
-import { bankStones, wetGrid, waterRows, waterBreaks, layerGrid, sprayFeet, sprayPuff, lipStones, lipBoulders, foamPixels, ripplePixels, MAX_ROWS } from '../../src/lib/sim/flowWaterCore.js';
+import { bankStones, wetGrid, collars, standing, edgeSpray, waterRows, waterBreaks, layerGrid, sprayFeet, sprayPuff, lipStones, lipBoulders, foamPixels, ripplePixels, MAX_ROWS } from '../../src/lib/sim/flowWaterCore.js';
 
 const valley = (extra = {}) =>
 	normalizeFlowPath({ look: 'natural', smooth: true, width: 30, speed: 3, points: [[0, 300, 0], [200, 298, 60], [400, 295, 0], [404, 290, 0], [410, 90, 0], [430, 88, 0], [900, 80, 200]], ...extra });
@@ -60,6 +60,11 @@ describe('the water', () => {
 		expect(rows.at(-1).speed).toBeLessThan(8);
 		for (let i = 1; i < rows.length; i++) expect(rows[i].time).toBeGreaterThan(rows[i - 1].time);
 		expect(rows.length).toBeLessThanOrEqual(MAX_ROWS + 1);
+	});
+	it('the pool below a fall flows at walking pace: its foam is not drawn out by the speed of the fall', () => {
+		const pool = rows.filter((r) => r.fall === 0 && r.speed > 15);
+		expect(pool.length).toBeGreaterThan(3);
+		for (let i = 1; i < pool.length; i++) if (pool[i].s - pool[i - 1].s < 5) expect((pool[i].s - pool[i - 1].s) / (pool[i].time - pool[i - 1].time)).toBeLessThan(9);
 	});
 	it('is white in the fall and just below it, calm far away', () => {
 		const at = (x) => rows.reduce((a, b) => (Math.abs(b.p[0] - x) < Math.abs(a.p[0] - x) ? b : a));
@@ -221,6 +226,37 @@ describe('the edge of a fall', () => {
 		expect(inside(350, 400)).toBeGreaterThanOrEqual(6);
 		expect(inside(350, 400) * 6).toBeGreaterThan(inside(50, 350));
 		expect(bankStones(waterRows(at(4)), 4)).toEqual([]);
+	});
+	it('foam round a stone lies on the water: never on dry ground, never in the air behind the edge', () => {
+		const spec = at(23, { points: [[0, 100, 0], [0, 97, -80], [0, 0, -86], [0, 0, -160]] }), rows = waterRows(spec), g = collars(rows, 23, [...lipBoulders(rows, 23), ...bankStones(rows, 23)], 1);
+		const edge = rows.find((r) => r.lip >= 0), top = rows.filter((r) => r.lip < 0);
+		let seen = 0;
+		for (let k = 0; k < g.position.length / 3; k++) {
+			if (g.color[k * 4 + 3] < 0.03) continue;
+			seen++;
+			const [x, y, z] = g.position.slice(k * 3, k * 3 + 3);
+			expect(Math.abs(x)).toBeLessThan(11.5 * 1.16);
+			if (y < 90) continue; // the stones of the lower river
+			expect(-z).toBeLessThan(-edge.p[2] + 0.1);
+			const r = top.reduce((a, b) => (Math.abs(b.p[2] - z) < Math.abs(a.p[2] - z) ? b : a));
+			expect(Math.abs(y - r.p[1])).toBeLessThan(0.25); // follows the slope, no straight cut
+		}
+		expect(seen).toBeGreaterThan(200);
+	});
+	it('finds what stands in the water: a rock yes; the bed, a leaf, the bank and a branch high above no', () => {
+		const rows = waterRows(at(23)), s = standing(rows, 23), y = 100;
+		for (const dx of [-1, 1]) for (const dz of [-1.5, 0, 1.5]) for (const dy of [-1, 1]) s.add(3 + dx, y + dy, -40 + dz);
+		for (let i = 0; i < 50; i++) (s.add(-5 + i * 0.01, y - 2, -20), s.add(11.4, y + 1, -20 - i * 0.1), s.add(-4 + i * 0.05, y + 8, -30));
+		s.add(-6, y + 0.3, -50);
+		const f = s.found();
+		expect(f.length).toBe(1);
+		expect(Math.hypot(f[0].p[0] - 3, f[0].p[2] + 40)).toBeLessThan(1.5);
+		expect(f[0].size[0]).toBeCloseTo(1, 1);
+		expect(f[0].size[2]).toBeCloseTo(1.5, 1);
+	});
+	it('a narrow side fall has a little spray at its edge, a wide river none', () => {
+		expect(edgeSpray(waterRows(at(8)), 8).length).toBe(1);
+		expect(edgeSpray(waterRows(at(23)), 23)).toEqual([]);
 	});
 	it('the wet strip lies beside the water, not on it, and stops at the fall', () => {
 		const rows = waterRows(at(23)), g = wetGrid(rows, { width: 23 });

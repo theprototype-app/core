@@ -67,7 +67,7 @@ describe('createFlowWater', () => {
 		expect(out / size).toBeGreaterThan(0.95);
 	});
 	it('a phone draws fewer puffs and no veil, spray 0 none', () => {
-		expect(names(createFlowWater(river, { light: true }))).toEqual(['body', 'sheet', 'foam', 'falls', 'boil', 'wet', 'stones', 'spray']);
+		expect(names(createFlowWater(river, { light: true }))).toEqual(['body', 'sheet', 'foam', 'falls', 'wet', 'stones', 'spray']);
 		const count = (r, o) => puffs(createFlowWater(r, o));
 		expect(count(river, { light: true })).toBeLessThan(count(river));
 		expect(count({ ...river, spray: 0 })).toBe(0);

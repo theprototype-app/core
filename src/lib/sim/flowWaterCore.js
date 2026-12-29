@@ -665,7 +665,7 @@ export function layerGrid(rows, spec, part, slow) {
 				uv[k * 2 + 1] += boil * (0.1 * x * x + 0.05 * Math.sin(x * 7.3 + r.s * 0.13) + 0.03 * Math.sin(x * 17.1 - r.s * 0.21));
 				uv[k * 2] += boil * 0.05 * (Math.sin(r.s * 0.19 + x * 3.1) + Math.sin(r.s * 0.43 - x * 6.7));
 			}
-			let alpha = alphaOf(layer, r, Math.abs(x), spec, opening(spec, r.s, x)) * thick(layer, r, x, spec.width);
+			let alpha = alphaOf(layer, r, Math.abs(x), spec, opening(spec, r.s, x)) * thick(layer, r, x, spec.width, /** @type {any} */ (spec).light);
 			// near the ground a fall is hidden in what it throws up, here higher, there lower: no straight hem
 			if (layer !== 'foam' && layer !== 'boil' && r.fall > 0.3) alpha *= smoothstep(-0.12, 1, r.foot / hem(r, x, spec.width));
 			// a narrow river is a shallow one: its bed shows, and it shines less
@@ -780,17 +780,17 @@ function tongue(r, x, width) {
 const lane = (x) => smoothstep(0.45, 0.78, Math.abs(x));
 
 /** the share of white here: foam lies in patches along the banks, a fall is thick in its chutes and torn at its edges
- * @param {'body'|'foam'|'falls'|'veil'|'boil'} layer @param {WaterRow} r @param {number} x -1..1 @param {number} width */
-function thick(layer, r, x, width) {
+ * @param {'body'|'foam'|'falls'|'veil'|'boil'} layer @param {WaterRow} r @param {number} x -1..1 @param {number} width @param {boolean} [light] a phone: no layer of clumps and churning foam to take over */
+function thick(layer, r, x, width, light = false) {
 	const s = r.s / Math.max(width, 0.5);
 	if (layer === 'boil') return 1;
 	if (layer === 'body' && r.fall <= 0) return 1;
-	if (layer === 'foam') return r.foam * (1 - 0.7 * boiling(r)) + (1 - r.foam) * smoothstep(0.35, 0.75, patchy(s * 0.9, x < 0 ? 0 : 2.6));
+	if (layer === 'foam') return r.foam * (1 - (light ? 0 : 0.7) * boiling(r)) + (1 - r.foam) * smoothstep(0.35, 0.75, patchy(s * 0.9, x < 0 ? 0 : 2.6));
 	const m = Math.max(1, width / 2 / NARROW); // a wide fall has more chutes, not broader ones
 	// 3 to 4 thick ropes with thin veils between them, however wide the fall is; the lumps lie in the same ropes
 	const chute = smoothstep(0.34, 0.66, patchy(x * Math.min(4.6, 2.2 * m) + 0.22 * Math.sin(s * m * 0.5), 0.6 + r.no));
 	// the sheet itself: whole at the edge, open between the ropes a little lower, gone where only clumps are left
-	if (layer === 'body') return 1 - r.fall * smoothstep(2, 14, r.down) * (1 - (0.3 + 0.66 * chute) * (1 - 0.72 * smoothstep(0.3, 0.8, r.low + 0.25 * (patchy(x * m * 3.7, r.no + 1.1) - 0.5))));
+	if (layer === 'body') return 1 - r.fall * smoothstep(2, 14, r.down) * (1 - (0.3 + 0.66 * chute) * (1 - (light ? 0.3 : 0.72) * smoothstep(0.3, 0.8, r.low + 0.25 * (patchy(x * m * 3.7, r.no + 1.1) - 0.5))));
 	const torn = 1 - smoothstep(0.55, 1, Math.abs(x)) * smoothstep(0.3, 0.7, patchy(s * 1.6, x < 0 ? 1 : 3.4));
 	// the lip: clear water bends over it and turns white sooner here, later there, never along one line
 	const lip = Math.min(15, width * 0.2) * patchy(x * m * 5.3, layer === 'veil' ? 2.2 : 5.1);
@@ -810,7 +810,7 @@ function alphaOf(layer, r, x, spec, open) {
 	// calm water has a real waterline: shallow and clear at the bank, but there up to its last few centimetres
 	if (layer === 'body') return (soft + (1 - smoothstep(0.978, 1, x) - soft) * (1 - r.fall)) * (spec.opacity + (0.97 - spec.opacity) * r.fall) * (1 - (0.02 + 0.2 * r.open) * r.fall); // the rock shows a little lower down, where the fall comes apart
 	// strands above, clumps below: from about mid height the water comes apart
-	if (layer === 'falls') return Math.min(1, r.fall * (1 - smoothstep(0.7 - 0.3 * r.open, 1, x)) * (0.6 + 0.8 * spec.foam) * (1 - 0.55 * smoothstep(0.35, 0.8, r.low)));
+	if (layer === 'falls') return Math.min(1, r.fall * (1 - smoothstep(0.7 - 0.3 * r.open, 1, x)) * (0.6 + 0.8 * spec.foam) * (1 - (/** @type {any} */ (spec).light ? 0 : 0.55) * smoothstep(0.35, 0.8, r.low)));
 	if (layer === 'veil') return Math.min(1, r.fall * (1 - smoothstep(0.75 - 0.2 * r.open, 1, x)) * (0.5 + 0.8 * spec.foam) * (0.12 + 0.88 * smoothstep(0.15, 0.6, r.low)));
 	if (layer === 'boil') return Math.min(1, boiling(r) * (1 - smoothstep(0.62, 0.98, x)) * (0.4 + spec.foam));
 	// calm water in the middle is dark and clear: white only where it breaks (r.foam) and along the banks

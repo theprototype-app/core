@@ -315,7 +315,8 @@ let looking = null;
  * @param {any} record @param {{light?: boolean}} [opts] light = a phone or headset
  */
 export function createFlowWater(record, opts = {}) {
-	let spec = normalizeFlowPath(record);
+	/** @type {any} */
+	let spec = { ...normalizeFlowPath(record), light: !!opts.light };
 	const pics = shared();
 	const rows = waterRows(spec);
 	const group = new THREE.Group();
@@ -391,8 +392,9 @@ export function createFlowWater(record, opts = {}) {
 		material.normalScale.set(1.1, 1.1);
 		return material;
 	};
-	add('veil', 'veil', raised(strands(4, running(pics.lumps, 'veil'), running(pics.tone, 'veil', 0.7, 0.5, 0.86, 0.019), 0.24), pics.relief, 'veil'), 10);
-	add('boil', 'boil', raised(strands(3, running(pics.boil, 'boil'), running(pics.mask, 'boil', 0.4, 0.45, 0.7, 0.023), 0.18), pics.boiled, 'boil'), 9);
+	// a phone draws neither: there the strands and the sheet stay whole to the foot (spec.light)
+	if (!opts.light) add('veil', 'veil', raised(strands(4, running(pics.lumps, 'veil'), running(pics.tone, 'veil', 0.7, 0.5, 0.86, 0.019), 0.24), pics.relief, 'veil'), 10);
+	if (!opts.light) add('boil', 'boil', raised(strands(3, running(pics.boil, 'boil'), running(pics.mask, 'boil', 0.4, 0.45, 0.7, 0.023), 0.18), pics.boiled, 'boil'), 9);
 
 	/** what is drawn of it now, made again when the ground under the river is known @type {any[]} */
 	let shapes = [];
@@ -488,7 +490,7 @@ export function createFlowWater(record, opts = {}) {
 			if (m) joins.push({ ...m.joins, half: (s.width / 2) * Math.min(1, s.width > 30 ? Math.max(0.24, 9 / s.width) : 1) * 1.45 });
 			yield;
 		}
-		if (joins.length) spec = { ...spec, joined: joins };
+		if (joins.length) spec = /** @type {any} */ ({ ...spec, joined: joins });
 		const joined = meet(spec, others);
 		if (joined) {
 			// it is drawn over that river and hides nothing of it: its faded end cut blocks out of the water below

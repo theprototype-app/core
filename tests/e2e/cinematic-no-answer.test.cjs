@@ -140,9 +140,9 @@ async function waterAndSubdivision(page) {
 	);
 	return box;
 }
-/** what the water and the subdivision view count, and whether the scene's hooks are the remembered ones @param {any} page @param {string} box */
-const brackets = (page, box) =>
-	page.evaluate((box) => {
+/** what the water and the subdivision view count, and whether the scene's hooks are the remembered ones @param {any} page @param {string} box @param {boolean} [remember] the hooks as they are now */
+const brackets = (page, box, remember = false) =>
+	page.evaluate(([box, remember]) => {
 		const w = /** @type {any} */ (window);
 		const t = w.__tp.test.v1;
 		let g;
@@ -152,14 +152,14 @@ const brackets = (page, box) =>
 		const d = t.waterRuntime.waterDebug();
 		const view = t.subdivProp.subdivViewNow();
 		const hooks = [scene.onBeforeRender, scene.onAfterRender];
+		if (remember) w.__hooks = hooks;
 		const same = w.__hooks ? hooks.every((f, i) => f === w.__hooks[i]) : null;
-		if (!w.__hooks) w.__hooks = hooks;
 		return {
 			water: { depth: d.depth, ready: d.entries.filter((/** @type {any} */ e) => e.visible && e.ready).length, drawCalls: d.drawCalls },
 			subdivision: { depth: view?.viewDepth(), drawn: !!view?.viewState().find((/** @type {any} */ e) => e.uuid === box)?.drawn },
 			same
 		};
-	}, box);
+	}, [box, remember]);
 
 h.run(async () => {
 	const browser = await h.launch({ args: ARGS });
@@ -196,7 +196,8 @@ h.run(async () => {
 
 	// ---- 2. never answered, off after 1 s; water + subdivision ----
 	const box = await waterAndSubdivision(page);
-	const before = await brackets(page, box); // remembers the scene's hooks
+	await page.waitForTimeout(1500); // what installs its own scene hooks late (water, the subdivision view) has done so
+	const before = await brackets(page, box, true);
 	h.check(before.water.depth === 0 && before.subdivision.depth === 0, `2. before the start no scene bracket is open (water ${before.water.depth}, subdivision ${before.subdivision.depth})`);
 	await silent(page);
 	await on(page);

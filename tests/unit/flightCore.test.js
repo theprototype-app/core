@@ -325,6 +325,28 @@ describe('flight camera', () => {
 		const a = flightCamStep(cam, [0, 0, 0], [0, 0, 0], f, cfg, { calm: true }, 1 / 60, { danger: 1 });
 		expect(a.pos).toEqual(cam.pos);
 	});
+	it('goes higher over the bird in a dive, without a jump, and not in calm mode', () => {
+		const run = (/** @type {number} */ tuck, /** @type {any} */ look = {}) => {
+			const cam = newFlightCam();
+			const at = [0, 100, 0];
+			let was = 0, most = 0, up = 0;
+			for (let i = 0; i < 120; i++) {
+				const pitch = i < 30 ? 0 : -Math.min(1, (i - 30) / 20);
+				const moved = [0, Math.sin(pitch) / 2, -Math.cos(pitch) / 2];
+				for (let k = 0; k < 3; k++) at[k] += moved[k];
+				const v = flightCamStep(cam, at, moved, { yaw: 0, pitch, bank: 0, speed: 30, tuck: i < 30 ? 0 : tuck }, cfg, { distance: 1.55, height: 0.7, shake: 0, ...look }, 1 / 60);
+				up = Math.atan2(v.pos[1] - at[1], v.pos[2] - at[2]);
+				if (i) most = Math.max(most, Math.abs(up - was));
+				was = up;
+			}
+			return { up, most };
+		};
+		const more = run(1).up - run(0).up;
+		expect(more).toBeGreaterThan(0.26); // 15 degrees
+		expect(more).toBeLessThan(0.44); // 25 degrees
+		expect(run(1).most * 60).toBeLessThan(4);
+		expect(run(1, { calm: true }).up).toBeCloseTo(run(0, { calm: true }).up, 6);
+	});
 	it('a hard pull-up never pushes the bird out of the picture', () => {
 		const cam = newFlightCam();
 		const at = [0, 100, 0];

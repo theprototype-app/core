@@ -1,7 +1,11 @@
 // The bird as others see it, and its clips: which clip a moment of flight plays, and a peer's lean and tricks read back
 // from the camera stream (place, nose, heading) plus ONE small number (`wings`). Pure: no app, no three.
 /** what the wings do, as the camera message says it (0 or absent = not flying) */
-export const WINGS = Object.freeze({ glide: 1, beat: 2, dive: 3, rollRight: 4, rollLeft: 5, loop: 6 });
+export const WINGS = Object.freeze({ glide: 1, beat: 2, dive: 3, rollRight: 4, rollLeft: 5, loop: 6, flare: 7 });
+/** a roll or a loop: it starts a turn of the whole bird */
+const isTrick = (/** @type {number} */ w) => w >= WINGS.rollRight && w <= WINGS.loop;
+/** the wings open wide this long (s) at the bottom of a dive */
+const OPEN = 0.9;
 /** a beat keeps the wings going this long (s), so one beat after another is one movement */
 const BEAT_HOLD = 0.35;
 /** An eagle glides for long and works its wings only when it must: a few quick beats, a short rest, again, while it climbs or is slow;
@@ -28,9 +32,9 @@ export function wingsOf(f) {
 	return f.tuck > 0.4 ? WINGS.dive : f.beat >= 0 ? WINGS.beat : WINGS.glide;
 }
 
-/** @typedef {{t: number, left: number, work: boolean}} Rhythm t = s since the last beat; left = s of the burst still to come */
+/** @typedef {{t: number, left: number, work: boolean, open: number}} Rhythm t = s since the last beat; left = s of the burst still to come; open = s the wings stay wide open after a dive */
 /** @returns {Rhythm} */
-export const newRhythm = () => ({ t: 0, left: 0, work: false });
+export const newRhythm = () => ({ t: 0, left: 0, work: false, open: 0 });
 
 /**
  * What the wings do this frame, with the beats nobody asked for. The flyer's own screen decides and sends the answer with its
@@ -40,8 +44,12 @@ export const newRhythm = () => ({ t: 0, left: 0, work: false });
 export function rhythmStep(r, f, cfg, dt) {
 	const asked = wingsOf(f);
 	if (!f || asked !== WINGS.glide) {
-		Object.assign(r, { t: 0, left: 0 });
+		Object.assign(r, { t: 0, left: 0, open: asked === WINGS.dive ? OPEN : 0 });
 		return asked;
+	}
+	if (r.open > 0) {
+		r.open -= dt;
+		return WINGS.flare;
 	}
 	const k = r.work ? 0.6 : 1;
 	r.work = f.speed * Math.sin(f.pitch) > CLIMB * k || f.speed < cfg.cruise * (r.work ? SLOW + 0.08 : SLOW);
@@ -52,19 +60,20 @@ export function rhythmStep(r, f, cfg, dt) {
 	}
 	r.t += dt;
 	if (r.t > (r.work ? REST : LONG)) r.left = BURST;
-	return WINGS.glide;
+	return f.speed < cfg.cruise * SLOW ? WINGS.flare : WINGS.glide;
 }
 
 /**
- * A model's clips for the three states, found by their names. A state without one glides; a model with one clip plays it.
- * @param {string[]} names @returns {{glide: string, beat: string, dive: string}}
+ * A model's clips for the four states, found by their names. A state without one glides; a model with one clip plays it.
+ * @param {string[]} names @returns {{glide: string, beat: string, dive: string, flare: string}}
  */
 export function birdClips(names) {
 	const find = (/** @type {RegExp} */ re) => names.find((n) => re.test(n)) ?? '';
 	const beat = find(/beat|flap|fly/i);
 	const dive = find(/dive|diving|swoop|stoop|tuck/i);
-	const glide = find(/glid|soar|hover|idle/i) || names.find((n) => n !== beat && n !== dive) || beat || dive;
-	return { glide, beat: beat || glide, dive: dive || glide };
+	const flare = find(/flare|brake|landing/i);
+	const glide = find(/glid|soar|hover|idle/i) || names.find((n) => n !== beat && n !== dive && n !== flare) || beat || dive || flare;
+	return { glide, beat: beat || glide, dive: dive || glide, flare: flare || glide };
 }
 
 /** @typedef {{w: Record<string, number>, hold: number}} BirdBlend */
@@ -73,16 +82,18 @@ export const newBlend = () => ({ w: {}, hold: 0 });
 
 /**
  * The clip weights of this frame, eased. A roll folds the wings like a dive.
- * @param {BirdBlend} b @param {number} wings @param {{glide: string, beat: string, dive: string}} clips @param {number} dt
+ * @param {BirdBlend} b @param {number} wings @param {{glide: string, beat: string, dive: string, flare: string}} clips @param {number} dt
  */
 export function blendStep(b, wings, clips, dt) {
 	b.hold = wings === WINGS.beat ? BEAT_HOLD : Math.max(0, b.hold - dt);
 	const folded = wings === WINGS.dive || wings === WINGS.rollLeft || wings === WINGS.rollRight;
 	if (folded) b.hold = 0;
-	const want = folded ? clips.dive : b.hold > 0 ? clips.beat : clips.glide;
+	const want = folded ? clips.dive : wings === WINGS.flare ? clips.flare : b.hold > 0 ? clips.beat : clips.glide;
 	const first = !Object.keys(b.w).length;
-	const k = first ? 1 : 1 - Math.exp(-dt * 12);
-	for (const name of new Set([clips.glide, clips.beat, clips.dive])) {
+	// into a dive in about 0.35 s, out of it in about 0.5 s; everything else is quick
+	const pace = wings === WINGS.dive ? 8 : wings === WINGS.flare ? 6 : 12;
+	const k = first ? 1 : 1 - Math.exp(-dt * pace);
+	for (const name of new Set([clips.glide, clips.beat, clips.dive, clips.flare])) {
 		const to = name === want ? 1 : 0;
 		const next = (b.w[name] ?? 0) + (to - (b.w[name] ?? 0)) * k;
 		b.w[name] = Math.abs(next - to) < 0.004 ? to : next;
@@ -114,12 +125,12 @@ export function peerBirdStep(s, seen, cfg, dt) {
 	}
 	if (seen.wings !== s.wings) {
 		s.wings = seen.wings;
-		if (seen.wings >= WINGS.rollRight) s.t = 0;
+		if (isTrick(seen.wings)) s.t = 0;
 	}
 	let roll = -s.bank;
 	let pitch = s.pitch;
 	const loop = s.wings === WINGS.loop;
-	if (s.t < 1 && s.wings >= WINGS.rollRight) {
+	if (s.t < 1 && isTrick(s.wings)) {
 		s.t = Math.min(1, s.t + dt / (loop ? 1.8 : cfg.rollTime));
 		if (loop) pitch += 2 * Math.PI * s.t;
 		else roll -= (s.wings === WINGS.rollLeft ? -1 : 1) * 2 * Math.PI * smooth(s.t);

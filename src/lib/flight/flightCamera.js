@@ -3,7 +3,7 @@
 // A trick turns the bird, never the camera.
 import { FLIGHT_DEFAULTS, FLIGHT_LIMITS } from './flightSettings.js';
 
-/** @typedef {{pos: number[], look: number[], yaw: number, roll: number, fov: number, jolt: number, fresh: boolean, t: number}} FlightCam */
+/** @typedef {{pos: number[], look: number[], yaw: number, roll: number, fov: number, jolt: number, over: number, fresh: boolean, t: number}} FlightCam */
 /** @typedef {{distance?: number, height?: number, fov?: number, widen?: number, lean?: number, shake?: number, calm?: boolean}} FlightCamLook
  *   widen: degrees added at top speed; lean: the share of the bird's bank; shake 0..1 */
 
@@ -27,6 +27,10 @@ export const flightCamLook = (raw, comfort = false) => ({
 const TRAIL = 2.6;
 const TRAIL_MOST = 0.5;
 
+/** in a dive the camera goes this much higher over the bird (rad): from straight behind, folded wings are a thin line */
+const OVER = 0.42;
+/** and never closer to straight above than this (rad) */
+const STEEPEST = 1.35;
 /** the bird never stands lower in the picture than this (0 = the middle, 1 = the edge): a hard pull-up kept it below the edge */
 const LOWEST = 0.55;
 
@@ -34,13 +38,13 @@ const ease = (/** @type {number} */ v, /** @type {number} */ to, /** @type {numb
 const part = (/** @type {number} */ v) => Math.min(1, Math.max(0, v));
 
 /** @returns {FlightCam} the first step after this jumps into place */
-export const newFlightCam = () => ({ pos: [0, 0, 0], look: [0, 0, 0], yaw: 0, roll: 0, fov: FLIGHT_CAM.fov, jolt: 0, fresh: true, t: 0 });
+export const newFlightCam = () => ({ pos: [0, 0, 0], look: [0, 0, 0], yaw: 0, roll: 0, fov: FLIGHT_CAM.fov, jolt: 0, over: 0, fresh: true, t: 0 });
 
 /**
  * One frame. `at` = where the bird is now, `moved` = how far it came this frame: camera and look point travel with it
  * first and only ease the rest, so a fast bird does not run away from its camera.
  * @param {FlightCam} cam @param {number[]} at @param {number[]} moved
- * @param {{yaw: number, pitch: number, bank: number, speed: number}} f @param {{cruise: number, top: number}} cfg
+ * @param {{yaw: number, pitch: number, bank: number, speed: number, tuck?: number}} f @param {{cruise: number, top: number}} cfg
  * @param {FlightCamLook} look @param {number} dt @param {{danger?: number, floor?: number}} [around] danger 0..1, floor = the lowest the camera may be
  */
 export function flightCamStep(cam, at, moved, f, cfg, look, dt, around = {}) {
@@ -54,8 +58,14 @@ export function flightCamStep(cam, at, moved, f, cfg, look, dt, around = {}) {
 	const late = cam.yaw - f.yaw;
 	const behind = cam.fresh || calm ? 0 : (late - 2 * Math.PI * Math.round(late / (2 * Math.PI))) * Math.exp(-TRAIL * dt);
 	cam.yaw = f.yaw + Math.min(TRAIL_MOST, Math.max(-TRAIL_MOST, behind));
-	const flat = Math.cos(pitch) * back;
-	const wantPos = [at[0] + Math.sin(cam.yaw) * flat, at[1] + o.height - Math.sin(pitch) * back * 0.8, at[2] + Math.cos(cam.yaw) * flat];
+	const diving = !calm && (f.tuck ?? 0) > 0.4 && f.pitch < 0 ? 1 : 0;
+	cam.over = cam.fresh ? diving : ease(cam.over, diving, 1 - Math.exp(-(diving ? 7 : 4.5) * dt));
+	const low = o.height - Math.sin(pitch) * back * 0.8;
+	const reach = Math.hypot(Math.cos(pitch) * back, low);
+	const seenFrom = Math.atan2(low, Math.cos(pitch) * back);
+	const rise = cam.over > 0.001 ? Math.max(seenFrom, Math.min(STEEPEST, seenFrom + OVER * cam.over)) : seenFrom;
+	const flat = Math.cos(rise) * reach;
+	const wantPos = [at[0] + Math.sin(cam.yaw) * flat, at[1] + Math.sin(rise) * reach, at[2] + Math.cos(cam.yaw) * flat];
 	const level = Math.cos(f.pitch) * 11;
 	// the look point lies a little under the way: from a camera that sees the bird's back the bird still stands just below the middle
 	const wantLook = [at[0] - sin * level, at[1] - o.height * 0.7 + Math.sin(f.pitch) * (calm ? 4 : 11), at[2] - cos * level];

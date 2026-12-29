@@ -350,6 +350,8 @@ export function strandsNote(root, uuid) {
 }
 /** the meshes that have strands or will @type {Set<any>} */
 let growing = new Set();
+/** heads that are to have strands and have not grown them yet (one grows per look) */
+export const growsStill = () => [...growing].some((mesh) => !heads.has(mesh));
 /** are strands drawn on it: its own, or those it had until the new ones can be drawn? @param {any} e */
 const covered = (e) => !!e?.grown && (e.grown.stands() || !!e.old);
 /** another cut that was picked: it brings more than one number, a slider that comes to another cut brings one @param {any} a @param {any} b */

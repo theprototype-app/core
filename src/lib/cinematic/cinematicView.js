@@ -34,7 +34,7 @@ import { keepLastPicture, dropLastPicture, lastPicture } from './lastPicture.js'
 import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, OPENING_MS, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError } from './cinematicCore.js';
 import { HEIGHT_FOG } from '../fogModes.js';
 import { filming } from '../filmClock.js';
-import { arraysChanged, tickArraysLazy } from '../arrayTick.js';
+import { arraysChanged, hairComing, tickArraysLazy } from '../arrayTick.js';
 import { objectsGroup } from '../../stores/sceneStore';
 
 /** 102b-papercuts: what the chip names — the stand-ins, plus a height fog (WebGL-only shader chunk) @param {any} swap */
@@ -682,7 +682,11 @@ export async function handsReady(g = live) {
 	while (g?.built && live === g && !g.failing) {
 		arraysChanged(); // a record tells of its change a moment later
 		tickArraysLazy(get(objectsGroup), now());
-		const waits = () => g.fx?.handsComing() || g.lines?.handsWait();
+		// as draw() does: without a picture nobody else gives a new head this view's materials
+		g.wet?.scan();
+		g.fx?.scan();
+		if (g.lines?.scan()) g.mask?.scan();
+		const waits = () => hairComing() || g.fx?.handsComing() || g.lines?.handsWait();
 		if (!waits()) return;
 		colourHeads(g);
 		if (!waits()) return;
@@ -1048,17 +1052,40 @@ export function viewShot(o) {
 	return mine;
 }
 
+/** New hair is hidden until its programs are made, and they are asked for only once the view has drawn its head (hairStrands.js later): a head
+ * nobody looks at was bald in the AI's picture. For that picture alone it is there, in the place of what it takes over from. @param {any} scene @returns {() => void} the way back */
+function showWaiting(scene) {
+	/** @type {[any, any, boolean][]} */
+	const shown = scene.children.filter((/** @type {any} */ c) => c.name === 'hair-strands' && c.waits).map((/** @type {any} */ c) => [c, c.takesOver, !!c.takesOver?.visible]);
+	for (const [c, old] of shown) {
+		c.visible = c.inShot = true;
+		if (old) old.visible = false;
+	}
+	return () => {
+		for (const [c, old, was] of shown) {
+			c.visible = !c.waits;
+			c.inShot = false;
+			if (old) old.visible = was;
+		}
+	};
+}
+
 /** @param {Parameters<typeof viewShot>[0]} o */
 async function shotOf(o) {
-	await handsReady(); // a colour by hand from a moment ago belongs in it
 	const until = now() + SHOT_PATIENCE_MS;
 	// being switched on or off, or something is being prepared: two preparations at once take each other's target
-	while (mainContextReleased() && (!cinematicOn() || !live.shown || live.compiling)) {
-		if (now() > until) throw new Error('No picture: the Cinematic view is still being switched on or off in this tab. Try again in a moment.');
-		await new Promise((r) => setTimeout(r, 50));
-	}
+	const settled = async () => {
+		while (mainContextReleased() && (!cinematicOn() || !live.shown || live.compiling)) {
+			if (now() > until) throw new Error('No picture: the Cinematic view is still being switched on or off in this tab. Try again in a moment.');
+			await new Promise((r) => setTimeout(r, 50));
+		}
+	};
+	await settled();
+	await handsReady(); // hair and a colour by hand from a moment ago belong in it (only a view that is on can say what is missing)
+	await settled();
 	if (!mainContextReleased()) return null;
 	const g = live;
+	rescan(g); // what came since the view's last picture
 	const { W, T, r } = g;
 	const quality = 'basic';
 	const water = g.water && g.water.count > 0 ? g.water : null;
@@ -1093,13 +1120,20 @@ async function shotOf(o) {
 		built = await buildPipeline({ W, T, renderer: r, scene: g.scene, camera: o.camera, quality, baked: bakedNow(), fx: g.fx, water });
 		readFrom(g.built); // before the view's next picture
 		if (!o.plain && live === g && !g.compiling) {
-			const made = onOwnCanvas(() => built.prepare(g.scene)).catch(() => {}); // what could not be prepared is made by the picture
+			const hairBack = showWaiting(g.scene); // what is to be made is noted down at once
+			let made;
+			try {
+				made = onOwnCanvas(() => built.prepare(g.scene)).catch(() => {}); // what could not be prepared is made by the picture
+			} finally {
+				hairBack();
+			}
 			g.compiling = made; // leaving the view waits for it
 			await made;
 			if (g.compiling === made) g.compiling = null;
 		}
 		const draw = () => {
 			if (live !== g || g.failing || !g.built) throw new Error('No picture: the Cinematic view was switched while it was drawn. Try again.');
+			const hairBack = showWaiting(g.scene); // before `hide`: that leaves out the hair of what is not in the picture
 			const restore = o.hide();
 			const linesBack = g.lines?.aside();
 			try {
@@ -1118,6 +1152,7 @@ async function shotOf(o) {
 				linesBack?.();
 				readFrom(g.built);
 				restore();
+				hairBack();
 				water?.scan();
 			}
 		};

@@ -1,0 +1,76 @@
+// @ts-nocheck
+// A start of the Cinematic view whose graphics card never answers: switching off ends it at once, and it gives up by itself after a limit
+// (src/lib/cinematic/mainContext.js startWaits; the view's start waits through it, its off switch calls stop).
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { startWaits, stopCompile } from '../../src/lib/cinematic/mainContext.js';
+
+afterEach(() => vi.useRealTimers());
+const never = () => new Promise(() => {});
+
+/** the view's switch in small: one turn after the other, a start that waits for its programs, an off that takes the scene back */
+function view(ms = 30000) {
+	let turn = Promise.resolve();
+	let mode = 'off';
+	let waits = null;
+	const inTurn = (step) => (turn = turn.then(step));
+	const renderer = { _nodes: { getForRenderAsync: async () => {} } };
+	return {
+		mode: () => mode,
+		on: (compiling) =>
+			inTurn(async () => {
+				mode = 'entering';
+				const w = (waits = startWaits(ms));
+				const answer = await w.wait(compiling);
+				if (answer === 'off' || answer === 'late') {
+					await stopCompile(renderer, compiling, 1000);
+					mode = 'off';
+					return answer;
+				}
+				mode = 'on';
+				return answer;
+			}),
+		off: () => {
+			waits?.stop();
+			return inTurn(() => void (mode = 'off'));
+		}
+	};
+}
+
+describe('a start whose programs never come back', () => {
+	it('off is off within 2 s', async () => {
+		const v = view();
+		void v.on(never());
+		await new Promise((r) => setTimeout(r, 20));
+		expect(v.mode()).toBe('entering');
+		const t = Date.now();
+		await v.off();
+		expect(v.mode()).toBe('off');
+		expect(Date.now() - t).toBeLessThan(2000);
+	});
+	it('gives up by itself at the limit, not before', async () => {
+		vi.useFakeTimers();
+		const v = view(30000);
+		const started = v.on(never());
+		await vi.advanceTimersByTimeAsync(29000);
+		expect(v.mode()).toBe('entering');
+		await vi.advanceTimersByTimeAsync(2100);
+		expect(await started).toBe('late');
+		expect(v.mode()).toBe('off');
+	});
+});
+
+describe('a start that is answered', () => {
+	it('gets the answer, a refusal too, and leaves no timer behind', async () => {
+		vi.useFakeTimers();
+		const w = startWaits(30000);
+		expect(await w.wait(Promise.resolve(7))).toBe(7);
+		expect(await w.wait(undefined)).toBe(undefined);
+		await expect(w.wait(Promise.reject(new Error('no')))).rejects.toThrow('no');
+		expect(vi.getTimerCount()).toBe(0);
+	});
+	it('a stop that came before the wait still ends it', async () => {
+		const w = startWaits(30000);
+		w.stop();
+		expect(await w.wait(never())).toBe('off');
+	});
+});

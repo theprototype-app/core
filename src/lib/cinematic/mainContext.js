@@ -115,6 +115,30 @@ export async function stopCompile(renderer, compiling, ms = 5000) {
 }
 
 /**
+ * What a start waits for (the card's own start, its programs, its first picture) ends in one of three ways: with its own answer, with
+ * 'off' = the view was switched off meanwhile, or with 'late' = no answer within `ms`. A graphics process that is stuck never answers:
+ * the view stood at "entering" for good, and the off switch waited behind it. @param {number} ms
+ * @returns {{ stop: () => void, wait: (p: any) => Promise<any> }}
+ */
+export function startWaits(ms) {
+	let stop = () => {};
+	const stopped = new Promise((resolve) => (stop = () => resolve('off')));
+	return {
+		stop,
+		async wait(p) {
+			/** @type {ReturnType<typeof setTimeout> | undefined} */
+			let timer;
+			const late = new Promise((resolve) => (timer = setTimeout(resolve, ms, 'late')));
+			try {
+				return await Promise.race([p, stopped, late]);
+			} finally {
+				clearTimeout(timer);
+			}
+		}
+	};
+}
+
+/**
  * What hears that somebody waits for the context: one at a time, and as long as somebody waits. A second sky picked while the view is
  * just coming back waits for a context that went again in the middle of that start. @param {() => Promise<boolean>} round gives the
  * context back once and starts the view again; false = the view is not on @param {(e: any) => void} failed @returns {() => Promise<void>}

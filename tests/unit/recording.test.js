@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { fixWebmDuration, readWebmDuration } from '../../src/lib/recording/webmDuration.js';
 import {
 	coerceRecordingPrefs,
@@ -268,5 +268,45 @@ describe('bounds', () => {
 		]));
 		expect(s.center).toEqual([2, 1, 0]);
 		expect(s.radius).toBeCloseTo(Math.hypot(6, 2, 2) / 2, 6);
+	});
+});
+
+describe("a take's own timer (takeWatch, takeTimer)", () => {
+	it('a view that draws nothing: the take stops with words, at preparing and at recording without a picture', async () => {
+		const { takeWatch, NO_PICTURES_MS } = await import('../../src/lib/recording/recordingCore.js');
+		expect(takeWatch({ phase: 'preparing', quiet: NO_PICTURES_MS - 1 })).toBe('');
+		expect(takeWatch({ phase: 'preparing', quiet: NO_PICTURES_MS + 1 })).toBe('stop');
+		expect(takeWatch({ phase: 'recording', quiet: NO_PICTURES_MS + 1, elapsed: 30000, durationMs: 3000, frames: 0 })).toBe('stop');
+	});
+	it('its length is over and the picture loop did not end it: what was filmed is saved', async () => {
+		const { takeWatch, OVER_MS, NO_PICTURES_MS } = await import('../../src/lib/recording/recordingCore.js');
+		expect(takeWatch({ phase: 'recording', quiet: 600, elapsed: 3000 + OVER_MS - 1, durationMs: 3000, frames: 40 })).toBe('');
+		expect(takeWatch({ phase: 'recording', quiet: 600, elapsed: 3000 + OVER_MS, durationMs: 3000, frames: 40 })).toBe('finish');
+		expect(takeWatch({ phase: 'recording', quiet: NO_PICTURES_MS + 1, elapsed: 1000, durationMs: 60000, frames: 40 })).toBe('finish');
+		// slow pictures are not a fault: no picture yet, the loop runs
+		expect(takeWatch({ phase: 'recording', quiet: 9000, elapsed: 9000, durationMs: 3000, frames: 0 })).toBe('');
+	});
+	it('a take that is finishing, or an export that draws its frames, is left alone', async () => {
+		const { takeWatch } = await import('../../src/lib/recording/recordingCore.js');
+		expect(takeWatch({ phase: 'finishing', quiet: 1e6, elapsed: 1e6, durationMs: 3000, frames: 9 })).toBe('');
+		expect(takeWatch({ phase: 'rendering', quiet: 1e6 })).toBe('');
+	});
+	it('the timer counts quiet time by itself, starts again when the loop ran, and stops', async () => {
+		const { takeTimer } = await import('../../src/lib/recording/recordingCore.js');
+		vi.useFakeTimers();
+		try {
+			let looks = 0;
+			const t = takeTimer(() => void looks++);
+			vi.advanceTimersByTime(3000);
+			expect([looks, Math.round(t.quiet())]).toEqual([6, 3000]);
+			t.ran();
+			vi.advanceTimersByTime(1000);
+			expect(Math.round(t.quiet())).toBe(1000);
+			t.stop();
+			vi.advanceTimersByTime(5000);
+			expect(looks).toBe(8);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

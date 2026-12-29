@@ -1,10 +1,10 @@
 // @ts-nocheck
 // While the Cinematic view has let the WebGL context go: its attributes stay known, and what must draw with it asks once and waits (render/view.js, cinematic/mainContext.js).
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { setMainReleased, mainContextBack, onContextNeeded, contextJob, contextIdle } from '../../src/lib/render/view.js';
+import { setMainReleased, mainContextBack, onContextNeeded, onContextLetGo, contextJob, contextIdle } from '../../src/lib/render/view.js';
 import { releaseMainContext, restoreMainContext } from '../../src/lib/cinematic/mainContext.js';
 
-afterEach(() => (setMainReleased(false), onContextNeeded(null)));
+afterEach(() => (setMainReleased(false), onContextNeeded(null), onContextLetGo(null)));
 
 /** a renderer whose context answers null while lost, as a browser's does */
 function fake({ comesBack = true, throws = false } = {}) {
@@ -47,6 +47,14 @@ describe('the attributes of a context that was let go', () => {
 });
 
 describe('work that needs the context', () => {
+	it('what was kept on it is forgotten when it goes, not when it comes back', () => {
+		const forget = vi.fn();
+		onContextLetGo(forget);
+		setMainReleased(true);
+		expect(forget).toHaveBeenCalledTimes(1);
+		setMainReleased(false);
+		expect(forget).toHaveBeenCalledTimes(1);
+	});
 	it('goes on at once while it is there', async () => {
 		const ask = vi.fn();
 		onContextNeeded(ask);

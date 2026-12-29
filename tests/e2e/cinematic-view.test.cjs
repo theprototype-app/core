@@ -549,6 +549,31 @@ h.run(async () => {
 	await page.waitForTimeout(2000);
 	const k1 = await cinePatch(page, ball);
 	h.check(!lit?.error && k0 > 20 && k1 > k0 * 0.75, `   the mirror ball keeps the sky's light when the light changes in the view (patch luma ${k0} -> ${k1}${lit?.error ? ', ' + lit.error : ''})`);
+	// a new effect or a new sky asked the released WebGL context for its alpha, threw, and the picture stood still
+	const framesNow = async () => (await state(page)).mode === 'on' ? page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicLiveForTest().frames) : -1;
+	const goesOn = async (/** @type {string} */ what) => {
+		const f = await framesNow();
+		const on = await poll(framesNow, (v) => v > f + 20, 15000);
+		h.check(f >= 0 && on !== null, `   the view goes on drawing after ${what} (frames ${f} -> ${on})`);
+	};
+	const sky = async (/** @type {string} */ preset) => {
+		const before = await envName(page);
+		const r = await page.evaluate((preset) => window.__tp.test.v1.aiTools.executeAiTool('set_sky', { preset }), preset);
+		await page.waitForTimeout(5000); // the view goes off once, the sky is made, and it comes on again
+		await waitMode(page, 'on', `   on with the ${preset} sky${r?.error ? ' ' + r.error : ''}`);
+		await page.waitForTimeout(1500);
+		return { before, after: await envName(page) };
+	};
+	const bloom = await page.evaluate(() => window.__tp.test.v1.scenePost.addPostEffect('bloom'));
+	await page.waitForTimeout(1000);
+	await goesOn('a new effect');
+	await sky('sunrise');
+	await goesOn('a new sky');
+	const k2 = await cinePatch(page, ball);
+	h.check(k2 > 20, `   and the new sky lights the ball (patch luma ${k2})`);
+	// back to the first sky: the one kept from before was empty, and the standard view below went dark with it
+	await sky('product');
+	await page.evaluate((id) => window.__tp.test.v1.scenePost.removePostEffect(id), bloom);
 	await page.evaluate(() => window.__tp.test.v1.cinematicState.setCinematic(false));
 	await waitMode(page, 'off', '5b. and off again');
 	await page.waitForTimeout(1000);

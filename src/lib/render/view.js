@@ -75,18 +75,23 @@ export function mainContextReleased() {
 /** the switch marks the WebGL context's loss as deliberate (cinematic/mainContext.js) @param {boolean} on */
 export function setMainReleased(on) {
 	owner.released = on;
-	if (on) return;
+	if (on) return void context.lost?.();
 	context.back?.();
 	context.back = context.waits = null;
 }
 
 /** what needs the main WebGL context while the Cinematic view has let it go: `jobs` = how many still work on it
- * @type {{ ask: (() => void) | null, waits: Promise<void> | null, back: (() => void) | null, jobs: number }} */
-const context = { ask: null, waits: null, back: null, jobs: 0 };
+ * @type {{ ask: (() => void) | null, waits: Promise<void> | null, back: (() => void) | null, lost: (() => void) | null, jobs: number }} */
+const context = { ask: null, lost: null, waits: null, back: null, jobs: 0 };
 
 /** the view that let the context go hears here that somebody needs it @param {() => void} ask */
 export function onContextNeeded(ask) {
 	context.ask = ask;
+}
+
+/** what was kept on that context and is gone with it: forget it here @param {() => void} forget */
+export function onContextLetGo(forget) {
+	context.lost = forget;
 }
 
 /** wait here right before drawing with the main WebGL renderer: at once while it has its context, else until it is back */

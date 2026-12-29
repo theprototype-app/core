@@ -28,7 +28,7 @@ import { hdriOf, resolveHdriTier, resolveSkyQuality, skyFileTier, skyTierWidth, 
 import { bundledHdri, skyTiers, skyTierFile } from './catalog.js';
 import { parseUltraHdr } from './ultraHdrCore.js';
 import { gameSettingValues } from '../gameSettings';
-import { mainContextBack, contextJob } from '../render/view.js';
+import { mainContextBack, contextJob, onContextLetGo } from '../render/view.js';
 import { skyEnv, envToneMapping, hdriStatus } from './skyEnv.js';
 import { fetchSky, SkyUnavailable } from './skyFetch.js';
 import { qualityOverrides } from '../qualityGovernor';
@@ -78,6 +78,12 @@ function remember(map, key, value, drop) {
 		map.delete(oldest[0]);
 		drop?.(oldest[1]);
 	}
+}
+
+/** The Cinematic view lets the WebGL context go and later draws only the sky on screen again: every other one kept is empty,
+ * and picked again it lit the scene with nothing. (Not disposed: its memory went with the context.) @param {Map<string, any>} map @param {any} shown */
+function forgetOthers(map, shown) {
+	for (const [key, entry] of map) if ('texture' in entry && entry.texture !== shown) map.delete(key);
 }
 
 /** @param {any} renderer */
@@ -647,6 +653,7 @@ export function installHdriLayer(register, apply) {
 	register(applyLayer);
 	if (installed) return;
 	installed = true;
+	onContextLetGo(() => (forgetOthers(prefiltered, applied), forgetOthers(skyCubes, appliedSky)));
 	// the tier follows XR entry/exit, the governor and the local pin — a re-apply picks the new
 	// key; the old texture stays on screen until the new one is prefiltered
 	let lastTier = '';

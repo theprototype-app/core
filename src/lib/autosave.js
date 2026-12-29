@@ -26,7 +26,7 @@ import { beginLoad, endLoad, progress, slice, updateLoad, onCancel, isLive, Load
 // 36 L2: the saved view is applied at the START of a restore (startView.js)
 import { beginStartView, settleStartView, sceneHoldsCamera } from './startView';
 import { startSimOnLoad } from './sim/simOnLoad.js';
-import { animatedImportsRestore, animatedImportsSnapshot, hasAnimatedImport, smallerCopiesPending } from './animatedImports';
+import { animatedImportsRestore, hasAnimatedImport, smallerCopiesPending } from './animatedImports';
 import { animations, animationsRestore } from './animationPreview';
 import { scenePost, scenePostRestore, scenePostSnapshot } from './scenePost';
 import { sessionNow } from './sessionClock';
@@ -114,7 +114,7 @@ const CHANGE_STAMP_KEY = 'autosaveChangedAt';
  * work of the last session was gone. Before a page's first write the copy it is about to replace
  * is kept here, and the restore question offers it beside the newest one.
  */
-const EARLIER_KEY = 'latest-previous';
+export const EARLIER_KEY = 'latest-previous';
 /** a smaller copy does not push out a larger earlier one for this long (see `keepsEarlier`) */
 const EARLIER_KEEP_MS = 7 * 24 * 3600_000;
 /** the `ts` of the earlier copy the person has been shown and passed over (a restore question that
@@ -1148,35 +1148,6 @@ async function applyRestore(snapshot, offer = null) {
 	});
 }
 
-/** what a model's draft entry and the model the session holds are compared by */
-const MODEL_SAME = ['name', 'pos', 'rot', 'scale', 'parent', 'bytes', 'animRef'];
-
-/**
- * A restore inside a linked session kept the session's models. An object has no change stamp, so a model the
- * person changed alone (the link was down) cannot be told from one the session changed later: where the draft's
- * differs, the draft stays findable as the earlier copy and ONE message says the shared version was kept.
- * @param {any} snapshot the draft being restored @param {any[]} entries its models @param {string[]} kept
- */
-async function noteKeptShared(snapshot, entries, kept) {
-	const held = animatedImportsSnapshot(get(objectsGroup));
-	const pick = (/** @type {any} */ e) => JSON.stringify(MODEL_SAME.map((key) => e?.[key] ?? null));
-	const differ = entries.filter((e) => kept.includes(e?.uuid) && pick(e) !== pick(held.find((h) => h.uuid === e.uuid)));
-	if (!differ.length) return;
-	// (restoring the earlier copy itself: the newest one takes its place at the first write, as the person chose)
-	let saved = false;
-	try {
-		if (earlierMeta === undefined) earlierMeta = metaOf(await idbGet(EARLIER_KEY));
-		if (!keepNewestAsEarlier) {
-			if (Number(snapshot?.ts) !== earlierMeta?.ts) await idbPut(EARLIER_KEY, snapshot);
-			earlierMeta = metaOf(snapshot);
-			earlierSettled = saved = true; // this page's first write leaves it there
-		}
-	} catch (error) {
-		log('warn', 'autosave', 'earlier copy not kept', String(error));
-	}
-	showInfoToast('restore-kept-shared', 'The shared version of ' + namesOf(differ.map((e) => e.name)) + ' was kept.' + (saved ? ' Your own version is saved as the earlier copy.' : ''));
-}
-
 /** @param {any} snapshot @param {any} offer @param {any} job the load applyRestore began
  * @param {boolean} share does the session get it? (false = a private scene) @returns {Promise<boolean | null>} */
 async function applyRestoreNow(snapshot, offer, job, share) {
@@ -1329,13 +1300,16 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 		const keptModels = linked ? [] : undefined;
 		await animatedImportsRestore(sideFields.animated ?? [], share, () => isLive(job), keptModels);
 		if (!isLive(job)) return null; // superseded while the rigs parsed
-		if (keptModels?.length) await noteKeptShared(snapshot, sideFields.animated, keptModels);
+		// ...and where one differs from the draft's, ONE message says so and the draft stays findable as the earlier copy
+		// (restoreKept.js, reached through storageUsage, a part this file already loads on demand: a door of its own costs
+		// the start more. Not when the earlier copy itself is being restored: the newest one takes its place, as the person chose)
+		if (keptModels?.length) await import('./storageUsage').then((m) => m.noteKeptShared(snapshot, sideFields.animated, keptModels, !keepNewestAsEarlier));
 		restoreOrder(group, snapshot.order);
 		restoreHidden(group, snapshot.hidden); // the objects the two steps above replaced
 		if (Array.isArray(snapshot.leftOut) && snapshot.leftOut.length)
 			showInfoToast('autosave-restored-partial', 'Restored as still shapes, without bones and clips, because the scene was too large to autosave whole: ' + namesOf(snapshot.leftOut) + '. If you saved this scene, open that file instead.');
 		// linked: the sets the session holds stay; a draft set it does not have, or has older, goes in beside them and is sent
-		const backSets = notInRoom(sideFields.animations ?? {}, get(animations));
+		const backSets = notInRoom(sideFields.animations ?? {}, get(animations)) ?? {};
 		animationsRestore(linked ? { ...get(animations), ...backSets } : backSets);
 		if (linked && Object.keys(backSets).length) roomPeer.send({ type: 'animations', sets: backSets, playback: {} });
 		// CONV-01: a draft kept by an older app holds graph nodes that have a library form now: the same

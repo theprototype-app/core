@@ -2175,7 +2175,7 @@ export async function animatedImportsRestore(entries, replicate = true, live = (
 		if (!live()) break;
 		if (!entry?.bytes && !entry?.animRef?.path) continue;
 		const stale = group?.getObjectByProperty('uuid', entry.uuid);
-		if (stale && kept && fileBytes.has(entry.uuid) && mixers.has(entry.uuid) && !arriving.has(entry.uuid)) {
+		if (stale && kept && fileBytes.has(entry.uuid) && !arriving.has(entry.uuid)) {
 			kept.push(entry.uuid);
 			continue;
 		}

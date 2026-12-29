@@ -9,6 +9,14 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { packGlb } from '../../src/lib/gltfOptimize/glbPost.js';
 
+// runes are shimmed: the message's part reaches a few `.svelte.js` modules at import
+globalThis.$state = (v) => v;
+globalThis.$state.raw = (v) => v;
+globalThis.$derived = (v) => v;
+globalThis.$derived.by = (f) => f();
+globalThis.$effect = () => {};
+globalThis.$effect.root = (f) => f();
+
 const stored = new Map();
 vi.mock('../../src/lib/idb.js', () => ({
 	idbGet: async (k) => stored.get(k),
@@ -49,10 +57,8 @@ const place = (extra = {}) => models.applyObjectFile({ uuid: U, name: 'Ana', kin
 /** the draft's entry for the model as it stands now */
 const entryNow = () => structuredClone(models.animatedImportsSnapshot(group).find((e) => e.uuid === U));
 const restore = async (s) => {
-	const snapshot = { ts: 1000, objects: 1, ...s };
-	autosave.restoreAvailable.set({ snapshot });
+	autosave.restoreAvailable.set({ snapshot: { ts: 1000, objects: 1, ...s } });
 	await autosave.restoreSnapshot();
-	return snapshot;
 };
 const keptNote = () => get(toastStore).filter((t) => t.id === 'restore-kept-shared');
 const twoMaterials = (name) => {
@@ -139,17 +145,19 @@ it('5. linked, the model differs from the draft: the draft is kept as the earlie
 	const draft = entryNow();
 	find().position.set(3, 0, 0);
 	link();
-	const snapshot = await restore({ animated: [draft] });
+	// the draft as it lies on disk
+	const snapshot = { ts: 1000, objects: 1, animated: [draft] };
+	stored.set('latest', snapshot);
+	await restore(snapshot);
 	expect(keptNote().length).toBe(1);
 	expect(keptNote()[0].text).toContain('Ana');
-	const earlier = [...stored.entries()].filter(([key]) => key !== 'latest');
-	expect(earlier.length).toBe(1);
-	expect(earlier[0][1]).toBe(snapshot);
-	// the page's first write leaves that copy where it is
-	stored.set('latest', { ts: 2000, objects: 1, scene: new ArrayBuffer(4) });
-	autosave.debugAutoSave();
+	expect(keptNote()[0].text).toContain('earlier copy');
+	expect(stored.get(autosave.EARLIER_KEY).animated).toEqual([draft]);
+	// the page's first write replaces the newest copy and leaves the draft as the earlier one
+	autosave.autosaveEnabled.set(true);
 	await autosave.saveNow();
-	expect(stored.get(earlier[0][0])).toBe(snapshot);
+	expect(stored.get('latest').ts).not.toBe(1000); // premise: it wrote
+	expect(stored.get(autosave.EARLIER_KEY).animated).toEqual([draft]);
 });
 
 it('6. linked, the model equals the draft: no message, no earlier copy', async () => {

@@ -132,14 +132,16 @@ export function startWaits(ms, o = {}) {
 	let stop = () => {};
 	const stopped = new Promise((resolve) => (stop = () => resolve('off')));
 	let left = ms;
+	/** when the time left was last counted (an answer starts the count from its own moment) */
+	let at = Date.now();
 	return {
 		stop,
-		answered: () => void (left = ms),
+		answered: () => void ((left = ms), (at = Date.now())),
 		async wait(p) {
 			/** @type {ReturnType<typeof setTimeout> | undefined} */
 			let timer;
 			left = ms;
-			let at = Date.now();
+			at = Date.now();
 			const late = new Promise((resolve) => {
 				const look = () => {
 					const gone = Date.now() - at;

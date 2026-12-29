@@ -1,0 +1,1 @@
+- **Fixed:** The Cinematic view no longer stays at "entering" when the graphics card does not answer. Switching it off ends the start at once, and after 30 seconds without any answer it gives up with one message and the standard view comes back. Water and subdivided objects look right again after such a start.

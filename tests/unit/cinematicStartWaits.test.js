@@ -143,6 +143,17 @@ describe('the limit is time without an answer, not time in total', () => {
 		await vi.advanceTimersByTimeAsync(2600);
 		expect(out).toBe('late');
 	});
+	it('an answer between two looks at the clock: the 30 s count from the answer', async () => {
+		vi.useFakeTimers();
+		const w = startWaits(30000, { hidden: () => false });
+		let out = '';
+		void w.wait(Promise.all([programs(w, 2, 19950), never()])).then((v) => (out = v));
+		// the last answer came at 39.9 s: late at 69.9 s (it was 69.0 s: the second before the answer was taken off as well)
+		await vi.advanceTimersByTimeAsync(69400);
+		expect(out).toBe('');
+		await vi.advanceTimersByTimeAsync(600);
+		expect(out).toBe('late');
+	});
 	it('time in a hidden tab does not count', async () => {
 		vi.useFakeTimers();
 		let hidden = true;

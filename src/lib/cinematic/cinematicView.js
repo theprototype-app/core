@@ -62,7 +62,7 @@ const STAND_IN_COLOR = { water: 0x2f6f8f, fluid: 0x3a7fa8, particles: 0xd8dde6, 
 let live = null;
 /** @type {Promise<any> | null} */
 let busy = null;
-const log = { switches: /** @type {any[]} */ ([]), errors: /** @type {any[]} */ ([]), frames: /** @type {number[]} */ ([]), hands: /** @type {any[]} */ ([]), late: 0 };
+const log = { switches: /** @type {any[]} */ ([]), errors: /** @type {any[]} */ ([]), frames: /** @type {number[]} */ ([]), hands: /** @type {any[]} */ ([]) };
 
 const now = () => performance.now();
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
@@ -246,17 +246,6 @@ let startMs = START_MS;
 /** the waits of the start that is running: switching off ends them @type {ReturnType<typeof startWaits> | null} */
 let starting = null;
 
-/** A card that answers a start after the view has left it: its device goes back, quietly (this is no lost device of the view). @param {any} r */
-function giveBackLate(r) {
-	r.onDeviceLost = () => {};
-	log.late++;
-	try {
-		r.backend?.device?.destroy();
-	} catch (e) {
-		// (a device that is gone already)
-	}
-}
-
 /** the reason fail() shows for a thrown / rejected `e` @param {any} e @param {string} otherwise */
 function reasonOf(e, otherwise) {
 	return lostGpuError(String(e?.message ?? e)) ? LOST : otherwise;
@@ -338,7 +327,8 @@ function watchPreparing(device, g) {
 	const make = device.createRenderPipelineAsync.bind(device);
 	const mute = muteNextStart;
 	muteNextStart = 0;
-	let muted = 0;
+	/** the slow card's queue: one answer every `mute` ms @type {Promise<any>} */
+	let queue = Promise.resolve();
 	const wrong = (/** @type {any} */ e) => {
 		if (plain || live !== g || g.failing) return;
 		// a shader the card refuses is refused in a picture too: that switches the view off, at once
@@ -352,7 +342,10 @@ function watchPreparing(device, g) {
 		const ours = String(d?.label ?? '').startsWith('renderPipeline_'); // three's; the hair lines look after their own
 		if (ours && mute) {
 			if (mute === Infinity) return new Promise(() => {});
-			const made = new Promise((resolve) => setTimeout(resolve, mute * ++muted)).then(() => make(d));
+			// asked for at once (three clears its descriptor after the call); only the answer is held back
+			const real = make(d);
+			real.catch(() => {});
+			const made = (queue = queue.then(() => new Promise((resolve) => setTimeout(resolve, mute)))).then(() => real);
 			void made.then(() => live === g && starting?.answered(), wrong);
 			return made;
 		}
@@ -513,9 +506,6 @@ async function enterSteps() {
 	try {
 		const init = r.init();
 		const began = await waits.wait(init.then(() => true));
-		// left before the card answered: when it answers after all, the device it hands over is given back, and nothing else
-		// of this start is touched any more
-		if (began !== true) void init.then(() => giveBackLate(r), () => {});
 		if (began === 'late') return await fail(SLOW), null;
 		if (began === true && live) live.arraysBack = rememberArrays(r);
 		else if (live) live.unanswered = true;
@@ -1066,6 +1056,7 @@ async function teardown(reason) {
 	g.swap?.undo();
 	g.mask?.undo();
 	g.labels?.undo();
+	// (a card that answers its start only now, after the view has left: three's dispose waits for that answer and gives the device back)
 	try {
 		g.r.dispose();
 	} catch (e) {
@@ -1387,7 +1378,6 @@ export function cinematicDebug(reset = false) {
 	const f = log.frames.filter((x) => x < 1000);
 	const out = {
 		on: cinematicOn(),
-		lateStarts: log.late,
 		quality: live?.built?.quality ?? null,
 		drops: live?.drops ?? 0,
 		lighting: live?.built?.lighting ?? null,

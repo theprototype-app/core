@@ -297,6 +297,7 @@ describe("a take's own timer (takeWatch, takeTimer)", () => {
 		let at = 0;
 		const clock = vi.spyOn(performance, 'now').mockImplementation(() => at);
 		try {
+			/** @type {string[]} */
 			const said = [];
 			const t = takeTimer(() => void said.push(takeWatch({ phase: 'preparing', quiet: t.quiet() })));
 			at = 25000; // the page stood still: one late tick

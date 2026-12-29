@@ -23,6 +23,7 @@ describe('the wait for the first picture (firstWait)', () => {
 });
 
 describe('refused pictures (pictureWatch)', () => {
+	/** @param {number} now @param {{ busy?: boolean, shown?: boolean }} [more] */
 	const bad = (now, more) => ({ now, ok: false, shown: true, ...more });
 	it('a pause (hidden tab), then one error: nothing', () => {
 		const w = pictureWatch();

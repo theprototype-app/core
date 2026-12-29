@@ -4,7 +4,7 @@
 // degrees; three stores radians), the cone a voice asks for.
 import { registerArea } from '../core.js';
 import { lightStateOf, recordLightChange, sendLight } from '$lib/multiEdit';
-import { LIGHT_PARAMS, SHADOW_TYPES, SHADOW_SIZES, setShadowMapSize } from '$lib/lightParams';
+import { LIGHT_PARAMS, SHADOW_TYPES, SHADOW_SIZES, ownSoftness, setOwnSoftness, setShadowMapSize } from '$lib/lightParams';
 import { pokeScene } from '../../../../stores/sceneStore.js';
 
 const DEG = 180 / Math.PI;
@@ -37,7 +37,7 @@ registerArea({
 				{ key: 'castShadow', label: 'Cast shadow', type: 'bool', get: (x) => !!x.castShadow },
 				{ key: 'shadow.mapSize', label: 'Shadow map size', type: 'enum', options: [...SHADOW_SIZES], unit: 'px', note: 'each device may cap it (its shadow quality)', get: (x) => x.userData?.shadowMapSize ?? x.shadow.mapSize.x },
 				{ key: 'shadow.bias', label: 'Shadow bias', type: 'number', min: -0.01, max: 0.01, step: 0.0005, get: (x) => x.shadow.bias },
-				{ key: 'shadow.softness', label: 'Shadow softness', type: 'number', min: 0, max: 10, step: 0.1, get: (x) => x.shadow.radius }
+				{ key: 'shadow.softness', label: 'Shadow softness', type: 'number', min: 0, max: 10, step: 0.1, get: (x) => ownSoftness(x.shadow) }
 			);
 		}
 		return f;
@@ -50,7 +50,7 @@ registerArea({
 			else if (k === 'castShadow') o.castShadow = v;
 			else if (k === 'shadow.mapSize') setShadowMapSize(o, Number(v));
 			else if (k === 'shadow.bias') o.shadow.bias = v;
-			else if (k === 'shadow.softness') o.shadow.radius = v;
+			else if (k === 'shadow.softness') setOwnSoftness(o.shadow, v);
 			else if (typeof o[k] === 'number') o[k] = v;
 		}
 		sendLight(o);

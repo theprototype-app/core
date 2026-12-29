@@ -11,6 +11,7 @@ import { safeStorage } from '../safeStorage';
 import { waterViewState } from '../water/waterRuntime.js';
 import { offerVerdict, asQuality, asLightMode, HEADSET_UA } from './cinematicOffer.js';
 import { cinematicPrefs, cinematicState, cinematicDisabled } from './cinematicStore.js';
+import { mainContextReleased } from '../render/view.js';
 
 export { cinematicPrefs, cinematicState, cinematicCosts, disableCinematic } from './cinematicStore.js';
 
@@ -119,6 +120,21 @@ export async function setCinematicLight(which, mode) {
 	if (which !== 'reflections' && which !== 'globalLight') return;
 	cinematicPrefs.update((p) => ({ ...p, [which]: asLightMode(mode) }));
 	if (get(cinematicState).mode === 'on') (await cinematicView()).requalify();
+}
+
+/**
+ * A headset session needs the standard renderer's context, and the browser gives a session only for a moment after the press:
+ * turn the view off first and say whether there is still time to ask.
+ * @param {number} [ms] @returns {Promise<boolean>} false = it took too long: the person has to press again
+ */
+export async function leaveForHeadset(ms = 4000) {
+	const end = Date.now() + ms;
+	void cinematicView().then((v) => v.leaveCinematic()).catch(() => {});
+	while (get(cinematicState).mode !== 'off' || mainContextReleased()) {
+		if (Date.now() >= end) return false;
+		await new Promise((resolve) => setTimeout(resolve, 20));
+	}
+	return /** @type {any} */ (navigator).userActivation?.isActive !== false;
 }
 
 /** a headset session starting: the view gives the frame back first (XR draws through WebGL) */

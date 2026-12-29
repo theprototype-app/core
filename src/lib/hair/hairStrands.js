@@ -97,8 +97,8 @@ export const CROWD = { less: 3, light: 2 };
 const drawnHeads = new Map();
 /** what a hair has from its lock, first what a whole lock and its half do not share */
 const LOCKED = ['aRoot', 'aLock', 'aGuide', 'aBlend', 'aRand'];
-/** hairs that are gathered into locks at a time, between pictures */
-const SLICE = 512;
+/** hairs that are gathered into locks at a time, between pictures (0.8 and 0.15 ms on a computer; a phone takes about five times as long) */
+const SLICE = { pc: 512, phone: 128, quest: 128 };
 /** the last picture a head changed its locks in, or gathered some */
 let lockedIn = NaN;
 /** (tests) how often the hairs of a head were gathered */
@@ -392,22 +392,23 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		return owns.map((own, i) => (wide[own] > least ? best[own * 2 + side(i)] : own));
 	};
 	/** Gathers the hairs into the locks of a cut, a slice at a time. @param {(typeof CUTS)[string]} cut @param {Float32Array[]} into place, lock, guides, blend and luck of each
-	 * @param {Float32Array[] | null} [whole] the widest locks in halves, and here what the whole ones have of their own: the way to the middle and how far each hair falls short (all else is the same) */
-	const gather = function* (cut, [aRoot, aLock, aGuide, aBlend, aRand], whole = null) {
+	 * @param {Float32Array[] | null} [whole] the widest locks in halves, and here what the whole ones have of their own: the way to the middle and how far each hair falls short (all else is the same)
+	 * @param {number} [part] so many of the locks, each as much wider */
+	const gather = function* (cut, [aRoot, aLock, aGuide, aBlend, aRand], whole = null, part = 1) {
 		gathers.count++;
-		const locks = Math.max(8, Math.round(n / cut.lock));
+		const slice = SLICE[tier], locks = Math.max(8, Math.round((n * part) / cut.lock));
 		const lockOf = locksOf(rootApart, Math.min(locks, n));
 		const reach = height * 0.7 * Math.sqrt((Math.PI * Math.min(1, hair.cover)) / locks); // of a lock: half as far as to the next, and a bit
 		const luck = randomOf(17); // (the same luck whatever the cut)
 		const owns = new Int32Array(n);
 		for (let i = 0; i < n; i++) {
-			if (i % SLICE === SLICE - 1) yield;
+			if (i % slice === slice - 1) yield;
 			owns[i] = lockOf(rootApart[i * 3], rootApart[i * 3 + 1], rootApart[i * 3 + 2]);
 		}
 		yield;
 		const middle = whole ? halvesOf(owns) : owns;
 		for (let i = 0; i < n; i++) {
-			if (i % SLICE === 0) yield;
+			if (i % slice === 0) yield;
 			const [x, y, z] = roots.at.subarray(i * 3, i * 3 + 3);
 			const [ax, ay, az] = rootApart.subarray(i * 3, i * 3 + 3);
 			const own = owns[i];
@@ -444,43 +445,47 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	const grownIn = [aRoot, aLock, aGuide, aBlend, aRand];
 	let locked = -1;
 	/** a phone grows twice the hairs for its fine head, and has twice the locks by that. Soaked, waves and curls hang in as many as its other heads: half as wide they were thin and crossed each other */
+	const wideWet = tier === 'phone' && goesOver && hair.curl > 0.15 ? LEVEL.phone.sure / LEVEL.phone.strands : 0;
 	/** a computer: the widest locks of dry straight hair hang in two halves (halvesOf). Soaked they draw together into the whole ones */
 	const splits = tier === 'pc' && goesOver;
-	const wideWet = tier === 'phone' && goesOver && hair.curl > 0.15 ? LEVEL.phone.sure / LEVEL.phone.strands : +splits;
 	let lockedWet = 0;
 	const grownAs = goesOver ? lockedAt(hair) : +(cutOf(hair) === 'curly');
 	/** the whole locks of straight hair, gathered in the same go as their halves: a second go as the first rain fell stood still for a tenth of a second @type {Float32Array[] | null} */
 	const whole = splits ? [new Float32Array(n * 4), new Float32Array(n)] : null;
-	/** each hair in the locks of straight hair and in those of curls, once both are asked for @type {[Float32Array[] | null, Float32Array[] | null]} */
-	const lockSets = [null, null];
-	/** where each hair hangs now: 0 straight, 1 curls, 2 the whole lock of straight hair */
+	/** each hair in the locks of straight hair, in those of curls and in a phone's wide wet ones, once they are asked for @type {(Float32Array[] | null)[]} */
+	const lockSets = [null, null, null];
+	/** where each hair hangs now: 0 straight, 1 curls, 2 the whole (a phone: the wide) lock of straight hair */
 	const lockIn = new Uint8Array(n);
 	const atOnce = (/** @type {Generator} */ work1) => { while (!work1.next().done); };
-	/** makes one of the two sets, a slice at a time @param {0 | 1} which */
+	/** makes one of the sets, a slice at a time @param {number} which */
 	const setOf = function* (which) {
 		const set = grownIn.map((a) => new Float32Array((n * a.length) / N));
-		yield* gather(CUTS[which ? 'curly' : straightCutOf(hair)], set, which ? null : whole);
+		yield* gather(CUTS[which === 1 ? 'curly' : straightCutOf(hair)], set, which ? null : whole, which === 2 ? wideWet : 1);
 		lockSets[which] = set;
+	};
+	/** the sets wet hair goes over to @param {number[]} sets */
+	const setsOf = function* (sets) {
+		for (const which of sets) {
+			yield* setOf(which);
+			yield;
+		}
 	};
 	/** what is gathered between pictures, before it is needed @type {Generator | null} */
 	let quiet = null;
 	/** Hangs so many of the hairs in the curls' locks, and as many of the others in whole ones as it is wet. @param {number} share @returns {string[]} what of them is another now */
 	const lockThem = (share) => {
-		[locked, lockedWet] = [share, splits ? soakedIn : 0];
-		if (quiet && share < 1) {
-			atOnce(quiet);
-			quiet = null;
-		}
+		[locked, lockedWet] = [share, splits || wideWet ? soakedIn : 0];
+		while (quiet && ((share < 1 && grownAs && !lockSets[0]) || (wideWet && lockedWet && !lockSets[2]))) if (quiet.next().done) quiet = null;
 		// (what it grew in is the one set, as long as nothing went over)
-		for (const which of /** @type {(0 | 1)[]} */ ([0, 1])) if (!lockSets[which] && (which === grownAs || (which ? share > 0 : share < 1))) which === grownAs ? (lockSets[which] = grownIn.map((a) => a.slice(0, (n * a.length) / N))) : atOnce(setOf(which));
-		const [straight, curly] = lockSets;
+		for (const which of [0, 1]) if (!lockSets[which] && (which === grownAs || (which ? share > 0 : share < 1))) which === grownAs ? (lockSets[which] = grownIn.map((a) => a.slice(0, (n * a.length) / N))) : atOnce(setOf(which));
+		const [straight, curly, wide] = lockSets;
 		let all = false;
 		for (let i = 0; i < n; i++) {
 			const to = (i * 0.7548776662 + 0.37) % 1 < share ? 1 : (i * 0.5698402911 + 0.61) % 1 < lockedWet ? 2 : 0, was = lockIn[i];
 			if (to === was) continue;
 			lockIn[i] = to;
-			const set = /** @type {Float32Array[]} */ (to === 1 ? curly : straight);
-			if (to === 1 || was === 1) {
+			const set = /** @type {Float32Array[]} */ (to === 1 ? curly : to === 2 && wide ? wide : straight);
+			if (to === 1 || was === 1 || wide) {
 				all = true;
 				for (let q = 0; q < 5; q++) for (let size = grownIn[q].length / N, k = i * size; k < (i + 1) * size; k++) grownIn[q][k] = set[q][k];
 			}
@@ -498,8 +503,9 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		atOnce(gather(CUTS[grownAs ? 'curly' : straightCutOf(hair)], grownIn, grownAs ? null : whole));
 		lockIn.fill(grownAs);
 		locked = grownAs;
-		if (goesOver && grownAs) quiet = setOf(0); // wet, curls go over to the locks of straight hair
 	}
+	// wet, curls go over to the locks of straight hair, and on a phone waves and curls to wide ones
+	if ((goesOver && grownAs === 1) || wideWet) quiet = setsOf([...(grownAs === 1 ? [0] : []), ...(wideWet ? [2] : [])]);
 	// a fine hair is a few per cent of the head long and stiff: it has its own way (in aLock) and follows the head, not a guide
 	const fineApart = aside(fine.at, fine.count);
 	const fineRand = randomOf(13);
@@ -1736,11 +1742,12 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		if (quiet && (exact || lockedIn !== pictureNo)) {
 			lockedIn = pictureNo;
 			if (exact) atOnce(quiet);
-			if (quiet.next().done) quiet = null;
+			// (it rains already: a phone's small slices would be seconds late)
+			for (let k = tier !== 'pc' && tenths !== soakedIn ? 4 : 1; quiet && k > 0; k--) if (quiet.next().done) quiet = null;
 		}
 		if (goesOver && tenths !== soakedIn && !quiet && (exact || lockedIn !== pictureNo)) {
 			soakedIn = tenths;
-			if (Math.abs(lockedAt(now) - locked) > 1e-6 || (splits && lockedWet !== soakedIn)) {
+			if (Math.abs(lockedAt(now) - locked) > 1e-6 || ((splits || wideWet) && lockedWet !== soakedIn)) {
 				lockedIn = pictureNo;
 				relock(lockThem(lockedAt(now)));
 			}

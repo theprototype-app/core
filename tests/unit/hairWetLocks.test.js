@@ -13,13 +13,13 @@ vi.mock('../../src/lib/weather/wetGate.js', async (real) => {
 const NAMES = ['aRoot', 'aLock', 'aGuide', 'aBlend', 'aRand'];
 const own = (h) => Object.fromEntries(NAMES.map((k) => [k, h.mesh.geometry.attributes[k].array.slice()]));
 /** heads of a style and a picture of all of them */
-function headsOf(name, many = 1, tier = 'pc') {
+function headsOf(name, many = 1, tier = 'pc', extra = {}) {
 	water.much = 0;
 	const before = gathers.count;
 	const heads = Array.from({ length: many }, () => {
 		const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 64, 48), new THREE.MeshStandardMaterial());
 		m.updateMatrixWorld(true);
-		return growHair(m, m, hairOf({ ...HAIR_STYLES.find((s) => s.value === name).hair, color: '#402010' }), tier, many);
+		return growHair(m, m, hairOf({ ...HAIR_STYLES.find((s) => s.value === name).hair, color: '#402010', ...extra }), tier, many);
 	});
 	const cam = new THREE.PerspectiveCamera();
 	cam.position.set(0, 0, 3);
@@ -74,6 +74,23 @@ describe('the locks of hair that gets wet', () => {
 		t.pictures(20);
 		expect(gathers.count).toBe(count);
 		expect(own(t.heads[0]).aLock).not.toEqual(dry.aLock);
+		t.end();
+	}, 60000);
+	it.each(['long', 'curly'])('%s on a phone: soaked it hangs in half as many locks as straight hair does dry, and dries back', (name) => {
+		// (a phone grows twice the hairs for its fine head; in twice the locks wet curls were thin and crossed each other)
+		const straight = headsOf(name, 1, 'phone', { curl: 0 }), each = (h) => middles(h) / h.debug().strands, many = each(straight.heads[0]); // (for each hair: curls are fewer)
+		straight.end();
+		const t = headsOf(name, 1, 'phone'), [h] = t.heads, dry = own(h);
+		t.pictures(1200);
+		const count = gathers.count;
+		for (let i = 1; i <= 40; i++) t.pictures(1, i / 40);
+		t.pictures(20);
+		expect(gathers.count).toBe(count);
+		expect(each(h) / many).toBeGreaterThan(0.45);
+		expect(each(h) / many).toBeLessThan(0.55);
+		t.pictures(600, 0);
+		expect(h.debug().wet).toBe(0);
+		expect(own(h)).toEqual(dry);
 		t.end();
 	}, 60000);
 	it('no two heads change their locks in one picture, and all of them do', () => {

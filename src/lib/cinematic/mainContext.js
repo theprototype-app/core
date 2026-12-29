@@ -13,6 +13,17 @@ function once(el, type, ms) {
 }
 
 /**
+ * A lost context answers null when asked how it was made, and the effect passes ask that whenever one is added
+ * (postprocessing's addPass): a scene with a sky or a look that opened while the view was on took the whole page down.
+ * What it was made with does not change, so it is remembered while the context is away.
+ * @param {any} gl
+ */
+export function rememberAttributes(gl) {
+	const made = gl.getContextAttributes?.();
+	if (made) gl.getContextAttributes = () => made;
+}
+
+/**
  * Release the main WebGL renderer's GPU state: render lists dropped, the context lost on purpose
  * (every GL object goes with it). three keeps its JS state; `restoreMainContext` brings it back.
  * @param {any} renderer @param {number} [ms]
@@ -21,6 +32,7 @@ export async function releaseMainContext(renderer, ms = 10000) {
 	setMainReleased(true);
 	const canvas = renderer.domElement;
 	const lost = once(canvas, 'webglcontextlost', ms);
+	rememberAttributes(renderer.getContext());
 	renderer.renderLists?.dispose?.();
 	renderer.forceContextLoss();
 	const ok = await lost;
@@ -36,6 +48,7 @@ export async function restoreMainContext(renderer, ms = 10000) {
 	const restored = once(canvas, 'webglcontextrestored', ms);
 	renderer.forceContextRestore();
 	const ok = await restored;
+	delete renderer.getContext().getContextAttributes; // the context answers for itself again
 	setMainReleased(false);
 	return ok;
 }

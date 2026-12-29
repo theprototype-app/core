@@ -1,0 +1,1 @@
+- **Fixed: a scene opens while the Cinematic view is on.** With Cinematic left on, opening a scene with a sky could replace the whole page with "This page did not load". The scene opens now and Cinematic stays on.

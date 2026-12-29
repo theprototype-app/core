@@ -1,0 +1,139 @@
+// @ts-nocheck — plain fixtures; the code under test is typed
+// A plain river lies on the ground: lifted where the ground covers it, left alone everywhere else.
+import { describe, it, expect } from 'vitest';
+import * as THREE from 'three';
+import { tickRiverGround } from '../../src/lib/sim/flowGround.js';
+import { stampFlowPath, applyFlowPathTo, flowPathGeometry, riverLift } from '../../src/lib/sim/flowPathObject.js';
+import { applyFlowFloat } from '../../src/lib/sim/motionNodes.js';
+
+let clock = 0;
+/** the scene looks until nothing is left to do */
+function settle(root) {
+	root.updateMatrixWorld(true);
+	const rivers = [];
+	root.traverse((o) => o.userData.flowPath && rivers.push(o));
+	for (let i = 0; i < 400; i++) tickRiverGround(root, rivers, (clock += 1100));
+}
+function river(points, extra = {}) {
+	const r = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial());
+	stampFlowPath(r);
+	applyFlowPathTo(r, { points, width: 2, speed: 2, ...extra });
+	return r;
+}
+/** uneven land: height(x, z) */
+function land(height, size = 40, cells = 80) {
+	const g = new THREE.PlaneGeometry(size, size, cells, cells).rotateX(-Math.PI / 2);
+	const p = g.getAttribute('position');
+	for (let i = 0; i < p.count; i++) p.setY(i, height(p.getX(i), p.getZ(i)));
+	return new THREE.Mesh(g, new THREE.MeshStandardMaterial());
+}
+const box = (at, size) => {
+	const m = new THREE.Mesh(new THREE.BoxGeometry(...size), new THREE.MeshStandardMaterial());
+	m.position.set(...at);
+	return m;
+};
+/** the lowest the river's middle lies over `height`, over all rows */
+function clear(r, height) {
+	const p = r.geometry.getAttribute('position'), uv = r.geometry.getAttribute('uv'), v = new THREE.Vector3();
+	let least = Infinity;
+	for (let i = 0; i < p.count; i++) {
+		if (Math.abs(uv.getX(i) - 0.5) > 0.3 && uv.getX(i) !== 0.5) continue;
+		v.fromBufferAttribute(p, i).applyMatrix4(r.matrixWorld);
+		least = Math.min(least, v.y - height(v.x, v.z));
+	}
+	return least;
+}
+const scene = (...objects) => {
+	const root = new THREE.Group();
+	root.add(...objects);
+	return root;
+};
+const plain = (r) => {
+	const a = [...r.geometry.getAttribute('position').array], b = [...flowPathGeometry(r.userData.flowPath).getAttribute('position').array];
+	return a.length === b.length && a.every((x, i) => x === b[i]);
+};
+
+describe('a plain river and the ground', () => {
+	it('is laid on uneven land that covers it, on a slope too, and keeps its record', () => {
+		const h = (x, z) => -x * 0.2 + 0.35 * Math.sin(x * 0.5) + 0.05 * Math.sin(z);
+		const r = river([[-15, 3, 0], [0, 0, 0], [15, -3, 0]]);
+		const record = JSON.stringify(r.userData.flowPath);
+		const root = scene(land(h), r);
+		root.updateMatrixWorld(true);
+		expect(-3 * (3.1 / 15) - h(3.1, 0)).toBeLessThan(-0.3); // under the ground before
+		settle(root);
+		expect(clear(r, h)).toBeGreaterThan(-0.02);
+		expect(JSON.stringify(r.userData.flowPath)).toBe(record);
+	});
+	it('comes back to its path when the ground goes away, and nothing adds up', () => {
+		const h = (x) => 0.3 * Math.cos(x * 0.2);
+		const ground = land(h), r = river([[-12, 0, 0], [12, 0, 0]]), root = scene(ground, r);
+		settle(root);
+		const first = [...r.geometry.getAttribute('position').array];
+		ground.position.x += 1e-7; // looked at again
+		settle(root);
+		const again = [...r.geometry.getAttribute('position').array];
+		expect(Math.max(...again.map((x, i) => Math.abs(x - first[i])))).toBeLessThan(1e-4);
+		root.remove(ground);
+		settle(root);
+		expect(plain(r)).toBe(true);
+		expect(riverLift.has(r)).toBe(false);
+	});
+	it('a river that is above the ground, in its bed, under a bridge or in the air keeps its very geometry', () => {
+		const cases = {
+			above: [land(() => -0.05)],
+			bed: [land((x, z) => (Math.abs(z) < 0.75 ? -0.5 : 0.6))], // its edges are in the banks
+			bridge: [box([0, -0.5, 0], [40, 0.8, 40]), box([0, 1.5, 0], [6, 0.4, 12])],
+			tunnel: [box([0, -0.5, 0], [40, 0.8, 40]), box([0, 2, 0], [20, 2, 40])],
+			air: []
+		};
+		for (const [name, objects] of Object.entries(cases)) {
+			const r = river([[-15, 0, 0], [15, 0, 0]]), root = scene(...objects, r), g = r.geometry;
+			settle(root);
+			expect([name, r.geometry === g]).toEqual([name, true]);
+		}
+	});
+	it('a rock in the stream, a tree crown and a hill it runs into are no ground to climb', () => {
+		const rock = new THREE.Mesh(new THREE.SphereGeometry(2.5, 24, 16), new THREE.MeshStandardMaterial());
+		const crown = new THREE.Mesh(new THREE.SphereGeometry(6, 24, 16), new THREE.MeshStandardMaterial({ transparent: true }));
+		const hill = box([14, 0, 0], [8, 6, 30]);
+		for (const thing of [rock, crown, hill]) {
+			const r = river([[-15, 0, 0], [15, 0, 0]]), root = scene(box([0, -1, 0], [40, 1.8, 40]), thing, r), g = r.geometry;
+			settle(root);
+			expect(r.geometry === g).toBe(true);
+		}
+	});
+	it('a fall stays in front of the rock', () => {
+		const h = (x) => (x < 0 ? 6 : x < 1.5 ? 6 - x * 4 : 0);
+		const r = river([[-12, 6.05, 0], [0, 6.05, 0], [1, 0.05, 0], [12, 0.05, 0]]), root = scene(land(h), r), g = r.geometry;
+		settle(root);
+		expect(r.geometry === g).toBe(true);
+	});
+	it('works for a turned, scaled, mirrored river and ground', () => {
+		const h = (x, z) => 0.4 * Math.cos(x * 0.2) * Math.cos(z * 0.1);
+		const ground = land(h), r = river([[-5, 0, 0], [5, 0, 0]]);
+		ground.scale.x = -1; // the land is even in x
+		r.rotation.y = 0.7;
+		r.scale.setScalar(2);
+		const root = scene(ground, r);
+		settle(root);
+		expect(clear(r, h)).toBeGreaterThan(-0.02);
+	});
+	it('what floats on it is carried by it', () => {
+		const h = () => 0.4, r = river([[-10, 0, 0], [10, 0, 0]]), leaf = new THREE.Object3D(), root = scene(land(h, 60), r, leaf);
+		settle(root);
+		const ride = (y) => {
+			applyFlowFloat(leaf, { pos: [-5, y, 0], rot: [0, 0, 0], scale: [1, 1, 1] }, { path: r.uuid, bob: 0 }, 1, { root, key: 'leaf' + y });
+			return leaf.position.y;
+		};
+		expect(ride(0)).toBeGreaterThan(0.4); // placed on the path, under the ground
+		expect(ride(0.6)).toBeCloseTo(0.6, 5); // placed on the water one sees
+	});
+	it('at its end in another river it comes down to its own level', () => {
+		const h = (x) => (x > 9.5 ? -1 : 0.3), big = river([[12, 0, -18], [12, 0, 18]], { width: 5 }), r = river([[-12, 0.02, 0], [11, 0.02, 0]]), root = scene(land(h), big, r);
+		settle(root);
+		const p = r.geometry.getAttribute('position');
+		expect(p.getY(0)).toBeGreaterThan(0.3);
+		expect(p.getY(p.count - 1)).toBeCloseTo(0.02, 2);
+	});
+});

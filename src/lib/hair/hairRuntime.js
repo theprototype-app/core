@@ -18,7 +18,7 @@ import { HAIR_DECL, HAIR_VERTEX, hairFragment } from './hairShader.js';
 import { furOf, paintedCoat } from '../fur/furCore.js';
 import { bareParts } from '../fur/furParts.js';
 import { drawNape, napePicture } from './hairNape.js';
-import { LONGEST, growHair, another, strandKey, headFrame, HEADS, paleness } from './hairStrands.js';
+import { LONGEST, growHair, another, strandKey, headFrame, HEADS, paleness, wetnessOf } from './hairStrands.js';
 import { curledAt, cutOf, POINTS } from './strandsCore.js';
 import { strandsLine } from './hairCore.js';
 
@@ -152,8 +152,8 @@ export function scanHair(root) {
 					hrBare: { value: 0 },
 					...handUniforms(),
 					hrNapeMap: { value: napePicture() },
-					// how wet its strands are now: the Cinematic scalp has no other way to know
-					hrSoak: { get value() { return /** @type {any} */ (heads.get(o)?.grown?.mesh)?.strandUniforms.hsWet.value ?? 0; } },
+					// how wet its strands are now, or the hair painted on it: the Cinematic scalp has no other way to know
+					hrSoak: { get value() { return /** @type {any} */ (heads.get(o)?.grown?.mesh)?.strandUniforms.hsWet.value ?? (meshes.get(o)?.u.hrBare.value && meshes.get(o)?.u.hrCap.value.w > 0.5 ? wetnessOf(meshes.get(o)?.source) : 0); } },
 					// its strands' mark for the corner shadows (hairShader.js hairFragment)
 					hrMark: { get value() { return fine.marks ? (/** @type {any} */ (heads.get(o)?.grown?.mesh)?.strandUniforms.hsMark.value ?? 1) : 1; } }
 				};

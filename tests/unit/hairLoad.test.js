@@ -4,6 +4,9 @@ import { REDUCED_LAYER } from '../../src/lib/overloadGuard.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as THREE from 'three';
 vi.mock('$lib/geometries.svelte', () => ({}));
+/** objects that are soaked @type {Set<any>} */
+const soaking = new Set();
+vi.mock('../../src/lib/weather/wetGate.js', async (real) => ({ ...(await real()), soaked: (o, p) => (soaking.has(o) ? { ...p, gravity: 0.6 } : p) }));
 import { fine } from '../../src/lib/render/view.js';
 import { editorMode } from '../../src/stores/sceneStore';
 import { scanHair, strandsDebug, strandsHere, strandsNote, lightStops } from '../../src/lib/hair/hairRuntime.js';
@@ -497,6 +500,23 @@ describe('what this screen says about it', () => {
 		expect(strandsNote(root, small.uuid)).toBe(`Strands on ${most} heads at most on this device, this one shows the painted look`);
 		expect(strandsNote(root, all[0].uuid)).toContain(`${most} of ${most + 1} heads`);
 		expect(read()).toMatchObject({ asked: most + 1, most });
+	});
+	it('the one that grows none is told so, and how wet its painted hair is (the Cinematic scalp reads both)', () => {
+		const all = Array.from({ length: HEADS.pc + 1 }, (_, i) => ball(i ? 0.5 : 0.2));
+		for (const o of all) {
+			o.userData.hair = { length: 1, density: 0 };
+			root.add(o);
+		}
+		for (let i = 0; i < 10; i++) {
+			scan();
+			vi.advanceTimersByTime(2000);
+		}
+		const look = (o) => deformSpecsOf(o).find((s) => s.uniforms.hrBare).uniforms;
+		expect(all.map((o) => look(o).hrBare.value)).toEqual([1, ...Array(HEADS.pc).fill(0)]);
+		expect(look(all[0]).hrSoak.value).toBe(0);
+		soaking.add(all[0]);
+		expect(look(all[0]).hrSoak.value).toBe(1);
+		soaking.clear();
 	});
 	it('of heads as big the longer hair grows, also when the short one was there first', () => {
 		const short = Array.from({ length: HEADS.pc }, () => ball());

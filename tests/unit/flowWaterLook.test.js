@@ -58,7 +58,7 @@ describe('createFlowWater', () => {
 	});
 	it('the stones are seen from outside: their faces look away from their middle', () => {
 		const m = createFlowWater(river).group.children.find((c) => c.name.includes('stones')), p = m.geometry.getAttribute('position'), n = m.geometry.getAttribute('normal');
-		const size = 642, mid = new THREE.Vector3(), v = new THREE.Vector3(), w = new THREE.Vector3(); // points of the first stone
+		const size = 252, mid = new THREE.Vector3(), v = new THREE.Vector3(), w = new THREE.Vector3(); // points of the first stone
 		for (let i = 0; i < size; i++) mid.add(v.fromBufferAttribute(p, i));
 		mid.divideScalar(size);
 		let out = 0;

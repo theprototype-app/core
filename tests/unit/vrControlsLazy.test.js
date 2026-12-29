@@ -4,7 +4,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { get } from 'svelte/store';
 
 const VR = '../../src/lib/vr/vrControls.js';
-vi.mock('../../src/lib/vr/vrBootKeep.js', () => ({}));
 
 describe('vrControlsLazy', () => {
 	beforeEach(() => {

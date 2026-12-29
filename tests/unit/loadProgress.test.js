@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createLoadProgress, loadInput, megabytes, failedLine, worthShowing, holdsStart, START_ANYWAY_MS, NEAR_RADIUS } from '../../src/lib/play/loadProgress.js';
+import { readFileSync } from 'node:fs';
+import { LOAD_SHELL } from '../../src/lib/play/loadShell.js';
 
 const MB = 1048576;
 
@@ -166,5 +168,27 @@ describe('after the last byte', () => {
 		const v = p.update({ step: 'boot' }, 2);
 		expect(v.line).toBe('Downloading 30 of 43 MB');
 		expect(v.parts[0]).toBeCloseTo(30 / 43);
+	});
+});
+
+describe('the screen in the page itself', () => {
+	const at = (/** @type {string} */ f) => readFileSync(new URL('../../src/' + f, import.meta.url), 'utf8');
+	it('holds every piece the drawing script asks for', () => {
+		expect(LOAD_SHELL).toContain('<div id="tp-load">');
+		for (const piece of ['<h1>', 'class="bar"', 'class="line"', 'class="sr" role="status" aria-live="polite"', '<ul hidden>', '<button type="button" hidden>', 'class="pic"', 'class="end"'])
+			expect(LOAD_SHELL, piece).toContain(piece);
+		// each selector of loadScreen.js finds its element
+		const asked = [...at('lib/play/loadScreen.js').matchAll(/\bq\('([^']+)'\)/g)].map((m) => m[1]);
+		expect(asked.length).toBeGreaterThan(4);
+		for (const sel of asked) expect(LOAD_SHELL, sel).toContain(sel.startsWith('.') ? `class="${sel.slice(1)}"` : `<${sel}`);
+	});
+	it('says Loading before any script runs, shown and spoken', () => {
+		expect(LOAD_SHELL.match(/>Loading</g)?.length).toBe(2);
+	});
+	it('is written by the page build only: the browser keeps what stands there', () => {
+		// one space, never '': with an empty value the hydration steps over one node and the page is drawn anew (the screen is lost)
+		expect(at('routes/play/+page.svelte')).toContain("const loadShell = browser ? ' ' : LOAD_SHELL;");
+		// a closing marker of the hydration inside the markup would cut it short
+		expect(LOAD_SHELL).not.toContain('<!--');
 	});
 });

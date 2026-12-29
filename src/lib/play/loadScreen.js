@@ -1,5 +1,5 @@
 // THE PLAY PAGE'S LOADING SCREEN, drawn. The markup (#tp-load) and its CSS are in the page itself
-// (src/routes/play/+page.svelte), so the screen is there at the first paint, before this code;
+// (loadShell.js, written by the build of src/routes/play/+page.svelte), so the screen is there at the first paint, before this code;
 // here are only plain DOM writes from the one store (loadGate.js). Small on purpose: every play
 // link pays for it.
 import { get } from 'svelte/store';

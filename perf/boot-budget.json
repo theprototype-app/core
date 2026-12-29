@@ -461,8 +461,8 @@
 		{
 			"date": "2026-12-29",
 			"lane": "loading-screen",
-			"play": "1711.7 KB measured, +1.8 KB over the base (1709.9 -> 1711.7) -> line 1712.0 KB (was 1710.0)",
-			"note": "the loading screen: only the hold (no sound, no HUD, no game logic until the start) and the scene file's byte count are on the play boot path; what counts and draws the screen is its own part (one file, 3.5 KB raw) and the markup + CSS are in the page itself."
+			"play": "1710.6 KB measured, +0.7 KB over the base (1709.9 -> 1710.6; 1711.7 before the markup left the script) -> line 1712.0 KB (was 1710.0)",
+			"note": "the loading screen: only the hold (no sound, no HUD, no game logic until the start) and the scene file's byte count are on the play boot path; what counts and draws the screen is its own part (one file, 3.5 KB raw) and the markup + CSS are in the page itself ONLY: the page build writes them (play/loadShell.js), the script carries no copy (-1.1 KB)."
 		}
 	],
 	"throttle": {

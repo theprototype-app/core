@@ -11,10 +11,13 @@
 	// that loads at once does not flash a line.
 	import { sceneLoad } from '$lib/sceneLoader';
 	import { loadView } from '$lib/play/loadHold.js';
-	import { QUIET_MS, failedRows, spokenLine } from '$lib/play/loadProgress.js';
+	import { failedRows, spokenLine } from '$lib/play/loadProgress.js';
 	// 93 LP2: a game's own loading screen covers the hop: this line stands down under it
 	import { levelLoading } from '$lib/gameLevels/loading.js';
 	import { isLocked } from '../../stores/sceneStore';
+
+	// the line keeps its own grace (as before the play screen, which waits 0.3 s)
+	const SHOW_AFTER_MS = 250;
 
 	let visible = $state(false);
 	/** @type {any} */
@@ -25,7 +28,7 @@
 			clearTimeout(timer);
 			timer = null;
 			visible = false;
-		} else if (!timer) timer = setTimeout(() => (visible = true), QUIET_MS);
+		} else if (!timer) timer = setTimeout(() => (visible = true), SHOW_AFTER_MS);
 	});
 
 	const view = $derived($loadView);

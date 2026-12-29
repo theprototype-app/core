@@ -17,6 +17,25 @@ export function runtimeNow() {
 	return get(syncedAnimations) ? (sessionNow() % 86400000) / 1000 : performance.now() / 1000;
 }
 
+/** The same session clock without the day wrap (seconds): for how long ago something was, never sent. */
+export function runtimeClock() {
+	return (get(syncedAnimations) ? sessionNow() : performance.now()) / 1000;
+}
+
+/**
+ * Where a `runtimeNow` stamp sits on `runtimeClock`, so that stamps from both sides of 00:00 UTC compare and
+ * subtract. More than half a day ahead = yesterday's (the 43200 rule); one from just after midnight can reach a
+ * peer whose clock is still just before it. Place a stamp ONCE, when it arrives, and keep the result: a day
+ * later the stamp alone no longer says which day it was.
+ * @param {number} at @param {number} [now]
+ */
+export function stampOnClock(at, now = runtimeClock()) {
+	if (!get(syncedAnimations)) return at;
+	const t = Math.floor(now / 86400) * 86400 + at;
+	if (t - now > 43200) return t - 86400;
+	return t + 86400 - now < 3600 ? t + 86400 : t;
+}
+
 /**
  * 101 F6: the module api's contract version (`api.version`). 1 = everything before 101; 2 = the
  * same api, with a version number to probe and a notice: the RAW renderer a module can reach

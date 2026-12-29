@@ -246,7 +246,9 @@ export function createFlowWater(record, opts = {}) {
 	// 1 = a brook of 5 m, 0 = 20 m and more: with a big river's waves a small one was a sheet of white sparks
 	const brook = Math.min(1, Math.max(0, (20 - spec.width) / 15));
 	// not a mirror: with a smooth surface the far river turned into one flat white strip under a low sun
-	const water = new THREE.MeshStandardMaterial({ ...common, color: spec.color, roughness: 0.24 + 0.24 * brook, normalMap: ripple, normalScale: new THREE.Vector2(0.85 - 0.4 * brook, 0.85 - 0.4 * brook) });
+	const calm = { ...common, color: spec.color, roughness: 0.24, normalMap: ripple, normalScale: new THREE.Vector2(0.85 - 0.35 * brook, 0.85 - 0.35 * brook) };
+	// a brook is clear, not a mirror: at a flat angle to a low sun the whole of it was one gold sheet
+	const water = brook ? new THREE.MeshPhysicalMaterial({ ...calm, specularIntensity: 1 - 0.8 * brook, depthWrite: brook < 0.5 }) : new THREE.MeshStandardMaterial(calm);
 	add('body', water, ripple, 8);
 	// falling water writes no depth: the faded rim of one sheet cut a hard curved edge into the strands of the fall behind it
 	const sheet = water.clone();

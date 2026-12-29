@@ -278,7 +278,7 @@ export function layerGrid(rows, spec, part) {
 			uv[k * 2 + 1] = -r.time / TILE_TIME[layer];
 			let alpha = alphaOf(layer, r, Math.abs(x), spec) * thick(layer, r, x, spec.width);
 			// a narrow river is a shallow one: its bed shows, and it shines less
-			if (layer === 'body') alpha *= (1 - 0.45 * (1 - brook) * (1 - r.fall)) * (1 - 0.3 * bend);
+			if (layer === 'body') alpha *= (1 - 0.55 * (1 - brook) * (1 - r.fall)) * (1 - 0.3 * bend);
 			const flat = 1 - r.fall, along = r.s / Math.max(spec.width, 0.5);
 			if (layer === 'body' && flat > 0) {
 				// shallow water lets its bed through and is a little lighter: a river is not one dark strip from bank to bank

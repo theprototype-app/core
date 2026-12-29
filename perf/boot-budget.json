@@ -4,7 +4,7 @@
 	"pages": {
 		"play": {
 			"html": "play.html",
-			"maxJsGzBytes": 1751040,
+			"maxJsGzBytes": 1751347,
 			"maxStartLazyGzBytes": 36864,
 			"maxCssGzBytes": 35840,
 			"maxFirstFrameMs": 20000
@@ -457,6 +457,12 @@
 			"lane": "lights-1483-2 (#1483)",
 			"play": "1708.6 KB measured, +0.8 KB over the base (1707.8 -> 1708.6), +0.6 KB over the line -> line 1710.0 KB (was 1708.0)",
 			"note": "2.10.1 repairs: deleting a light or switching its shadow no longer stops the picture (prepare at once + light order cure) puts 0.6 KB on the play boot path; small repairs in 2.10.1 may raise the line to at most 1712 KB, and 2.11.0 lowers it again after the start diet."
+		},
+		{
+			"date": "2026-12-29",
+			"lane": "restore-keeps-room (2.10.2)",
+			"play": "1710.2 KB measured, +0.3 KB over the base (1750930 -> 1751220 bytes), +0.2 KB over the line -> line 1710.3 KB (was 1710.0)",
+			"note": "a restore in a session no longer rolls models and keys back: the restore keeps what the session holds (models, animation keys, multi-material meshes) and the page's first write leaves an own version kept aside alone. The checks sit in the restore and save path of every page; the message and its compare load on demand."
 		}
 	],
 	"throttle": {

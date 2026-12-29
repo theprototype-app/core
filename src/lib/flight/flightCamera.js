@@ -27,6 +27,9 @@ export const flightCamLook = (raw, comfort = false) => ({
 const TRAIL = 2.6;
 const TRAIL_MOST = 0.5;
 
+/** the bird never stands lower in the picture than this (0 = the middle, 1 = the edge): a hard pull-up kept it below the edge */
+const LOWEST = 0.55;
+
 const ease = (/** @type {number} */ v, /** @type {number} */ to, /** @type {number} */ k) => v + (to - v) * k;
 const part = (/** @type {number} */ v) => Math.min(1, Math.max(0, v));
 
@@ -71,9 +74,13 @@ export function flightCamStep(cam, at, moved, f, cfg, look, dt, around = {}) {
 	cam.fresh = false;
 	cam.t += dt;
 	const shake = calm ? 0 : o.shake * (fast * fast * 0.1 + part(around.danger ?? 0) * 0.14) + cam.jolt * 0.5 * o.shake;
+	const away = Math.hypot(cam.look[0] - cam.pos[0], cam.look[2] - cam.pos[2]);
+	const bird = Math.atan2(at[1] - cam.pos[1], Math.hypot(at[0] - cam.pos[0], at[2] - cam.pos[2]));
+	const highest = bird + Math.atan(LOWEST * Math.tan((cam.fov * Math.PI) / 360));
+	const lookY = highest < 1.5 ? Math.min(cam.look[1], cam.pos[1] + Math.tan(highest) * away) : cam.look[1];
 	return {
 		pos: [cam.pos[0] + Math.sin(cam.t * 37) * shake, cam.pos[1] + Math.sin(cam.t * 43 + 1) * shake, cam.pos[2]],
-		look: cam.look,
+		look: [cam.look[0], lookY, cam.look[2]],
 		roll: cam.roll,
 		fov: cam.fov
 	};

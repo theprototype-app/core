@@ -325,6 +325,21 @@ describe('flight camera', () => {
 		const a = flightCamStep(cam, [0, 0, 0], [0, 0, 0], f, cfg, { calm: true }, 1 / 60, { danger: 1 });
 		expect(a.pos).toEqual(cam.pos);
 	});
+	it('a hard pull-up never pushes the bird out of the picture', () => {
+		const cam = newFlightCam();
+		const at = [0, 100, 0];
+		let low = 0;
+		for (let i = 0; i < 180; i++) {
+			const pitch = Math.min(1, i / 30);
+			const moved = [0, Math.sin(pitch) / 2, -Math.cos(pitch) / 2];
+			for (let k = 0; k < 3; k++) at[k] += moved[k];
+			const v = flightCamStep(cam, at, moved, { yaw: 0, pitch, bank: 0, speed: 30 }, cfg, { distance: 1.55, height: 0.7, shake: 0 }, 1 / 60);
+			const up = (/** @type {number[]} */ p) => Math.atan2(p[1] - v.pos[1], v.pos[2] - p[2]);
+			low = Math.max(low, Math.tan(up(v.look) - up(at)) / Math.tan((v.fov * Math.PI) / 360));
+		}
+		expect(low).toBeGreaterThan(0.4);
+		expect(low).toBeLessThan(0.6);
+	});
 	it('the lens in flight is narrower than for walking, never under 50 and never wider than the player asked', () => {
 		expect([75, 60, 40].map(flightLens)).toEqual([60, 50, 40]);
 	});

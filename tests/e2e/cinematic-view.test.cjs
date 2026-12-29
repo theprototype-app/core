@@ -590,6 +590,26 @@ h.run(async () => {
 		await page.waitForTimeout(1000);
 		h.check((await cinePatch(page, ball).catch(() => 0)) > 20, `   and it lights the ball`);
 	}
+	// and B picked at the very moment that start has let the WebGL context go again: this one was never taken
+	const at = await page.evaluate(async () => {
+		const t = window.__tp.test.v1;
+		let r;
+		t.globalRenderer.subscribe((/** @type {any} */ x) => (r = x))();
+		const until = async (/** @type {boolean} */ lost) => {
+			const end = Date.now() + 20000;
+			while (r.getContext().isContextLost() !== lost && Date.now() < end) await new Promise((f) => setTimeout(f, 5));
+			return r.getContext().isContextLost() === lost;
+		};
+		await t.aiTools.executeAiTool('set_sky', { preset: 'meadow' });
+		const back = await until(false), gone = await until(true);
+		let mode;
+		t.cinematicState.cinematicState.subscribe((/** @type {any} */ x) => (mode = x.mode))();
+		await t.aiTools.executeAiTool('set_sky', { preset: 'clearsky' });
+		return { back, gone, mode };
+	});
+	h.check(at.back && at.gone && at.mode === 'entering', `   premise: the second sky came while the view was starting and the context was gone (${JSON.stringify(at)})`);
+	const m = await poll(() => debug(page), (d) => d.on && d.state.mode === 'on' && /clearsky/.test(d.context?.sky ?? '') && !d.context.jobs && !d.context.waits, 40000);
+	h.check(!!m, `   and it is the one shown (${JSON.stringify((m ?? (await debug(page))).context)})`);
 	// back to the first sky: the one kept from before was empty, and the standard view below went dark with it
 	await sky('product');
 	await page.evaluate((id) => window.__tp.test.v1.scenePost.removePostEffect(id), bloom);

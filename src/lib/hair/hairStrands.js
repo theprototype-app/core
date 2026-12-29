@@ -1349,6 +1349,16 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	let shown = true;
 	/** no hair is better than a slow room: numbers that never come right, or an error @type {boolean} */
 	let broken = false;
+	/** told once, when it stops @type {null | ((e: any) => void)} */
+	let whenStopped = null;
+	/** @param {any} e */
+	function stop(e) {
+		if (broken) return;
+		broken = true;
+		shown = false;
+		console.log('long hair stopped', e);
+		whenStopped?.(e);
+	}
 
 	function place() {
 		mesh.updateWorldMatrix(true, false);
@@ -1593,7 +1603,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			if (combed !== combing()) comb(true);
 		}
 		if (!guides.points.every(Number.isFinite)) {
-			if (++settled > 3) broken = true;
+			if (++settled > 3) stop(new Error('its guides are not numbers'));
 			guides.ready = shown = false;
 			return;
 		}
@@ -2187,9 +2197,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			shade();
 			coloursFor(renderer, scene, camera);
 		} catch (e) {
-			broken = true;
-			shown = false;
-			console.log('long hair stopped', e);
+			stop(e);
 		}
 		// not in this picture: draw none here (it still throws its shadow, which is drawn before this)
 		sphere.copy(around);
@@ -2312,6 +2320,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		piecesForTest: () => (fineList(), { all: N, which: lists?.pieces ?? [], whole: crop || lists?.most === lists?.whole ? N : (lists?.bare.length ?? 0) }),
 		write,
 		later,
+		/** who is told when it stops for good (hairRuntime.js grows it anew, once) @param {(e: any) => void} tell */
+		onStop: (tell) => void (whenStopped = tell),
 		/** its programs, now: nothing is drawn during a scene load @param {any} renderer @param {any} drawnIn @param {any} camera @param {any} target */
 		prepare: (renderer, drawnIn, camera, target) => begin?.(renderer, drawnIn, camera, target, null),
 		/** a crop has programs of its own */

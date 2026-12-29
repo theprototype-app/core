@@ -14,6 +14,7 @@ import { growHair, HEADS } from '../../src/lib/hair/hairStrands.js';
 import { deformSpecsOf } from '../../src/lib/vertexDeform.js';
 import { hairOf, HAIR_STYLES } from '../../src/lib/hair/hairCore.js';
 import { isContentRoot } from '../../src/lib/cleanView.js';
+import { errorReportsDebug } from '../../src/lib/errorReports.js';
 import { globalScene, globalRenderer, globalCamera } from '../../src/stores/sceneStore';
 
 const ball = (r = 0.5) => new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), new THREE.MeshStandardMaterial());
@@ -39,6 +40,67 @@ const scan = (times = 1) => {
 		scanHair(root);
 	}
 };
+
+describe('strands that stopped', () => {
+	const cam = new THREE.PerspectiveCamera();
+	const draw = (h) => h.onBeforeRender({ getRenderTarget: () => null, getDrawingBufferSize: (v) => v.set(500, 500) }, scene, cam);
+	/** while the picture is drawn, not while hair grows */
+	const breakIt = (m, h) => {
+		vi.advanceTimersByTime(50); // it moves once a moment, not twice
+		m.updateWorldMatrix = () => {
+			throw new Error('forced');
+		};
+		draw(h);
+		draw(h);
+		delete m.updateWorldMatrix;
+	};
+	const wait = (ms) => {
+		for (let t = 0; t < ms; t += 100) {
+			vi.advanceTimersByTime(100);
+			scan();
+		}
+	};
+	it('grow anew once, after about 2 s, with one report; the second time they stay off', () => {
+		vi.spyOn(console, 'log').mockImplementation(() => {});
+		const m = ball();
+		root.add(m);
+		m.userData.hair = { length: 1, density: 0 };
+		scan();
+		const [first] = hairs(scene);
+		const caught = errorReportsDebug.caught;
+		breakIt(m, first);
+		expect(errorReportsDebug.caught - caught).toBe(1);
+		wait(1500);
+		expect(hairs(scene)).toEqual([first]);
+		wait(1500);
+		const [second, ...more] = hairs(scene);
+		expect(more).toEqual([]);
+		expect(second).toBeTruthy();
+		expect(second).not.toBe(first);
+		draw(second);
+		expect(second.strandsShown).toBe(true);
+		// again
+		breakIt(m, second);
+		wait(6000);
+		expect(hairs(scene)).toEqual([second]);
+		draw(second);
+		expect(second.geometry.instanceCount).toBe(0);
+		expect(errorReportsDebug.caught - caught).toBe(1);
+	});
+	it('a head that got other hair meanwhile is left alone', () => {
+		vi.spyOn(console, 'log').mockImplementation(() => {});
+		const m = ball();
+		root.add(m);
+		m.userData.hair = { length: 1, density: 0 };
+		scan();
+		breakIt(m, hairs(scene)[0]);
+		m.geometry = new THREE.SphereGeometry(0.8, 10, 8);
+		wait(1500);
+		const [other] = hairs(scene);
+		wait(3000);
+		expect(hairs(scene)).toEqual([other]);
+	});
+});
 
 describe('a screen full of hair', () => {
 	it('grows one head a look, and never more than the cap', () => {

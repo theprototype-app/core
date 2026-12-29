@@ -25,6 +25,10 @@ export const THIN = 0.35;
 /** a line's number has 22 bits in the buffer, the nearness 10 */
 const MOST_LINES = 2 ** 22 - 1;
 const WORDS = 44;
+/** The lines come late, their program is a big one: over so many pictures they come in over the ribbons that stood in for them, a second */
+const COMES = 60;
+/** ribbons seen for fewer pictures than this were no look of their own (a head that comes back into the picture has them for one): no fade */
+const STOOD = 3;
 
 /** how many times its pigment the hair in a hollow has at most, and what shows in a narrow gap (LAY) */
 const HOLLOW = 2;
@@ -38,12 +42,14 @@ struct U {
 	centre: vec3f, px: f32, // pixels a unit at 1 m
 	points: u32, kids: u32, hairs: u32, strands: u32, // points along a hair, lines a hair, hairs without the fine ones, all
 	width: f32, wet: f32, firm: f32, crowd: f32, // crowd: how a hair's corners stand closer to its root (hsCut.z)
-	reach: f32, za: f32, zb: f32, spare: f32, // how far a gap or a hollow looks round itself; depth = za + zb / w
+	reach: f32, za: f32, zb: f32, come: f32, // how far a gap or a hollow looks round itself; depth = za + zb / w; how far the lines have come in, 1 = there
 	tint: vec3f, first: f32, // the hair's own colour; so many hairs are drawn before the full pixels are looked for
 };
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var place: texture_2d<f32>;
 struct End { at: vec2f, z: f32, w: f32, wide: f32 };
+// while they come in their own ribbons are in the depth too, at the same place: that near behind one is not hidden. Less and less, as the ribbons go: skin is no ribbon, and hair behind the far edge of a forehead came through it as black dots
+fn slack() -> f32 { return u.reach * 3.0 * (1.0 - smoothstep(0.3, 1.0, u.come)); }
 fn point(i: u32) -> vec4f { return textureLoad(place, vec2u(i % ${ATLAS}u, i / ${ATLAS}u), 0); }
 fn hash(x: f32) -> f32 { return fract(sin(x) * 43758.5453); }
 fn kidsOf(strand: u32) -> u32 { return select(u.kids, 1u, strand >= u.hairs); }
@@ -115,7 +121,7 @@ fn put(x: i32, y: i32, z: f32, w: f32, line: u32, cover: f32) {
 	let cell = (u32(q.y) * u.rect.z + u32(q.x)) * 4u;
 	var v = (u32(clamp((w - u.near) / (u.far - u.near), 0.0, 1.0) * 1022.0) << 22u) | line;
 	if (PART > 0u && v >= shutAt[cell / 4u]) { return; }
-	if (z > textureLoad(depth, vec2i(x, y), 0)) { return; }
+	if (select(z, u.za + u.zb / max(w - slack(), u.near * 0.5), u.come < 1.0) > textureLoad(depth, vec2i(x, y), 0)) { return; }
 	// the three nearest: what one pushes out goes on to the next
 	// (a slot only ever gets nearer, so what is behind the third now stays behind it: no write, no queue at a crowded pixel)
 	if (v < atomicLoad(&cells[cell + 2u])) {
@@ -128,7 +134,7 @@ fn put(x: i32, y: i32, z: f32, w: f32, line: u32, cover: f32) {
 }
 fn hid(at: vec3f, near: f32) -> bool {
 	let c = u.viewProj * vec4f(at, 1.0);
-	let w = c.w - near;
+	let w = c.w - near - slack();
 	if (w < u.near * 0.5) { return false; }
 	let q = vec2f(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5) * u.screen;
 	if (any(q < vec2f(0.0)) || any(q >= u.screen)) { return false; }
@@ -265,7 +271,7 @@ fn seen(at: vec2f, cell: u32) -> Seen {
 	closed = smoothstep(0.3, 0.6, closed);
 	// not over something that stands in front of the hair
 	if (over == 0xffffffffu) { closed = 0.0; }
-	if (closed > 0.0 && u.za + u.zb / deep(over) > textureLoad(depth, vec2i(pos.xy), 0)) { closed = 0.0; }
+	if (closed > 0.0 && u.za + u.zb / (deep(over) - slack()) > textureLoad(depth, vec2i(pos.xy), 0)) { closed = 0.0; }
 	if (sum <= 0.0 && closed <= 0.0) { discard; }
 	let links = u.points - 1u;
 	let mine = seen(pos.xy, cell);
@@ -290,10 +296,11 @@ fn seen(at: vec2f, cell: u32) -> Seen {
 	let x = min(sum, 2.0);
 	let all = x - 0.25 * x * x;
 	let hair = pigment(rgb / max(got, 1e-4), 1.0 + ${HOLLOW.toFixed(1)} * hollow);
-	if (closed <= all || over == 0xffffffffu) { return vec4f(hair * all, all); }
+	let come = smoothstep(0.0, 0.5, u.come);
+	if (closed <= all || over == 0xffffffffu) { return vec4f(hair * all, all) * come; }
 	let n = ((over & 0x3fffffu) / u.kids / links) * u.points + ((over & 0x3fffffu) / u.kids) % links;
 	let under = pigment(max(textureLoad(colour, vec2u(n % ${ATLAS}u, n / ${ATLAS}u), 0).rgb, vec3f(0.0)), ${UNDER.toFixed(1)});
-	return vec4f(hair * all + under * (closed - all), closed);
+	return vec4f(hair * all + under * (closed - all), closed) * come;
 }
 `;
 
@@ -302,6 +309,10 @@ fn seen(at: vec2f, cell: u32) -> Seen {
 export const CROWDED = 60;
 /** How many hairs are drawn before that: a part of them, or all in one go. @param {number} strands @param {number} kids @param {number} tall the head in pixels */
 export const firstOf = (strands, kids, tall) => ((strands * kids) / Math.max(1, tall) < CROWDED ? strands : Math.floor(strands / EARLY));
+/** What is left of the ribbons under lines that have come in this far: this share of them, each this share as wide (hairCover.js leaving).
+ * They lie many deep (a tenth of them still hides the head): only the last few are seen to go, so those get the most time. Narrow as well, or
+ * the last strokes on a forehead went at once, and with them the corner shadow they throw on the face. @param {number} come 0 to 1 */
+export const ribbonsUnder = (come) => Math.min(1, Math.max(0, (1 - come) / 0.75)) ** 2;
 /** how many lines stand for one ribbon that is this many pixels wide @param {number} px @param {number} links of all hairs together */
 export const kidsFor = (px, links) => Math.max(1, Math.min(KIDS, Math.round(px * 1.5), Math.floor(MOST_LINES / links)));
 
@@ -409,7 +420,7 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 		[atlas.textures[0].type, atlas.textures[1].type] = [W.HalfFloatType, W.FloatType];
 		scene.add(dots);
 		coat.linesComing = true; // (hairStrands.js: hair that takes another's place waits for them)
-		heads.set(coat, { hand, over, ready: false, dots, mat, atlas, points, strands, numbers: device.createBuffer({ size: WORDS * 4, usage: 0x40 | 0x8 }) }); // UNIFORM | COPY_DST
+		heads.set(coat, { hand, over, ready: false, come: 1, stood: 0, dots, mat, atlas, points, strands, numbers: device.createBuffer({ size: WORDS * 4, usage: 0x40 | 0x8 }) }); // UNIFORM | COPY_DST
 		return true;
 	}
 
@@ -559,9 +570,9 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 		for (const [coat, head] of heads) {
 			head.dots.visible = false;
 			const ball = coat.geometry.boundingSphere;
-			const count = head.ready && coat.visible && coat.strandsShown ? head.strands : 0;
-			const rect = count > 0 ? rectOf(v.copy(ball.center).applyMatrix4(camera.matrixWorldInverse), ball.radius, camera.projectionMatrix.elements, w, h) : null;
-			if (rect && rect[2] * rect[3] * 16 <= device.limits.maxStorageBufferBindingSize) list.push({ coat, head, rect, far: v.length() }); // from the eye, not along the view: heads in a row are all as deep
+			const rect = coat.visible && coat.strandsShown ? rectOf(v.copy(ball.center).applyMatrix4(camera.matrixWorldInverse), ball.radius, camera.projectionMatrix.elements, w, h) : null;
+			head.stood = rect && !coat.drawnAsLines && coat.geometry.instanceCount > 0 ? head.stood + 1 : 0;
+			if (head.ready && rect && rect[2] * rect[3] * 16 <= device.limits.maxStorageBufferBindingSize) list.push({ coat, head, rect, far: v.length() }); // from the eye, not along the view: heads in a row are all as deep
 		}
 		list.sort((a, b) => a.far - b.far);
 		// from the next picture on the ribbons leave these alone (hairStrands.js); a head that is only now ready waits for that
@@ -570,6 +581,7 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 		const replaced = new Set(ready.map((x) => x.coat.takesOver));
 		const now = ready.filter((x) => !replaced.has(x.coat)).reverse(); // never two haircuts in one picture
 		for (const [coat, head] of heads) {
+			if (near.has(coat) && !coat.drawnAsLines) coat.ribbonsLeft = ribbonsUnder((head.come = head.stood < STOOD ? 1 : 0));
 			coat.drawnAsLines = near.has(coat);
 			coat.linesComing = near.has(coat) || !head.ready || !coat.visible;
 		}
@@ -591,6 +603,7 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 		const enc = device.createCommandEncoder({ label: 'hair lines' });
 		let fresh = true;
 		for (const { coat, head, rect } of now) {
+			head.come = Math.min(1, head.come + 1 / COMES);
 			write(coat, head, rect, camera, w, h);
 			const [colour, place] = head.atlas.textures.map((/** @type {any} */ t) => renderer.backend.get(t).texture.createView());
 			const own = { binding: 0, resource: { buffer: head.numbers } };
@@ -624,6 +637,7 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 		}
 		device.queue.submit([enc.finish()]);
 		drawn = now.length;
+		for (const { coat, head } of now) coat.ribbonsLeft = ribbonsUnder(head.come + 1 / COMES); // in the next picture
 		dirty = true;
 	}
 	/** the numbers of one head for the shaders @param {any} coat @param {any} head @param {number[]} rect @param {any} camera @param {number} w @param {number} h */
@@ -641,7 +655,7 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 		const strands = head.dots.geometry.instanceCount;
 		u32.set([head.points, kids, hsHairs.value, strands], 28);
 		const firm = Math.min(1, Math.max(0, (hsView.value.w - 0.85) / 0.1));
-		f32.set([hsForm.value.x, hsWet.value, firm * firm * (3 - 2 * firm), hsCut.value.z, ball.radius * 0.012, -camera.projectionMatrix.elements[10], camera.projectionMatrix.elements[14], 0, ...coat.material.color.toArray(), firstOf(strands, kids, (hsTall.value * scale) / Math.max(away, 0.05))], 32);
+		f32.set([hsForm.value.x, hsWet.value, firm * firm * (3 - 2 * firm), hsCut.value.z, ball.radius * 0.012, -camera.projectionMatrix.elements[10], camera.projectionMatrix.elements[14], head.come, ...coat.material.color.toArray(), firstOf(strands, kids, (hsTall.value * scale) / Math.max(away, 0.05))], 32);
 		device.queue.writeBuffer(head.numbers, 0, numbers);
 	}
 
@@ -746,9 +760,9 @@ export function createHairLines({ W, T, renderer, scene, strandNodes }) {
 				console.log('hair lines stopped', /** @type {any} */ (e)?.message ?? e);
 			}
 		},
-		/** heads drawn as lines, ready or not, failed (tests) */
+		/** heads drawn as lines, ready or not, failed; coming: some head is not yet as it will stay (tests, films wait for it) */
 		get state() {
-			return { drawn, heads: heads.size, ready: !!programs, failed };
+			return { drawn, heads: heads.size, ready: !!programs, failed, coming: !failed && [...heads.values()].some((h) => !programs || !h.ready || h.come < 1 || h.again) };
 		},
 		dispose() {
 			gone = true;

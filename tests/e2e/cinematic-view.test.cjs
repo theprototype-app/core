@@ -576,16 +576,17 @@ h.run(async () => {
 	const k2 = await cinePatch(page, ball);
 	h.check(k2 > 20, `   and the new sky lights the ball (patch luma ${k2})`);
 	// one sky after another: B picked while the view was just coming back with A was never taken
-	for (const ms of [300, 1000, 2000]) {
-		await page.evaluate(async (ms) => {
+	// (A and B both differ from the sky shown before, or a look at the old picture would pass)
+	for (const [ms, a, b] of /** @type {[number, string, string][]} */ ([[300, 'meadow', 'clearsky'], [1000, 'sunrise', 'meadow'], [2000, 'clearsky', 'sunrise']])) {
+		await page.evaluate(async ([ms, a, b]) => {
 			const t = window.__tp.test.v1.aiTools;
-			await t.executeAiTool('set_sky', { preset: 'sunrise' });
+			await t.executeAiTool('set_sky', { preset: a });
 			await new Promise((r) => setTimeout(r, ms));
-			await t.executeAiTool('set_sky', { preset: 'meadow' });
-		}, ms);
-		const d = await poll(() => debug(page), (d) => d.on && d.state.mode === 'on' && /meadow/.test(d.context?.sky ?? '') && !d.context.jobs && !d.context.waits, 40000);
+			await t.executeAiTool('set_sky', { preset: b });
+		}, /** @type {[number, string, string]} */ ([ms, a, b]));
+		const d = await poll(() => debug(page), (d) => d.on && d.state.mode === 'on' && (d.context?.sky ?? '').includes(b) && !d.context.jobs && !d.context.waits, 40000);
 		const c = d ?? (await debug(page));
-		h.check(!!d, `   a second sky ${ms} ms after the first is the one shown (${c.state.mode}, ${JSON.stringify(c.context)})`);
+		h.check(!!d, `   a second sky (${b}) ${ms} ms after the first (${a}) is the one shown (${c.state.mode}, ${JSON.stringify(c.context)})`);
 		await page.waitForTimeout(1000);
 		h.check((await cinePatch(page, ball).catch(() => 0)) > 20, `   and it lights the ball`);
 	}

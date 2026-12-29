@@ -140,3 +140,21 @@ describe('loading screen numbers', () => {
 		expect(loadInput({ settled: true, seen: false, pictureReady: true })).toEqual({ step: 'boot' });
 	});
 });
+
+describe('the end and the spoken line', () => {
+	it('names the first three that failed, then counts the rest', async () => {
+		const { failedRows } = await import('../../src/lib/play/loadProgress.js');
+		expect(failedRows(['Lamp', 'Boat'])).toEqual(['Lamp', 'Boat']);
+		expect(failedRows(['Lamp', '', 'Palm', 'a', 'b'])).toEqual(['Lamp', 'Object', 'Palm', 'and 2 more']);
+	});
+	it('the screen reader hears the step, not every number', async () => {
+		const { spokenLine, createLoadProgress } = await import('../../src/lib/play/loadProgress.js');
+		const p = createLoadProgress(0);
+		expect(spokenLine(p.update({ step: 'boot' }, 0))).toBe('Loading');
+		expect(spokenLine(p.update({ step: 'download', bytes: 5, bytesTotal: 10 }, 1))).toBe('Downloading');
+		expect(spokenLine(p.update({ step: 'objects', done: 1, total: 9 }, 2))).toBe('Loading objects');
+		expect(spokenLine(p.update({ step: 'objects', done: 2, total: 9 }, 3))).toBe('Loading objects');
+		expect(spokenLine(p.update({ step: 'picture' }, 4))).toBe('Getting the picture ready');
+		expect(spokenLine(p.update({ step: 'done', failed: ['a', 'b'] }, 5))).toBe('2 objects did not load');
+	});
+});

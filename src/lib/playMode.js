@@ -492,6 +492,8 @@ function playWhenHere(opts) {
  * @returns {Promise<boolean>} true when it started play
  */
 export async function autoPlay() {
+	// the play page's loading screen: no Play before the ground and all near the start stand
+	await autoPlayWait();
 	await Promise.race([vrProbe, new Promise((r) => setTimeout(r, AUTOPLAY_PROBE_WAIT))]);
 	if (get(vrSupported) && vrCardWanted()) return false;
 	// 92 (GC1): a game with a title screen opens on it — the start card draws the title, whose Play /
@@ -512,6 +514,12 @@ export function registerOwnStartScreen(fn) {
 	ownStartScreen = typeof fn === 'function' ? fn : () => false;
 }
 const AUTOPLAY_PROBE_WAIT = 2000;
+/** @type {() => Promise<void> | void} */
+let autoPlayWait = () => {};
+/** @param {() => Promise<void>} fn what an automatic Play waits for first (play/playBoot.js: the loading screen) */
+export function registerAutoPlayWait(fn) {
+	autoPlayWait = fn;
+}
 /** 92 (GC1): true = autoPlay stands down (the game opens on its title screen) */
 let autoPlayGate = () => false;
 /** @param {() => boolean} fn */

@@ -48,6 +48,24 @@ export function failedLine(failed) {
 	return failed.length === 1 ? '1 object did not load' : failed.length + ' objects did not load';
 }
 
+const NAMES_SHOWN = 3;
+
+/** the names under "3 objects did not load": the first few, then "and 12 more". Pure.
+ * @param {string[]} failed @returns {string[]} */
+export function failedRows(failed) {
+	const rows = failed.slice(0, NAMES_SHOWN).map((n) => n || 'Object');
+	if (failed.length > NAMES_SHOWN) rows.push('and ' + (failed.length - NAMES_SHOWN) + ' more');
+	return rows;
+}
+
+/** the screen reader's line: the step in words, without the running numbers. Pure.
+ * @param {LoadView} view */
+export function spokenLine(view) {
+	if (view.step === 'download') return 'Downloading';
+	if (view.step === 'objects') return 'Loading objects';
+	return view.line || 'Loading';
+}
+
 /** @param {number} [startedAt] ms clock value of the load's start */
 export function createLoadProgress(startedAt = 0) {
 	/** the numbers each piece has reached: download, objects (the picture piece has no number) */

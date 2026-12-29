@@ -397,6 +397,8 @@ export async function loadRemoteScene(entry, opts = {}) {
 	// all happen inside it, the bar says so at once (F21), and a scene opened meanwhile
 	// supersedes it: then this one stops at its next await and never replaces anything
 	const job = claimLoad(entry.title || entry.slug || 'scene');
+	// the scene's own picture, when its record has one (the play page's loading screen)
+	if (entry.picture) /** @type {any} */ (job).picture = String(entry.picture);
 	try {
 		const res = await fetch(entry.sceneUrl);
 		if (!isLive(job)) return false;

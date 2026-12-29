@@ -21,11 +21,13 @@
 // is not a community record) is loaded here through the editor's own `loadRemoteScene`.
 import { globalRenderer, isLocked } from '../../stores/sceneStore';
 import { sessionHost } from '../connectionState';
-import { embedOpenUrl, embedSceneId } from '../playMode';
+import { embedOpenUrl, embedSceneId, registerAutoPlayWait } from '../playMode';
 import { appUrl } from '../playOrigin.js';
 import { playEntrySceneUrl } from './playEntry.js';
 import { watchEmbedKey, trustEmbedFile } from '../embedHook.js';
 import { setPageValue, firePageEvent } from '../flowRuntime.js';
+import { holdLoad, releaseLoad, whenLoadReleased } from './loadHold.js';
+import { exportMode } from '../export/exportBoot.js';
 
 /** @typedef {'booting'|'loading'|'ready'|'playing'|'error'} PlayState */
 
@@ -80,6 +82,18 @@ export function startPlayEntry() {
 	};
 	/** @type {any} */ (window).tpPlay = api;
 	setState('loading');
+	// THE LOADING SCREEN: held from here until the start. Its markup stands in the page already; what
+	// counts and draws it is its own part (a play link's start pays only for the hold). An exported
+	// game has its author's own screen (gameLevels/loading.js): nothing is held there.
+	/** @type {Promise<any> | null} */
+	let screen = null;
+	if (!exportMode) {
+		holdLoad();
+		registerAutoPlayWait(whenLoadReleased);
+		screen = import('./loadScreen.js');
+		// a screen that cannot come must not hold the game for ever
+		screen.then((m) => m.startLoadScreen(), releaseLoad);
+	}
 
 	// FIRST FRAME: three counts rendered frames; the first one past 0 is what a player first sees
 	const offRenderer = globalRenderer.subscribe((/** @type {any} */ r) => {
@@ -122,8 +136,12 @@ export function startPlayEntry() {
 		if (ok) {
 			if (api.state !== 'playing') setState('ready');
 			post('loaded', { ms: timings.loadedMs, sceneId: embedSceneId });
+			// a join and a page with nothing to load have no load job: the screen may end
+			void screen?.then((m) => m.markLoadSeen(), () => {});
 		} else {
 			setState('error');
+			// nothing will come: the page's own notice says why, no screen over it
+			releaseLoad();
 			post('error', { reason: why || 'load' });
 		}
 		resolveLoaded(ok);

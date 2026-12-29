@@ -50,7 +50,6 @@ import { coarsePointer } from '$lib/inputDevice'; // phone-polish item 5: the pa
 	$effect(() => {
 		if (!$fixLight) fixLightClosed = false;
 	});
-	import SceneLoadBar from './SceneLoadBar.svelte';
 	import StartViewHint from './StartViewHint.svelte';
     import { fly } from 'svelte/transition';
     import { motionMs } from '$lib/motion'; // 53 A5: instant under reduced motion
@@ -480,8 +479,6 @@ $effect(() => {
      children's z-index, breaking "approvals above modals"), so it centres with
      auto margins. -->
 <div class="toasts-stack tp-ui">
-<!-- 33 L1: a scene load's progress — the stack's first slot, like the mode banners below -->
-<SceneLoadBar />
 <StartViewHint /><!-- 36 L2: "camera is held" / "Back to start view" -->
 
 <!-- 15-P: SPECTATOR banner — a MODE indicator, not a toast. Modes belong in a

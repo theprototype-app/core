@@ -4,7 +4,7 @@
 	"pages": {
 		"play": {
 			"html": "play.html",
-			"maxJsGzBytes": 1751040,
+			"maxJsGzBytes": 1753088,
 			"maxStartLazyGzBytes": 36864,
 			"maxCssGzBytes": 35840,
 			"maxFirstFrameMs": 20000
@@ -457,6 +457,12 @@
 			"lane": "lights-1483-2 (#1483)",
 			"play": "1708.6 KB measured, +0.8 KB over the base (1707.8 -> 1708.6), +0.6 KB over the line -> line 1710.0 KB (was 1708.0)",
 			"note": "2.10.1 repairs: deleting a light or switching its shadow no longer stops the picture (prepare at once + light order cure) puts 0.6 KB on the play boot path; small repairs in 2.10.1 may raise the line to at most 1712 KB, and 2.11.0 lowers it again after the start diet."
+		},
+		{
+			"date": "2026-12-29",
+			"lane": "loading-screen",
+			"play": "1711.7 KB measured, +1.8 KB over the base (1709.9 -> 1711.7) -> line 1712.0 KB (was 1710.0)",
+			"note": "the loading screen: only the hold (no sound, no HUD, no game logic until the start) and the scene file's byte count are on the play boot path; what counts and draws the screen is its own part (one file, 3.5 KB raw) and the markup + CSS are in the page itself."
 		}
 	],
 	"throttle": {

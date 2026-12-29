@@ -4,7 +4,7 @@
 	"pages": {
 		"play": {
 			"html": "play.html",
-			"maxJsGzBytes": 1755136,
+			"maxJsGzBytes": 1754112,
 			"maxStartLazyGzBytes": 37888,
 			"maxCssGzBytes": 35840,
 			"maxFirstFrameMs": 20000
@@ -476,6 +476,12 @@
 			"lane": "2.10.2 repairs (#1544)",
 			"play": "line 1710.0 KB -> 1714.0 KB (1755136 B), raised ONCE for 2.10.2",
 			"note": "room for the 2.10.2 repairs and the loading screen the owner asked for: VR/AR and bake messages from the Cinematic view (readers), the play loading screen, the restore choice card, all pictures without drafts, the first Cinematic picture (ssr-black), the Cinematic start that never ends (cinematic hang). About 3 KB = 0.2 percent of the play page. The last size PR before the 2.10.2 cut sets the line back down to the CI number of the merged head + 0.5 KB"
+		},
+		{
+			"date": "2026-12-29",
+			"lane": "2.10.2 cut",
+			"play": "line 1714.0 KB -> 1713.0 KB (1754112 B): set back down to the measured release head + 0.5 KB after the last 2.10.2 merge (#1560)",
+			"note": "the room raised once by #1544 is handed back, so 2.11.0 starts from what 2.10.2 really uses"
 		}
 	],
 	"throttle": {

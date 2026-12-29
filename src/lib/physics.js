@@ -17,6 +17,7 @@ import {
 	suspendAnimation,
 	resumeAnimation,
 	fireObjectImpact,
+	hasImpactNodes,
 	fireObjectEnter,
 	fireObjectExit,
 	fireObjectRest,
@@ -52,7 +53,8 @@ import { paceLimits, catchUpFeed, handoffCandidate, handoffDue, handoffBlocked, 
 import { isViewer } from './objectPermissions'; // 78 F25: a viewer never takes the world
 // fix-batch-1 #14: the impact rule (closing speed along the contact normal, the legacy
 // downward channel beside it) as a leaf of pure functions
-import { hearContact } from './worldSound/door.js';
+import { hearContact, soundsOn } from './worldSound/door.js';
+import { levelWithGround } from './sim/levelWithGround.js';
 import { closingSpeed, IMPACT_MIN_DOWN_VY, IMPACT_MIN_SPEED } from './impactSpeed';
 // B7: spawned objects are swept when the run ends. transientObjects is a LEAF (the two
 // stores only), so this edge closes nothing — unlike objectActions, which the
@@ -2400,30 +2402,6 @@ function stepInner(now) {
 	pokeScene();
 }
 
-const levelRay = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0), 0, 0.04);
-/**
- * A thing whose top lies within 2 cm of the built-in ground is what was really met there: a floor level with the ground is touched
- * in the same step as it, in either order, and one a little under it may not be touched at all. Looks at what is drawn, as a
- * step's own look does (worldSound/runtime floorAt). Its uuid is for what the hit sounds of and On Impact's surface.
- * @param {number} slab the ground's collider @param {{point: number[]} | null} contact @param {any} self what fell
- * @returns {string} '' = only the ground is there
- */
-function levelWithGround(slab, contact, self) {
-	const group = /** @type {any} */ (get(objectsGroup));
-	if (!contact || !group) return '';
-	const [x, , z] = contact.point;
-	levelRay.ray.origin.set(x, world.getCollider(slab).translation().y + GROUND_THICK / 2 + 0.02, z);
-	const things = group.children.filter((/** @type {any} */ o) => o !== self && o.visible && !o.isLight && !o.userData?.physics?.sensor);
-	for (const { object } of levelRay.intersectObjects(things, true)) {
-		const part = /** @type {any} */ (object);
-		if (!part.isMesh || part.isSkinnedMesh || !part.visible || part.userData?.helper) continue;
-		let top = part;
-		while (top.parent && top.parent !== group) top = top.parent;
-		return top.uuid;
-	}
-	return '';
-}
-
 /**
  * A contact-start seen inside the substep loop. Either side that is a DYNAMIC body (not held)
  * registers an impact when it passes either channel, each with its own cooldown:
@@ -2465,7 +2443,10 @@ function queueContact(h1, h2, now) {
 		// 36 X6: and what it hit — the other collider's owner, '' for the ground
 		// 102 M3: + WHERE (world point, the other surface's outward normal) for Stamp decal
 		const contact = RAPIER.contactPlace(world, handle, other);
-		const under = groundHandles.has(other) ? levelWithGround(other, contact, entry.object) : '';
+		// only asked for when somebody will hear of it: a ray through the scene for every ground landing otherwise
+		const under = groundHandles.has(other)
+			? levelWithGround(soundsOn() || hasImpactNodes(), /** @type {any} */ (get(objectsGroup)), contact, world.getCollider(other).translation().y + GROUND_THICK / 2, entry.object)
+			: '';
 		pendingImpacts.push({ uuid, down, speed, other: hit?.uuid ?? '', under, contact });
 		if (hit && !hit.sensor && hit.uuid !== uuid && hit.entry?.mode !== 'dynamic')
 			pendingImpacts.push({ uuid: hit.uuid, down, speed, other: uuid, contact: RAPIER.contactPlace(world, other, handle) });

@@ -4921,6 +4921,9 @@ export function objectHasHoverHighlight(uuid) {
 	);
 }
 
+/** is there an On Impact node at all (physics looks closer at a ground contact only then, or with world sounds on) */
+export const hasImpactNodes = () => idx().ofType('onimpact').length > 0;
+
 /**
  * PFX-C: the physics INITIATOR detected a ground/object impact — pulse any On
  * Impact node targeting the object whose min-strength gate passes. The trigger

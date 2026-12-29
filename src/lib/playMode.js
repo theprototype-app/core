@@ -307,9 +307,10 @@ function maybeSimOnPlay() {
 			// 78-int: the walker holds still at Play entry until this says whether a world is coming (cc.expectWorld)
 			const start = () => {
 				cc.expectWorld?.('coming');
-				// a start that was refused or failed builds no world: stop holding at once, not after the cap
+				// a start that was refused or failed builds no world: stop holding at once, not after the cap. One that gave
+				// way to another player's start has the query world, as a run found at Play entry
 				return Promise.resolve(ph.toggleSimulation({ play: true })).finally(() => {
-					if (!ph.physicsRuntime()) cc.expectWorld?.('none');
+					if (!ph.physicsRuntime() && !ph.playerWorldRuntime?.()) cc.expectWorld?.('none');
 				});
 			};
 			const none = () => cc.expectWorld?.('none');

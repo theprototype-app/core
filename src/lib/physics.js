@@ -1301,11 +1301,15 @@ export function simStartReport() {
 	return { fallback: startFallback, overridden: [...suspendedForRun] };
 }
 
+/** starts of other peers followed here: one that arrives while our own start still loads the engine replaces ours */
+let startsHeard = 0;
+
 /** 78 F25: `handoff` = this peer takes over a run a slower initiator handed it (the bodies'
  * velocities and the run's original start poses ride along).
  * @param {{play?: boolean, handoff?: {from: string, velocities: Record<string, number[]>, before: Record<string, any>, paused?: boolean}}} [opts] */
 async function startSimulation(opts = {}) {
 	const scene = sceneRuns;
+	const heard = startsHeard;
 	startFallback = null;
 	const group = get(objectsGroup);
 	/** @type {any} */
@@ -1315,6 +1319,10 @@ async function startSimulation(opts = {}) {
 	// 48 B1: the scatter collider builders (dynamic: terrainSurface pulls three-heavy render code)
 	if (!scatterBuild) [scatterRuntime, scatterBuild] = await Promise.all([import('./terrainSurface'), import('./scatterColliders')]);
 	if (scene !== sceneRuns) return; // another scene was opened meanwhile: this run belonged to the one that is gone
+	if (get(simulating)) return; // a second press while the engine loaded: one world
+	// Two people press Play at once: the other start arrived while the engine loaded here, so that run is the one we follow.
+	// Starting ours late took the run away again seconds later, also after it had been stopped.
+	if (!opts.handoff && heard !== startsHeard) return;
 
 	// Spawned copies live for ONE run. A host that reloaded gets the old run's back from its guests, and a new run would
 	// deal its own beside them. A run that only moves to this peer (`handoff`) keeps them, and so does another peer's.
@@ -2945,6 +2953,7 @@ export function applySimulate(data) {
 		const movable = Object.entries(collectParams(root)).filter(([, p]) => p.mass != null && !p.forceStatic);
 		noteRun(movable.map(([uuid]) => ({ object: root?.getObjectByProperty('uuid', uuid) })), data?.handoff === true || verdict === 'yield');
 	}
+	if (data?.running) startsHeard++;
 	remoteSimulating.set(data?.running ? theirs : null);
 	arrivalWaits = false;
 	queryOwnerLeft = false; // mac-play-walls-guest: a run started or stopped — the query world follows it again

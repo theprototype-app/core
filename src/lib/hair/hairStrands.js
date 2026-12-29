@@ -860,6 +860,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	const stand = () => {
 		if (stands || gone1) return;
 		stands = strands.visible = true;
+		/** @type {any} */ (strands).waits = false;
 		drawnKinds.set(kind, (drawnKinds.get(kind) ?? 0) + 1);
 		if (!partsOf.has(kind)) partsOf.set(kind, { edge: true, shadow: true, tell: new Set() });
 		partsOf.get(kind)?.tell.add(joins);
@@ -902,6 +903,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			return true;
 		}
 		strands.visible = false;
+		/** @type {any} */ (strands).waits = true; // a picture beside the view shows it all the same (showWaiting)
 		let asked = false;
 		let counted = false;
 		const up = () => {
@@ -981,6 +983,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const was1 = mesh.onBeforeRender;
 		const once = function (/** @type {any[]} */ ...args) {
 			was1.apply(mesh, args);
+			if (/** @type {any} */ (strands).inShot) return; // a picture beside the view makes what it needs by itself
 			const [renderer, drawnIn, camera] = args;
 			const mrt = renderer.isWebGPURenderer ? renderer.getMRT() : null;
 			if (renderer.isWebGPURenderer && !mrt) return; // a shadow

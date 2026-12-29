@@ -1657,6 +1657,7 @@ export async function controlSimulationTool(args, ctx) {
 		// peers write these names: quoted, cleaned and cut
 		const heldNames = gaps.lockedOut.slice(0, 8).map((n) => '"' + String(n).replace(/["\p{Cc}]+/gu, ' ').slice(0, 60) + '"').join(', ') + (gaps.lockedOut.length > 8 ? ' and ' + (gaps.lockedOut.length - 8) + ' more' : '');
 		if (!on) {
+			if (get(remoteSimulating)) return { error: 'another peer started the simulation at the same moment, so that run goes on: one run at a time' };
 			if (inGroups) return { error: 'simulation did not start: ' + inGroups };
 			if (gaps.lockedOut.length) return { error: 'simulation did not start: another person is editing ' + heldNames + ', and those are the only objects with dynamic physics.' };
 			return { error: 'simulation did not start — no object has dynamic physics yet (use ' + say('set_physics') + ' or a mass node first). A level of only static objects runs by itself when someone presses Play, or here once the scene has a Character Controller node.' };

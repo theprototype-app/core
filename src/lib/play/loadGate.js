@@ -15,7 +15,7 @@ import { frameCount } from '../render/view.js';
 import { placeholderStubObjects, stubLoadInfo } from '../packRefs';
 import { placeholderBoxOf } from '../placeholders';
 import { currentSpawn } from '../playSpawn';
-import { loadView, loadHeld, isHeld, whenLoadReleased } from './loadHold.js';
+import { loadView, loadHeld, isHeld, releaseLoad, whenLoadReleased } from './loadHold.js';
 import { createLoadProgress, loadInput, holdsStart } from './loadProgress.js';
 
 export { loadView, loadHeld };
@@ -80,7 +80,7 @@ function pieces() {
 	return { missing, near, failed };
 }
 
-function tick() {
+function count() {
 	const job = get(sceneLoad);
 	const guestLeft = /** @type {any[]} */ (get(loading)).length;
 	const guestTotal = guestLeft ? Number(get(loadingcount)) || 0 : 0;
@@ -122,6 +122,20 @@ function tick() {
 	loadView.set(view);
 	// held: the end stays up (its failed names, its Start) until releaseLoad()
 	if (view.step === 'done') stop();
+}
+
+let warned = false;
+/** Runs from a timer, where nobody catches a throw: a fault in the count ENDS the wait (the play
+ * page starts, a line goes) instead of leaving the screen for ever without its Start anyway. */
+function tick() {
+	try {
+		count();
+	} catch (e) {
+		if (!warned) console.warn('The loading screen ended early:', e);
+		warned = true;
+		if (isHeld()) releaseLoad();
+		rest();
+	}
 }
 
 function stop() {

@@ -140,6 +140,13 @@ it('a play-once clip stays over and a crossfade ends', () => {
 	anim.tickAnimatedMixers();
 	expect(action('Sit').time).toBeGreaterThan(0.99);
 });
+it('a play-once clip begun at 22:00 is over for someone who first reads it at 12:00 the next day', () => {
+	/** @type {any} */ (anim.animatedRecordOf(U)).clipOnce = { Sit: true };
+	at(12 * 3600);
+	anim.setAnimationState(U, { clip: 'Sit', playing: true, at: 22 * 3600 }, false);
+	anim.tickAnimatedMixers();
+	expect(action('Sit').time).toBeGreaterThan(0.99);
+});
 it('a pose driver keeps its place, and one nobody feeds lets go', () => {
 	at(-0.02);
 	anim.setPoseDriver(U, { Walk: 1 });

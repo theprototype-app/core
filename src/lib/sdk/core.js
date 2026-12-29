@@ -24,15 +24,16 @@ export function runtimeClock() {
 
 /**
  * Where a `runtimeNow` stamp sits on `runtimeClock`, so that stamps from both sides of 00:00 UTC compare and
- * subtract. More than half a day ahead = yesterday's (the 43200 rule); one from just after midnight can reach a
- * peer whose clock is still just before it. Place a stamp ONCE, when it arrives, and keep the result: a day
- * later the stamp alone no longer says which day it was.
+ * subtract. More than an hour ahead = yesterday's: peers' clocks differ by far less, and a stamp in a copy, a save
+ * or a late joiner's scene can be many hours old. One from just after midnight can reach a peer whose clock is
+ * still just before it. So every stamp lands between 23 hours ago and one hour ahead. Place a stamp ONCE, when
+ * it arrives, and keep the result: a day later the stamp alone no longer says which day it was.
  * @param {number} at @param {number} [now]
  */
 export function stampOnClock(at, now = runtimeClock()) {
 	if (!get(syncedAnimations)) return at;
 	const t = Math.floor(now / 86400) * 86400 + at;
-	if (t - now > 43200) return t - 86400;
+	if (t - now > 3600) return t - 86400;
 	return t + 86400 - now < 3600 ? t + 86400 : t;
 }
 

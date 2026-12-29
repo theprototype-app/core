@@ -1,0 +1,1 @@
+- **Fixed:** A tab left open while a new version goes out can still autosave and share its scene.

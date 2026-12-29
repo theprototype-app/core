@@ -97,7 +97,7 @@ const GROWTH_CAP = 0;
  * to refs.js would be counted too: keep that file's imports unconditional, or move a conditional one out of it.
  * TP_BOOT_CHUNKS_VR=0 builds without the rule.
  * artable-play-entry (1.96): since vr-primes-out (#973) refs.js primes no VR controls, so the VRPanels clause is inert
- * and src/lib/vr/vrBootKeep.js keeps the VR controls' editor-boot share on /play's boot again (files: see there). */
+ * and the VR controls' editor-boot share is one group of its own (PLAY_LATER below). */
 const AFTER_BOOT = Object.freeze({
 	priming: /[\\/]src[\\/]lib[\\/]sdk[\\/]refs\.js$/,
 	mounted: /[\\/]src[\\/]components[\\/]play[\\/]VRPanels\.svelte$/,
@@ -108,6 +108,17 @@ const AFTER_BOOT = Object.freeze({
  * prime, so e2e play-entry allows it beside the runtime primes (runtimePrimesPattern). A second such group gets a
  * hashed name, which play-entry reports. */
 const AFTER_BOOT_CHUNK = 'vrBootShare';
+/** diet-2110 — EDITOR BOOT CODE A PLAYER FETCHES LATER, IN ONE FILE. The VR controls, an agent's panel message, the prefab
+ * library and the onboarding cards each lazily load a few of these on /play, every one a different few, so by signature
+ * they are ~22 groups of a few KB. vrBootKeep.js used to keep them all on /play's boot instead (~30 KB gz that
+ * every player paid before the first picture). Now they, and what they need that /play does not boot, are ONE group: the
+ * editor boots it as before, and a player fetches it with the first load that needs any of it. That load is bigger than
+ * its own few KB, but never more than the start was. What a load of every start needs must NOT be here (it would
+ * bring the whole file to the start): src/lib/vr/vrBootKeep.js holds those, and boot-frame.cjs counts what really came. Paths under src/lib. `later: null` (TP_BOOT_CHUNKS_LATER=0) builds without the rule. */
+const PLAY_LATER = Object.freeze(['placeDrag', 'meshCommit', 'terrainPaint', 'scatterEditCore', 'arTableCore', 'ai/sttCapture', 'scatterSources', 'perfWatchStore', 'vr/worldStores', 'vr/peopleRing', 'vr/menuRegistry', 'vr/buildRings', 'tours/builtin', 'tours/controllerArt',
+	// no page boots these small VR leaves; the VR controls and panels load them, each on its own a build file
+	'vr/vrGrip', 'vr/vrPalette', 'vr/vrWindowPoses', 'vr/state', 'vr/setGrab', 'vr/dollhouseMath', 'vr/seatMath', 'vr/handInput']);
+const PLAY_LATER_RE = new RegExp(`[\\\\/]src[\\\\/]lib[\\\\/](?:${PLAY_LATER.map((m) => m.split('/').map(reEscape).join('[\\\\/]')).join('|')})\\.js$`);
 /** the debug hook table: a test page installs it (`debugStores`), a player's page never loads it */
 const DEBUG_ONLY = /[\\/]src[\\/]lib[\\/]debugHooks\.js$/;
 
@@ -163,7 +174,7 @@ function withoutPhantomEdges(modules) {
 	return out;
 }
 
-function classifyBootModules(graph, { mergeBelow = 0, protect = PROTECTED_ROUTE, primes = PLAYER_PRIMES, relax = true, growth = GROWTH_CAP, afterBoot = AFTER_BOOT } = {}) {
+function classifyBootModules(graph, { mergeBelow = 0, protect = PROTECTED_ROUTE, primes = PLAYER_PRIMES, relax = true, growth = GROWTH_CAP, afterBoot = AFTER_BOOT, later = process.env.TP_BOOT_CHUNKS_LATER === '0' ? null : PLAY_LATER_RE } = {}) {
 	const mods = withoutPhantomEdges(graph.modules);
 	const entries = [...mods.keys()].filter((id) => mods.get(id).isEntry);
 	const nodeOf = new Map();
@@ -202,6 +213,20 @@ function classifyBootModules(graph, { mergeBelow = 0, protect = PROTECTED_ROUTE,
 
 	/** @type {Map<string, Set<number>>} */ const B = new Map();
 	for (const [nodeId, page] of pageNodes) for (const id of walk([...shared, layout, nodeId], false)) (B.get(id) || B.set(id, new Set()).get(id)).add(page);
+
+	// diet-2110: a listed module no page boots rides the PLAY_LATER group when all it needs is there or on /play's boot
+	if (later && protectedPages.size) {
+		const onPlay = (/** @type {string} */ id) => [...(B.get(id) || [])].some((p) => protectedPages.has(String(p)));
+		const home = [...mods.keys()].find((id) => later.test(id) && B.has(id) && !onPlay(id));
+		for (let more = !!home; more; ) {
+			more = false;
+			for (const [id, m] of mods) {
+				if (B.has(id) || !later.test(id) || !m.imports.every((d) => onPlay(d) || (later.test(d) && B.has(d)))) continue;
+				B.set(id, new Set(B.get(home)));
+				more = true;
+			}
+		}
+	}
 
 	const key = (s) => [...s].sort((a, b) => a - b).join('-');
 	// the lazy entries (import() targets, not page nodes) each page can reach, and what each one loads
@@ -270,6 +295,36 @@ function classifyBootModules(graph, { mergeBelow = 0, protect = PROTECTED_ROUTE,
 		g.size += mods.get(id).size || 0;
 		g.members.push(id);
 	}
+	// diet-2110 (PLAY_LATER): the listed modules and every static dependency a protected page does not boot, one group per set
+	// of boot pages. The set is closed under static imports outside the page's boot, so nothing it needs loads after it.
+	/** @type {Map<string, {boot: string, bootPages: Set<string>, trig: Set<string>, size: number, members: string[]}>} */
+	const latered = new Map();
+	if (later && protectedPages.size) {
+		const off = (/** @type {string} */ id) => sig.has(id) && ![...B.get(id)].some((p) => protectedPages.has(String(p)));
+		const seeds = [...sig.keys()].filter((id) => later.test(id) && off(id));
+		const seen = new Set();
+		const stack = [...seeds];
+		while (stack.length) {
+			const id = stack.pop();
+			if (seen.has(id) || !off(id)) continue;
+			seen.add(id);
+			stack.push(...mods.get(id).imports);
+		}
+		for (const [k, g] of [...groups]) {
+			const took = g.members.filter((id) => seen.has(id));
+			if (!took.length) continue;
+			let into = latered.get(g.boot);
+			if (!into) latered.set(g.boot, (into = { boot: g.boot, bootPages: g.bootPages, trig: new Set(), size: 0, members: [] }));
+			for (const t of g.trig) into.trig.add(t);
+			for (const id of took) {
+				into.members.push(id);
+				into.size += mods.get(id).size || 0;
+				g.size -= mods.get(id).size || 0;
+			}
+			g.members = g.members.filter((id) => !seen.has(id));
+			if (!g.members.length) groups.delete(k);
+		}
+	}
 	// mac-export-file-diet — WHICH OF A PROTECTED PAGE'S LAZY LOADS A PLAYER CAN START. Walk from the page's roots
 	// over static AND dynamic imports, but never THROUGH a module that boots on another page and not on this one
 	// (an editor or kit surface; the primes excepted) or the debug hook table. A lazy entry the walk reaches is a
@@ -333,6 +388,7 @@ function classifyBootModules(graph, { mergeBelow = 0, protect = PROTECTED_ROUTE,
 			mergeSmallGroups(groups, mods, sig, mergeBelow, protectedPages, { playerTrig, primedTrig, base, growth });
 		}
 	}
+	for (const [boot, g] of latered) groups.set('later|' + boot, { ...g, primed: true }); // after the merges: nothing else rides it
 	// GROUP NAMES follow rolldown's own convention — the chunk is named after its largest module —
 	// because suites name chunks (play-entry's runtime allowlist: addObjects, waterActions, …); a name
 	// two groups would share gets the group's hash. Names are labels only: files are content-hashed.

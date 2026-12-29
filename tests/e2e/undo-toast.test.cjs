@@ -192,11 +192,15 @@ h.run(async () => {
 	await h.eventually(() => undoCard().textContent(), (t) => /R25 Probe" removed/.test(t ?? ''), '4.3 a toast offers Undo');
 	await pressUndo();
 	await h.eventually(modState, (m) => m.stored && m.loaded, '4.4 Undo: installed and running again');
-	const persisted = await pa.evaluate(async () => {
-		const { idbGet } = await import('/src/lib/idb.js');
-		return ((await idbGet('user-modules-v1')) ?? []).some((m) => m.id === 'r25-probe');
-	});
-	h.check(persisted, '4.5 and stored, so it survives a reload');
+	// 4.5 reads IndexedDB through a /src module: a dev server only
+	if (!(await h.devOfficialListing(pa))) h.sectionNotRun('4.5 the module is still stored', 'dev', 'this app serves no /src modules (a built or live site); run on a dev server');
+	else {
+		const persisted = await pa.evaluate(async () => {
+			const { idbGet } = await import('/src/lib/idb.js');
+			return ((await idbGet('user-modules-v1')) ?? []).some((m) => m.id === 'r25-probe');
+		});
+		h.check(persisted, '4.5 and stored, so it survives a reload');
+	}
 	await pa.evaluate(() => window.__tp.test.v1.userModules.removeUserModule('r25-probe'));
 	await pa.evaluate(() => window.__tp.test.v1.undoToast.withdrawUndo('remove-module'));
 

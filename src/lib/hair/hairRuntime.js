@@ -346,6 +346,10 @@ export function strandsNote(root, uuid) {
 	scanHair(root);
 	return strandsLine(get(strandsHere), uuid);
 }
+/** the meshes that have strands or will @type {Set<any>} */
+let growing = new Set();
+/** heads that are to have strands and have not grown them yet (one grows per look) */
+export const growsStill = () => [...growing].some((mesh) => !heads.has(mesh));
 /** are strands drawn on it: its own, or those it had until the new ones can be drawn? @param {any} e */
 const covered = (e) => !!e?.grown && (e.grown.stands() || !!e.old);
 /** another cut that was picked: it brings more than one number, a slider that comes to another cut brings one @param {any} a @param {any} b */
@@ -372,6 +376,7 @@ function grow(long, tier) {
 		long = [...long].sort((a, b) => (size.get(b[0]) ?? 0) - (size.get(a[0]) ?? 0)).slice(0, HEADS[tier]);
 	}
 	const wanted = new Set(scene ? long.map(([mesh]) => mesh) : []);
+	growing = wanted;
 	for (const [mesh, e] of heads)
 		if (!wanted.has(mesh)) {
 			takeOff(e);

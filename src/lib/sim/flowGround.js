@@ -137,22 +137,31 @@ export function liftOver(at, rows, ground, width, mouth = false) {
 	}
 	// no steps: the mean of its neighbours, never lower than the ground needs
 	for (let k = 0; k < 8; k++) for (let r = 1; r < last; r++) if (free(r) && free(r - 1) && free(r + 1)) lift[r] = Math.max(need[r], (lift[r - 1] + 2 * lift[r] + lift[r + 1]) / 4);
-	// where it goes into the ground and comes out again one side is still covered: a width further on counts too
-	const close = new Uint8Array(n);
+	// across: with the land, over a small bump and down where it falls away to one side, the edges just inside the ground:
+	// no edge hangs in the air. Full near a lifted stretch, gone a width further on
+	const away = new Float32Array(n).fill(Infinity);
 	for (const way of [1, -1])
-		for (let k = 0, from = -Infinity; k < n; k++) {
+		for (let k = 0, from = NaN; k < n; k++) {
 			const r = way > 0 ? k : last - k;
 			if (need[r]) from = rows[r].s;
-			if (Math.abs(rows[r].s - from) <= width) close[r] = 1;
+			if (from === from) away[r] = Math.min(away[r], Math.abs(rows[r].s - from));
 		}
 	const corners = new Float32Array(n * COLS);
 	for (let r = 0; r < n; r++)
 		for (let c = 0; c < COLS; c++) {
-			// over a small bump, and down with land that falls away to one side: no edge that hangs in the air. An edge in the bank stays in it
 			const top = over(r, c), edge = c === 0 || c === COLS - 1;
-			let y = lift[r];
-			if (close[r] && free(r) && top < y + 0.35 && !(edge && top + eps > y)) y = Math.max(top ? top + eps : 0, y - 0.35);
-			corners[r * COLS + c] = y;
+			const want = edge ? Math.min(lift[r], Math.max(0, top - eps / 2)) : top + Math.min(top, eps);
+			const off = free(r) ? want - lift[r] : 0;
+			corners[r * COLS + c] = lift[r] + (off > 0.35 ? 0 : Math.max(-0.35, off)) * (1 - smoothstep(0, width, away[r]));
+		}
+	for (let k = 0; k < 4; k++)
+		for (let r = 1; r < last; r++)
+			if (free(r) && free(r - 1) && free(r + 1)) for (let i = r * COLS; i < (r + 1) * COLS; i++) corners[i] = (corners[i - COLS] + 2 * corners[i] + corners[i + COLS]) / 4;
+	// the smoothing took some of it under again
+	for (let r = 0; r < n; r++)
+		for (let c = 1; c < COLS - 1; c++) {
+			const top = over(r, c), i = r * COLS + c;
+			if (free(r) && away[r] < width / 2 && top && top < lift[r] + 0.35) corners[i] = Math.max(corners[i], top + Math.min(top, eps) / 2);
 		}
 	return { rows: lift, corners };
 }

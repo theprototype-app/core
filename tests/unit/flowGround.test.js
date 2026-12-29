@@ -1,4 +1,4 @@
-// @ts-nocheck — plain fixtures; the code under test is typed
+// @ts-nocheck: plain fixtures; the code under test is typed
 // A plain river lies on the ground: lifted where the ground covers it, left alone everywhere else.
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
@@ -133,7 +133,7 @@ describe('a plain river and the ground', () => {
 		const h = (x) => (x > 9.5 ? -1 : 0.3), big = river([[12, 0, -18], [12, 0, 18]], { width: 5 }), r = river([[-12, 0.02, 0], [11, 0.02, 0]]), root = scene(land(h), big, r);
 		settle(root);
 		const p = r.geometry.getAttribute('position');
-		expect(p.getY(0)).toBeGreaterThan(0.3);
+		expect(p.getY(4)).toBeGreaterThan(0.3); // the middle: nine corners a row
 		expect(p.getY(p.count - 1)).toBeCloseTo(0.02, 2);
 	});
 });

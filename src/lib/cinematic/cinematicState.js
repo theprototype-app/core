@@ -98,11 +98,11 @@ export async function setCinematic(on, cover = true) {
 	return on ? v.enterCinematic({ ...ctx(), cover }) : v.leaveCinematic();
 }
 
-/** the switch's press and the keyboard shortcut */
+/** the switch's press and the keyboard shortcut: while the view starts a press stops the start, while it leaves a press does nothing */
 export function toggleCinematic() {
 	const s = get(cinematicState);
-	if (s.mode === 'entering' || s.mode === 'leaving') return Promise.resolve(false);
-	return setCinematic(s.mode !== 'on');
+	if (s.mode === 'leaving') return Promise.resolve(false);
+	return setCinematic(s.mode === 'off');
 }
 
 /** pick the quality step (applies live when the view is on) @param {any} q */

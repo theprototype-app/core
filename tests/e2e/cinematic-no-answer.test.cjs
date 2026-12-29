@@ -13,6 +13,9 @@
 //   5. the same with the card silent for both starts: ends in the ONE message; off after it is off at once.
 //   6. after a reload the view is offered again.
 //   7. off and on in the same moment (the off is overtaken, the first start goes on), card silent: the ONE message.
+//   8. a PERSON switches it off while it starts (card silent): the real switch in the top bar, the shortcut and the
+//      menu's Off row each end the start within 2 s, the standard view draws, no message, the saved wish is off;
+//      the quality rows stay disabled while it starts; a double click on the switch still ends ON.
 // The silent card is made from the page for 3 and 4b (navigator.gpu.requestAdapter held back), by the view's own
 // neverAnswerNextStartForTest for the rest. Needs a hardware WebGPU adapter (h.WEBGPU_ARGS).
 //
@@ -335,6 +338,84 @@ h.run(async () => {
 		h.check(w.ms >= 500 && w.ms <= 10000 && s.mode === 'off', `7. card silent, off and on in the same moment: not left at "entering", off at the limit (${w.ms} ms, ${w.seen.join(' > ')})`);
 		h.check(said.length === 1 && /did not answer in time/.test(said[0]) && /did not answer in time/.test(String(s.disabled)), `   with the ONE message (${said.length}, "${s.disabled}")`);
 		h.check(draws(await standard(page)), '   the standard view is back and draws');
+
+		// ---- 8. a person switches it off while it starts ----
+		await page.reload();
+		await page.waitForFunction(() => !!window.__tp?.test?.v1?.cinematicState, null, { timeout: 60000 });
+		await page.waitForTimeout(5000);
+		await page.locator('#restore-session-dismiss').click({ timeout: 3000 }).catch(() => {}); // the dialog would take the presses
+		await off(page);
+		await msUntil(page, 'off', 15000);
+		await limit(page, 0);
+		/** what a person sees of the switch and the menu rows @returns {Promise<any>} */
+		const controls = () =>
+			page.evaluate(() => {
+				const b = /** @type {any} */ (document.getElementById('cinematic-toggle'));
+				const row = (/** @type {string} */ q) => /** @type {any} */ (document.getElementById('preview-cine-' + q))?.disabled ?? null;
+				let p;
+				window.__tp.test.v1.cinematicState.cinematicPrefs.subscribe((/** @type {any} */ x) => (p = x))();
+				return { disabled: b?.disabled, busy: b?.getAttribute('aria-busy'), title: b?.title, off: row('off'), basic: row('basic'), wish: p.on };
+			});
+		/** the start is stuck, then `press`: off within 2 s, the standard view, no message, the wish is off @param {string} label @param {() => Promise<any>} press */
+		const stuckThenPress = async (label, press) => {
+			await silent(page);
+			await on(page);
+			await page.waitForTimeout(1000);
+			const st = await state(page);
+			const t = Date.now();
+			const err = await press().then(() => '', (/** @type {any} */ e) => String(e?.message ?? e).split('\n')[0]);
+			const m = await msUntil(page, 'off', 4000);
+			const took = Date.now() - t;
+			h.check(st.mode === 'entering' && !err && m.ms >= 0 && took <= 2000, `${label} while the start is stuck (mode ${st.mode}): off within 2 s (${m.ms >= 0 ? took : -1} ms${err ? ', ' + err.slice(0, 120) : ''})`);
+			if (m.ms < 0) {
+				await off(page);
+				await msUntil(page, 'off', 45000);
+			}
+			const sv = await standard(page);
+			const c = await controls();
+			const ss = await state(page);
+			const sm = await messages(page);
+			h.check(draws(sv), `   the standard view draws (${JSON.stringify(sv)})`);
+			h.check(!ss.disabled && sm.length === 0 && c.wish === false, `   no message, still offered, the saved wish is off (disabled "${ss.disabled ?? ''}", messages ${sm.length}, wish ${c.wish})`);
+		};
+		// 8a. the switch itself, pressed for on and for off
+		await silent(page);
+		await page.click('#cinematic-toggle');
+		await page.waitForTimeout(1000);
+		s = await state(page);
+		let c = await controls();
+		h.check(s.mode === 'entering' && c.disabled === false && c.busy === 'true' && c.title === 'Cinematic view is starting. Press to stop', `8. the switch while the view starts: enabled, busy, says how to stop (mode ${s.mode}, ${JSON.stringify(c)})`);
+		await off(page);
+		await msUntil(page, 'off', 45000);
+		await stuckThenPress('   the switch pressed', () => page.click('#cinematic-toggle', { timeout: 1500 }));
+		// 8b. the shortcut
+		await stuckThenPress('   Shift+Z', async () => {
+			await page.mouse.move(640, 450);
+			await page.keyboard.press('Shift+Z');
+		});
+		// 8c. the menu's Off row; the quality rows wait
+		await page.click('#preview-more');
+		await page.waitForSelector('#preview-cine-off', { timeout: 5000 });
+		await stuckThenPress('   the menu row Off', async () => {
+			c = await controls();
+			if (c.off !== false || c.basic !== true) throw new Error(`rows while starting: off disabled ${c.off}, basic disabled ${c.basic}`);
+			await page.click('#preview-cine-off', { timeout: 1500 });
+		});
+		if (await page.evaluate(() => document.getElementById('preview-more')?.getAttribute('aria-expanded') === 'true')) await page.click('#preview-more');
+		// 8d. a double click starts it and does not stop it
+		// (a slow one: the second click arrives when the start is under way or done, where a press means off)
+		await page.click('#cinematic-toggle');
+		await page.waitForTimeout(150);
+		await page.mouse.down({ clickCount: 2 }); // page.click with clickCount 2 would send a first click too
+		await page.mouse.up({ clickCount: 2 });
+		w = await msUntil(page, 'on', 60000);
+		await page.waitForTimeout(1500);
+		s = await state(page);
+		c = await controls();
+		h.check(w.ms >= 0 && s.mode === 'on' && c.wish === true, `   a double click on the switch ends ON (${w.ms} ms, ${w.seen.join(' > ')}, mode ${s.mode}, wish ${c.wish})`);
+		await off(page);
+		w = await msUntil(page, 'off', 20000);
+		h.check(w.ms >= 0 && draws(await standard(page)), `   and off again (${w.ms} ms)`);
 	}
 	await h.finish(browser);
 });

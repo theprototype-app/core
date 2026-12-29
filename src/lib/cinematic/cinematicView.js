@@ -1149,28 +1149,45 @@ async function shotOf(o) {
 		}
 		const draw = () => {
 			if (live !== g || g.failing || !g.built) throw new Error('No picture: the Cinematic view was switched while it was drawn. Try again.');
+			// every step taken is undone, whatever throws on the way in or on the way back: a draft that stayed out of the scene was lost work
+			/** @type {unknown[]} what the steps back threw: the first is told once all of them ran */
+			const late = [];
+			const back = (/** @type {(() => void) | undefined} */ f) => {
+				try {
+					f?.();
+				} catch (e) {
+					late.push(e);
+				}
+			};
 			const hairBack = showWaiting(g.scene); // before `hide`: that leaves out the hair of what is not in the picture
-			const restore = o.hide();
-			const linesBack = g.lines?.aside();
 			try {
-				water?.scan(o.camera); // under water or over it: the shot's camera, wherever the person is
-				readFrom(built);
-				onOwnCanvas(() => {
-					if (o.exposure !== undefined) r.toneMappingExposure = o.exposure;
-					g.water?.beforeRender();
+				const restore = o.hide();
+				try {
+					const linesBack = g.lines?.aside();
 					try {
-						for (let i = 0; i < SHOT_FRAMES; i++) renderHeldShadows(g.scene, o.camera, () => built.render());
+						water?.scan(o.camera); // under water or over it: the shot's camera, wherever the person is
+						readFrom(built);
+						onOwnCanvas(() => {
+							if (o.exposure !== undefined) r.toneMappingExposure = o.exposure;
+							g.water?.beforeRender();
+							try {
+								for (let i = 0; i < SHOT_FRAMES; i++) renderHeldShadows(g.scene, o.camera, () => built.render());
+							} finally {
+								g.water?.afterRender();
+							}
+						});
 					} finally {
-						g.water?.afterRender();
+						back(linesBack);
+						back(() => readFrom(g.built));
 					}
-				});
+				} finally {
+					back(restore);
+				}
 			} finally {
-				linesBack?.();
-				readFrom(g.built);
-				restore();
-				hairBack();
-				water?.scan();
+				back(hairBack);
+				back(() => water?.scan());
 			}
+			if (late.length) throw late[0]; // the drawing itself went well (its own error is the one told otherwise)
 		};
 		const out = await drawnPicture(canvas, draw);
 		return { canvas: out, notShown: get(cinematicState).notShown ?? '' };
@@ -1339,4 +1356,9 @@ export async function stepDownForTest() {
 
 export function cinematicLiveForTest() {
 	return live;
+}
+
+/** units: a hand-made view in the place of the one `enterCinematic` makes @param {any} g */
+export function setLiveForTest(g) {
+	live = g;
 }

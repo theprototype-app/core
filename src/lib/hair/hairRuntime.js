@@ -21,11 +21,12 @@ import { drawNape, napePicture } from './hairNape.js';
 import { LONGEST, growHair, another, strandKey, headFrame, HEADS, paleness, wetnessOf } from './hairStrands.js';
 import { curledAt, cutOf, POINTS } from './strandsCore.js';
 import { strandsLine } from './hairCore.js';
+import { reportError } from '../errorReports.js';
 
 const ID = 'hair';
 /** mesh -> what it draws with @type {Map<any, { u: any, low: boolean, geometry: any, source: any }>} */
 let meshes = new Map();
-/** mesh -> the strands on it @type {Map<any, { key: string, hair: any, before: any, next: string, since: number, flat: boolean, geometry: any, holder: any, old?: any, grown: ReturnType<typeof growHair>, u: any }>} */
+/** mesh -> the strands on it @type {Map<any, { key: string, hair: any, before: any, next: string, since: number, again?: boolean, flat: boolean, geometry: any, holder: any, old?: any, grown: ReturnType<typeof growHair>, u: any }>} */
 const heads = new Map();
 
 /** fur grows by its own rules (fur/furRuntime.js); here it is the painted coat under it @type {any} */
@@ -362,6 +363,21 @@ const takeOff = (e) => {
 	e.grown?.dispose();
 	e.old = e.grown = null;
 };
+/** ms until a head whose strands stopped grows them anew */
+const AGAIN_MS = 2000;
+/** heads whose strands stopped once: reported, and tried again. The second time they stay off @type {WeakSet<any>} */
+const stopped = new WeakSet();
+/** @param {any} mesh @param {any} entry @param {any} error */
+function strandsStopped(mesh, entry, error) {
+	if (stopped.has(mesh)) return;
+	stopped.add(mesh);
+	reportError({ kind: 'error', message: 'long hair stopped: ' + (error?.message ?? error), stack: error?.stack, name: error?.name });
+	setTimeout(() => {
+		if (heads.get(mesh) !== entry) return; // it has other hair by now
+		entry.again = true;
+		lookAgain(0);
+	}, AGAIN_MS);
+}
 /** how much of a head's strands there is to see: of two heads as big, the longer hair grows @param {any} hair */
 const shows = (hair) => 0.4 + 0.6 * Math.min(1, hair.length);
 
@@ -389,7 +405,7 @@ function grow(long, tier) {
 		const key = strandKey(hair, tier, long.length);
 		const e = heads.get(mesh);
 		const flat = !(Math.abs(mesh.matrixWorld.determinant()) > 1e-18);
-		const other = !e || e.geometry !== mesh.geometry || e.holder !== holder || (e.grown && e.grown.mesh.parent !== scene) || (!e.grown && e.flat && !flat);
+		const other = !e || e.again || e.geometry !== mesh.geometry || e.holder !== holder || (e.grown && e.grown.mesh.parent !== scene) || (!e.grown && e.flat && !flat);
 		if (e && !other) {
 			// another cut: what is on the head stays as it is until the new hair is drawn. Told the new shape, long hair was combed into a short one, a tangle
 			const cut = another(e.hair, hair);
@@ -418,7 +434,7 @@ function grow(long, tier) {
 		}
 		grew = true;
 		// what is on the head stays until the new hair can be drawn
-		let old = e ? (e.old ?? (e.grown?.stands() ? e.grown : null)) : null;
+		let old = e ? (e.old ?? (!e.again && e.grown?.stands() ? e.grown : null)) : null;
 		if (e?.grown && e.grown !== old) e.grown.dispose();
 		if (old && (old.mesh.parent !== scene || e?.holder !== holder || e?.geometry !== mesh.geometry)) old = void old.dispose();
 		/** @type {ReturnType<typeof growHair>} */
@@ -437,6 +453,7 @@ function grow(long, tier) {
 		/** @type {any} */
 		const entry = { key, hair, before: old ? (e?.old ? e.before : e?.hair) : null, next: '', since: 0, flat, geometry: mesh.geometry, holder, grown, old, u };
 		heads.set(mesh, entry);
+		grown?.onStop((e) => strandsStopped(mesh, entry, e));
 		const swap = () => {
 			if (entry.old) {
 				// the head under it goes with it

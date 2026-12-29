@@ -133,3 +133,30 @@ export function holdsStart(box, start, radius = NEAR_RADIUS) {
 	return d2 <= radius * radius;
 }
 export const NEAR_RADIUS = 40;
+
+/**
+ * WHAT THE APP KNOWS -> the model's input. Pure.
+ *   job       the scene load in progress (sceneLoader's job) or null
+ *   missing   pieces that do not stand yet: placeholders still loading, and those that failed
+ *   guestLeft / guestTotal   a guest's objects still to come from the host / as the host announced
+ *   settled   nothing more holds the screen (see the gate: every piece, or all near the start)
+ *   seen      a load was seen at all (before it: "Loading")
+ *   pictureReady   sky there and the first whole frames drawn
+ * @param {{job?: {phase: string, done: number, total: number, bytes?: number, bytesTotal?: number} | null,
+ *   missing?: number, guestLeft?: number, guestTotal?: number, settled?: boolean, seen?: boolean,
+ *   pictureReady?: boolean, failed?: string[]}} s
+ * @returns {LoadInput}
+ */
+export function loadInput(s) {
+	const missing = Math.max(0, s.missing ?? 0);
+	if (s.settled && s.seen) return s.pictureReady ? { step: 'done', failed: s.failed ?? [] } : { step: 'picture' };
+	const job = s.job;
+	if (job?.phase === 'fetching') return { step: 'download', bytes: job.bytes ?? 0, bytesTotal: job.bytesTotal ?? 0 };
+	if (job && (job.phase === 'objects' || job.phase === 'models') && job.total > 0)
+		// an object whose model is still a placeholder box does not stand yet
+		return { step: 'objects', done: Math.max(0, Math.min(job.done, job.total - missing)), total: job.total };
+	const total = s.guestTotal ?? 0;
+	if (!job && total > 0) return { step: 'objects', done: Math.max(0, total - Math.max(s.guestLeft ?? 0, missing)), total };
+	// a backup, reading, preparing: no number yet, the line stays where it was
+	return { step: 'boot' };
+}

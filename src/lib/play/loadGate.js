@@ -1,0 +1,143 @@
+// THE LOADING SCREEN'S ONE STORE. Everything that draws load progress (the play link's full screen,
+// the editor's slim line, a guest's line) reads `loadView`; everything that must stay quiet until
+// the start (HUD, sounds, timers, auto play) reads `loadHeld`. LOCAL: never replicated or saved.
+//
+// Sources: the scene file and its objects (`sceneLoad`), a guest's objects as the host announces
+// them (`loading` / `loadingcount`), pack pieces still standing as placeholder boxes (packRefs),
+// then the sky and the first whole frames. The numbers and rules are loadProgress.js (pure).
+import { writable, get } from 'svelte/store';
+import { Box3 } from 'three';
+import { sceneLoad } from '../sceneLoader';
+import { loading, loadingcount } from '../../stores/appStore';
+import { globalRenderer, globalCamera } from '../../stores/sceneStore';
+import { hdriStatus } from '../hdri/skyEnv.js';
+import { placeholderStubObjects, stubLoadInfo } from '../packRefs';
+import { currentSpawn } from '../playSpawn';
+import { createLoadProgress, loadInput, holdsStart } from './loadProgress.js';
+
+/** what to show, or null when nothing loads
+ * @type {import('svelte/store').Writable<import('./loadProgress.js').LoadView | null>} */
+export const loadView = writable(null);
+/** true from the play page's first moment until the start: the game stays quiet under the screen */
+export const loadHeld = writable(false);
+
+const TICK_MS = 100;
+/** a pause between "nothing loads" and "the picture": a guest's objects are announced a moment after the join */
+const SETTLE_MS = 150;
+const PICTURE_FRAMES = 2;
+
+let hold = false;
+let seen = false;
+/** @type {ReturnType<typeof createLoadProgress> | null} */
+let progress = null;
+/** @type {any} */
+let timer = null;
+let settledAt = 0;
+let frameMark = -1;
+const box = new Box3();
+
+const now = () => performance.now();
+const frame = () => /** @type {any} */ (get(globalRenderer))?.info?.render?.frame ?? 0;
+
+function startPoint() {
+	const spawn = currentSpawn();
+	if (spawn) return spawn.position;
+	const p = /** @type {any} */ (get(globalCamera))?.position;
+	return p ? [p.x, p.y, p.z] : [0, 0, 0];
+}
+
+/** pieces that do not stand yet: how many, how many of them near the start, and the names that gave up */
+function pieces() {
+	const start = startPoint();
+	let missing = 0;
+	let near = 0;
+	/** @type {string[]} */
+	const failed = [];
+	for (const stub of placeholderStubObjects()) {
+		const info = stubLoadInfo(stub);
+		if (!info) continue;
+		missing++;
+		if (info.load?.phase === 'failed') failed.push(stub.name || info.item);
+		else {
+			box.setFromObject(stub);
+			if (box.isEmpty() || holdsStart([...box.min.toArray(), ...box.max.toArray()], start)) near++;
+		}
+	}
+	return { missing, near, failed };
+}
+
+function tick() {
+	const job = get(sceneLoad);
+	const guestLeft = /** @type {any[]} */ (get(loading)).length;
+	const guestTotal = guestLeft ? Number(get(loadingcount)) || 0 : 0;
+	if (job || guestLeft) seen = true;
+	const { missing, near, failed } = pieces();
+	// the play screen lets go when the ground and all near the start stand (far pieces come later);
+	// a line without a hold goes on until the last piece
+	const quiet = !guestLeft && (!job || (job.phase === 'models' && (hold ? near === 0 : missing === failed.length)));
+	const t = now();
+	if (!quiet) settledAt = 0;
+	else if (!settledAt) {
+		settledAt = t;
+		frameMark = -1;
+	}
+	const settled = quiet && t - settledAt >= SETTLE_MS;
+	if (settled && frameMark < 0) frameMark = frame();
+	const pictureReady = settled && get(hdriStatus).state !== 'loading' && frame() >= frameMark + PICTURE_FRAMES;
+	if (!progress) progress = createLoadProgress(t);
+	const view = progress.update(loadInput({ job, missing, guestLeft, guestTotal, settled, seen, pictureReady, failed }), t);
+	if (view.step === 'done' && !hold) return rest();
+	loadView.set(view);
+	// held: the end stays up (its failed names, its Start) until releaseLoad()
+	if (view.step === 'done') stop();
+}
+
+function stop() {
+	clearInterval(timer);
+	timer = null;
+}
+
+function rest() {
+	stop();
+	progress = null;
+	seen = false;
+	settledAt = 0;
+	loadView.set(null);
+}
+
+function wake() {
+	if (timer) return;
+	timer = setInterval(tick, TICK_MS);
+	tick();
+}
+
+/** The start: the screen leaves and the game may speak. Also "Start anyway". */
+export function releaseLoad() {
+	if (!hold) return;
+	hold = false;
+	loadHeld.set(false);
+	// what still loads far away goes on as a line, where a line is drawn
+	rest();
+	if (get(sceneLoad) || /** @type {any[]} */ (get(loading)).length) wake();
+}
+
+/** The play page's load came to its end by another road (a join, nothing to load): the end may be said. */
+export function markLoadSeen() {
+	seen = true;
+}
+
+let started = false;
+/**
+ * @param {{hold?: boolean}} [opts] hold = the play page: held from now until releaseLoad()
+ */
+export function startLoadGate(opts = {}) {
+	if (started || typeof window === 'undefined') return;
+	started = true;
+	if (opts.hold) {
+		hold = true;
+		loadHeld.set(true);
+		wake();
+	}
+	sceneLoad.subscribe((job) => job && wake());
+	loading.subscribe((/** @type {any[]} */ list) => list.length && wake());
+}

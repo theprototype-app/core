@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createLoadProgress, megabytes, failedLine, worthShowing, holdsStart, START_ANYWAY_MS, NEAR_RADIUS } from '../../src/lib/play/loadProgress.js';
+import { createLoadProgress, loadInput, megabytes, failedLine, worthShowing, holdsStart, START_ANYWAY_MS, NEAR_RADIUS } from '../../src/lib/play/loadProgress.js';
 
 const MB = 1048576;
 
@@ -121,5 +121,22 @@ describe('loading screen numbers', () => {
 		expect(holdsStart([NEAR_RADIUS + 5, 0, 0, NEAR_RADIUS + 9, 3, 2], start)).toBe(false); // a far tower
 		expect(holdsStart(null, start)).toBe(true); // unknown size could be the ground
 		expect(holdsStart([12, 3, 12, 10, 0, 10], start)).toBe(true); // min and max swapped
+	});
+
+	it('turns what the app knows into the line: download, objects, picture, done', () => {
+		const job = (/** @type {string} */ phase, done = 0, total = 0) => ({ phase, done, total, bytes: 5, bytesTotal: 9 });
+		expect(loadInput({ job: job('fetching') })).toEqual({ step: 'download', bytes: 5, bytesTotal: 9 });
+		// no number yet: the line stays where it was (a step never goes back in the model)
+		expect(loadInput({ job: job('preparing') })).toEqual({ step: 'boot' });
+		expect(loadInput({ job: job('objects', 34, 120) })).toEqual({ step: 'objects', done: 34, total: 120 });
+		// all objects are built, 23 still stand as placeholder boxes: they are not counted as there
+		expect(loadInput({ job: job('models', 120, 120), missing: 23 })).toEqual({ step: 'objects', done: 97, total: 120 });
+		// a guest: counts from what the host sends
+		expect(loadInput({ guestTotal: 120, guestLeft: 86 })).toEqual({ step: 'objects', done: 34, total: 120 });
+		// near pieces stand, far ones still load: the picture, then the end with the failed names
+		expect(loadInput({ job: job('models', 120, 120), missing: 5, settled: true, seen: true })).toEqual({ step: 'picture' });
+		expect(loadInput({ settled: true, seen: true, pictureReady: true, failed: ['Lamp'] })).toEqual({ step: 'done', failed: ['Lamp'] });
+		// nothing seen yet: no end is claimed
+		expect(loadInput({ settled: true, seen: false, pictureReady: true })).toEqual({ step: 'boot' });
 	});
 });

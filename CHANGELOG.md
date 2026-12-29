@@ -6,6 +6,48 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 2.10.1: Cinematic without a crash
+
+- **Fixed:** In Cinematic, picking a sky or opening a scene with a sky no longer ends in "This page did not load". Adding an effect such as Bloom no longer stops the picture, and two skies picked quickly both count. For a new sky the view starts again once.
+
+### Cinematic and the view
+
+- **Fixed:** In Cinematic, changing the light in a scene with a sky picture no longer turns the scene dark.
+- **A scene that starts slowly keeps its full Cinematic quality.** Before, some were stepped down to a lower quality although the computer was fast enough.
+- **Fixed:** with the Cinematic view on, the AI's first picture of a new head shows its long hair and its hand-painted colours.
+- **Deleting a light and switching its shadow no longer stop the picture:** in a scene with hair or fur, deleting a light froze the view for about a second and switching on its shadow for up to four and a half. The view now goes on while the new shaders are made beside it: a deleted light goes dark at once, a shadow appears or goes a moment later. Undoing the delete brings the light back the same way. When it takes longer than a second, a small "Preparing light" line stands under the Preview button until the picture has the change.
+- **Fixed:** The first time something gets wet the picture no longer stands still for up to a second.
+
+### Hair
+
+- **Changed:** dry bob and long hair: a softer shine from behind, a soft hairline, narrower locks and no dark slits on the crown (computer).
+- **Changed:** long hair in Cinematic comes in softly at the start instead of jumping from coarse to fine.
+- **Fixed:** first rain on coloured curly hair no longer turns dark for a moment.
+
+### Working together
+
+- **What an assistant builds reaches everyone before its next step.** A connected assistant that built an object with a program, or imported a model, and changed it right away (a coat, a moved part) could leave the others with an empty object for a while: the change went out before the shape did. The answer "built" now comes when the shape is on its way to everyone.
+- **A guest gets what others were just making.** Someone who joined while another person or their assistant was still adding a model could keep an empty object, or miss it, until the next reload. Now it arrives as soon as they are linked to each other. What that person deleted in the same moment is gone for the guest too.
+- **Two players who press Play at the same moment get one game.** Before, the second page could take the run over a little later: the ball stood still, or a run that was stopped came back by itself.
+- **Fixed:** in a shared game the ball no longer stands still when another player's page runs the physics. An object somebody is editing during a run now starts to move once they let go of it.
+- **A short network drop is no longer taken for a new version.** A style file lost on the way is now asked for a second time, as a code file already was, so the part of the app you just opened still shows. The card "A new version is ready" no longer appears, and the page no longer reloads by itself, only because the network is off.
+- **Fixed:** with shadows on Soft or Far, a light that was duplicated, saved in a prefab with other objects, or brought back by Restore lost its own shadow softness. It now keeps its own, and changing Softness while Soft or Far is on is no longer lost either. A light already saved with the wrong softness stays as it is: set Softness again.
+
+### Play, animation and saving
+
+- **W A S D walks right away**: a button on a game's screen no longer has to be pressed first. The arrows, Tab and Enter still drive the buttons until you walk; screens marked as a menu keep the player still, as before. A game whose start screen is not marked as a menu can now be walked behind: set its input to menu.
+- **Fixed:** a character with Animation states no longer gets stuck around midnight UTC. A setting made just before 00:00 UTC blocked every later one, so a bird told to fly could not be told to land; a clip that plays once, a fade between two clips and a blend by speed now go on through midnight too.
+- A four-legged animal that has sat down, stood up or howled goes on from the beginning of its sitting or idle movement. Before, it went on from a random point of it, so a paw could lift or slide at once. Animals whose movements were made earlier get this when the movements are made again.
+- The speed you give a movement in the Animation window now also counts for movements that play once inside the Animation states, and for the moment such a movement is over.
+- **Fixed:** a lamp or glowing material driven by a light node (Light Switch, Light Intensity, Light Flicker, Light Colour Cycle) is saved with the brightness and colour you gave it, also when the save takes many frames.
+- **Fixed:** a floor laid level with the ground now sounds like that floor, not like stone, when something lands on it. On Impact names it too.
+
+### Known limits
+
+- With Cinematic on, screenshots can come out empty, and VR may not start: turn Cinematic off first.
+- With Cinematic on, a scene played from behind, from the side or from above shows the first person view; turn Cinematic off for it.
+- Curly hair seen from very close costs a phone about 2.4 ms more per picture than in 2.9.1 (about 53 instead of 58 pictures a second on an Honor foldable).
+
 ## 2.10.0: Bones, movements and hair colours
 
 ### Bones and movements

@@ -113,3 +113,60 @@ describe('a compile the card never answers, and the view is left (three opened t
 		expect(s.scene.onBeforeRender).toBe(s.before);
 	});
 });
+
+describe('the limit is time without an answer, not time in total', () => {
+	/** a compile of `n` programs, one answered every `gap` ms @param {any} w @param {number} n @param {number} gap */
+	const programs = (w, n, gap) =>
+		new Promise((resolve) => {
+			let i = 0;
+			const next = () => {
+				w.answered?.();
+				if (++i >= n) resolve(true);
+				else setTimeout(next, gap);
+			};
+			setTimeout(next, gap);
+		});
+	it('one program every 20 s, four of them: it comes up', async () => {
+		vi.useFakeTimers();
+		const w = startWaits(30000, { hidden: () => false });
+		const got = w.wait(programs(w, 4, 20000));
+		await vi.advanceTimersByTimeAsync(81000);
+		expect(await got).toBe(true);
+	});
+	it('two programs, then none for 30 s: late, and not before', async () => {
+		vi.useFakeTimers();
+		const w = startWaits(30000, { hidden: () => false });
+		let out = '';
+		void w.wait(Promise.all([programs(w, 2, 20000), never()])).then((v) => (out = v));
+		await vi.advanceTimersByTimeAsync(40000 + 28500);
+		expect(out).toBe('');
+		await vi.advanceTimersByTimeAsync(2600);
+		expect(out).toBe('late');
+	});
+	it('time in a hidden tab does not count', async () => {
+		vi.useFakeTimers();
+		let hidden = true;
+		const w = startWaits(30000, { hidden: () => hidden });
+		let out = '';
+		void w.wait(never()).then((v) => (out = v));
+		await vi.advanceTimersByTimeAsync(120000);
+		expect(out).toBe('');
+		hidden = false;
+		await vi.advanceTimersByTimeAsync(28000);
+		expect(out).toBe('');
+		await vi.advanceTimersByTimeAsync(3100);
+		expect(out).toBe('late');
+	});
+	it('nor does the time a sleeping computer was away', async () => {
+		vi.useFakeTimers();
+		const w = startWaits(30000, { hidden: () => false });
+		let out = '';
+		void w.wait(never()).then((v) => (out = v));
+		await vi.advanceTimersByTimeAsync(10000);
+		vi.setSystemTime(Date.now() + 600000); // the lid was shut
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(out).toBe('');
+		await vi.advanceTimersByTimeAsync(16100);
+		expect(out).toBe('late');
+	});
+});

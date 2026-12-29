@@ -62,7 +62,7 @@ const STAND_IN_COLOR = { water: 0x2f6f8f, fluid: 0x3a7fa8, particles: 0xd8dde6, 
 let live = null;
 /** @type {Promise<any> | null} */
 let busy = null;
-const log = { switches: /** @type {any[]} */ ([]), errors: /** @type {any[]} */ ([]), frames: /** @type {number[]} */ ([]), hands: /** @type {any[]} */ ([]) };
+const log = { switches: /** @type {any[]} */ ([]), errors: /** @type {any[]} */ ([]), frames: /** @type {number[]} */ ([]), hands: /** @type {any[]} */ ([]), late: 0 };
 
 const now = () => performance.now();
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
@@ -240,10 +240,22 @@ const LOST = 'the graphics device was lost.';
 const NO_COMPILE = 'its lighting does not compile on this graphics path.';
 const BAD_CANVAS = 'its canvas cannot be drawn to on this graphics path.';
 const SLOW = 'the graphics card did not answer in time.';
-/** the longest a start waits for one answer of the card (its own start, its programs, its first picture's end) */
+/** the longest a start waits WITHOUT any answer of the card (its own start, one of its programs) */
 const START_MS = 30000;
+let startMs = START_MS;
 /** the waits of the start that is running: switching off ends them @type {ReturnType<typeof startWaits> | null} */
 let starting = null;
+
+/** A card that answers a start after the view has left it: its device goes back, quietly (this is no lost device of the view). @param {any} r */
+function giveBackLate(r) {
+	r.onDeviceLost = () => {};
+	log.late++;
+	try {
+		r.backend?.device?.destroy();
+	} catch (e) {
+		// (a device that is gone already)
+	}
+}
 
 /** the reason fail() shows for a thrown / rejected `e` @param {any} e @param {string} otherwise */
 function reasonOf(e, otherwise) {
@@ -283,8 +295,8 @@ function guardDevice(device, g) {
 let plain = false;
 /** e2e: the next program that is prepared is a wrong one */
 let breakNext = false;
-/** e2e: the next start's programs are asked for and never answered (a graphics process that is stuck) */
-let muteNextStart = false;
+/** e2e: the next start's programs are asked for and never answered (a graphics process that is stuck), or one every so many ms; 0 = as they come */
+let muteNextStart = 0;
 
 /** Between two pictures three makes a program ready for 8 ms at a time, then the next picture is drawn: for one of hair that was 2 seconds of waiting for pictures, for
  * each head, and all of them came at the end. A program of hair is made ready in one piece; the card compiles it beside the drawing as before. @param {any} r */
@@ -325,7 +337,8 @@ function watchPreparing(device, g) {
 	if (!device?.createRenderPipelineAsync) return;
 	const make = device.createRenderPipelineAsync.bind(device);
 	const mute = muteNextStart;
-	muteNextStart = false;
+	muteNextStart = 0;
+	let muted = 0;
 	const wrong = (/** @type {any} */ e) => {
 		if (plain || live !== g || g.failing) return;
 		// a shader the card refuses is refused in a picture too: that switches the view off, at once
@@ -337,14 +350,20 @@ function watchPreparing(device, g) {
 	};
 	device.createRenderPipelineAsync = (/** @type {any} */ d) => {
 		const ours = String(d?.label ?? '').startsWith('renderPipeline_'); // three's; the hair lines look after their own
-		if (ours && mute) return new Promise(() => {});
+		if (ours && mute) {
+			if (mute === Infinity) return new Promise(() => {});
+			const made = new Promise((resolve) => setTimeout(resolve, mute * ++muted)).then(() => make(d));
+			void made.then(() => live === g && starting?.answered(), wrong);
+			return made;
+		}
 		if (ours && breakNext) {
 			breakNext = false;
 			d = { ...d, fragment: { ...d.fragment, targets: [{ format: 'no-such-format' }] } };
 		}
 		try {
 			const made = make(d);
-			if (ours) made.catch(wrong);
+			// each program the card hands back: the start's time without an answer begins again
+			if (ours) made.then(() => live === g && starting?.answered(), wrong);
 			return made;
 		} catch (e) {
 			if (ours) wrong(e);
@@ -449,7 +468,7 @@ async function enterSteps() {
 	const t = { start: now(), imported: 0, released: 0, init: 0, compiled: 0, firstFrame: 0 };
 	patchState({ mode: 'entering', error: '', dropped: 0, off: [], stepped: '' });
 	// a card that does not answer: the start gives up after START_MS, and at once when the view is switched off
-	const waits = (starting = startWaits(START_MS));
+	const waits = (starting = startWaits(startMs));
 	let W;
 	let T;
 	try {
@@ -492,7 +511,11 @@ async function enterSteps() {
 		void fail(LOST);
 	};
 	try {
-		const began = await waits.wait(r.init().then(() => true));
+		const init = r.init();
+		const began = await waits.wait(init.then(() => true));
+		// left before the card answered: when it answers after all, the device it hands over is given back, and nothing else
+		// of this start is touched any more
+		if (began !== true) void init.then(() => giveBackLate(r), () => {});
 		if (began === 'late') return await fail(SLOW), null;
 		if (began === true && live) live.arraysBack = rememberArrays(r);
 		else if (live) live.unanswered = true;
@@ -1364,6 +1387,7 @@ export function cinematicDebug(reset = false) {
 	const f = log.frames.filter((x) => x < 1000);
 	const out = {
 		on: cinematicOn(),
+		lateStarts: log.late,
 		quality: live?.built?.quality ?? null,
 		drops: live?.drops ?? 0,
 		lighting: live?.built?.lighting ?? null,
@@ -1434,9 +1458,14 @@ export function breakNextPreparationForTest() {
 }
 export const preparesNothing = () => plain;
 
-/** e2e: the card never answers the next start's programs; what the start's time limit and the off switch make of it */
-export function neverAnswerNextStartForTest() {
-	muteNextStart = true;
+/** e2e: the card never answers the next start's programs (or one every `everyMs`); what the start's time limit and the off switch make of it */
+export function neverAnswerNextStartForTest(everyMs = Infinity) {
+	muteNextStart = everyMs;
+}
+
+/** e2e: how long the next starts wait without an answer of the card (0 = as shipped) @param {number} ms */
+export function startLimitForTest(ms) {
+	startMs = ms || START_MS;
 }
 
 /** e2e: a compile failure, simulated (what D3D11 / FXC reports) */

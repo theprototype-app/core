@@ -115,21 +115,41 @@ export async function stopCompile(renderer, compiling, ms = 5000) {
 	closeCompiles(renderer); // not ended in that time (a card that does not answer): the scene bracket it opened is closed here
 }
 
+/** how often a start's wait looks at the clock; a longer gap between two looks is a tab or a computer that slept, and is not counted */
+const LOOK_MS = 1000;
+
 /**
- * What a start waits for (the card's own start, its programs, its first picture) ends in one of three ways: with its own answer, with
- * 'off' = the view was switched off meanwhile, or with 'late' = no answer within `ms`. A graphics process that is stuck never answers:
- * the view stood at "entering" for good, and the off switch waited behind it. @param {number} ms
- * @returns {{ stop: () => void, wait: (p: any) => Promise<any> }}
+ * What a start waits for (the card's own start, its programs) ends in one of three ways: with its own answer, with 'off' = the view
+ * was switched off meanwhile, or with 'late' = `ms` went by without any answer of the card. A graphics process that is stuck never
+ * answers: the view stood at "entering" for good, and the off switch waited behind it. The time is time WITHOUT AN ANSWER: every
+ * program the card hands back (`answered`) starts it again, so a slow phone with a big scene still comes up. Time in a hidden tab
+ * does not count (the browser slows a hidden page down by itself).
+ * @param {number} ms @param {{ hidden?: () => boolean }} [o]
+ * @returns {{ stop: () => void, answered: () => void, wait: (p: any) => Promise<any> }}
  */
-export function startWaits(ms) {
+export function startWaits(ms, o = {}) {
+	const hidden = o.hidden ?? (() => typeof document !== 'undefined' && document.visibilityState === 'hidden');
 	let stop = () => {};
 	const stopped = new Promise((resolve) => (stop = () => resolve('off')));
+	let left = ms;
 	return {
 		stop,
+		answered: () => void (left = ms),
 		async wait(p) {
 			/** @type {ReturnType<typeof setTimeout> | undefined} */
 			let timer;
-			const late = new Promise((resolve) => (timer = setTimeout(resolve, ms, 'late')));
+			left = ms;
+			let at = Date.now();
+			const late = new Promise((resolve) => {
+				const look = () => {
+					const gone = Date.now() - at;
+					at += gone;
+					if (!hidden() && gone <= LOOK_MS * 3) left -= gone;
+					if (left <= 0) resolve('late');
+					else timer = setTimeout(look, Math.min(LOOK_MS, left));
+				};
+				timer = setTimeout(look, Math.min(LOOK_MS, left));
+			});
 			try {
 				return await Promise.race([p, stopped, late]);
 			} finally {

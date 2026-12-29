@@ -383,7 +383,7 @@ export function createFlowWater(record, opts = {}) {
 	}
 	// a little light of its own: a real fall is lit through, never black on the shadow side
 	/** @param {number} n @param {any} map @param {any} alphaMap */
-	const strands = (n, map, alphaMap, glow = 0.2) => new THREE.MeshStandardMaterial({ ...over(n), color: '#c9ccd0', roughness: 0.95, map, alphaMap, emissive: '#dfeaf2', emissiveMap: map, emissiveIntensity: glow });
+	const strands = (n, map, alphaMap, glow = 0.2) => new THREE.MeshStandardMaterial({ ...over(n), color: '#e6e8ea', roughness: 0.95, map, alphaMap, emissive: '#dfeaf2', emissiveMap: map, emissiveIntensity: glow });
 	add('falls', 'falls', strands(3, running(pics.falls, 'falls'), running(pics.tone, 'falls', 0.6, 0.7, 0.8, 0.017)), 10);
 	// two pictures of one thing run together: the clumps and their light and shade
 	const raised = (/** @type {any} */ material, /** @type {any} */ relief, /** @type {'veil'|'boil'} */ layer) => {

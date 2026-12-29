@@ -33,7 +33,7 @@ import { strandNodes } from './hairCover.js';
 import { drawnPicture } from '../render/readCanvas.js';
 import { mainViewFailed } from '../render/startAgain.js';
 import { keepLastPicture, dropLastPicture, lastPicture } from './lastPicture.js';
-import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, OPENING_MS, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError, FIRST_PICTURE_MS, NO_PICTURE, BAD_PICTURES, firstWait, pictureWatch } from './cinematicCore.js';
+import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, OPENING_MS, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError, FIRST_PICTURE_MS, NO_PICTURE, BAD_PICTURES, firstWait, rebuildWait, pictureWatch } from './cinematicCore.js';
 import { HEIGHT_FOG } from '../fogModes.js';
 import { filming } from '../filmClock.js';
 import { arraysChanged, hairComing, tickArraysLazy } from '../arrayTick.js';
@@ -835,12 +835,15 @@ function colourHeads(g) {
 
 /** a new pipeline beside the old one (the old keeps drawing until the new one is ready) */
 async function rebuild() {
-	if (!live || live.rebuilding) return;
-	live.rebuilding = true;
+	const g = live;
+	if (!g || g.rebuilding) return;
+	g.rebuilding = true;
+	endRebuild(g);
 	try {
 		const pl = currentPlan();
 		const next = await build(pl);
-		if (!live) return next.dispose();
+		// it came after its view went off: never into the next one
+		if (live !== g) return next.dispose();
 		const old = live.built;
 		live.built = next;
 		if (old) retire(live, old);
@@ -849,10 +852,22 @@ async function rebuild() {
 		live.settle = live.frames + 30;
 		patchState({ quality: pl.quality, dropped: live.drops, off: pl.off, stepped: stepText(pl), lighting: { gi: pl.gi, ssr: pl.ssr } });
 	} catch (e) {
-		void fail(NO_COMPILE);
+		if (live === g) void fail(NO_COMPILE);
 	} finally {
-		if (live) live.rebuilding = false;
+		g.rebuilding = false;
 	}
+}
+
+/** a rebuild waits for its parts without a limit: with only refused pictures meanwhile the view goes off (cinematicCore rebuildWait) @param {any} g */
+function endRebuild(g) {
+	const over = rebuildWait(now());
+	const look = () => {
+		if (live !== g || g.failing || !g.rebuilding) return;
+		const why = over({ now: now(), held: !canDraw(g), shown: !!g.shown, refused: g.pic.watch.refused() });
+		if (why) void fail(why);
+		else setTimeout(look, 100);
+	};
+	setTimeout(look, 100);
 }
 
 /** the renderer follows the WebGL one's look settings and pixel ratio (they move while the view is on) */

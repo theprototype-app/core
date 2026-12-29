@@ -441,6 +441,26 @@ export function firstWait(ms, at) {
 	};
 }
 
+/** pictures refused for this long while new targets are still being made: the view gives up (ms) */
+export const REBUILD_MAX_MS = 60000;
+
+/**
+ * The end of a rebuild that never ends, counted look by look like firstWait. Counted while the view can draw and has no
+ * good picture: a start, or a shown view whose last picture was refused. A good picture starts it anew, however slow the rebuild is.
+ * @param {number} at the time it starts
+ * @returns {(o: { now: number, held?: boolean, shown: boolean, refused: boolean }) => string} the reason to go off, '' = go on
+ */
+export function rebuildWait(at) {
+	let left = REBUILD_MAX_MS;
+	let last = at;
+	return (o) => {
+		if (o.shown && !o.refused) left = REBUILD_MAX_MS;
+		else if (!o.held) left -= Math.min(LOOK_MAX_MS, o.now - last);
+		last = o.now;
+		return left > 0 || o.held ? '' : o.shown ? BAD_PICTURES : NO_PICTURE;
+	};
+}
+
 /**
  * What the view does about its pictures, asked once for each picture the card answered. Refused (an error came while
  * it was drawn): nothing at first (one error is not a black view), then its targets are made again at the size the
@@ -452,9 +472,11 @@ export function pictureWatch() {
 	let since = -1; // the first refused picture in a row
 	let remade = false;
 	let making = false;
+	let refused = false; // the last answer
 	return {
 		/** @param {{ now: number, ok: boolean, shown: boolean, busy?: boolean }} o busy = a new pipeline is being made already @returns {'' | 'remake' | 'off'} */
 		answer(o) {
+			refused = !o.ok;
 			if (o.ok) {
 				since = -1;
 				remade = false;
@@ -473,6 +495,7 @@ export function pictureWatch() {
 			making = false;
 			since = now;
 		},
-		making: () => making
+		making: () => making,
+		refused: () => refused
 	};
 }

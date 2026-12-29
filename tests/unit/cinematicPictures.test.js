@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { firstWait, pictureWatch, FIRST_PICTURE_MS, LOOK_MAX_MS, REMAKE_MS, GIVE_UP_MS } from '../../src/lib/cinematic/cinematicCore.js';
+import { firstWait, pictureWatch, rebuildWait, REBUILD_MAX_MS, NO_PICTURE, BAD_PICTURES, FIRST_PICTURE_MS, LOOK_MAX_MS, REMAKE_MS, GIVE_UP_MS } from '../../src/lib/cinematic/cinematicCore.js';
 
 describe('the wait for the first picture (firstWait)', () => {
 	it('a first draw that blocks the page for longer than the wait, then a good picture: still waiting = on', () => {
@@ -59,5 +59,47 @@ describe('refused pictures (pictureWatch)', () => {
 		expect(w.answer(bad(9001, { shown: false }))).toBe('remake');
 		w.made(9100);
 		expect(w.answer(bad(99999, { shown: false }))).toBe('');
+	});
+});
+
+describe('a rebuild that never ends (rebuildWait)', () => {
+	/**
+	 * looks every 100 ms, each with the card's answer for one picture; the time it went off and why
+	 * @param {{ shown: boolean, ok?: (t: number) => boolean, held?: (t: number) => boolean, busy?: boolean }} o
+	 */
+	const run = (o) => {
+		const w = pictureWatch();
+		const from = REMAKE_MS + 1;
+		if (!o.busy) {
+			w.answer({ now: 0, ok: false, shown: o.shown });
+			expect(w.answer({ now: from, ok: false, shown: o.shown })).toBe('remake');
+		}
+		const over = rebuildWait(from);
+		const first = firstWait(FIRST_PICTURE_MS, from);
+		for (let t = 100; t <= 200000; t += 100) {
+			const now = from + t;
+			const held = !!o.held?.(t);
+			if (!held) expect(w.answer({ now, ok: !!o.ok?.(t), shown: o.shown, busy: true })).toBe('');
+			if (!o.busy) expect(first({ now, held: held || w.making() })).toBe(false); // the start's own wait stands still
+			const why = over({ now, held, shown: o.shown, refused: w.refused() });
+			if (why) return { ms: t, why };
+		}
+		return null;
+	};
+	it('while starting: off after 60 s with the words for no picture', () => {
+		expect(run({ shown: false })).toEqual({ ms: REBUILD_MAX_MS, why: NO_PICTURE });
+	});
+	it('shown, pictures refused: off after 60 s, for a remake and for any other rebuild', () => {
+		expect(run({ shown: true })).toEqual({ ms: REBUILD_MAX_MS, why: BAD_PICTURES });
+		expect(run({ shown: true, busy: true })).toEqual({ ms: REBUILD_MAX_MS, why: BAD_PICTURES });
+	});
+	it('shown, good pictures meanwhile: stays on; refused again later: 60 s from there', () => {
+		expect(run({ shown: true, ok: () => true })).toBe(null);
+		expect(run({ shown: true, ok: (t) => t <= 50000 })).toEqual({ ms: 50000 + REBUILD_MAX_MS, why: BAD_PICTURES });
+	});
+	it('a hidden tab does not count, a blocked page counts as one look', () => {
+		expect(run({ shown: true, held: (t) => t > 10000 && t <= 110000 })).toEqual({ ms: 100000 + REBUILD_MAX_MS, why: BAD_PICTURES });
+		const over = rebuildWait(0);
+		expect(over({ now: 90000, shown: true, refused: true })).toBe('');
 	});
 });

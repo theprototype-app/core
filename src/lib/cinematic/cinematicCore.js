@@ -394,3 +394,31 @@ export function createCostMeter(o = {}) {
 export function badCanvasError(msg) {
 	return /\[Invalid Texture(View)?\]/.test(msg) && /CreateView|colorAttachments/.test(msg);
 }
+
+/**
+ * The reflections' blurred target has 5 levels and a side under 16 pixels cannot hold them: the card refused it
+ * ("mip level count (5) exceeds the maximum (1) for its size 1x1") and with it every picture of the view.
+ */
+export const SSR_MIN_SIDE = 16;
+
+/** how long the first picture is waited for, counted only while the view can draw (ms) */
+export const FIRST_PICTURE_MS = 15000;
+export const NO_PICTURE = 'its first picture did not come.';
+export const BAD_PICTURES = 'the graphics card refuses its pictures.';
+/** refused pictures for this long: the picture's targets are made again, once (ms) */
+export const REMAKE_MS = 2000;
+/** still refused this long after: the view gives the standard one back (ms) */
+export const GIVE_UP_MS = 6000;
+
+/**
+ * A picture the card refused (an error came while it was drawn): what the view does about it. Nothing at first (one
+ * error is not a black view), then its targets are made again at the size the view has now, then, if the view is
+ * shown, it goes off with its reason. A start that is not shown yet is ended by its own wait.
+ * @param {{ now: number, lastGood: number, remade: boolean, shown: boolean }} o
+ * @returns {'' | 'remake' | 'off'}
+ */
+export function refusedPicture(o) {
+	const bad = o.now - o.lastGood;
+	if (!o.remade) return bad > REMAKE_MS ? 'remake' : '';
+	return o.shown && bad > GIVE_UP_MS ? 'off' : '';
+}

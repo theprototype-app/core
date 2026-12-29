@@ -15,7 +15,7 @@
 //   7. off and on in the same moment (the off is overtaken, the first start goes on), card silent: the ONE message.
 //   8. a PERSON switches it off while it starts (card silent): the real switch in the top bar, the shortcut and the
 //      menu's Off row each end the start within 2 s, the standard view draws, no message, the saved wish is off;
-//      the quality rows stay disabled while it starts; a double click on the switch still ends ON.
+//      the quality rows stay disabled while it starts; a double click on the switch and a held Shift+Z still end ON.
 // The silent card is made from the page for 3 and 4b (navigator.gpu.requestAdapter held back), by the view's own
 // neverAnswerNextStartForTest for the rest. Needs a hardware WebGPU adapter (h.WEBGPU_ARGS).
 //
@@ -416,6 +416,22 @@ h.run(async () => {
 		await off(page);
 		w = await msUntil(page, 'off', 20000);
 		h.check(w.ms >= 0 && draws(await standard(page)), `   and off again (${w.ms} ms)`);
+		// 8e. Shift+Z held down: the key repeats, the repeats are not presses
+		await page.mouse.move(640, 450);
+		await page.keyboard.down('Shift');
+		await page.keyboard.down('KeyZ');
+		await page.waitForTimeout(500);
+		await page.keyboard.down('KeyZ'); // a second down without an up is a repeat (one: two would switch it off and on again)
+		await page.keyboard.up('KeyZ');
+		await page.keyboard.up('Shift');
+		w = await msUntil(page, 'on', 60000);
+		await page.waitForTimeout(1500);
+		s = await state(page);
+		c = await controls();
+		h.check(w.ms >= 0 && s.mode === 'on' && c.wish === true, `   Shift+Z held down (the key repeats) ends ON (${w.ms} ms, ${w.seen.join(' > ')}, mode ${s.mode}, wish ${c.wish})`);
+		await off(page);
+		w = await msUntil(page, 'off', 20000);
+		h.check(w.ms >= 0, `   and off again (${w.ms} ms)`);
 	}
 	await h.finish(browser);
 });

@@ -237,7 +237,7 @@ describe('U05 walker-explicit', () => {
 		// ...and its animations run U04
 		expect(upgradeSnapshotFields({ animations: { u: { tracks: [{ channel: 'pos.y', from: 0, to: 1 }] } } }).animations.u.active).toBe(V1_CLIP);
 		const src = source('lib/autosave.js');
-		expect(src).toMatch(/animationsRestore\(sideFields\.animations \?\? \{\}\)/);
+		expect(src).toMatch(/notInRoom\(sideFields\.animations \?\? \{\}, get\(animations\)\)/); // what animationsRestore is given
 		expect(src).toMatch(/scenePhysicsRestore\(sideFields\.physics, share\)/);
 	});
 });

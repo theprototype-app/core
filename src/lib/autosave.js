@@ -26,7 +26,7 @@ import { beginLoad, endLoad, progress, slice, updateLoad, onCancel, isLive, Load
 // 36 L2: the saved view is applied at the START of a restore (startView.js)
 import { beginStartView, settleStartView, sceneHoldsCamera } from './startView';
 import { startSimOnLoad } from './sim/simOnLoad.js';
-import { animatedImportsRestore, hasAnimatedImport, smallerCopiesPending } from './animatedImports';
+import { animatedImportsRestore, animatedImportsSnapshot, hasAnimatedImport, smallerCopiesPending } from './animatedImports';
 import { animations, animationsRestore } from './animationPreview';
 import { scenePost, scenePostRestore, scenePostSnapshot } from './scenePost';
 import { sessionNow } from './sessionClock';
@@ -1073,15 +1073,17 @@ async function autoRestore(offer) {
  * Swap each saved multi-material mesh in for the GLTF twin, matching by uuid and
  * keeping the twin's world transform (the GLTF export baked it; the toJSON copy has
  * its own matrix, but the twin is what the rest of the restore already positioned).
- * @param {any[]} entries
+ * @param {any[]} entries @param {boolean} [linked]
  */
-function restoreMultiMaterial(entries) {
+function restoreMultiMaterial(entries, linked = false) {
 	if (!entries.length) return;
 	const group = get(objectsGroup);
 	if (!group) return;
 	for (const entry of entries) {
 		const twin = group.getObjectByProperty('uuid', entry.uuid);
 		if (!twin) continue;
+		// a restore inside a linked session: the mesh the session holds is whole already and stays (the draft's stand-in is a group of parts)
+		if (linked && Array.isArray(twin.material)) continue;
 		/** @type {any} */
 		let mesh;
 		try {
@@ -1144,6 +1146,35 @@ async function applyRestore(snapshot, offer = null) {
 		clearSceneLocal();
 		return applyRestoreNow(snapshot, offer, job, false);
 	});
+}
+
+/** what a model's draft entry and the model the session holds are compared by */
+const MODEL_SAME = ['name', 'pos', 'rot', 'scale', 'parent', 'bytes', 'animRef'];
+
+/**
+ * A restore inside a linked session kept the session's models. An object has no change stamp, so a model the
+ * person changed alone (the link was down) cannot be told from one the session changed later: where the draft's
+ * differs, the draft stays findable as the earlier copy and ONE message says the shared version was kept.
+ * @param {any} snapshot the draft being restored @param {any[]} entries its models @param {string[]} kept
+ */
+async function noteKeptShared(snapshot, entries, kept) {
+	const held = animatedImportsSnapshot(get(objectsGroup));
+	const pick = (/** @type {any} */ e) => JSON.stringify(MODEL_SAME.map((key) => e?.[key] ?? null));
+	const differ = entries.filter((e) => kept.includes(e?.uuid) && pick(e) !== pick(held.find((h) => h.uuid === e.uuid)));
+	if (!differ.length) return;
+	// (restoring the earlier copy itself: the newest one takes its place at the first write, as the person chose)
+	let saved = false;
+	try {
+		if (earlierMeta === undefined) earlierMeta = metaOf(await idbGet(EARLIER_KEY));
+		if (!keepNewestAsEarlier) {
+			if (Number(snapshot?.ts) !== earlierMeta?.ts) await idbPut(EARLIER_KEY, snapshot);
+			earlierMeta = metaOf(snapshot);
+			earlierSettled = saved = true; // this page's first write leaves it there
+		}
+	} catch (error) {
+		log('warn', 'autosave', 'earlier copy not kept', String(error));
+	}
+	showInfoToast('restore-kept-shared', 'The shared version of ' + namesOf(differ.map((e) => e.name)) + ' was kept.' + (saved ? ' Your own version is saved as the earlier copy.' : ''));
 }
 
 /** @param {any} snapshot @param {any} offer @param {any} job the load applyRestore began
@@ -1286,15 +1317,19 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 		// multi-material meshes come back from their toJSON, REPLACING the Group of
 		// single-material children the GLTF export left behind (same twin-replacement
 		// shape as rigs below). Keyed by uuid, which the __uuid stamp above restored.
-		restoreMultiMaterial(snapshot.multiMaterial ?? []);
+		restoreMultiMaterial(snapshot.multiMaterial ?? [], linked);
 		// shader graphs come back and recompile onto the restored objects, whose uuids
 		// the __uuid stamp above put back — order does not matter, the objectsGroup
 		// reconcile catches a graph whose target arrives later
 		shaderGraphsRestore(notInRoom(sideFields.shaderGraphs, get(shaderGraphs)) ?? {});
 		// rigs come back from their ORIGINAL bytes — this also replaces the static
 		// twin the GLTF export wrote — and authored tracks from the snapshot
-		await animatedImportsRestore(sideFields.animated ?? [], share, () => isLive(job));
+		// (linked: a whole model the session holds stays, like every other object it brought)
+		/** @type {string[] | undefined} */
+		const keptModels = linked ? [] : undefined;
+		await animatedImportsRestore(sideFields.animated ?? [], share, () => isLive(job), keptModels);
 		if (!isLive(job)) return null; // superseded while the rigs parsed
+		if (keptModels?.length) await noteKeptShared(snapshot, sideFields.animated, keptModels);
 		restoreOrder(group, snapshot.order);
 		restoreHidden(group, snapshot.hidden); // the objects the two steps above replaced
 		if (Array.isArray(snapshot.leftOut) && snapshot.leftOut.length)

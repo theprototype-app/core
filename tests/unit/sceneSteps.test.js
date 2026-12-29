@@ -236,7 +236,7 @@ describe('U05 walker-explicit', () => {
 		expect(upgradeSnapshotFields(now).physics).toBe(now.physics);
 		// ...and its animations run U04
 		expect(upgradeSnapshotFields({ animations: { u: { tracks: [{ channel: 'pos.y', from: 0, to: 1 }] } } }).animations.u.active).toBe(V1_CLIP);
-		const src = source('lib/autosave.js');
+		const src = source('lib/restoreApply.js');
 		expect(src).toMatch(/animationsRestore\(sideFields\.animations \?\? \{\}\)/);
 		expect(src).toMatch(/scenePhysicsRestore\(sideFields\.physics, share\)/);
 	});
@@ -296,6 +296,6 @@ describe('U06 collider-hint', () => {
 		expect(snapshotColliderHint(arch, 6)).toBe('trimesh');
 		expect(snapshotColliderHint(arch, 7)).toBe(null);
 		expect(blockColliderHint({ name: 'Wedge' })).toBe('hull');
-		expect(source('lib/autosave.js')).toMatch(/const hint = snapshotColliderHint\(child, savedMinor\);/);
+		expect(source('lib/restoreApply.js')).toMatch(/const hint = snapshotColliderHint\(child, savedMinor\);/);
 	});
 });

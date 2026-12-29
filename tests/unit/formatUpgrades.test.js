@@ -260,7 +260,7 @@ describe('openPayload: the one door', () => {
 describe('every reader goes through the door', () => {
 	const read = (rel) => readFileSync(new URL('../../src/lib/' + rel, import.meta.url), 'utf8');
 	test('no reader inflates or folds on its own', () => {
-		for (const file of ['sessions.js', 'sessionFormat.js', 'sessionZip.js', 'sessionApply.js', 'sessionHandshake.js', 'projectFile.js', 'checkpoints.js', 'levels.js', 'autosave.js']) {
+		for (const file of ['sessions.js', 'sessionFormat.js', 'sessionZip.js', 'sessionApply.js', 'sessionHandshake.js', 'projectFile.js', 'checkpoints.js', 'levels.js', 'autosave.js', 'restoreApply.js']) {
 			const src = read(file);
 			expect(src, file).not.toMatch(/inflateSharedGeometries\(/);
 			expect(src, file).not.toMatch(/ensureMainGraph\(/);

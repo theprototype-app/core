@@ -117,8 +117,13 @@ function tick(time) {
 		const info = clipInfo(uuid);
 		/** @type {Record<string, number>} */
 		const durations = {};
-		for (const c of info) durations[c.name] = c.duration;
-		const out = stepGraph(e.graph, e.run, params, time, Object.keys(durations), durations);
+		/** the speed a person gave a clip counts here too @type {Record<string, number>} */
+		const speeds = {};
+		for (const c of info) {
+			durations[c.name] = c.duration;
+			if (c.speed) speeds[c.name] = c.speed;
+		}
+		const out = stepGraph(e.graph, e.run, params, time, Object.keys(durations), durations, speeds);
 		setPoseDriver(uuid, out.weights, out.rates, { times: out.times });
 		e.params = params;
 		if (out.entered) {

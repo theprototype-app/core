@@ -370,7 +370,7 @@ export function createFlowWater(record, opts = {}) {
 			if (o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh && !o.userData?.flowPath && o.geometry?.getAttribute?.('position')) meshes.push(o);
 			o.children.forEach(gather);
 		};
-		group.parent.children.forEach(gather);
+		group.parent?.children.forEach(gather);
 		let left = 3e6;
 		for (const o of meshes) {
 			if (!o.parent) continue; // deleted meanwhile

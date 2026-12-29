@@ -236,7 +236,7 @@ export function furNodes({ T }, u, shells, skinned, field, face = false) {
 	const colorNode = Fn(() => {
 		const found = shells ? dot4().toVar() : null;
 		const luck = (found ? vec4(found.yzw, 0.5) : kind).toVar();
-		const shade = mix(materialColor.rgb, tipColour.xyz, tipColour.w.mul(smoothstep(0.25, 1, along)))
+		const shade = mix(materialColor.rgb, tipColour.xyz, tipColour.w.mul(smoothstep(0.25, 1, along)).mul(found ? 1 : mix(mix(0.2, 1, smoothstep(0.6, 2.5, card.y)), 1, time.z)))
 			.mul(luck.x.mul(2).sub(1).mul(0.5).add(luck.y.mul(2).sub(1).mul(0.6).mul(smoothstep(0.03, 0.4, along))).mul(b.x).add(1))
 			.mul(mix(mix(0.45, 0.95, plain), mix(1.15, 1, plain), along))
 			.toVar();
@@ -256,7 +256,12 @@ export function furNodes({ T }, u, shells, skinned, field, face = false) {
 		n.assign(normalize(n.sub(T2.mul(dot(n, T2)).mul(0.8))));
 		return normalize(cameraViewMatrix.mul(vec4(n, 0)).xyz);
 	})();
-	const roughnessNode = clamp(sqrt(a.y.mul(float(1).sub(own.mul(0.45)))).add(0.15), 0.3, 1);
-	const nodes = { positionNode: shells ? layer() : hair(), normalNode, colorNode, roughnessNode };
+	// How much a hair shines is the coat's own setting, and a thin one shines less: else pale tips glitter over dark stripes. Grass as it was.
+	const glint = mix(clamp(a.x.mul(1.5).add(own), 0, 1).mul(mix(0.35, 1, smoothstep(0.6, 2.5, card.y))), 1, time.z);
+	const roughnessNode = mix(1, clamp(sqrt(a.y.mul(float(1).sub(own.mul(0.45)))).add(0.15), 0.3, 1), shells ? 1 : glint);
+	// A coat's own shadow on itself is in its colour. The map's is too coarse for hairs: it lay over an ear and a cheek with a hard edge. So it is
+	// asked just over the coat, where only other things throw a shadow (furShader.js coatVertex); grass as it was.
+	const receivedShadowPositionNode = field ? null : T.positionWorld.add(normalize(outward).mul(form.x.mul(20).add(long.x.mul(0.7))).mul(float(1).sub(time.z)));
+	const nodes = { ...(receivedShadowPositionNode ? { receivedShadowPositionNode } : {}), positionNode: shells ? layer() : hair(), normalNode, colorNode, roughnessNode };
 	return shells ? { ...nodes, maskNode: dot4().x.greaterThan(0.1).and(skin.w.greaterThan(0.004)) } : nodes;
 }

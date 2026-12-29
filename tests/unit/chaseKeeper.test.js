@@ -61,11 +61,11 @@ describe('room for a player who starts again', () => {
 			now += 100;
 			const here = W.wallAt(/** @type {any} */ (W.asRun(run())), now);
 			if (i % 5 === 0) ask('back', ['', { at: now, s: 1e6, v: 240 }, false], 'B');
-			expect(run().v).toBeLessThanOrEqual(48);
+			expect(run().v).toBeLessThanOrEqual(39);
 			const next = W.nextRun(/** @type {any} */ (W.asRun(run())), now + 16, here + 100, cfg);
 			if (next) wall.run(next);
 		}
-		expect(W.wallAt(/** @type {any} */ (W.asRun(run())), now)).toBeLessThanOrEqual(60 * 48);
+		expect(W.wallAt(/** @type {any} */ (W.asRun(run())), now)).toBeLessThanOrEqual(60 * 39);
 	});
 
 	it.each([['slowest', 0.5], ['fastest', 120]])('an honest player gets room and the same pace at the %s wall', (_name, speed) => {

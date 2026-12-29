@@ -220,32 +220,36 @@ h.run(async () => {
 		s3.topoFaces > 0 && s3.topoMax >= 8,
 		`§3 the solid keeps its kernel faces (${s3.topoFaces} faces, the largest ${s3.topoMax} triangles: an n-gon cap)`
 	);
-	const kernel = await A.page.evaluate(async (u) => {
-		let g;
-		window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
-		const o = g.getObjectByProperty('uuid', u);
-		const { fromBufferGeometry } = await import('/src/lib/meshKernel/geometry.js');
-		const { mesh, report } = fromBufferGeometry(o.geometry, { weld: 1e-4 });
-		const rep = mesh.topologyReport();
-		const sizes = mesh.faceIds().map((f) => mesh.faceSize(f));
-		return {
-			partition: report.partition,
-			fallback: report.fallbackFaces,
-			closed: rep.closed,
-			manifold: rep.manifold,
-			quads: sizes.filter((n) => n === 4).length,
-			big: Math.max(...sizes)
-		};
-	}, star);
-	h.check(
-		kernel.partition === 'used' && kernel.fallback === 0,
-		`§3 the editor reads the stored faces as they are (${kernel.partition}, ${kernel.fallback} fallback)`
-	);
-	h.check(kernel.closed && kernel.manifold, '§3 closed and manifold');
-	h.check(
-		kernel.big >= 10 && kernel.quads >= 10,
-		`§3 n-gon caps (${kernel.big} corners) and quad walls (${kernel.quads})`
-	);
+	// the three kernel rows read the mesh through a /src module: a dev server only
+	if (!(await h.devOfficialListing(A.page))) h.sectionNotRun('3 the stored kernel faces: read as they are, closed, n-gon caps', 'dev', 'this app serves no /src modules (a built or live site); run on a dev server');
+	else {
+		const kernel = await A.page.evaluate(async (u) => {
+			let g;
+			window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
+			const o = g.getObjectByProperty('uuid', u);
+			const { fromBufferGeometry } = await import('/src/lib/meshKernel/geometry.js');
+			const { mesh, report } = fromBufferGeometry(o.geometry, { weld: 1e-4 });
+			const rep = mesh.topologyReport();
+			const sizes = mesh.faceIds().map((f) => mesh.faceSize(f));
+			return {
+				partition: report.partition,
+				fallback: report.fallbackFaces,
+				closed: rep.closed,
+				manifold: rep.manifold,
+				quads: sizes.filter((n) => n === 4).length,
+				big: Math.max(...sizes)
+			};
+		}, star);
+		h.check(
+			kernel.partition === 'used' && kernel.fallback === 0,
+			`§3 the editor reads the stored faces as they are (${kernel.partition}, ${kernel.fallback} fallback)`
+		);
+		h.check(kernel.closed && kernel.manifold, '§3 closed and manifold');
+		h.check(
+			kernel.big >= 10 && kernel.quads >= 10,
+			`§3 n-gon caps (${kernel.big} corners) and quad walls (${kernel.quads})`
+		);
+	}
 	const bevel = await A.page.evaluate((u) => {
 		const fe = window.__tp.test.v1.faceEdit;
 		let g;

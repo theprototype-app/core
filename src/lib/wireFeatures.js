@@ -17,5 +17,7 @@ export const FEATURES = Object.freeze([
 	// the answer side sends each kind exactly as its own request would (wire/registry.js STATE_PULLS, peerHandler APPLY.getstate)
 	Object.freeze({ id: 'getstate', since: '2.0', what: 'one request for the current state of a scene, in place of one request per kind of state', without: 'fallback' }),
 	// agent/confirmGate.js: a peer without it would ask the person about a program it cannot show, so it is not asked
-	Object.freeze({ id: 'askprogram', since: '2.6', what: 'a question that shows the program an AI app wants to run', without: 'skip' })
+	Object.freeze({ id: 'askprogram', since: '2.6', what: 'a question that shows the program an AI app wants to run', without: 'skip' }),
+	// wire/handshake.js askMissed: a new guest asks its host what a third person made while it was joining
+	Object.freeze({ id: 'getmissed', since: '2.10', what: 'a new guest asks its host for what others made while it was joining', without: 'skip' })
 ]);

@@ -149,7 +149,7 @@
 	import { roundedBoxOffer } from '$lib/roundedBoxGate.js'; // 102b-papercuts
 	import { nameOf } from '$lib/lockControl';
 	import { geometrySpec } from '$lib/geometryParams';
-	import { LIGHT_PARAMS, SHADOW_TYPES, SHADOW_SIZES, setShadowMapSize, cappedShadowSize } from '$lib/lightParams';
+	import { LIGHT_PARAMS, SHADOW_TYPES, SHADOW_SIZES, setShadowMapSize, cappedShadowSize, ownSoftness, setOwnSoftness } from '$lib/lightParams';
 	import { animatedObjects, setAnimationState, restRowsOf, vrmExpressionNames } from '$lib/animatedImports';
 	import CharacterSection from './inspector/CharacterSection.svelte';
 	import { captureAutoKey, playheadOf, keyChannelsNow } from '$lib/animationPreview';
@@ -254,7 +254,8 @@
 		peerEnvPresets,
 		presetPayload,
 		editEnvSky,
-		previewEnvironment
+		previewEnvironment,
+		drawnSceneShadowLevel
 	} from '$lib/environment';
 	import { editRigComponent, addEnvLight, updateEnvLight, removeEnvLight, convertToEnvironment, convertFromEnvironment, snapshotPreset, saveEnvPreset, deleteEnvPreset, exportEnvPreset, importEnvPreset, applyCustomPreset, resetEnvParts } from '$lib/environmentEdit.js';
 	import {
@@ -4782,9 +4783,12 @@
 							mixed={lightMixed((l) => l.shadow?.bias)}
 							onchange={(v) => setLights((light) => (light.shadow.bias = v), (light) => !!light.shadow)} />
 						<SliderRow label="Softness" min={0} max={10} step={0.1} decimals={1}
-							value={$selectedObject.shadow.radius}
-							mixed={lightMixed((l) => l.shadow?.radius)}
-							onchange={(v) => setLights((light) => (light.shadow.radius = v), (light) => !!light.shadow)} />
+							value={ownSoftness($selectedObject.shadow)}
+							mixed={lightMixed((l) => ownSoftness(l.shadow))}
+							onchange={(v) => setLights((light) => setOwnSoftness(light.shadow, v), (light) => !!light.shadow)} />
+						{#if $environment.shadowLevel && ['soft', 'far'].includes(drawnSceneShadowLevel())}
+							<p id="light-softness-note" class="text-[length:var(--fs-badge)] italic text-text-muted">Shows on Basic. Soft and Far set their own softness.</p>
+						{/if}
 					{/if}
 					<InsToggle
 						id="light-visible"

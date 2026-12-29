@@ -21,6 +21,8 @@ let hair;
 
 /** the hair part, or the wait for it: a scene shown before it is there has bald heads in its first pictures */
 export const hairPart = () => (hair ??= import('./hair/hairRuntime.js').then((m) => ((hair = m), (wanted = true)), () => (hair = null)));
+/** the last look met hair that is not on its heads yet: its part is still loading, or it grows at a later look */
+export const hairComing = () => !!hair && (!hair.scanHair || !!hair.growsStill?.());
 
 objectsGroup.subscribe(() => {
 	wanted = true;

@@ -1,6 +1,7 @@
 // 100 C1 — THE WEBGL HALF OF THE SWITCH (lazy: loaded with the Cinematic view). The main WebGL context is lost
 // and restored ON PURPOSE; render/view.js (the boot seam) remembers that so Scene.svelte does not report it.
-import { setMainReleased } from '../render/view.js';
+import { setMainReleased, mainContext } from '../render/view.js';
+import { endCompiles } from '../render/compile.js';
 
 /** @param {EventTarget} el @param {string} type @param {number} ms */
 function once(el, type, ms) {
@@ -19,6 +20,9 @@ function once(el, type, ms) {
 export async function releaseMainContext(renderer, ms = 10000) {
 	setMainReleased(true);
 	const canvas = renderer.domElement;
+	// a lost context answers null here, and an effect or tone pass made meanwhile threw on it: the picture stood still
+	const gl = renderer.getContext?.(), attributes = gl?.getContextAttributes?.();
+	if (attributes) gl.getContextAttributes = () => attributes;
 	const lost = once(canvas, 'webglcontextlost', ms);
 	renderer.renderLists?.dispose?.();
 	renderer.forceContextLoss();
@@ -33,10 +37,14 @@ export async function releaseMainContext(renderer, ms = 10000) {
 export async function restoreMainContext(renderer, ms = 10000) {
 	const canvas = renderer.domElement;
 	const restored = once(canvas, 'webglcontextrestored', ms);
-	renderer.forceContextRestore();
-	const ok = await restored;
-	setMainReleased(false);
-	return ok;
+	try {
+		renderer.forceContextRestore();
+		return await restored;
+	} finally {
+		// the context's own answer again, but not before it is back (until then it answers null), and also when it does not come back
+		delete renderer.getContext?.()?.getContextAttributes;
+		setMainReleased(false);
+	}
 }
 
 /**
@@ -97,10 +105,37 @@ export function rememberArrays(renderer) {
  * @param {number} [ms] the longest wait @returns {Promise<void>}
  */
 export async function stopCompile(renderer, compiling, ms = 5000) {
+	endCompiles(renderer);
 	if (!compiling) return;
 	if (renderer._nodes?.getForRenderAsync) renderer._nodes.getForRenderAsync = () => Promise.reject(new Error('the view is off'));
 	/** @type {ReturnType<typeof setTimeout> | undefined} */
 	let timer;
 	await Promise.race([compiling.catch(() => {}), new Promise((resolve) => (timer = setTimeout(resolve, ms)))]);
 	clearTimeout(timer);
+}
+
+/**
+ * What hears that somebody waits for the context: one at a time, and as long as somebody waits. A second sky picked while the view is
+ * just coming back waits for a context that went again in the middle of that start. @param {() => Promise<boolean>} round gives the
+ * context back once and starts the view again; false = the view is not on @param {(e: any) => void} failed @returns {() => Promise<void>}
+ */
+export function askOnce(round, failed) {
+	let giving = false;
+	return async () => {
+		if (giving) return;
+		giving = true;
+		try {
+			while (mainContext.waits && (await round()));
+		} catch (e) {
+			failed(e);
+		} finally {
+			giving = false;
+		}
+	};
+}
+
+/** until no job is left on the main WebGL context, at most `ms` @param {number} [ms] @param {() => boolean} [wanted] stop waiting when not */
+export async function contextIdle(ms = 8000, wanted = () => true) {
+	const end = Date.now() + ms;
+	while (mainContext.jobs && wanted() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 30));
 }

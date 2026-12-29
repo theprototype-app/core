@@ -45,3 +45,17 @@ export function keepTrue(nodes) {
 		return out;
 	};
 }
+
+/**
+ * three keys every lit program by its lights IN SCENE ORDER, though it builds them sorted by id: a light that only moved in
+ * the scene (one that leaves is drawn a moment longer from another place, lightSet.js) made every program anew.
+ * @param {any} lighting the renderer's `lighting`
+ */
+export function lightsInOneOrder(lighting) {
+	const makeNode = lighting.createNode;
+	lighting.createNode = function (/** @type {any[]} */ ...a) {
+		const node = makeNode.apply(lighting, a), set = node.setLights;
+		node.setLights = (/** @type {any[]} */ lights) => set.call(node, lights.sort((p, q) => p.id - q.id));
+		return node;
+	};
+}

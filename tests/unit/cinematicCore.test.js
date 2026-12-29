@@ -13,6 +13,7 @@ import {
 	HIGH_MAX_PIXELS,
 	FRAME_BUDGET_MS
 } from '../../src/lib/cinematic/cinematicCore.js';
+import slowStart from './fixtures/cinematic-slow-start.json';
 import { setViewOwner, disposeSharedGeometry, flushHeldDisposals, frameCanvas, frameCount, viewOwnsFrame } from '../../src/lib/render/view.js';
 
 const strong = { desktop: true, gpu: true, chromium: true, adapter: true };
@@ -64,6 +65,32 @@ describe('createDropWatch', () => {
 		}
 		return { dropped, t };
 	};
+	it('does not drop on a recorded slow start (water scene, 1.5 s stop while the programs are made)', () => {
+		const w = createDropWatch();
+		expect(/** @type {[number, number][]} */ (slowStart).filter(([t, ms]) => w.feed(ms, t))).toEqual([]);
+	});
+	it('a steady 40 ms still drops, at about 5 s after one long stop', () => {
+		const w = createDropWatch();
+		let t = 0;
+		let at = 0;
+		for (let k = 0; k < 400 && !at; k++) {
+			const ms = k === 20 ? 1500 : 40;
+			t += ms;
+			if (w.feed(ms, t)) at = t;
+		}
+		expect(at).toBeGreaterThan(4500);
+		expect(at).toBeLessThan(5500);
+	});
+	it('a slow computer with a 600 ms stop every 1.5 s still drops', () => {
+		const w = createDropWatch();
+		let t = 0;
+		let drops = 0;
+		for (let k = 0; k < 20; k++) {
+			for (let i = 0; i < 15; i++) if (w.feed(100, (t += 100))) drops++;
+			if (w.feed(600, (t += 600))) drops++;
+		}
+		expect(drops).toBeGreaterThan(0);
+	});
 	it('never drops at 60 fps', () => {
 		expect(run(createDropWatch(), 16.7, 10).dropped).toBe(0);
 	});

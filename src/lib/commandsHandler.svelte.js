@@ -10,7 +10,8 @@ import { unlinkMaterial } from '$lib/materialSharing';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { createSendTrack } from './wire/sendTrack.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createGeometry, createLight, createGroup, sendCreated, holdLight } from '$lib/geometries.svelte'
+import { createGeometry, createLight, createGroup, sendCreated } from '$lib/geometries.svelte'
+import { holdLight, lightsLeave, switchShadow } from '$lib/render/lightSet.js'
 import { loadSoft, softNow } from '$lib/softbody/softProps.js'
 import { applyMap, switchMaterialType, setMaterialParam, applyMaterials, isMultiMaterial, serializeMeshWithGroups } from '$lib/materialsHandler'
 import { recordObjectPresence } from '$lib/history'
@@ -215,6 +216,7 @@ export function sceneCommand(command) {
                     recordObjectPresence('delete', object);
                     noteDeleted(object);
                     const keep = keepSet(sceneRoot(), object);
+                    for (const shadow of lightsLeave(object)) keep.add(shadow); // drawn dark until the programs without them are there
                     // parent-aware so nested objects are removed too
                     (object.parent ?? sceneObjects).remove(object);
                     disposeTree(object, { keep });
@@ -757,7 +759,8 @@ const PARAM_APPLY = {
     },
     castShadow(data) {
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
-        if (mesh) mesh.castShadow = data.castShadow;
+        if (mesh?.isLight) switchShadow(mesh, data.castShadow);
+        else if (mesh) mesh.castShadow = data.castShadow;
     },
     receiveShadow(data) {
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
@@ -1119,6 +1122,7 @@ export async function deleteObject(uuid) {
     noteDeleted(object);
     object.traverse?.((/** @type {any} */ o) => dropMeshRev(o.uuid)); // Q10 part 2: a stamp ends with its mesh
     const keep = keepSet(sceneRoot(), object);
+    for (const shadow of lightsLeave(object)) keep.add(shadow);
     object.parent?.remove(object);
     if(selected?.uuid == uuid) controls.detach();
     sceneObjects.remove(sceneObjects.getObjectByProperty('uuid', uuid));
@@ -1720,15 +1724,16 @@ export function primitiveSyncable(element) {
 /**
  * 80a K3: one object, as it is here, to one peer as an arrival heal (`override`: the receiver
  * replaces its copy in place). The answer to an edit the lock gate refused. Its subtree goes too.
- * @param {any} conn @param {string} uuid @returns {boolean} sent
+ * @param {any} conn @param {string} uuid @param {boolean} [override] false: only what the receiver does not hold lands
+ * @returns {boolean} sent
  */
-export function healObjectTo(conn, uuid) {
+export function healObjectTo(conn, uuid, override = true) {
     const target = sceneObjects?.getObjectByProperty('uuid', uuid);
     if (!target || !conn?.open) return false;
     // the same ritual as every serializer: animated objects at their base pose while we read them
     const restore = parkAnimatedAtBase();
     try {
-        sendObject(conn, { children: [target] }, target.parent && target.parent !== sceneObjects ? target.parent.uuid : undefined, { override: true });
+        sendObject(conn, { children: [target] }, target.parent && target.parent !== sceneObjects ? target.parent.uuid : undefined, { override });
     } finally {
         restore();
     }

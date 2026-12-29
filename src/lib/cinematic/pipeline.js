@@ -327,24 +327,26 @@ export async function buildPipeline(o) {
 		camera,
 		/** Makes the programs of what is in `object` as the scene pass will ask for them, beside the drawing: made for the screen, none of them fitted and the first picture made
 		 * them all again. `lit` = the scene whose lights they are made for (light-add-freeze: the scene seen with one more light).
-		 * @param {any} object @param {any} [lit] @returns {Promise<any>} */
-		prepare(object, lit = scene) {
+		 * @param {any} object @param {any} [lit] @param {(f: () => any) => any} [around] @returns {Promise<any>} */
+		prepare(object, lit = scene, around = (f) => f()) {
 			const p = /** @type {any} */ (scenePass);
 			const r = o.renderer;
-			const was = [r.getRenderTarget(), r.getMRT(), r.contextNode];
-			const size = r.getDrawingBufferSize(new W.Vector2());
-			p.renderTarget.samples = p.options.samples ?? r.samples;
-			p.setSize(size.x, size.y);
-			r.setRenderTarget(p.renderTarget);
-			r.setMRT(p._mrt);
-			if (p.contextNode !== null) r.contextNode = p._getContextNode(r);
-			try {
-				return compileAsync(r, object, camera, lit);
-			} finally {
-				r.setRenderTarget(was[0]);
-				r.setMRT(was[1]);
-				r.contextNode = was[2];
-			}
+			return compileAsync(r, object, camera, lit, (start) => around(() => {
+				const was = [r.getRenderTarget(), r.getMRT(), r.contextNode];
+				const size = r.getDrawingBufferSize(new W.Vector2());
+				p.renderTarget.samples = p.options.samples ?? r.samples;
+				p.setSize(size.x, size.y);
+				r.setRenderTarget(p.renderTarget);
+				r.setMRT(p._mrt);
+				if (p.contextNode !== null) r.contextNode = p._getContextNode(r);
+				try {
+					return start();
+				} finally {
+					r.setRenderTarget(was[0]);
+					r.setMRT(was[1]);
+					r.contextNode = was[2];
+				}
+			}));
 		},
 		/** one frame of the view */
 		render() {

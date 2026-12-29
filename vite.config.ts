@@ -494,6 +494,10 @@ export default defineConfig({
 						// more: a file of its own (as before the fur read it), or each of them fetches all of scene-effects to reach it.
 						{ name: 'cinematic-store', priority: 52, test: /[\\/]src[\\/]lib[\\/]cinematic[\\/]cinematicStore\.js$/ },
 						{ name: 'scene-effects', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](fogShader|storm[\\/](stormRuntime|thunder)|weather[\\/](wetRuntime|wetMirror|wetShader|wetSources|rainFall)|hair[\\/](hairRuntime|hairStrands|hairShader|strandsCore)|fur[\\/](furRuntime|furShader|coatCore)|relief[\\/](reliefRuntime|reliefShader))\.js$/ },
+						// landscape-look (files: group, never add): natural rivers with their spray, mist banks and light beams, and the AI's river tool
+						// (it reads the same numbers, and a river it makes is drawn at once). ONE lazy file, not five. NOT in scene-effects: rain,
+						// fur and hair must not come along with a river. Doors: sim/flowPaths.js, air/airGate.js, ai/worldTools.js.
+						{ name: 'landscape-look', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](air[\\/](airLook|airCore)|sim[\\/](flowWaterLook|flowWaterCore)|ai[\\/]riverTool)\.js$/ },
 						// boot-diet (files: group, never add): 20 tiny editor-only modules of 0.3-3 KB, one lazy file (scripts/editor-bits.cjs has the rules)
 						{ name: 'editor-bits', priority: 50, includeDependenciesRecursively: true, test: createRequire(import.meta.url)('./scripts/editor-bits.cjs').EDITOR_BITS_TEST },
 						// build-files-room (files: group, never add): small lazy modules of one feature ride one file (scripts/lazy-bits.cjs has the rules)

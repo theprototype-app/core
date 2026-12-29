@@ -803,6 +803,7 @@
 		"chase-wall": 90,
 		"glide-play": 60,
 		"glide-bird": 75,
+		"natural-river": 60,
 		"gltf-bake-export": 150,
 		"agent-node-module": 120,
 		"node-library": 150,

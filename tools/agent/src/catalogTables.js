@@ -767,7 +767,7 @@ export const ACTION_BRIEF = freeze({
 	"edit_reference": "Place, scale (calibrate) or level a reference image; add one from a Library picture.",
 	"terrain": "Make a terrain (no uuid: size, position) or change one (uuid): shape by noise (height = the highest peak, detail, edges flat|island|bowl with rim, seed), sculpt and paint with ops (flatten level = one world height), colour with up to 4 layers.",
 	"scatter": "Scatter many instances over a terrain or mesh (a forest, rocks on a beach): asset = a primitive or a search_assets model id; density per m² or count; rules {slope, height} and avoid. source = up to 200 REAL copies of an object.",
-	"water": "Water: without uuid it makes a body (kind tank, pool, round, lake or ocean; position = its bottom centre); with uuid it changes one or makes an object water. The answer gives surface (world height).",
+	"water": "Water: without uuid it makes a body (kind tank, pool, round, lake or ocean; position = its bottom centre) or a river with falls (kind river, path); with uuid it changes one or makes an object water. The answer gives surface (world height).",
 	"create_hud": "Give the game a HUD: screens of elements (timer, score text, bar, button, image). Returns every element id: bind live values with create_flow_nodes (hudtext / hudbar / hudtimer, data.element = the id). It draws in Play, not over the editor view.",
 	"edit_hud": "Change a HUD (list it first): updates, remove, screens; duplicate (a panel brings its rows); arrange = align / distribute / equalize.",
 	"scene_panel": "A scene panel: the person's own tool window saved in the scene (sliders, buttons, a script that runs on a press: \"Tree tool\" scatters trees). op create | update | list | delete. Not the HUD (that is panel).",

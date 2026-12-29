@@ -1,6 +1,6 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { normalizeFlowPath, arcLengths, pointAt, arcLengthOf } from './flowPathCore.js';
+import { normalizeFlowPath, flowLineOf, arcLengths, pointAt, arcLengthOf } from './flowPathCore.js';
 
 // 36-fb F25 + F24: two EFFECT nodes for water machinery, a LEAF (three + flowPathCore) that
 // flowRuntime calls from applyAnimation — it imports nothing of the runtime (the history cycle).
@@ -183,8 +183,7 @@ function pathFor(root, data, at) {
 /** a path's points in world space @param {any} o */
 function worldPoints(o) {
 	o.updateWorldMatrix(true, false);
-	const spec = normalizeFlowPath(o.userData.flowPath);
-	return spec.points.map((p) => vB.set(p[0], p[1], p[2]).applyMatrix4(o.matrixWorld).toArray());
+	return flowLineOf(o.userData.flowPath).map((p) => vB.set(p[0], p[1], p[2]).applyMatrix4(o.matrixWorld).toArray());
 }
 
 /** yaw of a horizontal direction (three: rotation.y turns -Z toward -X) @param {number[]} t */

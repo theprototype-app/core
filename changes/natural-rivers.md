@@ -1,0 +1,1 @@
+- **Rivers and waterfalls that look like water**: a Flow path (Add, Water) can have round bends, be up to 100 m wide and take the new Natural look: foam that runs with the stream, white falls that speed up on the way down and a spray cloud at the foot, with sliders for foam and spray. The AI builds one from a few points: ask for a river with a waterfall.

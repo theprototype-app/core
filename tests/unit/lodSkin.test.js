@@ -55,7 +55,7 @@ describe('the layers of an undercoat', () => {
 	it('further away the one that is seen stays at its height, however few are under it: the coat keeps its brightness', () => {
 		for (const [most, top] of [[13, 7], [18, 9], [3, 1]])
 			for (let px = 60; px > 0.1; px *= 0.9) {
-				const all = heights(layersSeen(2, px, most, most));
+				const all = heights(layersSeen(3, px, most, most));
 				expect(all.at(-1)).toBeCloseTo(top / most, 9); // and is drawn last
 				expect(Math.max(...all)).toBe(all.at(-1));
 				expect(Math.min(...all)).toBeGreaterThan(0);
@@ -63,12 +63,13 @@ describe('the layers of an undercoat', () => {
 			}
 	});
 	it('fewer under it the smaller it is, and none to and fro at an edge', () => {
-		expect(layersSeen(2, 40, 13, 13).count).toBe(7);
-		expect(layersSeen(2, 5, 13, 13).count).toBe(5);
-		expect(layersSeen(2, 0.5, 13, 5).count).toBe(4);
-		expect(layersSeen(2, 0.5, 3, 3).count).toBe(1);
-		expect(layersSeen(2, 5.1, 13, 5).count).toBe(5);
-		expect(layersSeen(2, 5.1, 13, 6).count).toBe(6);
+		expect(layersSeen(2, 40, 13, 13).count).toBe(13); // a step away its cells may be twice as coarse: still single hairs
+		expect(layersSeen(3, 40, 13, 13).count).toBe(7);
+		expect(layersSeen(3, 5, 13, 13).count).toBe(5);
+		expect(layersSeen(3, 0.5, 13, 5).count).toBe(4);
+		expect(layersSeen(3, 0.5, 3, 3).count).toBe(1);
+		expect(layersSeen(3, 5.1, 13, 5).count).toBe(5);
+		expect(layersSeen(3, 5.1, 13, 6).count).toBe(6);
 	});
 });
 

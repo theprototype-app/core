@@ -455,7 +455,7 @@
 		{
 			"date": "2026-12-29",
 			"lane": "claude:2 (QLAB1160)",
-			"play": "line 1708.0 -> 1673.5 KB (PROVISIONAL, set to the CI build job's measure of this head + 5 KB in the next commit)",
+			"play": "1668.5 KB measured by the CI build job on 155e53b01 (release/2.11.0 after #1522 + #1535) -> line 1708.0 -> 1673.5 KB (+5 KB)",
 			"note": "2.11.0 after the start diet (#1522): the line follows the measure + 5 KB so new boot code cannot slip in unseen; the eagle takes about 3.8 KB of the 5. At the 2.10.1 -> 2.11.0 merge it is measured again on the merged head and set once more to measured + 5."
 		}
 	],

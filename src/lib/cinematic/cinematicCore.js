@@ -422,15 +422,57 @@ export const REMAKE_MS = 2000;
 /** still refused this long after: the view gives the standard one back (ms) */
 export const GIVE_UP_MS = 6000;
 
+/** one look at the wait takes off at most this: a first draw that blocks the page for long is not "no picture" (ms) */
+export const LOOK_MAX_MS = 250;
+
 /**
- * A picture the card refused (an error came while it was drawn): what the view does about it. Nothing at first (one
- * error is not a black view), then its targets are made again at the size the view has now, then, if the view is
- * shown, it goes off with its reason. A start that is not shown yet is ended by its own wait.
- * @param {{ now: number, lastGood: number, remade: boolean, shown: boolean }} o
- * @returns {'' | 'remake' | 'off'}
+ * The wait for the first picture, counted look by look. `held` = the view cannot draw, or its targets are being made
+ * again: not counted. `checking` = the card has a picture and has not answered yet: the wait does not end on it.
+ * @param {number} ms @param {number} at the time it starts
+ * @returns {(o: { now: number, held?: boolean, checking?: boolean }) => boolean} true = the time is over
  */
-export function refusedPicture(o) {
-	const bad = o.now - o.lastGood;
-	if (!o.remade) return bad > REMAKE_MS ? 'remake' : '';
-	return o.shown && bad > GIVE_UP_MS ? 'off' : '';
+export function firstWait(ms, at) {
+	let left = ms;
+	let last = at;
+	return (o) => {
+		if (!o.held) left -= Math.min(LOOK_MAX_MS, o.now - last);
+		last = o.now;
+		return left <= 0 && !o.held && !o.checking;
+	};
+}
+
+/**
+ * What the view does about its pictures, asked once for each picture the card answered. Refused (an error came while
+ * it was drawn): nothing at first (one error is not a black view), then its targets are made again at the size the
+ * view has now, then, if the view is shown, it goes off with its reason. A start that is not shown yet is ended by
+ * its own wait. Counted from the first refused picture in a row, never from the last good one: in a hidden tab
+ * nothing is drawn, and that pause is no fault. After a remake it is counted anew once the remake is finished.
+ */
+export function pictureWatch() {
+	let since = -1; // the first refused picture in a row
+	let remade = false;
+	let making = false;
+	return {
+		/** @param {{ now: number, ok: boolean, shown: boolean, busy?: boolean }} o busy = a new pipeline is being made already @returns {'' | 'remake' | 'off'} */
+		answer(o) {
+			if (o.ok) {
+				since = -1;
+				remade = false;
+				return '';
+			}
+			if (making || o.busy) return '';
+			if (since < 0) since = o.now;
+			const bad = o.now - since;
+			if (remade) return o.shown && bad > GIVE_UP_MS ? 'off' : '';
+			if (bad <= REMAKE_MS) return '';
+			remade = making = true;
+			return 'remake';
+		},
+		/** the remake is finished @param {number} now */
+		made(now) {
+			making = false;
+			since = now;
+		},
+		making: () => making
+	};
 }

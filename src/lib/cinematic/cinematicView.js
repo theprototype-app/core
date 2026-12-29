@@ -33,7 +33,7 @@ import { strandNodes } from './hairCover.js';
 import { drawnPicture } from '../render/readCanvas.js';
 import { mainViewFailed } from '../render/startAgain.js';
 import { keepLastPicture, dropLastPicture, lastPicture } from './lastPicture.js';
-import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, OPENING_MS, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError, FIRST_PICTURE_MS, NO_PICTURE, BAD_PICTURES, refusedPicture } from './cinematicCore.js';
+import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, OPENING_MS, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError, FIRST_PICTURE_MS, NO_PICTURE, BAD_PICTURES, firstWait, pictureWatch } from './cinematicCore.js';
 import { HEIGHT_FOG } from '../fogModes.js';
 import { filming } from '../filmClock.js';
 import { arraysChanged, hairComing, tickArraysLazy } from '../arrayTick.js';
@@ -472,7 +472,7 @@ async function enterSteps() {
 	const gpuEra = gpuGenerationStarting();
 	/** @type {any} */
 	const r = new W.WebGPURenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
-	live = { W, T, r, gpuEra, gl, scene, canvas, glCanvas, env, built: null, old: new Set(), swap: null, labels: null, fx: null, water: null, ro: null, errors: [], frames: 0, last: 0, drop: createDropWatch(), drops: 0, meter: createCostMeter(), settle: 0, costPending: false, mask: null, rebuilding: false, failing: false, camera: cam, t, sized: false, wake: null, pic: { errors: 0, checking: false, good: 0, lastGood: 0, remade: false } };
+	live = { W, T, r, gpuEra, gl, scene, canvas, glCanvas, env, built: null, old: new Set(), swap: null, labels: null, fx: null, water: null, ro: null, errors: [], frames: 0, last: 0, drop: createDropWatch(), drops: 0, meter: createCostMeter(), settle: 0, costPending: false, mask: null, rebuilding: false, failing: false, camera: cam, t, sized: false, wake: null, pic: { errors: 0, checking: false, good: 0, watch: pictureWatch() } };
 	const g = live;
 	r.onDeviceLost = (/** @type {any} */ info) => {
 		log.errors.push({ at: Math.round(now()), lost: String(info?.message ?? info?.reason ?? '') });
@@ -618,21 +618,18 @@ const canDraw = (g) => (g.sized || testFault === 'unsized') && document.visibili
 
 /**
  * The first picture the card took. Its wait runs only while the view can draw, and ends at once when the start is
- * not wanted any more, failed, or is thrown away. 'none' = the time is over: no picture, or only refused ones.
+ * not wanted any more, failed, or is thrown away (cinematicCore firstWait counts it). 'none' = the time is over: no picture, or only refused ones.
  * @param {any} g @returns {Promise<'ok' | 'none' | 'stop'>}
  */
 function firstPicture(g) {
 	return new Promise((resolve) => {
-		let left = firstMs;
-		let last = now();
+		const over = firstWait(firstMs, now());
 		/** @type {any} */
 		let timer = 0;
 		const look = () => {
 			clearTimeout(timer);
-			const t = now();
-			if (canDraw(g)) left -= t - last;
-			last = t;
-			const out = live !== g || g.failing || g.redo || !wanted ? 'stop' : g.pic.good ? 'ok' : left <= 0 ? 'none' : '';
+			const end = over({ now: now(), held: !canDraw(g) || g.pic.watch.making(), checking: g.pic.checking });
+			const out = live !== g || g.failing || g.redo || !wanted ? 'stop' : g.pic.good ? 'ok' : end ? 'none' : '';
 			if (!out) return void (timer = setTimeout(look, 100));
 			g.wake = null;
 			resolve(out);
@@ -644,31 +641,25 @@ function firstPicture(g) {
 
 /**
  * Was the picture just drawn taken by the card? Asked when the card has finished it, one picture at a time: no error
- * since it was drawn = a good one. Refused pictures for seconds: cinematicCore refusedPicture says what then.
+ * since it was drawn = a good one. Refused pictures for seconds: cinematicCore pictureWatch says what then.
  * @param {any} g
  */
 function checkPicture(g) {
 	const p = g.pic;
 	if (p.checking) return;
-	if (!p.lastGood) p.lastGood = now(); // the clock of "refused since" starts at the first picture drawn
 	const q = g.r.backend?.device?.queue;
 	const errors = p.errors;
 	const done = () => {
 		p.checking = false;
 		if (live !== g || g.failing) return;
-		if (p.errors === errors) {
-			p.good++;
-			p.lastGood = now();
-			p.remade = false;
-			return void g.wake?.();
-		}
-		const what = refusedPicture({ now: now(), lastGood: p.lastGood, remade: p.remade, shown: !!g.shown });
+		const ok = p.errors === errors;
+		if (ok) p.good++;
+		const what = p.watch.answer({ now: now(), ok, shown: !!g.shown, busy: g.rebuilding });
 		if (what === 'remake') {
-			p.remade = true;
-			p.lastGood = now();
 			log.errors.push({ at: Math.round(now()), remade: p.errors });
-			void rebuild();
-		} else if (what === 'off') void fail(BAD_PICTURES);
+			void rebuild().finally(() => p.watch.made(now()));
+		} else if (what === 'off') return void fail(BAD_PICTURES);
+		g.wake?.(); // a start looks at each answer: between two pictures the card has nothing left to say
 	};
 	p.checking = true;
 	try {
@@ -1386,14 +1377,14 @@ export async function loseDeviceForTest() {
 	return { state: get(cinematicState) };
 }
 
-/** e2e (G30): the next start's WebGPU instance is dropped mid-start (popErrorScope and onSubmittedWorkDone
- * reject the way Chromium's do), so the suite drives the real fallback path through three's own calls */
 /** e2e: how long the next starts wait for their first picture, and a fault put back @param {number} ms @param {'' | 'unsized' | 'dead'} [fault] */
 export function firstPictureForTest(ms, fault = '') {
 	firstMs = ms || FIRST_PICTURE_MS;
 	testFault = fault;
 }
 
+/** e2e (G30): the next start's WebGPU instance is dropped mid-start (popErrorScope and onSubmittedWorkDone
+ * reject the way Chromium's do), so the suite drives the real fallback path through three's own calls */
 export function dropInstanceOnNextStartForTest() {
 	dropOnNextStart = true;
 }

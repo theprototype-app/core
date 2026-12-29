@@ -90,7 +90,7 @@ import {
 } from './charController';
 import { playViewSettings } from './playViewSettings.js'; // 92-input GC4 (a leaf)
 import { screenShape, setScreenVR } from './screenShape'; // 2.11: a leaf
-import { flightRead } from './flight/flightSettings.js'; // a leaf (playViewSeam here would close the history cycle)
+import { flightRead, glideFields } from './flight/flightSettings.js'; // a leaf (playViewSeam here would close the history cycle)
 import { gameFeelActive } from './gameFeel'; // 78 F10: a leaf (sceneStore + svelte/store)
 import { scenePhysicsState_ } from './scenePhysics'; // gaps-hud-play: the title screen rule (already in boot)
 // 78 F2/F3/F8: the pure halves of On Hover, Hover Animate and Toggle Animation (a leaf)
@@ -120,7 +120,6 @@ import { runGameFeelAction, updateGameMusicNodes, primeGameFeelActions, runVibra
 // 34 R2 (T3): the game kit — its action nodes act on the stamp edge here, its document ticks here
 import { KIT_ACTION_TYPES, runKitNodeAction, installKitNodes } from './kit/nodes.js';
 import { kartConfig } from './kartDrive.js'; // a leaf: drive mode's settings in range
-import { glideFields } from './flight/flightSettings.js'; // a leaf
 import { tickKit, onChaseMoved, primeKitRuntime, kitAuthorityId, kit } from './kit/runtime.js';
 /** 34 R3: behaviours/app.js, set when it loads (behaviours/load.js; 102-boot-diet) @type {any} */
 let behavioursRef = null;

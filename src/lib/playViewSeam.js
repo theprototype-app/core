@@ -30,7 +30,9 @@ let vr = false;
 /** @type {any} the lazy half (playView.js) */ let impl = null;
 let loading = false;
 /** @type {any} the glide's lazy half (flight/flightPlay.js) */ let glide = null;
-let glideAsked = false;
+/** the next time it may be asked for: a failed load (offline, an old page after a release) waits, not every frame */
+let glideAskAt = 0;
+const GLIDE_RETRY_MS = 5000;
 
 /** the glide in force, whoever flies */
 let gliding = /** @type {any} */ (null);
@@ -42,13 +44,18 @@ export const dropStandIn = (id) => glide?.drop(id);
 /** what my wings do, for the camera message; 0 = not flying */
 export const myWings = () => glide?.wings() ?? 0;
 
-/** the glide of a scene that has one, or null while it loads */
-export const glidePlay = () => glide;
+/** the glide of a scene that has one, or null while it loads; the player loop asks every frame, so a failed load is tried again */
+export function glidePlay() {
+	if (gliding) loadGlide();
+	return glide;
+}
 
 function loadGlide() {
-	if (glideAsked) return;
-	glideAsked = true;
-	import('./flight/flightPlay.js').then((m) => (glide = m.flightPlay)).catch(() => (glideAsked = false));
+	if (glide) return;
+	const now = performance.now();
+	if (now < glideAskAt) return;
+	glideAskAt = now + GLIDE_RETRY_MS;
+	import('./flight/flightPlay.js').then((m) => (glide = m.flightPlay)).catch(() => {});
 }
 
 /** YOUR body while a view other than first person is in force: AvatarRig's `preview` pose object

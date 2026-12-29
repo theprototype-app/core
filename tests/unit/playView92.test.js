@@ -61,6 +61,9 @@ describe('the views', () => {
 		expect(world(cam).y).toBeCloseTo(1.7, 6);
 		// the body stands where the player is
 		expect(playViewImpl.body.position[1]).toBeCloseTo(1.7, 5);
+		// ...and says where it is seen from: the camera of the draw, not the eye the camera is back at
+		expect(playViewImpl.body.seenFrom?.[1]).toBeCloseTo(2.2, 5);
+		expect(playViewImpl.body.seenFrom?.[2]).toBeCloseTo(4, 5);
 	});
 
 	it('third person: a wall behind the player pulls the camera in front of it', () => {

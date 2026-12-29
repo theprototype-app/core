@@ -193,6 +193,7 @@ export function tickKit() {
 	kit.tick();
 	touchPickups();
 	touchRace();
+	stepChase();
 	for (const fn of tickHooks) fn();
 }
 
@@ -262,6 +263,42 @@ function touchRace() {
 		const object = group.getObjectByProperty('uuid', id);
 		return object ? object.getWorldPosition(_at).toArray() : null;
 	}, undefined, path);
+}
+
+/** kit.chase: the rules load only when a scene has a Chase wall. @type {any} */
+let chasePlay = null;
+/** the next time the rules may be asked for: a failed load (offline, an old page after a release) waits, not every tick */
+let chaseAskAt = 0;
+const CHASE_RETRY_MS = 5000;
+/** moves what is carried by the front (flowRuntime) @type {(() => void) | null} */
+let chaseMoved = null;
+/** @param {() => void} fn */
+export const onChaseMoved = (fn) => void (chaseMoved = fn);
+let chaseStepping = false;
+let chasePutBack = false;
+function stepChase() {
+	if (chasePlay) {
+		chaseStepping = true;
+		try {
+			chasePlay.tickChase();
+		} finally {
+			chaseStepping = false;
+		}
+		if (!chasePutBack) return;
+		chasePutBack = false;
+		return chaseMoved?.();
+	}
+	const now = performance.now();
+	if (now < chaseAskAt || !kit.impls.chase?.host.config()) return;
+	chaseAskAt = now + CHASE_RETRY_MS;
+	import('../chase/chasePlay.js').then((m) => (chasePlay = m)).catch(() => {});
+}
+
+/** this player was put back to a start or a gate: the wall steps now, so the next picture has it behind them */
+export function chaseAfterPut() {
+	if (!chasePlay || !kit.impls.chase?.host.config()) return;
+	chasePutBack = true;
+	if (!chaseStepping) stepChase();
 }
 
 /** play-viewer-plays: where a REGISTERED pickup is in THIS peer's world and how near a body must be;

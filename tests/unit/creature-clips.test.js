@@ -155,3 +155,23 @@ describe.each(Object.entries(BUILDS))('creature clips on a %s back', (_, joints)
 		for (const s of n.states) if (s.clip) expect(clips[s.clip], s.clip).toBeTruthy();
 	});
 });
+
+describe('front leg in the air, test switch __wolfAir (off by default)', () => {
+	const walk = (/** @type {string | undefined} */ air) => {
+		/** @type {any} */ (globalThis).__wolfAir = air;
+		try { return /** @type {any} */ (creatureClips(measure(BUILDS.short)).find((c) => c.name === 'Walk')); } finally { delete (/** @type {any} */ (globalThis).__wolfAir); }
+	};
+	const base = walk(undefined);
+	const changed = (/** @type {any} */ c) => Object.keys(base.rot).filter((b) => base.rot[b].some((/** @type {number} */ v, /** @type {number} */ i) => Math.abs(v - c.rot[b][i]) > 1e-9)).sort();
+	it('T1 turns only the front paws', () => {
+		const c = walk('T1');
+		expect(changed(c)).toEqual(['FToeL', 'FToeR']);
+		for (const b of Object.keys(base.pos)) expect(c.pos[b], b).toEqual(base.pos[b]);
+	});
+	it('T2 changes only the front legs, and every other clip stays', () => {
+		const c = walk('T2');
+		expect(changed(c).length).toBeGreaterThan(2);
+		expect(changed(c).every((b) => /^F(Upper|Lower|Foot|Toe)[LR]$/.test(b))).toBe(true);
+	});
+	it('off again: the walk of today', () => expect(changed(walk(undefined))).toEqual([]));
+});

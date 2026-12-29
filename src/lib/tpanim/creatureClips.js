@@ -207,6 +207,7 @@ export function solve(M, pose) {
 		const tip = M.tip[l].clone().add(new Vector3(f.x, f.y, side * f.z));
 		D[T] = yaw.clone().multiply(qz(f.toe));
 		P[T] = tip.clone().sub(M.tip[l].clone().sub(J[T].p).applyQuaternion(D[T]));
+		if (f.curl) D[T] = yaw.clone().multiply(qz(f.toe + f.curl)); // the paw alone turns about its knuckle: nothing above it moves
 		D[F] = yaw.clone().multiply(qz(f.foot));
 		P[F] = P[T].clone().sub(off(T, F).applyQuaternion(D[F]));
 		// two-bone solve, knee kept on the side it has at rest, in the leg's own plane
@@ -432,6 +433,23 @@ const GAIT = {
 	}
 };
 
+/**
+ * Test switch, off by default: globalThis.__wolfAir = 'T1' | 'T2' changes ONLY the front leg in the air of the Walk (k = 0 at the lift, 1 at the landing).
+ * T1: the paw no longer hangs from the hand, the toes trail in the hand's line (curl, about the knuckle). T2: T1 and a lower, smaller wrist fold that opens sooner.
+ * @type {Record<string, Dict>}
+ */
+const WALK_AIR = {
+	T1: { curl: 0.75 },
+	T2: { lift: 0.74, curl: 0.75, foot: curve([[0, -0.66], [0.13, -0.78], [0.3, -0.58], [0.48, -0.22], [0.64, 0], [0.86, 0.12], [1, 0.2]]), toe: curve([[0, -0.6], [0.13, -0.76], [0.3, -0.58], [0.48, -0.24], [0.64, -0.02], [0.88, 0.06], [1, 0.02]]) }
+};
+/** @param {Dict} f the front foot from step() @param {number} k @param {Dict} A */
+function airPaw(f, k, A) {
+	const w = ramp(k, 0, 0.1) * (1 - ramp(k, 0.92, 1)); // joins today's values at the lift and at the landing
+	if (A.foot) (f.foot = mix(f.foot, A.foot(k), w)), (f.toe = mix(f.toe, A.toe(k), w));
+	if (A.lift) f.y *= mix(1, A.lift, ramp(k, 0, 0.12)); // k = 1: the paw is on the ground anyway
+	f.curl = A.curl * min(0, f.foot) * ramp(k, 0, 0.16); // as far as the hand trails back; open again when the hand is upright
+}
+
 /** when each foot lands in a walk: a hind foot, then the FRONT FOOT OF THE SAME SIDE (it leaves its print just before the hind foot steps in) @type {Record<string, number>} */
 export const WALK = { HL: 0, FL: 0.27, HR: 0.5, FR: 0.77 };
 
@@ -441,12 +459,14 @@ function walk(M) {
 	const n = st.walkSteps;
 	// no two strides are the same: how high and how wide each foot goes, per stride
 	const vary = (/** @type {string} */ l, /** @type {number} */ i, /** @type {number} */ k) => sin(((i + n) % n) * 2.4 + LEGS.indexOf(l) * 1.7 + k * 2.1);
+	const air = WALK_AIR[/** @type {any} */ (globalThis).__wolfAir];
 	return bake(M, 'Walk', st.walkTime * n, 30, (at) => {
 		const p = blank(M), t = at * n, slow = TAU * at;
 		for (const l of LEGS) {
 			const fr = l[0] === 'F', c = t - WALK[l] + 1, i = Math.floor(c), u = c - i, k = ramp(u, duty, 1); // k = on the way to the next landing
 			const sd = l[1];
 			p.feet[l] = step(fr, u, duty, stride * duty, H * (fr ? 0.085 : 0.08) * (1 + 0.16 * vary(l, i, 0)), GAIT.walk[l[0]]);
+			if (fr && air && u > duty) airPaw(p.feet[l], (u - duty) / (1 - duty), air);
 			p.feet[l].x += fr ? st.walkReach * H : (0.03 - st.walkTrail) * H;
 			p.feet[l].z = H * (0.03 * swing(u, duty) - st.walkTrack + 0.01 * mix(vary(l, i, 1), vary(l, i + 1, 1), k)); // the feet close in on the middle line
 			if (fr) (p.slide[sd] = clamp(p.feet[l].x * 0.24, -0.09 * H, 0.1 * H)), (p.rise[sd] = H * 0.055 * (ramp(u, 0, 0.2) * (1 - ramp(u, duty - 0.12, duty + 0.1)) - 0.4));

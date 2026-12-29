@@ -13,7 +13,7 @@
 	import { onMount } from 'svelte';
 	// 94 SP6: the top-anchored game HUD moves below the play chrome row when they would overlap
 	import { bottomFootprint, hudBottomLift, hudCenterFit, hudTopShift, playChromeRects, topFootprint } from '$lib/play/hudSafeArea.js';
-	import { hudHoldsKeys, hudScreensKey, onHudPress, pressReturnsKeys } from '$lib/play/hudKeys.js'; // the ring or the player
+	import { hudHoldsKeys, hudScreensKey, onHudPress, pressReturnsKeys, walkKeyTakes } from '$lib/play/hudKeys.js'; // the ring or the player
 	import HudElement from './HudElement.svelte';
 	import { hudDocs, hudRuntime, hudScreenOverride, hudPreviewInViewport, hudIsGame, visibleScreen, activeHudKeys, setHudValue, hudValueOf } from '$lib/hudDocs';
 	import { isVRMode, isLocked, playPointerFree, editorMode } from '../../stores/sceneStore';
@@ -40,7 +40,7 @@
 	import { shellMenu, openFromHud } from '$lib/gameShell';
 	import { titleScreen } from '$lib/gameMenus'; // 92 (GC1): the title screen frees the pointer too
 	// 53 (A6): the player's HUD text size (per game, LOCAL) — boxes and type grow together
-	import { accessValues } from '$lib/playerAccess';
+	import { accessValues, playCode } from '$lib/playerAccess';
 	import { hudTextScale } from '$lib/playerAccessCore';
 	import { dialogueView } from '$lib/dialogue/view.js'; // 92-dialogue GC6 (the box itself is lazy)
 	import { gameFeelOn } from '$lib/gameFeel';
@@ -262,6 +262,13 @@
 		if (!anyVisible || focusables.length === 0) return;
 		// 31 K3: the pause menu is on top and owns the keys (GameShellMenu's own handler)
 		if ($shellMenu.open) return;
+		// W A S D = "I want to walk": the player has the keys from this very press on (never consumed, so it also walks).
+		// Not while typing in a field
+		const typing = /** @type {any} */ (event.target)?.closest?.('input, textarea, select, [contenteditable]');
+		if (holdsKeys && !typing && walkKeyTakes(event.isTrusted === false ? event.code : playCode(event.code), event)) {
+			returnKeys();
+			return;
+		}
 		// 21-E3: pointer-free, a control the player has natively focused gets native
 		// semantics - our Space on top of the browser's Space would double-fire it.
 		if (!document.pointerLockElement && /** @type {any} */ (event.target)?.closest?.('#hud-layer')) return;

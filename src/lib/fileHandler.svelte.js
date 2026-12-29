@@ -638,7 +638,8 @@ function addAnimatedImport(result, buffer, name, kind, position) {
 }
 
 /** Shared tail for every import format: add to the scene, select, replicate.
- * @param {any} imported @param {string=} name @param {number[]=} position drop point (96) */
+ * @param {any} imported @param {string=} name @param {number[]=} position drop point (96)
+ * @returns {Promise<boolean>} settles when the object's meshes are on the wire too (wire/sendTrack.js) */
 export function addImported(imported, name, position) {
 	if (name) imported.name = name;
 	// position BEFORE the sync so peers receive the placed transform (96)
@@ -648,7 +649,8 @@ export function addImported(imported, name, position) {
 	pokeScene();
 	controls.attach(imported);
 	recordObjectPresence('create', imported);
-	sendObjects(/** @type {any} */ (null), imported);
+	// the root leaves now, its meshes a little later: `sent` settles when they are on the wire (wire/sendTrack.js)
+	const sent = sendObjects(/** @type {any} */ (null), imported);
 
 	selectedObject.set(sceneObjects.getObjectByProperty('uuid', imported.uuid));
 	// 15-K3: the selection SET drives the outline + Ctrl+D — keep it in sync
@@ -666,6 +668,7 @@ export function addImported(imported, name, position) {
 			}
 		});
 	}
+	return sent;
 }
 
 /**
@@ -1051,10 +1054,11 @@ function optimizeCheckNeeded(parsed, opts) {
  * @param {any} file @param {string=} name @param {string=} ext - explicit extension when the blob has no name (Library)
  * @param {number[]=} position - world drop point (Explorer drag-out, 96)
  * @param {any[]=} extras - companion files picked/dropped alongside (.mtl + its textures)
- * @param {{reduce?: boolean | import('./importBudget').ReductionPlan, packRef?: import('./packRefs').PackRef | null, lod?: any, behavior?: any, quaternion?: number[] | null, scale?: number[] | null, stamp?: any, admit?: 'load', onVerdict?: (verdict: any) => void, noOptimize?: boolean, provenance?: any}} [opts]
+ * @param {{reduce?: boolean | import('./importBudget').ReductionPlan, packRef?: import('./packRefs').PackRef | null, lod?: any, behavior?: any, quaternion?: number[] | null, scale?: number[] | null, stamp?: any, admit?: 'load', onSent?: (sent: Promise<boolean>) => void, onVerdict?: (verdict: any) => void, noOptimize?: boolean, provenance?: any}} [opts]
  *   `provenance` (57 M7): a {tool, model, source, licence} step recorded on the placed root
  *   56 C9 (the model import): `scale` and `stamp` (userData merged onto the root, e.g. provenance) are set
  *   BEFORE the add like `quaternion`; `admit: 'load'` skips the budget ASK and hands `onVerdict` the verdict.
+ *   `onSent`: handed the promise of the add's send (addImported): it settles when the meshes are on the wire.
  *   `quaternion` (39): the placed root's rotation — a drag-to-place drop turned with R / the wheel
  *   or aligned to a surface. Set BEFORE the add, so the create entry and the wire carry it.
  *   `behavior` (33 P2): the pack item's functional spec — a door, a lid, a fan
@@ -1156,7 +1160,7 @@ export async function importFile(file, name, ext, position, extras, opts = {}) {
 		}
 		if (parsed.animated)
 			addAnimatedImport(parsed.animated.result, parsed.animated.buffer, label, parsed.animated.kind, position);
-		else addImported(parsed.root, label, position);
+		else opts.onSent?.(addImported(parsed.root, label, position));
 		for (const note of parsed.notes) showToast(note);
 		if (optimized) void import('./importOptimize.js').then((m) => m.announceOptimized(parsed.root.uuid, label ?? 'Model', optimized));
 		return parsed.root.uuid;

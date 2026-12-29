@@ -50,9 +50,12 @@ export default {
 			// a player asks for room where a player can be: never further back than the start and the largest room there is
 			const back = ctx.local.config?.back;
 			const floor = -(SLACK + 4 * (fin(back) ? Math.min(5000, Math.max(1, back)) : 190));
+			// the pace after it stays the wall's own: at most the fastest it runs by itself (huntSpeed), clamped as wallConfig does
+			const pace = ctx.local.config?.speed;
+			const v = ctx.sender ? Math.min(next.v, 1.6 * (fin(pace) ? Math.min(120, Math.max(0.5, pace)) : 30)) : next.v;
 			/** @type {[string, any][]} */
 			const events = caught ? [['caught', { by }]] : [];
-			return { slice: { ...s, run: { at, s: Math.min(here, Math.max(floor, next.s)), v: next.v } }, events };
+			return { slice: { ...s, run: { at, s: Math.min(here, Math.max(floor, next.s)), v } }, events };
 		}
 	},
 	/** @param {any} ctx */

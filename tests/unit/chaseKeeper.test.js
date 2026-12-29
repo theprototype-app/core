@@ -52,6 +52,34 @@ describe('room for a player who starts again', () => {
 		expect(run().s).toBeLessThan(0);
 	});
 
+	it('leaves the pace to the wall: asked for again and again, the front runs no faster than by itself', () => {
+		let now = NOW;
+		kit = createKit(/** @type {any} */ ({ me: () => 'A', now: () => now, send: () => {}, isAuthority: () => true, authorityId: () => 'A' }), /** @type {any} */ ([{ name: 'chase', piece: chase }]));
+		const wall = kit.impls.chase.host;
+		wall.run({ at: now, s: 0, v: 30 });
+		for (let i = 0; i < 600; i++) {
+			now += 100;
+			const here = W.wallAt(/** @type {any} */ (W.asRun(run())), now);
+			if (i % 5 === 0) ask('back', ['', { at: now, s: 1e6, v: 240 }, false], 'B');
+			expect(run().v).toBeLessThanOrEqual(48);
+			const next = W.nextRun(/** @type {any} */ (W.asRun(run())), now + 16, here + 100, cfg);
+			if (next) wall.run(next);
+		}
+		expect(W.wallAt(/** @type {any} */ (W.asRun(run())), now)).toBeLessThanOrEqual(60 * 48);
+	});
+
+	it.each([['slowest', 0.5], ['fastest', 120]])('an honest player gets room and the same pace at the %s wall', (_name, speed) => {
+		const own = W.wallConfig({ speed });
+		kit.impls.chase.extra.configure({ speed });
+		kit.impls.chase.host.run({ at: NOW, s: 1000, v: speed });
+		for (const again of [0, 6]) {
+			const asked = W.setBack(/** @type {any} */ (W.asRun(run())), NOW, 900, own, again);
+			ask('back', ['', asked, true], 'B');
+			expect(run().s).toBe(asked.s);
+			expect(run().v).toBeCloseTo(asked.v, 6);
+		}
+	});
+
 	it('names the player who asked, whoever the request names', () => {
 		ask('back', ['C', { at: NOW, s: -10, v: 0 }, true], 'C');
 		const named = JSON.stringify(sent);

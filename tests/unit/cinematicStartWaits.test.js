@@ -3,6 +3,7 @@
 // (src/lib/cinematic/mainContext.js startWaits; the view's start waits through it, its off switch calls stop).
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { startWaits, stopCompile } from '../../src/lib/cinematic/mainContext.js';
+import { compileAsync } from '../../src/lib/render/compile.js';
 
 afterEach(() => vi.useRealTimers());
 const never = () => new Promise(() => {});
@@ -72,5 +73,43 @@ describe('a start that is answered', () => {
 		const w = startWaits(30000);
 		w.stop();
 		expect(await w.wait(never())).toBe('off');
+	});
+});
+
+describe('a compile the card never answers, and the view is left (three opened the scene bracket, nothing closes it)', () => {
+	const stuck = () => {
+		let depth = 0;
+		const before = () => void depth++;
+		const after = () => void depth--;
+		const scene = { onBeforeRender: before, onAfterRender: after };
+		/** @type {(v?: any) => void} */
+		let answer = () => {};
+		const renderer = { isWebGPURenderer: true, compileAsync: (/** @type {any} */ _o, /** @type {any} */ _c, /** @type {any} */ s) => (s.onBeforeRender(), new Promise((r) => (answer = r))) };
+		return { scene, renderer, before, after, depth: () => depth, answer: () => answer() };
+	};
+	it('the stop closes it and takes the counting hooks off', async () => {
+		const s = stuck();
+		const compiling = compileAsync(s.renderer, s.scene, {}, s.scene);
+		expect(s.depth()).toBe(1);
+		await stopCompile(s.renderer, compiling, 30);
+		expect(s.depth()).toBe(0); // water and the subdivision view draw again in the standard view
+		expect(s.scene.onBeforeRender).toBe(s.before);
+		expect(s.scene.onAfterRender).toBe(s.after);
+	});
+	it('exactly once: a card that wakes later closes nothing a second time', async () => {
+		const s = stuck();
+		const compiling = compileAsync(s.renderer, s.scene, {}, s.scene);
+		await stopCompile(s.renderer, compiling, 30);
+		s.answer();
+		expect(await compiling).toEqual({ closed: 1 });
+		expect(s.depth()).toBe(0);
+	});
+	it('a compile that ends in time is closed by itself, and the stop adds nothing', async () => {
+		const s = stuck();
+		const compiling = compileAsync(s.renderer, s.scene, {}, s.scene);
+		s.answer();
+		await stopCompile(s.renderer, compiling, 30);
+		expect(s.depth()).toBe(0);
+		expect(s.scene.onBeforeRender).toBe(s.before);
 	});
 });

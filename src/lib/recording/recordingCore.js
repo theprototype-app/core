@@ -265,6 +265,8 @@ export function sphereOfBoxes(boxes) {
 export const NO_PICTURES_MS = 20000;
 /** a take whose length is over by this much and that the picture loop did not end: its own timer ends it (ms) */
 export const OVER_MS = 2000;
+/** one tick of the timer counts at most this: a page blocked by a long compile is not a view that draws nothing (ms) */
+export const TICK_MAX_MS = 1000;
 export const NO_PICTURES = 'the view draws no pictures.';
 
 /**
@@ -290,7 +292,7 @@ export function takeTimer(look) {
 	let last = performance.now();
 	const id = setInterval(() => {
 		const t = performance.now();
-		if (typeof document === 'undefined' || document.visibilityState !== 'hidden') quiet += t - last;
+		if (typeof document === 'undefined' || document.visibilityState !== 'hidden') quiet += Math.min(TICK_MAX_MS, t - last);
 		last = t;
 		look();
 	}, 500);

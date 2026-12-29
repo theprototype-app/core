@@ -291,6 +291,27 @@ describe("a take's own timer (takeWatch, takeTimer)", () => {
 		expect(takeWatch({ phase: 'finishing', quiet: 1e6, elapsed: 1e6, durationMs: 3000, frames: 9 })).toBe('');
 		expect(takeWatch({ phase: 'rendering', quiet: 1e6 })).toBe('');
 	});
+	it('slow compile: a page blocked for 20 s counts as one tick, the recording goes on', async () => {
+		const { takeTimer, takeWatch, TICK_MAX_MS } = await import('../../src/lib/recording/recordingCore.js');
+		vi.useFakeTimers();
+		let at = 0;
+		const clock = vi.spyOn(performance, 'now').mockImplementation(() => at);
+		try {
+			const said = [];
+			const t = takeTimer(() => void said.push(takeWatch({ phase: 'preparing', quiet: t.quiet() })));
+			at = 25000; // the page stood still: one late tick
+			vi.advanceTimersByTime(500);
+			expect(t.quiet()).toBe(TICK_MAX_MS);
+			for (let i = 0; i < 10; i++) (at += 500), vi.advanceTimersByTime(500);
+			expect(said.every((w) => w === '')).toBe(true);
+			for (let i = 0; i < 40; i++) (at += 500), vi.advanceTimersByTime(500);
+			expect(said.at(-1)).toBe('stop'); // a view that really draws nothing still ends
+			t.stop();
+		} finally {
+			clock.mockRestore();
+			vi.useRealTimers();
+		}
+	});
 	it('the timer counts quiet time by itself, starts again when the loop ran, and stops', async () => {
 		const { takeTimer } = await import('../../src/lib/recording/recordingCore.js');
 		vi.useFakeTimers();

@@ -3,7 +3,7 @@
 // light from the scene's sun, and nothing left behind.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as THREE from 'three';
-import { MAX_AIR, beamOf, beamRay, mistLight, mistOf, mistPuff, puffCount, readAirLight } from '../../src/lib/air/airCore.js';
+import { MAX_AIR, beamOf, beamRay, mistLight, mistSide, cloudsOf, mistOf, mistPuff, puffCount, readAirLight } from '../../src/lib/air/airCore.js';
 import { airDebug, clearAir, noteAir, tickAir } from '../../src/lib/air/airLook.js';
 import { fxCoverKind } from '../../src/lib/cinematic/cinematicCore.js';
 import { findNodeSpec } from '../../src/lib/nodeCatalog.js';
@@ -36,6 +36,22 @@ describe('the numbers', () => {
 		expect(Math.hypot(mid.x, mid.y)).toBe(0);
 		const b = beamOf({ rays: 16, area: 10 });
 		for (let k = 0; k < 16; k++) expect(Math.hypot(beamRay(b, k, 3).x, beamRay(b, k, 3).y)).toBeLessThanOrEqual(5.001);
+	});
+	it('a bank is a few clouds with open air between them, each with its own height', () => {
+		const m = mistOf({ width: 200, height: 20, depth: 60, amount: 1, drift: 0 }), n = puffCount(m, false), clouds = cloudsOf(m);
+		expect(clouds >= 3 && clouds <= 5).toBe(true);
+		const at = Array.from({ length: n }, (_, k) => mistPuff(m, k, 0).p[0]).sort((a, b) => a - b);
+		expect(at.filter((x, i) => i && x - at[i - 1] > 8).length).toBeGreaterThanOrEqual(clouds - 2);
+	});
+	it('the side towards the sun is brighter and warmer, the other cooler; without a sun both are the same', () => {
+		const sun = { sky: [0.3, 0.32, 0.4], sun: { dir: [1, 0, 0], color: [1.5, 1, 0.5] } }, mid = [0.8, 0.7, 0.6];
+		const lit = mistSide(sun, mid, 1, []), off = mistSide(sun, mid, -1, []);
+		expect(lit[0] / mid[0]).toBeGreaterThan(1.25);
+		expect(lit[0] / mid[0]).toBeLessThan(1.35);
+		expect(lit[0] / lit[2]).toBeGreaterThan(mid[0] / mid[2]);
+		expect(off[0]).toBeLessThan(mid[0]);
+		expect(off[2] / off[0]).toBeGreaterThan(mid[2] / mid[0]);
+		expect(mistSide({ ...sun, sun: null }, mid, 1, [])).toEqual(mid);
 	});
 	it('mist glows against the sun and is dark at night', () => {
 		const sun = { sky: [0.1, 0.1, 0.1], sun: { dir: [1, 0, 0], color: [0.7, 0.5, 0.3] } };

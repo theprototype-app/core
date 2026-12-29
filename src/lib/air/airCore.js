@@ -67,25 +67,31 @@ export function puffCount(m, light) {
 	return Math.round(light ? n * 0.4 : n);
 }
 
+/** a bank is 3 to 5 clouds with open air between them, not one even veil @param {{width: number, depth: number}} m */
+export const cloudsOf = (m) => Math.min(5, Math.max(3, Math.round((m.width / Math.max(m.depth, 1)) * 2)));
+
 /**
  * Puff k of a bank at `time`: its place (metres from the bank's middle), width, height and how much of it shows. It drifts
  * along the bank and comes in again at the other end, faded out at both, so nothing pops.
  * @param {ReturnType<typeof mistOf>} m @param {number} k @param {number} time
  */
 export function mistPuff(m, k, time) {
-	const run = (hash(k, 1) + (time * m.drift) / m.width) % 1;
+	const clouds = cloudsOf(m), g = k % clouds, inCloud = hash(k, 1) - 0.5;
+	const run = ((g + 0.5 + (hash(g, 21) - 0.5) * 0.45 + inCloud * (0.45 + 0.25 * hash(g, 22))) / clouds + (time * m.drift) / m.width) % 1;
 	const u = (run < 0 ? run + 1 : run) * 2 - 1;
 	// inside an ellipse: thinner towards the ends and sides
 	const round = Math.sqrt(Math.max(0, 1 - u * u));
-	const side = (hash(k, 2) * 2 - 1) * round;
+	const side = Math.max(-1, Math.min(1, (hash(g, 23) * 2 - 1) * 0.6 + (hash(k, 2) * 2 - 1) * 0.55)) * round;
+	// each cloud has its own height, and is highest near its middle
+	const high = (0.55 + 0.75 * hash(g, 24)) * (1 - 0.9 * inCloud * inCloud * 2);
 	const lift = hash(k, 3);
 	const big = 0.7 + 0.6 * hash(k, 4);
 	const wide = Math.max(m.height, 0.38 * Math.max(Math.min(m.width, m.depth), Math.max(m.width, m.depth) * 0.45)) * big;
 	const breath = Math.sin(time * 0.13 + hash(k, 5) * 6.283);
 	return {
-		p: [(u * m.width) / 2, (lift - 0.5) * 0.5 * m.height + breath * 0.06 * m.height, (side * m.depth) / 2],
+		p: [(u * m.width) / 2, ((lift * high - 0.5) * 0.62) * m.height + breath * 0.06 * m.height, (side * m.depth) / 2],
 		wide,
-		tall: m.height * (0.9 + 0.5 * hash(k, 6)),
+		tall: m.height * (0.6 + 0.6 * hash(k, 6)) * (0.55 + 0.5 * high),
 		flip: hash(k, 7) > 0.5,
 		alpha: m.amount * 0.6 * smooth(0, 0.35, 1 - Math.abs(u)) * (1 - 0.45 * lift) * (0.85 + 0.15 * breath)
 	};
@@ -144,6 +150,27 @@ export function readAirLight(scene) {
 	if (!(len > 1e-6) || !Number.isFinite(len)) return { sky, sun: null };
 	const k = best.intensity / Math.PI;
 	return { sky, sun: { dir: d.map((v) => v / len), color: [best.color.r * k, best.color.g * k, best.color.b * k] } };
+}
+
+/**
+ * The same light on one side of a puff: warmer and brighter where it faces the sun, cooler where it turns away.
+ * @param {AirLight} light @param {number[]} rgb what mistLight gave @param {number} to -1 away from the sun .. 1 towards it @param {number[]} out 3 numbers, written
+ */
+export function mistSide(light, rgb, to, out) {
+	const s = light.sun;
+	if (!s) {
+		for (let i = 0; i < 3; i++) out[i] = rgb[i];
+		return out;
+	}
+	const most = Math.max(s.color[0], s.color[1], s.color[2], 1e-6), cold = Math.max(light.sky[0], light.sky[1], light.sky[2], 1e-6);
+	const strong = Math.min(1, most / (cold * 1.5)); // a weak sun has no sides
+	for (let i = 0; i < 3; i++) {
+		const warm = 1.32 * (0.6 + (0.4 * s.color[i]) / most), cool = 0.74 * (0.55 + (0.45 * light.sky[i]) / cold);
+		out[i] = rgb[i] * (1 + ((to > 0 ? warm : cool) - 1) * Math.abs(to) * strong);
+	}
+	const cut = Math.min(1, 1.5 / Math.max(out[0], out[1], out[2], 1e-6)); // together, as below
+	for (let i = 0; i < 3; i++) out[i] *= cut;
+	return out;
 }
 
 /**

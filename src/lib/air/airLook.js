@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { filmWall } from '../filmClock.js';
 import { coarsePointer } from '../inputDevice.js';
-import { MAX_AIR, MAX_AIR_LIGHT, beamOf, beamRay, mistLight, mistOf, mistPuff, puffCount, readAirLight, smooth, hash } from './airCore.js';
+import { MAX_AIR, MAX_AIR_LIGHT, beamOf, beamRay, mistLight, mistSide, mistOf, mistPuff, puffCount, readAirLight, smooth, hash } from './airCore.js';
 
 // The look of Mist Bank and Light Beam nodes (LAZY, airGate.js). Each is ONE mesh of squares written here every frame,
 // with an ordinary material: no shader of our own, and the Cinematic view draws the same buffers in its effects pass
@@ -56,8 +56,9 @@ const shared = () =>
 		// a cloud: full in the middle, torn at the edge, nothing at the border
 		puff: picture(128, 128, (x, y) => {
 			const r = Math.hypot(x - 0.5, y - 0.5) * 2;
-			const n = 0.5 * lumps(x, y, 4) + 0.3 * lumps(x, y, 9) + 0.2 * lumps(x, y, 19);
-			return smooth(1, 0.1, r + (n - 0.5) * 0.7) * smooth(1, 0.75, r) * (0.65 + 0.35 * n);
+			// pulled out sideways, and its top torn deeper than its foot (y 1 = up)
+			const n = 0.46 * lumps(x, y * 1.6, 4) + 0.32 * lumps(x, y * 1.6, 9) + 0.22 * lumps(x, y * 1.5, 19);
+			return smooth(1, 0.15, r + (n - 0.5) * (0.8 + 0.9 * y)) * smooth(1, 0.72, r) * (0.55 + 0.45 * smooth(0.3, 0.65, n));
 		}),
 		// a shaft: a bell across; the fade along it is in the corners
 		ray: picture(64, 4, (x) => {
@@ -99,7 +100,7 @@ function strips(name, n, steps, map, order, glow) {
 const at = new THREE.Vector3(), turn = new THREE.Quaternion(), size = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
 const inv = new THREE.Matrix4(), full = new THREE.Matrix4(), back = new THREE.Matrix4();
 const eye = new THREE.Vector3(), dir = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(), p = new THREE.Vector3(), q = new THREE.Vector3();
-const tint = new THREE.Color(), rgb = [0, 0, 0];
+const tint = new THREE.Color(), rgb = [0, 0, 0], side = [0, 0, 0];
 
 /** the light with its sun direction turned into one mesh's frame @param {any} mesh @returns {import('./airCore.js').AirLight} */
 function localLight(mesh) {
@@ -131,14 +132,16 @@ function writeMist(entry, data, time, camera) {
 		const down = Math.abs(dir.y);
 		const w = f.wide / 2, h = (f.tall + (f.wide - f.tall) * smooth(0.05, 0.9, down)) / 2;
 		// flying through: it opens before it fills the view
-		const alpha = f.alpha * smooth(0.35, 1.6, far / f.wide);
+		const alpha = f.alpha * smooth(0.5, 2.6, far / f.wide);
 		mistLight(here, [dir.x, dir.y, dir.z], rgb);
 		const flip = f.flip ? -1 : 1;
+		const sun = here.sun?.dir, sx = sun ? right.x * sun[0] + right.y * sun[1] + right.z * sun[2] : 0, sy = sun ? up.x * sun[0] + up.y * sun[1] + up.z * sun[2] : 0;
 		for (let j = 0; j < 4; j++) {
 			const x = (j & 1 ? w : -w) * flip, y = j & 2 ? h : -h, v = k * 4 + j;
 			if (alpha < 0.004) position.setXYZ(v, p.x, p.y, p.z); // no size = no pixels
 			else position.setXYZ(v, p.x + right.x * x + up.x * y, p.y + right.y * x + up.y * y, p.z + right.z * x + up.z * y);
-			color.setXYZW(v, tint.r * rgb[0], tint.g * rgb[1], tint.b * rgb[2], alpha);
+			mistSide(here, rgb, Math.max(-1, Math.min(1, Math.sign(x) * sx * 0.9 + Math.sign(y) * (sy * 0.6 + 0.3))), side);
+			color.setXYZW(v, tint.r * side[0], tint.g * side[1], tint.b * side[2], alpha);
 		}
 	}
 	position.needsUpdate = color.needsUpdate = true;

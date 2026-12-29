@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { describe, it, expect } from 'vitest';
 import { flightConfig, newFlight, flightStep, flightDirection, flightContact, flightPose, relaunch, addFlow, trickRefused, FLIGHT_DEFAULTS, FLIGHT_LIMITS, FLIGHT_GRAVITY as G } from '../../src/lib/flight/flightCore.js';
-import { flightLens, newFlightCam, flightCamStep, FLIGHT_CAM } from '../../src/lib/flight/flightCamera.js';
+import { flightCamLook, flightLens, flightReach, newFlightCam, flightCamStep, FLIGHT_CAM } from '../../src/lib/flight/flightCamera.js';
 
 const cfg = flightConfig({});
 /** fly `seconds` with one input (or a function of time); answers where it went and what happened */
@@ -311,7 +311,7 @@ describe('flight camera', () => {
 		expect(late({ calm: true })).toBeLessThan(0.25);
 	});
 	it('widens with speed and leans less than the bird', () => {
-		expect(follow({ dive: true }, 5).view.fov).toBeGreaterThan(FLIGHT_CAM.fov + 8);
+		expect(follow({ dive: true }, 5).view.fov).toBeGreaterThan(FLIGHT_CAM.fov + 6);
 		const { view, f } = follow({ steer: 1 }, 2);
 		expect(view.roll).toBeLessThan(0);
 		expect(Math.abs(view.roll)).toBeLessThan(f.bank / 2);
@@ -327,6 +327,15 @@ describe('flight camera', () => {
 	});
 	it('the lens in flight is narrower than for walking, never under 50 and never wider than the player asked', () => {
 		expect([75, 60, 40].map(flightLens)).toEqual([60, 50, 40]);
+	});
+	it('the scene sets lean, widening and calm; the player\'s own comfort choice wins; bad numbers take the default', () => {
+		expect(flightCamLook({ lean: 0.2, widen: 5, calm: false })).toEqual({ lean: 0.2, widen: 5, calm: false });
+		expect(flightCamLook({ lean: 9, widen: 'x' }, true)).toEqual({ lean: 1, widen: FLIGHT_CAM.widen, calm: true });
+		expect(flightCamLook({})).toEqual({ lean: FLIGHT_CAM.lean, widen: FLIGHT_CAM.widen, calm: false });
+		expect(follow({ steer: 1 }, 2, { lean: 0 }).view.roll).toBeCloseTo(0, 9);
+	});
+	it('stands further back on an upright phone, never closer than asked', () => {
+		expect([2.16, 1.6, 0.46, 0].map((a) => flightReach(2, a))).toEqual([2, 2, 5.2, 2]);
 	});
 	it('never under the floor', () => {
 		expect(follow({ climb: 1 }, 1, {}, { floor: 500 }).view.pos[1]).toBeGreaterThan(499);

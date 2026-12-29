@@ -522,7 +522,7 @@ const PLAY_CAMERA_ALIASES = { 'third-person': 'third', thirdperson: 'third', 'si
 /** the kart's own numbers (metres per second, m/s^2, radians per second): the Character Controller card's drive rows */
 const KART_FIELDS = /** @type {[string, number, number][]} */ ([['topSpeed', 1, 60], ['accel', 1, 60], ['turnRate', 0.3, 6]]);
 /** the glide's own numbers (metres per second, radians per second): the card's glide rows */
-const GLIDE_FIELDS = /** @type {[string, number, number][]} */ ([['cruise', ...FLIGHT_LIMITS.cruise], ['turnRate', ...FLIGHT_LIMITS.turnRate]]);
+const GLIDE_FIELDS = /** @type {[string, number, number][]} */ ([['cruise', ...FLIGHT_LIMITS.cruise], ['turnRate', ...FLIGHT_LIMITS.turnRate], ['lean', ...FLIGHT_LIMITS.lean], ['widen', ...FLIGHT_LIMITS.widen]]);
 const PLAY_VIEW_FIELDS = /** @type {[string, number, number][]} */ ([['distance', 0.5, 60], ['height', -2, 10], ['lookAhead', 0, 10], ['angle', 15, 90], ['minZoom', 0.5, 60], ['maxZoom', 0.5, 120]]);
 
 /** what the app cannot do yet, said so an agent can take the route that works today */
@@ -580,6 +580,7 @@ export function planPlayCamera(args) {
 		// the object the player looks like: an id (the caller looked it up), '' = the avatar again
 		if (args?.bird !== undefined) controller.target = String(args.bird ?? '');
 		for (const k of ['help', 'tricks']) if (args?.[k] !== undefined) controller[k] = args[k] !== false;
+		if (args?.calm !== undefined) controller.calm = args.calm === true;
 	}
 	if (args?.gravity !== undefined) controller.gravity = args.gravity !== false;
 	if (camera !== 'first') {

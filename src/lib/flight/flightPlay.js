@@ -16,9 +16,9 @@ import { sessionNow } from '../sessionClock';
 import { hasWind, windAt } from '../wind/windField.js';
 import { flightConfig, flightPose, newFlight, relaunch } from './flightCore.js';
 import { birdsNow, dropBird, flyBird } from './bird.js';
-import { wingsOf } from './birdCore.js';
+import { newRhythm, rhythmStep } from './birdCore.js';
 import { flightRead } from './flightSettings.js';
-import { flightCamStep, flightLens, newFlightCam } from './flightCamera.js';
+import { flightCamLook, flightCamStep, flightLens, flightReach, newFlightCam } from './flightCamera.js';
 import { floorProbe, glideFrame, rapierProbe } from './flightHost.js';
 
 /** farther than this from where the last frame left it (m) = somebody put the player there: a start, a gate, a portal */
@@ -30,6 +30,9 @@ const _q = new THREE.Quaternion();
 /** @type {import('./flightCore.js').Flight | null} */ let f = null;
 /** @type {import('./flightCore.js').FlightConfig} */ let cfg = flightConfig({});
 let cfgKey = '';
+/** the camera of this scene and this player */ let camLook = flightCamLook({});
+/** when the wings beat */ let rhythm = newRhythm();
+let wingsNow = 0;
 /** @type {number[]} */ let at = [0, 0, 0];
 /** @type {Set<string>} the trick keys that were down last frame */ let held = new Set();
 let cam = newFlightCam();
@@ -40,6 +43,8 @@ let cam = newFlightCam();
 
 function reset() {
 	f = null;
+	rhythm = newRhythm();
+	wingsNow = 0;
 	held = new Set();
 	walls = null;
 	events = [];
@@ -114,6 +119,7 @@ function configure(raw) {
 	if (key === cfgKey) return;
 	cfgKey = key;
 	cfg = flightConfig(raw, calm);
+	camLook = flightCamLook(raw, calm);
 }
 
 /**
@@ -135,6 +141,7 @@ function frame(rig, ctrl, move, dt) {
 	if (now.hold) return;
 	const air = hasWind() ? windAt(at[0], at[1], at[2], (sessionNow() % 86400000) / 1000) : undefined;
 	const step = glideFrame(f, at, input, { probe: probeOf(now), air }, cfg, dt);
+	wingsNow = rhythmStep(rhythm, f, cfg, dt);
 	if (step.events.length) events = [...events, ...step.events].slice(-12);
 	if (step.crashed) {
 		cam.jolt = 1;
@@ -166,14 +173,14 @@ function put(rig) {
 }
 
 /**
- * The camera of this draw, for playView. @param {number} distance @param {number} height @param {number} dt @param {number} fov the player's own lens
+ * The camera of this draw, for playView. @param {number} distance @param {number} height @param {number} dt @param {number} fov the player's own lens @param {number} [aspect]
  * @returns {{pos: number[], look: number[], roll: number, fov: number} | null}
  */
-function view(distance, height, dt, fov) {
+function view(distance, height, dt, fov, aspect = 0) {
 	if (!f) return null;
 	const moved = seen ? [at[0] - seen[0], at[1] - seen[1], at[2] - seen[2]] : [0, 0, 0];
 	seen = [...at];
-	const next = flightCamStep(cam, at, moved, f, cfg, { distance, height, fov: flightLens(fov), calm: !!get(reducedMotion) }, dt);
+	const next = flightCamStep(cam, at, moved, f, cfg, { distance: flightReach(distance, aspect), height, fov: flightLens(fov), ...camLook }, dt);
 	const out = shot ?? next;
 	shot = { ...next, look: [...next.look] };
 	return out;
@@ -182,7 +189,7 @@ function view(distance, height, dt, fov) {
 /** the flight as a meter or a suite reads it, or null when nobody glides */
 const now = () => (f ? { speed: f.speed, strength: f.strength, flow: f.flow, pitch: f.pitch, bank: f.bank, yaw: f.yaw, trick: f.trick?.kind ?? '', at: [...at], events: [...events] } : null);
 /** what this player's wings do, for the camera message (0 = not flying) */
-const wings = () => wingsOf(f);
+const wings = () => (f ? wingsNow || 1 : 0);
 
 /**
  * A gliding player drawn as the scene's model (AvatarRig, every frame). @param {string} id @param {any} root the player's group

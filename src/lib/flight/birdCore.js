@@ -4,10 +4,15 @@
 export const WINGS = Object.freeze({ glide: 1, beat: 2, dive: 3, rollRight: 4, rollLeft: 5, loop: 6 });
 /** a beat keeps the wings going this long (s), so one beat after another is one movement */
 const BEAT_HOLD = 0.35;
-/** a long glide is not one held pose: after AIRY s of gliding the wings beat for AIRY_BEAT s, then again and again (a picture only: the flight itself does not change) */
-const AIRY = 2.2;
-const AIRY_BEAT = 0.85;
-const AIRY_AGAIN = 4.6;
+/** An eagle glides for long and works its wings only when it must: a few quick beats, a short rest, again, while it climbs or is slow;
+ * in a level glide a few beats after LONG s. A picture only: the flight itself does not change. BURST = twice the Beat clip of
+ * our eagle (4 beats), REST = the glide between two bursts of a climb. */
+const BURST = 1.68;
+const REST = 1.1;
+const LONG = 8;
+/** m/s up, and share of the cruise speed, where the work begins; it ends at a little less, so it does not flicker */
+const CLIMB = 1.5;
+const SLOW = 0.72;
 /** a peer farther than this (m) from where it was drawn was put there: no gliding over */
 const PUT = 12;
 const clamp = (/** @type {number} */ v, /** @type {number} */ lo, /** @type {number} */ hi) => Math.max(lo, Math.min(hi, v));
@@ -23,6 +28,33 @@ export function wingsOf(f) {
 	return f.tuck > 0.4 ? WINGS.dive : f.beat >= 0 ? WINGS.beat : WINGS.glide;
 }
 
+/** @typedef {{t: number, left: number, work: boolean}} Rhythm t = s since the last beat; left = s of the burst still to come */
+/** @returns {Rhythm} */
+export const newRhythm = () => ({ t: 0, left: 0, work: false });
+
+/**
+ * What the wings do this frame, with the beats nobody asked for. The flyer's own screen decides and sends the answer with its
+ * camera message, so all others see the same beats.
+ * @param {Rhythm} r @param {import('./flightCore.js').Flight | null} f @param {{cruise: number}} cfg @param {number} dt
+ */
+export function rhythmStep(r, f, cfg, dt) {
+	const asked = wingsOf(f);
+	if (!f || asked !== WINGS.glide) {
+		Object.assign(r, { t: 0, left: 0 });
+		return asked;
+	}
+	const k = r.work ? 0.6 : 1;
+	r.work = f.speed * Math.sin(f.pitch) > CLIMB * k || f.speed < cfg.cruise * (r.work ? SLOW + 0.08 : SLOW);
+	if (r.left > 0) {
+		r.left -= dt;
+		r.t = 0;
+		return WINGS.beat;
+	}
+	r.t += dt;
+	if (r.t > (r.work ? REST : LONG)) r.left = BURST;
+	return WINGS.glide;
+}
+
 /**
  * A model's clips for the three states, found by their names. A state without one glides; a model with one clip plays it.
  * @param {string[]} names @returns {{glide: string, beat: string, dive: string}}
@@ -35,9 +67,9 @@ export function birdClips(names) {
 	return { glide, beat: beat || glide, dive: dive || glide };
 }
 
-/** @typedef {{w: Record<string, number>, hold: number, still: number}} BirdBlend still = s of gliding without a beat */
+/** @typedef {{w: Record<string, number>, hold: number}} BirdBlend */
 /** @returns {BirdBlend} */
-export const newBlend = () => ({ w: {}, hold: 0, still: 0 });
+export const newBlend = () => ({ w: {}, hold: 0 });
 
 /**
  * The clip weights of this frame, eased. A roll folds the wings like a dive.
@@ -47,9 +79,7 @@ export function blendStep(b, wings, clips, dt) {
 	b.hold = wings === WINGS.beat ? BEAT_HOLD : Math.max(0, b.hold - dt);
 	const folded = wings === WINGS.dive || wings === WINGS.rollLeft || wings === WINGS.rollRight;
 	if (folded) b.hold = 0;
-	b.still = folded || b.hold > 0 ? 0 : b.still + dt;
-	if (b.still > AIRY + AIRY_BEAT) b.still -= AIRY_AGAIN;
-	const want = folded ? clips.dive : b.hold > 0 || b.still > AIRY ? clips.beat : clips.glide;
+	const want = folded ? clips.dive : b.hold > 0 ? clips.beat : clips.glide;
 	const first = !Object.keys(b.w).length;
 	const k = first ? 1 : 1 - Math.exp(-dt * 12);
 	for (const name of new Set([clips.glide, clips.beat, clips.dive])) {

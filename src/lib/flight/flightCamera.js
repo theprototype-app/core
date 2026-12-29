@@ -1,15 +1,27 @@
-// The camera behind a flying player, pure (imports nothing): it widens with speed, leans less than the bird, looks
+// The camera behind a flying player, pure (imports only the settings leaf): it widens with speed, leans less than the bird, looks
 // ahead of it and shakes a little when fast or near danger. In calm mode it stays level, still and at one width.
 // A trick turns the bird, never the camera.
+import { FLIGHT_DEFAULTS, FLIGHT_LIMITS } from './flightSettings.js';
 
 /** @typedef {{pos: number[], look: number[], yaw: number, roll: number, fov: number, jolt: number, fresh: boolean, t: number}} FlightCam */
 /** @typedef {{distance?: number, height?: number, fov?: number, widen?: number, lean?: number, shake?: number, calm?: boolean}} FlightCamLook
  *   widen: degrees added at top speed; lean: the share of the bird's bank; shake 0..1 */
 
-export const FLIGHT_CAM = Object.freeze({ distance: 5.5, height: 1.6, fov: 60, widen: 15, lean: 0.38, shake: 0.45 });
+export const FLIGHT_CAM = Object.freeze({ distance: 5.5, height: 1.6, fov: 60, widen: FLIGHT_DEFAULTS.widen, lean: FLIGHT_DEFAULTS.lean, shake: 0.35 });
 
 /** the player's lens is made for walking (75); behind a bird it made the bird small and pulled the trees at the edge long */
 export const flightLens = (/** @type {number} */ fov) => Math.min(fov, Math.max(50, fov * 0.8));
+
+/** an upright phone sees a narrow strip: the camera stands further back there, so the wings stay in the picture */
+export const flightReach = (/** @type {number} */ distance, /** @type {number} */ aspect) => distance * (aspect > 0 ? Math.min(2.6, Math.max(1, 1.5 / aspect)) : 1);
+
+const within = (/** @type {any} */ v, /** @type {number} */ d, /** @type {readonly number[]} */ range) => (v !== null && v !== '' && Number.isFinite(Number(v)) ? Math.min(range[1], Math.max(range[0], Number(v))) : d);
+/** the scene's camera numbers in range; the player's own comfort choice always wins @param {any} raw @param {boolean} [comfort] */
+export const flightCamLook = (raw, comfort = false) => ({
+	lean: within(raw?.lean, FLIGHT_DEFAULTS.lean, FLIGHT_LIMITS.lean),
+	widen: within(raw?.widen, FLIGHT_DEFAULTS.widen, FLIGHT_LIMITS.widen),
+	calm: comfort || raw?.calm === true
+});
 
 /** in a turn the camera comes round this much later than the bird (1/s) and never more than this behind it (rad): the bird shows its side */
 const TRAIL = 2.6;
@@ -42,7 +54,7 @@ export function flightCamStep(cam, at, moved, f, cfg, look, dt, around = {}) {
 	const flat = Math.cos(pitch) * back;
 	const wantPos = [at[0] + Math.sin(cam.yaw) * flat, at[1] + o.height - Math.sin(pitch) * back * 0.8, at[2] + Math.cos(cam.yaw) * flat];
 	const level = Math.cos(f.pitch) * 11;
-	const wantLook = [at[0] - sin * level, at[1] + 0.5 + Math.sin(f.pitch) * (calm ? 4 : 11), at[2] - cos * level];
+	const wantLook = [at[0] - sin * level, at[1] + o.height * 0.35 + Math.sin(f.pitch) * (calm ? 4 : 11), at[2] - cos * level];
 	const kPos = cam.fresh ? 1 : 1 - Math.exp(-7 * dt);
 	const kLook = cam.fresh ? 1 : 1 - Math.exp(-(calm ? 5 : 10) * dt);
 	const k4 = cam.fresh ? 1 : 1 - Math.exp(-4 * dt);

@@ -2,7 +2,7 @@
 // The gliding player as a model: which clip plays, and a peer's lean, roll and loop read back from the camera stream.
 import { describe, it, expect, vi } from 'vitest';
 import * as THREE from 'three';
-import { WINGS, birdClips, blendStep, newBlend, newPeerBird, peerBirdStep, wingsOf } from '../../src/lib/flight/birdCore.js';
+import { WINGS, birdClips, blendStep, newBlend, newPeerBird, newRhythm, peerBirdStep, rhythmStep, wingsOf } from '../../src/lib/flight/birdCore.js';
 import { flightConfig, flightPose, flightStep, newFlight } from '../../src/lib/flight/flightCore.js';
 
 const scene = vi.hoisted(() => ({ group: null, actions: {} }));
@@ -42,20 +42,32 @@ describe('birdCore', () => {
 		for (let i = 0; i < 90; i++) blendStep(b, WINGS.glide, clips, DT);
 		expect(b.w).toEqual({ Glide: 1, Beat: 0, Dive: 0 });
 	});
-	it('a long glide beats now and then, and only for a moment', () => {
-		const b = newBlend();
-		const clips = birdClips(['Glide', 'Beat', 'Dive']);
-		let beats = 0;
-		let on = 0;
-		let was = false;
-		for (let i = 0; i < 12 / DT; i++) {
-			const beat = blendStep(b, WINGS.glide, clips, DT).Beat > 0.5;
-			if (beat && !was) beats++;
+	/** seconds of beating and the number of bursts in 20 s of one way of flying */
+	const wingWork = (over) => {
+		const r = newRhythm();
+		let on = 0, bursts = 0, was = false;
+		for (let i = 0; i < 20 / DT; i++) {
+			const beat = rhythmStep(r, { ...newFlight(cfg), ...over }, cfg, DT) === WINGS.beat;
+			if (beat && !was) bursts++;
 			on += beat ? DT : 0;
 			was = beat;
 		}
-		expect(beats).toBeGreaterThanOrEqual(2);
-		expect(on).toBeLessThan(4);
+		return { on, bursts };
+	};
+	it('glides for long, works its wings in bursts when it climbs or is slow', () => {
+		const level = wingWork({}), climb = wingWork({ pitch: 0.4 }), slow = wingWork({ speed: cfg.cruise * 0.6 });
+		expect(level.bursts).toBe(2);
+		expect(level.on).toBeLessThan(4);
+		for (const hard of [climb, slow]) {
+			expect(hard.bursts).toBeGreaterThan(5);
+			expect(hard.on).toBeGreaterThan(9);
+			expect(hard.on).toBeLessThan(15); // rests between the bursts
+		}
+	});
+	it('a dive and a trick are never broken by a beat nobody asked for', () => {
+		const r = newRhythm();
+		for (let i = 0; i < 600; i++) expect(rhythmStep(r, { ...newFlight(cfg), tuck: 0.9 }, cfg, DT)).toBe(WINGS.dive);
+		expect(rhythmStep(r, null, cfg, DT)).toBe(0);
 	});
 	it('a peer leans as much as the flyer does, from 20 messages a second', () => {
 		const f = newFlight(cfg);

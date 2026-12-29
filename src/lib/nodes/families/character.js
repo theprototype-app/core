@@ -43,6 +43,9 @@ export default {
 				{ key: 'cruise', kind: 'range', min: 8, max: 60, step: 1, showIf: { mode: ['glide'] } },
 				{ key: 'help', kind: 'toggle', showIf: { mode: ['glide'] } },
 				{ key: 'tricks', kind: 'toggle', showIf: { mode: ['glide'] } },
+				{ key: 'lean', kind: 'range', min: 0, max: 1, step: 0.02, showIf: { mode: ['glide'] }, doc: 'how much of the bird\'s lean the camera takes in a turn' },
+				{ key: 'widen', kind: 'range', min: 0, max: 30, step: 1, showIf: { mode: ['glide'] }, doc: 'degrees the view widens at top speed' },
+				{ key: 'calm', kind: 'toggle', showIf: { mode: ['glide'] }, doc: 'calm camera: no lean, no widening, no shake' },
 				// per-FRAME units: this IS PointerLockControls' own moveSpeed, the number
 				// the scroll wheel has always adjusted, and 0.1 is what parity pins it to
 				{ key: 'speed', kind: 'range', min: 0.01, max: 1, step: 0.01 },

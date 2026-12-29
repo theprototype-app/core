@@ -127,7 +127,7 @@ function apply(camera, v, glide = null) {
 	const z = zoomOf(v);
 	let viewDist = z;
 	let fov = 0;
-	const bird = v.camera === 'third' ? glide?.view(z, v.height, dt, camera.fov) : null;
+	const bird = v.camera === 'third' ? glide?.view(z, v.height, dt, camera.fov, camera.aspect) : null;
 	if (bird) {
 		// one frame behind, like the body (see FRAME ORDER); a wall between bird and camera pulls it in
 		_pos.fromArray(bird.pos);

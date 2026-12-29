@@ -118,6 +118,7 @@ describe('flightPlay', () => {
 	it('the camera stands behind the bird, one frame late with the body, and gives the lens back', () => {
 		const rig = rigAt(0, 300, 0);
 		const v = playViewSettings({ camera: 'third', distance: 5.5, height: 1.6 });
+		rig.aspect = 1.6; // a wide screen: a square one stands further back (flightReach)
 		let behind = 0;
 		for (let i = 0; i < 90; i++) {
 			flightPlay.frame(rig, CTRL, { ...still, right: 1 }, 1 / 60);

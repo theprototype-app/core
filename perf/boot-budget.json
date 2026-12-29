@@ -4,7 +4,7 @@
 	"pages": {
 		"play": {
 			"html": "play.html",
-			"maxJsGzBytes": 1748992,
+			"maxJsGzBytes": 1713664,
 			"maxStartLazyGzBytes": 36864,
 			"maxCssGzBytes": 35840,
 			"maxFirstFrameMs": 20000
@@ -451,6 +451,12 @@
 			"play": "2.10.0 so far 1707.0 KB -> 1705.0 KB (-2.0) -> line 1725 -> 1708 KB",
 			"editor": "2456.2 KB -> 2454.4 KB (-1.8), line 2561 KB unchanged",
 			"note": "the fast ray test for rigged models loads with the first rigged model. Before it, the unused threlte Environment and TransformControls had left the start (play -16.0 KB). The play line is what we have + 3 KB, so new boot code shows up at once"
+		},
+		{
+			"date": "2026-12-29",
+			"lane": "claude:2 (QLAB1160)",
+			"play": "1668.5 KB measured by the CI build job on 155e53b01 (release/2.11.0 after #1522 + #1535) -> line 1708.0 -> 1673.5 KB (+5 KB)",
+			"note": "2.11.0 after the start diet (#1522): the line follows the measure + 5 KB so new boot code cannot slip in unseen; the eagle takes about 3.8 KB of the 5. At the 2.10.1 -> 2.11.0 merge it is measured again on the merged head and set once more to measured + 5."
 		}
 	],
 	"throttle": {

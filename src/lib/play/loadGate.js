@@ -4,13 +4,14 @@
 //
 // Sources: the scene file and its objects (`sceneLoad`), a guest's objects as the host announces
 // them (`loading` / `loadingcount`), pack pieces still standing as placeholder boxes (packRefs),
-// then the sky and the first whole frames. The numbers and rules are loadProgress.js (pure).
+// then the sky and the first whole pictures. The numbers and rules are loadProgress.js (pure).
 import { writable, get } from 'svelte/store';
 import { Box3 } from 'three';
 import { sceneLoad } from '../sceneLoader';
 import { loading, loadingcount } from '../../stores/appStore';
 import { globalRenderer, globalCamera } from '../../stores/sceneStore';
 import { hdriStatus } from '../hdri/skyEnv.js';
+import { frameCount } from '../render/view.js';
 import { placeholderStubObjects, stubLoadInfo } from '../packRefs';
 import { placeholderBoxOf } from '../placeholders';
 import { currentSpawn } from '../playSpawn';
@@ -22,7 +23,12 @@ export { loadView, loadHeld };
 const TICK_MS = 100;
 /** a pause between "nothing loads" and "the picture": a guest's objects are announced a moment after the join */
 const SETTLE_MS = 150;
-const PICTURE_FRAMES = 2;
+/** whole pictures drawn after all stands (a tick that finds the count moved saw at least one whole
+ * picture: a picture is drawn in one go, however many passes it counts) */
+const PICTURES = 2;
+/** a line without a hold never waits longer for pictures: a view that is not drawn (a window
+ * maximized over it, a hidden tab) has none to wait for */
+const PICTURE_MAX_MS = 3000;
 const FAILED_SHOWN_MS = 8000;
 
 let seen = false;
@@ -33,11 +39,14 @@ let timer = null;
 /** @type {any} */
 let endTimer = null;
 let settledAt = 0;
-let frameMark = -1;
+let frameMark = 0;
+let pictures = 0;
+let pictureAt = 0;
 const box = new Box3();
 
 const now = () => performance.now();
-const frame = () => /** @type {any} */ (get(globalRenderer))?.info?.render?.frame ?? 0;
+/** moves with every picture of the main view, whoever draws it (the Cinematic view has its own renderer) */
+const frame = () => frameCount(/** @type {any} */ (get(globalRenderer)));
 
 function startPoint() {
 	const spawn = currentSpawn();
@@ -84,11 +93,22 @@ function tick() {
 	if (!quiet) settledAt = 0;
 	else if (!settledAt) {
 		settledAt = t;
-		frameMark = -1;
+		pictureAt = 0;
 	}
 	const settled = quiet && t - settledAt >= SETTLE_MS;
-	if (settled && frameMark < 0) frameMark = frame();
-	const pictureReady = settled && get(hdriStatus).state !== 'loading' && frame() >= frameMark + PICTURE_FRAMES;
+	const f = frame();
+	if (settled && !pictureAt) {
+		pictureAt = t;
+		pictures = 0;
+	} else if (pictureAt && f !== frameMark) pictures++;
+	frameMark = f;
+	const skyDone = get(hdriStatus).state !== 'loading';
+	// the wait for pictures starts when the sky is there
+	if (pictureAt && !skyDone) {
+		pictureAt = t;
+		pictures = 0;
+	}
+	const pictureReady = settled && skyDone && (pictures >= PICTURES || (!isHeld() && t - pictureAt >= PICTURE_MAX_MS));
 	if (!progress) progress = createLoadProgress(t);
 	const view = progress.update(loadInput({ job, missing, guestLeft, guestTotal, settled, seen, pictureReady, failed }), t);
 	if (view.step === 'done' && !isHeld()) {
@@ -116,6 +136,7 @@ function rest() {
 	progress = null;
 	seen = false;
 	settledAt = 0;
+	pictureAt = 0;
 	loadView.set(null);
 }
 

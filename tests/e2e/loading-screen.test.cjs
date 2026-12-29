@@ -24,6 +24,8 @@
 //  11. the drawn screen's own file cannot load (an old tab after a deploy): nothing stays in the
 //      way, Play works, and on a built app the Reload notice is seen.
 //  12. the drawn screen fails while it starts (a page whose markup is not what it expects): the same.
+//  13. the editor with the Cinematic view on (another renderer draws the pictures): the line ends.
+//  14. the editor with the Flow window maximized over the view (the view is not drawn): the line ends.
 //
 // The fixture is built here (no scenes or packs checkout): a ground, boxes, the bundled Duck as a
 // pack piece NEAR the start and the bundled logo model FAR from it, saved as a scene file with a
@@ -546,8 +548,7 @@ h.run(async () => {
 	// ------------------------------------------------ 11. the drawn screen's own file cannot load
 	/** nothing of the screen is in the way: hidden, and the start card is what a press reaches */
 	const wayFree = async (/** @type {any} */ P, /** @type {string} */ n) => {
-		const ok = await h.eventually(() => P.page.evaluate(() => !!(/** @type {any} */ (window).__tp?.test) && document.getElementById('tp-load')?.hidden === true), (v) => v === true, `${n}.1 the full screen is gone though nothing drew it`, 60000);
-		if (!ok) await P.shot(`${n}-stuck.png`);
+		await h.eventually(() => P.page.evaluate(() => !!(/** @type {any} */ (window).__tp?.test) && document.getElementById('tp-load')?.hidden === true), (v) => v === true, `${n}.1 the full screen is gone though nothing drew it`, 60000);
 		const now = await heldNow(P.page);
 		check(now?.held === false && now.paused?.paused === false && !now.covered, `${n}.2 the hold and our pause are lifted and the start card is free (${JSON.stringify(now)})`);
 		await P.page.click('#embed-play', { timeout: 10000 }).catch(() => {});
@@ -578,6 +579,88 @@ h.run(async () => {
 		await h.eventually(() => P.page.evaluate(() => !!document.getElementById('tp-load') && !document.querySelector('#tp-load .bar')), (v) => v === true, '12.0 (premise) the page\'s screen has no bar', 60000);
 		await wayFree(P, '12');
 		await P.close();
+	}
+
+	// ------------------------------------------------ 13 + 14. the editor's line ends where the usual view does not draw
+	/**
+	 * the editor loads the small scene while `prepare` holds; the line must end by itself.
+	 * @param {string} n @param {any} br @param {(page: any) => Promise<string | null>} prepare the state's name, or null = not to be had here
+	 * @param {(page: any) => Promise<boolean>} still is the state still there?
+	 */
+	const lineEnds = async (n, br, prepare, still) => {
+		const E = await h.setupPage(br, 'E' + n, { context: { viewport: { width: 1440, height: 900 } } });
+		await E.page.context().route('**/e2e-scenes/*.tpscene', (route) => route.fulfill({ status: 200, contentType: 'application/octet-stream', body: FILES.small }));
+		const what = await prepare(E.page);
+		if (!what) return h.closePeer(E).catch(() => {});
+		await E.page.evaluate(() => {
+			const w = /** @type {any} */ (window);
+			w.__line = [];
+			w.__lineTimer = setInterval(() => {
+				const el = document.querySelector('#scene-load-bar');
+				w.__line.push({ t: performance.now(), text: el ? (el.querySelector('.scene-load-text')?.textContent ?? '') : null });
+			}, 50);
+			void window.__tp.test.v1.sceneTemplates.loadRemoteScene({ slug: 'bay', title: 'Coral Test Bay', sceneUrl: '/e2e-scenes/small.tpscene' });
+		});
+		await h.eventually(() => E.page.evaluate(() => /** @type {any} */ (window).__line.some((/** @type {any} */ x) => x.text === 'Getting the picture ready')), (v) => v, `${n}.1 (premise) ${what}: the line reaches "Getting the picture ready"`, 90000);
+		check(await still(E.page), `${n}.2 (premise) ${what} still holds while the line stands`);
+		await h.eventually(() => E.page.evaluate((r) => !document.querySelector('#scene-load-bar') && eval(r)(window.__tp.test.v1.loadHold.loadView) === null, read), (v) => v, `${n}.3 ${what}: the line goes by itself (what the AI reads goes with it)`, 30000);
+		const line = await E.page.evaluate(() => {
+			const w = /** @type {any} */ (window);
+			clearInterval(w.__lineTimer);
+			return w.__line;
+		});
+		const pic = line.filter((/** @type {any} */ x) => x.text === 'Getting the picture ready');
+		const stood = pic.length ? (pic[pic.length - 1].t - pic[0].t) / 1000 : -1;
+		check(stood >= 0 && stood <= 6, `${n}.4 "Getting the picture ready" stands a few seconds at most (${stood.toFixed(1)} s)`);
+		check(await still(E.page), `${n}.5 (premise) ${what} held to the end`);
+		await h.closePeer(E).catch(() => {});
+	};
+	const cinematicMode = (/** @type {any} */ page) => page.evaluate((r) => eval(r)(window.__tp.test.v1.cinematicState.cinematicState).mode, read);
+	if (only('13')) {
+		// this machine's graphics card, as the Cinematic suites ask for it (cinematic-fx.test.cjs)
+		const gpu = await h.launch({ args: [...(process.env.E2E_GPU === '1' ? h.GPU_ARGS : []), ...h.WEBGPU_ARGS] });
+		await lineEnds(
+			'13',
+			gpu,
+			async (page) => {
+				const offered = await page.evaluate(async () => !!navigator.gpu && (await window.__tp.test.v1.cinematicState.probeCinematic()));
+				if (offered) {
+					await page.evaluate(async () => {
+						await window.__tp.test.v1.cinematicState.setCinematicQuality('basic');
+						await window.__tp.test.v1.cinematicState.setCinematic(true, false);
+					});
+					await h.eventually(() => cinematicMode(page), (v) => v === 'on', '13.0 (premise) the Cinematic view is on', 120000);
+					if ((await cinematicMode(page)) === 'on') return 'Cinematic on';
+				}
+				const why = await page.evaluate((r) => (navigator.gpu ? '' : 'no navigator.gpu; ') + eval(r)(window.__tp.test.v1.cinematicState.cinematicState).why, read).catch(() => '');
+				console.log(`  SECTION NOT RUN 13: the Cinematic view is not to be had in this browser (WebGPU with a real graphics card; ${why || 'no reason given'})`);
+				return null;
+			},
+			async (page) => (await cinematicMode(page)) === 'on'
+		);
+		await gpu.close().catch(() => {});
+	}
+	if (only('14')) {
+		const covered = (/** @type {any} */ page) => page.evaluate(() => window.__tp.test.v1.pipViews.pipViewsDebug().mainCovered === true);
+		await lineEnds(
+			'14',
+			browser,
+			async (page) => {
+				await page.evaluate(async () => {
+					const s = window.__tp.test.v1;
+					// no small view over the window either: nothing draws the scene
+					s.viewportPip.viewportPipClosed.set(true);
+					s.flowGraphClose.set(false);
+					await new Promise((r) => setTimeout(r, 700));
+					s.bottomDock.activateDock('flow');
+					await new Promise((r) => setTimeout(r, 900));
+					s.focusMode.maximizeDockTab('flow');
+				});
+				await h.eventually(() => covered(page), (v) => v === true, '14.0 (premise) the Flow window is maximized and the view under it is not drawn', 20000);
+				return 'the Flow window maximized';
+			},
+			covered
+		);
 	}
 
 	await h.finish(browser);

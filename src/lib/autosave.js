@@ -3,7 +3,7 @@ import { parseCheckedObject, embeddedOnlyManager } from './loadGuard.js';
 import { groupUuidsOf, regroup } from './groupRestore.js';
 import { rejoinOutcome } from './rejoin'; // fix-agenttest 6
 import { get, writable } from 'svelte/store';
-import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { loadGltfWriter, newGltfExporter, gltfWriterReady } from './gltfWriter.js'; // fetched with the first change
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { objectsGroup, globalCamera, globalScene, orbitControls, pokeScene, beginSceneBatch, endSceneBatch } from '../stores/sceneStore';
 import { adoptLoadedDrafts } from './objectPermissions'; // 80a migration
@@ -351,6 +351,7 @@ function exportScene() {
 		};
 		const group = get(objectsGroup);
 		if (!group || group.children.length === 0) return resolve(null);
+		if (!gltfWriterReady()) return resolve(null); // its file could not be fetched: said as a failed export, tried again with the next save
 		// snapshots must store animation BASE poses, not the current swing (88)
 		const restore = parkAnimatedAtBase();
 		const atStart = parkForSave(); // while physics runs: where things started from, copied out below
@@ -398,7 +399,7 @@ function exportScene() {
 		// 46: KTX2 twins are kept across a reload (KHR_texture_basisu beside the plain image)
 		// fix-agenttest 1: lights ride the `lights` sidecar instead (lightSnapshot.js)
 		// scratch `__` keys never reach the file (userDataKeys.js); the uuid plugin goes after it
-		const exporter = withLooks(withUuidExtras(withoutScratchUserData(withoutPunctualLights(withTwins(withOwnMeshes(new GLTFExporter(), looks)))), view), looks);
+		const exporter = withLooks(withUuidExtras(withoutScratchUserData(withoutPunctualLights(withTwins(withOwnMeshes(newGltfExporter(), looks)))), view), looks);
 		exporter.parse(
 			view,
 			(result) => {
@@ -523,6 +524,8 @@ function sayLeftOut(names) {
 }
 
 async function writeSnapshot() {
+	// before anything is read or parked, so what is written is the scene of one moment
+	if (!gltfWriterReady()) await loadGltfWriter();
 	// the store reads the root the renderer draws, before anything is counted or exported: a store
 	// left on an emptier root would export nothing while the scene shows objects (the scene-file
 	// save does the same). First, so the change it signals is one this write covers.
@@ -774,6 +777,7 @@ function noteChange() {
 	const now = Date.now();
 	if (now < stampQuietUntil) return;
 	lastChangeAt = now;
+	void loadGltfWriter(); // ahead of the write: one that starts as the page closes has no time for a fetch
 	writeChangeStamp(now, false);
 }
 

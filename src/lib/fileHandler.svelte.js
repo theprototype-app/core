@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { showChoice } from './confirmDialog.js';
 import { containerType } from './download/containerType.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { loadGltfWriter, newGltfExporter } from './gltfWriter.js'; // the writer loads with the first export
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 // static like its sibling loaders: a lazy import of a three ADDON makes vite
 // re-optimize deps on first use, which reloads the dev page mid-import (17-D2)
@@ -239,8 +239,12 @@ const withVariants = (exporter) => (variantsChunk ? variantsChunk.withVariants(e
  *   in the scene. */
 function exportGltf(format, input, opts = {}) {
 	const roots = (Array.isArray(input) ? input : [input]).filter(Boolean);
-	void loadLookExport()
-		.then(() => (opts.bakeLooks === false ? new Map() : lookPatchFor(roots)))
+	void Promise.all([loadGltfWriter(), loadLookExport()])
+		.then(([writer]) => {
+			if (writer) return opts.bakeLooks === false ? new Map() : lookPatchFor(roots);
+			showToast('The export could not start. Check your connection, reload the app and try again.');
+			return null;
+		})
 		.then((lookPatch) => lookPatch && exportGltfNow(format, input, { ...opts, lookPatch }));
 }
 
@@ -303,7 +307,7 @@ function exportGltfNow(format, input, opts = {}) {
 	const parseOptions = { onlyVisible: false }; // the writer leaves hidden objects out unless told otherwise
 	if (animations) parseOptions.animations = animations;
 	// 72 LK4: look animation + camera markers (KHR_animation_pointer)
-	const exporter = withVariants(withLookAnimation(withoutScratchUserData(withParkedDrawings(withLeanFile(withHiddenNodes(withOwnMeshes(new GLTFExporter()))))), roots, carriesOrigin ? /** @type {any[]} */ (payload) : roots)); // 102b-embed row 16: + KHR_materials_variants
+	const exporter = withVariants(withLookAnimation(withoutScratchUserData(withParkedDrawings(withLeanFile(withHiddenNodes(withOwnMeshes(newGltfExporter()))))), roots, carriesOrigin ? /** @type {any[]} */ (payload) : roots)); // 102b-embed row 16: + KHR_materials_variants
 	exporter.parse(
 		payload,
 		function (result) {
@@ -369,7 +373,7 @@ function exportGltfNow(format, input, opts = {}) {
  * @returns {Promise<ArrayBuffer|null>}
  */
 export function gltfBytesFor(roots, opts = {}) {
-	return loadLookExport().then(() => gltfBytesNow(roots, opts));
+	return Promise.all([loadGltfWriter(), loadLookExport()]).then(([writer]) => (writer ? gltfBytesNow(roots, opts) : null));
 }
 /** @param {any} roots @param {any} [opts] @returns {Promise<ArrayBuffer|null>} */
 function gltfBytesNow(roots, opts = {}) {
@@ -400,7 +404,7 @@ function gltfBytesNow(roots, opts = {}) {
 	return new Promise((resolve) => {
 		try {
 			// 46: KTX2 twins ride along (KHR_texture_basisu beside the plain image)
-			const exporter = withVariants(withoutScratchUserData(withTwins(withParkedDrawings(withLeanFile(withHiddenNodes(withOwnMeshes(new GLTFExporter()))))))); // 102b-embed row 16: + KHR_materials_variants
+			const exporter = withVariants(withoutScratchUserData(withTwins(withParkedDrawings(withLeanFile(withHiddenNodes(withOwnMeshes(newGltfExporter()))))))); // 102b-embed row 16: + KHR_materials_variants
 			// 72 LK4: look animation + camera markers. The Quest preset's optimizer rewrites the file and
 			// cannot keep pointer channels, so it opts out and says so.
 			if (opts.lookAnimation !== false) withLookAnimation(exporter, list, /** @type {any[]} */ (payload));

@@ -132,7 +132,7 @@ function writeMist(entry, data, time, camera) {
 		const down = Math.abs(dir.y);
 		const w = f.wide / 2, h = (f.tall + (f.wide - f.tall) * smooth(0.05, 0.9, down)) / 2;
 		// flying through: it opens before it fills the view
-		const alpha = f.alpha * smooth(0.5, 2.6, far / f.wide);
+		const alpha = f.alpha * smooth(0.8, 3.2, far / f.wide);
 		mistLight(here, [dir.x, dir.y, dir.z], rgb);
 		const flip = f.flip ? -1 : 1;
 		const sun = here.sun?.dir, sx = sun ? right.x * sun[0] + right.y * sun[1] + right.z * sun[2] : 0, sy = sun ? up.x * sun[0] + up.y * sun[1] + up.z * sun[2] : 0;

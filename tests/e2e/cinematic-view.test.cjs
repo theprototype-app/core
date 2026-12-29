@@ -405,7 +405,11 @@ h.run(async () => {
 	await page.waitForTimeout(800);
 	h.check((await page.$('#cinematic-switch')) === null, '   in Play the switch hides');
 	h.check((await mode(page)) === 'on' && (await drawnShare(page)) > 0.02, '   and the view keeps drawing');
-	await page.evaluate(() => window.__tp.test.v1.isLocked.set(false));
+	await page.evaluate(() => {
+		window.__tp.test.v1.isLocked.set(false);
+		if (document.pointerLockElement) document.exitPointerLock(); // as the app's exitPlay() does: a mouse still held by the canvas presses nothing below
+	});
+	await page.waitForFunction(() => !document.pointerLockElement, null, { timeout: 10000 });
 	await page.waitForSelector('#cinematic-toggle', { timeout: 10000 });
 
 	// autosave writes a snapshot while the WebGL context is released

@@ -105,6 +105,23 @@ describe('createFlowWater', () => {
 		expect(skyFor(new THREE.Scene())).toBe(null);
 		w.dispose();
 	});
+	it('a box of the scene that stands in the river gets foam round it, once; one on the bank does not', () => {
+		const run = (x) => {
+			const scene = new THREE.Scene(), w = createFlowWater({ look: 'natural', width: 12, foam: 0.6, points: [[0, 0, 0], [0, -0.5, -80]] });
+			const box = new THREE.Mesh(new THREE.BoxGeometry(3, 3, 3));
+			box.position.set(x, 0.4, -40);
+			box.updateMatrixWorld(true);
+			scene.add(box, w.group);
+			for (let i = 0; i < 90; i++) w.tick(i / 60);
+			return w.group.children.filter((c) => c.name === 'Flow collars (visual)');
+		};
+		const [ring] = run(1);
+		ring.geometry.computeBoundingBox();
+		const mid = ring.geometry.boundingBox.getCenter(new THREE.Vector3());
+		expect(Math.abs(mid.x - 1)).toBeLessThan(1);
+		expect(Math.abs(mid.z + 40)).toBeLessThan(2.5);
+		expect(run(20).length).toBe(0);
+	});
 	it('dispose leaves no material, texture or geometry behind', () => {
 		const w = createFlowWater(river);
 		let gone = 0;

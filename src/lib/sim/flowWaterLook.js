@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { normalizeFlowPath } from './flowPathCore.js';
 import { mistLight, readAirLight } from '../air/airCore.js';
-import { waterRows, layerGrid, wetGrid, bankStones, sprayFeet, sprayPuff, foamPixels, ripplePixels, lipBoulders, rnd, TILE_TIME } from './flowWaterCore.js';
+import { waterRows, layerGrid, wetGrid, bankStones, collars, standing, edgeSpray, sprayFeet, sprayPuff, foamPixels, ripplePixels, lipBoulders, rnd, TILE_TIME } from './flowWaterCore.js';
 
 // The natural look of a Flow path (LAZY: flowPaths.js loads it when a river with look "natural" is
 // on screen). Layers over the path (the water, lace of foam, strands and a veil in the falls) and a spray
@@ -214,10 +214,11 @@ const right = new THREE.Vector3(), up = new THREE.Vector3(), turned = new THREE.
 /**
  * Every cloud of one river as ONE mesh: a square per puff, turned to the camera here (so it is one draw, and
  * the Cinematic view can draw the same buffers in its effects pass: cinematic/fxCover.js, kind "spray").
- * @param {any[]} feet @param {number} each puffs per fall @param {any} map
+ * @param {any[]} feet @param {number} each puffs per fall @param {any[]} edges the small ones, a few puffs each @param {any} map
  */
-function makeSpray(feet, each, map) {
-	const n = feet.length * each;
+function makeSpray(feet, each, edges, map) {
+	const of = [...feet.flatMap((f) => Array(each).fill(f)), ...edges.flatMap((f) => Array(Math.ceil(each / 5)).fill(f))];
+	const n = of.length;
 	if (!n) return null;
 	const position = new THREE.BufferAttribute(new Float32Array(n * 12), 3).setUsage(THREE.DynamicDrawUsage);
 	const color = new THREE.BufferAttribute(new Float32Array(n * 16).fill(1), 4).setUsage(THREE.DynamicDrawUsage);
@@ -271,12 +272,14 @@ function makeSpray(feet, each, map) {
 			right.set(1, 0, 0).applyQuaternion(turned);
 			up.set(0, 1, 0).applyQuaternion(turned);
 			for (let k = 0; k < n; k++) {
-				const q = sprayPuff(feet[Math.floor(k / each)], k, time, amount);
+				const q = sprayPuff(of[k], k, time, amount), foot = of[k].p[1];
 				const c = (Math.cos(q.turn) * q.size) / 2, s = (Math.sin(q.turn) * q.size) / 2;
 				CORNERS.forEach(([x, y], j) => {
 					const a = x * c - y * s, b = x * s + y * c;
-					position.setXYZ(k * 4 + j, q.p[0] + right.x * a + up.x * b, q.p[1] + right.y * a + up.y * b, q.p[2] + right.z * a + up.z * b);
-					color.setXYZW(k * 4 + j, lit[0], lit[1], lit[2], q.alpha);
+					const high = q.p[1] + right.y * a + up.y * b;
+					position.setXYZ(k * 4 + j, q.p[0] + right.x * a + up.x * b, high, q.p[2] + right.z * a + up.z * b);
+					// thin where it reaches into the ground: no hard line where the two meet
+					color.setXYZW(k * 4 + j, lit[0], lit[1], lit[2], q.alpha * Math.min(1, Math.max(0, 0.7 + (high - foot) / (q.size * 0.4))));
 				});
 			}
 			position.needsUpdate = color.needsUpdate = true;
@@ -327,9 +330,11 @@ export function createFlowWater(record, opts = {}) {
 	const sheet = water.clone();
 	sheet.depthWrite = false;
 	sheet.specularIntensity *= 0.35;
+	sheet.envMapIntensity = 0.4; // clear green water bends over the edge, it does not mirror the pale sky
 	add('sheet', sheet, ripple, 8);
 	const over = (/** @type {number} */ n) => ({ ...common, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -n, polygonOffsetUnits: -n });
-	add('foam', new THREE.MeshStandardMaterial({ ...over(2), color: '#fff4e4', roughness: 1, map: foam, emissive: '#ffeed8', emissiveMap: foam, emissiveIntensity: 0.2 }), foam, 9);
+	const white = new THREE.MeshStandardMaterial({ ...over(2), color: '#fff4e4', roughness: 1, map: foam, emissive: '#ffeed8', emissiveMap: foam, emissiveIntensity: 0.2 });
+	add('foam', white, foam, 9);
 	// a little light of its own: a real fall is lit through, never black on the shadow side
 	/** @param {number} n @param {any} map */
 	const strands = (n, map) => new THREE.MeshStandardMaterial({ ...over(n), roughness: 0.95, map, emissive: '#dfeaf2', emissiveMap: map, emissiveIntensity: 0.38 });
@@ -347,11 +352,66 @@ export function createFlowWater(record, opts = {}) {
 		group.add(mesh);
 	}
 
-	const spray = spec.spray > 0 ? makeSpray(sprayFeet(rows, spec.width), puffCount(spec.spray, !!opts.light), pics.puff) : null;
+	const spray = spec.spray > 0 ? makeSpray(sprayFeet(rows, spec.width), puffCount(spec.spray, !!opts.light), edgeSpray(rows, spec.width), pics.puff) : null;
 	if (spray) {
 		trash.push(spray.mesh.geometry, spray.mesh.material);
 		group.add(spray.mesh);
 	}
+
+	/** what of the scene stands in the water, looked for once, in small pieces: a rock then has a waterline too @type {Generator<void, void> | null} */
+	let search = spec.width >= 5 && spec.foam > 0 ? lookFor() : null;
+	function* lookFor() {
+		const found = standing(rows, spec.width), v = new THREE.Vector3(), to = new THREE.Matrix4(), back = new THREE.Matrix4();
+		/** @type {any[]} */
+		const meshes = [];
+		/** @param {any} o */
+		const gather = (o) => {
+			if (o.userData?.__fluidVisual || o.visible === false) return;
+			if (o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh && !o.userData?.flowPath && o.geometry?.getAttribute?.('position')) meshes.push(o);
+			o.children.forEach(gather);
+		};
+		group.parent.children.forEach(gather);
+		let left = 3e6;
+		for (const o of meshes) {
+			if (!o.parent) continue; // deleted meanwhile
+			const p = o.geometry.getAttribute('position');
+			if ((left -= p.count) < 0) return;
+			to.multiplyMatrices(back.copy(group.matrixWorld).invert(), o.matrixWorld);
+			// a plain box has corners only, metres apart: walk along its edges too
+			if (p.count < 3000) {
+				const ix = o.geometry.index, n = ix ? ix.count : p.count, a = new THREE.Vector3(), b = new THREE.Vector3();
+				for (let i = 0; i < n; i++) {
+					const j = i % 3 === 2 ? i - 2 : i + 1;
+					if (j >= n) break;
+					a.fromBufferAttribute(p, ix ? ix.getX(i) : i).applyMatrix4(to);
+					b.fromBufferAttribute(p, ix ? ix.getX(j) : j).applyMatrix4(to);
+					const steps = Math.min(40, Math.ceil(a.distanceTo(b) / 0.8));
+					for (let q = 1; q < steps; q++) {
+						v.lerpVectors(a, b, q / steps);
+						found.add(v.x, v.y, v.z);
+					}
+					if (i % 256 === 255) yield;
+				}
+			}
+			for (let i = 0; i < p.count; i++) {
+				v.fromBufferAttribute(p, i).applyMatrix4(to);
+				found.add(v.x, v.y, v.z);
+				if (i % 4096 === 4095) yield;
+			}
+			yield;
+		}
+		const stand = found.found();
+		if (!stand.length) return;
+		const g = collars(rows, spec.width, stand, spec.foam), geometry = new THREE.BufferGeometry();
+		geometry.setAttribute('position', new THREE.BufferAttribute(g.position, 3));
+		geometry.setAttribute('uv', new THREE.BufferAttribute(g.uv, 2));
+		geometry.setAttribute('color', new THREE.BufferAttribute(g.color, 4));
+		geometry.setIndex(g.index);
+		geometry.computeVertexNormals();
+		trash.push(geometry);
+		group.add(visual(new THREE.Mesh(geometry, white), 'collars', 9));
+	}
+	let ticks = 0;
 
 	return {
 		group,
@@ -359,6 +419,12 @@ export function createFlowWater(record, opts = {}) {
 		tick(time, camera) {
 			// v runs against the way of the water, so the picture moves down the river; only the part under
 			// one picture is kept: a big number would lose its fine steps on a phone
+			// after a second, when the scene is there: at most 2 ms a frame
+			if (search && group.parent && ++ticks > 60) {
+				const until = performance.now() + 2;
+				do if (search.next().done) search = null;
+				while (search && performance.now() < until);
+			}
 			for (const s of scrolls) s.map.offset.y = (time / s.period) % 1;
 			if (group.parent && Math.abs(time - skyAt) > 1) {
 				skyAt = time;

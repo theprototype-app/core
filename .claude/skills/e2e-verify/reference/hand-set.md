@@ -12,7 +12,7 @@ The list is `hand` in `tests/e2e/battery.json` (those suites carry `[hand]` in `
 | 1   | import a file           | `import-file`             | 41  | optional               | 36     |
 | 2   | the Import button       | `import-button`           | 10  | gating                 | 4      |
 | 3   | drop into the Explorer  | `explorer-drop`           | 57  | optional               | 11     |
-| 4   | object sync, two peers  | `object-sync`             | 37  | excluded               | 12     |
+| 4   | object sync, two peers  | `object-sync`             | 37  | gating                 | 12     |
 | 5   | late joiner             | `late-joiner-floor`       | 39  | gating (tier 1)        | 7      |
 | 6   | autosave restore        | `autosave-restore-latest` | 64  | gating                 | 18     |
 | 7   | undo                    | `undo`                    | 47  | optional (also tier 1) | 23     |

@@ -5,7 +5,7 @@ import { rejoinOutcome } from './rejoin'; // fix-agenttest 6
 import { get, writable } from 'svelte/store';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { objectsGroup, globalCamera, globalScene, orbitControls, pokeScene, beginSceneBatch, endSceneBatch } from '../stores/sceneStore';
+import { objectsGroup, globalCamera, globalScene, orbitControls, isLocked, pokeScene, beginSceneBatch, endSceneBatch } from '../stores/sceneStore';
 import { adoptLoadedDrafts } from './objectPermissions'; // 80a migration
 import { flowGraphs, restoreGraphs, SCENE_GRAPH } from '../stores/flowStore';
 import { captureGraphs, captureSceneFields, holdsAnyWork, sceneView } from './sceneCapture.js';
@@ -241,7 +241,7 @@ let seenCount = -1;
 let seenLast = '';
 
 /** A scene load just ended: its objects are the scene now, not new ones, and an early save asked
- * for before it is dropped (the load replaced what it was for). The cadence still saves it. */
+ * for before it is dropped (the load replaced what it was for). An opened scene gets a save of its own (startAutosave). */
 function adoptLoadedRoots() {
 	// the pokes a load leaves behind as it settles are the load, not a change
 	stampQuietUntil = Date.now() + 1000;
@@ -1493,10 +1493,20 @@ export function startAutosave() {
 	started = true;
 	savedRoots = rootUuids(); // what the page booted with is not new
 	{
-		let wasLoading = false;
+		/** @type {any} */
+		let was = null;
 		sceneLoad.subscribe((job) => {
-			if (wasLoading && !job) adoptLoadedRoots();
-			wasLoading = !!job;
+			if (was && !job) {
+				adoptLoadedRoots();
+				// OPENED, NOT YET SAVED: the copy on disk is of the scene before it, and a reload in the first 30 s brought
+				// back nothing. The one save the cadence would make anyway comes early. Not after a restore (its copy is on disk
+				// already) and not in Play (a level hop: the cadence saves it)
+				if (dirty && was.verb !== 'Restoring' && get(isLocked) !== true) {
+					soonAt = Date.now() + NEW_OBJECT_SAVE_MS;
+					schedule();
+				}
+			}
+			was = job;
 		});
 	}
 	// 61 G3: a "Test with players" bot keeps no autosave — Stop must leave no save behind (its idb is memory)

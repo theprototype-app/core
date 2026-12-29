@@ -169,6 +169,17 @@ describe('the first wetting', () => {
 			expect(asked.length).toBe(1);
 			expect(isWet(other)).toBe(true);
 		});
+		it('a batch that is only shown inside a picture is drawn all the same', () => {
+			const [used, idle] = [3, 0].map((count) => {
+				const o = add(new THREE.MeshStandardMaterial(), (g, m) => new THREE.InstancedMesh(g, m, 8));
+				Object.assign(o, { visible: false, count });
+				o.userData.local = true;
+				return o;
+			});
+			scan();
+			expect(asked.map((a) => a.o)).toEqual([used]);
+			expect([used, idle].map(isWet)).toEqual([false, true]);
+		});
 		it('what is wet stays wet when the shadow tier changes', async () => {
 			setShadowTierOverride('pc');
 			const seen = add(new THREE.MeshStandardMaterial());

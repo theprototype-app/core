@@ -256,6 +256,9 @@ function writeZones() {
 	return list.some(({ z }) => z.strength > 0);
 }
 
+/** the batches kitInstancing.js draws copies with: hidden between pictures, shown inside each one @param {any} o */
+const drawnInPass = (o) => o.isInstancedMesh && o.userData.local && o.count > 0;
+
 /** @param {boolean} everything rain or a wetting zone: all of the scene; else only the objects wet on their own */
 function scan(everything) {
 	stats.scans++;
@@ -273,6 +276,7 @@ function scan(everything) {
 	slotsTaken = scene.environment ? 1 : 0;
 	scene.traverseVisible((/** @type {any} */ o) => {
 		if (o.isMesh && (everything || own.has(o))) shown.push(o);
+		if (everything) for (const c of o.children) if (!c.visible && drawnInPass(c)) shown.push(c);
 		if (o.isLight && o.castShadow) slotsTaken++;
 		if (o.isSpotLight && o.map) slotsTaken++;
 		if (o.isRectAreaLight) slotsTaken += 2;

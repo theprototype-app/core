@@ -2161,9 +2161,11 @@ async function fetchAnimRef(ref) {
  * restore on EVERY peer at once, so pushing would broadcast the same raw bytes N ways.
  * 36 F20: `live` — false once the scene load running this restore was superseded; the
  * loop stops and a rig still parsing is not added (it would land in the newer scene).
- * @param {any[]} entries @param {boolean} [replicate] @param {() => boolean} [live]
+ * `kept` (a restore inside a linked session): a WHOLE model the session already holds stays and is listed here;
+ * a still shape standing in for it, or a model whose file is still being read, is replaced as always.
+ * @param {any[]} entries @param {boolean} [replicate] @param {() => boolean} [live] @param {string[]} [kept]
  */
-export async function animatedImportsRestore(entries, replicate = true, live = () => true) {
+export async function animatedImportsRestore(entries, replicate = true, live = () => true, kept) {
 	if (!entries?.length) return 0;
 	const group = get(objectsGroup);
 	/** @type {any} */
@@ -2173,6 +2175,10 @@ export async function animatedImportsRestore(entries, replicate = true, live = (
 		if (!live()) break;
 		if (!entry?.bytes && !entry?.animRef?.path) continue;
 		const stale = group?.getObjectByProperty('uuid', entry.uuid);
+		if (stale && kept && fileBytes.has(entry.uuid) && !arriving.has(entry.uuid)) {
+			kept.push(entry.uuid);
+			continue;
+		}
 		if (stale) stale.parent?.remove(stale);
 		try {
 			/** @type {ArrayBuffer} */
@@ -2220,10 +2226,10 @@ export async function animatedImportsRestore(entries, replicate = true, live = (
 			const root = get(objectsGroup)?.getObjectByProperty('uuid', entry.uuid);
 			if (root && replicate && peer) sendAnimatedImport(peer, root); // peers reparse the same file
 			if (root) restored++;
-			const kept = root && stale ? guestsOfTwin(stale, root, new Set(entries.map((e) => e?.uuid))) : [];
-			if (kept.length && replicate && peer) {
+			const guests = root && stale ? guestsOfTwin(stale, root, new Set(entries.map((e) => e?.uuid))) : [];
+			if (guests.length && replicate && peer) {
 				const { sendCreated } = await import('./geometries.svelte');
-				for (const uuid of kept) sendCreated(uuid);
+				for (const uuid of guests) sendCreated(uuid);
 			}
 		} catch (error) {
 			console.log('animated import restore failed', error);

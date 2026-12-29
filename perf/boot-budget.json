@@ -460,6 +460,12 @@
 		},
 		{
 			"date": "2026-12-29",
+			"lane": "restore-keeps-room (2.10.2)",
+			"play": "1710.2 KB measured, +0.3 KB over the base (1750930 -> 1751220 bytes), +0.2 KB over the line, inside the 2.10.2 line of 1714.0 KB (set once by #1544)",
+			"note": "a restore in a session no longer rolls models and keys back: the restore keeps what the session holds (models, animation keys, multi-material meshes) and the page's first write leaves an own version kept aside alone. The checks sit in the restore and save path of every page; the message and its compare load on demand."
+		},
+		{
+			"date": "2026-12-29",
 			"lane": "loading-screen",
 			"play": "1710.6 KB measured, +0.7 KB over the base (1709.9 -> 1710.6; 1711.7 before the markup left the script) inside the 2.10.2 line of 1714.0 KB (set once by #1544)",
 			"note": "the loading screen: only the hold (no sound, no HUD, no game logic until the start) and the scene file's byte count are on the play boot path; what counts and draws the screen is its own part (one file, 3.5 KB raw) and the markup + CSS are in the page itself ONLY: the page build writes them (play/loadShell.js), the script carries no copy (-1.1 KB).",

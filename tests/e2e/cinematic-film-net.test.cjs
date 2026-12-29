@@ -208,7 +208,8 @@ const BLUE = 0x1848d0;
 /** a page in the Cinematic view with the same scene every time: a blue ball around a red box (red in a film = swapped colours)
  * @param {any} browser @param {string} name @param {{empty?: boolean, gpu?: boolean}} on */
 async function open(browser, name, on) {
-	const { page } = await h.setupPage(browser, name, { context: { viewport: { width: 900, height: 640 } }, storage: { debugCinematicSoftware: '1', 'moment:lastSeconds': '1' }, init: [fault, on] });
+	// reflections and global light off unless E2E_CINEMATIC_FULL_LIGHT=1: slot Chromium (PC d3d11) cannot build them and turns Cinematic off with its plain reason (as cinematic-shadows); the installed-Chrome Cinematic pass runs with full light
+	const { page } = await h.setupPage(browser, name, { context: { viewport: { width: 900, height: 640 } }, storage: { debugCinematicSoftware: '1', 'moment:lastSeconds': '1', ...(process.env.E2E_CINEMATIC_FULL_LIGHT ? {} : { cinematicView: JSON.stringify({ reflections: 'off', globalLight: 'off' }) }) }, init: [fault, on] });
 	await page.evaluate(
 		async ({ RED, BLUE }) => {
 			const S = /** @type {any} */ (window).__tp.test.v1;

@@ -30,7 +30,9 @@ const IGNORE = [
 	/^Script error\.?$/i,
 	/The play\(\) request was interrupted/i,
 	/The operation was aborted/i,
-	/^AbortError\b/i
+	/^AbortError\b/i,
+	// a press whose pointer is already gone: the throw must stay (OrbitControls must not remember that pointer)
+	/setPointerCapture.*(No active pointer|Invalid pointer id)/i
 ];
 
 /** `true` when the message is noise we never report @param {string} message */

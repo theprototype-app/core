@@ -268,12 +268,13 @@ export function lieOn(rows, width, topAt) {
 		r.over = over;
 	});
 	// where it now goes down over a ledge or the bank it is a small white cascade, no smooth green ribbon
-	let white = 0;
+	let white = 0, step = 0;
 	for (let i = 1; changed && i <= last; i++) {
 		const r = rows[i], ds = Math.max(0.01, r.s - rows[i - 1].s), down = (rows[i - 1].p[1] - r.p[1]) / ds;
-		white = Math.max(white * Math.exp(-ds / (width * r.wide * 0.8 + 1)), r.fall <= 0.15 ? smoothstep(0.08, 0.35, down) : 0);
+		white = Math.max(white * Math.exp(-ds / (width * r.wide * 0.8 + 1)), r.fall <= 0.15 ? smoothstep(0.12, 0.45, down) : 0);
+		step = Math.max(step * Math.exp(-ds / 1.5), r.fall <= 0.15 ? smoothstep(0.2, 0.5, down) : 0); // the ledge itself, not the river below it
 		r.foam = Math.max(r.foam, white);
-		r.step = r.fall <= 0.15 ? white : 0;
+		r.step = r.fall <= 0.15 ? step : 0;
 	}
 	return changed;
 }

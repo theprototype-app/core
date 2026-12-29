@@ -185,8 +185,8 @@ function stonesOf(rows, width, grain) {
 			for (let k = 0; k < ball.index.length; k += 3) index.push(first + ball.index[k], first + ball.index[k + 2], first + ball.index[k + 1]);
 		}
 	};
-	lay(lipBoulders(rows, width), 7);
-	lay(bankStones(rows, width), 3);
+	lay(lipBoulders(rows, width), 4);
+	lay(bankStones(rows, width), 2);
 	if (!index.length) return null;
 	const geometry = new THREE.BufferGeometry();
 	geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(position), 3));

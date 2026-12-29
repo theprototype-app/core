@@ -198,7 +198,7 @@ function drawn(r, width) {
  * @param {WaterRow[]} rows @param {number} width @param {RiverStone[]} stones @param {number} foam 0..1
  */
 export function collars(rows, width, stones, foam) {
-	const AROUND = 28, RINGS = [[0.7, 0.9, 0], [0.96, 1, 0.1], [1, 0.6, 0.38], [1, 0.25, 0.7], [1.02, 0, 1.05]]; // share of the stone, white, metres more
+	const AROUND = 20, RINGS = [[0.8, 0.95, 0], [0.98, 1, 0.12], [1, 0.5, 0.48], [1.02, 0, 1.05]]; // share of the stone, white, metres more
 	const half = width / 2;
 	/** @type {number[]} */ const position = [];
 	/** @type {number[]} */ const uv = [];
@@ -208,7 +208,7 @@ export function collars(rows, width, stones, foam) {
 		const first = position.length / 3, wide = Math.min(0.9, 0.3 + k.size[0] * 0.4);
 		RINGS.forEach(([share, white, more], j) => {
 			for (let i = 0; i <= AROUND; i++) {
-				const w = (i / AROUND) * Math.PI * 2, tail = Math.max(0, Math.cos(w)) ** 4 * (j / 4) ** 1.5 * Math.min(2.6, k.size[0] * 1.5);
+				const w = (i / AROUND) * Math.PI * 2, tail = Math.max(0, Math.cos(w)) ** 4 * (j / 3) ** 1.5 * Math.min(2.6, k.size[0] * 1.5);
 				const rough = 1 + 0.16 * Math.sin(w * 3 + n) + 0.12 * Math.sin(w * 7 + n * 2.3) + 0.08 * Math.sin(w * 13 + n);
 				const x = Math.sin(w) * (k.size[0] * share + more * wide * rough), z = Math.cos(w) * (k.size[2] * share + more * wide * rough) + tail;
 				const c = rowAt(rows, k.s + z), r = rows[c], b = rows[Math.max(0, c - 1)], off = k.off + x;

@@ -96,7 +96,95 @@ h.run(async () => {
 	h.check(wetRow.painted.length === 2 && wetRow.painted.every((x, i) => x.red > 1.8 && x.light < dryRow.painted[i].light), `wet they keep it, darker (${JSON.stringify(wetRow.painted)})`);
 	const faults = await page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug().errors);
 	h.check(faults.length === 0, `no error (${JSON.stringify(faults).slice(0, 400)})`);
+	await page.close();
 
+	// a phone grows two: the third long-haired person is not bald, and a head that gains or loses its strands is bald in no picture between
+	const phone = (await h.setupPage(browser, 'B', { context: { viewport: { width: 760, height: 420 } }, storage: { debugCinematicSoftware: '1' } })).page;
+	await phone.evaluate(() => {
+		const s = window.__tp.test.v1;
+		const read = (st) => {
+			let v;
+			st.subscribe((x) => (v = x))();
+			return v;
+		};
+		s.environment.setShadowTierOverride('phone');
+		s.cinematicState.setCinematicQuality('basic');
+		window.__row = [];
+		for (let i = 0; i < 3; i++) {
+			s.commandsHandler.sceneCommand('/create sphere');
+			const o = read(s.selectedObject);
+			o.position.set(i * 2.4 - 2.4, 20, 0);
+			o.rotation.y = Math.PI;
+			o.material.color.set('#c8b090');
+			o.updateMatrixWorld(true);
+			s.hairActions.setObjectHair(o.uuid, { style: 'long', color: '#c02010' });
+			window.__row.push(o.uuid);
+		}
+		s.selectedObjects?.set?.([]);
+		s.selectedObject?.set?.(null);
+		const cam = read(s.globalCamera), controls = read(s.orbitControls ?? { subscribe: (f) => (f(null), () => {}) });
+		cam.position.set(0, 21, 7);
+		controls?.target?.set(0, 20, 0);
+		cam.lookAt(0, 20, 0);
+		controls?.update?.();
+		cam.updateMatrixWorld(true);
+	});
+	await h.eventually(() => strands(phone), (x) => x.length === 2, 'premise: a phone grows strands on two of the three heads', 40000);
+	await phone.evaluate(() => void window.__tp.test.v1.cinematicState.setCinematic(true));
+	await h.eventually(() => phone.evaluate(() => {
+		let s;
+		window.__tp.test.v1.cinematicState.cinematicState.subscribe((v) => (s = v))();
+		return s.mode;
+	}), (m) => m === 'on', 'premise: the view came on there', 90000);
+	await phone.waitForTimeout(3000);
+	/** pictures of the view while something happens, one after the other: how red each head is in each of them (null: not in the scene to see) */
+	const film = (what) => phone.evaluate(async (what) => {
+		const { THREE, ...s } = window.__tp.test.v1;
+		let cam, group;
+		s.globalCamera.subscribe((v) => (cam = v))();
+		s.objectsGroup.subscribe((v) => (group = v))();
+		const canvas = (await s.cinematicState.cinematicView()).cinematicLiveForTest().canvas;
+		const grown = () => window.__row.map((u) => s.hairRuntime.strandsDebug().some((e) => e.uuid === u && e.strands > 0));
+		const heads = window.__row.map((u) => group.getObjectByProperty('uuid', u));
+		const was = grown(), shots = [];
+		if (what === 'hide') heads[was.indexOf(true)].visible = false;
+		if (what === 'show') for (const o of heads) o.visible = true;
+		if (what === 'swap') heads[was.indexOf(false)].scale.setScalar(1.7);
+		for (const o of heads) o.updateMatrixWorld(true);
+		await new Promise((r) => requestAnimationFrame(r));
+		for (const t0 = performance.now(); shots.length < 12 || performance.now() - t0 < 5000; ) {
+			await new Promise((r) => requestAnimationFrame(r));
+			shots.push(canvas.toDataURL('image/jpeg', 0.95));
+			if (shots.length > 40) await new Promise((r) => setTimeout(r, 80));
+		}
+		const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }), least = heads.map(() => 99);
+		for (const url of shots) {
+			const img = new Image();
+			img.src = url;
+			await img.decode();
+			[c.width, c.height] = [img.width, img.height];
+			x.drawImage(img, 0, 0);
+			heads.forEach((o, i) => {
+				if (!o.visible) return void (least[i] = null);
+				o.geometry.computeBoundingSphere();
+				const p = o.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0.2, 0.5, 0.84).multiplyScalar(o.geometry.boundingSphere.radius * o.scale.x)).project(cam);
+				const px = x.getImageData(Math.round((p.x * 0.5 + 0.5) * c.width) - 3, Math.round((0.5 - p.y * 0.5) * c.height) - 3, 7, 7).data;
+				let [r, g] = [0, 0];
+				for (let k = 0; k < px.length; k += 4) [r, g] = [r + px[k], g + px[k + 1]];
+				least[i] = Math.min(least[i], +(r / Math.max(g, 1)).toFixed(2));
+			});
+		}
+		return { was, now: grown(), pictures: shots.length, least };
+	}, what);
+	const never = (r) => r.pictures >= 12 && r.least.every((x) => x === null || x > 1.8);
+	const still = await film('nothing');
+	h.check(never(still), `on a phone all three heads have hair (${JSON.stringify(still)})`);
+	const gains = await film('hide');
+	h.check(gains.was.some((x, i) => !x && gains.now[i]) && never(gains), `a head that gains its strands is bald in no picture (${JSON.stringify(gains)})`);
+	const back = await film('show'), loses = await film('swap');
+	h.check(loses.was.some((x, i) => x && !loses.now[i]) && never(back) && never(loses), `nor is one that loses them (${JSON.stringify([back, loses])})`);
+	const faults2 = await phone.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug().errors);
+	h.check(faults2.length === 0, `no error there (${JSON.stringify(faults2).slice(0, 400)})`);
 
 	await h.finish(browser);
 });

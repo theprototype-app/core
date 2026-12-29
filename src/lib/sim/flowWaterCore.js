@@ -422,11 +422,12 @@ function thick(layer, r, x, width) {
 	const s = r.s / Math.max(width, 0.5);
 	if (layer === 'foam') return r.foam + (1 - r.foam) * smoothstep(0.35, 0.75, patchy(s * 0.9, x < 0 ? 0 : 2.6));
 	const m = Math.max(1, width / 2 / NARROW); // a wide fall has more chutes, not broader ones
-	const chute = smoothstep(0.22, 0.68, patchy(x * m * 2.2 + 0.25 * Math.sin(s * m * 0.8), layer === 'veil' ? 4 : 0.6));
+	// 3 to 4 thick ropes with thin veils between them, however wide the fall is; the lumps lie in the same ropes
+	const chute = smoothstep(0.34, 0.66, patchy(x * Math.min(4.6, 2.2 * m) + 0.22 * Math.sin(s * m * 0.5), 0.6 + r.no));
 	const torn = 1 - smoothstep(0.55, 1, Math.abs(x)) * smoothstep(0.3, 0.7, patchy(s * 1.6, x < 0 ? 1 : 3.4));
 	// the lip: clear water bends over it and turns white sooner here, later there, never along one line
 	const lip = Math.min(9, width * 0.12) * patchy(x * m * 5.3, layer === 'veil' ? 2.2 : 5.1);
-	return (1 - 0.72 * r.open * (1 - chute)) * torn * (0.12 + 0.88 * smoothstep(lip * 0.5, lip * 1.3 + 0.2, r.down));
+	return (1 - Math.min(0.86, 0.5 + 0.5 * r.open) * (1 - chute)) * torn * (0.12 + 0.88 * smoothstep(lip * 0.5, lip * 1.3 + 0.2, r.down));
 }
 
 /** never over 1: a float picture does not clamp it and the blend would go negative
@@ -435,8 +436,9 @@ function alphaOf(layer, r, x, spec) {
 	const soft = 1 - smoothstep(0.8, 1, x);
 	// calm water has a real waterline: shallow and clear at the bank, but there up to its last few centimetres
 	if (layer === 'body') return (soft + (1 - smoothstep(0.978, 1, x) - soft) * (1 - r.fall)) * spec.opacity * (1 - (0.35 + 0.35 * r.open) * r.fall); // the rock shows between the strands lower down
-	if (layer === 'falls') return Math.min(1, r.fall * (1 - smoothstep(0.7 - 0.3 * r.open, 1, x)) * (0.6 + 0.8 * spec.foam));
-	if (layer === 'veil') return Math.min(1, r.fall * (1 - smoothstep(0.6 - 0.2 * r.open, 1, x)) * (0.45 + 0.6 * spec.foam) * (1 - 0.25 * r.open));
+	if (layer === 'falls') return Math.min(1, r.fall * (1 - smoothstep(0.7 - 0.3 * r.open, 1, x)) * (0.6 + 0.8 * spec.foam) * (1 - 0.35 * smoothstep(0.45, 0.95, r.open)));
+	// the water comes apart into falling lumps from about mid height
+	if (layer === 'veil') return Math.min(1, r.fall * (1 - smoothstep(0.75 - 0.2 * r.open, 1, x)) * (0.45 + 0.8 * spec.foam) * (0.25 + 0.75 * smoothstep(0.3, 0.8, r.open)));
 	// calm water in the middle is dark and clear: white only where it breaks (r.foam) and along the banks
 	const bank = smoothstep(0.72, 0.92, x) * 0.3;
 	// the thin line of foam the water leaves where it touches the ground
@@ -482,18 +484,30 @@ export const rnd = (n) => {
 export function sprayPuff(f, i, time, amount) {
 	const high = Math.sqrt(f.drop) * 4; // a 200 m fall throws its cloud about 55 m up, a 4 m one about 8
 	// every third puff of a real fall is the splash itself: small, thick, thrown up and gone
-	const burst = i % 3 === 0 && f.drop > 6;
+	const burst = i % 3 === 0 && f.drop > 6, low = i % 3 === 1 && f.drop > 6;
 	const life = burst ? 0.8 + Math.sqrt(high) * (0.22 + 0.16 * rnd(i + 0.3)) : 2.5 + Math.sqrt(high) * (0.8 + 0.5 * rnd(i + 0.3));
 	const at = time / life + rnd(i + 7.7);
 	const turn = Math.floor(at), age = at - turn;
 	const seed = i * 13.7 + (turn % 97) * 3.1;
 	if (burst) {
-		const side = (rnd(seed) - 0.5) * f.width * (1.15 + age * 0.3), out = (rnd(seed + 1) - 0.3) * f.width * 0.12 + age * high * 0.28;
+		// thrown up where a rope lands, now here, now there: some reach a third of the fall, most stay low
+		const kick = 0.35 + 1.15 * rnd(seed + 2) ** 2.2, rope = (Math.floor(rnd(seed + 6) * 4) + 0.5) / 4 - 0.5;
+		const side = (rope * 0.9 + (rnd(seed) - 0.5) * 0.2) * f.width * (1.05 + age * 0.3), out = (rnd(seed + 1) - 0.3) * f.width * 0.12 + age * high * 0.28;
 		return {
-			p: [f.p[0] + f.side[0] * side + f.along[0] * out, f.p[1] + high * (0.2 + 0.4 * rnd(seed + 2)) * 3.2 * age * (1 - 0.72 * age), f.p[2] + f.side[2] * side + f.along[2] * out],
-			size: high * (0.16 + 0.16 * rnd(seed + 5)) * (0.6 + age * 1.5),
+			p: [f.p[0] + f.side[0] * side + f.along[0] * out, f.p[1] + high * 0.42 * kick * 3.2 * age * (1 - 0.72 * age), f.p[2] + f.side[2] * side + f.along[2] * out],
+			size: high * (0.24 + 0.2 * rnd(seed + 5)) * (0.6 + age * 1.5),
 			alpha: amount * smoothstep(0, 0.06, age) * (1 - age),
 			turn: rnd(seed + 3) * Math.PI * 2 + age * (rnd(seed + 4) - 0.5) * 2
+		};
+	}
+	if (low) {
+		// a boiling rim right at the foot: no line is seen where the fall meets the ground
+		const side = (((i / 3) * 0.618) % 1 - 0.5 + (rnd(seed) - 0.5) * 0.15) * f.width * (1.1 + age * 0.4), out = f.width * 0.03 + age * high * 0.22;
+		return {
+			p: [f.p[0] + f.side[0] * side + f.along[0] * out, f.p[1] + high * (0.03 + 0.12 * age), f.p[2] + f.side[2] * side + f.along[2] * out],
+			size: (high * 0.34 + f.width * 0.08) * (0.75 + age * 0.6),
+			alpha: amount * smoothstep(0, 0.2, age) * (1 - age),
+			turn: rnd(seed + 3) * Math.PI * 2 + age * (rnd(seed + 4) - 0.5)
 		};
 	}
 	const across = (rnd(seed) - 0.5) * f.width * (1.1 + age * 2.2); // the cloud rolls out to both sides
@@ -541,8 +555,8 @@ function fbm(x, y, nx, ny, oct, seed) {
 
 /**
  * foam: streaks along the water, broken up fine, torn into islands. falls: strands along v, with gaps and
- * blue-grey shade between them. RGB = shade, A = how much of it is there.
- * @param {'foam'|'falls'} kind @param {number} w @param {number} h @returns {Uint8Array}
+ * blue-grey shade between them. lumps: clumps of falling water, a bright round front below and a torn tail above. RGB = shade, A = how much of it is there.
+ * @param {'foam'|'falls'|'lumps'} kind @param {number} w @param {number} h @returns {Uint8Array}
  */
 export function foamPixels(kind, w, h) {
 	const out = new Uint8Array(w * h * 4);
@@ -554,11 +568,18 @@ export function foamPixels(kind, w, h) {
 				const wx = fbm(x, y, 4, 4, 3, 11) - 0.5, wy = fbm(x, y, 4, 4, 3, 23) - 0.5;
 				// drawn out along the river, broken up fine: a net of cells all over looked like marble
 				// nine cells down and soft sides: with four a fast river drew each one 12 m long, white scratches on the water
-				const big = smoothstep(0.47, 0.56, fbm(x + wx * 0.1, y + wy * 0.14, 23, 7, 4, 31));
+				const big = smoothstep(0.5, 0.58, fbm(x + wx * 0.1, y + wy * 0.14, 23, 7, 4, 31));
 				const small = smoothstep(0.36, 0.56, fbm(x, y, 47, 29, 2, 47));
 				const island = smoothstep(0.3, 0.5, fbm(x, y, 5, 3, 3, 59));
 				a = (0.25 + 0.75 * island) * big * (0.5 + 0.5 * small);
 				shade = 0.92 + 0.08 * big;
+			} else if (kind === 'lumps') {
+				const sway = (fbm(x, y, 4, 3, 2, 131) - 0.5) * 0.08, col = Math.floor((x + sway) * 9 + 9) % 9, mid = (((x + sway) * 9 + 9) % 1) * 2 - 1;
+				// nine columns, each with its lumps at heights of its own
+				const f = (((y * (3 + (col % 3)) + hash(col, 3, 7) - mid * mid * 0.22 + (fbm(x, y, 11, 9, 2, 139) - 0.5) * 0.3) % 1) + 1) % 1, body = smoothstep(0, 0.16, f) * (1 - f) ** 1.2 * (1 - mid * mid * (0.35 + 0.65 * f));
+				const torn = fbm(x + sway, y, 23, 13, 3, 137);
+				a = smoothstep(0.3, 0.62, body * 0.7 + (torn - 0.5) * 1.3 + 0.2);
+				shade = 0.68 + 0.32 * smoothstep(0.3, 0.7, body + torn - 0.4);
 			} else {
 				const sway = (fbm(x, y, 3, 2, 2, 71) - 0.5) * 0.06;
 				const strand = fbm(x + sway, y, 21, 2, 4, 83), clump = fbm(x + sway, y, 5, 2, 4, 97); // two cells high: long chutes, but with one cell a gap ran down the whole fall
@@ -582,7 +603,7 @@ export function ripplePixels(size) {
 	for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
 		// waves twice as long as wide along the river, with fine ripples a quarter of their size on top; sharp crests, round troughs
 		const x = i / size, y = j / size;
-		height[j * size + i] = 0.8 * fbm(x, y, 8, 4, 2, 5) - 0.5 * Math.abs(fbm(x, y, 11, 5, 2, 17) - 0.5) + 0.2 * fbm(x, y, 34, 17, 2, 29);
+		height[j * size + i] = 0.8 * fbm(x, y, 7, 4, 2, 5) - 0.5 * Math.abs(fbm(x, y, 9, 6, 2, 17) - 0.5) + 0.2 * fbm(x, y, 29, 19, 2, 29);
 	}
 	const out = new Uint8Array(size * size * 4);
 	/** @param {number} i @param {number} j */

@@ -10,7 +10,7 @@ import { waterRows, layerGrid, wetGrid, bankStones, sprayFeet, sprayPuff, foamPi
 // the Cinematic view converts them by itself, and Windows has no new program to compile.
 // LOCAL, never saved: it hangs next to the content like the simple surface.
 
-/** @type {{ripple: any, foam: any, falls: any, puff: any} | null} */
+/** @type {{ripple: any, foam: any, falls: any, lumps: any, puff: any} | null} */
 let pictures = null;
 
 /** @param {Uint8Array} data @param {number} size @param {boolean} colour */
@@ -26,14 +26,23 @@ function picture(data, size, colour) {
 	return t;
 }
 
-/** a soft round cloud @param {number} size */
+/** soft lumps, 0..1 @param {number} x @param {number} y @param {number} n cells */
+function lump(x, y, n) {
+	const i = Math.floor(x * n), j = Math.floor(y * n), fx = x * n - i, fy = y * n - j, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+	const at = (/** @type {number} */ a, /** @type {number} */ b) => rnd(a * 7.3 + b * 31.7 + n);
+	return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v;
+}
+
+/** a cloud torn at its edge: a round soft one was seen as a ball @param {number} size */
 function puffPixels(size) {
 	const out = new Uint8Array(size * size * 4).fill(255);
-	const lace = foamPixels('falls', size, size);
+	const lace = foamPixels('foam', size, size);
 	for (let j = 0; j < size; j++)
 		for (let i = 0; i < size; i++) {
 			const r = Math.min(1, Math.hypot(i + 0.5 - size / 2, j + 0.5 - size / 2) / (size / 2)), k = (j * size + i) * 4 + 3;
-			out[k] = 255 * (1 - r) * (1 - r) * (0.75 + (0.25 * lace[k]) / 255);
+			const x = i / size, y = j / size, n = 0.5 * lump(x, y, 4) + 0.3 * lump(x, y, 9) + 0.2 * lump(x, y, 18);
+			const body = Math.min(1, Math.max(0, (1 - r - (n - 0.45) * 0.95) * 1.7)), rim = Math.min(1, (1 - r) * 5);
+			out[k] = 255 * body * body * rim * (0.55 + 0.3 * (1 - n) + (0.15 * lace[k]) / 255);
 		}
 	return out;
 }
@@ -43,7 +52,8 @@ const shared = () =>
 		ripple: picture(ripplePixels(256), 256, false),
 		foam: picture(foamPixels('foam', 256, 256), 256, true),
 		falls: picture(foamPixels('falls', 256, 256), 256, true),
-		puff: picture(puffPixels(64), 64, true)
+		lumps: picture(foamPixels('lumps', 256, 256), 256, true),
+		puff: picture(puffPixels(128), 128, true)
 	});
 
 // Water shows the sky. A scene with a sky image gives it one; with a plain background it had nothing to show and was
@@ -195,7 +205,7 @@ function scrolling(tex) {
 }
 
 /** how many puffs a cloud has: fewer on a phone @param {number} spray @param {boolean} light */
-const puffCount = (spray, light) => Math.round((light ? 14 : 34) * Math.min(1, 0.4 + spray));
+const puffCount = (spray, light) => Math.round((light ? 15 : 42) * Math.min(1, 0.4 + spray));
 
 const right = new THREE.Vector3(), up = new THREE.Vector3(), turned = new THREE.Quaternion(), own = new THREE.Quaternion(), lit = [1, 1, 1];
 
@@ -322,7 +332,7 @@ export function createFlowWater(record, opts = {}) {
 	const strands = (n, map) => new THREE.MeshStandardMaterial({ ...over(n), roughness: 0.95, map, emissive: '#dfeaf2', emissiveMap: map, emissiveIntensity: 0.38 });
 	add('falls', strands(3, falls), falls, 10);
 	if (!opts.light) {
-		const veil = scrolling(pics.falls);
+		const veil = scrolling(pics.lumps);
 		add('veil', strands(4, veil), veil, 10);
 	}
 

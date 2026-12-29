@@ -12,8 +12,8 @@ const h = require('./helpers.cjs');
 const { check } = h;
 
 const SHOTS = process.env.LJL_SHOTS || '';
-const FIRST = 40;
-const MORE = 10;
+const FIRST = 60;
+const MORE = 20;
 
 /** in the page from its first moment: every text the line shows, and whether the full screen was up with it */
 const WATCH = () => {
@@ -51,7 +51,6 @@ const make = (/** @type {any} */ p, /** @type {number} */ n, /** @type {string} 
 h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A');
-	const slowHost = await A.page.context().newCDPSession(A.page);
 	await make(A, FIRST, 'First');
 
 	/** @param {string} name @param {string} query @param {any} context */
@@ -87,24 +86,45 @@ h.run(async () => {
 				return (v ?? []).map((/** @type {any} */ a) => a.peerId);
 			});
 		await h.eventually(asks, (ids) => ids.length > 0, `premise: ${who} asks to join`, 60000);
-		for (const id of await asks()) await A.page.evaluate((i) => window.__tp.test.v1.peerApproval.approvePeer(i), id);
+		for (const id of await asks())
+			await A.page.evaluate((i) => {
+				const s = window.__tp.test.v1;
+				/** @type {any} */ let p;
+				s.peers.subscribe((/** @type {any} */ v) => (p = v))();
+				// A NETWORK, not one machine's burst: this player's messages leave in order, 50 ms after each object
+				const pace = (/** @type {any} */ conn) => {
+					if (!conn || conn.peer !== i || conn.__paced) return conn;
+					conn.__paced = true;
+					const send = conn.send.bind(conn);
+					let last = Promise.resolve();
+					conn.send = (/** @type {any[]} */ ...args) => {
+						last = last.then(() => {
+							send(...args);
+							if (args[0]?.type === 'object') return new Promise((r) => setTimeout(r, 50));
+						});
+					};
+					return conn;
+				};
+				// the link is made after the yes, by either side
+				const connect = p.peer.connect.bind(p.peer);
+				p.peer.connect = (/** @type {any[]} */ ...args) => pace(connect(...args));
+				p.peer.on('connection', pace);
+				s.peerApproval.approvePeer(i);
+			}, id);
 	};
 
 	/** @param {string} n @param {any} P @param {number} total */
 	const joins = async (n, P, total) => {
 		await h.eventually(() => P.page.evaluate(() => /** @type {any} */ (window).tpPlay?.state === 'ready' && !!window.__tp?.test?.v1), (v) => v === true, `premise: ${P.name}'s play page is ready`, 90000);
-		// a slow HOST: on one machine a whole scene comes in one burst, over a network it does not
-		await slowHost.send('Emulation.setCPUThrottlingRate', { rate: 8 });
 		await approveNext(P.name);
 		await h.eventually(() => P.page.evaluate(() => document.querySelector('#scene-load-bar')?.textContent ?? ''), (t) => /Loading objects \d+ of \d+/.test(t), `${n}.1 the line counts the host's objects`, 60000);
 		if (SHOTS) await P.page.screenshot({ path: path.join(SHOTS, `play-join-${P.name}.png`) }).catch(() => {});
 		await h.eventually(() => count(P), (c) => c === total, `${n}.2 all ${total} objects arrive`, 120000);
-		await slowHost.send('Emulation.setCPUThrottlingRate', { rate: 1 });
 		await h.eventually(() => P.page.evaluate(() => !document.querySelector('#scene-load-bar')), (v) => v === true, `${n}.3 the line goes by itself`, 20000);
 		const all = await lines(P);
 		const nums = all.map((/** @type {any} */ x) => /^Loading objects (\d+) of (\d+)$/.exec(x.text ?? '')).filter(Boolean).map((/** @type {any} */ m) => [Number(m[1]), Number(m[2])]);
 		console.log(`  ${P.name}: ${nums.length} counts, ${JSON.stringify(nums[0])} .. ${JSON.stringify(nums.at(-1))}`);
-		check(nums.length >= 2 && nums[0][0] < total && nums.every((/** @type {number[]} */ x) => x[1] === total), `${n}.4 real numbers of ${total}, seen before all stand (${nums.length})`);
+		check(nums.length >= 3 && nums[0][0] < total && nums.every((/** @type {number[]} */ x) => x[1] === total), `${n}.4 real numbers of ${total}, in steps, seen before all stand (${nums.length})`);
 		check(nums.every((/** @type {number[]} */ x, /** @type {number} */ i) => !i || x[0] >= nums[i - 1][0]), `${n}.5 the count never falls`);
 		const up = all.findIndex((/** @type {any} */ x) => x.text !== null);
 		check(up > 0 && all.slice(up).every((/** @type {any} */ x) => !x.screen), `${n}.6 the full screen does not come back once the line is there`);

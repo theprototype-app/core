@@ -3,7 +3,7 @@
 // it belongs, a spray cloud at the foot. All of it without a browser.
 import { describe, it, expect } from 'vitest';
 import { normalizeFlowPath, flowLine, flowLineOf, flowSolverLine, MAX_FLOW_WIDTH } from '../../src/lib/sim/flowPathCore.js';
-import { bankStones, wetGrid, collars, standing, edgeSpray, waterRows, waterBreaks, layerGrid, sprayFeet, sprayPuff, lipStones, lipBoulders, foamPixels, ripplePixels, MAX_ROWS } from '../../src/lib/sim/flowWaterCore.js';
+import { groundUnder, lieOn, bankStones, wetGrid, collars, standing, edgeSpray, waterRows, waterBreaks, layerGrid, sprayFeet, sprayPuff, lipStones, lipBoulders, foamPixels, ripplePixels, MAX_ROWS } from '../../src/lib/sim/flowWaterCore.js';
 
 const valley = (extra = {}) =>
 	normalizeFlowPath({ look: 'natural', smooth: true, width: 30, speed: 3, points: [[0, 300, 0], [200, 298, 60], [400, 295, 0], [404, 290, 0], [410, 90, 0], [430, 88, 0], [900, 80, 200]], ...extra });
@@ -269,5 +269,28 @@ describe('the edge of a fall', () => {
 		for (const { g, n, rows } of [wide, brook]) for (const i of [0, rows.length - 1]) expect(g.color[(i * n + (n - 1) / 2) * 4 + 3]).toBeLessThan(0.05);
 		const calm = ({ g, n, rows }) => g.color[(rows.findIndex((r) => r.s > 40) * n + (n - 1) / 2) * 4 + 3];
 		expect(calm(brook)).toBeLessThan(calm(wide) * 0.8);
+	});
+});
+
+describe('a wide side fall runs into the river', () => {
+	const path = { look: 'natural', smooth: true, width: 80, speed: 6, foam: 0.8, points: [[-30, 200, 0], [0, 200, 0], [6, 120, 0], [10, 20, 0], [30, 18, 0], [200, 12, 0]] };
+	const spec = normalizeFlowPath(path);
+	it('gathers into one narrow stream and mixes with the river at its end', () => {
+		const rows = waterRows(spec), last = rows[rows.length - 1];
+		expect(rows[0].wide).toBe(1);
+		expect(last.wide).toBeLessThan(0.3);
+		expect(last.mouth).toBeGreaterThan(0.95);
+	});
+	it('over uneven land: above the ground, never uphill, at its own level where it meets the river', () => {
+		const rows = waterRows(spec), end = rows[rows.length - 1].p[1], ground = groundUnder(rows, spec.width);
+		// a low ridge across the stream, 1 m higher than its path
+		ground.add([90, 16.4, -60, 90, 16.4, 60, 130, 15.4, 60]);
+		ground.add([90, 16.4, -60, 130, 15.4, 60, 130, 15.4, -60]);
+		expect(lieOn(rows, spec.width, ground.topAt)).toBe(true);
+		const on = rows.filter((r) => r.p[0] > 94 && r.p[0] < 126);
+		expect(on.length).toBeGreaterThan(2);
+		for (const r of on) expect(r.p[1]).toBeGreaterThan(ground.topAt(r.p[0], r.p[2]));
+		for (let i = 1; i < rows.length; i++) expect(rows[i].p[1]).toBeLessThanOrEqual(rows[i - 1].p[1] + 0.02);
+		expect(rows[rows.length - 1].p[1]).toBeCloseTo(end, 5);
 	});
 });

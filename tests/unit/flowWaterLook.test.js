@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { fxCoverKind } from '../../src/lib/cinematic/cinematicCore.js';
 import { createFlowWater, skyFor } from '../../src/lib/sim/flowWaterLook.js';
+import { TILE_TIME } from '../../src/lib/sim/flowWaterCore.js';
 import { flowPathGeometry } from '../../src/lib/sim/flowPathObject.js';
 
 const river = { look: 'natural', smooth: true, width: 20, speed: 3, points: [[0, 100, 0], [100, 98, 10], [104, 20, 0], [200, 18, 0]] };
@@ -51,7 +52,7 @@ describe('createFlowWater', () => {
 	});
 	it('river with a fall: water, foam, strands, veil, spray; a flat river has no strands and no spray', () => {
 		const w = createFlowWater(river);
-		expect(names(w)).toEqual(['body', 'sheet', 'foam', 'falls', 'veil', 'wet', 'stones', 'spray']);
+		expect(names(w)).toEqual(['body', 'sheet', 'foam', 'banks', 'froth', 'falls', 'veil', 'wet', 'stones', 'spray']);
 		expect(puffs(w)).toBeGreaterThan(15);
 		expect(new Set(names(createFlowWater({ look: 'natural' })))).toEqual(new Set(['body', 'foam']));
 		w.dispose();
@@ -121,6 +122,35 @@ describe('createFlowWater', () => {
 		expect(Math.abs(mid.x - 1)).toBeLessThan(1);
 		expect(Math.abs(mid.z + 40)).toBeLessThan(2.5);
 		expect(run(20).length).toBe(0);
+	});
+	it('no loop: the water runs straight down the river, and when a picture comes round another part of it passes', () => {
+		const w = createFlowWater(river), foam = w.group.children.find((c) => c.name === 'Flow foam (visual)'), map = foam.material.map;
+		const at = (t) => (w.tick(t), [map.offset.x, map.offset.y]);
+		const [u0, v0] = at(0), rounds = [];
+		for (let k = 1; k * TILE_TIME.foam < 15; k++) {
+			const [u, v] = at(k * TILE_TIME.foam);
+			expect(Math.abs(Math.round(v - v0) - (v - v0))).toBeLessThan(1e-6); // a whole round along ...
+			rounds.push(Math.abs(u - u0 - Math.round(u - u0)));
+		}
+		expect(Math.min(...rounds)).toBeGreaterThan(0.02); // ... never the same place across
+		w.dispose();
+	});
+	it('lies on the ground of the scene where its path goes under it', () => {
+		const scene = new THREE.Scene(), w = createFlowWater({ look: 'natural', width: 12, foam: 0.6, points: [[0, 0, 0], [0, -1, -80]] });
+		const hill = new THREE.Mesh(new THREE.PlaneGeometry(60, 24).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial());
+		hill.position.set(0, 0.6, -40);
+		hill.updateMatrixWorld(true);
+		scene.add(hill, w.group);
+		const lowest = () => {
+			const p = w.group.children.find((c) => c.name === 'Flow body (visual)').geometry.getAttribute('position');
+			let y = Infinity;
+			for (let i = 0; i < p.count; i++) if (Math.abs(p.getZ(i) + 40) < 8 && Math.abs(p.getX(i)) < 4) y = Math.min(y, p.getY(i));
+			return y;
+		};
+		expect(lowest()).toBeLessThan(0);
+		for (let i = 0; i < 90; i++) w.tick(i / 60);
+		expect(lowest()).toBeGreaterThan(0.6);
+		w.dispose();
 	});
 	it('dispose leaves no material, texture or geometry behind', () => {
 		const w = createFlowWater(river);

@@ -1,4 +1,4 @@
-// kit-roles — WHO A KIT REQUEST AND A KIT DOCUMENT ARE TAKEN FROM, PER ROLE.
+// kit-roles: WHO A KIT REQUEST AND A KIT DOCUMENT ARE TAKEN FROM, PER ROLE.
 // Host A hosts and is in Play. Three more people join:
 //   B  answered "View only", presses Play (a play guest)
 //   V  answered "View only", never presses Play

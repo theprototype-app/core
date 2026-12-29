@@ -1,0 +1,1 @@
+- **Fixed:** in the Cinematic view an animal's fur no longer has a hard shadow edge across its ear, cheek and muzzle: a coat does not throw its own coarse shadow on itself any more, as in the standard view. The pale tips of thin hairs glitter less over dark stripes, and the Shine setting of a coat works there too.

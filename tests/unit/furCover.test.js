@@ -116,6 +116,18 @@ describe('fur in the Cinematic view', () => {
 		expect(under.fragment).toContain('discard');
 		expect(under.vertex).toContain('instanceIndex');
 	});
+	it('asks for the shadow over the coat, hairs and undercoat: the map draws a hard edge of its own shadow', () => {
+		const parts = coat(ball(), {});
+		for (const p of [parts['fur-coat'], parts['fur-shells']]) {
+			const nodes = furNodes({ T }, p.furUniforms, p.name === 'fur-shells', false, false);
+			const m = new W.MeshBasicNodeMaterial();
+			m.positionNode = nodes.positionNode;
+			m.colorNode = T.vec4(nodes.receivedShadowPositionNode, 1);
+			expect(wgsl(m, p.geometry).fragment).toContain('vFurN');
+		}
+		// a field of grass is asked where it stands, as before
+		expect(furNodes({ T }, parts['fur-coat'].furUniforms, false, false, true).receivedShadowPositionNode).toBe(undefined);
+	});
 	it('builds on bones', () => {
 		const parts = coat(onBones(), {});
 		for (const p of Object.values(parts)) {

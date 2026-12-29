@@ -174,7 +174,8 @@ function stonesOf(rows, width, grain) {
 				}
 				const px = x * r * b.size[0], py = y * r * b.size[1], pz = z * r * b.size[2];
 				position.push(b.p[0] - az * px + ax * pz, b.p[1] + py, b.p[2] + ax * px + az * pz);
-				uv.push((px + pz * 0.6 + s) * 0.35, (py + pz * 0.8) * 0.35);
+				// three slanted directions at once: from no side is the grain pulled into stripes
+				uv.push((px * 0.8 + pz * 0.55 + py * 0.35 + s) * 0.3, (py * 0.8 - pz * 0.6 + px * 0.4) * 0.45);
 				// dark and wet up to a splash line that is no straight one, dry and lighter above
 				const over = (b.p[1] + py - b.level) / high + 0.12 * Math.sin(x * 5 + s) + 0.08 * Math.sin(z * 9 + s);
 				const dry = Math.min(1, Math.max(0, (over - 0.12) / 0.3)), tone = (0.3 + 0.7 * dry) * (0.86 + 0.2 * rnd(s + 2) + 0.12 * Math.sin(x * 6 + z * 8 + y * 5 + s));
@@ -193,7 +194,7 @@ function stonesOf(rows, width, grain) {
 	geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(color), 3));
 	geometry.setIndex(index);
 	geometry.computeVertexNormals();
-	const mesh = visual(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: '#6a5a4a', roughness: 0.62, metalness: 0, vertexColors: true, normalMap: grain, normalScale: new THREE.Vector2(1.6, 1.6) })), 'stones', 0);
+	const mesh = visual(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: '#5a5048', roughness: 0.7, metalness: 0, vertexColors: true, normalMap: grain, normalScale: new THREE.Vector2(0.8, 0.8) })), 'stones', 0);
 	mesh.castShadow = true;
 	return mesh;
 }

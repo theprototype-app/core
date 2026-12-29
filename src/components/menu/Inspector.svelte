@@ -3904,6 +3904,16 @@
 							value={cam.fov}
 							onchange={(v) => setCameraFor($selectedObject.uuid, { fov: v })}
 						/>
+						<!-- 2.11: its own angle for a player holding a phone upright in Play; 0 = the same -->
+						<SliderRow
+							label="Upright FOV"
+							min={0}
+							max={140}
+							step={1}
+							decimals={0}
+							value={cam.uprightFov}
+							onchange={(v) => setCameraFor($selectedObject.uuid, { uprightFov: v })}
+						/>
 					{:else}
 						<SliderRow
 							label="Size"

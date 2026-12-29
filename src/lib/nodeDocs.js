@@ -35,6 +35,8 @@ export const NODE_DOCS = {
 	objectflow: "Embeds an object's own graph into the Scene flow as a single card - the way to compose object flows into a bigger machine without opening each one.",
 	setgamestate: "Switches the shared game state (menu, playing, paused, over) when a pulse arrives - every peer follows the same state.",
 	ongamestate: "Fires a pulse when the shared game state becomes the one you pick - the hook for \"when the round starts\".",
+	screenshape: "Reads this player's own screen shape: upright phone, wide screen, VR headset, or the aspect (width / height, in steps of 0.05). Each player reads their own, so use it only for what that player sees (camera, look, screen items), never to change the shared scene or game.",
+	onscreenshape: "Fires a pulse when this player's screen shape changes (a phone turned, a window resized), at most 4 times a second. It happens for one player only, so wire it to what that player sees, never to the shared scene or game.",
 	setcamera: "Makes a camera object the active view for every player when a pulse arrives.",
 	setform: "Blends a deformed object (one with a lattice) to one of its saved forms over the seconds given when a pulse arrives; 'rest' is the undeformed shape. Pick the form from the object's list (Inspector > Deform saves them). Each player's screen runs the blend; the saved shape is not changed, and it comes back when Play stops.",
 	setlook: "Switches a camera's look (its post-processing) on or off when a pulse arrives, and by default looks through that camera too.",

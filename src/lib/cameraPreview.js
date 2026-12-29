@@ -173,14 +173,14 @@ const rollQuat = new THREE.Quaternion();
  * 68: the lens state a camera marker carries beyond its pose — `fov` (a prop track or the
  * Inspector may change it after the camera mounted) and the dutch `roll` (degrees about
  * the view axis, recorded as its own track). Called after the pose is copied each frame.
- * @param {any} camera @param {any} object
+ * @param {any} camera @param {any} object @param {number} [viewed] the angle to draw with, when not the marker's
  */
-export function applyMarkerLens(camera, object) {
+export function applyMarkerLens(camera, object, viewed) {
 	const spec = object?.userData?.camera;
 	if (!camera || !spec) return;
 	const roll = Number(spec.roll);
 	if (Number.isFinite(roll) && roll) camera.quaternion.multiply(rollQuat.setFromAxisAngle(rollAxis, (-roll * Math.PI) / 180));
-	const fov = Number(spec.fov);
+	const fov = viewed ?? Number(spec.fov);
 	if (camera.isPerspectiveCamera && Number.isFinite(fov) && Math.abs(camera.fov - fov) > 1e-4) {
 		camera.fov = fov;
 		camera.updateProjectionMatrix();

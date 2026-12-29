@@ -39,22 +39,40 @@ export async function noteKeptShared(snapshot, entries, kept) {
 		return pick(e, big) !== pick(held, big);
 	});
 	if (!differ.length) return null;
+	const said = 'The shared version of ' + differ.slice(0, 5).map((e) => '"' + String(e.name).slice(0, 80) + '"').join(', ') + (differ.length > 5 ? ' and ' + (differ.length - 5) + ' more' : '') + ' was kept. Your own version is ';
+	// The draft with its mark, held for as long as the card can still write it: closing the card lets it go.
+	/** @type {any} */
+	let draft = { ...snapshot, own: true };
+	/** the person chose it over the earlier copy that was in the way */
+	let anyway = false;
+	/** @param {string} rest @param {string} [button] @param {boolean} [choice] the button is the choice */
+	const card = (rest, button, choice) =>
+		showInfoToast('restore-kept-shared', said + rest, button ? [{ label: button, keepOpen: true, action: () => ((anyway ||= !!choice), write()) }] : [], () => {
+			draft = null;
+		});
 	// The page's first write keeps the copy it replaces as the earlier one, and that copy is this draft: written here as
 	// well, for the page that has written already (the session's objects arrived while the question stood) and so
 	// keeps nothing more. Not over an earlier copy that is itself held (a larger one nobody was shown, another own
-	// version): then nothing is written and the message does not say saved.
-	let own = null;
-	try {
-		const earlier = metaOf(await idbGet(EARLIER_KEY));
-		if (earlier?.ts === Number(snapshot.ts) || !keepsEarlier(earlier, snapshot, Date.now(), earlierSeenTs())) {
-			const marked = { ...snapshot, own: true };
-			await idbPut(EARLIER_KEY, marked);
-			own = /** @type {any} */ (metaOf(marked));
+	// version) unless the person says so: the card then says NOT SAVED and its one button is that choice. A write that
+	// fails says not saved too, with Try again.
+	const write = async () => {
+		const mine = draft;
+		if (!mine) return null;
+		try {
+			const earlier = metaOf(await idbGet(EARLIER_KEY));
+			if (!anyway && earlier?.ts !== Number(mine.ts) && keepsEarlier(earlier, mine, Date.now(), earlierSeenTs())) {
+				card('not saved: the earlier copy holds other work.', 'Keep mine as the earlier copy', true);
+				return null;
+			}
+			await idbPut(EARLIER_KEY, mine);
+		} catch (error) {
+			log('warn', 'autosave', 'earlier copy not kept', String(error));
+			if (draft) card('not saved: the browser could not write it.', 'Try again');
+			return null;
 		}
-	} catch (error) {
-		log('warn', 'autosave', 'earlier copy not kept', String(error));
-	}
-	const names = differ.slice(0, 5).map((e) => '"' + String(e.name).slice(0, 80) + '"').join(', ') + (differ.length > 5 ? ' and ' + (differ.length - 5) + ' more' : '');
-	showInfoToast('restore-kept-shared', 'The shared version of ' + names + ' was kept.' + (own ? ' Your own version is saved as the earlier copy; restore it outside this session to use it.' : ''));
-	return own;
+		if (draft) card('saved as the earlier copy; restore it outside this session to use it.');
+		draft = null;
+		return /** @type {any} */ (metaOf(mine));
+	};
+	return write();
 }

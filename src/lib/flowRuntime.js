@@ -4935,8 +4935,9 @@ export function objectHasHoverHighlight(uuid) {
  * @param {string=} otherUuid @param {number | null=} speed closing speed along the normal
  *   (m/s; omitted = `down`, a caller that only knows one number)
  * @param {{point: number[], normal: number[]} | null=} contact 102 M3: where it touched (initiator-local)
+ * @param {string=} under for the ground (`otherUuid` ''): a thing lying level with it, whose surface was met
  */
-export function fireObjectImpact(uuid, down, otherUuid = '', speed = down, contact = null) {
+export function fireObjectImpact(uuid, down, otherUuid = '', speed = down, contact = null, under = '') {
 	const ctx = runtimeCtx();
 	idx().ofType('onimpact').forEach((node) => {
 		const data = resolveInputs(node, nodes, edges, syncedNow(), ctx);
@@ -4946,7 +4947,8 @@ export function fireObjectImpact(uuid, down, otherUuid = '', speed = down, conta
 		if (reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid) {
 			// 102 M3: where it touched, for a Stamp Decal behind this node (initiator-local)
 			if (contact) contactPlaces.set(node.id, { point: contact.point, normal: contact.normal, other: otherUuid });
-			const object = otherUuid ? sceneObjects?.getObjectByProperty('uuid', otherUuid) : null;
+			const met = otherUuid || under;
+			const object = met ? sceneObjects?.getObjectByProperty('uuid', met) : null;
 			fireContact(node, otherUuid, uuid, { strength: Math.round(strength * 100) / 100, surface: surfaceOf(object, sceneObjects) || 'stone' });
 		}
 	});

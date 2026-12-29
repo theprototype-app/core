@@ -253,7 +253,7 @@ let lastAnyImpactAt = new Map();
 /** contacts collected inside the substep loop (36 X6: + the other body; fix-batch-1 #14: the
  * two channels — `down` = downward speed, `speed` = closing speed along the contact normal,
  * null where that channel did not count the contact)
- * @type {{uuid: string, down: number | null, speed: number | null, other: string, contact?: {point: number[], normal: number[]} | null}[]} */
+ * @type {{uuid: string, down: number | null, speed: number | null, other: string, under?: string, contact?: {point: number[], normal: number[]} | null}[]} */
 let pendingImpacts = [];
 /** CL-A: colliders attached to FIXED scenery bodies (rebuild bookkeeping —
  * BodyEntry only exists for dynamic/kinematic). @type {Map<string, any[]>} */
@@ -2400,6 +2400,30 @@ function stepInner(now) {
 	pokeScene();
 }
 
+const levelRay = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0), 0, 0.04);
+/**
+ * A thing whose top lies within 2 cm of the built-in ground is what was really met there: a floor level with the ground is touched
+ * in the same step as it, in either order, and one a little under it may not be touched at all. Looks at what is drawn, as a
+ * step's own look does (worldSound/runtime floorAt). Its uuid is for what the hit sounds of and On Impact's surface.
+ * @param {number} slab the ground's collider @param {{point: number[]} | null} contact @param {any} self what fell
+ * @returns {string} '' = only the ground is there
+ */
+function levelWithGround(slab, contact, self) {
+	const group = /** @type {any} */ (get(objectsGroup));
+	if (!contact || !group) return '';
+	const [x, , z] = contact.point;
+	levelRay.ray.origin.set(x, world.getCollider(slab).translation().y + GROUND_THICK / 2 + 0.02, z);
+	const things = group.children.filter((/** @type {any} */ o) => o !== self && o.visible && !o.isLight && !o.userData?.physics?.sensor);
+	for (const { object } of levelRay.intersectObjects(things, true)) {
+		const part = /** @type {any} */ (object);
+		if (!part.isMesh || part.isSkinnedMesh || !part.visible || part.userData?.helper) continue;
+		let top = part;
+		while (top.parent && top.parent !== group) top = top.parent;
+		return top.uuid;
+	}
+	return '';
+}
+
 /**
  * A contact-start seen inside the substep loop. Either side that is a DYNAMIC body (not held)
  * registers an impact when it passes either channel, each with its own cooldown:
@@ -2440,7 +2464,9 @@ function queueContact(h1, h2, now) {
 		if (speed !== null) lastAnyImpactAt.set(uuid, now);
 		// 36 X6: and what it hit — the other collider's owner, '' for the ground
 		// 102 M3: + WHERE (world point, the other surface's outward normal) for Stamp decal
-		pendingImpacts.push({ uuid, down, speed, other: hit?.uuid ?? '', contact: RAPIER.contactPlace(world, handle, other) });
+		const contact = RAPIER.contactPlace(world, handle, other);
+		const under = groundHandles.has(other) ? levelWithGround(other, contact, entry.object) : '';
+		pendingImpacts.push({ uuid, down, speed, other: hit?.uuid ?? '', under, contact });
 		if (hit && !hit.sensor && hit.uuid !== uuid && hit.entry?.mode !== 'dynamic')
 			pendingImpacts.push({ uuid: hit.uuid, down, speed, other: uuid, contact: RAPIER.contactPlace(world, other, handle) });
 	}
@@ -2649,12 +2675,12 @@ function dispatchImpacts() {
 	const impacts = pendingImpacts;
 	pendingImpacts = [];
 	const group = get(objectsGroup);
-	impacts.forEach(({ uuid, down, speed, other, contact }) => {
+	impacts.forEach(({ uuid, down, speed, other, under, contact }) => {
 		// flow path: pulse On Impact nodes targeting this object — the trigger
 		// stamp replicates (nodetrigger), so every peer computes the same pulse.
 		// fix-batch-1 #14: each node picks its channel (direction any | down)
-		fireObjectImpact(uuid, down, other, speed, contact);
-		hearContact(uuid, other, speed, contact); // world sounds: nothing unless the scene has them on
+		fireObjectImpact(uuid, down, other, speed, contact, under);
+		hearContact(uuid, other || under || '', speed, contact); // world sounds: nothing unless the scene has them on
 		// the emitters keep the landing rule: their "On impact" has no direction option, so
 		// a sideways contact bursting them would change every scene that uses one
 		if (down === null) return;

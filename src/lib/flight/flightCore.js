@@ -275,17 +275,32 @@ function skimStep(f, water, cfg, dt, out) {
 }
 
 /**
- * The bird touched something. Hard into it = a crash (the host puts it back at its last gate); along it = the bird
- * slides off with less speed.
+ * The bird touched something. Hard into a wall or water = a crash (the host puts it back at its last gate); along it =
+ * the bird slides off with less speed. Ground (up to a 60 degree slope) never crashes: the bird lifts out along it.
  * @param {Flight} f @param {number[]} normal of the surface, a unit vector pointing at the bird
  * @param {FlightConfig} cfg @param {{water?: boolean}} [what] water forgives more
  * @returns {'none' | 'glance' | 'crash'}
  */
 export function flightContact(f, normal, cfg, what = {}) {
 	flightDirection(f, dir);
-	const into = -(dir[0] * normal[0] + dir[1] * normal[1] + dir[2] * normal[2]);
+	let into = -(dir[0] * normal[0] + dir[1] * normal[1] + dir[2] * normal[2]);
 	if (into <= 0) return 'none';
-	if (into * f.speed > cfg.cruise * (what.water ? 0.75 : 0.38)) return 'crash';
+	const ground = !what.water && normal[1] > 0.5;
+	if (!ground && into * f.speed > cfg.cruise * (what.water ? 0.75 : 0.38)) return 'crash';
+	if (ground) {
+		// on along the slope the way it was heading (straight down = where the bird faces), a little up from it
+		let run = dir.map((v, k) => v + normal[k] * into);
+		if (Math.hypot(...run) < 0.2) {
+			const face = [-Math.sin(f.yaw), 0, -Math.cos(f.yaw)];
+			const up = face[0] * normal[0] + face[2] * normal[2];
+			run = face.map((v, k) => v - normal[k] * up);
+		}
+		const len = Math.hypot(...run) || 1;
+		run.forEach((v, k) => (dir[k] = v / len));
+		// enough speed stays to fly on, but never more than it came with
+		f.speed = Math.max(Math.min(f.speed, cfg.cruise * 0.65), f.speed * (1 - 0.6 * into));
+		into = 0.15;
+	}
 	// the way along the surface, a touch off it
 	const x = dir[0] + normal[0] * (into + 0.05);
 	const y = dir[1] + normal[1] * (into + 0.05);
@@ -294,7 +309,7 @@ export function flightContact(f, normal, cfg, what = {}) {
 	if (flat > 1e-3) f.yaw = Math.atan2(-x, -z);
 	f.pitch = clamp(Math.atan2(y, flat), -1.1, 0.95);
 	f.trick = null;
-	f.speed = Math.max(3, f.speed * (1 - into));
+	if (!ground) f.speed = Math.max(3, f.speed * (1 - into));
 	return 'glance';
 }
 

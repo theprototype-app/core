@@ -104,6 +104,45 @@ describe('glide host', () => {
 		const down = [0, 30, 0];
 		expect(fly(newFlight(plain), down, { dive: true }, { probe: null }, 4, water)).toContain('crash');
 	});
+	it('20 steep dives each into a slope, flat ground, water and a rock wall, at 60 and 20 pictures a second: never under the ground', () => {
+		// a rough slope and a rough plain as triangles, like imported ground: no thickness to be stopped by
+		const sheet = (rise) => {
+			const n = 40, v = [], t = [];
+			const high = (x, z) => rise * x + 3 * Math.sin(x * 0.13) * Math.cos(z * 0.11);
+			for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) v.push(i * 20 - 400, high(i * 20 - 400, j * 20 - 400), j * 20 - 400);
+			for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const a = i * (n + 1) + j; t.push(a, a + 1, a + n + 1, a + 1, a + n + 2, a + n + 1); }
+			const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
+			world.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(v), new Uint32Array(t)));
+			world.step();
+			const probe = rapierProbe({ world, RAPIER }, ALL);
+			return { probe, over: (p) => { const h = probe.ray([p[0], p[1] + 500, p[2]], [0, -1, 0], 2000); return h ? h.t - 500 : 1; }, y: (x) => rise * x };
+		};
+		const wall = worldOf([0, 50, -60, 300, 400, 0.05]);
+		const places = {
+			slope: sheet(0.7),
+			flat: sheet(0),
+			water: { probe: null, over: (p) => p[1], y: () => 0, world: (at) => ({ water: at[1] }) },
+			wall: { probe: wall.probe, over: (p) => p[2] + 60, y: () => 0 }
+		};
+		for (const [name, w] of Object.entries(places))
+			for (const hz of [60, 20]) {
+				let met = 0;
+				for (let k = 0; k < 20; k++) {
+					const x = (k - 10) * 6;
+					const at = [x, w.y(x) + 30 + k, 0];
+					const f = newFlight(plain, { yaw: name === 'wall' ? (k - 10) * 0.05 : k * 0.314, speed: 30 });
+					let touched = false;
+					for (let i = 0; i < 6 * hz; i++) {
+						const step = glideFrame(f, at, name === 'wall' ? {} : { dive: i < 4 * hz, climb: i < 4 * hz ? -1 : 1 }, { probe: w.probe, ...w.world?.(at) }, plain, 1 / hz);
+						touched ||= step.events.some((e) => /crash|glance|splash/.test(e));
+						expect(w.over(at), `${name}, ${hz} Hz, dive ${k}`).toBeGreaterThan(0);
+						if (step.crashed) break;
+					}
+					met += touched ? 1 : 0;
+				}
+				expect(met, `${name}, ${hz} Hz: dives that met it`).toBe(20);
+			}
+	});
 	it('warm wind that pushes it into a ceiling holds it there, no crash', () => {
 		const w = worldOf([0, 60, -100, 300, 1, 300]);
 		const at = [0, 55, 0];

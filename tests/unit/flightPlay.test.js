@@ -96,7 +96,9 @@ describe('flightPlay', () => {
 			rig.updateMatrixWorld(true);
 			return true;
 		});
-		input.codes.add('ShiftLeft');
+		// a wall 20 m ahead (the ground alone never crashes)
+		const wall = { castRayAndGetNormal: () => null, castShape: (from, _q, dir, _ball, _a, far) => { const t = dir.z < 0 ? (from.z + 20) / -dir.z : Infinity; return from.x < 50 && t <= far ? { time_of_impact: t, normal1: { x: 0, y: 0, z: 1 } } : null; } };
+		world.rt = { world: wall, RAPIER: { Ball: class {}, Ray: class {} } };
 		for (let i = 0; i < 240 && !back.mock.calls.length; i++) flightPlay.frame(rig, CTRL, still, 1 / 60);
 		expect(back).toHaveBeenCalledWith('crash');
 		input.codes.clear();

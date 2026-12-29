@@ -258,8 +258,19 @@ describe('flight: touching things', () => {
 	it('flying away from a surface is no contact; water forgives what rock does not', () => {
 		expect(flightContact(newFlight(cfg), [0, 0, -1], cfg)).toBe('none');
 		const down = () => Object.assign(newFlight(cfg), { pitch: -0.6 });
-		expect(flightContact(down(), [0, 1, 0], cfg)).toBe('crash');
+		expect(flightContact(down(), [0, 0.45, 0.89], cfg)).toBe('crash');
 		expect(flightContact(down(), [0, 1, 0], cfg, { water: true })).toBe('glance');
+	});
+	it('ground never crashes: even straight down the bird lifts out along the slope, with speed to fly on', () => {
+		for (const n of [[0, 1, 0], [0, 0.8, 0.6], [0.6, 0.8, 0], [0, 0.8, -0.6]])
+			for (const pitch of [-0.4, -1.1, -Math.PI / 2]) {
+				const f = Object.assign(newFlight(cfg, { yaw: 0.3, speed: cfg.top }), { pitch });
+				if (flightContact(f, n, cfg) === 'none') continue; // flying down along a steeper slope: no contact
+				const d = flightDirection(f);
+				expect(d[0] * n[0] + d[1] * n[1] + d[2] * n[2]).toBeGreaterThan(0);
+				expect(f.speed).toBeGreaterThanOrEqual(cfg.cruise * 0.65);
+				expect(f.speed).toBeLessThanOrEqual(cfg.top);
+			}
 	});
 	it('a new start flies on with some strength, no flow and no trick left over', () => {
 		const f = newFlight(cfg, { strength: 0.1 });

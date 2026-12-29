@@ -455,18 +455,26 @@ h.run(async () => {
 		const BASE = h.URL.replace(/\/+$/, '');
 		const J = await startBridge([BASE + '/#' + A.id], () => {});
 		try {
-			await h.approveButton(A.page).click({ timeout: 120000 });
+			// asked from before the host lets it in: the scene arrives in the moments after
+			const approved = h.approveButton(A.page).click({ timeout: 120000 });
 			/** @type {any[]} */
 			const seen = [];
 			let last = null;
 			const until = Date.now() + 150000;
 			let quiet = 0;
 			while (Date.now() < until && quiet < 10) {
-				last = json(await call(J.client, 'status'));
+				try {
+					last = json(await call(J.client, 'status'));
+				} catch {
+					await new Promise((r) => setTimeout(r, 100));
+					continue;
+				}
 				seen.push({ joined: last.joined, loading: last.loading, line: last.loadingLine ?? null, keys: Object.keys(last) });
 				quiet = last.joined && !last.loading && !last.loadingLine ? quiet + 1 : 0;
 				await new Promise((r) => setTimeout(r, 100));
 			}
+			await approved;
+			if (process.env.LS_DEBUG) console.log('  10 debug: ' + JSON.stringify(seen.map((x) => [x.joined, x.loading, x.line])).slice(0, 1500));
 			const lines = seen.map((x) => x.line).filter(Boolean);
 			console.log(`  10: ${seen.length} status answers, lines ${JSON.stringify([...new Set(lines)].slice(0, 12))}`);
 			check(last?.joined === true, '10.0 (premise) the AI is in the session');

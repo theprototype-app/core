@@ -1,7 +1,7 @@
 // The wall behind you, stepped: LAZY (kit/runtime.js loads it when a scene has a Chase wall). The rules are
 // chaseWallCore.js, the shared state is kit.chase. Two jobs a frame: this player's own distance (what they feel, and
 // whether it took them), and, on the authority only, how fast the front goes.
-import { asRun, hunted, makeTrack, nextRun, progressOn, setBack, startRun, trackPoint, wallAt, wallConfig, wallFeel } from './chaseWallCore.js';
+import { TRACK_SLACK, asRun, hunted, makeTrack, nextRun, progressOn, setBack, startRun, trackPoint, wallAt, wallConfig, wallFeel } from './chaseWallCore.js';
 
 /** a player counts this long after they press Play: the first frames still stand at the editor's camera (ms) */
 const SETTLE_MS = 500;
@@ -44,7 +44,8 @@ export function createChaseHost(wall, deps) {
 		const t = /** @type {import('./chaseWallCore.js').Track} */ (track);
 		const last = players.get(id);
 		const put = !!last && Math.hypot(at[0] - last.at[0], at[1] - last.at[1], at[2] - last.at[2]) > PUT;
-		const s = progressOn(t, at[0], at[2], last && !put ? last.s : null);
+		// a place comes from a peer's camera message: it counts on the path and a little before and after it, no further
+		const s = Math.min(t.total + TRACK_SLACK, Math.max(-TRACK_SLACK, progressOn(t, at[0], at[2], last && !put ? last.s : null)));
 		const since = last?.since ?? now;
 		players.set(id, { at: [...at], s, since, seen: now });
 		return { s, ready: now - since >= SETTLE_MS, put: put && now - since >= SETTLE_MS };

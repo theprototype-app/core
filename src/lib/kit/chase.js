@@ -15,6 +15,10 @@ const fin = (/** @type {any} */ v) => typeof v === 'number' && Number.isFinite(v
 /** @param {any} r @returns {{at: number, s: number, v: number} | null} */
 const runOf = (r) => (fin(r?.at) && fin(r?.s) && fin(r?.v) && Math.abs(r.s) <= 1e6 ? { at: r.at, s: r.s, v: Math.min(240, Math.max(0, r.v)) } : null);
 
+/** the front stays a place: no further than this along the path (m), and a player before the start counts this far at most (m) */
+const MAX_S = 1e6;
+const SLACK = 500;
+
 const NONE = Object.freeze({ gap: 0, on: false, dark: 0, sound: 0, wind: 0, bits: 0, shake: 0, front: Object.freeze([0, 0, 0]), heading: 0 });
 
 export default {
@@ -29,20 +33,26 @@ export default {
 		stop: (_s) => ({ slice: { off: true, run: null } }),
 		/** the authority's own step (null = nobody plays: the next Play starts fresh) @param {any} s @param {any[]} args @param {any} ctx */
 		run(s, [raw], ctx) {
-			if (ctx.from && ctx.from !== ctx.me()) return { result: { ok: false, reason: 'the authority moves the wall' } };
-			return s.off ? { result: { ok: false, reason: 'stopped' } } : { slice: { ...s, run: runOf(raw) } };
+			// never asked over the wire: `from` is the asker's own word, `sender` is the connection (kit/core.js)
+			if (ctx.sender || (ctx.from && ctx.from !== ctx.me())) return { result: { ok: false, reason: 'the authority moves the wall' } };
+			if (s.off) return { result: { ok: false, reason: 'stopped' } };
+			const next = runOf(raw);
+			return { slice: { ...s, run: next && { ...next, at: Math.min(next.at, ctx.now()) } } };
 		},
 		/** a player starts again behind the front: it gives room @param {any} s @param {any[]} args @param {any} ctx */
 		back(s, [player, raw, caught], ctx) {
 			const next = runOf(raw);
-			// only the authority speaks for somebody else
-			const by = String((ctx.from === ctx.me() && player) || ctx.from || '').slice(0, 64);
+			// over the wire a player speaks for themselves only; the authority's own step names whom it caught
+			const by = String(ctx.sender || (ctx.from === ctx.me() && player) || ctx.from || '').slice(0, 64);
 			if (!next || !s.run || s.off) return { result: { ok: false, reason: 'no wall' } };
 			const at = ctx.now();
-			const here = s.run.s + (s.run.v * Math.max(0, at - s.run.at)) / 1000;
+			const here = Math.min(MAX_S, s.run.s + (s.run.v * Math.max(0, at - s.run.at)) / 1000);
+			// a player asks for room where a player can be: never further back than the start and the largest room there is
+			const back = ctx.local.config?.back;
+			const floor = -(SLACK + 4 * (fin(back) ? Math.min(5000, Math.max(1, back)) : 190));
 			/** @type {[string, any][]} */
 			const events = caught ? [['caught', { by }]] : [];
-			return { slice: { ...s, run: { at, s: Math.min(here, next.s), v: next.v } }, events };
+			return { slice: { ...s, run: { at, s: Math.min(here, Math.max(floor, next.s)), v: next.v } }, events };
 		}
 	},
 	/** @param {any} ctx */

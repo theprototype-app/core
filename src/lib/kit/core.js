@@ -164,10 +164,12 @@ export function createKit(host, pieces) {
 		}
 	};
 
-	/** the ctx a piece's reducers / make() / tick() see @param {string} piece @param {string | null} [from] */
-	const ctxFor = (piece, from = null) => ({
+	/** the ctx a piece's reducers / make() / tick() see @param {string} piece @param {string | null} [from] @param {string | null} [sender] */
+	const ctxFor = (piece, from = null, sender = null) => ({
 		piece,
 		from: from ?? host.me(),
+		/** the peer whose REQUEST this is, as the connection says it (never a field of the message); null = this peer's own call */
+		sender,
 		now,
 		me: () => host.me(),
 		isAuthority: () => host.isAuthority(),
@@ -203,9 +205,9 @@ export function createKit(host, pieces) {
 
 	/**
 	 * THE ONE WRITE (authority only): run an op and everything it queues as ONE change.
-	 * @param {string} piece @param {string} op @param {any[]} args @param {string | null} from @param {string | null} rid
+	 * @param {string} piece @param {string} op @param {any[]} args @param {string | null} from @param {string | null} rid @param {string | null} [sender] the connection a request came on
 	 */
-	const apply = (piece, op, args, from, rid) => {
+	const apply = (piece, op, args, from, rid, sender = null) => {
 		/** @type {Record<string, any>} */
 		const draft = { ...doc.slices };
 		/** @type {{piece: string, name: string, payload: any}[]} */
@@ -227,7 +229,7 @@ export function createKit(host, pieces) {
 				first = false;
 				continue;
 			}
-			const ctx = { ...ctxFor(p, from), slice: () => draft[p], read: (/** @type {string} */ other) => draft[other] };
+			const ctx = { ...ctxFor(p, from, sender), slice: () => draft[p], read: (/** @type {string} */ other) => draft[other] };
 			let r;
 			try {
 				r = reducer(draft[p], clone(a) ?? [], ctx);
@@ -347,7 +349,7 @@ export function createKit(host, pieces) {
 				stats.duplicate++;
 				return false;
 			}
-			apply(String(msg.piece), String(msg.op), Array.isArray(msg.args) ? msg.args : [], String(msg.from ?? ''), String(msg.rid));
+			apply(String(msg.piece), String(msg.op), Array.isArray(msg.args) ? msg.args : [], String(msg.from ?? ''), String(msg.rid), from || 'peer');
 			return true;
 		}
 		return false;

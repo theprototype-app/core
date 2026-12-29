@@ -21,6 +21,10 @@ export const WALL_LIMITS = Object.freeze({ speed: [0.5, 120], start: [0, 5000], 
 export const MAX_TRACK_POINTS = 64;
 /** the front never jumps: a new run is at least this long after the last (ms) and this different (m/s) */
 const HOLD_MS = 1000;
+/** the front stays a place, whatever a run from the wire says (m; the same number as asRun's) */
+const MAX_S = 1e6;
+/** a player before the start or past the end counts this far at most (m) */
+export const TRACK_SLACK = 500;
 const STEP = 1.5;
 
 const clamp = (/** @type {number} */ v, /** @type {number} */ lo, /** @type {number} */ hi) => Math.min(hi, Math.max(lo, v));
@@ -114,7 +118,7 @@ export function trackPoint(track, s) {
 }
 
 /** the front at a moment of the session clock, metres along the path @param {WallRun} run @param {number} now ms */
-export const wallAt = (run, now) => run.s + (run.v * Math.max(0, now - run.at)) / 1000;
+export const wallAt = (run, now) => Math.min(MAX_S, run.s + (run.v * Math.max(0, now - run.at)) / 1000);
 
 /** the first run of a round, `start` metres behind the players @param {number} now @param {number} s where they stand @param {WallConfig} cfg @returns {WallRun} */
 export const startRun = (now, s, cfg) => ({ at: now, s: s - cfg.start, v: cfg.speed });
@@ -141,6 +145,8 @@ export const hunted = (progress, cfg) => (progress.length ? (cfg.chase === 'firs
  */
 export function nextRun(run, now, s, cfg) {
 	const here = wallAt(run, now);
+	// a run stamped in the future would wait for ever (and hold every later run back): it starts now
+	if (run.at > now + HOLD_MS) return { at: now, s: run.s, v: run.v };
 	if (s === null) return run.v === 0 ? null : { at: now, s: here, v: 0 };
 	const v = Math.round(huntSpeed(s - here, cfg) * 2) / 2;
 	if (run.v > 0 && (now - run.at < HOLD_MS || Math.abs(v - run.v) < STEP)) return null;

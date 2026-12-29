@@ -4,7 +4,7 @@
 	"pages": {
 		"play": {
 			"html": "play.html",
-			"maxJsGzBytes": 1751040,
+			"maxJsGzBytes": 1755136,
 			"maxStartLazyGzBytes": 36864,
 			"maxCssGzBytes": 35840,
 			"maxFirstFrameMs": 20000
@@ -457,6 +457,12 @@
 			"lane": "lights-1483-2 (#1483)",
 			"play": "1708.6 KB measured, +0.8 KB over the base (1707.8 -> 1708.6), +0.6 KB over the line -> line 1710.0 KB (was 1708.0)",
 			"note": "2.10.1 repairs: deleting a light or switching its shadow no longer stops the picture (prepare at once + light order cure) puts 0.6 KB on the play boot path; small repairs in 2.10.1 may raise the line to at most 1712 KB, and 2.11.0 lowers it again after the start diet."
+		},
+		{
+			"date": "2026-12-29",
+			"lane": "2.10.2 repairs (#1544)",
+			"play": "line 1710.0 KB -> 1714.0 KB (1755136 B), raised ONCE for 2.10.2",
+			"note": "room for the 2.10.2 repairs and the loading screen the owner asked for: VR/AR and bake messages from the Cinematic view (readers), the play loading screen, the restore choice card, all pictures without drafts, the first Cinematic picture (ssr-black), the Cinematic start that never ends (cinematic hang). About 3 KB = 0.2 percent of the play page. The last size PR before the 2.10.2 cut sets the line back down to the CI number of the merged head + 0.5 KB"
 		}
 	],
 	"throttle": {

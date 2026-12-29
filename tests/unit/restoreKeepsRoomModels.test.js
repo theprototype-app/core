@@ -197,3 +197,110 @@ it('9. alone: the draft mesh replaces a multi-material mesh as before', async ()
 	expect(find(M)).not.toBe(held);
 	expect(find(M).name).toBe('draft');
 });
+
+// The draft that holds an own version the message named: it stays the earlier copy until it is restored outside a
+// session or passed over in the question (7 days at most), and a protected earlier copy is not pushed out for it.
+const DAY = 24 * 3600_000;
+/** row 5 with a fresh date: Ana differs, the draft is the earlier copy and the message came */
+async function ownVersionKept() {
+	await place();
+	const draft = entryNow();
+	find().position.set(3, 0, 0);
+	link();
+	const snapshot = { ts: Date.now() - 60_000, objects: 1, animated: [draft] };
+	stored.set('latest', snapshot);
+	await restore(snapshot);
+	expect(keptNote().length).toBe(1); // premise
+	autosave.autosaveEnabled.set(true);
+	await autosave.saveNow();
+	expect(stored.get(autosave.EARLIER_KEY).animated).toEqual([draft]); // premise
+	return { draft, snapshot };
+}
+
+it('10. the message names the way out', async () => {
+	await ownVersionKept();
+	expect(keptNote()[0].text).toContain('Your own version is saved as the earlier copy; restore it outside this session to use it.');
+});
+
+it('11. reload, join, Restore earlier copy: the shared model wins again and the own version is STILL the earlier copy', async () => {
+	const { draft, snapshot } = await ownVersionKept();
+	autosave.debugNewBoot();
+	toastStore.set([]);
+	const newest = stored.get('latest');
+	expect(newest.ts).not.toBe(snapshot.ts); // premise: another copy is the newest one
+	autosave.restoreAvailable.set({ snapshot: newest, earlier: { ts: snapshot.ts, objects: 1 } });
+	await autosave.restoreEarlier();
+	expect(find().position.x).toBe(3); // the shared model won
+	expect(keptNote().length).toBe(1);
+	expect(keptNote()[0].text).toContain('earlier copy');
+	await autosave.saveNow();
+	expect(stored.get('latest').ts).not.toBe(newest.ts); // premise: the first write happened
+	expect(stored.get(autosave.EARLIER_KEY).animated).toEqual([draft]);
+});
+
+it('12. one plain reload into the session, no question: the first write does not replace the own version', async () => {
+	const { draft } = await ownVersionKept();
+	autosave.debugNewBoot();
+	const newest = stored.get('latest');
+	expect(newest.objects).toBeGreaterThanOrEqual(1); // premise: not a smaller copy
+	find().position.set(4, 0, 0);
+	await autosave.saveNow();
+	expect(stored.get('latest').ts).not.toBe(newest.ts); // premise: the first write happened
+	expect(stored.get(autosave.EARLIER_KEY).animated).toEqual([draft]);
+});
+
+it('13. restored outside a session, the own version is an earlier copy like any other again', async () => {
+	const { snapshot } = await ownVersionKept();
+	autosave.debugNewBoot();
+	peers.set(null);
+	const newest = stored.get('latest');
+	await autosave.saveNow(); // this page has written: the swap of the two copies is not what frees it
+	expect(stored.get(autosave.EARLIER_KEY).ts).toBe(snapshot.ts); // premise: still held
+	autosave.restoreAvailable.set({ snapshot: newest, earlier: { ts: snapshot.ts, objects: 1 } });
+	await autosave.restoreEarlier();
+	expect(find().position.x).toBe(0); // the own version is in the scene
+	autosave.debugNewBoot();
+	await autosave.saveNow();
+	expect(stored.get(autosave.EARLIER_KEY).ts).not.toBe(snapshot.ts);
+});
+
+it('14. a larger earlier copy nobody was shown is not pushed out: nothing is written and the message leaves the saved sentence out', async () => {
+	await place();
+	const draft = entryNow();
+	find().position.set(3, 0, 0);
+	link();
+	const big = { ts: Date.now() - DAY, objects: 40, scene: {} };
+	stored.set(autosave.EARLIER_KEY, big);
+	await restore({ ts: Date.now() - 60_000, animated: [draft] });
+	expect(keptNote().length).toBe(1);
+	expect(keptNote()[0].text).toContain('The shared version of "Ana" was kept.');
+	expect(keptNote()[0].text).not.toContain('earlier copy');
+	expect(stored.get(autosave.EARLIER_KEY)).toBe(big);
+});
+
+it('15. a model over the saved size is saved as its smaller copy: other bytes alone are no difference', async () => {
+	const file = new Uint8Array(models.MAX_SAVED_BYTES + 4096);
+	file.set(new Uint8Array(glb()));
+	await place({ buffer: file.buffer });
+	expect(models.animatedImportPayload(U).byteLength).toBeGreaterThan(models.MAX_SAVED_BYTES); // premise
+	const draft = { ...structuredClone(models.animatedImportsSnapshot(group, { refsOnly: true })[0]), bytes: 'AAAA' };
+	link();
+	const held = find();
+	await restore({ animated: [draft] });
+	expect(find()).toBe(held); // premise: kept
+	expect(keptNote()).toEqual([]);
+});
+
+it('16. an own change outside place and file (hidden, behaviour, own data) is a difference too', async () => {
+	await place();
+	const draft = { ...entryNow(), userData: { note: 'mine' } };
+	link();
+	const held = find();
+	await restore({ animated: [draft] });
+	expect(find()).toBe(held); // premise: kept
+	expect(keptNote().length).toBe(1);
+	// what plays now is not part of it
+	toastStore.set([]);
+	await restore({ animated: [{ ...entryNow(), anim: { clip: 'Walk', playing: true, speed: 2 } }] });
+	expect(keptNote()).toEqual([]);
+});

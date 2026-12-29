@@ -12,6 +12,9 @@
 //   C0  control: the same raw sends from C AS AN EDITOR do land (so a quiet row below is a refusal, not a dead path)
 //   B1  play guest, req      B2  play guest, a pickup it stands at, naming the host      B3  play guest, doc
 //   V1  view-only, req       V2  view-only, doc
+//   J   a NEW JOINER's first moment: B and V each send the doc the instant their link to the joiner opens
+//       (and again 0.15, 0.5, 1.5 and 3 s later), to 3 joiners one after another; a last joiner gets it from
+//       the editor C the same way (REPORT only: it says whether that early path is alive at all)
 //   D0  premise: C is view-only on everyone after the change
 //   D1  changed role, req    D2  changed role, a pickup it stands at, naming the host    D3  changed role, doc
 //   H1  host out of Play: req + doc from all three
@@ -260,10 +263,10 @@ h.run(async () => {
 		['pickups', 'collect', [ids.gH, 9999, 0, A.id]]
 	].map(([piece, op, args], i) => ({ type: 'kitreq', rid: `e2e:${tag}:${i}`, piece, op, args, from: A.id }));
 	/** a whole document: the host's own, stamped later, with a made-up score for the host */
-	const forged = async (/** @type {string} */ by) => {
+	const forged = async (/** @type {string} */ by, mark = 424242) => {
 		const cur = JSON.parse((await kitOf(A.page, ids)).json);
-		const doc = { ...cur, rev: cur.rev + 1000, at: cur.at + 3600000, by, slices: { ...cur.slices, score: { ...(cur.slices.score ?? {}), total: 424242, players: { ...(cur.slices.score?.players ?? {}), [A.id]: 424242 } } } };
-		return { type: 'kit', doc, ev: [['score.scored', { player: A.id, total: 424242 }]] };
+		const doc = { ...cur, rev: cur.rev + 1000, at: cur.at + 3600000, by, slices: { ...cur.slices, score: { ...(cur.slices.score ?? {}), total: mark, players: { ...(cur.slices.score?.players ?? {}), [A.id]: mark } } } };
+		return { type: 'kit', doc, ev: [['score.scored', { player: A.id, total: mark }]] };
 	};
 	const same = (k0, k1, key = 'json') => all.every((P) => k0[P.id][key] === k1[P.id][key]);
 	const diff = (k0, k1, key = 'json') => all.filter((P) => k0[P.id][key] !== k1[P.id][key]).map((P) => name(P.id)).join(',') || 'none';
@@ -323,6 +326,113 @@ h.run(async () => {
 	if (want('B3')) await docRow('B3 play guest:', B);
 	if (want('V1')) await reqRow('V1 view-only:', V, 'v1');
 	if (want('V2')) await docRow('V2 view-only:', V);
+
+	// J. a new joiner's first moment: the senders are armed BEFORE the joiner dials, so the document is on the
+	// link the instant it opens on the sender's side, whatever the joiner knows about roles by then
+	/** arm P: send `msg` to `jid` at the first open link, then 4 more times with a later stamp each */
+	const arm = (P, jid, msg) =>
+		P.page.evaluate(([jid, msg]) => {
+			const s = window.__tp.test.v1;
+			/** @type {any} */
+			const st = (window.__kitFirst = { jid, sent: [], seen: 0, err: '' });
+			const due = [150, 500, 1500, 3000];
+			/** @type {any} */ let p;
+			const un = s.peers.subscribe((v) => (p = v));
+			const send = (c, why) => {
+				try {
+					const m = JSON.parse(JSON.stringify(msg));
+					m.doc.at += st.sent.length;
+					m.doc.rev += st.sent.length;
+					c.send(m);
+					st.sent.push([Date.now(), why]);
+				} catch (e) {
+					st.err = String(e);
+				}
+			};
+			const t0 = Date.now();
+			const iv = setInterval(() => {
+				const c = p?.connections?.[jid];
+				if (c && !st.seen) {
+					st.seen = Date.now();
+					try {
+						c.on?.('open', () => !st.sent.length && send(c, 'open event'));
+					} catch {
+						/* a wrapped link without events: the flag below does it */
+					}
+				}
+				if (c?.open && !st.sent.length) send(c, 'open flag');
+				const k = st.sent.length - 1;
+				if (k >= 0 && k < due.length && c?.open && Date.now() - st.sent[0][0] >= due[k]) send(c, `after ${due[k]} ms`);
+				if (k >= due.length || Date.now() - t0 > 120000) {
+					clearInterval(iv);
+					un();
+				}
+			}, 4);
+		}, [jid, msg]);
+	/** the joiner's own record, every 10 ms from before it dials: when each link opened, the role it gave that
+	 * person at that moment, and every sample in which its kit document showed a made-up score or a sender as writer */
+	const record = (J, from, marks) =>
+		J.page.evaluate(([aid, from, marks]) => {
+			const s = window.__tp.test.v1;
+			/** @type {any} */
+			const r = (window.__kitRec = { open: {}, roleAtOpen: {}, info: 0, taken: [], takenLast: 0, samples: 0 });
+			/** @type {any} */ let p;
+			/** @type {any} */ let ri;
+			s.peers.subscribe((v) => (p = v));
+			s.cloudHooks.rolesInfo.subscribe((v) => (ri = v));
+			setInterval(() => {
+				const now = Date.now();
+				r.samples++;
+				if (ri && !r.info) r.info = now;
+				for (const id of [aid, ...from])
+					if (!r.open[id] && p?.connections?.[id]?.open) {
+						r.open[id] = now;
+						r.roleAtOpen[id] = ri?.roleOf?.(id) ?? 'none';
+					}
+				try {
+					const d = s.kit.kitDebug().doc;
+					const score = d?.slices?.score?.total ?? 0;
+					const by = d?.by ?? '';
+					if (marks.includes(score) || from.includes(by)) {
+						if (r.taken.length < 300) r.taken.push([now, score, by]);
+						r.takenLast = now;
+					}
+				} catch {
+					/* the kit not up yet */
+				}
+			}, 10);
+		}, [A.id, from, marks]);
+	/** one joiner: `senders` armed, it joins view-only, 5 s of sends; returns what happened */
+	const firstMoment = async (/** @type {string} */ tag, /** @type {any[]} */ senders, /** @type {number} */ base) => {
+		const J = await h.setupPageQuiet(browser, tag, all, opts(tag));
+		const marks = senders.map((_, i) => base + i);
+		for (const [i, P] of senders.entries()) await arm(P, J.id, await forged(P.id, marks[i]));
+		await record(J, senders.map((P) => P.id), marks);
+		await joinInPlay(J, null);
+		const sentOf = () => Promise.all(senders.map((P) => P.page.evaluate(() => window.__kitFirst)));
+		await until(sentOf, (v) => v.every((st) => st.sent.length >= 5), 40000);
+		await J.page.waitForTimeout(2500);
+		const sent = await sentOf();
+		const rec = await J.page.evaluate(() => window.__kitRec);
+		const kJ = await kitOf(J.page, ids);
+		const k1 = await snap();
+		const onOthers = all.filter((Q) => marks.includes(k1[Q.id].score)).map((Q) => name(Q.id));
+		const took = rec.taken.length > 0 || marks.includes(kJ.score);
+		const lasted = rec.taken.length ? `${rec.takenLast - rec.taken[0][0]} ms seen (first ${rec.taken[0][0] - (rec.open[A.id] || 0)} ms after its host link opened; at the end ${marks.includes(kJ.score) ? 'STILL there' : 'gone'})` : '';
+		const per = senders.map((P, i) => `${name(P.id)} sent ${sent[i].sent.length} (the first ${sent[i].sent[0] ? sent[i].sent[0][0] - (rec.open[P.id] || 0) : '?'} ms from the joiner seeing that link open, ${sent[i].sent[0]?.[1] ?? 'NEVER'}; the joiner's role for it then: ${rec.roleAtOpen[P.id] ?? 'link never open'})${sent[i].err ? ' ERR ' + sent[i].err : ''}`).join('; ');
+		const text = `${tag}: ${per}; made-up document on the joiner: ${took ? 'TAKEN ' + lasted : `never (${rec.samples} samples)`}; on the others: ${onOthers.join(',') || 'none'}; the joiner holds the host's document: ${kJ.json === k1[A.id].json}`;
+		await h.closePeer(J);
+		await A.page.waitForTimeout(1500);
+		return { ok: sent.every((st) => st.sent.length >= 1) && !took && !onOthers.length, took, text };
+	};
+	if (want('J')) {
+		const tries = [];
+		for (let n = 1; n <= 3; n++) tries.push(await firstMoment('J' + n, [B, V], 515000 + n * 10));
+		for (const t of tries) console.log('   ' + t.text);
+		row("J a new joiner's first moment: a whole document from the play guest and from the view-only peer, 3 joiners each", tries.every((t) => t.ok), `taken by ${tries.filter((t) => t.took).length} of 3 joiners; sends missed on ${tries.filter((t) => !t.ok && !t.took).length}`);
+		const c = await firstMoment('Jc', [C], 616000);
+		console.log(`   REPORT the same first moment from an EDITOR: ${c.text}`);
+	}
 
 	// the host makes C view-only
 	await setRole(C.id, 'viewer');

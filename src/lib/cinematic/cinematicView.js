@@ -20,7 +20,7 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { fine, setViewOwner, flushHeldDisposals, viewSelection, mainContextReleased, mainContext } from '../render/view.js';
 import { loading } from '../sceneLoader';
-import { releaseMainContext, rememberArrays, restoreMainContext, stopCompile, askOnce, contextIdle } from './mainContext.js';
+import { releaseMainContext, rememberArrays, restoreMainContext, stopCompile, askOnce, contextIdle, startWaits } from './mainContext.js';
 import { keepTrue, lightsInOneOrder } from './keepTrue.js';
 import { glGenerationEnding, glGenerationStarting, gpuGenerationStarting, gpuGenerationEnded, generationStats } from '../render/generations.js';
 import { compileAsync, compilesEnd } from '../render/compile.js';
@@ -239,6 +239,12 @@ function lostGpuError(msg) {
 const LOST = 'the graphics device was lost.';
 const NO_COMPILE = 'its lighting does not compile on this graphics path.';
 const BAD_CANVAS = 'its canvas cannot be drawn to on this graphics path.';
+const SLOW = 'the graphics card did not answer in time.';
+/** the longest a start waits WITHOUT any answer of the card (its own start, one of its programs) */
+const START_MS = 30000;
+let startMs = START_MS;
+/** the waits of the start that is running: switching off ends them @type {ReturnType<typeof startWaits> | null} */
+let starting = null;
 
 /** the reason fail() shows for a thrown / rejected `e` @param {any} e @param {string} otherwise */
 function reasonOf(e, otherwise) {
@@ -278,6 +284,8 @@ function guardDevice(device, g) {
 let plain = false;
 /** e2e: the next program that is prepared is a wrong one */
 let breakNext = false;
+/** e2e: the next start's programs are asked for and never answered (a graphics process that is stuck), or one every so many ms; 0 = as they come */
+let muteNextStart = 0;
 
 /** Between two pictures three makes a program ready for 8 ms at a time, then the next picture is drawn: for one of hair that was 2 seconds of waiting for pictures, for
  * each head, and all of them came at the end. A program of hair is made ready in one piece; the card compiles it beside the drawing as before. @param {any} r */
@@ -317,6 +325,10 @@ function keepPrograms(r) {
 function watchPreparing(device, g) {
 	if (!device?.createRenderPipelineAsync) return;
 	const make = device.createRenderPipelineAsync.bind(device);
+	const mute = muteNextStart;
+	muteNextStart = 0;
+	/** the slow card's queue: one answer every `mute` ms @type {Promise<any>} */
+	let queue = Promise.resolve();
 	const wrong = (/** @type {any} */ e) => {
 		if (plain || live !== g || g.failing) return;
 		// a shader the card refuses is refused in a picture too: that switches the view off, at once
@@ -328,13 +340,23 @@ function watchPreparing(device, g) {
 	};
 	device.createRenderPipelineAsync = (/** @type {any} */ d) => {
 		const ours = String(d?.label ?? '').startsWith('renderPipeline_'); // three's; the hair lines look after their own
+		if (ours && mute) {
+			if (mute === Infinity) return new Promise(() => {});
+			// asked for at once (three clears its descriptor after the call); only the answer is held back
+			const real = make(d);
+			real.catch(() => {});
+			const made = (queue = queue.then(() => new Promise((resolve) => setTimeout(resolve, mute)))).then(() => real);
+			void made.then(() => live === g && starting?.answered(), wrong);
+			return made;
+		}
 		if (ours && breakNext) {
 			breakNext = false;
 			d = { ...d, fragment: { ...d.fragment, targets: [{ format: 'no-such-format' }] } };
 		}
 		try {
 			const made = make(d);
-			if (ours) made.catch(wrong);
+			// each program the card hands back: the start's time without an answer begins again
+			if (ours) made.then(() => live === g && starting?.answered(), wrong);
 			return made;
 		} catch (e) {
 			if (ours) wrong(e);
@@ -387,7 +409,7 @@ function dropInstance(device) {
 
 /** @param {string} reason a short plain sentence */
 async function fail(reason) {
-	if (live?.failing || (live?.redo && reason !== LOST)) return; // it starts again anyway
+	if (live?.failing || (live?.redo && reason !== LOST && reason !== SLOW)) return; // it starts again anyway
 	// G30: already off for a failure (a late rejection after the teardown, a second catch): said once
 	if (!live && cinematicDisabled.reason) return;
 	if (live) live.failing = true;
@@ -424,6 +446,7 @@ async function enter() {
 		await fail(reasonOf(e, NO_COMPILE));
 		return null;
 	} finally {
+		starting = null;
 		dropLastPicture(); // the first picture is there, or none comes
 	}
 }
@@ -437,6 +460,8 @@ async function enterSteps() {
 	if (gl.xr?.isPresenting) return null;
 	const t = { start: now(), imported: 0, released: 0, init: 0, compiled: 0, firstFrame: 0 };
 	patchState({ mode: 'entering', error: '', dropped: 0, off: [], stepped: '' });
+	// a card that does not answer: the start gives up after START_MS, and at once when the view is switched off
+	const waits = (starting = startWaits(startMs));
 	let W;
 	let T;
 	try {
@@ -479,8 +504,13 @@ async function enterSteps() {
 		void fail(LOST);
 	};
 	try {
-		await r.init();
-		if (live) live.arraysBack = rememberArrays(r);
+		const init = r.init();
+		const began = await waits.wait(init.then(() => true));
+		if (began === 'late') return await fail(SLOW), null;
+		if (began === true && live) live.arraysBack = rememberArrays(r);
+		else if (live) live.unanswered = true;
+		// (asked for again meanwhile: the next turn starts it anew, never on a renderer that has not begun)
+		if (began === 'off') return await teardown('not wanted'), null;
 	} catch (e) {
 		await fail(reasonOf(e, 'WebGPU did not start on this graphics card.'));
 		return null;
@@ -569,10 +599,15 @@ async function enterSteps() {
 		live.built = built;
 		// the programs of the hair lines come after the first pictures (hairLines.js render): until then the ribbons draw all hair
 		live.compiling = plain ? compileAsync(r, scene, cam) : built.prepare(scene);
-		await live.compiling;
-		r.setRenderTarget(null);
-		r.setMRT(null);
-		if (live) live.compiling = null;
+		const made = await waits.wait(live.compiling.then(() => true));
+		if (made !== true && live) live.unanswered = true; // it still runs: leaving ends it (stopCompile)
+		if (made === 'late') return await fail(SLOW), null;
+		if (made === 'off') return await teardown('not wanted'), null;
+		if (made === true) {
+			r.setRenderTarget(null);
+			r.setMRT(null);
+			if (live) live.compiling = null;
+		}
 	} catch (e) {
 		log.errors.push({ at: Math.round(now()), msg: String(/** @type {any} */ (e)?.message ?? e).slice(0, 300), stack: String(/** @type {any} */ (e)?.stack ?? '').split('\n').slice(1, 7).join(' | ').slice(0, 900) });
 		await fail(reasonOf(e, NO_COMPILE));
@@ -991,6 +1026,7 @@ function rescan(g) {
 export function leaveCinematic(o = {}) {
 	wanted = false;
 	live?.wake?.(); // a start that waits for its first picture ends now
+	starting?.stop(); // a start that still waits for the card ends now: off never waits behind it
 	return inTurn(() => (wanted ? null : teardown(o.reason ?? null)));
 }
 
@@ -1008,7 +1044,7 @@ async function teardown(reason) {
 	setViewOwner(null);
 	g.wake?.();
 	g.ro?.disconnect();
-	await stopCompile(g.r, g.compiling); // before anything of the scene is given back
+	await stopCompile(g.r, g.compiling, g.unanswered ? 1000 : undefined); // before anything of the scene is given back (a card that does not answer is not waited for)
 	for (const b of g.old) b.dispose();
 	g.old.clear();
 	g.built?.dispose();
@@ -1020,6 +1056,7 @@ async function teardown(reason) {
 	g.swap?.undo();
 	g.mask?.undo();
 	g.labels?.undo();
+	// (a card that answers its start only now, after the view has left: three's dispose waits for that answer and gives the device back)
 	try {
 		g.r.dispose();
 	} catch (e) {
@@ -1410,6 +1447,16 @@ export function breakNextPreparationForTest() {
 	plain = false;
 }
 export const preparesNothing = () => plain;
+
+/** e2e: the card never answers the next start's programs (or one every `everyMs`); what the start's time limit and the off switch make of it */
+export function neverAnswerNextStartForTest(everyMs = Infinity) {
+	muteNextStart = everyMs;
+}
+
+/** e2e: how long the next starts wait without an answer of the card (0 = as shipped) @param {number} ms */
+export function startLimitForTest(ms) {
+	startMs = ms || START_MS;
+}
 
 /** e2e: a compile failure, simulated (what D3D11 / FXC reports) */
 export async function failCompileForTest() {

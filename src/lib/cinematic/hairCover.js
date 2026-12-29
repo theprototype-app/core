@@ -816,7 +816,7 @@ export function scalpLook(T, u, napeMap, handMap = null) {
 			rim.assign(lit);
 			dull.assign(clamp(line1.mul(0.5).add(0.45), 0, 1).mul(float(1).sub(wet.mul(0.5))));
 		});
-		const near = mix(mix(bareSkin, rim, shade.mul(0.92)).mul(float(1).sub(shade.mul(mix(0.15, 0.5, grows)))), lit, mix(smoothstep(soon.mul(-0.075).add(0.1), soon.mul(-0.075).add(0.12), room), smoothstep(0.04, 0.16, hairline), select(cap.w.greaterThan(1.5), wet, 0))).mul(pale.mul(shade).mul(grows).add(1));
+		const near = mix(mix(bareSkin, rim, shade.mul(mix(1, 0.92, grows))).mul(float(1).sub(shade.mul(grows).mul(0.5))), lit, mix(smoothstep(soon.mul(-0.075).add(0.1), soon.mul(-0.075).add(0.12), room), smoothstep(0.04, 0.16, hairline), select(cap.w.greaterThan(1.5), wet, 0))).mul(pale.mul(shade).mul(grows).add(1));
 		// from afar (hairShader.js hrTone)
 		const depth = select(cameraProjectionMatrix.element(3).w.greaterThan(0.5), 1, positionView.z).toVar(); // (1: a camera without perspective)
 		const pace = length(dFdx(at)).div(max(length(dFdx(positionView)), 1e-9)).mul(abs(dFdx(positionView.x.div(depth)).mul(depth))).div(span.y);

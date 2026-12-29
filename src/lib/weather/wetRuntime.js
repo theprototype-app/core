@@ -72,6 +72,7 @@ function mark(material) {
 	if (own && own.every((k) => k in (material.defines ?? {})) && 'TP_WET_MIRROR' in material.defines === mirror) return own;
 	if (own) unmark(material, own);
 	const add = wetDefines(low, mirror);
+	known.add(material);
 	const keys = Object.keys(add).filter((k) => !(k in (material.defines ?? {})));
 	material.defines = { ...(material.defines ?? {}), ...add };
 	material.needsUpdate = true;
@@ -132,56 +133,77 @@ function ownWetness(own) {
 // ---- the wet programs, made before they are drawn with ---------------------------------------------
 /** nothing waits longer for its program than this (ms) */
 const MAKING_MS = 4000;
-/** meshes that stay dry until their wet program is ready: linked in the picture that got wet first, the skin under a head of hair stood still for a second @type {Set<any>} */
-const making = new Set();
-/** mesh -> its wet program was made: 1, and 2 with a wetness of its own @type {WeakMap<any, number>} */
+/** meshes that stay dry until their wet programs are ready (linked in the picture that got wet first, the skin under a head of hair stood still for a second) @type {Map<any, { done: boolean }[]>} */
+const making = new Map();
+/** material -> its wet programs by what else decides them (programKey), made or in the making @type {WeakMap<any, Map<string, { done: boolean }>>} */
 let made = new WeakMap();
+/** materials that have been wet since the last stop: what is wet stays wet, whatever program it needs next @type {WeakSet<any>} */
+let known = new WeakSet();
 /** stands in for what the view draws into @type {any} */
 let inView = null;
 
-/** Makes the wet programs of what gets wet now on materials of their own. @param {Iterable<any>} meshes @param {Map<any, Own>} own */
+/** what three's program takes from the mesh (WebGLPrograms.getParameters; receiveShadow is a uniform), and what is ours @param {any} o @param {boolean} own */
+function programKey(o, own) {
+	const { attributes: a, morphAttributes: m } = o.geometry;
+	const morph = m.position ?? m.normal ?? m.color;
+	return [own, low, o.isSkinnedMesh, o.isInstancedMesh && [!!o.instanceColor, !!o.morphTexture], o.isBatchedMesh && [!!o._colorsTexture], !!a.position, !!a.normal, !!a.tangent, a.color?.itemSize, morph && [morph.length, !!m.position, !!m.normal, !!m.color]].join('|');
+}
+
+/** Makes the wet programs of what gets wet now, one material of its own for each different one; every mesh drawn with it waits.
+ * @param {any[]} meshes what is visible (the rest links when it is shown) @param {Map<any, Own>} own */
 function makeFirst(meshes, own) {
 	/** @type {any} */
 	const renderer = get(globalRenderer);
 	const [scene, camera] = [get(globalScene), get(globalCamera)];
 	if (drawer || filming() || !renderer?.isWebGLRenderer || !renderer.compileAsync || !scene || !camera) return;
-	/** @type {any[]} */
+	const job = { done: false };
+	/** @type {{ o: any, was: any, twins: any[] }[]} */
 	const fresh = [];
 	for (const o of meshes) {
-		const kind = own.has(o) ? 2 : 1;
-		if (!o.isMesh || !o.material || (made.get(o) ?? 0) >= kind || ![o.material].flat().every((m) => canBeWet(m) && wetFits(m))) continue;
-		made.set(o, kind);
-		if (kind === 1 && [o.material].flat().every((m) => marked.has(m))) continue; // (another mesh's too: it is there)
-		fresh.push(o);
+		const mine = own.has(o);
+		if (!o.material || !o.geometry || (mine && ownMeshes.has(o) && hasDeformer(o, OWN))) continue;
+		const slots = [o.material].flat().filter((m) => canBeWet(m) && m.visible && (mine || !known.has(m)) && wetFits(m));
+		if (!slots.length) continue;
+		const key = programKey(o, mine);
+		const twins = [];
+		const jobs = [];
+		for (const m of slots) {
+			let of = made.get(m);
+			if (!of) made.set(m, (of = new Map()));
+			if (!of.has(key)) {
+				of.set(key, job);
+				twins.push(twinOf(m, mine));
+			}
+			const wait = /** @type {{ done: boolean }} */ (of.get(key));
+			if (!wait.done) jobs.push(wait);
+		}
+		if (jobs.length) making.set(o, jobs);
+		if (twins.length) fresh.push({ o, was: o.material, twins });
 	}
 	if (!fresh.length) return;
-	const materials = fresh.map((o) => o.material), of = renderer.properties?.get([materials[0]].flat()[0]);
-	const twins = fresh.map((o) => {
-		const twin = [o.material].flat().map((m) => twinOf(m, own.has(o)));
-		return Array.isArray(o.material) ? twin : twin[0];
-	});
+	const of = renderer.properties?.get([fresh[0].was].flat()[0]);
 	const before = renderer.getRenderTarget();
 	/** @type {Promise<any>} */
 	let done;
 	try {
 		// a picture that goes through the view's own target has other programs than one straight to the screen
 		if (of?.outputColorSpace === THREE.ColorManagement.workingColorSpace) renderer.setRenderTarget((inView ??= createRenderTarget(1, 1)));
-		fresh.forEach((o, i) => (o.material = twins[i]));
-		done = compileAsync(renderer, { traverse: (/** @type {(o: any) => void} */ f) => fresh.forEach(f), traverseVisible() {} }, camera, scene);
+		for (const { o, twins } of fresh) o.material = twins.length > 1 ? twins : twins[0];
+		done = compileAsync(renderer, { traverse: (/** @type {(o: any) => void} */ f) => fresh.forEach(({ o }) => f(o)), traverseVisible() {} }, camera, scene);
 	} finally {
-		fresh.forEach((o, i) => (o.material = materials[i]));
+		for (const { o, was } of fresh) o.material = was;
 		renderer.setRenderTarget(before);
 	}
-	for (const o of fresh) making.add(o);
 	const go = () => {
-		for (const o of fresh) making.delete(o);
+		job.done = true;
+		for (const [o, jobs] of making) if (jobs.every((j) => j.done)) making.delete(o);
 		nextScan = 0;
 	};
 	const limit = setTimeout(go, MAKING_MS);
 	done.catch(() => {}).then(() => {
 		clearTimeout(limit);
 		go();
-		setTimeout(() => twins.flat().forEach((m) => m.dispose()), 2000); // until then the programs are kept for the meshes
+		setTimeout(() => fresh.forEach(({ twins }) => twins.forEach((m) => m.dispose())), 2000); // until then the programs are kept for the meshes
 	});
 }
 
@@ -243,20 +265,21 @@ function scan(everything) {
 	const next = new Map();
 	const take = (/** @type {any} */ o) => {
 		if (!o.isMesh || !o.material) return;
-		for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (canBeWet(m) && !next.has(m) && wetFits(m) && (marked.has(m) || !making.has(o))) next.set(m, mark(m));
+		for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (canBeWet(m) && !next.has(m) && wetFits(m) && (known.has(m) || !held.has(m))) next.set(m, mark(m));
 	};
+	const own = ownOf(everything);
+	/** @type {any[]} */
+	const shown = [];
 	slotsTaken = scene.environment ? 1 : 0;
 	scene.traverseVisible((/** @type {any} */ o) => {
+		if (o.isMesh && (everything || own.has(o))) shown.push(o);
 		if (o.isLight && o.castShadow) slotsTaken++;
 		if (o.isSpotLight && o.map) slotsTaken++;
 		if (o.isRectAreaLight) slotsTaken += 2;
 	});
 	slotsMax = get(globalRenderer)?.capabilities?.maxTextures ?? 16;
-	const own = ownOf(everything);
-	/** @type {any[]} */
-	const all = [];
-	if (everything) scene.traverse((/** @type {any} */ o) => o.isMesh && all.push(o));
-	makeFirst(everything ? all : own.keys(), own);
+	makeFirst(shown, own);
+	const held = new Set([...making.keys()].flatMap((o) => o.material));
 	ownWetness(own);
 	scanMirror(scene);
 	if (everything) scene.traverse(take);
@@ -600,7 +623,6 @@ function tickWet() {
 function clearMarks() {
 	for (const [m, keys] of marked) unmark(m, keys);
 	marked = new Map();
-	made = new WeakMap();
 }
 
 /** back to the dry scene, byte for byte */
@@ -611,6 +633,9 @@ export function stop() {
 	for (const mesh of ownMeshes.keys()) removeDeformer(mesh, OWN);
 	ownMeshes = new Map();
 	clearMarks();
+	making.clear();
+	made = new WeakMap();
+	known = new WeakSet();
 	WET.fill(0);
 	forgetMap();
 	last.all = 0;

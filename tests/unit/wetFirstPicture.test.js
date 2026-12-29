@@ -2,7 +2,9 @@
 // The first time something gets wet its program is made on a material of its own, and it stays dry until that is ready: linked in the picture, skin under hair stood still for a second.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as THREE from 'three';
+import { get } from 'svelte/store';
 import { globalScene, globalRenderer, globalCamera, objectsGroup } from '../../src/stores/sceneStore';
+import { environment, setShadowTierOverride } from '../../src/lib/environment';
 import { tick, stop, wetDebug } from '../../src/lib/weather/wetRuntime.js';
 
 const HOOK = (s) => void (s.fragmentShader += '//mine');
@@ -23,6 +25,13 @@ beforeEach(() => {
 		capabilities: { maxTextures: 16 },
 		getRenderTarget: () => null,
 		setRenderTarget() {},
+		xr: {},
+		shadowMap: {},
+		getClearColor: (c) => c,
+		getClearAlpha: () => 1,
+		setClearColor() {},
+		clear() {},
+		render() {},
 		compileAsync(subject) {
 			subject.traverse((o) => asked.push({ o, material: o.material }));
 			return new Promise((r, no) => (ready = { ok: r, no }));
@@ -107,5 +116,76 @@ describe('the first wetting', () => {
 		expect(asked[1].o).toBe(other);
 		expect(wetNow()).toBe(true);
 		expect('TP_WET' in (other.material.defines ?? {})).toBe(false);
+	});
+
+	describe('in the rain', () => {
+		const isWet = (o) => 'TP_WET' in (o.material.defines ?? {});
+		const add = (material, make = (g, m) => new THREE.Mesh(g, m)) => {
+			const o = make(new THREE.BoxGeometry(), material);
+			group.add(o);
+			return o;
+		};
+		let before;
+		beforeEach(() => {
+			before = get(environment);
+			group.clear();
+			environment.update((e) => ({ ...e, rain: { level: 1, soak: 0, fall: false } }));
+		});
+		afterEach(() => {
+			setShadowTierOverride(null);
+			environment.set(before);
+		});
+
+		it('makes one program for all the meshes that share it, and they all wait for it', async () => {
+			const shared = Array.from({ length: 20 }, () => new THREE.MeshStandardMaterial());
+			const many = Array.from({ length: 1000 }, (_, i) => add(shared[i % 20]));
+			const clone = vi.spyOn(THREE.Material.prototype, 'clone');
+			scan();
+			expect(asked.length).toBe(20);
+			const instanced = add(shared[0], (g, m) => new THREE.InstancedMesh(g, m, 2));
+			const late = add(shared[1]);
+			scan();
+			expect(asked.slice(20).map((a) => a.o)).toEqual([instanced]); // another program of the same material; the late one waits for the first
+			expect(clone.mock.calls.length).toBe(21);
+			expect([...many, late].some(isWet)).toBe(false);
+		});
+		it('makes nothing for what is hidden, and that does not wet what waits', async () => {
+			const m = new THREE.MeshStandardMaterial();
+			const seen = add(m);
+			const menu = new THREE.Group();
+			menu.visible = false;
+			const [same, other] = [new THREE.InstancedMesh(new THREE.BoxGeometry(), m, 2), new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial())];
+			menu.add(same, other);
+			group.add(menu);
+			scan();
+			expect(asked.map((a) => a.o)).toEqual([seen]);
+			expect(isWet(seen)).toBe(false);
+			ready.ok();
+			await settle();
+			scan(20);
+			expect(isWet(seen)).toBe(true);
+			menu.visible = true;
+			scan();
+			expect(asked.length).toBe(1);
+			expect(isWet(other)).toBe(true);
+		});
+		it('what is wet stays wet when the shadow tier changes', async () => {
+			setShadowTierOverride('pc');
+			const seen = add(new THREE.MeshStandardMaterial());
+			const hidden = add(new THREE.MeshStandardMaterial());
+			hidden.visible = false;
+			scan();
+			ready.ok();
+			await settle();
+			scan(20);
+			hidden.visible = true;
+			scan();
+			expect([seen, hidden].map(isWet)).toEqual([true, true]);
+			setShadowTierOverride('phone');
+			scan();
+			expect(wetDebug().low).toBe(true);
+			expect([seen, hidden].map(isWet)).toEqual([true, true]);
+			expect(asked.length).toBe(1);
+		});
 	});
 });

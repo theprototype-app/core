@@ -155,6 +155,9 @@ export function mistLight(light, view, out) {
 	const s = light.sun;
 	const c = s ? Math.max(0, view[0] * s.dir[0] + view[1] * s.dir[1] + view[2] * s.dir[2]) : 0;
 	const k = 0.5 + 1.1 * c * c * c * c;
-	for (let i = 0; i < 3; i++) out[i] = Math.min(1.4, light.sky[i] * 1.8 + (s ? s.color[i] * k : 0));
+	for (let i = 0; i < 3; i++) out[i] = light.sky[i] * 1.8 + (s ? s.color[i] * k : 0);
+	// too bright: the three together. Cut off one by one, red and green both ended at 1.4 and gold mist turned mint-white
+	const cut = Math.min(1, 1.4 / Math.max(out[0], out[1], out[2], 1e-6));
+	for (let i = 0; i < 3; i++) out[i] *= cut;
 	return out;
 }

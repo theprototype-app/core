@@ -43,6 +43,10 @@ describe('the numbers', () => {
 		expect(against[0]).toBeGreaterThan(away[0] * 2);
 		expect(against[0]).toBeGreaterThan(against[2]); // gold, not grey
 		expect(Math.max(...mistLight(readAirLight(new THREE.Scene()), [1, 0, 0], []))).toBe(0);
+		// a strong low sun: as bright as mist gets, and still the sun's colour
+		const gold = mistLight({ sky: [0.4, 0.4, 0.5], sun: { dir: [1, 0, 0], color: [1.6, 0.72, 0.22] } }, [1, 0, 0], []);
+		expect(gold[0]).toBeCloseTo(1.4, 6);
+		expect(gold[1] / gold[0]).toBeCloseTo((0.72 + 0.72 * 1.6 * 1) / (0.72 + 1.6 * 1.6), 6);
 	});
 });
 

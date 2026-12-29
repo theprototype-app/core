@@ -1,10 +1,10 @@
 // @ts-nocheck
 // While the Cinematic view has let the WebGL context go: its attributes stay known, and what must draw with it asks once and waits (render/view.js, cinematic/mainContext.js).
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { setMainReleased, mainContextBack, onContextNeeded, onContextLetGo, contextJob, contextIdle } from '../../src/lib/render/view.js';
-import { releaseMainContext, restoreMainContext } from '../../src/lib/cinematic/mainContext.js';
+import { setMainReleased, mainContextBack, mainContext, contextJob } from '../../src/lib/render/view.js';
+import { releaseMainContext, restoreMainContext, contextIdle } from '../../src/lib/cinematic/mainContext.js';
 
-afterEach(() => (setMainReleased(false), onContextNeeded(null), onContextLetGo(null)));
+afterEach(() => (setMainReleased(false), (mainContext.ask = mainContext.lost = null)));
 
 /** a renderer whose context answers null while lost, as a browser's does */
 function fake({ comesBack = true, throws = false } = {}) {
@@ -49,7 +49,7 @@ describe('the attributes of a context that was let go', () => {
 describe('work that needs the context', () => {
 	it('what was kept on it is forgotten when it goes, not when it comes back', () => {
 		const forget = vi.fn();
-		onContextLetGo(forget);
+		mainContext.lost = forget;
 		setMainReleased(true);
 		expect(forget).toHaveBeenCalledTimes(1);
 		setMainReleased(false);
@@ -57,13 +57,13 @@ describe('work that needs the context', () => {
 	});
 	it('goes on at once while it is there', async () => {
 		const ask = vi.fn();
-		onContextNeeded(ask);
+		mainContext.ask = ask;
 		await mainContextBack();
 		expect(ask).not.toHaveBeenCalled();
 	});
 	it('asks ONCE for all that wait, and goes on when it is back', async () => {
 		const ask = vi.fn(), done = [];
-		onContextNeeded(ask);
+		mainContext.ask = ask;
 		setMainReleased(true);
 		const all = [1, 2, 3].map((n) => mainContextBack().then(() => done.push(n)));
 		await new Promise((r) => setTimeout(r, 5));

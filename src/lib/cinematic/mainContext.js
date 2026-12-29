@@ -1,6 +1,6 @@
 // 100 C1 — THE WEBGL HALF OF THE SWITCH (lazy: loaded with the Cinematic view). The main WebGL context is lost
 // and restored ON PURPOSE; render/view.js (the boot seam) remembers that so Scene.svelte does not report it.
-import { setMainReleased } from '../render/view.js';
+import { setMainReleased, mainContext } from '../render/view.js';
 
 /** @param {EventTarget} el @param {string} type @param {number} ms */
 function once(el, type, ms) {
@@ -111,4 +111,10 @@ export async function stopCompile(renderer, compiling, ms = 5000) {
 	let timer;
 	await Promise.race([compiling.catch(() => {}), new Promise((resolve) => (timer = setTimeout(resolve, ms)))]);
 	clearTimeout(timer);
+}
+
+/** until no job is left on the main WebGL context, at most `ms` @param {number} [ms] */
+export async function contextIdle(ms = 8000) {
+	const end = Date.now() + ms;
+	while (mainContext.jobs && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 30));
 }

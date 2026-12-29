@@ -28,7 +28,7 @@ import { hdriOf, resolveHdriTier, resolveSkyQuality, skyFileTier, skyTierWidth, 
 import { bundledHdri, skyTiers, skyTierFile } from './catalog.js';
 import { parseUltraHdr } from './ultraHdrCore.js';
 import { gameSettingValues } from '../gameSettings';
-import { mainContextBack, contextJob, onContextLetGo } from '../render/view.js';
+import { mainContextBack, contextJob, mainContext } from '../render/view.js';
 import { skyEnv, envToneMapping, hdriStatus } from './skyEnv.js';
 import { fetchSky, SkyUnavailable } from './skyFetch.js';
 import { qualityOverrides } from '../qualityGovernor';
@@ -546,11 +546,11 @@ function anyReady(src) {
 }
 
 /** is this the texture, or the copy the Cinematic view draws in its place? @param {any} t @param {any} mine */
-const isMine = (t, mine) => !!t && !!mine && (t === mine || t.standsFor === mine);
+const isMine = (t, mine) => mine && (t === mine || t?.standsFor === mine);
 
 /** Undo everything this layer put on the scene @param {any} scene */
 function clear(scene) {
-	if (scene && appliedSky && isMine(scene.background, appliedSky)) scene.background = null;
+	if (scene && isMine(scene.background, appliedSky)) scene.background = null;
 	appliedSky = null;
 	wantSkyKey = '';
 	retainSkyCube('');
@@ -595,9 +595,9 @@ function applyLayer(scene, renderer, payload, opts) {
 	const ready = 'texture' in entry ? entry : anyReady(hdri.src);
 	if (!ready) {
 		// still loading: the payload's flat sky shows meanwhile (the environment's own path)
-		if (applied && isMine(scene.environment, applied)) scene.environment = null;
-		if (applied && isMine(scene.background, applied)) scene.background = null;
-		if (appliedSky && isMine(scene.background, appliedSky)) scene.background = null;
+		if (isMine(scene.environment, applied)) scene.environment = null;
+		if (isMine(scene.background, applied)) scene.background = null;
+		if (isMine(scene.background, appliedSky)) scene.background = null;
 		applied = null;
 		appliedSky = null;
 		if (get(skyEnv)) skyEnv.set(null);
@@ -653,7 +653,7 @@ export function installHdriLayer(register, apply) {
 	register(applyLayer);
 	if (installed) return;
 	installed = true;
-	onContextLetGo(() => (forgetOthers(prefiltered, applied), forgetOthers(skyCubes, appliedSky)));
+	mainContext.lost = () => (forgetOthers(prefiltered, applied), forgetOthers(skyCubes, appliedSky));
 	// the tier follows XR entry/exit, the governor and the local pin — a re-apply picks the new
 	// key; the old texture stays on screen until the new one is prefiltered
 	let lastTier = '';

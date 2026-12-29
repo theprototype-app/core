@@ -75,46 +75,31 @@ export function mainContextReleased() {
 /** the switch marks the WebGL context's loss as deliberate (cinematic/mainContext.js) @param {boolean} on */
 export function setMainReleased(on) {
 	owner.released = on;
-	if (on) return void context.lost?.();
-	context.back?.();
-	context.back = context.waits = null;
+	if (on) return void mainContext.lost?.();
+	mainContext.back?.();
+	mainContext.back = mainContext.waits = null;
 }
 
-/** what needs the main WebGL context while the Cinematic view has let it go: `jobs` = how many still work on it
- * @type {{ ask: (() => void) | null, waits: Promise<void> | null, back: (() => void) | null, lost: (() => void) | null, jobs: number }} */
-const context = { ask: null, lost: null, waits: null, back: null, jobs: 0 };
-
-/** the view that let the context go hears here that somebody needs it @param {() => void} ask */
-export function onContextNeeded(ask) {
-	context.ask = ask;
-}
-
-/** what was kept on that context and is gone with it: forget it here @param {() => void} forget */
-export function onContextLetGo(forget) {
-	context.lost = forget;
-}
+/** the main WebGL context while the Cinematic view has let it go. `ask` = that view hears that somebody needs it, `lost` = what was kept
+ * on it is gone: forget it here, `jobs` = how many still work on it (cinematic/mainContext.js contextIdle)
+ * @type {{ ask?: (() => void) | null, lost?: (() => void) | null, waits?: Promise<void> | null, back?: (() => void) | null, jobs: number }} */
+export const mainContext = { jobs: 0 };
 
 /** wait here right before drawing with the main WebGL renderer: at once while it has its context, else until it is back */
 export async function mainContextBack() {
 	while (owner.released) {
-		if (!context.waits) {
-			context.waits = new Promise((resolve) => (context.back = resolve));
-			context.ask?.();
+		if (!mainContext.waits) {
+			mainContext.waits = new Promise((resolve) => (mainContext.back = resolve));
+			mainContext.ask?.();
 		}
-		await context.waits;
+		await mainContext.waits;
 	}
 }
 
 /** a job made of several steps on that context: the view does not take it again in between @template T @param {Promise<T>} job @returns {Promise<T>} */
 export function contextJob(job) {
-	context.jobs++;
-	return job.finally(() => context.jobs--);
-}
-
-/** until no such job is left, at most `ms` @param {number} [ms] */
-export async function contextIdle(ms = 8000) {
-	const end = Date.now() + ms;
-	while (context.jobs && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 30));
+	mainContext.jobs++;
+	return job.finally(() => mainContext.jobs--);
 }
 
 /** @type {any[]} geometry disposals held while the view draws */

@@ -18,9 +18,9 @@
 // and the switch is disabled for the rest of the session with the reason.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { fine, setViewOwner, flushHeldDisposals, viewSelection, mainContextReleased, onContextNeeded, contextIdle } from '../render/view.js';
+import { fine, setViewOwner, flushHeldDisposals, viewSelection, mainContextReleased, mainContext } from '../render/view.js';
 import { loading } from '../sceneLoader';
-import { releaseMainContext, rememberArrays, restoreMainContext, stopCompile } from './mainContext.js';
+import { releaseMainContext, rememberArrays, restoreMainContext, stopCompile, contextIdle } from './mainContext.js';
 import { keepTrue } from './keepTrue.js';
 import { glGenerationEnding, glGenerationStarting, gpuGenerationStarting, gpuGenerationEnded, generationStats } from '../render/generations.js';
 import { compileAsync } from '../render/compile.js';
@@ -347,13 +347,13 @@ function startAgain() {
 
 /** a new sky picture is made on the WebGL context this view let go: off once, the sky is made, on again */
 let giving = false;
-onContextNeeded(async () => {
+mainContext.ask = async () => {
 	if (giving) return;
 	giving = true;
 	while (busy) await busy; // it may be the start that let the context go just now
 	if (live && wanted) await inTurn(() => teardown('a new sky').then(() => contextIdle()).then(() => (wanted ? enter() : null)));
 	giving = false;
-});
+};
 
 /** the last wish: on or off. A start that is not wanted any more takes itself away */
 let wanted = false;

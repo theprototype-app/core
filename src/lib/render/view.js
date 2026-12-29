@@ -13,8 +13,8 @@
 //     lost 3D view for it;
 //   · `setViewSelection` / `viewSelection()`: the outlined objects (Outline.svelte owns the sets).
 
-/** @type {{ draw: ((delta: number) => void) | null, canvas: HTMLCanvasElement | null, frames: number, released: boolean, selection: (() => { selected: any[], locked: any[] }) | null }} */
-const owner = { draw: null, canvas: null, frames: 0, released: false, selection: null };
+/** @type {{ draw: ((delta: number) => void) | null, canvas: HTMLCanvasElement | null, renderer: any, frames: number, released: boolean, selection: (() => { selected: any[], locked: any[] }) | null }} */
+const owner = { draw: null, canvas: null, renderer: null, frames: 0, released: false, selection: null };
 
 /** what in the scene is too fine to draw without samples: fur says how many the composer takes while a coat is out */
 export const fine = {
@@ -44,11 +44,17 @@ export function drawView(delta) {
 
 /**
  * Hand the main view to another renderer (null gives it back).
- * @param {{ draw: (delta: number) => void, canvas: HTMLCanvasElement } | null} o
+ * @param {{ draw: (delta: number) => void, canvas: HTMLCanvasElement, renderer?: any } | null} o
  */
 export function setViewOwner(o) {
 	owner.draw = o?.draw ?? null;
 	owner.canvas = o?.canvas ?? null;
+	owner.renderer = o?.renderer ?? null;
+}
+
+/** the renderer that draws the main view's frames (films read its canvas) @param {any} renderer the WebGL main renderer */
+export function frameRenderer(renderer) {
+	return owner.draw ? owner.renderer : renderer;
 }
 
 /** the canvas the main view's frames land on @param {any} renderer the WebGL main renderer */

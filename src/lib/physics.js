@@ -17,6 +17,7 @@ import {
 	suspendAnimation,
 	resumeAnimation,
 	fireObjectImpact,
+	hasImpactNodes,
 	fireObjectEnter,
 	fireObjectExit,
 	fireObjectRest,
@@ -52,7 +53,8 @@ import { paceLimits, catchUpFeed, handoffCandidate, handoffDue, handoffBlocked, 
 import { isViewer } from './objectPermissions'; // 78 F25: a viewer never takes the world
 // fix-batch-1 #14: the impact rule (closing speed along the contact normal, the legacy
 // downward channel beside it) as a leaf of pure functions
-import { hearContact } from './worldSound/door.js';
+import { hearContact, soundsOn } from './worldSound/door.js';
+import { levelWithGround } from './sim/levelWithGround.js';
 import { closingSpeed, IMPACT_MIN_DOWN_VY, IMPACT_MIN_SPEED } from './impactSpeed';
 // B7: spawned objects are swept when the run ends. transientObjects is a LEAF (the two
 // stores only), so this edge closes nothing — unlike objectActions, which the
@@ -253,7 +255,7 @@ let lastAnyImpactAt = new Map();
 /** contacts collected inside the substep loop (36 X6: + the other body; fix-batch-1 #14: the
  * two channels — `down` = downward speed, `speed` = closing speed along the contact normal,
  * null where that channel did not count the contact)
- * @type {{uuid: string, down: number | null, speed: number | null, other: string, contact?: {point: number[], normal: number[]} | null}[]} */
+ * @type {{uuid: string, down: number | null, speed: number | null, other: string, under?: string, contact?: {point: number[], normal: number[]} | null}[]} */
 let pendingImpacts = [];
 /** CL-A: colliders attached to FIXED scenery bodies (rebuild bookkeeping —
  * BodyEntry only exists for dynamic/kinematic). @type {Map<string, any[]>} */
@@ -2448,7 +2450,12 @@ function queueContact(h1, h2, now) {
 		if (speed !== null) lastAnyImpactAt.set(uuid, now);
 		// 36 X6: and what it hit — the other collider's owner, '' for the ground
 		// 102 M3: + WHERE (world point, the other surface's outward normal) for Stamp decal
-		pendingImpacts.push({ uuid, down, speed, other: hit?.uuid ?? '', contact: RAPIER.contactPlace(world, handle, other) });
+		const contact = RAPIER.contactPlace(world, handle, other);
+		// only asked for when somebody will hear of it: a ray through the scene for every ground landing otherwise
+		const under = groundHandles.has(other)
+			? levelWithGround(soundsOn() || hasImpactNodes(), /** @type {any} */ (get(objectsGroup)), contact, world.getCollider(other).translation().y + GROUND_THICK / 2, entry.object)
+			: '';
+		pendingImpacts.push({ uuid, down, speed, other: hit?.uuid ?? '', under, contact });
 		if (hit && !hit.sensor && hit.uuid !== uuid && hit.entry?.mode !== 'dynamic')
 			pendingImpacts.push({ uuid: hit.uuid, down, speed, other: uuid, contact: RAPIER.contactPlace(world, other, handle) });
 	}
@@ -2657,12 +2664,12 @@ function dispatchImpacts() {
 	const impacts = pendingImpacts;
 	pendingImpacts = [];
 	const group = get(objectsGroup);
-	impacts.forEach(({ uuid, down, speed, other, contact }) => {
+	impacts.forEach(({ uuid, down, speed, other, under, contact }) => {
 		// flow path: pulse On Impact nodes targeting this object — the trigger
 		// stamp replicates (nodetrigger), so every peer computes the same pulse.
 		// fix-batch-1 #14: each node picks its channel (direction any | down)
-		fireObjectImpact(uuid, down, other, speed, contact);
-		hearContact(uuid, other, speed, contact); // world sounds: nothing unless the scene has them on
+		fireObjectImpact(uuid, down, other, speed, contact, under);
+		hearContact(uuid, other || under || '', speed, contact); // world sounds: nothing unless the scene has them on
 		// the emitters keep the landing rule: their "On impact" has no direction option, so
 		// a sideways contact bursting them would change every scene that uses one
 		if (down === null) return;

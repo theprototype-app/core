@@ -13,6 +13,7 @@ import { showToast, showInfoToast, showLocalObjects, peers } from '../stores/app
 import { isModelPart, PART_WORDS } from './partKeys.js';
 import { objectsGroup, pokeScene } from '../stores/sceneStore';
 import { scrubDrafts } from './draftGateCore.js';
+import { pictureOwed } from './render/view.js'; // a leaf
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
 
 /** broadcast message `type`s that CREATE a scene object (peerHandler send-gate) */
@@ -240,7 +241,15 @@ export function liftLocalObjects() {
 export function withoutLocalObjects(fn) {
 	const lift = liftLocalObjects();
 	try {
-		return { result: scrubPayloadDrafts(scrubWorkspace(fn(), lift.uuids), lift.uuids), excluded: lift.excluded };
+		const built = fn();
+		const result = scrubPayloadDrafts(scrubWorkspace(built, lift.uuids), lift.uuids);
+		// a picture that is drawn later (the Cinematic view is on) is drawn without the drafts too, also for a copy
+		const mark = built && typeof built === 'object' ? pictureOwed.get(built) : undefined;
+		if (mark) {
+			mark.local = false;
+			if (result !== built) pictureOwed.set(/** @type {any} */ (result), mark);
+		}
+		return { result, excluded: lift.excluded };
 	} finally {
 		lift.restore();
 	}

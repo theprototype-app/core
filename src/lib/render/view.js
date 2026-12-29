@@ -16,6 +16,12 @@
 /** @type {{ draw: ((delta: number) => void) | null, canvas: HTMLCanvasElement | null, renderer: any, frames: number, released: boolean, selection: (() => { selected: any[], locked: any[] }) | null }} */
 const owner = { draw: null, canvas: null, renderer: null, frames: 0, released: false, selection: null };
 
+/** saves built while the Cinematic view was on: their picture is drawn a moment later (sessionFormat.js addPicture). `objects` = what
+ * the save holds; `local` = this device's own drafts may be in the picture. A file is built without them (objectPermissions.js
+ * withoutLocalObjects): it says no here, and hands the mark on when the file is a copy of what was built.
+ * @type {WeakMap<any, { objects: any[], local: boolean }>} */
+export const pictureOwed = new WeakMap();
+
 /** what in the scene is too fine to draw without samples: fur says how many the composer takes while a coat is out */
 export const fine = {
 	samples: 0,

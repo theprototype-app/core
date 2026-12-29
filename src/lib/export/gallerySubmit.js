@@ -41,7 +41,7 @@ export async function captureGalleryThumb() {
 	let c = null;
 	try {
 		const { viewPicture } = await import('../render/cover.js');
-		c = await viewPicture({ width: THUMB_SIZE.w, height: THUMB_SIZE.h, lights: true, around });
+		c = await viewPicture({ width: THUMB_SIZE.w, height: THUMB_SIZE.h, lights: true, around, local: false }); // it leaves the device: no drafts
 	} catch (error) {
 		console.warn('gallery picture:', error);
 	}

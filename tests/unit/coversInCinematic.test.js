@@ -373,6 +373,120 @@ describe('a cover right after a light was added', () => {
 	});
 });
 
+describe('an object only this device has (a draft)', () => {
+	let draft, shared;
+	/** which of the two were in the scene while each picture was drawn */
+	const watch = () => {
+		const seen = [];
+		const note = () => seen.push([group.children.includes(shared), group.children.includes(draft)]);
+		cine.answer = async (o) => {
+			await later(5); // the picture is drawn later, when a lifted draft is long back
+			const restore = o.hide();
+			note();
+			restore();
+			return { canvas: fakeCanvas(RED), notShown: '' };
+		};
+		const draw = renderer.render.bind(renderer);
+		renderer.render = (...a) => (note(), draw(...a));
+		return seen;
+	};
+	beforeEach(async () => {
+		shared = group.children[0];
+		draft = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+		group.add(draft);
+		(await import('../../src/lib/objectPermissions.js')).markLocalOnly(draft);
+	});
+	const file = async (shape) => {
+		const { withoutLocalObjects } = await import('../../src/lib/objectPermissions.js');
+		const { buildSessionPayload } = await import('../../src/lib/sessionFormat.js');
+		return withoutLocalObjects(() => shape(buildSessionPayload('file'))).result;
+	};
+
+	it('a file saved with the view on has a picture, and the draft is not in it: the save was copied on its way', async () => {
+		cinematic();
+		const seen = watch();
+		const { addPicture } = await import('../../src/lib/sessionFormat.js');
+		let built;
+		// what the author has chosen names the draft: the file gets a copy without that
+		const save = await file((p) => ((built = p), Object.assign(p, { workspace: { selection: [draft.uuid] } })));
+		expect(save).not.toBe(built);
+		expect(save.workspace.selection).toEqual([]);
+		await addPicture(save);
+		expect(save.thumbnail).toBe(urlOf('image/webp', RED));
+		expect(seen).toEqual([[true, false]]);
+		expect(group.children).toEqual([shared, draft]); // back in its place
+	});
+
+	it('the same when the save went on as it was built', async () => {
+		cinematic();
+		const seen = watch();
+		const { addPicture } = await import('../../src/lib/sessionFormat.js');
+		let built;
+		const save = await file((p) => ((built = p), delete p.workspace, p));
+		expect(save).toBe(built);
+		await addPicture(save);
+		expect(save.thumbnail).toBe(urlOf('image/webp', RED));
+		expect(seen).toEqual([[true, false]]);
+		expect(group.children).toEqual([shared, draft]);
+	});
+
+	it('a file of a scene with nothing but drafts has no picture', async () => {
+		cinematic();
+		const seen = watch();
+		group.remove(shared);
+		const { addPicture } = await import('../../src/lib/sessionFormat.js');
+		const save = await file((p) => p);
+		await addPicture(save);
+		expect(save.thumbnail ?? null).toBe(null);
+		expect(seen).toEqual([]);
+	});
+
+	it('a save that stays on this device holds the draft, and so does its picture', async () => {
+		cinematic();
+		const seen = watch();
+		const { buildSessionPayload, addPicture } = await import('../../src/lib/sessionFormat.js');
+		const save = buildSessionPayload('checkpoint');
+		await addPicture(save);
+		expect(save.thumbnail).toBe(urlOf('image/webp', RED));
+		expect(seen).toEqual([[true, true]]);
+	});
+
+	for (const on of [false, true]) {
+		const mode = on ? 'view on' : 'view off';
+		it(`the cloud, export and gallery pictures leave the device: without the draft (${mode})`, async () => {
+			if (on) cinematic();
+			const seen = watch();
+			const { makeCloudApi } = await import('../../src/lib/cloudPlugin.js');
+			const { captureGalleryThumb } = await import('../../src/lib/export/gallerySubmit.js');
+			const { viewPicture } = await cover();
+			expect(await makeCloudApi().captureThumbnail(480)).toBeTruthy();
+			expect(await captureGalleryThumb()).toBeTruthy();
+			expect(await viewPicture({ width: 630, height: 500, lights: true, clean: true, local: false })).toBeTruthy();
+			expect(seen).toEqual([[true, false], [true, false], [true, false]]);
+			expect(group.children).toEqual([shared, draft]);
+			const { readFileSync } = await import('node:fs');
+			expect(readFileSync(new URL('../../src/lib/export/exportBuilder.js', import.meta.url), 'utf8')).toMatch(/viewPicture\(\{[^}]*local: false/);
+		});
+		it(`the person's own pictures show it (${mode})`, async () => {
+			if (on) cinematic();
+			const seen = watch();
+			const { viewPicture, viewThumb } = await cover();
+			expect(await viewPicture({ maxW: 480 })).toBeTruthy();
+			expect(await viewThumb(256)).toBeTruthy();
+			expect(seen).toEqual([[true, true], [true, true]]);
+		});
+	}
+
+	it('the draft comes back when the drawing throws', async () => {
+		const { viewPicture } = await cover();
+		renderer.render = () => {
+			throw new Error('lost');
+		};
+		await expect(viewPicture({ maxW: 480, local: false })).rejects.toThrow('lost');
+		expect(group.children).toEqual([shared, draft]);
+	});
+});
+
 describe('who asks', () => {
 	it('every cover goes through the helper: nothing else draws the view and reads its canvas', async () => {
 		const { readFileSync } = await import('node:fs');

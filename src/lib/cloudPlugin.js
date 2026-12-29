@@ -432,7 +432,7 @@ export function makeCloudApi() {
 		captureThumbnail: async (/** @type {number} */ maxW = 480) => {
 			try {
 				const { viewPicture } = await import('./render/cover.js');
-				const c = await viewPicture({ maxW, lights: true, clean: true });
+				const c = await viewPicture({ maxW, lights: true, clean: true, local: false }); // it leaves the device: no drafts
 				return c && (await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.6)));
 			} catch (e) {
 				console.warn('thumbnail capture failed', e);

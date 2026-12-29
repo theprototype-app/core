@@ -23,7 +23,7 @@ import { serializeNode, serializeEdge } from './nodesHandler';
 import { parkAnimatedAtBase } from './flowRuntime';
 import { parkForSave } from './parkHooks.js'; // a leaf
 import { withCleanView } from './cleanView'; // 50-window (C2): thumbnails without the editor's scaffolding
-import { mainContextReleased } from './render/view.js'; // a leaf
+import { mainContextReleased, pictureOwed } from './render/view.js'; // a leaf
 import { isPristinePackRef, stubElementOf } from './packRefs';
 // B7: a spawner's copies exist only while the world runs — never in a scene file
 import { isTransient, transientObjects } from './transientObjects';
@@ -145,8 +145,6 @@ function renderSceneThumbnail(group) {
 	}
 }
 
-/** saves built while the Cinematic view was on, with the objects they hold: their picture takes a moment @type {WeakMap<any, any[]>} */
-const owed = new WeakMap();
 /** the longest a save waits for its picture */
 const COVER_MS = 1500;
 
@@ -157,9 +155,10 @@ const COVER_MS = 1500;
  * @param {{ small?: boolean }} [o] `small`: an automatic checkpoint's picture, drawn at its own size (a shorter stop)
  */
 export async function addPicture(payload, { small = false } = {}) {
-	const objects = payload && owed.get(payload);
-	if (!objects) return;
-	owed.delete(payload);
+	const mark = payload && pictureOwed.get(payload);
+	if (!mark) return;
+	pictureOwed.delete(payload);
+	const { objects, local } = mark;
 	let open = true;
 	// asked when it is drawn: one that comes too late, or none of the saved objects left (another scene) = no picture
 	const still = () => {
@@ -174,7 +173,7 @@ export async function addPicture(payload, { small = false } = {}) {
 		// (vite:preloadError), and the page reloaded itself
 		const picture = (async () => {
 			const { viewThumb } = await import('./render/cover.js');
-			return viewThumb(256, still, small);
+			return viewThumb(256, still, small, local); // a file's picture is drawn without the drafts, as the file was built
 		})();
 		payload.thumbnail = await Promise.race([picture, late]);
 	} catch (error) {
@@ -307,7 +306,7 @@ export function buildSessionPayload(name, opts = {}) {
 				controls: get(orbitControls)
 			})
 		});
-		if (opts.thumbnail !== false && mainContextReleased() && group?.children.length) owed.set(payload, [...group.children]);
+		if (opts.thumbnail !== false && mainContextReleased() && group?.children.length) pictureOwed.set(payload, { objects: [...group.children], local: true });
 		return payload;
 	} finally {
 		unstart();

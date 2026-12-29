@@ -7,10 +7,12 @@
 //   light    a cover (export, cloud, camera) taken the moment a light is added has it
 //   clean    the export and the cloud cover show no editor (grid, helpers of the chosen object), as the other covers do
 //   game     what a game draws beside its objects is in a cover: rain, batched sprites, a splat, cloth, a broken wall, a subdivided box
+//   drafts   an object only this device has (a draft) is in no picture that leaves the device (scene file, cloud, export, gallery),
+//            view off and on; the shared object beside it is. A checkpoint stays here and holds the draft: its picture shows it
 //   marks    a note, a ping and a measure line are not in one
 //   menu     Screenshot in the viewport menu: a view that really is black is a black picture, and no picture at all says so
 //   APP_URL=https://localhost:7291/ e2e-slot ... -- env E2E_GPU=1 node tests/e2e/covers-cinematic.test.cjs   (SHOTS=<dir> keeps the
-//   pictures; ROWS=callers,switch,light,clean,game,marks,menu = only those parts, GAME=rain,cloth = only those of `game`, each stands on its own: one browser each, side by side)
+//   pictures; ROWS=callers,drafts,switch,light,clean,game,marks,menu = only those parts, GAME=rain,cloth = only those of `game`, each stands on its own: one browser each, side by side)
 const h = require('./helpers.cjs');
 const fs = require('fs');
 const { unzipSync } = require('fflate');
@@ -63,15 +65,16 @@ h.run(async () => {
 			};
 			const { w, h, d } = await pixels(src);
 			const e = second ? (await pixels(second)).d : null;
-			let [lo, hi, red, diff] = [765, 0, 0, 0];
+			let [lo, hi, red, green, diff] = [765, 0, 0, 0, 0];
 			for (let k = 0; k < d.length; k += 4) {
 				const s = d[k] + d[k + 1] + d[k + 2];
 				lo = Math.min(lo, s);
 				hi = Math.max(hi, s);
 				if (d[k] > 60 && d[k] > 2 * d[k + 1] && d[k] > 2 * d[k + 2]) red++;
+				if (d[k + 1] > 60 && d[k + 1] > 2 * d[k] && d[k + 1] > 2 * d[k + 2]) green++;
 				if (e && Math.abs(d[k] - e[k]) + Math.abs(d[k + 1] - e[k + 1]) + Math.abs(d[k + 2] - e[k + 2]) > 24) diff++;
 			}
-			return { w, h, spread: hi - lo, red: (400 * red) / d.length, diff: (400 * diff) / d.length };
+			return { w, h, spread: hi - lo, red: (400 * red) / d.length, green: (400 * green) / d.length, diff: (400 * diff) / d.length };
 		}, [url, other]);
 	/** @param {string} tag @param {string | null | undefined} url */
 	const keep = (tag, url) => {
@@ -217,6 +220,73 @@ h.run(async () => {
 			}
 		}
 		await cinematic(false);
+	}
+
+	if (has('drafts')) {
+		// a green box on top of the red one, only on this device
+		const draft = await page.evaluate(() => {
+			const s = window.__tp.test.v1;
+			const read = (st) => { let v; st.subscribe((x) => (v = x))(); return v; };
+			s.commandsHandler.sceneCommand('/create box');
+			const o = read(s.selectedObject);
+			o.scale.setScalar(0.5);
+			o.position.set(0, 2.5, 0);
+			o.material.color.set('#10e010');
+			o.updateMatrixWorld(true);
+			s.objectPermissions.markLocalOnly(o);
+			s.selectedObjects?.set?.([]);
+			s.selectedObject?.set?.(null);
+			return o.uuid;
+		});
+		const inZip = (buf) => JSON.parse(Buffer.from(unzipSync(buf, { filter: (f) => f.name === 'session.json' })['session.json']).toString('utf8'));
+		/** pictures of something that leaves the device @type {Record<string, (tag: string) => Promise<string | null>>} */
+		const LEAVES = {
+			'scene in the project': (tag) =>
+				page.evaluate(async (n) => {
+					const s = window.__tp.test.v1, item = await s.levels.saveSceneAsLevel(n);
+					const files = s.fflate.unzipSync(new Uint8Array(await (await s.explorer.itemBlob(item.id)).arrayBuffer()));
+					const file = JSON.parse(new TextDecoder().decode(files['session.json']));
+					if (JSON.stringify(file.objects).includes('"__localOnly"')) throw new Error('premise: the draft is in the file');
+					return file.thumbnail ?? null;
+				}, tag.replace(/\W+/g, '-')),
+			'scene download': async () => inZip(await download(() => page.evaluate(() => void window.__tp.test.v1.fileHandler.saveTpScene()))).thumbnail ?? null,
+			cloud: fromCloud,
+			export: fromExport,
+			gallery: CALLERS.gallery
+		};
+		const stays = { chat: CALLERS['chat viewport'], checkpoint: CALLERS.checkpoint };
+		for (const on of [false, true]) {
+			const mode = on ? 'view on' : 'view off';
+			console.log(`\n=== drafts, ${mode} ===`);
+			await cinematic(on);
+			const touch = (n) => page.evaluate((x) => { const s = window.__tp.test.v1; let g; s.objectsGroup.subscribe((v) => (g = v))(); g.children[0].userData.note = x; }, n);
+			for (const [name, take] of Object.entries(stays)) {
+				await touch(mode + name);
+				const url = await take(`drafts ${mode} ${name}`).catch(() => null);
+				keep(`drafts ${mode} ${name}`, url);
+				const f = url ? await facts(url) : null;
+				h.check(!!f && f.red > 0.2 && f.green > 0.05, `${mode}: ${name} (stays on this device): the draft and the shared box are in it (${f ? `red ${f.red.toFixed(2)} %, green ${f.green.toFixed(2)} %` : 'no picture'})`);
+			}
+			for (const [name, take] of Object.entries(LEAVES)) {
+				await touch(mode + name);
+				/** @type {string | null} */ let url = null;
+				let why = 'no picture';
+				try {
+					url = await take(`drafts ${mode} ${name}`);
+				} catch (e) {
+					why = String(e?.message ?? e).split('\n')[0].slice(0, 200);
+				}
+				keep(`drafts ${mode} ${name}`, url);
+				const f = url ? await facts(url) : null;
+				h.check(!!f && f.red > 0.2, `${mode}: ${name}: a picture with the shared box in it (${f ? `red ${f.red.toFixed(2)} %` : why})`);
+				h.check(!!f && f.green < 0.01, `${mode}: ${name}: the draft is not in it (${f ? `green ${f.green.toFixed(2)} %` : why})`);
+			}
+			const back = await page.evaluate((u) => { const s = window.__tp.test.v1; let g; s.objectsGroup.subscribe((v) => (g = v))(); return g.children.some((o) => o.uuid === u && o.userData.__localOnly); }, draft);
+			h.check(back, `${mode}: the draft is still in the scene, still a draft`);
+		}
+		await cinematic(false);
+		await page.evaluate((u) => { const s = window.__tp.test.v1; let g; s.objectsGroup.subscribe((v) => (g = v))(); const o = g.children.find((x) => x.uuid === u); if (o) g.remove(o); s.objectsGroup.update((x) => x); }, draft);
+		await page.keyboard.press('Escape');
 	}
 
 	if (has('switch')) {

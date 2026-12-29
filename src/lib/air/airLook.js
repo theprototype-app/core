@@ -132,7 +132,7 @@ function writeMist(entry, data, time, camera) {
 		const down = Math.abs(dir.y);
 		const w = f.wide / 2, h = (f.tall + (f.wide - f.tall) * smooth(0.05, 0.9, down)) / 2;
 		// flying through: it opens before it fills the view
-		const alpha = f.alpha * smooth(0.8, 3.2, far / f.wide);
+		const alpha = f.alpha * smooth(0.8, 3.2, far / f.wide) * (1 - 0.62 * smooth(0.18, 0.6, down)); // looked down on, a low bank is a short way through
 		mistLight(here, [dir.x, dir.y, dir.z], rgb);
 		const flip = f.flip ? -1 : 1;
 		const sun = here.sun?.dir, sx = sun ? right.x * sun[0] + right.y * sun[1] + right.z * sun[2] : 0, sy = sun ? up.x * sun[0] + up.y * sun[1] + up.z * sun[2] : 0;
@@ -140,8 +140,8 @@ function writeMist(entry, data, time, camera) {
 			const x = (j & 1 ? w : -w) * flip, y = j & 2 ? h : -h, v = k * 4 + j;
 			if (alpha < 0.004) position.setXYZ(v, p.x, p.y, p.z); // no size = no pixels
 			else position.setXYZ(v, p.x + right.x * x + up.x * y, p.y + right.y * x + up.y * y, p.z + right.z * x + up.z * y);
-			mistSide(here, rgb, Math.max(-1, Math.min(1, Math.sign(x) * sx * 0.9 + Math.sign(y) * (sy * 0.6 + 0.3))), side);
-			color.setXYZW(v, tint.r * side[0], tint.g * side[1], tint.b * side[2], alpha);
+			mistSide(here, rgb, Math.max(-1, Math.min(1, Math.sign(x) * sx * 0.9 + Math.sign(y) * (sy * 0.5 + 0.5))), side);
+			color.setXYZW(v, tint.r * side[0], tint.g * side[1], tint.b * side[2], y < 0 ? alpha * 0.25 : alpha); // thin at its foot: no hard line where it meets the ground
 		}
 	}
 	position.needsUpdate = color.needsUpdate = true;

@@ -146,16 +146,26 @@ export function bankStones(rows, width) {
 	/** @type {RiverStone[]} */
 	const out = [];
 	if (width < 5 || !rows.length) return out;
-	const half = width / 2, big = Math.min(half, 12), gap = Math.max(width * 1.7, rows[rows.length - 1].s / 45);
+	const half = width / 2, big = Math.min(half, 12), gap = Math.max(width * 1.7, rows[rows.length - 1].s / 45), before = edgeOf(width) * 1.5;
+	const lips = rows.filter((r, i) => i && r.lip >= 0 && r.lip !== Infinity && (rows[i - 1].lip < 0 || rows[i - 1].no !== r.no));
 	for (const bank of [-1, 1]) {
-		let next = width * (0.6 + 0.3 * bank), left = 120;
-		rows.forEach((r, i) => {
-			if (r.s < next || !left) return;
-			const a = rnd(i * 3 + bank * 19 + 5), b = rnd(i * 7 + bank * 11 + 1), near = r.lip < 0 && r.lip > -edgeOf(width) * 2.2;
-			next = r.s + (a < 0.58 ? big * (0.1 + 0.22 * b) : near ? big * (0.35 + 0.5 * b) : gap * (0.5 + b));
-			if (r.fall > 0.04 || r.left < width * 0.6) return;
-			left--;
-			const size = big * (0.045 + 0.095 * rnd(i * 13 + bank * 3) ** 2), x = bank * (half * wander(r.s, width, bank) * (1 - 0.1 * rnd(i * 17 + bank))), seed = i * 5 + bank;
+		/** @type {number[]} metres along the river */
+		const places = [];
+		// before every edge five on each bank, the river draws together there; elsewhere groups of a few
+		for (const r of lips) for (let j = 0; j < 5; j++) places.push(r.s - before * (0.06 + 0.19 * j + 0.17 * rnd(r.no * 23 + j * 5 + bank)));
+		for (let s = width * (0.6 + 0.3 * bank), j = 0; s < rows[rows.length - 1].s; j++) {
+			const b = rnd(j * 7 + bank * 11 + 1);
+			if (!lips.some((r) => s < r.s && s > r.s - before)) places.push(s);
+			s += rnd(j * 3 + bank * 19 + 5) < 0.58 ? big * (0.1 + 0.22 * b) : gap * (0.5 + b);
+		}
+		places.sort((a, b) => a - b);
+		let i = 0;
+		places.slice(0, 120).forEach((s, j) => {
+			while (i + 1 < rows.length && rows[i].s < s) i++;
+			const r = rows[i];
+			if (s < 0 || r.fall > 0.04 || r.left < width * 0.6) return;
+			const a = rnd(j * 3 + bank * 5 + 2), b = rnd(j * 11 + bank * 7 + 4), seed = j * 5 + bank;
+			const size = big * (0.045 + 0.1 * rnd(j * 13 + bank * 3) ** 1.6), x = bank * half * wander(r.s, width, bank) * (0.99 - 0.11 * rnd(j * 17 + bank));
 			out.push({ p: [r.p[0] + r.side[0] * x, r.p[1] - size * 0.04, r.p[2] + r.side[2] * x], along: [r.side[2], 0, -r.side[0]], size: [size, size * (0.6 + 0.3 * b), size * (0.9 + 0.8 * a)], seed, level: r.p[1], time: r.time, speed: r.speed });
 		});
 	}

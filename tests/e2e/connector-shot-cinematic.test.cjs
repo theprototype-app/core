@@ -9,8 +9,9 @@
 //      object; under water and over it, wherever the person is
 //   6. a light added right before the picture is in it
 //   7. first colour, screenshot straight after: a head's first colour by hand is in it, in a visible and in a hidden tab
+//   8. a head coloured by hand on a fresh page, the picture asked for while Cinematic is still being switched on: hair and colours are in it
 //   APP_URL=https://localhost:7291/ e2e-slot ... -- env E2E_GPU=1 node tests/e2e/connector-shot-cinematic.test.cjs   (SHOTS=<dir> keeps the pictures,
-//   ROWS=shots,rig,people,water,light,colour = only those parts, each stands on its own: one browser each, side by side)
+//   ROWS=shots,rig,people,water,light,colour,first = only those parts, each stands on its own: one browser each, side by side)
 const h = require('./helpers.cjs');
 const fs = require('fs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
@@ -285,51 +286,113 @@ h.run(async () => {
 		}
 	}
 
+	/** a new head with long hair in the scene, nothing selected */
+	const newHead = () =>
+		page.evaluate(() => {
+			const s = window.__tp.test.v1;
+			const read = (st) => {
+				let v;
+				st.subscribe((x) => (v = x))();
+				return v;
+			};
+			read(s.objectsGroup).getObjectByName('coloured-head')?.position.set(60, 5, 0);
+			s.commandsHandler.sceneCommand('/create sphere');
+			const o = read(s.selectedObject);
+			o.name = 'coloured-head';
+			o.position.set(12, 5, 0);
+			o.material.color.set('#c99a78');
+			o.updateMatrixWorld(true);
+			s.hairActions.setObjectHair(o.uuid, { style: 'long', color: '#301808' });
+			s.objectActions.applySelectionSet([]);
+			return o.uuid;
+		});
+	/** of the places where `blue` has blue hair, how many in % are not the background in `url` (its top left corner) @param {string} url @param {string} blue */
+	const covered = (url, blue) =>
+		page.evaluate(async (urls) => {
+			const [p, q] = await Promise.all(urls.map(async (src) => {
+				const i = new Image();
+				i.src = src;
+				await i.decode();
+				const c = document.createElement('canvas');
+				[c.width, c.height] = [i.width, i.height];
+				const x = c.getContext('2d');
+				x.drawImage(i, 0, 0);
+				return x.getImageData(0, 0, c.width, c.height).data;
+			}));
+			let [all, hair] = [0, 0];
+			for (let k = 0; k < p.length; k += 4) {
+				if (!(q[k + 2] > q[k] + 60 && q[k + 2] > q[k + 1] + 60)) continue;
+				all++;
+				if (Math.abs(p[k] - p[0]) + Math.abs(p[k + 1] - p[1]) + Math.abs(p[k + 2] - p[2]) > 30) hair++;
+			}
+			return all ? (hair / all) * 100 : 0;
+		}, [url, blue]);
+	const paint = (/** @type {string} */ u) => page.evaluate(async (id) => void (await window.__tp.test.v1.hairActions.hairColours()).colourHair(id, [{ region: 'all', colour: '#2050ff' }]), u);
+	const noFrames = () => page.evaluate(() => ((window.__raf = window.requestAnimationFrame), (window.__held = []), (window.requestAnimationFrame = (f) => window.__held.push(f))));
+	const framesAgain = () =>
+		page.evaluate(() => {
+			if (!window.__raf) return;
+			window.requestAnimationFrame = window.__raf;
+			for (const f of window.__held.splice(0)) window.__raf.call(window, f);
+			delete window.__raf;
+		});
+	const HEAD = free([[12, 6, 5], [12, 5, 0]]);
+
+	if (has('first')) {
+		console.log('\n=== 8. a coloured head on a fresh page: its first picture ===');
+		// (needs a page no head was drawn on yet: before part 7)
+		const head = await newHead();
+		await paint(head);
+		await at([12, 6, 5], [12, 5, 0]);
+		await page.evaluate(() => void window.__tp.test.v1.cinematicState.setCinematic(true));
+		// the view has the graphics card from here on: the picture is its own, asked for while it is still starting
+		await page.waitForSelector('#cinematic-canvas', { state: 'attached', timeout: 60000 });
+		const once = await pic('first-once', HEAD);
+		await cinematic(true);
+		await rest(9000);
+		const later = await pic('first-later', HEAD);
+		const [o, l] = [await versus(once.url, later.url), await versus(later.url, later.url)];
+		h.check(l.blue > 5, `premise: the head has blue hair (${n(l.blue)} %)`);
+		h.check(o.blue > l.blue * 0.9, `first picture of a coloured head: hair and colours are in it (blue ${n(o.blue)} %, later ${n(l.blue)} %)`);
+
+		// and one that is made while nobody looks at the tab: the view has drawn nothing with it at all
+		await noFrames();
+		await rest(200);
+		await paint(await newHead());
+		const unseen = await pic('first-hidden', HEAD);
+		await framesAgain();
+		await rest(3000);
+		const seen = await pic('first-hidden-later', HEAD);
+		const [u, s] = [await versus(unseen.url, seen.url), await versus(seen.url, seen.url)];
+		h.check(s.blue > 5 && u.blue > s.blue * 0.9, `a coloured head made in a hidden tab: hair and colours are in its first picture (blue ${n(u.blue)} %, later ${n(s.blue)} %)`);
+		const errors = await page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug().errors);
+		h.check(errors.length === 0, `no graphics error (${JSON.stringify(errors).slice(0, 300)})`);
+	}
+
 	if (has('colour')) {
 		console.log('\n=== 7. first colour, screenshot straight after ===');
-		const HEAD = free([[12, 6, 5], [12, 5, 0]]);
 		for (const tab of ['visible', 'hidden']) {
 			await cinematic(false);
 			// a new head each time: its first colour is what asks for new programs
-			const head = await page.evaluate(() => {
-				const s = window.__tp.test.v1;
-				const read = (st) => {
-					let v;
-					st.subscribe((x) => (v = x))();
-					return v;
-				};
-				read(s.objectsGroup).getObjectByName('coloured-head')?.position.set(60, 5, 0);
-				s.commandsHandler.sceneCommand('/create sphere');
-				const o = read(s.selectedObject);
-				o.name = 'coloured-head';
-				o.position.set(12, 5, 0);
-				o.material.color.set('#c99a78');
-				o.updateMatrixWorld(true);
-				s.hairActions.setObjectHair(o.uuid, { style: 'long', color: '#301808' });
-				s.objectActions.applySelectionSet([]);
-				return o.uuid;
-			});
+			const head = await newHead();
 			await at([12, 6, 5], [12, 5, 0]);
 			await cinematic(true);
 			await rest(3000);
 			const pictures = () => page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug().pictures);
 			// a tab nobody looks at has no frames: the view draws nothing there, so nothing has begun to make the programs
-			if (tab === 'hidden') await page.evaluate(() => ((window.__raf = window.requestAnimationFrame), (window.__held = []), (window.requestAnimationFrame = (f) => window.__held.push(f))));
+			if (tab === 'hidden') await noFrames();
 			await rest(200);
 			const drawn = await pictures();
 			const before = await pic(`colour-${tab}-before`, HEAD);
-			await page.evaluate(async (u) => void (await window.__tp.test.v1.hairActions.hairColours()).colourHair(u, [{ region: 'all', colour: '#2050ff' }]), head);
+			await paint(head);
 			const once = await pic(`colour-${tab}-once`, HEAD);
 			const idle = (await pictures()) - drawn;
-			await page.evaluate(() => {
-				if (!window.__raf) return;
-				window.requestAnimationFrame = window.__raf;
-				for (const f of window.__held.splice(0)) window.__raf.call(window, f);
-				delete window.__raf;
-			});
+			await framesAgain();
 			await rest(3000);
 			const later = await pic(`colour-${tab}-later`, HEAD);
 			const [b, o, l] = [await versus(before.url, before.url), await versus(once.url, later.url), await versus(later.url, later.url)];
+			const hair = await covered(before.url, later.url);
+			h.check(hair > 90, `${tab} tab: the picture before the colour has the head's hair (${n(hair)} % of where it hangs)`);
 			h.check(l.blue > b.blue + 1, `${tab} tab: premise: the colour changes the picture (blue ${n(b.blue)} % -> ${n(l.blue)} %)`);
 			if (tab === 'hidden') h.check(idle === 0, `hidden tab: premise: the view itself draws nothing meanwhile (${idle})`);
 			h.check(o.blue > l.blue * 0.9, `${tab} tab: first colour, screenshot straight after: it is in it (blue ${n(o.blue)} %, later ${n(l.blue)} %)`);

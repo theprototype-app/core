@@ -90,12 +90,21 @@ export function createDropWatch(o = {}) {
 	/** @type {{ t: number, ms: number }[]} */
 	let frames = [];
 	let overSince = -1;
+	let stopped = false; // a stop has started the watch over, and no full window was fine since
 	return {
 		/** @param {number} frameMs @param {number} now @param {boolean} [opening] the scene loads, programs are made, or did just now
 		 * @returns {boolean} drop one step now */
 		feed(frameMs, now, opening = false) {
 			if (opening) return this.reset(), false;
-			if (!(frameMs > 0) || frameMs > STOP_MS) return false;
+			// A stop (programs being made) starts the watch over, so the pictures around it are not added up to 2 s. Only once until the
+			// pictures have been fine again: a slow computer that also stops every other second must still step down, so later stops are
+			// only taken out of the clock.
+			if (frameMs > STOP_MS) {
+				if (!stopped) this.reset(), (stopped = true);
+				else if (overSince >= 0) overSince += frameMs;
+				return false;
+			}
+			if (!(frameMs > 0)) return false;
 			frames.push({ t: now, ms: frameMs });
 			while (frames.length && frames[0].t < now - windowMs) frames.shift();
 			// judge a full window only
@@ -103,17 +112,20 @@ export function createDropWatch(o = {}) {
 			const p95 = quantile(frames.map((f) => f.ms), 0.95);
 			if (p95 <= budget) {
 				overSince = -1;
+				stopped = false;
 				return false;
 			}
 			if (overSince < 0) overSince = now;
 			if (now - overSince < after) return false;
 			overSince = -1;
+			stopped = false;
 			frames = [];
 			return true;
 		},
 		reset() {
 			frames = [];
 			overSince = -1;
+			stopped = false;
 		},
 		p95() {
 			return quantile(frames.map((f) => f.ms), 0.95);

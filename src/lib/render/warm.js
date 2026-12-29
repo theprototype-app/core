@@ -111,11 +111,11 @@ export function nextSceneTarget(scene, waitMs) {
  * @param {any} camera
  * @param {any} scene the scene it will be drawn in (lights, fog, environment; and its frames say
  *   which target the main pass draws into)
- * @param {{ timeoutMs?: number, variants?: Array<{ apply: () => void, undo: () => void }>, around?: (compile: () => void) => void }} [opts]
+ * @param {{ timeoutMs?: number, variants?: Array<{ apply: () => void, undo: () => void }>, around?: (compile: () => void) => void, target?: any }} [opts]
  *   `timeoutMs`: the wall time the whole warm may take (default 1000). `variants`: other states the
  *   object is drawn in (a near avatar fades: transparent, a program of its own); each is applied,
  *   compiled and undone inside one task, so no frame ever sees it. `around`: every compile runs
- *   inside it, synchronously (light-add-freeze: a held light counts only there)
+ *   inside it, synchronously (light-add-freeze: a held light counts only there). `target`: drawn into this, not into the main pass's
  * @returns {Promise<{ programs: number, ready: boolean, how: string, parts?: number, cut?: string, trace?: any }>}
  */
 export async function warmPrograms(renderer, object, camera, scene, opts = {}) {
@@ -136,8 +136,9 @@ export async function warmPrograms(renderer, object, camera, scene, opts = {}) {
 	/** @type {string | undefined} */
 	let cut;
 	// the main pass's target: known from an earlier frame, else the next one (within the budget)
-	let target = seen?.scene === scene ? seen?.target : undefined;
-	if (target !== undefined) watchTarget(scene);
+	let target = opts.target ?? (seen?.scene === scene ? seen?.target : undefined);
+	if (opts.target) trace.target = 0;
+	else if (target !== undefined) watchTarget(scene);
 	else {
 		target = await nextSceneTarget(scene, Math.max(0, Math.min(1000, left() / 2))); // half: the rest compiles
 		remember(scene, target);

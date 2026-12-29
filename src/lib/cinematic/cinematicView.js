@@ -21,9 +21,10 @@ import { get } from 'svelte/store';
 import { fine, setViewOwner, flushHeldDisposals, viewSelection, mainContextReleased } from '../render/view.js';
 import { loading } from '../sceneLoader';
 import { releaseMainContext, rememberArrays, restoreMainContext, stopCompile } from './mainContext.js';
-import { keepTrue } from './keepTrue.js';
+import { keepTrue, lightsInOneOrder } from './keepTrue.js';
 import { glGenerationEnding, glGenerationStarting, gpuGenerationStarting, gpuGenerationEnded, generationStats } from '../render/generations.js';
-import { compileAsync } from '../render/compile.js';
+import { compileAsync, compilesEnd } from '../render/compile.js';
+import { keepSwitchedShadows } from './shadowKeep.js';
 import { holdShadowUpdates, renderHeldShadows } from '../render/shadowUpdates.js';
 import { captureEnvironment, useCopies, restoreEnvironment } from './envHandover.js';
 import { buildPipeline, bakedMrt } from './pipeline.js';
@@ -34,7 +35,7 @@ import { keepLastPicture, dropLastPicture, lastPicture } from './lastPicture.js'
 import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, OPENING_MS, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError } from './cinematicCore.js';
 import { HEIGHT_FOG } from '../fogModes.js';
 import { filming } from '../filmClock.js';
-import { arraysChanged, tickArraysLazy } from '../arrayTick.js';
+import { arraysChanged, hairComing, tickArraysLazy } from '../arrayTick.js';
 import { objectsGroup } from '../../stores/sceneStore';
 
 /** 102b-papercuts: what the chip names — the stand-ins, plus a height fog (WebGL-only shader chunk) @param {any} swap */
@@ -430,6 +431,7 @@ async function enterSteps() {
 		return null;
 	}
 	t.imported = now();
+	keepSwitchedShadows(W);
 	if (!wanted) return patchState({ mode: 'off' }), null;
 	// 1. what lives only on the WebGL context, copied out while it is alive
 	const env = captureEnvironment(gl, scene);
@@ -476,6 +478,7 @@ async function enterSteps() {
 	guardDevice(r.backend?.device, live);
 	hairInOnePiece(r);
 	keepTrue(/** @type {any} */ (r)._nodes);
+	lightsInOneOrder(/** @type {any} */ (r).lighting);
 	keepPrograms(r);
 	/** @type {any} */ (r).preparesNothing = plain;
 	watchPreparing(r.backend?.device, live);
@@ -558,7 +561,7 @@ async function enterSteps() {
 	t.compiled = now();
 	// 4. threlte's render task hands its frames to this renderer
 	const first = new Promise((resolve) => (live.onFirst = resolve));
-	setViewOwner({ draw, canvas });
+	setViewOwner({ draw, canvas, renderer: r });
 	await Promise.race([first, new Promise((resolve) => setTimeout(resolve, 15000))]);
 	if (!live || live.failing) return null;
 	await r.backend?.device?.queue?.onSubmittedWorkDone?.();
@@ -682,7 +685,11 @@ export async function handsReady(g = live) {
 	while (g?.built && live === g && !g.failing) {
 		arraysChanged(); // a record tells of its change a moment later
 		tickArraysLazy(get(objectsGroup), now());
-		const waits = () => g.fx?.handsComing() || g.lines?.handsWait();
+		// as draw() does: without a picture nobody else gives a new head this view's materials
+		g.wet?.scan();
+		g.fx?.scan();
+		if (g.lines?.scan()) g.mask?.scan();
+		const waits = () => hairComing() || g.fx?.handsComing() || g.lines?.handsWait();
 		if (!waits()) return;
 		colourHeads(g);
 		if (!waits()) return;
@@ -1048,17 +1055,40 @@ export function viewShot(o) {
 	return mine;
 }
 
+/** New hair is hidden until its programs are made, and they are asked for only once the view has drawn its head (hairStrands.js later): a head
+ * nobody looks at was bald in the AI's picture. For that picture alone it is there, in the place of what it takes over from. @param {any} scene @returns {() => void} the way back */
+function showWaiting(scene) {
+	/** @type {[any, any, boolean][]} */
+	const shown = scene.children.filter((/** @type {any} */ c) => c.name === 'hair-strands' && c.waits).map((/** @type {any} */ c) => [c, c.takesOver, !!c.takesOver?.visible]);
+	for (const [c, old] of shown) {
+		c.visible = c.inShot = true;
+		if (old) old.visible = false;
+	}
+	return () => {
+		for (const [c, old, was] of shown) {
+			c.visible = !c.waits;
+			c.inShot = false;
+			if (old) old.visible = was;
+		}
+	};
+}
+
 /** @param {Parameters<typeof viewShot>[0]} o */
 async function shotOf(o) {
-	await handsReady(); // a colour by hand from a moment ago belongs in it
 	const until = now() + SHOT_PATIENCE_MS;
 	// being switched on or off, or something is being prepared: two preparations at once take each other's target
-	while (mainContextReleased() && (!cinematicOn() || !live.shown || live.compiling)) {
-		if (now() > until) throw new Error('No picture: the Cinematic view is still being switched on or off in this tab. Try again in a moment.');
-		await new Promise((r) => setTimeout(r, 50));
-	}
+	const settled = async () => {
+		while (mainContextReleased() && (!cinematicOn() || !live.shown || live.compiling)) {
+			if (now() > until) throw new Error('No picture: the Cinematic view is still being switched on or off in this tab. Try again in a moment.');
+			await new Promise((r) => setTimeout(r, 50));
+		}
+	};
+	await settled();
+	await handsReady(); // hair and a colour by hand from a moment ago belong in it (only a view that is on can say what is missing)
+	await settled();
 	if (!mainContextReleased()) return null;
 	const g = live;
+	rescan(g); // what came since the view's last picture
 	const { W, T, r } = g;
 	const quality = 'basic';
 	const water = g.water && g.water.count > 0 ? g.water : null;
@@ -1093,13 +1123,20 @@ async function shotOf(o) {
 		built = await buildPipeline({ W, T, renderer: r, scene: g.scene, camera: o.camera, quality, baked: bakedNow(), fx: g.fx, water });
 		readFrom(g.built); // before the view's next picture
 		if (!o.plain && live === g && !g.compiling) {
-			const made = onOwnCanvas(() => built.prepare(g.scene)).catch(() => {}); // what could not be prepared is made by the picture
+			const hairBack = showWaiting(g.scene); // what is to be made is noted down at once
+			let made;
+			try {
+				made = onOwnCanvas(() => built.prepare(g.scene)).catch(() => {}); // what could not be prepared is made by the picture
+			} finally {
+				hairBack();
+			}
 			g.compiling = made; // leaving the view waits for it
 			await made;
 			if (g.compiling === made) g.compiling = null;
 		}
 		const draw = () => {
 			if (live !== g || g.failing || !g.built) throw new Error('No picture: the Cinematic view was switched while it was drawn. Try again.');
+			const hairBack = showWaiting(g.scene); // before `hide`: that leaves out the hair of what is not in the picture
 			const restore = o.hide();
 			const linesBack = g.lines?.aside();
 			try {
@@ -1118,6 +1155,7 @@ async function shotOf(o) {
 				linesBack?.();
 				readFrom(g.built);
 				restore();
+				hairBack();
 				water?.scan();
 			}
 		};
@@ -1145,6 +1183,13 @@ function renderWith(g, built) {
 	}
 }
 
+/** Until nothing is being prepared here: what is started then starts at once (render/lightArrival.js), at most `ms` */
+export async function preparedAll(/** @type {number} */ ms) {
+	const end = now() + ms;
+	for (let busy; now() < end && (busy = live && (live.compiling ?? compilesEnd(live.r))); )
+		await Promise.race([busy.catch(() => {}), new Promise((r) => setTimeout(r, Math.max(0, end - now())))]);
+}
+
 /**
  * light-add-freeze: the programs the scene asks for once the lights of `lit` are its own, made beside the drawing (render/lightArrival.js: `lit` is the scene
  * seen with one more light). null = nothing is prepared here: the view is off, starting, being rebuilt, or prepares nothing.
@@ -1156,10 +1201,9 @@ export function prepareLights(lit, around = (/** @type {() => any} */ f) => f())
 	/** @type {Promise<any>[]} */
 	const all = [];
 	try {
-		const first = g.built.prepare(lit, lit);
-		all.push(first);
-		// the lines' programs after the scene's, never beside them (see hairLines.prepareLights)
-		const lines = g.lines?.prepareLights(g.built.camera, lit, around, first);
+		all.push(g.built.prepare(lit, lit, around));
+		// (the lines' programs come after the scene's: render/compile.js)
+		const lines = g.lines?.prepareLights(g.built.camera, lit, around);
 		if (lines) all.push(lines);
 	} catch {
 		// what could not be started is made by the first picture, as before

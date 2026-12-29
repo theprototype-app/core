@@ -113,14 +113,7 @@
 	onMount(async () => {
 		buffer = await import('$lib/moment/momentBuffer.js');
 		const m = buffer.takeMoment();
-		if (m.frames.length) {
-			void Promise.all([buffer.momentReadsEmpty(), import('$lib/render/filmCheck.js')]).then(([empty, fc]) => {
-				if (!empty) return;
-				abort?.abort();
-				cannot = fc.CANNOT_FILM;
-				frames = [];
-			});
-		}
+		cannot = m.cannot;
 		frames = m.frames;
 		size = m.size;
 		fps = m.fps || 15;

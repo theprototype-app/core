@@ -723,9 +723,9 @@ export function creatureGraph(M, scale = 1) {
 		version: 1, entry: 'move', driver: 'motion',
 		params: [{ name: 'speed', type: 'float' }, { name: 'sit', type: 'bool', default: false }, { name: 'howl', type: 'trigger' }],
 		states: [
-			{ id: 'move', name: 'Move', blend: { param: 'speed', idle: 'Idle', walk: 'Walk', run: 'Run', sprint: 'Sprint', walkSpeed: v('walk'), runSpeed: v('run'), sprintSpeed: v('sprint'), strides: { walk: st.walkSteps, run: 1, sprint: 1 } } },
+			{ id: 'move', name: 'Move', fromStart: true, blend: { param: 'speed', idle: 'Idle', walk: 'Walk', run: 'Run', sprint: 'Sprint', walkSpeed: v('walk'), runSpeed: v('run'), sprintSpeed: v('sprint'), strides: { walk: st.walkSteps, run: 1, sprint: 1 } } },
 			{ id: 'down', name: 'Sit down', clip: 'SitDown', loop: false },
-			{ id: 'sit', name: 'Sit', clip: 'Sit' },
+			{ id: 'sit', name: 'Sit', clip: 'Sit', fromStart: true },
 			{ id: 'up', name: 'Stand up', clip: 'StandUp', loop: false },
 			{ id: 'howl', name: 'Howl', clip: 'Howl', loop: false },
 			{ id: 'sithowl', name: 'Howl sitting', clip: 'SitHowl', loop: false }

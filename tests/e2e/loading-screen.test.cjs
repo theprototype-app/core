@@ -453,6 +453,22 @@ h.run(async () => {
 	// AI: the existing tool `status` (read): `loadingLine` while the scene arrives, gone after.
 	if (only('10')) {
 		const BASE = h.URL.replace(/\/+$/, '');
+		// a scene big enough that its arrival spans several status answers (14 objects come between two)
+		const held = await A.page.evaluate(() => {
+			const s = window.__tp.test.v1;
+			/** @type {any} */ let g;
+			s.objectsGroup.subscribe((/** @type {any} */ v) => (g = v))();
+			for (let i = 0; i < 400; i++) {
+				s.commandsHandler.sceneCommand('/create box');
+				const b = g.children.at(-1);
+				b.name = 'Crate ' + i;
+				b.position.set(-40 + (i % 40) * 2, 1, 10 + Math.floor(i / 40) * 2);
+				b.updateMatrixWorld(true);
+			}
+			return g.children.length;
+		});
+		await A.page.waitForTimeout(1500);
+		console.log(`  10: the host holds ${held} objects`);
 		const J = await startBridge([BASE + '/#' + A.id], () => {});
 		try {
 			// asked from before the host lets it in: the scene arrives in the moments after
@@ -460,7 +476,8 @@ h.run(async () => {
 			/** @type {any[]} */
 			const seen = [];
 			let last = null;
-			const until = Date.now() + 150000;
+			const t0 = Date.now();
+			const until = t0 + 150000;
 			let quiet = 0;
 			while (Date.now() < until && quiet < 10) {
 				try {
@@ -469,19 +486,30 @@ h.run(async () => {
 					await new Promise((r) => setTimeout(r, 100));
 					continue;
 				}
-				seen.push({ joined: last.joined, loading: last.loading, line: last.loadingLine ?? null, keys: Object.keys(last) });
-				quiet = last.joined && !last.loading && !last.loadingLine ? quiet + 1 : 0;
-				await new Promise((r) => setTimeout(r, 100));
+				// the package's answer carries the page's own status under `session`
+				const sess = last.session ?? {};
+				seen.push({ t: Date.now() - t0, joined: last.joined, loading: sess.loading, objects: sess.objects, line: sess.loadingLine ?? null });
+				quiet = last.joined && sess.loading === false && !sess.loadingLine ? quiet + 1 : 0;
+				await new Promise((r) => setTimeout(r, quiet ? 100 : 5));
 			}
 			await approved;
-			if (process.env.LS_DEBUG) console.log('  10 debug: ' + JSON.stringify(seen.map((x) => [x.joined, x.loading, x.line])).slice(0, 1500));
+			if (process.env.LS_DEBUG) {
+				/** @type {any[]} */
+				const runs = [];
+				for (const x of seen) {
+					const k = JSON.stringify([x.joined, x.loading ?? null, x.objects ?? null, x.line]);
+					if (runs.at(-1)?.k === k) runs.at(-1).n++;
+					else runs.push({ k, n: 1, t: x.t });
+				}
+				console.log('  10 debug: ' + runs.map((r) => `${r.t}ms ${r.k} x${r.n}`).join(' | ').slice(0, 2500));
+			}
 			const lines = seen.map((x) => x.line).filter(Boolean);
 			console.log(`  10: ${seen.length} status answers, lines ${JSON.stringify([...new Set(lines)].slice(0, 12))}`);
 			check(last?.joined === true, '10.0 (premise) the AI is in the session');
 			check(lines.length >= 1 && lines.every((/** @type {string} */ l) => /^(Loading|Loading objects \d+ of \d+|Getting the picture ready)$/.test(l)), `10.1 status carries the line a person reads while the scene arrives (${lines.length} answers with a line, first "${lines[0]}")`);
 			const counts = lines.map((/** @type {string} */ l) => Number(/^Loading objects (\d+) of/.exec(l)?.[1] ?? NaN)).filter((n) => !Number.isNaN(n));
 			check(rises(counts), '10.2 its count only rises');
-			check(!('loadingLine' in last) && !('notLoaded' in last), '10.3 nothing loads: the answer has no loadingLine and no notLoaded');
+			check(last?.session?.loading === false && !('loadingLine' in last.session) && !('notLoaded' in last.session), '10.3 nothing loads: the answer has no loadingLine and no notLoaded');
 		} finally {
 			await bounded(J.client.close().catch(() => {}), 10000);
 			try {

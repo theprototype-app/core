@@ -103,6 +103,11 @@ describe('NET-02: every dispatched type carries a shape test', () => {
 		expect(Object.keys(VALIDATORS).filter((t) => !rows.has(t))).toEqual([]);
 	});
 
+	test('getmissed names whose work is asked for', () => {
+		expect(validateWireMessage({ type: 'getmissed', sender: P, from: P })).toBe(true);
+		for (const from of [undefined, 7, '', 'x'.repeat(200)]) expect(validateWireMessage({ type: 'getmissed', sender: P, from })).toBe(false);
+	});
+
 	test('the 90 types 1.99 let through unread: a real sender shape passes, a wrong one is refused', () => {
 		expect(Object.keys(ROWS).length).toBe(81); // 90 in 1.99, less the three custom node definition types (NODE-06), the four receive-only types (NET-04) and the two creation commands (NET-10)
 		for (const [type, [ok, bad]] of Object.entries(ROWS)) {

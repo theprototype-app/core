@@ -15,6 +15,7 @@ import { currentHistoryGesture } from '$lib/historyGesture';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
 import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
 import { onPrivateLeft } from './privateHold.js'; // a leaf
+import { lightsLeave, lightsReturn } from './render/lightSet.js';
 
 // Undo/redo for local edits; remote peers' changes are not recorded, so
 // histories stay per-user.
@@ -1010,6 +1011,7 @@ function applyPresence(entry, state) {
 		const parent = entry.snapshot.parentUuid
 			? group.getObjectByProperty('uuid', entry.snapshot.parentUuid)
 			: null;
+		lightsReturn(object); // drawn when the programs with them are there
 		(parent ?? group).add(object);
 		if (entry.snapshot.live) heldModels?.back?.(object);
 		markLatticesDirty(); // 111 deform: a restored object is bent on the first frame it is drawn
@@ -1045,6 +1047,7 @@ function applyPresence(entry, state) {
 		closeSelectionInspector();
 	}
 	noteDeleted(existing);
+	lightsLeave(existing); // drawn dark until the programs without them are there
 	existing.parent?.remove(existing);
 	// 141.18: a removed object leaves the selection set too. 191-int: and the entry notes whether it was IN it, so the
 	// step back (redo of a create, undo of a redone delete) restores it as it went, selected or not

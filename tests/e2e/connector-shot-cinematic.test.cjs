@@ -140,6 +140,34 @@ h.run(async () => {
 		console.log('\n=== 4. Cinematic off again ===');
 		await cinematic(false);
 		await shot('after-current', { view: 'current' });
+
+		console.log('\n=== 4b. a sheet of one colour says so ===');
+		await page.evaluate((u) => {
+			const s = window.__tp.test.v1;
+			const read = (st) => { let v; st.subscribe((x) => (v = x))(); return v; };
+			const [scene, o] = [read(s.globalScene), read(s.objectsGroup).getObjectByProperty('uuid', u)];
+			const c = o.material.color.clone();
+			window.__flat = [scene.background, c];
+			scene.background = c.clone().setRGB(0, 0, 0);
+			o.material.color.setRGB(0, 0, 0);
+			o.material.roughness = 1;
+			o.visible = true;
+			scene.traverse((n) => n.isLight && ((n.__was = n.intensity), (n.intensity = 0)));
+		}, uuid);
+		const said = async (args) => JSON.stringify((await call('screenshot', args))?.result, (k, v) => (typeof v === 'string' && v.length > 600 ? '' : v));
+		for (const [name, args] of Object.entries({ look: { look: { grey: false }, uuid }, strip: { strip: { frames: 2, seconds: 0.2 }, uuid } })) {
+			const text = String(await said(args));
+			h.check(/one colour although/.test(text), `${name}: the answer warns (${text.slice(0, 400)})`);
+		}
+		await page.evaluate((u) => {
+			const s = window.__tp.test.v1;
+			const read = (st) => { let v; st.subscribe((x) => (v = x))(); return v; };
+			const scene = read(s.globalScene);
+			read(s.objectsGroup).getObjectByProperty('uuid', u).material.color.copy(window.__flat[1]);
+			scene.background = window.__flat[0];
+			scene.traverse((n) => n.isLight && (n.intensity = n.__was));
+		}, uuid);
+		h.check(!/one colour although/.test(String(await said({ look: { grey: false }, uuid }))), 'a look with colours does not');
 	}
 
 	/** two pictures: diff = share of pixels that differ clearly, mean = the mean difference; and a's shares of red and blue */
@@ -284,6 +312,39 @@ h.run(async () => {
 			h.check(!!add?.result && lamp > 2, `lamp ${i + 1}: premise: it changes the picture (${lamp.toFixed(1)} %)`);
 			h.check(missing < lamp * 0.1, `lamp ${i + 1}: the picture taken at once has it (${missing.toFixed(1)} % differ from the later one)`);
 		}
+		console.log('\n=== 6b. a light deleted, undone, its shadow switched right before the picture ===');
+		await page.evaluate(() => {
+			const s = window.__tp.test.v1;
+			const floor = s.addObjects.spawnAtPoint('/create Box 6 0.2 6', [0, 0.1, 0]);
+			floor.name = 'floor';
+		});
+		await select([]);
+		await cinematic(false);
+		await bothWays(async (m) => {
+			const t = m.replace(' ', '-');
+			const lamp = await page.evaluate(() => {
+				let g;
+				window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+				return g.children.find((o) => o.name === 'lamp 0')?.uuid;
+			});
+			const castNow = () => page.evaluate((u) => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); return !!g.getObjectByProperty('uuid', u).castShadow; }, lamp);
+			const CHANGES = {
+				deleted: () => page.evaluate((u) => void window.__tp.test.v1.objectActions.deleteObjectsByUuid([u]), lamp),
+				undone: () => page.evaluate(() => void window.__tp.test.v1.history.undo()),
+				'shadow switched': async () => call('update_objects', { updates: [{ uuid: lamp, castShadow: !(await castNow()) }] })
+			};
+			for (const [name, change] of Object.entries(CHANGES)) {
+				await rest(1500);
+				const before = await pic(`${t}-${name}-before`, LAMP);
+				await change();
+				const once = await pic(`${t}-${name}-once`, LAMP);
+				await rest(4500);
+				const later = await pic(`${t}-${name}-later`, LAMP);
+				const [changes, missing] = [(await versus(before.url, later.url)).diff, (await versus(once.url, later.url)).diff];
+				h.check(changes > 0.5, `${m}: ${name}: premise: it changes the picture (${changes.toFixed(1)} %)`);
+				h.check(missing < Math.max(0.3, changes * 0.1), `${m}: ${name}: the picture taken at once has it (${missing.toFixed(1)} % differ from the later one)`);
+			}
+		});
 	}
 
 	/** a new head with long hair in the scene, nothing selected */

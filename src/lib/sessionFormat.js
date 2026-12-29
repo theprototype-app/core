@@ -23,6 +23,7 @@ import { serializeNode, serializeEdge } from './nodesHandler';
 import { parkAnimatedAtBase } from './flowRuntime';
 import { parkForSave } from './parkHooks.js'; // a leaf
 import { withCleanView } from './cleanView'; // 50-window (C2): thumbnails without the editor's scaffolding
+import { mainContextReleased, pictureOwed } from './render/view.js'; // a leaf
 import { isPristinePackRef, stubElementOf } from './packRefs';
 // B7: a spawner's copies exist only while the world runs — never in a scene file
 import { isTransient, transientObjects } from './transientObjects';
@@ -80,6 +81,8 @@ export const sessions = writable(/** @type {any[]} */ ([]));
  *
  * A fresh render is what makes this work without `preserveDrawingBuffer`: the drawing
  * buffer is cleared after compositing, so it has to be read in the same tick it is drawn.
+ * While the Cinematic view is on this renderer has no graphics context and would draw nothing: null here, and
+ * the picture comes from render/cover.js (`viewThumb`, `addPicture` below).
  * @param {number} maxW @returns {string|null} a dataURL, or null
  */
 export function viewportThumbnail(maxW = 256) {
@@ -87,7 +90,7 @@ export function viewportThumbnail(maxW = 256) {
 	const renderer = get(globalRenderer);
 	const scene = get(globalScene);
 	const camera = get(globalCamera);
-	if (!renderer || !scene || !camera || renderer.xr?.isPresenting) return null;
+	if (!renderer || !scene || !camera || renderer.xr?.isPresenting || mainContextReleased()) return null;
 	try {
 		// 50-window (C2): the scene, not the editor — no gizmo, grid or helpers in the picture
 		// (60 Q5: reference images sit on the helper layer, which withCleanView switches off)
@@ -117,6 +120,7 @@ function renderSceneThumbnail(group) {
 		// the live viewport first — see viewportThumbnail for why
 		const live = viewportThumbnail();
 		if (live) return live;
+		if (mainContextReleased()) return null; // `addPicture`
 		const scene = new THREE.Scene();
 		scene.background = new THREE.Color('#232a33');
 		scene.add(new THREE.HemisphereLight(0xffffff, 0x444466, 2.2));
@@ -138,6 +142,45 @@ function renderSceneThumbnail(group) {
 	} catch (error) {
 		console.log('session thumbnail failed', error);
 		return null;
+	}
+}
+
+/** the longest a save waits for its picture */
+const COVER_MS = 1500;
+
+/**
+ * The picture of a save built while the Cinematic view was on. Called where a payload is written. A save never waits long for
+ * its picture (the file that makes it included), and never fails on it: without one by then it is written without one.
+ * @param {any} payload
+ * @param {{ small?: boolean }} [o] `small`: an automatic checkpoint's picture, drawn at its own size (a shorter stop)
+ */
+export async function addPicture(payload, { small = false } = {}) {
+	const mark = payload && pictureOwed.get(payload);
+	if (!mark) return;
+	pictureOwed.delete(payload);
+	const { objects, local } = mark;
+	let open = true;
+	// asked when it is drawn: one that comes too late, or none of the saved objects left (another scene) = no picture
+	const still = () => {
+		const now = get(objectsGroup)?.children ?? [];
+		return open && objects.some((/** @type {any} */ o) => now.includes(o));
+	};
+	/** @type {any} */
+	let timer;
+	const late = new Promise((r) => (timer = setTimeout(() => r(null), COVER_MS)));
+	try {
+		// the file first, the picture after: a picture that fails inside the import's own chain reads as a lost code file
+		// (vite:preloadError), and the page reloaded itself
+		const picture = (async () => {
+			const { viewThumb } = await import('./render/cover.js');
+			return viewThumb(256, still, small, local); // a file's picture is drawn without the drafts, as the file was built
+		})();
+		payload.thumbnail = await Promise.race([picture, late]);
+	} catch (error) {
+		console.log('saved without a picture:', error);
+	} finally {
+		open = false;
+		clearTimeout(timer);
 	}
 }
 
@@ -232,7 +275,7 @@ export function buildSessionPayload(name, opts = {}) {
 		// FORM-09: written THROUGH the field table (format/sceneFields.js): its key order, an unset
 		// optional field left out (so a plain scene's file does not grow), and a key without a row
 		// there refused. The side fields are the ONE capture autosave shares (sceneCapture.js).
-		return writeSceneFields('scene', {
+		const payload = writeSceneFields('scene', {
 			id: crypto.randomUUID(),
 			name: name || 'Session ' + new Date().toLocaleString(),
 			createdAt: Date.now(),
@@ -263,6 +306,8 @@ export function buildSessionPayload(name, opts = {}) {
 				controls: get(orbitControls)
 			})
 		});
+		if (opts.thumbnail !== false && mainContextReleased() && group?.children.length) pictureOwed.set(payload, { objects: [...group.children], local: true });
+		return payload;
 	} finally {
 		unstart();
 		restore();
@@ -388,6 +433,7 @@ export function emptySessionPayload(name) {
 /** @param {any} payload @param {{listOnly?: boolean}} [opts] fix-batch-4 B1: `listOnly` adds this one row
  * to the Sessions list instead of re-reading every saved session (see the backup in applySessionNow) */
 export async function persistSession(payload, opts = {}) {
+	await addPicture(payload);
 	// 37 R15: a SAVED SESSION keeps the conversation (Sessions manager saves, projects and the
 	// "Backup before" stashes all come through here). Additive and local: absent when nobody
 	// has said anything, never written into a .tpscene/.zip export (exportSessionZip strips it).

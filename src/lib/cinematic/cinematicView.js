@@ -475,6 +475,14 @@ async function enterSteps() {
 	guardDevice(r.backend?.device, live);
 	hairInOnePiece(r);
 	keepTrue(/** @type {any} */ (r)._nodes);
+	// three keys every lit program by its lights IN SCENE ORDER, though it builds them sorted by id: a light that only moved in
+	// the scene (one that leaves is drawn a moment longer from another place, lightSet.js) made every program anew
+	const lighting = /** @type {any} */ (r).lighting, makeNode = lighting.createNode;
+	lighting.createNode = function (/** @type {any[]} */ ...a) {
+		const node = makeNode.apply(lighting, a), set = node.setLights;
+		node.setLights = (/** @type {any[]} */ lights) => set.call(node, lights.sort((p, q) => p.id - q.id));
+		return node;
+	};
 	keepPrograms(r);
 	/** @type {any} */ (r).preparesNothing = plain;
 	watchPreparing(r.backend?.device, live);

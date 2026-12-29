@@ -20,7 +20,7 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { fine, setViewOwner, flushHeldDisposals, viewSelection, mainContextReleased, mainContext } from '../render/view.js';
 import { loading } from '../sceneLoader';
-import { releaseMainContext, rememberArrays, restoreMainContext, stopCompile, askOnce, contextIdle, startWaits } from './mainContext.js';
+import { releaseMainContext, rememberArrays, restoreMainContext, stopCompile, askOnce, contextIdle, startWaits, wakeGraphics } from './mainContext.js';
 import { keepTrue, lightsInOneOrder } from './keepTrue.js';
 import { glGenerationEnding, glGenerationStarting, gpuGenerationStarting, gpuGenerationEnded, generationStats } from '../render/generations.js';
 import { compileAsync, compilesEnd } from '../render/compile.js';
@@ -437,6 +437,8 @@ export function enterCinematic(ctx) {
 }
 
 async function enter() {
+	// a Mac's graphics process answers a start after an off late or never, unless something asks it all the time
+	const awake = wakeGraphics();
 	try {
 		return await enterSteps();
 	} catch (e) {
@@ -446,6 +448,7 @@ async function enter() {
 		await fail(reasonOf(e, NO_COMPILE));
 		return null;
 	} finally {
+		awake();
 		starting = null;
 		dropLastPicture(); // the first picture is there, or none comes
 	}

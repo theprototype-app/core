@@ -118,6 +118,44 @@ export async function stopCompile(renderer, compiling, ms = 5000) {
 /** how often a start's wait looks at the clock; a longer gap between two looks is a tab or a computer that slept, and is not counted */
 const LOOK_MS = 1000;
 
+/** how often a waiting start asks the graphics process for an answer */
+const WAKE_MS = 100;
+
+/**
+ * Keep the graphics process answering while a start waits for it. On a Mac, a start that follows an off (the WebGL context given
+ * back, then lost again) got its WebGPU answers only at the browser's own marks, 5 s and 20 s later, or never: the adapter, the
+ * device and every program waited. A read that must be answered now (one pixel of an own 1x1 WebGL canvas, every 100 ms) makes
+ * the process hand the waiting answers over: on after about 1 s. A flush or a draw without a read does not do it. Only on Apple
+ * devices: nothing of this was seen elsewhere, and a read holds the page for as long as the card is busy.
+ * @param {{ apple?: boolean, doc?: any, ms?: number }} [o] @returns {() => void} ends it and gives the small context back
+ */
+export function wakeGraphics(o = {}) {
+	const doc = o.doc ?? (typeof document !== 'undefined' ? document : null);
+	const apple = o.apple ?? (typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || ''));
+	if (!doc || !apple) return () => {};
+	/** @type {any} */
+	let gl = null;
+	try {
+		const canvas = doc.createElement('canvas');
+		canvas.width = canvas.height = 1;
+		gl = canvas.getContext('webgl2', { antialias: false, depth: false, stencil: false, powerPreference: 'low-power' });
+	} catch {
+		gl = null;
+	}
+	if (!gl) return () => {};
+	const pixel = new Uint8Array(4);
+	const timer = setInterval(() => {
+		if (gl.isContextLost()) return;
+		gl.clear(gl.COLOR_BUFFER_BIT);
+		gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+	}, o.ms ?? WAKE_MS);
+	return () => {
+		clearInterval(timer);
+		gl.getExtension('WEBGL_lose_context')?.loseContext();
+		gl = null;
+	};
+}
+
 /**
  * What a start waits for (the card's own start, its programs) ends in one of three ways: with its own answer, with 'off' = the view
  * was switched off meanwhile, or with 'late' = `ms` went by without any answer of the card. A graphics process that is stuck never

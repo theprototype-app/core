@@ -17,7 +17,7 @@ const path = require('path');
 const h = require('./helpers.cjs');
 
 const root = path.resolve(__dirname, '../..');
-const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
+const { startBridge, call, json, waitJoined, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 const TOOLS = ['history', 'set_pivot', 'set_pivot', 'add_image'];
 
@@ -92,17 +92,20 @@ h.run(async () => {
 		// 2.0 AGEN-14: save_scene is scene {action: "save"}; an agent page lists that one action and refuses the rest
 		const sceneTool = tools.find((t) => t.name === 'scene');
 		h.check(JSON.stringify(sceneTool?.inputSchema?.properties?.action?.enum) === '["save"]' && !tools.some((t) => t.name === 'save_scene'), '1. scene is listed with the save action alone, and no save_scene: ' + JSON.stringify(sceneTool?.inputSchema?.properties?.action?.enum));
+		// the tools are listed a moment before the agent is let in: a scene call in between is refused
+		h.check((await waitJoined(B.client)).joined === true, 'premise: the agent joined');
 		const sceneList = json(await call(B.client, 'scene', { action: 'list' }));
 		h.check(/own tab/.test(sceneList.error ?? '') && !sceneList.scenes, '1. scene {action: "list"} is refused on an agent page: ' + short(sceneList));
-		const sceneSave = json(await call(B.client, 'scene', { action: 'save' }));
-		h.check(sceneSave.saved === true && sceneSave.onHost === true, '1. scene {action: "save"} saves on the host: ' + short(sceneSave));
-		let st = null;
-		for (let i = 0; i < 90 && !(st?.joined && !st.loading); i++) {
-			st = json(await call(B.client, 'status'));
-			if (!(st.joined && !st.loading)) await new Promise((r) => setTimeout(r, 1000));
+		// the host sends its offer to save on it a moment after the join; until then the save is refused in
+		// those words, and the refused try starts the few seconds between two saves
+		let sceneSave = json(await call(B.client, 'scene', { action: 'save' }));
+		const asked = Date.now();
+		while (/does not offer saving on it yet|a save just ran/.test(sceneSave.error ?? '') && Date.now() - asked < 30000) {
+			await new Promise((r) => setTimeout(r, 1000));
+			sceneSave = json(await call(B.client, 'scene', { action: 'save' }));
 		}
-		h.check(st?.joined === true, 'premise: the agent joined');
-		if (st?.joined !== true) throw new Error('the agent never joined: ' + short(st));
+		console.log('     the host took the save ' + (Date.now() - asked) + ' ms after the first ask');
+		h.check(sceneSave.saved === true && sceneSave.onHost === true, '1. scene {action: "save"} saves on the host: ' + short(sceneSave));
 
 		console.log('\n=== 2. set_pivot: a head nods at the neck ===');
 		const head = await make('Head', [0, 2, 0]);

@@ -18,7 +18,7 @@
 // and the switch is disabled for the rest of the session with the reason.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { fine, setViewOwner, flushHeldDisposals, viewSelection } from '../render/view.js';
+import { fine, setViewOwner, flushHeldDisposals, viewSelection, mainContextReleased } from '../render/view.js';
 import { loading } from '../sceneLoader';
 import { releaseMainContext, rememberArrays, restoreMainContext, stopCompile } from './mainContext.js';
 import { keepTrue } from './keepTrue.js';
@@ -29,10 +29,13 @@ import { captureEnvironment, useCopies, restoreEnvironment } from './envHandover
 import { buildPipeline, bakedMrt } from './pipeline.js';
 import { createHairLines } from './hairLines.js';
 import { strandNodes } from './hairCover.js';
+import { drawnPicture } from '../render/readCanvas.js';
 import { keepLastPicture, dropLastPicture, lastPicture } from './lastPicture.js';
 import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, OPENING_MS, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError } from './cinematicCore.js';
 import { HEIGHT_FOG } from '../fogModes.js';
 import { filming } from '../filmClock.js';
+import { arraysChanged, tickArraysLazy } from '../arrayTick.js';
+import { objectsGroup } from '../../stores/sceneStore';
 
 /** 102b-papercuts: what the chip names — the stand-ins, plus a height fog (WebGL-only shader chunk) @param {any} swap */
 const shownKinds = (swap) => (HEIGHT_FOG[2] > 0.5 ? [...swap.kinds, 'heightfog'] : swap.kinds);
@@ -57,7 +60,7 @@ const STAND_IN_COLOR = { water: 0x2f6f8f, fluid: 0x3a7fa8, particles: 0xd8dde6, 
 let live = null;
 /** @type {Promise<any> | null} */
 let busy = null;
-const log = { switches: /** @type {any[]} */ ([]), errors: /** @type {any[]} */ ([]), frames: /** @type {number[]} */ ([]) };
+const log = { switches: /** @type {any[]} */ ([]), errors: /** @type {any[]} */ ([]), frames: /** @type {number[]} */ ([]), hands: /** @type {any[]} */ ([]) };
 
 const now = () => performance.now();
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
@@ -661,11 +664,75 @@ function retire(g, old) {
 	g.old.add(old);
 	const look = () => {
 		if (!g.old.has(old)) return;
-		if (live === g && now() < until && (fine.making > 0 || g.lines?.preparing())) return void setTimeout(look, 200);
+		if (live === g && now() < until && (fine.making > 0 || g.compiling || g.lines?.preparing())) return void setTimeout(look, 200);
 		g.old.delete(old);
 		old.dispose();
 	};
 	look();
+}
+
+/** the longest anything waits for them */
+const HANDS_MS = 8000;
+
+/** For a picture that is taken at once: a colour by hand from a moment ago is in it, also in a tab nobody looks at, where nothing had even begun.
+ * It looks at the tree (that tells scalp and strands of their colours) and draws nothing: no head that waits = it returns at once. A film has the colours
+ * after that one look (colourHeads). Longer than HANDS_MS nobody waits: the picture then makes what is missing. Call it before anything else is prepared. @param {any} g */
+export async function handsReady(g = live) {
+	const end = now() + HANDS_MS;
+	while (g?.built && live === g && !g.failing) {
+		arraysChanged(); // a record tells of its change a moment later
+		tickArraysLazy(get(objectsGroup), now());
+		const waits = () => g.fx?.handsComing() || g.lines?.handsWait();
+		if (!waits()) return;
+		colourHeads(g);
+		if (!waits()) return;
+		if (now() >= end) return g.handPut?.(true);
+		await Promise.race([g.compiling?.catch(() => {}), new Promise((r) => setTimeout(r, g.compiling ? end - now() : 50))].filter(Boolean));
+	}
+}
+
+/** Heads that got their first colour by hand (hairCover.js handJob): the programs of the head, its ribbons and its lines are made beside the
+ * drawing, one after the other, and all are taken over between two pictures. A head keeps them when its colours go. @param {any} g */
+function colourHeads(g) {
+	const busy = g.compiling || g.rebuilding || fine.making > 0 || g.lines?.preparing();
+	const now1 = plain || filming(); // a film shows every picture: none without the colour
+	if ((busy && !now1) || g.failing || g.redo) return;
+	const { built } = g;
+	const jobs = [...(g.fx?.handJobs((/** @type {any} */ o) => built.prepare(o, g.scene)) ?? []), ...(g.lines?.handJobs(built.camera, g.scene) ?? [])];
+	if (!jobs.length) return;
+	let over = false;
+	const put = (force = false) => {
+		if (over || live !== g) return;
+		over = true;
+		// made for a picture that is no more, or water came: once more, but nobody waits for ever
+		if (!now1 && !force && (g.built !== built || g.rebuilding || jobs.some((j) => j.stale())) && (g.handTries = (g.handTries ?? 0) + 1) < 3) return;
+		g.handTries = 0;
+		for (const j of jobs) {
+			// its shadow is the same with colours: three made it once more for every new version of a material
+			g.r._getShadowNodes?.(j.material);
+			const shadow = g.r._cacheShadowNodes?.get(j.material);
+			j.put();
+			if (shadow) shadow.version = j.material.version;
+		}
+		log.hands.push({ at: Math.round(now()), jobs: jobs.length });
+	};
+	if (now1) return put();
+	g.handPut = put;
+	const limit = setTimeout(put, HANDS_MS);
+	const made = (async () => {
+		for (const j of jobs) {
+			await new Promise((r) => setTimeout(r)); // never in a picture
+			if (live !== g) return;
+			await j.prepare().catch((/** @type {any} */ e) => void log.errors.push({ at: Math.round(now()), hand: String(e?.message ?? e).slice(0, 300) })); // the next picture makes it
+		}
+	})().then(() => {
+		clearTimeout(limit);
+		if (g.compiling === made) g.compiling = null;
+		put();
+		if (live !== g) for (const j of jobs) j.drop();
+		else setTimeout(() => jobs.forEach((j) => j.drop()), 3000); // the pictures have taken them over by then
+	});
+	g.compiling = made; // leaving the view waits for it, a new light and a new pipeline's old one too
 }
 
 /** a new pipeline beside the old one (the old keeps drawing until the new one is ready) */
@@ -720,6 +787,7 @@ function draw(_delta) {
 	// the first hair (or baked light) came, or the last went: the picture is put together with its mask, or without. Left out, the screen's shade lay on the hair's own: spikes were pale and flat
 	if (g.built.baked !== bakedNow() && !g.rebuilding) void rebuild();
 	g.relief?.scan();
+	colourHeads(g);
 	try {
 		g.water?.scan();
 		// water added to (or the last of it removed from) the scene: the pipeline with (or without) the water pass
@@ -926,6 +994,9 @@ export function requalify() {
 export async function viewStill(plan) {
 	const g = live;
 	if (!g?.built) return null;
+	// a colour by hand from a moment ago belongs in it
+	await handsReady(g);
+	if (live !== g) return null;
 	const { r, glCanvas } = g;
 	const pr = r.getPixelRatio();
 	const b = glCanvas.getBoundingClientRect();
@@ -955,10 +1026,116 @@ export async function viewStill(plan) {
 	}
 }
 
+/** pictures the smoothing over frames needs before edges are clean */
+const SHOT_FRAMES = 8;
+/** how long a screenshot waits for the view to finish switching on or off */
+const SHOT_PATIENCE_MS = 30000;
+/** @type {Promise<any>} one screenshot at a time */
+let shots = Promise.resolve();
+
+/**
+ * A screenshot (agent/screenshot.js) while this view is on. The WebGL context is given away then, so nothing the standard
+ * renderer draws can be read: every pixel came back 0. The picture is drawn by THIS renderer from the shot's own camera, onto a
+ * canvas of its own through a pipeline of its own (the lightest quality), so the person's canvas, size and picture stay.
+ * @param {{ camera: any, width: number, height: number, exposure?: number, plain?: boolean, hide: () => () => void }} o
+ *   `hide` sets the scene up for the picture: called around the synchronous drawing only. `plain` = the shot brings its own
+ *   light or material, so nothing is prepared for the scene's
+ * @returns {Promise<{ canvas: HTMLCanvasElement, notShown: string } | null>} `notShown` = the chip's words: what this view draws as a plain stand-in. null = the view went off meanwhile and the standard renderer draws again
+ */
+export function viewShot(o) {
+	const mine = shots.then(() => shotOf(o));
+	shots = mine.catch(() => {});
+	return mine;
+}
+
+/** @param {Parameters<typeof viewShot>[0]} o */
+async function shotOf(o) {
+	await handsReady(); // a colour by hand from a moment ago belongs in it
+	const until = now() + SHOT_PATIENCE_MS;
+	// being switched on or off, or something is being prepared: two preparations at once take each other's target
+	while (mainContextReleased() && (!cinematicOn() || !live.shown || live.compiling)) {
+		if (now() > until) throw new Error('No picture: the Cinematic view is still being switched on or off in this tab. Try again in a moment.');
+		await new Promise((r) => setTimeout(r, 50));
+	}
+	if (!mainContextReleased()) return null;
+	const g = live;
+	const { W, T, r } = g;
+	const quality = 'basic';
+	const water = g.water && g.water.count > 0 ? g.water : null;
+	/** the water and the particles read the scene picture of the pipeline that draws them @param {any} b */
+	const readFrom = (b) => {
+		const p = b?.nodes?.scenePass;
+		if (!p) return;
+		if (b.withWater || b.nodes.waterPass) g.water?.setSceneTextures(p.getTexture('output'), p.getTexture('depth'));
+		g.fx?.setSceneDepth(p.getTexture('depth'));
+	};
+	const canvas = document.createElement('canvas');
+	const target = new W.CanvasTarget(canvas);
+	target.setSize(o.width, o.height, false);
+	/** draw onto the shot's canvas, then hand the renderer back as it was @template X @param {() => X} f @returns {X} */
+	const onOwnCanvas = (f) => {
+		const was = { canvas: r.getCanvasTarget(), target: r.getRenderTarget(), mrt: r.getMRT(), exposure: r.toneMappingExposure };
+		r.setCanvasTarget(target);
+		r.setRenderTarget(null);
+		r.setMRT(null);
+		try {
+			return f();
+		} finally {
+			r.setCanvasTarget(was.canvas);
+			r.setRenderTarget(was.target);
+			r.setMRT(was.mrt);
+			r.toneMappingExposure = was.exposure;
+		}
+	};
+	/** @type {any} */
+	let built = null;
+	try {
+		built = await buildPipeline({ W, T, renderer: r, scene: g.scene, camera: o.camera, quality, baked: bakedNow(), fx: g.fx, water });
+		readFrom(g.built); // before the view's next picture
+		if (!o.plain && live === g && !g.compiling) {
+			const made = onOwnCanvas(() => built.prepare(g.scene)).catch(() => {}); // what could not be prepared is made by the picture
+			g.compiling = made; // leaving the view waits for it
+			await made;
+			if (g.compiling === made) g.compiling = null;
+		}
+		const draw = () => {
+			if (live !== g || g.failing || !g.built) throw new Error('No picture: the Cinematic view was switched while it was drawn. Try again.');
+			const restore = o.hide();
+			const linesBack = g.lines?.aside();
+			try {
+				water?.scan(o.camera); // under water or over it: the shot's camera, wherever the person is
+				readFrom(built);
+				onOwnCanvas(() => {
+					if (o.exposure !== undefined) r.toneMappingExposure = o.exposure;
+					g.water?.beforeRender();
+					try {
+						for (let i = 0; i < SHOT_FRAMES; i++) renderHeldShadows(g.scene, o.camera, () => built.render());
+					} finally {
+						g.water?.afterRender();
+					}
+				});
+			} finally {
+				linesBack?.();
+				readFrom(g.built);
+				restore();
+				water?.scan();
+			}
+		};
+		const out = await drawnPicture(canvas, draw);
+		return { canvas: out, notShown: get(cinematicState).notShown ?? '' };
+	} finally {
+		built?.dispose();
+		target.dispose();
+	}
+}
+
 /**
  * One frame outside the frame loop (a still, an e2e grab): the water placeholders are hidden for it as in draw().
  * @param {any} g @param {any} built */
 function renderWith(g, built) {
+	// as in draw(): what is being prepared leaves its own set, and a photo's picture asked for programs that do not fit
+	g.r.setRenderTarget(null);
+	g.r.setMRT(null);
 	g.water?.beforeRender();
 	if (!built.withLines) g.lines?.rest();
 	try {
@@ -1022,6 +1199,10 @@ export function cinematicDebug(reset = false) {
 		frames: { n: f.length, median: quantile(f, 0.5), p95: quantile(f, 0.95) },
 		switches: log.switches.slice(-40),
 		errors: log.errors.slice(-60),
+		/** the pictures the view drew of its own (a photo's are not among them) */
+		pictures: live?.frames ?? 0,
+		/** when heads took over their programs that read colours by hand */
+		hands: log.hands.slice(-20),
 		memory: live ? { ...live.r.info.memory } : null,
 		labels: live?.labels ? live.labels.stats() : null,
 		fx: live?.fx ? live.fx.stats() : null,

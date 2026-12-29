@@ -6,6 +6,7 @@
 //   3. a save carries the level (only when it is not Basic), a reload of the joiner rejoins at the same level
 //   4. an old scene (a payload with no level) loads as Basic on both peers
 //   5. view-off: a scene that never asks loads no Soft / Far code and runs no contact pass
+//   7. the Softness slider under Soft / Far reads and writes the light's own value: sent, saved, undone, on Basic
 //   6. (OLD_APP_URL = the PREVIOUS release, served by the compat pass, desk.compat) a file saved here at Far opens
 //      there with no error, the same sky and the same level: the additive-save promise (claude:9 S3 on #814)
 //
@@ -189,6 +190,93 @@ h.run(async () => {
 			`4. an old scene loads as Basic on ${name}`,
 			20000
 		);
+
+	// 7: the Softness slider under Soft and Far changes the light's OWN value (unit twin: shadowSoftnessEdited.test.js)
+	await setLevel(A.page, 'basic');
+	const lamps = await A.page.evaluate(async () => {
+		const w = window.__tp.test.v1;
+		localStorage.setItem('inspector:sec:Light', 'open');
+		for (let i = 0; i < 2; i++) w.commandsHandler.sceneCommand('/light spot');
+		await new Promise((r) => setTimeout(r, 600));
+		const group = await new Promise((r) => w.objectsGroup.subscribe(r)());
+		const two = group.children.filter((o) => o.isSpotLight).slice(-2);
+		const peer = await new Promise((r) => w.peers.subscribe(r)());
+		two.forEach((l, i) => {
+			l.position.set(i * 3, 4, 0);
+			l.castShadow = true;
+			l.shadow.radius = i ? 2 : 7;
+			l.updateMatrix();
+			peer.send({ type: 'object', element: l.toJSON(), override: true });
+		});
+		return two.map((l) => l.uuid);
+	});
+	h.check(lamps.length === 2, `7. (setup) two spot lights (${lamps.length})`);
+	/** per light: the value a save or a send holds, and the one drawn */
+	const lampState = (page) =>
+		page.evaluate(async (ids) => {
+			const group = await new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe(r)());
+			return ids.map((id) => {
+				const l = group.getObjectByProperty('uuid', id);
+				return l ? { own: l.toJSON().object.shadow.radius, drawn: l.shadow.radius } : null;
+			});
+		}, lamps);
+	const owns = (want) => (s) => JSON.stringify(s.map((x) => x?.own)) === JSON.stringify(want);
+	const pick = (ids) =>
+		A.page.evaluate(async (list) => {
+			const w = window.__tp.test.v1;
+			w.objectActions.selectObject(list[0], true);
+			await new Promise((r) => setTimeout(r, 300));
+			w.objectActions.applySelectionSet(list);
+			await new Promise((r) => setTimeout(r, 500));
+		}, ids);
+	const soft = A.page.locator('.pr', { has: A.page.locator('.pr-label', { hasText: /^Softness$/ }) }).locator('.dn-input').first();
+	const hint = A.page.locator('#light-softness-note');
+	const type = async (v) => {
+		await soft.scrollIntoViewIfNeeded();
+		await soft.click();
+		await soft.fill(v);
+		await soft.press('Enter');
+		await A.page.waitForTimeout(700); // the slider's undo step closes after 500 ms
+	};
+	const step = (name) => A.page.evaluate((n) => window.__tp.test.v1.history[n](), name);
+	await h.eventually(() => lampState(B.page), owns([7, 2]), '7. (setup) B holds 7 and 2', 15000);
+	await pick([lamps[0]]);
+	h.check((await hint.count()) === 0, '7. Basic: no note by the slider');
+	for (const lvl of ['soft', 'far']) {
+		await setLevel(A.page, lvl);
+		for (const P of [A, B]) await h.eventually(() => lampState(P.page), (s) => s[0]?.drawn === 3 && s[0].own === 7, `7. ${lvl}: drawn 3, own 7`, 15000);
+		await pick([lamps[0]]);
+		h.check((await soft.inputValue()) === '7.0', `7. ${lvl}: the slider shows the own value (${await soft.inputValue()})`);
+		h.check((await hint.count()) === 1, `7. ${lvl}: the note by the slider is there`);
+		await type('5');
+		const a = await lampState(A.page);
+		h.check(a[0].own === 5 && a[0].drawn === 3, `7. ${lvl}: set to 5: own 5, still drawn 3 (${JSON.stringify(a[0])})`);
+		h.check((await soft.inputValue()) === '5.0', `7. ${lvl}: the slider shows 5 (${await soft.inputValue()})`);
+		await h.eventually(() => lampState(B.page), owns([5, 2]), `7. ${lvl}: B holds 5`, 15000);
+		await step('undo');
+		await h.eventually(() => lampState(A.page), owns([7, 2]), `7. ${lvl}: undo gives 7`, 5000);
+		await h.eventually(() => lampState(B.page), owns([7, 2]), `7. ${lvl}: undo reaches B`, 15000);
+		await step('redo');
+		await h.eventually(() => lampState(B.page), owns([5, 2]), `7. ${lvl}: redo reaches B`, 15000);
+		await step('undo');
+		// both lights at once
+		await pick(lamps);
+		h.check((await soft.inputValue()) === '—', `7. ${lvl}: two lights, 7 and 2, show a dash (${await soft.inputValue()})`);
+		await type('5');
+		await h.eventually(() => lampState(B.page), owns([5, 5]), `7. ${lvl}: both set to 5, on B too`, 15000);
+		await setLevel(A.page, 'basic');
+		for (const P of [A, B]) await h.eventually(() => lampState(P.page), (s) => s.every((x) => x?.own === 5 && x.drawn === 5), `7. ${lvl}: back on Basic both draw 5`, 15000);
+		// the level may be a step of its own: undo until the lights change, which they do together
+		let after;
+		for (let i = 0; i < 2; i++) {
+			await step('undo');
+			after = (await lampState(A.page)).map((x) => x.own);
+			if (after[0] !== 5 || after[1] !== 5) break;
+		}
+		h.check(after[0] === 7 && after[1] === 2, `7. ${lvl}: one undo gives each its own value back (${after})`);
+		await setLevel(A.page, 'basic');
+		await h.eventually(() => lampState(B.page), owns([7, 2]), `7. ${lvl}: and on B`, 15000);
+	}
 
 	// 6: the previous release opens a file saved here (claude:9 S3 on #814: "an older build opens what this build
 	// saves" is the additive-save promise; it runs in the compat pass against the release before the tree)

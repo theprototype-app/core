@@ -1,6 +1,6 @@
 // The walking keys while a HUD button is on screen in Play (src/lib/play/hudKeys.js; HudLayer.svelte keeps the state).
 import { describe, it, expect } from 'vitest';
-import { hudHoldsKeys, hudScreensKey, noteHudPress, onHudPress, pressReturnsKeys } from '../../src/lib/play/hudKeys.js';
+import { hudHoldsKeys, hudScreensKey, noteHudPress, onHudPress, pressReturnsKeys, walkKeyTakes } from '../../src/lib/play/hudKeys.js';
 
 const screens = (/** @type {string} */ id, /** @type {any} */ extra = {}) => [{ key: 'scene', screen: { id, ...extra } }];
 const base = { visible: true, controls: 1, inert: false, playing: true, returned: /** @type {string | null} */ (null) };
@@ -29,6 +29,12 @@ describe('hudKeys', () => {
 		expect(hudHoldsKeys({ ...base, returned: hud, screensKey: hud })).toBe(false);
 		expect(hudHoldsKeys({ ...base, returned: hud, screensKey: hudScreensKey(screens('menu')) })).toBe(true);
 		expect(hudHoldsKeys({ ...base, returned: hud, screensKey: hudScreensKey([...screens('hud'), { key: 'cam', screen: { id: 'hud' } }]) })).toBe(true);
+	});
+
+	it('W A S D asks for the keys; the ring\'s own keys, a shortcut and a key remapped away do not', () => {
+		for (const code of ['KeyW', 'KeyA', 'KeyS', 'KeyD']) expect(walkKeyTakes(code), code).toBe(true);
+		for (const code of ['ArrowUp', 'Tab', 'Enter', 'Space', 'KeyE', null]) expect(walkKeyTakes(code), String(code)).toBe(false);
+		expect(walkKeyTakes('KeyS', { ctrlKey: true })).toBe(false);
 	});
 
 	it('a press gives them back in Play only, and never from a screen marked menu', () => {

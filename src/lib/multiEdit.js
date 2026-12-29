@@ -6,6 +6,7 @@ import { registerHistoryKind, registerHistoryMerge } from './historyKinds';
 import { lightElement, setShadowMapSize } from './lightParams';
 import { setBaseVisible } from './flowRuntime';
 import { refusePart } from './objectPermissions';
+import { ownSoftness, setOwnSoftness } from './lightParams';
 
 // 37 R1 — MULTI-SELECT v2: the Inspector writes that had NO undo before.
 //
@@ -105,7 +106,7 @@ export function lightStateOf(light) {
 	if (light.shadow)
 		state.shadow = {
 			bias: light.shadow.bias,
-			radius: light.shadow.radius,
+			radius: ownSoftness(light.shadow),
 			mapSize: light.userData?.shadowMapSize ?? light.shadow.mapSize?.x ?? null
 		};
 	return state;
@@ -121,7 +122,7 @@ export function applyLightState(light, state) {
 	for (const key of LIGHT_NUMBERS) if (typeof state[key] === 'number' && typeof light[key] === 'number') light[key] = state[key];
 	if (state.shadow && light.shadow) {
 		light.shadow.bias = state.shadow.bias;
-		light.shadow.radius = state.shadow.radius;
+		setOwnSoftness(light.shadow, state.shadow.radius);
 		if (state.shadow.mapSize) setShadowMapSize(light, state.shadow.mapSize);
 	}
 }

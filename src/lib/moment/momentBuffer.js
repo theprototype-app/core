@@ -19,6 +19,7 @@
 // Loaded LAZILY on the first Play (MomentHost.svelte), so none of it is in the boot graph.
 import { get } from 'svelte/store';
 import { frameCanvas, frameCount } from '../render/view.js'; // 100 C1: the Cinematic view's canvas when it draws
+import { firstPicture } from '../render/filmCheck.js';
 import { globalRenderer, isLocked, isVRMode } from '../../stores/sceneStore';
 import { embedMode } from '../playMode';
 import { scenePlay } from '../scenePhysics';
@@ -186,6 +187,7 @@ function ensureWorker() {
 
 /** the capture stage tap: right after a render, before the drawing buffer is cleared */
 function tap() {
+	if (lookAsked) look();
 	if (!armed) return;
 	const t0 = performance.now();
 	const renderer = /** @type {any} */ (get(globalRenderer));
@@ -210,6 +212,35 @@ function tap() {
 		const full = takeFull(t - takeStart, ring.bytes(), limits);
 		if (full) stopTake(full);
 	} else guard(); // the person asked for a take: the idle-cost guard is about the always-on buffer
+}
+
+/** the preview asked whether this browser reads the view empty; answered at the next drawn picture */
+/** @type {null | ((empty: boolean) => void)} */
+let lookAsked = null;
+
+function look() {
+	const answer = lookAsked;
+	const renderer = /** @type {any} */ (get(globalRenderer));
+	const dom = frameCanvas(renderer);
+	if (!answer || !dom || frameCount(renderer) === lastRenderFrame) return; // wait for a NEW drawing
+	lookAsked = null;
+	if (!armed) setMomentTap(null);
+	const empty = firstPicture(dom);
+	if (empty) void empty.then(answer);
+	else answer(false);
+}
+
+/**
+ * The person asked for a clip: would it be empty though the view is not (filmCheck.js)? Looked at ONCE
+ * per ask, at the next drawn picture, never while the buffer only runs in the background.
+ * @returns {Promise<boolean>}
+ */
+export function momentReadsEmpty() {
+	return new Promise((resolve) => {
+		lookAsked?.(false);
+		lookAsked = resolve;
+		if (!armed) setMomentTap(tap);
+	});
 }
 
 /** @param {HTMLCanvasElement} dom @param {number} t */
@@ -352,7 +383,7 @@ function update() {
 		setMomentTap(tap);
 	} else if (!want && armed) {
 		armed = false;
-		setMomentTap(null);
+		setMomentTap(lookAsked ? tap : null);
 		// standing down for any reason but the preview (which took the frames) forgets them
 		if (!frozen) {
 			ring.clear();

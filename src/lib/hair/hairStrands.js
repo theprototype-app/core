@@ -216,6 +216,8 @@ const fields = new WeakMap();
 const sphere = new THREE.Sphere();
 const frustum = new THREE.Frustum();
 const dry = Object.freeze({ gravity: 0, damping: 0, stiffness: 1, maxOffset: 1, windFollow: 1 });
+/** how wet hair on this object is, by what the same water does to a bone chain @param {any} holder */
+export const wetnessOf = (holder) => Math.min(1, soaked(holder, dry).gravity / 0.6);
 
 /** The wind without its own shiver, which is the same for a whole head: the locks have theirs, and how they swing out with it together is `surge` (stepGuides). windPush shivers with two
  * waves, by phase and by 1.7 times the phase: these four cancel both. */

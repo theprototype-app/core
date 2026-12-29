@@ -172,6 +172,19 @@ h.run(async () => {
 		};
 	});
 	const t5 = await clock(A);
+	// a step of one's own is heard with no place, so note where the walker is at every frame (the page's own clock, as the sounds)
+	await tp(A, () => {
+		let cam;
+		window.__ws.S.playerCam.subscribe((x) => (cam = x))();
+		const path = (window.__wsPath = []);
+		const p = new window.__ws.S.THREE.Vector3();
+		const note = () => {
+			if (window.__wsPath !== path) return;
+			path.push([performance.now(), cam.getWorldPosition(p).z]);
+			requestAnimationFrame(note);
+		};
+		note();
+	});
 	await A.page.keyboard.down('KeyW');
 	const end = await h.eventually(
 		() => tp(A, () => {
@@ -187,9 +200,21 @@ h.run(async () => {
 	void end;
 	// only while still over the floors: on a slow machine the key comes up late and the next steps are on the bare ground
 	const steps = (await tp(A, (since) => window.__ws.heard(since).filter((x) => x.t < (window.__ws.off ?? Infinity)), t5)).filter((x) => x.kind !== 'hit');
+	const path = await tp(A, () => {
+		const out = window.__wsPath;
+		window.__wsPath = null;
+		return out;
+	});
+	const zAt = (t) => path.reduce((a, b) => (Math.abs(b[0] - t) < Math.abs(a[0] - t) ? b : a))[1];
 	const order = steps.map((x) => x.surface).filter((s, i, l) => s !== l[i - 1]);
 	h.check(['grass', 'gravel', 'wood', 'metal', 'water'].every((s) => order.includes(s)) && !steps.some((x) => x.surface === 'stone'), `5.1 every floor its own steps, the silent one none (${order.join(' ')})`);
-	h.check(steps.length >= 12, `5.2 a step every stride (${steps.length} steps over 22 m)`);
+	// what a walker hears: steps come on from the start to the last floor, never a hole where one should be (a running stride here is
+	// about 1.4 m, a slow frame adds a little, a lost step doubles it) and never two on top of each other; the silent floor does not count
+	const z = [1.5, ...steps.map((x) => zAt(x.t)), -21];
+	const silent = (from, to) => Math.max(0, Math.min(from, -10) - Math.max(to, -14));
+	const holes = z.slice(1).map((to, i) => z[i] - to - silent(z[i], to));
+	const apart = z.slice(2, -1).map((to, i) => z[i + 1] - to);
+	h.check(Math.max(...holes) < 2.5 && Math.min(...apart) > 0.5, `5.2 a step every stride, start to end (${steps.length} steps, longest without one ${Math.max(...holes).toFixed(2)} m, closest two ${Math.min(...apart).toFixed(2)} m)`);
 	const stp = await Promise.all([A, B].map((p) => tp(p, () => [window.__ws.S.flowRuntime.nodeValueOf('stp', 'speed'), window.__ws.S.flowRuntime.nodeValueOf('stp', 'surface')])));
 	h.check(stp[0][0] > 0.3 && !!stp[0][1] && JSON.stringify(stp[0]) === JSON.stringify(stp[1]), `6.2 On Step: speed and surface, the same on both (${JSON.stringify(stp)})`);
 	await tp(A, () => window.__ws.S.isLocked.set(false));

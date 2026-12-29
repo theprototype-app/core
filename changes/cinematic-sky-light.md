@@ -1,0 +1,1 @@
+- **Fixed:** In Cinematic, changing the light in a scene with a sky picture no longer turns the scene dark.

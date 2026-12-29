@@ -107,8 +107,10 @@ export function captureEnvironment(gl, scene) {
 
 /** the WebGPU view's scene: the copies in place of the GL-only textures @param {any} scene @param {ReturnType<typeof captureEnvironment>} rec */
 export function useCopies(scene, rec) {
-	if (livesOnGpu(rec.environment)) scene.environment = rec.eqEnv;
-	if (livesOnGpu(rec.background)) scene.background = rec.eqBg;
+	// also before every frame: a change of light, fog or look while the view is on puts the originals back (hdriRuntime.js),
+	// and this renderer reads them as black: no sky light, shadow sides black, water with nothing to mirror
+	if (scene.environment === rec.environment && livesOnGpu(rec.environment)) scene.environment = rec.eqEnv;
+	if (scene.background === rec.background && livesOnGpu(rec.background)) scene.background = rec.eqBg;
 }
 
 /**

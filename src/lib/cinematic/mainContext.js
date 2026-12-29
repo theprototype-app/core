@@ -125,14 +125,15 @@ const WAKE_MS = 100;
  * Keep the graphics process answering while a start waits for it. On a Mac, a start that follows an off (the WebGL context given
  * back, then lost again) got its WebGPU answers only at the browser's own marks, 5 s and 20 s later, or never: the adapter, the
  * device and every program waited. A read that must be answered now (one pixel of an own 1x1 WebGL canvas, every 100 ms) makes
- * the process hand the waiting answers over: on after about 1 s. A flush or a draw without a read does not do it. Only on Apple
- * devices: nothing of this was seen elsewhere, and a read holds the page for as long as the card is busy.
- * @param {{ apple?: boolean, doc?: any, ms?: number }} [o] @returns {() => void} ends it and gives the small context back
+ * the process hand the waiting answers over: on after about 1 s. A flush or a draw without a read does not do it. Only in Chromium
+ * on a Mac, the one place this was seen and the repair was proven: a read holds the page for as long as the card is busy. Safari,
+ * iPhone and iPad (which calls itself a Mac, but has a touch screen) only after a proof of their own.
+ * @param {{ nav?: any, doc?: any, ms?: number }} [o] @returns {() => void} ends it and gives the small context back
  */
 export function wakeGraphics(o = {}) {
 	const doc = o.doc ?? (typeof document !== 'undefined' ? document : null);
-	const apple = o.apple ?? (typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || ''));
-	if (!doc || !apple) return () => {};
+	const nav = o.nav ?? (typeof navigator !== 'undefined' ? navigator : null);
+	if (!doc || !/^Mac/.test(nav?.platform) || nav.maxTouchPoints > 1 || !/Chrome\//.test(nav.userAgent)) return () => {};
 	/** @type {any} */
 	let gl = null;
 	try {
@@ -151,8 +152,8 @@ export function wakeGraphics(o = {}) {
 	}, o.ms ?? WAKE_MS);
 	return () => {
 		clearInterval(timer);
-		gl.getExtension('WEBGL_lose_context')?.loseContext();
-		gl = null;
+		gl?.getExtension('WEBGL_lose_context')?.loseContext();
+		gl = null; // a second call has nothing left to give back
 	};
 }
 

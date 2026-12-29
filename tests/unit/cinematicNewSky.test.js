@@ -2,7 +2,7 @@
 // While the Cinematic view has let the WebGL context go: its attributes stay known, and what must draw with it asks once and waits (render/view.js, cinematic/mainContext.js).
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { setMainReleased, mainContextBack, mainContext, contextJob } from '../../src/lib/render/view.js';
-import { releaseMainContext, restoreMainContext, contextIdle } from '../../src/lib/cinematic/mainContext.js';
+import { releaseMainContext, restoreMainContext, askOnce, contextIdle } from '../../src/lib/cinematic/mainContext.js';
 
 afterEach(() => (setMainReleased(false), (mainContext.ask = mainContext.lost = null)));
 
@@ -61,13 +61,13 @@ describe('work that needs the context', () => {
 		await mainContextBack();
 		expect(ask).not.toHaveBeenCalled();
 	});
-	it('asks ONCE for all that wait, and goes on when it is back', async () => {
+	it('every one that waits asks, and goes on when it is back', async () => {
 		const ask = vi.fn(), done = [];
 		mainContext.ask = ask;
 		setMainReleased(true);
 		const all = [1, 2, 3].map((n) => mainContextBack().then(() => done.push(n)));
 		await new Promise((r) => setTimeout(r, 5));
-		expect([ask.mock.calls.length, done.length]).toEqual([1, 0]);
+		expect([ask.mock.calls.length, done.length]).toEqual([3, 0]);
 		setMainReleased(false);
 		await Promise.all(all);
 		expect(done.length).toBe(3);
@@ -81,5 +81,47 @@ describe('work that needs the context', () => {
 		setTimeout(() => end(new Error('x')), 5);
 		await Promise.all([contextIdle(2000), job.catch(() => {})]);
 		expect(Date.now() - t0).toBeLessThan(1000);
+	});
+	it('the view hears it once at a time, and again as long as somebody waits', async () => {
+		const rounds = [];
+		let second;
+		mainContext.ask = askOnce(async () => {
+			rounds.push(1);
+			setMainReleased(false);
+			await new Promise((r) => setTimeout(r, 5));
+			if (rounds.length > 2) return false;
+			setMainReleased(true); // the view starts again and lets it go
+			if (rounds.length === 1) second = mainContextBack().then(() => 'B'); // sky B, picked while it starts: it was never made
+			return true;
+		}, () => {});
+		setMainReleased(true);
+		await Promise.all([mainContextBack(), mainContextBack()]);
+		await new Promise((r) => setTimeout(r, 30));
+		expect(await Promise.race([second, new Promise((r) => setTimeout(() => r('never'), 300))])).toBe('B');
+		expect(rounds.length).toBe(2);
+	});
+	it('a round that throws is told, and the next one is heard', async () => {
+		const failed = vi.fn();
+		let n = 0;
+		mainContext.ask = askOnce(async () => {
+			if (++n === 1) throw new Error('x');
+			setMainReleased(false);
+			return true;
+		}, failed);
+		setMainReleased(true);
+		const a = mainContextBack();
+		await new Promise((r) => setTimeout(r, 5));
+		expect(failed).toHaveBeenCalledTimes(1);
+		await Promise.all([a, mainContextBack()]);
+		expect(n).toBe(2);
+	});
+	it('the attributes are known until the context is really back', async () => {
+		const r = fake();
+		await releaseMainContext(r);
+		const back = restoreMainContext(r);
+		expect(r.getContext().getContextAttributes()?.alpha).toBe(true); // still lost here
+		await back;
+		expect(Object.hasOwn(r.getContext(), 'getContextAttributes')).toBe(false);
+		expect(r.getContext().getContextAttributes().alpha).toBe(true);
 	});
 });

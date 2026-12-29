@@ -575,6 +575,20 @@ h.run(async () => {
 	await goesOn('a new sky');
 	const k2 = await cinePatch(page, ball);
 	h.check(k2 > 20, `   and the new sky lights the ball (patch luma ${k2})`);
+	// one sky after another: B picked while the view was just coming back with A was never taken
+	for (const ms of [300, 1000, 2000]) {
+		await page.evaluate(async (ms) => {
+			const t = window.__tp.test.v1.aiTools;
+			await t.executeAiTool('set_sky', { preset: 'sunrise' });
+			await new Promise((r) => setTimeout(r, ms));
+			await t.executeAiTool('set_sky', { preset: 'meadow' });
+		}, ms);
+		const d = await poll(() => debug(page), (d) => d.on && d.state.mode === 'on' && /meadow/.test(d.context?.sky ?? '') && !d.context.jobs && !d.context.waits, 40000);
+		const c = d ?? (await debug(page));
+		h.check(!!d, `   a second sky ${ms} ms after the first is the one shown (${c.state.mode}, ${JSON.stringify(c.context)})`);
+		await page.waitForTimeout(1000);
+		h.check((await cinePatch(page, ball).catch(() => 0)) > 20, `   and it lights the ball`);
+	}
 	// back to the first sky: the one kept from before was empty, and the standard view below went dark with it
 	await sky('product');
 	await page.evaluate((id) => window.__tp.test.v1.scenePost.removePostEffect(id), bloom);
@@ -629,11 +643,49 @@ h.run(async () => {
 		await h.closePeer(C);
 	}
 
+	await slowSky(browser, A);
 	await forcedDrop(browser, A);
 
 	h.check(h.pageErrors(A).length === 0, `no page errors on A (${JSON.stringify(h.pageErrors(A)).slice(0, 300)})`);
 	await h.finish(browser);
 });
+
+/** 5c. A device that left the view on opens a scene with a sky picture that is slow to come: ONE start, not one without the sky and one more for it
+ * @param {any} browser @param {any} A */
+async function slowSky(browser, A) {
+	const E = await h.setupPageQuiet(browser, 'E', [A], { context: { viewport: { width: 1440, height: 900 } }, storage: STORAGE });
+	try {
+		const p = E.page;
+		await p.evaluate(async () => {
+			const t = window.__tp.test.v1;
+			t.addObjects.spawnAtPoint('/create Box 1 1 1', [0, 0.5, 0]);
+			await t.aiTools.executeAiTool('set_sky', { preset: 'sunrise' });
+		});
+		await h.eventually(() => envName(p), (n) => /sunrise/.test(n), '5c. the scene has a sky picture', 30000);
+		await p.waitForTimeout(1500);
+		await p.evaluate(async () => {
+			const t = window.__tp.test.v1;
+			await t.autosave.saveNow();
+			t.cinematicState.cinematicPrefs.update((/** @type {any} */ v) => ({ ...v, on: true }));
+			await t.assetCache.clearAssetCache();
+		});
+		let held = 0, free = () => {};
+		const go = new Promise((r) => (free = () => r(undefined)));
+		await p.route(/hdri\/[^?]*\.(jpe?g|hdr|webp|avif)/, async (/** @type {any} */ route) => (held++, await go, route.continue()));
+		await p.reload({ waitUntil: 'domcontentloaded' });
+		await p.waitForFunction(() => !!window.__tp?.test.v1?.cinematicState, null, { timeout: 60000 });
+		await h.eventually(() => mode(p), (m) => m === 'entering' || m === 'on', '   it comes back to the view by itself', 60000);
+		await p.waitForTimeout(700);
+		h.check(held > 0, `   premise: the sky was still on its way when the view started (${held} file(s) held)`);
+		free();
+		const d = await poll(() => debug(p), (d) => d.state.mode === 'on' && /sunrise/.test(d.context?.sky ?? '') && !d.context.jobs, 60000);
+		await p.waitForTimeout(4000);
+		const e = await debug(p), starts = e.switches.filter((/** @type {any} */ x) => x.dir === 'on').length;
+		h.check(!!d && e.state.mode === 'on' && starts === 1, `   the view is on with the sky after ONE start (${starts}, ${e.state.mode}, ${JSON.stringify(e.context)})`);
+	} finally {
+		await h.closePeer(E);
+	}
+}
 
 /**
  * ---- 9. G30: the WebGPU instance dropped WHILE the view starts (the seam makes popErrorScope and

@@ -88,10 +88,8 @@ export const mainContext = { jobs: 0 };
 /** wait here right before drawing with the main WebGL renderer: at once while it has its context, else until it is back */
 export async function mainContextBack() {
 	while (owner.released) {
-		if (!mainContext.waits) {
-			mainContext.waits = new Promise((resolve) => (mainContext.back = resolve));
-			mainContext.ask?.();
-		}
+		mainContext.waits ??= new Promise((resolve) => (mainContext.back = resolve));
+		mainContext.ask?.(); // every one that waits asks: the view hears it once (cinematic/mainContext.js askOnce)
 		await mainContext.waits;
 	}
 }

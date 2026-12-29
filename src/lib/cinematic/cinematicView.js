@@ -20,7 +20,7 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { fine, setViewOwner, flushHeldDisposals, viewSelection, mainContextReleased, mainContext } from '../render/view.js';
 import { loading } from '../sceneLoader';
-import { releaseMainContext, rememberArrays, restoreMainContext, stopCompile, contextIdle } from './mainContext.js';
+import { releaseMainContext, rememberArrays, restoreMainContext, stopCompile, askOnce, contextIdle } from './mainContext.js';
 import { keepTrue } from './keepTrue.js';
 import { glGenerationEnding, glGenerationStarting, gpuGenerationStarting, gpuGenerationEnded, generationStats } from '../render/generations.js';
 import { compileAsync } from '../render/compile.js';
@@ -346,14 +346,15 @@ function startAgain() {
 }
 
 /** a new sky picture is made on the WebGL context this view let go: off once, the sky is made, on again */
-let giving = false;
-mainContext.ask = async () => {
-	if (giving) return;
-	giving = true;
-	while (busy) await busy; // it may be the start that let the context go just now
-	if (live && wanted) await inTurn(() => teardown('a new sky').then(() => contextIdle()).then(() => (wanted ? enter() : null)));
-	giving = false;
-};
+mainContext.ask = askOnce(
+	async () => {
+		while (busy) await busy; // it may be the start that let the context go just now
+		if (!live || !wanted) return false;
+		if (mainContext.waits) await inTurn(() => teardown('a new sky').then(() => contextIdle()).then(() => (wanted ? enter() : null)));
+		return true;
+	},
+	(e) => log.errors.push({ at: Math.round(now()), msg: 'a new sky: ' + String(e?.message ?? e).slice(0, 300) })
+);
 
 /** the last wish: on or off. A start that is not wanted any more takes itself away */
 let wanted = false;
@@ -440,6 +441,7 @@ async function enterSteps() {
 		return null;
 	}
 	t.imported = now();
+	await contextIdle(2000, () => wanted); // a sky still on its way (a scene that opens): made now it costs no second start
 	if (!wanted) return patchState({ mode: 'off' }), null;
 	// 1. what lives only on the WebGL context, copied out while it is alive
 	const env = captureEnvironment(gl, scene);
@@ -1257,6 +1259,8 @@ export function cinematicDebug(reset = false) {
 		water: live?.water ? live.water.stats() : null,
 		wet: live?.wet ? live.wet.stats() : null,
 		generations: generationStats(),
+		/** what waits for the WebGL context, and the sky the view draws */
+		context: { jobs: mainContext.jobs, waits: !!mainContext.waits, sky: String(live?.scene.environment?.standsFor?.name ?? '') },
 		adapter: live?.r?.backend?.adapter?.info ? { vendor: live.r.backend.adapter.info.vendor, architecture: live.r.backend.adapter.info.architecture, description: live.r.backend.adapter.info.description } : null,
 		state: get(cinematicState)
 	};

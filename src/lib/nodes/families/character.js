@@ -72,7 +72,7 @@ export default {
 			// into an Object Selector (velocity's precedent), and every range param keeps the
 			// numeric fallback, so only the EVENT and OBJECT handles need declaring here — an
 			// undeclared handle types as 'number', which would refuse an Object Selector.
-			// glide: the object the player looks like (its clips Glide / Beat / Dive / Flare follow the flight)
+			// glide: the object the player looks like (its clips Glide / Beat / Dive / Fold / Flare follow the flight)
 			sockets: { out: 'effect', in: { speed: 'number', target: 'object' } },
 			flags: ['directTarget'],
 			// 21-E6: the character controller. All spec-driven except Move Input, which is

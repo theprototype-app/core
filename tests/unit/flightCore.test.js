@@ -325,6 +325,25 @@ describe('flight camera', () => {
 		const a = flightCamStep(cam, [0, 0, 0], [0, 0, 0], f, cfg, { calm: true }, 1 / 60, { danger: 1 });
 		expect(a.pos).toEqual(cam.pos);
 	});
+	it('keeps the whole tail in the picture from the dive to the end of the pull-up', () => {
+		const f = newFlight(cfg);
+		const cam = newFlightCam();
+		const at = [0, 500, 0];
+		let low = 0, turn = 0, was = NaN;
+		for (let i = 0; i < 230; i++) {
+			const s = flightStep(f, { dive: i > 30 && i < 78, climb: i >= 78 ? 1 : 0 }, {}, cfg, 1 / 60);
+			const moved = [s.dx, s.dy, s.dz];
+			for (let k = 0; k < 3; k++) at[k] += moved[k];
+			const v = flightCamStep(cam, at, moved, f, cfg, { distance: 1.55, height: 0.7, shake: 0 }, 1 / 60);
+			const up = (/** @type {number[]} */ p) => Math.atan2(p[1] - v.pos[1], v.pos[2] - p[2]);
+			const tail = [0, at[1] - Math.sin(f.pitch) * 0.6, at[2] + Math.cos(f.pitch) * 0.6];
+			if (i > 30) low = Math.max(low, Math.tan(up(v.look) - up(tail)) / Math.tan((v.fov * Math.PI) / 360));
+			if (i > 30) turn = Math.max(turn, Math.abs(up(v.look) - was) * 60);
+			was = up(v.look);
+		}
+		expect(low).toBeLessThan(0.93);
+		expect(turn).toBeLessThan(2.4); // rad/s: no jump
+	});
 	it('goes higher over the bird in a dive, without a jump, and not in calm mode', () => {
 		const run = (/** @type {number} */ tuck, /** @type {any} */ look = {}) => {
 			const cam = newFlightCam();

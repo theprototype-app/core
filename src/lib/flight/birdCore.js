@@ -65,40 +65,59 @@ export function rhythmStep(r, f, cfg, dt) {
 
 /**
  * A model's clips for the four states, found by their names. A state without one glides; a model with one clip plays it.
- * @param {string[]} names @returns {{glide: string, beat: string, dive: string, flare: string}}
+ * @param {string[]} names @returns {{glide: string, beat: string, dive: string, flare: string, fold: string}} fold = '' without one
  */
 export function birdClips(names) {
 	const find = (/** @type {RegExp} */ re) => names.find((n) => re.test(n)) ?? '';
 	const beat = find(/beat|flap|fly/i);
 	const dive = find(/dive|diving|swoop|stoop|tuck/i);
 	const flare = find(/flare|brake|landing/i);
-	const glide = find(/glid|soar|hover|idle/i) || names.find((n) => n !== beat && n !== dive && n !== flare) || beat || dive || flare;
-	return { glide, beat: beat || glide, dive: dive || glide, flare: flare || glide };
+	const fold = find(/fold/i);
+	const glide = find(/glid|soar|hover|idle/i) || names.find((n) => n !== beat && n !== dive && n !== flare && n !== fold) || beat || dive || flare;
+	return { glide, beat: beat || glide, dive: dive || glide, flare: flare || glide, fold: dive ? fold : '' };
 }
 
-/** @typedef {{w: Record<string, number>, hold: number}} BirdBlend */
+/** the wings go into the dive in FOLD s and out of it in UNFOLD s; a roll folds them quickly */
+const FOLD = 0.45;
+const UNFOLD = 0.5;
+const SNAP = 0.18;
+
+/** @typedef {{w: Record<string, number>, open: Record<string, number>, fold: number, hold: number}} BirdBlend w = the clip weights to play; open = the shares of the open-winged states; fold = 0 open .. 1 folded */
 /** @returns {BirdBlend} */
-export const newBlend = () => ({ w: {}, hold: 0 });
+export const newBlend = () => ({ w: {}, open: {}, fold: 0, hold: 0 });
 
 /**
- * The clip weights of this frame, eased. A roll folds the wings like a dive.
- * @param {BirdBlend} b @param {number} wings @param {{glide: string, beat: string, dive: string, flare: string}} clips @param {number} dt
+ * The clip weights of this frame. The open states ease into each other. The fold runs at an even pace and by way of the half
+ * folded clip, if the model has one: the wrists first, the hands after them. A roll folds the wings like a dive.
+ * @param {BirdBlend} b @param {number} wings @param {{glide: string, beat: string, dive: string, flare: string, fold?: string}} clips @param {number} dt
  */
 export function blendStep(b, wings, clips, dt) {
 	b.hold = wings === WINGS.beat ? BEAT_HOLD : Math.max(0, b.hold - dt);
-	const folded = wings === WINGS.dive || wings === WINGS.rollLeft || wings === WINGS.rollRight;
+	const roll = wings === WINGS.rollLeft || wings === WINGS.rollRight;
+	const folded = wings === WINGS.dive || roll;
 	if (folded) b.hold = 0;
-	const want = folded ? clips.dive : wings === WINGS.flare ? clips.flare : b.hold > 0 ? clips.beat : clips.glide;
 	const first = !Object.keys(b.w).length;
-	// into a dive in about 0.35 s, out of it in about 0.5 s; everything else is quick
-	const pace = wings === WINGS.dive ? 8 : wings === WINGS.flare ? 6 : 12;
-	const k = first ? 1 : 1 - Math.exp(-dt * pace);
-	for (const name of new Set([clips.glide, clips.beat, clips.dive, clips.flare])) {
-		const to = name === want ? 1 : 0;
-		const next = (b.w[name] ?? 0) + (to - (b.w[name] ?? 0)) * k;
-		b.w[name] = Math.abs(next - to) < 0.004 ? to : next;
+	const to = folded ? 1 : 0;
+	const step = first ? 1 : dt / (roll ? SNAP : folded ? FOLD : UNFOLD);
+	b.fold = clamp(b.fold + clamp(to - b.fold, -step, step), 0, 1);
+	const want = wings === WINGS.flare ? 'flare' : b.hold > 0 ? 'beat' : 'glide';
+	const k = first ? 1 : 1 - Math.exp(-dt * 12);
+	const f = smooth(b.fold);
+	const half = clips.fold ? 2 * f * (1 - f) : 0;
+	const dive = clips.fold ? f * f : f;
+	/** @type {Record<string, number>} */
+	const w = {};
+	const add = (/** @type {string} */ name, /** @type {number} */ v) => void (w[name] = (w[name] ?? 0) + v);
+	for (const state of /** @type {const} */ (['glide', 'beat', 'flare'])) {
+		const goal = state === want ? 1 : 0;
+		// while the wings are folded nobody sees the change: the open state is ready when they open
+		const next = (b.open[state] ?? 0) + (goal - (b.open[state] ?? 0)) * (b.fold === 1 ? 1 : k);
+		b.open[state] = Math.abs(next - goal) < 0.004 ? goal : next;
+		add(clips[state], b.open[state] * (1 - half - dive));
 	}
-	return b.w;
+	add(clips.dive, dive);
+	if (clips.fold) add(clips.fold, half);
+	return (b.w = w);
 }
 
 /** @typedef {{at: number[], yaw: number, pitch: number, bank: number, wings: number, t: number}} PeerBird */

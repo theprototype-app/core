@@ -15,11 +15,11 @@ const DT = 1 / 60;
 
 describe('birdCore', () => {
 	it('finds the clips by name and falls back to gliding', () => {
-		expect(birdClips(['Dive', 'Beat', 'Glide'])).toEqual({ glide: 'Glide', beat: 'Beat', dive: 'Dive', flare: 'Glide' });
+		expect(birdClips(['Dive', 'Beat', 'Glide'])).toEqual({ glide: 'Glide', beat: 'Beat', dive: 'Dive', flare: 'Glide', fold: '' });
 		expect(birdClips(['Flare', 'Dive', 'Beat', 'Glide']).flare).toBe('Flare');
-		expect(birdClips(['Flap', 'Take off'])).toEqual({ glide: 'Take off', beat: 'Flap', dive: 'Take off', flare: 'Take off' });
-		expect(birdClips(['Flying'])).toEqual({ glide: 'Flying', beat: 'Flying', dive: 'Flying', flare: 'Flying' });
-		expect(birdClips([])).toEqual({ glide: '', beat: '', dive: '', flare: '' });
+		expect(birdClips(['Flap', 'Take off'])).toEqual({ glide: 'Take off', beat: 'Flap', dive: 'Take off', flare: 'Take off', fold: '' });
+		expect(birdClips(['Flying'])).toEqual({ glide: 'Flying', beat: 'Flying', dive: 'Flying', flare: 'Flying', fold: '' });
+		expect(birdClips([])).toEqual({ glide: '', beat: '', dive: '', flare: '', fold: '' });
 	});
 	it('says what the wings do', () => {
 		const f = newFlight(cfg);
@@ -80,16 +80,24 @@ describe('birdCore', () => {
 		expect(open).toBeLessThan(1.1);
 		expect(rhythmStep(newRhythm(), { ...f, speed: cfg.cruise * 0.6 }, cfg, DT)).toBe(WINGS.flare);
 	});
-	it('folds in about 0.35 s and opens in about 0.5 s', () => {
+	it('folds in about 0.45 s by way of the half folded clip and opens in 0.5 s, whole weights all the time', () => {
 		const b = newBlend();
-		const clips = birdClips(['Glide', 'Beat', 'Dive', 'Flare']);
+		const clips = birdClips(['Glide', 'Beat', 'Dive', 'Flare', 'Fold']);
+		expect(clips.fold).toBe('Fold');
+		const sum = () => Object.values(b.w).reduce((p, q) => p + q, 0);
 		blendStep(b, WINGS.glide, clips, DT);
-		for (let i = 0; i < 0.35 / DT; i++) blendStep(b, WINGS.dive, clips, DT);
-		expect(b.w.Dive).toBeGreaterThan(0.9);
-		expect(b.w.Dive).toBeLessThan(0.99);
-		for (let i = 0; i < 0.5 / DT; i++) blendStep(b, WINGS.flare, clips, DT);
-		expect(b.w.Flare).toBeGreaterThan(0.9);
-		expect(b.w.Glide + b.w.Beat + b.w.Dive + b.w.Flare).toBeCloseTo(1, 1);
+		let half = 0;
+		for (let i = 0; i < 0.45 / DT + 1; i++) {
+			half = Math.max(half, blendStep(b, WINGS.dive, clips, DT).Fold);
+			expect(sum()).toBeCloseTo(1, 1);
+		}
+		expect(half).toBeCloseTo(0.5, 1);
+		expect(b.w).toMatchObject({ Dive: 1, Fold: 0 });
+		for (let i = 0; i < 0.25 / DT; i++) blendStep(b, WINGS.flare, clips, DT);
+		expect(b.w.Fold).toBeGreaterThan(0.4);
+		for (let i = 0; i < 0.26 / DT + 1; i++) blendStep(b, WINGS.flare, clips, DT);
+		expect(b.w.Flare).toBeGreaterThan(0.95);
+		expect(sum()).toBeCloseTo(1, 1);
 	});
 	it('wide open wings are no trick: a peer does not roll or loop', () => {
 		const s = newPeerBird([0, 0, 0], 0, 0);

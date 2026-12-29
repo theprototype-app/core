@@ -34,13 +34,13 @@ The rapier step, who steps the world, the walker's queries, knocks and throws. S
 - **Clamp a throw by magnitude and take angular velocity from a quaternion delta.** Per-component clamping rotates the throw; Euler differencing is wrong across a wrap. (`throwVelocity.js`)
 
 ## Shared config
-- **Put new shared physics settings in the `scenephysics` singleton.** A second singleton costs a dispatch case, a canApply entry, handshake work and disconnect cleanup. Every clamp sits in `normalizeScenePhysics`. (`scenePhysics.js`)
+- **Put new shared physics settings in the `scenephysics` singleton.** A second singleton costs dispatch, canApply, handshake and cleanup work. Every clamp sits in `normalizeScenePhysics`. (`scenePhysics.js`)
 - **Defaults must write no key.** `scenePhysicsSnapshot` returns null at defaults and new blocks default off (`knock.enabled: false`), so saved scenes stay byte-identical.
 - **Scan `userData.play` publishers in sorted order.** Children order is per-peer, so an unsorted scan resolves differently on two peers. (`resolvePlaySettings`)
 
 ## Who steps the world
-- **Two simulators are settled on receive, in `applySimulate`: the lower peer id keeps the world.** `maybeSimOnPlay`'s guard stays false on both peers until the other `simulate` lands. Two authorities read each other's `move` as external writes: bodies snap back. (`simulateVerdict`; unit `simAuthority`)
-- **A start that hears another peer's start while the engine loads gives way.** Begun late it takes the run back, also after a stop. (`startSimulation`: `startsHeard`)
+- **Two simulators are settled on receive, in `applySimulate`: the lower peer id keeps the world.** Two authorities read each other's `move` as external writes: bodies snap back. (`simulateVerdict`; unit `simAuthority`)
+- **A start that hears another peer's start while the engine loads gives way.** Late, it takes the run back. (`startsHeard`)
 - **Keep that tie-break equal to the kit and module authority fallback.** Core's winner and a module's authority must be one peer. (`kit/authority.js`: `pickAuthority`)
 - **Yield with `stopSimulation({yielded: true})`.** It withholds the settling `move` per body (it would pin the winner's copies) and the undo entry (a layout nobody saw).
 - **`ignore` must not blank `remoteSimulating`.** That store arms knock probes and the play-mode grab.

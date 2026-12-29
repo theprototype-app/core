@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { normalizeFlowPath } from './flowPathCore.js';
 import { mistLight, readAirLight } from '../air/airCore.js';
-import { waterRows, layerGrid, sprayFeet, sprayPuff, foamPixels, ripplePixels, TILE_TIME } from './flowWaterCore.js';
+import { waterRows, layerGrid, sprayFeet, sprayPuff, foamPixels, ripplePixels, lipBoulders, rnd, TILE_TIME } from './flowWaterCore.js';
 
 // The natural look of a Flow path (LAZY: flowPaths.js loads it when a river with look "natural" is
 // on screen). Layers over the path (the water, lace of foam, strands and a veil in the falls) and a spray
@@ -92,6 +92,34 @@ function geometryOf(rows, spec, layer) {
 	out.setIndex(g.index);
 	out.computeVertexNormals();
 	return out;
+}
+
+/** the wet stones at the edges, all in one mesh; null = no edge, or a brook @param {any[]} rows @param {number} width */
+function stonesOf(rows, width) {
+	const all = lipBoulders(rows, width);
+	if (!all.length) return null;
+	const ball = new THREE.IcosahedronGeometry(1, 2).getAttribute('position'), n = ball.count;
+	const position = new Float32Array(all.length * n * 3), v = new THREE.Vector3(), way = new THREE.Vector3(), across = new THREE.Vector3();
+	all.forEach((b, k) => {
+		way.fromArray(b.along);
+		across.set(-way.z, 0, way.x);
+		for (let i = 0; i < n; i++) {
+			v.fromBufferAttribute(ball, i);
+			// lumps by place, so the corners the faces share move together
+			const lump = 1 + 0.2 * Math.sin(v.x * 2.7 + b.seed) * Math.sin(v.y * 3.1 + b.seed * 1.7) + 0.13 * Math.sin(v.z * 5.3 + b.seed * 0.6) + 0.08 * (rnd(Math.round(v.x * 40) + Math.round(v.y * 40) * 3 + Math.round(v.z * 40) * 7 + b.seed) - 0.5);
+			const x = v.x * lump * b.size[0], y = Math.min(v.y, 0.72 + 0.1 * v.x) * lump * b.size[1], z = v.z * lump * b.size[2];
+			position.set([b.p[0] + across.x * x + way.x * z, b.p[1] + y, b.p[2] + across.z * x + way.z * z], (k * n + i) * 3);
+		}
+	});
+	const geometry = new THREE.BufferGeometry();
+	geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+	geometry.computeVertexNormals();
+	const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: '#4b4036', roughness: 0.5, metalness: 0 }));
+	mesh.name = 'Flow stones (visual)';
+	mesh.userData.__fluidVisual = true;
+	mesh.receiveShadow = mesh.castShadow = true;
+	mesh.raycast = () => {};
+	return mesh;
 }
 
 /** a clone scrolls on its own but shares the pixels @param {any} tex */
@@ -215,8 +243,12 @@ export function createFlowWater(record, opts = {}) {
 	const common = { vertexColors: true, transparent: true, side: THREE.DoubleSide, metalness: 0 };
 	let skyAt = -1;
 	const ripple = scrolling(pics.ripple), foam = scrolling(pics.foam), falls = scrolling(pics.falls);
+	// 1 = a brook of 5 m, 0 = 20 m and more: with a big river's waves a small one was a sheet of white sparks
+	const brook = Math.min(1, Math.max(0, (20 - spec.width) / 15));
 	// not a mirror: with a smooth surface the far river turned into one flat white strip under a low sun
-	const water = new THREE.MeshStandardMaterial({ ...common, color: spec.color, roughness: 0.24, normalMap: ripple, normalScale: new THREE.Vector2(0.85, 0.85) });
+	const calm = { ...common, color: spec.color, roughness: 0.24, normalMap: ripple, normalScale: new THREE.Vector2(0.85 - 0.35 * brook, 0.85 - 0.35 * brook) };
+	// a brook is clear, not a mirror: at a flat angle to a low sun the whole of it was one gold sheet
+	const water = brook ? new THREE.MeshPhysicalMaterial({ ...calm, specularIntensity: 1 - 0.8 * brook, depthWrite: brook < 0.5 }) : new THREE.MeshStandardMaterial(calm);
 	add('body', water, ripple, 8);
 	// falling water writes no depth: the faded rim of one sheet cut a hard curved edge into the strands of the fall behind it
 	const sheet = water.clone();
@@ -231,6 +263,12 @@ export function createFlowWater(record, opts = {}) {
 	if (!opts.light) {
 		const veil = scrolling(pics.falls);
 		add('veil', strands(4, veil), veil, 10);
+	}
+
+	const stones = stonesOf(rows, spec.width);
+	if (stones) {
+		trash.push(stones.geometry, stones.material);
+		group.add(stones);
 	}
 
 	const spray = spec.spray > 0 ? makeSpray(sprayFeet(rows, spec.width), puffCount(spec.spray, !!opts.light), pics.puff) : null;

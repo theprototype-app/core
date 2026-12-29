@@ -19,7 +19,7 @@ const read = (/** @type {any} */ p) =>
 			layers: kids.filter((/** @type {any} */ c) => c.isMesh && c !== cloud).map((/** @type {any} */ c) => c.name.split(' ')[1]),
 			spray: cloud ? cloud.geometry.getAttribute('position').count / 4 : 0,
 			seen: cloud ? [...cloud.geometry.getAttribute('color').array].filter((v, i) => i % 16 === 3 && v > 0.01).length : 0,
-			offset: kids[1]?.material?.map?.offset.y ?? null,
+			offset: kids.find((/** @type {any} */ c) => c.name === 'Flow foam (visual)')?.material.map.offset.y ?? null,
 			inContent: !!g.getObjectByName('Flow water (visual)')
 		};
 	});
@@ -35,7 +35,7 @@ h.run(async () => {
 	const r = await tool(A, { kind: 'river', path: [[-40, 30, -40], [-5, 29, -40], [-3, 4, -40], [40, 3, -30]], width: 12, speed: 3 });
 	const made = r?.created?.[0];
 	h.check(!!made && made.falls.length === 1 && made.falls[0].drop > 20, '1. the AI makes a river with one fall ' + JSON.stringify(r).slice(0, 200));
-	await h.eventually(() => read(A), (s) => s.groups === 1 && s.layers.join() === 'body,foam,falls,veil' && s.spray > 5 && s.seen > 3, '2. water, foam, strands and spray are drawn', 15000);
+	await h.eventually(() => read(A), (s) => s.groups === 1 && s.layers.join() === 'body,sheet,foam,falls,veil,stones' && s.spray > 5 && s.seen > 3, '2. water, foam, strands and spray are drawn', 15000);
 	const a = await read(A);
 	h.check(!a.inContent, '2. they are not part of the content (never saved)');
 	await h.eventually(() => read(A), (s) => s.offset !== a.offset, '3. it moves', 5000);

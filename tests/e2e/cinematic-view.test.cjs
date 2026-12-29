@@ -112,6 +112,26 @@ async function settledPatch(page, uuid) {
 	}
 	return last;
 }
+/** the same patch in the Cinematic view's own picture, read right after a draw @param {any} page @param {string} uuid @returns {Promise<number>} */
+const cinePatch = (page, uuid) =>
+	page.evaluate(async (uuid) => {
+		const t = window.__tp.test.v1;
+		let sc, c;
+		t.globalScene.subscribe((x) => (sc = x))();
+		t.globalCamera.subscribe((x) => (c = x))();
+		const own = (await t.cinematicState.cinematicView()).cinematicLiveForTest().canvas;
+		const url = await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(own.toDataURL('image/png')))));
+		const img = new Image();
+		img.src = url;
+		await img.decode();
+		const k = new OffscreenCanvas(480, 300), x = k.getContext('2d');
+		x.drawImage(img, 0, 0, 480, 300);
+		const P = sc.getObjectByProperty('uuid', uuid).getWorldPosition(c.position.clone()).project(c);
+		const d = x.getImageData(Math.round((P.x * 0.5 + 0.5) * 480) - 12, Math.round((1 - (P.y * 0.5 + 0.5)) * 300) - 12, 9, 9).data;
+		let l = 0;
+		for (let i = 0; i < d.length; i += 4) l += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+		return +(l / 81).toFixed(1);
+	}, uuid);
 /** the environment texture's name (hdriRuntime: source and tier) @param {any} page */
 const envName = (page) => page.evaluate(() => { let sc; window.__tp.test.v1.globalScene.subscribe((x) => (sc = x))(); return String(sc?.environment?.name ?? ''); });
 /** the main camera's projection and how many cameras (incl. shadow cameras) are not on the WebGL renderer's system */
@@ -523,6 +543,12 @@ h.run(async () => {
 	});
 	await waitMode(page, 'on', '5b. on with the HDRI (Standard, Global light and Reflections on)');
 	await page.waitForTimeout(1500);
+	// a light change while the view is on put the WebGL-only sky back on the scene: the ball (and every shadow side) went black
+	const k0 = await cinePatch(page, ball);
+	const lit = await page.evaluate(() => window.__tp.test.v1.aiTools.executeAiTool('set_light', { sun: { intensity: 1 } }));
+	await page.waitForTimeout(2000);
+	const k1 = await cinePatch(page, ball);
+	h.check(!lit?.error && k0 > 20 && k1 > k0 * 0.75, `   the mirror ball keeps the sky's light when the light changes in the view (patch luma ${k0} -> ${k1}${lit?.error ? ', ' + lit.error : ''})`);
 	await page.evaluate(() => window.__tp.test.v1.cinematicState.setCinematic(false));
 	await waitMode(page, 'off', '5b. and off again');
 	await page.waitForTimeout(1000);

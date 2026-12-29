@@ -99,7 +99,8 @@ describe('a look', () => {
 		const saved = hairOf(JSON.parse(JSON.stringify(head.userData)).hair), m = readMap(saved.map);
 		expect(saved.length).toBeLessThan(FACE_LOCKS);
 		expect(saved.map).toBe(map());
-		// brown all over, as it was put on: no bare place, and nowhere near as light as the locks (#b5815a)
+		// crown, sides and back stay brown, as they were put on: no bare place, and nowhere near as light as the locks (#b5815a).
+		// The front is not looked at here: on hair cut short it keeps the light locks' colour.
 		for (const way of [[0, 1, 0], [0.8, 0.2, 0], [-0.8, 0.2, 0], [0, 0, -1]]) {
 			const [r, g, b, a] = colourAt(m, way, 0.5);
 			expect(a).toBeGreaterThan(240);

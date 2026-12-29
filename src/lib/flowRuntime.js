@@ -121,7 +121,7 @@ import { runGameFeelAction, updateGameMusicNodes, primeGameFeelActions, runVibra
 import { KIT_ACTION_TYPES, runKitNodeAction, installKitNodes } from './kit/nodes.js';
 import { kartConfig } from './kartDrive.js'; // a leaf: drive mode's settings in range
 import { glideFields } from './flight/flightSettings.js'; // a leaf
-import { tickKit, primeKitRuntime, kitAuthorityId, kit } from './kit/runtime.js';
+import { tickKit, onChaseMoved, primeKitRuntime, kitAuthorityId, kit } from './kit/runtime.js';
 /** 34 R3: behaviours/app.js, set when it loads (behaviours/load.js; 102-boot-diet) @type {any} */
 let behavioursRef = null;
 import { onBehavioursLoad, loadBehaviours, hasBehaviourNode } from './behaviours/load.js'; // 102-boot-diet (a leaf)
@@ -1409,6 +1409,55 @@ function updateRaceNodes(time, ctx) {
 		if (seen.has(nodeId)) continue;
 		held.off();
 		raceRegistrations.delete(nodeId);
+	}
+}
+
+// --- the Chase wall node hands its settings to kit.chase, the same on every peer ---------------------
+let chaseNodesSeen = /** @type {any[] | null} */ (null);
+let chaseCheckedAt = 0;
+let chaseSig = '';
+
+/** The first Chase wall node of the scene, wired or not (a Start race node's rule). @param {number} time @param {any} ctx */
+function updateChaseNodes(time, ctx) {
+	const now = performance.now();
+	if (nodes === chaseNodesSeen && now - chaseCheckedAt < 1000) return;
+	chaseNodesSeen = nodes;
+	chaseCheckedAt = now;
+	const chase = kit.impls.chase?.extra;
+	const node = idx().ofType('kit-chase-start')[0];
+	const d = node ? resolveInputs(node, nodes, edges, time, ctx) : null;
+	const owner = node?.__graph && node.__graph !== SCENE_GRAPH ? node.__graph : null;
+	const config = d && { path: typeof d.path === 'string' && d.path && d.path !== '-None-' ? d.path : owner, kind: d.kind, speed: d.speed, start: d.start, near: d.near, far: d.far, back: d.back, wind: d.wind, mercy: d.mercy, chase: d.chase };
+	const sig = JSON.stringify(config);
+	if (!chase || sig === chaseSig) return;
+	chaseSig = sig;
+	chase.configure(config);
+}
+
+/** what the last tick moved: uuid -> effect nodes @type {Map<string, any[]>} */
+let lastActive = new Map();
+/** a Move To whose place is the chase front's, also by way of other nodes @param {any} anim */
+function followsFront(anim) {
+	if (anim.type !== 'moveto') return false;
+	const seen = new Set([anim.id]);
+	for (const id of seen) for (const e of edgesInto(edges, id)) {
+		if (id === anim.id && e.targetHandle !== 'to') continue;
+		if (nodeById(nodes, e.source)?.type === 'kit-chase-front') return true;
+		seen.add(e.source);
+	}
+	return false;
+}
+/** The front was set back between two ticks (a crash): what it carries goes with it before the next picture. */
+function followFront() {
+	if (viewTriggers !== null) return;
+	const ctx = runtimeCtx(), objectOf = objectFinder(1);
+	const time = effectTime(synced ? (sessionNow() % 86400000) / 1000 : performance.now() / 1000);
+	for (const [uuid, anims] of lastActive) {
+		const object = objectOf(uuid), base = baseState.get(uuid);
+		if (!object || !base || suspended.has(uuid) || !anims.some(followsFront)) continue;
+		restoreBase(object, base);
+		for (const anim of anims) applyAnimation(object, base, anim, time, ctx);
+		object.updateMatrixWorld(true);
 	}
 }
 
@@ -6453,6 +6502,7 @@ function runTick(now) {
 
 	/** 40 F15: the Body Wave (node, object) keys still driven this tick @type {Set<string>} */
 	const liveWaves = new Set();
+	lastActive = active;
 	active.forEach((anims, uuid) => {
 		const object = objectOf(uuid);
 		if (!object) {
@@ -6588,6 +6638,7 @@ function runTick(now) {
 	// never acknowledged (after the game nodes, so a press this frame is already asked)
 	updateTouchPickupNodes(time, ctx); // 78 F12: before the touch check tickKit runs
 	updateRaceNodes(time, ctx); // gaps G2: the same, for race gates
+	updateChaseNodes(time, ctx);
 	tickKit();
 	if (paused && !ownLive) toView();
 	// 36 (U10): triggers wired INTO a behaviour's declared inputs run its handlers (authority)
@@ -6853,6 +6904,7 @@ export function setPostTick(fn) {
 export function startFlowRuntime() {
 	if (started || typeof window === 'undefined') return;
 	started = true;
+	onChaseMoved(followFront);
 
 	// H1: the runtime sees EVERY graph (scene + per-object documents) as one
 	// combined node/edge set; nodes carry a runtime-only __graph tag used for

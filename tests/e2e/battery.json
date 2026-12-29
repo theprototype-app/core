@@ -799,6 +799,7 @@
 		"agent-shader-bake": 200,
 		"agent-duplicate-map": 180,
 		"mesh-bake-maps": 200,
+		"chase-wall": 90,
 		"glide-play": 60,
 		"glide-bird": 75,
 		"gltf-bake-export": 150,

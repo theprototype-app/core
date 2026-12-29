@@ -3,6 +3,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as THREE from 'three';
 vi.mock('$lib/geometries.svelte', () => ({}));
+const asked = vi.hoisted(() => ({ times: 0 }));
+vi.mock('../../src/lib/arrayTick.js', async (real) => ({ ...(await real()), arraysChanged: () => void asked.times++ }));
 import { scanHair } from '../../src/lib/hair/hairRuntime.js';
 import * as furRuntime from '../../src/lib/fur/furRuntime.js';
 import { FUR_LEVELS } from '../../src/lib/fur/furCore.js';
@@ -157,8 +159,15 @@ describe('more than the level has', () => {
 	it('when the person walks over, the near one gets it', async () => {
 		const list = [beast(6, 0), beast(6, 40)];
 		expect(await show('simple', ...list)).toEqual([6, 0]);
+		const pictures = (n) => {
+			asked.times = 0;
+			for (let i = 0; i < n; i++) frame((clock += 300));
+			return asked.times;
+		};
+		expect(pictures(20)).toBe(0); // standing still asks for nothing
 		camera.position.x = 40;
 		camera.updateMatrixWorld(true);
+		expect(pictures(20)).toBeGreaterThan(0); // nothing in the scene changed, and still it looks again
 		scan(30);
 		expect(each(list)).toEqual([0, 6]);
 	});

@@ -186,7 +186,7 @@ export function scanHair(root) {
 	}
 	fine.wait = heads.size ? waitForLight : null;
 	if (furry.length) fur ??= import('../fur/furRuntime.js').then((m) => ((fur = m), arraysChanged()), () => (fur = null));
-	fur?.scanFur?.(furry, (/** @type {any} */ mesh) => meshes.get(mesh)?.u.hrCap.value ?? null);
+	fur?.scanFur?.(furry, (/** @type {any} */ mesh) => meshes.get(mesh)?.u.hrCap.value ?? null, root);
 	// (the Cinematic scalp has no painted hair to show meanwhile: it is the scalp of the hair that comes)
 	const coming = viewOwnsFrame() ? growing : null;
 	for (const [o, e] of meshes) {

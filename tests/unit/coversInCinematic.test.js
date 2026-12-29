@@ -485,6 +485,46 @@ describe('an object only this device has (a draft)', () => {
 		await expect(viewPicture({ maxW: 480, local: false })).rejects.toThrow('lost');
 		expect(group.children).toEqual([shared, draft]);
 	});
+
+	// the view on: the draft is lifted first and put back last, with four other steps between. One that throws must not
+	// leave it out of the scene, or the next autosave is written without it
+	/** a helper at the scene root that cannot be hidden (`at: 'hide'`) or cannot be shown again (`at: 'show'`) */
+	const stubborn = (at) => {
+		const grid = new THREE.Object3D();
+		grid.name = 'editor-grid';
+		let visible = true;
+		Object.defineProperty(grid, 'visible', {
+			get: () => visible,
+			set(v) {
+				if (at === (v ? 'show' : 'hide')) throw new Error('stuck');
+				visible = v;
+			}
+		});
+		scene.add(grid);
+		return grid;
+	};
+	const leaves = async () => (await cover()).viewPicture({ width: 630, height: 500, lights: true, clean: true, local: false });
+	it('view on, a step of the set-up throws: the draft is back in the scene', async () => {
+		cinematic();
+		const seen = watch();
+		stubborn('hide');
+		await expect(leaves()).rejects.toThrow('stuck');
+		expect(seen).toEqual([]); // premise: it threw before the drawing
+		expect(group.children).toEqual([shared, draft]);
+	});
+	it('view on, a step of the way back throws: the draft is back in the scene, and so is all else', async () => {
+		cinematic();
+		const seen = watch();
+		const grid = stubborn('show');
+		const { captureHeld } = await import('../../src/lib/captureHold.js');
+		const helperLayer = await import('../../src/lib/helperLayer.js');
+		const before = [captureHeld(), helperLayer.markersAreHidden()];
+		await expect(leaves()).rejects.toThrow('stuck');
+		expect(seen).toEqual([[true, false]]); // premise: it was drawn without the draft
+		expect(grid.visible).toBe(false); // premise: this is the step that threw
+		expect(group.children).toEqual([shared, draft]);
+		expect([captureHeld(), helperLayer.markersAreHidden()]).toEqual(before);
+	});
 });
 
 describe('who asks', () => {

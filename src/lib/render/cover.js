@@ -49,18 +49,38 @@ export async function cinematicPicture({ camera, width, height, people = true, s
 	const [{ viewShot }, { hideHelpers }] = await Promise.all([import('../cinematic/cinematicView.js'), import('../agent/screenshot.js')]);
 	const hide = () => {
 		if (!still()) throw new Error('No picture: another scene is on screen now.');
-		const lift = local ? null : liftLocalObjects(); // around the drawing only: put back before anything else runs
-		const release = holdCapture(); // the saved shape, not a play's tween
-		const show = hideHelpers(get(globalScene), get(globalRenderer), false, { people: !people });
-		const marks = people ? null : hideMarks(get(globalScene));
-		const markers = markersAway(); // or a camera's own body stands before its lens
-		return () => {
-			markers();
-			marks?.();
-			show();
-			release();
-			lift?.restore();
+		/** @type {(() => void)[]} */
+		const back = [];
+		// every step back runs, the last set up first, whatever one of them throws: a draft left out of the scene
+		// is missing from the next save
+		const undo = () => {
+			/** @type {{ error: unknown } | null} */
+			let failed = null;
+			for (let i = back.length - 1; i >= 0; i--) {
+				try {
+					back[i]();
+				} catch (error) {
+					failed ??= { error };
+				}
+			}
+			back.length = 0;
+			if (failed) throw failed.error;
 		};
+		try {
+			if (!local) back.push(liftLocalObjects().restore); // around the drawing only: put back before anything else runs
+			back.push(holdCapture()); // the saved shape, not a play's tween
+			back.push(hideHelpers(get(globalScene), get(globalRenderer), false, { people: !people }));
+			if (!people) back.push(hideMarks(get(globalScene)));
+			back.push(markersAway()); // or a camera's own body stands before its lens
+		} catch (error) {
+			try {
+				undo();
+			} catch {
+				// the set-up's own error is the one to report
+			}
+			throw error;
+		}
+		return undo;
 	};
 	const shot = await viewShot({ camera: eye, width, height, hide });
 	if (shot && !black && blank(shot.canvas)) throw new Error('No picture: it came out empty. Try again.');

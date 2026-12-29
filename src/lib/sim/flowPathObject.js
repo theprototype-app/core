@@ -18,17 +18,23 @@ const SEG_STEP = 0.25; // m between ribbon rows (smooth enough for the scrolling
 export function flowPathGeometry(raw) {
 	const spec = normalizeFlowPath(raw);
 	if (spec.kind === 'pipe') return pipeGeometry(spec);
+	return ribbon(riverRows(spec), spec);
+}
+
+/** how far (m, up) a river was laid onto the ground, by the metres along it: flowGround.js writes it, what floats on the river reads it
+ * @type {WeakMap<any, (s: number) => number>} */
+export const riverLift = new WeakMap();
+
+/**
+ * The rows of a river's ribbon: the middle point, the horizontal direction across, the metres along, the fall of its stretch.
+ * @param {ReturnType<typeof normalizeFlowPath>} spec @returns {{c: number[], perp: number[], s: number, drop: number}[]}
+ */
+export function riverRows(spec) {
 	const pts = spec.points;
-	const { cum, total } = arcLengths(pts);
-	/** @type {number[]} */
-	const pos = [];
-	/** @type {number[]} */
-	const uv = [];
-	/** @type {number[]} */
-	const idx = [];
+	const { cum } = arcLengths(pts);
+	/** @type {{c: number[], perp: number[], s: number, drop: number}[]} */
+	const rows = [];
 	let prevPerp = [0, 0, 1];
-	let row = 0;
-	const hw = spec.width / 2;
 	for (let i = 0; i + 1 < pts.length; i++) {
 		const a = pts[i], b = pts[i + 1];
 		const len = cum[i + 1] - cum[i];
@@ -40,17 +46,39 @@ export function flowPathGeometry(raw) {
 		prevPerp = perp;
 		for (let k = i === 0 ? 0 : 1; k <= steps; k++) {
 			const u = k / steps;
-			const c = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
-			pos.push(c[0] + perp[0] * hw, c[1], c[2] + perp[2] * hw, c[0] - perp[0] * hw, c[1], c[2] - perp[2] * hw);
-			const v = (cum[i] + len * u) / Math.max(spec.width, 0.1);
-			uv.push(0, v, 1, v);
-			if (row > 0) {
-				const r0 = (row - 1) * 2, r1 = row * 2;
-				idx.push(r0, r1, r0 + 1, r0 + 1, r1, r1 + 1);
-			}
-			row++;
+			rows.push({ c: [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u], perp, s: cum[i] + len * u, drop: Math.abs(b[1] - a[1]) / len });
 		}
 	}
+	return rows;
+}
+
+/**
+ * The ribbon over those rows: two corners a row, or `cols` with each corner's own place (flowGround.js: a river laid on the ground).
+ * @param {ReturnType<typeof riverRows>} rows @param {ReturnType<typeof normalizeFlowPath>} spec
+ * @param {number} [cols] @param {(row: number, col: number, p: number[]) => void} [place] moves a corner
+ */
+export function ribbon(rows, spec, cols = 2, place) {
+	/** @type {number[]} */
+	const pos = [];
+	/** @type {number[]} */
+	const uv = [];
+	/** @type {number[]} */
+	const idx = [];
+	const hw = spec.width / 2;
+	rows.forEach(({ c, perp, s }, row) => {
+		const v = s / Math.max(spec.width, 0.1);
+		for (let k = 0; k < cols; k++) {
+			const u = k / (cols - 1), off = hw * (1 - 2 * u);
+			const p = [c[0] + perp[0] * off, c[1], c[2] + perp[2] * off];
+			place?.(row, k, p);
+			pos.push(p[0], p[1], p[2]);
+			uv.push(u, v);
+			if (row > 0 && k > 0) {
+				const r0 = (row - 1) * cols + k - 1, r1 = row * cols + k - 1;
+				idx.push(r0, r1, r0 + 1, r0 + 1, r1, r1 + 1);
+			}
+		}
+	});
 	const g = new THREE.BufferGeometry();
 	g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
 	g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -63,7 +91,7 @@ export function flowPathGeometry(raw) {
 		g.setIndex(idx);
 		g.computeVertexNormals();
 	}
-	g.userData.flowLength = total;
+	g.userData.flowLength = rows[rows.length - 1].s;
 	return g;
 }
 

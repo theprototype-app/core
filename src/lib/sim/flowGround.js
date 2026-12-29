@@ -148,8 +148,11 @@ export function liftOver(at, rows, ground, width, mouth = false) {
 	const corners = new Float32Array(n * COLS);
 	for (let r = 0; r < n; r++)
 		for (let c = 0; c < COLS; c++) {
-			const top = c > 0 && c < COLS - 1 && close[r] && free(r) ? over(r, c) : 0;
-			corners[r * COLS + c] = top && top + eps > lift[r] && top < lift[r] + 0.35 ? top + eps : lift[r]; // over a small bump
+			// over a small bump, and down with land that falls away to one side: no edge that hangs in the air. An edge in the bank stays in it
+			const top = over(r, c), edge = c === 0 || c === COLS - 1;
+			let y = lift[r];
+			if (close[r] && free(r) && top < y + 0.35 && !(edge && top + eps > y)) y = Math.max(top ? top + eps : 0, y - 0.35);
+			corners[r * COLS + c] = y;
 		}
 	return { rows: lift, corners };
 }

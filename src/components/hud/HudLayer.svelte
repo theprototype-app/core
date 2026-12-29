@@ -21,6 +21,7 @@
 	import { arTable } from '$lib/arTableState.js'; // 50 R1: a phone playing a scene on a table
 	import { hudEditorClose } from '../../stores/appStore.js';
 	import { viewportOverrides, renderLayer } from '$lib/viewportOverrides';
+	import { loadHeld } from '$lib/play/loadHold.js';
 	// 21-E7.4: RENDERABLE is no longer the same list as HUD_KINDS - a module kind is
 	// renderable and is not in it, so every render-time filter reads the registry instead.
 	import { isInteractiveKind, isRenderableKind } from '$lib/hudKinds';
@@ -62,7 +63,8 @@
 	// the store is the DEPENDENCY, passed as an unused argument: renderLayer reaches it
 	// through get(), and the comma-operator form is an error under svelte-check
 	const allowed = (/** @type {any} */ _overrides) => renderLayer('hud');
-	const layerAllowed = $derived(allowed($viewportOverrides));
+	// the play page's loading screen: the game's HUD stays quiet until the start
+	const layerAllowed = $derived(allowed($viewportOverrides) && !$loadHeld);
 	const authoringHidden = $derived(!$hudEditorClose && !$hudPreviewInViewport);
 
 	// 21-E1.5: WHICH Z-TIER, and it depends on what you are doing.

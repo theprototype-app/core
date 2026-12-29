@@ -297,3 +297,10 @@ describe('host-injected tags (36-int-121)', () => {
 		expect(notes.details.length).toBeGreaterThan(0);
 	});
 });
+
+describe('the play page loading screen in an export', () => {
+	it('is hidden in the exported page (the author\'s own screen covers the load)', () => {
+		const out = rewriteIndexHtml('<html><head><meta charset="utf-8" /></head><body><div id="tp-load"><h1></h1></div></body></html>', { title: 'G' });
+		expect(out).toContain('<div id="tp-load" hidden>');
+	});
+});

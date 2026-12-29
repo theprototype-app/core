@@ -237,8 +237,8 @@ export function furNodes({ T }, u, shells, skinned, field, face = false) {
 		const found = shells ? dot4().toVar() : null;
 		const luck = (found ? vec4(found.yzw, 0.5) : kind).toVar();
 		const broad = mix(smoothstep(0.6, 2.5, card.y), 1, time.z); // thinner than a pixel, a hair is not dark at its root and bright at its tip: it glittered over dark stripes
-		// a thin hair keeps little of its pale tip, one that grows in a dark stripe the least: there it glittered. The undercoat keeps the tone
-		const shade = mix(materialColor.rgb, tipColour.xyz, tipColour.w.mul(smoothstep(0.25, 1, along)).mul(found ? 1 : mix(mix(mix(0.2, 0.6, smoothstep(0.06, 0.17, max(materialColor.r, max(materialColor.g, materialColor.b)))), 1, smoothstep(1, 4, card.y)), 1, time.z)))
+		// a thin hair keeps less of its pale tip, as in the standard view (furShader.js tipped); the undercoat keeps the tone
+		const shade = mix(materialColor.rgb, tipColour.xyz, tipColour.w.mul(smoothstep(0.25, 1, along)).mul(found ? 1 : mix(mix(0.6, 1, smoothstep(1, 4, card.y)), 1, time.z)))
 			.mul(luck.x.mul(2).sub(1).mul(0.5).add(luck.y.mul(2).sub(1).mul(0.6).mul(smoothstep(0.03, 0.4, along))).mul(b.x).add(1))
 			.mul(found ? mix(0.45, 1.15, along) : mix(mix(mix(0.62, 0.45, broad), 0.95, plain), mix(mix(0.96, 1.15, broad), 1, plain), along))
 			.toVar();

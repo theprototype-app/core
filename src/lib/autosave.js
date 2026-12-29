@@ -828,6 +828,8 @@ export function holdsWork(snapshot) {
  * case the earlier copy exists for, and a second reload must not rotate the big one away. That
  * hold ends once the person has SEEN it offered and passed it over (`seenTs`): a scene cut down on
  * purpose must not pin an old copy, or ask the restore question at every boot.
+ * A copy marked `own` (it holds an own version the person was told about, restoreKept.js) stays whatever its size,
+ * for the same days and until the same passing over.
  * PURE, exported for the unit.
  * @param {any} earlier `{ts, objects}` of the copy kept now, or null
  * @param {any} outgoing the snapshot about to be replaced @param {number} now
@@ -838,7 +840,7 @@ export function keepsEarlier(earlier, outgoing, now, seenTs = 0) {
 	if (!earlier) return false;
 	if (Number(earlier.ts) === Number(outgoing.ts)) return true;
 	if (seenTs > 0 && Number(earlier.ts) === seenTs) return false;
-	const more = (Number(earlier.objects) || 0) > (Number(outgoing.objects) || 0);
+	const more = earlier.own || (Number(earlier.objects) || 0) > (Number(outgoing.objects) || 0);
 	return more && now - (Number(earlier.ts) || 0) < EARLIER_KEEP_MS;
 }
 
@@ -852,7 +854,7 @@ let lastCopyObjects = 0;
 /** the person restored the EARLIER copy: the newest one is kept as the earlier copy, whatever its size */
 let keepNewestAsEarlier = false;
 
-function earlierSeenTs() {
+export function earlierSeenTs() {
 	try {
 		return Number(safeStorage.getItem(EARLIER_SEEN_KEY)) || 0;
 	} catch {
@@ -869,7 +871,7 @@ function noteEarlierPassedOver(offer) {
 }
 
 /** @param {any} snapshot */
-const metaOf = (snapshot) => (holdsWork(snapshot) ? { ts: Number(snapshot.ts) || 0, objects: Number(snapshot.objects) || 0 } : null);
+export const metaOf = (snapshot) => (holdsWork(snapshot) ? { ts: Number(snapshot.ts) || 0, objects: Number(snapshot.objects) || 0, own: snapshot.own } : null);
 
 /**
  * Before this page's FIRST write: keep the copy that write replaces. A failure here is logged and
@@ -1302,8 +1304,13 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 		if (!isLive(job)) return null; // superseded while the rigs parsed
 		// ...and where one differs from the draft's, ONE message says so and the draft stays findable as the earlier copy
 		// (restoreKept.js, reached through storageUsage, a part this file already loads on demand: a door of its own costs
-		// the start more. Not when the earlier copy itself is being restored: the newest one takes its place, as the person chose)
-		if (keptModels?.length) await import('./storageUsage').then((m) => m.noteKeptShared(snapshot, sideFields.animated, keptModels, !keepNewestAsEarlier));
+		// the start more). That copy holds the person's own version: it stays, also when it is the earlier copy being
+		// restored here, until it is restored where it can go in (outside a session, or the session no longer holds the model)
+		const own = keptModels?.length ? await import('./storageUsage').then((m) => m.noteKeptShared(snapshot, sideFields.animated, keptModels)) : null;
+		if (own) {
+			earlierMeta = own;
+			keepNewestAsEarlier = false;
+		} else if (snapshot.own && !keptModels?.length) noteEarlierPassedOver({ earlier: snapshot });
 		restoreOrder(group, snapshot.order);
 		restoreHidden(group, snapshot.hidden); // the objects the two steps above replaced
 		if (Array.isArray(snapshot.leftOut) && snapshot.leftOut.length)

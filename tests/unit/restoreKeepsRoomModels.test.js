@@ -244,6 +244,7 @@ it('12. one plain reload into the session, no question: the first write does not
 	const newest = stored.get('latest');
 	expect(newest.objects).toBeGreaterThanOrEqual(1); // premise: not a smaller copy
 	find().position.set(4, 0, 0);
+	await new Promise((done) => setTimeout(done, 5)); // a copy is told from another by its date, in whole milliseconds
 	await autosave.saveNow();
 	expect(stored.get('latest').ts).not.toBe(newest.ts); // premise: the first write happened
 	expect(stored.get(autosave.EARLIER_KEY).animated).toEqual([draft]);
@@ -254,6 +255,7 @@ it('13. restored outside a session, the own version is an earlier copy like any 
 	autosave.debugNewBoot();
 	peers.set(null);
 	const newest = stored.get('latest');
+	await new Promise((done) => setTimeout(done, 5));
 	await autosave.saveNow(); // this page has written: the swap of the two copies is not what frees it
 	expect(stored.get(autosave.EARLIER_KEY).ts).toBe(snapshot.ts); // premise: still held
 	autosave.restoreAvailable.set({ snapshot: newest, earlier: { ts: snapshot.ts, objects: 1 } });

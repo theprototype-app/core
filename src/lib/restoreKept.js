@@ -5,37 +5,56 @@
 import { get } from 'svelte/store';
 import { objectsGroup } from '../stores/sceneStore';
 import { showInfoToast } from '../stores/appStore';
-import { animatedImportsSnapshot } from './animatedImports';
-import { EARLIER_KEY } from './autosave';
-import { idbPut } from './idb';
+import { animatedImportPayload, animatedImportsSnapshot, MAX_SAVED_BYTES } from './animatedImports';
+import { EARLIER_KEY, earlierSeenTs, keepsEarlier, metaOf } from './autosave';
+import { idbGet, idbPut } from './idb';
 import { log } from './diagnostics';
 
-/** what a model's draft entry and the model the session holds are compared by */
-const SAME = ['name', 'pos', 'rot', 'scale', 'parent', 'bytes', 'animRef'];
-const pick = (/** @type {any} */ entry) => JSON.stringify(SAME.map((key) => entry?.[key] ?? null));
+/** A model's draft entry or the one the session holds, as one text to compare: the WHOLE entry except what plays now
+ * (`anim`), and except the file of a model over the saved size (`big`): a save writes that one as its smaller copy
+ * while the session holds the whole file, so its bytes differ on every restore.
+ * @param {any} entry @param {boolean} big */
+const pick = (entry, big) =>
+	JSON.stringify(
+		Object.keys(entry ?? {})
+			.filter((key) => key !== 'anim' && !(big && key === 'bytes'))
+			.sort()
+			.map((key) => [key, entry[key]])
+	);
 
 /**
  * @param {any} snapshot the draft being restored @param {any[]} entries its models @param {string[]} kept the models
- * the session's copy was kept of @param {boolean} keep may the draft take the earlier copy's place?
- * @returns {Promise<boolean>} the draft is the earlier copy now
+ * the session's copy was kept of
+ * @returns {Promise<{ts: number, objects: number, own: boolean} | null>} the draft is the earlier copy now, marked as
+ * holding an own version (autosave.js `keepsEarlier` then leaves it there): what the page knows of that copy
  */
-export async function noteKeptShared(snapshot, entries, kept, keep) {
-	const held = animatedImportsSnapshot(get(objectsGroup));
-	const differ = (entries ?? []).filter((e) => kept.includes(e?.uuid) && pick(e) !== pick(held.find((h) => h.uuid === e.uuid)));
-	if (!differ.length) return false;
+export async function noteKeptShared(snapshot, entries, kept) {
+	const group = get(objectsGroup);
+	const differ = (entries ?? []).filter((e) => {
+		if (!kept.includes(e?.uuid)) return false;
+		const root = group?.getObjectByProperty('uuid', e.uuid);
+		const big = (animatedImportPayload(e.uuid)?.byteLength ?? 0) > MAX_SAVED_BYTES;
+		// the one model as a save writes it; a big one without its file, so no smaller copy is started for the look
+		const held = root ? animatedImportsSnapshot({ traverse: (/** @type {(o: any) => void} */ fn) => fn(root) }, big ? { refsOnly: true } : {})[0] : null;
+		return pick(e, big) !== pick(held, big);
+	});
+	if (!differ.length) return null;
 	// The page's first write keeps the copy it replaces as the earlier one, and that copy is this draft: written here as
 	// well, for the page that has written already (the session's objects arrived while the question stood) and so
-	// keeps nothing more. A first write still to come puts the same draft there again.
-	let saved = false;
-	if (keep) {
-		try {
-			await idbPut(EARLIER_KEY, snapshot);
-			saved = true;
-		} catch (error) {
-			log('warn', 'autosave', 'earlier copy not kept', String(error));
+	// keeps nothing more. Not over an earlier copy that is itself held (a larger one nobody was shown, another own
+	// version): then nothing is written and the message does not say saved.
+	let own = null;
+	try {
+		const earlier = metaOf(await idbGet(EARLIER_KEY));
+		if (earlier?.ts === Number(snapshot.ts) || !keepsEarlier(earlier, snapshot, Date.now(), earlierSeenTs())) {
+			const marked = { ...snapshot, own: true };
+			await idbPut(EARLIER_KEY, marked);
+			own = /** @type {any} */ (metaOf(marked));
 		}
+	} catch (error) {
+		log('warn', 'autosave', 'earlier copy not kept', String(error));
 	}
 	const names = differ.slice(0, 5).map((e) => '"' + String(e.name).slice(0, 80) + '"').join(', ') + (differ.length > 5 ? ' and ' + (differ.length - 5) + ' more' : '');
-	showInfoToast('restore-kept-shared', 'The shared version of ' + names + ' was kept.' + (saved ? ' Your own version is saved as the earlier copy.' : ''));
-	return saved;
+	showInfoToast('restore-kept-shared', 'The shared version of ' + names + ' was kept.' + (own ? ' Your own version is saved as the earlier copy; restore it outside this session to use it.' : ''));
+	return own;
 }

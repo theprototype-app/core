@@ -8,6 +8,8 @@ import { strandFragment, strandVertex } from './hairShader.js';
 
 /** guide numbers stay under this; the piece and the slot ride above it, since WebGPU binds eight vertex buffers and the coat has eight */
 export const PACK = 512;
+/** how far in from the edge a dry hairline is drawn soft (hairShader.js HS_OUTER): the outer rows, those one sees on skin */
+export const OUTER = 0.6;
 /** thin hairs for each ribbon */
 const SLOTS = 2;
 
@@ -25,6 +27,8 @@ export function fringeOf(a, n, fine, links, curly, tufts = curly, hands = 0) {
 	const list = [];
 	/** @type {number[]} slot 2, a draw of its own: dry it is not sent */
 	const copies = [];
+	/** @type {number[]} of those the ones a dry hairline needs: where they come up, without the wide lowest ones */
+	const roots = [];
 	for (let i = 0, f = 0; i < n || f < fine; i++) {
 		for (; f < fine && (i >= n || f / fine <= i / n); f++) list.push(n + f, 0, 0);
 		if (i >= n) continue;
@@ -32,11 +36,12 @@ export function fringeOf(a, n, fine, links, curly, tufts = curly, hands = 0) {
 			const rim = blend[i * 3 + 2] < 0.98;
 			if (rim || hands > 1) copies.push(i, Math.max(0, tip), 2);
 			if (rim) copies.push(i, 0, 2);
+			if (hands === 1 && blend[i * 3 + 2] < OUTER && !(rand[i * 4 + 3] < 0.3)) roots.push(i, 0, 2);
 		}
 		if (rand[i * 4] > 0.94) for (let s = 0; s < SLOTS; s++) list.push(i, 0, s, i, tip, s);
 		else if (tufts ? i % 2 === 0 || i % 4 === 1 : i % 4 === 0 && !(rand[i * 4 + 3] < 0.3 && blend[i * 3 + 2] > 0.85)) for (let s = 0; s < (i % 2 ? 1 : SLOTS); s++) list.push(i, Math.max(0, tip), s);
 	}
-	return { list, copies, rows, step, tip };
+	return { list, copies, roots, rows, step, tip };
 }
 
 /** @param {any} coat the coat's mesh @param {Record<string, { value: any }>} u its uniforms @param {number} n @param {number} fine @param {number} links @param {boolean} curly @param {boolean} tufts @param {number} [hands] @param {boolean} [crop] strandVertex's sleek */
@@ -44,7 +49,7 @@ export function growFringe(coat, u, n, fine, links, curly, tufts, hands = 0, cro
 	const from = coat.geometry.attributes;
 	/** (as they grew: the coat may put its own in another order) */
 	const own1 = Object.fromEntries(Object.entries(from).map(([name, a]) => [name, { array: a.array, itemSize: a.itemSize }]));
-	const { list, copies, rows, step } = fringeOf(from, n, fine, links, curly, tufts, hands);
+	const { list, copies, roots, rows, step } = fringeOf(from, n, fine, links, curly, tufts, hands);
 	/** @type {number[]} */
 	const ribbon = [];
 	/** @type {number[]} */
@@ -98,11 +103,13 @@ export function growFringe(coat, u, n, fine, links, curly, tufts, hands = 0, cro
 	};
 	// the thin hairs, and the coat's very hairs for soaked hair: apart, so each list leaves with distance from its own end
 	const [thin, very] = [drawOf(list), copies.length ? drawOf(copies) : null];
-	const both = very ? [thin, very] : [thin];
+	const dry = roots.length ? drawOf(roots) : null;
+	dry?.geometry.setDrawRange(0, 6 * Math.min(rows, Math.ceil((0.36 * links) / step) + 1)); // (further on it has no width)
+	const both = [thin, very, dry].filter((b) => b !== null);
 	return {
 		mesh: thin.mesh,
 		materials: both.map((b) => b.material),
-		many: thin.many + (very?.many ?? 0),
+		many: thin.many + (very?.many ?? 0) + (dry?.many ?? 0),
 		/** Soft hairs blend over hair that marked its pixels for the corner shadows (hsMark, in alpha). Blended as usual they wrote the mark away, and a crop had
 		 * a band of dark dots: they leave that alpha as it is @param {boolean} on this picture has marks */
 		keepMark(on) {
@@ -112,18 +119,19 @@ export function growFringe(coat, u, n, fine, links, curly, tufts, hands = 0, cro
 				material.blendDstAlpha = on ? THREE.OneFactor : null;
 			}
 		},
-		/** @param {number} share how much of the coat is drawn (0 = none of either) @param {boolean} [soaked] the very hairs too (hsTips) */
-		draw(share, soaked = false) {
+		/** @param {number} share how much of the coat is drawn (0 = none of either) @param {boolean} [soaked] the very hairs too (hsTips) @param {boolean} [near] a dry hairline's, where they come up */
+		draw(share, soaked = false, near = false) {
 			thin.geometry.instanceCount = Math.ceil(thin.many * share);
 			if (very) very.geometry.instanceCount = soaked ? Math.ceil(very.many * share) : 0;
+			if (dry) dry.geometry.instanceCount = near && !soaked ? Math.ceil(dry.many * share) : 0;
 		},
 		/** without its program it is left out whole: also of nothing three makes one, in the picture @param {boolean} on */
 		show(on) {
 			for (const { mesh } of both) mesh.visible = on;
 		},
-		/** hairs went over to other locks */
-		relock() {
-			for (const { copy } of both) copy(['aRoot', 'aLock', 'aGuide', 'aBlend', 'aRand']);
+		/** hairs went over to other locks @param {string[]} names what of them is another now */
+		relock(names) {
+			for (const { copy } of both) copy(names);
 		},
 		look() {
 			const m = coat.material;

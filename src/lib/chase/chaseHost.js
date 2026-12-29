@@ -38,6 +38,9 @@ export function createChaseHost(wall, deps) {
 	let deafUntil = 0;
 	let again = 0;
 	/** @type {number | null} */ let lastStart = null;
+	/** a player who was put back sees the front where they asked for it until the keeper's answer is here: it never stands
+	 * between them and the way for that moment @type {{run: any, until: number} | null} */
+	let asked = null;
 
 	/** @param {string} id @param {number[]} at @param {number} now @returns {{s: number, ready: boolean, put: boolean}} */
 	function progress(id, at, now) {
@@ -64,7 +67,9 @@ export function createChaseHost(wall, deps) {
 	function giveRoom(s, caught, run, now) {
 		again = lastStart !== null && Math.abs(s - lastStart) < SAME ? again + 1 : 0;
 		lastStart = s;
-		wall.back(setBack(run, now, s, cfg, again), caught);
+		const back = setBack(run, now, s, cfg, again);
+		asked = { run: back, until: now + DEAF_MS };
+		wall.back(back, caught);
 	}
 
 	/** the height of the path where the front stands @param {number} x @param {number} z */
@@ -83,6 +88,12 @@ export function createChaseHost(wall, deps) {
 			}
 		}
 		return y;
+	}
+
+	/** the front as this player sees it @param {any} run the shared one @param {number} now */
+	function seen(run, now) {
+		if (asked && (now >= asked.until || wallAt(run, now) <= wallAt(asked.run, now) + 1)) asked = null;
+		return asked?.run ?? run;
 	}
 
 	/** what this player hears, sees and feels @param {any} run @param {number | null} s @param {number} now */
@@ -151,13 +162,17 @@ export function createChaseHost(wall, deps) {
 		}
 		if (!run || off) {
 			again = 0;
-			lastStart = null;
+			lastStart = asked = null;
 			return wall.feel(null);
 		}
 
 		let s = mine?.ready ? mine.s : null;
 		if (s !== null && !held && now >= deafUntil) {
-			if (wallAt(run, now) >= s) {
+			if (mine?.put && s - wallAt(run, now) < cfg.back) {
+				// a crash or a Respawn put them back at a gate with the front close or already past it: room, nobody was caught
+				deafUntil = now + DEAF_MS;
+				giveRoom(s, false, run, now);
+			} else if (wallAt(run, now) >= s) {
 				deafUntil = now + DEAF_MS;
 				const home = deps.restart() ? deps.me() : null;
 				if (home) {
@@ -165,13 +180,9 @@ export function createChaseHost(wall, deps) {
 					players.set('', { at: [...home], s, since: now - SETTLE_MS, seen: now });
 				}
 				giveRoom(s, true, run, now);
-			} else if (mine?.put && s - wallAt(run, now) < cfg.back) {
-				// a crash or a Respawn put them back at a gate with the front close: the same room, nobody was caught
-				deafUntil = now + DEAF_MS;
-				giveRoom(s, false, run, now);
 			}
 		}
-		tell(asRun(wall.state().run) ?? run, s, now);
+		tell(seen(asRun(wall.state().run) ?? run, now), s, now);
 	}
 
 	return { tick, debug: () => ({ cfg, length: track?.total ?? 0, players: Object.fromEntries(players), again }) };

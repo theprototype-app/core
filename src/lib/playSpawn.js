@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { playerCam, isLocked, isVRMode, editorMode } from '../stores/sceneStore';
-import { kit, kitStarts } from './kit/runtime.js';
+import { chaseAfterPut, kit, kitStarts } from './kit/runtime.js';
 import { vrControlsRef, objectActionsRef } from './sdk/refs.js';
 import { resolvePlaySettings } from './playSettings';
 import { scenePlay } from './scenePhysics';
@@ -240,7 +240,10 @@ function respawnNow(why) {
 			moved = true;
 		}
 	}
-	if (moved) kit.impls.starts?.extra?.noteRespawned?.(why);
+	if (moved) {
+		kit.impls.starts?.extra?.noteRespawned?.(why);
+		chaseAfterPut();
+	}
 	return moved;
 }
 
@@ -289,5 +292,6 @@ export function backToStart(why) {
 	cam.quaternion.setFromEuler(new THREE.Euler(0, new THREE.Euler().setFromQuaternion(playBegan.quaternion, 'YXZ').y, 0, 'YXZ'));
 	cam.updateMatrixWorld(true);
 	kit.impls.starts?.extra?.noteRespawned?.(why);
+	chaseAfterPut();
 	return true;
 }

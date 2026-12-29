@@ -120,7 +120,7 @@ import { runGameFeelAction, updateGameMusicNodes, primeGameFeelActions, runVibra
 import { KIT_ACTION_TYPES, runKitNodeAction, installKitNodes } from './kit/nodes.js';
 import { kartConfig } from './kartDrive.js'; // a leaf: drive mode's settings in range
 import { glideFields } from './flight/flightSettings.js'; // a leaf
-import { tickKit, primeKitRuntime, kitAuthorityId, kit } from './kit/runtime.js';
+import { tickKit, onChaseMoved, primeKitRuntime, kitAuthorityId, kit } from './kit/runtime.js';
 /** 34 R3: behaviours/app.js, set when it loads (behaviours/load.js; 102-boot-diet) @type {any} */
 let behavioursRef = null;
 import { onBehavioursLoad, loadBehaviours, hasBehaviourNode } from './behaviours/load.js'; // 102-boot-diet (a leaf)
@@ -1432,6 +1432,33 @@ function updateChaseNodes(time, ctx) {
 	if (!chase || sig === chaseSig) return;
 	chaseSig = sig;
 	chase.configure(config);
+}
+
+/** what the last tick moved: uuid -> effect nodes @type {Map<string, any[]>} */
+let lastActive = new Map();
+/** a Move To whose place is the chase front's, also by way of other nodes @param {any} anim */
+function followsFront(anim) {
+	if (anim.type !== 'moveto') return false;
+	const seen = new Set([anim.id]);
+	for (const id of seen) for (const e of edgesInto(edges, id)) {
+		if (id === anim.id && e.targetHandle !== 'to') continue;
+		if (nodeById(nodes, e.source)?.type === 'kit-chase-front') return true;
+		seen.add(e.source);
+	}
+	return false;
+}
+/** The front was set back between two ticks (a crash): what it carries goes with it before the next picture. */
+function followFront() {
+	if (viewTriggers !== null) return;
+	const ctx = runtimeCtx(), objectOf = objectFinder(1);
+	const time = effectTime(synced ? (sessionNow() % 86400000) / 1000 : performance.now() / 1000);
+	for (const [uuid, anims] of lastActive) {
+		const object = objectOf(uuid), base = baseState.get(uuid);
+		if (!object || !base || suspended.has(uuid) || !anims.some(followsFront)) continue;
+		restoreBase(object, base);
+		for (const anim of anims) applyAnimation(object, base, anim, time, ctx);
+		object.updateMatrixWorld(true);
+	}
 }
 
 /**
@@ -6465,6 +6492,7 @@ function runTick(now) {
 
 	/** 40 F15: the Body Wave (node, object) keys still driven this tick @type {Set<string>} */
 	const liveWaves = new Set();
+	lastActive = active;
 	active.forEach((anims, uuid) => {
 		const object = objectOf(uuid);
 		if (!object) {
@@ -6866,6 +6894,7 @@ export function setPostTick(fn) {
 export function startFlowRuntime() {
 	if (started || typeof window === 'undefined') return;
 	started = true;
+	onChaseMoved(followFront);
 
 	// H1: the runtime sees EVERY graph (scene + per-object documents) as one
 	// combined node/edge set; nodes carry a runtime-only __graph tag used for

@@ -23,7 +23,10 @@
   import MainCanvas from './components/MainCanvas.svelte';
   import Scene from './components/Scene.svelte';
   import Lazy from './components/shared/Lazy.svelte'; // 2.0 EDIT-06: every part that loads on first need
-  import { loadConfirmModal, loadGameShellMenu } from '$lib/lazyParts';
+  import { loadConfirmModal, loadGameShellMenu, loadSceneLoadBar } from '$lib/lazyParts';
+  import { loadView, loadHeld } from '$lib/play/loadHold.js';
+  import { sceneLoad } from '$lib/sceneLoader';
+  import { sessionHost } from '$lib/connectionState';
   import { confirmDialog, resolveConfirm } from '$lib/confirmDialog';
   import ContextLostOverlay from './components/ContextLostOverlay.svelte';
   import NoWebGLScreen from './components/NoWebGLScreen.svelte';
@@ -203,6 +206,10 @@
 <PlayNotices />
 <!-- 93: the level-change cover, the game's loading screen, the checkpoint flash (LOCAL) -->
 <LevelTransition />
+<!-- a link that only joins a session has no scene file: the loading screen ends at once (the host may still have to let the
+     player in), and the host's objects come after it. They show as the editor's loading line. Only for them: what a scene
+     file still loads far away after the start stays quiet, as before (loadScreen.js) -->
+<Lazy load={loadSceneLoadBar} when={!$loadHeld && !!$sessionHost && !!$loadView && !$sceneLoad} />
 <LiveRegions />
 <AutoQualityNotice />
 <!-- the pause menu (its pages, the corner Menu button, the join card, the title over editor Play), the moment a

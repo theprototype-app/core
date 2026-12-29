@@ -19,6 +19,8 @@
 //   7. the screen reader line says each step once, not every number.
 //   8. the editor: one slim line with the same numbers, gone by itself; it stays in Play.
 //   9. a guest: the line counts what the host sends.
+//  10. the connected AI: `status` (through the agent package) carries the same line while the scene
+//      arrives, and no such field when nothing loads.
 //
 // The fixture is built here (no scenes or packs checkout): a ground, boxes, the bundled Duck as a
 // pack piece NEAR the start and the bundled logo model FAR from it, saved as a scene file with a
@@ -28,6 +30,7 @@ const h = require('./helpers.cjs');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
 
 const { check } = h;
 const DUCK = 'library/default/Duck/glTF-Binary/Duck.glb';
@@ -444,6 +447,39 @@ h.run(async () => {
 		check(objs.length >= 1 && objs.every((/** @type {any} */ v) => /^Loading objects \d+ of \d+$/.test(v.line) && v.total > 0 && v.done <= v.total), `9.1 a guest's line counts what the host sends (${objs.length} updates, ${objs[0]?.line} .. ${objs.at(-1)?.line})`);
 		check(rises(objs.map((/** @type {any} */ v) => v.done)), '9.2 its count only rises');
 		check(await B.page.evaluate((r) => eval(r)(window.__tp.test.v1.loadHold.loadView) === null, read), '9.3 the line is gone when the guest has everything');
+	}
+
+	// ------------------------------------------------ 10. the connected AI reads the same line
+	// AI: the existing tool `status` (read): `loadingLine` while the scene arrives, gone after.
+	if (only('10')) {
+		const BASE = h.URL.replace(/\/+$/, '');
+		const J = await startBridge([BASE + '/#' + A.id], () => {});
+		try {
+			await h.approveButton(A.page).click({ timeout: 120000 });
+			/** @type {any[]} */
+			const seen = [];
+			let last = null;
+			const until = Date.now() + 150000;
+			let quiet = 0;
+			while (Date.now() < until && quiet < 10) {
+				last = json(await call(J.client, 'status'));
+				seen.push({ joined: last.joined, loading: last.loading, line: last.loadingLine ?? null, keys: Object.keys(last) });
+				quiet = last.joined && !last.loading && !last.loadingLine ? quiet + 1 : 0;
+				await new Promise((r) => setTimeout(r, 100));
+			}
+			const lines = seen.map((x) => x.line).filter(Boolean);
+			console.log(`  10: ${seen.length} status answers, lines ${JSON.stringify([...new Set(lines)].slice(0, 12))}`);
+			check(last?.joined === true, '10.0 (premise) the AI is in the session');
+			check(lines.length >= 1 && lines.every((/** @type {string} */ l) => /^(Loading|Loading objects \d+ of \d+|Getting the picture ready)$/.test(l)), `10.1 status carries the line a person reads while the scene arrives (${lines.length} answers with a line, first "${lines[0]}")`);
+			const counts = lines.map((/** @type {string} */ l) => Number(/^Loading objects (\d+) of/.exec(l)?.[1] ?? NaN)).filter((n) => !Number.isNaN(n));
+			check(rises(counts), '10.2 its count only rises');
+			check(!('loadingLine' in last) && !('notLoaded' in last), '10.3 nothing loads: the answer has no loadingLine and no notLoaded');
+		} finally {
+			await bounded(J.client.close().catch(() => {}), 10000);
+			try {
+				if (J.transport.pid) process.kill(J.transport.pid);
+			} catch {}
+		}
 	}
 
 	await h.finish(browser);

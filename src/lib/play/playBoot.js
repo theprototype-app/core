@@ -26,7 +26,7 @@ import { appUrl } from '../playOrigin.js';
 import { playEntrySceneUrl } from './playEntry.js';
 import { watchEmbedKey, trustEmbedFile } from '../embedHook.js';
 import { setPageValue, firePageEvent } from '../flowRuntime.js';
-import { holdLoad, releaseLoad, whenLoadReleased } from './loadHold.js';
+import { holdLoad, releaseLoad, whenLoadReleased, isHeld } from './loadHold.js';
 import { exportMode } from '../export/exportBoot.js';
 
 /** @typedef {'booting'|'loading'|'ready'|'playing'|'error'} PlayState */
@@ -179,6 +179,14 @@ export function startPlayEntry() {
 	});
 }
 
+/** An event the page sends while the loading screen still holds the game is not lost: it fires at
+ * the start, once the logic has run again (a stamp made before its first run counts as history).
+ * @param {string} name @param {any} value */
+function pageEvent(name, value) {
+	if (!isHeld()) return void firePageEvent(name, value);
+	void whenLoadReleased(false).then(() => requestAnimationFrame(() => requestAnimationFrame(() => firePageEvent(name, value))));
+}
+
 /** 102b-embed (row 11): the two-way Embed API, ONLY when framed AND the loaded scene's file lists a
  * parent page (Publish > Embed). With none (every scene published before this) nothing is fetched and
  * no listener exists: today's one-way `tp-play` notices, unchanged. The installer, the settings and
@@ -200,7 +208,7 @@ function installEmbedApi() {
 		window.addEventListener('message', hold);
 		import('./embedApi.js').then((m) => {
 			window.removeEventListener('message', hold);
-			m.installEmbedPage(queue, { setValue: setPageValue, fireEvent: firePageEvent });
+			m.installEmbedPage(queue, { setValue: setPageValue, fireEvent: pageEvent });
 		});
 	});
 }

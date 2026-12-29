@@ -83,7 +83,7 @@ describe('the import path waits for it', () => {
 	it('an agent import answers after the send, outside its undo step', () => {
 		const files = read('src/lib/fileHandler.svelte.js');
 		expect(files).toMatch(/const sent = sendObjects\(\/\*\* @type \{any\} \*\/ \(null\), imported\);/);
-		expect(files).toMatch(/opts\.onSent\?\.\(addImported\(parsed\.root, label, position\)\)/);
+		expect(files).toMatch(/const sent = addImported\(parsed\.root, label, position\);\s*opts\.onSent\?\.\(sent\);/);
 		const tool = read('src/lib/ai/importShape.js');
 		const body = tool.slice(tool.indexOf('export async function importShapeTool('), tool.indexOf('async function replaceFromImport('));
 		const wait = body.indexOf('await sentWithin(sent)');

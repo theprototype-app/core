@@ -76,7 +76,7 @@
 	// 37-hdri: half-float buffers + the environment's tone-mapping pass while an HDRI shows
 	import { envToneMapping } from '$lib/hdri/skyEnv';
 	import { setComposerHdr, syncEnvTonePass } from '$lib/hdri/composerHdr';
-	import { viewOwnsFrame, drawView, setViewSelection, fine, samplesNow } from '$lib/render/view.js'; // 100 C1
+	import { viewOwnsFrame, drawView, setViewSelection, fine, samplesNow, asPicture } from '$lib/render/view.js'; // 100 C1
 	import { softNow } from '$lib/softbody/softProps.js'; // outline the cloth as it hangs
 	import { subdivViewNow, subdivDisplay } from '$lib/subdivProp'; // fw-mesh-features: outline the drawn surface
 	import { exportOwnsFrames } from '$lib/recording/recordingStores.js'; // 110-tour (int: the boot-path leaf, never the lazy recorder.js)
@@ -553,7 +553,7 @@
 	let slowDrawn = 0;
 	let aiDrewAt = 0;
 	useTask(
-		(delta) => {
+		asPicture((delta: number) => {
 			const tickNow = performance.now();
 			if (drewLastTick) {
 				const cost = document.visibilityState === 'visible' ? tickNow - tickAt : 0;
@@ -645,7 +645,7 @@
 			}
 			unshake?.();
 			unview?.();
-		},
+		}),
 		{ stage: renderStage, autoInvalidate: false }
 	);
 

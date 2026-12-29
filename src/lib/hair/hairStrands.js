@@ -957,6 +957,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	const stand = () => {
 		if (stands || gone1) return;
 		stands = strands.visible = true;
+		/** @type {any} */ (strands).waits = false;
 		drawnKinds.set(kind, (drawnKinds.get(kind) ?? 0) + 1);
 		if (!partsOf.has(kind)) partsOf.set(kind, { edge: true, shadow: true, tell: new Set() });
 		partsOf.get(kind)?.tell.add(joins);
@@ -999,6 +1000,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			return true;
 		}
 		strands.visible = false;
+		/** @type {any} */ (strands).waits = true; // a picture beside the view shows it all the same (showWaiting)
 		let asked = false;
 		let counted = false;
 		const up = () => {
@@ -1035,26 +1037,34 @@ export function growHair(mesh, holder, hair, tier, heads) {
 				}
 			setTimeout(() => {
 				if (gone1 || stands) return up(); // the limit came first: it is drawn already
-				const before = renderer.getRenderTarget();
-				renderer.setRenderTarget(target);
 				/** @type {any[]} */
 				let made = [];
-				const mrtWas = mrt && renderer.getMRT();
-				if (mrt) renderer.setMRT(mrt);
-				// (WebGPU looks at nothing hidden; what it is to make it notes down at once)
-				strands.visible = !!mrt;
 				// the lines alone: beside others in the card's driver they came late, and a head without its soft edge is a head with hair
 				const alone = new THREE.Mesh(geometry, material);
 				alone.receiveShadow = strands.receiveShadow;
 				const later1 = !mrt && !partsOf.has(kind);
+				// (its turn may come later: render/compile.js)
+				const start = (/** @type {() => any} */ f) => {
+					if (gone1 || stands) return null;
+					const before = renderer.getRenderTarget();
+					const mrtWas = mrt && renderer.getMRT();
+					renderer.setRenderTarget(target);
+					if (mrt) renderer.setMRT(mrt);
+					// (WebGPU looks at nothing hidden; what it is to make it notes down at once)
+					strands.visible = !!mrt;
+					try {
+						return f();
+					} finally {
+						strands.visible = false;
+						if (mrt) renderer.setMRT(mrtWas);
+						renderer.setRenderTarget(before);
+					}
+				};
 				try {
-					made = [compileAsync(renderer, mrt ? strands : alone, camera, drawnIn)];
+					made = [compileAsync(renderer, mrt ? strands : alone, camera, drawnIn, start)];
 				} catch (e) {
 					console.log('hair programs were not prepared', e);
 				}
-				strands.visible = false;
-				if (mrt) renderer.setMRT(mrtWas);
-				renderer.setRenderTarget(before);
 				Promise.allSettled(made).then(() => {
 					if (gone1) giveBack();
 					if (gone1 || stands || !later1 || partsOf.has(kind)) return up();
@@ -1078,6 +1088,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const was1 = mesh.onBeforeRender;
 		const once = function (/** @type {any[]} */ ...args) {
 			was1.apply(mesh, args);
+			if (/** @type {any} */ (strands).inShot) return; // a picture beside the view makes what it needs by itself
 			const [renderer, drawnIn, camera] = args;
 			const mrt = renderer.isWebGPURenderer ? renderer.getMRT() : null;
 			if (renderer.isWebGPURenderer && !mrt) return; // a shadow

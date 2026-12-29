@@ -91,7 +91,7 @@ export function disposeTree(root, options = {}) {
 		// is the light's own — `copy()` clones the LightShadow and the renderer makes the map — so it
 		// is never shared, and deleting a spot/point/directional light used to leave it on the GPU.
 		// Counted as one texture.
-		if (o.isLight && o.shadow?.map) {
+		if (o.isLight && o.shadow?.map && !keep.has(o.shadow)) {
 			o.shadow.dispose();
 			o.shadow.map = null;
 			freed.textures++;

@@ -399,6 +399,7 @@ h.run(async () => {
 			s.commandsHandler.sceneCommand('/create sphere');
 			const m = window.__read(s.selectedObject);
 			m.position.set(i * 1.6 - 2.4, 2, 0);
+			m.material.color.set('#8090a0'); // a new object's colour is random, sometimes pink: part 11 counts pink
 			m.updateMatrixWorld(true);
 			o.push([m.uuid, style]);
 		}
@@ -695,7 +696,7 @@ h.run(async () => {
 	h.check(hands.first.late === 0 && hands.first.half === 0, `11. beside the drawing, and hair and scalp in one picture (${JSON.stringify(hands.first)})`);
 	h.check(hands.gone.made === 0 && hands.gone.kept, `11. it keeps them when the colours go (${JSON.stringify(hands.gone)})`);
 	h.check(hands.loaded.swaps === 0 && hands.loaded.colours, `11. a head loaded with colours has them from the start (${JSON.stringify(hands.loaded)})`);
-	for (const [tab, x] of Object.entries(hands.photo)) h.check(x.after > 300 && x.after > x.before * 5 && x.ms < 9000 && x.still > 300, `11. a photo straight after the first colour has it, tab ${tab} (${JSON.stringify(x)})`);
+	for (const [tab, x] of Object.entries(hands.photo)) h.check(x.after - x.before > 1000 && x.still - x.before > 1000 && x.ms < 9000, `11. a photo straight after the first colour has it, tab ${tab} (${JSON.stringify(x)})`);
 	h.check(hands.photo.hidden.extra.join() === '0,0,0', `11. a photo costs no extra picture of the view: without colours, with a fresh one, with one that is in (${hands.photo.hidden.extra})`);
 	h.check(hands.errors.length === 0, `11. no error (${JSON.stringify(hands.errors).slice(0, 400)})`);
 

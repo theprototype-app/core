@@ -1160,7 +1160,11 @@ export async function importFile(file, name, ext, position, extras, opts = {}) {
 		}
 		if (parsed.animated)
 			addAnimatedImport(parsed.animated.result, parsed.animated.buffer, label, parsed.animated.kind, position);
-		else opts.onSent?.(addImported(parsed.root, label, position));
+		else {
+			// added first, told after: inside `opts.onSent?.(...)` the add itself is skipped when nobody asks
+			const sent = addImported(parsed.root, label, position);
+			opts.onSent?.(sent);
+		}
 		for (const note of parsed.notes) showToast(note);
 		if (optimized) void import('./importOptimize.js').then((m) => m.announceOptimized(parsed.root.uuid, label ?? 'Model', optimized));
 		return parsed.root.uuid;

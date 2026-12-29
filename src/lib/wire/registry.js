@@ -148,6 +148,8 @@ export const WIRE = Object.freeze({
 	camera: { sender: 'peerId', stream: true, pose: true, floor: 'anyone' },
 	sceneaccess: {},
 	getobjects: { ask: true, agentAnswers: false },
+	// a new guest asks its host for what a third person made before their own link worked (sessionHandshake.sendMissed)
+	getmissed: { ask: true, agentAnswers: false },
 	objectfile: { room: true, replaces: true, create: true, presence: 'uuid' },
 	behavior: { room: true },
 	object: { room: true, replaces: true, create: true },

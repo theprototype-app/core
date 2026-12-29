@@ -91,15 +91,16 @@ afterEach(() => {
 describe('one animal of several coats', () => {
 	it.each(['simple', 'low', 'mid', 'high'])('has fur on all six, on %s', async (level) => expect(await show(level, beast())).toEqual([6]));
 	it.each(['mid', 'high'])('three of them have it on all eighteen, on %s', async (level) => expect(await show(level, beast(6, -2), beast(), beast(6, 2))).toEqual([6, 6, 6]));
-	it('a small device: they share the hairs of one, by how much skin each has', async () => {
+	it('a small device: they share the hairs of one, and those are as thick on its muzzle as on its body', async () => {
 		for (const level of ['simple', 'low']) {
 			await show(level, ball(0));
 			const one = hairs();
 			await show(level, beast());
 			expect(hairs()).toBeGreaterThan(one * 0.95);
 			expect(hairs()).toBeLessThan(one * 1.05);
-			const [body, , , , , muzzle] = coats().map((c) => c.strands).sort((a, b) => b - a);
-			expect(body / muzzle).toBeCloseTo((0.5 / 0.2) ** 2, 0);
+			// as thick = as much hair over each bit of skin: hairs times their length, by skin (a ball's goes with its radius squared). The width itself has a limit on so few
+			const cover = coats().map((c) => (c.strands * c.reach) / root.getObjectByProperty('uuid', c.uuid).geometry.parameters.radius ** 2);
+			expect(Math.max(...cover) / Math.min(...cover)).toBeLessThan(1.05);
 		}
 	});
 	it('a computer: alone it has the hairs it always had', async () => {

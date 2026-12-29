@@ -23,7 +23,7 @@ import { headFrame } from '../hair/hairStrands.js';
 import { REDUCED_LAYER } from '../overloadGuard.js';
 import { FUR_LEVELS, furAway, furGovernor, furPaint, furStart, layersSeen } from './furCore.js';
 import { cornersOf } from './furParts.js';
-import { animalsOf, choose } from './furAnimals.js';
+import { animalsOf, choose, needOf } from './furAnimals.js';
 import { areaOf, facing, groundMap } from './coatCore.js';
 import { basisOf, buffersIn, growShared } from './furGrow.js';
 import { followsOf } from '../rig/halfMark.js';
@@ -804,8 +804,8 @@ export function scanFur(list, skinOf = () => null, root = null) {
 	let until = 0; // one coat a look, and more while they are small: an animal of twenty parts does not come up piece by piece
 	for (const { m: mesh, fur, share: part, h, a } of chosen) {
 		const { holder, span } = h;
-		const skins = l.sharing && a.herds.length > 1 ? a.herds.reduce((n, x) => n + x.skin, 0) : 0;
-		const share = skins > 0 ? (part * h.skin) / skins : part;
+		const needs = l.sharing && a.herds.length > 1 ? a.herds.reduce((n, x) => n + needOf(x), 0) : 0;
+		const share = needs > 0 ? (part * needOf(h)) / needs : part;
 		const made = SHAPE.map((k) => fur[k]).join() + (fur.rule ? JSON.stringify([fur.areas ?? 1, fur.areas?.mane ? fur.length : 0]) : '') + name + (fur.kind === 'grass' ? mown(grounds) : thinner(l, many) + '/' + finer(fur, l, coated)) + stretched(mesh) + share.toFixed(2);
 		const triangles = fur.kind === 'grass' ? 0 : ((mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count) / 3) * l.shells;
 		const layers = triangles <= layered;

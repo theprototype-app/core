@@ -71,6 +71,9 @@ export function animalsOf(herds, root) {
 	});
 	return [...out.values()];
 }
+/** How many hairs a coat needs beside the others of its animal, for all to be as thick: the more skin the more, and the shorter they are. By skin alone a face had
+ * a few hundred spikes. @param {Herd} h */
+export const needOf = (h) => h.skin / Math.max(h.list[0][1].length * h.radius, 1e-6);
 /** @param {Herd} h */
 const grassy = (h) => h.list[0][1].kind === 'grass';
 

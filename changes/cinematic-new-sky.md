@@ -1,0 +1,1 @@
+- **Fixed:** In Cinematic, picking another sky or adding an effect such as Bloom no longer stops the picture. For a new sky the view starts again once.

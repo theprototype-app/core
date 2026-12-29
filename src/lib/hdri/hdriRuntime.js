@@ -28,6 +28,7 @@ import { hdriOf, resolveHdriTier, resolveSkyQuality, skyFileTier, skyTierWidth, 
 import { bundledHdri, skyTiers, skyTierFile } from './catalog.js';
 import { parseUltraHdr } from './ultraHdrCore.js';
 import { gameSettingValues } from '../gameSettings';
+import { mainContextBack, contextJob } from '../render/view.js';
 import { skyEnv, envToneMapping, hdriStatus } from './skyEnv.js';
 import { fetchSky, SkyUnavailable } from './skyFetch.js';
 import { qualityOverrides } from '../qualityGovernor';
@@ -164,6 +165,7 @@ async function recoverUltraHdr(renderer, buffer, maxWidth) {
 			colorSpaceConversion: 'none'
 		});
 	const [sdrImage, gainImage] = await Promise.all([bitmap(parsed.primary), bitmap(parsed.gain)]);
+	await mainContextBack();
 	const texture = (/** @type {any} */ image, /** @type {string} */ colorSpace) => {
 		const t = new THREE.Texture(image);
 		t.flipY = false;
@@ -277,10 +279,11 @@ function ensureSkyCube(renderer, src, file) {
 	const held = skyCubes.get(key);
 	if (held) return held;
 	const row = bundledHdri(src);
-	const pending = (async () => {
+	const pending = contextJob((async () => {
 		const buffer = await fetchSky(skyTierFile(/** @type {any} */ (row), file));
 		const equirect = await recoverUltraHdr(renderer, buffer, skyTierWidth(file));
 		await nextTask(); // G11: the cube's six faces in a task of their own, not on the end of the recovery's
+		await mainContextBack();
 		try {
 			const width = equirect.width;
 			const target = new THREE.WebGLCubeRenderTarget(width / 4, {
@@ -299,7 +302,7 @@ function ensureSkyCube(renderer, src, file) {
 		} finally {
 			equirect.dispose();
 		}
-	})().then(
+	})()).then(
 		(entry) => {
 			if (wantSkyKey !== key) {
 				skyCubes.delete(key);
@@ -465,6 +468,7 @@ async function prefilter(renderer, src, tier) {
 	equirect.generateMipmaps = false;
 	equirect.flipY = img.flipY;
 	equirect.needsUpdate = true;
+	await mainContextBack();
 	const generator = new THREE.PMREMGenerator(renderer);
 	const target = generator.fromEquirectangular(equirect);
 	generator.dispose();
@@ -493,7 +497,7 @@ function ensure(renderer, src, tier) {
 	hdriStatus.update((s) => ({ ...s, state: 'loading', src, tier, error: '', retrying: false }));
 	// a big scene being read keeps the storage busy past its 10 s limit: the sky asks again once the load is
 	// over, and the row says it is waiting (it used to give up, and the scene stayed black)
-	const pending = retryBusyRead(() => prefilter(renderer, src, tier), {
+	const pending = retryBusyRead(() => contextJob(prefilter(renderer, src, tier)), {
 		wanted: () => wantKey === key,
 		settled: loadSettled,
 		onRetry: () => {
@@ -535,15 +539,18 @@ function anyReady(src) {
 	return null;
 }
 
+/** is this the texture, or the copy the Cinematic view draws in its place? @param {any} t @param {any} mine */
+const isMine = (t, mine) => !!t && !!mine && (t === mine || t.standsFor === mine);
+
 /** Undo everything this layer put on the scene @param {any} scene */
 function clear(scene) {
-	if (scene && appliedSky && scene.background === appliedSky) scene.background = null;
+	if (scene && appliedSky && isMine(scene.background, appliedSky)) scene.background = null;
 	appliedSky = null;
 	wantSkyKey = '';
 	retainSkyCube('');
 	if (scene && applied) {
-		if (scene.environment === applied) scene.environment = null;
-		if (scene.background === applied) scene.background = null;
+		if (isMine(scene.environment, applied)) scene.environment = null;
+		if (isMine(scene.background, applied)) scene.background = null;
 		scene.environmentIntensity = 1;
 		scene.environmentRotation?.set(0, 0, 0);
 		scene.backgroundBlurriness = 0;
@@ -582,9 +589,9 @@ function applyLayer(scene, renderer, payload, opts) {
 	const ready = 'texture' in entry ? entry : anyReady(hdri.src);
 	if (!ready) {
 		// still loading: the payload's flat sky shows meanwhile (the environment's own path)
-		if (applied && scene.environment === applied) scene.environment = null;
-		if (applied && scene.background === applied) scene.background = null;
-		if (appliedSky && scene.background === appliedSky) scene.background = null;
+		if (applied && isMine(scene.environment, applied)) scene.environment = null;
+		if (applied && isMine(scene.background, applied)) scene.background = null;
+		if (appliedSky && isMine(scene.background, appliedSky)) scene.background = null;
 		applied = null;
 		appliedSky = null;
 		if (get(skyEnv)) skyEnv.set(null);

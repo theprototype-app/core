@@ -19,6 +19,9 @@ function once(el, type, ms) {
 export async function releaseMainContext(renderer, ms = 10000) {
 	setMainReleased(true);
 	const canvas = renderer.domElement;
+	// a lost context answers null here, and an effect or tone pass made meanwhile threw on it: the picture stood still
+	const gl = renderer.getContext?.(), attributes = gl?.getContextAttributes?.();
+	if (attributes) gl.getContextAttributes = () => attributes;
 	const lost = once(canvas, 'webglcontextlost', ms);
 	renderer.renderLists?.dispose?.();
 	renderer.forceContextLoss();
@@ -33,7 +36,12 @@ export async function releaseMainContext(renderer, ms = 10000) {
 export async function restoreMainContext(renderer, ms = 10000) {
 	const canvas = renderer.domElement;
 	const restored = once(canvas, 'webglcontextrestored', ms);
-	renderer.forceContextRestore();
+	try {
+		renderer.forceContextRestore();
+	} finally {
+		// the context's own answer again, also when it does not come back
+		delete renderer.getContext?.()?.getContextAttributes;
+	}
 	const ok = await restored;
 	setMainReleased(false);
 	return ok;

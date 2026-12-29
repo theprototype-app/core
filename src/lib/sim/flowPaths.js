@@ -117,6 +117,7 @@ function drawNatural(o, inv, camera) {
 		entry = { record: o.userData.flowPath, water: look.createFlowWater(o.userData.flowPath, { light: coarsePointer() }) };
 		natural.set(o.uuid, entry);
 	}
+	plainWhenSaved(o.material);
 	const { group } = entry.water;
 	if (group.parent !== visualParent) visualParent.add(group);
 	o.updateWorldMatrix(true, false);
@@ -124,6 +125,19 @@ function drawNatural(o, inv, camera) {
 	group.matrixWorldNeedsUpdate = true;
 	entry.water.tick((filmWall() % DAY_MS) / 1000, camera);
 	return true;
+}
+
+/** a scene saved with the natural look shows the plain river in an app that does not know the look: there nothing draws the layers,
+ * so the file must not say that the plain sheet is hidden. Here it stays hidden. @param {any} m */
+function plainWhenSaved(m) {
+	if (!m || Array.isArray(m)) return;
+	m.visible = false;
+	if (Object.hasOwn(m, 'toJSON')) return;
+	m.toJSON = function (/** @type {any} */ meta) {
+		const data = THREE.Material.prototype.toJSON.call(this, meta);
+		delete data.visible;
+		return data;
+	};
 }
 
 /** @param {any} spec */

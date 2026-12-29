@@ -296,7 +296,8 @@ describe('a wide side fall runs into the river', () => {
 	it('ends beside another river: runs on into it, at its level; far from any river it ends by itself', () => {
 		const main = { ...valley(), width: 24, points: [[215, 11, -300], [215, 11, 0], [215, 10, 300]] };
 		const joined = meet(spec, [{ rows: waterRows(main), width: 24 }]), rows = waterRows(joined), last = rows[rows.length - 1];
-		expect(joined.meets).toBe(true);
+		expect(joined.meets.width).toBe(24);
+		expect(joined.joins.bank).toBe(1); // over the bank on the side the rows call plus
 		expect(Math.abs(last.p[0] - 215)).toBeLessThan(12); // in the river, not on its bank
 		expect(Math.abs(last.p[1] - 11)).toBeLessThan(0.5);
 		expect(last.p[2]).toBeGreaterThan(2); // bent down along it

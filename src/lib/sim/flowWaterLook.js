@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { normalizeFlowPath } from './flowPathCore.js';
 import { mistLight, readAirLight } from '../air/airCore.js';
-import { SKEW, waterRows, layerGrid, wetGrid, bankStones, collars, standing, groundUnder, lieOn, meet, driftPixels, edgeSpray, sprayFeet, sprayPuff, foamPixels, ripplePixels, lipBoulders, rnd, TILE_TIME } from './flowWaterCore.js';
+import { SKEW, waterRows, layerGrid, wetGrid, bankStones, collars, standing, groundUnder, lieOn, meet, driftPixels, edgeSpray, sprayFeet, sprayPuff, foamPixels, reliefPixels, ripplePixels, lipBoulders, rnd, TILE_TIME } from './flowWaterCore.js';
 
 // The natural look of a Flow path (LAZY: flowPaths.js loads it when a river with look "natural" is
 // on screen). Layers over the path (the water, lace of foam, strands and a veil in the falls) and a spray
@@ -10,7 +10,7 @@ import { SKEW, waterRows, layerGrid, wetGrid, bankStones, collars, standing, gro
 // the Cinematic view converts them by itself, and Windows has no new program to compile.
 // LOCAL, never saved: it hangs next to the content like the simple surface.
 
-/** @type {{ripple: any, foam: any, falls: any, lumps: any, puff: any, tone: any, mask: any} | null} */
+/** @type {{ripple: any, foam: any, falls: any, lumps: any, relief: any, boil: any, boiled: any, puff: any, tone: any, mask: any} | null} */
 let pictures = null;
 
 /** @param {Uint8Array} data @param {number} size @param {boolean} colour */
@@ -33,30 +33,39 @@ function lump(x, y, n) {
 	return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v;
 }
 
-/** a cloud torn at its edge: a round soft one was seen as a ball @param {number} size */
+/** four clouds in one picture, each torn in its own way and none of them round: one soft round one was seen as a ball @param {number} size */
 function puffPixels(size) {
-	const out = new Uint8Array(size * size * 4).fill(255);
-	const lace = foamPixels('foam', size, size);
-	for (let j = 0; j < size; j++)
-		for (let i = 0; i < size; i++) {
-			const r = Math.min(1, Math.hypot(i + 0.5 - size / 2, j + 0.5 - size / 2) / (size / 2)), k = (j * size + i) * 4 + 3;
-			const x = i / size, y = j / size, n = 0.5 * lump(x, y, 4) + 0.3 * lump(x, y, 9) + 0.2 * lump(x, y, 18);
-			const body = Math.min(1, Math.max(0, (1 - r - (n - 0.45) * 0.95) * 1.7)), rim = Math.min(1, (1 - r) * 5);
-			out[k] = 255 * body * body * rim * (0.55 + 0.3 * (1 - n) + (0.15 * lace[k]) / 255);
-		}
+	const out = new Uint8Array(size * size * 4).fill(255), half = size / 2;
+	for (let q = 0; q < 4; q++)
+		for (let j = 0; j < half; j++)
+			for (let i = 0; i < half; i++) {
+				const x = i / half, y = j / half, o = q * 3.7;
+				// the place itself is pushed about: arms and bays instead of a rim
+				const wx = 0.6 * (lump(x + o, y, 3) - 0.5) + 0.3 * (lump(x + o, y, 7) - 0.5), wy = 0.6 * (lump(x + o + 9, y, 3) - 0.5) + 0.3 * (lump(x + o + 9, y, 7) - 0.5);
+				const r = Math.hypot(x - 0.5 + wx * 0.55, (y - 0.5 + wy * 0.55) * (1.15 + 0.2 * (q % 2))) * 2;
+				const n = 0.45 * lump(x + wx * 0.3 + o, y, 5) + 0.3 * lump(x + o, y + wy * 0.3, 11) + 0.25 * lump(x + o, y, 23);
+				const rim = Math.min(1, Math.min(x, y, 1 - x, 1 - y) * 7), body = Math.max(0, 1 - r) ** 1.3;
+				out[(((q >> 1) * half + j) * size + (q & 1) * half + i) * 4 + 3] = 255 * Math.min(1, body * (0.25 + 1.5 * Math.max(0, n - 0.22))) * rim;
+			}
 	return out;
 }
 
-const shared = () =>
-	(pictures ??= {
+const shared = () => {
+	if (pictures) return pictures;
+	const lumps = foamPixels('lumps', 256, 256), boil = foamPixels('boil', 256, 256);
+	return (pictures = {
 		ripple: picture(ripplePixels(256), 256, false),
 		foam: picture(foamPixels('foam', 256, 256), 256, true),
 		falls: picture(foamPixels('falls', 256, 256), 256, true),
-		lumps: picture(foamPixels('lumps', 256, 256), 256, true),
-		puff: picture(puffPixels(128), 128, true),
+		lumps: picture(lumps, 256, true),
+		relief: picture(reliefPixels(lumps, 256, 1.6), 256, false),
+		boil: picture(boil, 256, true),
+		boiled: picture(reliefPixels(boil, 256, 1.8), 256, false),
+		puff: picture(puffPixels(256), 256, true),
 		tone: picture(driftPixels('tone', 128), 128, false),
 		mask: picture(driftPixels('mask', 128), 128, false)
 	});
+};
 
 // Water shows the sky. A scene with a sky image gives it one; with a plain background it had nothing to show and was
 // a grey strip. So: a small sky in the scene's own colours (above, horizon, ground), one for all rivers.
@@ -93,7 +102,7 @@ export function skyFor(scene) {
 	return map;
 }
 
-/** @param {any[]} rows @param {any} spec @param {'body'|'sheet'|'foam'|'falls'|'veil'} layer @param {boolean} [slow] */
+/** @param {any[]} rows @param {any} spec @param {'body'|'sheet'|'foam'|'falls'|'veil'|'boil'} layer @param {boolean} [slow] */
 function geometryOf(rows, spec, layer, slow) {
 	const g = layerGrid(rows, spec, layer, slow);
 	if (!g.index.length) return null;
@@ -159,8 +168,8 @@ function stonesOf(rows, width, grain) {
 	const color = [];
 	/** @type {number[]} */
 	const index = [];
-	/** @param {import('./flowWaterCore.js').RiverStone[]} all @param {number} detail */
-	const lay = (all, detail) => {
+	/** @param {import('./flowWaterCore.js').RiverStone[]} all @param {number} detail @param {number} [wet] 1 = in the spray of an edge, never dry */
+	const lay = (all, detail, wet = 0) => {
 		if (!all.length) return;
 		const ball = ballOf(detail), n = ball.points.length / 3;
 		for (const b of all) {
@@ -168,11 +177,12 @@ function stonesOf(rows, width, grain) {
 			for (let i = 0; i < n; i++) {
 				const [x, y, z] = ball.points.slice(i * 3, i * 3 + 3);
 				// big lumps, then smaller ones, then a few flat faces where it broke
-				let r = 1 + 0.17 * Math.sin(x * 2.7 + s) * Math.sin(y * 3.1 + s * 1.7) + 0.1 * Math.sin(z * 5.3 + s * 0.6 + x * 2) + 0.045 * Math.sin(x * 11 + s) * Math.sin(z * 9 + y * 7 + s * 2.1);
-				for (let q = 0; q < 5; q++) {
+				let r = 1 + 0.2 * Math.sin(x * 2.7 + s) * Math.sin(y * 3.1 + s * 1.7) + 0.1 * Math.sin(z * 5.3 + s * 0.6 + x * 2) + 0.045 * Math.sin(x * 11 + s) * Math.sin(z * 9 + y * 7 + s * 2.1);
+				for (let q = 0; q < 11; q++) {
 					const w = rnd(s + q * 3.1) * 6.283, up = rnd(s + q * 5.7) * 1.1 - 0.1, flat = Math.sqrt(1 - Math.min(1, up * up));
 					const to = x * Math.cos(w) * flat + y * up + z * Math.sin(w) * flat;
-					if (to * r > 0.8) r = 0.8 / to;
+					const cut = 0.7 + 0.2 * rnd(s + q * 2.3);
+					if (to * r > cut) r = cut / to;
 				}
 				const px = x * r * b.size[0], py = y * r * b.size[1], pz = z * r * b.size[2];
 				position.push(b.p[0] - az * px + ax * pz, b.p[1] + py, b.p[2] + ax * px + az * pz);
@@ -180,14 +190,14 @@ function stonesOf(rows, width, grain) {
 				uv.push((px * 0.8 + pz * 0.55 + py * 0.35 + s) * 0.3, (py * 0.8 - pz * 0.6 + px * 0.4) * 0.45);
 				// dark and wet up to a splash line that is no straight one, dry and lighter above
 				const over = (b.p[1] + py - b.level) / high + 0.12 * Math.sin(x * 5 + s) + 0.08 * Math.sin(z * 9 + s);
-				const dry = Math.min(1, Math.max(0, (over - 0.12) / 0.3)), tone = (0.3 + 0.7 * dry) * (0.86 + 0.2 * rnd(s + 2) + 0.12 * Math.sin(x * 6 + z * 8 + y * 5 + s));
+				const dry = Math.min(1, Math.max(0, (over - 0.12) / 0.3)), tone = (0.3 + (0.7 - 0.38 * wet) * dry) * (0.86 + 0.2 * rnd(s + 2) + 0.12 * Math.sin(x * 6 + z * 8 + y * 5 + s));
 				color.push(tone, tone, tone);
 			}
 			// across, up, along is a left-handed set: without the turn one looks into the stones from outside
 			for (let k = 0; k < ball.index.length; k += 3) index.push(first + ball.index[k], first + ball.index[k + 2], first + ball.index[k + 1]);
 		}
 	};
-	lay(lipBoulders(rows, width), 4);
+	lay(lipBoulders(rows, width), 4, 1);
 	lay(bankStones(rows, width), 2);
 	if (!index.length) return null;
 	const geometry = new THREE.BufferGeometry();
@@ -209,7 +219,7 @@ function scrolling(tex) {
 }
 
 /** how many puffs a cloud has: fewer on a phone @param {number} spray @param {boolean} light */
-const puffCount = (spray, light) => Math.round((light ? 15 : 42) * Math.min(1, 0.4 + spray));
+const puffCount = (spray, light) => Math.round((light ? 18 : 66) * Math.min(1, 0.4 + spray));
 
 const right = new THREE.Vector3(), up = new THREE.Vector3(), turned = new THREE.Quaternion(), own = new THREE.Quaternion(), lit = [1, 1, 1];
 
@@ -228,7 +238,8 @@ function makeSpray(feet, each, edges, map) {
 	/** @type {number[]} */
 	const index = [];
 	for (let k = 0; k < n; k++) {
-		uv.set([0, 0, 1, 0, 1, 1, 0, 1], k * 8);
+		const a = (k % 2) / 2, b = (Math.floor(k / 2) % 2) / 2;
+		uv.set([a, b, a + 0.5, b, a + 0.5, b + 0.5, a, b + 0.5], k * 8);
 		index.push(k * 4, k * 4 + 1, k * 4 + 2, k * 4, k * 4 + 2, k * 4 + 3);
 	}
 	const geometry = new THREE.BufferGeometry();
@@ -275,9 +286,9 @@ function makeSpray(feet, each, edges, map) {
 			up.set(0, 1, 0).applyQuaternion(turned);
 			for (let k = 0; k < n; k++) {
 				const q = sprayPuff(of[k], k, time, amount), foot = of[k].p[1];
-				const c = (Math.cos(q.turn) * q.size) / 2, s = (Math.sin(q.turn) * q.size) / 2;
+				const c = Math.cos(q.turn) / 2, s = Math.sin(q.turn) / 2, wide = q.size * (0.85 + 0.6 * rnd(k + 0.7)), tall = q.size * (0.75 + 0.4 * rnd(k + 5.1));
 				CORNERS.forEach(([x, y], j) => {
-					const a = x * c - y * s, b = x * s + y * c;
+					const a = x * wide * c - y * tall * s, b = x * wide * s + y * tall * c;
 					const high = q.p[1] + right.y * a + up.y * b;
 					position.setXYZ(k * 4 + j, q.p[0] + right.x * a + up.x * b, high, q.p[2] + right.z * a + up.z * b);
 					// thin where it reaches into the ground: no hard line where the two meet
@@ -315,10 +326,10 @@ export function createFlowWater(record, opts = {}) {
 	const scrolls = [];
 	/** @type {any[]} */
 	const trash = [];
-	/** @type {{name: string, layer: 'body'|'sheet'|'foam'|'falls'|'veil', slow: boolean | undefined, material: any, order: number}[]} */
+	/** @type {{name: string, layer: 'body'|'sheet'|'foam'|'falls'|'veil'|'boil', slow: boolean | undefined, material: any, order: number}[]} */
 	const layers = [];
 
-	/** @param {string} name @param {'body'|'sheet'|'foam'|'falls'|'veil'} layer @param {any} material @param {number} order @param {boolean} [slow] */
+	/** @param {string} name @param {'body'|'sheet'|'foam'|'falls'|'veil'|'boil'} layer @param {any} material @param {number} order @param {boolean} [slow] */
 	const add = (name, layer, material, order, slow) => {
 		if (!trash.includes(material)) trash.push(material); // two layers may share one
 		layers.push({ name, layer, slow, material, order });
@@ -372,9 +383,16 @@ export function createFlowWater(record, opts = {}) {
 	}
 	// a little light of its own: a real fall is lit through, never black on the shadow side
 	/** @param {number} n @param {any} map @param {any} alphaMap */
-	const strands = (n, map, alphaMap) => new THREE.MeshStandardMaterial({ ...over(n), roughness: 0.95, map, alphaMap, emissive: '#dfeaf2', emissiveMap: map, emissiveIntensity: 0.38 });
+	const strands = (n, map, alphaMap, glow = 0.2) => new THREE.MeshStandardMaterial({ ...over(n), color: '#c9ccd0', roughness: 0.95, map, alphaMap, emissive: '#dfeaf2', emissiveMap: map, emissiveIntensity: glow });
 	add('falls', 'falls', strands(3, running(pics.falls, 'falls'), running(pics.tone, 'falls', 0.6, 0.7, 0.8, 0.017)), 10);
-	if (!opts.light) add('veil', 'veil', strands(4, running(pics.lumps, 'veil'), running(pics.mask, 'veil', 0.7, 0.5, 0.86, 0.019)), 10);
+	// two pictures of one thing run together: the clumps and their light and shade
+	const raised = (/** @type {any} */ material, /** @type {any} */ relief, /** @type {'veil'|'boil'} */ layer) => {
+		material.normalMap = running(relief, layer);
+		material.normalScale.set(1.1, 1.1);
+		return material;
+	};
+	add('veil', 'veil', raised(strands(4, running(pics.lumps, 'veil'), running(pics.tone, 'veil', 0.7, 0.5, 0.86, 0.019), 0.24), pics.relief, 'veil'), 10);
+	add('boil', 'boil', raised(strands(3, running(pics.boil, 'boil'), running(pics.mask, 'boil', 0.4, 0.45, 0.7, 0.023), 0.18), pics.boiled, 'boil'), 9);
 
 	/** what is drawn of it now, made again when the ground under the river is known @type {any[]} */
 	let shapes = [];
@@ -455,8 +473,27 @@ export function createFlowWater(record, opts = {}) {
 			if (s.points.some((/** @type {number[]} */ p, /** @type {number} */ i) => i && beside(end, s.points[i - 1], p) < s.width + spec.width * 1.6 + 8)) others.push({ rows: waterRows(s), width: s.width });
 			yield;
 		}
+		// 0b. does another one run into this? there its waterline opens
+		/** @type {{s: number, bank: number, half: number}[]} */
+		const joins = [];
+		for (const o of rivers) {
+			if (!o.parent) continue;
+			o.updateWorldMatrix(true, false);
+			toRiver(o);
+			const s = normalizeFlowPath(o.userData.flowPath);
+			s.points = s.points.map((/** @type {number[]} */ p) => v.fromArray(p).applyMatrix4(to).toArray());
+			const last = s.points[s.points.length - 1];
+			if (!spec.points.some((/** @type {number[]} */ p, /** @type {number} */ i) => i && beside(last, spec.points[i - 1], p) < spec.width + s.width * 1.6 + 8)) continue;
+			const m = meet(s, [{ rows, width: spec.width }]);
+			if (m) joins.push({ ...m.joins, half: (s.width / 2) * Math.min(1, s.width > 30 ? Math.max(0.24, 9 / s.width) : 1) * 1.45 });
+			yield;
+		}
+		if (joins.length) spec = { ...spec, joined: joins };
 		const joined = meet(spec, others);
 		if (joined) {
+			// it is drawn over that river and hides nothing of it: its faded end cut blocks out of the water below
+			water.depthWrite = false;
+			for (const l of layers) l.order += 0.5;
 			spec = joined;
 			rows.splice(0, rows.length, ...waterRows(spec));
 		}
@@ -479,7 +516,7 @@ export function createFlowWater(record, opts = {}) {
 			}
 			yield;
 		}
-		if (lieOn(rows, spec.width, ground.topAt) || joined) yield* build();
+		if (lieOn(rows, spec.width, ground.topAt) || joined || joins.length) yield* build();
 		if (!(spec.foam > 0) || spec.width < 5) return;
 		yield;
 		// 2. what stands in the water

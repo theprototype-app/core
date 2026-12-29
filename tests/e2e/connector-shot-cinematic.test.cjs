@@ -437,6 +437,12 @@ h.run(async () => {
 			// a new head each time: its first colour is what asks for new programs
 			const head = await newHead();
 			await at([12, 6, 5], [12, 5, 0]);
+			// the graphics process of a Mac answered a start after an off only at its own 5 s / 20 s marks, or never
+			const asked = Date.now();
+			await page.evaluate(() => void window.__tp.test.v1.cinematicState.setCinematic(true));
+			const mode = () => page.evaluate(() => { let s; window.__tp.test.v1.cinematicState.cinematicState.subscribe((v) => (s = v))(); return s.mode; });
+			while (Date.now() - asked < 45000 && (await mode()) !== 'on') await rest(100);
+			h.check((await mode()) === 'on' && Date.now() - asked < 10000, `${tab} tab: a start after an off is answered at once (${(await mode()) === 'on' ? 'on' : 'not on'} after ${Date.now() - asked} ms, at most 10000)`);
 			await cinematic(true);
 			await rest(3000);
 			const pictures = () => page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug().pictures);

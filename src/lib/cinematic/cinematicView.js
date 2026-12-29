@@ -20,7 +20,7 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { fine, setViewOwner, flushHeldDisposals, viewSelection, mainContextReleased, mainContext } from '../render/view.js';
 import { loading } from '../sceneLoader';
-import { releaseMainContext, rememberArrays, restoreMainContext, stopCompile, askOnce, contextIdle, startWaits } from './mainContext.js';
+import { releaseMainContext, rememberArrays, restoreMainContext, stopCompile, askOnce, contextIdle, startWaits, wakeGraphics, WAKE_PROGRAMS_MS } from './mainContext.js';
 import { keepTrue, lightsInOneOrder } from './keepTrue.js';
 import { glGenerationEnding, glGenerationStarting, gpuGenerationStarting, gpuGenerationEnded, generationStats } from '../render/generations.js';
 import { compileAsync, compilesEnd } from '../render/compile.js';
@@ -245,6 +245,12 @@ const START_MS = 30000;
 let startMs = START_MS;
 /** the waits of the start that is running: switching off ends them @type {ReturnType<typeof startWaits> | null} */
 let starting = null;
+/** the WebGL context was given back once: the next start follows an off */
+let wasOff = false;
+/** what keeps a Mac's graphics process answering in the start that is running @type {ReturnType<typeof wakeGraphics> | null} */
+let awake = null;
+/** the card handed something back: the start's limits begin again */
+const heard = () => (starting?.answered(), awake?.answered());
 
 /** the reason fail() shows for a thrown / rejected `e` @param {any} e @param {string} otherwise */
 function reasonOf(e, otherwise) {
@@ -346,7 +352,7 @@ function watchPreparing(device, g) {
 			const real = make(d);
 			real.catch(() => {});
 			const made = (queue = queue.then(() => new Promise((resolve) => setTimeout(resolve, mute)))).then(() => real);
-			void made.then(() => live === g && starting?.answered(), wrong);
+			void made.then(() => live === g && heard(), wrong);
 			return made;
 		}
 		if (ours && breakNext) {
@@ -356,7 +362,7 @@ function watchPreparing(device, g) {
 		try {
 			const made = make(d);
 			// each program the card hands back: the start's time without an answer begins again
-			if (ours) made.then(() => live === g && starting?.answered(), wrong);
+			if (ours) made.then(() => live === g && heard(), wrong);
 			return made;
 		} catch (e) {
 			if (ours) wrong(e);
@@ -446,6 +452,8 @@ async function enter() {
 		await fail(reasonOf(e, NO_COMPILE));
 		return null;
 	} finally {
+		awake?.end();
+		awake = null;
 		starting = null;
 		dropLastPicture(); // the first picture is there, or none comes
 	}
@@ -504,8 +512,13 @@ async function enterSteps() {
 		void fail(LOST);
 	};
 	try {
+		// a Mac's graphics process answers a start after an off late or never, unless something asks it
+		awake?.end();
+		awake = wakeGraphics({ afterOff: wasOff });
 		const init = r.init();
+		awake.from(0);
 		const began = await waits.wait(init.then(() => true));
+		awake?.rest();
 		if (began === 'late') return await fail(SLOW), null;
 		if (began === true && live) live.arraysBack = rememberArrays(r);
 		else if (live) live.unanswered = true;
@@ -599,6 +612,7 @@ async function enterSteps() {
 		live.built = built;
 		// the programs of the hair lines come after the first pictures (hairLines.js render): until then the ribbons draw all hair
 		live.compiling = plain ? compileAsync(r, scene, cam) : built.prepare(scene);
+		awake?.from(WAKE_PROGRAMS_MS); // until the first picture is there
 		const made = await waits.wait(live.compiling.then(() => true));
 		if (made !== true && live) live.unanswered = true; // it still runs: leaving ends it (stopCompile)
 		if (made === 'late') return await fail(SLOW), null;
@@ -1068,6 +1082,7 @@ async function teardown(reason) {
 	glGenerationStarting();
 	g.arraysBack?.(); // before the standard view uploads them again
 	const restored = await restoreMainContext(g.gl);
+	wasOff = true;
 	g.wet?.giveBack();
 	const envBack = restoreEnvironment(g.gl, g.scene, g.env);
 	const shadowsBack = giveShadowMapsBack(g.scene);

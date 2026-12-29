@@ -150,12 +150,12 @@ describe('spray', () => {
 
 describe('pictures', () => {
 	it('tile without a seam and are neither empty nor full', () => {
-		for (const kind of ['foam', 'falls']) {
+		for (const kind of ['foam', 'falls', 'plume']) {
 			const w = 64, h = 64, px = foamPixels(kind, w, h);
 			let mean = 0, seam = 0, inside = 0;
 			for (let j = 0; j < h; j++) {
 				seam += Math.abs(px[(j * w) * 4 + 3] - px[(j * w + w - 1) * 4 + 3]);
-				inside += Math.abs(px[(j * w + 20) * 4 + 3] - px[(j * w + 21) * 4 + 3]);
+				for (let i = 1; i < w; i++) inside += Math.abs(px[(j * w + i) * 4 + 3] - px[(j * w + i - 1) * 4 + 3]) / (w - 1); // the average step: one column alone may lie in a gap
 				for (let i = 0; i < w; i++) mean += px[(j * w + i) * 4 + 3] / 255 / (w * h);
 			}
 			expect(mean, kind).toBeGreaterThan(0.15);

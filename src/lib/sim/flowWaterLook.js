@@ -46,6 +46,10 @@ const shared = () =>
 		puff: picture(puffPixels(64), 64, true)
 	});
 
+/** @type {any} the lumps of a high fall, made when the first veil needs them: a phone never does */
+let plume = null;
+const plumePicture = () => (plume ??= picture(foamPixels('plume', 256, 256), 256, true));
+
 // Water shows the sky. A scene with a sky image gives it one; with a plain background it had nothing to show and was
 // a grey strip. So: a small sky in the scene's own colours (above, horizon, ground), one for all rivers.
 /** @type {{key: string, map: any} | null} */
@@ -81,7 +85,7 @@ export function skyFor(scene) {
 	return map;
 }
 
-/** @param {any[]} rows @param {any} spec @param {'body'|'foam'|'falls'|'veil'} layer */
+/** @param {any[]} rows @param {any} spec @param {'body'|'sheet'|'foam'|'falls'|'veil'} layer */
 function geometryOf(rows, spec, layer) {
 	const g = layerGrid(rows, spec, layer);
 	if (!g.index.length) return null;
@@ -158,7 +162,10 @@ function makeSpray(feet, each, map) {
 				mistLight(light, camera.getWorldDirection(right).toArray(), lit);
 				// drops are whiter and brighter than thin mist: in the plain light colour spray vanished before sunlit rock
 				const grey = lit[0] * 0.3 + lit[1] * 0.55 + lit[2] * 0.15;
-				for (let i = 0; i < 3; i++) lit[i] = Math.min(1.4, (lit[i] * 0.7 + grey * 0.3) * 1.6); // most of the light's own colour: grey-white looked blue in a warm evening
+				for (let i = 0; i < 3; i++) lit[i] = lit[i] * 0.7 + grey * 0.3; // most of the light's own colour: grey-white looked blue in a warm evening
+				// brighter, but the three together: each cut off on its own at 1.4 they all ended there, pure white, a blue patch in gold haze
+				const k = Math.min(1.6, 1.4 / Math.max(lit[0], lit[1], lit[2], 0.001));
+				for (let i = 0; i < 3; i++) lit[i] *= k;
 			}
 			right.set(1, 0, 0).applyQuaternion(turned);
 			up.set(0, 1, 0).applyQuaternion(turned);
@@ -194,7 +201,7 @@ export function createFlowWater(record, opts = {}) {
 	/** @type {any[]} */
 	const trash = [];
 
-	/** @param {'body'|'foam'|'falls'|'veil'} layer @param {any} material @param {any} map @param {number} order */
+	/** @param {'body'|'sheet'|'foam'|'falls'|'veil'} layer @param {any} material @param {any} map @param {number} order */
 	function add(layer, material, map, order) {
 		const geometry = geometryOf(rows, spec, layer);
 		trash.push(material, map);
@@ -215,6 +222,10 @@ export function createFlowWater(record, opts = {}) {
 	// not a mirror: with a smooth surface the far river turned into one flat white strip under a low sun
 	const water = new THREE.MeshStandardMaterial({ ...common, color: spec.color, roughness: 0.24, normalMap: ripple, normalScale: new THREE.Vector2(0.85, 0.85) });
 	add('body', water, ripple, 8);
+	// falling water writes no depth: the faded rim of one sheet cut a hard curved edge into the strands of the fall behind it
+	const sheet = water.clone();
+	sheet.depthWrite = false;
+	add('sheet', sheet, ripple, 8);
 	const over = (/** @type {number} */ n) => ({ ...common, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -n, polygonOffsetUnits: -n });
 	add('foam', new THREE.MeshStandardMaterial({ ...over(2), roughness: 0.9, map: foam }), foam, 9);
 	// a little light of its own: a real fall is lit through, never black on the shadow side
@@ -222,7 +233,7 @@ export function createFlowWater(record, opts = {}) {
 	const strands = (n, map) => new THREE.MeshStandardMaterial({ ...over(n), roughness: 0.95, map, emissive: '#dfeaf2', emissiveMap: map, emissiveIntensity: 0.38 });
 	add('falls', strands(3, falls), falls, 10);
 	if (!opts.light) {
-		const veil = scrolling(pics.falls);
+		const veil = scrolling(plumePicture());
 		add('veil', strands(4, veil), veil, 10);
 	}
 
@@ -244,9 +255,10 @@ export function createFlowWater(record, opts = {}) {
 				let top = group.parent;
 				while (top.parent) top = top.parent;
 				const map = skyFor(top);
-				if (water.envMap !== map) {
-					water.needsUpdate = !water.envMap !== !map; // with or without: another program
-					water.envMap = map;
+				for (const m of [water, sheet]) {
+					if (m.envMap === map) continue;
+					m.needsUpdate = !m.envMap !== !map; // with or without: another program
+					m.envMap = map;
 				}
 			}
 			spray?.tick(time, spec.spray, camera, group);

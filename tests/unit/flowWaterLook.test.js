@@ -12,6 +12,18 @@ const puffs = (w) => (w.group.children.find((c) => c.name.includes('spray'))?.ge
 const names = (w) => w.group.children.map((c) => c.name.split(' ')[1]);
 
 describe('spray', () => {
+	it('keeps the warm colour of an evening: never cut off to pure white', () => {
+		const w = createFlowWater(river), scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(), sun = new THREE.DirectionalLight('#ffb469', 5);
+		sun.position.set(-0.4, 0.4, -0.8);
+		scene.environment = new THREE.Texture();
+		scene.environmentIntensity = 0.5;
+		scene.add(sun, new THREE.HemisphereLight('#7fa6ee', '#8a7458', 1.15), w.group);
+		scene.updateMatrixWorld(true);
+		w.tick(500, cam);
+		const c = w.group.children.at(-1).geometry.getAttribute('color');
+		expect(c.getX(0)).toBeCloseTo(1.4, 3);
+		expect(c.getZ(0)).toBeLessThan(c.getX(0) * 0.9);
+	});
 	it('faces the camera, also when the river is turned, and the Cinematic view knows it', () => {
 		const w = createFlowWater(river), cam = new THREE.PerspectiveCamera();
 		w.group.matrixAutoUpdate = true;
@@ -30,16 +42,22 @@ describe('spray', () => {
 });
 
 describe('createFlowWater', () => {
+	it('the falling sheet writes no depth (its see-through rim hid the fall behind it), the river does; together they are the whole water', () => {
+		const w = createFlowWater(river), [body, sheet] = w.group.children;
+		expect([body.material.depthWrite, sheet.material.depthWrite]).toEqual([true, false]);
+		const height = (m) => { const p = m.geometry.getAttribute('position'), i = m.geometry.index.array; return [...i].map((k) => p.getY(k)); };
+		expect(Math.min(...height(body))).toBeLessThan(21);
+		expect(Math.max(...height(sheet)) - Math.min(...height(sheet))).toBeGreaterThan(60);
+	});
 	it('river with a fall: water, foam, strands, veil, spray; a flat river has no strands and no spray', () => {
 		const w = createFlowWater(river);
-		expect(names(w).slice(0, 3)).toEqual(['body', 'foam', 'falls']);
-		expect(names(w)).toEqual(['body', 'foam', 'falls', 'veil', 'spray']);
+		expect(names(w)).toEqual(['body', 'sheet', 'foam', 'falls', 'veil', 'spray']);
 		expect(puffs(w)).toBeGreaterThan(15);
 		expect(new Set(names(createFlowWater({ look: 'natural' })))).toEqual(new Set(['body', 'foam']));
 		w.dispose();
 	});
 	it('a phone draws fewer puffs and no veil, spray 0 none', () => {
-		expect(names(createFlowWater(river, { light: true }))).toEqual(['body', 'foam', 'falls', 'spray']);
+		expect(names(createFlowWater(river, { light: true }))).toEqual(['body', 'sheet', 'foam', 'falls', 'spray']);
 		const count = (r, o) => puffs(createFlowWater(r, o));
 		expect(count(river, { light: true })).toBeLessThan(count(river));
 		expect(count({ ...river, spray: 0 })).toBe(0);
@@ -48,12 +66,12 @@ describe('createFlowWater', () => {
 		const a = createFlowWater(river), b = createFlowWater(river);
 		a.tick(1000.25);
 		b.tick(1000.25);
-		const map = (w) => w.group.children[1].material.map;
+		const map = (w) => w.group.children.find((c) => c.name.includes('foam')).material.map;
 		expect(map(a).offset.y).toBe(map(b).offset.y);
 		const cloud = (w) => [...w.group.children.at(-1).geometry.getAttribute('position').array];
 		expect(cloud(a)).toEqual(cloud(b));
 		// the place on the river where the picture's row 0 is, now and a moment later
-		const g = a.group.children[1].geometry, uv = g.getAttribute('uv'), pos = g.getAttribute('position');
+		const g = a.group.children.find((c) => c.name.includes('foam')).geometry, uv = g.getAttribute('uv'), pos = g.getAttribute('position');
 		const xOf = (row) => {
 			for (let i = 0; i + 7 < uv.count; i += 7) if (uv.getY(i) >= row && uv.getY(i + 7) < row) return pos.getX(i + 3);
 		};

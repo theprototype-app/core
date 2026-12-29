@@ -23,7 +23,7 @@ describe('every piece of the fur shaders lands', () => {
 	it('the undercoat, matt, with numbers of its own', () => {
 		expect(shellVertex(vertexShader)).toContain('vFuAt = vec4(position');
 		const s = shellFragment(fragmentShader);
-		for (const piece of ['the undercoat is matt', 'float along = fuK.x;', 'float fuDot(', 'if (fuCover <= 0.5) discard', ...OPEN]) expect(s).toContain(piece);
+		for (const piece of ['the undercoat is matt', 'float along = fuK.x;', 'float fuDot(', 'if (fuCover <= 0.5 && h > fuHigh.x + 0.5 * fuHigh.y) discard', ...OPEN]) expect(s).toContain(piece);
 		expect(s).not.toMatch(/varying vec4 fuR|vHsR/);
 	});
 });

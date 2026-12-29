@@ -114,6 +114,8 @@ describe('fur in the Cinematic view', () => {
 		expect(hairs.normal).toContain('vFurT');
 		const under = build(parts['fur-shells']);
 		expect(under.fragment).toContain('discard');
+		// the lowest layer drawn keeps every pixel: no bare skin through it
+		expect(under.fragment).toMatch(/> 0\.5 \) \|\| \( vFurA < \( object\.\w+\.x \+ \( object\.\w+\.y \* 0\.5 \) \) \)/);
 		expect(under.vertex).toContain('instanceIndex');
 	});
 	it('builds on bones', () => {

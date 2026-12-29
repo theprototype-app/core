@@ -229,7 +229,8 @@ export function furNodes({ T }, u, shells, skinned, field, face = false) {
 		const fine = noise(at.mul(0.45)).add(noise(at.add(lay.mul(3)).mul(0.45))).add(noise(at.sub(lay.mul(3)).mul(0.45))).div(3);
 		const streak = mix(clamp(fine.sub(0.5).mul(1.6).add(0.5), 0, 1), 0.5, smoothstep(0.4, 1.2, size.mul(0.45))).toVar();
 		const light = mix(1, streak.mul(0.42).add(0.78), far).mul(mix(0.76, 1.02, lump));
-		return vec4(select(mix(on, mean, far).greaterThan(0.5), light, float(0)), mix(best.yzw, vec3(streak), far));
+		const high = live('fuHigh'); // the lowest layer drawn has no holes, or the bare skin glints through them
+		return vec4(select(mix(on, mean, far).greaterThan(0.5).or(h.lessThan(high.x.add(high.y.mul(0.5)))), light, float(0)), mix(best.yzw, vec3(streak), far));
 	});
 
 	const own = wet.mul(b.z);

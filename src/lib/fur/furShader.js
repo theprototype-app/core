@@ -273,6 +273,7 @@ const SHELL_CELL = /* glsl */ `
 varying vec4 vFuAt;
 varying vec3 vFuLay;
 uniform float fuCell;
+uniform vec4 fuHigh; // of the first layer, and of the next one more
 vec4 fuR, fuK;
 float fuCover;
 float fuHash(vec3 id) {
@@ -335,7 +336,8 @@ const SHELL_DOT = /* glsl */ `
 		fuK.z *= mix(1.0, 0.78 + 0.42 * streak, far);
 		fuK.z *= mix(0.76, 1.02, lump);
 		fuK.w = 1.0 / max(size * mix(3.0, 0.6, far), 1e-3);
-		if (fuCover <= 0.5) discard; // hair or none: alpha to coverage draws lines and dots on some cards
+		// the lowest layer drawn has no holes, or the bare skin glints through them
+		if (fuCover <= 0.5 && h > fuHigh.x + 0.5 * fuHigh.y) discard; // hair or none: alpha to coverage draws lines and dots on some cards
 	}
 `;
 

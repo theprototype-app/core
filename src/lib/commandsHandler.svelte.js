@@ -8,6 +8,7 @@ import { globalScene, objectsGroup, showGrid, TControls, lockedObjects, selected
 import { receiveMapSlot, receiveTexTransform, receiveRelief, receiveNormalStrength } from '$lib/materialMapReceive.js';
 import { unlinkMaterial } from '$lib/materialSharing';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { createSendTrack } from './wire/sendTrack.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createGeometry, createLight, createGroup, sendCreated, holdLight } from '$lib/geometries.svelte'
 import { loadSoft, softNow } from '$lib/softbody/softProps.js'
@@ -1565,20 +1566,25 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
  *   walk emits is byte-identical to what it always sent. 59 T1: `groupparent` (the
  *   null-peerId group path only) names the root's parent, so a model replaced inside a
  *   group lands back inside it on every peer; absent = the scene root, as always.
+ * @returns {Promise<boolean>} true once everything was handed to the wire (the meshes leave after a wait and an
+ *   export each, see wire/sendTrack.js), false when the send was given up. Nothing is sent differently for it.
  */
 export function sendObjects(peerId, element, opts = {}) {
     let groupid;
+    const track = createSendTrack();
     if (peerId === null && isPristinePackRef(element)) {
         // 30c: a placed KIT PIECE reaches every peer as its stub; each refills it from
         // the pack (no GLTF of a 1 MB piece per placement — see packRefs.js)
         peer.send(withObjectRevs({ type: 'object', element: stubElementOf(element), groupuuid: element.parent?.uuid, ...(opts.override ? { override: true } : {}) }));
-        return;
+        track.close();
+        return track.done;
     }
     if (peerId === null && element?.isMesh && element.userData?.splat) {
         // 102: a placed SPLAT carrier is ONE mesh, not an import root — the root path below sends a
         // 'group' (the record without the mesh) and then only its children, so a peer got an empty node
         peer.send(withObjectRevs({ type: 'object', element: objectToJSON(element), groupuuid: element.parent?.uuid, pos: element.position.toArray(), rot: element.rotation.toArray(), scale: element.scale.toArray(), ...(opts.override ? { override: true } : {}) }));
-        return;
+        track.close();
+        return track.done;
     }
     if (peerId === null) {
         groupid = element.uuid;
@@ -1620,6 +1626,7 @@ export function sendObjects(peerId, element, opts = {}) {
         const conn = peerId === null ? peer : peer?.connections?.[peerId];
         if (!conn || (peerId !== null && !conn.open)) {
             console.log('Not sending ' + count + ' objects to ' + peerId + ': the connection is gone');
+            track.drop();
             return;
         }
         // …and the SUBTREE too (wild-assets): an import replaced, undone or cleared inside
@@ -1628,6 +1635,7 @@ export function sendObjects(peerId, element, opts = {}) {
         // delete (or the replacement's sync), so there is nothing left to send.
         if (element && !inSceneObjects(element)) {
             console.log('Not sending ' + count + ' objects: "' + (element.name || element.uuid) + '" left the scene');
+            track.drop();
             return;
         }
         // Send amount of objects to be sent and their uuids
@@ -1642,12 +1650,13 @@ export function sendObjects(peerId, element, opts = {}) {
             // host's scene landed and then serialise it all straight back (up to ~480 toJSON + msgpack in one task,
             // 150-250 ms on the joiner at CPU x4, the late-joiner-scale row-1 long task), under a `loading 0` header.
             // Whatever arrived or was made since travels on its own message.
-            sendObject(conn, element, groupid, { ...opts, onlyUuids: new Set(uuidList) });
+            sendObject(conn, element, groupid, { ...opts, onlyUuids: new Set(uuidList), track });
         } finally {
             restore();
+            track.close();
         }
     }, openNow ? 0 : 500);
-
+    return track.done;
 }
 
 /** is `element` still under objectsGroup (not detached by a delete, an undo or a clear)? @param {any} element */
@@ -1728,7 +1737,7 @@ export function healObjectTo(conn, uuid) {
 
 /**
  * @param {any} conn @param {any} element @param {string|undefined} groupuuid
- * @param {{override?: boolean, onlyUuids?: Set<string>}} [opts] see `sendObjects` — threaded through EVERY
+ * @param {{override?: boolean, onlyUuids?: Set<string>, track?: ReturnType<typeof createSendTrack>}} [opts] see `sendObjects` — threaded through EVERY
  *   recursive call, because a subtree of an arrival heal is still an arrival heal. `onlyUuids`: send only the
  *   top-level children named (what a handshake reply announced); absent = every child.
  */
@@ -1901,23 +1910,31 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             const slots = slotLayoutOf(element);
             // 46: KTX2 twins ride the wire beside the plain image (ktx2Twins.js)
             const exporter = withoutScratchUserData(withTwins(new GLTFExporter())); // fix-autosave-stamp
+            // the caller of sendObjects may wait for this mesh to be on the wire (wire/sendTrack.js)
+            const track = opts.track;
+            track?.begin();
             exporter.parse(
                 element,
                 function (result) {
-                    sendToPeer(conn, withObjectRevs({
-                        type: 'object',
-                        element: result,
-                        uuids: [element.uuid],
-                        groupuuid: groupuuid,
-                        pos: pos,
-                        rot: rot,
-                        scale: scale,
-                        ...(hidden ? { visible: false } : {}),
-                        ...(slots ? { slots } : {}),
-                        ...heal
-                    }));
+                    try {
+                        sendToPeer(conn, withObjectRevs({
+                            type: 'object',
+                            element: result,
+                            uuids: [element.uuid],
+                            groupuuid: groupuuid,
+                            pos: pos,
+                            rot: rot,
+                            scale: scale,
+                            ...(hidden ? { visible: false } : {}),
+                            ...(slots ? { slots } : {}),
+                            ...heal
+                        }));
+                    } finally {
+                        track?.end();
+                    }
                 },
                 function (error) {
+                    track?.end();
                     // an export failure used to be invisible: nothing was sent and
                     // nothing said so, leaving a hole in the receiver's scene
                     console.log(error);

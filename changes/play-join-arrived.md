@@ -1,0 +1,1 @@
+- **Play starts at once on a play link that joins a session.** After joining, one press of Play could wait up to a minute although the whole scene was there. It now starts as soon as the scene has arrived.

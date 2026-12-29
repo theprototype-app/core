@@ -1,0 +1,1 @@
+- **Improved:** Short fur, as on a face, shows its hairs from a step away, where it used to blur into a smooth surface. In the Normal and in the Cinematic view, as bright as before.

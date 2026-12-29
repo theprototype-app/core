@@ -6,9 +6,10 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { globalScene, globalRenderer, globalCamera, objectsGroup } from '../../stores/sceneStore';
 import { environment, presetPayload, shadowTier } from '../environment';
-import { filmMs, filmWall } from '../filmClock.js';
+import { filmMs, filmWall, filming } from '../filmClock.js';
 import { sessionNow } from '../sessionClock';
 import { createRenderTarget } from '../render';
+import { compileAsync } from '../render/compile.js';
 import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
 import { wetOf } from './rainCore.js';
 import { skinParts } from './wetSkin.js';
@@ -71,6 +72,7 @@ function mark(material) {
 	if (own && own.every((k) => k in (material.defines ?? {})) && 'TP_WET_MIRROR' in material.defines === mirror) return own;
 	if (own) unmark(material, own);
 	const add = wetDefines(low, mirror);
+	known.add(material);
 	const keys = Object.keys(add).filter((k) => !(k in (material.defines ?? {})));
 	material.defines = { ...(material.defines ?? {}), ...add };
 	material.needsUpdate = true;
@@ -86,35 +88,138 @@ function unmark(material, keys) {
 
 // ---- an object's own wetness ----------------------------------------------------------------------
 const OWN = 'wet';
+const OWN_KEY = 'wetown2';
 const OWN_DECL = '#define TP_WET_OWN\nuniform vec3 woOwn;\n';
 /** mesh -> its uniform value (x = always this wet, y = 1 when rain reaches it, z = 1 on skin beside a head with hair, wetSkin.js) @type {Map<any, any>} */
 let ownMeshes = new Map();
 
+/** @typedef {{ amount: number, rain: boolean, skin: boolean }} Own */
 /** Every mesh under an object with its own wetness gets one number of its own (vertexDeform's one clone per mesh); the
  * nearest such object up the tree decides. So does skin beside a head with hair, in the rain too. @param {boolean} everything */
-function ownWetness(everything) {
-	/** @type {Map<any, any>} */
-	const next = new Map();
+function ownOf(everything) {
+	/** @type {Map<any, Own>} */
+	const own = new Map();
 	const group = get(objectsGroup);
 	const wanted = group && (everything || owned.size || driven.size);
 	const skin = wanted ? skinParts(group) : new Set();
 	/** @param {any} o @param {any} from */
 	const walk = (o, from) => {
 		const w = driven.get(o.uuid) ?? wetOf(o.userData?.wet) ?? from;
-		if ((w || (everything && skin.has(o))) && o.isMesh && o.material && (Array.isArray(o.material) ? o.material : [o.material]).every(canBeWet)) {
-			let value = ownMeshes.get(o);
-			if (!value || !hasDeformer(o, OWN)) {
-				value ??= new THREE.Vector3();
-				addDeformer(o, OWN, { kind: OWN, prefix: 'wo', key: 'wetown2', decl: '', vertex: '#include <begin_vertex>', fragment: OWN_DECL, uniforms: { woOwn: { value } } }, { slots: true });
-			}
-			value.set(w?.amount ?? 0, !w || w.rain ? 1 : 0, skin.has(o) ? 1 : 0);
-			next.set(o, value);
-		}
+		if ((w || (everything && skin.has(o))) && o.isMesh && o.material && [o.material].flat().every(canBeWet)) own.set(o, { amount: w?.amount ?? 0, rain: !w || !!w.rain, skin: skin.has(o) });
 		for (const c of o.children) walk(c, w);
 	};
 	if (wanted) walk(group, null);
+	return own;
+}
+
+/** @param {Map<any, Own>} own */
+function ownWetness(own) {
+	/** @type {Map<any, any>} */
+	const next = new Map();
+	for (const [o, w] of own) {
+		if (making.has(o)) continue;
+		let value = ownMeshes.get(o);
+		if (!value || !hasDeformer(o, OWN)) {
+			value ??= new THREE.Vector3();
+			addDeformer(o, OWN, { kind: OWN, prefix: 'wo', key: OWN_KEY, decl: '', vertex: '#include <begin_vertex>', fragment: OWN_DECL, uniforms: { woOwn: { value } } }, { slots: true });
+		}
+		value.set(w.amount, w.rain ? 1 : 0, w.skin ? 1 : 0);
+		next.set(o, value);
+	}
 	for (const mesh of ownMeshes.keys()) if (!next.has(mesh)) removeDeformer(mesh, OWN);
 	ownMeshes = next;
+}
+
+// ---- the wet programs, made before they are drawn with ---------------------------------------------
+/** nothing waits longer for its program than this (ms) */
+const MAKING_MS = 4000;
+/** meshes that stay dry until their wet programs are ready (linked in the picture that got wet first, the skin under a head of hair stood still for a second) @type {Map<any, { done: boolean }[]>} */
+const making = new Map();
+/** material -> its wet programs by what else decides them (programKey), made or in the making @type {WeakMap<any, Map<string, { done: boolean }>>} */
+let made = new WeakMap();
+/** materials that have been wet since the last stop: what is wet stays wet, whatever program it needs next @type {WeakSet<any>} */
+let known = new WeakSet();
+/** stands in for what the view draws into @type {any} */
+let inView = null;
+
+/** what three's program takes from the mesh (WebGLPrograms.getParameters; receiveShadow is a uniform), and what is ours @param {any} o @param {boolean} own */
+function programKey(o, own) {
+	const { attributes: a, morphAttributes: m } = o.geometry;
+	const morph = m.position ?? m.normal ?? m.color;
+	return [own, low, o.isSkinnedMesh, o.isInstancedMesh && [!!o.instanceColor, !!o.morphTexture], o.isBatchedMesh && [!!o._colorsTexture], !!a.position, !!a.normal, !!a.tangent, a.color?.itemSize, morph && [morph.length, !!m.position, !!m.normal, !!m.color]].join('|');
+}
+
+/** Makes the wet programs of what gets wet now, one material of its own for each different one; every mesh drawn with it waits.
+ * @param {any[]} meshes what is visible (the rest links when it is shown) @param {Map<any, Own>} own */
+function makeFirst(meshes, own) {
+	/** @type {any} */
+	const renderer = get(globalRenderer);
+	const [scene, camera] = [get(globalScene), get(globalCamera)];
+	if (drawer || filming() || !renderer?.isWebGLRenderer || !renderer.compileAsync || !scene || !camera) return;
+	const job = { done: false };
+	/** @type {{ o: any, was: any, twins: any[] }[]} */
+	const fresh = [];
+	for (const o of meshes) {
+		const mine = own.has(o);
+		if (!o.material || !o.geometry || (mine && ownMeshes.has(o) && hasDeformer(o, OWN))) continue;
+		const slots = [o.material].flat().filter((m) => canBeWet(m) && m.visible && (mine || !known.has(m)) && wetFits(m));
+		if (!slots.length) continue;
+		const key = programKey(o, mine);
+		const twins = [];
+		const jobs = [];
+		for (const m of slots) {
+			let of = made.get(m);
+			if (!of) made.set(m, (of = new Map()));
+			if (!of.has(key)) {
+				of.set(key, job);
+				twins.push(twinOf(m, mine));
+			}
+			const wait = /** @type {{ done: boolean }} */ (of.get(key));
+			if (!wait.done) jobs.push(wait);
+		}
+		if (jobs.length) making.set(o, jobs);
+		if (twins.length) fresh.push({ o, was: o.material, twins });
+	}
+	if (!fresh.length) return;
+	const of = renderer.properties?.get([fresh[0].was].flat()[0]);
+	const before = renderer.getRenderTarget();
+	/** @type {Promise<any>} */
+	let done;
+	try {
+		// a picture that goes through the view's own target has other programs than one straight to the screen
+		if (of?.outputColorSpace === THREE.ColorManagement.workingColorSpace) renderer.setRenderTarget((inView ??= createRenderTarget(1, 1)));
+		for (const { o, twins } of fresh) o.material = twins.length > 1 ? twins : twins[0];
+		done = compileAsync(renderer, { traverse: (/** @type {(o: any) => void} */ f) => fresh.forEach(({ o }) => f(o)), traverseVisible() {} }, camera, scene);
+	} finally {
+		for (const { o, was } of fresh) o.material = was;
+		renderer.setRenderTarget(before);
+	}
+	const go = () => {
+		job.done = true;
+		for (const [o, jobs] of making) if (jobs.every((j) => j.done)) making.delete(o);
+		nextScan = 0;
+	};
+	const limit = setTimeout(go, MAKING_MS);
+	done.catch(() => {}).then(() => {
+		clearTimeout(limit);
+		go();
+		setTimeout(() => fresh.forEach(({ twins }) => twins.forEach((m) => m.dispose())), 2000); // until then the programs are kept for the meshes
+	});
+}
+
+/** a material as mark() and the wetness of its own leave it: the same program @param {any} material @param {boolean} own */
+function twinOf(material, own) {
+	const twin = material.clone();
+	const { onBeforeCompile } = material, key = material.customProgramCacheKey() + (own ? '|' + OWN_KEY : '');
+	twin.defines = { ...(material.defines ?? {}), ...wetDefines(low, mirrorFits(material)) };
+	twin.customProgramCacheKey = () => key;
+	twin.onBeforeCompile = (/** @type {any} */ shader, /** @type {any} */ renderer) => {
+		onBeforeCompile.call(material, shader, renderer);
+		if (!own) return;
+		shader.uniforms.woOwn = { value: new THREE.Vector3() };
+		shader.fragmentShader = OWN_DECL + shader.fragmentShader;
+	};
+	return twin;
 }
 
 /** between scans a node moves its number every frame*/
@@ -151,6 +256,9 @@ function writeZones() {
 	return list.some(({ z }) => z.strength > 0);
 }
 
+/** the batches kitInstancing.js draws copies with: hidden between pictures, shown inside each one @param {any} o */
+const drawnInPass = (o) => o.isInstancedMesh && o.userData.local && o.count > 0;
+
 /** @param {boolean} everything rain or a wetting zone: all of the scene; else only the objects wet on their own */
 function scan(everything) {
 	stats.scans++;
@@ -160,16 +268,23 @@ function scan(everything) {
 	const next = new Map();
 	const take = (/** @type {any} */ o) => {
 		if (!o.isMesh || !o.material) return;
-		for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (canBeWet(m) && !next.has(m) && wetFits(m)) next.set(m, mark(m));
+		for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (canBeWet(m) && !next.has(m) && wetFits(m) && (known.has(m) || !held.has(m))) next.set(m, mark(m));
 	};
-	ownWetness(everything);
+	const own = ownOf(everything);
+	/** @type {any[]} */
+	const shown = [];
 	slotsTaken = scene.environment ? 1 : 0;
 	scene.traverseVisible((/** @type {any} */ o) => {
+		if (o.isMesh && (everything || own.has(o))) shown.push(o);
+		if (everything) for (const c of o.children) if (!c.visible && drawnInPass(c)) shown.push(c);
 		if (o.isLight && o.castShadow) slotsTaken++;
 		if (o.isSpotLight && o.map) slotsTaken++;
 		if (o.isRectAreaLight) slotsTaken += 2;
 	});
 	slotsMax = get(globalRenderer)?.capabilities?.maxTextures ?? 16;
+	makeFirst(shown, own);
+	const held = new Set([...making.keys()].flatMap((o) => o.material));
+	ownWetness(own);
 	scanMirror(scene);
 	if (everything) scene.traverse(take);
 	else for (const m of ownMeshes.keys()) take(m);
@@ -522,6 +637,9 @@ export function stop() {
 	for (const mesh of ownMeshes.keys()) removeDeformer(mesh, OWN);
 	ownMeshes = new Map();
 	clearMarks();
+	making.clear();
+	made = new WeakMap();
+	known = new WeakSet();
 	WET.fill(0);
 	forgetMap();
 	last.all = 0;

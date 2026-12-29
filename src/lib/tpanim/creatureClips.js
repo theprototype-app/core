@@ -440,13 +440,12 @@ const GAIT = {
  */
 const WALK_AIR = {
 	T1: { curl: 0.75 },
-	T2: { lift: 0.74, curl: 1, foot: curve([[0, -0.66], [0.13, -0.78], [0.3, -0.58], [0.48, -0.22], [0.64, 0], [0.86, 0.12], [1, 0.2]]), toe: curve([[0, -0.6], [0.13, -0.76], [0.3, -0.58], [0.48, -0.24], [0.64, -0.02], [0.88, 0.06], [1, 0.02]]) }
+	T2: { curl: 1, foot: curve([[0, -0.66], [0.13, -0.78], [0.3, -0.58], [0.48, -0.22], [0.64, 0], [0.86, 0.12], [1, 0.2]]), toe: curve([[0, -0.6], [0.13, -0.76], [0.3, -0.58], [0.48, -0.24], [0.64, -0.02], [0.88, 0.06], [1, 0.02]]) }
 };
 /** @param {Dict} f the front foot from step() @param {number} k @param {Dict} A */
 function airPaw(f, k, A) {
 	const w = ramp(k, 0, 0.1) * (1 - ramp(k, 0.92, 1)); // joins today's values at the lift and at the landing
 	if (A.foot) (f.foot = mix(f.foot, A.foot(k), w)), (f.toe = mix(f.toe, A.toe(k), w));
-	if (A.lift) f.y *= mix(1, A.lift, ramp(k, 0, 0.12)); // k = 1: the paw is on the ground anyway
 	f.curl = A.curl * min(0, f.foot) * ramp(k, 0, 0.16); // as far as the hand trails back; open again when the hand is upright
 }
 

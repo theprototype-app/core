@@ -18,9 +18,12 @@ globalThis.$effect = () => {};
 globalThis.$effect.root = (f) => f();
 
 const stored = new Map();
+/** the browser cannot write (storage full) */
+let putFails = false;
 vi.mock('../../src/lib/idb.js', () => ({
 	idbGet: async (k) => stored.get(k),
 	idbPut: async (k, v) => {
+		if (putFails) throw new Error('QuotaExceededError');
 		stored.set(k, v);
 	},
 	idbDelete: async (k) => {
@@ -78,6 +81,7 @@ beforeEach(() => {
 	sent = [];
 	peers.set(null);
 	stored.clear();
+	putFails = false;
 	toastStore.set([]);
 	autosave.debugNewBoot();
 });
@@ -266,18 +270,117 @@ it('13. restored outside a session, the own version is an earlier copy like any 
 	expect(stored.get(autosave.EARLIER_KEY).ts).not.toBe(snapshot.ts);
 });
 
-it('14. a larger earlier copy nobody was shown is not pushed out: nothing is written and the message leaves the saved sentence out', async () => {
+const BLOCKED = 'The shared version of "Ana" was kept. Your own version is not saved: the earlier copy holds other work.';
+const SAVED = 'The shared version of "Ana" was kept. Your own version is saved as the earlier copy; restore it outside this session to use it.';
+/** Ana differs and a larger earlier copy nobody was shown is in the way: the card with the choice is up */
+async function blocked() {
 	await place();
 	const draft = entryNow();
 	find().position.set(3, 0, 0);
 	link();
 	const big = { ts: Date.now() - DAY, objects: 40, scene: {} };
 	stored.set(autosave.EARLIER_KEY, big);
-	await restore({ ts: Date.now() - 60_000, animated: [draft] });
-	expect(keptNote().length).toBe(1);
-	expect(keptNote()[0].text).toContain('The shared version of "Ana" was kept.');
-	expect(keptNote()[0].text).not.toContain('earlier copy');
+	const snapshot = { ts: Date.now() - 60_000, objects: 1, animated: [draft] };
+	stored.set('latest', snapshot);
+	await restore(snapshot);
+	expect(keptNote().length).toBe(1); // premise
+	return { draft, big, snapshot };
+}
+/** a press on the card's one button, as Toasts.svelte does it (the card stays: keepOpen) */
+const press = () => keptNote()[0].actions[0].action();
+/** the card's close, as Toasts.svelte does it */
+const close = () => {
+	keptNote()[0].onDismiss?.();
+	toastStore.set([]);
+};
+
+it('14. a larger earlier copy nobody was shown is not pushed out: nothing is written, the card says NOT SAVED and offers the choice', async () => {
+	const { big } = await blocked();
+	expect(keptNote()[0].text).toBe(BLOCKED);
+	expect(keptNote()[0].actions.map((a) => a.label)).toEqual(['Keep mine as the earlier copy']);
+	expect(keptNote()[0].actions[0].keepOpen).toBe(true);
 	expect(stored.get(autosave.EARLIER_KEY)).toBe(big);
+});
+
+it('17. blocked, a press: the draft is the earlier copy with the own mark, the card says saved, and the first write leaves it', async () => {
+	const { draft, snapshot } = await blocked();
+	await press();
+	expect(stored.get(autosave.EARLIER_KEY).ts).toBe(snapshot.ts);
+	expect(stored.get(autosave.EARLIER_KEY).own).toBe(true);
+	expect(keptNote().length).toBe(1);
+	expect(keptNote()[0].text).toBe(SAVED);
+	expect(keptNote()[0].actions).toEqual([]);
+	autosave.autosaveEnabled.set(true);
+	await autosave.saveNow();
+	expect(stored.get('latest').ts).not.toBe(snapshot.ts); // premise: the first write happened
+	expect(stored.get(autosave.EARLIER_KEY).animated).toEqual([draft]);
+	expect(stored.get(autosave.EARLIER_KEY).own).toBe(true);
+	// ...and the next page keeps it too
+	autosave.debugNewBoot();
+	await new Promise((done) => setTimeout(done, 5));
+	await autosave.saveNow();
+	expect(stored.get(autosave.EARLIER_KEY).animated).toEqual([draft]);
+});
+
+it('18. blocked, the page writes first, then a press: the draft is still what goes in, with the own mark', async () => {
+	const { draft, big, snapshot } = await blocked();
+	autosave.autosaveEnabled.set(true);
+	await autosave.saveNow();
+	expect(stored.get('latest').ts).not.toBe(snapshot.ts); // premise: the draft is in no copy now
+	expect(stored.get(autosave.EARLIER_KEY)).toBe(big); // premise
+	await press();
+	expect(stored.get(autosave.EARLIER_KEY).animated).toEqual([draft]);
+	expect(stored.get(autosave.EARLIER_KEY).own).toBe(true);
+	expect(keptNote()[0].text).toBe(SAVED);
+	await new Promise((done) => setTimeout(done, 5));
+	await autosave.saveNow();
+	expect(stored.get(autosave.EARLIER_KEY).animated).toEqual([draft]);
+});
+
+it('19. blocked, the card closed: the held copy is untouched, and the draft is let go (a late press writes nothing)', async () => {
+	const { big } = await blocked();
+	const late = keptNote()[0].actions[0].action;
+	close();
+	expect(stored.get(autosave.EARLIER_KEY)).toBe(big);
+	await late();
+	expect(stored.get(autosave.EARLIER_KEY)).toBe(big);
+	expect(keptNote().length).toBe(0);
+});
+
+it('20. the write fails: the card says NOT SAVED with Try again, and a press that works turns it into the saved sentence', async () => {
+	await place();
+	const draft = entryNow();
+	find().position.set(3, 0, 0);
+	link();
+	putFails = true;
+	const snapshot = { ts: Date.now() - 60_000, objects: 1, animated: [draft] };
+	await restore(snapshot);
+	expect(keptNote().length).toBe(1);
+	expect(keptNote()[0].text).toBe('The shared version of "Ana" was kept. Your own version is not saved: the browser could not write it.');
+	expect(keptNote()[0].actions.map((a) => a.label)).toEqual(['Try again']);
+	await press(); // still full
+	expect(keptNote()[0].text).toContain('Your own version is not saved');
+	expect(keptNote()[0].actions.map((a) => a.label)).toEqual(['Try again']);
+	expect(stored.get(autosave.EARLIER_KEY)).toBeUndefined();
+	putFails = false;
+	await press();
+	expect(stored.get(autosave.EARLIER_KEY).animated).toEqual([draft]);
+	expect(stored.get(autosave.EARLIER_KEY).own).toBe(true);
+	expect(keptNote()[0].text).toBe(SAVED);
+	expect(keptNote()[0].actions).toEqual([]);
+});
+
+it('21. blocked, a press, the write fails: NOT SAVED with Try again, the held copy untouched', async () => {
+	const { big } = await blocked();
+	putFails = true;
+	await press();
+	expect(keptNote()[0].text).toBe('The shared version of "Ana" was kept. Your own version is not saved: the browser could not write it.');
+	expect(keptNote()[0].actions.map((a) => a.label)).toEqual(['Try again']);
+	expect(stored.get(autosave.EARLIER_KEY)).toBe(big);
+	putFails = false;
+	await press();
+	expect(stored.get(autosave.EARLIER_KEY).own).toBe(true);
+	expect(keptNote()[0].text).toBe(SAVED);
 });
 
 it('15. a model over the saved size is saved as its smaller copy: other bytes alone are no difference', async () => {

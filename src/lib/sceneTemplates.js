@@ -405,7 +405,7 @@ export async function loadRemoteScene(entry, opts = {}) {
 			showToast(`Could not fetch "${entry.title}" (${res.status})`);
 			return false;
 		}
-		const bytes = await res.arrayBuffer();
+		const bytes = await readWithProgress(res, (loaded, total) => noteLoadBytes(job, loaded, total));
 		if (!isLive(job)) return false;
 		updateLoad(job, { phase: 'preparing' });
 		const { importSessionZip, requestLoadSession } = await import('./sessions');

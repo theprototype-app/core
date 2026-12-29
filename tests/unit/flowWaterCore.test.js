@@ -3,7 +3,7 @@
 // it belongs, a spray cloud at the foot. All of it without a browser.
 import { describe, it, expect } from 'vitest';
 import { normalizeFlowPath, flowLine, flowLineOf, flowSolverLine, MAX_FLOW_WIDTH } from '../../src/lib/sim/flowPathCore.js';
-import { waterRows, waterBreaks, layerGrid, sprayFeet, sprayPuff, foamPixels, ripplePixels, MAX_ROWS } from '../../src/lib/sim/flowWaterCore.js';
+import { waterRows, waterBreaks, layerGrid, sprayFeet, sprayPuff, lipStones, lipBoulders, foamPixels, ripplePixels, MAX_ROWS } from '../../src/lib/sim/flowWaterCore.js';
 
 const valley = (extra = {}) =>
 	normalizeFlowPath({ look: 'natural', smooth: true, width: 30, speed: 3, points: [[0, 300, 0], [200, 298, 60], [400, 295, 0], [404, 290, 0], [410, 90, 0], [430, 88, 0], [900, 80, 200]], ...extra });
@@ -179,5 +179,43 @@ describe('a wide fall', () => {
 		expect(small.n).toBe(13);
 		expect(wide.n).toBeGreaterThan(40);
 		expect(wide.extra).toBeLessThan(35); // was over 60: a sheet of 90 m landed 150 m wide
+	});
+});
+
+describe('the edge of a fall', () => {
+	const at = (width, extra = {}) => normalizeFlowPath({ look: 'natural', width, speed: 5, foam: 0.5, points: [[0, 100, 0], [0, 100, -80], [0, 60, -86], [0, 60, -200]], ...extra });
+	const grid = (width, part) => {
+		const spec = at(width), rows = waterRows(spec), g = layerGrid(rows, spec, part), n = g.position.length / 3 / rows.length;
+		return { rows, g, n, i: rows.findIndex((r) => r.lip >= 0) };
+	};
+	it('the water parts round 2 to 4 stones: 3 to 5 tongues, the same every time', () => {
+		for (let no = 0; no < 12; no++) for (const w of [4, 9, 12, 23, 40]) {
+			const k = lipStones(no, w);
+			expect(k.length >= 2 && k.length <= 4).toBe(true);
+			expect(lipStones(no, w)).toEqual(k);
+			expect(k.every((q) => Math.abs(q.x) + q.size < 0.97)).toBe(true);
+		}
+		expect(lipStones(0, 2)).toEqual([]);
+		const { g, n, i } = grid(23, 'sheet');
+		const row = Array.from({ length: n }, (_, c) => g.color[((i + 1) * n + c) * 4 + 3]);
+		const tongues = row.filter((a, c) => a > 0.08 && !(row[c - 1] > 0.08)).length;
+		expect(tongues >= 3 && tongues <= 5).toBe(true);
+	});
+	it('is no straight line: some water shoots further out', () => {
+		const { g, n, i } = grid(23, 'body');
+		const z = Array.from({ length: n }, (_, c) => g.position[(i * n + c) * 3 + 2]);
+		expect(Math.max(...z) - Math.min(...z)).toBeGreaterThan(0.8);
+	});
+	it('the stones lie at the edge, inside the river; none on a flat one', () => {
+		const spec = at(23), b = lipBoulders(waterRows(spec), 23);
+		expect(b.length >= 2 && b.length <= 4).toBe(true);
+		for (const q of b) expect(Math.abs(q.p[0]) < 11.5 && Math.abs(q.p[2] + 80) < 6 && Math.abs(q.p[1] - 100) < 1.5).toBe(true);
+		expect(lipBoulders(waterRows(at(23, { points: [[0, 1, 0], [0, 0.5, -80]] })), 23)).toEqual([]);
+	});
+	it('begins and ends softly, and a brook is clearer than a river', () => {
+		const wide = grid(23, 'body'), brook = grid(7, 'body');
+		for (const { g, n, rows } of [wide, brook]) for (const i of [0, rows.length - 1]) expect(g.color[(i * n + (n - 1) / 2) * 4 + 3]).toBeLessThan(0.05);
+		const calm = ({ g, n, rows }) => g.color[(rows.findIndex((r) => r.s > 40) * n + (n - 1) / 2) * 4 + 3];
+		expect(calm(brook)).toBeLessThan(calm(wide) * 0.8);
 	});
 });

@@ -51,13 +51,13 @@ describe('createFlowWater', () => {
 	});
 	it('river with a fall: water, foam, strands, veil, spray; a flat river has no strands and no spray', () => {
 		const w = createFlowWater(river);
-		expect(names(w)).toEqual(['body', 'sheet', 'foam', 'falls', 'veil', 'spray']);
+		expect(names(w)).toEqual(['body', 'sheet', 'foam', 'falls', 'veil', 'stones', 'spray']);
 		expect(puffs(w)).toBeGreaterThan(15);
 		expect(new Set(names(createFlowWater({ look: 'natural' })))).toEqual(new Set(['body', 'foam']));
 		w.dispose();
 	});
 	it('a phone draws fewer puffs and no veil, spray 0 none', () => {
-		expect(names(createFlowWater(river, { light: true }))).toEqual(['body', 'sheet', 'foam', 'falls', 'spray']);
+		expect(names(createFlowWater(river, { light: true }))).toEqual(['body', 'sheet', 'foam', 'falls', 'stones', 'spray']);
 		const count = (r, o) => puffs(createFlowWater(r, o));
 		expect(count(river, { light: true })).toBeLessThan(count(river));
 		expect(count({ ...river, spray: 0 })).toBe(0);

@@ -211,10 +211,12 @@ h.run(async () => {
 				const url = route.request().url();
 				let hit = /\/loadScreen\.js(\?|$)/.test(url);
 				if (!hit && /\/_app\/immutable\//.test(url)) {
+					// (a page that closes meanwhile takes the answer with it)
 					const res = await route.fetch().catch(() => null);
-					if (!res) return route.abort().catch(() => {});
-					hit = /Start anyway/.test(await res.text());
-					if (!hit) return route.fulfill({ response: res }).catch(() => {});
+					const text = res ? await res.text().catch(() => null) : null;
+					if (!res || text === null) return route.abort().catch(() => {});
+					hit = /Start anyway/.test(text);
+					if (!hit) return route.fulfill({ response: res, body: text }).catch(() => {});
 				}
 				if (!hit) return route.continue().catch(() => {});
 				refused.n++;
@@ -562,12 +564,19 @@ h.run(async () => {
 		if (built) {
 			const card = P.page.getByText('A new version is ready').first();
 			await h.eventually(() => card.count(), (v) => v > 0, '11.4 the Reload notice is there', 20000);
-			const top = await card.evaluate((/** @type {HTMLElement} */ el) => {
-				const b = el.getBoundingClientRect();
-				const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
-				return { seen: !!at && (el === at || el.contains(at) || at.contains(el)), under: !!at?.closest('#tp-load') };
-			}).catch(() => null);
-			check(top?.seen === true && top.under === false, `11.5 the Reload notice is seen, nothing lies over it (${JSON.stringify(top)})`);
+			// its text lets presses through to the view: what must be reachable is its Reload button
+			const reload = P.page.getByRole('button', { name: 'Reload', exact: true }).first();
+			const top = () =>
+				reload
+					.evaluate((/** @type {HTMLElement} */ el) => {
+						const b = el.getBoundingClientRect();
+						const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+						return { seen: !!at && (el === at || el.contains(at) || at.contains(el)), under: !!at?.closest('#tp-load'), at: at ? `${at.tagName}#${at.id}.${String(at.className).slice(0, 40)}` : null, box: [b.left, b.top, b.width, b.height].map(Math.round) };
+					})
+					.catch(() => null);
+			await h.eventually(top, (v) => v?.seen === true && v.under === false, '11.5 the Reload notice is seen and its Reload button can be pressed: nothing lies over it', 15000);
+			if (process.env.LS_DEBUG) console.log('  11 debug: ' + JSON.stringify(await top()));
+			await P.shot('e2e-11-reload-notice.png');
 		} else console.log('  SECTION NOT RUN 11.4-11.5: the Reload notice comes from a built app\'s chunk retry (npm run build, then scripts/serve-build.cjs)');
 		await wayFree(P, '11');
 		await P.close();

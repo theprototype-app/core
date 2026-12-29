@@ -137,7 +137,7 @@ h.run(async () => {
 		return s.mode;
 	}), (m) => m === 'on', 'premise: the view came on there', 90000);
 	await phone.waitForTimeout(3000);
-	/** pictures of the view while something happens, one after the other: how red each head is in each of them (null: not in the scene to see) */
+	/** pictures of the view while something happens, one after the other: the least red each head is in any of them, and its dimmest light and the last (null: no longer in the scene) */
 	const film = (what) => phone.evaluate(async (what) => {
 		const { THREE, ...s } = window.__tp.test.v1;
 		let cam, group;
@@ -147,17 +147,17 @@ h.run(async () => {
 		const grown = () => window.__row.map((u) => s.hairRuntime.strandsDebug().some((e) => e.uuid === u && e.strands > 0));
 		const heads = window.__row.map((u) => group.getObjectByProperty('uuid', u));
 		const was = grown(), shots = [];
-		if (what === 'hide') heads[was.indexOf(true)].visible = false;
-		if (what === 'show') for (const o of heads) o.visible = true;
+		if (what === 'delete') s.objectActions.deleteObjectsByUuid([window.__row[was.indexOf(true)]]);
 		if (what === 'swap') heads[was.indexOf(false)].scale.setScalar(1.7);
 		for (const o of heads) o.updateMatrixWorld(true);
+		const there = window.__row.map((u) => !!group.getObjectByProperty('uuid', u));
 		await new Promise((r) => requestAnimationFrame(r));
 		for (const t0 = performance.now(); shots.length < 12 || performance.now() - t0 < 5000; ) {
 			await new Promise((r) => requestAnimationFrame(r));
 			shots.push(canvas.toDataURL('image/jpeg', 0.95));
 			if (shots.length > 40) await new Promise((r) => setTimeout(r, 80));
 		}
-		const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }), least = heads.map(() => 99);
+		const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }), least = heads.map(() => 99), lights = heads.map(() => []);
 		for (const url of shots) {
 			const img = new Image();
 			img.src = url;
@@ -165,24 +165,25 @@ h.run(async () => {
 			[c.width, c.height] = [img.width, img.height];
 			x.drawImage(img, 0, 0);
 			heads.forEach((o, i) => {
-				if (!o.visible) return void (least[i] = null);
+				if (!there[i]) return void (least[i] = lights[i] = null);
 				o.geometry.computeBoundingSphere();
 				const p = o.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0.2, 0.5, 0.84).multiplyScalar(o.geometry.boundingSphere.radius * o.scale.x)).project(cam);
 				const px = x.getImageData(Math.round((p.x * 0.5 + 0.5) * c.width) - 3, Math.round((0.5 - p.y * 0.5) * c.height) - 3, 7, 7).data;
 				let [r, g] = [0, 0];
 				for (let k = 0; k < px.length; k += 4) [r, g] = [r + px[k], g + px[k + 1]];
 				least[i] = Math.min(least[i], +(r / Math.max(g, 1)).toFixed(2));
+				lights[i].push(Math.round(r / 49));
 			});
 		}
-		return { was, now: grown(), pictures: shots.length, least };
+		return { was, now: grown(), pictures: shots.length, least, dimmest: lights.map((l) => l && [Math.min(...l), l.at(-1)]) };
 	}, what);
-	const never = (r) => r.pictures >= 12 && r.least.every((x) => x === null || x > 1.8);
+	const never = (r) => r.pictures >= 12 && r.least.every((x) => x === null || x > 1.8) && r.dimmest.every((x) => !x || x[0] > x[1] * 0.65); // (nor a dim scalp under hair that is not there yet)
 	const still = await film('nothing');
 	h.check(never(still), `on a phone all three heads have hair (${JSON.stringify(still)})`);
-	const gains = await film('hide');
-	h.check(gains.was.some((x, i) => !x && gains.now[i]) && never(gains), `a head that gains its strands is bald in no picture (${JSON.stringify(gains)})`);
-	const back = await film('show'), loses = await film('swap');
-	h.check(loses.was.some((x, i) => x && !loses.now[i]) && never(back) && never(loses), `nor is one that loses them (${JSON.stringify([back, loses])})`);
+	const swap = await film('swap');
+	h.check(swap.was.some((x, i) => x && !swap.now[i]) && swap.was.some((x, i) => !x && swap.now[i]) && never(swap), `one gets bigger and takes the strands of another: neither is bald in any picture (${JSON.stringify(swap)})`);
+	const gains = await film('delete');
+	h.check(gains.was.some((x, i) => !x && gains.now[i]) && never(gains), `a head that gets the strands of a deleted one is bald in no picture (${JSON.stringify(gains)})`);
 	const faults2 = await phone.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug().errors);
 	h.check(faults2.length === 0, `no error there (${JSON.stringify(faults2).slice(0, 400)})`);
 

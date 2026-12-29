@@ -1,0 +1,1 @@
+- **Fixed: entering VR or AR from the Cinematic view.** The view is turned off first, then the session starts. If that takes too long, the app asks you to press again. Bake to texture says that it needs the standard view.

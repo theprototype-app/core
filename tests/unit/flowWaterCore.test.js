@@ -3,7 +3,7 @@
 // it belongs, a spray cloud at the foot. All of it without a browser.
 import { describe, it, expect } from 'vitest';
 import { normalizeFlowPath, flowLine, flowLineOf, flowSolverLine, MAX_FLOW_WIDTH } from '../../src/lib/sim/flowPathCore.js';
-import { groundUnder, lieOn, bankStones, wetGrid, collars, standing, edgeSpray, waterRows, waterBreaks, layerGrid, sprayFeet, sprayPuff, lipStones, lipBoulders, foamPixels, ripplePixels, MAX_ROWS } from '../../src/lib/sim/flowWaterCore.js';
+import { meet, groundUnder, lieOn, bankStones, wetGrid, collars, standing, edgeSpray, waterRows, waterBreaks, layerGrid, sprayFeet, sprayPuff, lipStones, lipBoulders, foamPixels, ripplePixels, MAX_ROWS } from '../../src/lib/sim/flowWaterCore.js';
 
 const valley = (extra = {}) =>
 	normalizeFlowPath({ look: 'natural', smooth: true, width: 30, speed: 3, points: [[0, 300, 0], [200, 298, 60], [400, 295, 0], [404, 290, 0], [410, 90, 0], [430, 88, 0], [900, 80, 200]], ...extra });
@@ -292,5 +292,16 @@ describe('a wide side fall runs into the river', () => {
 		for (const r of on) expect(r.p[1]).toBeGreaterThan(ground.topAt(r.p[0], r.p[2]));
 		for (let i = 1; i < rows.length; i++) expect(rows[i].p[1]).toBeLessThanOrEqual(rows[i - 1].p[1] + 0.02);
 		expect(rows[rows.length - 1].p[1]).toBeCloseTo(end, 5);
+	});
+	it('ends beside another river: runs on into it, at its level; far from any river it ends by itself', () => {
+		const main = { ...valley(), width: 24, points: [[215, 11, -300], [215, 11, 0], [215, 10, 300]] };
+		const joined = meet(spec, [{ rows: waterRows(main), width: 24 }]), rows = waterRows(joined), last = rows[rows.length - 1];
+		expect(joined.meets).toBe(true);
+		expect(Math.abs(last.p[0] - 215)).toBeLessThan(12); // in the river, not on its bank
+		expect(Math.abs(last.p[1] - 11)).toBeLessThan(0.5);
+		expect(last.p[2]).toBeGreaterThan(2); // bent down along it
+		expect(last.mouth).toBeGreaterThan(0.95);
+		expect(meet(spec, [{ rows: waterRows({ ...main, points: main.points.map((q) => [q[0] + 400, q[1], q[2]]) }), width: 24 }])).toBe(null);
+		expect(meet(spec, [])).toBe(null);
 	});
 });

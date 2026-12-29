@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { normalizeFlowPath } from './flowPathCore.js';
 import { mistLight, readAirLight } from '../air/airCore.js';
-import { SKEW, waterRows, layerGrid, wetGrid, bankStones, collars, standing, groundUnder, lieOn, driftPixels, edgeSpray, sprayFeet, sprayPuff, foamPixels, ripplePixels, lipBoulders, rnd, TILE_TIME } from './flowWaterCore.js';
+import { SKEW, waterRows, layerGrid, wetGrid, bankStones, collars, standing, groundUnder, lieOn, meet, driftPixels, edgeSpray, sprayFeet, sprayPuff, foamPixels, ripplePixels, lipBoulders, rnd, TILE_TIME } from './flowWaterCore.js';
 
 // The natural look of a Flow path (LAZY: flowPaths.js loads it when a river with look "natural" is
 // on screen). Layers over the path (the water, lace of foam, strands and a veil in the falls) and a spray
@@ -290,6 +290,12 @@ function makeSpray(feet, each, edges, map) {
 }
 const CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
 
+/** metres from p to the line a to b, seen from above @param {number[]} p @param {number[]} a @param {number[]} b */
+function beside(p, a, b) {
+	const x = b[0] - a[0], z = b[2] - a[2], t = Math.min(1, Math.max(0, ((p[0] - a[0]) * x + (p[2] - a[2]) * z) / (x * x + z * z || 1)));
+	return Math.hypot(p[0] - a[0] - x * t, p[2] - a[2] - z * t);
+}
+
 /** the one river that looks at the scene right now: thirteen at once would be thirteen times the work in a frame @type {any} */
 let looking = null;
 
@@ -298,7 +304,7 @@ let looking = null;
  * @param {any} record @param {{light?: boolean}} [opts] light = a phone or headset
  */
 export function createFlowWater(record, opts = {}) {
-	const spec = normalizeFlowPath(record);
+	let spec = normalizeFlowPath(record);
 	const pics = shared();
 	const rows = waterRows(spec);
 	const group = new THREE.Group();
@@ -374,28 +380,45 @@ export function createFlowWater(record, opts = {}) {
 	let shapes = [];
 	/** @type {ReturnType<typeof makeSpray>} */
 	let spray = null;
-	const build = () => {
-		clear();
-		const put = (/** @type {any} */ mesh) => (shapes.push(mesh), group.add(mesh));
-		for (const l of layers) {
-			const geometry = geometryOf(rows, spec, l.layer, l.slow);
-			if (geometry) put(visual(new THREE.Mesh(geometry, l.material), l.name, l.order));
+	/** all shapes of the river, one a step, and at the end the change from the old ones in one go: a long river in one step held a picture for a quarter second */
+	function* build() {
+		/** @type {any[]} */
+		const next = [];
+		/** @type {ReturnType<typeof makeSpray>} */
+		let cloud = null;
+		let done = false;
+		try {
+			for (const l of layers) {
+				const geometry = geometryOf(rows, spec, l.layer, l.slow);
+				if (geometry) next.push(visual(new THREE.Mesh(geometry, l.material), l.name, l.order));
+				yield;
+			}
+			// the wet strip is a thing of real rivers, not of a brook one can step over
+			for (const make of [() => (spec.width < 5 ? null : wetOf(rows, spec)), () => stonesOf(rows, spec.width, pics.ripple)]) {
+				const mesh = make();
+				if (mesh) next.push(mesh);
+				yield;
+			}
+			if (spec.spray > 0) cloud = makeSpray(sprayFeet(rows, spec.width), puffCount(spec.spray, !!opts.light), edgeSpray(rows, spec.width), pics.puff);
+			if (cloud) next.push(cloud.mesh);
+			done = true;
+		} finally {
+			if (!done) free(next); // the river went away meanwhile
 		}
-		// the wet strip is a thing of real rivers, not of a brook one can step over
-		for (const mesh of [spec.width < 5 ? null : wetOf(rows, spec), stonesOf(rows, spec.width, pics.ripple)]) if (mesh) put(mesh);
-		if (spec.spray > 0) spray = makeSpray(sprayFeet(rows, spec.width), puffCount(spec.spray, !!opts.light), edgeSpray(rows, spec.width), pics.puff);
-		if (spray) put(spray.mesh);
-	};
-	const clear = () => {
-		for (const m of shapes) {
+		free(shapes);
+		shapes = next;
+		spray = cloud;
+		if (next.length) group.add(...next);
+	}
+	/** @param {any[]} meshes */
+	const free = (meshes) => {
+		for (const m of meshes) {
 			m.removeFromParent();
 			m.geometry.dispose();
 			if (!layers.some((l) => l.material === m.material)) m.material.dispose();
 		}
-		shapes = [];
-		spray = null;
 	};
-	build();
+	for (const _ of build());
 
 	/** the scene round the river, looked at once, in small pieces: the water lies on the ground, a rock in it has a waterline too @type {Generator<void, void> | null} */
 	let search = spec.width >= 3 ? lookFor() : null;
@@ -403,9 +426,12 @@ export function createFlowWater(record, opts = {}) {
 		const v = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), ball = new THREE.Sphere(), to = new THREE.Matrix4(), back = new THREE.Matrix4();
 		/** @type {any[]} */
 		const meshes = [];
+		/** @type {any[]} */
+		const rivers = [];
 		/** @param {any} o */
 		const gather = (o) => {
 			if (o.userData?.__fluidVisual || o.visible === false) return;
+			if (o.userData?.flowPath && o.userData.flowPath !== record) rivers.push(o);
 			if (o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh && !o.userData?.flowPath && o.geometry?.getAttribute?.('position')) meshes.push(o);
 			o.children.forEach(gather);
 		};
@@ -419,6 +445,21 @@ export function createFlowWater(record, opts = {}) {
 			return some.some((r) => ball.center.distanceTo(v.fromArray(r.p)) < ball.radius + reach);
 		});
 		yield;
+		// 0. does it run into another river?
+		const others = [], end = spec.points[spec.points.length - 1];
+		for (const o of rivers) {
+			o.updateWorldMatrix(true, false);
+			toRiver(o);
+			const s = normalizeFlowPath(o.userData.flowPath);
+			s.points = s.points.map((/** @type {number[]} */ p) => v.fromArray(p).applyMatrix4(to).toArray());
+			if (s.points.some((/** @type {number[]} */ p, /** @type {number} */ i) => i && beside(end, s.points[i - 1], p) < s.width + spec.width * 1.6 + 8)) others.push({ rows: waterRows(s), width: s.width });
+			yield;
+		}
+		const joined = meet(spec, others);
+		if (joined) {
+			spec = joined;
+			rows.splice(0, rows.length, ...waterRows(spec));
+		}
 		// 1. the ground: leaves and glass are none
 		const ground = groundUnder(rows, spec.width), t9 = Array(9).fill(0);
 		let left = 3e6;
@@ -438,7 +479,7 @@ export function createFlowWater(record, opts = {}) {
 			}
 			yield;
 		}
-		if (lieOn(rows, spec.width, ground.topAt)) build();
+		if (lieOn(rows, spec.width, ground.topAt) || joined) yield* build();
 		if (!(spec.foam > 0) || spec.width < 5) return;
 		yield;
 		// 2. what stands in the water
@@ -494,7 +535,10 @@ export function createFlowWater(record, opts = {}) {
 			if (search && group.parent && ++ticks > 60 && (!looking || looking === group)) {
 				looking = group;
 				const until = performance.now() + 2;
-				do if (search.next().done) search = looking = null;
+				do if (search.next().done) {
+					search = looking = null;
+					group.userData.settled = true;
+				}
 				while (search && performance.now() < until);
 			}
 			// v runs against the way of the water, so the picture moves down the river; only the part under
@@ -519,8 +563,11 @@ export function createFlowWater(record, opts = {}) {
 		},
 		dispose() {
 			if (looking === group) looking = null;
+			search?.return();
 			search = null;
-			clear();
+			free(shapes);
+			shapes = [];
+			spray = null;
 			group.removeFromParent();
 			for (const t of trash) t.dispose();
 		}

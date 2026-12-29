@@ -46,6 +46,7 @@
 
 - With Cinematic on, screenshots can come out empty, and VR may not start: turn Cinematic off first.
 - With Cinematic on, a scene played from behind, from the side or from above shows the first person view; turn Cinematic off for it.
+- Someone who joins in the short moment after an assistant builds something can miss a change made in that same moment, and a model of more than 400 parts made then does not reach them.
 - Curly hair seen from very close costs a phone about 2.4 ms more per picture than in 2.9.1 (about 53 instead of 58 pictures a second on an Honor foldable).
 
 ## 2.10.0: Bones, movements and hair colours

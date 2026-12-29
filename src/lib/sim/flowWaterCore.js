@@ -305,7 +305,7 @@ export function bankStones(rows, width) {
 			const r = rows[i];
 			if (s < 0 || r.fall > 0.04 || r.left < width * 0.6) return;
 			const a = rnd(j * 3 + bank * 5 + 2), b = rnd(j * 11 + bank * 7 + 4), seed = j * 5 + bank;
-			const size = big * (0.045 + 0.1 * rnd(j * 13 + bank * 3) ** 1.6), x = bank * half * wander(r.s, width, bank) * drawn(r, width) * (0.99 - 0.11 * rnd(j * 17 + bank));
+			const size = big * (0.045 + 0.1 * rnd(j * 13 + bank * 3) ** 1.6), x = bank * half * wander(r.s, width, bank, r.wide) * drawn(r, width) * (0.99 - 0.11 * rnd(j * 17 + bank));
 			if (r.mouth > 0.2) return; // no stones where it meets the river
 			out.push({ p: [r.p[0] + r.side[0] * x, r.p[1] - size * 0.04, r.p[2] + r.side[2] * x], along: [r.side[2], 0, -r.side[0]], size: [size, size * (0.6 + 0.3 * b), size * (0.9 + 0.8 * a)], seed, level: r.p[1], s: r.s, off: x });
 		});
@@ -356,7 +356,7 @@ export function collars(rows, width, stones, foam) {
 				position.push(at[0] + r.side[0] * off, at[1] + 0.02, at[2] + r.side[2] * off);
 				// a line of small bubbles: finer than the streaks of the river, and as long as wide
 				uv.push(x * 0.16 + n * 0.37, n * 0.21 - z * 0.11);
-				const bank = half * wander(r.s, width, off < 0 ? -1 : 1) * drawn(r, width);
+				const bank = half * wander(r.s, width, off < 0 ? -1 : 1, r.wide) * drawn(r, width);
 				const wet = (1 - smoothstep(bank - 0.45, bank - 0.08, Math.abs(off))) * (1 - smoothstep(0.02, 0.15, r.fall)) * (r.lip < 0 || r.lip > edgeOf(width) ? 1 - smoothstep(-1.4, -0.3, r.lip < 0 ? r.lip : -9) : 0);
 				color.push(1, 1, 1, Math.min(1, white * (0.35 + foam * 2)) * wet);
 			}
@@ -484,10 +484,10 @@ function dense(line, step) {
 /** @param {number[]} a @param {number[]} b */
 const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
 
-/** how far a bank wanders, as a part of the half width: no river has ruler-straight sides @param {number} s @param {number} width @param {number} bank -1 | 1 */
-function wander(s, width, bank) {
+/** how far a bank wanders, as a part of the half width: no river has ruler-straight sides @param {number} s @param {number} width @param {number} bank -1 | 1 @param {number} [wide] a stream that has gathered winds more: its bed is small against the fall it comes from */
+function wander(s, width, bank, wide = 1) {
 	const x = s / Math.max(width, 0.5);
-	return 1 + 0.07 * Math.sin(x * 1.9 + bank * 2.1) + 0.05 * Math.sin(x * 4.7 + bank * 0.7) + 0.03 * Math.sin(x * 11.3 + bank * 4);
+	return 1 + 0.07 * Math.sin(x * 1.9 + bank * 2.1) + 0.05 * Math.sin(x * 4.7 + bank * 0.7) + 0.03 * Math.sin(x * 11.3 + bank * 4) + (1 - wide) * (0.15 * Math.sin(s * 0.27 + bank * 1.3) + 0.1 * Math.sin(s * 0.71 + bank * 3.1));
 }
 
 /** seconds of travel in one texture length, per layer */
@@ -599,7 +599,7 @@ export function layerGrid(rows, spec, part, slow) {
 			const k = i * n + c, x = across[c];
 			const gone = parted(parts, r.lip, x, spec.width);
 			// water in the air spreads, more and more on its way down
-			const off = x * (half + spread * (0.12 + 0.7 * r.open) * r.fall) * wander(r.s, spec.width, x < 0 ? -1 : 1) * drawn(r, spec.width);
+			const off = x * (half + spread * (0.12 + 0.7 * r.open) * r.fall) * wander(r.s, spec.width, x < 0 ? -1 : 1, r.wide) * drawn(r, spec.width);
 			// a tongue shoots further out than the water beside it: from above the edge is no ruler line
 			const out = atLip ? edge * smoothstep(-edge * 0.35, edge * 0.1, r.lip) * (1 - smoothstep(edge, edge * 2, r.lip)) * (0.2 * (patchy(x * Math.max(1, spec.width / 26) * 1.9, r.no * 2.7) - 0.35) - 0.06 * gone) * (1 - smoothstep(0.85, 1, Math.abs(x))) : 0;
 			position[k * 3] = r.p[0] + r.side[0] * off + r.side[2] * out;
@@ -686,7 +686,7 @@ export function wetGrid(rows, spec) {
 		across.forEach(([x, dark], c) => {
 			const k = i * n + c, bank = x < 0 ? -1 : 1, part = patchy(r.s * 0.37, bank * 2.2);
 			// metres beside a wide river, not a share of it; here broader, there narrower
-			const off = bank * (half * wander(r.s, spec.width, bank) * drawn(r, spec.width) + (Math.abs(x) - 1) * wide * (0.7 + 0.8 * part));
+			const off = bank * (half * wander(r.s, spec.width, bank, r.wide) * drawn(r, spec.width) + (Math.abs(x) - 1) * wide * (0.7 + 0.8 * part));
 			position.set([r.p[0] + r.side[0] * off, r.p[1] + 0.01, r.p[2] + r.side[2] * off], k * 3);
 			color[k * 4 + 3] = dark * ends;
 			if (i + 1 < rows.length && c + 1 < n && c !== WET.length - 1 && r.fall < 0.4) index.push(k, k + 1, k + n, k + 1, k + n + 1, k + n);
@@ -696,7 +696,7 @@ export function wetGrid(rows, spec) {
 }
 
 /** the colour of water full of air */
-const AIR = [0.56, 0.6, 0.62];
+const AIR = [0.7, 0.84, 0.96]; // a little blue: between the strands of a fall in the shade warm light made it brown like the rock
 /** a "#rrggbb" as light, never 0 @param {string | undefined} hex */
 const linear = (hex) => [1, 3, 5].map((i) => Math.max(0.01, (parseInt((hex ?? '#2b4f4a').slice(i, i + 2), 16) / 255) ** 2.2));
 
@@ -743,7 +743,7 @@ function alphaOf(layer, r, x, spec) {
 	// the thin line of foam the water leaves where it touches the ground
 	const line = smoothstep(0.93, 0.96, x) * (1 - smoothstep(0.98, 1, x)) * (1 - r.fall) * Math.min(1, 0.3 + 2.4 * spec.foam) * (spec.foam > 0 ? 1 : 0);
 	// where the stream runs into the river the two mix in foam
-	const mix = r.mouth * smoothstep(0.1, 0.5, r.mouth) * (0.35 + 0.65 * patchy(x * 5, r.s * 0.4)) * Math.min(1, 1.8 * spec.foam) * soft;
+	const mix = r.mouth * smoothstep(0.1, 0.5, r.mouth) * smoothstep(0.25, 0.75, patchy(x * 2.6 + r.s * 0.21, r.s * 0.33 - x * 1.7)) * Math.min(0.8, 1.4 * spec.foam) * soft;
 	return Math.min(1, Math.max(mix, line * smoothstep(0.18, 0.42, patchy(r.s * 0.9, 4.4)), soft * Math.max(smoothstep(0.1, 0.7, r.foam), bank, 0.02) * (1 - r.fall) * 2 * spec.foam));
 }
 

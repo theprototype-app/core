@@ -129,9 +129,9 @@ export function growFringe(coat, u, n, fine, links, curly, tufts, hands = 0, cro
 		show(on) {
 			for (const { mesh } of both) mesh.visible = on;
 		},
-		/** hairs went over to other locks */
-		relock() {
-			for (const { copy } of both) copy(['aRoot', 'aLock', 'aGuide', 'aBlend', 'aRand']);
+		/** hairs went over to other locks @param {string[]} names what of them is another now */
+		relock(names) {
+			for (const { copy } of both) copy(names);
 		},
 		look() {
 			const m = coat.material;

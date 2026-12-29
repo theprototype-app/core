@@ -2,7 +2,7 @@
 // A plain river lies on the ground: lifted where the ground covers it, left alone everywhere else.
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { tickRiverGround } from '../../src/lib/sim/flowGround.js';
+import { tickRiverGround, riverGroundDebug } from '../../src/lib/sim/flowGround.js';
 import { stampFlowPath, applyFlowPathTo, flowPathGeometry, riverLift } from '../../src/lib/sim/flowPathObject.js';
 import { applyFlowFloat } from '../../src/lib/sim/motionNodes.js';
 
@@ -135,5 +135,34 @@ describe('a plain river and the ground', () => {
 		const p = r.geometry.getAttribute('position');
 		expect(p.getY(4)).toBeGreaterThan(0.3); // the middle: nine corners a row
 		expect(p.getY(p.count - 1)).toBeCloseTo(0.02, 2);
+	});
+	it('a river that comes, goes or lies beside it: the same shape whatever came first', () => {
+		const h = (x) => (x > 9.5 ? -1 : 0.3), near = (o) => {
+			const p = o.geometry.getAttribute('position'); // the height 1.5 m before the land ends, where it comes down to another river
+			for (let i = 0; i < p.count; i++) if (p.getX(i) > 8) return p.getY(i);
+			return NaN;
+		};
+		const big = river([[12, 0, -18], [12, 0, 18]], { width: 5 }), r = river([[-12, 0.02, 0], [11, 0.02, 0]]), root = scene(land(h), r);
+		settle(root);
+		const alone = near(r);
+		expect(alone).toBeGreaterThan(0.25);
+		root.add(big);
+		settle(root);
+		expect(near(r)).toBeLessThan(alone - 0.05); // it flows into the new one
+		big.removeFromParent();
+		settle(root);
+		expect(near(r)).toBeCloseTo(alone, 5);
+	});
+	it('a copy beside a river lies as high as the river, and the two come to rest', () => {
+		const one = river([[-10, 0, 0], [10, 0, 0]]), two = river([[-10, 0, 0], [10, 0, 0]]), root = scene(land(() => 0.3, 60), one, two);
+		two.position.set(0.5, 0, 0.5);
+		settle(root);
+		const y = (o) => Array.from(o.geometry.getAttribute('position').array).filter((_, i) => i % 3 === 1).map((v) => +v.toFixed(4));
+		expect(Math.min(...y(one))).toBeGreaterThan(0.25);
+		expect(y(two)).toEqual(y(one));
+		const was = [one.geometry, two.geometry], n = riverGroundDebug().searches;
+		settle(root);
+		expect([one.geometry, two.geometry].map((g, i) => g === was[i])).toEqual([true, true]);
+		expect(riverGroundDebug().searches).toBe(n);
 	});
 });

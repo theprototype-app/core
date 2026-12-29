@@ -227,14 +227,20 @@ function cornersOf(river, spec, rows) {
 	return at;
 }
 
-/** does it end in (or close beside) another river? @param {number[]} end world @param {any} river @param {any[]} rivers @param {number} width */
+/** does it end in (or close beside) another river? Not where that one ends too: two rivers side by side (a copy) do not flow into each other. @param {number[]} end world @param {any} river @param {any[]} rivers @param {number} width */
 function endsIn(end, river, rivers, width) {
 	const p = new THREE.Vector3();
 	return rivers.some((o) => {
 		if (o === river) return false;
 		const s = normalizeFlowPath(o.userData.flowPath);
 		p.fromArray(end).applyMatrix4(o.matrixWorld.clone().invert());
-		return riverRows(s).some((r) => Math.abs(r.c[1] - p.y) < 1.5 && Math.hypot(r.c[0] - p.x, r.c[2] - p.z) < s.width / 2 + width);
+		const rows = riverRows(s), reach = s.width / 2 + width;
+		let near = reach, at = Infinity;
+		for (const r of rows) {
+			const d = Math.abs(r.c[1] - p.y) < 1.5 ? Math.hypot(r.c[0] - p.x, r.c[2] - p.z) : Infinity;
+			if (d < near) [near, at] = [d, r.s];
+		}
+		return at < rows[rows.length - 1].s - reach;
 	});
 }
 
@@ -290,23 +296,39 @@ function bisect(rows, s) {
 	return lo;
 }
 
+/** @type {WeakMap<any, {key: number, settled: boolean}>} the line of a river at the last look */
+const lines = new WeakMap();
+
+/** where a river's line runs, NOT the ribbon made from it: laying one river down must not send its neighbour to look again @param {any} o @param {any} spec */
+function lineOf(o, spec) {
+	let key = spec.width;
+	for (const list of [o.matrixWorld.elements, ...spec.points]) for (let i = 0; i < list.length; i++) key = (key * 1.61803398875 + list[i] * (i + 3.7)) % 1e9;
+	const now = { key, settled: lines.get(o)?.key === key };
+	lines.set(o, now);
+	return now;
+}
+
 /** which river has to look again, and at what @param {any} root @param {any[]} rivers */
 function nextJob(root, rivers) {
 	const grounds = groundsOf(root).map((o) => ({ o, is: look(o) }));
-	const box = new THREE.Box3(), v = new THREE.Vector3();
-	for (const river of rivers) {
-		const spec = normalizeFlowPath(river.userData.flowPath), e = river.matrixWorld.elements;
+	const v = new THREE.Vector3();
+	const all = rivers.map((river) => {
+		const spec = normalizeFlowPath(river.userData.flowPath), e = river.matrixWorld.elements, box = new THREE.Box3();
 		const width = spec.width * Math.max(Math.hypot(e[0], e[1], e[2]), Math.hypot(e[8], e[9], e[10]));
-		if (!look(river).settled) continue; // it is being moved or drawn
-		box.makeEmpty();
 		for (const p of spec.points) box.expandByPoint(v.fromArray(p).applyMatrix4(river.matrixWorld));
 		box.min.addScalar(-width);
 		box.max.addScalar(width);
 		box.max.y += UP_MAX;
+		return { river, e, width, box, line: lineOf(river, spec) };
+	});
+	for (const { river, e, width, box } of all) {
+		if (!look(river).settled) continue; // it is being moved or drawn
 		const near = grounds.filter(({ is }) => is.settled && is.box.intersectsBox(box) && Math.min(is.box.max.x - is.box.min.x, is.box.max.z - is.box.min.z) >= width * 2);
 		let sig = 1;
 		for (let i = 0; i < 16; i++) sig = (sig * 1.61803398875 + e[i] * (i + 3.7)) % 1e9;
 		for (const { is } of near) sig += is.key;
+		// a river it may flow into: come, gone or moved
+		for (const o of all) if (o.river !== river && o.line.settled && o.box.intersectsBox(box)) sig += o.line.key;
 		const was = done.get(river);
 		if (was && was.geometry === river.geometry && was.sig === sig) continue;
 		stats.searches++;

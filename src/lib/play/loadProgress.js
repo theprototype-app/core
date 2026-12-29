@@ -10,19 +10,19 @@
 //
 // RULES it keeps, whatever the inputs do:
 //   * real numbers only: nothing is shown that was not counted (no made-up percentage);
-//   * the bar never runs backwards and a count never falls (a total may grow: a guest learns of
+//   * the bar is THREE pieces side by side (download | objects | picture); each fills as its own
+//     line says, a finished piece stays full and a piece whose turn has not come stays EMPTY;
+//     nothing to download (cached, a guest) = the download piece is full at once;
+//   * no piece ever runs backwards and a count never falls (a total may grow: a guest learns of
 //     more objects, a pack adds pieces);
 //   * after START_ANYWAY_MS without the start a "Start anyway" offer;
 //   * a load that ends inside QUIET_MS never shows a screen at all.
 
 export const START_ANYWAY_MS = 20000;
 export const QUIET_MS = 300;
-/** bar shares: the download, the objects, the picture */
-const DOWNLOAD_END = 0.5;
-const OBJECTS_END = 0.95;
-
 /**
  * @typedef {'boot'|'download'|'objects'|'picture'|'done'} LoadStep
+ * @typedef {number | 'moving'} LoadPart 0..1, or 'moving' = at work with no number to show
  * @typedef {{
  *   step: LoadStep,
  *   bytes?: number, bytesTotal?: number,
@@ -30,7 +30,7 @@ const OBJECTS_END = 0.95;
  *   failed?: string[]
  * }} LoadInput
  * @typedef {{
- *   step: LoadStep, line: string, fraction: number, moving: boolean,
+ *   step: LoadStep, line: string, parts: LoadPart[],
  *   startAnyway: boolean, failed: string[], done: number, total: number
  * }} LoadView
  */
@@ -50,7 +50,9 @@ export function failedLine(failed) {
 
 /** @param {number} [startedAt] ms clock value of the load's start */
 export function createLoadProgress(startedAt = 0) {
-	let fraction = 0;
+	/** the numbers each piece has reached: download, objects (the picture piece has no number) */
+	let down = 0;
+	let objs = 0;
 	let bytes = 0;
 	let done = 0;
 	let total = 0;
@@ -62,34 +64,36 @@ export function createLoadProgress(startedAt = 0) {
 		update(input, now) {
 			// a step never goes back either (a late pack piece does not return the screen to "Downloading")
 			if (ORDER.indexOf(input.step) > ORDER.indexOf(step)) step = input.step;
+			const at = ORDER.indexOf(step);
 			const failed = input.failed ?? [];
 			let line = 'Loading';
-			let moving = false;
-			let at = fraction;
+			let sized = false;
 			if (step === 'download') {
 				bytes = Math.max(bytes, input.bytes ?? 0);
 				const size = Math.max(input.bytesTotal ?? 0, 0);
-				line = 'Downloading ' + megabytes(bytes, size >= bytes ? size : 0);
-				if (size >= bytes && size > 0) at = (bytes / size) * DOWNLOAD_END;
-				else moving = true;
+				sized = size >= bytes && size > 0;
+				line = 'Downloading ' + megabytes(bytes, sized ? size : 0);
+				if (sized) down = Math.max(down, Math.min(1, bytes / size));
 			} else if (step === 'objects') {
 				total = Math.max(total, input.total ?? 0);
 				done = Math.min(total, Math.max(done, input.done ?? 0));
 				line = 'Loading objects ' + done + ' of ' + total;
-				at = DOWNLOAD_END + (total > 0 ? done / total : 0) * (OBJECTS_END - DOWNLOAD_END);
-			} else if (step === 'picture') {
-				line = 'Getting the picture ready';
-				at = OBJECTS_END;
-			} else if (step === 'done') {
-				line = failed.length ? failedLine(failed) : '';
-				at = 1;
-			} else moving = true;
-			fraction = Math.max(fraction, Math.min(1, at));
+				// a total that grew must not pull the piece back: it waits where it stood
+				objs = Math.max(objs, total > 0 ? done / total : 0);
+			} else if (step === 'picture') line = 'Getting the picture ready';
+			else if (step === 'done') line = failed.length ? failedLine(failed) : '';
+			/** @type {LoadPart[]} */
+			const parts = [
+				// past its turn = full (also when there was nothing to download); no size known and no
+				// number reached yet = moving
+				at > 1 ? 1 : sized || down > 0 ? down : 'moving',
+				at > 2 ? 1 : at === 2 ? objs : 0,
+				at > 3 ? 1 : at === 3 ? 'moving' : 0
+			];
 			return {
 				step,
 				line,
-				fraction,
-				moving,
+				parts,
 				startAnyway: step !== 'done' && now - startedAt >= START_ANYWAY_MS,
 				failed,
 				done,

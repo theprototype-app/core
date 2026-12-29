@@ -14,39 +14,47 @@ describe('loading screen numbers', () => {
 		expect(megabytes(44 * MB, 43 * MB)).toBe('43 of 43 MB');
 	});
 
-	it('walks download, objects, picture, done with real numbers only', () => {
+	it('walks download, objects, picture, done: three pieces, each with its own real number', () => {
 		const p = createLoadProgress(0);
-		expect(p.update({ step: 'boot' }, 0)).toMatchObject({ line: 'Loading', moving: true, fraction: 0 });
+		expect(p.update({ step: 'boot' }, 0)).toMatchObject({ line: 'Loading', parts: ['moving', 0, 0] });
 		const d = p.update({ step: 'download', bytes: 12 * MB, bytesTotal: 43 * MB }, 100);
 		expect(d.line).toBe('Downloading 12 of 43 MB');
-		expect(d.moving).toBe(false);
-		expect(d.fraction).toBeCloseTo((12 / 43) * 0.5, 5);
+		expect(d.parts[0]).toBeCloseTo(12 / 43, 5);
+		expect(d.parts.slice(1)).toEqual([0, 0]);
 		const o = p.update({ step: 'objects', done: 34, total: 120 }, 200);
 		expect(o.line).toBe('Loading objects 34 of 120');
-		expect(o.fraction).toBeCloseTo(0.5 + (34 / 120) * 0.45, 5);
-		expect(p.update({ step: 'picture' }, 300)).toMatchObject({ line: 'Getting the picture ready', fraction: 0.95 });
-		expect(p.update({ step: 'done' }, 400)).toMatchObject({ line: '', fraction: 1, startAnyway: false });
+		expect(o.parts[0]).toBe(1);
+		expect(o.parts[1]).toBeCloseTo(34 / 120, 5);
+		// the picture piece stays EMPTY until its turn
+		expect(o.parts[2]).toBe(0);
+		expect(p.update({ step: 'picture' }, 300)).toMatchObject({ line: 'Getting the picture ready', parts: [1, 1, 'moving'] });
+		expect(p.update({ step: 'done' }, 400)).toMatchObject({ line: '', parts: [1, 1, 1], startAnyway: false });
 	});
 
-	it('size unknown: megabytes so far and a moving bar, no invented share', () => {
+	it('nothing to download (cached, a guest): the download piece is full at once, the picture piece empty', () => {
+		const p = createLoadProgress(0);
+		expect(p.update({ step: 'objects', done: 34, total: 120 }, 5).parts).toEqual([1, 34 / 120, 0]);
+	});
+
+	it('size unknown: megabytes so far and a moving piece, no invented share', () => {
 		const p = createLoadProgress(0);
 		const v = p.update({ step: 'download', bytes: 12 * MB, bytesTotal: 0 }, 10);
 		expect(v.line).toBe('Downloading 12 MB');
-		expect(v.moving).toBe(true);
-		expect(v.fraction).toBe(0);
+		expect(v.parts).toEqual(['moving', 0, 0]);
 		// a size smaller than what already came is a wrong header: treated as unknown
 		const w = p.update({ step: 'download', bytes: 20 * MB, bytesTotal: 5 * MB }, 20);
 		expect(w.line).toBe('Downloading 20 MB');
-		expect(w.moving).toBe(true);
+		expect(w.parts[0]).toBe('moving');
 	});
 
-	it('the bar never runs backwards and counts never fall', () => {
+	it('no piece runs backwards and counts never fall', () => {
 		const p = createLoadProgress(0);
-		let last = 0;
+		const last = [0, 0, 0];
 		let lastDone = 0;
 		const feed = [
 			{ step: 'download', bytes: 30 * MB, bytesTotal: 40 * MB },
 			{ step: 'download', bytes: 10 * MB, bytesTotal: 40 * MB }, // a retry starting over
+			{ step: 'download', bytes: 31 * MB, bytesTotal: 0 }, // the size is lost: the piece keeps its number
 			{ step: 'objects', done: 0, total: 10 },
 			{ step: 'objects', done: 8, total: 10 },
 			{ step: 'objects', done: 8, total: 200 }, // the total grew: a guest learns of more
@@ -58,12 +66,17 @@ describe('loading screen numbers', () => {
 		];
 		for (const input of feed) {
 			const v = p.update(/** @type {any} */ (input), 1);
-			expect(v.fraction).toBeGreaterThanOrEqual(last);
+			v.parts.forEach((part, i) => {
+				// once a piece showed a number it never goes back to "moving" or to less
+				if (last[i] > 0) expect(part).not.toBe('moving');
+				const n = part === 'moving' ? 0 : part;
+				expect(n).toBeGreaterThanOrEqual(last[i]);
+				last[i] = n;
+			});
 			expect(v.done).toBeGreaterThanOrEqual(lastDone);
-			last = v.fraction;
 			lastDone = v.done;
 		}
-		expect(last).toBe(1);
+		expect(last).toEqual([1, 1, 1]);
 	});
 
 	it('a step never goes back', () => {
@@ -76,8 +89,8 @@ describe('loading screen numbers', () => {
 		const p = createLoadProgress(0);
 		const v = p.update({ step: 'objects', done: 0, total: 0 }, 1);
 		expect(v.line).toBe('Loading objects 0 of 0');
-		expect(Number.isFinite(v.fraction)).toBe(true);
-		expect(p.update({ step: 'done' }, 2).fraction).toBe(1);
+		expect(v.parts).toEqual([1, 0, 0]);
+		expect(p.update({ step: 'done' }, 2).parts).toEqual([1, 1, 1]);
 	});
 
 	it('offers Start anyway after 20 s, not before, and not at the end', () => {

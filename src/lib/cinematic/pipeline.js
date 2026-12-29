@@ -34,14 +34,14 @@
 //     composited LAST, after the bloom (an editor helper, never graded).
 import * as THREE from 'three';
 import { compileAsync } from '../render/compile.js';
-import { QUALITY } from './cinematicCore.js';
+import { QUALITY, SSR_MIN_SIDE } from './cinematicCore.js';
 import { lightFilter } from './lightFilter.js';
 
 /** the lighting numbers per step (100-light presets "medium" / "high"; GI intensity as tuned there) */
 const LIGHT = { slices: 2, steps: 8, giIntensity: 10, aoIntensity: 1, radius: 12, thickness: 1, ssrMaxDistance: 6, ssrIntensity: 1, dielectric: 0.25 };
 
 /**
- * @param {{ W: any, T: any, renderer: any, scene: any, camera: any, quality: import('./cinematicCore.js').Quality, lighting?: { gi: boolean, ssr: boolean, scale: number }, baked?: boolean, outline?: () => { selected: any[], locked: any[], colors?: { selected?: any, locked?: any } }, fx?: { layer: number, count: number, setSceneDepth: (tex: any) => void } | null, water?: { layer: number, count: number, under: Record<string, any>, setSceneTextures: (color: any, depth: any) => void } | null, lines?: { texture: any, render: (camera: any, depth: any) => void } | null }} o
+ * @param {{ W: any, T: any, renderer: any, scene: any, camera: any, quality: import('./cinematicCore.js').Quality, smallTargets?: boolean, lighting?: { gi: boolean, ssr: boolean, scale: number }, baked?: boolean, outline?: () => { selected: any[], locked: any[], colors?: { selected?: any, locked?: any } }, fx?: { layer: number, count: number, setSceneDepth: (tex: any) => void } | null, water?: { layer: number, count: number, under: Record<string, any>, setSceneTextures: (color: any, depth: any) => void } | null, lines?: { texture: any, render: (camera: any, depth: any) => void } | null }} o
  */
 export async function buildPipeline(o) {
 	const { W, T, renderer, scene, camera } = o;
@@ -128,6 +128,11 @@ export async function buildPipeline(o) {
 		/** @type {any} */
 		const refl = ssr(litTex, depth, sceneNormal, { metalnessNode: reflectivity, roughnessNode: rough, camera, reflectNonMetals: true });
 		refl.resolutionScale = scale;
+		// its blurred target has 5 levels: never smaller than they need (a view of a few pixels, a start without a size)
+		if (!o.smallTargets) {
+			const set = refl.setSize.bind(refl);
+			refl.setSize = (/** @type {number} */ w, /** @type {number} */ h) => set(Math.max(w, SSR_MIN_SIDE / scale), Math.max(h, SSR_MIN_SIDE / scale));
+		}
 		refl.maxDistance.value = LIGHT.ssrMaxDistance;
 		refl.quality.value = scale < 1 ? 0.4 : 0.5;
 		refl.intensity.value = LIGHT.ssrIntensity;

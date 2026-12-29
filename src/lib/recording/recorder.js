@@ -37,7 +37,10 @@ import {
 	turntablePose,
 	planFlythrough,
 	flythroughPose,
-	sphereOfBoxes
+	sphereOfBoxes,
+	takeWatch,
+	takeTimer,
+	NO_PICTURES
 } from './recordingCore.js';
 import { fixWebmDuration } from './webmDuration.js';
 import { sequences } from '../sequences';
@@ -64,7 +67,7 @@ export { recordingDriver, setFrameHooks, setMomentTap, registerRecordingDriver, 
  *   phase: 'preparing' | 'recording' | 'finishing', t0: number, lastCapture: number, lastRenderFrame: number,
  *   frames: number, thumbnail: string | null, lastPublish: number, cancelled: boolean, stopAt: number,
  *   watch: ReturnType<typeof wayWatch>, reader?: ReturnType<typeof filmReaderFor>, readerOf?: any, gpuOff?: any, shot: number, shown: number,
- *   puts: Promise<void>, stopped?: boolean,
+ *   puts: Promise<void>, stopped?: boolean, own?: ReturnType<typeof takeTimer>,
  *   restore: () => void, onStop: Promise<void>, prepFrames: number, primeAt: number, priming: boolean,
  *   open: () => {stream: MediaStream, track: any, manual: boolean, recorder: MediaRecorder},
  *   sound: {dispose: () => void} | null, soundNote: string
@@ -377,6 +380,15 @@ export async function startRecording(override) {
 		soundNote: sound.note
 	};
 	document.addEventListener('visibilitychange', onVisibility);
+	// the take's OWN timer: its start and its length were counted by the picture loop alone, and a view that draws
+	// nothing left it at "preparing" for ever
+	const s = session;
+	const own = (s.own = takeTimer(() => {
+		if (session !== s) return own.stop();
+		const what = takeWatch({ phase: s.phase, quiet: own.quiet(), elapsed: performance.now() - s.t0, durationMs: s.durationMs, frames: s.frames });
+		if (what === 'finish') void finish();
+		else if (what === 'stop') abort('Recording stopped: ' + NO_PICTURES);
+	}));
 	recordingState.set({ ...IDLE_RECORDING, status: 'preparing', duration: prefs.duration });
 	// 102b-sound: the session now starts after an await (the sound), so the renders the Start click caused may
 	// have run before it existed: ask for the next frame, as the frame-exact export does
@@ -448,6 +460,7 @@ export function applyPose(p) {
 function sessionBeforeRender() {
 	const s = session;
 	if (!s) return;
+	s.own?.ran();
 	if (get(isVRMode)) return abort('Recording stopped: VR started.');
 	if (get(isLocked) === true) return abort('Recording stopped: Play started.');
 	if (s.prefs.hideHelpers) setGizmoHidden(true);
@@ -639,6 +652,7 @@ export function thumbnailOf(src) {
 function teardown() {
 	const s = session;
 	if (!s) return;
+	s.own?.stop();
 	document.removeEventListener('visibilitychange', onVisibility);
 	if (s.prefs.mode === 'timeline') {
 		const id = s.prefs.sequence;

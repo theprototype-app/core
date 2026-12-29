@@ -28,6 +28,7 @@ export const SLICE_MS = 10;
 /**
  * @typedef {{id: number, name: string, verb: string, total: number, done: number, phase: string,
  *   cancellable: boolean, startedAt: number, cancelled: boolean, interrupted: boolean,
+ *   bytes?: number, bytesTotal?: number,
  *   orphaned: (() => void)[]}} LoadJob
  * `interrupted`: this load superseded one that was still BUILDING its scene — what is on
  * screen is half of somebody else's load, not the user's work (no backup is owed for it).
@@ -311,6 +312,49 @@ export function progress(job, n = 1) {
 	if (job !== current) return;
 	job.done = Math.min(job.total, job.done + n);
 	publishSoon();
+}
+
+/** The bytes of a load's FILE as they arrive (the loading screen's "Downloading 12 of 43 MB").
+ * @param {LoadJob} job @param {number} loaded @param {number} total 0 = the size is not known */
+export function noteLoadBytes(job, loaded, total) {
+	if (job !== current) return;
+	job.bytes = loaded;
+	job.bytesTotal = total > 0 ? total : 0;
+	publishSoon();
+}
+
+/**
+ * Read a response body to the end, reporting the bytes as they arrive. A body that cannot be
+ * streamed is read in one piece (the count then jumps from 0 to all).
+ * @param {Response} res @param {(loaded: number, total: number) => void} onBytes
+ * @returns {Promise<ArrayBuffer>}
+ */
+export async function readWithProgress(res, onBytes) {
+	// a compressed response's Content-Length counts the compressed bytes, the stream the decoded ones
+	const total = res.headers?.get('content-encoding') ? 0 : Number(res.headers?.get('content-length')) || 0;
+	const reader = res.body?.getReader?.();
+	if (!reader) {
+		const all = await res.arrayBuffer();
+		onBytes(all.byteLength, all.byteLength);
+		return all;
+	}
+	/** @type {Uint8Array[]} */
+	const parts = [];
+	let loaded = 0;
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		parts.push(value);
+		loaded += value.byteLength;
+		onBytes(loaded, total);
+	}
+	const out = new Uint8Array(loaded);
+	let at = 0;
+	for (const part of parts) {
+		out.set(part, at);
+		at += part.byteLength;
+	}
+	return out.buffer;
 }
 
 /** @param {LoadJob} job @param {{total?: number, phase?: string, cancellable?: boolean}} patch */

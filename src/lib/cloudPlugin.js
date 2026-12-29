@@ -501,10 +501,10 @@ export function makeCloudApi() {
 		 * "Open in ThePrototype" and "Remix": a remix is a LOCAL load, nothing new on the
 		 * wire. Resolves true when the scene was applied, false when refused/declined/failed
 		 * (the user already saw why, as a toast or a confirm).
-		 * @param {{sceneUrl: string, title?: string, slug?: string, modules?: {id: string, version: string}[], keepGameId?: boolean}} entry
+		 * @param {{sceneUrl: string, title?: string, slug?: string, modules?: {id: string, version: string}[], keepGameId?: boolean, picture?: string}} entry
 		 * @returns {Promise<boolean>}
 		 */
-		loadRemoteScene: async ({ sceneUrl, title = '', slug = '', modules = [], keepGameId = false } = /** @type {any} */ ({})) => {
+		loadRemoteScene: async ({ sceneUrl, title = '', slug = '', modules = [], keepGameId = false, picture = '' } = /** @type {any} */ ({})) => {
 			if (!sceneUrl) return false;
 			const { loadRemoteScene } = await import('./sceneTemplates');
 			// 36-community (C4): a published scene opened by someone else is a REMIX (it forks its game
@@ -514,7 +514,8 @@ export function makeCloudApi() {
 					sceneUrl: String(sceneUrl),
 					title: String(title || slug || 'Scene'),
 					slug: String(slug || title || 'scene'),
-					modules: Array.isArray(modules) ? modules : []
+					modules: Array.isArray(modules) ? modules : [],
+					picture: typeof picture === 'string' ? picture : ''
 				},
 				{ origin: 'community', keepGameId: keepGameId === true }
 			);

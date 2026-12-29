@@ -218,7 +218,8 @@ it('every place in three\'s shader the coat hooks into is still there', () => {
 		expect(s).toContain('fuTip.a');
 		expect(s).toContain('hrOpen = mix(');
 	}
-	expect(shellFragment(f)).toContain('if (fuCover <= 0.5) discard;');
+	expect(shellFragment(f)).toContain('if (fuCover <= 0.5 && h > fuHigh.x + 0.5 * fuHigh.y) discard;'); // the lowest layer has no holes
+	expect(shellFragment(f)).toContain('uniform vec4 fuHigh;');
 	expect(shellFragment(f)).not.toContain('vHsR');
 });
 

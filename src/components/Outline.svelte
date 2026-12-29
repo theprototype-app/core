@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { mainViewStands } from '$lib/render/startAgain.js';
 	import { createRenderTarget } from '$lib/render/renderTargets.js'; // 101 F3: the one factory
 	import { objectsGroup, selectedObjects, lockedObjects, viewMode, isLocked, editorMode } from '../stores/sceneStore.js';
 	import { drawProgramOverlay } from '$lib/programOverlay'; // 77: the cut's overlay
@@ -146,6 +147,7 @@
 	const outlinePassSelected = new EffectPass(camera.current, outlineEffectSelected);
 	composer.addPass(outlinePassLocked);
 	composer.addPass(outlinePassSelected);
+	mainViewStands(); // the start counts as up from here (a context lost before it gets the second chance)
 	// R22 — THE OUTLINE'S RENDER LAYER IS NOT SCENE DATA, and it used to be saved.
 	// postprocessing marks a selected object by enabling a layer on it, THREE's
 	// toJSON writes the layer mask, and ObjectLoader restores it — so a scene saved
@@ -584,7 +586,12 @@
 			drewLastTick = true;
 			// 100 C1: the Cinematic view draws this frame (its own renderer, on its own canvas)
 			if (viewOwnsFrame() && !renderer.xr.isPresenting) {
+				// a third person view and a camera shake move the camera for this one draw here too (and place the player's own body)
+				const unview = applyPlayView(camera.current, false);
+				const unshake = applyShake(camera.current, false);
 				drawView(delta);
+				unshake?.();
+				unview?.();
 				return;
 			}
 			// In WebXR the EffectComposer can't be used: its passes render to canvas-sized

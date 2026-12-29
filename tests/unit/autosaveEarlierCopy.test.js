@@ -156,6 +156,10 @@ describe('the earlier copy', () => {
 		// a larger copy the person was shown and passed over rotates like any other
 		expect(autosave.keepsEarlier({ ts: now - DAY, objects: 40 }, out(1), now, now - DAY)).toBe(false);
 		expect(autosave.keepsEarlier({ ts: now - DAY, objects: 40 }, out(1), now, 12345)).toBe(true);
+		// a copy that holds an own version the person was told about stays whatever its size: 7 days, or until passed over
+		expect(autosave.keepsEarlier({ ts: now - DAY, objects: 1, own: true }, out(9), now)).toBe(true);
+		expect(autosave.keepsEarlier({ ts: now - 8 * DAY, objects: 1, own: true }, out(9), now)).toBe(false);
+		expect(autosave.keepsEarlier({ ts: now - DAY, objects: 1, own: true }, out(9), now, now - DAY)).toBe(false);
 	});
 
 	it('holdsWork: objects or nodes in any graph', () => {

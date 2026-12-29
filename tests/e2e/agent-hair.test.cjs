@@ -82,6 +82,8 @@ h.run(async () => {
 	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.length === 0.25, '2. the hair is short now', 20000);
 	const beside = await set({ hairColours: 'highlights face #f0dcae 40%' });
 	h.check(/use front/.test(JSON.stringify(beside)) && !(await onHost(A.page, head)).hair.map, '2. short hair has no locks beside the face, and it is told so: ' + short(beside));
+	const locks = await set({ hairColours: 'look front locks' });
+	h.check(/no locks beside the face/.test(JSON.stringify(locks)) && !(await onHost(A.page, head)).hair.map, '2. nor does it wear the look that colours them: ' + short(locks));
 	h.check(!json(await call(B.client, 'history', { action: 'undo' })).error, '2. the length is taken back');
 	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.length === tall, '2. and long again', 20000);
 

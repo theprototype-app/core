@@ -7,7 +7,7 @@ vi.mock('$lib/geometries.svelte', () => ({}));
 const steps = [];
 vi.mock('../../src/lib/history', () => ({ recordEntry: (e) => steps.push(e) }));
 import { colourAt, readMap } from '../../src/lib/hair/hairMap.js';
-import { MAP_MOST } from '../../src/lib/hair/hairCore.js';
+import { FACE_LOCKS, hairOf, MAP_MOST } from '../../src/lib/hair/hairCore.js';
 const file = JSON.parse(readFileSync('static/library/hair-looks/looks.json', 'utf8'));
 
 let head, looks, answers, objectsGroup, setObjectHair, colourHair;
@@ -78,5 +78,33 @@ describe('a look', () => {
 		answers.push({ ok: false, status: 503 });
 		expect(await looks.wearNamed(head.uuid, 'galaxy')).toMatch(/cannot be loaded/);
 		expect(await looks.wearNamed(head.uuid, 'galaxy')).toBe('');
+	});
+	it('with locks beside the face is only for hair that has them; the others are for any hair', async () => {
+		const list = looks.looksIn(file), left = (hair) => list.filter((l) => !looks.suits(l, hair)).map((l) => l.id);
+		expect(left(head.userData.hair)).toEqual([]);
+		expect(left({ ...head.userData.hair, length: FACE_LOCKS })).toEqual([]);
+		expect(left({ ...head.userData.hair, length: FACE_LOCKS - 0.01 })).toEqual(['front-locks']);
+		expect(await looks.wearNamed(head.uuid, 'front locks')).toBe('');
+		const worn = map();
+		setObjectHair(head.uuid, { style: 'short' });
+		steps.length = 0;
+		expect(await looks.wearNamed(head.uuid, 'front locks')).toMatch(/no locks beside the face/);
+		expect(steps.length).toBe(0);
+		expect(map()).toBe(worn);
+		expect(await looks.wearNamed(head.uuid, 'galaxy')).toBe('');
+	});
+	it('with locks beside the face stays on hair cut short, also out of a saved scene', async () => {
+		await looks.wearNamed(head.uuid, 'front locks');
+		setObjectHair(head.uuid, { style: 'short' });
+		const saved = hairOf(JSON.parse(JSON.stringify(head.userData)).hair), m = readMap(saved.map);
+		expect(saved.length).toBeLessThan(FACE_LOCKS);
+		expect(saved.map).toBe(map());
+		// brown all over, as it was put on: no bare place, and nowhere near as light as the locks (#b5815a)
+		for (const way of [[0, 1, 0], [0.8, 0.2, 0], [-0.8, 0.2, 0], [0, 0, -1]]) {
+			const [r, g, b, a] = colourAt(m, way, 0.5);
+			expect(a).toBeGreaterThan(240);
+			expect(r).toBeLessThan(0x80);
+			expect(r > g && g > b).toBe(true);
+		}
 	});
 });

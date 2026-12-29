@@ -291,6 +291,17 @@ async function looks(page, box) {
 	for (let i = 0; i < 3; i++) await undo(page);
 	h.check((await map(page)) === green, '6. an undo a tap, back to the colours by hand');
 	h.check((await page.locator('#hair-looks [aria-pressed="true"]').count()) === 0, '6. then no look is marked');
+	const names = () => page.locator('#hair-looks button').evaluateAll((all) => all.map((b) => b.dataset.look));
+	const cut = (style) => page.evaluate((style) => window.__tp.test.v1.hairActions.setObjectHair(window.__id, { style }), style);
+	h.check((await names()).includes('front-locks'), '6. long hair is offered Front locks');
+	const long = await names(), places = () => page.locator('#hair-looks button span').evaluateAll((all) => all.map((x) => x.parentElement.dataset.look + x.style.backgroundPositionY));
+	const before = await places();
+	await cut('short');
+	await h.eventually(names, (n) => n.length === long.length - 1 && !n.includes('front-locks'), '6. short hair is not', 5000);
+	const after = await places();
+	h.check(after.every((x) => before.includes(x)), '6. and every other look keeps its own picture');
+	await cut('long');
+	await h.eventually(names, (n) => n.length === long.length, '6. long again, there it is', 5000);
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await h.eventually(() => page.evaluate(() => document.querySelectorAll('#hair-looks span').values().filter((x) => x.getAnimations().length).toArray().length), (n) => n === 0, '6. with Reduced motion they stand still', 5000);
 	await page.emulateMedia({ reducedMotion: 'no-preference' });

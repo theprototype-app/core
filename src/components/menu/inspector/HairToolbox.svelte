@@ -12,7 +12,7 @@
 	import { brushPinchZoom } from '$lib/brushTouch.js';
 	import { attachHairBrush, hairBrush, hairColour } from '$lib/hair/hairBrush.js';
 	import { colourHair, highlightWidth, mapOn } from '$lib/hair/hairMapActions.js';
-	import { hairLooks, SHEET, wearLook } from '$lib/hair/hairLooks.js';
+	import { hairLooks, SHEET, suits, wearLook } from '$lib/hair/hairLooks.js';
 	import { reducedMotion } from '$lib/motion.js';
 	import { WIDTHS } from '$lib/hair/hairMap.js';
 	import { colours, goesThrough } from '$lib/hair/hairPick.js';
@@ -94,7 +94,7 @@
 	{#if ready}
 		<!-- a phone has room for one row: it scrolls sideways, and the head stays in sight above it -->
 		<div id="hair-looks" class="tp-noscrollbar grid gap-1.5 max-sm:flex max-sm:overflow-x-auto max-sm:pb-1" style="grid-template-columns:repeat(auto-fill,minmax(72px,1fr))" role="group" aria-label="Colour looks">
-			{#each list ?? [] as look (look.id)}
+			{#each (list ?? []).filter((l) => suits(l, hair)) as look (look.id)}
 				<button type="button" data-look={look.id} class={'flex flex-col items-center gap-0.5 max-sm:w-20 max-sm:shrink-0 rounded-sm border-2 p-0.5 text-center text-xs text-text-2 ' + (worn?.id === look.id && worn.map === hair?.map ? 'border-accent' : 'border-border-strong')} aria-pressed={worn?.id === look.id && worn.map === hair?.map} onclick={() => wear(look)}>
 					<span use:turning={$reducedMotion} class="block aspect-square w-full rounded-sm" aria-hidden="true" style:background-image={`url(${SHEET.url})`} style:background-size={`${SHEET.turns * 100}% auto`} style:background-position={`${$reducedMotion ? (100 * 8) / (SHEET.turns - 1) : 0}% ${(100 * look.row) / Math.max(1, (list?.length ?? 1) - 1)}%`}></span>
 					{look.label}

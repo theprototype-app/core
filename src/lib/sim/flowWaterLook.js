@@ -180,7 +180,8 @@ function stonesOf(rows, width, grain) {
 				const dry = Math.min(1, Math.max(0, (over - 0.12) / 0.3)), tone = (0.3 + 0.7 * dry) * (0.86 + 0.2 * rnd(s + 2) + 0.12 * Math.sin(x * 6 + z * 8 + y * 5 + s));
 				color.push(tone, tone, tone);
 			}
-			for (const k of ball.index) index.push(first + k);
+			// across, up, along is a left-handed set: without the turn one looks into the stones from outside
+			for (let k = 0; k < ball.index.length; k += 3) index.push(first + ball.index[k], first + ball.index[k + 2], first + ball.index[k + 1]);
 		}
 	};
 	lay(lipBoulders(rows, width), 7);
@@ -327,7 +328,7 @@ export function createFlowWater(record, opts = {}) {
 	sheet.specularIntensity *= 0.35;
 	add('sheet', sheet, ripple, 8);
 	const over = (/** @type {number} */ n) => ({ ...common, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -n, polygonOffsetUnits: -n });
-	add('foam', new THREE.MeshStandardMaterial({ ...over(2), color: '#fff4e4', roughness: 1, map: foam }), foam, 9);
+	add('foam', new THREE.MeshStandardMaterial({ ...over(2), color: '#fff4e4', roughness: 1, map: foam, emissive: '#ffeed8', emissiveMap: foam, emissiveIntensity: 0.2 }), foam, 9);
 	// a little light of its own: a real fall is lit through, never black on the shadow side
 	/** @param {number} n @param {any} map */
 	const strands = (n, map) => new THREE.MeshStandardMaterial({ ...over(n), roughness: 0.95, map, emissive: '#dfeaf2', emissiveMap: map, emissiveIntensity: 0.38 });

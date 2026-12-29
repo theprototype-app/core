@@ -56,6 +56,15 @@ describe('createFlowWater', () => {
 		expect(new Set(names(createFlowWater({ look: 'natural' })))).toEqual(new Set(['body', 'foam']));
 		w.dispose();
 	});
+	it('the stones are seen from outside: their faces look away from their middle', () => {
+		const m = createFlowWater(river).group.children.find((c) => c.name.includes('stones')), p = m.geometry.getAttribute('position'), n = m.geometry.getAttribute('normal');
+		const size = 642, mid = new THREE.Vector3(), v = new THREE.Vector3(), w = new THREE.Vector3(); // points of the first stone
+		for (let i = 0; i < size; i++) mid.add(v.fromBufferAttribute(p, i));
+		mid.divideScalar(size);
+		let out = 0;
+		for (let i = 0; i < size; i++) if (v.fromBufferAttribute(p, i).sub(mid).dot(w.fromBufferAttribute(n, i)) > 0) out++;
+		expect(out / size).toBeGreaterThan(0.95);
+	});
 	it('a phone draws fewer puffs and no veil, spray 0 none', () => {
 		expect(names(createFlowWater(river, { light: true }))).toEqual(['body', 'sheet', 'foam', 'falls', 'wet', 'stones', 'spray']);
 		const count = (r, o) => puffs(createFlowWater(r, o));

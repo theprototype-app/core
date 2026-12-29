@@ -454,8 +454,8 @@ function alphaOf(layer, r, x, spec) {
 	// calm water in the middle is dark and clear: white only where it breaks (r.foam) and along the banks
 	const bank = smoothstep(0.72, 0.92, x) * 0.3;
 	// the thin line of foam the water leaves where it touches the ground
-	const line = smoothstep(0.93, 0.972, x) * (1 - smoothstep(0.978, 1, x)) * (1 - r.fall) * Math.min(1, 1.9 * spec.foam);
-	return Math.min(1, Math.max(line * smoothstep(0.3, 0.55, patchy(r.s * 0.9, 4.4)), soft * Math.max(smoothstep(0.1, 0.7, r.foam), bank, 0.02) * (1 - r.fall) * 2 * spec.foam));
+	const line = smoothstep(0.93, 0.96, x) * (1 - smoothstep(0.98, 1, x)) * (1 - r.fall) * Math.min(1, 2.4 * spec.foam);
+	return Math.min(1, Math.max(line * smoothstep(0.18, 0.42, patchy(r.s * 0.9, 4.4)), soft * Math.max(smoothstep(0.1, 0.7, r.foam), bank, 0.02) * (1 - r.fall) * 2 * spec.foam));
 }
 
 /** @typedef {{p: number[], along: number[], side: number[], width: number, drop: number, speed: number}} SprayFoot */

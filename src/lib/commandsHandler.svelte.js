@@ -564,7 +564,7 @@ let lastSync = null;
 export function lastSyncStats() {
     return lastSync;
 }
-// Both ends of a batch pass through the store: the Toasts reconcile empties it as the
+// Both ends of a batch pass through the store: `tickOffArrived` empties it as the
 // last object appears, and `clearLoadingBatch` empties it on every other way out.
 // Subscribing here sees both without touching either writer.
 /** outstanding count at the last notification, so only PROGRESS re-arms the stall */
@@ -607,6 +607,22 @@ loading.subscribe((/** @type {any} */ left) => {
 // number that would read as a fast join
 registerMetricSource('syncMs', () => (lastSync?.complete ? lastSync.ms : null));
 registerMetricSource('syncObjects', () => (lastSync?.complete ? lastSync.objects : null));
+
+/**
+ * AN ANNOUNCED OBJECT THAT IS HERE IS TICKED OFF. In this file, not in a component: the play page has no Toasts.svelte
+ * (where this was), so a guest's batch there ended only with the 60 s stall and a pressed Play waited that long.
+ * 26-B (audit M6): ONE traversal, then set lookups, never a tree walk per outstanding uuid.
+ */
+function tickOffArrived() {
+    const outstanding = /** @type {string[]} */ (get(loading));
+    if (!sceneObjects || !outstanding.length) return;
+    /** @type {Set<string>} */
+    const present = new Set();
+    sceneObjects.traverse((/** @type {any} */ o) => present.add(o.uuid));
+    const left = outstanding.filter((uuid) => !present.has(uuid));
+    if (left.length !== outstanding.length) loading.set(left);
+}
+objectsGroup.subscribe(tickOffArrived);
 
 /** Close the batch: the bar goes away, the stall timer disarms. Idempotent. */
 export function clearLoadingBatch() {
@@ -657,6 +673,7 @@ export async function createLoader(count, uuids, senderId) {
         return;
     }
     armLoadingStall();
+    tickOffArrived(); // some may be here already (a rejoin)
 }
 
 export async function colorObject(uuid, color, near, far) {

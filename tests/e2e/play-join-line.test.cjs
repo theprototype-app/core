@@ -51,6 +51,7 @@ const make = (/** @type {any} */ p, /** @type {number} */ n, /** @type {string} 
 h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A');
+	const slowHost = await A.page.context().newCDPSession(A.page);
 	await make(A, FIRST, 'First');
 
 	/** @param {string} name @param {string} query @param {any} context */
@@ -68,9 +69,8 @@ h.run(async () => {
 		/** @type {string[]} */
 		const errors = [];
 		page.on('pageerror', (e) => errors.push(e.message));
-		const cdp = await ctx.newCDPSession(page);
 		await page.goto(h.URL + query, { waitUntil: 'domcontentloaded', timeout: 90000 });
-		return { name, ctx, page, cdp, errors };
+		return { name, ctx, page, errors };
 	};
 	const count = (/** @type {any} */ p) =>
 		p.page.evaluate(() => {
@@ -93,12 +93,13 @@ h.run(async () => {
 	/** @param {string} n @param {any} P @param {number} total */
 	const joins = async (n, P, total) => {
 		await h.eventually(() => P.page.evaluate(() => /** @type {any} */ (window).tpPlay?.state === 'ready' && !!window.__tp?.test?.v1), (v) => v === true, `premise: ${P.name}'s play page is ready`, 90000);
-		await P.cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+		// a slow HOST: on one machine a whole scene comes in one burst, over a network it does not
+		await slowHost.send('Emulation.setCPUThrottlingRate', { rate: 8 });
 		await approveNext(P.name);
 		await h.eventually(() => P.page.evaluate(() => document.querySelector('#scene-load-bar')?.textContent ?? ''), (t) => /Loading objects \d+ of \d+/.test(t), `${n}.1 the line counts the host's objects`, 60000);
 		if (SHOTS) await P.page.screenshot({ path: path.join(SHOTS, `play-join-${P.name}.png`) }).catch(() => {});
 		await h.eventually(() => count(P), (c) => c === total, `${n}.2 all ${total} objects arrive`, 120000);
-		await P.cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+		await slowHost.send('Emulation.setCPUThrottlingRate', { rate: 1 });
 		await h.eventually(() => P.page.evaluate(() => !document.querySelector('#scene-load-bar')), (v) => v === true, `${n}.3 the line goes by itself`, 20000);
 		const all = await lines(P);
 		const nums = all.map((/** @type {any} */ x) => /^Loading objects (\d+) of (\d+)$/.exec(x.text ?? '')).filter(Boolean).map((/** @type {any} */ m) => [Number(m[1]), Number(m[2])]);

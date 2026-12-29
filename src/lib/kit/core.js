@@ -48,6 +48,7 @@ export const REFUSAL_WINDOW = 20;
  *   isAuthority: () => boolean,
  *   authorityId?: () => string | null,
  *   nameOf?: (id: string) => string,
+ *   knows?: (id: string) => boolean,
  *   gameKey?: () => string,
  *   storage?: {get: (key: string, fallback?: any) => any, set: (key: string, value: any) => any},
  *   game?: {get: () => any, set: (state: string, opts?: any) => any, restart?: (opts?: any) => any},
@@ -349,7 +350,11 @@ export function createKit(host, pieces) {
 				stats.duplicate++;
 				return false;
 			}
-			apply(String(msg.piece), String(msg.op), Array.isArray(msg.args) ? msg.args : [], String(msg.from ?? ''), String(msg.rid), from || 'peer');
+			// `from` may honestly name somebody else (a node action is asked FOR the peer whose event it was), so it is
+			// not overwritten. A name nobody in the session has reads as the asker's own.
+			const named = String(msg.from ?? '').slice(0, 64);
+			const asFrom = named && from && named !== from && host.knows && !host.knows(named) ? from : named;
+			apply(String(msg.piece), String(msg.op), Array.isArray(msg.args) ? msg.args : [], asFrom, String(msg.rid), from || 'peer');
 			return true;
 		}
 		return false;

@@ -1,0 +1,1 @@
+- **Fixed:** Fur in the Cinematic view is lit more evenly. Short fur that lies toward the sun was nearly black there, as above a cat's eye and on its ears, and a pale film lay over some coats.

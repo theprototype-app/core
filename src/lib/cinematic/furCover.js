@@ -245,8 +245,10 @@ export function furNodes({ T }, u, shells, skinned, field, face = false) {
 	const colorNode = Fn(() => {
 		const found = shells ? dot4().toVar() : null;
 		const luck = (found ? vec4(found.yzw, 0.5) : kind).toVar();
+		// a single hair under a pixel wide has no quirks of its own, or it stands out light or dark (furShader.js open())
+		const quirk = found ? float(1) : mix(mix(0.35, 1, smoothstep(0.6, 2.5, card.y)).mul(mix(0.3, 1, live('fuDeep'))), 1, time.z);
 		const shade = mix(materialColor.rgb, tipColour.xyz, tipColour.w.mul(smoothstep(0.25, 1, along)))
-			.mul(luck.x.mul(2).sub(1).mul(0.5).add(luck.y.mul(2).sub(1).mul(0.6).mul(smoothstep(0.03, 0.4, along))).mul(b.x).add(1))
+			.mul(luck.x.mul(2).sub(1).mul(0.5).add(luck.y.mul(2).sub(1).mul(0.6).mul(smoothstep(0.03, 0.4, along))).mul(b.x).mul(quirk).add(1))
 			.mul(mix(mix(0.45, 0.95, plain), mix(1.15, 1, plain), along))
 			.toVar();
 		if (found) shade.mulAssign(found.x);
@@ -260,12 +262,17 @@ export function furNodes({ T }, u, shells, skinned, field, face = false) {
 		return pow(max(shade, vec3(1e-4)), vec3(own.mul(0.15).add(1))).mul(float(1).sub(own.mul(0.62)));
 	})();
 	const normalNode = Fn(() => {
-		const T2 = normalize(tangent);
 		const n = normalize(outward).toVar();
-		n.assign(normalize(n.sub(T2.mul(dot(n, T2)).mul(0.8))));
+		// The undercoat is lit as the skin it stands on: turned from the way it lies, fur that points at the sun is black (above a cat's
+		// eye, on its ear). Single hairs keep half of that turn, it is the depth between the tufts; a blade of grass keeps nearly all.
+		if (!shells) {
+			const T2 = normalize(tangent);
+			n.assign(normalize(n.sub(T2.mul(dot(n, T2)).mul(mix(0.5, 0.8, time.z)))));
+		}
 		return normalize(cameraViewMatrix.mul(vec4(n, 0)).xyz);
 	})();
-	const roughnessNode = clamp(sqrt(a.y.mul(float(1).sub(own.mul(0.45)))).add(0.15), 0.3, 1);
+	// the undercoat is matt, as in the standard view: with a gloss it has a pale film
+	const roughnessNode = shells ? float(1) : clamp(sqrt(a.y.mul(float(1).sub(own.mul(0.45)))).add(0.15), 0.3, 1);
 	const nodes = { positionNode: shells ? layer() : hair(), normalNode, colorNode, roughnessNode };
 	return shells ? { ...nodes, maskNode: dot4().x.greaterThan(0.1).and(skin.w.greaterThan(0.004)) } : nodes;
 }

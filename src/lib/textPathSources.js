@@ -13,7 +13,7 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
 import { isSplineObject, normalizeSpline, splineCurve } from './splineTube';
-import { normalizeFlowPath } from './sim/flowPathCore.js';
+import { normalizeFlowPath, flowLine } from './sim/flowPathCore.js';
 
 /**
  * @typedef {{points: number[][], closed: boolean, normal: number[], orient?: string}} SourcePolyline
@@ -127,6 +127,6 @@ registerTextPathSource({
 	key: (o) => o.userData.flowPath,
 	polyline(o) {
 		const spec = normalizeFlowPath(o.userData.flowPath);
-		return { points: spec.points.map((p) => p.slice(0, 3)), closed: false, normal: [0, 1, 0], orient: 'flat' };
+		return { points: flowLine(spec).map((p) => p.slice(0, 3)), closed: false, normal: [0, 1, 0], orient: 'flat' };
 	}
 });

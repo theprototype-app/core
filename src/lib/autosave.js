@@ -1299,7 +1299,10 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 		restoreHidden(group, snapshot.hidden); // the objects the two steps above replaced
 		if (Array.isArray(snapshot.leftOut) && snapshot.leftOut.length)
 			showInfoToast('autosave-restored-partial', 'Restored as still shapes, without bones and clips, because the scene was too large to autosave whole: ' + namesOf(snapshot.leftOut) + '. If you saved this scene, open that file instead.');
-		animationsRestore(sideFields.animations ?? {});
+		// linked: the sets the session holds stay; a draft set it does not have, or has older, goes in beside them and is sent
+		const backSets = notInRoom(sideFields.animations ?? {}, get(animations));
+		animationsRestore(linked ? { ...get(animations), ...backSets } : backSets);
+		if (linked && Object.keys(backSets).length) roomPeer.send({ type: 'animations', sets: backSets, playback: {} });
 		// CONV-01: a draft kept by an older app holds graph nodes that have a library form now: the same
 		// step a scene file gets (the door's U08), before its library map and its graphs go in
 		sideFields = await convertToLibrary(sideFields);

@@ -108,6 +108,7 @@
 	import { faceEditObject, faceEditSelectedTris } from '$lib/faceEditState'; // 102-int-3: the boot half (faceEdit.js is lazy, 102-boot-diet-2)
 	import { recordEntry, beginHistoryBatch, endHistoryBatch, recordTransformSet, registerPendingSeal } from '$lib/history';
 	import { withWireBatch, withWireBatchAsync } from '$lib/wireBatch';
+	import { switchShadow } from '$lib/render/lightSet.js';
 	import { setObjectFlag, lightStateOf, recordLightChange, sendLight, allMembers } from '$lib/multiEdit';
 	import { currentHistoryGesture, withHistoryGesture } from '$lib/historyGesture';
 	import { deviceOf, deviceSpec, isDeviceObject, setDeviceFor, previewDeviceParams } from '$lib/audioDevices';
@@ -4759,7 +4760,7 @@
 							indeterminate={lightMixed((l) => !!l.castShadow)}
 							onchange={(/** @type {any} */ e) => {
 								const on = e.currentTarget.checked;
-								setLights((light) => (light.castShadow = on), (light) => !!light.shadow);
+								setLights((light) => switchShadow(light, on), (light) => !!light.shadow);
 							}}
 						>
 							Cast Shadow

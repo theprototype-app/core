@@ -187,13 +187,13 @@ export function collars(stones, tile, foam) {
 		const first = position.length / 3, [ax, , az] = k.along, wide = Math.min(1, 0.35 + k.size[0] * 0.5);
 		RINGS.forEach(([share, white, more], j) => {
 			for (let i = 0; i <= AROUND; i++) {
-				const w = (i / AROUND) * Math.PI * 2, tail = Math.max(0, Math.cos(w)) ** 3 * (j / 3) * Math.min(3.2, k.size[0] * 2.2);
+				const w = (i / AROUND) * Math.PI * 2, tail = Math.max(0, Math.cos(w)) ** 3 * (j / 3) * Math.min(3.2, k.size[0] * 1.6);
 				const rough = 1 + 0.12 * Math.sin(w * 3 + n) + 0.08 * Math.sin(w * 7 + n * 2.3);
 				const x = Math.sin(w) * (k.size[0] * share + more * wide * rough) * (tail > 0.4 ? 0.9 : 1), z = Math.cos(w) * (k.size[2] * share + more * wide * rough) + tail;
 				position.push(k.p[0] + az * -x + ax * z, k.level + 0.02, k.p[2] + ax * x + az * z);
 				// a finer picture than on the river: a collar is a line of small bubbles
 				uv.push((x / tile) * 1.8 + n * 0.37, (-(k.time + (z / Math.max(k.speed, 0.5)) * 1.0) / TILE_TIME.foam));
-				color.push(1, 1, 1, Math.min(1, white * foam * 2.2));
+				color.push(1, 1, 1, Math.min(1, white * foam * (k.size[0] > 1.5 ? 2.2 : 1.6)));
 			}
 		});
 		for (let j = 0; j + 1 < RINGS.length; j++)

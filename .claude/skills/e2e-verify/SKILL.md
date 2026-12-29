@@ -96,6 +96,7 @@ kept log); `npm run build` (dev server stopped), `npm run check` (no new error) 
 | File | Read it when |
 |---|---|
 | `reference/suites.md` | you need the suite for a feature (generated list) |
+| `reference/hand-set.md` | the full battery cannot run yet: ten suites, about 7 minutes |
 | `reference/assertions.md` | you write or review a check: what makes it able to fail |
 | `reference/page-recipes.md` | you need a selector, a real-mouse gesture, a toast, key or connector recipe |
 | `reference/two-peer.md` | the suite has two or three pages, a late joiner, or voice |

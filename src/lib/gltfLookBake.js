@@ -14,7 +14,8 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { globalRenderer } from '../stores/sceneStore.js';
 import { showToast, showInfoToast, dismissToastById } from '../stores/appStore';
-import { bakeDesktop, bakeTarget, renderBake } from './shaderBake.js';
+import { bakeDesktop, bakeTarget, renderBake, BAKE_NOT_IN_CINEMATIC } from './shaderBake.js';
+import { mainContextReleased } from './render/view.js';
 import { isShaderDriven } from './shaderGraph.js';
 import { slotIdsOf, ownMaterialsOf } from './slotDraw.js';
 import { materialAt } from './materialsHandler.js';
@@ -255,6 +256,7 @@ function renderLight(t, lit, albedo, base, layout, size) {
 	/** @type {any} */
 	const renderer = get(globalRenderer);
 	if (!renderer?.readRenderTargetPixels) return { error: 'baking needs the 3D view' };
+	if (mainContextReleased()) return { error: BAKE_NOT_IN_CINEMATIC };
 	const light = lit.lightMap;
 	const aoOnBake = isBakeTexture(lit.aoMap);
 	// a material with its own AO keeps it, and that AO also scales the baked light (three's aomap does)

@@ -4,7 +4,7 @@
 // once a second.
 // @ts-ignore - no bundled three type declarations (project-wide)
 import { compileAsync } from '../render/compile.js';
-import { viewOwnsFrame, fine } from '../render/view.js';
+import { fine } from '../render/view.js';
 import { filming } from '../filmClock.js';
 import * as THREE from 'three';
 import { get, writable } from 'svelte/store';
@@ -18,7 +18,7 @@ import { HAIR_DECL, HAIR_VERTEX, hairFragment } from './hairShader.js';
 import { furOf, paintedCoat } from '../fur/furCore.js';
 import { bareParts } from '../fur/furParts.js';
 import { drawNape, napePicture } from './hairNape.js';
-import { LONGEST, growHair, another, strandKey, headFrame, HEADS, paleness } from './hairStrands.js';
+import { LONGEST, growHair, another, strandKey, headFrame, HEADS, paleness, wetnessOf } from './hairStrands.js';
 import { curledAt, cutOf, POINTS } from './strandsCore.js';
 import { strandsLine } from './hairCore.js';
 
@@ -152,8 +152,8 @@ export function scanHair(root) {
 					hrBare: { value: 0 },
 					...handUniforms(),
 					hrNapeMap: { value: napePicture() },
-					// how wet its strands are now: the Cinematic scalp has no other way to know
-					hrSoak: { get value() { return /** @type {any} */ (heads.get(o)?.grown?.mesh)?.strandUniforms.hsWet.value ?? 0; } },
+					// how wet its strands are now, or the hair painted on it: the Cinematic scalp has no other way to know
+					hrSoak: { get value() { return /** @type {any} */ (heads.get(o)?.grown?.mesh)?.strandUniforms.hsWet.value ?? (meshes.get(o)?.u.hrBare.value && meshes.get(o)?.u.hrCap.value.w > 0.5 ? wetnessOf(meshes.get(o)?.source) : 0); } },
 					// its strands' mark for the corner shadows (hairShader.js hairFragment)
 					hrMark: { get value() { return fine.marks ? (/** @type {any} */ (heads.get(o)?.grown?.mesh)?.strandUniforms.hsMark.value ?? 1) : 1; } }
 				};
@@ -187,10 +187,8 @@ export function scanHair(root) {
 	fine.wait = heads.size ? waitForLight : null;
 	if (furry.length) fur ??= import('../fur/furRuntime.js').then((m) => ((fur = m), arraysChanged()), () => (fur = null));
 	fur?.scanFur?.(furry, (/** @type {any} */ mesh) => meshes.get(mesh)?.u.hrCap.value ?? null);
-	// (the Cinematic scalp has no painted hair to show meanwhile: it is the scalp of the hair that comes)
-	const coming = viewOwnsFrame() ? growing : null;
 	for (const [o, e] of meshes) {
-		e.u.hrBare.value = covered(heads.get(o)) || (coming?.has(o) && heads.get(o)?.grown !== null) ? 0 : 1;
+		e.u.hrBare.value = covered(heads.get(o)) ? 0 : 1; // (painted hair until its strands are drawn, in the Cinematic view too)
 		if (e.u.hrBare.value && e.u.hrCap.value.w > 0.5) e.u.hrB.value.z *= PAINTED; // (written anew at each look)
 	}
 }

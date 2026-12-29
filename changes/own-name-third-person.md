@@ -1,0 +1,2 @@
+- **Your own name no longer hangs over your own character** when you play from behind, from the side or from above. It was drawn there turned away from you, so you read it mirrored or as a thin line. Everyone else still sees your name as before.
+- **A photo as your face now looks at you in those views** instead of turning to the side.

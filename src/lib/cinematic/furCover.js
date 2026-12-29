@@ -205,6 +205,14 @@ export function furNodes({ T }, u, shells, skinned, field, face = false) {
 		const finer = select(skin.w.lessThan(patch.mul(0.09).add(0.13)), float(1.5), float(1)).mul(exp2(clamp(floor(T.log2(float(0.14).div(max(size, 1e-4))).add(patch)), 0, 2))).toVar();
 		const at = broad.mul(finer).toVar();
 		size.mulAssign(finer);
+		// a step away: coarser cells, their hairs longer and narrower, and as light as the coat is at this distance (furShader.js SHELL_DOT)
+		const HAIRY = 0.66;
+		const slim = smoothstep(0.2, 0.35, size).toVar();
+		const press = mix(0.72, 0.88, slim).toVar();
+		const even = mix(HAIRY, 1, smoothstep(0.3, 0.8, size)).toVar();
+		const coarser = select(size.greaterThan(0.2), exp2(clamp(floor(T.log2(float(0.4).div(max(size, 1e-4))).add(patch)), -1, 0)), float(1)).toVar();
+		at.mulAssign(coarser);
+		size.mulAssign(coarser);
 		const lay = normalize(lays.add(vec3(1e-6))).toVar();
 		const near = (/** @type {any} */ c) => {
 			const id = floor(c).toVar();
@@ -212,24 +220,25 @@ export function furNodes({ T }, u, shells, skinned, field, face = false) {
 			q.addAssign(dot(q, q.yxz.add(33.33)));
 			const luck = fract(q.xxy.add(q.yxx).mul(q.zyx)).toVar();
 			const d = at.sub(id).sub(0.5).sub(luck.sub(0.5).mul(0.7)).toVar();
-			return vec4(length(d.sub(lay.mul(dot(d, lay)).mul(0.72))), luck);
+			return vec4(length(d.sub(lay.mul(dot(d, lay)).mul(press))), luck);
 		};
 		const best = near(at).toVar();
-		for (const s of [-0.9, 0.9]) {
+		for (const s of [-0.9, 0.9, -1.8, 1.8]) {
 			const n = near(at.add(lay.mul(s))).toVar();
 			best.assign(select(n.x.lessThan(best.x), n, best));
 		}
 		const h = along;
 		const lump = sin(broad.x.mul(0.31).add(sin(broad.y.mul(0.23)).mul(2))).add(sin(broad.y.mul(0.29).add(broad.z.mul(0.33)).add(sin(broad.z.mul(0.19).add(broad.x.mul(0.11))).mul(2)))).mul(0.25).add(0.5).toVar();
 		const tall = mix(0.55, 1, best.y).mul(mix(0.75, 1, lump));
-		const r = mix(0.62, 0.12, h.div(tall));
+		const r = mix(0.62, 0.12, h.div(tall)).mul(mix(1, 0.6, slim));
 		const on = select(h.lessThan(tall).and(best.x.lessThan(r)), float(1), float(0));
 		const mean = float(1).sub(smoothstep(0.55, 1, h)).mul(mix(0.95, 0.12, h));
-		const far = smoothstep(0.3, 0.8, size);
+		const far = smoothstep(0.45, 1, size);
 		const fine = noise(at.mul(0.45)).add(noise(at.add(lay.mul(3)).mul(0.45))).add(noise(at.sub(lay.mul(3)).mul(0.45))).div(3);
 		const streak = mix(clamp(fine.sub(0.5).mul(1.6).add(0.5), 0, 1), 0.5, smoothstep(0.4, 1.2, size.mul(0.45))).toVar();
-		const light = mix(1, streak.mul(0.42).add(0.78), far).mul(mix(0.76, 1.02, lump));
-		return vec4(select(mix(on, mean, far).greaterThan(0.5), light, float(0)), mix(best.yzw, vec3(streak), far));
+		const light = mix(1, streak.mul(0.42).add(0.78), far).mul(mix(0.76, 1.02, lump)).mul(even.div(mix(HAIRY, 1, far)));
+		const high = live('fuHigh'); // the lowest layer drawn has no holes, or the bare skin glints through them
+		return vec4(select(mix(on, mean, far).greaterThan(0.5).or(h.lessThan(high.x.add(high.y.mul(0.5)))), light, float(0)), mix(best.yzw, vec3(streak), far));
 	});
 
 	const own = wet.mul(b.z);

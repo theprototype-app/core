@@ -455,7 +455,7 @@
 		{
 			"date": "2026-12-29",
 			"lane": "lights-1483-2 (#1483)",
-			"play": "1708.6 KB measured -> line 1710.0 KB (was 1708.0)",
+			"play": "1708.6 KB measured, +0.8 KB over the base (1707.8 -> 1708.6), +0.6 KB over the line -> line 1710.0 KB (was 1708.0)",
 			"note": "2.10.1 repairs: deleting a light or switching its shadow no longer stops the picture (prepare at once + light order cure) puts 0.6 KB on the play boot path; small repairs in 2.10.1 may raise the line to at most 1712 KB, and 2.11.0 lowers it again after the start diet."
 		}
 	],

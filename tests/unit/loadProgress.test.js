@@ -187,7 +187,7 @@ describe('the screen in the page itself', () => {
 	});
 	it('is written by the page build only: the browser keeps what stands there', () => {
 		// one space, never '': with an empty value the hydration steps over one node and the page is drawn anew (the screen is lost)
-		expect(at('routes/play/+page.svelte')).toContain("const loadShell = browser ? ' ' : LOAD_SHELL;");
+		expect(at('routes/play/+page.svelte')).toContain("const loadShell = import.meta.env.SSR ? LOAD_SHELL : ' ';");
 		// a closing marker of the hydration inside the markup would cut it short
 		expect(LOAD_SHELL).not.toContain('<!--');
 	});

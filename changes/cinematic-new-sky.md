@@ -1,1 +1,1 @@
-- **Fixed:** In Cinematic, picking another sky or adding an effect such as Bloom no longer stops the picture. For a new sky the view starts again once.
+- **Fixed:** In Cinematic, picking a sky or opening a scene with a sky no longer ends in "This page did not load". Adding an effect such as Bloom no longer stops the picture, and two skies picked quickly both count. For a new sky the view starts again once.

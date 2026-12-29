@@ -95,6 +95,14 @@ const COUNT = { pc: { cells: 32, hairs: 1000, every: 100 }, phone: { cells: 20, 
 export const CROWD = { less: 3, light: 2 };
 /** each head's height, of the picture's, when it was last drawn @type {Map<object, { share: number, at: number }>} */
 const drawnHeads = new Map();
+/** what a hair has from its lock, first what a whole lock and its half do not share */
+const LOCKED = ['aRoot', 'aLock', 'aGuide', 'aBlend', 'aRand'];
+/** hairs that are gathered into locks at a time, between pictures (0.8 and 0.15 ms on a computer; a phone takes about five times as long) */
+const SLICE = { pc: 512, phone: 128, quest: 128 };
+/** the last picture a head changed its locks in, or gathered some */
+let lockedIn = NaN;
+/** (tests) how often the hairs of a head were gathered */
+export const gathers = { count: 0 };
 /** for a build to measure or to take pictures of: 1 = always fine, 0 = never */
 const ALWAYS_FINE = import.meta.env?.VITE_HAIR_FINE;
 const TIMES = fineWatch();
@@ -291,11 +299,15 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const d = fromParting(x, y, z);
 		return inside(x, y, z) > chance(x, y, z, 1) ** (2 - nape(x, y, z)) * (0.085 + (hair.hold > 0.8 ? 0.16 : 0.26) * nape(x, y, z)) && PARTING.grows(d, (k) => chance(x, y, z, k));
 	};
+	/** how much of the wedge between hairline and parting a place is @param {number} x @param {number} y @param {number} z @param {number} i */
+	const wedgeAt = (x, y, z, i = inside(x, y, z)) => (i > -0.02 && i < 0.22 ? Math.max(0, 1 - fromParting(x, y, z) / 7) * (1 - Math.max(0, i) / 0.22) : 0);
 	// the short fine hairs that every hairline and parting has: most on the line itself, fewer to both sides of it
-	const growsFine = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => {
+	const growsFine = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z, more = 1) => {
 		const i = inside(x, y, z);
-		if (i < -0.03 || i > 0.07) return i > 0.07 && fromParting(x, y, z) < 1.8 * chance(x, y, z, 2.3);
-		return chance(x, y, z, 2.3) < (i < 0 ? (1 + i / 0.03) ** 2 : 1 - i / 0.07);
+		// (where the hairline meets the parting the long hair falls away to both sides: more of them there, or it is a bare wedge)
+		const wedge = more * wedgeAt(x, y, z, i);
+		if (i < -0.03 || i > 0.07) return i > 0.07 && (fromParting(x, y, z) < 1.8 * chance(x, y, z, 2.3) || chance(x, y, z, 3.7) < wedge);
+		return chance(x, y, z, 2.3) < Math.max(i < 0 ? (1 + i / 0.03) ** 2 : 1 - i / 0.07, wedge);
 	};
 	const wanted = Math.max(200, Math.round((level.strands * (0.15 + 0.85 * hair.density) * (tier !== 'pc' && cutOf(hair) === 'curly' ? WAVY.curly.hairs : 1)) / share));
 	const roots = scatterRoots(surface, wanted, 7, grows);
@@ -327,9 +339,12 @@ export function growHair(mesh, holder, hair, tier, heads) {
 
 	// ---- what each strand is
 	const n = roots.count;
-	let fine = scatterRoots(surface, Math.round(wanted * 0.07), 11, growsFine);
+	let fine = scatterRoots(surface, Math.round(wanted * (tier === 'pc' ? 0.14 : 0.07)), 11, (x, y, z) => growsFine(x, y, z)); // (a computer draws them soft and thin: twice as many)
+	const first1 = fine.count;
 	// real short roots right up to a parting's middle, and a clipped nape's stubble, dense and ever shorter: each has its own try, both are small places
 	if (hair.comb === 'parted') fine = joinRoots(fine, scatterRoots(surface, Math.round(wanted * 0.02), 17, (x, y, z) => inside(x, y, z) > 0.03 && PARTING.short(fromParting(x, y, z), (k) => chance(x, y, z, k)), 250));
+	const usual1 = fine.count;
+	if (hair.comb === 'parted' && tier === 'pc') fine = joinRoots(fine, scatterRoots(surface, Math.round(wanted * 0.03), 19, (x, y, z) => chance(x, y, z, 5.3) < wedgeAt(x, y, z) ** 0.6, 250)); // and the wedge has its own try: it is a small place too
 	if (hair.comb === 'back')
 		fine = joinRoots(fine, scatterRoots(surface, Math.round(wanted * 0.6), 19, (x, y, z) => {
 			const i = inside(x, y, z);
@@ -354,16 +369,49 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	const [aRoot, aLock, aGuide, aBlend, aRand] = [4, 4, 4, 3, 4].map((size) => new Float32Array(N * size));
 	/** @type {number[]} */
 	const near = [];
-	/** gathers the hairs into the locks of a cut @param {(typeof CUTS)[string]} cut @param {Float32Array[]} into place, lock, guides, blend and luck of each */
-	const gather = (cut, [aRoot, aLock, aGuide, aBlend, aRand], share = 1) => {
-		const locks = Math.max(8, Math.round((n * share) / cut.lock));
+	/** The widest half of the locks in two, side by side: both keep the guides and the luck of the whole one, so its wave stays what it was, only the strip is narrower.
+	 * (Every lock halved, each with a way of its own, took long hair's big waves and put a dark net on the crown) @param {Int32Array} owns each hair's lock @returns {Int32Array} the hair in the middle of its lock or half */
+	const halvesOf = (owns) => {
+		const across = new Float32Array(n), sums = new Float64Array(n * 3);
+		for (let i = 0; i < n; i++) {
+			const { x: px, z: pz } = local(rootApart[i * 3], rootApart[i * 3 + 1], rootApart[i * 3 + 2]), c = local(rootApart[owns[i] * 3], rootApart[owns[i] * 3 + 1], rootApart[owns[i] * 3 + 2]); // (one vector for all: px and pz are read first)
+			const [dx, dz] = [c.x - mid.x, c.z - mid.z], far = Math.hypot(dx, dz) || 1; // round the head: hair hangs away from the crown
+			across[i] = ((px - c.x) * dz - (pz - c.z) * dx) / far;
+			sums[owns[i] * 3]++, (sums[owns[i] * 3 + 1] += across[i]), (sums[owns[i] * 3 + 2] += across[i] ** 2);
+		}
+		const wide = Float64Array.from({ length: n }, (_, l) => (sums[l * 3] ? Math.sqrt(Math.max(0, sums[l * 3 + 2] / sums[l * 3] - (sums[l * 3 + 1] / sums[l * 3]) ** 2)) : 0));
+		const usual = wide.filter((w) => w > 0).sort(), least = usual[usual.length >> 1] ?? Infinity;
+		const side = (/** @type {number} */ i) => +(across[i] > sums[owns[i] * 3 + 1] / sums[owns[i] * 3]);
+		const at = new Float64Array(n * 8); // of each half: how many, and the sum of where they are
+		for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) at[(owns[i] * 2 + side(i)) * 4 + k] += k ? roots.at[i * 3 + k - 1] : 1;
+		const best = new Int32Array(n * 2).fill(-1), off = new Float64Array(n * 2).fill(Infinity);
+		for (let i = 0; i < n; i++) {
+			const h = owns[i] * 2 + side(i), d = Math.hypot(...[0, 1, 2].map((k) => roots.at[i * 3 + k] - at[h * 4 + k + 1] / at[h * 4]));
+			if (d < off[h]) [off[h], best[h]] = [d, i];
+		}
+		return owns.map((own, i) => (wide[own] > least ? best[own * 2 + side(i)] : own));
+	};
+	/** Gathers the hairs into the locks of a cut, a slice at a time. @param {(typeof CUTS)[string]} cut @param {Float32Array[]} into place, lock, guides, blend and luck of each
+	 * @param {Float32Array[] | null} [whole] the widest locks in halves, and here what the whole ones have of their own: the way to the middle and how far each hair falls short (all else is the same)
+	 * @param {number} [part] so many of the locks, each as much wider */
+	const gather = function* (cut, [aRoot, aLock, aGuide, aBlend, aRand], whole = null, part = 1) {
+		gathers.count++;
+		const slice = SLICE[tier], locks = Math.max(8, Math.round((n * part) / cut.lock));
 		const lockOf = locksOf(rootApart, Math.min(locks, n));
 		const reach = height * 0.7 * Math.sqrt((Math.PI * Math.min(1, hair.cover)) / locks); // of a lock: half as far as to the next, and a bit
 		const luck = randomOf(17); // (the same luck whatever the cut)
+		const owns = new Int32Array(n);
 		for (let i = 0; i < n; i++) {
+			if (i % slice === slice - 1) yield;
+			owns[i] = lockOf(rootApart[i * 3], rootApart[i * 3 + 1], rootApart[i * 3 + 2]);
+		}
+		yield;
+		const middle = whole ? halvesOf(owns) : owns;
+		for (let i = 0; i < n; i++) {
+			if (i % slice === 0) yield;
 			const [x, y, z] = roots.at.subarray(i * 3, i * 3 + 3);
 			const [ax, ay, az] = rootApart.subarray(i * 3, i * 3 + 3);
-			const own = lockOf(ax, ay, az);
+			const own = owns[i];
 			// a lock moves as one: all of it follows the guides of its middle
 			nearestThree(guideApart, ids.length, rootApart[own * 3], rootApart[own * 3 + 1], rootApart[own * 3 + 2], near);
 			// (not where that is far off, or it would hang from here in the way of another place: across the neck)
@@ -372,14 +420,20 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			aBlend.set([near[4], near[5], Math.min(1, Math.max(0, inside(x, y, z) / (0.1 + 0.14 * nape(x, y, z))))], i * 3); // and how far from the hairline
 			const apart = fromParting(x, y, z);
 			if (aBlend[i * 3 + 2] === 1) aBlend[i * 3 + 2] += PARTING.near(apart); // over 1: how near a parting
-			const toLock = [0, 1, 2].map((k) => roots.at[own * 3 + k] - roots.at[i * 3 + k]);
-			const [less, follows] = hairOfLock(cut, Math.min(1, Math.hypot(toLock[0], toLock[1], toLock[2]) / reach), luck(), luck(), luck());
+			const [luck1, luck2, luck3] = [luck(), luck(), luck()];
 			// a clipped nape: the nearer its edge, the shorter, down to stubble. Whole hairs standing alone there are pen strokes
 			const clip = nape(x, y, z) * (1 - Math.min(1, Math.max(0, inside(x, y, z) / (hair.hold > 0.8 ? 0.35 : 0.55))));
-			const shorter = less + (clip * Math.max(0, 0.78 - (1 - cut.short) * less)) / (1 - cut.short);
+			/** its way to the middle of a lock, and what comes of that @param {number} mid1 @param {number} reach1 @param {Float32Array} lock @param {Float32Array} short @param {number} at */
+			const hangsIn = (mid1, reach1, lock, short, at) => {
+				const [lx, ly, lz] = [roots.at[mid1 * 3] - roots.at[i * 3], roots.at[mid1 * 3 + 1] - roots.at[i * 3 + 1], roots.at[mid1 * 3 + 2] - roots.at[i * 3 + 2]];
+				const [less, follows] = hairOfLock(cut, Math.min(1, Math.hypot(lx, ly, lz) / reach1), luck1, luck2, luck3);
+				[lock[i * 4], lock[i * 4 + 1], lock[i * 4 + 2], lock[i * 4 + 3]] = [lx, ly, lz, follows];
+				short[at] = less + (clip * Math.max(0, 0.78 - (1 - cut.short) * less)) / (1 - cut.short);
+			};
 			const over = (local(x, y, z).x < mid.x ? 1 : -1) * height * PARTING.over(apart, (k) => chance(x, y, z, k));
-			aRoot.set([x - guideAt[near[0] * 3] + sideways.x * over, y - guideAt[near[0] * 3 + 1] + sideways.y * over, z - guideAt[near[0] * 3 + 2] + sideways.z * over, shorter], i * 4);
-			aLock.set([...toLock, follows], i * 4);
+			aRoot.set([x - guideAt[near[0] * 3] + sideways.x * over, y - guideAt[near[0] * 3 + 1] + sideways.y * over, z - guideAt[near[0] * 3 + 2] + sideways.z * over], i * 4);
+			hangsIn(middle[i], middle[i] === own ? reach : reach * 0.7, aLock, aRoot, i * 4 + 3);
+			if (whole) hangsIn(own, reach, whole[0], whole[1], i);
 			aRand.set([(0.5 + i * 0.8191725134) % 1, (0.5 + own * 0.6180339887) % 1, (0.5 + i * 0.5497004779) % 1, (0.5 + i * 0.4503) % 1], i * 4);
 		}
 	};
@@ -388,32 +442,70 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	/** how wet, in tenths: water draws curls into the wide locks of straight hair, or wet curls were thin and busy and looked dry */
 	let soakedIn = 0;
 	const lockedAt = (/** @type {import('./hairCore.js').Hair} */ h) => Math.round(curledAt(h) * (1 - soakedIn) * 50) / 50;
-	const lockSets = /** @type {{ straight: Float32Array[] | null, curly: Float32Array[] | null, wet: Float32Array[] | null }} */ ({ straight: null, curly: null, wet: null });
 	const grownIn = [aRoot, aLock, aGuide, aBlend, aRand];
 	let locked = -1;
 	/** a phone grows twice the hairs for its fine head, and has twice the locks by that. Soaked, waves and curls hang in as many as its other heads: half as wide they were thin and crossed each other */
 	const wideWet = tier === 'phone' && goesOver && hair.curl > 0.15 ? LEVEL.phone.sure / LEVEL.phone.strands : 0;
+	/** a computer: the widest locks of dry straight hair hang in two halves (halvesOf). Soaked they draw together into the whole ones */
+	const splits = tier === 'pc' && goesOver;
 	let lockedWet = 0;
-	/** @param {number} share of the hairs in the curls' locks */
-	const lockThem = (share) => {
-		locked = share;
-		lockedWet = wideWet ? soakedIn : 0;
-		if (!goesOver || (share <= 0 && !lockedWet) || share >= 1) return gather(CUTS[share >= 1 ? 'curly' : straightCutOf(hair)], grownIn);
-		const setOf = (/** @type {string} */ cut, part = 1) => {
-			const set = grownIn.map((a) => new Float32Array((n * a.length) / N));
-			gather(CUTS[cut], set, part);
-			return set;
-		};
-		const [a, b] = [(lockSets.straight ??= setOf(straightCutOf(hair))), (lockSets.curly ??= setOf('curly'))], c = lockedWet ? (lockSets.wet ??= setOf(straightCutOf(hair), wideWet)) : a;
-		grownIn.forEach((into, q) => {
-			const size = into.length / N;
-			for (let i = 0; i < n; i++) {
-				const own = (i * 0.7548776662 + 0.37) % 1 < share ? b[q] : (i * 0.5698402911 + 0.61) % 1 < lockedWet ? c[q] : a[q];
-				for (let k = 0; k < size; k++) into[i * size + k] = own[i * size + k];
-			}
-		});
+	const grownAs = goesOver ? lockedAt(hair) : +(cutOf(hair) === 'curly');
+	/** the whole locks of straight hair, gathered in the same go as their halves: a second go as the first rain fell stood still for a tenth of a second @type {Float32Array[] | null} */
+	const whole = splits ? [new Float32Array(n * 4), new Float32Array(n)] : null;
+	/** each hair in the locks of straight hair, in those of curls and in a phone's wide wet ones, once they are asked for @type {(Float32Array[] | null)[]} */
+	const lockSets = [null, null, null];
+	/** where each hair hangs now: 0 straight, 1 curls, 2 the whole (a phone: the wide) lock of straight hair */
+	const lockIn = new Uint8Array(n);
+	const atOnce = (/** @type {Generator} */ work1) => { while (!work1.next().done); };
+	/** makes one of the sets, a slice at a time @param {number} which */
+	const setOf = function* (which) {
+		const set = grownIn.map((a) => new Float32Array((n * a.length) / N));
+		yield* gather(CUTS[which === 1 ? 'curly' : straightCutOf(hair)], set, which ? null : whole, which === 2 ? wideWet : 1);
+		lockSets[which] = set;
 	};
-	lockThem(goesOver ? lockedAt(hair) : +(cutOf(hair) === 'curly'));
+	/** the sets wet hair goes over to @param {number[]} sets */
+	const setsOf = function* (sets) {
+		for (const which of sets) {
+			yield* setOf(which);
+			yield;
+		}
+	};
+	/** what is gathered between pictures, before it is needed @type {Generator | null} */
+	let quiet = null;
+	/** Hangs so many of the hairs in the curls' locks, and as many of the others in whole ones as it is wet. @param {number} share @returns {string[]} what of them is another now */
+	const lockThem = (share) => {
+		[locked, lockedWet] = [share, splits || wideWet ? soakedIn : 0];
+		while (quiet && ((share < 1 && grownAs && !lockSets[0]) || (wideWet && lockedWet && !lockSets[2]))) if (quiet.next().done) quiet = null;
+		// (what it grew in is the one set, as long as nothing went over)
+		for (const which of [0, 1]) if (!lockSets[which] && (which === grownAs || (which ? share > 0 : share < 1))) which === grownAs ? (lockSets[which] = grownIn.map((a) => a.slice(0, (n * a.length) / N))) : atOnce(setOf(which));
+		const [straight, curly, wide] = lockSets;
+		let all = false;
+		for (let i = 0; i < n; i++) {
+			const to = (i * 0.7548776662 + 0.37) % 1 < share ? 1 : (i * 0.5698402911 + 0.61) % 1 < lockedWet ? 2 : 0, was = lockIn[i];
+			if (to === was) continue;
+			lockIn[i] = to;
+			const set = /** @type {Float32Array[]} */ (to === 1 ? curly : to === 2 && wide ? wide : straight);
+			if (to === 1 || was === 1 || wide) {
+				all = true;
+				for (let q = 0; q < 5; q++) for (let size = grownIn[q].length / N, k = i * size; k < (i + 1) * size; k++) grownIn[q][k] = set[q][k];
+			}
+			const [lock, short, at] = to === 2 && whole ? [whole[0], whole[1], i] : [set[1], set[0], i * 4 + 3];
+			for (let k = i * 4; k < i * 4 + 4; k++) aLock[k] = lock[k];
+			aRoot[i * 4 + 3] = short[at];
+		}
+		return all ? LOCKED : LOCKED.slice(0, 2);
+	};
+	if (grownAs > 0 && grownAs < 1) {
+		atOnce(setOf(0));
+		grownIn.forEach((into, q) => into.set(/** @type {Float32Array[]} */ (lockSets[0])[q]));
+		lockThem(grownAs);
+	} else {
+		atOnce(gather(CUTS[grownAs ? 'curly' : straightCutOf(hair)], grownIn, grownAs ? null : whole));
+		lockIn.fill(grownAs);
+		locked = grownAs;
+	}
+	// wet, curls go over to the locks of straight hair, and on a phone waves and curls to wide ones
+	if ((goesOver && grownAs === 1) || wideWet) quiet = setsOf([...(grownAs === 1 ? [0] : []), ...(wideWet ? [2] : [])]);
 	// a fine hair is a few per cent of the head long and stiff: it has its own way (in aLock) and follows the head, not a guide
 	const fineApart = aside(fine.at, fine.count);
 	const fineRand = randomOf(13);
@@ -432,12 +524,16 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const c = q3.set(...combAt(hair.comb, p.x / size.x, p.z / size.z)).applyMatrix3(new THREE.Matrix3().setFromMatrix4(frame.clone().invert())).normalize();
 		const clipped = nape(x, y, z);
 		const lies = hair.hold > 0.8 ? 0 : clipped; // under spikes it stands, under combed hair it lies
-		const long = height * (0.02 + 0.07 * fineRand() ** 2) * (1 - (hair.hold > 0.8 ? 0.89 : 0.6) * clipped * (1 - Math.min(1, Math.max(0, (inside(x, y, z) + 0.08) / 0.4)) ** 1.6)); // a clipped nape fades by length, in its own colour: mixed with skin it was orange
+		// one of those only a computer's normal view has: half of the first lot, what the wedge brought in, and all of the wedge's own try
+		const more1 = tier === 'pc' && hair.comb !== 'back' && (i < first1 ? i % 2 > 0 || !growsFine(x, y, z, 0) : i >= usual1);
+		const long = height * (0.02 + 0.07 * fineRand() ** 2) * (more1 ? 1 + 1.5 * wedgeAt(x, y, z) : 1) * (1 - (hair.hold > 0.8 ? 0.89 : 0.6) * clipped * (1 - Math.min(1, Math.max(0, (inside(x, y, z) + 0.08) / 0.4)) ** 1.6)); // a clipped nape fades by length, in its own colour: mixed with skin it was orange
 		const way = [0, 1, 2].map((k) => c.getComponent(k) * 0.75 + fine.normal[i * 3 + k] * (0.45 - 0.25 * clipped - 0.05 * lies) + (fineRand() - 0.5) * (0.7 - 0.4 * lies));
-		if (tier !== 'pc' && ['long', 'curly'].includes(cutOf(hair)) && fromParting(x, y, z) < 5) {
+		// (a computer: away from the hairline, where they are thicker and more now. Up the parting they stood over the top of the head as a tuft against the sky)
+		const lain = fromParting(x, y, z) >= 5 ? 0 : tier !== 'pc' ? +['long', 'curly'].includes(cutOf(hair)) : Math.min(1, Math.max(0, (inside(x, y, z) - 0.07) / 0.13));
+		if (lain > 0) {
 			// at a parting they lie on the head: a phone draws few and wide ones, and those that stood up were a pale tuft
 			const stands = way[0] * fine.normal[i * 3] + way[1] * fine.normal[i * 3 + 1] + way[2] * fine.normal[i * 3 + 2];
-			for (let k = 0; k < 3; k++) way[k] -= fine.normal[i * 3 + k] * (stands - 0.03);
+			for (let k = 0; k < 3; k++) way[k] -= fine.normal[i * 3 + k] * (stands - 0.03) * lain;
 		}
 		const l = Math.hypot(way[0], way[1], way[2]) || 1;
 		// (w, a crop: how low on the nape, 0 under the long hair .. 1 at the very end. Dry, it fades out by that)
@@ -445,7 +541,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		// how far in under the hair it starts (x, under 0 = bare skin) and how much further in its end lies (y)
 		const under = (/** @type {number} */ px, /** @type {number} */ py, /** @type {number} */ pz) => Math.max(-0.05, Math.min(0.08, inside(px, py, pz), (fromParting(px, py, pz) - 0.8) * 0.0255));
 		const from = clipped ? under(x, y, z) * (1 - clipped) + 0.014 * clipped : under(x, y, z); // (a little of the skin's colour, or thin hairs are pen strokes)
-		aBlend.set([from, under(x + (way[0] / l) * long, y + (way[1] / l) * long, z + (way[2] / l) * long) - from, -1], o * 3);
+		aBlend.set([from, under(x + (way[0] / l) * long, y + (way[1] / l) * long, z + (way[2] / l) * long) - from, more1 ? -2 : -1], o * 3); // (-2: not in the Cinematic view)
 		aRoot.set([x - guideAt[near[0] * 3], y - guideAt[near[0] * 3 + 1], z - guideAt[near[0] * 3 + 2], clipped], o * 4); // (w: of a clipped nape, so it stays in sight from afar)
 		aLock.set([...way.map((v) => (v / l) * long), 1], o * 4);
 		if (clipped > 0) napeAre.push(i);
@@ -606,6 +702,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hsSoft: { value: 0 },
 		hsCrop: { value: cutOf(hair) === 'crop' ? 1 : 0 }, // for the Cinematic view, asked when its program is built (cinematic/hairCover.js)
 		hsShine: { value: ['bob', 'long', 'swept'].includes(cutOf(hair)) ? 1 : 0 }, // the same: these shine along their hairs too, curls keep their own
+		hsLeaving: { value: 1 }, // Cinematic only: how wide the ribbons are while its lines come in over them
 		hsMark: { value: 1 }, // half where corner shadows must know hair from skin (render/view.js fine)
 		hsTips: { value: 0 },
 		hsCount: { value: inWay },
@@ -940,26 +1037,34 @@ export function growHair(mesh, holder, hair, tier, heads) {
 				}
 			setTimeout(() => {
 				if (gone1 || stands) return up(); // the limit came first: it is drawn already
-				const before = renderer.getRenderTarget();
-				renderer.setRenderTarget(target);
 				/** @type {any[]} */
 				let made = [];
-				const mrtWas = mrt && renderer.getMRT();
-				if (mrt) renderer.setMRT(mrt);
-				// (WebGPU looks at nothing hidden; what it is to make it notes down at once)
-				strands.visible = !!mrt;
 				// the lines alone: beside others in the card's driver they came late, and a head without its soft edge is a head with hair
 				const alone = new THREE.Mesh(geometry, material);
 				alone.receiveShadow = strands.receiveShadow;
 				const later1 = !mrt && !partsOf.has(kind);
+				// (its turn may come later: render/compile.js)
+				const start = (/** @type {() => any} */ f) => {
+					if (gone1 || stands) return null;
+					const before = renderer.getRenderTarget();
+					const mrtWas = mrt && renderer.getMRT();
+					renderer.setRenderTarget(target);
+					if (mrt) renderer.setMRT(mrt);
+					// (WebGPU looks at nothing hidden; what it is to make it notes down at once)
+					strands.visible = !!mrt;
+					try {
+						return f();
+					} finally {
+						strands.visible = false;
+						if (mrt) renderer.setMRT(mrtWas);
+						renderer.setRenderTarget(before);
+					}
+				};
 				try {
-					made = [compileAsync(renderer, mrt ? strands : alone, camera, drawnIn)];
+					made = [compileAsync(renderer, mrt ? strands : alone, camera, drawnIn, start)];
 				} catch (e) {
 					console.log('hair programs were not prepared', e);
 				}
-				strands.visible = false;
-				if (mrt) renderer.setMRT(mrtWas);
-				renderer.setRenderTarget(before);
 				Promise.allSettled(made).then(() => {
 					if (gone1) giveBack();
 					if (gone1 || stands || !later1 || partsOf.has(kind)) return up();
@@ -1177,8 +1282,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		return (lists.near = listOf(w, lists.nearPieces));
 	};
 	/** The hairs that changed their lock are told so wherever they are drawn. (How much hair is in the way is counted from the locks it grew in: hardly another number) */
-	const relock = () => {
-		const names = ['aRoot', 'aLock', 'aGuide', 'aBlend', 'aRand'];
+	const relock = (/** @type {string[]} */ names) => {
 		names.forEach((name, q) => {
 			const a = (lists?.whole ?? geometry.attributes)[name], from = grownIn[q];
 			if (a.array !== from) for (let o = 0; o < N; o++) for (let k = 0; k < a.itemSize; k++) a.array[o * a.itemSize + k] = from[order[o] * a.itemSize + k];
@@ -1190,7 +1294,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 						list[name].needsUpdate = true;
 					}
 		});
-		fringe?.relock();
+		fringe?.relock(names);
 		u.hsLockWide.value = lockWideOf();
 	};
 	/** @param {number} many of all hairs @returns {number} how many of the list in use that is */
@@ -1644,11 +1748,19 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const seen = comes < 1 ? Math.min(wet, Math.max(0.01, wet * comes * comes * (3 - 2 * comes))) : wet;
 		u.hsWet.value = seen;
 		const tenths = Math.min(1, Math.round(seen * 12) / 10);
-		if (goesOver && tenths !== soakedIn) {
+		// one head a picture (a film's have to come out the same every time)
+		const exact = film || here;
+		if (quiet && (exact || lockedIn !== pictureNo)) {
+			lockedIn = pictureNo;
+			if (exact) atOnce(quiet);
+			// (it rains already: a phone's small slices would be seconds late)
+			for (let k = tier !== 'pc' && tenths !== soakedIn ? 4 : 1; quiet && k > 0; k--) if (quiet.next().done) quiet = null;
+		}
+		if (goesOver && tenths !== soakedIn && !quiet && (exact || lockedIn !== pictureNo)) {
 			soakedIn = tenths;
-			if (Math.abs(lockedAt(now) - locked) > 1e-6 || (wideWet && lockedWet !== soakedIn)) {
-				lockThem(lockedAt(now));
-				relock();
+			if (Math.abs(lockedAt(now) - locked) > 1e-6 || ((splits || wideWet) && lockedWet !== soakedIn)) {
+				lockedIn = pictureNo;
+				relock(lockThem(lockedAt(now)));
 			}
 		}
 		if (wetRows) geometry.setIndex(seen > 0.5 ? (small && smallRows ? smallRows : wetRows) : dryRows);
@@ -2107,6 +2219,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			// (soaked waves and curls stay as they are: a lock is a few wide hairs with strands on them, narrow ones were a net with skin between)
 			if (parted) fineTo = !renderer.isWebGPURenderer && !target && !(wideWet && u.hsWet.value > 0) && mayBeFine(u, last, renderer.getPixelRatio?.() ?? 1, big, big / tall) ? 1 : target ? fineTo : 0;
 			drawnHeads.set(u, { share: big, at: last });
+			// strands about a pixel wide are dots and stairs without samples (render/view.js samplesNow)
+			if (tier === 'pc' && !renderer.isWebGPURenderer) finePicture.headAt = performance.now(); // at any size: a limit (90 px, and 30 / 20 px too) showed as a step in sharpness when the camera moved away
 		}
 		const edged = partsOf.get(kind)?.edge !== false;
 		if (!edged) u.hsSoft.value = u.hsTips.value = 0; // whole tips till then
@@ -2114,15 +2228,18 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			const far = Math.max(0.05, camera.isOrthographicCamera ? 1 : v3.setFromMatrixPosition(camera.matrixWorld).distanceTo(around.center));
 			soft = Math.min(1, Math.max(0, ((u.hsTall.value * u.hsView.value.x) / far - SOFT_FROM) / (SOFT_ALL - SOFT_FROM)));
 			u.hsSoft.value = soft > 0 ? SOFT : 0;
-			u.hsTips.value = renderer.isWebGPURenderer ? 0 : hands * Math.max(0, soft * 10 - 9);
+			u.hsTips.value = renderer.isWebGPURenderer ? 0 : (hands === 1 ? -1 : hands) * Math.max(0, soft * 10 - 9); // (under 0: a hairline's hairs are soft dry too, bob and long)
 		}
 		/** @type {any} */ (strands).strandsShown = shown;
 		u.hsMark.value = finePicture.marks && shown && tier === 'pc' ? 0.5 : 1;
 		if (u.hsMark.value < 1) finePicture.hair = true;
 		if (crop) fringe?.keepMark(u.hsMark.value < 1);
-		geometry.instanceCount = shown && !(renderer.isWebGPURenderer && (/** @type {any} */ (strands).drawnAsLines || linesFirst())) && (curlsHere < 1 || renderer.isWebGPURenderer) ? drawn : 0; // cinematic/hairLines.js
+		geometry.instanceCount = shown && !(renderer.isWebGPURenderer && linesFirst()) && (curlsHere < 1 || renderer.isWebGPURenderer) ? drawn : 0;
+		// its lines draw it (cinematic/hairLines.js), or come in over it: the last ones in the list leave first, each part of it is spread over the head
+		u.hsLeaving.value = renderer.isWebGPURenderer && /** @type {any} */ (strands).drawnAsLines ? (/** @type {any} */ (strands).ribbonsLeft ?? 0) : 1; // and each gets narrower
+		if (u.hsLeaving.value < 1) geometry.instanceCount = Math.floor(geometry.instanceCount * u.hsLeaving.value);
 		// the Cinematic view draws whole tips by itself (cinematic/hairCover.js)
-		fringe?.draw(shown && !renderer.isWebGPURenderer ? keep * soft : 0, u.hsTips.value > 0 && u.hsWet.value > 0.3);
+		fringe?.draw(shown && !renderer.isWebGPURenderer ? keep * soft : 0, u.hsTips.value !== 0 && u.hsWet.value > 0.3, u.hsTips.value < 0);
 	};
 	strands.onAfterRender = () => {
 		// after the picture, never in it: its buffers are uploaded before onBeforeRender, and a list three has none for yet is left out, and stays out: a bald head
@@ -2169,8 +2286,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		u.hrB.value.fromArray(b);
 		u.hrTint.value.set(h.tint ?? '#ffffff');
 		if (goesOver && Math.abs(lockedAt(h) - locked) > 1e-6) {
-			lockThem(lockedAt(h));
-			relock();
+			relock(lockThem(lockedAt(h)));
 		}
 		// a bob as it comes is the same picture it always was: it minds the head from a little more curl on
 		u.hsCurls.value = curledAt(h);

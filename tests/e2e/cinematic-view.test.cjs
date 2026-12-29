@@ -664,12 +664,79 @@ h.run(async () => {
 		await h.closePeer(C);
 	}
 
+	await emptyStart(browser, A);
 	await slowSky(browser, A);
 	await forcedDrop(browser, A);
 
 	h.check(h.pageErrors(A).length === 0, `no page errors on A (${JSON.stringify(h.pageErrors(A)).slice(0, 300)})`);
 	await h.finish(browser);
 });
+
+/** 5d. The view is on FIRST, in an empty project, and then comes the first thing that adds an effect pass: a sky, Bloom, a scene with a sky by the
+ * door for shared files, one by Open. The pass asked the released WebGL context how it was made, got null, and the page was "This page did not load"
+ * @param {any} browser @param {any} A */
+async function emptyStart(browser, A) {
+	const options = { context: { viewport: { width: 1280, height: 720 } }, storage: STORAGE };
+	// the file both doors bring: three boxes and a sky picture
+	const M = await h.setupPageQuiet(browser, 'M', [A], options);
+	const file = await M.page.evaluate(async () => {
+		const t = window.__tp.test.v1;
+		for (const x of [-2, 0, 2]) t.addObjects.spawnAtPoint('/create Box 1 1 1', [x, 0.5, 0]);
+		await t.aiTools.executeAiTool('set_sky', { preset: 'sunrise' });
+		return [...(await t.sessions.exportSessionZip(t.sessions.buildSessionPayload('first-sky', { thumbnail: false }), { assets: false, packs: false, flow: true }))];
+	});
+	await h.closePeer(M);
+	h.check(file.length > 200, `5d. premise: a scene file with a sky picture (${file.length} bytes)`);
+	const ways = {
+		'the first sky': { sky: /sunrise/, go: (/** @type {any} */ p) => p.evaluate(() => window.__tp.test.v1.aiTools.executeAiTool('set_sky', { preset: 'sunrise' })) },
+		'the first effect (Bloom)': { sky: null, go: (/** @type {any} */ p) => p.evaluate(() => void window.__tp.test.v1.scenePost.addPostEffect('bloom')) },
+		'a scene with a sky by the shared door': {
+			sky: /sunrise/,
+			objects: 3,
+			go: async (/** @type {any} */ p) => {
+				await p.evaluate(async (/** @type {number[]} */ bytes) => {
+					await caches.delete('tp-share-inbox');
+					await (await caches.open('tp-share-inbox')).put('/share-inbox/0', new Response(new Uint8Array(bytes), { headers: { 'X-File-Name': 'first-sky.tpscene' } }));
+				}, file);
+				await p.goto(new URL('/?shared=1', p.url()).href, { waitUntil: 'domcontentloaded' });
+				await p.waitForFunction(() => !!window.__tp?.test.v1?.cinematicState, null, { timeout: 60000 });
+			}
+		},
+		'a scene with a sky by Open': {
+			sky: /sunrise/,
+			objects: 3,
+			go: async (/** @type {any} */ p) => {
+				await p.evaluate(() => window.__tp.test.v1.closeMenu.set(false));
+				await p.waitForSelector('#load-file', { state: 'attached', timeout: 10000 });
+				await p.setInputFiles('#load-file', { name: 'first-sky.tpscene', mimeType: 'application/zip', buffer: Buffer.from(file) });
+			}
+		}
+	};
+	const card = (/** @type {any} */ p) => p.evaluate(() => /did not load/i.test(document.body?.innerText ?? ''));
+	for (const [what, way] of Object.entries(ways)) {
+		const E = await h.setupPageQuiet(browser, 'E', [A], options), p = E.page;
+		try {
+			await p.evaluate(() => void window.__tp.test.v1.cinematicState.setCinematic(true));
+			await waitMode(p, 'on', `5d. on in an empty project, before ${what}`);
+			await way.go(p);
+			// the view takes a new sky by one more start, so: on, the sky in it, nothing waiting
+			const d = await poll(
+				async () => ({ card: await card(p), objects: await objectCount(p).catch(() => -1), d: await debug(p).catch(() => null) }),
+				(x) => x.card || (x.d?.state.mode === 'on' && x.objects === (way.objects ?? 0) && (!way.sky || way.sky.test(x.d.context?.sky ?? '')) && !x.d.context?.jobs && !x.d.context?.waits),
+				60000
+			);
+			await p.waitForTimeout(2500);
+			const m = await mode(p).catch(() => 'gone');
+			h.check(!!d && !d.card && !(await card(p)) && m === 'on', `   ${what} comes and the view stays on (${m}, ${d?.objects} objects, ${JSON.stringify(d?.d?.context ?? null)}${d?.card ? ', THIS PAGE DID NOT LOAD' : ''})`);
+			await p.evaluate(() => void window.__tp.test.v1.cinematicState.setCinematic(false)).catch(() => {});
+			const off = await poll(() => mode(p).catch(() => 'gone'), (x) => x === 'off' || x === 'gone', 30000);
+			await p.waitForTimeout(1500);
+			h.check(off === 'off' && !(await card(p)) && h.pageErrors(E).length === 0, `   and leaving the view is clean: no card, no page error (${off}, ${JSON.stringify(h.pageErrors(E)).slice(0, 300)})`);
+		} finally {
+			await h.closePeer(E);
+		}
+	}
+}
 
 /** 5c. A device that left the view on opens a scene with a sky picture that is slow to come: ONE start, not one without the sky and one more for it
  * @param {any} browser @param {any} A */

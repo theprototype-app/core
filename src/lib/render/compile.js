@@ -10,7 +10,26 @@
 // sets, so today this is the plain call. The guard is for the next caller and the next renderer:
 // it COUNTS the hooks the call actually made and closes only what stayed open, so a renderer that
 // brackets correctly is left alone and one that opens twice is closed twice.
+//
+// ONE AT A TIME (prepare-at-once). three keeps ONE prepare state per WebGPU renderer (`_precompilationState`), and a
+// preparation lets go of the thread between two programs: a second one started meanwhile took the first one's state,
+// both ended in an error, and every program was made in the next picture instead (a stop of 0.4 to 1.2 s: several heads
+// of hair at once, a head that comes while the view opens). So on that renderer they wait for each other here. What a
+// caller sets up for its start (target, a hidden thing shown, a light let in) belongs in `around`: a start that waits
+// runs inside it when its turn comes.
 // CI (`npm run check:render-seam`) fails a `.compileAsync(` anywhere outside src/lib/render/.
+
+/** the longest the next one waits for a preparation that does not end (a lost device) */
+const TURN_MS = 8000;
+/** the last preparation asked of a WebGPU renderer that still has some to do @type {WeakMap<any, Promise<any>>} */
+const last = new WeakMap();
+/** renderers that are going away: what still waits for its turn there is not started @type {WeakSet<any>} */
+const ended = new WeakSet();
+
+/** the end of what is being prepared on this renderer, null = nothing is @param {any} renderer @returns {Promise<any> | null} */
+export const compilesEnd = (renderer) => last.get(renderer) ?? null;
+/** nothing that waits is started on this renderer any more @param {any} renderer */
+export const endCompiles = (renderer) => void (renderer && ended.add(renderer));
 
 /**
  * Compile `object`'s programs for `camera` without drawing a frame, then close any scene render
@@ -21,14 +40,35 @@
  * @param {any} camera
  * @param {any} [targetScene] the scene whose lights/environment apply (three's 3rd argument);
  *   its hooks are the ones the renderer calls. Defaults to `object`.
+ * @param {(start: () => any) => any} [around] every start runs inside it, synchronously; not calling `start` = not wanted any more
  * @returns {Promise<{ closed: number }>} `closed` = how many brackets the guard closed
  */
-export async function compileAsync(renderer, object, camera, targetScene = null) {
-	if (!renderer?.compileAsync) return { closed: 0 };
+export function compileAsync(renderer, object, camera, targetScene = null, around = (start) => start()) {
+	if (!renderer?.compileAsync) return Promise.resolve({ closed: 0 });
+	const run = () => compileNow(renderer, object, camera, targetScene, around);
+	if (!renderer.isWebGPURenderer) return run();
+	const before = last.get(renderer);
+	const mine = before ? before.then(() => (ended.has(renderer) ? { closed: 0 } : run())) : run();
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
+	let timer;
+	const limit = () => new Promise((r) => (timer = setTimeout(r, TURN_MS)));
+	// (its own time starts with its turn, not while it waits)
+	const over = (before ?? Promise.resolve())
+		.then(() => Promise.race([mine.catch(() => {}), limit()]))
+		.then(() => {
+			clearTimeout(timer);
+			if (last.get(renderer) === over) last.delete(renderer);
+		});
+	last.set(renderer, over);
+	return mine;
+}
+
+/** @param {any} renderer @param {any} object @param {any} camera @param {any} targetScene @param {(start: () => any) => any} around */
+async function compileNow(renderer, object, camera, targetScene, around) {
 	const scene = targetScene ?? object;
 	const watch = watchSceneBracket(scene);
 	try {
-		await renderer.compileAsync(object, camera, targetScene ?? undefined);
+		await around(() => renderer.compileAsync(object, camera, targetScene ?? undefined));
 	} finally {
 		watch.release();
 		for (let i = 0; i < watch.open(); i++) scene.onAfterRender?.(renderer, scene, camera, null);

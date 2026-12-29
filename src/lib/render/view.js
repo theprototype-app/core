@@ -19,6 +19,8 @@ const owner = { draw: null, canvas: null, renderer: null, frames: 0, released: f
 /** what in the scene is too fine to draw without samples: fur says how many the composer takes while a coat is out */
 export const fine = {
 	samples: 0,
+	/** when head hair was last drawn on a computer, at any size: it needs samples too (performance.now(); hair/hairStrands.js). Its corner shadows stay as they are */
+	headAt: -1e9,
 	/** this picture's corner shadows ask head hair to mark its pixels: half in alpha, whole again after them (n8aoHalfRes.js spareHair) */
 	marks: false,
 	/** and some hair did */
@@ -28,6 +30,23 @@ export const fine = {
 	wait: null,
 	/** how many heads' programs are being made beside the drawing */
 	making: 0
+};
+
+/** how long after its last picture head hair still asks for samples: a passing head must not switch them to and fro */
+const HEAD_LINGER = 2000;
+/** the samples this picture is drawn with: fur's, or head hair's. A machine the quality governor has already taken resolution from (`slow`) draws head hair without them @param {number} [now] @param {boolean} [slow] */
+export const samplesNow = (now = performance.now(), slow = false) => Math.max(fine.samples, !slow && now - fine.headAt < HEAD_LINGER ? 4 : 0);
+
+/** is a picture of the main view being drawn right now (Outline.svelte's render task runs inside `asPicture`): lightSet.js answers that one with the lights it has programs for */
+export const picture = { drawing: false };
+/** @template {any[]} A @param {(...a: A) => void} f @returns {(...a: A) => void} */
+export const asPicture = (f) => (...a) => {
+	picture.drawing = true;
+	try {
+		f(...a);
+	} finally {
+		picture.drawing = false;
+	}
 };
 
 /** is another renderer drawing the main view right now? */

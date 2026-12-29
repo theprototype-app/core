@@ -460,6 +460,12 @@
 		},
 		{
 			"date": "2026-12-29",
+			"lane": "restore-keeps-room (2.10.2)",
+			"play": "1710.2 KB measured, +0.3 KB over the base (1750930 -> 1751220 bytes), +0.2 KB over the line, inside the 2.10.2 line of 1714.0 KB (set once by #1544)",
+			"note": "a restore in a session no longer rolls models and keys back: the restore keeps what the session holds (models, animation keys, multi-material meshes) and the page's first write leaves an own version kept aside alone. The checks sit in the restore and save path of every page; the message and its compare load on demand."
+		},
+		{
+			"date": "2026-12-29",
 			"lane": "2.10.2 repairs (#1544)",
 			"play": "line 1710.0 KB -> 1714.0 KB (1755136 B), raised ONCE for 2.10.2",
 			"note": "room for the 2.10.2 repairs and the loading screen the owner asked for: VR/AR and bake messages from the Cinematic view (readers), the play loading screen, the restore choice card, all pictures without drafts, the first Cinematic picture (ssr-black), the Cinematic start that never ends (cinematic hang). About 3 KB = 0.2 percent of the play page. The last size PR before the 2.10.2 cut sets the line back down to the CI number of the merged head + 0.5 KB"

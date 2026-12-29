@@ -114,7 +114,7 @@ const CHANGE_STAMP_KEY = 'autosaveChangedAt';
  * work of the last session was gone. Before a page's first write the copy it is about to replace
  * is kept here, and the restore question offers it beside the newest one.
  */
-const EARLIER_KEY = 'latest-previous';
+export const EARLIER_KEY = 'latest-previous';
 /** a smaller copy does not push out a larger earlier one for this long (see `keepsEarlier`) */
 const EARLIER_KEEP_MS = 7 * 24 * 3600_000;
 /** the `ts` of the earlier copy the person has been shown and passed over (a restore question that
@@ -828,6 +828,8 @@ export function holdsWork(snapshot) {
  * case the earlier copy exists for, and a second reload must not rotate the big one away. That
  * hold ends once the person has SEEN it offered and passed it over (`seenTs`): a scene cut down on
  * purpose must not pin an old copy, or ask the restore question at every boot.
+ * A copy marked `own` (it holds an own version the person was told about, restoreKept.js) stays whatever its size,
+ * for the same days and until the same passing over.
  * PURE, exported for the unit.
  * @param {any} earlier `{ts, objects}` of the copy kept now, or null
  * @param {any} outgoing the snapshot about to be replaced @param {number} now
@@ -838,7 +840,7 @@ export function keepsEarlier(earlier, outgoing, now, seenTs = 0) {
 	if (!earlier) return false;
 	if (Number(earlier.ts) === Number(outgoing.ts)) return true;
 	if (seenTs > 0 && Number(earlier.ts) === seenTs) return false;
-	const more = (Number(earlier.objects) || 0) > (Number(outgoing.objects) || 0);
+	const more = earlier.own || (Number(earlier.objects) || 0) > (Number(outgoing.objects) || 0);
 	return more && now - (Number(earlier.ts) || 0) < EARLIER_KEEP_MS;
 }
 
@@ -852,7 +854,7 @@ let lastCopyObjects = 0;
 /** the person restored the EARLIER copy: the newest one is kept as the earlier copy, whatever its size */
 let keepNewestAsEarlier = false;
 
-function earlierSeenTs() {
+export function earlierSeenTs() {
 	try {
 		return Number(safeStorage.getItem(EARLIER_SEEN_KEY)) || 0;
 	} catch {
@@ -869,7 +871,7 @@ function noteEarlierPassedOver(offer) {
 }
 
 /** @param {any} snapshot */
-const metaOf = (snapshot) => (holdsWork(snapshot) ? { ts: Number(snapshot.ts) || 0, objects: Number(snapshot.objects) || 0 } : null);
+export const metaOf = (snapshot) => (holdsWork(snapshot) ? { ts: Number(snapshot.ts) || 0, objects: Number(snapshot.objects) || 0, own: snapshot.own } : null);
 
 /**
  * Before this page's FIRST write: keep the copy that write replaces. A failure here is logged and
@@ -1073,15 +1075,17 @@ async function autoRestore(offer) {
  * Swap each saved multi-material mesh in for the GLTF twin, matching by uuid and
  * keeping the twin's world transform (the GLTF export baked it; the toJSON copy has
  * its own matrix, but the twin is what the rest of the restore already positioned).
- * @param {any[]} entries
+ * @param {any[]} entries @param {boolean} [linked]
  */
-function restoreMultiMaterial(entries) {
+function restoreMultiMaterial(entries, linked = false) {
 	if (!entries.length) return;
 	const group = get(objectsGroup);
 	if (!group) return;
 	for (const entry of entries) {
 		const twin = group.getObjectByProperty('uuid', entry.uuid);
 		if (!twin) continue;
+		// a restore inside a linked session: the mesh the session holds is whole already and stays (the draft's stand-in is a group of parts)
+		if (linked && Array.isArray(twin.material)) continue;
 		/** @type {any} */
 		let mesh;
 		try {
@@ -1286,20 +1290,35 @@ async function applyRestoreNow(snapshot, offer, job, share) {
 		// multi-material meshes come back from their toJSON, REPLACING the Group of
 		// single-material children the GLTF export left behind (same twin-replacement
 		// shape as rigs below). Keyed by uuid, which the __uuid stamp above restored.
-		restoreMultiMaterial(snapshot.multiMaterial ?? []);
+		restoreMultiMaterial(snapshot.multiMaterial ?? [], linked);
 		// shader graphs come back and recompile onto the restored objects, whose uuids
 		// the __uuid stamp above put back — order does not matter, the objectsGroup
 		// reconcile catches a graph whose target arrives later
 		shaderGraphsRestore(notInRoom(sideFields.shaderGraphs, get(shaderGraphs)) ?? {});
 		// rigs come back from their ORIGINAL bytes — this also replaces the static
 		// twin the GLTF export wrote — and authored tracks from the snapshot
-		await animatedImportsRestore(sideFields.animated ?? [], share, () => isLive(job));
+		// (linked: a whole model the session holds stays, like every other object it brought)
+		/** @type {string[] | undefined} */
+		const keptModels = linked ? [] : undefined;
+		await animatedImportsRestore(sideFields.animated ?? [], share, () => isLive(job), keptModels);
 		if (!isLive(job)) return null; // superseded while the rigs parsed
+		// ...and where one differs from the draft's, ONE message says so and the draft stays findable as the earlier copy
+		// (restoreKept.js, reached through storageUsage, a part this file already loads on demand: a door of its own costs
+		// the start more). That copy holds the person's own version: it stays, also when it is the earlier copy being
+		// restored here, until it is restored where it can go in (outside a session, or the session no longer holds the model)
+		const own = keptModels?.length ? await import('./storageUsage').then((m) => m.noteKeptShared(snapshot, sideFields.animated, keptModels)) : null;
+		if (own) {
+			earlierMeta = own;
+			keepNewestAsEarlier = false;
+		} else if (snapshot.own && !keptModels?.length) noteEarlierPassedOver({ earlier: snapshot });
 		restoreOrder(group, snapshot.order);
 		restoreHidden(group, snapshot.hidden); // the objects the two steps above replaced
 		if (Array.isArray(snapshot.leftOut) && snapshot.leftOut.length)
 			showInfoToast('autosave-restored-partial', 'Restored as still shapes, without bones and clips, because the scene was too large to autosave whole: ' + namesOf(snapshot.leftOut) + '. If you saved this scene, open that file instead.');
-		animationsRestore(sideFields.animations ?? {});
+		// linked: the sets the session holds stay; a draft set it does not have, or has older, goes in beside them and is sent
+		const backSets = notInRoom(sideFields.animations ?? {}, get(animations)) ?? {};
+		animationsRestore(linked ? { ...get(animations), ...backSets } : backSets);
+		if (linked && Object.keys(backSets).length) roomPeer.send({ type: 'animations', sets: backSets, playback: {} });
 		// CONV-01: a draft kept by an older app holds graph nodes that have a library form now: the same
 		// step a scene file gets (the door's U08), before its library map and its graphs go in
 		sideFields = await convertToLibrary(sideFields);

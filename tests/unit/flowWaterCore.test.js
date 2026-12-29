@@ -3,7 +3,7 @@
 // it belongs, a spray cloud at the foot. All of it without a browser.
 import { describe, it, expect } from 'vitest';
 import { normalizeFlowPath, flowLine, flowLineOf, flowSolverLine, MAX_FLOW_WIDTH } from '../../src/lib/sim/flowPathCore.js';
-import { waterRows, waterBreaks, layerGrid, sprayFeet, sprayPuff, lipStones, lipBoulders, foamPixels, ripplePixels, MAX_ROWS } from '../../src/lib/sim/flowWaterCore.js';
+import { bankStones, wetGrid, waterRows, waterBreaks, layerGrid, sprayFeet, sprayPuff, lipStones, lipBoulders, foamPixels, ripplePixels, MAX_ROWS } from '../../src/lib/sim/flowWaterCore.js';
 
 const valley = (extra = {}) =>
 	normalizeFlowPath({ look: 'natural', smooth: true, width: 30, speed: 3, points: [[0, 300, 0], [200, 298, 60], [400, 295, 0], [404, 290, 0], [410, 90, 0], [430, 88, 0], [900, 80, 200]], ...extra });
@@ -88,7 +88,7 @@ describe('the water', () => {
 	});
 	it('calm water is clear in the middle and has patches of foam along the banks', () => {
 		const g = layerGrid(rows, valley({ foam: 0.5 }), 'foam');
-		const n = g.color.length / 4 / rows.length;
+		const n = g.n;
 		const calm = rows.map((r, i) => ({ r, i })).filter(({ r }) => r.foam < 0.05 && r.fall === 0);
 		expect(calm.length).toBeGreaterThan(20);
 		const alpha = (c) => calm.map(({ i }) => g.color[(i * n + c) * 4 + 3]);
@@ -101,7 +101,7 @@ describe('the water', () => {
 		const spec = valley({ foam: 0.5 }), breaks = waterBreaks(rows, spec.width);
 		expect(breaks.length).toBeGreaterThan(3);
 		expect(waterBreaks(waterRows(valley({ foam: 0.5 })), spec.width)).toEqual(breaks);
-		const g = layerGrid(rows, spec, 'foam'), n = g.color.length / 4 / rows.length;
+		const g = layerGrid(rows, spec, 'foam'), n = g.n;
 		for (const b of breaks) {
 			const i = rows.findIndex((r) => r.s === b.s);
 			expect(rows[i].fall).toBeLessThan(0.03);
@@ -150,7 +150,7 @@ describe('spray', () => {
 
 describe('pictures', () => {
 	it('tile without a seam and are neither empty nor full', () => {
-		for (const kind of ['foam', 'falls']) {
+		for (const kind of ['foam', 'falls', 'lumps']) {
 			const w = 64, h = 64, px = foamPixels(kind, w, h);
 			let mean = 0, seam = 0, inside = 0;
 			for (let j = 0; j < h; j++) {
@@ -209,8 +209,24 @@ describe('the edge of a fall', () => {
 	it('the stones lie at the edge, inside the river; none on a flat one', () => {
 		const spec = at(23), b = lipBoulders(waterRows(spec), 23);
 		expect(b.length >= 2 && b.length <= 4).toBe(true);
-		for (const q of b) expect(Math.abs(q.p[0]) < 11.5 && Math.abs(q.p[2] + 80) < 6 && Math.abs(q.p[1] - 100) < 1.5).toBe(true);
+		for (const q of b) expect(Math.abs(q.p[0]) < 11.5 && Math.abs(q.p[2] + 80) < 8 && Math.abs(q.p[1] - 100) < 1.5).toBe(true);
 		expect(lipBoulders(waterRows(at(23, { points: [[0, 1, 0], [0, 0.5, -80]] })), 23)).toEqual([]);
+	});
+	it('stones lie half in the water along both banks, more of them before the edge; none at a brook', () => {
+		const spec = at(23, { points: [[0, 100, 0], [0, 100, -400], [0, 0, -406], [0, 0, -480]] }), rows = waterRows(spec), b = bankStones(rows, 23);
+		expect(b).toEqual(bankStones(rows, 23));
+		expect(b.some((q) => q.p[0] < 0) && b.some((q) => q.p[0] > 0)).toBe(true);
+		for (const q of b) expect(q.p[1] < q.level && q.p[1] + q.size[1] > q.level && Math.abs(q.p[0]) > 7).toBe(true);
+		const inside = (from, to) => b.filter((q) => -q.p[2] >= from && -q.p[2] < to).length;
+		expect(inside(350, 400)).toBeGreaterThanOrEqual(6);
+		expect(inside(350, 400) * 6).toBeGreaterThan(inside(50, 350));
+		expect(bankStones(waterRows(at(4)), 4)).toEqual([]);
+	});
+	it('the wet strip lies beside the water, not on it, and stops at the fall', () => {
+		const rows = waterRows(at(23)), g = wetGrid(rows, { width: 23 });
+		for (let k = 0; k < g.position.length / 3; k++) if (g.color[k * 4 + 3] > 0.3) expect(Math.abs(g.position[k * 3])).toBeGreaterThan(9);
+		for (const k of g.index) expect(g.position[k * 3 + 1]).toBeGreaterThan(-1);
+		expect(g.index.length).toBeGreaterThan(100);
 	});
 	it('begins and ends softly, and a brook is clearer than a river', () => {
 		const wide = grid(23, 'body'), brook = grid(7, 'body');

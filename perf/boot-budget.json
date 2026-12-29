@@ -4,8 +4,8 @@
 	"pages": {
 		"play": {
 			"html": "play.html",
-			"maxJsGzBytes": 1753088,
-			"maxStartLazyGzBytes": 36864,
+			"maxJsGzBytes": 1755136,
+			"maxStartLazyGzBytes": 37888,
 			"maxCssGzBytes": 35840,
 			"maxFirstFrameMs": 20000
 		},
@@ -461,8 +461,9 @@
 		{
 			"date": "2026-12-29",
 			"lane": "loading-screen",
-			"play": "1710.6 KB measured, +0.7 KB over the base (1709.9 -> 1710.6; 1711.7 before the markup left the script) -> line 1712.0 KB (was 1710.0)",
-			"note": "the loading screen: only the hold (no sound, no HUD, no game logic until the start) and the scene file's byte count are on the play boot path; what counts and draws the screen is its own part (one file, 3.5 KB raw) and the markup + CSS are in the page itself ONLY: the page build writes them (play/loadShell.js), the script carries no copy (-1.1 KB)."
+			"play": "1710.6 KB measured, +0.7 KB over the base (1709.9 -> 1710.6; 1711.7 before the markup left the script) inside the 2.10.2 line of 1714.0 KB (set once by #1544)",
+			"note": "the loading screen: only the hold (no sound, no HUD, no game logic until the start) and the scene file's byte count are on the play boot path; what counts and draws the screen is its own part (one file, 3.5 KB raw) and the markup + CSS are in the page itself ONLY: the page build writes them (play/loadShell.js), the script carries no copy (-1.1 KB).",
+			"startLazy": "play start-lazy 36.2 KB measured (33.6 before): the screen must be there before the first frame -> line 37.0 KB (37888 B, was 36.0 KB), raised once for 2.10.2; card CARD-2110-play-start-lazy (vrSleeve.js 4.8 KB + effectsBurst.js 2.3 KB on first use = back to about 31 KB)"
 		}
 	],
 	"throttle": {

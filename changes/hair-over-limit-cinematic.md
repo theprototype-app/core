@@ -1,0 +1,1 @@
+- **More people with long hair than your screen grows hair on** (six on a computer, two on a phone): in the Cinematic view the others were bald. They now wear painted hair in their own colour, dry and in the rain, as in the normal view.

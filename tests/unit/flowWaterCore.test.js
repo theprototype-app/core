@@ -150,7 +150,7 @@ describe('spray', () => {
 
 describe('pictures', () => {
 	it('tile without a seam and are neither empty nor full', () => {
-		for (const kind of ['foam', 'falls', 'plume']) {
+		for (const kind of ['foam', 'falls']) {
 			const w = 64, h = 64, px = foamPixels(kind, w, h);
 			let mean = 0, seam = 0, inside = 0;
 			for (let j = 0; j < h; j++) {

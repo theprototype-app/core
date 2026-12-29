@@ -167,7 +167,7 @@ function shallows(s, x) {
  *   sheet = the same water where it falls: a mesh of its own, because it must not hide what is behind its see-through rim
  *   foam  = lace on the river: banks, bends, below a fall
  *   falls = strands, only where it is steep
- *   veil  = lumps of water, wider and slower over them, more of them the further it has fallen: with two pictures of unlike length no repeat is seen
+ *   veil  = the same strands wider and slower over them: with two pictures of unlike length no repeat is seen down a high fall
  * @param {WaterRow[]} rows @param {{width: number, foam: number, opacity: number}} spec @param {'body'|'sheet'|'foam'|'falls'|'veil'} part
  */
 export function layerGrid(rows, spec, part) {
@@ -241,8 +241,8 @@ function alphaOf(layer, r, x, spec) {
 	const soft = 1 - smoothstep(0.8, 1, x);
 	// the water thins out over its outer part on calm pieces: it ends on wet ground, not at a line
 	if (layer === 'body') return (soft + (1 - smoothstep(0.58, 1, x) - soft) * (1 - r.fall)) * spec.opacity * (1 - (0.35 + 0.35 * r.open) * r.fall); // the rock shows between the strands lower down
-	if (layer === 'falls') return Math.min(1, r.fall * (1 - smoothstep(0.7 - 0.3 * r.open, 1, x)) * (0.6 + 0.8 * spec.foam)) * (1 - 0.5 * r.open); // even strands at the top, lumps (the veil) take over on the way down
-	if (layer === 'veil') return Math.min(1, r.fall * (1 - smoothstep(0.6 - 0.2 * r.open, 1, x)) * (0.45 + 0.6 * spec.foam) * (0.7 + 0.5 * r.open));
+	if (layer === 'falls') return Math.min(1, r.fall * (1 - smoothstep(0.7 - 0.3 * r.open, 1, x)) * (0.6 + 0.8 * spec.foam));
+	if (layer === 'veil') return Math.min(1, r.fall * (1 - smoothstep(0.6 - 0.2 * r.open, 1, x)) * (0.45 + 0.6 * spec.foam) * (1 - 0.25 * r.open));
 	// calm water in the middle is dark and clear: white only where it breaks (r.foam) and along the banks
 	const bank = smoothstep(0.55, 0.92, x) * 0.6;
 	return Math.min(1, soft * Math.max(smoothstep(0.1, 0.7, r.foam), bank, 0.02) * (1 - r.fall) * 2 * spec.foam);
@@ -345,13 +345,11 @@ function fbm(x, y, nx, ny, oct, seed) {
 
 /**
  * foam: streaks along the water, broken up fine, torn into islands. falls: strands along v, with gaps and
- * blue-grey shade between them. plume: lumps with a round front below and a tail of threads above, seven across and
- * four down. RGB = shade, A = how much of it is there.
- * @param {'foam'|'falls'|'plume'} kind @param {number} w @param {number} h @returns {Uint8Array}
+ * blue-grey shade between them. RGB = shade, A = how much of it is there.
+ * @param {'foam'|'falls'} kind @param {number} w @param {number} h @returns {Uint8Array}
  */
 export function foamPixels(kind, w, h) {
 	const out = new Uint8Array(w * h * 4);
-	const lumps = Array.from({ length: 28 }, (_, q) => [((q % 7) + hash(q, 3, 7)) / 7, (Math.floor(q / 7) + hash(q, 5, 7)) / 4, 0.5 + 0.9 * hash(q, 9, 7)]);
 	for (let j = 0; j < h; j++)
 		for (let i = 0; i < w; i++) {
 			const x = i / w, y = j / h, k = (j * w + i) * 4;
@@ -365,21 +363,6 @@ export function foamPixels(kind, w, h) {
 				const island = smoothstep(0.28, 0.55, fbm(x, y, 3, 3, 4, 59));
 				a = island * big * (0.45 + 0.55 * small);
 				shade = 0.86 + 0.14 * big;
-			} else if (kind === 'plume') {
-				const wx = (fbm(x, y, 9, 7, 4, 131) - 0.5) * 0.09, wy = (fbm(x, y, 14, 7, 4, 137) - 0.5) * 0.16;
-				let sum = 0;
-				for (let q = 0; q < 28; q++) {
-					// by the shortest way round the tile; v runs up the fall: its tail is towards bigger y
-					const [cx, cy, big] = lumps[q];
-					const dx = ((x + wx - cx + 1.5) % 1) - 0.5, dy = ((y + wy - cy + 1.5) % 1) - 0.5;
-					const wide = dx / (0.062 * big * (1 + Math.max(0, dy) * 1.2)), side = 1 - wide * wide;
-					if (side <= 0) continue;
-					sum += side * (dy < 0 ? Math.max(0, 1 + dy / (0.05 * big)) : Math.exp(-dy / (0.16 * big)));
-				}
-				// the tail is drawn out into threads, the front stays whole
-				const thread = fbm(x + wx * 0.4, y, 31, 3, 4, 149), front = Math.min(1, sum);
-				a = smoothstep(0.16, 0.62, front * (0.35 + 1.15 * thread) + 0.3 * front * front);
-				shade = 0.6 + 0.4 * smoothstep(0.15, 0.8, front * 0.7 + thread * 0.45 - 0.05);
 			} else {
 				const sway = (fbm(x, y, 3, 2, 2, 71) - 0.5) * 0.06;
 				const strand = fbm(x + sway, y, 21, 2, 4, 83), clump = fbm(x + sway, y, 5, 2, 4, 97); // two cells high: long chutes, but with one cell a gap ran down the whole fall

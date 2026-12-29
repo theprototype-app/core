@@ -46,10 +46,6 @@ const shared = () =>
 		puff: picture(puffPixels(64), 64, true)
 	});
 
-/** @type {any} the lumps of a high fall, made when the first veil needs them: a phone never does */
-let plume = null;
-const plumePicture = () => (plume ??= picture(foamPixels('plume', 256, 256), 256, true));
-
 // Water shows the sky. A scene with a sky image gives it one; with a plain background it had nothing to show and was
 // a grey strip. So: a small sky in the scene's own colours (above, horizon, ground), one for all rivers.
 /** @type {{key: string, map: any} | null} */
@@ -233,7 +229,7 @@ export function createFlowWater(record, opts = {}) {
 	const strands = (n, map) => new THREE.MeshStandardMaterial({ ...over(n), roughness: 0.95, map, emissive: '#dfeaf2', emissiveMap: map, emissiveIntensity: 0.38 });
 	add('falls', strands(3, falls), falls, 10);
 	if (!opts.light) {
-		const veil = scrolling(plumePicture());
+		const veil = scrolling(pics.falls);
 		add('veil', strands(4, veil), veil, 10);
 	}
 

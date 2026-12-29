@@ -267,12 +267,15 @@ function touchRace() {
 
 /** kit.chase: the rules load only when a scene has a Chase wall. @type {any} */
 let chasePlay = null;
-let chaseAsked = false;
+/** the next time the rules may be asked for: a failed load (offline, an old page after a release) waits, not every tick */
+let chaseAskAt = 0;
+const CHASE_RETRY_MS = 5000;
 function stepChase() {
 	if (chasePlay) return chasePlay.tickChase();
-	if (chaseAsked || !kit.impls.chase?.host.config()) return;
-	chaseAsked = true;
-	import('../chase/chasePlay.js').then((m) => (chasePlay = m)).catch(() => (chaseAsked = false));
+	const now = performance.now();
+	if (now < chaseAskAt || !kit.impls.chase?.host.config()) return;
+	chaseAskAt = now + CHASE_RETRY_MS;
+	import('../chase/chasePlay.js').then((m) => (chasePlay = m)).catch(() => {});
 }
 
 /** play-viewer-plays: where a REGISTERED pickup is in THIS peer's world and how near a body must be;

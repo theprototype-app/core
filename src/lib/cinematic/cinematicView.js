@@ -31,8 +31,9 @@ import { buildPipeline, bakedMrt } from './pipeline.js';
 import { createHairLines } from './hairLines.js';
 import { strandNodes } from './hairCover.js';
 import { drawnPicture } from '../render/readCanvas.js';
+import { mainViewFailed } from '../render/startAgain.js';
 import { keepLastPicture, dropLastPicture, lastPicture } from './lastPicture.js';
-import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, OPENING_MS, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError } from './cinematicCore.js';
+import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, OPENING_MS, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError, FIRST_PICTURE_MS, NO_PICTURE, BAD_PICTURES, firstWait, rebuildWait, pictureWatch } from './cinematicCore.js';
 import { HEIGHT_FOG } from '../fogModes.js';
 import { filming } from '../filmClock.js';
 import { arraysChanged, hairComing, tickArraysLazy } from '../arrayTick.js';
@@ -322,6 +323,7 @@ function watchPreparing(device, g) {
 		if (/ShaderModule|shader module|WGSL|entry point/i.test(String(e?.message ?? e))) return;
 		plain = g.redo = true;
 		log.errors.push({ at: Math.round(now()), prepared: String(e?.message ?? e).slice(0, 300) });
+		g.wake?.(); // a start that waits for its first picture: none comes from what is thrown away
 		if (g.shown) startAgain();
 	};
 	device.createRenderPipelineAsync = (/** @type {any} */ d) => {
@@ -405,6 +407,8 @@ export function enterCinematic(ctx) {
 	// a second ask (the boot's own, a press) that waited for a start that failed: off is off for the session, and that
 	// start is still giving the standard view back
 	if (cinematicDisabled.reason) return Promise.resolve(null);
+	// never over the card "This page did not load", nor while the main view starts again: there is nothing to show
+	if (mainViewFailed()) return Promise.resolve(null);
 	wanted = true;
 	if (live && !busy) return Promise.resolve(true);
 	return inTurn(() => (cinematicDisabled.reason || !wanted ? null : live ? true : enter()));
@@ -468,7 +472,8 @@ async function enterSteps() {
 	const gpuEra = gpuGenerationStarting();
 	/** @type {any} */
 	const r = new W.WebGPURenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
-	live = { W, T, r, gpuEra, gl, scene, canvas, glCanvas, env, built: null, old: new Set(), swap: null, labels: null, fx: null, water: null, ro: null, errors: [], frames: 0, last: 0, drop: createDropWatch(), drops: 0, meter: createCostMeter(), settle: 0, costPending: false, mask: null, rebuilding: false, failing: false, camera: cam, t };
+	live = { W, T, r, gpuEra, gl, scene, canvas, glCanvas, env, built: null, old: new Set(), swap: null, labels: null, fx: null, water: null, ro: null, errors: [], frames: 0, last: 0, drop: createDropWatch(), drops: 0, meter: createCostMeter(), settle: 0, costPending: false, mask: null, rebuilding: false, failing: false, camera: cam, t, sized: false, wake: null, pic: { errors: 0, checking: false, good: 0, watch: pictureWatch() } };
+	const g = live;
 	r.onDeviceLost = (/** @type {any} */ info) => {
 		log.errors.push({ at: Math.round(now()), lost: String(info?.message ?? info?.reason ?? '') });
 		void fail(LOST);
@@ -497,6 +502,7 @@ async function enterSteps() {
 	r.backend?.device?.addEventListener?.('uncapturederror', (/** @type {any} */ ev) => {
 		const msg = String(ev?.error?.message ?? ev).slice(0, 600);
 		if (log.errors.length < 200) log.errors.push({ at: Math.round(now()), msg });
+		g.pic.errors++;
 		// 141.991: the canvas texture invalid before the first good frame (SwiftShader under debugCinematicSoftware):
 		// every frame would fail the same way until the device is lost (~2-6 s), so fail now with its own reason
 		if (!t.firstFrame && badCanvasError(msg)) void fail(BAD_CANVAS);
@@ -504,11 +510,16 @@ async function enterSteps() {
 	});
 	syncRenderer();
 	const rect = glCanvas.getBoundingClientRect();
+	// a place without a size (a start under a hidden panel, a window still opening): nothing is drawn until it has one.
+	// Drawn at 1x1, the reflections' target was refused by the card and the view said "on" over a black picture
+	live.sized = rect.width > 0 && rect.height > 0;
 	r.setSize(Math.max(1, rect.width), Math.max(1, rect.height), false);
 	live.ro = new ResizeObserver(() => {
 		const b = glCanvas.getBoundingClientRect();
 		if (b.width > 0 && b.height > 0 && live) {
 			live.r.setSize(b.width, b.height, false);
+			live.sized = true;
+			live.wake?.();
 			// a window that grew past 1440p loses High (its GI costs 39 ms at 4K)
 			if (live.built && planKey(currentPlan(), bakedNow()) !== live.built.key) void rebuild();
 		}
@@ -572,12 +583,17 @@ async function enterSteps() {
 	if (live.redo) return await teardown('prepared wrong'), enterSteps();
 	t.compiled = now();
 	// 4. threlte's render task hands its frames to this renderer
-	const first = new Promise((resolve) => (live.onFirst = resolve));
 	setViewOwner({ draw, canvas, renderer: r });
-	await Promise.race([first, new Promise((resolve) => setTimeout(resolve, 15000))]);
-	if (!live || live.failing) return null;
-	await r.backend?.device?.queue?.onSubmittedWorkDone?.();
-	if (!live || live.failing) return null; // G30: the device went away while the first frame was in flight
+	const got = await firstPicture(live);
+	if (!live || live.failing) return null; // G30 too: the device went away while the first frame was in flight
+	if (!wanted) return await teardown('not wanted'), null;
+	if (live.redo) return await teardown('prepared wrong'), enterSteps();
+	if (got !== 'ok') {
+		// never "on" over a black picture: no picture at all, or none the card took
+		log.errors.push({ at: Math.round(now()), noPicture: { drawn: live.frames, errors: live.pic.errors } });
+		await fail(live.frames ? BAD_PICTURES : NO_PICTURE);
+		return null;
+	}
 	t.firstFrame = now();
 	patchState({ mode: 'on', quality: live.built.quality, lighting: { gi: live.built.lighting.gi, ssr: live.built.lighting.ssr } });
 	const rec = {
@@ -591,6 +607,69 @@ async function enterSteps() {
 	live.shown = true;
 	if (live.redo) setTimeout(startAgain);
 	return rec;
+}
+
+/** how long a start waits for its first picture (e2e shortens it) */
+let firstMs = FIRST_PICTURE_MS;
+/** e2e: a fault as it was: 'unsized' = the view draws at 1x1 and its reflections' target is small, 'dead' = it draws nothing @type {'' | 'unsized' | 'dead'} */
+let testFault = '';
+/** a hidden page and a place without a size draw nothing, and that is no fault of the view @param {any} g */
+const canDraw = (g) => (g.sized || testFault === 'unsized') && document.visibilityState !== 'hidden';
+
+/**
+ * The first picture the card took. Its wait runs only while the view can draw, and ends at once when the start is
+ * not wanted any more, failed, or is thrown away (cinematicCore firstWait counts it). 'none' = the time is over: no picture, or only refused ones.
+ * @param {any} g @returns {Promise<'ok' | 'none' | 'stop'>}
+ */
+function firstPicture(g) {
+	return new Promise((resolve) => {
+		const over = firstWait(firstMs, now());
+		/** @type {any} */
+		let timer = 0;
+		const look = () => {
+			clearTimeout(timer);
+			const end = over({ now: now(), held: !canDraw(g) || g.pic.watch.making(), checking: g.pic.checking });
+			const out = live !== g || g.failing || g.redo || !wanted ? 'stop' : g.pic.good ? 'ok' : end ? 'none' : '';
+			if (!out) return void (timer = setTimeout(look, 100));
+			g.wake = null;
+			resolve(out);
+		};
+		g.wake = look;
+		look();
+	});
+}
+
+/**
+ * Was the picture just drawn taken by the card? Asked when the card has finished it, one picture at a time: no error
+ * since it was drawn = a good one. Refused pictures for seconds: cinematicCore pictureWatch says what then.
+ * @param {any} g
+ */
+function checkPicture(g) {
+	const p = g.pic;
+	if (p.checking) return;
+	const q = g.r.backend?.device?.queue;
+	const errors = p.errors;
+	const done = () => {
+		p.checking = false;
+		if (live !== g || g.failing) return;
+		const ok = p.errors === errors;
+		if (ok) p.good++;
+		const what = p.watch.answer({ now: now(), ok, shown: !!g.shown, busy: g.rebuilding });
+		if (what === 'remake') {
+			log.errors.push({ at: Math.round(now()), remade: p.errors });
+			void rebuild().finally(() => p.watch.made(now()));
+		} else if (what === 'off') return void fail(BAD_PICTURES);
+		g.wake?.(); // a start looks at each answer: between two pictures the card has nothing left to say
+	};
+	p.checking = true;
+	try {
+		// (the errors of a picture reach the page before the card's "done" for it; one more turn for those in the same batch)
+		if (q?.onSubmittedWorkDone) q.onSubmittedWorkDone().then(() => setTimeout(done), () => (p.checking = false));
+		else setTimeout(done);
+	} catch (e) {
+		p.checking = false;
+		void fail(reasonOf(e, LOST)); // G30: the instance is gone
+	}
 }
 
 /** what this window draws: the asked step capped by its size, the two switches (106 S3), lowered by the drop */
@@ -609,7 +688,7 @@ async function build(pl) {
 	// pipeline it had before C2-3, unchanged (draw() rebuilds when water appears or goes)
 	const withWater = !!live.water && live.water.count > 0;
 	const withLines = !!live.lines && pl.quality !== 'basic';
-	const b = await buildPipeline({ W: live.W, T: live.T, renderer: live.r, scene: live.scene, camera: live.camera, quality: pl.quality, lighting: pl, baked, outline: viewSelection, fx: live.fx, water: withWater ? live.water : null, lines: withLines ? live.lines : null });
+	const b = await buildPipeline({ W: live.W, T: live.T, renderer: live.r, scene: live.scene, camera: live.camera, quality: pl.quality, lighting: pl, baked, outline: viewSelection, smallTargets: testFault === 'unsized', fx: live.fx, water: withWater ? live.water : null, lines: withLines ? live.lines : null });
 	return Object.assign(b, { key: planKey(pl, baked), plan: pl, withWater, withLines });
 }
 
@@ -756,12 +835,15 @@ function colourHeads(g) {
 
 /** a new pipeline beside the old one (the old keeps drawing until the new one is ready) */
 async function rebuild() {
-	if (!live || live.rebuilding) return;
-	live.rebuilding = true;
+	const g = live;
+	if (!g || g.rebuilding) return;
+	g.rebuilding = true;
+	endRebuild(g);
 	try {
 		const pl = currentPlan();
 		const next = await build(pl);
-		if (!live) return next.dispose();
+		// it came after its view went off: never into the next one
+		if (live !== g) return next.dispose();
 		const old = live.built;
 		live.built = next;
 		if (old) retire(live, old);
@@ -770,10 +852,22 @@ async function rebuild() {
 		live.settle = live.frames + 30;
 		patchState({ quality: pl.quality, dropped: live.drops, off: pl.off, stepped: stepText(pl), lighting: { gi: pl.gi, ssr: pl.ssr } });
 	} catch (e) {
-		void fail(NO_COMPILE);
+		if (live === g) void fail(NO_COMPILE);
 	} finally {
-		if (live) live.rebuilding = false;
+		g.rebuilding = false;
 	}
+}
+
+/** a rebuild waits for its parts without a limit: with only refused pictures meanwhile the view goes off (cinematicCore rebuildWait) @param {any} g */
+function endRebuild(g) {
+	const over = rebuildWait(now());
+	const look = () => {
+		if (live !== g || g.failing || !g.rebuilding) return;
+		const why = over({ now: now(), held: !canDraw(g), shown: !!g.shown, refused: g.pic.watch.refused() });
+		if (why) void fail(why);
+		else setTimeout(look, 100);
+	};
+	setTimeout(look, 100);
 }
 
 /** the renderer follows the WebGL one's look settings and pixel ratio (they move while the view is on) */
@@ -788,7 +882,7 @@ function syncRenderer() {
 /** one frame, from threlte's render task @param {number} _delta */
 function draw(_delta) {
 	const g = live;
-	if (!g?.built || g.failing || g.redo) return;
+	if (!g?.built || g.failing || g.redo || (!g.sized && testFault !== 'unsized') || testFault === 'dead') return;
 	const c = app?.camera() || g.camera;
 	if (c !== g.camera) {
 		g.camera = c;
@@ -843,7 +937,8 @@ function draw(_delta) {
 	}
 	g.last = a;
 	sampleCost(g, a);
-	if (!g.frames++) g.onFirst?.();
+	g.frames++;
+	checkPicture(g);
 	// about once a second: stand-ins for what arrived since (BEFORE it draws as an opaque fallback next frame)
 	if (g.frames % 60 === 0) rescan(g);
 }
@@ -895,6 +990,7 @@ function rescan(g) {
 /** turn the view off (the standard view draws again) @param {{ reason?: string }} [o] */
 export function leaveCinematic(o = {}) {
 	wanted = false;
+	live?.wake?.(); // a start that waits for its first picture ends now
 	return inTurn(() => (wanted ? null : teardown(o.reason ?? null)));
 }
 
@@ -910,7 +1006,7 @@ async function teardown(reason) {
 	const t0 = now();
 	patchState({ mode: 'leaving' });
 	setViewOwner(null);
-	g.onFirst?.();
+	g.wake?.();
 	g.ro?.disconnect();
 	await stopCompile(g.r, g.compiling); // before anything of the scene is given back
 	for (const b of g.old) b.dispose();
@@ -1294,6 +1390,12 @@ export async function loseDeviceForTest() {
 	g.r.onDeviceLost?.({ api: 'WebGPU', message: 'simulated', reason: 'unknown' });
 	for (let i = 0; i < 600 && (live || busy); i++) await nextFrame();
 	return { state: get(cinematicState) };
+}
+
+/** e2e: how long the next starts wait for their first picture, and a fault put back @param {number} ms @param {'' | 'unsized' | 'dead'} [fault] */
+export function firstPictureForTest(ms, fault = '') {
+	firstMs = ms || FIRST_PICTURE_MS;
+	testFault = fault;
 }
 
 /** e2e (G30): the next start's WebGPU instance is dropped mid-start (popErrorScope and onSubmittedWorkDone

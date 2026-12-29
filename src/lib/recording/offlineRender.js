@@ -29,7 +29,7 @@ import { isPhoneDevice, qualityState } from '../qualityGovernor';
 import { cinematicState, cinematicView } from '../cinematic/cinematicState.js';
 import { PHONE_START_LEVEL } from '../qualityGovernorCore';
 import { recordingState, recordingPrefs, IDLE_RECORDING, exportJob, frameExact } from './recordingStores.js';
-import { coerceRecordingPrefs, coverRect, recordingFileName, filmName } from './recordingCore.js';
+import { coerceRecordingPrefs, coverRect, recordingFileName, filmName, takeWatch, takeTimer, NO_PICTURES } from './recordingCore.js';
 import { pathT, timelineTime, sinkHasRoom, rangeTime, rangesDuration } from './frameClock.js';
 import { exportPlan, probeCaps, FORMAT_INFO } from './videoExportCore.js';
 import { createSink, canEncodeWebp } from './exportSinks.js';
@@ -68,7 +68,7 @@ const SETTLE_FRAMES = 15;
  *   seq: any, ranges?: number[][] | null, pose: ((t: number) => any) | null, loop: boolean, phase: 'preparing'|'rendering'|'finishing',
  *   prep: number, i: number, posed: number, settle: number, poseRender: number, thumbnail: string | null,
  *   cut: any, held: number, watch: ReturnType<typeof wayWatch>, reader?: ReturnType<typeof filmReaderFor>, readerOf?: any, reading: number, readNo: number, sure: boolean, gpuOff?: any,
- *   restore: () => void, shotsWere: boolean, lastPublish: number, startedAt: number, soundNote: string
+ *   restore: () => void, shotsWere: boolean, lastPublish: number, startedAt: number, soundNote: string, own?: ReturnType<typeof takeTimer>
  * }} ExportSession
  */
 /** @type {ExportSession | null} */
@@ -215,6 +215,13 @@ export async function startExport(override) {
 		startedAt: performance.now(),
 		soundNote
 	};
+	// its OWN timer for the start: a view that draws nothing left the export at "preparing" for ever (later frames may
+	// take as long as they need, and a hidden tab pauses it: neither is counted)
+	const s = session;
+	const own = (s.own = takeTimer(() => {
+		if (session !== s) return own.stop();
+		if (takeWatch({ phase: s.phase, quiet: own.quiet() }) === 'stop') fail('The export stopped: ' + NO_PICTURES);
+	}));
 	setFrameHooks({ before, after, cancel: cancelExport, time: filmTime });
 	recordingDriver()?.invalidate?.();
 	return true;
@@ -234,6 +241,7 @@ function filmTime() {
 function before() {
 	const s = session;
 	if (!s || s.phase === 'finishing') return;
+	s.own?.ran();
 	if (get(isVRMode)) return fail('The export stopped: VR started.');
 	if (get(isLocked) === true) return fail('The export stopped: Play started.');
 	if (s.prefs.hideHelpers) setGizmoHidden(true);
@@ -368,6 +376,7 @@ function keep(s) {
 function teardown() {
 	const s = session;
 	if (!s) return;
+	s.own?.stop();
 	setFrameHooks(null);
 	session = null;
 	frameExact.set(false);

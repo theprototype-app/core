@@ -71,7 +71,27 @@ h.run(async () => {
 	})), "1b. the chat's viewport picture");
 	good(await read(page, await page.evaluate(async () => (await window.__tp.test.v1.checkpoints.saveCheckpoint({ name: 'pictures', quiet: true }))?.thumbnail)), '1c. a checkpoint');
 	good(await read(page, await page.evaluate(async () => (await window.__tp.test.v1.sessions.saveSession('pictures'))?.thumbnail)), '1d. a saved session');
-	h.check((await mode(page)) === 'on', '1e. the view is still on');
+	good(await read(page, await page.evaluate(async () => {
+		const s = window.__tp.test.v1, item = await s.levels.saveSceneAsLevel('pictures');
+		const files = s.fflate.unzipSync(new Uint8Array(await (await s.explorer.itemBlob(item.id)).arrayBuffer()));
+		return JSON.parse(new TextDecoder().decode(files['session.json'])).thumbnail; // the picture is in the file
+	})), '1e. a scene saved into the project');
+	const shot = page.waitForEvent('download', { timeout: 20000 });
+	const size = await page.evaluate(() => {
+		const { THREE, ...s } = window.__tp.test.v1;
+		let group;
+		s.objectsGroup.subscribe((g) => (group = g))();
+		const cam = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshBasicMaterial());
+		cam.position.set(0, 1.5, 9); // a camera looks along its own -Z: at the box
+		cam.userData.camera = {};
+		group.add(cam);
+		cam.updateMatrixWorld(true);
+		return s.cameraObjects.captureThroughCamera(cam.uuid, 360);
+	});
+	const pic = await read(page, 'data:image/png;base64,' + fs.readFileSync(await (await shot).path()).toString('base64'));
+	good(pic, "1f. a camera's Capture");
+	h.check(pic?.h === 360 && pic?.w === size?.width, `1f. in the size that was asked for (${pic?.w} x ${pic?.h})`);
+	h.check((await mode(page)) === 'on', '1g. the view is still on');
 
 	console.log('\n=== 2. a bake says why it does not run ===');
 	const said = await page.evaluate(() => window.__tp.test.v1.shaderBake.renderBake({}, 256).error);

@@ -111,7 +111,7 @@ export function lipStones(no, width) {
 	if (width < 3) return [];
 	const n = width > 40 ? Math.min(9, Math.round(width / 11)) : width < 10 ? 2 : 3 + (rnd(no * 17 + 5) > 0.5 ? 1 : 0);
 	const gap = 2 / (n + 1);
-	return Array.from({ length: n }, (_, i) => ({ x: -1 + gap * (i + 1) + (rnd(no * 31 + i * 7 + 2) - 0.5) * gap * 0.8, size: gap * (0.1 + 0.26 * rnd(no * 13 + i * 5 + 9) ** 1.6) }));
+	return Array.from({ length: n }, (_, i) => ({ x: -1 + gap * (i + 1) + (rnd(no * 31 + i * 7 + 2) - 0.5) * gap * 0.8, size: gap * (0.13 + 0.25 * rnd(no * 13 + i * 5 + 9) ** 1.4) }));
 }
 
 /** @typedef {{p: number[], along: number[], size: number[], seed: number, level: number, time: number, speed: number}} RiverStone  size = across, up, along; level, time, speed = of the water it lies in */
@@ -128,7 +128,11 @@ export function lipBoulders(rows, width) {
 		const q = rows[Math.max(0, i - 1)], along = [r.side[2], 0, -r.side[0]];
 		lipStones(r.no, width).forEach((k, j) => {
 			const seed = r.no * 41 + j * 7, a = k.size * (width / 2) * (0.95 + 0.4 * rnd(seed + 1)), x = (k.x * width) / 2, back = a * 0.3 + Math.min(4, width * 0.18) * rnd(seed + 2) ** 1.5;
-			out.push({ p: [q.p[0] + q.side[0] * x - along[0] * back, q.p[1] - a * 0.24, q.p[2] + q.side[2] * x - along[2] * back], along, size: [a, a * (0.6 + 0.35 * rnd(seed + 3)), a * (1 + 0.7 * rnd(seed + 4))], seed, level: q.p[1], time: q.time, speed: q.speed });
+			// the water there stands higher than at the edge itself
+			let w = i;
+			while (w > 0 && q.s - rows[w].s < back) w--;
+			const level = rows[w].p[1];
+			out.push({ p: [q.p[0] + q.side[0] * x - along[0] * back, level + a * 0.04, q.p[2] + q.side[2] * x - along[2] * back], along, size: [a, a * (0.6 + 0.35 * rnd(seed + 3)), a * (1 + 0.7 * rnd(seed + 4))], seed, level, time: rows[w].time, speed: q.speed });
 		});
 	});
 	return out;
@@ -151,8 +155,8 @@ export function bankStones(rows, width) {
 			next = r.s + (a < 0.58 ? big * (0.1 + 0.22 * b) : near ? big * (0.35 + 0.5 * b) : gap * (0.5 + b));
 			if (r.fall > 0.04 || r.left < width * 0.6) return;
 			left--;
-			const size = big * (0.028 + 0.075 * rnd(i * 13 + bank * 3) ** 2), x = bank * (half * wander(r.s, width, bank) * (0.995 - 0.1 * rnd(i * 17 + bank))), seed = i * 5 + bank;
-			out.push({ p: [r.p[0] + r.side[0] * x, r.p[1] - size * 0.2, r.p[2] + r.side[2] * x], along: [r.side[2], 0, -r.side[0]], size: [size, size * (0.6 + 0.3 * b), size * (0.9 + 0.8 * a)], seed, level: r.p[1], time: r.time, speed: r.speed });
+			const size = big * (0.045 + 0.095 * rnd(i * 13 + bank * 3) ** 2), x = bank * (half * wander(r.s, width, bank) * (1 - 0.1 * rnd(i * 17 + bank))), seed = i * 5 + bank;
+			out.push({ p: [r.p[0] + r.side[0] * x, r.p[1] - size * 0.04, r.p[2] + r.side[2] * x], along: [r.side[2], 0, -r.side[0]], size: [size, size * (0.6 + 0.3 * b), size * (0.9 + 0.8 * a)], seed, level: r.p[1], time: r.time, speed: r.speed });
 		});
 	}
 	return out;
@@ -237,7 +241,7 @@ function wander(s, width, bank) {
 }
 
 /** seconds of travel in one texture length, per layer */
-export const TILE_TIME = { body: 2.4, sheet: 2.4, foam: 3.2, falls: 1.5, veil: 2.5 };
+export const TILE_TIME = { body: 2.4, sheet: 2.4, foam: 3.2, falls: 1.5, veil: 3.6 };
 /** the columns across: closer together at the banks, where the foam and the soft edge are; enough of them for the wake of a stone */
 const ACROSS = halved([-1, -0.975, -0.945, -0.88, -0.77, -0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6, 0.77, 0.88, 0.945, 0.975, 1]);
 /** the wet strip on each bank: [place, how dark] */
@@ -366,6 +370,8 @@ export function layerGrid(rows, spec, part) {
 			}
 			// bright tongues where the water draws together between the stones and starts to run
 			if (layer === 'foam' && bend > 0 && spec.foam > 0) alpha = Math.max(alpha, Math.sqrt(bend) * (1 - r.fall) * (1 - smoothstep(0.88, 0.97, Math.abs(x))) * Math.min(1, spec.foam * 2.2) * smoothstep(0.42, 0.68, patchy(x * Math.max(1, spec.width / 26) * 5.2, r.no + 0.8)));
+			// before the edge the river's surface hands over to the sheet, which shines less: smooth water there was one gold band
+			if (layer === 'body' && r.fall <= 0.5) alpha *= part === 'sheet' ? over(r) : 1 - over(r);
 			color[k * 4 + 3] = alpha * (1 - gone) * ends;
 		}
 	});
@@ -376,7 +382,10 @@ export function layerGrid(rows, spec, part) {
 		const step = across !== ACROSS || (rows[i + 1].lip > -edge && rows[i].lip < edge * 2) ? 1 : 2;
 		for (let c = 0; c + step < n; c += step) {
 			const a = i * n + c, b = a + step, d = a + n, e = d + step;
-			if (layer === 'body' && (part === 'sheet') !== Math.max(rows[i].fall, rows[i + 1].fall) > 0.5) continue;
+			if (layer === 'body') {
+				const steep = Math.max(rows[i].fall, rows[i + 1].fall) > 0.5;
+				if (part === 'sheet' ? !steep && over(rows[i]) + over(rows[i + 1]) === 0 : steep || over(rows[i]) * over(rows[i + 1]) === 1) continue;
+			}
 			if (color[a * 4 + 3] + color[b * 4 + 3] + color[d * 4 + 3] + color[e * 4 + 3] < 0.02) continue;
 			index.push(a, b, d, b, e, d);
 		}
@@ -415,6 +424,9 @@ export function wetGrid(rows, spec) {
 	return { position, color, index };
 }
 
+/** 0 = the river's own surface, 1 = the sheet that goes over the edge @param {WaterRow} r */
+const over = (r) => smoothstep(-6, -2, r.lip) * (1 - smoothstep(6, 10, r.lip));
+
 /** the share of white here: foam lies in patches along the banks, a fall is thick in its chutes and torn at its edges
  * @param {'body'|'foam'|'falls'|'veil'} layer @param {WaterRow} r @param {number} x -1..1 @param {number} width */
 function thick(layer, r, x, width) {
@@ -436,7 +448,7 @@ function alphaOf(layer, r, x, spec) {
 	const soft = 1 - smoothstep(0.8, 1, x);
 	// calm water has a real waterline: shallow and clear at the bank, but there up to its last few centimetres
 	if (layer === 'body') return (soft + (1 - smoothstep(0.978, 1, x) - soft) * (1 - r.fall)) * spec.opacity * (1 - (0.35 + 0.35 * r.open) * r.fall); // the rock shows between the strands lower down
-	if (layer === 'falls') return Math.min(1, r.fall * (1 - smoothstep(0.7 - 0.3 * r.open, 1, x)) * (0.6 + 0.8 * spec.foam) * (1 - 0.35 * smoothstep(0.45, 0.95, r.open)));
+	if (layer === 'falls') return Math.min(1, r.fall * (1 - smoothstep(0.7 - 0.3 * r.open, 1, x)) * (0.6 + 0.8 * spec.foam) * (1 - 0.2 * smoothstep(0.45, 0.95, r.open)));
 	// the water comes apart into falling lumps from about mid height
 	if (layer === 'veil') return Math.min(1, r.fall * (1 - smoothstep(0.75 - 0.2 * r.open, 1, x)) * (0.45 + 0.8 * spec.foam) * (0.25 + 0.75 * smoothstep(0.3, 0.8, r.open)));
 	// calm water in the middle is dark and clear: white only where it breaks (r.foam) and along the banks
@@ -568,7 +580,7 @@ export function foamPixels(kind, w, h) {
 				const wx = fbm(x, y, 4, 4, 3, 11) - 0.5, wy = fbm(x, y, 4, 4, 3, 23) - 0.5;
 				// drawn out along the river, broken up fine: a net of cells all over looked like marble
 				// nine cells down and soft sides: with four a fast river drew each one 12 m long, white scratches on the water
-				const big = smoothstep(0.5, 0.58, fbm(x + wx * 0.1, y + wy * 0.14, 23, 7, 4, 31));
+				const big = smoothstep(0.5, 0.58, fbm(x + wx * 0.08, y + wy * 0.14, 37, 11, 3, 31));
 				const small = smoothstep(0.36, 0.56, fbm(x, y, 47, 29, 2, 47));
 				const island = smoothstep(0.3, 0.5, fbm(x, y, 5, 3, 3, 59));
 				a = (0.25 + 0.75 * island) * big * (0.5 + 0.5 * small);

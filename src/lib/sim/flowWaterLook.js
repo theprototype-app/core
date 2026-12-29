@@ -112,7 +112,7 @@ function wetOf(rows, spec) {
 	geometry.setAttribute('color', new THREE.BufferAttribute(g.color, 4));
 	geometry.setIndex(g.index);
 	geometry.computeVertexNormals();
-	const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: '#17120d', roughness: 0.55, metalness: 0, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+	const mesh = new THREE.Mesh(geometry, new THREE.MeshPhysicalMaterial({ color: '#17120d', roughness: 0.8, specularIntensity: 0.12, metalness: 0, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
 	return visual(mesh, 'wet', 7);
 }
 
@@ -319,14 +319,15 @@ export function createFlowWater(record, opts = {}) {
 	// not a mirror: with a smooth surface the far river turned into one flat white strip under a low sun
 	const calm = { ...common, color: spec.color, roughness: 0.25, normalMap: ripple, normalScale: new THREE.Vector2(0.62 - 0.24 * brook, 0.62 - 0.24 * brook) };
 	// a brook is clear, not a mirror: at a flat angle to a low sun the whole of it was one gold sheet
-	const water = new THREE.MeshPhysicalMaterial({ ...calm, specularIntensity: 0.68 - 0.48 * brook, depthWrite: brook < 0.5 });
+	const water = new THREE.MeshPhysicalMaterial({ ...calm, specularIntensity: 0.52 - 0.32 * brook, depthWrite: brook < 0.5 });
 	add('body', water, ripple, 8);
 	// falling water writes no depth: the faded rim of one sheet cut a hard curved edge into the strands of the fall behind it
 	const sheet = water.clone();
 	sheet.depthWrite = false;
+	sheet.specularIntensity *= 0.35;
 	add('sheet', sheet, ripple, 8);
 	const over = (/** @type {number} */ n) => ({ ...common, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -n, polygonOffsetUnits: -n });
-	add('foam', new THREE.MeshStandardMaterial({ ...over(2), roughness: 0.9, map: foam }), foam, 9);
+	add('foam', new THREE.MeshStandardMaterial({ ...over(2), color: '#fff4e4', roughness: 1, map: foam }), foam, 9);
 	// a little light of its own: a real fall is lit through, never black on the shadow side
 	/** @param {number} n @param {any} map */
 	const strands = (n, map) => new THREE.MeshStandardMaterial({ ...over(n), roughness: 0.95, map, emissive: '#dfeaf2', emissiveMap: map, emissiveIntensity: 0.38 });

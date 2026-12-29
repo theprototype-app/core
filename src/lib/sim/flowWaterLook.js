@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { normalizeFlowPath } from './flowPathCore.js';
 import { mistLight, readAirLight } from '../air/airCore.js';
-import { waterRows, layerGrid, sprayFeet, sprayPuff, foamPixels, ripplePixels, lipBoulders, rnd, TILE_TIME } from './flowWaterCore.js';
+import { waterRows, layerGrid, wetGrid, bankStones, sprayFeet, sprayPuff, foamPixels, ripplePixels, lipBoulders, rnd, TILE_TIME } from './flowWaterCore.js';
 
 // The natural look of a Flow path (LAZY: flowPaths.js loads it when a river with look "natural" is
 // on screen). Layers over the path (the water, lace of foam, strands and a veil in the falls) and a spray
@@ -94,31 +94,96 @@ function geometryOf(rows, spec, layer) {
 	return out;
 }
 
-/** the wet stones at the edges, all in one mesh; null = no edge, or a brook @param {any[]} rows @param {number} width */
-function stonesOf(rows, width) {
-	const all = lipBoulders(rows, width);
-	if (!all.length) return null;
-	const ball = new THREE.IcosahedronGeometry(1, 2).getAttribute('position'), n = ball.count;
-	const position = new Float32Array(all.length * n * 3), v = new THREE.Vector3(), way = new THREE.Vector3(), across = new THREE.Vector3();
-	all.forEach((b, k) => {
-		way.fromArray(b.along);
-		across.set(-way.z, 0, way.x);
-		for (let i = 0; i < n; i++) {
-			v.fromBufferAttribute(ball, i);
-			// lumps by place, so the corners the faces share move together
-			const lump = 1 + 0.2 * Math.sin(v.x * 2.7 + b.seed) * Math.sin(v.y * 3.1 + b.seed * 1.7) + 0.13 * Math.sin(v.z * 5.3 + b.seed * 0.6) + 0.08 * (rnd(Math.round(v.x * 40) + Math.round(v.y * 40) * 3 + Math.round(v.z * 40) * 7 + b.seed) - 0.5);
-			const x = v.x * lump * b.size[0], y = Math.min(v.y, 0.72 + 0.1 * v.x) * lump * b.size[1], z = v.z * lump * b.size[2];
-			position.set([b.p[0] + across.x * x + way.x * z, b.p[1] + y, b.p[2] + across.z * x + way.z * z], (k * n + i) * 3);
-		}
-	});
+/** the wet ground along both banks, dark and a little shiny @param {any[]} rows @param {any} spec */
+function wetOf(rows, spec) {
+	const g = wetGrid(rows, spec);
 	const geometry = new THREE.BufferGeometry();
-	geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+	geometry.setAttribute('position', new THREE.BufferAttribute(g.position, 3));
+	geometry.setAttribute('color', new THREE.BufferAttribute(g.color, 4));
+	geometry.setIndex(g.index);
 	geometry.computeVertexNormals();
-	const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: '#4b4036', roughness: 0.5, metalness: 0 }));
-	mesh.name = 'Flow stones (visual)';
+	const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: '#17120d', roughness: 0.55, metalness: 0, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+	return visual(mesh, 'wet', 7);
+}
+
+/** @param {any} mesh @param {string} name @param {number} order */
+function visual(mesh, name, order) {
+	mesh.name = 'Flow ' + name + ' (visual)';
 	mesh.userData.__fluidVisual = true;
-	mesh.receiveShadow = mesh.castShadow = true;
-	mesh.raycast = () => {};
+	mesh.renderOrder = order;
+	mesh.receiveShadow = true;
+	mesh.raycast = () => {}; // the path itself is what a click finds
+	return mesh;
+}
+
+/** a ball whose faces share their corners, so a stone is round and not cut from paper @param {number} detail */
+function ballOf(detail) {
+	const from = new THREE.IcosahedronGeometry(1, detail).getAttribute('position');
+	/** @type {number[]} */
+	const points = [];
+	/** @type {number[]} */
+	const index = [];
+	/** @type {Map<string, number>} */
+	const seen = new Map();
+	for (let i = 0; i < from.count; i++) {
+		const at = [from.getX(i), from.getY(i), from.getZ(i)], key = at.map((v) => Math.round(v * 1e4)).join();
+		let k = seen.get(key);
+		if (k === undefined) {
+			seen.set(key, (k = points.length / 3));
+			points.push(...at);
+		}
+		index.push(k);
+	}
+	return { points, index };
+}
+
+/** the stones at the edges and along the banks, all in one mesh; null = none @param {any[]} rows @param {number} width @param {any} grain a normal picture */
+function stonesOf(rows, width, grain) {
+	/** @type {number[]} */
+	const position = [];
+	/** @type {number[]} */
+	const uv = [];
+	/** @type {number[]} */
+	const color = [];
+	/** @type {number[]} */
+	const index = [];
+	/** @param {import('./flowWaterCore.js').RiverStone[]} all @param {number} detail */
+	const lay = (all, detail) => {
+		if (!all.length) return;
+		const ball = ballOf(detail), n = ball.points.length / 3;
+		for (const b of all) {
+			const first = position.length / 3, [ax, , az] = b.along, s = b.seed, high = Math.max(b.size[1], 0.01);
+			for (let i = 0; i < n; i++) {
+				const [x, y, z] = ball.points.slice(i * 3, i * 3 + 3);
+				// big lumps, then smaller ones, then a few flat faces where it broke
+				let r = 1 + 0.17 * Math.sin(x * 2.7 + s) * Math.sin(y * 3.1 + s * 1.7) + 0.1 * Math.sin(z * 5.3 + s * 0.6 + x * 2) + 0.045 * Math.sin(x * 11 + s) * Math.sin(z * 9 + y * 7 + s * 2.1);
+				for (let q = 0; q < 5; q++) {
+					const w = rnd(s + q * 3.1) * 6.283, up = rnd(s + q * 5.7) * 1.1 - 0.1, flat = Math.sqrt(1 - Math.min(1, up * up));
+					const to = x * Math.cos(w) * flat + y * up + z * Math.sin(w) * flat;
+					if (to * r > 0.8) r = 0.8 / to;
+				}
+				const px = x * r * b.size[0], py = y * r * b.size[1], pz = z * r * b.size[2];
+				position.push(b.p[0] - az * px + ax * pz, b.p[1] + py, b.p[2] + ax * px + az * pz);
+				uv.push((px + pz * 0.6 + s) * 0.35, (py + pz * 0.8) * 0.35);
+				// dark and wet up to a splash line that is no straight one, dry and lighter above
+				const over = (b.p[1] + py - b.level) / high + 0.12 * Math.sin(x * 5 + s) + 0.08 * Math.sin(z * 9 + s);
+				const dry = Math.min(1, Math.max(0, (over - 0.12) / 0.3)), tone = (0.3 + 0.7 * dry) * (0.86 + 0.2 * rnd(s + 2) + 0.12 * Math.sin(x * 6 + z * 8 + y * 5 + s));
+				color.push(tone, tone, tone);
+			}
+			for (const k of ball.index) index.push(first + k);
+		}
+	};
+	lay(lipBoulders(rows, width), 7);
+	lay(bankStones(rows, width), 3);
+	if (!index.length) return null;
+	const geometry = new THREE.BufferGeometry();
+	geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(position), 3));
+	geometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+	geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(color), 3));
+	geometry.setIndex(index);
+	geometry.computeVertexNormals();
+	const mesh = visual(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: '#6a5a4a', roughness: 0.62, metalness: 0, vertexColors: true, normalMap: grain, normalScale: new THREE.Vector2(1.6, 1.6) })), 'stones', 0);
+	mesh.castShadow = true;
 	return mesh;
 }
 
@@ -232,11 +297,7 @@ export function createFlowWater(record, opts = {}) {
 		if (!geometry) return;
 		trash.push(geometry);
 		const mesh = new THREE.Mesh(geometry, material);
-		mesh.name = 'Flow ' + layer + ' (visual)';
-		mesh.userData.__fluidVisual = true;
-		mesh.renderOrder = order;
-		mesh.receiveShadow = true;
-		mesh.raycast = () => {}; // the path itself is what a click finds
+		visual(mesh, layer, order);
 		group.add(mesh);
 		scrolls.push({ map, period: TILE_TIME[layer] });
 	}
@@ -246,9 +307,9 @@ export function createFlowWater(record, opts = {}) {
 	// 1 = a brook of 5 m, 0 = 20 m and more: with a big river's waves a small one was a sheet of white sparks
 	const brook = Math.min(1, Math.max(0, (20 - spec.width) / 15));
 	// not a mirror: with a smooth surface the far river turned into one flat white strip under a low sun
-	const calm = { ...common, color: spec.color, roughness: 0.24, normalMap: ripple, normalScale: new THREE.Vector2(0.85 - 0.35 * brook, 0.85 - 0.35 * brook) };
+	const calm = { ...common, color: spec.color, roughness: 0.25, normalMap: ripple, normalScale: new THREE.Vector2(0.62 - 0.24 * brook, 0.62 - 0.24 * brook) };
 	// a brook is clear, not a mirror: at a flat angle to a low sun the whole of it was one gold sheet
-	const water = brook ? new THREE.MeshPhysicalMaterial({ ...calm, specularIntensity: 1 - 0.8 * brook, depthWrite: brook < 0.5 }) : new THREE.MeshStandardMaterial(calm);
+	const water = new THREE.MeshPhysicalMaterial({ ...calm, specularIntensity: 0.68 - 0.48 * brook, depthWrite: brook < 0.5 });
 	add('body', water, ripple, 8);
 	// falling water writes no depth: the faded rim of one sheet cut a hard curved edge into the strands of the fall behind it
 	const sheet = water.clone();
@@ -265,10 +326,12 @@ export function createFlowWater(record, opts = {}) {
 		add('veil', strands(4, veil), veil, 10);
 	}
 
-	const stones = stonesOf(rows, spec.width);
-	if (stones) {
-		trash.push(stones.geometry, stones.material);
-		group.add(stones);
+	// the wet strip is a thing of real rivers, not of a brook one can step over
+	const beside = [spec.width < 5 ? null : wetOf(rows, spec), stonesOf(rows, spec.width, pics.ripple)];
+	for (const mesh of beside) {
+		if (!mesh) continue;
+		trash.push(mesh.geometry, mesh.material);
+		group.add(mesh);
 	}
 
 	const spray = spec.spray > 0 ? makeSpray(sprayFeet(rows, spec.width), puffCount(spec.spray, !!opts.light), pics.puff) : null;

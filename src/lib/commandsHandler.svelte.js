@@ -1720,15 +1720,16 @@ export function primitiveSyncable(element) {
 /**
  * 80a K3: one object, as it is here, to one peer as an arrival heal (`override`: the receiver
  * replaces its copy in place). The answer to an edit the lock gate refused. Its subtree goes too.
- * @param {any} conn @param {string} uuid @returns {boolean} sent
+ * @param {any} conn @param {string} uuid @param {boolean} [override] false: only what the receiver does not hold lands
+ * @returns {boolean} sent
  */
-export function healObjectTo(conn, uuid) {
+export function healObjectTo(conn, uuid, override = true) {
     const target = sceneObjects?.getObjectByProperty('uuid', uuid);
     if (!target || !conn?.open) return false;
     // the same ritual as every serializer: animated objects at their base pose while we read them
     const restore = parkAnimatedAtBase();
     try {
-        sendObject(conn, { children: [target] }, target.parent && target.parent !== sceneObjects ? target.parent.uuid : undefined, { override: true });
+        sendObject(conn, { children: [target] }, target.parent && target.parent !== sceneObjects ? target.parent.uuid : undefined, { override });
     } finally {
         restore();
     }

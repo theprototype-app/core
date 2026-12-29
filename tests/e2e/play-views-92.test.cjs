@@ -188,7 +188,7 @@ h.run(async () => {
 		return spec.params.filter((/** @type {any} */ p) => p.showIf).map((/** @type {any} */ p) => p.key + ':' + Object.values(p.showIf).flat().join('/'));
 	});
 	h.check(rows.includes('angle:top') && rows.includes('lookAhead:side') && rows.includes('collide:third'), '4. view rows declare their view: ' + rows.join(' '));
-	h.check(rows.includes('topSpeed:drive') && rows.includes('turnRate:drive'), '4. the kart rows show for mode drive only');
+	h.check(rows.includes('topSpeed:drive') && rows.includes('turnRate:drive/glide') && rows.includes('cruise:glide'), '4. the kart rows show for mode drive, the bird rows for glide, turn rate for both');
 
 	await E(A, () => /** @type {any} */ (window).__tp.test.v1.isLocked.set(false));
 	await h.finish(browser);

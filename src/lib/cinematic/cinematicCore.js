@@ -47,6 +47,9 @@ export const FRAME_BUDGET_MS = 1000 / 30;
 export const DROP_AFTER_MS = 2000;
 /** a scene that opens and programs that are being made say nothing of how it runs: nor do the first pictures after them, for this long */
 export const OPENING_MS = 3000;
+/** is this picture one of an opening view: the scene loads, programs are being made, or the card still builds what its first picture needs
+ * @param {boolean} loads @param {number} making @param {number} good pictures the card has finished */
+export const isOpening = (loads, making, good) => loads || making > 0 || !good;
 /** one picture longer than this is a stop, not slow running */
 export const STOP_MS = 500;
 

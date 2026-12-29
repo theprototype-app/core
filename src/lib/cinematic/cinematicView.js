@@ -33,7 +33,7 @@ import { strandNodes } from './hairCover.js';
 import { drawnPicture } from '../render/readCanvas.js';
 import { mainViewFailed } from '../render/startAgain.js';
 import { keepLastPicture, dropLastPicture, lastPicture } from './lastPicture.js';
-import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, OPENING_MS, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError, FIRST_PICTURE_MS, NO_PICTURE, BAD_PICTURES, firstWait, rebuildWait, pictureWatch } from './cinematicCore.js';
+import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, isOpening, OPENING_MS, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError, FIRST_PICTURE_MS, NO_PICTURE, BAD_PICTURES, firstWait, rebuildWait, pictureWatch } from './cinematicCore.js';
 import { HEIGHT_FOG } from '../fogModes.js';
 import { filming } from '../filmClock.js';
 import { arraysChanged, hairComing, tickArraysLazy } from '../arrayTick.js';
@@ -963,7 +963,7 @@ function draw(_delta) {
 		log.frames.push(ms);
 		if (log.frames.length > 6000) log.frames.splice(0, 3000);
 		// a film waits for each picture: slow is no reason to draw it worse, nor for a step in the middle of it
-		if (loading() || fine.making > 0) g.quiet = a + OPENING_MS;
+		if (isOpening(loading(), fine.making, g.pic.good)) g.quiet = a + OPENING_MS;
 		if (filming()) g.drop.reset();
 		else if (g.drop.feed(ms, a, a < (g.quiet ?? 0)) && g.built.plan.steps > 0 && !g.rebuilding) {
 			g.drops++;

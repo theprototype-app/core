@@ -153,6 +153,6 @@ describe('a play link that only joins a session', () => {
 
 	it('the play page draws that line, for a joined player only and never over the screen or a scene file', () => {
 		const src = readFileSync(new URL('../../src/PlayApp.svelte', import.meta.url), 'utf8');
-		expect(src).toMatch(/<Lazy load=\{loadSceneLoadBar\} when=\{!\$loadHeld && !!\$sessionHost && !!\$loadView && !\$sceneLoad\} \/>/);
+		expect(src).toMatch(/<Lazy load=\{loadSceneLoadBar\} when=\{!\$loadHeld && !\$sceneLoad && \(!!\$sessionHost \|\| \$waitingForApproval\.length > 0\)\} \/>/);
 	});
 });

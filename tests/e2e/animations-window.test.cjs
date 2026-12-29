@@ -91,27 +91,35 @@ const shot = async (page, name) => OUT && page.screenshot({ path: OUT + '/' + na
 	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 	for (const [p, who] of [[A, 'A'], [B, 'B']]) await h.eventually(() => states(p.page), (m) => !(m[knight]?.clips ?? []).includes('Walking_A'), '3. ' + who + ': one undo takes it away', 20000);
 
-	console.log('\n=== 4. a clip for another skeleton ===');
-	const crab = await A.page.evaluate(async () => {
-		const T = window.__tp.test.v1.THREE;
-		const { tpFromThreeClip, encodeTpanim } = await import('/src/lib/tpanim/format.js');
-		const { addItemFromBytes } = await import('/src/lib/explorer.js');
-		const root = new T.Group(), claw = new T.Bone();
-		claw.name = 'Claw';
-		root.add(claw);
-		const clip = new T.AnimationClip('Pinch', 1, [new T.QuaternionKeyframeTrack('Claw.quaternion', [0, 1], [0, 0, 0, 1, 0, 0.7, 0, 0.7])]);
-		const item = await addItemFromBytes(encodeTpanim(tpFromThreeClip(root, clip, { fps: 30 })), 'Pinch.tpanim');
-		return item?.hash ?? '';
-	});
-	h.check(!!crab, '4. premise: a clip file for a claw');
+	// 4 builds its clip file through /src modules: a dev server only
+	const devSources = await h.devOfficialListing(A.page);
+	if (!devSources) h.sectionNotRun('4 a clip for another skeleton', 'dev', 'this app serves no /src modules (a built or live site); run on a dev server');
+	let crab = '';
+	if (devSources) {
+		console.log('\n=== 4. a clip for another skeleton ===');
+		crab = await A.page.evaluate(async () => {
+			const T = window.__tp.test.v1.THREE;
+			const { tpFromThreeClip, encodeTpanim } = await import('/src/lib/tpanim/format.js');
+			const { addItemFromBytes } = await import('/src/lib/explorer.js');
+			const root = new T.Group(), claw = new T.Bone();
+			claw.name = 'Claw';
+			root.add(claw);
+			const clip = new T.AnimationClip('Pinch', 1, [new T.QuaternionKeyframeTrack('Claw.quaternion', [0, 1], [0, 0, 0, 1, 0, 0.7, 0, 0.7])]);
+			const item = await addItemFromBytes(encodeTpanim(tpFromThreeClip(root, clip, { fps: 30 })), 'Pinch.tpanim');
+			return item?.hash ?? '';
+		});
+		h.check(!!crab, '4. premise: a clip file for a claw');
+	}
 	await A.page.click('#animations-window [aria-label="Close"]');
 	const open = (req) => A.page.evaluate((r) => window.__tp.test.v1.characterUi.openAnimations(r), req);
 	await open({ targets: [knight] });
-	await A.page.fill('#animations-find', 'pinch');
-	await A.page.click(`[data-move="file:${crab}"]`);
-	await h.eventually(() => A.page.textContent(`[data-move="file:${crab}"]`), (t) => /Does not fit/.test(t), '4. the row says it does not fit', 15000);
-	h.check(await A.page.isDisabled('#animations-use'), '4. Use is off');
-	h.check(/made for another skeleton/.test(await A.page.textContent('.aw-why')), '4. and says why');
+	if (devSources) {
+		await A.page.fill('#animations-find', 'pinch');
+		await A.page.click(`[data-move="file:${crab}"]`);
+		await h.eventually(() => A.page.textContent(`[data-move="file:${crab}"]`), (t) => /Does not fit/.test(t), '4. the row says it does not fit', 15000);
+		h.check(await A.page.isDisabled('#animations-use'), '4. Use is off');
+		h.check(/made for another skeleton/.test(await A.page.textContent('.aw-why')), '4. and says why');
+	}
 
 	console.log('\n=== 5. View ===');
 	await A.page.click('#animations-view');

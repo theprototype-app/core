@@ -133,6 +133,10 @@ const liveJointDefs = new Map();
 let fixedBodies = new Map();
 /** @type {string[]} dynamic+animated uuids whose effects we suspended for the run */
 let suspendedForRun = [];
+/** dynamic objects this run had to leave still because somebody was editing them (freeHeldBodies) @type {Set<string>} */
+let heldOut = new Set();
+/** the peer this run was taken over from: what it has selected moved in its world, so it moves on in ours @type {string | null} */
+let runFrom = null;
 let lastStep = 0;
 let lastBroadcast = 0;
 let accumulator = 0; // fixed-timestep leftover (see step)
@@ -345,7 +349,7 @@ export function simulationGaps() {
 		if (o === group || o.parent === group || o.userData?.physics?.mode !== 'dynamic') return;
 		nested.push({ uuid: o.uuid, name: o.name || o.type, group: o.parent?.name || 'a group' });
 	});
-	const locked = new Set(get(lockedObjects).map((/** @type {any} */ l) => l[1]));
+	const locked = editedElsewhere();
 	const lockedOut = (group?.children ?? [])
 		.filter((/** @type {any} */ o) => o.userData?.physics?.mode === 'dynamic' && locked.has(o.uuid))
 		.map((/** @type {any} */ o) => o.name || o.type);
@@ -898,8 +902,45 @@ export function sceneHasDynamicBodies() {
 	const group = get(objectsGroup);
 	if (!group) return false;
 	const params = collectParams(group);
-	const locked = get(lockedObjects).map((l) => l[1]);
-	return Object.keys(params).some((u) => params[u].mass != null && !params[u].forceStatic && !locked.includes(u));
+	const locked = editedElsewhere();
+	return Object.keys(params).some((u) => params[u].mass != null && !params[u].forceStatic && !locked.has(u));
+}
+
+/**
+ * What a run leaves still: the objects somebody else is EDITING. A selection stays locked when its holder presses Play,
+ * and a player edits nothing: a football its maker had made last stood still for the match once another page stepped it.
+ * @returns {Set<string>}
+ */
+function editedElsewhere() {
+	const modes = /** @type {Record<string, string>} */ (get(peerPlayModes) ?? {});
+	const rows = /** @type {any[]} */ (get(lockedObjects)).filter(([holder]) => modes[holder] !== 'playing' && (!runFrom || holder !== runFrom));
+	return new Set(rows.map((row) => row[1]));
+}
+
+/** An object left still at the start gets its body once nobody edits it any more: the run goes on with it. */
+function freeHeldBodies() {
+	if (!world || !heldOut.size) return;
+	const edited = editedElsewhere();
+	for (const uuid of [...heldOut]) {
+		if (edited.has(uuid)) continue;
+		heldOut.delete(uuid);
+		const fixed = fixedBodies.get(uuid);
+		if (fixed) {
+			(fixedColliders.get(uuid) ?? []).forEach((c) => colliderOwner.delete(c.handle));
+			world.removeRigidBody(fixed);
+			fixedBodies.delete(uuid);
+			fixedColliders.delete(uuid);
+			fixedShapeKeys.delete(uuid);
+		} else physicsRemoveBody(uuid);
+		if (physicsAddBody(uuid)) noteRun([{ object: get(objectsGroup)?.getObjectByProperty('uuid', uuid) }], true);
+		// its joints went with the old body
+		for (const def of get(sceneJoints)) {
+			if (def.a !== uuid && def.b !== uuid) continue;
+			liveJoints.delete(def.id);
+			liveJointDefs.delete(def.id);
+			buildLiveJoint(def);
+		}
+	}
 }
 
 /** CL-A A5: apply (or clear) per-axis locks on a dynamic body.
@@ -1234,10 +1275,11 @@ export function physicsAddBody(uuid) {
 	// over one transform, and the write-back would alternate between them
 	if (bodies.some((e) => e.object.uuid === uuid) || fixedBodies.has(uuid)) return false;
 	const p = collectParams(group)[uuid] ?? {};
-	const locked = get(lockedObjects).map((l) => l[1]);
+	const locked = editedElsewhere();
 	// the same eligibility test startSimulation runs, minus the "nothing has physics,
 	// simulate the selection" fallback — that is a start-up affordance, not a rule
-	const dynamic = p.mass != null && !p.forceStatic && !locked.includes(uuid);
+	const dynamic = p.mass != null && !p.forceStatic && !locked.has(uuid);
+	if (p.mass != null && !p.forceStatic && !dynamic) heldOut.add(uuid);
 	const kinematic = !dynamic && isAnimatedTarget(uuid);
 	const made = createBodyFor(object, p, { dynamic, kinematic });
 	if (!made) return false;
@@ -1259,11 +1301,15 @@ export function simStartReport() {
 	return { fallback: startFallback, overridden: [...suspendedForRun] };
 }
 
+/** starts of other peers followed here: one that arrives while our own start still loads the engine replaces ours */
+let startsHeard = 0;
+
 /** 78 F25: `handoff` = this peer takes over a run a slower initiator handed it (the bodies'
  * velocities and the run's original start poses ride along).
  * @param {{play?: boolean, handoff?: {from: string, velocities: Record<string, number[]>, before: Record<string, any>, paused?: boolean}}} [opts] */
 async function startSimulation(opts = {}) {
 	const scene = sceneRuns;
+	const heard = startsHeard;
 	startFallback = null;
 	const group = get(objectsGroup);
 	/** @type {any} */
@@ -1273,16 +1319,22 @@ async function startSimulation(opts = {}) {
 	// 48 B1: the scatter collider builders (dynamic: terrainSurface pulls three-heavy render code)
 	if (!scatterBuild) [scatterRuntime, scatterBuild] = await Promise.all([import('./terrainSurface'), import('./scatterColliders')]);
 	if (scene !== sceneRuns) return; // another scene was opened meanwhile: this run belonged to the one that is gone
+	if (get(simulating)) return; // a second press while the engine loaded: one world
+	// Two people press Play at once: the other start arrived while the engine loaded here, so that run is the one we follow.
+	// Starting ours late took the run away again seconds later, also after it had been stopped.
+	if (!opts.handoff && heard !== startsHeard) return;
 
 	// Spawned copies live for ONE run. A host that reloaded gets the old run's back from its guests, and a new run would
 	// deal its own beside them. A run that only moves to this peer (`handoff`) keeps them, and so does another peer's.
 	if (!opts.handoff && !get(remoteSimulating)) removeTransientObjects();
 
 	const params = collectParams(group);
-	const locked = get(lockedObjects).map((l) => l[1]);
+	runFrom = opts.handoff?.from || null;
+	const locked = editedElsewhere();
 	let dynamicUuids = Object.keys(params).filter(
-		(u) => params[u].mass != null && !params[u].forceStatic && !locked.includes(u)
+		(u) => params[u].mass != null && !params[u].forceStatic && !locked.has(u)
 	);
+	heldOut = new Set(Object.keys(params).filter((u) => params[u].mass != null && !params[u].forceStatic && locked.has(u)));
 	// 78 F11: A LEVEL IS STATIC COLLIDERS AND A PLAYER. Started by Play, while playing, or with a
 	// Character Controller in the scene, a run with no dynamic body is the player's world (walls,
 	// floors, sensors) — not "nothing to simulate", and never the selection fallback below (which
@@ -1295,7 +1347,7 @@ async function startSimulation(opts = {}) {
 		// every click as a carry. `selectedObject` is sticky, so the door just placed (and
 		// deselected) was exactly what this picked.
 		// mcp-fix: only a top-level object gets a body, so a selection inside a group would start an empty world
-		if (selected && !selected.userData?.behavior && selected.parent === group && !locked.includes(selected.uuid)) {
+		if (selected && !selected.userData?.behavior && selected.parent === group && !locked.has(selected.uuid)) {
 			params[selected.uuid] = { ...(params[selected.uuid] ?? {}), mass: 1 };
 			delete params[selected.uuid].forceStatic;
 			dynamicUuids = [selected.uuid];
@@ -1390,6 +1442,8 @@ async function startSimulation(opts = {}) {
 	liveUnsubs = [
 		flowGraphs.subscribe(onGraphChange), // H1: sees every graph
 		sceneJoints.subscribe(syncLiveJoints), // 37-fx: joints added / detached mid-run
+		lockedObjects.subscribe(freeHeldBodies),
+		peerPlayModes.subscribe(freeHeldBodies),
 		sceneRevision.subscribe(() => syncScatterColliders()), // 48 B1: a set edited / undone mid-run
 		// A6: gravity applies live (world.gravity is a plain setter; dynamics
 		// never sleep, so they notice immediately)
@@ -2684,6 +2738,8 @@ export function stopSimulation(opts = {}) {
 	// (or reset) pose becomes the new animation base
 	suspendedForRun.forEach((uuid) => resumeAnimation(uuid));
 	suspendedForRun = [];
+	heldOut = new Set();
+	runFrom = null;
 
 	clearTimeout(oobTimer);
 	oobTimer = null;
@@ -2897,6 +2953,7 @@ export function applySimulate(data) {
 		const movable = Object.entries(collectParams(root)).filter(([, p]) => p.mass != null && !p.forceStatic);
 		noteRun(movable.map(([uuid]) => ({ object: root?.getObjectByProperty('uuid', uuid) })), data?.handoff === true || verdict === 'yield');
 	}
+	if (data?.running) startsHeard++;
 	remoteSimulating.set(data?.running ? theirs : null);
 	arrivalWaits = false;
 	queryOwnerLeft = false; // mac-play-walls-guest: a run started or stopped — the query world follows it again
@@ -3568,7 +3625,7 @@ export function softRows(group, objects) {
  * these, and all of them follow their object @param {any} group @param {any[]} [only] */
 function queryRows(group, only) {
 	const params = collectParams(group);
-	const locked = new Set(get(lockedObjects).map((l) => l[1]));
+	const locked = editedElsewhere();
 	/** @type {import('./sim/queryWorld.js').QueryRow[]} */
 	const rows = [];
 	(only ?? group.children).forEach((/** @type {any} */ object) => {

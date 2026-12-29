@@ -88,31 +88,58 @@ export function weightStats(geometry, index) {
 	return { weighted, of: si.count, max: Math.round(max * 100) / 100 };
 }
 
-/** an unlit heat material for bone `index`, its shape kept by a screen-space facing term */
-function heatMaterial(/** @type {number} */ index) {
-	const m = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
-	m.onBeforeCompile = (shader) => {
-		shader.uniforms.tpBone = { value: index };
-		shader.vertexShader =
-			'uniform float tpBone;\nvarying float vTpW;\nvarying vec3 vTpView;\n' +
-			shader.vertexShader
-				.replace(
-					'#include <begin_vertex>',
-					'#include <begin_vertex>\n#ifdef USE_SKINNING\n\tvTpW = dot(skinWeight, step(abs(skinIndex - vec4(tpBone)), vec4(0.5)));\n#else\n\tvTpW = 0.0;\n#endif'
-				)
-				.replace('#include <project_vertex>', '#include <project_vertex>\n\tvTpView = -mvPosition.xyz;');
-		shader.fragmentShader =
-			'varying float vTpW;\nvarying vec3 vTpView;\n' +
-			shader.fragmentShader.replace(
-				'#include <color_fragment>',
-				'#include <color_fragment>\n\tfloat tpW = clamp(vTpW, 0.0, 1.0);\n' +
-					'\tvec3 tpHeat = clamp(vec3(1.5) - abs(vec3(4.0 * tpW) - vec3(3.0, 2.0, 1.0)), 0.0, 1.0);\n' +
-					'\tvec3 tpN = normalize(cross(dFdx(vTpView), dFdy(vTpView)));\n' +
-					'\tdiffuseColor.rgb = pow(tpHeat, vec3(2.2)) * (0.45 + 0.55 * abs(tpN.z));'
-			);
-	};
-	m.customProgramCacheKey = () => 'tp-weight-heat';
+/** a picture made from numbers, smoothed between its pixels @param {number} w @param {number} h @param {(x: number, y: number) => number[]} rgb 0..1 @param {string} space */
+function paint(w, h, rgb, space) {
+	const data = new Uint8Array(w * h * 4);
+	for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data.set([...rgb(x / (w - 1), y / (h - 1)).map((v) => Math.round(255 * Math.min(1, Math.max(0, v)))), 255], (y * w + x) * 4);
+	const t = new THREE.DataTexture(data, w, h);
+	t.colorSpace = space;
+	t.magFilter = t.minFilter = THREE.LinearFilter;
+	t.needsUpdate = true;
+	return t;
+}
+
+/**
+ * The heat material: blue 0 -> green -> red 1 along the u of heatGeometry, and a face turned away is darker so the shape
+ * reads. Two small pictures and no shader text: the Cinematic view's renderer never runs onBeforeCompile (a white body).
+ */
+function heatMaterial() {
+	const map = paint(256, 1, (w) => [3, 2, 1].map((at) => 1.5 - Math.abs(4 * w - at)), THREE.SRGBColorSpace);
+	const facing = paint(64, 64, (x, y) => Array(3).fill(0.45 + 0.55 * Math.sqrt(Math.max(0, 1 - (2 * x - 1) ** 2 - (2 * y - 1) ** 2))), THREE.NoColorSpace);
+	const m = new THREE.MeshMatcapMaterial({ map, matcap: facing, flatShading: true, toneMapped: false });
+	m.addEventListener('dispose', () => (map.dispose(), facing.dispose()));
 	return m;
+}
+
+/**
+ * The mesh's shape with, as its uv, how much each vertex follows bone `index`. Copies: freeing a geometry frees its buffers
+ * on the graphics card, and the mesh still needs its own. @param {any} g @param {number} index
+ */
+function heatGeometry(g, index) {
+	const out = new THREE.BufferGeometry();
+	/** @param {any} a @param {any} Type */
+	const copy = (a, Type) => {
+		const to = new THREE.BufferAttribute(new Type(a.count * a.itemSize), a.itemSize);
+		for (let v = 0; v < a.count; v++) for (let k = 0; k < a.itemSize; k++) to.array[v * a.itemSize + k] = a.getComponent(v, k);
+		return to;
+	};
+	const { position, normal, skinIndex: si, skinWeight: sw } = g.attributes;
+	out.setAttribute('position', copy(position, Float32Array));
+	if (normal) out.setAttribute('normal', copy(normal, Float32Array));
+	out.setAttribute('skinIndex', copy(si, Uint16Array));
+	out.setAttribute('skinWeight', copy(sw, Float32Array));
+	const uv = new Float32Array(si.count * 2).fill(0.5);
+	for (let v = 0; v < si.count; v++) {
+		let w = 0;
+		for (let k = 0; k < si.itemSize; k++) if (si.getComponent(v, k) === index) w += sw.getComponent(v, k);
+		uv[v * 2] = (Math.min(1, Math.max(0, w)) * 255 + 0.5) / 256; // the middle of a pixel: the picture repeats nowhere
+	}
+	out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+	if (g.index) out.setIndex(g.index.clone());
+	out.morphAttributes = g.morphAttributes;
+	out.morphTargetsRelative = g.morphTargetsRelative;
+	out.setDrawRange(g.drawRange.start, g.drawRange.count);
+	return out;
 }
 
 /** a bone's stick: a thin double pyramid from y 0 (its joint) to y 1 (the next joint) */
@@ -167,25 +194,26 @@ export function addRigOverlay(scene, roots, opts) {
 		picked = found.bone;
 		/** @type {{mesh: string, weighted: number, of: number, max: number}[]} */
 		const meshes = [];
-		/** @type {Map<number, any>} */
-		const materials = new Map();
+		/** @type {any} */
+		let heat = null;
 		found.root.traverse((/** @type {any} */ n) => {
 			if (!n.isSkinnedMesh || !n.skeleton) return;
 			const index = n.skeleton.bones.indexOf(picked);
 			if (index < 0) return;
 			const stats = weightStats(n.geometry, index);
 			meshes.push({ mesh: String(n.name || n.uuid), ...stats });
-			let mat = materials.get(index);
-			if (!mat) materials.set(index, (mat = heatMaterial(index)));
-			const own = n.material;
-			n.material = mat;
+			if (!n.geometry?.attributes?.skinIndex || !n.geometry.attributes.skinWeight) return;
+			const [own, shape] = [n.material, n.geometry];
+			const painted = heatGeometry(shape, index);
+			n.material = heat ??= heatMaterial();
+			n.geometry = painted;
 			undo.push(() => {
 				n.material = own;
+				n.geometry = shape;
+				painted.dispose();
 			});
 		});
-		undo.push(() => {
-			for (const m of materials.values()) m.dispose();
-		});
+		undo.push(() => heat?.dispose());
 		const weighted = meshes.reduce((s, m) => s + m.weighted, 0);
 		report.weights = {
 			bone: String(picked.name),

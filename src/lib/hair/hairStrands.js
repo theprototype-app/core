@@ -627,7 +627,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hsGrey: { value: 0 },
 		// colours by hand (hairMapShader.js): the same for the scalp, which is told them (shade)
 		hsMap: { value: NO_MAP },
-		hsMapAt: { value: new THREE.Vector3(0, 0, 1) },
+		hsMapAt: { value: new THREE.Vector3(0, 0, 1), has: !!hair.map },
 		hsMapOf: { value: new THREE.Matrix4() }
 	};
 	const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.5 });
@@ -722,6 +722,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			on.hrMapAt.value.z = dry1 > 1e-4 ? light(inWater(q1, u.hsWet.value, isShort(), q1)) / dry1 : 1;
 			u.hsMap.value = on.hrMap.value;
 			u.hsMapAt.value.copy(on.hrMapAt.value);
+			u.hsMapAt.has = !!on.hrMapAt.has;
 			waysOf(on, on.hrMapAt.value.y, handsOf);
 			onHead();
 		}
@@ -859,6 +860,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	const stand = () => {
 		if (stands || gone1) return;
 		stands = strands.visible = true;
+		/** @type {any} */ (strands).waits = false;
 		drawnKinds.set(kind, (drawnKinds.get(kind) ?? 0) + 1);
 		if (!partsOf.has(kind)) partsOf.set(kind, { edge: true, shadow: true, tell: new Set() });
 		partsOf.get(kind)?.tell.add(joins);
@@ -901,6 +903,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			return true;
 		}
 		strands.visible = false;
+		/** @type {any} */ (strands).waits = true; // a picture beside the view shows it all the same (showWaiting)
 		let asked = false;
 		let counted = false;
 		const up = () => {
@@ -988,6 +991,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		const was1 = mesh.onBeforeRender;
 		const once = function (/** @type {any[]} */ ...args) {
 			was1.apply(mesh, args);
+			if (/** @type {any} */ (strands).inShot) return; // a picture beside the view makes what it needs by itself
 			const [renderer, drawnIn, camera] = args;
 			const mrt = renderer.isWebGPURenderer ? renderer.getMRT() : null;
 			if (renderer.isWebGPURenderer && !mrt) return; // a shadow

@@ -17,6 +17,7 @@ export function warmOrientation() {
 		m.startGizmoOrientation();
 		return m;
 	});
+	loading.catch(() => (loading = null)); // a lost fetch: the next call asks again
 	return loading;
 }
 

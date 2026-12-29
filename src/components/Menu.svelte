@@ -113,7 +113,9 @@
 	let GizmoOrientChip: any = $state(null);
 	$effect(() => {
 		if (GizmoOrientChip || !$gizmoSelection?.length) return;
-		Promise.all([import('./menu/GizmoOrientChip.svelte'), warmOrientation()]).then(([m]) => (GizmoOrientChip = m.default));
+		Promise.all([import('./menu/GizmoOrientChip.svelte'), warmOrientation()])
+			.then(([m]) => (GizmoOrientChip = m.default))
+			.catch(() => {}); // not loaded (no network): the next selection asks again
 	});
 	import NotesDrawer from './menu/NotesDrawer.svelte';
 	import LayoutsMenu from './menu/LayoutsMenu.svelte'; // 37 R14

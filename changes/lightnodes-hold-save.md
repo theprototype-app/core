@@ -1,0 +1,1 @@
+- **Fixed:** a lamp or glowing material driven by a light node (Light Switch, Light Intensity, Light Flicker, Light Colour Cycle) is saved with the brightness and colour you gave it, also when the save takes many frames. A frame drawn during a long export could put the lamp's level of that moment into the file. The background copy no longer lights a dark lamp while it is written.

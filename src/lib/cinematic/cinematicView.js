@@ -783,6 +783,7 @@ function draw(_delta) {
 		void rebuild();
 	}
 	syncRenderer();
+	useCopies(g.scene, g.env);
 	// what is being prepared beside the drawing leaves its own target and outputs set between its steps
 	g.r.setRenderTarget(null);
 	g.r.setMRT(null);

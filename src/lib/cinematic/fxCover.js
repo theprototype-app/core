@@ -11,7 +11,7 @@
 //              frame; those buffers are drawn as they are.
 //   bubbles    (water runtime: userData.bubbles + water-volume bubbles) — an analytic InstancedBufferGeometry
 //              shader, ported, same uniforms.
-//   flow       (sim/flowPaths.js) — the streaks and edge foam that run along a plain river, on the river's own ribbon.
+//   flow       (sim/flowPaths.js): the streaks and edge foam that run along a plain river, on the river's own ribbon.
 //   deformers  (vertexDeform.js: jiggle, bodywave, windsway, waterflow) — each as a TSL `positionNode` on the
 //              deformer's own material clone, reading the uniforms its runtime writes every frame.
 //

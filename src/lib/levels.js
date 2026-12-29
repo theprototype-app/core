@@ -117,6 +117,7 @@ import { beginPrivateOpen, privateOpenInFlight, privateLeft } from './privateHol
 import { withoutLocalObjects, noteLocalObjectsExcluded } from './objectPermissions';
 import { liveSceneRoot, rebindSceneRoot, sceneCounts, saveMismatch } from './transientObjects';
 import { armActions } from './askArm.js';
+import { thumbnailFirst } from './render/view.js';
 
 /** 21-G1: the name of the conventional scenes folder. It is freely renamable and
  * deletable, because it is NOT how a scene is found: `levelItems()` discovers by KIND
@@ -696,6 +697,8 @@ export function levelSceneName(fileName) {
  */
 export async function saveSceneAsLevel(name, folderId = null, opts = {}) {
 	const target = await targetFolder(folderId);
+	const picture = thumbnailFirst(); // the Cinematic view draws the scene's picture
+	if (picture) await picture;
 	// 36-community (C4): a deliberate save gives the scene its permanent game id (forks a remix)
 	ensureGameId();
 	// the stores read the root the renderer draws, before anything is serialized

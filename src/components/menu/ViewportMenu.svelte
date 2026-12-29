@@ -12,7 +12,8 @@
 	import { measurementItems, deleteAllMeasurements } from '$lib/measureItems'; // 48 B2
 	import { bookmarks, saveBookmark, recallBookmark, clearBookmarks, SHORTCUT_SLOTS } from '$lib/cameraBookmarks';
 	import { showGrid, globalScene, globalCamera, globalRenderer, selectedObject, selectedObjects, lockedObjects, sceneRevision } from '../../stores/sceneStore';
-	import { viewportMenu, objectSearch, objectSearchEnabled, openSceneSection } from '../../stores/appStore';
+	import { viewportMenu, objectSearch, objectSearchEnabled, openSceneSection, showToast } from '../../stores/appStore';
+	import { mainContextReleased } from '$lib/render/view.js';
 	import { buildAddChildren } from '$lib/addObjects';
 	import { loadObjectMenu, objectMenuNow, objectMenuReady } from '$lib/objectMenuLazy.js'; // 102-boot-diet-4 (a lazy chunk)
 	import { sendPing } from '$lib/ping';
@@ -38,21 +39,31 @@
 	$: menu = $viewportMenu;
 	const close = () => viewportMenu.set(null);
 
-	function screenshot() {
+	function download(blob: Blob | null) {
+		if (!blob) return;
+		const a = document.createElement('a');
+		a.href = URL.createObjectURL(blob);
+		a.download = `ThePrototype-${new Date().toISOString().replace(/[T:.Z]/g, '-')}.png`;
+		a.click();
+		URL.revokeObjectURL(a.href);
+	}
+	async function screenshot() {
+		if (mainContextReleased()) {
+			// the Cinematic view has the graphics card: its own picture
+			try {
+				const blob = await (await import('$lib/cinematic/pictures.js')).screenPicture();
+				if (blob) return download(blob);
+			} catch (error) {
+				return void showToast(String((error as any)?.message ?? error));
+			}
+		}
 		const renderer = get(globalRenderer) as any;
 		const scene = get(globalScene) as any;
 		const camera = get(globalCamera) as any;
 		if (!renderer || !scene || !camera) return;
 		// explicit render right before capture — the drawing buffer is not preserved
 		renderer.render(scene, camera);
-		renderer.domElement.toBlob((blob: Blob | null) => {
-			if (!blob) return;
-			const a = document.createElement('a');
-			a.href = URL.createObjectURL(blob);
-			a.download = `ThePrototype-${new Date().toISOString().replace(/[T:.Z]/g, '-')}.png`;
-			a.click();
-			URL.revokeObjectURL(a.href);
-		});
+		renderer.domElement.toBlob(download);
 	}
 
 	// 16-P3: the active choice is `checked` (bold + accent) instead of a '● ' label

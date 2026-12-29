@@ -10,6 +10,7 @@ import { openPayload } from './format/open.js'; // 2.0: the one door a payload c
 import { SESSION_FORMAT, SESSION_FORMAT_MINOR } from './format/upgrades.js';
 import * as THREE from 'three';
 import { renderOffscreen } from './render/offscreen.js';
+import { mainContextReleased, keptThumbnail, thumbnailFirst } from './render/view.js'; // a leaf
 import './threeFixes.js'; // 36-fb-water F14: transmissive materials survive a JSON trip (the export runtime loads scenes here too)
 import { writable, get } from 'svelte/store';
 import { objectsGroup, globalCamera, globalScene, globalRenderer, orbitControls } from '../stores/sceneStore';
@@ -87,6 +88,8 @@ export function viewportThumbnail(maxW = 256) {
 	const renderer = get(globalRenderer);
 	const scene = get(globalScene);
 	const camera = get(globalCamera);
+	// the Cinematic view has the graphics card: the picture it made for this save, never an empty one
+	if (mainContextReleased()) return keptThumbnail();
 	if (!renderer || !scene || !camera || renderer.xr?.isPresenting) return null;
 	try {
 		// 50-window (C2): the scene, not the editor — no gizmo, grid or helpers in the picture
@@ -116,7 +119,7 @@ function renderSceneThumbnail(group) {
 		if (!group || group.children.length === 0) return null;
 		// the live viewport first — see viewportThumbnail for why
 		const live = viewportThumbnail();
-		if (live) return live;
+		if (live || mainContextReleased()) return live;
 		const scene = new THREE.Scene();
 		scene.background = new THREE.Color('#232a33');
 		scene.add(new THREE.HemisphereLight(0xffffff, 0x444466, 2.2));
@@ -428,6 +431,8 @@ export async function persistSession(payload, opts = {}) {
 export async function saveSessionWithLibrary(name) {
 	const { explorerFolders, explorerItems, hiddenItems, itemBlob } = await import('./explorer');
 	const { projectManifest } = await import('./projectManifest');
+	const picture = thumbnailFirst();
+	if (picture) await picture;
 	const base = buildSessionPayload(name);
 	if (!base) return null;
 	/** @type {any[]} */
@@ -500,6 +505,8 @@ export async function restoreSessionLibrary(payload) {
 /** Snapshot the current scene into a named session @param {string} name */
 /** @param {string} name @param {{listOnly?: boolean}} [opts] */
 export async function saveSession(name, opts = {}) {
+	const picture = thumbnailFirst();
+	if (picture) await picture;
 	const payload = await persistSession(buildSessionPayload(name), opts);
 	if (payload) showToast('Session saved: ' + payload.name);
 	return payload;

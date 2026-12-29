@@ -91,6 +91,20 @@ export function mainContextReleased() {
 	return owner.released;
 }
 
+/** a saved scene's picture, made just before the save while the main context is away (cinematic/pictures.js) @type {{ url: string, at: number } | null} */
+let thumbnail = null;
+/** @param {string | null} url */
+export function keepThumbnail(url) {
+	thumbnail = url ? { url, at: Date.now() } : null;
+}
+/** the one made a moment ago, or null @param {number} [ms] */
+export const keptThumbnail = (ms = 5000) => (thumbnail && Date.now() - thumbnail.at < ms ? thumbnail.url : null);
+
+/** Before a save that carries a picture. Null = nothing to wait for, the save goes on at once. @returns {Promise<void> | null} */
+export function thumbnailFirst() {
+	return owner.released ? import('../cinematic/pictures.js').then((m) => m.makeThumbnail()) : null;
+}
+
 /** the switch marks the WebGL context's loss as deliberate (cinematic/mainContext.js) @param {boolean} on */
 export function setMainReleased(on) {
 	owner.released = on;

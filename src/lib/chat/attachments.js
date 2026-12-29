@@ -7,6 +7,7 @@
 import { get, writable } from 'svelte/store';
 import { rolesInfo } from '../cloudHooks';
 import { safeStorage } from '../safeStorage';
+import { mainContextReleased } from '../render/view.js';
 import { MAX_ATTACH_BYTES, MAX_ATTACHMENTS, encodePlan, stripMetadata, sniffType, toBase64, attachName, metadataOf } from './attachCore.js';
 
 /** what the last prepare did, for the suites (sizes, metadata before/after) @type {import('svelte/store').Writable<any>} */
@@ -159,7 +160,16 @@ export async function asJpeg(image) {
 /** @param {{maxBytes?: number, maxEdge?: number, type?: string}} [opts] */
 export async function viewportPicture(opts) {
 	const { viewportThumbnail } = await import('../sessions');
-	const url = viewportThumbnail(2048);
+	/** @type {string | null} */
+	let url = null;
+	if (mainContextReleased()) {
+		try {
+			url = (await (await import('../cinematic/pictures.js')).cleanPicture(2048))?.toDataURL('image/png') ?? null;
+		} catch (error) {
+			return { error: String(/** @type {any} */ (error)?.message ?? error) };
+		}
+	}
+	url ??= viewportThumbnail(2048); // the view went off meanwhile: the standard renderer draws again
 	if (!url) return { error: 'No viewport to capture (in VR, take the headset off first)' };
 	return prepareImage(await dataUrlBlob(url), 'viewport', opts);
 }

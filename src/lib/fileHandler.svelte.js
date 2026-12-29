@@ -70,6 +70,7 @@ import { reduceModel, plannedTriangles, retainOriginal, originalOf, textureCapFo
 import { shortCount } from './importBudget';
 import { localOnlyRoots, withoutLocalObjects, noteLocalObjectsExcluded } from './objectPermissions'; // fix-batch-2
 import { exportView } from './exportView.js'; // fix-autosave-stamp-2
+import { thumbnailFirst } from './render/view.js';
 import { subdivExportPatches } from './subdivProp'; // fw-mesh-features: exports write the subdivided surface
 import { withoutScratchUserData } from './userDataKeys.js'; // fix-autosave-stamp: exports carry no scratch `__` keys
 
@@ -129,6 +130,7 @@ export async function saveTpScene() {
 	// 36-community (C4): a saved file carries the scene's permanent game id
 	(await import('./gameIdentity.js')).ensureGameId();
 	// fix-batch-2 (1.45.1): local objects are drafts — a downloaded scene carries what peers see
+	await thumbnailFirst(); // the Cinematic view draws the file's picture
 	const { result: payload, excluded } = withoutLocalObjects(() => buildSessionPayload('Scene export'));
 	noteLocalObjectsExcluded(excluded);
 	// 46 P3: the export preset (Save options, the last choice on this device)

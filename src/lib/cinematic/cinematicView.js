@@ -1057,9 +1057,9 @@ let shots = Promise.resolve();
  * A screenshot (agent/screenshot.js) while this view is on. The WebGL context is given away then, so nothing the standard
  * renderer draws can be read: every pixel came back 0. The picture is drawn by THIS renderer from the shot's own camera, onto a
  * canvas of its own through a pipeline of its own (the lightest quality), so the person's canvas, size and picture stay.
- * @param {{ camera: any, width: number, height: number, exposure?: number, plain?: boolean, hide: () => () => void }} o
+ * @param {{ camera: any, width: number, height: number, exposure?: number, plain?: boolean, hide: () => () => void, around?: (draw: () => void) => void }} o
  *   `hide` sets the scene up for the picture: called around the synchronous drawing only. `plain` = the shot brings its own
- *   light or material, so nothing is prepared for the scene's
+ *   light or material, so nothing is prepared for the scene's. `around` runs the drawing itself, for what is set up by a callback
  * @returns {Promise<{ canvas: HTMLCanvasElement, notShown: string } | null>} `notShown` = the chip's words: what this view draws as a plain stand-in. null = the view went off meanwhile and the standard renderer draws again
  */
 export function viewShot(o) {
@@ -1172,7 +1172,8 @@ async function shotOf(o) {
 				water?.scan();
 			}
 		};
-		const out = await drawnPicture(canvas, draw);
+		const { around } = o;
+		const out = await drawnPicture(canvas, around ? () => around(draw) : draw);
 		return { canvas: out, notShown: get(cinematicState).notShown ?? '' };
 	} finally {
 		built?.dispose();

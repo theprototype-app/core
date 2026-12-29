@@ -6,6 +6,7 @@ import { recordEntry } from './history';
 import { flyTo } from './objectActions';
 import { withMarkersHidden } from './helperLayer';
 import { createRenderTarget, readPixels } from './render/renderTargets.js'; // 101 F3: the one factory
+import { mainContextReleased } from './render/view.js';
 
 // Scene CAMERA objects (16-P5). A camera is a normal replicated MARKER MESH
 // (`/create Camera` / `/create CameraOrtho`, body from customGeometries) whose
@@ -193,6 +194,16 @@ export async function captureThroughCamera(uuid, height = 1080) {
 	const ratio = aspectRatio(spec.aspect) || renderer.domElement.width / renderer.domElement.height || 16 / 9;
 	const width = Math.round(height * ratio);
 	const camera = buildCamera(object, ratio);
+	if (mainContextReleased()) {
+		// the Cinematic view has the graphics card: it draws the picture
+		try {
+			const drawn = await (await import('./cinematic/pictures.js')).shot(camera, width, height, (draw) => void withMarkersHidden(draw));
+			if (drawn) return saveCapture(drawn, object, width, height);
+		} catch (error) {
+			showToast(String(/** @type {any} */ (error)?.message ?? error));
+			return null;
+		}
+	}
 	const target = createRenderTarget(width, height, {
 		colorSpace: THREE.SRGBColorSpace
 	});
@@ -219,6 +230,11 @@ export async function captureThroughCamera(uuid, height = 1080) {
 		image.data.set(pixels.subarray(source, source + rowBytes), y * rowBytes);
 	}
 	context.putImageData(image, 0, 0);
+	return saveCapture(canvas, object, width, height);
+}
+
+/** @param {HTMLCanvasElement} canvas @param {any} object @param {number} width @param {number} height */
+function saveCapture(canvas, object, width, height) {
 	canvas.toBlob((blob) => {
 		if (!blob) return;
 		const link = document.createElement('a');

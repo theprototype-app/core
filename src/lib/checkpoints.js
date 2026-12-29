@@ -49,6 +49,7 @@ import { holdsAnyWork } from './sceneCapture.js';
 import { currentLevel, sceneSignature, keptPrivate } from './levels';
 import { markKeptPrivate, privateSceneNow } from './privateHold.js'; // a leaf
 import { sceneFileName } from './gameSettings';
+import { thumbnailFirst } from './render/view.js';
 import { loading as sceneLoading } from './sceneLoader';
 // the pure half (vitest: tests/unit/checkpointsCore)
 import { planEviction, fingerprint, largeSceneVerdict } from './checkpointsCore';
@@ -199,6 +200,7 @@ export async function saveCheckpoint(opts = {}) {
 	checkpointBusy.set(true);
 	try {
 		await ensureLoaded();
+		await thumbnailFirst(); // the Cinematic view draws the row's picture
 		const scene = currentSceneName();
 		const name = String(opts.name ?? '').trim() || (auto ? 'Autosave' : 'Checkpoint ' + new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }));
 		/** @type {any} */

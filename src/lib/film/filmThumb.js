@@ -11,6 +11,7 @@ import { get } from 'svelte/store';
 import { globalRenderer, globalScene } from '../../stores/sceneStore';
 import { withMarkersHidden } from '../helperLayer';
 import { createRenderTarget, readPixels } from '../render/renderTargets.js'; // 101 F3: the one factory
+import { mainContextReleased } from '../render/view.js';
 
 /** the long edge of a thumbnail, px */
 export const THUMB_W = 192;
@@ -31,6 +32,8 @@ export async function captureThumb(camera, aspect = 16 / 9) {
 	/** @type {any} */
 	const scene = get(globalScene);
 	if (!renderer || !scene || !camera || typeof document === 'undefined') return null;
+	// the Cinematic view has the graphics card: a picture of its own would stop the take, so the row has none
+	if (mainContextReleased()) return null;
 	const w = THUMB_W;
 	const h = Math.max(2, Math.round(w / (aspect > 0 ? aspect : 16 / 9)));
 	const target = createRenderTarget(w, h, { colorSpace: THREE.SRGBColorSpace });

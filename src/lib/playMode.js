@@ -22,6 +22,8 @@ import { safeStorage } from './safeStorage';
 import { arTableActive } from './arTableState.js';
 // phone-polish: the editor's Back stack steps aside while play owns Back (W4 below)
 import { suspendBack } from './backStack.js';
+import { mainContextReleased } from './render/view.js'; // a leaf
+import { cinematicState } from './cinematic/cinematicStore.js'; // a leaf
 
 // THE PLAY STATE MACHINE, lifted out of Controls.svelte so the play FAB, the FAB's
 // right-click mode menu and (next) a keyboard shortcut all press the same button.
@@ -371,7 +373,8 @@ export function xrSessionFailed() {
  * means, and desktop play otherwise.
  *
  * It must stay SYNCHRONOUS on the XR path: `requestSession` is only granted inside
- * the user gesture that asked for it, so nothing here may await.
+ * the user gesture that asked for it, so nothing here may await. The one exception is the
+ * Cinematic view (afterCinematic): the session cannot start before the view is off.
  */
 // play-start-choice: the EDITOR's start rule (playHere.editorStart: this device's "Play starts from", the "Start at"
 // pick, no start point = where I am) is asked by an ordinary press; registered, so this module does not import playHere
@@ -380,6 +383,35 @@ let editorStart = null;
 /** @param {((opts: {flat?: boolean}) => boolean) | null} fn */
 export function registerEditorStart(fn) {
 	editorStart = fn;
+}
+
+/** the click that asks for the session @param {HTMLElement} aimed */
+function askForSession(aimed) {
+	isVRMode.set(true);
+	// W3: arm the safety net BEFORE the click, so a button that returns without
+	// asking for anything is covered too (see the xr recovery note above).
+	clearXRWatchdog();
+	xrWatchdog = setTimeout(() => {
+		xrWatchdog = null;
+		// a real session cancelled this timer; reaching here means none started
+		if (get(isVRMode) === true) isVRMode.set(false);
+	}, XR_START_TIMEOUT);
+	aimed.click();
+}
+
+let leavingView = false;
+/** The Cinematic view holds the graphics card, and a headset session was refused while it did. It goes off first; the press
+ * still counts for a few seconds, so mostly the session is asked for by itself. @param {() => void} ask */
+async function afterCinematic(ask) {
+	if (leavingView) return;
+	leavingView = true;
+	try {
+		const { leaveForHeadset } = await import('./cinematic/cinematicState.js');
+		if (await leaveForHeadset()) ask();
+		else showToast('The Cinematic view had to be turned off first. Press Play again to enter the headset.');
+	} finally {
+		leavingView = false;
+	}
 }
 
 export function requestPlay(/** @type {{flat?: boolean, asIs?: boolean}} */ opts = {}) {
@@ -399,16 +431,8 @@ export function requestPlay(/** @type {{flat?: boolean, asIs?: boolean}} */ opts
 		// enter — and to a not-supported text when its own probe says no. The probes
 		// above decide; this refuses a click that would do the wrong thing.
 		if (aimed && (aimed.textContent ?? '').trim().startsWith('Enter')) {
-			isVRMode.set(true);
-			// W3: arm the safety net BEFORE the click, so a button that returns without
-			// asking for anything is covered too (see the xr recovery note above).
-			clearXRWatchdog();
-			xrWatchdog = setTimeout(() => {
-				xrWatchdog = null;
-				// a real session cancelled this timer; reaching here means none started
-				if (get(isVRMode) === true) isVRMode.set(false);
-			}, XR_START_TIMEOUT);
-			aimed.click();
+			if (get(cinematicState).mode !== 'off' || mainContextReleased()) void afterCinematic(() => askForSession(aimed));
+			else askForSession(aimed);
 			return;
 		}
 	}

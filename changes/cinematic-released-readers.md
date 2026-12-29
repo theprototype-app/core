@@ -1,0 +1,2 @@
+- **Fixed: pictures you take while the Cinematic view is on.** Screenshot, the picture of the view in the chat, a camera's Capture and the pictures of saved scenes and checkpoints were empty. They show the scene now. Bake to texture says that it needs the standard view.
+- **Fixed: entering VR from the Cinematic view.** The view is turned off first, then the headset starts. If that takes too long, the app asks you to press Play again.

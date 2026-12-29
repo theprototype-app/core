@@ -28,6 +28,7 @@
 	} from '$lib/checkpoints';
 	import { currentLevel } from '$lib/levels';
 	import { viewportThumbnail } from '$lib/sessions';
+	import { thumbnailFirst } from '$lib/render/view.js';
 	import { showConfirm } from '$lib/confirmDialog';
 
 	// like Sessions: side panels hide while the timeline is open, come back after
@@ -90,7 +91,10 @@
 		comparing = !comparing;
 		picked = [];
 		split = 50;
-		if (comparing) nowThumb = viewportThumbnail(256);
+		if (!comparing) return;
+		const picture = thumbnailFirst(); // the Cinematic view draws it; until then the side is empty, not black
+		nowThumb = picture ? null : viewportThumbnail(256);
+		void picture?.then(() => (nowThumb = viewportThumbnail(256)));
 	}
 
 	function togglePick(id: string) {

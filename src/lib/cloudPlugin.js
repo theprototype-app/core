@@ -506,6 +506,7 @@ export function makeCloudApi() {
 			ensureGameId();
 			// fix-batch-2 (1.45.1): local objects are drafts — a published scene carries what peers see
 			const { withoutLocalObjects, noteLocalObjectsExcluded } = await import('./objectPermissions');
+			await (await import('./render/view.js')).thumbnailFirst(); // the Cinematic view draws the file's picture
 			const { result: payload, excluded } = withoutLocalObjects(() =>
 				buildSessionPayload(String(name || get(currentLevel)?.name || 'Untitled'))
 			);

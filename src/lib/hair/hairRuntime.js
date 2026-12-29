@@ -4,7 +4,7 @@
 // once a second.
 // @ts-ignore - no bundled three type declarations (project-wide)
 import { compileAsync } from '../render/compile.js';
-import { viewOwnsFrame, fine } from '../render/view.js';
+import { fine } from '../render/view.js';
 import { filming } from '../filmClock.js';
 import * as THREE from 'three';
 import { get, writable } from 'svelte/store';
@@ -187,10 +187,8 @@ export function scanHair(root) {
 	fine.wait = heads.size ? waitForLight : null;
 	if (furry.length) fur ??= import('../fur/furRuntime.js').then((m) => ((fur = m), arraysChanged()), () => (fur = null));
 	fur?.scanFur?.(furry, (/** @type {any} */ mesh) => meshes.get(mesh)?.u.hrCap.value ?? null);
-	// (the Cinematic scalp has no painted hair to show meanwhile: it is the scalp of the hair that comes)
-	const coming = viewOwnsFrame() ? growing : null;
 	for (const [o, e] of meshes) {
-		e.u.hrBare.value = covered(heads.get(o)) || (coming?.has(o) && heads.get(o)?.grown !== null) ? 0 : 1;
+		e.u.hrBare.value = covered(heads.get(o)) ? 0 : 1; // (painted hair until its strands are drawn, in the Cinematic view too)
 		if (e.u.hrBare.value && e.u.hrCap.value.w > 0.5) e.u.hrB.value.z *= PAINTED; // (written anew at each look)
 	}
 }
@@ -348,8 +346,6 @@ export function strandsNote(root, uuid) {
 	scanHair(root);
 	return strandsLine(get(strandsHere), uuid);
 }
-/** the meshes that have strands or will @type {Set<any>} */
-let growing = new Set();
 /** are strands drawn on it: its own, or those it had until the new ones can be drawn? @param {any} e */
 const covered = (e) => !!e?.grown && (e.grown.stands() || !!e.old);
 /** another cut that was picked: it brings more than one number, a slider that comes to another cut brings one @param {any} a @param {any} b */
@@ -376,7 +372,6 @@ function grow(long, tier) {
 		long = [...long].sort((a, b) => (size.get(b[0]) ?? 0) - (size.get(a[0]) ?? 0)).slice(0, HEADS[tier]);
 	}
 	const wanted = new Set(scene ? long.map(([mesh]) => mesh) : []);
-	growing = wanted;
 	for (const [mesh, e] of heads)
 		if (!wanted.has(mesh)) {
 			takeOff(e);

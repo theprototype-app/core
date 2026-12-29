@@ -13,6 +13,8 @@
 // the chunk cannot be fetched at all.
 import { writable, get } from 'svelte/store';
 
+import './vrBootKeep.js'; // the few modules every /play start needs besides (see there)
+
 /** @type {import('svelte/store').Writable<any>} the vrControls namespace once loaded, else null */
 export const vrControlsModule = writable(null);
 

@@ -1,4 +1,4 @@
-import { loadVRControls } from './vr/vrControlsLazy.js'; // play-diet-195 (svelte/store only)
+import { loadVRControls } from './vr/vrControlsLazy.js'; // play-diet-195 (svelte/store + the short vrBootKeep.js list)
 import { derived, get, writable } from 'svelte/store';
 import { isLocked, isVRMode, vrOverride, vrPassthrough, globalScene } from '../stores/sceneStore';
 // appStore is a LEAF (svelte/store and nothing else — sceneStore already pulls in more
@@ -18,7 +18,7 @@ import { vrLeadsStartCard } from './hdri/hdriCore.js';
 import { appUrl } from './playOrigin.js';
 import { embedBoot, embedMode } from './playerPage.js';
 import { safeStorage } from './safeStorage';
-// 50 R1: a LEAF (svelte/store only) — the AR table's session is not a Play press
+// 50 R1: a LEAF (svelte/store + the short vrBootKeep.js list) — the AR table's session is not a Play press
 import { arTableActive } from './arTableState.js';
 // phone-polish: the editor's Back stack steps aside while play owns Back (W4 below)
 import { suspendBack } from './backStack.js';

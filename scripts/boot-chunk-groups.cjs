@@ -110,11 +110,12 @@ const AFTER_BOOT = Object.freeze({
 const AFTER_BOOT_CHUNK = 'vrBootShare';
 /** diet-2110 — EDITOR BOOT CODE A PLAYER FETCHES LATER, IN ONE FILE. The VR controls, an agent's panel message, the prefab
  * library and the onboarding cards each lazily load a few of these on /play, every one a different few, so by signature
- * they are ~22 groups of a few KB. src/lib/vr/vrBootKeep.js used to keep them all on /play's boot instead (~30 KB gz that
+ * they are ~22 groups of a few KB. vrBootKeep.js used to keep them all on /play's boot instead (~30 KB gz that
  * every player paid before the first picture). Now they, and what they need that /play does not boot, are ONE group: the
  * editor boots it as before, and a player fetches it with the first load that needs any of it. That load is bigger than
- * its own few KB, but never more than the start was. Paths under src/lib. `later: null` (TP_BOOT_CHUNKS_LATER=0) builds without the rule. */
-const PLAY_LATER = Object.freeze(['prefabs', 'placeDrag', 'meshCommit', 'terrainPaint', 'scatterEditCore', 'arTableCore', 'primitivesCatalog', 'proxyCarrier', 'ai/sttCapture', 'scatterSources', 'perfWatchStore', 'vr/worldStores', 'vr/peopleRing', 'vr/menuRegistry', 'vr/buildRings', 'tours/builtin', 'tours/controllerArt',
+ * its own few KB, but never more than the start was. What a load of every start needs must NOT be here (it would
+ * bring the whole file to the start): src/lib/vr/vrBootKeep.js holds those, and boot-frame.cjs counts what really came. Paths under src/lib. `later: null` (TP_BOOT_CHUNKS_LATER=0) builds without the rule. */
+const PLAY_LATER = Object.freeze(['placeDrag', 'meshCommit', 'terrainPaint', 'scatterEditCore', 'arTableCore', 'ai/sttCapture', 'scatterSources', 'perfWatchStore', 'vr/worldStores', 'vr/peopleRing', 'vr/menuRegistry', 'vr/buildRings', 'tours/builtin', 'tours/controllerArt',
 	// no page boots these small VR leaves; the VR controls and panels load them, each on its own a build file
 	'vr/vrGrip', 'vr/vrPalette', 'vr/vrWindowPoses', 'vr/state', 'vr/setGrab', 'vr/dollhouseMath', 'vr/seatMath', 'vr/handInput']);
 const PLAY_LATER_RE = new RegExp(`[\\\\/]src[\\\\/]lib[\\\\/](?:${PLAY_LATER.map((m) => m.split('/').map(reEscape).join('[\\\\/]')).join('|')})\\.js$`);

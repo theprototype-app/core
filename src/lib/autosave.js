@@ -524,8 +524,6 @@ function sayLeftOut(names) {
 }
 
 async function writeSnapshot() {
-	// before anything is read or parked, so what is written is the scene of one moment
-	if (!gltfWriterReady()) await loadGltfWriter();
 	// the store reads the root the renderer draws, before anything is counted or exported: a store
 	// left on an emptier root would export nothing while the scene shows objects (the scene-file
 	// save does the same). First, so the change it signals is one this write covers.
@@ -537,6 +535,8 @@ async function writeSnapshot() {
 	} finally {
 		stampQuiet = quiet;
 	}
+	// before anything is read or parked, so what is written is the scene of one moment
+	if (!gltfWriterReady() && get(objectsGroup)?.children.length) await loadGltfWriter();
 	// What has changed BEFORE any of this runs. It has to be read HERE rather than
 	// beside the write: the GLTF export below is the slow part, so a change made
 	// during it is precisely the one that is NOT in the bytes we are about to store,
@@ -777,7 +777,8 @@ function noteChange() {
 	const now = Date.now();
 	if (now < stampQuietUntil) return;
 	lastChangeAt = now;
-	void loadGltfWriter(); // ahead of the write: one that starts as the page closes has no time for a fetch
+	// ahead of the write: one that starts as the page closes has no time for a fetch (an empty scene writes no objects)
+	if (get(objectsGroup)?.children.length) void loadGltfWriter();
 	writeChangeStamp(now, false);
 }
 

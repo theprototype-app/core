@@ -113,7 +113,8 @@ h.run(async () => {
 	const B = await play('B', 'play#' + A.id, UPRIGHT);
 	await joins('1', B, FIRST);
 	await B.page.evaluate(() => window.__tp.test.v1.playMode.requestPlay({ flat: true }));
-	await h.eventually(() => B.page.evaluate(() => /** @type {any} */ (window).tpPlay.state), (v) => v === 'playing', '2.1 Play starts after it', 20000);
+	// (it waited for the 60 s limit of a batch that never finished: nothing on this page ticked the arrived objects off)
+	await h.eventually(() => B.page.evaluate(() => /** @type {any} */ (window).tpPlay.state), (v) => v === 'playing', '2.1 one press of Play starts it: the scene counts as here', 5000);
 
 	await make(A, MORE, 'More');
 	await A.page.waitForTimeout(1000);
@@ -131,7 +132,8 @@ h.run(async () => {
 	const file = Buffer.from(
 		await A.page.evaluate(async () => {
 			const s = window.__tp.test.v1.sessions;
-			const bytes = new Uint8Array(await (await s.exportSessionZip(s.buildSessionPayload('Join line', { thumbnail: false }), { assets: false, packs: false, flow: true })).arrayBuffer());
+			const zip = await s.exportSessionZip(s.buildSessionPayload('Join line', { thumbnail: false }), { assets: false, packs: false, flow: true });
+			const bytes = new Uint8Array(await new Response(zip).arrayBuffer());
 			let out = '';
 			for (let i = 0; i < bytes.length; i += 32768) out += String.fromCharCode(...bytes.subarray(i, i + 32768));
 			return btoa(out);

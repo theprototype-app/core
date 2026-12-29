@@ -128,6 +128,8 @@ const host = {
 		return !id || kitAuthorityId() === id;
 	},
 	authorityId: () => kitAuthorityId(),
+	// somebody of this session: this peer, an open link, or a row of the roster (a peer we hold no link to)
+	knows: (id) => id === me() || openPeers().includes(id) || (/** @type {any[]} */ (get(userdata)) ?? []).some((r) => r?.[0] === id),
 	// the roster's nickname (slot 1 of a userdata row), else the id — what api.peerNames reads
 	nameOf: (id) => {
 		const row = (/** @type {any[]} */ (get(userdata)) ?? []).find((r) => r?.[0] === id);

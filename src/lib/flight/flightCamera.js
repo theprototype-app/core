@@ -54,7 +54,8 @@ export function flightCamStep(cam, at, moved, f, cfg, look, dt, around = {}) {
 	const flat = Math.cos(pitch) * back;
 	const wantPos = [at[0] + Math.sin(cam.yaw) * flat, at[1] + o.height - Math.sin(pitch) * back * 0.8, at[2] + Math.cos(cam.yaw) * flat];
 	const level = Math.cos(f.pitch) * 11;
-	const wantLook = [at[0] - sin * level, at[1] + o.height * 0.35 + Math.sin(f.pitch) * (calm ? 4 : 11), at[2] - cos * level];
+	// the look point lies a little under the way: from a camera that sees the bird's back the bird still stands just below the middle
+	const wantLook = [at[0] - sin * level, at[1] - o.height * 0.7 + Math.sin(f.pitch) * (calm ? 4 : 11), at[2] - cos * level];
 	const kPos = cam.fresh ? 1 : 1 - Math.exp(-7 * dt);
 	const kLook = cam.fresh ? 1 : 1 - Math.exp(-(calm ? 5 : 10) * dt);
 	const k4 = cam.fresh ? 1 : 1 - Math.exp(-4 * dt);

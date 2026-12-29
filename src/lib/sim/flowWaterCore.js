@@ -101,7 +101,7 @@ function wander(s, width, bank) {
 }
 
 /** seconds of travel in one texture length, per layer */
-export const TILE_TIME = { body: 2.4, sheet: 2.4, foam: 3.2, falls: 1.1, veil: 1.83 };
+export const TILE_TIME = { body: 2.4, sheet: 2.4, foam: 3.2, falls: 1.5, veil: 2.5 };
 /** the columns across: closer together at the banks, where the foam and the soft edge are; enough of them for the wake of a stone */
 const ACROSS = [-1, -0.9, -0.77, -0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6, 0.77, 0.9, 1];
 /** a fall has more: its water comes down in a few thick chutes with thin places between them */
@@ -368,7 +368,7 @@ export function foamPixels(kind, w, h) {
 				const strand = fbm(x + sway, y, 21, 2, 4, 83), clump = fbm(x + sway, y, 5, 2, 4, 97); // two cells high: long chutes, but with one cell a gap ran down the whole fall
 				// plumes: water comes down in lumps with a bright round front below and a thin tail above
 				const col = fbm(x + sway, 0.5, 13, 1, 2, 113), fall = (((y * 2 + col * 6) % 1) + 1) % 1;
-				const body = strand * 0.5 + clump * 0.42 + 0.16 * (1 - fall) * smoothstep(0, 0.12, fall) + 0.01;
+				const body = strand * 0.5 + clump * 0.42 + 0.16 * (1 - fall) * smoothstep(0, 0.12, fall) + 0.035;
 				a = smoothstep(0.4, 0.6, body);
 				shade = 0.5 + 0.5 * smoothstep(0.44, 0.66, body);
 			}

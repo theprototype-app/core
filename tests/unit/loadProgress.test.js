@@ -1,0 +1,112 @@
+import { describe, it, expect } from 'vitest';
+import { createLoadProgress, megabytes, failedLine, worthShowing, holdsStart, START_ANYWAY_MS, NEAR_RADIUS } from '../../src/lib/play/loadProgress.js';
+
+const MB = 1048576;
+
+describe('loading screen numbers', () => {
+	it('says megabytes the plain way', () => {
+		expect(megabytes(12 * MB, 43 * MB)).toBe('12 of 43 MB');
+		expect(megabytes(12.9 * MB, 43.2 * MB)).toBe('12 of 43 MB');
+		expect(megabytes(0.44 * MB, 1.25 * MB)).toBe('0.4 of 1.2 MB');
+		expect(megabytes(12 * MB)).toBe('12 MB');
+		expect(megabytes(0.5 * MB)).toBe('0.5 MB');
+		// more bytes than the announced size never reads "44 of 43"
+		expect(megabytes(44 * MB, 43 * MB)).toBe('43 of 43 MB');
+	});
+
+	it('walks download, objects, picture, done with real numbers only', () => {
+		const p = createLoadProgress(0);
+		expect(p.update({ step: 'boot' }, 0)).toMatchObject({ line: 'Loading', moving: true, fraction: 0 });
+		const d = p.update({ step: 'download', bytes: 12 * MB, bytesTotal: 43 * MB }, 100);
+		expect(d.line).toBe('Downloading 12 of 43 MB');
+		expect(d.moving).toBe(false);
+		expect(d.fraction).toBeCloseTo((12 / 43) * 0.5, 5);
+		const o = p.update({ step: 'objects', done: 34, total: 120 }, 200);
+		expect(o.line).toBe('Loading objects 34 of 120');
+		expect(o.fraction).toBeCloseTo(0.5 + (34 / 120) * 0.45, 5);
+		expect(p.update({ step: 'picture' }, 300)).toMatchObject({ line: 'Getting the picture ready', fraction: 0.95 });
+		expect(p.update({ step: 'done' }, 400)).toMatchObject({ line: '', fraction: 1, startAnyway: false });
+	});
+
+	it('size unknown: megabytes so far and a moving bar, no invented share', () => {
+		const p = createLoadProgress(0);
+		const v = p.update({ step: 'download', bytes: 12 * MB, bytesTotal: 0 }, 10);
+		expect(v.line).toBe('Downloading 12 MB');
+		expect(v.moving).toBe(true);
+		expect(v.fraction).toBe(0);
+		// a size smaller than what already came is a wrong header: treated as unknown
+		const w = p.update({ step: 'download', bytes: 20 * MB, bytesTotal: 5 * MB }, 20);
+		expect(w.line).toBe('Downloading 20 MB');
+		expect(w.moving).toBe(true);
+	});
+
+	it('the bar never runs backwards and counts never fall', () => {
+		const p = createLoadProgress(0);
+		let last = 0;
+		let lastDone = 0;
+		const feed = [
+			{ step: 'download', bytes: 30 * MB, bytesTotal: 40 * MB },
+			{ step: 'download', bytes: 10 * MB, bytesTotal: 40 * MB }, // a retry starting over
+			{ step: 'objects', done: 0, total: 10 },
+			{ step: 'objects', done: 8, total: 10 },
+			{ step: 'objects', done: 8, total: 200 }, // the total grew: a guest learns of more
+			{ step: 'objects', done: 5, total: 200 }, // a count that fell
+			{ step: 'download', bytes: 1, bytesTotal: 2 }, // a late file: no way back to Downloading
+			{ step: 'picture' },
+			{ step: 'objects', done: 9, total: 200 },
+			{ step: 'done' }
+		];
+		for (const input of feed) {
+			const v = p.update(/** @type {any} */ (input), 1);
+			expect(v.fraction).toBeGreaterThanOrEqual(last);
+			expect(v.done).toBeGreaterThanOrEqual(lastDone);
+			last = v.fraction;
+			lastDone = v.done;
+		}
+		expect(last).toBe(1);
+	});
+
+	it('a step never goes back', () => {
+		const p = createLoadProgress(0);
+		p.update({ step: 'objects', done: 3, total: 9 }, 1);
+		expect(p.update({ step: 'download', bytes: 5, bytesTotal: 10 }, 2).line).toBe('Loading objects 3 of 9');
+	});
+
+	it('0 objects', () => {
+		const p = createLoadProgress(0);
+		const v = p.update({ step: 'objects', done: 0, total: 0 }, 1);
+		expect(v.line).toBe('Loading objects 0 of 0');
+		expect(Number.isFinite(v.fraction)).toBe(true);
+		expect(p.update({ step: 'done' }, 2).fraction).toBe(1);
+	});
+
+	it('offers Start anyway after 20 s, not before, and not at the end', () => {
+		const p = createLoadProgress(1000);
+		expect(p.update({ step: 'objects', done: 1, total: 9 }, 1000 + START_ANYWAY_MS - 1).startAnyway).toBe(false);
+		expect(p.update({ step: 'objects', done: 1, total: 9 }, 1000 + START_ANYWAY_MS).startAnyway).toBe(true);
+		expect(p.update({ step: 'done' }, 1000 + START_ANYWAY_MS + 5).startAnyway).toBe(false);
+	});
+
+	it('names what did not load at the end', () => {
+		const p = createLoadProgress(0);
+		const v = p.update({ step: 'done', failed: ['Lamp', 'Boat 2', 'Palm 7'] }, 5);
+		expect(v.line).toBe('3 objects did not load');
+		expect(v.failed).toEqual(['Lamp', 'Boat 2', 'Palm 7']);
+		expect(failedLine(['Lamp'])).toBe('1 object did not load');
+	});
+
+	it('a load under 0.3 s shows no screen', () => {
+		expect(worthShowing(120)).toBe(false);
+		expect(worthShowing(299)).toBe(false);
+		expect(worthShowing(300)).toBe(true);
+	});
+
+	it('the ground and near pieces hold the start, far ones do not', () => {
+		const start = [0, 1, 0];
+		expect(holdsStart([-500, -1, -500, 500, 0, 500], start)).toBe(true); // the ground underfoot
+		expect(holdsStart([10, 0, 10, 12, 3, 12], start)).toBe(true); // a near house
+		expect(holdsStart([NEAR_RADIUS + 5, 0, 0, NEAR_RADIUS + 9, 3, 2], start)).toBe(false); // a far tower
+		expect(holdsStart(null, start)).toBe(true); // unknown size could be the ground
+		expect(holdsStart([12, 3, 12, 10, 0, 10], start)).toBe(true); // min and max swapped
+	});
+});

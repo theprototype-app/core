@@ -3,7 +3,7 @@
 // it belongs, a spray cloud at the foot. All of it without a browser.
 import { describe, it, expect } from 'vitest';
 import { normalizeFlowPath, flowLine, flowLineOf, flowSolverLine, MAX_FLOW_WIDTH } from '../../src/lib/sim/flowPathCore.js';
-import { inside, meet, groundUnder, lieOn, bankStones, wetGrid, collars, standing, edgeSpray, waterRows, waterBreaks, layerGrid, sprayFeet, sprayPuff, lipStones, lipBoulders, foamPixels, ripplePixels, MAX_ROWS } from '../../src/lib/sim/flowWaterCore.js';
+import { inside, behind, meet, groundUnder, lieOn, bankStones, wetGrid, collars, standing, edgeSpray, waterRows, waterBreaks, layerGrid, sprayFeet, sprayPuff, lipStones, lipBoulders, foamPixels, ripplePixels, MAX_ROWS } from '../../src/lib/sim/flowWaterCore.js';
 
 const valley = (extra = {}) =>
 	normalizeFlowPath({ look: 'natural', smooth: true, width: 30, speed: 3, points: [[0, 300, 0], [200, 298, 60], [400, 295, 0], [404, 290, 0], [410, 90, 0], [430, 88, 0], [900, 80, 200]], ...extra });
@@ -330,5 +330,40 @@ describe('one surface, and a fall that drops', () => {
 			return Math.abs(end.p[2] - before.p[2]);
 		};
 		expect(far(100)).toBeLessThan(3);
+	});
+	it('a high fall ends UNDER its pool, and the pool begins right there', () => {
+		const rows = waterRows({ ...main, points: [[0, 100, 0], [0, 100, -20], [0, 50, -24], [0, 10, -26], [0, 0, -34], [0, 0, -80]] });
+		const last = rows.findLastIndex((r) => r.fall > 0.3), pool = rows.slice(last + 1).filter((r) => r.p[2] > -34);
+		expect(rows[last].p[1]).toBeLessThan(-0.5);
+		expect(pool[0].p[1]).toBeGreaterThan(-0.2);
+		expect(Math.abs(pool[0].p[2] - rows[last].p[2])).toBeLessThan(2);
+	});
+	it('every column of the sheet goes all the way down: dropped from one row on, there was a ruler line across the fall', () => {
+		const spec = { ...main, points: [[0, 100, 0], [0, 100, -60], [0, 0, -66], [0, 0, -140]] }, rows = waterRows(spec), g = layerGrid(rows, spec, 'sheet');
+		const down = rows.map((r, i) => [r, i]).filter(([r]) => r.fall > 0.9 && r.lip > 5 && r.foot > 5).map(([, i]) => i), used = new Set(g.index);
+		expect(down.length).toBeGreaterThan(10);
+		for (const i of down) for (let c = 2; c < g.n - 2; c++) expect(used.has(i * g.n + c)).toBe(true);
+	});
+	it('goes down a ledge in steps, and stays above the ground', () => {
+		const spec = { ...main, width: 8, points: [[0, 6, 0], [0, 6, -200]] }, rows = waterRows(spec), before = rows.length, ground = groundUnder(rows, 8);
+		// high ground that ends in a slope of 5 m
+		const quad = (z0, y0, z1, y1) => (ground.add([-20, y0, z0, 20, y0, z0, 20, y1, z1]), ground.add([-20, y0, z0, 20, y1, z1, -20, y1, z1]));
+		quad(5, 11, -90, 11), quad(-90, 11, -100, 6), quad(-100, 6, -205, 6);
+		expect(lieOn(rows, 8, ground.topAt)).toBe(true);
+		expect(rows.length).toBeGreaterThan(before);
+		const on = rows.filter((r) => r.p[2] < -89 && r.p[2] > -101), falls = on.slice(1).map((r, i) => on[i].p[1] - r.p[1]);
+		expect(falls.filter((d) => d > 0.3).length).toBeGreaterThan(2); // faces
+		expect(falls.filter((d) => d < 0.05).length).toBeGreaterThan(2); // treads between them
+		for (const r of rows) expect([r.p, r.side, r.s, r.time, r.left].flat().every(Number.isFinite)).toBe(true);
+		for (let i = 1; i < rows.length; i++) expect(rows[i].s).toBeGreaterThan(rows[i - 1].s);
+	});
+	it('no stones under a wider river that goes over the same edge, and one surface', () => {
+		const path = [[0, 100, 0], [0, 100, -200], [0, 0, -206], [0, 0, -260]], slim = waterRows({ ...main, width: 20, points: path }), wide = waterRows({ ...main, width: 80, points: path.map(([x, y, z]) => [x, y + 0.6, z]) });
+		const edge = (b) => b.filter((q) => q.p[1] > 90 && q.p[2] < -160).length, before = edge(bankStones(slim, 20));
+		expect(before).toBeGreaterThan(3);
+		expect(behind(slim, { rows: wide, width: 80 })).toBe(true);
+		expect(edge(bankStones(slim, 20))).toBe(0);
+		const near = slim.filter((r) => r.covered);
+		for (const r of near) expect(r.p[1]).toBeGreaterThan(100.4);
 	});
 });

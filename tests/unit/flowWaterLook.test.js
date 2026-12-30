@@ -57,6 +57,18 @@ describe('createFlowWater', () => {
 		expect(new Set(names(createFlowWater({ look: 'natural' })))).toEqual(new Set(['body', 'foam']));
 		w.dispose();
 	});
+	it('no see-through sheet is drawn twice: backs and fronts in turn were more than half of the cost', () => {
+		const w = createFlowWater(river);
+		let sheets = 0;
+		w.group.traverse((o) => {
+			const m = o.material;
+			if (!m?.transparent || m.side !== THREE.DoubleSide) return;
+			sheets++;
+			expect(m.forceSinglePass, o.name).toBe(true);
+		});
+		expect(sheets).toBeGreaterThan(8);
+		w.dispose();
+	});
 	it('the stones are seen from outside: their faces look away from their middle', () => {
 		const m = createFlowWater(river).group.children.find((c) => c.name.includes('stones')), p = m.geometry.getAttribute('position'), n = m.geometry.getAttribute('normal');
 		const size = 252, mid = new THREE.Vector3(), v = new THREE.Vector3(), w = new THREE.Vector3(); // points of the first stone

@@ -376,7 +376,7 @@ export function createFlowWater(record, opts = {}) {
 	sheet.envMapIntensity = 0.4; // clear green water bends over the edge, it does not mirror the pale sky
 	add('sheet', 'sheet', sheet, 8);
 	const over = (/** @type {number} */ n) => ({ ...common, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -n, polygonOffsetUnits: -n });
-	// foam under a second picture that moves a little slower and to the side: pieces of it open and close on their way, but a thread is followed for many metres (at 0.78 of the pace each was gone within a second and seemed to blink in its place)
+	// foam under a second picture that moves a little slower and to the side: pieces of it open and close on their way. Nearly the same pace: holes that lag far behind look like foam that blinks in its place
 	const foamOf = () => {
 		const map = running(pics.foam, 'foam');
 		return new THREE.MeshStandardMaterial({ ...over(2), color: '#fff4e4', roughness: 1, map, alphaMap: running(pics.mask, 'foam', 0.55, 0.9, 0.95, 0.004), emissive: '#ffeed8', emissiveMap: map, emissiveIntensity: 0.2 });

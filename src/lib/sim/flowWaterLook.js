@@ -389,7 +389,7 @@ export function createFlowWater(record, opts = {}) {
 	}
 	// a little light of its own: a real fall is lit through, never black on the shadow side
 	/** @param {number} n @param {any} map @param {any} alphaMap */
-	const strands = (n, map, alphaMap, glow = 0.2) => new THREE.MeshStandardMaterial({ ...over(n), color: '#e6e8ea', roughness: 0.95, map, alphaMap, emissive: '#dfeaf2', emissiveMap: map, emissiveIntensity: glow });
+	const strands = (n, map, alphaMap, glow = 0.3) => new THREE.MeshStandardMaterial({ ...over(n), color: '#f6f8fa', roughness: 0.95, map, alphaMap, emissive: '#dfeaf2', emissiveMap: map, emissiveIntensity: glow });
 	add('falls', 'falls', strands(3, running(pics.falls, 'falls'), opts.light ? running(pics.tone, 'falls', 0.6, 0.7, 0.8, 0.017) : running(pics.rip, 'falls', 0.6, 0.7, 0.84, 0.017)), 10);
 	// two pictures of one thing run together: the clumps and their light and shade
 	const raised = (/** @type {any} */ material, /** @type {any} */ relief, /** @type {'veil'|'boil'} */ layer) => {
@@ -398,7 +398,7 @@ export function createFlowWater(record, opts = {}) {
 		return material;
 	};
 	// a phone draws neither: there the strands and the sheet stay whole to the foot (spec.light)
-	if (!opts.light) add('veil', 'veil', raised(strands(4, running(pics.lumps, 'veil'), running(pics.rip, 'veil', 0.7, 0.5, 0.8, 0.019), 0.24), pics.relief, 'veil'), 10);
+	if (!opts.light) add('veil', 'veil', raised(strands(4, running(pics.lumps, 'veil'), running(pics.rip, 'veil', 0.7, 0.5, 0.8, 0.019), 0.32), pics.relief, 'veil'), 10);
 	if (!opts.light) add('boil', 'boil', raised(strands(3, running(pics.boil, 'boil'), running(pics.mask, 'boil', 0.4, 0.45, 0.7, 0.023), 0.18), pics.boiled, 'boil'), 9);
 
 	/** what is drawn of it now, made again when the ground under the river is known @type {any[]} */
@@ -484,7 +484,7 @@ export function createFlowWater(record, opts = {}) {
 					for (let n = 0; !now.done && n < 900; n++) yield 'wait';
 					o.updateWorldMatrix(true, false);
 					toRiver(o);
-					if (now.rows.length === own.length) own.forEach((r, i) => (r.p = v.fromArray(now.rows[i].p).applyMatrix4(to).toArray()));
+					if (now.rows.length === own.length) own.forEach((r, i) => ((r.p = v.fromArray(now.rows[i].p).applyMatrix4(to).toArray()), (r.over = now.rows[i].over)));
 				}
 				others.push({ rows: own, width: s.width });
 			}

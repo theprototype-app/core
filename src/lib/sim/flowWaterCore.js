@@ -343,7 +343,10 @@ export function lieOn(rows, width, topAt) {
 	}
 	for (let n = 0; n < 2; n++) {
 		const was = rows.map((r) => r.shore);
-		for (let i = 1; i < last; i++) if (was[i] && was[i - 1] && was[i + 1]) rows[i].shore = [0, 1].map((j) => (was[i - 1][j] + 2 * was[i][j] + was[i + 1][j]) / 4);
+		for (let i = 1; i < last; i++) {
+			const a = was[i - 1], m = was[i], b = was[i + 1];
+			if (a && m && b) rows[i].shore = [0, 1].map((j) => (a[j] + 2 * m[j] + b[j]) / 4);
+		}
 	}
 	let changed = false;
 	rows.forEach((r, i) => {
@@ -358,7 +361,10 @@ export function lieOn(rows, width, topAt) {
 	// the bends of one row and the next: single steps were seen as a stair along the edge of a cascade
 	for (let n = 0; n < 3; n++) {
 		const was = rows.map((r) => r.over);
-		for (let i = 1; i < last; i++) if (was[i] && was[i - 1] && was[i + 1]) rows[i].over = was[i].map((/** @type {number} */ v, /** @type {number} */ j) => Math.max(v > 0 ? v : -9, (was[i - 1][j] + 2 * v + was[i + 1][j]) / 4));
+		for (let i = 1; i < last; i++) {
+			const a = was[i - 1], m = was[i], b = was[i + 1];
+			if (a && m && b) rows[i].over = m.map((/** @type {number} */ v, /** @type {number} */ j) => Math.max(v > 0 ? v : -9, (a[j] + 2 * v + b[j]) / 4));
+		}
 	}
 	// where it now goes down over a ledge or the bank it is a small white cascade, no smooth green ribbon
 	let white = 0, step = 0;

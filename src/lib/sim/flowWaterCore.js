@@ -261,6 +261,8 @@ export function behind(rows, wide) {
 			const dx = r.p[0] - q.p[0], dz = r.p[2] - q.p[2];
 			if (q.fall > 0.1 || Math.abs(r.p[1] - q.p[1]) > 3 || Math.abs(dx * q.side[0] + dz * q.side[2]) > wide.width * 0.45 || Math.abs(dx * q.side[2] - dz * q.side[0]) > 4) continue;
 			r.covered = any = true;
+			// and there is one surface: half a metre under the wide one, its edge was a dark step in the water
+			r.p = [r.p[0], Math.max(r.p[1], q.p[1] - 0.04), r.p[2]];
 			break;
 		}
 		if (!falling(r)) continue;
@@ -915,11 +917,11 @@ export function layerGrid(rows, spec, part, slow) {
 			if (slow !== undefined && part !== 'sheet') alpha *= slow ? lane(x) : 1 - lane(x);
 			if (r.covered && layer === 'foam') alpha *= 1 - smoothstep(0.5, 0.8, Math.abs(x)); // no bank there: a wider river lies over it
 			// the pool of a wide fall is round at its back, its square corners stood out of the spray
-			if (i > land && r.lip > 0 && r.fall <= 0.3 && spec.width > 12) alpha *= 1 - smoothstep(0, 0.22, Math.abs(x) - 0.45 - 0.55 * smoothstep(0, spec.width * 0.45, r.s - rows[land].s));
+			if (i > land && r.lip > 0 && r.fall <= 0.3 && spec.width > 12) alpha *= 1 - smoothstep(0, layer === 'boil' ? 0.5 : 0.22, Math.abs(x) - (layer === 'boil' ? 0.15 : 0.45) - 0.55 * smoothstep(0, spec.width * 0.45, r.s - rows[land].s));
 			// where it comes into a river it lies on that river's water: its own water ends at the bank, its foam goes on and thins out
 			if (at) {
 				// the corner between stream and river is round, and it was a square tooth of water on the bank
-				if (deep < 0.5) alpha *= 1 - smoothstep(0, 0.12, Math.abs(x) - (1.02 - 0.5 * smoothstep(-Math.min(8, spec.width * 0.6 + 2), 0, deep) ** 2)) * smoothstep(0.5, 0, deep) * smoothstep(-16, -8, r.s - inAt);
+				alpha *= 1 - smoothstep(0, 0.14, Math.abs(x) - (1.02 - 0.55 * smoothstep(-Math.min(10, spec.width * 0.6 + 3), 0, deep) ** 2)) * smoothstep(5, 1.5, deep) * smoothstep(-45, -25, r.s - inAt);
 				alpha *= 1 - smoothstep(past, past + 7, r.s - inAt) * (1 - smoothstep(-1.2, 0.2, deep));
 				alpha *= 1 - smoothstep(meets.width * 0.5, meets.width * 2, r.s - inAt); // one river from there on // well inside the river it does not climb the bank again
 				if (layer === 'body') alpha *= 1 - smoothstep(-0.5, Math.max(4, meets.width * 0.5), deep); // slowly: a short fade was one dark line along the bank

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { normalizeFlowPath } from './flowPathCore.js';
 import { mistLight, readAirLight } from '../air/airCore.js';
-import { SKEW, waterRows, layerGrid, wetGrid, bankStones, collars, standing, groundUnder, lieOn, meet, inside, behind, driftPixels, edgeSpray, sprayFeet, sprayPuff, foamPixels, reliefPixels, ripplePixels, lipBoulders, rnd, TILE_TIME } from './flowWaterCore.js';
+import { SKEW, wallBehind, waterRows, layerGrid, wetGrid, bankStones, collars, standing, groundUnder, lieOn, meet, inside, behind, driftPixels, edgeSpray, sprayFeet, sprayPuff, foamPixels, reliefPixels, ripplePixels, lipBoulders, rnd, TILE_TIME } from './flowWaterCore.js';
 
 // The natural look of a Flow path (LAZY: flowPaths.js loads it when a river with look "natural" is
 // on screen). Layers over the path (the water, lace of foam, strands and a veil in the falls) and a spray
@@ -536,7 +536,7 @@ export function createFlowWater(record, opts = {}) {
 			rows.splice(0, rows.length, ...waterRows(spec));
 		}
 		// 1. the ground: leaves and glass are none
-		const ground = groundUnder(rows, spec.width), t9 = Array(9).fill(0);
+		const ground = groundUnder(rows, spec.width), wall = wallBehind(rows, spec.width), t9 = Array(9).fill(0);
 		let left = 3e6;
 		for (const o of near) {
 			const m = [o.material].flat()[0];
@@ -547,6 +547,7 @@ export function createFlowWater(record, opts = {}) {
 			for (let i = 0; i + 2 < n; i += 3) {
 				for (let j = 0; j < 3; j++) v.fromBufferAttribute(p, ix ? ix.getX(i + j) : i + j).applyMatrix4(to).toArray(t9, j * 3);
 				ground.add(t9);
+				wall.add(t9);
 				if (i % 3072 === 3069) {
 					yield;
 					toRiver(o);
@@ -554,7 +555,8 @@ export function createFlowWater(record, opts = {}) {
 			}
 			yield;
 		}
-		if (lieOn(rows, spec.width, ground.topAt) || joined || drowned || hidden || joins.length) yield* build();
+		const out = wall.push();
+		if (lieOn(rows, spec.width, ground.topAt) || out || joined || drowned || hidden || joins.length) yield* build();
 		if (!(spec.foam > 0) || spec.width < 5) return;
 		yield;
 		// 2. what stands in the water

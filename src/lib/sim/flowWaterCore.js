@@ -23,7 +23,7 @@ export function smoothstep(a, b, x) {
 	return t * t * (3 - 2 * t);
 }
 
-/** @typedef {{p: number[], side: number[], s: number, time: number, speed: number, fall: number, foam: number, open: number, down: number, lip: number, no: number, left: number, wide: number, mouth: number, over: number[] | null, ahead: number[], low: number, foot: number, hid?: number, covered?: boolean, step: number, shore?: number[], under?: number[]}} WaterRow
+/** @typedef {{p: number[], side: number[], s: number, time: number, speed: number, fall: number, foam: number, open: number, down: number, lip: number, no: number, left: number, wide: number, mouth: number, over: number[] | null, ahead: number[], low: number, foot: number, hid?: number, covered?: boolean, push?: number[], step: number, shore?: number[], under?: number[]}} WaterRow
  *   side = level unit vector across; s = metres from the start; time = seconds of travel; fall, foam 0..1;
  *   open = how far a fall has come apart, 0 at the lip, towards 1 a few widths down; down = metres of falling water above it;
  *   hid = 1 where a wider fall stands right before it;
@@ -277,6 +277,86 @@ export function behind(rows, wide) {
 	return any;
 }
 
+/**
+ * Rocks of the wall that stand out through a falling sheet: one tip in the middle of a fall was a grey chip in the
+ * white. Give it the triangles of the scene (in the river's own frame), then `push`: the water runs in front of them.
+ * @param {WaterRow[]} rows @param {number} width
+ */
+export function wallBehind(rows, width) {
+	const AT = 17, half = width / 2, MOST = 3;
+	/** @type {{from: number, to: number, side: number[]}[]} */
+	const falls = [];
+	for (let i = 0; i < rows.length; i++) {
+		if (rows[i].fall < 0.9) continue;
+		let to = i;
+		while (to + 1 < rows.length && rows[to + 1].fall >= 0.9) to++;
+		// (what stands in the spray at the foot is hidden there)
+		let low = to;
+		while (low > i && rows[low].foot < 15) low--;
+		if (low - i > 5) falls.push({ from: i, to: low, side: rows[(i + to) >> 1].side });
+		i = to;
+	}
+	/** @type {Map<number, number[]>} */
+	const found = new Map();
+	const note = (/** @type {number} */ i, /** @type {number} */ c, /** @type {number} */ out) => {
+		if (out < -0.3 || out > MOST) return;
+		const all = found.get(i) ?? new Array(AT).fill(0);
+		all[c] = Math.max(all[c], out + 0.5);
+		found.set(i, all);
+	};
+	return {
+		/** one triangle: ax, ay, az, bx .. cz @param {number[]} t */
+		add(t) {
+			for (const { from, to, side } of falls) {
+				const base = rows[from].p, hi = Math.max(t[1], t[4], t[7]), lo = Math.min(t[1], t[4], t[7]);
+				if (lo > base[1] || hi < rows[to].p[1]) continue;
+				// across the fall and out of it
+				const o = [0, 3, 6].map((k) => (t[k] - base[0]) * side[0] + (t[k + 2] - base[2]) * side[2]), f = [0, 3, 6].map((k) => (t[k] - base[0]) * side[2] - (t[k + 2] - base[2]) * side[0]);
+				if (Math.min(...o) > half || Math.max(...o) < -half) continue;
+				const d = (o[1] - o[0]) * (t[7] - t[1]) - (o[2] - o[0]) * (t[4] - t[1]);
+				if (Math.abs(d) < 1e-6) continue;
+				for (let i = from; i <= to; i++) {
+					const r = rows[i], y = r.p[1];
+					// its corners, they may lie between two rows
+					for (let k = 0; k < 3; k++) if (Math.abs(o[k]) <= half && Math.abs(t[k * 3 + 1] - y) < 1.5) note(i, Math.round(((o[k] / half + 1) / 2) * (AT - 1)), f[k] - (r.p[0] - base[0]) * side[2] + (r.p[2] - base[2]) * side[0]);
+					if (y > hi || y < lo) continue;
+					const here = (r.p[0] - base[0]) * side[2] - (r.p[2] - base[2]) * side[0];
+					for (let c = 0; c < AT; c++) {
+						const x = ((c / (AT - 1)) * 2 - 1) * half - o[0], v = (x * (t[7] - t[1]) - (o[2] - o[0]) * (y - t[1])) / d, w = ((o[1] - o[0]) * (y - t[1]) - x * (t[4] - t[1])) / d;
+						if (v < 0 || w < 0 || v + w > 1) continue;
+						const out = f[0] + v * (f[1] - f[0]) + w * (f[2] - f[0]) - here;
+						note(i, c, out);
+					}
+				}
+			}
+		},
+		/** @returns {boolean} some water was moved */
+		push() {
+			if (!found.size) return false;
+			for (const { from, to } of falls) {
+				const need = [];
+				for (let i = from; i <= to; i++) need.push(found.get(i) ?? new Array(AT).fill(0));
+				if (!need.some((q) => q.some((v) => v > 0))) continue;
+				// water that is thrown out does not come back: it swings out slowly from far above and stays out
+				for (let i = 1; i < need.length; i++) need[i] = need[i].map((v, c) => Math.max(v, need[i - 1][c]));
+				for (let i = need.length - 2; i >= 0; i--) need[i] = need[i].map((v, c) => Math.max(v, need[i + 1][c] - 0.07 * (rows[from + i + 1].s - rows[from + i].s)));
+				let was = need;
+				for (let n = 0; n < 12; n++) was = was.map((q, i) => q.map((v, c) => Math.max(need[i][c], (2 * v + (q[c - 1] ?? v) + (q[c + 1] ?? v) + (was[i - 1] ?? q)[c] + (was[i + 1] ?? q)[c]) / 6)));
+				for (let i = to + 1; i < rows.length && rows[i].fall > 0.3; i++) rows[i].push = was[was.length - 1];
+				was.forEach((q, i) => (rows[from + i].push = q));
+			}
+			return true;
+		}
+	};
+}
+
+/** how far the water runs further out here, in front of a rock @param {WaterRow} r @param {number} x -1..1 */
+function pushed(r, x) {
+	if (!r.push) return 0;
+	const at = ((Math.min(1, Math.max(-1, x)) + 1) / 2) * (r.push.length - 1), i = Math.min(r.push.length - 2, Math.floor(at));
+	return r.push[i] + (r.push[i + 1] - r.push[i]) * (at - i);
+}
+
 /** 0..1: here a stream comes in over this bank, there is no waterline and no shallow there @param {any} spec @param {number} s @param {number} x -1..1 */
 function opening(spec, s, x) {
 	let most = 0;
@@ -446,7 +526,7 @@ function stairs(rows, width) {
 		const b = i + 1, top = rows[a].p[1], drop = top - rows[b].p[1], long = rows[b].s - rows[a].s;
 		i = a;
 		if (drop < 1.5) continue;
-		const steps = Math.min(6, Math.max(2, Math.round(drop / 1.1))), n = steps * 5;
+		const steps = Math.min(8, Math.max(2, Math.round(drop / (width < 16 ? 1.1 : 0.6)))), n = steps * 5; // low ones in a wide river: its boulders stay out of the water
 		// 0..1 down the ledge: level first, then over the edge; never lower than the slope, so never in the ground
 		const down = (/** @type {number} */ t) => {
 			const u = Math.min(1, Math.max(0, t)) * steps, k = Math.min(steps - 1, Math.floor(u));
@@ -855,7 +935,7 @@ export function layerGrid(rows, spec, part, slow) {
 			// water in the air spreads, more and more on its way down
 			const off = x * (half + spread * (0.12 + 0.7 * r.open) * r.fall) * wander(r.s, spec.width, x < 0 ? -1 : 1, r.wide, r.fall) * drawn(r, spec.width);
 			// a tongue shoots further out than the water beside it: from above the edge is no ruler line
-			const out = atLip ? edge * smoothstep(-edge * 0.35, edge * 0.1, r.lip) * (1 - smoothstep(edge, edge * 2, r.lip)) * (0.2 * (patchy(x * Math.max(1, spec.width / 26) * 1.9, r.no * 2.7) - 0.35) - 0.06 * gone) * (1 - smoothstep(0.85, 1, Math.abs(x))) : 0;
+			const out = pushed(r, x) + (atLip ? edge * smoothstep(-edge * 0.35, edge * 0.1, r.lip) * (1 - smoothstep(edge, edge * 2, r.lip)) * (0.2 * (patchy(x * Math.max(1, spec.width / 26) * 1.9, r.no * 2.7) - 0.35) - 0.06 * gone) * (1 - smoothstep(0.85, 1, Math.abs(x))) : 0);
 			position[k * 3] = r.p[0] + r.side[0] * off + r.side[2] * out;
 			position[k * 3 + 1] = r.p[1] - Math.min(0.5, edge * 0.03) * bend + bump(r, x);
 			position[k * 3 + 2] = r.p[2] + r.side[2] * off - r.side[0] * out;

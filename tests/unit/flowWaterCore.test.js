@@ -3,7 +3,7 @@
 // it belongs, a spray cloud at the foot. All of it without a browser.
 import { describe, it, expect } from 'vitest';
 import { normalizeFlowPath, flowLine, flowLineOf, flowSolverLine, MAX_FLOW_WIDTH } from '../../src/lib/sim/flowPathCore.js';
-import { inside, behind, meet, groundUnder, lieOn, bankStones, wetGrid, collars, standing, edgeSpray, waterRows, waterBreaks, layerGrid, sprayFeet, sprayPuff, lipStones, lipBoulders, foamPixels, ripplePixels, MAX_ROWS } from '../../src/lib/sim/flowWaterCore.js';
+import { inside, behind, wallBehind, meet, groundUnder, lieOn, bankStones, wetGrid, collars, standing, edgeSpray, waterRows, waterBreaks, layerGrid, sprayFeet, sprayPuff, lipStones, lipBoulders, foamPixels, ripplePixels, MAX_ROWS } from '../../src/lib/sim/flowWaterCore.js';
 
 const valley = (extra = {}) =>
 	normalizeFlowPath({ look: 'natural', smooth: true, width: 30, speed: 3, points: [[0, 300, 0], [200, 298, 60], [400, 295, 0], [404, 290, 0], [410, 90, 0], [430, 88, 0], [900, 80, 200]], ...extra });
@@ -345,7 +345,7 @@ describe('one surface, and a fall that drops', () => {
 		for (const i of down) for (let c = 2; c < g.n - 2; c++) expect(used.has(i * g.n + c)).toBe(true);
 	});
 	it('goes down a ledge in steps, and stays above the ground', () => {
-		const spec = { ...main, width: 8, points: [[0, 6, 0], [0, 6, -200]] }, rows = waterRows(spec), before = rows.length, ground = groundUnder(rows, 8);
+		const spec = { ...main, speed: 3, width: 8, points: [[0, 6, 0], [0, 6, -200]] }, rows = waterRows(spec), before = rows.length, ground = groundUnder(rows, 8);
 		// high ground that ends in a slope of 5 m
 		const quad = (z0, y0, z1, y1) => (ground.add([-20, y0, z0, 20, y0, z0, 20, y1, z1]), ground.add([-20, y0, z0, 20, y1, z1, -20, y1, z1]));
 		quad(5, 11, -90, 11), quad(-90, 11, -100, 6), quad(-100, 6, -205, 6);
@@ -354,8 +354,21 @@ describe('one surface, and a fall that drops', () => {
 		const on = rows.filter((r) => r.p[2] < -89 && r.p[2] > -101), falls = on.slice(1).map((r, i) => on[i].p[1] - r.p[1]);
 		expect(falls.filter((d) => d > 0.3).length).toBeGreaterThan(2); // faces
 		expect(falls.filter((d) => d < 0.05).length).toBeGreaterThan(2); // treads between them
-		for (const r of rows) expect([r.p, r.side, r.s, r.time, r.left].flat().every(Number.isFinite)).toBe(true);
+		for (const r of rows) for (const v of [r.p, r.side, r.s, r.time, r.left].flat()) expect(Number.isFinite(v), JSON.stringify([r.p, r.side, r.s, r.time, r.left])).toBe(true);
 		for (let i = 1; i < rows.length; i++) expect(rows[i].s).toBeGreaterThan(rows[i - 1].s);
+	});
+	it('a rock of the wall that stands out through a fall: the water goes round in front of it, and is where it was elsewhere', () => {
+		const spec = { ...main, speed: 3, points: [[0, 100, 0], [0, 100, -60], [0, 0, -62], [0, 0, -140]] }, rows = waterRows(spec), f = wallBehind(rows, 20), at = rows.find((r) => r.fall > 0.9 && r.p[1] < 60), [, y, z] = at.p;
+		const front = (g, x, i) => { let best = null; for (let c = 0; c < g.n; c++) { const k = (i * g.n + c) * 3; if (!best || Math.abs(g.position[k] - x) < Math.abs(best[0] - x)) best = g.position.slice(k, k + 3); } return best[2]; };
+		const i = rows.indexOf(at), before = layerGrid(rows, spec, 'sheet'), far = rows.findIndex((r) => r.fall > 0.9 && r.p[1] < 25), top = rows.findIndex((r) => r.fall > 0.9 && r.p[1] < 97);
+		f.add([1, y - 3, z + 1, 7, y - 3, z + 1, 4, y, z - 2]), f.add([1, y + 3, z + 1, 7, y + 3, z + 1, 4, y, z - 2]);
+		expect(f.push()).toBe(true);
+		const g = layerGrid(rows, spec, 'sheet');
+		expect(front(g, 4, i)).toBeLessThan(z - 1.5);
+		expect(Math.abs(front(g, -9, i) - front(before, -9, i))).toBeLessThan(0.5);
+		expect(front(g, 4, far)).toBeLessThan(front(before, 4, far) - 1); // thrown out it does not come back
+		expect(front(g, 4, top)).toBeCloseTo(front(before, 4, top), 0);
+		expect(wallBehind(rows, 20).push()).toBe(false);
 	});
 	it('no stones under a wider river that goes over the same edge, and one surface', () => {
 		const path = [[0, 100, 0], [0, 100, -200], [0, 0, -206], [0, 0, -260]], slim = waterRows({ ...main, width: 20, points: path }), wide = waterRows({ ...main, width: 80, points: path.map(([x, y, z]) => [x, y + 0.6, z]) });

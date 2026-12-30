@@ -919,9 +919,12 @@ export function layerGrid(rows, spec, part, slow) {
 			// the pool of a wide fall is round at its back, its square corners stood out of the spray
 			if (i > land && r.lip > 0 && r.fall <= 0.3 && spec.width > 12) alpha *= 1 - smoothstep(0, layer === 'boil' ? 0.5 : 0.22, Math.abs(x) - (layer === 'boil' ? 0.15 : 0.45) - 0.55 * smoothstep(0, spec.width * 0.45, r.s - rows[land].s));
 			// where it comes into a river it lies on that river's water: its own water ends at the bank, its foam goes on and thins out
+			// the corner between stream and river is round: on the side by its nearness to the river, on the other from where the stream begins to turn
+			if (meets && r.fall < 0.3) {
+				const turn = Math.max(smoothstep(0, 0.5, rows[Math.min(rows.length - 1, i + 4)].mouth), smoothstep(-Math.min(10, spec.width * 0.6 + 3), 0, deep) ** 2 * smoothstep(-45, -25, r.s - inAt));
+				alpha *= 1 - smoothstep(0, 0.14, Math.abs(x) - (1.02 - 0.55 * turn)) * smoothstep(5, 1.5, deep);
+			}
 			if (at) {
-				// the corner between stream and river is round, and it was a square tooth of water on the bank
-				alpha *= 1 - smoothstep(0, 0.14, Math.abs(x) - (1.02 - 0.55 * smoothstep(-Math.min(10, spec.width * 0.6 + 3), 0, deep) ** 2)) * smoothstep(5, 1.5, deep) * smoothstep(-45, -25, r.s - inAt);
 				alpha *= 1 - smoothstep(past, past + 7, r.s - inAt) * (1 - smoothstep(-1.2, 0.2, deep));
 				alpha *= 1 - smoothstep(meets.width * 0.5, meets.width * 2, r.s - inAt); // one river from there on // well inside the river it does not climb the bank again
 				if (layer === 'body') alpha *= 1 - smoothstep(-0.5, Math.max(4, meets.width * 0.5), deep); // slowly: a short fade was one dark line along the bank

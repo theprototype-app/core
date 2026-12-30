@@ -334,6 +334,7 @@ export function wallBehind(rows, width) {
 		push() {
 			if (!found.size) return false;
 			for (const { from, to } of falls) {
+				/** @type {number[][]} */
 				const need = [];
 				for (let i = from; i <= to; i++) need.push(found.get(i) ?? new Array(AT).fill(0));
 				if (!need.some((q) => q.some((v) => v > 0))) continue;

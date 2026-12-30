@@ -229,7 +229,7 @@
 			<!-- 129: a camera-facing square card carries the photo (no sphere) -->
 			<T.Mesh bind:ref={card} name={`${user[0]}-face-card`}>
 				<T.PlaneGeometry args={[1.1, 1.1]} />
-				<T.MeshBasicMaterial map={faceTexture} transparent forceSinglePass side={THREE.DoubleSide} />
+				<T.MeshBasicMaterial map={faceTexture} transparent side={THREE.DoubleSide} />
 			</T.Mesh>
 		{:else}
 			<!-- head shape (unlit so avatars show in unlit scenes) -->

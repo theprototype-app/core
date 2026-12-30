@@ -38,7 +38,6 @@
 		const material = new THREE.MeshBasicMaterial({
 			map: texture,
 			transparent: true,
-			forceSinglePass: true,
 			opacity: u.opacity,
 			side: THREE.DoubleSide,
 			toneMapped: false,

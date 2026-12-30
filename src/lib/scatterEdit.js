@@ -343,7 +343,7 @@ function drawMarks() {
 			marks.dispose?.();
 		}
 		const geo = new THREE.RingGeometry(0.42, 0.5, 24).rotateX(-Math.PI / 2);
-		const mat = new THREE.MeshBasicMaterial({ color: 0xffc44d, transparent: true, forceSinglePass: true, opacity: 0.9, depthTest: false, side: THREE.DoubleSide });
+		const mat = new THREE.MeshBasicMaterial({ color: 0xffc44d, transparent: true, opacity: 0.9, depthTest: false, side: THREE.DoubleSide });
 		marks = new THREE.InstancedMesh(geo, mat, Math.max(16, count * 2));
 		marks.name = 'scatter-edit-marks';
 		marks.renderOrder = 996;

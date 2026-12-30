@@ -1,3 +1,4 @@
+// HEADSET parts only (flat screens gain under 0.1 ms, and in Cinematic a ping's crossing rings change a little).
 // A flat see-through material seen from both sides is drawn ONCE (forceSinglePass). Without the flag three.js draws
 // it back then front and looks its program up again both times, every frame and for each eye: a VR panel has up to 40.
 import { describe, expect, it } from 'vitest';
@@ -8,8 +9,8 @@ import { overlayPanel } from '../../src/lib/vr/vrPanelOverlay.js';
 const VR = 'src/components/play/';
 const FLAT = [
 	...readdirSync(VR).filter((f) => /^VR.*\.svelte$/.test(f)).map((f) => VR + f),
-	...['play/AvatarRig', 'AnnotationPins', 'PingMarkers', 'UnderlayLayer'].map((f) => `src/components/${f}.svelte`),
-	...['agentPanelsVR', 'avatars/riggedAvatar', 'colliderHelpers', 'meshBisectGesture', 'meshPaint', 'proportionalRing', 'scatterEdit', 'terrainSculpt', 'tours/vrPanel', 'vector/vectorVR', 'vr/assetBrowser', 'vr/dollhouse', 'vr/handInput', 'vr/locomotion', 'vr/logicPanel', 'vr/pointer', 'vr/vrCurves', 'vr/vrGamePanel'].map((f) => `src/lib/${f}.js`)
+	...['AnnotationPins'].map((f) => `src/components/${f}.svelte`),
+	...['agentPanelsVR', 'tours/vrPanel', 'vector/vectorVR', 'vr/assetBrowser', 'vr/dollhouse', 'vr/handInput', 'vr/locomotion', 'vr/logicPanel', 'vr/pointer', 'vr/vrCurves', 'vr/vrGamePanel'].map((f) => `src/lib/${f}.js`)
 ];
 
 /** every see-through two-sided basic material written in a file; braces are counted, an attribute may hold `${a > b}` @param {string} text */
@@ -25,7 +26,7 @@ function materials(text) {
 	return out;
 }
 
-describe('flat see-through materials', () => {
+describe('flat see-through materials in a headset', () => {
 	it('are drawn in one pass', () => {
 		let seen = 0;
 		const twice = [];
@@ -37,7 +38,7 @@ describe('flat see-through materials', () => {
 				if (!/forceSinglePass/.test(m) && !/\.forceSinglePass = true/.test(text)) twice.push(`${file}: ${m.slice(0, 90)}`);
 			}
 		}
-		expect(seen).toBeGreaterThan(65);
+		expect(seen).toBeGreaterThan(55);
 		expect(twice).toEqual([]);
 	});
 

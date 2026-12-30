@@ -92,7 +92,7 @@ function ensureProxy(scene, size) {
 		// tokens-ok-begin: three.js materials (meshes cannot read CSS var()); the edit overlays' orange
 		const sheet = new THREE.Mesh(
 			new THREE.PlaneGeometry(1, 1),
-			new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, forceSinglePass: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false })
+			new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false })
 		);
 		const rim = new THREE.LineSegments(
 			new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1)),

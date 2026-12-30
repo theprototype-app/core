@@ -390,7 +390,7 @@ export class RiggedAvatar {
 	/** a camera-facing square card carrying the user's photo, in place of the head (the 129 card)
 	 * @param {string} url */
 	buildPhotoCard(url) {
-		const mat = new THREE.MeshBasicMaterial({ transparent: true, forceSinglePass: true, side: THREE.DoubleSide });
+		const mat = new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide });
 		const card = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.8), mat);
 		card.name = this.peerId + '-face-card';
 		this.object.add(card);

@@ -1650,7 +1650,7 @@ export function showRing(point, normal, radius) {
 	const scene = /** @type {any} */ (get(globalScene));
 	if (!scene) return;
 	if (!ring) {
-		ring = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, forceSinglePass: true, opacity: 0.85, depthTest: false, side: THREE.DoubleSide }));
+		ring = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthTest: false, side: THREE.DoubleSide }));
 		ring.name = 'paint-cursor';
 		ring.renderOrder = 997;
 	}

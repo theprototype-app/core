@@ -713,7 +713,7 @@ export function showCursorAt(/** @type {any} */ worldPoint, /** @type {any} */ w
 	if (!cursor) {
 		cursor = new THREE.Mesh(
 			new THREE.RingGeometry(0.9, 1, 32),
-			new THREE.MeshBasicMaterial({ color: 0x5fd0ff, transparent: true, forceSinglePass: true, opacity: 0.7, depthTest: false, side: THREE.DoubleSide })
+			new THREE.MeshBasicMaterial({ color: 0x5fd0ff, transparent: true, opacity: 0.7, depthTest: false, side: THREE.DoubleSide })
 		);
 		cursor.name = 'sculpt-cursor';
 		cursor.rotation.x = -Math.PI / 2;

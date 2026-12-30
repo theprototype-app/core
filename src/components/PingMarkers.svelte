@@ -63,18 +63,18 @@
 		<!-- halo ring pair at the exact hit point -->
 		<T.Mesh rotation.x={-Math.PI / 2} oncreate={track(ping.id, 'ringA')}>
 			<T.RingGeometry args={[0.42, 0.5, 40]} />
-			<T.MeshBasicMaterial color={colorOf(ping)} transparent forceSinglePass side={THREE.DoubleSide} depthTest={false} />
+			<T.MeshBasicMaterial color={colorOf(ping)} transparent side={THREE.DoubleSide} depthTest={false} />
 		</T.Mesh>
 		<T.Mesh rotation.x={-Math.PI / 2} oncreate={track(ping.id, 'ringB')}>
 			<T.RingGeometry args={[0.46, 0.5, 40]} />
-			<T.MeshBasicMaterial color={colorOf(ping)} transparent forceSinglePass side={THREE.DoubleSide} depthTest={false} />
+			<T.MeshBasicMaterial color={colorOf(ping)} transparent side={THREE.DoubleSide} depthTest={false} />
 		</T.Mesh>
 		<!-- additive glow disc -->
 		<T.Mesh rotation.x={-Math.PI / 2} position.y={0.01} oncreate={track(ping.id, 'glow')}>
 			<T.CircleGeometry args={[0.55, 40]} />
 			<T.MeshBasicMaterial
 				color={colorOf(ping)}
-				transparent forceSinglePass
+				transparent
 				blending={THREE.AdditiveBlending}
 				side={THREE.DoubleSide}
 				depthWrite={false}
@@ -90,7 +90,7 @@
 			<T.CylinderGeometry args={[0.06, 0.14, 2, 10, 1, true]} />
 			<T.MeshBasicMaterial
 				color={colorOf(ping)}
-				transparent forceSinglePass
+				transparent
 				blending={THREE.AdditiveBlending}
 				side={THREE.DoubleSide}
 				depthWrite={false}

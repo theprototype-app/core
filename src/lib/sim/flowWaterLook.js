@@ -248,7 +248,7 @@ function makeSpray(feet, each, edges, map) {
 	geometry.setAttribute('color', color);
 	geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 	geometry.setIndex(index);
-	const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map, color: '#faf9f6', vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+	const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map, color: '#faf9f6', vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
 	mesh.name = 'Flow spray (visual)';
 	mesh.userData.__fluidVisual = true;
 	mesh.frustumCulled = false; // its corners are written every frame
@@ -349,7 +349,9 @@ export function createFlowWater(record, opts = {}) {
 		scrolls.push({ map, period, along, pace, drift, skew });
 		return map;
 	};
-	const common = { vertexColors: true, transparent: true, side: THREE.DoubleSide, metalness: 0 };
+	// one pass: else three draws a see-through sheet twice, backs then fronts, and looks its program up again each time. That
+	// was more than half of what the water cost, for the same picture
+	const common = { vertexColors: true, transparent: true, side: THREE.DoubleSide, forceSinglePass: true, metalness: 0 };
 	let skyAt = -1;
 	// 1 = a brook of 5 m, 0 = 20 m and more: with a big river's waves a small one was a sheet of white sparks
 	const brook = Math.min(1, Math.max(0, (20 - spec.width) / 15));

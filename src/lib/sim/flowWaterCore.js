@@ -753,7 +753,7 @@ export function layerGrid(rows, spec, part, slow) {
 		const bend = atLip ? smoothstep(-edge * 0.3, 0, r.lip) * (1 - smoothstep(0, edge * 0.5, r.lip)) : 0;
 		for (let c = 0; c < n; c++) {
 			const k = i * n + c, x = across[c];
-			const gone = parts.length ? parted(parts, r.lip, x, spec.width) * (1 - smoothstep(edge * 0.8, edge * 1.9, r.lip)) : 0;
+			const gone = parts.length ? parted(parts, r.lip, x, spec.width) * (r.lip > 0 ? 0.45 : 1) : 0;
 			// water in the air spreads, more and more on its way down
 			const off = x * (half + spread * (0.12 + 0.7 * r.open) * r.fall) * wander(r.s, spec.width, x < 0 ? -1 : 1, r.wide, r.fall) * drawn(r, spec.width);
 			// a tongue shoots further out than the water beside it: from above the edge is no ruler line
@@ -804,7 +804,7 @@ export function layerGrid(rows, spec, part, slow) {
 				// riffles: broken water in patches over the shallow places, and the tails behind the stones
 				const riffle = 0.5 * smoothstep(0.66, 0.92, patchy(along * 0.8, 1.7)) * smoothstep(0.35, 0.7, patchy(x * 2.6 + along * 0.5, along * 0.3));
 				const soft = 1 - smoothstep(0.85, 1, Math.abs(x));
-				alpha = Math.max(alpha, Math.min(1, soft * flat * spec.foam * Math.max((0.45 + 0.55 * x * x) * riffle, 1.3 * wake(breaks, r.s, off, half))));
+				alpha = Math.max(alpha, Math.min(1, soft * flat * spec.foam * Math.max((0.45 + 0.55 * x * x) * riffle, 1.9 * wake(breaks, r.s, off, half))));
 			}
 			// the still water beside an edge has no ring of foam round it
 			if (layer === 'foam' && spec.width > 30 && r.lip < 0 && r.lip > -edge * 2 && r.s < edgeAt + 1 && edgeAt < spec.width) alpha *= 0.12;
@@ -909,7 +909,7 @@ function slit(r, x, width) {
 
 /** 0 = a dark gap, 1 = a white rope: metres wide each, none like its neighbour, they lean and part on the way down @param {WaterRow} r @param {number} x -1..1 @param {number} width */
 function rope(r, x, width) {
-	const k = Math.max(1.5, width * 0.075);
+	const k = Math.max(2.3, width * 0.075);
 	return smoothstep(0.3, 0.6, patchy(x * k + 0.13 * Math.sin(r.down * 0.055 + r.no * 2) + 0.05 * Math.sin(r.down * 0.17 + x * 9), 0.6 + r.no * 1.3 + r.down * 0.009));
 }
 
@@ -1084,7 +1084,7 @@ export function foamPixels(kind, w, h) {
 				// long threads that wind down the river and run together, torn here and there; a few patches of bubbles between them
 				const u = x + wx * 0.3, v = y + wy * 0.2;
 				const line = (/** @type {number} */ nx, /** @type {number} */ ny, /** @type {number} */ q) => 1 - Math.abs(fbm(u, v, nx, ny, 3, q) - 0.5) * 2;
-				const thread = Math.max(smoothstep(0.84, 0.97, line(11, 2, 31)), 0.8 * smoothstep(0.86, 0.98, line(19, 3, 37)));
+				const thread = Math.max(smoothstep(0.84, 0.97, line(10, 5, 31)), 0.8 * smoothstep(0.86, 0.98, line(17, 8, 37)));
 				const torn = smoothstep(0.3, 0.55, fbm(x, y, 41, 23, 3, 47)), island = smoothstep(0.38, 0.6, fbm(u, v, 5, 3, 3, 59));
 				const patch = smoothstep(0.56, 0.72, fbm(u, v, 13, 7, 4, 61)) * smoothstep(0.4, 0.6, fbm(x, y, 59, 37, 2, 67));
 				a = Math.min(1, (0.35 + 0.65 * island) * (thread * (0.06 + 0.94 * torn) + 0.6 * patch));

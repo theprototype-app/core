@@ -3,7 +3,7 @@
 // it belongs, a spray cloud at the foot. All of it without a browser.
 import { describe, it, expect } from 'vitest';
 import { normalizeFlowPath, flowLine, flowLineOf, flowSolverLine, MAX_FLOW_WIDTH } from '../../src/lib/sim/flowPathCore.js';
-import { meet, groundUnder, lieOn, bankStones, wetGrid, collars, standing, edgeSpray, waterRows, waterBreaks, layerGrid, sprayFeet, sprayPuff, lipStones, lipBoulders, foamPixels, ripplePixels, MAX_ROWS } from '../../src/lib/sim/flowWaterCore.js';
+import { inside, meet, groundUnder, lieOn, bankStones, wetGrid, collars, standing, edgeSpray, waterRows, waterBreaks, layerGrid, sprayFeet, sprayPuff, lipStones, lipBoulders, foamPixels, ripplePixels, MAX_ROWS } from '../../src/lib/sim/flowWaterCore.js';
 
 const valley = (extra = {}) =>
 	normalizeFlowPath({ look: 'natural', smooth: true, width: 30, speed: 3, points: [[0, 300, 0], [200, 298, 60], [400, 295, 0], [404, 290, 0], [410, 90, 0], [430, 88, 0], [900, 80, 200]], ...extra });
@@ -203,7 +203,8 @@ describe('the edge of a fall', () => {
 		expect(lipStones(0, 2)).toEqual([]);
 		const { g, n, i } = grid(23, 'sheet');
 		const row = Array.from({ length: n }, (_, c) => g.color[((i + 1) * n + c) * 4 + 3]);
-		const tongues = row.filter((a, c) => a > 0.08 && !(row[c - 1] > 0.08)).length;
+		// thinner behind a stone, not open to the rock: that was a row of brown holes under the edge
+		const full = 0.72 * Math.max(...row), tongues = row.filter((a, c) => a > full && !(row[c - 1] > full)).length;
 		expect(tongues >= 3 && tongues <= 5).toBe(true);
 	});
 	it('is no straight line: some water shoots further out', () => {
@@ -304,5 +305,29 @@ describe('a wide side fall runs into the river', () => {
 		expect(last.mouth).toBeGreaterThan(0.95);
 		expect(meet(spec, [{ rows: waterRows({ ...main, points: main.points.map((q) => [q[0] + 400, q[1], q[2]]) }), width: 24 }])).toBe(null);
 		expect(meet(spec, [])).toBe(null);
+	});
+});
+
+describe('one surface, and a fall that drops', () => {
+	const main = { look: 'natural', smooth: true, width: 20, foam: 0.6, opacity: 0.8, points: [[0, 2, 0], [0, 1, -200]] };
+	it('a stream lies on the river it runs into, never under it, and none of it is left on the far bank', () => {
+		const rows = waterRows(main), side = { look: 'natural', smooth: true, width: 8, foam: 0.6, opacity: 0.8, points: [[70, 4, -60], [40, 1, -70], [14, -3, -80]] };
+		const spec = meet(side, [{ rows, width: 20 }]), own = waterRows(spec), g = layerGrid(own, spec, 'foam');
+		let seen = 0;
+		for (const i of new Set(g.index)) {
+			if (g.color[i * 4 + 3] < 0.05 || i >= own.length * g.n) continue;
+			const [x, y, z] = g.position.slice(i * 3, i * 3 + 3), deep = inside({ rows, width: 20 }, x, z);
+			if (deep > 0.5) seen++, expect(y).toBeGreaterThan(2 + z / 200 - 0.01); // the river falls 1 m in 200
+			expect(x).toBeGreaterThan(-12);
+		}
+		expect(seen).toBeGreaterThan(20);
+	});
+	it('a high fall goes straight down to its foot, also where the path bends out', () => {
+		const far = (/** @type {number} */ high) => {
+			const rows = waterRows({ ...main, points: [[0, high, 0], [0, high, -20], [0, high * 0.5, -24], [0, high * 0.1, -26], [0, 0, -34], [0, 0, -80]] });
+			const end = rows.filter((r) => r.fall > 0.3).at(-1), before = rows.filter((r) => r.fall > 0.3 && r.p[1] > high * 0.2).at(-1);
+			return Math.abs(end.p[2] - before.p[2]);
+		};
+		expect(far(100)).toBeLessThan(3);
 	});
 });

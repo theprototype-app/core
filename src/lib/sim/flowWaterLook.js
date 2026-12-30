@@ -124,7 +124,7 @@ function wetOf(rows, spec) {
 	geometry.setAttribute('color', new THREE.BufferAttribute(g.color, 4));
 	geometry.setIndex(g.index);
 	geometry.computeVertexNormals();
-	const mesh = new THREE.Mesh(geometry, new THREE.MeshPhysicalMaterial({ color: '#17120d', roughness: 0.8, specularIntensity: 0.12, metalness: 0, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+	const mesh = new THREE.Mesh(geometry, new THREE.MeshPhysicalMaterial({ color: '#17120d', roughness: 0.8, specularIntensity: 0.12, metalness: 0, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
 	return visual(mesh, 'wet', 7);
 }
 
@@ -391,7 +391,7 @@ export function createFlowWater(record, opts = {}) {
 	}
 	// a little light of its own: a real fall is lit through, never black on the shadow side
 	/** @param {number} n @param {any} map @param {any} alphaMap */
-	const strands = (n, map, alphaMap, glow = 0.3) => new THREE.MeshStandardMaterial({ ...over(n), color: '#f6f8fa', roughness: 0.95, map, alphaMap, emissive: '#dfeaf2', emissiveMap: map, emissiveIntensity: glow });
+	const strands = (n, map, alphaMap, glow = 0.3) => new THREE.MeshStandardMaterial({ ...over(n), color: '#eef4ff', roughness: 0.95, map, alphaMap, emissive: '#cfe2ff', emissiveMap: map, emissiveIntensity: glow });
 	add('falls', 'falls', strands(3, running(pics.falls, 'falls'), opts.light ? running(pics.tone, 'falls', 0.6, 0.7, 0.8, 0.017) : running(pics.rip, 'falls', 0.6, 0.7, 0.84, 0.017)), 10);
 	// two pictures of one thing run together: the clumps and their light and shade
 	const raised = (/** @type {any} */ material, /** @type {any} */ relief, /** @type {'veil'|'boil'} */ layer) => {

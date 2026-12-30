@@ -86,6 +86,9 @@ export function waterRows(spec) {
 		const deep = r.left > river.width * 4 ? -99 : inside(river, r.p[0], r.p[2]);
 		r.mouth = smoothstep(-spec.width * r.wide * 0.8, 1, deep);
 		r.wide *= 1 + 0.45 * smoothstep(-spec.width * r.wide * 0.7, 0, deep) + 0.5 * smoothstep(0, river.width * 0.3, deep);
+		// never broader than the river it is in: the rest lay on the banks as puddles
+		const most = (river.width * 0.8) / spec.width;
+		if (r.wide > most) r.wide += (most - r.wide) * smoothstep(-1, 4, deep);
 	}
 	return rows;
 }
@@ -277,8 +280,9 @@ export function lieOn(rows, width, topAt) {
 	});
 	// a stream ends at the level of the river it runs into
 	const last = rows.length - 1;
+	// (over the land up to the bank itself: let down earlier, a wide one sank into the grass 8 m before the river)
 	// (from the bank on it lies on that river's water: the ground there must not lift it, nor all of it above)
-	for (let i = last; i >= 0 && (rows[i].left < 7 || rows[i].mouth > 0); i--) level[i] = rows[i].p[1] + (level[i] - rows[i].p[1]) * smoothstep(0, 7, rows[i].left) * (1 - smoothstep(0.2, 0.9, rows[i].mouth));
+	for (let i = last; i >= 0 && (rows[i].left < 7 || rows[i].mouth > 0); i--) level[i] = rows[i].p[1] + (level[i] - rows[i].p[1]) * smoothstep(0, 7, rows[i].left) * (1 - smoothstep(0.8, 1, rows[i].mouth));
 	// never uphill, from the end back to the foot of the fall above
 	for (let i = last - 1; i >= 0; i--) if (lies(rows[i]) && lies(rows[i + 1])) level[i] = Math.max(level[i], level[i + 1]);
 	// no steps: the mean of its neighbours, a few times (it stays downhill), never lower than the ground needs
@@ -669,6 +673,7 @@ export function layerGrid(rows, spec, part, slow) {
 	// a fall that begins at its edge is full there: water does not come out of dry grass
 	const edgeAt = rows.find((r) => r.lip >= 0 && r.lip !== Infinity)?.s ?? Infinity, begin = Math.min(spec.width * 0.7, Math.max(2, edgeAt * 0.5));
 	// the pool of a wide fall that another river runs through: it is lost in that river, its own end lay on the bank as a puddle
+	const inAt = rows.find((r) => r.mouth >= 0.999)?.s ?? Infinity; // where a stream has crossed the bank
 	let foot = rows.length - 1;
 	while (/** @type {any} */ (spec).drowned && foot > 0 && rows[foot].fall <= 0.3) foot--;
 	const tail = /** @type {any} */ (spec).drowned && foot > 0 ? rows[foot].left : 0;
@@ -736,7 +741,7 @@ export function layerGrid(rows, spec, part, slow) {
 			// where it comes into a river it lies on that river's water: its own water ends at the bank, its foam goes on and thins out
 			if (meets && r.mouth > 0 && r.left < meets.width * 4) {
 				const deep = inside(meets, position[k * 3], position[k * 3 + 2]);
-				alpha *= 1 - smoothstep(0.55, 0.95, r.mouth) * (1 - smoothstep(-1.6, 0.2, deep)); // once in the river it does not climb the bank again
+				alpha *= 1 - smoothstep(2, 2 + Math.min(spec.width, NARROW), r.s - inAt) * (1 - smoothstep(-1.6, 0.2, deep)); // well inside the river it does not climb the bank again
 				if (layer === 'body') alpha *= 1 - smoothstep(-0.5, Math.max(4, meets.width * 0.5), deep); // slowly: a short fade was one dark line along the bank
 				else alpha *= 1 - (1 - 0.8 * patchy(x * 2.1 + r.s * 0.17, r.s * 0.29)) * smoothstep(0, meets.width * 0.5, deep) - 0.6 * smoothstep(0.45, 1, Math.abs(x)) * smoothstep(-1, 3, deep);
 			}

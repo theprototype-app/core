@@ -56,7 +56,7 @@ describe('the water', () => {
 	it('speeds up in the fall, slows down after it, and time always goes on', () => {
 		expect(rows[0].speed).toBeCloseTo(3, 5);
 		expect(fallRow.speed).toBeGreaterThan(25);
-		expect(fallRow.speed).toBeLessThan(45);
+		expect(fallRow.speed).toBeLessThan(60); // a fall gains speed all the way down
 		expect(rows.at(-1).speed).toBeLessThan(8);
 		for (let i = 1; i < rows.length; i++) expect(rows[i].time).toBeGreaterThan(rows[i - 1].time);
 		expect(rows.length).toBeLessThanOrEqual(MAX_ROWS + 1);
@@ -291,7 +291,8 @@ describe('a wide side fall runs into the river', () => {
 		const on = rows.filter((r) => r.p[0] > 94 && r.p[0] < 126);
 		expect(on.length).toBeGreaterThan(2);
 		for (const r of on) expect(r.p[1]).toBeGreaterThan(ground.topAt(r.p[0], r.p[2]));
-		for (let i = 1; i < rows.length; i++) expect(rows[i].p[1]).toBeLessThanOrEqual(rows[i - 1].p[1] + 0.02);
+		// the last row of a fall is a metre under its pool: the pool above it is no climb
+		for (let i = 1; i < rows.length; i++) if (!(rows[i - 1].fall === 1 && rows[i].fall < 0.3)) expect(rows[i].p[1]).toBeLessThanOrEqual(rows[i - 1].p[1] + 0.02);
 		expect(rows[rows.length - 1].p[1]).toBeCloseTo(end, 5);
 	});
 	it('ends beside another river: runs on into it, at its level; far from any river it ends by itself', () => {

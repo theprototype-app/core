@@ -486,7 +486,15 @@ export function createFlowWater(record, opts = {}) {
 					for (let n = 0; !now.done && n < 900; n++) yield 'wait';
 					o.updateWorldMatrix(true, false);
 					toRiver(o);
-					if (now.rows.length === own.length) own.forEach((r, i) => ((r.p = v.fromArray(now.rows[i].p).applyMatrix4(to).toArray()), (r.over = now.rows[i].over)));
+					// (by its place along the river: a ledge has more rows there)
+					let j = 0;
+					for (const r of own) {
+						while (j + 1 < now.rows.length && Math.abs(now.rows[j + 1].s - r.s) <= Math.abs(now.rows[j].s - r.s)) j++;
+						const q = now.rows[j];
+						r.p = v.fromArray(q.p).applyMatrix4(to).toArray();
+						r.over = q.over;
+						r.shore = q.shore;
+					}
 				}
 				others.push({ rows: own, width: s.width });
 			}

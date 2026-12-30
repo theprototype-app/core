@@ -152,6 +152,28 @@ describe('createFlowWater', () => {
 		expect(lowest()).toBeGreaterThan(0.6);
 		w.dispose();
 	});
+	it('a stream comes in ON the river, also when that one was lifted onto its ground and is made later', () => {
+		const scene = new THREE.Scene(), add = (flow) => {
+			const o = new THREE.Mesh(new THREE.BufferGeometry()), w = createFlowWater(flow);
+			o.userData.flowPath = flow;
+			scene.add(o, w.group);
+			return w;
+		};
+		const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 200).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial());
+		ground.position.set(0, 1.5, -80); // 1.5 m over the path of the river
+		scene.add(ground);
+		const stream = add({ look: 'natural', smooth: true, width: 6, foam: 0.6, points: [[60, 4, -60], [35, 3, -70], [16, 1.7, -78]] });
+		const main = add({ look: 'natural', width: 20, foam: 0.6, points: [[0, 0, 0], [0, -0.5, -160]] });
+		scene.updateMatrixWorld(true);
+		for (let i = 0; i < 400 && !(stream.group.userData.settled && main.group.userData.settled); i++) for (const w of [stream, main]) w.tick(i / 60);
+		expect(stream.group.userData.settled && main.group.userData.settled).toBe(true);
+		const p = stream.group.children.find((c) => c.name === 'Flow foam (visual)').geometry.getAttribute('position');
+		let low = Infinity;
+		for (let i = 0; i < p.count; i++) if (Math.abs(p.getX(i)) < 7) low = Math.min(low, p.getY(i));
+		expect(low).toBeGreaterThan(1.5); // aimed at the path it was at 0, under the river
+		expect(low).toBeLessThan(3);
+		for (const w of [stream, main]) w.dispose();
+	});
 	it('dispose leaves no material, texture or geometry behind', () => {
 		const w = createFlowWater(river);
 		let gone = 0;

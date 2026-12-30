@@ -10,7 +10,7 @@ import { SKEW, waterRows, layerGrid, wetGrid, bankStones, collars, standing, gro
 // the Cinematic view converts them by itself, and Windows has no new program to compile.
 // LOCAL, never saved: it hangs next to the content like the simple surface.
 
-/** @type {{ripple: any, foam: any, falls: any, lumps: any, relief: any, boil: any, boiled: any, puff: any, tone: any, mask: any} | null} */
+/** @type {{ripple: any, foam: any, falls: any, lumps: any, relief: any, boil: any, boiled: any, puff: any, tone: any, rip: any, mask: any} | null} */
 let pictures = null;
 
 /** @param {Uint8Array} data @param {number} size @param {boolean} colour */
@@ -311,13 +311,13 @@ function beside(p, a, b) {
 /** the one river that looks at the scene right now: thirteen at once would be thirteen times the work in a frame @type {any} */
 let looking = null;
 
+/** the rows each river has now, and whether it has come to rest on its ground: a stream that runs into it needs its real height @type {WeakMap<object, {rows: any[], done: boolean}>} */
+const live = new WeakMap();
+
 /**
  * The look of one river. `group` hangs in the scene; the caller keeps its matrix on the path.
  * @param {any} record @param {{light?: boolean}} [opts] light = a phone or headset
  */
-/** the rows each river has now, and whether it has come to rest on its ground: a stream that runs into it needs its real height @type {WeakMap<object, {rows: any[], done: boolean}>} */
-const live = new WeakMap();
-
 export function createFlowWater(record, opts = {}) {
 	/** @type {any} */
 	let spec = { ...normalizeFlowPath(record), light: !!opts.light };

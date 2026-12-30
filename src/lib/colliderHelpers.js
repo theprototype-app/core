@@ -183,6 +183,7 @@ function syncGround() {
 		new THREE.MeshBasicMaterial({
 			color: COLLIDER_COLOR,
 			transparent: true,
+			forceSinglePass: true,
 			opacity: 0.08,
 			side: THREE.DoubleSide,
 			// depthWrite stays TRUE (the documented postprocessing trap): the AO and

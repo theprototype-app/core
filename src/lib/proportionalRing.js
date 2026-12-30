@@ -43,6 +43,7 @@ function ensureRing(scene) {
 		new THREE.MeshBasicMaterial({
 			color: 0x5fd0ff,
 			transparent: true,
+			forceSinglePass: true,
 			opacity: 0.6,
 			depthTest: false,
 			side: THREE.DoubleSide // visible from either side of the surface, like the sculpt cursor

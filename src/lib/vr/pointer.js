@@ -90,6 +90,7 @@ function ensureRayLines() {
 			new THREE.MeshBasicMaterial({
 				color: RAY_HOVER,
 				transparent: true,
+				forceSinglePass: true,
 				opacity: 0.9,
 				depthWrite: false,
 				side: THREE.DoubleSide
@@ -101,7 +102,7 @@ function ensureRayLines() {
 		// point itself empty, which is where a small button is
 		const dot = new THREE.Mesh(
 			new THREE.CircleGeometry(0.0075, 16),
-			new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide })
+			new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, forceSinglePass: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide })
 		);
 		dot.name = 'vr-ray-dot';
 		dot.position.z = 0.0005;

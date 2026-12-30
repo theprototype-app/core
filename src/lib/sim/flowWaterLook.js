@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { normalizeFlowPath } from './flowPathCore.js';
 import { mistLight, readAirLight } from '../air/airCore.js';
-import { SKEW, waterRows, layerGrid, wetGrid, bankStones, collars, standing, groundUnder, lieOn, meet, driftPixels, edgeSpray, sprayFeet, sprayPuff, foamPixels, reliefPixels, ripplePixels, lipBoulders, rnd, TILE_TIME } from './flowWaterCore.js';
+import { SKEW, waterRows, layerGrid, wetGrid, bankStones, collars, standing, groundUnder, lieOn, meet, inside, behind, driftPixels, edgeSpray, sprayFeet, sprayPuff, foamPixels, reliefPixels, ripplePixels, lipBoulders, rnd, TILE_TIME } from './flowWaterCore.js';
 
 // The natural look of a Flow path (LAZY: flowPaths.js loads it when a river with look "natural" is
 // on screen). Layers over the path (the water, lace of foam, strands and a veil in the falls) and a spray
@@ -63,6 +63,7 @@ const shared = () => {
 		boiled: picture(reliefPixels(boil, 256, 1.8), 256, false),
 		puff: picture(puffPixels(256), 256, true),
 		tone: picture(driftPixels('tone', 128), 128, false),
+		rip: picture(driftPixels('rip', 128), 128, false),
 		mask: picture(driftPixels('mask', 128), 128, false)
 	});
 };
@@ -314,11 +315,15 @@ let looking = null;
  * The look of one river. `group` hangs in the scene; the caller keeps its matrix on the path.
  * @param {any} record @param {{light?: boolean}} [opts] light = a phone or headset
  */
+/** the rows each river has now, and whether it has come to rest on its ground: a stream that runs into it needs its real height @type {WeakMap<object, {rows: any[], done: boolean}>} */
+const live = new WeakMap();
+
 export function createFlowWater(record, opts = {}) {
 	/** @type {any} */
 	let spec = { ...normalizeFlowPath(record), light: !!opts.light };
 	const pics = shared();
-	const rows = waterRows(spec);
+	const rows = waterRows(spec), mine = { rows, done: spec.width < 3 };
+	live.set(record, mine);
 	const group = new THREE.Group();
 	group.name = 'Flow water (visual)';
 	group.matrixAutoUpdate = false;
@@ -371,10 +376,10 @@ export function createFlowWater(record, opts = {}) {
 	sheet.envMapIntensity = 0.4; // clear green water bends over the edge, it does not mirror the pale sky
 	add('sheet', 'sheet', sheet, 8);
 	const over = (/** @type {number} */ n) => ({ ...common, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -n, polygonOffsetUnits: -n });
-	// foam under a second picture that moves a little slower and to the side: pieces of it turn, open and dissolve on their way
+	// foam under a second picture that moves a little slower and to the side: pieces of it open and close on their way, but a thread is followed for many metres (at 0.78 of the pace each was gone within a second and seemed to blink in its place)
 	const foamOf = () => {
 		const map = running(pics.foam, 'foam');
-		return new THREE.MeshStandardMaterial({ ...over(2), color: '#fff4e4', roughness: 1, map, alphaMap: running(pics.mask, 'foam', 0.55, 0.9, 0.78, 0.013), emissive: '#ffeed8', emissiveMap: map, emissiveIntensity: 0.2 });
+		return new THREE.MeshStandardMaterial({ ...over(2), color: '#fff4e4', roughness: 1, map, alphaMap: running(pics.mask, 'foam', 0.55, 0.9, 0.95, 0.004), emissive: '#ffeed8', emissiveMap: map, emissiveIntensity: 0.2 });
 	};
 	const white = foamOf();
 	add('foam', 'foam', white, 9, banks ? false : undefined);
@@ -385,7 +390,7 @@ export function createFlowWater(record, opts = {}) {
 	// a little light of its own: a real fall is lit through, never black on the shadow side
 	/** @param {number} n @param {any} map @param {any} alphaMap */
 	const strands = (n, map, alphaMap, glow = 0.2) => new THREE.MeshStandardMaterial({ ...over(n), color: '#e6e8ea', roughness: 0.95, map, alphaMap, emissive: '#dfeaf2', emissiveMap: map, emissiveIntensity: glow });
-	add('falls', 'falls', strands(3, running(pics.falls, 'falls'), running(pics.tone, 'falls', 0.6, 0.7, 0.8, 0.017)), 10);
+	add('falls', 'falls', strands(3, running(pics.falls, 'falls'), opts.light ? running(pics.tone, 'falls', 0.6, 0.7, 0.8, 0.017) : running(pics.rip, 'falls', 0.6, 0.7, 0.84, 0.017)), 10);
 	// two pictures of one thing run together: the clumps and their light and shade
 	const raised = (/** @type {any} */ material, /** @type {any} */ relief, /** @type {'veil'|'boil'} */ layer) => {
 		material.normalMap = running(relief, layer);
@@ -393,7 +398,7 @@ export function createFlowWater(record, opts = {}) {
 		return material;
 	};
 	// a phone draws neither: there the strands and the sheet stay whole to the foot (spec.light)
-	if (!opts.light) add('veil', 'veil', raised(strands(4, running(pics.lumps, 'veil'), running(pics.tone, 'veil', 0.7, 0.5, 0.86, 0.019), 0.24), pics.relief, 'veil'), 10);
+	if (!opts.light) add('veil', 'veil', raised(strands(4, running(pics.lumps, 'veil'), running(pics.rip, 'veil', 0.7, 0.5, 0.8, 0.019), 0.24), pics.relief, 'veil'), 10);
 	if (!opts.light) add('boil', 'boil', raised(strands(3, running(pics.boil, 'boil'), running(pics.mask, 'boil', 0.4, 0.45, 0.7, 0.023), 0.18), pics.boiled, 'boil'), 9);
 
 	/** what is drawn of it now, made again when the ground under the river is known @type {any[]} */
@@ -440,7 +445,7 @@ export function createFlowWater(record, opts = {}) {
 	};
 	for (const _ of build());
 
-	/** the scene round the river, looked at once, in small pieces: the water lies on the ground, a rock in it has a waterline too @type {Generator<void, void> | null} */
+	/** the scene round the river, looked at once, in small pieces: the water lies on the ground, a rock in it has a waterline too @type {Generator<string | void, void> | null} */
 	let search = spec.width >= 3 ? lookFor() : null;
 	function* lookFor() {
 		const v = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), ball = new THREE.Sphere(), to = new THREE.Matrix4(), back = new THREE.Matrix4();
@@ -472,7 +477,17 @@ export function createFlowWater(record, opts = {}) {
 			toRiver(o);
 			const s = normalizeFlowPath(o.userData.flowPath);
 			s.points = s.points.map((/** @type {number[]} */ p) => v.fromArray(p).applyMatrix4(to).toArray());
-			if (s.points.some((/** @type {number[]} */ p, /** @type {number} */ i) => i && beside(end, s.points[i - 1], p) < s.width + spec.width * 1.6 + 8)) others.push({ rows: waterRows(s), width: s.width });
+			if (s.points.some((/** @type {number[]} */ p, /** @type {number} */ i) => i && beside(end, s.points[i - 1], p) < s.width + spec.width * 1.6 + 8)) {
+				const own = waterRows(s), now = live.get(o.userData.flowPath);
+				// it may lie higher than its path, on its ground: aimed at the path, the stream ran in under it and ended in a dark line
+				if (now && meet(spec, [{ rows: own, width: s.width }])) {
+					for (let n = 0; !now.done && n < 900; n++) yield 'wait';
+					o.updateWorldMatrix(true, false);
+					toRiver(o);
+					if (now.rows.length === own.length) own.forEach((r, i) => (r.p = v.fromArray(now.rows[i].p).applyMatrix4(to).toArray()));
+				}
+				others.push({ rows: own, width: s.width });
+			}
 			yield;
 		}
 		// 0b. does another one run into this? there its waterline opens
@@ -490,8 +505,19 @@ export function createFlowWater(record, opts = {}) {
 			if (m) joins.push({ ...m.joins, half: (s.width / 2) * Math.min(1, s.width > 30 ? Math.max(0.24, 9 / s.width) : 1) * 1.45 });
 			yield;
 		}
+		let hidden = false;
+		for (const o of rivers) {
+			const s = normalizeFlowPath(o.userData.flowPath);
+			if (!o.parent || s.width < spec.width * 1.5) continue;
+			o.updateWorldMatrix(true, false);
+			toRiver(o);
+			s.points = s.points.map((/** @type {number[]} */ p) => v.fromArray(p).applyMatrix4(to).toArray());
+			hidden = behind(rows, { rows: waterRows(s), width: s.width }) || hidden;
+			yield;
+		}
 		if (joins.length) spec = /** @type {any} */ ({ ...spec, joined: joins });
-		const joined = meet(spec, others);
+		const joined = meet(spec, others), drowned = !joined && spec.width > 30 && others.some((o) => inside(o, end[0], end[2]) > 0);
+		if (drowned) spec = /** @type {any} */ ({ ...spec, drowned });
 		if (joined) {
 			// it is drawn over that river and hides nothing of it: its faded end cut blocks out of the water below
 			water.depthWrite = false;
@@ -518,7 +544,7 @@ export function createFlowWater(record, opts = {}) {
 			}
 			yield;
 		}
-		if (lieOn(rows, spec.width, ground.topAt) || joined || joins.length) yield* build();
+		if (lieOn(rows, spec.width, ground.topAt) || joined || drowned || hidden || joins.length) yield* build();
 		if (!(spec.foam > 0) || spec.width < 5) return;
 		yield;
 		// 2. what stands in the water
@@ -574,11 +600,16 @@ export function createFlowWater(record, opts = {}) {
 			if (search && group.parent && ++ticks > 60 && (!looking || looking === group)) {
 				looking = group;
 				const until = performance.now() + 2;
-				do if (search.next().done) {
-					search = looking = null;
-					group.userData.settled = true;
-				}
-				while (search && performance.now() < until);
+				do {
+					const step = search.next();
+					if (step.done) {
+						search = looking = null;
+						group.userData.settled = mine.done = true;
+					} else if (step.value) {
+						looking = null; // the river it runs into goes first
+						break;
+					}
+				} while (search && performance.now() < until);
 			}
 			// v runs against the way of the water, so the picture moves down the river; only the part under
 			// one picture is kept: a big number would lose its fine steps on a phone

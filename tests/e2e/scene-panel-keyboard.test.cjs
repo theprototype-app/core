@@ -5,6 +5,7 @@
 //      aria-expanded), every stop wears the focus ring (a typing field on its well), the stops go in VISUAL order,
 //      a pill row is ONE stop (roving tabindex), and every control in the panel is reached by Tab or by the
 //      arrows of its row
+//      With every section closed again, each one costs ONE stop: its header (no (i) link, no ⋯, no rows)
 //   3. one value of each control kind in Configure Scene: header (Enter / Space), pill row (arrows + Enter),
 //      range (arrow), number box (type + Enter; type + Escape = no commit), colour (hex field + Enter),
 //      segmented (arrows), switch (Space), menu select (Enter, arrow, Enter), native select (type-ahead),
@@ -188,6 +189,37 @@ async function judge(page, name, w) {
 	console.log(`  [${name}] control kinds Tab reached: ${[...kinds].sort().join(', ')}`);
 }
 
+/** every section closed: Tab from the filter field meets ONE stop a section. Leaves the outer sections open again.
+ * @param {any} page @param {string} name */
+async function closedSections(page, name) {
+	const heads = (/** @type {string} */ want) =>
+		page.evaluate(([sel, w]) => {
+			// the inner ones first: closing an outer section takes them out of the page
+			const list = /** @type {HTMLElement[]} */ ([...document.querySelectorAll(`${sel} button.sec-panel-head[aria-expanded="${w}"]`)]).reverse();
+			for (const b of list) b.click();
+			return list.length;
+		}, [PANEL, want]);
+	const helpOpen = await page.evaluate((sel) => [...document.querySelectorAll(`${sel} a[data-section-help]`)].map((e) => /** @type {HTMLElement} */ (e).tabIndex), PANEL);
+	h.check(helpOpen.length > 0 && helpOpen.every((t) => t === 0), `${name}: an open section's (i) link is a Tab stop (${helpOpen.filter((t) => t === 0).length} of ${helpOpen.length})`);
+	await heads('true');
+	await page.waitForTimeout(500);
+	const sections = await page.evaluate((sel) => document.querySelectorAll(`${sel} button.sec-panel-head[aria-expanded="false"]`).length, PANEL);
+	await toSearch(page);
+	const inSections = [];
+	let total = 0;
+	let a = await active(page);
+	for (let i = 0; i < 300 && a.in; i++) {
+		total++;
+		if (a.sec) inSections.push(`${a.sec}/${a.header ? 'header' : a.lbl.slice(0, 20)}`);
+		await press(page, 'Tab', 1, 45);
+		a = await active(page);
+	}
+	console.log(`  [${name}] all closed: ${sections} sections, ${total} stops`);
+	h.check(sections >= 10 && inSections.length === sections, `${name}: a closed section is ONE Tab stop (${inSections.length} stops for ${sections} sections${inSections.length > sections ? ': ' + inSections.filter((s) => !s.endsWith('/header')).slice(0, 6).join(', ') : ''})`);
+	await heads('false');
+	await page.waitForTimeout(1200);
+}
+
 /** the panel's first stop, its filter field (where a section of this suite starts its keyboard path) */
 const toSearch = (page) => page.evaluate((sel) => /** @type {HTMLElement | null} */ (document.querySelector(`${sel} #inspector-search`))?.focus(), PANEL);
 /** keyboard: Tab down from the panel's first stop to the first stop `want` matches */
@@ -266,6 +298,7 @@ h.run(async () => {
 	// ---- 2. the full walk
 	const wScene = await walk(page, 'Configure Scene');
 	await judge(page, 'Configure Scene', wScene);
+	await closedSections(page, 'Configure Scene');
 	h.check(wScene.opened >= 10, `the walk opened the closed sections by keys (${wScene.opened})`);
 
 	// ---- 3. one value of each kind

@@ -402,6 +402,11 @@ describe('one surface, and a fall that drops', () => {
 		for (const r of near) expect(r.p[1]).toBeGreaterThan(100.4);
 		// and it goes out under the wide one, slowly: a second edge in the water was a dark line before the lip
 		expect(near.at(-1).lost).toBeGreaterThan(0.9);
-		expect(near.some((r) => r.lost > 0.1 && r.lost < 0.9)).toBe(true);
+		const later = waterRows({ ...main, width: 20, points: path }), short = waterRows({ ...main, width: 80, points: [[0, 100.6, -170], ...path.slice(1).map(([x, y, z]) => [x, y + 0.6, z])] });
+		behind(later, { rows: short, width: 80 });
+		const under = later.filter((r) => r.covered).map((r) => r.lost);
+		expect(under[0]).toBeLessThan(0.1); // not before the wide one is there: the bed showed between them
+		expect(under.some((v) => v > 0.1 && v < 0.9)).toBe(true);
+		expect(under.at(-1)).toBeGreaterThan(0.9);
 	});
 });

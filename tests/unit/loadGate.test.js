@@ -1,6 +1,7 @@
 // A fault inside the loading screen's count must END it: nobody catches a throw in a timer, so
 // without this the play page's full screen (or the editor's line) would stay for ever.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 
 vi.mock('../../src/lib/sceneLoader', async () => ({ sceneLoad: (await import('svelte/store')).writable(null) }));
 vi.mock('../../src/stores/appStore', async () => {
@@ -122,5 +123,36 @@ describe('a fault in the loading count', () => {
 		sceneLoad.set({ ...JOB, done: 2 });
 		await run(1000);
 		expect(seen.view).not.toBe(null);
+	});
+});
+
+describe('a play link that only joins a session', () => {
+	it('the screen ends before the join; what the host sends after it is counted again, and goes by itself', async () => {
+		source.broken = false;
+		const { hold, gate, sceneLoad, seen } = await page();
+		sceneLoad.set(null);
+		const { loading, loadingcount } = /** @type {any} */ (await import('../../src/stores/appStore'));
+		hold.holdLoad();
+		gate.startLoadGate({ hold: true });
+		await run(300);
+		hold.releaseLoad(); // nothing to load of its own: the screen lets go (loadScreen.js)
+		await run(500);
+		expect(seen.view).toBe(null);
+		loading.set(['a', 'b', 'c']);
+		loadingcount.set(3);
+		await run(200);
+		expect(seen.view.line).toBe('Loading objects 0 of 3');
+		loading.set(['c']);
+		await run(200);
+		expect(seen.view.line).toBe('Loading objects 2 of 3');
+		expect(seen.held).toBe(false); // a line, never the full screen again: the player may be playing
+		loading.set([]);
+		await run(5000);
+		expect(seen.view).toBe(null);
+	});
+
+	it('the play page draws that line, for a joined player only and never over the screen or a scene file', () => {
+		const src = readFileSync(new URL('../../src/PlayApp.svelte', import.meta.url), 'utf8');
+		expect(src).toMatch(/<Lazy load=\{loadSceneLoadBar\} when=\{!\$loadHeld && !\$sceneLoad && \(!!\$sessionHost \|\| \$waitingForApproval\.length > 0\)\} \/>/);
 	});
 });

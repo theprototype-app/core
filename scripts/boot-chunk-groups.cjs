@@ -66,13 +66,13 @@ const PROTECTED_ROUTE = /[\\/]routes[\\/]play[\\/]\+page\.svelte$/;
 /**
  * mac-export-file-diet — THE EDITOR BOOT MODULES A PLAYER LEGITIMATELY FETCHES on the protected page, by path: the
  * modules behind e2e play-entry's RUNTIME_PRIMES chunk names (addObjects, waterActions, vrSleeve, vrSleeveMath,
- * catalog, hdriPrefs). Every OTHER module that boots on another page but not on this one is an editor (or kit)
+ * catalog, hdriPrefs, and the loading screen's count, loadGate + loadProgress). Every OTHER module that boots on another page but not on this one is an editor (or kit)
  * surface: /play fetching it is already play-entry's red, so a lazy load that only code past such a module can
  * start is not a player's (playerTrig in classifyBootModules). One list for both (PLAYER_PRIME_MODULES below, which
  * play-entry imports): a prime missing would only make the rule stricter for nothing (the walk stops at it), and a
  * real player fetch missing from it is play-entry's red.
  */
-const PLAYER_PRIME_MODULES = Object.freeze(['addObjects', 'water/waterActions', 'vrSleeve', 'vrSleeveMath', 'hdri/catalog', 'hdri/hdriPrefs']);
+const PLAYER_PRIME_MODULES = Object.freeze(['addObjects', 'water/waterActions', 'vrSleeve', 'vrSleeveMath', 'hdri/catalog', 'hdri/hdriPrefs', 'play/loadGate', 'play/loadProgress']);
 /** export-primes-check: the ONE list. PLAYER_PRIMES (paths) and e2e play-entry's RUNTIME_PRIMES (chunk names, via
  * runtimePrimesPattern) are both built from PLAYER_PRIME_MODULES; tests/unit/bootChunkGroups.test.js is red when
  * play-entry stops deriving its list from here or either pattern names anything else. A new editor module a player

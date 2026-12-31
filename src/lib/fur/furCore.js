@@ -93,9 +93,9 @@ export function layersSeen(dots, pixels, most, had) {
 export const FUR_START = Object.freeze({ pc: 'mid', pcSmall: 'light', phone: 'low', phoneSimple: 'simple', quest: 'off' });
 const ORDER = /** @type {const} */ (['off', 'simple', 'low', 'light', 'mid', 'high']);
 
-/** A computer's built-in chip, by the renderer's own name: a Steam Deck (Van Gogh), Intel HD, UHD and Iris, AMD "Radeon Graphics", "Radeon Vega 8 Graphics", "Radeon 890M Graphics". Not Intel Arc, not a
- * Radeon RX or Pro, not Apple: those, and a name nobody knows, are no small ones. @param {string} gpu */
-const builtIn = (gpu) => /van ?gogh|intel.*\b(u?hd graphics|iris)/i.test(gpu) || (/radeon *(\(tm\))? *(vega \d+ |\d{3}m )?graphics/i.test(gpu) && !/\b(rx|pro)\b/i.test(gpu));
+/** A computer's built-in chip, by the renderer's own name: a Steam Deck (Van Gogh), Intel HD, UHD, Iris and those without a number ("Intel(R) Graphics", "Arc(TM) Graphics"), AMD "Radeon Graphics", "Radeon Vega 8 Graphics", "Radeon 890M Graphics". Not an Intel Arc card
+ * (A770, B580), not a Radeon RX or Pro, not Apple: those, and a name nobody knows, are no small ones. @param {string} gpu */
+const builtIn = (gpu) => /van ?gogh|intel.*\b(u?hd graphics|iris)|intel *(\(r\))? *(arc *(\(tm\))? *)?graphics/i.test(gpu) || (/radeon *(\(tm\))? *(vega \d+ |\d{3}m )?graphics/i.test(gpu) && !/\b(rx|pro)\b/i.test(gpu));
 
 /** The level a device starts on. `gpu` = the renderer's own name; a phone nobody measured is a simple one.
  * @param {'pc' | 'phone' | 'quest'} tier @param {string} gpu @returns {keyof typeof FUR_LEVELS} */

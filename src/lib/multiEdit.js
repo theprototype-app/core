@@ -4,8 +4,10 @@ import { peers, showToast } from '../stores/appStore';
 import { recordEntry, sameJson } from './history';
 import { registerHistoryKind, registerHistoryMerge } from './historyKinds';
 import { lightElement, setShadowMapSize } from './lightParams';
+import { switchShadow } from './render/lightSet.js';
 import { setBaseVisible } from './flowRuntime';
 import { refusePart } from './objectPermissions';
+import { ownSoftness, setOwnSoftness } from './lightParams';
 
 // 37 R1 — MULTI-SELECT v2: the Inspector writes that had NO undo before.
 //
@@ -51,7 +53,8 @@ export function setObjectFlag(object, parameter, value, opts = {}) {
 
 /** @param {any} object @param {string} parameter @param {any} value */
 function writeFlag(object, parameter, value) {
-	object[parameter] = value;
+	if (parameter === 'castShadow' && object.isLight) switchShadow(object, value);
+	else object[parameter] = value;
 	// 107b-props: an object a flow effect drives keeps a hand-set visibility (its base is restored every tick)
 	if (parameter === 'visible') {
 		setBaseVisible(object.uuid, value);
@@ -105,7 +108,7 @@ export function lightStateOf(light) {
 	if (light.shadow)
 		state.shadow = {
 			bias: light.shadow.bias,
-			radius: light.shadow.radius,
+			radius: ownSoftness(light.shadow),
 			mapSize: light.userData?.shadowMapSize ?? light.shadow.mapSize?.x ?? null
 		};
 	return state;
@@ -115,13 +118,13 @@ export function lightStateOf(light) {
 export function applyLightState(light, state) {
 	if (!state) return;
 	if ('visible' in state) light.visible = state.visible;
-	if ('castShadow' in state) light.castShadow = state.castShadow;
+	if ('castShadow' in state) switchShadow(light, state.castShadow);
 	if (state.color != null && light.color?.setHex) light.color.setHex(state.color);
 	if (state.groundColor != null && light.groundColor?.setHex) light.groundColor.setHex(state.groundColor);
 	for (const key of LIGHT_NUMBERS) if (typeof state[key] === 'number' && typeof light[key] === 'number') light[key] = state[key];
 	if (state.shadow && light.shadow) {
 		light.shadow.bias = state.shadow.bias;
-		light.shadow.radius = state.shadow.radius;
+		setOwnSoftness(light.shadow, state.shadow.radius);
 		if (state.shadow.mapSize) setShadowMapSize(light, state.shadow.mapSize);
 	}
 }

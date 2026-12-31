@@ -27,7 +27,6 @@
 		formatBytes
 	} from '$lib/checkpoints';
 	import { currentLevel } from '$lib/levels';
-	import { viewportThumbnail } from '$lib/sessions';
 	import { showConfirm } from '$lib/confirmDialog';
 
 	// like Sessions: side panels hide while the timeline is open, come back after
@@ -86,11 +85,23 @@
 		return a.createdAt <= b.createdAt ? { older: a, newer: b } : { older: b, newer: a };
 	});
 
+	/** the file first, the picture after: a picture that fails is no lost code file (the page reloaded itself) */
+	async function pictureOfNow() {
+		try {
+			const { viewThumb } = await import('$lib/render/cover.js');
+			const url = await viewThumb(256);
+			if (comparing) nowThumb = url;
+		} catch (error) {
+			console.warn('the picture of now:', error);
+		}
+	}
+
 	function toggleCompare() {
 		comparing = !comparing;
 		picked = [];
 		split = 50;
-		if (comparing) nowThumb = viewportThumbnail(256);
+		nowThumb = null;
+		if (comparing) void pictureOfNow();
 	}
 
 	function togglePick(id: string) {

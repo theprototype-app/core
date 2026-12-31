@@ -471,11 +471,11 @@ export function createWaterCover(o) {
 		}
 	}
 
-	/** every frame of the view: the twins follow the runtime's entries; the underwater look follows the camera */
-	function scan() {
+	/** every frame of the view: the twins follow the runtime's entries; the underwater look follows the camera (a screenshot's own, else the person's) @param {any} [eye] */
+	function scan(eye) {
 		const t0 = performance.now();
 		frame++;
-		const cam = o.camera();
+		const cam = eye ?? o.camera();
 		const st = viewState(cam, list);
 		lastState = st;
 		const inEntry = st.under?.entry ?? null;

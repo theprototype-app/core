@@ -7,6 +7,7 @@
 // 1. import a .glb, reload 5 s later: the restore brings it back
 // 2. the same with the cadence backed off to 2 min (what a heavy GLB scene does)
 // 3. a page that goes hidden (tab switch, app switch on a phone) writes its change at once
+// 4. a scene file only just opened, reload 5 s later: the app asks, and Restore brings the scene back
 const h = require('./helpers.cjs');
 
 /** names of the scene's top-level objects */
@@ -111,6 +112,28 @@ h.run(async () => {
 		return g.children.find((c) => c.name === 'Base')?.position.z ?? null;
 	});
 	h.check(z !== null && Math.abs(z + 3) < 1e-3, `the move made just before the page hid came back (z ${z})`);
+
+	// ---- 4. a scene that was only just opened -------------------------------------------------
+	const file = Buffer.from(
+		await A.page.evaluate(async () => {
+			const s = window.__tp.test.v1;
+			const { buildSessionPayload, exportSessionZip } = s.sessions;
+			const g = await new Promise((r) => s.objectsGroup.subscribe(r)());
+			g.children[0].name = 'Opened';
+			return [...new Uint8Array(await exportSessionZip(buildSessionPayload('just opened'), {}))];
+		})
+	);
+	const B = await h.setupPage(browser, 'B');
+	h.check(!(await names(B)).includes('Opened'), '4 premise: the new page has none of it');
+	await B.page.evaluate(() => window.__tp.test.v1.closeMenu.set(false)); // the menu holds the file input
+	await B.page.locator('#load-file').setInputFiles({ name: 'just-opened.tpscene', mimeType: 'application/zip', buffer: file });
+	await h.eventually(() => names(B), (l) => l.includes('Opened'), '4 premise: the scene file is open', 20000);
+	await B.page.waitForTimeout(5000);
+	h.check((await writes(B)) === 1, `4: one save soon after it, not more (${await writes(B)})`);
+	list = await reloadAndRestore(B, 'opened');
+	h.check(list.includes('Opened'), `4: a reload 5 s after opening a file keeps the scene (${list.join(',')})`);
+	await B.page.waitForTimeout(4000);
+	h.check((await writes(B)) === 0, `4: a restore is not saved again at once (${await writes(B)})`);
 
 	await h.finish(browser);
 });

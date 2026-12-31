@@ -29,6 +29,7 @@ const ALWAYS_ALLOWED = new Set([
 	'ratelimited', // 71 TR7: "some of yours were dropped" — a notice, no content; a viewer can still be the one saying it
 	// late-joiner full-state REQUESTS (answering them is how a peer ever syncs)
 	'getobjects',
+	'getmissed', // the same ask, for what one other person made while we were joining
 	// the `getstate` feature: one ask that stands for the requests below. On the floor because it only asks; each
 	// kind is then checked on its own (peerHandler APPLY.getstate), and every reply stays gateable
 	'getstate',

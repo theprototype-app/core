@@ -50,7 +50,7 @@
     import { setLocalFeet } from '$lib/avatars/avatarState'
     // 92-input GC4: third person / side-scroller / top-down. The rig stays the player; these only steer
     // (side + top: keys are world directions), stop the look (side + top) and take the wheel (zoom)
-    import { playViewLooks, steerPlayMove, lockPlayPlane, playViewWheel } from '$lib/playViewSeam'
+    import { playViewLooks, steerPlayMove, lockPlayPlane, playViewWheel, glidePlay } from '$lib/playViewSeam'
 
     const { renderer, camera, invalidate } = useThrelte()
     // 37 R23: a walking player's feet travel on the camera stream (avatarState.setLocalFeet)
@@ -330,6 +330,18 @@
             applyLook(walker, lX * rate, (tune.invert ? -lY : lY) * rate)
             onChange()
           }
+        }
+        return
+      }
+
+      // GLIDE (a bird): its own rules, world and camera (lib/flight, lazy); until they are in, the bird waits
+      if (ctrl?.glide) {
+        const bird: any = $cameraParent
+        if (bird && $isLocked === true) {
+          bird.getWorldPosition(walkFrom)
+          glidePlay()?.frame(bird, ctrl, moveState, realDt)
+          noteWalk(walkFrom, bird.getWorldPosition(walkTo))
+          onChange()
         }
         return
       }

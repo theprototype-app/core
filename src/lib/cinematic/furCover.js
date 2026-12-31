@@ -205,6 +205,14 @@ export function furNodes({ T }, u, shells, skinned, field, face = false) {
 		const finer = select(skin.w.lessThan(patch.mul(0.09).add(0.13)), float(1.5), float(1)).mul(exp2(clamp(floor(T.log2(float(0.14).div(max(size, 1e-4))).add(patch)), 0, 2))).toVar();
 		const at = broad.mul(finer).toVar();
 		size.mulAssign(finer);
+		// a step away: coarser cells, their hairs longer and narrower, and as light as the coat is at this distance (furShader.js SHELL_DOT)
+		const HAIRY = 0.66;
+		const slim = smoothstep(0.2, 0.35, size).toVar();
+		const press = mix(0.72, 0.88, slim).toVar();
+		const even = mix(HAIRY, 1, smoothstep(0.3, 0.8, size)).toVar();
+		const coarser = select(size.greaterThan(0.2), exp2(clamp(floor(T.log2(float(0.4).div(max(size, 1e-4))).add(patch)), -1, 0)), float(1)).toVar();
+		at.mulAssign(coarser);
+		size.mulAssign(coarser);
 		const lay = normalize(lays.add(vec3(1e-6))).toVar();
 		const near = (/** @type {any} */ c) => {
 			const id = floor(c).toVar();
@@ -212,33 +220,38 @@ export function furNodes({ T }, u, shells, skinned, field, face = false) {
 			q.addAssign(dot(q, q.yxz.add(33.33)));
 			const luck = fract(q.xxy.add(q.yxx).mul(q.zyx)).toVar();
 			const d = at.sub(id).sub(0.5).sub(luck.sub(0.5).mul(0.7)).toVar();
-			return vec4(length(d.sub(lay.mul(dot(d, lay)).mul(0.72))), luck);
+			return vec4(length(d.sub(lay.mul(dot(d, lay)).mul(press))), luck);
 		};
 		const best = near(at).toVar();
-		for (const s of [-0.9, 0.9]) {
+		for (const s of [-0.9, 0.9, -1.8, 1.8]) {
 			const n = near(at.add(lay.mul(s))).toVar();
 			best.assign(select(n.x.lessThan(best.x), n, best));
 		}
 		const h = along;
 		const lump = sin(broad.x.mul(0.31).add(sin(broad.y.mul(0.23)).mul(2))).add(sin(broad.y.mul(0.29).add(broad.z.mul(0.33)).add(sin(broad.z.mul(0.19).add(broad.x.mul(0.11))).mul(2)))).mul(0.25).add(0.5).toVar();
 		const tall = mix(0.55, 1, best.y).mul(mix(0.75, 1, lump));
-		const r = mix(0.62, 0.12, h.div(tall));
+		const r = mix(0.62, 0.12, h.div(tall)).mul(mix(1, 0.6, slim));
 		const on = select(h.lessThan(tall).and(best.x.lessThan(r)), float(1), float(0));
 		const mean = float(1).sub(smoothstep(0.55, 1, h)).mul(mix(0.95, 0.12, h));
-		const far = smoothstep(0.3, 0.8, size);
+		const far = smoothstep(0.45, 1, size);
 		const fine = noise(at.mul(0.45)).add(noise(at.add(lay.mul(3)).mul(0.45))).add(noise(at.sub(lay.mul(3)).mul(0.45))).div(3);
 		const streak = mix(clamp(fine.sub(0.5).mul(1.6).add(0.5), 0, 1), 0.5, smoothstep(0.4, 1.2, size.mul(0.45))).toVar();
-		const light = mix(1, streak.mul(0.42).add(0.78), far).mul(mix(0.76, 1.02, lump));
-		return vec4(select(mix(on, mean, far).greaterThan(0.5), light, float(0)), mix(best.yzw, vec3(streak), far));
+		const light = mix(1, streak.mul(0.42).add(0.78), far).mul(mix(0.76, 1.02, lump)).mul(even.div(mix(HAIRY, 1, far)));
+		const high = live('fuHigh'); // the lowest layer drawn has no holes, or the bare skin glints through them
+		return vec4(select(mix(on, mean, far).greaterThan(0.5).or(h.lessThan(high.x.add(high.y.mul(0.5)))), light, float(0)), mix(best.yzw, vec3(streak), far));
 	});
 
 	const own = wet.mul(b.z);
 	const colorNode = Fn(() => {
 		const found = shells ? dot4().toVar() : null;
 		const luck = (found ? vec4(found.yzw, 0.5) : kind).toVar();
-		const shade = mix(materialColor.rgb, tipColour.xyz, tipColour.w.mul(smoothstep(0.25, 1, along)))
-			.mul(luck.x.mul(2).sub(1).mul(0.5).add(luck.y.mul(2).sub(1).mul(0.6).mul(smoothstep(0.03, 0.4, along))).mul(b.x).add(1))
-			.mul(mix(mix(0.45, 0.95, plain), mix(1.15, 1, plain), along))
+		// a single hair under a pixel wide has no quirks of its own, or it stands out light or dark (furShader.js open())
+		const quirk = found ? float(1) : mix(mix(0.35, 1, smoothstep(0.6, 2.5, card.y)).mul(mix(0.3, 1, live('fuDeep'))), 1, time.z);
+		const broad = mix(smoothstep(0.6, 2.5, card.y), 1, time.z); // thinner than a pixel, a hair is not dark at its root and bright at its tip: it glittered over dark stripes
+		// a thin hair keeps less of its pale tip, as in the standard view (furShader.js tipped); the undercoat keeps the tone
+		const shade = mix(materialColor.rgb, tipColour.xyz, tipColour.w.mul(smoothstep(0.25, 1, along)).mul(found ? 1 : mix(mix(0.6, 1, smoothstep(1, 4, card.y)), 1, time.z)))
+			.mul(luck.x.mul(2).sub(1).mul(0.5).add(luck.y.mul(2).sub(1).mul(0.6).mul(smoothstep(0.03, 0.4, along))).mul(b.x).mul(quirk).add(1))
+			.mul(found ? mix(0.45, 1.15, along) : mix(mix(mix(0.62, 0.45, broad), 0.95, plain), mix(mix(0.96, 1.15, broad), 1, plain), along))
 			.toVar();
 		if (found) shade.mulAssign(found.x);
 		else {
@@ -251,12 +264,22 @@ export function furNodes({ T }, u, shells, skinned, field, face = false) {
 		return pow(max(shade, vec3(1e-4)), vec3(own.mul(0.15).add(1))).mul(float(1).sub(own.mul(0.62)));
 	})();
 	const normalNode = Fn(() => {
-		const T2 = normalize(tangent);
 		const n = normalize(outward).toVar();
-		n.assign(normalize(n.sub(T2.mul(dot(n, T2)).mul(0.8))));
+		// The undercoat is lit as the skin it stands on: turned from the way it lies, fur that points at the sun is black (above a cat's
+		// eye, on its ear). Single hairs keep half of that turn, it is the depth between the tufts; a blade of grass keeps nearly all.
+		if (!shells) {
+			const T2 = normalize(tangent);
+			n.assign(normalize(n.sub(T2.mul(dot(n, T2)).mul(mix(0.5, 0.8, time.z)))));
+		}
 		return normalize(cameraViewMatrix.mul(vec4(n, 0)).xyz);
 	})();
-	const roughnessNode = clamp(sqrt(a.y.mul(float(1).sub(own.mul(0.45)))).add(0.15), 0.3, 1);
-	const nodes = { positionNode: shells ? layer() : hair(), normalNode, colorNode, roughnessNode };
+	// the undercoat is matt, as in the standard view: with a gloss it has a pale film
+	// How much a hair shines is the coat's own setting, and a thin one shines less: else pale tips glitter over dark stripes. Grass as it was.
+	const glint = mix(clamp(a.x.mul(1.5).add(own), 0, 1).mul(mix(0.35, 1, smoothstep(0.6, 2.5, card.y))), 1, time.z);
+	const roughnessNode = shells ? float(1) : mix(1, clamp(sqrt(a.y.mul(float(1).sub(own.mul(0.45)))).add(0.15), 0.3, 1), glint);
+	// A coat's own shadow on itself is in its colour. The map's is too coarse for hairs: it lay over an ear and a cheek with a hard edge. So it is
+	// asked just over the coat, where only other things throw a shadow (furShader.js coatVertex); grass as it was.
+	const receivedShadowPositionNode = field ? null : T.positionWorld.add(normalize(outward).mul(form.x.mul(20).add(long.x.mul(0.7))).mul(float(1).sub(time.z)));
+	const nodes = { ...(receivedShadowPositionNode ? { receivedShadowPositionNode } : {}), positionNode: shells ? layer() : hair(), normalNode, colorNode, roughnessNode };
 	return shells ? { ...nodes, maskNode: dot4().x.greaterThan(0.1).and(skin.w.greaterThan(0.004)) } : nodes;
 }

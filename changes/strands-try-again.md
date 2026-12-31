@@ -1,0 +1,1 @@
+- **Long hair that stopped comes back by itself.** When drawing the hair of a head failed once, that head stayed bald until a reload. Now its hair grows anew after about two seconds.

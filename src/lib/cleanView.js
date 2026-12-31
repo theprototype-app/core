@@ -12,10 +12,11 @@
 //   · camera MARKERS hop off layer 0 (helperLayer's own `withMarkersHidden`);
 //   · at the scene root only what a GAME draws stays visible — the replicated objects (or the
 //     rig that holds them), the environment rig, module content and the render-time stand-ins
-//     the content needs (kit instancing batches, LOD holders, terrain scatter, fluid, bursts);
+//     the content needs (kit instancing batches, LOD holders, terrain scatter, fluid, bursts, rain, splats);
 //     the same "what a game draws" split budgetMeter's `rootsOf` makes. Everything else at the
 //     root — grid, gizmo, edit handles, pins, snap previews, selection shells — is the
 //     editor's and is hidden for the one render;
+//   · notes, pings, measure lines and the like, which hang in that rig, go too (`hideMarks`);
 //   · the TransformControls gizmo is hidden by identity as well, wherever threlte parented it.
 // `visible` is a LOCAL flag on a scene-root helper (they never serialise) and the render is
 // synchronous, so nothing replicates and no frame ever shows the hidden state. The selection
@@ -32,7 +33,13 @@ import { asCapture } from './captureHold.js'; // 1.92 int (#820 L3): a thumbnail
 
 /** scene-root content that is not the objects group: names a game draws */
 // ('kit-entities' = kit/entityApp's KIT_ENTITY_GROUP, spelled out: that module is the kit runtime, not a leaf)
-const CONTENT_ROOTS = new Set([ENV_ROOT, MODULE_WORLD_ROOT, 'kit-entities', 'kit-instancing-root', 'lod-group-holders', 'terrain-scatter', 'hair-strands', 'fur-coat', 'fur-shells', 'Fluid (visual)']);
+const CONTENT_ROOTS = new Set([
+	ENV_ROOT, MODULE_WORLD_ROOT, 'kit-entities', 'kit-instancing-root', 'lod-group-holders', 'terrain-scatter', 'hair-strands', 'fur-coat', 'fur-shells', 'Fluid (visual)',
+	'rain-fall', 'sprite-batch-root', 'splat-renderer', 'splat-visual', '__breakCrash', // rain, batched sprites, splats, the dust of a break
+	'lights-leaving' // no light goes for one picture: another number of lights makes every shader again
+]);
+/** the maker's own marks beside the objects, in the rig that is kept whole: never in a public picture */
+const MARKS = new Set(['annotation-pins', 'note-marks', 'ping-marker', 'ping-highlights', 'path-waypoints', 'lock-highlights', 'grab-indicators', 'measure-overlay', 'busy-markers', 'slot-flash', '__moduleHandles']);
 
 /** is this scene-root child something the GAME draws? @param {any} child @param {Set<any>} keep */
 export function isContentRoot(child, keep) {
@@ -41,6 +48,16 @@ export function isContentRoot(child, keep) {
 	if (CONTENT_ROOTS.has(name) || name.startsWith('effects-burst-')) return true;
 	if (child?.userData?.terrainScatterOf) return true;
 	return false;
+}
+
+/** Hide the maker's marks; an object somebody named like one is not touched @param {any} scene @returns {() => void} put them back */
+export function hideMarks(scene) {
+	const objects = get(objectsGroup);
+	const hidden = (objects?.parent ?? scene).children.filter((/** @type {any} */ n) => n !== objects && n.visible && MARKS.has(n.name));
+	for (const n of hidden) n.visible = false;
+	return () => {
+		for (const n of hidden) n.visible = true;
+	};
 }
 
 /** the scene-root ancestor of `node` (or null when it is not under `scene`) @param {any} scene @param {any} node */
@@ -94,9 +111,11 @@ export function withCleanView(scene, camera, fn) {
 	const layers = camera?.layers;
 	const helperLayerOn = !!layers?.isEnabled?.(HELPER_LAYER);
 	if (helperLayerOn) layers.disable(HELPER_LAYER);
+	const marks = hideMarks(scene);
 	try {
 		return asCapture(() => withMarkersHidden(fn));
 	} finally {
+		marks();
 		if (helperLayerOn) layers.enable(HELPER_LAYER);
 		for (const { node, visible } of hidden) node.visible = visible;
 	}

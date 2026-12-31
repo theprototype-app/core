@@ -35,6 +35,7 @@ const suites = [
 const lists = {
 	battery: {
 		tier1_always: ['zeta-move'],
+		hand: ['alpha-three'],
 		optional: { 'alpha-two': 'a reason that stays out of the catalog' },
 		exclude: { 'a reason': ['alpha-one'] },
 		desk: {
@@ -76,7 +77,7 @@ describe('e2e:catalog', () => {
 	});
 	it('takes the first sentence of the header, and the next one when the first is only a title', () => {
 		const text = build(suites, lists);
-		expect(text).toContain('alpha-three: A block comment header that is long enough\n');
+		expect(text).toContain('alpha-three [hand]: A block comment header that is long enough\n');
 		expect(text).toContain('alpha-four: THE GATE: It fails on serious violations only\n');
 	});
 	it('strips work-item ids, issue numbers, dates and private names; keeps no em dash', () => {
@@ -112,7 +113,19 @@ describe('e2e:catalog', () => {
 	it('reads tags from the lists as they are, and ignores module flights', () => {
 		const tags = tagMap(lists);
 		expect(tags.get('alpha-two')).toEqual(['gpu', 'host-skip:darwin', 'optional']);
+		expect(tags.get('alpha-three')).toEqual(['hand']);
 		expect(tags.has('MOD:some-module')).toBe(false);
+	});
+	it('the hand set names real suites, each once, and hand-set.md lists the same ones', () => {
+		const root = new URL('../../', import.meta.url);
+		const read = (/** @type {string} */ f) => fs.readFileSync(new URL(f, root), 'utf8');
+		const hand = JSON.parse(read('tests/e2e/battery.json')).hand;
+		expect(new Set(hand).size).toBe(hand.length);
+		for (const n of hand)
+			expect(fs.existsSync(new URL(`tests/e2e/${n}.test.cjs`, root)), n).toBe(true);
+		const doc = read('.claude/skills/e2e-verify/reference/hand-set.md');
+		const rows = [...doc.matchAll(/^\| *\d+ *\|[^|]*\| *`([^`]+)` *\|/gm)].map((m) => m[1]);
+		expect(rows).toEqual(hand);
 	});
 	it('the committed catalog is current and holds nothing private', () => {
 		const { suites: real, lists: realLists } = readInputs();

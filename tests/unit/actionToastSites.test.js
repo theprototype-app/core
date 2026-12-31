@@ -98,6 +98,7 @@ const SITES = {
 	// #768 (191-int): the session-load ask is proposalAccept's sticky card now (same kind), its stop notice proposalStopped's
 	'src/lib/proposalAccept.js': { person: 1, 'session-load': 1 },
 	'src/lib/proposalStopped.js': { person: 1 },
+	'src/lib/restoreKept.js': { person: 1 },
 	'src/lib/scenePrivacy.js': { person: 2 },
 	'src/lib/sceneSwitch.js': { person: 1 },
 	'src/lib/sceneTemplates.js': { person: 1 },

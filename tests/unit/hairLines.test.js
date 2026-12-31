@@ -4,7 +4,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as W from 'three/src/Three.WebGPU.js';
 import * as T from 'three/src/Three.TSL.js';
-import { createHairLines, firstOf, kidsFor, rectOf, LINES_LAYER } from '../../src/lib/cinematic/hairLines.js';
+import { createHairLines, firstOf, kidsFor, rectOf, ribbonsUnder, LINES_LAYER } from '../../src/lib/cinematic/hairLines.js';
 import { strandNodes } from '../../src/lib/cinematic/hairCover.js';
 import { growHair } from '../../src/lib/hair/hairStrands.js';
 import { hairOf } from '../../src/lib/hair/hairCore.js';
@@ -82,6 +82,74 @@ describe('long hair as lines', () => {
 		s.picture(flat);
 		[ribbons, lines] = s.picture(flat);
 		expect(ribbons > 0 && lines === 0).toBe(true);
+		s.hair.dispose();
+	});
+	it('its programs are prepared as they are drawn: an atlas has no depth', async () => {
+		const s = setup();
+		s.renderer.depth = true;
+		const deep = [];
+		s.renderer.compileAsync = async () => void deep.push(s.renderer.depth);
+		s.lines.scan();
+		s.picture();
+		await tick();
+		await tick();
+		expect(deep).toEqual([false]);
+		expect(s.renderer.depth).toBe(true); // the view itself has one
+		s.lines.dispose();
+		s.hair.dispose();
+	});
+	/** ribbons for `n` pictures while the program is made, then its lines */
+	async function late(n) {
+		const s = setup();
+		s.lines.scan();
+		await tick();
+		await tick();
+		s.renderer.compileAsync = () => new Promise((r) => (s.made = r));
+		s.picture();
+		await tick();
+		for (let i = 1; i < n; i++) expect(s.picture()[1]).toBe(0);
+		s.made();
+		await tick();
+		s.all = s.picture()[0]; // ready: from the next picture on
+		s.come = () => new Float32Array(s.device.queue.writeBuffer.mock.lastCall[2])[39];
+		return s;
+	}
+	it('lines that come late come in over the ribbons, which leave only under them', async () => {
+		const s = await late(10);
+		expect(s.lines.state.coming).toBe(true);
+		const width = () => s.hair.mesh.strandUniforms.hsLeaving.value;
+		expect(width()).toBe(1);
+		const seen = Array.from({ length: 64 }, () => [...s.picture(), s.come(), width()]);
+		expect(seen.every((x) => x[1] === 1)).toBe(true);
+		const [ribbons, come] = [seen.map((x) => x[0]), seen.map((x) => x[2])];
+		for (let i = 1; i < 64; i++) {
+			expect(seen[i][3]).toBeLessThanOrEqual(seen[i - 1][3]);
+			expect(seen[i - 1][3] - seen[i][3]).toBeLessThan(0.06); // narrower bit by bit
+			expect(ribbons[i]).toBeLessThanOrEqual(ribbons[i - 1]);
+			expect(come[i] - come[i - 1]).toBeLessThan(0.02); // no step
+		}
+		expect(seen.filter((x) => x[2] < 0.2).every((x) => x[0] === s.all)).toBe(true); // all of them at first
+		expect(ribbons[30]).toBeGreaterThan(0);
+		expect(ribbons.filter((n) => n > 0).pop()).toBeLessThan(s.all * 0.02); // the last to go are few
+		expect(seen.slice(61).every((x) => x[0] === 0 && x[2] === 1)).toBe(true);
+		s.lines.rest(); // the Basic step: ribbons again, as wide as ever
+		s.hair.mesh.onBeforeRender(s.renderer, s.scene, s.camera);
+		expect([s.hair.mesh.geometry.instanceCount, width()]).toEqual([s.all, 1]);
+		expect(ribbonsUnder(0)).toBe(1);
+		expect(ribbonsUnder(1)).toBe(0);
+		expect(s.lines.state.coming).toBe(false);
+		s.hair.dispose();
+	});
+	it('a head that comes back into the picture has its lines at once, and no ribbons under them', async () => {
+		const s = await late(10);
+		for (let i = 0; i < 64; i++) s.picture();
+		const away = s.camera.clone();
+		away.position.x = 60;
+		away.updateMatrixWorld(true);
+		for (let i = 0; i < 10; i++) expect(s.picture(away)).toEqual([0, 0]);
+		await new Promise((r) => setTimeout(r, 5)); // (pictures under 2 ms apart are one to the hair)
+		expect(s.picture()[0]).toBeGreaterThan(0); // its ribbons for one picture, as ever
+		expect([...s.picture(), s.come()]).toEqual([0, 1, 1]);
 		s.hair.dispose();
 	});
 	it('the standard view keeps its ribbons whatever the lines say, and so does the shadow', async () => {
@@ -429,5 +497,43 @@ describe('long hair as lines', () => {
 		const n = strandNodes({ W, T }, h.mesh.strandUniforms, true);
 		for (const k of ['positionNode', 'colorNode', 'normalNode', 'roughnessNode', 'metalnessNode', 'wide']) expect(n[k]).toBeTruthy();
 		h.dispose();
+	});
+	it('the first colour by hand: the lines get their program beside the drawing, and only then', async () => {
+		const s = setup();
+		s.lines.scan();
+		s.picture();
+		await tick();
+		await tick();
+		s.picture();
+		expect(s.picture()[1]).toBe(1);
+		const dots = s.scene.children.find((o) => o.name === 'hair-points');
+		const plain = dots.material.customProgramCacheKey();
+		expect(s.lines.handJobs(s.camera, s.scene)).toHaveLength(0);
+		s.hair.mesh.strandUniforms.hsMapAt.value.x = 1;
+		s.renderer.depth = true;
+		const deep = [];
+		s.renderer.compileAsync = vi.fn(async () => void deep.push(s.renderer.depth));
+		const [job] = s.lines.handJobs(s.camera, s.scene);
+		const made = job.prepare();
+		expect(s.lines.preparing()).toBeTruthy(); // its atlas stays
+		await made;
+		expect(s.lines.preparing()).toBeFalsy();
+		expect([deep, s.renderer.depth]).toEqual([[false], true]); // as its atlas is, or it is made once more in the picture
+		const twin = s.renderer.compileAsync.mock.calls[0][0];
+		expect(twin).not.toBe(dots);
+		expect(dots.visible).toBe(false);
+		expect(dots.material.customProgramCacheKey()).toBe(plain);
+		// a build makes the outputs anew (three's MRTNode.setup): the program keeps its name, or it is made once more in the picture
+		const name = twin.material.customProgramCacheKey();
+		twin.material.mrtNode.setup({ renderer: { getMRT: () => null, getRenderTarget: () => ({ textures: [{ name: 'output' }, { name: 'place' }] }) }, getOutputType: () => 'half4', getNodeProperties: () => ({}) });
+		job.put();
+		expect(dots.material.customProgramCacheKey()).toBe(name);
+		expect(dots.material.customProgramCacheKey()).not.toBe(plain);
+		expect(dots.material.handColours && twin.material.handColours).toBe(true);
+		expect(dots.material.customProgramCacheKey()).toBe(twin.material.customProgramCacheKey());
+		expect(s.lines.handJobs(s.camera, s.scene)).toHaveLength(0);
+		job.drop();
+		s.lines.dispose();
+		s.hair.dispose();
 	});
 });

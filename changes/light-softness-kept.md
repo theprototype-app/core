@@ -1,0 +1,2 @@
+
+- **Fixed:** with shadows on Soft or Far, a light that was duplicated, saved in a prefab with other objects, or brought back by Restore lost its own shadow softness and kept the softer one on screen. It now keeps its own. Changing Softness while Soft or Far is on is no longer lost either: the slider shows and changes the light's own softness, which you see on Basic. A light already saved with the wrong softness stays as it is: set Softness again.

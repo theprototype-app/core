@@ -5,6 +5,7 @@ The game kit (`api.kit`): one replicated document, its authority, the pieces and
 ## One document, one authority
 - **Only the authority writes the kit document.** `{rev, at, by, rids, slices}` is latest-wins on the session-clock `at`. `pickAuthority` picks the host, else the physics initiator, else the smallest open peer id. (`authority.js`)
 - **An action on any other peer is a `kitreq` the authority applies once.** The request id sits in a bounded `rids` window, the request is re-sent until a document acknowledges it, and the next authority adopts it when the host leaves. (`core.js`: `RID_WINDOW`, `RESEND_MS`)
+- **A permission is asked of `ctx.sender` (the connection a request came on), never of `ctx.from` (a request may honestly name another player).** (`core.js`: `ctxFor`)
 - **A scene clear resets the kit on every peer, stamped fresh.** A stale handshake document must lose.
 - **Derive timers (an intro, a limit, a respawn) from document stamps.** The authority's tick turns them into ops; a local timer drifts between peers and dies with its peer. (`runtime.js`: `tickKit`)
 

@@ -194,14 +194,14 @@ export function furGovernor(start, slow = start === 'mid' || start === 'high' ? 
 				look = { from: level, was: bad / frames, old: 0, waited: 0, ms: 0, n: 0 };
 				return step(-1);
 			}
-			const none = level === 'off';
-			if (level === start || (none ? tried : returned)) return false;
 			if (mean > slow * 0.75) calm = 0;
 			else if (drawn) calm += ms;
 			if (calm < FUR_CALM_MS) return false;
+			held = 0; // that slowness is over
+			const none = level === 'off';
+			if (level === start || (none ? tried : returned)) return false;
 			if (none) tried = true;
 			else returned = true;
-			held = 0;
 			return step(1);
 		}
 	};

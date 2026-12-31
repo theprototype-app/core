@@ -206,6 +206,15 @@ describe('levels', () => {
 			on(h, 20, (l) => (l === 'mid' ? 40 : 20));
 			expect(h.level).toBe('light');
 		});
+		it('a power saving time that ended is forgotten after a calm while, and fur helps again at the usual limit', () => {
+			const g = furGovernor('mid');
+			on(g, 60, () => 33.3);
+			on(g, FUR_CALM_MS / 1000 - 5, () => 16.7);
+			expect(on(g, 20, (l) => (l === 'mid' ? 38 : 20))).toBe(0); // too early: it may be the same slowness
+			on(g, FUR_CALM_MS / 1000 + 2, () => 16.7);
+			on(g, 20, (l) => (l === 'mid' ? 38 : 20));
+			expect(g.level).toBe('light');
+		});
 		it('compares only once the lighter coat is on the screen', () => {
 			const g = furGovernor('mid');
 			on(g, 4, () => 40);

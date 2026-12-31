@@ -283,7 +283,7 @@ export function walkTree(roots) {
  * `from` changed since, each standing for everything in it. So a moved part goes alone, and a model made since goes whole.
  * An object above such a one that a third person (not this page, not the asker) changed since goes in its place:
  * the asker may not hold that one either, and a part cannot land without the object it sits in.
- * @param {string} from @param {TreeNode[] | TreeWalk} roots the top-level objects, or the scene already read (walkTree)
+ * @param {string} from '' = this page itself @param {TreeNode[] | TreeWalk} roots the top-level objects, or the scene already read (walkTree)
  * @param {number} since @param {string} [asker]
  * @returns {{uuid: string, ids: string[], at: number}[]} each with every id in it and when `from` last changed something in it
  */
@@ -292,7 +292,8 @@ export function changedByPeer(from, roots, since, asker = '') {
 	const out = [];
 	const others = (/** @type {string} */ id) => {
 		const s = edits.get(id);
-		const fresh = (/** @type {string} */ who, /** @type {number} */ at) => who !== '' && who !== asker && at >= since;
+		// (`from` '': this page's own work, asked of a page that answers in the host's place)
+		const fresh = (/** @type {string} */ who, /** @type {number} */ at) => (who === from || (who !== '' && who !== asker)) && at >= since;
 		return !!s && (fresh(s.from, s.at) || Object.entries(s.by ?? {}).some(([who, at]) => fresh(who, at)));
 	};
 	const pick = (/** @type {Walked} */ n) => {
@@ -336,14 +337,46 @@ export const MISSED_AGAIN_WAIT = 512;
 /** an ask that waited longer is left out, an `again` ask too: its answer would land outside the guest's answer window, where
  * an older copy could go back over a newer one (a full line, MISSED_PEOPLE asks a MISSED_ASK_GAP_MS apart, just fits) */
 export const MISSED_WAIT_MAX_MS = 16000;
+/** what came in this long before a host's answer may still have been landing, so it was not in the answer */
+export const MISSED_LANDING_MS = 5000;
+/** a page remembers so many guests its host told it about, each so long (no ask reaches further back) */
+export const MISSED_TOLD_GUESTS = 64;
+export const MISSED_TOLD_MS = 180000;
 /** two pages stamp the same change of a third person a little apart: the guest's copy counts as the newer one only past this */
 export const MISSED_SLACK_MS = 500;
 
-/** @typedef {{since: number, sent: Map<string, Map<string, number>>, told: Set<string>, asks: number, parts: number, again: number, againAt: number, againParts: number, askAt: number, wait: Map<string, {known?: {e?: [string, number][]} | null, at: number}>, waitAgain: Set<string>, waitAgainAt: number, waitKnown?: {e?: [string, number][]} | null, timer?: any, due?: number, conn?: any}} MissedRow one guest we
+/** @typedef {{since: number, sent: Map<string, Map<string, number>>, told: Set<string>, asks: number, parts: number, again: number, againAt: number, againParts: number, askAt: number, wait: Map<string, {known?: {e?: [string, number][]} | null, at: number}>, waitAgain: Set<string>, waitAgainAt: number, waitKnown?: {e?: [string, number][]} | null, timer?: any, due?: number, conn?: any, standIn?: boolean, ok?: () => boolean}} MissedRow one guest we
  * answered: from when on it may have missed something, what was sent again since (peer -> object -> that peer's newest change in it
  * then), the removals it was told */
 /** @param {number} since @returns {MissedRow} */
 export const missedRow = (since) => ({ since, sent: new Map(), told: new Set(), asks: 0, parts: 0, again: 0, againAt: -Infinity, againParts: 0, askAt: -Infinity, wait: new Map(), waitAgain: new Set(), waitAgainAt: 0 });
+
+/**
+ * Our host named a guest we are not linked to yet (its list of people): remembered with the time of the FIRST word
+ * (the host sends its list again for every newcomer and every new name; a later time would cut off the start of
+ * the gap), the newest word last. A word from long ago does not count: the time starts anew.
+ * @param {Map<string, number>} told guest -> when (session time) @param {string} guest @param {number} now
+ */
+export function noteGuestTold(told, guest, now) {
+	const first = told.get(guest);
+	told.delete(guest);
+	told.set(guest, first !== undefined && now - first <= MISSED_TOLD_MS ? Math.min(first, now) : now);
+	if (told.size > MISSED_TOLD_GUESTS) told.delete(/** @type {string} */ (told.keys().next().value));
+}
+
+/**
+ * THE HOST LEFT WHILE A GUEST WAS STILL JOINING, and the guest asks this page in its place (wire/handshake.js
+ * missedStandIn). Answered only when our own host told us about that guest a short while ago: from a little before
+ * that word on (the host said it before it built the guest's scene), once (the row then counts what the guest gets).
+ * @param {Map<string, number>} told @param {string} guest @param {number} now session time @returns {MissedRow | null}
+ */
+export function missedStandInRow(told, guest, now) {
+	const at = told.get(guest);
+	if (at === undefined) return null;
+	told.delete(guest);
+	if (now - at > MISSED_TOLD_MS) return null;
+	return { ...missedRow(at - MISSED_LANDING_MS), standIn: true };
+}
 
 /**
  * One ask of a guest about `from`'s work (sessionHandshake.js sendMissed): the removals are told, the objects sent to
@@ -400,6 +433,20 @@ export function missedWait(row, from, known, again, now) {
 		for (const id of again) if (row.waitAgain.size < MISSED_AGAIN_WAIT) row.waitAgain.add(id);
 		row.waitKnown = known;
 	} else if (row.wait.has(from) || row.wait.size < MISSED_PEOPLE) row.wait.set(from, { known, at: now });
+}
+
+/**
+ * AN ASK THAT WAITED IS CHECKED AGAIN. The check the ask passed when it came (`row.ok`, handed in with the ask) is
+ * asked once more at every turn, before the scene is read: not true any more = the whole line is dropped, so a
+ * later turn finds nothing of it. A row without a check stays as it is.
+ * @param {MissedRow} row @returns {boolean} may this turn be answered
+ */
+export function missedStill(row) {
+	if (!row.ok || row.ok()) return true;
+	row.wait.clear();
+	row.waitAgain.clear();
+	row.waitKnown = undefined;
+	return false;
 }
 
 /** Asks that waited too long leave the line. @param {MissedRow} row @param {number} now @returns {boolean} does anybody still wait */

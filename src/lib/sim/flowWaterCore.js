@@ -23,7 +23,7 @@ export function smoothstep(a, b, x) {
 	return t * t * (3 - 2 * t);
 }
 
-/** @typedef {{p: number[], side: number[], s: number, time: number, speed: number, fall: number, foam: number, open: number, down: number, lip: number, no: number, left: number, wide: number, mouth: number, over: number[] | null, ahead: number[], low: number, foot: number, hid?: number, covered?: boolean, push?: number[], step: number, shore?: number[], under?: number[]}} WaterRow
+/** @typedef {{p: number[], side: number[], s: number, time: number, speed: number, fall: number, foam: number, open: number, down: number, lip: number, no: number, left: number, wide: number, mouth: number, over: number[] | null, ahead: number[], low: number, foot: number, hid?: number, covered?: boolean, push?: number[], step: number, shore?: number[], under?: number[], hang?: number[]}} WaterRow
  *   side = level unit vector across; s = metres from the start; time = seconds of travel; fall, foam 0..1;
  *   open = how far a fall has come apart, 0 at the lip, towards 1 a few widths down; down = metres of falling water above it;
  *   hid = 1 where a wider fall stands right before it;
@@ -426,9 +426,11 @@ export function lieOn(rows, width, topAt) {
 	const lies = (/** @type {WaterRow} */ r) => onGround(r, width);
 	const tops = rows.map((r) => (!lies(r) ? null : AT.map((x) => topAt(r.p[0] + r.side[0] * x * half * r.wide, r.p[2] + r.side[2] * x * half * r.wide))));
 	// the ground is known in squares of 2 m: laid on them as they are, a brook went over a ledge in stairs
-	if (width < 16) for (let n = 0; n < 2; n++) tops.forEach((t, i) => {
+	// (narrow = as wide as it is there: a wide fall's stream hung in the air between the rocks)
+	const narrow = (/** @type {WaterRow} */ r) => width * r.wide < 16;
+	for (let n = 0; n < 2; n++) tops.forEach((t, i) => {
 		const a = tops[i - 1], b = tops[i + 1];
-		if (t && a && b) tops[i] = t.map((v, j) => {
+		if (t && a && b && narrow(rows[i])) tops[i] = t.map((v, j) => {
 			const all = [v, v, t[j - 1], t[j + 1], a[j], b[j]].filter((q) => q !== undefined);
 			return v === undefined || !all.length ? v : /** @type {number[]} */ (all).reduce((p, q) => p + q, 0) / all.length;
 		});
@@ -450,6 +452,15 @@ export function lieOn(rows, width, topAt) {
 	for (let n = 0; n < 6; n++) for (let i = 1; i < last; i++) if (lies(rows[i]) && lies(rows[i + 1]) && lies(rows[i - 1])) level[i] = Math.max(need[i], (level[i - 1] + 2 * level[i] + level[i + 1]) / 4);
 	// how far the ground lies under each bank: a stone there needs something to lie on
 	rows.forEach((r, i) => (r.under = [-1, 1].map((side) => level[i] - (topAt(r.p[0] + r.side[0] * side * 0.93 * half * r.wide, r.p[2] + r.side[2] * side * 0.93 * half * r.wide) ?? -Infinity))));
+	// where the land beside it lies lower, its edge goes down to it: a flat sheet that ended there hung in the air
+	const hang = rows.map((r, i) => {
+		const known = (tops[i] ?? []).filter((v) => v !== undefined).length;
+		return known < 4 || r.fall > 0.15 ? [0, 0] : [-1, 1].map((side) => {
+			const w = side * (half * r.wide + 1), g = topAt(r.p[0] + r.side[0] * w, r.p[2] + r.side[2] * w);
+			return g === undefined ? 0 : Math.min(3, Math.max(0, level[i] - g - 0.1));
+		});
+	});
+	rows.forEach((r, i) => (r.hang = [0, 1].map((j) => [-2, -1, 0, 1, 2].reduce((sum, d) => sum + (hang[i + d] ?? hang[i])[j], 0) / 5)));
 	// from the middle out to where the land first stands out of it: water beyond that was scraps on dry ground
 	for (const [i, r] of rows.entries()) {
 		if (!tops[i] || r.fall > 0.05 || r.lip > -8) continue;
@@ -472,7 +483,7 @@ export function lieOn(rows, width, topAt) {
 	rows.forEach((r, i) => {
 		const t = tops[i];
 		if (!t) return;
-		const up = level[i] - r.p[1], over = t.map((v, j) => (v !== undefined && width < 16 && up > 0.1 && r.fall <= 0.15 && Math.abs(AT[j]) > 0.5 && v < level[i] - 0.1 ? Math.max(-1.6, v + 0.1 - level[i]) : v === undefined || v < level[i] - 0.1 || v > level[i] + (Math.abs(AT[j]) > 0.5 ? 0.3 : 0.9) ? 0 : v + 0.1 - level[i])) // near the banks the ground may stand out: water that climbs both sides is a bowl; where a stream lies on land its edges go down with the land, they hung in the air;
+		const up = level[i] - r.p[1], over = t.map((v, j) => (v !== undefined && narrow(r) && up > 0.1 && r.fall <= 0.15 && Math.abs(AT[j]) > 0.5 && v < level[i] - 0.1 ? Math.max(-1.6, v + 0.1 - level[i]) : v === undefined || v < level[i] - 0.1 || v > level[i] + (Math.abs(AT[j]) > 0.5 ? 0.3 : 0.9) ? 0 : v + 0.1 - level[i])) // near the banks the ground may stand out: water that climbs both sides is a bowl; where a stream lies on land its edges go down with the land, they hung in the air;
 		if (up < 0.04 && !over.some((v) => Math.abs(v) > 0.04)) return;
 		changed = true;
 		r.p = [r.p[0], level[i], r.p[2]];
@@ -542,7 +553,7 @@ function stairs(rows, width) {
 			const r = between(rows[j], rows[j + 1], (at - rows[j].s) / (rows[j + 1].s - rows[j].s)), y = top - drop * down(t), was = r.over ?? new Array(9).fill(0);
 			r.p[1] = Math.max(r.p[1], y);
 			// each step comes a little later here, a little earlier there: no ruler line across
-			r.over = was.map((v, c) => v + Math.max(0, top - drop * down(t - (0.75 / steps) * patchy(c * 1.7 + a, c * 0.6)) - r.p[1]));
+			r.over = was.map((v, c) => v + Math.max(0, top - drop * down(t - (1.2 / steps) * patchy(c * 1.7 + a, c * 0.6)) - r.p[1]));
 			const face = (t * steps) % 1;
 			r.step = 0.35 + 0.65 * smoothstep(0.35, 0.75, face);
 			r.foam = Math.max(r.foam, 0.8);
@@ -554,10 +565,11 @@ function stairs(rows, width) {
 
 /** how much higher the water runs here, over a bump of the ground @param {WaterRow} r @param {number} x -1..1 */
 function bump(r, x) {
-	if (!r.over) return 0;
+	const low = r.hang ? r.hang[x < 0 ? 0 : 1] * smoothstep(0.78, 0.98, Math.abs(x)) : 0;
+	if (!r.over) return -low;
 	const at = (Math.min(0.8, Math.max(-0.8, x)) + 0.8) / 0.2, i = Math.min(7, Math.floor(at)), f = at - i;
 	const y = r.over[i] * (1 - f) + r.over[i + 1] * f;
-	return y < 0 ? y : y * (1 - smoothstep(0.8, 0.98, Math.abs(x)));
+	return Math.min(y, y < 0 ? y : y * (1 - smoothstep(0.8, 0.98, Math.abs(x))), low ? -low + Math.max(0, y) * (1 - smoothstep(0.78, 0.98, Math.abs(x))) : Infinity);
 }
 
 /** the metres that count at an edge: a very wide river does not get a wider edge @param {number} width */
@@ -659,7 +671,7 @@ function drawn(r, width) {
  * @param {WaterRow[]} rows @param {number} width @param {RiverStone[]} stones @param {number} foam 0..1
  */
 export function collars(rows, width, stones, foam) {
-	const AROUND = 20, RINGS = [[0.8, 0.95, 0], [0.98, 1, 0.12], [1, 0.5, 0.48], [1.02, 0, 1.05]]; // share of the stone, white, metres more
+	const AROUND = 32, RINGS = [[0.8, 0.95, 0], [0.98, 1, 0.12], [1, 0.5, 0.48], [1.02, 0, 1.05]]; // share of the stone, white, metres more
 	const half = width / 2;
 	/** @type {number[]} */ const position = [];
 	/** @type {number[]} */ const uv = [];
@@ -669,9 +681,11 @@ export function collars(rows, width, stones, foam) {
 		const first = position.length / 3, wide = Math.min(0.9, 0.3 + k.size[0] * 0.4);
 		RINGS.forEach(([share, white, more], j) => {
 			for (let i = 0; i <= AROUND; i++) {
-				const w = (i / AROUND) * Math.PI * 2, tail = Math.max(0, Math.cos(w)) ** 4 * (j / 3) ** 1.5 * Math.min(2.6, k.size[0] * 1.5);
+				const w = (i / AROUND) * Math.PI * 2, turn = w > Math.PI ? w - Math.PI * 2 : w;
+				// a bow wave before the stone and two arms that open down the river behind it: a ring all round stood still in the water
+				const arm = Math.exp(-(((Math.abs(turn) - 0.5) / 0.24) ** 2)), bow = smoothstep(0.1, 0.9, -Math.cos(w)), tail = arm * (j / 3) ** 1.3 * Math.min(5.5, k.size[0] * 2.6);
 				const rough = 1 + 0.16 * Math.sin(w * 3 + n) + 0.12 * Math.sin(w * 7 + n * 2.3) + 0.08 * Math.sin(w * 13 + n);
-				const x = Math.sin(w) * (k.size[0] * share + more * wide * rough), z = Math.cos(w) * (k.size[2] * share + more * wide * rough) + tail;
+				const x = Math.sin(w) * (k.size[0] * share + more * wide * rough) + Math.sign(turn) * tail * 0.3, z = Math.cos(w) * (k.size[2] * share + more * wide * rough) + tail;
 				const c = rowAt(rows, k.s + z), r = rows[c], b = rows[Math.max(0, c - 1)], off = k.off + x;
 				const part = r.s > b.s ? Math.min(1, Math.max(0, (k.s + z - b.s) / (r.s - b.s))) : 1;
 				const at = [0, 1, 2].map((q) => b.p[q] + (r.p[q] - b.p[q]) * part);
@@ -680,7 +694,7 @@ export function collars(rows, width, stones, foam) {
 				uv.push(x * 0.16 + n * 0.37, n * 0.21 - z * 0.11);
 				const bank = half * wander(r.s, width, off < 0 ? -1 : 1, r.wide) * drawn(r, width);
 				const wet = (1 - smoothstep(bank - 0.45, bank - 0.08, Math.abs(off))) * (1 - smoothstep(0.02, 0.15, r.fall)) * (r.lip < 0 || r.lip > edgeOf(width) ? 1 - smoothstep(-1.4, -0.3, r.lip < 0 ? r.lip : -9) : 0);
-				color.push(1, 1, 1, Math.min(1, white * (0.35 + foam * 2)) * wet);
+				color.push(1, 1, 1, Math.min(1, white * (0.35 + foam * 2)) * wet * (0.12 + 0.88 * Math.max(arm, 0.75 * bow)));
 			}
 		});
 		for (let j = 0; j + 1 < RINGS.length; j++)
@@ -759,7 +773,7 @@ export function standing(rows, width) {
 				}
 				const long = (all.s[1] - all.s[0]) / 2, wide = (all.off[1] - all.off[0]) / 2;
 				// a leaf is no rock, and a bank or a bridge is none either
-				if (all.n < 4 || all.top < 0.3 + 0.12 * Math.max(long, wide) || Math.max(long, wide) < 0.2 || Math.max(long, wide) > Math.min(width * 0.25, 9) || out.length >= 60) continue;
+				if (all.n < 4 || all.top < 0.45 + 0.12 * Math.max(long, wide) || Math.max(long, wide) < 0.2 || Math.max(long, wide) > Math.min(width * 0.25, 9) || out.length >= 60) continue;
 				const s = (all.s[0] + all.s[1]) / 2, off = (all.off[0] + all.off[1]) / 2, r = rows[rowAt(rows, s)];
 				out.push({ p: [r.p[0] + r.side[0] * off, r.p[1], r.p[2] + r.side[2] * off], along: [r.side[2], 0, -r.side[0]], size: [Math.max(0.2, wide), 1, Math.max(0.2, long)], seed: out.length, level: r.p[1], s, off });
 			}
@@ -814,7 +828,7 @@ function wander(s, width, bank, wide = 1, still = 0) {
 }
 
 /** seconds of travel in one texture length, per layer */
-export const TILE_TIME = { body: 2.4, sheet: 2.4, foam: 3.2, falls: 1.25, veil: 1.6, boil: 1.7 };
+export const TILE_TIME = { body: 4.1, sheet: 4.1, foam: 3.2, falls: 1.25, veil: 1.6, boil: 1.7 };
 /**
  * How far a picture lies askew, turns sideways for each turn along. The water still runs straight on, but when a picture comes
  * round it is another part of it that passes: with straight pictures a fall was the same again every 1.5 seconds.
@@ -923,6 +937,8 @@ export function layerGrid(rows, spec, part, slow) {
 	const inAt = meets ? (rows.find((r, i) => i > land && inside(meets, r.p[0], r.p[2]) > 0)?.s ?? Infinity) : Infinity;
 	const past = meets && inAt - rows[land].s > spec.width * 0.5 ? 6 : 0;
 	const tail = /** @type {any} */ (spec).drowned && foot > 0 ? rows[foot].left : 0;
+	/** the last falling row above @type {WaterRow | null} */
+	let low = null;
 	rows.forEach((r, i) => {
 		const atLip = r.lip > -edge && r.lip < edge * 2, parts = atLip ? (stones[r.no] ??= lipStones(r.no, spec.width)) : [];
 		// the river begins and ends on wet ground, not at a straight cut
@@ -930,13 +946,17 @@ export function layerGrid(rows, spec, part, slow) {
 		const ends = r.fall < 0.3 ? smoothstep(0, begin, r.s + begin * 0.03) * smoothstep(0, spec.width * 0.7, (meets ? 1e9 : r.left / r.wide) + spec.width * 0.02) * (meets ? smoothstep(0, meets.width * 1.1, r.left) : 1) : 1;
 		// it bends over the edge: lower and thinner from a few metres before it
 		const bend = atLip ? smoothstep(-edge * 0.3, 0, r.lip) * (1 - smoothstep(0, edge * 0.5, r.lip)) : 0;
+		if (r.fall > 0.3) low = r;
+		// its pool is as wide as what comes down into it, and draws in from there
+		const landed = low && r.fall <= 0.3 && low.down > 4 ? (0.12 + 0.7 * low.open) * (1 - smoothstep(0, spread * 2.2, r.s - low.s)) : 0;
 		for (let c = 0; c < n; c++) {
 			const k = i * n + c, x = across[c];
 			const gone = parts.length ? parted(parts, r.lip, x, spec.width) * (r.lip > 0 ? 0.45 : 1) : 0;
 			// water in the air spreads, more and more on its way down
-			const off = x * (half + spread * (0.12 + 0.7 * r.open) * r.fall) * wander(r.s, spec.width, x < 0 ? -1 : 1, r.wide, r.fall) * drawn(r, spec.width);
+			const off = x * (half + spread * Math.max((0.12 + 0.7 * r.open) * r.fall, landed)) * wander(r.s, spec.width, x < 0 ? -1 : 1, r.wide, r.fall) * drawn(r, spec.width);
 			// a tongue shoots further out than the water beside it: from above the edge is no ruler line
-			const out = pushed(r, x) + (atLip ? edge * smoothstep(-edge * 0.35, edge * 0.1, r.lip) * (1 - smoothstep(edge, edge * 2, r.lip)) * (0.2 * (patchy(x * Math.max(1, spec.width / 26) * 1.9, r.no * 2.7) - 0.35) - 0.06 * gone) * (1 - smoothstep(0.85, 1, Math.abs(x))) : 0);
+			const out = pushed(r, x) + (atLip ? edge * smoothstep(-edge * 0.35, edge * 0.1, r.lip) * (1 - smoothstep(edge, edge * 2, r.lip)) * (0.2 * (patchy(x * Math.max(1, spec.width / 26) * 1.9, r.no * 2.7) - 0.35) - 0.06 * gone) * (1 - smoothstep(0.85, 1, Math.abs(x))) : 0) + (r.step > 0 && r.fall <= 0.15 ? Math.min(1, r.step * 2) * 1.5 * (patchy(x * 3.3 * Math.max(1, half * r.wide / 9), 1.9) - 0.5) : 0);
+			// (and a step's edge runs in and out)
 			position[k * 3] = r.p[0] + r.side[0] * off + r.side[2] * out;
 			position[k * 3 + 1] = r.p[1] - Math.min(0.5, edge * 0.03) * bend + bump(r, x);
 			position[k * 3 + 2] = r.p[2] + r.side[2] * off - r.side[0] * out;
@@ -998,7 +1018,7 @@ export function layerGrid(rows, spec, part, slow) {
 			if (slow !== undefined && part !== 'sheet') alpha *= slow ? lane(x) : 1 - lane(x);
 			if (r.covered && layer === 'foam') alpha *= 1 - smoothstep(0.5, 0.8, Math.abs(x)); // no bank there: a wider river lies over it
 			// the pool of a wide fall is round at its back, its square corners stood out of the spray
-			if (i > land && r.lip > 0 && r.fall <= 0.3 && spec.width > 12) alpha *= 1 - smoothstep(0, layer === 'boil' ? 0.5 : 0.22, Math.abs(x) - (layer === 'boil' ? 0.15 : 0.45) - 0.55 * smoothstep(0, spec.width * 0.45, r.s - rows[land].s));
+			if (i > land && r.lip > 0 && r.fall <= 0.3 && spec.width > 12) alpha *= 1 - smoothstep(0, layer === 'boil' ? 0.3 : 0.2, Math.abs(x) - (layer === 'boil' ? 0.6 : 0.75) - 0.4 * smoothstep(0, spec.width * 0.45, r.s - rows[land].s));
 			// where it comes into a river it lies on that river's water: its own water ends at the bank, its foam goes on and thins out
 			// the corner between stream and river is round: on the side by its nearness to the river, on the other from where the stream begins to turn
 			if (meets && r.fall < 0.3) {
@@ -1060,7 +1080,7 @@ export function wetGrid(rows, spec) {
 			const k = i * n + c, bank = x < 0 ? -1 : 1, part = patchy(r.s * 0.37, bank * 2.2);
 			// metres beside a wide river, not a share of it; here broader, there narrower
 			const off = bank * (half * wander(r.s, spec.width, bank, r.wide) * drawn(r, spec.width) + (Math.abs(x) - 1) * wide * (0.7 + 0.8 * part));
-			position.set([r.p[0] + r.side[0] * off, r.p[1] + 0.01, r.p[2] + r.side[2] * off], k * 3);
+			position.set([r.p[0] + r.side[0] * off, r.p[1] + 0.01 + bump(r, x), r.p[2] + r.side[2] * off], k * 3);
 			color[k * 4 + 3] = dark * ends * (1 - opening(spec, r.s, bank));
 			if (i + 1 < rows.length && c + 1 < n && c !== WET.length - 1 && r.fall < 0.4) index.push(k, k + 1, k + n, k + 1, k + n + 1, k + n);
 		});
@@ -1078,8 +1098,8 @@ const over = (r) => smoothstep(-6, -2, r.lip) * (1 - smoothstep(6, 10, r.lip));
 
 /** the white tongues before an edge: each begins at a place of its own, some reach far back, between them the water is clear @param {WaterRow} r @param {number} x @param {number} width */
 function tongue(r, x, width) {
-	const m = Math.max(1, width / 26), far = 2.5 + 5 * patchy(x * m * 3.1, r.no * 1.3 + 2.2);
-	return smoothstep(-far, -far * 0.1, r.lip) * (r.lip < 8 ? 1 : 0) * (0.25 + 0.75 * smoothstep(0.35, 0.8, patchy(x * m * 5.7, r.no + 0.8)));
+	const m = Math.max(1, width / 26), far = 3 + 4 * patchy(x * m * 3.1, r.no * 1.3 + 2.2);
+	return smoothstep(-far, -far * 0.4, r.lip) * (r.lip < 8 ? 1 : 0) * (0.25 + 0.75 * smoothstep(0.35, 0.8, patchy(x * m * 5.7, r.no + 0.8)));
 }
 
 /** 0 = the fast middle of the river, 1 = the slow water at its banks @param {number} x */
@@ -1135,7 +1155,7 @@ function alphaOf(layer, r, x, spec, open) {
 	// strands above, clumps below: from about mid height the water comes apart
 	if (layer === 'falls') return Math.min(1, r.fall * (1 - smoothstep(0.7 - 0.3 * r.open, 1, x)) * (0.6 + 0.8 * spec.foam) * (1 - (/** @type {any} */ (spec).light ? 0 : 0.35) * smoothstep(0.35, 0.8, r.low)));
 	if (layer === 'veil') return Math.min(1, r.fall * (1 - smoothstep(0.93, 1, x)) * (0.75 + 0.8 * spec.foam) * (0.6 + 0.4 * smoothstep(0.03, 0.25, r.low)));
-	if (layer === 'boil') return Math.min(1, boiling(r) * (1 - smoothstep(0.62, 0.98, x)) * (0.4 + spec.foam));
+	if (layer === 'boil') return Math.min(1, boiling(r) * (1 - smoothstep(0.74, 1, x)) * (0.55 + spec.foam));
 	// calm water in the middle is dark and clear: white only where it breaks (r.foam) and along the banks
 	const bank = smoothstep(0.72, 0.92, x) * 0.3 * (1 - open);
 	// the thin line of foam the water leaves where it touches the ground
@@ -1196,12 +1216,12 @@ export function sprayPuff(f, i, time, amount) {
 	const seed = i * 13.7 + (turn % 97) * 3.1;
 	if (burst) {
 		// thrown up where a rope lands, now here, now there: some reach a third of the fall, most stay low
-		const kick = 0.35 + 1.15 * rnd(seed + 2) ** 2.2, rope = (Math.floor(rnd(seed + 6) * 4) + 0.5) / 4 - 0.5;
+		const kick = 0.35 + 1.15 * rnd(seed + 2) ** 2.2, rope = (Math.floor(rnd(seed + 6) * 8) + 0.5) / 8 - 0.5;
 		const side = (rope * 0.9 + (rnd(seed) - 0.5) * 0.2) * f.width * (1.05 + age * 0.3), out = (rnd(seed + 1) - 0.3) * f.width * 0.12 + age * high * 0.28;
 		return {
 			p: [f.p[0] + f.side[0] * side + f.along[0] * out, f.p[1] + high * 0.42 * kick * 3.2 * age * (1 - 0.72 * age), f.p[2] + f.side[2] * side + f.along[2] * out],
 			size: high * (0.24 + 0.2 * rnd(seed + 5)) * (0.6 + age * 1.5),
-			alpha: amount * 0.8 * smoothstep(0, 0.06, age) * (1 - age),
+			alpha: amount * 0.95 * smoothstep(0, 0.06, age) * (1 - age),
 			turn: rnd(seed + 3) * Math.PI * 2 + age * (rnd(seed + 4) - 0.5) * 2
 		};
 	}
@@ -1361,7 +1381,7 @@ export function ripplePixels(size) {
 	for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
 		// waves twice as long as wide along the river, with fine ripples a quarter of their size on top; sharp crests, round troughs
 		const x = i / size, y = j / size;
-		height[j * size + i] = 0.8 * fbm(x, y, 7, 4, 2, 5) - 0.5 * Math.abs(fbm(x, y, 9, 6, 2, 17) - 0.5) + 0.2 * fbm(x, y, 29, 19, 2, 29);
+		height[j * size + i] = 0.8 * fbm(x, y, 7, 7, 2, 5) - 0.5 * Math.abs(fbm(x, y, 9, 11, 2, 17) - 0.5) + 0.2 * fbm(x, y, 29, 32, 2, 29);
 	}
 	const out = new Uint8Array(size * size * 4);
 	/** @param {number} i @param {number} j */
@@ -1369,7 +1389,7 @@ export function ripplePixels(size) {
 	const steep = size / 28;
 	for (let j = 0; j < size; j++)
 		for (let i = 0; i < size; i++) {
-			const dx = (at(i - 1, j) - at(i + 1, j)) * steep, dy = (at(i, j - 1) - at(i, j + 1)) * steep, l = Math.hypot(dx, dy, 1), k = (j * size + i) * 4;
+			const dx = (at(i - 1, j) - at(i + 1, j)) * steep, dy = (at(i, j - 1) - at(i, j + 1)) * steep * 0.59, l = Math.hypot(dx, dy, 1), k = (j * size + i) * 4;
 			out[k] = 127.5 + (127.5 * dx) / l;
 			out[k + 1] = 127.5 + (127.5 * dy) / l;
 			out[k + 2] = 127.5 + 127.5 / l;

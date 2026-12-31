@@ -220,7 +220,7 @@ function scrolling(tex) {
 }
 
 /** how many puffs a cloud has: fewer on a phone @param {number} spray @param {boolean} light */
-const puffCount = (spray, light) => Math.round((light ? 18 : 66) * Math.min(1, 0.4 + spray));
+const puffCount = (spray, light) => Math.round((light ? 18 : 130) * Math.min(1, 0.4 + spray));
 
 const right = new THREE.Vector3(), up = new THREE.Vector3(), turned = new THREE.Quaternion(), own = new THREE.Quaternion(), lit = [1, 1, 1];
 
@@ -366,8 +366,8 @@ export function createFlowWater(record, opts = {}) {
 		normalMap: running(pics.ripple, 'body', 1, 1, way),
 		normalScale: new THREE.Vector2(0.62 - 0.24 * brook, 0.62 - 0.24 * brook),
 		// light and dark, dull and bright wander over the waves at speeds of their own: one picture alone was seen coming round every 2.4 seconds
-		map: running(pics.tone, 'body', 0.23, 0.37, way * 0.8, 0.007),
-		roughnessMap: running(pics.tone, 'body', 0.43, 0.61, way * 1.17, -0.011)
+		map: running(pics.tone, 'body', 0.39, 0.37, way * 0.8, 0.007),
+		roughnessMap: running(pics.tone, 'body', 0.73, 0.61, way * 1.17, -0.011)
 	});
 	// a brook is clear, not a mirror: at a flat angle to a low sun the whole of it was one gold sheet
 	const water = new THREE.MeshPhysicalMaterial({ ...calm(1), specularIntensity: 0.52 - 0.32 * brook, depthWrite: brook < 0.5 });
@@ -405,7 +405,7 @@ export function createFlowWater(record, opts = {}) {
 	};
 	// a phone draws neither: there the strands and the sheet stay whole to the foot (spec.light)
 	if (!opts.light) add('veil', 'veil', raised(strands(4, running(pics.lumps, 'veil'), running(pics.rip, 'veil', 0.7, 0.5, 0.8, 0.019), 0.32), pics.relief, 'veil'), 10);
-	if (!opts.light) add('boil', 'boil', raised(strands(3, running(pics.boil, 'boil'), running(pics.mask, 'boil', 0.4, 0.45, 0.7, 0.023), 0.18), pics.boiled, 'boil'), 9);
+	if (!opts.light) add('boil', 'boil', raised(strands(3, running(pics.boil, 'boil'), running(pics.mask, 'boil', 0.4, 0.45, 0.7, 0.023), 0.28), pics.boiled, 'boil'), 9);
 
 	/** what is drawn of it now, made again when the ground under the river is known @type {any[]} */
 	let shapes = [];

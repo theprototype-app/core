@@ -99,7 +99,8 @@ const LAYER_PARTS = /** @type {Record<string, { layer: string, region: string, s
 });
 /** where one strand may be, in words: added up. High on the head, what starts lower lies under it; the front one beside the parting, in it grows none */
 const SPOTS = /** @type {Record<string, number[]>} */ ({ top: [0, 1, 0], front: [0.22, 0.45, 0.6], back: [0, 0.7, -0.6], left: [0.7, 0.5, 0], right: [-0.7, 0.5, 0] });
-const PART_NAMES = [...REGIONS.filter((x) => x !== 'lengths'), ...Object.keys(LAYER_PARTS), 'strand'];
+/** (made when asked for: a file that shares its download with others only declares, scripts/lazy-bits.cjs) */
+const partNames = () => [...REGIONS.filter((x) => x !== 'lengths'), ...Object.keys(LAYER_PARTS), 'strand'];
 
 /** Colours in words, as an AI writes them: "tips #e6397c; inside #2f6fe0 60%; all #3a2417 #c49a55 change 65%; highlights front #f0dcae 40%; strand left #19b5b0", or none.
  * @param {string} text @returns {{ parts: Parameters<typeof colourHair>[1], error?: string }} */
@@ -109,7 +110,7 @@ export function partsOf(text) {
 	const parts = [];
 	for (const one of text.split(/[;\n]/).map((x) => x.trim().toLowerCase()).filter(Boolean)) {
 		let [region, ...rest] = one.split(/[\s,:]+/);
-		if (!PART_NAMES.includes(region)) return { parts, error: `no part "${region.slice(0, 20)}": one of ${PART_NAMES.join(', ')}` };
+		if (!partNames().includes(region)) return { parts, error: `no part "${region.slice(0, 20)}": one of ${partNames().join(', ')}` };
 		const own = Object.hasOwn(LAYER_PARTS, region) ? LAYER_PARTS[region] : null;
 		/** @type {Partial<Part>} */
 		const more = {};

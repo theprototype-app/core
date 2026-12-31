@@ -227,7 +227,7 @@ function scrolling(tex) {
 }
 
 /** how many puffs a cloud has: fewer on a phone @param {number} spray @param {boolean} light */
-const puffCount = (spray, light) => Math.round((light ? 18 : 105) * Math.min(1, 0.4 + spray));
+const puffCount = (spray, light) => Math.round((light ? 18 : 90) * Math.min(1, 0.4 + spray));
 
 const right = new THREE.Vector3(), up = new THREE.Vector3(), turned = new THREE.Quaternion(), own = new THREE.Quaternion(), lit = [1, 1, 1];
 

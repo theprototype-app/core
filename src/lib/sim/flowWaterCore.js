@@ -1343,8 +1343,8 @@ export const rnd = (n) => {
  */
 export function sprayPuff(f, i, time, amount) {
 	const high = Math.sqrt(f.drop) * 4; // a 200 m fall throws its cloud about 55 m up, a 4 m one about 8
-	// of three puffs of a real fall one is the splash itself, one the rim at its foot, one the cloud: small, thick, thrown up and gone
-	const burst = i % 3 === 0 && f.drop > 6, low = i % 3 === 1 && f.drop > 6;
+	// of four puffs of a real fall two are the splash itself, one the rim at its foot, one the cloud: small, thick, thrown up and gone
+	const burst = i % 2 === 0 && f.drop > 6, low = i % 4 === 1 && f.drop > 6;
 	const life = burst ? 0.8 + Math.sqrt(high) * (0.22 + 0.16 * rnd(i + 0.3)) : 2.5 + Math.sqrt(high) * (0.8 + 0.5 * rnd(i + 0.3));
 	const at = time / life + rnd(i + 7.7);
 	const turn = Math.floor(at), age = at - turn;
@@ -1379,7 +1379,7 @@ export function sprayPuff(f, i, time, amount) {
 		p: [f.p[0] + f.side[0] * across + f.along[0] * down, f.p[1] + up, f.p[2] + f.side[2] * across + f.along[2] * down],
 		size: (high * 0.78 + f.width * 0.2) * (0.5 + age * 1.15),
 		white: f.drop > 6 ? 0.86 : 0.95,
-		alpha: amount * 0.46 * smoothstep(0, 0.12, age) * (1 - age) * Math.sqrt(1 - age),
+		alpha: amount * (f.drop > 6 ? 0.56 : 0.46) * smoothstep(0, 0.12, age) * (1 - age) * Math.sqrt(1 - age),
 		turn: rnd(seed + 3) * Math.PI * 2 + age * (rnd(seed + 4) - 0.5)
 	};
 }

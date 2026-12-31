@@ -108,6 +108,13 @@ void hrPaint(vec3 own) {
 }
 #define hrOwn hrOwnHere
 `;
+/** a scalp without colours by hand: its program has nothing of them (hairRuntime.js handProgram) */
+export const NO_SCALP = /* glsl */ `
+const float hrHand = 0.0;
+const vec4 hrVeil = vec4(0.0);
+const float hrUnder = 0.0;
+void hrPaint(vec3 own) {}
+`;
 
 /** a strand's: its root's place, wherever the head is. Only in the programs of heads with colours (their material's define, `hairStrands.js`):
  * asked by a number instead, it made every hair without colours up to 14 % slower */

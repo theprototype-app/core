@@ -24,7 +24,7 @@ import { strandsLine } from './hairCore.js';
 import { reportError } from '../errorReports.js';
 
 const ID = 'hair';
-/** mesh -> what it draws with @type {Map<any, { u: any, low: boolean, geometry: any, source: any }>} */
+/** mesh -> what it draws with @type {Map<any, { u: any, low: boolean, geometry: any, source: any, hand?: boolean }>} */
 let meshes = new Map();
 /** mesh -> the strands on it @type {Map<any, { key: string, hair: any, before: any, next: string, since: number, again?: boolean, flat: boolean, geometry: any, holder: any, old?: any, grown: ReturnType<typeof growHair>, u: any }>} */
 const heads = new Map();
@@ -42,6 +42,52 @@ function byHand(u, holder, h) {
 	u.hrMapAt.has = !!h.map; // (hairMapShader.js wantsHand)
 	u.hrMapAt.value.set(look ? 1 + look.more : 0, look?.at ?? 0.5, u.hrMapAt.value.z);
 }
+/** scalps that wait for that program @type {WeakSet<any>} */
+const handsComing = new WeakSet();
+/** The scalp's program that reads colours, as the strands have one (hairStrands.js coloursFor). One that comes with colours has it from the start, one that gets its first later
+ * is drawn without for as long as it is made beside the drawing. It keeps it when they go. (A define: the program's name is the Cinematic view's while that is on.)
+ * @param {any} o the mesh @param {{ hand?: boolean }} e @param {boolean} wants @param {boolean} fresh its material was put on it just now */
+export function handProgram(o, e, wants, fresh) {
+	if (!(e.hand ||= wants)) return;
+	const has = (/** @type {any} */ m) => 'HS_HAND' in (m.defines ?? {});
+	const put = (/** @type {any[]} */ list) => {
+		for (const m of list) if (!has(m)) [m.defines, m.needsUpdate] = [{ ...m.defines, HS_HAND: '' }, true];
+	};
+	const own = [o.material].flat();
+	if (own.every(has)) return;
+	if (fresh) return put(own);
+	const first = own[0];
+	if (handsComing.has(first)) return;
+	handsComing.add(first);
+	const before = first.onBeforeRender;
+	// from inside a picture: only there one knows what it is drawn into, and a program is made for one target. (The Cinematic view never asks here: it has its own)
+	first.onBeforeRender = function (/** @type {any[]} */ ...args) {
+		const [renderer, scene, camera] = args;
+		first.onBeforeRender = before;
+		before.apply(first, args);
+		const target = renderer.getRenderTarget();
+		setTimeout(() => {
+			const now = o.material;
+			// another material came meanwhile: the look at the tree that finds it puts it right
+			if ([now].flat()[0] !== first) return;
+			const done = () => put(own);
+			if (!renderer.compileAsync) return done();
+			const twins = own.map(twinOf);
+			put(twins);
+			const was = renderer.getRenderTarget();
+			renderer.setRenderTarget(target);
+			o.material = Array.isArray(now) ? twins : twins[0];
+			const made = compileAsync(renderer, o, camera, scene);
+			o.material = now;
+			renderer.setRenderTarget(was);
+			// (until the mesh drew with it, or the program went with the last one that had it)
+			const end = () => (done(), setTimeout(() => twins.forEach((m) => m.dispose()), 2000));
+			made.then(end, end);
+		});
+	};
+}
+/** a material of its own that asks for the same program @param {any} m */
+const twinOf = (m) => Object.assign(m.clone(), { onBeforeCompile: m.onBeforeCompile, customProgramCacheKey: m.customProgramCacheKey, defines: { ...m.defines } });
 /** a stroke is about to be drawn: its first dab waits for nothing */
 export const readyHands = async () => void (hands = await import('./hairMapLook.js'));
 
@@ -137,6 +183,7 @@ export function scanHair(root) {
 				return;
 			}
 			let e = meshes.get(o);
+			const was = e;
 			if (!e || e.low !== low || e.geometry !== o.geometry || e.source !== holder || !hasDeformer(o, ID)) {
 				const u = e?.u ?? kept.get(o) ?? {
 					hrA: { value: new THREE.Vector4() },
@@ -158,13 +205,14 @@ export function scanHair(root) {
 					// its strands' mark for the corner shadows (hairShader.js hairFragment)
 					hrMark: { get value() { return fine.marks ? (/** @type {any} */ (heads.get(o)?.grown?.mesh)?.strandUniforms.hsMark.value ?? 1) : 1; } }
 				};
-				e = { u, low, geometry: o.geometry, source: holder };
+				e = { u, low, geometry: o.geometry, source: holder, hand: e?.hand };
 				measure(o, holder, u);
 				addDeformer(o, ID, { kind: ID, prefix: 'hr', key: low ? 'hairlow1' : 'hair2', decl: HAIR_DECL, vertex: HAIR_VERTEX, fragment: (/** @type {string} */ s) => hairFragment(s, low), uniforms: u }, { slots: true });
 			}
 			const shade = e.u.hrCap.value.w; // its coat's own to say (furRuntime.js)
 			write(e.u, (!coat && drawnAs(heads.get(o), hair)) || hair);
 			byHand(e.u, holder, hair);
+			handProgram(o, e, !!hair.map, e !== was);
 			const on = heads.get(o);
 			(on?.old ?? on?.grown)?.shade(e.u); // the hair that is on the head now
 			if (coat && shade < 0.5) e.u.hrCap.value.w = shade;
@@ -305,7 +353,7 @@ export function readyHair(root, renderer, camera, target) {
 	for (const [o, e] of meshes) {
 		kept.set(o, e.u);
 		const own = o.material;
-		const twin = [own].flat().map((m) => Object.assign(m.clone(), { onBeforeCompile: m.onBeforeCompile, customProgramCacheKey: m.customProgramCacheKey }));
+		const twin = [own].flat().map(twinOf);
 		twins.push(...twin);
 		o.material = Array.isArray(own) ? twin : twin[0];
 		made.push(compileAsync(renderer, o, camera, scene));

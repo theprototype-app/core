@@ -6,7 +6,8 @@ import { vi } from 'vitest';
 vi.mock('$lib/geometries.svelte', () => ({}));
 import { hairOf, hairNumbers, hairPreset, hairPresetOf, HAIR_DEFAULTS, HAIR_PRESETS } from '../../src/lib/hair/hairCore.js';
 import { hairFragment } from '../../src/lib/hair/hairShader.js';
-import { scanHair, hairDebug } from '../../src/lib/hair/hairRuntime.js';
+import { scanHair, hairDebug, handProgram } from '../../src/lib/hair/hairRuntime.js';
+import { colourRegion, emptyMap, writeMap } from '../../src/lib/hair/hairMap.js';
 import { wetSpring } from '../../src/lib/weather/rainMath.js';
 import { addDeformer, deformersOf } from '../../src/lib/vertexDeform.js';
 
@@ -165,5 +166,49 @@ describe('a tuned style keeps its name', () => {
 		for (const { value, hair } of HAIR_STYLES.slice(1)) expect(hairStyleWords(hair)).toBe(value);
 		expect(hairStyleWords({ ...style('bob'), length: 1.3 })).toBe('custom (bob, tuned)');
 		expect(hairStyleWords({ ...style('curly'), hold: 0.2 })).toBe('custom (curly, tuned)');
+	});
+});
+
+describe('a scalp\'s program that reads colours by hand', () => {
+	const has = (m) => 'HS_HAND' in m.defines;
+	it('is all there is of them in the text: without it no map, no layers', () => {
+		const text = hairFragment(FRAG, true), at = text.indexOf('#ifdef HS_HAND'), other = text.indexOf('#else', at), end = text.indexOf('#endif', other);
+		expect(text.slice(at, other)).toContain('hmAll(');
+		const without = text.slice(0, at) + text.slice(other + 5, end) + text.slice(end + 6);
+		expect(without).not.toMatch(/\bhm[A-Z]\w*|\bhrMap/);
+		expect(without).toContain('void hrPaint(vec3 own) {}');
+	});
+	it('comes with a head that has colours from the start, and with no other', () => {
+		const root = new THREE.Group(), [plain, colours] = [mesh(), mesh()], map = emptyMap(0.5);
+		colourRegion(map, 'all', { colour: '#e6397c' });
+		plain.userData.hair = { shine: 0.5 };
+		colours.userData.hair = { shine: 0.5, map: writeMap(map) };
+		root.add(plain, colours);
+		scanHair(root);
+		expect(has(plain.material)).toBe(false);
+		expect(has(colours.material)).toBe(true);
+		scanHair(null);
+		expect(has(colours.material)).toBe(false); // hair off: the object's own material again
+	});
+	it('is made beside the drawing for one that gets its first colour later, and stays when they go', async () => {
+		const o = mesh(), m = o.material, e = {}, made = [];
+		handProgram(o, e, false, false);
+		expect(has(m)).toBe(false);
+		handProgram(o, e, true, false);
+		handProgram(o, e, true, false); // looked at again before the next picture
+		expect(has(m)).toBe(false); // drawn without for now
+		let ready;
+		const renderer = { getRenderTarget: () => 'view', setRenderTarget() {}, compileAsync: (x) => (made.push(x.material), new Promise((r) => (ready = r))) };
+		m.onBeforeRender(renderer, new THREE.Scene(), null);
+		m.onBeforeRender(renderer, new THREE.Scene(), null);
+		await vi.waitFor(() => expect(made.length).toBe(1));
+		expect(made[0]).not.toBe(m);
+		expect(has(made[0])).toBe(true);
+		expect(made[0].customProgramCacheKey).toBe(m.customProgramCacheKey);
+		expect([o.material === m, has(m)]).toEqual([true, false]);
+		ready();
+		await vi.waitFor(() => expect(has(m)).toBe(true));
+		handProgram(o, e, false, false);
+		expect(has(m)).toBe(true);
 	});
 });

@@ -69,7 +69,7 @@ export function handProgram(o, e, wants, fresh) {
 		setTimeout(() => {
 			const now = o.material;
 			// another material came meanwhile: the look at the tree that finds it puts it right
-			if ([now].flat()[0] !== first) return;
+			if ([now].flat()[0] !== first) return void handsComing.delete(first); // (and this one may come back: then it asks again)
 			const done = () => put(own);
 			if (!renderer.compileAsync) return done();
 			const twins = own.map(twinOf);

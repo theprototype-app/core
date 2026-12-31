@@ -211,4 +211,19 @@ describe('a scalp\'s program that reads colours by hand', () => {
 		handProgram(o, e, false, false);
 		expect(has(m)).toBe(true);
 	});
+	it('is asked for again when the material was off the mesh for a moment', async () => {
+		const o = mesh(), m = o.material, e = {}, made = [];
+		const renderer = { getRenderTarget: () => null, setRenderTarget() {}, compileAsync: (x) => (made.push(x.material), Promise.resolve()) };
+		const draw = () => m.onBeforeRender(renderer, new THREE.Scene(), null);
+		handProgram(o, e, true, false);
+		draw();
+		o.material = new THREE.MeshStandardMaterial(); // before its turn came
+		await new Promise((r) => setTimeout(r, 20));
+		expect(made.length).toBe(0);
+		o.material = m;
+		handProgram(o, e, true, false);
+		draw();
+		await vi.waitFor(() => expect(has(m)).toBe(true));
+		expect(made.length).toBe(1);
+	});
 });

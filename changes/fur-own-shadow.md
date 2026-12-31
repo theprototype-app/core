@@ -1,0 +1,1 @@
+- **No dark patch on the cheek of a short-haired animal.** A cat's fur threw a shadow with a hard edge on itself, from the ear to the eye, seen in the Cinematic view. The shadow under its chin and belly stays.

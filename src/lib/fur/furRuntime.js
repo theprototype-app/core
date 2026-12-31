@@ -21,7 +21,7 @@ import { hairNumbers, HAIR_DEFAULTS } from '../hair/hairCore.js';
 import { reducedMotion } from '../motion.js';
 import { headFrame } from '../hair/hairStrands.js';
 import { REDUCED_LAYER } from '../overloadGuard.js';
-import { FUR_LEVELS, furAway, furGovernor, furPaint, furStart, layersSeen } from './furCore.js';
+import { FUR_LEVELS, furAway, furGovernor, furPaint, furStart, layersSeen, shadeAsked } from './furCore.js';
 import { cornersOf } from './furParts.js';
 import { animalsOf, choose, needOf } from './furAnimals.js';
 import { areaOf, facing, groundMap } from './coatCore.js';
@@ -469,6 +469,8 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			visible = there();
 		}
 
+		/** how big its animal is, in the world */
+		let body = 0;
 		/** how its shadow was last drawn: pushed so, as wet, as many hairs as long */
 		const pushShadow = new THREE.Vector3(NaN, NaN, NaN);
 		let [wetShadow, drawnShadow, longShadow] = [NaN, NaN, NaN];
@@ -533,6 +535,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			u.fuTime.value.y = world;
 			const hair = long(now, scale) * scale;
 			u.fuForm.value.x = full = hair;
+			u.fuTime.value.w = shadeAsked(hair, body);
 			u.hsWet.value = wet;
 			reshape(wet);
 			around.center.copy(at);
@@ -623,8 +626,9 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			};
 		});
 
-		/** @param {import('./furCore.js').Fur} f @param {number} [whole] how long its animal is now */
-		function write(f, whole = span) {
+		/** @param {import('./furCore.js').Fur} f @param {number} [whole] how long its animal is now @param {number} [radius] of that animal, in the world */
+		function write(f, whole = span, radius = body) {
+			body = radius;
 			if (now !== f && JSON.stringify([now, span]) !== JSON.stringify([f, whole])) cast = 'no';
 			now = f;
 			span = whole;
@@ -814,7 +818,7 @@ export function scanFur(list, skinOf = () => null, root = null) {
 		const e = coats.get(mesh);
 		const same = e && e.geometry === mesh.geometry && e.holder === holder && (!e.coat || e.coat.parts[0].parent === scene);
 		if (e && same) {
-			e.coat?.write(fur, span);
+			e.coat?.write(fur, span, a.radius);
 			e.coat?.see();
 			e.coat?.wear(skinOf(mesh));
 			if (e.key === key) {
@@ -884,7 +888,7 @@ export function scanFur(list, skinOf = () => null, root = null) {
 				continue;
 			}
 			if (work) work.coat = null; // it is shown now
-			coat?.write(fur, span); // the numbers may have moved on meanwhile
+			coat?.write(fur, span, a.radius); // the numbers may have moved on meanwhile
 		} catch (err) {
 			console.log('fur could not grow', err); // not tried again until its shape changes
 		}

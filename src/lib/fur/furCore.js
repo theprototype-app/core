@@ -61,6 +61,10 @@ export function furAway(pixels, l) {
 }
 /** shorter than this the few hairs left are specks */
 const SPARSE = 0.25;
+/** How far over a coat it asks the shadow map, all in the world. Its own hairs and the round of its own cheek have to stay under that, or their shadow lies on it with a hard
+ * edge: so it goes by the animal, not by the hair alone (a cat's are short). Not much further than it takes: the head's shadow on the throat is a real one.
+ * @param {number} hair its length @param {number} radius of the animal */
+export const shadeAsked = (hair, radius) => Math.min(3 * hair, Math.max(0.7 * hair, 0.12 * radius));
 /** What a layer of the undercoat covers on average, by its height 0..1: where its dots are finer than a pixel it is there whole or not at all
  * (furShader.js SHELL_DOT, cinematic/furCover.js) @param {number} h */
 const covers = (h) => (h <= 0.55 ? 1 : 0) * (0.95 - 0.83 * h);

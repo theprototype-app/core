@@ -10,6 +10,7 @@ describe('every piece of the fur shaders lands', () => {
 	const { vertexShader, fragmentShader } = THREE.ShaderLib.standard;
 	it('the coat', () => {
 		expect(coatVertex(vertexShader, true)).toContain('only other things throw a shadow');
+		expect(coatVertex(vertexShader, true)).toContain('normalize(hsN) * fuTime.w');
 		const s = coatFragment(fragmentShader);
 		for (const piece of ['fuTip.rgb', 'a mane is coarse', ...OPEN]) expect(s).toContain(piece);
 	});

@@ -1,7 +1,7 @@
 // The brush that colours hair in the viewport: what of the hair is under it, and what it keeps of a person's settings.
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { brushOf, hairUnder, strokeOf } from '../../src/lib/hair/hairPick.js';
+import { brushOf, goesThrough, hairUnder, strokeOf } from '../../src/lib/hair/hairPick.js';
 import { START, TOOLS } from '../../src/lib/hair/hairToolsLayout.js';
 import { POINTS } from '../../src/lib/hair/strandsCore.js';
 
@@ -84,5 +84,48 @@ describe('the brush settings', () => {
 		expect(strokeOf({ ...brushOf(null), many: 2 })).toMatchObject({ where: 'whole', colours: START.colours.slice(0, 2) });
 		expect(strokeOf(brushOf(null))).toMatchObject({ where: 'here', colour: START.colours[0], strength: 0.7, erase: false });
 		expect(strokeOf({ ...brushOf(null), many: 2, tool: 'off', where: 'tips' })).toMatchObject({ where: 'tips', erase: true });
+	});
+});
+
+describe('the finer tools', () => {
+	const guides = hang([[0.2, 0.4, 0.5], [0.3, 0.4, 0.5], [0.25, 0.4, 0.1]]);
+	it('one strand is a single place, between the hairs round the pointer', () => {
+		const spot = hairUnder([head({ guides })], camera, view, ...on(0.25, 0, 0.5), 40, 0.5, 'one');
+		expect(spot?.places).toHaveLength(1);
+		const [x, , z] = /** @type {number[]} */ (spot?.places[0][0]);
+		expect(x / z).toBeGreaterThan(0.2 / 0.5);
+		expect(x / z).toBeLessThan(0.3 / 0.5);
+	});
+	it('inside finds what hangs under the rest too, and says which that is', () => {
+		const at = on(0.25, 0, 0.5);
+		expect(hairUnder([head({ guides })], camera, view, ...at, 40, 0.5)?.places.every((p) => !p[2])).toBe(true);
+		const all = hairUnder([head({ guides })], camera, view, ...at, 40, 0.5, 'through')?.places ?? [];
+		expect(all.map((p) => !!p[2]).sort()).toEqual([false, false, true]);
+	});
+	it('all takes what hangs under a lock and grows beside it, not the hair of the nape', () => {
+		const lots = [head({ guides: hang([[0.25, 0.4, 0.5], [0.25, 0.4, 0.25], [0.2, 0.05, -0.35]]), ways: new THREE.Matrix4() })], at = on(0.25, -0.1, 0.5);
+		const zs = (/** @type {any} */ how) => (hairUnder(lots, camera, view, ...at, 60, 1, how)?.places ?? []).map((p) => +p[0][2].toFixed(2)).sort();
+		expect(zs('through')).toEqual([-0.35, 0.25, 0.5]);
+		expect(zs('all')).toEqual([0.25, 0.5]);
+		expect(hairUnder(lots, camera, view, ...at, 60, 1, 'all')?.places.every((p) => !p[2])).toBe(true);
+	});
+	it('a colour lighter than the hair goes through by itself, until somebody chooses', () => {
+		const b = brushOf({ colours: ['#e9dcc0', '#15161a', '#15161a'] });
+		expect(goesThrough(b, '#4a3020')).toBe(true);
+		expect(goesThrough(b, '#e6d6b8')).toBe(false);
+		expect(goesThrough({ ...b, colours: ['#15161a', '#e9dcc0', '#fff000'] }, '#4a3020')).toBe(false); // (the second is not in use)
+		expect(goesThrough({ ...b, through: false }, '#4a3020')).toBe(false);
+		expect(goesThrough({ ...b, through: true }, '#e6d6b8')).toBe(true);
+		expect(goesThrough({ ...b, tool: 'strand', through: true }, '#4a3020')).toBe(false);
+		expect(brushOf({ through: 'x' }).through).toBe(null);
+	});
+	it('each tool puts its colour on its own layer', () => {
+		const b = brushOf({ strength: 60, share: 30, from: 'lengths', where: 'tips' });
+		const as = (/** @type {string} */ tool) => strokeOf({ ...b, tool });
+		expect(as('lights')).toMatchObject({ layer: 'lights', where: 'lengths', strength: 0.3, erase: false });
+		expect(as('strand')).toMatchObject({ layer: 'strand', where: 'whole', strength: 1 });
+		expect(as('inner')).toMatchObject({ layer: 'inner', where: 'whole', strength: 0.6 });
+		expect(as('colour')).toMatchObject({ layer: 'hand', where: 'tips', strength: 0.6 });
+		expect(brushOf({ from: 'nowhere', turn: 900 })).toMatchObject({ from: START.from, turn: 85 });
 	});
 });

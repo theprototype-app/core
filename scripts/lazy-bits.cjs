@@ -16,7 +16,7 @@ const LAZY_BITS = {
 	'ai-bits': ['ai/personAsk', 'ai/flowEditCore', 'ai/toolAnswer', 'ai/personToolNames', 'connector/peopleCore', 'agent/postShot', 'agent/postShotCore'],
 	'model-edit-bits': ['glbEdit', 'download/glbEdit', 'modelClips', 'meshParts'],
 	'rig-bits': ['rig/halfTracks', 'rig/weightsCore', 'rig/bonesCopies'],
-	'shadow-bits': ['shadows/shadowLevelParams', 'shadows/contactShadows'],
+	'shadow-bits': ['shadows/shadowLevelParams', 'shadows/contactShadows', 'render/lightNote'],
 	'vector-in-bits': ['vector/vectorSvgSafety', 'vector/traceCore']
 };
 

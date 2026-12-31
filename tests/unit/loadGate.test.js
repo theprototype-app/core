@@ -2,6 +2,7 @@
 // without this the play page's full screen (or the editor's line) would stay for ever.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { Matrix4 } from 'three';
 
 vi.mock('../../src/lib/sceneLoader', async () => ({ sceneLoad: (await import('svelte/store')).writable(null) }));
 vi.mock('../../src/stores/appStore', async () => {
@@ -19,16 +20,17 @@ vi.mock('../../src/lib/hdri/skyEnv.js', async () => ({
 	hdriStatus: (await import('svelte/store')).writable({ state: 'ready' })
 }));
 vi.mock('../../src/lib/audioEngine', () => ({ setLoadQuiet: () => {} }));
-vi.mock('../../src/lib/render/view.js', () => ({ frameCount: () => 0 }));
+vi.mock('../../src/lib/render/view.js', () => ({ frameCount: () => (source.draws ? ++source.pictures : 0) }));
 vi.mock('../../src/lib/playSpawn', () => ({ currentSpawn: () => null }));
 vi.mock('../../src/lib/placeholders', () => ({ placeholderBoxOf: () => [0, 0, 0, 1, 1, 1] }));
-const source = vi.hoisted(() => ({ broken: true, reads: 0 }));
+/** `stubs`: the pieces still standing as placeholders, each with its file's load and whether its fill is at work */
+const source = vi.hoisted(() => ({ broken: true, reads: 0, draws: false, pictures: 0, stubs: /** @type {any[]} */ ([]) }));
 vi.mock('../../src/lib/packRefs', () => ({
-	stubLoadInfo: () => null,
+	stubLoadInfo: (/** @type {any} */ stub) => stub.info ?? null,
 	placeholderStubObjects: () => {
 		source.reads++;
 		if (source.broken) throw new Error('broken placeholder');
-		return [];
+		return source.stubs;
 	}
 }));
 
@@ -55,6 +57,8 @@ beforeEach(() => {
 	vi.useFakeTimers();
 	source.broken = true;
 	source.reads = 0;
+	source.stubs = [];
+	source.draws = false;
 	screen = { hidden: false };
 	vi.stubGlobal('window', globalThis);
 	vi.stubGlobal('document', { getElementById: (/** @type {string} */ id) => (id === 'tp-load' ? screen : null) });
@@ -154,5 +158,110 @@ describe('a play link that only joins a session', () => {
 	it('the play page draws that line, for a joined player only and never over the screen or a scene file', () => {
 		const src = readFileSync(new URL('../../src/PlayApp.svelte', import.meta.url), 'utf8');
 		expect(src).toMatch(/<Lazy load=\{loadSceneLoadBar\} when=\{!\$loadHeld && !\$sceneLoad && \(!!\$sessionHost \|\| \$waitingForApproval\.length > 0\)\} \/>/);
+	});
+});
+
+describe('a piece whose file gave up, and is asked for again by a scene change', () => {
+	const NOT_FOUND = { status: 404, reason: 'file not found', retryable: false };
+	/** @param {string} name @param {any} load @param {boolean} [filling] */
+	const piece = (name, load, filling = true) => ({
+		name,
+		info: { item: name, load, filling },
+		updateWorldMatrix: () => {},
+		matrixWorld: new Matrix4()
+	});
+	const again = () => piece('Harbour duck', { phase: 'fetching', attempt: 0, error: NOT_FOUND, gaveUp: true });
+
+	it('held, the scene load over: the screen ends with its name, not as if all stood', async () => {
+		source.broken = false;
+		source.draws = true;
+		const { hold, gate, sceneLoad, seen } = await page();
+		hold.holdLoad();
+		sceneLoad.set(JOB);
+		gate.startLoadGate({ hold: true });
+		source.stubs = [again()];
+		await run(100);
+		sceneLoad.set(null);
+		await run(2000);
+		expect(seen.view.step).toBe('done');
+		expect(seen.view.line).toBe('1 object did not load');
+		expect(seen.view.failed).toEqual(['Harbour duck']);
+		expect(seen.held).toBe(true);
+	});
+
+	it('it leaves the list when it does arrive', async () => {
+		source.broken = false;
+		source.draws = true;
+		const { hold, gate, sceneLoad, seen } = await page();
+		hold.holdLoad();
+		sceneLoad.set({ ...JOB, phase: 'objects' });
+		gate.startLoadGate({ hold: true });
+		source.stubs = [again()];
+		await run(500);
+		expect(seen.view.step).toBe('objects');
+		source.stubs = [];
+		sceneLoad.set(null);
+		await run(2000);
+		expect(seen.view.step).toBe('done');
+		expect(seen.view.failed).toEqual([]);
+	});
+
+	it('the editor line and a guest line name it too, then go by themselves', async () => {
+		source.broken = false;
+		source.draws = true;
+		const { gate, sceneLoad, seen } = await page();
+		const { loading, loadingcount } = /** @type {any} */ (await import('../../src/stores/appStore'));
+		gate.startLoadGate();
+		source.stubs = [again()];
+		sceneLoad.set(JOB);
+		await run(200);
+		sceneLoad.set(null);
+		await run(2000);
+		expect(seen.view.line).toBe('1 object did not load');
+		await run(9000);
+		expect(seen.view).toBe(null);
+		loading.set(['a']);
+		loadingcount.set(1);
+		await run(200);
+		loading.set([]);
+		await run(2000);
+		expect(seen.view.line).toBe('1 object did not load');
+		await run(9000);
+		expect(seen.view).toBe(null);
+	});
+
+	it('held, a near piece still on its way with no verdict: the wait goes on, Start anyway comes, its verdict ends it', async () => {
+		source.broken = false;
+		source.draws = true;
+		const { hold, gate, sceneLoad, seen } = await page();
+		hold.holdLoad();
+		sceneLoad.set(JOB);
+		gate.startLoadGate({ hold: true });
+		// an ordinary retry (the server was busy): an error from before, but it has not given up
+		source.stubs = [piece('Harbour duck', { phase: 'fetching', attempt: 1, error: { status: 503, reason: 'server unavailable', retryable: true } })];
+		await run(100);
+		sceneLoad.set(null);
+		await run(5000);
+		expect(seen.view.step).not.toBe('done');
+		expect(seen.view.failed).toEqual([]);
+		await run(16000);
+		expect(seen.view.startAnyway).toBe(true);
+		source.stubs = [piece('Harbour duck', { phase: 'failed', attempt: 3, error: NOT_FOUND, gaveUp: true })];
+		await run(2000);
+		expect(seen.view.line).toBe('1 object did not load');
+	});
+
+	it('held, a placeholder nothing works on any more never holds the screen', async () => {
+		source.broken = false;
+		source.draws = true;
+		const { hold, gate, sceneLoad, seen } = await page();
+		hold.holdLoad();
+		sceneLoad.set(JOB);
+		gate.startLoadGate({ hold: true });
+		source.stubs = [piece('Lost', null, false)];
+		await run(100);
+		sceneLoad.set(null);
+		await run(2000);
+		expect(seen.view.step).toBe('done');
 	});
 });

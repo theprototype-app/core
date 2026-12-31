@@ -1,5 +1,5 @@
 {
-	"about": "One-tap hair colours. colours = as in the AI's hairColours field: a part, then 1 to 3 colours from root to tip, then a strength. looks.webp = a row a look, in this order, made by scripts/hair-looks-pictures.cjs.",
+	"about": "One-tap hair colours. colours = as in the AI's hairColours field: a part, then 1 to 3 colours from root to tip, then a strength. width = fine, medium or wide highlights (medium if not said). looks.webp = a row a look, in this order, made by scripts/hair-looks-pictures.cjs.",
 	"looks": [
 		{ "id": "honey-balayage", "label": "Honey balayage", "colours": "all #603c24 #a56a3b #dcae78; front #f3c78c 42%; regrowth #3a261a" },
 		{ "id": "copper-melt", "label": "Copper melt", "colours": "all #6a2a16 #ac5026 #f3a274; regrowth #26130c" },
@@ -8,6 +8,10 @@
 		{ "id": "mermaid", "label": "Mermaid", "colours": "all #1f4e79 #19a7a0 #7fd8b0; regrowth #0c1a33" },
 		{ "id": "sunset", "label": "Sunset", "colours": "all #a31c34 #f0642f #f7c948; regrowth #5a1024" },
 		{ "id": "galaxy", "label": "Galaxy", "colours": "all #1a1440 #3c1f74 #d65db1; inside #2f6fe0 70%; regrowth #0b0a1e" },
-		{ "id": "black-cherry", "label": "Black cherry", "colours": "all #1a0c10 #2e0c14 #701326" }
+		{ "id": "black-cherry", "label": "Black cherry", "colours": "all #1a0c10 #2e0c14 #701326" },
+		{ "id": "ombre", "label": "Ombre", "colours": "all #402a21 #7f583e #e6bd92 change 62%" },
+		{ "id": "balayage", "label": "Balayage", "colours": "all #4a3020; balayage #a87a56 #c8966e #e4b586 52% change 40%; balayage front #a87a56 #c8966e #e4b586 72% change 40%" },
+		{ "id": "wide-highlights", "label": "Wide highlights", "width": "wide", "colours": "all #4a3222; highlights #6f4f39 #bd8a60 #bd8a60 26% change 20%" },
+		{ "id": "front-locks", "label": "Front locks", "width": "fine", "colours": "all #4a3020; face #b5815a; highlights face #dfb389 60%" }
 	]
 }

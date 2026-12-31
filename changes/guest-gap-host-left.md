@@ -1,0 +1,1 @@
+- **A guest still gets late changes when the host leaves just then.** If the host left in the moment someone was joining, the newcomer no longer learned what another person or their assistant had made or changed in that moment. Now it asks somebody who is still in the session, and gets it from them.

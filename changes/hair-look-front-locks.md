@@ -1,0 +1,1 @@
+- **A ready look for hair: Front locks.** The locks beside the face are light and the rest stays brown, under Colour looks. It is offered on hair from about bob length on; a head that wears it and is cut short keeps its colours. A connected AI can use it by its name too, and is told when the hair is too short.

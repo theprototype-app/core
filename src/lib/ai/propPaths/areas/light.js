@@ -5,6 +5,7 @@
 import { registerArea } from '../core.js';
 import { lightStateOf, recordLightChange, sendLight } from '$lib/multiEdit';
 import { LIGHT_PARAMS, SHADOW_TYPES, SHADOW_SIZES, ownSoftness, setOwnSoftness, setShadowMapSize } from '$lib/lightParams';
+import { switchShadow } from '$lib/render/lightSet.js';
 import { pokeScene } from '../../../../stores/sceneStore.js';
 
 const DEG = 180 / Math.PI;
@@ -47,7 +48,7 @@ registerArea({
 		for (const [k, v] of Object.entries(patch)) {
 			if (k === 'color' || k === 'groundColor') o[k].set(v);
 			else if (k === 'angle') o.angle = v / DEG;
-			else if (k === 'castShadow') o.castShadow = v;
+			else if (k === 'castShadow') switchShadow(o, v);
 			else if (k === 'shadow.mapSize') setShadowMapSize(o, Number(v));
 			else if (k === 'shadow.bias') o.shadow.bias = v;
 			else if (k === 'shadow.softness') setOwnSoftness(o.shadow, v);

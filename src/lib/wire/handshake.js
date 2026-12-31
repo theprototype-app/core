@@ -13,14 +13,14 @@ import { peerHas, myFeatures, WIRE_PROTO } from '$lib/wireProto';
 import { sendAgentLogTo } from '$lib/agentLog';
 import { sendAgentChatBacklogTo } from '$lib/agentChat';
 import { sendConnectorMutesTo } from '$lib/connectorMute.js'; // 113-final Q6b
-import { myKind, rosterRowsOut, isAgentSession, inviteIdOf } from '$lib/inviteStore';
+import { myKind, rosterRowsOut, isAgentSession, inviteIdOf, isAgentPeer } from '$lib/inviteStore';
 import { isHeldOut, blockReplay } from '$lib/peerModeration';
 import { myDevice } from '$lib/peerFacts';
 import { sessionHost } from '$lib/connectionState';
 import { shareableRosterRows } from '$lib/rosterOrigin';
 import { fastChannelEnabled } from '$lib/fastChannel';
 import { meshHosts } from '$lib/peerDrop';
-import { mySceneWire, holdsPrivate, HELD_WHILE_PRIVATE, myScene } from '$lib/peerScenes';
+import { mySceneWire, holdsPrivate, HELD_WHILE_PRIVATE, myScene, privacySplit, sameRoomOrUnknown } from '$lib/peerScenes';
 import { moduleVersions } from '$lib/moduleSDK';
 import { APP_VERSION, COMMIT_SHA } from '$lib/version.js';
 import { healLinkLocks } from '$lib/lockControl';
@@ -49,7 +49,7 @@ import { kitEntityPayloads } from '$lib/kit/entityApp.js'; // 34 R2 (kit-entitie
 import { behaviourPayloads } from '$lib/behaviours/load.js';
 import { localSceneCount, connectDecisionApplies, noteHandshakeDeferred, registerWorldStatePush } from '$lib/sessions';
 import { isVRMode, lockedObjects, objectsGroup } from '../../stores/sceneStore';
-import { knownForAsk, stampsClearedAt, ownChangeAt } from '$lib/editStamps'; // reconnect keeps the newest copy
+import { knownForAsk, stampsClearedAt, ownChangeAt, MISSED_TOLD_MS } from '$lib/editStamps'; // reconnect keeps the newest copy
 import { userdata, waitingForApproval, peers, loading } from '../../stores/appStore';
 import { get } from 'svelte/store';
 import { STATE_PULLS } from './registry.js';
@@ -145,6 +145,7 @@ export function requestFullState(self, conn, opts = {}) {
 	const keepOurs = !!self.sawReturn?.has(conn.peer);
 	sendToPeer(conn, {type: 'getobjects', count: localSceneCount(), ...(opts.arriving ? { arriving: true } : {}), ...(known ? { known } : {})})
 	noteSnapshotAsked(conn.peer)
+	if (get(sessionHost) === conn.peer) noteSceneGiver(conn.peer) // the page our scene comes from (askMissed)
 	// the `getstate` FEATURE: toward a peer whose link has it, ONE ask stands for every request below, answered
 	// in the same order. A link whose features are not heard yet (our own dial, before its `modules`) has no
 	// feature, so a first handshake we dial sends the requests one by one, as every link did before.
@@ -180,26 +181,61 @@ const missedAsked = new Set();
  * made or changed before it did (sendMissed). Each ask says what we hold newer (`known`: our own changes and what we
  * heard from others; an older host does not read it). An ask waits while our own scene is still landing, and they go
  * on when the host role moves to somebody else in between: the page that answered us is the one that knows since when.
- * No host known yet: looked at again for a while.
+ * No host known yet: looked at again for a while. The page that gave us the scene has LEFT (before this, or between
+ * two asks): one person who is still there is asked in its place (missedStandIn).
  * @param {any} self @param {any} conn the link to that person @param {number} [tries]
  */
 export function askMissed(self, conn, tries = 0) {
-	const host = get(sessionHost);
+	const led = get(sessionHost);
+	const host = led || missedStandIn(self, conn.peer);
 	if (missedAsked.has(host + ' ' + conn.peer)) return;
 	if (!host) return void (tries < 20 && setTimeout(() => conn.open !== false && askMissed(self, conn, tries + 1), 1000));
 	// a host from before 2.10.1 does not know the ask (it would count it as a failing message): not asked
-	if (host === conn.peer || !peerHas(host, 'getmissed')) return;
+	// (our host's own work reaches us over its link; a page asked in the host's place may be the one we ask about)
+	// (an assistant's page names the next host itself: when that is the person asked about and the first host is gone, they are asked)
+	const first = !sceneGiver || sceneGiver.id === host || !!self.connections?.[sceneGiver.id]?.open;
+	if ((led && host === conn.peer && first) || !peerHas(host, 'getmissed')) return;
 	if (missedAsked.size >= 512) missedAsked.clear();
 	missedAsked.add(host + ' ' + conn.peer);
 	const ask = (/** @type {number} */ waited) => {
-		const link = self.connections[host];
-		if (conn.open === false || !link?.open) return;
+		const to = self.connections[host]?.open ? host : missedStandIn(self, conn.peer);
+		const link = self.connections[to];
+		if (conn.open === false || !to || !link?.open) return;
 		if (/** @type {any[]} */ (get(loading) ?? []).length && waited < 30) return void setTimeout(() => ask(waited + 1), 1000);
-		const e = knownForAsk(host, holdsObject)?.e?.filter(([, at]) => at > sessionNow() - MISSED_KNOWN_MS);
-		noteMissedAsk(host, conn.peer);
+		const e = knownForAsk(to, holdsObject)?.e?.filter(([, at]) => at > sessionNow() - MISSED_KNOWN_MS);
+		noteMissedAsk(to, conn.peer);
 		sendToPeer(link, { type: 'getmissed', from: conn.peer, ...(e?.length ? { known: { e } } : {}) });
 	};
 	for (const ms of MISSED_ASKS) setTimeout(() => ask(0), ms);
+}
+
+/** the page that gave us our scene (our host when we asked for it), and when we asked (ms) @type {{id: string, at: number} | null} */
+let sceneGiver = null;
+/** @param {string} peerId @param {number} [now] */
+export function noteSceneGiver(peerId, now = Date.now()) {
+	sceneGiver = { id: peerId, at: now };
+}
+
+/**
+ * THE PAGE THAT GAVE US OUR SCENE HAS LEFT while we were still joining: nobody there can say any more what a third
+ * person made in the gap. Somebody who was in the session before us still holds it, so ONE of them is asked in its
+ * place: a person (an assistant's page answers no ask) whose page knows the ask, the lowest id, and the person we ask
+ * about only when nobody else is there (then about their own work). That page answers only a guest its host told it
+ * about (sessionHandshake.js sendMissed), so nobody is asked long after our join, and nobody when we joined nobody.
+ * Nobody who stands in another scene or keeps theirs private: that page would not answer.
+ * @param {any} self @param {string} person whose work we ask about @param {{agent?: (id: string) => boolean, here?: (id: string) => boolean}} [o] for tests
+ * @returns {string} '' = nobody
+ */
+export function missedStandIn(self, person, o = {}) {
+	const giver = sceneGiver;
+	if (!giver || self.connections?.[giver.id]?.open || Date.now() - giver.at > MISSED_TOLD_MS) return '';
+	const agent = o.agent ?? isAgentPeer;
+	const here = o.here ?? ((/** @type {string} */ id) => !privacySplit(id) && sameRoomOrUnknown(id));
+	const me = String(self.peer?.id ?? '');
+	const ids = Object.keys(self.connections ?? {})
+		.filter((id) => id !== me && id !== giver.id && self.connections[id]?.open && !agent(id) && peerHas(id, 'getmissed') && here(id))
+		.sort();
+	return ids.find((id) => id !== person) ?? ids[0] ?? '';
 }
 
 /** how long after an ask a replace from the asked page is taken for its answer (a big model takes a while to leave) */
@@ -283,10 +319,10 @@ export function missedStale(self, from, uuids, o = {}) {
 	return stale.length > 0 && missedRefused(self, from, stale, { now });
 }
 
-/** tests: forget the asks */
+/** we left the session (and tests): forget the asks, and who gave us the scene */
 export function resetMissedAsks() {
 	clearInterval(missedAgain?.timer);
-	missedAgain = missedAsk = null;
+	missedAgain = missedAsk = sceneGiver = null;
 	missedAsked.clear();
 }
 

@@ -2616,7 +2616,7 @@
 			<!-- 38 NOTES-38 #33: Play is its own section (it was the "Play mode" block inside Physics):
 			     how the pointer acts, grab reach, flying, the simulation, the Playing banner and where
 			     play starts. Same rows, same ids, same scene data (the play block). -->
-			<Section variant="panel" label="Play" closed aliases={['Play mode']} note={sectionNote('Play')}>
+			<Section variant="panel" label="Play" closed aliases={['Play mode']} inside={['Step and hit sounds']} note={sectionNote('Play')}>
 				<PropRow label="Pointer" valueBox={false}>
 					{#snippet control()}
 					<ThemedSelect

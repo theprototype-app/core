@@ -9,7 +9,7 @@ import { wetOf } from '$lib/weather/rainCore.js';
 import { setObjectFur } from '$lib/fur/furActions.js';
 import { furOf, furPresetOf, FUR_COMB, FUR_PRESETS } from '$lib/fur/furCore.js';
 import { hairColours, setObjectHair } from '$lib/hair/hairActions.js';
-import { hairOf, hairPresetOf, hairStyleOf, hairStyleWords, HAIR_PRESETS, HAIR_STYLES, HAIR_ALONG, HAIR_COMB, HAIR_COLLIDE } from '$lib/hair/hairCore.js';
+import { FACE_LOCKS, hairOf, hairPresetOf, hairStyleOf, hairStyleWords, HAIR_PRESETS, HAIR_STYLES, HAIR_ALONG, HAIR_COMB, HAIR_COLLIDE } from '$lib/hair/hairCore.js';
 import { applyShadowFlags } from '../../shadowFlags.js';
 import { isModelPart, PART_WORDS } from '../../../partKeys.js';
 import { get } from 'svelte/store';
@@ -92,7 +92,7 @@ registerArea({
 				{ key: 'hairTint', label: 'Second highlight colour', type: 'color', get: (x) => hairOf(x.userData?.hair)?.tint ?? '#ffffff' },
 				{ key: 'hairLength', label: 'Hair length', type: 'number', min: 0, max: 4, note: 'in heights of the object; 0 = no strands', get: (x) => hairOf(x.userData?.hair)?.length },
 				{ key: 'hairColor', label: 'Hair colour', type: 'color', note: 'long hair starts brown; without one hair has the material colour', get: (x) => hairOf(x.userData?.hair)?.color },
-				{ key: 'hairColours', label: 'Colours by hand', type: 'string', maxLength: 900, note: 'colour parts, over what is there: "tips #e6397c; inside #2f6fe0 60%; all #3a2417 #c49a55" = a part (all, roots, regrowth, tips, inside, left, right, front), 1 to 3 colours root to tip, strength; "look mermaid" = a ready look instead (a wrong name lists them); "none" takes all off. Reads coloured or none', get: (x) => (hairOf(x.userData?.hair)?.map ? 'coloured' : 'none') },
+				{ key: 'hairColours', label: 'Colours by hand', type: 'string', maxLength: 900, note: 'colour parts, over what is there: "tips #e6397c; inside #2f6fe0 60%; all #3a2417 #c49a55" = a part (all, roots, regrowth, tips, inside, left, right, front, face = the locks beside it, back), 1 to 3 colours root to tip ("change 65%" = how far down they change), strength; "highlights #f0dcae 35%" = that share of thin strands, "balayage" = more of them to the tips, "under" = only hair beneath the rest, each also for one part ("highlights front #f0dcae"); "strand left front #19b5b0" = one strand; "look mermaid" = a ready look instead (a wrong name lists them); "none" takes all off. Reads coloured or none', get: (x) => (hairOf(x.userData?.hair)?.map ? 'coloured' : 'none') },
 				{ key: 'hairDensity', label: 'Hair thickness', type: 'number', min: 0, max: 1, get: (x) => hairOf(x.userData?.hair)?.density },
 				{ key: 'hairCurl', label: 'Curl', type: 'number', min: 0, max: 1, get: (x) => hairOf(x.userData?.hair)?.curl },
 				{ key: 'hairHold', label: 'Hold', type: 'number', min: 0, max: 1, note: '0 limp, 1 stands up', get: (x) => hairOf(x.userData?.hair)?.hold },
@@ -153,7 +153,8 @@ registerArea({
 			if (look) wrong = await (await import('$lib/hair/hairLooks.js')).wearNamed(o.uuid, look[1]);
 			else {
 				const m = await hairColours(), { parts, error } = m.partsOf(text);
-				wrong = error ?? (m.colourHair(o.uuid, parts) ? '' : 'it has no hair; set hair or hairStyle first');
+				const beside = parts?.some((p) => p.region === 'face' || p.also === 'face') && (hairOf(o.userData?.hair)?.length ?? 9) < FACE_LOCKS;
+				wrong = error ?? (beside ? 'hair this short has no locks beside the face; use front instead' : m.colourHair(o.uuid, parts) ? '' : 'it has no hair; set hair or hairStyle first');
 			}
 			if (wrong) errors.push('object.hairColours: ' + wrong);
 		}

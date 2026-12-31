@@ -344,6 +344,28 @@ describe('one surface, and a fall that drops', () => {
 		expect(down.length).toBeGreaterThan(10);
 		for (const i of down) for (let c = 2; c < g.n - 2; c++) expect(used.has(i * g.n + c)).toBe(true);
 	});
+	it('where the land beside it lies lower its edges go down to it, they do not hang in the air; the middle stays', () => {
+		const make = (low) => {
+			const spec = { ...main, speed: 3, width: 20, points: [[0, 6, 0], [0, 6, -200]] }, rows = waterRows(spec), ground = groundUnder(rows, 20);
+			const quad = (x0, x1, y) => (ground.add([x0, y, 5, x1, y, 5, x1, y, -205]), ground.add([x0, y, 5, x1, y, -205, x0, y, -205]));
+			quad(-30, 7, 5.8), quad(7, 30, low);
+			lieOn(rows, 20, ground.topAt);
+			const g = layerGrid(rows, spec, 'body'), i = rows.findIndex((r) => r.s > 100);
+			return [0, g.n >> 1, g.n - 1].map((c) => g.position[(i * g.n + c) * 3 + 1]).concat(rows[i].side[0]);
+		};
+		const [a, middle, b, side] = make(4), edge = side > 0 ? b : a, other = side > 0 ? a : b;
+		expect(middle).toBeGreaterThan(5.8);
+		expect(edge).toBeLessThan(4.4);
+		expect(other).toBeGreaterThan(5.5);
+		expect(Math.min(...make(5.8).slice(0, 3))).toBeGreaterThan(5.5);
+	});
+	it('the pool is as wide as the fall that lands in it, and draws in from there', () => {
+		const spec = { ...main, speed: 3, points: [[0, 100, 0], [0, 100, -60], [0, 0, -66], [0, 0, -240]] }, rows = waterRows(spec), g = layerGrid(rows, spec, 'boil');
+		const wide = (i) => Math.hypot(g.position[i * g.n * 3] - g.position[((i + 1) * g.n - 1) * 3], g.position[i * g.n * 3 + 2] - g.position[((i + 1) * g.n - 1) * 3 + 2]);
+		const foot = rows.findIndex((r, i) => i && r.fall <= 0.3 && rows[i - 1].fall > 0.3), fall = wide(foot - 1);
+		expect(wide(foot + 1)).toBeGreaterThan(fall * 0.8);
+		expect(wide(rows.length - 5)).toBeLessThan(fall * 0.8);
+	});
 	it('goes down a ledge in steps, and stays above the ground', () => {
 		const spec = { ...main, speed: 3, width: 8, points: [[0, 6, 0], [0, 6, -200]] }, rows = waterRows(spec), before = rows.length, ground = groundUnder(rows, 8);
 		// high ground that ends in a slope of 5 m
@@ -378,5 +400,8 @@ describe('one surface, and a fall that drops', () => {
 		expect(edge(bankStones(slim, 20))).toBe(0);
 		const near = slim.filter((r) => r.covered);
 		for (const r of near) expect(r.p[1]).toBeGreaterThan(100.4);
+		// and it goes out under the wide one, slowly: a second edge in the water was a dark line before the lip
+		expect(near.at(-1).lost).toBeGreaterThan(0.9);
+		expect(near.some((r) => r.lost > 0.1 && r.lost < 0.9)).toBe(true);
 	});
 });

@@ -220,7 +220,7 @@ function scrolling(tex) {
 }
 
 /** how many puffs a cloud has: fewer on a phone @param {number} spray @param {boolean} light */
-const puffCount = (spray, light) => Math.round((light ? 18 : 130) * Math.min(1, 0.4 + spray));
+const puffCount = (spray, light) => Math.round((light ? 18 : 110) * Math.min(1, 0.4 + spray));
 
 const right = new THREE.Vector3(), up = new THREE.Vector3(), turned = new THREE.Quaternion(), own = new THREE.Quaternion(), lit = [1, 1, 1];
 
@@ -288,12 +288,13 @@ function makeSpray(feet, each, edges, map) {
 			for (let k = 0; k < n; k++) {
 				const q = sprayPuff(of[k], k, time, amount), foot = of[k].p[1];
 				const c = Math.cos(q.turn) / 2, s = Math.sin(q.turn) / 2, wide = q.size * (0.85 + 0.6 * rnd(k + 0.7)), tall = q.size * (0.75 + 0.4 * rnd(k + 5.1));
+				const tone = Math.min(1, 0.74 + 0.36 * rnd(k * 1.9 + 0.4)); // some thin and grey, some bright: all alike they were one flat white wall
 				CORNERS.forEach(([x, y], j) => {
 					const a = x * wide * c - y * tall * s, b = x * wide * s + y * tall * c;
 					const high = q.p[1] + right.y * a + up.y * b;
 					position.setXYZ(k * 4 + j, q.p[0] + right.x * a + up.x * b, high, q.p[2] + right.z * a + up.z * b);
 					// thin where it reaches into the ground: no hard line where the two meet
-					color.setXYZW(k * 4 + j, lit[0], lit[1], lit[2], q.alpha * Math.min(1, Math.max(0, 0.7 + (high - foot) / (q.size * 0.4))));
+					color.setXYZW(k * 4 + j, lit[0] * tone * (0.93 + 0.07 * y), lit[1] * tone * (0.93 + 0.07 * y), lit[2] * tone * (0.93 + 0.07 * y), q.alpha * Math.min(1, Math.max(0, 0.7 + (high - foot) / (q.size * 0.4))));
 				});
 			}
 			position.needsUpdate = color.needsUpdate = true;
@@ -532,6 +533,11 @@ export function createFlowWater(record, opts = {}) {
 		if (joins.length) spec = /** @type {any} */ ({ ...spec, joined: joins });
 		const joined = meet(spec, others), drowned = !joined && spec.width > 30 && others.some((o) => inside(o, end[0], end[2]) > 0);
 		if (drowned) spec = /** @type {any} */ ({ ...spec, drowned });
+		if (rows.some((r) => r.covered)) {
+			// it ends under a wider one: drawn before it and without depth, else it cut the wide one out and its end was a dark line in the Cinematic view
+			water.depthWrite = false;
+			for (const l of layers) if (l.layer === 'body') l.order -= 0.5;
+		}
 		if (joined) {
 			// it is drawn over that river and hides nothing of it: its faded end cut blocks out of the water below
 			water.depthWrite = false;

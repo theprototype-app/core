@@ -22,8 +22,26 @@ describe('spray', () => {
 		scene.updateMatrixWorld(true);
 		w.tick(500, cam);
 		const c = w.group.children.at(-1).geometry.getAttribute('color');
-		expect(c.getX(0)).toBeCloseTo(1.4, 3);
-		expect(c.getZ(0)).toBeLessThan(c.getX(0) * 0.9);
+		// every corner of every puff: some are darker than others, none is brighter than the light allows, none loses the colour
+		const all = Array.from({ length: c.count }, (_, i) => [c.getX(i), c.getZ(i)]), most = Math.max(...all.map(([x]) => x));
+		expect(most).toBeLessThan(1.4005);
+		expect(most).toBeGreaterThan(1.3);
+		expect(Math.min(...all.map(([x]) => x))).toBeGreaterThan(0.8);
+		for (const [x, z] of all) expect(z).toBeLessThan(x * 0.9);
+	});
+	it('falling water is whiter than the light on it: a warm sun does not make it beige, and in white light nothing changes', () => {
+		const white = (light) => {
+			const w = createFlowWater(river), scene = new THREE.Scene(), sun = new THREE.DirectionalLight(light, 4);
+			sun.position.set(-0.4, 0.4, -0.8);
+			sun.updateMatrixWorld();
+			scene.add(sun, w.group);
+			w.tick(500, new THREE.PerspectiveCamera());
+			return w.group.children.find((m) => /falls/.test(m.name)).material.color;
+		};
+		const warm = white('#ffb469'), plain = white('#ffffff');
+		expect(warm.b / warm.r).toBeGreaterThan(1.2);
+		expect(plain.b / plain.r).toBeGreaterThan(0.95);
+		expect(plain.b / plain.r).toBeLessThan(1.1);
 	});
 	it('faces the camera, also when the river is turned, and the Cinematic view knows it', () => {
 		const w = createFlowWater(river), cam = new THREE.PerspectiveCamera();

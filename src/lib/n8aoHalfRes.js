@@ -42,7 +42,8 @@ export function spareHair(pass, fine) {
             beside1 = max(beside1, clamp(2.0 - 2.0 * texture2D(sceneDiffuse, vUv + o1 * px1).a, 0.0, 1.0));
           }
         }
-        float finalAo = pow(texel.r, intensity * (1.0 - 0.75 * max(hair1, beside1)));`
+        float finalAo = pow(texel.r, intensity * (1.0 - 0.75 * max(hair1, beside1)));
+        finalAo = max(finalAo, 0.7 * max(hair1, beside1)); // (nothing to any power is nothing: a lone hair over skin had single black dots)`
 		);
 		return m;
 	};

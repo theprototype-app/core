@@ -1,0 +1,1 @@
+- **Fixed:** in a shared game the ball no longer stands still when another player's page runs the physics. An object somebody is editing during a run now starts to move once they let go of it.

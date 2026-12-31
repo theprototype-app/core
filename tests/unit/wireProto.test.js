@@ -80,12 +80,12 @@ describe('wireProto', () => {
 			expect(['fallback', 'skip', 'tell']).toContain(f.without);
 		}
 		// 2.0 ships the truly optional ones only: every 1.x capability flag is plain behaviour
-		expect(ids).toEqual(['fc', 'getstate', 'askprogram']);
+		expect(ids).toEqual(['fc', 'getstate', 'askprogram', 'getmissed']);
 	});
 
 	it('my features: a sorted array of ids; fc only when the fast channel is on', () => {
-		expect(myFeatures()).toEqual(['askprogram', 'getstate']);
-		expect(myFeatures({ fc: true })).toEqual(['askprogram', 'fc', 'getstate']);
+		expect(myFeatures()).toEqual(['askprogram', 'getmissed', 'getstate']);
+		expect(myFeatures({ fc: true })).toEqual(['askprogram', 'fc', 'getmissed', 'getstate']);
 		const all = myFeatures({ fc: true });
 		expect([...all].sort()).toEqual(all);
 	});

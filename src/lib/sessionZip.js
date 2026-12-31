@@ -16,7 +16,7 @@ import { recordObjectPresence } from './history';
 import { payloadForDoor } from './chat/tpchatCore.js';
 import { localThumb } from './loadGuardCore.js';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
-import { confirmModuleRequirements, confirmSessionFormat, finishImport, parseSessionJson } from './sessionFormat.js';
+import { addPicture, confirmModuleRequirements, confirmSessionFormat, finishImport, parseSessionJson } from './sessionFormat.js';
 import { withoutKeptPrivate } from './privateHold.js'; // a leaf
 import { sharePictures } from './sharedPictures.js'; // a leaf
 import { sceneRefsStrict, noteFileCarried } from './sceneRefTrust';
@@ -120,6 +120,7 @@ const ridesAlong = (item) => item.kind !== 'scene' && item.kind !== 'perf' && !/
  *   `saved: true` = a stored payload (a Sessions entry): its files come from the payload
  */
 export async function exportSessionZip(payload, opts = { assets: true, packs: false, flow: true }) {
+	await addPicture(payload);
 	const { zipSync, strToU8 } = await import('fflate');
 	// 46 P3: the "For Quest / web" preset — resized textures + KTX2 sidecars + LOD groups
 	/** @type {Record<string, Uint8Array>} */

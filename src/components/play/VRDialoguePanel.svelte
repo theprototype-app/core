@@ -94,7 +94,7 @@
 	<T.Group bind:ref={group} name="vr-dialogue-panel">
 		<T.Mesh position={[0, -height / 2, -0.004]}>
 			<T.PlaneGeometry args={[WIDTH, height]} />
-			<T.MeshBasicMaterial color="#11151c" transparent opacity={0.92} side={THREE.DoubleSide} />
+			<T.MeshBasicMaterial color="#11151c" transparent forceSinglePass opacity={0.92} side={THREE.DoubleSide} />
 		</T.Mesh>
 		{#if view.speaker}
 			<Text text={view.speaker} color="#7fb0ff" fontSize={0.032} anchorX="left" anchorY="top" position={[-WIDTH / 2 + PAD, -PAD / 2, 0.002]} />

@@ -94,6 +94,7 @@ export const CAPABILITIES = Object.freeze(
 		'kit.pickups': cap(CAPS.group), // pickups among its own objects
 		'kit.starts': cap(CAPS.group), // start points among its own objects
 		'kit.race': cap(CAPS.storage), // gates and laps, and a device best time in its own namespace
+		'kit.chase': cap(CAPS.messages), // a wall behind the players, replicated
 		'kit.spawner': cap(CAPS.group), // entities it spawned itself
 		'kit.health': cap(CAPS.group), // hit points on its own entities
 		'kit.mover': cap(CAPS.group), // steering of its own entities

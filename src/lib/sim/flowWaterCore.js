@@ -1011,7 +1011,7 @@ export function layerGrid(rows, spec, part, slow) {
 			if (layer === 'body') alpha *= (1 - 0.55 * (1 - brook) * (1 - r.fall));
 			const flat = 1 - r.fall, along = r.s / Math.max(spec.width, 0.5);
 			if (layer === 'body' && r.step > 0 && r.fall <= 0.3) {
-				const air = r.step * (0.45 + 0.75 * patchy(x * 5.1 + r.s * 0.9, r.s * 1.3 - x * 2.2));
+				const air = r.step * (0.12 + 0.42 * patchy(x * 5.1 + r.s * 0.9, r.s * 1.3 - x * 2.2)); // green water, the foam on it is the white: painted white itself it was a flat beige panel
 				for (let q = 0; q < 3; q++) white[q] = (AIR[q] / own[q] - 1) * air;
 				alpha = Math.max(alpha, r.step * (0.5 + 0.3 * patchy(x * 7.7, r.s * 1.1)) * (1 - smoothstep(0.4 + 0.35 * patchy(r.s * 1.9, x < 0 ? 0.3 : 2.9), 0.92, Math.abs(x))));
 			} else if (layer === 'body' && r.fall > 0) {
@@ -1124,7 +1124,7 @@ const AIR = [0.64, 0.83, 1]; // a little blue: between the strands of a fall in 
 const linear = (hex) => [1, 3, 5].map((i) => Math.max(0.01, (parseInt((hex ?? '#2b4f4a').slice(i, i + 2), 16) / 255) ** 2.2));
 
 /** 0 = the river's own surface, 1 = the sheet that goes over the edge @param {WaterRow} r */
-const over = (r) => smoothstep(-6, -2, r.lip) * (1 - smoothstep(6, 10, r.lip));
+const over = (r) => Math.max(smoothstep(-6, -2, r.lip) * (1 - smoothstep(6, 10, r.lip)), smoothstep(0.1, 0.35, r.step)); // (steps too: as the river's own surface their steep faces mirrored the sky)
 
 /** the white tongues before an edge: each begins at a place of its own, some reach far back, between them the water is clear @param {WaterRow} r @param {number} x @param {number} width */
 function tongue(r, x, width) {

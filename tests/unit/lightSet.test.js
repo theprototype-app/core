@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 const asked = vi.hoisted(() => []);
 vi.mock('../../src/lib/render/lightArrival.js', () => ({ lightsChange: (change) => new Promise((done) => asked.push({ change, done })) }));
 import { globalScene } from '../../src/stores/sceneStore';
-import { holdLight, lightsLeave, lightsReturn, switchShadow } from '../../src/lib/render/lightSet.js';
+import { holdLight, lightsLeave, lightsReturn, switchShadow, takeLight } from '../../src/lib/render/lightSet.js';
 import { asPicture, picture } from '../../src/lib/render/view.js';
 import { objectsGroup } from '../../src/stores/sceneStore';
 import { undo, redo, recordObjectPresence, undoStack, redoStack } from '../../src/lib/history.js';
@@ -195,5 +195,83 @@ describe("a light's shadow that is switched", () => {
 			})()
 		).toThrow('x');
 		expect(picture.drawing).toBe(false);
+	});
+});
+
+describe('a light that comes again from another person', () => {
+	const wire = (light) => new THREE.ObjectLoader().parse(JSON.parse(JSON.stringify(light.toJSON())));
+	it('is written into the light that is here: same object, same shadow map, the new values', () => {
+		for (const make of [() => new THREE.PointLight(), () => new THREE.SpotLight(), () => new THREE.DirectionalLight(), () => new THREE.HemisphereLight(), () => new THREE.RectAreaLight()]) {
+			const light = make();
+			group.add(light);
+			const { shadow, target } = light;
+			if (shadow) shadow.map = { mark: 1 };
+			const theirs = wire(light);
+			theirs.name = 'theirs';
+			theirs.position.set(1, 2, 3);
+			theirs.intensity = 7;
+			theirs.color.set('#ff0000');
+			theirs.userData = { note: 'x' };
+			if (theirs.shadow) theirs.shadow.bias = -0.01;
+			if (theirs.isSpotLight) theirs.angle = 0.3;
+			if (theirs.isDirectionalLight) theirs.shadow.camera.far = 77;
+			theirs.updateMatrix();
+			const said = wire(theirs).toJSON().object;
+			expect(takeLight(light, theirs)).toEqual([]);
+			expect(group.children).toEqual([light]);
+			expect(light.shadow).toBe(shadow);
+			expect(light.target).toBe(target);
+			if (shadow) expect(shadow.map).toEqual({ mark: 1 });
+			light.updateMatrix();
+			const now = light.toJSON().object;
+			delete now.target;
+			delete said.target;
+			delete now.shadow?.camera?.uuid;
+			delete said.shadow?.camera?.uuid;
+			if (!light.isDirectionalLight) (delete now.shadow?.camera, delete said.shadow?.camera);
+			expect(now).toEqual(said);
+			group.clear();
+		}
+	});
+	it('a shadow they switched is a switch here: the pictures keep the old set until the programs are there', async () => {
+		const a = lamp('a', false);
+		group.add(a, lamp('b'));
+		const theirs = wire(a);
+		theirs.castShadow = true;
+		const before = inPicture(scene);
+		takeLight(a, theirs);
+		expect(a.castShadow).toBe(true);
+		expect(inPicture(scene)).toEqual(before);
+		await arrive();
+		expect(inPicture(scene)).toEqual(['a shadow', 'b']);
+	});
+	it('no set changes = nothing is prepared; a second message during a switch wins at the end', async () => {
+		const a = lamp('a', true);
+		group.add(a);
+		const dim = wire(a);
+		dim.intensity = 1;
+		takeLight(a, dim);
+		await turn();
+		expect(asked.length).toBe(0);
+		const off = wire(a);
+		off.castShadow = false;
+		takeLight(a, off);
+		takeLight(a, wire(Object.assign(lamp('a', true), { uuid: a.uuid })));
+		await arrive();
+		expect(a.castShadow).toBe(true);
+		expect(Object.hasOwn(a, 'castShadow')).toBe(true);
+	});
+	it('takes their children under their own ids and gives the old ones back; another kind of light is not taken', () => {
+		const a = new THREE.DirectionalLight();
+		const old = new THREE.Object3D();
+		a.add(old);
+		group.add(a);
+		const theirs = wire(a);
+		const child = theirs.children[0];
+		expect(takeLight(a, theirs)).toEqual([old]);
+		expect(a.children).toEqual([child]);
+		expect(child.uuid).toBe(old.uuid);
+		expect(takeLight(a, lamp('p'))).toBe(null);
+		expect(takeLight(new THREE.Mesh(), a)).toBe(null);
 	});
 });

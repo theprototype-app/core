@@ -19,7 +19,7 @@ import { endLoad, progress, slice, updateLoad, onCancel, isLive, LoadCancelled, 
 import { beginStartView, settleStartView, sceneHoldsCamera } from './startView';
 import { startSimOnLoad } from './sim/simOnLoad.js';
 import { animatedImportsRestore } from './animatedImports';
-import { animationsRestore } from './animationPreview';
+import { animations, animationsRestore } from './animationPreview';
 import { scenePostRestore, scenePostSnapshot } from './scenePost';
 import { sessionNow } from './sessionClock';
 import { bakeRecord, sceneBakeRestore } from './sceneBake'; // 98 P1
@@ -45,7 +45,7 @@ import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot 
 import { savedUuid } from './userDataKeys.js'; // fix-autosave-stamp
 import { ownCopies } from './gltfTruth.js'; // a leaf
 import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
-import { annotationsRestore, namesOf } from './autosave';
+import { annotationsRestore, namesOf, noteEarlierPassedOver, holdOwnVersion } from './autosave';
 
 /** Hide again what the snapshot says was hidden. @param {any} root @param {any} hidden a snapshot's `hidden` (absent in an older one) */
 function restoreHidden(root, hidden) {
@@ -69,15 +69,17 @@ function restoreOrder(root, order) {
  * Swap each saved multi-material mesh in for the GLTF twin, matching by uuid and
  * keeping the twin's world transform (the GLTF export baked it; the toJSON copy has
  * its own matrix, but the twin is what the rest of the restore already positioned).
- * @param {any[]} entries
+ * @param {any[]} entries @param {boolean} [linked]
  */
-function restoreMultiMaterial(entries) {
+function restoreMultiMaterial(entries, linked = false) {
 	if (!entries.length) return;
 	const group = get(objectsGroup);
 	if (!group) return;
 	for (const entry of entries) {
 		const twin = group.getObjectByProperty('uuid', entry.uuid);
 		if (!twin) continue;
+		// a restore inside a linked session: the mesh the session holds is whole already and stays (the draft's stand-in is a group of parts)
+		if (linked && Array.isArray(twin.material)) continue;
 		/** @type {any} */
 		let mesh;
 		try {
@@ -247,20 +249,34 @@ export async function applyRestoreNow(snapshot, job, share) {
 		// multi-material meshes come back from their toJSON, REPLACING the Group of
 		// single-material children the GLTF export left behind (same twin-replacement
 		// shape as rigs below). Keyed by uuid, which the __uuid stamp above restored.
-		restoreMultiMaterial(snapshot.multiMaterial ?? []);
+		restoreMultiMaterial(snapshot.multiMaterial ?? [], linked);
 		// shader graphs come back and recompile onto the restored objects, whose uuids
 		// the __uuid stamp above put back — order does not matter, the objectsGroup
 		// reconcile catches a graph whose target arrives later
 		shaderGraphsRestore(notInRoom(sideFields.shaderGraphs, get(shaderGraphs)) ?? {});
 		// rigs come back from their ORIGINAL bytes — this also replaces the static
 		// twin the GLTF export wrote — and authored tracks from the snapshot
-		await animatedImportsRestore(sideFields.animated ?? [], share, () => isLive(job));
+		// (linked: a whole model the session holds stays, like every other object it brought)
+		/** @type {string[] | undefined} */
+		const keptModels = linked ? [] : undefined;
+		await animatedImportsRestore(sideFields.animated ?? [], share, () => isLive(job), keptModels);
 		if (!isLive(job)) return null; // superseded while the rigs parsed
+		// ...and where one differs from the draft's, ONE message says so and the draft stays findable as the earlier copy
+		// (restoreKept.js, reached through storageUsage, a part this file already loads on demand: a door of its own costs
+		// the start more). That copy holds the person's own version: it stays, also when it is the earlier copy being
+		// restored here, until it is restored where it can go in (outside a session, or the session no longer holds the model)
+		const own = keptModels?.length ? await import('./storageUsage').then((m) => m.noteKeptShared(snapshot, sideFields.animated, keptModels)) : null;
+		if (own) {
+			holdOwnVersion(own);
+		} else if (snapshot.own && !keptModels?.length) noteEarlierPassedOver({ earlier: snapshot });
 		restoreOrder(group, snapshot.order);
 		restoreHidden(group, snapshot.hidden); // the objects the two steps above replaced
 		if (Array.isArray(snapshot.leftOut) && snapshot.leftOut.length)
 			showInfoToast('autosave-restored-partial', 'Restored as still shapes, without bones and clips, because the scene was too large to autosave whole: ' + namesOf(snapshot.leftOut) + '. If you saved this scene, open that file instead.');
-		animationsRestore(sideFields.animations ?? {});
+		// linked: the sets the session holds stay; a draft set it does not have, or has older, goes in beside them and is sent
+		const backSets = notInRoom(sideFields.animations ?? {}, get(animations)) ?? {};
+		animationsRestore(linked ? { ...get(animations), ...backSets } : backSets);
+		if (linked && Object.keys(backSets).length) roomPeer.send({ type: 'animations', sets: backSets, playback: {} });
 		// CONV-01: a draft kept by an older app holds graph nodes that have a library form now: the same
 		// step a scene file gets (the door's U08), before its library map and its graphs go in
 		sideFields = await convertToLibrary(sideFields);

@@ -89,7 +89,7 @@ describe('long hair in the Cinematic view', () => {
 		}
 	});
 	it('so does the head under it, and no light takes a value', () => {
-		const u = { hrMid: new THREE.Vector3(), hrSide: new THREE.Vector3(1, 0, 0), hrDown: new THREE.Vector3(0, -1, 0), hrCap: new THREE.Vector4(0.5, 1, 0.5, 2), hrSpan: new THREE.Vector2(0.5, 1), hrOwn: new THREE.Vector4(0.8, 0.1, 0.1, 1), hrB: new THREE.Vector4(0, 0, 1, 0), hrSoak: 1, hrBare: 0 };
+		const u = { hrMid: new THREE.Vector3(), hrSide: new THREE.Vector3(1, 0, 0), hrDown: new THREE.Vector3(0, -1, 0), hrCap: new THREE.Vector4(0.5, 1, 0.5, 2), hrSpan: new THREE.Vector2(0.5, 1), hrOwn: new THREE.Vector4(0.8, 0.1, 0.1, 1), hrA: new THREE.Vector4(1, 0.1, 0.04, 200), hrB: new THREE.Vector4(0, 0, 1, 0), hrSoak: 1, hrBare: 0 };
 		const counts = [1, 8].map((many) => {
 			const m = new W.MeshStandardMaterial();
 			Object.assign(m, scalpLook(T, Object.fromEntries(Object.entries(u).map(([k, v]) => [k, T.uniform(v)])), napePicture()));
@@ -149,6 +149,27 @@ describe('long hair in the Cinematic view', () => {
 		expect(wgsl(plain, h.mesh.geometry, [new W.DirectionalLight('#ffffff', 1)]).fragment).not.toMatch(/vHairUp/);
 		h.dispose();
 	});
+	// behind a neck, in the head's shadow, it was a black hole
+	it('hair no lamp reaches gets light from the hair around it, by all lamps together', () => {
+		const built = (many, lines) => {
+			const h = grown();
+			const { wide, ...nodes } = strandNodes({ W, T }, h.mesh.strandUniforms, lines);
+			Object.assign(h.mesh.material, nodes);
+			const { fragment } = wgsl(h.mesh.material, h.mesh.geometry, Array.from({ length: many }, () => new W.DirectionalLight('#ffffff', 1)), { renderer: { lighting: { enabled: true } } });
+			h.dispose();
+			return fragment;
+		};
+		for (const lines of [false, true]) {
+			const gate = /smoothstep\( 0\.1, 1\.0, \( dot\( (\w+)/;
+			expect(built(0, lines)).not.toMatch(gate); // no lamp at all: the light from all round is as it was
+			for (const many of [1, 3]) {
+				const text = built(many, lines), got = text.match(gate)?.[1];
+				expect(got).toBeTruthy();
+				expect(text.match(new RegExp(`\\b${got} = `, 'g')).length).toBe(many); // one line a lamp
+				expect(text).toMatch(/clamp\( \( 0\.14 \/ .{1,160}0\.0, 1\.4 \)/); // light hair gets less: it keeps its shade under a chin
+			}
+		}
+	});
 	it('the shadow is asked toward the strongest light that throws one', () => {
 		const scene = new W.Scene();
 		const add = (x, much, casts) => {
@@ -177,7 +198,7 @@ describe('long hair in the Cinematic view', () => {
 		h.dispose();
 	});
 	it('the head under the strands: scalp in the hair colour, and the material gets its own colour back', () => {
-		const u = { hrMid: new THREE.Vector3(), hrSide: new THREE.Vector3(1, 0, 0), hrDown: new THREE.Vector3(0, -1, 0), hrCap: new THREE.Vector4(0.5, 1, 0.5, 2), hrSpan: new THREE.Vector2(0.5, 1), hrOwn: new THREE.Vector4(0.8, 0.1, 0.1, 1), hrB: new THREE.Vector4(0, 0, 1, 0), hrSoak: 1, hrBare: 0 };
+		const u = { hrMid: new THREE.Vector3(), hrSide: new THREE.Vector3(1, 0, 0), hrDown: new THREE.Vector3(0, -1, 0), hrCap: new THREE.Vector4(0.5, 1, 0.5, 2), hrSpan: new THREE.Vector2(0.5, 1), hrOwn: new THREE.Vector4(0.8, 0.1, 0.1, 1), hrA: new THREE.Vector4(1, 0.1, 0.04, 200), hrB: new THREE.Vector4(0, 0, 1, 0), hrSoak: 1, hrBare: 0 };
 		const m = new W.MeshBasicNodeMaterial();
 		Object.assign(m, scalpLook(T, Object.fromEntries(Object.entries(u).map(([k, v]) => [k, T.uniform(v)])), napePicture()));
 		const out = wgsl(m);
@@ -198,6 +219,27 @@ describe('long hair in the Cinematic view', () => {
 		fx.scan();
 		expect(head.material.colorNode).toBeUndefined();
 		expect(head.material.roughnessNode).toBeUndefined();
+	});
+	// more heads than this screen grows hair on (a phone: the third): they were bald in this view, with no hair and no scalp colour
+	it('a head without strands keeps the painted hair, also in the rain; one under fur is left to the water', () => {
+		const head = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 8), new THREE.MeshStandardMaterial());
+		const v = { hrMid: new THREE.Vector3(), hrSide: new THREE.Vector3(1, 0, 0), hrDown: new THREE.Vector3(0, -1, 0), hrCap: new THREE.Vector4(0.5, 1, 0.5, 2), hrSpan: new THREE.Vector2(0.5, 1), hrOwn: new THREE.Vector4(0.8, 0.1, 0.1, 1), hrA: new THREE.Vector4(1, 0.1, 0.04, 200), hrB: new THREE.Vector4(1, 1, 1, 0), hrSoak: 0, hrBare: 1 };
+		const raw = { ...Object.fromEntries(Object.entries(v).map(([k, value]) => [k, { value }])), hrNapeMap: { value: napePicture() }, ...handUniforms() };
+		addDeformer(head, 'hair', { kind: 'hair', prefix: 'hr', key: 'hair1', decl: '', vertex: '', fragment: (x) => x, uniforms: raw }, { slots: true });
+		const scene = new THREE.Scene();
+		scene.add(head);
+		createFxCover({ W, T, scene, glCanvas: { width: 100, height: 100 } }).scan();
+		const look = head.material.scalpNodes();
+		expect(look?.colorNode).toBe(head.material.colorNode);
+		const { fragment } = wgsl(head.material, head.geometry);
+		expect(fragment).toContain('0.1031'); // the painted lines (hairShader.js hrHash)
+		// WGSL refuses a derivative in a branch: the lines' own block has none
+		const from = fragment.indexOf('0.1031');
+		expect(fragment.slice(fragment.lastIndexOf('if (', from), fragment.lastIndexOf('0.1031'))).not.toMatch(/dpd[xy]|fwidth/);
+		raw.hrBare.value = 0;
+		expect(head.material.scalpNodes()).toBe(look); // hair that grows later changes a number, no program
+		raw.hrCap.value.w = 0.3;
+		expect(head.material.scalpNodes()).toBe(null);
 	});
 	it('two heads are two programs, each with its own guides, and get their keys back', () => {
 		const [a, b] = [grown(), grown()];
@@ -235,7 +277,7 @@ describe('long hair in the Cinematic view', () => {
 		/** a head with a painted scalp in the scene */
 		const scalp = (has) => {
 			const head = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 8), new THREE.MeshStandardMaterial());
-			const v = { hrMid: new THREE.Vector3(), hrSide: new THREE.Vector3(1, 0, 0), hrDown: new THREE.Vector3(0, -1, 0), hrCap: new THREE.Vector4(0.5, 1, 0.5, 2), hrSpan: new THREE.Vector2(0.5, 1), hrOwn: new THREE.Vector4(0.8, 0.1, 0.1, 1), hrB: new THREE.Vector3(1, 1, 1), hrSoak: 0, hrBare: 0 };
+			const v = { hrMid: new THREE.Vector3(), hrSide: new THREE.Vector3(1, 0, 0), hrDown: new THREE.Vector3(0, -1, 0), hrCap: new THREE.Vector4(0.5, 1, 0.5, 2), hrSpan: new THREE.Vector2(0.5, 1), hrOwn: new THREE.Vector4(0.8, 0.1, 0.1, 1), hrA: new THREE.Vector4(1, 0.1, 0.04, 200), hrB: new THREE.Vector4(1, 1, 1, 0), hrSoak: 0, hrBare: 0 };
 			const raw = { ...Object.fromEntries(Object.entries(v).map(([k, value]) => [k, { value }])), hrNapeMap: { value: napePicture() }, ...handUniforms() };
 			raw.hrMapAt.has = has;
 			addDeformer(head, 'hair', { kind: 'hair', prefix: 'hr', key: 'hair1', decl: '', vertex: '', fragment: (x) => x, uniforms: raw }, { slots: true });

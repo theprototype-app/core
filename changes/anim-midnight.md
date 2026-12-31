@@ -1,0 +1,1 @@
+- **Fixed:** a character with Animation states no longer gets stuck around midnight UTC. A setting made just before 00:00 UTC blocked every later one, so a bird told to fly could not be told to land; a clip that plays once, a fade between two clips and a blend by speed now go on through midnight too.

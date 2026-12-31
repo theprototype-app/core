@@ -126,6 +126,7 @@ export function toolName(tool) {
  * @property {() => string|null} host
  * @property {() => {node: string, message: string}[]} [scriptErrors] mcp-fix: Script nodes that are failing now
  * @property {() => {name: string, where: string, message: string}[]} [behaviourErrors] 1.2: the scene's failing behaviours
+ * @property {() => {line: string, failed: string[]} | null} [loadingLine] the loading line shown now (play/loadHold.js loadView), or null
  * @property {() => any} [sceneBudget] 1.6.0 (mcp-shapes): the compact scene budget status carries
  * @property {() => any[]} [recentLogs] (roadmap 85, R3) the newest errors / warnings / toasts status carries as `logs`
  * @property {() => boolean} [simulating] (fw-mcp-enhance M6) the physics simulation is running, here or on the peer that runs it
@@ -412,7 +413,15 @@ export function createAgentCore(deps) {
 		try {
 			now = deps.loading?.() ?? null;
 		} catch {}
-		return now ? { loading: true, objects: { arrived: now.arrived, total: now.total } } : { loading: false };
+		// the loading line a person sees, in the same words, and the objects that never came
+		/** @type {any} */
+		let view = null;
+		try {
+			view = deps.loadingLine?.() ?? null;
+		} catch {}
+		const said = view?.line ? { loadingLine: String(view.line) } : {};
+		const failed = Array.isArray(view?.failed) && view.failed.length ? { notLoaded: view.failed.slice(0, 10).map(String) } : {};
+		return now ? { loading: true, objects: { arrived: now.arrived, total: now.total }, ...said, ...failed } : { loading: false, ...said, ...failed };
 	}
 
 	/** mcp-fix: `{scriptErrors}` when a Script node is failing, else nothing */

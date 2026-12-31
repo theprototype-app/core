@@ -117,7 +117,7 @@ import { dropPeerUnderlays } from '$lib/underlays';
 // 34 R2 (T3): the game kit's document + requests (kit/runtime.js; a leaf-side module)
 // 34 R3 (D1): behaviours' replicated documents (behaviours/app.js, through the load leaf: 102-boot-diet,
 // app.js and the analyzer load when a scene has a behaviour or a `bhv` message arrives, not at boot)
-import { gateHolds } from '$lib/sessions';
+import { gateHolds, forgetAnswered } from '$lib/sessions';
 import { isVRMode, objectsGroup } from '../stores/sceneStore';
 import { addMessage, peers, userdata, pendingApprovals, waitingForApproval, showToast, showLastingToast, pushNotification, agentPanelsLive, openKitLink } from '../stores/appStore';
 // 41 G21: the signaling link's ups and downs are a STATE on the Connect pill's dot, never toasts
@@ -1780,6 +1780,7 @@ export class PeerConnection {
 	finalizeDisconnect(peerId, relay) {
 		this.rj.lapsed(peerId); // a guest gone with no goodbye keeps its way back for the window, not for the session
 		this.approvedBy.delete(peerId);
+		forgetAnswered(peerId);
 		this.reconnecting.delete(peerId);
 		this.unavailableStrikes.delete(peerId);
 		this.silentDrops.delete(peerId);
@@ -1840,6 +1841,7 @@ export class PeerConnection {
 	leaveSession() {
 		clearMeshRevs(); // Q10 part 2: the stamps are the session's
 		clearEditStamps();
+		forgetAnswered(); // and so is who was answered
 		// tell everyone we're leaving ON PURPOSE — otherwise their transient-drop
 		// reconnect redials our still-registered peer id and every attempt lands
 		// here as a fresh approval request

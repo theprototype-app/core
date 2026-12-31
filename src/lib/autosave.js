@@ -3,7 +3,7 @@ import { groupUuidsOf } from './groupRestore.js';
 import { rejoinOutcome } from './rejoin'; // fix-agenttest 6
 import { get, writable } from 'svelte/store';
 import { loadGltfWriter, newGltfExporter, gltfWriterReady } from './gltfWriter.js'; // fetched with the first change
-import { objectsGroup, globalCamera, orbitControls } from '../stores/sceneStore';
+import { objectsGroup, globalCamera, orbitControls, isLocked } from '../stores/sceneStore';
 import { flowGraphs } from '../stores/flowStore';
 import { captureGraphs, captureSceneFields, holdsAnyWork, sceneView } from './sceneCapture.js';
 import { writeSceneFields } from './format/sceneFields.js';
@@ -98,7 +98,7 @@ const CHANGE_STAMP_KEY = 'autosaveChangedAt';
  * work of the last session was gone. Before a page's first write the copy it is about to replace
  * is kept here, and the restore question offers it beside the newest one.
  */
-const EARLIER_KEY = 'latest-previous';
+export const EARLIER_KEY = 'latest-previous';
 /** a smaller copy does not push out a larger earlier one for this long (see `keepsEarlier`) */
 const EARLIER_KEEP_MS = 7 * 24 * 3600_000;
 /** the `ts` of the earlier copy the person has been shown and passed over (a restore question that
@@ -225,7 +225,7 @@ let seenCount = -1;
 let seenLast = '';
 
 /** A scene load just ended: its objects are the scene now, not new ones, and an early save asked
- * for before it is dropped (the load replaced what it was for). The cadence still saves it. */
+ * for before it is dropped (the load replaced what it was for). An opened scene gets a save of its own (startAutosave). */
 function adoptLoadedRoots() {
 	// the pokes a load leaves behind as it settles are the load, not a change
 	stampQuietUntil = Date.now() + 1000;
@@ -799,6 +799,8 @@ export function holdsWork(snapshot) {
  * case the earlier copy exists for, and a second reload must not rotate the big one away. That
  * hold ends once the person has SEEN it offered and passed it over (`seenTs`): a scene cut down on
  * purpose must not pin an old copy, or ask the restore question at every boot.
+ * A copy marked `own` (it holds an own version the person was told about, restoreKept.js) stays whatever its size,
+ * for the same days and until the same passing over.
  * PURE, exported for the unit.
  * @param {any} earlier `{ts, objects}` of the copy kept now, or null
  * @param {any} outgoing the snapshot about to be replaced @param {number} now
@@ -809,7 +811,7 @@ export function keepsEarlier(earlier, outgoing, now, seenTs = 0) {
 	if (!earlier) return false;
 	if (Number(earlier.ts) === Number(outgoing.ts)) return true;
 	if (seenTs > 0 && Number(earlier.ts) === seenTs) return false;
-	const more = (Number(earlier.objects) || 0) > (Number(outgoing.objects) || 0);
+	const more = earlier.own || (Number(earlier.objects) || 0) > (Number(outgoing.objects) || 0);
 	return more && now - (Number(earlier.ts) || 0) < EARLIER_KEEP_MS;
 }
 
@@ -823,7 +825,7 @@ let lastCopyObjects = 0;
 /** the person restored the EARLIER copy: the newest one is kept as the earlier copy, whatever its size */
 let keepNewestAsEarlier = false;
 
-function earlierSeenTs() {
+export function earlierSeenTs() {
 	try {
 		return Number(safeStorage.getItem(EARLIER_SEEN_KEY)) || 0;
 	} catch {
@@ -832,15 +834,21 @@ function earlierSeenTs() {
 }
 
 /** The restore question that named the earlier copy was answered without taking it. @param {any} offer */
-function noteEarlierPassedOver(offer) {
+export function noteEarlierPassedOver(offer) {
 	if (!offer?.earlier?.ts) return;
 	try {
 		safeStorage.setItem(EARLIER_SEEN_KEY, String(offer.earlier.ts));
 	} catch {}
 }
 
+/** A restore kept an own version aside as the earlier copy (restoreKept.js): it stays. @param {any} meta */
+export function holdOwnVersion(meta) {
+	earlierMeta = meta;
+	keepNewestAsEarlier = false;
+}
+
 /** @param {any} snapshot */
-const metaOf = (snapshot) => (holdsWork(snapshot) ? { ts: Number(snapshot.ts) || 0, objects: Number(snapshot.objects) || 0 } : null);
+export const metaOf = (snapshot) => (holdsWork(snapshot) ? { ts: Number(snapshot.ts) || 0, objects: Number(snapshot.objects) || 0, own: snapshot.own } : null);
 
 /**
  * Before this page's FIRST write: keep the copy that write replaces. A failure here is logged and
@@ -1193,10 +1201,20 @@ export function startAutosave() {
 	started = true;
 	savedRoots = rootUuids(); // what the page booted with is not new
 	{
-		let wasLoading = false;
+		/** @type {any} */
+		let was = null;
 		sceneLoad.subscribe((job) => {
-			if (wasLoading && !job) adoptLoadedRoots();
-			wasLoading = !!job;
+			if (was && !job) {
+				adoptLoadedRoots();
+				// OPENED, NOT YET SAVED: the copy on disk is of the scene before it, and a reload in the first 30 s brought
+				// back nothing. The one save the cadence would make anyway comes early. Not after a restore (its copy is on disk
+				// already) and not in Play (a level hop: the cadence saves it)
+				if (dirty && was.verb !== 'Restoring' && get(isLocked) !== true) {
+					soonAt = Date.now() + NEW_OBJECT_SAVE_MS;
+					schedule();
+				}
+			}
+			was = job;
 		});
 	}
 	// 61 G3: a "Test with players" bot keeps no autosave — Stop must leave no save behind (its idb is memory)

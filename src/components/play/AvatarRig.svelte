@@ -25,7 +25,7 @@
 	// stream); the rigged body is its SIBLING because a body must stand upright.
 	export let user: any[]
 	/** the customise panel's self-preview: a fixed pose instead of a camera stream */
-	export let preview: { position: number[]; yaw: number; feet?: number | null; alpha?: number; snap?: boolean } | null = null
+	export let preview: { position: number[]; yaw: number; feet?: number | null; alpha?: number; snap?: boolean; seenFrom?: number[] | null } | null = null
 	/** the id `auto` hashes (the preview shows what PEERS will see for your real id) */
 	export let lookId: string = ''
 
@@ -157,6 +157,8 @@
 	// 77 C3: this speaker's live caption line (only while they allow captions) + the CC marker
 	let captionGroup: any = null
 	$: caption = $liveCaptionsShown ? ($liveLines.find((l) => l.speaker === user[0])?.text ?? '') : ''
+	// your own body in a third person / side / top view carries no name: the name is for the others
+	$: named = config.showLabel && user[0] !== 'self-view'
 	$: labelText = (user[1] || user[0]) + ($consentingSpeakers.includes(user[0]) ? '  CC' : '')
 	const viewer = new THREE.Vector3()
 	const headAt = new THREE.Vector3()
@@ -165,6 +167,8 @@
 		const cam: any = camera.current
 		if (!cam) return
 		cam.getWorldPosition(viewer)
+		// the third person / side / top camera is only in place during the draw: face where it draws from, not the eye
+		if (preview?.seenFrom) viewer.fromArray(preview.seenFrom)
 		if (preview && root) {
 			root.position.set(preview.position[0], preview.position[1], preview.position[2])
 			root.rotation.set(0, preview.yaw, 0, 'YXZ')
@@ -199,7 +203,7 @@
 <T.Group bind:ref={root} position={[0, 1000, 0]} name={user[0]}>
 	{#if !look}
 		<!-- name label ABOVE the head (129): hi-res, camera-facing, toggleable -->
-		{#if config.showLabel && !(asBird && preview)}
+		{#if named && !(asBird && preview)}
 			<T.Group bind:ref={labelGroup} position={[0, 1.05, 0]} name={`${user[0]}-label`}>
 				<!-- fix-late-joiners: the glyph SDFs in troika's worker, not on a main-thread WebGL context the first
 				     name tag of a join creates (measured 1.9 s at CPU x4 inside the join) -->
@@ -299,7 +303,7 @@
 {#if avatar}
 	<!-- 36: the rigged body (a sibling of the head group: upright, yaw-only, feet at its origin) -->
 	<T is={avatar.object}>
-		{#if config.showLabel}
+		{#if named}
 			<T.Group bind:ref={labelGroup} position={[0, feetBelowHead() + 0.95, 0]} name={`${user[0]}-label`}>
 				<Text
 					gpuAccelerateSDF={false}
@@ -315,7 +319,7 @@
 		{/if}
 		{#if caption}
 			<!-- 77 C3: a rigged body's line sits ABOVE the name label -->
-			<T.Group bind:ref={captionGroup} position={[0, feetBelowHead() + (config.showLabel ? 1.15 : 0.95), 0]} name={`${user[0]}-caption`}>
+			<T.Group bind:ref={captionGroup} position={[0, feetBelowHead() + (named ? 1.15 : 0.95), 0]} name={`${user[0]}-caption`}>
 				<Text color="#ffffff" outlineColor="#0b0e14" outlineWidth={0.016} fontSize={0.14} maxWidth={2.4} textAlign="center" anchorX="center" anchorY="bottom" text={caption} />
 			</T.Group>
 		{/if}

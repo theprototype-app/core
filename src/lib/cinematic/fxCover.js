@@ -714,9 +714,9 @@ export function createFxCover(o) {
 		let hands = null;
 		if (hair) {
 			const look = scalpLook(T, bridgeAll(hair.uniforms), hair.uniforms.hrNapeMap.value, hair.uniforms.hrMap); // the head under long hair, in its colour and shade
-			const { hrCap, hrBare, hrMap, hrMapAt } = hair.uniforms;
-			// its own water is in there: rain that comes later must not paint over it (wetCover.js). Under fur, or without strands, it may
-			Object.assign(m, look, { scalpNodes: () => (hrCap.value.w >= 0.5 && hrBare.value < 0.5 ? look : null) });
+			const { hrCap, hrMap, hrMapAt } = hair.uniforms;
+			// its own water is in there: rain that comes later must not paint over it (wetCover.js). Under fur it may
+			Object.assign(m, look, { scalpNodes: () => (hrCap.value.w >= 0.5 ? look : null) });
 			if (hrMap) hands = handsOf(m, named, hrMapAt, rec?.hands?.has);
 		}
 		m.needsUpdate = true;

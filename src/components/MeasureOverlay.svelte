@@ -147,6 +147,7 @@
 </script>
 
 <!-- tokens-ok-begin: three.js line/point materials drawn in the 3D view (no CSS tokens reach a shader) -->
+<T.Group name="measure-overlay">
 {#each solid as s (s.id)}
 	<T.Line geometry={s.line} renderOrder={997}>
 		<T.LineBasicMaterial color={!s.item ? '#ff6a1a' : s.selected || s.editing ? '#facc15' : '#38bdf8'} depthTest={false} transparent />
@@ -169,4 +170,5 @@
 		<T.LineDashedMaterial color="#ff6a1a" dashSize={0.08} gapSize={0.06} depthTest={false} transparent opacity={0.85} />
 	</T.Line>
 {/if}
+</T.Group>
 <!-- tokens-ok-end -->

@@ -14,6 +14,7 @@
 
 import { heatWeights } from './weightsCore.js';
 import { fourLegBones } from './fourLegs.js';
+import { birdBones, isBird } from './bird.js';
 
 export const MAX_BONES = 64;
 export const MAX_CHAIN = 16;
@@ -200,7 +201,7 @@ export function boneListOf(args) {
 			cut = args.mouth?.cut !== false;
 		if (typeof p !== 'object' || Array.isArray(p)) return { error: 'landmarks: {point: [x, y, z]}' };
 		if (args.mouth?.bone !== undefined || args.mouth?.corner !== undefined) return { error: 'mouth: the landmarks mouth and jawTip make it; give only {cut: false} beside them' };
-		const r = /** @type {any} */ (fourLegBones)({ ...p, middle: finite3(p.middle) ? p.middle : p.nose, open: cut });
+		const r = /** @type {any} */ (isBird(p) ? birdBones : fourLegBones)({ ...p, middle: finite3(p.middle) ? p.middle : p.nose, open: cut });
 		if ('error' in r) return r;
 		list.unshift(...r.bones.map((/** @type {any} */ { name, parent, head, tail, limits, wins }) => ({ name, parent, head, tail, ...(limits ? { limits } : {}), ...(wins ? { first: true } : {}) })));
 		more.extra = Object.fromEntries(r.bones.map((/** @type {any} */ b) => [b.name, Object.fromEntries(Object.entries(b).filter(([k]) => !['name', 'parent', 'head', 'tail', 'limits'].includes(k)))]));

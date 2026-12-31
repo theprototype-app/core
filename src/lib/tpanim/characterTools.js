@@ -375,18 +375,34 @@ function creatureBlocker(root, names, reset, states = true) {
  * @param {any} root @param {string} [animal] without it its body decides
  */
 export async function makeCreature(root, animal) {
-	const { creatureSkin, fitCreature, creatureClipsFor, restMatrices } = await import('./creatureFit.js');
 	const rows = restRowsOf(root.uuid);
-	const { head, ...toes } = creatureSkin(root, rows, restMatrices(rows));
-	const fit = fitCreature(rows, { toes, head, animal });
-	if ('error' in fit) return { error: String(fit.error) };
-	const made = creatureClipsFor(fit, Math.max(Math.abs(root.getWorldScale(new Vector3()).y), 0.001));
-	const { AnimationClip, QuaternionKeyframeTrack, VectorKeyframeTrack } = await import('three');
-	const clips = made.clips.map((c) => {
-		const tracks = c.tracks.map((t) => {
+	const size = Math.max(Math.abs(root.getWorldScale(new Vector3()).y), 0.001);
+	/** @type {any} */
+	let fit, made;
+	/** @type {typeof import('./birdClips.js').shapeTracks | undefined} */
+	let shaped;
+	// a skeleton with wings and no front legs is a bird (rig/bird.js): it has its own maker
+	if (animal === 'bird' || (animal === undefined && rows.some((r) => r.name === 'WingUpperL') && !rows.some((r) => r.name === 'FUpperL'))) {
+		const { fitBird, birdClipsFor, shapeTracks } = await import('./birdClips.js');
+		fit = fitBird(rows);
+		if ('error' in fit) return { error: String(fit.error), bird: true };
+		made = birdClipsFor(fit, size);
+		shaped = shapeTracks;
+		fit.animal = 'bird';
+	} else {
+		const { creatureSkin, fitCreature, creatureClipsFor, restMatrices } = await import('./creatureFit.js');
+		const { head, ...toes } = creatureSkin(root, rows, restMatrices(rows));
+		fit = fitCreature(rows, { toes, head, animal });
+		if ('error' in fit) return { error: String(fit.error) };
+		made = creatureClipsFor(fit, size);
+	}
+	const { AnimationClip, NumberKeyframeTrack, QuaternionKeyframeTrack, VectorKeyframeTrack } = await import('three');
+	const clips = made.clips.map((/** @type {any} */ c) => {
+		const tracks = c.tracks.map((/** @type {any} */ t) => {
 			const node = rows[t.row].name;
 			return t.path === 'rotation' ? new QuaternionKeyframeTrack(node + '.quaternion', t.times, t.values) : new VectorKeyframeTrack(node + (t.path === 'scale' ? '.scale' : '.position'), t.times, t.values);
 		});
+		if (shaped) tracks.push(...shaped(root, c, NumberKeyframeTrack));
 		return { name: c.name, fps: c.fps, loop: c.loop, clip: new AnimationClip(c.name, c.seconds, tracks) };
 	});
 	return { animal: fit.animal, clips, graph: made.graph, short: made.short };
@@ -399,16 +415,17 @@ export async function makeCreature(root, animal) {
  *   name, played at once and without the states (the Animations window's Use)
  */
 export async function creatureCharacter(spec) {
-	if (spec?.animal !== undefined && spec.animal !== 'wolf' && spec.animal !== 'cat') return { error: 'animal: "wolf" (dogs and foxes too) or "cat"; leave it out and its body decides' };
+	if (spec?.animal !== undefined && spec.animal !== 'wolf' && spec.animal !== 'cat' && spec.animal !== 'bird') return { error: 'animal: "wolf" (dogs and foxes too), "cat" or "bird"; leave it out and its body decides' };
 	const root = rootOf(spec?.object);
 	if (!root) return { error: refProblem(spec?.object) };
-	if (!hasAnimatedImport(root.uuid)) return { error: label(root) + ' has no skeleton yet. Give it one first: bones with four-leg landmarks (create_bones)' };
-	const made = await makeCreature(root, spec.animal);
-	if ('error' in made) return { error: label(root) + ' cannot take the four-legged clips: ' + made.error + '. The clips need the bone names the four-leg landmarks of create_bones make' };
+	if (!hasAnimatedImport(root.uuid)) return { error: label(root) + ' has no skeleton yet. Give it one first: bones with four-leg or bird landmarks (create_bones)' };
+	const made = /** @type {any} */ (await makeCreature(root, spec.animal));
+	if ('error' in made) return { error: label(root) + (made.bird ? ' cannot take the bird clips: ' + made.error + '. The clips need the bone names the bird landmarks of create_bones make' : ' cannot take the four-legged clips: ' + made.error + '. The clips need the bone names the four-leg landmarks of create_bones make') };
+	const bird = made.animal === 'bird';
 	const only = spec.clip === undefined ? null : String(spec.clip);
-	const clips = made.clips.filter((c) => !only || c.name === only);
-	if (!clips.length) return { error: 'clip: one of ' + made.clips.map((c) => c.name).join(', ') };
-	const names = clips.map((c) => c.name);
+	const clips = made.clips.filter((/** @type {any} */ c) => !only || c.name === only);
+	if (!clips.length) return { error: 'clip: one of ' + made.clips.map((/** @type {any} */ c) => c.name).join(', ') };
+	const names = clips.map((/** @type {any} */ c) => c.name);
 	const before = creatureBlocker(root, names, spec.reset === true, !only);
 	if (before) return { error: before };
 	const { tpFromThreeClip } = await import('./format.js');
@@ -432,7 +449,7 @@ export async function creatureCharacter(spec) {
 			setClipRefs(root.uuid, [...clipRefsOf(root).filter((r) => !names.includes(r.name)), ...added]);
 			if (!only) await setAnimGraph(root.uuid, made.graph);
 		} finally {
-			if (mine) endHistoryBatch('Four-legged clips');
+			if (mine) endHistoryBatch(bird ? 'Bird clips' : 'Four-legged clips');
 		}
 	});
 	if (only) {
@@ -440,6 +457,19 @@ export async function creatureCharacter(spec) {
 		return { ok: true, uuid: root.uuid, object: root.name, animal: made.animal, clip: only };
 	}
 	const move = made.graph.states[0].blend;
+	if (bird)
+		return {
+			ok: true,
+			uuid: root.uuid,
+			object: root.name,
+			animal: 'bird',
+			clips: names,
+			states: made.graph.states.map((/** @type {any} */ s) => s.name),
+			speeds: { walk: move.walkSpeed, run: move.runSpeed },
+			params: { fly: 'yes / no: take off and fly, or land', glide: 'yes / no: hold the wings still while it flies', peck: 'trigger: peck at the ground once, standing' },
+			...(made.short.length ? { warning: 'The feet do not reach every step in ' + made.short.join(', ') + ': look at them from the side' } : {}),
+			note: 'It idles now with its wings folded, and walks and runs by how fast ' + label(root) + ' moves (m/s in speeds). Set fly, glide and peck with a Set Animation Parameter node or in Animation states; move the object itself through the air while fly is on. After resizing the model call this again with reset: true: the speeds and the wing beat follow its size. One undo step.'
+		};
 	return {
 		ok: true,
 		uuid: root.uuid,

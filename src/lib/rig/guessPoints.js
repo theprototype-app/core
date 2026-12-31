@@ -148,11 +148,11 @@ export function guessPoints(parts, opts = {}) {
 	return { ok: true, points, missing, forward: f, side: s, sure: Math.min(...Object.entries(points).filter(([k]) => k !== 'mouth' && k !== 'jawTip').map(([, p]) => p.sure)) };
 }
 
-/** what the person has placed stays; a neighbour goes along by as much as it is unsure @param {Record<string, Guess>} points @param {Record<string, number[]>} moved */
-function place(points, moved) {
+/** what the person has placed stays; a neighbour goes along by as much as it is unsure @param {Record<string, Guess>} points @param {Record<string, number[]>} moved @param {string[][]} [chains] */
+export function place(points, moved, chains = CHAINS) {
 	const by = /** @type {Record<string, number[]>} */ ({}), tail = Object.keys(points).filter((k) => k.startsWith('tail')).sort();
 	for (const [k, at] of Object.entries(moved)) if (Array.isArray(at) && at.length === 3 && at.every(Number.isFinite)) { if (points[k]) by[k] = at.map((v, e) => v - points[k].at[e]); points[k] = { at: at.slice(), sure: 1, why: 'moved' }; }
-	for (const chain of [...CHAINS, tail]) for (const [i, k] of chain.entries()) {
+	for (const chain of [...chains, tail]) for (const [i, k] of chain.entries()) {
 		if (!points[k] || points[k].why === 'moved') continue;
 		const next = [i - 1, i + 1].map((j) => by[chain[j]]).filter(Boolean);
 		if (next.length) points[k] = { ...points[k], at: points[k].at.map((v, e) => v + mean(next.map((d) => d[e])) * (1 - points[k].sure)) };

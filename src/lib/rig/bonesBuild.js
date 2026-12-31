@@ -174,6 +174,9 @@ async function weighCopies(copies, bones, opts) {
 	return { weighed, halves: body.halves, stray: body.stray.map((s) => ({ part: String(list[s.part]?.from ?? 'Mouth'), at: s.at })) };
 }
 
+/** wings and no front legs @param {Bone[]} bones */
+const isBirdRig = (bones) => bones.some((b) => b.name === 'WingUpperL') && !bones.some((b) => b.name === 'FUpperL');
+
 /** the clips of `uuid` when every track is a shape-key weight (a face clip moves no part: bones may join it) @param {string} uuid */
 function shapeClipsOf(uuid) {
 	const clips = hasAnimatedImport(uuid) ? modelFileClips(uuid) : [];
@@ -282,7 +285,11 @@ export async function createBones(args, opts = {}) {
 	/** @type {any} */
 	let parsed;
 	try {
+		// a bird's shut wings need a shape of their own on the skin (worked out only for a bird)
+		const { birdShapes, withShapes } = isBirdRig(bones) ? await import('./birdShapes.js') : /** @type {any} */ ({});
+		const shapes = birdShapes?.(rig);
 		bytes = await rigToGlb(rig, shapeClipsOf(uuid));
+		if (shapes) bytes = withShapes(bytes, rig.parts, shapes);
 		parsed = await parseImportBytes(bytes, 'gltf');
 	} catch (error) {
 		console.error('create_bones: could not write the rigged model', error);

@@ -21,10 +21,11 @@
 	import { deselectObject, flyTo, selectObject } from '$lib/objectActions';
 	import { undoStack, undoEntry, retractEntry, recordEntry } from '$lib/history';
 	import { ADD_SKELETON as START, ADD_SKELETON_LAYOUT as LAYOUT } from '$lib/rig/addSkeletonDefaults.js';
-	import { dragTo, figureOf, pointName, takenBy, unsureOf, whyWords } from '$lib/rig/addSkeletonCore.js';
-	import { guessFor, landmarksOf, POINT_ORDER, UNSURE } from '$lib/rig/guessFor.js';
+	import { dragTo, figureOf, pointName as nameOf, takenBy, unsureOf, whyWords } from '$lib/rig/addSkeletonCore.js';
+	import { BIRD_ORDER, guessFor, landmarksOf, POINT_ORDER, UNSURE } from '$lib/rig/guessFor.js';
 	import { tryMovements } from '$lib/rig/addSkeletonTry.js';
 	import { fourLegBones } from '$lib/rig/fourLegs.js';
+	import { birdBones } from '$lib/rig/bird.js';
 
 	/** @type {{uuid: string, onclose: () => void}} */
 	let { uuid, onclose } = $props();
@@ -52,6 +53,10 @@
 	let allNames = $state(START.names === 'all');
 	/** the mouth is never guessed: a wrong place would cut the face */
 	let mouth = $state(false);
+	/** what the shape was read as; the maker can say the other */
+	let kind = $state(/** @type {'' | 'four-legs' | 'bird'} */ (''));
+	/** the maker said which kind it is */
+	let kindSaid = false;
 	let keepMovements = $state(START.keepMovements);
 	let view = $state(/** @type {string} */ (START.view));
 	let movement = $state('');
@@ -68,7 +73,8 @@
 	/** @type {HTMLCanvasElement | undefined} */
 	let glass = $state();
 
-	const unsure = $derived(unsureOf(points, POINT_ORDER, UNSURE));
+	const unsure = $derived(unsureOf(points, kind === 'bird' ? BIRD_ORDER : POINT_ORDER, UNSURE));
+	const pointName = (/** @type {string} */ name) => nameOf(name, kind === 'bird');
 	const lines = $derived(figureOf(points));
 	const said = $derived(picked && points[picked] ? pointName(picked) : '');
 
@@ -101,11 +107,12 @@
 		try {
 			do {
 				askAgain = false;
-				const r = await guessFor(uuid, { moved: Object.fromEntries(moved.map((n) => [n, [...points[n].at]])), ...(turned ? { forward: turned } : {}) });
+				const r = await guessFor(uuid, { moved: Object.fromEntries(moved.map((n) => [n, [...points[n].at]])), ...(turned ? { forward: turned } : {}), ...(kindSaid && kind ? { kind } : {}) });
 				if (gone || askAgain || ('stale' in r && r.stale)) continue;
 				if (!r.ok) return refuse(r.error);
 				error = '';
 				({ side, forward } = r);
+				kind = r.kind ?? 'four-legs';
 				missing = [...r.missing, ...(mouth ? ['mouth', 'jawTip'].filter((n) => !r.points[n]) : [])];
 				if (!dragging) points = r.points;
 			} while (askAgain && !gone);
@@ -122,6 +129,18 @@
 		picked = '';
 		await guess();
 		look(view);
+	}
+
+	/** the maker says what it is: the points of the other kind go @param {string} to */
+	async function setKind(to) {
+		if (to === kind || (to !== 'bird' && to !== 'four-legs')) return;
+		kind = to;
+		kindSaid = true;
+		turned = null;
+		points = {};
+		missing = [];
+		settings = false;
+		await guessAgain();
 	}
 
 	/** @param {boolean} on */
@@ -149,7 +168,9 @@
 		const dir = (/** @type {number[]} */ a) => new THREE.Vector3(...a).transformDirection(root.matrixWorld);
 		return { box: new THREE.Box3().setFromObject(root), rect, under, beside, camera, forward: dir(forward), side: dir(side), slope: Math.tan((camera.fov * Math.PI) / 360) };
 	}
-	/** the whole animal, once the card has its new height @param {string} from 'side' or 'front' */
+	/** where the camera stands for a view; 'top' looks down from a little behind, so a bird's wing lies open @param {any} f @param {string} from */
+	const standAt = (f, from) => (from === 'front' ? f.forward : from === 'top' ? new THREE.Vector3(0, 0.94, 0).addScaledVector(f.forward, -0.34) : f.side);
+	/** the whole animal, once the card has its new height @param {string} from 'side', 'front' or 'top' */
 	async function look(from) {
 		view = from;
 		await tick();
@@ -158,7 +179,7 @@
 		if (!f) return;
 		const c = f.box.getCenter(new THREE.Vector3()), s = f.box.getSize(new THREE.Vector3());
 		const long = Math.abs(s.x * f.forward.x) + Math.abs(s.z * f.forward.z), wide = Math.abs(s.x * f.side.x) + Math.abs(s.z * f.side.z);
-		goTo(f, c, from === 'front' ? f.forward : f.side, from === 'front' ? wide : long, s.y, (from === 'front' ? long : wide) / 2);
+		goTo(f, c, standAt(f, from), from === 'side' ? long : wide, from === 'top' ? long : s.y, (from === 'front' ? long : from === 'top' ? s.y : wide) / 2);
 	}
 	/** close to one point @param {string} name */
 	function lookAt(name) {
@@ -166,7 +187,7 @@
 		const f = framing(), root = rootNow();
 		if (!f || !points[name]) return;
 		const s = f.box.getSize(new THREE.Vector3()), part = LAYOUT.near * Math.max(s.x, s.z);
-		goTo(f, root.localToWorld(new THREE.Vector3(...points[name].at)), view === 'front' ? f.forward : f.side, part, part * 0.8, 0);
+		goTo(f, root.localToWorld(new THREE.Vector3(...points[name].at)), standAt(f, view), part, part * 0.8, 0);
 	}
 	/** @param {any} f @param {any} to @param {any} from @param {number} width @param {number} height @param {number} depth */
 	function goTo(f, to, from, width, height, depth) {
@@ -336,11 +357,12 @@
 
 	// ---- the steps -------------------------------------------------------------------------------
 	function showBones() {
-		const r = fourLegBones(landmarksOf($state.snapshot(points)));
+		const r = /** @type {any} */ (kind === 'bird' ? birdBones : fourLegBones)(landmarksOf($state.snapshot(points)));
+		if ('error' in r && r.error.includes('wings lie along')) return void (error = 'The wing points lie along the body. A bird gets bones with its wings spread: move the wing points out to the side, or shape the wings held out first.');
 		if ('error' in r) return void (error = 'Some points sit on top of each other or are missing. Move them apart, then try again.');
 		error = '';
 		picked = '';
-		bones = r.bones.filter((b) => b.name !== 'Root').map((b) => ({ name: b.name, head: b.head, tail: b.tail, twin: /[LR]$/.test(b.name) && (b.head[0] - points.nose.at[0]) * side[0] + (b.head[2] - points.nose.at[2]) * side[2] < 0 }));
+		bones = r.bones.filter((/** @type {any} */ b) => b.name !== 'Root').map((/** @type {any} */ b) => ({ name: b.name, head: b.head, tail: b.tail, twin: /[LR]$/.test(b.name) && (b.head[0] - points.nose.at[0]) * side[0] + (b.head[2] - points.nose.at[2]) * side[2] < 0 }));
 		step = 'bones';
 		look(view);
 	}
@@ -355,7 +377,7 @@
 			const entry = get(undoStack).at(-1);
 			if (entry) made = [entry];
 			if (gone) return takeBack();
-			const t = tryMovements(uuid);
+			const t = await tryMovements(uuid);
 			step = 'movement';
 			if ('error' in t) return void (error = t.error);
 			trial = t;
@@ -541,17 +563,18 @@
 			<div class="settings">
 				<SettingRow label="Magnifier" description="Shows the place under your finger"><Toggle bind:checked={magnifier} label="Magnifier" /></SettingRow>
 				<SettingRow label="All names" description="Off: only the points to check have a name"><Toggle bind:checked={allNames} label="All names" /></SettingRow>
-				<SettingRow label="The mouth can open" description="You tap the corner of the mouth and the chin"><Toggle checked={mouth} label="The mouth can open" onchange={setMouth} /></SettingRow>
+				<SettingRow label="Kind of animal" description="The app reads it from the shape"><Segmented label="Kind of animal" options={[{ value: 'four-legs', label: 'Four legs' }, { value: 'bird', label: 'Bird' }]} value={kind} onchange={setKind} /></SettingRow>
+				<SettingRow label={kind === 'bird' ? 'The beak can open' : 'The mouth can open'} description={kind === 'bird' ? 'You tap the corner of the beak and the tip of the lower beak' : 'You tap the corner of the mouth and the chin'}><Toggle checked={mouth} label="The mouth can open" onchange={setMouth} /></SettingRow>
 				<Button variant="ghost" size="sm" icon="refresh-cw" text="Guess all points again" onclick={() => guessAgain()} />
 				<Button variant="ghost" size="sm" icon="rotate-ccw" text="Its head is at the other end" onclick={() => guessAgain(true)} />
 			</div>
 		{/if}
 		<div class="foot">
-			<Segmented label="View" options={[{ value: 'side', label: 'Side' }, { value: 'front', label: 'Front' }]} value={view} onchange={look} />
+			<Segmented label="View" options={[{ value: 'side', label: 'Side' }, { value: 'front', label: 'Front' }, ...(kind === 'bird' ? [{ value: 'top', label: 'Top' }] : [])]} value={view} onchange={look} />
 			<Button variant="primary" text="Show the bones" disabled={!!missing.length} onclick={showBones} />
 		</div>
 	{:else if step === 'bones'}
-		<p>Turn the animal and check: each bone should run inside a leg, the neck or the tail.</p>
+		<p>Turn the animal and check: each bone should run inside a leg, {kind === 'bird' ? 'along the front of a wing, ' : ''}the neck or the tail.</p>
 		<div class="foot">
 			<Button variant="outline" icon="arrow-left" text="Points" onclick={backToPoints} />
 			<Button variant="primary" text="Try a movement" onclick={tryMovement} />

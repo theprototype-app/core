@@ -10,6 +10,7 @@
 // Run: APP_URL='https://localhost:7341/' node tests/e2e/connector-creature-clips.test.cjs
 const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
+const { birdMesh } = require('./lib/birdFixture.cjs');
 const short = (v, n = 260) => JSON.stringify(v ?? null).slice(0, n);
 const NAMES = ['Idle', 'Walk', 'Run', 'Sprint', 'SitDown', 'Sit', 'StandUp', 'Howl', 'SitHowl'];
 
@@ -79,6 +80,31 @@ const paws = (page, uuid, speed, ms) =>
 				})()
 			),
 		{ uuid, speed, ms }
+	);
+
+const BIRD_CLIPS = ['Idle', 'Walk', 'Run', 'TakeOff', 'Fly', 'Glide', 'Land', 'Peck'];
+
+/** how far a bone's tip travels up and down in the model's own space over `ms` (m) */
+const travel = (page, uuid, bone, ms) =>
+	page.evaluate(
+		({ uuid, bone, ms }) =>
+			new Promise((r) =>
+				window.__tp.test.v1.objectsGroup.subscribe((g) => {
+					const o = g.getObjectByProperty('uuid', uuid), p = new (window.__tp.test.v1.THREE).Vector3(), b = o.getObjectByName(bone);
+					if (!b) return r(-1);
+					const t0 = performance.now();
+					let low = 9, high = -9;
+					const step = () => {
+						o.updateMatrixWorld(true);
+						const y = o.worldToLocal(b.getWorldPosition(p)).y;
+						low = Math.min(low, y); high = Math.max(high, y);
+						if (performance.now() - t0 < ms) return requestAnimationFrame(step);
+						r(Math.round((high - low) * 1000) / 1000);
+					};
+					step();
+				})()
+			),
+		{ uuid, bone, ms }
 	);
 
 h.run(async () => {
@@ -221,6 +247,28 @@ h.run(async () => {
 	await h.eventually(() => facts(C.page, uuid), all, '7. has the clips and the states', 60000);
 	const late = await paws(C.page, uuid, got.speeds.walk, 3200);
 	h.check(late.every((v) => v > 0.02), '7. and it walks there: ' + late.join(', '));
+
+	console.log('\n=== 8. a bird: the guess, its bones and its own movements ===');
+	const egg = await ex('create_mesh', { name: 'Gull', ...birdMesh(), color: '#d8d8d0', position: [2, 0, 0] });
+	const gull = egg?.created?.[0]?.uuid ?? '';
+	h.check(!!gull, '8. the body: ' + short(egg, 160));
+	const seen = await ex('create_bones', { object: gull, guess: true });
+	h.check(seen?.ok === true && seen.kind === 'bird' && Array.isArray(seen.landmarks?.wingTip) && Array.isArray(seen.landmarks?.hock) && !seen.landmarks.shoulder, '8. guess: true sees a bird and answers its points: ' + short({ kind: seen?.kind, unsure: seen?.unsure, error: seen?.error }, 300));
+	h.check((await facts(A.page, gull))?.bones === 0, '8. and changed nothing');
+	const winged = await ex('create_bones', { object: gull, landmarks: seen?.landmarks ?? {} });
+	h.check(winged?.ok === true && ['WingUpperL', 'WingHandR', 'LegLowerL', 'Neck3'].every((n) => winged.bones?.some((b) => (b.name ?? b) === n)), '8. bones from the bird landmarks: ' + short(winged?.bones ?? winged, 400));
+	for (const [p, who] of both) await h.eventually(() => facts(p, gull), (f) => f?.bones === winged?.bones?.length, '8. ' + who + ' has the bird bones', 30000);
+	const calm = await travel(B.page, gull, 'WingHandL', 1500);
+	const beat = await ex('animate_parts', { action: 'creature', object: gull, clip: 'Fly' });
+	h.check(beat?.ok === true, '8. one movement first, no states: Fly: ' + short(beat, 160));
+	const beats = [];
+	for (const [p] of both) beats.push(await travel(p, gull, 'WingHandL', 2500));
+	h.check(calm >= 0 && calm < 0.05 && beats.every((v) => v > 0.1), '8. the wing beats for both, and was still while the bird stood (m): ' + beats.join(', ') + ' after ' + calm);
+	const flown = await ex('animate_parts', { action: 'creature', object: 'Gull', reset: true });
+	h.check(flown?.ok === true && flown.animal === 'bird' && BIRD_CLIPS.every((n) => flown.clips.includes(n)) && flown.speeds.walk > 0 && flown.speeds.walk < flown.speeds.run && 'fly' in (flown.params ?? {}), '8. then all of them, no animal given: its bones say bird: ' + short({ animal: flown?.animal, clips: flown?.clips, speeds: flown?.speeds, warning: flown?.warning, error: flown?.error }, 400));
+	for (const [p, who] of both) await h.eventually(() => facts(p, gull), (f) => BIRD_CLIPS.every((n) => f?.clips.includes(n)) && f.states.length > 0, '8. ' + who + ' has the bird clips and states', 30000);
+	const wrong = await ex('animate_parts', { action: 'creature', object: uuid, animal: 'bird', reset: true });
+	h.check(!wrong?.ok && /bird clips/.test(said(wrong)), '8. the dog cannot take the bird clips (counterfactual): ' + said(wrong).slice(0, 160));
 
 	await h.finish(browser);
 });

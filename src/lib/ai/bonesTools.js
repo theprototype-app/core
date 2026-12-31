@@ -21,13 +21,13 @@ export async function bonesTool(name, args, opts) {
 	if (name !== 'create_bones') return { error: 'unknown bones tool ' + name };
 	if (typeof (args?.object ?? args?.uuid) !== 'string' || !(args?.object ?? args?.uuid)) return { error: 'object: the uuid or exact name of the object to give bones' };
 	if (args.guess === true) return await guessedLandmarks(args);
-	if (!Array.isArray(args?.bones) && !Array.isArray(args?.chains) && !args?.landmarks) return { error: 'give bones [{name, parent, head}] and / or chains [{name, parent, from, to, count}], or landmarks for an animal on four legs' };
+	if (!Array.isArray(args?.bones) && !Array.isArray(args?.chains) && !args?.landmarks) return { error: 'give bones [{name, parent, head}] and / or chains [{name, parent, from, to, count}], or landmarks for an animal on four legs or a bird' };
 	const { createBones } = await import('../rig/bonesBuild.js');
 	return await createBones(args, opts);
 }
 
 /**
- * guess: true = a READ: where the four-leg landmarks of a still model are, and which of them are only a guess (what the
+ * guess: true = a READ: where the four-leg or bird landmarks of a still model are (its shape says which), and which of them are only a guess (what the
  * person sees in Add skeleton). Landmarks given with it stay where they are, the rest is guessed round them.
  * @param {any} args
  */
@@ -42,11 +42,12 @@ async function guessedLandmarks(args) {
 	}
 	const bad = Object.keys(moved).find((n) => !Array.isArray(moved[n]) || moved[n].length !== 3 || !moved[n].every(Number.isFinite));
 	if (bad) return { error: 'landmarks.' + bad + ' = [x, y, z]' };
-	const r = /** @type {any} */ (await guessFor(String(args.object ?? args.uuid), { moved }));
+	const r = /** @type {any} */ (await guessFor(String(args.object ?? args.uuid), { moved, ...(moved.wingShoulder ? { kind: /** @type {const} */ ('bird') } : moved.shoulder ? { kind: /** @type {const} */ ('four-legs') } : {}) }));
 	if (!r.ok) return { error: r.error };
 	const unsure = Object.fromEntries(Object.entries(r.points).filter(([, p]) => /** @type {any} */ (p).sure < UNSURE).map(([n, p]) => [n, /** @type {any} */ (p).why]));
 	return {
 		ok: true,
+		kind: r.kind,
 		landmarks: landmarksOf(r.points),
 		unsure,
 		...(r.missing.length ? { missing: r.missing } : {}),

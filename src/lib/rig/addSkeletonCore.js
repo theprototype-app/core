@@ -6,8 +6,13 @@ const NAMES = {
 	shoulder: 'Shoulder', elbow: 'Elbow', wrist: 'Wrist', frontPaw: 'Front paw', frontToe: 'Front toes',
 	hip: 'Hip', knee: 'Knee', hock: 'Heel', hindPaw: 'Back paw', hindToe: 'Back toes', mouth: 'Corner of the mouth', jawTip: 'Chin'
 };
-/** @param {string} name */
-export const pointName = (name) => NAMES[name] ?? (name === 'tail0' ? 'Tail, where it starts' : /^tail\d$/.test(name) ? 'Tail ' + (Number(name.slice(4)) + 1) : name);
+/** a bird's own points, and what its shared ones are called on a bird @type {Record<string, string>} */
+const BIRD_NAMES = {
+	nose: 'Tip of the beak', wingShoulder: 'Wing, where it starts', wingElbow: 'Wing elbow', wingWrist: 'Wing wrist, the bend of its front edge', wingHand: 'Wing hand', wingTip: 'Wing tip',
+	hindPaw: 'Foot, above the toes', hindToe: 'Front toes', mouth: 'Corner of the beak', jawTip: 'Tip of the lower beak'
+};
+/** @param {string} name @param {boolean} [bird] */
+export const pointName = (name, bird = false) => (bird ? BIRD_NAMES[name] : undefined) ?? NAMES[name] ?? BIRD_NAMES[name] ?? (name === 'tail0' ? 'Tail, where it starts' : /^tail\d$/.test(name) ? 'Tail ' + (Number(name.slice(4)) + 1) : name);
 
 /** why the app is not sure, in the maker's words @type {Record<string, string>} */
 const WHY = {
@@ -31,8 +36,8 @@ export function unsureOf(points, order, limit) {
 /** the points joined as one figure, so a dot can be read as a leg or a tail @param {Record<string, any>} points @returns {[string, string][]} */
 export function figureOf(points) {
 	const tail = Object.keys(points).filter((n) => /^tail\d$/.test(n)).sort();
-	const runs = [['nose', 'skull', 'neckBase', ...tail], ['skull', 'earBase', 'earTip'], ['neckBase', 'shoulder', 'elbow', 'wrist', 'frontPaw', 'frontToe'], ['tail0', 'hip', 'knee', 'hock', 'hindPaw', 'hindToe'], ['mouth', 'jawTip']];
-	return /** @type {[string, string][]} */ (runs.flatMap((run) => run.slice(1).map((n, i) => [run[i], n]))).filter(([a, b]) => points[a] && points[b]);
+	const runs = [['nose', 'skull', 'neckBase', ...tail], ['skull', 'earBase', 'earTip'], ['neckBase', 'shoulder', 'elbow', 'wrist', 'frontPaw', 'frontToe'], ['neckBase', 'wingShoulder', 'wingElbow', 'wingWrist', 'wingHand', 'wingTip'], ['tail0', 'hip', 'knee', 'hock', 'hindPaw', 'hindToe'], ['mouth', 'jawTip']];
+	return /** @type {[string, string][]} */ (runs.map((run) => run.filter((n) => points[n])).flatMap((run) => run.slice(1).map((n, i) => [run[i], n])));
 }
 
 const dot = (/** @type {number[]} */ a, /** @type {number[]} */ b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];

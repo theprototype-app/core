@@ -3,12 +3,12 @@
 //   in:  {id, op: 'heat'|'smooth', positions, index, bones?, joints?, weights?, steps?}
 //   out: {id, joints, weights} | {id, error}     (typed arrays transferred)
 //   in: {id, op: 'body', parts, bones, mouth, softness}  out: {id, body} | {id, error}   (bodyJob.js: a whole body as one)
-//   in: {id, op: 'guess', parts, moved, forward}  out: {id, guess}   (guessPoints.js: where the joints probably are)
+//   in: {id, op: 'guess', parts, moved, forward, kind}  out: {id, guess}   (guessPoints.js, guessBird.js: where the joints probably are)
 // It also cuts what breaks into pieces (breaking/breakPieces.js), up to seconds for a big wall: {id, job} in, {id, mesh} |
 // {id, error} out. Two small jobs in one file, a worker of its own each time: the build has a ceiling of files.
 import { cutUp } from '../breaking/cutUp.js';
 import { bodyJob } from './bodyJob.js';
-import { guessPoints } from './guessPoints.js';
+import { guessBody } from './guessBird.js';
 import { heatWeights, smoothWeights } from './weightsCore.js';
 
 self.onmessage = (/** @type {MessageEvent} */ event) => {
@@ -23,7 +23,7 @@ self.onmessage = (/** @type {MessageEvent} */ event) => {
 			const buffers = new Set(body.parts.flatMap((p) => [p.skinIndex.buffer, p.skinWeight.buffer, ...Object.values(p.attributes).map((a) => a.array.buffer)]));
 			return /** @type {any} */ (self).postMessage({ id: d.id, body }, [...buffers]);
 		}
-		if (d.op === 'guess') return /** @type {any} */ (self).postMessage({ id: d.id, guess: guessPoints(d.parts, { moved: d.moved, forward: d.forward }) });
+		if (d.op === 'guess') return /** @type {any} */ (self).postMessage({ id: d.id, guess: guessBody(d.parts, { moved: d.moved, forward: d.forward, kind: d.kind }) });
 		const mesh = { positions: d.positions, index: d.index ?? null };
 		const out =
 			d.op === 'smooth'

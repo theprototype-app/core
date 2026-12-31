@@ -134,8 +134,9 @@ export const RETRY_DELAYS = [1000, 3000, 9000];
  *   url: string, phase: 'fetching'|'waiting'|'parsing'|'failed',
  *   attempt: number, loaded: number, total: number, lastByteAt: number,
  *   retryAt: number, error: LoadError | null,
- *   gaveUp: boolean  no try was left once: it stays true while a scene change asks for the file again
+ *   gaveUp: boolean
  * }} FileLoad
+ * gaveUp = no try was left once; it stays true while a scene change asks for the file again
  */
 
 /** url -> its load, present from the first attempt until it is parsed (then removed)

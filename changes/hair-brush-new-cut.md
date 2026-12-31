@@ -1,0 +1,1 @@
+- The hair colour brush also works right after you pick another cut, while the new hair is still on its way; the first strokes used to do nothing.

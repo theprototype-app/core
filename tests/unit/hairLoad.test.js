@@ -438,6 +438,14 @@ describe('one head, drawn', () => {
 		expect(draw(h, camera(60))).toBe(0);
 		h.dispose();
 	});
+	it('until it hangs on the head it says it has no guides: a brush then paints the head, not a heap of zeros', () => {
+		const m = ball();
+		const h = growHair(m, m, hairOf({ length: 1, density: 0 }), 'quest', 1);
+		expect(h.guides()).toBe(null);
+		draw(h, camera(0));
+		expect(h.guides()?.some((x) => x !== 0)).toBe(true);
+		h.dispose();
+	});
 	it('put elsewhere, the hair comes along; a longer hair stays finite', () => {
 		// two heads take the same quick step; then one is put 40 m on, in mid-swing
 		const [m, twin] = [ball(), ball()];

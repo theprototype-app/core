@@ -16,6 +16,7 @@ import { cascadeJointDeletes, copyJointsWithin } from './joints';
 import { createGroup, sendCreated } from './geometries.svelte';
 import { withWireBatch } from './wireBatch'; // 37 R1: a set's edit = ONE replicated batch
 import { suspendAnimation, resumeAnimation, setBaseVisible } from './flowRuntime';
+import { switchVisible } from './render/lightSet.js';
 import {
 	objectsGroup,
 	TControls,
@@ -1055,7 +1056,7 @@ registerHistoryKind('props', (entry, state) => {
 		if (peer) peer.send({ type: 'name', uuid: entry.uuid, name: state.name });
 	}
 	if ('visible' in state) {
-		object.visible = state.visible;
+		switchVisible(object, state.visible);
 		setBaseVisible(entry.uuid, state.visible); // a flow-driven object keeps the undone value too
 		noteVisibility(); // mac-ui-leads-1: the object list's hidden marker
 		if (peer)
@@ -1258,7 +1259,7 @@ export function toggleObjectVisibility(uuid) {
 		before: { visible: object.visible },
 		after: { visible: !object.visible }
 	});
-	object.visible = !object.visible;
+	switchVisible(object, !object.visible);
 	setBaseVisible(uuid, object.visible); // 107b-props: a flow-driven object keeps it
 	pokeScene();
 	/** @type {any} */

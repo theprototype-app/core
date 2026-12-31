@@ -3,7 +3,7 @@
 // it belongs, a spray cloud at the foot. All of it without a browser.
 import { describe, it, expect } from 'vitest';
 import { normalizeFlowPath, flowLine, flowLineOf, flowSolverLine, MAX_FLOW_WIDTH } from '../../src/lib/sim/flowPathCore.js';
-import { inside, behind, wallBehind, meet, groundUnder, lieOn, bankStones, wetGrid, collars, standing, edgeSpray, waterRows, waterBreaks, layerGrid, sprayFeet, sprayPuff, lipStones, lipBoulders, foamPixels, ripplePixels, MAX_ROWS, solidRows } from '../../src/lib/sim/flowWaterCore.js';
+import { inside, behind, wallBehind, meet, groundUnder, lieOn, bankStones, wetGrid, collars, standing, edgeSpray, waterRows, waterBreaks, layerGrid, solidFaces, sprayFeet, sprayPuff, lipStones, lipBoulders, foamPixels, ripplePixels, MAX_ROWS, solidRows } from '../../src/lib/sim/flowWaterCore.js';
 
 const valley = (extra = {}) =>
 	normalizeFlowPath({ look: 'natural', smooth: true, width: 30, speed: 3, points: [[0, 300, 0], [200, 298, 60], [400, 295, 0], [404, 290, 0], [410, 90, 0], [430, 88, 0], [900, 80, 200]], ...extra });
@@ -181,7 +181,7 @@ describe('a wide fall', () => {
 	};
 	it('spreads by metres, not by its own width, and has columns enough for its chutes', () => {
 		const small = span(10), wide = span(90);
-		expect(small.n).toBe(13);
+		expect(small.n).toBeGreaterThanOrEqual(13); // its own 13 and those of the surface
 		expect(wide.n).toBeGreaterThan(40);
 		expect(wide.extra).toBeLessThan(35); // was over 60: a sheet of 90 m landed 150 m wide
 	});
@@ -193,6 +193,17 @@ describe('the edge of a fall', () => {
 		const spec = at(width), rows = waterRows(spec), g = layerGrid(rows, spec, part), n = g.position.length / 3 / rows.length;
 		return { rows, g, n, i: rows.findIndex((r) => r.lip >= 0) };
 	};
+	it('the almost clear sides of a falling sheet carry no depth, its middle does all the way down', () => {
+		for (const width of [12, 90]) {
+			const spec = at(width), { rows, g, n } = grid(width, 'sheet'), deep = solidFaces(g, rows, spec, true), rest = solidFaces(g, rows, spec, false);
+			expect(deep.length + rest.length).toBe(g.index.length); // each face once
+			const has = new Set(deep), falls = rows.map((r, i) => i).filter((i) => rows[i].fall > 0.5);
+			for (const i of falls) expect([...Array(n).keys()].some((c) => has.has(i * n + c)), `row ${i}`).toBe(true); // a row without: a level line
+			const thin = falls.flatMap((i) => [0, n - 1].map((c) => i * n + c)).filter((v) => g.color[v * 4 + 3] < 0.6);
+			expect(thin.length).toBeGreaterThan(0);
+			expect(thin.filter((v) => has.has(v)).length).toBeLessThan(thin.length * 0.5);
+		}
+	});
 	it('the water parts round 2 to 4 stones: 3 to 5 tongues, the same every time', () => {
 		for (let no = 0; no < 12; no++) for (const w of [4, 9, 12, 23, 40]) {
 			const k = lipStones(no, w);

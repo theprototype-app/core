@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { normalizeFlowPath } from './flowPathCore.js';
 import { mistLight, readAirLight } from '../air/airCore.js';
-import { SKEW, wallBehind, waterRows, layerGrid, wetGrid, solidRows, bankStones, collars, standing, groundUnder, lieOn, meet, inside, behind, driftPixels, edgeSpray, sprayFeet, sprayPuff, foamPixels, reliefPixels, ripplePixels, lipBoulders, rnd, TILE_TIME } from './flowWaterCore.js';
+import { SKEW, wallBehind, waterRows, layerGrid, wetGrid, solidFaces, bankStones, collars, standing, groundUnder, lieOn, meet, inside, behind, driftPixels, edgeSpray, sprayFeet, sprayPuff, foamPixels, reliefPixels, ripplePixels, lipBoulders, rnd, TILE_TIME } from './flowWaterCore.js';
 
 // The natural look of a Flow path (LAZY: flowPaths.js loads it when a river with look "natural" is
 // on screen). Layers over the path (the water, lace of foam, strands and a veil in the falls) and a spray
@@ -115,8 +115,7 @@ function geometryOf(rows, spec, layer, slow, solid) {
 	out.computeVertexNormals();
 	if (solid !== undefined) {
 		// taken apart after the normals are known: no seam between the two
-		const own = solidRows(rows, spec), part = [];
-		for (let i = 0; i < g.index.length; i += 3) if ((own[Math.floor(Math.min(g.index[i], g.index[i + 1], g.index[i + 2]) / g.n)] ?? false) === solid) part.push(g.index[i], g.index[i + 1], g.index[i + 2]);
+		const part = solidFaces(g, rows, spec, solid);
 		if (!part.length) return out.dispose(), null;
 		out.setIndex(part);
 	}
@@ -227,7 +226,7 @@ function scrolling(tex) {
 }
 
 /** how many puffs a cloud has: fewer on a phone @param {number} spray @param {boolean} light */
-const puffCount = (spray, light) => Math.round((light ? 18 : 90) * Math.min(1, 0.4 + spray));
+const puffCount = (spray, light) => Math.round((light ? 18 : 110) * Math.min(1, 0.4 + spray));
 
 const right = new THREE.Vector3(), up = new THREE.Vector3(), turned = new THREE.Quaternion(), own = new THREE.Quaternion(), lit = [1, 1, 1];
 

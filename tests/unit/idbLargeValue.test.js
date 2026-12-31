@@ -80,6 +80,20 @@ describe('a value larger than the browser takes as one', () => {
 		expect(data.get('k')).toBe(small);
 	});
 
+	it('one -0 in a large scene does not get it refused: it is stored in parts and reads back as 0', async () => {
+		const { idbPut, idbGet } = await fresh();
+		const value = scene();
+		value.objects[0] = { x: 'a'.repeat(4e6), n: [1.5, -0, 0.1] };
+		await idbPut('session:a', value);
+		expect(puts).toBe(2); // refused as one value, then written in parts
+		expect(data.get('session:a').objects.json).toBeInstanceOf(Blob);
+		expect(Object.is(value.objects[0].n[1], -0)).toBe(true); // the caller's value is untouched
+		const back = await idbGet('session:a');
+		expect(back.objects[0].n).toEqual([1.5, 0, 0.1]); // toEqual tells 0 from -0
+		expect(back.objects[0].x.length).toBe(4e6);
+		expect(back.note.length).toBe(2e6);
+	});
+
 	it('what JSON would change is refused, never stored damaged', async () => {
 		const { idbPut } = await fresh();
 		await expect(idbPut('k', { objects: ['a'.repeat(4e6), NaN] })).rejects.toThrow('too large');

@@ -15,7 +15,7 @@ describe('cloudHooks ALWAYS_ALLOWED floor', () => {
 
 	it('lets a viewer request the sequences (48 S2 getseqs), as it does nodes and triggers', () => {
 		setCapabilityProvider(() => false);
-		for (const t of ['getseqs', 'getnodes', 'gettriggers', 'getobjects']) expect(canApply('v', t)).toBe(true);
+		for (const t of ['getseqs', 'getnodes', 'gettriggers', 'getobjects', 'getmissed']) expect(canApply('v', t)).toBe(true);
 	});
 
 	it('keeps the seqs REPLY gateable (content, not protocol)', () => {

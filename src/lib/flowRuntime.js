@@ -16,7 +16,7 @@ import { get } from 'svelte/store';
 import { phaseBegin, phaseEnd, PHASE_INPUT, PHASE_FLOW, PHASE_MODULES, PHASE_PHYSICS } from './perf/perfMarks.js'; // 34 PF: an import-free leaf
 import { flowGraphs, mutedFlowObjects, syncedAnimations, flowValues, flowValuesWanted, onFlowValuesRead, scriptErrors, flowTriggers, SCENE_GRAPH, startGraphMirror, allNodes, allEdges, flowPaused, runtimeGraph, orphanGraphIds } from '../stores/flowStore';
 // 21-F2: `isLocked` is the LOCAL play substate the recipe gate reads — see gamePlayActive
-import { objectsGroup, isLocked, sceneRevision, globalScene, noteVisibility } from '../stores/sceneStore';
+import { objectsGroup, isLocked, sceneRevision, globalScene, noteVisibility, isVRMode } from '../stores/sceneStore';
 import { peers, showToast, showInfoToast, dismissToastById} from '../stores/appStore';
 import { animationTypes, findNodeSpec } from './nodeCatalog';
 import { num, bool } from './nodes/coerce.js'; // NODE-13: the built-ins' value rules, one copy
@@ -89,6 +89,8 @@ import {
 	localPlayerBody
 } from './charController';
 import { playViewSettings } from './playViewSettings.js'; // 92-input GC4 (a leaf)
+import { screenShape, setScreenVR } from './screenShape'; // 2.11: a leaf
+import { flightRead, glideFields } from './flight/flightSettings.js'; // a leaf (playViewSeam here would close the history cycle)
 import { gameFeelActive } from './gameFeel'; // 78 F10: a leaf (sceneStore + svelte/store)
 import { scenePhysicsState_ } from './scenePhysics'; // gaps-hud-play: the title screen rule (already in boot)
 // 78 F2/F3/F8: the pure halves of On Hover, Hover Animate and Toggle Animation (a leaf)
@@ -118,7 +120,7 @@ import { runGameFeelAction, updateGameMusicNodes, primeGameFeelActions, runVibra
 // 34 R2 (T3): the game kit — its action nodes act on the stamp edge here, its document ticks here
 import { KIT_ACTION_TYPES, runKitNodeAction, installKitNodes } from './kit/nodes.js';
 import { kartConfig } from './kartDrive.js'; // a leaf: drive mode's settings in range
-import { tickKit, primeKitRuntime, kitAuthorityId, kit } from './kit/runtime.js';
+import { tickKit, onChaseMoved, primeKitRuntime, kitAuthorityId, kit } from './kit/runtime.js';
 /** 34 R3: behaviours/app.js, set when it loads (behaviours/load.js; 102-boot-diet) @type {any} */
 let behavioursRef = null;
 import { onBehavioursLoad, loadBehaviours, hasBehaviourNode } from './behaviours/load.js'; // 102-boot-diet (a leaf)
@@ -1409,6 +1411,55 @@ function updateRaceNodes(time, ctx) {
 	}
 }
 
+// --- the Chase wall node hands its settings to kit.chase, the same on every peer ---------------------
+let chaseNodesSeen = /** @type {any[] | null} */ (null);
+let chaseCheckedAt = 0;
+let chaseSig = '';
+
+/** The first Chase wall node of the scene, wired or not (a Start race node's rule). @param {number} time @param {any} ctx */
+function updateChaseNodes(time, ctx) {
+	const now = performance.now();
+	if (nodes === chaseNodesSeen && now - chaseCheckedAt < 1000) return;
+	chaseNodesSeen = nodes;
+	chaseCheckedAt = now;
+	const chase = kit.impls.chase?.extra;
+	const node = idx().ofType('kit-chase-start')[0];
+	const d = node ? resolveInputs(node, nodes, edges, time, ctx) : null;
+	const owner = node?.__graph && node.__graph !== SCENE_GRAPH ? node.__graph : null;
+	const config = d && { path: typeof d.path === 'string' && d.path && d.path !== '-None-' ? d.path : owner, kind: d.kind, speed: d.speed, start: d.start, near: d.near, far: d.far, back: d.back, wind: d.wind, mercy: d.mercy, chase: d.chase };
+	const sig = JSON.stringify(config);
+	if (!chase || sig === chaseSig) return;
+	chaseSig = sig;
+	chase.configure(config);
+}
+
+/** what the last tick moved: uuid -> effect nodes @type {Map<string, any[]>} */
+let lastActive = new Map();
+/** a Move To whose place is the chase front's, also by way of other nodes @param {any} anim */
+function followsFront(anim) {
+	if (anim.type !== 'moveto') return false;
+	const seen = new Set([anim.id]);
+	for (const id of seen) for (const e of edgesInto(edges, id)) {
+		if (id === anim.id && e.targetHandle !== 'to') continue;
+		if (nodeById(nodes, e.source)?.type === 'kit-chase-front') return true;
+		seen.add(e.source);
+	}
+	return false;
+}
+/** The front was set back between two ticks (a crash): what it carries goes with it before the next picture. */
+function followFront() {
+	if (viewTriggers !== null) return;
+	const ctx = runtimeCtx(), objectOf = objectFinder(1);
+	const time = effectTime(synced ? (sessionNow() % 86400000) / 1000 : performance.now() / 1000);
+	for (const [uuid, anims] of lastActive) {
+		const object = objectOf(uuid), base = baseState.get(uuid);
+		if (!object || !base || suspended.has(uuid) || !anims.some(followsFront)) continue;
+		restoreBase(object, base);
+		for (const anim of anims) applyAnimation(object, base, anim, time, ctx);
+		object.updateMatrixWorld(true);
+	}
+}
+
 /**
  * 2.0-n3b (G27): the Visibility effects "Hide when collected" adds — one per Collect node with `hide: true`
  * and a pickup (wired, else the graph's owner), `on` = the kit's "is it there to take". Synthetic nodes:
@@ -1861,6 +1912,8 @@ const gameActed = new Map();
 /** 21-F4: each allplayers gate's last derived answer, for the rising edge.
  * @type {Map<string, boolean>} */
 const allplayersWas = new Map();
+/** 2.11: the screen shape last seen (screenShape.js holds one object per shape) @type {any} */
+let lastScreenShape = null;
 /** the game state we last SAW, so `ongamestate` can detect a transition @type {string} */
 let lastGameState = '';
 /** the camera a `gamestart`/`setcamera` node last pointed us at, so we do not re-enter it
@@ -2426,6 +2479,13 @@ function updateGameNodes(time, ctx) {
 		for (const id of [...allplayersWas.keys()]) if (!liveGates.has(id)) allplayersWas.delete(id);
 	}
 
+	// 1c. 2.11 On Screen Shape: this player's own screen changed. LOCAL (replicate false); the first look is not a change
+	setScreenVR(get(isVRMode) === true);
+	const shaped = screenShape();
+	if (lastScreenShape && shaped !== lastScreenShape)
+		for (const node of idx().ofType('onscreenshape')) if (node.type === 'onscreenshape') applyNodeTrigger(node.id, logicNow(), false);
+	lastScreenShape = shaped;
+
 	// 2. the TRANSITION: pulse On Game State, and let Game Start pick the camera. Both
 	// are LOCAL reactions to REPLICATED state, which is why neither sends anything.
 	// 21-E3: PAUSE PAUSES. Physics holds through its own simPaused (the SimControls
@@ -2787,7 +2847,12 @@ function updateCharNodes(time, ctx) {
 		// 92-input GC4: the camera this controller asks for (null = first person, every scene before it)
 		const view = playViewSettings(d);
 		const drive = d.mode === 'drive' && settings.mode === 'walk' ? kartConfig(d) : null;
-		setCharControl({ ...settings, sourceNodeId: winner.id, ...(drive ? { drive } : {}), ...(view ? { view } : {}) });
+		// glide (a bird) is a flier with its own rules (lib/flight, lazy): VR and older readers see a flier
+		const glide = d.mode === 'glide' && settings.mode === 'fly' ? glideFields(d) : null;
+		// the object the player looks like while it glides (flight/bird.js draws a copy of it)
+		const bird = glide && charTargetOf(winner, d);
+		if (bird) glide.target = bird;
+		setCharControl({ ...settings, sourceNodeId: winner.id, ...(drive ? { drive } : {}), ...(glide ? { glide } : {}), ...(view ? { view } : {}) });
 	}
 
 	// 2. THE ACTIONS, each on a fresh stamp for its OWN handle
@@ -3657,6 +3722,7 @@ export const valueTypes = [
 	'hudinput', // 21-D4: the HUD as a SOURCE - what the player set on a slider/toggle/etc
 	// 21-D6 the game shell
 	'ongamestate', 'getvariable', 'gametime',
+	'screenshape', 'onscreenshape', // 2.11: this player's own screen
 	'onplaystart', 'onplaystop', // 78 F13: Play began / ended (session or me)
 	'onrestart', // the menu's Restart
 	'onarea', // gaps-logic-nodes: came within a radius (the Proximity reading, as an event)
@@ -4921,6 +4987,9 @@ export function objectHasHoverHighlight(uuid) {
 	);
 }
 
+/** is there an On Impact node at all (physics looks closer at a ground contact only then, or with world sounds on) */
+export const hasImpactNodes = () => idx().ofType('onimpact').length > 0;
+
 /**
  * PFX-C: the physics INITIATOR detected a ground/object impact — pulse any On
  * Impact node targeting the object whose min-strength gate passes. The trigger
@@ -4935,8 +5004,9 @@ export function objectHasHoverHighlight(uuid) {
  * @param {string=} otherUuid @param {number | null=} speed closing speed along the normal
  *   (m/s; omitted = `down`, a caller that only knows one number)
  * @param {{point: number[], normal: number[]} | null=} contact 102 M3: where it touched (initiator-local)
+ * @param {string=} under for the ground (`otherUuid` ''): a thing lying level with it, whose surface was met
  */
-export function fireObjectImpact(uuid, down, otherUuid = '', speed = down, contact = null) {
+export function fireObjectImpact(uuid, down, otherUuid = '', speed = down, contact = null, under = '') {
 	const ctx = runtimeCtx();
 	idx().ofType('onimpact').forEach((node) => {
 		const data = resolveInputs(node, nodes, edges, syncedNow(), ctx);
@@ -4946,7 +5016,8 @@ export function fireObjectImpact(uuid, down, otherUuid = '', speed = down, conta
 		if (reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid) {
 			// 102 M3: where it touched, for a Stamp Decal behind this node (initiator-local)
 			if (contact) contactPlaces.set(node.id, { point: contact.point, normal: contact.normal, other: otherUuid });
-			const object = otherUuid ? sceneObjects?.getObjectByProperty('uuid', otherUuid) : null;
+			const met = otherUuid || under;
+			const object = met ? sceneObjects?.getObjectByProperty('uuid', met) : null;
 			fireContact(node, otherUuid, uuid, { strength: Math.round(strength * 100) / 100, surface: surfaceOf(object, sceneObjects) || 'stone' });
 		}
 	});
@@ -6435,6 +6506,7 @@ function runTick(now) {
 
 	/** 40 F15: the Body Wave (node, object) keys still driven this tick @type {Set<string>} */
 	const liveWaves = new Set();
+	lastActive = active;
 	active.forEach((anims, uuid) => {
 		const object = objectOf(uuid);
 		if (!object) {
@@ -6570,6 +6642,7 @@ function runTick(now) {
 	// never acknowledged (after the game nodes, so a press this frame is already asked)
 	updateTouchPickupNodes(time, ctx); // 78 F12: before the touch check tickKit runs
 	updateRaceNodes(time, ctx); // gaps G2: the same, for race gates
+	updateChaseNodes(time, ctx);
 	tickKit();
 	if (paused && !ownLive) toView();
 	// 36 (U10): triggers wired INTO a behaviour's declared inputs run its handlers (authority)
@@ -6835,6 +6908,7 @@ export function setPostTick(fn) {
 export function startFlowRuntime() {
 	if (started || typeof window === 'undefined') return;
 	started = true;
+	onChaseMoved(followFront);
 
 	// H1: the runtime sees EVERY graph (scene + per-object documents) as one
 	// combined node/edge set; nodes carry a runtime-only __graph tag used for
@@ -7010,6 +7084,7 @@ const RT = {
 	noteLiveSway: (key) => liveSway.add(key),
 	softNow,
 	windNow,
+	flightNow: () => flightRead.now(),
 	noteTweenRead,
 	originOffsetOf,
 	originPivotOf,

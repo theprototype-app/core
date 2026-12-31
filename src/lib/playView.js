@@ -30,12 +30,14 @@ const _origin = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _pq = new THREE.Quaternion();
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
+const _rq = new THREE.Quaternion();
+const AHEAD = new THREE.Vector3(0, 0, 1);
 const UP = new THREE.Vector3(0, 1, 0);
 const raycaster = new THREE.Raycaster();
 
 /** YOUR body's pose — AvatarRig's `preview` object, mutated in place (never re-set: a store write per
  * frame would re-render the component 60 times a second) */
-const body = { position: [0, 1000, 0], yaw: 0, feet: /** @type {number | null} */ (null), alpha: 1, snap: true };
+const body = { position: [0, 1000, 0], yaw: 0, feet: /** @type {number | null} */ (null), alpha: 1, snap: true, seenFrom: /** @type {number[] | null} */ (null) };
 
 /** @type {{zoom: number | null, zoomFor: string, pull: number | null, ahead: number, camY: number | null, at: number, planeZ: number | null, lastEye: number[] | null, lastYaw: number, hits: number, last: any}} */
 const st = { zoom: null, zoomFor: '', pull: null, ahead: 0, camY: null, at: 0, planeZ: null, lastEye: null, lastYaw: 0, hits: 0, last: null };
@@ -52,6 +54,7 @@ function reset() {
 	body.position = [0, 1000, 0];
 	body.feet = null;
 	body.alpha = 1;
+	body.seenFrom = null;
 }
 
 /** the zoom in force; a changed authored distance (or another camera) starts from it again @param {any} v */
@@ -105,9 +108,10 @@ function eyeHeight() {
 
 /**
  * Put the play camera at the view's pose for one draw. @param {any} camera @param {any} v
+ * @param {any} [glide] flight/flightPlay.js while the player is a gliding bird: its camera stands in for the third-person one
  * @returns {() => void}
  */
-function apply(camera, v) {
+function apply(camera, v, glide = null) {
 	const now = performance.now();
 	const dt = st.at ? Math.min(0.1, Math.max(0, (now - st.at) / 1000)) : 0;
 	st.at = now;
@@ -123,7 +127,19 @@ function apply(camera, v) {
 
 	const z = zoomOf(v);
 	let viewDist = z;
-	if (v.camera === 'third') {
+	let fov = 0;
+	const bird = v.camera === 'third' ? glide?.view(z, v.height, dt, camera.fov, camera.aspect) : null;
+	if (bird) {
+		// one frame behind, like the body (see FRAME ORDER); a wall between bird and camera pulls it in
+		_pos.fromArray(bird.pos);
+		_dir.copy(_pos).sub(eye);
+		const far = _dir.length();
+		viewDist = v.collide && far > 1e-3 ? Math.max(Math.min(MIN_PULL, far), Math.min(far, clearance(eye, _dir.divideScalar(far), far))) : far;
+		if (viewDist < far) _pos.copy(eye).addScaledVector(_dir, viewDist);
+		_m.lookAt(_pos, _target.fromArray(bird.look), UP);
+		_pq.setFromRotationMatrix(_m).multiply(_rq.setFromAxisAngle(AHEAD, bird.roll));
+		fov = bird.fov;
+	} else if (v.camera === 'third') {
 		// behind the head along the LOOK (pitch included: looking down lifts the camera), raised by `height`,
 		// looking the same way — so the screen centre is the player's own aim line, lifted by `height`
 		_dir.set(0, 0, -1).applyQuaternion(_q);
@@ -172,11 +188,13 @@ function apply(camera, v) {
 	body.yaw = yaw;
 	body.feet = feetNow;
 	body.alpha = viewDist >= FADE_AT ? 1 : Math.max(0, (viewDist - FADE_AT / 2) / (FADE_AT / 2));
+	// where this view draws from: outside the draw the play camera is back at the eye
+	body.seenFrom = [_pos.x, _pos.y, _pos.z];
 	st.lastEye = [_eye.x, _eye.y, _eye.z];
 	st.lastYaw = yaw;
 
 	// world pose -> the camera's local frame (Player.svelte seats it in a group at y = 0.9)
-	const was = { p: camera.position.clone(), q: camera.quaternion.clone() };
+	const was = { p: camera.position.clone(), q: camera.quaternion.clone(), fov: camera.fov };
 	const parent = camera.parent;
 	if (parent) {
 		parent.updateWorldMatrix(true, false);
@@ -187,7 +205,13 @@ function apply(camera, v) {
 	camera.position.copy(_pos);
 	camera.quaternion.copy(_pq);
 	camera.updateMatrixWorld();
+	const lens = (/** @type {number} */ deg) => {
+		camera.fov = deg;
+		camera.updateProjectionMatrix();
+	};
+	if (fov) lens(fov);
 	return () => {
+		if (fov) lens(was.fov);
 		camera.position.copy(was.p);
 		camera.quaternion.copy(was.q);
 		camera.updateMatrixWorld();

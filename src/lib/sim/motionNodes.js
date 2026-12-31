@@ -1,6 +1,7 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
 import { normalizeFlowPath, arcLengths, pointAt, arcLengthOf } from './flowPathCore.js';
+import { riverLift } from './flowPathObject.js';
 
 // 36-fb F25 + F24: two EFFECT nodes for water machinery, a LEAF (three + flowPathCore) that
 // flowRuntime calls from applyAnimation — it imports nothing of the runtime (the history cycle).
@@ -219,7 +220,9 @@ export function applyFlowFloat(object, base, data, time, ctx) {
 	s = ((s % total) + total) % total;
 	const here = pointAt(pts, cum, s);
 	const bob = (Number.isFinite(+data.bob) ? +data.bob : 0.03) * Math.sin(time * 2.1 + start.s0 * 3.7);
-	const w = vB.set(here.p[0], here.p[1] + start.dy + bob, here.p[2]);
+	// a river that was laid on the ground (flowGround.js) carries it there
+	const lift = riverLift.get(path);
+	const w = vB.set(here.p[0], here.p[1] + start.dy + bob + (lift ? Math.max(0, lift(s / total) - Math.max(0, start.dy)) : 0), here.p[2]);
 	object.position.copy(parent.worldToLocal(w));
 	if (data.align !== false && Math.hypot(here.t[0], here.t[2]) > 1e-3) {
 		qBase.setFromEuler(eul.set(base.rot[0], base.rot[1], base.rot[2]));

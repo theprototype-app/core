@@ -13,7 +13,14 @@ vi.mock('../../src/stores/appStore.js', () => ({
 	dismissToastById: () => {}
 }));
 vi.mock('../../src/lib/playMode.js', async () => ({ embedMode: (await import('svelte/store')).writable(false) }));
-const { prefetchAllowed, PREFETCH_KEYS } = await import('../../src/lib/panelPrefetch.js');
+/** what the writer's load answers: the class, or null for a lost file @type {any} */
+let writer = null;
+const loadGltfWriter = vi.fn(async () => writer);
+vi.mock('../../src/lib/gltfWriter.js', () => ({ loadGltfWriter: () => loadGltfWriter() }));
+vi.mock('../../src/lib/lazyPanels.js', () => ({ LOADERS: new Proxy({}, { get: () => async () => ({}) }) }));
+vi.mock('../../src/lib/objectMenuLazy.js', () => ({ loadObjectMenu: async () => ({}) }));
+const { embedMode } = await import('../../src/lib/playMode.js');
+const { prefetchAllowed, prefetchDockPanels, prefetchState, PREFETCH_KEYS } = await import('../../src/lib/panelPrefetch.js');
 const chunk = await import('../../src/lib/chunkReload.js');
 
 describe('prefetchAllowed', () => {
@@ -45,5 +52,43 @@ describe('quietly', () => {
 		expect(chunk.reloadPromptShown()).toBe(false);
 		chunk.noteStaleCode(); // a load the person asked for
 		expect(toasts.length).toBe(1);
+	});
+});
+
+describe('the glTF writer', () => {
+	/** @param {any} [connection] */
+	const run = async (connection) => {
+		Object.assign(prefetchState, { done: [], failed: [], skipped: null });
+		loadGltfWriter.mockClear();
+		vi.stubGlobal('document', { readyState: 'complete' });
+		vi.stubGlobal('requestIdleCallback', (/** @type {() => void} */ f) => f());
+		vi.stubGlobal('navigator', { connection });
+		await prefetchDockPanels();
+		vi.unstubAllGlobals();
+		return prefetchState;
+	};
+	it('is fetched first, before the panels', async () => {
+		writer = class {};
+		const s = await run();
+		expect(s.done[0]).toBe('gltfWriter');
+		expect(s.done.length).toBe(2 + PREFETCH_KEYS.length);
+	});
+	it('is fetched on Save-Data too, where the panels are not', async () => {
+		writer = class {};
+		const s = await run({ saveData: true });
+		expect(s).toEqual({ done: ['gltfWriter'], failed: [], skipped: 'connection' });
+	});
+	it('a lost file stops nothing', async () => {
+		writer = null;
+		const s = await run();
+		expect(s.failed).toEqual(['gltfWriter']);
+		expect(s.done.length).toBe(1 + PREFETCH_KEYS.length);
+	});
+	it('is never fetched by a play page', async () => {
+		/** @type {any} */ (embedMode).set(true);
+		const s = await run();
+		/** @type {any} */ (embedMode).set(false);
+		expect(loadGltfWriter).not.toHaveBeenCalled();
+		expect(s.skipped).toBe('embed');
 	});
 });

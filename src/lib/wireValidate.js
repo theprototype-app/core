@@ -881,7 +881,8 @@ export const VALIDATORS = {
 		isVec3(d.position) &&
 		isFiniteArray(d.rotation, 3) &&
 		(d.feet === undefined || Number.isFinite(d.feet)) &&
-		(d.knocked === undefined || d.knocked === 0 || d.knocked === 1),
+		(d.knocked === undefined || d.knocked === 0 || d.knocked === 1) &&
+		(d.wings === undefined || (Number.isInteger(d.wings) && d.wings >= 0 && d.wings <= 9)), // a gliding bird (flight/birdCore.js)
 	// 34 R2 (kit-entities): the ONE wire type kit entities replicate on — written by the
 	// authority peer only (the applier refuses anyone else), applied straight into poses and
 	// hit points, so every row is checked here: finite numbers, bounded counts, bounded strings
@@ -943,6 +944,7 @@ export const VALIDATORS = {
 	getmodulestate: isPull,
 	getannotations: isPull,
 	getobjects: (d) => isPull(d) && optNum(d.count) && isKnown(d.known) && optWant(d.want),
+	getmissed: (d) => isPull(d) && typeof d.from === 'string' && d.from.length > 0 && d.from.length <= 128,
 	getnodes: (d) => isPull(d) && (d.ask === undefined || d.ask === null || typeof d.ask === 'string' || typeof d.ask === 'number'),
 	// the `getstate` feature: `ask` is the id its `getnodes` part echoes
 	getstate: (d) => isPull(d) && (d.ask === undefined || d.ask === null || typeof d.ask === 'string' || typeof d.ask === 'number'),

@@ -93,7 +93,7 @@
 	<T.Group bind:ref={group} name="vr-stats-card">
 		<T.Mesh>
 			<T.PlaneGeometry args={[0.115, plateH]} />
-			<T.MeshBasicMaterial color="#11151c" transparent opacity={0.88} side={THREE.DoubleSide} />
+			<T.MeshBasicMaterial color="#11151c" transparent forceSinglePass opacity={0.88} side={THREE.DoubleSide} />
 		</T.Mesh>
 		<Text
 			text={lines}

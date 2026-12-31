@@ -52,7 +52,7 @@
 		cineOff
 			? 'Cinematic view is off for this session: ' + $cinematicState.disabled
 			: $cinematicState.mode === 'entering'
-				? 'Starting the Cinematic view…'
+				? 'Cinematic view is starting. Press to stop'
 				: cineOn
 					? 'Cinematic view is on: back to the standard view (Shift+Z)'
 					: 'Cinematic view: bounced light and reflections, on this computer only (Shift+Z)'
@@ -90,8 +90,10 @@
 		else whyShown = false;
 		return () => clearTimeout(whyTimer);
 	});
-	function pressWord() {
+	/** @param {MouseEvent} [e] */
+	function pressWord(e) {
 		if (!cine) return void toggleMenu();
+		if (e && e.detail > 1) return; // the second click of a double click: it would stop the start the first one made
 		if (cineOff) showWhy();
 		else void import('$lib/cinematic/cinematicState.js').then((m) => m.toggleCinematic());
 	}
@@ -278,7 +280,7 @@
 					aria-disabled={cineOff}
 					aria-describedby={cineOff ? 'cinematic-why' : undefined}
 					data-why={cineOff ? $cinematicState.disabled : undefined}
-					disabled={cineBusy}
+					disabled={$cinematicState.mode === 'leaving'}
 					title={cineTitle}
 					aria-label={cineOn ? 'Preview: Cinematic view on' : 'Preview: Cinematic view off'}
 					onclick={pressWord}>Preview</button

@@ -1,0 +1,1 @@
+- **A game request that names a person who is not in the session counts for the one who sent it.** Score, pickups, race and starts no longer make a row for a name nobody has.

@@ -1,0 +1,1 @@
+- **VR menus and panels are lighter**: the menu, settings, properties and notes are drawn once instead of twice for each eye. They look the same.

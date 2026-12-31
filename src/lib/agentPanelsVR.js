@@ -69,7 +69,7 @@ function ensureMesh() {
 	texture.anisotropy = 4;
 	mesh = new THREE.Mesh(
 		new THREE.PlaneGeometry(VR_PANEL_M.w, VR_PANEL_M.h),
-		new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide, depthWrite: false })
+		new THREE.MeshBasicMaterial({ map: texture, transparent: true, forceSinglePass: true, side: THREE.DoubleSide, depthWrite: false })
 	);
 	mesh.name = 'vr-agent-panel';
 	mesh.visible = false;

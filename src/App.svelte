@@ -160,6 +160,7 @@
   import { startShadowBudget } from '$lib/shadowBudget'
   import { startShadowDefaults } from '$lib/shadowDefaults'
   import { startPackRefs } from '$lib/packRefs'
+  import { startLoadGate } from '$lib/play/loadGate.js'
   import { startViewMode } from '$lib/viewMode'
   import { startInputRuntime } from '$lib/inputRuntime'
   // 21-E2.4: right-drag a HUD element in the viewport. Installed here rather than from
@@ -388,6 +389,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
     startShadowBudget()
     startShadowDefaults()
     startPackRefs()
+    startLoadGate() // the loading line's one store (play/loadGate.js)
     startViewMode()
     startInputRuntime()
     startHudViewportDrag()

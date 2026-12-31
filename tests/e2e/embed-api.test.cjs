@@ -200,6 +200,7 @@ h.run(async () => {
 	await h.eventually(F.heard, (v) => v.some((m) => m.op === 'ready'), '2. hello -> ready', 15000);
 	const ready = (await F.heard()).find((m) => m.op === 'ready');
 	h.check(ready.events.join() === 'ping,pong' && ready.values.join() === 'colour', '2. ready lists the public events and values: ' + short(ready));
+	// sent right after 'loaded', often while the loading screen still holds the game: the event waits for the start, it is not lost
 	await F.send({ type: 'tp-embed', v: 1, op: 'fire-event', name: 'ping', value: 7 });
 	await h.eventually(F.heard, (v) => v.some((m) => m.op === 'event' && m.name === 'pong' && m.value === 7), '2. fire-event ping -> On Page Event -> Send to Page pong carries 7 back', 15000);
 	await F.send({ type: 'tp-embed', v: 1, op: 'set-value', name: 'colour', value: 'red' });

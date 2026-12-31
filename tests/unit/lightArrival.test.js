@@ -5,10 +5,18 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
-import { lightArrives, ARRIVAL_MS, lightArrivalDebug } from '../../src/lib/render/lightArrival.js';
+import { prepareSet, lightsChange, lightsSettled, ARRIVAL_MS, lightArrivalDebug } from '../../src/lib/render/lightArrival.js';
 import { warmPrograms, primeTarget } from '../../src/lib/render/warm.js';
 
-/** the hold as createLight puts it on (geometries.svelte.js holdLight) */
+/** one light more, as lightSet.js holdLight asks for it */
+const within = (o, scene) => {
+	for (let p = o; p; p = p.parent) if (p === scene) return true;
+	return false;
+};
+const lightArrives = (light, gate, over) =>
+	prepareSet([{ open: (on) => (gate.open = on), here: (scene) => within(light, scene), taken: (lights) => lights.includes(light), end() {} }], over);
+
+/** the hold as createLight puts it on (lightSet.js holdLight) */
 function held(light) {
 	const gate = { open: false };
 	light.layers.test = function (l) {
@@ -75,12 +83,8 @@ describe('the hold', () => {
 		expect(fn).toMatch(/if \(object\.made === true && \/\*\* @type \{any\} \*\/ \(mesh\)\.isLight\) holdLight\(mesh\);\s+if \(group\) group\.add\(mesh\)\s+else sceneObjects\.add\(mesh\);/);
 		expect(fn.match(/holdLight\(/g)?.length).toBe(1);
 	});
-	it('createLight holds every light it adds, not while a scene opens or a video is made, and always takes the hold off', () => {
+	it('createLight holds every light it adds, before it enters the scene', () => {
 		const src = readFileSync('src/lib/geometries.svelte.js', 'utf8');
-		const fn = src.slice(src.indexOf('function holdLight'), src.indexOf('export function createLight'));
-		expect(fn).toMatch(/if \(loading\(\) \|\| get\(frameExact\)\) return;/);
-		expect(fn).toMatch(/import\('\$lib\/render\/lightArrival\.js'\)/); // lazy: nothing of it at the start
-		expect(fn).toMatch(/\.finally\(\(\) => delete light\.layers\.test\)/);
 		expect(src.slice(src.indexOf('export function createLight'))).toMatch(/holdLight\(light\);\s+sceneObjects\.add\(light\);/);
 	});
 });
@@ -181,8 +185,7 @@ describe('Cinematic view', () => {
 		const c = clock();
 		const v = view(w);
 		const p = lightArrives(w.light, w.gate, base(w, c, { mode: () => 'on', cinematic: async () => v }));
-		await Promise.resolve();
-		await Promise.resolve();
+		for (let i = 0; i < 4; i++) await Promise.resolve();
 		expect(Object.getPrototypeOf(v.lit)).toBe(w.scene);
 		expect(v.lit.isScene).toBe(true);
 		expect(v.own).toEqual({ background: null, children: true });
@@ -202,8 +205,7 @@ describe('Cinematic view', () => {
 		const c = clock();
 		const v = view(w);
 		const p = lightArrives(w.light, w.gate, base(w, c, { mode: () => 'on', cinematic: async () => v }));
-		await Promise.resolve();
-		await Promise.resolve();
+		for (let i = 0; i < 4; i++) await Promise.resolve();
 		expect(seen(w.light)).toBe(false);
 		expect(v.around(() => seen(w.light))).toBe(true); // the hair lines' programs are started after the scene's
 		expect(seen(w.light)).toBe(false);
@@ -218,8 +220,7 @@ describe('Cinematic view', () => {
 		const c = clock();
 		const v = view(w);
 		const p = lightArrives(w.light, w.gate, base(w, c, { mode: () => 'on', cinematic: async () => v }));
-		await Promise.resolve();
-		await Promise.resolve();
+		for (let i = 0; i < 4; i++) await Promise.resolve();
 		c.move(ARRIVAL_MS);
 		const res = await p;
 		expect(res).toMatchObject({ how: 'cinematic', ready: false });
@@ -247,6 +248,72 @@ describe('Cinematic view', () => {
 	});
 });
 
+describe('one set after the other', () => {
+	const change = (name, log, more = {}) => ({ open: (on) => log.push(name + (on ? '+' : '-')), here: () => true, taken: () => true, end: () => log.push(name + ' in'), ...more });
+	it('changes that come together are one set; one that comes meanwhile waits for the next', async () => {
+		const w = world();
+		const log = [];
+		let finish = null;
+		let runs = 0;
+		const W = {
+			async warmPrograms(r, o, cam, s, opts) {
+				runs++;
+				log.push('run ' + runs);
+				opts.around(() => log.push('made'));
+				await new Promise((r2) => (finish = r2));
+				return { programs: 1, ready: true };
+			}
+		};
+		const over = base(w, clock(), { renderer: () => ({ isWebGLRenderer: true }), warm: async () => W });
+		const all = [lightsChange(change('a', log), over), lightsChange(change('b', log), over)];
+		await new Promise((r) => setTimeout(r, 5));
+		all.push(lightsChange(change('c', log), over));
+		await new Promise((r) => setTimeout(r, 5));
+		expect(runs).toBe(1);
+		expect(log).toEqual(['run 1', 'a+', 'b+', 'made', 'a-', 'b-']);
+		log.length = 0;
+		finish();
+		await new Promise((r) => setTimeout(r, 5));
+		expect(log).toEqual(['a+', 'b+', 'a in', 'b in', 'run 2', 'c+', 'made', 'c-']); // c is made with a and b in the pictures
+		finish();
+		await Promise.all(all);
+		expect(log.slice(-2)).toEqual(['c+', 'c in']);
+		// and the next one starts by itself again
+		const last = lightsChange(change('d', log), over);
+		await new Promise((r) => setTimeout(r, 5));
+		finish();
+		await last;
+		expect(runs).toBe(3);
+	});
+	it('a still waits until the change is in the pictures, and no longer than it is told', async () => {
+		const w = world();
+		const log = [];
+		let finish = null;
+		const W = { warmPrograms: async () => (await new Promise((r2) => (finish = r2)), { programs: 1, ready: true }) };
+		const over = base(w, clock(), { renderer: () => ({ isWebGLRenderer: true }), warm: async () => W });
+		await lightsSettled(); // nothing is prepared: at once
+		const a = lightsChange(change('a', log), over);
+		let waited = false;
+		const still = lightsSettled().then(() => (waited = true));
+		await lightsSettled(60); // the longest wait ends by itself
+		expect(waited).toBe(false);
+		expect(log).not.toContain('a in');
+		finish();
+		await still;
+		expect(log).toContain('a in');
+		await a;
+	});
+	it('Cinematic: what is being prepared there ends first, and a set whose list misses one change is let in at once', async () => {
+		const w = world();
+		const log = [];
+		const v = { preparedAll: async () => log.push('free'), prepareLights: (lit, around) => (log.push('start'), { lights: [], done: new Promise(() => {}), drop() {} }) };
+		const over = base(w, clock(), { mode: () => 'on', cinematic: async () => v });
+		const res = await prepareSet([change('a', []), change('b', [], { taken: () => false })], over);
+		expect(log).toEqual(['free', 'start']);
+		expect(res).toMatchObject({ how: 'none', ready: false });
+	});
+});
+
 describe('rules 3 and 4', () => {
 	it('a light that was undone or deleted while it waited leaves nothing behind', async () => {
 		const w = world();
@@ -269,6 +336,6 @@ describe('rules 3 and 4', () => {
 		expect(w.gate.open).toBe(true);
 	});
 	it('the start of Play carries none of it: the module is only ever imported lazily', () => {
-		for (const f of ['src/lib/geometries.svelte.js', 'src/lib/debugHooks.js']) expect(readFileSync(f, 'utf8')).not.toMatch(/^import .*lightArrival/m);
+		for (const f of ['src/lib/render/lightSet.js', 'src/lib/debugHooks.js']) expect(readFileSync(f, 'utf8')).not.toMatch(/^import .*lightArrival/m);
 	});
 });

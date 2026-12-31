@@ -1,0 +1,1 @@
+- **A scene you have only just opened survives a reload.** It is saved for recovery about two seconds after it has loaded. Before, a reload in the first half minute brought back nothing.

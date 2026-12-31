@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { mainViewStands } from '$lib/render/startAgain.js';
 	import { createRenderTarget } from '$lib/render/renderTargets.js'; // 101 F3: the one factory
 	import { objectsGroup, selectedObjects, lockedObjects, viewMode, isLocked, editorMode } from '../stores/sceneStore.js';
 	import { drawProgramOverlay } from '$lib/programOverlay'; // 77: the cut's overlay
@@ -76,7 +77,7 @@
 	// 37-hdri: half-float buffers + the environment's tone-mapping pass while an HDRI shows
 	import { envToneMapping } from '$lib/hdri/skyEnv';
 	import { setComposerHdr, syncEnvTonePass } from '$lib/hdri/composerHdr';
-	import { viewOwnsFrame, drawView, setViewSelection, fine } from '$lib/render/view.js'; // 100 C1
+	import { viewOwnsFrame, drawView, setViewSelection, fine, samplesNow, asPicture } from '$lib/render/view.js'; // 100 C1
 	import { softNow } from '$lib/softbody/softProps.js'; // outline the cloth as it hangs
 	import { subdivViewNow, subdivDisplay } from '$lib/subdivProp'; // fw-mesh-features: outline the drawn surface
 	import { exportOwnsFrames } from '$lib/recording/recordingStores.js'; // 110-tour (int: the boot-path leaf, never the lazy recorder.js)
@@ -146,6 +147,7 @@
 	const outlinePassSelected = new EffectPass(camera.current, outlineEffectSelected);
 	composer.addPass(outlinePassLocked);
 	composer.addPass(outlinePassSelected);
+	mainViewStands(); // the start counts as up from here (a context lost before it gets the second chance)
 	// R22 — THE OUTLINE'S RENDER LAYER IS NOT SCENE DATA, and it used to be saved.
 	// postprocessing marks a selected object by enabling a layer on it, THREE's
 	// toJSON writes the layer mask, and ObjectLoader restores it — so a scene saved
@@ -553,7 +555,7 @@
 	let slowDrawn = 0;
 	let aiDrewAt = 0;
 	useTask(
-		(delta) => {
+		asPicture((delta: number) => {
 			const tickNow = performance.now();
 			if (drewLastTick) {
 				const cost = document.visibilityState === 'visible' ? tickNow - tickAt : 0;
@@ -584,7 +586,12 @@
 			drewLastTick = true;
 			// 100 C1: the Cinematic view draws this frame (its own renderer, on its own canvas)
 			if (viewOwnsFrame() && !renderer.xr.isPresenting) {
+				// a third person view and a camera shake move the camera for this one draw here too (and place the player's own body)
+				const unview = applyPlayView(camera.current, false);
+				const unshake = applyShake(camera.current, false);
 				drawView(delta);
+				unshake?.();
+				unview?.();
 				return;
 			}
 			// In WebXR the EffectComposer can't be used: its passes render to canvas-sized
@@ -631,7 +638,8 @@
 					// 106 S2b: the contact cost meter times this frame's GPU work (lazy; null until loaded)
 					const probe = contactFrameProbe.on;
 					probe?.begin(renderer);
-					if (composer.multisampling !== fine.samples) composer.multisampling = fine.samples;
+					const samples = samplesNow(undefined, $qualityOverrides.dprScale < 1);
+					if (composer.multisampling !== samples) composer.multisampling = samples;
 					// head hair gets less of the corner shadows, and says where it is (n8aoHalfRes.js spareHair)
 					fine.hair = false;
 					fine.marks = !fine.samples && stackInstances.some((instance: any) => instance.kind === 'ao' && instance.object?.enabled !== false);
@@ -644,7 +652,7 @@
 			}
 			unshake?.();
 			unview?.();
-		},
+		}),
 		{ stage: renderStage, autoInvalidate: false }
 	);
 

@@ -9,8 +9,9 @@ import { safeStorage } from '../safeStorage';
 import { brushFingers, holdBrushTouch } from '../brushTouch.js';
 import { notePointer, mayDraw } from '../penInput';
 import { objectOf } from '../water/waterActions.js';
-import { mapOn, strokeHair } from './hairMapActions.js';
-import { brushOf, hairUnder, strokeOf } from './hairPick.js';
+import { hairOf } from './hairCore.js';
+import { mapOn, STRAND, strokeHair } from './hairMapActions.js';
+import { brushOf, goesThrough, hairUnder, strokeOf } from './hairPick.js';
 import { SIZES } from './hairToolsLayout.js';
 
 const KEY = 'hairBrush';
@@ -25,6 +26,12 @@ const kept = () => {
 export const hairBrush = writable(brushOf(kept()));
 hairBrush.subscribe((v) => safeStorage.setItem(KEY, JSON.stringify(v)));
 
+/** the hair's colour before anything by hand; without one of its own it is the object's @param {any} object @returns {string} */
+export function hairColour(object) {
+	const own = hairOf(object?.userData?.hair)?.color, m = [object?.material].flat()[0];
+	return own ?? (m?.color?.isColor ? '#' + m.color.getHexString() : '#000000');
+}
+
 /** Brush this object's hair until the returned function runs. @param {string} uuid */
 export function attachHairBrush(uuid) {
 	/** what draws the hair: there already where there is hair, and in a file of its own @type {any} */
@@ -35,6 +42,8 @@ export function attachHairBrush(uuid) {
 	let stroke = null;
 	/** @type {number[] | null} */
 	let last = null;
+	/** a press is one strand, however the hand moves after it */
+	let single = false;
 	const fingers = brushFingers(() => drop());
 	const ring = document.createElement('div');
 	ring.id = 'hair-brush-ring';
@@ -52,7 +61,9 @@ export function attachHairBrush(uuid) {
 		const view = canvas().getBoundingClientRect();
 		ray.setFromCamera(new THREE.Vector2(((x - view.left) / view.width) * 2 - 1, 1 - ((y - view.top) / view.height) * 2), camera);
 		const heads = drawn.hairToBrush(object, at).map((/** @type {any} */ h) => ({ ...h, hit: ray.intersectObject(h.mesh, false)[0]?.point ?? null }));
-		return hairUnder(heads, camera, view, x - view.left, y - view.top, size(), at);
+		const brush = get(hairBrush), { tool } = brush, one = tool === 'strand';
+		// (a small ring shows where the one strand is; it is looked for between the hairs round it)
+		return hairUnder(heads, camera, view, x - view.left, y - view.top, one ? Math.max(24, size()) : size(), at, one ? 'one' : tool === 'inner' || tool === 'off' ? 'through' : goesThrough(brush, hairColour(object)) ? 'all' : 'front');
 	};
 	function drop() {
 		stroke?.cancel();
@@ -76,7 +87,9 @@ export function attachHairBrush(uuid) {
 		const spot = under(e.clientX, e.clientY);
 		if (!spot) return;
 		e.preventDefault();
-		stroke = strokeHair(uuid, { ...strokeOf(get(hairBrush)), size: spot.size, long: spot.long });
+		const brush = get(hairBrush);
+		single = brush.tool === 'strand';
+		stroke = strokeHair(uuid, { ...strokeOf(brush), size: spot.size, long: spot.long, ...(single ? { ...STRAND, size: (STRAND.size * Math.max(14, size())) / 14 } : {}) });
 		if (!stroke) return;
 		fingers.own(e);
 		stroke.dabs(spot.places);
@@ -90,9 +103,10 @@ export function attachHairBrush(uuid) {
 		show(stroke ? { target: canvas(), clientX: e.clientX, clientY: e.clientY } : e);
 		if (!stroke || !last) return;
 		e.stopPropagation();
+		if (single) return;
 		// a quick finger leaves no gaps: a touch every third of the brush, in one picture
 		const far = Math.hypot(e.clientX - last[0], e.clientY - last[1]), n = Math.min(12, Math.ceil(far / (size() / 3)));
-		/** @type {[number[], number][]} */
+		/** @type {[number[], number, boolean?][]} */
 		const places = [];
 		for (let i = 1; i <= n; i++) places.push(...(under(last[0] + ((e.clientX - last[0]) * i) / n, last[1] + ((e.clientY - last[1]) * i) / n)?.places ?? []));
 		last = [e.clientX, e.clientY];

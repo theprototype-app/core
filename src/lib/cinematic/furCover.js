@@ -149,14 +149,16 @@ export function furNodes({ T }, u, shells, skinned, field, face = false) {
 		stay.assign(select(dot(up, rootEye).lessThan(rootFar.mul(-0.55)).and(grass.lessThan(0.5)).and(hang.lessThan(0.5)), float(0), stay));
 		const width = full.div(sqrt(keep)).mul(max(1, form.w.div(max(px.div(sqrt(keep)), 1e-3)))).mul(stay).mul(mix(0.7, 1.2, rand.w)).toVar();
 		const taper = float(1).sub(select(grass.greaterThan(0.5), pow(t, 2.6), smoothstep(0.1, 1, t)).mul(0.92));
-		width.mulAssign(max(taper, min(1, far.mul(form.w.mul(0.64)).div(max(width.mul(view.x), 1e-6)))));
+		width.mulAssign(max(taper, min(1, far.mul(mix(form.w.mul(0.64), 1.05, view.w.mul(float(1).sub(grass)))).div(max(width.mul(view.x), 1e-6)))));
 		tangent.assign(T1);
 		outward.assign(normalize(up.add(lay.mul(hang).mul(1.2)).add(T1.mul(float(1).sub(grass).mul(0.25))).sub(normalize(tuft.add(up.mul(1e-5))).mul(t).mul(wet.mul(0.9).add(0.35)))));
 		plain.assign(clamp(T.log2(r.wide).div(4), 0, 1).mul(0.88));
 		card.assign(vec2(positionGeometry.x.mul(2), px.div(sqrt(keep))));
-		along.assign(mix(t, 0.66, plain));
+		const share = field ? float(1) : mix(sqrt(keep), 1, grass).toVar(); // a hair that stands for many differs less (furShader.js)
+		const held = mix(share, 1, live('fuSpread').mul(mix(0.2, 1, smoothstep(0.22, 0.36, share)))).toVar(); // a black coat with white tips (furShader.js)
+		along.assign(mix(mix(0.57, t, held), 0.66, plain));
 		hangs.assign(hang);
-		kind.assign(mix(rand, vec4(0.5), plain));
+		kind.assign(mix(mix(vec4(0.5, rand.y, 0.5, rand.w), rand, share), vec4(0.5), plain));
 		outward.assign(normalize(mix(outward, up, plain)));
 		// one that is not here lies in a point under the skin
 		return select(stay.lessThanEqual(0), root.sub(up.mul(len)), p.add(side.mul(positionGeometry.x).mul(width)));
@@ -242,6 +244,12 @@ export function furNodes({ T }, u, shells, skinned, field, face = false) {
 	});
 
 	const own = wet.mul(b.z);
+	/** where on its hair a dot of the undercoat is, for the tip's colour: its end is a quarter of a cell wide, and
+	 * smaller than a pixel it is no pale point. Only downward: one deep in the coat has no pale tip, or a black coat turns grey */
+	const dotAlong = () => {
+		const at = skin.xyz.mul(live('fuCell'));
+		return min(along, mix(0.57, along, clamp(float(0.24).div(max(max(length(dFdx(at)), length(dFdy(at))), 1e-4)), 0, 1)));
+	};
 	const colorNode = Fn(() => {
 		const found = shells ? dot4().toVar() : null;
 		const luck = (found ? vec4(found.yzw, 0.5) : kind).toVar();
@@ -249,7 +257,7 @@ export function furNodes({ T }, u, shells, skinned, field, face = false) {
 		const quirk = found ? float(1) : mix(mix(0.35, 1, smoothstep(0.6, 2.5, card.y)).mul(mix(0.3, 1, live('fuDeep'))), 1, time.z);
 		const broad = mix(smoothstep(0.6, 2.5, card.y), 1, time.z); // thinner than a pixel, a hair is not dark at its root and bright at its tip: it glittered over dark stripes
 		// a thin hair keeps less of its pale tip, as in the standard view (furShader.js tipped); the undercoat keeps the tone
-		const shade = mix(materialColor.rgb, tipColour.xyz, tipColour.w.mul(smoothstep(0.25, 1, along)).mul(found ? 1 : mix(mix(0.6, 1, smoothstep(1, 4, card.y)), 1, time.z)))
+		const shade = mix(materialColor.rgb, tipColour.xyz, tipColour.w.mul(smoothstep(0.25, 1, found ? dotAlong() : along)).mul(found ? 1 : mix(mix(0.6, 1, smoothstep(1, 4, card.y)), 1, time.z)))
 			.mul(luck.x.mul(2).sub(1).mul(0.5).add(luck.y.mul(2).sub(1).mul(0.6).mul(smoothstep(0.03, 0.4, along))).mul(b.x).mul(quirk).add(1))
 			.mul(found ? mix(0.45, 1.15, along) : mix(mix(mix(0.62, 0.45, broad), 0.95, plain), mix(mix(0.96, 1.15, broad), 1, plain), along))
 			.toVar();

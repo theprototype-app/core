@@ -28,6 +28,9 @@ const STRANDS = /** @type {const} */ (['length', 'density', 'curl', 'hold', 'vol
 /** strands on an object nobody gave a hair colour: skin and hair are rarely the same */
 export const HAIR_BROWN = '#4a2c17';
 
+/** hair shorter than this has no locks beside the face: coloured there it is a light cap, so that part is not offered */
+export const FACE_LOCKS = 0.6;
+
 /** @type {ReadonlyArray<{ value: string, label: string, hair: Partial<Hair> }>} */
 export const HAIR_STYLES = Object.freeze([
 	{ value: 'none', label: 'None', hair: { length: 0 } },
@@ -54,7 +57,7 @@ const num = (v, lo, hi, fallback) => (typeof v === 'number' && Number.isFinite(v
 const hex = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
 
 /** @param {any} v @returns {string | null} */
-const mapText = (v) => (typeof v === 'string' && v.length <= MAP_MOST && /^h1\.[\w+/=]+$/.test(v) ? v : null);
+const mapText = (v) => (typeof v === 'string' && v.length <= MAP_MOST && /^h[12]\.[\w+/=]+$/.test(v) ? v : null);
 
 /** @param {any} v @returns {string[]} */
 const ids = (v) => (Array.isArray(v) ? [...new Set(v.slice(0, 32).filter((x) => typeof x === 'string' && /^[\w-]{1,64}$/.test(x)))].slice(0, THINGS_MOST) : []);

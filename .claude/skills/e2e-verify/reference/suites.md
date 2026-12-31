@@ -17,7 +17,7 @@ hand, see its header); `gpu` `local` `software` `built` `built-also` `built-serv
 `lock.json`; `quarantine` has a check in `quarantine.json`; `host-skip:<platform>` and
 `host-only:<platform>` come from `battery-host-skip.json`. No tag: an ordinary battery suite.
 
-1642 suites.
+1644 suites.
 
 ## a11y (8)
 a11y-250: ACCESSIBILITY PASS over the UI new since v2.3.0, one...
@@ -606,7 +606,8 @@ graph-games-lint [exclude]: EVERY GAME'S MAIN GRAPH IS TIDY, measured on the dra
 graph-tidy [exclude]: TIDY GRAPH: the node editor's own command, on two peers
 graph-tree [exclude]: the Graphs tree in the node and shader editors
 
-## guest (3)
+## guest (4)
+guest-gap-host-left [optional]: THE HOST LEAVES WHILE A GUEST IS STILL JOINING
 guest-hop-takeover: THE HOST'S RUN STAYS THE HOST'S
 guest-late-parts [optional]: A GUEST GETS WHAT A THIRD PERSON MADE WHILE IT WAS JOINING
 guest-rapier-once: A GUEST MAKES ONE RAPIER, AND ITS QUERY WORLD LEAVES...
@@ -701,13 +702,14 @@ library-bytes-safari: EVERY LIBRARY FILE IS KEPT IN SAFARI PRIVATE BROWSING
 library-sharing-hardening: Library sharing hardening: a file an app brings into the...
 library-two-tabs: THE LIBRARY INDEX WITH TWO TABS, AND AFTER A FAILED READ
 
-## light (6)
+## light (7)
 light-add-programs [gpu optional]: ADDING A LIGHT MAKES NO PROGRAM IN A PICTURE
 light-aim [exclude gpu]: ROTATION DRIVES DIRECTION for directional + spot lights
 light-catalog [exclude]: light catalog, spot + rect area addable, all params...
 light-in-group: A LIGHT INSIDE A GROUP is picked like any mesh of the...
 light-pixels [gpu local]: LIGHTING READ IN PIXELS, on a fixed scene, in the...
 light-switch-cinematic [gpu optional]: A LIGHT THAT CHANGES IN THE CINEMATIC VIEW NEVER LEAVES...
+light-switch-peer [gpu optional]: WHAT ANOTHER PERSON DOES TO A LIGHT DOES NOT STOP OR...
 
 ## load (3)
 load-check [optional]: OBJECTS AND MATERIALS FROM OTHER PEOPLE AND FROM FILES...

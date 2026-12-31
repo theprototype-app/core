@@ -1842,6 +1842,7 @@ export class PeerConnection {
 		clearMeshRevs(); // Q10 part 2: the stamps are the session's
 		clearEditStamps();
 		forgetAnswered(); // and so is who was answered
+		handshake.resetMissedAsks(); // ...and whom we asked about
 		// tell everyone we're leaving ON PURPOSE — otherwise their transient-drop
 		// reconnect redials our still-registered peer id and every attempt lands
 		// here as a fresh approval request

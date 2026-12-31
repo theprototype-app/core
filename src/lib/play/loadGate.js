@@ -55,8 +55,12 @@ function startPoint() {
 	return p ? [p.x, p.y, p.z] : [0, 0, 0];
 }
 
-/** pieces that do not stand yet: how many, how many of them near the start, and the names that gave up */
-function pieces() {
+/** pieces that do not stand yet: how many, how many of them near the start, and the names that gave
+ * up. A file that gave up and is asked for AGAIN (any scene change refills the empty pieces) still
+ * counts as given up until it arrives. With no scene load running, only a piece whose refill is at
+ * work is waited for: nothing else would ever answer.
+ * @param {boolean} loadRuns */
+function pieces(loadRuns) {
 	const start = startPoint();
 	let missing = 0;
 	let near = 0;
@@ -66,8 +70,8 @@ function pieces() {
 		const info = stubLoadInfo(stub);
 		if (!info) continue;
 		missing++;
-		if (info.load?.phase === 'failed') failed.push(stub.name || info.item);
-		else {
+		if (info.load?.gaveUp) failed.push(stub.name || info.item);
+		else if (loadRuns || info.filling) {
 			// the box its placeholder covers (a hollow piece has no shape of its own yet)
 			const b = placeholderBoxOf(stub);
 			box.min.set(b[0], b[1], b[2]);
@@ -85,10 +89,12 @@ function count() {
 	const guestLeft = /** @type {any[]} */ (get(loading)).length;
 	const guestTotal = guestLeft ? Number(get(loadingcount)) || 0 : 0;
 	if (job || guestLeft) seen = true;
-	const { missing, near, failed } = pieces();
+	const { missing, near, failed } = pieces(!!job);
 	// the play screen lets go when the ground and all near the start stand (far pieces come later);
 	// a line without a hold goes on until the last piece
-	const quiet = !guestLeft && (!job || (job.phase === 'models' && (isHeld() ? near === 0 : missing === failed.length)));
+	// (held, it waits for the near ones also when the scene load itself is over)
+	const stands = isHeld() ? near === 0 : !job || missing === failed.length;
+	const quiet = !guestLeft && (!job || job.phase === 'models') && stands;
 	const t = now();
 	if (!quiet) settledAt = 0;
 	else if (!settledAt) {

@@ -59,6 +59,9 @@ h.run(async () => {
 	const colours = await set({ hairColours: 'tips #e6397c; inside #2f6fe0 60%' });
 	h.check(!colours.error, '2. parts of the hair take colours in words: ' + short(colours));
 	await h.eventually(() => onHost(A.page, head), (w) => typeof w.hair?.map === 'string' && w.hair.curl === 0.6, '2. the host has them, the rest of the hair as it was', 20000);
+	const fine = await set({ hairColours: 'highlights front #f0dcae 40%; balayage #c49a55; under #19b5b0; strand left front #2f6fe0; all #3a2417 #c49a55 change 65%' });
+	h.check(!fine.error, '2. highlights, the hair under the rest and one strand in words: ' + short(fine));
+	await h.eventually(() => onHost(A.page, head), (w) => /^h2\./.test(w.hair?.map ?? ''), '2. the host has their layers', 20000);
 	const wrong = await set({ hairColours: 'elbows #e6397c' });
 	h.check(/no part/.test(JSON.stringify(wrong)), '2. a part there is not is refused, with the parts there are: ' + short(wrong));
 	const byHand = (await onHost(A.page, head)).hair.map, worn = await set({ hairColours: 'look galaxy' });
@@ -69,11 +72,20 @@ h.run(async () => {
 	const off = await set({ hairColours: 'none' });
 	h.check(!off.error, '2. none takes all colours off: ' + short(off));
 	await h.eventually(() => onHost(A.page, head), (w) => w.hair && !w.hair.map, '2. they are gone on the host', 20000);
-	for (const what of ['the look is back', 'the colours before it are back', 'and gone with one more']) {
+	for (const what of ['the look is back', 'the layers before it are back', 'the two parts before them', 'and gone with one more']) {
 		const back = json(await call(B.client, 'history', { action: 'undo' }));
 		h.check(!back.error, '2. undo: ' + what + ' ' + short(back));
 	}
-	await h.eventually(() => onHost(A.page, head), (w) => w.hair && !w.hair.map && w.hair.curl === 0.6, '2. three steps back is before the colours', 20000);
+	await h.eventually(() => onHost(A.page, head), (w) => w.hair && !w.hair.map && w.hair.curl === 0.6, '2. four steps back is before the colours', 20000);
+	const tall = (await onHost(A.page, head)).hair.length;
+	await set({ hairLength: 0.25 });
+	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.length === 0.25, '2. the hair is short now', 20000);
+	const beside = await set({ hairColours: 'highlights face #f0dcae 40%' });
+	h.check(/use front/.test(JSON.stringify(beside)) && !(await onHost(A.page, head)).hair.map, '2. short hair has no locks beside the face, and it is told so: ' + short(beside));
+	const locks = await set({ hairColours: 'look front locks' });
+	h.check(/no locks beside the face/.test(JSON.stringify(locks)) && !(await onHost(A.page, head)).hair.map, '2. nor does it wear the look that colours them: ' + short(locks));
+	h.check(!json(await call(B.client, 'history', { action: 'undo' })).error, '2. the length is taken back');
+	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.length === tall, '2. and long again', 20000);
 
 	const undo = json(await call(B.client, 'history', { action: 'undo' }));
 	h.check(!undo.error, '3. the agent takes one step back: ' + short(undo));

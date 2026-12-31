@@ -388,6 +388,63 @@ describe('one surface, and a fall that drops', () => {
 		expect(own[rows.length - 1]).toBe(false);
 		expect(own.lastIndexOf(true)).toBeLessThan(own.indexOf(false));
 	});
+	it('at the edge of a wide fall no surface stands before the strands, and none ends in a straight visible edge', () => {
+		for (const width of [40, 92]) {
+			const spec = valley({ width, foam: 0.8 }), rows = waterRows(spec), sheet = layerGrid(rows, spec, 'sheet'), body = layerGrid(rows, spec, 'body');
+			const near = (i) => rows[i].lip > -9 && rows[i].lip < 40;
+			for (const layer of ['falls', 'veil']) {
+				const g = layerGrid(rows, spec, layer);
+				expect(g.n).toBe(sheet.n);
+				let gap = 0;
+				rows.forEach((r, i) => {
+					if (near(i)) for (let c = 0; c < g.n; c++) gap = Math.max(gap, Math.hypot(...[0, 1, 2].map((q) => g.position[(i * g.n + c) * 3 + q] - sheet.position[(i * g.n + c) * 3 + q])));
+				});
+				expect(gap).toBeLessThan(0.02);
+			}
+			for (const g of [sheet, body]) {
+				const uses = new Map();
+				for (let k = 0; k < g.index.length; k += 3) for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) {
+					const e = [g.index[k + a], g.index[k + b]].sort((x, y) => x - y).join();
+					uses.set(e, (uses.get(e) ?? 0) + 1);
+				}
+				for (const [e, n] of uses) {
+					const ends = e.split(',').map(Number);
+					if (n === 1 && ends.every((k) => near(Math.floor(k / g.n)) && k % g.n > 0 && k % g.n < g.n - 1)) for (const k of ends) expect(g.color[k * 4 + 3]).toBeLessThan(0.02);
+				}
+			}
+		}
+	});
+	it('where a stream turns sharply into the river it is not seen twice over itself', () => {
+		const main = normalizeFlowPath({ look: 'natural', smooth: true, width: 23, speed: 3, points: [[0, 5, -200], [0, 4, 0], [0, 3, 200]] }), river = waterRows(main);
+		const spec = meet(normalizeFlowPath({ look: 'natural', smooth: true, width: 50, speed: 3, foam: 0.8, points: [[150, 60, 60], [149, 12, 60], [90, 6, 50], [16, 4.2, 20]] }), [{ rows: river, width: 23 }]);
+		expect(spec).toBeTruthy();
+		const rows = waterRows(spec), g = layerGrid(rows, spec, 'boil');
+		let folded = 0;
+		for (let i = 1; i + 1 < rows.length; i++) for (let c = 0; c < g.n; c++) {
+			const k = i * g.n + c, at = (q) => [g.position[q * 3], g.position[q * 3 + 2]], [a, b] = [at(k - g.n), at(k + g.n)], r = rows[i];
+			if (rows[i].fall > 0 || inside(spec.meets, ...at(k)) < 1.6 || (b[0] - a[0]) * -r.side[2] + (b[1] - a[1]) * r.side[0] > 0) continue;
+			folded++;
+			expect(g.color[k * 4 + 3]).toBeLessThan(0.01);
+		}
+		expect(folded).toBeGreaterThan(0);
+	});
+	it('no water in the hollows behind a dry bank, and the river itself is as it was', () => {
+		const spec = normalizeFlowPath({ look: 'natural', smooth: true, width: 24, speed: 3, foam: 0.8, points: [[0, 5, 0], [0, 4.9, 100], [0, 4.8, 300]] });
+		const flat = waterRows(spec), rows = waterRows(spec), before = layerGrid(flat, spec, 'body');
+		// a bank just out of the water from 8 m on, a hollow behind it from 12 m on
+		lieOn(rows, spec.width, (x) => (Math.abs(x) > 12 ? 3.5 : Math.abs(x) > 7.5 ? 5.2 : 3.5));
+		const g = layerGrid(rows, spec, 'body');
+		let seen = 0;
+		rows.forEach((r, i) => {
+			if (r.s < 60 || r.left < 60) return;
+			for (let c = 0; c < g.n; c++) {
+				const k = i * g.n + c, x = Math.abs(g.position[k * 3]);
+				if (x > 9.8) expect(g.color[k * 4 + 3]).toBe(0);
+				if (x < 5) (seen++, expect(g.color[k * 4 + 3]).toBeCloseTo(before.color[k * 4 + 3], 2));
+			}
+		});
+		expect(seen).toBeGreaterThan(100);
+	});
 	it('the splash is as wide as the water that lands', () => {
 		const spec = { ...main, points: [[0, 100, 0], [0, 100, -60], [0, 0, -66], [0, 0, -240]] }, rows = waterRows(spec), [foot] = sprayFeet(rows, spec.width), i = rows.findLastIndex((r) => r.fall > 0.3);
 		expect(foot.width).toBeGreaterThan(spec.width);

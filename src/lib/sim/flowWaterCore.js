@@ -23,7 +23,7 @@ export function smoothstep(a, b, x) {
 	return t * t * (3 - 2 * t);
 }
 
-/** @typedef {{p: number[], side: number[], s: number, time: number, speed: number, fall: number, foam: number, open: number, down: number, lip: number, no: number, left: number, wide: number, mouth: number, over: number[] | null, ahead: number[], low: number, foot: number, hid?: number, covered?: boolean, lost?: number, push?: number[], step: number, shore?: number[], under?: number[], hang?: number[], land?: number, past?: number}} WaterRow
+/** @typedef {{p: number[], side: number[], s: number, time: number, speed: number, fall: number, foam: number, open: number, down: number, lip: number, no: number, left: number, wide: number, mouth: number, over: number[] | null, ahead: number[], low: number, foot: number, hid?: number, covered?: boolean, lost?: number, push?: number[], step: number, shore?: number[], dry?: number[], under?: number[], hang?: number[], land?: number, past?: number}} WaterRow
  *   side = level unit vector across; s = metres from the start; time = seconds of travel; fall, foam 0..1;
  *   open = how far a fall has come apart, 0 at the lip, towards 1 a few widths down; down = metres of falling water above it;
  *   hid = 1 where a wider fall stands right before it;
@@ -513,6 +513,28 @@ export function lieOn(rows, width, topAt) {
 			if (a && m && b) rows[i].shore = [0, 1].map((j) => (a[j] + 2 * m[j] + b[j]) / 4);
 		}
 	}
+	// the ground between the places it is known at (every 2 m): in squares the bank line was up to 2 m off
+	const between = (/** @type {number} */ x, /** @type {number} */ z) => {
+		const i = Math.floor(x / 2 - 0.5), j = Math.floor(z / 2 - 0.5), u = x / 2 - 0.5 - i, v = z / 2 - 0.5 - j;
+		let sum = 0, all = 0;
+		for (const [a, b, w] of [[0, 0, (1 - u) * (1 - v)], [1, 0, u * (1 - v)], [0, 1, (1 - u) * v], [1, 1, u * v]]) {
+			const g = topAt((i + a + 0.5) * 2, (j + b + 0.5) * 2);
+			if (g !== undefined) (sum += g * w), (all += w);
+		}
+		return all > 0.3 ? sum / all : undefined;
+	};
+	// and behind the first dry ground there is none: hollows in the bank had scraps of it (not near a fall: rocks stand in the churning water there, they are no bank)
+	rows.forEach((r, i) => {
+		if (!tops[i] || r.fall > 0.05 || (r.lip > -8 && (r.past ?? (r.lip === Infinity ? 99 : 0)) < 90) || r.mouth > 0) return;
+		r.dry = [-1, 1].map((side) => {
+			for (let o = 0.6, out = 0; o < 1.15; o += 0.04) {
+				const w = side * o * half * r.wide, g = between(r.p[0] + r.side[0] * w, r.p[2] + r.side[2] * w);
+				out = g !== undefined && g > level[i] + 0.02 ? out + 1 : 0;
+				if (out > 1) return o - 0.02;
+			}
+			return 1.3;
+		});
+	});
 	let changed = false;
 	rows.forEach((r, i) => {
 		const t = tops[i];
@@ -736,7 +758,9 @@ export function collars(rows, width, stones, foam) {
 				uv.push(x * 0.16 + n * 0.37, n * 0.21 - z * 0.11);
 				const bank = half * wander(r.s, width, off < 0 ? -1 : 1, r.wide) * drawn(r, width);
 				const wet = (1 - smoothstep(bank - 0.45, bank - 0.08, Math.abs(off))) * (1 - smoothstep(0.02, 0.15, r.fall)) * (r.lip < 0 || r.lip > edgeOf(width) ? 1 - smoothstep(-1.4, -0.3, r.lip < 0 ? r.lip : -9) : 0);
-				color.push(1, 1, 1, Math.min(1, white * (0.35 + foam * 2)) * wet * (0.12 + 0.88 * Math.max(arm, 0.75 * bow)));
+				// on its own water only: not on the dry bank, and not where the river it joined draws its own
+				const bankSide = off < 0 ? 0 : 1, land = Math.min(r.dry?.[bankSide] ?? 9, r.shore?.[bankSide] ?? 9) * half * r.wide, here = (1 - smoothstep(-0.6, 0, Math.abs(off) - land)) * (1 - smoothstep(0.2, 0.6, r.mouth));
+				color.push(1, 1, 1, Math.min(1, white * (0.35 + foam * 2)) * wet * here * (0.12 + 0.88 * Math.max(arm, 0.75 * bow)));
 			}
 		});
 		for (let j = 0; j + 1 < RINGS.length; j++)
@@ -977,7 +1001,7 @@ export function layerGrid(rows, spec, part, slow) {
 	const position = new Float32Array(rows.length * n * 3);
 	const uv = new Float32Array(rows.length * n * 2);
 	const color = new Float32Array(rows.length * n * 4).fill(1);
-	const half = spec.width / 2, spread = Math.min(half, NARROW);
+	const half = spec.width / 2, spread = Math.min(half, NARROW), depth = new Float32Array(rows.length * n).fill(-1e9);
 	const meets = /** @type {any} */ (spec).meets, edge = edgeOf(spec.width), brook = smoothstep(3, 20, spec.width);
 	/** @type {{x: number, size: number}[][]} */
 	const stones = [];
@@ -1076,6 +1100,7 @@ export function layerGrid(rows, spec, part, slow) {
 				// (the two together cover as much as one did: as plain shares the cliff showed through)
 				const whole = Math.min(1, alpha);
 				if (r.fall <= 0.5) alpha = 1 - (1 - whole) ** (part === 'sheet' ? over(r) : 1 - over(r));
+				else if (part !== 'sheet') alpha = 0;
 			}
 			if (slow !== undefined && part !== 'sheet') alpha *= slow ? lane(x) : 1 - lane(x);
 			if (r.lost && layer === 'body' && r.fall < 0.3) alpha *= 1 - r.lost;
@@ -1095,6 +1120,8 @@ export function layerGrid(rows, spec, part, slow) {
 				else alpha *= 1 - (1 - 0.8 * patchy(x * 2.1 + r.s * 0.17, r.s * 0.29)) * smoothstep(0, meets.width * 0.5, deep) - 0.6 * smoothstep(0.45, 1, Math.abs(x)) * smoothstep(-1, 3, deep);
 			}
 			if (r.shore) alpha *= 1 - smoothstep(0, 0.1, Math.abs(x) - r.shore[x < 0 ? 0 : 1]);
+			if (r.dry && !meets) alpha *= 1 - smoothstep(0, 0.025, Math.abs(off) / (half * r.wide) - r.dry[x < 0 ? 0 : 1]);
+			if (at) depth[k] = deep;
 			// clear and dark where it bends over the edge: the rock under it is wet
 			if (layer === 'body' && atLip) {
 				const dark = 1 - 0.3 * smoothstep(-edge * 0.22 * (0.4 + patchy(x * 7.1, r.no + 0.4)), 0, r.lip) * (1 - smoothstep(1, edge * 0.4 * (0.3 + patchy(x * 9.7, r.no + 3.3)), r.lip));
@@ -1105,6 +1132,22 @@ export function layerGrid(rows, spec, part, slow) {
 			color[k * 4 + 3] = Math.min(1, Math.max(0, alpha * (1 - gone) * (1 - (r.hid ?? 0)) * ends * (i > foot && tail ? smoothstep(0.35, 0.7, r.left / tail) : 1)));
 		}
 	});
+	// where it turns sharply into the river its inner side lies folded, twice over itself: that part is not seen, its edge was a straight cut
+	if (meets) {
+		const way = rows.map((r, i) => {
+			const a = Math.max(0, i - 1) * n, b = Math.min(rows.length - 1, i + 1) * n, m = n >> 1;
+			const step = (/** @type {number} */ c) => (position[(b + c) * 3] - position[(a + c) * 3]) * -r.side[2] + (position[(b + c) * 3 + 2] - position[(a + c) * 3 + 2]) * r.side[0];
+			const own = Math.abs(step(m)) || 1;
+			return across.map((_, c) => step(c) / own);
+		});
+		rows.forEach((r, i) => {
+			for (let c = 0; c < n; c++) {
+				if (!(depth[i * n + c] > -1)) continue;
+				const least = Math.min(...[-2, -1, 0, 1, 2].map((d) => way[i + d]?.[c] ?? 1));
+				color[(i * n + c) * 4 + 3] *= 1 - (1 - smoothstep(0, 0.45, least)) * smoothstep(-1, 1.5, depth[i * n + c]);
+			}
+		});
+	}
 	/** @type {number[]} */
 	const index = [];
 	for (let i = 0; i + 1 < rows.length; i++) {
@@ -1113,7 +1156,7 @@ export function layerGrid(rows, spec, part, slow) {
 			const a = i * n + c, b = a + 1, d = a + n, e = d + 1;
 			if (layer === 'body') {
 				const steep = Math.max(rows[i].fall, rows[i + 1].fall) > 0.5;
-				if (part === 'sheet' ? !steep && over(rows[i]) + over(rows[i + 1]) === 0 : steep || over(rows[i]) * over(rows[i + 1]) === 1) continue;
+				if (part === 'sheet' ? !steep && over(rows[i]) + over(rows[i + 1]) === 0 : [rows[i], rows[i + 1]].every((q) => q.fall > 0.5 || over(q) === 1)) continue; // (its last strip runs out to nothing: left out, the surface ended in a line)
 			}
 			if (color[a * 4 + 3] + color[b * 4 + 3] + color[d * 4 + 3] + color[e * 4 + 3] < 0.02) continue; // nobody would see it
 			index.push(a, b, d, b, e, d);

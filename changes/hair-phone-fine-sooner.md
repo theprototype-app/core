@@ -1,0 +1,1 @@
+- **Changed:** on a phone or tablet that keeps up, the closest head gets its finer hair after 3 to 4 seconds instead of 12 to 32, from near as well. For fine curls and long hair near, the picture's resolution gives way first and the hair stays fine.

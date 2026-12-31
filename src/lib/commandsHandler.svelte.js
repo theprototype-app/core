@@ -1458,7 +1458,6 @@ function refusedObject(from, why) {
  * @param {string} [from] @param {Promise<any>} [parsed] the glTF already being parsed (the drainer's look-ahead)
  */
 async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, scale, from = 'peer', parsed = undefined) {
-    let parent;
     if (uuid == null) {
     // checked before three's loader sees it (loadGuardCore.js); a refusal throws into the
     // ingest queue's failure path like any other object that cannot be built
@@ -1473,9 +1472,15 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
     if (mesh.uuid === sceneObjects.uuid) throw refusedObject(from, 'names the objects group');
     markLatticesDirty(); // 111 deform: an arriving object may carry a lattice, bent on the first frame it is drawn
     let existing = override ? sceneObjects.getObjectByProperty('uuid', mesh.uuid) : null;
+    // a replace stays under the parent it has, guest-gap: ...or goes under the parent the sender names, when we hold that
+    // one (it was grouped while we were joining). An id we do not hold may be the sender's top level or a group we lack:
+    // it stays where it is. The sender's top level is said in a word (`top`).
+    const named = !existing ? null : object.top === true ? sceneObjects : groupuuid ? sceneObjects.getObjectByProperty('uuid', groupuuid) : null;
+    const place = named && (named === sceneObjects ? object.top === true : !existing.getObjectByProperty('uuid', named.uuid)) ? named : (existing?.parent ?? sceneObjects);
     const hadChildren = existing && takeLight(existing, mesh);
     if (hadChildren) {
         // a light that changed on the other side: written into the one that is here, no new set of lights
+        if (place !== existing.parent) place.add(existing); // (its pose under that parent came with it)
         const size = cappedShadowSize(existing.userData.shadowMapSize ?? /** @type {any} */ (mesh).shadow?.mapSize.x);
         if (existing.shadow && existing.shadow.mapSize.x !== size) {
             existing.shadow.mapSize.set(size, size);
@@ -1484,16 +1489,11 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
         }
         for (const child of hadChildren) disposeTree(child, { keep: keepSet(sceneRoot(), child) });
     } else if (existing) {
-        // replace IN PLACE, under the same parent. The gizmo has to let go first or it
+        // replace IN PLACE (under `place`). The gizmo has to let go first or it
         // keeps steering an object that is no longer in the scene (deleteObject's rule).
         if (controls?.object?.uuid === existing.uuid) controls.detach();
-        // guest-gap: ...or under the parent the sender names, when we hold that one (it was grouped while we were
-        // joining). An id we do not hold may be the sender's top level or a group we lack: it stays where it is.
-        // The sender's top level is said in a word (`top`).
-        const named = object.top === true ? sceneObjects : groupuuid ? sceneObjects.getObjectByProperty('uuid', groupuuid) : null;
-        parent = named && (named === sceneObjects ? object.top === true : !existing.getObjectByProperty('uuid', named.uuid)) ? named : (existing.parent ?? sceneObjects);
         existing.parent?.remove(existing);
-        parent.add(mesh)
+        place.add(mesh)
         // AFTER the replacement is in the scene: anything the two share is then in the
         // keep set and survives, which a dispose before the add would have freed.
         disposeTree(existing, { keep: keepSet(sceneRoot(), existing) });

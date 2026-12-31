@@ -1090,8 +1090,8 @@ function gridOn(rows, spec, part, slow, across) {
 			// over the bank it tips little by little, as running water does: following the ground it broke off in a crease
 			if (meets && i && r.fall < 0.3) {
 				const ds = Math.max(0.05, r.s - rows[i - 1].s), from = position[(k - n) * 3 + 1];
-				// (not one that comes from high up over ledges: it stood in the air as an arch)
-				if (at && deep > -14 && !high[c]) position[k * 3 + 1] += Math.min(0.7, Math.max(0, from - Math.min(0.5, slope[c] + 0.05 * ds) * ds - position[k * 3 + 1]));
+				// (not at its banks, there it ran up over the stones; not one that comes from high up over ledges: it stood in the air as an arch)
+				if (at && deep > -14 && !high[c]) position[k * 3 + 1] += (1 - smoothstep(0.5, 0.85, Math.abs(x))) * Math.min(0.7, Math.max(0, from - Math.min(0.5, slope[c] + 0.05 * ds) * ds - position[k * 3 + 1]));
 				if (at && deep > -14 && position[k * 3 + 1] - at.top > 2.2) high[c] = 1;
 				slope[c] = Math.max(0, (from - position[k * 3 + 1]) / ds);
 			}
@@ -1107,7 +1107,7 @@ function gridOn(rows, spec, part, slow, across) {
 			}
 			let alpha = alphaOf(layer, r, Math.abs(x), spec, opening(spec, r.s, x)) * thick(layer, r, x, spec.width, /** @type {any} */ (spec).light);
 			// near the ground a fall is hidden in what it throws up, here higher, there lower: no straight hem
-			if (layer !== 'foam' && layer !== 'boil' && r.fall > 0.3) alpha *= layer === 'body' ? sprayed(r, x, spec.width) : 0.12 + 0.88 * smoothstep(-0.12, 1, r.foot / hem(r, x, spec.width));
+			if (layer !== 'foam' && layer !== 'boil' && r.fall > 0.3) alpha *= smoothstep(-0.12, 1, r.foot / hem(r, x, spec.width)) * (layer === 'body' ? 0.35 : 0.7) + (layer === 'body' ? 0.65 : 0.3);
 			// a narrow river is a shallow one: its bed shows, and it shines less
 			if (layer === 'body') alpha *= (1 - 0.55 * (1 - brook) * (1 - r.fall));
 			const flat = 1 - r.fall, along = r.s / Math.max(spec.width, 0.5);
@@ -1356,9 +1356,7 @@ function thick(layer, r, x, width, light = false) {
 const boiling = (r) => Math.max(Math.min(1, r.step * 1.6), r.land ?? 0, r.fall > 0.1 && r.fall <= 0.3 ? smoothstep(0.1, 0.2, r.fall) : 0, smoothstep(0.05, 0.6, r.fall > 0.3 ? 1 - Math.min(1, r.foot / 3) : (1 - r.fall) * smoothstep(0.5, 0.92, r.foam) * (r.down > 0.05 || r.lip > 0 ? 1 : 0)));
 
 /** how high over the ground the water of a fall is lost in its own spray, metres @param {WaterRow} r @param {number} x @param {number} width */
-const hem = (r, x, width) => Math.min(34, 0.6 + (r.down + r.foot) * 0.22) * (0.25 + 1.2 * patchy((x * width) / 9, r.no * 1.7 + 0.9) ** 1.5);
-/** what is left of the sheet itself there @param {WaterRow} r @param {number} x @param {number} width */
-const sprayed = (r, x, width) => 0.65 + 0.35 * smoothstep(-0.12, 1, r.foot / hem(r, x, width));
+const hem = (r, x, width) => Math.min(26, 0.6 + (r.down + r.foot) * 0.18) * (0.25 + 1.2 * patchy((x * width) / 9, r.no * 1.7 + 0.9) ** 1.5);
 
 /** never over 1: a float picture does not clamp it and the blend would go negative
  * @param {'body'|'foam'|'falls'|'veil'|'boil'} layer @param {WaterRow} r @param {number} x 0 middle, 1 bank @param {{foam: number, opacity: number}} spec @param {number} open a stream comes in here */
@@ -1444,12 +1442,11 @@ export function sprayPuff(f, i, time, amount) {
 	if (low) {
 		// a boiling rim right at the foot: no line is seen where the fall meets the ground
 		const side = ((i * 0.618) % 1 - 0.5 + (rnd(seed) - 0.5) * 0.15) * f.width * (1.1 + age * 0.4), out = f.width * 0.03 + age * high * 0.22;
-		const big = 0.6 + 1.1 * rnd(seed + 7) ** 1.5; // here a burst, there hardly any: an even rim was a line itself
 		return {
-			p: [f.p[0] + f.side[0] * side + f.along[0] * out, f.p[1] + high * (0.02 + 0.2 * age) * big, f.p[2] + f.side[2] * side + f.along[2] * out],
-			size: (high * 0.34 + f.width * 0.08) * (0.55 + 0.45 * big) * (0.75 + age * 0.6),
+			p: [f.p[0] + f.side[0] * side + f.along[0] * out, f.p[1] + high * (0.03 + 0.12 * age), f.p[2] + f.side[2] * side + f.along[2] * out],
+			size: (high * 0.34 + f.width * 0.08) * (0.75 + age * 0.6),
 			white: 0.94,
-			alpha: Math.min(1, amount * (0.7 + 0.35 * big)) * smoothstep(0, 0.2, age) * (1 - age),
+			alpha: amount * 0.8 * smoothstep(0, 0.2, age) * (1 - age),
 			turn: rnd(seed + 3) * Math.PI * 2 + age * (rnd(seed + 4) - 0.5)
 		};
 	}
@@ -1460,7 +1457,7 @@ export function sprayPuff(f, i, time, amount) {
 		p: [f.p[0] + f.side[0] * across + f.along[0] * down, f.p[1] + up, f.p[2] + f.side[2] * across + f.along[2] * down],
 		size: (high * 0.78 + f.width * 0.2) * (0.5 + age * 1.15),
 		white: f.drop > 6 ? 0.8 : 0.95,
-		alpha: amount * (f.drop > 6 ? 0.7 : 0.46) * smoothstep(0, 0.12, age) * (1 - age) * Math.sqrt(1 - age),
+		alpha: amount * (f.drop > 6 ? 0.52 : 0.46) * smoothstep(0, 0.12, age) * (1 - age) * Math.sqrt(1 - age),
 		turn: rnd(seed + 3) * Math.PI * 2 + age * (rnd(seed + 4) - 0.5)
 	};
 }

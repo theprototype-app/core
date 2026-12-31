@@ -228,10 +228,8 @@ function scrolling(tex) {
 	return t;
 }
 
-/** falling water runs this much faster than it really would: from far off a true 25 m/s looks like slow motion. Its holes keep up with it, else a clump melted on its way */
-const FALLING = 2.2;
 /** how many puffs a cloud has: fewer on a phone @param {number} spray @param {boolean} light */
-const puffCount = (spray, light) => Math.round((light ? 18 : 82) * Math.min(1, 0.4 + spray));
+const puffCount = (spray, light) => Math.round((light ? 18 : 110) * Math.min(1, 0.4 + spray));
 
 const right = new THREE.Vector3(), up = new THREE.Vector3(), turned = new THREE.Quaternion(), own = new THREE.Quaternion(), lit = [1, 1, 1];
 
@@ -410,15 +408,15 @@ export function createFlowWater(record, opts = {}) {
 	// a little light of its own: a real fall is lit through, never black on the shadow side
 	/** @param {number} n @param {any} map @param {any} alphaMap */
 	const strands = (n, map, alphaMap, glow = 0.3) => balanced(new THREE.MeshStandardMaterial({ ...over(n), color: '#f4f6fa', roughness: 0.95, map, alphaMap, emissive: '#e2eaf4', emissiveMap: map, emissiveIntensity: glow }));
-	add('falls', 'falls', strands(3, running(pics.falls, 'falls', 1, 1, FALLING), opts.light ? running(pics.tone, 'falls', 0.6, 0.7, FALLING * 0.92, 0.017) : running(pics.rip, 'falls', 0.33, 0.7, FALLING * 0.95, 0.017)), 10);
+	add('falls', 'falls', strands(3, running(pics.falls, 'falls'), opts.light ? running(pics.tone, 'falls', 0.6, 0.7, 0.8, 0.017) : running(pics.rip, 'falls', 0.33, 0.7, 0.84, 0.017)), 10);
 	// two pictures of one thing run together: the clumps and their light and shade
 	const raised = (/** @type {any} */ material, /** @type {any} */ relief, /** @type {'veil'|'boil'} */ layer) => {
-		material.normalMap = running(relief, layer, 1, 1, layer === 'veil' ? FALLING : 1);
+		material.normalMap = running(relief, layer);
 		material.normalScale.set(1.1, 1.1);
 		return material;
 	};
 	// a phone draws neither: there the strands and the sheet stay whole to the foot (spec.light)
-	if (!opts.light) add('veil', 'veil', raised(strands(4, running(pics.lumps, 'veil', 1, 1, FALLING), running(pics.rip, 'veil', 0.39, 0.5, FALLING * 0.95, 0.019), 0.32), pics.relief, 'veil'), 10);
+	if (!opts.light) add('veil', 'veil', raised(strands(4, running(pics.lumps, 'veil'), running(pics.rip, 'veil', 0.39, 0.5, 0.8, 0.019), 0.32), pics.relief, 'veil'), 10);
 	if (!opts.light) add('boil', 'boil', raised(strands(3, running(pics.boil, 'boil'), running(pics.mask, 'boil', 0.4, 0.45, 0.7, 0.023), 0.28), pics.boiled, 'boil'), 9);
 
 	/** what is drawn of it now, made again when the ground under the river is known @type {any[]} */

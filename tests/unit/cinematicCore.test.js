@@ -83,6 +83,16 @@ describe('createDropWatch', () => {
 		expect(at).toBeGreaterThan(4500);
 		expect(at).toBeLessThan(5500);
 	});
+	it('a screen of 30 pictures a second keeps its quality: its times read 33.3 and 33.4', () => {
+		const w = createDropWatch();
+		let [t, drops] = [0, 0];
+		for (let i = 0; i < 1800; i++) {
+			const ms = i % 3 === 1 ? 33.4 : 33.3;
+			if (w.feed(ms, (t += ms))) drops++;
+		}
+		expect(drops).toBe(0);
+		expect(run(createDropWatch(), 40, 20).dropped).toBeGreaterThan(1); // really slow: every step, as before
+	});
 	it('a slow computer with a 600 ms stop every 1.5 s still drops', () => {
 		const w = createDropWatch();
 		let t = 0;
@@ -121,12 +131,14 @@ describe('createDropWatch', () => {
 	it('drops once after the p95 stays over budget for 2 s, then waits another 2 s', () => {
 		const w = createDropWatch();
 		const slow = FRAME_BUDGET_MS + 10;
-		// 1 s window to fill + 2 s over budget
-		expect(run(w, slow, 2.5).dropped).toBe(0);
-		const a = run(w, slow, 1.2, 2500);
-		expect(a.dropped).toBe(1);
+		/** @type {number[]} */
+		const at = [];
+		for (let t = slow; t < 9000; t += slow) if (w.feed(slow, t)) at.push(t);
+		// 1 s window to fill (0.8 of it) + 2 s over budget
+		expect(at[0]).toBeGreaterThan(2500);
+		expect(at[0]).toBeLessThan(3700);
 		// right after a drop the window starts over: no second drop within the next 2 s
-		expect(run(w, slow, 2, a.t).dropped).toBe(0);
+		expect(at[1] - at[0]).toBeGreaterThan(2000);
 	});
 	it('a short spike is not a drop (the p95 trails a 1 s window, so it stays over ~1 s past the spike)', () => {
 		const w = createDropWatch();

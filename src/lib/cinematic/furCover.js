@@ -286,8 +286,8 @@ export function furNodes({ T }, u, shells, skinned, field, face = false) {
 	const glint = mix(clamp(a.x.mul(1.5).add(own), 0, 1).mul(mix(0.35, 1, smoothstep(0.6, 2.5, card.y))), 1, time.z);
 	const roughnessNode = shells ? float(1) : mix(1, clamp(sqrt(a.y.mul(float(1).sub(own.mul(0.45)))).add(0.15), 0.3, 1), glint);
 	// A coat's own shadow on itself is in its colour. The map's is too coarse for hairs: it lay over an ear and a cheek with a hard edge. So it is
-	// asked just over the coat, where only other things throw a shadow (furShader.js coatVertex); grass as it was.
-	const receivedShadowPositionNode = field ? null : T.positionWorld.add(normalize(outward).mul(form.x.mul(20).add(long.x.mul(0.7))).mul(float(1).sub(time.z)));
+	// asked over the coat, where only other things throw a shadow (furShader.js coatVertex); grass as it was.
+	const receivedShadowPositionNode = field ? null : T.positionWorld.add(normalize(outward).mul(form.x.mul(20).add(time.w)).mul(float(1).sub(time.z)));
 	const nodes = { ...(receivedShadowPositionNode ? { receivedShadowPositionNode } : {}), positionNode: shells ? layer() : hair(), normalNode, colorNode, roughnessNode };
 	return shells ? { ...nodes, maskNode: dot4().x.greaterThan(0.1).and(skin.w.greaterThan(0.004)) } : nodes;
 }

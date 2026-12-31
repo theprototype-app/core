@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { bareParts } from '../../src/lib/fur/furParts.js';
-import { furPaint, furOf, furPresetOf, furStart, furAway, furGovernor, FUR_PRESETS, FUR_DEFAULTS, FUR_LEVELS, FUR_OPENING_MS, FUR_CALM_MS } from '../../src/lib/fur/furCore.js';
+import { furPaint, furOf, furPresetOf, furStart, furAway, furGovernor, FUR_PRESETS, FUR_DEFAULTS, FUR_LEVELS, FUR_OPENING_MS, FUR_CALM_MS, shadeAsked } from '../../src/lib/fur/furCore.js';
 import { facing, groundMap, growCoat, nearestTuft, weldNormals, layOn, share } from '../../src/lib/fur/coatCore.js';
 import { coatVertex, coatFragment, shellVertex, shellFragment } from '../../src/lib/fur/furShader.js';
 
@@ -148,6 +148,14 @@ describe('levels', () => {
 		const fast = furGovernor('low');
 		run(fast, 100, 8);
 		expect(fast.level).toBe('low');
+	});
+	it('the shadow map is asked as far over a coat as its animal needs, a short coat further than its hairs', () => {
+		const [cat, fox] = [0.3, 0.5]; // about: the biggest of its coats
+		expect(shadeAsked(0.018, cat) / 0.018).toBeGreaterThan(2.5); // 0.7 of a cat's hair left a dark cheek
+		expect(shadeAsked(0.092, fox) / 0.092).toBeLessThan(1.2); // a long coat little further than before: the throat keeps the head's shadow
+		expect(shadeAsked(0.2, fox)).toBeCloseTo(0.14); // never less than that
+		expect(shadeAsked(0.002, fox)).toBeCloseTo(0.006);
+		expect(shadeAsked(0.05, 0)).toBeCloseTo(0.035);
 	});
 	describe('a slow picture that fur is not the cause of', () => {
 		/** frame times by level: what the screen really does. Counts the changes. @param {any} g @param {number} seconds @param {(level: string) => number} ms */

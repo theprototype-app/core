@@ -353,6 +353,9 @@ export function createFlowWater(record, opts = {}) {
 	// was more than half of what the water cost, for the same picture
 	const common = { vertexColors: true, transparent: true, side: THREE.DoubleSide, forceSinglePass: true, metalness: 0 };
 	let skyAt = -1;
+	/** what is white by itself: a camera and an eye take most of a warm light's colour out of it, else a fall at sunset was beige like its rock @type {{material: any, own: any}[]} */
+	const whites = [];
+	const balanced = (/** @type {any} */ material) => (whites.push({ material, own: material.color.clone() }), material);
 	// 1 = a brook of 5 m, 0 = 20 m and more: with a big river's waves a small one was a sheet of white sparks
 	const brook = Math.min(1, Math.max(0, (20 - spec.width) / 15));
 	// not a mirror: with a smooth surface the far river turned into one flat white strip under a low sun
@@ -377,11 +380,12 @@ export function createFlowWater(record, opts = {}) {
 	sheet.specularIntensity *= 0.35;
 	sheet.envMapIntensity = 0.4; // clear green water bends over the edge, it does not mirror the pale sky
 	add('sheet', 'sheet', sheet, 8);
+	balanced(sheet);
 	const over = (/** @type {number} */ n) => ({ ...common, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -n, polygonOffsetUnits: -n });
 	// foam under a second picture that moves a little slower and to the side: pieces of it open and close on their way. Nearly the same pace: holes that lag far behind look like foam that blinks in its place
 	const foamOf = () => {
 		const map = running(pics.foam, 'foam');
-		return new THREE.MeshStandardMaterial({ ...over(2), color: '#fff4e4', roughness: 1, map, alphaMap: running(pics.mask, 'foam', 0.55, 0.9, 0.95, 0.004), emissive: '#ffeed8', emissiveMap: map, emissiveIntensity: 0.2 });
+		return balanced(new THREE.MeshStandardMaterial({ ...over(2), color: '#fff4e4', roughness: 1, map, alphaMap: running(pics.mask, 'foam', 0.55, 0.9, 0.95, 0.004), emissive: '#ffeed8', emissiveMap: map, emissiveIntensity: 0.2 }));
 	};
 	const white = foamOf();
 	add('foam', 'foam', white, 9, banks ? false : undefined);
@@ -391,7 +395,7 @@ export function createFlowWater(record, opts = {}) {
 	}
 	// a little light of its own: a real fall is lit through, never black on the shadow side
 	/** @param {number} n @param {any} map @param {any} alphaMap */
-	const strands = (n, map, alphaMap, glow = 0.3) => new THREE.MeshStandardMaterial({ ...over(n), color: '#eef4ff', roughness: 0.95, map, alphaMap, emissive: '#cfe2ff', emissiveMap: map, emissiveIntensity: glow });
+	const strands = (n, map, alphaMap, glow = 0.3) => balanced(new THREE.MeshStandardMaterial({ ...over(n), color: '#f4f6fa', roughness: 0.95, map, alphaMap, emissive: '#e2eaf4', emissiveMap: map, emissiveIntensity: glow }));
 	add('falls', 'falls', strands(3, running(pics.falls, 'falls'), opts.light ? running(pics.tone, 'falls', 0.6, 0.7, 0.8, 0.017) : running(pics.rip, 'falls', 0.6, 0.7, 0.84, 0.017)), 10);
 	// two pictures of one thing run together: the clumps and their light and shade
 	const raised = (/** @type {any} */ material, /** @type {any} */ relief, /** @type {'veil'|'boil'} */ layer) => {
@@ -640,6 +644,8 @@ export function createFlowWater(record, opts = {}) {
 					m.needsUpdate = !m.envMap !== !map; // with or without: another program
 					m.envMap = map;
 				}
+				const air = readAirLight(top), all = air.sky.map((v, i) => v + 0.6 * (air.sun?.color[i] ?? 0)), grey = (all[0] + all[1] + all[2]) / 3;
+				if (grey > 0.01) for (const { material, own } of whites) material.color.fromArray(own.toArray().map((/** @type {number} */ c, /** @type {number} */ i) => c * Math.min(1.8, Math.max(0.6, (grey / Math.max(all[i], 0.001)) ** 0.5))));
 			}
 			spray?.tick(time, spec.spray, camera, group);
 		},

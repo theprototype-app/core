@@ -814,7 +814,7 @@ function wander(s, width, bank, wide = 1, still = 0) {
 }
 
 /** seconds of travel in one texture length, per layer */
-export const TILE_TIME = { body: 2.4, sheet: 2.4, foam: 3.2, falls: 1.25, veil: 3, boil: 1.7 };
+export const TILE_TIME = { body: 2.4, sheet: 2.4, foam: 3.2, falls: 1.25, veil: 1.6, boil: 1.7 };
 /**
  * How far a picture lies askew, turns sideways for each turn along. The water still runs straight on, but when a picture comes
  * round it is another part of it that passes: with straight pictures a fall was the same again every 1.5 seconds.
@@ -911,7 +911,7 @@ export function layerGrid(rows, spec, part, slow) {
 	const stones = [];
 	const breaks = layer === 'foam' && spec.foam > 0 ? waterBreaks(rows, spec.width) : [];
 	// strands do not grow with a very wide fall: a sheet 80 m wide has more of them, not thicker ones
-	const tile = layer === 'veil' ? Math.min(28, Math.max(3, spec.width / 1.7)) : layer === 'falls' ? Math.min(16, Math.max(2, spec.width / 3)) : layer === 'boil' ? Math.min(11, Math.max(4, spec.width)) : Math.max(Math.min(12, spec.width / 2), Math.min(5, spec.width)); // waves are metres, not shares of the width
+	const tile = layer === 'veil' ? Math.min(24, Math.max(3, spec.width / 1.7)) : layer === 'falls' ? Math.min(16, Math.max(2, spec.width / 3)) : layer === 'boil' ? Math.min(11, Math.max(4, spec.width)) : Math.max(Math.min(12, spec.width / 2), Math.min(5, spec.width)); // waves are metres, not shares of the width
 	// a fall that begins at its edge is full there: water does not come out of dry grass
 	const edgeAt = rows.find((r) => r.lip >= 0 && r.lip !== Infinity)?.s ?? Infinity, begin = Math.min(spec.width * 0.7, Math.max(2, edgeAt * 0.5));
 	// the pool of a wide fall that another river runs through: it is lost in that river, its own end lay on the bank as a puddle
@@ -1112,11 +1112,12 @@ function thick(layer, r, x, width, light = false) {
 	const m = Math.max(1, width / 2 / NARROW);
 	// uneven ropes with darker gaps between them (dark by their colour: seen through, a join in the rock behind was a level line across the fall); in one or two long places the rock itself shows
 	const chute = rope(r, x, width), gap = slit(r, x, width);
-	if (layer === 'body') return 1 - r.fall * smoothstep(8, 34, r.down) * (1 - (1 - 0.75 * gap) * (0.88 + 0.12 * chute) * (1 - 0.25 * smoothstep(0.5, 1, r.low)));
-	const torn = 1 - smoothstep(0.55, 1, Math.abs(x)) * smoothstep(0.3, 0.7, patchy(s * 1.6, x < 0 ? 1 : 3.4));
+	// the sheet ends short of the clumps, further in here, further out there: single clumps make the outline
+	if (layer === 'body') return (1 - r.fall * smoothstep(3, 14, r.down) * 0.8 * smoothstep(0.66, 0.98, Math.abs(x) + 0.16 * (patchy(r.down * 0.07, x < 0 ? 0.6 : 3.7) - 0.4))) * (1 - r.fall * smoothstep(8, 34, r.down) * (1 - (1 - 0.75 * gap) * (0.88 + 0.12 * chute) * (1 - 0.25 * smoothstep(0.5, 1, r.low))));
+	const torn = 1 - (layer === 'veil' ? 0.5 : 1) * smoothstep(0.55, 1, Math.abs(x)) * smoothstep(0.3, 0.7, patchy(s * 1.6, x < 0 ? 1 : 3.4));
 	// the lip: clear water bends over it and turns white sooner here, later there, never along one line
-	const lip = (layer === 'veil' ? Math.min(18, width * 0.3) : Math.min(9, width * 0.28)) * patchy(x * m * 5.3, layer === 'veil' ? 2.2 : 5.1);
-	return (1 - 0.8 * gap) * (0.16 + 0.84 * chute) * torn * (0.03 + 0.97 * smoothstep(lip * 0.3, lip * 1.7 + 0.2, r.down));
+	const lip = (layer === 'veil' ? Math.min(11, width * 0.28) : Math.min(8, width * 0.26)) * patchy(x * m * 5.3, layer === 'veil' ? 2.2 : 5.1);
+	return (1 - 0.8 * gap) * (layer === 'veil' ? 0.45 + 0.55 * chute : 0.16 + 0.84 * chute) * torn * (0.03 + 0.97 * smoothstep(lip * 0.3, lip * 1.7 + 0.2, r.down));
 }
 
 /** 0..1: the white churning water at the foot of a fall and some way down from it @param {WaterRow} r */
@@ -1133,7 +1134,7 @@ function alphaOf(layer, r, x, spec, open) {
 	if (layer === 'body') return (soft + (1 - smoothstep(0.978, 1, x) - soft) * (1 - bent)) * (spec.opacity + (0.97 - spec.opacity) * r.fall) * (1 - 0.06 * r.open * r.fall); // the rock shows a little lower down, where the fall comes apart
 	// strands above, clumps below: from about mid height the water comes apart
 	if (layer === 'falls') return Math.min(1, r.fall * (1 - smoothstep(0.7 - 0.3 * r.open, 1, x)) * (0.6 + 0.8 * spec.foam) * (1 - (/** @type {any} */ (spec).light ? 0 : 0.35) * smoothstep(0.35, 0.8, r.low)));
-	if (layer === 'veil') return Math.min(1, r.fall * (1 - smoothstep(0.75 - 0.2 * r.open, 1, x)) * (0.5 + 0.8 * spec.foam) * (0.4 + 0.6 * smoothstep(0.05, 0.45, r.low)));
+	if (layer === 'veil') return Math.min(1, r.fall * (1 - smoothstep(0.93, 1, x)) * (0.75 + 0.8 * spec.foam) * (0.6 + 0.4 * smoothstep(0.03, 0.25, r.low)));
 	if (layer === 'boil') return Math.min(1, boiling(r) * (1 - smoothstep(0.62, 0.98, x)) * (0.4 + spec.foam));
 	// calm water in the middle is dark and clear: white only where it breaks (r.foam) and along the banks
 	const bank = smoothstep(0.72, 0.92, x) * 0.3 * (1 - open);
@@ -1257,13 +1258,29 @@ function fbm(x, y, nx, ny, oct, seed) {
 	return sum / all;
 }
 
+/** how thick falling water is, 0..1: lumps of many sizes, each smeared upwards, because the air holds back what tears off it @param {number} w @param {number} h */
+function clumpField(w, h) {
+	const from = new Float32Array(w * h), out = new Float32Array(w * h);
+	for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+		const x = i / w, y = j / h, u = x + (fbm(x, y, 9, 11, 2, 131) - 0.5) * 0.07, v = y + (fbm(x, y, 9, 11, 2, 151) - 0.5) * 0.09;
+		from[j * w + i] = smoothstep(0.42, 0.74, 0.85 * fbm(u, v, 15, 11, 3, 149) + 0.15 * fbm(u, v, 5, 4, 2, 157) + 0.4 * (fbm(x, y, 41, 25, 3, 163) - 0.5));
+	}
+	// twice round, so a tail runs on over the seam; how long it is differs from thread to thread
+	for (let i = 0; i < w; i++) for (let j = 0, held = 0; j < h * 2; j++) {
+		const k = (j % h) * w + i;
+		held = Math.max(from[k], held * (0.9 + 0.09 * fbm(i / w, (j % h) / h, 67, 5, 2, 167)));
+		out[k] = held;
+	}
+	return out;
+}
+
 /**
  * foam: streaks along the water, broken up fine, torn into islands. falls: strands along v, with gaps and
  * blue-grey shade between them. lumps: clumps of falling water, a bright round front below and a torn tail above. RGB = shade, A = how much of it is there.
  * @param {'foam'|'falls'|'lumps'|'boil'} kind @param {number} w @param {number} h @returns {Uint8Array}
  */
 export function foamPixels(kind, w, h) {
-	const out = new Uint8Array(w * h * 4);
+	const out = new Uint8Array(w * h * 4), clumps = kind === 'lumps' ? clumpField(w, h) : null;
 	for (let j = 0; j < h; j++)
 		for (let i = 0; i < w; i++) {
 			const x = i / w, y = j / h, k = (j * w + i) * 4;
@@ -1279,12 +1296,10 @@ export function foamPixels(kind, w, h) {
 				a = Math.min(1, (0.35 + 0.65 * island) * (thread * (0.06 + 0.94 * torn) + 0.6 * patch));
 				shade = 0.92 + 0.08 * thread;
 			} else if (kind === 'lumps') {
-				// torn veils of falling water, from hair-fine to broad: feathered below where the air tears them, never one drop shape twice
-				const u = x + (fbm(x, y, 3, 2, 2, 131) - 0.5) * 0.09, v = y + (fbm(x, y, 17, 1, 2, 151) - 0.5) * 0.6;
-				const wide = fbm(u, v, 6, 3, 3, 149), mid = fbm(u, v, 19, 4, 3, 139), fine = fbm(u, y, 67, 7, 2, 137), rip = fbm(u, v, 13, 8, 3, 157);
-				const body = 0.29 * wide + 0.27 * mid + 0.2 * fine + 0.24 * rip;
-				a = smoothstep(0.44, 0.58, body);
-				shade = 0.4 + 0.6 * smoothstep(0.42, 0.66, body + (fine - 0.5) * 0.12);
+				// clumps of white water, a metre or three each: a full front below, a torn tail drawn out above it, fine threads through all
+				const fine = fbm(x, y, 61, 9, 2, 137), body = /** @type {Float32Array} */ (clumps)[j * w + i];
+				a = smoothstep(0.06, 0.95, body * (0.45 + 1.1 * fine) + (fine - 0.5) * 0.25) * (0.7 + 0.3 * smoothstep(0.3, 0.6, fbm(x, y, 43, 33, 2, 173)));
+				shade = 0.62 + 0.38 * smoothstep(0.2, 0.9, body + (fine - 0.5) * 0.6);
 			} else if (kind === 'boil') {
 				// lumps of foam with dark holes between them, as broad as long
 				const wx = fbm(x, y, 5, 5, 3, 151) - 0.5, wy = fbm(x, y, 5, 5, 3, 157) - 0.5, u = x + wx * 0.16, v = y + wy * 0.16;

@@ -87,6 +87,10 @@ describe('listMoves', () => {
 		expect(listMoves(wolf, { ...sources, own: ['Walk'] }).map((r) => r.id)).not.toContain('made:Walk');
 		expect(listMoves(wolf, { ...sources, own: ['Walk'] }).map((r) => r.id)).toContain('made:Run');
 	});
+	it('leaves out the short steps the walk and the trot mix in', () => {
+		expect(listMoves(wolf, { ...sources, own: ['Walk', 'WalkShort', 'RunShort'] }).map((r) => r.id).filter((id) => /Short/.test(id))).toEqual([]);
+		expect(listMoves(people, { ...sources, own: ['WalkShort'] }).map((r) => r.id)).toContain('own:WalkShort');
+	});
 	it('gives every row its own id', () => {
 		const ids = listMoves(people, sources).map((r) => r.id);
 		expect(new Set(ids).size).toBe(ids.length);

@@ -24,6 +24,7 @@
 	import { FIGURE_LABEL, groupMoves, searchMoves } from '$lib/tpanim/movesCore.js';
 	import { figuresInScene, movesFor, moveMaker, useMove } from '$lib/tpanim/movesRun.js';
 	import { creatureCharacter } from '$lib/tpanim/characterTools.js';
+	import { showChoice } from '$lib/confirmDialog.js';
 	import { previewStage } from '$lib/tpanim/movePreview.js';
 	import { layoutOf, LAYOUT_SWITCHES, picksOf, ROW_TILE, ROW_WIDTH, STAGE_HEIGHT, TILE, WINDOW_WIDTH } from './animationsLayout.js';
 
@@ -303,8 +304,21 @@
 		if (!figure || busy) return;
 		busy = true;
 		try {
-			const made = /** @type {any} */ (await creatureCharacter({ object: figure.uuid, animal: animal || undefined, reset: true }));
-			showToast(made.error ?? figure.name + ' has ' + made.clips.length + ' movements like a ' + made.animal + ' and picks them by how fast it moves. Sit and howl are in Animation states.');
+			const { uuid, name } = figure;
+			const make = async (/** @type {string | undefined} */ own = undefined) => /** @type {any} */ (await creatureCharacter({ object: uuid, animal: animal || undefined, own, reset: true }));
+			let made = await make();
+			if (made.own) {
+				// clips the model brought itself: the person decides
+				const what = made.own.length > 1 ? 'clips' : made.own[0] === 'Walk' ? 'walk' : 'clip';
+				const own = await showChoice({
+					title: 'Replace its own ' + what + '?',
+					message: 'This model came with ' + made.own.join(', ') + '. The new ones fit the four-legged movement, and Undo brings yours back. If you keep yours, only the missing clips are added and its paws may slide.',
+					choices: [{ value: 'replace', label: 'Replace my ' + what }, { value: 'keep', label: 'Keep my ' + what }]
+				});
+				if (!own) return;
+				made = await make(own);
+			}
+			showToast(made.error ?? name + ' has ' + made.clips.filter((/** @type {string} */ n) => !n.endsWith('Short')).length + ' new movements like a ' + made.animal + (made.kept ? ', keeps its own ' + made.kept.join(', ') : '') + ' and picks them by how fast it moves. Sit and howl are in Animation states.');
 			if (!made.error) await reread();
 		} finally {
 			busy = false;

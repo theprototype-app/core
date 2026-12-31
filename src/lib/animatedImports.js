@@ -382,9 +382,12 @@ export function pruneClipActions(uuid, keep) {
 		const back = (/** @type {string} */ c) => !!record.actions[c] && !record.embeddedOff;
 		const clips = entry.clips.filter((c) => !gone.includes(c) || back(c));
 		const clip = gone.includes(entry.clip) && !back(entry.clip) ? clips[0] : entry.clip;
-		// a playing clip that goes stops — and comes back playing if its ref returns (undo, then redo)
-		const stopped = gone.includes(entry.clip) && entry.playing ? { resume: entry.clip } : {};
-		animatedObjects.update((map) => ({ ...map, [uuid]: { ...entry, clips, clip, playing: gone.includes(entry.clip) ? false : entry.playing, ...stopped } }));
+		// a playing clip that goes stops, and comes back playing if its ref returns (undo, then redo); the model's own clip
+		// that was under it plays on in its place
+		const lost = gone.includes(entry.clip) && !back(entry.clip);
+		const stopped = lost && entry.playing ? { resume: entry.clip } : {};
+		if (gone.includes(entry.clip) && !lost && entry.playing) record.actions[entry.clip].reset().setEffectiveWeight(1).play();
+		animatedObjects.update((map) => ({ ...map, [uuid]: { ...entry, clips, clip, playing: lost ? false : entry.playing, ...stopped } }));
 	}
 }
 
@@ -1408,7 +1411,7 @@ registerHistoryKind('animGraph', (entry, state) => {
 	void setAnimGraph(entry.uuid, state, { record: false, ready: true });
 	return true;
 });
-/** @type {Map<string, {weights: Record<string, number>, rates: Record<string, number>, phase: Record<string, number>, stamp: number, last: number, hold?: boolean, times?: Record<string, number> | null}>} */
+/** @type {Map<string, {weights: Record<string, number>, rates: Record<string, number>, phase: Record<string, number>, stamp: number, last: number, hold?: boolean, times?: Record<string, number> | null, after?: (() => void) | null}>} */
 const drivers = new Map();
 
 /**
@@ -1417,7 +1420,7 @@ const drivers = new Map();
  * at absolute clip times (the Animation window's scrub preview) and `hold` keeps the driver until
  * `clearPoseDriver`, with no per-frame feeding.
  * @param {string} uuid @param {Record<string, number>} weights @param {Record<string, number>} [rates]
- * @param {{times?: Record<string, number>, hold?: boolean}} [opts]
+ * @param {{times?: Record<string, number>, hold?: boolean, after?: (() => void) | null}} [opts] after = runs once the mixer has posed the model
  */
 export function setPoseDriver(uuid, weights, rates = {}, opts = {}) {
 	if (!mixers.has(uuid) || behaviors.has(uuid)) return false;
@@ -1428,6 +1431,7 @@ export function setPoseDriver(uuid, weights, rates = {}, opts = {}) {
 	d.stamp = now;
 	d.hold = !!opts.hold;
 	d.times = opts.times ?? null;
+	d.after = opts.after ?? null;
 	drivers.set(uuid, d);
 	return true;
 }
@@ -1480,6 +1484,7 @@ function applyDriver(record, d, time) {
 	}
 	if (record.layers?.length) poseLayers(record, time, blended);
 	record.mixer.update(0);
+	d.after?.();
 }
 
 /** @param {string} uuid @param {any} record */

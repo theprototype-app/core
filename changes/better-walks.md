@@ -1,0 +1,2 @@
+- **Wolves, cats and other four-legged animals keep their paws still on the ground.** The body sinks onto each paw and rises over it, a lifted leg folds, and a paw lands softly. Slow walks take short steps, and starts, stops and turns are real steps. On an older animal, press Use all again to get it.
+- **An animal that came with its own walk can take the new one.** Use all in the Animations window asks: replace yours or keep it. Undo brings yours back.

@@ -7,17 +7,23 @@
 //   1. plain JS in src/lib whose top level only declares (the whole file runs with the first member asked for);
 //   2. every static import of it is boot code, or a member of the same group (it brings no lazy code along);
 //   3. no page boots it.
+// 'hair-map-bits' is the one exception to rule 2: it imports the coat-record and water-actions files, and whatever asks for a
+// member has both already (the hair's drawing imports the first, every page fetches the second as it starts).
+// image/noiseRun stays a file of its own: image/noiseFill imports the picture editor, which would ride along.
 // export/portals stays out of 'export-run': an exported game fetches it as it runs.
 
 const LAZY_BITS = {
-	'export-run': ['export/checkCore', 'export/sceneChecks', 'export/sceneFacts', 'export/exportValidate', 'export/exportCore'],
-	'game-shell-bits': ['playerBindings', 'gameMenusPlan', 'playJoins', 'saveSlots', 'play/playStatsCore'],
+	'export-run': ['export/checkCore', 'export/sceneChecks', 'export/sceneFacts', 'export/exportValidate', 'export/exportCore', 'export/gallerySubmit', 'export/publishCheckData', 'export/checkFixes'],
+	'game-shell-bits': ['playerBindings', 'gameMenusPlan', 'playJoins', 'saveSlots', 'play/playStatsCore', 'play/playStats'],
 	'game-level-bits': ['gameLevels/objectEdit', 'gameLevels/hint', 'gameLevels/travel'],
 	'ai-bits': ['ai/personAsk', 'ai/flowEditCore', 'ai/toolAnswer', 'ai/personToolNames', 'connector/peopleCore', 'agent/postShot', 'agent/postShotCore'],
-	'model-edit-bits': ['glbEdit', 'download/glbEdit', 'modelClips', 'meshParts'],
-	'rig-bits': ['rig/halfTracks', 'rig/weightsCore', 'rig/bonesCopies'],
+	'model-edit-bits': ['glbEdit', 'download/glbEdit', 'modelClips', 'meshParts', 'editInBlender', 'modelDrop'],
+	'rig-bits': ['rig/halfTracks', 'rig/weightsCore', 'rig/bonesCopies', 'tpanim/humanoidBones', 'tpanim/motionKit'],
 	'shadow-bits': ['shadows/shadowLevelParams', 'shadows/contactShadows', 'render/lightNote'],
-	'vector-in-bits': ['vector/vectorSvgSafety', 'vector/traceCore']
+	'vector-in-bits': ['vector/vectorSvgSafety', 'vector/traceCore'],
+	'gizmo-bits': ['gizmo/chipDock', 'gizmo/gizmoOrientationHook', 'gizmo/orientationActions'],
+	'npc-bits': ['npcEntry', 'moduleInstallJobs'],
+	'hair-map-bits': ['hair/hairMapLook', 'hair/hairMapActions', 'hair/hairLooks']
 };
 
 /** vite.config.ts `codeSplitting.groups[]` entries */

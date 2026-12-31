@@ -120,6 +120,7 @@ varying vec2 vFuSoft; // how much of its pixels it covers, how pale it is
 attribute float aCorner; // the nearest corner of the mesh
 #endif
 uniform float fuSoft; // 1 = a fringe draws the last of every tip
+uniform float fuSpread; // 1 = its tips are far lighter than the coat
 uniform float fuSpan; // how long a packed way to a tuft is
 uniform vec4 hsForm; // width, 0, undercoat, the fewest pixels a hair is wide
 uniform vec4 hsView; // pixels per unit at 1 m, links, strands, 1 = no smooth edges (a thinner tip would break into dots)
@@ -233,8 +234,10 @@ void hsStrand() {
 	// Thinner than a pixel, it stands for the hairs beside it that are not drawn, and many together differ less than one: it goes toward the
 	// middle of a hair by that much, in colour and in shade. What its lock shares (y) stays, and how wide it is drawn, or the outline went bald.
 	float share = mix(sqrt(keep), 1.0, grass);
-	hsK.x = mix(0.57, t, share);
-	hsK.z *= mix(0.6775 / mix(0.25, 1.0, t), 1.0, share);
+	// A black coat with white tips turns grey that way: near the eye its hairs keep their black and their white, a step away most of it fades.
+	float held = mix(share, 1.0, fuSpread * mix(0.2, 1.0, smoothstep(0.22, 0.36, share)));
+	hsK.x = mix(0.57, t, held);
+	hsK.z *= mix(0.6775 / mix(0.25, 1.0, t), 1.0, held);
 	fuKind = mix(vec4(0.5, aRand.y, 0.5, aRand.w), aRand, share);
 #endif
 }

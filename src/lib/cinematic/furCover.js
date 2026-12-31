@@ -155,7 +155,8 @@ export function furNodes({ T }, u, shells, skinned, field, face = false) {
 		plain.assign(clamp(T.log2(r.wide).div(4), 0, 1).mul(0.88));
 		card.assign(vec2(positionGeometry.x.mul(2), px.div(sqrt(keep))));
 		const share = field ? float(1) : mix(sqrt(keep), 1, grass).toVar(); // a hair that stands for many differs less (furShader.js)
-		along.assign(mix(mix(0.57, t, share), 0.66, plain));
+		const held = mix(share, 1, live('fuSpread').mul(mix(0.2, 1, smoothstep(0.22, 0.36, share)))).toVar(); // a black coat with white tips (furShader.js)
+		along.assign(mix(mix(0.57, t, held), 0.66, plain));
 		hangs.assign(hang);
 		kind.assign(mix(mix(vec4(0.5, rand.y, 0.5, rand.w), rand, share), vec4(0.5), plain));
 		outward.assign(normalize(mix(outward, up, plain)));

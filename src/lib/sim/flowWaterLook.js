@@ -227,7 +227,7 @@ function scrolling(tex) {
 }
 
 /** how many puffs a cloud has: fewer on a phone @param {number} spray @param {boolean} light */
-const puffCount = (spray, light) => Math.round((light ? 18 : 110) * Math.min(1, 0.4 + spray));
+const puffCount = (spray, light) => Math.round((light ? 18 : 105) * Math.min(1, 0.4 + spray));
 
 const right = new THREE.Vector3(), up = new THREE.Vector3(), turned = new THREE.Quaternion(), own = new THREE.Quaternion(), lit = [1, 1, 1];
 
@@ -391,6 +391,8 @@ export function createFlowWater(record, opts = {}) {
 	balanced(sheet);
 	/** the same surface with depth, for a river that must not have any where it ends @type {any} */
 	let solid = null;
+	/** the falling sheet with depth, the same @type {any} */
+	let steep = null;
 	const over = (/** @type {number} */ n) => ({ ...common, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -n, polygonOffsetUnits: -n });
 	// foam under a second picture that moves a little slower and to the side: pieces of it open and close on their way. Nearly the same pace: holes that lag far behind look like foam that blinks in its place
 	const foamOf = () => {
@@ -544,9 +546,12 @@ export function createFlowWater(record, opts = {}) {
 		if (drowned) spec = /** @type {any} */ ({ ...spec, drowned });
 		if ((joined || rows.some((r) => r.covered)) && water.depthWrite) {
 			// all the way there it still is the surface: without depth the Cinematic view took the river bed for it, and its shade broke into dark flecks
-			const deep = (solid = water.clone());
-			trash.push(deep);
-			for (const l of layers.filter((q) => q.layer === 'body')) (l.solid = false), layers.push({ ...l, material: deep, solid: true });
+			// (and the falling sheet with it: wherever the depth ended at the edge there was a line across the fall)
+			const deep = (solid = water.clone()), falling = (steep = sheet.clone());
+			falling.depthWrite = true;
+			whites.push({ material: falling, own: whites[0].own.clone() }); // the sheet's own colour: it may be balanced already
+			trash.push(deep, falling);
+			for (const l of layers.filter((q) => q.layer === 'body' || q.layer === 'sheet')) (l.solid = false), layers.push({ ...l, material: l.layer === 'body' ? deep : falling, solid: true });
 		}
 		if (rows.some((r) => r.covered)) {
 			// it ends under a wider one: drawn before it and without depth, else it cut the wide one out and its end was a dark line in the Cinematic view
@@ -660,7 +665,7 @@ export function createFlowWater(record, opts = {}) {
 				let top = group.parent;
 				while (top.parent) top = top.parent;
 				const map = skyFor(top);
-				for (const m of solid ? [water, sheet, solid] : [water, sheet]) {
+				for (const m of solid ? [water, sheet, solid, steep] : [water, sheet]) {
 					if (m.envMap === map) continue;
 					m.needsUpdate = !m.envMap !== !map; // with or without: another program
 					m.envMap = map;

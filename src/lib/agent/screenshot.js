@@ -31,11 +31,35 @@ import { createRenderTarget, readPixelsSync } from '../render/renderTargets.js';
 import { addRigOverlay } from './screenshotRig.js'; // 96 R4: bones / weights, drawn into this one shot
 import { studioLight } from './studioShot.js'; // shading "studio"
 import { holdCapture } from '../captureHold.js'; // 1.92 int (#820 L3)
+import { mainContextReleased } from '../render/view.js';
 
 /** supersampling factor (the target is not multisampled: an MSAA target reads back as zeros) */
 const SUPERSAMPLE = 2;
 /** the target's largest side, whatever the request */
 const TARGET_CAP = 4096;
+
+/** the longest a picture waits for a light that was just added: the hold itself ends by then (render/lightArrival.js ARRIVAL_MS) */
+const LIGHT_WAIT_MS = 4000;
+
+/**
+ * A new light is kept out of every drawing until its programs are made (holdLight): a mask test of its own on the light,
+ * there from the moment it is added. A picture asked for meanwhile would be one without it, so it waits until each
+ * light is in, at most `ms`. None on its way = no wait, and nothing is loaded.
+ * @param {any} scene @param {number} [ms] @returns {Promise<boolean>} false = one is still held, the picture lacks it
+ */
+export async function lightsShown(scene, ms = LIGHT_WAIT_MS) {
+	const held = () => {
+		let any = false;
+		scene.traverse((/** @type {any} */ o) => void (any ||= !!o.isLight && Object.hasOwn(o.layers, 'test')));
+		return any;
+	};
+	const until = Date.now() + ms;
+	while (held()) {
+		if (Date.now() >= until) return false;
+		await new Promise((r) => setTimeout(r, 30));
+	}
+	return true;
+}
 
 /** what the last screenshot used, or why it could not be taken @type {any} */
 export let lastShot = null;
@@ -276,6 +300,12 @@ function refuse(why) {
 	throw new Error(why);
 }
 
+/** is every pixel the same? (stops at the first that differs) @param {CanvasRenderingContext2D} ctx @param {number} w @param {number} h */
+function oneColour(ctx, w, h) {
+	const d = new Uint32Array(ctx.getImageData(0, 0, w, h).data.buffer);
+	return d.every((p) => p === d[0]);
+}
+
 /** @param {any} renderer */
 function toneMappingName(renderer) {
 	const tm = renderer?.toneMapping;
@@ -333,7 +363,8 @@ export function hideHelpers(scene, renderer, keepGrid = false, more = {}) {
 		}
 	scene.traverse((/** @type {any} */ n) => {
 		if (!n.visible || n === scene) return;
-		if (keepGrid && n.name === 'editor-grid') return;
+		const grid = n.name === 'editor-grid' || n.name === 'cinematic-grid'; // the second: what the Cinematic view draws in its place
+		if (keepGrid && grid) return;
 		// people live outside the scene's objects; an object a user NAMED like a peer id is still scene
 		if (more.people && isPerson(n, self) && !isInside(n, objects)) {
 			n.visible = false;
@@ -341,7 +372,7 @@ export function hideHelpers(scene, renderer, keepGrid = false, more = {}) {
 			return;
 		}
 		if (more.keep?.(n)) return;
-		if (isEditorHelper(n) || n.isTransformControlsRoot || n.isTransformControlsGizmo || n.isTransformControlsPlane) {
+		if (grid || isEditorHelper(n) || n.isTransformControlsRoot || n.isTransformControlsGizmo || n.isTransformControlsPlane) {
 			n.visible = false;
 			hidden.push(n);
 		}
@@ -478,7 +509,7 @@ function isInside(n, root) {
  * @param {import('./contract.js').TpAgentScreenshotOptions} [opts]
  * @param {{uvPicture?: (o: any) => Promise<{url: string, facts: any} | {error: string}>,
  *   referencePicture?: (o: any) => Promise<{url: string, facts: any} | {error: string}>,
- *   references?: {ids: string[], notShown?: {id: string, name: string, why: string}[]}, lastChange?: () => any, cell?: {fov?: number, shared?: any, canvas?: HTMLCanvasElement}}} [deps] 108 V1: view 'uv' is drawn
+ *   references?: {ids: string[], notShown?: {id: string, name: string, why: string}[]}, lastChange?: () => any, cell?: {fov?: number, shared?: any, canvas?: HTMLCanvasElement, flat?: string | null}}} [deps] 108 V1: view 'uv' is drawn
  *   by lookTools.uvPicture, handed in by tpAgent (which already holds it): an import here would split the tool chunk,
  *   since chat attachments load this module without the tools. 110 reference-trace: a reference image's PICTURE comes in
  *   through `deps` only, never through `opts`: tpAgent hands `referencePicture` (screenshot {reference}) and `references`
@@ -524,6 +555,9 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		return null;
 	}
 	if (!renderer || !scene || renderer.xr?.isPresenting) return null;
+	// before anything is read or hidden: the wait is the only pause a new light costs
+	const lit = await lightsShown(scene);
+	if (renderer.xr?.isPresenting) return null; // VR began meanwhile
 	const canvas = renderer.domElement;
 	const canvasAspect = canvas?.width && canvas?.height ? canvas.width / canvas.height : 16 / 9;
 	// mcp-diorama2 (26): view 'camera' looks through a scene camera — its framing aspect unless one is asked for
@@ -779,8 +813,15 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	// mcp-diorama2 (item 7): through the post stack this tab draws, when asked and when it draws one
 	/** @type {{postEffects: 'applied' | 'unavailable', reason?: string, detail?: string, how?: string | null} | null} */
 	let post = null;
+	/** the picture, drawn by the Cinematic view: it has the graphics card, this renderer's context is given away @type {{ canvas: HTMLCanvasElement, notShown: string } | null} */
+	let cinematic = null;
 	try {
-		const wanted = /** @type {any} */ (opts).postEffects === true && !wire && !studio ? postState() : null;
+		if (mainContextReleased()) {
+			const { viewShot } = await import('$lib/cinematic/cinematicView.js');
+			cinematic = await viewShot({ camera: eye, width: w, height: h, hide, plain: wire || !!studio, ...(studio ? { exposure: 1 } : {}) });
+		}
+		if (cinematic && /** @type {any} */ (opts).postEffects === true) post = { postEffects: 'unavailable', reason: 'cinematic view', detail: 'the Cinematic view is on in this tab and draws its own light and glow instead', how: null };
+		const wanted = cinematic ? null : /** @type {any} */ (opts).postEffects === true && !wire && !studio ? postState() : null;
 		if (wanted && !wanted.live) post = { postEffects: 'unavailable', reason: /** @type {string} */ (wanted.reason), detail: wanted.detail ?? undefined, how: wanted.how };
 		if (wanted?.live) {
 			const shot = await renderWithPost(renderer, scene, eye, rw, rh, wanted.entries, hide);
@@ -791,7 +832,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 				post = { postEffects: 'applied', detail: wanted.entries.map((/** @type {any} */ e) => e.kind).join(', ') };
 			}
 		}
-		if (post?.postEffects !== 'applied') {
+		if (!cinematic && post?.postEffects !== 'applied') {
 			const restore = hide();
 			try {
 				renderer.autoClear = true;
@@ -809,15 +850,20 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		target.dispose();
 		studio?.dispose();
 	}
-	const rgba = linearFrameToSrgb(pixels, rw, rh, {
-		toneMapping: /** @type {any} */ (toneMappingName(renderer)),
-		exposure: studio ? 1 : Number(renderer.toneMappingExposure) || 1,
-		bytes
-	});
-	const big = document.createElement('canvas');
-	big.width = rw;
-	big.height = rh;
-	big.getContext('2d')?.putImageData(new ImageData(/** @type {Uint8ClampedArray<ArrayBuffer>} */ (rgba), rw, rh), 0, 0);
+	/** @type {HTMLCanvasElement} */
+	let big;
+	if (cinematic) big = cinematic.canvas;
+	else {
+		const rgba = linearFrameToSrgb(pixels, rw, rh, {
+			toneMapping: /** @type {any} */ (toneMappingName(renderer)),
+			exposure: studio ? 1 : Number(renderer.toneMappingExposure) || 1,
+			bytes
+		});
+		big = document.createElement('canvas');
+		big.width = rw;
+		big.height = rh;
+		big.getContext('2d')?.putImageData(new ImageData(/** @type {Uint8ClampedArray<ArrayBuffer>} */ (rgba), rw, rh), 0, 0);
+	}
 	const out = document.createElement('canvas');
 	out.width = w;
 	out.height = h;
@@ -826,6 +872,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	ctx.imageSmoothingEnabled = true;
 	ctx.imageSmoothingQuality = 'high';
 	ctx.drawImage(big, 0, 0, w, h);
+	const flat = oneColour(ctx, w, h);
 	// mcp-diorama2 (26): the game HUD this tab shows, on top (DOM never reaches a readback)
 	/** @type {any} */
 	let hud = null;
@@ -904,6 +951,9 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	} catch {
 		frame = null;
 	}
+	// a picture of one colour with things in the frame is a fault (or a wall right before the eye): said, never handed out silently
+	const seen = flat && group ? sharesInView(group, eye, through) : [];
+	const warning = seen.length ? 'the whole picture is one colour although ' + seen[0].name + ' is in the frame: do not take it for what the person sees' : null;
 	// 110 (110-data-eyes-2): words = the frame as rows (the caller sends no picture); compare = what was drawn
 	/** @type {any} */
 	let words = null;
@@ -925,7 +975,10 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		view,
 		subject,
 		...(post ?? {}),
+		...(lit ? {} : { lights: 'a light that was just added is still being prepared and is not in this picture: take it again, do not add another' }),
 		avatars: !people,
+		...(cinematic ? { drawnIn: 'the Cinematic view, which is on in this tab' + (cinematic.notShown ? '. ' + cinematic.notShown : '') } : {}),
+		...(warning ? { warning } : {}),
 		...(wire || studio ? { shading: extras.shading } : {}),
 		...(extras.ortho ? { projection: 'ortho', orthoHeight: Math.round(orthoHeight * 1000) / 1000 } : {}),
 		...(extras.only ? { only: extras.only } : {}),
@@ -943,6 +996,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	if (!(/** @type {any} */ (opts).quiet)) noteAgentView(camera);
 	if (deps.cell) {
 		deps.cell.canvas = out;
+		deps.cell.flat = seen[0]?.name ?? null;
 		return '';
 	}
 	return out.toDataURL('image/png');

@@ -1,7 +1,7 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
 import { lightLevel, cycleColour, flickerLevel, flameSeed, clampNum, tweenEvents } from './tweenCore.js';
-import { registerParkHook } from '../parkHooks.js';
+import { registerPosePark } from '../parkHooks.js';
 
 // 85 N4 — the light nodes: Light Switch (on / off with a fade), Light Intensity (fade to a
 // level) and Light Colour Cycle. The THREE half; a LEAF (three, the pure core, the import-free
@@ -18,7 +18,8 @@ import { registerParkHook } from '../parkHooks.js';
 //  - an Inspector edit while a node drives the light (the value is no longer what we wrote)
 //    becomes the new authored value;
 //  - a serializer's park (parkHooks) puts the authored values back for the save and re-applies
-//    after, so a scene saved with the lamp switched off still has a lamp;
+//    after, so a scene saved with the lamp switched off still has a lamp. For as long as it holds
+//    them the nodes write nothing: a long export reads a light many frames after it began;
 //  - a node that goes away (deleted, unwired) hands the authored values back.
 
 /** @typedef {{intensity: number, color: number, written: number, writtenColor: number, emissive: boolean}} LightRec */
@@ -30,6 +31,10 @@ const live = new Map();
 const fades = new Map();
 /** debug reads @type {Map<string, any>} */
 const reads = new Map();
+/** a glowing material -> a mesh that wears it (a save copies looks by mesh) @type {WeakMap<any, any>} */
+const wearer = new WeakMap();
+/** a save holds the authored values right now: fades and clocks run on, nothing is written */
+let parked = false;
 let frameNo = 0;
 const col = new THREE.Color();
 
@@ -39,8 +44,10 @@ export function lightTargets(object, glow) {
 	const out = [];
 	object.traverse((/** @type {any} */ o) => {
 		if (o.isLight) out.push(o);
-		else if (glow && o.isMesh && o.material && !Array.isArray(o.material) && o.material.emissive && (o.material.emissive.r || o.material.emissive.g || o.material.emissive.b))
+		else if (glow && o.isMesh && o.material && !Array.isArray(o.material) && o.material.emissive && (o.material.emissive.r || o.material.emissive.g || o.material.emissive.b)) {
 			out.push(o.material);
+			wearer.set(o.material, o);
+		}
 	});
 	return out;
 }
@@ -64,6 +71,7 @@ function recOf(t) {
 
 /** @param {any} t @param {number} intensity */
 function writeIntensity(t, intensity) {
+	if (parked) return;
 	const r = recOf(t);
 	const v = r.intensity * intensity;
 	if (t.isLight) t.intensity = v;
@@ -73,6 +81,7 @@ function writeIntensity(t, intensity) {
 
 /** @param {any} t @param {[number, number, number]} rgb */
 function writeColour(t, rgb) {
+	if (parked) return;
 	const r = recOf(t);
 	const c = t.isLight ? t.color : t.emissive;
 	// the core's colours are sRGB (hex, hsl): say so, or three reads them as linear and they wash out
@@ -84,14 +93,15 @@ function writeColour(t, rgb) {
 function restore(t) {
 	const r = recs.get(t);
 	if (!r) return;
-	if (t.isLight) {
-		t.intensity = r.intensity;
-		t.color.setHex(r.color);
-	} else {
-		t.emissiveIntensity = r.intensity;
-		t.emissive.setHex(r.color);
-	}
 	recs.delete(t);
+	if (!parked) put(t, r.intensity, r.color); // parked: the authored values (or an edit made since) are in already
+}
+
+/** @param {any} t @param {number} intensity @param {number} color */
+function put(t, intensity, color) {
+	if (t.isLight) t.intensity = intensity;
+	else t.emissiveIntensity = intensity;
+	(t.isLight ? t.color : t.emissive).setHex(color);
 }
 
 /** @param {string} key @param {any[]} targets */
@@ -203,42 +213,34 @@ export function lightNodesDebug() {
 	return { live: live.size, reads: Object.fromEntries([...reads].map(([k, r]) => [k, { level: r.level, color: r.color }])) };
 }
 
-// a serializer's park: authored values in for the save, the driven ones back after
-registerParkHook(() => {
-	/** @type {[any, number, number][]} */
-	const lifted = [];
-	for (const held of live.values())
-		for (const t of held.targets) {
-			const r = recs.get(t);
-			if (!r) continue;
-			const isLight = !!t.isLight;
-			lifted.push([t, isLight ? t.intensity : t.emissiveIntensity, (isLight ? t.color : t.emissive).getHex()]);
-			if (isLight) {
-				t.intensity = r.intensity;
-				t.color.setHex(r.color);
-			} else {
-				t.emissiveIntensity = r.intensity;
-				t.emissive.setHex(r.color);
+// a serializer's park: authored values in for the save, the driven ones back after. A POSE park: its restore names the
+// lights and the glowing meshes, so the autosave copies their looks and lets go at once (a dark room does not light up
+// while it writes); a file export holds them to its end.
+registerPosePark(
+	() => {
+		/** @type {Map<any, [LightRec, number, number]>} */
+		const lifted = new Map();
+		for (const held of live.values())
+			for (const t of held.targets) {
+				const r = recs.get(t);
+				if (!r || lifted.has(t)) continue;
+				lifted.set(t, [r, t.isLight ? t.intensity : t.emissiveIntensity, (t.isLight ? t.color : t.emissive).getHex()]);
+				put(t, r.intensity, r.color);
 			}
-		}
-	if (!lifted.length) return null;
-	return () => {
-		for (const [t, v, c] of lifted) {
-			// a save holds this for many frames: what a tick wrote (or let go of) since is newer (see pressNodes.js);
-			// handed back while the save held it (its node stopped): the authored values stay, the driven ones are not put back
-			const r = recs.get(t);
-			if (!r || r.written !== v || r.writtenColor !== c) continue;
-			if (t.isLight) {
-				t.intensity = v;
-				t.color.setHex(c);
-			} else {
-				t.emissiveIntensity = v;
-				t.emissive.setHex(c);
-			}
-			// what is put back IS what we wrote: a frame that ran while the save held the target moved `written` on, and recOf then
-			// took the driven value for the maker's own (a lamp that was off became 0 in the scene with the next save)
-			r.written = v;
-			r.writtenColor = c;
-		}
-	};
-});
+		parked = true; // also with nothing lifted: a node that starts now must wait too
+		return Object.assign(
+			() => {
+				parked = false;
+				for (const [t, [r, v, c]] of lifted) {
+					if (recs.get(t) !== r) continue; // its node stopped meanwhile: the authored values stay
+					// an edit made while parked is the new authored value
+					r.intensity = t.isLight ? t.intensity : t.emissiveIntensity;
+					r.color = (t.isLight ? t.color : t.emissive).getHex();
+					put(t, v, c);
+				}
+			},
+			{ nodes: [...lifted.keys()].map((t) => (t.isLight ? t : wearer.get(t))).filter(Boolean) }
+		);
+	},
+	{ still: true }
+);

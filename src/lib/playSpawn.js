@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { playerCam, isLocked, isVRMode, editorMode } from '../stores/sceneStore';
-import { kit, kitStarts } from './kit/runtime.js';
+import { chaseAfterPut, kit, kitStarts } from './kit/runtime.js';
 import { vrControlsRef, objectActionsRef } from './sdk/refs.js';
 import { resolvePlaySettings } from './playSettings';
 import { scenePlay } from './scenePhysics';
@@ -240,7 +240,10 @@ function respawnNow(why) {
 			moved = true;
 		}
 	}
-	if (moved) kit.impls.starts?.extra?.noteRespawned?.(why);
+	if (moved) {
+		kit.impls.starts?.extra?.noteRespawned?.(why);
+		chaseAfterPut();
+	}
 	return moved;
 }
 
@@ -270,7 +273,12 @@ export function notePlayBegan() {
 export function respawnAfterFall(walker) {
 	if (!(walker.ground < 0) || walker.grounded || !(walker.vy < 0)) return false;
 	if (!fellOut(walker.ground, resolvePlaySettings(get(globalScene)).starts.fall)) return false;
-	if (respawnMe('fall')) return true;
+	return backToStart('fall');
+}
+
+/** this player's own start (a race gate they passed counts), else where this Play began @param {string} why @returns {boolean} moved */
+export function backToStart(why) {
+	if (respawnMe(why)) return true;
 	/** @type {any} */
 	const cam = get(playerCam);
 	if (!playBegan || !cam?.isObject3D) return false;
@@ -283,6 +291,7 @@ export function respawnAfterFall(walker) {
 	// level, facing the way this Play began
 	cam.quaternion.setFromEuler(new THREE.Euler(0, new THREE.Euler().setFromQuaternion(playBegan.quaternion, 'YXZ').y, 0, 'YXZ'));
 	cam.updateMatrixWorld(true);
-	kit.impls.starts?.extra?.noteRespawned?.('fall');
+	kit.impls.starts?.extra?.noteRespawned?.(why);
+	chaseAfterPut();
 	return true;
 }

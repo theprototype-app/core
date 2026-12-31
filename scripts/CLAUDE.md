@@ -10,7 +10,7 @@ Build and tooling: the build's file count and chunking, CDN refs, the browser fl
 - **Never leave a style module ungrouped.** It rides into the first group that imports it and ties every page to that chunk.
 - **A merge must pass the closure rule.** A merged group inherits both sides' dependencies: it is refused when a dependency is not already loaded by every trigger of the group, or a small page's first lazy load pulls editor boot code.
 - **Keep the imports of `src/lib/sdk/refs.js` unconditional.** The after-boot merge (`AFTER_BOOT`, group `vrBootShare`) relies on every `import()` of refs.js running them all; a conditional one counts as primed.
-- **Keep `src/lib/vr/vrBootKeep.js`.** Its static imports hold the VR controls' editor-boot share in one place; without it they split into about 25 groups and pass the ceiling. The byte cost on /play is accepted: files over bytes.
+- **Editor boot code that a player loads later goes in `PLAY_LATER` (`boot-chunk-groups.cjs`), never on /play's boot.** The listed modules are one group (`vrBootShare`): without it they split into about 25 files and pass the ceiling. `TP_BOOT_CHUNKS_LATER=0` builds without the rule.
 - **A/B a chunking red with the env switches first.** `TP_BOOT_CHUNKS=0` (old split), `TP_BOOT_CHUNKS_RELAX=0` (no pass 2), `TP_BOOT_CHUNKS_VR=0` (no after-boot rule); the rest are in the header of `boot-chunk-groups.cjs`.
 
 ## Build splices and floors

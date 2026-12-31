@@ -12,6 +12,7 @@ import { phoneShellActive } from './ui/phoneShell.js';
 import { isShaderDriven, shaderProductOf, baseMaterialOf, shaderLayerOn } from './shaderGraph.js';
 import { guardedCodeDraw } from './shaderCodeGuard.js';
 import { createRenderTarget, readPixelsSync } from './render/renderTargets.js';
+import { mainContextReleased } from './render/view.js';
 import { slotIdsOf, ownMaterialsOf } from './slotDraw.js';
 import { materialAt, setObjectsTexture } from './materialsHandler.js';
 import { texTransformOf } from './materialMapTextures.js';
@@ -20,6 +21,9 @@ import { bakeRefusal, bakeSizeFor, bakedImage, uvBakeVertex, albedoBakeFragment,
 
 export { BAKE_LIMITS };
 export { MESH_BAKE_LIMITS } from './shaderBakeCore.js';
+
+/** the Cinematic view has the graphics card: a bake would come out empty */
+export const BAKE_NOT_IN_CINEMATIC = 'Baking needs the standard view. Turn Cinematic off and try again';
 
 /** is this a device a bake runs on (desktop: no phone shell, no coarse pointer, not in VR) */
 export function bakeDesktop() {
@@ -143,6 +147,7 @@ export function renderBake(t, asked, ceiling) {
 	const renderer = get(globalRenderer);
 	if (!renderer?.readRenderTargetPixels) return { error: 'Baking needs the 3D view' };
 	if (renderer.xr?.isPresenting) return { error: 'Baking a shader works on a desktop only' };
+	if (mainContextReleased()) return { error: BAKE_NOT_IN_CINEMATIC };
 	const size = bakeSizeFor(asked, renderer.capabilities?.maxTextureSize, ceiling);
 	const material = bakeMaterialFor(t.product);
 	if (!material) return { error: 'This shader could not be drawn for baking' };

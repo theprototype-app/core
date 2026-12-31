@@ -75,6 +75,7 @@ export const CAMERA_ASPECTS = Object.freeze(['16:9', '4:3', '1:1', '2.39:1', 'fr
 export const CAMERA_FIELDS = Object.freeze([
 	{ path: 'camera.kind', label: 'Kind', type: 'enum', options: ['perspective', 'orthographic'] },
 	{ path: 'camera.fov', label: 'Field of view, vertical (perspective)', type: 'number', min: 10, max: 140, step: 1, unit: 'deg' },
+	{ path: 'camera.uprightFov', label: 'Field of view on a phone held upright, in Play (0 = the same)', type: 'number', min: 0, max: 140, step: 1, unit: 'deg' },
 	{ path: 'camera.orthoSize', label: 'Size, half height (orthographic)', type: 'number', min: 0.5, max: 50, step: 0.5, unit: 'm' },
 	{ path: 'camera.near', label: 'Near', type: 'number', min: 0.01, max: 5, step: 0.01, unit: 'm' },
 	{ path: 'camera.far', label: 'Far', type: 'number', min: 1, max: 100000, step: 5, unit: 'm' },

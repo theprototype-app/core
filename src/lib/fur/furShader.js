@@ -273,6 +273,7 @@ const SHELL_CELL = /* glsl */ `
 varying vec4 vFuAt;
 varying vec3 vFuLay;
 uniform float fuCell;
+uniform vec4 fuHigh; // of the first layer, and of the next one more
 vec4 fuR, fuK;
 float fuCover;
 float fuHash(vec3 id) {
@@ -287,15 +288,18 @@ float fuNoise(vec3 p) {
 	return mix(mix(mix(fuHash(i), fuHash(i + o.yxx), f.x), mix(fuHash(i + o.xyx), fuHash(i + o.yyx), f.x), f.y),
 		mix(mix(fuHash(i + o.xxy), fuHash(i + o.yxy), f.x), mix(fuHash(i + o.xyy), fuHash(i + 1.0), f.x), f.y), f.z);
 }
-// how far from the hair of the cell at 'c', drawn long along the way it lies
-float fuDot(vec3 at, vec3 c, vec3 lay, out vec3 luck) {
+float fuEven = 1.0; // makes up for the light coarser cells lose
+// how far from the hair of the cell at 'c', drawn long along the way it lies: 'press' = how much of its length does not count
+float fuDot(vec3 at, vec3 c, vec3 lay, float press, out vec3 luck) {
 	vec3 id = floor(c), q = fract(id * vec3(0.1031, 0.1030, 0.0973));
 	q += dot(q, q.yxz + 33.33);
 	luck = fract((q.xxy + q.yxx) * q.zyx);
 	vec3 d = at - id - 0.5 - (luck - 0.5) * 0.7;
-	return length(d - lay * dot(d, lay) * 0.72);
+	return length(d - lay * dot(d, lay) * press);
 }
 `;
+/** single hairs of the undercoat give this much of the light its average gives (measured on a fox and a cat) */
+const HAIRY = '0.62';
 const SHELL_DOT = /* glsl */ `
 	if (vFuAt.w < 0.004) discard;
 	fuK = vHsK;
@@ -311,19 +315,35 @@ const SHELL_DOT = /* glsl */ `
 			at *= finer;
 			size *= finer;
 		}
-		float d = fuDot(at, at, lay, luck), d2 = fuDot(at, at - lay * 0.9, lay, l2);
+		// a step away its cells are too fine for a hair each, and a face would be a smear: up to twice as coarse there, and the hairs longer
+		// and narrower, or they would be scales
+		float slim = smoothstep(0.2, 0.35, size), press = mix(0.72, 0.88, slim);
+		fuEven = mix(${HAIRY}, 1.0, smoothstep(0.3, 0.8, size)); // how light it is goes by the distance, not by which cells are drawn
+		if (size > 0.2) {
+			float coarser = exp2(clamp(floor(log2(0.4 / size) + fuNoise(wide * 0.35)), -1.0, 0.0));
+			at *= coarser;
+			size *= coarser;
+		}
+		float d = fuDot(at, at, lay, press, luck), d2 = fuDot(at, at - lay * 0.9, lay, press, l2);
 		if (d2 < d) { d = d2; luck = l2; }
-		d2 = fuDot(at, at + lay * 0.9, lay, l2);
+		d2 = fuDot(at, at + lay * 0.9, lay, press, l2);
 		if (d2 < d) { d = d2; luck = l2; }
+		if (slim > 0.0) {
+			d2 = fuDot(at, at - lay * 1.8, lay, press, l2);
+			if (d2 < d) { d = d2; luck = l2; }
+			d2 = fuDot(at, at + lay * 1.8, lay, press, l2);
+			if (d2 < d) { d = d2; luck = l2; }
+		}
 		// the coat is higher here and lower there, or it would be one flat colour where it points at the eye
 		float lump = 0.5 + 0.25 * (sin(wide.x * 0.31 + 2.0 * sin(wide.y * 0.23)) + sin(wide.y * 0.29 + wide.z * 0.33 + 2.0 * sin(wide.z * 0.19 + wide.x * 0.11)));
 		float tall = mix(0.55, 1.0, luck.x) * mix(0.75, 1.0, lump);
-		float r = mix(0.62, 0.12, h / tall);
+		float r = mix(0.62, 0.12, h / tall) * mix(1.0, 0.6, slim);
 		float edge = max(size * 0.7, 0.02);
 		float dot3 = h < tall ? smoothstep(r + edge, r - edge, d) : 0.0;
 		// what the dots cover on average at this height
 		float mean = (1.0 - smoothstep(0.55, 1.0, h)) * mix(0.95, 0.12, h);
-		float far = smoothstep(0.3, 0.8, size);
+		float far = smoothstep(0.45, 1.0, size);
+		fuEven /= mix(${HAIRY}, 1.0, far);
 		fuCover = mix(dot3, mean, far);
 		// too fine to tell apart: streaks of several hairs, until those are too fine as well
 		float streak = 0.5;
@@ -335,7 +355,8 @@ const SHELL_DOT = /* glsl */ `
 		fuK.z *= mix(1.0, 0.78 + 0.42 * streak, far);
 		fuK.z *= mix(0.76, 1.02, lump);
 		fuK.w = 1.0 / max(size * mix(3.0, 0.6, far), 1e-3);
-		if (fuCover <= 0.5) discard; // hair or none: alpha to coverage draws lines and dots on some cards
+		// the lowest layer drawn has no holes, or the bare skin glints through them
+		if (fuCover <= 0.5 && h > fuHigh.x + 0.5 * fuHigh.y) discard; // hair or none: alpha to coverage draws lines and dots on some cards
 	}
 `;
 
@@ -389,4 +410,5 @@ export const shellFragment = (s) =>
 		.replaceAll('vHsK.w', 'fuK.w')
 		.replaceAll('vHsK.z', 'fuK.z')
 		.replace('#include <common>', '#include <common>\n' + SHELL_CELL)
-		.replace('#include <clipping_planes_fragment>', () => '#include <clipping_planes_fragment>\n' + SHELL_DOT);
+		.replace('#include <clipping_planes_fragment>', () => '#include <clipping_planes_fragment>\n' + SHELL_DOT)
+		.replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\ndiffuseColor.rgb *= fuEven;');

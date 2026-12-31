@@ -110,6 +110,8 @@ export function tryAutoReload(reload = () => location.reload()) {
 /** say so ONCE per page; a clean scene reloads once by itself, otherwise the person decides when to reload */
 export function noteStaleCode() {
 	if (noticed || quiet) return;
+	// no network: a missing file says nothing about a new version, and a reload now would lose the page
+	if (globalThis.navigator?.onLine === false) return;
 	if (tryAutoReload()) {
 		noticed = true;
 		return;

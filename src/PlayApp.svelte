@@ -23,7 +23,10 @@
   import MainCanvas from './components/MainCanvas.svelte';
   import Scene from './components/Scene.svelte';
   import Lazy from './components/shared/Lazy.svelte'; // 2.0 EDIT-06: every part that loads on first need
-  import { loadConfirmModal, loadGameShellMenu } from '$lib/lazyParts';
+  import { loadConfirmModal, loadGameShellMenu, loadSceneLoadBar } from '$lib/lazyParts';
+  import { loadHeld } from '$lib/play/loadHold.js';
+  import { sceneLoad } from '$lib/sceneLoader';
+  import { sessionHost } from '$lib/connectionState';
   import { confirmDialog, resolveConfirm } from '$lib/confirmDialog';
   import ContextLostOverlay from './components/ContextLostOverlay.svelte';
   import NoWebGLScreen from './components/NoWebGLScreen.svelte';
@@ -107,7 +110,7 @@
   // creates the same PeerConnection here, during its own init. An invite hash is read by the
   // constructor exactly as in the app (94-routes A4).
   import { createPeer, PeerConnection } from '$lib/peerHandler.svelte';
-  import { peers } from './stores/appStore';
+  import { peers, waitingForApproval } from './stores/appStore';
   import { noKeepRunning } from '$lib/sandbox/engine.js';
   // 116 moderation: a play page never offers Keep running for code the community library removed
   noKeepRunning();
@@ -203,6 +206,11 @@
 <PlayNotices />
 <!-- 93: the level-change cover, the game's loading screen, the checkpoint flash (LOCAL) -->
 <LevelTransition />
+<!-- a link that only joins a session has no scene file: the loading screen ends at once (the host may still have to let the
+     player in), and the host's objects come after it. They show as the editor's loading line. Only for them: what a scene
+     file still loads far away after the start stays quiet, as before (loadScreen.js). Fetched while the player waits to
+     be let in: once the objects come, the page is too busy to fetch and mount it in time -->
+<Lazy load={loadSceneLoadBar} when={!$loadHeld && !$sceneLoad && (!!$sessionHost || $waitingForApproval.length > 0)} />
 <LiveRegions />
 <AutoQualityNotice />
 <!-- the pause menu (its pages, the corner Menu button, the join card, the title over editor Play), the moment a

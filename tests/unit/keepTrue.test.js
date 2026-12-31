@@ -8,7 +8,8 @@ import WGSLNodeBuilder from 'three/src/renderers/webgpu/nodes/WGSLNodeBuilder.js
 import StandardNodeLibrary from 'three/src/renderers/webgpu/nodes/StandardNodeLibrary.js';
 import NodeManager from 'three/src/renderers/common/nodes/NodeManager.js';
 import RenderObject from 'three/src/renderers/common/RenderObject.js';
-import { keepTrue } from '../../src/lib/cinematic/keepTrue.js';
+import Lighting from 'three/src/renderers/common/Lighting.js';
+import { keepTrue, lightsInOneOrder } from '../../src/lib/cinematic/keepTrue.js';
 
 function setup() {
 	const r = {
@@ -141,5 +142,36 @@ describe('keepTrue', () => {
 		expect(a.getCacheKey()).not.toBe(a.initialCacheKey);
 		expect(nodes.getForRender(c)).toBe(own);
 		expect([nodes.madeAgain, nodes.dropped]).toEqual([0, 0]);
+	});
+});
+
+describe('lightsInOneOrder', () => {
+	/** what three keys a lit program by, for these lights in this order */
+	const keyer = (cure) => {
+		const lighting = new Lighting();
+		if (cure) lightsInOneOrder(lighting);
+		const node = lighting.createNode();
+		return (lights) => node.setLights([...lights]).customCacheKey();
+	};
+	const lamps = () => [new W.PointLight(), new W.PointLight(), new W.DirectionalLight()];
+
+	it('the same lights in another order keep the programs', () => {
+		const [a, b, c] = lamps();
+		const key = keyer(true);
+		expect(key([c, a, b])).toBe(key([a, b, c]));
+		// three alone does make them anew: without this the row above proves nothing
+		const three = keyer(false);
+		expect(three([c, a, b])).not.toBe(three([a, b, c]));
+	});
+	it('a new light or a switched shadow still makes them new', () => {
+		const [a, b, c] = lamps();
+		const key = keyer(true);
+		const two = key([a, b]);
+		expect(key([a, b, c])).not.toBe(two);
+		b.castShadow = true;
+		const shadow = key([b, a]);
+		expect(shadow).not.toBe(two);
+		b.castShadow = false;
+		expect(key([b, a])).toBe(two);
 	});
 });

@@ -258,6 +258,18 @@ describe('status()', () => {
 		expect(st.objects).toBeUndefined();
 		expect(st.behaviourErrors).toEqual(failing);
 	});
+	it('status carries the loading line a person reads, and what never came', () => {
+		const app = fakeApp();
+		/** @type {any} */
+		let view = { line: 'Loading objects 34 of 120', failed: [] };
+		const { agent } = createAgentCore({ ...app.deps, loading: () => ({ arrived: 34, total: 120 }), loadingLine: () => view });
+		expect(agent.status()).toMatchObject({ loading: true, objects: { arrived: 34, total: 120 }, loadingLine: 'Loading objects 34 of 120' });
+		expect(agent.status().notLoaded).toBeUndefined();
+		view = { line: '2 objects did not load', failed: ['Lamp', 'Boat'] };
+		expect(agent.status()).toMatchObject({ loadingLine: '2 objects did not load', notLoaded: ['Lamp', 'Boat'] });
+		view = null;
+		expect(agent.status().loadingLine).toBeUndefined();
+	});
 	it('a tool called while the scene is still arriving waits for it (55 agent-mcp)', async () => {
 		const app = fakeApp();
 		/** @type {{arrived: number, total: number} | null} */

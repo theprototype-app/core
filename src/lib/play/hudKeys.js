@@ -1,6 +1,6 @@
 // Who has the walking keys while a HUD screen with a control is up in Play: the HUD's focus ring or the player.
 // HudLayer.svelte keeps the state; fireHudButton tells it about a press. A screen that comes up takes the keys, so a keyboard menu works; a press of
-// one of its buttons gives them back, although the button may stay on screen. A new screen takes them again, and so
+// one of its buttons, or W A S D, gives them back, although the button may stay on screen. A new screen takes them again, and so
 // does Tab (or the d-pad) on the old one. A screen marked input 'menu' stops the player anyway and keeps its ring.
 
 /** @type {Set<(id: string) => void>} */
@@ -26,6 +26,14 @@ export function hudScreensKey(screens) {
  * @param {{playing: boolean, screens: {screen: any}[]}} o */
 export function pressReturnsKeys({ playing, screens }) {
 	return playing && !screens.some((s) => s.screen?.input === 'menu');
+}
+
+const WALK = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD']);
+/** is this key press "I want to walk"? It gives the player the keys at once, no button pressed first (the ring itself
+ * uses the arrows, Tab, Enter and Space). `code` = the game's code, after the player's remap; null = remapped away
+ * @param {string | null} code @param {{ctrlKey?: boolean, metaKey?: boolean, altKey?: boolean}} [held] */
+export function walkKeyTakes(code, held = {}) {
+	return code !== null && WALK.has(code) && !held.ctrlKey && !held.metaKey && !held.altKey;
 }
 
 /** does the HUD hold the keys now? `returned` = the screens key a press gave them back on, or null

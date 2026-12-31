@@ -589,8 +589,8 @@ export default {
 			params: [
 				{ key: 'shape', kind: 'select', options: ['fan', 'tunnel', 'blast'], doc: 'fan = strongest at the object, spreading and fading; tunnel = even along its length; blast = outwards in every direction' },
 				{ key: 'strength', kind: 'range', min: -40, max: 40, step: 0.5, doc: 'm/s; negative sucks air in' },
-				{ key: 'length', kind: 'range', min: 0.5, max: 50, step: 0.5, showIf: { shape: ['fan', 'tunnel'] }, doc: 'metres' },
-				{ key: 'radius', kind: 'range', min: 0.1, max: 20, step: 0.1, doc: 'metres' },
+				{ key: 'length', kind: 'range', min: 0.5, max: 200, step: 0.5, showIf: { shape: ['fan', 'tunnel'] }, doc: 'metres' },
+				{ key: 'radius', kind: 'range', min: 0.1, max: 100, step: 0.1, doc: 'metres' },
 				{ key: 'falloff', kind: 'range', min: 0, max: 1, step: 0.05, doc: 'how soft the edge is' },
 				{ key: 'axis', kind: 'select', label: 'blows along', options: ['+z', '-z', '+x', '-x', '+y', '-y'], showIf: { shape: ['fan', 'tunnel'] } },
 				{ key: 'enabled', kind: 'toggle', label: 'on' }

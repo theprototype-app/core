@@ -11,6 +11,9 @@
 //  3 a game scene (a spawn): the card's "Esc to answer" and the menu still work the same way (the neighbour)
 //
 // The cloud plugin (roles) is loaded by default (E2E_CLOUD_PLUGIN overrides; needs the network).
+// DEV SERVER ONLY for the default plugin: a built app allows scripts from its own address (script-src self), refuses
+// the plugin and stands in for it safely (guests are viewers, rolesInfo stays empty). The premise then fails and the
+// suite stops there.
 //   APP_URL=https://localhost:6080/ node tests/e2e/play-join-answer-reachable.test.cjs
 process.env.E2E_CLOUD_PLUGIN = process.env.E2E_CLOUD_PLUGIN || 'https://theprototype.pages.dev/cloud-plugin.js';
 const h = require('./helpers.cjs');
@@ -123,7 +126,23 @@ h.run(async () => {
 	const A = await h.setupPage(browser, 'A');
 	const page = A.page;
 	await page.evaluate(() => { const w = /** @type {any} */ (window); w.__pjKeys = []; window.addEventListener('keydown', (e) => w.__pjKeys.push(e.code + (e.defaultPrevented ? '!' : '')), true); document.addEventListener('pointerlockchange', () => w.__pjKeys.push('lock:' + !!document.pointerLockElement)); });
-	h.check(await page.evaluate(() => window.__tp.test.v1.cloudHooks.hasCapabilityProvider()), 'premise: the cloud plugin is loaded on the host (roles exist)');
+	// hasCapabilityProvider is also true for core's stand-in for a refused plugin; only the real one fills rolesInfo
+	const provider = await page.evaluate(() => window.__tp.test.v1.cloudHooks.hasCapabilityProvider());
+	const roles = await poll(
+		() =>
+			page.evaluate(() => {
+				let ri;
+				window.__tp.test.v1.cloudHooks.rolesInfo.subscribe((v) => (ri = v))();
+				return typeof ri?.roleOf === 'function';
+			}),
+		15000
+	);
+	h.check(provider && !!roles, 'premise: the cloud plugin is loaded on the host (roles exist; provider ' + provider + ', rolesInfo ' + !!roles + ')');
+	if (!roles) {
+		console.log('  no roles from the plugin: run on a dev server (a built app refuses a plugin from another address)');
+		await h.finish(browser);
+		return;
+	}
 
 	console.log('\n=== 1. a plain scene played: a join arrives, Decline by the keyboard ===');
 	await page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create box'));

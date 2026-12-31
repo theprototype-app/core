@@ -23,7 +23,8 @@ describe('head hair gets a quarter of the corner shadows', () => {
 		const pass = spareHair(new N8AOPostPass(new THREE.Scene(), new THREE.PerspectiveCamera(), 64, 64), fine);
 		const knows = (/** @type {any} */ m) => {
 			expect(m.fragmentShader).toContain('uniform float tpHair;');
-			expect(m.fragmentShader).toContain('intensity * (1.0 - 0.75 * hair1)');
+			expect(m.fragmentShader).toContain('intensity * (1.0 - 0.75 * max(hair1, beside1))'); // the skin between a hairline's thin hairs is spared with them
+			expect(m.fragmentShader).toContain('if (tpHair > 0.5 && hair1 < 1.0 && !isBackgroundDepth(depth))'); // looked for only while hair is drawn
 			expect(m.fragmentShader).not.toContain('pow(texel.r, intensity)');
 		};
 		knows(pass.standardCompositerMaterial);

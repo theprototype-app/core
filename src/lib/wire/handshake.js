@@ -167,6 +167,27 @@ export function requestFullState(self, conn, opts = {}) {
 	}
 }
 
+/** when a guest asks what it missed (ms after a link works): at once, and for parts that were still on their way to the host */
+const MISSED_ASKS = [0, 4000, 20000];
+/** links it was asked for already @type {WeakSet<any>} */
+const missedAsked = new WeakSet();
+
+/**
+ * Our link to a third person works (their first `modules`): ask our host what they made before it did (sendMissed).
+ * @param {any} self @param {any} conn the link to that person
+ */
+export function askMissed(self, conn) {
+	const host = get(sessionHost);
+	// a host from before 2.10.1 does not know the ask (it would count it as a failing message): not asked
+	if (!host || host === conn.peer || missedAsked.has(conn) || !peerHas(host, 'getmissed')) return;
+	missedAsked.add(conn);
+	for (const ms of MISSED_ASKS)
+		setTimeout(() => {
+			const link = self.connections[host];
+			if (get(sessionHost) === host && conn.open !== false && link?.open) sendToPeer(link, { type: 'getmissed', from: conn.peer });
+		}, ms);
+}
+
 // Send the initial handshake (locks, known hosts, whitelist, object/node sync requests).
 // Must only be called once the connection is open — messages sent earlier are dropped by peerjs.
 /** @param {PeerConnection} self @param {any} conn @param {string} peerId @param {boolean} getobjects @param {string} id

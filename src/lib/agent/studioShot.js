@@ -20,7 +20,7 @@ export function studioLight(renderer, scene, camera, shared = null, clay = false
 	let env = shared?.env ?? null;
 	const grey = clay ? new THREE.MeshStandardMaterial({ color: CLAY, roughness: 0.8, metalness: 0, side: THREE.DoubleSide }) : null;
 	try {
-		if (!env && renderer.isWebGLRenderer) {
+		if (!env && renderer.isWebGLRenderer && !renderer.getContext().isContextLost()) {
 			const pmrem = new THREE.PMREMGenerator(renderer);
 			room = new RoomEnvironment();
 			env = pmrem.fromScene(room, 0.04);

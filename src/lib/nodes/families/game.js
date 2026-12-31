@@ -9,6 +9,7 @@ import { HAPTIC_PATTERN_NAMES } from '../../hapticPatterns';
 import { MUSIC_PRESET_IDS } from '../../gameMusicPresets';
 import { V_MARK } from '../catalogShared.js';
 import * as shared from '../evalShared.js';
+import { screenShape } from '../../screenShape.js';
 import { pageEventValues, EMBED_NAME_MAX } from '../../embedHook.js';
 /** the name field of the two page nodes (a name Publish > Embed lists as public) @param {string} placeholder @param {string} verb @returns {import('../registry.js').NodeParam} */
 const pageName = (placeholder, verb) => ({ key: 'name', kind: 'text', placeholder, maxLength: EMBED_NAME_MAX, doc: `the event name the web page ${verb}; list it as public in Publish > Embed` });
@@ -107,6 +108,27 @@ export default {
 		},
 		// the event half: pulses when the game ENTERS (or leaves) a state, so screens and
 		// logic can react without polling
+		// 2.11: the screen's SHAPE, each player's own (never sent, never saved; screenShape.js)
+		{
+			type: 'screenshape',
+			label: 'Screen Shape',
+			defaults: { read: 'upright' },
+			params: [{ key: 'read', kind: 'select', options: ['upright', 'wide', 'vr', 'aspect'], doc: 'upright, wide and vr read 1 or 0; aspect is width / height in steps of 0.05 (0 in a headset)' }],
+			sockets: { out: 'number' },
+			card: 'AnimationNode',
+			eval(node, { d }) {
+				const now = screenShape();
+				return d.read === 'aspect' ? now.aspect : now.shape === (d.read ?? 'upright') ? 1 : 0;
+			}
+		},
+		{
+			type: 'onscreenshape',
+			label: 'On Screen Shape',
+			defaults: { pulse: 0.3 },
+			sockets: { out: 'event' },
+			card: 'AnimationNode',
+			eval: shared.evalPulseWindow
+		},
 		{
 			type: 'ongamestate',
 			label: 'On Game State',

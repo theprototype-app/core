@@ -115,7 +115,7 @@ function ensureGroup() {
 	// the landing disc
 	disc = new THREE.Mesh(
 		new THREE.RingGeometry(0.55, 1, 28).rotateX(-Math.PI / 2),
-		new THREE.MeshBasicMaterial({ color: GREEN, depthTest: false, transparent: true, opacity: 0.9, side: THREE.DoubleSide })
+		new THREE.MeshBasicMaterial({ color: GREEN, depthTest: false, transparent: true, forceSinglePass: true, opacity: 0.9, side: THREE.DoubleSide })
 	);
 	disc.name = 'vr-dollhouse-target';
 	disc.renderOrder = 997;
@@ -123,7 +123,7 @@ function ensureGroup() {
 	// a faint table under the model, so it reads as a model and not as the world gone small
 	plate = new THREE.Mesh(
 		new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2),
-		new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide })
+		new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, forceSinglePass: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide })
 	);
 	plate.name = 'vr-dollhouse-table';
 	group.add(plate, marker, disc);

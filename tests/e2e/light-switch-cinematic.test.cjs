@@ -38,7 +38,13 @@ const watch = (page, what, ms) =>
 			const look = async () => {
 				await new Promise((r) => requestAnimationFrame(r));
 				ctx.clearRect(0, 0, 160, 90);
-				if (canvas?.isConnected) ctx.drawImage(canvas, 0, 0, 160, 90);
+				if (canvas?.isConnected) {
+					// packed by the canvas itself: a drawImage of a WebGPU canvas reads empty in Chrome and Edge 159 on Windows
+					const img = new Image();
+					img.src = canvas.toDataURL('image/jpeg', 0.9);
+					await img.decode();
+					ctx.drawImage(img, 0, 0, 160, 90);
+				}
 				out.all.push(mean(0, 0, 160, 90));
 				out.floor.push(mean(60, 50, 40, 20));
 			};

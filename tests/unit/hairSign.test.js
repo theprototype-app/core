@@ -81,6 +81,32 @@ describe('Preparing hair', () => {
 		pass(400);
 		expect(said()).toEqual([]);
 	});
+	it('goes when the new strands stop with an error, not at the limit', () => {
+		vi.spyOn(console, 'log').mockImplementation(() => {});
+		wear(of('bob'));
+		pass(9000);
+		const [first] = hairs();
+		wear(of('curly'));
+		pass(100);
+		expect(said()).toEqual(['Preparing hair']);
+		const next = hairs().find((s) => s !== first);
+		// a renderer that fails while the strands get ready for a picture
+		let failed = false;
+		const broken = {
+			info: {},
+			getRenderTarget: () => ({ height: 100 }),
+			get isWebGPURenderer() {
+				if (failed) return false;
+				failed = true;
+				throw new Error('no renderer');
+			}
+		};
+		next.onBeforeRender(broken, scene, new THREE.PerspectiveCamera());
+		expect(console.log).toHaveBeenCalledWith('long hair stopped', expect.anything()); // premise
+		pass(400);
+		expect(said()).toEqual([]);
+		vi.mocked(console.log).mockRestore();
+	});
 	it('for the first hair on a bare head only when it was asked for here', () => {
 		askHair(head.uuid);
 		wear(of('bob'));

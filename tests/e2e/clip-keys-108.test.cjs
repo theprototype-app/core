@@ -201,6 +201,8 @@ h.run(async () => {
 	await h.eventually(() => A.page.evaluate(() => window.__tp.test.v1.autosave.isDirty()), (d) => d === false, 'the autosave is written', 30000);
 	await h.freshReload(A);
 	await h.answerRestore(A, 'restore', 20000);
+	// the other tab's copy of Ana lands first, then the restore runs over the scene: play only after the restore's own end
+	await A.page.evaluate(() => window.__tp.test.v1.autosave.restoreSettled().then(() => true));
 	await h.eventually(() => facts(A.page, 'Ana'), (f) => f?.clips.some((c) => c.id === kc.id && c.node === kc.node), 'after a reload the edited keys are back on Ana', 60000);
 	const back = await A.page.evaluate(({ u, id, ch }) => window.__tp.test.v1.animationPreview.getAnimSet(u).clips[id].tracks.find((t) => t.channel === ch)?.keys[0].v, { u: ana.uuid, id: kc.id, ch: moved.channel });
 	h.check(Math.abs(back - (moved.from + 0.8)) < 1e-6, `the moved key is saved (${back?.toFixed(3)})`);

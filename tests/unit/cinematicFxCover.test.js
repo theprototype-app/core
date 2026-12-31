@@ -6,6 +6,8 @@ import * as W from 'three/webgpu';
 import * as T from 'three/tsl';
 import { fxCoverKind, classifyMaterial, DEFORM_COVERED } from '../../src/lib/cinematic/cinematicCore.js';
 import { createFxCover } from '../../src/lib/cinematic/fxCover.js';
+import { tickFlowPaths } from '../../src/lib/sim/flowPaths.js';
+import { stampFlowPath, applyFlowPathTo } from '../../src/lib/sim/flowPathObject.js';
 import { addDeformer, removeDeformer, deformSpecsOf } from '../../src/lib/vertexDeform.js';
 
 /** a particle emitter as particleRuntime.buildEntry makes it (point or strip mode) @param {boolean} points */
@@ -171,6 +173,45 @@ describe('two objects with the same deformer', () => {
 		fx.undo();
 		expect(a.material.customProgramCacheKey()).toBe(before);
 		expect(b.material.customProgramCacheKey()).toBe(before);
+	});
+});
+
+describe('the moving surface of a plain river', () => {
+	/** a scene with one river, its surface made by the runtime itself */
+	function riverScene() {
+		const scene = new THREE.Scene();
+		const root = new THREE.Group();
+		scene.add(root);
+		const river = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial());
+		stampFlowPath(river);
+		applyFlowPathTo(river, { points: [[-4, 0, 0], [4, 0, 0]], width: 2, speed: 3 });
+		root.add(river);
+		tickFlowPaths(root, 1000);
+		const surface = /** @type {any} */ (scene.children.find((c) => c.name === 'Flow surface (visual)'));
+		return { scene, root, river, surface };
+	}
+	it('is drawn by the view itself: no still sheet in its place, nothing listed as missing, and handed back', () => {
+		const { scene, root, surface } = riverScene();
+		expect(fxCoverKind(surface, surface.material)).toBe('flow');
+		const fx = createFxCover({ W, T, scene, glCanvas: /** @type {any} */ ({ width: 100, height: 100 }) });
+		fx.scan();
+		expect(fx.stats().errors).toEqual([]);
+		expect(fx.stats().flow).toBe(1);
+		expect(classifyMaterial(surface, surface.material, { covered: fx.covered })).toEqual({ swap: false, kind: null });
+		const twin = surface.children[0];
+		expect(twin.material.isNodeMaterial).toBe(true);
+		expect(twin.geometry).toBe(surface.geometry);
+		// a changed path is drawn at once: the runtime gives the surface the new shape
+		applyFlowPathTo(/** @type {any} */ (root.children[0]), { points: [[-4, 0, 0], [4, 0, 6]], width: 2, speed: 3 });
+		tickFlowPaths(root, 1100);
+		fx.scan();
+		expect(surface.children.length).toBe(1);
+		expect(surface.children[0].geometry).toBe(surface.geometry);
+		fx.undo();
+		expect(surface.material.visible).toBe(true);
+		expect(surface.children.length).toBe(0);
+		root.clear();
+		tickFlowPaths(root, 1200);
 	});
 });
 

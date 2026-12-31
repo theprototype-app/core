@@ -21,11 +21,13 @@
 // is not a community record) is loaded here through the editor's own `loadRemoteScene`.
 import { globalRenderer, isLocked } from '../../stores/sceneStore';
 import { sessionHost } from '../connectionState';
-import { embedOpenUrl, embedSceneId } from '../playMode';
+import { embedOpenUrl, embedSceneId, registerAutoPlayWait } from '../playMode';
 import { appUrl } from '../playOrigin.js';
 import { playEntrySceneUrl } from './playEntry.js';
 import { watchEmbedKey, trustEmbedFile } from '../embedHook.js';
 import { setPageValue, firePageEvent } from '../flowRuntime.js';
+import { holdLoad, releaseLoad, whenLoadReleased, isHeld } from './loadHold.js';
+import { exportMode } from '../export/exportBoot.js';
 
 /** @typedef {'booting'|'loading'|'ready'|'playing'|'error'} PlayState */
 
@@ -80,6 +82,18 @@ export function startPlayEntry() {
 	};
 	/** @type {any} */ (window).tpPlay = api;
 	setState('loading');
+	// THE LOADING SCREEN: held from here until the start. Its markup stands in the page already; what
+	// counts and draws it is its own part (a play link's start pays only for the hold). An exported
+	// game has its author's own screen (gameLevels/loading.js): nothing is held there.
+	/** @type {Promise<any> | null} */
+	let screen = null;
+	if (!exportMode) {
+		holdLoad();
+		registerAutoPlayWait(whenLoadReleased);
+		screen = import('./loadScreen.js');
+		// a screen that cannot come, or that fails while it starts, must not hold the game for ever
+		screen.then((m) => m.startLoadScreen()).catch(releaseLoad);
+	}
 
 	// FIRST FRAME: three counts rendered frames; the first one past 0 is what a player first sees
 	const offRenderer = globalRenderer.subscribe((/** @type {any} */ r) => {
@@ -122,8 +136,12 @@ export function startPlayEntry() {
 		if (ok) {
 			if (api.state !== 'playing') setState('ready');
 			post('loaded', { ms: timings.loadedMs, sceneId: embedSceneId });
+			// a join and a page with nothing to load have no load job: the screen may end
+			void screen?.then((m) => m.markLoadSeen(), () => {});
 		} else {
 			setState('error');
+			// nothing will come: the page's own notice says why, no screen over it
+			releaseLoad();
 			post('error', { reason: why || 'load' });
 		}
 		resolveLoaded(ok);
@@ -161,6 +179,14 @@ export function startPlayEntry() {
 	});
 }
 
+/** An event the page sends while the loading screen still holds the game is not lost: it fires at
+ * the start, once the logic has run again (a stamp made before its first run counts as history).
+ * @param {string} name @param {any} value */
+function pageEvent(name, value) {
+	if (!isHeld()) return void firePageEvent(name, value);
+	void whenLoadReleased(false).then(() => requestAnimationFrame(() => requestAnimationFrame(() => firePageEvent(name, value))));
+}
+
 /** 102b-embed (row 11): the two-way Embed API, ONLY when framed AND the loaded scene's file lists a
  * parent page (Publish > Embed). With none (every scene published before this) nothing is fetched and
  * no listener exists: today's one-way `tp-play` notices, unchanged. The installer, the settings and
@@ -182,7 +208,7 @@ function installEmbedApi() {
 		window.addEventListener('message', hold);
 		import('./embedApi.js').then((m) => {
 			window.removeEventListener('message', hold);
-			m.installEmbedPage(queue, { setValue: setPageValue, fireEvent: firePageEvent });
+			m.installEmbedPage(queue, { setValue: setPageValue, fireEvent: pageEvent });
 		});
 	});
 }

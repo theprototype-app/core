@@ -20,6 +20,8 @@ export const DEFAULT_CAMERA = {
 	kind: 'perspective',
 	/** vertical FOV in degrees (perspective) */
 	fov: 50,
+	/** 2.11: vertical FOV while a player holds a phone upright in Play (0 = the same) */
+	uprightFov: 0,
 	/** half-height in world units (orthographic) */
 	orthoSize: 5,
 	near: 0.1,
@@ -176,23 +178,9 @@ export function setCameraFromView(uuid) {
 	else pokeScene();
 }
 
-/**
- * Render ONE frame through a camera object and download it (no preview needed).
- * Renders into an offscreen target at the framing aspect, so the file matches
- * what the guide shows rather than the current window shape.
- * @param {string} uuid @param {number} [height] output height in px
- */
-export async function captureThroughCamera(uuid, height = 1080) {
-	const object = findCameraObject(uuid);
-	/** @type {any} */
-	const renderer = get(globalRenderer);
-	/** @type {any} */
-	const scene = get(globalScene);
-	if (!object || !renderer || !scene) return null;
-	const spec = cameraSpec(object);
-	const ratio = aspectRatio(spec.aspect) || renderer.domElement.width / renderer.domElement.height || 16 / 9;
-	const width = Math.round(height * ratio);
-	const camera = buildCamera(object, ratio);
+/** One frame of the normal renderer through `camera`, as a canvas
+ * @param {any} renderer @param {any} scene @param {any} camera @param {number} width @param {number} height */
+async function drawThrough(renderer, scene, camera, width, height) {
 	const target = createRenderTarget(width, height, {
 		colorSpace: THREE.SRGBColorSpace
 	});
@@ -219,6 +207,38 @@ export async function captureThroughCamera(uuid, height = 1080) {
 		image.data.set(pixels.subarray(source, source + rowBytes), y * rowBytes);
 	}
 	context.putImageData(image, 0, 0);
+	return canvas;
+}
+
+/**
+ * Render ONE frame through a camera object and download it (no preview needed).
+ * Renders into an offscreen target at the framing aspect, so the file matches
+ * what the guide shows rather than the current window shape.
+ * @param {string} uuid @param {number} [height] output height in px
+ */
+export async function captureThroughCamera(uuid, height = 1080) {
+	const object = findCameraObject(uuid);
+	/** @type {any} */
+	const renderer = get(globalRenderer);
+	/** @type {any} */
+	const scene = get(globalScene);
+	if (!object || !renderer || !scene) return null;
+	const spec = cameraSpec(object);
+	const ratio = aspectRatio(spec.aspect) || renderer.domElement.width / renderer.domElement.height || 16 / 9;
+	const width = Math.round(height * ratio);
+	const camera = buildCamera(object, ratio);
+	/** @type {HTMLCanvasElement | null} */
+	let drawn = null;
+	try {
+		const [{ cinematicPicture }, { lightsSettled }] = await Promise.all([import('./render/cover.js'), import('./render/lightArrival.js')]);
+		await lightsSettled(); // a light that is being prepared is in the picture
+		drawn = await cinematicPicture({ camera, width, height }); // null while the normal renderer draws
+	} catch (error) {
+		showToast(String(/** @type {any} */ (error)?.message ?? error));
+		return null;
+	}
+	const canvas = drawn ?? (await drawThrough(renderer, scene, camera, width, height));
+	if (!canvas) return null;
 	canvas.toBlob((blob) => {
 		if (!blob) return;
 		const link = document.createElement('a');

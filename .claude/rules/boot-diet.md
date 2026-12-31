@@ -55,7 +55,7 @@ What must stay a lazy chunk, what the boot may not import, and how first-use UI 
 - **The placeholder keeps the dock's shape and never the body's DOM id.** Docked it claims the dock height and tabs so nothing jumps; floating it uses the stored rect and `data-lazy-panel`.
 - **A duty that must run while the window was never opened belongs in a lib starter.** Close-time duties may stay in the body. (`sequences.js`: `keepActiveSequence`, called from App)
 - **A load failure never latches.** `loadPanel` can be retried; the same holds for `loadObjectMenu`.
-- **A background prefetch fails silently through `chunkReload.quietly`.** It must never raise the "new version is ready" card. `panelPrefetch.js` runs in the editor only, after load and idle, one module at a time, and not on Save-Data or 2g.
+- **A background prefetch fails silently through `chunkReload.quietly`.** It must never raise the "new version is ready" card. `panelPrefetch.js`: editor only, after load and idle, one at a time, no Save-Data or 2g; glTF writer first, always.
 
 ## First-use UI while its chunk is held or fails
 - **A request made before the chunk lands waits and is never dropped.** Controls keeps the object-menu request and renders when ready; a failed load drops the request.

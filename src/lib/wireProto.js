@@ -69,7 +69,7 @@ export function protoVerdict(theirs, mine = WIRE_PROTO) {
 
 /** THE FEATURES: everything optional on the wire, by id. What each one is, since when, and what a sender does without
  * it: wireFeatures.js, one row each (a unit test keeps the two alike). */
-export const FEATURE_IDS = Object.freeze(['fc', 'getstate', 'askprogram']);
+export const FEATURE_IDS = Object.freeze(['fc', 'getstate', 'askprogram', 'getmissed']);
 
 export const FEATURES_MAX = 64;
 export const FEATURE_ID_MAX = 32;

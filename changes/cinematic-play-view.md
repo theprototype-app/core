@@ -1,0 +1,1 @@
+- **Fixed: Play in the Cinematic view keeps your camera.** A scene played from behind, from the side or from above showed the first person view, without your own figure, while Cinematic was on. A camera shake shows there now too.

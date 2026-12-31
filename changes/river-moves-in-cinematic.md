@@ -1,0 +1,1 @@
+- **A river moves in the Cinematic view too**: its streaks and edge foam run along it as they do in the normal view. Before, the river stood still there as a plain sheet.

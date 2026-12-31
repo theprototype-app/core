@@ -160,6 +160,6 @@ describe('migration wiring', () => {
 	const src = (f) => readFileSync(new URL('../../src/lib/' + f, import.meta.url), 'utf8');
 	it('the scene loader and the autosave restore mark drafts and send none', () => {
 		expect(src('sessionApply.js')).toMatch(/const own = replicate \|\| opts\.kept === true;[\s\S]*const draft = own \? adoptLoadedDrafts\(object\) : false;\s*if \(replicate && peer && !draft\)/);
-		expect(src('autosave.js')).toMatch(/const draft = adoptLoadedDrafts\(child\);\s*if \(connected && !draft\)/);
+		expect(src('restoreApply.js')).toMatch(/const draft = adoptLoadedDrafts\(child\);\s*if \(connected && !draft\)/);
 	});
 });

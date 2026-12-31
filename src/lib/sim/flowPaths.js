@@ -82,6 +82,9 @@ void main() {
 /** @type {Map<string, {mesh: any, material: any, geometry: any}>} */
 const overlays = new Map();
 let visualParent = /** @type {any} */ (null);
+/** a river lies on the ground: only a scene with one loads it @type {typeof import('./flowGround.js') | null} */
+let ground = null;
+let askedAt = -Infinity;
 
 /** @param {any} spec */
 function makeOverlay(spec) {
@@ -112,6 +115,8 @@ export function tickFlowPaths(root, now) {
 	visualParent = root?.parent ?? null;
 	/** @type {Set<string>} */
 	const alive = new Set();
+	/** @type {any[]} */
+	const rivers = [];
 	if (root && visualParent) {
 		visualParent.updateWorldMatrix(true, false);
 		const inv = new THREE.Matrix4().copy(visualParent.matrixWorld).invert();
@@ -120,6 +125,7 @@ export function tickFlowPaths(root, now) {
 			const spec = normalizeFlowPath(o.userData.flowPath);
 			if (spec.kind !== 'river' || !spec.show || !o.visible) return;
 			alive.add(o.uuid);
+			rivers.push(o);
 			let ov = overlays.get(o.uuid);
 			if (!ov) {
 				ov = makeOverlay(spec);
@@ -136,6 +142,11 @@ export function tickFlowPaths(root, now) {
 			ov.mesh.matrixWorldNeedsUpdate = true;
 		});
 	}
+	if (rivers.length && ground) ground.tickRiverGround(root, rivers, now);
+	else if (rivers.length && now - askedAt > 10000) {
+		askedAt = now; // no network just now: again in a while, the river is drawn along its path until then
+		import('./flowGround.js').then((m) => (ground = m)).catch(() => {});
+	}
 	for (const [uuid, ov] of overlays)
 		if (!alive.has(uuid)) {
 			ov.mesh.removeFromParent();
@@ -148,3 +159,6 @@ export function tickFlowPaths(root, now) {
 export function flowPathDebug() {
 	return [...overlays.keys()];
 }
+
+/** TEST/DEBUG */
+export const flowGroundDebug = () => ground?.riverGroundDebug() ?? null;

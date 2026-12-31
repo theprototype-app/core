@@ -1,0 +1,1 @@
+- **A play link that joins a session shows how far it is.** While the host's scene arrives, a slim line at the top counts it in real numbers ("Loading objects 34 of 120") and goes by itself when everything stands. Before, the player saw an empty place filling up without a word.

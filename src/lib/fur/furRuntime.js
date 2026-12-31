@@ -48,7 +48,7 @@ const QUIET = 300;
 const dry = Object.freeze({ gravity: 0, damping: 0, stiffness: 1, maxOffset: 1, windFollow: 1 });
 const WAY = { back: [0, -0.35, -1], down: [0, -1, -0.15], up: [0, 1, 0], out: [0.3, 0.2, 0.9] };
 
-/** mesh -> its coat @type {Map<any, { key: string, next: string, since: number, geometry: any, holder: any, coat: any }>} */
+/** mesh -> its coat @type {Map<any, { key: string, level: string, next: string, since: number, geometry: any, holder: any, coat: any }>} */
 const coats = new Map();
 /** mesh -> the coat a worker grows for it; until it is ready the old one stays. linking = its programs @type {Map<any, { key: string, geometry: any, holder: any, plan: NonNullable<ReturnType<typeof grow>>, grown: import('./furWork.js').Answer, ready: boolean, coat: any, linking: Promise<any> | null }>} */
 const jobs = new Map();
@@ -752,6 +752,13 @@ function opening() {
 	const { mode } = get(cinematicState);
 	return mode === 'entering' || mode === 'leaving';
 }
+/** are the coats of this level on the screen? A worker grows them, and until then the old ones stay. */
+function settled() {
+	const name = level();
+	if (jobs.size) return false;
+	for (const e of coats.values()) if (e.level !== name) return false;
+	return true;
+}
 /** frame times while a coat is out, for the governor */
 function watch() {
 	watching = coats.size > 0 || (bald && !!governor?.waits);
@@ -759,7 +766,7 @@ function watch() {
 	if (!watching) return void (before = 0);
 	requestAnimationFrame((now) => {
 		const shown = frameCount(get(globalRenderer));
-		if (before && governor?.frame(now - before, opening(), shown !== picture)) arraysChanged();
+		if (before && governor?.frame(now - before, opening(), shown !== picture, settled())) arraysChanged();
 		picture = shown;
 		const frame = /** @type {any} */ (get(globalRenderer))?.info?.render.frame ?? drew + 1;
 		if (before && frame !== drew) unseen += Math.min(now - before, 250);
@@ -895,7 +902,7 @@ export function scanFur(list, skinOf = () => null, root = null) {
 		if (cost > 40) rest = start + cost * 3;
 		lit(skinOf(mesh));
 		coat?.wear(skinOf(mesh));
-		coats.set(mesh, { key, next: '', since: 0, geometry: mesh.geometry, holder, coat });
+		coats.set(mesh, { key, level: name, next: '', since: 0, geometry: mesh.geometry, holder, coat });
 		if (coat) for (const m of coat.parts) scene.add(m);
 	}
 	if ((coats.size || bald) && !watching) watch();

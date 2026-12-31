@@ -103,45 +103,91 @@ const OPENING_MOST_MS = 30000;
 /** and this long of drawn pictures well under the limit gives the last level back */
 export const FUR_CALM_MS = 20000;
 
-/** Drops a level when frames stay slow. After a calm while it gives one back, once, and from none at all it tries the simplest, once: a coat that comes and goes is worse than a plain one.
+/** a level lower has to make a frame at least this much shorter, or fur is not what makes it slow */
+const GAIN = 0.9;
+/** fur that was not the cause is asked about again when a frame takes this much longer than it did then... */
+const WORSE = 1.25;
+/** ...or when that slowness is over: 33 ms on a screen of 30 pictures a second is still held at 60 (16.7), one a second of a covered window is not */
+const OVER = 0.45;
+/** the first pictures of a new level are not measured, then this many ms are */
+const LOOK_AFTER_MS = 500;
+const LOOK_MS = 2500;
+
+/** Drops a level when frames stay slow, then compares: without a real gain fur was not the cause (a screen that saves energy by 30 pictures a second, a
+ * heavy scene) and the level is given back and kept. After a calm while it gives one back, once, and from none at all it tries the simplest, once: a coat that comes and goes is worse than a plain one.
  * @param {keyof typeof FUR_LEVELS} start @param {number} [slow] ms */
 export function furGovernor(start, slow = start === 'mid' || start === 'high' ? 24 : 30) {
 	let level = start;
 	let mean = 0;
 	let bad = 0;
+	/** the frames in `bad` */
+	let frames = 0;
 	let stuck = 0;
 	let calm = 0;
 	let closed = FUR_OPENING_MS;
 	let opened = 0;
 	let returned = false;
 	let tried = false;
+	/** a frame's ms when fur was found not to be the cause; 0 = not so */
+	let held = 0;
+	/** a level lower, not compared yet: a frame's ms before it, and how long the old coats stayed, and what was measured since @type {{ was: number, old: number, waited: number, ms: number, n: number } | null} */
+	let look = null;
 	/** @param {-1 | 1} by */
 	const step = (by) => {
 		level = ORDER[ORDER.indexOf(level) + by];
-		mean = bad = calm = 0;
+		mean = bad = frames = calm = 0;
 		return true;
 	};
 	return {
 		get level() {
 			return level;
 		},
-		/** nothing is drawn now, and it may still try once */
+		/** nothing is drawn now, and it may still try once or give the coat back */
 		get waits() {
-			return level === 'off' && start !== 'off' && !tried;
+			return level === 'off' && start !== 'off' && (!tried || !!look);
 		},
-		/** @param {number} ms since the frame before @param {boolean} [opening] something is opened or made @param {boolean} [drawn] false = nothing was drawn: says nothing good @returns {boolean} it changed */
-		frame(ms, opening = false, drawn = true) {
+		/** @param {number} ms since the frame before @param {boolean} [opening] something is opened or made @param {boolean} [drawn] false = nothing was drawn: says nothing good
+		 * @param {boolean} [shown] false = coats of another level are still on the screen @returns {boolean} it changed */
+		frame(ms, opening = false, drawn = true, shown = true) {
 			if (!(ms > 0)) return false;
 			closed = opening ? 0 : closed + ms;
 			opened = closed < FUR_OPENING_MS ? opened + ms : 0;
-			if (opened && opened < OPENING_MOST_MS) return (mean = bad = stuck = calm = 0), false;
+			if (opened && opened < OPENING_MOST_MS) {
+				mean = bad = frames = stuck = calm = 0;
+				if (look) look.ms = look.n = look.waited = 0;
+				return false;
+			}
 			// one long frame is a hidden tab or a loading hitch and says nothing about fur; several in a row do
 			stuck = ms > 250 ? stuck + 1 : 0;
 			if (ms > 250 && stuck < 4) return false;
 			ms = Math.min(ms, 1250); // a second a frame: down a level every two or three, not every ten
+			if (look) {
+				// a skin that never stops changing never has its new coat: then as it is
+				if (!shown && (look.old += ms) < OPENING_MOST_MS) return (look.ms = look.n = look.waited = 0), false;
+				if (!drawn && ms < look.was * GAIN) return false;
+				look.waited += ms;
+				if (look.waited <= LOOK_AFTER_MS) return false;
+				look.ms += ms;
+				look.n++;
+				if (look.ms < LOOK_MS) return false;
+				const { was, ms: sum, n } = look;
+				look = null;
+				if (sum / n > was * GAIN) {
+					held = was;
+					return step(1);
+				}
+				// it helped: what was measured counts for the next step
+				held = 0;
+				[mean, bad, frames] = sum / n > slow ? [sum / n, sum, n] : [sum / n, 0, 0];
+			}
 			mean = mean ? mean + (ms - mean) * 0.05 : ms;
-			bad = mean > slow ? bad + ms : 0;
-			if (bad >= 2500 && level !== 'off') return step(-1);
+			if (mean < held * OVER) held = 0;
+			if (mean > Math.max(slow, held * WORSE)) [bad, frames] = [bad + ms, frames + 1];
+			else bad = frames = 0;
+			if (bad >= 2500 && level !== 'off') {
+				look = { was: bad / frames, old: 0, waited: 0, ms: 0, n: 0 };
+				return step(-1);
+			}
 			const none = level === 'off';
 			if (level === start || (none ? tried : returned)) return false;
 			if (mean > slow * 0.75) calm = 0;
@@ -149,6 +195,7 @@ export function furGovernor(start, slow = start === 'mid' || start === 'high' ? 
 			if (calm < FUR_CALM_MS) return false;
 			if (none) tried = true;
 			else returned = true;
+			held = 0;
 			return step(1);
 		}
 	};

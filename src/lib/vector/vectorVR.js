@@ -105,7 +105,7 @@ function buildVisual() {
 	g.userData.isEditOverlay = true;
 	const sheet = new THREE.Mesh(
 		new THREE.PlaneGeometry(PLANE_HALF * 2, PLANE_HALF * 2),
-		new THREE.MeshBasicMaterial({ color: 0x4f8cff, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide })
+		new THREE.MeshBasicMaterial({ color: 0x4f8cff, transparent: true, forceSinglePass: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide })
 	);
 	sheet.name = 'vector-work-plane-sheet';
 	/** @type {number[]} */

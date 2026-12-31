@@ -64,8 +64,9 @@ const SPARSE = 0.25;
 /** What a layer of the undercoat covers on average, by its height 0..1: where its dots are finer than a pixel it is there whole or not at all
  * (furShader.js SHELL_DOT, cinematic/furCover.js) @param {number} h */
 const covers = (h) => (h <= 0.55 ? 1 : 0) * (0.95 - 0.83 * h);
-/** From how many dots a pixel on that is so in every pixel. It begins at 0.8; a stretched skin has fewer than one thinks */
-const FINE = 1.2;
+/** From how many dots a pixel on that is so in every pixel. It begins at 1, of cells
+ * up to twice as coarse (furShader.js SHELL_DOT); a stretched skin has fewer than one thinks */
+const FINE = 2.4;
 /** Which layers of an undercoat one can see: `count` of them, the first at height `first`, the next ones `step` further. Near, all of them. Where the dots are finer
  * than a pixel, only the highest that covers more than half is seen: those above draw nothing, those below lie under it. It stays at ITS height, or the coat would get
  * darker and lighter as one walks away: how light it is goes by the height. Of those below there are two a pixel and never under four in all: with fewer a small animal gets darker at its edges.

@@ -1,185 +1,174 @@
 <script>
-	// 33 L1 — the scene-load bar. A load may take time; it says so instead of freezing:
-	// "Loading Castle Courtyard — 34 / 182 objects" and a real progress bar — from the click
-	// (36 F21: "downloading…" while the file arrives), while the objects are built and while
-	// kit models are still arriving from their pack. (No Cancel button since 36 S5.)
+	// THE LOADING LINE. One slim line at the top says what loads and how far it is, in real numbers:
+	// "Downloading 12 of 43 MB", "Loading objects 34 of 120", "Getting the picture ready", and at the
+	// end the objects that never came. The same numbers as the play page's loading screen (one store,
+	// $lib/play/loadHold.js), for a scene opened in the editor, a guest's objects as the host sends
+	// them, and Play started from the editor before all is there (so it is mounted OUTSIDE
+	// #editor-chrome, which Play hides).
 	//
-	// NON-MODAL by design: it lives in the toast stack's first slot (the spectator banner's
-	// spot, so arriving toasts never shove it), the rest of the UI stays usable, and opening
-	// another scene simply supersedes this load. It appears only after a short delay so a
-	// small scene that loads at once does not flash a bar.
-	// 36 S5 (user, 2026-10-05): NO Cancel button — opening another scene is how a load is
-	// abandoned (the newest load wins at once, F20); the bar only says what is happening.
+	// NON-MODAL by design: the view and every tool stay usable, and opening another scene simply
+	// supersedes this load (no Cancel button, 36 S5). It appears only after a short delay so a scene
+	// that loads at once does not flash a line.
 	import { sceneLoad } from '$lib/sceneLoader';
-	// 93 LP2: a game's own loading screen covers the hop — this bar stands down under it
+	import { loadView } from '$lib/play/loadHold.js';
+	import { failedRows, spokenLine } from '$lib/play/loadProgress.js';
+	// 93 LP2: a game's own loading screen covers the hop: this line stands down under it
 	import { levelLoading } from '$lib/gameLevels/loading.js';
+	import { isLocked } from '../../stores/sceneStore';
 
+	// the line keeps its own grace (as before the play screen, which waits 0.3 s)
 	const SHOW_AFTER_MS = 250;
 
 	let visible = $state(false);
 	/** @type {any} */
 	let timer = null;
-	let shownFor = 0;
 
 	$effect(() => {
-		const job = $sceneLoad;
-		if (!job) {
+		if (!$loadView) {
 			clearTimeout(timer);
 			timer = null;
 			visible = false;
-			shownFor = 0;
-			return;
-		}
-		if (visible && shownFor === job.id) return;
-		if (shownFor !== job.id) {
-			visible = false;
-			shownFor = job.id;
-			clearTimeout(timer);
-			timer = setTimeout(() => (visible = true), SHOW_AFTER_MS);
-		}
+		} else if (!timer) timer = setTimeout(() => (visible = true), SHOW_AFTER_MS);
 	});
 
-	const pct = $derived(
-		$sceneLoad && $sceneLoad.total > 0 ? Math.round((100 * $sceneLoad.done) / $sceneLoad.total) : 0
-	);
-	const verb = $derived($sceneLoad?.verb ?? 'Loading');
-	// 36 F21: a click's load is on screen from the click — its file downloading first
-	const what = $derived(
-		$sceneLoad?.phase === 'fetching'
-			? 'downloading…'
-			: $sceneLoad?.phase === 'backup'
-				? 'saving a backup of this scene…'
-				: $sceneLoad?.phase === 'reading' || $sceneLoad?.phase === 'preparing'
-					? 'getting ready…'
-					: ($sceneLoad?.done ?? 0) + ' / ' + ($sceneLoad?.total ?? 0) + ' objects'
-	);
-	const waiting = $derived(
-		$sceneLoad?.phase === 'fetching' ||
-			$sceneLoad?.phase === 'backup' ||
-			$sceneLoad?.phase === 'reading' ||
-			$sceneLoad?.phase === 'preparing' ||
-			$sceneLoad?.total === 0
+	const view = $derived($loadView);
+	// before the first number: what is being opened ("Loading Castle", "Restoring your last session")
+	const line = $derived(
+		!view
+			? ''
+			: view.step === 'boot' && $sceneLoad
+				? ($sceneLoad.verb ?? 'Loading') + ' ' + $sceneLoad.name
+				: view.step === 'done'
+					? view.line + ': ' + failedRows(view.failed).join(', ')
+					: view.step === 'objects' && $sceneLoad?.verb && $sceneLoad.verb !== 'Loading'
+						? // a restore says what it is: "Restoring your last session 34 of 120"
+							$sceneLoad.verb + ' ' + $sceneLoad.name + ' ' + view.done + ' of ' + view.total
+						: view.line || 'Loading'
 	);
 </script>
 
-{#if visible && $sceneLoad && !$levelLoading.active}
+{#if visible && view && !$levelLoading.active}
 	<!-- a CSS entrance, not svelte's `fly`: a JS transition reads getComputedStyle on mount, which
 	     forces a whole-document layout in the middle of a load (measured inside its longest task) -->
-	<div class="scene-load">
-		<div
-			id="scene-load-bar"
-			class="scene-load-card"
-			role="status"
-			aria-live="polite"
-			data-done={$sceneLoad.done}
-			data-total={$sceneLoad.total}
-			data-phase={$sceneLoad.phase}
-		>
-			<div class="scene-load-row">
-				<p class="scene-load-text">
-					{verb} <strong>{$sceneLoad.name}</strong>
-					<span class="scene-load-count">{what}</span>
-				</p>
-			</div>
-			<div
-				class="scene-load-track"
-				class:indeterminate={waiting}
-				role="progressbar"
-				aria-label={verb + ' ' + $sceneLoad.name}
-				aria-valuemin="0"
-				aria-valuemax={$sceneLoad.total}
-				aria-valuenow={$sceneLoad.done}
-			>
-				<div class="scene-load-fill" style:width={pct + '%'}></div>
-			</div>
-		</div>
+	<div
+		id="scene-load-bar"
+		class="scene-load tp-ui"
+		class:playing={$isLocked === true}
+		data-done={$sceneLoad?.done ?? view.done}
+		data-total={$sceneLoad?.total ?? view.total}
+		data-phase={$sceneLoad?.phase ?? view.step}
+		data-step={view.step}
+		data-name={$sceneLoad?.name ?? ''}
+	>
+		<span class="scene-load-parts" class:bad={view.step === 'done'} aria-hidden="true">
+			{#each view.parts as part, i (i)}
+				<b class:moving={part === 'moving'}><i style:width={part === 'moving' ? null : part * 100 + '%'}></i></b>
+			{/each}
+		</span>
+		<span class="scene-load-text" aria-hidden="true">{line}</span>
+		<span class="scene-load-spoken" role="status" aria-live="polite">{view.step === 'done' ? line : spokenLine(view)}</span>
 	</div>
 {/if}
 
 <style>
 	.scene-load {
-		position: relative;
-		z-index: var(--z-toast);
-		display: flex;
-		justify-content: center;
-		margin-bottom: 6px;
-		pointer-events: none;
-	}
-	.scene-load-card {
-		pointer-events: auto;
-		animation: scene-load-in 0.16s ease-out;
-		width: min(420px, 94vw);
-		padding: 8px 10px 9px 12px;
-		border-radius: 12px;
-		background: var(--surface-1);
-		border: 1px solid var(--border);
-		border-left: 3px solid var(--accent);
-		box-shadow: var(--shadow-window);
-		backdrop-filter: blur(6px);
-	}
-	.scene-load-row {
+		position: fixed;
+		z-index: var(--z-chrome-top);
+		top: calc(env(safe-area-inset-top, 0px) + 54px);
+		left: 50%;
+		transform: translateX(-50%);
 		display: flex;
 		align-items: center;
-		gap: 10px;
+		gap: 8px;
+		max-width: min(520px, 94vw);
+		padding: 4px 12px;
+		border-radius: 999px;
+		background: var(--surface-1);
+		border: 1px solid var(--border);
+		box-shadow: var(--shadow-window);
+		pointer-events: none;
+		animation: scene-load-in 0.16s ease-out;
+	}
+	.scene-load.playing {
+		top: calc(env(safe-area-inset-top, 0px) + 8px);
+	}
+	.scene-load-parts {
+		flex: none;
+		display: flex;
+		gap: 2px;
+		width: 72px;
+	}
+	.scene-load-parts b {
+		flex: 1;
+		height: 4px;
+		border-radius: 2px;
+		background: var(--surface-inset);
+		overflow: hidden;
+	}
+	.scene-load-parts b:nth-child(2) {
+		flex: 2;
+	}
+	.scene-load-parts b:nth-child(3) {
+		flex: 0.6;
+	}
+	.scene-load-parts i {
+		display: block;
+		height: 100%;
+		width: 0;
+		border-radius: 2px;
+		background: var(--accent);
+		transition: width 0.15s linear;
+	}
+	.scene-load-parts b.moving i {
+		width: 40%;
+		animation: scene-load-move 1.4s ease-in-out infinite alternate;
+	}
+	.scene-load-parts.bad b:nth-child(2) i {
+		background: var(--icon-warning);
 	}
 	.scene-load-text {
-		flex: 1 1 auto;
 		min-width: 0;
-		margin: 0;
 		font-size: 12.5px;
-		line-height: 1.35;
-		color: var(--text-2);
+		line-height: 1.5;
+		font-weight: 600;
+		color: var(--text);
+		font-variant-numeric: tabular-nums;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.scene-load-text strong {
-		color: var(--text);
-		font-weight: 650;
-	}
-	.scene-load-count {
-		color: var(--text-muted);
-		font-variant-numeric: tabular-nums;
-	}
-	.scene-load-track {
-		position: relative;
-		margin-top: 7px;
-		height: 4px;
-		border-radius: 999px;
-		background: var(--surface-inset);
+	.scene-load-spoken {
+		position: absolute;
+		width: 1px;
+		height: 1px;
 		overflow: hidden;
-	}
-	.scene-load-fill {
-		height: 100%;
-		border-radius: inherit;
-		background: var(--accent);
-		transition: width 0.15s linear;
-	}
-	.indeterminate .scene-load-fill {
-		width: 35% !important;
-		animation: scene-load-slide 1.1s ease-in-out infinite;
+		clip-path: inset(50%);
+		white-space: nowrap;
 	}
 	@keyframes scene-load-in {
 		from {
 			opacity: 0;
-			transform: translateY(-8px);
 		}
 	}
-	@keyframes scene-load-slide {
+	@keyframes scene-load-move {
 		from {
-			transform: translateX(-100%);
+			margin-left: 0;
 		}
 		to {
-			transform: translateX(300%);
+			margin-left: 60%;
 		}
 	}
 	@media (prefers-reduced-motion: reduce) {
-		.indeterminate .scene-load-fill,
-		.scene-load-card {
+		.scene-load {
 			animation: none;
 		}
-		.scene-load-fill {
+		.scene-load-parts i {
 			transition: none;
+		}
+		.scene-load-parts b.moving i {
+			animation: none;
+			width: 100%;
+			opacity: 0.45;
 		}
 	}
 </style>

@@ -34,7 +34,15 @@ export function spareHair(pass, fine) {
 			'float finalAo = pow(texel.r, intensity);',
 			`float hair1 = tpHair > 0.5 && !isBackgroundDepth(depth) ? clamp(2.0 - 2.0 * sceneTexel.a, 0.0, 1.0) : 0.0;
         if (hair1 > 0.0) sceneTexel.a = 1.0;
-        float finalAo = pow(texel.r, intensity * (1.0 - 0.75 * hair1));`
+        float beside1 = 0.0; // the skin between the thin hairs of a hairline is spared with them: it was dark dots and dashes
+        if (tpHair > 0.5 && hair1 < 1.0 && !isBackgroundDepth(depth)) {
+          vec2 px1 = 1.0 / vec2(textureSize(sceneDiffuse, 0));
+          for (int k = 0; k < 8; k++) {
+            vec2 o1 = k < 4 ? 1.5 * vec2(k < 2 ? 1.0 : 0.0, k < 2 ? 0.0 : 1.0) * (k % 2 == 0 ? 1.0 : -1.0) : 3.0 * vec2(k % 2 == 0 ? 1.0 : -1.0, k < 6 ? 1.0 : -1.0);
+            beside1 = max(beside1, clamp(2.0 - 2.0 * texture2D(sceneDiffuse, vUv + o1 * px1).a, 0.0, 1.0));
+          }
+        }
+        float finalAo = pow(texel.r, intensity * (1.0 - 0.75 * max(hair1, beside1)));`
 		);
 		return m;
 	};

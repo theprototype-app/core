@@ -509,7 +509,7 @@ function isInside(n, root) {
  * @param {import('./contract.js').TpAgentScreenshotOptions} [opts]
  * @param {{uvPicture?: (o: any) => Promise<{url: string, facts: any} | {error: string}>,
  *   referencePicture?: (o: any) => Promise<{url: string, facts: any} | {error: string}>,
- *   references?: {ids: string[], notShown?: {id: string, name: string, why: string}[]}, lastChange?: () => any, cell?: {fov?: number, shared?: any, canvas?: HTMLCanvasElement}}} [deps] 108 V1: view 'uv' is drawn
+ *   references?: {ids: string[], notShown?: {id: string, name: string, why: string}[]}, lastChange?: () => any, cell?: {fov?: number, shared?: any, canvas?: HTMLCanvasElement, flat?: string | null}}} [deps] 108 V1: view 'uv' is drawn
  *   by lookTools.uvPicture, handed in by tpAgent (which already holds it): an import here would split the tool chunk,
  *   since chat attachments load this module without the tools. 110 reference-trace: a reference image's PICTURE comes in
  *   through `deps` only, never through `opts`: tpAgent hands `referencePicture` (screenshot {reference}) and `references`
@@ -952,7 +952,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		frame = null;
 	}
 	// a picture of one colour with things in the frame is a fault (or a wall right before the eye): said, never handed out silently
-	const seen = flat && !deps.cell && group ? sharesInView(group, eye, through) : [];
+	const seen = flat && group ? sharesInView(group, eye, through) : [];
 	const warning = seen.length ? 'the whole picture is one colour although ' + seen[0].name + ' is in the frame: do not take it for what the person sees' : null;
 	// 110 (110-data-eyes-2): words = the frame as rows (the caller sends no picture); compare = what was drawn
 	/** @type {any} */
@@ -996,6 +996,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	if (!(/** @type {any} */ (opts).quiet)) noteAgentView(camera);
 	if (deps.cell) {
 		deps.cell.canvas = out;
+		deps.cell.flat = seen[0]?.name ?? null;
 		return '';
 	}
 	return out.toDataURL('image/png');

@@ -188,7 +188,7 @@
 		<!-- backdrop -->
 		<T.Mesh position={[0, 0, -0.004]}>
 			<T.PlaneGeometry args={[WIDTH + 0.02, panelH + 0.02]} />
-			<T.MeshBasicMaterial color="#11151c" transparent opacity={0.92} side={THREE.DoubleSide} />
+			<T.MeshBasicMaterial color="#11151c" transparent forceSinglePass opacity={0.92} side={THREE.DoubleSide} />
 		</T.Mesh>
 		<!-- the AI header: violet bar, sparkles, title, close -->
 		<T.Mesh position={[0, top - HEADER_H / 2 + 0.004, -0.002]}>
@@ -198,7 +198,7 @@
 		{#if vrIconTexture('sparkles')}
 			<T.Mesh position={[-WIDTH / 2 + 0.012, top - HEADER_H / 2 + 0.004, 0.002]}>
 				<T.PlaneGeometry args={[0.014, 0.014]} />
-				<T.MeshBasicMaterial map={vrIconTexture('sparkles')} color="#c9bcff" transparent depthWrite={false} side={THREE.DoubleSide} />
+				<T.MeshBasicMaterial map={vrIconTexture('sparkles')} color="#c9bcff" transparent forceSinglePass depthWrite={false} side={THREE.DoubleSide} />
 			</T.Mesh>
 		{/if}
 		<Text
@@ -217,7 +217,7 @@
 		{#if vrIconTexture('volume-2')}
 			<T.Mesh position={[WIDTH / 2 - 0.036, top - HEADER_H / 2 + 0.004, 0.002]}>
 				<T.PlaneGeometry args={[0.011, 0.011]} />
-				<T.MeshBasicMaterial map={vrIconTexture('volume-2')} color={$speakReplies ? '#ffffff' : '#7a808a'} transparent depthWrite={false} side={THREE.DoubleSide} />
+				<T.MeshBasicMaterial map={vrIconTexture('volume-2')} color={$speakReplies ? '#ffffff' : '#7a808a'} transparent forceSinglePass depthWrite={false} side={THREE.DoubleSide} />
 			</T.Mesh>
 		{/if}
 		<!-- voice-hf-vr-phones: "Hands-free", the AI window's button; lit while it is on -->
@@ -228,7 +228,7 @@
 		{#if vrIconTexture('audio-lines')}
 			<T.Mesh position={[WIDTH / 2 - 0.06, top - HEADER_H / 2 + 0.004, 0.002]}>
 				<T.PlaneGeometry args={[0.011, 0.011]} />
-				<T.MeshBasicMaterial map={vrIconTexture('audio-lines')} color={hfOn && hfMine ? '#ffffff' : '#7a808a'} transparent depthWrite={false} side={THREE.DoubleSide} />
+				<T.MeshBasicMaterial map={vrIconTexture('audio-lines')} color={hfOn && hfMine ? '#ffffff' : '#7a808a'} transparent forceSinglePass depthWrite={false} side={THREE.DoubleSide} />
 			</T.Mesh>
 		{/if}
 		<T.Mesh name="vrai-close" position={[WIDTH / 2 - 0.012, top - HEADER_H / 2 + 0.004, 0]}>
@@ -260,7 +260,7 @@
 				<!-- your turn: a violet chip on the right -->
 				<T.Mesh position={[WIDTH / 2 - 0.01 - (WIDTH * 0.7) / 2, y, 0.0005]}>
 					<T.PlaneGeometry args={[WIDTH * 0.7, ROW_H - 0.004]} />
-					<T.MeshBasicMaterial color={AI_ACCENT} transparent opacity={0.35} side={THREE.DoubleSide} />
+					<T.MeshBasicMaterial color={AI_ACCENT} transparent forceSinglePass opacity={0.35} side={THREE.DoubleSide} />
 				</T.Mesh>
 				<Text
 					text={rowText(m)}
@@ -373,7 +373,7 @@
 		{#if vrIconTexture('mic')}
 			<T.Mesh position={[WIDTH / 2 - 0.01 - MIC_W / 2 + 0.004, inputY, 0.002]}>
 				<T.PlaneGeometry args={[0.013, 0.013]} />
-				<T.MeshBasicMaterial map={vrIconTexture('mic')} color={$vrSttReady ? '#ffffff' : '#7a808a'} transparent depthWrite={false} side={THREE.DoubleSide} />
+				<T.MeshBasicMaterial map={vrIconTexture('mic')} color={$vrSttReady ? '#ffffff' : '#7a808a'} transparent forceSinglePass depthWrite={false} side={THREE.DoubleSide} />
 			</T.Mesh>
 		{/if}
 	</T.Group>

@@ -32,6 +32,7 @@ import { shapePose } from './shapeBatchCore.js';
 import { applyShadowFlags } from './shadowFlags.js';
 import { sniffModel, MAX_IMPORT_BYTES } from './importShapeCore.js';
 import { aiTool } from '../agent/catalog/index.js';
+import { sentWithin, LATE_NOTE } from '../wire/sendTrack.js';
 
 export { sniffModel };
 
@@ -154,6 +155,8 @@ export async function importShapeTool(args = {}, made = null) {
 	let uuid = null;
 	/** @type {any} */
 	let file = null;
+	/** settles when the model's meshes are on the wire to the other peers @type {Promise<boolean> | null} */
+	let sent = null;
 	try {
 		// a program's model is the scene's own: no Library file, or every try would leave one behind
 		if (!made) file = await (await import('./importFile.js')).fileIntoLibrary(got.bytes, fileName, args.folder ?? 'Imported models');
@@ -166,6 +169,7 @@ export async function importShapeTool(args = {}, made = null) {
 			scale: s.toArray(),
 			stamp: { provenance: { ...provenance, ...(file ? { sha256: file.item.hash } : {}) } },
 			admit: 'load',
+			onSent: (/** @type {Promise<boolean>} */ p) => (sent = p),
 			// a program's model is placed exactly as it was checked and measured
 			...(made ? { noOptimize: true } : {}),
 			onVerdict: (/** @type {any} */ v) => {
@@ -188,6 +192,10 @@ export async function importShapeTool(args = {}, made = null) {
 	}
 	if (ownBatch) endHistoryBatch('Import ' + stem);
 	if (!uuid) return { error: 'the model could not be placed (the file may be damaged or use a glTF extension this app does not read)' + (file ? '; it is in the library as ' + fileName : '') };
+	// "created" is said when the others can have it: the root left at once, the meshes leave after a wait and an export
+	// each. Without this the caller's next edit (a coat, a part moved) overtook them, and while that edit kept this page
+	// busy the others held an empty object. After the undo step is closed: what a person does meanwhile is their own.
+	if ((await sentWithin(sent)) === 'late') warnings.push(LATE_NOTE);
 	/** @type {any} */
 	const root = get(objectsGroup)?.getObjectByProperty?.('uuid', uuid);
 	const parts = root ? partsOf(root) : [];

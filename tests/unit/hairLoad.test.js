@@ -4,13 +4,17 @@ import { REDUCED_LAYER } from '../../src/lib/overloadGuard.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as THREE from 'three';
 vi.mock('$lib/geometries.svelte', () => ({}));
-import { fine } from '../../src/lib/render/view.js';
+/** objects that are soaked @type {Set<any>} */
+const soaking = new Set();
+vi.mock('../../src/lib/weather/wetGate.js', async (real) => ({ ...(await real()), soaked: (o, p) => (soaking.has(o) ? { ...p, gravity: 0.6 } : p) }));
+import { fine, setViewOwner } from '../../src/lib/render/view.js';
 import { editorMode } from '../../src/stores/sceneStore';
 import { scanHair, strandsDebug, strandsHere, strandsNote, lightStops } from '../../src/lib/hair/hairRuntime.js';
 import { growHair, HEADS } from '../../src/lib/hair/hairStrands.js';
 import { deformSpecsOf } from '../../src/lib/vertexDeform.js';
 import { hairOf, HAIR_STYLES } from '../../src/lib/hair/hairCore.js';
 import { isContentRoot } from '../../src/lib/cleanView.js';
+import { errorReportsDebug } from '../../src/lib/errorReports.js';
 import { globalScene, globalRenderer, globalCamera } from '../../src/stores/sceneStore';
 
 const ball = (r = 0.5) => new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), new THREE.MeshStandardMaterial());
@@ -24,6 +28,7 @@ beforeEach(() => {
 	globalScene.set(scene);
 });
 afterEach(() => {
+	setViewOwner(null);
 	scanHair(null);
 	globalScene.set(null);
 	vi.useRealTimers();
@@ -35,6 +40,67 @@ const scan = (times = 1) => {
 		scanHair(root);
 	}
 };
+
+describe('strands that stopped', () => {
+	const cam = new THREE.PerspectiveCamera();
+	const draw = (h) => h.onBeforeRender({ getRenderTarget: () => null, getDrawingBufferSize: (v) => v.set(500, 500) }, scene, cam);
+	/** while the picture is drawn, not while hair grows */
+	const breakIt = (m, h) => {
+		vi.advanceTimersByTime(50); // it moves once a moment, not twice
+		m.updateWorldMatrix = () => {
+			throw new Error('forced');
+		};
+		draw(h);
+		draw(h);
+		delete m.updateWorldMatrix;
+	};
+	const wait = (ms) => {
+		for (let t = 0; t < ms; t += 100) {
+			vi.advanceTimersByTime(100);
+			scan();
+		}
+	};
+	it('grow anew once, after about 2 s, with one report; the second time they stay off', () => {
+		vi.spyOn(console, 'log').mockImplementation(() => {});
+		const m = ball();
+		root.add(m);
+		m.userData.hair = { length: 1, density: 0 };
+		scan();
+		const [first] = hairs(scene);
+		const caught = errorReportsDebug.caught;
+		breakIt(m, first);
+		expect(errorReportsDebug.caught - caught).toBe(1);
+		wait(1500);
+		expect(hairs(scene)).toEqual([first]);
+		wait(1500);
+		const [second, ...more] = hairs(scene);
+		expect(more).toEqual([]);
+		expect(second).toBeTruthy();
+		expect(second).not.toBe(first);
+		draw(second);
+		expect(second.strandsShown).toBe(true);
+		// again
+		breakIt(m, second);
+		wait(6000);
+		expect(hairs(scene)).toEqual([second]);
+		draw(second);
+		expect(second.geometry.instanceCount).toBe(0);
+		expect(errorReportsDebug.caught - caught).toBe(1);
+	});
+	it('a head that got other hair meanwhile is left alone', () => {
+		vi.spyOn(console, 'log').mockImplementation(() => {});
+		const m = ball();
+		root.add(m);
+		m.userData.hair = { length: 1, density: 0 };
+		scan();
+		breakIt(m, hairs(scene)[0]);
+		m.geometry = new THREE.SphereGeometry(0.8, 10, 8);
+		wait(1500);
+		const [other] = hairs(scene);
+		wait(3000);
+		expect(hairs(scene)).toEqual([other]);
+	});
+});
 
 describe('a screen full of hair', () => {
 	it('grows one head a look, and never more than the cap', () => {
@@ -76,6 +142,34 @@ describe('a screen full of hair', () => {
 		const bare = root.children.map((m) => deformSpecsOf(m).find((s) => s.uniforms.hrBare).uniforms.hrBare.value);
 		expect(bare.filter((v) => v === 0).length).toBe(hairs(scene).length);
 		expect(bare.filter((v) => v === 1).length).toBe(8 - hairs(scene).length);
+	});
+	it('a head that waits for its strands wears painted hair until they are drawn, and again at once when it loses them (the Cinematic view too)', () => {
+		const bare = (o) => deformSpecsOf(o).find((s) => s.uniforms.hrBare).uniforms.hrBare.value;
+		const all = Array.from({ length: HEADS.pc + 1 }, () => ball());
+		for (const o of all) {
+			o.userData.hair = { length: 1, density: 0 };
+			root.add(o);
+		}
+		setViewOwner({ draw: () => {}, canvas: null, renderer: null });
+		scan(20);
+		const shown = () => new Set(hairs(scene).filter((x) => x.visible).map((x) => x.userData.coatOf));
+		expect(all.map(bare)).toEqual(all.map((o) => (shown().has(o.uuid) ? 0 : 1)));
+		vi.advanceTimersByTime(20000);
+		scan();
+		expect(all.filter((o) => bare(o) === 1).length).toBe(1);
+		const late = all.find((o) => bare(o) === 1), gone = all.find((o) => bare(o) === 0);
+		root.remove(gone);
+		scan(); // chosen now, not drawn yet
+		expect(bare(late)).toBe(shown().has(late.uuid) ? 0 : 1);
+		vi.advanceTimersByTime(20000);
+		scan(3);
+		expect(bare(late)).toBe(0);
+		root.add(gone);
+		gone.scale.setScalar(3);
+		scan();
+		const lost = all.filter((o) => o !== gone && bare(o) === 1);
+		expect(lost.length).toBe(1);
+		expect(shown().has(lost[0].uuid)).toBe(false);
 	});
 	it('the picture waits for changed lights once, only with hair in view, never in play nor again and again', async () => {
 		const sun = new THREE.DirectionalLight();
@@ -497,6 +591,23 @@ describe('what this screen says about it', () => {
 		expect(strandsNote(root, small.uuid)).toBe(`Strands on ${most} heads at most on this device, this one shows the painted look`);
 		expect(strandsNote(root, all[0].uuid)).toContain(`${most} of ${most + 1} heads`);
 		expect(read()).toMatchObject({ asked: most + 1, most });
+	});
+	it('the one that grows none is told so, and how wet its painted hair is (the Cinematic scalp reads both)', () => {
+		const all = Array.from({ length: HEADS.pc + 1 }, (_, i) => ball(i ? 0.5 : 0.2));
+		for (const o of all) {
+			o.userData.hair = { length: 1, density: 0 };
+			root.add(o);
+		}
+		for (let i = 0; i < 10; i++) {
+			scan();
+			vi.advanceTimersByTime(2000);
+		}
+		const look = (o) => deformSpecsOf(o).find((s) => s.uniforms.hrBare).uniforms;
+		expect(all.map((o) => look(o).hrBare.value)).toEqual([1, ...Array(HEADS.pc).fill(0)]);
+		expect(look(all[0]).hrSoak.value).toBe(0);
+		soaking.add(all[0]);
+		expect(look(all[0]).hrSoak.value).toBe(1);
+		soaking.clear();
 	});
 	it('of heads as big the longer hair grows, also when the short one was there first', () => {
 		const short = Array.from({ length: HEADS.pc }, () => ball());

@@ -37,7 +37,7 @@ const raycaster = new THREE.Raycaster();
 
 /** YOUR body's pose — AvatarRig's `preview` object, mutated in place (never re-set: a store write per
  * frame would re-render the component 60 times a second) */
-const body = { position: [0, 1000, 0], yaw: 0, feet: /** @type {number | null} */ (null), alpha: 1, snap: true };
+const body = { position: [0, 1000, 0], yaw: 0, feet: /** @type {number | null} */ (null), alpha: 1, snap: true, seenFrom: /** @type {number[] | null} */ (null) };
 
 /** @type {{zoom: number | null, zoomFor: string, pull: number | null, ahead: number, camY: number | null, at: number, planeZ: number | null, lastEye: number[] | null, lastYaw: number, hits: number, last: any}} */
 const st = { zoom: null, zoomFor: '', pull: null, ahead: 0, camY: null, at: 0, planeZ: null, lastEye: null, lastYaw: 0, hits: 0, last: null };
@@ -54,6 +54,7 @@ function reset() {
 	body.position = [0, 1000, 0];
 	body.feet = null;
 	body.alpha = 1;
+	body.seenFrom = null;
 }
 
 /** the zoom in force; a changed authored distance (or another camera) starts from it again @param {any} v */
@@ -187,6 +188,8 @@ function apply(camera, v, glide = null) {
 	body.yaw = yaw;
 	body.feet = feetNow;
 	body.alpha = viewDist >= FADE_AT ? 1 : Math.max(0, (viewDist - FADE_AT / 2) / (FADE_AT / 2));
+	// where this view draws from: outside the draw the play camera is back at the eye
+	body.seenFrom = [_pos.x, _pos.y, _pos.z];
 	st.lastEye = [_eye.x, _eye.y, _eye.z];
 	st.lastYaw = yaw;
 

@@ -37,6 +37,7 @@ import { RENAMES_MAX, TASK_MAX } from '../agentChatCore.js';
 import { beginHistoryBatch, endHistoryBatch, undoStack, writerTurn, writersNow, ASSISTANT_WRITER, otherWriterWords } from '$lib/history';
 import { changesSince as changesSinceCore } from '$lib/historyWords.js'; // 107b H1 (pure)
 import { peerEditLog } from '$lib/peerFacts.js';
+import { loadView } from '../play/loadHold.js';
 import { peers, userdata, waitingForApproval, toastStore, dismissToastById, loading, loadingcount, agentMayAnswer } from '../../stores/appStore.js';
 import { sceneLoad } from '$lib/sceneLoader.js';
 import { globalRenderer, objectsGroup, lockedObjects } from '../../stores/sceneStore.js';
@@ -599,6 +600,7 @@ export function createTpAgent(extra = {}) {
 		agents: () => callerAges(),
 		scriptErrors: () => Object.entries(/** @type {Record<string, string>} */ (get(scriptErrors))).slice(0, 20).map(([node, message]) => ({ node: node.slice(0, 64), message: String(message).slice(0, 200) })),
 		hostAway: () => hostAwayState(),
+		loadingLine: () => get(loadView), // the same line a person reads while a scene loads
 		// 1.2: a scene still arriving — the join snapshot (the uuids the sender announced and we lack) or a
 		// scene load in progress (a travel, a follow)
 		loading: () => {

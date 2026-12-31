@@ -113,7 +113,9 @@
 	let GizmoOrientChip: any = $state(null);
 	$effect(() => {
 		if (GizmoOrientChip || !$gizmoSelection?.length) return;
-		Promise.all([import('./menu/GizmoOrientChip.svelte'), warmOrientation()]).then(([m]) => (GizmoOrientChip = m.default));
+		Promise.all([import('./menu/GizmoOrientChip.svelte'), warmOrientation()])
+			.then(([m]) => (GizmoOrientChip = m.default))
+			.catch(() => {}); // not loaded (no network): the next selection asks again
 	});
 	import NotesDrawer from './menu/NotesDrawer.svelte';
 	import LayoutsMenu from './menu/LayoutsMenu.svelte'; // 37 R14
@@ -137,6 +139,7 @@
 	import PhoneDockHost from './phone/PhoneDockHost.svelte'
 	import FocusModeExit from './menu/FocusModeExit.svelte'
 	import ViewportPip from './menu/ViewportPip.svelte' // 43 K5
+	import SceneLoadBar from './menu/SceneLoadBar.svelte' // the loading line (outside #editor-chrome: Play shows it too)
 	import PrepareCard from './menu/PrepareCard.svelte' // 114: an agent's prepared Settings change (flag ai-prepare-card)
 	import LibraryQuestion from './menu/LibraryQuestion.svelte' // plan 116: an AI app asks to search the community library
 	import { phoneShell } from '$lib/ui/phoneShell.js'
@@ -149,6 +152,7 @@
 <FocusModeExit />
 <!-- 43 K5: the 3D view as a picture-in-picture while a docked window fills the whole window -->
 <ViewportPip />
+<SceneLoadBar />
 {#if MenuModals}<MenuModals part="outside" />{/if}
 <MeshJobsCard />
 

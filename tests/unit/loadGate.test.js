@@ -20,11 +20,11 @@ vi.mock('../../src/lib/hdri/skyEnv.js', async () => ({
 	hdriStatus: (await import('svelte/store')).writable({ state: 'ready' })
 }));
 vi.mock('../../src/lib/audioEngine', () => ({ setLoadQuiet: () => {} }));
-vi.mock('../../src/lib/render/view.js', () => ({ frameCount: () => (source.pictures += 1) }));
+vi.mock('../../src/lib/render/view.js', () => ({ frameCount: () => (source.draws ? ++source.pictures : 0) }));
 vi.mock('../../src/lib/playSpawn', () => ({ currentSpawn: () => null }));
 vi.mock('../../src/lib/placeholders', () => ({ placeholderBoxOf: () => [0, 0, 0, 1, 1, 1] }));
 /** `stubs`: the pieces still standing as placeholders, each with its file's load and whether its fill is at work */
-const source = vi.hoisted(() => ({ broken: true, reads: 0, pictures: 0, stubs: /** @type {any[]} */ ([]) }));
+const source = vi.hoisted(() => ({ broken: true, reads: 0, draws: false, pictures: 0, stubs: /** @type {any[]} */ ([]) }));
 vi.mock('../../src/lib/packRefs', () => ({
 	stubLoadInfo: (/** @type {any} */ stub) => stub.info ?? null,
 	placeholderStubObjects: () => {
@@ -58,6 +58,7 @@ beforeEach(() => {
 	source.broken = true;
 	source.reads = 0;
 	source.stubs = [];
+	source.draws = false;
 	screen = { hidden: false };
 	vi.stubGlobal('window', globalThis);
 	vi.stubGlobal('document', { getElementById: (/** @type {string} */ id) => (id === 'tp-load' ? screen : null) });
@@ -173,11 +174,13 @@ describe('a piece whose file gave up, and is asked for again by a scene change',
 
 	it('held, the scene load over: the screen ends with its name, not as if all stood', async () => {
 		source.broken = false;
+		source.draws = true;
 		const { hold, gate, sceneLoad, seen } = await page();
 		hold.holdLoad();
 		sceneLoad.set(JOB);
 		gate.startLoadGate({ hold: true });
 		source.stubs = [again()];
+		await run(100);
 		sceneLoad.set(null);
 		await run(2000);
 		expect(seen.view.step).toBe('done');
@@ -188,6 +191,7 @@ describe('a piece whose file gave up, and is asked for again by a scene change',
 
 	it('it leaves the list when it does arrive', async () => {
 		source.broken = false;
+		source.draws = true;
 		const { hold, gate, sceneLoad, seen } = await page();
 		hold.holdLoad();
 		sceneLoad.set({ ...JOB, phase: 'objects' });
@@ -204,6 +208,7 @@ describe('a piece whose file gave up, and is asked for again by a scene change',
 
 	it('the editor line and a guest line name it too, then go by themselves', async () => {
 		source.broken = false;
+		source.draws = true;
 		const { gate, sceneLoad, seen } = await page();
 		const { loading, loadingcount } = /** @type {any} */ (await import('../../src/stores/appStore'));
 		gate.startLoadGate();
@@ -227,12 +232,14 @@ describe('a piece whose file gave up, and is asked for again by a scene change',
 
 	it('held, a near piece still on its way with no verdict: the wait goes on, Start anyway comes, its verdict ends it', async () => {
 		source.broken = false;
+		source.draws = true;
 		const { hold, gate, sceneLoad, seen } = await page();
 		hold.holdLoad();
 		sceneLoad.set(JOB);
 		gate.startLoadGate({ hold: true });
 		// an ordinary retry (the server was busy): an error from before, but it has not given up
 		source.stubs = [piece('Harbour duck', { phase: 'fetching', attempt: 1, error: { status: 503, reason: 'server unavailable', retryable: true } })];
+		await run(100);
 		sceneLoad.set(null);
 		await run(5000);
 		expect(seen.view.step).not.toBe('done');
@@ -246,11 +253,13 @@ describe('a piece whose file gave up, and is asked for again by a scene change',
 
 	it('held, a placeholder nothing works on any more never holds the screen', async () => {
 		source.broken = false;
+		source.draws = true;
 		const { hold, gate, sceneLoad, seen } = await page();
 		hold.holdLoad();
 		sceneLoad.set(JOB);
 		gate.startLoadGate({ hold: true });
 		source.stubs = [piece('Lost', null, false)];
+		await run(100);
 		sceneLoad.set(null);
 		await run(2000);
 		expect(seen.view.step).toBe('done');

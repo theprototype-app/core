@@ -1,0 +1,2 @@
+- **Changed:** soaked long hair hangs in heavy, uneven clumps, each with one soft ribbon of shine in the hair's own colour, many of them down to the tips (computer).
+- **Changed:** dry hair: a calmer hairline without lone black dots, and fewer light specks at the nape (computer).

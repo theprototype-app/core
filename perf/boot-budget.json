@@ -4,8 +4,8 @@
 	"pages": {
 		"play": {
 			"html": "play.html",
-			"maxJsGzBytes": 1748992,
-			"maxStartLazyGzBytes": 36864,
+			"maxJsGzBytes": 1722880,
+			"maxStartLazyGzBytes": 37888,
 			"maxCssGzBytes": 35840,
 			"maxFirstFrameMs": 20000
 		},
@@ -451,6 +451,49 @@
 			"play": "2.10.0 so far 1707.0 KB -> 1705.0 KB (-2.0) -> line 1725 -> 1708 KB",
 			"editor": "2456.2 KB -> 2454.4 KB (-1.8), line 2561 KB unchanged",
 			"note": "the fast ray test for rigged models loads with the first rigged model. Before it, the unused threlte Environment and TransformControls had left the start (play -16.0 KB). The play line is what we have + 3 KB, so new boot code shows up at once"
+		},
+		{
+			"date": "2026-12-29",
+			"lane": "lights-1483-2 (#1483)",
+			"play": "1708.6 KB measured, +0.8 KB over the base (1707.8 -> 1708.6), +0.6 KB over the line -> line 1710.0 KB (was 1708.0)",
+			"note": "2.10.1 repairs: deleting a light or switching its shadow no longer stops the picture (prepare at once + light order cure) puts 0.6 KB on the play boot path; small repairs in 2.10.1 may raise the line to at most 1712 KB, and 2.11.0 lowers it again after the start diet."
+		},
+		{
+			"date": "2026-12-29",
+			"lane": "restore-keeps-room (2.10.2)",
+			"play": "1710.2 KB measured, +0.3 KB over the base (1750930 -> 1751220 bytes), +0.2 KB over the line, inside the 2.10.2 line of 1714.0 KB (set once by #1544)",
+			"note": "a restore in a session no longer rolls models and keys back: the restore keeps what the session holds (models, animation keys, multi-material meshes) and the page's first write leaves an own version kept aside alone. The checks sit in the restore and save path of every page; the message and its compare load on demand."
+		},
+		{
+			"date": "2026-12-29",
+			"lane": "loading-screen",
+			"play": "1710.6 KB measured, +0.7 KB over the base (1709.9 -> 1710.6; 1711.7 before the markup left the script) inside the 2.10.2 line of 1714.0 KB (set once by #1544)",
+			"note": "the loading screen: only the hold (no sound, no HUD, no game logic until the start) and the scene file's byte count are on the play boot path; what counts and draws the screen is its own part (one file, 3.5 KB raw) and the markup + CSS are in the page itself ONLY: the page build writes them (play/loadShell.js), the script carries no copy (-1.1 KB).",
+			"startLazy": "play start-lazy 36.2 KB measured (33.6 before): the screen must be there before the first frame -> line 37.0 KB (37888 B, was 36.0 KB), raised once for 2.10.2; card CARD-2110-play-start-lazy (vrSleeve.js 4.8 KB + effectsBurst.js 2.3 KB on first use = back to about 31 KB)"
+		},
+		{
+			"date": "2026-12-29",
+			"lane": "2.10.2 repairs (#1544)",
+			"play": "line 1710.0 KB -> 1714.0 KB (1755136 B), raised ONCE for 2.10.2",
+			"note": "room for the 2.10.2 repairs and the loading screen the owner asked for: VR/AR and bake messages from the Cinematic view (readers), the play loading screen, the restore choice card, all pictures without drafts, the first Cinematic picture (ssr-black), the Cinematic start that never ends (cinematic hang). About 3 KB = 0.2 percent of the play page. The last size PR before the 2.10.2 cut sets the line back down to the CI number of the merged head + 0.5 KB"
+		},
+		{
+			"date": "2026-12-29",
+			"lane": "2.10.2 cut",
+			"play": "line 1714.0 KB -> 1713.0 KB (1754112 B): set back down to the measured release head + 0.5 KB after the last 2.10.2 merge (#1560)",
+			"note": "the room raised once by #1544 is handed back, so 2.11.0 starts from what 2.10.2 really uses"
+		},
+		{
+			"date": "2026-12-29",
+			"lane": "claude:2 (QLAB1160)",
+			"play": "1668.5 KB measured by the CI build job on 155e53b01 (release/2.11.0 after #1522 + #1535) -> line 1708.0 -> 1673.5 KB (+5 KB)",
+			"note": "2.11.0 after the start diet (#1522): the line follows the measure + 5 KB so new boot code cannot slip in unseen; the eagle takes about 3.8 KB of the 5. At the 2.10.1 -> 2.11.0 merge it is measured again on the merged head and set once more to measured + 5."
+		},
+		{
+			"date": "2026-12-31",
+			"lane": "2.10.2 into 2.11.0",
+			"play": "1677.3 KB measured on the merged head (Node 24) -> line 1682.5 KB (1722880 B, +5 KB), was 1673.5 on 2.11.0 and 1713.0 on 2.10.2",
+			"note": "the line of 2.11.0 follows the measure + 5 KB (QLAB1160): the 2.10.2 repairs and the loading screen came in, the start diet stays. The start-lazy line is the 37.0 KB of 2.10.2, because the loading screen must be there before the first frame."
 		}
 	],
 	"throttle": {

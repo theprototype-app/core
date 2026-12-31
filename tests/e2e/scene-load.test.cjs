@@ -190,7 +190,7 @@ h.run(async () => {
 	let probe = await disarm(page);
 	const pieces = one.last?.top ?? 0;
 	h.check(pieces > 150, '1.1 (premise) the castle is a big scene (' + pieces + ' top-level objects)');
-	h.check(one.bars.some((t) => /^Loading .+ \d+ \/ \d+ objects/.test(t)), '1.2 the load bar says what loads and how far it is ("' + (one.bars.find((t) => /objects/.test(t)) ?? one.bars[0] ?? 'never shown') + '")');
+	h.check(one.bars.some((t) => /^Loading objects \d+ of \d+/.test(t)), '1.2 the loading line says what loads and how far it is ("' + (one.bars.find((t) => /objects/.test(t)) ?? one.bars[0] ?? 'never shown') + '")');
 	// 36 F20/F21: the job exists from the CLICK — its first samples are the download ('fetching',
 	// nothing to count yet); the count starts once the file is in
 	// (and the unzip right after it reads 'preparing' with no total yet — count from the first

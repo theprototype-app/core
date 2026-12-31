@@ -24,7 +24,8 @@ import { currentGameId } from './gameSettings';
 import { sceneLevelsTable } from './gameLevels/runtime.js';
 import { gameState } from './gameState';
 import { APP_VERSION } from './version.js';
-import { globalRenderer, globalScene, globalCamera } from '../stores/sceneStore';
+import { globalRenderer, globalScene, globalCamera, objectsGroup } from '../stores/sceneStore';
+import { mainContextReleased } from './render/view.js'; // a leaf
 
 /** a thumbnail is at most this wide (px) and this many characters of data URL */
 export const THUMB_W = 160;
@@ -118,13 +119,13 @@ export function firstEmptySlot() {
 	return listSlots().find((s) => s.empty)?.n ?? null;
 }
 
-/** a small picture of the game right now (null in VR / with no renderer) */
+/** a small picture of the game right now ('' in VR, with no renderer, or while the Cinematic view is on: `lateThumb`) */
 export function captureSlotThumb() {
 	try {
 		const r = /** @type {any} */ (get(globalRenderer));
 		const scene = get(globalScene);
 		const cam = get(globalCamera);
-		if (!r || !scene || !cam || r.xr?.isPresenting || typeof document === 'undefined') return '';
+		if (!r || !scene || !cam || r.xr?.isPresenting || typeof document === 'undefined' || mainContextReleased()) return '';
 		r.render(scene, cam);
 		const src = r.domElement;
 		const scale = Math.min(1, THUMB_W / (src.width || THUMB_W));
@@ -138,6 +139,28 @@ export function captureSlotThumb() {
 		return url.length <= THUMB_MAX ? url : '';
 	} catch {
 		return '';
+	}
+}
+
+/**
+ * The Cinematic view's picture takes a moment and a save never waits for it: slot `key` was written as `json`, and gets its
+ * picture when it is there, unless something newer was written or another level opened
+ * meanwhile. @param {string} key @param {string} json @param {any} full @param {any[]} objects what was in the scene when it was saved
+ */
+async function lateThumb(key, json, full, objects) {
+	const newest = () => safeStorage.getItem(key) === json;
+	const still = () => {
+		const now = get(objectsGroup)?.children ?? [];
+		return newest() && (now.length ? now.some((/** @type {any} */ o) => objects.includes(o)) : !objects.length); // a module's game may have none
+	};
+	try {
+		const { viewPicture } = await import('./render/cover.js');
+		const url = (await viewPicture({ maxW: THUMB_W, still }))?.toDataURL('image/jpeg', 0.55) ?? '';
+		if (!url || url.length > THUMB_MAX || !newest()) return;
+		const enc = encodeSave({ ...full, slot: { ...full.slot, thumb: url } });
+		if (enc.ok) safeStorage.setItem(key, enc.json);
+	} catch (error) {
+		console.log('save slots: no picture:', error);
 	}
 }
 
@@ -159,11 +182,14 @@ export async function writeSlot(n, opts = {}) {
 async function writeSlotNow(n, opts) {
 	const slot = clampSlot(n);
 	const game = slotGameId();
+	const objects = [...(get(objectsGroup)?.children ?? [])];
 	const cp = await import('./gameLevels/checkpoints.js');
 	const record = opts.record ?? (await cp.buildSave());
 	const before = readJson(slotKey(slot, game));
 	const prevMeta = before?.slot && typeof before.slot === 'object' ? before.slot : {};
-	const thumb = opts.thumb ?? (opts.auto && prevMeta.thumb ? prevMeta.thumb : captureSlotThumb());
+	const keeps = opts.thumb !== undefined || (opts.auto && prevMeta.thumb);
+	const late = !keeps && mainContextReleased();
+	const thumb = opts.thumb ?? (keeps || late ? prevMeta.thumb : captureSlotThumb());
 	const full = {
 		...record,
 		slot: {
@@ -188,6 +214,7 @@ async function writeSlotNow(n, opts) {
 	// the old single save moves into slot 1 by this write: only now is it safe to remove
 	if (slot === 1) safeStorage.removeItem(saveKey(game));
 	debug.writes.push(slot);
+	if (late && enc.ok) void lateThumb(slotKey(slot, game), enc.json, full, objects);
 	return { ok: true };
 }
 

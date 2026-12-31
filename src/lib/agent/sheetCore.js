@@ -183,6 +183,14 @@ export function changedShare(a, b) {
 	return n ? Math.round((moved / n) * 1000) / 10 : 0;
 }
 
+/** a sheet's warning, the one a single picture has: pictures of one colour with something in the frame
+ * @param {{ label: string, seen: string }[]} flat the ones that are @param {number} of how many there are @param {boolean} [blind] never says what is in them @returns {string | null} */
+export function flatWarning(flat, of, blind = false) {
+	if (!flat.length) return null;
+	const which = flat.length === of ? 'every picture is one colour' : flat.length + ' of ' + of + ' pictures are one colour (' + flat.map((f) => f.label).join('; ') + ')';
+	return which + ' although ' + (blind ? 'something' : flat[0].seen) + ' is in the frame: do not take it for what the person sees';
+}
+
 /** what a strip's answer says about its movement and its timing @param {number[]} changed @param {number[]} times seconds @param {{seconds: number, frames: number}} asked */
 export function stripNotes(changed, times, asked) {
 	const notes = [];

@@ -128,7 +128,7 @@ describe.each(Object.entries(BUILDS))('creature clips on a %s back', (_, joints)
 		let mixed = 0;
 		for (let i = 0; i < 600; i++) {
 			const o = stepGraph(g, run, { speed: (b.sprintSpeed * i) / 599, sit: false }, i / 60, Object.keys(dur), dur);
-			const ph = Object.keys(o.times).map((c) => ((o.times[c] / dur[c]) * (c === 'Walk' ? STYLE.walkSteps : 1)) % 1);
+			const ph = Object.keys(o.times).filter((c) => c !== 'Idle').map((c) => ((o.times[c] / dur[c]) * (c === 'Walk' ? STYLE.walkSteps : 1)) % 1);
 			if (ph.length < 2) continue;
 			mixed++;
 			const e = Math.abs(ph[0] - ph[1]);

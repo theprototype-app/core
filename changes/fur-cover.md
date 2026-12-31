@@ -1,0 +1,1 @@
+- **Fixed:** Bare skin no longer glints through short fur close up. The lowest layer of a coat's undercoat now has no holes, in the Normal and in the Cinematic view.

@@ -6,6 +6,184 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 2.10.2: A loading screen for play links, and a Cinematic view that starts or says why not
+
+- **Added:** play links show a loading screen from the first moment: the scene's name, one bar and one plain line in real numbers ("Downloading 12 of 43 MB", "Loading objects 34 of 120", "Getting the picture ready"). The game starts when the ground and everything near the start stand, and far things may arrive later. After 20 seconds there is a Start anyway button, and objects that did not load are named. The game's HUD, sounds and timers stay quiet until the start.
+- **Changed:** the editor's load bar is now one slim line at the top with the same numbers. Guests see it while the host's objects arrive, and it stays visible in Play started before everything is there.
+- **Added:** a connected AI reads the same loading line: `status` carries `loadingLine` and `notLoaded`.
+
+### Cinematic and the view
+
+- **Fixed: pictures are no longer empty while the Cinematic view is on.** Saved scenes, save slots, checkpoints, scene files, film shots, exports, gallery and cloud covers, the picture through a camera object, Screenshot in the viewport menu and the view you attach in the AI chat were blank then, without a word. Covers of exports and of the cloud also leave out the editor grid and other people now, as saved scenes do, and rain, 2D sprites, splats and dust stay in every cover.
+- **Fixed:** The Cinematic view no longer stays at "entering" when the graphics card does not answer. After 30 seconds without any answer it gives up with one message and the standard view comes back. You can also switch it off while it starts: press Preview again, pick Off in its menu or press Shift+Z. Water and subdivided objects look right again after such a start.
+- **Fixed:** The Cinematic view no longer stays black while saying it is on. It waits for a real picture, however slow the first one is, and goes back to the standard view with a plain reason if none comes.
+- **Fixed:** A recording or export no longer waits for ever when the view draws nothing: it stops and says so. A page whose graphics context is lost right after the start gets its second chance too.
+- **Fixed: entering VR or AR from the Cinematic view.** The view is turned off first, then the session starts. If that takes too long, the app asks you to press again. Bake to texture says that it needs the standard view.
+- **Fixed: Play in the Cinematic view keeps your camera.** A scene played from behind, from the side or from above showed the first person view, without your own figure, while Cinematic was on. A camera shake shows there now too.
+
+- **Fixed: Cinematic keeps the quality you picked when it starts.** The first time you turned it on, the view could drop a step (High became Standard) on a fast computer too, and stay there, because it counted the slow pictures of its own start. It now waits for the first finished picture before it judges the speed. A computer that stays slow is still lowered a step.
+- **Fixed: on a Mac in Chrome, switching the Cinematic view on again after switching it off no longer hangs.** It used to wait up to 20 seconds, or until it gave up; it now comes on within a few seconds.
+
+### Hair and fur
+
+- **Fixed: more people with long hair than your screen grows hair on** (six on a computer, two on a phone): in the Cinematic view the others were bald. They now wear painted hair in their own colour, dry and in the rain, as in the normal view.
+- **Fixed:** Bare skin no longer glints through short fur close up. The lowest layer of a coat's undercoat now has no holes, in the Normal and in the Cinematic view.
+- **Improved:** Short fur, as on a face, shows its hairs from a step away, where it used to blur into a smooth surface. In the Normal and in the Cinematic view, as bright as before.
+- **Fixed:** Fur in the Cinematic view is lit more evenly. Short fur that lies toward the sun was nearly black there, as above a cat's eye and on its ears, and a pale film lay over some coats.
+- **Fixed: long hair that stopped comes back by itself.** When drawing the hair of a head failed once, that head stayed bald until a reload. Now its hair grows anew after about two seconds.
+
+### Files
+
+- **Fixed: a very large scene opens again when its shapes hold a "minus zero".** Before, one such number, which is common in rounded normals and rotations, was enough to refuse the file as too big for this browser.
+
+- **Fixed: a scene you have only just opened survives a reload.** It is saved for recovery about two seconds after it has loaded. Before, a reload in the first half minute brought back nothing.
+
+### Working together
+
+- **Fixed: a guest on a play link that joins a session starts as soon as the host's objects are here.** Before, one press of Play could wait up to a minute although everything had arrived.
+- **Fixed:** after a reload inside a shared session, choosing Restore no longer takes an imported model, its animation keys or a multi-material object back to your last draft while the others keep the newer version. What the session holds stays, what only your draft holds comes back for everybody. If a model in your draft differs from the shared one, a message says the shared version was kept and your draft stays available as the earlier copy. That copy is no longer replaced by the next automatic save: it stays for 7 days, until you restore it outside the session or pass it over in the restore question. If that copy cannot be written because the earlier copy already holds other work, the message says your own version is not saved and offers one button, Keep mine as the earlier copy; if the browser cannot write it, the message says so and offers Try again.
+- **Fixed: your own name no longer hangs over your own character** when you play from behind, from the side or from above. It was drawn there turned away from you, so you read it mirrored or as a thin line. Everyone else still sees your name as before.
+- **Fixed: a photo as your face now looks at you in those views** instead of turning to the side.
+
+### Known limits
+
+- On a Mac in Chrome, switching the Cinematic view on again can take up to about 5 seconds.
+- Someone who joins in the short moment after an assistant builds something can miss a change made in that same moment, and a model of more than 400 parts made then does not reach them.
+- Curly hair seen from very close costs a phone about 2.4 ms more per picture than in 2.9.1 (about 53 instead of 58 pictures a second on an Honor foldable).
+
+## 2.10.1: Cinematic without a crash
+
+- **Fixed:** In Cinematic, picking a sky or opening a scene with a sky no longer ends in "This page did not load". Adding an effect such as Bloom no longer stops the picture, and two skies picked quickly both count. For a new sky the view starts again once.
+
+### Cinematic and the view
+
+- **Fixed:** In Cinematic, changing the light in a scene with a sky picture no longer turns the scene dark.
+- **A scene that starts slowly keeps its full Cinematic quality.** Before, some were stepped down to a lower quality although the computer was fast enough.
+- **Fixed:** with the Cinematic view on, the AI's first picture of a new head shows its long hair and its hand-painted colours.
+- **Deleting a light and switching its shadow no longer stop the picture:** in a scene with hair or fur, deleting a light froze the view for about a second and switching on its shadow for up to four and a half. The view now goes on while the new shaders are made beside it: a deleted light goes dark at once, a shadow appears or goes a moment later. Undoing the delete brings the light back the same way. When it takes longer than a second, a small "Preparing light" line stands under the Preview button until the picture has the change.
+- **Fixed:** The first time something gets wet the picture no longer stands still for up to a second.
+
+### Hair
+
+- **Changed:** dry bob and long hair: a softer shine from behind, a soft hairline, narrower locks and no dark slits on the crown (computer).
+- **Changed:** long hair in Cinematic comes in softly at the start instead of jumping from coarse to fine.
+- **Fixed:** first rain on coloured curly hair no longer turns dark for a moment.
+
+### Working together
+
+- **What an assistant builds reaches everyone before its next step.** A connected assistant that built an object with a program, or imported a model, and changed it right away (a coat, a moved part) could leave the others with an empty object for a while: the change went out before the shape did. The answer "built" now comes when the shape is on its way to everyone.
+- **A guest gets what others were just making.** Someone who joined while another person or their assistant was still adding a model could keep an empty object, or miss it, until the next reload. Now it arrives as soon as they are linked to each other. What that person deleted in the same moment is gone for the guest too.
+- **Two players who press Play at the same moment get one game.** Before, the second page could take the run over a little later: the ball stood still, or a run that was stopped came back by itself.
+- **Fixed:** in a shared game the ball no longer stands still when another player's page runs the physics. An object somebody is editing during a run now starts to move once they let go of it.
+- **A short network drop is no longer taken for a new version.** A style file lost on the way is now asked for a second time, as a code file already was, so the part of the app you just opened still shows. The card "A new version is ready" no longer appears, and the page no longer reloads by itself, only because the network is off.
+- **Fixed:** with shadows on Soft or Far, a light that was duplicated, saved in a prefab with other objects, or brought back by Restore lost its own shadow softness. It now keeps its own, and changing Softness while Soft or Far is on is no longer lost either. A light already saved with the wrong softness stays as it is: set Softness again.
+
+### Play, animation and saving
+
+- **W A S D walks right away**: a button on a game's screen no longer has to be pressed first. The arrows, Tab and Enter still drive the buttons until you walk; screens marked as a menu keep the player still, as before. A game whose start screen is not marked as a menu can now be walked behind: set its input to menu.
+- **Fixed:** a character with Animation states no longer gets stuck around midnight UTC. A setting made just before 00:00 UTC blocked every later one, so a bird told to fly could not be told to land; a clip that plays once, a fade between two clips and a blend by speed now go on through midnight too.
+- A four-legged animal that has sat down, stood up or howled goes on from the beginning of its sitting or idle movement. Before, it went on from a random point of it, so a paw could lift or slide at once. Animals whose movements were made earlier get this when the movements are made again.
+- The speed you give a movement in the Animation window now also counts for movements that play once inside the Animation states, and for the moment such a movement is over.
+- **Fixed:** a lamp or glowing material driven by a light node (Light Switch, Light Intensity, Light Flicker, Light Colour Cycle) is saved with the brightness and colour you gave it, also when the save takes many frames.
+- **Fixed:** a floor laid level with the ground now sounds like that floor, not like stone, when something lands on it. On Impact names it too.
+
+### Known limits
+
+- With Cinematic on, screenshots can come out empty, and VR may not start: turn Cinematic off first.
+- With Cinematic on, a scene played from behind, from the side or from above shows the first person view; turn Cinematic off for it.
+- Someone who joins in the short moment after an assistant builds something can miss a change made in that same moment, and a model of more than 400 parts made then does not reach them.
+- Curly hair seen from very close costs a phone about 2.4 ms more per picture than in 2.9.1 (about 53 instead of 58 pictures a second on an Honor foldable).
+
+## 2.10.0: Bones, movements and hair colours
+
+### Bones and movements
+
+- **Add skeleton: make a still animal move, on the phone too.** Open the object menu of a four-legged model without bones, then Edit & add › Add skeleton. The app guesses the joints and marks in orange the ones it is not sure of; you drag those to the right place, with a magnifier under your finger. Then look at the bones, try a walk or a sprint, and press Keep. One undo takes all of it back.
+- **A connected AI can ask where the joints are** (`edit_shape` bones with `guess: true`): it gets the points and which are unsure, and nothing changes until it makes the bones.
+- **Fixed:** undoing one step that had added both bones and movements could leave the Animation states behind on your own screen.
+- **Animations window.** Every movement a figure can do in one place: its own clips, the ones made for its body (four legs), the Motion pack, the avatar motions, clips of other figures and clip files. Each is shown moving on your own figure. Find one by name, use it, and everyone in the session sees it. One undo takes it back. Open it from Inspector ▸ Character ▸ Animations or the object menu.
+- The movements are a low row under the figure, with the scene in sight, also on a phone. One press uses a movement, one undo gives back what played before. The 87 movements of the Motion pack show as moving pictures from one small file (about 100 KB), so looking through them no longer loads 6 MB. Prefer a big page that shows a movement large first? View ▸ Place ▸ Big page. What a press does is a switch there too.
+- A clip that was made for another skeleton says so in the list, with the reason, instead of being tried and looking broken.
+- **Connected AI:** `animate_parts` with action `list` tells which movements fit a figure and how to use each. `creature` takes `clip` to make just one.
+- The Animations window replaces the Apply clip dialog and the Make four-legged clips menu. "Moves like" (its body, wolf or dog, cat) and "Use all" are in the window.
+- Two movements put on a figure right after each other: the second person sees the last one play, not the first in the list.
+- A movement that was used before is played again instead of being added a second time.
+- **Bones for a model you built bend better.** A head stays hard when it turns up or opens its mouth: eyes, teeth and cheeks stay where they belong. Elbows, wrists, knees and hocks keep their volume when they bend, and the skin tears far less. It works on four-legged animals and other bodies skinned as one piece, and a downloaded model takes the movement along.
+- **Four-leg bones** now work with ears that point to the side and legs that stand out to the side. A model that cannot walk is refused with a plain reason.
+- **Legs bend at the joint and stay straight in between.** Forearms and shins of a model you gave bones no longer bow like a hose, and wrists and knees keep their thickness. A model with very few points in its legs gets some at elbow, wrist, knee and hock when it gets its bones, so no hole opens there; undo takes them away again.
+- **Scales and fur cards lie on a bent joint.** A loose piece of a model you gave bones follows all the skin it covers, not one point of it, so scales no longer stand up like spikes in a bent elbow or knee.
+- **Scales and fur cards keep their shape at a bent joint.** Beside a knee or elbow they are no longer pressed into thin strips.
+- **A cut mouth stays dark between closed lips.** The red inside no longer shows from the front, and it no longer disappears when the animal lifts its head. Close up, the eyes and whiskers of an animal that lifts its head no longer vanish either. A mouth that was cut before keeps its red strip until it is cut again from the closed model.
+- **A behaviour's own event starts an animation**: `this.emit('open')` wired into a Play Animation node plays it. Before, only sound nodes heard such an event, and nothing said so. The same goes for every node that waits for its trigger to go up, such as Impulse and Set Expression.
+
+### Hair
+
+- **Colour hair by hand.** In Properties, under Hair colour, press Colour by hand: a brush colours the hair you stroke, on both sides of the head at once. Choose one colour, or two or three from root to tip, and whether a stroke takes only that place, the whole hair, the roots or the tips. Take off brings the hair's own colour back.
+- **Colour a part by name:** all of it, roots, tips, inside, left, right or front.
+- The colours are saved with the hair, everyone in the session sees a stroke while you draw it, one undo takes it back, and they stay when you change the haircut. A connected AI can colour parts too.
+- **Colour looks for hair.** In Properties, under Hair colour, press Colour looks: eight ready colours, Honey balayage, Copper melt, Rose gold, Pink dip, Mermaid, Sunset, Galaxy and Black cherry, each with a small moving picture that turns gently from the face to both sides. One tap puts a look on the head in place of the colours it had, one undo takes it off, and a brush can go on from there. A connected AI can use a look by its name too.
+- **Dark hair looks cleaner.** Thin hairs at the hairline of dark hair no longer show as light threads, and the shine on black hair in Cinematic is softer. Colours by hand have a new part, Grown-out roots, and each lock takes one colour, so two colours meet in a clean line.
+- **Curls spring a little**: when a head stops, or you give hair more curl, its free curls pull up, swing past a little and settle. How much is the new slider Spring of curls; 0 turns it off.
+- **Wet curls hang in solid locks**: with a lot of curl, wet hair keeps its clumps and its shine instead of looking dry. Neighbouring locks lie beside each other, not across each other as a net, they bend without corners, and their ends run out to a point. On a phone wet curls no longer turn redder than straighter wet hair.
+- **Wet curls look wet at any curl**: they keep the dark, calm shine of straighter wet hair, hang in fewer, thicker locks that end in a point, and lie flat on the crown. Bends are rounder from every side.
+- **On a phone** the crown of wet curls is no longer black, and long wet curls bend without corners up close.
+- **Wet locks shine as a whole**: each lock of wet waves and curls has one broad, soft shine in the hair's own colour, no longer thin white threads. In the Cinematic view they are no black mass, and the colour you picked stays. On a phone wet curls bend rounder, the long hairs at the temple hang in their locks, and the forehead has fewer stray ticks.
+- **Wet locks are made of strands**: up close a wet curl shows its single strands with narrow streaks of shine, no two locks are as wide, and they thin out to their ends. Tight curls hang in longer, rounder waves when they are heavy with water. On a phone the locks beside the face are no longer black.
+- **Tight soaked curls up close**: on a phone, from a curl of about 0.5 on, the locks beside a face bend in smooth curves, no longer in straight pieces with corners, and no lone hair hangs over the cheek. From 0.75 on the dark ticks on the forehead are gone too. Soaked blond curls are a deep honey colour everywhere, no longer olive.
+- **Soaked curls, one more round**: soaked blond curls have narrow bright streaks of water on some locks and are a little darker, and the scalp under them has the colour of wet hair, no longer mustard. On a phone the bends beside a face are round, and the forehead has no ticks, from the first waves on. As you turn the curl up, soaked hair changes slowly from waves to curls, with no jump at the middle.
+- **Wet blond curls are honey**: soaked blond curls turn to a honey colour. They were khaki. Dry hair and all other hair colours stay as they are.
+- **Finer hair on a phone.** On phones and tablets that keep up, the closest head gets finer after some seconds: twice the hairs, a round outline and a clean parting. It goes back when the device cannot keep up. On every head the back is no longer a dark sheet, and from near wide hairs no longer look like flat blades, curls beside the face are round, no bare skin shows between the locks there, and the hairline is soft.
+
+### Play and the Flow editor
+
+- **On Restart**, a new event node in the Flow editor: it fires once for everyone when the game is started over (Restart in the Play menu on a screen or in a headset, a button or node that does a full reset, or Reset game in the Users panel), so a scene made of triggers and physics can put itself back to the start.
+- **Reset Physics**, a new node in the Flow editor: every physics object goes back to where it started, at rest, while Play goes on. Wire it to a Reset button or to On Restart. Spawned copies go too, so a Spawn on the same trigger deals new ones; with "target" it moves one object only.
+- **A connected AI can use it** through `create_flow_nodes` (type `resetphysics`), like any other node.
+- **A scene can switch the walk stick off** on touch screens: Configure Scene, Play, "Walk stick on touch screens". With it off the whole screen looks around and taps, for a scene to look at rather than walk in. A connected AI sets it as `play.walkStick`.
+- **A connected AI can choose the mouse cursor of Play** (`play.cursor`: free or locked), and is told how to make a sound node when it asks for one in a flow.
+- **Tap anywhere on a phone**: in Play a short tap on the left half of the screen now reaches the scene, also while the walking stick is on. Dragging there still walks, and the drawn stick stays the stick's.
+- **Highlight keeps a glow that is already there**: a lit lamp shade gets brighter while you point at it instead of darker.
+- **Walk on after pressing a game's button**: a button that stays on screen, such as Start again, no longer keeps W A S D and the arrows. Press it and the keys are the player's again, on a phone's move stick and a gamepad too. Tab, or the gamepad's d-pad, takes the button ring back; screens marked as a menu work as before.
+- **A click is answered at once in a scene with a very large node graph.** On Click, On Grab, On Hover, On Enter, On Exit, On Hit and On Impact no longer search every wire each time.
+- **Changed:** a trigger zone (Sensor on) no longer reacts to another trigger zone. Before, a moving zone that passed through a second zone set off On Enter and On Exit on both; now a zone hears objects and players only. A scene that used one moving zone to set off another needs a normal object inside the moving one. None of the app's own templates, games and examples did.
+- **Fixed:** Restart now puts every Latch, Once and Light Switch set to "reset each Play" back to its start, in any scene and for everyone. Before, only a new Play did.
+- **Fixed:** a Latch or Once set to both "reset each round" and "reset each Play" in a scene without rounds was never put back. Restart now puts it back there. A plain new Play still leaves it alone, so a collected gem and its score stay together.
+- **Fixed:** a Latch or Once set to both "reset each round" and "reset each Play" in a scene without rounds went back on neither; it now resets each Play there.
+
+### Working together
+
+- **A guest who visits another scene and comes back** no longer takes the game over from the host, and has floor and walls.
+- **Fixed:** a guest who presses Play while the scene is still arriving no longer gets a round that never runs. The press is kept, the app says so, and Play starts as soon as the scene is here. Pressing Play again starts at once, with what has arrived. Known gap: entering VR on a headset is not held back yet.
+- **Fixed:** when the host reloaded while a guest stayed, the pieces a Spawn node had made came back beside the new ones. A new run now starts without the old copies, and when another player takes the run over, max alive counts the copies already there.
+
+### Connected AI and the Cinematic view
+
+- **A connected AI sees your scene again while the Cinematic view is on.** With the Cinematic view on, the AI's picture was one flat colour. It now shows the scene, with the hair colours you painted a moment ago. The picture under water and the bone weights picture are right in Cinematic too.
+- **Adding a light no longer stops the picture:** in a scene with hair or fur a new light froze the standard view for about 0.8 s, a second one for about 3 s. Now no stop is longer than 0.2 s: the light is prepared beside the drawing and appears one to two seconds later, while its marker, selection and settings are there at once. The same holds for a light the connected AI or another person in the session adds.
+
+### Speed and size
+
+- **Many animals in one scene cost less.** A rigged animal draws only as many triangles as you can see from where you stand, and so does its undercoat. Twelve furred cats take about 40 to 50 % less time to draw on a Mac, near and across a yard. Each change is under half a pixel, and the coat keeps its brightness. It is automatic, on your own screen only: nothing about it is saved or sent. Models whose face moves by shape keys keep all their triangles.
+- **Pointing at a detailed animal is cheap**: with the mouse or the crosshair near a rigged model, Play worked out every one of its triangles for every look, and a detailed cat could slow the whole scene down. The test now takes well under a millisecond and answers exactly the same, for hovers, clicks and brushes alike.
+- **A leg or a tail that moves is hit where you see it**: before, a part that had swung out of the model's first pose could be missed.
+- **Clicks reach a rigged model again**: an animal or a person with bones that was moved could let every click, tap and hover through to whatever stood behind it. Now it takes them wherever it stands.
+- **On Hover follows a free mouse cursor**: in a game that plays with a free cursor, On Hover reacts to what the mouse points at. Before, it always took the thing in the middle of the screen.
+- **A shared game starts with less to download**: file readers for sky pictures and the editor's move tool were sent to every visitor, although a game does not use them at the start. They now load only when something needs them.
+- **Smaller scene files:** a picture used on several objects is now saved once in scene files, stored sessions and checkpoints. A test scene went from 34 MB to 7 MB. Older files open as before. Files saved with 2.10 show some repeated pictures as a plain colour in older versions; do not save them there.
+- With five heads of long hair in view, we measured no clear difference in speed from 2.9.1 on an RTX 4090, in the Standard or the Cinematic view. On a Mac, the Cinematic view may take a few tenths of a millisecond longer per picture.
+- Very close to curly hair, some phones drop from about 59 to 52 pictures a second.
+- In a shared football match the ball can stay still from the start. This is an older fault, a fix comes with 2.10.1.
+- Some water scenes may start the Cinematic view at Standard quality. You can set it back to High.
+- In the Cinematic view, the AI's first picture of a newly added head with long hair can miss the hanging hair. The next picture has it.
+
+### Smaller fixes
+
+- **Fixed:** an object could stay lit for good after its Highlight went off, when the app was saving a copy in the background at that moment. The same is fixed for lights driven by the light nodes.
+- **A lamp driven by a light node keeps its brightness and colour through a save:** when a save ran just as the node changed the level (at Play start, or with a flicker), the lamp's momentary value could be taken for the maker's own setting and the next save wrote it into the scene, so a lamp that was off stayed dark for good. The same for a colour cycle and for glowing materials.
+- **Fixed:** while you edit, a scene's own HUD button can no longer cover the app's Play button or the toolbar. In Play the scene's HUD is on top, as before.
+- **Fixed:** when a scene saved itself while you were editing a mesh, an old outline could stay on the object after you marked a face or left mesh editing.
+- **Fixed:** a scene that spawns its pieces again on every Reset no longer keeps the old pieces' shapes in graphics memory.
+
 ## 2.9.1: Your work stays
 
 ### Working together

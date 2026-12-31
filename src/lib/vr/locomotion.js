@@ -276,7 +276,7 @@ function ensureArcVisuals() {
 	);
 	arcDisc = new THREE.Mesh(
 		new THREE.CircleGeometry(0.35, 24),
-		new THREE.MeshBasicMaterial({ color: 0x22cc66, transparent: true, opacity: 0.5, depthTest: false, side: THREE.DoubleSide })
+		new THREE.MeshBasicMaterial({ color: 0x22cc66, transparent: true, forceSinglePass: true, opacity: 0.5, depthTest: false, side: THREE.DoubleSide })
 	);
 	arcDisc.rotation.x = -Math.PI / 2;
 	arcGroup.add(arcLine, arcDisc);

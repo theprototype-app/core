@@ -11,10 +11,9 @@
 // gameShellWire.js, gameFeelActions.js) take it via whenVRControls -- so a flat-screen player never fetches it.
 // A session that begins before it arrived runs input-less until it does (Scene's onsessionstart), and is ended if
 // the chunk cannot be fetched at all.
-// NOT a leaf: vrBootKeep.js below statically imports ~23 modules (prefabs, placeDrag, tours, ...).
 import { writable, get } from 'svelte/store';
 
-import './vrBootKeep.js'; // the editor-boot modules /play keeps booting (FILES, not bytes: see there)
+import './vrBootKeep.js'; // the few modules every /play start needs besides (see there)
 
 /** @type {import('svelte/store').Writable<any>} the vrControls namespace once loaded, else null */
 export const vrControlsModule = writable(null);

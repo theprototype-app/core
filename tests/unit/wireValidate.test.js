@@ -163,6 +163,8 @@ describe('37: camera presence extras', () => {
 		expect(validateWireMessage({ ...base, feet: Infinity })).toBe(false);
 		expect(validateWireMessage({ ...base, knocked: true })).toBe(false);
 		expect(validateWireMessage({ ...base, knocked: 2 })).toBe(false);
+		expect(validateWireMessage({ ...base, wings: 2 })).toBe(true);
+		for (const wings of [-1, 1.5, 100, '2', null]) expect(validateWireMessage({ ...base, wings })).toBe(false);
 	});
 });
 

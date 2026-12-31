@@ -366,7 +366,13 @@ async function setPlayCameraTool(args) {
 		notes.push(plan.view ? 'The scene now opens on this view (saved with the scene; nobody\'s camera moved).' : 'The scene opens where it was saved from again.');
 	}
 	if (a.mode !== undefined) {
-		const plan = planPlayCamera(a);
+		let bird = a.bird;
+		if (typeof bird === 'string' && bird) {
+			const { objectByRef, refProblem } = await import('./objectRefScene.js');
+			bird = objectByRef(bird)?.uuid;
+			if (!bird) return { error: 'bird: ' + refProblem(a.bird) };
+		}
+		const plan = planPlayCamera({ ...a, bird });
 		if ('error' in plan) return { error: plan.error, ...(out.updated.length ? { applied: out } : {}) };
 		if ('later' in plan) {
 			if (!out.updated.length) return { error: plan.later, unavailable: true };

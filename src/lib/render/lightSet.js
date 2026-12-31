@@ -13,7 +13,7 @@ import { Layers, Object3D } from 'three';
 import { get } from 'svelte/store';
 import { globalScene } from '../../stores/sceneStore';
 import { frameExact } from '../recording/recordingStores.js';
-import { setAuthoredRadius } from '../lightParams';
+import { ownSoftness, setOwnSoftness } from '../lightParams';
 import { loading } from '../sceneLoader';
 import { picture } from './view.js';
 
@@ -183,7 +183,7 @@ export function takeLight(light, next) {
 	if (shadow) {
 		light.shadow = shadow; // its map and what the pictures keep for it
 		for (const k of ['intensity', 'bias', 'normalBias', 'blurSamples']) shadow[k] = next.shadow[k];
-		setAuthoredRadius(shadow, next.shadow.radius);
+		setOwnSoftness(shadow, /** @type {number} */ (ownSoftness(next.shadow)));
 		// a directional light's reach is its own (a point's and a spot's follow the light)
 		if (shadow.camera.isOrthographicCamera && next.shadow.camera.isOrthographicCamera) {
 			for (const k of ['left', 'right', 'top', 'bottom', 'near', 'far', 'zoom']) shadow.camera[k] = next.shadow.camera[k];

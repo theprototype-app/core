@@ -11,6 +11,6 @@ export { pourDebug, totalDropCount, resetPours, normalizePour } from '../water/p
 // 36-fb F23-F25: fluid emitters, flow paths, the rotor
 export { fluidEmitterDebug, fluidEmitterParticles, resetFluidEmitters, setFluidTierForTest } from './fluidEmitterRuntime.js';
 export { setFluidEmitterFor, setFluidInteractionFor, setFlowPathFor } from './fluidEmitterActions.js';
-export { flowPathDebug } from './flowPaths.js';
+export { flowPathDebug, flowGroundDebug } from './flowPaths.js';
 export { normalizeFlowPath, floatAt } from './flowPathCore.js';
 export { normalizeEmitter, EMITTER_DEFAULTS } from './fluidEmitterCore.js';

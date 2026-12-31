@@ -74,10 +74,10 @@ describe('the import path waits for it', () => {
 		const fn = src.slice(src.indexOf('export function sendObjects('), src.indexOf('function inSceneObjects('));
 		expect(fn).toMatch(/sendObject\(conn, element, groupid, \{[^}]*\btrack\b[^}]*\}\)/);
 		expect(fn).toMatch(/return track\.done;\s*\}\s*$/m);
-		// each glTF export is counted from its start to its answer, failed or not
+		// each glTF export is counted from its start to its answer, failed or not, and so is the wait for the writer itself
 		const walk = src.slice(src.indexOf('export function sendObject(conn'), src.indexOf('function countObjects('));
-		expect(walk.match(/track\?\.begin\(\)/g)?.length).toBe(1);
-		expect(walk.match(/track\?\.end\(\)/g)?.length).toBe(2);
+		expect(walk.match(/track\?\.begin\(\)/g)?.length).toBe(2);
+		expect(walk.match(/track\?\.end\(\)/g)?.length).toBe(3);
 	});
 
 	it('an agent import answers after the send, outside its undo step', () => {

@@ -7,8 +7,8 @@ import { notifyOn } from './notifyPrefs';
 import { globalScene, objectsGroup, showGrid, TControls, lockedObjects, selectedObject, globalCamera, peerHands, pokeScene, noteVisibility, beginSceneBatch, endSceneBatch } from '../stores/sceneStore.js';
 import { receiveMapSlot, receiveTexTransform, receiveRelief, receiveNormalStrength } from '$lib/materialMapReceive.js';
 import { unlinkMaterial } from '$lib/materialSharing';
-import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { createSendTrack } from './wire/sendTrack.js';
+import { gltfWriterReady, loadGltfWriter, newGltfExporter } from './gltfWriter.js'; // the writer loads when something is written
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createGeometry, createLight, createGroup, sendCreated } from '$lib/geometries.svelte'
 import { holdLight, lightsLeave, switchShadow } from '$lib/render/lightSet.js'
@@ -1918,6 +1918,22 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 scale: element.scale.toArray(),
                 ...heal
             }));
+        } else if (!gltfWriterReady()) {
+            // diet-2110: the first model of a session waits for the writer. It is read again then, parked again: the writer
+            // reads the subtree at parse, and by that time the caller has let the moving objects go
+            // (the wait for the writer is a part of the send too: whoever waits for the mesh waits through it, wire/sendTrack.js)
+            const track = opts.track;
+            track?.begin();
+            void loadGltfWriter().then((writer) => {
+                if (!inSceneObjects(element)) return;
+                if (!writer) return void showToast('Could not share "' + (element.name || element.type) + '" with peers');
+                const restore = parkAnimatedAtBase();
+                try {
+                    sendObject(conn, { children: [element] }, groupuuid, { override: opts.override, track });
+                } finally {
+                    restore();
+                }
+            }).finally(() => track?.end());
         } else {
             // capture the transform NOW (synchronously, while animated objects
             // are parked at their base) — the exporter callback fires later (88)
@@ -1931,7 +1947,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             // fix-late-joiners row 6: a multi-slot mesh too big for toJSON — its slots, for the joiner to rejoin
             const slots = slotLayoutOf(element);
             // 46: KTX2 twins ride the wire beside the plain image (ktx2Twins.js)
-            const exporter = withoutScratchUserData(withTwins(new GLTFExporter())); // fix-autosave-stamp
+            const exporter = withoutScratchUserData(withTwins(newGltfExporter())); // fix-autosave-stamp
             // the caller of sendObjects may wait for this mesh to be on the wire (wire/sendTrack.js)
             const track = opts.track;
             track?.begin();

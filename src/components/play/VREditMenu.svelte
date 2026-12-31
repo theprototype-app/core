@@ -119,7 +119,7 @@
 	<T.Group bind:ref={group} name="vr-edit-menu">
 		<T.Mesh position={[0, 0, -0.004]}>
 			<T.PlaneGeometry args={[WIDTH + 0.02, panelH + 0.02]} />
-			<T.MeshBasicMaterial color="#11151c" transparent opacity={0.9} side={THREE.DoubleSide} />
+			<T.MeshBasicMaterial color="#11151c" transparent forceSinglePass opacity={0.9} side={THREE.DoubleSide} />
 		</T.Mesh>
 
 		<!-- title -->
@@ -135,7 +135,7 @@
 		<!-- ✕ close (was the "Done" row) -->
 		<T.Mesh name="vredit-edit:close" position={[WIDTH / 2 - 0.011, titleY, 0]}>
 			<T.PlaneGeometry args={[0.022, 0.022]} />
-			<T.MeshBasicMaterial color={rowColor({ action: 'edit:close', label: '', danger: true })} transparent opacity={0.95} side={THREE.DoubleSide} />
+			<T.MeshBasicMaterial color={rowColor({ action: 'edit:close', label: '', danger: true })} transparent forceSinglePass opacity={0.95} side={THREE.DoubleSide} />
 		</T.Mesh>
 		<Text text="✕" color="#e8a0a0" fontSize={0.011} anchorX="center" anchorY="middle" position={[WIDTH / 2 - 0.011, titleY, 0.002]} />
 
@@ -143,7 +143,7 @@
 		{#each modeTabs as tab, i (tab.action)}
 			<T.Mesh name={`vredit-${tab.action}`} position={[tabX(i), tabY, 0]}>
 				<T.PlaneGeometry args={[tabW, TAB_H - 0.004]} />
-				<T.MeshBasicMaterial color={rowColor(tab)} transparent opacity={0.95} side={THREE.DoubleSide} />
+				<T.MeshBasicMaterial color={rowColor(tab)} transparent forceSinglePass opacity={0.95} side={THREE.DoubleSide} />
 			</T.Mesh>
 			<Text
 				text={tab.label}
@@ -159,7 +159,7 @@
 		{#each toolRows as row, i (row.action)}
 			<T.Mesh name={`vredit-${row.action}`} position={[0, toolY(i), 0]}>
 				<T.PlaneGeometry args={[WIDTH, ROW_H - 0.004]} />
-				<T.MeshBasicMaterial color={rowColor(row)} transparent opacity={0.95} side={THREE.DoubleSide} />
+				<T.MeshBasicMaterial color={rowColor(row)} transparent forceSinglePass opacity={0.95} side={THREE.DoubleSide} />
 			</T.Mesh>
 			<Text
 				text={(row.active ? '● ' : '') + row.label}
@@ -181,7 +181,7 @@
 				</T.Mesh>
 				<T.Mesh name={`vrstretch-${i}`} position={[0.03, toolY(i), 0]}>
 					<T.PlaneGeometry args={[0.05, ROW_H - 0.006]} />
-					<T.MeshBasicMaterial color="#2f81f7" transparent opacity={0.95} side={THREE.DoubleSide} />
+					<T.MeshBasicMaterial color="#2f81f7" transparent forceSinglePass opacity={0.95} side={THREE.DoubleSide} />
 				</T.Mesh>
 				<Text
 					text={ax + ' ' + $vrStretchFactors[i].toFixed(2) + 'x'}

@@ -187,7 +187,7 @@ export function scanHair(root) {
 	}
 	fine.wait = heads.size ? waitForLight : null;
 	if (furry.length) fur ??= import('../fur/furRuntime.js').then((m) => ((fur = m), arraysChanged()), () => (fur = null));
-	fur?.scanFur?.(furry, (/** @type {any} */ mesh) => meshes.get(mesh)?.u.hrCap.value ?? null);
+	fur?.scanFur?.(furry, (/** @type {any} */ mesh) => meshes.get(mesh)?.u.hrCap.value ?? null, root);
 	for (const [o, e] of meshes) {
 		e.u.hrBare.value = covered(heads.get(o)) ? 0 : 1; // (painted hair until its strands are drawn, in the Cinematic view too)
 		if (e.u.hrBare.value && e.u.hrCap.value.w > 0.5) e.u.hrB.value.z *= PAINTED; // (written anew at each look)

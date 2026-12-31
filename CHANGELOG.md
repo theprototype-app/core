@@ -6,6 +6,51 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 2.10.2: A loading screen for play links, and a Cinematic view that starts or says why not
+
+- **Added:** play links show a loading screen from the first moment: the scene's name, one bar and one plain line in real numbers ("Downloading 12 of 43 MB", "Loading objects 34 of 120", "Getting the picture ready"). The game starts when the ground and everything near the start stand, and far things may arrive later. After 20 seconds there is a Start anyway button, and objects that did not load are named. The game's HUD, sounds and timers stay quiet until the start.
+- **Changed:** the editor's load bar is now one slim line at the top with the same numbers. Guests see it while the host's objects arrive, and it stays visible in Play started before everything is there.
+- **Added:** a connected AI reads the same loading line: `status` carries `loadingLine` and `notLoaded`.
+
+### Cinematic and the view
+
+- **Fixed: pictures are no longer empty while the Cinematic view is on.** Saved scenes, save slots, checkpoints, scene files, film shots, exports, gallery and cloud covers, the picture through a camera object, Screenshot in the viewport menu and the view you attach in the AI chat were blank then, without a word. Covers of exports and of the cloud also leave out the editor grid and other people now, as saved scenes do, and rain, 2D sprites, splats and dust stay in every cover.
+- **Fixed:** The Cinematic view no longer stays at "entering" when the graphics card does not answer. After 30 seconds without any answer it gives up with one message and the standard view comes back. You can also switch it off while it starts: press Preview again, pick Off in its menu or press Shift+Z. Water and subdivided objects look right again after such a start.
+- **Fixed:** The Cinematic view no longer stays black while saying it is on. It waits for a real picture, however slow the first one is, and goes back to the standard view with a plain reason if none comes.
+- **Fixed:** A recording or export no longer waits for ever when the view draws nothing: it stops and says so. A page whose graphics context is lost right after the start gets its second chance too.
+- **Fixed: entering VR or AR from the Cinematic view.** The view is turned off first, then the session starts. If that takes too long, the app asks you to press again. Bake to texture says that it needs the standard view.
+- **Fixed: Play in the Cinematic view keeps your camera.** A scene played from behind, from the side or from above showed the first person view, without your own figure, while Cinematic was on. A camera shake shows there now too.
+
+- **Fixed: Cinematic keeps the quality you picked when it starts.** The first time you turned it on, the view could drop a step (High became Standard) on a fast computer too, and stay there, because it counted the slow pictures of its own start. It now waits for the first finished picture before it judges the speed. A computer that stays slow is still lowered a step.
+- **Fixed: on a Mac in Chrome, switching the Cinematic view on again after switching it off no longer hangs.** It used to wait up to 20 seconds, or until it gave up; it now comes on within a few seconds.
+
+### Hair and fur
+
+- **Fixed: more people with long hair than your screen grows hair on** (six on a computer, two on a phone): in the Cinematic view the others were bald. They now wear painted hair in their own colour, dry and in the rain, as in the normal view.
+- **Fixed:** Bare skin no longer glints through short fur close up. The lowest layer of a coat's undercoat now has no holes, in the Normal and in the Cinematic view.
+- **Improved:** Short fur, as on a face, shows its hairs from a step away, where it used to blur into a smooth surface. In the Normal and in the Cinematic view, as bright as before.
+- **Fixed:** Fur in the Cinematic view is lit more evenly. Short fur that lies toward the sun was nearly black there, as above a cat's eye and on its ears, and a pale film lay over some coats.
+- **Fixed: long hair that stopped comes back by itself.** When drawing the hair of a head failed once, that head stayed bald until a reload. Now its hair grows anew after about two seconds.
+
+### Files
+
+- **Fixed: a very large scene opens again when its shapes hold a "minus zero".** Before, one such number, which is common in rounded normals and rotations, was enough to refuse the file as too big for this browser.
+
+- **Fixed: a scene you have only just opened survives a reload.** It is saved for recovery about two seconds after it has loaded. Before, a reload in the first half minute brought back nothing.
+
+### Working together
+
+- **Fixed: a guest on a play link that joins a session starts as soon as the host's objects are here.** Before, one press of Play could wait up to a minute although everything had arrived.
+- **Fixed:** after a reload inside a shared session, choosing Restore no longer takes an imported model, its animation keys or a multi-material object back to your last draft while the others keep the newer version. What the session holds stays, what only your draft holds comes back for everybody. If a model in your draft differs from the shared one, a message says the shared version was kept and your draft stays available as the earlier copy. That copy is no longer replaced by the next automatic save: it stays for 7 days, until you restore it outside the session or pass it over in the restore question. If that copy cannot be written because the earlier copy already holds other work, the message says your own version is not saved and offers one button, Keep mine as the earlier copy; if the browser cannot write it, the message says so and offers Try again.
+- **Fixed: your own name no longer hangs over your own character** when you play from behind, from the side or from above. It was drawn there turned away from you, so you read it mirrored or as a thin line. Everyone else still sees your name as before.
+- **Fixed: a photo as your face now looks at you in those views** instead of turning to the side.
+
+### Known limits
+
+- On a Mac in Chrome, switching the Cinematic view on again can take up to about 5 seconds.
+- Someone who joins in the short moment after an assistant builds something can miss a change made in that same moment, and a model of more than 400 parts made then does not reach them.
+- Curly hair seen from very close costs a phone about 2.4 ms more per picture than in 2.9.1 (about 53 instead of 58 pictures a second on an Honor foldable).
+
 ## 2.10.1: Cinematic without a crash
 
 - **Fixed:** In Cinematic, picking a sky or opening a scene with a sky no longer ends in "This page did not load". Adding an effect such as Bloom no longer stops the picture, and two skies picked quickly both count. For a new sky the view starts again once.

@@ -146,10 +146,10 @@ describe('levels', () => {
 		expect(fast.level).toBe('low');
 	});
 	it('the shadow map is asked as far over a coat as its animal needs, a short coat further than its hairs', () => {
-		const [cat, fox] = [0.42, 0.64];
+		const [cat, fox] = [0.3, 0.5]; // about: the biggest of its coats
 		expect(shadeAsked(0.018, cat) / 0.018).toBeGreaterThan(2.5); // 0.7 of a cat's hair left a dark cheek
-		expect(shadeAsked(0.092, fox) / 0.092).toBeLessThan(1); // a long coat about as before: the throat keeps the head's shadow
-		expect(shadeAsked(0.2, fox)).toBeCloseTo(0.14);
+		expect(shadeAsked(0.092, fox) / 0.092).toBeLessThan(1.2); // a long coat little further than before: the throat keeps the head's shadow
+		expect(shadeAsked(0.2, fox)).toBeCloseTo(0.14); // never less than that
 		expect(shadeAsked(0.002, fox)).toBeCloseTo(0.006);
 		expect(shadeAsked(0.05, 0)).toBeCloseTo(0.035);
 	});

@@ -586,7 +586,7 @@ export function createFlowWater(record, opts = {}) {
 			yield;
 		}
 		const out = wall.push();
-		if (lieOn(rows, spec.width, ground.topAt) || out || joined || drowned || hidden || joins.length) yield* build();
+		if (lieOn(rows, spec.width, ground.topAt, ground.fineAt) || out || joined || drowned || hidden || joins.length) yield* build();
 		if (!(spec.foam > 0) || spec.width < 5) return;
 		yield;
 		// 2. what stands in the water

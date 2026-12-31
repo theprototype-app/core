@@ -417,8 +417,25 @@ export function groundUnder(rows, width) {
 		}
 	});
 	const topAt = (/** @type {number} */ x, /** @type {number} */ z) => top.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
+	// along the banks it is known closer: there it says where the water ends
+	const FINE = 0.6;
+	/** @type {Map<number, number>} */
+	const bank = new Map();
+	/** @type {Map<number, number>} */
+	const fine = new Map();
+	if (width >= 5) for (let i = 0; i < rows.length; i++) {
+		const r = rows[i], next = rows[i + 1] ?? r;
+		if (r.fall > 0.05 || next.fall > 0.05) continue;
+		const n = Math.max(1, Math.ceil((next.s - r.s) / FINE));
+		for (let q = 0; q < n; q++) for (const side of [-1, 1]) for (let o = 0.7; o < 1.22; o += (FINE * 0.7) / (width / 2)) {
+			const f = q / n, w = side * o * (width / 2) * r.wide, x = r.p[0] + (next.p[0] - r.p[0]) * f + r.side[0] * w, z = r.p[2] + (next.p[2] - r.p[2]) * f + r.side[2] * w;
+			bank.set(key(Math.floor(x / FINE), Math.floor(z / FINE)), r.p[1]);
+		}
+	}
+	const fineAt = (/** @type {number} */ x, /** @type {number} */ z) => fine.get(key(Math.floor(x / FINE), Math.floor(z / FINE)));
 	return {
 		topAt,
+		fineAt,
 		/** one triangle: ax, ay, az, bx .. cz @param {number[]} t */
 		add(t) {
 			const [ax, ay, az, bx, by, bz, cx, cy, cz] = t;
@@ -428,16 +445,24 @@ export function groundUnder(rows, width) {
 			const nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay), ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az), nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
 			// only what one could stand on; both ways round, a mirrored mesh is ground too
 			if (Math.abs(ny) < 0.6 * Math.hypot(nx, ny, nz) || !ny) return;
-			for (let i = i0; i <= i1; i++)
-				for (let j = j0; j <= j1; j++) {
-					const k = key(i, j), want = wants.get(k);
-					if (want === undefined) continue;
-					const x = (i + 0.5) * CELL, z = (j + 0.5) * CELL;
-					const d = ny, u = ((bz - z) * (cx - x) - (bx - x) * (cz - z)) / d, v = ((cz - z) * (ax - x) - (cx - x) * (az - z)) / d;
-					if (u < -0.01 || v < -0.01 || u + v > 1.01) continue;
-					const y = u * ay + v * by + (1 - u - v) * cy;
-					if (y > want - 4 && y < want + 5 && y > (top.get(k) ?? -Infinity)) top.set(k, y);
-				}
+			/** @param {number} cell @param {Map<number, number>} level @param {Map<number, number>} into @param {number[]} box */
+			const fill = (cell, level, into, [a0, a1, b0, b1]) => {
+				let some = false;
+				for (let i = a0; i <= a1; i++)
+					for (let j = b0; j <= b1; j++) {
+						const k = key(i, j), want = level.get(k);
+						if (want === undefined) continue;
+						some = true;
+						const x = (i + 0.5) * cell, z = (j + 0.5) * cell;
+						const d = ny, u = ((bz - z) * (cx - x) - (bx - x) * (cz - z)) / d, v = ((cz - z) * (ax - x) - (cx - x) * (az - z)) / d;
+						if (u < -0.01 || v < -0.01 || u + v > 1.01) continue;
+						const y = u * ay + v * by + (1 - u - v) * cy;
+						if (y > want - 4 && y < want + 5 && y > (into.get(k) ?? -Infinity)) into.set(k, y);
+					}
+				return some;
+			};
+			if (fill(CELL, wants, top, [i0, i1, j0, j1]) && bank.size)
+				fill(FINE, bank, fine, [Math.floor(Math.max(i0 * CELL, Math.min(ax, bx, cx)) / FINE), Math.floor(Math.min((i1 + 1) * CELL, Math.max(ax, bx, cx)) / FINE), Math.floor(Math.max(j0 * CELL, Math.min(az, bz, cz)) / FINE), Math.floor(Math.min((j1 + 1) * CELL, Math.max(az, bz, cz)) / FINE)]);
 		}
 	};
 }
@@ -445,9 +470,9 @@ export function groundUnder(rows, width) {
 /**
  * The river laid ON that ground where the ground stands higher than its path: always downhill, over small bumps, round
  * what is bigger. Changes the rows. @param {WaterRow[]} rows @param {number} width
- * @param {(x: number, z: number) => number | undefined} topAt @returns {boolean} something changed
+ * @param {(x: number, z: number) => number | undefined} topAt @param {(x: number, z: number) => number | undefined} [fineAt] the same, closer, along the banks @returns {boolean} something changed
  */
-export function lieOn(rows, width, topAt) {
+export function lieOn(rows, width, topAt, fineAt = topAt) {
 	const AT = [-0.8, -0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6, 0.8], half = width / 2, level = rows.map((r) => r.p[1]);
 	const lies = (/** @type {WaterRow} */ r) => onGround(r, width);
 	const tops = rows.map((r) => (!lies(r) ? null : AT.map((x) => topAt(r.p[0] + r.side[0] * x * half * r.wide, r.p[2] + r.side[2] * x * half * r.wide))));
@@ -513,24 +538,16 @@ export function lieOn(rows, width, topAt) {
 			if (a && m && b) rows[i].shore = [0, 1].map((j) => (a[j] + 2 * m[j] + b[j]) / 4);
 		}
 	}
-	// the ground between the places it is known at (every 2 m): in squares the bank line was up to 2 m off
-	const between = (/** @type {number} */ x, /** @type {number} */ z) => {
-		const i = Math.floor(x / 2 - 0.5), j = Math.floor(z / 2 - 0.5), u = x / 2 - 0.5 - i, v = z / 2 - 0.5 - j;
-		let sum = 0, all = 0;
-		for (const [a, b, w] of [[0, 0, (1 - u) * (1 - v)], [1, 0, u * (1 - v)], [0, 1, (1 - u) * v], [1, 1, u * v]]) {
-			const g = topAt((i + a + 0.5) * 2, (j + b + 0.5) * 2);
-			if (g !== undefined) (sum += g * w), (all += w);
-		}
-		return all > 0.3 ? sum / all : undefined;
-	};
 	// and behind the first dry ground there is none: hollows in the bank had scraps of it (not near a fall: rocks stand in the churning water there, they are no bank)
 	rows.forEach((r, i) => {
 		if (!tops[i] || r.fall > 0.05 || (r.lip > -8 && (r.past ?? (r.lip === Infinity ? 99 : 0)) < 90) || r.mouth > 0) return;
 		r.dry = [-1, 1].map((side) => {
-			for (let o = 0.6, out = 0; o < 1.15; o += 0.04) {
-				const w = side * o * half * r.wide, g = between(r.p[0] + r.side[0] * w, r.p[2] + r.side[2] * w);
-				out = g !== undefined && g > level[i] + 0.02 ? out + 1 : 0;
-				if (out > 1) return o - 0.02;
+			for (let o = 0.72, from = 0; o < 1.2; o += 0.3 / (half * r.wide)) {
+				const w = side * o * half * r.wide, g = fineAt(r.p[0] + r.side[0] * w, r.p[2] + r.side[2] * w);
+				// (a stone in the water stands up at once, a bank rises slowly)
+				if (g === undefined || g < level[i] + 0.01 || g > level[i] + (from ? 0.8 : 0.35)) from = 0;
+				else if (!from) from = o;
+				else if ((o - from) * half * r.wide > 0.8) return from;
 			}
 			return 1.3;
 		});
@@ -1120,7 +1137,7 @@ export function layerGrid(rows, spec, part, slow) {
 				else alpha *= 1 - (1 - 0.8 * patchy(x * 2.1 + r.s * 0.17, r.s * 0.29)) * smoothstep(0, meets.width * 0.5, deep) - 0.6 * smoothstep(0.45, 1, Math.abs(x)) * smoothstep(-1, 3, deep);
 			}
 			if (r.shore) alpha *= 1 - smoothstep(0, 0.1, Math.abs(x) - r.shore[x < 0 ? 0 : 1]);
-			if (r.dry && !meets) alpha *= 1 - smoothstep(0, 0.025, Math.abs(off) / (half * r.wide) - r.dry[x < 0 ? 0 : 1]);
+			if (r.dry && !meets) alpha *= 1 - smoothstep(0, 0.2, Math.abs(off) - half * r.wide * r.dry[x < 0 ? 0 : 1]);
 			if (at) depth[k] = deep;
 			// clear and dark where it bends over the edge: the rock under it is wet
 			if (layer === 'body' && atLip) {
@@ -1136,7 +1153,7 @@ export function layerGrid(rows, spec, part, slow) {
 	if (meets) {
 		const way = rows.map((r, i) => {
 			const a = Math.max(0, i - 1) * n, b = Math.min(rows.length - 1, i + 1) * n, m = n >> 1;
-			const step = (/** @type {number} */ c) => (position[(b + c) * 3] - position[(a + c) * 3]) * -r.side[2] + (position[(b + c) * 3 + 2] - position[(a + c) * 3 + 2]) * r.side[0];
+			const step = (/** @type {number} */ c) => (position[(b + c) * 3] - position[(a + c) * 3]) * r.side[2] - (position[(b + c) * 3 + 2] - position[(a + c) * 3 + 2]) * r.side[0];
 			const own = Math.abs(step(m)) || 1;
 			return across.map((_, c) => step(c) / own);
 		});

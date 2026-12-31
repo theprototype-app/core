@@ -415,24 +415,30 @@ describe('one surface, and a fall that drops', () => {
 		}
 	});
 	it('where a stream turns sharply into the river it is not seen twice over itself', () => {
-		const main = normalizeFlowPath({ look: 'natural', smooth: true, width: 23, speed: 3, points: [[0, 5, -200], [0, 4, 0], [0, 3, 200]] }), river = waterRows(main);
-		const spec = meet(normalizeFlowPath({ look: 'natural', smooth: true, width: 50, speed: 3, foam: 0.8, points: [[150, 60, 60], [149, 12, 60], [90, 6, 50], [16, 4.2, 20]] }), [{ rows: river, width: 23 }]);
+		// (a wide side fall of the valley scene and the river it runs into, 2.3 km away from the middle)
+		const main = normalizeFlowPath({ look: 'natural', smooth: true, width: 23, speed: 3, points: [[52, 228.8, 35], [53.8, 185.5, 27.7], [56, 84.9, 18.6], [58.1, 28.4, 9.5], [65.8, 27.6, -26], [69.4, 27.2, -44], [72.7, 26.9, -61], [75.9, 26.5, -79], [93.6, 23, -236]] }), river = waterRows(main);
+		const spec = meet(normalizeFlowPath({ look: 'natural', smooth: true, width: 92, speed: 3, foam: 0.8, points: [[35.6, 230.2, 51], [38.1, 229.9, 35], [41.6, 225.8, 20.3], [45.2, 186.4, 4.7], [47.2, 85.8, -4.4], [49.2, 28.2, -13.5], [52.9, 27.8, -31.5], [60.3, 27, -69.5], [64.7, 24.9, -95.5], [69.2, 19.7, -125.5]] }), [{ rows: river, width: 23 }]);
 		expect(spec).toBeTruthy();
 		const rows = waterRows(spec), g = layerGrid(rows, spec, 'boil');
-		let folded = 0;
+		let folded = 0, seen = 0;
 		for (let i = 1; i + 1 < rows.length; i++) for (let c = 0; c < g.n; c++) {
 			const k = i * g.n + c, at = (q) => [g.position[q * 3], g.position[q * 3 + 2]], [a, b] = [at(k - g.n), at(k + g.n)], r = rows[i];
-			if (rows[i].fall > 0 || inside(spec.meets, ...at(k)) < 1.6 || (b[0] - a[0]) * -r.side[2] + (b[1] - a[1]) * r.side[0] > 0) continue;
+			if (rows[i].fall > 0 || inside(spec.meets, ...at(k)) < 1.6) continue;
+			if ((b[0] - a[0]) * r.side[2] - (b[1] - a[1]) * r.side[0] > 0) {
+				seen = Math.max(seen, g.color[k * 4 + 3]);
+				continue;
+			}
 			folded++;
 			expect(g.color[k * 4 + 3]).toBeLessThan(0.01);
 		}
 		expect(folded).toBeGreaterThan(0);
+		expect(seen).toBeGreaterThan(0.03); // the rest of it stays
 	});
 	it('no water in the hollows behind a dry bank, and the river itself is as it was', () => {
 		const spec = normalizeFlowPath({ look: 'natural', smooth: true, width: 24, speed: 3, foam: 0.8, points: [[0, 5, 0], [0, 4.9, 100], [0, 4.8, 300]] });
 		const flat = waterRows(spec), rows = waterRows(spec), before = layerGrid(flat, spec, 'body');
 		// a bank just out of the water from 8 m on, a hollow behind it from 12 m on
-		lieOn(rows, spec.width, (x) => (Math.abs(x) > 12 ? 3.5 : Math.abs(x) > 7.5 ? 5.2 : 3.5));
+		lieOn(rows, spec.width, (x) => (Math.abs(x) > 12 ? 3.5 : Math.abs(x) > 7.5 ? 5.05 : 3.5));
 		const g = layerGrid(rows, spec, 'body');
 		let seen = 0;
 		rows.forEach((r, i) => {

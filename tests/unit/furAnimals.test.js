@@ -89,10 +89,10 @@ afterEach(() => {
 });
 
 describe('one animal of several coats', () => {
-	it.each(['simple', 'low', 'mid', 'high'])('has fur on all six, on %s', async (level) => expect(await show(level, beast())).toEqual([6]));
-	it.each(['mid', 'high'])('three of them have it on all eighteen, on %s', async (level) => expect(await show(level, beast(6, -2), beast(), beast(6, 2))).toEqual([6, 6, 6]));
+	it.each(['simple', 'low', 'light', 'mid', 'high'])('has fur on all six, on %s', async (level) => expect(await show(level, beast())).toEqual([6]));
+	it.each(['light', 'mid', 'high'])('three of them have it on all eighteen, on %s', async (level) => expect(await show(level, beast(6, -2), beast(), beast(6, 2))).toEqual([6, 6, 6]));
 	it('a small device: they share the hairs of one, and those are as thick on its muzzle as on its body', async () => {
-		for (const level of ['simple', 'low']) {
+		for (const level of ['simple', 'low', 'light']) {
 			await show(level, ball(0));
 			const one = hairs();
 			await show(level, beast());
@@ -102,6 +102,16 @@ describe('one animal of several coats', () => {
 			const cover = coats().map((c) => (c.strands * c.reach) / root.getObjectByProperty('uuid', c.uuid).geometry.parameters.radius ** 2);
 			expect(Math.max(...cover) / Math.min(...cover)).toBeLessThan(1.05);
 		}
+	});
+	it('light: thin coats among them leave their hairs to the others, and one alone never has more than on mid', async () => {
+		const a = beast();
+		a.children.filter((m) => m.isMesh).forEach((/** @type {any} */ m, /** @type {number} */ i) => (m.userData.fur = { ...m.userData.fur, density: i ? 0.4 : 1 }));
+		await show('light', a);
+		expect(Math.abs(hairs() / FUR_LEVELS.light.strands - 1)).toBeLessThan(0.02);
+		await show('light', ball(0));
+		const one = hairs();
+		await show('mid', ball(0));
+		expect(one).toBeLessThan(hairs());
 	});
 	it('a computer: alone it has the hairs it always had', async () => {
 		const { strands, full } = FUR_LEVELS.mid;

@@ -26,7 +26,7 @@ import { APP_VERSION, COMMIT_SHA } from '$lib/version.js';
 import { healLinkLocks } from '$lib/lockControl';
 import { lockModeMessage } from '$lib/lockMode';
 import { sceneFilesScopeMessage } from '$lib/sceneFilesScope';
-import { myLockRows, busyHooks, heardBeforeHeal } from '$lib/lockHeld'; // busyHooks: plan 90 A2
+import { myLockRows, busyHooks, heardBeforeHeal, holderNow } from '$lib/lockHeld'; // busyHooks: plan 90 A2
 import { rowsOfLiving } from '$lib/lockDeleted';
 import { yieldOrphanedRun, simulating, simPaused, simEpoch } from '$lib/physics';
 import { handModelState } from '$lib/handModels';
@@ -49,8 +49,8 @@ import { kitEntityPayloads } from '$lib/kit/entityApp.js'; // 34 R2 (kit-entitie
 import { behaviourPayloads } from '$lib/behaviours/load.js';
 import { localSceneCount, connectDecisionApplies, noteHandshakeDeferred, registerWorldStatePush } from '$lib/sessions';
 import { isVRMode, lockedObjects, objectsGroup } from '../../stores/sceneStore';
-import { knownForAsk, stampsClearedAt } from '$lib/editStamps'; // reconnect keeps the newest copy
-import { userdata, waitingForApproval, peers } from '../../stores/appStore';
+import { knownForAsk, stampsClearedAt, ownChangeAt } from '$lib/editStamps'; // reconnect keeps the newest copy
+import { userdata, waitingForApproval, peers, loading } from '../../stores/appStore';
 import { get } from 'svelte/store';
 import { STATE_PULLS } from './registry.js';
 import { sendToPeer } from './send.js';
@@ -169,23 +169,125 @@ export function requestFullState(self, conn, opts = {}) {
 
 /** when a guest asks what it missed (ms after a link works): at once, and for parts that were still on their way to the host */
 const MISSED_ASKS = [0, 4000, 20000];
-/** links it was asked for already @type {WeakSet<any>} */
-const missedAsked = new WeakSet();
+/** how far back an ask says what this page holds newer (the host answers no further back: sessionHandshake.js MISSED_MS) */
+const MISSED_KNOWN_MS = 180000;
+/** who it was asked about already, "host person". Once per person, not per link: a link that comes back heals by itself
+ * (requestFullState), and the host would count everything that heal brought it as that person's work @type {Set<string>} */
+const missedAsked = new Set();
 
 /**
- * Our link to a third person works (their first `modules`): ask our host what they made before it did (sendMissed).
- * @param {any} self @param {any} conn the link to that person
+ * Our link to a third person works (their first `modules`): ask the page that gave us the scene, our host, what they
+ * made or changed before it did (sendMissed). Each ask says what we hold newer (`known`: our own changes and what we
+ * heard from others; an older host does not read it). An ask waits while our own scene is still landing, and they go
+ * on when the host role moves to somebody else in between: the page that answered us is the one that knows since when.
+ * No host known yet: looked at again for a while.
+ * @param {any} self @param {any} conn the link to that person @param {number} [tries]
  */
-export function askMissed(self, conn) {
+export function askMissed(self, conn, tries = 0) {
 	const host = get(sessionHost);
+	if (missedAsked.has(host + ' ' + conn.peer)) return;
+	if (!host) return void (tries < 20 && setTimeout(() => conn.open !== false && askMissed(self, conn, tries + 1), 1000));
 	// a host from before 2.10.1 does not know the ask (it would count it as a failing message): not asked
-	if (!host || host === conn.peer || missedAsked.has(conn) || !peerHas(host, 'getmissed')) return;
-	missedAsked.add(conn);
-	for (const ms of MISSED_ASKS)
-		setTimeout(() => {
-			const link = self.connections[host];
-			if (get(sessionHost) === host && conn.open !== false && link?.open) sendToPeer(link, { type: 'getmissed', from: conn.peer });
-		}, ms);
+	if (host === conn.peer || !peerHas(host, 'getmissed')) return;
+	if (missedAsked.size >= 512) missedAsked.clear();
+	missedAsked.add(host + ' ' + conn.peer);
+	const ask = (/** @type {number} */ waited) => {
+		const link = self.connections[host];
+		if (conn.open === false || !link?.open) return;
+		if (/** @type {any[]} */ (get(loading) ?? []).length && waited < 30) return void setTimeout(() => ask(waited + 1), 1000);
+		const e = knownForAsk(host, holdsObject)?.e?.filter(([, at]) => at > sessionNow() - MISSED_KNOWN_MS);
+		noteMissedAsk(host, conn.peer);
+		sendToPeer(link, { type: 'getmissed', from: conn.peer, ...(e?.length ? { known: { e } } : {}) });
+	};
+	for (const ms of MISSED_ASKS) setTimeout(() => ask(0), ms);
+}
+
+/** how long after an ask a replace from the asked page is taken for its answer (a big model takes a while to leave) */
+export const MISSED_ANSWER_MS = 20000;
+/** how long a refused answer waits for its objects to be let go, and how many objects one ask names again */
+export const MISSED_AGAIN_WAIT_MS = 120000;
+export const MISSED_AGAIN_IDS = 64;
+/** how many refused objects are remembered (they go in asks of MISSED_AGAIN_IDS, a little apart) */
+export const MISSED_AGAIN_KEPT = 512;
+/** the last ask, and the session time of the oldest ask an answer may still belong to
+ * @type {{host: string, person: string, at: number, since: number} | null} */
+let missedAsk = null;
+/** @param {string} host @param {string} person @param {boolean} [fresh] an ask for refused objects: its answer is read from now on @param {number} [now] */
+function noteMissedAsk(host, person, fresh = false, now = Date.now()) {
+	const open = !fresh && missedAsk && missedAsk.host === host && now - missedAsk.at <= MISSED_ANSWER_MS;
+	missedAsk = { host, person, at: now, since: open && missedAsk ? missedAsk.since : sessionNow() };
+}
+/** @typedef {{host: string, person: string, ids: Set<string>, since: number, timer: any}} MissedAgain */
+/** refused answers that wait to be asked for again @type {MissedAgain | null} */
+let missedAgain = null;
+
+/**
+ * The lock gate refused a replace (wire/receive.js): somebody, we or a third person, took hold of an object between
+ * our ask and the answer. When it is the answer to an ask of ours (from the page we asked, shortly after), the gate
+ * drops it without a `lockreject` and without sending our older copy back, and we ask for these objects once more
+ * (`again`) when nobody holds them any longer: the host counted them as sent. Only a replace the host marked as its
+ * answer comes here (`missed`): an edit of its own is refused aloud as ever.
+ * @param {any} self @param {string} from who sent the replace @param {string[]} uuids the held objects in it
+ * @param {{now?: number, held?: (uuid: string) => boolean}} [o] for tests
+ * @returns {boolean} true = it was an answer
+ */
+export function missedRefused(self, from, uuids, o = {}) {
+	const now = o.now ?? Date.now();
+	if (!uuids.length || !missedAsk || missedAsk.host !== from || now - missedAsk.at > MISSED_ANSWER_MS) return false;
+	if (missedAgain?.host !== from) {
+		clearInterval(missedAgain?.timer);
+		/** @type {MissedAgain} */
+		const mine = { host: from, person: missedAsk.person, ids: new Set(), since: now, timer: null };
+		missedAgain = mine;
+		mine.timer = setInterval(() => missedAgainTick(self, mine, o), 1000);
+	}
+	for (const id of uuids) if (missedAgain.ids.size < MISSED_AGAIN_KEPT) missedAgain.ids.add(id);
+	return true;
+}
+
+/** @param {any} self @param {MissedAgain} a @param {{now?: number, held?: (uuid: string) => boolean}} o */
+function missedAgainTick(self, a, o) {
+	const link = self.connections?.[a.host];
+	const late = Date.now() - a.since > MISSED_AGAIN_WAIT_MS;
+	const held = o.held ?? ((/** @type {string} */ id) => !!holderNow(id));
+	if (!late && link?.open && [...a.ids].some(held)) return;
+	clearInterval(a.timer);
+	if (missedAgain === a) missedAgain = null;
+	if (late || !link?.open) return;
+	const ids = [...a.ids];
+	const ask = (/** @type {number} */ i) => {
+		const to = self.connections?.[a.host];
+		if (!to?.open) return;
+		const e = knownForAsk(a.host, holdsObject)?.e?.filter(([, at]) => at > sessionNow() - MISSED_KNOWN_MS);
+		noteMissedAsk(a.host, a.person, true);
+		sendToPeer(to, { type: 'getmissed', from: a.person, again: ids.slice(i, i + MISSED_AGAIN_IDS), ...(e?.length ? { known: { e } } : {}) });
+	};
+	ask(0);
+	// the host answers one such ask a second
+	for (let i = MISSED_AGAIN_IDS; i < ids.length; i += MISSED_AGAIN_IDS) setTimeout(() => ask(i), (i / MISSED_AGAIN_IDS) * 1100);
+}
+
+/**
+ * An answer (`missed`) about an object WE changed or removed since we asked: the host's copy was read before that
+ * reached it, so ours is the newer one and the answer is dropped (wire/receive.js). Asked for again, which brings the
+ * host's copy with our change in it.
+ * @param {any} self @param {string} from @param {string[]} uuids the objects the answer names
+ * @param {{now?: number, changedAt?: (uuid: string) => number}} [o] for tests
+ * @returns {boolean} true = drop it
+ */
+export function missedStale(self, from, uuids, o = {}) {
+	const now = o.now ?? Date.now();
+	const ask = missedAsk;
+	if (!ask || ask.host !== from || now - ask.at > MISSED_ANSWER_MS) return false;
+	const stale = uuids.filter((id) => (o.changedAt ?? ownChangeAt)(id) >= ask.since);
+	return stale.length > 0 && missedRefused(self, from, stale, { now });
+}
+
+/** tests: forget the asks */
+export function resetMissedAsks() {
+	clearInterval(missedAgain?.timer);
+	missedAgain = missedAsk = null;
+	missedAsked.clear();
 }
 
 // Send the initial handshake (locks, known hosts, whitelist, object/node sync requests).

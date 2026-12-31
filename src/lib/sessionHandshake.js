@@ -4,7 +4,7 @@
 
 import { backupName } from './proposalAccept.js'; // 141.186: a leaf (appStore only)
 import { get } from 'svelte/store';
-import { objectsGroup, TControls, pokeScene } from '../stores/sceneStore';
+import { objectsGroup, TControls, pokeScene, lockedObjects } from '../stores/sceneStore';
 import { clearGraphs } from '../stores/flowStore';
 import { replyNodes } from './nodesHandler';
 import { peers, showToast, showInfoToast, dismissToastById, explorerClose, armExplorerSceneSave } from '../stores/appStore';
@@ -17,8 +17,8 @@ import { mergeOnConnect, pendingConnectDecision, sessionHost } from './connectio
 // module's static imports are appStore/connectionState only, so there is no way back here.
 import { waitForSceneName, modalClosed } from './peerApproval';
 import { embedRestore } from './embedHook.js';
-import { sendObjects, healObjectTo } from './commandsHandler.svelte';
-import { healVerdict, ownChangedSince, missedFor, missedRow } from './editStamps';
+import { sendObjects, healObjectsTo } from './commandsHandler.svelte';
+import { healVerdict, ownChangedSince, missedFor, missedRow, missedWait, missedNext, missedWaiting, walkTree, MISSED_PARTS, MISSED_PARTS_GUEST } from './editStamps';
 import { sessionNow } from './sessionClock';
 import { sendToPeer } from './wire/send.js';
 import { nameOf } from './lockControl';
@@ -112,29 +112,83 @@ const MISSED_MS = 180000;
 /** who got our objects: what each may have missed, from when on (editStamps.js missedRow) @type {Map<string, import('./editStamps').MissedRow>} */
 const answered = new Map();
 /** @param {string} [peerId] nobody: we left the session */
-export const forgetAnswered = (peerId) => void (peerId === undefined ? answered.clear() : answered.delete(peerId));
+export const forgetAnswered = (peerId) => {
+	for (const [id, row] of answered) if (peerId === undefined || id === peerId) clearTimeout(row.timer);
+	if (peerId === undefined) answered.clear();
+	else answered.delete(peerId);
+};
 
 /**
  * WHAT A NEW GUEST MISSED OF A THIRD PERSON'S WORK (`getmissed`). It gets the scene from us alone, and its links to the
  * others open a little later: what one of them (a person, or an agent, which answers no full-state ask at all) sent in
  * between reached us and not the guest, for good: an agent's model whose meshes leave after its root stayed an empty
- * object there. So the guest asks us once that link works. Plain creates, never `override`: what it holds is left alone.
- * What that person REMOVED since is told as well: the removal may have reached the guest before our copy did.
- * Nobody is answered while our question about them is open; how much one guest gets: editStamps.js missedFor.
- * @param {any} conn the guest's link @param {string} from whose work @returns {number} how many objects were sent
+ * object there, a move or a colour never showed. So the guest asks us once that link works, and we send what that
+ * person changed since, the changed part alone where we can, to REPLACE the guest's copy (`override`). Left for its
+ * next ask: what somebody holds (the guest's lock gate would refuse it, and send its own older copy back), and what
+ * the guest says it holds newer (`known`). What that person REMOVED since is told as well: the removal may have
+ * reached the guest before our copy did. Only a guest we gave our objects to is answered (`answered`), and nobody
+ * while our question about them is open; how much one guest gets: editStamps.js missedFor.
+ * `again`: objects whose replace the guest could not take (held there when it landed, wire/handshake.js missedRefused):
+ * they go once more, whoever of the people we answered about changed them; so many times per guest. Answers are
+ * marked `missed`, so the guest's lock gate tells them from an edit of ours.
+ * @param {any} conn the guest's link @param {string} from whose work @param {{e?: [string, number][]} | null} [known] the ask's field (shape-checked)
+ * @param {string[]} [again] the ask's field (shape-checked)
+ * @returns {number} how many objects were sent
  */
-export function sendMissed(conn, from) {
+export function sendMissed(conn, from, known, again) {
 	const row = answered.get(conn.peer);
 	if (!row || from === conn.peer || gateHolds(conn.peer)) return 0;
+	row.conn = conn;
+	missedWait(row, from, known, again, performance.now());
+	return missedTurns(conn.peer, row);
+}
+
+/** Answers the asks of one guest whose turn it is, and comes back for the ones that wait (editStamps.js missedNext).
+ * While our question about the guest is open, or its link is down, the line stands and is looked at a second later.
+ * @param {string} peer @param {import('./editStamps').MissedRow} row @returns {number} how many objects were sent now */
+function missedTurns(peer, row) {
+	if (answered.get(peer) !== row) return 0;
+	const later = (/** @type {number} */ ms) => {
+		const due = performance.now() + ms;
+		if (row.timer !== undefined && /** @type {number} */ (row.due) <= due) return;
+		clearTimeout(row.timer);
+		row.due = due;
+		row.timer = setTimeout(() => {
+			row.timer = undefined;
+			missedTurns(peer, row);
+		}, Math.max(1, Math.ceil(ms)));
+	};
+	let n = 0;
+	for (;;) {
+		const stands = gateHolds(peer) || row.conn?.open === false;
+		// (an ask that has waited too long leaves the line there, so this ends)
+		if (stands) return (missedWaiting(row, performance.now()) && later(1000), n);
+		const next = missedNext(row, performance.now());
+		if (!next) return n;
+		if ('wait' in next) return (later(next.wait), n);
+		n += missedAnswer(row.conn, row, next.from, next.known, next.again);
+	}
+}
+
+/** @param {any} conn @param {import('./editStamps').MissedRow} row @param {string} from @param {{e?: [string, number][]} | null} [known] @param {string[]} [again] */
+function missedAnswer(conn, row, from, known, again) {
 	const me = String(/** @type {any} */ (get(peers))?.peer?.id ?? '');
-	return missedFor(
-		row,
-		from,
-		rootsWithIds(get(objectsGroup)),
-		Math.max(row.since, sessionNow() - MISSED_MS),
-		(uuid) => healObjectTo(conn, uuid, false),
-		(uuid) => void sendToPeer(conn, { type: 'delete', uuid, peerId: me })
-	);
+	const held = new Set(/** @type {any[]} */ (get(lockedObjects) ?? []).map((l) => l[1]));
+	const once = again?.length ? new Set(again) : undefined;
+	// the scene is read once, for everybody this ask is about
+	const tree = walkTree(get(objectsGroup)?.children ?? []);
+	let n = 0;
+	for (const who of once ? [...row.sent.keys()] : [from]) n += missedFor(row, who, tree, Math.max(row.since, sessionNow() - MISSED_MS), {
+		asker: conn.peer,
+		known,
+		again: once,
+		ok: (ids) => !ids.some((id) => held.has(id)),
+		// a guest takes any number of new objects from its host; from a page that is no longer the host only so many
+		max: get(sessionHost) && get(sessionHost) !== me ? MISSED_PARTS_GUEST : MISSED_PARTS,
+		send: (uuids) => healObjectsTo(conn, uuids, { missed: true }),
+		tell: (uuid) => void sendToPeer(conn, { type: 'delete', uuid, peerId: me })
+	});
+	return n;
 }
 
 /**
@@ -153,6 +207,7 @@ function replyTo(kind, sender, opts = {}) {
 		} catch {
 			/* a look that failed to send must never cost the objects */
 		}
+		clearTimeout(answered.get(sender)?.timer);
 		answered.set(sender, missedRow(sessionNow() - LANDING_MS));
 		sendObjectsTo(sender, undefined, opts);
 	} else replyNodes(sender);

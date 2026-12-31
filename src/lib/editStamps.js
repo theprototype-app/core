@@ -23,7 +23,8 @@ export const STAMPS_KEPT = 8192;
 /** how many of each an ask carries, newest first (the wire shape allows as many) */
 export const KNOWN_SENT = 512;
 
-/** @typedef {{at: number, from: string}} Stamp `from`: the peer it was heard from, '' when this page made the change */
+/** @typedef {{at: number, from: string, by?: Record<string, number>}} Stamp `from`: the peer it was heard from, '' when this page made the change;
+ * `by`: who changed it before that and when last (at most BY_KEPT others), so a later change by somebody else does not hide whose work it holds */
 /** @type {Map<string, Stamp>} id -> the last change seen here */
 const edits = new Map();
 /** @type {Map<string, Stamp>} id -> when it was removed */
@@ -37,11 +38,23 @@ const healRemovals = new WeakMap();
 /** edits outside the lock gate that still change an object's saved state (a paint stroke): type -> its id field */
 const STAMPED_TOO = /** @type {Record<string, string>} */ ({ meshpaint: 'uuid', uvpaint: 'uuid' });
 
+/** how many earlier changers one stamp keeps */
+const BY_KEPT = 4;
 /** @param {Map<string, Stamp>} map @param {string} id @param {number} at @param {string} from */
 function put(map, id, at, from) {
-	const before = map.get(id)?.at;
+	const old = map.get(id);
+	const before = old?.at;
+	let by = old?.by;
+	if (old && old.from !== from) {
+		/** @type {Record<string, number>} */
+		const was = { ...by, [old.from]: old.at };
+		delete was[from];
+		const names = Object.keys(was);
+		if (names.length > BY_KEPT) delete was[names.reduce((x, y) => (was[x] <= was[y] ? x : y))];
+		by = was;
+	}
 	map.delete(id); // newest last: the first key is the oldest
-	map.set(id, { at: before !== undefined && before >= at ? before + 1 : at, from });
+	map.set(id, { at: before !== undefined && before >= at ? before + 1 : at, from, ...(by ? { by } : {}) });
 	if (map.size > STAMPS_KEPT) map.delete(/** @type {string} */ (map.keys().next().value));
 }
 
@@ -77,6 +90,12 @@ export function noteEditMessage(data, at, opts = {}) {
 		put(gone, data.uuid, at, from);
 		return;
 	}
+	// an object put into a group, or taken out of one (`group`: the group, or 'up'): a change of that object, not a making
+	if (data.type === 'group' && typeof data.group === 'string' && data.group) {
+		const id = data.uuid;
+		if (typeof id === 'string' && id && !gone.has(id) && (!holds || holds(id))) put(edits, id, at, from);
+		return;
+	}
 	const made = namedUuids(data);
 	if (made.length) {
 		const replaces = data.override === true || data.replace === true;
@@ -105,6 +124,11 @@ export function noteEditMessage(data, at, opts = {}) {
 
 /** @param {string} id @returns {number | undefined} */
 export const editedAt = (id) => edits.get(id)?.at;
+/** when THIS page last changed or removed `id` itself (not what it heard from others), -Infinity when never @param {string} id @returns {number} */
+export function ownChangeAt(id) {
+	const own = (/** @type {Stamp | undefined} */ s) => (!s ? -Infinity : s.from === '' ? s.at : (s.by?.[''] ?? -Infinity));
+	return Math.max(own(edits.get(id)), own(gone.get(id)));
+}
 /** @param {string} id @returns {number | undefined} */
 export const goneAt = (id) => gone.get(id)?.at;
 
@@ -224,24 +248,61 @@ export function ownChangedSince(want, roots, since) {
 	return roots.filter((root) => asked.has(root.uuid)).map((root) => root.uuid);
 }
 
+/** @typedef {{uuid: string, children?: any[]}} TreeNode an object of the scene (three's own shape) */
+/** @typedef {{uuid: string, ids: string[], at: Map<string, number> | null, kids: Walked[]}} Walked an object with every id in it and,
+ * per person, when that person last changed something in it (null: nobody did, as far as this page knows) */
+/** @typedef {{walked: Walked[]}} TreeWalk the scene read once (walkTree), good for any number of people while nothing changes */
+
 /**
- * What a peer who joined at `since` may have missed of `from`'s work: the top-level objects with something in their
- * tree that `from` made or changed since. An object that was already named (`sent`) comes again only when more of it did.
- * @param {string} from @param {{uuid: string, ids: string[]}[]} roots @param {number} since @param {Map<string, number>} sent id -> parts, kept by the caller
- * @returns {string[]}
+ * Reads the whole scene ONCE: for each object every id in it and who changed something in it when. An ask about many
+ * people (sessionHandshake.js sendMissed) reuses it for all of them.
+ * @param {TreeNode[]} roots the top-level objects @returns {TreeWalk}
  */
-export function changedByPeer(from, roots, since, sent) {
-	return roots
-		.filter(({ uuid, ids }) => {
-			const n = ids.filter((id) => {
-				const s = edits.get(id);
-				return !!s && s.from === from && s.at >= since;
-			}).length;
-			if (n <= (sent.get(uuid) ?? 0)) return false;
-			sent.set(uuid, n);
-			return true;
-		})
-		.map((root) => root.uuid);
+export function walkTree(roots) {
+	const info = (/** @type {TreeNode} */ node) => {
+		/** @type {Walked} */
+		const me = { uuid: node.uuid, ids: [node.uuid], at: null, kids: (node.children ?? []).map(info) };
+		const s = edits.get(node.uuid);
+		if (s) {
+			me.at = new Map(Object.entries(s.by ?? {}));
+			me.at.set(s.from, s.at);
+		}
+		for (const kid of me.kids) {
+			for (const id of kid.ids) me.ids.push(id);
+			if (!kid.at) continue;
+			me.at ??= new Map();
+			for (const [who, at] of kid.at) if (at > (me.at.get(who) ?? -Infinity)) me.at.set(who, at);
+		}
+		return me;
+	};
+	return { walked: roots.map(info) };
+}
+
+/**
+ * What a peer who joined at `since` may have missed of `from`'s work: in each top-level object the HIGHEST objects
+ * `from` changed since, each standing for everything in it. So a moved part goes alone, and a model made since goes whole.
+ * An object above such a one that a third person (not this page, not the asker) changed since goes in its place:
+ * the asker may not hold that one either, and a part cannot land without the object it sits in.
+ * @param {string} from @param {TreeNode[] | TreeWalk} roots the top-level objects, or the scene already read (walkTree)
+ * @param {number} since @param {string} [asker]
+ * @returns {{uuid: string, ids: string[], at: number}[]} each with every id in it and when `from` last changed something in it
+ */
+export function changedByPeer(from, roots, since, asker = '') {
+	/** @type {{uuid: string, ids: string[], at: number}[]} */
+	const out = [];
+	const others = (/** @type {string} */ id) => {
+		const s = edits.get(id);
+		const fresh = (/** @type {string} */ who, /** @type {number} */ at) => who !== '' && who !== asker && at >= since;
+		return !!s && (fresh(s.from, s.at) || Object.entries(s.by ?? {}).some(([who, at]) => fresh(who, at)));
+	};
+	const pick = (/** @type {Walked} */ n) => {
+		const at = n.at?.get(from) ?? -Infinity;
+		if (at < since) return;
+		if (others(n.uuid)) out.push({ uuid: n.uuid, ids: n.ids, at });
+		else n.kids.forEach(pick);
+	};
+	(Array.isArray(roots) ? walkTree(roots) : roots).walked.forEach(pick);
+	return out;
 }
 
 /** What `from` removed since (at most `max`): told to a peer that may have been given it again after the removal passed it by.
@@ -254,43 +315,126 @@ export function removedByPeer(from, since, max = 256) {
 
 /** how many people a guest is answered about */
 export const MISSED_PEOPLE = 64;
-/** how many parts (objects with everything in them) one guest is sent again in all: its limit for a host's edits is 600 in two minutes */
-export const MISSED_PARTS = 400;
+/** how many parts (objects with everything in them) one guest is sent again in all: a guest does not count its host's
+ * edits (peerRateGate.js), so this bounds the host's own work for one guest */
+export const MISSED_PARTS = 20000;
+/** ...and by a page that is not the host (any more): there each part counts as an edit of ours (600 in two minutes) */
+export const MISSED_PARTS_GUEST = 400;
+/** how many removals one guest is told in all: each one counts as an edit of the host there (600 in two minutes) */
+export const MISSED_TOLD = 256;
 /** how many asks one guest is answered: three for each of those people, and a few */
 export const MISSED_ASKS_MAX = 200;
+/** how many times one guest may ask for refused objects again */
+export const MISSED_AGAIN_MAX = 16;
+/** ...how far apart, and how many parts they may bring in all (sent a second time) */
+export const MISSED_AGAIN_GAP_MS = 900;
+export const MISSED_AGAIN_PARTS = 4000;
+/** asks of one guest are answered this far apart; one that comes earlier waits its turn (missedWait, missedNext) */
+export const MISSED_ASK_GAP_MS = 250;
+/** how many ids of `again` asks wait for their turn at most */
+export const MISSED_AGAIN_WAIT = 512;
+/** an ask that waited longer is left out, an `again` ask too: its answer would land outside the guest's answer window, where
+ * an older copy could go back over a newer one (a full line, MISSED_PEOPLE asks a MISSED_ASK_GAP_MS apart, just fits) */
+export const MISSED_WAIT_MAX_MS = 16000;
+/** two pages stamp the same change of a third person a little apart: the guest's copy counts as the newer one only past this */
+export const MISSED_SLACK_MS = 500;
 
-/** @typedef {{since: number, sent: Map<string, Map<string, number>>, told: Set<string>, asks: number, parts: number}} MissedRow one guest we
- * answered: from when on it may have missed something, what was sent again since (peer -> object -> parts), the removals it was told */
+/** @typedef {{since: number, sent: Map<string, Map<string, number>>, told: Set<string>, asks: number, parts: number, again: number, againAt: number, againParts: number, askAt: number, wait: Map<string, {known?: {e?: [string, number][]} | null, at: number}>, waitAgain: Set<string>, waitAgainAt: number, waitKnown?: {e?: [string, number][]} | null, timer?: any, due?: number, conn?: any}} MissedRow one guest we
+ * answered: from when on it may have missed something, what was sent again since (peer -> object -> that peer's newest change in it
+ * then), the removals it was told */
 /** @param {number} since @returns {MissedRow} */
-export const missedRow = (since) => ({ since, sent: new Map(), told: new Set(), asks: 0, parts: 0 });
+export const missedRow = (since) => ({ since, sent: new Map(), told: new Set(), asks: 0, parts: 0, again: 0, againAt: -Infinity, againParts: 0, askAt: -Infinity, wait: new Map(), waitAgain: new Set(), waitAgainAt: 0 });
 
 /**
- * One ask of a guest about `from`'s work (sessionHandshake.js sendMissed): the removals are told, the objects sent.
- * An object that would pass the guest's limit, or that did not leave, is not counted as sent: a later ask may bring it.
- * @param {MissedRow} row @param {string} from @param {{uuid: string, ids: string[]}[]} roots @param {number} since
- * @param {(uuid: string) => boolean} heal sends one object, true when it left @param {(uuid: string) => void} tell says one removal
+ * One ask of a guest about `from`'s work (sessionHandshake.js sendMissed): the removals are told, the objects sent to
+ * REPLACE the guest's copies. An object goes again only when `from` changed more of it since it went. Left for a
+ * (or the guest could not take it: `again`, which is not counted as an ask). Left for a
+ * later ask (not counted as sent): one the guest holds a newer copy of (`known`: a change that has not reached this
+ * page yet), one `ok` refuses (somebody holds it), one that would pass the limit, and all of them when nothing left.
+ * @param {MissedRow} row @param {string} from @param {TreeNode[] | TreeWalk} roots (or the scene already read: walkTree) @param {number} since
+ * @param {{asker?: string, known?: {e?: [string, number][]} | null, again?: Set<string>, ok?: (ids: string[]) => boolean, max?: number, send: (uuids: string[]) => boolean, tell: (uuid: string) => void}} o
+ *   `send`: all of them in one go, true when they left; `tell` says one removal
  * @returns {number} how many objects were sent
  */
-export function missedFor(row, from, roots, since, heal, tell) {
-	if (++row.asks > MISSED_ASKS_MAX) return 0;
-	const sent = row.sent.get(from) ?? new Map();
-	const again = changedByPeer(from, roots, since, sent);
-	if (again.length && !row.sent.has(from)) {
-		if (row.sent.size >= MISSED_PEOPLE) return 0;
-		row.sent.set(from, sent);
-	}
+export function missedFor(row, from, roots, since, o) {
+	if (!o.again && ++row.asks > MISSED_ASKS_MAX) return 0;
 	for (const uuid of removedByPeer(from, since)) {
-		if (row.told.has(uuid) || row.told.size >= 4 * MISSED_PARTS) continue;
+		if (row.told.has(uuid) || row.told.size >= MISSED_TOLD) continue;
 		row.told.add(uuid);
-		tell(uuid);
+		o.tell(uuid);
 	}
-	return again.filter((uuid) => {
-		const parts = roots.find((r) => r.uuid === uuid)?.ids.length ?? 1;
-		const ok = row.parts + parts <= MISSED_PARTS && heal(uuid);
-		if (ok) row.parts += parts;
-		else sent.delete(uuid);
-		return ok;
-	}).length;
+	const sent = row.sent.get(from) ?? new Map();
+	if (!row.sent.has(from) && row.sent.size >= MISSED_PEOPLE) return 0;
+	const theirs = new Map(o.known?.e ?? []);
+	const newest = (/** @type {string[]} */ ids, /** @type {(id: string) => number | undefined} */ at) => ids.reduce((m, id) => Math.max(m, at(id) ?? -Infinity), -Infinity);
+	let parts = row.parts;
+	let againParts = row.againParts;
+	const go = changedByPeer(from, roots, since, o.asker).filter((n) => {
+		if (n.at <= (sent.get(n.uuid) ?? -Infinity) && !(o.again && n.ids.some((id) => o.again?.has(id)))) return false;
+		if (theirs.size && newest(n.ids, (id) => theirs.get(id)) > newest(n.ids, editedAt) + MISSED_SLACK_MS) return false;
+		if (parts + n.ids.length > (o.max ?? MISSED_PARTS) || (o.ok && !o.ok(n.ids))) return false;
+		if (o.again && againParts + n.ids.length > MISSED_AGAIN_PARTS) return false;
+		parts += n.ids.length;
+		againParts += n.ids.length;
+		return true;
+	});
+	if (!go.length || !o.send(go.map((n) => n.uuid))) return 0;
+	row.parts = parts;
+	if (o.again) row.againParts = againParts;
+	row.sent.set(from, sent);
+	for (const n of go) sent.set(n.uuid, n.at);
+	return go.length;
+}
+
+/**
+ * An ask of a guest takes its place in the line: one per person asked about (a newer ask about the same person takes
+ * the older one's place, with its newer `known`), and the ids of `again` asks together, with the newest `known` of
+ * those. Nothing is answered here.
+ * @param {MissedRow} row @param {string} from @param {{e?: [string, number][]} | null | undefined} known
+ * @param {string[] | undefined} again @param {number} now the clock of missedNext
+ */
+export function missedWait(row, from, known, again, now) {
+	if (again?.length) {
+		if (row.again >= MISSED_AGAIN_MAX) return;
+		if (!row.waitAgain.size) row.waitAgainAt = now;
+		for (const id of again) if (row.waitAgain.size < MISSED_AGAIN_WAIT) row.waitAgain.add(id);
+		row.waitKnown = known;
+	} else if (row.wait.has(from) || row.wait.size < MISSED_PEOPLE) row.wait.set(from, { known, at: now });
+}
+
+/** Asks that waited too long leave the line. @param {MissedRow} row @param {number} now @returns {boolean} does anybody still wait */
+export function missedWaiting(row, now) {
+	if (row.again >= MISSED_AGAIN_MAX || now - row.waitAgainAt > MISSED_WAIT_MAX_MS) row.waitAgain.clear();
+	for (const [from, ask] of row.wait) if (now - ask.at > MISSED_WAIT_MAX_MS) row.wait.delete(from);
+	return row.wait.size > 0 || row.waitAgain.size > 0;
+}
+
+/**
+ * Whose turn it is at `now` (any steady clock, ms): one ask each MISSED_ASK_GAP_MS, an `again` ask only each
+ * MISSED_AGAIN_GAP_MS (it goes first when it is due). The ask returned has left the line and counts as answered now.
+ * An ask that waited too long (MISSED_WAIT_MAX_MS) leaves the line unanswered.
+ * @param {MissedRow} row @param {number} now
+ * @returns {{from: string, known?: {e?: [string, number][]} | null, again?: string[]} | {wait: number} | null} null: nobody waits
+ */
+export function missedNext(row, now) {
+	if (!missedWaiting(row, now)) return null;
+	const turn = row.askAt + MISSED_ASK_GAP_MS;
+	const againTurn = Math.max(turn, row.againAt + MISSED_AGAIN_GAP_MS);
+	if (row.waitAgain.size && now >= againTurn) {
+		const again = [...row.waitAgain];
+		const known = row.waitKnown;
+		row.waitAgain.clear();
+		row.waitKnown = undefined;
+		row.again++;
+		row.askAt = row.againAt = now;
+		return { from: '', known, again };
+	}
+	if (!row.wait.size) return { wait: againTurn - now };
+	if (now < turn) return { wait: turn - now };
+	const [from, ask] = /** @type {[string, {known?: any}]} */ (row.wait.entries().next().value);
+	row.wait.delete(from);
+	row.askAt = now;
+	return { from, known: ask.known };
 }
 
 /** @returns {number} session time the scene on screen was put there (the last clear), -Infinity before any */

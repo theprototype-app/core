@@ -1056,7 +1056,15 @@ export function layerGrid(rows, spec, part, slow) {
 			}
 			if (layer === 'body') for (let q = 0; q < 3; q++) color[k * 4 + q] += white[q];
 			// before the edge the river's surface hands over to the sheet, which shines less: smooth water there was one gold band
-			if (layer === 'body' && r.fall <= 0.5) alpha *= part === 'sheet' ? over(r) : 1 - over(r);
+			if (layer === 'body') {
+				// (the two together cover as much as one did: as plain shares the cliff showed through)
+				const whole = Math.min(1, alpha);
+				if (r.fall <= 0.5) alpha = 1 - (1 - whole) ** (part === 'sheet' ? over(r) : 1 - over(r));
+				// the river's surface goes on towards the edge, too faint to see: it carries the depth, the sheet has none. Without it
+				// the Cinematic view took the river bed for the surface there, and its shade broke into dark flecks along the waves.
+				// It ends just before the edge, where the rock lies close under the water; over the edge that end was seen as steps
+				if (part !== 'sheet' && faint(r) && whole > 0.5 && r.lip < -4 + 3.5 * patchy(x * Math.max(1, spec.width / 26) * 6.1, r.no + 1.9)) alpha = Math.max(alpha, 0.012);
+			}
 			if (slow !== undefined && part !== 'sheet') alpha *= slow ? lane(x) : 1 - lane(x);
 			if (r.lost && layer === 'body' && r.fall < 0.3) alpha *= 1 - r.lost;
 			if (r.covered && layer === 'foam') alpha *= 1 - smoothstep(0.5, 0.8, Math.abs(x)); // no bank there: a wider river lies over it
@@ -1093,7 +1101,7 @@ export function layerGrid(rows, spec, part, slow) {
 			const a = i * n + c, b = a + 1, d = a + n, e = d + 1;
 			if (layer === 'body') {
 				const steep = Math.max(rows[i].fall, rows[i + 1].fall) > 0.5;
-				if (part === 'sheet' ? !steep && over(rows[i]) + over(rows[i + 1]) === 0 : steep || over(rows[i]) * over(rows[i + 1]) === 1) continue;
+				if (part === 'sheet' ? !steep && over(rows[i]) + over(rows[i + 1]) === 0 : !faint(rows[i]) && (steep || over(rows[i]) * over(rows[i + 1]) === 1)) continue;
 			}
 			if (color[a * 4 + 3] + color[b * 4 + 3] + color[d * 4 + 3] + color[e * 4 + 3] < 0.02) continue; // nobody would see it
 			index.push(a, b, d, b, e, d);
@@ -1103,6 +1111,15 @@ export function layerGrid(rows, spec, part, slow) {
 	const ring = collars(rows, spec.width, [...lipBoulders(rows, spec.width), ...bankStones(rows, spec.width)], spec.foam), first = rows.length * n;
 	for (const i of ring.index) index.push(first + i);
 	return { position: join(position, ring.position), uv: join(uv, ring.uv), color: join(color, ring.color), index, n };
+}
+
+/**
+ * Where a river is a whole surface: not where it fades out, in the river it joins or under a wider one. @param {WaterRow[]} rows
+ * @param {any} spec @returns {boolean[]} one for each row
+ */
+export function solidRows(rows, spec) {
+	const end = spec.meets ? (rows.find((r) => r.fall < 0.3 && r.left < spec.meets.width * 6 && inside(spec.meets, r.p[0], r.p[2]) > -6)?.s ?? Infinity) : Infinity;
+	return rows.map((r) => r.s < end && !(r.mouth > 0) && !(/** @type {any} */ (r).lost > 0));
 }
 
 /** @param {Float32Array} a @param {Float32Array} b */
@@ -1138,13 +1155,16 @@ const AIR = [0.64, 0.83, 1]; // a little blue: between the strands of a fall in 
 /** a "#rrggbb" as light, never 0 @param {string | undefined} hex */
 const linear = (hex) => [1, 3, 5].map((i) => Math.max(0.01, (parseInt((hex ?? '#2b4f4a').slice(i, i + 2), 16) / 255) ** 2.2));
 
+/** just before the edge, where the river's surface goes on unseen under the sheet @param {WaterRow} r */
+const faint = (r) => r.lip > -9 && r.lip < 0;
+
 /** 0 = the river's own surface, 1 = the sheet that goes over the edge @param {WaterRow} r */
 const over = (r) => Math.max(smoothstep(-6, -2, r.lip) * (1 - smoothstep(6, 10, r.lip)), smoothstep(0.1, 0.35, r.step)); // (steps too: as the river's own surface their steep faces mirrored the sky)
 
 /** the white tongues before an edge: each begins at a place of its own, some reach far back, between them the water is clear @param {WaterRow} r @param {number} x @param {number} width */
 function tongue(r, x, width) {
-	const m = Math.max(1, width / 26), far = 3 + 4 * patchy(x * m * 3.1, r.no * 1.3 + 2.2);
-	return smoothstep(-far, -far * 0.4, r.lip) * (r.lip < 8 ? 1 : 0) * (0.25 + 0.75 * smoothstep(0.35, 0.8, patchy(x * m * 5.7, r.no + 0.8)));
+	const m = Math.max(1, width / 26), far = 1.2 + 7 * patchy(x * m * 8.3, r.no * 1.3 + 2.2) ** 1.6; // each begins at a place of its own, 1 to 7 m before it
+	return smoothstep(-far, -far * 0.25, r.lip) * (r.lip < 8 ? 1 : 0) * (0.25 + 0.75 * smoothstep(0.35, 0.8, patchy(x * m * 5.7, r.no + 0.8)));
 }
 
 /** 0 = the fast middle of the river, 1 = the slow water at its banks @param {number} x */
@@ -1181,7 +1201,7 @@ function thick(layer, r, x, width, light = false) {
 	if (layer === 'body') return (1 - r.fall * smoothstep(3, 14, r.down) * (light ? 0 : 0.8) * smoothstep(0.66, 0.98, Math.abs(x) + 0.16 * (patchy(r.down * 0.07, x < 0 ? 0.6 : 3.7) - 0.4))) * (1 - r.fall * smoothstep(8, 34, r.down) * (1 - (1 - 0.75 * gap) * (0.88 + 0.12 * chute) * (1 - 0.25 * smoothstep(0.5, 1, r.low))));
 	const torn = 1 - (layer === 'veil' ? 0.5 : 1) * smoothstep(0.55, 1, Math.abs(x)) * smoothstep(0.3, 0.7, patchy(s * 1.6, x < 0 ? 1 : 3.4));
 	// the lip: clear water bends over it and turns white sooner here, later there, never along one line
-	const lip = (layer === 'veil' ? Math.min(11, width * 0.28) : Math.min(8, width * 0.26)) * patchy(x * m * 5.3, layer === 'veil' ? 2.2 : 5.1);
+	const lip = (layer === 'veil' ? Math.min(24, width * 0.4) * (0.35 + patchy(x * m * 5.3, 2.2)) : Math.min(8, width * 0.26) * patchy(x * m * 5.3, 5.1));
 	return (1 - 0.8 * gap) * (layer === 'veil' ? 0.45 + 0.55 * chute : 0.16 + 0.84 * chute) * torn * (0.03 + 0.97 * smoothstep(lip * 0.3, lip * 1.7 + 0.2, r.down));
 }
 
@@ -1199,7 +1219,7 @@ function alphaOf(layer, r, x, spec, open) {
 	if (layer === 'body') return (soft + (1 - smoothstep(0.978, 1, x) - soft) * (1 - bent)) * (spec.opacity + (0.97 - spec.opacity) * Math.max(r.fall, r.lip < 12 ? smoothstep(-7, -2, r.lip) : 0)) * (1 - 0.06 * r.open * r.fall); // the rock shows a little lower down, where the fall comes apart
 	// strands above, clumps below: from about mid height the water comes apart
 	if (layer === 'falls') return Math.min(1, r.fall * (1 - smoothstep(0.7 - 0.3 * r.open, 1, x)) * (0.6 + 0.8 * spec.foam) * (1 - (/** @type {any} */ (spec).light ? 0 : 0.35) * smoothstep(0.35, 0.8, r.low)));
-	if (layer === 'veil') return Math.min(1, r.fall * (1 - smoothstep(0.93, 1, x)) * (0.75 + 0.8 * spec.foam) * (0.6 + 0.4 * smoothstep(0.03, 0.25, r.low)));
+	if (layer === 'veil') return Math.min(1, r.fall * (1 - smoothstep(0.93, 1, x)) * (0.75 + 0.8 * spec.foam) * (0.6 + 0.4 * smoothstep(0.03, 0.25, r.low)) * (1 - 0.45 * smoothstep(0.62, 0.95, r.low)));
 	if (layer === 'boil') return Math.min(1, boiling(r) * (1 - smoothstep(0.74, 1, x)) * (0.55 + spec.foam));
 	// calm water in the middle is dark and clear: white only where it breaks (r.foam) and along the banks
 	const bank = smoothstep(0.72, 0.92, x) * 0.3 * (1 - open);
@@ -1328,7 +1348,10 @@ function clumpField(w, h) {
 	const from = new Float32Array(w * h), out = new Float32Array(w * h);
 	for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
 		const x = i / w, y = j / h, u = x + (fbm(x, y, 9, 11, 2, 131) - 0.5) * 0.07, v = y + (fbm(x, y, 9, 11, 2, 151) - 0.5) * 0.09;
-		from[j * w + i] = smoothstep(0.42, 0.74, 0.85 * fbm(u, v, 15, 11, 3, 149) + 0.15 * fbm(u, v, 5, 4, 2, 157) + 0.4 * (fbm(x, y, 41, 25, 3, 163) - 0.5));
+		// big ones, middling ones and single splashes; and they come in pulses, with thin water between
+		const pulse = 0.45 + 0.9 * smoothstep(0.32, 0.62, fbm(x, y, 5, 3, 2, 157)), fine = 0.4 * (fbm(x, y, 41, 25, 3, 163) - 0.5);
+		const big = smoothstep(0.52, 0.74, fbm(u, v, 7, 5, 3, 149) + fine), mid = smoothstep(0.55, 0.74, fbm(u, v, 17, 12, 2, 179) + fine), small = smoothstep(0.64, 0.8, fbm(x, y, 37, 27, 2, 181));
+		from[j * w + i] = Math.min(1, pulse * Math.max(big, 0.85 * mid, 0.6 * small));
 	}
 	// twice round, so a tail runs on over the seam; how long it is differs from thread to thread
 	for (let i = 0; i < w; i++) for (let j = 0, held = 0; j < h * 2; j++) {

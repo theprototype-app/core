@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { normalizeFlowPath } from './flowPathCore.js';
 import { mistLight, readAirLight } from '../air/airCore.js';
-import { SKEW, wallBehind, waterRows, layerGrid, wetGrid, bankStones, collars, standing, groundUnder, lieOn, meet, inside, behind, driftPixels, edgeSpray, sprayFeet, sprayPuff, foamPixels, reliefPixels, ripplePixels, lipBoulders, rnd, TILE_TIME } from './flowWaterCore.js';
+import { SKEW, wallBehind, waterRows, layerGrid, wetGrid, solidRows, bankStones, collars, standing, groundUnder, lieOn, meet, inside, behind, driftPixels, edgeSpray, sprayFeet, sprayPuff, foamPixels, reliefPixels, ripplePixels, lipBoulders, rnd, TILE_TIME } from './flowWaterCore.js';
 
 // The natural look of a Flow path (LAZY: flowPaths.js loads it when a river with look "natural" is
 // on screen). Layers over the path (the water, lace of foam, strands and a veil in the falls) and a spray
@@ -103,8 +103,8 @@ export function skyFor(scene) {
 	return map;
 }
 
-/** @param {any[]} rows @param {any} spec @param {'body'|'sheet'|'foam'|'falls'|'veil'|'boil'} layer @param {boolean} [slow] */
-function geometryOf(rows, spec, layer, slow) {
+/** @param {any[]} rows @param {any} spec @param {'body'|'sheet'|'foam'|'falls'|'veil'|'boil'} layer @param {boolean} [slow] @param {boolean} [solid] only the course that carries depth, or only the rest */
+function geometryOf(rows, spec, layer, slow, solid) {
 	const g = layerGrid(rows, spec, layer, slow);
 	if (!g.index.length) return null;
 	const out = new THREE.BufferGeometry();
@@ -113,6 +113,13 @@ function geometryOf(rows, spec, layer, slow) {
 	out.setAttribute('color', new THREE.BufferAttribute(g.color, 4));
 	out.setIndex(g.index);
 	out.computeVertexNormals();
+	if (solid !== undefined) {
+		// taken apart after the normals are known: no seam between the two
+		const own = solidRows(rows, spec), part = [];
+		for (let i = 0; i < g.index.length; i += 3) if ((own[Math.floor(Math.min(g.index[i], g.index[i + 1], g.index[i + 2]) / g.n)] ?? false) === solid) part.push(g.index[i], g.index[i + 1], g.index[i + 2]);
+		if (!part.length) return out.dispose(), null;
+		out.setIndex(part);
+	}
 	return out;
 }
 
@@ -333,7 +340,7 @@ export function createFlowWater(record, opts = {}) {
 	const scrolls = [];
 	/** @type {any[]} */
 	const trash = [];
-	/** @type {{name: string, layer: 'body'|'sheet'|'foam'|'falls'|'veil'|'boil', slow: boolean | undefined, material: any, order: number}[]} */
+	/** @type {{name: string, layer: 'body'|'sheet'|'foam'|'falls'|'veil'|'boil', slow: boolean | undefined, material: any, order: number, solid?: boolean}[]} */
 	const layers = [];
 
 	/** @param {string} name @param {'body'|'sheet'|'foam'|'falls'|'veil'|'boil'} layer @param {any} material @param {number} order @param {boolean} [slow] */
@@ -382,6 +389,8 @@ export function createFlowWater(record, opts = {}) {
 	sheet.envMapIntensity = 0.4; // clear green water bends over the edge, it does not mirror the pale sky
 	add('sheet', 'sheet', sheet, 8);
 	balanced(sheet);
+	/** the same surface with depth, for a river that must not have any where it ends @type {any} */
+	let solid = null;
 	const over = (/** @type {number} */ n) => ({ ...common, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -n, polygonOffsetUnits: -n });
 	// foam under a second picture that moves a little slower and to the side: pieces of it open and close on their way. Nearly the same pace: holes that lag far behind look like foam that blinks in its place
 	const foamOf = () => {
@@ -421,7 +430,7 @@ export function createFlowWater(record, opts = {}) {
 		let done = false;
 		try {
 			for (const l of layers) {
-				const geometry = geometryOf(rows, spec, l.layer, l.slow);
+				const geometry = geometryOf(rows, spec, l.layer, l.slow, l.solid);
 				if (geometry) next.push(visual(new THREE.Mesh(geometry, l.material), l.name, l.order));
 				yield;
 			}
@@ -533,6 +542,12 @@ export function createFlowWater(record, opts = {}) {
 		if (joins.length) spec = /** @type {any} */ ({ ...spec, joined: joins });
 		const joined = meet(spec, others), drowned = !joined && spec.width > 30 && others.some((o) => inside(o, end[0], end[2]) > 0);
 		if (drowned) spec = /** @type {any} */ ({ ...spec, drowned });
+		if ((joined || rows.some((r) => r.covered)) && water.depthWrite) {
+			// all the way there it still is the surface: without depth the Cinematic view took the river bed for it, and its shade broke into dark flecks
+			const deep = (solid = water.clone());
+			trash.push(deep);
+			for (const l of layers.filter((q) => q.layer === 'body')) (l.solid = false), layers.push({ ...l, material: deep, solid: true });
+		}
 		if (rows.some((r) => r.covered)) {
 			// it ends under a wider one: drawn before it and without depth, else it cut the wide one out and its end was a dark line in the Cinematic view
 			water.depthWrite = false;
@@ -645,7 +660,7 @@ export function createFlowWater(record, opts = {}) {
 				let top = group.parent;
 				while (top.parent) top = top.parent;
 				const map = skyFor(top);
-				for (const m of [water, sheet]) {
+				for (const m of solid ? [water, sheet, solid] : [water, sheet]) {
 					if (m.envMap === map) continue;
 					m.needsUpdate = !m.envMap !== !map; // with or without: another program
 					m.envMap = map;

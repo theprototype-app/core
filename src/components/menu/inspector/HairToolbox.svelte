@@ -54,7 +54,7 @@
 	/** @param {string} c */
 	const colour = (c) => set({ colours: $hairBrush.colours.map((x, i) => (i === now ? c : x)) });
 	const blends = $derived(colours(tool.value) && $hairBrush.many > 1);
-	const own = $derived(hair ? hairColour(/** @type {any} */ ($objectsGroup)?.getObjectByProperty('uuid', uuid)) : '#000000');
+	const own = $derived(hair ? hairColour(/** @type {any} */ ($objectsGroup)?.getObjectByProperty('uuid', uuid)) : '#000000'); // tokens-ok: a colour to compare with, never painted
 	const through = $derived(goesThrough($hairBrush, own));
 	/** the highlights' width is the head's, not the brush's */
 	const width = $derived(hair?.map && tool.value === 'lights' ? WIDTHS[mapOn(uuid)?.wide ?? 1] : 'medium');

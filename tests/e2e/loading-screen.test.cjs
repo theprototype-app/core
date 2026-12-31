@@ -191,6 +191,8 @@ h.run(async () => {
 	async function playPage(name, o = {}) {
 		const ctx = await browser.newContext({ ignoreHTTPSErrors: true, ...(o.context ?? {}) });
 		await ctx.addInitScript(INIT, { dripMs: o.dripMs ?? 0 });
+		// LS_SLOW_HOOK=ms: the test hooks' own file (testFacade.js, dev server) comes that much later, as on a loaded machine
+		if (+(process.env.LS_SLOW_HOOK || 0)) await ctx.route(/\/testFacade\.js(\?|$)/, async (route) => { await new Promise((r) => setTimeout(r, +(process.env.LS_SLOW_HOOK || 0))); return route.continue().catch(() => {}); });
 		await ctx.route('**/e2e-scenes/*.tpscene', (route) => {
 			const key = /** @type {keyof typeof FILES} */ (path.basename(new globalThis.URL(route.request().url()).pathname, '.tpscene'));
 			return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: FILES[key] });
@@ -340,7 +342,11 @@ h.run(async () => {
 		check(end.line === '1 object did not load' && JSON.stringify(end.names) === JSON.stringify(['Harbour duck']), `3.2 the end says "1 object did not load" and names it (${end.line}; ${JSON.stringify(end.names)})`);
 		check(end.sr === '1 object did not load', `3.3 the screen reader hears the same (${end.sr})`);
 		check(end.buttons === 1 && end.fits && end.tall >= 44 && end.scroll, `3.4 sideways: one Start, on screen, a finger's height (${end.tall} px), nothing wider than the phone`);
+		const oldRead = await heldNow(P.page);
+		const w0 = Date.now();
+		await P.page.waitForFunction(() => !!(/** @type {any} */ (window).__tp?.test?.v1?.loadHold), null, { timeout: 120000 }).catch((/** @type {any} */ e) => console.log('  3.5 wait failed: ' + String(e).slice(0, 120)));
 		const held = await heldNow(P.page);
+		console.log(`  3.5 read: at once ${JSON.stringify(oldRead)} · after waiting ${Date.now() - w0} ms for the test hooks ${JSON.stringify(held)}`);
 		check(held?.held === true, '3.5 the game is still held at the end, until the press');
 		await P.page.click('#tp-load button');
 		await playing(P.page, '3.6 Start plays (one press, no second start card)');

@@ -1,0 +1,1 @@
+- **Fixed:** a black coat with white tips, like a silver fox, keeps its black and its white near you. Fading its thin hairs into each other had turned it grey.

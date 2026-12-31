@@ -304,6 +304,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			fuFall: { value: new THREE.Vector3(0, -1, 0) },
 			fuTip: { value: new THREE.Vector4() },
 			fuCell: { value: 1 },
+			fuSpread: { value: 0 }, // 1 = its tips are far lighter than the coat (a silver fox)
 			fuHigh: { value: new THREE.Vector4(1, 1, 0, 0) }, // of the undercoat: how high its first layer stands, how much further the next
 			...(field ? { fuMap: { value: field.map }, fuArea: { value: field.where }, fuEye: { value: field.eye }, fuBase: { value: field.base } } : {}),
 			...(moved ? { fuMoved: { value: moved.texture } } : {}),
@@ -313,6 +314,15 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		};
 		const colours = g.attributes.color ?? null;
 		const around = new THREE.Sphere(new THREE.Vector3(), 1);
+		const luma = (/** @type {number} */ r, /** @type {number} */ g, /** @type {number} */ b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+		/** how light its painted colours are on average */
+		let painted = 1;
+		if (colours) {
+			const step = Math.max(1, Math.floor(colours.count / 500));
+			let sum = 0, n = 0;
+			for (let i = 0; i < colours.count; i += step, n++) sum += luma(colours.getX(i), colours.getY(i), colours.getZ(i));
+			painted = sum / Math.max(1, n);
+		}
 		/** @type {any[]} */
 		const trash = field ? [field.map] : [];
 		/** @type {any[]} */
@@ -554,6 +564,9 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 				}
 				material.envMapIntensity = from.envMapIntensity ?? 1;
 			}
+			// how light a picture is is not known here: such a coat fades as every other
+			const own = /** @type {any} */ (parts[0]?.material), tip = u.fuTip.value;
+			u.fuSpread.value = own && !own.map && tip.w ? THREE.MathUtils.smoothstep(luma(tip.x, tip.y, tip.z) - luma(own.color.r, own.color.g, own.color.b) * painted, 0.45, 0.65) : 0;
 		}
 
 		let drawn = n;

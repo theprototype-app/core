@@ -1460,7 +1460,7 @@ export function sprayPuff(f, i, time, amount) {
 		p: [f.p[0] + f.side[0] * across + f.along[0] * down, f.p[1] + up, f.p[2] + f.side[2] * across + f.along[2] * down],
 		size: (high * 0.78 + f.width * 0.2) * (0.5 + age * 1.15),
 		white: f.drop > 6 ? 0.8 : 0.95,
-		alpha: amount * (f.drop > 6 ? 0.64 : 0.46) * smoothstep(0, 0.12, age) * (1 - age) * Math.sqrt(1 - age),
+		alpha: amount * (f.drop > 6 ? 0.7 : 0.46) * smoothstep(0, 0.12, age) * (1 - age) * Math.sqrt(1 - age),
 		turn: rnd(seed + 3) * Math.PI * 2 + age * (rnd(seed + 4) - 0.5)
 	};
 }

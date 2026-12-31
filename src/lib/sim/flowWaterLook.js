@@ -116,7 +116,8 @@ function geometryOf(rows, spec, layer, slow, solid, back) {
 	out.computeVertexNormals();
 	if (solid !== undefined) {
 		// taken apart after the normals are known: no seam between the two
-		const own = solidRows(rows, spec), part = [];
+		// (leaned back it is inside the rock from the middle of the fall on: not drawn there)
+		const own = solidRows(rows, spec).map((v, i) => v && !(back && rows[i].fall > 0.3 && rows[i].low > 0.55)), part = [];
 		for (let i = 0; i < g.index.length; i += 3) if ((own[Math.floor(Math.min(g.index[i], g.index[i + 1], g.index[i + 2]) / g.n)] ?? false) === solid) part.push(g.index[i], g.index[i + 1], g.index[i + 2]);
 		if (!part.length) return out.dispose(), null;
 		out.setIndex(part);
@@ -230,7 +231,7 @@ function scrolling(tex) {
 /** falling water runs this much faster than it really would: from far off a true 25 m/s looks like slow motion. Its holes keep up with it, else a clump melted on its way */
 const FALLING = 2.2;
 /** how many puffs a cloud has: fewer on a phone @param {number} spray @param {boolean} light */
-const puffCount = (spray, light) => Math.round((light ? 18 : 94) * Math.min(1, 0.4 + spray));
+const puffCount = (spray, light) => Math.round((light ? 18 : 82) * Math.min(1, 0.4 + spray));
 
 const right = new THREE.Vector3(), up = new THREE.Vector3(), turned = new THREE.Quaternion(), own = new THREE.Quaternion(), lit = [1, 1, 1];
 

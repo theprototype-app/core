@@ -344,10 +344,11 @@ describe('one surface, and a fall that drops', () => {
 		expect(down.length).toBeGreaterThan(10);
 		for (const i of down) for (let c = 2; c < g.n - 2; c++) expect(used.has(i * g.n + c)).toBe(true);
 	});
-	it('where the land beside it lies lower its edges go down to it, they do not hang in the air; the middle stays', () => {
-		const make = (low) => {
+	it('below a fall its edges go down to the lower land beside it; a stream in its own bed keeps them', () => {
+		const make = (low, past = 10) => {
 			const spec = { ...main, speed: 3, width: 20, points: [[0, 6, 0], [0, 6, -200]] }, rows = waterRows(spec), ground = groundUnder(rows, 20);
 			const quad = (x0, x1, y) => (ground.add([x0, y, 5, x1, y, 5, x1, y, -205]), ground.add([x0, y, 5, x1, y, -205, x0, y, -205]));
+			rows.forEach((r) => (r.past = past));
 			quad(-30, 7, 5.8), quad(7, 30, low);
 			lieOn(rows, 20, ground.topAt);
 			const g = layerGrid(rows, spec, 'body'), i = rows.findIndex((r) => r.s > 100);
@@ -358,6 +359,43 @@ describe('one surface, and a fall that drops', () => {
 		expect(edge).toBeLessThan(4.4);
 		expect(other).toBeGreaterThan(5.5);
 		expect(Math.min(...make(5.8).slice(0, 3))).toBeGreaterThan(5.5);
+		expect(Math.min(...make(4, 60).slice(0, 3))).toBeGreaterThan(5.5);
+	});
+	it('a stream whose path runs on past its mouth turns in before it, it does not loop back over the land', () => {
+		const river = { ...main, width: 40, points: [[0, 0, 200], [0, -2, -200]] }, others = [{ rows: waterRows(river), width: 40 }];
+		const turns = (end) => {
+			const m = meet({ ...main, width: 8, points: [[120, 5, 60], [70, 3, 40], end] }, others);
+			return Math.min(...m.points.slice(2).map((q, i) => {
+				const a = m.points[i], p = m.points[i + 1], u = [p[0] - a[0], p[2] - a[2]], v = [q[0] - p[0], q[2] - p[2]];
+				return (u[0] * v[0] + u[1] * v[1]) / Math.hypot(...u) / Math.hypot(...v);
+			}));
+		};
+		expect(turns([28, 0.2, 30])).toBeGreaterThan(-0.2);
+		expect(turns([24, 0.2, -10])).toBeGreaterThan(-0.2);
+		// beside the river it ran up against the stream
+		expect(turns([26, 0.2, 52])).toBeGreaterThan(-0.2);
+	});
+	it('no ground stands above the water of a stream: across a slope, over humps, wide falls and brooks alike', () => {
+		for (const width of [8, 20, 50]) for (const tilt of [-0.09, 0, 0.09]) {
+			const spec = { ...main, speed: 3, width, points: [[0, 100, 0], [0, 100, -60], [0, 5, -66], [0, 3, -260]] }, rows = waterRows(spec), ground = groundUnder(rows, width);
+			const land = (x, z) => 5 + ((z + 66) * 2) / 194 + tilt * x + 0.35 * Math.sin(z * 0.11) + 0.15 * Math.sin(x * 0.7);
+			for (let x = -50; x < 50; x += 2) for (let z = -260; z < -70; z += 2) {
+				const at = (i, j) => [x + i * 2, land(x + i * 2, z + j * 2), z + j * 2];
+				ground.add([...at(0, 0), ...at(1, 0), ...at(1, 1)]), ground.add([...at(0, 0), ...at(1, 1), ...at(0, 1)]);
+			}
+			lieOn(rows, width, ground.topAt);
+			const g = layerGrid(rows, spec, 'body');
+			let least = Infinity, seen = 0;
+			rows.forEach((r, i) => {
+				if (!(r.past > 32) || r.left < 10) return;
+				for (let c = 0; c < g.n; c++) {
+					const [x, y, z] = g.position.slice((i * g.n + c) * 3, (i * g.n + c) * 3 + 3), out = Math.abs((x - r.p[0]) * r.side[0] + (z - r.p[2]) * r.side[2]) / ((width / 2) * r.wide);
+					if (out < 0.8) (least = Math.min(least, y - land(x, z))), seen++;
+				}
+			});
+			expect(seen, `${width} m`).toBeGreaterThan(200);
+			expect(least, `${width} m wide, tilt ${tilt}`).toBeGreaterThan(0.05);
+		}
 	});
 	it('the pool lies between the rocks a fall lands on, not on top of them', () => {
 		const spec = { ...main, speed: 3, width: 20, points: [[0, 100, 0], [0, 100, -60], [0, 0, -66], [0, 0, -240]] }, rows = waterRows(spec), ground = groundUnder(rows, 20), foot = rows.find((r) => r.land > 0.9);

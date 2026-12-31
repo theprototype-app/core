@@ -230,7 +230,14 @@ export function meet(spec, others) {
 		const q = rows[rowAt(rows, Math.min(rows[rows.length - 1].s, r.s + on * half))];
 		return [0, 1, 2].map((c) => q.p[c] + (c === 1 ? 0.05 : q.side[c] * bank * (width / 2) * q.wide * k));
 	};
-	return { ...spec, meets: { rows: rows.filter((q) => Math.abs(q.s - r.s) < width * 5 + spec.width * 3), width }, joins: { s: r.s, bank }, points: [...spec.points, at(0.97, 0.12), at(0.66, 0.75), at(0.56, 1.7), at(0.5, 2.9)] };
+	// a path that runs on past that place would turn back on itself, in a loop that hung over the land: it turns in before
+	const own = [...spec.points], first = at(0.97, 0.12);
+	while (own.length > 2) {
+		const [p, q] = own.slice(-2), a = [q[0] - p[0], q[2] - p[2]], b = [first[0] - q[0], first[2] - q[2]];
+		if (a[0] * b[0] + a[1] * b[1] > -0.2 * Math.hypot(...a) * Math.hypot(...b) || Math.hypot(...b) > spec.width * 1.5) break;
+		own.pop();
+	}
+	return { ...spec, meets: { rows: rows.filter((q) => Math.abs(q.s - r.s) < width * 5 + spec.width * 3), width }, joins: { s: r.s, bank }, points: [...own, at(0.97, 0.12), at(0.66, 0.75), at(0.56, 1.7), at(0.5, 2.9)] };
 }
 
 /**
@@ -447,6 +454,8 @@ export function lieOn(rows, width, topAt) {
 	// the ground is known in squares of 2 m: laid on them as they are, a brook went over a ledge in stairs
 	// (narrow = as wide as it is there: a wide fall's stream hung in the air between the rocks)
 	const narrow = (/** @type {WaterRow} */ r) => width * r.wide < 16;
+	// under a fall the water lies between the rocks; everywhere else a stream has a bed, and lies over all of it
+	const landing = (/** @type {WaterRow} */ r) => (r.past ?? 99) < 30, stream = (/** @type {WaterRow} */ r) => r.past !== undefined && r.past >= 30 || width < 16, BED = 0.25;
 	for (let n = 0; n < 2; n++) tops.forEach((t, i) => {
 		const a = tops[i - 1], b = tops[i + 1];
 		if (t && a && b && narrow(rows[i])) tops[i] = t.map((v, j) => {
@@ -457,7 +466,13 @@ export function lieOn(rows, width, topAt) {
 	tops.forEach((t, i) => {
 		const known = (t ?? []).filter((v) => v !== undefined).sort((a, b) => /** @type {number} */ (a) - /** @type {number} */ (b));
 		// most of the ground lies under water then, one rock does not lift the river
-		if (known.length >= 4) level[i] = Math.max(level[i], /** @type {number} */ (known[Math.floor(known.length * (narrow(rows[i]) && width >= 16 ? 0.25 : (rows[i].past ?? 99) < 30 ? 0.3 : 0.65))]) + 0.12); // (a stream goes round the boulders of a wide fall, not over them; and those under a fall stand out of its foam)
+		// (a stream goes round the boulders of a wide fall, not over them; and those under a fall stand out of its foam)
+		if (known.length >= 4) level[i] = Math.max(level[i], /** @type {number} */ (known[Math.floor(known.length * (landing(rows[i]) ? (narrow(rows[i]) && width >= 16 ? 0.25 : 0.3) : 0.65))]) + 0.12);
+		if (t && known.length >= 7 && stream(rows[i]) && !landing(rows[i])) {
+			// its whole bed under water, but for what stands out of it like a rock (and a box in the water alone is no bed)
+			const mid = /** @type {number} */ (known[known.length >> 1]);
+			for (const v of t) if (v !== undefined && v < mid + 0.9) level[i] = Math.max(level[i], v + BED);
+		}
 	});
 	// a stream ends at the level of the river it runs into
 	const last = rows.length - 1;
@@ -474,7 +489,7 @@ export function lieOn(rows, width, topAt) {
 	// where the land beside it lies lower, its edge goes down to it: a flat sheet that ended there hung in the air
 	const hang = rows.map((r, i) => {
 		const known = (tops[i] ?? []).filter((v) => v !== undefined).length;
-		return known < 4 || r.fall > 0.15 ? [0, 0] : [-1, 1].map((side) => {
+		return known < 4 || r.fall > 0.15 || !landing(r) ? [0, 0] : [-1, 1].map((side) => {
 			const w = side * (half * r.wide + 1), g = topAt(r.p[0] + r.side[0] * w, r.p[2] + r.side[2] * w);
 			return g === undefined ? 0 : Math.min(narrow(r) ? 1.1 : 3, Math.max(0, level[i] - g - 0.1));
 		});
@@ -502,7 +517,7 @@ export function lieOn(rows, width, topAt) {
 	rows.forEach((r, i) => {
 		const t = tops[i];
 		if (!t) return;
-		const up = level[i] - r.p[1], over = t.map((v, j) => (v !== undefined && narrow(r) && up > 0.1 && r.fall <= 0.15 && Math.abs(AT[j]) > 0.5 && v < level[i] - 0.1 ? Math.max(-1.6, v + 0.1 - level[i]) : v === undefined || v < level[i] - 0.1 || v > level[i] + (Math.abs(AT[j]) > 0.5 ? 0.3 : 0.9) ? 0 : v + 0.1 - level[i])) // near the banks the ground may stand out: water that climbs both sides is a bowl; where a stream lies on land its edges go down with the land, they hung in the air;
+		const up = level[i] - r.p[1], over = t.map((v, j) => (v !== undefined && narrow(r) && (width < 16 || landing(r)) && up > 0.1 && r.fall <= 0.15 && Math.abs(AT[j]) > 0.5 && v < level[i] - BED ? Math.max(-1.6, v + BED - level[i]) : v === undefined || v < level[i] - 0.1 || v > level[i] + (Math.abs(AT[j]) > 0.5 ? 0.3 : 0.9) ? 0 : v + 0.1 - level[i])) // near the banks the ground may stand out: water that climbs both sides is a bowl; where a stream lies on land its edges go down with the land, they hung in the air;
 		if (up < 0.04 && !over.some((v) => Math.abs(v) > 0.04)) return;
 		changed = true;
 		r.p = [r.p[0], level[i], r.p[2]];

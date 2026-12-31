@@ -400,8 +400,8 @@ const SHADE_AT = 'worldPosition.xyz += normalize(hsN) * (hsForm.y + hsForm.x * 2
 /** @param {string} s @param {boolean} lit */
 export const coatVertex = (s, lit) => strandVertex(s, lit, COAT_VERTEX).replace('vHsR = aRand;', 'vHsR = fuKind;').replace(SHADE_AT, `$&
 // A coat's own shadow on itself is hsK.z. The map's is too coarse for hairs, and its soft filter turns it into dots: so the map is
-// asked just over the coat, where only other things throw a shadow.
-	worldPosition.xyz += (fuTime.z > 0.5 ? -fuFall * (1.2 - 0.7 * hsK.x) : normalize(hsN) * 0.7) * fuForm.x;`);
+// asked over the coat (fuTime.w, furCore.js shadeAsked), where only other things throw a shadow.
+	worldPosition.xyz += fuTime.z > 0.5 ? -fuFall * (1.2 - 0.7 * hsK.x) * fuForm.x : normalize(hsN) * fuTime.w;`);
 /** @param {string} s */
 export const coatFragment = (s) => tipped(strandFragment(s)).replace('hrOpen = mix(mix(0.13', 'hrGloss *= 1.0 - 0.65 * smoothstep(1.0, 1.2, vHsK.z); // a mane is coarse: with a coat\'s gloss black hair is grey\n	hrOpen = mix(mix(0.13');
 /** the soft edge: the coat's own light, see-through, its undercoat paler than the coat @param {string} s */

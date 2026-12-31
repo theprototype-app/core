@@ -118,6 +118,7 @@
 	import { peerScenes } from '$lib/peerScenes';
 	// 37 R23/R22: presence extras on the camera stream (a walker's feet, the knocked-off idle)
 	import { localFeet, localKnockedOut, tickIdle } from '$lib/avatars/avatarState';
+	import { myWings } from '$lib/playViewSeam';
 	// play-diet-195: vrControls is the VR chunk (vrControlsLazy); its boot halves are static
 	import { initVRControls, worldToContentPose, shouldSendHands } from '$lib/vr/core.js';
 	import { vrModuleTriggerStart, vrModuleTriggerEnd, vrModuleSelectSwallowed } from '$lib/vr/hooks.js';
@@ -503,6 +504,8 @@
 			}
 			tickIdle(camContentPos.toArray(), camContentQuat.toArray(), performance.now());
 			if (localKnockedOut()) camExtras.knocked = 1;
+			const wings = myWings(); // a gliding bird: what its wings do, for the peers' copy (flight/bird.js)
+			if (wings) camExtras.wings = wings;
 			worldToContentPose($worldRig, camContentPos, camContentQuat);
 			const camExtrasKey = JSON.stringify(camExtras);
 			// 27-E (audit H7): the camera stream is RATE-GATED now. It used to send on every

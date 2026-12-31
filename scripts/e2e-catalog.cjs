@@ -202,6 +202,7 @@ function tagMap(lists) {
 	};
 	const b = lists.battery || {};
 	for (const n of b.tier1_always || []) add(n, 'tier1');
+	for (const n of b.hand || []) add(n, 'hand');
 	for (const n of Object.keys(b.skip || {})) add(n, 'skip');
 	for (const n of Object.keys(b.optional || {})) add(n, 'optional');
 	for (const [n, what] of Object.entries(b.setup || {})) add(n, 'setup:' + what);
@@ -229,7 +230,8 @@ function tagMap(lists) {
 
 const LEGEND = [
 	'Tags, as the lists in `tests/e2e` have them (`battery.json` unless named):',
-	'`tier1` always gates a release (`tier1_always`); `skip` not run on a public CI runner; `optional` runs on CI',
+	'`tier1` always gates a release (`tier1_always`); `hand` is in the hand set (`hand`, see hand-set.md);',
+	'`skip` not run on a public CI runner; `optional` runs on CI',
 	'and does not gate; `setup:agent` needs the agent package installed; `exclude` not a battery suite (run by',
 	'hand, see its header); `gpu` `local` `software` `built` `built-also` `built-serve` `compat` `evidence`',
 	'`peer-self` `prod-host` `production` are the `desk` cases (what the suite needs to run); `lock` is in',

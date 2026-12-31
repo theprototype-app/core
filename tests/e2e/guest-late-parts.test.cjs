@@ -13,6 +13,8 @@
 // answer is dropped there WITHOUT the guest's older copy going back to the host (counterfactual: the host loses the
 // maker's move), and the guest asks again when it lets go. A replace that is NOT such an answer is refused aloud as ever.
 // TAKEN OUT of a group in the gap: at the top level on the guest too.
+// TWO PEOPLE ASKED ABOUT AT ONCE (last part, own pages): the host answers one ask each 250 ms, the second waits its turn
+// and is answered too (counterfactual: an early ask dropped leaves the second maker's object missing).
 //   APP_URL=https://theprototype.app:7231/ e2e-slot --dev $PWD 7231 -- node tests/e2e/guest-late-parts.test.cjs
 const h = require('./helpers.cjs');
 
@@ -82,6 +84,32 @@ const state = (p, uuid) => inPage(p, "const o = g?.getObjectByProperty('uuid', a
 const under = (p, uuid) => inPage(p, "const o = g?.getObjectByProperty('uuid', arg); return o ? (o.parent === g ? 'top' : o.parent.uuid) : null;", uuid);
 const move = (p, uuid, x) =>
 	inPage(p, "const o = g.getObjectByProperty('uuid', arg[0]); o.position.x = arg[1]; o.updateMatrix(); pc.send({ type: 'move', uuid: o.uuid, pos: o.position.toArray(), rot: o.rotation.toArray(), scale: o.scale.toArray() });", [uuid, x]);
+
+/** Two makers, a guest linked to neither, and its asks about both in one tick @param {any} browser */
+async function twoAtOnce(browser) {
+	const A = await h.setupPage(browser, 'host two');
+	const B = await h.setupPage(browser, 'maker one');
+	const C = await h.setupPage(browser, 'maker two');
+	const G = await h.setupPage(browser, 'guest two', { init: HOLD_LINK });
+	await h.connect(B, A, 1500);
+	await h.connect(C, A, 1500);
+	const box = await create(A, 'box');
+	await h.eventually(async () => [await state(B, box), await state(C, box)], (v) => v.every((x) => x !== null), 'two at once, premise: both makers hold the host\'s box', 15000);
+	await G.page.evaluate((id) => (window.__near = id), A.id);
+	await h.connect(G, A, 1500);
+	await h.eventually(() => state(G, box), (v) => v !== null, 'two at once, premise: the guest got the box from the host', 15000);
+	const one = await create(B, 'sphere');
+	const two = await create(C, 'cone');
+	await h.eventually(async () => [await state(A, one), await state(A, two)], (v) => v.every((x) => x !== null), 'two at once, premise: both new objects reached the host', 15000);
+	await G.page.waitForTimeout(1000);
+	h.check((await state(G, one)) === null && (await state(G, two)) === null, 'two at once, premise: the guest has neither');
+	// A: when each answer leaves
+	await inPage(A, 'const c = pc.connections[arg], send = c.send.bind(c); window.__left = []; c.send = (m, ...r) => { if (m?.missed === true) window.__left.push(performance.now()); return send(m, ...r); };', G.id);
+	await inPage(G, "const c = pc.connections[arg[0]]; c.send({ type: 'getmissed', from: arg[1] }); c.send({ type: 'getmissed', from: arg[2] });", [A.id, B.id, C.id]);
+	await h.eventually(async () => [await state(G, one), await state(G, two)], (v) => v.every((x) => x !== null), 'two at once: the guest gets what both of them made', 15000);
+	const left = await A.page.evaluate(() => window.__left);
+	h.check(left.length === 2 && left[1] - left[0] >= 200, `two at once: the second ask waited its turn (${left.length} answers, ${Math.round(left[1] - left[0])} ms apart)`);
+}
 
 h.run(async () => {
 	const browser = await h.launch();
@@ -154,5 +182,7 @@ h.run(async () => {
 	h.check((await look(G.page, model)) === '1 object, 2 meshes' && (await look(A.page, model)) === '1 object, 2 meshes', 'nothing is doubled after the later asks');
 	const end = [await state(G, box), await state(A, box), await state(B, box), await look(G.page, big), await state(A, hold), await under(A, kid)];
 	h.check(end[0] === end[1] && end[1] === end[2] && /^5 /.test(end[0] ?? '') && end[3] === '1 object, 700 meshes' && /^7 /.test(end[4] ?? '') && end[5] === grp, `and the three pages agree after them (${JSON.stringify(end)})`);
+	for (const p of [A, B, G]) await p.page.close().catch(() => {});
+	await twoAtOnce(browser);
 	await h.finish(browser);
 });

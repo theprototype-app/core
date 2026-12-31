@@ -1,0 +1,1 @@
+- **Fixed:** single hairs no longer stick far out of a painted coat. On thin fur, such as a fox's lower legs, a hair could be stretched towards a tuft on the other leg, many times longer than it was painted. Coats made by body part already had this limit.

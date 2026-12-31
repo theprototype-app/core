@@ -40,6 +40,12 @@ export function trackPose(tr, pos, t) {
 	const dz = pos[2] - tr.last[2];
 	const moved = Math.hypot(dx, dy, dz);
 	const dt = t - tr.lastT;
+	if (dt < -43200) {
+		// the clock started again at 00:00 UTC: measure from here, at the speed it had
+		tr.last = [pos[0], pos[1], pos[2]];
+		tr.lastT = t;
+		return tr;
+	}
 	if (moved > TELEPORT_M) {
 		tr.vel = [0, 0, 0];
 		tr.last = [pos[0], pos[1], pos[2]];

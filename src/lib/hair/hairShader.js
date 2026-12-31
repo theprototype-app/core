@@ -582,6 +582,9 @@ export function hairFragment(source, low) {
 
 /** dry, water's numbers are nought: said beforehand, all that is times them drops out of the program @param {string} s */
 const waterless = (s) => s.replace(/uniform float (hsWet|hsSoaked|hsSplit);/g, 'const float $1 = 0.0;');
+/** the same for a phone's corners, where the colour is worked out too: told of the water inside hsStrand only, a dry curl carried all of its colours through every corner
+ * @param {string} s */
+const dryCorner = (s) => waterless(s).replace(/^float hrWet = 0\.0;/m, 'const float hrWet = 0.0;').replace(/^\s*hrWet = hsWet \* hrB\.z;$/m, '');
 
 /** what a corner hands on for dry hair, packed: way + skin, out + sky, the hair's own numbers + its share of the line (the same all over a hair, so read
  * without centroid) */
@@ -675,6 +678,10 @@ const STRAND_BODY = /* glsl */ `
 	vec3 under1 = hsSkin * (1.0 - 0.22 * hrWet);
 	const vec3 lum1 = vec3(0.3, 0.59, 0.11);
 	under1 = mix(under1, material.diffuseColor, 0.85 * (1.0 - hrWet) * (1.0 - smoothstep(0.15, 0.5, dot(material.diffuseColor, lum1) / max(dot(hsSkin, lum1), 1e-3))));
+#if defined( TP_HAIR_COUNT ) && ! defined( HS_PLAIN ) && ! defined( HS_APART )
+	// a computer: roots and what lies under other hair are darker, and no two hairs are quite alike, or dry hair is one flat sheet
+	shade *= mix(1.0, mix(0.72, 1.05, smoothstep(0.3, 0.85, vHsK.z)) * mix(0.82, 1.0, smoothstep(0.0, 0.25, along)) * (0.88 + 0.24 * fract(vHsR.x * 37.7 + vHsR.z * 11.3)), 1.0 - hrWet);
+#endif
 	shade = mix(shade, under1, vHsF);
 #if defined( TP_HAIR_COUNT ) && ! defined( HS_PHONE_WET ) && ! defined( HS_DRY )
 	if (hrWet > 0.0) shade *= 1.0 + 0.42 * hrWet * hsGrain();
@@ -688,6 +695,10 @@ const STRAND_BODY = /* glsl */ `
 	hrWide = max(hrA.y * (1.0 - 0.4 * hrWet), mix(0.16, 0.05, own));
 	hrGloss = 1.5 * hrA.x * (1.0 + 0.4 * vary * (vHsR.z * 2.0 - 1.0)) * (1.0 + 0.45 * hrWet) + 0.2 * hrWet;
 	hrGloss *= mix(1.0, smoothstep(0.0, 0.3, along), 0.7 * hrWet); // no glitter where soaked locks set in
+#if defined( TP_HAIR_COUNT ) && ! defined( HS_PLAIN ) && ! defined( HS_APART )
+	hrWide *= 1.0 + 0.5 * (1.0 - hrWet); // dry, the band is wider and runs out softly (hsEased)
+	hrGloss *= 1.0 + 1.5 * (1.0 - hrWet); // (0.75 while the band was narrow: at 0.95 the wide one was dull)
+#endif
 	// soaked, thin glints on single hairs, not a white sheet
 	#ifdef TP_HAIR_COUNT
 		// the water's shine is the lock's (hsLine), a hair keeps next to none: on all of them white shine is grey hair
@@ -955,7 +966,7 @@ float hsHash(float x) {
 #else
 #define hsGuide aGuide
 #endif
-uniform float hsTips; // soaked, 1 = the fringe draws all of a hairline's hairs, 2 = and the ends of the others (short hair); the coat leaves them out
+uniform float hsTips; // (under 0: dry too) soaked, 1 = the fringe draws all of a hairline's hairs, 2 = and the ends of the others (short hair); the coat leaves them out
 uniform float hsSoft; // 1 = the fringe draws the loose and the fine hairs, 2 = and the last of every tip (spikes, curls)
 uniform sampler2D hsTex;
 uniform vec4 hsForm; // width, volume, curl radius, turns
@@ -979,6 +990,8 @@ uniform vec4 hsCut; // how much of a hair's end thins out, the shortest of a loc
 uniform float hsWet;
 uniform float hsThread; // 1 = a soaked lock's shine is a smooth thread (crop, spikes, long), 0 = as a bob and curls have it
 vec3 hsP, hsT, hsN;
+#define HS_OUTER 0.6 // hairFringe.js OUTER
+int hsAtRow; // which of its guide's places this corner is at
 float hsLong; // how much of the line a hair takes: on a short lock the line is a dash
 float hsX; // where a hair lies across its lock
 float hsLockPx; // half its lock, in pixels
@@ -1069,6 +1082,7 @@ void hsStrand() {
 		t = pow(float(k) / hsView.y, hsCut.z);
 	}
 #endif
+	hsAtRow = k;
 	// the short fine hairs of a hairline and a parting: stiff, their own way in aLock, no guide to follow
 	bool fine = aBlend.z < -0.5;
 	float edge = fine ? 0.0 : min(1.0, aBlend.z), atLine = max(0.0, aBlend.z - 1.0); // over 1: how near a parting
@@ -1206,6 +1220,13 @@ void hsStrand() {
 	float bent = 0.3 + 0.25 * t * t + fallen * (0.2 + 0.45 * t); // a fallen spike is long enough
 	pull *= 1.0 - 0.7 * stubble;
 	pull *= 1.0 - 0.4 * (1.0 - hsWet) * (1.0 - firm) * (1.0 - smoothstep(0.3, 0.65, reach / hsTall)); // dry short hair hardly gathers: its tufts lay on a crown like shingles
+#ifdef HS_APART
+#define veil 0.0
+#else
+	// soaked and long, the bed hangs as a curtain behind the locks: drawn into them with the rest, one saw through between two of them. Its tips go with their lock, or wet ends are a brush
+	float veil = bed ? soak * smoothstep(0.3, 0.65, reach / hsTall) * (1.0 - 0.7 * smoothstep(0.55, 1.0, t)) : 0.0;
+	pull *= 1.0 - 0.9 * veil;
+#endif
 	pull *= mix(1.0, min(1.0, bent * reach / max(length(lock), 1e-5)), soak);
 	pull *= 1.0 - 0.45 * smoothstep(0.7, 1.0, t) * (1.0 - hsWet) * (1.0 - firm); // dry, a lock opens again at its end
 	// thick where they leave the head, one point at the end, and none of them hangs quite straight
@@ -1213,8 +1234,21 @@ void hsStrand() {
 	// Short soaked hair: toLock already takes it to the middle of its lock. Drawn in twice it met halfway and came out on the other side, a
 	// fan with a waist. What is left of its own place shrinks to nothing at the tip, once: one narrow bundle, one point
 	float bundle = max(fallen, soak * (1.0 - smoothstep(0.3, 0.7, reach / hsTall))) * thinned;
+	vec3 loose1 = off;
 	off *= mix(drawn, max(pull + (1.0 - pull) * (1.0 - smoothstep(0.0, 1.0, t)), 1.0 - bent * reach / max(length(off), 1e-5)), bundle);
+	off = mix(off, loose1, veil);
 	vec3 p = start + way0 + off + toLock * pull + up * puff * (1.0 - exp(-5.0 * t)) * (1.0 - 0.35 * t);
+#ifndef HS_APART
+	// (not soaked curls: theirs lie over dark hair, and gone pale there they were light stripes)
+	// a dry hairline is no rake: each hair leaves the skin at an angle of its own and swings back into its lock, so some cross
+	float own2 = fine ? 0.0 : (1.0 - smoothstep(0.6, 1.0, edge)) * (1.0 - 0.6 * hsWet) * (1.0 - hsCurls * smoothstep(0.0, 0.3, hsWet)) * (1.0 - smoothstep(0.8, 1.6, aRoot.w)), luck2 = fract(aRand.x * 41.3 + aRand.z * 7.1) * 2.0 - 1.0;
+	if (own2 > 0.0) {
+		vec3 beside2 = normalize(cross(up, T) + vec3(1e-6));
+		float back2 = gone / (0.16 * hsTall), turn2 = 0.36 * own2 * luck2 * exp(-back2); // (slowly: within 0.07 of a head it was a kink)
+		p += beside2 * turn2 * gone;
+		T = normalize(T + beside2 * turn2 * (1.0 - back2));
+	}
+#endif
 	// no two spikes stand alike
 	p += (M * vec3(sin(aRand.y * 91.0), 0.4 * sin(aRand.y * 57.0), cos(aRand.y * 91.0))) / max(length(M[0]), 1e-5) * reach * 0.36 * t * (0.55 + 0.6 * t) * firm;
 	// and each is a few smaller ones that part toward their points, not one flat blade
@@ -1232,6 +1266,7 @@ void hsStrand() {
 		float round1 = hsTurnTo(mine, theirs) * hsSplit, bend1 = (round1 + 0.9 * hsSplit * hsTurnTo(p.xz - hsRound.xz, hsCell(k, hsGuide.x).xz - hsRound.xz)) * join, // (and to the middle of its own lock)
 			 c1 = cos(bend1), s1 = sin(bend1);
 		over *= 1.0 - hsSplit;
+		join *= 1.0 - veil;
 		join *= min(1.0, (hsThread > 2.5 ? mix(0.3, 0.15, hsWet) : mix(0.3, 0.6, fallen) + 0.3 * swept) * reach / max(length(over), 1e-5)); // short hair does not reach (a crop's bent sideways into a shelf on the forehead)
 		p += over * join + up * length(over) * 0.3 * join * (1.0 - 0.9 * smoothstep(0.45, 0.8, t)); // round the head, not through it
 		vec2 at1 = p.xz - hsRound.xz;
@@ -1261,6 +1296,12 @@ void hsStrand() {
 		vec3 way = M * aLock.xyz;
 		way -= up * dot(way, up) * (aRoot.w > 0.0 ? 0.8 : 0.5) * hsWet; // wet, beside a parting they lie down, but not flat: that was dashes on the skin
 		way = mix(way, normalize(hsCell(min(HS_SECOND, last), hsGuide.x) - hsCell(0, hsGuide.x) + up * 1e-6) * length(way), (hsThread > 2.5 ? 0.85 : 0.55) * swept * min(1.0, 2.0 * aRoot.w)); // (the way the hair over them runs)
+#ifndef HS_APART
+		// a computer has more of them, and thicker: standing they were bristles in the air from the side. They lie along the hair over them, each at a small angle of its own
+		vec3 with1 = hsCell(min(HS_SECOND, last), hsGuide.x) - hsCell(0, hsGuide.x);
+		with1 = normalize(with1 - up * dot(with1, up) + T * 1e-4);
+		way = mix(way, normalize(with1 + normalize(cross(up, with1) + vec3(1e-6)) * (fract(aRand.x * 23.1 + aRand.y * 5.7) - 0.5) * 0.9 + up * 0.12) * length(way), (1.0 - firm) * (1.0 - min(1.0, 2.0 * aRoot.w)));
+#endif
 #ifdef HS_SLEEK
 		vec3 run = M * -hsUpward; // combed down the head, all one way: by their guides' ways they crossed
 		run = normalize(run - up * dot(run, up) + T * 1e-6);
@@ -1270,6 +1311,9 @@ void hsStrand() {
 		way *= 1.0 + swept * min(1.0, 2.0 * aRoot.w) * mix(1.1, 4.0, fallen); // soaked, a nape's short hairs lie down, and all of their length is seen
 		float size = length(way);
 		vec3 bend = (normalize(hsCell(min(HS_SECOND, last), hsGuide.x) - hsCell(0, hsGuide.x) + up * 1e-6) * 0.6 - up * 0.3) * size;
+#ifndef HS_APART
+		bend -= up * max(0.0, dot(bend, up)) * (1.0 - firm) * (1.0 - min(1.0, 2.0 * aRoot.w)); // (its guide leaves the skin outward: bent that way it was a bristle in the air)
+#endif
 		HS_S(bend = mix(bend, (run * 0.25 - up * 0.12) * size, sleek);)
 		p = hsCell(0, hsGuide.x) + M * aRoot.xyz HS_S(+ run * hsTall * sleek * (0.13 * aGuide.w * aRand.z * aRand.x - 0.07 * (1.0 - smoothstep(0.0, 0.35, aGuide.w)) * aRand.y)) + way * t + bend * t * t;
 		vec3 near = M * aRoot.xyz;
@@ -1402,6 +1446,10 @@ void hsStrand() {
 #ifdef HS_APART
 	if (!fine) width *= 1.0 - 0.45 * blade * smoothstep(3.0, 5.5, width / pixel) * smoothstep(0.0, 0.4, t); // the widest of them were flat pale blades beside a face
 #endif
+#ifndef HS_APART
+	// long hair's lowest layer is wider where it hangs free: specks of what is behind showed through it, and wet a slit beside the face (dry, twice as wide was flat blades)
+	if (bed) width *= 1.0 + max(veil * smoothstep(0.15, 0.4, t), 0.5 * (1.0 - hsWet) * (1.0 - firm) * smoothstep(0.3, 0.65, reach / hsTall) * smoothstep(0.25, 0.5, t));
+#endif
 	if (bed && edge <= 0.85) width *= mix(0.25, 1.0, smoothstep(0.1, 0.4, t)); // thin where they leave the temple: wide there, they were bands on the skin
 	float thin = isOrthographic ? 1.0 : clamp(width / pixel, 0.0, 1.0);
 	hsF = fine ? clamp(1.0 - thin * (1.0 - 0.6 * t), 0.25 + 0.6 * t, 0.95) * (1.0 - smoothstep(0.0, 0.03, aBlend.x + aBlend.y * t)) * (0.75 - 0.6 * hsWet) * (1.0 - 0.8 * swept * min(1.0, 2.0 * aRoot.w)) : (1.0 - edge) * (1.0 - smoothstep(0.02, 0.12, t)) * max(0.55, 1.0 - thin) * (1.0 - 0.4 * hsWet);
@@ -1438,7 +1486,13 @@ void hsStrand() {
 	if (fine && aRoot.w <= 0.0) hsF = max(hsF, 0.95 * hsWet * (1.0 - smoothstep(0.0, 0.4, t))); // soaked, it comes out of the skin in the skin's colour
 	width = (isOrthographic ? width : max(width, (fine ? 0.8 + 0.4 * aRoot.w : 0.8 + 0.4 * hsWet * hsCurls) * pixel)) * stay; // a whole pixel made straw of blond hair from afar
 	// tips narrow, but not under a pixel: there they would break into dots
-	float taper = 1.0 - smoothstep(ends * (1.0 - hsCut.x - 0.2 * blade - mix(0.12, 0.35, max(fallen, swept * clipped)) * hsWet), ends, t) * 0.9;
+#ifdef HS_APART
+#define early 0.0
+#else
+	// dry and long they narrow over the last half, not at the very end (ending at more heights instead, a bob let the head through)
+	float early = fine || bed ? 0.0 : 0.25 * (1.0 - firm) * (1.0 - hsWet) * smoothstep(0.3, 0.65, reach / hsTall);
+#endif
+	float taper = 1.0 - smoothstep(ends * (1.0 - hsCut.x - early - 0.2 * blade - mix(0.12, 0.35, max(fallen, swept * clipped)) * hsWet), ends, t) * 0.9;
 	// nor does it start with a square end: it comes up thin and dark, one sooner than the other, or the roots stand in a row like a saw
 	taper *= mix(0.2, 1.0, rise);
 	// a soaked crop's shortest hairs are thin and a little in the skin's colour: solid and black, their stubs were specks at the edge of the long ones
@@ -1462,12 +1516,28 @@ void hsStrand() {
 	}
 #endif
 	hsGone = stay <= 0.0;
+	float hsFaint = 0.0;
 	bool whole1st = edge < 0.98; // skin is all round it
-	float handed = (whole1st ? min(hsTips, 1.0) : max(0.0, hsTips - 1.0)) * smoothstep(0.3, 0.7, soak);
+	float handed = (whole1st ? min(abs(hsTips), 1.0) : max(0.0, abs(hsTips) - 1.0)) * smoothstep(0.3, 0.7, soak);
+#ifndef HS_APART
+	bool ours1 = whole1st && edge < HS_OUTER && aRand.w >= 0.3 && hsTips < 0.0, near1 = ours1 && hsWet <= 0.3; // (dry the outer rows only, and only where they come up: all of it cost a millisecond)
+	if (ours1) handed = max(handed, min(-hsTips, 1.0)); // (under 0) a bob's and long hair's hairline is soft dry too: solid, a hair thinner than a pixel is a row of dots
+#else
+	const bool near1 = false;
+#endif
 	// at a hairline its first piece is a point, from no width at all: the picture's own samples do the rest (half see-through roots cost a quarter of
 	// the whole head). Not at a parting: there it leaves a bald strip
 	float solid1 = width;
 	if (!fine) width *= mix(1.0, smoothstep(0.0, 0.7, rise), (1.0 - smoothstep(0.8, 1.0, edge)) * (1.0 - 0.7 * hsWet));
+#ifndef HS_APART
+	if (own2 > 0.0) {
+		// and shows from a place of its own on, no clear line on the forehead, and only little by little: thin and pale where it leaves the skin, or it is a bristle
+		float seen2 = smoothstep(0.0, (1.0 - 0.5 * hsWet) * (0.08 + 0.1 * fract(aRand.y * 5.3 + aRand.x * 31.7)), gone / hsTall - 0.1 * fract(aRand.y * 17.9 + aRand.z * 3.3));
+		float fades2 = own2 / (1.0 - 0.6 * hsWet); // (soaked it turns less, but fades as much: dark dashes stood on the skin. By its colour alone: thinned, wet curls were pepper there)
+		width *= mix(1.0, seen2, own2 * (1.0 - hsWet));
+		hsF = max(hsF, mix(0.75, 0.88, hsWet) * fades2 * (1.0 - seen2) * smoothstep(0.12, 0.4, dot(up, toEye / far))); // (only with skin behind it: past the edge of the head it was a pale stub)
+	}
+#endif
 #ifdef HS_APART
 	// from near, under a pixel wide it was a row of dashes: it stays a pixel wide there and goes over into the skin instead
 	float dark1 = smoothstep(0.29, 0.36, dot(hsBelow.xyz, start) + hsBelow.w), bare1 = (1.0 - smoothstep(0.3, 0.8, edge)) * (1.0 - dark1), least1 = mix(min(solid1, 0.95 * pixel), 0.95 * pixel, bare1 * step(1e-6, solid1)) * step(1e-6, blade); // (on bare skin it leaves by its colour alone: narrower it was dots)
@@ -1490,22 +1560,52 @@ void hsStrand() {
 		ends = loose ? 1.0 : min(1.0, ends * (mix(1.0, 0.94, max(0.0, hsSoft - 1.0)) + 0.14 * hsHash(slot + 9.0)));
 	}
 	float solid = width, shows = 1.0 - 0.9 * hsF;
-	float thick = hsForm.x * (fine ? 0.3 HS_S(+ sleek * (0.3 - 0.22 * aGuide.w)) : 0.34) * mix(1.0, 0.45, smoothstep(ends * 0.7, ends, t));
+	if (near1) { // dry, see-through is enough: thinned and paled as the solid ones are too, the forehead was bare
+		float dry1 = 1.0 - smoothstep(0.0, 0.3, hsWet);
+		solid = mix(solid, 1.6 * mix(solid, solid1 * smoothstep(0.0, 0.14, gone / hsTall), 0.65), dry1);
+		shows = mix(shows, 1.0 - 0.4 * hsF, dry1);
+	}
+	float thick = hsForm.x * (fine ? 0.6 HS_S(+ sleek * (0.3 - 0.22 * aGuide.w)) : 0.34) * mix(1.0, 0.45, smoothstep(ends * 0.7, ends, t));
 	width = 2.0 * max(thick, pixel); // it fades out to both sides, so this wide it covers as much as before
-	hsC = clamp(2.0 * thick / width, 0.0, 1.0) * stay * (1.0 - smoothstep(ends * 0.96, ends, t)) HS_S(* topped); // short: a long faint end takes the colour of what is behind it
+	hsC = clamp(2.0 * thick / width, 0.0, 1.0) * (fine ? smoothstep(0.0, 0.3, t) : 1.0) * stay * (1.0 - smoothstep(ends * 0.96, ends, t)) HS_S(* topped); // short: a long faint end takes the colour of what is behind it
 	if (!fine && !loose && !(copy && whole1st)) hsC *= smoothstep(piece, piece + 0.15 * hsView.y, float(k)); // it comes out of the coat
 	if (copy) {
 		width = 2.0 * max(solid, pixel);
-		hsC = 2.0 * solid / width * shows * handed * (whole1st ? 1.0 : smoothstep(piece, piece + 0.15 * hsView.y, float(k)));
+		if (near1) handed *= 1.0 - smoothstep(0.2, 0.32, float(k) / hsView.y);
+		if (near1 && float(k) > 0.36 * hsView.y) width = 0.0;
+		hsC = 2.0 * solid / max(width, 1e-6) * shows * handed * (whole1st ? 1.0 : smoothstep(piece, piece + 0.15 * hsView.y, float(k)));
 		if (first || handed <= 0.0) hsGone = true;
 	}
 	hsF = 0.0; // the skin shows through by itself
 #else
 	if (hsSoft > 0.5 && (fine || loose)) hsGone = true;
 	if (!first && handed > 0.0) {
-		if (whole1st) hsGone = hsGone || handed > 0.5;
+		if (near1) width *= handed > 0.5 ? smoothstep(0.18, 0.28, float(k) / hsView.y) : 1.0;
+		else if (whole1st) hsGone = hsGone || handed > 0.5;
 		else if (float(k) > mix(1.01, 0.7, handed) * hsView.y) width = 0.0;
 	}
+	// whatever made it thinner than a pixel (a root, a hairline): with four samples that is a row of dots. It stays a pixel and a half wide (at one pixel a flat-lying hair was still a
+	// row of dashes) and goes over into the skin
+	// (only dry and where skin is under it: on wet hair and over the hair itself the same rule was pale wires and stray hairs. Its very last bit still ends in a point;
+	// only a loose hair thins out sooner, or the flyaways over a head are wires. A hairline strand is 0.13 pixel wide all along: thinned from 0.3 on it stayed dots)
+	float line1 = (1.0 - smoothstep(0.8, 1.0, edge)) * (1.0 - smoothstep(0.0, 0.3, hsWet));
+#ifdef HS_APART
+	line1 = 0.0; // not on a phone: its hairs are wider on screen, and any floor (the first one, 0.95 of a pixel, too) was pale blades at its hairline
+#endif
+	if (!isOrthographic && hsView.x > 0.0 && line1 > 0.0 && width > 0.0 && width < 0.95 * pixel) {
+		float least2 = mix(width, pixel * mix(mix(0.95, 1.5, (1.0 - smoothstep(0.3, 0.8, edge)) * smoothstep(0.25, 0.5, px)), 0.95, smoothstep(0.5, 0.95, width / pixel)) * smoothstep(0.0, loose ? 0.3 : mix(0.3, 0.05, smoothstep(0.25, 0.5, px)), width / pixel), line1);
+		hsF = max(hsF, 0.9 * (1.0 - width / max(least2, 1e-6)));
+		width = max(width, least2);
+	}
+#if ! defined( HS_APART ) && defined( HS_SEEN )
+	// the same over the crown, where hair is under it: a pixel wide, it goes over into the dark of what lies there
+	if (!fine && !loose && !isOrthographic && hsView.x > 0.0 && width > 0.0 && width < 0.95 * pixel) {
+		float over1 = aGuide.w * smoothstep(0.98, 1.0, edge) * (1.0 - firm) * (1.0 - smoothstep(0.0, 0.3, hsWet)), least3 = mix(width, 0.95 * pixel * smoothstep(0.0, 0.3, width / pixel), over1);
+		hsFaint = over1 * (1.0 - width / max(least3, 1e-6));
+		width = max(width, least3);
+	}
+#endif
+	if (near1) hsF *= 1.0 - smoothstep(0.15, 0.28, float(k) / hsView.y); // further on there is hair behind it: in the skin's colour it was a grey streak through coloured hair
 #endif
 	// the line and its sheen are a sixth of their lock wide, 2.5 to 7 pixels, thinner to both ends. A short one is thinner: on a forehead it was a stub
 	float gain = 1.0;
@@ -1522,6 +1622,12 @@ void hsStrand() {
 	}
 	// near its root a hair lies flatter than it is drawn wide: half of it would be under the skin, and dashes left of it
 	hsP = p + side * position.x * width + up * width * 0.55 * (1.0 - smoothstep(0.1, 0.4, t) * (1.0 - stubble));
+#if ! defined( HS_APART ) && defined( HS_SEEN )
+	// (in the picture, not in its shadow) dry, the wide lowest hairs only fill the gaps: a little further from the eye, on the very same spot of the picture, the fine ones win
+	// from the root on. Level with them they came through where the hair bends down, as blunt dashes
+	// (on the head itself only a little: further back it went into the head, and the dark scalp stood in slits between the locks)
+	if (bed) hsP -= toEye / far * mix(0.012, 0.06, smoothstep(0.3, 0.55, t * reach / hsTall)) * hsTall * (1.0 - firm) * (1.0 - clipped) * (1.0 - hsWet) * smoothstep(0.02, 0.1, t);
+#endif
 #ifdef HS_APART
 	// two flat ones side by side go through each other straight across, and the one that comes out had a square end: each turned a little its own way, it comes out as a long point
 	if (!fine) hsP += toEye / far * position.x * width * blade * 2.4 * (fract(aRand.y * 37.1 + aRand.z * 13.3) - 0.5);
@@ -1559,8 +1665,13 @@ void hsStrand() {
 	// on the crown of dry short hair every root lies between the ends of others: dark, they cut the hair into shingles
 	float among = 0.95 * crown;
 	if (!fine) under = min(clamp(mix(under, 0.7, among) * hsShapeShade(t, firm), 0.0, 1.0), mix(mix(0.36, 0.7, among), 1.0, rise)); // 0.36: as dark as the scalp it comes from
+#if ! defined( HS_APART ) && defined( HS_SEEN )
+	if (bed) under = max(under, 0.55 * aGuide.w * (1.0 - hsWet) * (1.0 - firm) * smoothstep(0.02, 0.15, t)); // dry, the lowest hair of the crown is dark brown: black, it was a net of stitches between the locks
+#endif
+	under = max(under, 0.7 * veil); // the curtain behind soaked locks is dark hair, not a black slit
 	if (!fine) under = max(under, (1.0 - hsWet) * (1.0 - firm) * smoothstep(0.35, 0.9, aRoot.w)); // short hair at a nape has nothing over it that shades it: it was a dark belt
 	HS_S(if (!fine) under *= 1.0 - 0.32 * back1 * smoothstep(0.34, 0.54, dot(hsBelow.xyz, p) + hsBelow.w);) // as light as the short ones where it ends among them
+	under *= 1.0 - 0.6 * hsFaint;
 	hsK = vec4(shown, position.x * 2.0, under, mix(px / sqrt(keep), width / pixel, hsThread > 0.5 ? carry : 0.0));
 #ifdef HS_FEW
 	if (fine && aRoot.w > 0.0) hsK.z *= mix(0.62, 1.0, smoothstep(0.05, 0.5, aGuide.w)); // right under the long ends they are in their shade: lit in full they were bright flecks
@@ -1641,6 +1752,19 @@ const pastTheHair = () => {
 	return s;
 };
 
+/** The way of a hair that its shine goes by, on a computer. At the back of the crown the hair bends down within a few pixels, on every hair at the same
+ * height, and the narrow shine stopped there in one ragged line. Dry, the shine goes by the way over a longer stretch, and each lock looks a little
+ * further up or down than the next: the band runs out softly, at another height lock by lock. The waves of the hair stay */
+const EASED = /* glsl */ `
+#define HS_EASE_ROWS 5
+vec3 hsEased(vec3 T) {
+	if (hsGone || aBlend.z < -0.5 || hsWet > 0.99) return T;
+	int last = int(hsView.y + 0.5), k = clamp(hsAtRow, 1, last - 1), c = clamp(k + int(floor(aRand.y * 3.0)) - 1, 1, last - 1);
+	vec3 here = hsCell(k + 1, hsGuide.x) - hsCell(k - 1, hsGuide.x), wide = hsCell(min(c + HS_EASE_ROWS, last), hsGuide.x) - hsCell(max(c - HS_EASE_ROWS, 0), hsGuide.x);
+	return normalize(T + (normalize(wide + vec3(1e-6)) - normalize(here + vec3(1e-6))) * (1.0 - hsWet));
+}
+`;
+
 /** @param {string} source a physical (or depth) vertex shader @param {boolean} lit
  * @param {string} [body] how one hair bends (its own attributes and hsStrand()); fur has another one (fur/furShader.js)
  * @param {boolean} [fringe] the soft hairs drawn over the coat (hairFringe.js)
@@ -1648,14 +1772,14 @@ const pastTheHair = () => {
  * @param {boolean} [sleek] a crop: dry, its back lies down and fades into the nape
  * @param {boolean} [few] a phone's: soaked, a crop's nape is painted on the skin and its short hairs go */
 export function strandVertex(source, lit, body = STRAND_VERTEX, fringe = false, dry = false, sleek = false, few = false) {
-	const counted = lit && body === STRAND_VERTEX;
+	const counted = lit && body === STRAND_VERTEX, eased = counted && !few && !dry;
 	// hsF (how much of a hair is the skin under it) stays 0 for a body that does not set it (fur)
-	const vary = (sleek ? '#define HS_SLEEK\n' + (few ? '#define HS_FEW\n' : '') : '') + (few ? '#define HS_APART\n' : '') + (dry ? DRY_VARY + 'centroid varying vec4 vHsK;\n#define HS_ROUND\n' : (lit ? 'centroid varying vec3 vHsT;\ncentroid varying vec3 vHsN;\ncentroid varying vec4 vHsK;\ncentroid varying vec4 vHsR;\ncentroid varying float vHsF;\n' : '') + (counted ? '#define HS_ROUND\ncentroid varying vec4 vHsL;\ncentroid varying float vHsSky;\n' : '')) + 'float hsF = 0.0;\n' + (fringe ? '#define HS_FRINGE\ncentroid varying float vHsC;\n' : '');
-	let s = source.replace('#include <common>', () => '#include <common>\n' + vary + (counted ? HAND_VARY + COUNT_VERTEX : '') + body + (counted ? MAP_READ + MAP_STRAND : '')).replace('#include <begin_vertex>', 'vec3 transformed = hsP;');
+	const vary = (lit ? '#define HS_SEEN\n' : '') + (sleek ? '#define HS_SLEEK\n' + (few ? '#define HS_FEW\n' : '') : '') + (few ? '#define HS_APART\n' : '') + (dry ? DRY_VARY + 'centroid varying vec4 vHsK;\n#define HS_ROUND\n' : (lit ? 'centroid varying vec3 vHsT;\ncentroid varying vec3 vHsN;\ncentroid varying vec4 vHsK;\ncentroid varying vec4 vHsR;\ncentroid varying float vHsF;\n' : '') + (counted ? '#define HS_ROUND\ncentroid varying vec4 vHsL;\ncentroid varying float vHsSky;\n' : '')) + 'float hsF = 0.0;\n' + (fringe ? '#define HS_FRINGE\ncentroid varying float vHsC;\n' : '');
+	let s = source.replace('#include <common>', () => '#include <common>\n' + vary + (counted ? HAND_VARY + COUNT_VERTEX : '') + body + (eased ? EASED : '') + (counted ? MAP_READ + MAP_STRAND : '')).replace('#include <begin_vertex>', 'vec3 transformed = hsP;');
 	if (lit)
 		s = s
 			.replace('#include <beginnormal_vertex>', 'hsStrand();\nvec3 objectNormal = hsN;')
-			.replace('#include <project_vertex>', '#include <project_vertex>\nif (hsGone) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);\nvHsT = (viewMatrix * vec4(hsT, 0.0)).xyz;\nvHsN = (viewMatrix * vec4(hsN, 0.0)).xyz;\nvHsK = hsK;\n' + (dry ? 'vHsP = vec4(aRand.xyz, hsLong);' : 'vHsR = aRand;') + '\nvHsF = hsF;' + (counted ? (dry ? '' : '\nvHsL = vec4(hsX, hsLong, hsLockPx, hsCarry);') + '\nhsCounted(hsP, hsN);\nvHsSky = hsSkyAt(hsP, normalize(hsT), normalize(hsN), hsK.x, aRand.y, abs(hsLong));' + handOut('hsHand(hsK.x, 1.0 - smoothstep(0.4, 0.75, abs(hsLong)), aBlend.z < -0.5 && aRoot.w <= 0.0)') : '') + (fringe ? '\nvHsC = hsC;' : ''))
+			.replace('#include <project_vertex>', '#include <project_vertex>\nif (hsGone) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);\nvHsT = (viewMatrix * vec4(' + (eased ? 'hsEased(hsT)' : 'hsT') + ', 0.0)).xyz;\nvHsN = (viewMatrix * vec4(hsN, 0.0)).xyz;\nvHsK = hsK;\n' + (dry ? 'vHsP = vec4(aRand.xyz, hsLong);' : 'vHsR = aRand;') + '\nvHsF = hsF;' + (counted ? (dry ? '' : '\nvHsL = vec4(hsX, hsLong, hsLockPx, hsCarry);') + '\nhsCounted(hsP, hsN);\nvHsSky = hsSkyAt(hsP, normalize(hsT), normalize(hsN), hsK.x, aRand.y, abs(hsLong));' + handOut('hsHand(hsK.x, 1.0 - smoothstep(0.4, 0.75, abs(hsLong)), aBlend.z < -0.5 && aRoot.w <= 0.0)') : '') + (fringe ? '\nvHsC = hsC;' : ''))
 			// a shadow is looked up a little off the head: hair would speckle itself, its own depth is hsK.z
 			.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n#if defined( USE_SHADOWMAP ) || NUM_SPOT_LIGHT_COORDS > 0\n\tworldPosition.xyz += normalize(hsN) * (hsForm.y + hsForm.x * 20.0);' + (body === STRAND_VERTEX ? ' // soaked, locks lie on each other: twice that\n\tworldPosition.xyz += normalize(hsN) * (hsForm.y + hsForm.x * 20.0) * hsWet;' : '') + '\n#endif');
 	else s = s.replace('void main() {', 'void main() {\n\thsStrand();').replace('#include <project_vertex>', '#include <project_vertex>\nif (hsGone) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);');
@@ -1738,7 +1862,7 @@ export function phoneVertex(source, { wet = false, sleek = false, few = false, s
 	const own = COUNT_HEAD.replace(/centroid varying vec4 vHs(Up|Down);/g, '').replace(/\bhsFace\b/g, 'hsFaced'); // (the count's own part tells those two; no comment may be asked for here, a build drops them)
 	const body = STRAND_BODY.replace('#include <lights_fragment_begin>', '').replace(/\bnormal = /g, 'hsOut1 = ').replace(/\bvViewPosition\b/g, 'hsEye1');
 	const head = atCorner(COUNT_VERTEX, ('float hsLess;' + (same ? asDry(STRAND_VERTEX, wet) : STRAND_VERTEX)).replace(WIDER, '').replace(BENT, () => UNSEEN + FEWER + BENT).replace(' * pixel)) * stay;', ' * pixel)) * stay * hsLess;'), HEAD, STRAND_HEAD, own);
-	return (
+	const corner =
 		(sleek ? '#define HS_SLEEK\n#define HS_FEW\n' : '') +
 		(wet && few ? '#define HS_MORE\n' : '') +
 		(wet && same ? '#define HS_SAME\n' : '') +
@@ -1815,8 +1939,8 @@ export function phoneVertex(source, { wet = false, sleek = false, few = false, s
 }`
 			)
 			.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n#if defined( USE_SHADOWMAP ) || NUM_SPOT_LIGHT_COORDS > 0\n\tworldPosition.xyz += normalize(hsN) * (hsForm.y + hsForm.x * 20.0) * (1.0 + hsWet);\n#endif')
-			.replace('#include <shadowmap_vertex>', pastTheHair)
-	);
+			.replace('#include <shadowmap_vertex>', pastTheHair);
+	return same && !wet ? dryCorner(corner) : corner;
 }
 
 /** @param {string} source a physical fragment shader @param {{ wet?: boolean }} [o] */

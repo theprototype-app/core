@@ -20,7 +20,7 @@ const ALLOWED = new Set(['src/lib/loadGuard.js']);
 const PATTERN = /\bObjectLoader\s*\(|\.parseMaterials\s*\(|\bMaterialLoader\s*\(/;
 const GLTF_CTOR = /\bnew\s+GLTFLoader\s*\(|\bcreateGltfLoader\s*\(/;
 const GLTF_WINDOW = 40;
-const GLTF_ALLOWED = new Set(['src/lib/autosave.js']);
+const GLTF_ALLOWED = new Set(['src/lib/restoreApply.js']);
 
 /** @param {string} dir @returns {string[]} */
 function files(dir) {

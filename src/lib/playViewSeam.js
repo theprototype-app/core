@@ -13,7 +13,7 @@
 // VR keeps first person (comfort: a headset view never leaves the head). A possession owns the
 // camera (the 'keys' claim) and a scene camera made active (Set Active Camera) is not the play
 // camera: both stand the view down.
-import { writable } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 import { charControl } from './charController';
 import { isLocked, isVRMode, playerCam } from '../stores/sceneStore';
 import { inputClaims } from './inputRuntime';
@@ -29,6 +29,34 @@ let vr = false;
 /** @type {any} */ let cam = null;
 /** @type {any} the lazy half (playView.js) */ let impl = null;
 let loading = false;
+/** @type {any} the glide's lazy half (flight/flightPlay.js) */ let glide = null;
+/** the next time it may be asked for: a failed load (offline, an old page after a release) waits, not every frame */
+let glideAskAt = 0;
+const GLIDE_RETRY_MS = 5000;
+
+/** the glide in force, whoever flies */
+let gliding = /** @type {any} */ (null);
+/** AvatarRig, every frame: is this player drawn as the scene's own bird? Then its avatar stays away.
+ * @param {string} id @param {any} root @param {boolean} self @param {number} dt @param {boolean} shown */
+export const standIn = (id, root, self, dt, shown) => !!glide && glide.stand(id, root, gliding, self, dt, shown);
+/** the player left @param {string} id */
+export const dropStandIn = (id) => glide?.drop(id);
+/** what my wings do, for the camera message; 0 = not flying */
+export const myWings = () => glide?.wings() ?? 0;
+
+/** the glide of a scene that has one, or null while it loads; the player loop asks every frame, so a failed load is tried again */
+export function glidePlay() {
+	if (gliding) loadGlide();
+	return glide;
+}
+
+function loadGlide() {
+	if (glide) return;
+	const now = performance.now();
+	if (now < glideAskAt) return;
+	glideAskAt = now + GLIDE_RETRY_MS;
+	import('./flight/flightPlay.js').then((m) => (glide = m.flightPlay)).catch(() => {});
+}
 
 /** YOUR body while a view other than first person is in force: AvatarRig's `preview` pose object
  * (mutated per frame by playView.js, never re-set), or null. @type {import('svelte/store').Writable<any>} */
@@ -57,11 +85,14 @@ function load() {
 charControl.subscribe((c) => {
 	view = /** @type {any} */ (c)?.view ?? null;
 	if (view) load();
+	gliding = c?.glide ?? null;
+	if (gliding) loadGlide();
 	refreshBody();
 });
 isLocked.subscribe((v) => {
 	locked = v === true;
 	impl?.reset();
+	glide?.reset();
 	refreshBody();
 });
 isVRMode.subscribe((v) => {
@@ -81,6 +112,7 @@ export function playViewKind() {
 
 /** does the mouse / right stick / touch drag turn the player? (side + top fix the view) */
 export function playViewLooks() {
+	if (get(charControl)?.glide) return false; // the bird turns itself and the camera follows
 	const k = playViewKind();
 	return k === 'first' || k === 'third';
 }
@@ -93,7 +125,7 @@ export function playViewLooks() {
 export function applyPlayView(camera, xr) {
 	const v = active();
 	if (!v || xr || !impl || !camera || camera !== cam) return null;
-	return impl.apply(camera, v);
+	return impl.apply(camera, v, get(charControl)?.glide ? glide : null);
 }
 
 /**
@@ -124,5 +156,5 @@ export function playViewWheel(deltaY) {
 
 /** suites: the lazy half's state, or null before it loaded */
 export function playViewDebug() {
-	return { kind: playViewKind(), view, loaded: !!impl, ...(impl?.debug?.() ?? {}) };
+	return { kind: playViewKind(), view, loaded: !!impl, ...(impl?.debug?.() ?? {}), glide: glide?.now() ?? null, birds: glide?.birds() ?? [] };
 }

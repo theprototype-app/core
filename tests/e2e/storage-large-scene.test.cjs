@@ -9,10 +9,11 @@ h.run(async () => {
 	const A = await h.setupPage(browser, 'A');
 
 	// 1. A SCENE LARGER THAN CHROME TAKES AS ONE VALUE (about 127 MB): it is stored in parts and comes back whole. The
-	// premise puts the same value straight into the store, past our wrapper, and must see the browser refuse it.
+	// -0 in it (common in rounded normals) must not get it refused. The premise puts the same value straight into the
+	// store, past our wrapper, and must see the browser refuse it.
 	const large = await A.page.evaluate(async () => {
 		const idb = window.__tp.test.v1.idb;
-		const value = { id: 'large', name: 'Large', objects: Array.from({ length: 150 }, (_, i) => ({ i, data: String(i % 10).repeat(1024 * 1024) })) };
+		const value = { id: 'large', name: 'Large', objects: Array.from({ length: 150 }, (_, i) => ({ i, zero: -0, data: String(i % 10).repeat(1024 * 1024) })) };
 		const raw = await new Promise((resolve) => {
 			const open = indexedDB.open('theprototype');
 			open.onsuccess = () => {
@@ -34,7 +35,7 @@ h.run(async () => {
 		} catch (e) {
 			return { raw, put: 'threw: ' + e };
 		}
-		const same = back.name === 'Large' && back.objects.length === 150 && back.objects.every((o, i) => o.i === i && o.data === value.objects[i].data);
+		const same = back.name === 'Large' && back.objects.length === 150 && back.objects.every((o, i) => o.i === i && o.zero === 0 && o.data === value.objects[i].data);
 		return { raw, put: same ? 'whole' : 'damaged' };
 	});
 	h.check(/refused.*too large/i.test(large.raw), `1 premise: the browser refuses 150 MB as one value (${String(large.raw).slice(0, 120)})`);

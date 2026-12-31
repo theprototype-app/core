@@ -7,10 +7,11 @@ import { notifyOn } from './notifyPrefs';
 import { globalScene, objectsGroup, showGrid, TControls, lockedObjects, selectedObject, globalCamera, peerHands, pokeScene, noteVisibility, beginSceneBatch, endSceneBatch } from '../stores/sceneStore.js';
 import { receiveMapSlot, receiveTexTransform, receiveRelief, receiveNormalStrength } from '$lib/materialMapReceive.js';
 import { unlinkMaterial } from '$lib/materialSharing';
-import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { createSendTrack } from './wire/sendTrack.js';
+import { gltfWriterReady, loadGltfWriter, newGltfExporter } from './gltfWriter.js'; // the writer loads when something is written
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createGeometry, createLight, createGroup, sendCreated, holdLight } from '$lib/geometries.svelte'
+import { createGeometry, createLight, createGroup, sendCreated } from '$lib/geometries.svelte'
+import { holdLight, lightsLeave, switchShadow } from '$lib/render/lightSet.js'
 import { loadSoft, softNow } from '$lib/softbody/softProps.js'
 import { applyMap, switchMaterialType, setMaterialParam, applyMaterials, isMultiMaterial, serializeMeshWithGroups } from '$lib/materialsHandler'
 import { recordObjectPresence } from '$lib/history'
@@ -215,6 +216,7 @@ export function sceneCommand(command) {
                     recordObjectPresence('delete', object);
                     noteDeleted(object);
                     const keep = keepSet(sceneRoot(), object);
+                    for (const shadow of lightsLeave(object)) keep.add(shadow); // drawn dark until the programs without them are there
                     // parent-aware so nested objects are removed too
                     (object.parent ?? sceneObjects).remove(object);
                     disposeTree(object, { keep });
@@ -562,7 +564,7 @@ let lastSync = null;
 export function lastSyncStats() {
     return lastSync;
 }
-// Both ends of a batch pass through the store: the Toasts reconcile empties it as the
+// Both ends of a batch pass through the store: `tickOffArrived` empties it as the
 // last object appears, and `clearLoadingBatch` empties it on every other way out.
 // Subscribing here sees both without touching either writer.
 /** outstanding count at the last notification, so only PROGRESS re-arms the stall */
@@ -605,6 +607,22 @@ loading.subscribe((/** @type {any} */ left) => {
 // number that would read as a fast join
 registerMetricSource('syncMs', () => (lastSync?.complete ? lastSync.ms : null));
 registerMetricSource('syncObjects', () => (lastSync?.complete ? lastSync.objects : null));
+
+/**
+ * AN ANNOUNCED OBJECT THAT IS HERE IS TICKED OFF. In this file, not in a component: the play page has no Toasts.svelte
+ * (where this was), so a guest's batch there ended only with the 60 s stall and a pressed Play waited that long.
+ * 26-B (audit M6): ONE traversal, then set lookups, never a tree walk per outstanding uuid.
+ */
+function tickOffArrived() {
+    const outstanding = /** @type {string[]} */ (get(loading));
+    if (!sceneObjects || !outstanding.length) return;
+    /** @type {Set<string>} */
+    const present = new Set();
+    sceneObjects.traverse((/** @type {any} */ o) => present.add(o.uuid));
+    const left = outstanding.filter((uuid) => !present.has(uuid));
+    if (left.length !== outstanding.length) loading.set(left);
+}
+objectsGroup.subscribe(tickOffArrived);
 
 /** Close the batch: the bar goes away, the stall timer disarms. Idempotent. */
 export function clearLoadingBatch() {
@@ -655,6 +673,7 @@ export async function createLoader(count, uuids, senderId) {
         return;
     }
     armLoadingStall();
+    tickOffArrived(); // some may be here already (a rejoin)
 }
 
 export async function colorObject(uuid, color, near, far) {
@@ -757,7 +776,8 @@ const PARAM_APPLY = {
     },
     castShadow(data) {
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
-        if (mesh) mesh.castShadow = data.castShadow;
+        if (mesh?.isLight) switchShadow(mesh, data.castShadow);
+        else if (mesh) mesh.castShadow = data.castShadow;
     },
     receiveShadow(data) {
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
@@ -1119,6 +1139,7 @@ export async function deleteObject(uuid) {
     noteDeleted(object);
     object.traverse?.((/** @type {any} */ o) => dropMeshRev(o.uuid)); // Q10 part 2: a stamp ends with its mesh
     const keep = keepSet(sceneRoot(), object);
+    for (const shadow of lightsLeave(object)) keep.add(shadow);
     object.parent?.remove(object);
     if(selected?.uuid == uuid) controls.detach();
     sceneObjects.remove(sceneObjects.getObjectByProperty('uuid', uuid));
@@ -1918,6 +1939,22 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 ...heal,
                 ...topOf(element)
             }));
+        } else if (!gltfWriterReady()) {
+            // diet-2110: the first model of a session waits for the writer. It is read again then, parked again: the writer
+            // reads the subtree at parse, and by that time the caller has let the moving objects go
+            // (the wait for the writer is a part of the send too: whoever waits for the mesh waits through it, wire/sendTrack.js)
+            const track = opts.track;
+            track?.begin();
+            void loadGltfWriter().then((writer) => {
+                if (!inSceneObjects(element)) return;
+                if (!writer) return void showToast('Could not share "' + (element.name || element.type) + '" with peers');
+                const restore = parkAnimatedAtBase();
+                try {
+                    sendObject(conn, { children: [element] }, groupuuid, { override: opts.override, track });
+                } finally {
+                    restore();
+                }
+            }).finally(() => track?.end());
         } else {
             // capture the transform NOW (synchronously, while animated objects
             // are parked at their base) — the exporter callback fires later (88)
@@ -1931,7 +1968,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             // fix-late-joiners row 6: a multi-slot mesh too big for toJSON — its slots, for the joiner to rejoin
             const slots = slotLayoutOf(element);
             // 46: KTX2 twins ride the wire beside the plain image (ktx2Twins.js)
-            const exporter = withoutScratchUserData(withTwins(new GLTFExporter())); // fix-autosave-stamp
+            const exporter = withoutScratchUserData(withTwins(newGltfExporter())); // fix-autosave-stamp
             // the caller of sendObjects may wait for this mesh to be on the wire (wire/sendTrack.js)
             const track = opts.track;
             track?.begin();

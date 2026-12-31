@@ -122,7 +122,7 @@
 	<T.Group bind:ref={group} name="vr-settings-panel" oncreate={tourTag}>
 		<T.Mesh position={[0, 0, -0.004]}>
 			<T.PlaneGeometry args={[WIDTH + 0.02, panelH + 0.02]} />
-			<T.MeshBasicMaterial color="#11151c" transparent opacity={0.94} side={THREE.DoubleSide} />
+			<T.MeshBasicMaterial color="#11151c" transparent forceSinglePass opacity={0.94} side={THREE.DoubleSide} />
 		</T.Mesh>
 		<Text
 			text={'Settings · ' + pageLabel}
@@ -142,7 +142,7 @@
 				<T.PlaneGeometry args={[tw - 0.003, TAB_H - 0.004]} />
 				<T.MeshBasicMaterial
 					color={$vrHovered === act ? '#ff4000' : tab.id === $vrSettingsPage ? '#2f81f7' : cursorAction === 'tabs' ? '#3b4452' : '#232831'}
-					transparent
+					transparent forceSinglePass
 					opacity={0.95}
 					side={THREE.DoubleSide}
 				/>
@@ -150,7 +150,7 @@
 			{#if vrIconTexture(tab.icon)}
 				<T.Mesh position={[tx, ty + 0.005, 0.002]}>
 					<T.PlaneGeometry args={[0.012, 0.012]} />
-					<T.MeshBasicMaterial map={vrIconTexture(tab.icon)} transparent depthWrite={false} side={THREE.DoubleSide} />
+					<T.MeshBasicMaterial map={vrIconTexture(tab.icon)} transparent forceSinglePass depthWrite={false} side={THREE.DoubleSide} />
 				</T.Mesh>
 			{/if}
 			<Text text={tab.label} color="#e8ecf2" fontSize={0.0056} anchorX="center" anchorY="middle" position={[tx, ty - 0.008, 0.002]} />
@@ -161,12 +161,12 @@
 			{@const settingRow = row.rowId ? vrSettingRow(row.rowId) : null}
 			<T.Mesh name={row.action ? `vrsettings-${row.action}${settingRow?.kind === 'range' ? ':+' : ''}` : 'vrsettings-locked'} position={[0, y, 0]}>
 				<T.PlaneGeometry args={[WIDTH, ROW_H - 0.004]} />
-				<T.MeshBasicMaterial color={rowColor(row, $vrHovered, cursorAction, $vrRemapPending)} transparent opacity={0.95} side={THREE.DoubleSide} />
+				<T.MeshBasicMaterial color={rowColor(row, $vrHovered, cursorAction, $vrRemapPending)} transparent forceSinglePass opacity={0.95} side={THREE.DoubleSide} />
 			</T.Mesh>
 			{#if iconOf(row) && vrIconTexture(iconOf(row))}
 				<T.Mesh position={[-WIDTH / 2 + PAD + 0.006, y, 0.002]}>
 					<T.PlaneGeometry args={[0.012, 0.012]} />
-					<T.MeshBasicMaterial map={vrIconTexture(iconOf(row))} color="#cfd6df" transparent depthWrite={false} side={THREE.DoubleSide} />
+					<T.MeshBasicMaterial map={vrIconTexture(iconOf(row))} color="#cfd6df" transparent forceSinglePass depthWrite={false} side={THREE.DoubleSide} />
 				</T.Mesh>
 			{/if}
 			<Text
@@ -231,7 +231,7 @@
 				<T.PlaneGeometry args={[WIDTH / 2 - 0.006, 0.024]} />
 				<T.MeshBasicMaterial
 					color={$vrHovered === act ? '#ff4000' : cursorAction === act ? '#3b4452' : act === 'vrset:close' ? '#5a2a2a' : '#2a2f38'}
-					transparent
+					transparent forceSinglePass
 					opacity={0.95}
 					side={THREE.DoubleSide}
 				/>
@@ -239,7 +239,7 @@
 			{#if vrIconTexture(String(icon))}
 				<T.Mesh position={[Number(x) - 0.03, -panelH / 2 + 0.017, 0.002]}>
 					<T.PlaneGeometry args={[0.011, 0.011]} />
-					<T.MeshBasicMaterial map={vrIconTexture(String(icon))} transparent depthWrite={false} side={THREE.DoubleSide} />
+					<T.MeshBasicMaterial map={vrIconTexture(String(icon))} transparent forceSinglePass depthWrite={false} side={THREE.DoubleSide} />
 				</T.Mesh>
 			{/if}
 			<Text text={String(label)} color="#e8ecf2" fontSize={0.0085} anchorX="center" anchorY="middle" position={[Number(x) + 0.006, -panelH / 2 + 0.017, 0.002]} />

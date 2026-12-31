@@ -222,6 +222,38 @@ h.run(async () => {
 	});
 	h.check(governed.full === 2000 && governed.low < governed.full * 0.6, `the quality governor lowers the fluid budget as frames drop (${governed.full} → ${governed.low} at level 6)`);
 
+	// ---------- a river lies on the ground: its own part of the scene, far from the rest ----------
+	const land = await make(A.page, '/create Box 1 1 1', [60, 0, 0]);
+	const brook = await make(A.page, '/create FlowPath', [60, 0, 0]);
+	const brookTop = () =>
+		A.page.evaluate((u) => {
+			let g;
+			window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+			const o = g.getObjectByProperty('uuid', u), p = o.geometry.getAttribute('position');
+			let most = -Infinity;
+			for (let i = 0; i < p.count; i++) most = Math.max(most, o.position.y + p.getY(i));
+			return { most, points: o.userData.flowPath.points };
+		}, brook);
+	const line = [[-8, 0, 0], [8, 0, 0]];
+	await A.page.evaluate(([l, b, points]) => {
+		const s = window.__tp.test.v1;
+		let g;
+		s.objectsGroup.subscribe((x) => (g = x))();
+		for (const [u, y] of [[l, -0.5], [b, 0.1]]) g.getObjectByProperty('uuid', u).position.set(60, y, 0);
+		g.getObjectByProperty('uuid', l).scale.set(30, 1, 30);
+		s.sim.setFlowPathFor(b, { points, width: 2 });
+	}, [land, brook, line]);
+	await h.eventually(() => A.page.evaluate(() => window.__tp.test.v1.sim.flowGroundDebug()), (d) => !!d && d.searches > 0 && !d.busy, 'the river looked at the ground', 20000);
+	await A.page.waitForTimeout(2500);
+	h.check(Math.abs((await brookTop()).most - 0.1) < 1e-3, `a river above the ground stays on its line (${JSON.stringify(await brookTop())})`);
+	await A.page.evaluate((l) => {
+		let g;
+		window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+		g.getObjectByProperty('uuid', l).position.y = -0.1; // its top is at 0.4 now
+	}, land);
+	await h.eventually(brookTop, (r) => r.most > 0.4 && r.most < 0.6, 'the ground came up over it: the river lies on the ground', 20000);
+	h.check(JSON.stringify((await brookTop()).points) === JSON.stringify(line), 'the line that was drawn is kept as it was');
+
 	// ---------- the Flow path Inspector in dark + light ----------
 	await A.page.evaluate((u) => window.__tp.test.v1.objectActions.applySelectionSet([u], true), river);
 	await A.page.waitForTimeout(500);

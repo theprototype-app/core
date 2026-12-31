@@ -197,8 +197,11 @@ h.run(async () => {
 		return Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
 	};
 	await tabUnderLock(); // the ring has the keys again
-	const held = await walkW();
-	h.check(held < 1e-6, `premise: with the ring up W does not move the player (${held})`);
+	const claimedNow = () => page.evaluate(() => window.__tp.test.v1.inputRuntime.isClaimed('keys'));
+	h.check(await claimedNow(), 'premise: the ring holds the keys');
+	const atOnce = await walkW();
+	h.check(atOnce > 0.2 && !(await claimedNow()), `W takes them at once, no button pressed (${atOnce.toFixed(2)} m)`);
+	await tabUnderLock();
 	await page.mouse.click(mouse.x, mouse.y);
 	await page.waitForTimeout(300);
 	const walked = await walkW();
@@ -211,11 +214,24 @@ h.run(async () => {
 	h.check(!still.focusInHud, 'and it does not keep the focus, so Space jumps instead of pressing it again');
 	// the AI's play tool presses through fireHudButton, not through the layer: the same rule
 	await tabUnderLock();
-	const aiHeld = await walkW();
+	h.check(await claimedNow(), 'premise: the ring holds the keys again');
 	await page.evaluate(() => window.__tp.test.v1.flowRuntime.fireHudButton('b-options'));
 	await page.waitForTimeout(300);
-	const aiWalked = await walkW();
-	h.check(aiHeld < 1e-6 && aiWalked > 0.2, `the AI's press gives the keys back too (${aiHeld} -> ${aiWalked.toFixed(2)} m)`);
+	h.check(!(await claimedNow()), "the AI's press gives the keys back too");
+	// a screen marked as a menu keeps them: W must not walk the player away behind it
+	const setInput = (/** @type {string} */ input) =>
+		page.evaluate((input) => {
+			const H = window.__tp.test.v1.hudDocs;
+			const doc = H.hudDocOf('scene');
+			H.setHudDocFor('scene', { ...doc, screens: doc.screens.map((s) => ({ ...s, input })) });
+		}, input);
+	await setInput('menu');
+	await tabUnderLock();
+	await page.waitForTimeout(300);
+	const inMenu = await walkW();
+	h.check(inMenu < 1e-6 && (await claimedNow()), `on a screen marked as a menu W does nothing (${inMenu})`);
+	await setInput('game');
+	await page.waitForTimeout(300);
 	await tabUnderLock();
 
 	// ---- 4. the HUD does not steal keys from TEXT ENTRY ---------------------

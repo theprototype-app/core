@@ -54,6 +54,23 @@ describe('a coat grown apart', () => {
 		expect(c.count).toBeGreaterThan(20);
 		for (let i = 0; i < c.count; i++) expect(Math.hypot(c.tuft[i * 3], c.tuft[i * 3 + 1], c.tuft[i * 3 + 2])).toBeLessThanOrEqual(0.8 * c.root[i * 4 + 3] * 0.05 + 1e-6);
 	});
+	it('painted, a short hair on a thin leg is not stretched to a tuft on the thick one beside it', () => {
+		const leg = (x) => new THREE.CylinderGeometry(0.02, 0.02, 0.3, 12, 20).translate(x, 0, 0);
+		const two = [leg(0), leg(0.1)];
+		const many = two[0].attributes.position.count;
+		const join = (name) => Float32Array.from(two.flatMap((l) => [...l.attributes[name].array]));
+		const painted = Float32Array.from({ length: many * 8 }, (_, i) => (i % 4 === 3 ? (i < many * 4 ? 1 : 0.1) : i % 4 === 1 ? -1 : 0)); // few hairs on the second: hardly a tuft is its own
+		const unit = 0.065;
+		const s = { position: join('position'), normal: join('normal'), uv: null, index: Uint32Array.from(two.flatMap((l, k) => [...l.index.array].map((i) => i + k * many))) };
+		const c = growCoat(s, { count: 12000, seed: 11, painted, way: [0, -1, 0], thin: true, unit, lean: 0, tuft: unit * 0.38, up: null });
+		let [most, thin] = [0, 0];
+		for (let i = 0; i < c.count; i++) {
+			if (c.root[i * 4 + 3] < 0.5) thin++;
+			most = Math.max(most, Math.hypot(...c.tuft.subarray(i * 3, i * 3 + 3)) / (c.root[i * 4 + 3] * unit));
+		}
+		expect(thin).toBeGreaterThan(20);
+		expect(most).toBeLessThanOrEqual(0.801);
+	});
 	it('takes about half the memory, and every buffer is handed over once', () => {
 		const got = growAll(job());
 		const bytes = Object.values(got.coat).reduce((s, a) => s + a.byteLength, 0) / got.count;

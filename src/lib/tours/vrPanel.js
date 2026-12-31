@@ -99,7 +99,7 @@ function ensureMesh() {
 	texture.anisotropy = 4;
 	mesh = new THREE.Mesh(
 		new THREE.PlaneGeometry(PANEL_M.w, PANEL_M.h),
-		new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide, depthWrite: false })
+		new THREE.MeshBasicMaterial({ map: texture, transparent: true, forceSinglePass: true, side: THREE.DoubleSide, depthWrite: false })
 	);
 	mesh.name = 'vr-tour-panel';
 	mesh.visible = false;

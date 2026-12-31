@@ -4,7 +4,7 @@ import { objectsGroup } from '../stores/sceneStore';
 import { isViewer, warnViewerReadOnly } from './objectPermissions';
 import { contentBase, fetchIndex, onContentStale } from './contentBase';
 // 36 F20: a template's load is claimed at the click (a leaf: svelte/store only)
-import { claimLoad, isLive, endLoad, updateLoad } from './sceneLoader';
+import { claimLoad, isLive, endLoad, updateLoad, readWithProgress, noteLoadBytes } from './sceneLoader';
 // 28-A6: the Community source a cloud plugin may install (store-only, no cycle — the
 // objectPermissions import above already reaches cloudHooks' family)
 import { communityProvider, notifyTemplateOpen } from './cloudHooks';
@@ -397,6 +397,8 @@ export async function loadRemoteScene(entry, opts = {}) {
 	// all happen inside it, the bar says so at once (F21), and a scene opened meanwhile
 	// supersedes it: then this one stops at its next await and never replaces anything
 	const job = claimLoad(entry.title || entry.slug || 'scene');
+	// the scene's own picture, when its record has one (the play page's loading screen)
+	if (entry.picture) /** @type {any} */ (job).picture = String(entry.picture);
 	try {
 		const res = await fetch(entry.sceneUrl);
 		if (!isLive(job)) return false;
@@ -405,7 +407,7 @@ export async function loadRemoteScene(entry, opts = {}) {
 			showToast(`Could not fetch "${entry.title}" (${res.status})`);
 			return false;
 		}
-		const bytes = await res.arrayBuffer();
+		const bytes = await readWithProgress(res, (loaded, total) => noteLoadBytes(job, loaded, total));
 		if (!isLive(job)) return false;
 		updateLoad(job, { phase: 'preparing' });
 		const { importSessionZip, requestLoadSession } = await import('./sessions');

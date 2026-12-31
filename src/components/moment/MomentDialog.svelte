@@ -101,6 +101,8 @@
 	let phase = $state('trim');
 	let progress = $state({ done: 0, total: 0 });
 	let error = $state('');
+	/** this browser reads the view empty: the words instead of an empty clip */
+	let cannot = $state('');
 	let note = $state('');
 	/** @type {AbortController | null} */
 	let abort = null;
@@ -111,6 +113,7 @@
 	onMount(async () => {
 		buffer = await import('$lib/moment/momentBuffer.js');
 		const m = buffer.takeMoment();
+		cannot = m.cannot;
 		frames = m.frames;
 		size = m.size;
 		fps = m.fps || 15;
@@ -292,6 +295,9 @@
 	<div id="moment-dialog" class="mo-wrap" data-phase={phase} data-frames={frames.length} data-total={total.toFixed(2)} data-start={trim.start} data-end={trim.end} data-take={isTake ? '1' : '0'} data-capture="{size.w}x{size.h}@{fps}">
 		{#if !ready}
 			<p class="mo-dim">Getting the moment…</p>
+		{:else if cannot}
+			<p id="moment-cannot" class="mo-warn" role="alert">{cannot}</p>
+			<div class="mo-actions"><UiButton id="moment-close" variant="secondary" onclick={close}>Close</UiButton></div>
 		{:else if !frames.length}
 			<p id="moment-empty" class="mo-dim">Nothing recorded yet: play a few seconds, then try again.</p>
 			<div class="mo-actions"><UiButton id="moment-close" variant="secondary" onclick={close}>Close</UiButton></div>

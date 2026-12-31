@@ -17,7 +17,7 @@ hand, see its header); `gpu` `local` `software` `built` `built-also` `built-serv
 `lock.json`; `quarantine` has a check in `quarantine.json`; `host-skip:<platform>` and
 `host-only:<platform>` come from `battery-host-skip.json`. No tag: an ordinary battery suite.
 
-1643 suites.
+1644 suites.
 
 ## a11y (8)
 a11y-250: ACCESSIBILITY PASS over the UI new since v2.3.0, one...
@@ -606,7 +606,8 @@ graph-games-lint [exclude]: EVERY GAME'S MAIN GRAPH IS TIDY, measured on the dra
 graph-tidy [exclude]: TIDY GRAPH: the node editor's own command, on two peers
 graph-tree [exclude]: the Graphs tree in the node and shader editors
 
-## guest (3)
+## guest (4)
+guest-gap-host-left [optional]: THE HOST LEAVES WHILE A GUEST IS STILL JOINING
 guest-hop-takeover: THE HOST'S RUN STAYS THE HOST'S
 guest-late-parts [optional]: A GUEST GETS WHAT A THIRD PERSON MADE WHILE IT WAS JOINING
 guest-rapier-once: A GUEST MAKES ONE RAPIER, AND ITS QUERY WORLD LEAVES...

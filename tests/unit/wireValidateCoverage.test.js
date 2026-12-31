@@ -105,6 +105,11 @@ describe('NET-02: every dispatched type carries a shape test', () => {
 
 	test('getmissed names whose work is asked for', () => {
 		expect(validateWireMessage({ type: 'getmissed', sender: P, from: P })).toBe(true);
+		expect(validateWireMessage({ type: 'getmissed', sender: P, from: P, known: { e: [['a', 5]] } })).toBe(true); // what the asker holds newer
+		expect(validateWireMessage({ type: 'getmissed', sender: P, from: P, known: { e: 'a' } })).toBe(false);
+		const id = '6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f';
+		expect(validateWireMessage({ type: 'getmissed', sender: P, from: P, again: [id] })).toBe(true); // objects it could not take
+		for (const again of ['a', [7], Array(65).fill(id)]) expect(validateWireMessage({ type: 'getmissed', sender: P, from: P, again })).toBe(false);
 		for (const from of [undefined, 7, '', 'x'.repeat(200)]) expect(validateWireMessage({ type: 'getmissed', sender: P, from })).toBe(false);
 	});
 

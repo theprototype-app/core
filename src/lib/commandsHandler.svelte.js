@@ -1458,7 +1458,6 @@ function refusedObject(from, why) {
  * @param {string} [from] @param {Promise<any>} [parsed] the glTF already being parsed (the drainer's look-ahead)
  */
 async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, scale, from = 'peer', parsed = undefined) {
-    let parent;
     if (uuid == null) {
     // checked before three's loader sees it (loadGuardCore.js); a refusal throws into the
     // ingest queue's failure path like any other object that cannot be built
@@ -1473,22 +1472,27 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
     if (mesh.uuid === sceneObjects.uuid) throw refusedObject(from, 'names the objects group');
     markLatticesDirty(); // 111 deform: an arriving object may carry a lattice, bent on the first frame it is drawn
     let existing = override ? sceneObjects.getObjectByProperty('uuid', mesh.uuid) : null;
+    // a replace stays under the parent it has, guest-gap: ...or goes under the parent the sender names, when we hold that
+    // one (it was grouped while we were joining). An id we do not hold may be the sender's top level or a group we lack:
+    // it stays where it is. The sender's top level is said in a word (`top`).
+    const named = !existing ? null : object.top === true ? sceneObjects : groupuuid ? sceneObjects.getObjectByProperty('uuid', groupuuid) : null;
+    const place = named && (named === sceneObjects ? object.top === true : !existing.getObjectByProperty('uuid', named.uuid)) ? named : (existing?.parent ?? sceneObjects);
     const hadChildren = existing && takeLight(existing, mesh);
     if (hadChildren) {
         // a light that changed on the other side: written into the one that is here, no new set of lights
+        if (place !== existing.parent) place.add(existing); // (its pose under that parent came with it)
         for (const child of hadChildren) {
             const keep = keepSet(sceneRoot(), child);
             for (const shadow of shadowsInUse(child)) keep.add(shadow);
             disposeTree(child, { keep });
         }
     } else if (existing) {
-        // replace IN PLACE, under the same parent. The gizmo has to let go first or it
+        // replace IN PLACE (under `place`). The gizmo has to let go first or it
         // keeps steering an object that is no longer in the scene (deleteObject's rule).
         if (controls?.object?.uuid === existing.uuid) controls.detach();
-        parent = existing.parent ?? sceneObjects;
         const shadows = lightsReplace(existing, mesh); // a prefab update: its lights stay the lights they are
-        parent.remove(existing);
-        parent.add(mesh)
+        existing.parent?.remove(existing);
+        place.add(mesh)
         // AFTER the replacement is in the scene: anything the two share is then in the
         // keep set and survives, which a dispose before the add would have freed.
         const keep = keepSet(sceneRoot(), existing);
@@ -1756,16 +1760,23 @@ export function primitiveSyncable(element) {
 /**
  * 80a K3: one object, as it is here, to one peer as an arrival heal (`override`: the receiver
  * replaces its copy in place). The answer to an edit the lock gate refused. Its subtree goes too.
- * @param {any} conn @param {string} uuid @param {boolean} [override] false: only what the receiver does not hold lands
+ * @param {any} conn @param {string} uuid @returns {boolean} sent
+ */
+export const healObjectTo = (conn, uuid) => healObjectsTo(conn, [uuid]);
+
+/**
+ * Several objects (at any depth), as they are here, to one peer as arrival heals. Never announced (no `loading`
+ * line): the receiver holds most of them, and its size question and its bar count what is announced as new.
+ * @param {any} conn @param {string[]} uuids @param {{missed?: boolean}} [opts] `missed`: marked as the answer to the receiver's ask
  * @returns {boolean} sent
  */
-export function healObjectTo(conn, uuid, override = true) {
-    const target = sceneObjects?.getObjectByProperty('uuid', uuid);
-    if (!target || !conn?.open) return false;
+export function healObjectsTo(conn, uuids, opts = {}) {
+    const targets = uuids.map((uuid) => sceneObjects?.getObjectByProperty('uuid', uuid)).filter(Boolean);
+    if (!targets.length || !conn?.open) return false;
     // the same ritual as every serializer: animated objects at their base pose while we read them
     const restore = parkAnimatedAtBase();
     try {
-        sendObject(conn, { children: [target] }, target.parent && target.parent !== sceneObjects ? target.parent.uuid : undefined, { override });
+        for (const target of targets) sendObject(conn, { children: [target] }, target.parent && target.parent !== sceneObjects ? target.parent.uuid : undefined, { override: true, ...opts });
     } finally {
         restore();
     }
@@ -1774,14 +1785,17 @@ export function healObjectTo(conn, uuid, override = true) {
 
 /**
  * @param {any} conn @param {any} element @param {string|undefined} groupuuid
- * @param {{override?: boolean, onlyUuids?: Set<string>, track?: ReturnType<typeof createSendTrack>}} [opts] see `sendObjects` — threaded through EVERY
+ * @param {{override?: boolean, missed?: boolean, onlyUuids?: Set<string>, track?: ReturnType<typeof createSendTrack>}} [opts] see `sendObjects` — threaded through EVERY
  *   recursive call, because a subtree of an arrival heal is still an arrival heal. `onlyUuids`: send only the
  *   top-level children named (what a handshake reply announced); absent = every child.
  */
 export function sendObject(conn, element, groupuuid, opts = {}) {
     // spread into every outgoing message: present only for an arrival heal, so an
     // ordinary handshake reply stays byte-identical (the `labels`-when-empty precedent)
-    const heal = opts.override ? { override: true } : {};
+    // `missed`: the answer to a guest's ask for what it missed (sessionHandshake.js sendMissed), which its lock gate may drop
+    const heal = opts.override ? { override: true, ...(opts.missed ? { missed: true } : {}) } : {};
+    // a replace of an object at the top level says so (`top`): the id of our objects group means nothing to the receiver
+    const topOf = (/** @type {any} */ el) => (opts.override && el.parent === sceneObjects ? { top: true } : {});
     // `onlyUuids` picks among the TOP-LEVEL children only: the walk recurses into a mesh's children, which
     // countObjects never lists, so a filter below the top would drop them
     const below = opts.onlyUuids ? { ...opts, onlyUuids: undefined } : opts;
@@ -1807,7 +1821,8 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 type: 'object',
                 element: stubElementOf(element),
                 groupuuid: element.parent?.uuid,
-                ...heal
+                ...heal,
+                ...topOf(element)
             }));
             return;
         }
@@ -1855,7 +1870,8 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 pos: test.toArray(),
                 rot: element.rotation.toArray(),
                 scale: element.scale.toArray(),
-                ...heal
+                ...heal,
+                ...topOf(element)
             }));
         } else if (element.children.length > 0) {
             //send only this object without children
@@ -1873,7 +1889,8 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 pos: test.toArray(),
                 rot: element.rotation.toArray(),
                 scale: element.scale.toArray(),
-                ...heal
+                ...heal,
+                ...topOf(element)
             }));
             sendObject(conn, element, element.uuid, below);
         } else if (element.userData?.textPath || element.userData?.decal || element.userData?.splat) {
@@ -1889,7 +1906,8 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 pos: element.position.toArray(),
                 rot: element.rotation.toArray(),
                 scale: element.scale.toArray(),
-                ...heal
+                ...heal,
+                ...topOf(element)
             }));
         } else if ((vectorElement = vectorWireElement(element))) {
             // 64-vector: a vector shape is its RECORD — toJSON, without its triangles when they are
@@ -1901,7 +1919,8 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 pos: element.position.toArray(),
                 rot: element.rotation.toArray(),
                 scale: element.scale.toArray(),
-                ...heal
+                ...heal,
+                ...topOf(element)
             }));
         } else if (multiMaterialSyncable(element)) {
             // A MATERIAL ARRAY cannot survive the GLTF round trip: the exporter
@@ -1919,7 +1938,8 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 pos: element.position.toArray(),
                 rot: element.rotation.toArray(),
                 scale: element.scale.toArray(),
-                ...heal
+                ...heal,
+                ...topOf(element)
             }));
         } else if (primitiveSyncable(element)) {
             // fix-late-joiners row 1: a pristine primitive as its recipe (see primitiveSyncable); the
@@ -1931,7 +1951,8 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 pos: element.position.toArray(),
                 rot: element.rotation.toArray(),
                 scale: element.scale.toArray(),
-                ...heal
+                ...heal,
+                ...topOf(element)
             }));
         } else if (!gltfWriterReady()) {
             // diet-2110: the first model of a session waits for the writer. It is read again then, parked again: the writer

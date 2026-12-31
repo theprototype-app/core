@@ -1074,14 +1074,16 @@ function gridOn(rows, spec, part, slow, across) {
 			const out = pushed(r, x) + (atLip ? edge * smoothstep(-edge * 0.35, edge * 0.1, r.lip) * (1 - smoothstep(edge, edge * 2, r.lip)) * (0.2 * (patchy(x * Math.max(1, spec.width / 26) * 1.9, r.no * 2.7) - 0.35) - 0.06 * gone) * (1 - smoothstep(0.85, 1, Math.abs(x))) : 0) + (r.step > 0 && r.fall <= 0.15 ? Math.min(1, r.step * 2) * 1.5 * (patchy(x * 3.3 * Math.max(1, half * r.wide / 9), 1.9) - 0.5) : 0);
 			// (and a step's edge runs in and out)
 			position[k * 3] = r.p[0] + r.side[0] * off + r.side[2] * out;
-			position[k * 3 + 1] = r.p[1] - Math.min(0.5, edge * 0.03) * bend + bump(r, x);
+			const rough = upset(r, x, spec.width);
+			// and stands in small waves there
+			position[k * 3 + 1] = r.p[1] - Math.min(0.5, edge * 0.03) * bend + bump(r, x) + (rough && 0.16 * rough * Math.sin(r.lip * 0.8 + 5 * patchy(off * 0.13, 3.1)));
 			position[k * 3 + 2] = r.p[2] + r.side[2] * off - r.side[0] * out;
 			// inside the river it runs into there is one surface: it lies on that river's water, never under it, never through it
 			const at = meets && r.fall < 0.3 && r.left < meets.width * 6 ? waterAt(meets, position[k * 3], position[k * 3 + 2]) : null, deep = at ? at.deep : -1e9;
 			if (at && deep > -3) {
 				// up to it from the bank on, down to it only inside: let down earlier it sank into the bank
 				const up = at.top + 0.06 - position[k * 3 + 1];
-				position[k * 3 + 1] += up * (up > 0 ? smoothstep(-3, 0, deep) : smoothstep(-0.4, 3, deep)) * (1 - smoothstep(0.1, 0.3, r.fall));
+				position[k * 3 + 1] += up * (up > 0 ? smoothstep(-3, 0, deep) : smoothstep(-0.4, Math.max(3, Math.min(10, meets.width * 0.3)), deep)) * (1 - smoothstep(0.1, 0.3, r.fall));
 			}
 			// the strands lean a little one way, then the other: they do not stack up in columns. 0.55: the thin columns of the
 			// two pictures never meet (at 0.37 they did, and a dark line ran down every wide fall)
@@ -1095,7 +1097,7 @@ function gridOn(rows, spec, part, slow, across) {
 			}
 			let alpha = alphaOf(layer, r, Math.abs(x), spec, opening(spec, r.s, x)) * thick(layer, r, x, spec.width, /** @type {any} */ (spec).light);
 			// near the ground a fall is hidden in what it throws up, here higher, there lower: no straight hem
-			if (layer !== 'foam' && layer !== 'boil' && r.fall > 0.3) alpha *= smoothstep(-0.12, 1, r.foot / hem(r, x, spec.width)) * (layer === 'body' ? 0.35 : 0.7) + (layer === 'body' ? 0.65 : 0.3);
+			if (layer !== 'foam' && layer !== 'boil' && r.fall > 0.3) alpha *= layer === 'body' ? sprayed(r, x, spec.width) : 0.12 + 0.88 * smoothstep(-0.12, 1, r.foot / hem(r, x, spec.width));
 			// a narrow river is a shallow one: its bed shows, and it shines less
 			if (layer === 'body') alpha *= (1 - 0.55 * (1 - brook) * (1 - r.fall));
 			const flat = 1 - r.fall, along = r.s / Math.max(spec.width, 0.5);
@@ -1128,6 +1130,8 @@ function gridOn(rows, spec, part, slow, across) {
 				if (layer === 'falls' && spec.foam > 0) alpha = Math.max(alpha, tongue(r, x, spec.width) * (1 - r.fall) * (1 - smoothstep(0.88, 0.97, Math.abs(x))) * Math.min(1, spec.foam * 2.4));
 				if (layer === 'foam' && spec.width > 8) alpha = Math.max(alpha * (1 - 0.8 * smoothstep(-7, -2, r.lip)), 1.5 * spec.foam * tongue(r, x, spec.width) * (1 - r.fall) * (1 - smoothstep(0.85, 0.96, Math.abs(x))));
 			}
+			// it breaks before the edge already, in pieces, from a place of its own at every tongue
+			if (layer === 'foam' && spec.width > 8 && rough) alpha = Math.max(alpha, 1.7 * spec.foam * rough * smoothstep(0.5, 0.72, patchy(off * 0.31 + r.lip * 0.07, r.lip * 0.24 - off * 0.05)) * (1 - smoothstep(0.85, 0.96, Math.abs(x))));
 			if (layer === 'body') for (let q = 0; q < 3; q++) color[k * 4 + q] += white[q];
 			// before the edge the river's surface hands over to the sheet, which shines less: smooth water there was one gold band
 			if (layer === 'body') {
@@ -1230,36 +1234,17 @@ export function solidRows(rows, spec) {
 }
 
 /**
- * The faces of a layer that carry depth, or the rest of them. In a fall not its sides, where the sheet is almost clear: they
- * hid the fall behind them, a torn gap with a straight edge. @param {{ color: Float32Array, index: number[], n: number }} g
- * @param {WaterRow[]} rows @param {any} spec @param {boolean} solid @returns {number[]}
+ * A falling sheet leaned back into the rock behind it: at its edge it is where the water is, further down more and more
+ * behind it, so it ends nowhere in sight. @param {{ position: Float32Array, n: number }} g @param {WaterRow[]} rows
  */
-export function solidFaces(g, rows, spec, solid) {
-	const own = solidRows(rows, spec), clear = (/** @type {number} */ i, /** @type {number} */ c) => g.color[(i * g.n + c) * 4 + 3] < 0.6;
-	/** first and last column with depth, row by row @type {number[][]} */
-	const ends = [];
+export function leanBack(g, rows) {
 	rows.forEach((r, i) => {
-		let a = 0, b = g.n - 1;
-		if (r.fall > 0.5) {
-			while (a < b && clear(i, a)) a++;
-			while (b > a && clear(i, b)) b--;
-			// never narrower than the row above: low in its spray the sheet is clear from side to side, and the depth ended in a line
-			const up = i && rows[i - 1].fall > 0.5 ? ends[i - 1] : null;
-			if (up) (a = Math.min(a, up[0])), (b = Math.max(b, up[1]));
-			else if (a >= b) (a = 0), (b = g.n - 1);
+		const by = r.fall > 0.1 && r.lip >= 0 ? Math.min(16, 2 + (r.down + r.foot) * 0.2) * smoothstep(0.06, 0.5, r.low) : 0;
+		for (let k = i * g.n; by && k < (i + 1) * g.n; k++) {
+			g.position[k * 3] -= r.side[2] * by;
+			g.position[k * 3 + 2] += r.side[0] * by;
 		}
-		ends.push([a, b]);
 	});
-	const part = [];
-	for (let k = 0; k < g.index.length; k += 3) {
-		const f = g.index.slice(k, k + 3), i = Math.floor(Math.min(...f) / g.n);
-		const deep = (own[i] ?? false) && f.every((v) => {
-			const e = ends[Math.floor(v / g.n)], c = v % g.n;
-			return !e || (c >= e[0] && c <= e[1]);
-		});
-		if (deep === solid) part.push(...f);
-	}
-	return part;
 }
 
 /** @param {Float32Array} a @param {Float32Array} b */
@@ -1302,6 +1287,13 @@ const over = (r) => Math.max(smoothstep(-6, -2, r.lip) * (1 - smoothstep(6, 10, 
 function tongue(r, x, width) {
 	const m = Math.max(1, width / 26), far = 1.2 + 7 * patchy(x * m * 8.3, r.no * 1.3 + 2.2) ** 1.6; // each begins at a place of its own, 1 to 7 m before it
 	return smoothstep(-far, -far * 0.25, r.lip) * (r.lip < 8 ? 1 : 0) * (0.25 + 0.75 * smoothstep(0.35, 0.8, patchy(x * m * 5.7, r.no + 0.8)));
+}
+
+/** 0..1: how broken the water is on its last metres before the edge, 6 to 22 m of them @param {WaterRow} r @param {number} x @param {number} width */
+function upset(r, x, width) {
+	if (!(r.lip < 0) || r.lip < -24 || width <= 8) return 0;
+	const far = Math.min(22, width * 0.5) * (0.3 + 0.7 * patchy(x * Math.max(1, width / 26) * 3.1, r.no * 1.9 + 0.7));
+	return smoothstep(-far, -far * 0.45, r.lip) * (1 - smoothstep(-2.5, 0, r.lip));
 }
 
 /** 0 = the fast middle of the river, 1 = the slow water at its banks @param {number} x */
@@ -1348,7 +1340,9 @@ function thick(layer, r, x, width, light = false) {
 const boiling = (r) => Math.max(Math.min(1, r.step * 1.6), r.land ?? 0, r.fall > 0.1 && r.fall <= 0.3 ? smoothstep(0.1, 0.2, r.fall) : 0, smoothstep(0.05, 0.6, r.fall > 0.3 ? 1 - Math.min(1, r.foot / 3) : (1 - r.fall) * smoothstep(0.5, 0.92, r.foam) * (r.down > 0.05 || r.lip > 0 ? 1 : 0)));
 
 /** how high over the ground the water of a fall is lost in its own spray, metres @param {WaterRow} r @param {number} x @param {number} width */
-const hem = (r, x, width) => Math.min(26, 0.6 + (r.down + r.foot) * 0.18) * (0.25 + 1.2 * patchy((x * width) / 9, r.no * 1.7 + 0.9) ** 1.5);
+const hem = (r, x, width) => Math.min(34, 0.6 + (r.down + r.foot) * 0.22) * (0.25 + 1.2 * patchy((x * width) / 9, r.no * 1.7 + 0.9) ** 1.5);
+/** what is left of the sheet itself there @param {WaterRow} r @param {number} x @param {number} width */
+const sprayed = (r, x, width) => 0.65 + 0.35 * smoothstep(-0.12, 1, r.foot / hem(r, x, width));
 
 /** never over 1: a float picture does not clamp it and the blend would go negative
  * @param {'body'|'foam'|'falls'|'veil'|'boil'} layer @param {WaterRow} r @param {number} x 0 middle, 1 bank @param {{foam: number, opacity: number}} spec @param {number} open a stream comes in here */
@@ -1434,11 +1428,12 @@ export function sprayPuff(f, i, time, amount) {
 	if (low) {
 		// a boiling rim right at the foot: no line is seen where the fall meets the ground
 		const side = ((i * 0.618) % 1 - 0.5 + (rnd(seed) - 0.5) * 0.15) * f.width * (1.1 + age * 0.4), out = f.width * 0.03 + age * high * 0.22;
+		const big = 0.45 + 1.1 * rnd(seed + 7) ** 1.5; // here a burst, there hardly any: an even rim was a line itself
 		return {
-			p: [f.p[0] + f.side[0] * side + f.along[0] * out, f.p[1] + high * (0.03 + 0.12 * age), f.p[2] + f.side[2] * side + f.along[2] * out],
-			size: (high * 0.34 + f.width * 0.08) * (0.75 + age * 0.6),
+			p: [f.p[0] + f.side[0] * side + f.along[0] * out, f.p[1] + high * (0.02 + 0.2 * age) * big, f.p[2] + f.side[2] * side + f.along[2] * out],
+			size: (high * 0.34 + f.width * 0.08) * (0.55 + 0.45 * big) * (0.75 + age * 0.6),
 			white: 0.94,
-			alpha: amount * 0.8 * smoothstep(0, 0.2, age) * (1 - age),
+			alpha: Math.min(1, amount * (0.7 + 0.35 * big)) * smoothstep(0, 0.2, age) * (1 - age),
 			turn: rnd(seed + 3) * Math.PI * 2 + age * (rnd(seed + 4) - 0.5)
 		};
 	}

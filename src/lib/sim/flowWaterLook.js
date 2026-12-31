@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { normalizeFlowPath } from './flowPathCore.js';
 import { mistLight, readAirLight } from '../air/airCore.js';
-import { SKEW, wallBehind, waterRows, layerGrid, wetGrid, solidFaces, bankStones, collars, standing, groundUnder, lieOn, meet, inside, behind, driftPixels, edgeSpray, sprayFeet, sprayPuff, foamPixels, reliefPixels, ripplePixels, lipBoulders, rnd, TILE_TIME } from './flowWaterCore.js';
+import { SKEW, wallBehind, waterRows, layerGrid, wetGrid, solidRows, leanBack, bankStones, collars, standing, groundUnder, lieOn, meet, inside, behind, driftPixels, edgeSpray, sprayFeet, sprayPuff, foamPixels, reliefPixels, ripplePixels, lipBoulders, rnd, TILE_TIME } from './flowWaterCore.js';
 
 // The natural look of a Flow path (LAZY: flowPaths.js loads it when a river with look "natural" is
 // on screen). Layers over the path (the water, lace of foam, strands and a veil in the falls) and a spray
@@ -103,10 +103,11 @@ export function skyFor(scene) {
 	return map;
 }
 
-/** @param {any[]} rows @param {any} spec @param {'body'|'sheet'|'foam'|'falls'|'veil'|'boil'} layer @param {boolean} [slow] @param {boolean} [solid] only the course that carries depth, or only the rest */
-function geometryOf(rows, spec, layer, slow, solid) {
+/** @param {any[]} rows @param {any} spec @param {'body'|'sheet'|'foam'|'falls'|'veil'|'boil'} layer @param {boolean} [slow] @param {boolean} [solid] only the course that carries depth, or only the rest @param {boolean} [back] a falling sheet that leans into its rock, see leanBack */
+function geometryOf(rows, spec, layer, slow, solid, back) {
 	const g = layerGrid(rows, spec, layer, slow);
 	if (!g.index.length) return null;
+	if (back) leanBack(g, rows);
 	const out = new THREE.BufferGeometry();
 	out.setAttribute('position', new THREE.BufferAttribute(g.position, 3));
 	out.setAttribute('uv', new THREE.BufferAttribute(g.uv, 2));
@@ -115,7 +116,8 @@ function geometryOf(rows, spec, layer, slow, solid) {
 	out.computeVertexNormals();
 	if (solid !== undefined) {
 		// taken apart after the normals are known: no seam between the two
-		const part = solidFaces(g, rows, spec, solid);
+		const own = solidRows(rows, spec), part = [];
+		for (let i = 0; i < g.index.length; i += 3) if ((own[Math.floor(Math.min(g.index[i], g.index[i + 1], g.index[i + 2]) / g.n)] ?? false) === solid) part.push(g.index[i], g.index[i + 1], g.index[i + 2]);
 		if (!part.length) return out.dispose(), null;
 		out.setIndex(part);
 	}
@@ -225,8 +227,10 @@ function scrolling(tex) {
 	return t;
 }
 
+/** falling water runs this much faster than it really would: from far off a true 25 m/s looks like slow motion. Its holes keep up with it, else a clump melted on its way */
+const FALLING = 2.2;
 /** how many puffs a cloud has: fewer on a phone @param {number} spray @param {boolean} light */
-const puffCount = (spray, light) => Math.round((light ? 18 : 110) * Math.min(1, 0.4 + spray));
+const puffCount = (spray, light) => Math.round((light ? 18 : 94) * Math.min(1, 0.4 + spray));
 
 const right = new THREE.Vector3(), up = new THREE.Vector3(), turned = new THREE.Quaternion(), own = new THREE.Quaternion(), lit = [1, 1, 1];
 
@@ -339,7 +343,7 @@ export function createFlowWater(record, opts = {}) {
 	const scrolls = [];
 	/** @type {any[]} */
 	const trash = [];
-	/** @type {{name: string, layer: 'body'|'sheet'|'foam'|'falls'|'veil'|'boil', slow: boolean | undefined, material: any, order: number, solid?: boolean}[]} */
+	/** @type {{name: string, layer: 'body'|'sheet'|'foam'|'falls'|'veil'|'boil', slow: boolean | undefined, material: any, order: number, solid?: boolean, back?: boolean}[]} */
 	const layers = [];
 
 	/** @param {string} name @param {'body'|'sheet'|'foam'|'falls'|'veil'|'boil'} layer @param {any} material @param {number} order @param {boolean} [slow] */
@@ -390,8 +394,6 @@ export function createFlowWater(record, opts = {}) {
 	balanced(sheet);
 	/** the same surface with depth, for a river that must not have any where it ends @type {any} */
 	let solid = null;
-	/** the falling sheet with depth, the same @type {any} */
-	let steep = null;
 	const over = (/** @type {number} */ n) => ({ ...common, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -n, polygonOffsetUnits: -n });
 	// foam under a second picture that moves a little slower and to the side: pieces of it open and close on their way. Nearly the same pace: holes that lag far behind look like foam that blinks in its place
 	const foamOf = () => {
@@ -407,15 +409,15 @@ export function createFlowWater(record, opts = {}) {
 	// a little light of its own: a real fall is lit through, never black on the shadow side
 	/** @param {number} n @param {any} map @param {any} alphaMap */
 	const strands = (n, map, alphaMap, glow = 0.3) => balanced(new THREE.MeshStandardMaterial({ ...over(n), color: '#f4f6fa', roughness: 0.95, map, alphaMap, emissive: '#e2eaf4', emissiveMap: map, emissiveIntensity: glow }));
-	add('falls', 'falls', strands(3, running(pics.falls, 'falls'), opts.light ? running(pics.tone, 'falls', 0.6, 0.7, 0.8, 0.017) : running(pics.rip, 'falls', 0.33, 0.7, 0.84, 0.017)), 10);
+	add('falls', 'falls', strands(3, running(pics.falls, 'falls', 1, 1, FALLING), opts.light ? running(pics.tone, 'falls', 0.6, 0.7, FALLING * 0.92, 0.017) : running(pics.rip, 'falls', 0.33, 0.7, FALLING * 0.95, 0.017)), 10);
 	// two pictures of one thing run together: the clumps and their light and shade
 	const raised = (/** @type {any} */ material, /** @type {any} */ relief, /** @type {'veil'|'boil'} */ layer) => {
-		material.normalMap = running(relief, layer);
+		material.normalMap = running(relief, layer, 1, 1, layer === 'veil' ? FALLING : 1);
 		material.normalScale.set(1.1, 1.1);
 		return material;
 	};
 	// a phone draws neither: there the strands and the sheet stay whole to the foot (spec.light)
-	if (!opts.light) add('veil', 'veil', raised(strands(4, running(pics.lumps, 'veil'), running(pics.rip, 'veil', 0.39, 0.5, 0.8, 0.019), 0.32), pics.relief, 'veil'), 10);
+	if (!opts.light) add('veil', 'veil', raised(strands(4, running(pics.lumps, 'veil', 1, 1, FALLING), running(pics.rip, 'veil', 0.39, 0.5, FALLING * 0.95, 0.019), 0.32), pics.relief, 'veil'), 10);
 	if (!opts.light) add('boil', 'boil', raised(strands(3, running(pics.boil, 'boil'), running(pics.mask, 'boil', 0.4, 0.45, 0.7, 0.023), 0.28), pics.boiled, 'boil'), 9);
 
 	/** what is drawn of it now, made again when the ground under the river is known @type {any[]} */
@@ -431,7 +433,7 @@ export function createFlowWater(record, opts = {}) {
 		let done = false;
 		try {
 			for (const l of layers) {
-				const geometry = geometryOf(rows, spec, l.layer, l.slow, l.solid);
+				const geometry = geometryOf(rows, spec, l.layer, l.slow, l.solid, l.back);
 				if (geometry) next.push(visual(new THREE.Mesh(geometry, l.material), l.name, l.order));
 				yield;
 			}
@@ -545,12 +547,15 @@ export function createFlowWater(record, opts = {}) {
 		if (drowned) spec = /** @type {any} */ ({ ...spec, drowned });
 		if ((joined || rows.some((r) => r.covered)) && water.depthWrite) {
 			// all the way there it still is the surface: without depth the Cinematic view took the river bed for it, and its shade broke into dark flecks
-			// (and the falling sheet with it: wherever the depth ended at the edge there was a line across the fall)
-			const deep = (solid = water.clone()), falling = (steep = sheet.clone());
-			falling.depthWrite = true;
-			whites.push({ material: falling, own: whites[0].own.clone() }); // the sheet's own colour: it may be balanced already
-			trash.push(deep, falling);
-			for (const l of layers.filter((q) => q.layer === 'body' || q.layer === 'sheet')) (l.solid = false), layers.push({ ...l, material: l.layer === 'body' ? deep : falling, solid: true });
+			const deep = (solid = water.clone());
+			trash.push(deep);
+			for (const l of layers.filter((q) => q.layer === 'body')) (l.solid = false), layers.push({ ...l, material: deep, solid: true });
+			// the falling sheet gets its depth when all water is drawn: without any there was a line across the fall where the
+			// depth ended, and written with its colour it cut straight edges into the strands behind it. The Cinematic view draws the
+			// spray later still: from the edge on it leans back into the rock, else it hid the spray of the fall beside it
+			const last = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, forceSinglePass: true, transparent: true, colorWrite: false });
+			trash.push(last);
+			layers.push({ name: 'depth', layer: 'sheet', slow: undefined, material: last, order: 13, solid: true, back: true });
 		}
 		if (rows.some((r) => r.covered)) {
 			// it ends under a wider one: drawn before it and without depth, else it cut the wide one out and its end was a dark line in the Cinematic view
@@ -664,7 +669,7 @@ export function createFlowWater(record, opts = {}) {
 				let top = group.parent;
 				while (top.parent) top = top.parent;
 				const map = skyFor(top);
-				for (const m of solid ? [water, sheet, solid, steep] : [water, sheet]) {
+				for (const m of solid ? [water, sheet, solid] : [water, sheet]) {
 					if (m.envMap === map) continue;
 					m.needsUpdate = !m.envMap !== !map; // with or without: another program
 					m.envMap = map;

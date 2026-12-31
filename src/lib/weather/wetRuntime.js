@@ -12,7 +12,8 @@ import { createRenderTarget } from '../render';
 import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
 import { wetOf } from './rainCore.js';
 import { skinParts } from './wetSkin.js';
-import { wetAt, rainIdle, wetSpring } from './rainMath.js';
+import { wetAt, rainIdle, wetSpring, toward } from './rainMath.js';
+import { loading } from '../sceneLoader';
 import { rainShown, owned, driven, zones, lookForWet } from './wetSources.js';
 import { tickRainFall, stopRainFall, lightRain, rainFallDebug } from './rainFall.js';
 import { texturesOf, setMirrorGround, scanMirror, tickMirror, stopMirror, mirrorDebug } from './wetMirror.js';
@@ -24,6 +25,8 @@ const SCAN_MS = 500;
 const SCAN_FLOOR_MS = 100;
 /** marks stay this long after the last wet frame (ms): a source that flickers must not re-mark the scene each time */
 const LINGER_MS = 5000;
+/** an object that is made wet or dry comes to it over this long (s): in one picture, its light switched on and off */
+const FADE_S = 0.9;
 /** the shelter map covers at most this much (m); a bigger scene gets the part round its middle */
 const SHELTER_MAX = 160;
 const SHELTER_PX = { pc: 1024, phone: 512, quest: 512 };
@@ -33,7 +36,7 @@ let marked = new Map();
 let low = false;
 let running = false;
 let nextScan = 0;
-/** the driven objects the last scan knew @type {Set<string>} */
+/** the driven and the own-wet objects the last scan knew @type {Set<string>} */
 let seen = new Set();
 /** @type {any} */
 let target = null;
@@ -89,6 +92,9 @@ const OWN = 'wet';
 const OWN_DECL = '#define TP_WET_OWN\nuniform vec3 woOwn;\n';
 /** mesh -> its uniform value (x = always this wet, y = 1 when rain reaches it, z = 1 on skin beside a head with hair, wetSkin.js) @type {Map<any, any>} */
 let ownMeshes = new Map();
+/** mesh -> the object whose word it follows; null = none any more, it dries @type {Map<any, any>} */
+let owners = new Map();
+let fadedAt = 0;
 
 /** Every mesh under an object with its own wetness gets one number of its own (vertexDeform's one clone per mesh); the
  * nearest such object up the tree decides. So does skin beside a head with hair, in the rain too. @param {boolean} everything */
@@ -96,25 +102,48 @@ function ownWetness(everything) {
 	/** @type {Map<any, any>} */
 	const next = new Map();
 	const group = get(objectsGroup);
-	const wanted = group && (everything || owned.size || driven.size);
+	const wanted = group && (everything || owned.size || driven.size || ownMeshes.size);
+	const by = new Map();
 	const skin = wanted ? skinParts(group) : new Set();
-	/** @param {any} o @param {any} from */
-	const walk = (o, from) => {
-		const w = driven.get(o.uuid) ?? wetOf(o.userData?.wet) ?? from;
-		if ((w || (everything && skin.has(o))) && o.isMesh && o.material && (Array.isArray(o.material) ? o.material : [o.material]).every(canBeWet)) {
-			let value = ownMeshes.get(o);
+	/** @param {any} o @param {any} from @param {any} owner */
+	const walk = (o, from, owner) => {
+		const said = driven.get(o.uuid) ?? wetOf(o.userData?.wet);
+		const w = said ?? from;
+		if (said) owner = o;
+		const had = ownMeshes.get(o);
+		const drying = !!had && (had.x > 0 || had.y < 1);
+		if ((w || drying || (everything && skin.has(o))) && o.isMesh && o.material && (Array.isArray(o.material) ? o.material : [o.material]).every(canBeWet)) {
+			let value = had;
 			if (!value || !hasDeformer(o, OWN)) {
-				value ??= new THREE.Vector3();
+				// new to it: from dry, and a scene that opens is as wet as it was saved
+				value ??= loading() ? new THREE.Vector3(w?.amount ?? 0, !w || w.rain ? 1 : 0, 0) : new THREE.Vector3(0, 1, 0);
 				addDeformer(o, OWN, { kind: OWN, prefix: 'wo', key: 'wetown2', decl: '', vertex: '#include <begin_vertex>', fragment: OWN_DECL, uniforms: { woOwn: { value } } }, { slots: true });
 			}
-			value.set(w?.amount ?? 0, !w || w.rain ? 1 : 0, skin.has(o) ? 1 : 0);
+			if (w && driven.has(owner.uuid)) value.set(w.amount, w.rain ? 1 : 0, 0); // a node's number is drawn as it is
+			value.z = skin.has(o) ? 1 : 0;
 			next.set(o, value);
+			by.set(o, w ? owner : null);
 		}
-		for (const c of o.children) walk(c, w);
+		for (const c of o.children) walk(c, w, owner);
 	};
-	if (wanted) walk(group, null);
+	if (wanted) walk(group, null, null);
 	for (const mesh of ownMeshes.keys()) if (!next.has(mesh)) removeDeformer(mesh, OWN);
 	ownMeshes = next;
+	owners = by;
+}
+
+/** every frame: what an object says itself, a slider or a script moves it too (at the scans alone it went in steps) @param {number} t film ms */
+function fadeOwn(t) {
+	const step = Math.min(0.1, Math.max(0, (t - fadedAt) / 1000)) / FADE_S;
+	fadedAt = t;
+	for (const [mesh, value] of ownMeshes) {
+		const owner = owners.get(mesh);
+		if (owner && driven.has(owner.uuid)) continue; // pushDriven
+		let w = null;
+		for (let o = owner; o && !w; o = o.parent) w = wetOf(o.userData?.wet);
+		value.x = toward(value.x, w?.amount ?? 0, step);
+		value.y = toward(value.y, !w || w.rain ? 1 : 0, step);
+	}
 }
 
 /** between scans a node moves its number every frame*/
@@ -465,6 +494,13 @@ export function tick(root) {
 	tickWet();
 }
 
+/** did something get a wetness since the last scan? */
+function unseen() {
+	for (const k of driven.keys()) if (!seen.has(k)) return true;
+	for (const o of owned) if (!seen.has(o.uuid)) return true;
+	return false;
+}
+
 function tickWet() {
 	const rain = rainShown();
 	const now = filmWall();
@@ -480,6 +516,7 @@ function tickWet() {
 		running = true;
 	}
 	pushDriven();
+	fadeOwn(filmMs(t));
 	const [film, pool] = wetAt(rain, now);
 	WET[0] = film;
 	WET[1] = pool;
@@ -489,10 +526,10 @@ function tickWet() {
 	const tier = shadowTier(get(globalRenderer));
 	if (scene) tickRainFall(scene, tier, rain?.fall === false ? 0 : WET[3], brightness, filmMs(t), !!drawer);
 	if (scene) tickMirror(get(globalRenderer), scene, tier === 'pc' && !drawer && !!get(globalRenderer)?.isWebGLRenderer && WET[0] + WET[1] > 0);
-	// an object a node has just taken hold of is wet now, not at the next scan
-	if (t < nextScan && (t - scannedAt < SCAN_FLOOR_MS || [...driven.keys()].every((k) => seen.has(k)))) return;
+	// an object that has just been made wet, by a node or itself, begins now, not at the next scan
+	if (t < nextScan && (t - scannedAt < SCAN_FLOOR_MS || !unseen())) return;
 	scannedAt = t;
-	seen = new Set(driven.keys());
+	seen = new Set([...driven.keys(), ...[...owned].map((o) => o.uuid)]);
 	nextScan = t + SCAN_MS;
 	const renderer = get(globalRenderer);
 	if (!renderer) return;
@@ -521,6 +558,7 @@ export function stop() {
 	stopMirror();
 	for (const mesh of ownMeshes.keys()) removeDeformer(mesh, OWN);
 	ownMeshes = new Map();
+	owners = new Map();
 	clearMarks();
 	WET.fill(0);
 	forgetMap();

@@ -1,4 +1,4 @@
-import { loadVRControls } from './vr/vrControlsLazy.js'; // play-diet-195 (svelte/store + the vrBootKeep.js list)
+import { loadVRControls } from './vr/vrControlsLazy.js'; // play-diet-195 (svelte/store + the short vrBootKeep.js list)
 import { derived, get, writable } from 'svelte/store';
 import { isLocked, isVRMode, vrOverride, vrPassthrough, globalScene } from '../stores/sceneStore';
 // appStore is a LEAF (svelte/store and nothing else — sceneStore already pulls in more
@@ -18,10 +18,11 @@ import { vrLeadsStartCard } from './hdri/hdriCore.js';
 import { appUrl } from './playOrigin.js';
 import { embedBoot, embedMode } from './playerPage.js';
 import { safeStorage } from './safeStorage';
-// 50 R1: a LEAF (svelte/store only) — the AR table's session is not a Play press
+// 50 R1: a LEAF (svelte/store + the short vrBootKeep.js list) — the AR table's session is not a Play press
 import { arTableActive } from './arTableState.js';
 // phone-polish: the editor's Back stack steps aside while play owns Back (W4 below)
 import { suspendBack } from './backStack.js';
+import { beforeHeadset } from './cinematic/beforeHeadset.js';
 
 // THE PLAY STATE MACHINE, lifted out of Controls.svelte so the play FAB, the FAB's
 // right-click mode menu and (next) a keyboard shortcut all press the same button.
@@ -307,9 +308,10 @@ function maybeSimOnPlay() {
 			// 78-int: the walker holds still at Play entry until this says whether a world is coming (cc.expectWorld)
 			const start = () => {
 				cc.expectWorld?.('coming');
-				// a start that was refused or failed builds no world: stop holding at once, not after the cap
+				// a start that was refused or failed builds no world: stop holding at once, not after the cap. One that gave
+				// way to another player's start has the query world, as a run found at Play entry
 				return Promise.resolve(ph.toggleSimulation({ play: true })).finally(() => {
-					if (!ph.physicsRuntime()) cc.expectWorld?.('none');
+					if (!ph.physicsRuntime() && !ph.playerWorldRuntime?.()) cc.expectWorld?.('none');
 				});
 			};
 			const none = () => cc.expectWorld?.('none');
@@ -335,7 +337,7 @@ function maybeSimOnPlay() {
 			// floors, sensors — so it starts with no flag: without it the walker stood on the flat
 			// ground plane and went through every wall. A scene WITH dynamic bodies keeps the
 			// author's choice (the flag), and Play says why walls do not stop you.
-			const walking = play.grounded === true || get(cc.charControl)?.mode === 'walk';
+			const walking = play.grounded === true || get(cc.charControl)?.mode === 'walk' || !!get(cc.charControl)?.glide;
 			if (!walking) return none();
 			// a module's play contract owns its world (the dungeon walks its own raster)
 			if (ps.playPublishers(get(globalScene)).length) return none();
@@ -370,7 +372,8 @@ export function xrSessionFailed() {
  * means, and desktop play otherwise.
  *
  * It must stay SYNCHRONOUS on the XR path: `requestSession` is only granted inside
- * the user gesture that asked for it, so nothing here may await.
+ * the user gesture that asked for it, so nothing here may await. The one exception is the
+ * Cinematic view (beforeHeadset): the session cannot start before the view is off.
  */
 // play-start-choice: the EDITOR's start rule (playHere.editorStart: this device's "Play starts from", the "Start at"
 // pick, no start point = where I am) is asked by an ordinary press; registered, so this module does not import playHere
@@ -379,6 +382,20 @@ let editorStart = null;
 /** @param {((opts: {flat?: boolean}) => boolean) | null} fn */
 export function registerEditorStart(fn) {
 	editorStart = fn;
+}
+
+/** the click that asks for the session @param {HTMLElement} aimed */
+function askForSession(aimed) {
+	isVRMode.set(true);
+	// W3: arm the safety net BEFORE the click, so a button that returns without
+	// asking for anything is covered too (see the xr recovery note above).
+	clearXRWatchdog();
+	xrWatchdog = setTimeout(() => {
+		xrWatchdog = null;
+		// a real session cancelled this timer; reaching here means none started
+		if (get(isVRMode) === true) isVRMode.set(false);
+	}, XR_START_TIMEOUT);
+	aimed.click();
 }
 
 export function requestPlay(/** @type {{flat?: boolean, asIs?: boolean}} */ opts = {}) {
@@ -398,16 +415,7 @@ export function requestPlay(/** @type {{flat?: boolean, asIs?: boolean}} */ opts
 		// enter — and to a not-supported text when its own probe says no. The probes
 		// above decide; this refuses a click that would do the wrong thing.
 		if (aimed && (aimed.textContent ?? '').trim().startsWith('Enter')) {
-			isVRMode.set(true);
-			// W3: arm the safety net BEFORE the click, so a button that returns without
-			// asking for anything is covered too (see the xr recovery note above).
-			clearXRWatchdog();
-			xrWatchdog = setTimeout(() => {
-				xrWatchdog = null;
-				// a real session cancelled this timer; reaching here means none started
-				if (get(isVRMode) === true) isVRMode.set(false);
-			}, XR_START_TIMEOUT);
-			aimed.click();
+			beforeHeadset(() => askForSession(aimed), 'Press Play again to enter the headset.');
 			return;
 		}
 	}
@@ -491,6 +499,8 @@ function playWhenHere(opts) {
  * @returns {Promise<boolean>} true when it started play
  */
 export async function autoPlay() {
+	// the play page's loading screen: no Play before the ground and all near the start stand
+	await autoPlayWait();
 	await Promise.race([vrProbe, new Promise((r) => setTimeout(r, AUTOPLAY_PROBE_WAIT))]);
 	if (get(vrSupported) && vrCardWanted()) return false;
 	// 92 (GC1): a game with a title screen opens on it — the start card draws the title, whose Play /
@@ -511,6 +521,12 @@ export function registerOwnStartScreen(fn) {
 	ownStartScreen = typeof fn === 'function' ? fn : () => false;
 }
 const AUTOPLAY_PROBE_WAIT = 2000;
+/** @type {() => Promise<void> | void} */
+let autoPlayWait = () => {};
+/** @param {() => Promise<void>} fn what an automatic Play waits for first (play/playBoot.js: the loading screen) */
+export function registerAutoPlayWait(fn) {
+	autoPlayWait = fn;
+}
 /** 92 (GC1): true = autoPlay stands down (the game opens on its title screen) */
 let autoPlayGate = () => false;
 /** @param {() => boolean} fn */

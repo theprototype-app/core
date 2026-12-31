@@ -9,7 +9,7 @@ import { lockedObjects, objectsGroup, pokeScene, selectedObject, TControls } fro
 import { peers, showToast } from '../stores/appStore';
 import { recordEntry } from './history';
 import { registerHistoryKind } from './historyKinds';
-import { runtimeNow } from './moduleSDK';
+import { runtimeNow, runtimeClock, stampOnClock } from './moduleSDK';
 import { normalizeBehavior } from './behaviorCore';
 import { normalizeLayerFields, layersOf, poseLayers, stopLayers } from './tpanim/clipLayers.js';
 import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
@@ -749,6 +749,7 @@ export function clipInfo(uuid) {
 	return Object.keys(record.actions).filter((name) => !record.embeddedOff || record.assets?.[name]).map((name) => ({
 		name,
 		duration: record.durations[name] ?? 0,
+		...(record.clipSpeed?.[name] ? { speed: record.clipSpeed[name] } : {}),
 		// 57 M1: a clip that came from a `.tpanim` asset names its hash
 		...(record.assets?.[name] ? { asset: record.assets[name] } : {})
 	}));
@@ -1148,20 +1149,31 @@ export function forceMixerWrite(part) {
 	if (uuid) forceMixerWriteOn(mixers.get(uuid)?.mixer, part);
 }
 
+/** when the transport's clip began, on runtimeClock (placed once per stamp, see stampOnClock) @param {any} record @param {number} at @param {number} clock */
+function beganAt(record, at, clock) {
+	if (record.beganStamp !== at) {
+		record.beganStamp = at;
+		record.began = stampOnClock(at, clock);
+	}
+	return record.began;
+}
+
 /** Per-frame from the scene loop: pose = pure function of the synced clock */
 export function tickAnimatedMixers() {
 	const states = get(animatedObjects);
 	const time = runtimeNow();
+	// how long ago something was reads this one: `time` starts again at 00:00 UTC
+	const clock = runtimeClock();
 	// 57 M12: parts models arriving by a load or a peer's sync (throttled)
 	sweepPartsModels(time);
 	// 57 M11: the Animation states graphs feed their pose drivers first (lazy; absent = none)
-	if (graphTick) graphTick(time);
+	if (graphTick) graphTick(clock);
 	mixers.forEach((record, uuid) => {
 		if (behaviors.has(uuid)) return; // 33 P2: packBehavior poses these
 		if (!record.mixer.getRoot().parent) return; // deleted: an undo step may still hold it
 		// 57 M3: a Blend by Speed node (or a state machine) drives this model's weights LOCALLY
 		const driver = drivers.get(uuid);
-		if (driver && (driver.hold || (time - driver.stamp < DRIVER_STALE_S && time >= driver.stamp - 1))) return applyDriver(record, driver, time);
+		if (driver && (driver.hold || (clock - driver.stamp < DRIVER_STALE_S && clock >= driver.stamp - 1))) return applyDriver(record, driver, time, clock);
 		if (driver) releaseDriver(uuid, record);
 		const state = states[uuid];
 		if (!state || !state.playing || !state.clip) return;
@@ -1169,16 +1181,16 @@ export function tickAnimatedMixers() {
 		const duration = durations[state.clip] || 1;
 		const speed = state.speed * (record.clipSpeed?.[state.clip] ?? 1);
 		// 57 M8: a clip ref set to play ONCE holds its last frame (timed from the stamp it began at)
-		const at = Number(state.at);
+		const at = beganAt(record, Number(state.at), clock);
 		const once = record.clipOnce?.[state.clip] && Number.isFinite(at);
-		const t = once ? Math.min(Math.max((time - at) * speed, 0), duration - 1e-4) : (time * speed) % duration;
+		const t = once ? Math.min(Math.max((clock - at) * speed, 0), duration - 1e-4) : (time * speed) % duration;
 		// 57 M3: a CROSSFADE — from `at` for `fade` seconds both clips play and their weights cross,
 		// on every peer from the same stamp (no message per frame, no snap)
 		const fromName = state.from ?? '';
 		const fade = Number(state.fade) || 0;
 		const from = fromName ? actions[fromName] : null;
-		if (from && fade > 0 && time - at < fade) {
-			const k = Math.min(1, Math.max(0, (time - at) / fade));
+		if (from && fade > 0 && clock - at < fade) {
+			const k = Math.min(1, Math.max(0, (clock - at) / fade));
 			const w = k * k * (3 - 2 * k);
 			const to = actions[state.clip];
 			if (!from.isScheduled()) from.play();
@@ -1422,7 +1434,7 @@ const drivers = new Map();
  */
 export function setPoseDriver(uuid, weights, rates = {}, opts = {}) {
 	if (!mixers.has(uuid) || behaviors.has(uuid)) return false;
-	const now = runtimeNow();
+	const now = runtimeClock();
 	const d = drivers.get(uuid) ?? { weights: {}, rates: {}, phase: {}, stamp: now, last: now };
 	d.weights = weights;
 	d.rates = rates;
@@ -1443,13 +1455,13 @@ export function clearPoseDriver(uuid) {
 /** is a driver feeding this model now? @param {string} uuid */
 export function poseDriverOf(uuid) {
 	const d = drivers.get(uuid);
-	return d && runtimeNow() - d.stamp < DRIVER_STALE_S ? { weights: { ...d.weights } } : null;
+	return d && runtimeClock() - d.stamp < DRIVER_STALE_S ? { weights: { ...d.weights } } : null;
 }
 
-/** @param {any} record @param {any} d @param {number} time */
-function applyDriver(record, d, time) {
-	const dt = Math.min(Math.max(time - d.last, 0), 0.1);
-	d.last = time;
+/** @param {any} record @param {any} d @param {number} time @param {number} clock */
+function applyDriver(record, d, time, clock) {
+	const dt = Math.min(Math.max(clock - d.last, 0), 0.1);
+	d.last = clock;
 	// a sliver of weight (a blend's tail: run at 0.0004 beside walk) costs a whole skeleton's
 	// evaluation and shows nothing — below 1 % a clip sits out and the rest renormalize
 	let floor = DRIVER_MIN_WEIGHT;
@@ -2152,9 +2164,11 @@ async function fetchAnimRef(ref) {
  * restore on EVERY peer at once, so pushing would broadcast the same raw bytes N ways.
  * 36 F20: `live` — false once the scene load running this restore was superseded; the
  * loop stops and a rig still parsing is not added (it would land in the newer scene).
- * @param {any[]} entries @param {boolean} [replicate] @param {() => boolean} [live]
+ * `kept` (a restore inside a linked session): a WHOLE model the session already holds stays and is listed here;
+ * a still shape standing in for it, or a model whose file is still being read, is replaced as always.
+ * @param {any[]} entries @param {boolean} [replicate] @param {() => boolean} [live] @param {string[]} [kept]
  */
-export async function animatedImportsRestore(entries, replicate = true, live = () => true) {
+export async function animatedImportsRestore(entries, replicate = true, live = () => true, kept) {
 	if (!entries?.length) return 0;
 	const group = get(objectsGroup);
 	/** @type {any} */
@@ -2164,6 +2178,10 @@ export async function animatedImportsRestore(entries, replicate = true, live = (
 		if (!live()) break;
 		if (!entry?.bytes && !entry?.animRef?.path) continue;
 		const stale = group?.getObjectByProperty('uuid', entry.uuid);
+		if (stale && kept && fileBytes.has(entry.uuid) && !arriving.has(entry.uuid)) {
+			kept.push(entry.uuid);
+			continue;
+		}
 		if (stale) stale.parent?.remove(stale);
 		try {
 			/** @type {ArrayBuffer} */
@@ -2211,10 +2229,10 @@ export async function animatedImportsRestore(entries, replicate = true, live = (
 			const root = get(objectsGroup)?.getObjectByProperty('uuid', entry.uuid);
 			if (root && replicate && peer) sendAnimatedImport(peer, root); // peers reparse the same file
 			if (root) restored++;
-			const kept = root && stale ? guestsOfTwin(stale, root, new Set(entries.map((e) => e?.uuid))) : [];
-			if (kept.length && replicate && peer) {
+			const guests = root && stale ? guestsOfTwin(stale, root, new Set(entries.map((e) => e?.uuid))) : [];
+			if (guests.length && replicate && peer) {
 				const { sendCreated } = await import('./geometries.svelte');
-				for (const uuid of kept) sendCreated(uuid);
+				for (const uuid of guests) sendCreated(uuid);
 			}
 		} catch (error) {
 			console.log('animated import restore failed', error);

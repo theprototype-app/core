@@ -104,7 +104,7 @@ import { applyRemoteTpchat, applyRemoteTpchatDelete, applyRemoteTpchats, applyRe
 import { receiveKitMessage } from '$lib/kit/runtime.js';
 import { receiveBehaviourMessage } from '$lib/behaviours/load.js';
 import { applyRemoteTriggers, sendTriggers } from '$lib/triggerSync';
-import { applySessionProposal, applySessionAnswer, deferUntilShareChoice, localSceneCount, noteSceneClearedBy } from '$lib/sessions';
+import { applySessionProposal, applySessionAnswer, deferUntilShareChoice, localSceneCount, noteSceneClearedBy, sendMissed } from '$lib/sessions';
 import { applyRemoteGeometry } from '$lib/geometryEdit';
 import { applyObjectFile, dropAnimatedImport, forgetArriving, hangOnModel } from '$lib/animatedImports';
 import { applyRemoteBehavior } from '$lib/packBehavior';
@@ -114,6 +114,7 @@ import { addMessage, chatHistory, mergeChatHistory, userdata, waitingForApproval
 import { get } from 'svelte/store';
 import { STATE_PULLS } from './registry.js';
 import { sendToPeer } from './send.js';
+import { askMissed } from './handshake.js';
 
 /** 85 rule 7 / 110: the confirm relay (agentconfirmreq / agentconfirmans), loaded at its first message and kept */
 const confirmRelay = lazyOnce(() => import('$lib/agent/confirmGate.js'));
@@ -813,6 +814,9 @@ export const APPLY = {
 				: undefined
 		});
 	},
+	getmissed(self, conn, data, dispatch) {
+		if (!privacySplit(conn.peer) && sameRoomOrUnknown(conn.peer)) sendMissed(self.connections[conn.peer] ?? conn, data.from); // (the link we keep for them, not the one it came in on)
+	},
 	objectfile(self, conn, data, dispatch) {
 		applyObjectFile(data, { inbound: true });
 	},
@@ -1095,6 +1099,7 @@ export const APPLY = {
 		APPLY.agentconfirmreq(self, conn, data, dispatch);
 	},
 	modules(self, conn, data, dispatch) {
+		askMissed(self, conn); // their link works now
 		noteLibraryDigest(conn.peer, data.libraryDigest); // LIB-01: additive; an older peer omits it
 		// the `fc` FEATURE (wireProto.FEATURES): they can take a fast channel, so open ours on THIS
 		// conn and say so down it (`fastchan`), so both ends pick the same RTCPeerConnection

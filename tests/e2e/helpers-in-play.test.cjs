@@ -105,7 +105,9 @@ h.run(async () => {
 	h.check(bit(s.markers[0].mask, 0), `stopping the preview restores the marker (mask ${s.markers[0].mask})`);
 
 	// ---- 7. a capture hides markers for its one render, then puts them back --------------
-	const capture = await A.page.evaluate(({ u, HL }) => {
+	// captureThroughCamera draws after it has waited (lights, the Cinematic view), so the spy stays on until it answers; the
+	// view's own frames pass it too meanwhile: the capture's draw is the one into a target of the asked height
+	const capture = await A.page.evaluate(async ({ u, HL }) => {
 		let r;
 		window.__tp.test.v1.globalRenderer.subscribe((x) => (r = x))();
 		let g;
@@ -113,13 +115,14 @@ h.run(async () => {
 		const marker = g.getObjectByProperty('uuid', u);
 		const seen = [];
 		const original = r.render.bind(r);
-		r.render = (scene, camera) => { seen.push({ mask: marker.layers.mask, camHelper: camera.layers.isEnabled(HL) }); return original(scene, camera); };
-		try { window.__tp.test.v1.cameraObjects.captureThroughCamera(u, 120); } catch (e) { seen.push({ error: e.message }); }
+		r.render = (scene, camera) => { seen.push({ mask: marker.layers.mask, camHelper: camera.layers.isEnabled(HL), into: r.getRenderTarget()?.height ?? null }); return original(scene, camera); };
+		let made = null;
+		try { made = await window.__tp.test.v1.cameraObjects.captureThroughCamera(u, 120); } catch (e) { seen.push({ error: e.message }); }
 		r.render = original;
-		return { seen, after: marker.layers.mask };
+		return { seen, made, after: marker.layers.mask };
 	}, { u: ids.marker, HL });
-	const during = capture.seen.find((x) => x.mask !== undefined);
-	h.check(!!during && !bit(during.mask, 0) && during.camHelper === false, `captureThroughCamera renders with the marker hidden and no helper layer (${JSON.stringify(capture.seen)})`);
+	const during = capture.seen.find((x) => x.into === 120);
+	h.check(!!during && !bit(during.mask, 0) && during.camHelper === false, `captureThroughCamera renders with the marker hidden and no helper layer (${JSON.stringify(during ?? capture.seen.slice(0, 5))}, made ${JSON.stringify(capture.made)}, ${capture.seen.length} draws seen)`);
 	h.check(bit(capture.after, 0) && !bit(capture.after, HL), `...and restores the marker afterwards (mask ${capture.after})`);
 
 	// ---- 8. peer B: ordinary mask outside Play; its own Play hides its own copy -------

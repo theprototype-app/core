@@ -260,3 +260,41 @@ export function sphereOfBoxes(boxes) {
 	const center = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
 	return { center, radius: Math.max(0.25, Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2) };
 }
+
+/** no picture loop for this long (while the page is shown): the take stops by its OWN timer (ms) */
+export const NO_PICTURES_MS = 20000;
+/** a take whose length is over by this much and that the picture loop did not end: its own timer ends it (ms) */
+export const OVER_MS = 2000;
+/** one tick of the timer counts at most this: a page blocked by a long compile is not a view that draws nothing (ms) */
+export const TICK_MAX_MS = 1000;
+export const NO_PICTURES = 'the view draws no pictures.';
+
+/**
+ * What a take's own timer does. The picture loop counts the take's length and ends it, so a view that draws nothing
+ * (a Cinematic start that died) left a take at "preparing" for ever. `quiet` = ms since the loop last ran, counted
+ * only while the page is shown; `elapsed` = ms since the filming began.
+ * @param {{ phase: string, quiet: number, elapsed?: number, durationMs?: number, frames?: number }} o
+ * @returns {'' | 'stop' | 'finish'} stop = with words, nothing saved; finish = save what was filmed
+ */
+export function takeWatch(o) {
+	if (o.phase !== 'preparing' && o.phase !== 'recording') return '';
+	const filmed = o.phase === 'recording' && (o.frames ?? 0) > 0;
+	if (o.quiet > NO_PICTURES_MS) return filmed ? 'finish' : 'stop';
+	return filmed && (o.elapsed ?? 0) >= (o.durationMs ?? Infinity) + OVER_MS ? 'finish' : '';
+}
+
+/**
+ * The timer itself: looks every half second, counts quiet time only while the page is shown.
+ * @param {() => void} look gets nothing; reads `quiet()` @returns {{ ran: () => void, quiet: () => number, stop: () => void }}
+ */
+export function takeTimer(look) {
+	let quiet = 0;
+	let last = performance.now();
+	const id = setInterval(() => {
+		const t = performance.now();
+		if (typeof document === 'undefined' || document.visibilityState !== 'hidden') quiet += Math.min(TICK_MAX_MS, t - last);
+		last = t;
+		look();
+	}, 500);
+	return { ran: () => void (quiet = 0), quiet: () => quiet, stop: () => clearInterval(id) };
+}

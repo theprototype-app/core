@@ -25,6 +25,8 @@ const TURN_MS = 8000;
 const last = new WeakMap();
 /** renderers that are going away: what still waits for its turn there is not started @type {WeakSet<any>} */
 const ended = new WeakSet();
+/** the scene brackets of the preparations that have not ended on a renderer @type {WeakMap<any, Set<() => void>>} */
+const unclosed = new WeakMap();
 
 /** the end of what is being prepared on this renderer, null = nothing is @param {any} renderer @returns {Promise<any> | null} */
 export const compilesEnd = (renderer) => last.get(renderer) ?? null;
@@ -67,13 +69,32 @@ export function compileAsync(renderer, object, camera, targetScene = null, aroun
 async function compileNow(renderer, object, camera, targetScene, around) {
 	const scene = targetScene ?? object;
 	const watch = watchSceneBracket(scene);
+	let done = false;
+	// once: by the compile's own end, or before it by a view that is left while the card does not answer
+	const close = () => {
+		if (done) return;
+		done = true;
+		unclosed.get(renderer)?.delete(close);
+		watch.release();
+		for (let i = 0; i < watch.open(); i++) scene.onAfterRender?.(renderer, scene, camera, null);
+	};
+	if (!unclosed.has(renderer)) unclosed.set(renderer, new Set());
+	unclosed.get(renderer)?.add(close);
 	try {
 		await around(() => renderer.compileAsync(object, camera, targetScene ?? undefined));
 	} finally {
-		watch.release();
-		for (let i = 0; i < watch.open(); i++) scene.onAfterRender?.(renderer, scene, camera, null);
+		close();
 	}
 	return { closed: watch.open() };
+}
+
+/**
+ * A graphics card that never answers a compile never reaches its end: the scene bracket three opened stayed open for good, and
+ * what counts it (water, the subdivision view) drew its stand-in in the standard view from then on. The view that is left
+ * closes it here; a compile that ends later closes nothing a second time. @param {any} renderer
+ */
+export function closeCompiles(renderer) {
+	for (const close of [...(unclosed.get(renderer) ?? [])]) close();
 }
 
 /**

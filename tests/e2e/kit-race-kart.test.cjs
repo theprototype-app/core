@@ -169,7 +169,7 @@ h.run(async () => {
 	await hold(A, ['KeyD'], 800);
 	const s1 = await read(A);
 	h.check(Math.abs(s1.yaw - s0.yaw) < 0.02, `6. steering with no speed does not spin the kart (yaw ${s0.yaw.toFixed(2)} -> ${s1.yaw.toFixed(2)})`);
-	await hold(A, ['KeyW', 'KeyD'], 1500);
+	await hold(A, ['KeyW', 'KeyD'], 900); // 2.2 rad/s: 1.5 s came to half a turn, where the angle jumps to the other sign
 	const s2 = await read(A);
 	h.check(s2.yaw < s1.yaw - 0.5, `6. gas and right turns it right (yaw ${s1.yaw.toFixed(2)} -> ${s2.yaw.toFixed(2)})`);
 	h.check(s2.x > s1.x + 1, `6. and it heads right (x ${s1.x.toFixed(1)} -> ${s2.x.toFixed(1)})`);

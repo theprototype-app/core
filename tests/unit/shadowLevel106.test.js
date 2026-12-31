@@ -100,6 +100,7 @@ describe('106 Soft kernel in metres', () => {
 describe('106 a softness set while a level draws a wider one', () => {
 	it('is what the light says from then on, also when the level ends', async () => {
 		const { applyShadowLevel } = await import('../../src/lib/shadows/shadowLevels.js');
+		const { setOwnSoftness } = await import('../../src/lib/lightParams.js');
 		const { objectsGroup } = await import('../../src/stores/sceneStore');
 		const THREE = await import('three');
 		const light = new THREE.PointLight();
@@ -111,7 +112,7 @@ describe('106 a softness set while a level draws a wider one', () => {
 		level('soft');
 		expect(light.shadow.radius).not.toBe(1); // premise
 		expect(said()).toBe(1);
-		light.shadow.radius = 7; // the Inspector, or another person's change
+		setOwnSoftness(light.shadow, 7); // the Inspector
 		expect(said()).toBe(7);
 		level('soft'); // the level draws its own again
 		expect(light.shadow.radius).not.toBe(7);
@@ -132,7 +133,7 @@ describe('106 a softness set while a level draws a wider one', () => {
 		level('soft');
 		expect(light.shadow.radius).toBe(drawn);
 		expect(said()).toBe(drawn);
-		light.shadow.radius = 7;
+		setOwnSoftness(light.shadow, 7);
 		level('soft');
 		level('basic');
 		expect(light.shadow.radius).toBe(7);

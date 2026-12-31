@@ -1,0 +1,2 @@
+- **Fixed:** The Cinematic view no longer stays black while saying it is on. It waits for a real picture, however slow the first one is, and goes back to the standard view with a plain reason if none comes.
+- **Fixed:** A recording or export no longer waits for ever when the view draws nothing: it stops and says so. A page whose graphics context is lost right after the start gets its second chance too.

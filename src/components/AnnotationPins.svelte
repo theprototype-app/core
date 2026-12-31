@@ -262,7 +262,7 @@
 			>
 				<T.MeshBasicMaterial
 					color={shadeHex(fillOf(annotation))}
-					transparent
+					transparent forceSinglePass
 					opacity={GHOST_OPACITY}
 					depthTest={false}
 					depthWrite={false}
@@ -272,7 +272,7 @@
 			<T.Mesh geometry={geometryFor(annotation.shape)} renderOrder={GHOST_FILL}>
 				<T.MeshBasicMaterial
 					color={fillOf(annotation)}
-					transparent
+					transparent forceSinglePass
 					opacity={GHOST_OPACITY}
 					depthTest={false}
 					depthWrite={false}
@@ -292,7 +292,7 @@
 			>
 				<T.MeshBasicMaterial
 					color={shadeHex(fillOf(annotation))}
-					transparent
+					transparent forceSinglePass
 					opacity={SOLID_OPACITY}
 					side={THREE.DoubleSide}
 				/>
@@ -300,7 +300,7 @@
 			<T.Mesh geometry={geometryFor(annotation.shape)} renderOrder={SOLID_FILL}>
 				<T.MeshBasicMaterial
 					color={fillOf(annotation)}
-					transparent
+					transparent forceSinglePass
 					opacity={SOLID_OPACITY}
 					side={THREE.DoubleSide}
 				/>

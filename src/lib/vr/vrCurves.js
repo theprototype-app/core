@@ -190,7 +190,7 @@ function ensureMesh() {
 	texture.anisotropy = 4;
 	mesh = new THREE.Mesh(
 		new THREE.PlaneGeometry(CURVES_M.w, CURVES_M.h),
-		new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide, depthWrite: false })
+		new THREE.MeshBasicMaterial({ map: texture, transparent: true, forceSinglePass: true, side: THREE.DoubleSide, depthWrite: false })
 	);
 	mesh.name = 'vr-curves-panel';
 	mesh.visible = false;

@@ -83,9 +83,21 @@ function switchRefusal() {
 	return null;
 }
 
-/** one save at a time, at most one every few seconds, whoever calls @type {number} */
-let lastAiSaveAt = 0;
+/** one save at a time, then a pause, whoever calls: 5 s after a real save, 1 s after a failed one (`failed` = why) */
+let saveRunning = false;
+let lastSave = { at: 0, failed: '' };
 const SAVE_GAP_MS = 5000;
+const FAILED_GAP_MS = 1000;
+
+/** why a save may not start now: the words say what is true, so a failed save never reads as one that ran @returns {string} */
+function saveWait() {
+	if (saveRunning) return 'a save is still running: wait a few seconds before saving again';
+	const left = lastSave.at + (lastSave.failed ? FAILED_GAP_MS : SAVE_GAP_MS) - Date.now();
+	if (left <= 0) return '';
+	if (!lastSave.failed) return 'a save just ran: wait a few seconds before saving again';
+	const s = Math.ceil(left / 1000);
+	return `the last save failed: ${lastSave.failed}. Try again in ${s} second${s === 1 ? '' : 's'}`;
+}
 
 /**
  * 56 C12, 2.0 AGEN-14 (was the tool save_scene): save the scene on screen, on this machine when it hosts (or is alone),
@@ -95,13 +107,13 @@ const SAVE_GAP_MS = 5000;
  */
 async function saveAction(args, by) {
 	if (isViewer()) return fail('View-only: the host gave view access here, so the scene cannot be saved from this tab. Ask the host for edit access (Users, then role)', { refused: true, role: 'viewer' });
-	const now = Date.now();
-	if (now - lastAiSaveAt < SAVE_GAP_MS) return fail('a save just ran: wait a few seconds before saving again');
-	lastAiSaveAt = now;
-	// the gap counts from the END of a save: a big scene's own save can take longer than the gap
-	const hold = setInterval(() => (lastAiSaveAt = Date.now()), 1000);
+	const wait = saveWait();
+	if (wait) return fail(wait);
+	saveRunning = true;
+	let failed = 'the save failed';
 	try {
 		const r = await runSave(args, by);
+		failed = r?.saved ? '' : String(r?.error || failed);
 		// 63-publish: the publish check rides a successful save as data (the same rows as the Publish
 		// tab), so an agent can tell the person what a visitor would hit; it never publishes itself
 		if (r?.saved) {
@@ -113,9 +125,13 @@ async function saveAction(args, by) {
 			}
 		}
 		return r;
+	} catch (e) {
+		failed = String(/** @type {any} */ (e)?.message || failed);
+		throw e;
 	} finally {
-		clearInterval(hold);
-		lastAiSaveAt = Date.now();
+		saveRunning = false;
+		// the pause counts from the END of a save: a big scene's own save can take longer than the pause
+		lastSave = { at: Date.now(), failed: failed.slice(0, 300).replace(/[.\s]+$/, '') };
 	}
 }
 

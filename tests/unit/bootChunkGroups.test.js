@@ -53,6 +53,37 @@ describe('classifyBootModules', () => {
 		for (const id of [START, APP, N(0), N(2)]) expect(names.has(id)).toBe(false);
 	});
 
+	it('diet-2110: listed editor boot code a player loads later is one group, with all it needs that /play does not boot', () => {
+		const PLAY = '/r/src/routes/play/+page.svelte';
+		const L = (n) => `/r/src/lib/${n}.js`;
+		const g = graph({
+			[N(2)]: [[L('tours/builtin'), L('placeDrag'), '/r/src/editorOnly.js', L('shared')]],
+			[N(3)]: [[PLAY]],
+			[PLAY]: [[L('shared')], [L('panelA'), L('panelB')]],
+			[L('shared')]: [],
+			[L('tours/builtin')]: [[L('tourHelp'), L('shared')]],
+			[L('tourHelp')]: [],
+			[L('placeDrag')]: [[L('shared')]],
+			[L('vr/state')]: [[L('shared')]], // no page boots it
+			[L('vr/vrGrip')]: [[L('lazyOnly')]], // needs something that is on no boot: stays apart
+			[L('lazyOnly')]: [],
+			[L('panelA')]: [[L('tours/builtin'), L('vr/state'), L('vr/vrGrip')]],
+			[L('panelB')]: [[L('placeDrag')]],
+			'/r/src/editorOnly.js': [[L('placeDrag')]]
+		}, [0, 1, 2, 3]);
+		const { names, order } = classifyBootModules(g);
+		const one = names.get(L('placeDrag'));
+		expect(one).toBe('vrBootShare');
+		for (const m of ['tours/builtin', 'tourHelp', 'vr/state']) expect(names.get(L(m)), m).toBe(one);
+		for (const m of ['shared', 'lazyOnly', 'vr/vrGrip']) expect(names.get(L(m)), m).not.toBe(one);
+		expect(names.get('/r/src/editorOnly.js')).not.toBe(one);
+		expect(order.indexOf(names.get(L('shared')))).toBeLessThan(order.indexOf(one));
+		// without the rule the two panels' halves are groups of their own
+		const apart = classifyBootModules(g, { later: null }).names;
+		expect(apart.get(L('placeDrag'))).not.toBe(apart.get(L('tours/builtin')));
+		expect(apart.has(L('vr/state'))).toBe(false);
+	});
+
 	it('102-boot-diet-2: a PHANTOM edge (useKtx2 -> KTX2Loader) does not make its target boot code', () => {
 		const KTX = '/r/node_modules/three/examples/jsm/loaders/KTX2Loader.js';
 		const ZSTD = '/r/node_modules/three/examples/jsm/libs/zstddec.module.js';

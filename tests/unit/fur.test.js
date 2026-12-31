@@ -56,16 +56,49 @@ describe('levels', () => {
 		expect(furStart('phone', '')).toBe('simple');
 		expect(FUR_LEVELS.off.coats).toBe(0);
 	});
-	it('a computer starts on light, and is helped at the same slowness as one on mid', () => {
-		expect(furStart('pc', 'any')).toBe('light');
-		const g = furGovernor(furStart('pc', 'any'));
-		for (let t = 0; t < 4000; t += 27) g.frame(27); // 37 pictures a second: a phone may do that, a computer is slow
-		expect(g.level).toBe('low');
-		for (const start of /** @type {const} */ (['low', 'simple'])) {
-			const phone = furGovernor(start);
-			for (let t = 0; t < 4000; t += 27) phone.frame(27);
-			expect(phone.level).toBe(start);
-		}
+	it.each([
+		'ANGLE (AMD, Vulkan 1.3.274 (AMD RADV VANGOGH (0x0000163F)), radv)',
+		'ANGLE (AMD, AMD Custom GPU 0405 (vangogh, LLVM 17.0.6, DRM 3.54), OpenGL 4.6)',
+		'ANGLE (Intel, Intel(R) HD Graphics 620 (0x00005916) Direct3D11 vs_5_0 ps_5_0, D3D11)',
+		'ANGLE (Intel, Intel(R) UHD Graphics 630 (0x00003E9B) Direct3D11 vs_5_0 ps_5_0, D3D11)',
+		'Intel(R) HD Graphics, or similar',
+		'ANGLE (Intel, Mesa Intel(R) UHD Graphics (CML GT2), OpenGL 4.6)',
+		'ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x00009A49) Direct3D11 vs_5_0 ps_5_0, D3D11)',
+		'ANGLE (Intel Inc., Intel(R) Iris(TM) Plus Graphics 655, OpenGL 4.1)',
+		'Intel Iris Pro OpenGL Engine',
+		'ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)',
+		'AMD Radeon Graphics (radeonsi, renoir, LLVM 15.0.7, DRM 3.49)',
+		'ANGLE (AMD, AMD Radeon(TM) Vega 8 Graphics (0x000015D8) Direct3D11 vs_5_0 ps_5_0, D3D11)',
+		'AMD Radeon Vega 11 Graphics (raven, LLVM 15.0.7)',
+		'ANGLE (AMD, Vulkan 1.4.330 (AMD Radeon 890M Graphics (RADV GFX1150) (0x0000150E)), radv)' // the one that was timed
+	])('a computer with a known built-in chip starts on light: %s', (gpu) => {
+		expect(furStart('pc', gpu)).toBe('light');
+	});
+	it.each([
+		'ANGLE (AMD, AMD Radeon RX 6600 (0x000073FF) Direct3D11 vs_5_0 ps_5_0, D3D11)',
+		'ANGLE (AMD, AMD Radeon RX Vega 56 (0x0000687F) Direct3D11 vs_5_0 ps_5_0, D3D11)',
+		'AMD Radeon RX Vega 64 Graphics',
+		'ANGLE (AMD, AMD Radeon RX 7600M XT (0x00007480) Direct3D11 vs_5_0 ps_5_0, D3D11)',
+		'AMD Radeon Pro 5500M OpenGL Engine',
+		'AMD Radeon(TM) Pro Graphics',
+		'AMD Radeon Pro Vega 20 OpenGL Engine',
+		'ANGLE (Intel, Intel(R) Arc(TM) A770 Graphics (0x000056A0) Direct3D11 vs_5_0 ps_5_0, D3D11)',
+		'ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 (0x00002684) Direct3D11 vs_5_0 ps_5_0, D3D11)',
+		'ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)',
+		'Apple GPU',
+		'a chip of tomorrow',
+		''
+	])('every other computer starts on mid: %s', (gpu) => {
+		expect(furStart('pc', gpu)).toBe('mid');
+	});
+	it('one that starts on light is helped at the same slowness as one on mid', () => {
+		const after = (/** @type {any} */ start) => {
+			const g = furGovernor(start);
+			for (let t = 0; t < 4000; t += 27) g.frame(27); // 37 pictures a second: a phone may do that, a computer is slow
+			return g.level;
+		};
+		expect([after('mid'), after('light')]).toEqual(['light', 'low']);
+		expect([after('low'), after('simple')]).toEqual(['low', 'simple']);
 	});
 	it('a small device: hairs lose their dark roots before they get few, and there are never a few short ones', () => {
 		for (const l of [FUR_LEVELS.simple, FUR_LEVELS.low]) {

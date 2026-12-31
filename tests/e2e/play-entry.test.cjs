@@ -126,6 +126,7 @@ h.run(async () => {
 		//                              pure maths, which only vrSleeve.js imports (the default split shipped it
 		//                              inside the vrSleeve chunk; scripts/boot-chunk-groups.cjs gives it its own)
 		//   catalog, hdriPrefs       — the scene environment's HDRI catalog + this device's HDRI prefs
+		//   loadGate, loadProgress   : what the play page's loading screen counts (the editor's loading line shares it)
 		// Anything else in the editor's boot that /play fetches is an editor surface leaking in.
 		// ONE list with the build's PLAYER_PRIMES (scripts/boot-chunk-groups.cjs PLAYER_PRIME_MODULES): add a prime there
 		const RUNTIME_PRIMES = require('../../scripts/boot-chunk-groups.cjs').runtimePrimesPattern();

@@ -51,7 +51,7 @@ export {
 } from './sdk/registries.js';
 /** exported for tests (__stores.moduleSDK.pointerRayNow) */
 export { pointerRayNow } from './sdk/pointer.js';
-export { runtimeNow } from './sdk/core.js';
+export { runtimeNow, runtimeClock, stampOnClock } from './sdk/core.js';
 export { moduleContentDebug } from './moduleContent';
 export { SDK_TABLE } from './sdk/index.js';
 export { registrationsOf, allRegistrations, registrationCount } from './sdk/lifecycle.js';

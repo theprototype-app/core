@@ -783,6 +783,9 @@ export const DEBUG_HOOKS = [
 	['gameMenusKit', () => import('./gameMenusKit.js')],
 	['moduleWorld', () => import('./moduleWorld')],
 	['playSpawn', () => import('./playSpawn')],
+	// the loading screen: the hold, what it shows, and the logic's pause
+	['loadHold', () => import('./play/loadHold.js')],
+	['flowStore', () => import('../stores/flowStore')],
 	// 78 PL32: the joiner's side step (lastJoinSideStep) + the near-avatar fade maths
 	['joinSideStep', () => import('./joinSideStep.js')],
 	['nearAvatars', () => import('./nearAvatars.js')],

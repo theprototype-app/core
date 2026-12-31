@@ -147,6 +147,12 @@ h.run(async () => {
 	await wait(5500);
 	const over = await call('scene', { action: 'save', name: 'Connector-Fixes-Save' });
 	h.check(over?.type === 'error' && /different scene is already called/.test(over.error?.message ?? ''), `a save cannot take another scene's name (${JSON.stringify(over).slice(0, 160)})`);
+	// nothing was saved, so the pause is short and says why, never "a save just ran"
+	const soon = await call('scene', { action: 'save', name: 'connector-fixes-third' });
+	h.check(soon?.type === 'error' && /^the last save failed: a different scene is already called .*Try again in 1 second$/.test(soon.error?.message ?? ''), `asked again at once: the reason and the wait (${JSON.stringify(soon).slice(0, 220)})`);
+	await wait(1200);
+	const third = await call('scene', { action: 'save', name: 'connector-fixes-third' });
+	h.check(third?.result?.saved === true, `and a second later it saves (${JSON.stringify(third).slice(0, 160)})`);
 	await del([toSave]);
 
 	// ---- 5 ----------------------------------------------------------------------------------------------------

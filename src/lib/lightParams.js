@@ -72,6 +72,16 @@ export function cappedShadowSize(wanted) {
 	return Math.min(wanted || 1024, cap);
 }
 
+/** The person's own shadow softness: under Soft and Far `radius` is what the level draws, and the own value waits in
+ * `authoredRadius` (shadowLevels.js). @param {any} shadow @returns {number | undefined} */
+export const ownSoftness = (shadow) => shadow?.authoredRadius ?? shadow?.radius;
+
+/** Set the own softness; what a level draws stays. @param {any} shadow @param {number} v */
+export function setOwnSoftness(shadow, v) {
+	if (shadow.authoredRadius === undefined) shadow.radius = v;
+	else shadow.authoredRadius = v;
+}
+
 /** re-apply the cap to every shadow-casting light (on quality change) —
  * walks both objectsGroup and the scene-root environment rig, and toggles the
  * renderer's shadow map on the 'off' setting */

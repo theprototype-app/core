@@ -104,10 +104,11 @@ const UNPACK_TIMEOUTS = 6;
 export const isValueTooLarge = (error) =>
 	error?.name !== 'QuotaExceededError' && /too (large|big)|exceeds the maximum/i.test(String(error?.message ?? ''));
 
-/** true when JSON keeps `v` whole: no file, typed array, Map, NaN, -0 or class instance in it @param {any} v @returns {boolean} */
+/** true when JSON keeps `v` whole: no file, typed array, Map, NaN or class instance in it. A -0 is let through and comes
+ * back as 0: rounded normals and rotations are full of them, both draw the same, and refusing one refused the scene. @param {any} v @returns {boolean} */
 function isJson(v) {
 	if (v === null || typeof v === 'string' || typeof v === 'boolean') return true;
-	if (typeof v === 'number') return Number.isFinite(v) && !Object.is(v, -0);
+	if (typeof v === 'number') return Number.isFinite(v);
 	if (Array.isArray(v)) {
 		for (let i = 0; i < v.length; i++) if (!isJson(v[i])) return false;
 		return true;

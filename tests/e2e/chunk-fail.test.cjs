@@ -17,6 +17,8 @@
 // N  the Node editor's canvas chunk (FlowCanvas: Nodes + @xyflow, nodes-panel-lazy) blocked: the first open keeps the
 //    panel's place and says it could not load, the scene's flows are untouched; closed and opened again unblocked, the
 //    graph draws.
+// W  the glTF writer: an idle editor fetches it by itself; its file is then blocked, a real model is dropped in,
+//    and the autosave is still written with it. /play never runs that idle fetch (Q4).
 //
 // Run (after `npm run build`):
 //   LANE_DEV_CMD='node scripts/serve-build.cjs --port $PORT' e2e-slot --local --dev <tree> <port> -- \
@@ -379,6 +381,48 @@ h.run(async () => {
 	h.check((await flowsNow()) === flowsBefore, 'N3 the flows are still unchanged');
 	await pa.evaluate(() => window.__tp.test.v1.flowGraphClose.set(true));
 
+	// ---- W: the glTF writer is there before its file is lost (diet-2110-2) ---------------------------------------------
+	// a page WITHOUT the debug hooks: they import three's exporter themselves, and every build passed with them
+	if (!built) blockedRows('W0-W2 the glTF writer, fetched when idle, outlives its file');
+	else {
+		console.log('\n=== W. the glTF writer blocked after the quiet moment: autosave is written ===');
+		const writerFile = chunkWith('THREE.GLTFExporter');
+		h.check(!!writerFile, `W0 premise: the glTF writer is its own file in the build (${writerFile})`);
+		const ctxW = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport: { width: 1280, height: 720 } });
+		await ctxW.addInitScript(() => {
+			for (const k of ['hasSeenDisclaimer', 'hasSeenWelcome']) localStorage.setItem(k, 'true');
+		});
+		const pw = await ctxW.newPage();
+		let got = 0;
+		pw.on('requestfinished', (req) => void (req.url().endsWith('/' + writerFile) && got++));
+		await pw.goto(h.URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
+		await pw.waitForFunction(() => performance.getEntriesByName('lazy-panel:prefetch:done').length > 0, null, { timeout: 90000 }).catch(() => {});
+		h.check(got > 0, `W1 the idle editor fetched the glTF writer by itself (${got})`);
+		h.check(!(await pw.evaluate(() => !!(/** @type {any} */ (window).__tp?.test))), 'W1 premise: no debug hooks on this page');
+		const wBlock = await blocker(pw, writerFile);
+		await pw.evaluate((b64) => {
+			const dt = new DataTransfer();
+			dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'door.glb'));
+			const at = { clientX: innerWidth / 2, clientY: innerHeight / 2 };
+			document.querySelector('canvas').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, ...at }));
+		}, fs.readFileSync(path.join(__dirname, 'fixtures/test-door.glb')).toString('base64'));
+		// the saved copy itself: a new object is written about 2 s after it lands
+		const copy = () =>
+			pw.evaluate(async () => {
+				const db = await new Promise((r, x) => Object.assign(indexedDB.open('theprototype', 1), { onsuccess: (e) => r(e.target.result), onerror: x }));
+				const s = db.objectStoreNames.contains('snapshots') ? await new Promise((r) => (db.transaction('snapshots').objectStore('snapshots').get('latest').onsuccess = (e) => r(e.target.result))) : null;
+				db.close();
+				return { objects: s?.objects ?? 0, scene: !!s?.scene };
+			});
+		let saved = await copy();
+		for (let t = 0; t < 40 && !saved.scene; t++) {
+			await pw.waitForTimeout(500);
+			saved = await copy();
+		}
+		h.check(saved.scene && saved.objects === 1, `W2 with its file lost, a real model dropped in is in the autosave (${JSON.stringify(saved)}, refused ${wBlock.refused})`);
+		await ctxW.close();
+	}
+
 	// ---- Q: the same file on /play (play-reload-card) ----------------------------------------------------------------
 	// Play hides every toast, so a stale-code notice used to be seen only by a screen reader. The page boots with the
 	// sequence-run file refused (flowRuntime primes it at boot: the real deploy-removed-it failure); PlayNotices must
@@ -404,6 +448,8 @@ h.run(async () => {
 	h.check(qBlock.refused > 0, `Q0 premise: the sequence file was refused on /play (${qBlock.refused})`);
 	h.check((await pq.locator('.pn-text', { hasText: 'A new version is ready' }).count()) === 1, 'Q2 exactly one card says so (one per session)');
 	h.check((await qCard.count()) === 1 && (await qCard.isVisible()), 'Q3 the Reload button is visible');
+	await pq.waitForTimeout(12000); // past the editor's idle callback and its 10 s timeout
+	h.check((await pq.evaluate(() => performance.getEntriesByType('mark').filter((m) => m.name.startsWith('lazy-panel:prefetch')).length)) === 0, 'Q4 a play page never runs the idle prefetch (dock editors, glTF writer)');
 	await ctxQ.close();
 	await h.finish(browser);
 });

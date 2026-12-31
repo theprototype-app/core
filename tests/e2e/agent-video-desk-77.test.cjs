@@ -10,6 +10,7 @@
 //      them back; edit takes ducking (duck: false) and the curve (vol: null) off
 //   6  77-cut-b K6: screenshot {mode: "photo", video} films a 2 s cut (title + one cue) with captions: 'file': 24 frames written, a
 //      .vtt beside it; an unknown captions choice is refused
+//   7  the same film while the HOST is in the Cinematic view: made on the agent page, the host stays in Cinematic
 // Counterfactual: on 1.92.1 create_sequence refuses `kind: caption` ("track kind ...: camera, clip, audio, event or property").
 // Run: e2e-slot --dev <tree> <port> -- node tests/e2e/agent-video-desk-77.test.cjs
 const path = require('path');
@@ -35,8 +36,10 @@ setTimeout(() => {
 /** a promise that gives up after `ms` @param {Promise<any>} p @param {number} ms */
 
 h.run(async () => {
-	const browser = await h.launch();
-	const A = await h.setupPage(browser, 'host');
+	// part 7: the Cinematic view needs WebGPU on the host page (the arguments cinematic-film-net launches with)
+	const browser = await h.launch({ args: h.GPU_ARGS });
+	// debugCinematicSoftware: the slot's software adapter may start Cinematic (part 7); it changes nothing before that
+	const A = await h.setupPage(browser, 'host', { storage: { debugCinematicSoftware: '1' } });
 	let changed = 0;
 	const B = await startBridge([BASE + '/#' + A.id], () => changed++);
 	try {
@@ -135,6 +138,19 @@ h.run(async () => {
 		h.check(v.captionsFile?.cues === 1 && /\.vtt$/.test(v.captionsFile.name), '6. a .vtt captions file is written beside the video: ' + short(v.captionsFile ?? v));
 		const bad6 = json(await call(B.client, 'screenshot', { mode: 'photo', video: { sequence: 'Subs', captions: 'sometimes' } }));
 		h.check(/burn, file/.test(String(bad6?.error ?? '')), '6. an unknown captions choice is refused with the choices: ' + short(bad6));
+
+		console.log('\n=== 7. the host in the Cinematic view ===');
+		const cine = () => A.page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug?.() ?? null).catch(() => null);
+		await A.page.evaluate(() => window.__tp.test.v1.cinematicState.setCinematic(true));
+		await h.eventually(cine, (d) => !!d && d.frames?.n > 3, '7. premise: the host draws the Cinematic view', 90000);
+		const drawn = (await cine())?.frames?.n ?? 0;
+		const cArgs = { mode: 'photo', video: { sequence: 'Subs', format: 'webm', fps: 12, captions: 'none', name: 'cine-host' } };
+		let c = json(await call(B.client, 'screenshot', cArgs));
+		for (let i = 0; i < 6 && c.filming; i++) c = json(await call(B.client, 'screenshot', cArgs));
+		h.check(!c.error && c.video?.frames === 24 && c.video.written === 24 && c.video.bytes > 2000 && c.library?.folder === 'Recordings', '7. screenshot {video} films the cut while the host is in Cinematic: ' + short(c.video ?? c));
+		const cineAfter = await cine();
+		const mode = (await read(A.page, 'cinematicState.cinematicState').catch(() => null))?.mode;
+		h.check(mode === 'on' && !!cineAfter && cineAfter.frames?.n > drawn, '7. the host stays in Cinematic and goes on drawing (' + drawn + ' -> ' + cineAfter?.frames?.n + ' frames, mode ' + mode + ')');
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 5000);
 	}

@@ -1632,6 +1632,8 @@ export function waterDebug() {
 		},
 		planar: [...entries.values()].filter((e) => e.planar).map((e) => e.uuid),
 		helpersHidden: lastHiddenHelpers,
+		// scene brackets open right now: 0 between frames (stuck at 1 = the water stays its plain stand-in)
+		depth: renderDepth,
 		// 37-hdri: does the sky model sample the scene's HDRI (and which PMREM)?
 		env: { on: shared.uEnvOn.value === 1, texture: shared.uEnvMap.value?.name ?? null, maxMip: shared.uEnvMaxMip.value },
 		drawCalls:

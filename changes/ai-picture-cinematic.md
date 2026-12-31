@@ -1,0 +1,1 @@
+- **A connected AI sees your scene again while the Cinematic view is on.** With the Cinematic view on, the AI's picture was one flat colour. It now shows the scene, with the hair colours you painted a moment ago. The picture under water and the bone weights picture are right in Cinematic too.

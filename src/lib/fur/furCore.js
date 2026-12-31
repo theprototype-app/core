@@ -83,9 +83,10 @@ export function layersSeen(dots, pixels, most, had) {
 	const count = had <= top && had >= least && Math.abs(want - had) < 0.75 ? had : Math.round(want);
 	return { count, first: top / most / count, step: top / most / count };
 }
-/** WHERE EACH DEVICE STARTS. pc: mid, timed on a fast desktop card with one animal (1.2 to 1.6 ms a frame, 0.8 without fur)
- * and with eight (5.8, 3.4 without). A weaker one is not timed: furGovernor steps it down. */
-export const FUR_START = Object.freeze({ pc: 'mid', phone: 'low', phoneSimple: 'simple', quest: 'off' });
+/** WHERE EACH DEVICE STARTS. pc: light. Blind judges saw no difference from mid, and it costs half: on a small built-in graphics chip (Radeon 890M, 1080p, one
+ * animal, its fur alone) 6.6 against 13.5 ms with a fox's face filling the picture, 5.0 against 11.3 for a cat; the whole animal in view 2.5 against 5.3 and 1.7 against 3.7. low: 2.8 and 2.3 at the
+ * face. A weaker one still is stepped down by furGovernor. */
+export const FUR_START = Object.freeze({ pc: 'light', phone: 'low', phoneSimple: 'simple', quest: 'off' });
 const ORDER = /** @type {const} */ (['off', 'simple', 'low', 'light', 'mid', 'high']);
 
 /** The level a device starts on. `gpu` = the renderer's own name; a phone nobody measured is a simple one.
@@ -117,7 +118,7 @@ const LOOK_MS = 2500;
 /** Drops a level when frames stay slow, then compares: without a real gain fur was not the cause (a screen that saves energy by 30 pictures a second, a
  * heavy scene) and the level is given back and kept. After a calm while it gives one back, once, and from none at all it tries the simplest, once: a coat that comes and goes is worse than a plain one.
  * @param {keyof typeof FUR_LEVELS} start @param {number} [slow] ms */
-export function furGovernor(start, slow = start === 'mid' || start === 'high' ? 24 : 30) {
+export function furGovernor(start, slow = start === 'light' || start === 'mid' || start === 'high' ? 24 : 30) {
 	let level = start;
 	let mean = 0;
 	let bad = 0;

@@ -56,6 +56,17 @@ describe('levels', () => {
 		expect(furStart('phone', '')).toBe('simple');
 		expect(FUR_LEVELS.off.coats).toBe(0);
 	});
+	it('a computer starts on light, and is helped at the same slowness as one on mid', () => {
+		expect(furStart('pc', 'any')).toBe('light');
+		const g = furGovernor(furStart('pc', 'any'));
+		for (let t = 0; t < 4000; t += 27) g.frame(27); // 37 pictures a second: a phone may do that, a computer is slow
+		expect(g.level).toBe('low');
+		for (const start of /** @type {const} */ (['low', 'simple'])) {
+			const phone = furGovernor(start);
+			for (let t = 0; t < 4000; t += 27) phone.frame(27);
+			expect(phone.level).toBe(start);
+		}
+	});
 	it('a small device: hairs lose their dark roots before they get few, and there are never a few short ones', () => {
 		for (const l of [FUR_LEVELS.simple, FUR_LEVELS.low]) {
 			let last = furAway(l.least * 1.6, l);

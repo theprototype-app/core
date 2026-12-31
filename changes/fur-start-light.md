@@ -1,0 +1,1 @@
+- **Fur costs a computer half as much.** A computer now starts with a coat of about 70,000 wider hairs an animal instead of 250,000. Side by side one does not see the difference.

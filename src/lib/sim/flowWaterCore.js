@@ -1376,14 +1376,14 @@ export function foamPixels(kind, w, h) {
 /**
  * Two soft pictures that move at a speed of their own under the others, so no two moments of the water are alike.
  * tone: gentle light and dark (0.7 to 1). mask: holes and islands (0 to 1), foam comes and goes under it.
- * rip: long holes that open in falling water and run down slower than it.
+ * rip: long holes that open in falling water and run down slower than it (it comes round after 4.5 s: at 2.5 the lip was seen to pulse).
  * @param {'tone'|'mask'|'rip'} kind @param {number} size @returns {Uint8Array}
  */
 export function driftPixels(kind, size) {
 	const out = new Uint8Array(size * size * 4).fill(255);
 	for (let j = 0; j < size; j++)
 		for (let i = 0; i < size; i++) {
-			const x = i / size, y = j / size, n = kind === 'rip' ? 0.5 * fbm(x, y, 13, 4, 3, 227) + 0.5 * fbm(x, y, 5, 3, 2, 229) : fbm(x, y, 5, 5, 3, kind === 'tone' ? 211 : 223);
+			const x = i / size, y = j / size, n = kind === 'rip' ? 0.5 * fbm(x, y, 13, 7, 3, 227) + 0.5 * fbm(x, y, 5, 6, 2, 229) : fbm(x, y, 5, 5, 3, kind === 'tone' ? 211 : 223);
 			const v = 255 * (kind === 'tone' ? 0.7 + 0.3 * smoothstep(0.3, 0.7, n) : kind === 'rip' ? 0.08 + 0.92 * smoothstep(0.38, 0.56, n) : smoothstep(0.36, 0.6, n));
 			out.fill(v, (j * size + i) * 4, (j * size + i) * 4 + 3);
 		}

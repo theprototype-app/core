@@ -359,6 +359,15 @@ describe('one surface, and a fall that drops', () => {
 		expect(other).toBeGreaterThan(5.5);
 		expect(Math.min(...make(5.8).slice(0, 3))).toBeGreaterThan(5.5);
 	});
+	it('the pool lies between the rocks a fall lands on, not on top of them', () => {
+		const spec = { ...main, speed: 3, width: 20, points: [[0, 100, 0], [0, 100, -60], [0, 0, -66], [0, 0, -240]] }, rows = waterRows(spec), ground = groundUnder(rows, 20), foot = rows.find((r) => r.land > 0.9);
+		// a heap, 3 m high, under half of the landing
+		const z = foot.p[2];
+		ground.add([-12, 3, z + 4, 1, 3, z + 4, 1, 3, z - 9]), ground.add([-12, 3, z + 4, 1, 3, z - 9, -12, 3, z - 9]);
+		ground.add([1, 0, z + 4, 12, 0, z + 4, 12, 0, z - 9]), ground.add([1, 0, z + 4, 12, 0, z - 9, 1, 0, z - 9]);
+		lieOn(rows, 20, ground.topAt);
+		expect(foot.p[1]).toBeLessThan(1);
+	});
 	it('the pool is as wide as the fall that lands in it, and draws in from there', () => {
 		const spec = { ...main, speed: 3, points: [[0, 100, 0], [0, 100, -60], [0, 0, -66], [0, 0, -240]] }, rows = waterRows(spec), g = layerGrid(rows, spec, 'boil');
 		const wide = (i) => Math.hypot(g.position[i * g.n * 3] - g.position[((i + 1) * g.n - 1) * 3], g.position[i * g.n * 3 + 2] - g.position[((i + 1) * g.n - 1) * 3 + 2]);

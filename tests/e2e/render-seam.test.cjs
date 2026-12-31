@@ -15,6 +15,44 @@
 //      frames (the counterfactual: frozen LOD); through `renderSeam.compileAsync` it is back to 0.
 const h = require('./helpers.cjs');
 
+// a red "same frame" row says how many pixels moved, never which: RENDER_SEAM_KEEP=<folder> keeps both frames and
+// a picture of the difference (black = same), so the next red is looked at instead of guessed at
+async function keepFrames(page, before, after, delta) {
+	const dir = process.env.RENDER_SEAM_KEEP;
+	if (!dir) return;
+	const fs = require('fs');
+	const path = require('path');
+	const buf = (/** @type {any} */ f) => (Buffer.isBuffer(f) ? f : Buffer.from(String(f).replace(/^data:[^,]*,/, ''), 'base64'));
+	fs.mkdirSync(dir, { recursive: true });
+	fs.writeFileSync(path.join(dir, 'before.png'), buf(before));
+	fs.writeFileSync(path.join(dir, 'after.png'), buf(after));
+	const out = await page.evaluate(async ([a, b]) => {
+		const load = async (/** @type {string} */ u) => createImageBitmap(await (await fetch('data:image/png;base64,' + u)).blob());
+		const [x, y] = [await load(a), await load(b)];
+		const c = document.createElement('canvas');
+		c.width = x.width;
+		c.height = x.height;
+		const g = /** @type {any} */ (c.getContext('2d', { willReadFrequently: true }));
+		g.drawImage(x, 0, 0);
+		const p = g.getImageData(0, 0, c.width, c.height);
+		g.drawImage(y, 0, 0);
+		const q = g.getImageData(0, 0, c.width, c.height);
+		let [l, t, r, d] = [c.width, c.height, -1, -1];
+		for (let i = 0; i < p.data.length; i += 4) {
+			let any = 0;
+			for (let k = 0; k < 3; k++) any |= p.data[i + k] = Math.min(255, 4 * Math.abs(p.data[i + k] - q.data[i + k]));
+			p.data[i + 3] = 255;
+			if (!any) continue;
+			const [px, py] = [(i / 4) % c.width, Math.floor(i / 4 / c.width)];
+			[l, t, r, d] = [Math.min(l, px), Math.min(t, py), Math.max(r, px), Math.max(d, py)];
+		}
+		g.putImageData(p, 0, 0);
+		return { box: r < 0 ? null : [l, t, r, d], png: c.toDataURL('image/png').split(',')[1] };
+	}, [buf(before).toString('base64'), buf(after).toString('base64')]);
+	fs.writeFileSync(path.join(dir, 'difference.png'), Buffer.from(out.png, 'base64'));
+	console.log(`kept the frames in ${dir}: ${delta.changed} px differ, all inside ${JSON.stringify(out.box)}`);
+}
+
 h.run(async () => {
 	const browser = await h.launch({ args: [...h.GPU_ARGS, '--js-flags=--expose-gc'] });
 	const A = await h.setupPage(browser, 'A');
@@ -144,6 +182,11 @@ h.run(async () => {
 			const s = t.renderSeam.seamState();
 			return { ...s.memory, heap: /** @type {any} */ (performance).memory?.usedJSHeapSize ?? 0 };
 		});
+	// the first-use hint under the Preview pill (PreviewPill.svelte, 8 s) is page furniture inside the grabbed frame: let it go first
+	const hintAt = Date.now();
+	const hadHint = await p.evaluate(() => !!document.querySelector('#cinematic-hint'));
+	await p.waitForFunction(() => !document.querySelector('#cinematic-hint'), null, { timeout: 20000 });
+	console.log(`first-use hint: ${hadHint ? 'was showing, gone after ' + (Date.now() - hintAt) + ' ms' : 'not showing'}`);
 	const frame1 = await h.grabFrame(A);
 	await p.waitForTimeout(400);
 	const frame2 = await h.grabFrame(A);
@@ -157,6 +200,7 @@ h.run(async () => {
 	const frame3 = await h.grabFrame(A);
 	const memAfter = await counts();
 	const delta = await h.frameDelta(p, frame2, frame3, 0);
+	await keepFrames(p, frame2, frame3, delta);
 	console.log(`frames: noise ${JSON.stringify(noise)} · after recycle ${JSON.stringify(delta)}`);
 	// "the same frame" = no pixel moves further than two grabs of the untouched view already do. The
 	// strict COUNT at threshold 0 is not a bound: one noise pair is a single sample of a jittery number

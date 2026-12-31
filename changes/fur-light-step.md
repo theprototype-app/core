@@ -1,0 +1,1 @@
+- **Fur has one more step for computers with a weaker graphics chip.** Instead of dropping from a full coat to a twentieth of the hairs, it first goes to about 70,000 wider hairs an animal, which still close the coat. It is automatic and only on your own screen.

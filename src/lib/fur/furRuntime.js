@@ -169,6 +169,13 @@ function ruled(mesh, holder, fur) {
 
 /** @param {import('./furCore.js').Level} l @param {number} many */
 const thinner = (l, many) => Math.max(1, Math.ceil(many / l.full));
+/** how thick a coat of this density is @param {import('./furCore.js').Fur} f */
+const thick = (f) => 0.25 + 0.75 * f.density;
+/** An animal with thin coats among its own has as many hairs as one that is as thick all over @param {import('./furAnimals.js').Animal} a @param {number} needs of all its coats */
+const filling = (a, needs) => {
+	const each = a.herds.map((h) => thick(h.list[0][1]));
+	return (Math.max(...each) * needs) / a.herds.reduce((n, h, i) => n + needOf(h) * each[i], 0);
+};
 /** a coat by body part has many fine hairs while few animals have a coat @param {import('./furCore.js').Fur} f @param {import('./furCore.js').Level} l @param {number} many */
 const finer = (f, l, many) => (f.rule && many <= l.fringe ? l.fine : 1);
 /** four grounds get all their blades, more of them share what four have @param {number} grounds */
@@ -213,7 +220,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 	const blade = (f, scale) => (0.0042 * (Math.max(f.length, 1e-3) / 0.07) ** 0.45) / scale;
 	/** a hair's length in the coat's own space @param {import('./furCore.js').Fur} f @param {number} scale */
 	const long = (f, scale) => (grass ? f.length : f.length * span * holder.matrixWorld.getMaxScaleOnAxis()) / scale;
-	const most = Math.max(120, Math.round((grass ? l.blades / mown(grounds) : (l.strands * (0.25 + 0.75 * fur.density)) / thinner(l, many)) * share));
+	const most = Math.max(120, Math.round((grass ? l.blades / mown(grounds) : (l.strands * thick(fur)) / thinner(l, many)) * share));
 	const fine = parts4 ? finer(fur, l, many) : 1;
 	let want = Math.round(most * fine);
 	const shells = grass || !layers ? 0 : l.shells;
@@ -825,7 +832,7 @@ export function scanFur(list, skinOf = () => null, root = null) {
 	for (const { m: mesh, fur, share: part, h, a } of chosen) {
 		const { holder, span } = h;
 		const needs = l.sharing && a.herds.length > 1 ? a.herds.reduce((n, x) => n + needOf(x), 0) : 0;
-		const share = needs > 0 ? (part * needOf(h)) / needs : part;
+		const share = needs > 0 ? ((part * needOf(h)) / needs) * (l.filled ? l.filled * filling(a, needs) : 1) : part;
 		const made = SHAPE.map((k) => fur[k]).join() + (fur.rule ? JSON.stringify([fur.areas ?? 1, fur.areas?.mane ? fur.length : 0]) : '') + name + (fur.kind === 'grass' ? mown(grounds) : thinner(l, many) + '/' + finer(fur, l, coated)) + stretched(mesh) + share.toFixed(2);
 		const triangles = fur.kind === 'grass' ? 0 : ((mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count) / 3) * l.shells;
 		const layers = triangles <= layered;

@@ -437,6 +437,60 @@ h.run(async () => {
 	});
 	h.check(late.bursts >= 1, `   a burst fired with the view on gets its twin at once (${JSON.stringify(late)})`);
 
+	// ---- 6b. a plain river's moving surface: added with the view on, it runs there; a river of speed 0 is the control ---
+	const riverAt = (speed) =>
+		page.evaluate(async (speed) => {
+			const s = window.__tp.test.v1;
+			let g;
+			s.objectsGroup.subscribe((x) => (g = x))();
+			if (!window.__river) {
+				// the other pieces go far below the picture: their particles move too
+				window.__below = g.children.slice();
+				for (const o of window.__below) o.position.y -= 80;
+				const r = s.addObjects.spawnAtPoint('/create FlowPath', [-3, 0.6, 0]);
+				r.position.set(-3, 0.6, 0);
+				window.__river = r.uuid;
+				s.selectedObjects?.set?.([]);
+				s.selectedObject?.set?.(null);
+				await new Promise((r) => setTimeout(r, 2500));
+			}
+			s.sim.setFlowPathFor(window.__river, { points: [[0, 0, 0], [6, 0, 0]], width: 3, speed });
+			await new Promise((r) => setTimeout(r, 600));
+		}, speed);
+	/** @param {string} name the share of the river's own part of the picture that changes in 0.7 s (bursts fall elsewhere) */
+	const change = async (name) => {
+		await grab(name + ':0', true);
+		await page.waitForTimeout(700);
+		await grab(name + ':1', true);
+		return page.evaluate(({ name, W, H }) => {
+			const a = window.__fxShots[name + ':0'], b = window.__fxShots[name + ':1'];
+			let cam;
+			window.__tp.test.v1.globalCamera.subscribe((x) => (cam = x))();
+			const px = [[-2, -0.8], [2, -0.8], [-2, 0.8], [2, 0.8]].map(([x, z]) => new cam.position.constructor(x, 0.6, z).project(cam)).map((v) => [((v.x + 1) / 2) * W, ((1 - v.y) / 2) * H]);
+			const xs = px.map((v) => v[0]).sort((p, q) => p - q), ys = px.map((v) => v[1]).sort((p, q) => p - q);
+			let n = 0, all = 0;
+			for (let y = Math.ceil(ys[1]); y < ys[2]; y++) for (let x = Math.ceil(xs[1]); x < xs[2]; x++, all++) {
+				const i = (y * W + x) * 4;
+				if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 36) n++;
+			}
+			return all > 400 ? n / all : -1;
+		}, { name, W, H });
+	};
+	await riverAt(0);
+	const still = await change('river-still');
+	await riverAt(3);
+	const runs = await change('river-runs');
+	const river = { fx: (await debug(page)).fx, notShown: (await state(page)).notShown };
+	h.check(river.fx.flow === 1 && !river.notShown, `6b. the view draws a plain river's moving surface itself (${JSON.stringify(river)})`);
+	h.check(still >= 0 && runs > 0.05 && runs > still * 5, `   the river runs in the view (${(runs * 100).toFixed(2)} % of its pixels changed in 0.7 s, ${(still * 100).toFixed(2)} % at speed 0)`);
+	await page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		let g;
+		s.objectsGroup.subscribe((x) => (g = x))();
+		g.getObjectByProperty('uuid', window.__river)?.removeFromParent();
+		for (const o of window.__below) o.position.y += 80;
+	});
+
 	// ---- 7. out of the view: every source as it was ------------------------------------------------------------------
 	await page.click('#cinematic-toggle');
 	await waitMode(page, 'off', 'the view went off');

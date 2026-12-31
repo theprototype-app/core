@@ -166,6 +166,8 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  * @property {boolean} [loading] 1.2: a scene is still arriving (right after a join, or a travel/follow): what
  *   list_scene shows is partial until it is false
  * @property {{arrived: number, total: number}} [objects] 1.2: while `loading`, how many of the scene's objects are here
+ * @property {string} [loadingLine] the loading line a person reads now, in the same words ("Loading objects 34 of 120")
+ * @property {string[]} [notLoaded] names of objects whose model never came (at most 10); they stand as placeholder boxes
  * @property {{host: string, since: number, until: number, expired: boolean}} [hostAway] 1.2: the host LEFT and no person
  *   is here: the agent is paused (edits refused, `withHost` false), knocks on the host's door until `until`, never
  *   hosts and never saves. When a person remains instead, it continues with the room's successor (`host` changes).

@@ -72,7 +72,7 @@
 		<!-- backdrop -->
 		<T.Mesh position={[0, 0, -0.004]}>
 			<T.PlaneGeometry args={[WIDTH + 0.02, HEIGHT + 0.02]} />
-			<T.MeshBasicMaterial color="#11151c" transparent opacity={0.92} side={THREE.DoubleSide} />
+			<T.MeshBasicMaterial color="#11151c" transparent forceSinglePass opacity={0.92} side={THREE.DoubleSide} />
 		</T.Mesh>
 		<Text
 			text={perfAsk ? 'Detailed performance recording' : 'Connection request'}

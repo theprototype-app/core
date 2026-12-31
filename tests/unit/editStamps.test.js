@@ -1,7 +1,7 @@
 // reconnect keeps the newest copy: the stamps a page keeps of each object's last change and removal, what a heal's
 // ask says, and the answering side's verdict (which objects are left out of the reply, which are removed here).
 import { describe, it, expect, beforeEach } from 'vitest';
-import { noteEditMessage, editedAt, goneAt, knownForAsk, healVerdict, clearEditStamps, markHealRemoval, isHealRemoval, STAMPS_KEPT, KNOWN_SENT } from '../../src/lib/editStamps';
+import { noteEditMessage, editedAt, goneAt, knownForAsk, healVerdict, clearEditStamps, changedByPeer, removedByPeer, markHealRemoval, isHealRemoval, STAMPS_KEPT, KNOWN_SENT } from '../../src/lib/editStamps';
 import { validateWireMessage } from '../../src/lib/wireValidate';
 import { emptyHostRefusal } from '../../src/lib/hostSave';
 
@@ -10,6 +10,17 @@ const root = (/** @type {string} */ uuid, /** @type {string[]} */ parts = []) =>
 
 describe('editStamps', () => {
 	beforeEach(() => clearEditStamps());
+
+	it('removedByPeer: what one person removed since, never more than asked for', () => {
+		const holds = () => true;
+		noteEditMessage({ type: 'delete', uuid: 'early' }, 100, { from: 'maker', holds });
+		noteEditMessage({ type: 'delete', uuid: 'x' }, 210, { from: 'maker', holds });
+		noteEditMessage({ type: 'delete', uuid: 'y' }, 220, { from: 'maker', holds });
+		noteEditMessage({ type: 'delete', uuid: 'z' }, 230, { from: 'somebody', holds });
+		expect(removedByPeer('maker', 200)).toEqual(['x', 'y']);
+		expect(removedByPeer('maker', 200, 1)).toEqual(['x']);
+		expect(removedByPeer('nobody', 0)).toEqual([]);
+	});
 
 	it('stamps an edit, a removal and a create, and a later stamp never goes back', () => {
 		noteEditMessage(move('a'), 100);
@@ -34,6 +45,21 @@ describe('editStamps', () => {
 		expect([editedAt('b'), editedAt('c')]).toEqual([400, 400]);
 		noteEditMessage({ type: 'camera', uuid: 'cam' }, 500); // not an edit of an object
 		expect(editedAt('cam')).toBeUndefined();
+	});
+
+	it('what a new guest may have missed of one person: what they made or changed since, and again only when more of it came', () => {
+		const make = (/** @type {string} */ uuid, /** @type {number} */ at, from = 'maker') => noteEditMessage({ type: 'object', element: {}, uuids: [uuid] }, at, { from, holds: () => false });
+		noteEditMessage({ type: 'group', uuid: 'model' }, 100, { from: 'maker', holds: () => false }); // before the guest was answered
+		make('old', 100);
+		const roots = () => [root('model', ['m1', 'm2']), root('old'), root('other')], sent = new Map();
+		expect(changedByPeer('maker', roots(), 200, sent)).toEqual([]);
+		make('m1', 210); // its first mesh comes after the answer
+		make('other', 215, 'somebody');
+		expect(changedByPeer('maker', roots(), 200, sent)).toEqual(['model']);
+		expect(changedByPeer('maker', roots(), 200, sent)).toEqual([]);
+		make('m2', 220);
+		expect(changedByPeer('maker', roots(), 200, sent)).toEqual(['model']);
+		expect(changedByPeer('maker', [root('old')], 200, sent)).toEqual([]); // no longer in the scene: not sent
 	});
 
 	it('an inbound plain create of an object the page holds is no news; a replacing one is', () => {

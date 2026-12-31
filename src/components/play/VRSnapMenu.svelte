@@ -76,7 +76,7 @@
 	<T.Group bind:ref={group} name="vr-snap-menu">
 		<T.Mesh position={[0, 0, -0.004]}>
 			<T.PlaneGeometry args={[WIDTH + 0.02, panelH + 0.02]} />
-			<T.MeshBasicMaterial color="#11151c" transparent opacity={0.9} side={THREE.DoubleSide} />
+			<T.MeshBasicMaterial color="#11151c" transparent forceSinglePass opacity={0.9} side={THREE.DoubleSide} />
 		</T.Mesh>
 
 		<!-- title -->
@@ -85,7 +85,7 @@
 		<!-- ✕ close (was the "Done" row) -->
 		<T.Mesh name="vrsnap-snap:close" position={[WIDTH / 2 - 0.011, titleY, 0]}>
 			<T.PlaneGeometry args={[0.022, 0.022]} />
-			<T.MeshBasicMaterial color={rowColor({ action: 'snap:close', label: '', danger: true })} transparent opacity={0.95} side={THREE.DoubleSide} />
+			<T.MeshBasicMaterial color={rowColor({ action: 'snap:close', label: '', danger: true })} transparent forceSinglePass opacity={0.95} side={THREE.DoubleSide} />
 		</T.Mesh>
 		<Text text="✕" color="#e8a0a0" fontSize={0.011} anchorX="center" anchorY="middle" position={[WIDTH / 2 - 0.011, titleY, 0.002]} />
 
@@ -93,7 +93,7 @@
 		{#each modeTabs as tab, i (tab.action)}
 			<T.Mesh name={`vrsnap-${tab.action}`} position={[tabX(i), tabY, 0]}>
 				<T.PlaneGeometry args={[tabW, TAB_H - 0.004]} />
-				<T.MeshBasicMaterial color={rowColor(tab)} transparent opacity={0.95} side={THREE.DoubleSide} />
+				<T.MeshBasicMaterial color={rowColor(tab)} transparent forceSinglePass opacity={0.95} side={THREE.DoubleSide} />
 			</T.Mesh>
 			<Text text={tab.label} color="#e8ecf2" fontSize={0.0075} anchorX="center" anchorY="middle" position={[tabX(i), tabY, 0.002]} />
 		{/each}
@@ -102,7 +102,7 @@
 		{#each subRows as row, i (row.action)}
 			<T.Mesh name={`vrsnap-${row.action}`} position={[0, subY(i), 0]}>
 				<T.PlaneGeometry args={[WIDTH - 0.03, ROW_H - 0.004]} />
-				<T.MeshBasicMaterial color={rowColor(row)} transparent opacity={0.95} side={THREE.DoubleSide} />
+				<T.MeshBasicMaterial color={rowColor(row)} transparent forceSinglePass opacity={0.95} side={THREE.DoubleSide} />
 			</T.Mesh>
 			<Text
 				text={(row.active ? '● ' : '') + row.label}

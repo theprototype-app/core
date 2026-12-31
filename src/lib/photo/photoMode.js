@@ -126,6 +126,7 @@ export async function startPhoto(req = {}) {
 			});
 			patch({ status: 'done', samples: r.samples, fraction: 1, reason: r.reason, ms: r.ms, notes: r.notes, blob: r.blob, url: setResult(r.blob), width: r.width, height: r.height });
 		} else if (where.place === 'view') {
+			await (await import('$lib/render/lightArrival.js')).lightsSettled(); // a light that is being prepared is in the still
 			const { viewStill } = await import('$lib/cinematic/cinematicView.js');
 			const blob = await viewStill(plan);
 			if (!blob) throw new Error('The Cinematic view is not drawing.');

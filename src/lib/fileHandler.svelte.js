@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { showChoice } from './confirmDialog.js';
 import { containerType } from './download/containerType.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { loadGltfWriter, newGltfExporter } from './gltfWriter.js'; // the writer loads with the first export
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 // static like its sibling loaders: a lazy import of a three ADDON makes vite
 // re-optimize deps on first use, which reloads the dev page mid-import (17-D2)
@@ -239,8 +239,12 @@ const withVariants = (exporter) => (variantsChunk ? variantsChunk.withVariants(e
  *   in the scene. */
 function exportGltf(format, input, opts = {}) {
 	const roots = (Array.isArray(input) ? input : [input]).filter(Boolean);
-	void loadLookExport()
-		.then(() => (opts.bakeLooks === false ? new Map() : lookPatchFor(roots)))
+	void Promise.all([loadGltfWriter(), loadLookExport()])
+		.then(([writer]) => {
+			if (writer) return opts.bakeLooks === false ? new Map() : lookPatchFor(roots);
+			showToast('The export could not start. Check your connection, reload the app and try again.');
+			return null;
+		})
 		.then((lookPatch) => lookPatch && exportGltfNow(format, input, { ...opts, lookPatch }));
 }
 
@@ -303,7 +307,7 @@ function exportGltfNow(format, input, opts = {}) {
 	const parseOptions = { onlyVisible: false }; // the writer leaves hidden objects out unless told otherwise
 	if (animations) parseOptions.animations = animations;
 	// 72 LK4: look animation + camera markers (KHR_animation_pointer)
-	const exporter = withVariants(withLookAnimation(withoutScratchUserData(withParkedDrawings(withLeanFile(withHiddenNodes(withOwnMeshes(new GLTFExporter()))))), roots, carriesOrigin ? /** @type {any[]} */ (payload) : roots)); // 102b-embed row 16: + KHR_materials_variants
+	const exporter = withVariants(withLookAnimation(withoutScratchUserData(withParkedDrawings(withLeanFile(withHiddenNodes(withOwnMeshes(newGltfExporter()))))), roots, carriesOrigin ? /** @type {any[]} */ (payload) : roots)); // 102b-embed row 16: + KHR_materials_variants
 	exporter.parse(
 		payload,
 		function (result) {
@@ -369,7 +373,7 @@ function exportGltfNow(format, input, opts = {}) {
  * @returns {Promise<ArrayBuffer|null>}
  */
 export function gltfBytesFor(roots, opts = {}) {
-	return loadLookExport().then(() => gltfBytesNow(roots, opts));
+	return Promise.all([loadGltfWriter(), loadLookExport()]).then(([writer]) => (writer ? gltfBytesNow(roots, opts) : null));
 }
 /** @param {any} roots @param {any} [opts] @returns {Promise<ArrayBuffer|null>} */
 function gltfBytesNow(roots, opts = {}) {
@@ -400,7 +404,7 @@ function gltfBytesNow(roots, opts = {}) {
 	return new Promise((resolve) => {
 		try {
 			// 46: KTX2 twins ride along (KHR_texture_basisu beside the plain image)
-			const exporter = withVariants(withoutScratchUserData(withTwins(withParkedDrawings(withLeanFile(withHiddenNodes(withOwnMeshes(new GLTFExporter()))))))); // 102b-embed row 16: + KHR_materials_variants
+			const exporter = withVariants(withoutScratchUserData(withTwins(withParkedDrawings(withLeanFile(withHiddenNodes(withOwnMeshes(newGltfExporter()))))))); // 102b-embed row 16: + KHR_materials_variants
 			// 72 LK4: look animation + camera markers. The Quest preset's optimizer rewrites the file and
 			// cannot keep pointer channels, so it opts out and says so.
 			if (opts.lookAnimation !== false) withLookAnimation(exporter, list, /** @type {any[]} */ (payload));
@@ -638,7 +642,8 @@ function addAnimatedImport(result, buffer, name, kind, position) {
 }
 
 /** Shared tail for every import format: add to the scene, select, replicate.
- * @param {any} imported @param {string=} name @param {number[]=} position drop point (96) */
+ * @param {any} imported @param {string=} name @param {number[]=} position drop point (96)
+ * @returns {Promise<boolean>} settles when the object's meshes are on the wire too (wire/sendTrack.js) */
 export function addImported(imported, name, position) {
 	if (name) imported.name = name;
 	// position BEFORE the sync so peers receive the placed transform (96)
@@ -648,7 +653,8 @@ export function addImported(imported, name, position) {
 	pokeScene();
 	controls.attach(imported);
 	recordObjectPresence('create', imported);
-	sendObjects(/** @type {any} */ (null), imported);
+	// the root leaves now, its meshes a little later: `sent` settles when they are on the wire (wire/sendTrack.js)
+	const sent = sendObjects(/** @type {any} */ (null), imported);
 
 	selectedObject.set(sceneObjects.getObjectByProperty('uuid', imported.uuid));
 	// 15-K3: the selection SET drives the outline + Ctrl+D — keep it in sync
@@ -666,6 +672,7 @@ export function addImported(imported, name, position) {
 			}
 		});
 	}
+	return sent;
 }
 
 /**
@@ -1051,10 +1058,11 @@ function optimizeCheckNeeded(parsed, opts) {
  * @param {any} file @param {string=} name @param {string=} ext - explicit extension when the blob has no name (Library)
  * @param {number[]=} position - world drop point (Explorer drag-out, 96)
  * @param {any[]=} extras - companion files picked/dropped alongside (.mtl + its textures)
- * @param {{reduce?: boolean | import('./importBudget').ReductionPlan, packRef?: import('./packRefs').PackRef | null, lod?: any, behavior?: any, quaternion?: number[] | null, scale?: number[] | null, stamp?: any, admit?: 'load', onVerdict?: (verdict: any) => void, noOptimize?: boolean, provenance?: any}} [opts]
+ * @param {{reduce?: boolean | import('./importBudget').ReductionPlan, packRef?: import('./packRefs').PackRef | null, lod?: any, behavior?: any, quaternion?: number[] | null, scale?: number[] | null, stamp?: any, admit?: 'load', onSent?: (sent: Promise<boolean>) => void, onVerdict?: (verdict: any) => void, noOptimize?: boolean, provenance?: any}} [opts]
  *   `provenance` (57 M7): a {tool, model, source, licence} step recorded on the placed root
  *   56 C9 (the model import): `scale` and `stamp` (userData merged onto the root, e.g. provenance) are set
  *   BEFORE the add like `quaternion`; `admit: 'load'` skips the budget ASK and hands `onVerdict` the verdict.
+ *   `onSent`: handed the promise of the add's send (addImported): it settles when the meshes are on the wire.
  *   `quaternion` (39): the placed root's rotation — a drag-to-place drop turned with R / the wheel
  *   or aligned to a surface. Set BEFORE the add, so the create entry and the wire carry it.
  *   `behavior` (33 P2): the pack item's functional spec — a door, a lid, a fan
@@ -1156,7 +1164,11 @@ export async function importFile(file, name, ext, position, extras, opts = {}) {
 		}
 		if (parsed.animated)
 			addAnimatedImport(parsed.animated.result, parsed.animated.buffer, label, parsed.animated.kind, position);
-		else addImported(parsed.root, label, position);
+		else {
+			// added first, told after: inside `opts.onSent?.(...)` the add itself is skipped when nobody asks
+			const sent = addImported(parsed.root, label, position);
+			opts.onSent?.(sent);
+		}
 		for (const note of parsed.notes) showToast(note);
 		if (optimized) void import('./importOptimize.js').then((m) => m.announceOptimized(parsed.root.uuid, label ?? 'Model', optimized));
 		return parsed.root.uuid;

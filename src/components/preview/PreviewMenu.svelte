@@ -157,8 +157,8 @@
 					id={'preview-cine-' + q}
 					class="pm-row"
 					aria-checked={checked}
-					disabled={cineBusy || cineOff || highNo}
-					title={cineOff ? 'Cinematic view is off for this session: ' + $cinematicState.disabled : highNo ? 'Not at this window size (more than 2560 x 1440 pixels)' : q === 'off' ? 'The standard view' : QUALITY_HINT[/** @type {'basic'} */ (q)]}
+					disabled={(q === 'off' ? $cinematicState.mode === 'leaving' : cineBusy) || cineOff || highNo}
+					title={cineOff ? 'Cinematic view is off for this session: ' + $cinematicState.disabled : highNo ? 'Not at this window size (more than 2560 x 1440 pixels)' : q === 'off' ? ($cinematicState.mode === 'entering' ? 'Stop the start: back to the standard view' : 'The standard view') : QUALITY_HINT[/** @type {'basic'} */ (q)]}
 					onclick={() => pickCine(q)}
 				>
 					<span class="pm-mark" aria-hidden="true"></span>{q === 'off' ? 'Off' : QUALITY[/** @type {'basic'} */ (q)].label}

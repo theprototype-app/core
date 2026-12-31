@@ -1,0 +1,3 @@
+- **Added:** play links show a loading screen from the first moment: the scene's name, one bar and one plain line in real numbers ("Downloading 12 of 43 MB", "Loading objects 34 of 120", "Getting the picture ready"). The game starts when the ground and everything near the start stand, and far things may arrive later. After 20 seconds there is a Start anyway button, and objects that did not load are named. The game's HUD, sounds and timers stay quiet until the start.
+- **Changed:** the editor's load bar is now one slim line at the top with the same numbers. Guests see it while the host's objects arrive, and it stays visible in Play started before everything is there.
+- **Added:** a connected AI reads the same loading line: `status` carries `loadingLine` and `notLoaded`.

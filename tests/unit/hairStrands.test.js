@@ -78,7 +78,7 @@ describe('a head scaled unevenly', () => {
 });
 
 describe('soft hairs over hair that is marked for the corner shadows', () => {
-	it("a crop's leave the mark in alpha as it is, a bob's blend as ever, and so does a crop without marks", () => {
+	it("they leave the mark in alpha as it is, a crop's and a bob's soft hairline; without marks they blend as ever", () => {
 		const draw = (cut, marks) => {
 			const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 32, 24), new THREE.MeshStandardMaterial());
 			const grown = growHair(m, m, hairOf({ ...HAIR_STYLES.find((s) => s.value === cut)?.hair }), 'pc', 1);
@@ -94,7 +94,8 @@ describe('soft hairs over hair that is marked for the corner shadows', () => {
 		const usual = [THREE.NormalBlending, null, null, THREE.SrcAlphaFactor, THREE.OneMinusSrcAlphaFactor];
 		expect(draw('short', true)).toEqual([THREE.CustomBlending, THREE.ZeroFactor, THREE.OneFactor, THREE.SrcAlphaFactor, THREE.OneMinusSrcAlphaFactor]);
 		expect(draw('short', false)).toEqual(usual);
-		expect(draw('bob', true)).toEqual(usual);
+		expect(draw('bob', true)).toEqual(draw('short', true));
+		expect(draw('bob', false)).toEqual(usual);
 	});
 });
 
@@ -184,7 +185,7 @@ describe('where hair grows', () => {
 	});
 	it('a soaked lock stays broad where it lies on the skull and draws together where it hangs free', () => {
 		const v = strandVertex(THREE.ShaderLib.physical.vertexShader, true);
-		const [, apart, ...n] = v.match(/float snug = hsWet \* \(1\.0 - ([\d.]+) \* \(hsSoaked - hsSplit\)\) \* smoothstep\(([\d.]+), ([\d.]+), reach \/ hsTall\) \* \(1\.0 - smoothstep\(([\d.]+) \+ ([\d.]+) \* aGuide\.w, ([\d.]+) \+ ([\d.]+) \* aGuide\.w,/).map(Number);
+		const [, apart, ...n] = v.match(/float snug = hsWet \* \(1\.0 - ([\d.]+) \* \(hsSoaked - hsSplit \+ hsClump\)\) \* smoothstep\(([\d.]+), ([\d.]+), reach \/ hsTall\) \* \(1\.0 - smoothstep\(([\d.]+) \+ ([\d.]+) \* aGuide\.w, ([\d.]+) \+ ([\d.]+) \* aGuide\.w,/).map(Number);
 		const step = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 		/** @param {number} long of the hair @param {number} crown @param {number} down along it, all in head heights */
 		const snug = (long, crown, down) => step(n[0], n[1], long) * (1 - step(n[2] + n[3] * crown, n[4] + n[5] * crown, down));
@@ -213,7 +214,7 @@ describe('where hair grows', () => {
 		const lines = v.split('\n').filter((l) => /hsSoaked|hsSplit/.test(l) && !l.startsWith('uniform')).map((l) => l.replace(/\/\/.*$/, ''));
 		expect(lines.length).toBeGreaterThan(4);
 		// a factor (1 - a * it), a larger number (b + a * it), the larger of two, or the share of a mix: each is what it was when it is 0
-		const nothing = [/\(hsSoaked - hsSplit\)/g, /[\d.]+ [+-] [\d.]+ \* (hsSoaked|hsSplit|(?=\)))/g, /max\((fallen|aGuide\.w|edge), ([\d.]+ \* )?(hsSoaked|hsSplit)\)/g, /max\(hsGather, hsSplit \* \(1\.0 - held\)\)|mix\(snug, held, hsSplit\)/g, /, [\d.]+ \* hsSplit\);/g, /\* [\d.]+ \* hsSplit \* smoothstep/g, /if \(hsSplit > 0\.0\)/g, /1\.0 - hsSplit\b/g, /hsTurnTo\(mine, theirs\) \* hsSplit,/g, /0\.9 \* hsSplit \* hsTurnTo/g];
+		const nothing = [/\(hsSoaked - hsSplit \+ hsClump\)/g, /[\d.]+ [+-] [\d.]+ \* (hsSoaked|hsSplit|(?=\)))/g, /max\((fallen|aGuide\.w|edge), ([\d.]+ \* )?(hsSoaked|hsSplit)\)/g, /max\(hsGather, hsSplit \* \(1\.0 - held\)\)|mix\(snug, held, hsSplit\)/g, /, [\d.]+ \* hsSplit\);/g, /\* [\d.]+ \* hsSplit \* smoothstep/g, /if \(hsSplit > 0\.0\)/g, /1\.0 - hsSplit\b/g, /hsTurnTo\(mine, theirs\) \* hsSplit,/g, /0\.9 \* hsSplit \* hsTurnTo/g];
 		for (const l of lines) expect(nothing.reduce((t, x) => t.replace(x, ''), l)).not.toMatch(/hsSoaked|hsSplit/);
 		// and the turn round the head touches neither place nor way of a hair unless it is soaked
 		for (const l of v.split('\n').filter((l) => /^\s*(p|T)\.xz =/.test(l) || /\) p\.xz = hsRound/.test(l))) expect(/if \(hsSplit > 0\.0\) p\.xz/.test(l) || /if \(hsSplit > 0\.0\) \{\s*$/.test(v.slice(0, v.indexOf(l)))).toBe(true);
@@ -754,7 +755,11 @@ describe('the strands', () => {
 		const down = growHair(m, m, hairOf({ length: 1, density: 1, comb: 'down' }), 'pc', 1);
 		const [p, d] = [parted?.debug(), down?.debug()];
 		expect(p.fine).toBeGreaterThan(300);
-		expect(p.fine).toBeLessThan(p.strands * 0.08);
+		expect(p.fine).toBeGreaterThan(p.strands * 0.08); // a computer draws them thin and soft: about twice a phone's, and the wedge between hairline and parting has its own
+		expect(p.fine).toBeLessThan(p.strands * 0.17);
+		const few = growHair(m, m, hairOf({ length: 1, density: 1, comb: 'parted' }), 'phone', 1)?.debug();
+		expect(few.fine).toBeGreaterThan(0);
+		expect(few.fine).toBeLessThan(few.strands * 0.08); // a phone keeps its share
 		// the parting has its own: more of them than a head with a hairline alone
 		expect(p.fine).toBeGreaterThan(d.fine * 0.5);
 		const g = parted?.mesh.geometry;
@@ -762,11 +767,14 @@ describe('the strands', () => {
 		const blend = g.attributes.aBlend.array;
 		const way = g.attributes.aLock.array;
 		for (let i = p.strands; i < p.strands + p.fine; i++) {
-			expect(blend[i * 3 + 2]).toBe(-1); // what the shader knows them by
+			expect([-1, -2]).toContain(blend[i * 3 + 2]); // what the shader knows them by; -2: only in a computer's normal view
 			const long = Math.hypot(way[i * 4], way[i * 4 + 1], way[i * 4 + 2]);
 			expect(long).toBeGreaterThan(0.03);
-			expect(long).toBeLessThan(0.19); // a few per cent of a head 2 high
+			expect(long).toBeLessThan(0.46); // a few per cent of a head 2 high, up to two and a half times that in the wedge between hairline and parting
 		}
+		const more = Array.from({ length: p.fine }, (_, i) => blend[(p.strands + i) * 3 + 2]).filter((z) => z === -2).length;
+		expect(more / p.fine).toBeGreaterThan(0.4); // the Cinematic view draws about as many as before
+		expect(more / p.fine).toBeLessThan(0.8);
 		for (let i = 0; i < p.strands; i++) expect(blend[i * 3 + 2]).toBeGreaterThanOrEqual(0);
 		// some stand on bare skin and some in under the hair: only the first give up colour to the skin
 		const fineAt = [...blend.subarray(p.strands * 3, (p.strands + p.fine) * 3)];
@@ -818,14 +826,15 @@ describe('the strands', () => {
 			expect(d.fringe).toBeLessThan(d.fine + d.strands * (curl ? 1.6 : 1));
 			expect(h.mesh.strandUniforms.hsSoft.value).toBe(curl ? 2 : 1); // 2 = the coat leaves the last of its tips to it
 			const last = h.mesh.strandUniforms.hsView.value.y;
-			const { list: thin, copies, rows, step } = fringeOf(coat.attributes, d.strands, d.fine, last, curl > 0.15, undefined, curl ? 0 : 1);
+			const { list: thin, copies, roots, rows, step } = fringeOf(coat.attributes, d.strands, d.fine, last, curl > 0.15, undefined, curl ? 0 : 1);
 			let before = 0;
 			/** @type {Map<number, number[]>} */
 			const whole = new Map();
 			const fines = new Set();
-			expect(d.fringe).toBe((thin.length + copies.length) / 3);
+			expect(d.fringe).toBe((thin.length + copies.length + roots.length) / 3);
 			const draws = h.mesh.children.filter((x) => x.name === 'hair-fringe').map((x) => x.geometry);
-			expect(draws.length).toBe(copies.length ? 2 : 1);
+			expect(draws.length).toBe(copies.length ? 3 : 1);
+			expect(roots.length > 0).toBe(!curl); // a dry hairline's own
 			for (const [at, list] of [thin, copies].entries()) for (let i = 0; i < list.length / 3; i++) {
 				const g = draws[at];
 				if (!i) before = 0;
@@ -888,22 +897,25 @@ describe('the strands', () => {
 		cam.position.set(0, 0, 4);
 		cam.updateMatrixWorld(true);
 		const look = (more) => h.mesh.onBeforeRender({ getRenderTarget: () => null, getDrawingBufferSize: (v) => v.set(1920, 1080), ...more }, null, cam);
-		const tips = () => h.mesh.strandUniforms.hsTips.value; // over 0 the coat leaves hairs out: only while the soft pass draws them
+		const tips = () => h.mesh.strandUniforms.hsTips.value + 0; // (+ 0: no -0) not 0: the coat leaves hairs out: only while the soft pass draws them
 		expect(soft.instanceCount).toBe(0);
 		look({});
 		expect(soft.instanceCount).toBeGreaterThan(0);
-		expect(tips()).toBe(1);
+		expect(tips()).toBe(-1); // (under 0: a dry hairline too)
 		const very = h.mesh.children[1].geometry; // the hairs that stand in for soaked ones: a draw of its own
 		const [all, most] = [very, soft].map((x) => x.attributes.aRoot.count);
 		const own = soft.instanceCount;
 		const alike = () => expect(Math.abs(very.instanceCount / all - soft.instanceCount / most)).toBeLessThan(0.002);
 		expect(very.instanceCount).toBe(0); // dry they are not sent
+		const roots = h.mesh.children[2].geometry; // a dry hairline's
+		expect(roots.instanceCount).toBeGreaterThan(0);
 		water.all = true;
 		vi.advanceTimersByTime(100);
 		look({});
 		expect(h.debug().wet).toBe(1);
 		expect(soft.instanceCount).toBe(own);
 		expect(very.instanceCount).toBeGreaterThan(0);
+		expect(roots.instanceCount).toBe(0); // never both: the hairline would be drawn twice
 		alike();
 		const near = very.instanceCount;
 		cam.position.set(0, 0, 12); // farther off both lists get shorter: sent whole, three soaked heads cost 1.8 ms more
@@ -924,7 +936,7 @@ describe('the strands', () => {
 		h.mesh.onBeforeShadow(null, null, null, cam);
 		expect(tips()).toBe(0);
 		h.mesh.onAfterShadow();
-		expect(tips()).toBe(1);
+		expect(tips()).toBe(-1); // (under 0: a dry hairline too)
 		expect(h.mesh.geometry.instanceCount).toBeGreaterThan(0);
 		cam.position.set(0, 0, 90); // too far to see it: the coat draws everything itself again
 		cam.updateMatrixWorld(true);
@@ -944,7 +956,7 @@ describe('the strands', () => {
 		const m = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshStandardMaterial());
 		for (const [tier, soft] of [['quest', 0], ['phone', 0], ['pc', 1]]) {
 			const h = growHair(m, m, hairOf({ length: 1, density: 0.5 }), tier, 1);
-			expect(h.mesh.children.length).toBe(soft && 2); // thin hairs, and the ones for soaked hair
+			expect(h.mesh.children.length).toBe(soft && 3); // thin hairs, the ones for soaked hair, a dry hairline's
 			expect(h.mesh.strandUniforms.hsSoft.value).toBe(soft);
 			expect(h.debug().fringe > 0).toBe(!!soft);
 			h.write(hairOf({ length: 1, density: 0.5, color: '#102030' }));
@@ -1422,6 +1434,25 @@ describe('the curl slider', () => {
 		expect(went / n).toBeGreaterThan(0.1);
 		expect(went / n).toBeLessThan(0.5);
 	});
+	it.each(['bob', 'long'])('a computer hangs the widest locks of dry straight hair in two halves of one way (%s)', (cut) => {
+		const at = growHair(...[head()].flatMap((m) => [m, m]), style(cut, { density: 0.2, curl: 0 }), 'pc', 1).mesh.geometry.attributes;
+		/** @type {Map<number, { middles: Set<number>, n: number }>} */
+		const locks = new Map();
+		const [L, B] = [at.aLock, at.aBlend].map((a) => a.array);
+		for (let i = 0; i < at.aRand.count; i++) {
+			if (B[i * 3 + 2] < 0) continue;
+			const luck = at.aRand.array[i * 4 + 1], l = locks.get(luck) ?? { middles: new Set(), n: 0 };
+			// (a hair in the middle has no way to go)
+			if (Math.hypot(L[i * 4], L[i * 4 + 1], L[i * 4 + 2]) < 1e-6) l.middles.add(i);
+			l.n++, locks.set(luck, l);
+		}
+		const all = [...locks.values()], two = all.filter((l) => l.middles.size === 2).length / all.length, n = all.reduce((sum, l) => sum + l.n, 0);
+		expect(all.every((l) => l.middles.size <= 2)).toBe(true);
+		expect(two).toBeGreaterThan(0.4);
+		expect(two).toBeLessThan(0.55);
+		expect(n / all.length).toBeGreaterThan(130); // as many whole locks as ever, each with one luck: one wave
+	});
+
 });
 
 describe('the head as the shaders know it', () => {
@@ -1606,4 +1637,18 @@ describe('the hair beside a face, whose shade lies on the skin (hangsBeside)', (
 		expect([one, other].sort((a, b) => a[0] - b[0])).toEqual([first(0), first(12)]);
 	});
 	it('says nothing where no hair reaches that far down', () => expect(hangsBeside([0.5, 3, 0.5, 0.5, 2.9, 0.5], 2, { x: 0, y: 3, z: 0 }, { x: 0, y: 0, z: 1 }, { x: 0, y: -0.5, z: 0 })).toEqual([[], []]));
+});
+
+describe('the soft hairs of a dry hairline', () => {
+	// four hairs: at the hairline, there but one of the wide lowest ones, there but loose, inside the hair
+	const a = { aRand: { array: [0.5, 0, 0, 0.5, 0.5, 0, 0, 0.1, 0.97, 0, 0, 0.5, 0.5, 0, 0, 0.5] }, aBlend: { array: [0, 0, 0.4, 0, 0, 0.4, 0, 0, 0.4, 0, 0, 1] } };
+	it('are where the hairs come up, without the wide lowest further in and the loose ones', () => {
+		expect(fringeOf(a, 4, 0, 24, false, false, 1).roots).toEqual([0, 0, 2, 1, 0, 2]); // (at the very edge none is wide and low: left out, they were rows of dots)
+		const inner = { ...a, aBlend: { array: Float32Array.from(a.aBlend.array, (x, i) => (i === 5 ? 0.7 : x)) } };
+		expect(fringeOf(inner, 4, 0, 24, false, false, 1).roots).toEqual([0, 0, 2]);
+	});
+	it('a crop, spikes and curls have none', () => {
+		expect(fringeOf(a, 4, 0, 24, false, false, 2).roots).toEqual([]);
+		expect(fringeOf(a, 4, 0, 24, true, true, 0).roots).toEqual([]);
+	});
 });

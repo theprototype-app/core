@@ -81,7 +81,8 @@ import { toggleFlyMode } from './flyMode'; // 81 X5
  *   fixedReason?: string,
  *   external?: boolean,
  *   scope?: string,
- *   alsoScopes?: string[]
+ *   alsoScopes?: string[],
+ *   noRepeat?: boolean
  * }} Shortcut
  */
 
@@ -873,6 +874,8 @@ export const shortcuts = [
 		group: 'View',
 		scope: 'viewport',
 		label: 'Cinematic view on / off (bounced light and reflections)',
+		// a held key repeats: the repeats would stop the start the press made, or switch the view off again
+		noRepeat: true,
 		action: () => {
 			void import('./cinematic/cinematicState.js').then(async (m) => {
 				if (await m.probeCinematic()) void m.toggleCinematic();
@@ -1594,6 +1597,7 @@ function handleKeydown(event) {
 	// every press in the app.
 
 	event.preventDefault();
+	if (event.repeat && shortcut.noRepeat) return;
 	shortcut.action();
 }
 

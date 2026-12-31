@@ -12,6 +12,13 @@
 
 const HELPER_ID = '\0vite/preload-helper.js';
 const ANCHOR = /baseModule\(\)\.catch\(handlePreloadError\)/;
+/** the same for a STYLESHEET that failed to load: vite throws before the import even starts, so the retry above never sees
+ * it. The helper is run once more for the same chunk (it asks again only for the failed file); the 4th argument marks
+ * that second run, so there is one retry and no loop. */
+const CSS_ANCHOR = /for \(const item of res \|\| \[\]\) \{\s*if \(item\.status !== "rejected"\) continue;\s*handlePreloadError\(item\.reason\);/;
+const CSS_RETRY =
+	'const lost = arguments[3] ? null : (res || []).find((item) => item.status === "rejected");\n' +
+	'if (lost && typeof globalThis.__tpImportRetry === "function") return globalThis.__tpImportRetry(() => preload(baseModule, deps, importerUrl, true), lost.reason);\n';
 const REPLACEMENT =
 	'baseModule().catch((err) => (typeof globalThis.__tpImportRetry === "function" ? globalThis.__tpImportRetry(baseModule, err) : Promise.reject(err))).catch(handlePreloadError)';
 
@@ -22,8 +29,8 @@ const REPLACEMENT =
  */
 function addImportRetry(code, id) {
 	if (id !== HELPER_ID) return null;
-	if (!ANCHOR.test(code)) return { code, matched: false };
-	return { code: code.replace(ANCHOR, REPLACEMENT), matched: true };
+	if (!ANCHOR.test(code) || !CSS_ANCHOR.test(code)) return { code, matched: false };
+	return { code: code.replace(ANCHOR, REPLACEMENT).replace(CSS_ANCHOR, (loop) => CSS_RETRY + loop), matched: true };
 }
 
-module.exports = { addImportRetry, HELPER_ID, ANCHOR };
+module.exports = { addImportRetry, HELPER_ID, ANCHOR, CSS_ANCHOR };

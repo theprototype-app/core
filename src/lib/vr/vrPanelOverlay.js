@@ -51,6 +51,7 @@ function visit(node) {
 function mark(m) {
 	if (!m || m.transparent) return;
 	m.transparent = true;
+	m.forceSinglePass = true; // still solid, so once is enough: two-sided see-through is drawn back then front otherwise
 	m.needsUpdate = true;
 }
 

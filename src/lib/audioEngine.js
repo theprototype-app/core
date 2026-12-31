@@ -59,7 +59,7 @@ function buildBuses() {
 	const ctx = /** @type {AudioContext} */ (context);
 	if (masterGain) return;
 	masterGain = ctx.createGain();
-	masterGain.gain.value = duckLevel; // 92 (GC2): a pause menu open when the context is built
+	masterGain.gain.value = duckLevel * holdLevel; // 92 (GC2): a pause menu open when the context is built; the loading screen's quiet
 	// A limiter matters more than it looks: the moment several instruments run at
 	// once an un-limited master clips, and clipping sounds like the instruments
 	// are broken rather than like the mix is too hot.
@@ -125,10 +125,18 @@ export function setMenuDuck(level) {
 	duckLevel = Math.min(1, Math.max(0, Number.isFinite(Number(level)) ? Number(level) : 1));
 	if (!masterGain || !context) return;
 	try {
-		masterGain.gain.setTargetAtTime(duckLevel, context.currentTime, 0.06);
+		masterGain.gain.setTargetAtTime(duckLevel * holdLevel, context.currentTime, 0.06);
 	} catch {
-		masterGain.gain.value = duckLevel;
+		masterGain.gain.value = duckLevel * holdLevel;
 	}
+}
+/** The play page's loading screen: every sound stays quiet until the start. Its own factor beside the
+ * menu's duck (a pause menu opened and closed under the screen must not lift it). */
+let holdLevel = 1;
+/** @param {boolean} quiet */
+export function setLoadQuiet(quiet) {
+	holdLevel = quiet ? 0 : 1;
+	setMenuDuck(duckLevel);
 }
 /** the duck in force (1 = none) */
 export function menuDuckLevel() {

@@ -1,0 +1,1 @@
+- **The Cinematic view keeps its quality on a screen that saves energy by drawing 30 pictures a second.** It used to step down again and again there, though the graphics chip had time left.

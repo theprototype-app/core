@@ -152,6 +152,8 @@ const SHADOW_SHARE = 0.25;
 const DEEP = 0.85; // (deeper, a dark strip came out at the temple when wind lifts the hair)
 /** hair beside a face that leans this much shades the skin less, and this much not at all: 0 = it hangs straight down the head, 1 = across (calm hair 0.02 to 0.05, in the wind 0.11 to 0.75) */
 const LIFTED = [0.06, 0.1];
+/** and leaning this much it is blown about: the colour inside is seen on what flew past the neck (hairMapShader.js) */
+const BLOWN = [0.14, 0.34];
 /** a step longer than this (m) is a move, not a motion */
 const JUMP = 1.5;
 /** and a turn wider than this in one picture is a snap turn: the cosine of 40 degrees */
@@ -180,6 +182,9 @@ function blowsOn(h) {
 }
 /** what makes the strands themselves; the rest is only numbers for the shader and the simulation */
 const SHAPE = /** @type {const} */ (['density', 'cover', 'comb']);
+
+/** soaked long hair hangs in about two thirds of so many clumps, all round the head (clumpLeaders makes them uneven) */
+const CLUMPS = 18;
 
 /** a guide further from a hair's root than this, in head heights, is not its guide */
 const FAR = 0.11;
@@ -682,6 +687,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hsCut: { value: new THREE.Vector4(0, 1, crowd, 0) },
 		hsSkin: { value: new THREE.Color() },
 		hsWet: { value: 0 },
+		hsFalls: { value: 0 }, // 1 = long hair on a computer (hairShader.js)
+		hsClump: { value: 0 }, // how far soaked long hair hangs in its few heavy clumps (a computer)
 		hsSplit: { value: 0 }, // the same, on a bob alone: it opens into clumps from half way down (clumpLeaders)
 		hsMore: { value: new THREE.Vector2(1e6, 1) }, // long hair on a phone: how many hairs it has dry, and how much of the others is there
 		hsPiece: { value: new THREE.Vector2(bends.length - 1, apartBy) },
@@ -726,7 +733,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hsGrey: { value: 0 },
 		// colours by hand (hairMapShader.js): the same for the scalp, which is told them (shade)
 		hsMap: { value: NO_MAP },
-		hsMapAt: { value: new THREE.Vector3(0, 0, 1), has: !!hair.map },
+		hsMapAt: { value: new THREE.Vector4(0, 0, 1, 0), has: !!hair.map },
 		hsMapOf: { value: new THREE.Matrix4() }
 	};
 	const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.5 });
@@ -820,7 +827,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			const dry1 = light(q1);
 			on.hrMapAt.value.z = dry1 > 1e-4 ? light(inWater(q1, u.hsWet.value, isShort(), q1)) / dry1 : 1;
 			u.hsMap.value = on.hrMap.value;
-			u.hsMapAt.value.copy(on.hrMapAt.value);
+			const { x, y, z } = on.hrMapAt.value;
+			u.hsMapAt.value.set(x, u.hsLockWide.value / Math.max(1e-6, y * on.hrSpan.value.y), z, u.hsMapAt.value.w); // half a lock, seen from the middle of the head
 			u.hsMapAt.has = !!on.hrMapAt.has;
 			waysOf(on, on.hrMapAt.value.y, handsOf);
 			onHead();
@@ -831,17 +839,17 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		}
 		if (on?.hrHangs) {
 			// (only while it hangs down: wind lifts it, and the shade left behind was a stain on the cheek)
-			const on1 = nearShade > 0 && !cinema, tall1 = u.hsBelow.value;
+			const on1 = nearShade > 0 && !cinema, layers = u.hsMapAt.value.x > 1.5, tall1 = u.hsBelow.value;
 			/** @param {number} o a place in the guides @param {any} out where it was combed to, in the world */
 			const combedTo = (o, out) => out.fromArray(guides.rest, o).applyMatrix4(m4.fromArray(to, Math.floor(o / 3 / POINTS) * 16));
-			if (on1 && !beside) {
+			if ((on1 || layers) && !beside) {
 				const at = new Float32Array(guides.rest.length);
 				for (let o = 0; o < at.length; o += 3) combedTo(o, v3).toArray(at, o);
 				beside = hangsBeside(at, POINTS, q3.copy(topOf).applyMatrix4(m4.fromArray(to)), u.hsFace.value, tall1);
 			}
 			const moved = (beside ?? [[], []]).map((its) => {
 				let sum = 0;
-				for (const o of on1 ? its : []) {
+				for (const o of on1 || layers ? its : []) {
 					// from there to its tip: 0 = straight down the head, 1 = across
 					q3.fromArray(shownAt, (Math.floor(o / 3 / POINTS) * POINTS + POINTS - 1) * 3).sub(v3.fromArray(shownAt, o));
 					const along = (q3.x * tall1.x + q3.y * tall1.y + q3.z * tall1.z) / Math.max(q3.length() * Math.hypot(tall1.x, tall1.y, tall1.z), 1e-9);
@@ -849,6 +857,12 @@ export function growHair(mesh, holder, hair, tier, heads) {
 				}
 				return sum;
 			});
+			if (layers) {
+				// (only by wind: a head that turns fast swings its hair too, and a front lock went from one colour to the other. It comes and goes, wind may stop at once)
+				const at = performance.now(), w = u.hsMapAt.value.w;
+				u.hsMapAt.value.w = w + ((hasWind() ? smooth(BLOWN[0], BLOWN[1], Math.max(...moved)) : 0) - w) * (1 - Math.exp(-Math.min(1000, at - blownAt) / 300));
+				blownAt = at;
+			}
 			const [a, b] = moved.map((x) => nearShade * (1 - smooth(LIFTED[0], LIFTED[1], x)));
 			on.hrHangs.value.set(on1 ? a : 0, on1 ? b : 0, hair.curl > 0.5 ? 0.61 : 0.74); // (from further in front it was a stain on the cheek)
 		}
@@ -1162,6 +1176,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	let isNear = false;
 	/** and how far the skin behind what hangs beside its face is in the shade of it, 0 to 1 */
 	let nearShade = 0;
+	/** when `hsMapAt.w` was last told, in ms */
+	let blownAt = 0;
 	/** the places of its guides that hang furthest in front, on either side of the face @type {[number[], number[]] | null} */
 	let beside = null;
 	/** @param {any} at @param {number[]} which */
@@ -1499,7 +1515,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			v3.fromArray(guides.points, (i * POINTS + POINTS - 1) * 3).applyMatrix4(m4).sub(mid);
 			ends.push(v3.x, v3.z);
 		}
-		hung = clumpLeaders(ends, count);
+		hung = clumpLeaders(ends, count, cutOf(now) === 'long' ? CLUMPS : undefined);
 	}
 
 	const snipped = (/** @type {number} */ by) => 1 + (by - 1) * (1 - curledAt(now));
@@ -1776,14 +1792,17 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			}
 		}
 		if (wetRows) geometry.setIndex(seen > 0.5 ? (small && smallRows ? smallRows : wetRows) : dryRows);
-		const lead = now.soaked > 0 && hung && cutOf(now) === 'bob' ? hung : joined;
+		const clumped = tier === 'pc' && cutOf(now) === 'long';
+		const lead = now.soaked > 0 && hung && (clumped || cutOf(now) === 'bob') ? hung : joined;
 		const gloss = GLOSS[goesOver ? straightCutOf(now) : cutOf(now)] ?? [1, 0.35, 0], ropes = goesOver ? smooth(0.1, 0.3, now.curl) : 0;
 		// the same with any curl: with a shine of their own wet curls were lighter and as busy as dry ones. From a curl of 0.1 on each lock has one broad shine, not thin glints
 		[u.hsGlint.value, u.hsBand.value, u.hsDamp.value] = [gloss[0] * (1 - ropes), gloss[1] + (0.8 - gloss[1]) * ropes, gloss[2]];
 		u.hsSoaked.value = seen * soaks * asCurled(now, (cut) => soakedMost(now.soaked, cut));
 		if (lead !== told) for (let i = 0; i < count; i++) rows[(i * W + R) * 4 + 3] = lead[i];
 		told = lead;
-		u.hsSplit.value = lead === hung ? u.hsSoaked.value : 0;
+		u.hsFalls.value = clumped ? 1 : 0;
+		u.hsClump.value = lead === hung && clumped ? seen * smooth(0, 0.5, now.soaked) * (1 - smooth(0.3, 0.5, now.curl)) : 0;
+		u.hsSplit.value = lead === hung ? (clumped ? u.hsClump.value : u.hsSoaked.value) : 0;
 		u.hsThread.value = ['bob', 'curly', 'long', 'swept'].includes(cutOf(now)) ? asCurled(now, (cut) => +(cut !== 'bob')) : cutOf(now) === 'crop' ? 3 : 2; // on a bob the thread drew pale blobs at the temple. Without it a wet curl's thin hairs broke into dots
 		u.hsUneven.value = Math.max(0.5 * smooth(0.75, 1, now.curl), 0.45 * seen * smooth(0.4, 0.85, now.curl)); // wet, locks stand apart: two in step drew a diamond beside a face
 		const tall = height * scale;
@@ -2243,7 +2262,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		/** @type {any} */ (strands).strandsShown = shown;
 		u.hsMark.value = finePicture.marks && shown && tier === 'pc' ? 0.5 : 1;
 		if (u.hsMark.value < 1) finePicture.hair = true;
-		if (crop) fringe?.keepMark(u.hsMark.value < 1);
+		fringe?.keepMark(u.hsMark.value < 1);
 		geometry.instanceCount = shown && !(renderer.isWebGPURenderer && linesFirst()) && (curlsHere < 1 || renderer.isWebGPURenderer) ? drawn : 0;
 		// its lines draw it (cinematic/hairLines.js), or come in over it: the last ones in the list leave first, each part of it is spread over the head
 		u.hsLeaving.value = renderer.isWebGPURenderer && /** @type {any} */ (strands).drawnAsLines ? (/** @type {any} */ (strands).ribbonsLeft ?? 0) : 1; // and each gets narrower

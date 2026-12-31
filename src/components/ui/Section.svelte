@@ -41,13 +41,20 @@
 	 * section then shows a small (i) link at the end of its header that opens that docs section in a new tab.
 	 * Absent (every other section): the header is unchanged.
 	 *
+	 * tab-stops: a CLOSED section is ONE Tab stop, its header. The (i) link and the ⋯ button stay clickable but join
+	 * the Tab order only while the section is open, right behind the header.
+	 *
+	 * `inside` = labels of sections drawn INSIDE this one (possibly late, a lazy chunk): a deep link to one of them opens
+	 * this section first and leaves the request for the inner one to take.
+	 *
 	 * 105-slots: `menu` = a function returning the section's own ⋯ menu items (the shared ContextMenu shape) — a panel
 	 * section then shows a ⋯ button at the end of its header. Absent (every other section): the header is unchanged.
-	 * @type {{label?: string, aliases?: string[], collapsible?: boolean, open?: boolean, closed?: boolean, variant?: 'legacy'|'card'|'panel', badge?: string, note?: string, children?: any, clip?: any, menu?: (() => any[]) | null, help?: string}}
+	 * @type {{label?: string, aliases?: string[], collapsible?: boolean, open?: boolean, closed?: boolean, variant?: 'legacy'|'card'|'panel', badge?: string, note?: string, children?: any, clip?: any, inside?: string[], menu?: (() => any[]) | null, help?: string}}
 	 */
 	let {
 		label = '',
 		aliases = [],
+		inside = [],
 		collapsible = true,
 		open = $bindable(true),
 		closed = false,
@@ -148,11 +155,17 @@
 		const request = $inspectorScrollTo;
 		// a request is either "Grid" or "Camera:Saved views" (section:sub-anchor)
 		const [wanted, anchor] = String(request ?? '').split(':');
-		if (isCard || !request || (wanted !== label && !aliases.includes(wanted))) return;
+		const inner = inside.includes(wanted);
+		if (isCard || !request || (wanted !== label && !inner && !aliases.includes(wanted))) return;
 		collapsed = false;
 		try {
 			LS?.setItem('inspector:sec:' + label, 'open');
 		} catch {}
+		if (inner) {
+			// the inner section takes the request when it mounts; one that never does must not answer it much later
+			setTimeout(() => inspectorScrollTo.update((r) => (r === request ? null : r)), 2000);
+			return;
+		}
 		const node = root;
 		// 16-Q6: measure → scroll → re-measure → correct. The old single-shot version
 		// could fire before the just-expanded content had laid out, and a `smooth`
@@ -222,12 +235,12 @@
 					{#if badge}<Badge tone="scope" text={badge} />{/if}
 				</button>
 				{#if helpHref}
-					<a class="sec-menu-btn sec-help-btn" data-section-help={label} href={helpHref} target="_blank" rel="noopener" aria-label="{label} help" title="Open the {label} help in a new tab">
+					<a class="sec-menu-btn sec-help-btn" data-section-help={label} tabindex={showContent ? undefined : -1} href={helpHref} target="_blank" rel="noopener" aria-label="{label} help" title="Open the {label} help in a new tab">
 						<Icon name="info" size={16} aria-hidden="true" />
 					</a>
 				{/if}
 				{#if menu}
-					<button type="button" class="sec-menu-btn" data-section-menu={label} aria-haspopup="menu" aria-label="{label} options" title="{label} options" onclick={openSectionMenu}>
+					<button type="button" class="sec-menu-btn" data-section-menu={label} tabindex={showContent ? undefined : -1} aria-haspopup="menu" aria-label="{label} options" title="{label} options" onclick={openSectionMenu}>
 						<Icon name="ellipsis" size={16} aria-hidden="true" />
 					</button>
 				{/if}

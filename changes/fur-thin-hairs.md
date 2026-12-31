@@ -1,0 +1,1 @@
+- **Fixed:** thin hairs of a fur coat no longer stand out like straw. From a few steps away one drawn hair stands for many, and it now differs from the coat under it only by that much, so a fox's back is calmer and flickers less while you move. In the Cinematic view its pale hairs are no longer broken into dots.

@@ -7,7 +7,7 @@ import { objectsGroup } from '../../stores/sceneStore';
 import { refProblem } from '../ai/objectRefScene.js';
 import { takeScreenshot, shotAnswer, shotSheet, subjectBox } from './screenshot.js';
 import { boundsOf, mm } from './screenshotCore.js';
-import { planSheet, sheetGrid, stripColumns, fitBox, headingOf, dirOf, shuffled, changedShare, stripNotes, SHEET_FOV, SHEET_MAX_CHARS, SHEET_PATIENCE_MS } from './sheetCore.js';
+import { planSheet, sheetGrid, stripColumns, fitBox, headingOf, dirOf, shuffled, changedShare, stripNotes, flatWarning, SHEET_FOV, SHEET_MAX_CHARS, SHEET_PATIENCE_MS } from './sheetCore.js';
 
 /** one at a time in a tab: each is many renders on a screen somebody is looking at */
 let drawing = false;
@@ -85,13 +85,15 @@ export async function takeSheet(opts, stop = () => null) {
 	}
 }
 
-/** one cell @param {any} opts @param {any} shared @param {boolean} first an agent's marker follows the first one only @returns {Promise<HTMLCanvasElement | null>} */
-async function cell(opts, shared, first) {
+/** one cell @param {any} opts @param {any} shared @param {boolean} first an agent's marker follows the first one only
+ * @param {(seen: string) => void} [onFlat] told when it is one colour with something in the frame @returns {Promise<HTMLCanvasElement | null>} */
+async function cell(opts, shared, first, onFlat) {
 	const why = shared.stop();
 	if (why) throw new Error(why);
-	/** @type {{fov: number, shared: any, canvas?: HTMLCanvasElement}} */
+	/** @type {{fov: number, shared: any, canvas?: HTMLCanvasElement, flat?: string | null}} */
 	const into = { fov: SHEET_FOV, shared };
 	await takeScreenshot({ ...opts, look: undefined, strip: undefined, quiet: !first }, { cell: into });
+	if (into.flat) onFlat?.(into.flat);
 	return into.canvas ?? null;
 }
 
@@ -130,6 +132,8 @@ async function look(opts, plan, group, shared) {
 	/** @type {any} */
 	let hold = null;
 	let i = 0;
+	/** @type {{label: string, seen: string}[]} */
+	const flat = [];
 	for (const [b, uuids] of blocks.entries()) {
 		const box = plan.hold ?? boxFor(group, uuids);
 		hold ??= box;
@@ -138,19 +142,22 @@ async function look(opts, plan, group, shared) {
 			for (const view of plan.views) {
 				if (performance.now() > until) throw new Error('this page draws too slowly for a look of ' + grid.at.length + ' pictures: fewer views, or grey: false');
 				const only = uuids.length ? (plan.blind || opts.only === undefined || opts.only === true ? uuids : opts.only) : undefined;
-				const picture = await cell({ ...opts, uuid: undefined, uuids, only, shading, size: Math.max(grid.w, grid.h), aspect: grid.w / grid.h, zoom: undefined, camera: cameraAt(box, view, heading, plan.aspect, opts) }, shared, i === 0 && !plan.blind);
+				const words = (plan.blind ? String.fromCharCode(65 + b) + ' ' : '') + view.name + (shading === 'grey' ? ', grey' : '');
+				const picture = await cell({ ...opts, uuid: undefined, uuids, only, shading, size: Math.max(grid.w, grid.h), aspect: grid.w / grid.h, zoom: undefined, camera: cameraAt(box, view, heading, plan.aspect, opts) }, shared, i === 0 && !plan.blind, (seen) => flat.push({ label: words, seen }));
 				if (!picture) return null;
 				const [x, y] = grid.at[i++];
 				ctx.drawImage(picture, x, y, grid.w, grid.h);
-				label(ctx, x, y, grid.h, (plan.blind ? String.fromCharCode(65 + b) + ' ' : '') + view.name + (shading === 'grey' ? ', grey' : ''));
+				label(ctx, x, y, grid.h, words);
 				await wait(0); // the person's own frame goes between two of these
 			}
 	}
 	const [url] = encode([sheet]);
 	if (!url) throw new Error('the sheet is too heavy to send: ask for a smaller size');
+	const warning = flatWarning(flat, grid.at.length, plan.blind);
+	const warned = warning ? { warning } : {};
 	const facts = { views: plan.views.map((/** @type {any} */ v) => v.name), rows: plan.shadings, width: grid.width, height: grid.height };
 	if (!plan.blind) {
-		shotSheet({ look: { ...facts, of: plan.uuids.length ? plan.uuids.map((/** @type {string} */ u) => String(group.getObjectByProperty('uuid', u)?.name ?? '')) : 'the scene', hold } });
+		shotSheet({ look: { ...facts, of: plan.uuids.length ? plan.uuids.map((/** @type {string} */ u) => String(group.getObjectByProperty('uuid', u)?.name ?? '')) : 'the scene', hold, ...warned } });
 		return url;
 	}
 	const code = Array.from({ length: 6 }, () => 'abcdefghjkmnpqrstuvwxyz23456789'[Math.floor(random() * 31)]).join('');
@@ -159,7 +166,7 @@ async function look(opts, plan, group, shared) {
 		blocks.map(([uuid], n) => ({ label: String.fromCharCode(65 + n), uuid, name: String(group.getObjectByProperty('uuid', uuid)?.name ?? '') }))
 	);
 	for (const old of blinds.keys()) if (blinds.size > BLINDS) blinds.delete(old);
-	shotSheet({ look: { ...facts, blind: blocks.map((_, n) => String.fromCharCode(65 + n)), code, next: 'judge first, then screenshot {look: {reveal: "' + code + '"}} says which is which' } });
+	shotSheet({ look: { ...facts, blind: blocks.map((_, n) => String.fromCharCode(65 + n)), code, next: 'judge first, then screenshot {look: {reveal: "' + code + '"}} says which is which', ...warned } });
 	return url;
 }
 
@@ -186,8 +193,11 @@ async function strip(opts, plan, group, shared) {
 	const times = [];
 	/** @type {number[]} */
 	const changed = [];
+	/** @type {{label: string, seen: string}[]} */
+	const flat = [];
 	/** @type {Uint8ClampedArray | null} */
 	let before = null;
+	const say = (/** @type {number} */ i) => times[i].toFixed(2) + ' s';
 	// one picture first, thrown away: what it compiles would make the first step longer than the others
 	if (!(await cell({ ...ask }, shared, true))) return null;
 	const start = performance.now();
@@ -196,7 +206,7 @@ async function strip(opts, plan, group, shared) {
 		await wait(Math.max(0, start + (i * plan.seconds * 1000) / (plan.frames - 1) - performance.now()));
 		if (performance.now() > until) break;
 		times.push(Math.round(performance.now() - start) / 1000);
-		const picture = await cell({ ...ask }, shared, false);
+		const picture = await cell({ ...ask }, shared, false, (seen) => flat.push({ label: say(i), seen }));
 		if (!picture) return null;
 		small.drawImage(picture, 0, 0, 96, 72);
 		const now = small.getImageData(0, 0, 96, 72).data;
@@ -204,7 +214,6 @@ async function strip(opts, plan, group, shared) {
 		before = now;
 		pictures.push(picture);
 	}
-	const say = (/** @type {number} */ i) => times[i].toFixed(2) + ' s';
 	/** @type {string[]} */
 	let urls;
 	if (plan.list) {
@@ -221,6 +230,7 @@ async function strip(opts, plan, group, shared) {
 	}
 	if (!urls.length) throw new Error('the strip is too heavy to send: fewer frames, or a smaller size');
 	const notes = stripNotes(changed, times, plan);
-	shotSheet({ strip: { times, changed, ...(camera ? { camera, fov: SHEET_FOV } : {}), ...(notes.length ? { note: notes.join('; ') } : {}) } }, plan.list ? urls : null);
+	const warning = flatWarning(flat, pictures.length);
+	shotSheet({ strip: { times, changed, ...(camera ? { camera, fov: SHEET_FOV } : {}), ...(notes.length ? { note: notes.join('; ') } : {}), ...(warning ? { warning } : {}) } }, plan.list ? urls : null);
 	return urls[0];
 }

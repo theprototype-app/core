@@ -38,6 +38,7 @@ import { busyReason, busyCamera, inVR } from './showTool.js';
 import { createRateLimit } from './filesCore.js';
 import { holdNodeTravel } from '../travelHold.js';
 import { isHeadsetUA } from '../hdri/hdriCore.js';
+import { screenShape } from '../screenShape.js';
 import { PLAY_KIND, PRESS_KIND, CHECK_KIND, PLAY_PER_MINUTE, PRESS_PER_MINUTE, SETTLE_MS, findElement, pressPlan, pressTarget, playDo, sameView, firedSince, gameFacts, hudFacts, checkPlan, standAt, stateDiff, CHECK_PER_MINUTE } from './playToolCore.js';
 
 const playPace = createRateLimit(PLAY_PER_MINUTE);
@@ -173,6 +174,7 @@ async function playStatus() {
 	const { playingHere } = await import('../playHere.js');
 	return {
 		playing: playing(),
+		screen: screenShape(), // 2.11: the person's own screen shape, never its size
 		// 107b-int-2 (claude:9 ruling Q7): a Play the person started by hand says so; stop it only when they ask
 		...(playing() ? { here: get(playingHere), startedBy: started ? started.by : 'person' } : {}),
 		note: playing()
@@ -588,6 +590,7 @@ async function runCheck(plan, places, by, owner) {
 			seconds: Math.round((Date.now() - startedAt) / 100) / 10,
 			...(endedEarly ? { endedEarly: joined ? 'someone joined the session' : 'the person ended Play' } : {}),
 			...(stops.length ? { stops } : {}),
+			screen: screenShape(),
 			fired: fired.slice(0, 60),
 			...(fired.length > 60 ? { moreFired: fired.length - 60 } : {}),
 			game: { before: gameFacts(gameBefore), after: gameAfter },

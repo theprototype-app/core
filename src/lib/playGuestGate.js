@@ -60,6 +60,10 @@ export const KIT_VERDICTS = /** @type {Record<string, 'touch' | 'deny'>} */ ({
 	'race.start': 'deny',
 	'race.enter': 'deny',
 	'race.gate': 'deny',
+	'chase.start': 'deny',
+	'chase.stop': 'deny',
+	'chase.run': 'deny',
+	'chase.back': 'deny', // the authority gives a guest room by itself (chaseHost)
 	// the game's own rules
 	'rules.setReach': 'deny',
 	'rules.setJump': 'deny',
@@ -93,6 +97,7 @@ export const NODE_VERDICTS = /** @type {Record<string, 'enter' | 'exit' | 'deny'
 	onexit: 'exit',
 	// everything else is "run a flow by id": no fact in this peer's world can vouch for it
 	ongamestate: 'deny',
+	onscreenshape: 'deny', // 2.11: a reading of the sender's own screen, never sent
 	onplaystart: 'deny',
 	onarea: 'deny', // gaps-logic-nodes: a distance reading on the sender's own device, not a contact this peer saw
 	onpageevent: 'deny', // 102b-embed: only this tab's own page fires it, never a peer

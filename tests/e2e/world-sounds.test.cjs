@@ -80,20 +80,27 @@ h.run(async () => {
 		['Crate one', [1, 2.5, -16], [0.5, 0.5, 0.5], { physics: { mode: 'dynamic', mass: 2, restitution: 0.3 } }],
 		['Crate two', [1, 2.5, 0], [0.5, 0.5, 0.5], { physics: { mode: 'dynamic', mass: 2, restitution: 0.3 } }]
 	]);
+	// off to the side: a floor nothing collides with, its top 1.5 cm UNDER the built-in ground, so the ground is all a crate meets there
+	const [, crateS] = await make(A, [
+		['Sunk floor', [6, -0.115, 0], [2, 0.2, 2], { physics: { mode: 'static', collidesWith: [] }, surface: { type: 'sand' } }],
+		['Crate three', [6, 2.5, 0], [0.5, 0.5, 0.5], { physics: { mode: 'dynamic', mass: 2, restitution: 0.3 } }]
+	]);
 	await h.eventually(() => tp(B, (u) => u.every((x) => window.__ws.find(x)?.userData.surface?.type), floors), (v) => v, 'setup: B has the floors with their surfaces', 20000);
 	// the node: On Impact owned by crate one, On Step for any player, both in the scene graph
-	await tp(A, (u) => {
+	await tp(A, ([u, u2]) => {
 		const { S } = window.__ws;
 		S.flowNodes.set([
+			{ id: 'imp2', type: 'onimpact', v: 2, position: { x: 0, y: 400 }, data: { type: 'onimpact', label: 'On Impact', pulse: 0.3, minStrength: 1, direction: 'any' } },
+			{ id: 'sel2', type: 'objectselector', v: 2, position: { x: 200, y: 400 }, data: { type: 'objectselector', selected: u2, pick: 'object' } },
 			{ id: 'imp', type: 'onimpact', v: 2, position: { x: 0, y: 0 }, data: { type: 'onimpact', label: 'On Impact', pulse: 0.3, minStrength: 1, direction: 'any' } },
 			{ id: 'sel', type: 'objectselector', v: 2, position: { x: 200, y: 0 }, data: { type: 'objectselector', selected: u, pick: 'object' } },
 			{ id: 'stp', type: 'onstep', position: { x: 0, y: 200 }, data: { type: 'onstep', label: 'On Step', pulse: 0.2, who: 'player' } }
 		]);
-		S.flowEdges.set([{ id: 'e1', source: 'imp', target: 'sel' }]);
+		S.flowEdges.set([{ id: 'e1', source: 'imp', target: 'sel' }, { id: 'e2', source: 'imp2', target: 'sel2' }]);
 		const peer = window.__ws.read(S.peers);
 		for (const node of window.__ws.read(S.flowNodes)) peer.send({ type: 'nodecreate', node });
-		peer.send({ type: 'edgecreate', edge: { id: 'e1', source: 'imp', target: 'sel' } });
-	}, crateM);
+		for (const edge of window.__ws.read(S.flowEdges)) peer.send({ type: 'edgecreate', edge });
+	}, [crateM, crateS]);
 
 	// ---- 3 (the first run loads the runtime; its sounds are read from the second on)
 	await tp(A, () => window.__ws.S.physics.toggleSimulation());
@@ -127,9 +134,13 @@ h.run(async () => {
 	h.check(Math.abs(sa - sb) < 0.2, `3.3 about as hard on both (${sa?.toFixed(2)} and ${sb?.toFixed(2)})`);
 	h.check(Math.max(...ha.filter((x) => x.surface === 'metal').map((x) => x.strength)) === sa, '3.4 the first hit is the loudest');
 
+	h.check(!!first(ha, 'sand') && !!first(hb, 'sand') && !ha.some((x) => x.surface === 'stone'), `3.5 a floor level with the ground (within 2 cm) is what a crate sounds of (A ${ha.map((x) => x.surface).join(' ')}; B ${hb.map((x) => x.surface).join(' ')})`);
+
 	// ---- 6a
 	const imp = await Promise.all([A, B].map((p) => tp(p, () => ['strength', 'surface'].map((k) => window.__ws.S.flowRuntime.nodeValueOf('imp', k)))));
 	h.check(imp[0][0] > 1 && imp[0][1] === 'metal' && JSON.stringify(imp[0]) === JSON.stringify(imp[1]), `6.1 On Impact: strength and surface, the same on both (${JSON.stringify(imp)})`);
+	const sunk = await tp(A, () => window.__ws.S.flowRuntime.nodeValueOf('imp2', 'surface'));
+	h.check(sunk === 'sand', `6.1b and it names that floor, not the ground (${sunk})`);
 	await tp(A, () => window.__ws.S.physics.stopSimulation());
 
 	// ---- 4
@@ -150,7 +161,30 @@ h.run(async () => {
 		S.isLocked.set(true);
 	});
 	await A.page.waitForTimeout(1500);
+	// when the walker's first step past the last floor (z = -22) fell: this player's own steps are played "right here", so what
+	// was heard has no place in it
+	await tp(A, () => {
+		const m = window.__ws.now();
+		const node = m.listeners.step;
+		m.listeners.step = (s) => {
+			if (s.who === 'player' && s.at[2] <= -22) window.__ws.off ??= performance.now();
+			node?.(s);
+		};
+	});
 	const t5 = await clock(A);
+	// a step of one's own is heard with no place, so note where the walker is at every frame (the page's own clock, as the sounds)
+	await tp(A, () => {
+		let cam;
+		window.__ws.S.playerCam.subscribe((x) => (cam = x))();
+		const path = (window.__wsPath = []);
+		const p = new window.__ws.S.THREE.Vector3();
+		const note = () => {
+			if (window.__wsPath !== path) return;
+			path.push([performance.now(), cam.getWorldPosition(p).z]);
+			requestAnimationFrame(note);
+		};
+		note();
+	});
 	await A.page.keyboard.down('KeyW');
 	const end = await h.eventually(
 		() => tp(A, () => {
@@ -164,10 +198,23 @@ h.run(async () => {
 	);
 	await A.page.keyboard.up('KeyW');
 	void end;
-	const steps = (await tp(A, (since) => window.__ws.heard(since), t5)).filter((x) => x.kind !== 'hit');
+	// only while still over the floors: on a slow machine the key comes up late and the next steps are on the bare ground
+	const steps = (await tp(A, (since) => window.__ws.heard(since).filter((x) => x.t < (window.__ws.off ?? Infinity)), t5)).filter((x) => x.kind !== 'hit');
+	const path = await tp(A, () => {
+		const out = window.__wsPath;
+		window.__wsPath = null;
+		return out;
+	});
+	const zAt = (t) => path.reduce((a, b) => (Math.abs(b[0] - t) < Math.abs(a[0] - t) ? b : a))[1];
 	const order = steps.map((x) => x.surface).filter((s, i, l) => s !== l[i - 1]);
 	h.check(['grass', 'gravel', 'wood', 'metal', 'water'].every((s) => order.includes(s)) && !steps.some((x) => x.surface === 'stone'), `5.1 every floor its own steps, the silent one none (${order.join(' ')})`);
-	h.check(steps.length >= 12, `5.2 a step every stride (${steps.length} steps over 22 m)`);
+	// what a walker hears: steps come on from the start to the last floor, never a hole where one should be (a running stride here is
+	// about 1.4 m, a slow frame adds a little, a lost step doubles it) and never two on top of each other; the silent floor does not count
+	const z = [1.5, ...steps.map((x) => zAt(x.t)), -21];
+	const silent = (from, to) => Math.max(0, Math.min(from, -10) - Math.max(to, -14));
+	const holes = z.slice(1).map((to, i) => z[i] - to - silent(z[i], to));
+	const apart = z.slice(2, -1).map((to, i) => z[i + 1] - to);
+	h.check(Math.max(...holes) < 2.5 && Math.min(...apart) > 0.5, `5.2 a step every stride, start to end (${steps.length} steps, longest without one ${Math.max(...holes).toFixed(2)} m, closest two ${Math.min(...apart).toFixed(2)} m)`);
 	const stp = await Promise.all([A, B].map((p) => tp(p, () => [window.__ws.S.flowRuntime.nodeValueOf('stp', 'speed'), window.__ws.S.flowRuntime.nodeValueOf('stp', 'surface')])));
 	h.check(stp[0][0] > 0.3 && !!stp[0][1] && JSON.stringify(stp[0]) === JSON.stringify(stp[1]), `6.2 On Step: speed and surface, the same on both (${JSON.stringify(stp)})`);
 	await tp(A, () => window.__ws.S.isLocked.set(false));

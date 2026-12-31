@@ -77,6 +77,9 @@ import { listImageVersions, forgetImageVersions, isImageVersionKey } from './ima
  * is a number nobody parses at a glance) and every reading here goes through it.
  */
 export { fmtBytes };
+// what a restore says about a draft kept as the earlier copy: it loads with this file, which the autosave already
+// reaches on demand (autosave.js applyRestoreNow)
+export { noteKeptShared } from './restoreKept';
 
 /** Is the breakdown modal open? Lives HERE rather than in appStore so the three entry
  * points (the Explorer chip, its background menu and Settings) and the modal itself

@@ -410,8 +410,8 @@ export function growCoat(surface, o) {
 		for (let k = 0; k < 3; k++) tuft[i * 3 + k] *= pull;
 		if (isDown) root[i * 4 + 3] *= 0.5 + 0.28 * b;
 	}
-	// where the coat is thin the next tuft can be far off, or on another leg: it draws a hair less far than that is long
-	if (parts) for (let i = 0; i < n; i++) {
+	// where a coat by body part or a painted one is thin the next tuft can be far off, or on another leg: it draws a hair less far than that is long
+	if (parts || (o.painted && !up)) for (let i = 0; i < n; i++) {
 		const [a, b] = [i * 3, own[i] * 3];
 		const far = Math.hypot(tuft[a], tuft[a + 1], tuft[a + 2]);
 		const most = normal[a] * normal[b] + normal[a + 1] * normal[b + 1] + normal[a + 2] * normal[b + 2] > 0 ? 0.8 * root[i * 4 + 3] * (o.unit || 1) : 0;

@@ -56,7 +56,7 @@
 		<!-- backdrop -->
 		<T.Mesh position={[0, -0.012, -0.004]}>
 			<T.PlaneGeometry args={[DISC_R * 2 + 0.03, DISC_R * 2 + 0.085]} />
-			<T.MeshBasicMaterial color="#11151c" transparent opacity={0.88} side={THREE.DoubleSide} />
+			<T.MeshBasicMaterial color="#11151c" transparent forceSinglePass opacity={0.88} side={THREE.DoubleSide} />
 		</T.Mesh>
 		<!-- hue/saturation disc -->
 		<T.Mesh name="vrpalette-disc">

@@ -19,7 +19,7 @@ const path = require('path');
 const h = require('./helpers.cjs');
 
 const root = path.resolve(__dirname, '../..');
-const { agentDir, sdk, call, bounded } = require('./lib/agentBridge.cjs');
+const { agentDir, sdk, call, waitJoined, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 
 async function startBridge(args, onChanged) {
@@ -169,6 +169,9 @@ h.run(async () => {
 		const tools = (await B.client.listTools()).tools;
 		const co = tools.find((t) => t.name === 'create_objects');
 		h.check(['groups', 'rig', 'clip', 'onError'].every((k) => co?.inputSchema?.properties?.[k]), 'premise: create_objects lists groups / rig / clip / onError: ' + short(Object.keys(co?.inputSchema?.properties ?? {})));
+
+		// the tools are listed a moment before the agent is let in: an edit in between is refused
+		h.check((await waitJoined(B.client)).joined === true, 'premise: the agent joined');
 
 		// premise: the agent's edits reach both the host and the second peer
 		// the agent links to the second peer AFTER its tools arrive: an edit before that link reaches only the host

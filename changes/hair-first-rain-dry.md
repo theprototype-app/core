@@ -1,0 +1,1 @@
+- **Fixed:** first rain on coloured curly hair no longer turns dark for a moment.

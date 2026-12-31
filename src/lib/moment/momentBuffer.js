@@ -18,7 +18,9 @@
 //
 // Loaded LAZILY on the first Play (MomentHost.svelte), so none of it is in the boot graph.
 import { get } from 'svelte/store';
-import { frameCanvas, frameCount } from '../render/view.js'; // 100 C1: the Cinematic view's canvas when it draws
+import { frameCanvas, frameCount, frameRenderer } from '../render/view.js'; // 100 C1: the Cinematic view's canvas when it draws
+import { wayWatch, CANNOT_FILM } from '../render/filmCheck.js';
+import { filmReaderFor } from '../render/gpuFilm.js';
 import { globalRenderer, isLocked, isVRMode } from '../../stores/sceneStore';
 import { embedMode } from '../playMode';
 import { scenePlay } from '../scenePhysics';
@@ -26,6 +28,8 @@ import { isPhoneDevice } from '../qualityGovernor';
 import { onInput } from '../inputRuntime';
 import { setMomentTap } from '../recording/recordingStores.js'; // boot-diet-191: the leaf, not the recorder
 import { registerDebugHook } from '../debugHookRegistry.js';
+import { showToast } from '../../stores/appStore';
+import { momentBlockerText } from './momentText.js';
 import { momentRecording, momentStatus, momentOpen, openMoment, momentQuality, setMomentTakeHandler, MOMENT_KEY, MOMENT_PAD_BUTTON } from './momentStores.js';
 import {
 	createMomentRing,
@@ -200,10 +204,12 @@ function tap() {
 		if (inFlight >= MAX_IN_FLIGHT) skipped++;
 		else {
 			captured = true;
-			capture(dom, t);
+			capture(dom, t, frameRenderer(renderer));
 		}
 	}
-	const cost = performance.now() - t0;
+	// a look at the canvas (filmCheck.js) is no running cost of a picture: it never counts in the guard
+	const cost = Math.max(0, performance.now() - t0 - lookMs);
+	lookMs = 0;
 	meter.add(cost);
 	if (captured) captureMeter.add(cost);
 	if (taking) {
@@ -212,23 +218,80 @@ function tap() {
 	} else guard(); // the person asked for a take: the idle-cost guard is about the always-on buffer
 }
 
-/** @param {HTMLCanvasElement} dom @param {number} t */
-function capture(dom, t) {
+/** the gpu way's reader and the renderer it reads @type {{reader?: ReturnType<typeof filmReaderFor>, readerOf?: any}} */
+const gpu = {};
+/** which way the view's canvas can be filmed (filmCheck.js): looked at when the buffer starts on a canvas.
+ * In the background of Play the look is the quick one: the game is never stopped for it */
+const watch = wayWatch({ quick: true, reader: (renderer) => filmReaderFor(gpu, renderer) });
+/** what the look of this picture took, ms (kept out of the cost meter) */
+let lookMs = 0;
+/** the renderer whose gpu reading failed while it was not known to be needed: the fast copy there @type {any} */
+let gpuOff = null;
+/** times of pictures that could not be read in any way (the preview judges the KEPT pictures by them) */
+/** @type {number[]} */
+const lost = [];
+
+/** @param {number} t */
+function lose(t) {
+	lost.push(t);
+	if (lost.length > 4096) lost.shift();
+}
+
+/** @param {HTMLCanvasElement} dom @param {number} t @param {any} renderer */
+function capture(dom, t, renderer) {
 	const want = momentFrameSize(dom.width, dom.height, plan.side);
 	if (want.w !== size.w || want.h !== size.h) {
 		size = want;
 		ring.clear(); // a resize mid-take: frames of two sizes cannot share one file
 	}
+	const { w: sw, h: sh } = size;
+	const way = watch.at(dom, renderer, t * 1000);
+	lookMs = watch.looked();
+	if (lookMs > 0) {
+		debug.looks++;
+		debug.lookMs += lookMs;
+		debug.lookWorst = Math.max(debug.lookWorst, lookMs);
+	}
+	if (way === 'pending') return void skipped++; // a look is being answered: a picture or two
+	if (way === 'none') return lose(t);
+	// only a canvas known to copy right is copied the fast way; while nothing can be told (one colour
+	// both ways, e.g. a long black start) the gpu way is taken where there is one: right in every browser
+	if (way === 'fast' || (way !== 'slow' && gpuOff === renderer)) return encode(dom, t, sw, sh);
+	const sure = way === 'slow';
+	const fallBack = () => (sure ? lose(t) : void (gpuOff = renderer));
+	try {
+		const reader = filmReaderFor(gpu, renderer);
+		if (!reader) return sure ? lose(t) : (fallBack(), encode(dom, t, sw, sh));
+		const failed = reader.stats().failed;
+		const read = reader.read({ sx: 0, sy: 0, sw: dom.width, sh: dom.height }, sw, sh);
+		if (!read) {
+			if (reader.stats().failed === failed) return void skipped++; // a full ring only skips
+			return sure ? lose(t) : (fallBack(), encode(dom, t, sw, sh));
+		}
+		read.then(
+			(px) => void (size.w === sw && size.h === sh && encode(new ImageData(px, sw, sh), t, sw, sh)),
+			fallBack
+		);
+	} catch {
+		lose(t);
+	}
+}
+
+/**
+ * One picture into the ring, packed off the frame.
+ * @param {HTMLCanvasElement | ImageData} src the view's canvas (copied now) or a picture already read
+ * @param {number} t @param {number} sw @param {number} sh
+ */
+function encode(src, t, sw, sh) {
 	try {
 		if (path === 'worker') {
 			ensureWorker();
 			if (path === 'worker' && worker) {
 				const id = nextId++;
 				const w = worker;
-				const { w: sw, h: sh } = size;
 				inFlight++;
 				pendingTimes.set(id, t);
-				createImageBitmap(dom, { resizeWidth: sw, resizeHeight: sh, resizeQuality: 'low' }).then(
+				createImageBitmap(src, { resizeWidth: sw, resizeHeight: sh, resizeQuality: 'low' }).then(
 					(bitmap) => {
 						if (worker !== w) {
 							bitmap.close();
@@ -250,13 +313,14 @@ function capture(dom, t) {
 		}
 		// the 2D fallback: copy (scaled) now, encode asynchronously
 		if (!small) small = document.createElement('canvas');
-		if (small.width !== size.w || small.height !== size.h) {
-			small.width = size.w;
-			small.height = size.h;
+		if (small.width !== sw || small.height !== sh) {
+			small.width = sw;
+			small.height = sh;
 		}
 		const ctx = small.getContext('2d', { alpha: false });
 		if (!ctx) throw new Error('no 2D context');
-		ctx.drawImage(dom, 0, 0, size.w, size.h);
+		if (src instanceof ImageData) ctx.putImageData(src, 0, 0);
+		else ctx.drawImage(src, 0, 0, sw, sh);
 		inFlight++;
 		small.toBlob(
 			(blob) => {
@@ -290,6 +354,7 @@ function guard() {
 /** a ring for what begins now: the current preset's plan */
 function resetRing() {
 	ring.clear();
+	lost.length = 0;
 	plan = momentCapturePlan(get(momentQuality), phone);
 	planStale = false;
 	ring = rollRing();
@@ -390,11 +455,23 @@ function onKey(/** @type {KeyboardEvent} */ e) {
 	if (e.code !== MOMENT_KEY || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
 	if (get(isLocked) !== true || get(momentOpen)) return;
 	// Shift+F8 = Start / Stop a take; F8 = the last seconds
-	if (e.shiftKey ? toggleTake() : openMoment()) {
+	if (e.shiftKey ? toggleTake() : openLast()) {
 		e.preventDefault();
 		e.stopPropagation();
 	}
 }
+
+/** the last seconds, asked for by the key or the pad: the preview, or the words when the buffer switched
+ * itself off on this device (never nothing) @returns {boolean} was the press answered */
+function openLast() {
+	if (openMoment()) return true;
+	if (!slow || taking) return false;
+	showToast(momentBlockerText('slow') + ' The record button still starts and stops a clip.', undefined, { play: true });
+	debug.saidSlow++;
+	return true;
+}
+/** suite facts */
+const debug = { saidSlow: 0, looks: 0, lookMs: 0, lookWorst: 0 };
 
 /** Start following Play (idempotent). */
 export function startMomentBuffer() {
@@ -414,7 +491,7 @@ export function startMomentBuffer() {
 	setMomentTakeHandler(toggleTake);
 	window.addEventListener('keydown', onKey, true);
 	onInput((kind, code) => {
-		if (kind === 'down' && code === MOMENT_PAD_BUTTON && get(isLocked) === true && !get(momentOpen)) openMoment();
+		if (kind === 'down' && code === MOMENT_PAD_BUTTON && get(isLocked) === true && !get(momentOpen)) openLast();
 	});
 	// age the window in a quiet stretch and keep the status line current
 	setInterval(() => {
@@ -436,13 +513,19 @@ export function startMomentBuffer() {
  * scene made no sound in that span.
  * moment-capture-controls: `take` = these are a Start / Stop take (not the last seconds): `why` it ended,
  * `maxSeconds` its limit; a take is NOT given back on close (returnMoment drops it).
- * @returns {{frames: {t: number, bytes: number, data: Blob}[], size: {w: number, h: number}, fps: number,
+ * `cannot` = the words when this browser could not film the view (then no frames).
+ * @returns {{cannot: string, frames: {t: number, bytes: number, data: Blob}[], size: {w: number, h: number}, fps: number,
  *   audio: {sampleRate: number, channels: Float32Array[]} | null, take: boolean, why: string, seconds: number, maxSeconds: number}}
  */
 export function takeMoment() {
-	const frames = ring.take();
+	const kept = ring.take();
 	const fps = plan.fps;
-	const out = { frames, size: { ...size }, fps, audio: momentAudio(frames, fps), take: heldTake, why: heldTake ? takeEnd.why : '', seconds: heldTake ? takeEnd.seconds : 0, maxSeconds: heldTake ? limits.seconds : MOMENT_SECONDS };
+	// the KEPT pictures are judged: as many lost as read (or none read) = no clip, the words instead
+	const from = heldTake ? takeStart : performance.now() / 1000 - MOMENT_SECONDS;
+	const gone = lost.filter((t) => t >= from).length;
+	const cannot = gone > 0 && gone >= kept.length ? CANNOT_FILM : '';
+	const frames = cannot ? [] : kept;
+	const out = { cannot, frames, size: { ...size }, fps, audio: momentAudio(frames, fps), take: heldTake, why: heldTake ? takeEnd.why : '', seconds: heldTake ? takeEnd.seconds : 0, maxSeconds: heldTake ? limits.seconds : MOMENT_SECONDS };
 	if (heldTake) {
 		heldTake = false;
 		resetRing(); // the last-seconds buffer starts again when the preview closes
@@ -513,7 +596,10 @@ export const momentDebugApi = {
 		lastError,
 		cost: { mean: meter.mean(), p95: meter.p95(), max: meter.max(), samples: meter.samples() },
 		captureCost: { mean: captureMeter.mean(), p95: captureMeter.p95(), max: captureMeter.max(), samples: captureMeter.samples() },
-		audio: audioRing ? audioRing.debug() : null
+		audio: audioRing ? audioRing.debug() : null,
+		// the looks at the canvas (kept out of `cost`) and how often the key was answered with the words
+		looks: { n: debug.looks, ms: debug.lookMs, worst: debug.lookWorst },
+		saidSlow: debug.saidSlow
 	}),
 	/** force a capture path for a measurement ('worker' | 'canvas') @param {'worker'|'canvas'} p */
 	setPath(p) {
@@ -521,6 +607,11 @@ export const momentDebugApi = {
 		ring.clear();
 		meter.reset();
 		captureMeter.reset();
+	},
+	/** trip the guard as a slow device would (a suite) */
+	tripGuard() {
+		slow = true;
+		update();
 	},
 	/** clear the guard latch (a measurement run) */
 	resetGuard() {

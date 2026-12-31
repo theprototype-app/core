@@ -50,7 +50,6 @@ import { coarsePointer } from '$lib/inputDevice'; // phone-polish item 5: the pa
 	$effect(() => {
 		if (!$fixLight) fixLightClosed = false;
 	});
-	import SceneLoadBar from './SceneLoadBar.svelte';
 	import StartViewHint from './StartViewHint.svelte';
     import { fly } from 'svelte/transition';
     import { motionMs } from '$lib/motion'; // 53 A5: instant under reduced motion
@@ -190,23 +189,6 @@ const parkedToasts = $derived($toastStore.filter((t: any) => parked(t)));
 const transientToasts = $derived($toastStore.filter((t: any) => !t?.sticky && t?.kind !== 'undo' && !parked(t)));
 const hiddenCount = $derived(Math.max(0, transientToasts.length - MAX_TOASTS));
 const visibleToasts = $derived([...transientToasts.slice(-MAX_TOASTS), ...stickyToasts]);
-
-// 26-B (audit M6): ONE traversal, then set lookups. This ran
-// `getObjectByProperty` — a full tree walk — TWICE per outstanding uuid, on every
-// scene poke: with 1,000 objects still to arrive over a 1,000-object scene that is
-// two million node visits per poke, and the receive path poked once per object. It
-// was the single most expensive consumer of the poke and a large part of the
-// reported freeze. Same verdict, O(objects + outstanding) instead of O(both).
-$effect(() => {
-    const group = $objectsGroup;
-    const outstanding = $loading;
-    if (!group || !outstanding.length) return;
-    /** @type {Set<string>} */
-    const present = new Set();
-    group.traverse((/** @type {any} */ o) => present.add(o.uuid));
-    const left = outstanding.filter((/** @type {string} */ uuid) => !present.has(uuid));
-    if (left.length !== outstanding.length) loading.set(left);
-});
 
 // 15-P2: "Receiving objects" visibility. The old machinery (showToast +
 // toastStatus + a re-arming trigger()) fired its "done" branch on EVERY effect
@@ -480,8 +462,6 @@ $effect(() => {
      children's z-index, breaking "approvals above modals"), so it centres with
      auto margins. -->
 <div class="toasts-stack tp-ui">
-<!-- 33 L1: a scene load's progress — the stack's first slot, like the mode banners below -->
-<SceneLoadBar />
 <StartViewHint /><!-- 36 L2: "camera is held" / "Back to start view" -->
 
 <!-- 15-P: SPECTATOR banner — a MODE indicator, not a toast. Modes belong in a

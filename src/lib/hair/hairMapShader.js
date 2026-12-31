@@ -108,5 +108,7 @@ export const handOut = (call) => `\n#ifdef HS_HAND\nvHsHand = ${call};\n#endif\n
 export const NO_MAP = new THREE.DataTexture(new Uint8Array(4), 1, 1);
 NO_MAP.magFilter = NO_MAP.minFilter = THREE.LinearFilter; // as the real ones have it: the Cinematic view swaps one for the other
 NO_MAP.needsUpdate = true;
+/** Does a head need the programs that read colours? It has some, or its record says so and they are still on their way (`has`) @param {any} at its hrMapAt or hsMapAt */
+export const wantsHand = (at) => !!at && (!!at.has || at.value.x > 0.5);
 /** what a head's scalp and strands read; the look at the tree fills it in (hairRuntime.js) */
 export const handUniforms = () => ({ hrMap: { value: NO_MAP }, hrMapAt: { value: new THREE.Vector3(0, 0.5, 1) } });

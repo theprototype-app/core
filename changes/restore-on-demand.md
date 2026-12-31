@@ -1,0 +1,1 @@
+- **A slow connection does not lose your answer to "Restore previous session?".** The part that puts the scene back is now fetched when you press Restore, so every start of the app and of a play link is a little smaller. If that part cannot be fetched, or you press Cancel while it loads, the question comes back and your saved scene stays as it was.

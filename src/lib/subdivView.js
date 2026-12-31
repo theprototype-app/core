@@ -876,6 +876,9 @@ export function viewCounts() {
 	return { ...counts, previewDrop };
 }
 
+/** scene brackets open right now: 0 between frames */
+export const viewDepth = () => renderDepth;
+
 /** test seam */
 export function viewState() {
 	return [...entries.values()].map((e) => ({ uuid: e.object.uuid, shown: e.shown, quads: e.quads ?? 0, drawn: !!e.surface?.parent && e.surface.visible }));

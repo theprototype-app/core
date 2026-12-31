@@ -333,11 +333,9 @@ export const MISSED_AGAIN_PARTS = 4000;
 export const MISSED_ASK_GAP_MS = 250;
 /** how many ids of `again` asks wait for their turn at most */
 export const MISSED_AGAIN_WAIT = 512;
-/** an ask that waited longer is left out: its answer would land outside the guest's answer window, and the guest asks again
- * (a full line, MISSED_PEOPLE asks a MISSED_ASK_GAP_MS apart, just fits) */
+/** an ask that waited longer is left out, an `again` ask too: its answer would land outside the guest's answer window, where
+ * an older copy could go back over a newer one (a full line, MISSED_PEOPLE asks a MISSED_ASK_GAP_MS apart, just fits) */
 export const MISSED_WAIT_MAX_MS = 16000;
-/** ...and the ids of `again` asks so long: the guest gives them up after that time too */
-export const MISSED_AGAIN_WAIT_MS = 120000;
 /** two pages stamp the same change of a third person a little apart: the guest's copy counts as the newer one only past this */
 export const MISSED_SLACK_MS = 500;
 
@@ -406,7 +404,7 @@ export function missedWait(row, from, known, again, now) {
 
 /** Asks that waited too long leave the line. @param {MissedRow} row @param {number} now @returns {boolean} does anybody still wait */
 export function missedWaiting(row, now) {
-	if (row.again >= MISSED_AGAIN_MAX || now - row.waitAgainAt > MISSED_AGAIN_WAIT_MS) row.waitAgain.clear();
+	if (row.again >= MISSED_AGAIN_MAX || now - row.waitAgainAt > MISSED_WAIT_MAX_MS) row.waitAgain.clear();
 	for (const [from, ask] of row.wait) if (now - ask.at > MISSED_WAIT_MAX_MS) row.wait.delete(from);
 	return row.wait.size > 0 || row.waitAgain.size > 0;
 }

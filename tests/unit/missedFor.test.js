@@ -10,7 +10,6 @@ import {
 	missedNext,
 	missedWaiting,
 	MISSED_WAIT_MAX_MS,
-	MISSED_AGAIN_WAIT_MS,
 	walkTree,
 	changedByPeer,
 	MISSED_PARTS,
@@ -248,9 +247,18 @@ describe('asks take turns (missedWait, missedNext)', () => {
 		expect(late.out).toEqual([{ from: '', known: { e: [['c', 3]] }, again: ['c', 'd'] }]); // with what the guest said it holds
 		expect(row.again).toBe(2);
 		expect(row.waitKnown).toBe(undefined);
-		// ids that waited as long as the guest keeps them are given up
-		missedWait(row, '', null, ['e'], 5000);
-		expect(missedWaiting(row, 5000 + MISSED_AGAIN_WAIT_MS + 1)).toBe(false);
+	});
+
+	it('an `again` ask waits no longer than an ordinary one: past that it is dropped, not answered late', () => {
+		const row = missedRow(100);
+		missedWait(row, '', { e: [['e', 1]] }, ['e'], 5000);
+		expect(missedWaiting(row, 5000 + MISSED_WAIT_MAX_MS)).toBe(true);
+		expect(turns(row, 5000 + MISSED_WAIT_MAX_MS + 1)).toEqual({ out: [], wait: undefined });
+		expect(row.waitAgain.size).toBe(0);
+		expect(row.again).toBe(0); // nothing was answered, so none of the guest's asks is used up
+		// a later ask is answered as ever
+		missedWait(row, '', null, ['f'], 5000 + MISSED_WAIT_MAX_MS + 10);
+		expect(turns(row, 5000 + MISSED_WAIT_MAX_MS + 10).out).toEqual([{ from: '', known: null, again: ['f'] }]);
 	});
 
 	it('`again` is answered MISSED_AGAIN_MAX times, and so many ids wait at most', () => {

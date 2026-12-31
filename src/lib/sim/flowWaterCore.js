@@ -1055,6 +1055,8 @@ function gridOn(rows, spec, part, slow, across) {
 	const tail = /** @type {any} */ (spec).drowned && foot > 0 ? rows[foot].left : 0;
 	/** the last falling row above @type {WaterRow | null} */
 	let low = null;
+	/** how white each column still is from the bank it came down over, see below */
+	const chute = new Float32Array(n), slope = new Float32Array(n), high = new Uint8Array(n);
 	rows.forEach((r, i) => {
 		const atLip = r.lip > -edge && r.lip < edge * 2, parts = atLip ? (stones[r.no] ??= lipStones(r.no, spec.width)) : [];
 		// the river begins and ends on wet ground, not at a straight cut
@@ -1084,6 +1086,14 @@ function gridOn(rows, spec, part, slow, across) {
 				// up to it from the bank on, down to it only inside: let down earlier it sank into the bank
 				const up = at.top + 0.06 - position[k * 3 + 1];
 				position[k * 3 + 1] += up * (up > 0 ? smoothstep(-3, 0, deep) : smoothstep(-0.4, Math.max(3, Math.min(10, meets.width * 0.3)), deep)) * (1 - smoothstep(0.1, 0.3, r.fall));
+			}
+			// over the bank it tips little by little, as running water does: following the ground it broke off in a crease
+			if (meets && i && r.fall < 0.3) {
+				const ds = Math.max(0.05, r.s - rows[i - 1].s), from = position[(k - n) * 3 + 1];
+				// (not one that comes from high up over ledges: it stood in the air as an arch)
+				if (at && deep > -14 && !high[c]) position[k * 3 + 1] += Math.min(0.7, Math.max(0, from - Math.min(0.5, slope[c] + 0.05 * ds) * ds - position[k * 3 + 1]));
+				if (at && deep > -14 && position[k * 3 + 1] - at.top > 2.2) high[c] = 1;
+				slope[c] = Math.max(0, (from - position[k * 3 + 1]) / ds);
 			}
 			// the strands lean a little one way, then the other: they do not stack up in columns. 0.55: the thin columns of the
 			// two pictures never meet (at 0.37 they did, and a dark line ran down every wide fall)
@@ -1129,6 +1139,12 @@ function gridOn(rows, spec, part, slow, across) {
 			if (atLip && r.lip < 8 && r.fall < 1) {
 				if (layer === 'falls' && spec.foam > 0) alpha = Math.max(alpha, tongue(r, x, spec.width) * (1 - r.fall) * (1 - smoothstep(0.88, 0.97, Math.abs(x))) * Math.min(1, spec.foam * 2.4));
 				if (layer === 'foam' && spec.width > 8) alpha = Math.max(alpha * (1 - 0.8 * smoothstep(-7, -2, r.lip)), 1.5 * spec.foam * tongue(r, x, spec.width) * (1 - r.fall) * (1 - smoothstep(0.85, 0.96, Math.abs(x))));
+			}
+			// a stream higher than its river comes down over the bank in a short white chute that runs out into the river: a bare step was a crease
+			if (layer === 'foam' && meets && i && r.fall < 0.3) {
+				const ds = r.s - rows[i - 1].s;
+				chute[c] = Math.max(chute[c] * Math.exp(-ds / 7), deep > -5 ? smoothstep(0.06, 0.3, slope[c]) : 0);
+				alpha = Math.max(alpha, 2.2 * spec.foam * chute[c] * (0.35 + 0.65 * smoothstep(0.35, 0.65, patchy(off * 0.55 + r.s * 0.1, r.s * 0.4 - off * 0.1))) * (1 - smoothstep(0.8, 0.98, Math.abs(x))));
 			}
 			// it breaks before the edge already, in pieces, from a place of its own at every tongue
 			if (layer === 'foam' && spec.width > 8 && rough) alpha = Math.max(alpha, 1.7 * spec.foam * rough * smoothstep(0.5, 0.72, patchy(off * 0.31 + r.lip * 0.07, r.lip * 0.24 - off * 0.05)) * (1 - smoothstep(0.85, 0.96, Math.abs(x))));
@@ -1428,7 +1444,7 @@ export function sprayPuff(f, i, time, amount) {
 	if (low) {
 		// a boiling rim right at the foot: no line is seen where the fall meets the ground
 		const side = ((i * 0.618) % 1 - 0.5 + (rnd(seed) - 0.5) * 0.15) * f.width * (1.1 + age * 0.4), out = f.width * 0.03 + age * high * 0.22;
-		const big = 0.45 + 1.1 * rnd(seed + 7) ** 1.5; // here a burst, there hardly any: an even rim was a line itself
+		const big = 0.6 + 1.1 * rnd(seed + 7) ** 1.5; // here a burst, there hardly any: an even rim was a line itself
 		return {
 			p: [f.p[0] + f.side[0] * side + f.along[0] * out, f.p[1] + high * (0.02 + 0.2 * age) * big, f.p[2] + f.side[2] * side + f.along[2] * out],
 			size: (high * 0.34 + f.width * 0.08) * (0.55 + 0.45 * big) * (0.75 + age * 0.6),
@@ -1444,7 +1460,7 @@ export function sprayPuff(f, i, time, amount) {
 		p: [f.p[0] + f.side[0] * across + f.along[0] * down, f.p[1] + up, f.p[2] + f.side[2] * across + f.along[2] * down],
 		size: (high * 0.78 + f.width * 0.2) * (0.5 + age * 1.15),
 		white: f.drop > 6 ? 0.8 : 0.95,
-		alpha: amount * (f.drop > 6 ? 0.52 : 0.46) * smoothstep(0, 0.12, age) * (1 - age) * Math.sqrt(1 - age),
+		alpha: amount * (f.drop > 6 ? 0.64 : 0.46) * smoothstep(0, 0.12, age) * (1 - age) * Math.sqrt(1 - age),
 		turn: rnd(seed + 3) * Math.PI * 2 + age * (rnd(seed + 4) - 0.5)
 	};
 }

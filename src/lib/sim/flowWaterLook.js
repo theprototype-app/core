@@ -295,7 +295,7 @@ function makeSpray(feet, each, edges, map) {
 			for (let k = 0; k < n; k++) {
 				const q = sprayPuff(of[k], k, time, amount), foot = of[k].p[1];
 				const c = Math.cos(q.turn) / 2, s = Math.sin(q.turn) / 2, wide = q.size * (0.85 + 0.6 * rnd(k + 0.7)), tall = q.size * (0.75 + 0.4 * rnd(k + 5.1));
-				const tone = Math.min(1, 0.74 + 0.36 * rnd(k * 1.9 + 0.4)); // some thin and grey, some bright: all alike they were one flat white wall
+				const tone = q.white * Math.min(1, 0.88 + 0.2 * rnd(k * 1.9 + 0.4)); // the splash is white, the cloud behind it greyer: all alike they were one flat wall
 				CORNERS.forEach(([x, y], j) => {
 					const a = x * wide * c - y * tall * s, b = x * wide * s + y * tall * c;
 					const high = q.p[1] + right.y * a + up.y * b;
@@ -370,7 +370,7 @@ export function createFlowWater(record, opts = {}) {
 	const calm = (/** @type {number} */ way) => ({
 		...common,
 		color: new THREE.Color(spec.color).multiplyScalar(1.15),
-		roughness: 0.29,
+		roughness: 0.35,
 		normalMap: running(pics.ripple, 'body', 1, 1, way),
 		normalScale: new THREE.Vector2(0.62 - 0.24 * brook, 0.62 - 0.24 * brook),
 		// light and dark, dull and bright wander over the waves at speeds of their own: one picture alone was seen coming round every 2.4 seconds

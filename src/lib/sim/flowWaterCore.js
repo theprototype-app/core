@@ -866,7 +866,7 @@ const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
 /** how far a bank wanders, as a part of the half width: no river has ruler-straight sides @param {number} s @param {number} width @param {number} bank -1 | 1 @param {number} [still] 1 = a fall: in the air there is no bank, its edge is torn by the picture and not waved like cloth @param {number} [wide] a stream that has gathered winds more: its bed is small against the fall it comes from */
 function wander(s, width, bank, wide = 1, still = 0) {
 	const x = s / Math.max(width, 0.5);
-	return 1 + (1 - still) * (0.07 * Math.sin(x * 1.9 + bank * 2.1) + 0.05 * Math.sin(x * 4.7 + bank * 0.7) + 0.03 * Math.sin(x * 11.3 + bank * 4)) + (1 - wide) * (0.15 * Math.sin(s * 0.27 + bank * 1.3) + 0.1 * Math.sin(s * 0.71 + bank * 3.1));
+	return 1 + (1 - still) * (0.07 * Math.sin(x * 1.9 + bank * 2.1) + 0.05 * Math.sin(x * 4.7 + bank * 0.7) + 0.03 * Math.sin(x * 11.3 + bank * 4) + Math.min(0.06, 0.85 / width) * (Math.sin(s * 0.79 + bank * 5) + 0.7 * Math.sin(s * 1.37 + bank * 2.3 + Math.sin(s * 0.21)))) + (1 - wide) * (0.15 * Math.sin(s * 0.27 + bank * 1.3) + 0.1 * Math.sin(s * 0.71 + bank * 3.1));
 }
 
 /** seconds of travel in one texture length, per layer */
@@ -1246,8 +1246,9 @@ export function sprayFeet(rows, width, least = 1.5) {
 		if (steep || top < 0) continue;
 		const foot = rows[Math.min(i, rows.length - 1)];
 		const drop = rows[top].p[1] - foot.p[1];
+		// as wide as the water has spread on its way down: the outer part landed without a splash
 		// side = (-z, 0, x) of the way: turned back it is the way downstream
-		if (drop > least) out.push({ p: foot.p, along: [foot.side[2], 0, -foot.side[0]], side: foot.side, width, drop, speed: foot.speed });
+		if (drop > least) out.push({ p: foot.p, along: [foot.side[2], 0, -foot.side[0]], side: foot.side, width: width + 2 * Math.min(width / 2, NARROW) * (0.12 + 0.7 * rows[i - 1].open), drop, speed: foot.speed });
 		top = -1;
 	}
 	return out;
@@ -1269,33 +1270,35 @@ export const rnd = (n) => {
  * One puff of the cloud at a fall's foot at `time`: it is born at the foot, rises, drifts downstream,
  * grows and fades. Pure: the same puff at the same moment on every device.
  * @param {SprayFoot} f @param {number} i @param {number} time seconds @param {number} amount 0..1
- * @returns {{p: number[], size: number, alpha: number, turn: number}}
+ * @returns {{p: number[], size: number, white: number, alpha: number, turn: number}} white = 1 the splash, less the cloud
  */
 export function sprayPuff(f, i, time, amount) {
 	const high = Math.sqrt(f.drop) * 4; // a 200 m fall throws its cloud about 55 m up, a 4 m one about 8
-	// every third puff of a real fall is the splash itself: small, thick, thrown up and gone
-	const burst = i % 3 === 0 && f.drop > 6, low = i % 3 === 1 && f.drop > 6;
+	// two of five puffs of a real fall are the splash itself, two the rim at its foot, one the cloud: small, thick, thrown up and gone
+	const burst = i % 5 < 2 && f.drop > 6, low = i % 5 > 2 && f.drop > 6;
 	const life = burst ? 0.8 + Math.sqrt(high) * (0.22 + 0.16 * rnd(i + 0.3)) : 2.5 + Math.sqrt(high) * (0.8 + 0.5 * rnd(i + 0.3));
 	const at = time / life + rnd(i + 7.7);
 	const turn = Math.floor(at), age = at - turn;
 	const seed = i * 13.7 + (turn % 97) * 3.1;
 	if (burst) {
 		// thrown up where a rope lands, now here, now there: some reach a third of the fall, most stay low
-		const kick = 0.35 + 1.15 * rnd(seed + 2) ** 2.2, rope = (Math.floor(rnd(seed + 6) * 8) + 0.5) / 8 - 0.5;
+		const kick = 0.5 + 1.1 * rnd(seed + 2) ** 1.8, rope = (Math.floor(rnd(seed + 6) * 8) + 0.5) / 8 - 0.5;
 		const side = (rope * 0.9 + (rnd(seed) - 0.5) * 0.2) * f.width * (1.05 + age * 0.3), out = (rnd(seed + 1) - 0.3) * f.width * 0.12 + age * high * 0.28;
 		return {
 			p: [f.p[0] + f.side[0] * side + f.along[0] * out, f.p[1] + high * 0.42 * kick * 3.2 * age * (1 - 0.72 * age), f.p[2] + f.side[2] * side + f.along[2] * out],
-			size: high * (0.24 + 0.2 * rnd(seed + 5)) * (0.6 + age * 1.5),
-			alpha: amount * 0.95 * smoothstep(0, 0.06, age) * (1 - age),
+			size: high * (0.17 + 0.16 * rnd(seed + 5)) * (0.55 + age * 1.6),
+			white: 1,
+			alpha: Math.min(1, amount * 1.25) * smoothstep(0, 0.06, age) * (1 - age),
 			turn: rnd(seed + 3) * Math.PI * 2 + age * (rnd(seed + 4) - 0.5) * 2
 		};
 	}
 	if (low) {
 		// a boiling rim right at the foot: no line is seen where the fall meets the ground
-		const side = (((i / 3) * 0.618) % 1 - 0.5 + (rnd(seed) - 0.5) * 0.15) * f.width * (1.1 + age * 0.4), out = f.width * 0.03 + age * high * 0.22;
+		const side = ((i * 0.618) % 1 - 0.5 + (rnd(seed) - 0.5) * 0.15) * f.width * (1.1 + age * 0.4), out = f.width * 0.03 + age * high * 0.22;
 		return {
 			p: [f.p[0] + f.side[0] * side + f.along[0] * out, f.p[1] + high * (0.03 + 0.12 * age), f.p[2] + f.side[2] * side + f.along[2] * out],
 			size: (high * 0.34 + f.width * 0.08) * (0.75 + age * 0.6),
+			white: 0.94,
 			alpha: amount * 0.8 * smoothstep(0, 0.2, age) * (1 - age),
 			turn: rnd(seed + 3) * Math.PI * 2 + age * (rnd(seed + 4) - 0.5)
 		};
@@ -1306,7 +1309,8 @@ export function sprayPuff(f, i, time, amount) {
 	return {
 		p: [f.p[0] + f.side[0] * across + f.along[0] * down, f.p[1] + up, f.p[2] + f.side[2] * across + f.along[2] * down],
 		size: (high * 0.78 + f.width * 0.2) * (0.5 + age * 1.15),
-		alpha: amount * 0.46 * smoothstep(0, 0.12, age) * (1 - age) * Math.sqrt(1 - age),
+		white: f.drop > 6 ? 0.8 : 0.95,
+		alpha: amount * (f.drop > 6 ? 0.52 : 0.46) * smoothstep(0, 0.12, age) * (1 - age) * Math.sqrt(1 - age),
 		turn: rnd(seed + 3) * Math.PI * 2 + age * (rnd(seed + 4) - 0.5)
 	};
 }

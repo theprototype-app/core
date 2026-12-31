@@ -3,7 +3,7 @@
 // it belongs, a spray cloud at the foot. All of it without a browser.
 import { describe, it, expect } from 'vitest';
 import { normalizeFlowPath, flowLine, flowLineOf, flowSolverLine, MAX_FLOW_WIDTH } from '../../src/lib/sim/flowPathCore.js';
-import { inside, behind, wallBehind, meet, groundUnder, lieOn, bankStones, wetGrid, collars, standing, edgeSpray, waterRows, waterBreaks, layerGrid, sprayFeet, sprayPuff, lipStones, lipBoulders, foamPixels, ripplePixels, MAX_ROWS } from '../../src/lib/sim/flowWaterCore.js';
+import { inside, behind, wallBehind, meet, groundUnder, lieOn, bankStones, wetGrid, collars, standing, edgeSpray, waterRows, waterBreaks, layerGrid, sprayFeet, sprayPuff, lipStones, lipBoulders, foamPixels, ripplePixels, MAX_ROWS, solidRows } from '../../src/lib/sim/flowWaterCore.js';
 
 const valley = (extra = {}) =>
 	normalizeFlowPath({ look: 'natural', smooth: true, width: 30, speed: 3, points: [[0, 300, 0], [200, 298, 60], [400, 295, 0], [404, 290, 0], [410, 90, 0], [430, 88, 0], [900, 80, 200]], ...extra });
@@ -374,6 +374,25 @@ describe('one surface, and a fall that drops', () => {
 		expect(turns([24, 0.2, -10])).toBeGreaterThan(-0.2);
 		// beside the river it ran up against the stream
 		expect(turns([26, 0.2, 52])).toBeGreaterThan(-0.2);
+	});
+	it('before the edge the surface and the falling sheet together cover as much as the river did: no rock shows through', () => {
+		const spec = { ...main, opacity: 0.9, points: [[0, 100, 0], [0, 100, -60], [0, 0, -66], [0, 0, -240]] }, rows = waterRows(spec), body = layerGrid(rows, spec, 'body'), sheet = layerGrid(rows, spec, 'sheet'), mid = body.n >> 1;
+		const both = rows.map((r, i) => [r.lip, 1 - (1 - body.color[(i * body.n + mid) * 4 + 3]) * (1 - sheet.color[(i * body.n + mid) * 4 + 3])]).filter(([lip]) => lip > -7 && lip < 0);
+		expect(both.length).toBeGreaterThan(2);
+		for (const [lip, whole] of both) expect(whole, `${lip} m`).toBeGreaterThan(0.85);
+	});
+	it('a stream is a whole surface along its course, not where it ends in the river', () => {
+		const river = { ...main, width: 40, points: [[0, 0, 200], [0, -2, -200]] }, spec = meet({ ...main, width: 12, points: [[120, 5, 60], [70, 3, 40], [26, 0.2, 20]] }, [{ rows: waterRows(river), width: 40 }]), rows = waterRows(spec), own = solidRows(rows, spec);
+		expect(own[0]).toBe(true);
+		expect(own[Math.floor(rows.length * 0.3)]).toBe(true);
+		expect(own[rows.length - 1]).toBe(false);
+		expect(own.lastIndexOf(true)).toBeLessThan(own.indexOf(false));
+	});
+	it('the splash is as wide as the water that lands', () => {
+		const spec = { ...main, points: [[0, 100, 0], [0, 100, -60], [0, 0, -66], [0, 0, -240]] }, rows = waterRows(spec), [foot] = sprayFeet(rows, spec.width), i = rows.findLastIndex((r) => r.fall > 0.3);
+		expect(foot.width).toBeGreaterThan(spec.width);
+		expect(foot.width).toBeLessThan(spec.width * 2);
+		expect(rows[i].open).toBeGreaterThan(0);
 	});
 	it('no ground stands above the water of a stream: across a slope, over humps, wide falls and brooks alike', () => {
 		for (const width of [8, 20, 50]) for (const tilt of [-0.09, 0, 0.09]) {

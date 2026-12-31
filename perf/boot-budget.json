@@ -4,7 +4,7 @@
 	"pages": {
 		"play": {
 			"html": "play.html",
-			"maxJsGzBytes": 1754112,
+			"maxJsGzBytes": 1722880,
 			"maxStartLazyGzBytes": 37888,
 			"maxCssGzBytes": 35840,
 			"maxFirstFrameMs": 20000
@@ -488,6 +488,12 @@
 			"lane": "claude:2 (QLAB1160)",
 			"play": "1668.5 KB measured by the CI build job on 155e53b01 (release/2.11.0 after #1522 + #1535) -> line 1708.0 -> 1673.5 KB (+5 KB)",
 			"note": "2.11.0 after the start diet (#1522): the line follows the measure + 5 KB so new boot code cannot slip in unseen; the eagle takes about 3.8 KB of the 5. At the 2.10.1 -> 2.11.0 merge it is measured again on the merged head and set once more to measured + 5."
+		},
+		{
+			"date": "2026-12-31",
+			"lane": "2.10.2 into 2.11.0",
+			"play": "1677.3 KB measured on the merged head (Node 24) -> line 1682.5 KB (1722880 B, +5 KB), was 1673.5 on 2.11.0 and 1713.0 on 2.10.2",
+			"note": "the line of 2.11.0 follows the measure + 5 KB (QLAB1160): the 2.10.2 repairs and the loading screen came in, the start diet stays. The start-lazy line is the 37.0 KB of 2.10.2, because the loading screen must be there before the first frame."
 		}
 	],
 	"throttle": {

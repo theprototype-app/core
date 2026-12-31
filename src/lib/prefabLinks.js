@@ -10,6 +10,7 @@ import { deleteObjectGraph } from './flowGraphs';
 import { serializeNode, serializeEdge } from './nodesHandler';
 import { parkEditOverlays, stripEditOverlays } from './editOverlays';
 import { keepSet, disposeTree } from './disposeTree';
+import { lightsReplace, lightsReturn, shadowsInUse, takeLight } from './render/lightSet.js';
 import { prefabs, prefabById, prefabRevision, updatePrefab } from './prefabs';
 import { linkOf, mergeInstance, overridesOf, unlinkPatch, instanceKey, elementKey, same } from './prefabSync';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
@@ -166,12 +167,19 @@ function replaceInPlace(element, parentUuid) {
 	/** @type {any} */
 	const controls = get(TControls);
 	if (existing && controls?.object && instanceContains(existing, controls.object)) controls.detach();
-	if (existing) existing.parent?.remove(existing);
-	parent.add(object);
-	if (existing) {
+	const gone = existing && takeLight(existing, object); // a prefab that is a light itself: written into the one that is here
+	const shadows = gone ? gone.flatMap(shadowsInUse) : existing ? lightsReplace(existing, object) : (lightsReturn(object), []); // its lights stay the lights they are
+	if (!gone) {
+		existing?.parent?.remove(existing);
+		parent.add(object);
+	}
+	for (const old of gone || [existing]) {
+		if (!old) continue;
 		let root = group;
 		while (root.parent) root = root.parent;
-		disposeTree(existing, { keep: keepSet(root, existing) });
+		const keep = keepSet(root, old);
+		for (const shadow of shadows) keep.add(shadow);
+		disposeTree(old, { keep });
 	}
 	pokeScene();
 	/** @type {any} */

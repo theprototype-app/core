@@ -44,9 +44,14 @@ h.run(async () => {
 	h.check(!look.error, '1. update_objects takes a hair look: ' + short(look));
 	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.shine === 0.85 && w.look === 1 && !w.strands.length, '1. the host draws it, without strands', 30000);
 
+	await A.page.evaluate(() => {
+		window.__said = [];
+		new MutationObserver(() => { const t = document.getElementById('light-note')?.textContent; if (t) window.__said.push(t); }).observe(document.body, { childList: true, subtree: true });
+	});
 	const long = await set({ hairStyle: 'long' });
 	h.check(!long.error, '2. and long hair: ' + short(long));
 	await h.eventually(() => onHost(A.page, head), (w) => w.hair?.length === 2 && w.strands[0]?.strands > 1000 && w.strands[0].broken === 0, '2. strands grow on the host', 30000);
+	h.check((await A.page.evaluate(() => window.__said)).some((t) => t === 'Preparing hair'), '2. the host said "Preparing hair" meanwhile, as for a press');
 	await h.eventually(() => onHost(A.page, head), (w) => w.strands[0]?.low < 1, '2. they hang below the head', 20000);
 	const tuned = await set({ hairCurl: 0.6, hairColor: '#aa3311', hairSway: 0, hairSpring: 0.8 });
 	h.check(!tuned.error, '2. the fields tune it: ' + short(tuned));

@@ -404,11 +404,12 @@ function subtreeSize(uuid) {
  * a moment (`park`) and applied once that peer holds the object.
  * @param {string} from the connection it came on
  * @param {any} data the message
- * @param {{runtime: boolean, replay: () => void, heal: (peerId: string, uuid: string, flow: boolean) => void, conn?: any}} hooks
- *   `conn` = the connection the edit came on (the answer goes back on it)
+ * @param {{runtime: boolean, replay: () => void, heal: (peerId: string, uuid: string, flow: boolean) => void, conn?: any, answer?: (uuids: string[]) => boolean}} hooks
+ *   `conn` = the connection the edit came on (the answer goes back on it); `answer`: is this refused replace the answer
+ *   to an ask of ours (given the objects that are held)? Then it is dropped without a word
  * @returns {boolean} true = apply it
  */
-export function gateLockedEdit(from, data, { runtime, replay, heal, conn: via }) {
+export function gateLockedEdit(from, data, { runtime, replay, heal, conn: via, answer }) {
 	const uuids = gatedUuids(data);
 	if (!uuids.length) return true;
 	/** @type {any} */
@@ -418,6 +419,10 @@ export function gateLockedEdit(from, data, { runtime, replay, heal, conn: via })
 	const verdicts = uuids.map((uuid) => lockGateVerdict({ data, from, selfId: peer?.peer?.id, table, mine: myClaim(uuid), runtime, uuid }));
 	const held = verdicts.filter((v) => v !== 'apply').length;
 	if (!held) return true;
+	// A replace we ASKED for (what we missed while joining, marked `missed` by the page we asked) is no edit of the sender's: no `lockreject` (it made no
+	// change of its own) and no copy of ours back (ours is the OLDER one, and the sender would take it). The asker
+	// asks for it again once the object is free.
+	if (data.override === true && data.missed === true && answer?.(uuids.filter((_, i) => verdicts[i] === 'reject' || verdicts[i] === 'drop'))) return false;
 	for (let i = 0; i < uuids.length; i++) {
 	const uuid = uuids[i];
 	const verdict = verdicts[i];

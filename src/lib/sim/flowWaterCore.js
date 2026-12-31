@@ -1001,7 +1001,7 @@ function shallows(s, x) {
 /**
  * A river with a fall: at its edge and in the river every layer has all columns, else the strands lay behind the surface there.
  * In the fall itself each layer keeps the light and shade of its own few columns (sampled at all of them its ropes had hard
- * seams), and all lie on one surface. @param {WaterRow[]} rows @param {any} spec @param {string} part @param {boolean | undefined} slow @param {number[]} own
+ * seams), and all lie on one surface. @param {WaterRow[]} rows @param {any} spec @param {'body'|'sheet'|'foam'|'falls'|'veil'|'boil'} part @param {boolean | undefined} slow @param {number[]} own
  */
 function wideGrid(rows, spec, part, slow, own) {
 	const all = together(spec.width), g = gridOn(rows, spec, part, slow, all), few = gridOn(rows, spec, part, slow, own), sheet = own === ACROSS ? few : gridOn(rows, spec, 'sheet', slow, ACROSS);
@@ -1027,7 +1027,7 @@ function wideGrid(rows, spec, part, slow, own) {
 	return g;
 }
 
-/** the points of one layer on these columns, see layerGrid @param {WaterRow[]} rows @param {any} spec @param {string} part @param {boolean | undefined} slow @param {number[]} across */
+/** the points of one layer on these columns, see layerGrid @param {WaterRow[]} rows @param {any} spec @param {'body'|'sheet'|'foam'|'falls'|'veil'|'boil'} part @param {boolean | undefined} slow @param {number[]} across */
 function gridOn(rows, spec, part, slow, across) {
 	const layer = part === 'sheet' ? 'body' : part, own = linear(spec.color), white = [0, 0, 0];
 	const pace = slow ? 1.9 : 1; // slower water: the same picture, shorter

@@ -1143,8 +1143,8 @@ function thick(layer, r, x, width, light = false) {
 	const m = Math.max(1, width / 2 / NARROW);
 	// uneven ropes with darker gaps between them (dark by their colour: seen through, a join in the rock behind was a level line across the fall); in one or two long places the rock itself shows
 	const chute = rope(r, x, width), gap = slit(r, x, width);
-	// the sheet ends short of the clumps, further in here, further out there: single clumps make the outline
-	if (layer === 'body') return (1 - r.fall * smoothstep(3, 14, r.down) * 0.8 * smoothstep(0.66, 0.98, Math.abs(x) + 0.16 * (patchy(r.down * 0.07, x < 0 ? 0.6 : 3.7) - 0.4))) * (1 - r.fall * smoothstep(8, 34, r.down) * (1 - (1 - 0.75 * gap) * (0.88 + 0.12 * chute) * (1 - 0.25 * smoothstep(0.5, 1, r.low))));
+	// (not on a phone, it has no clumps) the sheet ends short of the clumps, further in here, further out there: single clumps make the outline
+	if (layer === 'body') return (1 - r.fall * smoothstep(3, 14, r.down) * (light ? 0 : 0.8) * smoothstep(0.66, 0.98, Math.abs(x) + 0.16 * (patchy(r.down * 0.07, x < 0 ? 0.6 : 3.7) - 0.4))) * (1 - r.fall * smoothstep(8, 34, r.down) * (1 - (1 - 0.75 * gap) * (0.88 + 0.12 * chute) * (1 - 0.25 * smoothstep(0.5, 1, r.low))));
 	const torn = 1 - (layer === 'veil' ? 0.5 : 1) * smoothstep(0.55, 1, Math.abs(x)) * smoothstep(0.3, 0.7, patchy(s * 1.6, x < 0 ? 1 : 3.4));
 	// the lip: clear water bends over it and turns white sooner here, later there, never along one line
 	const lip = (layer === 'veil' ? Math.min(11, width * 0.28) : Math.min(8, width * 0.26)) * patchy(x * m * 5.3, layer === 'veil' ? 2.2 : 5.1);

@@ -7,7 +7,7 @@
 	import { vrObjectsPanelOpen, vrMenuHand, objectsGroup, lockedObjects, selectedObject } from '../../stores/sceneStore'
 	import { vrHovered, vrPanelGroup, vrPanelCursor, vrPanelCursorAction, vrPanelExpanded, flattenPanelRows, controllerIndexFor } from '$lib/vr/vrControls'
 	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
-	import { menuPoseFromController } from '$lib/vr/vrRadialMenu'
+	import { handMenuPose } from '$lib/vr/vrRadialMenu'
 	import { peerColor } from '$lib/lockControl'
 
 	// Native VR objects panel (101, quiz: no HTMLMesh): a floating plate above
@@ -82,23 +82,14 @@
 		]
 	}
 
-	const controllerPosition = new THREE.Vector3()
-	const controllerQuaternion = new THREE.Quaternion()
-	const LIFT = new THREE.Vector3(0, 0.16, 0)
+	const LIFT = 0.16
 
 	useTask(() => {
 		if (!group || !$vrObjectsPanelOpen || !renderer.xr.isPresenting) return
-		const session = renderer.xr.getSession()
-		if (!session) return
-		const index = controllerIndexFor($vrMenuHand) // 194/210: by handedness, reorder-safe
-		if (index < 0) return
-		const controller = renderer.xr.getController(index)
-		controller.getWorldPosition(controllerPosition)
-		controller.getWorldQuaternion(controllerQuaternion)
-		const pose = menuPoseFromController(THREE, controllerPosition, controllerQuaternion)
+		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), LIFT) // 194/210: by handedness, reorder-safe
+		if (!pose) return
 		// the panel floats a hand-width above the ring anchor, same tilt; a
 		// user offset from a window grab (111) composes on top
-		pose.position.add(LIFT.clone().applyQuaternion(controllerQuaternion))
 		applyWindowPose(group, 'objects', pose)
 	})
 </script>

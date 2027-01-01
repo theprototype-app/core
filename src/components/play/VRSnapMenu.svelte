@@ -8,7 +8,7 @@
 	import { vrHovered, vrSnapGroup, controllerIndexFor } from '$lib/vr/vrControls'
 	import { snapSettings } from '$lib/snapping'
 	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
-	import { placeSideMenu, sideMenuRowColor } from '$lib/vr/vrRadialMenu'
+	import { handMenuPose, sideMenuRowColor } from '$lib/vr/vrRadialMenu'
 
 	// VR Snap side-menu (156, reworked into tabs in 181): Off | Grid | Surface |
 	// Rotation as a horizontal TAB bar with the active mode lit; Grid + Rotation
@@ -55,7 +55,8 @@
 
 	useTask(() => {
 		if (!$vrSnapMenuOpen) return
-		placeSideMenu(THREE, renderer, controllerIndexFor($vrMenuHand), group, 'snapmenu', applyWindowPose) // 194/210: by handedness, reorder-safe
+		const pose = group && handMenuPose(renderer, controllerIndexFor($vrMenuHand), 0.14)
+		if (pose) applyWindowPose(group, 'snapmenu', pose) // 194/210: by handedness, reorder-safe
 	})
 
 	const rowColor = (row: Row) => sideMenuRowColor(row, $vrHovered)

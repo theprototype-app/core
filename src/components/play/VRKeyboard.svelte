@@ -8,7 +8,7 @@
 	import { vrHovered, vrKeyboardGroup, controllerIndexFor } from '$lib/vr/vrControls'
 	import { vrKeyboardTarget, KEY_ROWS, keyLabel } from '$lib/vr/vrKeyboard'
 	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
-	import { menuPoseFromController } from '$lib/vr/vrRadialMenu'
+	import { handMenuPose } from '$lib/vr/vrRadialMenu'
 
 	// VR keyboard (116, expert call: native key grid over an external dep). Key
 	// meshes are named vrkey-* for the vrControls raycast; presses route through
@@ -47,22 +47,13 @@
 	)
 	const plateH = KEY_ROWS.length * (KEY + GAP) + 0.06
 
-	const controllerPosition = new THREE.Vector3()
-	const controllerQuaternion = new THREE.Quaternion()
-	const LIFT = new THREE.Vector3(0, -0.12, 0)
+	const LIFT = -0.12
 
 	useTask(() => {
 		if (!group || !$vrKeyboardTarget || !renderer.xr.isPresenting) return
-		const session = renderer.xr.getSession()
-		if (!session) return
-		const index = controllerIndexFor($vrMenuHand) // 194/210: by handedness, reorder-safe
-		if (index < 0) return
-		const controller = renderer.xr.getController(index)
-		controller.getWorldPosition(controllerPosition)
-		controller.getWorldQuaternion(controllerQuaternion)
-		const pose = menuPoseFromController(THREE, controllerPosition, controllerQuaternion)
+		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), LIFT) // 194/210: by handedness, reorder-safe
+		if (!pose) return
 		// sits a little below the ring anchor so both hands can reach it
-		pose.position.add(LIFT.clone().applyQuaternion(controllerQuaternion))
 		applyWindowPose(group, 'keyboard', pose)
 	})
 

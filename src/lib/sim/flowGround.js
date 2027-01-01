@@ -10,6 +10,9 @@
 //     wider than the river is not looked at.
 // LOCAL and the look only: `userData.flowPath` (what is saved and what other people get) is never written. The ribbon is
 // made from the record each time, so nothing adds up. A river that needs nothing keeps its very geometry.
+// Only a river that still HAS the ribbon of its record (or the one made here, `geometry.userData.flowOnGround`) is laid
+// down: a mesh that was edited, painted or made elsewhere is the river's own surface and is never replaced. What is laid
+// down is the object's real geometry, so a save and a guest's copy hold it WITH its mark: after a load it is made anew.
 import * as THREE from 'three';
 import { normalizeFlowPath } from './flowPathCore.js';
 import { flowPathGeometry, riverRows, ribbon, riverLift } from './flowPathObject.js';
@@ -244,9 +247,43 @@ function endsIn(end, river, rivers, width) {
 	});
 }
 
+/** a laid down ribbon in a few numbers that no edit of a corner leaves as they were @param {any} g @returns {number[]} */
+function markOf(g) {
+	const p = g.getAttribute('position'), uv = g.getAttribute('uv'), out = [p.count, 0, 0, 0, 0, 0];
+	for (let i = 0; i < p.count; i++) {
+		const x = p.getX(i), y = p.getY(i), z = p.getZ(i), w = 1 + ((i * 7) % 13);
+		out[1] += x;
+		out[2] += y;
+		out[3] += z;
+		out[4] += (x + 2 * y + 3 * z) * w;
+		out[5] += (uv.getX(i) + 2 * uv.getY(i)) * w;
+	}
+	return out;
+}
+
+/** is its surface the one made from its record, here or in flowPathObject.js? Else it is its own, and is left alone @param {any} g @param {any} spec */
+function isRibbon(g, spec) {
+	const names = Object.keys(g.attributes), p = g.getAttribute('position'), uv = g.getAttribute('uv');
+	if (!p || !uv || names.some((n) => n !== 'position' && n !== 'uv' && n !== 'normal') || Object.keys(g.morphAttributes).length || g.groups.length > 1) return false;
+	const mark = g.userData.flowOnGround;
+	if (Array.isArray(mark)) {
+		const is = markOf(g);
+		if (mark.length === is.length && is.every((v, i) => Math.abs(v - mark[i]) < 1e-3)) return true;
+	}
+	const plain = flowPathGeometry(spec), q = plain.getAttribute('position'), quv = plain.getAttribute('uv');
+	let same = p.count === q.count;
+	for (let i = 0; same && i < p.count; i++) same = Math.hypot(p.getX(i) - q.getX(i), p.getY(i) - q.getY(i), p.getZ(i) - q.getZ(i)) < 0.01 && Math.abs(uv.getX(i) - quv.getX(i)) + Math.abs(uv.getY(i) - quv.getY(i)) < 0.01;
+	return same;
+}
+
 /** @param {any} river @param {any[]} grounds @param {any[]} rivers @param {number} sig @returns {Generator<void, void>} */
 function* search(river, grounds, rivers, sig) {
-	const spec = normalizeFlowPath(river.userData.flowPath), rows = riverRows(spec), at = cornersOf(river, spec, rows);
+	const spec = normalizeFlowPath(river.userData.flowPath);
+	if (!isRibbon(river.geometry, spec)) {
+		done.set(river, { geometry: river.geometry, sig });
+		return;
+	}
+	const rows = riverRows(spec), at = cornersOf(river, spec, rows);
 	const e = river.matrixWorld.elements, width = spec.width * Math.max(Math.hypot(e[0], e[1], e[2]), Math.hypot(e[8], e[9], e[10]));
 	const geometry = river.geometry, ground = groundOver(at, width);
 	yield;
@@ -275,7 +312,7 @@ function* search(river, grounds, rivers, sig) {
 					v.set(w[0], w[1] + res.corners[r * COLS + c], w[2]).applyMatrix4(back).toArray(p);
 				})
 			: flowPathGeometry(spec);
-		if (res) river.geometry.userData.flowOnGround = true;
+		if (res) river.geometry.userData.flowOnGround = markOf(river.geometry);
 		geometry.dispose();
 		// metres along the river in the world are the record's times its scale: the share of the way is the same
 		const total = rows[rows.length - 1].s;

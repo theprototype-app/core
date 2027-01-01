@@ -15,8 +15,9 @@
 // matched to the old ones by shape (nameWalls), because their numbers follow the session's facing.
 
 import * as THREE from 'three';
+import { ROOM_GROUP_NAME } from './roomName.js';
 
-export const ROOM_GROUP_NAME = 'My room';
+export { ROOM_GROUP_NAME };
 /** panel thickness for walls, floor, ceiling (m) */
 export const PANEL = 0.02;
 /** door / window / wall art sit this thick in front of their wall (m) */

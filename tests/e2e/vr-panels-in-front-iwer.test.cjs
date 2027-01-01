@@ -244,6 +244,38 @@ h.run(async () => {
 		await page.waitForTimeout(600);
 	}
 
+	// ---- the person's own damping setting survives a visit to the headset (also a start that failed: the flag alone)
+	const damping = () => g(() => { let v; window.__tp.test.v1.orbitControls.subscribe((/** @type {any} */ x) => (v = x))(); return /** @type {any} */ (v).enableDamping; });
+	const look = (/** @type {boolean} */ on, /** @type {boolean} */ flat) =>
+		g(async (/** @type {any} */ { on, flat }) => {
+			const s = window.__tp.test.v1;
+			s.cameraPreview.stopCameraPreview();
+			const { view2d } = await import('/src/lib/sprite2d/view2d.js');
+			view2d.update((/** @type {any} */ v) => ({ ...v, on: flat }));
+			await new Promise((r) => setTimeout(r, 500));
+			s.cameraClip.setOrbitPrefs({ damping: on });
+		}, { on, flat });
+	for (const [on, flat] of [[false, false], [false, true], [true, false], [true, true]]) {
+		await look(on, flat);
+		const before = await damping();
+		const st = await iwer.enter(page);
+		await settle(300);
+		await iwer.exit(page);
+		await page.waitForTimeout(600);
+		const after = await damping();
+		h.check(st.presenting && before === on && after === on, `damping switched ${on ? 'on' : 'off'}${flat ? ', 2D view open' : ''}: the same after a visit to the headset (before ${before}, after ${after})`);
+	}
+	await look(false, false);
+	await g(async () => {
+		const s = window.__tp.test.v1;
+		s.isVRMode.set(true);
+		await new Promise((r) => setTimeout(r, 300));
+		s.isVRMode.set(false);
+		await new Promise((r) => setTimeout(r, 300));
+	});
+	h.check((await damping()) === false, 'damping switched off: still off after a headset start that failed');
+	await look(true, false);
+
 	h.check(h.pageErrors(A).length === 0, `no page errors (${h.pageErrors(A).slice(0, 3).join(' | ')})`);
 	await h.finish(browser);
 });

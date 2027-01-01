@@ -1,5 +1,6 @@
+import { tick } from 'svelte';
 import { writable, get } from 'svelte/store';
-import { editorCam, playerCam, orbitControls } from '../stores/sceneStore';
+import { editorCam, playerCam, orbitControls, isVRMode } from '../stores/sceneStore';
 import { sceneRadius } from './sceneBounds';
 import { safeStorage } from './safeStorage';
 
@@ -127,3 +128,12 @@ export function resetOrbitPrefs() {
 // re-apply whenever the controls (re)mount — VR exit and spectator mode both
 // unmount them
 orbitControls.subscribe(() => applyOrbitPrefs());
+
+// ...and when a headset (or phone AR) visit ends, also one that never started: the components rest
+// damping during it (see Scene.svelte) and write `true` back after it, over a person's "off".
+// tick(): after they have written.
+let wasVR = false;
+isVRMode.subscribe((on) => {
+	if (wasVR && !on) tick().then(applyOrbitPrefs);
+	wasVR = on;
+});

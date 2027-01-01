@@ -7,9 +7,9 @@
 //
 // What is copied: the Noto Sans 400 subsets for the scripts this app's labels and its users'
 // names are mostly written in (FONTS below), their font-meta, and exactly the codepoint-index
-// blocks those fonts cover. A glyph outside them (CJK, emoji, …) makes the resolver find a
-// missing file here, log one console error and carry on from its own CDN for the rest of the
-// session — what every label did before, now only for the rare glyph.
+// blocks those fonts cover. A letter outside them (CJK, emoji, …) comes from the resolver's own CDN:
+// src/lib/troikaFonts.js decides, by its SHIPPED list, which must name exactly the font files written here
+// (tests/unit/troikaFonts.test.js compares). A font that does not load draws boxes, never nothing.
 //
 // 64 D2 — TEXT ON A PATH picks a family from a short list (src/lib/textPathCore.js TEXT_FONTS):
 // the families the interface already ships, as WOFF copies under static/fonts/text/ (troika
@@ -22,7 +22,7 @@ const path = require('path');
 /** the data release troika 0.52's bundled client reads (its own default dataUrl) */
 const SOURCE = 'https://cdn.jsdelivr.net/gh/lojjic/unicode-font-resolver@v1.0.1/packages/data';
 const OUT = path.join(__dirname, '..', 'static', 'fonts', 'unicode-font-resolver');
-/** latin/European text, plus symbols-2 for the VR panels' ✕ ✓ ✗ ▸ ▾ ● ▏ */
+/** latin/European text, plus symbols-2 for the VR panels' ✕ ✓ ✗ ▸ ▾ ● (not the block signs ▏ ▋: a text cursor is a plain |) */
 const FONTS = ['latin', 'latin-ext', 'cyrillic', 'cyrillic-ext', 'greek', 'greek-ext', 'vietnamese', 'symbols-2'];
 /** the typeform every label asks for (no label sets a weight, a style or a category) */
 const FILE = 'sans-serif.normal.400.woff';

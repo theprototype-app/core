@@ -1,0 +1,1 @@
+- **The white rim of the Pool party scene is clean.** It no longer flickers in teeth where it meets the deck: the rim stands a little over the deck and the water a little under it. The toys float as before.

@@ -73,8 +73,12 @@ export function askPlace(want) {
 	else if (want && !episode.front) episode = { front: true, last: frameNo, anchor: null, pointer: lone.hand, behindSince: null };
 	episode.last = frameNo;
 	const e = episode;
-	return { front: e.front, anchor: e.anchor, set: (anchor) => ((e.anchor = anchor), (e.behindSince = null)) };
+	return { front: e.front, anchor: e.anchor, set: (anchor) => ((e.anchor = anchor), (e.behindSince = null), placeNo++) };
 }
+
+/** how many times a panel took a place in front (a press that began before the last one is not a fresh press) */
+let placeNo = 0;
+export const placeCount = () => placeNo;
 
 /** does a panel stand in front of the person right now? */
 export function frontStands() {

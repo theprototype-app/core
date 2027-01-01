@@ -58,6 +58,7 @@ import { faceEditNow, withFaceEdit } from '../faceEditLazy';
 import { peers, showToast, pendingApprovals } from '../../stores/appStore';
 import { approvePeer, denyPeer } from '../peerApproval';
 import { shownArmed, pressArmed } from './cardArm.js';
+import { placeCount } from './menuPlaceCore.js';
 import { perfWatch, answerPerfAsk } from '../perfWatchStore.js'; // a leaf: the detailed-recording ask
 import { undo, redo, recordTransform } from '../history';
 import { snapSettings } from '../snapping';
@@ -106,8 +107,9 @@ import { pointerHand } from './bindings.js'; // 53 (A7): the one controller when
 // 94 SP1: an editing session — never primed on the play entry (`/play`)
 if (typeof window !== 'undefined' && !playEntry) import('../colliderEdit').then((m) => (colliderEditRef = m));
 
-/** the ring's sectors right now, as one string: which ring and which entries, in order */
-const ringSectors = () => (get(vrMenuOpen) ? get(activeRing) + '|' + ringEntries(get(activeRing)).map((e) => e.id).join() : '');
+/** the ring's sectors right now, as one string: which ring, which entries in order, and the place it last took in
+ * front of the person (the same sectors in a new place are a new ring for a press that was already down) */
+const ringSectors = () => (get(vrMenuOpen) ? get(activeRing) + '|' + ringEntries(get(activeRing)).map((e) => e.id).join() + '|' + placeCount() : '');
 /** what the ring showed when each controller's press began (its slot) @type {Map<number, string>} */
 const ringAtPress = new Map();
 /** a controller's trigger or pinch went down (selectstart) / was let go (selectend) @param {number} slot @param {boolean} down */

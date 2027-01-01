@@ -5,6 +5,7 @@
 //   2. a ring entry added by a module while the trigger is down: nothing; a fresh press runs it
 //   3. opening a ring, then pressing inside it works; the press that opened it does not also answer inside it
 //   4. hold to open (the menu button held, let go over a sector) is unchanged
+//   5. the ring moves in front of the person under a held trigger: nothing; a fresh press works
 // Run: APP_URL=https://localhost:7700/ node tests/e2e/vr-ring-press-iwer.test.cjs
 const h = require('./helpers.cjs');
 const iwer = require('./iwer.cjs');
@@ -70,6 +71,23 @@ h.run(async () => {
 	await aimAt('people:peer-anna-0001');
 	await send('select'); await send('selectend'); await iwer.frames(page, 4);
 	h.check((await ring()).ring === 'people', `a let-go with no known press start takes no sector (ring ${(await ring()).ring})`);
+
+	// the ring takes a new place (in front of the person) with the same sectors, under a held trigger
+	await toRing('people'); await iwer.frames(page, 8);
+	await aimAt('people:peer-anna-0001');
+	await send('selectstart');
+	const before = await g(() => { const s = window.__tp.test.v1; let sc; s.globalScene.subscribe((v) => (sc = v))(); return sc.getObjectByName('vr-quick-menu').getWorldPosition(new s.THREE.Vector3()).toArray(); });
+	await g(() => window.__tp.test.v1.vrSettingsSchema.vrSettingRow('menuPlace').set('front')); await iwer.frames(page, 10);
+	const after = await g(() => { const s = window.__tp.test.v1; let sc; s.globalScene.subscribe((v) => (sc = v))(); return sc.getObjectByName('vr-quick-menu').getWorldPosition(new s.THREE.Vector3()).toArray(); });
+	h.check(Math.hypot(after[0] - before[0], after[1] - before[1], after[2] - before[2]) > 0.15, 'premise: the ring moved in front while the trigger was down');
+	h.check((await ring()).ids.length === 3, 'premise: its sectors are the same');
+	h.check(!!(await aimAt('people:peer-bert-0002')), 'premise: the ray is on a sector of the moved ring');
+	await send('select'); await send('selectend'); await iwer.frames(page, 4);
+	h.check((await ring()).ring === 'people', `a press that was down while the ring moved in front takes no sector (ring ${(await ring()).ring})`);
+	await aimAt('people:peer-bert-0002');
+	await press();
+	h.check((await ring()).ring === 'peer', `a fresh press on the moved ring works (ring ${(await ring()).ring})`);
+	await g(() => window.__tp.test.v1.vrSettingsSchema.vrSettingRow('menuPlace').set('auto')); await iwer.frames(page, 6);
 
 	// --- 2. a module's entry appears under a held trigger ---
 	await toRing('people'); await iwer.frames(page, 8);

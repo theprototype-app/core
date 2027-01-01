@@ -4,9 +4,7 @@ import { peers, meshGenModalOpen, showSidebar, inspectorClose } from '../stores/
 import { sceneCommand } from './commandsHandler.svelte';
 import { primitivesCatalog } from './primitivesCatalog';
 import { moduleAddItems, addItemGroups, runModuleCallback } from './moduleWorldItems.js';
-import { meshGenReady } from './ai/meshProviders';
-import { featureStatus } from './tools/toolStatus.js';
-import { explainMissing } from './tools/toolLinks.js'; // 59 T5
+import { editorDoor } from './editorDoor.js'; // boot-room-3: the tool registry is the editor's; /play loads this file as it starts
 import { addParticlesPreset } from './particleActions';
 import { PARTICLE_PRESETS } from './particlePresets';
 import { loadSoft, softNow } from './softbody/softProps.js';
@@ -243,7 +241,7 @@ export function buildAddChildren(pointOf) {
 		},
 		// Generate a custom mesh from a prompt (roadmap #11). 59 T5: ALWAYS listed — with no Mesh
 		// provider the row says what is missing and opens its row in Tools & connections
-		meshGenReady()
+		editorDoor().featureStatus('generateMesh').ready
 			? {
 					label: 'Generate 3D model…',
 					tooltip: 'Create a custom mesh from a text prompt',
@@ -251,8 +249,8 @@ export function buildAddChildren(pointOf) {
 				}
 			: {
 					label: 'Generate 3D model… (set up)',
-					tooltip: featureStatus('generateMesh').message,
-					action: () => explainMissing('generateMesh')
+					tooltip: editorDoor().featureStatus('generateMesh').message,
+					action: () => editorDoor().explainMissing('generateMesh')
 				}
 	];
 }

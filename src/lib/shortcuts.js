@@ -18,7 +18,7 @@ import {
 	explorerClose,
 	flowCodeClose
 } from '../stores/appStore';
-import { explainMissing } from './tools/toolLinks.js';
+import { editorDoor } from './editorDoor.js'; // boot-room-3: the panel, chat and AI keys run in the editor only (a leaf)
 import {
 	focusObject,
 	duplicateSelection,
@@ -39,8 +39,6 @@ import { snapTargets } from './snapping';
 import { cycleViewMode } from './viewMode'; // 37 R18
 import { toggleFocusAtPointer, focusActive, exitFocus } from './focusMode'; // 42 I14 (a leaf: appStore/sceneStore/bottomDock)
 import { viewportPipOpen, framePipSelection } from './viewportPip'; // 43 K5 (a leaf: sceneStore + three)
-import { togglePanel, toggleDock } from './panelToggles';
-import { toggleChatTab } from './chat/chatWindow.js'; // uir-chat
 import { toggleSidebar } from './sidebars'; // 44 M7 (a leaf: app stores + safeStorage)
 import { togglePaneOfTarget } from './ui/paneKeys.js'; // uir-polish B5 (a leaf)
 // Phase 5: the play FAB's own entry point. playMode.js imports sceneStore +
@@ -140,7 +138,7 @@ function toggleAiPrompt() {
 		aiPromptBarOpen.set(false);
 		return;
 	}
-	if (explainMissing('assistant')) return; // 59 T5: says what is missing, opens its row
+	if (editorDoor().explainMissing('assistant')) return; // 59 T5: says what is missing, opens its row
 	aiPromptBarOpen.set(true);
 }
 
@@ -525,7 +523,7 @@ export const shortcuts = [
 		// the key IS the toolbar button now (one tree in panelToggles): a buried
 		// window is raised first and only closes on the next press
 		label: 'Object list: show / bring to front / hide',
-		action: () => togglePanel('objects')
+		action: () => editorDoor().togglePanel('objects')
 	},
 	{
 		id: 'panels.node-editor',
@@ -535,7 +533,7 @@ export const shortcuts = [
 		// 36 F2: window management, not the 3D view — it also answers from a panel
 		alsoScopes: ['panel', 'objects'],
 		label: 'Node editor: show / bring to front / hide',
-		action: () => togglePanel('flow')
+		action: () => editorDoor().togglePanel('flow')
 	},
 	/*
 	 * A SHORTCUT FOR EVERY TOOLBAR TOOL, and the scheme is worth stating once.
@@ -574,7 +572,7 @@ export const shortcuts = [
 		// since a minimized dock draws nothing at all, this key is one of the only
 		// two ways back (the toolbar buttons are the other).
 		label: 'Tool dock: show / hide (Node editor, Explorer, Animation, UV, Shader, HUD…)',
-		action: () => toggleDock()
+		action: () => editorDoor().toggleDock()
 	},
 	/*
 	 * 44 M7 — THE SIDEBARS, one key each (the user: "also add shortcuts to open left and right sidebars,
@@ -609,7 +607,7 @@ export const shortcuts = [
 		group: 'Panels',
 		scope: 'global',
 		label: 'Explorer: show / bring to front / hide',
-		action: () => togglePanel('explorer')
+		action: () => editorDoor().togglePanel('explorer')
 	},
 	{
 		id: 'panels.flow-code',
@@ -626,7 +624,7 @@ export const shortcuts = [
 		group: 'Panels',
 		scope: 'global',
 		label: 'Animation: show / bring to front / hide',
-		action: () => togglePanel('animation')
+		action: () => editorDoor().togglePanel('animation')
 	},
 	{
 		id: 'panels.uv-editor',
@@ -634,7 +632,7 @@ export const shortcuts = [
 		group: 'Panels',
 		scope: 'global',
 		label: 'UV editor: show / bring to front / hide',
-		action: () => togglePanel('uv')
+		action: () => editorDoor().togglePanel('uv')
 	},
 	{
 		id: 'panels.shader-editor',
@@ -642,7 +640,7 @@ export const shortcuts = [
 		group: 'Panels',
 		scope: 'global',
 		label: 'Shader editor: show / bring to front / hide',
-		action: () => togglePanel('shader')
+		action: () => editorDoor().togglePanel('shader')
 	},
 	{
 		id: 'panels.hud-editor',
@@ -650,7 +648,7 @@ export const shortcuts = [
 		group: 'Panels',
 		scope: 'global',
 		label: 'HUD editor: show / bring to front / hide',
-		action: () => togglePanel('hud')
+		action: () => editorDoor().togglePanel('hud')
 	},
 	{
 		id: 'panels.timeline',
@@ -658,7 +656,7 @@ export const shortcuts = [
 		group: 'Panels',
 		scope: 'global',
 		label: 'Timeline: show / bring to front / hide',
-		action: () => togglePanel('timeline')
+		action: () => editorDoor().togglePanel('timeline')
 	},
 	{
 		id: 'panels.chat',
@@ -666,7 +664,7 @@ export const shortcuts = [
 		group: 'Panels',
 		scope: 'viewport',
 		label: 'Toggle chat',
-		action: () => toggleChatTab('session') // uir-chat: the Session tab of the one Chat window
+		action: () => editorDoor().toggleChatTab('session') // uir-chat: the Session tab of the one Chat window
 	},
 	{
 		id: 'panels.ai-prompt',

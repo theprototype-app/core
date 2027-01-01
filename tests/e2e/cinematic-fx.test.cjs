@@ -260,11 +260,28 @@ h.run(async () => {
 							}
 					}
 				}
-				for (let j = 0; j < W * H; j++) {
-					if (window.__fxNoiseGl?.[j] || other[j]) g[j] = 0;
-					if (window.__fxNoise?.[j] || other[j]) v[j] = 0;
+				// the test floor's BACK EDGE is a one-pixel line across the picture, and the half-pixel shift the Cinematic view
+				// uses to smooth edges can redraw all of it between two shots: about 350 px then joins whichever piece was being
+				// measured and drags its centre. Leave out that line and one row each side, in both views, and nothing else.
+				let cam;
+				window.__tp.test.v1.globalCamera.subscribe((c) => (cam = c))();
+				cam.updateMatrixWorld();
+				// the floor is a 14 x 0.1 x 6 box with its top face at y = 0
+				const [a, b] = [-7, 7].map((ex) => {
+					const n = cam.position.clone().set(ex, 0, -3).project(cam);
+					return [((n.x + 1) / 2) * W, ((1 - n.y) / 2) * H];
+				});
+				const edge = new Uint8Array(W * H);
+				for (let x = Math.max(0, Math.floor(a[0])); x < Math.min(W, Math.ceil(b[0])); x++) {
+					const row = Math.floor(a[1] + ((b[1] - a[1]) * (x + 0.5 - a[0])) / (b[0] - a[0]));
+					for (let y = row - 1; y <= row + 1; y++)
+						if (y >= 0 && y < H) edge[y * W + x] = 1;
 				}
-				// debug picture: gl footprint red, view footprint green, the noise floor and the other pieces blue
+				for (let j = 0; j < W * H; j++) {
+					if (window.__fxNoiseGl?.[j] || other[j] || edge[j]) g[j] = 0;
+					if (window.__fxNoise?.[j] || other[j] || edge[j]) v[j] = 0;
+				}
+				// debug picture: gl footprint red, view footprint green, the noise floor, the other pieces and the floor edge blue
 				const mc = document.createElement('canvas');
 				mc.width = W;
 				mc.height = H;
@@ -273,7 +290,7 @@ h.run(async () => {
 				for (let j = 0; j < W * H; j++) {
 					img.data[j * 4] = g[j] * 255;
 					img.data[j * 4 + 1] = v[j] * 255;
-					img.data[j * 4 + 2] = window.__fxNoise?.[j] || other[j] ? 160 : 0;
+					img.data[j * 4 + 2] = window.__fxNoise?.[j] || other[j] || edge[j] ? 160 : 0;
 					img.data[j * 4 + 3] = 255;
 				}
 				x.putImageData(img, 0, 0);
@@ -295,7 +312,7 @@ h.run(async () => {
 					if (v[i]) { va++; vx += i % W; vy += (i / W) | 0; if (gg[i]) vIn++; }
 				}
 				const c = (sx, sy, n) => (n ? [Math.round(sx / n), Math.round(sy / n)] : null);
-				return { maskUrl, glLift, viewLift, gl: ga, view: va, glCovered: ga ? +(gIn / ga).toFixed(2) : 0, viewCovered: va ? +(vIn / va).toFixed(2) : 0, glCentre: c(gx, gy, ga), viewCentre: c(vx, vy, va) };
+				return { maskUrl, edgeRows: [Math.floor(a[1]), Math.floor(b[1])], glLift, viewLift, gl: ga, view: va, glCovered: ga ? +(gIn / ga).toFixed(2) : 0, viewCovered: va ? +(vIn / va).toFixed(2) : 0, glCentre: c(gx, gy, ga), viewCentre: c(vx, vy, va) };
 			},
 			{ piece, W, H, PIECES }
 		);
@@ -364,6 +381,8 @@ h.run(async () => {
 		const r = await compare(p);
 		fs.writeFileSync(path.join(OUT, `mask-${p}.png`), Buffer.from(r.maskUrl.split(',')[1], 'base64'));
 		delete r.maskUrl;
+		if (p === PIECES[0]) h.check(true, `   left out of both footprints: the test floor's back edge, row ${r.edgeRows.join(' to ')} of ${H}, and one row each side`);
+		delete r.edgeRows;
 		rows[p] = r;
 		const ratio = r.gl ? r.view / r.gl : 0;
 		const near = r.glCentre && r.viewCentre ? Math.hypot(r.glCentre[0] - r.viewCentre[0], r.glCentre[1] - r.viewCentre[1]) : 999;

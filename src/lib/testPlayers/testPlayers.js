@@ -2,6 +2,7 @@
 // rows (desktop FAB + phone bar, one builder), the run's published facts, and the device cap. The sheet
 // (components/testPlayers/TestPlayers.svelte) and the runner (host.js) load only when somebody asks.
 
+import { loadPart } from '../chunkReload.js';
 import { writable, get } from 'svelte/store';
 import { mount } from 'svelte';
 import { deviceClass } from '../deviceClass.js';
@@ -40,8 +41,7 @@ let mounted = false;
 function ensureMounted() {
 	if (mounted || typeof document === 'undefined') return;
 	mounted = true;
-	void import('./lazy.js')
-		.then((l) => l.loadSheet())
+	void loadPart(() => import('./lazy.js').then((l) => l.loadSheet()))
 		.then((m) => mount(m.default, { target: document.body }))
 		.catch((e) => {
 			mounted = false;

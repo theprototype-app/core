@@ -33,8 +33,8 @@
 	import { openAccessCard } from '$lib/gameShell';
 	// 92 (GC1): the game's title screen replaces this start card when the game has one
 	import { gameMenus } from '$lib/gameMenus';
-	import { retryImport } from '$lib/chunkReload';
-	const loadTitle = () => import('../hud/GameMenusParts.svelte').catch((e) => retryImport(() => import('../hud/GameMenusParts.svelte'), e));
+	import { loadPart, retryImport } from '$lib/chunkReload';
+	const loadTitle = () => loadPart(() => import('../hud/GameMenusParts.svelte').catch((e) => retryImport(() => import('../hud/GameMenusParts.svelte'), e)));
 	/** @param {any} error */
 	const lazyFailed = (error) => (console.error('game menus: the title screen did not load', error), '');
 

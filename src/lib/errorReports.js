@@ -244,6 +244,7 @@ export function startErrorReports() {
 		reportError({ kind: 'error', message: thrown.name ? thrown.message : thrown.message || event.message || '', stack: thrown.stack, name: thrown.name, filename: event.filename });
 	});
 	window.addEventListener('unhandledrejection', (event) => {
+		if (event.defaultPrevented) return; // code asked for while offline (chunkReload)
 		// 54i b: constructor name + a safe JSON for a non-Error reason (the opaque iPad "Ma")
 		reportError({ kind: 'rejection', ...describeReason(/** @type {any} */ (event).reason) });
 	});

@@ -1,4 +1,5 @@
 <script>
+	import { loadPart } from '$lib/chunkReload.js';
 	import { keyLabel, keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// 40-image (roadmap 40 F13) — THE IMAGE EDITOR. The UV editor's shape (WindowShell: a
 	// canvas you zoom and pan, a right-hand sidebar) holding an Explorer image: crop,
@@ -283,7 +284,7 @@
 		noiseKey++;
 		noiseOpen = true;
 		if (!NoisePanel)
-			import('./ImageNoisePanel.svelte').then((m) => (NoisePanel = m.default)).catch(() => {
+			loadPart(() => import('./ImageNoisePanel.svelte')).then((m) => (NoisePanel = m.default)).catch(() => {
 				noiseOpen = false;
 				showToast('Could not load the noise panel');
 			});

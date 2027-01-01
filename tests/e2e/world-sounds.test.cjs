@@ -131,7 +131,7 @@ h.run(async () => {
 	h.check(!!first(ha, 'metal') && !!first(ha, 'grass') && !!first(ha, 'wood'), `3.1 A hears metal, grass and the crates' wood (${ha.map((x) => x.surface).join(' ')})`);
 	h.check(!!first(hb, 'metal') && !!first(hb, 'grass'), `3.2 B, who only watches, hears metal and grass too (${hb.map((x) => x.surface).join(' ')})`);
 	const [sa, sb] = [first(ha, 'metal')?.strength, first(hb, 'metal')?.strength];
-	h.check(Math.abs(sa - sb) < 0.2, `3.3 about as hard on both (${sa?.toFixed(2)} and ${sb?.toFixed(2)})`);
+	h.check(Math.abs(sa - sb) < 0.15, `3.3 about as hard on both (${sa?.toFixed(2)} and ${sb?.toFixed(2)})`);
 	h.check(Math.max(...ha.filter((x) => x.surface === 'metal').map((x) => x.strength)) === sa, '3.4 the first hit is the loudest');
 
 	h.check(!!first(ha, 'sand') && !!first(hb, 'sand') && !ha.some((x) => x.surface === 'stone'), `3.5 a floor level with the ground (within 2 cm) is what a crate sounds of (A ${ha.map((x) => x.surface).join(' ')}; B ${hb.map((x) => x.surface).join(' ')})`);

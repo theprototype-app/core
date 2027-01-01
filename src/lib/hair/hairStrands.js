@@ -153,6 +153,8 @@ const SHADOW_SHARE = 0.25;
 const DEEP = 0.85; // (deeper, a dark strip came out at the temple when wind lifts the hair)
 /** hair beside a face that leans this much shades the skin less, and this much not at all: 0 = it hangs straight down the head, 1 = across (calm hair 0.02 to 0.05, in the wind 0.11 to 0.75) */
 const LIFTED = [0.06, 0.1];
+/** and leaning this much it is blown about: the colour inside is seen on what flew past the neck (hairMapShader.js) */
+const BLOWN = [0.14, 0.34];
 /** a step longer than this (m) is a move, not a motion */
 const JUMP = 1.5;
 /** and a turn wider than this in one picture is a snap turn: the cosine of 40 degrees */
@@ -732,7 +734,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hsGrey: { value: 0 },
 		// colours by hand (hairMapShader.js): the same for the scalp, which is told them (shade)
 		hsMap: { value: NO_MAP },
-		hsMapAt: { value: new THREE.Vector3(0, 0, 1), has: !!hair.map },
+		hsMapAt: { value: new THREE.Vector4(0, 0, 1, 0), has: !!hair.map },
 		hsMapOf: { value: new THREE.Matrix4() }
 	};
 	const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.5 });
@@ -826,7 +828,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			const dry1 = light(q1);
 			on.hrMapAt.value.z = dry1 > 1e-4 ? light(inWater(q1, u.hsWet.value, isShort(), q1)) / dry1 : 1;
 			u.hsMap.value = on.hrMap.value;
-			u.hsMapAt.value.copy(on.hrMapAt.value);
+			const { x, y, z } = on.hrMapAt.value;
+			u.hsMapAt.value.set(x, u.hsLockWide.value / Math.max(1e-6, y * on.hrSpan.value.y), z, u.hsMapAt.value.w); // half a lock, seen from the middle of the head
 			u.hsMapAt.has = !!on.hrMapAt.has;
 			waysOf(on, on.hrMapAt.value.y, handsOf);
 			onHead();
@@ -837,17 +840,17 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		}
 		if (on?.hrHangs) {
 			// (only while it hangs down: wind lifts it, and the shade left behind was a stain on the cheek)
-			const on1 = nearShade > 0 && !cinema, tall1 = u.hsBelow.value;
+			const on1 = nearShade > 0 && !cinema, layers = u.hsMapAt.value.x > 1.5, tall1 = u.hsBelow.value;
 			/** @param {number} o a place in the guides @param {any} out where it was combed to, in the world */
 			const combedTo = (o, out) => out.fromArray(guides.rest, o).applyMatrix4(m4.fromArray(to, Math.floor(o / 3 / POINTS) * 16));
-			if (on1 && !beside) {
+			if ((on1 || layers) && !beside) {
 				const at = new Float32Array(guides.rest.length);
 				for (let o = 0; o < at.length; o += 3) combedTo(o, v3).toArray(at, o);
 				beside = hangsBeside(at, POINTS, q3.copy(topOf).applyMatrix4(m4.fromArray(to)), u.hsFace.value, tall1);
 			}
 			const moved = (beside ?? [[], []]).map((its) => {
 				let sum = 0;
-				for (const o of on1 ? its : []) {
+				for (const o of on1 || layers ? its : []) {
 					// from there to its tip: 0 = straight down the head, 1 = across
 					q3.fromArray(shownAt, (Math.floor(o / 3 / POINTS) * POINTS + POINTS - 1) * 3).sub(v3.fromArray(shownAt, o));
 					const along = (q3.x * tall1.x + q3.y * tall1.y + q3.z * tall1.z) / Math.max(q3.length() * Math.hypot(tall1.x, tall1.y, tall1.z), 1e-9);
@@ -855,6 +858,12 @@ export function growHair(mesh, holder, hair, tier, heads) {
 				}
 				return sum;
 			});
+			if (layers) {
+				// (only by wind: a head that turns fast swings its hair too, and a front lock went from one colour to the other. It comes and goes, wind may stop at once)
+				const at = performance.now(), w = u.hsMapAt.value.w;
+				u.hsMapAt.value.w = w + ((hasWind() ? smooth(BLOWN[0], BLOWN[1], Math.max(...moved)) : 0) - w) * (1 - Math.exp(-Math.min(1000, at - blownAt) / 300));
+				blownAt = at;
+			}
 			const [a, b] = moved.map((x) => nearShade * (1 - smooth(LIFTED[0], LIFTED[1], x)));
 			on.hrHangs.value.set(on1 ? a : 0, on1 ? b : 0, hair.curl > 0.5 ? 0.61 : 0.74); // (from further in front it was a stain on the cheek)
 		}
@@ -1168,6 +1177,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	let isNear = false;
 	/** and how far the skin behind what hangs beside its face is in the shade of it, 0 to 1 */
 	let nearShade = 0;
+	/** when `hsMapAt.w` was last told, in ms */
+	let blownAt = 0;
 	/** the places of its guides that hang furthest in front, on either side of the face @type {[number[], number[]] | null} */
 	let beside = null;
 	/** @param {any} at @param {number[]} which */
@@ -2359,7 +2370,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			wide: (0.3 * 0.9 * 10 * covered * Math.PI * height) / (n * Math.min(Math.max(hair.length, 0.12), 0.8)) / 1.6
 		},
 		/** where its guides are now, the world, POINTS a guide from root to tip: what a brush looks for (hairBrush.js) */
-		guides: () => guides.points,
+		guides: () => (guides.ready ? guides.points : null), // (all zeros until the first picture combs them)
 		counts: () => (two ? { grid: onPage?.grid, places: onPage?.places, some, now: () => { counted = -Infinity; }, gone } : { grid, places, some, step: recount }),
 		/** the lowest guide tip, in metres, and what is drawn (tests) */
 		debug: () => {

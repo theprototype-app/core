@@ -21,7 +21,7 @@ import { hairNumbers, HAIR_DEFAULTS } from '../hair/hairCore.js';
 import { reducedMotion } from '../motion.js';
 import { headFrame } from '../hair/hairStrands.js';
 import { REDUCED_LAYER } from '../overloadGuard.js';
-import { FUR_LEVELS, furAway, furGovernor, furPaint, furStart, layersSeen } from './furCore.js';
+import { FUR_LEVELS, furAway, furGovernor, furPaint, furStart, layersSeen, shadeAsked } from './furCore.js';
 import { cornersOf } from './furParts.js';
 import { animalsOf, choose, needOf } from './furAnimals.js';
 import { areaOf, facing, groundMap } from './coatCore.js';
@@ -48,7 +48,7 @@ const QUIET = 300;
 const dry = Object.freeze({ gravity: 0, damping: 0, stiffness: 1, maxOffset: 1, windFollow: 1 });
 const WAY = { back: [0, -0.35, -1], down: [0, -1, -0.15], up: [0, 1, 0], out: [0.3, 0.2, 0.9] };
 
-/** mesh -> its coat @type {Map<any, { key: string, next: string, since: number, geometry: any, holder: any, coat: any }>} */
+/** mesh -> its coat @type {Map<any, { key: string, level: string, next: string, since: number, geometry: any, holder: any, coat: any }>} */
 const coats = new Map();
 /** mesh -> the coat a worker grows for it; until it is ready the old one stays. linking = its programs @type {Map<any, { key: string, geometry: any, holder: any, plan: NonNullable<ReturnType<typeof grow>>, grown: import('./furWork.js').Answer, ready: boolean, coat: any, linking: Promise<any> | null }>} */
 const jobs = new Map();
@@ -169,6 +169,13 @@ function ruled(mesh, holder, fur) {
 
 /** @param {import('./furCore.js').Level} l @param {number} many */
 const thinner = (l, many) => Math.max(1, Math.ceil(many / l.full));
+/** how thick a coat of this density is @param {import('./furCore.js').Fur} f */
+const thick = (f) => 0.25 + 0.75 * f.density;
+/** An animal with thin coats among its own has as many hairs as one that is as thick all over @param {import('./furAnimals.js').Animal} a @param {number} needs of all its coats */
+const filling = (a, needs) => {
+	const each = a.herds.map((h) => thick(h.list[0][1]));
+	return (Math.max(...each) * needs) / a.herds.reduce((n, h, i) => n + needOf(h) * each[i], 0);
+};
 /** a coat by body part has many fine hairs while few animals have a coat @param {import('./furCore.js').Fur} f @param {import('./furCore.js').Level} l @param {number} many */
 const finer = (f, l, many) => (f.rule && many <= l.fringe ? l.fine : 1);
 /** four grounds get all their blades, more of them share what four have @param {number} grounds */
@@ -213,7 +220,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 	const blade = (f, scale) => (0.0042 * (Math.max(f.length, 1e-3) / 0.07) ** 0.45) / scale;
 	/** a hair's length in the coat's own space @param {import('./furCore.js').Fur} f @param {number} scale */
 	const long = (f, scale) => (grass ? f.length : f.length * span * holder.matrixWorld.getMaxScaleOnAxis()) / scale;
-	const most = Math.max(120, Math.round((grass ? l.blades / mown(grounds) : (l.strands * (0.25 + 0.75 * fur.density)) / thinner(l, many)) * share));
+	const most = Math.max(120, Math.round((grass ? l.blades / mown(grounds) : (l.strands * thick(fur)) / thinner(l, many)) * share));
 	const fine = parts4 ? finer(fur, l, many) : 1;
 	let want = Math.round(most * fine);
 	const shells = grass || !layers ? 0 : l.shells;
@@ -304,6 +311,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			fuFall: { value: new THREE.Vector3(0, -1, 0) },
 			fuTip: { value: new THREE.Vector4() },
 			fuCell: { value: 1 },
+			fuSpread: { value: 0 }, // 1 = its tips are far lighter than the coat (a silver fox)
 			fuHigh: { value: new THREE.Vector4(1, 1, 0, 0) }, // of the undercoat: how high its first layer stands, how much further the next
 			...(field ? { fuMap: { value: field.map }, fuArea: { value: field.where }, fuEye: { value: field.eye }, fuBase: { value: field.base } } : {}),
 			...(moved ? { fuMoved: { value: moved.texture } } : {}),
@@ -313,6 +321,15 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		};
 		const colours = g.attributes.color ?? null;
 		const around = new THREE.Sphere(new THREE.Vector3(), 1);
+		const luma = (/** @type {number} */ r, /** @type {number} */ g, /** @type {number} */ b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+		/** how light its painted colours are on average */
+		let painted = 1;
+		if (colours) {
+			const step = Math.max(1, Math.floor(colours.count / 500));
+			let sum = 0, n = 0;
+			for (let i = 0; i < colours.count; i += step, n++) sum += luma(colours.getX(i), colours.getY(i), colours.getZ(i));
+			painted = sum / Math.max(1, n);
+		}
 		/** @type {any[]} */
 		const trash = field ? [field.map] : [];
 		/** @type {any[]} */
@@ -469,6 +486,8 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			visible = there();
 		}
 
+		/** how big its animal is, in the world */
+		let body = 0;
 		/** how its shadow was last drawn: pushed so, as wet, as many hairs as long */
 		const pushShadow = new THREE.Vector3(NaN, NaN, NaN);
 		let [wetShadow, drawnShadow, longShadow] = [NaN, NaN, NaN];
@@ -533,6 +552,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			u.fuTime.value.y = world;
 			const hair = long(now, scale) * scale;
 			u.fuForm.value.x = full = hair;
+			u.fuTime.value.w = shadeAsked(hair, body);
 			u.hsWet.value = wet;
 			reshape(wet);
 			around.center.copy(at);
@@ -554,6 +574,9 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 				}
 				material.envMapIntensity = from.envMapIntensity ?? 1;
 			}
+			// how light a picture is is not known here: such a coat fades as every other
+			const own = /** @type {any} */ (parts[0]?.material), tip = u.fuTip.value;
+			u.fuSpread.value = own && !own.map && tip.w ? THREE.MathUtils.smoothstep(luma(tip.x, tip.y, tip.z) - luma(own.color.r, own.color.g, own.color.b) * painted, 0.45, 0.65) : 0;
 		}
 
 		let drawn = n;
@@ -623,8 +646,9 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			};
 		});
 
-		/** @param {import('./furCore.js').Fur} f @param {number} [whole] how long its animal is now */
-		function write(f, whole = span) {
+		/** @param {import('./furCore.js').Fur} f @param {number} [whole] how long its animal is now @param {number} [radius] of that animal, in the world */
+		function write(f, whole = span, radius = body) {
+			body = radius;
 			if (now !== f && JSON.stringify([now, span]) !== JSON.stringify([f, whole])) cast = 'no';
 			now = f;
 			span = whole;
@@ -752,6 +776,13 @@ function opening() {
 	const { mode } = get(cinematicState);
 	return mode === 'entering' || mode === 'leaving';
 }
+/** are the coats of this level on the screen? A worker grows them, and until then the old ones stay. */
+function settled() {
+	const name = level();
+	if (jobs.size) return false;
+	for (const e of coats.values()) if (e.level !== name) return false;
+	return true;
+}
 /** frame times while a coat is out, for the governor */
 function watch() {
 	watching = coats.size > 0 || (bald && !!governor?.waits);
@@ -759,7 +790,7 @@ function watch() {
 	if (!watching) return void (before = 0);
 	requestAnimationFrame((now) => {
 		const shown = frameCount(get(globalRenderer));
-		if (before && governor?.frame(now - before, opening(), shown !== picture)) arraysChanged();
+		if (before && governor?.frame(now - before, opening(), shown !== picture, settled())) arraysChanged();
 		picture = shown;
 		const frame = /** @type {any} */ (get(globalRenderer))?.info?.render.frame ?? drew + 1;
 		if (before && frame !== drew) unseen += Math.min(now - before, 250);
@@ -805,7 +836,7 @@ export function scanFur(list, skinOf = () => null, root = null) {
 	for (const { m: mesh, fur, share: part, h, a } of chosen) {
 		const { holder, span } = h;
 		const needs = l.sharing && a.herds.length > 1 ? a.herds.reduce((n, x) => n + needOf(x), 0) : 0;
-		const share = needs > 0 ? (part * needOf(h)) / needs : part;
+		const share = needs > 0 ? ((part * needOf(h)) / needs) * (l.filled ? l.filled * filling(a, needs) : 1) : part;
 		const made = SHAPE.map((k) => fur[k]).join() + (fur.rule ? JSON.stringify([fur.areas ?? 1, fur.areas?.mane ? fur.length : 0]) : '') + name + (fur.kind === 'grass' ? mown(grounds) : thinner(l, many) + '/' + finer(fur, l, coated)) + stretched(mesh) + share.toFixed(2);
 		const triangles = fur.kind === 'grass' ? 0 : ((mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count) / 3) * l.shells;
 		const layers = triangles <= layered;
@@ -814,7 +845,7 @@ export function scanFur(list, skinOf = () => null, root = null) {
 		const e = coats.get(mesh);
 		const same = e && e.geometry === mesh.geometry && e.holder === holder && (!e.coat || e.coat.parts[0].parent === scene);
 		if (e && same) {
-			e.coat?.write(fur, span);
+			e.coat?.write(fur, span, a.radius);
 			e.coat?.see();
 			e.coat?.wear(skinOf(mesh));
 			if (e.key === key) {
@@ -884,7 +915,7 @@ export function scanFur(list, skinOf = () => null, root = null) {
 				continue;
 			}
 			if (work) work.coat = null; // it is shown now
-			coat?.write(fur, span); // the numbers may have moved on meanwhile
+			coat?.write(fur, span, a.radius); // the numbers may have moved on meanwhile
 		} catch (err) {
 			console.log('fur could not grow', err); // not tried again until its shape changes
 		}
@@ -895,7 +926,7 @@ export function scanFur(list, skinOf = () => null, root = null) {
 		if (cost > 40) rest = start + cost * 3;
 		lit(skinOf(mesh));
 		coat?.wear(skinOf(mesh));
-		coats.set(mesh, { key, next: '', since: 0, geometry: mesh.geometry, holder, coat });
+		coats.set(mesh, { key, level: name, next: '', since: 0, geometry: mesh.geometry, holder, coat });
 		if (coat) for (const m of coat.parts) scene.add(m);
 	}
 	if ((coats.size || bald) && !watching) watch();

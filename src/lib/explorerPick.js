@@ -2,6 +2,7 @@
 // (material map slots, the UV editor's slots, Image to 3D, touch button images). The window itself is a
 // lazy chunk mounted on <body> for the length of one pick; this leaf only opens it and keeps the
 // "recent" list (LOCAL: a fact about this person's habits, never saved with a scene or sent).
+import { loadPart } from './chunkReload.js';
 import { safeStorage } from './safeStorage';
 import { withRecent } from './explorerPickerCore.js';
 
@@ -33,11 +34,9 @@ let closeOpen = null;
  */
 export async function pickFromExplorer(opts = {}) {
 	closeOpen?.();
-	const [{ mount, unmount }, { default: Picker }, { loadExplorer }] = await Promise.all([
-		import('svelte'),
-		import('../components/editors/ExplorerPicker.svelte'),
-		import('./explorer')
-	]);
+	const [{ mount, unmount }, { default: Picker }, { loadExplorer }] = await loadPart(() =>
+		Promise.all([import('svelte'), import('../components/editors/ExplorerPicker.svelte'), import('./explorer')])
+	);
 	await loadExplorer();
 	return new Promise((resolve) => {
 		const host = document.createElement('div');

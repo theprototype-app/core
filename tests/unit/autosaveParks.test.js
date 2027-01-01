@@ -591,23 +591,29 @@ describe('6. the Timeline, motion clips and constraints keep going while a save 
 	});
 
 	it('a playing parts clip goes on, the snapshot holds the part at rest', async () => {
-		const flap = mesh('flap', '00000000-0000-4000-8000-00000000000b');
-		kitPiece.parent.remove(kitPiece);
-		box.add(flap);
-		expect(imports.ensureClipModel(box)).toBe(true);
-		imports.addClipAction(box.uuid, new THREE.AnimationClip('Up', 100, [new THREE.VectorKeyframeTrack('flap.position', [0, 100], [0, 1, 0, 0, 101, 0])]), 'h');
-		imports.setClipPlayback(box.uuid, [{ name: 'Up', loop: false }]);
-		imports.setAnimationState(box.uuid, { clip: 'Up', playing: true, speed: 1, at: 0 }, false);
-		imports.tickAnimatedMixers();
-		const shown = flap.position.y;
-		expect(shown, 'premise: the clip poses the part').toBeGreaterThan(1);
-		const { saving, open } = await autosaveHeld();
-		const held = flap.position.y;
-		imports.tickAnimatedMixers();
-		open();
-		await saving;
-		expect(held).toBe(shown);
-		expect(savedAt('flap')).toEqual([0, 0, 0]);
+		// a clip stamp is a time of day (UTC): pin the clock at noon, so 11:00 is an hour ago whenever this runs
+		vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2030, 0, 1, 12) });
+		try {
+			const flap = mesh('flap', '00000000-0000-4000-8000-00000000000b');
+			kitPiece.parent.remove(kitPiece);
+			box.add(flap);
+			expect(imports.ensureClipModel(box)).toBe(true);
+			imports.addClipAction(box.uuid, new THREE.AnimationClip('Up', 100, [new THREE.VectorKeyframeTrack('flap.position', [0, 100], [0, 1, 0, 0, 101, 0])]), 'h');
+			imports.setClipPlayback(box.uuid, [{ name: 'Up', loop: false }]);
+			imports.setAnimationState(box.uuid, { clip: 'Up', playing: true, speed: 1, at: 11 * 3600 }, false);
+			imports.tickAnimatedMixers();
+			const shown = flap.position.y;
+			expect(shown, 'premise: the clip poses the part').toBeGreaterThan(1);
+			const { saving, open } = await autosaveHeld();
+			const held = flap.position.y;
+			imports.tickAnimatedMixers();
+			open();
+			await saving;
+			expect(held).toBe(shown);
+			expect(savedAt('flap')).toEqual([0, 0, 0]);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('a clip that turns a bone goes on, the snapshot holds the skeleton at rest', async () => {

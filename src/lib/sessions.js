@@ -23,6 +23,7 @@ export {
 	applyAskKnown,
 	pushOwnChanged,
 	sendMissed,
+	noteGuestToldByHost,
 	forgetAnswered
 } from './sessionHandshake.js';
 export {

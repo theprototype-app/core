@@ -5,6 +5,7 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import { compileAsync } from '../render/compile.js';
 import { fine } from '../render/view.js';
+import { waitNote } from '../render/lightNote.js';
 import { filming } from '../filmClock.js';
 import * as THREE from 'three';
 import { get, writable } from 'svelte/store';
@@ -21,10 +22,11 @@ import { drawNape, napePicture } from './hairNape.js';
 import { LONGEST, growHair, another, strandKey, headFrame, HEADS, paleness, wetnessOf } from './hairStrands.js';
 import { curledAt, cutOf, POINTS } from './strandsCore.js';
 import { strandsLine } from './hairCore.js';
+import { hairAsked, hairAnswered } from './hairAsked.js';
 import { reportError } from '../errorReports.js';
 
 const ID = 'hair';
-/** mesh -> what it draws with @type {Map<any, { u: any, low: boolean, geometry: any, source: any }>} */
+/** mesh -> what it draws with @type {Map<any, { u: any, low: boolean, geometry: any, source: any, hand?: boolean }>} */
 let meshes = new Map();
 /** mesh -> the strands on it @type {Map<any, { key: string, hair: any, before: any, next: string, since: number, again?: boolean, flat: boolean, geometry: any, holder: any, old?: any, grown: ReturnType<typeof growHair>, u: any }>} */
 const heads = new Map();
@@ -40,8 +42,54 @@ function byHand(u, holder, h) {
 	const look = hands?.mapLook?.(holder, h.map);
 	u.hrMap.value = look?.texture ?? NO_MAP;
 	u.hrMapAt.has = !!h.map; // (hairMapShader.js wantsHand)
-	u.hrMapAt.value.set(look ? 1 : 0, look?.at ?? 0.5, u.hrMapAt.value.z);
+	u.hrMapAt.value.set(look ? 1 + look.more : 0, look?.at ?? 0.5, u.hrMapAt.value.z);
 }
+/** scalps that wait for that program @type {WeakSet<any>} */
+const handsComing = new WeakSet();
+/** The scalp's program that reads colours, as the strands have one (hairStrands.js coloursFor). One that comes with colours has it from the start, one that gets its first later
+ * is drawn without for as long as it is made beside the drawing. It keeps it when they go. (A define: the program's name is the Cinematic view's while that is on.)
+ * @param {any} o the mesh @param {{ hand?: boolean }} e @param {boolean} wants @param {boolean} fresh its material was put on it just now */
+export function handProgram(o, e, wants, fresh) {
+	if (!(e.hand ||= wants)) return;
+	const has = (/** @type {any} */ m) => 'HS_HAND' in (m.defines ?? {});
+	const put = (/** @type {any[]} */ list) => {
+		for (const m of list) if (!has(m)) [m.defines, m.needsUpdate] = [{ ...m.defines, HS_HAND: '' }, true];
+	};
+	const own = [o.material].flat();
+	if (own.every(has)) return;
+	if (fresh) return put(own);
+	const first = own[0];
+	if (handsComing.has(first)) return;
+	handsComing.add(first);
+	const before = first.onBeforeRender;
+	// from inside a picture: only there one knows what it is drawn into, and a program is made for one target. (The Cinematic view never asks here: it has its own)
+	first.onBeforeRender = function (/** @type {any[]} */ ...args) {
+		const [renderer, scene, camera] = args;
+		first.onBeforeRender = before;
+		before.apply(first, args);
+		const target = renderer.getRenderTarget();
+		setTimeout(() => {
+			const now = o.material;
+			// another material came meanwhile: the look at the tree that finds it puts it right
+			if ([now].flat()[0] !== first) return void handsComing.delete(first); // (and this one may come back: then it asks again)
+			const done = () => put(own);
+			if (!renderer.compileAsync) return done();
+			const twins = own.map(twinOf);
+			put(twins);
+			const was = renderer.getRenderTarget();
+			renderer.setRenderTarget(target);
+			o.material = Array.isArray(now) ? twins : twins[0];
+			const made = compileAsync(renderer, o, camera, scene);
+			o.material = now;
+			renderer.setRenderTarget(was);
+			// (until the mesh drew with it, or the program went with the last one that had it)
+			const end = () => (done(), setTimeout(() => twins.forEach((m) => m.dispose()), 2000));
+			made.then(end, end);
+		});
+	};
+}
+/** a material of its own that asks for the same program @param {any} m */
+const twinOf = (m) => Object.assign(m.clone(), { onBeforeCompile: m.onBeforeCompile, customProgramCacheKey: m.customProgramCacheKey, defines: { ...m.defines } });
 /** a stroke is about to be drawn: its first dab waits for nothing */
 export const readyHands = async () => void (hands = await import('./hairMapLook.js'));
 
@@ -137,6 +185,7 @@ export function scanHair(root) {
 				return;
 			}
 			let e = meshes.get(o);
+			const was = e;
 			if (!e || e.low !== low || e.geometry !== o.geometry || e.source !== holder || !hasDeformer(o, ID)) {
 				const u = e?.u ?? kept.get(o) ?? {
 					hrA: { value: new THREE.Vector4() },
@@ -158,18 +207,20 @@ export function scanHair(root) {
 					// its strands' mark for the corner shadows (hairShader.js hairFragment)
 					hrMark: { get value() { return fine.marks ? (/** @type {any} */ (heads.get(o)?.grown?.mesh)?.strandUniforms.hsMark.value ?? 1) : 1; } }
 				};
-				e = { u, low, geometry: o.geometry, source: holder };
+				e = { u, low, geometry: o.geometry, source: holder, hand: e?.hand };
 				measure(o, holder, u);
 				addDeformer(o, ID, { kind: ID, prefix: 'hr', key: low ? 'hairlow1' : 'hair2', decl: HAIR_DECL, vertex: HAIR_VERTEX, fragment: (/** @type {string} */ s) => hairFragment(s, low), uniforms: u }, { slots: true });
 			}
 			const shade = e.u.hrCap.value.w; // its coat's own to say (furRuntime.js)
 			write(e.u, (!coat && drawnAs(heads.get(o), hair)) || hair);
 			byHand(e.u, holder, hair);
+			handProgram(o, e, !!hair.map, e !== was);
 			const on = heads.get(o);
 			(on?.old ?? on?.grown)?.shade(e.u); // the hair that is on the head now
 			if (coat && shade < 0.5) e.u.hrCap.value.w = shade;
 			next.set(o, e);
 			if (hair.length > 0 && !hangs(o)) long.push([o, hair, holder]);
+			else plain.add(o);
 		}
 		for (const c of o.children) walk(c, hair, holder, coat, bare);
 	};
@@ -305,7 +356,7 @@ export function readyHair(root, renderer, camera, target) {
 	for (const [o, e] of meshes) {
 		kept.set(o, e.u);
 		const own = o.material;
-		const twin = [own].flat().map((m) => Object.assign(m.clone(), { onBeforeCompile: m.onBeforeCompile, customProgramCacheKey: m.customProgramCacheKey }));
+		const twin = [own].flat().map(twinOf);
 		twins.push(...twin);
 		o.material = Array.isArray(own) ? twin : twin[0];
 		made.push(compileAsync(renderer, o, camera, scene));
@@ -357,6 +408,38 @@ const covered = (e) => !!e?.grown && (e.grown.stands() || !!e.old);
 const tapped = (a, b) => another(a, b) && Object.keys(b).filter((k) => typeof b[k] === 'number' && a[k] !== b[k]).length > 1;
 /** the record of the hair that is on the head now, while that of another cut is still to be drawn @param {any} e @param {any} hair */
 const drawnAs = (e, hair) => (!e?.grown || !(hair.length > 0) ? null : e.old ? e.before : e.grown.stands() && another(e.hair, hair) ? e.hair : null);
+/** "Preparing hair" on the screen, for a mesh whose new cut was picked: growing holds the thread and its programs can take seconds, so the line is
+ * drawn BEFORE that begins. `drawn`: it was in a picture @type {Map<any, { drawn: boolean, since: number, off: () => void }>} */
+const signs = new Map();
+/** meshes that were drawn with a hair look and no strands: their first strands are a change that someone made, not a scene that comes @type {WeakSet<any>} */
+const plain = new WeakSet();
+/** the line stands at least this long (ms), or it is a flash */
+const SIGN_MS = 300;
+/** Is the line for this mesh in a picture? Puts it there and looks at the tree again once it is. @param {any} mesh */
+function signDrawn(mesh) {
+	const on = signs.get(mesh);
+	if (on) return on.drawn;
+	if (typeof document === 'undefined' || playing() || filming()) return true; // no line there
+	const sign = { drawn: false, since: performance.now(), off: waitNote('hair', 0) };
+	signs.set(mesh, sign);
+	const go = () => {
+		if (sign.drawn) return;
+		sign.drawn = true;
+		arraysChanged();
+	};
+	requestAnimationFrame(() => setTimeout(go));
+	setTimeout(go, 100); // (no pictures: a hidden tab, a headset)
+	return false;
+}
+/** the new hair is on the head, or none comes any more @param {any} mesh */
+function signOff(mesh) {
+	const on = signs.get(mesh);
+	if (!on) return;
+	signs.delete(mesh);
+	const left = SIGN_MS - (performance.now() - on.since);
+	if (left > 0) setTimeout(on.off, left);
+	else on.off();
+}
 /** @param {any} e */
 const takeOff = (e) => {
 	e.old?.dispose();
@@ -369,6 +452,7 @@ const AGAIN_MS = 2000;
 const stopped = new WeakSet();
 /** @param {any} mesh @param {any} entry @param {any} error */
 function strandsStopped(mesh, entry, error) {
+	signOff(mesh); // nothing is being prepared now
 	if (stopped.has(mesh)) return;
 	stopped.add(mesh);
 	reportError({ kind: 'error', message: 'long hair stopped: ' + (error?.message ?? error), stack: error?.stack, name: error?.name });
@@ -399,6 +483,7 @@ function grow(long, tier) {
 			if (e.u) drawNape(e.u.hrNapeMap.value, null, e.u);
 			heads.delete(mesh);
 		}
+	for (const mesh of signs.keys()) if (!wanted.has(mesh)) signOff(mesh);
 	let grew = false;
 	if (eager) long = [...long].sort((a, b) => +(cutOf(a[1]) === 'crop') - +(cutOf(b[1]) === 'crop'));
 	for (const [mesh, hair, holder] of scene ? long : []) {
@@ -412,6 +497,7 @@ function grow(long, tier) {
 			if (!cut) e.grown?.write((e.hair = hair));
 			if (e.key === key) {
 				e.next = '';
+				if (!e.old) signOff(mesh); // back to the cut it has
 				continue;
 			}
 			const now = performance.now();
@@ -432,6 +518,10 @@ function grow(long, tier) {
 			lookAgain(ready - start + 5);
 			continue;
 		}
+		const picked = !eager && (e && !other ? tapped(e.hair, hair) : plain.has(mesh) || hairAsked(holder.uuid));
+		if (picked && !signDrawn(mesh)) continue;
+		hairAnswered(holder.uuid);
+		plain.delete(mesh);
 		grew = true;
 		// what is on the head stays until the new hair can be drawn
 		let old = e ? (e.old ?? (!e.again && e.grown?.stands() ? e.grown : null)) : null;
@@ -455,6 +545,7 @@ function grow(long, tier) {
 		heads.set(mesh, entry);
 		grown?.onStop((e) => strandsStopped(mesh, entry, e));
 		const swap = () => {
+			signOff(mesh);
 			if (entry.old) {
 				// the head under it goes with it
 				entry.old.dispose();

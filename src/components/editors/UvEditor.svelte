@@ -1,4 +1,5 @@
 <script>
+	import { loadPart } from '$lib/chunkReload.js';
 	import Lazy from '../shared/Lazy.svelte';
 	import { keyLabel, keyText, noEsc } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { feelSnap } from '$lib/uiHaptics'; // 103 (H13): snapping touch feedback
@@ -199,10 +200,10 @@
 	function loadPaint() {
 		// the panel chunk imports the painter: a dynamic import's preload list (the painter's whole static graph,
 		// ~400 chunk names) is written into the IMPORTING chunk, so it must not be this boot one (5 KB gz measured)
-		paintLoading ??= import('./MeshPaintPanel.svelte').then(async (panel) => {
+		paintLoading ??= loadPart(() => import('./MeshPaintPanel.svelte')).then(async (panel) => {
 			// the panel shows as soon as its own small chunk lands; the painter follows (the old brush paints meanwhile)
 			PaintPanel = panel.default;
-			paintMod = await panel.loadPainter();
+			paintMod = await loadPart(panel.loadPainter);
 		});
 		return paintLoading;
 	}

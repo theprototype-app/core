@@ -6,6 +6,7 @@
 //   5. grass: a lawn on a box, and rings of blades on a ground of 200 m
 //   6. a lower level draws less, off leaves the painted coat, None leaves nothing
 //   9. a face that moves (a shape key) takes its hairs and its undercoat along, on bones too, and back
+//   10. a page held to 30 pictures a second (a phone or a browser that saves energy) keeps its coat
 //   APP_URL=https://theprototype.app:7231/ e2e-slot --remote-only --dev $PWD 7231 -- node tests/e2e/fur-look.test.cjs
 const h = require('./helpers.cjs');
 
@@ -83,6 +84,33 @@ const make = (page, command, at, name, scale = [1, 1, 1]) =>
 		},
 		[command, at, name, scale]
 	);
+/** every picture at least 33 ms after the one before, whatever the screen does */
+const thirtyASecond = () => {
+	const real = window.requestAnimationFrame.bind(window);
+	/** @type {Map<number, FrameRequestCallback>} */
+	let waiting = new Map();
+	let id = 0;
+	let last = 0;
+	const tick = (/** @type {number} */ now) => {
+		real(tick);
+		if (now - last < 32) return;
+		last = now;
+		const list = waiting;
+		waiting = new Map();
+		for (const f of list.values()) {
+			try {
+				f(now);
+			} catch (e) {
+				setTimeout(() => {
+					throw e;
+				});
+			}
+		}
+	};
+	real(tick);
+	window.requestAnimationFrame = (f) => (waiting.set(++id, f), id);
+	window.cancelAnimationFrame = (n) => void waiting.delete(n);
+};
 const grown = (id, n = 1) => (list) => list.filter((c) => c.uuid === id && c.strands > 100).length === n;
 
 h.run(async () => {
@@ -345,6 +373,30 @@ h.run(async () => {
 			h.check((await at(1)) > rest * 0.7 && (await at(4)) < 0.002, `9. ${part} ${label} comes back with it`);
 		}
 	}
+	// ---- 10
+	const C = await h.setupPage(browser, 'C', { init: thirtyASecond });
+	const calm = await make(C.page, '/create sphere', [0, 1, 0], 'fur-calm');
+	await setFur(C.page, calm, { preset: 'fox' });
+	await h.eventually(() => coats(C.page), grown(calm), '10. a coat at 30 pictures a second', 30000);
+	const gap = await C.page.evaluate(() => new Promise((done) => {
+		const at = [];
+		requestAnimationFrame(function f(t) {
+			at.push(t);
+			at.length < 61 ? requestAnimationFrame(f) : done((at[60] - at[0]) / 60);
+		});
+	}));
+	h.check(gap > 31 && gap < 45, `10. premise: ${gap.toFixed(1)} ms from picture to picture`);
+	const start = (await debug(C.page)).level;
+	const seen = [start];
+	for (const until = Date.now() + 40000; Date.now() < until; await C.page.waitForTimeout(250)) {
+		const { level } = await debug(C.page);
+		if (level !== seen[seen.length - 1]) seen.push(level);
+	}
+	h.check(seen.length > 1, `10. premise: it was slow enough to be looked at (${seen.join(', ')})`);
+	// it looks one level lower, and one more where that one was not far enough, then gives it back: start, lower, lower, start
+	const down = seen.slice(0, -1).map((l) => ['off', 'simple', 'low', 'light', 'mid', 'high'].indexOf(l));
+	h.check(seen[seen.length - 1] === start && seen.length <= 4 && down.every((n, i) => n >= 0 && (!i || n < down[i - 1])), `10. 40 s later it is what it was, with one short look at less (${seen.join(', ')})`);
+	h.check((await coats(C.page)).filter((c) => c.uuid === calm && c.strands > 100).length === 1, '10. and the coat is there');
 	h.check(errors.length === 0, `no shader error (${errors[0] ?? 'none'})`);
 	await h.finish(browser);
 });

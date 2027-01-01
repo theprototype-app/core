@@ -100,6 +100,18 @@ describe('which failures retry', () => {
 	it('backoff is three retries, 1 / 3 / 9 s', () => {
 		expect(RETRY_DELAYS).toEqual([1000, 3000, 9000]);
 	});
+	it('a file that gave up stays marked while it is asked for again; an ordinary retry is not marked', () => {
+		noteAttempt(URL, 0);
+		noteRetryWait(URL, describeLoadError(new HttpError(503)), 1000);
+		noteAttempt(URL, 1);
+		expect(loadOf(URL)).toMatchObject({ phase: 'fetching', gaveUp: false });
+		noteFailed(URL, describeLoadError(new HttpError(404)));
+		noteAttempt(URL, 0);
+		expect(loadOf(URL)).toMatchObject({ phase: 'fetching', gaveUp: true });
+		noteDone(URL);
+		noteAttempt(URL, 0);
+		expect(loadOf(URL)?.gaveUp).toBe(false);
+	});
 	it('the tooltip names the URL, the status and the reason', () => {
 		noteFailed(URL, describeLoadError(new HttpError(404)));
 		const text = describeLoad(loadOf(URL));

@@ -1,4 +1,5 @@
 <script module>
+	import { loadPart } from '$lib/chunkReload.js';
 	import { registerSettingsKeywords } from '$lib/settingsSearch';
 	const ROW_WORDS = {
 		'export settings': ['backup', 'back up', 'save settings', 'download settings', 'json', 'move to another device', 'transfer', 'keys'],
@@ -33,7 +34,7 @@
 		if (loading) return;
 		loading = true;
 		try {
-			if (!Dialog) Dialog = (await import('./SettingsBackupDialog.svelte')).default;
+			if (!Dialog) Dialog = (await loadPart(() => import('./SettingsBackupDialog.svelte'))).default;
 			mode = which;
 			open = true;
 		} catch {

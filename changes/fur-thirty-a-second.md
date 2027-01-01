@@ -1,0 +1,1 @@
+- **Fur no longer thins out or vanishes on a screen or phone that saves energy by drawing 30 pictures a second.**

@@ -1,7 +1,7 @@
 // @ts-nocheck: plain fixtures
 // The hair map: colours by place on the scalp and by step from root to tip, as one short string in the hair record.
 import { describe, it, expect } from 'vitest';
-import { PLACES, STEPS, emptyMap, readMap, writeMap, placeAt, wayTo, colourAt, startStroke, colourRegion, REGIONS } from '../../src/lib/hair/hairMap.js';
+import { PLACES, STEPS, emptyMap, readMap, writeMap, placeAt, wayTo, colourAt, startStroke, colourRegion, REGIONS, LAYERS, WIDTHS } from '../../src/lib/hair/hairMap.js';
 import { hairOf, hairPresetOf, hairStyleOf, HAIR_DEFAULTS, MAP_MOST } from '../../src/lib/hair/hairCore.js';
 
 const RED = '#e6397c', GOLD = '#f4c542', BLUE = '#2f6fe0';
@@ -41,6 +41,16 @@ describe('the string', () => {
 		startStroke(m, { colour: GOLD, size: 0.6, strength: 0.7, mirror: true }).dab([0.3, 0.8, 0.4], 0.8);
 		const s = writeMap(m);
 		expect(writeMap(readMap(s))).toBe(s);
+	});
+	it('keeps a colour as it was picked, one step off at most on a head full of scribble', () => {
+		const m = emptyMap();
+		colourRegion(m, 'front', { colour: '#e9dcc0' });
+		expect(colourAt(readMap(writeMap(m)), [0, 0.3, 1], 0.5)).toEqual([0xe9, 0xdc, 0xc0, 255]);
+		colourRegion(m, 'all', { colours: ['#3a2417', '#c49a55', '#e9dcc0'], strength: 0.9 });
+		for (let i = 0; i < 40; i++) startStroke(m, { colour: ['#19b5b0', '#e6397c', '#f4c542'][i % 3], size: 0.25 }).dab([Math.sin(i * 7), Math.cos(i * 3), Math.sin(i * 5)], (i % 9) / 8);
+		const text = writeMap(m), back = readMap(text);
+		expect(text.length).toBeGreaterThan(12000);
+		for (let p = 0; p < m.rgba.length; p += 4) if (back.rgba[p + 3]) for (let k = 0; k < 3; k++) expect(Math.abs(back.rgba[p + k] - m.rgba[p + k])).toBeLessThanOrEqual(1);
 	});
 	it('is null for a map with nothing on it', () => expect(writeMap(emptyMap())).toBe(null));
 	it('never outgrows its room, even for a head of noise', () => {
@@ -141,10 +151,46 @@ describe('a region by name', () => {
 		expect(colourRegion(emptyMap(), 'toes', { colour: RED })).toBe(false);
 		expect(REGIONS).toContain('tips');
 	});
+	it('face takes the locks beside the face, less over the top, and its highlights stay off the soft edge', () => {
+		const m = emptyMap();
+		colourRegion(m, 'face', { colour: RED });
+		colourRegion(m, 'all', { colour: RED, layer: 'lights', strength: 0.6 }, 'face');
+		const much = (/** @type {number} */ z, y = 0.2, layer = 'hand', t = 0.5) => colourAt(m, [Math.sqrt(1 - z * z - y * y), y, z], t, layer)[3];
+		expect(much(0.42)).toBe(255);
+		expect(much(0)).toBeGreaterThan(30);
+		expect(much(0)).toBeLessThan(130);
+		expect(much(-0.3)).toBe(0);
+		expect(much(0.25, 0.85, 'hand', 0)).toBeLessThan(110); // (the crown keeps most of its own colour)
+		// it lets go of the crown bit by bit down the hair: all at one height it was a dark block over the light lock
+		const down = [0, 0.15, 0.3, 0.45, 0.6, 0.75].map((t) => much(0.25, 0.85, 'hand', t));
+		down.slice(1).forEach((v, i) => (expect(v).toBeGreaterThanOrEqual(down[i]), expect(v - down[i]).toBeLessThan(60)));
+		expect(much(0.25, 0.85, 'hand', 0.6)).toBeGreaterThan(180); // (what hangs down from it does not)
+		expect(much(0.42, 0.2, 'lights')).toBeGreaterThan(140);
+		expect(much(0.05, 0.2, 'lights')).toBe(0);
+		// the lock that grows at the forehead and lies back over the crown is not light from its root: it was a bright loop there
+		expect(much(0.5, 0.85, 'lights', 0)).toBe(0);
+		expect(much(0.5, 0.85, 'hand', 0)).toBeLessThan(60);
+		expect(much(0.5, 0.85, 'lights', 0.6)).toBeGreaterThan(100);
+		expect(much(0.6, 0.2, 'lights', 0)).toBeGreaterThan(140); // (beside the face it is)
+	});
+	it('highlights all over leave out what hangs low at the back, and most of what is right beside the face', () => {
+		const m = emptyMap();
+		colourRegion(m, 'all', { colour: RED, layer: 'lights', strength: 0.5 });
+		const much = (/** @type {number[]} */ way) => colourAt(m, way, 0.5, 'lights')[3];
+		expect(much([0.8, 0.6, 0])).toBeGreaterThan(110);
+		expect(much([0, 0.6, -0.8])).toBeGreaterThan(110);
+		expect(much([0, -0.6, -0.8])).toBe(0);
+		expect(much([0.6, 0.1, 0.79])).toBeLessThan(60);
+		expect(much([0.6, 0.1, 0.79])).toBeGreaterThan(20);
+		// a named part gets what was asked for
+		const back = emptyMap();
+		colourRegion(back, 'all', { colour: RED, layer: 'lights', strength: 0.5 }, 'inside');
+		expect(colourAt(back, [0, -0.6, -0.8], 0.5, 'lights')[3]).toBeGreaterThan(60);
+	});
 	it('stays well inside its room, all of them together', () => {
 		const m = emptyMap();
 		REGIONS.forEach((r, i) => colourRegion(m, r, { colour: [RED, GOLD, BLUE][i % 3], strength: 0.6 }));
-		expect(writeMap(m).length).toBeLessThan(12000);
+		expect(writeMap(m).length).toBeLessThan(0.6 * MAP_MOST);
 	});
 });
 
@@ -167,7 +213,7 @@ describe('in the hair record', () => {
 		expect(hairPresetOf({ ...HAIR_DEFAULTS, map: map() })).toBe('natural');
 		expect(hairStyleOf({ ...HAIR_DEFAULTS, map: map() })).toBe('none');
 	});
-	it('has room for every place and step', () => expect(PLACES * PLACES * STEPS * 4).toBe(emptyMap().rgba.length));
+	it('has room for every place and step', () => expect(PLACES * PLACES * STEPS * 4 * LAYERS.length).toBe(emptyMap().rgba.length));
 });
 
 describe('hair without colours', () => {
@@ -182,5 +228,80 @@ describe('hair without colours', () => {
 			expect(text).toContain('#ifdef HS_HAND');
 			expect(without(text)).not.toMatch(/vHsHand|hsMap\b|hsMapOf/);
 		}
+	});
+});
+
+describe('highlights, one strand and the colour inside', () => {
+	const UP2 = [0, 1, 0], LOW = [0, -0.4, -1];
+	it('keeps a head with one layer as it was written before, and brings all three back', () => {
+		const m = emptyMap();
+		colourRegion(m, 'tips', { colour: RED });
+		expect(writeMap(m).startsWith('h1.')).toBe(true);
+		colourRegion(m, 'all', { colour: GOLD, strength: 0.4, layer: 'lights' });
+		colourRegion(m, 'all', { colour: BLUE, layer: 'inner' });
+		m.wide = 2;
+		const text = writeMap(m), back = readMap(text);
+		expect(text.startsWith('h2.')).toBe(true);
+		expect(back.wide).toBe(2);
+		close(colourAt(back, UP2, 1, 'hand').slice(0, 3), rgb(RED));
+		close(colourAt(back, UP2, 0.5, 'lights'), [...rgb(GOLD), 102]);
+		close(colourAt(back, UP2, 0.5, 'inner').slice(0, 3), rgb(BLUE));
+		expect(hairOf({ style: 'long', map: text }).map).toBe(text);
+	});
+	it('leaves the other layers alone, and Take off clears them all', () => {
+		const m = emptyMap();
+		startStroke(m, { colour: GOLD, layer: 'lights', where: 'whole', size: 0.5, strength: 0.5 }).dab(UP2, 0.5);
+		expect(colourAt(m, UP2, 0.5, 'hand')[3]).toBe(0);
+		startStroke(m, { colour: RED, where: 'whole', size: 0.5, strength: 1 }).dab(UP2, 0.5);
+		startStroke(m, { erase: true, where: 'whole', size: 0.8, strength: 1 }).dab(UP2, 0.5);
+		for (const l of LAYERS) expect(colourAt(m, UP2, 0.5, l)[3]).toBe(0);
+	});
+	it('a second stroke of highlights makes no more of them than the brush says', () => {
+		const m = emptyMap();
+		for (let i = 0; i < 4; i++) startStroke(m, { colour: GOLD, layer: 'lights', where: 'whole', size: 0.5, strength: 0.4 }).dab(UP2, 0.5);
+		close([colourAt(m, UP2, 0.5, 'lights')[3]], [102], 2);
+	});
+	it('one strand is narrow', () => {
+		const m = emptyMap();
+		startStroke(m, { colour: BLUE, layer: 'lights', where: 'whole', size: 0.115, soft: 0.35, strength: 1 }).dab(LOW, 0.5);
+		expect(colourAt(m, LOW, 0.5, 'lights')[3]).toBeGreaterThan(120);
+		let places = 0;
+		const from = PLACES * PLACES * STEPS * 4;
+		for (let i = 0; i < PLACES * PLACES; i++) if (m.rgba[from + i * 4 + 3] > 60) places++;
+		expect(places).toBeGreaterThan(0);
+		expect(places).toBeLessThanOrEqual(6);
+	});
+	it('balayage has more of them toward the tips', () => {
+		const m = emptyMap();
+		colourRegion(m, 'lengths', { colour: GOLD, layer: 'lights', strength: 0.8 });
+		const much = [0, 0.4, 1].map((t) => colourAt(m, UP2, t, 'lights')[3]);
+		expect(much[0]).toBeLessThan(much[1]);
+		expect(much[1]).toBeLessThan(much[2]);
+	});
+	it('a later change keeps the first colour further down', () => {
+		const [early, late] = [0.3, 0.75].map((turn) => (colourRegion.length, ((m) => (colourRegion(m, 'all', { colours: ['#000000', '#ffffff'], turn }), colourAt(m, UP2, 0.5)[0]))(emptyMap())));
+		expect(early).toBeGreaterThan(late + 60);
+	});
+	it('refuses layers and widths it does not know', async () => {
+		const { deflateSync, inflateSync } = await import('fflate');
+		const m = emptyMap();
+		colourRegion(m, 'all', { colour: BLUE, layer: 'inner' });
+		const raw = inflateSync(Buffer.from(writeMap(m).slice(3), 'base64'));
+		const wrong = (k, v) => ((raw[k] = v), 'h2.' + Buffer.from(deflateSync(raw)).toString('base64'));
+		expect(readMap(wrong(5, WIDTHS.length))).toBe(null);
+		raw[5] = 1;
+		expect(readMap(wrong(4, 20))).toBe(null);
+		expect(readMap(wrong(4, 0))).toBe(null);
+	});
+});
+
+describe('a stroke over hair that lies under the rest', () => {
+	it('takes only the colour inside away there', () => {
+		const m = emptyMap(), way = [0, 0, -1];
+		colourRegion(m, 'all', { colour: RED });
+		colourRegion(m, 'all', { colour: BLUE, layer: 'inner' });
+		startStroke(m, { erase: true, where: 'whole', size: 0.6, strength: 1 }).dab(way, 0.5, true);
+		expect(colourAt(m, way, 0.5, 'hand')[3]).toBeGreaterThan(200);
+		expect(colourAt(m, way, 0.5, 'inner')[3]).toBe(0);
 	});
 });

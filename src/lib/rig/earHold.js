@@ -12,7 +12,7 @@ const STANDS = 2.2;
 /** the sharpest cut lies a little up the ear: its foot is the lowest one that is still this good beside it */
 const KEEP = 0.6;
 /** the foot is cut by a plane that leans at most this far from straight across the ear (cosine), and so many of them are tried */
-const LEAN = 0.6, TRIES = 90;
+const LEAN = 0.6, TRIES = 60;
 
 /** @typedef {ArrayLike<number>} V3 */
 const sub = (/** @type {V3} */ a, /** @type {V3} */ b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -30,6 +30,27 @@ function around(a) {
 }
 
 /**
+ * Sorts points from the top down to `low`, over and over for other heights: in two rounds of 2048 boxes, as comparing them
+ * for every cut took longer than all the rest. (boxes a four-millionth of the height: far under what a cut can tell)
+ * @param {number} M how many points
+ */
+function byDepth(M) {
+	const N = 2048, key = new Uint32Array(M), one = new Uint32Array(M), order = new Uint32Array(M), lo = new Uint32Array(N + 1), hi = new Uint32Array(N + 1);
+	return (/** @type {Float64Array} */ h, /** @type {number} */ low) => {
+		let high = -Infinity, m = 0;
+		for (let i = 0; i < M; i++) if (h[i] > high) high = h[i];
+		const fine = (N * N - 1) / (high - low || 1);
+		lo.fill(0);
+		hi.fill(0);
+		for (let i = 0; i < M; i++) if (h[i] >= low) { const k = key[i] = (high - h[i]) * fine; lo[(k & (N - 1)) + 1]++; hi[(k >>> 11) + 1]++; m++; }
+		for (let b = 0; b < N; b++) { lo[b + 1] += lo[b]; hi[b + 1] += hi[b]; }
+		for (let i = 0; i < M; i++) if (h[i] >= low) one[lo[key[i] & (N - 1)]++] = i;
+		for (let o = 0; o < m; o++) { const i = one[o]; order[hi[key[i] >>> 11]++] = i; }
+		return { order, m };
+	};
+}
+
+/**
  * The points of one ear: of all plane cuts below its tip, the one that takes off the most skin and still leaves a small hole.
  * (on down the ear the hole stays small; once the cut reaches the skull it grows at once)
  * @param {{Q: V3, tall: number[], points: number[], from: V3, to: V3, past: (v: number) => boolean}} o tall = the triangles' corners; past = over the middle line
@@ -38,20 +59,27 @@ function around(a) {
 export function earPoints({ Q, tall, points, from, to, past }) {
 	const axis = sub(to, from), EL = Math.hypot(...axis), at = (/** @type {number} */ v) => [Q[v * 3], Q[v * 3 + 1], Q[v * 3 + 2]];
 	if (!(EL > 0)) return null;
-	const some = points.filter((v) => Math.hypot(...sub(at(v), from)) < EL * REACH), M = some.length, slot = new Map(some.map((v, i) => [v, i]));
+	const some = points.filter((v) => Math.hypot(...sub(at(v), from)) < EL * REACH), M = some.length, slot = new Int32Array(Q.length / 3).fill(-1);
+	some.forEach((v, i) => { slot[v] = i; });
 	if (M < 8) return null;
 	// (joined by triangles only: an ear that is a piece of its own is not followed on to the head it stands on)
-	const face = new Float64Array(M * 3), area = new Float64Array(M), rim = new Uint8Array(M), by = some.map(() => /** @type {Set<number>} */ (new Set()));
+	const face = new Float64Array(M * 3), area = new Float64Array(M), rim = new Uint8Array(M), many = new Uint32Array(M + 1);
 	for (let t = 0; t < tall.length; t += 3) {
-		const q = [slot.get(tall[t]), slot.get(tall[t + 1]), slot.get(tall[t + 2])];
-		if (q.every((x) => x === undefined)) continue;
+		if (slot[tall[t]] < 0 && slot[tall[t + 1]] < 0 && slot[tall[t + 2]] < 0) continue;
+		const q = [slot[tall[t]], slot[tall[t + 1]], slot[tall[t + 2]]];
 		const a = at(tall[t]), u = sub(at(tall[t + 1]), a), v = sub(at(tall[t + 2]), a), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n);
-		for (const i of q) if (i !== undefined) for (const k of q) if (k === undefined) rim[i] = 1; else if (k !== i) by[i].add(k);
-		for (const i of q) if (i !== undefined) { area[i] += l / 6; for (let k = 0; k < 3; k++) face[i * 3 + k] += n[k] / 6; }
+		for (const i of q) if (i >= 0) for (const k of q) if (k < 0) rim[i] = 1; else if (k !== i) many[i + 1]++;
+		for (const i of q) if (i >= 0) { area[i] += l / 6; for (let k = 0; k < 3; k++) face[i * 3 + k] += n[k] / 6; }
 	}
+	// the neighbours of point i: next[first[i]] up to next[last[i]] (one plain list, gone through for every cut, each in it once)
+	for (let i = 0; i < M; i++) many[i + 1] += many[i];
+	const first = many.slice(), last = many, next = new Uint32Array(first[M]);
+	const join = (/** @type {number} */ i, /** @type {number} */ k) => { if (i < 0 || k < 0 || i === k) return; for (let e = first[i]; e < last[i]; e++) if (next[e] === k) return; next[last[i]++] = k; };
+	for (let t = 0; t < tall.length; t += 3) for (let e = 0; e < 3; e++) { const i = slot[tall[t + e]], k = slot[tall[t + (e + 1) % 3]]; join(i, k); join(k, i); }
 	const P = some.map(at), bone = unit(axis);
 	let tip = 0;
 	for (let i = 1, d = Infinity; i < M; i++) { const e = Math.hypot(...sub(P[i], to)); if (e < d) { d = e; tip = i; } }
+	const h = new Float64Array(M), edge = new Uint8Array(M), sorted = byDepth(M);
 	const up = new Int32Array(M), A = new Float64Array(M), H = new Float64Array(M), count = new Int32Array(M);
 	const root = (/** @type {number} */ i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
 	// pieces of their own that stand on the joint (an ear made apart, or the lining of one) are ear, all of them
@@ -59,7 +87,7 @@ export function earPoints({ Q, tall, points, from, to, past }) {
 	for (let i = 0; i < M; i++) if (!seen[i]) {
 		const g = new Set([i]), c = [0, 0, 0];
 		let all = 0, under = 0, open = false;
-		for (const k of g) { seen[k] = 1; if (rim[k]) open = true; all += area[k]; if (dot(sub(P[k], from), bone) < -0.1 * EL) under += area[k]; for (let e = 0; e < 3; e++) c[e] += P[k][e] * area[k]; for (const u of by[k]) g.add(u); }
+		for (const k of g) { seen[k] = 1; if (rim[k]) open = true; all += area[k]; if (dot(sub(P[k], from), bone) < -0.1 * EL) under += area[k]; for (let e = 0; e < 3; e++) c[e] += P[k][e] * area[k]; for (let e = first[k]; e < last[k]; e++) g.add(next[e]); }
 		const off = sub(c.map((x) => x / (all || 1)), from), t = dot(off, bone);
 		if (!open && under < 0.35 * all && t > 0.1 * EL && t < EL && Math.hypot(...off.map((x, k) => x - bone[k] * t)) < EL * 0.4) for (const k of g) own.add(k);
 	}
@@ -68,12 +96,15 @@ export function earPoints({ Q, tall, points, from, to, past }) {
 	/** @type {{stands: number, skin: number, n: number[], h: number}[]} */
 	const cuts = [];
 	for (const n of around(bone)) {
-		const h = P.map((p) => dot(p, n)), order = P.map((_, i) => i).sort((x, y) => h[y] - h[x]), edge = ends.slice();
+		const low = dot(from, n) - DEEP * EL;
+		for (let i = 0; i < M; i++) h[i] = P[i][0] * n[0] + P[i][1] * n[1] + P[i][2] * n[2];
+		const { order, m } = sorted(h, low);
+		edge.set(ends);
 		up.fill(-1);
-		for (const i of order) {
+		for (let o = 0; o < m; o++) {
+			const i = order[o];
 			up[i] = i; A[i] = area[i]; H[i] = face[i * 3] * n[0] + face[i * 3 + 1] * n[1] + face[i * 3 + 2] * n[2]; count[i] = 1;
-			for (const k of by[i]) if (up[k] >= 0) { const a = root(k), b = root(i); if (a === b) continue; up[a] = b; A[b] += A[a]; H[b] += H[a]; count[b] += count[a]; edge[b] |= edge[a]; }
-			if (h[i] < dot(from, n) - DEEP * EL) break;
+			for (let e = first[i], b = i; e < last[i]; e++) if (up[next[e]] >= 0 && up[next[e]] !== b) { const a = root(next[e]); if (a === b) continue; up[a] = b; A[b] += A[a]; H[b] += H[a]; count[b] += count[a]; edge[b] |= edge[a]; }
 			if (up[tip] < 0) continue;
 			const r = root(tip);
 			if (edge[r]) break; // it has run off the place looked at, or over to the other ear: that is the head
@@ -83,8 +114,8 @@ export function earPoints({ Q, tall, points, from, to, past }) {
 	}
 	if (!cuts.length) return null;
 	const top = cuts.reduce((m, c) => Math.max(m, c.stands), 0), best = cuts.reduce((m, c) => (c.stands >= top * KEEP && c.skin > m.skin ? c : m), { stands: 0, skin: 0, n: [0, 0, 0], h: 0 });
-	const { n, h } = best, on = new Set([tip]);
-	for (const i of on) for (const k of by[i]) if (dot(P[k], n) >= h - 1e-9) on.add(k);
+	const { n, h: cut } = best, on = new Set([tip]);
+	for (const i of on) for (let e = first[i]; e < last[i]; e++) { const k = next[e]; if (dot(P[k], n) >= cut - 1e-9) on.add(k); }
 	return new Set([...on, ...own].map((i) => some[i]));
 }
 

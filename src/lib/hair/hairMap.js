@@ -5,7 +5,7 @@
 // A PLACE is the way out from the middle of the head, laid flat round the crown: the middle of the square is straight up, its
 // rim is far down the neck, +x is the figure's left, +z its face. No seam in the hair, the other side is the mirrored place,
 // and no texture coordinates are needed. It belongs to the scalp, not to a hair: another cut keeps its colours.
-import { deflateSync, inflateSync } from 'fflate';
+import { Deflate, inflateSync } from 'fflate';
 import { MAP_MOST } from './hairCore.js';
 
 /** places across the square, and steps along a hair */
@@ -59,19 +59,50 @@ for (let j = 0; j < PLACES; j++)
 		if (Math.hypot(u - 0.5, v - 0.5) < 0.5 + 1.5 / PLACES) cells.push({ i: j * PLACES + i, way: wayTo(u, v) }); // (a row more: the picture is read between places)
 	}
 
+/** packing that is quick, and the tightest: a quarter of the time for a twelfth more letters. The tight one only where a map has no room by less than that */
+const [QUICK, TIGHT, NEARLY] = [7, 9, 1.25];
+/** the layers of a map as they were packed last, by layer and way of packing: a stroke paints one, and the others go out again as they are
+ * @type {WeakMap<HairMap, Map<string, { bytes: Uint8Array, made: Uint8Array }>>} */
+const kept = new WeakMap();
+/** One layer, packed by itself up to a whole byte: one behind the other they are one plain stream. @param {HairMap} m @param {string} key @param {Uint8Array} bytes @param {number} level @returns {Uint8Array} */
+function packed(m, key, bytes, level) {
+	let own = kept.get(m);
+	if (!own) kept.set(m, (own = new Map()));
+	const was = own.get(key);
+	if (was && was.bytes.every((x, i) => x === bytes[i])) return was.made;
+	/** @type {Uint8Array[]} */
+	const out = [];
+	const z = new Deflate({ level: /** @type {any} */ (level) }, (part) => out.push(part));
+	z.push(bytes);
+	z.flush(true);
+	const made = joined(out);
+	own.set(key, { bytes, made });
+	return made;
+}
+/** @param {Uint8Array[]} parts */
+function joined(parts) {
+	const all = new Uint8Array(parts.reduce((sum, x) => sum + x.length, 0));
+	let at = 0;
+	for (const x of parts) all.set(x, at), (at += x.length);
+	return all;
+}
+/** a few bytes as they are, in a packed stream @param {number[]} bytes */
+const asIs = (bytes) => Uint8Array.from([0, bytes.length, 0, 255 - bytes.length, 255, ...bytes]);
+/** ... and its end */
+const END = Uint8Array.of(3, 0);
+
 /** The string, null when nothing is coloured. @param {HairMap} m @returns {string | null} */
 export function writeMap(m) {
 	const n = cells.length * STEPS;
 	const used = LAYERS.map((_, l) => l).filter((l) => anyIn(m, l));
 	if (!used.length) return null;
-	const plain = used.length === 1 && !used[0], start = plain ? 4 : 6;
+	const plain = used.length === 1 && !used[0];
 	for (const [bits, much, coarse] of ROOM) {
 		const [most, all] = [2 ** bits - 1, 2 ** much - 1];
-		const out = new Uint8Array(start + n * 4 * used.length);
-		out.set([PLACES, STEPS, Math.round(m.at * 255), bits * 16 + much, ...(plain ? [] : [used.reduce((sum, l) => sum + 2 ** l, 0), m.wide])]);
 		let any = false;
-		for (const [nth, l] of used.entries())
-			for (let s = 0, o = start + nth * n * 4; s < STEPS; s++)
+		const layers = used.map((l) => {
+			const out = new Uint8Array(n * 4);
+			for (let s = 0, o = 0; s < STEPS; s++)
 				for (const { i } of cells) {
 					const from = coarse > 1 ? i - (i % PLACES % coarse) - (Math.floor(i / PLACES) % coarse) * PLACES : i;
 					const p = (l * LAYER + s * PLACES * PLACES + from) * 4, a = Math.round((m.rgba[p + 3] / 255) * all);
@@ -82,12 +113,18 @@ export function writeMap(m) {
 					}
 					o++;
 				}
+			return out;
+		});
 		if (!any) return null;
-		const packed = deflateSync(out, { level: 9 });
-		let text = '';
-		for (let i = 0; i < packed.length; i += 8192) text += String.fromCharCode(...packed.subarray(i, i + 8192));
-		const made = (plain ? HEAD : HEAD2) + btoa(text);
-		if (made.length <= (bits > 7 ? FULL : MAP_MOST)) return made;
+		const head = asIs([PLACES, STEPS, Math.round(m.at * 255), bits * 16 + much, ...(plain ? [] : [used.reduce((sum, l) => sum + 2 ** l, 0), m.wide])]), room = bits > 7 ? FULL : MAP_MOST;
+		for (const level of [QUICK, TIGHT]) {
+			const whole = joined([head, ...used.map((l, nth) => packed(m, [l, bits, much, coarse, level].join(), layers[nth], level)), END]);
+			let text = '';
+			for (let i = 0; i < whole.length; i += 8192) text += String.fromCharCode(...whole.subarray(i, i + 8192));
+			const made = (plain ? HEAD : HEAD2) + btoa(text);
+			if (made.length <= room) return made;
+			if (made.length > room * NEARLY) break;
+		}
 	}
 	return null;
 }

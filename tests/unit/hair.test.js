@@ -172,7 +172,7 @@ describe('a tuned style keeps its name', () => {
 describe('a scalp\'s program that reads colours by hand', () => {
 	const has = (m) => 'HS_HAND' in m.defines;
 	it('is all there is of them in the text: without it no map, no layers', () => {
-		const text = hairFragment(FRAG, true), at = text.indexOf('#ifdef HS_HAND'), other = text.indexOf('#else', at), end = text.indexOf('#endif', other);
+		const text = hairFragment(FRAG, true), at = text.indexOf('#ifdef HS_HAND'), other = text.lastIndexOf('#else', text.indexOf('void hrPaint(vec3 own) {}')), end = text.indexOf('#endif', other);
 		expect(text.slice(at, other)).toContain('hmAll(');
 		const without = text.slice(0, at) + text.slice(other + 5, end) + text.slice(end + 6);
 		expect(without).not.toMatch(/\bhm[A-Z]\w*|\bhrMap/);
@@ -192,10 +192,10 @@ describe('a scalp\'s program that reads colours by hand', () => {
 	});
 	it('is made beside the drawing for one that gets its first colour later, and stays when they go', async () => {
 		const o = mesh(), m = o.material, e = {}, made = [];
-		handProgram(o, e, false, false);
+		handProgram(o, e, 0, false);
 		expect(has(m)).toBe(false);
-		handProgram(o, e, true, false);
-		handProgram(o, e, true, false); // looked at again before the next picture
+		handProgram(o, e, 1, false);
+		handProgram(o, e, 1, false); // looked at again before the next picture
 		expect(has(m)).toBe(false); // drawn without for now
 		let ready;
 		const renderer = { getRenderTarget: () => 'view', setRenderTarget() {}, compileAsync: (x) => (made.push(x.material), new Promise((r) => (ready = r))) };
@@ -208,20 +208,40 @@ describe('a scalp\'s program that reads colours by hand', () => {
 		expect([o.material === m, has(m)]).toEqual([true, false]);
 		ready();
 		await vi.waitFor(() => expect(has(m)).toBe(true));
-		handProgram(o, e, false, false);
+		handProgram(o, e, 0, false);
 		expect(has(m)).toBe(true);
+	});
+	it('is made once more when a layer over the first one comes, and the old one draws for that long', async () => {
+		const o = mesh(), m = o.material, e = {}, made = [], waits = [];
+		const layers = (x) => 'HS_LAYERS' in x.defines;
+		const renderer = { getRenderTarget: () => null, setRenderTarget() {}, compileAsync: (x) => (made.push(x.material), new Promise((r) => waits.push(r))) };
+		const look = (level) => (handProgram(o, e, level, false), m.onBeforeRender(renderer, new THREE.Scene(), null));
+		look(1);
+		await vi.waitFor(() => expect(made.length).toBe(1));
+		expect([has(made[0]), layers(made[0])]).toEqual([true, false]);
+		look(2); // the first highlight, while the first program is on its way
+		waits[0]();
+		await vi.waitFor(() => expect(has(m)).toBe(true));
+		expect(layers(m)).toBe(false);
+		look(2);
+		await vi.waitFor(() => expect(made.length).toBe(2));
+		expect([layers(made[1]), layers(m)]).toEqual([true, false]);
+		waits[1]();
+		await vi.waitFor(() => expect(layers(m)).toBe(true));
+		look(1); // taken back: it keeps it
+		expect([layers(m), made.length]).toEqual([true, 2]);
 	});
 	it('is asked for again when the material was off the mesh for a moment', async () => {
 		const o = mesh(), m = o.material, e = {}, made = [];
 		const renderer = { getRenderTarget: () => null, setRenderTarget() {}, compileAsync: (x) => (made.push(x.material), Promise.resolve()) };
 		const draw = () => m.onBeforeRender(renderer, new THREE.Scene(), null);
-		handProgram(o, e, true, false);
+		handProgram(o, e, 1, false);
 		draw();
 		o.material = new THREE.MeshStandardMaterial(); // before its turn came
 		await new Promise((r) => setTimeout(r, 20));
 		expect(made.length).toBe(0);
 		o.material = m;
-		handProgram(o, e, true, false);
+		handProgram(o, e, 1, false);
 		draw();
 		await vi.waitFor(() => expect(has(m)).toBe(true));
 		expect(made.length).toBe(1);

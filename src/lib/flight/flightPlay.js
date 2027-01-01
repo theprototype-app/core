@@ -197,10 +197,11 @@ const wings = () => (f ? wingsNow || 1 : 0);
  * @returns {boolean} false = draw the avatar
  */
 function stand(id, root, glide, self, dt, shown) {
-	const flying = self ? !!f : get(peerPlayModes)[id] === 'playing';
+	// a player who does not glide (a headset person walks) sends no wings and stays an avatar
+	const flying = self ? !!f : get(peerPlayModes)[id] === 'playing' && root.userData.wings > 0;
 	if (flying && glide?.target) {
 		configure(glide);
-		if (flyBird(id, glide.target, root, self && f ? flightPose(f) : null, self ? wings() : root.userData.wings || 1, cfg, dt, shown)) return true;
+		if (flyBird(id, glide.target, root, self && f ? flightPose(f) : null, self ? wings() : root.userData.wings, cfg, dt, shown)) return true;
 	}
 	dropBird(id);
 	return false;

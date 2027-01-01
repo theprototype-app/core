@@ -29,6 +29,8 @@ import { hangsBeside, fineOrder, fineWatch, SOAKED, SOAKED_UNTIL, seenSoaked, se
 
 /** the longest a head waits for its programs, ms: Windows takes 3 to 4 s where a Mac takes one */
 export const LONGEST = 8000;
+/** ... where other hair is on the head till then: a phone's strands, and on every screen the scalp's program that comes with a cut */
+export const LONGEST_CUT = 3000;
 /** how many heads are drawn with each kind of programs @type {Map<string, number>} */
 const drawnKinds = new Map();
 /** What joins the lines of a kind later, each when its own program is ready: the soft edge and the shadow. All heads of a kind get it at once
@@ -947,8 +949,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	strands.raycast = () => {};
 	strands.castShadow = tier === 'pc';
 	strands.receiveShadow = true;
-	/** what programs it draws with: heads of one kind share them */
-	const kind = tier + (crop ? ' crop' : '') + ['', ' hand', ' layers'][handLevel(hair.map)];
+	/** what programs it draws with: heads of one kind share them (long, curly and the other cuts of a phone each have their own) */
+	const kind = tier + (crop ? ' crop' : '') + (!parts ? '' : fewDry ? ' few' : sameShape(true) ? ' same' : '') + ['', ' hand', ' layers'][handLevel(hair.map)];
 	let stands = false;
 	let gone1 = false;
 	/** a picture had it: only then may go what was there before */
@@ -1010,13 +1012,15 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	};
 	/** Its programs are big. Waited for in the picture they were a freeze, at the first head of a visit the longest of all: they are made beside the drawing, after the next
 	 * picture of the head (a program is made for that picture's target and lights), and only then is the hair drawn. Is it to wait? @param {() => void} done
-	 * @param {any} [over] the hair that is on the head till then */
-	function later(done, over = null) {
+	 * @param {any} [over] the hair that is on the head till then @param {Promise<any> | null} [also] what else has to be ready before that hair goes (hairRuntime.js clipping) */
+	function later(done, over = null, also = null) {
 		whenSeen = done;
 		/** @type {any} */ (strands).takesOver = over;
 		// (the Cinematic view makes each head programs of its own)
-		// (a phone and a headset draw it at once, as ever: there the wait was longer than the stop it saves)
-		if (tier !== 'pc' || (drawnKinds.get(kind) && !viewOwnsFrame()) || here || filming()) {
+		// (a phone and a headset draw it at once, as ever: there the wait was longer than the stop it saves. But a phone that has other hair on the head till then misses nothing,
+		// and that stop was the longest of a cut: the page stood still until the card had linked the new program)
+		const mine = (tier !== 'pc' && !(tier === 'phone' && over)) || !!(drawnKinds.get(kind) && !viewOwnsFrame());
+		if (here || filming() || (mine && !(over && also))) {
 			stand();
 			seenBy();
 			return true;
@@ -1025,19 +1029,27 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		/** @type {any} */ (strands).waits = true; // a picture beside the view shows it all the same (showWaiting)
 		let asked = false;
 		let counted = false;
+		const turnOver = () => {
+			if (!counted) return;
+			counted = false;
+			finePicture.making--;
+			if (!--turn.count) for (const go of turn.next.splice(0)) go();
+		};
 		const up = () => {
 			clearTimeout(limit);
-			if (counted) {
-				counted = false;
-				finePicture.making--;
-				if (!--turn.count) for (const go of turn.next.splice(0)) go();
-			}
+			turnOver();
 			if (stands || gone1) return;
 			stand();
 			seenBy();
 		};
 		letGo = up;
-		const limit = setTimeout(up, LONGEST); // too slow, or nobody asks: drawn as it is, the picture waits for what is missing
+		/** the other program is there, or was waited for long enough @type {Promise<any> | null} */
+		const others = over && also ? Promise.race([also, new Promise((r) => setTimeout(r, LONGEST_CUT))]) : null;
+		const limit = setTimeout(up, mine || tier === 'phone' ? LONGEST_CUT : LONGEST); // too slow, or nobody asks: drawn as it is, the picture waits for what is missing
+		if (mine) {
+			others?.then(up);
+			return true;
+		}
 		begin = (renderer, drawnIn, camera, target, mrt) => {
 			if (asked || stands || gone1) return;
 			// (without this nobody says when a program is ready)
@@ -1049,22 +1061,22 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			turn.kind = kind;
 			turn.count++;
 			finePicture.making++;
-			if (parts)
-				try {
-					scene = strands.parent ?? drawnIn;
-					tick(filmMs()); // is it wet? A phone has a program for each
-					programFor(renderer, drawnIn, camera);
-				} catch {
-					/* its first picture says so */
-				}
 			setTimeout(() => {
 				if (gone1 || stands) return up(); // the limit came first: it is drawn already
+				if (parts)
+					try {
+						scene = strands.parent ?? drawnIn;
+						tick(filmMs()); // is it wet? A phone has a program for each (after the picture: the first step takes as long as half the growing)
+						programFor(renderer, drawnIn, camera);
+					} catch {
+						/* its first picture says so */
+					}
 				/** @type {any[]} */
 				let made = [];
 				// the lines alone: beside others in the card's driver they came late, and a head without its soft edge is a head with hair
 				const alone = new THREE.Mesh(geometry, material);
 				alone.receiveShadow = strands.receiveShadow;
-				const later1 = !mrt && !partsOf.has(kind);
+				const later1 = tier === 'pc' && !mrt && !partsOf.has(kind); // (the others have neither)
 				// (its turn may come later: render/compile.js)
 				const start = (/** @type {() => any} */ f) => {
 					if (gone1 || stands) return null;
@@ -1087,8 +1099,13 @@ export function growHair(mesh, holder, hair, tier, heads) {
 				} catch (e) {
 					console.log('hair programs were not prepared', e);
 				}
-				Promise.allSettled(made).then(() => {
+				const ready = Promise.allSettled(made).then(() => {
 					if (gone1) giveBack();
+					if (!others) return;
+					turnOver(); // the next kind need not wait for this head's scalp
+					return others;
+				});
+				ready.then(() => {
 					if (gone1 || stands || !later1 || partsOf.has(kind)) return up();
 					partsOf.set(kind, { edge: false, shadow: false, tell: new Set() });
 					up();

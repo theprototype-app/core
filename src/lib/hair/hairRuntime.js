@@ -101,13 +101,15 @@ function beside(o, own, level, laid, end, wanted = () => true) {
 }
 /** SCALPS THAT WILL BE CLIPPED: a head with highlights under long strands, for which a clipped cut was picked. Its scalp is drawn with the program for strands till that cut is on the head, and that
  * one shows a clipped scalp the colours of the roots: wrong, and then a jump. So the other program is asked for at the pick, and is put on with the new hair. `twins` keep it till then
- * @type {Map<any, { first: any, twins: any[] | null, over: boolean }>} */
+ * and the old hair stays till they are there (`ready`; hairStrands.js later): put on before, three waited for them in the picture of the swap (0.3 to 1.5 s on a phone)
+ * @type {Map<any, { first: any, twins: any[] | null, over: boolean, ready: Promise<void>, tell: () => void }>} */
 const clipping = new Map();
 /** a cut whose lower hair is painted on the scalp itself (hairShader.js hrCap.w 1.1 to 1.5) @param {import('./hairCore.js').Hair} h */
 const clipped = (h) => h.length > 0 && h.comb === 'back';
 /** @param {any} at */
 const letTwins = (at) => {
 	at.over = true;
+	at.tell(); // nobody waits for what does not come
 	at.twins?.forEach((/** @type {any} */ m) => m.dispose()); // (not while they are being made: three looks for them. Then `end` does it)
 	at.twins = null;
 };
@@ -124,21 +126,25 @@ function clipComes(o, e, hair) {
 	if (now && wanted && now.first === own[0]) return;
 	if (now) noClip(o);
 	if (!wanted) return;
-	const at = { first: own[0], twins: /** @type {any[] | null} */ (null), over: false };
+	let tell = () => {};
+	const ready = /** @type {Promise<void>} */ (new Promise((r) => (tell = r)));
+	const at = { first: own[0], twins: /** @type {any[] | null} */ (null), over: false, ready, tell };
 	clipping.set(o, at);
 	beside(o, own, 2, false, (twins) => {
 		at.twins = twins;
+		at.tell();
 		if (at.over) letTwins(at);
 		else if (!twins) noClip(o);
 	}, () => !at.over);
 }
-/** The clipped cut is on the head from the next picture on, and so is its scalp's program, ready or not @param {any} o */
+/** The clipped cut is on the head from the next picture on, and so is its scalp's program if it is ready. If not it is never waited for in a picture: the next looks put it on when it is (handProgram) @param {any} o */
 function clipNow(o) {
 	const e = meshes.get(o), at = clipping.get(o);
 	clipping.delete(o);
 	if (at) setTimeout(() => letTwins(at), 2000); // until the scalp has drawn with it
 	if (!e?.laid || viewOwnsFrame() || !(e.u.hrMapAt.value.x > 1.5)) return; // (the Cinematic view has programs of its own, and makes them anew for a change)
 	e.laid = false;
+	if (!at?.twins && !filming()) return lookAgain(0); // (a film's picture waits for it)
 	const own = [o.material].flat();
 	if (own.some((m) => 'HS_LAID' in (m.defines ?? {}))) putHands(own, 2, false);
 }
@@ -618,7 +624,8 @@ function grow(long, tier) {
 		if (grown) scene.add(grown.mesh);
 		lights.clear(); // it has programs for these lights alone
 		if (lit >= 0) lights.add(lit);
-		if (!grown?.later(swap, entry.old?.mesh)) swap();
+		const clip = clipped(hair) ? clipping.get(mesh) : null;
+		if (!grown?.later(swap, entry.old?.mesh, clip && !clip.twins ? clip.ready : null)) swap();
 	}
 	const uuids = (/** @type {any[]} */ list) => [...new Set(list.map(([, , holder]) => holder.uuid))];
 	const failed = (/** @type {any} */ mesh) => !!heads.get(mesh) && !heads.get(mesh)?.grown;

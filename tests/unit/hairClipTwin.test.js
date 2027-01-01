@@ -16,6 +16,8 @@ colourRegion(colours, 'all', { colour: '#ffe0a0', strength: 0.5, layer: 'lights'
 const map = writeMap(colours);
 const of = (cut) => ({ ...HAIR_STYLES.find((s) => s.value === cut).hair, density: 0, map });
 let scene, root, head, made, gone, hold;
+let cinema = false;
+vi.mock('../../src/lib/render/view.js', async (real) => ({ ...(await real()), viewOwnsFrame: () => cinema }));
 const hairs = () => scene.children.filter((c) => c.name === 'hair-strands');
 const which = (m = head.material) => ['HS_LAYERS', 'HS_LAID'].filter((d) => d in m.defines).join(' ');
 /** the scalp's twins for a clipped cut so far */
@@ -24,6 +26,7 @@ const renderer = {
 	getRenderTarget: () => null,
 	setRenderTarget() {},
 	compileAsync(o) {
+		if (o !== head) return Promise.resolve(); // the strands' own program
 		const m = o.material;
 		made.push({ m, kind: which(m) });
 		m.addEventListener('dispose', () => gone.push(m));
@@ -70,6 +73,7 @@ afterEach(() => {
 	globalScene.set(null);
 	vi.unstubAllGlobals();
 	vi.useRealTimers();
+	cinema = false;
 });
 
 describe('a highlighted head that is cut to clipped hair', () => {
@@ -89,15 +93,76 @@ describe('a highlighted head that is cut to clipped hair', () => {
 		await pass(3000);
 		expect([clips().length, gone.length, which()]).toEqual([1, 1, 'HS_LAYERS']);
 	});
-	it('puts it on at the swap also when it is not ready, and takes its twin away when it is', async () => {
+	/** pictures in which the strands' program is asked for too: [does the old hair stand, how many heads of hair, the scalp's program] of each */
+	const pictures = async (ms, long) => {
+		const seen = [];
+		for (let t = 0; t < ms; t += 20) {
+			vi.advanceTimersByTime(20);
+			scan();
+			seen.push([hairs().includes(long) && long.visible, hairs().filter((h) => h.visible).length, which()]);
+			head.onBeforeRender(renderer, scene, new THREE.PerspectiveCamera());
+			head.material.onBeforeRender(renderer, scene, null);
+			for (let i = 0; i < 12; i++) await Promise.resolve();
+		}
+		return seen;
+	};
+	const late = () => {
 		let ready;
 		hold = new Promise((r) => (ready = r));
+		return ready;
+	};
+	it('late: the old hair stays till it is ready, and the new one comes with it', async () => {
+		const [long] = hairs(), ready = late();
 		wear(of('short'));
-		await pass(12000);
-		expect([which(), clips().length, gone.length]).toEqual(['HS_LAYERS', 1, 0]);
+		const waited = await pictures(2000, long);
+		expect(waited.every(([old, n, program]) => old && n === 1 && program === 'HS_LAID')).toBe(true);
 		ready();
-		await pass(40);
-		expect(gone.length).toBe(1);
+		await pictures(700, long); // (nobody draws strands here: seen after half a second)
+		expect([hairs().length, hairs().includes(long), which(), clips().length]).toEqual([1, false, 'HS_LAYERS', 1]);
+	});
+	it('never ready: after three seconds the new hair is drawn, the scalp keeps its program and is not waited for; once it is there it is put on', async () => {
+		const [long] = hairs(), ready = late();
+		wear(of('short'));
+		await pictures(2800, long);
+		expect(hairs().includes(long)).toBe(true);
+		await pictures(6000, long);
+		expect([hairs().length, hairs().includes(long), which()]).toEqual([1, false, 'HS_LAID']);
+		ready();
+		await pictures(3000, long);
+		expect([which(), gone.length]).toEqual(['HS_LAYERS', made.length]);
+	});
+	it('changed while it waits: the other cut comes without waiting for it, and nothing of it is left', async () => {
+		const [long] = hairs(), ready = late();
+		wear(of('short'));
+		await pictures(600, long);
+		wear(of('curly'));
+		await pictures(2000, long);
+		expect([hairs().length, hairs().includes(long), which()]).toEqual([1, false, 'HS_LAID']);
+		ready();
+		await pictures(100, long);
+		expect([which(), gone.length]).toEqual(['HS_LAID', made.length]);
+	});
+	it('undone while it waits: the long hair stays as it was', async () => {
+		const [long] = hairs(), ready = late();
+		wear(of('short'));
+		await pictures(600, long);
+		wear(of('long'));
+		await pictures(1000, long);
+		ready();
+		await pictures(5000, long);
+		expect([hairs().length, hairs()[0].visible, which(), gone.length]).toEqual([1, true, 'HS_LAID', made.length]);
+	});
+	it('the Cinematic view comes on while it waits: nobody waits for a program it does not use', async () => {
+		const [long] = hairs(), ready = late();
+		wear(of('short'));
+		await pictures(600, long);
+		expect(hairs().includes(long)).toBe(true);
+		cinema = true;
+		await pictures(1000, long);
+		expect([hairs().length, hairs().includes(long)]).toEqual([1, false]);
+		ready();
+		await pictures(2500, long);
+		expect(gone.length).toBe(made.length);
 	});
 	it('another cut picked meanwhile: nothing of it is left, and the scalp keeps its program', async () => {
 		wear(of('short'));

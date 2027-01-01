@@ -2203,9 +2203,13 @@
 	     unconditional `orbitControls.enabled = true`, and it re-runs on selection
 	     changes, so a `false` from here is stomped within the tick (traced: our write,
 	     then a `true` from execute_effect_teardown). It never touches `enableZoom`.
-	     isLocked is three-state: null editor / true playing / false just exited. -->
+	     isLocked is three-state: null editor / true playing / false just exited.
+	     DAMPING IS OFF IN A HEADSET: with it on, threlte updates these every frame, and each
+	     update turns the shared camera to the page's orbit point until three sets the head pose
+	     again as it draws. A panel that read the camera in between (the talk) opened 90 degrees
+	     to the side. -->
 	{#if !$specatorMode && !$cameraPreview && !($view2d.on && $isLocked !== true)}
-		<OrbitControls bind:ref={$orbitControls} enableZoom={$isLocked !== true && !$flyModeOn} enableDamping autoRotateSpeed={0.5} target.y={1.5} />
+		<OrbitControls bind:ref={$orbitControls} enableZoom={$isLocked !== true && !$flyModeOn} enableDamping={!$isVRMode} autoRotateSpeed={0.5} target.y={1.5} />
 	{/if}
 </T.PerspectiveCamera>
 

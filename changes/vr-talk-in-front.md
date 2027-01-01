@@ -1,0 +1,1 @@
+- **Fixed: a talk in the headset opens in front of you.** A talk without a place of its own opened 90 degrees to your right, or behind you after a teleport.

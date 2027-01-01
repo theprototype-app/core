@@ -3,7 +3,7 @@
 	import { T, useTask, useThrelte } from '@threlte/core';
 	import { OrbitControls } from '@threlte/extras';
 	import * as THREE from 'three';
-	import { objectsGroup, TControls, isLocked } from '../stores/sceneStore';
+	import { objectsGroup, TControls, isLocked, isVRMode } from '../stores/sceneStore';
 	import { cameraPreview, writeBackPose, previewOrbit, seatOrbitBehind, previewPoseOverride, applyMarkerLens } from '$lib/cameraPreview';
 	import { cameraSpec, aspectRatio, syncCameraToObject } from '$lib/cameraObjects';
 	import { screenShape, viewFov } from '$lib/screenShape';
@@ -140,8 +140,9 @@
 		>
 			{#if $cameraPreview.controlling}
 				<!-- taking the controls: same OrbitControls the editor camera uses, so
-				     mouse look + Scene's WASD nav behave identically -->
-				<OrbitControls bind:ref={controlsRef} enableZoom={true} enableDamping />
+				     mouse look + Scene's WASD nav behave identically (damping off in a
+				     headset for the same reason: see Scene.svelte) -->
+				<OrbitControls bind:ref={controlsRef} enableZoom={true} enableDamping={!$isVRMode} />
 			{/if}
 		</T.OrthographicCamera>
 	{:else}
@@ -154,7 +155,7 @@
 			bind:ref={cameraRef}
 		>
 			{#if $cameraPreview.controlling}
-				<OrbitControls bind:ref={controlsRef} enableZoom={true} enableDamping />
+				<OrbitControls bind:ref={controlsRef} enableZoom={true} enableDamping={!$isVRMode} />
 			{/if}
 		</T.PerspectiveCamera>
 	{/if}

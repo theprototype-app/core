@@ -9,7 +9,7 @@
 	import { T, useThrelte } from '@threlte/core';
 	import { OrbitControls } from '@threlte/extras';
 	import * as THREE from 'three';
-	import { orbitControls, isLocked, TControls } from '../../stores/sceneStore';
+	import { orbitControls, isLocked, isVRMode, TControls } from '../../stores/sceneStore';
 	import { specatorMode } from '../../stores/appStore';
 	import { cameraPreview } from '$lib/cameraPreview';
 	import { view2d } from '$lib/sprite2d/view2d.js';
@@ -102,7 +102,7 @@
 		<OrbitControls
 			bind:ref={controlsRef}
 			enableRotate={false}
-			enableDamping
+			enableDamping={!$isVRMode}
 			screenSpacePanning
 			minZoom={0.05}
 			maxZoom={40}

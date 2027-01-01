@@ -9,12 +9,12 @@
 	import { interactivity, OrbitControls } from '@threlte/extras';
 	// the transform gizmo: the editor hands it over at boot (App.svelte); /play loads it on first need (boot-diet-190)
 	import { gizmoComponent, loadGizmoComponent } from '$lib/gizmo/gizmoComponent.js';
-	import { XR, Controller, Hand, useHand } from '@threlte/xr'
+	import { XR, Controller, Hand, useHand, useXR, toggleXRSession } from '@threlte/xr'
 	import { spring } from 'svelte/motion';
 	import { peers, username, userdata, specatorMode, avatarConfig, viewportMenu, objectContextMenu, viewportMenuOpener, addMenu, addMenuOpener, showToast, multiSelectMode } from '../stores/appStore';
 	import { get } from 'svelte/store';
 	import { vrPostEnabled } from '$lib/viewportOverrides';
-	import { isLocked, editorMode, editorCam, isVRMode, globalScene, objectsGroup, showGrid, TControls, selectedObject, selectedObjects, lockedObjects, marqueeRect, worldRig, vrOverride, specators, globalCamera, globalRenderer, orbitControls, passthroughActive, sessionCompositesOverRoom, setSessionComposites, vrObjectsPanelOpen, vrPaletteOpen, vrPropsPanelOpen, vrPrefabsPanelOpen, vrChatPanelOpen, vrEditMenuOpen, vrSnapMenuOpen, vrSettingsPanelOpen, vrApprovePanelOpen, vrToolMode, viewMode, contextLost, contextLossShown, readVrOverride } from '../stores/sceneStore';
+	import { isLocked, editorMode, editorCam, isVRMode, vrPassthrough, globalScene, objectsGroup, showGrid, TControls, selectedObject, selectedObjects, lockedObjects, marqueeRect, worldRig, vrOverride, specators, globalCamera, globalRenderer, orbitControls, passthroughActive, sessionCompositesOverRoom, setSessionComposites, vrObjectsPanelOpen, vrPaletteOpen, vrPropsPanelOpen, vrPrefabsPanelOpen, vrChatPanelOpen, vrEditMenuOpen, vrSnapMenuOpen, vrSettingsPanelOpen, vrApprovePanelOpen, vrToolMode, viewMode, contextLost, contextLossShown, readVrOverride } from '../stores/sceneStore';
 	import { startContextLossGate } from '$lib/contextLoss.js';
 	import {
 		selectObject,
@@ -161,7 +161,9 @@
 	import VRSelectionShell from './play/VRSelectionShell.svelte';
 	// 36 U3b: the VR welcome tour's world-space panel
 	// 36 A2: the headset browser's own "Enter VR" offer — decided by us, not threlte's default
-	import { xrOfferMode } from '$lib/xrOffer';
+	import { xrOfferMode, xrSessionHeld } from '$lib/xrOffer';
+	import { entryInit, entryMode } from '$lib/xrEntry.js';
+	import { awaitPicture, watchSessions } from '$lib/xrFirstPicture.js';
 	import MeasureOverlay from './MeasureOverlay.svelte';
 	import UnderlayLayer from './UnderlayLayer.svelte'; // 60 Q5
 	import AnnotationPins from './AnnotationPins.svelte';
@@ -844,6 +846,23 @@
 
 	// 72 LK3: the scene's look in a headset (Outline is not mounted there)
 	onMount(() => installXrLook(renderer, scene));
+	onMount(watchSessions); // a session that shows no picture is ended
+	// an accepted offer may be switched off once threlte holds its session (xrOffer.js)
+	const { session: heldSession } = useXR();
+	$: if ($heldSession) {
+		xrSessionHeld($heldSession);
+		awaitPicture($heldSession, () => renderer.info.render.frame);
+	}
+	// a session the browser grants over a page change: the same mode and list as every other way in
+	onMount(() => {
+		const xr = /** @type {any} */ (navigator).xr;
+		const granted = () => {
+			const mode = entryMode(get(vrPassthrough));
+			toggleXRSession(mode, entryInit(mode), 'enter')?.catch(() => {});
+		};
+		xr?.addEventListener?.('sessiongranted', granted);
+		return () => xr?.removeEventListener?.('sessiongranted', granted);
+	});
 	// /play: the gizmo component loads the first time it would show, unlocked with something selected (the
 	// editor has it from boot); a gizmo made then takes the standing selection (reseatGizmo below)
 	$: if (!$gizmoComponent && !$isLocked && !$isVRMode && $selectedObjects.length) loadGizmoComponent();
@@ -2306,6 +2325,7 @@ position={[0, 2, 3]}
 
 <XR
 	offerSession={$xrOfferMode}
+	enterGrantedSession={false}
 	onsessionstart={() => {
 		// play-diet-195: a session the Enter button did not start (a browser-offered one, a test emulator) may
 		// begin before the VR controls are loaded: the session-start half below then runs when they arrive

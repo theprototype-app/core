@@ -22,6 +22,8 @@ import { renameObject, moveObjectToGroup, deleteObjectsByUuid } from '../objectA
 import { setObjectColor, setMaterialParam } from '../materialsHandler';
 import { applyGeometry } from '../geometryEdit';
 import { isViewer } from '../objectPermissions';
+import { showHeadsetToast } from './agentComfort.js';
+import { enteredWithout, wantRoomScan } from '../xrEntry.js';
 import { roomPieces, planUpdate, nameWalls, scanSummary, readFrame, colorOf, ROOM_GROUP_NAME, ROOM_NAME_RE } from './roomScanCore.js';
 
 /** how see-through the pieces are, so the fit against the real room shows in passthrough */
@@ -113,9 +115,16 @@ export async function scanMyRoom() {
 		return (last = { status: 'viewer' });
 	}
 	const features = session.enabledFeatures;
-	if (Array.isArray(features) && !features.includes('plane-detection')) {
-		say('This session has no room data. Leave VR, then choose Scan my room (passthrough) from the Play button menu.');
-		return (last = { status: 'no-planes-feature', features: [...features] });
+	// plain VR asks for the room's planes only on a device that scans (xrEntry.js): from the next entry on, this one does
+	const notAsked = enteredWithout(session, 'plane-detection');
+	if (notAsked || (Array.isArray(features) && !features.includes('plane-detection'))) {
+		if (notAsked) wantRoomScan();
+		const text = notAsked
+			? 'To scan your room, leave VR, enter again and press Scan my room once more.'
+			: 'This session has no room data. Leave VR, then choose Scan my room (passthrough) from the Play button menu.';
+		say(text);
+		showHeadsetToast(text, 9000); // the page is out of sight
+		return (last = { status: 'no-planes-feature', features: [...(features ?? [])] });
 	}
 	const space = renderer.xr.getReferenceSpace();
 	const room = await readRoom(session, space);
@@ -124,6 +133,7 @@ export async function scanMyRoom() {
 	const { pieces: named, ...result } = applyRoom(pieces);
 	const line = scanSummary(named, result);
 	say(line);
+	wantRoomScan(); // this device scans: plain VR asks for the planes from now on
 	return (last = { status: 'ok', line, ...result, pieces: named.map((p) => ({ name: p.name, size: p.size, position: p.position })) });
 }
 

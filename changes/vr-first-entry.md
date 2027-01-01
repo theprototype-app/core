@@ -1,0 +1,2 @@
+- **Fixed: a black headset after the browser's own "Enter VR".** The first entry could stay black, and only a reload helped. The session is now handed over whole, and one that does not start is ended with a message on the page.
+- **Fewer questions when you enter VR.** Plain VR no longer asks for data about your room, unless this device uses a shared room or scans its room. The first **Scan my room** inside plain VR asks you to enter again once. Passthrough asks as before.

@@ -37,6 +37,15 @@ h.run(async () => {
 	const out = process.env.TEMPLATE_PARITY_OUT
 		? path.join(process.env.TEMPLATE_PARITY_OUT, part ? 'part-' + part.replace('/', 'of') : '')
 		: fs.mkdtempSync(path.join(os.tmpdir(), 'template-parity-'));
+	// a battery's retry shoots into the same folder: the pictures of the try before stay, as try-1, try-2
+	if (fs.existsSync(path.join(out, 'head'))) {
+		let n = 1;
+		while (fs.existsSync(path.join(out, `try-${n}`))) n++;
+		fs.mkdirSync(path.join(out, `try-${n}`));
+		for (const d of ['head', 'diff'])
+			if (fs.existsSync(path.join(out, d)))
+				fs.renameSync(path.join(out, d), path.join(out, `try-${n}`, d));
+	}
 	/** @type {string[]} the whole scene list, whatever this part shoots */
 	const every = [];
 	const o = { only, part, every };

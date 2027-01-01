@@ -10,9 +10,12 @@ import { globalRenderer, globalScene, objectsGroup } from '../../stores/sceneSto
 import { agentLog } from '$lib/agentLog.js';
 import { registerParkHook } from '$lib/parkHooks.js';
 import { registerVRFrameHook } from './hooks.js';
+import { startAwayPause, stopAwayPause } from './awayPause.js';
+import { headsetLineAt, sayInHeadset, startHeadsetLine, stopHeadsetLine } from './headsetLine.js';
+import { wrap } from './headsetLineCore.js';
 
 export const FADE_MS = 450;
-export const TOAST_MS = 3500;
+
 /** an agent line older than this when it arrives is history (the handshake), not news */
 const FRESH_MS = 10000;
 
@@ -113,37 +116,52 @@ export function agentObjectArrived(uuid) {
 
 // ---------------------------------------------------------------- the headset toast
 
-/** @type {{mesh: any, until: number} | null} */
+const W = 1024;
+const ROW_PX = 58;
+const PAD_PX = 51;
+/** metres a canvas pixel covers: letters stay one size however many rows a line has */
+const M_PER_PX = 0.48 / W;
+
+/** @type {{mesh: any, text: string} | null} */
 let toast = null;
 
-/** @param {string} text @returns {any} */
-function toastMesh(text) {
+/** @param {string} text the card's picture, one to three rows */
+function paint(text) {
+	const rows = wrap(text);
 	const canvas = document.createElement('canvas');
-	canvas.width = 1024;
-	canvas.height = 160;
+	canvas.width = W;
+	canvas.height = PAD_PX * 2 + ROW_PX * rows.length;
 	const g = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
 	g.fillStyle = 'rgba(20, 22, 28, 0.86)';
 	g.beginPath();
-	g.roundRect(4, 4, 1016, 152, 40);
+	g.roundRect(4, 4, W - 8, canvas.height - 8, 40);
 	g.fill();
 	g.fillStyle = '#f2f4f8';
 	g.font = '500 44px system-ui, sans-serif';
 	g.textBaseline = 'middle';
-	// one line, or two smaller ones
-	const cut = text.length > 60 ? text.lastIndexOf(' ', Math.min(56, Math.ceil(text.length / 2) + 6)) : -1;
-	const rest = cut > 0 ? text.slice(cut + 1) : '';
-	if (rest) {
-		g.font = '500 36px system-ui, sans-serif';
-		g.fillText(text.slice(0, cut), 48, 56, 928);
-		g.fillText(rest.length > 60 ? rest.slice(0, 59) + '…' : rest, 48, 106, 928);
-	} else g.fillText(text.length > 60 ? text.slice(0, 59) + '…' : text, 48, 82, 928);
+	rows.forEach((row, i) => g.fillText(row, 48, PAD_PX + ROW_PX * (i + 0.5) + 2, W - 96));
 	const tex = new THREE.CanvasTexture(canvas);
 	tex.colorSpace = THREE.SRGBColorSpace;
-	const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.075), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
-	mesh.renderOrder = 10000;
-	mesh.name = 'agent-headset-toast';
-	mesh.userData.helper = true;
-	return mesh;
+	return tex;
+}
+
+/** @param {string} text */
+function showLine(text) {
+	const tex = paint(text);
+	if (!toast) {
+		const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false }));
+		mesh.renderOrder = 10000;
+		mesh.name = 'headset-message';
+		mesh.userData.helper = true;
+		toast = { mesh, text };
+		/** @type {any} */ (get(globalScene))?.add(mesh);
+	}
+	toast.text = text;
+	toast.mesh.userData.text = text;
+	toast.mesh.material.map?.dispose();
+	toast.mesh.material.map = tex;
+	toast.mesh.material.needsUpdate = true;
+	toast.mesh.scale.set(W * M_PER_PX, tex.image.height * M_PER_PX, 1);
 }
 
 function dropToast() {
@@ -157,36 +175,35 @@ function dropToast() {
 
 const _p = new THREE.Vector3();
 const _q = new THREE.Quaternion();
-/** one frame: keep the toast under the view, gone when its time is up */
+const _s = new THREE.Vector3();
+/** one frame: the line that is due, kept under the view */
 function placeToast() {
-	if (!toast) return;
-	if (Date.now() > toast.until || !presenting()) return dropToast();
+	const text = presenting() ? headsetLineAt(Date.now()) : '';
+	if (!text) return dropToast();
+	if (toast?.text !== text) showLine(text);
 	const cam = /** @type {any} */ (get(globalRenderer))?.xr?.getCamera?.();
-	if (!cam) return;
+	if (!cam || !toast) return;
 	cam.updateMatrixWorld?.(true);
-	cam.matrixWorld.decompose(_p, _q, new THREE.Vector3());
-	toast.mesh.position.copy(_p).add(new THREE.Vector3(0, -0.22, -0.9).applyQuaternion(_q));
+	cam.matrixWorld.decompose(_p, _q, _s);
+	toast.mesh.position.set(0, -0.22, -0.9).applyQuaternion(_q).add(_p);
 	toast.mesh.quaternion.copy(_q);
 }
 
-/** Show one message in the headset (replaces the one showing). @param {string} text @param {number} [ms] */
-export function showHeadsetToast(text, ms = TOAST_MS) {
-	const scene = /** @type {any} */ (get(globalScene));
-	if (!scene || !presenting() || typeof document === 'undefined') return;
-	dropToast();
-	toast = { mesh: toastMesh(text), until: Date.now() + ms };
-	toast.mesh.name = 'headset-message';
-	toast.mesh.userData.text = text;
-	scene.add(toast.mesh);
-	placeToast();
+/** Show one line in the headset, after the ones before it. @param {string} text @param {number} [ms] the answer to a press: at once, for this long */
+export function showHeadsetToast(text, ms) {
+	if (!presenting()) return;
+	sayInHeadset(text, ms);
+	if (ms) placeToast();
 }
 
 /** @type {(() => void)[]} */
 let stops = [];
 
-/** Start for one XR session (Scene's sessionstart): agent lines become toasts. */
+/** Start for one XR session (Scene's sessionstart): agent lines and the page's messages become headset lines. */
 export function startAgentComfort() {
 	stopAgentComfort();
+	startAwayPause();
+	startHeadsetLine();
 	const seen = new Set((get(agentLog) ?? []).map((e) => e.id));
 	stops.push(
 		agentLog.subscribe((log) => {
@@ -205,5 +222,7 @@ export function startAgentComfort() {
 export function stopAgentComfort() {
 	for (const s of stops) s();
 	stops = [];
+	stopAwayPause();
+	stopHeadsetLine();
 	dropToast();
 }

@@ -341,7 +341,9 @@ function mintFailed() {
 	if (mintToastShown) return;
 	mintToastShown = true;
 	showToast(
-		'Could not save a room anchor. Colocation still works this session; recalibrate after the next headset restart'
+		'Could not save a room anchor. Colocation still works this session; recalibrate after the next headset restart',
+		undefined,
+		{ play: true }
 	);
 }
 
@@ -375,7 +377,7 @@ function startRestore(ctx) {
 			}
 		}
 		if (unexpected)
-			showToast('Room anchor restore failed. Run the colocation ritual to align this room');
+			showToast('Room anchor restore failed. Run the colocation ritual to align this room', undefined, { play: true });
 	})().finally(() => {
 		restoreInFlight = false;
 	});
@@ -394,7 +396,7 @@ function finishRestore(pose, key, anchor) {
 	writeAlignment(target, key);
 	liveAnchor = { anchor, key };
 	stats.restores += 1;
-	showToast('Colocated: room ' + key + ' (restored)');
+	showToast('Colocated: room ' + key + ' (restored)', undefined, { play: true });
 }
 
 // ---- DRIFT: the anchor is the truth, the alignment follows it smoothly ----------------

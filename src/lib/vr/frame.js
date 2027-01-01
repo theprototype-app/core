@@ -220,7 +220,9 @@ export function updateVRControls() {
 	// open menu/panel are modal for the sticks: sector nav / scrolling own them;
 	// a RIGHT-hand grab owns the right stick too (reel/scale beats teleport, 100);
 	// D9: manipulation gestures + ANY held grip stand navigation down entirely
+	// headset off or its system menu open: as with an open panel, an aim or a turn ends without happening
 	if (
+		(session.visibilityState ?? 'visible') === 'visible' &&
 		!get(vrMenuOpen) &&
 		!get(vrObjectsPanelOpen) &&
 		!get(vrPropsPanelOpen) &&

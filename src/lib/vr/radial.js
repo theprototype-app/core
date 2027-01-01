@@ -451,7 +451,7 @@ export function executeVRMenuAction(name) {
 		const object = /** @type {any} */ (get(selectedObject));
 		if (!object?.uuid) return;
 		if (get(lockedObjects).find((lock) => lock[1] === object.uuid)) {
-			showToast('That object is locked by another peer');
+			showToast('That object is locked by another peer', undefined, { play: true });
 			return;
 		}
 		const before = transformStateOf(object);
@@ -620,7 +620,7 @@ export function executeVRMenuAction(name) {
 		} else if (name.startsWith('panel:delete:')) {
 			const uuid = name.slice('panel:delete:'.length);
 			if (get(lockedObjects).find((lock) => lock[1] === uuid)) {
-				showToast('That object is locked by another peer');
+				showToast('That object is locked by another peer', undefined, { play: true });
 			} else {
 				selectObject(uuid);
 				deleteSelection();
@@ -628,7 +628,7 @@ export function executeVRMenuAction(name) {
 		} else if (name.startsWith('panel:rename:')) {
 			const uuid = name.slice('panel:rename:'.length);
 			if (get(lockedObjects).find((lock) => lock[1] === uuid)) {
-				showToast('That object is locked by another peer');
+				showToast('That object is locked by another peer', undefined, { play: true });
 				return;
 			}
 			const object = get(objectsGroup)?.getObjectByProperty('uuid', uuid);

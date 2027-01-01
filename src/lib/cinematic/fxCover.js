@@ -33,8 +33,7 @@
 // `scan()` runs every frame (a burst fires and lives for half a second; a once-a-second pass would miss it whole).
 import { fxCoverKind, DEFORM_COVERED } from './cinematicCore.js';
 import { deformSpecsOf } from '../vertexDeform.js';
-import { strandNodes, scalpLook, softShadows, handJob, withHand } from './hairCover.js';
-import { wantsHand } from '../hair/hairMapShader.js';
+import { strandNodes, scalpLook, softShadows, handJob, partsAsked, withParts } from './hairCover.js';
 import { furNodes } from './furCover.js';
 /** windCore.js GUST_RATES (rad/s), as the GLSL carries them: an import here would fetch the wind with every Cinematic view */
 const GUST_RATES = [1.9477874, 0.84823];
@@ -684,12 +683,18 @@ export function createFxCover(o) {
 		return null;
 	}
 
-	/** A head's colours by hand: does its program read them yet (one that has some from the start, one that had them keeps it), and how it comes to
-	 * @param {any} m @param {() => string} key its program's name without @param {any} at hrMapAt or hsMapAt @param {boolean} [had] */
-	function handsOf(m, key, at, had = false) {
-		const over = (/** @type {any} */ to) => void withHand(to, key);
-		const hands = { at, over, has: had || wantsHand(at), waits: () => !hands.has && wantsHand(at) };
-		if (hands.has) over(m);
+	/** A head's colours by hand, and what only long hair has: are they in its program yet (what it has from the start or had before it keeps), and how they come to
+	 * @param {any} m @param {() => string} key its program's name without @param {any} at hrMapAt or hsMapAt @param {number} [had] @param {{ value: number }} [falls] hsFalls, of strands */
+	function handsOf(m, key, at, had = 0, falls) {
+		const hands = {
+			at,
+			has: had | partsAsked(at, falls),
+			/** all it needs by now */
+			all: () => hands.has | partsAsked(at, falls),
+			over: (/** @type {any} */ to, /** @type {number} */ parts) => void withParts(to, key, parts, !!falls),
+			waits: () => hands.all() !== hands.has
+		};
+		if (hands.has || falls) hands.over(m, hands.has);
 		return hands;
 	}
 
@@ -727,7 +732,7 @@ export function createFxCover(o) {
 	function undoDeform(m) {
 		const rec = deforms.get(m);
 		if (rec) m.customProgramCacheKey = rec.key;
-		for (const k of ['positionNode', 'normalNode', 'colorNode', 'roughnessNode', 'metalnessNode', 'maskNode', 'aoNode', 'receivedShadowPositionNode', 'handColours', 'setupLightingModel', 'softShadow', 'scalpNodes']) delete m[k];
+		for (const k of ['positionNode', 'normalNode', 'colorNode', 'roughnessNode', 'metalnessNode', 'maskNode', 'aoNode', 'receivedShadowPositionNode', 'handColours', 'plainHair', 'setupLightingModel', 'softShadow', 'scalpNodes']) delete m[k];
 		m.needsUpdate = true;
 		deforms.delete(m);
 	}
@@ -776,7 +781,7 @@ export function createFxCover(o) {
 						Object.assign(m, nodes);
 						m.customProgramCacheKey = () => key.call(m) + '|node' + nodes.positionNode.id; // as in coverDeform: each head its own guides, each animal its own coat
 						m.needsUpdate = true;
-						deforms.set(m, { mesh: obj, sig: kind, key, hands: kind === 'fur' ? null : handsOf(m, m.customProgramCacheKey, obj.strandUniforms.hsMapAt) });
+						deforms.set(m, { mesh: obj, sig: kind, key, hands: kind === 'fur' ? null : handsOf(m, m.customProgramCacheKey, obj.strandUniforms.hsMapAt, 0, obj.strandUniforms.hsFalls) });
 					}
 					liveDeform.add(m);
 					return;
@@ -810,9 +815,12 @@ export function createFxCover(o) {
 
 	return {
 		scan,
-		/** the heads whose first colour came: what makes their programs (hairCover.js handJob) @param {(o: any) => Promise<any>} make */
+		/** the heads whose first colour came, or whose hair got long: what makes their programs (hairCover.js handJob) @param {(o: any) => Promise<any>} make */
 		handJobs: (make) =>
-			[...deforms].filter(([, rec]) => rec.hands?.waits()).map(([m, rec]) => handJob(rec.mesh, m, rec.hands.over, { here: () => deforms.get(m) === rec && !rec.hands.has, put: () => void (rec.hands.has = true), make })),
+			[...deforms].filter(([, rec]) => rec.hands?.waits()).map(([m, rec]) => {
+				const parts = rec.hands.all();
+				return handJob(rec.mesh, m, (to) => rec.hands.over(to, parts), { here: () => deforms.get(m) === rec && rec.hands.has !== parts, put: () => void (rec.hands.has = parts), make });
+			}),
 		/** a head waits for its programs, or its record has colours whose picture is not there yet (hairRuntime.js byHand loads what reads them) */
 		handsComing: () => [...deforms.values()].some((rec) => rec.hands && (rec.hands.waits() || (rec.hands.at.has && rec.hands.at.value.x < 0.5))),
 		layer: FX_LAYER,

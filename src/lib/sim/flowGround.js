@@ -247,9 +247,9 @@ function endsIn(end, river, rivers, width) {
 	});
 }
 
-/** a laid down ribbon in a few numbers that no edit of a corner leaves as they were @param {any} g @returns {number[]} */
+/** a laid down ribbon in a few numbers that no edit of a corner or a face leaves as they were @param {any} g @returns {number[]} */
 function markOf(g) {
-	const p = g.getAttribute('position'), uv = g.getAttribute('uv'), out = [p.count, 0, 0, 0, 0, 0];
+	const p = g.getAttribute('position'), uv = g.getAttribute('uv'), ix = g.index, out = [p.count, 0, 0, 0, 0, 0, ix ? ix.count : -1, 0];
 	for (let i = 0; i < p.count; i++) {
 		const x = p.getX(i), y = p.getY(i), z = p.getZ(i), w = 1 + ((i * 7) % 13);
 		out[1] += x;
@@ -258,6 +258,8 @@ function markOf(g) {
 		out[4] += (x + 2 * y + 3 * z) * w;
 		out[5] += (uv.getX(i) + 2 * uv.getY(i)) * w;
 	}
+	// every entry and its place count
+	for (let i = 0; ix && i < ix.count; i++) out[7] = (out[7] * 31 + ix.getX(i) + 1) % 1000000007;
 	return out;
 }
 
@@ -271,7 +273,9 @@ function isRibbon(g, spec) {
 		if (mark.length === is.length && is.every((v, i) => Math.abs(v - mark[i]) < 1e-3)) return true;
 	}
 	const plain = flowPathGeometry(spec), q = plain.getAttribute('position'), quv = plain.getAttribute('uv');
-	let same = p.count === q.count;
+	const ix = g.index, qix = /** @type {any} */ (plain.index);
+	let same = p.count === q.count && ix?.count === qix.count;
+	for (let i = 0; same && i < qix.count; i++) same = ix.getX(i) === qix.getX(i); // no face cut out or turned
 	for (let i = 0; same && i < p.count; i++) same = Math.hypot(p.getX(i) - q.getX(i), p.getY(i) - q.getY(i), p.getZ(i) - q.getZ(i)) < 0.01 && Math.abs(uv.getX(i) - quv.getX(i)) + Math.abs(uv.getY(i) - quv.getY(i)) < 0.01;
 	return same;
 }

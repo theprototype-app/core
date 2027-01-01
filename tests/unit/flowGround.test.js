@@ -231,4 +231,35 @@ describe('a plain river and the ground', () => {
 		settle(scene(land(hump), back));
 		expect(apart(places(back), was)).toBe(0);
 	});
+	it('a river whose faces were cut or turned while its corners stayed keeps them: plain, lifted, and after a load', () => {
+		const faces = (o) => (o.geometry.index ? [...o.geometry.index.array] : null);
+		const edits = {
+			cut: (g) => g.setIndex([...g.index.array].filter((_, i) => i < 30 || i >= 42)), // four faces out of the middle
+			turned: (g) => {
+				const ix = [...g.index.array];
+				[ix[31], ix[32]] = [ix[32], ix[31]];
+				g.setIndex(ix);
+			},
+			loose: (g) => g.setIndex(null)
+		};
+		for (const lifted of [false, true])
+			for (const [name, edit] of Object.entries(edits)) {
+				const r = river([[-12, 0, 0], [12, 0, 0]]), ground = land(hump), root = scene(ground, r);
+				if (lifted) settle(root);
+				expect(plain(r)).toBe(!lifted);
+				const g = r.geometry, w = watch(g);
+				edit(g);
+				const was = faces(r), at = places(r);
+				ground.position.y += 0.05;
+				settle(root);
+				expect([name, lifted, r.geometry === g, w.gone]).toEqual([name, lifted, true, false]);
+				const back = reload(r), g2 = back.geometry;
+				settle(scene(land(hump), back));
+				expect([name, lifted, back.geometry === g2, apart(places(back), at)]).toEqual([name, lifted, true, 0]);
+				expect(faces(back)).toEqual(was);
+				root.remove(ground);
+				settle(root);
+				expect([name, lifted, r.geometry === g, w.gone]).toEqual([name, lifted, true, false]);
+			}
+	});
 });

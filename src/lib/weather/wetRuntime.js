@@ -40,11 +40,13 @@ let nextScan = 0;
 let seen = new Set();
 /** @type {any} */
 let target = null;
-/** the first wet of a scene comes in softly: 0 until all its programs are made, then up to 1 over SOFT_MS (it came in parts, each at a blow). Not behind
- * a play link's loading screen: there the first picture is wet */
+/** rain that was there when the scene opened comes in softly: 0 until all its programs are made, then up to 1 over SOFT_MS (it came in parts, each at a blow). Not behind
+ * a play link's loading screen: there the first picture is wet. Rain set just now keeps its own times (0 s = at once) */
 let soft = 1;
 let softAt = 0;
 const SOFT_MS = 1000;
+/** rain set longer ago than this came with the scene (ms) */
+const CAME_MS = 10000;
 /** who draws the shelter map when the standard view is not drawing (cinematic/wetCover.js) @type {((job: { list: any[], camera: any, min: number, height: number, px: number }) => any) | null} */
 let drawer = null;
 /** is there a map to read? */
@@ -292,7 +294,6 @@ function scan(everything) {
 	slotsMax = get(globalRenderer)?.capabilities?.maxTextures ?? 16;
 	makeFirst(shown, own);
 	const held = new Set([...making.keys()].flatMap((o) => o.material));
-	if (everything && !marked.size && making.size && !isHeld()) soft = 0;
 	ownWetness(own);
 	scanMirror(scene);
 	if (everything) scene.traverse(take);
@@ -630,7 +631,9 @@ function tickWet() {
 		clearMarks();
 		low = wantLow;
 	}
+	const fresh = !marked.size;
 	scan(t - last.all <= LINGER_MS && last.all > 0);
+	if (fresh && making.size && rain && now - rain.at > CAME_MS && !isHeld()) soft = 0;
 	if ((drawer || renderer.isWebGLRenderer) && !idle) shelter(renderer, rain.shelter);
 	else WET[7] = 0;
 }

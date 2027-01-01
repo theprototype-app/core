@@ -198,6 +198,13 @@ describe('the first wetting', () => {
 			scan();
 			expect(wetDebug().film).toBe(1);
 		});
+		it('rain set just now is there at once, as asked', async () => {
+			environment.update((e) => ({ ...e, rain: { level: 1, soak: 0, fall: false, at: Date.now() } }));
+			add(new THREE.MeshStandardMaterial());
+			scan();
+			scan();
+			expect(wetDebug().film).toBe(1);
+		});
 		it('behind the loading screen of a play link there is no soft start', async () => {
 			vi.stubGlobal('requestAnimationFrame', () => 0);
 			holdLoad();

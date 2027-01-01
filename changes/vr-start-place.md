@@ -1,0 +1,1 @@
+- **Entering VR puts you in front of your object.** Editing in a headset used to start at the middle of the scene, often inside the object you had just made. Now you stand in front of it, facing it; with several objects, in front of the selected one, else the one in the middle. A game's start point, passthrough and shared rooms are as before.

@@ -806,7 +806,11 @@ export function vrJumpHeight() {
 export function spawnPlayer() {
 	// fix-late-joiners row 3: this player's own spot, as on desktop (the feet land on it; the head height is the headset's)
 	const spawn = renderer?.xr?.getSession?.() ? mySpawn() : null;
-	if (!spawn) return false;
+	return !!spawn && standAt(spawn);
+}
+
+/** Put the FEET on a point, facing its yaw. Inside a frame. @param {{position: number[], yaw: number}} spawn @returns {boolean} */
+export function standAt(spawn) {
 	const viewer = viewerNow();
 	if (!viewer) return false;
 	const { turn, move } = vrSpawnOffsets(viewer.head, viewer.yaw, viewer.headHeight, spawn);

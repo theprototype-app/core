@@ -10,6 +10,7 @@ import { filmMs, filmWall, filming } from '../filmClock.js';
 import { sessionNow } from '../sessionClock';
 import { createRenderTarget } from '../render';
 import { compileAsync } from '../render/compile.js';
+import { picture } from '../render/view.js';
 import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
 import { wetOf } from './rainCore.js';
 import { skinParts } from './wetSkin.js';
@@ -186,8 +187,9 @@ function makeFirst(meshes, own) {
 	/** @type {Promise<any>} */
 	let done;
 	try {
-		// a picture that goes through the view's own target has other programs than one straight to the screen
-		if (of?.outputColorSpace === THREE.ColorManagement.workingColorSpace) renderer.setRenderTarget((inView ??= createRenderTarget(1, 1)));
+		// a picture that goes through the view's own target has other programs than one straight to the screen. What was never drawn
+		// cannot tell: a loaded street was made ready for the screen, and then again in its pictures (up to 2.9 s of standing still)
+		if (picture.into ? picture.into === 'buffer' : of?.outputColorSpace === THREE.ColorManagement.workingColorSpace) renderer.setRenderTarget((inView ??= createRenderTarget(1, 1)));
 		for (const { o, twins } of fresh) o.material = twins.length > 1 ? twins : twins[0];
 		done = compileAsync(renderer, { traverse: (/** @type {(o: any) => void} */ f) => fresh.forEach(({ o }) => f(o)), traverseVisible() {} }, camera, scene);
 	} finally {

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { globalScene, globalRenderer, globalCamera, objectsGroup } from '../../src/stores/sceneStore';
 import { environment, setShadowTierOverride } from '../../src/lib/environment';
+import { picture } from '../../src/lib/render/view.js';
 import { tick, stop, wetDebug } from '../../src/lib/weather/wetRuntime.js';
 
 const HOOK = (s) => void (s.fragmentShader += '//mine');
@@ -56,6 +57,35 @@ afterEach(() => {
 	vi.useRealTimers();
 	vi.restoreAllMocks();
 	for (const s of [globalScene, globalRenderer, globalCamera, objectsGroup]) s.set(null);
+});
+
+describe('where the picture is drawn', () => {
+	// a program for the screen and one for the buffer of the scene's look are two programs: made for the wrong one, the right one is made in a picture (0.6 s each)
+	const into = () => {
+		const seen = [];
+		let target = null;
+		renderer.getRenderTarget = () => target;
+		renderer.setRenderTarget = (t) => void (target = t);
+		const make = renderer.compileAsync;
+		renderer.compileAsync = (subject) => (seen.push(target), make(subject));
+		return seen;
+	};
+	afterEach(() => (picture.into = null));
+	it('a thing that was never drawn gets its wet program for the buffer the view draws into', () => {
+		const seen = into();
+		picture.into = 'buffer';
+		scan();
+		expect(seen.length).toBe(1);
+		expect(seen[0]).not.toBe(null);
+		expect(renderer.getRenderTarget()).toBe(null);
+	});
+	it('and for the screen when the view draws straight to it, whatever it was last made for', () => {
+		const seen = into();
+		picture.into = 'screen';
+		renderer.properties = { get: () => ({ outputColorSpace: THREE.ColorManagement.workingColorSpace }) };
+		scan();
+		expect(seen).toEqual([null]);
+	});
 });
 
 describe('the first wetting', () => {

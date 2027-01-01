@@ -666,7 +666,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			u.hrA.value.fromArray(a);
 			u.hrB.value.fromArray(b);
 			if (u.fuSkin) {
-				const p = hairNumbers({ ...HAIR_DEFAULTS, ...paintedCoat(f) });
+				const p = hairNumbers(/** @type {import('../hair/hairCore.js').Hair} */ ({ ...HAIR_DEFAULTS, ...paintedCoat(f) }));
 				[u.fuSkin.value.x, u.fuSkin.value.y, u.fuSkin.value.z] = [p.b[1], p.a[0], p.a[1]];
 			}
 			// fine hairs lie closer: one that stands off is seen by itself

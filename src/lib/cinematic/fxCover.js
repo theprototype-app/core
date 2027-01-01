@@ -33,6 +33,7 @@
 // `scan()` runs every frame (a burst fires and lives for half a second; a once-a-second pass would miss it whole).
 import { fxCoverKind, DEFORM_COVERED } from './cinematicCore.js';
 import { deformSpecsOf } from '../vertexDeform.js';
+import { RAIN_NEAR } from '../particlePresets.js';
 import { strandNodes, scalpLook, softShadows, handJob, partsAsked, withParts } from './hairCover.js';
 import { furNodes } from './furCover.js';
 /** windCore.js GUST_RATES (rad/s), as the GLSL carries them: an import here would fetch the wind with every Cinematic view */
@@ -199,6 +200,10 @@ export function createFxCover(o) {
 	/** the rain splash fades out @param {Record<string, any>} U @param {any} landed */
 	const splashFade = (U, landed) => select(landed.greaterThan(0).and(U.uGround.lessThan(1.5)), float(1).sub(landed).mul(0.8), float(1));
 
+	/** rain close to the eye fades out, as in particleShader.js nearFade @param {Record<string, any>} U @param {any} width @param {any} view @param {any} landed */
+	const nearFade = (U, width, view, landed) =>
+		select(U.uGround.greaterThan(0.5).and(U.uGround.lessThan(1.5)).and(landed.lessThanEqual(0)), smoothstep(RAIN_NEAR[0], RAIN_NEAR[1], length(view).div(max(width, 1e-4))), float(1));
+
 	/**
 	 * The point-mode particle material (one instanced quad per slot).
 	 * @param {any} src the particle ShaderMaterial (its uniforms are the runtime's) @param {any} g its geometry
@@ -215,7 +220,9 @@ export function createFxCover(o) {
 		const t = clamp(age.div(li), 0, 1);
 		const { p, landed } = S.simPos(r, r2, A('aOrigin'), A('aVel'), age, age, li);
 		const mv = modelViewMatrix.mul(vec4(p, 1));
-		const size = mix(U.uSizeStart, U.uSizeEnd, t).mul(r2.z.mul(0.4).add(0.8)).mul(select(landed.greaterThan(0).and(U.uGround.lessThan(1.5)), landed.mul(3).add(1), float(1)));
+		const own = mix(U.uSizeStart, U.uSizeEnd, t).mul(r2.z.mul(0.4).add(0.8));
+		const near = varying(nearFade(U, own, mv.xyz, landed));
+		const size = own.mul(select(landed.greaterThan(0).and(U.uGround.lessThan(1.5)), landed.mul(3).add(1), float(1)));
 		const px = min(size.mul(U.uSizeScale).div(max(mv.z.negate(), 0.1)), 256);
 		const clip = cameraProjectionMatrix.mul(mv);
 		const corner = positionGeometry.xy;
@@ -233,7 +240,7 @@ export function createFxCover(o) {
 		const tex = map.sample(vec2(c.x.mul(co).sub(c.y.mul(s)), c.x.mul(s).add(c.y.mul(co))).add(0.5));
 		const { fade, col } = lifeLook(U, life, vSeed);
 		m.colorNode = col.mul(tex.rgb);
-		place(m, clipOut, tex.a.mul(U.uOpacity).mul(fade).mul(splashFade(U, vLanded)));
+		place(m, clipOut, tex.a.mul(U.uOpacity).mul(fade).mul(near).mul(splashFade(U, vLanded)));
 		m.alphaTest = 0.01;
 		return { m, map };
 	}
@@ -265,6 +272,8 @@ export function createFxCover(o) {
 		let landedOut;
 		/** @type {any} */
 		let along;
+		/** @type {any} */
+		let near = float(1);
 		if (!ribbon) {
 			const { li, age, alive } = S.slotAge(r, r2, attribute('aIndex', 'float'));
 			const al = attribute('aSeg', 'float').div(max(U.uSegs, 1));
@@ -284,6 +293,7 @@ export function createFxCover(o) {
 			const fwd = select(pl.greaterThan(1e-7), path.div(max(pl, 1e-7)), vec3(0, 1, 0));
 			const base = select(trails, mv.xyz, mv.xyz.add(fwd.mul(width).mul(float(0.5).sub(al))));
 			const w = select(trails, width.mul(float(1).sub(al.mul(0.7))), width);
+			near = varying(select(trails, float(1), nearFade(U, width, base, landed)));
 			const at = base.add(stripSide(path, base).mul(side).mul(w).mul(0.5));
 			clipOut = select(alive.greaterThan(0.5), cameraProjectionMatrix.mul(vec4(at, 1)), vec4(0, 0, 2, 1));
 			life = varying(t);
@@ -317,7 +327,7 @@ export function createFxCover(o) {
 		const stretch = U.uRender.lessThan(1.5);
 		const band = float(1).sub(vSide.mul(vSide)).mul(select(U.uRender.lessThan(2.5), float(1).sub(along), float(1)));
 		m.colorNode = select(stretch, col.mul(tex.rgb), col);
-		place(m, clipOut, select(stretch, tex.a, band).mul(U.uOpacity).mul(fade).mul(splashFade(U, landedOut)));
+		place(m, clipOut, select(stretch, tex.a, band).mul(U.uOpacity).mul(fade).mul(near).mul(splashFade(U, landedOut)));
 		m.alphaTest = 0.01;
 		return { m, map };
 	}

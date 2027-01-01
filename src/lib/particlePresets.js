@@ -250,6 +250,16 @@ export function particlePreset(key) {
 	return { ...PARTICLE_DEFAULTS, ...preset.config, preset: preset.key };
 }
 
+/** A rain drop right at the lens is a thick white bar, so it fades with how wide it looks: unseen closer than
+ * 24 times its own width, whole from 100 times (a 2.5 cm drop: 0.6 m to 2.5 m). Both shaders read these. */
+export const RAIN_NEAR = Object.freeze([24, 100]);
+/** how much of a falling drop shows (the shaders' sum, for tests) @param {number} width m @param {number} away m from the eye */
+export function rainNearFade(width, away) {
+	const [a, b] = RAIN_NEAR;
+	const t = Math.min(1, Math.max(0, (away / Math.max(width, 1e-4) - a) / (b - a)));
+	return t * t * (3 - 2 * t);
+}
+
 /** gaps-kits: particles per emitter. Every emitter 500 (VR or a capped device 200); WEATHER (an emitter
  * with a ground: rain splashes, snow settles) may hold more on a device set to quality High or Auto
  * (4000) or Medium (2000), so a downpour over a street reads as rain. */

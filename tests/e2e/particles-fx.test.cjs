@@ -274,6 +274,37 @@ h.run(async () => {
 	}
 	await page.evaluate(() => window.__tp.test.v1.themes.theme.set('dark'));
 
+	// 2.11.1) rain at the lens: 0.35 m in front of the eye a 2.5 cm drop was a white bar across the picture
+	const atLens = async (ground, away) => {
+		await page.evaluate(
+			({ away }) => {
+				const s = window.__tp.test.v1;
+				let cam;
+				s.globalCamera.subscribe((c) => (cam = c))();
+				let group;
+				s.objectsGroup.subscribe((g) => (group = g))();
+				const box = group.getObjectByProperty('uuid', window.__fxUuid);
+				const fwd = cam.getWorldDirection(cam.position.clone());
+				box.position.copy(cam.position).addScaledVector(fwd, away);
+				box.position.y += away + 0.6; // the emitter itself is out of the picture
+				box.updateMatrixWorld(true);
+			},
+			{ away }
+		);
+		await set({ ...(await page.evaluate(() => window.__tp.test.v1.particlePresets.particlePreset('rain'))), count: 300, area: [0.02, 0.02], angle: 0, wind: [0, 0, 0], windFollow: 0, colorStart: '#ff2020', colorEnd: '#ff2020', opacity: 1, ground, fall: 30 });
+		await page.waitForTimeout(1600);
+		let most = 0;
+		for (let i = 0; i < 6; i++) most = Math.max(most, await litPixels());
+		return most;
+	};
+	await deselect();
+	const sparksAtLens = await atLens('none', 0.35);
+	h.check(sparksAtLens > 300, `premise: the same drops with no ground to land on are drawn at 0.35 m (${sparksAtLens} lit px)`);
+	const rainAtLens = await atLens('splash', 0.35);
+	h.check(rainAtLens === 0, `rain 0.35 m from the eye is not drawn (${rainAtLens} lit px)`);
+	const rainAway = await atLens('splash', 3);
+	h.check(rainAway > 20, `rain 3 m from the eye is drawn (${rainAway} lit px)`);
+
 	h.check(glErrors.length === 0, `no shader compile errors (${glErrors.slice(0, 2).join(' | ')})`);
 	await h.finish(browser, [A]);
 });

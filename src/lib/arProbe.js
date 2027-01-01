@@ -1,5 +1,6 @@
 import { writable } from 'svelte/store';
 import { safeStorage } from './safeStorage';
+import { pictureSeen } from './xrFirstPicture.js';
 
 // CO0 — the on-device WebXR capability probe.
 //
@@ -545,6 +546,7 @@ export async function runArProbe() {
 	try {
 		try {
 			session = await xr.requestSession('immersive-ar', { optionalFeatures: OPTIONAL_FEATURES });
+			pictureSeen(session); // the probe draws by itself, not through the app's renderer
 			session.addEventListener('end', () => {
 				sessionEnded = true;
 			});

@@ -85,6 +85,7 @@ import { worldRig } from '../stores/sceneStore';
 import { peers } from '../stores/appStore';
 import { retryUntilOpen } from './netBackoff.js';
 import { sendToPeer } from './wire/send.js';
+import { registerRoomKey } from './xrEntry.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const FORWARD = new THREE.Vector3(0, 0, -1);
@@ -246,6 +247,7 @@ export const roomAlignment = writable(null);
  * precedent); peers sharing my key are my colocated set (CO5).
  * @type {import('svelte/store').Writable<string|null>} */
 export const roomKey = writable(null);
+registerRoomKey(() => get(roomKey));
 
 /**
  * Install this device's alignment. The ONE write path, so the stamp and the

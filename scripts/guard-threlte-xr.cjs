@@ -20,6 +20,13 @@ const SUBS = [
 		file: /hooks\/useHitTest\.svelte\.js$/,
 		from: 'const [hit] = xr.getFrame().getHitTestResults(hitTestSource);',
 		to: 'const [hit] = xr.getFrame()?.getHitTestResults(hitTestSource) ?? [];'
+	},
+	// a start that hangs kept its `pending` for good: every later press of Enter VR returned it and did nothing.
+	// The session ending (xrFirstPicture ends one without a picture) lets go of it.
+	{
+		file: /lib\/toggleXRSession\.js$/,
+		from: 'await manager.setSession(nextSession);',
+		to: "await Promise.race([manager.setSession(nextSession), new Promise((_, gone) => nextSession.addEventListener('end', () => gone(new Error('The session ended before it started.'))))]);"
 	}
 ];
 

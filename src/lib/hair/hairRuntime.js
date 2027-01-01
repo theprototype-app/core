@@ -513,13 +513,13 @@ function grow(long, tier) {
 			continue;
 		}
 		const start = performance.now();
-		// (a head rests long after its hair grew, for a slider that is still moving; a tap on another cut is answered at once)
-		const ready = eager ? 0 : e && !other && tapped(e.hair, hair) ? rest : Math.max(rest, rested.get(mesh) ?? 0);
+		const picked = !eager && (e && !other ? tapped(e.hair, hair) : plain.has(mesh) || hairAsked(holder.uuid));
+		// (a head rests long after its hair grew, for a slider that is still moving; a cut that was picked is answered at once, on a bare head too)
+		const ready = eager ? 0 : picked ? rest : Math.max(rest, rested.get(mesh) ?? 0);
 		if (start < ready) {
 			lookAgain(ready - start + 5);
 			continue;
 		}
-		const picked = !eager && (e && !other ? tapped(e.hair, hair) : plain.has(mesh) || hairAsked(holder.uuid));
 		if (picked && !signDrawn(mesh)) continue;
 		hairAnswered(holder.uuid);
 		plain.delete(mesh);

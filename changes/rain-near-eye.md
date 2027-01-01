@@ -1,0 +1,1 @@
+- **Rain no longer draws thick white bars across the picture.** A falling drop from a Rain emitter fades out as it comes close to your eye, in the normal view and in Cinematic. Rain a few metres away looks as before, and so do the splashes on the ground.

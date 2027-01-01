@@ -64,6 +64,10 @@ h.run(async () => {
 	const P = A.page;
 	h.check(await iwer.installed(P), 'premise: IWER owns navigator.xr');
 
+	// an empty scene (Edit starts in front of an object, vr-start-iwer; here the head must stay over the origin): the session starts in Edit; the spawn (which makes it a game) comes after
+	await iwer.enter(P);
+	await iwer.frames(P, 4);
+	h.check((await mode(P)) === 'edit', 'premise: the headset is in Edit');
 	// a box at (8, _, −6) whose top is 1 m up (below the 1.6 m head)
 	await P.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create box'));
 	await P.waitForTimeout(500);
@@ -77,10 +81,6 @@ h.run(async () => {
 		b.updateMatrixWorld(true);
 		return new s.THREE.Box3().setFromObject(b).max.y;
 	});
-	// a plain scene: the session starts in Edit; the spawn (which makes it a game) comes after
-	await iwer.enter(P);
-	await iwer.frames(P, 4);
-	h.check((await mode(P)) === 'edit', 'premise: the headset is in Edit');
 	await P.evaluate(() => window.__tp.test.v1.scenePhysics.setScenePhysics({ play: { spawn: { position: [-10, 0, 10], yaw: 0 } } }));
 	await P.evaluate(SPY);
 

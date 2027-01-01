@@ -255,7 +255,8 @@ export {
 	toggleVRMode,
 	vrModeLabelDebug,
 	requestVRPlayHere,
-	vrPlayHereDebug
+	vrPlayHereDebug,
+	editStartDebug
 } from './modes.js';
 // play-diet-195: the phone AR table's per-frame placement (Scene reads it through the loaded namespace)
 export { tickArTable } from '../arTable';

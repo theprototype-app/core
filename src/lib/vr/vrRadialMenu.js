@@ -27,7 +27,10 @@ import { primitivesCatalog } from '../primitivesCatalog';
 import { startPeopleRing } from './peopleRing.js'; // 55 A9
 import { roomScanAvailable } from './roomScanEntry.js'; // 104 D1
 import * as THREE from 'three';
-import { bareHandPose, eyesOf } from './handMenuPose.js';
+import { bareHandPose, eyesOf, facingEyes } from './handMenuPose.js';
+import { askPlace, wantsFront, FRONT_M, FRONT_DROP_M, FRONT_SCALE, FRONT_LIFT_REF } from './menuPlaceCore.js';
+import { vrMenuPlace } from './prefs.js';
+import { oneHandedHand } from './bindings.js';
 import { isTrackedHand } from './handInput.js';
 
 // D4 (roadmap 13): selection-set helpers for the Edit ring — counted labels
@@ -107,13 +110,32 @@ const _p = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _lift = new THREE.Vector3();
 
+/** in front of the person, upright, turned to the eyes: the asset browser's pinned place @param {any} renderer */
+function frontAnchor(renderer) {
+	const eyes = eyesOf(renderer);
+	const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(renderer.xr.getCamera().getWorldQuaternion(_q)).setY(0);
+	if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1);
+	const position = eyes.clone().addScaledVector(fwd.normalize(), FRONT_M);
+	position.y -= FRONT_DROP_M;
+	// upright: turned to the person, not tipped toward the eyes
+	return { position, quaternion: facingEyes(position, eyes.setY(position.y)) };
+}
+
 /**
  * The menu pose at a controller slot, for applyWindowPose. Null without a live session or slot.
  * @param {any} renderer @param {number} index controllerIndexFor(hand) @param {number} [lift] metres over the ring's place
- * @returns {{position: any, quaternion: any, bareHand?: boolean} | null}
+ * @returns {{position: any, quaternion: any, bareHand?: boolean, front?: boolean, scale?: number} | null}
  */
 export function handMenuPose(renderer, index, lift = 0) {
-	if (!renderer.xr.isPresenting || !renderer.xr.getSession() || index < 0) return null;
+	if (!renderer.xr.isPresenting || !renderer.xr.getSession()) return null;
+	// the one rule of where a hand panel stands (menuPlaceCore.js): with one hand only, in front and staying
+	const place = askPlace(performance.now(), wantsFront(get(vrMenuPlace), !!oneHandedHand()));
+	if (place.front) {
+		if (!place.anchor) place.set(frontAnchor(renderer));
+		const a = place.anchor ?? frontAnchor(renderer);
+		return { position: a.position.clone().setY(a.position.y + (lift - FRONT_LIFT_REF) * FRONT_SCALE), quaternion: a.quaternion.clone(), bareHand: true, front: true, scale: FRONT_SCALE };
+	}
+	if (index < 0) return null;
 	const controller = renderer.xr.getController(index);
 	controller.getWorldPosition(_p);
 	if (isTrackedHand(index)) return bareHandPose(_p, eyesOf(renderer), controller.userData?.handedness, lift);

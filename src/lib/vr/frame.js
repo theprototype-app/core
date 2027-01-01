@@ -59,6 +59,8 @@ import { hapticPulse } from './haptics.js';
 import { navSuppressors, vrFrameHooks, stickOwned } from './hooks.js';
 import { controllerIndexFor, axesForSlot } from './input.js';
 import { actionPressed, handOf, CONTROL_INDEX, pointerHand, oneHandedHand } from './bindings.js';
+import { noteTracked, frontSince } from './menuPlaceCore.js';
+import { notePress } from '../askArm.js';
 import { settingsPanelRows, vrSettingsPage, vrSettingsCursor, neighbourTab, activateVRSetting } from './settingsSchema.js';
 import {
 	hideArc,
@@ -250,6 +252,17 @@ export function updateVRControls() {
 		hideArc();
 	}
 
+	// which hands are tracked: one alone for two seconds and the hand panels stand in front (menuPlaceCore.js)
+	const trackedHands = [];
+	for (const source of session.inputSources) {
+		if (source.handedness !== 'left' && source.handedness !== 'right') continue;
+		const slot = controllerIndexFor(source.handedness);
+		if (slot >= 0 && renderer.xr.getController(slot).visible) trackedHands.push(source.handedness);
+	}
+	noteTracked(performance.now(), trackedHands);
+	// a yes on the join card counts only for a press that began while the card was up (askArm.js)
+	notePress([...session.inputSources].some((source) => !!source.gamepad?.buttons?.[CONTROL_INDEX.trigger]?.pressed));
+
 	[...session.inputSources].forEach((source, srcIndex) => {
 		if (srcIndex > 1 || !source.gamepad) return;
 		const buttons = source.gamepad.buttons;
@@ -411,7 +424,7 @@ export function updateVRControls() {
 			if (!triggerPressed && prev.trigger) endStroke();
 		}
 		// continuous palette painting (110): hold the trigger over the disc
-		if (get(vrPaletteOpen) && source.handedness !== get(vrMenuHand))
+		if (get(vrPaletteOpen) && source.handedness === pointerHand())
 			updatePalettePaint(index, triggerPressed);
 		prev.trigger = triggerPressed;
 	});
@@ -548,7 +561,8 @@ export function updateVRControls() {
 		const otherHand = menuHand === 'right' ? 'left' : 'right';
 		// 53 (A7): one-handed, the menu rides the same controller that would point at it — its stick
 		// picks the sector (and its trigger / stick press takes it), no ray
-		const pointerIndex = oneHandedHand() ? -1 : controllerIndexFor(otherHand);
+		// ...unless the ring stands in front of the person: then that controller points at it
+		const pointerIndex = oneHandedHand() && frontSince() === -Infinity ? -1 : controllerIndexFor(pointerHand());
 		let hovered = pointerIndex >= 0 ? raycastMenu(pointerIndex) : null;
 		S.radialStickHover = null;
 		if (!hovered) {

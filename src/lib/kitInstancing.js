@@ -110,11 +110,6 @@ const hidden = [];
 const shown = [];
 /** materials whose instanced program was warmed @type {WeakSet<any>} */
 const warmed = new WeakSet();
-/** of those, the ones still being made: their copies are drawn one by one until then (drawn together at once, the picture
- * waited for the program: 0.1 to 0.4 s in an opened street) @type {Set<any>} */
-const linking = new Set();
-/** no copy waits longer than this (ms) */
-const LINK_MS = 4000;
 /** @type {any} */
 let holderRoot = null;
 // per-member culling temporaries (allocation-free per pass)
@@ -246,7 +241,6 @@ function before(camera) {
 			geometry = baked.geometry;
 			material = baked.material;
 		}
-		if (linking.size && linking.has(material)) continue;
 		if (mesh.frustumCulled !== false) {
 			if (!geometry.boundingSphere) geometry.computeBoundingSphere();
 			if (!frustum.intersectsSphere(sphere.copy(geometry.boundingSphere).applyMatrix4(mesh.matrixWorld))) continue;
@@ -373,25 +367,14 @@ function warmInstanced(materials) {
 	const box = new THREE.BoxGeometry(0.01, 0.01, 0.01);
 	for (const m of cold) {
 		warmed.add(m);
-		linking.add(m);
 		const one = new THREE.InstancedMesh(box, m, 1);
 		one.castShadow = true;
 		one.receiveShadow = true;
 		probe.add(one);
 	}
-	const go = () => cold.forEach((m) => linking.delete(m));
-	const limit = setTimeout(go, LINK_MS);
-	/** a material that changed meanwhile (rain made it wet) needs another program: once more @param {number} tries @returns {Promise<void>} */
-	const make = async (tries) => {
-		const was = cold.map((m) => m.version);
-		await warmPrograms(probe);
-		if (tries > 1 && cold.some((m, i) => m.version !== was[i])) await make(tries - 1);
-	};
-	make(4)
+	Promise.resolve(warmPrograms(probe))
 		.catch(() => {})
 		.finally(() => {
-			clearTimeout(limit);
-			go();
 			for (const one of probe.children) /** @type {any} */ (one).dispose?.();
 			box.dispose();
 		});

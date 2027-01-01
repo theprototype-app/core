@@ -84,16 +84,21 @@ describe('join request cards wait before they approve', () => {
 		askArm.noteShown('join:aaaaaa'); // drawn again: the same ask keeps its wait
 		expect(askArm.shownArmed('join:aaaaaa')).toBe(true);
 		expect(askArm.shownArmed('join:bbbbbb')).toBe(false); // not the one shown
-		// the first is answered: the next takes its place under the same trigger finger
+		// the first is answered: the next takes its place under the same trigger finger, which is still down
+		askArm.notePress(true);
 		askArm.noteShown('join:bbbbbb');
 		expect(askArm.shownArmed('join:bbbbbb')).toBe(false);
 		now += askArm.ASK_ARM_MS;
+		expect(askArm.shownArmed('join:bbbbbb')).toBe(false); // the wait alone is not enough for a press that was already down
+		askArm.notePress(true);
+		expect(askArm.shownArmed('join:bbbbbb')).toBe(false);
+		askArm.notePress(false); // let go: a new press counts
 		expect(askArm.shownArmed('join:bbbbbb')).toBe(true);
 		askArm.noteShown(null); // the card is hidden (left VR): it waits again when it is back
 		askArm.noteShown('join:bbbbbb');
 		expect(askArm.shownArmed('join:bbbbbb')).toBe(false);
 		const radial = read('src/lib/vr/radial.js');
-		expect(radial).toMatch(/if \(shownArmed\('join:' \+ first\.peerId\) && armPassed\(first\)\) approvePeer\(first\.peerId\);/);
+		expect(radial).toMatch(/if \(shownArmed\('join:' \+ first\.peerId\) && armPassed\(first\) && frontWaited\(\)\) approvePeer\(first\.peerId\);/);
 		expect(radial).toMatch(/action === 'yes' && shownArmed\('perf:' \+ askFrom\.peerId\)/);
 		expect(read('src/components/play/VRPeerApprove.svelte')).toMatch(/noteShown\(!show \? null : first \? 'join:' \+ first\.peerId : perfAsk \? 'perf:' \+ perfAsk\.peerId : null\)/);
 	});

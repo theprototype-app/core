@@ -36,6 +36,8 @@ import { customShadersOnQuest, setCustomShadersOnQuest } from '../shaderCodeReac
 import { pivotMode } from '../multiTransform'; // 37 R1: the selection's pivot point
 import { openVRKeyboard } from './vrKeyboard';
 import { renderer } from './core.js';
+import { menuPlaceOf } from './menuPlaceCore.js';
+import { vrMenuPlace } from './prefs.js';
 import { vrControlsModule } from './vrControlsLazy.js'; // vr-editor-chunk: the schema is editor boot (Settings), the controls it acts on are not
 import { vrSmoothTurn, vrSmoothTurnSpeed, vrComfortVignette, vrStance, vrHeightOffset, vrSnapAngleLast, vrWorldSnap, vrBothGripsWorld, vrOneHanded, clampHeight, SMOOTH_SPEEDS, SNAP_ANGLES, HEIGHT_LIMIT } from './prefs.js';
 import { vrHudPlacement, vrHudSize, vrHudHints, setVrHudPlacement, setVrHudSize, setVrHudHints } from './vrHudPrefs';
@@ -234,6 +236,23 @@ export const VR_SETTINGS = [
 		set: (v) => setOneHanded(v),
 		keywords: ['one hand', 'single controller', 'accessibility', 'disability', 'motor'],
 		note: 'Everything on one controller: its stick moves and turns, hold the stick press to teleport, B/Y opens the menu'
+	},
+	// where the hand panels stand (menuPlaceCore.js): with one hand only nothing can point at a panel on that hand
+	{
+		id: 'menuPlace',
+		page: 'controls',
+		label: 'Menus',
+		icon: 'hand',
+		kind: 'choice',
+		options: [
+			{ value: 'auto', label: 'Automatic' },
+			{ value: 'hand', label: 'On the hand' },
+			{ value: 'front', label: 'In front of me' }
+		],
+		get: () => get(vrMenuPlace),
+		set: (v) => vrMenuPlace.set(menuPlaceOf(v)),
+		keywords: ['menu place', 'panel', 'one hand', 'single controller', 'in front', 'accessibility'],
+		note: 'Automatic: on your hand, and standing in front of you while only one hand or controller is in use'
 	},
 	{ id: 'menuHold', page: 'controls', label: 'Hold to open menu', icon: 'circle-dot', kind: 'toggle', get: () => get(vrMenuHold), set: (v) => put(vrMenuHold, 'vrMenuHold', !!v), keywords: ['radial', 'press and hold'], note: 'Hold the menu button, release over a sector to pick it' },
 	{ id: 'leftHanded', page: 'controls', label: 'Left-handed', icon: 'arrow-left-right', kind: 'toggle', get: () => isLeftHanded(), set: (v) => v !== isLeftHanded() && mirrorBindings(), keywords: ['handedness', 'mirror', 'swap hands'], note: 'Mirrors every button to the other hand' },

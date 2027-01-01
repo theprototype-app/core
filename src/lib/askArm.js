@@ -33,15 +33,24 @@ export function armPassed(entry) {
 }
 
 /** a panel that shows ONE ask at a time (the VR card): which ask it shows and from when a yes counts */
-let shown = { key: /** @type {string | null} */ (null), at: Infinity };
+let shown = { key: /** @type {string | null} */ (null), at: Infinity, clear: false };
+/** is a trigger or pinch down right now (the headset's frames say; false where there are none) */
+let pressHeld = false;
 /** the panel now shows this ask (null: nothing, or the panel is hidden); the same ask keeps its wait @param {string | null} key */
 export function noteShown(key) {
 	if (key === shown.key) return;
-	shown = { key, at: key === null ? Infinity : performance.now() + ASK_ARM_MS };
+	shown = { key, at: key === null ? Infinity : performance.now() + ASK_ARM_MS, clear: !pressHeld };
 }
-/** is this the ask the panel shows, and has it been shown for the wait? @param {string} key */
+/** each headset frame: is a trigger or pinch down? A press that was already down when the ask came up never
+ * counts, whenever it is let go (the headset answers on the release): the ask waits for a frame with none.
+ * @param {boolean} held */
+export function notePress(held) {
+	pressHeld = held;
+	if (!held && shown.key !== null) shown.clear = true;
+}
+/** is this the ask the panel shows, has it been shown for the wait, and did the press begin after it came up? @param {string} key */
 export function shownArmed(key) {
-	return shown.key === key && performance.now() >= shown.at;
+	return shown.key === key && shown.clear && performance.now() >= shown.at;
 }
 
 /** each armed button on screen: the time from which a press counts (never earlier than its entry's armAt) @type {WeakMap<object, number>} */

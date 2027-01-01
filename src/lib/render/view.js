@@ -43,10 +43,8 @@ const HEAD_LINGER = 2000;
 /** the samples this picture is drawn with: fur's, or head hair's. A machine the quality governor has already taken resolution from (`slow`) draws head hair without them @param {number} [now] @param {boolean} [slow] */
 export const samplesNow = (now = performance.now(), slow = false) => Math.max(fine.samples, !slow && now - fine.headAt < HEAD_LINGER ? 4 : 0);
 
-/** is a picture of the main view being drawn right now (Outline.svelte's render task runs inside `asPicture`): lightSet.js answers that one with the lights it has programs for.
- * `into`: where the last one was drawn, straight to the screen or into the buffer of the scene's look: three makes another program for each (null = not known: a headset, no picture yet)
- * @type {{ drawing: boolean, into: null | 'screen' | 'buffer' }} */
-export const picture = { drawing: false, into: null };
+/** is a picture of the main view being drawn right now (Outline.svelte's render task runs inside `asPicture`): lightSet.js answers that one with the lights it has programs for */
+export const picture = { drawing: false };
 /** @template {any[]} A @param {(...a: A) => void} f @returns {(...a: A) => void} */
 export const asPicture = (f) => (...a) => {
 	picture.drawing = true;

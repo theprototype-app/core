@@ -1,1 +1,0 @@
-- **Fixed: thumb gestures with bare hands no longer press controller buttons.** A thumb swipe could open the ring or switch between Edit and Interact, and the menu gesture could act as the talk button.

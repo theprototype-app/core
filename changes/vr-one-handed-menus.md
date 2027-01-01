@@ -1,0 +1,2 @@
+- **New: with one controller or one hand, menus stand in front of you.** A menu on your hand needs the other hand to point at it. When only one is in use, the join request, chat, keyboard, AI panel, snap menu, edit menu and colour palette now open in front of you and stay there, so the one hand can press them. VR settings has a new row, Menus: Automatic, On the hand or In front of me.
+- **Fixed: a join request in VR is never answered by a press you were already holding.** Approve counts only for a press that began after the card came up.

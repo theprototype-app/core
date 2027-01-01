@@ -57,7 +57,8 @@ import { faceEditObject, faceEditAmount, vrFaceEditable, vrFaceCap, triangleCoun
 import { faceEditNow, withFaceEdit } from '../faceEditLazy';
 import { peers, showToast, pendingApprovals } from '../../stores/appStore';
 import { approvePeer, denyPeer } from '../peerApproval';
-import { shownArmed, armPassed } from '../askArm.js';
+import { shownArmed, armPassed, ASK_ARM_MS } from '../askArm.js';
+import { frontSince } from './menuPlaceCore.js';
 import { perfWatch, answerPerfAsk } from '../perfWatchStore.js'; // a leaf: the detailed-recording ask
 import { undo, redo, recordTransform } from '../history';
 import { snapSettings } from '../snapping';
@@ -150,6 +151,9 @@ function spawnPrimitive(command, ahead = 2) {
 	pokeScene();
 	broadcastMove(object, true);
 }
+
+/** a card that just moved in front of the person waits again: the ray may have been pointing there already */
+const frontWaited = () => performance.now() - frontSince() >= ASK_ARM_MS;
 
 /** Radial-menu sector actions (74): navigation + registry first, then the
  * built-in switch @param {string} name */
@@ -485,12 +489,13 @@ export function executeVRMenuAction(name) {
 		const first = /** @type {any} */ (get(pendingApprovals))[0];
 		if (first) {
 			if (action === 'yes') {
-				if (shownArmed('join:' + first.peerId) && armPassed(first)) approvePeer(first.peerId);
+				// a card that just moved in front of the person waits again: the ray was pointing there already
+				if (shownArmed('join:' + first.peerId) && armPassed(first) && frontWaited()) approvePeer(first.peerId);
 			} else if (action === 'no') denyPeer(first.peerId);
 		} else {
 			// the same card asks about a detailed performance recording when no join waits
 			const askFrom = get(perfWatch).asks[0];
-			if (askFrom && (action === 'no' || (action === 'yes' && shownArmed('perf:' + askFrom.peerId)))) answerPerfAsk(askFrom.peerId, action === 'yes');
+			if (askFrom && (action === 'no' || (action === 'yes' && shownArmed('perf:' + askFrom.peerId) && frontWaited()))) answerPerfAsk(askFrom.peerId, action === 'yes');
 		}
 		return;
 	}

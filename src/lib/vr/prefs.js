@@ -83,6 +83,10 @@ export const vrWorldSnap = persisted('vrWorldSnap', true, bool);
 /** 52 (V5) @type {import('svelte/store').Writable<'always' | 'emptyAir'>} */
 export const vrBothGripsWorld = persisted('vrBothGripsWorld', /** @type {'always' | 'emptyAir'} */ ('always'), (r) => (r === 'emptyAir' ? 'emptyAir' : 'always'));
 
+/** where hand panels stand: automatic (in front when one hand is alone), always on the hand, always in front
+ * @type {import('svelte/store').Writable<'auto' | 'hand' | 'front'>} */
+export const vrMenuPlace = persisted('vrMenuPlace', /** @type {'auto' | 'hand' | 'front'} */ ('auto'), (r) => (r === 'hand' || r === 'front' ? r : 'auto'));
+
 /** @type {import('svelte/store').Writable<'off' | 'left' | 'right'>} */
 export const vrOneHanded = persisted('vrOneHanded', /** @type {'off' | 'left' | 'right'} */ ('off'), (r) => (r === 'left' || r === 'right' ? r : 'off'));
 

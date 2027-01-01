@@ -20,6 +20,7 @@ import { vrMenuHand } from '../../stores/sceneStore';
 import { safeStorage } from '../safeStorage';
 // 53 (A7): one-handed play (a leaf)
 import { vrOneHanded } from './prefs.js';
+import { loneHand } from './menuPlaceCore.js';
 
 /** @typedef {'left' | 'right'} Hand */
 /** @typedef {'stick' | 'trigger' | 'grip' | 'stickClick' | 'primary' | 'secondary'} Control */
@@ -257,10 +258,11 @@ export function bindingOf(id) {
 	}
 	return current[id] ?? BY_ID.get(id)?.default ?? { hand: 'right', control: 'trigger' };
 }
-/** 53 (A7): the hand whose laser points at panels — the one controller when one-handed, else the hand
+/** 53 (A7): the hand whose laser points at panels — the one controller when one-handed, the one hand that
+ * is tracked when the other is gone (menuPlaceCore.js), else the hand
  * opposite the radial menu (the rule every panel always used) @returns {Hand} */
 export function pointerHand() {
-	return oneHandedHand() ?? (get(vrMenuHand) === 'right' ? 'left' : 'right');
+	return oneHandedHand() ?? loneHand() ?? (get(vrMenuHand) === 'right' ? 'left' : 'right');
 }
 /** the hand an action lives on ('right' for a both-hands row) @param {string} id @returns {Hand} */
 export function handOf(id) {
@@ -273,16 +275,12 @@ export function buttonIndexOf(id) {
 	return c === 'stick' ? -1 : CONTROL_INDEX[c];
 }
 /** Is the action's button down on this input source (false for the other hand)? Hot path, no allocation.
- * A TRACKED HAND has a pinch (button 0, the trigger's place: select still works) and no stick press, A / X or B / Y:
- * the headset numbers its thumb gestures from 4 up, so a swipe would open the menu or switch the mode.
  * @param {string} id @param {any} source an XRInputSource */
 export function actionPressed(id, source) {
 	const b = bindingOf(id);
 	if (b.hand !== 'both' && source?.handedness !== b.hand) return false;
 	if (b.control === 'stick') return false;
-	const index = CONTROL_INDEX[b.control];
-	if (index >= CONTROL_INDEX.stickClick && source?.hand) return false;
-	return !!source?.gamepad?.buttons?.[index]?.pressed;
+	return !!source?.gamepad?.buttons?.[CONTROL_INDEX[b.control]]?.pressed;
 }
 /** The input source carrying an action (by the binding's hand), or null. @param {string} id @param {any} session */
 export function sourceOf(id, session) {

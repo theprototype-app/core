@@ -1,1 +1,0 @@
-- **A rainy street opens without standing still.** When a scene with rain opened in the editor, the picture could stop for one to three seconds just before the ground turned wet. What the rain needs is now made ready beside the drawing, and the ground then turns wet softly, all together.

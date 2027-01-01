@@ -1,6 +1,7 @@
 // whiskers.js: a tube thinner than a pixel is drawn just over one wide and covers that much less; a thick one, and anything that is no tube, stays as it is
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
+import { globalScene } from '../../src/stores/sceneStore';
 import { HALF, ringsOf, scanWhiskers, whiskersDebug, widen } from '../../src/lib/fur/whiskers.js';
 
 const tube = (/** @type {number} */ r, sides = 3) => {
@@ -54,5 +55,34 @@ describe('whiskers stay whole', () => {
 		expect([hairs.geometry === g, [...g.attributes.position.array]]).toEqual([true, [...p]]);
 		scanWhiskers([], root);
 		expect(whiskersDebug()).toEqual([]);
+	});
+	it('is drawn wider inside a render call only: shape, material and shadow are the model\'s again after it', () => {
+		const scene = /** @type {any} */ (new THREE.Scene()), cat = new THREE.Group(), { p, index } = tube(0.0002);
+		const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(Float32Array.from(p), 3)).setIndex([...index]);
+		const own = new THREE.MeshStandardMaterial(), hairs = new THREE.Mesh(g, own);
+		hairs.name = 'Whiskers';
+		hairs.castShadow = true;
+		scene.add(cat.add(hairs));
+		globalScene.set(scene);
+		scanWhiskers([cat], scene);
+		const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+		camera.position.z = 3;
+		scene.updateMatrixWorld(), camera.updateMatrixWorld();
+		for (const isWebGPURenderer of [true, false]) {
+			const renderer = { isWebGPURenderer, getDrawingBufferSize: (/** @type {any} */ v) => v.set(960, 960) };
+			scene.onBeforeRender(renderer, scene, camera);
+			expect(hairs.geometry).not.toBe(g);
+			expect(hairs.material).toMatchObject({ transparent: true, vertexColors: true, depthWrite: isWebGPURenderer });
+			expect(hairs.castShadow).toBe(false);
+			scene.onAfterRender(renderer, scene, camera);
+			expect([hairs.geometry === g, hairs.material === own, hairs.castShadow, own.transparent]).toEqual([true, true, true, false]);
+		}
+		camera.position.z = 0.02; // near enough
+		camera.updateMatrixWorld();
+		scene.onBeforeRender({ getDrawingBufferSize: (/** @type {any} */ v) => v.set(960, 960) }, scene, camera);
+		expect(hairs.geometry).toBe(g);
+		scene.onAfterRender();
+		scanWhiskers([], scene);
+		globalScene.set(/** @type {any} */ (null));
 	});
 });

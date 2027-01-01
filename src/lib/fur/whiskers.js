@@ -188,6 +188,7 @@ function before(camera, renderer = get(globalRenderer)) {
 		}
 		if (!e.wide) continue;
 		const material = dress(e, mesh);
+		material.depthWrite = !!renderer.isWebGPURenderer; // the Cinematic view smooths edges over pictures by depth: without it a whisker near by is dashed
 		if (!e.ready) continue;
 		swapGeometryForPass(mesh, e.geometry);
 		swapMaterialForPass(mesh, material);

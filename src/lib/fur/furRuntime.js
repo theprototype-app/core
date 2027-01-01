@@ -68,7 +68,13 @@ function link(coat) {
 	if (!renderer?.isWebGLRenderer || !camera || !scene || !coat.parts.length) return null;
 	const all = new THREE.Group();
 	all.children = coat.parts; // only to be walked: they stay nobody's children
-	return import('../render/warm.js').then((W) => W.warmPrograms(renderer, all, camera, scene, { timeoutMs: 1500 })).catch(() => {}); // unlinked it draws all the same, a frame late
+	return Promise.all([import('../render/warm.js'), import('../render/shadowPrograms.js')])
+		.then(async ([W, S]) => {
+			await W.warmPrograms(renderer, all, camera, scene, { timeoutMs: 1500 });
+			// its shadow has a program of its own, and the old coat takes its one along
+			await S.warmShadows(W.warmPrograms, renderer, all, camera, scene, 1500);
+		})
+		.catch(() => {}); // unlinked it draws all the same, a frame late
 }
 /** the last answer for a geometry: a herd of one model is grown once @type {WeakMap<any, { ask: string, answer: Promise<import('./furWork.js').Answer> }>} */
 const recent = new WeakMap();

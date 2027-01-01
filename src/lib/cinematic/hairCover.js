@@ -6,6 +6,7 @@
 // (hair/hairCount.js), on this view's lights. `scalpLook` is the head under them.
 
 import { THIN } from './hairLines.js';
+import { wantsHand } from '../hair/hairMapShader.js';
 
 /** how deep the gaps between dry curls are: 1 as they are, 1.5 clearly darker */
 const CURL_DEPTH = 1;
@@ -31,7 +32,9 @@ export function strandNodes({ W, T }, u, lines = false) {
 	const wet = uniform(0).onRenderUpdate(() => u.hsWet.value);
 	const split = uniform(0).onRenderUpdate(() => u.hsSplit.value); // hairShader.js hsSplit
 	const drenched = uniform(0).onRenderUpdate(() => u.hsSoaked.value); // hairShader.js hsSoaked
-	const heavy = uniform(0).onRenderUpdate(() => u.hsClump?.value ?? 0); // hairShader.js hsClump
+	/** what only long hair has: nothing in the program of a head that is `plainHair` (below) @param {any} n */
+	const ofLong = (n) => Fn((/** @type {any} */ builder) => (plainHair(builder) ? float(0) : n))();
+	const heavy = ofLong(uniform(0).onRenderUpdate(() => u.hsClump?.value ?? 0)); // hairShader.js hsClump
 	const deep = uniform(0).onRenderUpdate(() => CURL_DEPTH * Math.min(1, Math.max(0, (u.hsForm.value.z / u.hsTall.value - 0.02) / 0.02)) * (1 - u.hsWet.value)); // curls: how deep the gaps between them are
 	const dark = clamp(deep.sub(1).mul(2), 0, 1); // darker gaps yet
 	const rich = min(1, deep.mul(1.4)); // and how little of the white sky lies on them
@@ -41,7 +44,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 	const thread = uniform(0).onRenderUpdate(() => u.hsThread.value);
 	const tall = uniform(1).onRenderUpdate(() => u.hsTall.value);
 	const leaving = uniform(1).onRenderUpdate(() => u.hsLeaving.value); // how wide the ribbons still are under lines that come in (hairLines.js ribbonsUnder)
-	const hangs = uniform(0).onRenderUpdate(() => u.hsFalls?.value ?? 0); // hairShader.js hsFalls
+	const hangs = ofLong(uniform(0).onRenderUpdate(() => u.hsFalls?.value ?? 0)); // hairShader.js hsFalls
 	const [root4, out, lock4, guide4, blend, rand] = [['aRoot', 'vec4'], ['aOut', 'vec3'], ['aLock', 'vec4'], ['aGuide', 'vec4'], ['aBlend', 'vec3'], ['aRand', 'vec4']].map(([n, t]) => attribute(n, t));
 	const [root, less, lock, follows, guide] = [root4.xyz, root4.w, lock4.xyz, lock4.w, guide4.xyz]; // place, how far it falls short of its lock's length, way to its middle, how well it follows
 	const across = positionGeometry.x;
@@ -509,42 +512,66 @@ export function strandNodes({ W, T }, u, lines = false) {
 		const deep = shade.toVar();
 		return mix(tintOf(), deep.div(max(max(max(deep.r, deep.g), deep.b), 1e-3)), drenched);
 	};
-	/** the one line of shine on a soaked lock: hairShader.js hsLine @param {any} to */
-	const line = (to) => {
+	/** The one line of shine on a soaked lock (hairShader.js hsLine). Here all of it that no light changes, worked out once a pixel: written out for every lamp, this
+	 * view took a second longer over each new one. Call it where the lighting starts @param {any} builder */
+	const lineParts = (builder) => {
+		const bare = plainHair(builder);
+		/** the lock across its line, its colour; how bright it is and how narrow; a clump's own brightness, and how much of it is that; what stays of a clump's behind others */
+		const [flat, side2, tone] = [0, 1, 2].map(() => vec3(0).toVar());
+		const [bright1, narrow] = [0, 1].map(() => float(0).toVar());
+		const [lump, lumped, kept] = bare ? [] : [0, 1, 2].map(() => float(0).toVar());
+		T.If(wet.greaterThan(0), () => {
+			const T2 = normalize(cameraViewMatrix.mul(vec4(tangent, 0)).xyz).toVar();
+			flat.assign(awayAt());
+			flat.subAssign(T2.mul(dot(flat, T2)));
+			flat.divAssign(max(length(flat), 1e-4));
+			const x = clamp(aside1, -1, 1).toVar(); // (`rope`)
+			side2.assign(flat.mul(sqrt(float(1).sub(x.mul(x)))).add(cross(T2, flat).mul(x)));
+			tone.assign(mix(vec3(1), glow(), mix(drenched.mul(0.3).add(0.55), select(carries.greaterThan(1), heavy.mul(0.25).add(0.3), select(band.greaterThan(0.5), 0.55, 0.7)), glint)));
+			const times = lockPx.div(select(carries.greaterThan(1).and(thread.greaterThan(0.5)), 2, max(2, wide.mul(1.2)))).toVar();
+			const most = max(30, times.mul(times).mul(1.4)).toVar(); // four pixels and two hairs
+			const thin = min(800, most).mul(float(1).sub(drenched.mul(0.7).mul(float(1).sub(glint.mul(0.6))))).toVar();
+			const close = smoothstep(30, 500, thin).toVar();
+			const ends = smoothstep(0.02, 0.35, along).mul(float(1).sub(smoothstep(0.55, 0.98, along))).toVar();
+			const many = select(thread.greaterThan(1.5), 0, glint).toVar(), broad = select(thread.greaterThan(1.5), 0, float(1).sub(glint)).toVar(); // hairShader.js
+			const out1 = countTurn.mul(normalize(place.sub(round.xyz))).toVar();
+			const among = float(1).sub(many.mul(smoothstep(0.12, 0.42, dot(out1, ahead))).mul(float(1).sub(smoothstep(0.85, 0.97, dot(out1, upward))))).toVar();
+			const spread = among.mul(float(1).sub(broad.mul(0.3))).mul(own).mul(drenched.mul(mix(5, 1.2, clamp(thread.sub(2), 0, 1))).mul(mix(1, band, glint)).add(1)).mul(mix(1, band.mul(0.7).add(0.5), glint)).mul(max(0, long)).mul(mix(0.48, 0.7, close)).mul(mix(ends, sqrt(ends), close)).mul(float(1).sub(fade)).mul(sqrt(thin.div(150)));
+			const y = clamp(edgeOf, -1, 1);
+			const luck = fract(kind.y.mul(vec3(7.13, 13.7, 29.3))).toVar();
+			const bright = select(fract(kind.y.mul(17.9)).greaterThan(0.72), light1.mul(smoothstep(3, 6, wide)).mul(smoothstep(0.02, 0.25, along)).mul(float(1).sub(smoothstep(0.6, 0.95, along))), 0).toVar(); // hairShader.js: not on a thin hair
+			const strip = select(thread.greaterThan(0.5), max(2, wide), clamp(lockPx.mul(0.36).mul(broad.mul(1.2).add(1)), 2.5, broad.mul(9).add(7))).toVar();
+			const run = along.mul(luck.z.mul(11).add(13)).mul(select(thread.greaterThan(0.5).and(thread.lessThan(2.5)), 1.8, 1)).add(luck.x.mul(6.2832)).toVar(), bump = sin(run.add(sin(run.mul(0.43).add(luck.y.mul(6.2832))).mul(1.2))).mul(0.5).add(0.5).toVar(); // hairShader.js
+			const core = y.mul(strip).div(clamp(strip.mul(mix(0.25, 0.5, luck.y)).mul(float(1).sub(glint.mul(0.4))), float(2).sub(glint.mul(0.4)), broad.mul(4).add(3.2))).div(select(thread.greaterThan(2.5), mix(1, bump.mul(0.65).add(0.35), glint), mix(1, bump.mul(0.85).add(0.15), many))).toVar();
+			const soft = float(1).sub(y.mul(y));
+			const ends1 = mix(smoothstep(0.02, mix(0.2, 0.5, luck.z), along).mul(float(1).sub(smoothstep(mix(0.4, 0.75, luck.y), mix(0.8, 1, luck.z), along))), smoothstep(0.02, 0.15, along).mul(float(1).sub(smoothstep(0.8, 1, along))), max(many, broad));
+			const one = select(thread.greaterThan(1.5), 1, curls.mul(0.4).mul(many).add(1).mul(float(1).sub(broad.mul(float(0.84).sub(sin(run.mul(0.23).add(luck.z.mul(6.2832))).mul(0.12)))))).mul(own).mul(max(0, long)).mul(carries.sub(1)).mul(mix(mix(broad.mul(0.4).add(0.2), 1, luck.x.mul(luck.x)), select(thread.greaterThan(2.5), luck.x.mul(luck.x).mul(1.8).add(0.24).mul(bump.mul(bump)).mul(sin(run.mul(0.31).add(luck.y.mul(9))).mul(0.4).add(0.6)), select(thread.greaterThan(1.5), luck.x.mul(luck.x).mul(3.36).add(0.168).mul(exp(along.sub(mix(0.15, 0.6, luck.y)).div(mix(0.12, 0.38, luck.z)).toVar().pow(2).negate())), luck.x.mul(luck.x).mul(select(thread.greaterThan(0.5), 1.6, 0.95)).add(0.2).mul(bump.mul(bump)).mul(sin(run.mul(0.31).add(luck.y.mul(9))).mul(0.4).add(0.6)).mul(among))), glint)).mul(mix(many.mul(0.3).add(0.1), 0.75, close)).mul(ends1).mul(mix(many.mul(select(thread.greaterThan(0.5), 1.1, 0.6)).add(0.25), 1.2, smoothstep(-0.25, 0.55, normalize(place.sub(round.xyz)).y))).mul(select(thread.greaterThan(0.5), mix(0.55, 1, close), 1).mul(exp(core.mul(core).mul(-2))).add(soft.mul(soft).mul(select(thread.greaterThan(0.5), mix(0.5, 0.2, close), float(0.2).sub(glint.mul(0.14)))))).mul(float(1).sub(fade));
+			const streak = grain().toVar();
+			const single = one.mul(bright.mul(bump).mul(bump).mul(5).add(1)).mul(select(streak.lessThan(0), streak.mul(0.85).add(1), streak.mul(streak).mul(streak).mul(5).add(1)));
+			narrow.assign(select(carries.greaterThan(1), float(12).sub(many.mul(7)).add(bright.mul(4)), min(most, thin.div(max(ends.mul(ends), 0.04)))));
+			if (bare) bright1.assign(select(carries.greaterThan(1), single, spread.mul(carries)));
+			else {
+				// a clump has one soft ribbon, one in three with a sharp core; some run on to the tips (hairShader.js hsLock)
+				const up1 = normalize(place.sub(round.xyz)).y.toVar();
+				const tip = fract(kind.y.mul(41.3)).toVar(), low = step(0.55, tip), stop1 = mix(0.42, 0.8, tip.div(0.55)).toVar(), slow = sin(along.mul(luck.z.mul(5).add(5)).add(luck.x.mul(6.2832))).mul(0.5).add(0.5).toVar();
+				const way = smoothstep(0.02, 0.2, along).mul(mix(float(1).sub(smoothstep(stop1.sub(0.2), stop1.add(0.06), along)), mix(1, 1.3, smoothstep(0.4, 0.7, along)).mul(float(1).sub(smoothstep(0.86, 1, along))), low));
+				const fine1 = y.mul(wide).div(1.6).toVar();
+				const ribbon = soft.mul(soft).mul(0.75).add(select(luck.x.greaterThan(0.66), slow.mul(0.3).mul(exp(fine1.mul(fine1).mul(-2))), 0));
+				lump.assign(ribbon.mul(select(fract(kind.y.mul(19.3)).greaterThan(0.64), 0.42, 0.25)).mul(own).mul(max(0, long)).mul(carries.sub(1)).mul(way).mul(slow.mul(0.55).add(0.45)).mul(luck.y.mul(0.6).add(0.4)).mul(smoothstep(1.5, 3.5, wide)).mul(float(1).sub(fade)));
+				bright1.assign(select(carries.greaterThan(1), single, spread.mul(carries).mul(mix(1, 1.6, heavy)).mul(float(1).sub(heavy.mul(0.45).mul(float(1).sub(max(smoothstep(0.5, 0.9, up1).mul(0.9), smoothstep(0.3, 0.6, along))))))));
+				lumped.assign(select(carries.greaterThan(1), heavy, 0));
+				kept.assign(smoothstep(0.08, 0.4, along).mul(fract(kind.y.mul(53.7)).mul(0.7).add(0.3)).mul(heavy).mul(0.5));
+			}
+		});
 		const T2 = normalize(cameraViewMatrix.mul(vec4(tangent, 0)).xyz).toVar();
-		const h = normalize(to.add(T.positionViewDirection)).toVar();
-		const s = dot(h, T2).toVar();
-		const times = lockPx.div(select(carries.greaterThan(1).and(thread.greaterThan(0.5)), 2, max(2, wide.mul(1.2)))).toVar();
-		const most = max(30, times.mul(times).mul(1.4)).toVar(); // four pixels and two hairs
-		const thin = min(800, most).mul(float(1).sub(drenched.mul(0.7).mul(float(1).sub(glint.mul(0.6))))).toVar();
-		const close = smoothstep(30, 500, thin).toVar();
-		const ends = smoothstep(0.02, 0.35, along).mul(float(1).sub(smoothstep(0.55, 0.98, along))).toVar();
-		const many = select(thread.greaterThan(1.5), 0, glint).toVar(), broad = select(thread.greaterThan(1.5), 0, float(1).sub(glint)).toVar(); // hairShader.js
-		const out1 = countTurn.mul(normalize(place.sub(round.xyz))).toVar();
-		const among = float(1).sub(many.mul(smoothstep(0.12, 0.42, dot(out1, ahead))).mul(float(1).sub(smoothstep(0.85, 0.97, dot(out1, upward))))).toVar();
-		const spread = among.mul(float(1).sub(broad.mul(0.3))).mul(own).mul(drenched.mul(mix(5, 1.2, clamp(thread.sub(2), 0, 1))).mul(mix(1, band, glint)).add(1)).mul(mix(1, band.mul(0.7).add(0.5), glint)).mul(max(0, long)).mul(mix(0.48, 0.7, close)).mul(mix(ends, sqrt(ends), close)).mul(float(1).sub(fade))
-			.mul(pow(clamp(dot(rope(T2), normalize(h.sub(T2.mul(s)))), 0, 1), min(most, thin.div(max(ends.mul(ends), 0.04))))).mul(sqrt(thin.div(150))).mul(exp(s.mul(s).mul(-1.2)));
-		const y = clamp(edgeOf, -1, 1);
-		const luck = fract(kind.y.mul(vec3(7.13, 13.7, 29.3))).toVar();
-		const bright = select(fract(kind.y.mul(17.9)).greaterThan(0.72), light1.mul(smoothstep(3, 6, wide)).mul(smoothstep(0.02, 0.25, along)).mul(float(1).sub(smoothstep(0.6, 0.95, along))), 0).toVar(); // hairShader.js: not on a thin hair
-		const strip = select(thread.greaterThan(0.5), max(2, wide), clamp(lockPx.mul(0.36).mul(broad.mul(1.2).add(1)), 2.5, broad.mul(9).add(7))).toVar();
-		const run = along.mul(luck.z.mul(11).add(13)).mul(select(thread.greaterThan(0.5).and(thread.lessThan(2.5)), 1.8, 1)).add(luck.x.mul(6.2832)).toVar(), bump = sin(run.add(sin(run.mul(0.43).add(luck.y.mul(6.2832))).mul(1.2))).mul(0.5).add(0.5).toVar(); // hairShader.js
-		const core = y.mul(strip).div(clamp(strip.mul(mix(0.25, 0.5, luck.y)).mul(float(1).sub(glint.mul(0.4))), float(2).sub(glint.mul(0.4)), broad.mul(4).add(3.2))).div(select(thread.greaterThan(2.5), mix(1, bump.mul(0.65).add(0.35), glint), mix(1, bump.mul(0.85).add(0.15), many))).toVar();
-		const soft = float(1).sub(y.mul(y));
-		const ends1 = mix(smoothstep(0.02, mix(0.2, 0.5, luck.z), along).mul(float(1).sub(smoothstep(mix(0.4, 0.75, luck.y), mix(0.8, 1, luck.z), along))), smoothstep(0.02, 0.15, along).mul(float(1).sub(smoothstep(0.8, 1, along))), max(many, broad));
-		const one = select(thread.greaterThan(1.5), 1, curls.mul(0.4).mul(many).add(1).mul(float(1).sub(broad.mul(float(0.84).sub(sin(run.mul(0.23).add(luck.z.mul(6.2832))).mul(0.12)))))).mul(own).mul(max(0, long)).mul(carries.sub(1)).mul(mix(mix(broad.mul(0.4).add(0.2), 1, luck.x.mul(luck.x)), select(thread.greaterThan(2.5), luck.x.mul(luck.x).mul(1.8).add(0.24).mul(bump.mul(bump)).mul(sin(run.mul(0.31).add(luck.y.mul(9))).mul(0.4).add(0.6)), select(thread.greaterThan(1.5), luck.x.mul(luck.x).mul(3.36).add(0.168).mul(exp(along.sub(mix(0.15, 0.6, luck.y)).div(mix(0.12, 0.38, luck.z)).toVar().pow(2).negate())), luck.x.mul(luck.x).mul(select(thread.greaterThan(0.5), 1.6, 0.95)).add(0.2).mul(bump.mul(bump)).mul(sin(run.mul(0.31).add(luck.y.mul(9))).mul(0.4).add(0.6)).mul(among))), glint)).mul(mix(many.mul(0.3).add(0.1), 0.75, close)).mul(ends1).mul(mix(many.mul(select(thread.greaterThan(0.5), 1.1, 0.6)).add(0.25), 1.2, smoothstep(-0.25, 0.55, normalize(place.sub(round.xyz)).y))).mul(select(thread.greaterThan(0.5), mix(0.55, 1, close), 1).mul(exp(core.mul(core).mul(-2))).add(soft.mul(soft).mul(select(thread.greaterThan(0.5), mix(0.5, 0.2, close), float(0.2).sub(glint.mul(0.14)))))).mul(float(1).sub(fade))
-			.mul(pow(clamp(dot(rope(T2), normalize(h.sub(T2.mul(s)))), 0, 1), float(12).sub(many.mul(7)).add(bright.mul(4)))).mul(exp(s.mul(s).mul(-1.2)));
-		const streak = grain().toVar();
-		// a clump has one soft ribbon, one in three with a sharp core; some run on to the tips (hairShader.js hsLock)
-		const up1 = normalize(place.sub(round.xyz)).y.toVar();
-		const tip = fract(kind.y.mul(41.3)).toVar(), low = step(0.55, tip), stop1 = mix(0.42, 0.8, tip.div(0.55)).toVar(), slow = sin(along.mul(luck.z.mul(5).add(5)).add(luck.x.mul(6.2832))).mul(0.5).add(0.5).toVar();
-		const way = smoothstep(0.02, 0.2, along).mul(mix(float(1).sub(smoothstep(stop1.sub(0.2), stop1.add(0.06), along)), mix(1, 1.3, smoothstep(0.4, 0.7, along)).mul(float(1).sub(smoothstep(0.86, 1, along))), low));
-		const fine1 = y.mul(wide).div(1.6).toVar();
-		const ribbon = soft.mul(soft).mul(0.75).add(select(luck.x.greaterThan(0.66), slow.mul(0.3).mul(exp(fine1.mul(fine1).mul(-2))), 0));
-		const clump = ribbon.mul(select(fract(kind.y.mul(19.3)).greaterThan(0.64), 0.42, 0.25)).mul(own).mul(max(0, long)).mul(carries.sub(1)).mul(way).mul(slow.mul(0.55).add(0.45)).mul(luck.y.mul(0.6).add(0.4)).mul(smoothstep(1.5, 3.5, wide)).mul(float(1).sub(fade))
-			.mul(pow(clamp(dot(rope(T2), normalize(h.sub(T2.mul(s)))), 0, 1), 5)).mul(exp(s.mul(s).mul(-1.2)));
-		const single = one.mul(bright.mul(bump).mul(bump).mul(5).add(1)).mul(select(streak.lessThan(0), streak.mul(0.85).add(1), streak.mul(streak).mul(streak).mul(5).add(1)));
-		return select(carries.greaterThan(1), mix(single, clump, heavy), spread.mul(carries).mul(mix(1, 1.6, heavy)).mul(float(1).sub(heavy.mul(0.45).mul(float(1).sub(max(smoothstep(0.5, 0.9, up1).mul(0.9), smoothstep(0.3, 0.6, along)))))));
+		/** the line in the light from there, in its colour @param {any} to @param {any} seen what hairs in the way leave of that light */
+		return (to, seen) => {
+			const h = normalize(to.add(T.positionViewDirection)).toVar();
+			const s = dot(h, T2).toVar();
+			const faces = clamp(dot(side2, normalize(h.sub(T2.mul(s)))), 0, 1).toVar();
+			const own1 = bright1.mul(pow(faces, narrow));
+			return tone.mul(bare ? own1 : mix(own1, lump.mul(pow(faces, 5)), lumped)).mul(exp(s.mul(s).mul(-1.2))).mul(bare ? seen : max(seen, kept));
+		};
 	};
 	// how thick the hair is on the way out. Lines: outward as for the hairs beside it. By each one's own cross-way normal
 	// one spike was lit and the next one black
@@ -560,6 +587,13 @@ export function strandNodes({ W, T }, u, lines = false) {
 		const direct = model.direct;
 		/** the light straight from lamps that comes to this hair, after the scene's shadow and the hairs in its way; null = no such lamp @type {any} */
 		let got = null;
+		/** lineParts @type {any} */
+		let line = null;
+		const start = model.start;
+		model.start = function (/** @type {any} */ builder) {
+			line = lineParts(builder);
+			return start.call(this, builder);
+		};
 		model.direct = function (/** @type {any} */ light, /** @type {any} */ builder) {
 			const shone = light.reflectedLight.directSpecular;
 			const before = vec3(shone).toVar();
@@ -586,7 +620,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 				glare.assign(mix(glare.mul(some.mul(0.15)).mul(mix(vec3(1), tintOf(), 0.5)).add(streaks), glare, wet));
 			});
 			shone.assign(before.add(glare.mul(float(1).sub(own)).mul(mix(vec3(1), mix(tintOf().mul(kind.y.mul(0.5).add(0.15)), pow(tintOf(), vec3(0.4)).mul(vec3(1, 0.9, 0.7)).mul(0.8), smoothstep(0.88, 0.92, fract(kind.y.mul(5.7))).mul(float(1).sub(smoothstep(0.85, 0.95, kind.x))).mul(smoothstep(0.3, 0.55, along))), rich))));
-			T.If(wet.greaterThan(0), () => { light.reflectedLight.directSpecular.addAssign(light.lightColor.mul(mix(vec3(1), glow(), mix(drenched.mul(0.3).add(0.55), select(carries.greaterThan(1), heavy.mul(0.25).add(0.3), select(band.greaterThan(0.5), 0.55, 0.7)), glint))).mul(select(carries.greaterThan(1), 0.45, 0.2)).mul(line(light.lightDirection)).mul(max(gaps(vec3(towardAll(light.lightDirection).mul(0.45))), smoothstep(0.08, 0.4, along).mul(fract(kind.y.mul(53.7)).mul(0.7).add(0.3)).mul(heavy).mul(0.5)))); }); // dry hair does not pay for it
+			T.If(wet.greaterThan(0), () => { light.reflectedLight.directSpecular.addAssign(light.lightColor.mul(select(carries.greaterThan(1), 0.45, 0.2)).mul(line(light.lightDirection, gaps(vec3(towardAll(light.lightDirection).mul(0.45)))))); }); // dry hair does not pay for it
 			return done;
 		};
 		// light from all round shines on it too, in the hair's own colour (hairShader.js RE_IndirectDiffuse_Hair)
@@ -627,7 +661,7 @@ export function strandNodes({ W, T }, u, lines = false) {
 			const brown = pow(tintOf(), lost.mul(vec3(3, 3, 1.2))).mul(lost.mul(0.8).add(1));
 			reflectedLight.indirectDiffuse.mulAssign(mix(vec3(1), brown, smoothstep(0.85, 0.95, view.w).mul(float(1).sub(wet))));
 			const above = normalize(normalize(cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz).mul(mix(1, 0.3, clamp(thread.sub(1), 0, 1))).add(awayAt().mul(0.9))); // hairShader.js
-			T.If(wet.greaterThan(0), () => { reflectedLight.indirectSpecular.addAssign(mix(vec3(1), glow(), mix(drenched.mul(0.3).add(0.55), select(carries.greaterThan(1), heavy.mul(0.25).add(0.3), select(band.greaterThan(0.5), 0.55, 0.7)), glint)).mul(select(carries.greaterThan(1), 1.1, mix(1.4, 3.08, clamp(thread.sub(2), 0, 1)))).mul(line(above)).mul(irradiance).mul(1 / Math.PI).mul(max(gaps(vec3(mixed(turned(above)).mul(0.1))), smoothstep(0.08, 0.4, along).mul(fract(kind.y.mul(53.7)).mul(0.7).add(0.3)).mul(heavy).mul(0.5)))); }); // dry hair does not pay for it
+			T.If(wet.greaterThan(0), () => { reflectedLight.indirectSpecular.addAssign(line(above, gaps(vec3(mixed(turned(above)).mul(0.1)))).mul(select(carries.greaterThan(1), 1.1, mix(1.4, 3.08, clamp(thread.sub(2), 0, 1)))).mul(irradiance).mul(1 / Math.PI)); }); // dry hair does not pay for it
 			return done;
 		};
 		return model;
@@ -712,10 +746,17 @@ export function softShadows(W, T) {
 /** Does this program read colours by hand? Its material says so. What draws a head with another material (its shadow, the outline of what is selected) never does
  * @param {any} builder */
 const byHand = (builder) => builder.material?.handColours === true;
-/** what makes a material read them @param {any} m @param {() => string} key its program's name without */
-export const withHand = (m, key) => Object.assign(m, { handColours: true, customProgramCacheKey: () => key() + '|hand' });
+/** Is this the program of hair that is not long? Then nothing of the heavy clumps and of how each lock of a long head is lit is in it: asked by a number, a
+ * bob's took half as long again to make. What draws a head with another material (its shadow) has it all. @param {any} builder */
+const plainHair = (builder) => builder.material?.plainHair === true;
+/** Parts a head's programs have only where they are used: 1 = colours by hand, 2 = what only long hair has (strands and lines)
+ * @param {any} at hrMapAt or hsMapAt @param {{ value: number }} [falls] hsFalls */
+export const partsAsked = (at, falls) => (wantsHand(at) ? 1 : 0) + (falls && falls.value > 0.5 ? 2 : 0);
+/** gives a material these parts @param {any} m @param {() => string} key its program's name without @param {number} parts @param {boolean} [strands] */
+export const withParts = (m, key, parts, strands = false) =>
+	Object.assign(m, parts & 1 && { handColours: true }, strands && { plainHair: !(parts & 2) }, { customProgramCacheKey: () => key() + (parts & 1 ? '|hand' : '') + (strands && !(parts & 2) ? '|plain' : '') });
 
-/** A head's first colour by hand: its programs that read colours are made beside the drawing (cinematicView.js), and it is drawn without
+/** A head's first colour by hand, or hair that gets long: its programs with that part (partsAsked) are made beside the drawing (cinematicView.js), and it is drawn without
  * them for that long. They are made for a stand-in: the same object with the same material but for that, so three finds them under the same key
  * when the head itself changes over. @param {any} object @param {any} m its material @param {(m: any) => void} over what changes a material over
  * @param {{ here: () => boolean, put: () => void, make: (o: any) => Promise<any> }} o is it still the same head; it has them now; how they are made */

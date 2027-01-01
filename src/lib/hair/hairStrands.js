@@ -690,7 +690,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hsCut: { value: new THREE.Vector4(0, 1, crowd, 0) },
 		hsSkin: { value: new THREE.Color() },
 		hsWet: { value: 0 },
-		hsFalls: { value: 0 }, // 1 = long hair on a computer (hairShader.js)
+		hsFalls: { value: tier === 'pc' && cutOf(hair) === 'long' ? 1 : 0 }, // 1 = long hair on a computer (hairShader.js; the Cinematic programs ask before the first picture)
 		hsClump: { value: 0 }, // how far soaked long hair hangs in its few heavy clumps (a computer)
 		hsSplit: { value: 0 }, // the same, on a bob alone: it opens into clumps from half way down (clumpLeaders)
 		hsMore: { value: new THREE.Vector2(1e6, 1) }, // long hair on a phone: how many hairs it has dry, and how much of the others is there

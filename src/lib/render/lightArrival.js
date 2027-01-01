@@ -11,17 +11,14 @@
 // the next. Two sets made side by side were both wrong: neither had the other's light in it.
 // Whatever goes wrong or takes longer than ARRIVAL_MS lets the change in as before: late is a stop,
 // never a light that stays dark. Loaded with the first change.
-import { Object3D, WebGLRenderTarget } from 'three';
+import { Object3D } from 'three';
 import { get } from 'svelte/store';
 import { globalRenderer, globalCamera, globalScene } from '../../stores/sceneStore';
 import { cinematicState } from '../cinematic/cinematicStore.js';
 import { frameExact } from '../recording/recordingStores.js';
 import { loading } from '../sceneLoader';
-import { shadowCasters } from './shadowPrograms.js';
+import { shadowCasters, shadowTarget } from './shadowPrograms.js';
 import { lightNote } from './lightNote.js';
-
-/** stands in for a shadow map: a program is made for what kind of target it draws into @type {any} */
-let mapLike = null;
 
 /** the longest one set is kept out of the pictures (wall time); a change that comes while another set is made waits for that one first */
 export const ARRIVAL_MS = 4000;
@@ -157,8 +154,7 @@ export async function prepareSet(changes, over = {}) {
 					settle = () => renderer.compile?.(new Object3D(), camera, scene);
 					const casters = renderer.shadowMap?.enabled && left() > 0 && wanted(scene) ? letIn(() => shadowCasters(scene)) : null;
 					if (casters) {
-						mapLike ??= new WebGLRenderTarget(1, 1);
-						const more = await W.warmPrograms(renderer, casters.object, camera, casters.scene, { timeoutMs: Math.max(0, left()), around: letIn, target: mapLike });
+						const more = await W.warmPrograms(renderer, casters.object, camera, casters.scene, { timeoutMs: Math.max(0, left()), around: letIn, target: shadowTarget() });
 						out.ready &&= more.ready;
 						out.programs += more.programs;
 						const count = settle;

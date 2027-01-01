@@ -52,7 +52,7 @@ export function wayTo(u, v) {
 }
 
 /** the places inside the rim, and the way out of each @type {{ i: number, way: [number, number, number] }[]} */
-const cells = [];
+export const cells = [];
 for (let j = 0; j < PLACES; j++)
 	for (let i = 0; i < PLACES; i++) {
 		const u = (i + 0.5) / PLACES, v = (j + 0.5) / PLACES;

@@ -11,7 +11,7 @@ import { hairOf } from '../../src/lib/hair/hairCore.js';
 import { setObjectHair } from '../../src/lib/hair/hairActions.js';
 import { colourHair, strokeHair, partsOf, TELL_MS } from '../../src/lib/hair/hairMapActions.js';
 import { readMap, colourAt, startStroke } from '../../src/lib/hair/hairMap.js';
-import { mapLook } from '../../src/lib/hair/hairMapLook.js';
+import { lay, mapLook } from '../../src/lib/hair/hairMapLook.js';
 import { scanHair } from '../../src/lib/hair/hairRuntime.js';
 
 const RED = '#e6397c', UP = [0, 1, 0];
@@ -83,6 +83,87 @@ describe('a stroke', () => {
 		setObjectHair(head.uuid, null);
 		expect(strokeHair(head.uuid, { colour: RED })).toBe(null);
 		expect(colourHair(head.uuid, [{ region: 'tips', colour: RED }])).toBe(false);
+	});
+});
+
+describe('all layers as the skin under strands shows them', () => {
+	const MID = (24 * 48 + 24) * 4, NAPE = (4 * 48 + 24) * 4, VEIL = 48 * 48 * 4; // the crown, low on the back; the second square
+	const laidOf = (parts, width) => {
+		colourHair(head.uuid, null);
+		colourHair(head.uuid, parts, { width });
+		const data = mapLook(head, map()).laid?.image.data;
+		return data && ((at) => [...data.subarray(at, at + 4)]);
+	};
+	it('is not there for a head coloured in one layer', () => expect(laidOf([{ region: 'all', colour: RED }])).toBeFalsy());
+	it('is the first layer where there is nothing over it, to the byte', () => {
+		for (const width of ['medium', 'wide']) {
+			const at = laidOf([{ region: 'all', colour: RED, strength: 1 }, { region: 'tips', colour: '#00ff00', layer: 'strand' }], width);
+			const from = mapLook(head, map()).texture.image.data;
+			expect(at(MID)).toEqual([...from.subarray(MID, MID + 4)]);
+			expect(at(MID)[3]).toBeGreaterThan(240);
+		}
+	});
+	it('shows the colour inside low on the head, and everywhere in the hair that hangs over the skin', () => {
+		const at = laidOf([{ region: 'all', colour: RED, strength: 1, layer: 'inner' }]);
+		expect(at(MID)[3]).toBe(0);
+		expect(at(MID + VEIL)[3]).toBeGreaterThan(200);
+		expect(at(NAPE)[3]).toBeGreaterThan(200);
+	});
+	it('is the same after many dabs as worked out at once', () => {
+		for (const width of ['fine', 'wide']) {
+			laidOf([{ region: 'all', colour: RED, strength: 0.7 }, { region: 'lengths', colour: '#ffe0a0', strength: 0.8, layer: 'lights' }], width);
+			const s = strokeHair(head.uuid, { colour: '#20ff60', size: 0.5, where: 'whole', layer: 'inner' });
+			for (let i = 0; i < 8; i++) s.dab([Math.sin(i), 0.2, Math.cos(i)], 0.3);
+			const look = mapLook(head, null), dabs = look.laid.image.data.slice(), once = new Uint8Array(dabs.length);
+			lay(look.texture.image.data, once, look.more - 1, [true, true, true, true]);
+			expect(dabs).toEqual(once);
+			s.cancel();
+		}
+	});
+	it.each(['fine', 'wide'])('three strokes on three layers, then given up, undone, or coloured by a guest: picture and skin are those of a head drawn afresh (%s)', (width) => {
+		colourHair(head.uuid, [{ region: 'all', colour: RED, strength: 0.7 }, { region: 'lengths', colour: '#ffe0a0', strength: 0.8, layer: 'lights' }], { width });
+		const bytes = (o, text) => ((e) => [e.texture, e.laid].map((t) => Buffer.from(t.image.data)))(mapLook(o, text));
+		const afresh = () => bytes(new THREE.Object3D(), map());
+		const equal = (a, b) => expect(a.map((x, i) => Buffer.compare(x, b[i]))).toEqual([0, 0]);
+		const first = map(), plain = bytes(head, first);
+		const begin = (layer, colour, turn) => {
+			const s = strokeHair(head.uuid, { colour, size: 0.5, where: 'whole', layer });
+			for (let i = 0; i < 6; i++) {
+				s.dab([Math.sin(i + turn), 0.3, Math.cos(i + turn)], 0.3);
+				const look = mapLook(head, null), once = new Uint8Array(look.laid.image.data.length);
+				lay(look.texture.image.data, once, look.more - 1, [true, true, true, true]);
+				expect(Buffer.compare(Buffer.from(look.laid.image.data), Buffer.from(once))).toBe(0); // also while it is drawn
+			}
+			return s;
+		};
+		begin('inner', '#20ff60', 0).done();
+		equal(bytes(head, map()), afresh());
+		begin('lights', '#2f6fe0', 1).done();
+		equal(bytes(head, map()), afresh());
+		const two = bytes(head, map());
+		const third = begin('strand', '#19b5b0', 2);
+		expect(Buffer.compare(bytes(head, null)[1], two[1])).not.toBe(0);
+		third.cancel();
+		equal(bytes(head, map()), two);
+		equal(bytes(head, map()), afresh());
+		// another head in between, then a stroke here while a guest colours it: the stroke is shown, and what the record says once it is over
+		const other = new THREE.Object3D();
+		mapLook(other, first);
+		const fourth = begin('inner', '#ffffff', 3);
+		head.userData.hair = { ...head.userData.hair, map: first };
+		fourth.cancel();
+		equal(bytes(head, map()), afresh());
+		equal(bytes(other, first), plain);
+		// undo: the record's map of before
+		equal(bytes(head, first), plain);
+	});
+	it('takes highlights where most tresses are, darker at the roots, and none where few are', () => {
+		for (const width of ['fine', 'medium']) {
+			const many = laidOf([{ region: 'all', colour: '#ffffff', strength: 0.9, layer: 'lights' }], width);
+			expect(many(MID)[0]).toBeLessThan(many(MID + VEIL)[0] - 40);
+			expect(many(MID + VEIL)[3]).toBeGreaterThan(250);
+			expect(laidOf([{ region: 'all', colour: '#ffffff', strength: 0.2, layer: 'lights' }], width)(MID + VEIL)[3]).toBe(0);
+		}
 	});
 });
 

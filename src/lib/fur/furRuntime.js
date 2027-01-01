@@ -10,7 +10,7 @@ import { shadowTier } from '../environment';
 import { markShadowsDirty } from '../render/shadowUpdates.js';
 import { drawnAsPrepared } from '../render/shadowBetween.js';
 import { arraysChanged } from '../arrayTick.js';
-import { fine, frameCount } from '../render/view.js';
+import { fine, fine as finePicture, frameCount } from '../render/view.js'; // (a coat has a `fine` of its own)
 import { loading } from '../sceneLoader';
 import { skinLevelOf, skinListsOf } from '../lod.js';
 import { cinematicState } from '../cinematic/cinematicStore.js';
@@ -124,6 +124,8 @@ const ASIDE = (1 << REDUCED_LAYER) >>> 0;
 const m4 = new THREE.Matrix4();
 const q3 = new THREE.Vector3();
 const px = new THREE.Vector2();
+/** how far along a hair of the least level (FUR_THIN) each row of its ribbon stands: whole soon after its start */
+const THIN_ROWS = [0, 0.18, 0.58, 1];
 const ball = new THREE.Sphere();
 const frustum = new THREE.Frustum();
 
@@ -293,12 +295,14 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		const n = roots.count;
 
 		const moved = own.shapes ? movedCorners(g, even) : null; // the way a face goes
+		const rows = l.thin && !grass ? THIN_ROWS : Array.from({ length: l.links + 1 }, (_, k) => k / Math.max(1, l.links));
 		const u = {
 			hrA: { value: new THREE.Vector4() },
 			hrB: { value: new THREE.Vector4() },
 			hrTint: { value: new THREE.Color('#ffffff') },
 			hsForm: { value: new THREE.Vector4() },
-			hsView: { value: new THREE.Vector4(1000, l.links, Math.max(1, n), 0) },
+			hsView: { value: new THREE.Vector4(1000, rows.length - 1, Math.max(1, n), 0) },
+			...(l.thin ? { fuMark: { value: 1 } } : {}), // half where corner shadows must know hair from skin (render/view.js fine)
 			hsWet: { value: 0 },
 			fuMat: { value: new THREE.Matrix4() },
 			fuForm: { value: new THREE.Vector4() },
@@ -390,8 +394,9 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			const geometry = new THREE.InstancedBufferGeometry();
 			const ribbon = [];
 			const index = [];
-			for (let k = 0; k <= l.links; k++) {
-				ribbon.push(-0.5, k, 0, 0.5, k, 0);
+			for (let k = 0; k < rows.length; k++) {
+				const y = l.thin && !grass ? rows[k] * (rows.length - 1) : k;
+				ribbon.push(-0.5, y, 0, 0.5, y, 0);
 				if (k) index.push(k * 2 - 2, k * 2 - 1, k * 2, k * 2, k * 2 - 1, k * 2 + 1);
 			}
 			geometry.setIndex(index);
@@ -606,6 +611,10 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 					drawn = field ? n : Math.ceil(n * Math.min(1, Math.max(0.05, wide / u.hsForm.value.w)) * Math.max(0.05, many));
 					if (field) field.look(q3.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(m4.copy(whole).invert()));
 					m.geometry.instanceCount = seen ? drawn : 0;
+					if (u.fuMark) {
+						u.fuMark.value = finePicture.marks && seen && !grass ? 0.5 : 1;
+						if (u.fuMark.value < 1) finePicture.hair = true;
+					}
 					// drawn after its coat. Not in the Cinematic view: that has no shader of it, and its ribbons keep their whole tips
 					if (soft) {
 						const on = seen && coated <= l.fringe && !renderer.isWebGPURenderer;

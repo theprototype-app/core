@@ -1,7 +1,7 @@
 // RAIN AND WETNESS (Configure Scene): the scene's rain is one record on the environment state, and every screen works
 // out how wet things are from it and the session clock.
 //   1. a dry scene loads none of it; the pixels of a scene that dried again are the dry ones
-//   2. rain darkens a rough floor, the shader compiles, and ground under a roof stays dry
+//   2. rain set with 0 s is there at once; it darkens a rough floor, the shader compiles, and ground under a roof stays dry
 //   3. a peer who was there and one who joins later draw the same wetness
 //   4. Stop rain dries over time on both, and the runtime lets go of the materials
 //   APP_URL=https://theprototype.app:7204/ e2e-slot --remote-only --dev $PWD 7204 -- node tests/e2e/rain-wetness.test.cjs
@@ -16,6 +16,19 @@ const wet = (page) =>
 	});
 const setRain = (page, patch, seconds) =>
 	page.evaluate(([p, t]) => window.__tp.test.v1.wetActions.setSceneRain(p, t), [patch, seconds]);
+
+/** keeps what the runtime says in the first picture with wet materials and the shelter map: read from outside it is already later */
+const watchFirstWet = (page) =>
+	page.evaluate(() => {
+		window.__firstWet = null;
+		const look = () => {
+			const w = window.__tp.test.v1.wetRuntime?.wetDebug?.();
+			if (w?.materials > 0 && w.shelter) window.__firstWet = w;
+			else requestAnimationFrame(look);
+		};
+		look();
+	});
+const firstWet = (page) => page.evaluate(() => window.__firstWet);
 
 /** mean brightness of a small patch of the picture round a world point, from two fresh renders */
 const lumaAt = (page, point) =>
@@ -92,9 +105,13 @@ h.run(async () => {
 	const underDry = await lumaAt(A.page, UNDER);
 
 	// ---- 2
+	await watchFirstWet(A.page);
 	await setRain(A.page, { level: 1, puddles: 0 }, 0);
 	await h.eventually(() => wet(A.page), (w) => w.shelter === true, '2. the shelter map is drawn', 15000);
-	const on = await wet(A.page);
+	// 0 seconds = at once: the very first moment the ground is wet it is wet all the way (2.11.1: a soft start meant for opened scenes caught this too).
+	// What gets wet waits for its programs first, so wait for that, not for the map
+	const on = await h.eventually(() => firstWet(A.page), (w) => w?.materials > 0, '2. the ground has its wet programs', 15000).then(() => firstWet(A.page));
+	h.check(on.film === 1, `2. rain set with 0 seconds is there at once (film ${on.film} in the first wet picture)`);
 	h.check(on.film === 1 && on.materials > 0 && on.shelter, `2. rain is on (film ${on.film}, ${on.materials} materials, shelter ${on.shelter})`);
 	h.check(on.fall?.drops > 0 && on.fall?.splashes > 0, `2. rain falls (${JSON.stringify(on.fall)})`);
 	// the ground is what is measured: no streaks in front of it

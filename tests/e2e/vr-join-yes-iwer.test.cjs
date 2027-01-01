@@ -1,4 +1,4 @@
-// THE JOIN CARD IN VR: A YES NEEDS A FRESH PRESS (askArm.js, Scene's select handlers), emulated Quest 3.
+// THE JOIN CARD IN VR: A YES NEEDS A FRESH PRESS (vr/cardArm.js, Scene's select handlers), emulated Quest 3.
 // A headset sends `selectstart` when the trigger goes down and `select` + `selectend` when it is let go; the
 // emulator sends `select` at the press. So the rows send the three events themselves, in the headset's order,
 // on the controller that points at Approve.
@@ -52,7 +52,7 @@ h.run(async () => {
 		}
 		return on;
 	};
-	const shown = () => g(() => window.__tp.test.v1.askArm.shownDebug());
+	const shown = () => g(() => window.__tp.test.v1.cardArm.shownDebug());
 	const waitOver = () => h.eventually(shown, (d) => d.key !== null && d.waitLeft <= 0, 'premise: the card has been up for its wait', 6000);
 	const clear = async () => { await ask([]); await iwer.frames(page, 6); await h.eventually(shown, (d) => d.key === null, 'premise: the card is gone', 6000); };
 
@@ -76,7 +76,7 @@ h.run(async () => {
 	const during = await g(async () => {
 		const s = window.__tp.test.v1; let r; s.globalRenderer.subscribe((v) => (r = v))();
 		for (let n = 0; n < 400; n++) {
-			const d = s.askArm.shownDebug();
+			const d = s.cardArm.shownDebug();
 			if (d.key !== null) {
 				if (d.waitLeft <= 50) return { began: false, waitLeft: d.waitLeft };
 				[0, 1].map((i) => r.xr.getController(i)).find((x) => x.userData.handedness === 'left').dispatchEvent({ type: 'selectstart' });

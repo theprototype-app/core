@@ -12,7 +12,7 @@
 	import { failedRowText } from '$lib/inviteLimits'
 	// the detailed-recording ask rides this card when no join waits (a leaf store)
 	import { perfWatch } from '$lib/perfWatchStore.js'
-	import { noteShown } from '$lib/askArm.js'
+	import { noteShown } from '$lib/vr/cardArm.js'
 	import { vrHovered, vrApproveGroup, controllerIndexFor } from '$lib/vr/vrControls'
 	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
 	import { menuPoseFromController } from '$lib/vr/vrRadialMenu'

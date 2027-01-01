@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { peers, userdata, peerPlayModes } from '../../stores/appStore.js';
-import { objectsGroup, globalCamera, globalRenderer, peerHands, lockedObjects, selectedObjects, isLocked } from '../../stores/sceneStore.js';
+import { objectsGroup, globalCamera, globalRenderer, peerHands, lockedObjects, selectedObjects, playing as playingNow } from '../../stores/sceneStore.js';
 import { localFeet } from '$lib/avatars/avatarState.js';
 import { recentPings, pingWorld } from '$lib/pingLog.js';
 import { bodyFrom } from '$lib/ai/bodyUnitsCore.js';
@@ -233,7 +233,7 @@ function addPeopleFields(users, group, me, inVR) {
 				inVRNow: you ? inVR : !!hands[id]?.active,
 				at: you ? (priv ? { private: true } : sc?.myScene()) : scenes[id],
 				elsewhere: you || !sc ? '' : sc.elsewhereThan(scenes, mine, id, host),
-				playing: you ? get(isLocked) === true : modes[id] === 'playing',
+				playing: you ? get(playingNow) : modes[id] === 'playing',
 				holding: you ? /** @type {string[]} */ (get(selectedObjects) ?? []) : held.get(id) ?? [],
 				nameOf
 			})

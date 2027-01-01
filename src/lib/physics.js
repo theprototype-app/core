@@ -4,7 +4,7 @@ import { createSlowStepWatch, PHYSICS_SLOW_MS, PHYSICS_SLOW_STEPS, PHYSICS_GAP_M
 import { registerMetricSource } from './sceneBudget';
 import { writable, get } from 'svelte/store';
 import { flowGraphs, allNodes, allEdges, SCENE_GRAPH, runtimeGraph } from '../stores/flowStore';
-import { objectsGroup, lockedObjects, selectedObject, selectedObjects, pokeScene, editorMode, isLocked, sceneRevision } from '../stores/sceneStore';
+import { objectsGroup, lockedObjects, selectedObject, selectedObjects, pokeScene, editorMode, isLocked, playing as playingNow, sceneRevision } from '../stores/sceneStore';
 import { resolveTargets } from './selectorPick.js'; // 102b-flows: a selector may name a set
 import { peers, showToast, openSceneSection, peerPlayModes } from '../stores/appStore';
 import { recordTransformSet, recordEntry, undoStack, redoStack } from './history';
@@ -3377,7 +3377,7 @@ function successionFacts(gone, skip = []) {
 		me,
 		peers: open,
 		gone,
-		playing: (/** @type {string} */ id) => (id === me ? get(isLocked) === true : modes[id] === 'playing'),
+		playing: (/** @type {string} */ id) => (id === me ? get(playingNow) : modes[id] === 'playing'),
 		agents,
 		roleOf: typeof info?.roleOf === 'function' ? (/** @type {string} */ id) => info.roleOf(id) : null,
 		selfOffline: signallingDown(),

@@ -1,4 +1,4 @@
-import { writable } from 'svelte/store';
+import { derived, writable } from 'svelte/store';
 // dependency-free helper, so importing it keeps this store a leaf
 import { coarsePointer, handheldDevice } from '../lib/inputDevice';
 import { safeStorage } from '../lib/safeStorage';
@@ -52,6 +52,10 @@ export const playPointerFree = writable(false);
  */
 export const editorMode = writable('edit');
 export const isVRMode = writable(false);
+/** this person plays in a headset: Interact in a live session, counted from when the scene is in. SINGLE WRITER: vr/modes.js */
+export const vrPlaying = writable(false);
+/** this person PLAYS: Play on a screen, or Interact in a headset (which never sets isLocked) */
+export const playing = derived([isLocked, vrPlaying], ([$locked, $vr]) => $locked === true || $vr);
 /**
  * "Play on the screen" (true) or in the headset when one is supported (false). 41b H7: THREE stored
  * states, because "nobody chose" differs by device — `'true'` / `'false'` are a choice (the play

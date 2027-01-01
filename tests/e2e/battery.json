@@ -1873,6 +1873,8 @@
 		"vr-locomotion-flags": 62,
 		"vr-logic-iwer": 120,
 		"vr-measure-iwer": 148,
+		"vr-onplay-iwer": 60,
+		"vr-onplay-room-iwer": 40,
 		"vr-mode-spawn": 58,
 		"vr-panel-sharpness": 56,
 		"vr-panels-v3": 62,

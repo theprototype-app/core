@@ -1,6 +1,6 @@
 // 21-F3 — WHO IS PLAYING, and who may reset the game.
 //
-// THE GAP THIS FILLS. Play mode is `isLocked`, which is PER-VIEWER and unreplicated
+// THE GAP THIS FILLS. Play mode is `playing` (Play on a screen, Interact in a headset), which is PER-VIEWER and unreplicated
 // (gameState.js says so in its own opening paragraph), so nothing in the app could
 // answer "is anyone actually in this game right now". Two consequences the user hit:
 // the Users popover showed a peer as present with no hint that they were mid-game and
@@ -26,7 +26,7 @@
 
 import { writable, get } from 'svelte/store';
 import { peers, showToast, peerPlayModes } from '../stores/appStore';
-import { isLocked } from '../stores/sceneStore';
+import { playing } from '../stores/sceneStore';
 import { rolesInfo } from './cloudHooks';
 import { sessionHost } from './connectionState';
 import { sessionNow } from './sessionClock';
@@ -53,12 +53,10 @@ export const ABANDON_MS = 10000;
  * cadence on a backgrounded tab, which is exactly where an abandoned game is left. */
 const WATCH_MS = 1000;
 
-/** This peer's own mode, derived from the THREE-STATE play store. `null` = editor with
- * play available, `true` = playing, `false` = the transient Controls writes on exit
- * (settled back to null 2s later) — so "playing" is `=== true` and nothing else, the
- * rule flowRuntime's `gamePlayActive` states one domain over. */
+/** This peer's own mode: Play on a screen, or Interact in a headset — the rule
+ * flowRuntime's `gamePlayActive` states one domain over. */
 export function myPlayMode() {
-	return get(isLocked) === true ? 'playing' : 'editor';
+	return get(playing) ? 'playing' : 'editor';
 }
 
 /** @param {string} peerId @returns {string} */
@@ -352,7 +350,7 @@ export function requestResetGame() {
 
 /** @type {(()=>void)[]} */
 let disposers = [];
-/** was this peer in play at the last isLocked notification (the exit EDGE, not a state) */
+/** was this peer in play at the last `playing` notification (the exit EDGE, not a state) */
 let wasPlaying = false;
 /** @type {any} */ let pokeTimer = null;
 
@@ -396,18 +394,18 @@ export function startGamePresence() {
 	// its callback SYNCHRONOUSLY at module eval, and anything it reads that is declared
 	// below TDZ-crashes the SSR prerender (the documented meshEdit/faceEdit trap)
 	disposers.push(
-		isLocked.subscribe((v) => {
+		playing.subscribe((on) => {
 			publishPlayMode();
 			// 30 P2: a screen THIS peer chose during play (the pause menu a P press opened, a
 			// hudscreen node's override) is play state — it must not follow the player back
 			// into the editor, or the next Play lands on a stale pause screen over a round
 			// that has since returned to its menu. Games only: a plain HUD's overrides are
 			// authored behaviour and keep their old lifetime.
-			if (v !== true && wasPlaying && get(hudIsGame)) {
+			if (!on && wasPlaying && get(hudIsGame)) {
 				hudScreenOverride.set({});
 				hudElementShown.clear();
 			}
-			wasPlaying = v === true;
+			wasPlaying = on;
 			pokeWatch();
 		})
 	);

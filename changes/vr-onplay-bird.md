@@ -1,0 +1,1 @@
+- **A headset player beside flying players is drawn as a person.** In a scene where players fly as a bird, somebody who walks in a headset keeps their avatar and hands.

@@ -1,0 +1,1 @@
+- **Playing in a headset counts as playing.** Interact in VR now fires On Play start and On Play stop, starts a fresh run, and shows the others that you play, as Play on a screen does. The system menu or taking the headset off does not stop your game.

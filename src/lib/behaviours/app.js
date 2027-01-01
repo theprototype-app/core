@@ -27,7 +27,7 @@ import * as THREE from 'three';
 import { get, writable } from 'svelte/store';
 import { flowGraphs, allNodes } from '../../stores/flowStore';
 import { peers, loading as syncBatch, peerPlayModes } from '../../stores/appStore';
-import { objectsGroup, isLocked } from '../../stores/sceneStore';
+import { objectsGroup, playing } from '../../stores/sceneStore';
 import { sessionNow } from '../sessionClock';
 import { sessionHost } from '../connectionState';
 import { joinSyncedHost, onJoinArrivalChange } from './joinArrival.js'; // 102-boot-diet: watched since boot
@@ -89,7 +89,7 @@ function playersInPlay() {
 	/** @type {string[]} */
 	const out = [];
 	const mine = me();
-	if (mine && get(isLocked) === true) out.push(mine);
+	if (mine && get(playing)) out.push(mine);
 	/** @type {any} */
 	const p = get(peers);
 	const open = p?.openedPeers ? [...p.openedPeers] : [];

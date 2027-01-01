@@ -27,6 +27,8 @@ h.run(async () => {
 	/** every transcription request, as the server saw it */
 	const sttCalls = [];
 	let sttStatus = 200;
+	/** what the speech server answers */
+	let sttText = 'make a red cube';
 	await A.page.route('**/mock-stt/v1/audio/transcriptions', async (route) => {
 		const req = route.request();
 		const body = req.postDataBuffer()?.toString('latin1') ?? '';
@@ -38,7 +40,7 @@ h.run(async () => {
 			bytes: body.length
 		});
 		if (sttStatus !== 200) return route.fulfill({ status: sttStatus, body: 'nope' });
-		await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ text: 'make a red cube' }) });
+		await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ text: sttText }) });
 	});
 	await A.page.route('**/mock-ai/v1/chat/completions', (route) =>
 		route.fulfill({ status: 200, contentType: 'text/event-stream', body: answer('On it.') })
@@ -95,17 +97,30 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set(''));
 	await A.page.waitForSelector('#ai-mic', { state: 'visible' });
 	const before = (await store(A.page, 'aiAssistant.aiMessages')).length;
-	await A.page.click('#ai-mic');
-	await A.page.waitForFunction(() => {
-		let v;
-		window.__tp.test.v1.sttCapture.dictation.subscribe((x) => (v = x))();
-		return v.state === 'recording';
-	}, null, { timeout: 8000 });
-	h.check((await A.page.getAttribute('#ai-mic', 'aria-pressed')) === 'true', 'the mic shows it is listening');
-	await A.page.waitForTimeout(900);
-	await A.page.click('#ai-mic');
-	await A.page.waitForFunction(() => document.querySelector('#ai-assistant-window input[type=text]')?.value === 'make a red cube', null, { timeout: 10000 });
-	h.check(true, 'the transcript lands in the AI window input');
+	const typedNow = () => A.page.inputValue('#ai-assistant-window input[type=text]');
+	/** one recording from the window's mic: press, listen, press */
+	const dictate = async () => {
+		await A.page.click('#ai-mic');
+		await A.page.waitForFunction(() => {
+			let v;
+			window.__tp.test.v1.sttCapture.dictation.subscribe((x) => (v = x))();
+			return v.state === 'recording';
+		}, null, { timeout: 8000 });
+		const pressed = (await A.page.getAttribute('#ai-mic', 'aria-pressed')) === 'true';
+		await A.page.waitForTimeout(900);
+		await A.page.click('#ai-mic');
+		return pressed;
+	};
+	// the control: the server hears nothing, so nothing may land (the row below is red in this state)
+	sttText = '';
+	const heard = sttCalls.length;
+	await dictate();
+	await h.eventually(async () => sttCalls.length, (n) => n > heard, 'control: the silent recording reached the speech server', 10000);
+	await A.page.waitForTimeout(1500);
+	h.check((await typedNow()) === '', `control: no transcript, the input stays empty (${await typedNow()})`);
+	sttText = 'make a red cube';
+	h.check(await dictate(), 'the mic shows it is listening');
+	await h.eventually(typedNow, (v) => v === 'make a red cube', 'the transcript lands in the AI window input', 10000);
 	h.check((await store(A.page, 'aiAssistant.aiMessages')).length === before, 'desktop voice typing does not send (the input stays editable)');
 	h.check(sttCalls[sttCalls.length - 1].bytes > 500, `a real recording was uploaded (${sttCalls[sttCalls.length - 1].bytes} bytes)`);
 	await A.page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set('hidden'));

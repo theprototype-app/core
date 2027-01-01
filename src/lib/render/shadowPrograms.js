@@ -12,10 +12,10 @@ let held = [];
 
 /**
  * The casters of `scene` as the shadow pass draws them, for the lights `scene` has right now.
- * @param {any} scene
+ * @param {any} scene @param {any} [root] only those in here
  * @returns {{ object: any, scene: any, hold: () => void, drop: () => void } | null} null = no light casts a shadow
  */
-export function shadowCasters(scene) {
+export function shadowCasters(scene, root = scene) {
 	let [point, other] = [false, false];
 	scene.traverseVisible((/** @type {any} */ o) => {
 		if (o.isLight && o.castShadow) o.isPointLight ? (point = true) : (other = true);
@@ -43,7 +43,7 @@ export function shadowCasters(scene) {
 		for (const key of ['displacementMap', 'displacementScale', 'displacementBias']) d[key] = m[key];
 		return d;
 	};
-	scene.traverseVisible((/** @type {any} */ o) => {
+	root.traverseVisible((/** @type {any} */ o) => {
 		if (!o.castShadow || !(o.isMesh || o.isLine || o.isPoints) || !o.material) return;
 		for (const m of new Set([o.material].flat())) {
 			if (!m?.visible) continue;
@@ -65,4 +65,17 @@ export function shadowCasters(scene) {
 		},
 		drop: () => drop(made)
 	};
+}
+
+/** stands in for a shadow map: a program is made for what kind of target it draws into @type {any} */
+let mapLike = null;
+export const shadowTarget = () => (mapLike ??= new THREE.WebGLRenderTarget(1, 1));
+
+/** The shadow programs of something that is not in the scene yet and has depth materials of its own (a new coat of fur), made beside the drawing.
+ * @param {typeof import('./warm.js').warmPrograms} warm @param {any} renderer @param {any} root @param {any} camera @param {any} scene @param {number} timeoutMs */
+export async function warmShadows(warm, renderer, root, camera, scene, timeoutMs) {
+	const casters = renderer.shadowMap?.enabled ? shadowCasters(scene, root) : null;
+	if (!casters) return;
+	await warm(renderer, casters.object, camera, casters.scene, { timeoutMs, target: shadowTarget() });
+	casters.drop(); // stand-ins for parts without their own: three makes those materials itself
 }

@@ -271,10 +271,10 @@ describe('host skip: the committed list (tests/e2e/battery-host-skip.json)', () 
 		expect(pickSuites(battery, [], null, { platform: 'darwin' }).skipped.length).toBe(20);
 	});
 	// 2.0 gate repair: the PC desk (a Linux under Windows) has no GPU slot of its own; these were red in every battery there
-	it('wsl: the Direct3D-only desk leaves out the Cinematic view suites (hair, film quality and the light seen by another person among them), the Vulkan frame diff and three own-GPU suites, nothing else', () => {
+	it('wsl: the Direct3D-only desk leaves out the Cinematic view suites (hair, film quality and the two light switch suites among them), the Vulkan frame diff and three own-GPU suites, nothing else', () => {
 		const p = pickSuites(battery, [], null, { list, platform: 'wsl' });
 		const names = p.skipped.filter((/** @type {{only?: string[]}} */ e) => !e.only).map((/** @type {{suite: string}} */ e) => e.suite);
-		expect(names.sort()).toEqual(['cinematic-light-106', 'cinematic-view', 'cinematic-water', 'fb-water-phone', 'film-quality', 'hair-cinematic', 'light-switch-peer', 'quality-phone', 'throw-peer', 'water-migration']);
+		expect(names.sort()).toEqual(['cinematic-light-106', 'cinematic-view', 'cinematic-water', 'fb-water-phone', 'film-quality', 'hair-cinematic', 'light-switch-cinematic', 'light-switch-peer', 'quality-phone', 'throw-peer', 'water-migration']);
 		for (const e of list.wsl) expect(e.why.length).toBeGreaterThan(40);
 		const linux = pickSuites(battery, [], null, { list, platform: 'linux' }).names;
 		expect(linux.filter((/** @type {string} */ n) => !p.names.includes(n)).sort()).toEqual(names);

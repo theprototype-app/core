@@ -130,6 +130,7 @@ export function toggleShellMenu() {
 		closeShellMenu();
 		return false;
 	}
+	if (get(titleScreen).open) return false; // the title is the menu already (only a headset gets here)
 	return openShellMenu('main');
 }
 /** @param {ShellPage} page @param {{slotMode?: 'save' | 'load'}} [opts] */
@@ -516,8 +517,8 @@ export function shellMenuItems(opts = {}) {
 	const joins = shellJoinCards().length;
 	if (joins) items.push({ id: 'joins', label: 'Join requests (' + joins + ')' });
 	if (!opts.vr && get(touchControlsVisible)) items.push({ id: 'touchlayout', label: 'Touch controls' });
-	// 92 (GC1): back to the game's own title screen (not in a headset: the title is DOM-only for now)
-	if (menus.title && !opts.vr) items.push({ id: 'title', label: 'Quit to title' });
+	// 92 (GC1): back to the game's own title screen
+	if (menus.title) items.push({ id: 'title', label: 'Quit to title' });
 	// a player's page has no editor to go back to; Main menu there is its start card
 	const player = get(embedMode);
 	if (!own || !player) items.push({ id: 'mainmenu', label: 'Main menu' });

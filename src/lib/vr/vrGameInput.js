@@ -41,7 +41,7 @@ import { vrPerfStripFrame, hideVrPerfStrip } from './vrPerfStrip';
 import { vrRecIndicatorFrame, hideVrRecIndicator } from './vrRecIndicator';
 import { arTableActive } from '../arTableState.js';
 import { vrUiStandsDown } from './vrUiGate.js';
-import { vrGamePanelFrame, panelTargetAlong, panelHover, pressPanelTarget, pokeFrame, uAcross, vrGameSurface, hideVrGamePanel } from './vrGamePanel';
+import { vrGamePanelFrame, panelTargetAlong, panelHover, pressPanelTarget, pokeFrame, uAcross, vrGameSurface, hideVrGamePanel, boardTitleUp } from './vrGamePanel';
 
 const _mat = new THREE.Matrix4();
 
@@ -335,7 +335,8 @@ export function sweepFrame(index, opts = {}) {
 	if (!touching.length && ray) {
 		const board = panelTargetAlong(ray);
 		const boardKey = board?.hit.id ?? null;
-		if (board && boardKey !== sweep.panelKey && pressPanelTarget(board, { source, u: uAcross(board) })) {
+		// a title button takes its own press only: one that opens under a held trigger would start or load a game
+		if (board && board.hit.key !== 'title' && boardKey !== sweep.panelKey && pressPanelTarget(board, { source, u: uAcross(board) })) {
 			hapticPattern('bump', handOf(index));
 			fired.push(board.hit.id);
 		}
@@ -373,9 +374,13 @@ export function triggerStart(index) {
 		pressPanelTarget(target, { source: 'trigger', u: uAcross(target) });
 		hapticPattern('bump', handOf(index));
 		swallowNext = true;
-		sweeps[index] = { first: false, inside: new Set(), laserKey: null, panelKey: target.hit.id, fired: 1 };
+		// a title press opens another page or the game itself: the held trigger must not sweep on into that
+		if (target.hit.key !== 'title') sweeps[index] = { first: false, inside: new Set(), laserKey: null, panelKey: target.hit.id, fired: 1 };
 		return true;
 	}
+	// beside the title's buttons there is no sweep: the game behind it has not started. The press itself goes on,
+	// another panel (the join card, the radial) may be under the ray
+	if (boardTitleUp()) return false;
 	sweeps[index] = { first: true, inside: new Set(), laserKey: null, panelKey: null, fired: 0 };
 	return false;
 }

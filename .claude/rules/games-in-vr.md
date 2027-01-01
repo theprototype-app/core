@@ -41,6 +41,7 @@ How a game behaves in a headset (modes, grips, teleport, panels, game feel) and 
 
 ## Input and panels
 - **Core draws no DOM HUD in a headset.** A Start button that exists only in the DOM leaves the round unstarted; menu-type screens are drawn by `vrGamePanel.js`, other screens ride the wrist card. A module may add its own board.
+- **A game's title opens on the board in a headset.** Interact is Play there; the page is the lazy `vr/vrTitle.js`. When it cannot load, or nothing draws it (AR table, Film), the game starts without it: never leave a player behind a title nobody draws. Suites `vr-title-iwer`, `game-menus-92-vr`. (`gameMenusRuntime.js`: `openTitleInVR`)
 - **`vrGameInput.js` is the one "clickable" resolver.** Hover, press and hold-and-sweep all use it; a handler registered with `{sweep: false}` opts out of sweeps. Suite `vr-sweep`. (`sdk/registries.js`: `runClickHandlers`)
 - **The VR trigger fallthrough in Interact and Play is `interactClick`, never a select.** (`playInteract.js`)
 - **Every VR panel registers with `vrPanelOverlay.js`.** Panels join the transparent list at `PANEL_ORDER` behind one depth-clearing sentinel, so they draw over the scene yet depth-test among themselves; the beam takes `BEAM_ORDER` while it ends on a panel. `userData.vrOverlay = false` opts out; modules use `api.vrPanel(group)`.

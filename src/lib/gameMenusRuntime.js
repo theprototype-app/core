@@ -9,6 +9,7 @@
 //   the audio      dips (gameMenus.menuDuck -> audioEngine.setMenuDuck, the master) while the pause holds
 //   the title      entering editor Play in a game with a title screen opens ON it (exports / play links
 //                  draw it as their start card instead); leaving Play forgets that it was passed
+//   in a headset   Interact is Play: the title opens there too, on the game board (vr/vrTitle.js, loaded for it)
 //   late joiners   Auto-admit while playing (playJoins.js) is watched from here
 import { get } from 'svelte/store';
 import { peers, peerPlayModes, showToast } from '../stores/appStore.js';
@@ -17,7 +18,10 @@ import { gameState, setGameState } from './gameState';
 import { gameMenus, titleScreen, menuPause, menuDuck, DUCK_LEVEL, pauseRefused, openTitleScreen, closeTitleScreen, titleWasPassed, markTitlePassed, sincePlayEntered } from './gameMenus';
 import { pauseWanted } from './gameMenusPlan.js';
 import { menusNewer } from './gameMenusCore.js';
-import { shellMenu } from './gameShell';
+import { shellMenu, closeShellMenu } from './gameShell';
+import { quietly } from './chunkReload.js';
+import { arTableActive } from './arTableState.js';
+import { vrUiStandsDown } from './vr/vrUiGate.js';
 import { embedMode } from './playMode';
 import { scenePhysicsState_ } from './scenePhysics';
 import { startPlayJoins } from './playJoins';
@@ -34,6 +38,8 @@ export function othersPlaying() {
 // take / drop are async (physics is a dynamic import): a token makes a drop that lands before its take
 // finished win, so a quick open-close never leaves the game paused
 let pauseToken = 0;
+/** @type {(() => void) | null} */
+let simWatch = null;
 /** pause for the menu when the rule allows it (alone) */
 export async function takeMenuPause() {
 	if (get(menuPause)) return get(menuPause);
@@ -51,6 +57,10 @@ export async function takeMenuPause() {
 	}
 	try {
 		const physics = await import('./physics');
+		// Play starts the world a moment after it opens the title: a run that begins under a menu is paused as well
+		simWatch ??= physics.simulating.subscribe((on) => {
+			if (on) queueMicrotask(() => menuUp() && void takeMenuPause());
+		});
 		if (token !== pauseToken) return null;
 		if (get(physics.simulating) && !get(physics.simPaused)) {
 			physics.pauseSimulation(true);
@@ -103,16 +113,40 @@ function menuUp() {
 	return playing && ((m.open && !m.standalone) || get(titleScreen).open);
 }
 
-/** VR (claude:9): no title in a headset yet (DOM-only) — pass it and start the game instead */
+/** no title page in this session: start the game instead, a player never waits behind a title nobody draws */
 function skipTitleInVR() {
 	markTitlePassed(true);
 	closeTitleScreen();
 	void import('./titleActions.js').then((m) => m.startWithoutTitle()).catch(() => {});
 }
-/** the title would open over editor Play now (the author's setting, not passed yet, not an export) */
+/** @type {Promise<void> | null} */
+let vrPart = null;
+/** The headset's title: open, and on the game board as soon as its part is here. The game is paused meanwhile. */
+function openTitleInVR() {
+	// a phone's AR table has its own overlay, and Film hides every panel
+	if (arTableActive() || vrUiStandsDown()) return skipTitleInVR();
+	if (!get(titleScreen).open) openTitleScreen(get(embedMode) ? 'start' : 'play');
+	// quietly: a lost file must not reload the page under a headset, the game starts without its title instead
+	vrPart ??= quietly(() => import('./vr/vrTitle.js')).then((m) => m.startVrTitle());
+	vrPart.catch(() => {
+		vrPart = null; // the next session asks again
+		if (get(isVRMode) && get(titleScreen).open) skipTitleInVR();
+	});
+}
+/** the title would open over this Play now (the author's setting, not passed yet). A play link and an export
+ * draw it as their start card, so there only a headset asks. */
 function titleDue() {
 	const t = get(gameMenus).title;
-	return !!t && t.editor !== false && !get(embedMode) && !titleWasPassed();
+	if (!t || titleWasPassed()) return false;
+	return get(embedMode) ? get(isVRMode) === true : t.editor !== false;
+}
+
+/** the player left the game: nothing of the title stays over what comes next */
+function leaveTitle() {
+	markTitlePassed(false);
+	if (!get(titleScreen).open) return;
+	if (get(shellMenu).standalone) closeShellMenu();
+	closeTitleScreen();
 }
 
 /** a Play entered at most this long before the runtime started still opens on the title */
@@ -143,14 +177,14 @@ export function startMenusRuntime() {
 	let wasPlaying = get(isLocked) === true;
 	// Play was pressed while this chunk was still loading: open on the title all the same
 	if (wasPlaying && titleDue() && sincePlayEntered() < LATE_TITLE_MS) {
-		if (get(isVRMode)) skipTitleInVR();
+		if (get(isVRMode)) openTitleInVR();
 		else openTitleScreen('play');
 	}
 	offs.push(
 		isLocked.subscribe((v) => {
 			const now = v === true;
 			if (now && !wasPlaying && titleDue()) {
-				if (get(isVRMode)) skipTitleInVR();
+				if (get(isVRMode)) openTitleInVR();
 				else openTitleScreen('play');
 			}
 			if (!now && wasPlaying) {
@@ -160,25 +194,33 @@ export function startMenusRuntime() {
 			wasPlaying = now;
 		})
 	);
-	// a headset session starting while the title is up (Enter VR from editor Play): nobody could see it
+	// a headset plays in Interact (no pointer lock): its Play opens on the title; back in Edit the next Play does again
+	const inVrPlay = () => get(isVRMode) && get(editorMode) === 'interact';
+	if (inVrPlay() && titleDue()) openTitleInVR();
 	let wasVR = get(isVRMode);
 	offs.push(
 		isVRMode.subscribe((vr) => {
-			if (vr && get(titleScreen).open) skipTitleInVR();
-			// the session ended: a later Play on a screen opens on the title again
-			if (!vr && wasVR && get(isLocked) !== true) markTitlePassed(false);
+			// a session starting with the title up (Enter VR from editor Play) or in Interact already
+			if (vr && !wasVR && (get(titleScreen).open || (inVrPlay() && titleDue()))) openTitleInVR();
+			// the session ended: over a Play on the screen the title goes on there; else it goes with the session, its
+			// Settings card too, and a later Play opens on it again
+			if (!vr && wasVR && get(isLocked) !== true) leaveTitle();
 			wasVR = vr;
 		})
 	);
-	// a headset plays in Interact (no pointer lock): its Play passes the title and starts the game the way
-	// the title's Play would (a new game in an empty slot); back in Edit the next Play does it again
+	// "Quit to title" from the headset's pause menu
+	offs.push(
+		titleScreen.subscribe((t) => {
+			if (t.open && get(isVRMode) && !vrPart) queueMicrotask(openTitleInVR);
+		})
+	);
 	let wasInteract = get(editorMode) === 'interact';
 	offs.push(
 		editorMode.subscribe((m) => {
 			const now = m === 'interact';
-			if (now && !wasInteract && get(isVRMode) && titleDue()) skipTitleInVR();
+			if (now && !wasInteract && get(isVRMode) && titleDue()) openTitleInVR();
 			// leaving Interact ends a headset's Play (the session may already be over: no VR test here)
-			if (!now && wasInteract && get(isLocked) !== true) markTitlePassed(false);
+			if (!now && wasInteract && get(isLocked) !== true) leaveTitle();
 			wasInteract = now;
 		})
 	);
@@ -201,5 +243,7 @@ export function startMenusRuntime() {
 export function stopMenusRuntime() {
 	for (const off of offs) off();
 	offs = [];
+	simWatch?.();
+	simWatch = null;
 	menuDuck.set(1);
 }

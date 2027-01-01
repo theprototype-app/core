@@ -1,13 +1,12 @@
-// 92-int (claude:9 ruling 2) — VR PLAY IS NEVER BLOCKED BEHIND AN INVISIBLE TITLE. The title screen is DOM-only
-// (a headset draws no DOM; the follow-up card "title + pause as a VR panel" will draw it there), so a headset
-// entering Play on a scene WITH a title skips it and starts the game the way the title's Play would: a new game
-// in the first empty save slot, nothing paused, no title store open, and the headset's game menu offers no
-// "Quit to title". On an EMULATED QUEST (IWER, iwer.cjs): the app's own WebXR path end to end.
+// VR PLAY IS NEVER BLOCKED BEHIND A TITLE NOBODY CAN SEE. A headset draws a game's title screen on its game board
+// (suite vr-title-iwer); the code for that page is fetched when it is needed. Here the fetch FAILS (offline, a deploy
+// that replaced the file): the title is passed and the game starts the way the title's Play would, with a new game in
+// the first empty save slot, nothing paused and no title store open. On an EMULATED QUEST (IWER, iwer.cjs).
 //
 //  1 premise: a game with a title + saves; the desktop editor Play opens ON the title (the 2D behaviour)
 //  2 Enter VR (the Play button on an XR-capable device) -> Interact, and the title is passed, not open
 //  3 the game runs: not paused by a menu, slot 1 written (a new game), the runtime said why (vr-skip)
-//  4 the headset's game menu: Save / Load are there, Quit to title is not; the title cannot be opened in VR
+//  4 the headset's game menu: Save / Load are there; Quit to title cannot strand the player either
 //  5 the session ends: back on a screen, a desktop Play opens on the title again
 const h = require('./helpers.cjs');
 const iwer = require('./iwer.cjs');
@@ -56,6 +55,15 @@ h.run(async () => {
 	const P = A.page;
 	P.on('pageerror', (e) => console.log('pageerror: ' + String(e?.message ?? e).slice(0, 300)));
 	h.check(await iwer.installed(P), 'premise: IWER owns navigator.xr');
+	let refused = 0;
+	// by what the file says: a built app names its files by hash alone (the page has booted, so few pass here)
+	await P.route(/\.js(\?|$)/, async (route) => {
+		const res = await route.fetch().catch(() => null);
+		if (!res) return route.continue().catch(() => {});
+		if (!/["'`]title:slot:/.test(await res.text())) return route.fulfill({ response: res }).catch(() => {});
+		refused++;
+		return route.abort();
+	});
 
 	await P.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create box'));
 	await P.waitForTimeout(400);
@@ -81,12 +89,13 @@ h.run(async () => {
 	const back = await state(P);
 	h.check(!back.title.open && !back.passed, '1.2 leaving Play closes the title and forgets it was passed (' + JSON.stringify({ open: back.title.open, passed: back.passed }) + ')');
 
-	console.log('\n=== 2. Enter VR: the title is passed, never open ===');
+	console.log('\n=== 2. Enter VR, the title page does not load: the title is passed ===');
 	await iwer.enter(P);
 	await iwer.pose(P, 'head', [0, 1.6, 4]);
 	await iwer.frames(P, 10);
 	const vr = await poll(async () => { const st = await state(P); return st.vr && st.mode === 'interact' && st.passed ? st : null; }, 15000) ?? (await state(P));
 	h.check(vr.vr === true && vr.mode === 'interact', '2.1 the headset plays in Interact (' + JSON.stringify({ vr: vr.vr, mode: vr.mode, locked: vr.locked }) + ')');
+	h.check(refused > 0, '2.0 premise: the title page was asked for and refused (' + refused + ')');
 	h.check(vr.title.open === false, '2.2 no title screen is open in the headset (nobody could see it)');
 	h.check(vr.passed === true, '2.3 the title counts as passed');
 	h.check(vr.items.includes('vr-skip'), '2.4 the game was started past the title (' + JSON.stringify(vr.items) + ')');
@@ -103,11 +112,11 @@ h.run(async () => {
 	console.log('\n=== 4. the headset\'s game menu ===');
 	const vrItems = await P.evaluate(() => window.__tp.test.v1.gameKit.gameShell.shellMenuItems({ vr: true }).map((i) => i.id));
 	h.check(vrItems.includes('save') && vrItems.includes('load'), '4.1 the headset menu offers Save game / Load game (' + vrItems + ')');
-	h.check(!vrItems.includes('title'), '4.2 ...and no Quit to title (it would open a title nobody sees)');
 	const deskItems = await P.evaluate(() => window.__tp.test.v1.gameKit.gameShell.shellMenuItems({ vr: false }).map((i) => i.id));
-	h.check(deskItems.includes('title'), '4.3 the desktop menu keeps Quit to title (' + deskItems + ')');
-	const opened = await P.evaluate(() => window.__tp.test.v1.gameMenusKit.gameMenus.openTitleScreen('play'));
-	h.check(opened === false && (await state(P)).title.open === false, '4.4 the title cannot be opened while in VR');
+	h.check(deskItems.includes('title'), '4.2 the desktop menu keeps Quit to title (' + deskItems + ')');
+	await P.evaluate(() => window.__tp.test.v1.gameKit.gameShell.runShellItem('title'));
+	const gone = await poll(async () => { const st = await state(P); return !st.title.open && st.pause === null ? st : null; }, 8000);
+	h.check(!!gone, '4.3 Quit to title with no title page goes on with the game');
 
 	console.log('\n=== 5. the session ends ===');
 	await iwer.exit(P);

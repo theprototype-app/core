@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { writable, get } from 'svelte/store';
 import { isLocked, isVRMode, playPointerFree, objectsGroup, globalScene, lockedObjects, pokeScene, editorMode } from '../stores/sceneStore';
 import { peers } from '../stores/appStore';
+import { titleScreen } from './gameMenus';
 import { sceneHits } from './scenePick';
 import { topLevelObjectOf } from './objectActions';
 import { canEditObject, warnViewerReadOnly } from './objectPermissions';
@@ -299,6 +300,7 @@ function kitEntityOf(object) {
  * @returns {'module-group' | 'module-handler' | 'click' | 'miss'}
  */
 export function interactClick(ray) {
+	if (get(titleScreen).open) return 'miss'; // the title stands in front of the game: its world takes no press yet
 	const scene = /** @type {any} */ (get(globalScene));
 	for (const name of moduleInteractiveGroups) {
 		const root = scene?.getObjectByName(name);

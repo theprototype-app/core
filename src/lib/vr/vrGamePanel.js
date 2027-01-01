@@ -61,6 +61,7 @@ import {
 	pressShellHit,
 	toggleShellMenu
 } from '../gameShell';
+import { titleScreen } from '../gameMenus';
 import { gameSettingValues } from '../gameSettings';
 import { accessValues } from '../playerAccess'; // 53 (A6): the Accessibility page redraws on a change
 import { shellVrRows } from '../shellVrRows'; // 53 (A7): the VR comfort rows on that page
@@ -333,12 +334,8 @@ function drawFooter(g, fy, k, opts, hits) {
 	});
 }
 
-/**
- * 31 K3: the pause menu page on the board (plate + page + footer), hits returned.
- * @param {CanvasRenderingContext2D} g @param {{hover?: string | null, hud?: string}} opts
- * @returns {HitRect[]}
- */
-export function drawShellPanel(g, opts = {}) {
+/** the dark plate under a menu page @param {CanvasRenderingContext2D} g @returns {number} canvas px per stage px */
+function shellPlate(g) {
 	const W = g.canvas.width;
 	const H = g.canvas.height;
 	const k = W / SHELL_STAGE.w;
@@ -349,10 +346,42 @@ export function drawShellPanel(g, opts = {}) {
 	g.lineWidth = 3 * k;
 	g.strokeStyle = 'rgba(148, 163, 184, 0.55)';
 	g.stroke();
+	return k;
+}
+
+/**
+ * 31 K3: the pause menu page on the board (plate + page + footer), hits returned.
+ * @param {CanvasRenderingContext2D} g @param {{hover?: string | null, hud?: string}} opts
+ * @returns {HitRect[]}
+ */
+export function drawShellPanel(g, opts = {}) {
+	const k = shellPlate(g);
 	/** @type {HitRect[]} */
 	const hits = /** @type {HitRect[]} */ (drawShellPage(g, shellModel(), { k, hover: opts.hover }));
 	drawFooter(g, SHELL_STAGE.h * k, k, { ...opts, menu: 'open' }, hits);
 	return hits;
+}
+
+/**
+ * The game's title page (vr/vrTitle.js, a lazy chunk), handed over when a game with a title screen first runs in a
+ * headset. `model` is asked once a frame and answers the same object until something changed (`rev`).
+ * @type {{model: () => any, press: (id: string) => boolean} | null}
+ */
+let titlePart = null;
+/** @param {{model: () => any, press: (id: string) => boolean} | null} part */
+export function registerBoardTitle(part) {
+	titlePart = part;
+}
+/** is the title page on the board? A press beside it must not reach the game behind it. */
+export function boardTitleUp() {
+	return !!titlePart && get(titleScreen).open;
+}
+
+/** the title page on the board: the plate and the page, no footer. Its hits wear the key 'title'
+ * @param {CanvasRenderingContext2D} g @param {any} model @param {string | null} hovered @returns {HitRect[]} */
+function drawTitlePanel(g, model, hovered) {
+	const k = shellPlate(g);
+	return /** @type {HitRect[]} */ (drawShellPage(g, model, { k, hover: hovered })).map((hit) => ({ ...hit, key: 'title' }));
 }
 
 /** the model both renderers share, for the headset */
@@ -618,7 +647,9 @@ export function vrGamePanelFrame(opts = {}) {
 	// 31 K3: the comfort vignette rides the same per-frame call (it frames the view)
 	vignetteFrame(head, opts.dt ?? 1 / 72);
 	const live = !!head && (opts.force || gameFeelActive());
-	const { panel, overlay } = live ? vrScreens() : { panel: [], overlay: [] };
+	// the title stands in front of the game: its menus and its score wait behind it
+	const titleUp = live && boardTitleUp();
+	const { panel, overlay } = live && !titleUp ? vrScreens() : { panel: [], overlay: [] };
 	const runtime = get(hudRuntime);
 	const hudAt = get(vrHudPlacement);
 	void get(hudDocs);
@@ -627,23 +658,29 @@ export function vrGamePanelFrame(opts = {}) {
 
 	// ---- the panel (31 K3: the pause menu, when open, takes the board over the game's screen)
 	const shellOpen = live && get(shellMenu).open;
-	const menuOffer = live && shellMenuAvailable() ? 'available' : null;
+	const title = titleUp && !shellOpen ? titlePart?.model() : null;
+	const menuOffer = live && !titleUp && shellMenuAvailable() ? 'available' : null;
 	const gameEntry = panel[0] ?? null;
-	const entry = shellOpen ? { key: 'shell', screen: null } : gameEntry;
-	const crop = shellOpen ? SHELL_STAGE : panelCrop(entry?.screen);
-	const board = surface('vr-game-panel', Math.round(crop.w * SCALE), Math.round((crop.h + FOOTER_H) * SCALE), crop.w * METRES_PER_PX);
+	const entry = shellOpen ? { key: 'shell', screen: null } : title ? { key: 'title', screen: null } : gameEntry;
+	const crop = shellOpen ? SHELL_STAGE : title ? { ...SHELL_STAGE, h: title.h } : panelCrop(entry?.screen);
+	const boardPx = Math.round((crop.h + (title ? 0 : FOOTER_H)) * SCALE);
+	const board = surface('vr-game-panel', Math.round(crop.w * SCALE), boardPx, crop.w * METRES_PER_PX);
 	board.mesh.visible = !!entry;
 	if (entry && head) {
 		const sig = shellOpen
 			? JSON.stringify(['shell', get(shellMenu), get(gameLevels)?.list, get(gameLevels)?.current, get(gameSettingValues), get(accessValues), shellVrRows()?.rows().map((r) => r.display), hover, hudAt])
-			: JSON.stringify([entry.key, entry.screen, runtime, hover, hudAt, imageTick(), valuesSig(entry.screen), menuOffer, get(accessValues).hudText]);
+			: title
+				? JSON.stringify(['title', title.rev, hover])
+				: JSON.stringify([entry.key, entry.screen, runtime, hover, hudAt, imageTick(), valuesSig(entry.screen), menuOffer, get(accessValues).hudText]);
 		if (sig !== board.sig) {
 			board.sig = sig;
-			resizeSurface(board, Math.round(crop.w * SCALE), Math.round((crop.h + FOOTER_H) * SCALE), crop.w * METRES_PER_PX);
+			resizeSurface(board, Math.round(crop.w * SCALE), boardPx, crop.w * METRES_PER_PX);
 			[board.hits, board.overflow] = collectOverflow(() =>
 				shellOpen
 					? drawShellPanel(board.g, { hover: hover[0] ?? hover[1], hud: hudAt })
-					: drawPanel(board.g, entry, runtime, { hover: hover[0] ?? hover[1], hud: hudAt, crop, menu: menuOffer })
+					: title
+						? drawTitlePanel(board.g, title, hover[0] ?? hover[1])
+						: drawPanel(board.g, entry, runtime, { hover: hover[0] ?? hover[1], hud: hudAt, crop, menu: menuOffer })
 			);
 			board.texture.needsUpdate = true;
 		}
@@ -819,6 +856,7 @@ export function pressPanelTarget(target, opts = {}) {
 		const parts = hit.id.split(':');
 		return shellVrRows()?.press(parts[2], parts[3] === 'prev' ? -1 : 1) ?? false;
 	}
+	if (hit.key === 'title') return titlePart?.press(hit.id) ?? false;
 	if (hit.kind === 'shell') return pressShellHit(hit.id);
 	if (hit.kind === 'footer') {
 		if (hit.footer === 'menu') {

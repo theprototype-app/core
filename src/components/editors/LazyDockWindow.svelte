@@ -8,6 +8,7 @@
 	import { onDestroy } from 'svelte';
 	import { lazyPanels, loadPanel, mark } from '$lib/lazyPanels';
 	import { storedPanelLayout } from '$lib/uiLayoutsCore';
+	import { loadPart } from '$lib/chunkReload.js';
 	import { safeStorage } from '$lib/safeStorage';
 	import {
 		setDockOccupant,
@@ -39,7 +40,7 @@
 	$effect(() => {
 		if (closed || Body) return;
 		failed = false;
-		Promise.all([loadPanel(key), flow ? import('@xyflow/svelte') : null]).then(
+		loadPart(() => Promise.all([loadPanel(key), flow ? import('@xyflow/svelte') : null])).then(
 			([, xy]) => {
 				if (xy) Provider = xy.SvelteFlowProvider;
 			},

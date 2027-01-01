@@ -3,6 +3,7 @@
 // same Scene but has a gizmo to show only when something is selected while unlocked, so it loads the
 // component at that moment instead of at boot (Scene reseats a new gizmo on the standing selection).
 import { writable, get } from 'svelte/store';
+import { loadPart } from '../chunkReload.js';
 
 /** @type {import('svelte/store').Writable<any>} the GizmoControls component, once known */
 export const gizmoComponent = writable(null);
@@ -12,7 +13,7 @@ let loading = null;
 /** /play: load it once, the first time Scene would mount it */
 export function loadGizmoComponent() {
 	if (get(gizmoComponent) || loading) return;
-	loading = import('../../components/GizmoControls.svelte').then((m) => {
+	loading = loadPart(() => import('../../components/GizmoControls.svelte'), { silent: true }).then((m) => {
 		if (!get(gizmoComponent)) gizmoComponent.set(m.default);
 	});
 }

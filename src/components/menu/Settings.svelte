@@ -70,7 +70,7 @@
 	let ConnectedAppsLink: any = null;
 	let aiSettingsLoading: Promise<unknown> | null = null;
 	function loadAiSettings() {
-		aiSettingsLoading ??= (import.meta.env.SSR ? notOnServer() : Promise.all([import('./settings/AiSettings.svelte'), import('./settings/ConnectedAppsLink.svelte')])).then(
+		aiSettingsLoading ??= (import.meta.env.SSR ? notOnServer() : loadPart(() => Promise.all([import('./settings/AiSettings.svelte'), import('./settings/ConnectedAppsLink.svelte')]))).then(
 			([m, link]) => ((AiSettings = m.default), (ConnectedAppsLink = link.default)),
 			(err) => {
 				aiSettingsLoading = null; // the next open retries (a failure must not latch)
@@ -82,6 +82,7 @@
 	import { settingsOpen, settingsSection, settingsSearchSeed, settingsAnchor, hidePanels, restorePanels, showToast } from '../../stores/appStore.js';
 	import { cloudPluginInfo } from '$lib/cloudHooks';
 	import { phoneShellActive } from '$lib/ui/phoneShell.js';
+	import { loadPart } from '$lib/chunkReload.js';
 	import { versionString } from '$lib/version.js';
 	import SettingsBackupCard from './settings/SettingsBackupCard.svelte'; // settings-export-import: Account ▸ Your settings
 	// 27-B: the diagnostics bundle — clipboard only, nothing leaves the browser

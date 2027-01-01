@@ -226,6 +226,9 @@ void hsStrand() {
 	hsP = p + side * position.x * width;
 	hsT = T;
 	hsN = normalize(up + lay * 1.2 * hang + T * 0.25 * (1.0 - grass) - normalize(tuft + up * 1e-5) * t * (0.35 + 0.9 * hsWet));
+#ifdef FUR_THIN
+	hsN = normalize(mix(hsN, up, 0.6 * (1.0 - grass) * (1.0 - hang))); // lit as the skin under it
+#endif
 	hsK = vec4(t, position.x * 2.0, mix(mix(0.25, 0.42, grass), 1.0, t) * mix(0.8, 1.0, aRand.w) * (1.0 + hang * (0.3 + 0.9 * aRand.y)) * (1.0 + 0.7 * (1.0 - grass) * max(0.0, dot(up, fuFall))), px / sqrt(keep)); // long hair has light in it, lock by lock
 #ifdef FUR_FIELD
 	// far grass is on its way into the ground: its colour (soil() in furCore.js), its light
@@ -398,7 +401,7 @@ const open = (s) =>
 const THIN_LIGHT = /* glsl */ `
 #ifdef FUR_THIN
 	if (fuTime.z < 0.5) {
-		shade *= 1.0 - 0.14 * along;
+		shade = mix(shade, clamp(shade, 0.86 * diffuseColor.rgb, 0.97 * diffuseColor.rgb), smoothstep(0.0, 0.5, along)); // no end lighter than the skin, none a dark line on it
 		material.diffuseColor = material.diffuseContribution = shade;
 		hrGloss *= 1.0 - 0.8 * smoothstep(0.1, 0.8, along);
 	}

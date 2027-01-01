@@ -153,6 +153,7 @@ export function furNodes({ T }, u, shells, skinned, field, face = false, thin = 
 		width.mulAssign(max(taper, min(1, far.mul(mix(form.w.mul(0.64), 1.05, view.w.mul(float(1).sub(grass)))).div(max(width.mul(view.x), 1e-6)))));
 		tangent.assign(T1);
 		outward.assign(normalize(up.add(lay.mul(hang).mul(1.2)).add(T1.mul(float(1).sub(grass).mul(0.25))).sub(normalize(tuft.add(up.mul(1e-5))).mul(t).mul(wet.mul(0.9).add(0.35)))));
+		if (thin) outward.assign(normalize(mix(outward, up, float(1).sub(grass).mul(float(1).sub(hang)).mul(0.6)))); // lit as the skin under it
 		plain.assign(clamp(T.log2(r.wide).div(4), 0, 1).mul(0.88));
 		card.assign(vec2(positionGeometry.x.mul(2), px.div(sqrt(keep))));
 		const share = field ? float(1) : mix(sqrt(keep), 1, grass).toVar(); // a hair that stands for many differs less (furShader.js)
@@ -262,7 +263,10 @@ export function furNodes({ T }, u, shells, skinned, field, face = false, thin = 
 			.mul(luck.x.mul(2).sub(1).mul(0.5).add(luck.y.mul(2).sub(1).mul(0.6).mul(smoothstep(0.03, 0.4, along))).mul(b.x).mul(quirk).add(1))
 			.mul(found ? mix(0.45, 1.15, along) : mix(mix(mix(0.62, 0.45, broad), 0.95, plain), mix(mix(0.96, 1.15, broad), 1, plain), along))
 			.toVar();
-		if (thin) shade.mulAssign(float(1).sub(along.mul(0.14)));
+		if (thin) {
+			const skin3 = mix(materialColor.rgb, tipColour.xyz, tipColour.w.mul(0.45).mul(smoothstep(0.25, 1, along))).toVar(); // no end lighter than the skin, none a dark line on it
+			shade.assign(mix(shade, clamp(shade, skin3.mul(0.86), skin3.mul(0.97)), smoothstep(0, 0.5, along).mul(float(1).sub(time.z))));
+		}
 		if (found) shade.mulAssign(found.x);
 		else {
 			// a blade near the eye: its fold, some yellower, a few dry (furShader.js BLADE)

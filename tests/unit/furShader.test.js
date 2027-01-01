@@ -24,10 +24,11 @@ describe('every piece of the fur shaders lands', () => {
 		const v = coatVertex(vertexShader, true), f = coatFragment(fragmentShader);
 		expect(v).toContain('#ifdef FUR_THIN');
 		expect(f).toContain('#define FU_PALE 0.45');
+		expect(f).toContain('0.97 * diffuseColor.rgb');
 		/** the text a level without FUR_THIN compiles @param {string} s */
 		const others = (s) => s.replace(/#ifdef FUR_THIN\n(?:(?!#endif|#else)[^\n]*\n)*(?:#else\n((?:(?!#endif)[^\n]*\n)*))?#endif\n/g, '$1');
 		expect(others(v)).not.toMatch(/FUR_THIN|taper = 1\.15/);
-		expect(others(f)).not.toMatch(/FUR_THIN|FU_PALE 0\.45|1\.0 - 0\.14 \* along/);
+		expect(others(f)).not.toMatch(/FUR_THIN|FU_PALE 0\.45|0\.97 \* diffuseColor/);
 		expect(others(f)).toContain('#define FU_PALE 1.0');
 		expect(Object.entries(FUR_LEVELS).filter(([, l]) => l.thin).map(([n]) => n)).toEqual(['simple']);
 		expect(FUR_LEVELS.simple.strands).toBe(10000);

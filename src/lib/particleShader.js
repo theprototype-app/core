@@ -1,5 +1,6 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
+import { RAIN_NEAR } from './particlePresets.js';
 
 // Analytic ("stateless") particle shader (PFX-A). Every particle's state is a
 // CLOSED-FORM function of (per-particle hash attributes, config uniforms, the
@@ -51,6 +52,12 @@ const SIM_COMMON = /* glsl */ `
 	uniform vec3 uGust;       // its gust: phase, phase, depth (wind/windCore.js gustPhases)
 	uniform float uFall;      // 36 B3: the ground this far below the emitter (0 = none)
 	uniform float uGround;    // 36 B3: on landing 1 = splash (rain), 2 = settle (snow)
+
+	// rain close to the eye fades out (particlePresets.js rainNearFade); a landed splash and everything else stays
+	float nearFade(float width, vec3 view, float landed) {
+		if (uGround < 0.5 || uGround > 1.5 || landed > 0.0) return 1.0;
+		return smoothstep(${RAIN_NEAR[0].toFixed(1)}, ${RAIN_NEAR[1].toFixed(1)}, length(view) / max(width, 1e-4));
+	}
 
 	vec3 qrot(vec4 q, vec3 v) {
 		return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
@@ -177,6 +184,7 @@ export const particleVertexShader = /* glsl */ `
 	varying float vLanded;
 	varying float vRot;
 	varying float vSeed;
+	varying float vNear;
 
 	void main() {
 		float li;
@@ -189,6 +197,7 @@ export const particleVertexShader = /* glsl */ `
 
 		vec4 mv = modelViewMatrix * vec4(p, 1.0);
 		float size = mix(uSizeStart, uSizeEnd, t) * (0.8 + 0.4 * aRand2.z);
+		vNear = nearFade(size, mv.xyz, landed);
 		if (vLanded > 0.0 && uGround < 1.5) size *= 1.0 + 3.0 * vLanded; // a rain splash grows
 		gl_PointSize = alive > 0.5 ? min(size * uSizeScale / max(-mv.z, 0.1), 256.0) : 0.0;
 		gl_Position = alive > 0.5 ? projectionMatrix * mv : vec4(0.0, 0.0, 2.0, 1.0);
@@ -231,6 +240,7 @@ export const stripVertexShader = /* glsl */ `
 	varying float vSeed;
 	varying float vAlong;
 	varying float vSide;
+	varying float vNear;
 
 	void main() {
 		float li;
@@ -257,6 +267,7 @@ export const stripVertexShader = /* glsl */ `
 			vec3 fwd = pl > 1e-7 ? path / pl : vec3(0.0, 1.0, 0.0);
 			mv.xyz += fwd * width * (0.5 - along);
 		}
+		vNear = uRender > 1.5 ? 1.0 : nearFade(width, mv.xyz, landed);
 		mv.xyz += stripSide(path, mv.xyz) * aSide * width * 0.5;
 		gl_Position = alive > 0.5 ? projectionMatrix * mv : vec4(0.0, 0.0, 2.0, 1.0);
 		vLife = t;
@@ -295,6 +306,7 @@ export const ribbonVertexShader = /* glsl */ `
 	varying float vSeed;
 	varying float vAlong;
 	varying float vSide;
+	varying float vNear;
 
 	void main() {
 		float li;
@@ -316,6 +328,7 @@ export const ribbonVertexShader = /* glsl */ `
 		float width = mix(uSizeStart, uSizeEnd, t);
 		mv.xyz += stripSide(path, mv.xyz) * aSide * width * 0.5;
 		gl_Position = show ? projectionMatrix * mv : vec4(0.0, 0.0, 2.0, 1.0);
+		vNear = 1.0;
 		vLife = t;
 		vLanded = landed;
 		vSeed = aRand.x;
@@ -337,6 +350,7 @@ export const particleFragmentShader = /* glsl */ `
 	varying float vRot;
 	varying float vSeed;
 	varying float vLanded;
+	varying float vNear;
 	uniform float uGround;
 
 	void main() {
@@ -347,7 +361,7 @@ export const particleFragmentShader = /* glsl */ `
 		float fadeIn = uFadeIn > 0.0 ? smoothstep(0.0, uFadeIn, vLife) : 1.0;
 		float fadeOut = uFadeOut > 0.0 ? 1.0 - smoothstep(1.0 - uFadeOut, 1.0, vLife) : 1.0;
 		vec3 col = mix(uColorStart, uColorEnd, uColorMode > 0.5 ? vSeed : vLife);
-		float a = tex.a * uOpacity * fadeIn * fadeOut;
+		float a = tex.a * uOpacity * fadeIn * fadeOut * vNear;
 		if (vLanded > 0.0 && uGround < 1.5) a *= (1.0 - vLanded) * 0.8; // the splash fades out
 		if (a < 0.01) discard;
 		gl_FragColor = vec4(col * tex.rgb, a);
@@ -375,6 +389,7 @@ export const stripFragmentShader = /* glsl */ `
 	varying float vSeed;
 	varying float vAlong;
 	varying float vSide;
+	varying float vNear;
 
 	void main() {
 		float fadeIn = uFadeIn > 0.0 ? smoothstep(0.0, uFadeIn, vLife) : 1.0;
@@ -389,7 +404,7 @@ export const stripFragmentShader = /* glsl */ `
 			a = 1.0 - vSide * vSide;
 			if (uRender < 2.5) a *= 1.0 - vAlong;
 		}
-		a *= uOpacity * fadeIn * fadeOut;
+		a *= uOpacity * fadeIn * fadeOut * vNear;
 		if (vLanded > 0.0 && uGround < 1.5) a *= (1.0 - vLanded) * 0.8;
 		if (a < 0.01) discard;
 		gl_FragColor = vec4(col, a);

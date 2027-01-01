@@ -2,7 +2,11 @@
 // dynamic bodies sitting on the surface: with 1.22's buoyancy (36-sim) they bob and drift when the
 // simulation runs. Authored by scripts/author-templates.cjs; the schema is the comment block there.
 const POOL = { w: 8, h: 1.6, d: 5 };
-const LEVEL = 0; // the water surface sits at deck height
+// 2.11.1: the deck's top is y 0. The white rim stands a little over it (level with it, the two flickered in teeth) and
+// the water a little under, so no wave reaches over the rim.
+const RIM = 0.015;
+const LEVEL = -0.02;
+const WALL = RIM - (LEVEL - POOL.h); // from the pool floor up to the rim
 // 49 P3: inflatables and foam ride HIGH — the buoyancy default (500 kg/m³) floats a body half under,
 // which sank the ball and the rings to their middles. FLOAT_PRESETS.foam (buoyancy.js), one stamp.
 const toy = (mass) => ({ mode: 'dynamic', mass, restitution: 0.5, friction: 0.4, floats: { density: 150 } });
@@ -63,32 +67,32 @@ module.exports = {
 			type: 'box',
 			name: 'Pool wall N',
 			color: 0xf2f6f8,
-			size: [POOL.w, POOL.h, 0.2],
-			pos: [0, LEVEL - POOL.h / 2, -POOL.d / 2 - 0.1],
+			size: [POOL.w, WALL, 0.2],
+			pos: [0, RIM - WALL / 2, -POOL.d / 2 - 0.1],
 			physics: { mode: 'static' }
 		},
 		{
 			type: 'box',
 			name: 'Pool wall S',
 			color: 0xf2f6f8,
-			size: [POOL.w, POOL.h, 0.2],
-			pos: [0, LEVEL - POOL.h / 2, POOL.d / 2 + 0.1],
+			size: [POOL.w, WALL, 0.2],
+			pos: [0, RIM - WALL / 2, POOL.d / 2 + 0.1],
 			physics: { mode: 'static' }
 		},
 		{
 			type: 'box',
 			name: 'Pool wall W',
 			color: 0xf2f6f8,
-			size: [0.2, POOL.h, POOL.d + 0.4],
-			pos: [-POOL.w / 2 - 0.1, LEVEL - POOL.h / 2, 0],
+			size: [0.2, WALL, POOL.d + 0.4],
+			pos: [-POOL.w / 2 - 0.1, RIM - WALL / 2, 0],
 			physics: { mode: 'static' }
 		},
 		{
 			type: 'box',
 			name: 'Pool wall E',
 			color: 0xf2f6f8,
-			size: [0.2, POOL.h, POOL.d + 0.4],
-			pos: [POOL.w / 2 + 0.1, LEVEL - POOL.h / 2, 0],
+			size: [0.2, WALL, POOL.d + 0.4],
+			pos: [POOL.w / 2 + 0.1, RIM - WALL / 2, 0],
 			physics: { mode: 'static' }
 		},
 		{

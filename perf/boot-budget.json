@@ -4,7 +4,7 @@
 	"pages": {
 		"play": {
 			"html": "play.html",
-			"maxJsGzBytes": 1694003,
+			"maxJsGzBytes": 1695128,
 			"maxStartLazyGzBytes": 37888,
 			"maxCssGzBytes": 35840,
 			"maxFirstFrameMs": 20000
@@ -501,6 +501,13 @@
 			"play": "1682.0 KB -> 1653.3 KB (-28.7, Node 24) -> line 1682.5 -> 1654.3 KB (measured + 1 KB)",
 			"editor": "2463.5 KB, unchanged, line unchanged",
 			"note": "the editor's window code and tool registry left the play start (src/lib/editorDoor.js). The line comes down with it so the room is not eaten unseen (QLAB1417): a feature that needs more raises it in its own PR, with a reason."
+		},
+		{
+			"date": "2027-01-01",
+			"lane": "label-fonts-hang",
+			"play": "1653.1 KB -> 1654.2 KB (+1.1, Node 24) -> line 1654.3 -> 1655.4 KB (raised by exactly what this adds)",
+			"editor": "+1.1 KB, line unchanged",
+			"note": "our own font step for the 3D labels (src/lib/troikaFonts.js): it must be set before the first label, so it cannot load later. Without it a label with a letter we do not ship stays invisible for ever."
 		}
 	],
 	"throttle": {

@@ -1,0 +1,1 @@
+- **The barrels in Storm at sea are dark wood again.** Seen from the deck in Play, their tops were nearly white.

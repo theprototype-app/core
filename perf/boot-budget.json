@@ -4,7 +4,7 @@
 	"pages": {
 		"play": {
 			"html": "play.html",
-			"maxJsGzBytes": 1695128,
+			"maxJsGzBytes": 1697176,
 			"maxStartLazyGzBytes": 37888,
 			"maxCssGzBytes": 35840,
 			"maxFirstFrameMs": 20000
@@ -508,6 +508,13 @@
 			"play": "1653.1 KB -> 1654.2 KB (+1.1, Node 24) -> line 1654.3 -> 1655.4 KB (raised by exactly what this adds)",
 			"editor": "+1.1 KB, line unchanged",
 			"note": "our own font step for the 3D labels (src/lib/troikaFonts.js): it must be set before the first label, so it cannot load later. Without it a label with a letter we do not ship stays invisible for ever."
+		},
+		{
+			"date": "2027-01-01",
+			"lane": "storm-rain-near-camera (2.11.1, QLAB1474)",
+			"play": "1655.4 KB line, measured 1655.7 KB (+0.3: near fade of rain in the play shaders) -> line 1657.4 KB (+2 KB, once for all of 2.11.1)",
+			"editor": "line unchanged",
+			"note": "raised ONCE for the whole of 2.11.1 on next/2.11.x, so the 2.11.1 PRs do not each change this line and clash: 0.3 KB rain near fade, the rest is room for vr-early-play and Play start/stop in a headset. Each 2.11.1 PR says in its text how many KB it adds to the play page; together over 1657.4 KB = first see what can load later. release/2.11.0 keeps 1655.4 KB."
 		}
 	],
 	"throttle": {

@@ -2,7 +2,7 @@
 // 34 R4 (A5): one concern of src/lib/vr/vrControls.js, which re-exports the public names unchanged.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { globalScene, editorMode, worldRig, objectsGroup } from '../../stores/sceneStore';
+import { globalScene, editorMode, worldRig, objectsGroup, selectedObject } from '../../stores/sceneStore';
 import { resolvePlaySettings, playPublishers } from '../playSettings';
 import { hudDocs, isGameHud } from '../hudDocs';
 import { setEditorMode, toggleEditorMode } from '../objectActions';
@@ -13,7 +13,12 @@ import { grabs, syncGrabbedHand, endGrab, emptyAirSqueeze, resetWorldRig } from 
 import { endWorldSnap } from './worldSnap.js';
 import { hapticPulse } from './haptics.js';
 import { controllerIndexFor } from './input.js';
-import { noteXRBaseSpace, viewerNow, spawnPlayer } from './locomotion.js';
+import { noteXRBaseSpace, viewerNow, spawnPlayer, standAt } from './locomotion.js';
+import { editStart, isPlaceAround } from './editStart.js';
+import { ROOM_GROUP_NAME } from './roomName.js';
+import { SCENERY_EXTENT } from './vrGrip.js';
+import { roomAlignment } from '../colocation.js';
+import { usesSharedRoom } from '../xrEntry.js';
 import { handOf, bindingOf, bindingLabel, controlName } from './bindings.js';
 import { arTableActive } from '../arTableState.js';
 // 60 Q1: Play here in a headset — the same spawn rule and override the desktop press uses
@@ -50,6 +55,7 @@ export function onVRSessionStart() {
 	// a game is played, not edited: Play in VR lands in Interact (the stores follow below)
 	if (sceneIsGame() && get(editorMode) !== 'interact') setEditorMode('interact');
 	else if (get(editorMode) === 'interact') enterInteractVR();
+	else editStartPending = startsInFront();
 	updateModeLabel();
 }
 
@@ -85,9 +91,117 @@ export function toggleVRMode() {
 	return next;
 }
 
+// EDIT STARTS IN FRONT OF THE OBJECT (editStart.js): a new object lands at the origin, where the session starts.
+let editStartPending = false;
+
+/** not where the real room decides: passthrough and the AR table, or a device that shares a room */
+function startsInFront() {
+	const blend = renderer?.xr?.getSession?.()?.environmentBlendMode;
+	return !(blend && blend !== 'opaque') && !arTableActive() && !get(roomAlignment) && !usesSharedRoom();
+}
+
+/** walls on most sides, none within a metre (a solid seen from inside shows nothing) @param {THREE.Raycaster} ray @param {THREE.Vector3} head @param {any} object */
+function isRoomAround(ray, head, object) {
+	let walls = 0;
+	ray.far = Infinity;
+	for (let i = 0; i < 8; i++) {
+		ray.set(head, new THREE.Vector3(Math.sin((i * Math.PI) / 4), 0, Math.cos((i * Math.PI) / 4)));
+		const hit = ray.intersectObject(object, true)[0];
+		if (hit && hit.distance > 1) walls++;
+	}
+	return walls >= 6;
+}
+
+/** the first headset frame waits for this: after so long the best spot so far is taken */
+const START_MS = 20;
+/** the last start, for the suites and the timing @type {{ms: number, search: number, moved: boolean} | null} */
+let lastStart = null;
+export const editStartDebug = () => lastStart;
+
+/** inside a frame @returns {boolean} whether the person was moved */
+function startInFront() {
+	/** @type {any} */
+	const group = get(objectsGroup);
+	const viewer = viewerNow();
+	if (!group?.children.length || !viewer) return false;
+	const began = performance.now();
+	group.updateWorldMatrix(true, true);
+	const head = new THREE.Vector3(viewer.head.x, viewer.head.y, viewer.head.z);
+	const ray = new THREE.Raycaster();
+	/** @type {any} */
+	const selected = get(selectedObject);
+	/** @param {THREE.Box3} box */
+	const plain = (box) => ({ min: box.min.toArray(), max: box.max.toArray() });
+	/** @type {{min: number[], max: number[]}[]} */
+	const objects = [];
+	/** @type {any[]} */
+	const scenery = [];
+	/** big things that are not a floor @type {{box: THREE.Box3, child: any}[]} */
+	const big = [];
+	/** the selected object's place in `objects`, and itself when it is a part of a big group */
+	let focus = -1;
+	/** @type {any} */
+	let part = null;
+	for (const child of group.children) {
+		if (!child.visible) continue;
+		const box = new THREE.Box3().setFromObject(child);
+		if (box.isEmpty() || ![...box.min.toArray(), ...box.max.toArray()].every(Number.isFinite)) continue;
+		// in the scan of one's own room the real room decides
+		if (child.name === ROOM_GROUP_NAME && box.containsPoint(head)) return false;
+		const size = box.getSize(new THREE.Vector3());
+		const mine = selected?.uuid ? child.getObjectByProperty('uuid', selected.uuid) : null;
+		if (Math.max(size.x, size.y, size.z) < SCENERY_EXTENT) {
+			if (mine) focus = objects.length;
+			objects.push(plain(box));
+			continue;
+		}
+		scenery.push(child);
+		if (size.y > 0.5) big.push({ box, child });
+		if (!mine || mine === child) continue;
+		const own = new THREE.Box3().setFromObject(mine);
+		if (own.isEmpty()) continue;
+		part = mine;
+		focus = objects.length;
+		objects.push(plain(own));
+	}
+	// a big thing counts when it is selected, or when there is nothing smaller: a car is stood in front of; the hills, a street saved as
+	// one group or a room a person stands in stay as they are
+	const alone = !objects.length;
+	for (const { box, child } of big) {
+		if (!alone && child !== selected) continue;
+		if (isPlaceAround(plain(box), head.x, head.z)) continue;
+		if (box.containsPoint(head) && isRoomAround(ray, head, child)) continue;
+		if (child === selected) focus = objects.length;
+		objects.push(plain(box));
+		scenery.splice(scenery.indexOf(child), 1);
+	}
+	const from = performance.now();
+	const spot = editStart({
+		objects,
+		eye: viewer.headHeight,
+		focus,
+		outOfTime: () => performance.now() - from > START_MS,
+		floorAt: (x, z, fromY) => meshFloorBelow({ children: scenery }, x, fromY, z),
+		wallBetween: (a, b) => {
+			const start = new THREE.Vector3().fromArray(a);
+			const way = new THREE.Vector3().fromArray(b).sub(start);
+			ray.far = way.length();
+			ray.set(start, way.normalize());
+			return ray.intersectObjects(scenery, true).some((hit) => /** @type {any} */ (hit.object).isMesh && !part?.getObjectById(hit.object.id));
+		}
+	});
+	const moved = !!spot && standAt(spot);
+	lastStart = { ms: performance.now() - began, search: performance.now() - from, moved };
+	return moved;
+}
+
 let spawnPending = false;
 /** a spawn owed since enterInteractVR, paid on the first frame with a viewer pose */
 export function payPendingSpawn() {
+	if (editStartPending && viewerNow()) {
+		editStartPending = false;
+		if (get(editorMode) !== 'interact') startInFront();
+	}
 	if (!spawnPending || !viewerNow()) return;
 	spawnPending = false;
 	spawnPlayer();

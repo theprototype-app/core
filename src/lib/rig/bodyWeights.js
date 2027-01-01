@@ -7,6 +7,7 @@
 import { loosePiece } from './loosePiece.js';
 import { shortBend } from './shortBend.js';
 import { mendBends, testBends } from './bendMend.js';
+import { earHold } from './earHold.js';
 import { headOf, headStiff } from './headStiff.js';
 
 const EPS = 1e-9;
@@ -238,6 +239,7 @@ export function bodyWeights(parts, bones, opts = {}) {
 		}
 		if (part[k]) { const f = part[k] / whole1; for (const v of body) for (let j = 0, a = v * B; j < B; j++) cur[a + j] += now[a + j] * f; }
 	}
+	earHold({ Q, cur, B, bones, points: body, near: nb, tall: tris.tall });
 	const stiff = headStiff({ Q, cur, B, bones, points: body, lip });
 	// beside a leg the trunk keeps two bones, or five of about the same weight meet at the groin and four slots cannot hold them.
 	// Which two: the place on the spine (hips 0, spine 1, chest 2 ...) that the weights point to, shared by the bones on either side of it

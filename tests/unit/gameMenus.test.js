@@ -7,8 +7,8 @@ import { normalizeGameMenus, menusRules, menusNewer, MENUS_VERSION } from '../..
 import { patchGameMenus, titleItems, pauseWanted, setGameMenus } from '../../src/lib/gameMenusPlan.js';
 import { normalizeScenePhysics, scenePhysicsState_ } from '../../src/lib/scenePhysics.js';
 import { gameMenus, openTitleScreen, closeTitleScreen, titleScreen } from '../../src/lib/gameMenus.js';
-import { isVRMode, isLocked } from '../../src/stores/sceneStore';
-import { shellMenuAvailable, shellJoinsOnly, openShellMenu, closeShellMenu, shellMenuItems, resetGameShell, pressShellHit, shellMenu, showShellPage, shellListRows, playerSettingViews, stepGameSetting } from '../../src/lib/gameShell.js';
+import { isVRMode, isLocked, editorMode } from '../../src/stores/sceneStore';
+import { shellMenuAvailable, shellJoinsOnly, openShellMenu, closeShellMenu, shellMenuItems, resetGameShell, pressShellHit, shellMenu, showShellPage, shellListRows, playerSettingViews, stepGameSetting, toggleShellMenu, openSettingsCard, markShellGame } from '../../src/lib/gameShell.js';
 import { autoAdmitVerdict } from '../../src/lib/playJoins.js';
 import { slotViewOf } from '../../src/lib/saveSlots.js';
 import { SAVE_VERSION } from '../../src/lib/gameLevels/save.js';
@@ -158,15 +158,25 @@ describe('92 the pause menu rows', () => {
 		expect(ids).toEqual(['resume', 'restart', 'save', 'load', 'settings', 'access', 'help', 'joins', 'title', 'mainmenu', 'editor']);
 		expect(shellMenuItems().find((i) => i.id === 'joins')?.label).toBe('Join requests (1)');
 	});
-	it('VR (92-int): the headset menu has no Quit to title and the title does not open in a headset', () => {
+	it('a headset has Quit to title too, and over the title its menu button opens no pause menu', () => {
 		setGameMenus({ title: { title: 'G' }, saves: true });
-		expect(shellMenuItems({ vr: true }).map((i) => i.id)).toEqual(['resume', 'restart', 'save', 'load', 'settings', 'access', 'help', 'mainmenu']);
+		expect(shellMenuItems({ vr: true }).map((i) => i.id)).toEqual(['resume', 'restart', 'save', 'load', 'settings', 'access', 'help', 'title', 'mainmenu']);
+		markShellGame(true);
+		editorMode.set('interact');
 		isVRMode.set(true);
-		expect(openTitleScreen('play')).toBe(false);
-		expect(get(titleScreen).open).toBe(false);
-		isVRMode.set(false);
 		expect(openTitleScreen('play')).toBe(true);
+		expect(toggleShellMenu()).toBe(false);
+		expect(get(shellMenu).open).toBe(false);
+		// a page over the title (Settings) closes with that button, back onto the title
+		openSettingsCard();
+		expect(toggleShellMenu()).toBe(false);
+		expect([get(shellMenu).open, get(titleScreen).open]).toEqual([false, true]);
 		closeTitleScreen();
+		expect(toggleShellMenu()).toBe(true);
+		toggleShellMenu();
+		isVRMode.set(false);
+		editorMode.set('edit');
+		markShellGame(false);
 	});
 	it('the headset list page carries one Admit and one Decline per card', () => {
 		pendingApprovals.set(/** @type {any} */ ([{ peerId: 'abcdef123' }]));

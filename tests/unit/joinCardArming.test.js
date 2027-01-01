@@ -4,6 +4,7 @@ import { describe, expect, test, vi, afterEach, beforeEach } from 'vitest';
 import fs from 'node:fs';
 import { get } from 'svelte/store';
 import * as askArm from '../../src/lib/askArm.js';
+import * as cardArm from '../../src/lib/vr/cardArm.js';
 import { admitFromPlay } from '../../src/lib/playJoins.js';
 import { pendingApprovals, userdata, peers } from '../../src/stores/appStore.js';
 
@@ -78,22 +79,22 @@ describe('join request cards wait before they approve', () => {
 		expect(read('src/components/play/VRPeerApprove.svelte')).toMatch(/onDestroy\(\(\) => noteShown\(null\)\)/);
 	});
 	test('the VR card shows one ask: yes counts only after THAT ask has been on the card for the wait', () => {
-		askArm.noteShown('join:aaaaaa');
-		expect(askArm.shownArmed('join:aaaaaa')).toBe(false);
+		cardArm.noteShown('join:aaaaaa');
+		expect(cardArm.shownArmed('join:aaaaaa')).toBe(false);
 		now += askArm.ASK_ARM_MS;
-		askArm.noteShown('join:aaaaaa'); // drawn again: the same ask keeps its wait
-		expect(askArm.shownArmed('join:aaaaaa')).toBe(true);
-		expect(askArm.shownArmed('join:bbbbbb')).toBe(false); // not the one shown
+		cardArm.noteShown('join:aaaaaa'); // drawn again: the same ask keeps its wait
+		expect(cardArm.shownArmed('join:aaaaaa')).toBe(true);
+		expect(cardArm.shownArmed('join:bbbbbb')).toBe(false); // not the one shown
 		// the first is answered: the next takes its place under the same trigger finger
-		askArm.noteShown('join:bbbbbb');
-		expect(askArm.shownArmed('join:bbbbbb')).toBe(false);
+		cardArm.noteShown('join:bbbbbb');
+		expect(cardArm.shownArmed('join:bbbbbb')).toBe(false);
 		now += askArm.ASK_ARM_MS;
-		expect(askArm.shownArmed('join:bbbbbb')).toBe(true);
-		askArm.noteShown(null); // the card is hidden (left VR): it waits again when it is back
-		askArm.noteShown('join:bbbbbb');
-		expect(askArm.shownArmed('join:bbbbbb')).toBe(false);
+		expect(cardArm.shownArmed('join:bbbbbb')).toBe(true);
+		cardArm.noteShown(null); // the card is hidden (left VR): it waits again when it is back
+		cardArm.noteShown('join:bbbbbb');
+		expect(cardArm.shownArmed('join:bbbbbb')).toBe(false);
 		const radial = read('src/lib/vr/radial.js');
-		expect(radial).toMatch(/if \(shownArmed\('join:' \+ first\.peerId\) && armPassed\(first\)\) approvePeer\(first\.peerId\);/);
+		expect(radial).toMatch(/if \(shownArmed\('join:' \+ first\.peerId\) && pressArmed\(first\)\) approvePeer\(first\.peerId\);/);
 		expect(radial).toMatch(/action === 'yes' && shownArmed\('perf:' \+ askFrom\.peerId\)/);
 		expect(read('src/components/play/VRPeerApprove.svelte')).toMatch(/noteShown\(!show \? null : first \? 'join:' \+ first\.peerId : perfAsk \? 'perf:' \+ perfAsk\.peerId : null\)/);
 	});
@@ -212,5 +213,85 @@ describe('join request cards wait before they approve', () => {
 		const toast = read('src/components/menu/Toasts.svelte');
 		expect(toast).toMatch(/\{ label: 'Download theirs', armAt: libraryOfferArmAt,/);
 		expect(toast).toMatch(/counts\.missing > libraryOfferCount\) libraryOfferArmAt = performance\.now\(\) \+ ASK_ARM_MS/);
+	});
+});
+
+describe('the VR card: a yes needs a fresh press', () => {
+	/** a headset: selectstart at the press, select then selectend when it is let go */
+	const answer = (slot, key) => {
+		cardArm.answeringPress(slot);
+		const yes = cardArm.shownArmed(key);
+		cardArm.answeringPress(null);
+		return yes;
+	};
+	afterEach(() => {
+		cardArm.noteShown(null);
+		for (const slot of [0, 1]) cardArm.notePressEnd(slot);
+	});
+	test('a press held before the ask came up never counts, however late it is let go', () => {
+		cardArm.notePressStart(0);
+		now += 50;
+		cardArm.noteShown('join:cccccc');
+		now += askArm.ASK_ARM_MS * 3;
+		expect(answer(0, 'join:cccccc')).toBe(false);
+	});
+	test('a press begun during the wait and let go after it does not count', () => {
+		cardArm.noteShown('join:cccccc');
+		now += askArm.ASK_ARM_MS - 1;
+		cardArm.notePressStart(0);
+		now += 500;
+		expect(answer(0, 'join:cccccc')).toBe(false);
+	});
+	test('a press begun after the wait counts; the other hand holding its trigger does not block it', () => {
+		cardArm.notePressStart(1); // the other hand, held since before
+		cardArm.noteShown('join:cccccc');
+		now += askArm.ASK_ARM_MS;
+		cardArm.notePressStart(0);
+		now += 120;
+		expect(answer(0, 'join:cccccc')).toBe(true);
+		expect(answer(1, 'join:cccccc')).toBe(false);
+	});
+	test('a controller that answers with no known press start does not count; a fresh press does', () => {
+		cardArm.noteShown('join:cccccc');
+		now += askArm.ASK_ARM_MS * 2;
+		// its trigger went down before anything could note it (the VR controls were still loading)
+		expect(answer(0, 'join:cccccc')).toBe(false);
+		cardArm.answeringPress(0);
+		expect(cardArm.pressArmed(askArm.armCard({ peerId: 'ffffff' }))).toBe(false);
+		cardArm.answeringPress(null);
+		cardArm.notePressEnd(0);
+		cardArm.notePressStart(0);
+		expect(answer(0, 'join:cccccc')).toBe(true);
+		// nobody's controller answering (a stick press, a direct call) still means now
+		expect(cardArm.shownArmed('join:cccccc')).toBe(true);
+	});
+	test('one press never answers two asks', () => {
+		cardArm.noteShown('join:cccccc');
+		now += askArm.ASK_ARM_MS;
+		cardArm.notePressStart(0);
+		expect(answer(0, 'join:cccccc')).toBe(true);
+		cardArm.noteShown('join:dddddd'); // the next ask takes the card under the same finger
+		now += askArm.ASK_ARM_MS * 2;
+		expect(answer(0, 'join:dddddd')).toBe(false);
+		cardArm.notePressEnd(0);
+		cardArm.notePressStart(0);
+		expect(answer(0, 'join:dddddd')).toBe(true);
+	});
+	test('the card entry wait is read the same way, and the performance ask uses the same rule', () => {
+		const card = askArm.armCard({ peerId: 'eeeeee' });
+		cardArm.notePressStart(0);
+		now += askArm.ASK_ARM_MS * 2;
+		cardArm.answeringPress(0);
+		expect(cardArm.pressArmed(card)).toBe(false);
+		cardArm.answeringPress(null);
+		expect(cardArm.pressArmed(card)).toBe(true); // an answer with no open press began now (a stick press, the emulator)
+		const radial = read('src/lib/vr/radial.js');
+		expect(radial).toMatch(/action === 'yes' && shownArmed\('perf:' \+ askFrom\.peerId\)/);
+		const scene = read('src/components/Scene.svelte');
+		expect(scene).toMatch(/arm\?\.answeringPress\(xrControllers\.indexOf\(event\.target\)\);\n\t\t\ttry \{\n\t\t\t\tonXRSelectOf\(event\);\n\t\t\t\} finally \{\n\t\t\t\tarm\?\.answeringPress\(null\);/);
+		expect(scene).toMatch(/onXRSelectStart = \(event: any\) => \{\n\t\t\t\$vrControlsModule\?\.notePressStart\(/);
+		expect(scene).toMatch(/onXRSelectEnd = \(event: any\) => \{\n\t\t\t\$vrControlsModule\?\.notePressEnd\(/);
+		// play boot must not load the card's wait: the scene imports neither file
+		expect(scene).not.toMatch(/from '\$lib\/(askArm|vr\/cardArm)\.js'/);
 	});
 });

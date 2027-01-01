@@ -13,6 +13,8 @@ import { grabs, syncGrabbedHand, endGrab, emptyAirSqueeze, resetWorldRig } from 
 import { endWorldSnap } from './worldSnap.js';
 import { hapticPulse } from './haptics.js';
 import { controllerIndexFor } from './input.js';
+import { isTrackedHand } from './handInput.js';
+import { eyesOf, facingEyes } from './handMenuPose.js';
 import { noteXRBaseSpace, viewerNow, spawnPlayer, standAt } from './locomotion.js';
 import { editStart, isPlaceAround } from './editStart.js';
 import { ROOM_GROUP_NAME } from './roomName.js';
@@ -387,11 +389,22 @@ export function updateModeLabel() {
 	if (index < 0) return;
 	const controller = renderer.xr.getController(index);
 	if (label.parent !== controller) controller.add(label);
+	const bare = isTrackedHand(index);
+	if (bare) {
+		// a hand's roll is anything: over the hand, upright, to the eyes (handMenuPose.js)
+		const at = controller.getWorldPosition(new THREE.Vector3());
+		at.y += 0.06;
+		label.quaternion.copy(controller.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(facingEyes(at, eyesOf(renderer))));
+		label.position.copy(controller.worldToLocal(at));
+	} else {
+		label.position.set(0, 0.03, 0.07);
+		label.rotation.set(-1.0, 0, 0);
+	}
 	const interact = get(editorMode) === 'interact';
 	const text = interact ? 'INTERACT' : 'EDIT';
 	label.scale.setScalar(Date.now() < modeLabelFlashUntil ? 1.35 : 1);
 	// 36: the corner letter is the mode BINDING's, so a remap redraws the label too
-	const key = text + '|' + bindingLabel('mode');
+	const key = text + '|' + (bare ? '' : bindingLabel('mode'));
 	if (key === modeLabelKey) return;
 	modeLabelKey = key;
 	modeLabelText = text;
@@ -407,11 +420,11 @@ export function updateModeLabel() {
 	ctx.font = 'bold 34px sans-serif';
 	ctx.textAlign = 'center';
 	ctx.textBaseline = 'middle';
-	ctx.fillText(text, 112, 42);
+	ctx.fillText(text, bare ? 128 : 112, 42);
 	ctx.font = 'bold 22px sans-serif';
 	ctx.fillStyle = 'rgba(255,255,255,0.75)';
 	const mb = bindingOf('mode');
-	ctx.fillText(mb.control === 'stickClick' ? '◉' : controlName(mb.hand, mb.control), 228, 42);
+	if (!bare) ctx.fillText(mb.control === 'stickClick' ? '◉' : controlName(mb.hand, mb.control), 228, 42);
 	label.material.map.needsUpdate = true;
 }
 

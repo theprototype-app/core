@@ -515,6 +515,13 @@
 			"play": "1655.4 KB line, measured 1655.7 KB (+0.3: near fade of rain in the play shaders) -> line 1657.4 KB (+2 KB, once for all of 2.11.1)",
 			"editor": "line unchanged",
 			"note": "raised ONCE for the whole of 2.11.1 on next/2.11.x, so the 2.11.1 PRs do not each change this line and clash: 0.3 KB rain near fade, the rest is room for vr-early-play and Play start/stop in a headset. Each 2.11.1 PR says in its text how many KB it adds to the play page; together over 1657.4 KB = first see what can load later. release/2.11.0 keeps 1655.4 KB."
+		},
+		{
+			"date": "2027-01-01",
+			"lane": "vr-join-yes-press",
+			"play": "measured 1655.8 KB in CI (+0.4) -> line 1655.9 KB",
+			"editor": "line unchanged",
+			"note": "the fresh-press rule of the join card sits in the trigger handlers every start loads"
 		}
 	],
 	"throttle": {

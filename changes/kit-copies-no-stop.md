@@ -1,0 +1,1 @@
+- **Scenes built from kit pieces open more evenly.** Many copies of one piece, such as paving stones, are drawn together to save work. The picture could stop for a moment when that began; now it begins once everything for it is ready.

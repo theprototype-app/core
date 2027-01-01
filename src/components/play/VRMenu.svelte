@@ -12,7 +12,7 @@
 	import { simulating, remoteSimulating } from '$lib/physics'
 	import { vrHovered, vrMenuGroup, vrChatUnread, controllerIndexFor } from '$lib/vr/vrControls'
 	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
-	import { activeRing, ringEntries, ringVersion, sectorLayout, hubEntry, menuPoseFromController, RING_INNER, RING_OUTER, HUB_RADIUS, vrMenuPressed, ringTitle, radialTourId, entryLabel, entryIcon } from '$lib/vr/vrRadialMenu'
+	import { activeRing, ringEntries, ringVersion, sectorLayout, hubEntry, handMenuPose, RING_INNER, RING_OUTER, HUB_RADIUS, vrMenuPressed, ringTitle, radialTourId, entryLabel, entryIcon } from '$lib/vr/vrRadialMenu'
 	import { vrIconTexture } from '$lib/vr/icons.js'
 	import { vrSettingsVersion } from '$lib/vr/settingsSchema.js'
 
@@ -127,24 +127,14 @@
 	}
 	// tokens-ok-end
 
-	const controllerPosition = new THREE.Vector3()
-	const controllerQuaternion = new THREE.Quaternion()
 	let openedAt = 0
 
 	$: if (!$vrMenuOpen) openedAt = 0
 
 	useTask(() => {
 		if (!group || !$vrMenuOpen || !renderer.xr.isPresenting) return
-		const session = renderer.xr.getSession()
-		if (!session) return
-		const index = controllerIndexFor($vrMenuHand) // 194: by handedness, reorder-safe
-		if (index < 0) return
-		const controller = renderer.xr.getController(index)
-		controller.getWorldPosition(controllerPosition)
-		controller.getWorldQuaternion(controllerQuaternion)
-		// rigid attach (99): center at the thumbstick, tilted to the button plane;
-		// a user offset from a window grab (111) composes on top
-		const pose = menuPoseFromController(THREE, controllerPosition, controllerQuaternion)
+		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand)) // 194/210: by handedness, reorder-safe
+		if (!pose) return
 		// expand FROM the controller on open (~120ms ease-out)
 		if (!openedAt) openedAt = performance.now()
 		const t = Math.min(1, (performance.now() - openedAt) / 120)

@@ -165,4 +165,101 @@ describe('a plain river and the ground', () => {
 		expect([one.geometry, two.geometry].map((g, i) => g === was[i])).toEqual([true, true]);
 		expect(riverGroundDebug().searches).toBe(n);
 	});
+
+	// ---- a river with its OWN surface (its mesh was edited, or made elsewhere) ----
+	const hump = (x) => 0.3 * Math.cos(x * 0.2);
+	const places = (o) => [...o.geometry.getAttribute('position').array];
+	const apart = (a, b) => (a.length === b.length ? Math.max(...a.map((x, i) => Math.abs(x - b[i]))) : Infinity);
+	/** a save and a load: the JSON the app's sends and session files hold */
+	const reload = (o) => new THREE.ObjectLoader().parse(JSON.parse(JSON.stringify(o.toJSON())));
+	/** watches whether a geometry is thrown away */
+	const watch = (g) => {
+		const w = { gone: false };
+		g.addEventListener('dispose', () => (w.gone = true));
+		return w;
+	};
+
+	it('a river with its own surface keeps it over land that covers it, for good, and through save and load', () => {
+		const own = {
+			moved: (g) => g.getAttribute('position').setX(7, g.getAttribute('position').getX(7) + 0.05),
+			smooth: (g) => g.copy(new THREE.PlaneGeometry(24, 2, 300, 4).rotateX(-Math.PI / 2)),
+			painted: (g) => g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(g.getAttribute('position').count * 3).fill(0.5), 3)),
+			texture: (g) => g.getAttribute('uv').setX(3, 0.25)
+		};
+		for (const [name, edit] of Object.entries(own)) {
+			const r = river([[-12, 0, 0], [12, 0, 0]]), ground = land(hump), root = scene(ground, r);
+			edit(r.geometry);
+			const g = r.geometry, was = places(r), w = watch(g);
+			settle(root);
+			expect([name, r.geometry === g, w.gone, riverLift.has(r)]).toEqual([name, true, false, false]);
+			ground.position.y += 0.05; // the land there changed: it looks again, and still leaves it
+			settle(root);
+			expect([name, r.geometry === g, w.gone]).toEqual([name, true, false]);
+			const back = reload(r), g2 = back.geometry;
+			settle(scene(land(hump), back));
+			expect([name, back.geometry === g2, apart(places(back), was)]).toEqual([name, true, 0]);
+		}
+	});
+	it('a plain river that was lifted comes back to the very same shape, save after save, and to its line without the ground', () => {
+		let r = river([[-12, 0, 0], [12, 0, 0]]);
+		settle(scene(land(hump), r));
+		const first = places(r);
+		expect(plain(r)).toBe(false);
+		for (let i = 0; i < 2; i++) {
+			r = reload(r);
+			settle(scene(land(hump), r));
+			expect(apart(places(r), first)).toBeLessThan(1e-4);
+			expect(riverLift.has(r)).toBe(true); // what floats on it is carried after a load too
+		}
+		r = reload(r);
+		settle(scene(r));
+		expect(plain(r)).toBe(true);
+		expect(riverLift.has(r)).toBe(false);
+	});
+	it('a lifted river that is edited by hand keeps the edit, also after a load and when the ground goes', () => {
+		const r = river([[-12, 0, 0], [12, 0, 0]]), ground = land(hump), root = scene(ground, r);
+		settle(root);
+		const g = r.geometry, p = g.getAttribute('position'), w = watch(g);
+		p.setY(400, p.getY(400) + 0.05); // up here and down there: the sum stays
+		p.setY(500, p.getY(500) - 0.05);
+		p.needsUpdate = true;
+		const was = places(r);
+		root.remove(ground);
+		settle(root);
+		expect([r.geometry === g, w.gone]).toEqual([true, false]);
+		const back = reload(r);
+		settle(scene(land(hump), back));
+		expect(apart(places(back), was)).toBe(0);
+	});
+	it('a river whose faces were cut or turned while its corners stayed keeps them: plain, lifted, and after a load', () => {
+		const faces = (o) => (o.geometry.index ? [...o.geometry.index.array] : null);
+		const edits = {
+			cut: (g) => g.setIndex([...g.index.array].filter((_, i) => i < 30 || i >= 42)), // four faces out of the middle
+			turned: (g) => {
+				const ix = [...g.index.array];
+				[ix[31], ix[32]] = [ix[32], ix[31]];
+				g.setIndex(ix);
+			},
+			loose: (g) => g.setIndex(null)
+		};
+		for (const lifted of [false, true])
+			for (const [name, edit] of Object.entries(edits)) {
+				const r = river([[-12, 0, 0], [12, 0, 0]]), ground = land(hump), root = scene(ground, r);
+				if (lifted) settle(root);
+				expect(plain(r)).toBe(!lifted);
+				const g = r.geometry, w = watch(g);
+				edit(g);
+				const was = faces(r), at = places(r);
+				ground.position.y += 0.05;
+				settle(root);
+				expect([name, lifted, r.geometry === g, w.gone]).toEqual([name, lifted, true, false]);
+				const back = reload(r), g2 = back.geometry;
+				settle(scene(land(hump), back));
+				expect([name, lifted, back.geometry === g2, apart(places(back), at)]).toEqual([name, lifted, true, 0]);
+				expect(faces(back)).toEqual(was);
+				root.remove(ground);
+				settle(root);
+				expect([name, lifted, r.geometry === g, w.gone]).toEqual([name, lifted, true, false]);
+			}
+	});
 });

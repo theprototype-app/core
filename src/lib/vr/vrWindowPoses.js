@@ -89,8 +89,8 @@ export function offsetFromWorld(anchor, worldPos, worldQuat, scale = 1) {
 // handler can convert the adjusted world pose back into an offset
 const anchors = new Map();
 
-/** @param {string} id @param {any} position @param {any} quaternion */
-export function setWindowAnchor(id, position, quaternion) {
+/** @param {string} id @param {any} position @param {any} quaternion @param {boolean} [bareHand] */
+export function setWindowAnchor(id, position, quaternion, bareHand = false) {
 	let record = anchors.get(id);
 	if (!record) {
 		record = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
@@ -98,6 +98,7 @@ export function setWindowAnchor(id, position, quaternion) {
 	}
 	record.position.copy(position);
 	record.quaternion.copy(quaternion);
+	record.bareHand = bareHand;
 }
 
 /** @param {string} id */
@@ -109,13 +110,14 @@ export function windowAnchor(id) {
  * Apply the composed pose to the window group — unless that window is
  * currently detached (vrControls drives it then). extraScale multiplies the
  * user scale (the menu's open animation). Returns true when applied.
- * @param {any} group @param {string} id @param {{position: any, quaternion: any}} anchor
+ * @param {any} group @param {string} id @param {{position: any, quaternion: any, bareHand?: boolean}} anchor
  * @param {number=} extraScale
  */
 export function applyWindowPose(group, id, anchor, extraScale = 1) {
-	setWindowAnchor(id, anchor.position, anchor.quaternion);
+	setWindowAnchor(id, anchor.position, anchor.quaternion, anchor.bareHand);
 	if (adjustValue?.id === id) return false;
-	const pose = composePose(anchor, posesValue[id]);
+	// an offset was dragged from a tilted controller: beside a bare hand it would turn the window
+	const pose = composePose(anchor, anchor.bareHand ? null : posesValue[id]);
 	group.position.copy(pose.position);
 	group.quaternion.copy(pose.quaternion);
 	group.scale.setScalar(pose.scale * extraScale);

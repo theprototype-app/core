@@ -1827,7 +1827,17 @@
 		initVRControls(renderer);
 		const tempMatrix = new THREE.Matrix4();
 		const xrControllers = [renderer.xr.getController(0), renderer.xr.getController(1)];
-		const onXRSelect = (event) => {
+		// the join card in VR: a yes needs a fresh press (vr/cardArm.js knows which controller answers and when its press began)
+		const onXRSelect = (event: any) => {
+			const arm = $vrControlsModule; // vr/cardArm.js, through the VR controls (not loaded = no VR panel to answer)
+			arm?.answeringPress(xrControllers.indexOf(event.target));
+			try {
+				onXRSelectOf(event);
+			} finally {
+				arm?.answeringPress(null);
+			}
+		};
+		const onXRSelectOf = (event) => {
 			// 50 R1: an AR table takes its taps from its overlay (arTable.js), never as a VR trigger
 			if (arTableActive()) return;
 			const vrm = $vrControlsModule; if (!vrm) return; // play-diet-195: not loaded = no VR session yet
@@ -1966,6 +1976,7 @@
 		// 182: hold-to-move a vertex — grab on trigger press, drop on release
 		// (the functions no-op unless in vertex mode with the hold setting on)
 		const onXRSelectStart = (event: any) => {
+			$vrControlsModule?.notePressStart(xrControllers.indexOf(event.target));
 			if (arTableActive()) return; // 50 R1
 			const vrm = $vrControlsModule; if (!vrm) return; // play-diet-195: not loaded = no VR session yet
 			const idx = xrControllers.indexOf(event.target);
@@ -1976,6 +1987,7 @@
 			vrm.boxSelectStart(idx); // 214: start a box-select marquee (no-op unless tool = box)
 		};
 		const onXRSelectEnd = (event: any) => {
+			$vrControlsModule?.notePressEnd(xrControllers.indexOf(event?.target));
 			if (arTableActive()) return; // 50 R1
 			const vrm = $vrControlsModule; if (!vrm) return; // play-diet-195: not loaded = no VR session yet
 			// K1: a held sleeve preview places on release
@@ -2203,9 +2215,13 @@
 	     unconditional `orbitControls.enabled = true`, and it re-runs on selection
 	     changes, so a `false` from here is stomped within the tick (traced: our write,
 	     then a `true` from execute_effect_teardown). It never touches `enableZoom`.
-	     isLocked is three-state: null editor / true playing / false just exited. -->
+	     isLocked is three-state: null editor / true playing / false just exited.
+	     DAMPING IS OFF IN A HEADSET: with it on, threlte updates these every frame, and each
+	     update turns the shared camera to the page's orbit point until three sets the head pose
+	     again as it draws. A panel that read the camera in between (the talk) opened 90 degrees
+	     to the side. -->
 	{#if !$specatorMode && !$cameraPreview && !($view2d.on && $isLocked !== true)}
-		<OrbitControls bind:ref={$orbitControls} enableZoom={$isLocked !== true && !$flyModeOn} enableDamping autoRotateSpeed={0.5} target.y={1.5} />
+		<OrbitControls bind:ref={$orbitControls} enableZoom={$isLocked !== true && !$flyModeOn} enableDamping={!$isVRMode} autoRotateSpeed={0.5} target.y={1.5} />
 	{/if}
 </T.PerspectiveCamera>
 

@@ -19,6 +19,7 @@ import {
 } from '../../stores/sceneStore';
 import { isScenery, pickGripTarget, gripMovesWorld, contactGrabAllowed, secondGripVerdict, grabMoved, GRAB_JOIN_MS } from './vrGrip';
 import { pointGrabAllowed } from '../pointGrab';
+import { titleScreen } from '../gameMenus';
 import { resolvePlaySettings } from '../playSettings';
 import { withinReach } from '../playReach';
 import { kitCheckGrab } from '../kit/runtime.js'; // 34 R2: the kit's grab question
@@ -483,6 +484,10 @@ export function vertexTriggerActive() {
 	return !!S.vertexTriggerGrab;
 }
 
+/** a game's title stands in front of its world: no grip takes a body or drags the world behind it (a guest may be
+ * playing there). What a hand holds already is let go as ever. */
+const behindTitle = () => get(titleScreen).open && get(editorMode) === 'interact';
+
 /** @param {number} index */
 export function onSqueezeStart(index) {
 	// 52-browser: a feature took this squeeze (a VR placement ghost cancels, a wrist panel lifts off)
@@ -543,6 +548,7 @@ export function onSqueezeStart(index) {
 	// 30b P2: the grip takes what vrGrip.pickGripTarget says — scenery (floors, walls, the
 	// room you stand in) passes through, and in INTERACT only a player-holdable body counts
 	const mode = get(editorMode) === 'interact' ? 'interact' : 'edit';
+	if (behindTitle()) return;
 	let object = gripTargetOf(controllerRay(index), controller.getWorldPosition(new THREE.Vector3()), mode, controller.userData?.handedness === 'left' ? 'left' : 'right');
 	if (!object) {
 		// 31-towers P1: a piece beyond the scene's reach says so with a short buzz, no more
@@ -912,7 +918,7 @@ export function onSqueezeEnd(index) {
 		const other = index === 0 ? 1 : 0;
 		if (emptyAirSqueeze[other]) {
 			const handedness = renderer.xr.getController(other)?.userData?.handedness ?? null;
-			if (handedness === handOf('worldPan') && !worldGestureDiverted())
+			if (handedness === handOf('worldPan') && !worldGestureDiverted() && !behindTitle())
 				S.worldPan = { index: other, prev: renderer.xr.getController(other).getWorldPosition(new THREE.Vector3()), reach: panReach(other) };
 		}
 		return;

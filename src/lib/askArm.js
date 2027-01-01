@@ -32,17 +32,7 @@ export function armPassed(entry) {
 	return !entry || typeof entry.armAt !== 'number' || performance.now() >= entry.armAt;
 }
 
-/** a panel that shows ONE ask at a time (the VR card): which ask it shows and from when a yes counts */
-let shown = { key: /** @type {string | null} */ (null), at: Infinity };
-/** the panel now shows this ask (null: nothing, or the panel is hidden); the same ask keeps its wait @param {string | null} key */
-export function noteShown(key) {
-	if (key === shown.key) return;
-	shown = { key, at: key === null ? Infinity : performance.now() + ASK_ARM_MS };
-}
-/** is this the ask the panel shows, and has it been shown for the wait? @param {string} key */
-export function shownArmed(key) {
-	return shown.key === key && performance.now() >= shown.at;
-}
+// The VR card's own wait (which ask it shows, and which press answers) lives in vr/cardArm.js, with the VR controls.
 
 /** each armed button on screen: the time from which a press counts (never earlier than its entry's armAt) @type {WeakMap<object, number>} */
 const armedNodes = new WeakMap();

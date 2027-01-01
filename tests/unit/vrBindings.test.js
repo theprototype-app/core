@@ -54,6 +54,12 @@ describe('defaults are the shipped map', () => {
 		expect(actionPressed('mode', src('left', [5]))).toBe(true);
 		expect(actionPressed('pause', src('left', [4]))).toBe(true);
 		expect(actionPressed('ptt', src('right', [4]))).toBe(true);
+		// a bare hand: its button 5 is a thumb swipe, not B or Y; its pinch is the trigger
+		expect(actionPressed('select', { ...src('right', [0]), hand: {} })).toBe(true);
+		expect(actionPressed('grab', { ...src('left', [1]), hand: {} })).toBe(true);
+		expect(actionPressed('ping', { ...src('right', [3]), hand: {} })).toBe(false);
+		expect(actionPressed('menu', { ...src('right', [5]), hand: {} })).toBe(false);
+		expect(actionPressed('ptt', { ...src('right', [4]), hand: {} })).toBe(false);
 		expect(buttonIndexOf('move')).toBe(-1);
 		expect(bindingLabel('menu')).toBe('B (right)');
 		const session = { inputSources: [src('left', [], [0, 0, 0.3, -0.9]), src('right', [], [0, 0, 0.8, 0.1])] };

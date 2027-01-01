@@ -1,0 +1,2 @@
+- **A game's title screen now shows in VR.** A game with a title screen used to start at once in a headset. Now you get the title in front of you, with **Continue**, **New game**, **Load game** and **Settings**, for controllers and bare hands, and the game waits behind it, for the triggers, the grips and the sticks. The headset's pause menu has **Quit to title** as well.
+- **A game that starts its own physics now waits behind the title, on a screen too.** The world began to move a moment after the title opened.

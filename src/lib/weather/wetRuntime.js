@@ -10,7 +10,9 @@ import { filmMs, filmWall, filming } from '../filmClock.js';
 import { sessionNow } from '../sessionClock';
 import { createRenderTarget } from '../render';
 import { compileAsync } from '../render/compile.js';
+import { picture } from '../render/view.js';
 import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
+import { isHeld } from '../play/loadHold.js';
 import { wetOf } from './rainCore.js';
 import { skinParts } from './wetSkin.js';
 import { wetAt, rainIdle, wetSpring } from './rainMath.js';
@@ -38,6 +40,13 @@ let nextScan = 0;
 let seen = new Set();
 /** @type {any} */
 let target = null;
+/** rain that was there when the scene opened comes in softly: 0 until all its programs are made, then up to 1 over SOFT_MS (it came in parts, each at a blow). Not behind
+ * a play link's loading screen: there the first picture is wet. Rain set just now keeps its own times (0 s = at once) */
+let soft = 1;
+let softAt = 0;
+const SOFT_MS = 1000;
+/** rain set longer ago than this came with the scene (ms) */
+const CAME_MS = 10000;
 /** who draws the shelter map when the standard view is not drawing (cinematic/wetCover.js) @type {((job: { list: any[], camera: any, min: number, height: number, px: number }) => any) | null} */
 let drawer = null;
 /** is there a map to read? */
@@ -186,8 +195,9 @@ function makeFirst(meshes, own) {
 	/** @type {Promise<any>} */
 	let done;
 	try {
-		// a picture that goes through the view's own target has other programs than one straight to the screen
-		if (of?.outputColorSpace === THREE.ColorManagement.workingColorSpace) renderer.setRenderTarget((inView ??= createRenderTarget(1, 1)));
+		// a picture that goes through the view's own target has other programs than one straight to the screen. What was never drawn
+		// cannot tell: a loaded street was made ready for the screen, and then again in its pictures (up to 2.9 s of standing still)
+		if (picture.into ? picture.into === 'buffer' : of?.outputColorSpace === THREE.ColorManagement.workingColorSpace) renderer.setRenderTarget((inView ??= createRenderTarget(1, 1)));
 		for (const { o, twins } of fresh) o.material = twins.length > 1 ? twins : twins[0];
 		done = compileAsync(renderer, { traverse: (/** @type {(o: any) => void} */ f) => fresh.forEach(({ o }) => f(o)), traverseVisible() {} }, camera, scene);
 	} finally {
@@ -596,14 +606,16 @@ function tickWet() {
 	}
 	pushDriven();
 	const [film, pool] = wetAt(rain, now);
-	WET[0] = film;
-	WET[1] = pool;
+	if (soft < 1) soft = isHeld() || filming() ? 1 : making.size ? soft : Math.min(1, soft + (t - softAt) / SOFT_MS);
+	softAt = t;
+	WET[0] = film * soft;
+	WET[1] = pool * soft;
 	WET[2] = (now / 1000) % 1000; // the patterns repeat over whole seconds of this
 	WET[3] = rain?.level ?? 0;
 	const scene = get(globalScene);
 	const tier = shadowTier(get(globalRenderer));
 	if (scene) tickRainFall(scene, tier, rain?.fall === false ? 0 : WET[3], brightness, filmMs(t), !!drawer);
-	if (scene) tickMirror(get(globalRenderer), scene, tier === 'pc' && !drawer && !!get(globalRenderer)?.isWebGLRenderer && WET[0] + WET[1] > 0);
+	if (scene) tickMirror(get(globalRenderer), scene, tier === 'pc' && !drawer && !!get(globalRenderer)?.isWebGLRenderer && film + pool > 0);
 	// an object a node has just taken hold of is wet now, not at the next scan
 	if (t < nextScan && (t - scannedAt < SCAN_FLOOR_MS || [...driven.keys()].every((k) => seen.has(k)))) return;
 	scannedAt = t;
@@ -619,7 +631,9 @@ function tickWet() {
 		clearMarks();
 		low = wantLow;
 	}
+	const fresh = !marked.size;
 	scan(t - last.all <= LINGER_MS && last.all > 0);
+	if (fresh && making.size && rain && now - rain.at > CAME_MS && !isHeld()) soft = 0;
 	if ((drawer || renderer.isWebGLRenderer) && !idle) shelter(renderer, rain.shelter);
 	else WET[7] = 0;
 }
@@ -641,6 +655,7 @@ export function stop() {
 	made = new WeakMap();
 	known = new WeakSet();
 	WET.fill(0);
+	soft = 1;
 	forgetMap();
 	last.all = 0;
 	nextScan = 0;

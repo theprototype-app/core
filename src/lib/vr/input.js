@@ -8,6 +8,7 @@ import { S } from './state.js';
 import { renderer, previousButtons, controllerIndexFor, handBoneSegments, handModelSegments, worldToContentPose, shouldSendHands, axesForSlot } from './core.js';
 export { controllerIndexFor, handBoneSegments, handModelSegments, worldToContentPose, shouldSendHands, axesForSlot }; // play-diet-195: they live in core.js
 import { grabs, endGrab, emptyAirSqueeze, gripHeld } from './grip.js';
+import { vrWindowAdjust } from './vrWindowPoses.js';
 import { endWorldSnap } from './worldSnap.js';
 import { triggerClaimed } from './hooks.js';
 
@@ -119,5 +120,7 @@ export function onInputSourcesChange() {
 	S.worldPan = null;
 	S.windowGrab = null;
 	S.windowGrabPending = null;
+	// the store too: a window still marked as held never follows its hand again
+	vrWindowAdjust.set(null);
 	vrGrabbedHand.set(null);
 }

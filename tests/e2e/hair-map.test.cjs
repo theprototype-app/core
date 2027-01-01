@@ -5,6 +5,7 @@
 //   4. who joins later sees them
 //   5. they are in a save, and there again after a real reload
 //   6. all colours off: the picture from before
+//   7. a head coloured in one layer has the program without the others; the first highlight brings that one, and is drawn
 //   APP_URL=https://theprototype.app:7208/ e2e-slot --dev $PWD 7208 -- node tests/e2e/hair-map.test.cjs
 const h = require('./helpers.cjs');
 
@@ -180,6 +181,29 @@ h.run(async () => {
 	}, id);
 	await h.eventually(() => mapOf(A.page), (m) => m === tips, '5. a save brings the same string back after a reload', 20000);
 	await h.eventually(() => seen(A.page), (x) => x.pink > 150, '5. and it is drawn', 60000);
+	}
+
+	// ---- 7 (before 6, which takes the colours away)
+	if (part(7)) {
+	await A.page.evaluate(() => {
+		let g;
+		window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+		window.__id = g.getObjectByName('test-head').uuid;
+	});
+	/** of the strands and of the skin under them: do they read colours, and the layers over the first one */
+	const reads = () => A.page.evaluate(() => {
+		let g, scene, hair;
+		window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+		window.__tp.test.v1.globalScene.subscribe((x) => (scene = x))();
+		scene.traverse((o) => o.name === 'hair-strands' && (hair = o));
+		return [hair?.material, [g.getObjectByName('test-head').material].flat()[0]].map((m) => ['HS_HAND', 'HS_LAYERS'].filter((d) => d in (m?.defines ?? {})).length).join(' ');
+	});
+	await h.eventually(reads, (x) => x === '1 1', '7. one layer: nothing of the others is in the programs', 30000);
+	h.check(await colour(A.page, [{ region: 'all', colour: BLUE, strength: 0.9, layer: 'lights' }]), '7. the first highlights go on');
+	await h.eventually(reads, (x) => x === '2 2', '7. the programs that read them come', 30000);
+	await h.eventually(() => seen(A.page), (x) => x.blue > 100, '7. and they are drawn', 30000);
+	await undo(A.page);
+	await h.eventually(() => seen(A.page), (x) => x.blue < 20 && x.pink > 150, '7. undo: the picture from before', 20000);
 	}
 
 	// ---- 6

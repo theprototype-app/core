@@ -1,0 +1,1 @@
+- **Fixed: the join card in VR: a yes needs a fresh press.** Approve counts only for a press that began after the card was ready.

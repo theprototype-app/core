@@ -1,0 +1,1 @@
+- **Improved:** On phones that draw the simplest fur, hairs now end thin and close to the color of the skin, so a fox or a wolf looks less spiky.

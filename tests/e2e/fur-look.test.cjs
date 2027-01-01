@@ -393,7 +393,9 @@ h.run(async () => {
 		if (level !== seen[seen.length - 1]) seen.push(level);
 	}
 	h.check(seen.length > 1, `10. premise: it was slow enough to be looked at (${seen.join(', ')})`);
-	h.check(seen[seen.length - 1] === start && seen.length <= 3, `10. 40 s later it is what it was, with one short look at less (${seen.join(', ')})`);
+	// it looks one level lower, and one more where that one was not far enough, then gives it back: start, lower, lower, start
+	const down = seen.slice(0, -1).map((l) => ['off', 'simple', 'low', 'light', 'mid', 'high'].indexOf(l));
+	h.check(seen[seen.length - 1] === start && seen.length <= 4 && down.every((n, i) => n >= 0 && (!i || n < down[i - 1])), `10. 40 s later it is what it was, with one short look at less (${seen.join(', ')})`);
 	h.check((await coats(C.page)).filter((c) => c.uuid === calm && c.strands > 100).length === 1, '10. and the coat is there');
 	h.check(errors.length === 0, `no shader error (${errors[0] ?? 'none'})`);
 	await h.finish(browser);

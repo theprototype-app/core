@@ -87,15 +87,20 @@ export function layersSeen(dots, pixels, most, had) {
 	const count = had <= top && had >= least && Math.abs(want - had) < 0.75 ? had : Math.round(want);
 	return { count, first: top / most / count, step: top / most / count };
 }
-/** WHERE EACH DEVICE STARTS. pc: mid, timed on a fast desktop card with one animal (1.2 to 1.6 ms a frame, 0.8 without fur)
- * and with eight (5.8, 3.4 without). A weaker one is not timed: furGovernor steps it down. */
-export const FUR_START = Object.freeze({ pc: 'mid', phone: 'low', phoneSimple: 'simple', quest: 'off' });
+/** WHERE EACH DEVICE STARTS. pc: mid, timed on a fast desktop card with one animal (1.2 to 1.6 ms a frame, 0.8 without fur) and with eight (5.8, 3.4 without).
+ * pcSmall: a known built-in graphics chip. On one (Radeon 890M, 1080p, one animal, its fur alone) light costs half of mid: 6.6 against 13.5 ms with a fox's face filling the picture, 5.0 against 11.3
+ * for a cat; the whole animal in view 2.5 against 5.3 and 1.7 against 3.7. Near the camera mid is the better picture (blind judges, films: 6.63 against 6.39). Any other weak one is stepped down by furGovernor. */
+export const FUR_START = Object.freeze({ pc: 'mid', pcSmall: 'light', phone: 'low', phoneSimple: 'simple', quest: 'off' });
 const ORDER = /** @type {const} */ (['off', 'simple', 'low', 'light', 'mid', 'high']);
+
+/** A computer's built-in chip, by the renderer's own name: a Steam Deck (Van Gogh), Intel HD, UHD, Iris and those without a number ("Intel(R) Graphics", "Arc(TM) Graphics"), AMD "Radeon Graphics", "Radeon Vega 8 Graphics", "Radeon 890M Graphics". Not an Intel Arc card
+ * (A770, B580), not a Radeon RX or Pro, not Apple: those, and a name nobody knows, are no small ones. @param {string} gpu */
+const builtIn = (gpu) => /van ?gogh|intel.*\b(u?hd graphics|iris)|intel *(\(r\))? *(arc *(\(tm\))? *)?graphics/i.test(gpu) || (/radeon *(\(tm\))? *(vega \d+ |\d{3}m )?graphics/i.test(gpu) && !/\b(rx|pro)\b/i.test(gpu));
 
 /** The level a device starts on. `gpu` = the renderer's own name; a phone nobody measured is a simple one.
  * @param {'pc' | 'phone' | 'quest'} tier @param {string} gpu @returns {keyof typeof FUR_LEVELS} */
 export function furStart(tier, gpu) {
-	if (tier !== 'phone') return /** @type {any} */ (FUR_START[tier]);
+	if (tier !== 'phone') return /** @type {any} */ (FUR_START[tier === 'pc' && builtIn(gpu) ? 'pcSmall' : tier]);
 	const adreno = /adreno[^0-9]*(\d{3})/i.exec(gpu);
 	const strong = (adreno && +adreno[1] >= 800) || /apple (gpu|a1[7-9]|m\d)/i.test(gpu);
 	return /** @type {any} */ (strong ? FUR_START.phone : FUR_START.phoneSimple);
@@ -121,7 +126,7 @@ const LOOK_MS = 2500;
 /** Drops a level when frames stay slow, then compares: without a real gain fur was not the cause (a screen that saves energy by 30 pictures a second, a
  * heavy scene) and the level is given back and kept. After a calm while it gives one back, once, and from none at all it tries the simplest, once: a coat that comes and goes is worse than a plain one.
  * @param {keyof typeof FUR_LEVELS} start @param {number} [slow] ms */
-export function furGovernor(start, slow = start === 'mid' || start === 'high' ? 24 : 30) {
+export function furGovernor(start, slow = start === 'light' || start === 'mid' || start === 'high' ? 24 : 30) {
 	let level = start;
 	let mean = 0;
 	let bad = 0;

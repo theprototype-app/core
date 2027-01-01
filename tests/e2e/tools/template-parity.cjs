@@ -609,11 +609,12 @@ async function shootScene(h, browser, scene, bytesOf, out, o, track = {}) {
 			/** @type {any} */ (window).__parityClock.seed(21);
 		});
 		await chrome(page, HIDE_CHROME + STILL);
+		if (cfg.wet) {
+			await at('wet');
+			await wetStands(page);
+		}
 		await at('edit');
-		await page.evaluate(
-			([n, dt]) => /** @type {any} */ (window).__parityClock.step(n, dt),
-			[Number(cfg.editFrames ?? EDIT_FRAMES), STEP_MS]
-		);
+		await stepFrames(page, Number(cfg.editFrames ?? EDIT_FRAMES), !!cfg.wet);
 		await takeShot(page, out, scene.name + '-edit', row);
 		if (!o.noPlay && cfg.play !== false) {
 			await at('play', 'play');
@@ -637,10 +638,7 @@ async function shootScene(h, browser, scene, bytesOf, out, o, track = {}) {
 				if (b) /** @type {HTMLElement} */ (b).click();
 				return b ? 'hud' : 'none';
 			});
-			await page.evaluate(
-				([n, dt]) => /** @type {any} */ (window).__parityClock.step(n, dt),
-				[Number(cfg.playFrames ?? PLAY_FRAMES) - 30, STEP_MS]
-			);
+			await stepFrames(page, Number(cfg.playFrames ?? PLAY_FRAMES) - 30, !!cfg.wet);
 			row.playing = await page.evaluate(() => {
 				let v;
 				/** @type {any} */ (window).__tp.test.v1.isLocked.subscribe(
@@ -697,6 +695,44 @@ function flatShare(png) {
 	for (let i = 0; i < data.length; i += 4)
 		if (median.every((m, ch) => Math.abs(data[i + ch] - m) <= FLAT_CHANNEL)) same++;
 	return same / (w * h);
+}
+// RAIN ("wet" of a scene in template-parity.json). The app looks for what the rain wets every 500 ms of the page clock, and
+// what it finds stays DRY until its wet programs are made, up to 4 s of REAL time (wetRuntime.js SCAN_MS, MAKING_MS). The 30
+// frames of an edit shot are exactly 500 ms: the look fell on the picture itself, and a dry street was 27 % of the frame.
+// So a wet scene first gets WET_ROUNDS times some frames and a real wait: always the same number, so its clock is the same
+// on every run.
+const WET_ROUNDS = 3;
+const WET_ROUND_FRAMES = 36;
+const WET_STILL_MS = 4500;
+/** @param {any} page */
+async function wetStands(page) {
+	for (let i = 0; i < WET_ROUNDS; i++) {
+		await page.evaluate(
+			([k, dt]) => /** @type {any} */ (window).__parityClock.step(k, dt),
+			[WET_ROUND_FRAMES, STEP_MS]
+		);
+		await page.waitForTimeout(WET_STILL_MS);
+	}
+}
+/** n frames; of a wet scene the last half of them (at most 30) only after the programs asked for before them are made
+ * @param {any} page @param {number} n @param {boolean} wet */
+async function stepFrames(page, n, wet) {
+	const step = (/** @type {number} */ k) =>
+		page.evaluate(
+			([k, dt]) => /** @type {any} */ (window).__parityClock.step(k, dt),
+			[k, STEP_MS]
+		);
+	if (!wet) return void (await step(n));
+	const last = Math.min(30, Math.floor(n / 2));
+	await step(n - last);
+	await page.waitForTimeout(WET_STILL_MS);
+	await step(last);
+	const now = await page.evaluate(() => {
+		const w = /** @type {any} */ (window).__tp.test.v1.wetRuntime?.wetDebug?.();
+		return { materials: w?.materials ?? 0, mirror: !!w?.mirror?.on };
+	});
+	if (!now.materials || !now.mirror)
+		throw new Error(`the scene is not wet in its picture (${JSON.stringify(now)})`);
 }
 /** why this picture is refused, or null @param {string} name @param {Buffer} png */
 function refusedFlat(name, png) {

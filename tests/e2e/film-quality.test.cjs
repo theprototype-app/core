@@ -37,12 +37,19 @@ h.run(async () => {
 			const view = await S.cinematicState.cinematicView();
 			const rows = [];
 			const proto = CanvasRenderingContext2D.prototype;
-			const was = proto.drawImage;
-			proto.drawImage = function (...a) {
-				const d = S.videoExport.exportDebug();
-				if (d && d.phase === 'rendering' && this.canvas.width === d.size.w && this.canvas.height === d.size.h && rows.length === d.frame) rows.push([view.cinematicDebug().quality, read(S.qualityGovernor.qualityState).level]);
-				return was.apply(this, a);
-			};
+			// a picture is copied with drawImage, or read on the gpu and written with putImageData (offlineRender.js: installed
+			// Chrome copies the Cinematic view's canvas as one flat colour): each is counted once, whichever way it came
+			const was = { drawImage: proto.drawImage, putImageData: proto.putImageData };
+			const ways = { drawImage: 0, putImageData: 0 };
+			for (const way of Object.keys(was))
+				proto[way] = function (...a) {
+					const d = S.videoExport.exportDebug();
+					if (d && d.phase === 'rendering' && this.canvas.width === d.size.w && this.canvas.height === d.size.h && rows.length === d.frame) {
+						ways[way]++;
+						rows.push([view.cinematicDebug().quality, read(S.qualityGovernor.qualityState).level]);
+					}
+					return was[way].apply(this, a);
+				};
 			const t0 = performance.now();
 			window.__hold = 45;
 			await S.videoExport.startExport({ mode: 'timeline', sequence: window.__seq, format: 'webp', resolution: 'square480', fps: 24, duration: 3, sound: false });
@@ -55,11 +62,11 @@ h.run(async () => {
 				look();
 			});
 			window.__hold = 0;
-			proto.drawImage = was;
+			Object.assign(proto, was);
 			const runs = (k) => rows.map((r) => r[k]).reduce((l, v) => (l.at(-1)?.[0] === v ? l.at(-1)[1]++ : l.push([v, 1]), l), []);
-			return { status, seconds: (performance.now() - t0) / 1000, pictures: rows.length, quality: runs(0), level: runs(1) };
+			return { status, seconds: (performance.now() - t0) / 1000, pictures: rows.length, ways, quality: runs(0), level: runs(1) };
 		});
-	const say = (f) => `${f.status}, ${f.pictures} pictures in ${f.seconds.toFixed(0)} s: ${JSON.stringify(f.quality)}`;
+	const say = (f) => `${f.status}, ${f.pictures} pictures in ${f.seconds.toFixed(0)} s, ${f.ways.drawImage} copied + ${f.ways.putImageData} read on the gpu: ${JSON.stringify(f.quality)}`;
 
 	// ---- 1
 	await page.evaluate(async () => {

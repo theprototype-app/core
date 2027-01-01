@@ -1858,7 +1858,8 @@
 				// 31 R1: the ray's sector first, else the one a thumbstick holds highlighted
 				const action = vrm.raycastMenu(xrControllers.indexOf(controller)) ?? vrm.radialStickSelection();
 				if (action) {
-					vrm.executeVRMenuAction(action);
+					// a sector needs a fresh press: not one that was down while the ring changed under it
+					if (vrm.ringPressFresh(xrControllers.indexOf(controller))) vrm.executeVRMenuAction(action);
 					return;
 				}
 			}
@@ -1980,6 +1981,7 @@
 			if (arTableActive()) return; // 50 R1
 			const vrm = $vrControlsModule; if (!vrm) return; // play-diet-195: not loaded = no VR session yet
 			const idx = xrControllers.indexOf(event.target);
+			vrm.noteRingPress(idx, true);
 			// K1: a module hook (sleeve ghost pick) may consume the press
 			if (vrModuleTriggerStart(idx)) return;
 			vrm.vrVertexGrabStart(idx); // 182: hold to move a vertex (no-op unless vertex mode)
@@ -1990,6 +1992,7 @@
 			$vrControlsModule?.notePressEnd(xrControllers.indexOf(event?.target));
 			if (arTableActive()) return; // 50 R1
 			const vrm = $vrControlsModule; if (!vrm) return; // play-diet-195: not loaded = no VR session yet
+			vrm.noteRingPress(xrControllers.indexOf(event?.target), false);
 			// K1: a held sleeve preview places on release
 			if (vrModuleTriggerEnd(xrControllers.indexOf(event?.target))) return;
 			vrm.vrVertexGrabEnd();

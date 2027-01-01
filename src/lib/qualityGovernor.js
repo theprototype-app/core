@@ -27,6 +27,7 @@ import { xrThresholds, XR_START_LEVEL, XR_FRAMEBUFFER_SCALE, PHONE_START_LEVEL, 
 import { globalRenderer } from '../stores/sceneStore';
 import { lodBias } from './lod';
 import { lodBiasFor } from './lodCore';
+import { closeHair } from './hair/closeHair.js';
 import { shadowClaims, shadowsKeptInXR } from './shadowClaims';
 
 // 26-D (roadmap 26 section 4, Stage 1) — ADAPTIVE QUALITY: THE WIRING.
@@ -250,8 +251,13 @@ export function decideNow(t = now()) {
 	// "Restore full quality" snoozes CLIMBING for a minute; it never blocks a walk back down
 	const snoozed = Date.now() < snoozedUntil;
 	const d = enabled
-		? governor.decide(t, { profile: ctx.profile, heavy: ctx.heavy && !snoozed, pinned, calls: /** @type {any} */ (ctx).calls, contact: contactLive, snoozed, empty: sceneEmpty(ctx.metrics) })
+		? governor.decide(t, { profile: ctx.profile, heavy: ctx.heavy && !snoozed, pinned, calls: /** @type {any} */ (ctx).calls, contact: contactLive, snoozed, empty: sceneEmpty(ctx.metrics), hair: phone && !xr.active ? closeHair.state(t) : '' })
 		: { level: governor.level(), moved: null, reason: 'off', p95: null };
+	// near hair stays fine while the picture can give way to it (hair/closeHair.js)
+	if (phone && !xr.active) {
+		if (d.moved && /** @type {any} */ (d).step === 'hair') closeHair.lowered(t);
+		else closeHair.canLower(t, enabled && !snoozed && governor.canLowerForHair());
+	}
 	if (d.moved) publish(d.level, d.reason);
 	// 1.92.1 (2): a lock let go without a move (an emptied scene) is no longer a hold
 	else if (get(qualityState).held && governor.flapLock() < governor.level()) qualityState.update((s) => ({ ...s, held: false }));

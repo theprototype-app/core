@@ -16,6 +16,7 @@ import { strandFragment, strandVertex, phoneFragment, phoneVertex } from './hair
 import { NO_MAP, waysOf } from './hairMapShader.js';
 import { compileAsync } from '../render/compile.js';
 import { registerFrameObserver } from '../sceneBudget.js';
+import { closeHair } from './closeHair.js';
 import { growWetCurls } from './wetCurls.js';
 import { inWater } from './wetColour.js';
 import { curlNow, restSprings, springsOf, springy as springOf, stepSprings, stretch } from './hairSpring.js';
@@ -121,8 +122,8 @@ const NEAR_MOST = { curls: 230, long: 60, other: 240 };
 const NEAR_SPARE = 0.55;
 /** the one head a phone draws fine @type {object | null} */
 let fineHead = null;
-/** Is this the head to draw fine? The biggest in the picture, and another only once it is clearly bigger. @param {object} me @param {number} time ms @param {number} pixels @param {number} share its height in pixels @param {number} fills and of the picture's */
-const mayBeFine = (me, time, pixels, share, fills) => {
+/** Is this the head to draw fine? The biggest in the picture, and another only once it is clearly bigger. @param {object} me @param {number} time ms @param {number} pixels @param {number} share its height in pixels @param {boolean} costly long hair or curls: the picture gives way to them (closeHair.js) */
+const mayBeFine = (me, time, pixels, share, costly) => {
 	if (ALWAYS_FINE === '0') return false;
 	if (!heardFrames) heardFrames = !!registerFrameObserver((ms) => TIMES.frame(ms, performance.now()));
 	const holds = fineHead ? drawnHeads.get(fineHead) : undefined;
@@ -130,7 +131,7 @@ const mayBeFine = (me, time, pixels, share, fills) => {
 	if (fineHead !== me) return false;
 	if (ALWAYS_FINE === '1') return true;
 	const now = performance.now();
-	if (now - askedAt > 250) [askedAt, fineNow] = [now, TIMES.decide(now, pixels, fills > 0.6)];
+	if (now - askedAt > 250) [askedAt, fineNow] = [now, TIMES.decide(now, pixels, costly ? closeHair.picture(now) : undefined)];
 	return fineNow;
 };
 /** @param {object} me @param {number} time ms */
@@ -2245,8 +2246,13 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			}
 			drawn = inList(sentAt(keep * u.hsFine.value.x, N, napes));
 			const big = (u.hsTall.value * u.hsView.value.x) / v3.distanceTo(around.center);
-			// (soaked waves and curls stay as they are: a lock is a few wide hairs with strands on them, narrow ones were a net with skin between)
-			if (parted) fineTo = !renderer.isWebGPURenderer && !target && !(wideWet && u.hsWet.value > 0) && mayBeFine(u, last, renderer.getPixelRatio?.() ?? 1, big, big / tall) ? 1 : target ? fineTo : 0;
+			// the view itself, on its way through the scene's effects or the outline of what is selected: nothing gets fine there, but what is fine is still watched
+			if (parted && renderer.isWebGPURenderer) fineTo = 0;
+			else if (parted && (!target || (renderer.getDrawingBufferSize?.(px).x === target.width && px.y === target.height))) {
+				// (soaked waves and curls stay as they are: a lock is a few wide hairs with strands on them, narrow ones were a net with skin between)
+				fineTo = (!target || fineTo) && !(wideWet && u.hsWet.value > 0) && mayBeFine(u, last, renderer.getPixelRatio?.() ?? 1, big, cost.spare > 0) ? 1 : 0;
+				if (cost.spare > 0 && (!fineHead || fineHead === u)) closeHair.seen(performance.now(), big / tall, fineTo === 1);
+			}
 			drawnHeads.set(u, { share: big, at: last });
 			// strands about a pixel wide are dots and stairs without samples (render/view.js samplesNow)
 			if (tier === 'pc' && !renderer.isWebGPURenderer) finePicture.headAt = performance.now(); // at any size: a limit (90 px, and 30 / 20 px too) showed as a step in sharpness when the camera moved away

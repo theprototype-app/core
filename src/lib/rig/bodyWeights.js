@@ -239,7 +239,6 @@ export function bodyWeights(parts, bones, opts = {}) {
 		}
 		if (part[k]) { const f = part[k] / whole1; for (const v of body) for (let j = 0, a = v * B; j < B; j++) cur[a + j] += now[a + j] * f; }
 	}
-	earHold({ Q, cur, B, bones, points: body, near: nb, tall: tris.tall });
 	const stiff = headStiff({ Q, cur, B, bones, points: body, lip });
 	// beside a leg the trunk keeps two bones, or five of about the same weight meet at the groin and four slots cannot hold them.
 	// Which two: the place on the spine (hips 0, spine 1, chest 2 ...) that the weights point to, shared by the bones on either side of it
@@ -305,6 +304,8 @@ export function bodyWeights(parts, bones, opts = {}) {
 	const poses = testBends(bones, bones.map((b) => bones.findIndex((c) => c.name === b.parent)), opts.ladders ?? [], opts.halves ?? []);
 	const mend = (/** @type {number[]} */ points, /** @type {{tall: number[], foot: number[]}} */ t) => { const own = holds(); return mendBends({ Q, cur, B, points, near: nb, tris: t, poses, held: (v) => { rungs(v); return row; }, keep: keeper(own), own }); };
 	mend(body.filter((v) => !stiff[v]), tris);
+	// after the mending, so that it only moves hold between ear and head and the rest of the body stays as it was
+	earHold({ Q, cur, B, bones, points: body, near: nb, tall: tris.tall });
 	/** pieces that bend along with the skin under them */
 	const rides = /** @type {number[]} */ ([]);
 	// the holes in the skin: every closed run of open edges, the lips of a cut mouth left out

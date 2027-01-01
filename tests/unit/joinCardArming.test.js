@@ -251,6 +251,20 @@ describe('the VR card: a yes needs a fresh press', () => {
 		expect(answer(0, 'join:cccccc')).toBe(true);
 		expect(answer(1, 'join:cccccc')).toBe(false);
 	});
+	test('a controller that answers with no known press start does not count; a fresh press does', () => {
+		cardArm.noteShown('join:cccccc');
+		now += askArm.ASK_ARM_MS * 2;
+		// its trigger went down before anything could note it (the VR controls were still loading)
+		expect(answer(0, 'join:cccccc')).toBe(false);
+		cardArm.answeringPress(0);
+		expect(cardArm.pressArmed(askArm.armCard({ peerId: 'ffffff' }))).toBe(false);
+		cardArm.answeringPress(null);
+		cardArm.notePressEnd(0);
+		cardArm.notePressStart(0);
+		expect(answer(0, 'join:cccccc')).toBe(true);
+		// nobody's controller answering (a stick press, a direct call) still means now
+		expect(cardArm.shownArmed('join:cccccc')).toBe(true);
+	});
 	test('one press never answers two asks', () => {
 		cardArm.noteShown('join:cccccc');
 		now += askArm.ASK_ARM_MS;

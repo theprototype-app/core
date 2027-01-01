@@ -26,10 +26,11 @@ export function notePressEnd(slot) {
 export function answeringPress(slot) {
 	answering = slot;
 }
-/** when the press that answers now began; an answer with no open press began now */
+/** when the press that answers now began. No controller answering (a stick press, a key, a direct call): now.
+ * A controller whose press start is not known (it went down before the VR controls had loaded) never counts. */
 function pressBeganAt() {
-	const began = answering === null ? undefined : pressBegan.get(answering);
-	return began ?? performance.now();
+	if (answering === null) return performance.now();
+	return pressBegan.get(answering) ?? -Infinity;
 }
 /** is this the ask the panel shows, and did the answering press begin after its wait? @param {string} key */
 export function shownArmed(key) {

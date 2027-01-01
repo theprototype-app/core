@@ -1827,7 +1827,7 @@
 		initVRControls(renderer);
 		const tempMatrix = new THREE.Matrix4();
 		const xrControllers = [renderer.xr.getController(0), renderer.xr.getController(1)];
-		// the join card in VR: a yes needs a fresh press (askArm.js knows which controller answers and when its press began)
+		// the join card in VR: a yes needs a fresh press (vr/cardArm.js knows which controller answers and when its press began)
 		const onXRSelect = (event: any) => {
 			const arm = $vrControlsModule; // vr/cardArm.js, through the VR controls (not loaded = no VR panel to answer)
 			arm?.answeringPress(xrControllers.indexOf(event.target));

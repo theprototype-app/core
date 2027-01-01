@@ -1,1 +1,1 @@
-- **Another haircut no longer stops the picture on a phone**: the hair on the head stays and keeps moving until everything the new cut needs is ready.
+- **No wrong hair colours after a haircut**: the hair on the head stays and keeps moving until everything the new cut needs is ready, then the new cut shows with its right colours.

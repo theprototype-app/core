@@ -10,8 +10,9 @@ describe('hair and fur records', () => {
 	it('import nothing', () => {
 		expect(importsOf('fur/furCore.js')).toEqual([]);
 		expect(importsOf('hair/hairCore.js')).toEqual([]);
+		expect(importsOf('hair/hairAsked.js')).toEqual([]);
 	});
 	it('are written without the drawing', () => {
-		for (const f of ['fur/furActions.js', 'hair/hairActions.js']) expect(importsOf(f).filter((i) => !/^\.\/(fur|hair)Core\.js$|waterActions\.js$/.test(i))).toEqual([]);
+		for (const f of ['fur/furActions.js', 'hair/hairActions.js']) expect(importsOf(f).filter((i) => !/^\.\/(fur|hair)Core\.js$|^\.\/hairAsked\.js$|waterActions\.js$/.test(i))).toEqual([]);
 	});
 });

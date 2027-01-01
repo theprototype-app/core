@@ -5,6 +5,7 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import { compileAsync } from '../render/compile.js';
 import { fine } from '../render/view.js';
+import { waitNote } from '../render/lightNote.js';
 import { filming } from '../filmClock.js';
 import * as THREE from 'three';
 import { get, writable } from 'svelte/store';
@@ -21,6 +22,7 @@ import { drawNape, napePicture } from './hairNape.js';
 import { LONGEST, growHair, another, strandKey, headFrame, HEADS, paleness, wetnessOf } from './hairStrands.js';
 import { curledAt, cutOf, POINTS } from './strandsCore.js';
 import { strandsLine } from './hairCore.js';
+import { hairAsked, hairAnswered } from './hairAsked.js';
 import { reportError } from '../errorReports.js';
 
 const ID = 'hair';
@@ -218,6 +220,7 @@ export function scanHair(root) {
 			if (coat && shade < 0.5) e.u.hrCap.value.w = shade;
 			next.set(o, e);
 			if (hair.length > 0 && !hangs(o)) long.push([o, hair, holder]);
+			else plain.add(o);
 		}
 		for (const c of o.children) walk(c, hair, holder, coat, bare);
 	};
@@ -405,6 +408,38 @@ const covered = (e) => !!e?.grown && (e.grown.stands() || !!e.old);
 const tapped = (a, b) => another(a, b) && Object.keys(b).filter((k) => typeof b[k] === 'number' && a[k] !== b[k]).length > 1;
 /** the record of the hair that is on the head now, while that of another cut is still to be drawn @param {any} e @param {any} hair */
 const drawnAs = (e, hair) => (!e?.grown || !(hair.length > 0) ? null : e.old ? e.before : e.grown.stands() && another(e.hair, hair) ? e.hair : null);
+/** "Preparing hair" on the screen, for a mesh whose new cut was picked: growing holds the thread and its programs can take seconds, so the line is
+ * drawn BEFORE that begins. `drawn`: it was in a picture @type {Map<any, { drawn: boolean, since: number, off: () => void }>} */
+const signs = new Map();
+/** meshes that were drawn with a hair look and no strands: their first strands are a change that someone made, not a scene that comes @type {WeakSet<any>} */
+const plain = new WeakSet();
+/** the line stands at least this long (ms), or it is a flash */
+const SIGN_MS = 300;
+/** Is the line for this mesh in a picture? Puts it there and looks at the tree again once it is. @param {any} mesh */
+function signDrawn(mesh) {
+	const on = signs.get(mesh);
+	if (on) return on.drawn;
+	if (typeof document === 'undefined' || playing() || filming()) return true; // no line there
+	const sign = { drawn: false, since: performance.now(), off: waitNote('hair', 0) };
+	signs.set(mesh, sign);
+	const go = () => {
+		if (sign.drawn) return;
+		sign.drawn = true;
+		arraysChanged();
+	};
+	requestAnimationFrame(() => setTimeout(go));
+	setTimeout(go, 100); // (no pictures: a hidden tab, a headset)
+	return false;
+}
+/** the new hair is on the head, or none comes any more @param {any} mesh */
+function signOff(mesh) {
+	const on = signs.get(mesh);
+	if (!on) return;
+	signs.delete(mesh);
+	const left = SIGN_MS - (performance.now() - on.since);
+	if (left > 0) setTimeout(on.off, left);
+	else on.off();
+}
 /** @param {any} e */
 const takeOff = (e) => {
 	e.old?.dispose();
@@ -417,6 +452,7 @@ const AGAIN_MS = 2000;
 const stopped = new WeakSet();
 /** @param {any} mesh @param {any} entry @param {any} error */
 function strandsStopped(mesh, entry, error) {
+	signOff(mesh); // nothing is being prepared now
 	if (stopped.has(mesh)) return;
 	stopped.add(mesh);
 	reportError({ kind: 'error', message: 'long hair stopped: ' + (error?.message ?? error), stack: error?.stack, name: error?.name });
@@ -447,6 +483,7 @@ function grow(long, tier) {
 			if (e.u) drawNape(e.u.hrNapeMap.value, null, e.u);
 			heads.delete(mesh);
 		}
+	for (const mesh of signs.keys()) if (!wanted.has(mesh)) signOff(mesh);
 	let grew = false;
 	if (eager) long = [...long].sort((a, b) => +(cutOf(a[1]) === 'crop') - +(cutOf(b[1]) === 'crop'));
 	for (const [mesh, hair, holder] of scene ? long : []) {
@@ -460,6 +497,7 @@ function grow(long, tier) {
 			if (!cut) e.grown?.write((e.hair = hair));
 			if (e.key === key) {
 				e.next = '';
+				if (!e.old) signOff(mesh); // back to the cut it has
 				continue;
 			}
 			const now = performance.now();
@@ -480,6 +518,10 @@ function grow(long, tier) {
 			lookAgain(ready - start + 5);
 			continue;
 		}
+		const picked = !eager && (e && !other ? tapped(e.hair, hair) : plain.has(mesh) || hairAsked(holder.uuid));
+		if (picked && !signDrawn(mesh)) continue;
+		hairAnswered(holder.uuid);
+		plain.delete(mesh);
 		grew = true;
 		// what is on the head stays until the new hair can be drawn
 		let old = e ? (e.old ?? (!e.again && e.grown?.stands() ? e.grown : null)) : null;
@@ -503,6 +545,7 @@ function grow(long, tier) {
 		heads.set(mesh, entry);
 		grown?.onStop((e) => strandsStopped(mesh, entry, e));
 		const swap = () => {
+			signOff(mesh);
 			if (entry.old) {
 				// the head under it goes with it
 				entry.old.dispose();

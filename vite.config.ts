@@ -493,11 +493,12 @@ export default defineConfig({
 						// what the Cinematic view is doing, a small store the fur reads and so do photo mode, the shadow levels, the preview and
 						// more: a file of its own (as before the fur read it), or each of them fetches all of scene-effects to reach it.
 						{ name: 'cinematic-store', priority: 52, test: /[\\/]src[\\/]lib[\\/]cinematic[\\/]cinematicStore\.js$/ },
+						// build-files-room (files: group, never add): small lazy modules of one feature ride one file (scripts/lazy-bits.cjs has the rules).
+						// Before scene-effects: with the same priority the first group takes a module both could have (render/lightNote).
+						...createRequire(import.meta.url)('./scripts/lazy-bits.cjs').lazyBitsGroups(),
 						{ name: 'scene-effects', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](fogShader|storm[\\/](stormRuntime|thunder)|weather[\\/](wetRuntime|wetMirror|wetShader|wetSources|rainFall)|hair[\\/](hairRuntime|hairStrands|hairShader|strandsCore)|fur[\\/](furRuntime|furShader|coatCore)|relief[\\/](reliefRuntime|reliefShader))\.js$/ },
 						// boot-diet (files: group, never add): 20 tiny editor-only modules of 0.3-3 KB, one lazy file (scripts/editor-bits.cjs has the rules)
 						{ name: 'editor-bits', priority: 50, includeDependenciesRecursively: true, test: createRequire(import.meta.url)('./scripts/editor-bits.cjs').EDITOR_BITS_TEST },
-						// build-files-room (files: group, never add): small lazy modules of one feature ride one file (scripts/lazy-bits.cjs has the rules)
-						...createRequire(import.meta.url)('./scripts/lazy-bits.cjs').lazyBitsGroups(),
 						{ name: 'sandbox-engine', priority: 50, includeDependenciesRecursively: true, test: /([\\/]node_modules[\\/]quickjs-emscripten-core[\\/]|[\\/]src[\\/]lib[\\/]sandbox[\\/]guest(Sources|Math|Rig)\.js$)/ }
 					]
 				}

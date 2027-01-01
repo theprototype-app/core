@@ -46,7 +46,7 @@
 			icon: 'pause',
 			sticky: true,
 			noClose: true,
-			text: `Physics stopped: ${hold.reason === 'error' ? 'a physics step failed' : 'the simulation was too slow for this device'}. You are held in place, so no wall lets you through.`,
+			text: `Physics stopped: ${hold.reason === 'error' ? 'a physics step failed' : 'the simulation was too slow for this device'}. You are held in place, so no wall lets you through.${$isVRMode ? ' Switch to Edit to move.' : ''}`,
 			actions: [{ label: 'Resume', key: 'KeyP', keepOpen: true, action: () => import('$lib/physics').then((m) => m.toggleSimulation()) }]
 		});
 	});

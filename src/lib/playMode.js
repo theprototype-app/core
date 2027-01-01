@@ -269,13 +269,10 @@ function clearXRWatchdog() {
 /** a session really started — Scene calls this from the renderer's own event */
 export function noteXRSessionStarted() {
 	clearXRWatchdog();
-	// 50 R1: an AR table is placed BEFORE anything plays — its own Play button runs sim-on-play
-	if (arTableActive()) return;
-	// the VR half of sim-on-play: only a session that REALLY started counts
-	maybeSimOnPlay();
+	// its sim-on-play: vr/modes.js onVRSessionStart, when the scene is in
 }
 
-/** 50 R1: sim-on-play for a press that is not the play button's (the AR table's Play) */
+/** sim-on-play for a headset session (vr/modes.js) and for the AR table's own Play (50 R1) */
 export function simOnPlay() {
 	maybeSimOnPlay();
 }
@@ -296,7 +293,7 @@ let walkNoticeShown = false;
 // and a menu screen cannot say "press P". The flag shipped in B1 and was written by
 // the Inspector but honoured NOWHERE until now. This module is where every play entry
 // already converges (the FAB, a keyboard shortcut, touch, and — via
-// noteXRSessionStarted — a REAL immersive session; the optimistic isVRMode flip is
+// vr/modes.js — a REAL immersive session; the optimistic isVRMode flip is
 // deliberately not enough, since a denied permission would leave a sim running).
 // START only, never stop: leaving play must not end the round for every peer still
 // in it, and stopSimulation's transient-object sweep stays an explicit act.
@@ -456,13 +453,13 @@ let sceneWait = null;
 
 /** the host was asked for its objects and has not begun to send them */
 const hostNotAnswered = () => snapshotAskedOf(get(sessionHost) ?? '');
-/** We joined somebody and their objects are asked for or on their way in. */
-const sceneStillComing = () => get(loading).length > 0 || hostNotAnswered();
+/** We joined somebody and their objects are asked for or on their way in. @param {number} [waited] ms so far */
+export const sceneStillComing = (waited = 0) => get(loading).length > 0 || (waited < HOST_ANSWER_WAIT && hostNotAnswered());
 
 /**
  * A guest's Play in the first moments of a join started the round on half a scene: On Play start fired and Spawn dealt
  * before their objects were here, so the round never ran. The press is kept and played once the scene is in. (Not the
- * XR press: a headset session is granted only inside its gesture.) A batch that stops coming closes itself.
+ * XR press: vr/modes.js.) A batch that stops coming closes itself.
  * The way out of a scene that never finishes: a second press starts with what is here. Leaving the session (or losing
  * its host) drops the press.
  * @param {{flat?: boolean, asIs?: boolean}} opts
@@ -482,7 +479,7 @@ function playWhenHere(opts) {
 	showToast('The scene is still arriving. Play starts when it is here. Press Play again to start now.');
 	const timer = setInterval(() => {
 		if (get(isLocked) !== null || (host && !get(sessionHost))) return endWait();
-		if (get(loading).length > 0 || (hostNotAnswered() && Date.now() - at < HOST_ANSWER_WAIT)) return;
+		if (sceneStillComing(Date.now() - at)) return;
 		endWait();
 		startPlay(opts);
 	}, 100);
@@ -621,7 +618,7 @@ if (typeof window !== 'undefined') {
 		// consume of a marker nobody pushed: a no-op by the flag.
 		if (v === true) {
 			pushPlayMarker();
-			// desktop/touch half of sim-on-play (the VR half is noteXRSessionStarted)
+			// desktop/touch half of sim-on-play (the VR half is vr/modes.js)
 			maybeSimOnPlay();
 		} else consumePlayMarker();
 

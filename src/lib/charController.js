@@ -1,7 +1,7 @@
 import { writable, get } from 'svelte/store';
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { globalScene, globalCamera, isLocked } from '../stores/sceneStore';
+import { globalScene, globalCamera, isLocked, isVRMode, editorMode } from '../stores/sceneStore';
 import { sceneGravity, scenePhysicsGround, scenePhysicsState_ } from './scenePhysics';
 import { dungeonData, slideMove } from './dungeonPlay';
 import { kitPlayRules } from './kit/runtime.js'; // 34 R2: kit.rules' jump height
@@ -125,19 +125,24 @@ const WORLD_COMING_MS = 30000;
  * @type {import('svelte/store').Writable<{reason: string, at: number} | null>}
  */
 export const worldHold = writable(null);
+/** this person plays: Play on a screen, or Interact in a headset (which never sets isLocked) */
+const playsNow = () => get(isLocked) === true || (get(isVRMode) === true && get(editorMode) === 'interact');
+const freeWhenLeft = () => {
+	if (get(worldHold) && !playsNow()) worldHold.set(null);
+};
+isVRMode.subscribe(freeWhenLeft);
+editorMode.subscribe(freeWhenLeft);
 isLocked.subscribe((v) => {
 	if (v === true) {
 		worldPlan = 'unknown';
 		worldPlanAt = Date.now();
-	} else if (get(worldHold)) {
-		worldHold.set(null); // leaving Play frees a held player
-	}
+	} else freeWhenLeft(); // leaving Play frees a held player
 });
 
 /** Hold the player for a world the app stopped by itself. Only while Play runs. @param {string} reason
  * @returns {boolean} whether a hold began */
 export function holdWalker(reason) {
-	if (get(isLocked) !== true) return false;
+	if (!playsNow()) return false;
 	worldHold.set({ reason: String(reason || 'stopped'), at: Date.now() });
 	vy = 0;
 	carryX = 0;

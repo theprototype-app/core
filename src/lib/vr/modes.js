@@ -23,6 +23,8 @@ import { meshFloorBelow } from '../playHereCore';
 import { setPlayFloorProbe } from '../charController';
 import { ensureBoundsTrees } from '../bvhPicking';
 import { locomotionPolicy } from '../locomotionPolicy';
+import { sceneStillComing, simOnPlay } from '../playMode';
+import { showHeadsetToast } from './agentComfort.js';
 
 // ---- 30b P4: ENTER INTERACT, SWITCH IN VR, SPAWN ------------------------------------------
 // Contract C1: pressing Play in VR on a GAME enters Interact; the left Y button toggles
@@ -47,6 +49,31 @@ export function modeHand() {
 /** Scene's onsessionstart (after the base space is live). */
 export function onVRSessionStart() {
 	noteXRBaseSpace();
+	// A session cannot wait for the scene (it is granted only inside its press), so what Play DECIDES waits: is this a
+	// game, where is its spawn, does it want physics. Asked of half a scene (a guest who came in early) each answered no
+	// and was never asked again. A mode the person picked meanwhile stays.
+	const session = renderer?.xr?.getSession?.();
+	const was = get(editorMode);
+	const begin = () => {
+		simOnPlay();
+		if (get(editorMode) === was) beginVRPlay();
+	};
+	updateModeLabel();
+	if (!sceneStillComing()) return begin();
+	const at = Date.now();
+	let said = false;
+	const timer = setInterval(() => {
+		const on = !!session && renderer?.xr?.getSession?.() === session;
+		if (on && sceneStillComing(Date.now() - at)) {
+			if (!said && Date.now() - at > 300) showHeadsetToast('The scene is still arriving. A game starts when it is here.', 4000), (said = true);
+			return;
+		}
+		clearInterval(timer);
+		if (on) begin();
+	}, 100);
+}
+
+function beginVRPlay() {
 	// a game is played, not edited: Play in VR lands in Interact (the stores follow below)
 	if (sceneIsGame() && get(editorMode) !== 'interact') setEditorMode('interact');
 	else if (get(editorMode) === 'interact') enterInteractVR();

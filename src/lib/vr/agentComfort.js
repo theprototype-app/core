@@ -10,6 +10,7 @@ import { globalRenderer, globalScene, objectsGroup } from '../../stores/sceneSto
 import { agentLog } from '$lib/agentLog.js';
 import { registerParkHook } from '$lib/parkHooks.js';
 import { registerVRFrameHook } from './hooks.js';
+import { startAwayPause, stopAwayPause } from './awayPause.js';
 
 export const FADE_MS = 450;
 export const TOAST_MS = 3500;
@@ -187,6 +188,7 @@ let stops = [];
 /** Start for one XR session (Scene's sessionstart): agent lines become toasts. */
 export function startAgentComfort() {
 	stopAgentComfort();
+	startAwayPause();
 	const seen = new Set((get(agentLog) ?? []).map((e) => e.id));
 	stops.push(
 		agentLog.subscribe((log) => {
@@ -205,5 +207,6 @@ export function startAgentComfort() {
 export function stopAgentComfort() {
 	for (const s of stops) s();
 	stops = [];
+	stopAwayPause();
 	dropToast();
 }

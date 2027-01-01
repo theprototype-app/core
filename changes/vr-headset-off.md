@@ -1,0 +1,1 @@
+- **Headset off, or its system menu open: nothing happens behind your back.** Opening the menu while you aim a teleport no longer jumps you. When nobody else is in the session, a running simulation waits and goes on when you return.

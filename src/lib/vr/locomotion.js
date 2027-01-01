@@ -374,6 +374,13 @@ export function updateTeleport(session) {
 			hideArc();
 			return;
 		}
+	} else if (!sourceOf('teleport', session)) {
+		// the controller is gone (system menu, headset off, out of battery): that is not letting go of the stick
+		S.teleportEngaged = false;
+		S.teleportReady = false;
+		lastArc = null;
+		hideArc();
+		return;
 	} else if (one ? !held : y > -0.4) {
 		// released -> blink if we had a VALID landing (31 K1: an invalid, red one does nothing)
 		S.teleportEngaged = false;

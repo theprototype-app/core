@@ -269,7 +269,7 @@ export const MAX_SEARCH = 8;
 
 /** LIB-05: what every answer that names a library node says about it */
 export const LIBRARY_RULE =
-	'Library first: a node that works a value out of other values (math, compare, pick, map a range, a random number) is in the library; search for it and place it by its type. Write your own node({...}) only when no result fits.';
+	'Library first: math, compare, pick, map a range, a random number are in it too; search, place by type. Write your own node({...}) only when no result fits.';
 
 /** LIB-05: the library type that stands for a built-in type (`math` -> `std/math`), when this app ships it
  * @param {NodeTypeSource} src @param {any[]} library @returns {(type: string) => string | null} */
@@ -383,6 +383,6 @@ export function describeNodeTypes(args, src) {
 		rule: RECIPE_RULE,
 		// LIB-05: the standard library beside the built-in types, and the rule that goes with it
 		...(library.length ? { library: library.map((m) => m.type), library_rule: LIBRARY_RULE } : {}),
-		next: 'pass search:"<words>" to find a node (library nodes lead), group:"<name>" for one-line docs, types:[…] (up to ' + MAX_TYPES + ') for inputs, outputs and params. Worked builds: what_can_you_do {recipe: ""}'
+		next: 'pass search:"<words>" to find a node (library nodes lead), group:"<name>" = one-line docs, types:[…] (up to ' + MAX_TYPES + ') = inputs, outputs and params. Worked builds: what_can_you_do {recipe: ""}'
 	};
 }

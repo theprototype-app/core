@@ -12,7 +12,7 @@
 // goes in the scene graph too (an object is named there with an Object Selector).
 
 export const RECIPE_RULE =
-	'Library first: a value worked out of other values, a timer, a pickup or a count is a library node (describe_node_types {search}; its id is the type, "std/timer"). Rules, state, scoring and rounds the library has no node for: a behaviour (one JS module, replicated, late joiners get its state). Nodes wire it and show it (an event into a behaviour input, a behaviour output into Visibility / HUD Text / Set Game State). Edges stay in one graph: a behaviour lives in the scene graph, so the nodes wired to it go there too, with an Object Selector naming the object. A VALUE (latch, gate, compare) never fires an event input: an action needs an event.';
+	'Library first: a value worked out of others, a timer, a pickup or a count is a library node (describe_node_types {search}; its id is the type, "std/timer"). Rules, state, scoring and rounds the library has no node for: a behaviour (one JS module, replicated, late joiners get its state). Nodes wire it and show it (an event into its input, its output into Visibility / HUD Text / Set Game State). Edges stay in one graph: a behaviour lives in the scene graph, so nodes wired to it go there too, with an Object Selector naming the object. A VALUE (latch, gate, compare) never fires an event input: an action needs an event.';
 
 /** @typedef {{ call: string, args: Record<string, any>, note?: string }} RecipeCall a tool call: `args` is what to send */
 /** @typedef {{name: string, when: string, steps: (RecipeCall | string)[], rule?: false, module?: string}} Recipe `rule: false` = not a behaviour / nodes build (the rule is left out of its answer); `module` = its node types are that module's */

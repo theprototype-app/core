@@ -1917,7 +1917,7 @@
 	},
 	"desk": {
 		"built-also": ["ao-on-demand","hair-look","chunk-fail","dock-on-demand","face-edit-on-demand","menu-on-demand","play-entry","sky-cdn"],
-		"built": ["behaviours-on-demand","csp-build","export-crazygames","export-licences","export-offline","export-zip","game-menus-92-export","hair-built","late-joiner-compat","levels-export","round-best-export","scene-tool-panels-67-export","stale-chunk","text-export","timeline-export","vector-2d-export","vr-chunk-fail"],
+		"built": ["behaviours-on-demand","csp-build","export-crazygames","export-licences","export-offline","export-zip","game-menus-92-export","hair-built","late-joiner-compat","levels-export","offline-parts","round-best-export","scene-tool-panels-67-export","stale-chunk","text-export","timeline-export","vector-2d-export","vr-chunk-fail"],
 		"built-serve": ["stale-boot-card","stale-deploy-swap"],
 		"compat-previous": "2.0-names",
 		"compat-previous-note": "2.0: 'previous' is this branch of the 2.0 line (built.sh --release-tag 2.0-names) until v2.0.0 exists, because a 1.x tab cannot link to a 2.0 tab (protocol 2). Drop this key once v2.0.0 is tagged: previous = the newest tag again. Rows that need a 1.x tab name a fixed tag (proto-refusal v1.99.1).",

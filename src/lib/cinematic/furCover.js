@@ -153,7 +153,7 @@ export function furNodes({ T }, u, shells, skinned, field, face = false, thin = 
 		width.mulAssign(max(taper, min(1, far.mul(mix(form.w.mul(0.64), 1.05, view.w.mul(float(1).sub(grass)))).div(max(width.mul(view.x), 1e-6)))));
 		tangent.assign(T1);
 		outward.assign(normalize(up.add(lay.mul(hang).mul(1.2)).add(T1.mul(float(1).sub(grass).mul(0.25))).sub(normalize(tuft.add(up.mul(1e-5))).mul(t).mul(wet.mul(0.9).add(0.35)))));
-		if (thin) outward.assign(normalize(mix(outward, up, float(1).sub(grass).mul(float(1).sub(hang)).mul(0.6)))); // lit as the skin under it
+		if (thin) outward.assign(normalize(mix(outward, up, float(1).sub(grass).mul(float(1).sub(hang)).mul(max(0.6, float(1).sub(t.div(0.58))))))); // lit as the skin under it
 		plain.assign(clamp(T.log2(r.wide).div(4), 0, 1).mul(0.88));
 		card.assign(vec2(positionGeometry.x.mul(2), px.div(sqrt(keep))));
 		const share = field ? float(1) : mix(sqrt(keep), 1, grass).toVar(); // a hair that stands for many differs less (furShader.js)
@@ -247,6 +247,8 @@ export function furNodes({ T }, u, shells, skinned, field, face = false, thin = 
 	});
 
 	const own = wet.mul(b.z);
+	/** thin: how much a hair is still the skin it starts from (furShader.js fuBorn) */
+	const born = () => float(1).sub(smoothstep(0.12, 0.45, along));
 	/** where on its hair a dot of the undercoat is, for the tip's colour: its end is a quarter of a cell wide, and
 	 * smaller than a pixel it is no pale point. Only downward: one deep in the coat has no pale tip, or a black coat turns grey */
 	const dotAlong = () => {
@@ -267,7 +269,7 @@ export function furNodes({ T }, u, shells, skinned, field, face = false, thin = 
 		if (thin) {
 			// it starts in the colour of the skin, and no end is much lighter or darker (furShader.js THIN_LIGHT)
 			const own3 = mix(materialColor.rgb, tipColour.xyz, tipColour.w.mul(0.55).mul(smoothstep(0.25, 1, along))).toVar();
-			shade.assign(mix(mix(shade, clamp(shade, own3.mul(0.9), own3.mul(1.05)), smoothstep(0, 0.5, along)), own3, float(1).sub(smoothstep(0.04, 0.4, along))));
+			shade.assign(mix(mix(shade, clamp(shade, own3.mul(0.9), own3.mul(1.05)), smoothstep(0, 0.5, along)), own3, born()));
 		}
 
 		if (found) shade.mulAssign(found.x);
@@ -287,6 +289,8 @@ export function furNodes({ T }, u, shells, skinned, field, face = false, thin = 
 		if (!shells) {
 			const T2 = normalize(tangent);
 			n.assign(normalize(n.sub(T2.mul(dot(n, T2)).mul(mix(0.5, 0.8, time.z)))));
+			// it starts lit as the skin is: by its own normal that start was up to 40 % too light. Not wholly, a cat's chin got dark ones then
+			if (thin) n.assign(normalize(mix(n, normalize(outward), born().mul(0.88))));
 		}
 		return normalize(cameraViewMatrix.mul(vec4(n, 0)).xyz);
 	})();

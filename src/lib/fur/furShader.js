@@ -231,7 +231,7 @@ void hsStrand() {
 	hsT = T;
 	hsN = normalize(up + lay * 1.2 * hang + T * 0.25 * (1.0 - grass) - normalize(tuft + up * 1e-5) * t * (0.35 + 0.9 * hsWet));
 #ifdef FUR_THIN
-	hsN = normalize(mix(hsN, up, 0.6 * (1.0 - grass) * (1.0 - hang))); // lit as the skin under it
+	hsN = normalize(mix(hsN, up, max(0.6, 1.0 - t / 0.58) * (1.0 - grass) * (1.0 - hang))); // lit as the skin under it
 #endif
 	hsK = vec4(t, position.x * 2.0, mix(mix(0.25, 0.42, grass), 1.0, t) * mix(0.8, 1.0, aRand.w) * (1.0 + hang * (0.3 + 0.9 * aRand.y)) * (1.0 + 0.7 * (1.0 - grass) * max(0.0, dot(up, fuFall))), px / sqrt(keep)); // long hair has light in it, lock by lock
 #ifdef FUR_FIELD
@@ -405,22 +405,24 @@ const open = (s) =>
 const THIN_LIGHT = /* glsl */ `
 #ifdef FUR_THIN
 	if (fuTime.z < 0.5) {
-		fuBorn = 1.0 - smoothstep(0.04, 0.4, along);
+		fuBorn = 1.0 - smoothstep(0.12, 0.45, along);
 		shade = mix(mix(shade, clamp(shade, 0.9 * fuOwn, 1.05 * fuOwn), smoothstep(0.0, 0.5, along)), fuOwn, fuBorn);
 		material.diffuseColor = material.diffuseContribution = shade;
 		normal = normalize(mix(normal, out3, fuBorn));
-		hrGloss *= (1.0 - 0.7 * smoothstep(0.1, 0.8, along)) * (1.0 - fuBorn);
+		hrGloss = mix(hrGloss * (1.0 - 0.7 * smoothstep(0.1, 0.8, along)), fuSkin.y, fuBorn);
+		hrWide = mix(hrWide, fuSkin.z, fuBorn);
+		hrT = normalize(hrT - normal * dot(hrT, normal) * fuBorn);
 	}
 #endif
 `;
 const LAMBERT = '	float d = saturate((dot(mix(geometryNormal, hrFacing(V, geometryNormal), 0.3), L)';
 const THIN_OPEN = 'hrOpen = mix(1.0, hrOpen, fuDeep);';
-/** where a hair starts it is lit as plain skin @param {string} s */
+/** where a hair starts it is lit as the painted coat under it, by that one's own numbers: as plain skin, without its soft light, it was a dark wedge @param {string} s */
 const born = (s) =>
 	s
-		.replace('#include <common>', '#include <common>\n#ifdef FUR_THIN\nuniform float fuMark;\nfloat fuBorn = 0.0;\nvec3 fuOwn;\n#endif')
-		.replace(THIN_OPEN, THIN_OPEN + '\n#ifdef FUR_THIN\n\thrOpen = mix(hrOpen, 1.0, fuBorn);\n#endif\n')
-		.replace(LAMBERT, '#ifdef FUR_THIN\n\tspec *= 1.0 - fuBorn;\n\twrap *= 1.0 - fuBorn;\n#endif\n' + LAMBERT)
+		.replace('#include <common>', '#include <common>\n#ifdef FUR_THIN\nuniform float fuMark;\nuniform vec4 fuSkin; // light of the painted coat: how soft, its gloss, how wide that is, how open\nfloat fuBorn = 0.0;\nvec3 fuOwn;\n#endif')
+		.replace(THIN_OPEN, THIN_OPEN + '\n#ifdef FUR_THIN\n\thrOpen = mix(hrOpen, fuSkin.w, fuBorn);\n#endif\n')
+		.replace(LAMBERT, '#ifdef FUR_THIN\n\twrap = mix(wrap, 0.5 * fuSkin.x * (1.0 - 0.6 * hrWet), fuBorn);\n#endif\n' + LAMBERT)
 		// corner shadows read one depth a pixel, and a hair a pixel wide had black dots: it marks its pixels for them (n8aoHalfRes.js spareHair)
 		.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n#ifdef FUR_THIN\n\tgl_FragColor.a *= fuMark;\n#endif');
 

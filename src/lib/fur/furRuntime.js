@@ -21,7 +21,7 @@ import { hairNumbers, HAIR_DEFAULTS } from '../hair/hairCore.js';
 import { reducedMotion } from '../motion.js';
 import { headFrame } from '../hair/hairStrands.js';
 import { REDUCED_LAYER } from '../overloadGuard.js';
-import { FUR_LEVELS, furAway, furGovernor, furPaint, furStart, layersSeen, shadeAsked } from './furCore.js';
+import { FUR_LEVELS, furAway, furGovernor, furPaint, furStart, layersSeen, paintedCoat, shadeAsked } from './furCore.js';
 import { cornersOf } from './furParts.js';
 import { animalsOf, choose, needOf } from './furAnimals.js';
 import { areaOf, facing, groundMap } from './coatCore.js';
@@ -302,7 +302,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			hrTint: { value: new THREE.Color('#ffffff') },
 			hsForm: { value: new THREE.Vector4() },
 			hsView: { value: new THREE.Vector4(1000, rows.length - 1, Math.max(1, n), 0) },
-			...(l.thin ? { fuMark: { value: 1 } } : {}), // half where corner shadows must know hair from skin (render/view.js fine)
+			...(l.thin ? { fuSkin: { value: new THREE.Vector4(0, 0, 0.2, 1) }, fuMark: { value: 1 } } : {}), // half where corner shadows must know hair from skin (render/view.js fine)
 			hsWet: { value: 0 },
 			fuMat: { value: new THREE.Matrix4() },
 			fuForm: { value: new THREE.Vector4() },
@@ -624,6 +624,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 					// what shows between the hairs is dark, or the skin looks bald; far away it is most of what one sees, and is the coat's own colour
 					if (under && !field && long <= 0) under.w = 0;
 					if (seen && under && !field) under.w = (shells ? 0.5 * deep : long * 0.08 /* no undercoat: there it would be dark spots */) * Math.min(1, Math.max(0, (u.fuForm.value.x * u.hsView.value.x) / far / 12 - 0.15));
+					if (u.fuSkin) u.fuSkin.value.w = 1 - 1.4 * (under?.w ?? 0); // hairShader.js: the skin under fur lies in its shade
 				} else {
 					const high = camera.isOrthographicCamera ? 99 : (u.fuForm.value.x * u.hsView.value.x) / far;
 					// pixels are counted by how deep it is in the picture, not how far: at the edge of the view that is less
@@ -664,6 +665,10 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			const { a, b } = hairNumbers({ ...HAIR_DEFAULTS, shine: f.shine, spread: 0.55, variation: f.variation, soft: grass ? 1 : 0.55 });
 			u.hrA.value.fromArray(a);
 			u.hrB.value.fromArray(b);
+			if (u.fuSkin) {
+				const p = hairNumbers({ ...HAIR_DEFAULTS, ...paintedCoat(f) });
+				[u.fuSkin.value.x, u.fuSkin.value.y, u.fuSkin.value.z] = [p.b[1], p.a[0], p.a[1]];
+			}
 			// fine hairs lie closer: one that stands off is seen by itself
 			u.fuForm.value.set(0, 1 - (1 - f.lie) * (fine > 1 ? 0.6 : 1), f.messy * (fine > 1 ? 0.8 : 1), f.clump);
 			const tip = f.tip ? new THREE.Color(f.tip) : null;

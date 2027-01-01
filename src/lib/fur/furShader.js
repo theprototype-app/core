@@ -202,6 +202,10 @@ void hsStrand() {
 	stay *= fuHere;
 	float width = full / sqrt(keep) * max(1.0, hsForm.w / max(px / sqrt(keep), 1e-3)) * stay * mix(0.7, 1.2, aRand.w);
 	float taper = 1.0 - (grass > 0.5 ? pow(t, 2.6) : smoothstep(0.1, 1.0, t)) * 0.92;
+#ifdef FUR_THIN
+	// few hairs, each of them broad: with a broad middle too they are spikes. Broad where it covers the skin, soon narrow
+	if (grass < 0.5) taper = 1.15 * mix(1.0, 0.04, smoothstep(0.0, 1.0, pow(t, 0.72)));
+#endif
 	width *= max(taper, min(1.0, mix(0.64 * hsForm.w, 1.05, hsView.w) * far / max(width * hsView.x, 1e-6)));
 #ifdef FUR_FRINGE
 	// as thin as a hair is; under a pixel wide it is drawn a pixel wide and covers that much less of it: neither needles nor dots
@@ -390,11 +394,22 @@ const open = (s) =>
 		.replace(DARK, 'shade *= mix(1.0, mix(0.6, 1.0, smoothstep(0.0, 0.6, along)) * mix(0.92, 1.3, along), fuDeep);')
 		.replace(OPEN, OPEN + '\n\thrOpen = mix(1.0, hrOpen, fuDeep);');
 
+/** the least level's broad hairs: the end of one keeps near the colour and the light of the skin, or each is a light splinter on it */
+const THIN_LIGHT = /* glsl */ `
+#ifdef FUR_THIN
+	if (fuTime.z < 0.5) {
+		shade *= 1.0 - 0.14 * along;
+		material.diffuseColor = material.diffuseContribution = shade;
+		hrGloss *= 1.0 - 0.8 * smoothstep(0.1, 0.8, along);
+	}
+#endif
+`;
+
 /** root to tip: the record's second colour @param {string} s */
 const tipped = (s) =>
 	open(s)
-		.replace('#include <common>', '#include <common>\nuniform vec4 fuTip;\nuniform vec4 fuTime;')
-		.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb += vec3(0.022, 0.017, 0.014) * (max(0.0, vHsK.z - 1.0) + (fuTime.z > 0.5 ? 0.0 : 0.55 * vHsR.x)); // black hair is never black\ndiffuseColor.rgb = mix(diffuseColor.rgb, fuTip.rgb, fuTip.a * smoothstep(0.25, 1.0, vHsK.x) * mix(0.6, 1.0, smoothstep(1.0, 4.0, vHsK.w)));' + BLADE);
+		.replace('#include <common>', '#include <common>\nuniform vec4 fuTip;\nuniform vec4 fuTime;\n#ifdef FUR_THIN\n#define FU_PALE 0.45\n#else\n#define FU_PALE 1.0\n#endif')
+		.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb += vec3(0.022, 0.017, 0.014) * (max(0.0, vHsK.z - 1.0) + (fuTime.z > 0.5 ? 0.0 : 0.55 * vHsR.x)); // black hair is never black\ndiffuseColor.rgb = mix(diffuseColor.rgb, fuTip.rgb, FU_PALE * fuTip.a * smoothstep(0.25, 1.0, vHsK.x) * mix(0.6, 1.0, smoothstep(1.0, 4.0, vHsK.w)));' + BLADE);
 
 const SHADE_AT = 'worldPosition.xyz += normalize(hsN) * (hsForm.y + hsForm.x * 20.0);';
 /** @param {string} s @param {boolean} lit */
@@ -403,7 +418,7 @@ export const coatVertex = (s, lit) => strandVertex(s, lit, COAT_VERTEX).replace(
 // asked over the coat (fuTime.w, furCore.js shadeAsked), where only other things throw a shadow.
 	worldPosition.xyz += fuTime.z > 0.5 ? -fuFall * (1.2 - 0.7 * hsK.x) * fuForm.x : normalize(hsN) * fuTime.w;`);
 /** @param {string} s */
-export const coatFragment = (s) => tipped(strandFragment(s)).replace('hrOpen = mix(mix(0.13', 'hrGloss *= 1.0 - 0.65 * smoothstep(1.0, 1.2, vHsK.z); // a mane is coarse: with a coat\'s gloss black hair is grey\n	hrOpen = mix(mix(0.13');
+export const coatFragment = (s) => tipped(strandFragment(s)).replace('hrOpen = mix(mix(0.13', 'hrGloss *= 1.0 - 0.65 * smoothstep(1.0, 1.2, vHsK.z); // a mane is coarse: with a coat\'s gloss black hair is grey\n' + THIN_LIGHT + '	hrOpen = mix(mix(0.13');
 /** the soft edge: the coat's own light, see-through, its undercoat paler than the coat @param {string} s */
 export const fringeFragment = (s) =>
 	coatFragment(s)

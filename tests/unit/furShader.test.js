@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { coatFragment, coatVertex, fringeFragment, shellFragment, shellVertex } from '../../src/lib/fur/furShader.js';
+import { FUR_LEVELS } from '../../src/lib/fur/furCore.js';
 
 /** The fur shaders are three's own and long hair's, with pieces put in by their text. Text that is no longer there puts nothing in, and says nothing. */
 /** a coat of few hairs has no dark roots */
@@ -18,6 +19,18 @@ describe('every piece of the fur shaders lands', () => {
 		const s = coatVertex(vertexShader, true);
 		for (const piece of ['vHsR = fuKind;', 'float share = mix(sqrt(keep), 1.0, grass);', 'hsK.x = mix(0.57, t, held);', 'fuSpread * mix(0.2, 1.0']) expect(s).toContain(piece);
 		expect(s).not.toContain('vHsR = aRand;');
+	});
+	it('the least level alone has thin, darker ends: without the define every other level compiles what it did', () => {
+		const v = coatVertex(vertexShader, true), f = coatFragment(fragmentShader);
+		expect(v).toContain('#ifdef FUR_THIN');
+		expect(f).toContain('#define FU_PALE 0.45');
+		/** the text a level without FUR_THIN compiles @param {string} s */
+		const others = (s) => s.replace(/#ifdef FUR_THIN\n(?:(?!#endif|#else)[^\n]*\n)*(?:#else\n((?:(?!#endif)[^\n]*\n)*))?#endif\n/g, '$1');
+		expect(others(v)).not.toMatch(/FUR_THIN|taper = 1\.15/);
+		expect(others(f)).not.toMatch(/FUR_THIN|FU_PALE 0\.45|1\.0 - 0\.14 \* along/);
+		expect(others(f)).toContain('#define FU_PALE 1.0');
+		expect(Object.entries(FUR_LEVELS).filter(([, l]) => l.thin).map(([n]) => n)).toEqual(['simple']);
+		expect(FUR_LEVELS.simple.strands).toBe(10000);
 	});
 	it('no variable has the name of a function: grass has functions of its own, and there it would not compile', () => {
 		const s = coatVertex(vertexShader, true);

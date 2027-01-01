@@ -343,7 +343,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		 * @param {Record<string, string>} [also] more defines @param {Record<string, { value: any }>} [more] uniforms of its own */
 		function part(geometry, vertex, fragment, name, shadow, also = {}, more = {}) {
 			geometry.boundingSphere = around;
-			const defines = { ...(skinned ? { FUR_SKIN: '' } : {}), ...(moved ? { FUR_FACE: '' } : {}), ...(field ? { FUR_FIELD: '' } : {}), ...also };
+			const defines = { ...(skinned ? { FUR_SKIN: '' } : {}), ...(moved ? { FUR_FACE: '' } : {}), ...(field ? { FUR_FIELD: '' } : {}), ...(l.thin && !grass ? { FUR_THIN: '' } : {}), ...also };
 			const material = new THREE.MeshStandardMaterial({ side: name === 'fur-shells' ? THREE.FrontSide : THREE.DoubleSide, roughness: 0.6, vertexColors: !!colours && !field });
 			material.defines = { ...material.defines, ...defines };
 			material.userData.neverWet = true; // it is told how wet it is

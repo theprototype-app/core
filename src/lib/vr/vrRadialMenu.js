@@ -26,6 +26,9 @@ import { registerMeasureRings, registerArrangeRings } from './buildRings.js'; //
 import { primitivesCatalog } from '../primitivesCatalog';
 import { startPeopleRing } from './peopleRing.js'; // 55 A9
 import { roomScanAvailable } from './roomScanEntry.js'; // 104 D1
+import * as THREE from 'three';
+import { bareHandPose, eyesOf } from './handMenuPose.js';
+import { isTrackedHand } from './handInput.js';
 
 // D4 (roadmap 13): selection-set helpers for the Edit ring — counted labels
 // act on the whole SET (parity with the desktop object menu, U-2)
@@ -100,27 +103,24 @@ export function menuPoseFromController(THREE_NS, controllerPos, controllerQuat) 
 	};
 }
 
-let _sideP, _sideQ, _sideLift;
+const _p = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _lift = new THREE.Vector3();
 
 /**
- * EDIT-17: place a VR side-menu (edit / snap) above the menu-hand controller; the one copy of
- * what both menus' useTask did. Returns false when there is no live XR session or controller.
- * @param {any} THREE_NS @param {any} renderer @param {number} index controllerIndexFor(hand)
- * @param {any} group the menu group @param {string} id the window-pose id (editmenu / snapmenu)
- * @param {(g: any, id: string, pose: any) => void} apply applyWindowPose
+ * The menu pose at a controller slot, for applyWindowPose. Null without a live session or slot.
+ * @param {any} renderer @param {number} index controllerIndexFor(hand) @param {number} [lift] metres over the ring's place
+ * @returns {{position: any, quaternion: any, bareHand?: boolean} | null}
  */
-export function placeSideMenu(THREE_NS, renderer, index, group, id, apply) {
-	if (!group || !renderer.xr.isPresenting || !renderer.xr.getSession() || index < 0) return false;
-	_sideP ??= new THREE_NS.Vector3();
-	_sideQ ??= new THREE_NS.Quaternion();
-	_sideLift ??= new THREE_NS.Vector3(0, 0.14, 0);
+export function handMenuPose(renderer, index, lift = 0) {
+	if (!renderer.xr.isPresenting || !renderer.xr.getSession() || index < 0) return null;
 	const controller = renderer.xr.getController(index);
-	controller.getWorldPosition(_sideP);
-	controller.getWorldQuaternion(_sideQ);
-	const pose = menuPoseFromController(THREE_NS, _sideP, _sideQ);
-	pose.position.add(_sideLift.clone().applyQuaternion(_sideQ));
-	apply(group, id, pose);
-	return true;
+	controller.getWorldPosition(_p);
+	if (isTrackedHand(index)) return bareHandPose(_p, eyesOf(renderer), controller.userData?.handedness, lift);
+	controller.getWorldQuaternion(_q);
+	const pose = menuPoseFromController(THREE, _p, _q);
+	if (lift) pose.position.add(_lift.set(0, lift, 0).applyQuaternion(_q));
+	return pose;
 }
 
 /** EDIT-17: the shared row colour of the VR side-menus (hover, active, danger, sub-row, plain) @param {{action: string, active?: boolean, danger?: boolean, sub?: boolean}} row @param {string | null | undefined} hovered */

@@ -8,7 +8,7 @@
 	import { peers, messages, username } from '../../stores/appStore'
 	import { vrHovered, vrChatGroup, controllerIndexFor } from '$lib/vr/vrControls'
 	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
-	import { menuPoseFromController } from '$lib/vr/vrRadialMenu'
+	import { handMenuPose } from '$lib/vr/vrRadialMenu'
 	import { nameOf, peerColor } from '$lib/lockControl'
 
 	// VR chat panel (117): the last ~8 messages with sender-colored chips, live
@@ -36,21 +36,12 @@
 	const authorName = (m: any) =>
 		m.type === 'sent' || m.sender === $peers?.peer?.id ? $username || 'You' : nameOf(m.sender)
 
-	const controllerPosition = new THREE.Vector3()
-	const controllerQuaternion = new THREE.Quaternion()
-	const LIFT = new THREE.Vector3(0, 0.18, 0)
+	const LIFT = 0.18
 
 	useTask(() => {
 		if (!group || !$vrChatPanelOpen || !renderer.xr.isPresenting) return
-		const session = renderer.xr.getSession()
-		if (!session) return
-		const index = controllerIndexFor($vrMenuHand) // 194/210: by handedness, reorder-safe
-		if (index < 0) return
-		const controller = renderer.xr.getController(index)
-		controller.getWorldPosition(controllerPosition)
-		controller.getWorldQuaternion(controllerQuaternion)
-		const pose = menuPoseFromController(THREE, controllerPosition, controllerQuaternion)
-		pose.position.add(LIFT.clone().applyQuaternion(controllerQuaternion))
+		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), LIFT) // 194/210: by handedness, reorder-safe
+		if (!pose) return
 		applyWindowPose(group, 'chat', pose)
 	})
 </script>

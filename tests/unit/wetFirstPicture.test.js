@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { globalScene, globalRenderer, globalCamera, objectsGroup } from '../../src/stores/sceneStore';
 import { environment, setShadowTierOverride } from '../../src/lib/environment';
+import { picture } from '../../src/lib/render/view.js';
+import { holdLoad, releaseLoad } from '../../src/lib/play/loadHold.js';
 import { tick, stop, wetDebug } from '../../src/lib/weather/wetRuntime.js';
 
 const HOOK = (s) => void (s.fragmentShader += '//mine');
@@ -56,6 +58,35 @@ afterEach(() => {
 	vi.useRealTimers();
 	vi.restoreAllMocks();
 	for (const s of [globalScene, globalRenderer, globalCamera, objectsGroup]) s.set(null);
+});
+
+describe('where the picture is drawn', () => {
+	// a program for the screen and one for the buffer of the scene's look are two programs: made for the wrong one, the right one is made in a picture (0.6 s each)
+	const into = () => {
+		const seen = [];
+		let target = null;
+		renderer.getRenderTarget = () => target;
+		renderer.setRenderTarget = (t) => void (target = t);
+		const make = renderer.compileAsync;
+		renderer.compileAsync = (subject) => (seen.push(target), make(subject));
+		return seen;
+	};
+	afterEach(() => (picture.into = null));
+	it('a thing that was never drawn gets its wet program for the buffer the view draws into', () => {
+		const seen = into();
+		picture.into = 'buffer';
+		scan();
+		expect(seen.length).toBe(1);
+		expect(seen[0]).not.toBe(null);
+		expect(renderer.getRenderTarget()).toBe(null);
+	});
+	it('and for the screen when the view draws straight to it, whatever it was last made for', () => {
+		const seen = into();
+		picture.into = 'screen';
+		renderer.properties = { get: () => ({ outputColorSpace: THREE.ColorManagement.workingColorSpace }) };
+		scan();
+		expect(seen).toEqual([null]);
+	});
 });
 
 describe('the first wetting', () => {
@@ -148,6 +179,41 @@ describe('the first wetting', () => {
 			expect(asked.slice(20).map((a) => a.o)).toEqual([instanced]); // another program of the same material; the late one waits for the first
 			expect(clone.mock.calls.length).toBe(21);
 			expect([...many, late].some(isWet)).toBe(false);
+		});
+		it('the first wet comes in softly once every program is made, later ones do not dry it again', async () => {
+			add(new THREE.MeshStandardMaterial());
+			scan();
+			scan();
+			expect(wetDebug().film).toBe(0);
+			ready.ok();
+			await settle();
+			scan(16);
+			scan(500);
+			expect(wetDebug().film).toBeGreaterThan(0.4);
+			expect(wetDebug().film).toBeLessThan(0.6);
+			scan(600);
+			expect(wetDebug().film).toBe(1);
+			add(new THREE.MeshStandardMaterial({ map: new THREE.Texture() }), (g, m) => new THREE.InstancedMesh(g, m, 2));
+			scan();
+			scan();
+			expect(wetDebug().film).toBe(1);
+		});
+		it('rain set just now is there at once, as asked', async () => {
+			environment.update((e) => ({ ...e, rain: { level: 1, soak: 0, fall: false, at: Date.now() } }));
+			add(new THREE.MeshStandardMaterial());
+			scan();
+			scan();
+			expect(wetDebug().film).toBe(1);
+		});
+		it('behind the loading screen of a play link there is no soft start', async () => {
+			vi.stubGlobal('requestAnimationFrame', () => 0);
+			holdLoad();
+			add(new THREE.MeshStandardMaterial());
+			scan();
+			scan();
+			expect(wetDebug().film).toBe(1);
+			releaseLoad();
+			vi.unstubAllGlobals();
 		});
 		it('makes nothing for what is hidden, and that does not wet what waits', async () => {
 			const m = new THREE.MeshStandardMaterial();

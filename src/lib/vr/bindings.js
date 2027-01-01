@@ -273,12 +273,16 @@ export function buttonIndexOf(id) {
 	return c === 'stick' ? -1 : CONTROL_INDEX[c];
 }
 /** Is the action's button down on this input source (false for the other hand)? Hot path, no allocation.
+ * A TRACKED HAND has a pinch (button 0, the trigger's place: select still works) and no stick press, A / X or B / Y:
+ * the headset numbers its thumb gestures from 4 up, so a swipe would open the menu or switch the mode.
  * @param {string} id @param {any} source an XRInputSource */
 export function actionPressed(id, source) {
 	const b = bindingOf(id);
 	if (b.hand !== 'both' && source?.handedness !== b.hand) return false;
 	if (b.control === 'stick') return false;
-	return !!source?.gamepad?.buttons?.[CONTROL_INDEX[b.control]]?.pressed;
+	const index = CONTROL_INDEX[b.control];
+	if (index >= CONTROL_INDEX.stickClick && source?.hand) return false;
+	return !!source?.gamepad?.buttons?.[index]?.pressed;
 }
 /** The input source carrying an action (by the binding's hand), or null. @param {string} id @param {any} session */
 export function sourceOf(id, session) {

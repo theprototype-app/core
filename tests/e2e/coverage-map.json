@@ -1824,6 +1824,7 @@
 		"src/lib/rig/constraintKeys.js",
 		"src/lib/rig/constraintLazy.js",
 		"src/lib/rig/constraintRuntime.js",
+		"src/lib/rig/earHold.js",
 		"src/lib/rig/fourLegs.js",
 		"src/lib/rig/gaitCore.js",
 		"src/lib/rig/gaitPlants.js",

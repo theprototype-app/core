@@ -77,6 +77,11 @@ describe('whiskers stay whole', () => {
 			scene.onAfterRender(renderer, scene, camera);
 			expect([hairs.geometry === g, hairs.material === own, hairs.castShadow, own.transparent]).toEqual([true, true, true, false]);
 		}
+		// no undercoat: the Cinematic view's ambient occlusion would put grain on the bare skin round it
+		scanWhiskers([cat], scene, true);
+		scene.onBeforeRender({ isWebGPURenderer: true, getDrawingBufferSize: (/** @type {any} */ v) => v.set(960, 960) }, scene, camera);
+		expect(hairs.material).toMatchObject({ transparent: true, depthWrite: false });
+		scene.onAfterRender();
 		camera.position.z = 0.02; // near enough
 		camera.updateMatrixWorld();
 		scene.onBeforeRender({ getDrawingBufferSize: (/** @type {any} */ v) => v.set(960, 960) }, scene, camera);

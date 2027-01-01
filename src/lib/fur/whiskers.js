@@ -101,6 +101,8 @@ export function widen({ ring, middle, half, rings }, from, view, unit, flat, pos
 /** @typedef {{ source: any, version: number, tube: any, from: Float32Array, geometry: any, bone: number, was: number[], wide: boolean, material: any, own: any, ready: boolean }} Worn */
 /** @type {Map<any, Worn | null>} null = no whiskers in it */
 const worn = new Map();
+/** is the skin seen between the hairs: this screen's level has no undercoat */
+let bare = false;
 /** whose shadow is off inside this render call @type {any[]} */
 const dark = [];
 
@@ -188,7 +190,9 @@ function before(camera, renderer = get(globalRenderer)) {
 		}
 		if (!e.wide) continue;
 		const material = dress(e, mesh);
-		material.depthWrite = !!renderer.isWebGPURenderer; // the Cinematic view smooths edges over pictures by depth: without it a whisker near by is dashed
+		// The Cinematic view smooths edges over pictures by depth: over moving fur a whisker without it is dashed. Its ambient occlusion reads the same depth and
+		// takes the widened tube for a solid one: on bare skin that is dark grain, and there the smoothing does without
+		material.depthWrite = !!renderer.isWebGPURenderer && !bare;
 		if (!e.ready) continue;
 		swapGeometryForPass(mesh, e.geometry);
 		swapMaterialForPass(mesh, material);
@@ -201,8 +205,10 @@ function after() {
 	dark.length = 0;
 }
 
-/** After each look at the tree: the whiskers of the animals with a coat. @param {any[]} holders the objects with a record @param {any} root what the scene's objects hang on */
-export function scanWhiskers(holders, root) {
+/** After each look at the tree: the whiskers of the animals with a coat. @param {any[]} holders the objects with a record @param {any} root what the scene's objects hang on
+ * @param {boolean} [skin] has this screen's level no undercoat */
+export function scanWhiskers(holders, root, skin = false) {
+	bare = skin;
 	// a coat may be on one part of an animal and its whiskers on the next: the whole object is looked through
 	const tops = new Set(holders.map((h) => {
 		while (h.parent && h.parent !== root && !h.parent.isScene) h = h.parent;

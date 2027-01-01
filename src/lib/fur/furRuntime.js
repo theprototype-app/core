@@ -827,7 +827,7 @@ export function scanFur(list, skinOf = () => null, root = null) {
 	const name = level();
 	const l = FUR_LEVELS[name];
 	bald = name === 'off' && !forced && list.length > 0;
-	scanWhiskers(list.map(([, , holder]) => holder), root);
+	scanWhiskers(list.map(([, , holder]) => holder), root, !l.shells);
 	/** @type {Map<any, [any, import('./furCore.js').Fur][]>} */
 	const by = new Map();
 	if (scene && l.coats) for (const [m, fur, holder] of list) by.get(holder)?.push([m, fur]) ?? by.set(holder, [[m, fur]]);

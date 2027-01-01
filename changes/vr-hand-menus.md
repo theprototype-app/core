@@ -1,0 +1,1 @@
+- **Fixed: menus beside a bare hand stand upright.** Without controllers the ring and the panels could hang upside down. They now stand next to the hand and face you, whatever your wrist does. Controllers are as before.

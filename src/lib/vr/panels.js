@@ -625,7 +625,8 @@ export function updateWindowAdjust() {
 export function finishWindowAdjust() {
 	const group = windowGroupFor(S.windowGrab.id);
 	const anchor = windowAnchor(S.windowGrab.id);
-	if (group && anchor)
+	// beside a bare hand the offset is not used, and it must not replace the controller's
+	if (group && anchor && !anchor.bareHand)
 		saveWindowPose(
 			S.windowGrab.id,
 			offsetFromWorld(anchor, group.position, group.quaternion, group.scale.x || 1)

@@ -9,7 +9,7 @@
 	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
 	import { vrPropsRows } from '$lib/vr/panels'
 	import { waterRowsFor, waterRowLabel, waterRowValue, waterRowIsButton } from '$lib/water/waterVR.js'
-	import { menuPoseFromController } from '$lib/vr/vrRadialMenu'
+	import { handMenuPose } from '$lib/vr/vrRadialMenu'
 
 	// VR properties panel (112, quiz: core editable set): name + transform
 	// nudges + opacity + color + visibility/duplicate/delete for the current
@@ -71,9 +71,7 @@
 		return next
 	}
 
-	const controllerPosition = new THREE.Vector3()
-	const controllerQuaternion = new THREE.Quaternion()
-	const LIFT = new THREE.Vector3(0, 0.2, 0)
+	const LIFT = 0.2
 
 	useTask(() => {
 		if (!group || !$vrPropsPanelOpen) return
@@ -97,17 +95,10 @@
 			}
 		}
 		if (!renderer.xr.isPresenting) return
-		const session = renderer.xr.getSession()
-		if (!session) return
-		const index = controllerIndexFor($vrMenuHand) // 194/210: by handedness, reorder-safe
-		if (index < 0) return
-		const controller = renderer.xr.getController(index)
-		controller.getWorldPosition(controllerPosition)
-		controller.getWorldQuaternion(controllerQuaternion)
-		const pose = menuPoseFromController(THREE, controllerPosition, controllerQuaternion)
+		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), LIFT) // 194/210: by handedness, reorder-safe
+		if (!pose) return
 		// floats above the ring anchor; a user offset from a window grab (111)
 		// composes on top
-		pose.position.add(LIFT.clone().applyQuaternion(controllerQuaternion))
 		applyWindowPose(group, 'props', pose)
 	})
 

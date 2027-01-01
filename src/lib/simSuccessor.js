@@ -10,7 +10,7 @@ import { idList, narrowPool, pickByTiers, presentIds } from './elect.js';
 //   eligible = the peers still here (me + my open links), minus the one that left, minus AI agents' pages
 //              (an agent never steps: 55), minus VIEWERS when a roles map is published (the cloud's capability
 //              gate drops a viewer's `simulate` / `move`, so a viewer's run would reach nobody), and only those
-//              IN PLAY (my own `isLocked`, everyone else's `playmode` presence; a room of editors has no game
+//              IN PLAY (my own `playing` store, everyone else's `playmode` presence; a room of editors has no game
 //              to keep running)
 //   pick     = an ADMIN first (the host, or whoever the host handed the room to; lowest id among them), else the
 //              LOWEST peer id — the 29-F tie-break, so when two peers

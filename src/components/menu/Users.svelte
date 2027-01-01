@@ -44,7 +44,7 @@
 	import { inviteShortId } from '$lib/inviteCore';
 	// 78 PL34: nobody is "Peer" — a nameless person is "Guest N" (the host 1, joiners from 2)
 	import { displayName, nextGuestName, guestClash } from '$lib/guestName';
-	import { globalScene, globalCamera, camSave, peerHands, isLocked, objectsGroup, sceneRevision } from '../../stores/sceneStore.js';
+	import { globalScene, globalCamera, camSave, peerHands, playing as playingNow, objectsGroup, sceneRevision } from '../../stores/sceneStore.js';
 	// 21-F3: who is in play mode, and who may end the round
 	import { peerPlayModes, resetAllowed, requestResetGame } from '$lib/gamePresence';
 	import { fireRestart } from '$lib/flowRuntime';
@@ -720,8 +720,8 @@
 	/** the stores come in as ARGUMENTS so the read is tracked where the template calls
 	 * it — a helper reaching a store through `get()` registers no dependency, and the
 	 * `($store, expr)` workaround fails svelte-check */
-	const modeOf = (modes: Record<string, string>, locked: any, id: string, self: boolean) =>
-		self ? (locked === true ? 'playing' : 'editor') : modes[id] === 'playing' ? 'playing' : 'editor';
+	const modeOf = (modes: Record<string, string>, me: boolean, id: string, self: boolean) =>
+		self ? (me ? 'playing' : 'editor') : modes[id] === 'playing' ? 'playing' : 'editor';
 	/** Is there a game to reset at all? A pristine shell has nothing to say. */
 	const gameInUse = $derived($gameState.round > 0 || $gameState.state !== 'menu');
 	/** INERT without a cloud plugin: falls back to the session host (see canResetGame) */
@@ -1207,8 +1207,8 @@
 				<!-- 21-F3: play-mode presence. `{@const}` may only be the IMMEDIATE
 					 child of a block, so the mode is resolved in the `{#if}` and
 					 named inside it. -->
-				{#if modeOf($peerPlayModes, $isLocked, user[0], self) === 'playing' || roundRunning}
-					{@const pmode = modeOf($peerPlayModes, $isLocked, user[0], self)}
+				{#if modeOf($peerPlayModes, $playingNow, user[0], self) === 'playing' || roundRunning}
+					{@const pmode = modeOf($peerPlayModes, $playingNow, user[0], self)}
 					<span
 						class="mode-chip"
 						data-mode={pmode}

@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { isLocked } from '../../stores/sceneStore';
+import { playing } from '../../stores/sceneStore';
 import { peers, peerPlayModes } from '../../stores/appStore';
 import { simulating, remoteSimulating } from '../physics';
 import { kitAuthorityId } from '../kit/runtime.js';
@@ -36,7 +36,7 @@ let idleSince = 0;
 /** @returns {boolean} the scene runs here or at somebody's we are with */
 export function running() {
 	// somebody playing counts where they play: in this scene
-	return get(simulating) || !!get(remoteSimulating) || get(isLocked) === true || Object.entries(/** @type {any} */ (get(peerPlayModes)) ?? {}).some(([id, mode]) => mode === 'playing' && sameRoomOrUnknown(id));
+	return get(simulating) || !!get(remoteSimulating) || get(playing) || Object.entries(/** @type {any} */ (get(peerPlayModes)) ?? {}).some(([id, mode]) => mode === 'playing' && sameRoomOrUnknown(id));
 }
 /** does THIS peer say where cloth tears? */
 export function decides() {

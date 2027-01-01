@@ -10,7 +10,7 @@ import { peers } from '../../src/stores/appStore';
 import { hairOf } from '../../src/lib/hair/hairCore.js';
 import { setObjectHair } from '../../src/lib/hair/hairActions.js';
 import { colourHair, strokeHair, partsOf, TELL_MS } from '../../src/lib/hair/hairMapActions.js';
-import { readMap, colourAt } from '../../src/lib/hair/hairMap.js';
+import { readMap, colourAt, startStroke } from '../../src/lib/hair/hairMap.js';
 import { mapLook } from '../../src/lib/hair/hairMapLook.js';
 import { scanHair } from '../../src/lib/hair/hairRuntime.js';
 
@@ -48,6 +48,16 @@ describe('a stroke', () => {
 		expect(colourAt(readMap(sent.at(-1).hair.map), UP, 0.5)[3]).toBeGreaterThan(150);
 		vi.advanceTimersByTime(5000);
 		expect(steps.length).toBe(1);
+	});
+	it('is on the screen as the whole map would be, each layer, touch by touch', () => {
+		colourHair(head.uuid, [{ region: 'tips', colour: RED }, { region: 'inside', layer: 'inner', colour: '#2f6fe0' }]);
+		for (const brush of [{ layer: 'lights', colour: '#f0dcae', strength: 0.4 }, { erase: true, strength: 0.5 }, { colour: '#19b5b0' }]) {
+			const s = strokeHair(head.uuid, { size: 0.6, ...brush }), twin = { ...readMap(map()) }, same = startStroke(twin, { size: 0.6, ...brush });
+			for (const y of [1, 0.6, 0.2]) (s.dab([0.4, y, 0.5], 0.5), same.dab([0.4, y, 0.5], 0.5));
+			const shown = mapLook(head, null).texture.image.data, want = twin.rgba.map((x, i) => (i % 4 === 3 ? x : Math.round((x * twin.rgba[i - (i % 4) + 3]) / 255)));
+			expect(Buffer.compare(Buffer.from(shown), Buffer.from(want))).toBe(0);
+			s.done();
+		}
 	});
 	it('that is given up leaves no step, and the others have the old colours again', () => {
 		const s = strokeHair(head.uuid, { colour: RED, size: 0.6 });

@@ -6,6 +6,7 @@ import { get } from 'svelte/store';
 import { globalScene, globalRenderer, globalCamera, objectsGroup } from '../../src/stores/sceneStore';
 import { environment, setShadowTierOverride } from '../../src/lib/environment';
 import { picture } from '../../src/lib/render/view.js';
+import { holdLoad, releaseLoad } from '../../src/lib/play/loadHold.js';
 import { tick, stop, wetDebug } from '../../src/lib/weather/wetRuntime.js';
 
 const HOOK = (s) => void (s.fragmentShader += '//mine');
@@ -178,6 +179,34 @@ describe('the first wetting', () => {
 			expect(asked.slice(20).map((a) => a.o)).toEqual([instanced]); // another program of the same material; the late one waits for the first
 			expect(clone.mock.calls.length).toBe(21);
 			expect([...many, late].some(isWet)).toBe(false);
+		});
+		it('the first wet comes in softly once every program is made, later ones do not dry it again', async () => {
+			add(new THREE.MeshStandardMaterial());
+			scan();
+			scan();
+			expect(wetDebug().film).toBe(0);
+			ready.ok();
+			await settle();
+			scan(16);
+			scan(500);
+			expect(wetDebug().film).toBeGreaterThan(0.4);
+			expect(wetDebug().film).toBeLessThan(0.6);
+			scan(600);
+			expect(wetDebug().film).toBe(1);
+			add(new THREE.MeshStandardMaterial({ map: new THREE.Texture() }), (g, m) => new THREE.InstancedMesh(g, m, 2));
+			scan();
+			scan();
+			expect(wetDebug().film).toBe(1);
+		});
+		it('behind the loading screen of a play link there is no soft start', async () => {
+			vi.stubGlobal('requestAnimationFrame', () => 0);
+			holdLoad();
+			add(new THREE.MeshStandardMaterial());
+			scan();
+			scan();
+			expect(wetDebug().film).toBe(1);
+			releaseLoad();
+			vi.unstubAllGlobals();
 		});
 		it('makes nothing for what is hidden, and that does not wet what waits', async () => {
 			const m = new THREE.MeshStandardMaterial();

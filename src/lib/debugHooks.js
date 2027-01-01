@@ -685,6 +685,7 @@ export const DEBUG_HOOKS = [
 	['saveAs', () => import('./saveAs')],
 	['windowTabs', () => import('./windowTabs')],
 	['chromeButtons', () => import('./chromeButtons')],
+	['handMenuPose', () => import('./vr/handMenuPose.js')],
 	['colocation', () => import('./colocation')],
 	['colocationCalibrate', () => import('./colocationCalibrate')],
 	['colocationPresence', () => import('./colocationPresence')],

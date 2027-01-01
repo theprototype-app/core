@@ -15,7 +15,7 @@
 	import { noteShown } from '$lib/askArm.js'
 	import { vrHovered, vrApproveGroup, controllerIndexFor } from '$lib/vr/vrControls'
 	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
-	import { menuPoseFromController } from '$lib/vr/vrRadialMenu'
+	import { handMenuPose } from '$lib/vr/vrRadialMenu'
 
 	// VR peer-approval panel (211): while presenting, a pending connection request
 	// pops a controller-anchored card showing the requester's id + Approve / Deny
@@ -47,21 +47,12 @@
 
 	const shortId = (id: string) => (id && id.length > 18 ? id.slice(0, 17) + '…' : id || '')
 
-	const controllerPosition = new THREE.Vector3()
-	const controllerQuaternion = new THREE.Quaternion()
-	const LIFT = new THREE.Vector3(0, 0.2, 0)
+	const LIFT = 0.2
 
 	useTask(() => {
 		if (!group || !show || !renderer.xr.isPresenting) return
-		const session = renderer.xr.getSession()
-		if (!session) return
-		const index = controllerIndexFor($vrMenuHand) // 194/210: by handedness, reorder-safe
-		if (index < 0) return
-		const controller = renderer.xr.getController(index)
-		controller.getWorldPosition(controllerPosition)
-		controller.getWorldQuaternion(controllerQuaternion)
-		const pose = menuPoseFromController(THREE, controllerPosition, controllerQuaternion)
-		pose.position.add(LIFT.clone().applyQuaternion(controllerQuaternion))
+		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), LIFT) // 194/210: by handedness, reorder-safe
+		if (!pose) return
 		applyWindowPose(group, 'approve', pose)
 	})
 </script>

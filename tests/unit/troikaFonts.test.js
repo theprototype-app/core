@@ -109,6 +109,12 @@ describe('a 3D label always gets drawn', () => {
 		expect(down.net.asked).toContain(OWN + '/font-files/cyrillic/sans-serif.normal.400.woff');
 	});
 
+	it('no weight asked (how threlte preloads each label) is our normal weight, not a thin one from afar', async () => {
+		const { net, draw } = labelWorker('up');
+		expect(await draw('Hi', { fontWeight: undefined })).toBe(2);
+		expect(net.asked.filter((u) => u.includes('/font-files/'))).toEqual([OWN + '/font-files/latin/sans-serif.normal.400.woff']);
+	});
+
 	it("a label's own font that fails to load is drawn in ours", async () => {
 		const { draw } = labelWorker('up');
 		expect(await draw('Hi', { font: [{ src: OWN + '/nope.woff' }] })).toBe(2);

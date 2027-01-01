@@ -141,7 +141,8 @@ function labelFontResolver(_resolver, parse, makeClient) {
 			const urls = await addresses(rest, {
 				lang: lang || undefined,
 				style: style === 'italic' ? 'italic' : 'normal',
-				weight: typeof weight === 'number' ? weight : weight === 'bold' ? 700 : 400,
+				// 1 is troika's word for "none asked" (threlte preloads every label's font that way)
+				weight: weight > 1 ? weight : weight === 'bold' ? 700 : 400,
 				dataUrl: own
 			});
 			/** @type {Map<string, any>} */

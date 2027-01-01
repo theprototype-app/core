@@ -9,6 +9,8 @@
 	import { peerQuality } from '$lib/networkQuality'
 	import { nameOf } from '$lib/lockControl'
 	import { statsHand } from '$lib/vr/vrRadialMenu'
+	import { bareHandPose, eyesOf } from '$lib/vr/handMenuPose.js'
+	import { isTrackedHand } from '$lib/vr/handInput.js'
 	import { vrStatsGroup, controllerIndexFor } from '$lib/vr/vrControls'
 	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
 
@@ -81,10 +83,13 @@
 		controller.getWorldPosition(pos)
 		controller.getWorldQuaternion(quat)
 		// a user offset from a window grab (111) composes on top
-		applyWindowPose(group, 'stats', {
-			position: OFFSET.clone().applyQuaternion(quat).add(pos),
-			quaternion: quat.clone().multiply(TILT)
-		})
+		applyWindowPose(
+			group,
+			'stats',
+			isTrackedHand(index)
+				? bareHandPose(pos, eyesOf(renderer), statsHand($vrMenuHand))
+				: { position: OFFSET.clone().applyQuaternion(quat).add(pos), quaternion: quat.clone().multiply(TILT) }
+		)
 	})
 </script>
 <!-- tokens-ok-begin: three.js material / troika Text colours of a WebXR headset panel (meshes cannot read CSS var()) -->

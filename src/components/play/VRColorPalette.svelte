@@ -7,7 +7,7 @@
 	import { vrPaletteOpen, vrMenuHand, selectedObject } from '../../stores/sceneStore'
 	import { vrPaletteGroup, vrPaletteLightness, controllerIndexFor } from '$lib/vr/vrControls'
 	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
-	import { menuPoseFromController } from '$lib/vr/vrRadialMenu'
+	import { handMenuPose } from '$lib/vr/vrRadialMenu'
 	import { paletteTexture } from '$lib/vr/vrPalette'
 
 	// VR color palette (110): a hue/saturation disc + lightness bar. Holding
@@ -27,23 +27,14 @@
 		if ($vrPaletteOpen && !texture) texture = paletteTexture(256)
 	})
 
-	const controllerPosition = new THREE.Vector3()
-	const controllerQuaternion = new THREE.Quaternion()
-	const LIFT = new THREE.Vector3(0, 0.16, 0)
+	const LIFT = 0.16
 	let liveHex = $state('#ffffff') // tokens-ok: the swatch's placeholder before the selection's material colour is read (three.js data)
 
 	useTask(() => {
 		if (!group || !$vrPaletteOpen || !renderer.xr.isPresenting) return
-		const session = renderer.xr.getSession()
-		if (!session) return
-		const index = controllerIndexFor($vrMenuHand) // 194/210: by handedness, reorder-safe
-		if (index < 0) return
-		const controller = renderer.xr.getController(index)
-		controller.getWorldPosition(controllerPosition)
-		controller.getWorldQuaternion(controllerQuaternion)
-		const pose = menuPoseFromController(THREE, controllerPosition, controllerQuaternion)
+		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), LIFT) // 194/210: by handedness, reorder-safe
+		if (!pose) return
 		// a user offset from a window grab (111) composes on top
-		pose.position.add(LIFT.clone().applyQuaternion(controllerQuaternion))
 		applyWindowPose(group, 'palette', pose)
 		const material: any = ($selectedObject as any)?.material
 		if (material?.color) liveHex = '#' + material.color.getHexString()

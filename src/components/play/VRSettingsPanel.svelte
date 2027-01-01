@@ -7,7 +7,7 @@
 	import { vrSettingsPanelOpen, vrMenuHand, vrPassthrough } from '../../stores/sceneStore'
 	import { vrHovered, vrSettingsGroup, controllerIndexFor } from '$lib/vr/vrControls'
 	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
-	import { menuPoseFromController } from '$lib/vr/vrRadialMenu'
+	import { handMenuPose } from '$lib/vr/vrRadialMenu'
 	import { vrIconTexture } from '$lib/vr/icons.js'
 	import {
 		VR_PANEL_TABS,
@@ -98,21 +98,12 @@
 	}
 	const help = $derived(noteOf($vrHovered && rows.some((r) => r.action === $vrHovered) ? $vrHovered : cursorAction, $vrSettingsVersion))
 
-	const controllerPosition = new THREE.Vector3()
-	const controllerQuaternion = new THREE.Quaternion()
-	const LIFT = new THREE.Vector3(0, 0.2, 0)
+	const LIFT = 0.2
 
 	useTask(() => {
 		if (!group || !$vrSettingsPanelOpen || !renderer.xr.isPresenting) return
-		const session = renderer.xr.getSession()
-		if (!session) return
-		const index = controllerIndexFor($vrMenuHand) // 194: by handedness, reorder-safe
-		if (index < 0) return
-		const controller = renderer.xr.getController(index)
-		controller.getWorldPosition(controllerPosition)
-		controller.getWorldQuaternion(controllerQuaternion)
-		const pose = menuPoseFromController(THREE, controllerPosition, controllerQuaternion)
-		pose.position.add(LIFT.clone().applyQuaternion(controllerQuaternion))
+		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), LIFT) // 194/210: by handedness, reorder-safe
+		if (!pose) return
 		applyWindowPose(group, 'settingspanel', pose)
 	})
 </script>

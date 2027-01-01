@@ -9,7 +9,7 @@
 	import { editingObject, vertexSelectionSize } from '$lib/meshEdit'
 	import { faceEditObject, faceEditOp, faceEditGranularity, faceEditMulti, faceEditSelectedTris } from '$lib/faceEditState'
 	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
-	import { placeSideMenu, sideMenuRowColor } from '$lib/vr/vrRadialMenu'
+	import { handMenuPose, sideMenuRowColor } from '$lib/vr/vrRadialMenu'
 	import { colliderEditObject } from '$lib/colliderEdit' // 36 X4
 	import { meshPathSelect } from '$lib/meshToolParams' // 99 K8
 
@@ -97,7 +97,8 @@
 
 	useTask(() => {
 		if (!$vrEditMenuOpen) return
-		placeSideMenu(THREE, renderer, controllerIndexFor($vrMenuHand), group, 'editmenu', applyWindowPose) // 194/210: by handedness, reorder-safe
+		const pose = group && handMenuPose(renderer, controllerIndexFor($vrMenuHand), 0.14)
+		if (pose) applyWindowPose(group, 'editmenu', pose) // 194/210: by handedness, reorder-safe
 	})
 
 	const rowColor = (row: Row) => sideMenuRowColor(row, $vrHovered)

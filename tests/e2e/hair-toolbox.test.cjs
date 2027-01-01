@@ -77,6 +77,15 @@ const selected = (page) =>
 	});
 const undo = (page) => page.evaluate(() => window.__tp.test.v1.history.undo());
 const strands = (page) => page.evaluate(() => window.__tp.test.v1.hairRuntime?.strandsDebug?.().length ?? 0);
+/** how far down the hair hangs that a brush finds, world y; null = none on the head yet */
+const hangs = (page) =>
+	page.evaluate(() => {
+		let g;
+		const s = window.__tp.test.v1;
+		s.objectsGroup.subscribe((x) => (g = x))();
+		const p = s.hairRuntime?.hairToBrush(g.getObjectByProperty('uuid', window.__id), 0.4)[0]?.guides;
+		return p ? p.reduce((low, v, i) => (i % 3 === 1 && v < low ? v : low), Infinity) : null;
+	});
 const openTools = (page) => page.locator('#hair-by-hand').evaluate((b) => b.click());
 const shot = async (page, name) => process.env.SHOTS && (await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }));
 
@@ -105,7 +114,8 @@ async function desktop(browser) {
 	const few = await offered();
 	h.check(few.includes('Front') && !few.includes('Beside the face'), '1. short hair is not offered that part: ' + few.length);
 	await page.evaluate(() => window.__tp.test.v1.hairActions.setObjectHair(window.__id, { style: 'long' }));
-	await h.eventually(() => strands(page), (n) => n === 1, '1. and long again', 20000);
+	// (counting heads with strands is not enough: the short hair, or the new one before it is drawn, counts too, and a stroke down there meets nothing)
+	await h.eventually(() => hangs(page), (y) => y !== null && y < 0.5, '1. and long again', 20000);
 	await openTools(page);
 	await page.locator('#hair-tools').waitFor({ timeout: 20000 });
 	const first = await page.evaluate(() => ({

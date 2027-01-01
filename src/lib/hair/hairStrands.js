@@ -2364,7 +2364,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			wide: (0.3 * 0.9 * 10 * covered * Math.PI * height) / (n * Math.min(Math.max(hair.length, 0.12), 0.8)) / 1.6
 		},
 		/** where its guides are now, the world, POINTS a guide from root to tip: what a brush looks for (hairBrush.js) */
-		guides: () => guides.points,
+		guides: () => (guides.ready ? guides.points : null), // (all zeros until the first picture combs them)
 		counts: () => (two ? { grid: onPage?.grid, places: onPage?.places, some, now: () => { counted = -Infinity; }, gone } : { grid, places, some, step: recount }),
 		/** the lowest guide tip, in metres, and what is drawn (tests) */
 		debug: () => {

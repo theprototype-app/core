@@ -20,24 +20,24 @@
 - **Changed:** soaked long hair hangs in heavy clumps, without the hard band of shine. Dry hair has a calmer hairline.
 - **Fixed:** painted colours come out as picked and painting no longer hitches.
 - **Fixed:** the old hair stays until a new cut is ready, with a small "Preparing hair" line.
-- **Improved:** coloured hair draws faster on phones, and the closest head gets its finer hair much sooner.
+- **Improved:** painted hair and hair with highlights draw faster on phones, and the closest head gets its finer hair much sooner.
 - **Fixed:** an animal with several coats has fur on all of them.
 - **Fixed:** calmer fur without straw-like or stray hairs, whole whiskers, and silver coats that keep their black.
 - **Fixed:** in the Cinematic view, fur has no hard shadow edges and a coat's Shine setting works.
 - **Changed:** small built-in graphics chips start with a lighter coat, and the simplest fur on phones looks less spiky.
 - **Fixed:** fur and Cinematic keep their quality on screens that draw 30 pictures a second.
-- **Fixed:** **Add skeleton:** an ear moves alone, the forehead stays still.
+- **Fixed:** **Add skeleton:** an ear moves alone.
 
 ### Lights, water and the view
 
 - **Fixed: lights no longer stop the picture** when you hide, show or undo them, or another person changes one.
-- **Fixed: rivers lie on the ground** and move in the Cinematic view too. Rivers you shaped yourself are left as they are.
+- **Fixed: rivers lie on the ground** and move in the Cinematic view too.
 - **Fixed:** 3D labels with Japanese, Korean, emoji or other rare letters no longer stay invisible.
 
 ### VR
 
 - **Fixed:** the first "Enter VR" from the browser no longer leaves the headset black. Plain VR asks for fewer permissions.
-- **Improved:** VR menus and panels are lighter to draw and look the same.
+- **Improved:** VR menus and panels are lighter to draw and look the same: with the menu, settings, properties and notes open a Quest 3 draws about 70 % more pictures a second (26 to 45).
 - **Fixed:** join card in VR: a yes needs a fresh press.
 
 ### Working together
@@ -52,7 +52,8 @@
 - **Fixed:** the loading screen always says when an object did not load, with its name.
 - **Fixed:** opening a window, panel or editor for the first time without a network shows a short note, and it opens by itself when the network is back.
 - **Fixed:** a tab left open while a new version goes out can still autosave and share its scene.
-- **Improved:** every start is a little smaller.
+- **Improved:** a play link has a little less to download before it starts.
+- **Fixed:** a slow connection no longer loses your answer to 'Restore previous session?'.
 - **Changed:** Configure Scene and the Inspector need fewer Tab presses: a closed section is one Tab stop. Step and hit sounds have their own section under Play.
 
 ### Known limits

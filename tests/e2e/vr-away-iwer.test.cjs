@@ -83,5 +83,5 @@ h.run(async () => {
 	await iwer.exit(P);
 	await P.waitForTimeout(300);
 	h.check(!(await sim()).paused, 'the session ends while away: the world goes on, on the page');
-	await browser.close();
+	await h.finish(browser);
 });

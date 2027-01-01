@@ -162,7 +162,7 @@ export function openDollhouse() {
 	const h = headNow();
 	if (!rig || !h || !renderer?.xr?.getSession?.()) return false;
 	if (!vrLocomotionNow().teleport) {
-		showToast('Teleporting is off in this game, so the dollhouse is too');
+		showToast('Teleporting is off in this game, so the dollhouse is too', undefined, { play: true });
 		return false;
 	}
 	ensureHooks();

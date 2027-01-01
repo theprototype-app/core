@@ -1,0 +1,2 @@
+- **Messages are readable in a headset.** What the page says in a small message now also shows as one line under your view in VR: the steps to line up a shared room, "locked by another peer", a lost connection, a script error, how far a scene has loaded. In a game only the messages a player must see come through.
+- **A question on the page no longer waits unseen.** When something needs your answer (a guest's scene, a request to take over an object, an AI's question), the headset says so. You answer it on the page.

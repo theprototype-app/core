@@ -117,7 +117,9 @@ const AFTER_BOOT_CHUNK = 'vrBootShare';
  * bring the whole file to the start): src/lib/vr/vrBootKeep.js holds those, and boot-frame.cjs counts what really came. Paths under src/lib. `later: null` (TP_BOOT_CHUNKS_LATER=0) builds without the rule. */
 const PLAY_LATER = Object.freeze(['placeDrag', 'meshCommit', 'terrainPaint', 'scatterEditCore', 'arTableCore', 'ai/sttCapture', 'scatterSources', 'perfWatchStore', 'vr/worldStores', 'vr/peopleRing', 'vr/menuRegistry', 'vr/buildRings', 'tours/builtin', 'tours/controllerArt',
 	// no page boots these small VR leaves; the VR controls and panels load them, each on its own a build file
-	'vr/vrGrip', 'vr/vrPalette', 'vr/vrWindowPoses', 'vr/state', 'vr/setGrab', 'vr/dollhouseMath', 'vr/seatMath', 'vr/handInput']);
+	'vr/vrGrip', 'vr/vrPalette', 'vr/vrWindowPoses', 'vr/state', 'vr/setGrab', 'vr/dollhouseMath', 'vr/seatMath', 'vr/handInput',
+	// boot-room-3: the editor's half of src/lib/editorDoor.js (window code, tool registry, AI provider lists), and what it needs
+	'panelToggles', 'chat/chatWindow', 'tools/toolLinks']);
 const PLAY_LATER_RE = new RegExp(`[\\\\/]src[\\\\/]lib[\\\\/](?:${PLAY_LATER.map((m) => m.split('/').map(reEscape).join('[\\\\/]')).join('|')})\\.js$`);
 /** the debug hook table: a test page installs it (`debugStores`), a player's page never loads it */
 const DEBUG_ONLY = /[\\/]src[\\/]lib[\\/]debugHooks\.js$/;

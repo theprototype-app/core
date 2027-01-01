@@ -4,7 +4,7 @@
 	"pages": {
 		"play": {
 			"html": "play.html",
-			"maxJsGzBytes": 1722880,
+			"maxJsGzBytes": 1694003,
 			"maxStartLazyGzBytes": 37888,
 			"maxCssGzBytes": 35840,
 			"maxFirstFrameMs": 20000
@@ -494,6 +494,13 @@
 			"lane": "2.10.2 into 2.11.0",
 			"play": "1677.3 KB measured on the merged head (Node 24) -> line 1682.5 KB (1722880 B, +5 KB), was 1673.5 on 2.11.0 and 1713.0 on 2.10.2",
 			"note": "the line of 2.11.0 follows the measure + 5 KB (QLAB1160): the 2.10.2 repairs and the loading screen came in, the start diet stays. The start-lazy line is the 37.0 KB of 2.10.2, because the loading screen must be there before the first frame."
+		},
+		{
+			"date": "2027-01-01",
+			"lane": "boot-room-3",
+			"play": "1682.0 KB -> 1653.3 KB (-28.7, Node 24) -> line 1682.5 -> 1654.3 KB (measured + 1 KB)",
+			"editor": "2463.5 KB, unchanged, line unchanged",
+			"note": "the editor's window code and tool registry left the play start (src/lib/editorDoor.js). The line comes down with it so the room is not eaten unseen (QLAB1417): a feature that needs more raises it in its own PR, with a reason."
 		}
 	],
 	"throttle": {

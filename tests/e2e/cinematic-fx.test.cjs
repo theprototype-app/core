@@ -483,6 +483,82 @@ h.run(async () => {
 	const river = { fx: (await debug(page)).fx, notShown: (await state(page)).notShown };
 	h.check(river.fx.flow === 1 && !river.notShown, `6b. the view draws a plain river's moving surface itself (${JSON.stringify(river)})`);
 	h.check(still >= 0 && runs > 0.05 && runs > still * 5, `   the river runs in the view (${(runs * 100).toFixed(2)} % of its pixels changed in 0.7 s, ${(still * 100).toFixed(2)} % at speed 0)`);
+
+	// ---- 6c. the same surface far away: hidden by ground 3 m over it, whole and calm on ground of its very own shape ---
+	/** @param {number} up how far the opaque sheet lies over the river @returns what the foam adds to the picture, and how much of that comes and goes while its clock is held */
+	const farFoam = (up) =>
+		page.evaluate(async ({ up, W, H }) => {
+			const s = window.__tp.test.v1, F = (window.__far ??= { strength: 1 }), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+			if (!F.river) {
+				let g, cam, ctl;
+				s.objectsGroup.subscribe((x) => (g = x))();
+				s.globalCamera.subscribe((x) => (cam = x))();
+				s.orbitControls?.subscribe?.((x) => (ctl = x))();
+				F.river = g.getObjectByProperty('uuid', window.__river);
+				F.cam = cam;
+				F.was = [cam.position.clone(), ctl?.target?.clone()];
+				F.back = () => (cam.position.copy(F.was[0]), ctl?.target?.copy(F.was[1]), ctl?.update?.());
+				s.sim.setFlowPathFor(window.__river, { points: [[0, 0, 0], [0, 0, -20]], width: 6, speed: 3 });
+				F.river.position.set(0, 300, -200);
+				F.river.scale.setScalar(10);
+				F.river.updateMatrixWorld(true);
+				cam.position.set(0, 360, 50);
+				ctl?.target?.set(0, 300, -300);
+				ctl?.update?.();
+				cam.lookAt(0, 300, -300);
+				cam.updateMatrixWorld();
+				const sheet = (F.sheet = F.river.clone(false));
+				sheet.userData = {};
+				sheet.material = F.river.material.clone();
+				Object.assign(sheet.material, { visible: true, transparent: false, opacity: 1, depthWrite: true });
+				sheet.material.color.set('#103050');
+				F.river.material.visible = false;
+				g.parent.add(sheet);
+				await wait(600);
+				g.parent.traverse((o) => {
+					if (o.name !== 'Flow surface (visual)') return;
+					const u = o.material.uniforms, full = u.uOpacity.value;
+					Object.defineProperty(u.uTime, 'value', { get: () => 5, set() {} });
+					Object.defineProperty(u.uOpacity, 'value', { get: () => full * F.strength, set() {} });
+				});
+			}
+			// over the river it reaches past it on every side: seen from above, the river would stick out under its near edge
+			F.sheet.position.set(0, 300 + up, up ? -150 : -200);
+			F.sheet.scale.setScalar(up ? 15 : 10);
+			F.sheet.updateMatrixWorld(true);
+			const view = await s.cinematicState.cinematicView(), c = new OffscreenCanvas(W, H), x = c.getContext('2d', { willReadFrequently: true });
+			const grab = async () => {
+				x.drawImage(await createImageBitmap(await (await fetch(await view.grabCinematic())).blob()), 0, 0, W, H);
+				return x.getImageData(0, 0, W, H).data;
+			};
+			F.strength = 0;
+			await wait(2500);
+			const off = await grab();
+			F.strength = 1;
+			await wait(1000);
+			const lo = new Float32Array(W * H).fill(1e9), hi = new Float32Array(W * H);
+			for (let k = 0; k < 10; k++) {
+				const d = await grab();
+				for (let i = 0; i < W * H; i++) {
+					const q = Math.abs(d[i * 4] - off[i * 4]) + Math.abs(d[i * 4 + 1] - off[i * 4 + 1]) + Math.abs(d[i * 4 + 2] - off[i * 4 + 2]);
+					if (q < lo[i]) lo[i] = q;
+					if (q > hi[i]) hi[i] = q;
+				}
+			}
+			let seen = 0, blinks = 0;
+			for (let i = 0; i < W * H; i++) {
+				if (hi[i] > 60) seen++;
+				if (hi[i] > 60 && lo[i] < 15) blinks++;
+			}
+			return { seen, blinks };
+		}, { up, W, H });
+	const onIt = await farFoam(0), under = await farFoam(3);
+	h.check(onIt.seen > 300 && onIt.blinks < onIt.seen * 0.02, `6c. far away the foam lies whole and calm on its river (${JSON.stringify(onIt)})`);
+	h.check(under.seen < onIt.seen * 0.02, `   and does not show through ground 3 m over it (${JSON.stringify(under)})`);
+	await page.evaluate(() => {
+		window.__far.sheet.removeFromParent();
+		window.__far.back();
+	});
 	await page.evaluate(() => {
 		const s = window.__tp.test.v1;
 		let g;

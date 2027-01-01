@@ -52,7 +52,7 @@ export function createFxCover(o) {
 	const {
 		uniform, attribute, bufferAttribute, positionGeometry, modelViewMatrix, cameraProjectionMatrix, cameraViewMatrix,
 		varying, select, texture, screenUV, vec2, vec3, vec4, float, mix, clamp, pow, exp, sin, cos, sqrt, cross, length, dot, min, max,
-		smoothstep, fract, floor, step, uv, normalize, reflect, uniformArray, abs, sign
+		smoothstep, fract, floor, step, uv, normalize, reflect, uniformArray, abs, sign, dFdx, dFdy
 	} = T;
 
 	/** the scene pass's depth (the pipeline hands its texture over: setSceneDepth), for the twins' own depth test */
@@ -110,12 +110,17 @@ export function createFxCover(o) {
 	/**
 	 * The clip position and the opacity, with the depth test the pass itself cannot do (it has no scene depth): z and w
 	 * interpolate perspective-correct, so z / w per fragment is the depth the scene pass would compare.
-	 * @param {any} m @param {any} clip @param {any} opacity */
-	function place(m, clip, opacity) {
+	 * @param {any} m @param {any} clip @param {any} opacity
+	 * @param {boolean} [onGround] it lies on what is under it: the standard view's polygonOffset(-2, -2) as the slack. The fixed
+	 * slack is metres deep far away (near 0.05: 18 m at 300 m) and shows it through the ground; none at all flickers, since the
+	 * scene's depth is jittered by up to half a pixel and this pass is not: the slope term covers that */
+	function place(m, clip, opacity, onGround = false) {
 		m.vertexNode = clip;
 		const z = varying(clip.z);
 		const w = varying(clip.w);
-		const behind = m.userData.occlude.greaterThan(0.5).and(z.div(w).greaterThan(sceneDepth.sample(screenUV).x.add(1e-5)));
+		const d = z.div(w).toVar();
+		const slack = onGround ? max(abs(dFdx(d)), abs(dFdy(d))).mul(2).add(2.4e-7) : float(1e-5);
+		const behind = m.userData.occlude.greaterThan(0.5).and(d.greaterThan(sceneDepth.sample(screenUV).x.add(slack)));
 		m.opacityNode = select(behind, float(0), opacity);
 	}
 
@@ -437,7 +442,7 @@ export function createFxCover(o) {
 		const edge = smoothstep(float(0.38), float(0.5), abs(at.x.sub(0.5)));
 		const m = fxMaterial();
 		m.colorNode = mix(U.uColor, vec3(1), 0.75);
-		place(m, cameraProjectionMatrix.mul(modelViewMatrix).mul(vec4(positionGeometry, 1)), clamp(streak.mul(0.55).add(edge.mul(0.35)), 0, 1).mul(U.uOpacity));
+		place(m, cameraProjectionMatrix.mul(modelViewMatrix).mul(vec4(positionGeometry, 1)), clamp(streak.mul(0.55).add(edge.mul(0.35)), 0, 1).mul(U.uOpacity), true);
 		m.fog = false;
 		return m;
 	}

@@ -8,30 +8,30 @@
 
 ## 2.11.0: Fly like a bird, walls that hunt you, and calmer fur
 
-- **Added: fly like a bird.** The Character Controller has a new mode, glide. Going down gains speed and climbing spends it. Space beats the wings, Shift dives, Q and E roll, C loops and R turns back; a phone gets a stick with Beat, Dive and Trick. Wind and Wind Zones carry the bird, and a hard hit into a wall sends it back to the last race gate. The ground never ends a flight: the bird lifts out along the slope. Reduced motion keeps the camera calm.
-- **Added: a wall that hunts you.** A new game node, Chase wall. A storm, smoke or an avalanche follows the players along a path, comes closer when they are slow and takes whoever it reaches back to their start or last race gate. Everyone in the session sees it in the same place.
-- **Added:** games can read the screen shape (upright, wide or VR) with two new nodes, and a camera can have its own angle for an upright screen.
-- **Added:** a connected AI can set up gliding and the Chase wall, read flight speed and wing strength with the new Read Flight node, and set the upright camera angle.
+- **Added: fly like a bird.** A new Character Controller mode, glide: diving gains speed, climbing spends it. Space beats the wings, Shift dives, Q and E roll, C loops, R turns back; phones get a stick and buttons. Wind carries the bird, the ground never ends a flight and a hard wall hit sends it back to the last race gate.
+- **Added: a wall that hunts you.** With the Chase wall node a storm, smoke or an avalanche follows the players along a path and sends whoever it reaches back. Everyone sees it in the same place.
+- **Added:** games can read the screen shape (upright, wide or VR), and a camera can have its own upright angle.
+- **Added:** a connected AI can set all of this up, and read flight speed with the new Read Flight node.
 
 ### Hair and fur
 
-- **Added: more ways to colour hair.** The hair colour brush has three new tools: Highlights (thin strands among the rest, from the root or growing toward the tips), One strand and Inside (only the hair under the rest). Paint through all layers keeps a light lock whole in the wind, and with two or three colours a slider sets where they change. The same settings are in Properties under Colour a part.
-- **Added:** new ready looks: Ombre, Balayage, Front locks and Wide highlights. A connected AI can use them by name and do the colouring in words.
-- **Changed:** soaked long hair hangs in heavy, uneven clumps with a soft shine. The hard, toothed band of shine across the back is gone, and dry hair has a calmer hairline.
-- **Fixed:** painted colours come out as picked (a pale blond no longer turns a little green), and painting no longer hitches about three times a second.
-- **Fixed:** the hair stays as it was until a new cut is ready, then shows with its right colours, and a small "Preparing hair" line says the press worked. The colour brush works right after picking another cut.
-- **Improved:** highlighted and one-colour hair draws faster on phones, and a phone or tablet that keeps up gets the finer hair on the closest head after 3 to 4 seconds instead of 12 to 32.
-- **Fixed:** an animal with several coats has fur on all of them, and one coat no longer leaves another bald. Where there are more animals than your device draws fur for, the smallest in view shows its painted coat.
-- **Fixed:** calmer fur: thin hairs no longer stand out like straw, no single hair sticks far out of a coat, whiskers stay whole lines and a black coat with white tips keeps its black and white near you.
-- **Fixed:** in the Cinematic view, fur has no hard shadow edge across the ear, cheek and muzzle, and a coat's Shine setting now works there. A short-haired cat has no dark patch on its cheek.
-- **Changed:** computers with a small built-in graphics chip start with a coat of about 70,000 wider hairs an animal, and weaker chips step down to that before going lower. Phones with the simplest fur look less spiky.
-- **Fixed:** fur and the Cinematic view keep their quality on a screen or phone that saves energy by drawing 30 pictures a second.
+- **Added: more ways to colour hair.** New Highlights, One strand and Inside tools, Paint through all layers, and a slider for where two or three colours change.
+- **Added:** ready looks Ombre, Balayage, Front locks and Wide highlights. A connected AI can colour hair too.
+- **Changed:** soaked long hair hangs in heavy clumps, without the hard band of shine. Dry hair has a calmer hairline.
+- **Fixed:** painted colours come out as picked and painting no longer hitches.
+- **Fixed:** the old hair stays until a new cut is ready, with a small "Preparing hair" line.
+- **Improved:** coloured hair draws faster on phones, and the closest head gets its finer hair much sooner.
+- **Fixed:** an animal with several coats has fur on all of them.
+- **Fixed:** calmer fur without straw-like or stray hairs, whole whiskers, and silver coats that keep their black.
+- **Fixed:** in the Cinematic view, fur has no hard shadow edges and a coat's Shine setting works.
+- **Changed:** small built-in graphics chips start with a lighter coat, and the simplest fur on phones looks less spiky.
+- **Fixed:** fur and Cinematic keep their quality on screens that draw 30 pictures a second.
 - **Fixed:** **Add skeleton:** an ear moves alone, the forehead stays still.
 
 ### Lights, water and the view
 
-- **Fixed: lights no longer stop the picture** when you hide or show them, update a prefab or undo, or when another person changes one. "Preparing light" shows when it takes longer than a second. A shadow softness set with Soft shadows on is now saved and reaches other people.
-- **Fixed: rivers lie on the ground,** over higher land and down slopes, and no longer show through it in the Cinematic view. In the Cinematic view they move as in the normal view. Rivers you shaped or painted yourself are left as they are.
+- **Fixed: lights no longer stop the picture** when you hide, show or undo them, or another person changes one.
+- **Fixed: rivers lie on the ground** and move in the Cinematic view too. Rivers you shaped yourself are left as they are.
 - **Fixed:** 3D labels with Japanese, Korean, emoji or other rare letters no longer stay invisible.
 
 ### VR
@@ -52,7 +52,7 @@
 - **Fixed:** the loading screen always says when an object did not load, with its name.
 - **Fixed:** opening a window, panel or editor for the first time without a network shows a short note, and it opens by itself when the network is back.
 - **Fixed:** a tab left open while a new version goes out can still autosave and share its scene.
-- **Improved:** the part that restores a previous session is fetched when you press Restore, so every start is a little smaller. If it cannot be fetched, the question comes back and your saved scene stays.
+- **Improved:** every start is a little smaller.
 - **Changed:** Configure Scene and the Inspector need fewer Tab presses: a closed section is one Tab stop. Step and hit sounds have their own section under Play.
 
 ### Known limits

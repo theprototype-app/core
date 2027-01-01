@@ -246,6 +246,18 @@ describe('a scalp\'s program that reads colours by hand', () => {
 		await vi.waitFor(() => expect(which(m)).toBe('HS_LAYERS'));
 		expect(made).toEqual(['HS_LAID', 'HS_LAYERS']);
 	});
+	it('that comes too late, after another cut, is not put on', async () => {
+		const o = mesh(), m = o.material, e = {}, waits = [];
+		const renderer = { getRenderTarget: () => null, setRenderTarget() {}, compileAsync: () => new Promise((r) => waits.push(r)) };
+		handProgram(o, e, 2, true, false);
+		handProgram(o, e, 2, false, true); // strands stand on it
+		m.onBeforeRender(renderer, new THREE.Scene(), null);
+		await vi.waitFor(() => expect(waits.length).toBe(1));
+		handProgram(o, e, 2, false, false); // cut, before that one is ready
+		waits[0]();
+		await new Promise((r) => setTimeout(r, 20));
+		expect(['HS_LAYERS' in m.defines, 'HS_LAID' in m.defines]).toEqual([true, false]);
+	});
 	it('is asked for again when the material was off the mesh for a moment', async () => {
 		const o = mesh(), m = o.material, e = {}, made = [];
 		const renderer = { getRenderTarget: () => null, setRenderTarget() {}, compileAsync: (x) => (made.push(x.material), Promise.resolve()) };

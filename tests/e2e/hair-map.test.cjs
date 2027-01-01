@@ -7,6 +7,7 @@
 //   6. all colours off: the picture from before
 //   7. a head coloured in one layer has the program without the others; the first highlight brings that one, and is drawn
 //   8. (a dev server) what the skin under strands reads, worked out beforehand, is what the shader of all layers makes of each place
+//   9. a long head with pink tips and highlights, cut to Short: in the first picture with the new strands alone its scalp has the program for clipped hair
 //   APP_URL=https://theprototype.app:7208/ e2e-slot --dev $PWD 7208 -- node tests/e2e/hair-map.test.cjs
 const h = require('./helpers.cjs');
 
@@ -261,6 +262,37 @@ h.run(async () => {
 	});
 	const got = await apart();
 	for (const [name, x] of Object.entries(got)) h.check(x.places > 2000 && x.most <= 3 && x.much <= 3, `8. ${name}: the skin's own picture is what the shader of all layers makes of each place ${JSON.stringify(x)}`);
+	}
+
+	// ---- 9
+	if (part(9)) {
+	h.check(await colour(A.page, [{ region: 'tips', colour: PINK }, { region: 'all', colour: '#ffe0a0', strength: 0.5, layer: 'lights' }]), '9. pink tips and highlights go on');
+	const scalp = () => A.page.evaluate(() => {
+		let g;
+		window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+		return ['HS_LAYERS', 'HS_LAID'].filter((d) => d in ([g.getObjectByName('test-head').material].flat()[0].defines ?? {})).join(' ');
+	});
+	await h.eventually(scalp, (x) => x === 'HS_LAID', '9. premise: under long strands the scalp has the program of its own', 30000);
+	await A.page.evaluate(() => {
+		const s = window.__tp.test.v1, read = (st) => { let v; st.subscribe((x) => (v = x))(); return v; };
+		const scene = read(s.globalScene), head = read(s.objectsGroup).getObjectByName('test-head');
+		const strands = () => scene.children.filter((o) => o.name === 'hair-strands' && o.visible);
+		const [old] = strands(), log = (window.__cut = { frames: [], swap: 0 }), from = performance.now();
+		// every picture of the scalp: whose hair is on it, and which program draws it
+		const mesh = head, was = mesh.onAfterRender;
+		mesh.onAfterRender = function (r, sc, cam, g, m) {
+			was.apply(this, arguments);
+			if (!m?.defines || r.isWebGPURenderer) return;
+			const on = strands(), text = r.properties.get(m).currentProgram?.cacheKey ?? '';
+			log.frames.push({ at: Math.round(performance.now() - from), alone: on.length > 0 && !on.includes(old), defines: ['HS_LAYERS', 'HS_LAID'].filter((d) => d in m.defines).join(' '), drawn: ['HS_LAYERS', 'HS_LAID'].filter((d) => text.includes(d)).join(' ') });
+		};
+		s.hairActions.setObjectHair(head.uuid, { style: 'short' });
+	});
+	await h.eventually(() => A.page.evaluate(() => window.__cut.frames.filter((f) => f.alone).length), (n) => n >= 5, '9. the short hair is on the head', 40000);
+	const frames = await A.page.evaluate(() => window.__cut.frames), at = frames.findIndex((f) => f.alone), first = frames[at];
+	h.check(at > 0 && frames[at - 1].drawn === 'HS_LAID', `9. premise: until then the long hair's program draws (${JSON.stringify(frames[at - 1])})`);
+	h.check(first?.defines === 'HS_LAYERS' && first.drawn === 'HS_LAYERS', `9. the first picture with the short strands has the scalp of clipped hair ${JSON.stringify(first)}`);
+	h.check(frames.slice(at).every((f) => f.drawn === 'HS_LAYERS'), '9. and every one after it');
 	}
 
 	// ---- 6

@@ -4,7 +4,7 @@
 // once a second.
 // @ts-ignore - no bundled three type declarations (project-wide)
 import { compileAsync } from '../render/compile.js';
-import { fine } from '../render/view.js';
+import { fine, viewOwnsFrame } from '../render/view.js';
 import { waitNote } from '../render/lightNote.js';
 import { filming } from '../filmClock.js';
 import * as THREE from 'three';
@@ -26,7 +26,7 @@ import { hairAsked, hairAnswered } from './hairAsked.js';
 import { reportError } from '../errorReports.js';
 
 const ID = 'hair';
-/** mesh -> what it draws with @type {Map<any, { u: any, low: boolean, geometry: any, source: any, hand?: number }>} */
+/** mesh -> what it draws with @type {Map<any, { u: any, low: boolean, geometry: any, source: any, hand?: number, laid?: boolean }>} */
 let meshes = new Map();
 /** mesh -> the strands on it @type {Map<any, { key: string, hair: any, before: any, next: string, since: number, again?: boolean, flat: boolean, geometry: any, holder: any, old?: any, grown: ReturnType<typeof growHair>, u: any }>} */
 const heads = new Map();
@@ -49,21 +49,33 @@ function byHand(u, holder, h) {
 const handsComing = new WeakSet();
 /** The scalp's program that reads colours, as the strands have one (hairStrands.js coloursFor). One that comes with colours has it from the start, one that gets its first later
  * is drawn without for as long as it is made beside the drawing; the same when a layer over the first one comes, and when strands come to stand on such a head or leave it (`laid`). It keeps it when they go. (A define: the program's name is the Cinematic view's while that is on.)
- * @param {any} o the mesh @param {{ hand?: number }} e @param {number} wants hairMapShader.js handLevel @param {boolean} fresh its material was put on it just now @param {boolean} [laid] does it lie under strands (hairMapShader.js HS_LAID) */
+ * @param {any} o the mesh @param {{ hand?: number, laid?: boolean }} e @param {number} wants hairMapShader.js handLevel @param {boolean} fresh its material was put on it just now @param {boolean} [laid] does it lie under strands (hairMapShader.js HS_LAID) */
 export function handProgram(o, e, wants, fresh, laid = false) {
 	const level = (e.hand = Math.max(e.hand ?? 0, wants));
+	e.laid = laid;
 	if (!level) return;
-	const has = (/** @type {any} */ m) => handName(level, laid) in (m.defines ?? {});
-	const put = (/** @type {any[]} */ list) => {
-		for (const m of list) if (!has(m)) [m.defines, m.needsUpdate] = [handDefines(m.defines, level, laid), true];
-	};
 	const own = [o.material].flat();
-	if (own.every(has)) return;
-	if (fresh) return put(own);
+	if (own.every((m) => handName(level, laid) in (m.defines ?? {}))) return;
+	if (fresh) return putHands(own, level, laid);
 	const first = own[0];
 	if (handsComing.has(first)) return;
 	handsComing.add(first);
-	const before = first.onBeforeRender;
+	beside(o, own, level, laid, (twins) => {
+		handsComing.delete(first);
+		if (!twins) return;
+		if (e.laid === laid) putHands(own, level, laid); // (more layers may have come meanwhile, or another cut: the next look asks for those)
+		// (until the mesh drew with it, or the program went with the last one that had it)
+		setTimeout(() => twins.forEach((m) => m.dispose()), 2000);
+	});
+}
+/** @param {any[]} list @param {number} level @param {boolean} laid */
+function putHands(list, level, laid) {
+	for (const m of list) if (!(handName(level, laid) in (m.defines ?? {}))) [m.defines, m.needsUpdate] = [handDefines(m.defines, level, laid), true];
+}
+/** A scalp's programs of that kind, made beside the drawing after its next picture. They are there as long as the twins they came with are (`end`'s to take away; null = not made: another material
+ * is on the mesh, or nobody wants them any more). @param {any} o @param {any[]} own its materials @param {number} level @param {boolean} laid @param {(twins: any[] | null) => void} end @param {() => boolean} [wanted] */
+function beside(o, own, level, laid, end, wanted = () => true) {
+	const first = own[0], before = first.onBeforeRender;
 	// from inside a picture: only there one knows what it is drawn into, and a program is made for one target. (The Cinematic view never asks here: it has its own)
 	first.onBeforeRender = function (/** @type {any[]} */ ...args) {
 		const [renderer, scene, camera] = args;
@@ -72,23 +84,63 @@ export function handProgram(o, e, wants, fresh, laid = false) {
 		const target = renderer.getRenderTarget();
 		setTimeout(() => {
 			const now = o.material;
-			// another material came meanwhile: the look at the tree that finds it puts it right
-			if ([now].flat()[0] !== first) return void handsComing.delete(first); // (and this one may come back: then it asks again)
-			const done = () => (handsComing.delete(first), put(own)); // (more layers may have come meanwhile: the next look asks for those)
-			if (!renderer.compileAsync) return done();
+			// another material came meanwhile: the look at the tree that finds it puts it right (and this one may come back: then it asks again)
+			if ([now].flat()[0] !== first || !wanted()) return end(null);
+			if (!renderer.compileAsync) return end([]);
 			const twins = own.map(twinOf);
-			put(twins);
+			putHands(twins, level, laid);
 			const was = renderer.getRenderTarget();
 			renderer.setRenderTarget(target);
 			o.material = Array.isArray(now) ? twins : twins[0];
 			const made = compileAsync(renderer, o, camera, scene);
 			o.material = now;
 			renderer.setRenderTarget(was);
-			// (until the mesh drew with it, or the program went with the last one that had it)
-			const end = () => (done(), setTimeout(() => twins.forEach((m) => m.dispose()), 2000));
-			made.then(end, end);
+			made.then(() => end(twins), () => end(twins));
 		});
 	};
+}
+/** SCALPS THAT WILL BE CLIPPED: a head with highlights under long strands, for which a clipped cut was picked. Its scalp is drawn with the program for strands till that cut is on the head, and that
+ * one shows a clipped scalp the colours of the roots: wrong, and then a jump. So the other program is asked for at the pick, and is put on with the new hair. `twins` keep it till then
+ * @type {Map<any, { first: any, twins: any[] | null, over: boolean }>} */
+const clipping = new Map();
+/** a cut whose lower hair is painted on the scalp itself (hairShader.js hrCap.w 1.1 to 1.5) @param {import('./hairCore.js').Hair} h */
+const clipped = (h) => h.length > 0 && h.comb === 'back';
+/** @param {any} at */
+const letTwins = (at) => {
+	at.over = true;
+	at.twins?.forEach((/** @type {any} */ m) => m.dispose()); // (not while they are being made: three looks for them. Then `end` does it)
+	at.twins = null;
+};
+/** @param {any} o */
+function noClip(o) {
+	const at = clipping.get(o);
+	clipping.delete(o);
+	if (at) letTwins(at);
+}
+/** At each look: is such a cut on its way? @param {any} o @param {{ hand?: number, laid?: boolean }} e @param {import('./hairCore.js').Hair} hair its record, not what is on the head still */
+function clipComes(o, e, hair) {
+	const own = [o.material].flat(), now = clipping.get(o);
+	const wanted = !!e.laid && clipped(hair) && handLevel(hair.map) > 1 && !viewOwnsFrame();
+	if (now && wanted && now.first === own[0]) return;
+	if (now) noClip(o);
+	if (!wanted) return;
+	const at = { first: own[0], twins: /** @type {any[] | null} */ (null), over: false };
+	clipping.set(o, at);
+	beside(o, own, 2, false, (twins) => {
+		at.twins = twins;
+		if (at.over) letTwins(at);
+		else if (!twins) noClip(o);
+	}, () => !at.over);
+}
+/** The clipped cut is on the head from the next picture on, and so is its scalp's program, ready or not @param {any} o */
+function clipNow(o) {
+	const e = meshes.get(o), at = clipping.get(o);
+	clipping.delete(o);
+	if (at) setTimeout(() => letTwins(at), 2000); // until the scalp has drawn with it
+	if (!e?.laid || viewOwnsFrame() || !(e.u.hrMapAt.value.x > 1.5)) return; // (the Cinematic view has programs of its own, and makes them anew for a change)
+	e.laid = false;
+	const own = [o.material].flat();
+	if (own.some((m) => 'HS_LAID' in (m.defines ?? {}))) putHands(own, 2, false);
 }
 /** a material of its own that asks for the same program @param {any} m */
 const twinOf = (m) => Object.assign(m.clone(), { onBeforeCompile: m.onBeforeCompile, customProgramCacheKey: m.customProgramCacheKey, defines: { ...m.defines } });
@@ -217,6 +269,7 @@ export function scanHair(root) {
 			write(e.u, (!coat && drawnAs(heads.get(o), hair)) || hair);
 			byHand(e.u, holder, hair);
 			handProgram(o, e, hair.map ? handLevel(hair.map, e.u.hrMapAt.value.x) : 0, e !== was, covered(heads.get(o)) && !(e.u.hrCap.value.w > 1.1 && e.u.hrCap.value.w < 1.5)); // (clipped hair is painted on the scalp itself)
+			clipComes(o, e, hair);
 			const on = heads.get(o);
 			(on?.old ?? on?.grown)?.shade(e.u); // the hair that is on the head now
 			if (coat && shade < 0.5) e.u.hrCap.value.w = shade;
@@ -227,7 +280,7 @@ export function scanHair(root) {
 		for (const c of o.children) walk(c, hair, holder, coat, bare);
 	};
 	if (root) walk(root, null, null);
-	for (const mesh of meshes.keys()) if (!next.has(mesh)) removeDeformer(mesh, ID);
+	for (const mesh of meshes.keys()) if (!next.has(mesh)) (removeDeformer(mesh, ID), noClip(mesh));
 	meshes = next;
 	if (!bald) kept.clear();
 	if (eager !== 'scalps') grow(long, tier);
@@ -556,6 +609,7 @@ function grow(long, tier) {
 				if (u && hair.length > 0) write(u, entry.hair);
 			}
 			if (u) grown?.shade(u);
+			if (grown && clipped(entry.hair)) clipNow(mesh);
 			const at = meshes.get(mesh)?.u;
 			if (!at) return;
 			at.hrBare.value = entry.grown ? 0 : 1;

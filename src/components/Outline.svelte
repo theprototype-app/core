@@ -77,7 +77,7 @@
 	// 37-hdri: half-float buffers + the environment's tone-mapping pass while an HDRI shows
 	import { envToneMapping } from '$lib/hdri/skyEnv';
 	import { setComposerHdr, syncEnvTonePass } from '$lib/hdri/composerHdr';
-	import { viewOwnsFrame, drawView, setViewSelection, fine, samplesNow, asPicture } from '$lib/render/view.js'; // 100 C1
+	import { viewOwnsFrame, drawView, setViewSelection, fine, samplesNow, asPicture, picture } from '$lib/render/view.js'; // 100 C1
 	import { softNow } from '$lib/softbody/softProps.js'; // outline the cloth as it hangs
 	import { subdivViewNow, subdivDisplay } from '$lib/subdivProp'; // fw-mesh-features: outline the drawn surface
 	import { exportOwnsFrames } from '$lib/recording/recordingStores.js'; // 110-tour (int: the boot-path leaf, never the lazy recorder.js)
@@ -608,6 +608,7 @@
 				stackPasses.length === 0 &&
 				outlineEffectSelected?.selection.size === 0 &&
 				outlineEffectLocked?.selection.size === 0;
+			picture.into = renderer.xr.isPresenting ? null : nothingToCompose ? 'screen' : 'buffer';
 			if (!renderer.xr.isPresenting && fine.wait?.(renderer, scene, camera.current, nothingToCompose ? null : (composer as any).inputBuffer)) return;
 			// the warm-up counts FRAMES, not composer frames. Counting only composed
 			// ones deadlocks the moment the direct path exists: nothing to compose ->

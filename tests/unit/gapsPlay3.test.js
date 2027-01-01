@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as THREE from 'three';
 
 // fileHandler.svelte.js uses runes (the autosaveParks shim)
@@ -84,6 +84,9 @@ describe('parts clip: park at rest + rebind a swapped part', async () => {
 	const ai = await import('../../src/lib/animatedImports.js');
 	const { runParkHooks } = await import('../../src/lib/parkHooks.js');
 	const { objectsGroup } = await import('../../src/stores/sceneStore.js');
+	// a clip stamp is a time of day (UTC): pin the clock at noon, so 11:00 is an hour ago whenever this runs
+	beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2030, 0, 1, 12) }));
+	afterEach(() => vi.useRealTimers());
 	const Z = new THREE.Vector3(0, 0, 1);
 	const door = () => {
 		const group = new THREE.Group();
@@ -99,7 +102,7 @@ describe('parts clip: park at rest + rebind a swapped part', async () => {
 		expect(ai.ensureClipModel(root)).toBe(true);
 		ai.addClipAction(root.uuid, clip, 'h');
 		ai.setClipPlayback(root.uuid, [{ name: 'Open', loop: false }]);
-		ai.setAnimationState(root.uuid, { clip: 'Open', playing: true, speed: 1, at: 0 }, false);
+		ai.setAnimationState(root.uuid, { clip: 'Open', playing: true, speed: 1, at: 11 * 3600 }, false);
 		return { root, clip };
 	};
 	const turn = (o) => 2 * Math.acos(Math.min(1, Math.abs(o.quaternion.w)));

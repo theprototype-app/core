@@ -302,8 +302,8 @@ h.run(async () => {
 	h.check(sparksAtLens > 300, `premise: the same drops with no ground to land on are drawn at 0.35 m (${sparksAtLens} lit px)`);
 	const rainAtLens = await atLens('splash', 0.35);
 	h.check(rainAtLens === 0, `rain 0.35 m from the eye is not drawn (${rainAtLens} lit px)`);
-	const rainAway = await atLens('splash', 3);
-	h.check(rainAway > 20, `rain 3 m from the eye is drawn (${rainAway} lit px)`);
+	const rainAway = await atLens('splash', 5);
+	h.check(rainAway > 20, `rain 5 m from the eye is drawn (${rainAway} lit px)`);
 
 	h.check(glErrors.length === 0, `no shader compile errors (${glErrors.slice(0, 2).join(' | ')})`);
 	await h.finish(browser, [A]);

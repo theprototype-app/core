@@ -251,8 +251,8 @@ export function particlePreset(key) {
 }
 
 /** A rain drop right at the lens is a thick white bar, so it fades with how wide it looks: unseen closer than
- * 24 times its own width, whole from 100 times (a 2.5 cm drop: 0.6 m to 2.5 m). Both shaders read these. */
-export const RAIN_NEAR = Object.freeze([24, 100]);
+ * 40 times its own width, whole from 160 times (a 2.5 cm drop: 1 m to 4 m). Both shaders read these. */
+export const RAIN_NEAR = Object.freeze([40, 160]);
 /** how much of a falling drop shows (the shaders' sum, for tests) @param {number} width m @param {number} away m from the eye */
 export function rainNearFade(width, away) {
 	const [a, b] = RAIN_NEAR;

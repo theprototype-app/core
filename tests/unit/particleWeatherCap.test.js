@@ -29,10 +29,10 @@ describe('gaps-kits: rain streaks and weather caps', () => {
 describe('rain close to the eye (2.11.1)', () => {
 	const drop = particlePreset('rain').sizeStart;
 	it('a drop at the lens is not drawn, one a few metres off is whole, and it comes in without a step', () => {
-		expect(rainNearFade(drop, 0.3)).toBe(0);
-		expect(rainNearFade(drop, 2.6)).toBe(1);
+		expect(rainNearFade(drop, 0.9)).toBe(0);
+		expect(rainNearFade(drop, 4.1)).toBe(1);
 		let last = 0;
-		for (let d = 0.3; d < 2.6; d += 0.05) {
+		for (let d = 0.3; d < 4.1; d += 0.05) {
 			const now = rainNearFade(drop, d);
 			expect(now).toBeGreaterThanOrEqual(last);
 			expect(now - last).toBeLessThan(0.06);
@@ -40,8 +40,8 @@ describe('rain close to the eye (2.11.1)', () => {
 		}
 	});
 	it('a thinner drop may come closer: what counts is how wide it looks', () => {
-		expect(rainNearFade(0.005, 0.6)).toBe(1);
-		expect(rainNearFade(0.05, 0.6)).toBe(0);
+		expect(rainNearFade(0.005, 0.9)).toBe(1);
+		expect(rainNearFade(0.05, 0.9)).toBe(0);
 	});
 	it('both views read the same two numbers, and every drop shader uses them', () => {
 		const glsl = `smoothstep(${RAIN_NEAR[0].toFixed(1)}, ${RAIN_NEAR[1].toFixed(1)}`;

@@ -1,0 +1,1 @@
+- **A scene at rest costs less while physics runs.** The object list and the open windows refresh only while something moves, no longer 60 times a second when everything lies still. Most of all this helps in a headset.

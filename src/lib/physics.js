@@ -119,6 +119,7 @@ export const remoteSimulating = writable(null);
  *   holdPeer?: string | null,
  *   samples: {t: number, pos: THREE.Vector3, quat: THREE.Quaternion}[],
  *   lastWritten: {pos: THREE.Vector3, quat: THREE.Quaternion},
+ *   told?: {pos: THREE.Vector3, quat: THREE.Quaternion},
  *   lastSent?: {pos: THREE.Vector3, quat: THREE.Quaternion},
  *   colliders: any[], shapeKey: string, fresh?: boolean, ahead?: boolean,
  *   oob?: boolean, restSince?: number | null,
@@ -2407,7 +2408,28 @@ function stepInner(now) {
 		}
 	});
 	pendingOob.forEach((entry) => handleOutOfBounds(entry, oobActionNow));
-	pokeScene();
+	tellMoves(pendingOob.length > 0);
+}
+
+/** the last step moved something: the step after it is told too, so the pose things come to rest in reaches every reader */
+let toldMoving = false;
+/**
+ * "The scene changed" only while a body moves (by the solver, a flow, a hand, a peer): each signal redraws the object
+ * list and re-runs every reader of the scene, 60 times a second, and a level at rest sent it for nothing.
+ * @param {boolean} also something besides a pose changed
+ */
+function tellMoves(also) {
+	let moving = also;
+	for (const entry of bodies) {
+		const { position: p, quaternion: q } = entry.object;
+		const was = entry.told;
+		// 0.1 mm or 0.01 degree since the last signal; by component, not by dot (the solver's quaternions are not quite unit)
+		if (was && was.pos.distanceToSquared(p) < 1e-8 && Math.abs(was.quat.x - q.x) + Math.abs(was.quat.y - q.y) + Math.abs(was.quat.z - q.z) + Math.abs(was.quat.w - q.w) < 1e-4) continue;
+		entry.told = { pos: (was?.pos ?? new THREE.Vector3()).copy(p), quat: (was?.quat ?? new THREE.Quaternion()).copy(q) };
+		moving = true;
+	}
+	if (moving || toldMoving) pokeScene();
+	toldMoving = moving;
 }
 
 /**

@@ -1502,6 +1502,7 @@
 		"physics-joints": 166,
 		"physics-joints-more": 268,
 		"physics-kinematic": 248,
+		"physics-quiet": 30,
 		"physics-pace": 180,
 		"piano-roll": 308,
 		"place-drag": 130,

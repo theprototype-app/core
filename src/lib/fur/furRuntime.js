@@ -23,6 +23,7 @@ import { headFrame } from '../hair/hairStrands.js';
 import { REDUCED_LAYER } from '../overloadGuard.js';
 import { FUR_LEVELS, furAway, furGovernor, furPaint, furStart, layersSeen, paintedCoat, shadeAsked } from './furCore.js';
 import { cornersOf } from './furParts.js';
+import { scanWhiskers, whiskersDebug } from './whiskers.js';
 import { animalsOf, choose, needOf } from './furAnimals.js';
 import { areaOf, facing, groundMap } from './coatCore.js';
 import { basisOf, buffersIn, growShared } from './furGrow.js';
@@ -826,6 +827,7 @@ export function scanFur(list, skinOf = () => null, root = null) {
 	const name = level();
 	const l = FUR_LEVELS[name];
 	bald = name === 'off' && !forced && list.length > 0;
+	scanWhiskers(list.map(([, , holder]) => holder), root, !l.shells);
 	/** @type {Map<any, [any, import('./furCore.js').Fur][]>} */
 	const by = new Map();
 	if (scene && l.coats) for (const [m, fur, holder] of list) by.get(holder)?.push([m, fur]) ?? by.set(holder, [[m, fur]]);
@@ -959,4 +961,4 @@ export function forceFurLevel(name) {
 }
 
 /** what this screen draws as fur (tests) */
-export const furDebug = () => ({ level: level(), coats: [...coats].map(([mesh, e]) => ({ uuid: mesh.uuid, ...e.coat?.debug() })) });
+export const furDebug = () => ({ level: level(), coats: [...coats].map(([mesh, e]) => ({ uuid: mesh.uuid, ...e.coat?.debug() })), whiskers: whiskersDebug() });

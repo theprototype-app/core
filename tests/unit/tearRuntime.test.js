@@ -15,7 +15,7 @@ vi.mock('../../src/stores/appStore', async () => {
 });
 vi.mock('../../src/stores/sceneStore', async () => {
 	const { writable } = await import('svelte/store');
-	return { isLocked: writable(false), objectsGroup: writable({ getObjectByProperty: () => null }) };
+	return { playing: writable(false), objectsGroup: writable({ getObjectByProperty: () => null }) };
 });
 vi.mock('../../src/lib/softbody/tearNodes.js', () => ({ fireClothTear: (...a) => h.fired.push(a), tickTearNodes: () => {}, tornOf: new Map() }));
 

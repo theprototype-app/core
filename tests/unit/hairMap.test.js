@@ -216,18 +216,61 @@ describe('in the hair record', () => {
 	it('has room for every place and step', () => expect(PLACES * PLACES * STEPS * 4 * LAYERS.length).toBe(emptyMap().rgba.length));
 });
 
+/** what is left of a shader for a material with these of the two defines @param {string} text @param {string[]} has */
+function leftOf(text, has) {
+	/** one a nesting: null = not ours, else is this side of it read @type {(boolean | null)[]} */
+	const open = [];
+	return text.split('\n').filter((line) => {
+		const [, word, name] = line.match(/^\s*#(ifdef|ifndef|if|else|endif)\b\s*(\w*)/) ?? [];
+		const ours = /^HS_(HAND|LAYERS)$/.test(name ?? '');
+		if (word === 'endif') return open.pop() === null && !open.includes(false);
+		if (word === 'else' && open.at(-1) !== null) return void open.push(!open.pop());
+		if (word && word !== 'else') open.push(ours ? has.includes(name) === (word === 'ifdef') : null);
+		return !(word && word !== 'else' && ours) && !open.includes(false);
+	}).join('\n');
+}
+
 describe('hair without colours', () => {
 	it('carries none of their work: it is only in programs with the define', async () => {
 		const THREE = await import('three');
 		const { strandVertex, strandFragment, phoneVertex } = await import('../../src/lib/hair/hairShader.js');
 		const { wetCurlsVertex, wetCurlsFragment } = await import('../../src/lib/hair/wetCurls.js');
 		const { vertexShader: v, fragmentShader: f } = THREE.ShaderLib.physical;
-		/** what is left of a text without HS_HAND @param {string} text */
-		const without = (text) => text.replace(/#ifdef HS_HAND\n((?:(?!#endif)[^])*?)(?:#else\n((?:(?!#endif)[^])*?))?#endif/g, (_, _a, b) => b ?? '');
 		for (const text of [strandVertex(v, true), strandVertex(v, true, undefined, false, true), strandFragment(f, { counted: true }), phoneVertex(v), phoneVertex(v, { wet: true }), wetCurlsVertex(v), wetCurlsFragment(f)]) {
 			expect(text).toContain('#ifdef HS_HAND');
-			expect(without(text)).not.toMatch(/vHsHand|hsMap\b|hsMapOf/);
+			expect(leftOf(text, [])).not.toMatch(/vHsHand|hsMap\b|hsMapOf/);
 		}
+	});
+});
+
+describe('hair with colours in the first layer alone', () => {
+	const ofLayers = /\bhm(All|Side|Top|Low)\b|\b(eye1|now1|toward1|past1|inside1|low1)\b/;
+	it('carries nothing of the other layers, and its place does not hang on its colour', async () => {
+		const THREE = await import('three');
+		const { strandVertex, phoneVertex, hairFragment } = await import('../../src/lib/hair/hairShader.js');
+		const { wetCurlsVertex } = await import('../../src/lib/hair/wetCurls.js');
+		const { vertexShader: v, fragmentShader: f } = THREE.ShaderLib.physical;
+		const code = (text, has) => leftOf(text, has).replace(/\/\/.*$/gm, '');
+		for (const text of [strandVertex(v, true), strandVertex(v, true, undefined, false, true), phoneVertex(v), phoneVertex(v, { wet: true }), wetCurlsVertex(v), hairFragment(f, true), hairFragment(f, false)]) {
+			const [one, all] = [code(text, ['HS_HAND']), code(text, ['HS_HAND', 'HS_LAYERS'])];
+			expect(one).toMatch(/hmLit\(hmRead\(h[rs]Map, way,/);
+			expect(one).not.toMatch(ofLayers);
+			expect(all).toMatch(/hmAll\(h[rs]Map, way,/);
+			expect(all).not.toMatch(/hmLit\(hmRead\(h[rs]Map, way,/);
+			if (!text.includes('hrPaint(')) expect(all).toMatch(/if \(hmTop > 0\.0 .*gl_Position/);
+		}
+	});
+	it('is told from its record, and from what is being painted', async () => {
+		const { handLevel, handDefines } = await import('../../src/lib/hair/hairMapShader.js');
+		const m = emptyMap();
+		colourRegion(m, 'tips', { colour: RED });
+		const one = writeMap(m);
+		colourRegion(m, 'all', { colour: GOLD, strength: 0.4, layer: 'lights' });
+		const more = writeMap(m);
+		expect([null, one, more].map((t) => handLevel(t))).toEqual([0, 1, 2]);
+		expect([0, 1, 2, 4].map((x) => handLevel(null, x))).toEqual([0, 1, 2, 2]);
+		expect(handLevel(one, 3)).toBe(2); // its first highlight is being painted
+		expect([0, 1, 2].map((l) => Object.keys(handDefines({ STANDARD: '' }, l)))).toEqual([['STANDARD'], ['STANDARD', 'HS_HAND'], ['STANDARD', 'HS_HAND', 'HS_LAYERS']]);
 	});
 });
 

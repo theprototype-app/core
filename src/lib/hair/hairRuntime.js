@@ -14,7 +14,7 @@ import { shadowTier } from '../environment';
 import { arraysChanged } from '../arrayTick.js';
 import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
 import { hairOf, hairNumbers } from './hairCore.js';
-import { NO_MAP, handUniforms, waysOf } from './hairMapShader.js';
+import { NO_MAP, handDefines, handLevel, handUniforms, waysOf } from './hairMapShader.js';
 import { HAIR_DECL, HAIR_VERTEX, hairFragment } from './hairShader.js';
 import { furOf, paintedCoat } from '../fur/furCore.js';
 import { bareParts } from '../fur/furParts.js';
@@ -26,7 +26,7 @@ import { hairAsked, hairAnswered } from './hairAsked.js';
 import { reportError } from '../errorReports.js';
 
 const ID = 'hair';
-/** mesh -> what it draws with @type {Map<any, { u: any, low: boolean, geometry: any, source: any, hand?: boolean }>} */
+/** mesh -> what it draws with @type {Map<any, { u: any, low: boolean, geometry: any, source: any, hand?: number }>} */
 let meshes = new Map();
 /** mesh -> the strands on it @type {Map<any, { key: string, hair: any, before: any, next: string, since: number, again?: boolean, flat: boolean, geometry: any, holder: any, old?: any, grown: ReturnType<typeof growHair>, u: any }>} */
 const heads = new Map();
@@ -47,13 +47,14 @@ function byHand(u, holder, h) {
 /** scalps that wait for that program @type {WeakSet<any>} */
 const handsComing = new WeakSet();
 /** The scalp's program that reads colours, as the strands have one (hairStrands.js coloursFor). One that comes with colours has it from the start, one that gets its first later
- * is drawn without for as long as it is made beside the drawing. It keeps it when they go. (A define: the program's name is the Cinematic view's while that is on.)
- * @param {any} o the mesh @param {{ hand?: boolean }} e @param {boolean} wants @param {boolean} fresh its material was put on it just now */
+ * is drawn without for as long as it is made beside the drawing; the same when a layer over the first one comes. It keeps it when they go. (A define: the program's name is the Cinematic view's while that is on.)
+ * @param {any} o the mesh @param {{ hand?: number }} e @param {number} wants hairMapShader.js handLevel @param {boolean} fresh its material was put on it just now */
 export function handProgram(o, e, wants, fresh) {
-	if (!(e.hand ||= wants)) return;
-	const has = (/** @type {any} */ m) => 'HS_HAND' in (m.defines ?? {});
+	const level = (e.hand = Math.max(e.hand ?? 0, wants));
+	if (!level) return;
+	const has = (/** @type {any} */ m) => (level > 1 ? 'HS_LAYERS' : 'HS_HAND') in (m.defines ?? {});
 	const put = (/** @type {any[]} */ list) => {
-		for (const m of list) if (!has(m)) [m.defines, m.needsUpdate] = [{ ...m.defines, HS_HAND: '' }, true];
+		for (const m of list) if (!has(m)) [m.defines, m.needsUpdate] = [handDefines(m.defines, level), true];
 	};
 	const own = [o.material].flat();
 	if (own.every(has)) return;
@@ -72,7 +73,7 @@ export function handProgram(o, e, wants, fresh) {
 			const now = o.material;
 			// another material came meanwhile: the look at the tree that finds it puts it right
 			if ([now].flat()[0] !== first) return void handsComing.delete(first); // (and this one may come back: then it asks again)
-			const done = () => put(own);
+			const done = () => (handsComing.delete(first), put(own)); // (more layers may have come meanwhile: the next look asks for those)
 			if (!renderer.compileAsync) return done();
 			const twins = own.map(twinOf);
 			put(twins);
@@ -214,7 +215,7 @@ export function scanHair(root) {
 			const shade = e.u.hrCap.value.w; // its coat's own to say (furRuntime.js)
 			write(e.u, (!coat && drawnAs(heads.get(o), hair)) || hair);
 			byHand(e.u, holder, hair);
-			handProgram(o, e, !!hair.map, e !== was);
+			handProgram(o, e, hair.map ? handLevel(hair.map, e.u.hrMapAt.value.x) : 0, e !== was);
 			const on = heads.get(o);
 			(on?.old ?? on?.grown)?.shade(e.u); // the hair that is on the head now
 			if (coat && shade < 0.5) e.u.hrCap.value.w = shade;

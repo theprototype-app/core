@@ -1,5 +1,5 @@
 // Colours by hand (hairMap.js), as the hair's shaders read them: the scalp once a pixel, a strand once a corner. A head without
-// any skips it all. The Cinematic twin is `handNodes` in cinematic/hairCover.js: change both together.
+// any skips it all, and one whose colours are all in the first layer skips the other layers' work (HS_LAYERS beside HS_HAND: handDefines). The Cinematic twin is `handNodes` in cinematic/hairCover.js: change both together.
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
 
@@ -26,6 +26,7 @@ vec4 hmLit(vec4 c, float wet) {
 vec4 hmOver(vec4 c, vec4 on, float much) {
 	return vec4(c.rgb * (1.0 - much) + on.rgb / max(on.a, 1e-4) * much, 1.0 - (1.0 - c.a) * (1.0 - much));
 }
+#ifdef HS_LAYERS
 float hmSide = 1.0; // is this side of the head the one that is looked at: a strand picked by itself on the far side was ragged bits behind the neck
 float hmTop = 0.0; // of a strand picked by itself, and less of a wide tress: it lies over the hair beside it, or it came and went
 // all layers of it (hairMap.js LAYERS): luck = this tress's number, 0..1: where so many of ten take the other colour, those under it do, each from
@@ -66,6 +67,7 @@ vec4 hmAll(sampler2D map, vec3 q, float t, float wet, float more, float luck, fl
 float hmLow(vec3 q, float bed, float t) {
 	return max(1.0 - smoothstep(-0.4, -0.05, q.y / max(length(q), 1e-6) - 0.3 * bed), bed * smoothstep(0.5, 0.75, t));
 }
+#endif
 vec3 hmOn(vec3 own, vec4 c) {
 	return own * (1.0 - c.a) + c.rgb;
 }
@@ -89,9 +91,13 @@ void hrPaint(vec3 own) {
 	float far1 = clipped ? clamp(1.3 - 1.4 * vHrAt.z / hrCap.z, 0.0, 1.0) * clamp(0.45 + 0.9 * (down - 0.4) + 0.08 * streak, 0.0, 0.9) : 0.0;
 	// with strands on it the scalp is their roots; without, a hair is as long as the hair goes down
 	vec3 way = vec3(vHrAt.x, vHrAt.y - hrSpan.x + hrMapAt.y * hrSpan.y, vHrAt.z);
+	#ifdef HS_LAYERS
 	// (its tresses are lines down the head, as wide as the head has them; under strands they are their roots, too thin to tell apart)
 	float line = round1 * (hrMapAt.x > 3.5 ? 5.0 : hrMapAt.x > 2.5 ? 9.0 : 16.0) + 0.35 * sin(down * 9.0 + round1 * 3.0), tress = fract(sin(floor(line) * 12.9898) * 43758.5453);
 	vec4 c = hmAll(hrMap, way, hrBare > 0.5 ? down / max(hrCap.x, 0.05) : far1, hrMapAt.z, hrMapAt.x, hrBare > 0.5 || clipped ? tress : 0.5, hmLow(way, 0.0, 0.0), vec2(0.5), 0.08, vec2(0.5, 0.0));
+	#else
+	vec4 c = hmLit(hmRead(hrMap, way, hrBare > 0.5 ? down / max(hrCap.x, 0.05) : far1, 0.0), hrMapAt.z);
+	#endif
 	// in one bright colour it was a flat print. Its tone goes up and down, and where the colour is thin it comes in streaks
 	if (clipped) {
 		hrHand = c.a;
@@ -100,7 +106,11 @@ void hrPaint(vec3 own) {
 	}
 	// what light there is on the skin behind long hair came through that hair. In a gap it was a black hole, seen the more the brighter the colour. (The Cinematic view has light enough there)
 	if (hrBare < 0.5 && hrCap.w > 1.5) {
+		#ifdef HS_LAYERS
 		vec4 over = hmAll(hrMap, way, 0.3, hrMapAt.z, hrMapAt.x, 0.5, 1.0, vec2(0.5), 0.08, vec2(0.5, 0.0));
+		#else
+		vec4 over = hmLit(hmRead(hrMap, way, 0.3, 0.0), hrMapAt.z);
+		#endif
 		hrVeil = vec4(over.rgb / max(over.a, 1e-3), over.a * (1.0 - smoothstep(-0.1, 0.25, vHrAt.z / hrCap.z)) * smoothstep(0.35, 0.6, down));
 		hrUnder = smoothstep(0.6, 0.95, down);
 	}
@@ -132,6 +142,7 @@ vec4 hsHand(float t, float brief, bool forehead) {
 	vec3 root = texelFetch(hsTex, ivec2(0, g0), 0).xyz + mat3(texelFetch(hsTex, ivec2(last + 1, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 2, g0), 0).xyz, texelFetch(hsTex, ivec2(last + 3, g0), 0).xyz) * (aRoot.xyz + (aBlend.z < -0.5 ? vec3(0.0) : aLock.xyz)); // (a lock is one colour: where two meet, hair by hair was a mix of both)
 	// a forehead's few short hairs are not the tips of anything: in the tips' colour they were specks
 	vec3 way = (hsMapOf * vec4(root, 1.0)).xyz;
+	#ifdef HS_LAYERS
 	// a tress: a whole lock, a quarter of one (the side of its middle it grows on), or a few hairs
 	vec3 side1 = step(vec3(0.0), aLock.xyz);
 	float luck = fract(aRand.y * 5.37 + (hsMapAt.x > 3.5 ? 0.0 : dot(side1, vec3(0.31, 0.47, 0.23)) + (hsMapAt.x > 2.5 ? 0.0 : 3.7 * aRand.x)));
@@ -152,6 +163,9 @@ vec4 hsHand(float t, float brief, bool forehead) {
 	float under = max(inside1, low1 * mix(step(fract(aRand.y * 3.71 + 0.3), 0.37) * smoothstep(0.36, 0.56, t - later), 1.0, brief));
 	vec4 c = hmAll(hsMap, way, forehead ? 0.3 * t : t, hsMapAt.z, hsMapAt.x, luck, under, vec2(fract(aRand.x * 11.3 + aRand.w * 5.9), fract(aRand.z * 9.7 + aRand.x * 3.3)), hsMapAt.y, vec2(fract(aRand.y * 5.37 + dot(side1, vec3(0.31, 0.47, 0.23))), 1.0 - smoothstep(1.0, 3.0, hsForm.x * hsView.x / max(distance(cameraPosition, root), 1e-3))));
 	hmTop *= smoothstep(-0.1, 0.3, toward1); // (only on the side one looks at: from behind it would show through)
+	#else
+	vec4 c = hmLit(hmRead(hsMap, way, forehead ? 0.3 * t : t, 0.0), hsMapAt.z);
+	#endif
 	// where it is thin some hairs take more of it than others: all alike, teal over brown was one grey
 	c *= 1.0 + 1.4 * (1.0 - c.a) * (fract(aRand.x * 7.7 + aRand.z * 3.1) - 0.5) * min(1.0, 4.0 * c.a);
 	// blue, teal and green differ less from hair to hair by their pigment than brown does (hsPigment), and were one flat sheet: some hairs and locks are deeper
@@ -176,8 +190,9 @@ const faceOf = new THREE.Vector3();
 /** what a corner hands on, and what a pixel does with it before anything asks for the hair's colour */
 export const HAND_VARY = '#ifdef HS_HAND\ncentroid varying vec4 vHsHand;\n#endif\n';
 export const HAND_BODY = '\n#ifdef HS_HAND\nmaterial.diffuseColor = material.diffuseColor * (1.0 - vHsHand.a) + vHsHand.rgb;\n#endif\n';
-/** hmTop: a corner goes along the line of sight, so it stays at the same place in the picture, but in front of the locks that lay over it. One edge more than the other: flat, it came through the next lock in a straight line across, a square end */
-export const HAND_TOP = 'if (hmTop > 0.0 && !hsGone && !isOrthographic) gl_Position = projectionMatrix * vec4(mvPosition.xyz * (1.0 - hmTop * (1.0 + 0.4 * hsK.y) * min(0.3, 0.2 * hsTall / length(mvPosition.xyz))), 1.0);';
+/** hmTop: a corner goes along the line of sight, so it stays at the same place in the picture, but in front of the locks that lay over it. One edge more than the other: flat, it came through the next lock in a straight line across, a square end.
+ * Only where there are layers: a corner's place that hangs on its colour is worked out twice by a phone, whose first pass asks for the places alone */
+export const HAND_TOP = '#ifdef HS_LAYERS\nif (hmTop > 0.0 && !hsGone && !isOrthographic) gl_Position = projectionMatrix * vec4(mvPosition.xyz * (1.0 - hmTop * (1.0 + 0.4 * hsK.y) * min(0.3, 0.2 * hsTall / length(mvPosition.xyz))), 1.0);\n#endif';
 /** @param {string} call */
 export const handOut = (call) => `\n#ifdef HS_HAND\nvHsHand = ${call};\n${HAND_TOP}\n#endif\n`;
 
@@ -187,5 +202,10 @@ NO_MAP.magFilter = NO_MAP.minFilter = THREE.LinearFilter; // as the real ones ha
 NO_MAP.needsUpdate = true;
 /** Does a head need the programs that read colours? It has some, or its record says so and they are still on their way (`has`) @param {any} at its hrMapAt or hsMapAt */
 export const wantsHand = (at) => !!at && (!!at.has || at.value.x > 0.5);
+/** Which of the programs that read colours a head needs: 0 = none, 1 = the first layer alone, 2 = all of them. Its record says it before its picture is there
+ * ('h2.' = more than the first layer, hairMap.js writeMap) @param {string | null | undefined} map @param {number} [x] its hrMapAt.x or hsMapAt.x */
+export const handLevel = (map, x = 0) => (x > 1.5 || map?.startsWith('h2.') ? 2 : x > 0.5 || map ? 1 : 0);
+/** a material's defines with that level's @param {any} defines @param {number} level */
+export const handDefines = (defines, level) => ({ ...defines, ...(level > 0 && { HS_HAND: '' }), ...(level > 1 && { HS_LAYERS: '' }) });
 /** what a head's scalp and strands read; the look at the tree fills it in (hairRuntime.js) */
 export const handUniforms = () => ({ hrMap: { value: NO_MAP }, hrMapAt: { value: new THREE.Vector3(0, 0.5, 1) } });

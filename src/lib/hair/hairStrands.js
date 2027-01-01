@@ -13,7 +13,7 @@ import { drawnAsPrepared } from '../render/shadowBetween.js';
 import { hairNumbers } from './hairCore.js';
 import { boneOf, hairBody } from './hairBody.js';
 import { strandFragment, strandVertex, phoneFragment, phoneVertex } from './hairShader.js';
-import { NO_MAP, waysOf } from './hairMapShader.js';
+import { NO_MAP, handDefines, handLevel, waysOf } from './hairMapShader.js';
 import { compileAsync } from '../render/compile.js';
 import { registerFrameObserver } from '../sceneBudget.js';
 import { growWetCurls } from './wetCurls.js';
@@ -772,7 +772,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		m.customProgramCacheKey = () => 'hairstrands3' + (isDry() ? 'dry' : '') + (crop ? 'crop' : '') + (fewDry ? 'few' : sameShape(isDry()) ? 'same' : '');
 	};
 	program(material, () => dryNow);
-	if (hair.map) Object.assign(material, { defines: { ...material.defines, HS_HAND: '' } });
+	material.defines = handDefines(material.defines, handLevel(hair.map));
 	/** the program for wet hair, made beside the drawing when the first water comes; the hair is drawn dry for that long @type {any} */
 	let soaking = null;
 	let ready = false;
@@ -897,32 +897,37 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			made.send(shown && !r1.isWebGPURenderer && curlsHere > 0 ? Math.min(1, keep * Math.max(1, made.u.hsForm.value.x / u.hsForm.value.x)) : 0, high);
 		};
 	}
-	/** The programs that read colours, made beside the drawing when this head gets its first: it is drawn without them for that long. It keeps them when the colours go. @type {any[] | null} */
-	let coloured = hair.map ? [] : null;
+	/** The programs that read colours, made beside the drawing when this head gets its first, and once more when it gets a layer over the first one: it is drawn without them for that long.
+	 * It keeps them when the colours go. @type {any[]} */
+	const coloured = [];
+	/** which it has (hairMapShader.js handLevel), and are others on their way? */
+	let [handNow, handComes] = [handLevel(hair.map), false];
 	/** @param {any} renderer @param {any} drawnIn @param {any} camera */
 	function coloursFor(renderer, drawnIn, camera) {
-		if (coloured || renderer.isWebGPURenderer || !(u.hsMapAt.value.x > 0.5)) return;
+		const wants = handLevel(null, u.hsMapAt.value.x);
+		if (handComes || wants <= handNow || renderer.isWebGPURenderer) return;
 		const of = () => [material, ...(fringe?.materials ?? []), ...(curls ? [curls.mesh.material] : [])];
 		const done = () => {
 			if (gone1) return;
+			[handNow, handComes] = [wants, false];
 			for (const m of of()) {
-				m.defines.HS_HAND = '';
+				m.defines = handDefines(m.defines, wants);
 				m.needsUpdate = true;
 			}
 		};
-		coloured = [];
+		handComes = true;
 		if (!renderer.compileAsync) return done();
 		const target = renderer.getRenderTarget();
 		setTimeout(() => {
 			if (gone1) return;
 			const twins = of().map((m) => {
 				const twin = Object.assign(m.clone(), { onBeforeCompile: m.onBeforeCompile, customProgramCacheKey: m.customProgramCacheKey });
-				twin.defines = { ...m.defines, HS_HAND: '' };
+				twin.defines = handDefines(m.defines, wants);
 				const o = new THREE.Mesh(geometry, twin);
 				o.receiveShadow = true;
 				return o;
 			});
-			coloured = twins.map((o) => o.material);
+			coloured.push(...twins.map((o) => o.material));
 			const was = renderer.getRenderTarget();
 			renderer.setRenderTarget(target);
 			const made = twins.map((o) => compileAsync(renderer, o, camera, drawnIn));
@@ -942,7 +947,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	strands.castShadow = tier === 'pc';
 	strands.receiveShadow = true;
 	/** what programs it draws with: heads of one kind share them */
-	const kind = tier + (crop ? ' crop' : '') + (hair.map ? ' hand' : '');
+	const kind = tier + (crop ? ' crop' : '') + ['', ' hand', ' layers'][handLevel(hair.map)];
 	let stands = false;
 	let gone1 = false;
 	/** a picture had it: only then may go what was there before */
@@ -1120,7 +1125,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	/** What it has on the card. Once more when a preparation ends that began before it was gone: three puts there again whatever it still needs for it. */
 	const giveBack = () => {
 		soaking?.material.dispose();
-		coloured?.forEach((m) => m.dispose());
+		coloured.forEach((m) => m.dispose());
 		curls?.dispose();
 		geometry.dispose();
 		material.map = null;

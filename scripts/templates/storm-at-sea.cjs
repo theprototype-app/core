@@ -8,6 +8,8 @@ const { graphBuilder } = require('./_builders.cjs');
 
 const WOOD = { color: 0x4a3526, roughness: 0.28, clearcoat: 0.7, clearcoatRoughness: 0.18 }; // wet: dark, with a film
 const DARK = { color: 0x43362c, roughness: 0.4, clearcoat: 0.4, clearcoatRoughness: 0.3 };
+// the barrels' lids lie flat: with the film on, each mirrored the Sky fill whole and was nearly white from the deck
+const CASK = { roughness: 0.9 };
 const IRON = { color: 0x24272b, roughness: 0.35, metalness: 0.8 };
 const ROPE = { color: 0x8a7a5c, roughness: 0.9 };
 
@@ -103,14 +105,17 @@ module.exports = {
 				{ type: 'light', kind: 'point', name: 'Lantern light', color: 0xffa14a, intensity: 9, distance: 9, decay: 2, pos: [0.75, 1.95, 2.6] },
 				{ type: 'cylinder', name: 'Bell post', ...DARK, r: 0.05, h: 1.4, pos: [-0.9, 1.5, 1.6] },
 				{ type: 'cone', name: 'Bell', color: 0xb98b3e, metalness: 0.9, roughness: 0.25, r: 0.2, h: 0.32, pos: [-0.9, 2.05, 1.6] },
-				{ type: 'cylinder', name: 'Barrel 1', ...WOOD, r: 0.32, h: 0.8, pos: [1.6, 1.24, 1.4] },
-				{ type: 'cylinder', name: 'Barrel 2', ...DARK, r: 0.3, h: 0.75, pos: [1.75, 1.2, 0.6] }
+				{ type: 'cylinder', name: 'Barrel 1', color: WOOD.color, ...CASK, r: 0.32, h: 0.8, pos: [1.6, 1.24, 1.4] },
+				{ type: 'cylinder', name: 'Barrel 2', color: DARK.color, ...CASK, r: 0.3, h: 0.75, pos: [1.75, 1.2, 0.6] }
 			]
 		},
-		{ type: 'empty', name: 'Rain', pos: [0, 12, 0], particles: { preset: 'rain', area: [58, 58], count: 4000, fall: 11.2, lifetime: 1.4, wind: [2.6, 0, 0.8] } }
+		{ type: 'empty', name: 'Rain', pos: [0, 12, 0], particles: { preset: 'rain', area: [58, 58], count: 4000, fall: 11.2, lifetime: 1.4, wind: [2.6, 0, 0.8] } },
+		// weak and cool, from the start view's side: the ship reads against the night, the lantern stays the warmest light
+		{ type: 'light', kind: 'point', name: 'Sky fill', color: 0x8aa8dc, intensity: 70, distance: 30, decay: 2, pos: [9, 8, -8] }
 	],
 	graphs: { Bell: g.done(), 'Lantern light': gutter.done() },
-	view: { pos: [3.2, 3.1, 9.6], target: [-0.6, 3.6, -6] },
+	// from the starboard bow: the ship, the cabin and the lit lantern (from astern it was a black cabin wall)
+	view: { pos: [14.3, 4.2, -7], target: [0, 2.6, -0.4] },
 	// Play starts on the deck, looking at the bow; the deck rides between 0.2 and 1.95 m here, so the feet start near its top
 	physics: { simOnLoad: true, play: { spawn: { position: [0.4, 1.7, 2.3], yaw: 0 } } }
 };

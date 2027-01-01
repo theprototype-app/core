@@ -189,9 +189,11 @@ function placeToast() {
 	toast.mesh.quaternion.copy(_q);
 }
 
-/** Show one line in the headset, after the ones before it. @param {string} text @param {number} [ms] stays up this long whatever waits */
+/** Show one line in the headset, after the ones before it. @param {string} text @param {number} [ms] the answer to a press: at once, for this long */
 export function showHeadsetToast(text, ms) {
-	if (presenting()) sayInHeadset(text, ms);
+	if (!presenting()) return;
+	sayInHeadset(text, ms);
+	if (ms) placeToast();
 }
 
 /** @type {(() => void)[]} */

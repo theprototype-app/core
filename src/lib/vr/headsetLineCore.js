@@ -1,5 +1,6 @@
 // THE HEADSET LINE, its order and timing (pure, no three, no stores). One line at a time under the view:
 //   - a plain line shows for a reading time, sooner replaced when others wait;
+//   - the answer to something the wearer just did (a line with its own time) comes at once and keeps its time;
 //   - a question that is open on the page says that it waits, and says it again every REMIND_MS, REMINDERS times, until it is answered;
 //   - a scene load is a live line: it fills the gaps and steps aside for a message.
 export const MIN_MS = 2500;
@@ -63,14 +64,23 @@ export function createLineQueue() {
 	let live = '';
 	return {
 		/** a plain line; the same words already waiting or on screen are not said twice
-		 * @param {string} text @param {number} [ms] stays up this long whatever waits */
+		 * @param {string} text @param {number} [ms] the answer to what the wearer just did: shown at once, in place of the line on
+		 * screen, and for this long whatever waits */
 		say(text, ms) {
 			const t = oneLine(text);
-			const same = lines.find((l) => l.text === t);
-			if (same && ms) same.ms = ms;
-			if (!t || same) return;
-			lines.push({ key: 'say:' + t, text: t, question: false, next: 0, said: 0, ms });
-			const waiting = lines.filter((l) => !l.question && l !== shown?.line);
+			if (!t) return;
+			let line = lines.find((l) => l.text === t);
+			if (!line) lines.push((line = { key: 'say:' + t, text: t, question: false, next: 0, said: 0 }));
+			if (ms) {
+				line.ms = ms;
+				if (shown && shown.line !== line) {
+					// a question comes back after it, a plain line had its turn
+					if (!shown.line.question) lines = lines.filter((l) => l !== shown?.line);
+					shown = null;
+				}
+				lines = [line, ...lines.filter((l) => l !== line)];
+			}
+			const waiting = lines.filter((l) => !l.question && !l.ms && l !== shown?.line);
 			if (waiting.length > WAITING) lines = lines.filter((l) => l !== waiting[0]);
 		},
 		/** a question is open @param {string} key @param {string} text */
@@ -101,8 +111,8 @@ export function createLineQueue() {
 				else lines = lines.filter((l) => l !== shown?.line);
 				shown = null;
 			}
-			// questions first: somebody waits for them
-			const line = lines.find((l) => l.question && due(l)) ?? lines.find(due);
+			// the answer to a press, then questions (somebody waits for them), then the rest
+			const line = lines.find((l) => l.ms && due(l)) ?? lines.find((l) => l.question && due(l)) ?? lines.find(due);
 			if (!line) return live;
 			shown = { line, since: now };
 			return line.text;

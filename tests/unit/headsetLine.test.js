@@ -19,14 +19,29 @@ describe('the headset line', () => {
 		expect(q.at(MIN_MS - 1)).toBe(long);
 		expect(q.at(MIN_MS)).toBe('next');
 	});
-	it('a line with its own time keeps it while others wait, also when the page said the same words first', () => {
+	it('a line with its own time comes at once and keeps it, also when the page said the same words first', () => {
 		const q = createLineQueue();
+		q.say('old');
+		expect(q.at(0)).toBe('old');
+		q.say('waiting');
 		q.say('Aligned for now.');
 		q.say('Aligned for now.', 9000);
-		q.say('next');
+		expect(q.at(1)).toBe('Aligned for now.');
+		expect(q.at(9000)).toBe('Aligned for now.');
+		expect(q.at(9001)).toBe('waiting');
+		q.say('second press', 9000);
+		expect(q.at(9002)).toBe('second press');
+		q.say('third press', 9000);
+		expect(q.at(9003)).toBe('third press');
+		expect(q.at(18003)).toBe('');
+	});
+	it('a question cut short by such a line comes back after it', () => {
+		const q = createLineQueue();
+		q.ask('k', 'Share?');
 		q.at(0);
-		expect(q.at(8999)).toBe('Aligned for now.');
-		expect(q.at(9000)).toBe('next');
+		q.say('now', 5000);
+		expect(q.at(1)).toBe('now');
+		expect(q.at(5001)).toBe(questionText('Share?'));
 	});
 	it('does not say the same words twice while they are up, and keeps the newest when many wait', () => {
 		const q = createLineQueue();

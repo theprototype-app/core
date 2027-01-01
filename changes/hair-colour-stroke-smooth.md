@@ -1,0 +1,1 @@
+- **Fixed:** painting hair by hand no longer hitches about three times a second, and lifting the finger is quicker, most of all on a phone.

@@ -2,7 +2,7 @@
 // 34 R4 (A5): one concern of src/lib/vr/vrControls.js, which re-exports the public names unchanged.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { globalScene, editorMode, worldRig, objectsGroup, selectedObject } from '../../stores/sceneStore';
+import { globalScene, editorMode, worldRig, objectsGroup, selectedObject, isVRMode, vrPlaying } from '../../stores/sceneStore';
 import { resolvePlaySettings, playPublishers } from '../playSettings';
 import { hudDocs, isGameHud } from '../hudDocs';
 import { setEditorMode, toggleEditorMode } from '../objectActions';
@@ -53,6 +53,7 @@ export function modeHand() {
 
 /** Scene's onsessionstart (after the base space is live). */
 export function onVRSessionStart() {
+	followPlaying();
 	noteXRBaseSpace();
 	// A session cannot wait for the scene (it is granted only inside its press), so what Play DECIDES waits: is this a
 	// game, where is its spawn, does it want physics. Asked of half a scene (a guest who came in early) each answered no
@@ -84,6 +85,30 @@ function beginVRPlay() {
 	else if (get(editorMode) === 'interact') enterInteractVR();
 	else editStartPending = startsInFront();
 	updateModeLabel();
+}
+
+// ---- WHO PLAYS ------------------------------------------------------------------------------------
+// Interact in a headset is Play (On Play start / stop, a fresh run, what the others are told), as on a screen. It counts
+// from when the scene is in: a guest's first moments would start the round on half a scene. Edit or the session's end
+// stops it; the headset taken off or the system menu does not (the session goes on).
+/** the session the wait below counts from @type {any} */
+let playSession = null;
+let playSessionAt = 0;
+/** @type {any} */
+let playTimer = null;
+
+function followPlaying() {
+	clearTimeout(playTimer);
+	const session = renderer?.xr?.getSession?.() ?? null;
+	if (session !== playSession) {
+		playSession = session;
+		playSessionAt = Date.now();
+	}
+	// an AR table's Interact looks at a placed scene: its own Play button plays
+	if (!session || !get(isVRMode) || get(editorMode) !== 'interact' || arTableActive()) return vrPlaying.set(false);
+	if (get(vrPlaying)) return;
+	if (sceneStillComing(Date.now() - playSessionAt)) playTimer = setTimeout(followPlaying, 100);
+	else vrPlaying.set(true);
 }
 
 /** Interact starts at 1:1, on the spawn, with no editor gesture half-done. */
@@ -408,6 +433,7 @@ let lastEditorMode = get(editorMode);
 editorMode.subscribe((mode) => {
 	if (mode === lastEditorMode) return;
 	lastEditorMode = mode;
+	followPlaying();
 	if (!renderer?.xr?.getSession?.()) return endVRPlayHere(false);
 	// 50 R1: an AR table's Interact is a player's view of a placed scene — no 1:1 reset, no spawn
 	if (arTableActive()) return;
@@ -415,3 +441,4 @@ editorMode.subscribe((mode) => {
 	else endVRPlayHere(true); // 60 Q1
 	updateModeLabel();
 });
+isVRMode.subscribe(followPlaying); // the session's end

@@ -17,7 +17,7 @@ import { isManySelector, resolveSelector } from '../selectorCore.js'; // 102b-fl
 import { get } from 'svelte/store';
 import * as THREE from 'three';
 import { refProblem, sceneRef } from './objectRefScene.js';
-import { objectsGroup, isLocked, globalCamera } from '../../stores/sceneStore.js';
+import { objectsGroup, isLocked, playing as playingNow, globalCamera } from '../../stores/sceneStore.js';
 import { notifications } from '../../stores/appStore.js';
 import { allNodes, allEdges, flowTriggers, scriptErrors } from '../../stores/flowStore.js';
 import { hudDocs, hudRuntime, roundCard } from '$lib/hudDocs.js';
@@ -211,7 +211,7 @@ export function kitDocSummary(doc) {
 async function inspectRuntime(args) {
 	const w = await world();
 	const base = {
-		playingHere: get(isLocked) === true,
+		playingHere: get(playingNow),
 		game: gameView(),
 		...(await authorityView())
 	};

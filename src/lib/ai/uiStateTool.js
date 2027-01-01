@@ -22,7 +22,7 @@ import {
 	orbitControls,
 	globalRenderer,
 	isVRMode,
-	isLocked
+	playing
 } from '../../stores/sceneStore.js';
 import { inspectorClose, inspectorKind, showToastById } from '../../stores/appStore.js';
 import { activeGraphId, flowGraphs, SCENE_GRAPH } from '../../stores/flowStore.js';
@@ -178,7 +178,7 @@ async function cameraView() {
 				...(through.uuid ? { uuid: through.uuid, name: through.name } : {})
 			};
 	} catch {}
-	if (get(isLocked) === true) out.playing = true;
+	if (get(playing)) out.playing = true;
 	return out;
 }
 

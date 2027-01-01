@@ -1,5 +1,5 @@
 // 92 (GC1) — WHAT THE TITLE SCREEN'S BUTTONS DO, for both renderers (TitleScreen.svelte on a screen; the
-// headset's game panel reads `titleModel`). A LAZY chunk (the title screen's own).
+// headset's game board draws them through vr/vrTitle.js). A LAZY chunk (the title screen's own).
 //
 //   Continue    the newest save slot (GC5): play starts, then the slot loads (level, kept state, checkpoint)
 //   Play        no slots: play. Slots on: a NEW game in the first empty slot; all three full = pick the
@@ -17,6 +17,7 @@ import { requestPlay, embedMode } from './playMode';
 import { leaveToEditor, openSettingsCard } from './gameShell';
 import { exportConfig } from './export/exportBoot.js';
 import { showToast } from '../stores/appStore';
+import { isVRMode } from '../stores/sceneStore';
 import { listSlots, newestSlot, firstEmptySlot, loadSlot, newGameInSlot } from './saveSlots.js';
 
 /** the buttons right now */
@@ -40,7 +41,8 @@ function enterGame() {
 	const mode = get(titleScreen).mode;
 	markTitlePassed(true);
 	closeTitleScreen();
-	if (mode === 'start' || get(embedMode)) {
+	// in a headset the player is in the game already: only the title stood in front of it
+	if (!get(isVRMode) && (mode === 'start' || get(embedMode))) {
 		// the export's "start fullscreen" asks inside THIS gesture, before the lock does
 		if (exportConfig?.startFullscreen && typeof document !== 'undefined' && document.fullscreenEnabled && !document.fullscreenElement) {
 			try {
@@ -54,9 +56,9 @@ function enterGame() {
 }
 
 /**
- * VR (claude:9, 92-int): the title is skipped and the game starts the way the title's Play would — a new
- * game in the first EMPTY slot when the game keeps saves; with all three full nothing is overwritten (the
- * headset's game panel has Save / Load). Never opens a page: a headset cannot see one.
+ * A session with no title page (its part did not load, a phone's AR table, Film): the game starts the way the
+ * title's Play would, with a new game in the first EMPTY slot when the game keeps saves; with all three full
+ * nothing is overwritten. Never opens a page: nobody could see one.
  */
 export function startWithoutTitle() {
 	debug.items.push('vr-skip');

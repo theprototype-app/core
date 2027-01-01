@@ -1,0 +1,1 @@
+- **Fixed: a menu you were moving no longer freezes when you put the controllers down.** Holding a VR window with the other grip and then switching to bare hands left it hanging in the air. It now goes back to following your hand.

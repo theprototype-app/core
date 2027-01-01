@@ -4,7 +4,7 @@ import { createSlowStepWatch, PHYSICS_SLOW_MS, PHYSICS_SLOW_STEPS, PHYSICS_GAP_M
 import { registerMetricSource } from './sceneBudget';
 import { writable, get } from 'svelte/store';
 import { flowGraphs, allNodes, allEdges, SCENE_GRAPH, runtimeGraph } from '../stores/flowStore';
-import { objectsGroup, lockedObjects, selectedObject, selectedObjects, pokeScene, editorMode, isLocked, sceneRevision } from '../stores/sceneStore';
+import { objectsGroup, lockedObjects, selectedObject, selectedObjects, pokeScene, editorMode, isLocked, playing as playingNow, sceneRevision } from '../stores/sceneStore';
 import { resolveTargets } from './selectorPick.js'; // 102b-flows: a selector may name a set
 import { peers, showToast, openSceneSection, peerPlayModes } from '../stores/appStore';
 import { recordTransformSet, recordEntry, undoStack, redoStack } from './history';
@@ -119,6 +119,7 @@ export const remoteSimulating = writable(null);
  *   holdPeer?: string | null,
  *   samples: {t: number, pos: THREE.Vector3, quat: THREE.Quaternion}[],
  *   lastWritten: {pos: THREE.Vector3, quat: THREE.Quaternion},
+ *   told?: {pos: THREE.Vector3, quat: THREE.Quaternion},
  *   lastSent?: {pos: THREE.Vector3, quat: THREE.Quaternion},
  *   colliders: any[], shapeKey: string, fresh?: boolean, ahead?: boolean,
  *   oob?: boolean, restSince?: number | null,
@@ -2407,7 +2408,30 @@ function stepInner(now) {
 		}
 	});
 	pendingOob.forEach((entry) => handleOutOfBounds(entry, oobActionNow));
-	pokeScene();
+	tellMoves(pendingOob.length > 0);
+}
+
+/** the last step moved something: the step after it is told too, so the pose things come to rest in reaches every reader */
+let toldMoving = false;
+/**
+ * "The scene changed" only while a body moves (by the solver, a flow, a hand, a peer): each signal redraws the object
+ * list and re-runs every reader of the scene, 60 times a second, and a level at rest sent it for nothing.
+ * @param {boolean} also something besides a pose changed
+ */
+function tellMoves(also) {
+	let moving = also;
+	for (const entry of bodies) {
+		const { position: p, quaternion: q } = entry.object;
+		const was = entry.told;
+		// 0.1 mm or 0.01 degree since the last signal; by component, not by dot (the solver's quaternions are not quite unit).
+		// q and -q are one rotation, and a save hands a tumbled body back with the other sign: that is no move
+		const s = was && was.quat.dot(q) < 0 ? -1 : 1;
+		if (was && was.pos.distanceToSquared(p) < 1e-8 && Math.abs(was.quat.x - s * q.x) + Math.abs(was.quat.y - s * q.y) + Math.abs(was.quat.z - s * q.z) + Math.abs(was.quat.w - s * q.w) < 1e-4) continue;
+		entry.told = { pos: (was?.pos ?? new THREE.Vector3()).copy(p), quat: (was?.quat ?? new THREE.Quaternion()).copy(q) };
+		moving = true;
+	}
+	if (moving || toldMoving) pokeScene();
+	toldMoving = moving;
 }
 
 /**
@@ -3377,7 +3401,7 @@ function successionFacts(gone, skip = []) {
 		me,
 		peers: open,
 		gone,
-		playing: (/** @type {string} */ id) => (id === me ? get(isLocked) === true : modes[id] === 'playing'),
+		playing: (/** @type {string} */ id) => (id === me ? get(playingNow) : modes[id] === 'playing'),
 		agents,
 		roleOf: typeof info?.roleOf === 'function' ? (/** @type {string} */ id) => info.roleOf(id) : null,
 		selfOffline: signallingDown(),

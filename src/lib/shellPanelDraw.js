@@ -72,7 +72,7 @@ function roundRect(g, x, y, w, h, r) {
 
 /**
  * @typedef {{page: string, title: string, subtitle: string,
- *   items: {id: string, label: string}[],
+ *   items: {id: string, label: string, accent?: boolean}[],
  *   levels: {list: {id: string, label: string, locked?: boolean, stars?: number}[], current: string | null} | null,
  *   settings: {id: string, label: string, type: string, value: any, display: string, min?: number, max?: number, game?: boolean}[],
  *   help: string[], fps?: string | null,
@@ -83,7 +83,7 @@ function roundRect(g, x, y, w, h, r) {
  */
 
 /** the sub-pages' content starts here, in stage px */
-const PAGE_TOP = 110;
+export const PAGE_TOP = 110;
 /** one tab row above the level grid (50 px tabs + the gap under them) */
 const TAB_ROW = 64;
 
@@ -150,11 +150,9 @@ export function drawShellPage(g, model, opts) {
 	g.textAlign = 'center';
 	g.textBaseline = 'middle';
 	g.fillStyle = '#f9fafb';
-	g.font = `800 ${Math.round(40 * k)}px system-ui, sans-serif`;
-	g.fillText(model.title, W / 2, 46 * k);
+	g.fillText(fitLabel(g, model.title, W - 80 * k, 800, 40 * k), W / 2, 46 * k);
 	g.fillStyle = '#93c5fd';
-	g.font = `500 ${Math.round(20 * k)}px system-ui, sans-serif`;
-	g.fillText(model.subtitle + (model.fps ? '  ·  ' + model.fps : ''), W / 2, 84 * k);
+	g.fillText(fitLabel(g, model.subtitle + (model.fps ? '  ·  ' + model.fps : ''), W - 80 * k, 500, 20 * k), W / 2, 84 * k);
 
 	const top = PAGE_TOP;
 	if (model.page === 'main') {
@@ -162,7 +160,7 @@ export function drawShellPage(g, model, opts) {
 		const bh = 56;
 		const gap = 12;
 		model.items.forEach((item, i) => {
-			button('shell:item:' + item.id, item.label, (SHELL_STAGE.w - bw) / 2, top + i * (bh + gap), bw, bh, { accent: item.id === 'resume' });
+			button('shell:item:' + item.id, item.label, (SHELL_STAGE.w - bw) / 2, top + i * (bh + gap), bw, bh, { accent: item.accent ?? item.id === 'resume' });
 		});
 		return hits;
 	}

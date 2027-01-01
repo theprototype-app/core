@@ -16,7 +16,7 @@ import { get } from 'svelte/store';
 import { phaseBegin, phaseEnd, PHASE_INPUT, PHASE_FLOW, PHASE_MODULES, PHASE_PHYSICS } from './perf/perfMarks.js'; // 34 PF: an import-free leaf
 import { flowGraphs, mutedFlowObjects, syncedAnimations, flowValues, flowValuesWanted, onFlowValuesRead, scriptErrors, flowTriggers, SCENE_GRAPH, startGraphMirror, allNodes, allEdges, flowPaused, runtimeGraph, orphanGraphIds } from '../stores/flowStore';
 // 21-F2: `isLocked` is the LOCAL play substate the recipe gate reads — see gamePlayActive
-import { objectsGroup, isLocked, sceneRevision, globalScene, noteVisibility, isVRMode } from '../stores/sceneStore';
+import { objectsGroup, isLocked, playing as playingNow, sceneRevision, globalScene, noteVisibility, isVRMode } from '../stores/sceneStore';
 import { peers, showToast, showInfoToast, dismissToastById} from '../stores/appStore';
 import { animationTypes, findNodeSpec } from './nodeCatalog';
 import { num, bool } from './nodes/coerce.js'; // NODE-13: the built-ins' value rules, one copy
@@ -406,12 +406,11 @@ export function nodeTriggerStamp(id) {
 /**
  * MAY A RECIPE-DRIVEN EFFECT ACT RIGHT NOW? Two halves, both load-bearing.
  *
- * LOCAL (`isLocked === true`) is the reported bug: a collected object stayed invisible
+ * LOCAL (`playing`: Play here, or Interact in a headset) is the reported bug: a collected object stayed invisible
  * after Esc and could not be un-hidden from the object list, because the Visibility
  * effect re-applies every frame and wins forever. Leaving play has to hand the object
  * straight back to its owner, whatever the rest of the room is still doing — a peer's
- * own Esc changes nothing SHARED. `isLocked` is THREE-state (null = editor, true =
- * playing, false = just exited, settled back to null by Controls), hence `=== true`.
+ * own Esc changes nothing SHARED.
  *
  * SHARED (`roundUnderway`) is the other half: outside a round nobody is playing, so the
  * scene shows what it was AUTHORED as and manual visibility wins there too. This is
@@ -424,7 +423,7 @@ export function nodeTriggerStamp(id) {
  * a different hat.
  */
 export function gamePlayActive() {
-	return get(isLocked) === true && roundUnderway();
+	return get(playingNow) && roundUnderway();
 }
 
 /** where a script's `elapsed` counts from outside a round (scriptElapsed.js) */
@@ -1895,7 +1894,7 @@ function hudTimerRemaining(node, data, time, ctx) {
 	if (!anchor) hudTimerAnchors.set(node.id, (anchor = {}));
 	if (stamp === null) {
 		if (data.autostart === false) return duration;
-		const ran = autostartElapsed({ game: viewGame(), nowMs: sessionNow(), playing: get(isLocked) === true, effNow: effectTime(time) }, anchor);
+		const ran = autostartElapsed({ game: viewGame(), nowMs: sessionNow(), playing: get(playingNow), effNow: effectTime(time) }, anchor);
 		return Math.max(0, duration - ran);
 	}
 	const ran = wiredElapsed({ time, stamp, paused: time - effectTime(time) }, anchor);
@@ -2542,7 +2541,7 @@ const playEdgeSeen = { me: /** @type {boolean | null} */ (null), session: /** @t
  * @param {any} _time @param {any} _ctx
  */
 function updatePlayEdgeNodes(_time, _ctx) {
-	const me = get(isLocked) === true;
+	const me = get(playingNow);
 	const session = me || !!presenceRef?.anyonePlaying?.();
 	freshRunEdges(me, session);
 	/** @type {[('me' | 'session'), boolean][]} */
@@ -3635,9 +3634,8 @@ let formResetWatch = null;
 function formedInPlay(uuid) {
 	formedThisRun.add(uuid);
 	if (formResetWatch) return;
-	let was = get(isLocked) === true;
-	formResetWatch = isLocked.subscribe((v) => {
-		const playing = v === true;
+	let was = get(playingNow);
+	formResetWatch = playingNow.subscribe((playing) => {
 		if (playing === was) return;
 		was = playing;
 		if (!playing) resetPlayForms();
@@ -6399,7 +6397,7 @@ function runTick(now) {
 	// paused: the GRAPH evaluates over the frozen clock and the copy of the log
 	const time = paused ? viewTime : liveTime;
 	// 15+16: a script's `elapsed`; a debugger pause holds it with the rest of the graph
-	const inPlay = get(isLocked) === true;
+	const inPlay = get(playingNow);
 	if (!paused) setScriptElapsed(elapsedNow({ round: viewGame().startedAt ? gameElapsed() : null, playing: inPlay, now: now / 1000 }, elapsedAnchor));
 	// 116: code not made here: the Play-only rows read this, and each foreign runtime's frame budget closes here
 	setScriptPlaying(inPlay);
@@ -6435,7 +6433,7 @@ function runTick(now) {
 	const playActive = gamePlayActive();
 	// 78 F6: "Animate in editor" off — every MOTION node stands down outside Play mode the same way,
 	// so its object rests at its authored pose (and comes back to the shared clock when it is on)
-	const motionRests = !editorMotionOn && get(isLocked) !== true;
+	const motionRests = !editorMotionOn && !get(playingNow);
 	/**
 	 * 21-F2: a Visibility node the recipe marked `whilePlaying` STANDS DOWN outside play.
 	 * Dropping it out of `active` (rather than skipping its apply) is the whole fix: the
@@ -6734,7 +6732,7 @@ function runTick(now) {
 			now,
 			time,
 			motionTime: effectTime(time),
-			motionRests: !editorMotionOn && get(isLocked) !== true,
+			motionRests: !editorMotionOn && !get(playingNow),
 			capturing: capturingPathNode,
 			value: (node) => evalNode(node, nodes, edges, time, new Set(), ctx),
 			pulseAt: (id) => ctx.triggers?.[id]?.lastT ?? null,

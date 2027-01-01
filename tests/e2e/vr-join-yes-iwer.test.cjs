@@ -1,10 +1,10 @@
-// THE JOIN CARD IN VR: A YES NEEDS A FRESH PRESS (askArm.js, Scene's select handlers), emulated Quest 3.
+// THE JOIN CARD IN VR: A YES NEEDS A FRESH PRESS (vr/cardArm.js, Scene's select handlers), emulated Quest 3.
 // A headset sends `selectstart` when the trigger goes down and `select` + `selectend` when it is let go; the
 // emulator sends `select` at the press. So the rows send the three events themselves, in the headset's order,
 // on the controller that points at Approve.
 //   1. a press held since before the card came up, let go over Approve: nothing
 //   2. a press begun during the card's wait, let go after it: nothing
-//   3. a press begun after the wait: approves
+//   3. a press begun after the wait: approves; a let-go whose press start nobody saw: nothing
 //   4. the other hand holding its trigger does not block a fresh press
 //   5. two requests one after the other: one press never answers both
 // Run: APP_URL=https://localhost:7700/ node tests/e2e/vr-join-yes-iwer.test.cjs
@@ -52,7 +52,7 @@ h.run(async () => {
 		}
 		return on;
 	};
-	const shown = () => g(() => window.__tp.test.v1.askArm.shownDebug());
+	const shown = () => g(() => window.__tp.test.v1.cardArm.shownDebug());
 	const waitOver = () => h.eventually(shown, (d) => d.key !== null && d.waitLeft <= 0, 'premise: the card has been up for its wait', 6000);
 	const clear = async () => { await ask([]); await iwer.frames(page, 6); await h.eventually(shown, (d) => d.key === null, 'premise: the card is gone', 6000); };
 
@@ -76,7 +76,7 @@ h.run(async () => {
 	const during = await g(async () => {
 		const s = window.__tp.test.v1; let r; s.globalRenderer.subscribe((v) => (r = v))();
 		for (let n = 0; n < 400; n++) {
-			const d = s.askArm.shownDebug();
+			const d = s.cardArm.shownDebug();
 			if (d.key !== null) {
 				if (d.waitLeft <= 50) return { began: false, waitLeft: d.waitLeft };
 				[0, 1].map((i) => r.xr.getController(i)).find((x) => x.userData.handedness === 'left').dispatchEvent({ type: 'selectstart' });
@@ -97,6 +97,17 @@ h.run(async () => {
 	await send('left', 'selectstart'); await page.waitForTimeout(120);
 	await send('left', 'select'); await send('left', 'selectend');
 	h.check((await pending()).length === 0, `a press begun after the wait approves (${await pending()})`);
+	await clear();
+
+	// --- 3b. a press whose start nobody saw (it went down before the VR controls had loaded) ---
+	await ask(['peer-nostart-0003']);
+	await waitOver();
+	h.check((await aimAtYes()) === 'approve:yes', 'premise: the left controller points at Approve, no press begun');
+	await send('left', 'select'); await send('left', 'selectend');
+	h.check((await pending()).join() === 'peer-nostart-0003', `a let-go with no known press start approves nothing (${await pending()})`);
+	await send('left', 'selectstart'); await page.waitForTimeout(120);
+	await send('left', 'select'); await send('left', 'selectend');
+	h.check((await pending()).length === 0, `the next whole press approves (${await pending()})`);
 	await clear();
 
 	// --- 4. the other hand holds its trigger all along ---

@@ -456,8 +456,8 @@ let sceneWait = null;
 
 /** the host was asked for its objects and has not begun to send them */
 const hostNotAnswered = () => snapshotAskedOf(get(sessionHost) ?? '');
-/** We joined somebody and their objects are asked for or on their way in. */
-const sceneStillComing = () => get(loading).length > 0 || hostNotAnswered();
+/** We joined somebody and their objects are asked for or on their way in. @param {number} [waited] ms so far */
+export const sceneStillComing = (waited = 0) => get(loading).length > 0 || (waited < HOST_ANSWER_WAIT && hostNotAnswered());
 
 /**
  * A guest's Play in the first moments of a join started the round on half a scene: On Play start fired and Spawn dealt
@@ -482,7 +482,7 @@ function playWhenHere(opts) {
 	showToast('The scene is still arriving. Play starts when it is here. Press Play again to start now.');
 	const timer = setInterval(() => {
 		if (get(isLocked) !== null || (host && !get(sessionHost))) return endWait();
-		if (get(loading).length > 0 || (hostNotAnswered() && Date.now() - at < HOST_ANSWER_WAIT)) return;
+		if (sceneStillComing(Date.now() - at)) return;
 		endWait();
 		startPlay(opts);
 	}, 100);

@@ -157,9 +157,8 @@ h.run(async () => {
 	await page.waitForTimeout(5000); // longer than A took to end
 	const b1 = await snap(page);
 	h.check(b1.presenting && !b1.ended, `B2 the session is still up 5 s later (presenting ${b1.presenting}, ended ${b1.ended})`);
-	h.check(b1.inputs.length >= 2 && ((await page.locator('#embed-vr').count()) === 0 || true), 'B3 the session kept its input sources (the controls loaded)');
-	h.check(b1.inputs.length >= 2, `B4 both controllers are tracked (${b1.inputs.join()})`);
-	h.check(served >= 1, `B5 the chunk was fetched this time (${served})`);
+	h.check(b1.inputs.length >= 2, `B3 the session kept its input sources, both controllers are tracked (${b1.inputs.join()})`);
+	h.check(served >= 1, `B4 the chunk was fetched this time (${served})`);
 	await iwer.exit(page);
 	h.check(errors.length === 0, `no page errors after the reload (${errors.join(' | ').slice(0, 300)})`);
 	await h.finish(browser);

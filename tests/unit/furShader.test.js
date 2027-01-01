@@ -23,11 +23,11 @@ describe('every piece of the fur shaders lands', () => {
 	it('the least level alone has thin, darker ends: without the define every other level compiles what it did', () => {
 		const v = coatVertex(vertexShader, true), f = coatFragment(fragmentShader);
 		expect(v).toContain('#ifdef FUR_THIN');
-		for (const piece of ['#define FU_TIP (0.55 * fuTip.a)', 'FU_TIP * smoothstep', 'fuOwn = diffuseColor.rgb;', 'fuBorn = 1.0 -', 'hrOpen = mix(hrOpen, 1.0, fuBorn);', 'wrap *= 1.0 - fuBorn;', 'gl_FragColor.a *= fuMark;']) expect(f).toContain(piece);
+		for (const piece of ['#define FU_TIP (0.55 * fuTip.a)', 'FU_TIP * smoothstep', 'fuOwn = diffuseColor.rgb;', 'fuBorn = 1.0 -', 'hrOpen = mix(hrOpen, fuSkin.w, fuBorn);', 'wrap = mix(wrap, 0.5 * fuSkin.x * (1.0 - 0.6 * hrWet), fuBorn);', 'hrGloss = mix(', 'gl_FragColor.a *= fuMark;']) expect(f).toContain(piece);
 		/** the text a level without FUR_THIN compiles @param {string} s */
 		const others = (s) => s.replace(/#if(?:def FUR_THIN|[^\n]*defined\( FUR_THIN \)[^\n]*)\n(?:(?!#endif|#else)[^\n]*\n)*(?:#else\n((?:(?!#endif)[^\n]*\n)*))?#endif\n?/g, '$1');
 		expect(others(v)).not.toMatch(/FUR_THIN|taper = t < 0\.18/);
-		expect(others(f)).not.toMatch(/FUR_THIN|fuBorn|fuOwn|fuMark|0\.55 \* fuTip/);
+		expect(others(f)).not.toMatch(/FUR_THIN|fuBorn|fuOwn|fuMark|fuSkin|0\.55 \* fuTip/);
 		expect(others(f)).toContain('#define FU_TIP fuTip.a');
 		expect(Object.entries(FUR_LEVELS).filter(([, l]) => l.thin).map(([n]) => n)).toEqual(['simple']);
 		expect(FUR_LEVELS.simple.strands).toBe(10000);

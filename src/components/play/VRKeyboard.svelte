@@ -101,7 +101,7 @@
 			<T.MeshBasicMaterial color="#05070b" side={THREE.DoubleSide} />
 		</T.Mesh>
 		<Text
-			text={($vrKeyboardTarget.buffer || '') + '▏'}
+			text={($vrKeyboardTarget.buffer || '') + '|'}
 			color="#e8ecf2"
 			fontSize={0.013}
 			anchorX="left"

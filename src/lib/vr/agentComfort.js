@@ -129,8 +129,14 @@ function toastMesh(text) {
 	g.fillStyle = '#f2f4f8';
 	g.font = '500 44px system-ui, sans-serif';
 	g.textBaseline = 'middle';
-	const line = text.length > 60 ? text.slice(0, 59) + '…' : text;
-	g.fillText(line, 48, 82, 928);
+	// one line, or two smaller ones
+	const cut = text.length > 60 ? text.lastIndexOf(' ', Math.min(56, Math.ceil(text.length / 2) + 6)) : -1;
+	const rest = cut > 0 ? text.slice(cut + 1) : '';
+	if (rest) {
+		g.font = '500 36px system-ui, sans-serif';
+		g.fillText(text.slice(0, cut), 48, 56, 928);
+		g.fillText(rest.length > 60 ? rest.slice(0, 59) + '…' : rest, 48, 106, 928);
+	} else g.fillText(text.length > 60 ? text.slice(0, 59) + '…' : text, 48, 82, 928);
 	const tex = new THREE.CanvasTexture(canvas);
 	tex.colorSpace = THREE.SRGBColorSpace;
 	const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.075), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
@@ -163,12 +169,14 @@ function placeToast() {
 	toast.mesh.quaternion.copy(_q);
 }
 
-/** Show one line in the headset (replaces the one showing). @param {string} text */
-export function showHeadsetToast(text) {
+/** Show one message in the headset (replaces the one showing). @param {string} text @param {number} [ms] */
+export function showHeadsetToast(text, ms = TOAST_MS) {
 	const scene = /** @type {any} */ (get(globalScene));
 	if (!scene || !presenting() || typeof document === 'undefined') return;
 	dropToast();
-	toast = { mesh: toastMesh(text), until: Date.now() + TOAST_MS };
+	toast = { mesh: toastMesh(text), until: Date.now() + ms };
+	toast.mesh.name = 'headset-message';
+	toast.mesh.userData.text = text;
 	scene.add(toast.mesh);
 	placeToast();
 }

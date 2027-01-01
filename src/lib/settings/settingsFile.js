@@ -259,6 +259,8 @@ export const EXCLUDED = {
 	'checkpoints:index': 'data: checkpoints',
 	'colocation-anchors-v1': 'data: room anchors of this headset',
 	'colocation-nudge-v1': 'data: room anchors of this headset',
+	'colocation-wants-anchor': 'data: room anchors of this headset',
+	'room-scan-wanted': 'data: this headset scans its room',
 	'arprobe-anchor-v1': 'data: AR probe',
 	'arprobe-findings-v1': 'data: AR probe',
 	environment: 'data: the open scene’s sky',

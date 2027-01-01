@@ -2423,8 +2423,10 @@ function tellMoves(also) {
 	for (const entry of bodies) {
 		const { position: p, quaternion: q } = entry.object;
 		const was = entry.told;
-		// 0.1 mm or 0.01 degree since the last signal; by component, not by dot (the solver's quaternions are not quite unit)
-		if (was && was.pos.distanceToSquared(p) < 1e-8 && Math.abs(was.quat.x - q.x) + Math.abs(was.quat.y - q.y) + Math.abs(was.quat.z - q.z) + Math.abs(was.quat.w - q.w) < 1e-4) continue;
+		// 0.1 mm or 0.01 degree since the last signal; by component, not by dot (the solver's quaternions are not quite unit).
+		// q and -q are one rotation, and a save hands a tumbled body back with the other sign: that is no move
+		const s = was && was.quat.dot(q) < 0 ? -1 : 1;
+		if (was && was.pos.distanceToSquared(p) < 1e-8 && Math.abs(was.quat.x - s * q.x) + Math.abs(was.quat.y - s * q.y) + Math.abs(was.quat.z - s * q.z) + Math.abs(was.quat.w - s * q.w) < 1e-4) continue;
 		entry.told = { pos: (was?.pos ?? new THREE.Vector3()).copy(p), quat: (was?.quat ?? new THREE.Quaternion()).copy(q) };
 		moving = true;
 	}

@@ -93,7 +93,7 @@ describe('join request cards wait before they approve', () => {
 		askArm.noteShown('join:bbbbbb');
 		expect(askArm.shownArmed('join:bbbbbb')).toBe(false);
 		const radial = read('src/lib/vr/radial.js');
-		expect(radial).toMatch(/if \(shownArmed\('join:' \+ first\.peerId\) && armPassed\(first\)\) approvePeer\(first\.peerId\);/);
+		expect(radial).toMatch(/if \(shownArmed\('join:' \+ first\.peerId\) && pressArmed\(first\)\) approvePeer\(first\.peerId\);/);
 		expect(radial).toMatch(/action === 'yes' && shownArmed\('perf:' \+ askFrom\.peerId\)/);
 		expect(read('src/components/play/VRPeerApprove.svelte')).toMatch(/noteShown\(!show \? null : first \? 'join:' \+ first\.peerId : perfAsk \? 'perf:' \+ perfAsk\.peerId : null\)/);
 	});
@@ -212,5 +212,69 @@ describe('join request cards wait before they approve', () => {
 		const toast = read('src/components/menu/Toasts.svelte');
 		expect(toast).toMatch(/\{ label: 'Download theirs', armAt: libraryOfferArmAt,/);
 		expect(toast).toMatch(/counts\.missing > libraryOfferCount\) libraryOfferArmAt = performance\.now\(\) \+ ASK_ARM_MS/);
+	});
+});
+
+describe('the VR card: a yes needs a fresh press', () => {
+	/** a headset: selectstart at the press, select then selectend when it is let go */
+	const answer = (slot, key) => {
+		askArm.answeringPress(slot);
+		const yes = askArm.shownArmed(key);
+		askArm.answeringPress(null);
+		return yes;
+	};
+	afterEach(() => {
+		askArm.noteShown(null);
+		for (const slot of [0, 1]) askArm.notePressEnd(slot);
+	});
+	test('a press held before the ask came up never counts, however late it is let go', () => {
+		askArm.notePressStart(0);
+		now += 50;
+		askArm.noteShown('join:cccccc');
+		now += askArm.ASK_ARM_MS * 3;
+		expect(answer(0, 'join:cccccc')).toBe(false);
+	});
+	test('a press begun during the wait and let go after it does not count', () => {
+		askArm.noteShown('join:cccccc');
+		now += askArm.ASK_ARM_MS - 1;
+		askArm.notePressStart(0);
+		now += 500;
+		expect(answer(0, 'join:cccccc')).toBe(false);
+	});
+	test('a press begun after the wait counts; the other hand holding its trigger does not block it', () => {
+		askArm.notePressStart(1); // the other hand, held since before
+		askArm.noteShown('join:cccccc');
+		now += askArm.ASK_ARM_MS;
+		askArm.notePressStart(0);
+		now += 120;
+		expect(answer(0, 'join:cccccc')).toBe(true);
+		expect(answer(1, 'join:cccccc')).toBe(false);
+	});
+	test('one press never answers two asks', () => {
+		askArm.noteShown('join:cccccc');
+		now += askArm.ASK_ARM_MS;
+		askArm.notePressStart(0);
+		expect(answer(0, 'join:cccccc')).toBe(true);
+		askArm.noteShown('join:dddddd'); // the next ask takes the card under the same finger
+		now += askArm.ASK_ARM_MS * 2;
+		expect(answer(0, 'join:dddddd')).toBe(false);
+		askArm.notePressEnd(0);
+		askArm.notePressStart(0);
+		expect(answer(0, 'join:dddddd')).toBe(true);
+	});
+	test('the card entry wait is read the same way, and the performance ask uses the same rule', () => {
+		const card = askArm.armCard({ peerId: 'eeeeee' });
+		askArm.notePressStart(0);
+		now += askArm.ASK_ARM_MS * 2;
+		askArm.answeringPress(0);
+		expect(askArm.pressArmed(card)).toBe(false);
+		askArm.answeringPress(null);
+		expect(askArm.pressArmed(card)).toBe(true); // an answer with no open press began now (a stick press, the emulator)
+		const radial = read('src/lib/vr/radial.js');
+		expect(radial).toMatch(/action === 'yes' && shownArmed\('perf:' \+ askFrom\.peerId\)/);
+		const scene = read('src/components/Scene.svelte');
+		expect(scene).toMatch(/answeringPress\(xrControllers\.indexOf\(event\.target\)\);\n\t\t\ttry \{\n\t\t\t\tonXRSelectOf\(event\);\n\t\t\t\} finally \{\n\t\t\t\tansweringPress\(null\);/);
+		expect(scene).toMatch(/onXRSelectStart = \(event: any\) => \{\n\t\t\tnotePressStart\(/);
+		expect(scene).toMatch(/onXRSelectEnd = \(event: any\) => \{\n\t\t\tnotePressEnd\(/);
 	});
 });

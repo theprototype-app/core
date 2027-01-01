@@ -10,7 +10,7 @@ import { shadowTier } from '../environment';
 import { markShadowsDirty } from '../render/shadowUpdates.js';
 import { drawnAsPrepared } from '../render/shadowBetween.js';
 import { arraysChanged } from '../arrayTick.js';
-import { fine, frameCount } from '../render/view.js';
+import { fine, fine as finePicture, frameCount } from '../render/view.js'; // (a coat has a `fine` of its own)
 import { loading } from '../sceneLoader';
 import { skinLevelOf, skinListsOf } from '../lod.js';
 import { cinematicState } from '../cinematic/cinematicStore.js';
@@ -21,7 +21,7 @@ import { hairNumbers, HAIR_DEFAULTS } from '../hair/hairCore.js';
 import { reducedMotion } from '../motion.js';
 import { headFrame } from '../hair/hairStrands.js';
 import { REDUCED_LAYER } from '../overloadGuard.js';
-import { FUR_LEVELS, furAway, furGovernor, furPaint, furStart, layersSeen, shadeAsked } from './furCore.js';
+import { FUR_LEVELS, furAway, furGovernor, furPaint, furStart, layersSeen, paintedCoat, shadeAsked } from './furCore.js';
 import { cornersOf } from './furParts.js';
 import { animalsOf, choose, needOf } from './furAnimals.js';
 import { areaOf, facing, groundMap } from './coatCore.js';
@@ -124,6 +124,8 @@ const ASIDE = (1 << REDUCED_LAYER) >>> 0;
 const m4 = new THREE.Matrix4();
 const q3 = new THREE.Vector3();
 const px = new THREE.Vector2();
+/** how far along a hair of the least level (FUR_THIN) each row of its ribbon stands: whole soon after its start */
+const THIN_ROWS = [0, 0.18, 0.58, 1];
 const ball = new THREE.Sphere();
 const frustum = new THREE.Frustum();
 
@@ -293,12 +295,14 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		const n = roots.count;
 
 		const moved = own.shapes ? movedCorners(g, even) : null; // the way a face goes
+		const rows = l.thin && !grass ? THIN_ROWS : Array.from({ length: l.links + 1 }, (_, k) => k / Math.max(1, l.links));
 		const u = {
 			hrA: { value: new THREE.Vector4() },
 			hrB: { value: new THREE.Vector4() },
 			hrTint: { value: new THREE.Color('#ffffff') },
 			hsForm: { value: new THREE.Vector4() },
-			hsView: { value: new THREE.Vector4(1000, l.links, Math.max(1, n), 0) },
+			hsView: { value: new THREE.Vector4(1000, rows.length - 1, Math.max(1, n), 0) },
+			...(l.thin ? { fuSkin: { value: new THREE.Vector4(0, 0, 0.2, 1) }, fuMark: { value: 1 } } : {}), // half where corner shadows must know hair from skin (render/view.js fine)
 			hsWet: { value: 0 },
 			fuMat: { value: new THREE.Matrix4() },
 			fuForm: { value: new THREE.Vector4() },
@@ -343,7 +347,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 		 * @param {Record<string, string>} [also] more defines @param {Record<string, { value: any }>} [more] uniforms of its own */
 		function part(geometry, vertex, fragment, name, shadow, also = {}, more = {}) {
 			geometry.boundingSphere = around;
-			const defines = { ...(skinned ? { FUR_SKIN: '' } : {}), ...(moved ? { FUR_FACE: '' } : {}), ...(field ? { FUR_FIELD: '' } : {}), ...also };
+			const defines = { ...(skinned ? { FUR_SKIN: '' } : {}), ...(moved ? { FUR_FACE: '' } : {}), ...(field ? { FUR_FIELD: '' } : {}), ...(l.thin && !grass ? { FUR_THIN: '' } : {}), ...also };
 			const material = new THREE.MeshStandardMaterial({ side: name === 'fur-shells' ? THREE.FrontSide : THREE.DoubleSide, roughness: 0.6, vertexColors: !!colours && !field });
 			material.defines = { ...material.defines, ...defines };
 			material.userData.neverWet = true; // it is told how wet it is
@@ -390,8 +394,9 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			const geometry = new THREE.InstancedBufferGeometry();
 			const ribbon = [];
 			const index = [];
-			for (let k = 0; k <= l.links; k++) {
-				ribbon.push(-0.5, k, 0, 0.5, k, 0);
+			for (let k = 0; k < rows.length; k++) {
+				const y = l.thin && !grass ? rows[k] * (rows.length - 1) : k;
+				ribbon.push(-0.5, y, 0, 0.5, y, 0);
 				if (k) index.push(k * 2 - 2, k * 2 - 1, k * 2, k * 2, k * 2 - 1, k * 2 + 1);
 			}
 			geometry.setIndex(index);
@@ -606,6 +611,10 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 					drawn = field ? n : Math.ceil(n * Math.min(1, Math.max(0.05, wide / u.hsForm.value.w)) * Math.max(0.05, many));
 					if (field) field.look(q3.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(m4.copy(whole).invert()));
 					m.geometry.instanceCount = seen ? drawn : 0;
+					if (u.fuMark) {
+						u.fuMark.value = finePicture.marks && seen && !grass ? 0.5 : 1;
+						if (u.fuMark.value < 1) finePicture.hair = true;
+					}
 					// drawn after its coat. Not in the Cinematic view: that has no shader of it, and its ribbons keep their whole tips
 					if (soft) {
 						const on = seen && coated <= l.fringe && !renderer.isWebGPURenderer;
@@ -615,6 +624,7 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 					// what shows between the hairs is dark, or the skin looks bald; far away it is most of what one sees, and is the coat's own colour
 					if (under && !field && long <= 0) under.w = 0;
 					if (seen && under && !field) under.w = (shells ? 0.5 * deep : long * 0.08 /* no undercoat: there it would be dark spots */) * Math.min(1, Math.max(0, (u.fuForm.value.x * u.hsView.value.x) / far / 12 - 0.15));
+					if (u.fuSkin) u.fuSkin.value.w = 1 - 1.4 * (under?.w ?? 0); // hairShader.js: the skin under fur lies in its shade
 				} else {
 					const high = camera.isOrthographicCamera ? 99 : (u.fuForm.value.x * u.hsView.value.x) / far;
 					// pixels are counted by how deep it is in the picture, not how far: at the edge of the view that is less
@@ -655,6 +665,10 @@ function grow(mesh, holder, fur, l, many, share, span, layers, grounds) {
 			const { a, b } = hairNumbers({ ...HAIR_DEFAULTS, shine: f.shine, spread: 0.55, variation: f.variation, soft: grass ? 1 : 0.55 });
 			u.hrA.value.fromArray(a);
 			u.hrB.value.fromArray(b);
+			if (u.fuSkin) {
+				const p = hairNumbers(/** @type {import('../hair/hairCore.js').Hair} */ ({ ...HAIR_DEFAULTS, ...paintedCoat(f) }));
+				[u.fuSkin.value.x, u.fuSkin.value.y, u.fuSkin.value.z] = [p.b[1], p.a[0], p.a[1]];
+			}
 			// fine hairs lie closer: one that stands off is seen by itself
 			u.fuForm.value.set(0, 1 - (1 - f.lie) * (fine > 1 ? 0.6 : 1), f.messy * (fine > 1 ? 0.8 : 1), f.clump);
 			const tip = f.tip ? new THREE.Color(f.tip) : null;

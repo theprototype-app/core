@@ -154,6 +154,7 @@
   import { startSceneMusic } from '$lib/sceneMusic'
   import { startSceneBounds } from '$lib/sceneBounds'
   import { startShortcuts } from '$lib/shortcuts'
+  import '$lib/editorDoorParts.js' // boot-room-3: before any key or the Add menu: the window code and tool registry they call
   import { startSnapping } from '$lib/snapping'
   import { startMultiTransform } from '$lib/multiTransform'
   import { startLightParams } from '$lib/lightParams'

@@ -3,9 +3,9 @@
 // light is this view's own lobe on a normal that faces the eye along the hair (as hairCover.js); the undercoat's dots are cut,
 // not blended, and a still pattern on the screen stands in for what is finer than a pixel.
 
-/** @param {{ T: any }} o three/tsl @param {Record<string, { value: any }>} u furRuntime.js uniforms @param {boolean} shells @param {boolean} skinned @param {boolean} field @param {boolean} [face] it follows shape keys
+/** @param {{ T: any }} o three/tsl @param {Record<string, { value: any }>} u furRuntime.js uniforms @param {boolean} shells @param {boolean} skinned @param {boolean} field @param {boolean} [face] it follows shape keys @param {boolean} [thin] the least level's hairs
  * @returns {{ positionNode: any, normalNode: any, colorNode: any, roughnessNode: any, maskNode?: any }} */
-export function furNodes({ T }, u, shells, skinned, field, face = false) {
+export function furNodes({ T }, u, shells, skinned, field, face = false, thin = false) {
 	const {
 		Fn, uniform, attribute, textureLoad, varying, select, int, ivec2, ivec3, uvec3, float, vec2, vec3, vec4, mat3, mat4, mix, clamp, pow, exp2, sin, cos, sqrt, dot, max, min, abs, floor,
 		smoothstep, fract, cross, length, normalize, positionGeometry, cameraPosition, cameraViewMatrix, instanceIndex, vertexIndex, materialColor, dFdx, dFdy
@@ -148,10 +148,12 @@ export function furNodes({ T }, u, shells, skinned, field, face = false) {
 		const stay = select(keep.greaterThanEqual(1), float(1), float(1).sub(smoothstep(keep.mul(0.75), keep, float(instanceIndex).div(view.z)))).mul(r.here).toVar();
 		stay.assign(select(dot(up, rootEye).lessThan(rootFar.mul(-0.55)).and(grass.lessThan(0.5)).and(hang.lessThan(0.5)), float(0), stay));
 		const width = full.div(sqrt(keep)).mul(max(1, form.w.div(max(px.div(sqrt(keep)), 1e-3)))).mul(stay).mul(mix(0.7, 1.2, rand.w)).toVar();
-		const taper = float(1).sub(select(grass.greaterThan(0.5), pow(t, 2.6), smoothstep(0.1, 1, t)).mul(0.92));
+		// thin: the least level's few broad hairs (furShader.js FUR_THIN)
+		const taper = thin ? select(t.lessThan(0.18), mix(0.1, 1.1, t.div(0.18)), max(0.06, pow(max(0, float(1).sub(t.sub(0.18).div(0.82))), 1.45).mul(1.1))) : float(1).sub(select(grass.greaterThan(0.5), pow(t, 2.6), smoothstep(0.1, 1, t)).mul(0.92));
 		width.mulAssign(max(taper, min(1, far.mul(mix(form.w.mul(0.64), 1.05, view.w.mul(float(1).sub(grass)))).div(max(width.mul(view.x), 1e-6)))));
 		tangent.assign(T1);
 		outward.assign(normalize(up.add(lay.mul(hang).mul(1.2)).add(T1.mul(float(1).sub(grass).mul(0.25))).sub(normalize(tuft.add(up.mul(1e-5))).mul(t).mul(wet.mul(0.9).add(0.35)))));
+		if (thin) outward.assign(normalize(mix(outward, up, float(1).sub(grass).mul(float(1).sub(hang)).mul(max(0.6, float(1).sub(t.div(0.58))))))); // lit as the skin under it
 		plain.assign(clamp(T.log2(r.wide).div(4), 0, 1).mul(0.88));
 		card.assign(vec2(positionGeometry.x.mul(2), px.div(sqrt(keep))));
 		const share = field ? float(1) : mix(sqrt(keep), 1, grass).toVar(); // a hair that stands for many differs less (furShader.js)
@@ -160,6 +162,7 @@ export function furNodes({ T }, u, shells, skinned, field, face = false) {
 		hangs.assign(hang);
 		kind.assign(mix(mix(vec4(0.5, rand.y, 0.5, rand.w), rand, share), vec4(0.5), plain));
 		outward.assign(normalize(mix(outward, up, plain)));
+		if (thin) p.addAssign(normalize(toEye).mul(full).mul(0.35)); // off the skin, toward the eye (furShader.js)
 		// one that is not here lies in a point under the skin
 		return select(stay.lessThanEqual(0), root.sub(up.mul(len)), p.add(side.mul(positionGeometry.x).mul(width)));
 	});
@@ -244,6 +247,8 @@ export function furNodes({ T }, u, shells, skinned, field, face = false) {
 	});
 
 	const own = wet.mul(b.z);
+	/** thin: how much a hair is still the skin it starts from (furShader.js fuBorn) */
+	const born = () => float(1).sub(smoothstep(0.12, 0.45, along));
 	/** where on its hair a dot of the undercoat is, for the tip's colour: its end is a quarter of a cell wide, and
 	 * smaller than a pixel it is no pale point. Only downward: one deep in the coat has no pale tip, or a black coat turns grey */
 	const dotAlong = () => {
@@ -257,10 +262,16 @@ export function furNodes({ T }, u, shells, skinned, field, face = false) {
 		const quirk = found ? float(1) : mix(mix(0.35, 1, smoothstep(0.6, 2.5, card.y)).mul(mix(0.3, 1, live('fuDeep'))), 1, time.z);
 		const broad = mix(smoothstep(0.6, 2.5, card.y), 1, time.z); // thinner than a pixel, a hair is not dark at its root and bright at its tip: it glittered over dark stripes
 		// a thin hair keeps less of its pale tip, as in the standard view (furShader.js tipped); the undercoat keeps the tone
-		const shade = mix(materialColor.rgb, tipColour.xyz, tipColour.w.mul(smoothstep(0.25, 1, found ? dotAlong() : along)).mul(found ? 1 : mix(mix(0.6, 1, smoothstep(1, 4, card.y)), 1, time.z)))
+		const shade = mix(materialColor.rgb, tipColour.xyz, (thin ? tipColour.w.mul(0.55) : tipColour.w).mul(smoothstep(0.25, 1, found ? dotAlong() : along)).mul(found ? 1 : mix(mix(0.6, 1, smoothstep(1, 4, card.y)), 1, time.z)))
 			.mul(luck.x.mul(2).sub(1).mul(0.5).add(luck.y.mul(2).sub(1).mul(0.6).mul(smoothstep(0.03, 0.4, along))).mul(b.x).mul(quirk).add(1))
 			.mul(found ? mix(0.45, 1.15, along) : mix(mix(mix(0.62, 0.45, broad), 0.95, plain), mix(mix(0.96, 1.15, broad), 1, plain), along))
 			.toVar();
+		if (thin) {
+			// it starts in the colour of the skin, and no end is much lighter or darker (furShader.js THIN_LIGHT)
+			const own3 = mix(materialColor.rgb, tipColour.xyz, tipColour.w.mul(0.55).mul(smoothstep(0.25, 1, along))).toVar();
+			shade.assign(mix(mix(shade, clamp(shade, own3.mul(0.9), own3.mul(1.05)), smoothstep(0, 0.5, along)), own3, born()));
+		}
+
 		if (found) shade.mulAssign(found.x);
 		else {
 			// a blade near the eye: its fold, some yellower, a few dry (furShader.js BLADE)
@@ -278,6 +289,8 @@ export function furNodes({ T }, u, shells, skinned, field, face = false) {
 		if (!shells) {
 			const T2 = normalize(tangent);
 			n.assign(normalize(n.sub(T2.mul(dot(n, T2)).mul(mix(0.5, 0.8, time.z)))));
+			// it starts lit as the skin is: by its own normal that start was up to 40 % too light. Not wholly, a cat's chin got dark ones then
+			if (thin) n.assign(normalize(mix(n, normalize(outward), born().mul(0.88))));
 		}
 		return normalize(cameraViewMatrix.mul(vec4(n, 0)).xyz);
 	})();

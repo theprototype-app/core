@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { anyIn, cells, emptyMap, placeAt, readMap, LAYERS, PLACES, STEPS } from './hairMap.js';
 
-/** the object with the record -> its picture @type {WeakMap<any, { text: string | null, at: number, texture: any, laid: any, live: boolean, more: number }>} more = 0: one layer, else 1 + how wide its tresses are; laid = lay(), once there are more */
+/** the object with the record -> its picture @type {WeakMap<any, { text: string | null, at: number, texture: any, laid: any, live: boolean, more: number, of?: any }>} more = 0: one layer, else 1 + how wide its tresses are; laid = lay(), once there are more; of = the map it was drawn from, null = draw it all */
 const looks = new WeakMap();
 
 /** @param {any} holder */
@@ -106,18 +106,21 @@ export function lay(from, to, wide, on, changed = null) {
 	}
 }
 
-/** @param {{ at: number, texture: any, laid: any, more: number }} e @param {import('./hairMap.js').HairMap} map */
-function draw(e, map) {
-	const to = e.texture.image.data, from = map.rgba;
-	// times how much of it there is: between a coloured place and a bare one it fades, it does not go dark
+/** @param {{ at: number, texture: any, laid: any, more: number, of?: any }} e @param {import('./hairMap.js').HairMap} map @param {number[]} [layers] only these are others than when it was drawn last */
+function draw(e, map, layers) {
+	const to = e.texture.image.data, from = map.rgba, size = to.length / LAYERS.length, same = e.of === map;
+	// the places where anything is another now: `laid` is worked out anew for those alone, or for all of them if this is another map
 	const changed = new Uint8Array(AREA);
-	for (let i = 0; i < to.length; i += 4) {
-		const a = from[i + 3], r = Math.round((from[i] * a) / 255), g = Math.round((from[i + 1] * a) / 255), b = Math.round((from[i + 2] * a) / 255);
-		if (to[i] === r && to[i + 1] === g && to[i + 2] === b && to[i + 3] === a) continue;
-		[to[i], to[i + 1], to[i + 2], to[i + 3]] = [r, g, b, a];
-		changed[(i >> 2) % AREA] = 1;
-	}
+	// times how much of it there is: between a coloured place and a bare one it fades, it does not go dark
+	for (const l of (same && layers) || LAYERS.keys())
+		for (let i = l * size, end = i + size; i < end; i += 4) {
+			const a = from[i + 3], r = Math.round((from[i] * a) / 255), g = Math.round((from[i + 1] * a) / 255), b = Math.round((from[i + 2] * a) / 255);
+			if (to[i] === r && to[i + 1] === g && to[i + 2] === b && to[i + 3] === a) continue;
+			[to[i], to[i + 1], to[i + 2], to[i + 3]] = [r, g, b, a];
+			changed[(i >> 2) % AREA] = 1;
+		}
 	const was = e.more;
+	e.of = map;
 	e.at = map.at;
 	const on = LAYERS.map((_, l) => anyIn(map, l));
 	e.more = on.some((x, l) => x && l) ? 1 + map.wide : 0;
@@ -126,7 +129,7 @@ function draw(e, map) {
 			e.laid = new THREE.DataTexture(new Uint8Array(AREA * 2 * 4), PLACES, PLACES * 2);
 			e.laid.magFilter = e.laid.minFilter = THREE.LinearFilter;
 		}
-		lay(to, e.laid.image.data, map.wide, on, was === e.more ? changed : null);
+		lay(to, e.laid.image.data, map.wide, on, same && was === e.more ? changed : null);
 		e.laid.needsUpdate = true;
 	}
 	e.texture.needsUpdate = true;
@@ -145,16 +148,16 @@ export function mapLook(holder, text) {
 	return own;
 }
 
-/** A stroke that is being drawn on this screen: its map is shown as it is, whatever the record says meanwhile @param {any} holder @param {import('./hairMap.js').HairMap} map */
-export function showLive(holder, map) {
+/** A stroke that is being drawn on this screen: its map is shown as it is, whatever the record says meanwhile @param {any} holder @param {import('./hairMap.js').HairMap} map @param {number[]} [layers] the ones the stroke is on */
+export function showLive(holder, map, layers) {
 	const e = lookOf(holder);
 	const first = !e.live;
 	e.live = true;
-	draw(e, map);
+	draw(e, map, first ? undefined : layers);
 	return first;
 }
 /** @param {any} holder */
 export function endLive(holder) {
 	const e = looks.get(holder);
-	if (e) [e.live, e.text] = [false, null];
+	if (e) [e.live, e.text, e.of] = [false, null, null];
 }

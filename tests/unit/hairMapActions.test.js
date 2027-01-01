@@ -10,7 +10,7 @@ import { peers } from '../../src/stores/appStore';
 import { hairOf } from '../../src/lib/hair/hairCore.js';
 import { setObjectHair } from '../../src/lib/hair/hairActions.js';
 import { colourHair, strokeHair, partsOf, TELL_MS } from '../../src/lib/hair/hairMapActions.js';
-import { readMap, colourAt } from '../../src/lib/hair/hairMap.js';
+import { readMap, colourAt, startStroke } from '../../src/lib/hair/hairMap.js';
 import { lay, mapLook } from '../../src/lib/hair/hairMapLook.js';
 import { scanHair } from '../../src/lib/hair/hairRuntime.js';
 
@@ -48,6 +48,16 @@ describe('a stroke', () => {
 		expect(colourAt(readMap(sent.at(-1).hair.map), UP, 0.5)[3]).toBeGreaterThan(150);
 		vi.advanceTimersByTime(5000);
 		expect(steps.length).toBe(1);
+	});
+	it('is on the screen as the whole map would be, each layer, touch by touch', () => {
+		colourHair(head.uuid, [{ region: 'tips', colour: RED }, { region: 'inside', layer: 'inner', colour: '#2f6fe0' }]);
+		for (const brush of [{ layer: 'lights', colour: '#f0dcae', strength: 0.4 }, { erase: true, strength: 0.5 }, { colour: '#19b5b0' }]) {
+			const s = strokeHair(head.uuid, { size: 0.6, ...brush }), twin = { ...readMap(map()) }, same = startStroke(twin, { size: 0.6, ...brush });
+			for (const y of [1, 0.6, 0.2]) (s.dab([0.4, y, 0.5], 0.5), same.dab([0.4, y, 0.5], 0.5));
+			const shown = mapLook(head, null).texture.image.data, want = twin.rgba.map((x, i) => (i % 4 === 3 ? x : Math.round((x * twin.rgba[i - (i % 4) + 3]) / 255)));
+			expect(Buffer.compare(Buffer.from(shown), Buffer.from(want))).toBe(0);
+			s.done();
+		}
 	});
 	it('that is given up leaves no step, and the others have the old colours again', () => {
 		const s = strokeHair(head.uuid, { colour: RED, size: 0.6 });
@@ -109,6 +119,43 @@ describe('all layers as the skin under strands shows them', () => {
 			expect(dabs).toEqual(once);
 			s.cancel();
 		}
+	});
+	it.each(['fine', 'wide'])('three strokes on three layers, then given up, undone, or coloured by a guest: picture and skin are those of a head drawn afresh (%s)', (width) => {
+		colourHair(head.uuid, [{ region: 'all', colour: RED, strength: 0.7 }, { region: 'lengths', colour: '#ffe0a0', strength: 0.8, layer: 'lights' }], { width });
+		const bytes = (o, text) => ((e) => [e.texture, e.laid].map((t) => Buffer.from(t.image.data)))(mapLook(o, text));
+		const afresh = () => bytes(new THREE.Object3D(), map());
+		const equal = (a, b) => expect(a.map((x, i) => Buffer.compare(x, b[i]))).toEqual([0, 0]);
+		const first = map(), plain = bytes(head, first);
+		const begin = (layer, colour, turn) => {
+			const s = strokeHair(head.uuid, { colour, size: 0.5, where: 'whole', layer });
+			for (let i = 0; i < 6; i++) {
+				s.dab([Math.sin(i + turn), 0.3, Math.cos(i + turn)], 0.3);
+				const look = mapLook(head, null), once = new Uint8Array(look.laid.image.data.length);
+				lay(look.texture.image.data, once, look.more - 1, [true, true, true, true]);
+				expect(Buffer.compare(Buffer.from(look.laid.image.data), Buffer.from(once))).toBe(0); // also while it is drawn
+			}
+			return s;
+		};
+		begin('inner', '#20ff60', 0).done();
+		equal(bytes(head, map()), afresh());
+		begin('lights', '#2f6fe0', 1).done();
+		equal(bytes(head, map()), afresh());
+		const two = bytes(head, map());
+		const third = begin('strand', '#19b5b0', 2);
+		expect(Buffer.compare(bytes(head, null)[1], two[1])).not.toBe(0);
+		third.cancel();
+		equal(bytes(head, map()), two);
+		equal(bytes(head, map()), afresh());
+		// another head in between, then a stroke here while a guest colours it: the stroke is shown, and what the record says once it is over
+		const other = new THREE.Object3D();
+		mapLook(other, first);
+		const fourth = begin('inner', '#ffffff', 3);
+		head.userData.hair = { ...head.userData.hair, map: first };
+		fourth.cancel();
+		equal(bytes(head, map()), afresh());
+		equal(bytes(other, first), plain);
+		// undo: the record's map of before
+		equal(bytes(head, first), plain);
 	});
 	it('takes highlights where most tresses are, darker at the roots, and none where few are', () => {
 		for (const width of ['fine', 'medium']) {

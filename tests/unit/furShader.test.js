@@ -10,8 +10,22 @@ describe('every piece of the fur shaders lands', () => {
 	const { vertexShader, fragmentShader } = THREE.ShaderLib.standard;
 	it('the coat', () => {
 		expect(coatVertex(vertexShader, true)).toContain('only other things throw a shadow');
+		expect(coatVertex(vertexShader, true)).toContain('normalize(hsN) * fuTime.w');
 		const s = coatFragment(fragmentShader);
 		for (const piece of ['fuTip.rgb', 'a mane is coarse', ...OPEN]) expect(s).toContain(piece);
+	});
+	it('a hair that stands for many differs less: its luck is the faded one', () => {
+		const s = coatVertex(vertexShader, true);
+		for (const piece of ['vHsR = fuKind;', 'float share = mix(sqrt(keep), 1.0, grass);', 'hsK.x = mix(0.57, t, held);', 'fuSpread * mix(0.2, 1.0']) expect(s).toContain(piece);
+		expect(s).not.toContain('vHsR = aRand;');
+	});
+	it('no variable has the name of a function: grass has functions of its own, and there it would not compile', () => {
+		const s = coatVertex(vertexShader, true);
+		const names = (/** @type {RegExp} */ re) => [...s.matchAll(re)].map((m) => m[1]);
+		const functions = names(/^(?:float|vec[234]|mat[34]|void|bool|int) (\w+)\(/gm), variables = names(/^(?:uniform |attribute |varying |const )?(?:highp )?(?:float|vec[234]|mat[34]|bool|int) (\w+)\s*[;=]/gm);
+		expect(functions).toContain('fuLuck');
+		expect(variables).toContain('fuKind');
+		expect(variables.filter((n) => functions.includes(n))).toEqual([]);
 	});
 	it('a face that moves takes its hairs and its undercoat along', () => {
 		expect(coatVertex(vertexShader, true)).toContain('stand += fuMove(int(aCorner + 0.5));');

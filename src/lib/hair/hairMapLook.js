@@ -2,24 +2,24 @@
 // when a record has a map, hairMapActions.js when somebody colours one.
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { emptyMap, readMap, PLACES, STEPS } from './hairMap.js';
+import { anyIn, emptyMap, readMap, LAYERS, PLACES, STEPS } from './hairMap.js';
 
-/** the object with the record -> its picture @type {WeakMap<any, { text: string | null, at: number, texture: any, live: boolean }>} */
+/** the object with the record -> its picture @type {WeakMap<any, { text: string | null, at: number, texture: any, live: boolean, more: number }>} more = 0: one layer, else 1 + how wide its tresses are */
 const looks = new WeakMap();
 
 /** @param {any} holder */
 function lookOf(holder) {
 	let e = looks.get(holder);
 	if (!e) {
-		const texture = new THREE.DataTexture(new Uint8Array(PLACES * PLACES * STEPS * 4), PLACES, PLACES * STEPS);
+		const texture = new THREE.DataTexture(new Uint8Array(PLACES * PLACES * STEPS * LAYERS.length * 4), PLACES, PLACES * STEPS * LAYERS.length);
 		texture.magFilter = texture.minFilter = THREE.LinearFilter;
 		texture.needsUpdate = true;
-		looks.set(holder, (e = { text: null, at: 0.5, texture, live: false }));
+		looks.set(holder, (e = { text: null, at: 0.5, texture, live: false, more: 0 }));
 	}
 	return e;
 }
 
-/** @param {{ at: number, texture: any }} e @param {import('./hairMap.js').HairMap} map */
+/** @param {{ at: number, texture: any, more: number }} e @param {import('./hairMap.js').HairMap} map */
 function draw(e, map) {
 	const to = e.texture.image.data, from = map.rgba;
 	// times how much of it there is: between a coloured place and a bare one it fades, it does not go dark
@@ -29,6 +29,7 @@ function draw(e, map) {
 		to[i + 3] = a;
 	}
 	e.at = map.at;
+	e.more = LAYERS.some((_, l) => l && anyIn(map, l)) ? 1 + map.wide : 0;
 	e.texture.needsUpdate = true;
 }
 

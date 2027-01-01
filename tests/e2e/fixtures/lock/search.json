@@ -5819,6 +5819,7 @@
 				"Scene look",
 				"Scene track (shared)",
 				"Shader materials",
+				"Step and hit sounds",
 				"Storm",
 				"This device"
 			],
@@ -5828,7 +5829,8 @@
 				"Physics",
 				"Play",
 				"Scene look",
-				"Shader materials"
+				"Shader materials",
+				"Step and hit sounds"
 			],
 			"levels": [
 				"Level of detail",
@@ -5952,7 +5954,8 @@
 			"water": [
 				"Play",
 				"Selection outline",
-				"Selection passes through"
+				"Selection passes through",
+				"Step and hit sounds"
 			],
 			"lod": [
 				"Level of detail"

@@ -116,3 +116,31 @@ describe('colours in words', () => {
 		for (const bad of ['tips', 'tips red', 'tips #fff', 'all #111111 #222222 #333333 #444444', 'tips #ffffff 60% 70%']) expect(partsOf(bad).error).toBeTruthy();
 	});
 });
+
+describe('highlights, one strand and under, in words', () => {
+	it('puts each on its own layer', () => {
+		const { parts, error } = partsOf('highlights front #f0dcae 40%; balayage #c49a55; under #19b5b0; strand left front #2f6fe0; all #000000 #ffffff change 70%');
+		expect(error).toBe(undefined);
+		expect(parts.map((p) => [p.layer ?? 'hand', p.region, p.also ?? '', p.strength])).toEqual([['lights', 'all', 'front', 0.4], ['lights', 'lengths', '', 0.75], ['inner', 'all', '', 1], ['hand', 'strand', '', 1], ['hand', 'all', '', 1]]);
+		expect(parts[4].turn).toBe(0.7);
+		expect(colourHair(head.uuid, parts)).toBe(true);
+		const m = readMap(map());
+		expect(colourAt(m, [0, 0.2, -1], 0.5, 'lights')[3]).toBeGreaterThan(0);
+		const at = colourAt(m, parts[3].way, 0.5, 'strand');
+		expect(at[2]).toBeGreaterThan(at[0]);
+		expect(steps.length).toBe(1);
+		expect(sent.length).toBe(1);
+	});
+	it('says what is wrong', () => {
+		for (const wrong of ['strand #2f6fe0', 'highlights elbow #2f6fe0', 'all #000000 #ffffff change', 'lengths #2f6fe0']) expect(partsOf(wrong).error, wrong).toBeTruthy();
+	});
+	it('the width is the head\'s: one undo step, one message', async () => {
+		const { highlightWidth } = await import('../../src/lib/hair/hairMapActions.js');
+		colourHair(head.uuid, partsOf('highlights #f0dcae').parts);
+		steps.length = sent.length = 0;
+		expect(highlightWidth(head.uuid, 'wide')).toBe(true);
+		expect(readMap(map()).wide).toBe(2);
+		expect([steps.length, sent.length]).toEqual([1, 1]);
+		expect(highlightWidth(head.uuid, 'huge')).toBe(false);
+	});
+});

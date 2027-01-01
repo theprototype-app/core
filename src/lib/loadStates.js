@@ -133,8 +133,10 @@ export const RETRY_DELAYS = [1000, 3000, 9000];
  * @typedef {{
  *   url: string, phase: 'fetching'|'waiting'|'parsing'|'failed',
  *   attempt: number, loaded: number, total: number, lastByteAt: number,
- *   retryAt: number, error: LoadError | null
+ *   retryAt: number, error: LoadError | null,
+ *   gaveUp: boolean
  * }} FileLoad
+ * gaveUp = no try was left once; it stays true while a scene change asks for the file again
  */
 
 /** url -> its load, present from the first attempt until it is parsed (then removed)
@@ -165,7 +167,8 @@ export function loadOf(url) {
 
 /** @param {string} url @param {number} attempt */
 export function noteAttempt(url, attempt) {
-	loads.set(url, { url, phase: 'fetching', attempt, loaded: 0, total: 0, lastByteAt: clock(), retryAt: 0, error: loads.get(url)?.error ?? null });
+	const was = loads.get(url);
+	loads.set(url, { url, phase: 'fetching', attempt, loaded: 0, total: 0, lastByteAt: clock(), retryAt: 0, error: was?.error ?? null, gaveUp: was?.gaveUp ?? false });
 	bump();
 }
 
@@ -191,7 +194,7 @@ export function noteParsing(url) {
 
 /** @param {string} url @param {LoadError} error @param {number} delayMs */
 export function noteRetryWait(url, error, delayMs) {
-	const load = loads.get(url) ?? { url, phase: 'waiting', attempt: 0, loaded: 0, total: 0, lastByteAt: clock(), retryAt: 0, error: null };
+	const load = loads.get(url) ?? { url, phase: 'waiting', attempt: 0, loaded: 0, total: 0, lastByteAt: clock(), retryAt: 0, error: null, gaveUp: false };
 	load.phase = 'waiting';
 	load.error = error;
 	load.retryAt = clock() + delayMs;
@@ -201,8 +204,9 @@ export function noteRetryWait(url, error, delayMs) {
 
 /** @param {string} url @param {LoadError} error */
 export function noteFailed(url, error) {
-	const load = loads.get(url) ?? { url, phase: 'failed', attempt: 0, loaded: 0, total: 0, lastByteAt: clock(), retryAt: 0, error: null };
+	const load = loads.get(url) ?? { url, phase: 'failed', attempt: 0, loaded: 0, total: 0, lastByteAt: clock(), retryAt: 0, error: null, gaveUp: true };
 	load.phase = 'failed';
+	load.gaveUp = true;
 	load.error = error;
 	loads.set(url, load);
 	bump();

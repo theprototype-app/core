@@ -222,6 +222,9 @@ h.run(async () => {
 	h.check(flt?.result?.filter === 'fog' && (await read(() => { let f; window.__tp.test.v1.inspectorFilter.subscribe((v) => (f = v))(); return f; })) === 'fog', `filter sets the search box (${short(flt?.result?.filter)})`);
 	await show({ action: 'back' });
 	h.check((await read(() => { let f; window.__tp.test.v1.inspectorFilter.subscribe((v) => (f = v))(); return f; })) === '', 'Back clears the filter again');
+	// a section inside another one opens both (Play was closed; the inner one is a lazy chunk)
+	const inner = await show({ action: 'panel', panel: { name: 'Configure Scene', section: 'Step and hit sounds' } });
+	h.check(inner?.result?.section === 'Step and hit sounds' && inner.result.sectionOpen === true && (inner.result.sections ?? []).some((s) => s.name === 'Play' && s.open), `the step sounds inside Play open by name, Play with them (${short(inner?.result ?? inner)})`);
 	const unkS = await show({ action: 'panel', panel: { name: 'Configure Scene', section: 'Nope section' } });
 	h.check(/no section "Nope section"/.test(errOf(unkS)) && /Physics/.test(errOf(unkS)), `an unknown section lists the real ones (${errOf(unkS).slice(0, 160)})`);
 	const pl = await call('show', { action: 'panels' });

@@ -236,6 +236,17 @@ describe('tidy .. soaked', () => {
 		expect(s.h.mesh.strandUniforms.hsSoaked.value).toBeCloseTo(0.6, 5);
 		expect(s.h.mesh.strandUniforms.hsSplit.value).toBeCloseTo(0.6, 5);
 	});
+	it('soaked long hair hangs in heavy clumps: from the middle of the slider on, not tidy, not dry, no other cut', () => {
+		for (const [cut, soaked, water, want] of /** @type {const} */ ([['long', undefined, 1, 1], ['long', 1, 1, 1], ['long', 0, 1, 0], ['long', 1, 0, 0], ['bob', 1, 1, 0], ['curly', 1, 1, 0]])) {
+			const s = scene([], cut, { soaked });
+			wet = water;
+			s.frames(3);
+			const u = s.h.mesh.strandUniforms;
+			expect(u.hsClump.value, cut + soaked + water).toBeCloseTo(want, 5);
+			if (cut === 'long') expect(u.hsSplit.value).toBeCloseTo(want, 5);
+			vi.restoreAllMocks();
+		}
+	});
 	it('the more water long hair holds, the less a wind lifts it; dry, the slider changes nothing', () => {
 		const out = (/** @type {number} */ soaked, /** @type {number} */ water) => {
 			const s = scene([], 'long', { soaked });

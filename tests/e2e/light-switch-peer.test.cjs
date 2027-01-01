@@ -11,6 +11,7 @@
 // PARTS=1-4 or PARTS=5-8 runs a half (two runs side by side); none = all.
 // Counterfactual, run on a99d87667 (parts 1 to 3): no preparation on B in 1 (all three) and in both undos of 2, a new object in 3. No picture was black there either.
 // Parts 5 to 8 on b5ca345b2: ten rows red (no preparation for hide, show, the undos, the inner light; new light objects after a prefab update). Never black there either.
+// Needs a browser in which the Cinematic view starts: on Windows one with the DXC shader compiler (installed Chrome), not the pc slots' own (battery-host-skip.json).
 //   APP_URL=https://theprototype.app:7233/ e2e-slot --dev $PWD 7233 -- env E2E_GPU=1 node tests/e2e/light-switch-peer.test.cjs
 const h = require('./helpers.cjs');
 const [FIRST, LAST] = (process.env.PARTS ?? '1-8').split('-').map(Number);
@@ -43,7 +44,13 @@ const look = (page) =>
 			while (out.on) {
 				await new Promise((r) => requestAnimationFrame(r)); // right after the app drew it (later the canvas reads blank)
 				ctx.clearRect(0, 0, 160, 90);
-				if (canvas?.isConnected) ctx.drawImage(canvas, 0, 0, 160, 90);
+				if (canvas?.isConnected) {
+					// packed by the canvas itself: a drawImage of a WebGPU canvas reads empty in Chrome and Edge 159 on Windows
+					const img = new Image();
+					img.src = canvas.toDataURL('image/jpeg', 0.9);
+					await img.decode();
+					ctx.drawImage(img, 0, 0, 160, 90);
+				}
 				out.all.push(mean(0, 0, 160, 90));
 				out.floor.push(mean(60, 50, 40, 20));
 				if (document.getElementById('light-note')) out.note++;
@@ -153,7 +160,8 @@ h.run(async () => {
 
 	// ---- 2. a light
 	const gone = await step('2. delete', 'remove', 'false', off2);
-	h.check(end(gone.floor) < end(off2.floor) * 0.95, `2. B's picture shows that a light is gone (floor ${end(off2.floor)} > ${end(gone.floor)})`);
+	// one light of two gone = 4.9 to 6.4 % darker here; the same reading without any change moves by 0.1 %
+	h.check(end(gone.floor) < end(off2.floor) * 0.96, `2. B's picture shows that a light is gone (floor ${end(off2.floor)} > ${end(gone.floor)})`);
 	const back = await step('2. undo', 'undo', 'false,true', gone);
 	h.check(Math.abs(end(back.floor) - end(off2.floor)) < 4, `2. undo: B's picture is as it was (floor ${end(off2.floor)} and ${end(back.floor)})`);
 	const gone2 = await step('2. redo', 'redo', 'false', back);

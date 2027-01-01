@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { bareParts } from '../../src/lib/fur/furParts.js';
-import { furPaint, furOf, furPresetOf, furStart, furAway, furGovernor, FUR_PRESETS, FUR_DEFAULTS, FUR_LEVELS, FUR_OPENING_MS, FUR_CALM_MS } from '../../src/lib/fur/furCore.js';
+import { furPaint, furOf, furPresetOf, furStart, furAway, furGovernor, FUR_PRESETS, FUR_DEFAULTS, FUR_LEVELS, FUR_OPENING_MS, FUR_CALM_MS, shadeAsked } from '../../src/lib/fur/furCore.js';
 import { facing, groundMap, growCoat, nearestTuft, weldNormals, layOn, share } from '../../src/lib/fur/coatCore.js';
 import { coatVertex, coatFragment, shellVertex, shellFragment } from '../../src/lib/fur/furShader.js';
 
@@ -72,58 +72,62 @@ describe('levels', () => {
 		expect(furAway(1, FUR_LEVELS.mid)).toEqual({ long: 1, many: 1, deep: 1 });
 		expect(furAway(Infinity, FUR_LEVELS.low).long).toBe(1);
 	});
+	/** a machine that fur is too much for: every level less helps, by a fifth @param {any} g @param {number} ms at mid */
+	const heavy = (g, ms) => ms * 0.8 ** (4 - ['off', 'simple', 'low', 'light', 'mid', 'high'].indexOf(g.level));
 	it('drops while frames stay slow, not for one hitch, and stops at off', () => {
 		const g = furGovernor('low');
 		for (let i = 0; i < 300; i++) g.frame(16);
 		g.frame(200);
 		for (let i = 0; i < 300; i++) g.frame(16);
 		expect(g.level).toBe('low');
-		for (let i = 0; i < 1000; i++) g.frame(60);
+		for (let i = 0; i < 1000; i++) g.frame(heavy(g, 90));
 		expect(g.level).toBe('off');
 	});
 	it('drops when every frame is very slow', () => {
 		const g = furGovernor('mid');
-		for (let i = 0; i < 30; i++) g.frame(900);
+		for (let i = 0; i < 30; i++) g.frame(heavy(g, 900));
 		expect(g.level).not.toBe('mid');
 	});
 	it('and quickly when a frame takes seconds', () => {
 		const g = furGovernor('mid');
-		for (let i = 0; i < 13; i++) g.frame(2000);
+		for (let i = 0; i < 24; i++) g.frame(heavy(g, 1250));
 		expect(g.level).toBe('off');
 	});
 	/** @param {any} g @param {number} seconds @param {number} ms a frame */
 	const run = (g, seconds, ms, ...rest) => { let steps = 0; for (let t = 0; t < seconds * 1000; t += ms) steps += +g.frame(ms, ...rest); return steps; };
+	/** the same on a machine that fur is too much for */
+	const burden = (g, seconds, ms, ...rest) => { let steps = 0; for (let t = 0; t < seconds * 1000; t += ms) steps += +g.frame(heavy(g, ms), ...rest); return steps; };
 	it('an opening is not slowness, nor are the pictures right after it', () => {
 		const g = furGovernor('mid');
 		run(g, 12, 60, true);
 		run(g, FUR_OPENING_MS / 1000 - 0.2, 60);
 		run(g, 20, 16);
 		expect(g.level).toBe('mid');
-		run(g, 6, 60);
+		burden(g, 6, 60);
 		expect(g.level).not.toBe('mid');
 	});
 	it('what never ends is no opening: it still saves', () => {
 		const g = furGovernor('mid');
-		run(g, 60, 60, true);
+		burden(g, 60, 60, true);
 		expect(g.level).not.toBe('mid');
 		const again = furGovernor('mid');
-		for (let i = 0; i < 60; i++) run(again, 0.5, 60, true), run(again, 0.5, 60);
+		for (let i = 0; i < 60; i++) burden(again, 0.5, 60, true), burden(again, 0.5, 60);
 		expect(again.level).not.toBe('mid');
 	});
 	it('comes back up once after a calm while, one level, and then never again', () => {
 		const g = furGovernor('mid');
 		expect(run(g, 4, 60)).toBe(1);
 		expect(run(g, FUR_CALM_MS / 1000 - 2, 16)).toBe(0);
-		expect(g.level).toBe('low');
+		expect(g.level).toBe('light');
 		expect(run(g, 6, 16)).toBe(1);
 		expect(g.level).toBe('mid');
 		expect(run(g, 4, 60)).toBe(1);
 		expect(run(g, 200, 16)).toBe(0);
-		expect(g.level).toBe('low');
+		expect(g.level).toBe('light');
 	});
 	it('with no fur left it tries the simplest once after a calm while, and is off for good when that is slow too', () => {
 		const g = furGovernor('mid');
-		run(g, 20, 60);
+		burden(g, 20, 80);
 		expect([g.level, g.waits]).toEqual(['off', true]);
 		run(g, 100, 21);
 		run(g, 100, 16, false, false);
@@ -140,10 +144,111 @@ describe('levels', () => {
 		run(g, 3, 60);
 		run(g, 100, 21);
 		run(g, 100, 16, false, false);
-		expect(g.level).toBe('low');
+		expect(g.level).toBe('light');
 		const fast = furGovernor('low');
 		run(fast, 100, 8);
 		expect(fast.level).toBe('low');
+	});
+	it('the shadow map is asked as far over a coat as its animal needs, a short coat further than its hairs', () => {
+		const [cat, fox] = [0.3, 0.5]; // about: the biggest of its coats
+		expect(shadeAsked(0.018, cat) / 0.018).toBeGreaterThan(2.5); // 0.7 of a cat's hair left a dark cheek
+		expect(shadeAsked(0.092, fox) / 0.092).toBeLessThan(1.2); // a long coat little further than before: the throat keeps the head's shadow
+		expect(shadeAsked(0.2, fox)).toBeCloseTo(0.14); // never less than that
+		expect(shadeAsked(0.002, fox)).toBeCloseTo(0.006);
+		expect(shadeAsked(0.05, 0)).toBeCloseTo(0.035);
+	});
+	describe('a slow picture that fur is not the cause of', () => {
+		/** frame times by level: what the screen really does. Counts the changes. @param {any} g @param {number} seconds @param {(level: string) => number} ms */
+		const on = (g, seconds, ms) => { let steps = 0; for (let t = 0; t < seconds * 1000; ) { const d = ms(g.level); t += d; steps += +g.frame(d); } return steps; };
+		for (const start of /** @type {const} */ (['mid', 'low', 'simple']))
+			it(`a screen of 30 pictures a second keeps ${start}, with one short look at less`, () => {
+				const g = furGovernor(start);
+				const steps = on(g, 300, () => 33.3);
+				expect(g.level).toBe(start);
+				expect(steps).toBeLessThanOrEqual(start === 'mid' ? 3 : 2); // down (from mid by two, light saves little), and back
+			});
+		it('jitter on such a screen changes nothing of that', () => {
+			const g = furGovernor('mid');
+			let i = 0;
+			expect(on(g, 300, () => 33.3 + [0, 3, -3, 1, -1, 16.7, -16.7][i++ % 7])).toBeLessThanOrEqual(3);
+			expect(g.level).toBe('mid');
+		});
+		it('30 a second for a minute and then 60, or one a second and then 60: at its start', () => {
+			for (const [seconds, ms] of [[60, 33.3], [40, 1000]]) {
+				const g = furGovernor('mid');
+				on(g, seconds, () => ms);
+				on(g, 60, () => 16.7);
+				expect(g.level).toBe('mid');
+			}
+		});
+		it('fur is the cause: it goes down and stays', () => {
+			const g = furGovernor('mid');
+			expect(on(g, 300, (l) => (l === 'mid' ? 40 : 20))).toBe(1);
+			expect(g.level).toBe('light');
+			// a screen shows only whole steps: light alone changes nothing, low does
+			const h = furGovernor('mid');
+			expect(on(h, 100, (l) => (l === 'mid' || l === 'light' ? 33.3 : 19))).toBe(2);
+			expect(h.level).toBe('low');
+		});
+		it('slow at every step, and each helps: all the way down', () => {
+			const g = furGovernor('mid');
+			const cost = /** @type {Record<string, number>} */ ({ mid: 60, light: 52, low: 45, simple: 34, off: 28 });
+			on(g, 60, (l) => cost[l]);
+			expect(g.level).toBe('off');
+		});
+		it('a heavy scene whose fur costs 2 ms of 40 keeps its fur', () => {
+			const g = furGovernor('mid');
+			expect(on(g, 300, (l) => (l === 'mid' ? 40 : 38))).toBe(3);
+			expect(g.level).toBe('mid');
+		});
+		it('after that only a clearly slower picture lowers it, and a new kind of slow is looked at again', () => {
+			const g = furGovernor('mid');
+			on(g, 60, () => 33.3);
+			expect(on(g, 60, (l) => (l === 'mid' ? 40 : 20))).toBe(0);
+			on(g, 10, (l) => (l === 'mid' ? 50 : 20));
+			expect(g.level).toBe('light');
+			// a covered window (one a second) is no excuse for ever
+			const h = furGovernor('mid');
+			on(h, 40, () => 1000);
+			expect(h.level).toBe('mid');
+			on(h, 20, (l) => (l === 'mid' ? 40 : 20));
+			expect(h.level).toBe('light');
+		});
+		it('a power saving time that ended is forgotten after a calm while, and fur helps again at the usual limit', () => {
+			const g = furGovernor('mid');
+			on(g, 60, () => 33.3);
+			on(g, FUR_CALM_MS / 1000 - 5, () => 16.7);
+			expect(on(g, 20, (l) => (l === 'mid' ? 38 : 20))).toBe(0); // too early: it may be the same slowness
+			on(g, FUR_CALM_MS / 1000 + 2, () => 16.7);
+			on(g, 20, (l) => (l === 'mid' ? 38 : 20));
+			expect(g.level).toBe('light');
+		});
+		it('compares only once the lighter coat is on the screen', () => {
+			const g = furGovernor('mid');
+			on(g, 4, () => 40);
+			expect(g.level).toBe('light');
+			for (let t = 0; t < 10000; t += 40) g.frame(40, false, true, false); // the old coat still
+			expect(g.level).toBe('light');
+			on(g, 60, () => 20);
+			expect(g.level).toBe('light');
+		});
+		it('the step to none waits for its answer too, and gives the coat back', () => {
+			const g = furGovernor('simple');
+			on(g, 3, () => 33.3);
+			expect([g.level, g.waits]).toEqual(['off', true]);
+			on(g, 10, () => 33.3);
+			expect(g.level).toBe('simple');
+			// down from its one try of the simplest: it still has to hear how that went
+			const h = furGovernor('simple');
+			const heavy = (/** @type {string} */ l) => (l === 'off' ? 16 : 40);
+			on(h, 60, heavy);
+			expect([h.level, h.waits]).toEqual(['off', false]);
+			const k = furGovernor('simple');
+			on(k, 10, heavy); // none, and it helped
+			while (k.level === 'off') on(k, 0.01, () => 16); // its one try
+			while (k.level !== 'off') on(k, 0.01, () => 40);
+			expect(k.waits).toBe(true);
+		});
 	});
 	it('a deep tree is walked once, not once for every mesh', () => {
 		let calls = 0;

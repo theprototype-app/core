@@ -133,7 +133,8 @@ async function probeGame(browser, game) {
 	const context = PHONE
 		? { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true }
 		: { viewport: { width: 1280, height: 720 } };
-	const peer = await h.setupPage(browser, game.slug, { context, storage: CHECK ? CHECK_STORAGE : undefined });
+	// --check runs first on a cold CI runner, where the dev server compiles everything for the first page (45 to 86 s seen): allow 180 s there; a real hang still fails.
+	const peer = await h.setupPage(browser, game.slug, { context, storage: CHECK ? CHECK_STORAGE : undefined, atLeast: CHECK ? 180000 : 0 });
 	const page = peer.page;
 	try {
 		for (const m of game.modules || []) await installZip(page, m.id, zipFor(m.id));

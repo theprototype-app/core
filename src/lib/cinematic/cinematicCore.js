@@ -42,8 +42,9 @@ export const QUALITY_HINT = Object.freeze({
 /** High is not offered above this many drawn pixels (2560 x 1440): full-resolution GI costs 39 ms at 4K */
 export const HIGH_MAX_PIXELS = 2560 * 1440;
 
-/** a frame p95 above this for DROP_AFTER_MS steps the quality down (a 30 fps floor) */
-export const FRAME_BUDGET_MS = 1000 / 30;
+/** A frame p95 above this for DROP_AFTER_MS steps the quality down. Not 1000 / 30: a screen that draws 30 pictures a second (it saves energy) reads 33.3 and 33.4,
+ * and lost every step for nothing. The same limit as qualityGovernorCore.js THRESHOLDS. */
+export const FRAME_BUDGET_MS = 35;
 export const DROP_AFTER_MS = 2000;
 /** a scene that opens and programs that are being made say nothing of how it runs: nor do the first pictures after them, for this long */
 export const OPENING_MS = 3000;

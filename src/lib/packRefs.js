@@ -1186,13 +1186,14 @@ export function isLoadingStub(object) {
 /**
  * What a placeholder's piece is doing, for the Inspector, the context menu and the tooltip.
  * @param {any} object
- * @returns {null | {url: string, item: string, pack: string, load: import('./loadStates').FileLoad | null}}
+ * `filling` = its refill is at work (a verdict will come)
+ * @returns {null | {url: string, item: string, pack: string, load: import('./loadStates').FileLoad | null, filling: boolean}}
  */
 export function stubLoadInfo(object) {
 	if (!isLoadingStub(object)) return null;
 	const ref = /** @type {PackRef} */ (packRefOf(object));
 	const url = packRefUrl(ref);
-	return { url, item: ref.item, pack: ref.pack, load: loadOf(url) };
+	return { url, item: ref.item, pack: ref.pack, load: loadOf(url), filling: filling.has(object.uuid) };
 }
 
 /**

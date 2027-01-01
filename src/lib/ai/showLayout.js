@@ -428,7 +428,13 @@ export async function inspectorAction(p, args, ctx) {
 			await frames(10);
 		}
 		hit = S.findSection(scope, section);
+		// a section inside another one mounts after its outer one opened (a lazy chunk): give it a moment
+		for (let i = 0; !hit && p.via === 'scene' && state !== 'collapse' && i < 15; i++) {
+			await frames(4);
+			hit = S.findSection(scope, section);
+		}
 		if (!hit) {
+			for (const [e, c] of snapBefore) e.setCollapsed(c);
 			const names = S.sectionList(scope).map((s) => s.name);
 			if (!wasOpen) await P.closePanel(p);
 			return ctx.fail('no section "' + section.slice(0, 40) + '" in ' + p.title + (scope === 'properties' ? ' for what is selected' : '') + '. Its sections: ' + (names.join(', ') || 'none showing') + '. Nothing changed.', { sections: names });

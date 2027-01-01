@@ -11,6 +11,7 @@
 //      objects, flow graphs and HUD screens, and ▶ Play enters play mode in `/play`.
 //   4. The corner links: Open in the app and Remix (94-routes A5) carry the scene id; the start card
 //      has the account slot (`#play-account-slot`, 94-routes A3).
+//   5. Open in the app gives a WHOLE editor at once: panel keys, tool registry, module SDK (boot-room-3).
 //
 // Counterfactual (base v1.56.0): `/play` does not exist (404 on a build, the editor's 404 page on a
 // dev server) — every check in 1-4 is red there.
@@ -186,6 +187,40 @@ h.run(async () => {
 	check(inPlay.objects > 0 && inPlay.objects === inEditor.objects, `same objects in /play and the editor (${inPlay.objects} vs ${inEditor.objects})`);
 	check(inPlay.graphs === inEditor.graphs && inPlay.screens === inEditor.screens, `same flow graphs (${inPlay.graphs}/${inEditor.graphs}) and HUD screens (${inPlay.screens}/${inEditor.screens})`);
 	await E.ctx.close();
+
+	// ------------------------------------------------- 3b. the editor opened FROM the play link
+	// boot-room-3: /play leaves the editor's window code and tool registry out (src/lib/editorDoor.js). The link opens the
+	// editor's own page (the other route), so every key, panel and the module SDK must answer there at the first press:
+	// each key is pressed ONCE, as soon as the 3D view is live (the built page holds the bar before any script runs), and nothing is pressed again.
+	const [W] = await Promise.all([P.ctx.waitForEvent('page', { timeout: 30000 }), P.page.click('#embed-open-link')]);
+	/** @type {string[]} */
+	const wErrors = [];
+	W.on('pageerror', (e) => wErrors.push(e.message));
+	await W.waitForSelector('canvas[data-engine]', { timeout: 60000 });
+	check(!/\/play/.test(new globalThis.URL(W.url()).pathname), `Open in the app lands on the editor's own page (${new globalThis.URL(W.url()).pathname})`);
+	for (const [key, sel, what] of [
+		['Alt+e', '#explorer-list, #explorer-window', 'the Explorer'],
+		['n', '#flow-list, .svelte-flow', 'the node editor']
+	]) {
+		const before = await W.locator(sel).count();
+		await W.keyboard.press(key);
+		const came = await W.waitForSelector(sel, { state: 'attached', timeout: 15000 }).then(() => true, () => false);
+		check(before === 0 && came, `from a play link: one press of ${key} opens ${what} (${before} before)`);
+	}
+	await W.waitForFunction(() => !!window.__tp?.test?.v1?.moduleSDK && !!window.__tp.test.v1.toolStatus && !!window.__tp.test.v1.objectsGroup, null, { timeout: 60000 });
+	const sdk = await W.evaluate(async (r) => {
+		const s = window.__tp.test.v1;
+		const count = () => eval(r)(s.objectsGroup)?.children.length ?? -1;
+		const was = count();
+		let api = null;
+		await s.moduleSDK.initModules([{ id: 'from-play-link', name: 'From a play link', version: '1.0.0', sdk: 2, register: (a) => void (api = a) }]);
+		await api?.create('/create Box 1 1 1');
+		return { api: !!api, made: count() - was, tools: s.toolStatus.featureStatus('generateMesh').label };
+	}, read);
+	check(sdk.api && sdk.made === 1, `from a play link: a module gets the SDK and makes an object (${JSON.stringify(sdk)})`);
+	check(sdk.tools === 'Generate 3D model', `from a play link: the tool registry is filled (${sdk.tools})`);
+	check(!wErrors.some((e) => /editorDoor/.test(e)), `from a play link: no key met an empty door (${wErrors.slice(0, 2).join(' | ') || 'no page errors'})`);
+	await W.close();
 
 	await P.page.click('#embed-play');
 	await h.eventually(

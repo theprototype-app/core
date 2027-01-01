@@ -199,4 +199,36 @@ describe('a highlighted head that is cut to clipped hair', () => {
 		scan();
 		expect([clips().length, gone.length]).toEqual([1, 1]);
 	});
+	// (the last one here: the rest it leaves behind is the module's)
+	it('another cut, or the one before, picked while it waits and the head rests from growing: the cut nobody wants any more is not shown in between', async () => {
+		const place = head.updateWorldMatrix;
+		for (const to of ['long', 'curly']) {
+			const [long] = hairs(), ready = late();
+			let slow = 2; // growing takes its time, as on a phone: the next one rests first
+			head.updateWorldMatrix = function (...a) {
+				if (slow && slow--) vi.advanceTimersByTime(200);
+				return place.apply(this, a);
+			};
+			wear(of('short'));
+			for (let i = 0; i < 50 && hairs().length < 2; i++) await pictures(20, long);
+			slow = 0;
+			await pictures(40, long); // its programs are asked for
+			const cut = hairs().find((h) => h !== long);
+			expect([!!cut, cut?.visible]).toEqual([true, false]); // premise: it waits
+			wear(of(to));
+			let between = 0;
+			for (let i = 0; i < 200 && hairs().includes(cut); i++) {
+				if (i === 2) ready(); // its program comes all the same
+				const [[old, n, program]] = await pictures(20, long);
+				if (!hairs().includes(cut)) break;
+				between++;
+				expect([to, old, n, program, cut.visible]).toEqual([to, true, 1, 'HS_LAID', false]);
+			}
+			expect(between).toBeGreaterThan(2); // premise: there was a while between
+			expect(hairs().includes(cut)).toBe(false);
+			hold = null;
+			await pictures(9000, long);
+			expect([hairs().length, which()]).toEqual([1, 'HS_LAID']);
+		}
+	});
 });

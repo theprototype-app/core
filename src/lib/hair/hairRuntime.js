@@ -124,6 +124,8 @@ function clipComes(o, e, hair) {
 	const own = [o.material].flat(), now = clipping.get(o);
 	const wanted = !!e.laid && clipped(hair) && handLevel(hair.map) > 1 && !viewOwnsFrame();
 	if (now && wanted && now.first === own[0]) return;
+	// (other hair was picked: the head that waits is given up by the next growth, and is not shown till then; told, it stood there for a moment)
+	if (now && !clipped(hair)) now.tell = () => {};
 	if (now) noClip(o);
 	if (!wanted) return;
 	let tell = () => {};

@@ -17,7 +17,7 @@ vi.mock('fflate', async (real) => {
 	return { ...z, Deflate, deflateSync: (bytes, o) => (packed.push({ bytes: bytes.length, level: o?.level ?? 6 }), z.deflateSync(bytes, o)) };
 });
 import { deflateSync, inflateSync } from 'fflate';
-import { PLACES, STEPS, LAYERS, colourRegion, emptyMap, readMap, startStroke, writeMap } from '../../src/lib/hair/hairMap.js';
+import { PLACES, STEPS, LAYERS, colourRegion, emptyMap, packAhead, readMap, startStroke, writeMap } from '../../src/lib/hair/hairMap.js';
 
 const cells = [];
 for (let j = 0; j < PLACES; j++) for (let i = 0; i < PLACES; i++) if (Math.hypot((i + 0.5) / PLACES - 0.5, (j + 0.5) / PLACES - 0.5) < 0.5 + 1.5 / PLACES) cells.push(j * PLACES + i);
@@ -65,6 +65,19 @@ describe('packing the colours', () => {
 		packed.length = 0;
 		writeMap(m);
 		expect(packed).toEqual([]);
+	});
+	it('the layers nobody paints are packed one at a time, ahead of the first string', () => {
+		const m = rich(), s = startStroke(m, { colour: '#19b5b0', size: 0.3, where: 'whole' }), each = [];
+		for (let i = 0; i < 4; i++) {
+			s.dab([0.5, 0.3 - i * 0.1, 0.8], 0.5);
+			packed.length = 0;
+			packAhead(m, s.on);
+			each.push(packed.reduce((sum, p) => sum + p.bytes, 0));
+		}
+		expect(each).toEqual([ONE, ONE, 0, 0]);
+		packed.length = 0;
+		writeMap(m);
+		expect(packed.reduce((sum, p) => sum + p.bytes, 0)).toBe(ONE);
 	});
 	it('what was packed before never shows in what is written: another map, a stroke taken back', () => {
 		const m = rich(), text = writeMap(m), s = startStroke(m, { colour: '#19b5b0', size: 0.3 });

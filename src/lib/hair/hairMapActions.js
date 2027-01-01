@@ -5,7 +5,7 @@ import { pokeScene } from '../../stores/sceneStore';
 import { objectOf } from '../water/waterActions.js';
 import { hairOf } from './hairCore.js';
 import { setObjectHair } from './hairActions.js';
-import { REGIONS, WIDTHS, colourRegion, emptyMap, readMap, startStroke, writeMap } from './hairMap.js';
+import { REGIONS, WIDTHS, colourRegion, emptyMap, packAhead, readMap, startStroke, writeMap } from './hairMap.js';
 import { endLive, showLive } from './hairMapLook.js';
 
 /** others get a stroke so often while it is drawn: a peer takes 600 messages in two minutes, and brushing is not the only thing it is sent */
@@ -49,9 +49,9 @@ export function strokeHair(uuid, brush) {
 	if (!object || !map) return null;
 	const was = hairOf(object.userData.hair)?.map ?? null;
 	const stroke = startStroke(map, brush);
-	let told = performance.now(), sent = false, over = false;
+	let told = performance.now(), touches = 0, sent = false, over = false;
 	const show = () => {
-		if (showLive(object, map)) arraysChanged();
+		if (showLive(object, map, stroke.on)) arraysChanged();
 		pokeScene();
 	};
 	const end = () => {
@@ -67,7 +67,7 @@ export function strokeHair(uuid, brush) {
 			for (const [way, t, hidden] of places) stroke.dab(way, t, hidden);
 			show();
 			const now = performance.now();
-			if (now - told < TELL_MS) return;
+			if (now - told < TELL_MS) return void (touches++ && packAhead(map, stroke.on)); // (the first touch has enough to do)
 			told = now;
 			sent = true;
 			setObjectHair(uuid, { map: writeMap(map) }, { open: true });

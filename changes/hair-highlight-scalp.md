@@ -1,0 +1,1 @@
+- **Hair with highlights draws faster on phones**: the colour of the skin under long hair is worked out once when you paint, no longer for every point of every picture.

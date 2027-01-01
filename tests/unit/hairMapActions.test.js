@@ -11,7 +11,7 @@ import { hairOf } from '../../src/lib/hair/hairCore.js';
 import { setObjectHair } from '../../src/lib/hair/hairActions.js';
 import { colourHair, strokeHair, partsOf, TELL_MS } from '../../src/lib/hair/hairMapActions.js';
 import { readMap, colourAt } from '../../src/lib/hair/hairMap.js';
-import { mapLook } from '../../src/lib/hair/hairMapLook.js';
+import { lay, mapLook } from '../../src/lib/hair/hairMapLook.js';
 import { scanHair } from '../../src/lib/hair/hairRuntime.js';
 
 const RED = '#e6397c', UP = [0, 1, 0];
@@ -73,6 +73,50 @@ describe('a stroke', () => {
 		setObjectHair(head.uuid, null);
 		expect(strokeHair(head.uuid, { colour: RED })).toBe(null);
 		expect(colourHair(head.uuid, [{ region: 'tips', colour: RED }])).toBe(false);
+	});
+});
+
+describe('all layers as the skin under strands shows them', () => {
+	const MID = (24 * 48 + 24) * 4, NAPE = (4 * 48 + 24) * 4, VEIL = 48 * 48 * 4; // the crown, low on the back; the second square
+	const laidOf = (parts, width) => {
+		colourHair(head.uuid, null);
+		colourHair(head.uuid, parts, { width });
+		const data = mapLook(head, map()).laid?.image.data;
+		return data && ((at) => [...data.subarray(at, at + 4)]);
+	};
+	it('is not there for a head coloured in one layer', () => expect(laidOf([{ region: 'all', colour: RED }])).toBeFalsy());
+	it('is the first layer where there is nothing over it, to the byte', () => {
+		for (const width of ['medium', 'wide']) {
+			const at = laidOf([{ region: 'all', colour: RED, strength: 1 }, { region: 'tips', colour: '#00ff00', layer: 'strand' }], width);
+			const from = mapLook(head, map()).texture.image.data;
+			expect(at(MID)).toEqual([...from.subarray(MID, MID + 4)]);
+			expect(at(MID)[3]).toBeGreaterThan(240);
+		}
+	});
+	it('shows the colour inside low on the head, and everywhere in the hair that hangs over the skin', () => {
+		const at = laidOf([{ region: 'all', colour: RED, strength: 1, layer: 'inner' }]);
+		expect(at(MID)[3]).toBe(0);
+		expect(at(MID + VEIL)[3]).toBeGreaterThan(200);
+		expect(at(NAPE)[3]).toBeGreaterThan(200);
+	});
+	it('is the same after many dabs as worked out at once', () => {
+		for (const width of ['fine', 'wide']) {
+			laidOf([{ region: 'all', colour: RED, strength: 0.7 }, { region: 'lengths', colour: '#ffe0a0', strength: 0.8, layer: 'lights' }], width);
+			const s = strokeHair(head.uuid, { colour: '#20ff60', size: 0.5, where: 'whole', layer: 'inner' });
+			for (let i = 0; i < 8; i++) s.dab([Math.sin(i), 0.2, Math.cos(i)], 0.3);
+			const look = mapLook(head, null), dabs = look.laid.image.data.slice(), once = new Uint8Array(dabs.length);
+			lay(look.texture.image.data, once, look.more - 1, [true, true, true, true]);
+			expect(dabs).toEqual(once);
+			s.cancel();
+		}
+	});
+	it('takes highlights where most tresses are, darker at the roots, and none where few are', () => {
+		for (const width of ['fine', 'medium']) {
+			const many = laidOf([{ region: 'all', colour: '#ffffff', strength: 0.9, layer: 'lights' }], width);
+			expect(many(MID)[0]).toBeLessThan(many(MID + VEIL)[0] - 40);
+			expect(many(MID + VEIL)[3]).toBeGreaterThan(250);
+			expect(laidOf([{ region: 'all', colour: '#ffffff', strength: 0.2, layer: 'lights' }], width)(MID + VEIL)[3]).toBe(0);
+		}
 	});
 });
 

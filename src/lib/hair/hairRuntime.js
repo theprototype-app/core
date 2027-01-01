@@ -14,7 +14,7 @@ import { shadowTier } from '../environment';
 import { arraysChanged } from '../arrayTick.js';
 import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
 import { hairOf, hairNumbers } from './hairCore.js';
-import { NO_MAP, handDefines, handLevel, handUniforms, waysOf } from './hairMapShader.js';
+import { NO_MAP, handDefines, handLevel, handName, handUniforms, waysOf } from './hairMapShader.js';
 import { HAIR_DECL, HAIR_VERTEX, hairFragment } from './hairShader.js';
 import { furOf, paintedCoat } from '../fur/furCore.js';
 import { bareParts } from '../fur/furParts.js';
@@ -41,20 +41,21 @@ function byHand(u, holder, h) {
 	if (h.map) hands ??= import('./hairMapLook.js').then((m) => ((hands = m), arraysChanged()), () => (hands = null));
 	const look = hands?.mapLook?.(holder, h.map);
 	u.hrMap.value = look?.texture ?? NO_MAP;
+	u.hrLaid.value = look?.laid ?? NO_MAP;
 	u.hrMapAt.has = !!h.map; // (hairMapShader.js wantsHand)
 	u.hrMapAt.value.set(look ? 1 + look.more : 0, look?.at ?? 0.5, u.hrMapAt.value.z);
 }
 /** scalps that wait for that program @type {WeakSet<any>} */
 const handsComing = new WeakSet();
 /** The scalp's program that reads colours, as the strands have one (hairStrands.js coloursFor). One that comes with colours has it from the start, one that gets its first later
- * is drawn without for as long as it is made beside the drawing; the same when a layer over the first one comes. It keeps it when they go. (A define: the program's name is the Cinematic view's while that is on.)
- * @param {any} o the mesh @param {{ hand?: number }} e @param {number} wants hairMapShader.js handLevel @param {boolean} fresh its material was put on it just now */
-export function handProgram(o, e, wants, fresh) {
+ * is drawn without for as long as it is made beside the drawing; the same when a layer over the first one comes, and when strands come to stand on such a head or leave it (`laid`). It keeps it when they go. (A define: the program's name is the Cinematic view's while that is on.)
+ * @param {any} o the mesh @param {{ hand?: number }} e @param {number} wants hairMapShader.js handLevel @param {boolean} fresh its material was put on it just now @param {boolean} [laid] does it lie under strands (hairMapShader.js HS_LAID) */
+export function handProgram(o, e, wants, fresh, laid = false) {
 	const level = (e.hand = Math.max(e.hand ?? 0, wants));
 	if (!level) return;
-	const has = (/** @type {any} */ m) => (level > 1 ? 'HS_LAYERS' : 'HS_HAND') in (m.defines ?? {});
+	const has = (/** @type {any} */ m) => handName(level, laid) in (m.defines ?? {});
 	const put = (/** @type {any[]} */ list) => {
-		for (const m of list) if (!has(m)) [m.defines, m.needsUpdate] = [handDefines(m.defines, level), true];
+		for (const m of list) if (!has(m)) [m.defines, m.needsUpdate] = [handDefines(m.defines, level, laid), true];
 	};
 	const own = [o.material].flat();
 	if (own.every(has)) return;
@@ -215,7 +216,7 @@ export function scanHair(root) {
 			const shade = e.u.hrCap.value.w; // its coat's own to say (furRuntime.js)
 			write(e.u, (!coat && drawnAs(heads.get(o), hair)) || hair);
 			byHand(e.u, holder, hair);
-			handProgram(o, e, hair.map ? handLevel(hair.map, e.u.hrMapAt.value.x) : 0, e !== was);
+			handProgram(o, e, hair.map ? handLevel(hair.map, e.u.hrMapAt.value.x) : 0, e !== was, covered(heads.get(o)) && !(e.u.hrCap.value.w > 1.1 && e.u.hrCap.value.w < 1.5)); // (clipped hair is painted on the scalp itself)
 			const on = heads.get(o);
 			(on?.old ?? on?.grown)?.shade(e.u); // the hair that is on the head now
 			if (coat && shade < 0.5) e.u.hrCap.value.w = shade;

@@ -216,13 +216,13 @@ describe('in the hair record', () => {
 	it('has room for every place and step', () => expect(PLACES * PLACES * STEPS * 4 * LAYERS.length).toBe(emptyMap().rgba.length));
 });
 
-/** what is left of a shader for a material with these of the two defines @param {string} text @param {string[]} has */
+/** what is left of a shader for a material with these of the three defines @param {string} text @param {string[]} has */
 function leftOf(text, has) {
 	/** one a nesting: null = not ours, else is this side of it read @type {(boolean | null)[]} */
 	const open = [];
 	return text.split('\n').filter((line) => {
 		const [, word, name] = line.match(/^\s*#(ifdef|ifndef|if|else|endif)\b\s*(\w*)/) ?? [];
-		const ours = /^HS_(HAND|LAYERS)$/.test(name ?? '');
+		const ours = /^HS_(HAND|LAYERS|LAID)$/.test(name ?? '');
 		if (word === 'endif') return open.pop() === null && !open.includes(false);
 		if (word === 'else' && open.at(-1) !== null) return void open.push(!open.pop());
 		if (word && word !== 'else') open.push(ours ? has.includes(name) === (word === 'ifdef') : null);
@@ -271,6 +271,25 @@ describe('hair with colours in the first layer alone', () => {
 		expect([0, 1, 2, 4].map((x) => handLevel(null, x))).toEqual([0, 1, 2, 2]);
 		expect(handLevel(one, 3)).toBe(2); // its first highlight is being painted
 		expect([0, 1, 2].map((l) => Object.keys(handDefines({ STANDARD: '' }, l)))).toEqual([['STANDARD'], ['STANDARD', 'HS_HAND'], ['STANDARD', 'HS_HAND', 'HS_LAYERS']]);
+	});
+});
+
+describe('the scalp under strands, on a head with highlights', () => {
+	it('reads them worked out beforehand: two reads of a small picture, and nothing of the layers is in its program', async () => {
+		const THREE = await import('three');
+		const { hairFragment } = await import('../../src/lib/hair/hairShader.js');
+		for (const low of [true, false]) {
+			const text = leftOf(hairFragment(THREE.ShaderLib.physical.fragmentShader, low), ['HS_HAND', 'HS_LAID']).replace(/\/\/.*$/gm, '');
+			expect(text.match(/texture2D\(hrLaid,/g)?.length).toBe(2);
+			expect(text).not.toMatch(/\bhm(All|Side|Top|Low)\b|\bhrMap\b|\bstreak\b|\btress\b/);
+		}
+	});
+	it('asks for that program with a define of its own, and for the other one without strands', async () => {
+		const { handDefines } = await import('../../src/lib/hair/hairMapShader.js');
+		const under = handDefines({ STANDARD: '' }, 2, true);
+		expect(Object.keys(under)).toEqual(['STANDARD', 'HS_HAND', 'HS_LAID']);
+		expect(Object.keys(handDefines(under, 2))).toEqual(['STANDARD', 'HS_HAND', 'HS_LAYERS']);
+		expect(Object.keys(handDefines({}, 1, true))).toEqual(['HS_HAND']);
 	});
 });
 

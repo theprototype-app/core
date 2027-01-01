@@ -1,5 +1,5 @@
 // Colours by hand (hairMap.js), as the hair's shaders read them: the scalp once a pixel, a strand once a corner. A head without
-// any skips it all, and one whose colours are all in the first layer skips the other layers' work (HS_LAYERS beside HS_HAND: handDefines). The Cinematic twin is `handNodes` in cinematic/hairCover.js: change both together.
+// any skips it all, and one whose colours are all in the first layer skips the other layers' work (HS_LAYERS beside HS_HAND: handDefines). The scalp under strands reads them worked out beforehand (HS_LAID). The Cinematic twin is `handNodes` in cinematic/hairCover.js: change both together.
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
 
@@ -9,9 +9,12 @@ export const [ACROSS, ALONG] = [48, 8];
 /** hmRead: how much of which colour is at a place (q = the way out from the middle of the head: the figure's left, up, its face) and that far
  * along the hair, times how much of it there is; hmOn: over the hair's own */
 export const MAP_READ = /* glsl */ `
-vec4 hmRead(sampler2D map, vec3 q, float t, float layer) {
+vec2 hmPlace(vec3 q) {
 	float flat1 = length(q.xz), r = 0.5 * min(1.0, atan(flat1, q.y) / 2.51327412);
-	vec2 at = clamp((0.5 + r * q.xz / max(flat1, 1e-6)) * 48.0, 0.5, 47.5);
+	return clamp((0.5 + r * q.xz / max(flat1, 1e-6)) * 48.0, 0.5, 47.5);
+}
+vec4 hmRead(sampler2D map, vec3 q, float t, float layer) {
+	vec2 at = hmPlace(q);
 	float s = clamp(t, 0.0, 1.0) * 7.0, a = min(floor(s), 6.0);
 	const vec2 size = vec2(48.0, 1536.0);
 	at.y += layer * 384.0 + a * 48.0;
@@ -75,7 +78,11 @@ vec3 hmOn(vec3 own, vec4 c) {
 
 /** the scalp's: `hrOwn` is the hair's colour at this place from here on (hrPaint, first of all) */
 export const MAP_SCALP = /* glsl */ `
+#ifdef HS_LAID
+uniform sampler2D hrLaid; // all layers as the skin under strands shows them (hairMapLook.js lay): first at the roots, then the hair that hangs over it
+#else
 uniform sampler2D hrMap;
+#endif
 uniform vec3 hrMapAt; // is there one (1; with more layers 2 to 4: how wide its tresses are), how far down the middle of the head is, how much darker water makes it
 vec4 hrOwnHere = vec4(0.0);
 float hrHand = 0.0; // how much of it is by hand, where the hair is clipped
@@ -85,12 +92,17 @@ void hrPaint(vec3 own) {
 	hrOwnHere = hrOwn;
 	if (hrMapAt.x < 0.5) return;
 	float down = (hrSpan.x - vHrAt.y) / hrSpan.y;
+	// with strands on it the scalp is their roots; without, a hair is as long as the hair goes down
+	vec3 way = vec3(vHrAt.x, vHrAt.y - hrSpan.x + hrMapAt.y * hrSpan.y, vHrAt.z);
+	#ifdef HS_LAID
+	// (both hang on the place alone here: worked out at every pixel it was the same sum again and again)
+	vec2 place = hmPlace(way);
+	vec4 c = hmLit(texture2D(hrLaid, place / vec2(48.0, 96.0)), hrMapAt.z);
+	#else
 	float round1 = atan(vHrAt.x, -vHrAt.z), streak = sin(round1 * 113.0 + 5.0 * sin(round1 * 13.0)) * sin(down * 38.0 + 4.0 * sin(round1 * 71.0) + 3.0 * sin(round1 * 29.0));
 	// clipped hair is only painted here, whole short hairs: what is seen of them is most of the way to their tips, on their way out from under the long hair
 	bool clipped = hrBare < 0.5 && hrCap.w > 1.1 && hrCap.w < 1.5;
 	float far1 = clipped ? clamp(1.3 - 1.4 * vHrAt.z / hrCap.z, 0.0, 1.0) * clamp(0.45 + 0.9 * (down - 0.4) + 0.08 * streak, 0.0, 0.9) : 0.0;
-	// with strands on it the scalp is their roots; without, a hair is as long as the hair goes down
-	vec3 way = vec3(vHrAt.x, vHrAt.y - hrSpan.x + hrMapAt.y * hrSpan.y, vHrAt.z);
 	#ifdef HS_LAYERS
 	// (its tresses are lines down the head, as wide as the head has them; under strands they are their roots, too thin to tell apart)
 	float line = round1 * (hrMapAt.x > 3.5 ? 5.0 : hrMapAt.x > 2.5 ? 9.0 : 16.0) + 0.35 * sin(down * 9.0 + round1 * 3.0), tress = fract(sin(floor(line) * 12.9898) * 43758.5453);
@@ -104,12 +116,17 @@ void hrPaint(vec3 own) {
 		c *= 1.0 + (1.0 - c.a) * min(1.0, 4.0 * c.a) * streak;
 		c.rgb *= exp2(0.35 * streak - 0.15);
 	}
+	#endif
 	// what light there is on the skin behind long hair came through that hair. In a gap it was a black hole, seen the more the brighter the colour. (The Cinematic view has light enough there)
 	if (hrBare < 0.5 && hrCap.w > 1.5) {
+		#ifdef HS_LAID
+		vec4 over = hmLit(texture2D(hrLaid, (place + vec2(0.0, 48.0)) / vec2(48.0, 96.0)), hrMapAt.z);
+		#else
 		#ifdef HS_LAYERS
 		vec4 over = hmAll(hrMap, way, 0.3, hrMapAt.z, hrMapAt.x, 0.5, 1.0, vec2(0.5), 0.08, vec2(0.5, 0.0));
 		#else
 		vec4 over = hmLit(hmRead(hrMap, way, 0.3, 0.0), hrMapAt.z);
+		#endif
 		#endif
 		hrVeil = vec4(over.rgb / max(over.a, 1e-3), over.a * (1.0 - smoothstep(-0.1, 0.25, vHrAt.z / hrCap.z)) * smoothstep(0.35, 0.6, down));
 		hrUnder = smoothstep(0.6, 0.95, down);
@@ -205,7 +222,13 @@ export const wantsHand = (at) => !!at && (!!at.has || at.value.x > 0.5);
 /** Which of the programs that read colours a head needs: 0 = none, 1 = the first layer alone, 2 = all of them. Its record says it before its picture is there
  * ('h2.' = more than the first layer, hairMap.js writeMap) @param {string | null | undefined} map @param {number} [x] its hrMapAt.x or hsMapAt.x */
 export const handLevel = (map, x = 0) => (x > 1.5 || map?.startsWith('h2.') ? 2 : x > 0.5 || map ? 1 : 0);
-/** a material's defines with that level's @param {any} defines @param {number} level */
-export const handDefines = (defines, level) => ({ ...defines, ...(level > 0 && { HS_HAND: '' }), ...(level > 1 && { HS_LAYERS: '' }) });
+/** the define that says a level is there; laid = a scalp under strands @param {number} level @param {boolean} [laid] */
+export const handName = (level, laid = false) => (level < 2 ? 'HS_HAND' : laid ? 'HS_LAID' : 'HS_LAYERS');
+/** a material's defines with that level's @param {any} defines @param {number} level @param {boolean} [laid] */
+export function handDefines(defines, level, laid = false) {
+	const own = { ...defines, ...(level > 0 && { HS_HAND: '' }), ...(level > 1 && { [handName(level, laid)]: '' }) };
+	if (level > 1) delete own[handName(level, !laid)];
+	return own;
+}
 /** what a head's scalp and strands read; the look at the tree fills it in (hairRuntime.js) */
-export const handUniforms = () => ({ hrMap: { value: NO_MAP }, hrMapAt: { value: new THREE.Vector3(0, 0.5, 1) } });
+export const handUniforms = () => ({ hrMap: { value: NO_MAP }, hrLaid: { value: NO_MAP }, hrMapAt: { value: new THREE.Vector3(0, 0.5, 1) } });

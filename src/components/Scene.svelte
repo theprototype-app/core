@@ -1021,7 +1021,7 @@
 		// inference goes implicit-any at every one of them.
 		let marqueeStart: number[] | null = null;
 		let rightDown = null; // right-click TAP opens the Add/object menu (77)
-		let lastSplineClick = 0; // 57.2: a second click here finishes the spline
+		let lastSplineClick = { at: 0, x: 0, y: 0 }; // 57.2: a second click here finishes the spline
 		let lastPointerXY: number[] | null = null; // last cursor position, for keyboard-opened menus
 
 		const ndcOfEvent = (event: any) => {
@@ -1511,10 +1511,12 @@
 			// 57.2: the spline tool places a control point per click; a second click
 			// in the same spot (double-click) finishes, like Enter/Finish do
 			if (splineToolActive() && captureOwns('draw')) {
-				const now = Date.now();
-				if (now - lastSplineClick < 400) finishSpline();
+				// two quick clicks apart are two points: counted as a double-click they ended the spline, or threw it away
+				const now = Date.now(), { clientX: x, clientY: y } = event;
+				const same = Math.hypot(x - lastSplineClick.x, y - lastSplineClick.y) < (touchTap ? 24 : 8);
+				if (same && now - lastSplineClick.at < 400) finishSpline();
 				else splinePlaceFromRay(selectionRaycaster);
-				lastSplineClick = now;
+				lastSplineClick = { at: now, x, y };
 				return;
 			}
 			// 57.3: while editing a spline, clicks pick its handles (move a point /

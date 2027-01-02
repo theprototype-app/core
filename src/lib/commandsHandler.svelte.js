@@ -66,7 +66,8 @@ import { disposeTree, keepSet } from '$lib/disposeTree';
 import { safeStorage } from './safeStorage';
 // 26-A: the backlog is a reading the Statistics panel wants and sceneBudget cannot
 // reach — it REGISTERS rather than importing us, the registerDiagnosticsSection shape.
-import { registerMetricSource, ingestVerdict, profileFor } from './sceneBudget';
+import { registerMetricSource, ingestVerdict, profileFor, AGENT_PAGE_OBJECTS } from './sceneBudget';
+import { agentRequested } from './agent/agentMode.js'; // a leaf (safeStorage only)
 import { globalRenderer } from '../stores/sceneStore.js';
 import { yieldToEventLoop } from './sceneLoader';
 // 33 (L4): the scene going away is when its modules may be left behind (a leaf)
@@ -650,6 +651,8 @@ export async function createLoader(count, uuids, senderId) {
     loading.set(Array.isArray(uuids) ? uuids : []);
     lightsAnnounced(Number(count) || 0, sceneObjects);
     loadingcount.set(count);
+    // the same scene announced again (a rejoin) is judged again
+    if (tooBig && uuids?.some?.((/** @type {string} */ u) => tooBig?.uuids.has(u))) tooBig = null;
     loadingSender = senderId ?? null;
     // an empty announcement opens nothing to finish, so it starts no clock
     loadingStartedAt = Array.isArray(uuids) && uuids.length ? performance.now() : 0;
@@ -658,7 +661,15 @@ export async function createLoader(count, uuids, senderId) {
     // 26-C: THE ONE MOMENT the size is known and nothing has been applied. Past it a
     // 4,000-object scene is simply happening to you.
     const verdict = ingestVerdict(liveObjectCount(), count, profileFor(get(globalRenderer)));
-    if (verdict.gate) {
+    // an AI's own page has nobody to press the card: everything loads there, or past its own ceiling nothing does
+    // and its status says so
+    const agent = verdict.gate && agentRequested();
+    if (agent && verdict.total > AGENT_PAGE_OBJECTS) {
+        tooBig = { total: verdict.total, limit: AGENT_PAGE_OBJECTS, uuids: new Set(uuids) };
+        clearLoadingBatch();
+        return;
+    }
+    if (verdict.gate && !agent) {
         ingestHeld = true;
         ingestGate.set({
             count: verdict.incoming,
@@ -1233,6 +1244,22 @@ let ingestLanding = null;
 export const ingestGate = writable(null);
 
 let ingestHeld = false;
+/** An AI's own page only: the arrival that was past its ceiling. What was announced in it is dropped as it comes.
+ * @type {{total: number, limit: number, uuids: Set<string>} | null} */
+let tooBig = null;
+/** What an AI's page says of a scene it did not load, or null. */
+export function sceneTooBig() {
+    return tooBig && { total: tooBig.total, limit: tooBig.limit };
+}
+/** Does an incoming object or group belong to the arrival that was not loaded, by itself or by its group?
+ * @param {any} uuid one, or the list a message carries @param {any} [parent] */
+export function partOfTooBig(uuid, parent) {
+    if (!tooBig) return false;
+    const own = Array.isArray(uuid) ? uuid : [uuid];
+    if (![...own, parent].some((u) => tooBig?.uuids.has(u))) return false;
+    for (const u of own) if (u) tooBig.uuids.add(u); // what sits under it goes the same way
+    return true;
+}
 /** How many more objects this drain may apply before dropping the rest. Infinity = no
  * cap, which is every path that never met a gate. */
 let ingestCap = Infinity;
@@ -1282,6 +1309,7 @@ export function ingestGateOpen() {
 
 /** @param {any[]} args */
 function enqueueIngest(args) {
+    if (tooBig && partOfTooBig(args[1] ?? args[0]?.element?.object?.uuid, args[3])) return Promise.resolve(undefined);
     return new Promise((resolve, reject) => {
         ingestQueue.push({ args, resolve, reject });
         if (!ingestDraining) {
@@ -1368,6 +1396,7 @@ async function drainIngest() {
 export function dropIngestQueue() {
     ingestEpoch++; // the object being read now belongs to the wiped scene too
     ingestHeld = false;
+    tooBig = null;
     ingestCap = Infinity;
     ingestGate.set(null);
     if (!ingestQueue.length) return 0;

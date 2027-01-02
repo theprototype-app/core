@@ -270,6 +270,17 @@ describe('status()', () => {
 		view = null;
 		expect(agent.status().loadingLine).toBeUndefined();
 	});
+	it('status says in words that a scene past the page\'s ceiling was not loaded', () => {
+		const app = fakeApp();
+		/** @type {any} */
+		let big = { total: 12000, limit: 10000 };
+		const { agent } = createAgentCore({ ...app.deps, loading: () => null, sceneTooBig: () => big });
+		const st = agent.status();
+		expect(st.loading).toBe(false);
+		expect(st.sceneTooBig).toMatch(/12000 objects.*up to 10000.*none of it was loaded/);
+		big = null;
+		expect(agent.status().sceneTooBig).toBeUndefined();
+	});
 	it('a tool called while the scene is still arriving waits for it (55 agent-mcp)', async () => {
 		const app = fakeApp();
 		/** @type {{arrived: number, total: number} | null} */

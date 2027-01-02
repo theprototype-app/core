@@ -1,9 +1,12 @@
-// ONE DRAW PER VR PANEL (vr/panelDraw.js), in the emulated Quest 3. For the keyboard, the Settings panel and the ring:
+// ONE DRAW PER VR PANEL (vr/panelDraw.js), in the emulated Quest 3. For the keyboard, Settings, Properties and the ring:
 //   1. all parts are drawn by one mesh, none by itself, and the panel costs one draw
 //   2. the same picture as the parts drawn one by one, in the same frame and pose (front view: no pixel off by more than 3)
 //   3. seen from the side no icon is lost (drawn one by one, a plate behind could paint over them)
 //   4. a pressed key, another page, another ring are in the picture at once; while nothing changes nothing is rebuilt
 //   5. the laser still finds the parts; a closed panel leaves nothing behind
+//   6. Properties with the real laser: every control is hit at its place, one press = one step, also when the selection and
+//      its rows change while the trigger is held; a still panel writes nothing, a changed value only its own corners
+//   7. opened and closed ten times: as many geometries and textures as before
 const h = require('./helpers.cjs');
 const iwer = require('./iwer.cjs');
 
@@ -75,9 +78,79 @@ h.run(async () => {
 	const settle = async () => { await iwer.frames(P, 10); await P.waitForTimeout(500); await iwer.frames(P, 4); };
 	const g = (fn, arg) => P.evaluate(fn, arg);
 
+	/** 6. the real laser on Properties (the menu hand is the right one, the left one points) */
+	const presses = async () => {
+		const from = [-0.05, 1.35, 0];
+		await g(async () => {
+			const s = window.__tp.test.v1, get = (x) => { let v; x.subscribe((y) => (v = y))(); return v; };
+			const [{ vrHovered }, { executeVRMenuAction }] = await Promise.all([import('/src/lib/vr/panels.js'), import('/src/lib/vr/vrControls.js')]);
+			const box = get(s.selectedObject);
+			s.commandsHandler.sceneCommand('/create Plane 4 4 8 8');
+			const pool = get(s.objectsGroup).children.at(-1);
+			pool.position.set(5, 0.5, -3);
+			window.__panel = { box, pool, hovered: () => get(vrHovered), pick: (o) => s.objectActions.selectObject(o.uuid), act: executeVRMenuAction, group: () => get(s.globalScene).getObjectByName('vr-props-panel') };
+			window.__panel.pick(pool);
+		});
+		await P.waitForTimeout(400);
+		await g(() => window.__panel.act('props:water:make:1')); // more rows than the box has
+		await P.waitForTimeout(1200);
+		await iwer.pose(P, 'right', [0.1, 1.15, -0.4]);
+		await iwer.pose(P, 'left', from);
+		await settle();
+		const aim = async (name) => {
+			const to = await g((name) => { const o = window.__panel.group().getObjectByName(name); return o.getWorldPosition(new window.__tp.test.v1.THREE.Vector3()).toArray(); }, name);
+			const at = (await iwer.controllerWorld(P)).left.pos, d = to.map((v, i) => v - at[i]);
+			await iwer.pose(P, 'left', from, { yaw: Math.atan2(-d[0], -d[2]), pitch: Math.atan2(d[1], Math.hypot(d[0], d[2])) });
+			await iwer.frames(P, 3);
+			return g(() => window.__panel.hovered());
+		};
+		const names = () => g(() => { const v = []; window.__panel.group().traverse((o) => /^vrprops-/.test(o.name) && v.push(o.name)); return v; });
+		const all = await names(), missed = [];
+		for (const n of all) if ((await aim(n)) !== 'props:' + n.slice('vrprops-'.length)) missed.push(n);
+		h.check(all.length > 30 && missed.length === 0, `6. the laser hits all ${all.length} controls at their places (missed: ${JSON.stringify(missed)})`);
+		const x = () => g(() => [window.__panel.box.position.x, window.__panel.pool.position.x].map((v) => +v.toFixed(3)));
+		const plus = 'vrprops-nudge:pos:x:1';
+		await g(() => window.__panel.pick(window.__panel.box));
+		await settle();
+		const rows = (await names()).length;
+		await aim(plus);
+		const a = await x();
+		await iwer.tap(P, 'left', 'trigger');
+		const one = await x();
+		h.check(rows < all.length && one[0] > a[0] && one[1] === a[1], `6. one press is one step (${a} to ${one}; the box has ${rows} controls)`);
+		const step = one[0] - a[0];
+		await iwer.button(P, 'left', 'trigger', true);
+		await iwer.frames(P, 4);
+		await g(() => window.__panel.pick(window.__panel.pool));
+		await settle();
+		const held = await x();
+		await iwer.button(P, 'left', 'trigger', false);
+		await iwer.frames(P, 4);
+		const over = await x();
+		h.check(JSON.stringify(held) === JSON.stringify(one) && over[0] === one[0] && over[1] === one[1], `6. other rows came while the trigger was held: nothing moved (${held}, let go ${over})`);
+		const again = await aim(plus);
+		await iwer.tap(P, 'left', 'trigger');
+		const fresh = await x();
+		h.check(again === 'props:nudge:pos:x:1' && Math.abs(fresh[1] - over[1] - step) < 0.002 && fresh[0] === over[0], `6. a fresh press is one step of the new selection (${fresh})`);
+		const work = () => g(() => ({ ...window.__panel.group().getObjectByName('vr-panel-draw').userData.work }));
+		await settle();
+		const w0 = await work();
+		await iwer.frames(P, 60);
+		const w1 = await work();
+		h.check(w1.builds === w0.builds && w1.patches === w0.patches, `6. a still panel writes nothing in 60 pictures (${JSON.stringify(w1)})`);
+		await g(() => (window.__panel.pool.position.y += 1.5));
+		await P.waitForTimeout(400);
+		await iwer.frames(P, 4);
+		const w2 = await work();
+		h.check(w2.builds === w1.builds && w2.patches > w1.patches, `6. a changed value writes its own corners only (${JSON.stringify(w2)})`);
+		await iwer.pose(P, 'left', [-0.22, 1.25, -0.4]);
+		await iwer.pose(P, 'right', [0.22, 1.25, -0.4]);
+	};
+
 	const PANELS = [
 		{ name: 'vr-keyboard', least: 90, open: () => g(async () => (await import('/src/lib/vr/vrKeyboard.js')).openVRKeyboard({ title: 'Name', initial: 'Old lamp', onEnter() {} })), close: () => g(async () => (await import('/src/lib/vr/vrKeyboard.js')).vrKeyboardTarget.set(null)) },
 		{ name: 'vr-settings-panel', least: 50, open: () => g(() => window.__tp.test.v1.vrSettingsPanelOpen.set(true)), close: () => g(() => window.__tp.test.v1.vrSettingsPanelOpen.set(false)), change: () => g(async () => (await import('/src/lib/vr/settingsSchema.js')).vrSettingsPage.set('display')) },
+		{ name: 'vr-props-panel', least: 50, open: () => g(() => { const s = window.__tp.test.v1; s.commandsHandler.sceneCommand('/create box'); let all; s.objectsGroup.subscribe((v) => (all = v))(); const o = all.children.at(-1); o.position.set(0, 0.5, -3); s.objectActions.selectObject(o.uuid); s.vrPropsPanelOpen.set(true); }), close: () => g(() => window.__tp.test.v1.vrPropsPanelOpen.set(false)), change: () => g(() => { const s = window.__tp.test.v1; let o; s.selectedObject.subscribe((v) => (o = v))(); o.position.y = 1.25; s.selectedObject.update((v) => v); s.pokeScene(); }) },
 		{ name: 'vr-quick-menu', least: 20, open: () => g(() => window.__tp.test.v1.vrMenuOpen.set(true)), close: () => g(() => window.__tp.test.v1.vrMenuOpen.set(false)), change: () => g(() => window.__tp.test.v1.vrRadialMenu.pushRing('tools')) }
 	];
 	for (const panel of PANELS) {
@@ -110,7 +183,7 @@ h.run(async () => {
 			s.globalScene.subscribe((v) => (scene = v))();
 			const group = scene.getObjectByName(name);
 			group.updateWorldMatrix(true, true);
-			const part = group.children.find((o) => /^(vrkey-g|vrsettings-vrset:close|vrmenu-)/.test(o.name) && !o.material.map);
+			const part = group.children.find((o) => /^(vrkey-g|vrsettings-vrset:close|vrprops-|vrmenu-)/.test(o.name) && !o.material.map);
 			const spot = new T.Vector3().fromBufferAttribute(part.geometry.attributes.position, 0).lerp(new T.Vector3().fromBufferAttribute(part.geometry.attributes.position, part.geometry.attributes.position.count - 1), 0.5).applyMatrix4(part.matrixWorld);
 			const front = new T.Vector3(0, 0, 1).transformDirection(group.matrixWorld);
 			const ray = new T.Raycaster(spot.clone().addScaledVector(front, 0.3), front.clone().negate());
@@ -133,10 +206,21 @@ h.run(async () => {
 			});
 			h.check(lit >= 4 && (await look(panel.name)).builds > was.builds && (await look(panel.name)).off === 0, `4. Shift lights up and the letters change with it (${lit} corners)`);
 		}
+		if (panel.name === 'vr-props-panel') await presses();
 		await panel.close();
 		await iwer.frames(P, 5);
 		h.check(await g(() => { let v; window.__tp.test.v1.globalScene.subscribe((x) => (v = x))(); return !v.getObjectByName('vr-panel-draw'); }), '5. closed: nothing is left in the scene');
 	}
+	console.log('\n=== 7. freed ===');
+	const memory = () => g(() => { let r; window.__tp.test.v1.globalRenderer.subscribe((v) => (r = v))(); return [r.info.memory.geometries, r.info.memory.textures]; });
+	const all = (v) => g((v) => { for (const k of ['vrPropsPanelOpen', 'vrSettingsPanelOpen', 'vrMenuOpen']) window.__tp.test.v1[k].set(v); }, v);
+	await all(true), await settle(), await all(false), await settle();
+	const before = await memory();
+	for (let i = 0; i < 10; i++) await all(true), await iwer.frames(P, 12), await all(false), await iwer.frames(P, 4);
+	await settle();
+	const after = await memory();
+	h.check(after[0] <= before[0] && after[1] <= before[1], `7. ten times open and closed: geometries, textures ${before} then ${after}`);
+
 	h.check(shaderErrors.length === 0, `no shader or GL error (${shaderErrors[0] ?? ''})`);
 	await h.finish(browser);
 });

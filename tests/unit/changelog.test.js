@@ -53,10 +53,10 @@ describe('changelog links', () => {
 		expect(changelogBlocks('[x](https://a.example/?b=1&c=2)')[0].html).toBe('<a href="https://a.example/?b=1&amp;c=2" target="_blank" rel="noopener">x</a>');
 	});
 	it('hostile input costs little', () => {
-		const t0 = Date.now();
+		const t0 = performance.now();
 		changelogBlocks('['.repeat(60000));
 		changelogBlocks('<!--'.repeat(200000));
-		expect(Date.now() - t0).toBeLessThan(1500);
+		expect(performance.now() - t0).toBeLessThan(1500);
 		expect(changelogBlocks('a <!-- b --> c <!-- d')[0].html).toBe('a  c &lt;!-- d');
 	});
 });

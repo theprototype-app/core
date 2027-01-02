@@ -25,10 +25,10 @@ it('the file never answers: saved without a picture, in time', async () => {
 	store.globalRenderer.set({ domElement: {}, xr: {} });
 	setMainReleased(true);
 	const save = buildSessionPayload('a');
-	const t0 = Date.now();
+	const t0 = performance.now();
 	const end = await Promise.race([addPicture(save).then(() => 'saved'), new Promise((r) => setTimeout(() => r('still waiting'), 3000))]);
 	expect(end).toBe('saved');
 	expect(save.thumbnail ?? null).toBe(null);
-	expect(Date.now() - t0).toBeLessThan(1700);
+	expect(performance.now() - t0).toBeLessThan(1700);
 	setMainReleased(false);
 }, 120000);

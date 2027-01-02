@@ -123,8 +123,7 @@ h.run(async () => {
 	];
 	for (const world of worldPoints) {
 		const at = await project(A.page, world);
-		await A.page.mouse.click(at.x, at.y);
-		await A.page.waitForTimeout(250);
+		await A.page.mouse.click(at.x, at.y); // as fast as they come: quick clicks apart are points, not a double-click
 	}
 	await h.eventually(
 		() => A.page.locator('#draw-spline-count').textContent(),
@@ -488,6 +487,24 @@ h.run(async () => {
 	h.check(lateEditable, 'the late joiner can open the spline editor on it');
 	const lateDebug = await C.page.evaluate(() => window.__tp.test.v1.splineEdit.splineEditDebug());
 	h.check(lateDebug.handles?.point === styled.points, 'the late joiner builds the same handle set');
+
+	// ---- 57.2 a double-click in one spot still finishes ------------------
+	const splines = () =>
+		A.page.evaluate(() => {
+			let g;
+			window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+			return g.children.filter((c) => c.userData.spline).map((c) => c.userData.spline.points.length);
+		});
+	const before = (await splines()).length;
+	await A.page.evaluate(() => window.__tp.test.v1.drawMode.toggleDrawMode());
+	await A.page.locator('#draw-tool-spline').click();
+	for (const world of [[-2, 0, 2], [0, 0, 2.4]]) {
+		const at = await project(A.page, world);
+		await A.page.mouse.click(at.x, at.y);
+	}
+	const end = await project(A.page, [1.6, 0, 2]);
+	await A.page.mouse.dblclick(end.x, end.y);
+	await h.eventually(splines, (s) => s.length === before + 1 && s[before] === 3, 'a double-click in one spot places that point and finishes the spline');
 
 	await h.finish(browser);
 });

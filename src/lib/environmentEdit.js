@@ -43,7 +43,7 @@ export function resetEnvParts(parts) {
 }
 
 /** Editing a rig component detaches into a live custom payload
- * @param {'hemi'|'sun'} part @param {any} patch */
+ * @param {'hemi'|'sun'|'ground'} part @param {any} patch */
 export function editRigComponent(part, patch) {
 	const payload = detachedPayload();
 	payload[part] = { ...(payload[part] ?? {}), ...patch };

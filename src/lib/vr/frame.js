@@ -618,7 +618,7 @@ export function updateVRControls() {
 				S.menuCursor = tabletStep(shown, S.menuCursor, wide ? Math.sign(x) : 0, wide ? 0 : Math.sign(y));
 			}
 			// the cursor stays lit between flicks, as long as its button is still drawn
-			const all = [...shown.side, ...shown.top, ...shown.grid, shown.out, ...(shown.more ? [TABLET_MORE] : [])];
+			const all = [...shown.side, ...shown.top, ...shown.grid, ...(shown.quick ?? []), shown.out, ...(shown.more ? [TABLET_MORE] : [])];
 			if (S.menuCursor && !all.includes(S.menuCursor)) S.menuCursor = null;
 			hovered = S.menuCursor && !findMenuEntry(S.menuCursor)?.disabled?.() ? S.menuCursor : null;
 			S.radialStickHover = hovered;

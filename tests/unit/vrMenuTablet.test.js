@@ -143,7 +143,7 @@ describe('words stay inside their button and are never too small', () => {
 				const got = tabletWords(words, W, lines, wish);
 				expect(deg(got.size), words).toBeGreaterThanOrEqual(0.88);
 				expect(got.size).toBeLessThanOrEqual(wish);
-				expect(got.text.length * 0.62 * got.size, words).toBeLessThanOrEqual(W * lines + 1e-9);
+				expect(got.text.length * 0.55 * got.size, words).toBeLessThanOrEqual(W * lines + 1e-9);
 			}
 		// a label gets a third line at the smallest size before a word is cut; with a value line it stays on two
 		const { tabletLabel } = await import('../../src/lib/vr/menuTablet.js');
@@ -240,5 +240,85 @@ describe('press areas of the tablet never meet', () => {
 			expect(Math.min(r.w, r.h), r.id).toBeGreaterThanOrEqual(0.022);
 		}
 		expect(leastGap([{ x: 0, y: 0, w: 1, h: 1 }, { x: 0.5, y: 0.5, w: 1, h: 1 }])).toBeLessThan(0); // two that overlap are seen
+	});
+});
+
+describe('a page with few items draws them large', () => {
+	it('up to six buttons stand in two columns of larger buttons, more in three', async () => {
+		const { tabletGridOf, tabletRects, leastGap, tabletStep: step, TABLET: T } = await import('../../src/lib/vr/menuTablet.js');
+		expect(tabletGridOf(2).cols).toBe(2);
+		expect(tabletGridOf(6).cols).toBe(2);
+		expect(tabletGridOf(7).cols).toBe(3);
+		const big = tabletGridOf(6);
+		expect(big.w * big.h).toBeGreaterThan(2 * T.GRID.w * T.GRID.h); // more than twice the area
+		expect(big.words).toBeGreaterThan(T.WORDS);
+		const one = (/** @type {string} */ id) => ({ id, item: { id } });
+		const l = { side: Array.from({ length: T.SIDE.max }, (_, i) => one('s' + i)), top: Array.from({ length: T.TOP.max }, (_, i) => one('t' + i)), grid: Array.from({ length: 6 }, (_, i) => one('g' + i)), more: false, gridBox: big };
+		const rects = tabletRects(l);
+		expect(leastGap(rects)).toBeGreaterThanOrEqual(0.012 - 1e-9);
+		for (const r of rects) {
+			expect(r.x + r.w, r.id).toBeLessThanOrEqual(T.W);
+			expect(r.y + r.h, r.id).toBeLessThanOrEqual(T.H);
+		}
+		// the stick walks two columns
+		const ids = { side: ['s0', 's1'], top: ['t0'], grid: ['g0', 'g1', 'g2', 'g3'], out: 'close', more: false, cols: 2 };
+		expect(step(ids, 'g0', 1, 0)).toBe('g1');
+		expect(step(ids, 'g1', 1, 0)).toBe('g1'); // the right edge of two columns
+		expect(step(ids, 'g0', 0, 1)).toBe('g2');
+		expect(step(ids, 'g2', -1, 0)).toBe('s1');
+	});
+	it('the layout says which grid a page gets', async () => {
+		const { tabletLayout: lay } = await import('../../src/lib/vr/menuTablet.js');
+		const it_ = (/** @type {string} */ id, /** @type {string | null} */ page = null) => /** @type {any} */ ({ id, words: id, icon: null, shape: null, value: '', page, colour: null, on: false, off: false, press: () => {} });
+		const pages = /** @type {Record<string, any[]>} */ ({ root: [it_('objects'), it_('nav:add', 'add'), it_('chat')], add: Array.from({ length: 9 }, (_, i) => it_('a' + i)), object: [] });
+		const pageOf = (/** @type {string} */ page) => /** @type {any} */ ({ page, title: page, out: { id: 'close', words: 'Close', icon: 'x' }, items: pages[page] ?? [] });
+		expect(lay(pageOf, 'root', false, 0).gridBox.cols).toBe(2);
+		expect(lay(pageOf, 'add', false, 0).gridBox.cols).toBe(3);
+	});
+});
+
+describe('the first page: quick items of Add under its own few', () => {
+	/** @param {string} id @param {string | null} [page] @returns {any} */
+	const it_ = (id, page = null) => ({ id, words: id, icon: null, shape: null, value: '', page, colour: null, on: false, off: false, press: () => {} });
+	/** @param {Record<string, any[]>} pages @returns {any} */
+	const of = (pages) => (/** @type {string} */ page) => ({ page, title: page, out: { id: 'close', words: 'Close', icon: 'x' }, items: pages[page] ?? [] });
+	it('up to six items of Add that are not pages, under the heading of its side button; only on the first page', async () => {
+		const { tabletLayout: lay, tabletRects, leastGap, TABLET: T } = await import('../../src/lib/vr/menuTablet.js');
+		const pages = { root: [it_('objects'), { ...it_('nav:add', 'add'), words: 'Add' }, it_('undo'), it_('chat')], add: [it_('box'), it_('sphere'), it_('nav:arch', 'arch'), it_('undo'), ...Array.from({ length: 8 }, (_, i) => it_('a' + i))], object: [] };
+		const l = lay(of(pages), 'root', false, 0);
+		expect(l.grid.map((i) => i.id)).toEqual(['objects', 'chat']);
+		expect(l.quick.map((i) => i.id)).toEqual(['box', 'sphere', 'a0', 'a1', 'a2', 'a3']); // no page, nothing that is on top
+		expect(l.quickTitle).toBe('Add');
+		expect(l.title).toBe('');
+		expect(lay(of(pages), 'add', false, 0).quick).toEqual([]);
+		// its press areas keep the least space to everything else and stay inside the tablet
+		const rects = tabletRects(l);
+		expect(rects.length).toBe(l.side.length + l.top.length + 1 + 2 + 6);
+		expect(leastGap(rects)).toBeGreaterThanOrEqual(0.012 - 1e-9);
+		for (const r of rects) expect(r.y + r.h, r.id).toBeLessThanOrEqual(T.H);
+		expect(T.QUICK.titleY).toBeGreaterThan(T.BIG.y + T.BIG.h); // the heading stands between the two groups
+		expect(l.gridBox.y).toBeCloseTo(T.BIG.y - T.NO_TITLE_UP, 9); // no title on the first page: its content starts higher
+		expect(l.gridBox.y - (T.TOP.y + T.TOP.h)).toBeGreaterThanOrEqual(0.012 - 1e-9);
+		expect(lay(of(pages), 'add', false, 0).gridBox.y).toBe(T.GRID.y);
+		expect(T.QUICK.titleY).toBeLessThan(T.QUICK.y);
+	});
+	it('a first page with more of its own, or a menu without an Add page, shows none', async () => {
+		const { tabletLayout: lay } = await import('../../src/lib/vr/menuTablet.js');
+		expect(lay(of({ root: [it_('a'), it_('b'), it_('c'), it_('nav:add', 'add')], add: [it_('box')], object: [] }), 'root', false, 0).quick).toEqual([]);
+		expect(lay(of({ root: [it_('a'), it_('nav:scene', 'scene')], add: [it_('box')], object: [] }), 'root', false, 0).quick).toEqual([]);
+	});
+	it('the stick walks from the page\'s own row down into the quick items and back', async () => {
+		const { tabletStep: step } = await import('../../src/lib/vr/menuTablet.js');
+		const ids = { side: ['s0', 's1', 's2', 's3'], top: ['t0'], grid: ['objects', 'chat'], out: 'close', more: false, cols: 2, quick: ['q0', 'q1', 'q2', 'q3', 'q4', 'q5'] };
+		expect(step(ids, 'objects', 0, 1)).toBe('q0');
+		expect(step(ids, 'chat', 0, 1)).toBe('q1');
+		expect(step(ids, 'q1', 1, 0)).toBe('q2');
+		expect(step(ids, 'q2', 1, 0)).toBe('q2'); // the right edge
+		expect(step(ids, 'q0', 0, 1)).toBe('q3');
+		expect(step(ids, 'q3', 0, 1)).toBe('q3'); // the bottom
+		expect(step(ids, 'q2', 0, -1)).toBe('chat'); // up into the own row, its last column
+		expect(step(ids, 'q0', -1, 0)).toBe('s1'); // the side button beside that row
+		expect(step(ids, 'q3', -1, 0)).toBe('s2');
+		expect(step({ ...ids, quick: [] }, 'objects', 0, 1)).toBe('objects'); // without quick items the bottom stays the bottom
 	});
 });

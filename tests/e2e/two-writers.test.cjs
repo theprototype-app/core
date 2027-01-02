@@ -198,9 +198,11 @@ h.run(async () => {
 	await page.evaluate(() => {
 		window.__held = window.__tp.test.v1.history.writerTurn('assistant', () => new Promise((r) => (window.__release = r)));
 	});
-	const tb = Date.now();
+	// the page's clock: the limit is the app's own timer, and the test process's clock can run slow or jump beside it (WSL)
+	const pageNow = () => page.evaluate(() => performance.now());
+	const tb = await pageNow();
 	const c4 = await call('create_objects', box('C4', 8), 40000);
-	const took = Date.now() - tb;
+	const took = Math.round((await pageNow()) - tb);
 	const words = String(c4?.error?.message ?? c4?.result?.error ?? '');
 	h.check(/^busy: the other writer \(the person's Assistant\)/.test(words) && /nothing was changed/.test(words), 'past the limit the app\'s call is refused "busy" in words that say who and that nothing changed', took + ' ms ' + short(c4));
 	h.check(took >= 14000 && took < 30000, 'after the 15 s wait', took + ' ms');

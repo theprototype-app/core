@@ -44,6 +44,7 @@
 		"vector-2d-export": "needs the built app (scripts/serve-build.cjs): the exporter reads build/export-manifest.json, so it only SKIPs on a dev server (64-int: a 2D scene and vector + extruded shapes export and run)"
 	},
 	"optional": {
+		"agent-big-scene": "new in the battery (2.11.1): not yet measured on a GitHub runner, so it reports and does not gate",
 		"spline-tool": "new in the battery (2.11.1): not yet measured on a GitHub runner, so it reports and does not gate",
 		"vr-brushes-perf": "a time per frame on the main thread: a shared GitHub runner is too slow and uneven for its limit, so it reports and does not gate",
 		"sandbox-batch": "new with api.sandbox.batch (2026-12-22): not yet measured on a GitHub runner, so it reports and does not gate",
@@ -722,6 +723,7 @@
 		"import-file": "agent"
 	},
 	"suites": {
+		"agent-big-scene": 120,
 		"spline-tool": 90,
 		"vr-brushes-perf": 60,
 		"a11y-axe": 168,

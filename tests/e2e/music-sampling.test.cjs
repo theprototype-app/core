@@ -27,9 +27,11 @@ h.run(async () => {
 	console.log('\n=== 2. a take lands in the Explorer with the right kind and reaches B by hash ===');
 	const fmt = await inPage(page, "return { webm: s.explorer.kindOf('take.webm'), ogg: s.explorer.kindOf('take.ogg'), m4a: s.explorer.kindOf('take.m4a'), mime: mc.RECORD_MIME }");
 	h.check(fmt.webm === 'audio' && fmt.ogg === 'audio' && fmt.m4a === 'audio', '2.1 the recorded containers are audio to the Explorer (' + fmt.mime + ')');
-	const t0 = Date.now();
+	// the page's clock: the limit is the app's own timer, and the test process's clock can run slow or jump beside it (WSL)
+	const pageNow = () => page.evaluate(() => performance.now());
+	const t0 = await pageNow();
 	const item = await inPage(page, "const p = mc.startRecording({ maxSeconds: 2, name: 'take-a' }); await new Promise((r) => setTimeout(r, 150)); let st; mc.recording.subscribe((v) => (st = v))(); const active = st.active && st.maxSeconds === 2; const it = await p; return { active, item: it ? { name: it.name, kind: it.kind, hash: it.hash, size: it.size } : null }");
-	const took = Date.now() - t0;
+	const took = Math.round((await pageNow()) - t0);
 	h.check(item.active === true, '2.2 while it runs, the recording store says so with its cap (a face can show it)');
 	h.check(!!item.item && item.item.kind === 'audio' && /^take-a\.(webm|ogg|m4a)$/.test(item.item.name) && item.item.size > 1000, '2.3 the take ends at the cap and lands as an audio item (' + JSON.stringify(item.item) + ', ' + took + ' ms)');
 	h.check(took >= 1900 && took < 4500, '2.4 the cap is a real length (' + took + ' ms for a 2 s take)');

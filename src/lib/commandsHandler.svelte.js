@@ -66,7 +66,8 @@ import { disposeTree, keepSet } from '$lib/disposeTree';
 import { safeStorage } from './safeStorage';
 // 26-A: the backlog is a reading the Statistics panel wants and sceneBudget cannot
 // reach — it REGISTERS rather than importing us, the registerDiagnosticsSection shape.
-import { registerMetricSource, ingestVerdict, profileFor } from './sceneBudget';
+import { registerMetricSource, ingestVerdict, profileFor, AGENT_PAGE_OBJECTS } from './sceneBudget';
+import { agentRequested } from './agent/agentMode.js'; // a leaf (safeStorage only)
 import { globalRenderer } from '../stores/sceneStore.js';
 import { yieldToEventLoop } from './sceneLoader';
 // 33 (L4): the scene going away is when its modules may be left behind (a leaf)
@@ -658,7 +659,14 @@ export async function createLoader(count, uuids, senderId) {
     // 26-C: THE ONE MOMENT the size is known and nothing has been applied. Past it a
     // 4,000-object scene is simply happening to you.
     const verdict = ingestVerdict(liveObjectCount(), count, profileFor(get(globalRenderer)));
-    if (verdict.gate) {
+    // an AI's own page has nobody to press the card: everything loads there, or past its own ceiling nothing does
+    // and its status says so
+    const agent = agentRequested();
+    if (agent && refuseTooBig(verdict.incoming, Array.isArray(uuids) ? uuids : [])) {
+        clearLoadingBatch();
+        return;
+    }
+    if (verdict.gate && !agent) {
         ingestHeld = true;
         ingestGate.set({
             count: verdict.incoming,
@@ -1233,6 +1241,46 @@ let ingestLanding = null;
 export const ingestGate = writable(null);
 
 let ingestHeld = false;
+/** An AI's own page only: the arrivals that went past its ceiling. What is new in them is dropped as it comes.
+ * @type {{count: number, uuids: Set<string>}[]} */
+let tooBig = [];
+/** how many objects stood here when the last of them was refused */
+let tooBigHere = 0;
+/** What an AI's page says of what it did not load, or null. */
+export function sceneTooBig() {
+    if (!tooBig.length) return null;
+    const more = tooBig.reduce((n, a) => n + a.count, 0);
+    return { here: tooBigHere, more, total: tooBigHere + more, limit: AGENT_PAGE_OBJECTS };
+}
+/** Is this arrival past the ceiling? A rejoin announces the whole scene again, so what stands here already is neither
+ * counted twice nor dropped. What was refused before and is announced again is judged again.
+ * @param {number} count @param {string[]} uuids */
+function refuseTooBig(count, uuids) {
+    const again = new Set(uuids);
+    tooBig = tooBig.filter((a) => ![...a.uuids].some((u) => again.has(u)));
+    const fresh = new Set(uuids);
+    let here = 0;
+    sceneObjects?.traverse?.((/** @type {any} */ o) => {
+        if (o === sceneObjects) return;
+        here++;
+        fresh.delete(o.uuid);
+    });
+    const more = Math.max(0, count - (again.size - fresh.size));
+    if (!more || here + more <= AGENT_PAGE_OBJECTS) return false;
+    tooBig.push({ count: more, uuids: fresh });
+    tooBigHere = here;
+    return true;
+}
+/** Does an incoming object or group belong to the arrival that was not loaded, by itself or by its group?
+ * @param {any} uuid one, or the list a message carries @param {any} [parent] */
+export function partOfTooBig(uuid, parent) {
+    if (!tooBig.length) return false;
+    const own = Array.isArray(uuid) ? uuid : [uuid];
+    const arrival = tooBig.find((a) => [...own, parent].some((u) => a.uuids.has(u)));
+    if (!arrival) return false;
+    for (const u of own) if (u) arrival.uuids.add(u); // what sits under it goes the same way
+    return true;
+}
 /** How many more objects this drain may apply before dropping the rest. Infinity = no
  * cap, which is every path that never met a gate. */
 let ingestCap = Infinity;
@@ -1282,6 +1330,7 @@ export function ingestGateOpen() {
 
 /** @param {any[]} args */
 function enqueueIngest(args) {
+    if (tooBig.length && partOfTooBig(args[1] ?? args[0]?.element?.object?.uuid, args[3])) return Promise.resolve(undefined);
     return new Promise((resolve, reject) => {
         ingestQueue.push({ args, resolve, reject });
         if (!ingestDraining) {
@@ -1368,6 +1417,7 @@ async function drainIngest() {
 export function dropIngestQueue() {
     ingestEpoch++; // the object being read now belongs to the wiped scene too
     ingestHeld = false;
+    tooBig = [];
     ingestCap = Infinity;
     ingestGate.set(null);
     if (!ingestQueue.length) return 0;

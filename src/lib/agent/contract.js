@@ -59,7 +59,8 @@
 // argument; an older page ignores it and answers the full list)
 // 1.24.0 (2.8.0): screenshot {look} (fixed cameras, a grey view, a blind compare), {strip} (one camera over time) and shading
 // "grey"; their facts are lastShot().look / .strip, and a strip sent as a list has all its pictures in lastShot().images (additive)
-export const TP_AGENT_VERSION = '1.24.0';
+// 1.25.0 (2.11.1): status {sceneTooBig}: the scene has more objects than an AI's own page loads (additive: one optional field)
+export const TP_AGENT_VERSION = '1.25.0';
 
 /** Every method of the contract, in the order the docs list them. */
 export const TP_AGENT_METHODS = /** @type {const} */ ([
@@ -167,6 +168,7 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  *   list_scene shows is partial until it is false
  * @property {{arrived: number, total: number}} [objects] 1.2: while `loading`, how many of the scene's objects are here
  * @property {string} [loadingLine] the loading line a person reads now, in the same words ("Loading objects 34 of 120")
+ * @property {string} [sceneTooBig] 1.25: the scene, or a part that came later, was not loaded here: more objects than an AI's own page takes; says the numbers. `loading` is false then
  * @property {string[]} [notLoaded] names of objects whose model never came (at most 10); they stand as placeholder boxes
  * @property {{host: string, since: number, until: number, expired: boolean}} [hostAway] 1.2: the host LEFT and no person
  *   is here: the agent is paused (edits refused, `withHost` false), knocks on the host's door until `until`, never

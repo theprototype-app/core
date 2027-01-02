@@ -517,12 +517,12 @@ h.run(async () => {
 	// AI: the existing tool `status` (read): `loadingLine` while the scene arrives, gone after.
 	if (only('10')) {
 		const BASE = h.URL.replace(/\/+$/, '');
-		// a scene big enough that its arrival spans several status answers (14 objects come between two)
+		// a scene big enough that its arrival spans several status answers
 		const held = await A.page.evaluate(() => {
 			const s = window.__tp.test.v1;
 			/** @type {any} */ let g;
 			s.objectsGroup.subscribe((/** @type {any} */ v) => (g = v))();
-			for (let i = 0; i < 400; i++) {
+			for (let i = 0; i < 1600; i++) {
 				s.commandsHandler.sceneCommand('/create box');
 				const b = g.children.at(-1);
 				b.name = 'Crate ' + i;
@@ -535,8 +535,10 @@ h.run(async () => {
 		console.log(`  10: the host holds ${held} objects`);
 		const J = await startBridge([BASE + '/#' + A.id], () => {});
 		try {
-			// asked from before the host lets it in: the scene arrives in the moments after
-			const approved = h.approveButton(A.page).click({ timeout: 120000 });
+			// the host lets it in once the AI's page answers, so the scene arrives while the AI is asking. Let in at once, a
+			// loaded machine had the whole scene in before the page's first answer: no answer could carry the line
+			/** @type {Promise<void> | null} */
+			let approved = null;
 			/** @type {any[]} */
 			const seen = [];
 			let last = null;
@@ -552,6 +554,7 @@ h.run(async () => {
 				}
 				// the package's answer carries the page's own status under `session`
 				const sess = last.session ?? {};
+				if (last.session) approved ??= h.approveButton(A.page).click({ timeout: 120000 });
 				seen.push({ t: Date.now() - t0, joined: last.joined, loading: sess.loading, objects: sess.objects, line: sess.loadingLine ?? null });
 				quiet = last.joined && sess.loading === false && !sess.loadingLine ? quiet + 1 : 0;
 				await new Promise((r) => setTimeout(r, quiet ? 100 : 5));

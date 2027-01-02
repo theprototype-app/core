@@ -448,7 +448,7 @@ export default {
 					saveLook: { type: 'string', description: 'also save the resulting look as a scene look by this name (Dusk); alone = save the current look. It saves with the scene and reaches peers' },
 					hdri: {
 						type: ['string', 'object', 'null'],
-						description: 'a sky name (clearsky, meadow, sunrise, starlight, photostudio), a search_assets HDRI id ("cc0:polyhaven/<id>": fetched into the library once, CC0, credited) or "lib:<hash>", null for none, or {name | hash, rotation (degrees), intensity 0-4, blur 0-1, background (false = light only), quality, minQuality}. A sky file you hold yourself: assets upload gives its hash',
+						description: 'a sky name, a search_assets HDRI id ("cc0:polyhaven/<id>", CC0, credited) or "lib:<hash>", null for none, or {name | hash, rotation (degrees), intensity 0-4, blur 0-1, background (false = light only), quality, minQuality}',
 						properties: {
 							name: { type: 'string' },
 							hash: { type: 'string' },
@@ -479,7 +479,7 @@ export default {
 						}
 					},
 					exposure: { type: 'number', minimum: 0.1, maximum: 4 },
-					groundFade: { type: 'number', minimum: 0, maximum: 1, description: 'how far the ground of a look that has one runs out into the sky: 1 = no line, 0 = a hard edge' },
+					groundFade: { type: 'number', minimum: 0, maximum: 1, description: 'ground into the sky: 1 soft, 0 hard edge' },
 					storm: {
 						type: ['string', 'object', 'null'],
 						description: 'lightning and thunder: distant, rolling, violent, off, or {style, fields}; best on a dark sky. One bolt on a trigger = a Lightning node',

@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { bareHandPose, facingEyes } from '../../src/lib/vr/handMenuPose.js';
+import { BARE_HOLD_MS, bareHandPose, facingEyes, justBare } from '../../src/lib/vr/handMenuPose.js';
 
 const head = new THREE.Vector3(0, 1.6, 0);
 const axis = (q, v) => new THREE.Vector3(...v).applyQuaternion(q);
@@ -30,5 +30,12 @@ describe('a menu beside a bare hand', () => {
 			expect(q.length()).toBeCloseTo(1);
 		}
 		expect(bareHandPose(new THREE.Vector3(0, 1, 0), head, 'left').position.toArray().every(Number.isFinite)).toBe(true);
+	});
+	it('a hand called a controller for a moment is still that hand, one that stays a controller is not', () => {
+		expect(justBare('right', false, 1000)).toBe(false); // never bare
+		expect(justBare('right', true, 2000)).toBe(false); // bare: its own pose, nothing to hold
+		expect(justBare('right', false, 2000 + BARE_HOLD_MS - 1)).toBe(true);
+		expect(justBare('left', false, 2001)).toBe(false); // each hand for itself
+		expect(justBare('right', false, 2000 + BARE_HOLD_MS)).toBe(false);
 	});
 });

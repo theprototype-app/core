@@ -275,8 +275,8 @@ const RACE_DEF = {
 		{ type: 'empty', name: 'Race game' },
 		{ type: 'light', name: 'Sun', kind: 'directional', color: 0xfff1d6, intensity: 2.3, pos: [-60, 70, 50], target: [0, 0, 0], shadowMapSize: 2048 },
 		{ type: 'light', name: 'Sky fill', kind: 'hemisphere', color: 0xcfe6ff, groundColor: 0x55703f, intensity: 0.6 },
-		// the drive surface: one static slab (the physics ground backs it up)
-		{ type: 'box', name: 'Track ground', size: [150, 0.2, 110], pos: [0, -0.1, 2], color: 0x6f9a4e, roughness: 0.95, physics: { mode: 'static', friction: 0.5 } },
+		// the drive surface: one static slab (the physics ground backs it up), its top a centimetre under the scene's wide ground: over it, its side showed as dark dashes
+		{ type: 'box', name: 'Track ground', size: [150, 0.2, 110], pos: [0, -0.12, 2], color: 0x6f9a4e, roughness: 0.95, physics: { mode: 'static', friction: 0.5 } },
 		// the mountains: ONE parametric terrain, its middle sunk under the ground, its rim a ring of
 		// peaks (C1's 'bowl' falloff); a trimesh, so a car that leaves the circuit drives up a slope
 		{

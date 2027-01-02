@@ -2002,8 +2002,9 @@
 		};
 		// 194: stamp handedness onto the persistent controller objects so anything
 		// resolving a controller by hand (radial, menus) survives a reorder
-		const onConn = (e: any) => { e.target.userData.handedness = e.data?.handedness ?? null; };
-		const onDisc = (e: any) => { e.target.userData.handedness = null; };
+		// the slot keeps its OWN input source: a headset can list two sources for one hand (a bare hand and a controller lying beside it)
+		const onConn = (e: any) => { e.target.userData.handedness = e.data?.handedness ?? null; e.target.userData.source = e.data ?? null; };
+		const onDisc = (e: any) => { e.target.userData.handedness = null; e.target.userData.source = null; };
 		// 21-B B3: play mode's own input path. Registered HERE, below every `let`
 		// its closure reads (runModuleClickHandlers among them) — the TDZ rule.
 		startPlayInteract({ moduleHitTest: (object: any) => runModuleClickHandlers(object, 'play') });

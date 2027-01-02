@@ -6004,7 +6004,7 @@
 							"object",
 							"null"
 						],
-						"description": "a sky name (clearsky, meadow, sunrise, starlight, photostudio), a search_assets HDRI id (\"cc0:polyhaven/<id>\": fetched into the library once, CC0, credited) or \"lib:<hash>\", null for none, or {name | hash, rotation (degrees), intensity 0-4, blur 0-1, background (false = light only), quality, minQuality}. A sky file you hold yourself: assets upload gives its hash",
+						"description": "a sky name, a search_assets HDRI id (\"cc0:polyhaven/<id>\", CC0, credited) or \"lib:<hash>\", null for none, or {name | hash, rotation (degrees), intensity 0-4, blur 0-1, background (false = light only), quality, minQuality}",
 						"properties": {
 							"name": {
 								"type": "string"
@@ -6110,6 +6110,12 @@
 						"type": "number",
 						"minimum": 0.1,
 						"maximum": 4
+					},
+					"groundFade": {
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1,
+						"description": "ground into the sky: 1 soft, 0 hard edge"
 					},
 					"storm": {
 						"type": [

@@ -321,6 +321,7 @@ export const DEBUG_HOOKS = [
 	['textSelection', () => import('./textSelection')],
 	['vrRadialMenu', () => import('./vr/vrRadialMenu')],
 	['vrBindings', () => import('./vr/bindings.js')],
+	['askArm', () => import('./askArm.js')],
 	['vrSettingsSchema', () => import('./vr/settingsSchema.js')],
 	['vrDollhouse', () => import('./vr/dollhouse.js')],
 	['vrWorldSnap', () => import('./vr/worldSnap.js')],

@@ -10,6 +10,7 @@
 //      (P3): the preview shrinks and flies back, nothing is created, no undo entry.
 //   C. MINIATURE world (52 V5 rig at 1:10): the latched preview is true size × 0.1 in the world and the
 //      placed object lands at local scale 1 — TRUE size in the shrunk world.
+//   E. the menu hand on the other side: the strip changes arm and the other hand takes; swapped in the middle of a take
 //   D. TRACKED HANDS: a pinch with the hand at a slot takes too (pinch = trigger), and the release places.
 // Red on the 1.54.2 base: a take built the object at FULL size 0.9 m out (~95° of view), a grip at a slot
 // did nothing, and placement ignored the world's scale.
@@ -319,6 +320,65 @@ h.run(async () => {
 		}
 		await g(() => (window.__iwer.device.primaryInputMode = 'controller'));
 		await settle(6);
+	}
+
+	// ---- E. the strip follows the menu hand: left menu hand, and the hands swapped in the middle -------
+	if (want('E')) {
+		console.log('\n=== E. the menu hand moved to the other side: the strip changes arm, and the other hand takes ===');
+		const setMenuHand = (v) => g((v) => window.__tp.test.v1.vrSettingsSchema.vrSettingRow('menuHand').set(v), v); // the way a person sets it
+		const other = (hnd) => (hnd === 'left' ? 'right' : 'left');
+		const stripArm = async () => {
+			const w = (await slotWorld('Box')).wrist;
+			const [l, r] = [(await appCtrl('left')).o, (await appCtrl('right')).o];
+			return { arm: dist(w, l) < dist(w, r) ? 'left' : 'right', off: Math.min(dist(w, l), dist(w, r)) };
+		};
+		const takeWith = async (hnd) => {
+			const sw = await slotWorld('Box');
+			await placeCtrl(hnd, [sw.slot[0], sw.slot[1] + 0.01, sw.slot[2]]);
+			await iwer.button(page, hnd, 'squeeze', 1);
+			await settle(4);
+			const kind = (await state()).holding?.kind ?? null;
+			// back to the wrist: the hold is cancelled, nothing is made
+			const w = (await slotWorld('Box')).wrist;
+			await placeCtrl(hnd, [w[0], w[1] + 0.04, w[2]]);
+			await settle(8);
+			await iwer.button(page, hnd, 'squeeze', 0);
+			await settle(30);
+			return kind;
+		};
+		const apart = async () => {
+			await iwer.pose(page, 'left', [-0.2, 1.1, -0.35]);
+			await iwer.pose(page, 'right', [0.2, 1.1, -0.35]);
+			await settle(8);
+		};
+		const base = await count();
+		await apart();
+		const a0 = await stripArm();
+		h.check(a0.arm === sleeve && a0.off < 0.02, `premise: the strip is on the ${sleeve} arm, the one that does not carry the menus (${JSON.stringify(a0)})`);
+		// the menu hand goes to the other side: the strip changes arm
+		await setMenuHand(sleeve);
+		await settle(10);
+		await h.eventually(stripArm, (a) => a.arm === other(sleeve) && a.off < 0.02, `menu hand ${sleeve}: the strip is on the ${other(sleeve)} arm`, 8000);
+		h.check((await state()).attached && (await state()).ghosts.length >= 6, 'it still carries its six shapes');
+		h.check((await takeWith(sleeve)) === 'Box', `and the ${sleeve} hand, which now carries the menus, takes a shape from it`);
+		// swapped in the middle of a take: the shape in hand is not lost to the move of the strip
+		await apart();
+		const sw = await slotWorld('Box');
+		await placeCtrl(sleeve, [sw.slot[0], sw.slot[1] + 0.01, sw.slot[2]]);
+		await iwer.button(page, sleeve, 'squeeze', 1);
+		await settle(4);
+		h.check((await state()).holding?.kind === 'Box', 'premise: a shape is in hand');
+		await setMenuHand(menuHand);
+		await settle(10);
+		const mid = await state();
+		await iwer.button(page, sleeve, 'squeeze', 0);
+		await settle(30);
+		const after = await state();
+		h.check(!after.holding && !after.flyingBack, `the menu hand swapped back in the middle of a take: the take ends, nothing stays in hand (holding in the middle: ${JSON.stringify(mid.holding && { kind: mid.holding.kind, armed: mid.holding.armed })})`);
+		await apart();
+		await h.eventually(stripArm, (a) => a.arm === sleeve && a.off < 0.02, `the strip is back on the ${sleeve} arm`, 8000);
+		h.check((await takeWith(taker)) === 'Box', `and the ${taker} hand takes from it again`);
+		h.check((await count()) === base, `nothing was made: no take was pulled out to its size (${(await count()) - base})`);
 	}
 
 	await iwer.exit(page);

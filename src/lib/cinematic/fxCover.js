@@ -59,6 +59,10 @@ export function createFxCover(o) {
 	/** the scene pass's depth (the pipeline hands its texture over: setSceneDepth), for the twins' own depth test */
 	const placeholder = new W.DepthTexture(1, 1);
 	const sceneDepth = texture(placeholder);
+	/** long hair drawn as lines has no depth in the scene pass: its picture, whose alpha is where it covers (nothing until the pipeline hands it over) */
+	const noHair = new W.DataTexture(new Uint8Array(4), 1, 1);
+	noHair.needsUpdate = true;
+	const hairOver = texture(noHair);
 
 	/** the WebGL canvas's drawing-buffer size: gl_PointSize is in its pixels */
 	const viewPx = uniform(new W.Vector2(1, 1));
@@ -848,6 +852,11 @@ export function createFxCover(o) {
 		/** what else is drawn in the fx pass (the editor grid, gridTwin.js) and the depth it tests itself against */
 		guests,
 		sceneDepth,
+		hairOver,
+		/** each rebuild: the lines' picture, or none @param {any} tex */
+		setHair(tex) {
+			hairOver.value = tex ?? noHair;
+		},
 		/** the pipeline's scene-pass depth texture (each rebuild hands over its own) @param {any} tex */
 		setSceneDepth(tex) {
 			if (tex) sceneDepth.value = tex;
@@ -869,6 +878,7 @@ export function createFxCover(o) {
 			hidden.clear();
 			quad.dispose();
 			placeholder.dispose();
+			noHair.dispose();
 		},
 		stats() {
 			return { ...stats, errors: coverErrors.slice(-10) };

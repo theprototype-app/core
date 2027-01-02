@@ -105,7 +105,7 @@ function padNewSkeletons() {
  * Stand-ins for what the WebGPU renderer cannot draw, and the editor grid's twin (W2: its ShaderMaterial's
  * fallback is OPAQUE and wrote depth over the whole view). `scan()` runs on the way in and then about once
  * a second, so objects added while the view is on (a load, a peer's edit, a new emitter) get theirs too.
- * @param {any} W @param {any} scene @param {{ covered: (o: any, m: any) => boolean, guests?: Set<any>, layer?: number, sceneDepth?: any } | null} [fx] what the view draws itself (C2-2 / C2-4)
+ * @param {any} W @param {any} scene @param {{ covered: (o: any, m: any) => boolean, guests?: Set<any>, layer?: number, sceneDepth?: any, hairOver?: any } | null} [fx] what the view draws itself (C2-2 / C2-4)
  * @param {any} [T] three/tsl
  */
 export function createSwapper(W, scene, fx = null, T = null) { // exported for tests (fix-autosave-stamp-2)
@@ -650,7 +650,7 @@ async function enterSteps() {
 	live.water?.scan();
 	const fx = live.fx;
 	const water = live.water;
-	live.swap = createSwapper(W, scene, { layer: fx.layer, sceneDepth: fx.sceneDepth, guests: fx.guests, covered: (/** @type {any} */ ob, /** @type {any} */ m) => fx.covered(ob, m) || !!water?.covered(ob, m) }, T);
+	live.swap = createSwapper(W, scene, { layer: fx.layer, sceneDepth: fx.sceneDepth, hairOver: fx.hairOver, guests: fx.guests, covered: (/** @type {any} */ ob, /** @type {any} */ m) => fx.covered(ob, m) || !!water?.covered(ob, m) }, T);
 	live.swap.scan();
 	// 106: the objects with baked light flag their pixels (Global light and the screen AO leave them alone)
 	live.mask = createBakeMask(T, scene);
@@ -1311,6 +1311,7 @@ async function shotOf(o) {
 		if (!p) return;
 		if (b.withWater || b.nodes.waterPass) g.water?.setSceneTextures(p.getTexture('output'), p.getTexture('depth'));
 		g.fx?.setSceneDepth(p.getTexture('depth'));
+		g.fx?.setHair?.(b.withLines ? g.lines?.texture ?? null : null);
 	};
 	const canvas = document.createElement('canvas');
 	const target = new W.CanvasTarget(canvas);

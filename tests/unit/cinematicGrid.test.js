@@ -16,7 +16,7 @@ function realGrid() {
 	g.position.set(0, 0, 0.03);
 	return g;
 }
-const fxPass = () => ({ covered: () => false, guests: new Set(), layer: 27, sceneDepth: T.texture(new THREE.DepthTexture(4, 4)) });
+const fxPass = () => ({ covered: () => false, guests: new Set(), layer: 27, sceneDepth: T.texture(new THREE.DepthTexture(4, 4)), hairOver: T.texture(new THREE.DataTexture(new Uint8Array(4), 1, 1)) });
 function view(fx = fxPass()) {
 	const scene = new THREE.Scene();
 	const g = realGrid();
@@ -36,6 +36,7 @@ describe('the editor grid in the Cinematic view', () => {
 		const depth = [];
 		twin().material.opacityNode.traverse((/** @type {any} */ n) => n.isTextureNode && depth.push(n.value));
 		expect(depth).toContain(fx.sceneDepth.value);
+		expect(depth).toContain(fx.hairOver.value); // long hair is not in that depth: the lines stay behind it
 		expect(twin().renderOrder).toBe(9999);
 	});
 	it("stands where the real one is moved to, and fades by the real one's own numbers", () => {

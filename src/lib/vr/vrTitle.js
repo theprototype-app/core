@@ -11,9 +11,10 @@ import { listSlots } from '../saveSlots.js';
 import { titleButtons, titleWords, runTitleItem, pickTitleSlot } from '../titleActions.js';
 import { isVRMode } from '../../stores/sceneStore';
 import { claimInput, releaseInput } from '../inputRuntime';
-import { PAGE_TOP, SHELL_STAGE } from '../shellPanelDraw';
-import { registerBoardTitle } from './vrGamePanel';
 
+/** the page measures (shellPanelDraw), asked for with the board in startVrTitle: the build packs that file with
+ * the lazy VR game input group, so a static import here would load the group with this file @type {any} */
+let draw = null;
 /** the slot whose overwrite waits for its second press */
 let armed = /** @type {number | null} */ (null);
 /** the page as drawn; made again on a change only (the slots are read from storage, not once a frame)
@@ -57,7 +58,7 @@ function makeModel() {
 	return {
 		rev: ++rev,
 		// the front page ends under its last button (56 high, 12 apart), a list keeps the whole board
-		h: sub ? SHELL_STAGE.h : PAGE_TOP + buttons.length * 68 + 24,
+		h: sub ? draw.SHELL_STAGE.h : draw.PAGE_TOP + buttons.length * 68 + 24,
 		page: sub ? 'title' : 'main',
 		title: page === 'load' ? 'Load game' : page === 'new' ? 'Pick a slot for the new game' : words.title,
 		subtitle: sub ? words.title : words.subtitle,
@@ -86,8 +87,11 @@ function press(id) {
 	return pickTitleSlot(page, n);
 }
 
-/** Hand the board its title page. Once per page load. */
-export function startVrTitle() {
+/** Hand the board its title page. Once per page load. The board is asked for here, not imported at the top:
+ * it lives in the lazy VR game input group, which no file may import statically (check:lazy-groups). */
+export async function startVrTitle() {
+	const [{ registerBoardTitle }, measures] = await Promise.all([import('./vrGamePanel'), import('../shellPanelDraw')]);
+	draw = measures;
 	titleScreen.subscribe(() => {
 		armed = null;
 		model = null;

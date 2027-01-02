@@ -20,6 +20,7 @@ import { vrMenuHand } from '../../stores/sceneStore';
 import { safeStorage } from '../safeStorage';
 // 53 (A7): one-handed play (a leaf)
 import { vrOneHanded } from './prefs.js';
+import { loneHand } from './menuPlaceCore.js';
 
 /** @typedef {'left' | 'right'} Hand */
 /** @typedef {'stick' | 'trigger' | 'grip' | 'stickClick' | 'primary' | 'secondary'} Control */
@@ -257,10 +258,11 @@ export function bindingOf(id) {
 	}
 	return current[id] ?? BY_ID.get(id)?.default ?? { hand: 'right', control: 'trigger' };
 }
-/** 53 (A7): the hand whose laser points at panels — the one controller when one-handed, else the hand
+/** 53 (A7): the hand whose laser points at panels — the one controller when one-handed, the one hand that
+ * is tracked when the other is gone (menuPlaceCore.js), else the hand
  * opposite the radial menu (the rule every panel always used) @returns {Hand} */
 export function pointerHand() {
-	return oneHandedHand() ?? (get(vrMenuHand) === 'right' ? 'left' : 'right');
+	return oneHandedHand() ?? loneHand() ?? (get(vrMenuHand) === 'right' ? 'left' : 'right');
 }
 /** the hand an action lives on ('right' for a both-hands row) @param {string} id @returns {Hand} */
 export function handOf(id) {

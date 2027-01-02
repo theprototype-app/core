@@ -41,8 +41,8 @@ h.run(async () => {
 
 	await A.page.waitForTimeout(400);
 	// --- the side-menu renders mode rows + face tools ---
-	const rows = await A.page.evaluate(
-		() =>
+	const readRows = () =>
+		A.page.evaluate(() =>
 			new Promise((r) => {
 				window.__tp.test.v1.globalScene.subscribe((scene) => {
 					const menu = scene?.getObjectByName('vr-edit-menu');
@@ -53,7 +53,13 @@ h.run(async () => {
 					r(names);
 				})();
 			})
-	);
+		);
+	// the side-menu is a lazy chunk: wait for its rows, do not sample after a fixed delay
+	let rows = await readRows();
+	for (let n = 0; n < 25 && !rows.includes('face:delete'); n++) {
+		await A.page.waitForTimeout(200);
+		rows = await readRows();
+	}
 	h.check(
 		rows.includes('edit:mode:vertices') && rows.includes('edit:mode:faces') && rows.includes('edit:close'),
 		`side-menu has both mode rows + close (${rows.length})`

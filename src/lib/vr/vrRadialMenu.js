@@ -27,7 +27,11 @@ import { primitivesCatalog } from '../primitivesCatalog';
 import { startPeopleRing } from './peopleRing.js'; // 55 A9
 import { roomScanAvailable } from './roomScanEntry.js'; // 104 D1
 import * as THREE from 'three';
-import { bareHandPose, eyesOf } from './handMenuPose.js';
+import { bareHandPose, eyesOf, facingEyes } from './handMenuPose.js';
+import { askPlace, wantsFront, strayed, FRONT_M, FRONT_DROP_M, FRONT_SCALE, FRONT_LIFT_REF } from './menuPlaceCore.js';
+import { rearmShown } from './cardArm.js';
+import { vrMenuPlace } from './prefs.js';
+import { oneHandedHand } from './bindings.js';
 import { isTrackedHand } from './handInput.js';
 
 // D4 (roadmap 13): selection-set helpers for the Edit ring — counted labels
@@ -107,13 +111,62 @@ const _p = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _lift = new THREE.Vector3();
 
+const _m = new THREE.Matrix4();
+/**
+ * Where a panel that stands in front is NOW: it was placed in the play space of that moment, and the play space
+ * moves and turns with a teleport, a stick walk or a snap turn (each makes a new reference space). The old
+ * space's pose in the current one carries the panel along, so it stays where it stood around the person.
+ * @param {any} renderer @param {{position: any, quaternion: any, space: any, world: any}} anchor
+ */
+function carried(renderer, anchor) {
+	const now = renderer.xr.getReferenceSpace();
+	const frame = renderer.xr.getFrame?.();
+	if (!frame || !anchor.space || !now) return anchor.world;
+	if (anchor.space === now) return (anchor.world = { position: anchor.position, quaternion: anchor.quaternion });
+	const pose = frame.getPose(anchor.space, now);
+	if (!pose) return anchor.world;
+	_m.fromArray(pose.transform.matrix);
+	const o = pose.transform.orientation;
+	return (anchor.world = { position: anchor.position.clone().applyMatrix4(_m), quaternion: new THREE.Quaternion(o.x, o.y, o.z, o.w).multiply(anchor.quaternion) });
+}
+
+/** in front of the person, upright, turned to the eyes: the asset browser's pinned place @param {any} renderer */
+function frontAnchor(renderer) {
+	const eyes = eyesOf(renderer);
+	const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(renderer.xr.getCamera().getWorldQuaternion(_q)).setY(0);
+	if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1);
+	const position = eyes.clone().addScaledVector(fwd.normalize(), FRONT_M);
+	position.y -= FRONT_DROP_M;
+	// upright: turned to the person, not tipped toward the eyes
+	return { position, quaternion: facingEyes(position, eyes.setY(position.y)) };
+}
+
 /**
  * The menu pose at a controller slot, for applyWindowPose. Null without a live session or slot.
  * @param {any} renderer @param {number} index controllerIndexFor(hand) @param {number} [lift] metres over the ring's place
- * @returns {{position: any, quaternion: any, bareHand?: boolean} | null}
+ * @returns {{position: any, quaternion: any, bareHand?: boolean, front?: boolean, scale?: number} | null}
  */
 export function handMenuPose(renderer, index, lift = 0) {
-	if (!renderer.xr.isPresenting || !renderer.xr.getSession() || index < 0) return null;
+	if (!renderer.xr.isPresenting || !renderer.xr.getSession()) return null;
+	// the one rule of where a hand panel stands (menuPlaceCore.js): with one hand only, in front and staying
+	const place = askPlace(wantsFront(get(vrMenuPlace), !!oneHandedHand()));
+	if (place.front) {
+		let at = place.anchor && carried(renderer, place.anchor);
+		if (at) {
+			// left behind (walked away from it, or turned the back on it): it comes in front once more
+			const eyes = eyesOf(renderer);
+			const to = _p.subVectors(at.position, eyes).setY(0);
+			const fwd = _lift.set(0, 0, -1).applyQuaternion(renderer.xr.getCamera().getWorldQuaternion(_q)).setY(0);
+			if (strayed(performance.now(), to.length(), fwd.dot(to) < 0)) at = null;
+		}
+		if (!at) {
+			at = frontAnchor(renderer);
+			place.set({ position: at.position, quaternion: at.quaternion, space: renderer.xr.getReferenceSpace(), world: at });
+			rearmShown(); // an ask on a panel that just took a new place waits again (cardArm.js)
+		}
+		return { position: at.position.clone().setY(at.position.y + (lift - FRONT_LIFT_REF) * FRONT_SCALE), quaternion: at.quaternion.clone(), bareHand: true, front: true, scale: FRONT_SCALE };
+	}
+	if (index < 0) return null;
 	const controller = renderer.xr.getController(index);
 	controller.getWorldPosition(_p);
 	if (isTrackedHand(index)) return bareHandPose(_p, eyesOf(renderer), controller.userData?.handedness, lift);

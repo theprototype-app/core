@@ -10,6 +10,11 @@ export function noteShown(key) {
 	if (key === shown.key) return;
 	shown = { key, at: key === null ? Infinity : performance.now() + ASK_ARM_MS };
 }
+/** the panel took a new place (it moved in front of the person): the ask on it waits again, the ray may have
+ * been pointing there already */
+export function rearmShown() {
+	if (shown.key !== null) shown.at = performance.now() + ASK_ARM_MS;
+}
 /** when each controller's press began (its slot): set at selectstart, cleared at selectend @type {Map<number, number>} */
 const pressBegan = new Map();
 /** the controller whose `select` is being handled right now, or null (a stick press, a key, a direct call) */

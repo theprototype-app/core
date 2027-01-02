@@ -59,7 +59,12 @@ h.run(async () => {
 					})();
 				})
 		);
-	const modes = await traverse();
+	// the side-menu is a lazy chunk: wait for its rows, do not sample after a fixed delay
+	let modes = await traverse();
+	for (let n = 0; n < 25 && !modes.includes('snap:close'); n++) {
+		await A.page.waitForTimeout(200);
+		modes = await traverse();
+	}
 	h.check(
 		['snap:mode:off', 'snap:mode:grid', 'snap:mode:surface', 'snap:mode:rotation', 'snap:close'].every((n) =>
 			modes.includes(n)

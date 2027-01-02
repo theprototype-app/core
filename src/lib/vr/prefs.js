@@ -93,18 +93,18 @@ export const MENU_STYLES = /** @type {const} */ (['round', 'tablet']);
 export const menuStyleOf = (v) => (v === 'tablet' ? 'tablet' : 'round');
 /** how the VR menu looks, per device @type {import('svelte/store').Writable<'round' | 'tablet'>} */
 export const vrMenuStyle = persisted('vrMenuStyle', /** @type {'round' | 'tablet'} */ ('round'), menuStyleOf);
-/** the person's own style file that is drawn over the tablet ('' = none): an Explorer file id, per device. Written only
- * by the Menu style row (the person's press); see myStyles.js */
 /** the module style that is drawn over the tablet ('' = none): `mod:<module id>:<n>`, per device. Written only by the
  * person's press (the Menu style row, or Try it on the offer); see moduleStyles.js */
 export const vrModuleStyle = persisted('vrModuleStyle', '', (raw) => (/^mod:[A-Za-z0-9_.-]{1,64}:[0-3]$/.test(raw) ? raw : ''));
-/** modules whose style offer the person answered No to on this device (not asked again) */
-export const vrStyleDeclined = persisted('vrStyleDeclined', /** @type {string[]} */ ([]), (raw) =>
+/** modules whose style offer the person has answered or closed on this device (Try it, No or the x): asked once */
+export const vrStyleAsked = persisted('vrStyleAsked', /** @type {string[]} */ ([]), (raw) =>
 	raw
 		.split(',')
 		.filter((id) => /^[A-Za-z0-9_.-]{1,64}$/.test(id))
 		.slice(-50)
 ); // kept as ids joined by commas (an id holds none)
+/** the person's own style file that is drawn over the tablet ('' = none): an Explorer file id, per device. Written only
+ * by the Menu style row (the person's press); see myStyles.js */
 export const vrMyStyle = persisted('vrMyStyle', '', (raw) => (/^[\w-]{1,80}$/.test(raw) ? raw : ''));
 
 /** @type {import('svelte/store').Writable<'off' | 'left' | 'right'>} */

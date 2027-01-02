@@ -93,9 +93,11 @@ export function initModules(modules) {
 					gone = true;
 					release?.();
 				});
-				void import('./vr/moduleStyles.js').then((m) => {
-					if (!gone) release = m.takeModuleStyles(mod.id, mod.name || mod.id, mod.provides.vrMenuStyles);
-				});
+				import('./vr/moduleStyles.js')
+					.then((m) => {
+						if (!gone) release = m.takeModuleStyles(mod.id, mod.name || mod.id, mod.provides.vrMenuStyles);
+					})
+					.catch((error) => log('warn', 'module', mod.id + ': its menu styles could not be read', String(error)));
 			}
 			mod.register?.(makeApi(mod.id, mod.name || mod.id));
 			loadedModules.push({ id: mod.id, name: mod.name, version: mod.version, description: mod.description });

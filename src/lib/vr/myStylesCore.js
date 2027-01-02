@@ -85,6 +85,8 @@ export const MOD = 'mod:';
 /** at most this many styles are read from one module */
 export const MODULE_STYLES_MAX = 4;
 const MODULE_ID = /^[A-Za-z0-9_.-]{1,64}$/;
+/** a module id a choice value can carry. Another id brings no styles: its choice could not be written @param {any} id */
+export const moduleIdOk = (id) => typeof id === 'string' && MODULE_ID.test(id);
 
 /** @param {string} moduleId @param {number} n @returns {string} */
 export const modChoice = (moduleId, n) => `${MOD}${moduleId}:${n}`;

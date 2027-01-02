@@ -74,7 +74,8 @@ provides: {
 ```
 
 While the module is loaded its styles are listed under Settings, Controls, Menu style as
-"Neon, from <your module's name>", and the person is asked once whether to try the first one.
+"Neon, from <your module's name>", and on a device with a headset the person is asked once whether to try the first one.
+Add new styles at the END of the list: a person's choice is kept by its place in it.
 A module cannot switch a style on: only the person picks one. A style with a fault is left
 out with one console line. When the module unloads, the round menu is shown again.
 

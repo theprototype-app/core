@@ -71,7 +71,7 @@ export async function buildPipeline(o) {
 	const sceneLayers = new W.Layers();
 	scenePass.setLayers(sceneLayers);
 	/** before each picture: what the camera sees, without the marks @returns {void} */
-	const withoutMarks = () => void (sceneLayers.mask = camera.layers.mask & ~MARKS);
+	const withoutMarks = () => void (sceneLayers.mask = sceneMask(camera));
 	withoutMarks();
 	const color = scenePass.getTextureNode('output');
 	const depth = scenePass.getTextureNode('depth');
@@ -248,12 +248,14 @@ export async function buildPipeline(o) {
 	 * away it is, or 0 when it shows through everything (depthTest off). Not asked for by a camera that does not see them
 	 * (Play, a photo, a cover): then nothing is drawn. @param {any} under */
 	function marksOver(under) {
-		const c = ownPass(HELPER_LAYER, () => (camera.layers.mask & MARKS ? 1 : 0), 'marksPass');
+		const c = ownPass(HELPER_LAYER, () => (seesMarks(camera) ? 1 : 0), 'marksPass');
 		const own = nodes.marksPass;
 		own.setMRT(mrt({ output, away: markDepth(T) }));
 		const away = own.getTexture('away');
 		[away.type, away.format] = [W.FloatType, W.RedFormat];
-		const seen = own.getTextureNode('away').x.lessThanEqual(depth.sample(T.screenUV).x.add(1e-6));
+		const ground = depth.sample(T.screenUV).x;
+		const front = nodes.waterPass ? T.min(ground, nodes.waterPass.getTextureNode('depth').sample(T.screenUV).x) : ground;
+		const seen = own.getTextureNode('away').x.lessThanEqual(front.add(1e-6));
 		const a = T.select(seen, c.a, T.float(0));
 		return vec4(under.rgb.mul(a.oneMinus()).add(T.select(seen, c.rgb, vec3(0, 0, 0))), under.a);
 	}
@@ -450,6 +452,10 @@ export function bakedMrt(T) {
 const velocityOut = (T, baked) => T.vec4(T.velocity.xy, T.float(baked), T.metalness);
 
 const MARKS = 1 << HELPER_LAYER;
+/** the layers of the scene pass: all the camera sees but the editor's marks @param {any} camera */
+export const sceneMask = (camera) => camera.layers.mask & ~MARKS;
+/** @param {any} camera */
+export const seesMarks = (camera) => (camera.layers.mask & MARKS) !== 0;
 /** a mark's depth as the scene's depth buffer counts it, 0 for one that is drawn through everything @param {any} T */
 const markDepth = (T) => T.Fn((/** @type {any} */ b) => T.vec4(b.material.depthTest === false ? T.float(0) : T.viewZToPerspectiveDepth(T.positionView.z, T.cameraNear, T.cameraFar), 0, 0, 1))();
 

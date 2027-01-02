@@ -474,8 +474,16 @@ function groundRim(scene, disc, fade) {
 	if (!rim && fade > 0) {
 		rim = new THREE.Mesh(
 			new THREE.RingGeometry(0.5, 1, 64, RIM_ROWS),
-			new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false, dithering: true }) // what is see-through behind it still shows; grain against bands in a dark sky
+			new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false }) // what is see-through behind it still shows
 		);
+		// grain of half a step either way, against bands in a dark sky (the effects' picture holds 8 bits). Over how much is
+		// left of the ring: three's own `dithering` fades with it, and the bands stayed where it is thinnest
+		rim.material.onBeforeCompile = (/** @type {any} */ shader) => {
+			shader.fragmentShader = shader.fragmentShader.replace(
+				'#include <dithering_fragment>',
+				'gl_FragColor.rgb += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0 / max(gl_FragColor.a, 0.02);'
+			);
+		};
 		rim.material.userData.groundRim = true; // no screen shade on it in the Cinematic view (cinematic/pipeline.js groundMrt)
 		rim.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(rim.geometry.attributes.position.count * 4).fill(1), 4));
 		rim.name = RIM;

@@ -56,6 +56,21 @@ h.run(async () => {
 	await iwer.pose(page, taker, [-side * 0.25, 1.1, -0.4]);
 	await settle(8);
 	await h.eventually(state, (s) => s.attached && s.ghosts.length >= 6, 'the sleeve rides the sleeve-hand controller', 8000);
+	// each of the six shapes carries its outline (a flat see-through fill alone reads as a blot), and a ray takes
+	// the shape, never the outline
+	const outlines = await g(() => {
+		const s = window.__tp.test.v1, T = s.THREE; let sc; s.globalScene.subscribe((v) => (sc = v))();
+		const strip = sc.getObjectByName('vr-sleeve'), ray = new T.Raycaster();
+		return strip.children.filter((c) => c.userData.sleeveKind).map((c) => {
+			const line = c.children.find((k) => k.isLineSegments);
+			const at = c.getWorldPosition(new T.Vector3());
+			ray.set(at.clone().add(new T.Vector3(0, 0.3, 0)), new T.Vector3(0, -1, 0));
+			const hits = ray.intersectObject(c, true);
+			return { kind: c.userData.sleeveKind, segments: (line?.geometry.attributes.position.count ?? 0) / 2, lineHit: hits.some((x) => x.object.isLineSegments), meshHit: hits.some((x) => x.object === c) };
+		});
+	});
+	h.check(outlines.length === 6 && outlines.filter((o) => o.segments >= 2).length >= 5, `the strip's shapes carry an outline (${outlines.map((o) => o.kind + ' ' + o.segments).join(', ')})`);
+	h.check(outlines.every((o) => !o.lineHit && o.meshHit), 'a ray takes the shape, not its outline');
 
 	/** the app's controller (target ray) of a hand: world origin + ray dir, and its slot index */
 	const appCtrl = (hand) =>

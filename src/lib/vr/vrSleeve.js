@@ -97,6 +97,9 @@ let registered = false;
 let slotsLoaded = false;
 
 /** @param {number} hex */
+/** the outline of a strip ghost (one material for all six) */
+const edgeMaterial = new THREE.LineBasicMaterial({ color: 0xe6efff, transparent: true, opacity: 0.9, depthTest: false });
+
 function ghostMaterial(hex = 0x8ab4ff) {
 	return new THREE.MeshBasicMaterial({
 		color: hex,
@@ -194,6 +197,10 @@ export function ensureSleeveGroup() {
 	sleeveGroup.name = 'vr-sleeve';
 	SLEEVE_KINDS.forEach((kind, i) => {
 		const mesh = new THREE.Mesh(geometryFor(kind), ghostMaterial());
+		// a flat see-through fill reads as a blot: its edges drawn on top tell a box from a cylinder from a cone
+		const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 25), edgeMaterial);
+		edges.raycast = () => {}; // the fill is what a ray or a hand takes
+		mesh.add(edges);
 		mesh.name = 'vrsleeve-' + kind;
 		mesh.userData.sleeveKind = kind;
 		mesh.castShadow = false;

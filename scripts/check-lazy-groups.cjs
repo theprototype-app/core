@@ -47,6 +47,7 @@ const ALLOWED = {
 	'gizmo-bits': '*',
 	'npc-bits': '*',
 	'hair-map-bits': '*',
+	'vr-panel-bits': '*',
 	'vr-game-input': {
 		vrControls: 'the VR controls: Scene starts VR game input when they load (one fetch)',
 		pointer: 'the VR pointer reads the game surface rows',

@@ -15,7 +15,8 @@
 	import { dictation } from '$lib/ai/sttCapture.js'
 	import { speakReplies, loadSpeech } from '$lib/ai/aiState.js'
 	import { hapticPulse } from '$lib/vr/haptics.js'
-	import { vrIconTexture, LUCIDE_NODES } from '$lib/vr/icons.js'
+	import { vrIconTexture } from '$lib/vr/icons.js'
+	import { LUCIDE_NODES } from '$lib/vr/iconData.js'
 	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
 	import { handMenuPose } from '$lib/vr/vrRadialMenu'
 

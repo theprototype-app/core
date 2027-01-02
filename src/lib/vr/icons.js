@@ -10,9 +10,6 @@ import * as THREE from 'three';
 import { LUCIDE_NODES } from './iconData.js';
 import { drawIconNodes } from './iconDraw.js';
 
-// boot-diet-2111: the list is asked for HERE, never from iconData.js: one door = the two files stay one chunk
-export { LUCIDE_NODES };
-
 const SIZE = 128;
 /** @type {Map<string, THREE.CanvasTexture>} */
 const cache = new Map();

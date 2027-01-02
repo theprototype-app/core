@@ -26,7 +26,7 @@ import { paintChannel, paintFlow, paintErase, paintMirror } from '../meshPaintPr
 import { beginStroke, strokeTo, endStroke, cancelStroke, localHit, showRing, hideRing, worldNormal, ringRadius, slotOfHit } from '../meshPaint';
 import { channelOf } from '../meshPaintCore.js';
 import { registerVRMenuEntry } from './vrRadialMenu';
-import { LUCIDE_NODES } from './icons.js';
+import { LUCIDE_NODES } from './iconData.js';
 
 export const SIZE_MIN = 1;
 export const SIZE_MAX = 128;

@@ -8,9 +8,12 @@ const arc = (cx, cy, rx, ry, from, to, n) => Array.from({ length: n + 1 }, (_, i
 /**
  * The outline of a named shape for a button `w` by `h` (any unit; only their ratio matters).
  * @param {string | null | undefined} shape one of MENU_SHAPES; anything else draws as rounded
- * @param {number} w @param {number} h @returns {number[][]} points in 0..1
+ * @param {number} w @param {number} h
+ * @param {Record<string, readonly (readonly number[])[]> | null} [outlines] a checked style's own outlines, by name
+ * @returns {number[][]} points in 0..1
  */
-export function shapeOutline(shape, w, h) {
+export function shapeOutline(shape, w, h, outlines = null) {
+	if (shape && outlines && Object.hasOwn(outlines, shape)) return outlines[shape].map((p) => [p[0], p[1]]);
 	const s = Math.min(w, h);
 	const H = Math.PI / 2;
 	/** corners of radius r (in the button's own unit), turned into the 0..1 box */

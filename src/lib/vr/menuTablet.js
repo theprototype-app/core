@@ -142,3 +142,32 @@ export function tabletLabel(words, width, withValue) {
 	const two = tabletWords(words, width, 2, withValue ? TABLET.WORDS * 0.8 : TABLET.WORDS);
 	return two.cut ? tabletWords(words, width, 3, TABLET.WORDS_MIN) : two;
 }
+
+/**
+ * The press areas of a tablet layout, as boxes in the tablet's own metres (x to the right, y down from the top edge).
+ * Pure; from the same TABLET numbers the drawer places its buttons with. @param {{side: any[], top: any[], grid: any[], more: boolean}} l
+ * @returns {{id: string, x: number, y: number, w: number, h: number}[]}
+ */
+export function tabletRects(l) {
+	const T = TABLET;
+	const out = l.side.map((s, i) => ({ id: s.id, x: T.SIDE.x, y: T.SIDE.y + i * T.SIDE.step, w: T.SIDE.w, h: T.SIDE.h }));
+	l.top.forEach((t, i) => out.push({ id: t.item.id, x: T.TOP.x + i * T.TOP.step, y: T.TOP.y, w: T.TOP.w, h: T.TOP.h }));
+	out.push({ id: 'out', x: T.OUT.x, y: T.OUT.y, w: T.OUT.w, h: T.OUT.h });
+	const cells = l.more ? [...l.grid.map((i) => i.id), TABLET_MORE] : l.grid.map((i) => i.id);
+	cells.forEach((id, n) => out.push({ id, x: T.GRID.x + (n % T.GRID.cols) * T.GRID.stepX, y: T.GRID.y + Math.floor(n / T.GRID.cols) * T.GRID.stepY, w: T.GRID.w, h: T.GRID.h }));
+	return out;
+}
+
+/** the least space between any two boxes, in metres (negative: two overlap) @param {{x: number, y: number, w: number, h: number}[]} rects */
+export function leastGap(rects) {
+	let least = Infinity;
+	for (let i = 0; i < rects.length; i++)
+		for (let j = i + 1; j < rects.length; j++) {
+			const a = rects[i];
+			const b = rects[j];
+			const dx = Math.max(a.x - (b.x + b.w), b.x - (a.x + a.w));
+			const dy = Math.max(a.y - (b.y + b.h), b.y - (a.y + a.h));
+			least = Math.min(least, Math.max(dx, dy));
+		}
+	return least;
+}

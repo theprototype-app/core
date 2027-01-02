@@ -147,7 +147,8 @@ export const STAND_IN_LABELS = Object.freeze({
 	deform: 'Jiggle and sway',
 	custom: 'Custom materials',
 	splats: 'Gaussian splats', // 102: Spark's GLSL cannot run on the WebGPU renderer; the splats stand down
-	heightfog: 'Height fog' // 102b-papercuts: the WebGPU view draws distance fog, not the ground layer
+	heightfog: 'Height fog', // 102b-papercuts: the WebGPU view draws distance fog, not the ground layer
+	volumetricfog: 'Volumetric fog' // a post effect of the scene's Look (ownLook.js)
 });
 
 /** @typedef {keyof typeof STAND_IN_LABELS} StandInKind */

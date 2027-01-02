@@ -7,6 +7,7 @@
 	import { vrSettingsPanelOpen, vrMenuHand, vrPassthrough } from '../../stores/sceneStore'
 	import { vrHovered, vrSettingsGroup, controllerIndexFor } from '$lib/vr/vrControls'
 	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
+	import { drawAsOne } from '$lib/vr/panelDraw'
 	import { handMenuPose } from '$lib/vr/vrRadialMenu'
 	import { vrIconTexture } from '$lib/vr/icons.js'
 	import {
@@ -105,6 +106,7 @@
 		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), LIFT) // 194/210: by handedness, reorder-safe
 		if (!pose) return
 		applyWindowPose(group, 'settingspanel', pose)
+		drawAsOne(group)
 	})
 </script>
 <!-- tokens-ok-begin: three.js material / troika Text colours of a WebXR headset panel (meshes cannot read CSS var()) -->

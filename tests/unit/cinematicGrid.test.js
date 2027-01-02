@@ -16,7 +16,7 @@ function realGrid() {
 	g.position.set(0, 0, 0.03);
 	return g;
 }
-const fxPass = () => ({ covered: () => false, guests: new Set(), layer: 27, sceneDepth: T.texture(new THREE.DepthTexture(4, 4)), hairOver: T.texture(new THREE.DataTexture(new Uint8Array(4), 1, 1)), waterDepth: T.texture(new THREE.DepthTexture(4, 4)), waterOn: T.uniform(0) });
+const fxPass = () => ({ covered: () => false, guests: new Set(), layer: 27, sceneDepth: T.texture(new THREE.DepthTexture(4, 4)), hairOver: T.texture(new THREE.DataTexture(new Uint8Array(4), 1, 1)), waterDepth: T.texture(new THREE.DepthTexture(4, 4)), waterOn: T.uniform(0), jitter: T.uniform(new THREE.Vector2()) });
 function view(fx = fxPass()) {
 	const scene = new THREE.Scene();
 	const g = realGrid();

@@ -43,8 +43,11 @@ import { HELPER_LAYER } from '../helperLayer.js';
 /** the lighting numbers per step (100-light presets "medium" / "high"; GI intensity as tuned there) */
 const LIGHT = { slices: 2, steps: 8, giIntensity: 10, aoIntensity: 1, radius: 12, thickness: 1, ssrMaxDistance: 6, ssrIntensity: 1, dielectric: 0.25 };
 
+/** an extra pass with nothing to draw for this long gives its memory back; it is full size again in the picture that needs it */
+const FREE_AFTER_MS = 3000;
+
 /**
- * @param {{ W: any, T: any, renderer: any, scene: any, camera: any, quality: import('./cinematicCore.js').Quality, smallTargets?: boolean, lighting?: { gi: boolean, ssr: boolean, scale: number }, baked?: boolean, outline?: () => { selected: any[], locked: any[], colors?: { selected?: any, locked?: any } }, fx?: { layer: number, count: number, drawn: () => any[], setSceneDepth: (tex: any) => void, setHair: (tex: any) => void, setWaterDepth: (tex: any) => void } | null, water?: { layer: number, count: number, under: Record<string, any>, setSceneTextures: (color: any, depth: any) => void } | null, lines?: { texture: any, render: (camera: any, depth: any) => void } | null }} o
+ * @param {{ W: any, T: any, renderer: any, scene: any, camera: any, quality: import('./cinematicCore.js').Quality, smallTargets?: boolean, lighting?: { gi: boolean, ssr: boolean, scale: number }, baked?: boolean, outline?: () => { selected: any[], locked: any[], colors?: { selected?: any, locked?: any } }, fx?: { layer: number, count: number, drawn: () => any[], jitter: { value: { set: (x: number, y: number) => void } }, setSceneDepth: (tex: any) => void, setHair: (tex: any) => void, setWaterDepth: (tex: any) => void } | null, water?: { layer: number, count: number, under: Record<string, any>, setSceneTextures: (color: any, depth: any) => void } | null, lines?: { texture: any, render: (camera: any, depth: any) => void } | null }} o
  */
 export async function buildPipeline(o) {
 	const { W, T, renderer, scene, camera } = o;
@@ -224,14 +227,21 @@ export async function buildPipeline(o) {
 		const clear = new W.Color();
 		let empty = false;
 		let used = false;
+		let last = 0;
 		const size = new W.Vector2();
 		const draw = own.updateBefore.bind(own);
 		own.updateBefore = (/** @type {any} */ frame) => {
 			if (!count()) {
-				if (empty) return;
+				// nothing for some seconds: one more empty picture, a few pixels big, gives the memory back
+				const free = used && performance.now() - last > FREE_AFTER_MS;
+				if (empty && !free) return;
 				empty = true;
-			} else empty = false;
-			used ||= !empty;
+				if (free) used = false;
+			} else {
+				empty = false;
+				used = true;
+				last = performance.now();
+			}
 			if (drawn) {
 				root.children = empty ? [] : drawn().filter((o) => shownIn(o, scene));
 				root.fog = scene.fog;
@@ -245,6 +255,7 @@ export async function buildPipeline(o) {
 			const alpha = renderer.getClearAlpha();
 			const v = camera.view;
 			const jitter = v?.enabled ? [v.fullWidth, v.fullHeight, v.offsetX, v.offsetY, v.width, v.height] : null;
+			if (key === 'fxPass') o.fx?.jitter.value.set(jitter ? jitter[2] : 0, jitter ? jitter[3] : 0);
 			if (jitter) camera.clearViewOffset();
 			scene.background = null;
 			renderer.setClearColor(0x000000, 0);

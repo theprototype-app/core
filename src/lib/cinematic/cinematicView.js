@@ -106,7 +106,7 @@ function padNewSkeletons() {
  * Stand-ins for what the WebGPU renderer cannot draw, and the editor grid's twin (W2: its ShaderMaterial's
  * fallback is OPAQUE and wrote depth over the whole view). `scan()` runs on the way in and then about once
  * a second, so objects added while the view is on (a load, a peer's edit, a new emitter) get theirs too.
- * @param {any} W @param {any} scene @param {{ covered: (o: any, m: any) => boolean, guests?: Set<any>, layer?: number, sceneDepth?: any, hairOver?: any, waterDepth?: any, waterOn?: any } | null} [fx] what the view draws itself (C2-2 / C2-4)
+ * @param {any} W @param {any} scene @param {{ covered: (o: any, m: any) => boolean, guests?: Set<any>, layer?: number, sceneDepth?: any, jitter?: any, hairOver?: any, waterDepth?: any, waterOn?: any } | null} [fx] what the view draws itself (C2-2 / C2-4)
  * @param {any} [T] three/tsl
  */
 export function createSwapper(W, scene, fx = null, T = null) { // exported for tests (fix-autosave-stamp-2)

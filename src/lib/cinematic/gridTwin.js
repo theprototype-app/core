@@ -1,13 +1,18 @@
 // The editor grid in the Cinematic view. The real one (extensions/Grid.svelte, threlte's Grid) is a plane with GLSL the
-// WebGPU renderer cannot run. This is the same plane with the same lines in TSL: it fades with the distance, and it is
-// pushed a hair back (polygonOffset) like the real one, so a floor at the same height hides it. Lines (a GridHelper)
-// cannot do either: polygonOffset does not apply to them, and they lay over every floor at y = 0.
+// WebGPU renderer cannot run. This is the same plane with the same lines in TSL: it fades with the distance, and it
+// counts as a hair further away (the real one's polygonOffset), so a floor at the same height hides it. Lines (a
+// GridHelper) can do neither: polygonOffset does not apply to them, and they lay over every floor at y = 0.
+// It is drawn in the effects' own pass (fxCover.js): in the scene pass its pixels replaced the normals and colours the
+// bounced light reads, and every line over a lit surface came out nearly black.
 // It reads the real grid's own uniforms at every draw: its settings, its fade and where it follows to stay live.
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
 
-/** @param {any} W three/webgpu @param {any} T three/tsl @param {any} g the real grid's mesh @returns {any} */
-export function createGridTwin(W, T, g) {
+/** how many pixels' worth of its own slope the grid counts as further away: the real one's 1, and the half pixel the scene's depth is jittered by */
+const BACK = 2;
+
+/** @param {any} W three/webgpu @param {any} T three/tsl @param {any} g the real grid's mesh @param {{ layer: number, sceneDepth: any }} [fx] @returns {any} */
+export function createGridTwin(W, T, g, fx) {
 	const src = g.material.uniforms;
 	const num = (/** @type {string} */ k) => T.uniform(Number(src[k].value)).onRenderUpdate(() => Number(src[k].value)); // true / false as 1 / 0
 	const val = (/** @type {string} */ k) => T.uniform(src[k].value).onRenderUpdate(() => src[k].value);
@@ -27,18 +32,24 @@ export function createGridTwin(W, T, g) {
 	const near = T.min(T.distance(val('fadeOrigin'), T.varying(world)).div(num('fadeDistance')), 1).oneMinus();
 	const alpha = cells.add(sections).mul(T.pow(near, num('fadeStrength')));
 
-	const m = new W.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: g.material.side, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+	const m = new W.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: !fx, side: g.material.side });
 	m.name = 'cinematic-grid';
 	m.fog = false; // nor has the real one
 	m.positionNode = at;
 	m.colorNode = T.mix(val('cellColor'), val('sectionColor'), T.min(sectionThickness.mul(sections), 1));
-	m.opacityNode = T.clamp(T.mix(alpha.mul(0.75), alpha, sections), 0, 1);
-	m.alphaTest = 0.001;
+	const seen = T.clamp(T.mix(alpha.mul(0.75), alpha, sections), 0, 1);
+	if (fx) {
+		const clip = T.cameraProjectionMatrix.mul(T.cameraViewMatrix).mul(T.vec4(world, 1));
+		const d = T.varying(clip.z).div(T.varying(clip.w)).toVar();
+		const back = T.max(T.abs(T.dFdx(d)), T.abs(T.dFdy(d))).mul(BACK).add(1.2e-7);
+		m.opacityNode = T.select(d.add(back).greaterThan(fx.sceneDepth.sample(T.screenUV).x), T.float(0), seen);
+	} else m.opacityNode = seen;
 
 	const twin = new THREE.Mesh(g.geometry, m);
 	twin.name = 'cinematic-grid';
 	twin.userData.localOnly = true;
 	twin.raycast = () => {};
 	twin.frustumCulled = false;
+	if (fx) twin.layers.set(fx.layer);
 	return twin;
 }

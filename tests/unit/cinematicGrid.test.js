@@ -16,22 +16,26 @@ function realGrid() {
 	g.position.set(0, 0, 0.03);
 	return g;
 }
-function view() {
+const fxPass = () => ({ covered: () => false, guests: new Set(), layer: 27, sceneDepth: T.texture(new THREE.DepthTexture(4, 4)) });
+function view(fx = fxPass()) {
 	const scene = new THREE.Scene();
 	const g = realGrid();
 	scene.add(g);
-	const swapper = createSwapper(W, scene, null, T);
+	const swapper = createSwapper(W, scene, fx, T);
 	swapper.scan();
-	return { scene, g, swapper, twin: () => /** @type {any} */ (scene.getObjectByName('cinematic-grid')) };
+	return { scene, g, fx, swapper, twin: () => /** @type {any} */ (scene.getObjectByName('cinematic-grid')) };
 }
 
 describe('the editor grid in the Cinematic view', () => {
-	it('is a surface behind a floor at the same height, as the real one is', () => {
-		const { g, twin } = view();
+	it("is a surface, tests itself against the scene's depth, and stays out of the pass the lighting reads", () => {
+		const { g, twin, fx } = view();
 		expect(g.visible).toBe(false);
 		expect(twin().isMesh).toBe(true);
-		const real = /** @type {any} */ (g.material);
-		for (const k of ['polygonOffset', 'polygonOffsetFactor', 'polygonOffsetUnits', 'side', 'transparent']) expect(twin().material[k], k).toBe(real[k]);
+		expect(twin().layers.mask).toBe((1 << 27) | 0);
+		expect([...fx.guests]).toEqual([twin()]);
+		const depth = [];
+		twin().material.opacityNode.traverse((/** @type {any} */ n) => n.isTextureNode && depth.push(n.value));
+		expect(depth).toContain(fx.sceneDepth.value);
 		expect(twin().renderOrder).toBe(9999);
 	});
 	it("stands where the real one is moved to, and fades by the real one's own numbers", () => {
@@ -52,9 +56,11 @@ describe('the editor grid in the Cinematic view', () => {
 		a.g.removeFromParent();
 		a.swapper.tick();
 		expect(a.twin()).toBeUndefined();
+		expect(a.fx.guests.size).toBe(0);
 		const b = view();
 		b.swapper.undo();
 		expect(b.twin()).toBeUndefined();
+		expect(b.fx.guests.size).toBe(0);
 		expect(b.g.visible).toBe(true);
 	});
 });

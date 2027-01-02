@@ -823,6 +823,8 @@ export function createFxCover(o) {
 		stats.scanMs = performance.now() - t0;
 	}
 
+	/** @type {Set<any>} */
+	const guests = new Set();
 	/** @type {string[]} */
 	const coverErrors = [];
 	/** @type {WeakSet<any>} materials whose cover failed (they keep the stand-in) */
@@ -841,8 +843,11 @@ export function createFxCover(o) {
 		layer: FX_LAYER,
 		/** how many twins exist (the fx pass skips its render while there are none) */
 		get count() {
-			return twins.size;
+			return twins.size + guests.size;
 		},
+		/** what else is drawn in the fx pass (the editor grid, gridTwin.js) and the depth it tests itself against */
+		guests,
+		sceneDepth,
 		/** the pipeline's scene-pass depth texture (each rebuild hands over its own) @param {any} tex */
 		setSceneDepth(tex) {
 			if (tex) sceneDepth.value = tex;

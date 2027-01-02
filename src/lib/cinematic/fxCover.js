@@ -686,7 +686,7 @@ export function createFxCover(o) {
 		if (kind === 'drops') {
 			/** @type {any[]} */
 			const list = [];
-			const { m } = dropsMaterial(sm, obj.geometry, list);
+			const { m } = dropsMaterial(sm, obj.geometry, { pairs: list });
 			return addTwin(obj, quadGeometry(), m, null, kind, list);
 		}
 		if (kind === 'bubbles') {

@@ -1,0 +1,1 @@
+- **Groundwork: VR menu styles as data.** A checker for style files (names, numbers and lists only; nothing in a style is ever run). No visible change yet.

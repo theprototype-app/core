@@ -14,7 +14,8 @@
 	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
 	import { drawAsOne } from '$lib/vr/panelDraw'
 	import { openInSteps, iconsAhead } from '$lib/vr/openSteps.js'
-	import { activeRing, ringEntries, ringVersion, sectorLayout, hubEntry, handMenuPose, RING_INNER, RING_OUTER, HUB_RADIUS, vrMenuPressed, ringTitle, radialTourId, entryLabel, entryIcon } from '$lib/vr/vrRadialMenu'
+	import { activeRing, ringVersion, sectorLayout, handMenuPose, RING_INNER, RING_OUTER, HUB_RADIUS, vrMenuPressed, radialTourId } from '$lib/vr/vrRadialMenu'
+	import { menuPage } from '$lib/vr/menuList.js'
 	import { vrIconTexture } from '$lib/vr/icons.js'
 	import { vrSettingsVersion } from '$lib/vr/settingsSchema.js'
 
@@ -58,27 +59,27 @@
 	// 36: label / icon / value are resolved HERE (a function label read inside the template would be
 	// untracked — the legacy-mode rule the 31 R1 note below describes)
 	function deriveSectors(ring: string, ..._deps: any[]) {
-		const entries = ringEntries(ring)
+		const entries = menuPage(ring, false).items // the one list (menuList.js); this file only draws it as a ring
 		const n = entries.length
 		// the text box a sector can hold: its chord at the label radius, less a margin
 		const rMid = (RING_INNER + RING_OUTER) / 2
 		const chord = 2 * rMid * Math.sin(Math.PI / Math.max(n, 2)) * 0.88
 		return entries.map((entry: any, index: number) => {
-			const label = entryLabel(entry)
+			const label = entry.words
 			const fontSize = n > 8 ? 0.0078 : 0.0088
 			const maxWidth = Math.min(chord, 0.07)
 			// will the label wrap? (troika lays text out later; ~0.55 em per glyph is close enough) — a
 			// two-line label pushes the icon up and the value down so the three never collide
-			const two = (label.length + (entry.ring ? 2 : 0)) * 0.55 * fontSize > maxWidth
-			const value = entry.value ? entry.value() : ''
+			const two = (label.length + (entry.page ? 2 : 0)) * 0.55 * fontSize > maxWidth
+			const value = entry.value
 			const layout = sectorLayout(index, n)
 			const shift = two ? 0.005 : 0
 			return {
 				entry,
 				label,
-				icon: entryIcon(entry),
+				icon: entry.icon,
 				value,
-				nav: !!entry.ring,
+				nav: !!entry.page,
 				maxWidth,
 				fontSize,
 				iconY: layout.labelY + (value ? 0.016 : 0.012) + shift,
@@ -88,7 +89,8 @@
 			}
 		})
 	}
-	$: title = ringTitle($activeRing)
+	$: head = menuPage($activeRing, !!$selectedObject?.uuid)
+	$: title = head.title
 
 	// 36 (R11): press feedback — the activated sector flashes for a moment
 	let flashId = ''
@@ -112,7 +114,7 @@
 	}
 
 	// selectedObject is [] when nothing is selected — presence = has a uuid
-	$: hub = hubEntry($activeRing, !!$selectedObject?.uuid)
+	$: hub = head.out
 
 	// 31 R1: the hovered id is a PARAMETER, never read inside. This file is legacy mode, where
 	// `color={sectorColor(s.entry, $vrHovered)}` compiles to untrack(() => sectorColor(...)) depending on
@@ -120,14 +122,14 @@
 	// under the stick or the ray (the hub, which reads it inline, did). The Quest report.
 	function sectorColor(entry: any, hovered: string | null, flash: string) {
 		// tokens-ok-begin: three.js material / troika Text colours of a WebXR headset panel (meshes cannot read CSS var())
-		if (entry.disabled?.()) return '#1b1f26' // D4: greyed out, hover never lights it
+		if (entry.off) return '#1b1f26' // D4: greyed out, hover never lights it
 		if (flash === entry.id) return '#ffd2bf' // 36: the press flash
 		if (hovered === entry.id) return '#ff4000'
-		if (entry.color) return entry.color
-		return entry.active?.() ? '#2f81f7' : '#2a2f38'
+		if (entry.colour) return entry.colour
+		return entry.on ? '#2f81f7' : '#2a2f38'
 	}
 	function labelColor(entry: any, hovered: string | null) {
-		if (entry.disabled?.()) return '#6b7280'
+		if (entry.off) return '#6b7280'
 		return hovered === entry.id ? '#ffffff' : '#e8ecf2'
 	}
 	// tokens-ok-end
@@ -208,7 +210,7 @@
 			{#if s.value}
 				<Text
 					text={s.value}
-					color={$vrHovered === s.entry.id || s.entry.active?.() ? '#ffffff' : '#b4c4d6'}
+					color={$vrHovered === s.entry.id || s.entry.on ? '#ffffff' : '#b4c4d6'}
 					fontSize={0.0072}
 					maxWidth={s.maxWidth}
 					textAlign="center"
@@ -250,7 +252,7 @@
 			</T.Mesh>
 		{/if}
 		<Text
-			text={hub.label}
+			text={hub.words}
 			color="#ffffff"
 			outlineColor="#000000"
 			outlineWidth={0.0007}

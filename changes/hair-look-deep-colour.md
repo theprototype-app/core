@@ -1,0 +1,1 @@
+- **A new hair look: Deep colour.** Dark hair can look washed out where the light falls on it. Choose "Deep colour" under Hair look and the shine steps back, so black and brown stay deep. All other hair looks as it did.

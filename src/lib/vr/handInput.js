@@ -16,6 +16,7 @@ import { get, writable } from 'svelte/store';
 import { globalScene, globalRenderer } from '../../stores/sceneStore';
 import { overlayPanel } from './vrPanelOverlay';
 import { registerVRFrameHook } from './hooks.js';
+import { sourceOfHand } from './core.js';
 
 const NOTE_MS = 2600;
 const CHIP_PX = { w: 640, h: 128 };
@@ -26,11 +27,7 @@ export const vrHandNote = writable(null);
 
 /** the input source of a hand (by handedness), or null @param {string | null | undefined} hand */
 function sourceOf(hand) {
-	const r = /** @type {any} */ (get(globalRenderer));
-	const session = r?.xr?.getSession?.();
-	if (!session || !hand) return null;
-	for (const s of session.inputSources) if (s.handedness === hand) return s;
-	return null;
+	return sourceOfHand(hand, /** @type {any} */ (get(globalRenderer)));
 }
 
 /** the handedness of controller slot `index` @param {number} index @returns {string | null} */

@@ -1,0 +1,1 @@
+- **Fixed: menus beside a bare hand in VR stay upright when a controller lies nearby.** When a headset lists a controller beside the bare hand, or takes the hand for a controller for a moment, the panel no longer tips over.

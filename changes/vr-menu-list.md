@@ -1,0 +1,1 @@
+- **Under the hood: the VR menu is one list.** Everything the menu in VR can do is one plain list, and the round menu draws it. Nothing looks different yet; it is the ground for menu styles.

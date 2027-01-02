@@ -73,6 +73,9 @@ import {
 import { modeHand, toggleVRMode, payPendingSpawn, payPendingPlayHere, updateModeLabel } from './modes.js';
 import {
 	vrHovered,
+	vrMenuGroup,
+	vrPropsGroup,
+	vrSettingsGroup,
 	vrPanelCursor,
 	vrPanelExpanded,
 	flattenPanelRows,
@@ -176,6 +179,15 @@ let settingsFlickArmed = true;
 /** 36: a sector id that moves through the rings (a ▸ sector or the Back hub) rather than acting @param {string} id */
 function navigatesRing(id) {
 	return id.startsWith('nav:') || id === 'back';
+}
+
+/** the ring, Properties or Settings panel on top is open but not shown yet (openSteps.js): the sticks answer nothing */
+function panelComing() {
+	if (get(vrKeyboardTarget)) return false;
+	if (get(vrMenuOpen)) return !get(vrMenuGroup);
+	if (get(vrObjectsPanelOpen)) return false;
+	if (get(vrPropsPanelOpen)) return !get(vrPropsGroup);
+	return get(vrSettingsPanelOpen) && !get(vrPrefabsPanelOpen) && !get(vrChatPanelOpen) && !get(vrAiPanelOpen) && !get(vrSettingsGroup);
 }
 
 /** 36: is something up that owns the stick press (the radial, the keyboard, a list panel)? */
@@ -369,7 +381,9 @@ export function updateVRControls() {
 		if (pingPressed && !prev.ping && !panelModal()) pingFromController(index);
 		prev.ping = pingPressed;
 		if (stickPressed && !prev.stick) {
-			if (get(vrKeyboardTarget)) {
+			if (panelComing()) {
+				// nobody has seen yet what this press would take
+			} else if (get(vrKeyboardTarget)) {
 				// keyboard is modal on top (116): stick-press taps the hovered key
 				const hovered = get(vrHovered);
 				if (hovered) executeVRMenuAction(hovered);
@@ -545,7 +559,10 @@ export function updateVRControls() {
 	// sector highlight (74/109): pointer-hand ray first, then the MENU hand's
 	// own thumbstick (one-handed control), then the pointer stick as fallback;
 	// a hover change gives a small haptic tick
-	if (get(vrKeyboardTarget)) {
+	if (panelComing()) {
+		S.radialStickHover = null;
+		if (get(vrHovered)) vrHovered.set(null);
+	} else if (get(vrKeyboardTarget)) {
 		// keyboard is modal on top (116): the pointer ray highlights keys, either
 		// stick nudges through them left-to-right / row-to-row via the raycast
 		const pointerIndex = controllerIndexFor(pointerHand());

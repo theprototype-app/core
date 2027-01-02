@@ -1,0 +1,1 @@
+- **Added:** Cinematic can now use the scene's own colours and glow: Preview menu, Scene's own look (off at first).

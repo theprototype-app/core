@@ -667,6 +667,7 @@ h.run(async () => {
 	await emptyStart(browser, A);
 	await slowSky(browser, A);
 	await forcedDrop(browser, A);
+	await starSky(browser, A);
 
 	h.check(h.pageErrors(A).length === 0, `no page errors on A (${JSON.stringify(h.pageErrors(A)).slice(0, 300)})`);
 	await h.finish(browser);
@@ -772,6 +773,37 @@ async function slowSky(browser, A) {
 		h.check(!!d && e.state.mode === 'on' && starts === 1, `   the view is on with the sky after ONE start (${starts}, ${e.state.mode}, ${JSON.stringify(e.context)})`);
 	} finally {
 		await h.closePeer(E);
+	}
+}
+
+/**
+ * ---- 10. a star sky is drawn through a cube picture of its own. After the view was on and off that picture belongs to
+ * a drawing context that is gone, and choosing another sky threw while it was put away: the new sky never came ----------
+ * @param {any} browser @param {any} A
+ */
+async function starSky(browser, A) {
+	const F = await h.setupPageQuiet(browser, 'F', [A], { storage: STORAGE });
+	try {
+		const p = F.page;
+		if (!(await p.evaluate(() => window.__tp.test.v1.cinematicState.probeCinematic()))) return void h.sectionNotRun('10 star sky', 'gpu', `the view is not offered on the fresh page (${(await state(p)).why})`);
+		const sky = (/** @type {any} */ look) => p.evaluate((/** @type {any} */ look) => {
+			try { window.__tp.test.v1.environment.commit({ preset: 'custom', customPreset: { fog: null, hemi: null, sun: null, ...look } }); return ''; } catch (e) { return String(e); }
+		}, look);
+		const drawn = () => p.evaluate(() => { let s; window.__tp.test.v1.globalScene.subscribe((/** @type {any} */ x) => (s = x))(); return s.background?.isTexture ? s.background.image.width : 0; });
+		await sky({ background: '#070b1c', stars: true });
+		await h.eventually(drawn, (w) => w === 2048, '10. premise: the star sky is drawn', 10000);
+		await p.waitForTimeout(1000);
+		await p.evaluate(() => void window.__tp.test.v1.cinematicState.setCinematic(true));
+		await h.eventually(() => mode(p), (m) => m === 'on', '   premise: the view is on', 60000);
+		await p.evaluate(() => window.__tp.test.v1.cinematicState.setCinematic(false));
+		await h.eventually(() => mode(p), (m) => m === 'off', '   premise: and off again', 30000);
+		await p.waitForTimeout(1500);
+		const threw = await sky({ background: '#87ceeb', gradient: { top: '#4488dd', bottom: '#eeeeee' } });
+		h.check(threw === '', `   another sky after that throws nothing (${threw || 'nothing'})`);
+		await h.eventually(drawn, (w) => w === 2, '   and it is the sky that is drawn', 5000);
+		h.check(h.pageErrors(F).length === 0, `   no page error (${h.pageErrors(F).join(' | ').slice(0, 200)})`);
+	} finally {
+		await h.closePeer(F);
 	}
 }
 

@@ -1,0 +1,1 @@
+- **Another sky after the Cinematic view.** With a starry sky, turning the Cinematic view on and off and then choosing another sky did nothing but give an error. The new sky comes now.

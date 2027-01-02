@@ -88,7 +88,7 @@ describe('words of the row', () => {
 		const { styleNote } = await import('../../src/lib/vr/myStylesCore.js');
 		expect(styleNote({ problem: 'x is wrong', hasLook: false, away: false })).toBe('This style file has a fault, so the plain tablet is shown: x is wrong');
 		expect(styleNote({ problem: 'x is wrong', hasLook: true, away: false })).toMatch(/last good look stays: x is wrong/);
-		expect(styleNote({ problem: '', hasLook: true, away: true })).toMatch(/Round is shown. Your choice is kept/);
+		expect(styleNote({ problem: '', hasLook: true, away: true })).toMatch(/file is not there now, so Round is shown. Your choice is kept/);
 		expect(styleNote({ problem: '', hasLook: true, away: false })).toBe('');
 	});
 	it('a faulty file is listed by a cleaned name: no control or direction characters, 40 letters at most', async () => {
@@ -113,5 +113,45 @@ describe('a style read before the menu has its items', () => {
 		// an id that is not well formed is still refused or left out without a list
 		const odd = readMenuStyle(JSON.stringify({ format: 1, name: 'S', base: 'tablet', shapes: { '__proto__': 'round' } }), null);
 		expect(odd.ok && Object.hasOwn(odd.style.shapes ?? {}, '__proto__')).toBe(false);
+	});
+});
+
+describe('styles a module brings', () => {
+	it('the choice value names the module and the place, and nothing else reads as one', async () => {
+		const { modChoice, modOf } = await import('../../src/lib/vr/myStylesCore.js');
+		expect(modOf(modChoice('my.module-1', 2))).toEqual({ moduleId: 'my.module-1', n: 2 });
+		for (const v of ['mod:', 'mod:a', 'mod:a:', 'mod:a:4', 'mod:a:-1', 'mod:a:1.5', 'mod:a b:0', 'mod::0', 'my:abc', 'tablet', null, 3]) expect(modOf(v), String(v)).toBe(null);
+	});
+	it('a module\'s list: good styles are taken, a faulty one is left out with a note, too many or no list takes none', async () => {
+		const { moduleStylesOf, MODULE_STYLES_MAX } = await import('../../src/lib/vr/myStylesCore.js');
+		const { checkMenuStyle } = await import('../../src/lib/vr/menuStyleCheck.js');
+		const check = (/** @type {any} */ o) => checkMenuStyle(o, null);
+		const good = { format: 1, name: 'Neon', base: 'tablet', shape: 'hexagon' };
+		const got = moduleStylesOf([good, { format: 1, name: 'Bad', base: 'tablet', shape: 'nope' }, { ...good, name: 'Second' }], check);
+		expect(got.styles.map((s) => [s.n, s.style.name])).toEqual([[0, 'Neon'], [2, 'Second']]);
+		expect(got.notes.length).toBe(1);
+		expect(got.notes[0]).toMatch(/^style 2: /);
+		expect(Object.isFrozen(got.styles[0].style)).toBe(true); // the checker's own new object, not the module's
+		expect(moduleStylesOf(Array.from({ length: MODULE_STYLES_MAX + 1 }, () => good), check).styles).toEqual([]);
+		expect(moduleStylesOf({ 0: good }, check).styles).toEqual([]);
+		expect(moduleStylesOf('x', check).styles).toEqual([]);
+	});
+	it('a style cannot carry code or unknown keys into the app', async () => {
+		const { moduleStylesOf } = await import('../../src/lib/vr/myStylesCore.js');
+		const { checkMenuStyle } = await import('../../src/lib/vr/menuStyleCheck.js');
+		const check = (/** @type {any} */ o) => checkMenuStyle(o, null);
+		const base = { format: 1, name: 'X', base: 'tablet' };
+		for (const extra of [{ onPress: () => {} }, { action: 'delete' }, { shapes: { undo: () => 'round' } }, { url: 'https://example.com/x.json' }])
+			expect(moduleStylesOf([{ ...base, ...extra }], check).styles, Object.keys(extra)[0]).toEqual([]);
+	});
+	it('labels say which module a style is from, with cleaned names; the offer names both', async () => {
+		const { moduleOptions, offerWords } = await import('../../src/lib/vr/myStylesCore.js');
+		expect(moduleOptions([{ moduleId: 'm', n: 1, module: 'Neon\u202e kit', style: { name: 'Glow' } }])).toEqual([{ value: 'mod:m:1', label: 'Glow, from Neon kit' }]);
+		expect(offerWords('Neon kit', 'Glow')).toBe('"Neon kit" brings a menu style for the headset: "Glow". Try it?');
+	});
+	it('the row\'s note for a module that is not loaded', async () => {
+		const { styleNote } = await import('../../src/lib/vr/myStylesCore.js');
+		expect(styleNote({ problem: '', hasLook: false, away: true, module: true })).toBe("The chosen style's module is not loaded now, so Round is shown. Your choice is kept");
+		expect(styleNote({ problem: '', hasLook: false, away: true })).toBe("The chosen style's file is not there now, so Round is shown. Your choice is kept");
 	});
 });

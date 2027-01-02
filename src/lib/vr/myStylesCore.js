@@ -58,10 +58,10 @@ export function plainName(name) {
 /**
  * The row's note. A fault with a good look before it: that look stays. A fault and no good look yet: the plain tablet is
  * shown. The chosen file not there now: Round is shown and the choice is kept. Pure.
- * @param {{problem: string, hasLook: boolean, away: boolean}} s @returns {string}
+ * @param {{problem: string, hasLook: boolean, away: boolean, module?: boolean}} s @returns {string}
  */
 export function styleNote(s) {
-	if (s.away) return 'The chosen style file is not there now, so Round is shown. Your choice is kept';
+	if (s.away) return `The chosen style's ${s.module ? 'module is not loaded' : 'file is not there'} now, so Round is shown. Your choice is kept`;
 	if (!s.problem) return '';
 	return s.hasLook ? `This style file has a fault, so the last good look stays: ${s.problem}` : `This style file has a fault, so the plain tablet is shown: ${s.problem}`;
 }
@@ -77,3 +77,58 @@ export function myOptions(files) {
 		.map((f) => ({ value: myChoice(f.id), label: `${(f.ok && f.title) || plainName(f.name)}, my file`, problem: f.ok ? '' : f.problem || 'cannot be read' }))
 		.sort((a, b) => a.label.localeCompare(b.label));
 }
+
+// ---- styles a MODULE brings (provides.vrMenuStyles) ----
+
+/** the choice's value for a module's style: `mod:<module id>:<its place in the module's list>` */
+export const MOD = 'mod:';
+/** at most this many styles are read from one module */
+export const MODULE_STYLES_MAX = 4;
+const MODULE_ID = /^[A-Za-z0-9_.-]{1,64}$/;
+/** a module id a choice value can carry. Another id brings no styles: its choice could not be written @param {any} id */
+export const moduleIdOk = (id) => typeof id === 'string' && MODULE_ID.test(id);
+
+/** @param {string} moduleId @param {number} n @returns {string} */
+export const modChoice = (moduleId, n) => `${MOD}${moduleId}:${n}`;
+/** the module and place of a choice value, or null @param {any} value @returns {{moduleId: string, n: number} | null} */
+export function modOf(value) {
+	if (typeof value !== 'string' || !value.startsWith(MOD)) return null;
+	const cut = value.lastIndexOf(':');
+	const moduleId = value.slice(MOD.length, cut);
+	const place = value.slice(cut + 1);
+	const n = Number(place);
+	if (cut <= MOD.length || !MODULE_ID.test(moduleId) || !/^\d$/.test(place) || n >= MODULE_STYLES_MAX) return null;
+	return { moduleId, n };
+}
+
+/**
+ * The styles of one module's `provides.vrMenuStyles`, checked. Not a list, or too many: nothing is taken. A faulty
+ * style is left out (a module's style is never listed with a fault: its author fixes it). `check` is the checker
+ * (menuStyleCheck.js: checkMenuStyle). Pure.
+ * @param {any} raw @param {(object: any) => {ok: boolean, style: any, notes: string[]}} check
+ * @returns {{styles: {n: number, style: any}[], notes: string[]}}
+ */
+export function moduleStylesOf(raw, check) {
+	if (!Array.isArray(raw)) return { styles: [], notes: ['provides.vrMenuStyles must be a list'] };
+	if (raw.length > MODULE_STYLES_MAX) return { styles: [], notes: [`provides.vrMenuStyles holds more than ${MODULE_STYLES_MAX} styles`] };
+	/** @type {{n: number, style: any}[]} */ const styles = [];
+	/** @type {string[]} */ const notes = [];
+	raw.forEach((object, n) => {
+		const got = check(object);
+		if (got.ok) styles.push({ n, style: got.style });
+		else notes.push(`style ${n + 1}: ${got.notes[0] || 'cannot be read'}`);
+	});
+	return { styles, notes };
+}
+
+/**
+ * The selector's entries for module styles: "<name>, from <module name>". Pure.
+ * @param {{moduleId: string, n: number, module: string, style: {name: string}}[]} list
+ * @returns {{value: string, label: string}[]}
+ */
+export function moduleOptions(list) {
+	return list.map((s) => ({ value: modChoice(s.moduleId, s.n), label: `${s.style.name}, from ${plainName(s.module)}` })).sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** the offer's words: a module brings a style, the person may try it @param {string} module @param {string} style */
+export const offerWords = (module, style) => `"${plainName(module)}" brings a menu style for the headset: "${style}". Try it?`;

@@ -22,7 +22,8 @@
 	import { TABLET as B, TABLET_MORE, tabletLayout, tabletPart, tabletWords, tabletLabel } from '$lib/vr/menuTablet.js'
 	import { shapeOutline, boxOutline } from '$lib/vr/menuShapes.js'
 	import { OWN_STYLES, buttonLook } from '$lib/vr/menuStyles.js'
-	import { myStyleActive } from '$lib/vr/myStyleState.js'
+	import { myStyleActive, moduleStyles } from '$lib/vr/myStyleState.js'
+	import { vrModuleStyle } from '$lib/vr/prefs.js'
 	import { vrIconTexture } from '$lib/vr/icons.js'
 	import { vrSettingsVersion } from '$lib/vr/settingsSchema.js'
 
@@ -95,7 +96,8 @@
 	const WARN = new Set(['obj:delete'])
 	// the style this drawer draws: the app's own tablet style, as data (menuStyles.js)
 	// the person's own style file when one is chosen and good (myStyles.js), else the app's tablet
-	$: STYLE = $myStyleActive?.style ?? OWN_STYLES.tablet
+	$: fromModule = $vrModuleStyle ? $moduleStyles.find((s) => $vrModuleStyle === `mod:${s.moduleId}:${s.n}`)?.style : null
+	$: STYLE = fromModule ?? (!$vrModuleStyle ? $myStyleActive?.style : null) ?? OWN_STYLES.tablet
 	// a style's own outlines may change under one name: drop the plates cut for the last style
 	let styleRev = 0
 	$: styleRev = dropPlates(STYLE)

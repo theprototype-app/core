@@ -1,0 +1,1 @@
+- **VR menu: styles from modules.** A module can bring menu styles for the headset as data (`provides.vrMenuStyles`). They are listed under Menu style while the module is loaded, and you are asked once whether to try one. Only you pick a style.

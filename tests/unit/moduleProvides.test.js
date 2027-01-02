@@ -52,7 +52,7 @@ describe('readProvides', () => {
 	});
 	test('an unknown key is skipped with ONE console line and the nodes still load', () => {
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-		expect(PROVIDES_KEYS).toEqual(['nodes']);
+		expect(PROVIDES_KEYS).toEqual(['nodes', 'vrMenuStyles']);
 		const count = readProvides({ id: 'pv', name: 'PV', provides: { nodes: [valueRow()], tools: [{ name: 'x' }] } });
 		expect(count).toBe(1);
 		expect(warn).toHaveBeenCalledTimes(1);

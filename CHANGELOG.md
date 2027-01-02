@@ -39,6 +39,7 @@
 - **Fixed:** the first "Enter VR" from the browser no longer leaves the headset black. Plain VR asks for fewer permissions.
 - **Improved:** VR menus and panels are lighter to draw and look the same: with the menu, settings, properties and notes open a Quest 3 draws about 70 % more pictures a second (26 to 45).
 - **Fixed:** join card in VR: a yes needs a fresh press.
+- **Fixed:** thumb gestures with bare hands no longer press controller buttons. A thumb swipe could open the ring or switch between Edit and Interact, and the menu gesture could act as the talk button.
 
 ### Working together
 

@@ -28,6 +28,7 @@ import { watchEmbedKey, trustEmbedFile } from '../embedHook.js';
 import { setPageValue, firePageEvent } from '../flowRuntime.js';
 import { holdLoad, releaseLoad, whenLoadReleased, isHeld } from './loadHold.js';
 import { exportMode } from '../export/exportBoot.js';
+import { noteLostPart } from '../chunkReload.js';
 
 /** @typedef {'booting'|'loading'|'ready'|'playing'|'error'} PlayState */
 
@@ -92,7 +93,10 @@ export function startPlayEntry() {
 		registerAutoPlayWait(whenLoadReleased);
 		screen = import('./loadScreen.js');
 		// a screen that cannot come, or that fails while it starts, must not hold the game for ever
-		screen.then((m) => m.startLoadScreen()).catch(releaseLoad);
+		screen.then((m) => m.startLoadScreen()).catch((err) => {
+			releaseLoad();
+			noteLostPart(err);
+		});
 	}
 
 	// FIRST FRAME: three counts rendered frames; the first one past 0 is what a player first sees

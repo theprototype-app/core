@@ -37,7 +37,7 @@ import {
 	peerHandStyle,
 	pokeScene
 } from '../../stores/sceneStore';
-import { activeRing, findMenuEntry, pushRing, popRing, vrMenuPressed, archCatalogItems, primeSculptRef } from './vrRadialMenu';
+import { activeRing, findMenuEntry, pushRing, popRing, vrMenuPressed, archCatalogItems, primeSculptRef, ringEntries } from './vrRadialMenu';
 import { registerSettingsRings } from './settingsRings.js';
 import { activateVRSetting, vrSettingsPage, openVRSettingsPage, cycleBinding, vrSettingsCursor, openVRSettingsSearch } from './settingsSchema.js';
 import { perfStatsShown } from '../fpsMeter';
@@ -105,6 +105,25 @@ import { pointerHand } from './bindings.js'; // 53 (A7): the one controller when
 /** @type {any} */ let colliderEditRef = null;
 // 94 SP1: an editing session — never primed on the play entry (`/play`)
 if (typeof window !== 'undefined' && !playEntry) import('../colliderEdit').then((m) => (colliderEditRef = m));
+
+/** the ring's sectors right now, as one string: which ring and which entries, in order */
+const ringSectors = () => (get(vrMenuOpen) ? get(activeRing) + '|' + ringEntries(get(activeRing)).map((e) => e.id).join() : '');
+/** what the ring showed when each controller's press began (its slot) @type {Map<number, string>} */
+const ringAtPress = new Map();
+/** a controller's trigger or pinch went down (selectstart) / was let go (selectend) @param {number} slot @param {boolean} down */
+export function noteRingPress(slot, down) {
+	if (down) ringAtPress.set(slot, ringSectors());
+	else ringAtPress.delete(slot);
+}
+/**
+ * A trigger takes a sector only with a fresh press: one that began while the ring showed the same sectors as now.
+ * A ring that opened, changed page or gained or lost an entry while the trigger was down is not answered by
+ * that press. Neither is a let-go whose press start nobody saw (it went down before the VR controls had loaded).
+ * @param {number} slot
+ */
+export function ringPressFresh(slot) {
+	return ringAtPress.get(slot) === ringSectors();
+}
 
 /** Raycast the quick-menu tiles @param {number} index @returns {string|null} tile action name */
 export function raycastMenu(index) {

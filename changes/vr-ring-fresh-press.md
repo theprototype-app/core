@@ -1,0 +1,1 @@
+- **Fixed: the ring in VR: a sector needs a fresh press.** A trigger that was already down while the ring changed takes no sector.

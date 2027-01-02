@@ -285,7 +285,7 @@ h.run(async () => {
 			fog: scene.fog ? { color: scene.fog.color.getHexString(), near: scene.fog.near } : null,
 			groundVisible: !!ground?.visible,
 			groundColor: ground?.material?.color?.getHexString(),
-			rim: ((o) => o && { visible: o.visible, color: o.material.color.getHexString(), depth: o.material.depthWrite, starts: +(ground.scale.x / o.scale.x).toFixed(3) })(scene.getObjectByName('env-ground-rim')),
+			rim: ((o) => o && { visible: o.visible, color: o.material.color.getHexString(), marked: o.material.userData.groundRim, starts: +(ground.scale.x / o.scale.x).toFixed(3) })(scene.getObjectByName('env-ground-rim')),
 			catcherVisible: !!catcher?.visible,
 			rendererExposure: renderer?.toneMappingExposure
 		};
@@ -300,7 +300,7 @@ h.run(async () => {
 	check(c.fog?.color === '#6070a0' && c.fog?.near === 20 && e.fog?.color === '6070a0', 'env: fog {color, near, far} is applied');
 	check(c.ground?.color === '#3a5a2a' && e.groundVisible && e.groundColor === '3a5a2a', 'env: the ground disc shows in the authored colour');
 	check(!e.catcherVisible, 'env: the shadow catcher stands down while the ground receives the shadows');
-	check(e.rim?.visible && e.rim.color === '3a5a2a' && e.rim.depth === false && e.rim.starts === 0.25, 'env: the outer part of the ground runs out into the sky, the inner quarter is solid ' + JSON.stringify(e.rim));
+	check(e.rim?.visible && e.rim.color === '3a5a2a' && e.rim.marked === true && e.rim.starts === 0.25, 'env: the outer part of the ground runs out into the sky, the inner quarter is solid ' + JSON.stringify(e.rim));
 	const sunDir = c.sun?.position ? c.sun.position.map((v) => v / Math.hypot(...c.sun.position)) : [];
 	const want = [1, 2, 0.5].map((v) => v / Math.hypot(1, 2, 0.5));
 	check(sunDir.length === 3 && sunDir.every((v, i) => Math.abs(v - want[i]) < 1e-3) && c.sun.intensity === 2.2 && c.sun.color === '#fff0dd', 'env: sun {color, intensity, dir} -> the rig sun position along dir');

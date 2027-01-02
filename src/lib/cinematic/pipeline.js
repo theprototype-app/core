@@ -77,8 +77,9 @@ export async function buildPipeline(o) {
 	const camWorld = uniform(camera.matrixWorld);
 	const normalTex = scenePass.getTextureNode('normal');
 	const vel = scenePass.getTextureNode('velocity');
-	/** 1 where an object with baked light was drawn (null = no bake in the scene: the graph is the pre-106 one) */
-	const baked = o.baked ? T.step(0.5, vel.z) : null;
+	/** 1 where an object with baked light was drawn, between where the ground runs out into the sky (null = neither in the
+	 * scene: the graph is the pre-106 one) */
+	const baked = o.baked ? vel.z.clamp(0, 1) : null;
 	/** an AO factor that leaves baked pixels alone @param {any} a */
 	const aoOf = (a) => (baked ? T.mix(a, T.float(1), baked) : a);
 	const sceneNormal = sample((/** @type {any} */ uv) => unpackRGBToNormal(normalTex.sample(uv).rgb));
@@ -446,6 +447,11 @@ export function linesOver(W, T, lines, camera, depth) {
  */
 export function bakedMrt(T) {
 	return T.mrt({ output: T.output, '': T.output, velocity: velocityOut(T, 1) });
+}
+/** The ground's outer ring (environment.js groundRim): as much of its shade goes as of itself. With all of it, a ground
+ * nobody sees was shaded in the sky: a faint arc; with none, the ring was lighter than the ground it goes on from. @param {any} T */
+export function rimMrt(T) {
+	return T.mrt({ output: T.output, '': T.output, velocity: velocityOut(T, T.diffuseColor.a.oneMinus()) });
 }
 
 /** the velocity target: motion (xy), 1 on baked light (z), metalness (w) @param {any} T @param {0 | 1} baked */

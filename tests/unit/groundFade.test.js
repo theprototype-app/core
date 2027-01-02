@@ -44,7 +44,7 @@ describe('ground.fade', () => {
 	it('goes through the payload check', () => {
 		expect(sanitizePayload(look({ color: '#123456', fade: 0.4 })).ground).toEqual({ color: '#123456', fade: 0.4 });
 	});
-	it('the disc inside stays solid and ends where the ring starts; the ring is see-through and writes no depth', () => {
+	it('the disc inside stays solid and ends where the ring starts; the ring is see-through and marked for Cinematic', () => {
 		applyCustomPreset(look({ color: '#6d7f45' }));
 		applyEnvironment();
 		expect(disc().material.transparent).toBe(false);
@@ -52,7 +52,7 @@ describe('ground.fade', () => {
 		expect(rim().visible).toBe(true);
 		expect(rim().scale.x).toBeCloseTo(200);
 		expect(rim().material.transparent).toBe(true);
-		expect(rim().material.depthWrite).toBe(false); // or Cinematic shades a ground nobody sees: a faint arc in the sky
+		expect(rim().material.userData.groundRim).toBe(true); // or Cinematic shades a ground nobody sees: a faint arc in the sky
 		expect(rim().material.color.getHexString()).toBe('6d7f45');
 		const { position, color } = rim().geometry.attributes;
 		const at = (i) => Math.hypot(position.getX(i), position.getY(i));

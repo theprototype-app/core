@@ -13,6 +13,8 @@ import {
 	setBinding,
 	resetBindings,
 	mirrorBindings,
+	setLeftHanded,
+	pointerHand,
 	isLeftHanded,
 	bindingOf,
 	handOf,
@@ -22,6 +24,8 @@ import {
 	bindingLabel,
 	vrBindings
 } from '../../src/lib/vr/bindings.js';
+import { noteTracked, resetMenuPlace, LONE_MS } from '../../src/lib/vr/menuPlaceCore.js';
+import { vrOneHanded } from '../../src/lib/vr/prefs.js';
 
 /** a fake input source @param {'left'|'right'} hand @param {number[]} down @param {number[]} [axes] */
 const src = (hand, down = [], axes = [0, 0, 0, 0]) => ({
@@ -150,6 +154,31 @@ describe('left-handed + reset', () => {
 		expect(bindingOf('grab').hand).toBe('both');
 		mirrorBindings();
 		expect(get(vrBindings)).toEqual(defaultBindings());
+	});
+	it('the Left-handed switch reads on after it is switched on, also with the menu hand already moved', () => {
+		vrMenuHand.set('left'); // the Menu hand row: the menu (and the mode button) change hands
+		expect(bindingOf('menu').hand).toBe('left');
+		setLeftHanded(true);
+		expect(isLeftHanded()).toBe(true);
+		expect(bindingOf('menu').hand).toBe('left');
+		expect(bindingOf('move')).toEqual({ hand: 'right', control: 'stick' });
+		setLeftHanded(true); // again: nothing flips back
+		expect(isLeftHanded()).toBe(true);
+		setLeftHanded(false);
+		expect(get(vrBindings)).toEqual(defaultBindings());
+		expect(get(vrMenuHand)).toBe('right');
+	});
+	it('the hand that is really alone points, also when One-handed names the other', () => {
+		resetMenuPlace();
+		vrOneHanded.set('right');
+		expect(pointerHand()).toBe('right');
+		noteTracked(1000, ['left']);
+		noteTracked(1000 + LONE_MS, ['left']); // only the left one has been there for the wait
+		expect(pointerHand()).toBe('left');
+		noteTracked(2000 + LONE_MS, ['left', 'right']);
+		expect(pointerHand()).toBe('right');
+		vrOneHanded.set('off');
+		resetMenuPlace();
 	});
 	it('reset restores every action', () => {
 		setBinding('ping', { hand: 'left' });

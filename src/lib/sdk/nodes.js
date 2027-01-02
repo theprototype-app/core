@@ -51,8 +51,9 @@ function noteModuleVersion(key, name, def) {
 }
 import '../customNodes'; // NODE-06: keeps this small leaf in our chunk (no importer holds it statically now; alone it is one more build file)
 
-/** The manifest keys this version reads. Any other key is skipped with one console line (room for 2.x). */
-export const PROVIDES_KEYS = ['nodes'];
+/** The manifest keys this version reads. Any other key is skipped with one console line (room for 2.x).
+ * `vrMenuStyles` is data for the headset menu's look; moduleSDK.js hands it to vr/moduleStyles.js */
+export const PROVIDES_KEYS = ['nodes', 'vrMenuStyles'];
 /** The SDK generation a module must name (`sdk: 2`). A module without it was written for 1.x. */
 export const MODULE_SDK = 2;
 /** The four 1.x node calls, gone in 2.0. Named only to tell an author what to change. */

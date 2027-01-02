@@ -60,9 +60,23 @@ module is installed. To update a 1.x module: add `sdk: 2`, move every
 `provides.nodes` rows (below), and drop any call to a removed api member (see
 "Removed in 2.0").
 
-**`provides` is a manifest.** Version 2.0 reads one key, `nodes`. Any other key is skipped
-with one console line (`provides.<key> is not read by this version`) and the module still
-loads, so a module can carry keys a later version will read.
+**`provides` is a manifest.** This version reads two keys, `nodes` and `vrMenuStyles`. Any
+other key is skipped with one console line (`provides.<key> is not read by this version`) and
+the module still loads, so a module can carry keys a later version will read.
+
+**`provides.vrMenuStyles`** is a list of up to four menu styles for the headset, as plain data
+(no functions). A style names button shapes, own outlines and icons by item id:
+
+```js
+provides: {
+	vrMenuStyles: [{ format: 1, name: 'Neon', base: 'tablet', shape: 'hexagon', shapes: { undo: 'round' } }]
+}
+```
+
+While the module is loaded its styles are listed under Settings, Controls, Menu style as
+"Neon, from <your module's name>", and the person is asked once whether to try the first one.
+A module cannot switch a style on: only the person picks one. A style with a fault is left
+out with one console line. When the module unloads, the round menu is shown again.
 
 Peers exchange `{id, version}` lists when they connect and warn when a module is
 missing or a different version on the other side. That's advisory — the session

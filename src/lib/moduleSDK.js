@@ -85,6 +85,18 @@ export function initModules(modules) {
 			moduleScopeOf(mod)?.adopt((kind, undo) => track(mod.id, kind, undo));
 			// the manifest first: its nodes exist before register() runs, and register() cannot add any
 			readProvides(mod);
+			// menu styles for the headset are data: listed and offered to the person, never switched on (vr/moduleStyles.js)
+			if (mod.provides?.vrMenuStyles !== undefined) {
+				/** @type {(() => void) | null} */ let release = null;
+				let gone = false;
+				track(mod.id, 'vrMenuStyles', () => {
+					gone = true;
+					release?.();
+				});
+				void import('./vr/moduleStyles.js').then((m) => {
+					if (!gone) release = m.takeModuleStyles(mod.id, mod.name || mod.id, mod.provides.vrMenuStyles);
+				});
+			}
 			mod.register?.(makeApi(mod.id, mod.name || mod.id));
 			loadedModules.push({ id: mod.id, name: mod.name, version: mod.version, description: mod.description });
 			log('info', 'module', 'loaded ' + mod.id + ' v' + mod.version);

@@ -367,13 +367,37 @@ h.run(async () => {
 	await dblclickScene(B, SCENE);
 	await answerGuardIfAny(B, 'open');
 	h.check(!!(await waitDialog(B, /^Share "/)), 'premise: B is asked share or private again');
-	const in7 = await logLen(A, '__in');
+	// until the mark is on, B's graph (the node included, see above) is open session content: A asks for it and has it first
+	const in6b = await logLen(A, '__in');
+	await rawSend(A, B.id, { type: 'getnodes', sender: A.id });
+	await h.eventually(async () => hits(await log(A, '__in', in6b), [M_CODE]), (x) => (x[M_CODE] ?? []).includes('nodes'), 'premise: A has the open graph before the scene is private', 15000);
+	// R12 counts from the moment the scene is private, noted by B's own page as it happens
+	await B.page.evaluate((name) => {
+		window.__outPrivate = null;
+		window.__tp.test.v1.levels.currentLevel.subscribe((v) => {
+			if (window.__outPrivate === null && v?.name === name && v.private === true) window.__outPrivate = window.__out.length;
+		});
+	}, SCENE);
 	await answer(B, 'private');
 	await h.eventually(() => at(B), (v) => v?.name === SCENE && v?.private === true, 'premise: the second open lands and is private', 20000);
+	const out7 = await B.page.evaluate(() => window.__outPrivate);
+	h.check(typeof out7 === 'number', `premise: the moment it became private is noted (${out7})`);
+	await B.page.waitForTimeout(1000); // what was on its way before the mark has landed
+	const in7 = await logLen(A, '__in');
 	await rawSend(A, B.id, { type: 'getnodes', sender: A.id });
 	await B.page.waitForTimeout(3500);
-	const h10 = hits(await log(A, '__in', in7), WORDS2);
-	h.check(Object.keys(h10).length === 0, `R12 SECOND OPEN: still nothing of it before the share (got: ${JSON.stringify(h10)})`);
+	const h10 = { sent: hits(await log(B, '__out', out7), WORDS2), got: hits(await log(A, '__in', in7), WORDS2) };
+	h.check(Object.keys(h10.sent).length === 0 && Object.keys(h10.got).length === 0, `R12 SECOND OPEN: still nothing of it from the moment it is private until the share (${JSON.stringify(h10)})`);
+	// R14's own facts, printed so that a red explains itself: is the line in B's log, held, and under which scene
+	const line14 = () => B.page.evaluate(async () => {
+		const m = await import('/src/lib/privateHold.js');
+		let l = [];
+		window.__tp.test.v1.agentLog.agentLog.subscribe((v) => (l = v))();
+		const mine = l.filter((e) => JSON.stringify(e).includes('ZQAGENT7731'));
+		return { lines: l.length, inLog: mine.length, held: mine.map((e) => m.isAgentLineHeld(e.id)), privateNow: m.privateSceneNow() };
+	});
+	console.log('R14 before the share: ' + JSON.stringify(await line14()));
+	const out8 = await logLen(B, '__out');
 	const in8 = await logLen(A, '__in');
 	const shared = await B.page.evaluate(() => window.__tp.test.v1.scenePrivacy.shareWithSession());
 	h.check(shared === true, 'premise: Share with the session succeeds');
@@ -382,6 +406,8 @@ h.run(async () => {
 	await h.eventually(async () => hits(await log(A, '__in', in8), [SCENE]), (x) => (x[SCENE] ?? []).length > 0, 'R13 SHARE: the scene is published to the session once it is shared', 20000);
 	console.log('after the share, at A: ' + JSON.stringify(hits(await log(A, '__in', in8), [SCENE, M_CODE])));
 	await h.eventually(async () => hits(await log(A, '__in', in8), ['ZQAGENT7731']), (x) => (x.ZQAGENT7731 ?? []).includes('agentlog'), 'R14 SHARE: the AI line written while private follows the share', 15000);
+	const sent14 = await log(B, '__out', out8);
+	console.log(`R14 after the wait: ${JSON.stringify(await line14())}, agentlog sent ${JSON.stringify(sent14.filter((e) => e.type === 'agentlog').map((e) => e.text.includes('ZQAGENT7731')))}, types sent ${JSON.stringify(types(sent14))}`);
 	const in9 = await logLen(A, '__in');
 	await rawSend(A, B.id, { type: 'getnodes', sender: A.id });
 	await h.eventually(async () => hits(await log(A, '__in', in9), [M_CODE]), (x) => (x[M_CODE] ?? []).includes('nodes'), 'R15 SHARE: a nodes request is answered with it from now on', 15000);

@@ -1,1 +1,1 @@
-- **Fixed: menus beside a bare hand in VR stay upright when a controller lies nearby.** A headset can report a put-down controller and the bare hand under the same hand name; a panel then took the controller's tilt part of the time.
+- **Fixed: menus beside a bare hand in VR stay upright when a controller lies nearby.** When a headset lists a controller beside the bare hand, or takes the hand for a controller for a moment, the panel no longer tips over.

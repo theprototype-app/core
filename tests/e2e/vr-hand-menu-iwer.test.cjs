@@ -123,6 +123,51 @@ h.run(async () => {
 		await g(() => { let r; window.__tp.test.v1.globalRenderer.subscribe((v) => (r = v))(); delete r.xr.getSession().inputSources; });
 	}
 
+	console.log('\n=== 2c. the hand is a controller for a moment (picked up by mistake, lying on a table), then a hand again ===');
+	// every source of a hand is its own choice here: the emulator itself switches both hands together
+	await g(() => {
+		const d = window.__iwer.device, mix = (window.__mix = { left: 'hands', right: 'hands' });
+		Object.defineProperty(d, 'activeInputs', { configurable: true, get: () => ['left', 'right'].map((s) => d[mix[s]][s]) });
+	});
+	for (const side of ['right', 'left']) {
+		await set('vrMenuHand', side);
+		await pose('controllers', side, [side === 'right' ? 0.5 : -0.5, 0.8, -0.5], 0.2, -0.3, 2.6);
+		await pose('hands', side, at[side], 0, 0, 0);
+		for (const [name, store] of [MENUS[4], MENUS[0], MENUS[3]]) {
+			await open(store);
+			// inside the page: the flash is timed in pictures, and every picture is looked at
+			const m = await g(({ name, side }) => new Promise((done) => {
+				const s = window.__tp.test.v1, T = s.THREE, r = (st) => { let v; st.subscribe((x) => (v = x))(); return v; };
+				const o = r(s.globalScene).getObjectByName(name), q = new T.Quaternion(), p = new T.Vector3(), from = o.getWorldPosition(new T.Vector3());
+				const t0 = performance.now(), out = { up: 1, moved: 0, controller: 0, late: null };
+				window.__mix[side] = 'controllers';
+				const look = () => {
+					const t = performance.now() - t0, isHand = s.vrHands.isTrackedHand(side);
+					out.up = Math.min(out.up, new T.Vector3(0, 1, 0).applyQuaternion(o.getWorldQuaternion(q)).y);
+					out.moved = Math.max(out.moved, o.getWorldPosition(p).distanceTo(from));
+					if (!isHand) out.controller++;
+					if (t > 250) window.__mix[side] = 'hands';
+					if (t > 600) return done(out);
+					requestAnimationFrame(look);
+				};
+				requestAnimationFrame(look);
+			}), { name, side });
+			h.check(m.controller > 2, `premise: the ${side} hand was a controller for ${m.controller} pictures`);
+			h.check(m.up > 0.7 && m.moved < 0.05, `2c. ${name}, ${side}: stays upright and where it was (up ${m.up.toFixed(2)}, moved ${m.moved.toFixed(3)} m)`);
+			if (name === 'vr-props-panel') {
+				await g((side) => (window.__mix[side] = 'controllers'), side);
+				await page.waitForTimeout(900);
+				await iwer.frames(page, 5);
+				const real = await read(name, 0.2);
+				h.check(real?.offRule < 0.002, `2c. ${name}, ${side}: a controller that stays takes the panel (off the controller's rule by ${real?.offRule})`);
+				await g((side) => (window.__mix[side] = 'hands'), side);
+				await iwer.frames(page, 5);
+			}
+			await set(store, false);
+		}
+	}
+	await g(() => delete window.__iwer.device.activeInputs);
+
 	console.log('\n=== 3. back to controllers ===');
 	await g(() => (window.__iwer.device.primaryInputMode = 'controller'));
 	await g(() => window.__tp.test.v1.vrWindowPoses?.resetWindowPoses());

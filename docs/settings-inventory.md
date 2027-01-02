@@ -57,6 +57,7 @@ The fixture is the source of truth; where a value is stored, see [settings-stora
 | Setting | Control | Note |
 | --- | --- | --- |
 | Use a connected gamepad | toggle |  |
+| Controller for this window | segmented | First, 1, 2, 3, 4; kept for this window only (sessionStorage); the connected controllers are listed below it, the pressed one lights up |
 | Swap sticks | toggle |  |
 | Invert look Y | toggle |  |
 | Stick deadzone | range |  |

@@ -7,8 +7,10 @@
 // REPLACES the one running, so a pattern is timed pulses, never overlapping ones — the
 // schedule below is what vrControls plays through setTimeout.
 //
-// Imports NOTHING (103: plus the XR sink slot below): the shapes are tested with no browser and no headset. How they FEEL is
+// Imports only the gamepad leaf (103: plus the XR sink slot below): the shapes are tested with no browser and no headset. How they FEEL is
 // the on-device check (owed) — the numbers are a first pass at "make it cool".
+
+import { windowPads } from './gamepadPrefs';
 
 /** @typedef {{at: number, intensity: number, ms: number}} HapticPulse */
 
@@ -58,16 +60,8 @@ export function phoneVibrate(pattern) {
 }
 
 /* the device read */
-/** the connected gamepads, as the browser hands them (navigator.getGamepads can throw in a
- * sandboxed frame) @returns {any[]} */
-export function connectedGamepads() {
-	try {
-		const list = typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function' ? navigator.getGamepads() : [];
-		return Array.from(list ?? []).filter((p) => p && p.connected !== false);
-	} catch {
-		return [];
-	}
-}
+/** the gamepads this window may vibrate (its own one when a window has picked one) @returns {any[]} */
+export const connectedGamepads = windowPads;
 
 /** 103 (H6): what this device can vibrate with — VR controllers, pads, a phone motor. Lives here, in
  * the boot chunk, so `api.feel.outputs()` answers on its first call (the output layer is lazy). @returns {import('./hapticOutput.js').HapticEnv} */

@@ -150,6 +150,22 @@ describe('fxCoverKind', () => {
 	});
 });
 
+describe('pour and spill drops', () => {
+	it.each(['pour-drops', 'spill-drops'])('%s are drawn by the view itself and follow their buffers', (name) => {
+		// as pourDrops.js makes a pool
+		const g = new THREE.BufferGeometry();
+		g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(24), 3));
+		g.setAttribute('aFade', new THREE.BufferAttribute(new Float32Array(8), 1));
+		const points = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: { uSize: { value: 0.045 }, uScale: { value: 800 }, uColor: { value: new THREE.Color('#4aa8e8') } }, transparent: true, depthWrite: false }));
+		points.name = name;
+		const { fx } = coverOf(points);
+		fx.scan();
+		expect(fx.stats().errors).toEqual([]);
+		expect(fx.stats().drops).toBe(1);
+		expect(fx.covered(points, points.material)).toBe(true);
+	});
+});
+
 describe('scattered plants', () => {
 	it.each([40, 3000])('a set of %i copies gets its Cinematic twin material', (n) => {
 		const mesh = new THREE.InstancedMesh(new THREE.ConeGeometry(), new THREE.MeshStandardMaterial(), n);

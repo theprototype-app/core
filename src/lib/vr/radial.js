@@ -109,7 +109,7 @@ if (typeof window !== 'undefined' && !playEntry) import('../colliderEdit').then(
 
 /** the ring's sectors right now, as one string: which ring, which entries in order, and the place it last took in
  * front of the person (the same sectors in a new place are a new ring for a press that was already down) */
-const ringSectors = () => (get(vrMenuOpen) ? get(activeRing) + '|' + ringEntries(get(activeRing)).map((e) => e.id).join() + '|' + placeCount() : '');
+const ringSectors = () => (get(vrMenuOpen) && get(vrMenuGroup) ? get(activeRing) + '|' + ringEntries(get(activeRing)).map((e) => e.id).join() + '|' + placeCount() : '');
 /** what the ring showed when each controller's press began (its slot) @type {Map<number, string>} */
 const ringAtPress = new Map();
 /** a controller's trigger or pinch went down (selectstart) / was let go (selectend) @param {number} slot @param {boolean} down */
@@ -137,7 +137,7 @@ export function raycastMenu(index) {
 }
 /** @returns {string | null} */
 export function radialStickSelection() {
-	return get(vrMenuOpen) ? S.radialStickHover : null;
+	return get(vrMenuOpen) && get(vrMenuGroup) ? S.radialStickHover : null;
 }
 
 /** Spawn a primitive ~2m in front of the VR camera and replicate its position */

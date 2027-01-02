@@ -1,6 +1,7 @@
 <script lang="ts">
 	// @ts-ignore - no bundled three type declarations (project-wide)
 	import * as THREE from 'three'
+	import { onDestroy } from 'svelte'
 	import { T, useTask, useThrelte } from '@threlte/core'
 	// @ts-ignore - the Text typing re-exports a const enum that clashes with verbatimModuleSyntax
 	import { Text } from '@threlte/extras'
@@ -8,6 +9,7 @@
 	import { vrHovered, vrPropsGroup, vrPropsCursor, PROPS_ROWS, controllerIndexFor, lodReadout } from '$lib/vr/vrControls'
 	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
 	import { drawAsOne } from '$lib/vr/panelDraw'
+	import { openInSteps } from '$lib/vr/openSteps.js'
 	import { vrPropsRows } from '$lib/vr/panels'
 	import { waterRowsFor, waterRowLabel, waterRowValue, waterRowIsButton } from '$lib/water/waterVR.js'
 	import { handMenuPose } from '$lib/vr/vrRadialMenu'
@@ -31,9 +33,10 @@
 	let liveHex = $state('#ffffff') // tokens-ok: the swatch's placeholder before the selection's material colour is read (three.js data)
 	let refreshAt = 0
 
-	$effect(() => {
-		vrPropsGroup.set($vrPropsPanelOpen ? group : null)
-	})
+	const steps = openInSteps(renderer, vrPropsPanelOpen, vrPropsGroup)
+	const { whole } = steps
+	onDestroy(steps.destroy)
+	$effect(() => steps.ref($vrPropsPanelOpen ? group : null))
 	$effect(() => {
 		if (!$vrPropsPanelOpen) vrPropsCursor.set(0)
 	})
@@ -96,12 +99,13 @@
 			}
 		}
 		if (!renderer.xr.isPresenting) return
+		const shown = steps.step()
 		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), LIFT, 'props') // 194/210: by handedness, reorder-safe
 		if (!pose) return
 		// floats above the ring anchor; a user offset from a window grab (111)
 		// composes on top
 		applyWindowPose(group, 'props', pose)
-		drawAsOne(group)
+		if (shown) drawAsOne(group)
 	})
 
 	// tokens-ok-begin: three.js material / troika Text colours of a WebXR headset panel (meshes cannot read CSS var())
@@ -138,7 +142,7 @@
 		<Text text="✕" color="#ffffff" fontSize={0.008} anchorX="center" anchorY="middle"
 			position={[WIDTH / 2 - 0.012, panelH / 2 - ROW_H * 0.7, 0.002]} />
 
-		{#each rows as row, i (row)}
+		{#each $whole ? rows : rows.slice(0, rows.length >> 1) as row, i (row)}
 			<!-- row background doubles as the cursor highlight -->
 			<T.Mesh
 				name={row === 'color' ? 'vrprops-color' : row === 'visible' ? 'vrprops-visible' : row === 'duplicate' ? 'vrprops-duplicate' : row === 'delete' ? 'vrprops-delete' : undefined}

@@ -1,0 +1,1 @@
+- **VR tablet menu: a fuller first page.** Pages with few items draw them as large buttons, the first page also shows the first items of Add one press nearer, and the side and top labels are larger.

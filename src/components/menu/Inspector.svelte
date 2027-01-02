@@ -2531,6 +2531,12 @@
 					onInput={(/** @type {any} */ c) => setBackground(c.hex)}
 				/>
 				</FieldClip>
+				{#if envPayload.ground}
+				<!-- the scene's own ground disc: how much of its outer part runs out into the sky (environment.js groundRim) -->
+				<p class="ui-section-label" data-anchor="Ground">Ground</p>
+				<SliderRow id="ground-fade" label="Fade into the sky (%)" min={0} max={100} step={1} decimals={0} resetValue={100} value={Math.round((envPayload.ground.fade ?? 1) * 100)}
+					onchange={(v) => editRigComponent('ground', { fade: v / 100 })} />
+				{/if}
 				<p class="ui-section-label" data-anchor="Fog">Fog{#if envBase && !envSame(envPayload.fog, envBase.fog)}<button type="button" id="env-fog-reset" class="env-mark" data-row-changed title={'Differs from the ' + envState.label + ' preset. Press to reset'} aria-label={'Fog: differs from the ' + envState.label + ' preset. Press to reset'} onclick={() => envRowReset(() => resetEnvParts({ fog: envBase.fog }))}></button>{/if}</p>
 				<FieldClip clip={colorClip('Fog color', () => envFog?.color ?? FOG_DEFAULT, (hex) => editEnvSky({ fog: { color: hex } }), FOG_DEFAULT)}>
 				<ColorPicker

@@ -38,6 +38,11 @@ describe('the record', () => {
 		expect(hairPresetOf({ shine: 0.123 })).toBe('');
 		expect(hairPreset('nope')).toBe(null);
 	});
+	it('Deep colour is the natural look with about a third of its shine, and the default stays', () => {
+		expect(hairPreset('deep')).toEqual({ ...HAIR_DEFAULTS, shine: 0.3 });
+		expect(hairNumbers(hairPreset('deep')).a[0] / hairNumbers(HAIR_DEFAULTS).a[0]).toBeCloseTo(0.36, 2);
+		expect(hairPresetOf(HAIR_DEFAULTS)).toBe('natural');
+	});
 	it('the lobe never gets narrow enough to sparkle', () => {
 		expect(hairNumbers(hairOf({ spread: 0 })).a[1]).toBeGreaterThanOrEqual(0.05);
 	});

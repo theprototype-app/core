@@ -27,7 +27,7 @@ import { compileAsync, compilesEnd } from '../render/compile.js';
 import { keepSwitchedShadows } from './shadowKeep.js';
 import { holdShadowUpdates, renderHeldShadows } from '../render/shadowUpdates.js';
 import { captureEnvironment, useCopies, restoreEnvironment } from './envHandover.js';
-import { buildPipeline, bakedMrt } from './pipeline.js';
+import { buildPipeline, bakedMrt, groundMrt } from './pipeline.js';
 import { createHairLines } from './hairLines.js';
 import { strandNodes } from './hairCover.js';
 import { drawnPicture } from '../render/readCanvas.js';
@@ -805,6 +805,8 @@ async function build(pl) {
 function createBakeMask(T, scene) {
 	/** @type {any} */
 	let node = null;
+	/** @type {any} */
+	let ground = null;
 	/** @type {Set<any>} */
 	const marked = new Set();
 	/** @param {any} m */
@@ -822,20 +824,19 @@ function createBakeMask(T, scene) {
 			const seen = new Set();
 			scene.traverse((/** @type {any} */ o) => {
 				if (!o.isMesh) return;
-				for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (isBaked(m) || ownShade(o)) seen.add(m);
+				for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (isBaked(m) || ownShade(o) || m?.userData?.groundRim || m?.userData?.groundRuns) seen.add(m);
 			});
 			let changed = false;
 			for (const m of seen) {
 				if (marked.has(m)) continue;
-				node ??= bakedMrt(T);
-				m.mrtNode = node;
+				m.mrtNode = m.userData.groundRuns ? (ground ??= groundMrt(T)) : (node ??= bakedMrt(T));
 				m.needsUpdate = true;
 				marked.add(m);
 				changed = true;
 			}
 			for (const m of [...marked]) {
 				if (seen.has(m)) continue;
-				if (m.mrtNode === node) delete m.mrtNode;
+				if (m.mrtNode === node || m.mrtNode === ground) delete m.mrtNode;
 				m.needsUpdate = true;
 				marked.delete(m);
 				changed = true;
@@ -845,7 +846,7 @@ function createBakeMask(T, scene) {
 		count: () => marked.size,
 		undo() {
 			for (const m of marked) {
-				if (m.mrtNode === node) delete m.mrtNode;
+				if (m.mrtNode === node || m.mrtNode === ground) delete m.mrtNode;
 				m.needsUpdate = true;
 			}
 			marked.clear();
